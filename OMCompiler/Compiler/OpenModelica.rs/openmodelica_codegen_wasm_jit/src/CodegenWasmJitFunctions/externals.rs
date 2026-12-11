@@ -228,19 +228,3 @@ pub(crate) fn external_import_sig(f: &SimCodeFunction::Function::Function) -> Re
         declare: includes.is_empty(),
     })
 }
-
-/// The input/output scalar `SigTy`s of the main function, for the sidecar.
-pub(super) fn main_sig_types(f: &SimCodeFunction::Function::Function) -> Result<(Vec<SigTy>, Vec<SigTy>)> {
-    use SimCodeFunction::Function::Function as F;
-    match f {
-        F::FUNCTION {
-            outVars,
-            functionArguments,
-            ..
-        } => Ok((var_sigtys(functionArguments)?, var_sigtys(outVars)?)),
-        F::EXTERNAL_FUNCTION { outVars, funArgs, .. } if external_known(f) || external_general(f) => {
-            Ok((var_sigtys(funArgs)?, var_sigtys(outVars)?))
-        }
-        _ => return Err("CodegenWasmJit: only plain FUNCTIONs and known scalar-math external functions are supported"),
-    }
-}

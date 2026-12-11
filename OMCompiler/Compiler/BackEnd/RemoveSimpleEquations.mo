@@ -73,15 +73,14 @@ protected import ExpressionBasics;
 import ExpressionSimplify;
 import ExpressionSolve;
 import Flags;
-import GCExt;
 import HashTableCrToCrEqLst;
 import HashTableCrToExp;
 import HashTableExpToIndex;
 import List;
-import SimCodeUtil;
 import Types;
 import UnorderedSet;
 import Util;
+import Vector;
 import MetaModelica.Dangerous.listReverseInPlace;
 
 
@@ -381,7 +380,7 @@ protected
   BackendDAE.Variables aliasVars2, knownVars2;
   list<BackendDAE.Var> aliasVarList = {};
   list<BackendDAE.Var> knownVarList = {};
-  DAE.ComponentRef cref;
+  list<BackendDAE.Var> movedAliasVars = {}, movedKnownVars = {};
 algorithm
   aliasVars1 := BackendDAEUtil.getAliasVars(inDAE1);
   aliasVars2 := BackendDAEUtil.getAliasVars(inDAE2);
@@ -390,132 +389,142 @@ algorithm
   knownVars2 := BackendDAEUtil.getGlobalKnownVarsFromDAE(inDAE2);
 
   for var in BackendVariable.varList(aliasVars2) loop
-    cref := BackendVariable.varCref(var);
-    if not BackendVariable.existsVar(cref, aliasVars1, false) then
-      // put var back to the correct partition
-      outDAE := fixAliasVarsCausal2(var, outDAE);
-    else
+    if BackendVariable.existsVar(BackendVariable.varCref(var), aliasVars1, false) then
       aliasVarList := var::aliasVarList;
+    else
+      movedAliasVars := var::movedAliasVars;
     end if;
   end for;
-  outDAE := BackendDAEUtil.setAliasVars(outDAE, BackendVariable.listVar(aliasVarList));
 
-  //BackendDump.dumpVarList(knownVarList, "knownVarList in");
   // Placing a variable decides where the ones referring to it can go, so the
   // partitioning depends on the order: visit them as fixAliasVars' rebuild
   // would have ordered them.
   knownVars := BackendVariable.varList(knownVars2);
   for var in (if visitReversed then listReverse(knownVars) else knownVars) loop
-    cref := BackendVariable.varCref(var);
-    if not BackendVariable.existsVar(cref, knownVars1, false) and
+    if not BackendVariable.existsVar(BackendVariable.varCref(var), knownVars1, false) and
        not BackendVariable.isInput(var) then
-      // put var back to the correct partition
-      outDAE := fixKnownVarsCausal2(var, outDAE);
+      movedKnownVars := var::movedKnownVars;
     else
       knownVarList := var::knownVarList;
     end if;
   end for;
-  //BackendDump.dumpVarList(knownVarList, "knownVarList out");
+
+  if not (listEmpty(movedAliasVars) and listEmpty(movedKnownVars)) then
+    outDAE := BackendDAE.DAE(moveToSystems(inDAE2.eqs, listReverse(movedAliasVars), listReverse(movedKnownVars)), outDAE.shared);
+  end if;
+  outDAE := BackendDAEUtil.setAliasVars(outDAE, BackendVariable.listVar(aliasVarList));
   outDAE := BackendDAEUtil.setDAEGlobalKnownVars(outDAE, BackendVariable.listVar(if visitReversed then listReverse(knownVarList) else knownVarList));
 end fixAliasAndKnownVarsCausal;
 
-protected function fixAliasVarsCausal2
-  input BackendDAE.Var inVar;
-  input BackendDAE.BackendDAE inDAE;
-  output BackendDAE.BackendDAE outDAE;
+protected function moveToSystems
+  "Puts the moved variables back to the correct partition, see moveToSystem."
+  input BackendDAE.EqSystems inSysts;
+  input list<BackendDAE.Var> aliasVars;
+  input list<BackendDAE.Var> knownVars;
+  output BackendDAE.EqSystems outSysts;
 protected
-  DAE.Exp binding;
-  list<DAE.ComponentRef> rightCrefs;
-  BackendDAE.EqSystems eqs, eqs1 = {};
-  BackendDAE.Shared shared;
-  Boolean done=false;
-
-  BackendDAE.Var var;
-  BackendDAE.Equation eqn;
-
-  BackendDAE.Variables orderedVars "ordered Variables, only states and alg. vars";
-  BackendDAE.EquationArray orderedEqs "ordered Equations";
+  Vector<BackendDAE.EqSystem> systs = Vector.fromList(inSysts);
+  list<list<BackendDAE.Var>> systVarLsts = list(BackendVariable.varList(s.orderedVars) for s in inSysts);
+  Integer capacity = listLength(aliasVars) + listLength(knownVars) + sum(listLength(l) for l in systVarLsts);
+  BackendDAE.Variables systVars = BackendVariable.emptyVarsSized(capacity);
+  array<list<Integer>> varSysts = arrayCreate(capacity, {});
+  Integer i = 0;
 algorithm
-  try
-    binding := BackendVariable.varBindExp(inVar);
-    rightCrefs := Expression.getAllCrefs(binding);
-    BackendDAE.DAE(eqs, shared) := inDAE;
-    var := BackendVariable.setBindExp(inVar, NONE());
-    var := BackendVariable.setVarFixed(var, false) "??? should we do this ???";
-    eqn := BackendDAE.EQUATION(BackendVariable.varExp(var), binding, DAE.emptyElementSource, BackendDAE.EQ_ATTR_DEFAULT_BINDING);
-    for eq in eqs loop
-      BackendDAE.EQSYSTEM(orderedVars=orderedVars, orderedEqs=orderedEqs) := eq;
-      if BackendVariable.existsAnyVar(rightCrefs, orderedVars, false) then
-        orderedVars := BackendVariable.addVar(var, orderedVars);
-        orderedEqs := BackendEquation.add(eqn, orderedEqs);
-        eqs1 := BackendDAEUtil.setEqSystEqs(BackendDAEUtil.setEqSystVars(eq, orderedVars), orderedEqs)::eqs1;
-        false := done;
-        done := true;
-      else
-        eqs1 := eq::eqs1;
-      end if;
+  for l in systVarLsts loop
+    i := i + 1;
+    for var in l loop
+      systVars := addSystVar(var, i, systVars, varSysts);
     end for;
+  end for;
+  for var in aliasVars loop
+    systVars := moveToSystem(var, true, systs, systVars, varSysts);
+  end for;
+  for var in knownVars loop
+    systVars := moveToSystem(var, false, systs, systVars, varSysts);
+  end for;
+  outSysts := Vector.toList(systs);
+end moveToSystems;
 
-    // if no partition was selected, create a new one
-    if not done then
-      eqs1 := BackendDAEUtil.createEqSystem( BackendVariable.listVar({var}), BackendEquation.listEquation({eqn}),
-                                         {}, BackendDAE.UNSPECIFIED_PARTITION() )::eqs1;
-    end if;
-    outDAE := BackendDAE.DAE(listReverse(eqs1), shared);
-    //BackendDump.dumpVarList({inVar}, "fixAliasVarsCausal2 done for ...");
-  else
-    BackendDump.dumpVarList({inVar}, "fixAliasVarsCausal2 failed for ...");
-    Error.addCompilerError("fixAliasVarsCausal2 failed");
-    fail();
-  end try;
-end fixAliasVarsCausal2;
+protected function addSystVar
+  input BackendDAE.Var var;
+  input Integer syst;
+  input output BackendDAE.Variables systVars "the variables of all systems";
+  input array<list<Integer>> varSysts "the systems of each variable in systVars";
+protected
+  Integer idx;
+algorithm
+  systVars := BackendVariable.addVar(var, systVars);
+  (_, idx) := BackendVariable.getVar2(var.varName, systVars);
+  arrayUpdate(varSysts, idx, syst :: varSysts[idx]);
+end addSystVar;
 
-protected function fixKnownVarsCausal2
+protected function moveToSystem
+  "Adds var = binding to the system that has a variable of the binding (not a
+   state), or as a new system if none has. Fails if two systems have one."
   input BackendDAE.Var inVar;
-  input BackendDAE.BackendDAE inDAE;
-  output BackendDAE.BackendDAE outDAE;
+  input Boolean unfix;
+  input Vector<BackendDAE.EqSystem> systs;
+  input output BackendDAE.Variables systVars "the variables of all systems";
+  input array<list<Integer>> varSysts "the systems of each variable in systVars";
 protected
   DAE.Exp binding;
   list<DAE.ComponentRef> rightCrefs;
-  BackendDAE.EqSystems eqs1 = {};
-  Boolean done=false;
-
   BackendDAE.Var var;
   BackendDAE.Equation eqn;
-
-  BackendDAE.Variables orderedVars "ordered Variables, only states and alg. vars";
-  BackendDAE.EquationArray orderedEqs "ordered Equations";
+  BackendDAE.EqSystem syst;
+  BackendDAE.Variables orderedVars;
+  BackendDAE.EquationArray orderedEqs;
+  list<Integer> idxs, candidates = {}, found = {};
+  Integer s;
 algorithm
   try
     binding := BackendVariable.varBindExp(inVar);
     rightCrefs := Expression.getAllCrefs(binding);
     var := BackendVariable.setBindExp(inVar, NONE());
+    if unfix then
+      var := BackendVariable.setVarFixed(var, false) "??? should we do this ???";
+    end if;
     eqn := BackendDAE.EQUATION(BackendVariable.varExp(var), binding, DAE.emptyElementSource, BackendDAE.EQ_ATTR_DEFAULT_BINDING);
-    for eq in inDAE.eqs loop
-      BackendDAE.EQSYSTEM(orderedVars=orderedVars, orderedEqs=orderedEqs) := eq;
-      if BackendVariable.existsAnyVar(rightCrefs, orderedVars, false) then
-        orderedVars := BackendVariable.addVar(var, orderedVars);
-        orderedEqs := BackendEquation.add(eqn, orderedEqs);
-        eqs1 := BackendDAEUtil.setEqSystEqs(BackendDAEUtil.setEqSystVars(eq, orderedVars), orderedEqs)::eqs1;
-        false := done;
-        done := true;
+
+    // systVars only narrows the systems down; each candidate gets the full check.
+    for cr in rightCrefs loop
+      try
+        (_, idxs) := BackendVariable.getVar(cr, systVars);
+        for i in idxs loop
+          candidates := List.append_reverse(varSysts[i], candidates);
+        end for;
       else
-        eqs1 := eq::eqs1;
+      end try;
+    end for;
+    for i in List.sortedUnique(List.sort(candidates, intGt), intEq) loop
+      BackendDAE.EQSYSTEM(orderedVars = orderedVars) := Vector.get(systs, i);
+      if BackendVariable.existsAnyVar(rightCrefs, orderedVars, false) then
+        found := i :: found;
       end if;
     end for;
 
-    // if no partition was selected, create a new one
-    if not done then
-      eqs1 := BackendDAEUtil.createEqSystem( BackendVariable.listVar({var}), BackendEquation.listEquation({eqn}),
-                                         {}, BackendDAE.UNSPECIFIED_PARTITION() )::eqs1;
-    end if;
-    outDAE := BackendDAE.DAE(listReverse(eqs1), inDAE.shared);
+    s := match found
+      local
+        Integer j;
+      case {} algorithm
+        Vector.push(systs, BackendDAEUtil.createEqSystem(BackendVariable.listVar({var}), BackendEquation.listEquation({eqn}),
+                                                          {}, BackendDAE.UNSPECIFIED_PARTITION()));
+      then Vector.size(systs);
+      case {j} algorithm
+        syst := Vector.get(systs, j);
+        BackendDAE.EQSYSTEM(orderedVars = orderedVars, orderedEqs = orderedEqs) := syst;
+        orderedVars := BackendVariable.addVar(var, orderedVars);
+        orderedEqs := BackendEquation.add(eqn, orderedEqs);
+        Vector.update(systs, j, BackendDAEUtil.setEqSystEqs(BackendDAEUtil.setEqSystVars(syst, orderedVars), orderedEqs));
+      then j;
+    end match;
+    systVars := addSystVar(var, s, systVars, varSysts);
   else
-    BackendDump.dumpVarList({inVar}, "fixKnownVarsCausal2 failed for ...");
-    Error.addCompilerError("fixKnownVarsCausal2 failed");
+    BackendDump.dumpVarList({inVar}, getInstanceName() + " failed for ...");
+    Error.addCompilerError(getInstanceName() + " failed");
     fail();
   end try;
-end fixKnownVarsCausal2;
+end moveToSystem;
 
 // =============================================================================
 // section for fastAcausal
@@ -635,7 +644,6 @@ algorithm
 
     outSystem := updateSystem(globalFoundSimple, eqnslst, vars, repl, outSystem);
     outTpl := ((repl, globalFoundSimple, unReplaceable, maxTraversals, warnAliasConflicts));
-    GCExt.free(mT);
   else
     //Error.addCompilerWarning("The module removeSimpleEquations failed for a subsystem. The relevant subsystem get skipped and the transformation is proceeded.");
     outSystem := inSystem;
@@ -5435,45 +5443,5 @@ algorithm
 end getDominantAttributeValue;
 
 
-protected function dumpSimpleContainer
-  input SimpleContainer container;
-  output String sOut;
-algorithm
-  sOut := matchcontinue container
-    local
-      DAE.ComponentRef cr1,cr2;
-      DAE.Exp e;
-      String s1,s2;
-      Boolean n1,n2;
-      Integer i1,i2;
-  case ALIAS(cr1,n1,i1,cr2,n2,i2,_,_)
-    algorithm
-      s1 := if n1 then "(-)" else "" ;
-      s2 := if n2 then "(-)" else "" ;
-      s1 := s1 +ComponentReferenceBasics.printComponentRefStr(cr1);
-      s2:= s2 +ComponentReferenceBasics.printComponentRefStr(cr2);
-    then "ALIASE: \t\t"+s1 + " = " +s2+"  ("+intString(i1)+", "+intString(i2)+")";
-  case PARAMETERALIAS(cr1,n1,i1,cr2,n2,i2,_,_)
-    algorithm
-      s1 := if n1 then "(-)" else "" ;
-      s2 := if n2 then "(-)" else "" ;
-      s1 := s1 +ComponentReferenceBasics.printComponentRefStr(cr1);
-      s2:= s2 +ComponentReferenceBasics.printComponentRefStr(cr2);
-    then "PARAMETERALIASE: \t"+s1 + " = " +s2+"  ("+intString(i1)+", "+intString(i2)+")";
-  case TIMEALIAS(cr1,n1,i1,cr2,n2,i2,_,_)
-    algorithm
-      s1 := if n1 then "(-)" else "" ;
-      s2 := if n2 then "(-)" else "" ;
-      s1 := s1 +ComponentReferenceBasics.printComponentRefStr(cr1);
-      s2:= s2 +ComponentReferenceBasics.printComponentRefStr(cr2);
-    then "TIMEALIASE: \t"+s1 + " = " +s2+"  ("+intString(i1)+", "+intString(i2)+")";
-  case TIMEINDEPENTVAR(cr1,_,e,_,_)
-    algorithm
-    then "TIMEINDEPENT: \t"+ComponentReferenceBasics.printComponentRefStr(cr1) + " = " +ExpressionBasics.printExpStr(e);
-  else
-    then "----------";
-  end matchcontinue;
-end dumpSimpleContainer;
-
-annotation(__OpenModelica_Interface="backend");
+annotation(__OpenModelica_Interface="backend_opt");
 end RemoveSimpleEquations;

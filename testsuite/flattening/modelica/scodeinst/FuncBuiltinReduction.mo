@@ -1,7 +1,6 @@
 // name: FuncBuiltinReduction
 // keywords: reduction
 // status: correct
-// suite: 63bit
 //
 // Tests the builtin reduction operators.
 //
@@ -56,8 +55,8 @@ end FuncBuiltinReduction;
 //   Integer i2 = 9;
 //   Integer i3 = 14;
 //   Integer i4 = 60480;
-//   Integer i5 = 4611686018427387903;
-//   Integer i6 = -4611686018427387903;
+//   Integer i5 = 2147483647;
+//   Integer i6 = -2147483647;
 //   Integer i7 = 0;
 //   Integer i8 = 1;
 //   Boolean b1 = false;

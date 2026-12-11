@@ -1,0 +1,34 @@
+// name:     fmi1_unsupported
+// keywords: fmi export import
+// status:   correct
+// teardown_command: rm -rf binaries sources documentation resources model.png modelDescription.xml output.log
+//
+// FMI 1.0 is neither exported nor imported.
+//
+
+loadString("
+model M
+  Real x(start = 1, fixed = true);
+equation
+  der(x) = -x;
+end M;
+"); getErrorString();
+
+buildModelFMU(M, version="1.0"); getErrorString();
+translateModelFMU(M, version="1.0"); getErrorString();
+
+importFMU("testedFMU/fmusdk1.0.2/vanDerPol.fmu"); getErrorString();
+
+// Result:
+// true
+// ""
+// ""
+// "Error: FMI 1.0 is not supported. Export FMI 2.0 or 3.0 instead.
+// "
+// false
+// "Error: FMI 1.0 is not supported. Export FMI 2.0 or 3.0 instead.
+// "
+// ""
+// "Error: The FMU uses FMI 1.0, which is not supported. Import an FMI 2.0 or 3.0 FMU instead.
+// "
+// endResult

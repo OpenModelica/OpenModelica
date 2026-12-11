@@ -186,48 +186,6 @@ public
     arrayUpdateNoBoundsChecking(data, index, value);
   end insert;
 
-  function append
-    "Appends v2 to the end of v1."
-    input Vector<T> v1;
-    input Vector<T> v2;
-  protected
-    array<T> data1;
-    Integer sz1 = Mutable.access(v1.size);
-    array<T> data2 = Mutable.access(v2.data);
-    Integer sz2 = Mutable.access(v2.size);
-    Integer new_sz = sz1 + sz2;
-  algorithm
-    data1 := reserveCapacity(v1, new_sz);
-
-    sz1 := sz1 + 1;
-    for i in 1:arrayLength(data2) loop
-      arrayUpdateNoBoundsChecking(data1, sz1 + i,
-        arrayGetNoBoundsChecking(data2, i));
-    end for;
-
-    Mutable.update(v1.size, new_sz);
-  end append;
-
-  function appendList
-    "Appends a list to the end of the Vector."
-    input Vector<T> v;
-    input list<T> l;
-  protected
-    array<T> data;
-    Integer sz = Mutable.access(v.size);
-    Integer new_sz = sz + listLength(l);
-    list<T> rest_l = l;
-  algorithm
-    data := reserveCapacity(v, new_sz);
-
-    for i in sz+1:new_sz loop
-      arrayUpdateNoBoundsChecking(data, i, listHead(rest_l));
-      rest_l := listRest(rest_l);
-    end for;
-
-    Mutable.update(v.size, new_sz);
-  end appendList;
-
   function appendArray
     "Appends an array to the end of the Vector."
     input Vector<T> v;
@@ -407,33 +365,11 @@ public
     value := arrayGetNoBoundsChecking(Mutable.access(v.data), index);
   end getNoBounds;
 
-  function last
-    "Returns the last element in the array, or fails if the array is empty."
-    input Vector<T> v;
-    output T value;
-  protected
-    array<T> data = Mutable.access(v.data);
-    Integer sz = Mutable.access(v.size);
-  algorithm
-    if sz == 0 then
-      fail();
-    end if;
-
-    value := arrayGetNoBoundsChecking(data, sz);
-  end last;
-
   function size
     "Returns the number of elements in the Vector."
     input Vector<T> v;
     output Integer sz = Mutable.access(v.size);
   end size;
-
-  function capacity
-    "Returns the number of elements the Vector can store without having to
-     allocate more memory."
-    input Vector<T> v;
-    output Integer capacity = arrayLength(Mutable.access(v.data));
-  end capacity;
 
   function isEmpty
     "Returns true if the Vector is empty, otherwise false."
@@ -454,40 +390,6 @@ public
       Mutable.update(v.data, data);
     end if;
   end reserve;
-
-  function trim
-    "Shrinks the capacity of the Vector to the actual number of elements it contains."
-    input Vector<T> v;
-  protected
-    array<T> data = Mutable.access(v.data);
-    Integer sz = Mutable.access(v.size);
-  algorithm
-    if sz < arrayLength(data) then
-      data := resizeArray(data, sz);
-      Mutable.update(v.data, data);
-    end if;
-  end trim;
-
-  function fill
-    "Fills the given interval with the given value. Fails if any part of the
-     interval is out of bounds. Does nothing if the lower bound of the interval
-     is larger than the upper bound."
-    input Vector<T> v;
-    input T value;
-    input Integer from = 1;
-    input Integer to = Mutable.access(v.size);
-  protected
-    array<T> data = Mutable.access(v.data);
-    Integer sz = Mutable.access(v.size);
-  algorithm
-    if from < 1 or to < 1 or from > sz or to > sz then
-      fail();
-    end if;
-
-    for i in from:to loop
-      arrayUpdateNoBoundsChecking(data, i, value);
-    end for;
-  end fill;
 
   function map<OT>
     "Applies a function to each element of the given Vector and creates a new
@@ -639,38 +541,6 @@ public
     index := -1;
   end findLast;
 
-  function findFold<FT>
-    "Returns the first element and the index of that element for which the given
-     function returns true, but proceeds to check all other for better
-     solutions regarding an extra argument, or NONE() and -1 if no such element exists."
-    input Vector<T> v;
-    input PredFn fn;
-    output Option<T> oe = NONE();
-    output Integer index = -1;
-    input output FT arg;
-
-    partial function PredFn
-      input T e;
-      output Boolean res;
-      input output FT arg;
-    end PredFn;
-  protected
-    array<T> data = Mutable.access(v.data);
-    Integer sz = Mutable.access(v.size);
-    T e;
-    Boolean res;
-  algorithm
-    for i in 1:sz loop
-      e := arrayGetNoBoundsChecking(data, i);
-
-      (res, arg) := fn(e, arg);
-      if res then
-        oe := SOME(e);
-        index := i;
-      end if;
-    end for;
-  end findFold;
-
   function all
     "Returns true if the given function returns true for all elements in the
      Vector, otherwise false."
@@ -753,28 +623,6 @@ public
   algorithm
     c := VECTOR(Mutable.create(arrayCopy(data)), Mutable.create(sz));
   end copy;
-
-  function deepCopy
-    "Creates a deep copy of the given Vector using the given copy function."
-    input Vector<T> v;
-    input CopyFn fn;
-    output Vector<T> c;
-
-    partial function CopyFn
-      input output T value;
-    end CopyFn;
-  protected
-    array<T> data = Mutable.access(v.data);
-    Integer sz = Mutable.access(v.size);
-  algorithm
-    data := arrayCopy(data);
-
-    for i in 1:arrayLength(data) loop
-      arrayUpdateNoBoundsChecking(data, i, fn(arrayGetNoBoundsChecking(data, i)));
-    end for;
-
-    c := VECTOR(Mutable.create(data), Mutable.create(sz));
-  end deepCopy;
 
   function swap
     "Swaps the contents of two Vectors."

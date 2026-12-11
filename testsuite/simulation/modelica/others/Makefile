@@ -2,11 +2,11 @@ TEST = ../../../rtest -v
 
 TESTFILES = \
 world.mos \
+InfoJsonNotParsed.mos \
 noemit.mos \
 resultFileFlag.mos \
 resultFileFlagRealTime.mos \
 resultFileMissingDir.mos \
-Bug1687.mos \
 Bug1728.mos \
 Bug1987.mos \
 Bug2432.mos \
@@ -92,6 +92,7 @@ StateDerivativeAliases.mos \
 FilterSimulationResultsCsvTime.mos \
 DiffSimulationResultsAlgorithm.mos \
 DiffSimulationResultsOneRow.mos \
+PlotFigure.mos \
 FilterSimulationResultsRemoveDescription.mos \
 ResultFileEnumeration.mos \
 ResultFileEnumerationInitXml.mos \

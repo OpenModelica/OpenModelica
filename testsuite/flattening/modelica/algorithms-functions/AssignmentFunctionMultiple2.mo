@@ -21,5 +21,4 @@ model AssignmentFunctionMultiple2
 algorithm
   x := 2;
   (y,) := F(x);
-  annotation(__OpenModelica_commandLineOptions="-d=-newInst");
 end AssignmentFunctionMultiple2;

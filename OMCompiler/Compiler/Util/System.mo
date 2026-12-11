@@ -53,7 +53,7 @@ public function trim
   input String charsToRemove = " \f\n\r\t\v";
   output String outString;
 
-  external "C" outString=System_trim(inString,charsToRemove) annotation(Library = "omcruntime");
+  external "C" outString=System_trim(inString,charsToRemove);
 end trim;
 
 public function trimWhitespace
@@ -69,24 +69,8 @@ public function trimChar
   input String inString2;
   output String outString;
 
-  external "C" outString=System_trimChar(inString1,inString2) annotation(Library = "omcruntime");
+  external "C" outString=System_trimChar(inString1,inString2);
 end trimChar;
-
-public function strcmp
-"This function returns:
-  0 if inString1 == inString2
-  1 if inString1 >  inString2
- -1 if inString1 <  inString2
- This is different from what C strcmp
- returns (negative values if <, positive values if >).
- We fix negative values to -1 and positive to +1 so
- we can pattern match on them directly in MetaModelica!"
-  input String inString1;
-  input String inString2;
-  output Integer outInteger;
-
-  external "C" outInteger=System_strcmp(inString1,inString2) annotation(Library = "omcruntime");
-end strcmp;
 
 public function strcmp_offset
 "Like strcmp, but also takes offset and lengths of the strings in order to avoid building them through substring"
@@ -98,7 +82,7 @@ public function strcmp_offset
   input Integer length2;
   output Integer outInteger;
 
-  external "C" outInteger=System_strcmp_offset(string1,offset1,length1,string2,offset2,length2) annotation(Library = "omcruntime");
+  external "C" outInteger=System_strcmp_offset(string1,offset1,length1,string2,offset2,length2);
 end strcmp_offset;
 
 public function stringFind "locates substring searchStr in str. If succeeds return position (starting from 0), otherwise return -1"
@@ -106,16 +90,8 @@ public function stringFind "locates substring searchStr in str. If succeeds retu
   input String searchStr;
   output Integer outInteger;
 
-  external "C" outInteger=System_stringFind(str,searchStr) annotation(Library = "omcruntime");
+  external "C" outInteger=System_stringFind(str,searchStr);
 end stringFind;
-
-public function stringFindString "locates substring searchStr in str. If succeeds return the string, otherwise fail"
-  input String str;
-  input String searchStr;
-  output String outString;
-
-  external "C" outString=System_stringFindString(str,searchStr) annotation(Library = "omcruntime");
-end stringFindString;
 
 public function regex "Fails and sets Error.mo if the regex does not compile.
 
@@ -135,7 +111,7 @@ public function regex "Fails and sets Error.mo if the regex does not compile.
   output Integer numMatches "0 means no match, else returns a number 1..maxMatches (1 if maxMatches<0)";
   output list<String> strs "This list has length = maxMatches. Substrings that did not match are filled with the empty string";
 
-  external "C" strs=System_regex(str,re,maxMatches,extended,ignoreCase,numMatches) annotation(Library = "omcruntime");
+  external "C" strs=System_regex(str,re,maxMatches,extended,ignoreCase,numMatches);
 end regex;
 
 public function strncmp
@@ -144,7 +120,7 @@ public function strncmp
   input Integer len;
   output Integer outInteger;
 
-  external "C" outInteger=System_strncmp(inString1,inString2,len) annotation(Library = "omcruntime");
+  external "C" outInteger=System_strncmp(inString1,inString2,len);
 end strncmp;
 
 public function stringReplace
@@ -153,28 +129,28 @@ public function stringReplace
   input String target;
   output String res;
 
-  external "C" res=System_stringReplace(str,source,target) annotation(Library = "omcruntime");
+  external "C" res=System_stringReplace(str,source,target);
 end stringReplace;
 
 public function makeC89Identifier "Replaces unknown characters with _"
   input String str;
   output String res;
 
-  external "C" res=System_makeC89Identifier(str) annotation(Library = "omcruntime");
+  external "C" res=System_makeC89Identifier(str);
 end makeC89Identifier;
 
 public function toupper
   input String inString;
   output String outString;
 
-  external "C" outString=System_toupper(inString) annotation(Library = "omcruntime");
+  external "C" outString=System_toupper(inString);
 end toupper;
 
 public function tolower
   input String inString;
   output String outString;
 
-  external "C" outString=System_tolower(inString) annotation(Library = "omcruntime");
+  external "C" outString=System_tolower(inString);
 end tolower;
 
 public function strtok
@@ -184,7 +160,7 @@ public function strtok
   input String token;
   output list<String> strings;
 
-  external "C" strings=System_strtok(string,token) annotation(Library = "omcruntime");
+  external "C" strings=System_strtok(string,token);
 end strtok;
 
 public function strtokIncludingDelimiters
@@ -195,7 +171,7 @@ public function strtokIncludingDelimiters
   input String token;
   output list<String> strings;
 
-  external "C" strings=System_strtokIncludingDelimiters(string,token) annotation(Library = "omcruntime");
+  external "C" strings=System_strtokIncludingDelimiters(string,token);
 end strtokIncludingDelimiters;
 
 public function splitOnNewline
@@ -207,73 +183,73 @@ public function splitOnNewline
   input Boolean includeDelimiter = false;
   output list<String> strings;
 
-  external "C" strings=System_splitOnNewline(str, includeDelimiter) annotation(Library = "omcruntime");
+  external "C" strings=System_splitOnNewline(str, includeDelimiter);
 end splitOnNewline;
 
 public function setCCompiler
   input String inString;
 
-  external "C" SystemImpl__setCCompiler(inString) annotation(Library = "omcruntime");
+  external "C" SystemImpl__setCCompiler(inString);
 end setCCompiler;
 
 public function getCCompiler
   output String outString;
 
-  external "C" outString=System_getCCompiler() annotation(Library = "omcruntime");
+  external "C" outString=System_getCCompiler();
 end getCCompiler;
 
 public function setCFlags
   input String inString;
 
-  external "C" SystemImpl__setCFlags(inString) annotation(Library = "omcruntime");
+  external "C" SystemImpl__setCFlags(inString);
 end setCFlags;
 
 public function getCFlags
   output String outString;
 
-  external "C" outString=System_getCFlags() annotation(Library = "omcruntime");
+  external "C" outString=System_getCFlags();
 end getCFlags;
 
 public function setCXXCompiler
   input String inString;
 
-  external "C" SystemImpl__setCXXCompiler(inString) annotation(Library = "omcruntime");
+  external "C" SystemImpl__setCXXCompiler(inString);
 end setCXXCompiler;
 
 public function getCXXCompiler
   output String outString;
 
-  external "C" outString=System_getCXXCompiler() annotation(Library = "omcruntime");
+  external "C" outString=System_getCXXCompiler();
 end getCXXCompiler;
 
 public function getOMPCCompiler
   output String outString;
 
-  external "C" outString=System_getOMPCCompiler() annotation(Library = "omcruntime");
+  external "C" outString=System_getOMPCCompiler();
 end getOMPCCompiler;
 
 public function setLinker
   input String inString;
 
-  external "C" SystemImpl__setLinker(inString) annotation(Library = "omcruntime");
+  external "C" SystemImpl__setLinker(inString);
 end setLinker;
 
 public function getLinker
   output String outString;
 
-  external "C" outString=System_getLinker() annotation(Library = "omcruntime");
+  external "C" outString=System_getLinker();
 end getLinker;
 
 public function setLDFlags
   input String inString;
 
-  external "C" SystemImpl__setLDFlags(inString) annotation(Library = "omcruntime");
+  external "C" SystemImpl__setLDFlags(inString);
 end setLDFlags;
 
 public function getLDFlags
   output String outString;
 
-  external "C" outString=System_getLDFlags() annotation(Library = "omcruntime");
+  external "C" outString=System_getLDFlags();
 end getLDFlags;
 
 public function loadLibrary
@@ -284,7 +260,7 @@ public function loadLibrary
   input Boolean printDebug;
   output Integer outLibHandle;
 
-  external "C" outLibHandle=System_loadLibrary(inLib, relativePath, printDebug) annotation(Library = "omcruntime");
+  external "C" outLibHandle=System_loadLibrary(inLib, relativePath, printDebug);
 end loadLibrary;
 
 public function loadLibraryLazy
@@ -296,14 +272,14 @@ public function loadLibraryLazy
   input Boolean printDebug;
   output Integer outLibHandle;
 
-  external "C" outLibHandle=System_loadLibraryLazy(inLib, relativePath, printDebug) annotation(Library = "omcruntime");
+  external "C" outLibHandle=System_loadLibraryLazy(inLib, relativePath, printDebug);
 end loadLibraryLazy;
 
 public function getLoadLibraryError
   "Why the last loadLibrary/loadLibraryLazy failed. Empty if it succeeded."
   output String outError;
 
-  external "C" outError=System_getLoadLibraryError() annotation(Library = "omcruntime");
+  external "C" outError=System_getLoadLibraryError();
 end getLoadLibraryError;
 
 public function lookupFunction
@@ -311,41 +287,41 @@ public function lookupFunction
   input String inFunc;
   output Integer outFuncHandle;
 
-  external "C" outFuncHandle=System_lookupFunction(inLibHandle,inFunc) annotation(Library = "omcruntime");
+  external "C" outFuncHandle=System_lookupFunction(inLibHandle,inFunc);
 end lookupFunction;
 
 public function freeFunction
   input Integer inFuncHandle;
   input Boolean inPrintDebug;
 
-  external "C" System_freeFunction(inFuncHandle, inPrintDebug) annotation(Library = "omcruntime");
+  external "C" System_freeFunction(inFuncHandle, inPrintDebug);
 end freeFunction;
 
 public function freeLibrary
   input Integer inLibHandle;
   input Boolean inPrintDebug;
 
-  external "C" System_freeLibrary(inLibHandle, inPrintDebug) annotation(Library = "omcruntime");
+  external "C" System_freeLibrary(inLibHandle, inPrintDebug);
 end freeLibrary;
 
 public function writeFile
 "This function will write to the file given by first argument the given string"
   input String fileNameToWrite "a filename where to write the data";
   input String stringToBeWritten "the data";
-  external "C" System_writeFile(fileNameToWrite,stringToBeWritten) annotation(Library = "omcruntime");
+  external "C" System_writeFile(fileNameToWrite,stringToBeWritten);
 end writeFile;
 
 public function appendFile
   input String file;
   input String data;
-  external "C" System_appendFile(file,data) annotation(Library = "omcruntime");
+  external "C" System_appendFile(file,data);
 end appendFile;
 
 public function readFile
 "Does not fail. Returns strings describing the error instead."
   input String inString;
   output String outString;
-  external "C" outString = System_readFile(inString) annotation(Library = "omcruntime");
+  external "C" outString = System_readFile(inString);
 end readFile;
 
 public function systemCallRestrictedEnv
@@ -416,40 +392,33 @@ end winGetSystemDirectory;
 
 protected function winGetSystemDirectoryA
   output String str;
-  external "C" str=SystemImpl__winGetSystemDirectoryA() annotation(Library = "omcruntime");
+  external "C" str=SystemImpl__winGetSystemDirectoryA();
 end winGetSystemDirectoryA;
 
 public function systemCall
   input String command;
   input String outFile = "" "empty file means no redirection unless it is part of the command";
   output Integer outInteger;
-  external "C" outInteger=SystemImpl__systemCall(command,outFile) annotation(Library = "omcruntime");
+  external "C" outInteger=SystemImpl__systemCall(command,outFile);
 end systemCall;
-
-public function popen "Run the command and return the stdout as a string"
-  input String command;
-  output String contents;
-  output Integer status;
-  external "C" contents=System_popen(OpenModelica.threadData(), command, status) annotation(Library = "omcruntime");
-end popen;
 
 public function systemCallParallel
   input list<String> inStrings;
   input Integer numThreads;
   output list<Integer> outIntegers;
-  external "C" outIntegers=SystemImpl__systemCallParallel(inStrings,numThreads) annotation(Library = "omcruntime");
+  external "C" outIntegers=SystemImpl__systemCallParallel(inStrings,numThreads);
 end systemCallParallel;
 
 public function spawnCall
   input String path "The absolute path to the executable";
   input String str "The list of arguments with executable";
   output Integer outInteger;
-  external "C" outInteger=SystemImpl__spawnCall(path,str) annotation(Library = "omcruntime");
+  external "C" outInteger=SystemImpl__spawnCall(path,str);
 end spawnCall;
 
 public function plotCallBackDefined
   output Boolean outBoolean;
-  external "C" outBoolean=SystemImpl__plotCallBackDefined(OpenModelica.threadData()) annotation(Library = "omcruntime");
+  external "C" outBoolean=SystemImpl__plotCallBackDefined(OpenModelica.threadData());
 end plotCallBackDefined;
 
 public function plotCallBack
@@ -472,47 +441,41 @@ public function plotCallBack
   input String footer;
   input String autoScale;
   input String variables;
-  external "C" SystemImpl__plotCallBack(OpenModelica.threadData(), externalWindow, filename, title, grid, plotType, logX, logY, xLabel, yLabel, x1, x2, y1, y2, curveWidth, curveStyle, legendPosition, footer, autoScale, variables) annotation(Library = "omcruntime");
+  external "C" SystemImpl__plotCallBack(OpenModelica.threadData(), externalWindow, filename, title, grid, plotType, logX, logY, xLabel, yLabel, x1, x2, y1, y2, curveWidth, curveStyle, legendPosition, footer, autoScale, variables);
 end plotCallBack;
-
-public function loadModelCallBackDefined
-  output Boolean isDefined;
-  external "C"
-  isDefined=SystemImpl__loadModelCallBackDefined(OpenModelica.threadData()) annotation(Library = "omcruntime");
-end loadModelCallBackDefined;
 
 public function loadModelCallBack
   input String modelName;
-  external "C" SystemImpl__loadModelCallBack(OpenModelica.threadData(), modelName) annotation(Library = "omcruntime");
+  external "C" SystemImpl__loadModelCallBack(OpenModelica.threadData(), modelName);
 end loadModelCallBack;
 
 public function cd
   input String inString;
   output Integer outInteger;
-  external "C" outInteger=SystemImpl__chdir(inString) annotation(Library = "omcruntime");
+  external "C" outInteger=SystemImpl__chdir(inString);
 end cd;
 
 public function createDirectory
   input String inString;
   output Boolean outBool;
-  external "C" outBool=SystemImpl__createDirectory(inString) annotation(Library = "omcruntime");
+  external "C" outBool=SystemImpl__createDirectory(inString);
 end createDirectory;
 
 public function createTemporaryDirectory
   input String inPrefix;
   output String outName;
-  external "C" outName=SystemImpl__createTemporaryDirectory(inPrefix) annotation(Library = "omcruntime");
+  external "C" outName=SystemImpl__createTemporaryDirectory(inPrefix);
 end createTemporaryDirectory;
 
 public function pwd
   output String outString;
-  external "C" outString=SystemImpl__pwd() annotation(Library = "omcruntime");
+  external "C" outString=SystemImpl__pwd();
 end pwd;
 
 public function readEnv "Reads the environment variable given as string, fails if variable not found"
   input String inString;
   output String outString;
-  external "C" outString=System_readEnv(inString) annotation(Library = "omcruntime");
+  external "C" outString=System_readEnv(inString);
 end readEnv;
 
 public function setEnv ""
@@ -520,74 +483,68 @@ public function setEnv ""
   input String value;
   input Boolean overwrite "is always true on Windows, so recommended to always call it using true";
   output Integer outInteger;
-  external "C" outInteger=setenv(varName,value,overwrite) annotation(Library = "omcruntime");
+  external "C" outInteger=setenv(varName,value,overwrite);
 end setEnv;
 
 public function subDirectories
   input String inString;
   output list<String> outStringLst;
-  external "C" outStringLst=System_subDirectories(inString) annotation(Library = "omcruntime");
+  external "C" outStringLst=System_subDirectories(inString);
 end subDirectories;
 
 public function moFiles
   input String inString;
   output list<String> outStringLst;
-  external "C" outStringLst=System_moFiles(inString) annotation(Library = "omcruntime");
+  external "C" outStringLst=System_moFiles(inString);
 end moFiles;
 
 public function mocFiles
   input String inString;
   output list<String> outStringLst;
-  external "C" outStringLst=System_mocFiles(inString) annotation(Library = "omcruntime");
+  external "C" outStringLst=System_mocFiles(inString);
 end mocFiles;
 
 public function time
   output Real outReal;
-  external "C" outReal=SystemImpl__time() annotation(Library = "omcruntime");
+  external "C" outReal=SystemImpl__time();
 end time;
 
 public function regularFileExists
   input String inString;
   output Boolean outBool;
-  external "C" outBool = SystemImpl__regularFileExists(inString) annotation(Library = "omcruntime");
+  external "C" outBool = SystemImpl__regularFileExists(inString);
 end regularFileExists;
 
 public function regularFileReadable
   input String inString;
   output Boolean outBool;
-  external "C" outBool = SystemImpl__regularFileReadable(inString) annotation(Library = "omcruntime");
+  external "C" outBool = SystemImpl__regularFileReadable(inString);
 end regularFileReadable;
-
-public function regularFileWritable
-  input String inString;
-  output Boolean outBool;
-  external "C" outBool = SystemImpl__regularFileWritable(inString) annotation(Library = "omcruntime");
-end regularFileWritable;
 
 public function removeFile "Removes a file, returns 0 if suceeds, implemented using remove() in stdio.h"
   input String fileName;
   output Integer res;
-  external "C" res=SystemImpl__removeFile(fileName) annotation(Library = "omcruntime");
+  external "C" res=SystemImpl__removeFile(fileName);
 end removeFile;
 
 public function directoryExists
   input String inString;
   output Boolean outBool;
-  external "C" outBool=SystemImpl__directoryExists(inString) annotation(Library = "omcruntime");
+  external "C" outBool=SystemImpl__directoryExists(inString);
 end directoryExists;
 
 public function copyFile
   input String source;
   input String destination;
   output Boolean outBool;
-  external "C" outBool=SystemImpl__copyFile(source, destination) annotation(Library = "omcruntime");
+  external "C" outBool=SystemImpl__copyFile(source, destination);
 end copyFile;
 
 public function copyPath "Copies a file, or a directory with everything in it, to destination, the path of the copy. An existing directory there is merged into."
   input String source;
   input String destination;
   output Boolean success;
-  external "C" success=SystemImpl__copyPath(source, destination) annotation(Library = "omcruntime");
+  external "C" success=SystemImpl__copyPath(source, destination);
 end copyPath;
 
 
@@ -608,26 +565,8 @@ end removeDirectory;
 protected function removeDirectory_dispatch
   input String inString;
   output Boolean outBool;
-  external "C" outBool=SystemImpl__removeDirectory(inString) annotation(Library = "omcruntime");
+  external "C" outBool=SystemImpl__removeDirectory(inString);
 end removeDirectory_dispatch;
-
-public function getClassnamesForSimulation
-  output String outString;
-  external "C" outString=System_getClassnamesForSimulation() annotation(Library = "omcruntime");
-end getClassnamesForSimulation;
-
-public function setClassnamesForSimulation
-  input String inString;
-  external "C" System_setClassnamesForSimulation(inString) annotation(Library = "omcruntime");
-end setClassnamesForSimulation;
-
-public function getVariableValue
-  input Real timeStamp;
-  input list<Real> timeValues;
-  input list<Real> varValues;
-  output Real outValue;
-  external "C" outValue=System_getVariableValue(timeStamp,timeValues,varValues) annotation(Library = "omcruntime");
-end getVariableValue;
 
 public function getFileModificationTime
 "@author adrpo
@@ -639,16 +578,8 @@ public function getFileModificationTime
 "
   input  String       fileName;
   output Option<Real> outValue;
-  external "C" outValue=System_getFileModificationTime(fileName) annotation(Library = "omcruntime");
+  external "C" outValue=System_getFileModificationTime(fileName);
 end getFileModificationTime;
-
-public function getCurrentTime
-"@author adrpo
- this system function returns current time elapsed
- since the Epoch (00:00:00 UTC, January 1, 1970)."
-  output Real outValue;
-  external "C" outValue=SystemImpl__getCurrentTime() annotation(Library = "omcruntime");
-end getCurrentTime;
 
 public function getCurrentDateTime
 "@author Frenkel TUD
@@ -660,7 +591,7 @@ public function getCurrentDateTime
   output Integer mday;
   output Integer mon;
   output Integer year;
-  external "C" System_getCurrentDateTime(sec,min,hour,mday,mon,year) annotation(Library = "omcruntime");
+  external "C" System_getCurrentDateTime(sec,min,hour,mday,mon,year);
 end getCurrentDateTime;
 
 public function getCurrentTimeStr "
@@ -668,7 +599,7 @@ returns current time in format Www Mmm dd hh:mm:ss yyyy
 using the asctime() function in time.h (libc)
 "
   output String timeStr;
-  external "C" timeStr=System_getCurrentTimeStr() annotation(Library = "omcruntime");
+  external "C" timeStr=System_getCurrentTimeStr();
 end getCurrentTimeStr;
 
 public function setHasExpandableConnectors
@@ -676,7 +607,7 @@ public function setHasExpandableConnectors
  sets the external flag that signals the
  presence of expandable connectors in a model"
   input Boolean hasExpandable;
-  external "C" System_setHasExpandableConnectors(hasExpandable) annotation(Library = "omcruntime");
+  external "C" System_setHasExpandableConnectors(hasExpandable);
 end setHasExpandableConnectors;
 
 public function getHasExpandableConnectors
@@ -684,7 +615,7 @@ public function getHasExpandableConnectors
  retrieves the external flag that signals the
  presence of expandable connectors in a model"
   output Boolean hasExpandable;
-  external "C" hasExpandable = System_getHasExpandableConnectors() annotation(Library = "omcruntime");
+  external "C" hasExpandable = System_getHasExpandableConnectors();
 end getHasExpandableConnectors;
 
 public function setHasOverconstrainedConnectors
@@ -692,7 +623,7 @@ public function setHasOverconstrainedConnectors
  sets the external flag that signals the
  presence of overconstrained connectors in a model"
   input Boolean hasOverconstrained;
-  external "C" System_setHasOverconstrainedConnectors(hasOverconstrained) annotation(Library = "omcruntime");
+  external "C" System_setHasOverconstrainedConnectors(hasOverconstrained);
 end setHasOverconstrainedConnectors;
 
 public function getHasOverconstrainedConnectors
@@ -700,31 +631,15 @@ public function getHasOverconstrainedConnectors
  retrieves the external flag that signals the
  presence of overconstrained connectors in a model"
   output Boolean hasOverconstrained;
-  external "C" hasOverconstrained = System_getHasOverconstrainedConnectors() annotation(Library = "omcruntime");
+  external "C" hasOverconstrained = System_getHasOverconstrainedConnectors();
 end getHasOverconstrainedConnectors;
-
-public function setPartialInstantiation
-"@author: adrpo
- sets the external flag that signals the
- presence of expandable connectors in a model"
-  input Boolean isPartialInstantiation;
-  external "C" System_setPartialInstantiation(isPartialInstantiation) annotation(Library = "omcruntime");
-end setPartialInstantiation;
-
-public function getPartialInstantiation
-"@author: adrpo
- retrieves the external flag that signals the
- presence of expandable connectors in a model"
-  output Boolean isPartialInstantiation;
-  external "C" isPartialInstantiation=System_getPartialInstantiation() annotation(Library = "omcruntime");
-end getPartialInstantiation;
 
 public function setHasStreamConnectors
 "@author: adrpo
  sets the external flag that signals the
  presence of stream connectors in a model"
   input Boolean hasStream;
-  external "C" System_setHasStreamConnectors(hasStream) annotation(Library = "omcruntime");
+  external "C" System_setHasStreamConnectors(hasStream);
 end setHasStreamConnectors;
 
 public function getHasStreamConnectors
@@ -732,19 +647,19 @@ public function getHasStreamConnectors
  retrieves the external flag that signals the
  presence of stream connectors in a model"
   output Boolean hasStream;
-  external "C" hasStream=System_getHasStreamConnectors() annotation(Library = "omcruntime");
+  external "C" hasStream=System_getHasStreamConnectors();
 end getHasStreamConnectors;
 
 public function setUsesCardinality
   "Sets the external flag that signals the use of the cardinality operator."
   input Boolean inUses;
-  external "C" System_setUsesCardinality(inUses) annotation(Library = "omcruntime");
+  external "C" System_setUsesCardinality(inUses);
 end setUsesCardinality;
 
 public function getUsesCardinality
   "Retrieves the external flag that signals the use of the cardinality operator."
   output Boolean outUses;
-  external "C" outUses=System_getUsesCardinality() annotation(Library = "omcruntime");
+  external "C" outUses=System_getUsesCardinality();
 end getUsesCardinality;
 
 public function setHasInnerOuterDefinitions
@@ -752,7 +667,7 @@ public function setHasInnerOuterDefinitions
  sets the external flag that signals the presence
  of inner/outer comoponent definitions in a model"
   input Boolean hasInnerOuterDefinitions;
-  external "C" System_setHasInnerOuterDefinitions(hasInnerOuterDefinitions) annotation(Library = "omcruntime");
+  external "C" System_setHasInnerOuterDefinitions(hasInnerOuterDefinitions);
 end setHasInnerOuterDefinitions;
 
 public function getHasInnerOuterDefinitions
@@ -760,19 +675,19 @@ public function getHasInnerOuterDefinitions
  retrieves the external flag that signals the presence
  of inner/outer comoponent definitions in a model"
   output Boolean hasInnerOuterDefinitions;
-  external "C" hasInnerOuterDefinitions=System_getHasInnerOuterDefinitions() annotation(Library = "omcruntime");
+  external "C" hasInnerOuterDefinitions=System_getHasInnerOuterDefinitions();
 end getHasInnerOuterDefinitions;
 
 public function setHasPartialInstances
   "Sets the external flag for whether a class is partial or contains instances of partial classes."
   input Boolean hasPartialInstances;
-  external "C" System_setHasPartialInstances(hasPartialInstances) annotation(Library = "omcruntime");
+  external "C" System_setHasPartialInstances(hasPartialInstances);
 end setHasPartialInstances;
 
 public function getHasPartialInstances
   "Retrieves the external flag for whether a class is partial or contains instances of partial classes."
   output Boolean hasPartialInstances;
-  external "C" hasPartialInstances=System_getHasPartialInstances() annotation(Library = "omcruntime");
+  external "C" hasPartialInstances=System_getHasPartialInstances();
 end getHasPartialInstances;
 
 public function tmpTick
@@ -785,14 +700,14 @@ end tmpTick;
 public function tmpTickReset
   "resets the tick so it restarts on start"
   input Integer start;
-  external "C" SystemImpl_tmpTickReset(OpenModelica.threadData(),start) annotation(Library = "omcruntime");
+  external "C" SystemImpl_tmpTickReset(OpenModelica.threadData(),start);
 end tmpTickReset;
 
 public function tmpTickIndex
   "returns a tick that can be reset. TODO: remove me when bootstrapped (default argument index=0)"
   input Integer index;
   output Integer tickNo;
-  external "C" tickNo = SystemImpl_tmpTickIndex(OpenModelica.threadData(),index) annotation(Library = "omcruntime");
+  external "C" tickNo = SystemImpl_tmpTickIndex(OpenModelica.threadData(),index);
 end tmpTickIndex;
 
 public function tmpTickIndexReserve
@@ -801,28 +716,28 @@ public function tmpTickIndexReserve
   input Integer index;
   input Integer reserve "current tick + reserve";
   output Integer tickNo;
-  external "C" tickNo = SystemImpl_tmpTickIndexReserve(OpenModelica.threadData(),index,reserve) annotation(Library = "omcruntime");
+  external "C" tickNo = SystemImpl_tmpTickIndexReserve(OpenModelica.threadData(),index,reserve);
 end tmpTickIndexReserve;
 
 public function tmpTickResetIndex
   "resets the tick so it restarts on start. TODO: remove me when bootstrapped (default argument index=0)"
   input Integer start;
   input Integer index;
-  external "C" SystemImpl_tmpTickResetIndex(OpenModelica.threadData(),start,index) annotation(Library = "omcruntime");
+  external "C" SystemImpl_tmpTickResetIndex(OpenModelica.threadData(),start,index);
 end tmpTickResetIndex;
 
 public function tmpTickSetIndex
   "sets the index, like tmpTickResetIndex, but does not reset the maximum counter"
   input Integer start;
   input Integer index;
-  external "C" SystemImpl_tmpTickSetIndex(OpenModelica.threadData(),start,index) annotation(Library = "omcruntime");
+  external "C" SystemImpl_tmpTickSetIndex(OpenModelica.threadData(),start,index);
 end tmpTickSetIndex;
 
 public function tmpTickMaximum
   "returns the max tick since the last reset"
   input Integer index;
   output Integer maxIndex;
-  external "C" maxIndex=SystemImpl_tmpTickMaximum(OpenModelica.threadData(),index) annotation(Library = "omcruntime");
+  external "C" maxIndex=SystemImpl_tmpTickMaximum(OpenModelica.threadData(),index);
 end tmpTickMaximum;
 
 public function userIsRoot
@@ -830,19 +745,19 @@ public function userIsRoot
 Used by main to disable running omc as root as it is very dangerous.
 Consider opening a socket and letting anyone run system() commands without authentication. As root."
   output Boolean isRoot;
-  external "C" isRoot=System_userIsRoot() annotation(Library = "omcruntime");
+  external "C" isRoot=System_userIsRoot();
 end userIsRoot;
 
 public function getuid
   output Integer uid;
-  external "C" uid=System_getuid() annotation(Library = "omcruntime");
+  external "C" uid=System_getuid();
 end getuid;
 
 public function realtimeTick
 "Store current time in timer.
 The clock index is 0-31. The function fails if the number is out of range."
   input Integer clockIndex;
-  external "C" System_realtimeTick(clockIndex) annotation(Library = "omcruntime");
+  external "C" System_realtimeTick(clockIndex);
 end realtimeTick;
 
 public function realtimeTock
@@ -850,14 +765,14 @@ public function realtimeTock
 The clock index is 0-31. The function fails if the number is out of range."
   input Integer clockIndex;
   output Real outTime;
-  external "C" outTime = System_realtimeTock(clockIndex) annotation(Library = "omcruntime");
+  external "C" outTime = System_realtimeTock(clockIndex);
 end realtimeTock;
 
 public function realtimeClear
 "Clears the timer.
 The clock index is 0-31. The function fails if the number is out of range."
   input Integer clockIndex;
-  external "C" System_realtimeClear(clockIndex) annotation(Library = "omcruntime");
+  external "C" System_realtimeClear(clockIndex);
 end realtimeClear;
 
 public function realtimeAccumulate
@@ -865,7 +780,7 @@ public function realtimeAccumulate
 The clock index is 0-31. The function fails if the number is out of range."
   input Integer clockIndex;
   output Real outTime;
-  external "C" outTime = System_realtimeAccumulate(clockIndex) annotation(Library = "omcruntime");
+  external "C" outTime = System_realtimeAccumulate(clockIndex);
 end realtimeAccumulate;
 
 public function realtimeAccumulated
@@ -873,7 +788,7 @@ public function realtimeAccumulated
 The clock index is 0-31. The function fails if the number is out of range."
   input Integer clockIndex;
   output Real outTime;
-  external "C" outTime = System_realtimeAccumulated(clockIndex) annotation(Library = "omcruntime");
+  external "C" outTime = System_realtimeAccumulated(clockIndex);
 end realtimeAccumulated;
 
 public function realtimeNtick
@@ -881,97 +796,12 @@ public function realtimeNtick
 The clock index is 0-31. The function fails if the number is out of range."
   input Integer clockIndex;
   output Integer n;
-  external "C" n = System_realtimeNtick(clockIndex) annotation(Library = "omcruntime");
+  external "C" n = System_realtimeNtick(clockIndex);
 end realtimeNtick;
-
-function resetTimer
-"@autor: adrpo
-  this function will reset the timer to 0."
-  external "C" System_resetTimer() annotation(Library = "omcruntime");
-end resetTimer;
-
-function startTimer
-"@autor: adrpo
-  this function will start counting the time
-  that should be aggregated."
-  external "C" System_startTimer() annotation(Library = "omcruntime");
-end startTimer;
-
-function stopTimer
-"@autor: adrpo
-  this function will stop counting the time
-  that should be aggregated."
-  external "C" System_stopTimer() annotation(Library = "omcruntime");
-end stopTimer;
-
-function getTimerIntervalTime
-"@autor: adrpo
-  this function will return the time that
-  passed between the last [startTimer,stopTimer] interval.
-  Notice that if start/stop are called recursively this
-  function will return the time passed between the
-  corresponding intervals.
-  Example:
-  (start1,
-    (start2,
-      (start3, stop3) call getTimerIntervalTime -> (stop3-start3)
-     stop2) call getTimerIntervalTime -> (stop2-start2)
-   stop1)  call getTimerIntervalTime -> (stop1-start1)"
-  output Real timerIntervalTime;
-  external "C" timerIntervalTime=System_getTimerIntervalTime() annotation(Library = "omcruntime");
-end getTimerIntervalTime;
-
-function getTimerCummulatedTime
-"@autor: adrpo
-  this function will return the cummulated time
-  by adding all the interval times [startTimer,stopTimer].
-  Note that if you have recursive calls to start/stop
-  this function will not return the *correct* time.
-  Example:
-   Recursive:
-     (start1, (start2, (start3, stop3) stop2) stop1)
-     getTimerCummulatedTime =
-       stop3-start3 + stop2-start2 + stop1-start1.
-   Serial:
-     (start1, stop1) (start2, stop2) (start3, stop3)
-     getTimerCummulatedTime =
-       stop3-start3 + stop2-start2 + stop1-start1."
-  output Real timerCummulatedTime;
-  external "C" timerCummulatedTime=System_getTimerCummulatedTime() annotation(Library = "omcruntime");
-end getTimerCummulatedTime;
-
-function getTimerElapsedTime
-"@autor: adrpo
-  this function will return the time
-  passed since the first call to startTimeer
-  Example:
-    (start1, (start2, (start3, stop3), stop2) ...
-    getTimerSinceFirstStartTime = timeNow-start1."
-  output Real timerElapsedTime;
-  external "C" timerElapsedTime=System_getTimerElapsedTime() annotation(Library = "omcruntime");
-end getTimerElapsedTime;
-
-function getTimerStackIndex
-"@autor: adrpo
-  this function will return number of
-  times start/stop was called recursively.
-  You can use this function for pretty printing.
-  Example:
-     index 0
-    (start1, index 1
-       (start2, index 2
-          (start3, index 3
-           stop3), index 2
-        stop2) index 1
-     stop1) index 0"
-  output Integer stackIndex;
-  external "C" stackIndex=System_getTimerStackIndex() annotation(Library = "omcruntime");
-end getTimerStackIndex;
-
 
 public function getUUIDStr "creates the Globally Unique IDentifier and return it as String"
   output String uuidStr;
-  external "C" uuidStr=System_getUUIDStr() annotation(Library = "omcruntime");
+  external "C" uuidStr=System_getUUIDStr();
 end getUUIDStr;
 
 public function basename
@@ -980,7 +810,7 @@ See man 3 basename."
   input String filename;
   output String base;
   // We need to strdup the input, so we can't use basename() directly
-  external "C" base = System_basename(filename) annotation(Library = "omcruntime");
+  external "C" base = System_basename(filename);
 end basename;
 
 public function dirname
@@ -989,7 +819,7 @@ See man 3 dirname."
   input String filename;
   output String base;
   // We need to strdup the input, so we can't use basename() directly
-  external "C" base = System_dirname(filename) annotation(Library = "omcruntime");
+  external "C" base = System_dirname(filename);
 end dirname;
 
 public function escapedString
@@ -998,7 +828,7 @@ able to unescape them in some places of the code."
   input String unescapedString;
   input Boolean unescapeNewline;
   output String escapedString;
-  external "C" escapedString=System_escapedString(unescapedString,unescapeNewline) annotation(Library = "omcruntime");
+  external "C" escapedString=System_escapedString(unescapedString,unescapeNewline);
 end escapedString;
 
 public function unescapedString
@@ -1006,7 +836,7 @@ public function unescapedString
 able to unescape them in some places of the code."
   input String escapedString;
   output String unescapedString;
-  external "C" unescapedString=System_unescapedString(escapedString) annotation(Library = "omcruntime");
+  external "C" unescapedString=System_unescapedString(escapedString);
 end unescapedString;
 
 public function unescapedStringLength
@@ -1014,7 +844,7 @@ public function unescapedStringLength
 literal in C. For example unescapedStringLength('\"')=1, unescapedStringLength('ab')=2."
   input String unescapedString;
   output Integer length;
-  external "C" length=SystemImpl__unescapedStringLength(unescapedString) annotation(Library = "omcruntime");
+  external "C" length=SystemImpl__unescapedStringLength(unescapedString);
 end unescapedStringLength;
 
 public function unquoteIdentifier
@@ -1026,7 +856,7 @@ public function unquoteIdentifier
    The returned name is a valid C89 identifier."
   input String str;
   output String outStr;
-  external "C" outStr=System_unquoteIdentifier(str) annotation(Library = "omcruntime");
+  external "C" outStr=System_unquoteIdentifier(str);
 end unquoteIdentifier;
 
 public function intMaxLit "Returns the maximum integer that can be represent using this version of the compiler"
@@ -1041,13 +871,13 @@ end realMaxLit;
 
 public function realNaN
   output Real nan;
-  external "C" nan=System_realNaN() annotation(Library = "omcruntime");
+  external "C" nan=System_realNaN();
 end realNaN;
 
 public function realIsNaN
   input Real r;
   output Boolean isNaN;
-  external "C" isNaN=System_realIsNaN(r) annotation(Library = "omcruntime");
+  external "C" isNaN=System_realIsNaN(r);
 end realIsNaN;
 
 public function uriToClassAndPath "Handles modelica:// and file:// URI's. The result is an absolute path on the local system.
@@ -1056,7 +886,7 @@ public function uriToClassAndPath "Handles modelica:// and file:// URI's. The re
   output String scheme "file:// or modelica://, in lower-case";
   output String classname "empty if file:// is used";
   output String pathname;
-  external "C" System_uriToClassAndPath(uri,scheme,classname,pathname) annotation(Library = "omcruntime");
+  external "C" System_uriToClassAndPath(uri,scheme,classname,pathname);
 end uriToClassAndPath;
 
 public function modelicaPlatform "Returns the standardized platform name according to the Modelica specification:
@@ -1067,7 +897,7 @@ public function modelicaPlatform "Returns the standardized platform name accordi
   Else, the openModelicaPlatform() is returned
   "
   output String platform;
-  external "C" platform=System_modelicaPlatform() annotation(Library = "omcruntime");
+  external "C" platform=System_modelicaPlatform();
 end modelicaPlatform;
 
 public function openModelicaPlatform "
@@ -1075,28 +905,28 @@ public function openModelicaPlatform "
   ucrt64 or mingw32 or mingw64 is returned for OMDev mingw
   "
   output String platform;
-  external "C" platform=System_openModelicaPlatform() annotation(Library = "omcruntime");
+  external "C" platform=System_openModelicaPlatform();
 end openModelicaPlatform;
 
 public function openModelicaPlatformAlternative "
   in case openModelicaPlatform is ucrt64 then mingw64 is returned, else nothing
   "
   output String platform;
-  external "C" platform=System_openModelicaPlatformAlternative() annotation(Library = "omcruntime");
+  external "C" platform=System_openModelicaPlatformAlternative();
 end openModelicaPlatformAlternative;
 
 public function gccDumpMachine "
   Returns gcc -dumpmachine
   "
   output String machine;
-  external "C" machine=System_gccDumpMachine() annotation(Library = "omcruntime");
+  external "C" machine=System_gccDumpMachine();
 end gccDumpMachine;
 
 public function gccVersion "
   Returns gcc --version
   "
   output String version;
-  external "C" version=System_gccVersion() annotation(Library = "omcruntime");
+  external "C" version=System_gccVersion();
 end gccVersion;
 
 public function dgesv
@@ -1129,14 +959,14 @@ public function dgesv
   input list<Real> B;
   output list<Real> X;
   output Integer info;
-  external "C" info=SystemImpl__dgesv(A,B,X) annotation(Library = {"omcruntime","Lapack"});
+  external "C" info=SystemImpl__dgesv(A,B,X);
 end dgesv;
 
 public function reopenStandardStream
   input Integer _stream "stdin,stdout,stderr";
   input String filename;
   output Boolean success;
-  external "C" success=SystemImpl__reopenStandardStream(_stream,filename) annotation(Library = {"omcruntime"});
+  external "C" success=SystemImpl__reopenStandardStream(_stream,filename);
 end reopenStandardStream;
 
 function iconv "The iconv() function converts one multibyte characters from one character
@@ -1147,7 +977,7 @@ function iconv "The iconv() function converts one multibyte characters from one 
   input String from;
   input String to;
   output String result;
-external "C" result=SystemImpl__iconv(string,from,to,true /* Print errors */) annotation(Library = {"omcruntime"});
+external "C" result=SystemImpl__iconv(string,from,to,true /* Print errors */);
 end iconv;
 
 function snprintff
@@ -1157,7 +987,7 @@ function snprintff
   input Integer maxlen;
   input Real val;
   output String str;
-external "C" str=System_snprintff(format,maxlen,val) annotation(Library = {"omcruntime"});
+external "C" str=System_snprintff(format,maxlen,val);
 end snprintff;
 
 function sprintff
@@ -1171,14 +1001,14 @@ function sprintff
   input String format;
   input Real val;
   output String str;
-external "C" str = System_sprintff(format, val) annotation(Library = {"omcruntime"});
+external "C" str = System_sprintff(format, val);
 end sprintff;
 
 public function realRand
   "Returns a value in the intervals (0,1]"
   output Real r;
 
-  external "C" r = SystemImpl__realRand() annotation(Library = {"omcruntime"});
+  external "C" r = SystemImpl__realRand();
 end realRand;
 
 public function intRand
@@ -1226,7 +1056,7 @@ protected
   function system_realpath
     input String path;
     output String fullpath;
-    external "C" fullpath = System_realpath(path) annotation(Library = {"omcruntime"});
+    external "C" fullpath = System_realpath(path);
   end system_realpath;
 algorithm
   try
@@ -1241,38 +1071,31 @@ public function getSimulationHelpText
   input Boolean detailed=false;
   input Boolean sphinx=false;
   output String text;
-  external "C" text = System_getSimulationHelpTextSphinx(detailed,sphinx) annotation(Library = {"omcruntime"});
+  external "C" text = System_getSimulationHelpTextSphinx(detailed,sphinx);
 end getSimulationHelpText;
 
 public function getTerminalWidth
   output Integer width;
-  external "C" width = System_getTerminalWidth() annotation(Library = {"omcruntime"});
+  external "C" width = System_getTerminalWidth();
 end getTerminalWidth;
-
-public function fileIsNewerThan
-  input String file1;
-  input String file2;
-  output Boolean result;
-  external "C" result = System_fileIsNewerThan(file1,file2) annotation(Library = {"omcruntime"});
-end fileIsNewerThan;
 
 public function fileContentsEqual
   input String file1;
   input String file2;
   output Boolean result;
-  external "C" result = SystemImpl__fileContentsEqual(file1,file2) annotation(Library = {"omcruntime"});
+  external "C" result = SystemImpl__fileContentsEqual(file1,file2);
 end fileContentsEqual;
 
 public function rename "returns true if success, false otherwise"
   input String source;
   input String dest;
   output Boolean result;
-  external "C" result = SystemImpl__rename(source,dest) annotation(Library = {"omcruntime"});
+  external "C" result = SystemImpl__rename(source,dest);
 end rename;
 
 public function numProcessors
   output Integer result;
-  external "C" result = System_numProcessors() annotation(Library = {"omcruntime"});
+  external "C" result = System_numProcessors();
 end numProcessors;
 
 public function launchParallelTasks "Takes a list of inputs and produces a list of Boolean (true if the function call was successful). The function is called by not using forks (experimental version using threads because fork doesn't play nice). Only returns if all functions return."
@@ -1286,7 +1109,7 @@ public function launchParallelTasks "Takes a list of inputs and produces a list 
   end ForkFunction;
   replaceable type AnyInput subtypeof Any;
   replaceable type AnyOutput subtypeof Any;
-external "C" result = System_launchParallelTasks(OpenModelica.threadData(), numThreads, inData, func) annotation(Library = {"omcruntime"});
+external "C" result = System_launchParallelTasks(OpenModelica.threadData(), numThreads, inData, func);
 end launchParallelTasks;
 
 public function launchParallelTasksThreaded "Like launchParallelTasks, but only for call sites whose task input/output are safe to move across OS threads. In the classic runtime this is an alias for launchParallelTasks; the Rust port uses it to opt a call site into real (rayon) threading."
@@ -1300,7 +1123,7 @@ public function launchParallelTasksThreaded "Like launchParallelTasks, but only 
   end ForkFunction;
   replaceable type AnyInput subtypeof Any;
   replaceable type AnyOutput subtypeof Any;
-external "C" result = System_launchParallelTasks(OpenModelica.threadData(), numThreads, inData, func) annotation(Library = {"omcruntime"});
+external "C" result = System_launchParallelTasks(OpenModelica.threadData(), numThreads, inData, func);
 end launchParallelTasksThreaded;
 
 public function exit "Exits the compiler at this point with the given exit status."
@@ -1308,44 +1131,36 @@ public function exit "Exits the compiler at this point with the given exit statu
 external "C" exit(status) annotation(Include = "#include <stdlib.h>");
 end exit;
 
-public function threadWorkFailed "Exits the current thread with a failure."
-  external "C" System_threadFail(OpenModelica.threadData());
-end threadWorkFailed;
-
 public function isCancelled "True if the user has requested cancellation of the running operation."
   output Boolean cancelled;
-  external "C" cancelled = System_isCancelled() annotation(Library = "omcruntime");
+  external "C" cancelled = System_isCancelled();
 end isCancelled;
 
 public function alarmExpired "True if the cancellation being reported came from the alarm running out rather than from a user."
   output Boolean expired;
-  external "C" expired = System_alarmExpired() annotation(Library = "omcruntime");
+  external "C" expired = System_alarmExpired();
 end alarmExpired;
 
 public function reportProgress "Report progress of the running operation to the host UI. permille is 0..1000 or -1 (indeterminate); phase is one of the metamodelica::cancel PHASE_* constants (2 parse, 3 instantiate, 4 backend, 5 simulate)."
   input Integer permille;
   input Integer phase;
-  external "C" System_reportProgress(permille, phase) annotation(Library = "omcruntime");
+  external "C" System_reportProgress(permille, phase);
 end reportProgress;
 
 public function reportProgressMessage "Label the step in progress for the host UI, which shows it instead of the generic phase label. Cleared by the next reportProgress call, so report it after that one."
   input String message;
-  external "C" System_reportProgressMessage(message) annotation(Library = "omcruntime");
+  external "C" System_reportProgressMessage(message);
 end reportProgressMessage;
 
 public function getMemorySize
   output Real memory(unit="MB");
-external "C" memory=System_getMemorySize() annotation(Library = {"omcruntime"});
+external "C" memory=System_getMemorySize();
 end getMemorySize;
-
-public function initGarbageCollector "this needs to be called first in Main.mo"
-external "C" System_initGarbageCollector() annotation(Library = {"omcruntime"});
-end initGarbageCollector;
 
 public function ctime
   input Real t;
   output String str;
-external "C" str=SystemImpl__ctime(t) annotation(Library = {"omcruntime"},Documentation(info="<html>
+external "C" str=SystemImpl__ctime(t) annotation(Documentation(info="<html>
 <p>Like <a href=\"http://linux.die.net/man/3/ctime\">ctime(3)</a>, except the input is of type real because of limited precision of Integer.</p>
 </html>"));
 end ctime;
@@ -1358,7 +1173,7 @@ public function stat
   output Real st_size; /* An integer stored as double for higher precision  */
   output Real st_mtime; /* An integer stored as double for higher precision  */
   output StatFileType fileType;
-external "C" success=SystemImpl__stat(filename,st_size,st_mtime,fileType) annotation(Library = {"omcruntime"},Documentation(info="<html>
+external "C" success=SystemImpl__stat(filename,st_size,st_mtime,fileType) annotation(Documentation(info="<html>
 <p>Like <a href=\"http://linux.die.net/man/2/stat\">stat(2)</a>, except the output is of type real because of limited precision of Integer.</p>
 </html>"));
 end stat;
@@ -1366,18 +1181,10 @@ end stat;
 public function alarm
   input Integer seconds;
   output Integer previousAlarm;
-external "C" previousAlarm=SystemImpl__alarm(seconds) annotation(Library = {"omcruntime"},Documentation(info="<html>
+external "C" previousAlarm=SystemImpl__alarm(seconds) annotation(Documentation(info="<html>
 <p>Like <a href=\"http://linux.die.net/man/2/alarm\">alarm(2)</a>.</p>
 </html>"));
 end alarm;
-
-public function covertTextFileToCLiteral
-  input String textFile;
-  input String outFile;
-  input String target "this would be what is set for +target=msvc|gcc";
-  output Boolean success;
-external "C" success=SystemImpl__covertTextFileToCLiteral(textFile, outFile, target);
-end covertTextFileToCLiteral;
 
 public function dladdr<T>
   input T symbol "Function pointer";
@@ -1393,7 +1200,7 @@ function _dladdr<T>
   input T symbol "Function pointer";
   output String file;
   output String name;
-external "C" SystemImpl__dladdr(symbol, file, name) annotation(Library = {"omcruntime"},Documentation(info="<html>
+external "C" SystemImpl__dladdr(symbol, file, name) annotation(Documentation(info="<html>
 <p>Like <a href=\"http://linux.die.net/man/3/dladdr\">dladdr(3)</a>.</p>
 <p>Only works on Linux. Other platforms return dummy strings.</p>.
 </html>"));
@@ -1465,7 +1272,7 @@ function relocateFunctions
   input String fileName "shared object";
   input list<tuple<String,String>> names "tuple of names to relocate; first is the local name and second is the name in the shared object";
   output Boolean res;
-external "C" res=SystemImpl__relocateFunctions(fileName, names) annotation(Library = {"omcruntime"},Documentation(info="<html>
+external "C" res=SystemImpl__relocateFunctions(fileName, names) annotation(Documentation(info="<html>
 <p>Update symbols in the running program to ones defined in the given shared object.</p>
 <p>This will hot-swap the functions at run-time, enabling a smart build system to do some incremental compilation
 (as long as the function interfaces are the same).</p>
@@ -1497,7 +1304,7 @@ function getSizeOfData<T>
   output Real sz;
   output Real raw_sz "The size without granule overhead";
   output Real nonSharedStringSize "The size that could be saved if String sharing was enabled";
-external "C" sz=SystemImpl__getSizeOfData(data, raw_sz, nonSharedStringSize) annotation(Library = {"omcruntime"}, Documentation(info="<html>
+external "C" sz=SystemImpl__getSizeOfData(data, raw_sz, nonSharedStringSize) annotation(Documentation(info="<html>
 Counts the number of bytes that were allocated to hold the given data structure.
 Includes constant data and handles cycles.
 </html>"));
@@ -1509,16 +1316,10 @@ function fputs
   input String str;
   input StreamType streamType;
   output Integer res "Nonnegative on success, EOF on error";
-  external "C" res=SystemImpl__fputs(str, streamType) annotation(Library = "omcruntime", Documentation(info="<html>
+  external "C" res=SystemImpl__fputs(str, streamType) annotation(Documentation(info="<html>
 Outputs a string using the C function fputs.
 </html>"));
 end fputs;
-
-function waitForInput
-  external "C" SystemImpl__waitForInput() annotation(Library = "omcruntime", Documentation(info="<html>
-Waits for input, useful for e.g. pausing the compiler in order to turn valgrind instrumentation on/off.
-</html>"));
-end waitForInput;
 
 annotation(__OpenModelica_Interface="util");
 end System;

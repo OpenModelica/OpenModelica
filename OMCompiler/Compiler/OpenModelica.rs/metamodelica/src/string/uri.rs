@@ -8,8 +8,7 @@ use std::cell::RefCell;
 
 thread_local! {
     /// Class-name → source-directory mapping for `modelica://` URI
-    /// resolution. The Rust analogue of the C runtime's
-    /// `threadData->localRoots[LOCAL_ROOT_URI_LOOKUP]`: an interleaved
+    /// resolution: an interleaved
     /// `[name1, dir1, name2, dir2, ...]` array sorted by name, installed by
     /// `SymbolTable.updateUriMapping` (via `System.updateUriMapping`)
     /// whenever the loaded program changes.
@@ -82,10 +81,9 @@ fn decode_uri(src: &str) -> String {
 /// * `modelica:/Package.Sub/path` (or `modelica://`) — look up `Package`'s source directory
 ///   in the table installed by [`updateUriMapping`], descend into nested
 ///   class subdirectories as long as they exist on disk, and append the
-///   path part. Fails (like the C `MMC_THROW`) when the package is not in
-///   the table.
+///   path part. Fails when the package is not in the table.
 /// * `file:` URIs (RFC 8089) — the decoded path, treated as a regular path.
-/// * Other `xxx://` URIs — fail, matching the C runtime's `MMC_THROW`.
+/// * Other `xxx://` URIs — fail.
 /// * Plain paths — canonicalize (`GetFullPathNameW` on Windows) if the path
 ///   exists; otherwise return as-is when absolute, or prepend the current
 ///   working directory when relative.

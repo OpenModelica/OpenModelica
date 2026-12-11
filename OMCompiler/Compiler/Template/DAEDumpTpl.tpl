@@ -36,7 +36,6 @@
 package DAEDumpTpl
 
 import interface DAEDumpTV;
-import AbsynDumpTpl;
 import SCodeDumpTpl;
 
 /*****************************************************************************
@@ -80,10 +79,8 @@ template dumpCompStream(DAEDumpTypes.splitElements elems)
       let ial_str = dumpInitialAlgorithmSection(ia)
       let eq_str =  dumpEquationSection(e)
       let al_str = dumpAlgorithmSection(a)
-      let sm_str = (sm |> flatSM => dumpStateMachineSection(flatSM) ;separator="\n")
       <<
       <%var_str%>
-      <%sm_str%>
       <%ieq_str%>
       <%ial_str%>
       <%eq_str%>
@@ -103,7 +100,7 @@ template dumpFunction(DAE.Function function)
 ::=
   match function
     case FUNCTION(functions = {FUNCTION_PARTIAL_DERIVATIVE(__)}) then
-      let fn_name = AbsynDumpTpl.dumpPathNoQual(path)
+      let fn_name = Dump.dumpPathNoQual(path)
       let cmt_str = dumpCommentOpt(comment)
       let ann_str = dumpClassAnnotation(comment)
       let impure_str = if isImpure then 'impure '
@@ -115,10 +112,10 @@ template dumpFunction(DAE.Function function)
       let ann_str = dumpClassAnnotation(comment)
       let impure_str = if isImpure then 'impure '
       <<
-      <%impure_str%>function <%AbsynDumpTpl.dumpPathNoQual(path)%><%cmt_str%>
+      <%impure_str%>function <%Dump.dumpPathNoQual(path)%><%cmt_str%>
       <%dumpFunctionDefinitions(functions)%>
       <%if ann_str then "  "%><%ann_str%>
-      end <%AbsynDumpTpl.dumpPathNoQual(path)%>;
+      end <%Dump.dumpPathNoQual(path)%>;
       >>
     case RECORD_CONSTRUCTOR(__) then
       if (Flags.isSet(Flags.PRINT_RECORD_TYPES)) then
@@ -127,10 +124,10 @@ template dumpFunction(DAE.Function function)
       >>
       else
       <<
-      function <%AbsynDumpTpl.dumpPathNoQual(path)%> "Automatically generated record constructor for <%AbsynDumpTpl.dumpPathNoQual(path)%>"
+      function <%Dump.dumpPathNoQual(path)%> "Automatically generated record constructor for <%Dump.dumpPathNoQual(path)%>"
         <%dumpRecordInputVarStr(type_)%>
         output <%dumpPathLastIndent(path)%> res;
-      end <%AbsynDumpTpl.dumpPathNoQual(path)%>;
+      end <%Dump.dumpPathNoQual(path)%>;
       >>
 end dumpFunction;
 
@@ -157,7 +154,7 @@ match functions
   case FUNCTION_PARTIAL_DERIVATIVE(__) then
     let vars = (derivedVars |> var => var ;separator=", ")
     <<
-    der(<%AbsynDumpTpl.dumpPathNoQual(derivedFunction)%>, <%vars%>)
+    der(<%Dump.dumpPathNoQual(derivedFunction)%>, <%vars%>)
     >>
 end dumpFunctionDefinition;
 
@@ -227,14 +224,6 @@ match binding
   case DAE.EQBOUND(__) then ' = <%dumpExp(exp)%>'
 end dumpRecordConstructorBinding;
 
-template dumpRecordVarBinding(Binding binding)
-::=
-match binding
-  case UNBOUND(__) then ''
-  case EQBOUND(__) then ' = <%dumpExp(exp)%>'
-  case VALBOUND(__) then 'value bound***** check what to display'
-end dumpRecordVarBinding;
-
 template dumpFunctionBody(list<Element> dAElist)
 ::=
   (dAElist |> lst => dumpFunctionElement(lst) ;separator="\n")+
@@ -298,7 +287,7 @@ match lst
    let ann_str = dumpCompAnnotation(comment)
    let binding_str = if bindingExp then ' = <%bindingExp%>'
    /* uncomment this and use the source_str if you want to print the typeLst inside the source (we should maybe put it on a flag or something)
-   let source_str = match source case SOURCE(__) then (typeLst |> tp => AbsynDumpTpl.dumpPath(tp) ;separator=", ") else ''
+   let source_str = match source case SOURCE(__) then (typeLst |> tp => Dump.dumpPath(tp) ;separator=", ") else ''
    */
    <<
     <%varVisibility%><%final%><%varParallelism%><%varKind%><%varDirection%> <%varType%><%dim_str%> <%varName%><%attr%><%varAttr%><%binding_str%><%cmt_str%><%ann_str%>;
@@ -365,21 +354,13 @@ template dumpType(Type ty, Text &attributes)
       let lit_str = names ;separator=", "
       'enumeration(<%lit_str%>)'
     case T_ARRAY(__) then dumpArrayType(ty, dumpDimensions(dims), &attributes)
-    case T_COMPLEX(complexClassType=RECORD(path=rname)) then AbsynDumpTpl.dumpPathNoQual(rname)
-    case T_COMPLEX(__) then AbsynDumpTpl.dumpPath(ClassInfUtil.getStateName(complexClassType))
+    case T_COMPLEX(complexClassType=RECORD(path=rname)) then Dump.dumpPathNoQual(rname)
+    case T_COMPLEX(__) then Dump.dumpPath(ClassInfUtil.getStateName(complexClassType))
     case T_SUBTYPE_BASIC(__) then dumpType(complexType, &attributes)
     case T_FUNCTION(__) then dumpFunctionType(ty)
     case T_TUPLE(__) then dumpTupleType(types, "(", ")")
-    case T_METATUPLE(__) then dumpTupleType(types, "tuple<", ">")
-    case T_METALIST(__) then 'list<<%dumpType(ty, attributes)%>>'
-    case T_METAARRAY(__) then 'array<<%dumpType(ty, attributes)%>>'
     case T_METAPOLYMORPHIC(__) then 'polymorphic<<%name%>>'
-    case T_METAUNIONTYPE(__) then AbsynDumpTpl.dumpPathNoQual(path)
-    case T_METARECORD(__) then AbsynDumpTpl.dumpPathNoQual(path)
     case T_METABOXED(__) then '#<%dumpType(ty, attributes)%>'
-    case T_METAOPTION(ty = DAE.T_UNKNOWN(__)) then 'Option<Any>'
-    case T_METAOPTION(__) then 'Option<<%dumpType(ty, &attributes)%>>'
-    case T_METATYPE(__) then dumpType(ty, &attributes)
     case T_NORETCALL(__) then '#T_NORETCALL#'
     case T_UNKNOWN(__) then '#T_UNKNOWN#'
     case T_ANYTYPE(__) then '#T_ANYTYPE#'
@@ -410,7 +391,7 @@ template dumpFunctionType(Type ty)
 match ty
   case T_FUNCTION(__) then
     let args_str = (funcArg |> arg => dumpFuncArg(arg) ;separator=", ")
-    let src_str = AbsynDumpTpl.dumpPath(path)
+    let src_str = Dump.dumpPath(path)
     let &attr = buffer ""
     let res_str = dumpType(funcResultType, &attr)
     '<%src_str%><function>(<%args_str%>) => <%res_str%>'
@@ -432,7 +413,7 @@ template dumpRecordType(Type ty)
 ::=
 match ty
   case T_COMPLEX(__) then
-    let name = AbsynDumpTpl.dumpPath(ClassInfUtil.getStateName(complexClassType))
+    let name = Dump.dumpPath(ClassInfUtil.getStateName(complexClassType))
     let vars = dumpRecordVars(varLst)
     <<
     record <%name%>
@@ -474,7 +455,7 @@ template dumpDimension(Dimension dim)
 ::=
   match dim
     case DIM_INTEGER(__) then integer
-    case DIM_ENUM(__)    then AbsynDumpTpl.dumpPath(enumTypeName)
+    case DIM_ENUM(__)    then Dump.dumpPath(enumTypeName)
     case DIM_EXP(__)     then dumpExp(exp)
     case DIM_UNKNOWN(__) then ':'
 end dumpDimension;
@@ -931,7 +912,6 @@ match stmt
   case STMT_RETURN(__) then 'return;'
   case STMT_BREAK(__) then 'break;'
   case STMT_CONTINUE(__) then 'continue;'
-  case STMT_FAILURE(__) then 'fail();'
   else errorMsg("DAEDumpTypes.dumpStatement: Unknown statement.")
 
 end dumpStatement;
@@ -1083,34 +1063,10 @@ match stmt
 end dumpReinitStatement;
 
 /*****************************************************************************
- *     SECTION: STATE MACHINES                                           *
- *****************************************************************************/
-template dumpStateMachineSection(DAEDumpTypes.compWithSplitElements fixedDae)
-::=
-match fixedDae case COMP_WITH_SPLIT(__) then
-  /* Whether we have a DAE.FLAT_SM (stateMachine) or DAE.STATE_SM (state) is encoded in the comment.
-     That is a bit hackish */
-  let kind = match comment case SOME(co) then dumpStateMachineComment(co)
-  <<
-  <%kind%> <%name%>
-    <%dumpCompStream(spltElems)%>
-  end <%name%>;<%\n%>
-  >>
-end dumpStateMachineSection;
-
-template dumpStateMachineComment(SCode.Comment cmt)
-::=
-match cmt case COMMENT(__) then
-    let kind_str = match comment case SOME(co) then co
-    '<%kind_str%>'
-end dumpStateMachineComment;
-
-
-/*****************************************************************************
  *     SECTION: EXPRESSIONS                                                  *
  *****************************************************************************/
 template dumpExp(DAE.Exp exp)
-::= ExpressionDumpTpl.dumpExp(exp, "\"")
+::= ExpressionBasics.dumpExpStr(exp, "\"")
 end dumpExp;
 
 template dumpClassAnnotation(Option<SCode.Comment> comment)
@@ -1144,10 +1100,6 @@ end dumpComment;
 template dumpCommentStr(Option<String> comment)
 ::= match comment case SOME(cmt) then '<%\ %>"<%System.escapedString(cmt,false)%>"'
 end dumpCommentStr;
-
-template dumpAnnotationOpt(Option<SCode.Annotation> annotation)
-::= match annotation case SOME(ann) then dumpAnnotation(ann)
-end dumpAnnotationOpt;
 
 template dumpAnnotation(SCode.Annotation annotation)
 ::=

@@ -2187,27 +2187,6 @@ algorithm
 end createLabelVar;
 
 
-protected function makeReduceList
-"function that makes an integer list for labels to be reduced"
-  input list<Absyn.Exp> expLst;
-  input list<Integer> inList;
-  output list<Integer> outList "indices of labels that have to be replaced from equations";
-algorithm outList := match(expLst,inList)
-  local
-    list<Absyn.Exp> expLstRest;
-    Integer v,i;
-    list<Integer> lst,lst2,lst3;
-    case({},lst)
-       then (lst);
-    case((Absyn.INTEGER(value=v))::expLstRest,lst)
-    algorithm
-         i := v;
-         lst2 := listAppend(lst, {i});
-         lst3 := makeReduceList(expLstRest,lst2);
-      then lst3;
-   end match;
-end makeReduceList;
-
 protected  function StringDelimit2Int
 " splits the input string at the delimiter string in list of strings and converts to integer list"
     input String inString;
@@ -2228,69 +2207,5 @@ algorithm
   end matchcontinue;
 end StringDelimit2Int;
 
-public function createBackendLabelVars
-"function that creates Backend variables for labels"
-  input SimCode.ModelInfo modelInfo;
-  output list<BackendDAE.Var> labelList;
-algorithm
-  labelList := match modelInfo
-  local
-    Integer numParams;
-    list<String> labels;
-    list<BackendDAE.Var> list1;
-  case SimCode.MODELINFO(varInfo=SimCode.VARINFO(numParams=numParams),labels=labels)
-    algorithm
-      //NB! index is not correct
-      list1:=createBackendLabelVars2(labels,numParams);
-    then
-      list1;
-  end match;
-end createBackendLabelVars;
-
-
-protected function createBackendLabelVars2
-"helper function to create Backend variables for labels"
-  input list<String> inLabels;
-  input Integer inIndex;
-  output list<BackendDAE.Var> outList;
-algorithm
-  outList := match(inLabels,inIndex)
-  local
-    String name,name1,name2;
-    list<String> rest;
-    BackendDAE.Var var1,var2;
-    list<BackendDAE.Var> list1,list2,list3;
-    Integer p;
-  case({},_) then ({});
-  case(name::rest,p)
-    algorithm
-      name1 := stringAppend(name,"_1");
-      name2 := stringAppend(name,"_2");
-      //create Backend variable for label_1
-
-
-       var1 := BackendDAE.VAR(DAE.CREF_IDENT(name1,DAE.T_REAL_DEFAULT,{}), BackendDAE.PARAM(),DAE.BIDIR(),DAE.NON_PARALLEL(),DAE.T_REAL_DEFAULT,NONE(),SOME(DAE.RCONST(1.0)),{},
-                            DAE.emptyElementSource,
-                            SOME(DAE.VAR_ATTR_REAL(NONE(),NONE(),NONE(),NONE(),NONE(),NONE(),NONE(),NONE(),NONE(),NONE(),NONE(),NONE(),NONE(),NONE(),NONE())),
-                            NONE(),NONE(),NONE(),DAE.NON_CONNECTOR(),DAE.NOT_INNER_OUTER(),false,false,false);
-
-      p:=p+1;
-
-
-      //create Backend variable for label_2
-      var2 := BackendDAE.VAR(DAE.CREF_IDENT(name2,DAE.T_REAL_DEFAULT,{}), BackendDAE.PARAM(),DAE.BIDIR(),DAE.NON_PARALLEL(),DAE.T_REAL_DEFAULT,NONE(),SOME(DAE.RCONST(0.0)),{},
-                            DAE.emptyElementSource,
-                            SOME(DAE.VAR_ATTR_REAL(NONE(),NONE(),NONE(),NONE(),NONE(),NONE(),NONE(),NONE(),NONE(),NONE(),NONE(),NONE(),NONE(),NONE(),NONE())),
-                            NONE(),NONE(),NONE(),DAE.NON_CONNECTOR(),DAE.NOT_INNER_OUTER(),false,false,false);
-
-      list1:={var1,var2};
-      p:=p+1;
-     list2:=createBackendLabelVars2(rest,p);
-     list3:=listAppend(list1,list2);
-    then
-      (list3);
-  end match;
-end createBackendLabelVars2;
-
-annotation(__OpenModelica_Interface="backend");
+annotation(__OpenModelica_Interface="simcode");
 end ReduceDAE;

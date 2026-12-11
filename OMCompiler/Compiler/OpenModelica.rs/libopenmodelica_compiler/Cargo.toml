@@ -21,6 +21,8 @@ openmodelica_script_util.workspace = true
 openmodelica_result_files.workspace = true
 openmodelica_util.workspace = true
 openmodelica_sim_meta.workspace = true
+# For its `encryption` feature.
+openmodelica_ast.workspace = true
 # This build's revision, reported as the compiler version (`set_revision`).
 openmodelica_revision.workspace = true
 # Provides our exported `ModelicaAllocateString` (arena-backed) so the dlopen'd
@@ -43,6 +45,14 @@ tikv-jemallocator = { version = "0.7", optional = true }
 # model-independent blobs once so no run has to. The wasm build keeps no on-disk
 # artifact cache, hence native only.
 openmodelica_wasm_jit.workspace = true
+# The panic payloads `julia_api` (native only) names in its messages.
+openmodelica_error.workspace = true
+openmodelica_ext_native = { path = "../openmodelica_ext_native" }
+
+# The library-documentation generator behind the `omgendoc` launcher. Its
+# memory budget reads glibc's malloc statistics, hence Linux only.
+[target.'cfg(target_os = "linux")'.dependencies]
+openmodelica_gendoc = { path = "../openmodelica_gendoc", default-features = false }
 
 # wasm build: the JS bindings (src/wasm_api.rs). Pinned to match the
 # wasm-bindgen the wasmer `js` backend targets (see the workspace Cargo.lock);
@@ -69,7 +79,7 @@ openmodelica_frontend_types.workspace = true
 zip = { version = "9.5.0", default-features = false, features = ["deflate"] }
 # Renders `plot(...)` as an SVG chart in-browser (src/wasm_plot.rs); pure-Rust
 # SVG backend (default features), so it builds for wasm32.
-charton = "0.9"
+charton = "0.9.1"
 # DOM access to insert the rendered SVG into the page's #log element.
 web-sys = { version = "0.3.105", features = ["Window", "Document", "Element", "Node"] }
 # Building the {urls, filename} pending-download list for the JS host (omc_take_pending_downloads).
@@ -93,6 +103,8 @@ codegen_fmu = ["openmodelica_backend_main/codegen_fmu"]
 codegen_fmu_c = ["openmodelica_backend_main/codegen_fmu_c"]
 susan = ["openmodelica_backend_main/susan"]
 scripting_api = ["dep:openmodelica_scripting_qt"]
+# Load encrypted packages (OMEncryption); CMake sets it with OM_ENABLE_ENCRYPTION.
+encryption = ["openmodelica_ast/encryption"]
 
 # Select the process global allocator (native only). The whole compiler is
 # statically linked into this cdylib, so its `#[global_allocator]` governs every
@@ -100,7 +112,7 @@ scripting_api = ["dep:openmodelica_scripting_qt"]
 # A/B the backend allocation-bound phases (matching/sorting, loadModel).
 # `jemalloc` wins if both are set, so there is never a duplicate allocator.
 mimalloc = ["dep:libmimalloc-sys"]
-jemalloc = ["dep:tikv-jemallocator"]
+jemalloc = ["dep:tikv-jemallocator", "openmodelica_gendoc/jemalloc"]
 
 # Forward the wasm-jit engine choice (default wasmtime; see
 # openmodelica_codegen_wasm_jit).

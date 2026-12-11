@@ -360,6 +360,12 @@ package Absyn
     record BIDIR end BIDIR;
   end Direction;
 
+  uniontype FunctionPurity
+    record PURE end PURE;
+    record IMPURE end IMPURE;
+    record NO_PURITY end NO_PURITY;
+  end FunctionPurity;
+
   uniontype TypeSpec
     record TPATH
       Path path;
@@ -375,10 +381,41 @@ package Absyn
 end Absyn;
 
 package Dump
-  function expPriority
-    input Absyn.Exp inExp;
-    output Integer outInteger;
-  end expPriority;
+  function dumpExp
+    input Tpl.Text in_txt;
+    input Absyn.Exp in_a;
+    output Tpl.Text out_txt;
+  end dumpExp;
+
+  function dumpLhsExp
+    input Tpl.Text in_txt;
+    input Absyn.Exp in_a;
+    output Tpl.Text out_txt;
+  end dumpLhsExp;
+
+  function dumpCref
+    input Tpl.Text in_txt;
+    input Absyn.ComponentRef in_a;
+    output Tpl.Text out_txt;
+  end dumpCref;
+
+  function dumpPath
+    input Tpl.Text in_txt;
+    input Absyn.Path in_a;
+    output Tpl.Text out_txt;
+  end dumpPath;
+
+  function dumpTypeSpec
+    input Tpl.Text in_txt;
+    input Absyn.TypeSpec in_a;
+    output Tpl.Text out_txt;
+  end dumpTypeSpec;
+
+  function dumpSubscripts
+    input Tpl.Text in_txt;
+    input list<Absyn.Subscript> in_a;
+    output Tpl.Text out_txt;
+  end dumpSubscripts;
 end Dump;
 
 package SCode

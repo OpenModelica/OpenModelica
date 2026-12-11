@@ -32,7 +32,8 @@ pipeline {
             }
             checkout(scm).each { k, v -> env.setProperty(k, v) }
           }
-          common = load("${env.workspace}/.CI/common.groovy")
+          writeFile file: "${env.WORKSPACE}@tmp/common.groovy", text: readTrusted('.CI/common.groovy')
+          common = load("${env.WORKSPACE}@tmp/common.groovy")
         }
       }
     }
@@ -53,9 +54,9 @@ pipeline {
       steps {
         script { common.checkoutSCM() }
         script {
-          // RelWithDebInfo: this job ships the debug symbols. Builds the GUI
-          // clients too.
-          common.buildOMC([
+          // RelWithDebInfo: this job ships the debug symbols of the
+          // simulation runtimes.
+          common.buildRuntime([
             "-DCMAKE_BUILD_TYPE=RelWithDebInfo",
             "-DOM_USE_CCACHE=OFF",
             "-DCMAKE_INSTALL_PREFIX=build",

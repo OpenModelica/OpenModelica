@@ -5,7 +5,6 @@
 // omc debug dump: +d=dumpderrepl
 // 
 
-// cflags: -d=-newInst
 // suite: disabled
 // TODO: change this model to test the dump +d=dumpderrepl
 loadString("
@@ -22,6 +21,6 @@ buildModel(testDumpderrepl); getErrorString();
 // false
 // "Error: Unknown debug flag dumpderrepl.
 // "
-// {"testDumpderrepl","testDumpderrepl_init.xml"}
+// {"testDumpderrepl","testDumpderrepl_init.bin"}
 // ""
 // endResult

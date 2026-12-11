@@ -81,7 +81,6 @@
 package CodegenUtilSimulation
 
 import interface SimCodeTV;
-import ExpressionDumpTpl.*;
 import CodegenUtil.*;
 
 template modelNamePrefix(SimCode simCode)
@@ -95,12 +94,6 @@ template fileNamePrefix(SimCode simCode)
   match simCode
   case simCode as SIMCODE(__) then fileNamePrefix
 end fileNamePrefix;
-
-template fullPathPrefix(SimCode simCode)
-::=
-  match simCode
-  case simCode as SIMCODE(__) then fullPathPrefix
-end fullPathPrefix;
 
 /********* Equation Dumps *****************************/
 
@@ -169,31 +162,31 @@ template dumpEqsWork(list<SimEqSystem> eqs)
       <<
       equation index: <%equationIndex(eq)%>
       type: RESIDUAL
-      <%escapeCComments(dumpExp(e.exp,"\""))%>
+      <%escapeCComments(ExpressionBasics.dumpExpStr(e.exp,"\""))%>
       >>
     case e as SES_FOR_RESIDUAL(__) then
       <<
       equation index: <%equationIndex(eq)%>
       type: FOR_RESIDUAL
-      <%escapeCComments(dumpExp(e.exp,"\""))%>
+      <%escapeCComments(ExpressionBasics.dumpExpStr(e.exp,"\""))%>
       >>
     case e as SES_GENERIC_RESIDUAL(__) then
       <<
       equation index: <%equationIndex(eq)%>
       type: GENERIC_RESIDUAL
-      <%escapeCComments(dumpExp(e.exp,"\""))%>
+      <%escapeCComments(ExpressionBasics.dumpExpStr(e.exp,"\""))%>
       >>
     case e as SES_SIMPLE_ASSIGN(__) then
       <<
       equation index: <%equationIndex(eq)%>
       type: SIMPLE_ASSIGN
-      <%escapeCComments(dumpCref(e.cref))%> = <%escapeCComments(dumpExp(e.exp,"\""))%>
+      <%escapeCComments(ExpressionBasics.dumpCrefStr(e.cref))%> = <%escapeCComments(ExpressionBasics.dumpExpStr(e.exp,"\""))%>
       >>
     case e as SES_SIMPLE_ASSIGN_CONSTRAINTS(__) then
       <<
       equation index: <%equationIndex(eq)%>
       type: SIMPLE_ASSIGN_CONSTRAINTS
-      <%escapeCComments(dumpCref(e.cref))%> = <%escapeCComments(dumpExp(e.exp,"\""))%>
+      <%escapeCComments(ExpressionBasics.dumpCrefStr(e.cref))%> = <%escapeCComments(ExpressionBasics.dumpExpStr(e.exp,"\""))%>
       constraints: <%escapeCComments(dumpConstraints(e.cons))%>
       >>
     case e as SES_ARRAY_CALL_ASSIGN(lhs=lhs as CREF(__)) then
@@ -201,7 +194,7 @@ template dumpEqsWork(list<SimEqSystem> eqs)
       equation index: <%equationIndex(eq)%>
       type: ARRAY_CALL_ASSIGN
 
-      <%escapeCComments(dumpCref(lhs.componentRef))%> = <%escapeCComments(dumpExp(e.exp,"\""))%>
+      <%escapeCComments(ExpressionBasics.dumpCrefStr(lhs.componentRef))%> = <%escapeCComments(ExpressionBasics.dumpExpStr(e.exp,"\""))%>
       >>
     case e as SES_RESIZABLE_ASSIGN(__) then
       <<
@@ -236,9 +229,9 @@ template dumpEqsWork(list<SimEqSystem> eqs)
       equation index: <%equationIndex(eq)%>
       type: LINEAR
 
-      <%ls.vars |> SIMVAR(name=cr) => '<var><%escapeCComments(dumpCref(cr))%></var>' ; separator = "\n" %>
+      <%ls.vars |> SIMVAR(name=cr) => '<var><%escapeCComments(ExpressionBasics.dumpCrefStr(cr))%></var>' ; separator = "\n" %>
       <row>
-        <%ls.beqs |> exp => '<cell><%escapeCComments(dumpExp(exp,"\""))%></cell>' ; separator = "\n" %><%\n%>
+        <%ls.beqs |> exp => '<cell><%escapeCComments(ExpressionBasics.dumpExpStr(exp,"\""))%></cell>' ; separator = "\n" %><%\n%>
       </row>
       <matrix>
         <%ls.simJac |> (i1,i2,eq) =>
@@ -247,15 +240,15 @@ template dumpEqsWork(list<SimEqSystem> eqs)
           <%match eq
             case e as SES_RESIDUAL(__) then
             <<
-            <residual><%escapeCComments(dumpExp(e.exp,"\""))%></residual>
+            <residual><%escapeCComments(ExpressionBasics.dumpExpStr(e.exp,"\""))%></residual>
             >>
             case e as SES_FOR_RESIDUAL(__) then
             <<
-            <residual><%escapeCComments(dumpExp(e.exp,"\""))%></residual>
+            <residual><%escapeCComments(ExpressionBasics.dumpExpStr(e.exp,"\""))%></residual>
             >>
             case e as SES_GENERIC_RESIDUAL(__) then
             <<
-            <residual><%escapeCComments(dumpExp(e.exp,"\""))%></residual>
+            <residual><%escapeCComments(ExpressionBasics.dumpExpStr(e.exp,"\""))%></residual>
             >>
            %>
         </cell>
@@ -269,7 +262,7 @@ template dumpEqsWork(list<SimEqSystem> eqs)
       indexNonlinear: <%nls.indexNonLinearSystem%>
       type: NONLINEAR
 
-      vars: {<%nls.crefs |> cr => '<%escapeCComments(dumpCref(cr))%>' ; separator = ", "%>}
+      vars: {<%nls.crefs |> cr => '<%escapeCComments(ExpressionBasics.dumpCrefStr(cr))%>' ; separator = ", "%>}
       eqns: {<%nls.eqs |> eq => '<%equationIndex(eq)%>' ; separator = ", "%>}
       >>
     case e as SES_MIXED(__) then
@@ -282,7 +275,7 @@ template dumpEqsWork(list<SimEqSystem> eqs)
 
       <mixed>
         <continuous index="<%equationIndex(e.cont)%>" />
-        <%e.discVars |> SIMVAR(name=cr) => '<var><%escapeCComments(dumpCref(cr))%></var>' ; separator = ","%>
+        <%e.discVars |> SIMVAR(name=cr) => '<var><%escapeCComments(ExpressionBasics.dumpCrefStr(cr))%></var>' ; separator = ","%>
         <%e.discEqs |> eq => '<discrete index="<%equationIndex(eq)%>" />'%>
       </mixed>
       >>
@@ -292,7 +285,7 @@ template dumpEqsWork(list<SimEqSystem> eqs)
       equation index: <%equationIndex(eq)%>
       type: WHEN
 
-      when {<%conditions |> cond => '<%escapeCComments(dumpCref(cond))%>' ; separator=", " %>} then
+      when {<%conditions |> cond => '<%escapeCComments(ExpressionBasics.dumpCrefStr(cond))%>' ; separator=", " %>} then
         <%body%>
       end when;
       >>
@@ -308,9 +301,9 @@ template dumpEqsWork(list<SimEqSystem> eqs)
       >>
     case e as SES_FOR_LOOP(__) then
       let &forstatement = buffer ""
-      let &forstatement += 'for ' + escapeCComments(dumpExp(e.iter,"\"")) + ' in ' + escapeCComments(dumpExp(e.startIt,"\""))
-      let &forstatement += ' : ' + escapeCComments(dumpExp(e.endIt,"\"")) + ' loop<%\n%>'
-      let &forstatement += '  <%escapeCComments(dumpCref(e.cref))%> = <%escapeCComments(dumpExp(e.exp,"\""))%>; '
+      let &forstatement += 'for ' + escapeCComments(ExpressionBasics.dumpExpStr(e.iter,"\"")) + ' in ' + escapeCComments(ExpressionBasics.dumpExpStr(e.startIt,"\""))
+      let &forstatement += ' : ' + escapeCComments(ExpressionBasics.dumpExpStr(e.endIt,"\"")) + ' loop<%\n%>'
+      let &forstatement += '  <%escapeCComments(ExpressionBasics.dumpCrefStr(e.cref))%> = <%escapeCComments(ExpressionBasics.dumpExpStr(e.exp,"\""))%>; '
       let &forstatement += 'end for'
       <<
       equation index: <%equationIndex(e)%>
@@ -319,8 +312,8 @@ template dumpEqsWork(list<SimEqSystem> eqs)
       >>
     case e as SES_FOR_EQUATION(__) then
       let &forstatement = buffer ""
-      let &forstatement += 'for ' + escapeCComments(dumpExp(e.iter,"\"")) + ' in ' + escapeCComments(dumpExp(e.startIt,"\""))
-      let &forstatement += ' : ' + escapeCComments(dumpExp(e.endIt,"\"")) + ' loop<%\n%>'
+      let &forstatement += 'for ' + escapeCComments(ExpressionBasics.dumpExpStr(e.iter,"\"")) + ' in ' + escapeCComments(ExpressionBasics.dumpExpStr(e.startIt,"\""))
+      let &forstatement += ' : ' + escapeCComments(ExpressionBasics.dumpExpStr(e.endIt,"\"")) + ' loop<%\n%>'
       let &forstatement += '  <%dumpEqs(e.body)%>;'
       let &forstatement += 'end for'
       <<
@@ -346,6 +339,17 @@ template dumpEqsWork(list<SimEqSystem> eqs)
       >>
 end dumpEqsWork;
 
+template dumpConstraints(list<DAE.Constraint> cons)
+::=
+  (cons |> con => (match con
+    case con as DAE.CONSTRAINT_DT(constraint = c, localCon=true) then
+      '<%ExpressionBasics.dumpExpStr(c,"\"")%> (local)'
+    case con as DAE.CONSTRAINT_DT(constraint = c, localCon=false) then
+      '<%ExpressionBasics.dumpExpStr(c,"\"")%> (global)'
+   )
+  ;separator=", ")
+end dumpConstraints;
+
 
 template dumpWhenOps(list<BackendDAE.WhenOperator> whenOps)
 ::=
@@ -354,37 +358,37 @@ template dumpWhenOps(list<BackendDAE.WhenOperator> whenOps)
   case ((e as BackendDAE.ASSIGN(left=left as CREF(__)))::rest) then
     let restbody = dumpWhenOps(rest)
     <<
-    <%dumpCref(left.componentRef)%> = <%escapeCComments(dumpExp(e.right,"\""))%>;
+    <%ExpressionBasics.dumpCrefStr(left.componentRef)%> = <%escapeCComments(ExpressionBasics.dumpExpStr(e.right,"\""))%>;
     <%restbody%>
     >>
   case ((e as BackendDAE.ASSIGN(left=left))::rest) then
     let restbody = dumpWhenOps(rest)
     <<
-    <%dumpExp(e.left,"\"")%> = <%escapeCComments(dumpExp(e.right,"\""))%>;
+    <%ExpressionBasics.dumpExpStr(e.left,"\"")%> = <%escapeCComments(ExpressionBasics.dumpExpStr(e.right,"\""))%>;
     <%restbody%>
     >>
   case ((e as BackendDAE.REINIT(__))::rest) then
     let restbody = dumpWhenOps(rest)
     <<
-    reinit(<%dumpCref(e.stateVar)%>,  <%escapeCComments(dumpExp(e.value,"\""))%>);
+    reinit(<%ExpressionBasics.dumpCrefStr(e.stateVar)%>,  <%escapeCComments(ExpressionBasics.dumpExpStr(e.value,"\""))%>);
     <%restbody%>
     >>
   case ((e as BackendDAE.ASSERT(__))::rest) then
     let restbody = dumpWhenOps(rest)
     <<
-    assert(<%escapeCComments(dumpExp(e.condition,"\""))%>, <%escapeCComments(dumpExp(e.message,"\""))%>, <%escapeCComments(dumpExp(e.level,"\""))%>);
+    assert(<%escapeCComments(ExpressionBasics.dumpExpStr(e.condition,"\""))%>, <%escapeCComments(ExpressionBasics.dumpExpStr(e.message,"\""))%>, <%escapeCComments(ExpressionBasics.dumpExpStr(e.level,"\""))%>);
     <%restbody%>
     >>
   case ((e as BackendDAE.TERMINATE(__))::rest) then
     let restbody = dumpWhenOps(rest)
     <<
-    terminate(<%escapeCComments(dumpExp(e.message,"\""))%>)%>);
+    terminate(<%escapeCComments(ExpressionBasics.dumpExpStr(e.message,"\""))%>)%>);
     <%restbody%>
     >>
   case ((e as BackendDAE.NORETCALL(__))::rest) then
     let restbody = dumpWhenOps(rest)
     <<
-    noReturnCall(<%escapeCComments(dumpExp(e.exp,"\""))%>)%>);
+    noReturnCall(<%escapeCComments(ExpressionBasics.dumpExpStr(e.exp,"\""))%>)%>);
     <%restbody%>
     >>
   else error(sourceInfo(),"dumpEqs: Unknown equation")
@@ -403,9 +407,9 @@ template dumpEqsAlternativeTearingWork(list<SimEqSystem> eqs)
       equation index: <%equationIndexAlternativeTearing(eq)%>
       type: LINEAR
 
-      <%at.vars |> SIMVAR(name=cr) => '<var><%dumpCref(cr)%></var>' ; separator = "\n" %>
+      <%at.vars |> SIMVAR(name=cr) => '<var><%ExpressionBasics.dumpCrefStr(cr)%></var>' ; separator = "\n" %>
       <row>
-        <%at.beqs |> exp => '<cell><%escapeCComments(dumpExp(exp,"\""))%></cell>' ; separator = "\n" %><%\n%>
+        <%at.beqs |> exp => '<cell><%escapeCComments(ExpressionBasics.dumpExpStr(exp,"\""))%></cell>' ; separator = "\n" %><%\n%>
       </row>
       <matrix>
         <%at.simJac |> (i1,i2,eq) =>
@@ -414,15 +418,15 @@ template dumpEqsAlternativeTearingWork(list<SimEqSystem> eqs)
           <%match eq
             case e as SES_RESIDUAL(__) then
             <<
-            <residual><%escapeCComments(dumpExp(e.exp,"\""))%></residual>
+            <residual><%escapeCComments(ExpressionBasics.dumpExpStr(e.exp,"\""))%></residual>
             >>
             case e as SES_FOR_RESIDUAL(__) then
             <<
-            <residual><%escapeCComments(dumpExp(e.exp,"\""))%></residual>
+            <residual><%escapeCComments(ExpressionBasics.dumpExpStr(e.exp,"\""))%></residual>
             >>
             case e as SES_GENERIC_RESIDUAL(__) then
             <<
-            <residual><%escapeCComments(dumpExp(e.exp,"\""))%></residual>
+            <residual><%escapeCComments(ExpressionBasics.dumpExpStr(e.exp,"\""))%></residual>
             >>
           %>
         </cell>
@@ -439,7 +443,7 @@ template dumpEqsAlternativeTearingWork(list<SimEqSystem> eqs)
       indexNonlinear: <%at.indexNonLinearSystem%>
       type: NONLINEAR
 
-      vars: {<%at.crefs |> cr => '<%dumpCref(cr)%>' ; separator = ", "%>}
+      vars: {<%at.crefs |> cr => '<%ExpressionBasics.dumpCrefStr(cr)%>' ; separator = ", "%>}
       eqns: {<%at.eqs |> eq => '<%equationIndex(eq)%>' ; separator = ", "%>}
 
       This is the alternative tearing set with casual solvability rules.

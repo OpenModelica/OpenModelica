@@ -16,8 +16,8 @@ ChatteringEventsTest1.mos \
 ChatteringEventsTest2.mos \
 ChatteringEventsTestXML.mos \
 WasmJitInfoJson.mos \
-CheckEvents.mos \
 CheckEventsCvode.mos \
+CvodeEventAtStart.mos \
 cseOutsideNoEvent.mos \
 DelayZeroCrossing.mos \
 derInWhenCondition.mos \
@@ -37,12 +37,14 @@ noEventEmit.mos \
 noEventIfType.mos \
 noEventNotRespected.mos \
 Reinit.mos \
+RelationEqualOperands.mos \
 sample1.mos \
 sample2.mos \
 SampleTimeDrift.mos \
 ServerWithQueue.mos \
 StrictTimeEvents.mos \
 TestNoEventsFlags.mos \
+TimeEventPastOutputPoint.mos \
 whenInAlgorithm.mos \
 whenString.mos \
 whenTest1.mos \

@@ -690,16 +690,6 @@ algorithm
   end match;
 end matchCompNames;
 
-protected function packageOrderName
-  input PackageOrder ord;
-  output String name;
-algorithm
-  name := match ord
-    case CLASSLOAD(name) then name;
-    else "#";
-  end match;
-end packageOrderName;
-
 public function checkOnLoadMessage
   "Checks annotation __OpenModelica_messageOnLoad for a message to display"
   input Absyn.Program p1;

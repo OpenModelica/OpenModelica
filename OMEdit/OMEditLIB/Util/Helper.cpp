@@ -69,6 +69,7 @@ QString Helper::imageFileTypes = "SVG (*.svg);;PNG image (*.png);;Windows BMP im
 QString Helper::bitmapFileTypes = "Image Files (*.png *.bmp *.jpg *.jpeg);;PNG image (*.png);;Windows BMP image (*.bmp);;JPEG (*.jpg *.jpeg)";
 QString Helper::fmuFileTypes = "FMU Files (*.fmu)";
 QString Helper::xmlFileTypes = "XML Files (*.xml)";
+QString Helper::initFileTypes = "Init Files (*_init.bin)";
 QString Helper::infoXmlFileTypes = "OM Info Files (*_info.json)";
 QString Helper::matFileTypes = "MAT Files (*.mat)";
 QString Helper::csvFileTypes = "CSV Files (*.csv)";
@@ -117,18 +118,11 @@ QFontInfo Helper::monospacedFontInfo = QFontInfo(QFont());
 QString Helper::toolsOptionsPath;
 QString Helper::speedOptions = "10,5,2,1,0.5,0.2,0.1";
 QStringList Helper::timeDisplayUnits = QStringList() << "min" << "h" << "d";
-/* Meta Modelica Types */
-QString Helper::MODELICA_METATYPE = QString("modelica_metatype");
+/* C types of the generated code */
 QString Helper::MODELICA_STRING = QString("modelica_string");
 QString Helper::MODELICA_BOOLEAN = QString("modelica_boolean");
 QString Helper::MODELICA_INETGER = QString("modelica_integer");
 QString Helper::MODELICA_REAL = QString("modelica_real");
-QString Helper::REPLACEABLE_TYPE_ANY = QString("replaceable type Any");
-QString Helper::RECORD = QString("record");
-QString Helper::LIST = QString("list");
-QString Helper::OPTION = QString("Option");
-QString Helper::TUPLE = QString("tuple");
-QString Helper::ARRAY = QString("Array");
 QString Helper::VALUE_OPTIMIZED_OUT = QString("value has been optimized out");
 /* Modelica Types */
 QString Helper::STRING = QString("String");
@@ -166,6 +160,8 @@ QString Helper::folder;
 QString Helper::browse;
 QString Helper::ok;
 QString Helper::cancel;
+QString Helper::yes;
+QString Helper::no;
 QString Helper::reset;
 QString Helper::close;
 QString Helper::error;
@@ -219,8 +215,6 @@ QString Helper::exportReadonlyPackage;
 QString Helper::exportReadonlyPackageTip;
 QString Helper::importFMU;
 QString Helper::importFMUTip;
-QString Helper::exportXML;
-QString Helper::exportXMLTip;
 QString Helper::exportToOMNotebook;
 QString Helper::exportToOMNotebookTip;
 QString Helper::importFromOMNotebook;
@@ -365,16 +359,6 @@ QString Helper::debuggingFileNotSaveInfo;
 QString Helper::algorithmicDebugger;
 QString Helper::debugConfigurations;
 QString Helper::debugConfigurationsTip;
-QString Helper::createGitReposiory;
-QString Helper::createGitReposioryTip;
-QString Helper::logCurrentFile;
-QString Helper::logCurrentFileTip;
-QString Helper::stageCurrentFileForCommit;
-QString Helper::stageCurrentFileForCommitTip;
-QString Helper::unstageCurrentFileFromCommit;
-QString Helper::unstageCurrentFileFromCommitTip;
-QString Helper::commitFiles;
-QString Helper::commitFilesTip;
 QString Helper::resume;
 QString Helper::interrupt;
 QString Helper::exit;
@@ -480,6 +464,8 @@ void Helper::initHelperVariables()
   Helper::browse = tr("Browse...");
   Helper::ok = tr("OK");
   Helper::cancel = tr("Cancel");
+  Helper::yes = tr("Yes");
+  Helper::no = tr("No");
   Helper::reset = tr("Reset");
   Helper::close = tr("Close");
   Helper::error = tr("Error");
@@ -534,8 +520,6 @@ void Helper::initHelperVariables()
   Helper::exportEncryptedPackageTip = tr("Exports the package as an encrypted package");
   Helper::importFMU = tr("Import FMU");
   Helper::importFMUTip = tr("Imports the model from a Functional Mock-up Unit (FMU)");
-  Helper::exportXML = tr("XML");
-  Helper::exportXMLTip = tr("Exports the model as XML");
   Helper::exportToOMNotebook = tr("Export to OMNotebook");
   Helper::exportToOMNotebookTip = tr("Exports the current model to OMNotebook");
   Helper::importFromOMNotebook = tr("Import from OMNotebook");
@@ -680,16 +664,6 @@ void Helper::initHelperVariables()
   Helper::algorithmicDebugger = tr("Algorithmic Debugger");
   Helper::debugConfigurations = tr("Debug Configurations");
   Helper::debugConfigurationsTip = tr("Manage debug configurations");
-  Helper::createGitReposiory = tr("Create Repository");
-  Helper::createGitReposioryTip = tr("Create a Git repository");
-  Helper::logCurrentFile = tr("Log Current File");
-  Helper::logCurrentFileTip = tr("Logging current file");
-  Helper::stageCurrentFileForCommit = tr("Stage Current File");
-  Helper::stageCurrentFileForCommitTip = tr("Staging current file for next commit");
-  Helper::unstageCurrentFileFromCommit = tr("Unstage Current File");
-  Helper::unstageCurrentFileFromCommitTip = tr("Unstaging current file from next commit");
-  Helper::commitFiles = tr("Commit");
-  Helper::commitFilesTip = tr("Committing modified files to the repository");
   Helper::resume = tr("Resume");
   Helper::interrupt = tr("Interrupt");
   Helper::exit = tr("Exit");
@@ -850,8 +824,6 @@ QString GUIMessages::getMessage(int type)
       return tr("Cannot move FMU to <b>%1</b>.");
     case FMU_EMPTY_PLATFORMS:
       return tr("A source-only FMU will be generated because an empty list of platforms is selected. If this is not intended, check settings in <b>%1->FMI->Platforms</b>.");
-    case XML_GENERATED:
-      return tr("The XML is generated at <b>%1</b>.");
     case FIGARO_GENERATED:
       return tr("The Figaro file is generated.");
     case ENCRYPTED_PACKAGE_GENERATED:

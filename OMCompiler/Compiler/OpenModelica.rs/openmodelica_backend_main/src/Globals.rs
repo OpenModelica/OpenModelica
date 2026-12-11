@@ -15,22 +15,6 @@ use std::cell::RefCell;
 // ── Thread-local roots (process-global by MetaModelica semantics) ─────────────
 
 thread_local! {
-    // Index 26 — interactiveCache
-    //
-    // Cache of interactive lookup results:
-    //   list of (program, path, environment).
-    // Set to Some(list) when cache is populated; None otherwise.
-    //
-    // Declared here rather than in `openmodelica_backend` because the tuple's
-    // third element, `Interactive.GraphicEnvCache`, is defined in this crate
-    // (Script/Interactive.mo); `openmodelica_backend` does not depend on
-    // `openmodelica_backend_main`.
-    pub static interactiveCache: RefCell<Option<metamodelica::List<(
-        openmodelica_ast::Absyn::Program,
-        metamodelica::Ref<openmodelica_ast::Absyn::Path>,
-        crate::Interactive::GraphicEnvCache,
-    )>>> = const { RefCell::new(None) };
-
     // Index 35 — fmuTranslation
     //
     // The FMU-grade translation translateModelFMU kept, which the buildModelFMU
@@ -67,6 +51,5 @@ thread_local! {
 /// which would otherwise free them node by node.
 pub fn leak_program_for_exit() {
     openmodelica_backend::Globals::symbolTable.with(|t| std::mem::forget(t.borrow().clone()));
-    interactiveCache.with(|c| std::mem::forget(c.borrow().clone()));
     fmuTranslation.with(|c| std::mem::forget(c.borrow().clone()));
 }

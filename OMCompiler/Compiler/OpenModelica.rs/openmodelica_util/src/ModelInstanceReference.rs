@@ -1,5 +1,5 @@
-//! In-memory model-instance references (issue #15219) — Rust port of
-//! `runtime/ModelInstanceReference_omc.c`, plus an in-process JSON walker.
+//! In-memory model-instance references (issue #15219), plus an in-process
+//! JSON walker.
 //!
 //! `NFApi.getModelInstanceReference` / `getModelInstanceAnnotationReference`
 //! build the same MetaModelica `JSON` structure as the non-reference variants
@@ -21,8 +21,8 @@
 //!
 //! ## Threading
 //! `store` runs on the compiler eval thread; OMEdit's `get`/walk/`release` run
-//! on its calling thread — the same thread in the in-process embedding, exactly
-//! as the C runtime assumed. The table mutex guards only the slot array; the
+//! on its calling thread — the same thread in the in-process embedding. The
+//! table mutex guards only the slot array; the
 //! contract is that a handle is not released while it is being walked.
 
 use std::cell::RefCell;
@@ -32,21 +32,18 @@ use std::ptr;
 use crate::JSON::JSON;
 use metamodelica::List;
 
-/// Number of live references, matching `MODEL_INSTANCE_REFERENCE_MAX` in the C
-/// runtime. OMEdit fetches and releases each handle promptly, so a small fixed
-/// table suffices.
+/// Number of live references. OMEdit fetches and releases each handle promptly,
+/// so a small fixed table suffices.
 const MAX: usize = 256;
 
-// Per-thread slot array. The C runtime used a process-global static (single
-// threaded, conservatively GC-scanned); the port instead keys on the thread
-// because (a) `JSON` is not `Send`/`Sync` — its `OBJECT` variant holds the
-// hash/eq closures of an `UnorderedMap` — so it cannot live in a `Sync` static,
-// and (b) the in-process embedding contract already requires `store` and the
-// OMEdit-side `get`/walk/`release` to run on the *same* thread (see `capi`). A
-// handle reaching a different thread simply finds an empty table and yields a
-// null pointer, letting OMEdit fall back to the JSON-string path. Each occupied
-// slot owns its tree, keeping it alive (the handle is a root, independent of
-// the cycle collector) until released.
+// Per-thread slot array, because (a) `JSON` is not `Send`/`Sync` — its `OBJECT`
+// variant holds the hash/eq closures of an `UnorderedMap` — so it cannot live
+// in a `Sync` static, and (b) the in-process embedding contract already
+// requires `store` and the OMEdit-side `get`/walk/`release` to run on the
+// *same* thread (see `capi`). A handle reaching a different thread simply finds
+// an empty table and yields a null pointer, letting OMEdit fall back to the
+// JSON-string path. Each occupied slot owns its tree, keeping it alive (the
+// handle is a root, independent of the cycle collector) until released.
 thread_local! {
     static TABLE: RefCell<[Option<metamodelica::Ref<JSON>>; MAX]> = RefCell::new([const { None }; MAX]);
 }
@@ -68,7 +65,7 @@ pub fn store(json: metamodelica::Ref<JSON>) -> i32 {
 }
 
 /// The stored value, or `None` for an invalid handle. Used by `OMGraphics`,
-/// which takes a handle just like the C runtime's entry points do.
+/// which takes a handle.
 pub fn get(handle: i32) -> Option<metamodelica::Ref<JSON>> {
     let i = handle - 1;
     if i < 0 || i as usize >= MAX {

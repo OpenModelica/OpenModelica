@@ -37,13 +37,13 @@ static SYM_MASK: AtomicU8 = AtomicU8::new(0);
 
 /// `initialAnalyticJacobian{B,C,D}`. C runs them inside `linearize`; the shared
 /// implementation asks which matrices are symbolic before the run, so they run
-/// here. `A`'s ran in `data::init_jac_a`, and C reads its `sizeTmpVars` rather
+/// here. `A`'s ran in `data::init_jac_a`, and C reads its `evalColumn` rather
 /// than a return code.
 pub fn initialize(data: *mut DATA, thread_data: *mut threadData_t) {
     if words(unsafe { &*(*data).modelData }) == 0 {
         return;
     }
-    let sym_a = crate::data::jac_a(data).is_some_and(|j| j.sizeTmpVars > 0);
+    let sym_a = crate::data::jac_a(data).is_some_and(|j| j.evalColumn.is_some());
     if !sym_a {
         return;
     }

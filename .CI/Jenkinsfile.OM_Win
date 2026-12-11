@@ -1,12 +1,8 @@
-// The whole testsuite on Windows, with an omc built with OMDev (MSYS2 UCRT64):
-// the Jenkins job Windows/OM_Win. It replaces the batch script that was typed
-// into the configuration of that job; the build and the testsuite run are in
-// .CI/scripts/om-win-testsuite.sh.
+// The simulation runtimes built with OMDev (MSYS2 UCRT64): the Jenkins job
+// Windows/OM_Win. omc for Windows is the MSVC build of the Rust nightly.
 //
 // Every build starts from a clean tree and stops at the first configuration or
-// build error. The old job kept its build tree and went on after an error, so
-// once that tree no longer configured it ran the testsuite with the omc of an
-// earlier revision for weeks (#18215).
+// build error.
 //
 // Job: "Pipeline script from SCM", repository OpenModelica/OpenModelica, branch
 // master, script path .CI/Jenkinsfile.OM_Win. The submodules are updated here,
@@ -33,8 +29,6 @@ pipeline {
   }
   environment {
     OMDEV = 'C:\\OMDevUCRT'
-    // the timings of the earlier runs, kept on the node (an MSYS path)
-    RUNTESTDB = '/c/dev'
   }
   stages {
     stage('Checkout') {
@@ -56,32 +50,20 @@ pipeline {
             checkout(scm).each { k, v -> env.setProperty(k, v) }
           }
           bat 'git submodule sync --recursive && git submodule update --init --recursive --force'
-          common = load("${env.WORKSPACE}/.CI/common.groovy")
-          // git clean of the tree and of the submodules: no build_cmake/ and no build/ of an earlier revision
-          common.standardSetup()
-          common.cloneOMDev()
+          writeFile file: "${env.WORKSPACE}@tmp/common.groovy", text: readTrusted('.CI/common.groovy')
+          common = load("${env.WORKSPACE}@tmp/common.groovy")
         }
       }
     }
-    stage('Build and test') {
+    stage('Build') {
       steps {
         script {
-          String workspace = env.WORKSPACE.replace('\\', '/')
-          bat """
-            If Defined LOCALAPPDATA (echo LOCALAPPDATA: %LOCALAPPDATA%) Else (Set "LOCALAPPDATA=C:\\Users\\OpenModelica\\AppData\\Local")
-            echo FMPY_TOOL: %FMPY_TOOL%
-            set HOME=C:\\dev\\
-            set MSYSTEM=UCRT64
-            "%OMDEV%\\tools\\msys\\usr\\bin\\sh" --login -c "bash ${workspace}/.CI/scripts/om-win-testsuite.sh"
-          """
+          common.buildRuntime(['-DCMAKE_BUILD_TYPE=Release',
+                               '-DOM_USE_CCACHE=OFF',
+                               '-DCMAKE_INSTALL_PREFIX=build',
+                               '-G "MinGW Makefiles"'])
         }
       }
-    }
-  }
-  post {
-    always {
-      // failed tests make the build unstable; no result.xml means the build failed before the testsuite
-      junit testResults: 'testsuite/partest/result.xml', allowEmptyResults: true, skipPublishingChecks: true
     }
   }
 }

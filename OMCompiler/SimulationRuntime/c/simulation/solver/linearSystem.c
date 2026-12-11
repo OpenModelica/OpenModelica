@@ -34,6 +34,7 @@
 #include "model_help.h"
 #include "../../util/omc_error.h"
 #include "../jacobian_util.h"
+#include "../arrayIndex.h"
 #include "../../util/rtclock.h"
 #include "nonlinearSystem.h"
 #include "linearSystem.h"
@@ -137,8 +138,7 @@ int initializeLinearSystems(DATA *data, threadData_t *threadData)
     linsys[i].min = (double*) malloc(size*sizeof(double));
     linsys[i].max = (double*) malloc(size*sizeof(double));
 
-    /* Init sparsitiy pattern */
-    linsys[i].initializeStaticLSData(data, threadData, &linsys[i], 1 /* true */);
+    initializeStaticLSData(data, threadData, &linsys[i]);
 
     /* allocate solver data */
     /* the implementation of matrix A is solver-specific */
@@ -241,7 +241,7 @@ int updateStaticDataOfLinearSystems(DATA *data, threadData_t *threadData)
     {
       throwStreamPrint(threadData, "Static data of Linear system not initialized for linear system %i",i);
     }
-    linsys[i].initializeStaticLSData(data, threadData, &linsys[i], 0 /* false */);
+    initializeStaticLSData(data, threadData, &linsys[i]);
   }
 
   messageClose(OMC_LOG_LS_V);

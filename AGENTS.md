@@ -24,8 +24,7 @@ Update with `git submodule update --init --recursive`.
 | `OMCompiler/Compiler/NBackEnd/`        | The new backend (`--newBackend`)                    |
 | `OMCompiler/Compiler/Template/`        | Code generators, Susan templates (`.tpl`)           |
 | `OMCompiler/Compiler/Script/`          | The scripting API (`CevalScriptBackend.mo`, ...)    |
-| `OMCompiler/Compiler/boot/`            | `bomc`, the bootstrapping compiler                  |
-| `OMCompiler/Compiler/OpenModelica.rs/` | Experimental Rust port of `omc` (off by default)    |
+| `OMCompiler/Compiler/OpenModelica.rs/` | mmtorust and the hand-written Rust of `omc`         |
 | `OMCompiler/SimulationRuntime/c/`      | The C simulation runtime (`C`, the default)         |
 | `OMCompiler/SimulationRuntime/rust/`   | The Rust simulation runtime (`C+Rust`, `wasm-jit`)  |
 | `OMCompiler/SimulationRuntime/cpp/`    | The C++ simulation runtime                          |
@@ -35,9 +34,9 @@ Update with `git submodule update --init --recursive`.
 
 ## Building
 
-CMake is the only build system. The default build is the bootstrapped C
-compiler: `bomc` is built from pre-translated C sources and then translates
-`OMCompiler/Compiler/**/*.mo` into `omc`. Platform dependencies are listed in
+CMake is the only build system. mmtorust transpiles
+`OMCompiler/Compiler/**/*.mo` to Rust, and cargo builds `omc` from it with the
+pinned nightly toolchain. Platform dependencies are listed in
 [OMCompiler/README.Linux.md](OMCompiler/README.Linux.md),
 [OMCompiler/README-macOS.md](OMCompiler/README-macOS.md) and
 [OMCompiler/README.Windows.md](OMCompiler/README.Windows.md); the options are in
@@ -45,7 +44,8 @@ compiler: `bomc` is built from pre-translated C sources and then translates
 if they are not, ask the user how they should be installed (by you or the user).
 
 ```sh
-cmake -S . -B build_cmake -DCMAKE_BUILD_TYPE=Release -DOM_ENABLE_GUI_CLIENTS=OFF
+cmake -S . -B build_cmake -DCMAKE_BUILD_TYPE=Release -DOM_ENABLE_GUI_CLIENTS=OFF \
+  -DRUST_OMC_FAST_RELEASE=ON
 cmake --build build_cmake --target install --parallel <N>
 ```
 
@@ -53,13 +53,18 @@ cmake --build build_cmake --target install --parallel <N>
   `build_cmake/install_cmake/bin/omc`. `omc` locates its libraries, builtin
   files and runtime relative to the install tree; binaries in the build tree
   do not work on their own.
+- `-DRUST_OMC_FAST_RELEASE=ON` builds the cargo release profile without LTO
+  and at `opt-level` 1, about twice as fast as the release profile of
+  `Cargo.toml`, which is for packages. The build tools (mmtorust, susan)
+  always use the release profile, and `omc` uses it with
+  `-DRUST_OMC_PROFILE=release`.
 - Turn off what you do not need to keep the build short:
   `-DOM_ENABLE_GUI_CLIENTS=OFF` unless you work on a GUI client,
   `-DOM_OMC_ENABLE_CPP_RUNTIME=OFF` unless you work on the C++ runtime,
   `-DOM_ENABLE_OMSIMULATOR=OFF` unless you need OMSimulator.
-- To only type-check MetaModelica changes, build the `OpenModelicaCompiler`
-  target. `bomc` checks interfaces and unused/undefined variables, so a
-  successful build catches most mistakes. Do this before running any tests.
+- To check MetaModelica changes, build the `rust_libopenmodelica` target (the
+  transpile and the compiler library). Type errors show up as Rust compile
+  errors. Do this before running any tests.
 - Build one target at a time and do not run the testsuite while building. Both
   are memory hungry.
 - `rtest` looks for `omc` in `build_cmake/install_cmake` or
@@ -167,11 +172,11 @@ cd testsuite/flattening/modelica/scodeinst
 
 A change must pass the testsuite with three values of `--simCodeTarget`:
 
-| Target     | Runtime                                    | `omc` built with          |
-| ---------- | ------------------------------------------ | ------------------------- |
-| `C`        | `SimulationRuntime/c/` (the default)       | the default options       |
-| `C+Rust`   | `SimulationRuntime/rust/`, linked natively | the default options       |
-| `wasm-jit` | `SimulationRuntime/rust/`, JIT-compiled    | `-DOM_OMC_ENABLE_RUST=ON` |
+| Target     | Runtime                                    |
+| ---------- | ------------------------------------------ |
+| `C`        | `SimulationRuntime/c/` (the default)       |
+| `C+Rust`   | `SimulationRuntime/rust/`, linked natively |
+| `wasm-jit` | `SimulationRuntime/rust/`, JIT-compiled    |
 
 ```sh
 cd testsuite/partest
@@ -181,10 +186,8 @@ OPENMODELICA_TEST_SIMCODETARGET=C+Rust RTEST_OMCFLAGS=--simCodeTarget=C+Rust \
   ../../../rtest MyTest.mos
 ```
 
-Only the Rust port of `omc` implements `wasm-jit`; it needs the toolchain
-described in [README.cmake.md](README.cmake.md). If you change the simulation
-runtime or code generation and cannot build it, say so and leave `wasm-jit`
-to CI.
+If you change the simulation runtime or code generation and cannot run a
+target, say so and leave it to CI.
 
 ### CI
 
@@ -195,8 +198,7 @@ guessing; the failure is often platform or library specific.
 Windows and macOS builds are only run when the PR has the
 `CI/Build MSYS2-UCRT64` or `CI/Build OSX` label.
 
-Some failures only show up in CI because the default local build does not
-build the Rust port of `omc`:
+Rules of the Rust build that are easy to miss:
 
 - `OMCompiler/Compiler/OpenModelica.rs` transpiles each package into the crate
   named by its `__OpenModelica_Interface` annotation. A new backend file
@@ -222,18 +224,59 @@ build the Rust port of `omc`:
 - Code must keep working on Linux, macOS and Windows (MSYS2/UCRT64).
 - Match the surrounding code: naming, indentation, idioms. Keep unrelated
   refactoring and reformatting out of the change.
-- Do not edit generated files. `Template/*.mo` comes from `Template/*.tpl`,
-  and the C sources under `OMCompiler/Compiler/boot/bomc` are regenerated as
-  described in CONTRIBUTING.md.
-- A scripting API function is declared in both
-  `FrontEnd/ModelicaBuiltin.mo` and `NFFrontEnd/NFModelicaBuiltin.mo` (keep
-  them in sync) and implemented in `Script/CevalScriptBackend.mo`. OMEdit
-  calls many of these functions; changing a signature can break it.
-- Add a regression test for a bug fix and for new behavior.
+- Do not edit generated files. `Template/*.mo` comes from `Template/*.tpl`.
+- A scripting API function is declared in
+  `NFFrontEnd/NFModelicaBuiltin.mo` and implemented in
+  `Script/CevalScriptBackend.mo`. OMEdit calls many of these functions;
+  changing a signature can break it.
+- Add a regression test for a bug fix and for new behavior (or ideally adapt
+  an older test).
 - Keep the description of a new flag to one line, and do not put issue
   numbers in flag text.
 - Keep `SimulationRuntime/c/` and `SimulationRuntime/rust/` in step: a fix
   or feature in one runtime usually belongs in the other as well.
+- Review your changes, especially looking for duplicated code (avoid code
+  duplication).
+
+### Scaling
+
+The testsuite does not find code that makes `omc` slow on large models: its
+models are small and CI has no timing checks. Do not add timing checks to
+tests. Library testing finds a slowdown only after the merge, and only in the
+models it runs. Thus check the scaling yourself.
+
+- Code that runs once per variable, equation, system or event must not search
+  a list that grows with the model (`List.find`, `listMember`, `List.any`,
+  `listGet`, a loop over all systems), and must not copy, reverse or append to
+  an accumulated list. Build an `UnorderedMap`, `UnorderedSet` or index array
+  once and look up the items in it.
+- When a change to `BackEnd/`, `NBackEnd/`, `SimCode/`, `NSimCode/` or a code
+  generator adds work per variable, equation or system, translate a model that
+  runs the changed code at two sizes, one 4 times larger than the other, with
+  `-d=execstat`. Compare the time of the steps that you changed, e.g.
+  `postOpt removeSimpleEquations` or
+  `simCode: created simulation system equations`. Use sizes at which these
+  steps take at least about one second. About 4 times as long (5 with
+  sorting) is good; about 16 times as long is quadratic and must be fixed.
+  For changes to FMU export, use `translateModelFMU` instead.
+- The model must have many of what the changed code loops over. The
+  `ScaledExperiments` packages of ScalableTestSuite (installed by
+  `testsuite-depends`) have models in many sizes, e.g. `CascadedFirstOrder`
+  (many equations), `DistributionSystemModelica` and `PowerSystemStepLoad`
+  (large algebraic loops), `ManyEvents` (events) and `SteamPipe` (state
+  selection). If none of them fits, write a model with a size parameter.
+- Put the model, the sizes and the times of the steps in the pull request
+  description.
+
+```modelica
+loadModel(ScalableTestSuite, {"2.2.0"}); getErrorString();
+translateModel(ScalableTestSuite.Elementary.SimpleODE.ScaledExperiments.CascadedFirstOrder_N_1600); getErrorString();
+```
+
+```sh
+OPENMODELICALIBRARY=$PWD/libraries/.openmodelica/libraries \
+  timeout 600 build_cmake/install_cmake/bin/omc -d=execstat scale.mos
+```
 
 ### Comments
 

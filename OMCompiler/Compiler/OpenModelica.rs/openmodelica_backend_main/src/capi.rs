@@ -18,9 +18,9 @@
 //! symbol table is reset per process). [`init`] and all subsequent [`eval`]
 //! calls must therefore run on the **same** thread, exactly as omc's own
 //! interactive loop is single-threaded. The caller is also responsible for
-//! providing a large stack (the C omc and this port's `main` both run on a
-//! dedicated multi-MiB stack, because the port only lowers self-tail-calls and
-//! deep traversals can overflow the default 8 MiB).
+//! providing a large stack (omc's `main` runs on a dedicated multi-MiB stack,
+//! because mmtorust only lowers self-tail-calls and deep traversals can
+//! overflow the default 8 MiB).
 
 use arcstr::ArcStr;
 use metamodelica::Result;

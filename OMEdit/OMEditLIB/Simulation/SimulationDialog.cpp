@@ -174,13 +174,13 @@ void SimulationDialog::setUpForm()
   // Output Interval
   mpNumberofIntervalsRadioButton = new QRadioButton(tr("Number of Intervals:"));
   mpNumberofIntervalsRadioButton->setChecked(true);
-  connect(mpNumberofIntervalsRadioButton, SIGNAL(toggled(bool)), SLOT(numberOfIntervalsRadioToggled(bool)));
+  connect(mpNumberofIntervalsRadioButton, &QRadioButton::toggled, this, &SimulationDialog::numberOfIntervalsRadioToggled);
   mpNumberofIntervalsSpinBox = new SpinBox;
   mpNumberofIntervalsSpinBox->setRange(0, std::numeric_limits<int>::max());
   mpNumberofIntervalsSpinBox->setSingleStep(100);
   // Interval
   mpIntervalRadioButton = new QRadioButton(tr("Interval:"));
-  connect(mpIntervalRadioButton, SIGNAL(toggled(bool)), SLOT(intervalRadioToggled(bool)));
+  connect(mpIntervalRadioButton, &QRadioButton::toggled, this, &SimulationDialog::intervalRadioToggled);
   mpIntervalTextBox = new QLineEdit;
   mpIntervalTextBox->setEnabled(false);
   // set the layout for simulation interval groupbox
@@ -207,11 +207,11 @@ void SimulationDialog::setUpForm()
   mpMethodComboBox = new ComboBox;
   mpMethodComboBox->addItems(solverMethods);
   Utilities::setToolTip(mpMethodComboBox, "Integration Methods", solverMethodsDesc);
-  connect(mpMethodComboBox, SIGNAL(currentIndexChanged(int)), SLOT(enableDisableOptions(int)));
+  connect(mpMethodComboBox, QOverload<int>::of(&QComboBox::currentIndexChanged), this, &SimulationDialog::enableDisableOptions);
   mpMehtodHelpButton = new QToolButton;
   mpMehtodHelpButton->setIcon(QIcon(":/Resources/icons/link-external.svg"));
   mpMehtodHelpButton->setToolTip(tr("Integration help"));
-  connect(mpMehtodHelpButton, SIGNAL(clicked()), SLOT(showIntegrationHelp()));
+  connect(mpMehtodHelpButton, &QToolButton::clicked, this, &SimulationDialog::showIntegrationHelp);
   // Tolerance
   mpToleranceLabel = new Label(tr("Tolerance:"));
   mpToleranceTextBox = new QLineEdit;
@@ -229,7 +229,7 @@ void SimulationDialog::setUpForm()
   mpOptionsGroupBox = new QGroupBox(Helper::options);
   // no root finding
   mpRootFindingCheckBox = new QCheckBox(tr("Root Finding"));
-  mpRootFindingCheckBox->setToolTip(tr("Activates the internal root finding procedure of methods: dassl and ida."));
+  mpRootFindingCheckBox->setToolTip(tr("Activates the internal root finding procedure of methods: dassl, ida and cvode."));
   // no restart
   mpRestartAfterEventCheckBox = new QCheckBox(tr("Restart After Event"));
   mpRestartAfterEventCheckBox->setToolTip(tr("Activates the restart of the integration method after an event is performed, used by the methods: dassl, ida"));
@@ -277,7 +277,7 @@ void SimulationDialog::setUpForm()
   mpNumberOfProcessorsNoteLabel = new Label(tr("Use 1 processor if you encounter problems during compilation."));
   // build only
   mpBuildOnlyCheckBox = new QCheckBox(tr("Build Only"));
-  connect(mpBuildOnlyCheckBox, SIGNAL(toggled(bool)), SLOT(buildOnly(bool)));
+  connect(mpBuildOnlyCheckBox, &QCheckBox::toggled, this, &SimulationDialog::buildOnly);
   // Launch Transformational Debugger checkbox
   mpLaunchTransformationalDebuggerCheckBox = new QCheckBox(tr("Launch Transformational Debugger"));
   // Launch Algorithmic Debugger checkbox
@@ -322,7 +322,7 @@ void SimulationDialog::setUpForm()
   mpInteractiveSimulationPortLabel = new Label(tr("Simulation server port: "));
   mpInteractiveSimulationPortLabel->setToolTip(tr("Specifies the embedded server port."));
   mpInteractiveSimulationPortNumberTextBox = new QLineEdit;
-  connect(mpInteractiveSimulationGroupBox, SIGNAL(toggled(bool)), SLOT(interactiveSimulation(bool)));
+  connect(mpInteractiveSimulationGroupBox, &QGroupBox::toggled, this, &SimulationDialog::interactiveSimulation);
   // interactive simulation layout
   QGridLayout *pInteractiveSimulationLayout = new QGridLayout;
   pInteractiveSimulationLayout->setColumnStretch(1, 1);
@@ -357,10 +357,10 @@ void SimulationDialog::setUpForm()
   mpSimulationFlagsTabScrollArea->setWidget(mpSimulationFlagsTab);
   // Model Setup File
   mpModelSetupFileLabel = new Label(tr("Model Setup File (Optional):"));
-  mpModelSetupFileLabel->setToolTip(tr("Specifies a new setup XML file to the generated simulation code."));
+  mpModelSetupFileLabel->setToolTip(tr("Specifies the init file (_init.bin) of the generated simulation code."));
   mpModelSetupFileTextBox = new QLineEdit;
   mpModelSetupFileBrowseButton = new QPushButton(Helper::browse);
-  connect(mpModelSetupFileBrowseButton, SIGNAL(clicked()), SLOT(browseModelSetupFile()));
+  connect(mpModelSetupFileBrowseButton, &QPushButton::clicked, this, &SimulationDialog::browseModelSetupFile);
   mpModelSetupFileBrowseButton->setAutoDefault(false);
   // Initialization Methods
   mpInitializationMethodLabel = new Label(tr("Initialization Method (Optional):"));
@@ -378,7 +378,7 @@ void SimulationDialog::setUpForm()
   mpEquationSystemInitializationFileLabel->setToolTip(tr("Specifies an external file for the initialization of the model."));
   mpEquationSystemInitializationFileTextBox = new QLineEdit;
   mpEquationSystemInitializationFileBrowseButton = new QPushButton(Helper::browse);
-  connect(mpEquationSystemInitializationFileBrowseButton, SIGNAL(clicked()), SLOT(browseEquationSystemInitializationFile()));
+  connect(mpEquationSystemInitializationFileBrowseButton, &QPushButton::clicked, this, &SimulationDialog::browseEquationSystemInitializationFile);
   mpEquationSystemInitializationFileBrowseButton->setAutoDefault(false);
   // Equation System time
   mpEquationSystemInitializationTimeLabel = new Label(tr("Equation System Initialization Time (Optional):"));
@@ -445,7 +445,7 @@ void SimulationDialog::setUpForm()
   mpSimulationFlagsHelpButton = new QToolButton;
   mpSimulationFlagsHelpButton->setIcon(QIcon(":/Resources/icons/link-external.svg"));
   mpSimulationFlagsHelpButton->setToolTip(tr("Simulation flags help"));
-  connect(mpSimulationFlagsHelpButton, SIGNAL(clicked()), SLOT(showSimulationFlagsHelp()));
+  connect(mpSimulationFlagsHelpButton, &QToolButton::clicked, this, &SimulationDialog::showSimulationFlagsHelp);
   // additional simulation flags layout
   QHBoxLayout *pAdditionalSimulationFlagsTabLayout = new QHBoxLayout;
   pAdditionalSimulationFlagsTabLayout->addWidget(mpAdditionalSimulationFlagsTextBox);
@@ -494,14 +494,14 @@ void SimulationDialog::setUpForm()
                                    "If you want to change the output path then update the working directory in Options/Preferences."));
   mpResultFileNameLabel = new Label(tr("Result File (Optional):"));
   mpResultFileNameTextBox = new QLineEdit;
-  connect(mpOutputFormatComboBox, SIGNAL(currentIndexChanged(int)), SLOT(resultFileNameChanged(int)));
+  connect(mpOutputFormatComboBox, QOverload<int>::of(&QComboBox::currentIndexChanged), this, &SimulationDialog::resultFileNameChanged);
   // Variable filter
   mpVariableFilterLabel = new Label(tr("Variable Filter (Optional):"));
   mpVariableFilterTextBox = new QLineEdit(".*");
   mpVariableFilterHelpButton = new QToolButton;
   mpVariableFilterHelpButton->setIcon(QIcon(":/Resources/icons/link-external.svg"));
   mpVariableFilterHelpButton->setToolTip(tr("Variable Filter help"));
-  connect(mpVariableFilterHelpButton, SIGNAL(clicked()), SLOT(showVariableFilterHelp()));
+  connect(mpVariableFilterHelpButton, &QToolButton::clicked, this, &SimulationDialog::showVariableFilterHelp);
   // Protected Variabels
   mpProtectedVariablesCheckBox = new QCheckBox(tr("Protected Variables if not encrypted"));
   // ignore hide result
@@ -568,10 +568,10 @@ void SimulationDialog::setUpForm()
   // Create the buttons
   mpOkButton = new QPushButton(Helper::ok);
   mpOkButton->setAutoDefault(true);
-  connect(mpOkButton, SIGNAL(clicked()), this, SLOT(simulate()));
+  connect(mpOkButton, &QPushButton::clicked, this, &SimulationDialog::simulate);
   mpCancelButton = new QPushButton(Helper::cancel);
   mpCancelButton->setAutoDefault(false);
-  connect(mpCancelButton, SIGNAL(clicked()), this, SLOT(reject()));
+  connect(mpCancelButton, &QPushButton::clicked, this, &SimulationDialog::reject);
   // adds buttons to the button box
   mpButtonBox = new QDialogButtonBox(Qt::Horizontal);
   mpButtonBox->addButton(mpOkButton, QDialogButtonBox::ActionRole);
@@ -668,7 +668,6 @@ void SimulationDialog::initializeFields(bool isReSimulate, SimulationOptions sim
       mpTranslationFlagsWidget->getEvaluateAllParametersCheckBox()->setChecked(pGlobalTranslationFlagsWidget->getEvaluateAllParametersCheckBox()->isChecked());
       mpTranslationFlagsWidget->getNLSanalyticJacobianCheckBox()->setChecked(pGlobalTranslationFlagsWidget->getNLSanalyticJacobianCheckBox()->isChecked());
       mpTranslationFlagsWidget->getParmodautoCheckBox()->setChecked(pGlobalTranslationFlagsWidget->getParmodautoCheckBox()->isChecked());
-      mpTranslationFlagsWidget->getOldInstantiationCheckBox()->setChecked(pGlobalTranslationFlagsWidget->getOldInstantiationCheckBox()->isChecked());
       mpTranslationFlagsWidget->getEnableFMUImportCheckBox()->setChecked(pGlobalTranslationFlagsWidget->getEnableFMUImportCheckBox()->isChecked());
       mpTranslationFlagsWidget->getProfilingComboBox()->setCurrentIndex(pGlobalTranslationFlagsWidget->getProfilingComboBox()->currentIndex());
       mpTranslationFlagsWidget->getAdditionalTranslationFlagsTextBox()->setText(pGlobalTranslationFlagsWidget->getAdditionalTranslationFlagsTextBox()->text());
@@ -734,8 +733,6 @@ void SimulationDialog::initializeFields(bool isReSimulate, SimulationOptions sim
                 mpTranslationFlagsWidget->getEvaluateAllParametersCheckBox()->setChecked(true);
               } else if (commandLineOptionValue.compare("NLSanalyticJacobian") == 0) {
                 mpTranslationFlagsWidget->getNLSanalyticJacobianCheckBox()->setChecked(true);
-              } else if (commandLineOptionValue.compare("newInst") == 0) {
-                mpTranslationFlagsWidget->getOldInstantiationCheckBox()->setChecked(false);
               } else {
                 additionalDebugFlagsList.append(commandLineOptionValue);
               }
@@ -1721,16 +1718,11 @@ void SimulationDialog::performSimulation(const SimulationOptions &simulationOpti
   /* build the simulation parameters */
   simulationParameters.append("startTime=").append(mpStartTimeTextBox->text());
   simulationParameters.append(", stopTime=").append(mpStopTimeTextBox->text());
-  QString numberOfIntervals;
   if (mpNumberofIntervalsRadioButton->isChecked()) {
-    numberOfIntervals = QString::number(mpNumberofIntervalsSpinBox->value());
+    simulationParameters.append(", numberOfIntervals=").append(QString::number(mpNumberofIntervalsSpinBox->value()));
   } else {
-    qreal startTime = mpStartTimeTextBox->text().toDouble();
-    qreal stopTime = mpStopTimeTextBox->text().toDouble();
-    qreal interval = mpIntervalTextBox->text().toDouble();
-    numberOfIntervals = QString::number((stopTime - startTime) / interval);
+    simulationParameters.append(", stepSize=").append(QString::number(mpIntervalTextBox->text().toDouble(), 'g', QLocale::FloatingPointShortest));
   }
-  simulationParameters.append(", numberOfIntervals=").append(numberOfIntervals);
   simulationParameters.append(", method=").append("\"").append(mpMethodComboBox->currentText()).append("\"");
   if (!mpToleranceTextBox->text().isEmpty()) {
     simulationParameters.append(", tolerance=").append(mpToleranceTextBox->text());
@@ -1766,14 +1758,7 @@ void SimulationDialog::performSimulation(const SimulationOptions &simulationOpti
   QApplication::restoreOverrideCursor();
   mIsReSimulate = false;
   if (isTranslationSuccessful) {
-    // check if we can compile using the target build
     SimulationPage *pSimulationPage = OptionsDialog::instance()->getSimulationPage();
-    QString targetBuild = pSimulationPage->getTargetBuildComboBox()->itemData(pSimulationPage->getTargetBuildComboBox()->currentIndex()).toString();
-    if ((targetBuild.compare("vxworks69") == 0) || (targetBuild.compare("debugrt") == 0)) {
-      QString msg = tr("Generated code for the target build <b>%1</b> at %2.").arg(targetBuild).arg(simulationOptions.getWorkingDirectory());
-      MessagesWidget::instance()->addGUIMessage(MessageItem(MessageItem::Modelica, msg, Helper::scriptingKind, Helper::notificationLevel));
-      return;
-    }
     QString targetLanguage = pSimulationPage->getTargetLanguageComboBox()->currentText();
     // check if we can compile using the target language
     if ((targetLanguage.compare("C") == 0) || (targetLanguage.compare("Cpp") == 0)) {
@@ -1958,8 +1943,8 @@ bool SimulationDialog::createOpcUaClient(SimulationOptions simulationOptions, QS
   pOpcUaWorker->moveToThread(pOpcUaClient->getSampleThread());
   pOpcUaClient->getSampleThread()->start();
 
-  connect(pOpcUaWorker, SIGNAL(sendAddMonitoredItem(int,QString)), pOpcUaWorker, SLOT(addMonitoredItem(int,QString)));
-  connect(pOpcUaWorker, SIGNAL(sendRemoveMonitoredItem(QString)), pOpcUaWorker, SLOT(removeMonitoredItem(QString)));
+  connect(pOpcUaWorker, &OpcUaWorker::sendAddMonitoredItem, pOpcUaWorker, &OpcUaWorker::addMonitoredItem);
+  connect(pOpcUaWorker, &OpcUaWorker::sendRemoveMonitoredItem, pOpcUaWorker, &OpcUaWorker::removeMonitoredItem);
   // insert the newly created OpcUaClient to the data structure
   mOpcUaClientsMap.insert(simulationOptions.getInteractiveSimulationPortNumber(), pOpcUaClient);
   // determine the model owner of the interactive plot window
@@ -1974,12 +1959,12 @@ bool SimulationDialog::createOpcUaClient(SimulationOptions simulationOptions, QS
   } else {
     pInteractivePlotWindow = pPlotWindowContainer->addInteractivePlotWindow(owner, simulationOptions.getInteractiveSimulationPortNumber());
   }
-  connect(pOpcUaWorker, SIGNAL(sendUpdateCurves()), pInteractivePlotWindow, SLOT(updateCurves()));
+  connect(pOpcUaWorker, &OpcUaWorker::sendUpdateCurves, pInteractivePlotWindow, &OMPlot::PlotWindow::updateCurves);
   qRegisterMetaType<QPair<double,double>>();
-  connect(pOpcUaWorker, SIGNAL(sendUpdateYAxis(QPair<double,double>)), pInteractivePlotWindow, SLOT(updateYAxis(QPair<double, double>)));
-  connect(pInteractivePlotWindow->getStartSimulationButton(), SIGNAL(clicked()), pOpcUaWorker, SLOT(startInteractiveSimulation()));
-  connect(pInteractivePlotWindow->getPauseSimulationButton(), SIGNAL(clicked()), pOpcUaWorker, SLOT(pauseInteractiveSimulation()));
-  connect(pInteractivePlotWindow->getSimulationSpeedBox(), SIGNAL(editTextChanged(QString)), pOpcUaWorker, SLOT(setSpeed(QString)));
+  connect(pOpcUaWorker, &OpcUaWorker::sendUpdateYAxis, pInteractivePlotWindow, &OMPlot::PlotWindow::updateYAxis);
+  connect(pInteractivePlotWindow->getStartSimulationButton(), &QToolButton::clicked, pOpcUaWorker, &OpcUaWorker::startInteractiveSimulation);
+  connect(pInteractivePlotWindow->getPauseSimulationButton(), &QToolButton::clicked, pOpcUaWorker, &OpcUaWorker::pauseInteractiveSimulation);
+  connect(pInteractivePlotWindow->getSimulationSpeedBox(), &QComboBox::editTextChanged, pOpcUaWorker, &OpcUaWorker::setSpeed);
   pOpcUaClient->setTargetPlotWindow(pInteractivePlotWindow);
   // fetch variables
   QStringList list = pOpcUaClient->fetchVariableNamesFromServer();
@@ -2044,8 +2029,14 @@ void SimulationDialog::simulationProcessFinished(SimulationOptions simulationOpt
     if (simulationOptions.getSimulateWithAnimation()) {
       const bool animatable = simulationOptions.getFullResultFileName().endsWith(".mat") || simulationOptions.getFullResultFileName().endsWith(".arrow");
       if (animatable) {
-        MainWindow::instance()->getPlotWindowContainer()->addAnimationWindow();
-        AnimationWindow *pAnimationWindow = MainWindow::instance()->getPlotWindowContainer()->getCurrentAnimationWindow();
+        PlotWindowContainer *pPlotWindowContainer = MainWindow::instance()->getPlotWindowContainer();
+        AnimationWindow *pAnimationWindow = pPlotWindowContainer->getAnimationWindow(resultFileInfo.absoluteFilePath());
+        if (pAnimationWindow) {
+          pPlotWindowContainer->setActiveSubWindow(qobject_cast<QMdiSubWindow*>(pAnimationWindow->parentWidget()));
+        } else {
+          pPlotWindowContainer->addAnimationWindow();
+          pAnimationWindow = pPlotWindowContainer->getCurrentAnimationWindow();
+        }
         if (pAnimationWindow) {
           pAnimationWindow->openAnimationFile(resultFileInfo.absoluteFilePath());
         }
@@ -2153,6 +2144,17 @@ void SimulationDialog::plotAnnotatedFigures(const QString &className, const QStr
         return pPlotWindow;
       }
     }
+    // Reuse an empty plot window that is not linked to a figure, e.g., the one opened with the plotting perspective.
+    for (QMdiSubWindow *pSubWindow : pPlotWindowContainer->subWindowList()) {
+      OMPlot::PlotWindow *pPlotWindow = qobject_cast<OMPlot::PlotWindow*>(pSubWindow->widget());
+      if (pPlotWindow && (parametric ? pPlotWindow->isPlotParametric() : pPlotWindow->isPlot())
+          && !pPlotWindow->property("modelicaAnnotatedPlotKey").isValid()
+          && !pPlotWindow->property(Helper::modelicaFigureTitle.toStdString().c_str()).isValid()
+          && pPlotWindow->getPlot()->getPlotCurvesList().isEmpty()) {
+        pPlotWindowContainer->setActiveSubWindow(pSubWindow);
+        return pPlotWindow;
+      }
+    }
 
     if (parametric) {
       pPlotWindowContainer->addParametricPlotWindow();
@@ -2175,6 +2177,13 @@ void SimulationDialog::plotAnnotatedFigures(const QString &className, const QStr
     return std::isfinite(bound);
   };
   auto applyAxis = [getAxisBound](OMPlot::PlotWindow *pPlotWindow, const ModelInstance::Axis *pAxis, int axis) {
+    const bool logScale = pAxis && pAxis->getScale() && pAxis->getScale()->getScaleType() == QStringLiteral("Log");
+    // OMPlot has one log setting for both y axes, so only the left y axis sets it.
+    if (axis == QwtPlot::xBottom) {
+      pPlotWindow->setLogX(logScale);
+    } else if (axis == QwtPlot::yLeft) {
+      pPlotWindow->setLogY(logScale);
+    }
     QwtPlot *pPlot = pPlotWindow->getPlot();
     pPlot->setAxisAutoScale(axis, pPlotWindow->getAutoScaleButton()->isChecked());
     double min = 0.0;
@@ -2252,7 +2261,11 @@ void SimulationDialog::plotAnnotatedFigures(const QString &className, const QStr
 
         if (!figure->getTitle().isEmpty()) {
           if (pPlotWindow->property("modelicaAnnotatedPlotKey").toString() != windowKey) {
-            pPlotWindow->setWindowTitle(pPlotWindowContainer->getUniqueName(figure->getTitle() + " : "));
+            const QString &figureTitle = figure->getTitle();
+            if (pPlotWindow->windowTitle() != figureTitle) {
+              pPlotWindow->setWindowTitle(pPlotWindowContainer->isUniqueName(figureTitle) ? figureTitle
+                                                                                          : pPlotWindowContainer->getNextName(figureTitle, pPlotWindow));
+            }
           }
           // Keep the model title separate from the unique MDI title used to distinguish windows.
           pPlotWindow->setProperty(Helper::modelicaFigureTitle.toStdString().c_str(), figure->getTitle());
@@ -2362,13 +2375,17 @@ void SimulationDialog::intervalRadioToggled(bool toggle)
 void SimulationDialog::enableDisableOptions(int index)
 {
   const QString method = mpMethodComboBox->itemText(index);
-  if (method.compare(QStringLiteral("auto")) == 0 || method.compare(QStringLiteral("dassl")) == 0 || method.compare(QStringLiteral("ida")) == 0 || method.compare(QStringLiteral("gbode")) == 0) {
+  if (method.compare(QStringLiteral("auto")) == 0 || method.compare(QStringLiteral("dassl")) == 0 || method.compare(QStringLiteral("ida")) == 0
+      || method.compare(QStringLiteral("cvode")) == 0 || method.compare(QStringLiteral("gbode")) == 0) {
     mpOptionsGroupBox->setEnabled(true);
-    mpEquidistantTimeGridCheckBox->setEnabled(true);
     // gbode doesn't handle following options yet
     bool isGbode = method.compare(QStringLiteral("gbode")) == 0;
+    bool isCvode = method.compare(QStringLiteral("cvode")) == 0;
+    mpEquidistantTimeGridCheckBox->setEnabled(!isCvode);
     mpRootFindingCheckBox->setEnabled(!isGbode);
-    mpRestartAfterEventCheckBox->setEnabled(!isGbode);
+    mpRestartAfterEventCheckBox->setEnabled(!isGbode && !isCvode);
+    mpMaxStepSizeLabel->setEnabled(!isCvode);
+    mpMaxStepSizeTextBox->setEnabled(!isCvode);
     mpMaxIntegrationOrderSpinBox->setEnabled(!isGbode);
   } else {
     mpOptionsGroupBox->setEnabled(false);
@@ -2426,7 +2443,7 @@ void SimulationDialog::interactiveSimulation(bool checked)
  */
 void SimulationDialog::browseModelSetupFile()
 {
-  mpModelSetupFileTextBox->setText(StringHandler::getOpenFileName(this,QString(Helper::applicationName).append(" - ").append(Helper::chooseFile), NULL, Helper::xmlFileTypes, NULL));
+  mpModelSetupFileTextBox->setText(StringHandler::getOpenFileName(this,QString(Helper::applicationName).append(" - ").append(Helper::chooseFile), NULL, Helper::initFileTypes, NULL));
 }
 
 /*!
@@ -2561,18 +2578,18 @@ DataReconciliationDialog::DataReconciliationDialog(LibraryTreeItem *pLibraryTree
   mpDataReconciliationAlgorithmComboBox = new ComboBox;
   mpDataReconciliationAlgorithmComboBox->addItem(tr("Data Reconciliation"), QString("dataReconciliation"));
   mpDataReconciliationAlgorithmComboBox->addItem(tr("Boundary Conditions"), QString("dataReconciliationBoundaryConditions"));
-  connect(mpDataReconciliationAlgorithmComboBox, SIGNAL(currentIndexChanged(int)), this, SLOT(switchAlgorithmPage(int)));
+  connect(mpDataReconciliationAlgorithmComboBox, QOverload<int>::of(&QComboBox::currentIndexChanged), this, &DataReconciliationDialog::switchAlgorithmPage);
 
   // data Reconciliation algorithm items
   mpDataReconciliationMeasurementInputFileLabel = new Label(tr("Measurement Input File:"));
   mpDataReconciliationMeasurementInputFileTextBox = new QLineEdit;
   mpDataReconciliationMeasurementInputFileBrowseButton = new QPushButton(Helper::browse);
-  connect(mpDataReconciliationMeasurementInputFileBrowseButton, SIGNAL(clicked()), SLOT(browseDataReconciliationMeasurementInputFile()));
+  connect(mpDataReconciliationMeasurementInputFileBrowseButton, &QPushButton::clicked, this, &DataReconciliationDialog::browseDataReconciliationMeasurementInputFile);
   mpDataReconciliationMeasurementInputFileBrowseButton->setAutoDefault(false);
   mpDataReconciliationCorrelationMatrixInputFileLabel = new Label(tr("Correlation Matrix Input File:"));
   mpDataReconciliationCorrelationMatrixInputFileTextBox = new QLineEdit;
   mpDataReconciliationCorrelationMatrixInputFileBrowseButton = new QPushButton(Helper::browse);
-  connect(mpDataReconciliationCorrelationMatrixInputFileBrowseButton, SIGNAL(clicked()), SLOT(browseDataReconciliationCorrelationMatrixInputFile()));
+  connect(mpDataReconciliationCorrelationMatrixInputFileBrowseButton, &QPushButton::clicked, this, &DataReconciliationDialog::browseDataReconciliationCorrelationMatrixInputFile);
   mpDataReconciliationCorrelationMatrixInputFileBrowseButton->setAutoDefault(false);
   mpDataReconciliationEpsilonLabel = new Label(tr("Epsilon:"));
   mpDataReconciliationEpsilonTextBox = new QLineEdit("1.e-10");
@@ -2584,12 +2601,12 @@ DataReconciliationDialog::DataReconciliationDialog(LibraryTreeItem *pLibraryTree
   mpBoundaryConditionMeasurementInputFileLabel = new Label(tr("Reconciled Measurement File:"));
   mpBoundaryConditionMeasurementInputFileTextBox = new QLineEdit;
   mpBoundaryConditionMeasurementInputFileBrowseButton = new QPushButton(Helper::browse);
-  connect(mpBoundaryConditionMeasurementInputFileBrowseButton, SIGNAL(clicked()), SLOT(browseBoundaryConditionMeasurementInputFile()));
+  connect(mpBoundaryConditionMeasurementInputFileBrowseButton, &QPushButton::clicked, this, &DataReconciliationDialog::browseBoundaryConditionMeasurementInputFile);
   mpBoundaryConditionMeasurementInputFileBrowseButton->setAutoDefault(false);
   mpBoundaryConditionCorrelationMatrixInputFileLabel = new Label(tr("Reconciled Correlation Matrix File:"));
   mpBoundaryConditionCorrelationMatrixInputFileTextBox = new QLineEdit;
   mpBoundaryConditionCorrelationMatrixInputFileBrowseButton = new QPushButton(Helper::browse);
-  connect(mpBoundaryConditionCorrelationMatrixInputFileBrowseButton, SIGNAL(clicked()), SLOT(browseBoundaryConditionCorrelationMatrixInputFile()));
+  connect(mpBoundaryConditionCorrelationMatrixInputFileBrowseButton, &QPushButton::clicked, this, &DataReconciliationDialog::browseBoundaryConditionCorrelationMatrixInputFile);
   mpBoundaryConditionCorrelationMatrixInputFileBrowseButton->setAutoDefault(false);
 
   // save settings
@@ -2598,10 +2615,10 @@ DataReconciliationDialog::DataReconciliationDialog(LibraryTreeItem *pLibraryTree
   // Create the buttons
   mpCalculateButton = new QPushButton(tr("Calculate"));
   mpCalculateButton->setAutoDefault(true);
-  connect(mpCalculateButton, SIGNAL(clicked()), SLOT(calculateDataReconciliation()));
+  connect(mpCalculateButton, &QPushButton::clicked, this, &DataReconciliationDialog::calculateDataReconciliation);
   mpCancelButton = new QPushButton(Helper::cancel);
   mpCancelButton->setAutoDefault(false);
-  connect(mpCancelButton, SIGNAL(clicked()), SLOT(reject()));
+  connect(mpCancelButton, &QPushButton::clicked, this, &DataReconciliationDialog::reject);
   // add buttons
   mpButtonBox = new QDialogButtonBox(Qt::Horizontal);
   mpButtonBox->addButton(mpCalculateButton, QDialogButtonBox::ActionRole);

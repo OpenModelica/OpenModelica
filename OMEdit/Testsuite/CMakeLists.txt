@@ -38,6 +38,10 @@ macro(add_omedit_test test_name test_source_files)
   message(STATUS "Added OMEdit test ${test_name}.")
 endmacro()
 
+set(OMEDIT_TEST_ALGORITHMICDEBUGGER_SOURCES AlgorithmicDebugger/AlgorithmicDebuggerTest.cpp
+                                            AlgorithmicDebugger/AlgorithmicDebuggerTest.h)
+add_omedit_test(AlgorithmicDebugger "${OMEDIT_TEST_ALGORITHMICDEBUGGER_SOURCES}")
+
 set(OMEDIT_TEST_AUTOCOMPLETION_SOURCES AutoCompletion/AutoCompletionTest.cpp
                                         AutoCompletion/AutoCompletionTest.h)
 add_omedit_test(AutoCompletion "${OMEDIT_TEST_AUTOCOMPLETION_SOURCES}")
@@ -66,9 +70,21 @@ set(OMEDIT_TEST_CONDITIONALCOMPONENT_SOURCES ConditionalComponent/ConditionalCom
                                                    ConditionalComponent/ConditionalComponentTest.h)
 add_omedit_test(ConditionalComponent "${OMEDIT_TEST_CONDITIONALCOMPONENT_SOURCES}")
 
+set(OMEDIT_TEST_CONNECTORSIZING_SOURCES ConnectorSizing/ConnectorSizingTest.cpp
+                                        ConnectorSizing/ConnectorSizingTest.h)
+add_omedit_test(ConnectorSizing "${OMEDIT_TEST_CONNECTORSIZING_SOURCES}")
+
+set(OMEDIT_TEST_CREATEMODELFROMSELECTION_SOURCES CreateModelFromSelection/CreateModelFromSelectionTest.cpp
+                                                 CreateModelFromSelection/CreateModelFromSelectionTest.h)
+add_omedit_test(CreateModelFromSelection "${OMEDIT_TEST_CREATEMODELFROMSELECTION_SOURCES}")
+
 set(OMEDIT_TEST_DIAGRAM_SOURCES Diagram/Diagram.cpp
                                 Diagram/Diagram.h)
 add_omedit_test(Diagram "${OMEDIT_TEST_DIAGRAM_SOURCES}")
+
+set(OMEDIT_TEST_DUPLICATECLASS_SOURCES DuplicateClass/DuplicateClassTest.cpp
+                                       DuplicateClass/DuplicateClassTest.h)
+add_omedit_test(DuplicateClass "${OMEDIT_TEST_DUPLICATECLASS_SOURCES}")
 
 set(OMEDIT_TEST_DYNAMICANNOTATION_SOURCES DynamicAnnotation/DynamicAnnotationTest.cpp
                                            DynamicAnnotation/DynamicAnnotationTest.h)
@@ -95,6 +111,10 @@ add_omedit_test(Homotopy "${OMEDIT_TEST_HOMOTOPY_SOURCES}")
 # Set a 5 min timeout for the Homotopy test. This should be investigated
 # to figure out why it takes so long in the first place.
 # set_tests_properties(Homotopy PROPERTIES TIMEOUT 300)
+
+set(OMEDIT_TEST_SIMULATIONINTERVAL_SOURCES SimulationInterval/SimulationIntervalTest.cpp
+                                           SimulationInterval/SimulationIntervalTest.h)
+add_omedit_test(SimulationInterval "${OMEDIT_TEST_SIMULATIONINTERVAL_SOURCES}")
 
 set(OMEDIT_TEST_LANGUAGESERVER_SOURCES LanguageServer/LanguageServerTest.cpp
                                        LanguageServer/LanguageServerTest.h)
@@ -159,6 +179,14 @@ add_omedit_test(OuterParameterDialog "${OMEDIT_TEST_OUTERPARAMETERDIALOG_SOURCES
 set(OMEDIT_TEST_RECORDCHOICESALLMATCHING_SOURCES RecordChoicesAllMatching/RecordChoicesAllMatching.cpp
                                                    RecordChoicesAllMatching/RecordChoicesAllMatching.h)
 add_omedit_test(RecordChoicesAllMatching "${OMEDIT_TEST_RECORDCHOICESALLMATCHING_SOURCES}")
+
+set(OMEDIT_TEST_FINALEACHTOOLBUTTON_SOURCES FinalEachToolButton/FinalEachToolButtonTest.cpp
+                                           FinalEachToolButton/FinalEachToolButtonTest.h)
+add_omedit_test(FinalEachToolButton "${OMEDIT_TEST_FINALEACHTOOLBUTTON_SOURCES}")
+
+set(OMEDIT_TEST_GITLINECHANGES_SOURCES GitLineChanges/GitLineChangesTest.cpp
+                                       GitLineChanges/GitLineChangesTest.h)
+add_omedit_test(GitLineChanges "${OMEDIT_TEST_GITLINECHANGES_SOURCES}")
 
 set(OMEDIT_TEST_STRINGHANDLER_SOURCES StringHandler/StringHandlerTest.cpp
                                        StringHandler/StringHandlerTest.h)

@@ -1,7 +1,6 @@
 // name: symjacdumpverbose.mos
 // keywords: omc debug dump
 // status: correct
-// cflags: -d=-newInst
 // suite: disabled
 // 
 // omc debug dump: +d=symjacdumpverbose
@@ -720,6 +719,6 @@ buildModel(testSymjacdumpverbose); getErrorString();
 // ---+++  sparse pattern vars +++---
 //
 // ---+++  sparse pattern transpose +++---
-// {"testSymjacdumpverbose","testSymjacdumpverbose_init.xml"}
+// {"testSymjacdumpverbose","testSymjacdumpverbose_init.bin"}
 // ""
 // endResult

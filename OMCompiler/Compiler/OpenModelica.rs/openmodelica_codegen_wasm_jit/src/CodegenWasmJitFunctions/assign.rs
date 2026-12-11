@@ -5,7 +5,13 @@ use super::*;
 
 pub(super) fn compile_stmts(ctx: &mut FnCtx, stmts: &List<metamodelica::Ref<DAE::Statement>>) -> Result<()> {
     for s in &**stmts {
+        let from = ctx.instrs.len();
         compile_stmt(ctx, s)?;
+        // C's `algStatement` checks after every statement of a function; only
+        // a C call sets the error state.
+        if ctx.native_fn.is_some() && ctx.calls_c_since(from) && !ctx.checked_since_call() {
+            ctx.emit_error_check();
+        }
     }
     Ok(())
 }
@@ -18,16 +24,46 @@ pub(super) fn compile_assign(ctx: &mut FnCtx, lhs: &DAE::Exp, rhs: &DAE::Exp) ->
         return compile_tuple_assign(ctx, PR, rhs);
     }
     let DAE::Exp::CREF { componentRef, .. } = lhs else {
-        crate::CodegenWasmJit::record_error(format!(
-            "CodegenWasmJit: assignment to non-cref lhs `{}`",
-            dumped_exp(lhs)?
-        ));
+        let lhs = dumped_exp(lhs)?;
+        note_decline(|| format!("assignment to {lhs}"));
+        crate::CodegenWasmJit::record_error(format!("CodegenWasmJit: assignment to non-cref lhs `{lhs}`"));
         return Err("CodegenWasmJit: assignment to non-cref lhs not supported");
     };
     // Simulation mode: assigning to a model variable writes into the shared
     // `SimData` block. Returns false for an ordinary wasm local handled below.
+    if ctx.native_fn.is_none()
+        && ctx.c_mode()
+        && matches!(lhs, DAE::Exp::CREF { ty, .. } if matches!(&**ty, DAE::Type::T_ARRAY { .. }))
+        && c_arrays::sim_assign(ctx, componentRef, rhs)?
+    {
+        return Ok(());
+    }
+    if ctx.native_fn.is_none()
+        && ctx.c_mode()
+        && matches!(lhs, DAE::Exp::CREF { ty, .. } if matches!(&**ty, DAE::Type::T_COMPLEX { .. }))
+        && c_records::sim_assign(ctx, componentRef, rhs)?
+    {
+        return Ok(());
+    }
     if compile_sim_cref_assign(ctx, componentRef, RhsSource::Exp(rhs))? {
         return Ok(());
+    }
+    if ctx.native_fn.is_some() && c_records::assign(ctx, componentRef, rhs)? {
+        return Ok(());
+    }
+    if ctx.native_fn.is_some() && c_arrays::assign(ctx, componentRef, rhs)? {
+        return Ok(());
+    }
+    // A String variable of a function takes the new value and drops the old.
+    if ctx.native_fn.is_some()
+        && let DAE::ComponentRef::CREF_IDENT {
+            ident, subscriptLst, ..
+        } = &**componentRef
+        && subscriptLst.is_empty()
+        && let Some((local, SigTy::Str)) = ctx.locals.get(ident.as_str()).cloned()
+    {
+        let value = c_runtime::emit_string(ctx, rhs)?;
+        return c_runtime::store_string(ctx, lhs, value);
     }
     if let Some(v) = flat_var_ref(ctx, lhs).cloned() {
         return assign_flat(ctx, &v, rhs);
@@ -129,12 +165,12 @@ pub(super) fn store_fresh_into_field(
     let (off, fty) = record_field(fields, name)?;
     if let Some(release_fn) = fty.release_fn() {
         ctx.emit(we::Instruction::LocalGet(rec_idx));
-        field_load(ctx, fty.wty(), off);
+        field_load(ctx, fty.vty(), off);
         ctx.emit(we::Instruction::Call(rt_index(release_fn)?));
     }
     ctx.emit(we::Instruction::LocalGet(rec_idx));
     ctx.emit(we::Instruction::LocalGet(vt));
-    field_store(ctx, fty.wty(), off);
+    field_store(ctx, fty.vty(), off);
     Ok(())
 }
 
@@ -190,9 +226,9 @@ fn store_fresh_into_cref(ctx: &mut FnCtx, cref: &DAE::ComponentRef, wty: WTy, vt
             let SigTy::Array { elem, rank } = fty else {
                 return Err("CodegenWasmJit: subscripted field is not an array");
             };
-            let arr_t = ctx.alloc_temp(WTy::I32);
+            let arr_t = ctx.alloc_temp(VTy::Ptr);
             ctx.emit(we::Instruction::LocalGet(rec));
-            field_load(ctx, WTy::I32, off);
+            field_load(ctx, VTy::Ptr, off);
             ctx.emit(we::Instruction::LocalSet(arr_t));
             if !is_scalar_index(lsubs, rank) {
                 return compile_slice_assign(ctx, arr_t, lsubs, RhsSource::Temp { local: vt, wty });
@@ -242,6 +278,64 @@ pub(super) fn compile_tuple_assign(
         return Err("CodegenWasmJit: tuple assignment rhs is not a function call");
     };
     let lhs_v: Vec<&metamodelica::Ref<DAE::Exp>> = (&**lhs).into_iter().collect();
+    if !attr.isFunctionPointerCall
+        && let Some(functions) = ctx.c_function(&mangle(path)?)
+    {
+        let f = &functions[&mangle(path)?];
+        let outs = c_runtime::emit_function_call_values(ctx, f, expLst, &attr.ty)?;
+        if outs.len() < lhs_v.len() {
+            return Err("CodegenWasmJit: tuple assignment names more targets than the call returns");
+        }
+        for ((lhs_exp, vals), r) in lhs_v.iter().zip(&outs).zip(&f.results) {
+            if c_records::assign_output(ctx, lhs_exp, r, vals)? {
+                continue;
+            }
+            match flat_var_ref(ctx, lhs_exp).cloned() {
+                Some(v) => {
+                    for (src, dst) in vals.iter().zip(&v.locals) {
+                        ctx.emit(we::Instruction::LocalGet(*src));
+                        ctx.emit(we::Instruction::LocalSet(*dst));
+                    }
+                }
+                None if c_arrays::value_array(r).is_some() => c_arrays::assign_from(ctx, lhs_exp, vals[0])?,
+                None if *r == SigTy::Str => c_runtime::store_string(ctx, lhs_exp, vals[0])?,
+                None if flat_fields(r).is_some() => match &***lhs_exp {
+                    DAE::Exp::CREF { componentRef, .. } if matches!(&**componentRef, DAE::ComponentRef::WILD) => {}
+                    DAE::Exp::CREF { componentRef, .. } if ctx.native_fn.is_none() && ctx.sim.is_some() => {
+                        c_records::sim_store_flat(ctx, componentRef, vals)?
+                    }
+                    // `R(a, b) = f(...)` after alias elimination: each member
+                    // into its argument, as `algStmtAssignWithRhsExpStr`.
+                    DAE::Exp::CALL { expLst: targets, .. } | DAE::Exp::RECORD { exps: targets, .. }
+                        if ctx.native_fn.is_none() && ctx.sim.is_some() =>
+                    {
+                        let fields = flat_fields(r)
+                            .ok_or("CodegenNative: record output not lowered")?
+                            .clone();
+                        let targets: Vec<&metamodelica::Ref<DAE::Exp>> = (&**targets).into_iter().collect();
+                        if targets.len() != fields.len() {
+                            return Err("CodegenNative: record output into this target is not lowered");
+                        }
+                        for ((target, (_, ft)), v) in targets.iter().zip(fields.iter()).zip(vals.iter()) {
+                            let DAE::Exp::CREF { componentRef, .. } = &***target else {
+                                return Err("CodegenNative: record output into this target is not lowered");
+                            };
+                            let rhs = RhsSource::Temp {
+                                local: *v,
+                                wty: ft.wty(),
+                            };
+                            if !compile_sim_cref_assign(ctx, componentRef, rhs)? {
+                                return Err("CodegenNative: record output into this target is not lowered");
+                            }
+                        }
+                    }
+                    _ => return Err("CodegenNative: record output into this target is not lowered"),
+                },
+                None => store_fresh_into_tuple_target(ctx, lhs_exp, r, vals[0])?,
+            }
+        }
+        return Ok(());
+    }
     let results = compile_call(ctx, path, expLst, attr)?;
     // Trailing outputs the statement does not name are dropped, as in
     // `algStmtTupleAssign`.
@@ -251,7 +345,7 @@ pub(super) fn compile_tuple_assign(
     // Pop the results into temps (the last result is on top of the stack).
     let mut temps = vec![0u32; results.len()];
     for i in (0..results.len()).rev() {
-        let vt = ctx.alloc_temp(results[i].wty());
+        let vt = ctx.alloc_temp(results[i].vty());
         ctx.emit(we::Instruction::LocalSet(vt));
         temps[i] = vt;
     }
@@ -275,7 +369,7 @@ pub(super) fn keep_call_result(ctx: &mut FnCtx, results: &[SigTy], want: usize) 
     }
     let mut temps = vec![0u32; results.len()];
     for i in (0..results.len()).rev() {
-        let vt = ctx.alloc_temp(results[i].wty());
+        let vt = ctx.alloc_temp(results[i].vty());
         ctx.emit(we::Instruction::LocalSet(vt));
         temps[i] = vt;
     }
@@ -345,9 +439,9 @@ fn scatter_record_target(
     }
     let layout = record_layout(fields);
     for (i, (_, fty)) in fields.iter().enumerate() {
-        let ft = ctx.alloc_temp(fty.wty());
+        let ft = ctx.alloc_temp(fty.vty());
         ctx.emit(we::Instruction::LocalGet(vt));
-        field_load(ctx, fty.wty(), layout.data_off + layout.field_off[i]);
+        field_load(ctx, fty.vty(), layout.data_off + layout.field_off[i]);
         ctx.emit(we::Instruction::LocalSet(ft));
         if fty.is_heap() {
             // The record still holds its reference; the store consumes one.

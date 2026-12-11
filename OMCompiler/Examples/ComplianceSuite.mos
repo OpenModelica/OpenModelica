@@ -1,11 +1,9 @@
 // Runs the ModelicaCompliance suite
 // Default output is the files "openmodelica.xml" and "openmodelica.html", which is a valid jUnit testcase and possible to generate html reports from (the generated file is one example, using the default xsl)
 // A file called "openmodelica.ignore.xml" is also generated, which can be used together with a file to mark skipped tests (they still run to see if the results have improved)
-// COMPLIANCEEXTRAOMFLAGS=-d=newInst COMPLIANCEPREFIX=openmodelica-newinst can be used as well
+// COMPLIANCEEXTRAOMFLAGS=--newBackend COMPLIANCEPREFIX=openmodelica-newbackend can be used as well
 
-setCommandLineOptions("-g=Modelica");
 loadModel(ModelicaCompliance); getErrorString();
-setCommandLineOptions("-g=MetaModelica");
 writeFile("version","omc "+getVersion()+" compliance suite "+getVersion(ModelicaCompliance)); getErrorString();
 
 COMPLIANCEEXTRAOMFLAGS := getEnvironmentVar("COMPLIANCEEXTRAFLAGS");
@@ -26,13 +24,28 @@ function fixName
 algorithm
   out := OpenModelica.Scripting.stringReplace(OpenModelica.Scripting.stringReplace(OpenModelica.Scripting.stringReplace(str,\"'\",\"\"),\"\\\"\",\"\"),\"\\\\\",\"\");
 end fixName;
+function trueIndices
+  input Boolean b[:];
+  output Integer idx[sum(if e then 1 else 0 for e in b)];
+protected
+  Integer n = 0;
+algorithm
+  for i in 1:size(b, 1) loop
+    if b[i] then
+      n := n + 1;
+      idx[n] := i;
+    end if;
+  end for;
+end trueIndices;
 "); getErrorString();
 
 system("rm -f ModelicaCompliance.*.res"); getErrorString();
 
 echo(false);
-allClasses:={cl for cl guard classAnnotationExists(cl,__ModelicaAssociation.TestCase.shouldPass) in getClassNames(recursive=true)}; getErrorString();
-commands:={"ulimit -t 120 && ("+getInstallationDirectoryPath()+"/bin/omc -d=nogen "+COMPLIANCEEXTRAOMFLAGS+" \"" + fixName(OpenModelica.Scripting.typeNameString(cl)) + ".mos\"  > /dev/null 2>&1)" for cl in allClasses};
+classNames:=getClassNames(recursive=true); getErrorString();
+isTest:={classAnnotationExists(cl,__ModelicaAssociation.TestCase.shouldPass) for cl in classNames}; getErrorString();
+allClasses:=classNames[trueIndices(isTest)]; getErrorString();
+commands:={"ulimit -t 120 && ("+getInstallationDirectoryPath()+"/bin/omc "+COMPLIANCEEXTRAOMFLAGS+" \"" + fixName(OpenModelica.Scripting.typeNameString(cl)) + ".mos\"  > /dev/null 2>&1)" for cl in allClasses};
 echo(true);
 String(size(allClasses,1)) + " number of classes";
 

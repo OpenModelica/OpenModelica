@@ -23,7 +23,7 @@ end P;
 
 model Record5
   P.ThermodynamicState state = P.f(1e5, 298.15, {0.03, 0.97});
-  annotation(__OpenModelica_commandLineOptions="-d=newInst -f");
+  annotation(__OpenModelica_commandLineOptions="-f");
 end Record5;
 
 // Result:

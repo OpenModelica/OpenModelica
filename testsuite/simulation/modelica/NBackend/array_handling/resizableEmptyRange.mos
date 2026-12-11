@@ -40,7 +40,7 @@ val(n[2], 1, "resizableEmptyRange_res.mat");
 // Result:
 // true
 // ""
-// {"resizableEmptyRange", "resizableEmptyRange_init.xml"}
+// {"resizableEmptyRange", "resizableEmptyRange_init.bin"}
 // ""
 // 0
 // 2.0

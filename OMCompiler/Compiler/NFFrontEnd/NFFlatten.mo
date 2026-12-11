@@ -37,9 +37,6 @@ encapsulated package NFFlatten
 " file:        NFFlatten.mo
   package:     NFFlatten
   description: Flattening
-
-
-  New instantiation, enable with -d=newInst.
 "
 
 import Binding = NFBinding;
@@ -63,6 +60,7 @@ import ExecStat.execStat;
 import ExpressionIterator = NFExpressionIterator;
 import Expression = NFExpression;
 import Flags;
+import InstContext = NFInstContext;
 import List;
 import Call = NFCall;
 import Class = NFClass;
@@ -345,8 +343,8 @@ algorithm
     Flags.isSet(Flags.NF_SCALARIZE),
     // connections in for equations over resizable parameters can only be resolved with the array handler
     Flags.isSet(Flags.ARRAY_CONNECT) or Flags.getConfigBool(Flags.RESIZABLE_ARRAYS),
-    Flags.isSet(Flags.NF_API),
-    Flags.isSet(Flags.NF_API) or Flags.getConfigBool(Flags.CHECK_MODEL),
+    InstContext.inApiMode(),
+    InstContext.inApiMode() or Flags.getConfigBool(Flags.CHECK_MODEL),
     Flags.getConfigBool(Flags.NEW_BACKEND),
     Flags.isSet(Flags.VECTORIZE_BINDINGS),
     Error.nonStandardAccepted("implicitParameterStartAttribute"),
@@ -1977,7 +1975,7 @@ protected
   Expression bexp;
 algorithm
   () := match exp
-    // ComponentRef.node, the Rust port stores a handle in the record field
+    // ComponentRef.node: the record field holds a handle, not the node.
     case Expression.CREF(cref = ComponentRef.CREF())
       guard InstNode.isComponent(ComponentRef.node(exp.cref)) and ComponentRef.variability(exp.cref) <= Variability.NON_STRUCTURAL_PARAMETER
       algorithm
@@ -3672,7 +3670,7 @@ algorithm
       fn := Function.mapBody(fn, function Algorithm.map(fn = updateParForType));
     end if;
 
-    if not (Flags.isSet(Flags.NF_API) or Flags.getConfigBool(Flags.CHECK_MODEL)) then
+    if not (InstContext.inApiMode() or Flags.getConfigBool(Flags.CHECK_MODEL)) then
       Function.checkUseBeforeAssign(fn);
     end if;
 

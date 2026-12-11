@@ -15,7 +15,7 @@ model Expression1
   Real X[2];
 equation
   Q = f(X);
-  annotation(__OpenModelica_commandLineOptions="-d=newInst -f");
+  annotation(__OpenModelica_commandLineOptions="-f");
 end Expression1;
 
 // Result:

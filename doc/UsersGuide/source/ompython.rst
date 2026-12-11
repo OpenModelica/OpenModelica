@@ -464,7 +464,7 @@ The class method :code:`model()` allows several arguments:
    tuple of library name and version. The libraries are loaded before the model itself is loaded:
 
 >>> mod.model(model_name="BouncingBall", model_file=model_path + "BouncingBall.mo", libraries=["Modelica"])
->>> mod.model(model_name="BouncingBall", model_file=model_path + "BouncingBall.mo", libraries=[("Modelica","3.2.3"), "PowerSystems"])
+>>> mod.model(model_name="BouncingBall", model_file=model_path + "BouncingBall.mo", libraries=[("Modelica","4.1.0"), "PowerSystems"])
 
 -  :code:`variable_filter` - Optional string which sets a filter for the output variables. It is
    defined as a regular expression. Only variables fully matching the regexp will be stored in the
@@ -969,8 +969,10 @@ passed via the :code:`work_directory` argument of the constructor:
 -  the model executable, either as :code:`<model_name>` or :code:`<model_name>.exe`. On Windows an
    additional :code:`<model_name>.bat` file is expected; OMPython reads the library path from it.
 
--  the model initialization file :code:`<model_name>_init.xml`, which provides the model structure.
-   The quantities of the model - and therefore all get methods - are read from this file.
+-  the model initialization file :code:`<model_name>_init.bin` (:code:`<model_name>_init.xml` for
+   OpenModelica 1.27 and earlier). The quantities of the model - and therefore all get methods -
+   come from the model executable (simulation flag :code:`-listVariables`), or for
+   OpenModelica 1.27 and earlier from :code:`<model_name>_init.xml`.
 
 The constructor also accepts a :code:`session` argument, but it has to be an :code:`OMSessionRunner`;
 any other session raises a :code:`ModelicaSystemError`, because running a model executable does not

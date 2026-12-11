@@ -133,10 +133,6 @@ If you already have a simulation executable with debugging symbols
 outside of OMEdit then you can use the Debug->Debug Configurations
 option to load it.
 
-The debugger also supports MetaModelica data structures so one can debug
-omc executable. Select omc executable as program and write the name of
-the mos script file in Arguments.
-
 .. figure :: media/omedit-debug-config.png
 
   Debug Configurations.

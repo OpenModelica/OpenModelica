@@ -103,7 +103,7 @@ pub fn builtin_fallibility(name: &str) -> Option<Fallibility> {
         "boolAnd" | "boolOr" | "boolNot" | "boolEq" | "boolString" => Infallible,
 
         // ── Integer arithmetic ───────────────────────────────────────────────
-        // A zero divisor makes intDiv/realDiv/div fail, as in the C runtime.
+        // A zero divisor makes intDiv/realDiv/div fail.
         "intDiv" | "realDiv" => Fallible,
         "intAdd" | "intSub" | "intMul" | "intMod" | "intMax" | "intMin" | "intAbs" | "intNeg" => Infallible,
         "intLt" | "intLe" | "intEq" | "intNe" | "intGe" | "intGt" => Infallible,
@@ -125,8 +125,8 @@ pub fn builtin_fallibility(name: &str) -> Option<Fallibility> {
         "stringAppendList" | "stringDelimitList" => Infallible,
         "stringLength" | "stringEmpty" => Infallible,
         // `metamodelica::uriToFilename` fails (Result) on malformed or
-        // unknown URIs and on `modelica://` packages that are not loaded,
-        // matching the C `MMC_THROW` — callers catch it like any failure.
+        // unknown URIs and on `modelica://` packages that are not loaded;
+        // callers catch it like any failure.
         "uriToFilename" => Fallible,
         "stringGet" => Fallible,              // index OOB
         "stringGetStringChar" => Fallible,    // index OOB
@@ -197,9 +197,8 @@ pub fn builtin_fallibility(name: &str) -> Option<Fallibility> {
 
         // ── Modelica language built-ins ──────────────────────────────────────
         // Declared as `external "C" name(...)` in
-        // `OMCompiler/Compiler/FrontEnd/ModelicaBuiltin.mo` (and friends), but
-        // they are NOT calls into the OpenModelica C runtime — the compiler
-        // implements them directly (math intrinsics, array constructors,
+        // `OMCompiler/Compiler/NFFrontEnd/NFModelicaBuiltin.mo` (and friends), but
+        // the compiler implements them directly (math intrinsics, array constructors,
         // signal operators). Classifying them here short-circuits the
         // [`crate::external_c_calls`] lookup so they don't need an entry in
         // that runtime-symbol registry.
@@ -669,9 +668,8 @@ impl Walk {
             CODE { .. } => {}
             BINARY { exp1, op, exp2 } => {
                 // `/` (and its element-wise form `./`) is Real division, whose
-                // zero-divisor case is a recoverable MetaModelica failure — the
-                // C runtime emits `if (denom == 0) goto fail;` before every Real
-                // division. Codegen lowers it through `real_div_checked(..)?`
+                // zero-divisor case is a recoverable MetaModelica failure.
+                // Codegen lowers it through `real_div_checked(..)?`
                 // (see `BinOpKind::Div` in codegen), so the surrounding function
                 // is fallible. This must agree with that lowering exactly, or
                 // `GenCtx::q` will panic on the analysis/codegen mismatch.
@@ -1079,7 +1077,16 @@ impl Walk {
                     self.scan_exp(argValue);
                 }
             }
-            Absyn::FunctionArgs::FOR_ITER_FARG { exp, iterators, .. } => {
+            Absyn::FunctionArgs::FOR_ITER_FARG {
+                exp,
+                iterType,
+                iterators,
+            } => {
+                // Fails when the ranges have different lengths.
+                if matches!(iterType, Absyn::ReductionIterType::THREAD) && iterators.len() > 1 {
+                    self.has_fail = true;
+                    self.reasons.insert("threaded for");
+                }
                 self.scan_exp(exp);
                 for it in &**iterators {
                     let Absyn::ForIterator { range, guardExp, .. } = &**it;
@@ -1704,7 +1711,7 @@ pub fn analyze(hier: &InstanceHierarchy<'_>) -> FallibilityInfo {
     // For functions with an `external` clause, look up the classification in
     // priority order:
     //   1. The C symbol in [`external_c_calls`] — the strict registry of
-    //      genuine `OMCompiler/Compiler/runtime/*.c` symbols. An explicit
+    //      `external "C"` symbols. An explicit
     //      registry entry is authoritative: it is keyed by the exact C
     //      symbol, whereas the builtin table below is keyed by bare MM name
     //      and would mis-classify same-named functions (e.g.
@@ -1714,9 +1721,8 @@ pub fn analyze(hier: &InstanceHierarchy<'_>) -> FallibilityInfo {
     //   2. The MM-side bare name in [`builtin_fallibility`] — this is where
     //      Modelica language built-ins (`sin`, `cos`, `assert`, the array
     //      constructors, the signal operators, …) live. They are declared
-    //      with `external "C"` in `ModelicaBuiltin.mo` but the compiler
-    //      implements them directly; they are NOT calls into the OpenModelica
-    //      C runtime, so they have no registry entry.
+    //      with `external "C"` in `NFModelicaBuiltin.mo` but the compiler
+    //      implements them directly, so they have no registry entry.
     //   3. Neither table knows the symbol: `lookup_or_panic` reports the
     //      missing registry entry (unless `MMTORUST_LENIENT_EXTERNALS=1`).
     let mut resolved: BTreeMap<String, ResolvedSources> = BTreeMap::new();

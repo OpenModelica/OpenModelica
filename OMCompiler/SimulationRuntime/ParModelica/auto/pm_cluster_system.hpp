@@ -111,10 +111,11 @@ struct TaskCluster : public utility::pm_vector<T> {
         return false;
     }
 
+    /*! The task type runs its tasks itself: it knows what one thread has to
+        set up for them. */
     void execute() {
-        iterator t_iter;
-        for (t_iter = this->begin(); t_iter != this->end(); ++t_iter) {
-            t_iter->execute();
+        if (this->begin() != this->end()) {
+            TaskType::execute_tasks(&*this->begin(), this->end() - this->begin());
         }
     }
 

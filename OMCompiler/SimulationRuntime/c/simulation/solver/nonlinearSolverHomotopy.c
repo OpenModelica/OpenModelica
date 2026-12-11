@@ -51,16 +51,7 @@
 #include "nonlinearSystem.h"
 #include "nonlinearSolverHomotopy.h"
 #include "nonlinearSolverHybrd.h"
-
-#ifdef __cplusplus
-extern "C" {
-#endif
-
-extern int dgesv_(int *n, int *nrhs, doublereal *a, int *lda, int *ipiv, doublereal *b, int *ldb, int *info);
-
-#ifdef __cplusplus
-}
-#endif
+#include "linearSolverLapack.h"
 
 /*! \typedef DATA_HOMOTOPY
  * define memory structure for nonlinear system solver
@@ -1278,14 +1269,7 @@ int linearSolverWrapper(DATA *data, int n, double* x, double* A, int* indRow, in
       break;
     case NLS_LS_LAPACK:
       /* Solve system with lapack */
-      dgesv_((int*) &n,
-          (int*) &nrhs,
-          A,
-          (int*) &lda,
-          indRow,
-          x,
-          (int*) &n,
-          &solverinfo);
+      omc_dgesv(n, nrhs, A, lda, indRow, x, n, &solverinfo);
 
       for (detJac=1.0, k=0; k<n; k++) detJac *= A[k + k*n];
 
@@ -2189,6 +2173,7 @@ NLS_SOLVER_STATUS solveHomotopy(DATA *data, threadData_t *threadData, NONLINEAR_
 {
   DATA_HOMOTOPY* homotopyData = (DATA_HOMOTOPY*)(nlsData->solverData);
   DATA_HYBRD* solverDataHybrid;
+  homotopyData->userData->threadData = threadData;
 
   /*
    * Get non-linear equation system

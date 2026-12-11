@@ -30,7 +30,7 @@
  *  Dgesv class wrapper from sundials package
  *  @{
  */
-#if defined(__vxworks) || defined(__TRICORE__) || defined(RUNTIME_STATIC_LINKING)
+#if defined(__TRICORE__) || defined(RUNTIME_STATIC_LINKING)
   #define BOOST_EXTENSION_LOGGER_DECL
   #define BOOST_EXTENSION_SOLVER_DECL
   #define BOOST_EXTENSION_SOLVERSETTINGS_DECL

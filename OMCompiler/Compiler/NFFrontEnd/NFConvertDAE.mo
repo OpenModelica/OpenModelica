@@ -46,6 +46,7 @@ import Restriction = NFRestriction;
 
 protected
 
+import Absyn;
 import Algorithm = NFAlgorithm;
 import Array;
 import Attributes = NFAttributes;
@@ -987,9 +988,6 @@ algorithm
     case Statement.BREAK()
       then DAE.Statement.STMT_BREAK(stmt.source);
 
-    case Statement.FAILURE()
-      then DAE.Statement.STMT_FAILURE(convertStatements(stmt.body), stmt.source);
-
     else
       algorithm
         Error.terminate(getInstanceName() + " got unknown statement " + Statement.toString(stmt), sourceInfo());
@@ -1325,7 +1323,7 @@ algorithm
       algorithm
         args := list(convertExternalDeclArg(e) for e in extDecl.args);
         ret_arg := convertExternalDeclOutput(extDecl.outputRef);
-        decl := DAE.ExternalDecl.EXTERNALDECL(extDecl.name, args, ret_arg, extDecl.language, extDecl.ann);
+        decl := DAE.ExternalDecl.EXTERNALDECL(extDecl.name, args, ret_arg, extDecl.language, extDecl.ann, extDecl.structs);
       then
         DAE.FunctionDefinition.FUNCTION_EXT(parameters, decl);
   end match;

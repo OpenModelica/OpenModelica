@@ -1,24 +1,19 @@
 // Manually written file.
 //
-// Pure-Rust reimplementation of `OMCompiler/Compiler/FrontEnd/UnitParserExt.mo`'s
-// `external "C"` declarations. The MetaModelica module is only a set of FFI
-// shims into the unit parser/scanner runtime
-// (`OMCompiler/Compiler/runtime/unitparser.cpp`, `unitparserext.cpp` and
-// `UnitParserExt_omc.cpp`), so the auto-generator can only emit `todo!()`
-// bodies. We reimplement the parser natively here rather than marshalling
-// MetaModelica heap objects through a C ABI.
+// The `external "C"` functions of `OMCompiler/Compiler/FrontEnd/UnitParserExt.mo`
+// (the unit parser/scanner), so the auto-generator can only emit `todo!()`
+// bodies.
 //
-// The parser maintains a database of SI base/derived units and is used by the
-// old front-end's unit checking (`FrontEnd/UnitAbsynBuilder.mo`) and by the
-// scripting API `convertUnits`/`getDerivedUnits`. The C++ runtime kept a single
-// process-global `UnitParser` plus a checkpoint stack; we mirror that per
-// thread (`thread_local!`) so unit checking of one compilation stays isolated
-// without taking a lock on the parse path. All external calls for a single
-// operation run on the same thread, so this preserves the original semantics.
+// The parser maintains a database of SI base/derived units and is used by
+// `UnitConversion`, the code generators and the scripting API
+// `convertUnits`/`getDerivedUnits`. A `UnitParser` plus a
+// checkpoint stack lives per thread (`thread_local!`), so unit checking of one
+// compilation stays isolated without taking a lock on the parse path. All
+// external calls for a single operation run on the same thread.
 //
 // Integer arithmetic uses `i64` to match `mmc_sint_t` on 64-bit targets (the
 // scale-factor literals for `deg`, `rev`, `rpm`, `mmHg`, `psi`, `inWG` only fit
-// in 64 bits, so we follow the upstream `MMC_SIZE_INT == 8` branch). The unit
+// in 64 bits). The unit
 // exponent vectors marshalled back to MetaModelica as `list<Integer>` only ever
 // hold small values; we narrow them to `i32` there to match the port's
 // `Integer` width.

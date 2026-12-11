@@ -10,7 +10,6 @@ model InitialStateTest
   AState aState;
 equation
   initialState(aState);
-  annotation(__OpenModelica_commandLineOptions="-d=-newInst");
 end InitialStateTest;
 
 // Result:

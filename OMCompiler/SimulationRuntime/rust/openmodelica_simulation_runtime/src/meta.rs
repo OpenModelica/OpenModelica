@@ -553,29 +553,8 @@ pub fn build(data: *mut DATA, thread_data: *mut threadData_t, xml: &InitXml, lay
 
     let soti = soti_vars(md, si);
     let params = param_vars(md, si);
-    let zc_desc = descriptions(md.nZeroCrossings, |i| unsafe {
-        (*(*data).callback).zeroCrossingDescription.map(|f| {
-            let mut idx: *mut c_int_t = core::ptr::null_mut();
-            cstr(f(i, &mut idx))
-        })
-    });
-    // `zeroCrossingDescription`'s out-indexes: a count, then that many equations.
-    let zc_eqs = (0..md.nZeroCrossings.max(0))
-        .map(|i| unsafe {
-            let Some(f) = (*(*data).callback).zeroCrossingDescription else {
-                return Vec::new();
-            };
-            let mut idx: *mut c_int_t = core::ptr::null_mut();
-            f(i as c_int_t, &mut idx);
-            if idx.is_null() {
-                return Vec::new();
-            }
-            (1..=*idx as usize).map(|k| *idx.add(k) as u32).collect()
-        })
-        .collect();
-    let rel_desc = descriptions(md.nRelations, |i| unsafe {
-        (*(*data).callback).relationDescription.map(|f| cstr(f(i)))
-    });
+    let (zero_crossings, rel_desc) = crate::support::event_descriptions();
+    let (zc_desc, zc_eqs) = zero_crossings.into_iter().map(|z| (z.description, z.equations)).unzip();
 
     SimMeta {
         layout: *layout,
@@ -765,10 +744,6 @@ fn alias_dimension(md: &MODEL_DATA, al: &DATA_ALIAS, kind: usize) -> &'static DI
             _ => SCALAR,
         }
     }
-}
-
-fn descriptions(count: c_long, get: impl Fn(c_int_t) -> Option<String>) -> Vec<String> {
-    (0..count).map(|i| get(i as c_int_t).unwrap_or_default()).collect()
 }
 
 /// What the `LOG_SOTI` initialization dump walks.

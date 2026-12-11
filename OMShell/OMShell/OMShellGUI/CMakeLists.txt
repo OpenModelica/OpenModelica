@@ -43,6 +43,10 @@ file(GLOB OMSHELL_LUPDATE_SOURCES CONFIGURE_DEPENDS
 omc_add_qt_lupdate(OMShell TS_FILES ${OMSHELL_TS_FILES} SOURCES ${OMSHELL_LUPDATE_SOURCES})
 
 target_link_libraries(OMShell PRIVATE OpenModelicaCompiler)
+# CMake 3.28 orders the autogen target only after the direct dependencies.
+if(TARGET rust_libopenmodelica)
+  add_dependencies(OMShell rust_libopenmodelica)
+endif()
 target_link_libraries(OMShell PRIVATE Qt6::Xml)
 target_link_libraries(OMShell PRIVATE Qt6::Widgets)
 target_link_libraries(OMShell PRIVATE Qt6::PrintSupport)

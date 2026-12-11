@@ -15,7 +15,6 @@ set(OMC_SIMRT_UTIL_SOURCES
   "modelica_string.c"
   "omc_box.c"
   "omc_string.c"
-  "read_write.c"
   "omc_str_utils.c"
   "omc_stackoverflow.c"
   "ModelicaUtilities.c"
@@ -24,6 +23,7 @@ set(OMC_SIMRT_UTIL_SOURCES
   "omc_file.c"
   "omc_fmu_init.c"
   "omc_fmu_paramdeps.c"
+  "omc_init_bin.c"
   "omc_init.c"
   "omc_mmap.c"
   "omc_msvc.c"
@@ -59,8 +59,8 @@ set(OMC_SIMRT_UTIL_HEADERS
   "omc_box.h"
   "omc_fmu_init.h"
   "omc_fmu_paramdeps.h"
+  "omc_init_bin.h"
   "omc_string.h"
-  "read_write.h"
   "omc_str_utils.h"
   "omc_stackoverflow.h"
   "modelica.h"
@@ -106,35 +106,11 @@ if(MINGW)
   target_link_libraries(OpenModelicaRuntimeCUtil PUBLIC regex)
 elseif(MSVC)
   target_link_libraries(OpenModelicaRuntimeCUtil PUBLIC omc::3rd::regex)
+elseif(UNIX)
+  target_link_libraries(OpenModelicaRuntimeCUtil PUBLIC m)
 endif()
 
 # Install headers
 install(
   FILES ${OMC_SIMRT_UTIL_HEADERS}
   DESTINATION ${CMAKE_INSTALL_INCLUDEDIR}/c/util)
-
-# The same sources for the MetaModelica runtime, minus the counted string and
-# box: meta/meta_modelica_string.h owns those names there. modelica_string.c
-# stays for the String(x) formatters.
-if(NOT OM_OMC_ENABLE_RUST)
-  set(OMC_SIMRT_UTIL_SOURCES_MMC ${OMC_SIMRT_UTIL_SOURCES})
-  list(REMOVE_ITEM OMC_SIMRT_UTIL_SOURCES_MMC
-    "modelica_string_lit.c"
-    "omc_box.c"
-    "omc_string.c")
-
-  add_library(OpenModelicaRuntimeCUtilMMC OBJECT ${OMC_SIMRT_UTIL_SOURCES_MMC})
-  add_library(omc::mmc::util ALIAS OpenModelicaRuntimeCUtilMMC)
-  target_compile_definitions(OpenModelicaRuntimeCUtilMMC PUBLIC OMC_METAMODELICA_RUNTIME=1)
-  set_target_properties(OpenModelicaRuntimeCUtilMMC PROPERTIES POSITION_INDEPENDENT_CODE ON)
-  target_include_directories(OpenModelicaRuntimeCUtilMMC PUBLIC
-    $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}>
-    $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/..>)
-  target_link_libraries(OpenModelicaRuntimeCUtilMMC PUBLIC omc::3rd::omcgc OMCPThreads::OMCPThreads)
-
-  if(MINGW)
-    target_link_libraries(OpenModelicaRuntimeCUtilMMC PUBLIC regex)
-  elseif(MSVC)
-    target_link_libraries(OpenModelicaRuntimeCUtilMMC PUBLIC omc::3rd::regex)
-  endif()
-endif()

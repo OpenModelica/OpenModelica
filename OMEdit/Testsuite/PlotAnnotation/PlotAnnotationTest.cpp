@@ -113,10 +113,21 @@ void PlotAnnotationTest::plotAndSaveDocumentationFigure()
   }
   QVERIFY(pAnnotatedPlotWindow);
   QVERIFY(pPlotSubWindow);
+  // The figure is shown in the empty default plot window, which gets the figure title.
+  int plotWindowCount = 0;
+  for (QMdiSubWindow *pSubWindow : pPlotWindowContainer->subWindowList()) {
+    if (qobject_cast<OMPlot::PlotWindow*>(pSubWindow->widget())) {
+      plotWindowCount++;
+    }
+  }
+  QCOMPARE(plotWindowCount, 1);
+  QCOMPARE(pAnnotatedPlotWindow->windowTitle(), QStringLiteral("Annotated decay"));
   QCOMPARE(pAnnotatedPlotWindow->property(Helper::modelicaFigureTitle.toStdString().c_str()).toString(), QStringLiteral("Annotated decay"));
   QCOMPARE(pAnnotatedPlotWindow->getPlot()->getPlotCurvesList().size(), 1);
   QCOMPARE(pAnnotatedPlotWindow->getPlot()->getPlotCurvesList().first()->getYVariable(), QStringLiteral("x"));
   QCOMPARE(pAnnotatedPlotWindow->getPlot()->getPlotCurvesList().first()->getCustomTitle(), QStringLiteral("State"));
+  QVERIFY(!pAnnotatedPlotWindow->getLogXCheckBox()->isChecked());
+  QVERIFY(pAnnotatedPlotWindow->getLogYCheckBox()->isChecked());
 
   auto modelCurve = [pModelWidget]() -> const ModelInstance::Curve* {
     const ModelInstance::DocumentationAnnotation *pDocumentation = pModelWidget->getModelInstance()->getAnnotation()->getDocumentationAnnotation();
@@ -146,7 +157,7 @@ void PlotAnnotationTest::plotAndSaveDocumentationFigure()
   QVERIFY(savedDocumentation.contains(QStringLiteral("Figure(title=\"Annotated decay\"")));
   QVERIFY(savedDocumentation.contains(QStringLiteral("Curve(y=x,legend=\"Changed state\",yAxis=YAxisSelection.Right)")));
   QVERIFY(savedDocumentation.contains(QStringLiteral("yRight=Axis(")));
-  QVERIFY(savedDocumentation.contains(QStringLiteral("label=\"Right label\")")));
+  QVERIFY(savedDocumentation.contains(QStringLiteral("label=\"Right label\",scale=AxisScale(scaleType=\"Log\"))")));
   // The next simulation plots these figures, so they must have the saved curve.
   QVERIFY(modelCurve());
   QCOMPARE(modelCurve()->getLegend(), QStringLiteral("Changed state"));
@@ -158,6 +169,25 @@ void PlotAnnotationTest::plotAndSaveDocumentationFigure()
   QVERIFY(modelCurve());
   QCOMPARE(modelCurve()->getLegend(), QStringLiteral("State"));
   QVERIFY(modelCurve()->getYAxis() == ModelInstance::Curve::YAxis::Left);
+
+  // Saving a renamed window renames the figure instead of adding a second one.
+  pAnnotatedPlotWindow->setWindowTitle(QStringLiteral("Renamed decay"));
+  pPlotWindowContainer->setActiveSubWindow(pPlotSubWindow);
+  pPlotWindowContainer->saveFigureInModel();
+  pDocumentation = pModelWidget->getModelInstance()->getAnnotation()->getDocumentationAnnotation();
+  QVERIFY(pDocumentation);
+  QCOMPARE(pDocumentation->getFigures().size(), size_t(1));
+  QCOMPARE(pDocumentation->getFigures().at(0)->getTitle(), QStringLiteral("Renamed decay"));
+  QVERIFY(!pDocumentation->toString().contains(QStringLiteral("Annotated decay")));
+  QCOMPARE(pAnnotatedPlotWindow->windowTitle(), QStringLiteral("Renamed decay"));
+  QCOMPARE(pAnnotatedPlotWindow->property(Helper::modelicaFigureTitle.toStdString().c_str()).toString(), QStringLiteral("Renamed decay"));
+
+  pModelWidget->getUndoStack()->undo();
+  QApplication::processEvents();
+  pDocumentation = pModelWidget->getModelInstance()->getAnnotation()->getDocumentationAnnotation();
+  QVERIFY(pDocumentation);
+  QCOMPARE(pDocumentation->getFigures().size(), size_t(1));
+  QCOMPARE(pDocumentation->getFigures().at(0)->getTitle(), QStringLiteral("Annotated decay"));
 }
 
 /*!

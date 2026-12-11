@@ -4,7 +4,7 @@ version = "0.1.0"
 edition = "2024"
 workspace = ".."
 
-# Zip archives for both omcs; the C omc links it through runtime/rust.
+# Zip archives for omc and OMEdit, which links it through runtime/rust.
 # Plain versions, no workspace inheritance: that crate builds it from its own root.
 # `workspace` is explicit so a stable cargo there never parses the nightly root.
 [dependencies]

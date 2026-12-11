@@ -57,21 +57,10 @@ struct OpenModelicaGeneratedFunctionCallbacks {
   /* Function for calling external object deconstructors */
   void (*callExternalObjectDestructors)(DATA *_data, threadData_t*);
 
-  /*! \fn initialNonLinearSystem
-  *
-  *  This function initialize nonlinear system structure.
-  *
-  *  \param [ref] [data]
-  */
-  void (*initialNonLinearSystem)(int nNonLinearSystems, NONLINEAR_SYSTEM_DATA *data);
-
-  /*! \fn initialLinearSystem
-  *
-  *  This function initialize nonlinear system structure.
-  *
-  *  \param [ref] [data]
-  */
-  void (*initialLinearSystem)(int nLinearSystems, LINEAR_SYSTEM_DATA *data);
+  /* The functions of the nonlinear and linear systems, by position; the
+   * runtime takes the other fields from the init file. */
+  const struct NONLINEAR_SYSTEM_FUNCTIONS *nonlinearSystemFunctions;
+  const struct LINEAR_SYSTEM_FUNCTIONS *linearSystemFunctions;
 
   /*! \fn initialNonLinearSystem
   *
@@ -232,18 +221,6 @@ struct OpenModelicaGeneratedFunctionCallbacks {
   */
   int (*function_updateRelations)(DATA *data, threadData_t*, int evalZeroCross);
 
-  /*! \var zeroCrossingDescription
-  *
-  * This variable contains a description string for zero crossing condition.
-  */
-  const char *(*zeroCrossingDescription)(int i, int **out_EquationIndexes);
-
-  /*! \var relationDescription
-  *
-  * This variable contains a description string for continuous relations.
-  */
-  const char *(*relationDescription)(int i);
-
   /*! \fn function_initSample
   *
   *  This function initialize the sample-info struct.
@@ -371,17 +348,6 @@ struct OpenModelicaGeneratedFunctionCallbacks {
   * return unmeasured variables of interest related with dataReconciliation state estimation problem
   */
   int (*dataReconciliationUnmeasuredVariables)(DATA* modelData, char ** names);
-
-  /*
-  * FMI 1.0 FMUs: the default experiment, read during instantiation. FMI 2.0 and
-  * 3.0 FMUs read it from resources/<prefix>_init.bin (util/omc_fmu_init.h).
-  */
-  void (*read_simulation_info)(SIMULATION_INFO* simulationSettings);
-
-  /*
-  * FMI 1.0 FMUs: the variable info and attributes, instead of the XML file.
-  */
-  void (*read_input_fmu)(MODEL_DATA* modelData);
 
   /*
   * FMU continuous partial derivative functions

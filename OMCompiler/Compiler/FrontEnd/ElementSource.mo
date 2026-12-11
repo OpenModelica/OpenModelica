@@ -94,22 +94,7 @@ function createElementSource
 "@author: adrpo
  set the various sources of the element"
   input SourceInfo fileInfo;
-  input Option<Absyn.Path> partOf = NONE() "the model(s) this element came from";
-  input DAE.Prefix prefix = DAE.NOPRE() "the instance(s) this element is part of";
-  input tuple<DAE.ComponentRef, DAE.ComponentRef> connectEquation = (DAE.emptyCref, DAE.emptyCref) "this element came from this connect(s)";
-  output DAE.ElementSource source;
-protected
-  Absyn.Path path;
-algorithm
-  source := DAE.SOURCE(
-    fileInfo,
-    match partOf case NONE() then {}; case SOME(path) then {Absyn.WITHIN(path)}; end match,
-    match prefix case DAE.NOPRE() then DAE.NOCOMPPRE(); case DAE.PREFIX() then prefix.compPre; end match,
-    match connectEquation case (DAE.CREF_IDENT(ident=""),_) then {}; else {connectEquation}; end match,
-    {},
-    {},
-    {}
-  );
+  output DAE.ElementSource source = DAE.SOURCE(fileInfo, {}, DAE.NOCOMPPRE(), {}, {}, {}, {});
 end createElementSource;
 
 function addAdditionalComment
@@ -139,28 +124,6 @@ algorithm
 
   end match;
 end addAdditionalComment;
-
-function addAnnotation
-  input DAE.ElementSource source;
-  input SCode.Comment comment;
-  output DAE.ElementSource outSource;
-algorithm
-  outSource := match (source,comment)
-    local
-      SourceInfo info "the line and column numbers of the equations and algorithms this element came from";
-      list<Absyn.Path> typeLst "the absyn type of the element" ;
-      list<Absyn.Within> partOfLst "the models this element came from" ;
-      DAE.ComponentPrefix instanceOpt "the instance this element is part of" ;
-      list<tuple<DAE.ComponentRef, DAE.ComponentRef>> connectEquationOptLst "this element came from this connect" ;
-      list<DAE.SymbolicOperation> operations;
-      list<SCode.Comment> commentLst;
-
-    case (DAE.SOURCE(info, partOfLst, instanceOpt, connectEquationOptLst, typeLst, operations, commentLst),SCode.COMMENT(annotation_=SOME(_)))
-      then DAE.SOURCE(info, partOfLst, instanceOpt, connectEquationOptLst, typeLst, operations, comment::commentLst);
-    else source;
-
-  end match;
-end addAnnotation;
 
 function getComments
   input DAE.ElementSource source;
@@ -231,55 +194,6 @@ algorithm
   end if;
   source := addSymbolicTransformation(source,op);
 end condAddSymbolicTransformation;
-
-function addSymbolicTransformationDeriveLst
-  input output DAE.ElementSource source;
-  input list<DAE.Exp> explst1;
-  input list<DAE.Exp> explst2;
-algorithm
-  if not Flags.isSet(Flags.INFO_XML_OPERATIONS) then
-    return;
-  end if;
-  source := match(explst1,explst2)
-    local
-      DAE.SymbolicOperation op;
-      list<DAE.Exp> rexplst1,rexplst2;
-      DAE.Exp exp1,exp2;
-    case({},_) then source;
-    case(exp1::rexplst1,exp2::rexplst2)
-      algorithm
-        op := DAE.OP_DIFFERENTIATE(DAE.crefTime,exp1,exp2);
-        source := addSymbolicTransformation(source,op);
-      then
-        addSymbolicTransformationDeriveLst(source,rexplst1,rexplst2);
-  end match;
-end addSymbolicTransformationDeriveLst;
-
-function addSymbolicTransformationFlattenedEqs
-  input output DAE.ElementSource source;
-  input DAE.Element elt;
-algorithm
-  if not Flags.isSet(Flags.INFO_XML_OPERATIONS) then
-    return;
-  end if;
-  source := match source
-    local
-      SourceInfo info "the line and column numbers of the equations and algorithms this element came from";
-      list<Absyn.Path> typeLst "the absyn type of the element" ;
-      list<Absyn.Within> partOfLst "the models this element came from" ;
-      DAE.ComponentPrefix instanceOpt "the instance this element is part of" ;
-      list<tuple<DAE.ComponentRef, DAE.ComponentRef>> connectEquationOptLst "this element came from this connect" ;
-      list<DAE.SymbolicOperation> operations;
-      list<SCode.Comment> comment;
-      SCode.Equation scode;
-    case DAE.SOURCE(info, partOfLst, instanceOpt, connectEquationOptLst, typeLst, DAE.FLATTEN(scode,NONE())::operations,comment)
-      then DAE.SOURCE(info, partOfLst, instanceOpt, connectEquationOptLst, typeLst, DAE.FLATTEN(scode,SOME(elt))::operations,comment);
-    case DAE.SOURCE(info=info)
-      algorithm
-        Error.addSourceMessage(Error.INTERNAL_ERROR, {"Tried to add the flattened elements to the list of operations, but did not find the SCode equation"}, info);
-      then fail();
-  end match;
-end addSymbolicTransformationFlattenedEqs;
 
 function addSymbolicTransformationSubstitutionLst
   input list<Boolean> add;
@@ -450,7 +364,6 @@ algorithm
     case DAE.STMT_RETURN() then stmt.source;
     case DAE.STMT_BREAK() then stmt.source;
     case DAE.STMT_ARRAY_INIT() then stmt.source;
-    case DAE.STMT_FAILURE() then stmt.source;
   end match;
 end getStatementSource;
 
@@ -473,90 +386,6 @@ function getElementSourceTypes
 algorithm
   pathLst := source.typeLst;
 end getElementSourceTypes;
-
-function getElementSourceInstances
-"@author: adrpo
- retrieves the paths from the DAE.ElementSource.SOURCE.instanceOpt"
- input DAE.ElementSource source "the source of the element";
- output DAE.ComponentPrefix instanceOpt;
-algorithm
-  instanceOpt := source.instance;
-end getElementSourceInstances;
-
-function getElementSourceConnects
-"@author: adrpo
- retrieves the paths from the DAE.ElementSource.SOURCE.connectEquationOptLst"
- input DAE.ElementSource source "the source of the element";
- output list<tuple<DAE.ComponentRef, DAE.ComponentRef>> connectEquationOptLst;
-algorithm
-  connectEquationOptLst := source.connectEquationOptLst;
-end getElementSourceConnects;
-
-function getElementSourcePartOfs
-"@author: adrpo
- retrieves the withins from the DAE.ElementSource.SOURCE.partOfLst"
- input DAE.ElementSource source "the source of the element";
- output list<Absyn.Within> withinLst;
-algorithm
-  withinLst := source.partOfLst;
-end getElementSourcePartOfs;
-
-function addElementSourcePartOf
-  input output DAE.ElementSource source;
-  input Absyn.Within withinPath;
-algorithm
-  if not (Flags.isSet(Flags.INFO_XML_OPERATIONS) or Flags.isSet(Flags.VISUAL_XML)) then
-    return;
-  end if;
-  source.partOfLst := withinPath::source.partOfLst;
-end addElementSourcePartOf;
-
-function addElementSourcePartOfOpt
-  input output DAE.ElementSource source;
-  input Option<Absyn.Path> classPathOpt;
-algorithm
-  if not (Flags.isSet(Flags.INFO_XML_OPERATIONS) or Flags.isSet(Flags.VISUAL_XML)) then
-    return;
-  end if;
-  source := match classPathOpt
-    local
-      Absyn.Path classPath;
-    // a top level
-    case NONE()
-      then source;
-    case SOME(classPath)
-      then addElementSourcePartOf(source, Absyn.WITHIN(classPath));
-  end match;
-end addElementSourcePartOfOpt;
-
-function addElementSourceFileInfo
-  input DAE.ElementSource source;
-  input SourceInfo fileInfo;
-  output DAE.ElementSource outSource = source;
-algorithm
-  outSource.info := fileInfo;
-end addElementSourceFileInfo;
-
-function addElementSourceConnect
-  input DAE.ElementSource inSource;
-  input tuple<DAE.ComponentRef,DAE.ComponentRef> connectEquationOpt;
-  output DAE.ElementSource outSource;
-algorithm
-  outSource := match inSource
-    local
-      SourceInfo info "the line and column numbers of the equations and algorithms this element came from";
-      list<Absyn.Within> partOfLst "the models this element came from" ;
-      DAE.ComponentPrefix instanceOpt "the instance this element is part of" ;
-      list<tuple<DAE.ComponentRef, DAE.ComponentRef>> connectEquationOptLst "this element came from this connect" ;
-      list<Absyn.Path> typeLst "the classes where the type of the element is defined" ;
-      list<DAE.SymbolicOperation> operations;
-      list<SCode.Comment> comment;
-
-    // a top level
-    case DAE.SOURCE(info,partOfLst,instanceOpt,connectEquationOptLst,typeLst,operations,comment)
-      then DAE.SOURCE(info,partOfLst,instanceOpt,connectEquationOpt::connectEquationOptLst,typeLst,operations,comment);
-  end match;
-end addElementSourceConnect;
 
 function addElementSourceType
   input output DAE.ElementSource source;

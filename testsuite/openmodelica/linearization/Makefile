@@ -9,6 +9,7 @@ else
 endif
 
 TESTFILES = \
+numericJacobianNB.mos \
 linmodel.mos \
 Pendulum.mos \
 simVanDerPol.mos \

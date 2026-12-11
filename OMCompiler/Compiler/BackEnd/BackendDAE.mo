@@ -44,7 +44,6 @@ import AvlTreePathFunction;
 import DAE;
 import DoubleEnded;
 import ExpandableArray;
-import FCore;
 import HashTable3;
 import HashTableCG;
 import MMath;
@@ -128,8 +127,6 @@ uniontype Shared "Data shared for all equation-systems"
     EquationArray removedEqs                "these are equations that cannot solve for a variable. for example assertions, external function calls, algorithm sections without effect";
     list< .DAE.Constraint> constraints      "constraints (Optimica extension)";
     list< .DAE.ClassAttributes> classAttrs  "class attributes (Optimica extension)";
-    FCore.Cache cache;
-    FCore.Graph graph;
     .AvlTreePathFunction.Tree functionTree          "functions for Backend";
     EventInfo eventInfo                     "eventInfo";
     ExternalObjectClasses extObjClasses     "classes of external objects, contains constructor & destructor";
@@ -951,9 +948,10 @@ uniontype BackendDAEModeData
     Integer numResVars;
 
     Option<Variables> modelVars;
+    list<Equation> algStateCSEEqns "the equations $cse = call of the $cse variables in algStateVars";
   end BDAE_MODE_DATA;
 end BackendDAEModeData;
-constant BackendDAEModeData emptyDAEModeData = BDAE_MODE_DATA({},{},0,NONE());
+constant BackendDAEModeData emptyDAEModeData = BDAE_MODE_DATA({},{},0,NONE(),{});
 
 annotation(__OpenModelica_Interface="backend_types");
 end BackendDAE;

@@ -1,0 +1,153 @@
+// name: arrayArgument
+// keywords: symbolic jacobian function array argument
+// status: correct
+// teardown_command: rm -rf ArrayArgJac* linearized_model.mo
+//
+// #18695: the derivative of a call with an array variable argument
+// multiplied the array seed with one partial derivative for all elements.
+
+loadString("
+package ArrayArgJac
+  function f
+    input Real x;
+    input Real ySup[:];
+    output Real y;
+  algorithm
+    y := 0;
+    for i in 1:size(ySup, 1) loop
+      y := y + ySup[i]*x^(i - 1);
+    end for;
+    annotation(smoothOrder = 1);
+  end f;
+
+  function g
+    input Real x;
+    input Real ySup[:];
+    output Real y;
+  algorithm
+    y := f(x, ySup);
+    annotation(derivative = g_der);
+  end g;
+
+  function g_der
+    input Real x;
+    input Real ySup[:];
+    input Real dx;
+    input Real dySup[size(ySup, 1)];
+    output Real dy;
+  algorithm
+    dy := 0;
+    for i in 1:size(ySup, 1) loop
+      dy := dy + dySup[i]*x^(i - 1) + (if i > 1 then ySup[i]*(i - 1)*x^(i - 2)*dx else 0);
+    end for;
+  end g_der;
+
+  function h
+    input Real x;
+    input Real c[:, :];
+    output Real y;
+  algorithm
+    y := 0;
+    for i in 1:size(c, 1) loop
+      for j in 1:size(c, 2) loop
+        y := y + c[i, j]*x^(2*i + j - 3);
+      end for;
+    end for;
+    annotation(smoothOrder = 1);
+  end h;
+
+  model SmoothOrder
+    Real x(start = 0.5, fixed = true);
+    Real p;
+    Real ySup[3];
+  equation
+    ySup = {1, 2, 3}*(1 + 0.1*sin(p));
+    p = 0.1*f(x, ySup) - x;
+    der(x) = -p;
+  end SmoothOrder;
+
+  model Derivative
+    Real x(start = 0.5, fixed = true);
+    Real p;
+    Real ySup[3];
+  equation
+    ySup = {1, 2, 3}*(1 + 0.1*sin(p));
+    p = 0.1*g(x, ySup) - x;
+    der(x) = -p;
+  end Derivative;
+
+  model Matrix
+    Real x(start = 0.5, fixed = true);
+    Real p;
+    Real c[2, 2];
+  equation
+    c = [1, 2; 3, 4]*(1 + 0.1*sin(p));
+    p = 0.1*h(x, c) - x;
+    der(x) = -p;
+  end Matrix;
+end ArrayArgJac;
+"); getErrorString();
+
+setCommandLineOptions("--generateDynamicJacobian=symbolic --generateSymbolicLinearization"); getErrorString();
+linearize(ArrayArgJac.SmoothOrder, stopTime = 0.0); getErrorString();
+loadFile("linearized_model.mo"); getErrorString();
+getParameterValue(linearized_model, "A");
+linearize(ArrayArgJac.Derivative, stopTime = 0.0); getErrorString();
+loadFile("linearized_model.mo"); getErrorString();
+getParameterValue(linearized_model, "A");
+linearize(ArrayArgJac.Matrix, stopTime = 0.0); getErrorString();
+loadFile("linearized_model.mo"); getErrorString();
+getParameterValue(linearized_model, "A");
+
+setCommandLineOptions("--daeMode"); getErrorString();
+buildModel(ArrayArgJac.Derivative); getErrorString();
+
+// Result:
+// true
+// ""
+// true
+// ""
+// record SimulationResult
+//     resultFile = "ArrayArgJac.SmoothOrder_res.mat",
+//     simulationOptions = "startTime = 0.0, stopTime = 0.0, numberOfIntervals = 500, tolerance = 1e-6, method = 'auto', fileNamePrefix = 'ArrayArgJac.SmoothOrder', options = '', outputFormat = 'mat', variableFilter = '.*', cflags = '', simflags = ''",
+//     messages = "LOG_STDOUT        | info    | Linearization will be performed at point of time: 0.000000
+// LOG_SUCCESS       | info    | The initialization finished successfully without homotopy method.
+// LOG_SUCCESS       | info    | The simulation finished successfully.
+// LOG_STDOUT        | info    | Linear model is created.
+// "
+// end SimulationResult;
+// ""
+// true
+// ""
+// "[0.5255295423360125]"
+// record SimulationResult
+//     resultFile = "ArrayArgJac.Derivative_res.mat",
+//     simulationOptions = "startTime = 0.0, stopTime = 0.0, numberOfIntervals = 500, tolerance = 1e-6, method = 'auto', fileNamePrefix = 'ArrayArgJac.Derivative', options = '', outputFormat = 'mat', variableFilter = '.*', cflags = '', simflags = ''",
+//     messages = "LOG_STDOUT        | info    | Linearization will be performed at point of time: 0.000000
+// LOG_SUCCESS       | info    | The initialization finished successfully without homotopy method.
+// LOG_SUCCESS       | info    | The simulation finished successfully.
+// LOG_STDOUT        | info    | Linear model is created.
+// "
+// end SimulationResult;
+// ""
+// true
+// ""
+// "[0.5255295423360125]"
+// record SimulationResult
+//     resultFile = "ArrayArgJac.Matrix_res.mat",
+//     simulationOptions = "startTime = 0.0, stopTime = 0.0, numberOfIntervals = 500, tolerance = 1e-6, method = 'auto', fileNamePrefix = 'ArrayArgJac.Matrix', options = '', outputFormat = 'mat', variableFilter = '.*', cflags = '', simflags = ''",
+//     messages = "LOG_STDOUT        | info    | Linearization will be performed at point of time: 0.000000
+// LOG_SUCCESS       | info    | The initialization finished successfully without homotopy method.
+// LOG_SUCCESS       | info    | The simulation finished successfully.
+// LOG_STDOUT        | info    | Linear model is created.
+// "
+// end SimulationResult;
+// ""
+// true
+// ""
+// "[0.2214692778359321]"
+// true
+// ""
+// {"ArrayArgJac.Derivative", "ArrayArgJac.Derivative_init.bin"}
+// ""
+// endResult

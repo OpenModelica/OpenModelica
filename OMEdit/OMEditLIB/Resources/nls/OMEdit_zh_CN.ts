@@ -528,25 +528,6 @@
     </message>
 </context>
 <context>
-    <name>CleanDialog</name>
-    <message>
-        <source>Clean Repository</source>
-        <translation>清理存储库</translation>
-    </message>
-    <message>
-        <source>Select All</source>
-        <translation>选择全部</translation>
-    </message>
-    <message>
-        <source>Name</source>
-        <translation>名称</translation>
-    </message>
-    <message>
-        <source>Clean</source>
-        <translation>清理</translation>
-    </message>
-</context>
-<context>
     <name>Cloud</name>
     <message>
         <source>Google Drive</source>
@@ -876,69 +857,6 @@ The local copy and its synchronisation state are removed. Nothing in the cloud i
     </message>
 </context>
 <context>
-    <name>CommitChangesDialog</name>
-    <message>
-        <source>Commit</source>
-        <translation>提交</translation>
-    </message>
-    <message>
-        <source>Repository:</source>
-        <translation>存储库:</translation>
-    </message>
-    <message>
-        <source>Branch:</source>
-        <translation>分支:</translation>
-    </message>
-    <message>
-        <source>Repository Information:</source>
-        <translation>存储库信息:</translation>
-    </message>
-    <message>
-        <source>Commit Information:</source>
-        <translation>提交信息:</translation>
-    </message>
-    <message>
-        <source>Author:</source>
-        <translation>作者:</translation>
-    </message>
-    <message>
-        <source>Email:</source>
-        <translation>Email:</translation>
-    </message>
-    <message>
-        <source>Description:</source>
-        <translation>说明:</translation>
-    </message>
-    <message>
-        <source>Select All</source>
-        <translation>选择全部</translation>
-    </message>
-    <message>
-        <source>Status</source>
-        <translation>状态</translation>
-    </message>
-    <message>
-        <source>File</source>
-        <translation>文件</translation>
-    </message>
-    <message>
-        <source>Files:</source>
-        <translation>文件:</translation>
-    </message>
-    <message>
-        <source>commit</source>
-        <translation>提交</translation>
-    </message>
-    <message>
-        <source>Commit Message </source>
-        <translation>提交信息 </translation>
-    </message>
-    <message>
-        <source>Commit description:</source>
-        <translation type="unfinished"></translation>
-    </message>
-</context>
-<context>
     <name>ComponentNameDialog</name>
     <message>
         <source>%1 - Enter Component Name</source>
@@ -1066,6 +984,25 @@ The local copy and its synchronisation state are removed. Nothing in the cloud i
     </message>
     <message>
         <source>A top-level class named &lt;b&gt;%1&lt;/b&gt; already exists.</source>
+        <translation type="unfinished"></translation>
+    </message>
+</context>
+<context>
+    <name>CreateModelFromSelectionDialog</name>
+    <message>
+        <source>Create New Model from Selection</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Insert in class (optional):</source>
+        <translation type="unfinished">插入到类（可选）：</translation>
+    </message>
+    <message>
+        <source>Replace the selection with a component of the new model</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Component name:</source>
         <translation type="unfinished"></translation>
     </message>
 </context>
@@ -1545,6 +1482,10 @@ Select the models for which you want to discard the local translation flag and a
         <translation type="unfinished"></translation>
     </message>
     <message>
+        <source>The Documentation annotation of %1 has a figure with errors; the documentation changes were not saved. Correct or remove that figure first.</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
         <source>URL:</source>
         <translation type="unfinished"></translation>
     </message>
@@ -1842,11 +1783,6 @@ Select the models for which you want to discard the local translation flag and a
     <message>
         <source>Select none if you do not know.</source>
         <extracomment>question importerVersions, help</extracomment>
-        <translation type="unfinished"></translation>
-    </message>
-    <message>
-        <source>FMI 1.0</source>
-        <extracomment>question importerVersions, answer 1.0</extracomment>
         <translation type="unfinished"></translation>
     </message>
     <message>
@@ -2340,11 +2276,6 @@ Select the models for which you want to discard the local translation flag and a
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <source>Deprecated. Model Exchange only.</source>
-        <extracomment>setting fmiVersion, option 1.0, support</extracomment>
-        <translation type="unfinished"></translation>
-    </message>
-    <message>
         <source>Interfaces in the FMU</source>
         <extracomment>setting fmiType</extracomment>
         <translation type="unfinished"></translation>
@@ -2353,11 +2284,6 @@ Select the models for which you want to discard the local translation flag and a
         <source>Model Exchange and Co-Simulation</source>
         <extracomment>setting fmiType, option me_cs</extracomment>
         <translation type="unfinished">模型交互和联合仿真</translation>
-    </message>
-    <message>
-        <source>OpenModelica exports FMI 1.0 as Model Exchange only.</source>
-        <extracomment>setting fmiType, option me_cs, why it is impossible</extracomment>
-        <translation type="unfinished"></translation>
     </message>
     <message>
         <source>FMI 3.0 only.</source>
@@ -2695,11 +2621,6 @@ Select the models for which you want to discard the local translation flag and a
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <source>Not in FMI 1.0.</source>
-        <extracomment>setting fmuState, option getset, why it is impossible</extracomment>
-        <translation type="unfinished"></translation>
-    </message>
-    <message>
         <source>Always exported. Nothing to set.</source>
         <extracomment>setting fmuState, option getset, how to select it</extracomment>
         <translation type="unfinished"></translation>
@@ -2782,11 +2703,6 @@ Select the models for which you want to discard the local translation flag and a
     <message>
         <source>WebAssembly</source>
         <extracomment>setting platforms, option wasm</extracomment>
-        <translation type="unfinished"></translation>
-    </message>
-    <message>
-        <source>Not for FMI 1.0.</source>
-        <extracomment>setting platforms, option wasm, why it is impossible</extracomment>
         <translation type="unfinished"></translation>
     </message>
     <message>
@@ -3020,11 +2936,6 @@ Select the models for which you want to discard the local translation flag and a
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <source>The importing tool does not read FMI 1.0.</source>
-        <extracomment>rule importer-lacks-fmi1, reason</extracomment>
-        <translation type="unfinished"></translation>
-    </message>
-    <message>
         <source>The importing tool does not read FMI 2.0.</source>
         <extracomment>rule importer-lacks-fmi2, reason</extracomment>
         <translation type="unfinished"></translation>
@@ -3032,11 +2943,6 @@ Select the models for which you want to discard the local translation flag and a
     <message>
         <source>The importing tool does not read FMI 3.0.</source>
         <extracomment>rule importer-lacks-fmi3, reason</extracomment>
-        <translation type="unfinished"></translation>
-    </message>
-    <message>
-        <source>FMI 1.0 export is deprecated in OpenModelica.</source>
-        <extracomment>rule fmi1-deprecated, reason</extracomment>
         <translation type="unfinished"></translation>
     </message>
     <message>
@@ -3067,11 +2973,6 @@ Select the models for which you want to discard the local translation flag and a
     <message>
         <source>FMI 3.0 clocks let the importing tool keep sampled parts in step.</source>
         <extracomment>rule coupled-samplers-fmi3, reason</extracomment>
-        <translation type="unfinished"></translation>
-    </message>
-    <message>
-        <source>A WebAssembly FMU cannot be FMI 1.0.</source>
-        <extracomment>rule wasm-not-fmi1, reason</extracomment>
         <translation type="unfinished"></translation>
     </message>
     <message>
@@ -3562,10 +3463,6 @@ A source-code only FMU is generated if no platform is selected.</source>
         <translation>关闭OMEdit时删除 FMU 目录并且生成模型</translation>
     </message>
     <message>
-        <source>1.0 (deprecated)</source>
-        <translation type="unfinished"></translation>
-    </message>
-    <message>
         <source>Note: No native platform is available here, the FMU only contains the WebAssembly binary
 and is exported as FMI 3.0 (fmi-ls-wasm).</source>
         <translation type="unfinished"></translation>
@@ -3628,11 +3525,27 @@ With no platform selected, the FMU is exported as FMI 3.0 (fmi-ls-wasm).</source
         <translation type="unfinished"></translation>
     </message>
     <message>
+        <source>Default Experiment</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Interval</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Tolerance</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
         <source>Save as default</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <source>Keep these settings, except the DAE mode, for the next export</source>
+        <source>Keep these settings, except the DAE mode and the default experiment, for the next export</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>The interval and the tolerance must be greater than zero.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
@@ -3665,10 +3578,6 @@ With no platform selected, the FMU is exported as FMI 3.0 (fmi-ls-wasm).</source
     </message>
     <message>
         <source>%1 with the target language %2</source>
-        <translation type="unfinished"></translation>
-    </message>
-    <message>
-        <source>this build of %1</source>
         <translation type="unfinished"></translation>
     </message>
 </context>
@@ -4109,10 +4018,6 @@ You can choose between waiting longer or abort debugging.</source>
         <translation>由于选择了一个空的平台列表，将只生成一个源FMU。如果不打算这样做，请检查&lt;b&gt;%1-&gt;FMI-&gt;平台&lt;/b&gt;中的设置。</translation>
     </message>
     <message>
-        <source>The XML is generated at &lt;b&gt;%1&lt;/b&gt;.</source>
-        <translation>XML 生成于 &lt;b&gt;%1&lt;/b&gt;。</translation>
-    </message>
-    <message>
         <source>The Figaro file is generated.</source>
         <translation>FIGARO已生成。</translation>
     </message>
@@ -4354,13 +4259,6 @@ You can choose between waiting longer or abort debugging.</source>
     </message>
 </context>
 <context>
-    <name>GitCommands</name>
-    <message>
-        <source>Repository Creation Failed</source>
-        <translation>存储库建立失败</translation>
-    </message>
-</context>
-<context>
     <name>GoogleDriveProvider</name>
     <message>
         <source>The file changed in Google Drive since it was last synchronised.</source>
@@ -4548,6 +4446,14 @@ You can choose between waiting longer or abort debugging.</source>
         <translation>取消当前转换</translation>
     </message>
     <message>
+        <source>Create New Model from Selection</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Moves the selected items to a new model and connects it through new connectors</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
         <source>Error in class annotation %1</source>
         <translation>类注解错误 %1</translation>
     </message>
@@ -4560,6 +4466,10 @@ You can choose between waiting longer or abort debugging.</source>
 Please check the Messages browser for error messages and possibly undo the latest changes with ctrl-z.</source>
         <translation>该模型的Modelica代码无效，因此无法显示图形。
 请检查消息浏览器中的错误信息，或使用 Ctrl-Z 撤销最近更改。</translation>
+    </message>
+    <message>
+        <source>Select at least one component that is not a connector of &lt;b&gt;%1&lt;/b&gt;.</source>
+        <translation type="unfinished"></translation>
     </message>
     <message>
         <source>Rotate Anticlockwise</source>
@@ -4792,6 +4702,14 @@ Please check the Messages browser for error messages and possibly undo the lates
         <translation>文件夹</translation>
     </message>
     <message>
+        <source>Yes</source>
+        <translation type="unfinished">是</translation>
+    </message>
+    <message>
+        <source>No</source>
+        <translation type="unfinished">否</translation>
+    </message>
+    <message>
         <source>Reset</source>
         <translation>复位</translation>
     </message>
@@ -4886,10 +4804,6 @@ Please check the Messages browser for error messages and possibly undo the lates
     <message>
         <source>Exports the package as an encrypted package</source>
         <translation>导出包为加密包</translation>
-    </message>
-    <message>
-        <source>Exports the model as XML</source>
-        <translation>导出模型为XML</translation>
     </message>
     <message>
         <source>Exports the current model to OMNotebook</source>
@@ -5096,10 +5010,6 @@ Please check the Messages browser for error messages and possibly undo the lates
         <translation>过滤元件</translation>
     </message>
     <message>
-        <source>Committing modified files to the repository</source>
-        <translation>正在向存储库提交当前修改文件</translation>
-    </message>
-    <message>
         <source>Report Issue</source>
         <translation>报告问题</translation>
     </message>
@@ -5222,10 +5132,6 @@ Please check the Messages browser for error messages and possibly undo the lates
     <message>
         <source>Encrypted Package</source>
         <translation>加密包</translation>
-    </message>
-    <message>
-        <source>XML</source>
-        <translation>XML</translation>
     </message>
     <message>
         <source>Reset Zoom</source>
@@ -5422,42 +5328,6 @@ Please check the Messages browser for error messages and possibly undo the lates
     <message>
         <source>Manage debug configurations</source>
         <translation>管理调试配置</translation>
-    </message>
-    <message>
-        <source>Create Repository</source>
-        <translation>建立存储库</translation>
-    </message>
-    <message>
-        <source>Create a Git repository</source>
-        <translation>建立 Git 存储库</translation>
-    </message>
-    <message>
-        <source>Log Current File</source>
-        <translation>日志记录当前文件</translation>
-    </message>
-    <message>
-        <source>Logging current file</source>
-        <translation>正在进行当前文件的日志记录</translation>
-    </message>
-    <message>
-        <source>Stage Current File</source>
-        <translation>暂存当前文件</translation>
-    </message>
-    <message>
-        <source>Staging current file for next commit</source>
-        <translation>正在为下次提交暂存当前文件</translation>
-    </message>
-    <message>
-        <source>Unstage Current File</source>
-        <translation>取消当前文件暂存</translation>
-    </message>
-    <message>
-        <source>Unstaging current file from next commit</source>
-        <translation>正在取消当前文件暂存</translation>
-    </message>
-    <message>
-        <source>Commit</source>
-        <translation>提交</translation>
     </message>
     <message>
         <source>Resume</source>
@@ -6456,19 +6326,8 @@ Use Download... to fetch one, or point Server Executable at a server you already
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <source>Model init file</source>
-        <translation type="unfinished"></translation>
-    </message>
-    <message>
         <source>Result file</source>
         <translation type="unfinished"></translation>
-    </message>
-</context>
-<context>
-    <name>LocalsTreeItem</name>
-    <message>
-        <source>&lt;uninitialized variable&gt;</source>
-        <translation>&lt;未初始化变量&gt;</translation>
     </message>
 </context>
 <context>
@@ -6484,25 +6343,6 @@ Use Download... to fetch one, or point Server Executable at a server you already
     <message>
         <source>Value</source>
         <translation>值</translation>
-    </message>
-</context>
-<context>
-    <name>LogCommitDialog</name>
-    <message>
-        <source>Select Commit</source>
-        <translation>选择提交</translation>
-    </message>
-    <message>
-        <source>Subject</source>
-        <translation>科目</translation>
-    </message>
-    <message>
-        <source>SHA-1</source>
-        <translation>SHA-1</translation>
-    </message>
-    <message>
-        <source>Ok</source>
-        <translation>确定</translation>
     </message>
 </context>
 <context>
@@ -6731,10 +6571,6 @@ Use Download... to fetch one, or point Server Executable at a server you already
         <translation>欢迎</translation>
     </message>
     <message>
-        <source>Exporting model as XML</source>
-        <translation>导出模型为XML</translation>
-    </message>
-    <message>
         <source>instantiating</source>
         <translation>实例化</translation>
     </message>
@@ -6749,10 +6585,6 @@ Use Download... to fetch one, or point Server Executable at a server you already
     <message>
         <source>making FMU</source>
         <translation>编译FMU</translation>
-    </message>
-    <message>
-        <source>making XML</source>
-        <translation>编译XML</translation>
     </message>
     <message>
         <source>exporting to Figaro</source>
@@ -7281,14 +7113,6 @@ Use Download... to fetch one, or point Server Executable at a server you already
     <message>
         <source>SSP Toolbar</source>
         <translation>SSP 工具栏</translation>
-    </message>
-    <message>
-        <source>&amp;Git</source>
-        <translation>Git(&amp;G)</translation>
-    </message>
-    <message>
-        <source>Traceability</source>
-        <translation>可追溯</translation>
     </message>
     <message>
         <source>&amp;Tools</source>
@@ -7873,21 +7697,6 @@ Continue?</source>
     </message>
 </context>
 <context>
-    <name>OMEditApplication</name>
-    <message>
-        <source>You have enabled the old frontend for code generation. It is deprecated and will be removed after OpenModelica 1.28.0 is released. Do you want to switch to the new frontend?</source>
-        <translation type="unfinished"></translation>
-    </message>
-    <message>
-        <source>Switch to new frontend</source>
-        <translation>切换至新版前端</translation>
-    </message>
-    <message>
-        <source>Keep using old frontend</source>
-        <translation>继续使用旧版前端</translation>
-    </message>
-</context>
-<context>
     <name>OMSCalibrationDialog</name>
     <message>
         <source>Calibrate</source>
@@ -8386,10 +8195,6 @@ Set the Python executable that has omuq installed in Tools &gt; Options &gt; OMS
         <translation>Modelica 脚本编辑器</translation>
     </message>
     <message>
-        <source>MetaModelica Editor</source>
-        <translation>MetaModelica 编辑器</translation>
-    </message>
-    <message>
         <source>SSP Editor</source>
         <translation>SSP 编辑器</translation>
     </message>
@@ -8440,10 +8245,6 @@ Set the Python executable that has omuq installed in Tools &gt; Options &gt; OMS
     <message>
         <source>Are you sure that you want to reset OMEdit? This operation cannot be undone. </source>
         <translation>确认要重置 OMEdit 吗？此操作不可撤销。 </translation>
-    </message>
-    <message>
-        <source>Traceability</source>
-        <translation>可追溯性</translation>
     </message>
     <message>
         <source>Language Server</source>
@@ -8572,6 +8373,10 @@ Set the Python executable that has omuq installed in Tools &gt; Options &gt; OMS
     </message>
     <message>
         <source>The model instance for %1 is not available; the figure was not saved.</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Cannot save figure %1 in model %2 because the model has a figure with errors. Correct or remove that figure first.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
@@ -8757,14 +8562,6 @@ Set the value to 0 if you don&apos;t want any delay.</source>
     <message>
         <source>Could not create the DLL loading mechanism(C-API test).</source>
         <translation>无法创建DLL加载机制（C-API测试）。</translation>
-    </message>
-    <message>
-        <source>fmi1_import_get_state_value_references returned failure code %1</source>
-        <translation>fmi1_import_get_state_value_references返回失败代码%1</translation>
-    </message>
-    <message>
-        <source>fmi1_import_instantiate_model failed.</source>
-        <translation>fmi1_import_instantiate_model 失败。</translation>
     </message>
     <message>
         <source>fmi2_import_instantiate_model failed.</source>
@@ -8991,33 +8788,6 @@ Set the value to 0 if you don&apos;t want any delay.</source>
     </message>
 </context>
 <context>
-    <name>RevertCommitsDialog</name>
-    <message>
-        <source>Revert Commit</source>
-        <translation>撤回提交</translation>
-    </message>
-    <message>
-        <source>Working Directory:</source>
-        <translation>工作目录：</translation>
-    </message>
-    <message>
-        <source>Browse Directory</source>
-        <translation>浏览目录</translation>
-    </message>
-    <message>
-        <source>Commit:</source>
-        <translation>提交：</translation>
-    </message>
-    <message>
-        <source>Browse Commit</source>
-        <translation>浏览提交</translation>
-    </message>
-    <message>
-        <source>Revert</source>
-        <translation>撤回</translation>
-    </message>
-</context>
-<context>
     <name>SaveAsClassDialog</name>
     <message>
         <source>Save As Modelica Class</source>
@@ -9054,7 +8824,23 @@ Set the value to 0 if you don&apos;t want any delay.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <source>Strip annotations</source>
+        <source>Annotations:</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Keep all</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Keep only those needed to simulate</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Remove all</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Without annotations, a model with external functions can fail to link or the model can give different results.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
@@ -9315,16 +9101,8 @@ Can cause high overhead but values will not be missed.</source>
         <translation>只读嵌入式服务器端口。</translation>
     </message>
     <message>
-        <source>Activates the internal root finding procedure of methods: dassl and ida.</source>
-        <translation>激活方法内部根查找过程：dassl 和 ida 。</translation>
-    </message>
-    <message>
         <source>Activates the restart of the integration method after an event is performed, used by the methods: dassl, ida</source>
         <translation>在执行事件后激活积分方法的重新启动使用：dassl、ida</translation>
-    </message>
-    <message>
-        <source>Specifies a new setup XML file to the generated simulation code.</source>
-        <translation>为生成的仿真代码指定一个新的XML配置文件。</translation>
     </message>
     <message>
         <source>Initialization Method (Optional):</source>
@@ -9395,10 +9173,6 @@ Can cause high overhead but values will not be missed.</source>
         <translation>端口&lt;b&gt;%1&lt;/b&gt;已被&lt;b&gt;%2&lt;/b&gt;的交互式仿真占用，无法启动交互式仿真。</translation>
     </message>
     <message>
-        <source>Generated code for the target build &lt;b&gt;%1&lt;/b&gt; at %2.</source>
-        <translation>为目标生成 %1 的 %2 生成代码。</translation>
-    </message>
-    <message>
         <source>Translation of &lt;b&gt;%1&lt;/b&gt; failed.</source>
         <translation>&lt;b&gt;%1&lt;/b&gt; 转换失败。</translation>
     </message>
@@ -9439,6 +9213,10 @@ Can cause high overhead but values will not be missed.</source>
         <translation>根查找</translation>
     </message>
     <message>
+        <source>Activates the internal root finding procedure of methods: dassl, ida and cvode.</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
         <source>Restart After Event</source>
         <translation>结束后重启</translation>
     </message>
@@ -9469,6 +9247,10 @@ Can cause high overhead but values will not be missed.</source>
     <message>
         <source>Launch Algorithmic Debugger</source>
         <translation>启动算法调试器</translation>
+    </message>
+    <message>
+        <source>Specifies the init file (_init.bin) of the generated simulation code.</source>
+        <translation type="unfinished"></translation>
     </message>
     <message>
         <source>File Name Prefix (Optional):</source>
@@ -10006,40 +9788,6 @@ Can cause high overhead but values will not be missed.</source>
     </message>
 </context>
 <context>
-    <name>TraceabilityGraphViewWidget</name>
-    <message>
-        <source>Traceability Graph View</source>
-        <translation>追溯图形视图</translation>
-    </message>
-</context>
-<context>
-    <name>TraceabilityPage</name>
-    <message>
-        <source>Traceability</source>
-        <translation>可追溯性</translation>
-    </message>
-    <message>
-        <source>User Name:</source>
-        <translation>用户名称：</translation>
-    </message>
-    <message>
-        <source>Email:</source>
-        <translation></translation>
-    </message>
-    <message>
-        <source>Git Repository:</source>
-        <translation>Git 存储库：</translation>
-    </message>
-    <message>
-        <source>Traceability Daemon IP Address:</source>
-        <translation>可追踪守护进程IP地址：</translation>
-    </message>
-    <message>
-        <source>Traceability Daemon Port:</source>
-        <translation>可追踪守护进程端口：</translation>
-    </message>
-</context>
-<context>
     <name>TransformationsWidget</name>
     <message>
         <source>Defined In Equations</source>
@@ -10115,14 +9863,6 @@ Can cause high overhead but values will not be missed.</source>
     <message>
         <source>Show additional information from the initialization process</source>
         <translation>显示初始化过程中的附加信息</translation>
-    </message>
-    <message>
-        <source>Enable old frontend for code generation (deprecated)</source>
-        <translation type="unfinished"></translation>
-    </message>
-    <message>
-        <source>The old frontend is deprecated and will be removed after OpenModelica 1.28.0 is released.</source>
-        <translation type="unfinished"></translation>
     </message>
     <message>
         <source>Enable FMU Import</source>
@@ -10234,6 +9974,10 @@ Can cause high overhead but values will not be missed.</source>
         <translation>显示单位</translation>
     </message>
     <message>
+        <source>Cannot run %1</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
         <source>Interactive Simulation
 Port: %1</source>
         <translation>交互式仿真
@@ -10243,6 +9987,10 @@ Port: %1</source>
         <source>Simulation Result File: %1
 %2: %3/%4</source>
         <translation>仿真结构文件： %1\n%2: %3/%4</translation>
+    </message>
+    <message>
+        <source>Failed to get the variables of the model; the Variable Browser may be incomplete: %1</source>
+        <translation type="unfinished"></translation>
     </message>
     <message>
         <source>Variable: %1
@@ -10257,14 +10005,6 @@ Variability: %4</source>
         <translation>文件：%1/%2
 变量：%3
 变形：%4</translation>
-    </message>
-    <message>
-        <source>Failed to parse %1: %2</source>
-        <translation type="unfinished"></translation>
-    </message>
-    <message>
-        <source>The initialization file %1 was not found; the Variable Browser may be incomplete.</source>
-        <translation type="unfinished"></translation>
     </message>
 </context>
 <context>

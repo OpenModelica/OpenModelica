@@ -286,14 +286,10 @@ namespace IAEX
 #ifndef WIN32
 #include "omc_config.h"
 #endif
-#ifndef OMC_RUST_ABI
-#include "gc.h"
-#endif
 
 extern "C" {
 int omc_Main_handleCommand(void *threadData, void *imsg, void **omsg);
 void* omc_Main_init(void *threadData, void *args);
-void omc_System_initGarbageCollector(void *threadData);
 #ifdef WIN32
 void omc_Main_setWindowsPaths(threadData_t *threadData, void* _inOMHome);
 #endif
@@ -325,8 +321,6 @@ namespace IAEX
     void *args = mmc_mk_nil();
     QString locale = "+locale=" + settingsLocale.name();
     args = mmc_mk_cons(mmc_mk_scon(locale.toStdString().c_str()), args);
-    // initialize garbage collector
-    omc_System_initGarbageCollector(NULL);
     MMC_TRY_TOP_INTERNAL()
     omc_Main_init(threadData, args);
     threadData_->plotClassPointer = 0;

@@ -4224,6 +4224,22 @@ public
       input Expression coeff;
       input Pointer<Equation> eqn_ptr;
       output Boolean b = false;
+    algorithm
+      if not Equation.isForEquation(eqn_ptr) or Expression.isLiteral(coeff) then return; end if;
+      b := match iterationCoefficients(coeff, eqn_ptr)
+        local
+          Expression exp;
+        case SOME(exp) then List.any(Expression.arrayScalarElements(exp), Expression.isZero);
+        else false;
+      end match;
+    end hasZeroElement;
+
+    function iterationCoefficients
+      "the coefficient with parameter bindings, for a for-equation evaluated for all iterations.
+      NONE() if it cannot be evaluated to a literal."
+      input Expression coeff;
+      input Pointer<Equation> eqn_ptr;
+      output Option<Expression> values = NONE();
     protected
       list<ComponentRef> names;
       list<Expression> ranges;
@@ -4231,17 +4247,23 @@ public
       Expression exp;
       Type ty;
     algorithm
-      if not Equation.isForEquation(eqn_ptr) or Expression.isLiteral(coeff) then return; end if;
+      exp := evaluateCoefficient(coeff);
+      if Expression.isLiteral(exp) then
+        values := SOME(exp);
+        return;
+      end if;
+      if not Equation.isForEquation(eqn_ptr) then return; end if;
       (names, ranges, maps) := Iterator.getFrames(Equation.getForIterator(Pointer.access(eqn_ptr)));
       if not (List.all(ranges, Expression.isLiteral) and not List.any(maps, isSome)) then return; end if;
-      exp := evaluateCoefficient(coeff);
       if Expression.contains(exp, isNonIteratorCref) then return; end if;
       ty := Type.liftArrayLeftList(Expression.typeOf(exp), list(Type.nthDimension(Expression.typeOf(r), 1) for r in ranges));
       exp := Expression.CALL(Call.TYPED_ARRAY_CONSTRUCTOR(ty, Variability.CONSTANT, Purity.PURE, exp,
         list((ComponentRef.node(n), r) threaded for n in names, r in ranges)));
       exp := Ceval.tryEvalExp(exp);
-      b := Expression.isLiteral(exp) and List.any(Expression.arrayScalarElements(exp), Expression.isZero);
-    end hasZeroElement;
+      if Expression.isLiteral(exp) then
+        values := SOME(exp);
+      end if;
+    end iterationCoefficients;
 
     function evaluateCoefficient
       "replaces parameters by their bindings, like the old backend does to avoid dividing by zero"
@@ -4623,6 +4645,13 @@ public
         end for;
         set := collectDependencies(call_exp, depth, map, dep_map, sol_map, rep_set);
         Dependency.updateList(UnorderedSet.toList(set), -1, false, dep_map);
+      then set;
+
+      // sum(x) is linear in x like the reduction sum(x[i] for i)
+      case Expression.CALL(call = call as Call.TYPED_CALL(arguments = {call_exp})) guard(Call.isNamed(call, "sum")) algorithm
+        set := collectDependencies(call_exp, depth, map, dep_map, sol_map, rep_set);
+        Dependency.updateList(UnorderedSet.toList(set), -1, false, dep_map);
+        Dependency.removeSkipsList(UnorderedSet.toList(set), dep_map);
       then set;
 
       // delay(expr, delayTime, delayMax) with delayTime = delayMax only reads past values of expr
@@ -5064,29 +5093,34 @@ public
     input UnorderedMap<ComponentRef, Solvability> sol_map;
     input UnorderedSet<ComponentRef> rep_set;
     input Partition.Kind kind;
+  protected
+    Pointer<Variable> var;
   algorithm
     // only do something if its an initial partition
     if Partition.kindIsInitial(kind) then
       for cref in UnorderedSet.toList(occs) loop
-        () := match BVariable.getVarStart(BVariable.getVarPointer(cref, sourceInfo()))
-          local
-            Pointer<Variable> start;
-            ComponentRef start_cref;
+        var := BVariable.getVarPointer(cref, sourceInfo());
+        if not BVariable.isFixed(var) then
+          () := match BVariable.getVarStart(var)
+            local
+              Pointer<Variable> start;
+              ComponentRef start_cref;
 
-          // only save the x -> x.start dependency not the other way around
-          case SOME(start) guard(BVariable.isStart(start)) algorithm
-            start_cref := ComponentRef.copySubscripts(cref, BVariable.getVarName(start));
-            // add the start cref dependency in the same way the original variable occured
-            // but with UNSOLVABLE as it is only relevant for sorting and cannot be solved
-            UnorderedSet.add(start_cref, occs);
-            UnorderedMap.add(start_cref, UnorderedMap.getSafe(cref, dep_map, sourceInfo()), dep_map);
-            UnorderedMap.add(start_cref, Solvability.UNSOLVABLE(), sol_map);
-            if UnorderedSet.contains(cref, rep_set) then
-              UnorderedSet.add(start_cref, rep_set);
-            end if;
-          then ();
-          else ();
-        end match;
+            // only save the x -> x.start dependency not the other way around
+            case SOME(start) guard(BVariable.isStart(start)) algorithm
+              start_cref := ComponentRef.copySubscripts(cref, BVariable.getVarName(start));
+              // add the start cref dependency in the same way the original variable occured
+              // but with UNSOLVABLE as it is only relevant for sorting and cannot be solved
+              UnorderedSet.add(start_cref, occs);
+              UnorderedMap.add(start_cref, UnorderedMap.getSafe(cref, dep_map, sourceInfo()), dep_map);
+              UnorderedMap.add(start_cref, Solvability.UNSOLVABLE(), sol_map);
+              if UnorderedSet.contains(cref, rep_set) then
+                UnorderedSet.add(start_cref, rep_set);
+              end if;
+            then ();
+            else ();
+          end match;
+        end if;
       end for;
     end if;
   end addInitialStartOccurrences;

@@ -225,6 +225,7 @@ protected
   algorithm
     (varData, eqData) := match (varData, eqData)
       local
+        String context;
         UnorderedMap<ComponentRef, Expression> replacements;
         UnorderedSet<VariablePointer> new_iters = UnorderedSet.new(BVariable.hash, BVariable.equalName);
         EquationPointers newEquations;
@@ -236,19 +237,20 @@ protected
 
       case (BVariable.VAR_DATA_SIM(), BEquation.EQ_DATA_SIM())
         algorithm
+          context := "Simulation";
           // -----------------------------------
           //            1. 2. 3.
           // -----------------------------------
           alias_records := aliasRecords(eqData.simulation);
-          (replacements, newEquations) := aliasCausalize(varData.unknowns, eqData.simulation, kind, eqData.uniqueIndex, "Simulation", alias_records);
-          (replacements, auxEquations) := checkReplacements(replacements, exceptions(eqData), eqData.uniqueIndex);
+          (replacements, newEquations) := aliasCausalize(varData.unknowns, eqData.simulation, kind, eqData.uniqueIndex, context, alias_records);
+          (replacements, auxEquations) := checkReplacements(replacements, exceptions(eqData.equations), eqData.uniqueIndex, kind);
 
           // -----------------------------------
           // 4. apply replacements
           // 5. save replacements in bindings of alias variables
           // -----------------------------------
-          changed := applyReplacements(eqData, varData, replacements);
-          auxEquations := aliasFollowUp(eqData, varData, varData.unknowns, newEquations, replacements, changed, auxEquations,
+          changed := applyReplacements(eqData.equations, varData, replacements);
+          auxEquations := aliasFollowUp(eqData.equations, varData, varData.unknowns, newEquations, EqData.getUniqueIndex(eqData), context, replacements, changed, auxEquations,
             alias_records, kind, acc_discrete_states, acc_previous);
           simplifyEquations(auxEquations, acc_discrete_states, acc_previous);
           alias_vars := list(BVariable.getVarPointer(cref, sourceInfo()) for cref in UnorderedMap.keyList(replacements));
@@ -592,10 +594,10 @@ protected
   end reshapeStart;
 
   function exceptions
-    input EqData eqData;
+    input EquationPointers equations;
     output UnorderedMap<ComponentRef, ExceptionKind> exceptionMap = UnorderedMap.new<ExceptionKind>(ComponentRef.hash, ComponentRef.isEqual);
   algorithm
-    EqData.map(eqData, function filterExceptionsEquation(acc = exceptionMap));
+    EquationPointers.map(equations, function filterExceptionsEquation(acc = exceptionMap));
   end exceptions;
 
   function checkReplacements
@@ -603,6 +605,7 @@ protected
     input UnorderedMap<ComponentRef, Expression> replacements;
     input UnorderedMap<ComponentRef, ExceptionKind> exceptionMap;
     input Pointer<Integer> uniqueIndex;
+    input Partition.Kind kind;
     input Boolean dump = true;
     output UnorderedMap<ComponentRef, Expression> newReplacements = UnorderedMap.new<Expression>(ComponentRef.hash, ComponentRef.isEqual);
     output list<Pointer<Equation>> auxEquations = {};
@@ -611,6 +614,7 @@ protected
     Expression exp;
     Pointer<Equation> eqPtr;
     EquationAttributes attr;
+    String kindStr = Partition.Partition.kindToString(kind);
   algorithm
     for keyValueTpl in UnorderedMap.toList(replacements) loop
       (cref, exp) := keyValueTpl;
@@ -620,7 +624,7 @@ protected
       else
         // add auxiliary equation
         attr := BackendDAE.lowerEquationAttributes(ComponentRef.getSubscriptedType(cref), false);
-        eqPtr := Equation.makeAssignment(Expression.fromCref(cref), exp, uniqueIndex, "SIM", Iterator.EMPTY(), attr);
+        eqPtr := Equation.makeAssignment(Expression.fromCref(cref), exp, uniqueIndex, kindStr, Iterator.EMPTY(), attr);
         auxEquations := eqPtr :: auxEquations;
       end if;
     end for;
@@ -765,13 +769,13 @@ protected
           //            1. 2. 3.
           // -----------------------------------
           (replacements, newEquations) := aliasCausalize(varData.clocks, eqData.clocked, kind, eqData.uniqueIndex, "Clocked", aliasRecords(eqData.clocked));
-          (replacements, auxEquations) := checkReplacements(replacements, exceptions(eqData), eqData.uniqueIndex);
+          (replacements, auxEquations) := checkReplacements(replacements, exceptions(eqData.clocked), eqData.uniqueIndex, kind);
 
           // -----------------------------------
           // 4. apply replacements
           // 5. save replacements in bindings of alias variables
           // -----------------------------------
-          changed := applyReplacements(eqData, varData, replacements);
+          changed := applyReplacements(eqData.equations, varData, replacements);
           simplifyEquations(listAppend(filterEquations(changed, eqData.equations), auxEquations), acc_discrete_states, acc_previous);
           alias_vars := list(BVariable.getVarPointer(cref, sourceInfo()) for cref in UnorderedMap.keyList(replacements));
 
@@ -845,23 +849,24 @@ protected
 
   function applyReplacements
     "applies the replacements to all equations and variable bindings and returns the changed equations"
-    input EqData eqData;
+    input EquationPointers equations;
     input VarData varData;
     input UnorderedMap<ComponentRef, Expression> replacements;
     output list<Pointer<Equation>> changed;
   algorithm
-    changed := Replacements.applySimple(eqData, varData, replacements);
-    changed := replaceAliasRecords(eqData, replacements, changed);
+    changed := Replacements.applySimple(equations, varData, replacements);
+    changed := replaceAliasRecords(equations, replacements, changed);
   end applyReplacements;
 
   function aliasFollowUp
     "Replacements can simplify equations to new alias equations (e.g. x.re = 0.0 * L).
-    The changed equations are simplified and the changed simulation equations are checked
-    for new alias until no new alias is found."
-    input EqData eqData;
+    The changed equations are simplified and checked for new alias until no new alias is found."
+    input EquationPointers all_equations;
     input VarData varData;
-    input VariablePointers unknowns;
-    input EquationPointers simulation "remaining simulation equations";
+    input VariablePointers variables;
+    input EquationPointers equations "remaining equations";
+    input Pointer<Integer> uniqueIndex;
+    input String context;
     input UnorderedMap<ComponentRef, Expression> replacements "already applied, updated";
     input list<Pointer<Equation>> changed "equations changed by the replacements";
     input output list<Pointer<Equation>> auxEquations;
@@ -870,28 +875,26 @@ protected
     input Pointer<list<Pointer<Variable>>> acc_discrete_states;
     input Pointer<list<Pointer<Variable>>> acc_previous;
   protected
-    UnorderedMap<ComponentRef, ExceptionKind> exceptionMap = exceptions(eqData);
+    UnorderedMap<ComponentRef, ExceptionKind> exceptionMap = exceptions(all_equations);
     UnorderedMap<ComponentRef, Expression> repl;
-    Pointer<Integer> uniqueIndex = EqData.getUniqueIndex(eqData);
     list<Pointer<Equation>> changed_eqns = changed, aux;
     EquationPointers candidates, aux_eqns;
   algorithm
     while not listEmpty(changed_eqns) loop
-      changed_eqns := filterEquations(changed_eqns, EqData.getEquations(eqData));
+      changed_eqns := filterEquations(changed_eqns, all_equations);
       simplifyEquations(changed_eqns, acc_discrete_states, acc_previous);
-      candidates := EquationPointers.fromList(filterEquations(changed_eqns, simulation));
+      candidates := EquationPointers.fromList(filterEquations(changed_eqns, equations));
       if EquationPointers.size(candidates) == 0 then break; end if;
       candidates := EquationPointers.map(candidates, function filterExceptionsEquation(acc = exceptionMap));
-      (repl, _) := aliasCausalize(unknowns, candidates, kind, uniqueIndex, "Simulation", alias_records, false);
-      (repl, aux) := checkReplacements(repl, exceptionMap, uniqueIndex, not UnorderedMap.isEmpty(repl));
+      (repl, _) := aliasCausalize(variables, candidates, kind, uniqueIndex, context, alias_records, false);
+      (repl, aux) := checkReplacements(repl, exceptionMap, uniqueIndex, kind, not UnorderedMap.isEmpty(repl));
 
       // the auxiliary equations are not part of eqData yet
       aux_eqns := EquationPointers.fromList(auxEquations);
       _ := EquationPointers.mapExp(aux_eqns, function Replacements.applySimpleExp(replacements = repl), SOME(function Replacements.applySimpleCref(replacements = repl)));
       replaceAliasRecordsEquations(aux_eqns, repl);
       auxEquations := listAppend(aux, auxEquations);
-
-      changed_eqns := applyReplacements(eqData, varData, repl);
+      changed_eqns := applyReplacements(all_equations, varData, repl);
       for cref in UnorderedMap.keyList(replacements) loop
         UnorderedMap.add(cref, Expression.map(UnorderedMap.getOrFail(cref, replacements), function Replacements.applySimpleExp(replacements = repl)), replacements);
       end for;
@@ -974,6 +977,11 @@ protected
     if List.any(crefTpl.cr_lst, isRecordElement) and (listLength(crefTpl.cr_lst) > 1
        or not List.all(crefTpl.cr_lst, isFunctionAliasElement) or containsTime(eq)
        or List.any(crefTpl.cr_lst, function hasAliasRecord(alias_records = alias_records))) then
+      crefTpl := EMPTY_CREF_TPL;
+    end if;
+
+    // no alias between an Integer variable and a Real expression: replacing the Integer variable changes its type
+    if List.any(crefTpl.cr_lst, isIntegerCref) and Type.isReal(Type.arrayElementType(Equation.getType(eq))) then
       crefTpl := EMPTY_CREF_TPL;
     end if;
 
@@ -1340,16 +1348,21 @@ protected
     output Boolean b = isSome(BVariable.getParent(BVariable.getVarPointer(cref, sourceInfo())));
   end isRecordElement;
 
+  function isIntegerCref
+    input ComponentRef cref;
+    output Boolean b = Type.isInteger(Type.arrayElementType(ComponentRef.getSubscriptedType(cref)));
+  end isIntegerCref;
+
   function replaceAliasRecords
     "replaces records with replaced fields by the record of the replacements (updates the equation pointers)"
-    input EqData eqData;
+    input EquationPointers equations;
     input UnorderedMap<ComponentRef, Expression> replacements;
     input output list<Pointer<Equation>> changed;
   protected
     UnorderedMap<ComponentRef, Expression> records = recordReplacements(replacements);
   algorithm
     if not UnorderedMap.isEmpty(records) then
-      (_, changed) := EqData.mapExp(eqData, function replaceRecordCref(records = records), changed = changed);
+      (_, changed) := EquationPointers.mapExp(equations, function replaceRecordCref(records = records), changed = changed);
     end if;
   end replaceAliasRecords;
 

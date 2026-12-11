@@ -546,17 +546,6 @@ algorithm
   end match;
 end getArraySimVars;
 
-public function functionInfo
-  input SimCodeFunction.Function fn;
-  output SourceInfo info;
-algorithm
-  info := match fn
-    case SimCodeFunction.FUNCTION(info = info) then info;
-    case SimCodeFunction.EXTERNAL_FUNCTION(info = info) then info;
-    case SimCodeFunction.RECORD_CONSTRUCTOR(info = info) then info;
-  end match;
-end functionInfo;
-
 public function eqInfo
   input SimCode.SimEqSystem eq;
   output SourceInfo info;
@@ -1015,94 +1004,6 @@ algorithm
   for eq in jacobianEquations loop idxOut := intMax(idxOut, simEqSystemIndex(eq)); end for;
 end getMaxSimEqSystemIndex;
 
-public function getDaeEqsNotPartOfOdeSystem "Get a list of eqSystem-objects that are solved in DAE, but not in the ODE-system.
-author: marcusw"
-  input SimCode.SimCode iSimCode;
-  output list<SimCode.SimEqSystem> oEqs;
-protected
-  array<Option<SimCode.SimEqSystem>> allEqs;
-  list<tuple<Integer, SimCode.SimEqSystem>> allEqIdxMapping; //mapping SimEqIdx -> SimEqSystem
-  list<SimCode.SimEqSystem> allEquations;
-  list<list<SimCode.SimEqSystem>> odeEquations;
-  Integer highestIdx;
-  list<SimCode.SimEqSystem> tmpEqs;
-algorithm
-  SimCode.SIMCODE(allEquations=allEquations,odeEquations=odeEquations) := iSimCode;
-  (allEqIdxMapping, highestIdx) := List.fold(allEquations, getDaeEqsNotPartOfOdeSystem0, ({}, 0));
-  allEqs := arrayCreate(highestIdx, NONE());
-  allEqs := List.fold(allEqIdxMapping, getDaeEqsNotPartOfOdeSystem1, allEqs);
-  allEqs := List.fold(odeEquations, getDaeEqsNotPartOfOdeSystem2, allEqs);
-  tmpEqs := {};
-  tmpEqs := Array.fold(allEqs, getDaeEqsNotPartOfOdeSystem4, tmpEqs);
-  oEqs := Dangerous.listReverseInPlace(tmpEqs);
-end getDaeEqsNotPartOfOdeSystem;
-
-protected function getDaeEqsNotPartOfOdeSystem0 "Add the given equation system object to the mapping list (simEqIdx -> SimEqSystem).
-author: marcusw"
-  input SimCode.SimEqSystem iEqSystem;
-  input tuple<list<tuple<Integer, SimCode.SimEqSystem>>, Integer> iMappingWithHighestIdx; //<mapping simEqIdx -> SimEqSystem, highestIdx>
-  output tuple<list<tuple<Integer, SimCode.SimEqSystem>>, Integer> outMappingWithHighestIdx;
-protected
-  Integer index, highestIdx;
-  list<tuple<Integer, SimCode.SimEqSystem>> allEqIdxMapping;
-algorithm
-  index := simEqSystemIndex(iEqSystem);
-  (allEqIdxMapping, highestIdx) := iMappingWithHighestIdx;
-  allEqIdxMapping := (index, iEqSystem)::allEqIdxMapping;
-  highestIdx := intMax(highestIdx, index);
-  outMappingWithHighestIdx := (allEqIdxMapping, highestIdx);
-end getDaeEqsNotPartOfOdeSystem0;
-
-protected function getDaeEqsNotPartOfOdeSystem1 "Set the array at position simEqIdx to the simEqSystem-object.
-author: marcusw"
-  input tuple<Integer, SimCode.SimEqSystem> iEqSystem; //<simEqIdx, simEqSystem>
-  input array<Option<SimCode.SimEqSystem>> iEqArray;
-  output array<Option<SimCode.SimEqSystem>> oEqArray;
-protected
-  Integer eqSysIdx;
-  SimCode.SimEqSystem eqSys;
-algorithm
-  (eqSysIdx, eqSys) := iEqSystem;
-  oEqArray := arrayUpdate(iEqArray, eqSysIdx, SOME(eqSys));
-end getDaeEqsNotPartOfOdeSystem1;
-
-protected function getDaeEqsNotPartOfOdeSystem2 "Set the array at position simEqIdx to NONE().
-author: marcusw"
-  input list<SimCode.SimEqSystem> iEqSystem;
-  input array<Option<SimCode.SimEqSystem>> iEqArray;
-  output array<Option<SimCode.SimEqSystem>> oEqArray;
-algorithm
-  oEqArray := List.fold(iEqSystem, getDaeEqsNotPartOfOdeSystem3, iEqArray);
-end getDaeEqsNotPartOfOdeSystem2;
-
-protected function getDaeEqsNotPartOfOdeSystem3 "Set the array at position simEqIdx to NONE().
-author: marcusw"
-  input SimCode.SimEqSystem iEqSystem;
-  input array<Option<SimCode.SimEqSystem>> iEqArray;
-  output array<Option<SimCode.SimEqSystem>> oEqArray;
-protected
-  Integer eqSysIdx;
-algorithm
-  eqSysIdx := simEqSystemIndex(iEqSystem);
-  oEqArray := arrayUpdate(iEqArray, eqSysIdx, NONE());
-end getDaeEqsNotPartOfOdeSystem3;
-
-protected function getDaeEqsNotPartOfOdeSystem4 "Append the element to the list if it is not NONE().
-author: marcusw"
-  input Option<SimCode.SimEqSystem> iEqSystemOpt;
-  input list<SimCode.SimEqSystem> iResList;
-  output list<SimCode.SimEqSystem> oResList;
-protected
-  SimCode.SimEqSystem eqSys;
-algorithm
-  oResList := match iEqSystemOpt
-    case SOME(eqSys)
-      then eqSys::iResList;
-    else
-      then iResList;
-  end match;
-end getDaeEqsNotPartOfOdeSystem4;
-
 public function getStateSimVarIndexFromIndex
   input list<SimCodeVar.SimVar> inStateVars;
   input Integer inIndex;
@@ -1436,6 +1337,114 @@ public function isWholeResizableArray
   input SimCodeVar.SimVar var;
   output Boolean b = not ComponentReference.crefHaveSubs(cr) and isSymbolicArrayVar(var);
 end isWholeResizableArray;
+
+public function nlsStaticVariables
+  "The iteration variables of a nonlinear system as the runtime finds their
+   nominal, min and max: a kind, the index of the array variable and the
+   position of the element in it. The kind is 0 for the defaults, 1 and 2 for
+   a Real variable and parameter, 3 and 4 for an Integer variable and
+   parameter. NONE() if generated code must find them: for a whole resizable
+   array or an element whose position is not constant."
+  input list<DAE.ComponentRef> crefs;
+  input SimCode.SimCode simCode;
+  output Option<list<Integer>> values;
+protected
+  list<Integer> out = {};
+  Integer kind, index, element;
+algorithm
+  for cr in crefs loop
+    if isWholeResizableArray(cr, cref2simvar(cr, simCode)) then
+      values := NONE();
+      return;
+    end if;
+    (kind, index, element) := iterationVariable(ComponentReference.crefRemovePrePrefix(cr), simCode);
+    if kind < 0 then
+      values := NONE();
+      return;
+    end if;
+    out := element :: index :: kind :: out;
+  end for;
+  values := SOME(listReverse(out));
+end nlsStaticVariables;
+
+protected function iterationVariable
+  "See nlsStaticVariables; the kind -1 if generated code must find it."
+  input DAE.ComponentRef cr;
+  input SimCode.SimCode simCode;
+  output Integer kind = 0;
+  output Integer index = 0;
+  output Integer element = 0;
+protected
+  SimCodeVar.SimVar var;
+algorithm
+  if not simCode.scalarized and not listEmpty(ComponentReferenceBasics.crefSubs(cr)) then
+    (kind, index, element) := arrayElement(cr, simCode);
+    return;
+  end if;
+  var := cref2simvar(cr, simCode);
+  (kind, index) := match var
+    case SimCodeVar.SIMVAR(type_ = DAE.T_REAL())
+      then if var.index < 0 then (0, 0) else (if isParamVarKind(var.varKind) then 2 else 1, var.index);
+    case SimCodeVar.SIMVAR(type_ = DAE.T_INTEGER())
+      then if var.index < 0 then (-1, 0) else (if isParamVarKind(var.varKind) then 4 else 3, var.index);
+    else (0, 0);
+  end match;
+end iterationVariable;
+
+protected function arrayElement
+  "An element of an array of non-scalarized code as staticArrayElementData
+   finds it: the array variable and the row-major position of the element. The
+   defaults for other crefs, the kind -1 if a dimension is not constant."
+  input DAE.ComponentRef cr;
+  input SimCode.SimCode simCode;
+  output Integer kind = 0;
+  output Integer index = 0;
+  output Integer element = 0;
+protected
+  list<DAE.Subscript> subs;
+  list<DAE.Dimension> dims;
+  SimCodeVar.SimVar var;
+  DAE.Dimension dim;
+algorithm
+  subs := ComponentReferenceBasics.crefSubs(ComponentReference.crefArrayGetFirstCref(cr));
+  dims := ComponentReferenceBasics.crefDims(cr);
+  if listEmpty(subs) or listLength(dims) <> listLength(subs) or not ComponentReference.crefIsScalarWithAllConstSubs(cr) then
+    return;
+  end if;
+  var := cref2simvar(ComponentReference.crefStripSubs(cr), simCode);
+  if var.index < 0 or not Types.isReal(var.type_) then
+    return;
+  end if;
+  for sub in subs loop
+    dim :: dims := dims;
+    if element > 0 and not Expression.dimensionKnown(dim) then
+      kind := -1;
+      return;
+    end if;
+    element := (if element > 0 then element * Expression.dimensionSize(dim) else 0) + ExpressionBasics.subscriptInt(sub) - 1;
+  end for;
+  kind := if isParamVarKind(var.varKind) then 2 else 1;
+  index := var.index;
+end arrayElement;
+
+protected function isParamVarKind
+  input BackendDAE.VarKind kind;
+  output Boolean b;
+algorithm
+  b := match kind
+    case BackendDAE.PARAM() then true;
+    else false;
+  end match;
+end isParamVarKind;
+
+public function nlsStaticDataInInitFile
+  "Whether the runtime takes the nominal, min and max of the iteration
+   variables of the nonlinear system from the init file, see
+   nlsStaticVariables."
+  input list<DAE.ComponentRef> crefs;
+  input SimCode.SimCode simCode;
+  output Boolean b = isSome(nlsStaticVariables(crefs, simCode));
+end nlsStaticDataInInitFile;
 
 public function residualOffsetExp
   "The position of the n-th residual (zero-based, counting only the residual
@@ -2324,94 +2333,6 @@ algorithm
   residuals := listReverse(residuals);
 end fmi3DaeResiduals;
 
-protected function getNLSysRHS
-    input list<SimCode.SimEqSystem> eqs;
-    input list<DAE.ComponentRef> res ;
-    output list<DAE.ComponentRef> unknowns;
-algorithm
-    unknowns := matchcontinue (eqs,res)
-        local list<SimCode.SimEqSystem> tail;
-              DAE.Exp exp;
-        case ({},_)
-            then res;
-        case (SimCode.SES_RESIDUAL(exp=exp) :: tail,_)
-            then getNLSysRHS(tail,listAppend(res,Expression.getAllCrefs(exp)));
-        case (SimCode.SES_FOR_RESIDUAL(exp=exp) :: tail,_)
-            then getNLSysRHS(tail,listAppend(res,Expression.getAllCrefs(exp))); // strip crefs?
-        case (SimCode.SES_GENERIC_RESIDUAL(exp=exp) :: tail,_)
-            then getNLSysRHS(tail,listAppend(res,Expression.getAllCrefs(exp))); // strip crefs?
-        case (_,)
-            algorithm
-                print("getNLSysRHS failed\n");
-            then
-                fail();
-    end matchcontinue;
-end getNLSysRHS;
-
-protected function computeDependenciesHelper
-    input list<SimCode.SimEqSystem> eqs;
-    input list<DAE.ComponentRef> unknowns;
-    input list<SimCode.SimEqSystem> res;
-    output list<SimCode.SimEqSystem> deps;
-algorithm
-    deps := matchcontinue (eqs, res)
-        local list<SimCode.SimEqSystem> tail;
-              SimCode.SimEqSystem head;
-              list<DAE.ComponentRef> new_unknowns;
-              list<SimCode.SimEqSystem> r;
-              DAE.ComponentRef cref;
-              list<DAE.ComponentRef> linsys_unk;
-              list<DAE.ComponentRef> nlsys_unk;
-              list<SimCode.SimEqSystem> nlsys_eqs;
-              DAE.Exp exp;
-              list<DAE.Exp> beqs;
-    case ({}, r)
-        then r;
-    case ((head as SimCode.SES_SIMPLE_ASSIGN(cref=cref,exp=exp))::tail, r)
-        algorithm
-            true := List.isMemberOnTrue(cref,unknowns,ComponentReferenceBasics.crefEqual);
-            // We must include this equation in the ODE
-            new_unknowns := Expression.getAllCrefs(exp);
-            // And include all those one defining the RHS
-        then computeDependenciesHelper(tail,listAppend(unknowns,new_unknowns), listAppend(r,{head}));
-    case ((head as SimCode.SES_SIMPLE_ASSIGN_CONSTRAINTS(cref=cref,exp=exp))::tail, r)
-        algorithm
-            true := List.isMemberOnTrue(cref,unknowns,ComponentReferenceBasics.crefEqual);
-            // We must include this equation in the ODE
-            new_unknowns := Expression.getAllCrefs(exp);
-            // And include all those one defining the RHS
-        then computeDependenciesHelper(tail,listAppend(unknowns,new_unknowns), listAppend(r,{head}));
-    case ((head as SimCode.SES_LINEAR(lSystem = SimCode.LINEARSYSTEM( beqs=beqs)))::tail, r)
-        algorithm
-            // This linear system defines the following crefs
-            linsys_unk := getSimEqSystemCrefsLHS(head);
-            // If any of those are in our unkowns me must include this equation system
-            false := listEmpty(List.intersectionOnTrue(linsys_unk,unknowns,ComponentReferenceBasics.crefEqual));
-            // And include all the variables of the RHS to the unkowns
-            new_unknowns := List.flatten(List.map(beqs, Expression.getAllCrefs));
-        then computeDependenciesHelper(tail,listAppend(unknowns,new_unknowns),listAppend(r,{head}));
-    case ((head as SimCode.SES_NONLINEAR(nlSystem=SimCode.NONLINEARSYSTEM(crefs=nlsys_unk, eqs=nlsys_eqs)))::tail, r)
-        algorithm
-        // If any of the uknwonw of the NL system are in our unkowns me must include this equation system
-        false := listEmpty(List.intersectionOnTrue(nlsys_unk,unknowns,ComponentReferenceBasics.crefEqual));
-        new_unknowns := getNLSysRHS(nlsys_eqs,{});
-        then computeDependenciesHelper(tail,listAppend(unknowns,new_unknowns),listAppend(r,{head}));
-    case (_::tail, r)
-        then  computeDependenciesHelper(tail,unknowns,r);
-    end matchcontinue;
-end computeDependenciesHelper;
-
-public function computeDependencies
-    input list<SimCode.SimEqSystem> eqs;
-    input DAE.ComponentRef cref;
-    output list<SimCode.SimEqSystem> deps;
-algorithm
-    deps := match cref
-    case _
-        then listReverse(computeDependenciesHelper(listReverse(eqs),{cref},{}));
-    end match;
-end computeDependencies;
-
 public function getSimEqSystemsByIndexLst
   input list<Integer> idcs;
   input list<SimCode.SimEqSystem> allSes;
@@ -2509,6 +2430,33 @@ algorithm
   runs := listReverse(runs);
 end simVarIndexRuns;
 
+public function linearSystemRuns
+  "The iteration variables of a linear system as runs (position in the list,
+   array index, element, length, kind), see simVarIndexRuns. In code that is
+   not scalarized each variable is a run of its own, the defaults for one
+   whose position is not constant."
+  input list<SimCodeVar.SimVar> vars;
+  input SimCode.SimCode simCode;
+  output list<tuple<Integer, Integer, Integer, Integer, Integer>> runs = {};
+protected
+  Integer pos = 0, kind, index, element, n;
+algorithm
+  if simCode.scalarized then
+    for run in simVarIndexRuns(vars) loop
+      (pos, index, n, kind, _) := run;
+      runs := (pos, index, 0, n, kind) :: runs;
+    end for;
+    runs := listReverse(runs);
+    return;
+  end if;
+  for var in vars loop
+    (kind, index, element) := iterationVariable(var.name, simCode);
+    runs := (if kind == 1 or kind == 2 then (pos, index, element, 1, kind) else (pos, 0, 0, 1, 0)) :: runs;
+    pos := pos + 1;
+  end for;
+  runs := listReverse(runs);
+end linearSystemRuns;
+
 public function isCheckedDivisor
   "Whether the generated equations can divide by exp without a check: a Real
    division by a literal that is not zero, or by a divisor of
@@ -2565,6 +2513,50 @@ algorithm
     else NONE();
   end match;
 end timeEventTrigger;
+
+public function isInPlaceArrayOp
+  "Whether exp is an element-wise operation on Real arrays that the C runtime
+   can write into a given array, also into one of its operands. The element
+   type is the one daeExpBinary and daeExpUnary use."
+  input DAE.Exp exp;
+  output Boolean b;
+algorithm
+  b := match exp
+    case DAE.BINARY() then isInPlaceArrayOperator(exp.operator)
+      and not isIntegerArrayType(Expression.typeofOp(exp.operator));
+    case DAE.UNARY(operator = DAE.UMINUS_ARR(ty = DAE.T_ARRAY(ty = DAE.T_REAL()))) then true;
+    else false;
+  end match;
+end isInPlaceArrayOp;
+
+protected function isInPlaceArrayOperator
+  input DAE.Operator op;
+  output Boolean b;
+algorithm
+  b := match op
+    case DAE.ADD_ARR() then true;
+    case DAE.SUB_ARR() then true;
+    case DAE.MUL_ARR() then true;
+    case DAE.DIV_ARR() then true;
+    case DAE.MUL_ARRAY_SCALAR() then true;
+    case DAE.ADD_ARRAY_SCALAR() then true;
+    case DAE.SUB_SCALAR_ARRAY() then true;
+    case DAE.DIV_ARRAY_SCALAR() then true;
+    case DAE.DIV_SCALAR_ARRAY() then true;
+    else false;
+  end match;
+end isInPlaceArrayOperator;
+
+protected function isIntegerArrayType
+  input DAE.Type ty;
+  output Boolean b;
+algorithm
+  b := match ty
+    case DAE.T_ARRAY(ty = DAE.T_INTEGER()) then true;
+    case DAE.T_ARRAY(ty = DAE.T_ENUMERATION()) then true;
+    else false;
+  end match;
+end isIntegerArrayType;
 
 public function isTimeEventRelation
   input DAE.Exp rel;
@@ -3160,8 +3152,15 @@ algorithm
     case DAE.CREF(ty=DAE.T_ARRAY())
       algorithm
         simCode := getSimCode();
-        crf_lst := ComponentReference.expandCref(e.componentRef, true);
-        vars := list(cref2simvar(cr, simCode) for cr in crf_lst);
+        // In scalarized code an element with an iterator subscript, a[i].b[1],
+        // is no SimVar: expand the array even if it has one element.
+        if simCode.scalarized and hasIteratorIndex(e.componentRef) then
+          e := Expression.expandCrefs(e, false /*do not expand records*/);
+          vars := {};
+        else
+          crf_lst := ComponentReference.expandCref(e.componentRef, true);
+          vars := list(cref2simvar(cr, simCode) for cr in crf_lst);
+        end if;
         if not listEmpty(vars) then
           prev::vars := vars;
           for v in vars loop
@@ -3179,6 +3178,22 @@ algorithm
   end match;
 end codegenExpSanityCheck;
 
+protected function hasIteratorIndex
+  "Whether a cref has an index subscript that is not constant."
+  input DAE.ComponentRef cref;
+  output Boolean b = false;
+algorithm
+  for sub in ComponentReferenceBasics.crefSubs(cref) loop
+    b := match sub
+      case DAE.INDEX() then not Expression.isConst(sub.exp);
+      else false;
+    end match;
+    if b then
+      return;
+    end if;
+  end for;
+end hasIteratorIndex;
+
 protected function isSameArrayVar
   "Whether two elements of a non-scalarized array belong to the same SimVar.
    The index alone is not enough, it is only unique within a kind of variable."
@@ -3190,17 +3205,12 @@ end isSameArrayVar;
 
 public function unboxFunctionReferenceCall
   "Drops the boxing around a call through a function value: C calls it with the
-   unboxed signature of the function it refers to. MetaModelica keeps it, since
-   a polymorphic function needs it and a closure there can outlive its frame."
+   unboxed signature of the function it refers to."
   input output DAE.Exp exp;
 protected
   DAE.Exp e;
   DAE.CallAttributes attr;
 algorithm
-  if Config.acceptMetaModelicaGrammar() then
-    return;
-  end if;
-
   exp := match exp
     case DAE.UNBOX(exp = e as DAE.CALL(attr = DAE.CALL_ATTR(isFunctionPointerCall = true)))
       then unboxFunctionReferenceCall(e);
@@ -3244,7 +3254,7 @@ algorithm
           DAE.T_COMPLEX(ClassInf.RECORD(exp.path),
             list(DAE.TYPES_VAR(n, DAE.dummyAttrVar, Expression.typeof(a), DAE.UNBOUND(), false, NONE())
               threaded for a in args, n in exp.fieldNames),
-            NONE(), false));
+            NONE()));
     case DAE.SHARED_LITERAL(exp = e as DAE.BOX()) then unboxArgument(e);
     case DAE.SHARED_LITERAL(exp = e as DAE.METARECORDCALL(index = -1)) then unboxArgument(e);
     else unboxFunctionReferenceCall(exp);

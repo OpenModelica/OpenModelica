@@ -38,7 +38,7 @@ equation
   for i in 1:N - 1 loop
     connect(c[i + 1].c, c[i].c);
   end for;
-  annotation(__OpenModelica_commandLineOptions="-d=newInst,-nfScalarize,arrayConnect,combineSubscripts -f");
+  annotation(__OpenModelica_commandLineOptions="-d=-nfScalarize,arrayConnect,combineSubscripts -f");
 end SD;
 
 // Result:

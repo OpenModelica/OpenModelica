@@ -13,7 +13,6 @@ end f;
 
 model FunctionEval11
   constant Integer i = f(4);
-  annotation(__OpenModelica_commandLineOptions="+d=nogen");
 end FunctionEval11;
 
 // Result:

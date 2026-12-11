@@ -6,9 +6,9 @@
 //! So this module allocates those arrays the way `model_help.c` does, and then
 //! builds a *region map* from the layout's address space onto them. Reading
 //! `sim_data + layout.pre_real_off + 8*i` reaches `simulationInfo->realVarsPre[i]`
-//! with no copying; where the two ABIs disagree on a width (a `modelica_integer`
-//! is 4 bytes in wasm and 8 here) the map converts, and the regions C has no
-//! home for (the driver's own scratch) fall through to a buffer this module owns.
+//! with no copying; where the two ABIs lay a value out differently the map
+//! converts, and the regions C has no home for (the driver's own scratch) fall
+//! through to a buffer this module owns.
 
 use core::ffi::{c_int, c_long, c_uint, c_ulong, c_void};
 
@@ -96,8 +96,6 @@ pub fn extra(layout: &Layout, md: &MODEL_DATA) -> Extra {
 enum Backing {
     /// Byte-for-byte the same; `base` is the native start of the region.
     Direct(*mut u8),
-    /// 4-byte flat slots over 8-byte `modelica_integer`s.
-    WidenInt(*mut modelica_integer),
     /// `SAMPLE_INFO[i].start` / `.interval` behind flat `(f64, f64)` pairs.
     Samples(*mut SAMPLE_INFO),
     /// `BASECLOCK_DATA[i]` / `SUBCLOCK_DATA[i]` behind the driver's flat blocks:
@@ -292,16 +290,6 @@ impl RtData {
                     unsafe { core::ptr::copy_nonoverlapping(base.add(off as usize), buf.as_mut_ptr(), buf.len()) };
                     Ok(())
                 }
-                Backing::WidenInt(base) => {
-                    if buf.len() % 4 != 0 || off % 4 != 0 {
-                        return Err("SimData integer read is not a whole number of 4-byte slots");
-                    }
-                    for (k, out) in buf.chunks_exact_mut(4).enumerate() {
-                        let v = unsafe { *base.add(off as usize / 4 + k) } as i32;
-                        out.copy_from_slice(&v.to_ne_bytes());
-                    }
-                    Ok(())
-                }
                 Backing::Samples(base) => {
                     if buf.len() % 8 != 0 || off % 8 != 0 {
                         return Err("SimData sample read is not a whole number of 8-byte slots");
@@ -376,16 +364,6 @@ impl RtData {
             Some((backing, off)) => match backing {
                 Backing::Direct(base) => {
                     unsafe { core::ptr::copy_nonoverlapping(buf.as_ptr(), base.add(off as usize), buf.len()) };
-                    Ok(())
-                }
-                Backing::WidenInt(base) => {
-                    if buf.len() % 4 != 0 || off % 4 != 0 {
-                        return Err("SimData integer write is not a whole number of 4-byte slots");
-                    }
-                    for (k, src) in buf.chunks_exact(4).enumerate() {
-                        let v = i32::from_ne_bytes(src.try_into().unwrap());
-                        unsafe { *base.add(off as usize / 4 + k) = v as modelica_integer };
-                    }
                     Ok(())
                 }
                 Backing::Samples(base) => {
@@ -526,14 +504,14 @@ fn set_lv_systems(data: *mut DATA, thread_data: *mut threadData_t, list: &str) {
 /// C's `initializeDataStruc`: allocate every array `DATA` points at. The values
 /// behind them are still the model's start attributes; nothing here evaluates an
 /// equation.
-pub fn initialize_data_struc(data: *mut DATA, _thread_data: *mut threadData_t) {
+pub fn initialize_data_struc(data: *mut DATA, thread_data: *mut threadData_t) {
     let md: &mut MODEL_DATA = unsafe { &mut *(*data).modelData };
     let si: &mut SIMULATION_INFO = unsafe { &mut *(*data).simulationInfo };
 
     // The size parameters of derived dimensions (N-1) need the start values, which
     // already hold the -override values, and are needed for the sizes.
     if let Some(f) = unsafe { (*(*data).callback).updateStructuralParameters } {
-        unsafe { f(data, _thread_data) };
+        unsafe { f(data, thread_data) };
     }
     array_index_maps(md, si);
 
@@ -612,6 +590,15 @@ pub fn initialize_data_struc(data: *mut DATA, _thread_data: *mut threadData_t) {
     si.relations = calloc(n_rel.max(1));
     si.relationsPre = calloc(n_rel.max(1));
     si.storedRelations = calloc(n_rel.max(1));
+    si.relationsSettled = calloc(n_rel.max(1));
+    si.relationsOutside = calloc(n_rel.max(1));
+    for i in 0..n_rel {
+        unsafe {
+            *si.relationsSettled.add(i) = -1;
+            *si.relationsOutside.add(i) = -1;
+        }
+    }
+    si.markRelationsOutside = 0;
     si.mathEventsValuePre = calloc((md.nMathEvents as usize).max(1));
     si.zeroCrossingIndex = calloc(n_zc.max(1));
     for i in 0..n_zc {
@@ -649,15 +636,11 @@ pub fn initialize_data_struc(data: *mut DATA, _thread_data: *mut threadData_t) {
     }
     if md.nLinearSystems > 0 {
         si.linearSystemData = calloc(md.nLinearSystems as usize);
-        if let Some(f) = cb.initialLinearSystem {
-            unsafe { f(md.nLinearSystems as c_int, si.linearSystemData) };
-        }
+        crate::support::linear_systems_from_init_file(data, thread_data);
     }
     if md.nNonLinearSystems > 0 {
         si.nonlinearSystemData = calloc(md.nNonLinearSystems as usize);
-        if let Some(f) = cb.initialNonLinearSystem {
-            unsafe { f(md.nNonLinearSystems as c_int, si.nonlinearSystemData) };
-        }
+        crate::support::nonlinear_systems_from_init_file(data, thread_data);
     }
     if md.nStateSets > 0 {
         si.stateSetData = calloc(md.nStateSets as usize);
@@ -890,6 +873,8 @@ pub fn free_data_struc(data: *mut DATA, thread_data: *mut threadData_t) {
     free(&mut si.relations);
     free(&mut si.relationsPre);
     free(&mut si.storedRelations);
+    free(&mut si.relationsSettled);
+    free(&mut si.relationsOutside);
     free(&mut si.mathEventsValuePre);
     free(&mut si.zeroCrossingIndex);
     free(&mut si.integerVarsOld);
@@ -943,7 +928,8 @@ pub fn free_data_struc(data: *mut DATA, thread_data: *mut threadData_t) {
     ] {
         free(p);
     }
-    // The generated `read_simulation_info` and `setupDataStruc`'s `GC_strdup`s.
+    // `read_experiment`'s, `omc_fmu_init_experiment`'s and `setupDataStruc`'s
+    // `GC_strdup`s.
     for p in [
         &mut si.solverMethod,
         &mut si.outputFormat,
@@ -1140,7 +1126,7 @@ fn layout_for(
         ),
         _ => (0, 0, 0),
     };
-    Layout::new(
+    let mut layout = Layout::new(
         n_states,
         n_real_alg,
         md.nParametersReal as u32,
@@ -1181,7 +1167,9 @@ fn layout_for(
         md.nDelayExpressions > 0 || md.nSpatialDistributions > 0,
         true,
         compiled_dae_mode,
-    )
+    );
+    layout.has_spatial_distribution = md.nSpatialDistributions > 0;
+    layout
 }
 
 /// A region whose backing is not [`Backing::Direct`]; separate from the `direct`
@@ -1254,6 +1242,13 @@ pub fn build_regions(rt: &mut RtData) {
     direct(l.relations_off, l.n_rel * 4, si.relations as *mut c_void);
     direct(l.stored_rel_off, l.n_rel * 4, si.storedRelations as *mut c_void);
     direct(l.relations_pre_off, l.n_rel * 4, si.relationsPre as *mut c_void);
+    direct(l.rel_settled_off, l.n_rel * 4, si.relationsSettled as *mut c_void);
+    direct(l.rel_outside_off, l.n_rel * 4, si.relationsOutside as *mut c_void);
+    direct(
+        l.mark_rel_outside_off,
+        4,
+        &mut si.markRelationsOutside as *mut c_int as *mut c_void,
+    );
     direct(l.mathevents_off, l.n_math * 8, si.mathEventsValuePre as *mut c_void);
     direct(l.zctol_off, 8, &raw mut crate::support::tolZC as *mut c_void);
     direct(l.nls_fail_off, 4, &raw mut crate::nls::NLS_FAIL_SLOT as *mut c_void);
@@ -1341,19 +1336,19 @@ pub fn build_regions(rt: &mut RtData) {
         regions.push(Region {
             start: l.int_off,
             end: l.int_off + n_int * 4,
-            backing: Backing::WidenInt(sd0.integerVars),
+            backing: Backing::Direct(sd0.integerVars as *mut u8),
         });
         regions.push(Region {
             start: l.pre_int_off,
             end: l.pre_int_off + n_int * 4,
-            backing: Backing::WidenInt(si.integerVarsPre),
+            backing: Backing::Direct(si.integerVarsPre as *mut u8),
         });
     }
     if md.nParametersInteger > 0 {
         regions.push(Region {
             start: l.iparam_off,
             end: l.iparam_off + md.nParametersInteger as u32 * 4,
-            backing: Backing::WidenInt(si.integerParameter),
+            backing: Backing::Direct(si.integerParameter as *mut u8),
         });
     }
     if l.n_samples > 0 {

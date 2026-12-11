@@ -122,6 +122,7 @@ algorithm
     case Expression.LUNARY()            then simplifyLogicUnary(exp);
     case Expression.RELATION()          then simplifyRelation(exp);
     case Expression.IF()                then simplifyIf(exp);
+    case Expression.LET()               then simplifyLet(exp);
     case Expression.CAST()              then Expression.typeCast(simplify(exp.exp), exp.ty);
     case Expression.UNBOX()             then Expression.unbox(simplify(exp.exp));
     case Expression.SUBSCRIPTED_EXP()   then simplifySubscriptedExp(exp);
@@ -186,6 +187,7 @@ protected
   Call call;
   list<Expression> args;
   Boolean builtin, is_pure, scalarize;
+  list<tuple<InstNode, Expression>> lets = {};
 algorithm
   Expression.CALL(call = call) := callExp;
 
@@ -205,6 +207,11 @@ algorithm
         if builtin then
           scalarize := Flags.isSet(Flags.NF_SCALARIZE);
 
+          if is_pure then
+            (args, lets) := List.mapFold(args, liftLets, {});
+            call.arguments := args;
+          end if;
+
           if is_pure and List.all(args, Expression.isLiteral) and (scalarize or Type.isScalar(call.ty)) then
             try
               callExp := Ceval.evalCall(call, NFCeval.noTarget);
@@ -214,6 +221,8 @@ algorithm
           else
             callExp := simplifyBuiltinCall(Function.nameConsiderBuiltin(call.fn), args, call, expand = scalarize);
           end if;
+
+          callExp := wrapLets(callExp, lets);
         elseif Flags.isSet(Flags.NF_EVAL_CONST_ARG_FUNCS) and is_pure and List.all(args, Expression.isLiteral) then
           callExp := simplifyCall2(call);
         else
@@ -517,11 +526,20 @@ algorithm
       Purity purity;
 
     case Expression.CALL(call = arr_call as Call.TYPED_ARRAY_CONSTRUCTOR())
-      guard Type.dimensionCount(arr_call.ty) == 1
+      guard Type.dimensionCount(arr_call.ty) == listLength(arr_call.iters)
       algorithm
         Call.TYPED_CALL(fn = fn, ty = ty, var = var, purity = purity) := call;
       then
         Expression.CALL(Call.makeTypedReduction(fn, ty, var, purity, arr_call.exp, arr_call.iters, Absyn.dummyInfo));
+
+    case Expression.LET()
+      algorithm
+        exp := simplifyReducedArrayConstructor(arg.body, call);
+      then
+        match exp
+          case Expression.CALL(call = Call.TYPED_REDUCTION()) then Expression.LET(arg.node, arg.binding, exp);
+          else Expression.CALL(call);
+        end match;
 
     else Expression.CALL(call);
   end match;
@@ -647,43 +665,37 @@ algorithm
   Call.TYPED_ARRAY_CONSTRUCTOR(ty, var, pur, exp, iters) := call;
   iters := list((Util.tuple21(i), simplify(Util.tuple22(i))) for i in iters);
 
-  outExp := matchcontinue iters
-    case {(iter, e)}
-      algorithm
-        Type.ARRAY(dimensions = {dim}) := Expression.typeOf(e);
-        dim_size := Dimension.size(dim);
+  try
+    {(iter, e)} := iters;
+    Type.ARRAY(dimensions = {dim}) := Expression.typeOf(e);
+    dim_size := Dimension.size(dim);
 
-        if dim_size == 0 then
-          // Result is Array[0], return empty array expression.
-          outExp := Expression.makeEmptyArray(ty);
-        elseif dim_size == 1 then
-          // Result is Array[1], return array with the single element.
-          e := ExpandExp.expand(e);
-          e := Expression.arrayScalarElement(e);
-          exp := Expression.replaceIterator(exp, iter, e);
-          exp := Expression.makeArray(ty, listArray({exp}));
-          outExp := simplify(exp);
-        elseif Expression.isLiteral(e) and isIteratorSubscriptedArray(exp, iter) then
-          // If the iterator is only used to subscript array expressions like
-          // {{1, 2, 3}[i] for i in 1:3}, then we might as well expand it.
-          (outExp, expanded) := ExpandExp.expandArrayConstructor(exp, ty, iters);
+    if dim_size == 0 then
+      // Result is Array[0], return empty array expression.
+      outExp := Expression.makeEmptyArray(ty);
+    elseif dim_size == 1 then
+      // Result is Array[1], return array with the single element.
+      e := ExpandExp.expand(e);
+      e := Expression.arrayScalarElement(e);
+      exp := Expression.replaceIterator(exp, iter, e);
+      exp := Expression.makeArray(ty, listArray({exp}));
+      outExp := simplify(exp);
+    elseif Expression.isLiteral(e) and isIteratorSubscriptedArray(exp, iter) then
+      // If the iterator is only used to subscript array expressions like
+      // {{1, 2, 3}[i] for i in 1:3}, then we might as well expand it.
+      (outExp, expanded) := ExpandExp.expandArrayConstructor(exp, ty, iters);
 
-          if expanded then
-            outExp := simplify(outExp);
-          end if;
-        else
-          fail();
-        end if;
-      then
-        outExp;
-
+      if expanded then
+        outExp := simplify(outExp);
+      end if;
     else
-      algorithm
-        exp := simplify(exp);
-        ty := Type.simplify(ty);
-      then
-        Expression.CALL(Call.TYPED_ARRAY_CONSTRUCTOR(ty, var, pur, exp, iters));
-  end matchcontinue;
+      fail();
+    end if;
+  else
+    exp := simplify(exp);
+    ty := Type.simplify(ty);
+    outExp := Expression.CALL(Call.TYPED_ARRAY_CONSTRUCTOR(ty, var, pur, exp, iters));
+  end try;
 end simplifyArrayConstructor;
 
 function isIteratorSubscriptedArray
@@ -786,13 +798,76 @@ algorithm
     default_exp, function simplify(includeScope = false), function simplifyBinaryOp(op = op));
 end simplifyReduction2;
 
+function simplifyLet
+  input Expression letExp;
+  output Expression exp;
+protected
+  InstNode node;
+  Expression binding, body;
+algorithm
+  Expression.LET(node, binding, body) := letExp;
+  binding := simplify(binding);
+
+  if Expression.isLiteral(binding) or Expression.isCref(binding) then
+    exp := simplify(Expression.replaceIterator(body, node, binding));
+  else
+    body := simplify(body);
+
+    exp := match body
+      local
+        Call call;
+        ComponentRef cref;
+
+      // a fill that is not expanded evaluates its value one time
+      case Expression.CALL(call = call as Call.TYPED_CALL(arguments = Expression.CREF(cref = cref) :: _))
+        guard Call.isNamed(call, "fill") and InstNode.refEqual(ComponentRef.node(cref), node)
+        then Expression.replaceIterator(body, node, binding);
+
+      case _ guard Expression.containsIterator(body, node) then Expression.LET(node, binding, body);
+      else body;
+    end match;
+  end if;
+end simplifyLet;
+
+function liftLets
+  "Removes the let expressions around an operand. op(let v = e in b) is
+   let v = e in op(b), as an operand is always evaluated and v is unique,
+   and the operation can then expand b without copies of e."
+  input output Expression exp;
+  input output list<tuple<InstNode, Expression>> lets "The innermost first.";
+protected
+  Boolean is_let = true;
+algorithm
+  while is_let loop
+    (exp, lets, is_let) := match exp
+      case Expression.LET() then (exp.body, (exp.node, exp.binding) :: lets, true);
+      else (exp, lets, false);
+    end match;
+  end while;
+end liftLets;
+
+function wrapLets
+  input output Expression exp;
+  input list<tuple<InstNode, Expression>> lets "The innermost first.";
+protected
+  InstNode node;
+  Expression binding;
+algorithm
+  for l in lets loop
+    (node, binding) := l;
+
+    if Expression.containsIterator(exp, node) then
+      exp := Expression.LET(node, binding, exp);
+    end if;
+  end for;
+end wrapLets;
+
 function simplifySize
   input output Expression sizeExp;
 algorithm
   sizeExp := match sizeExp
     local
       Expression exp, index;
-      Dimension dim;
       list<Dimension> dims;
 
     case Expression.SIZE(exp, SOME(index))
@@ -800,13 +875,7 @@ algorithm
         index := simplify(index);
 
         if Expression.isLiteral(index) then
-          dim := listGet(Type.arrayDims(Expression.typeOf(exp)), Expression.toInteger(index));
-
-          if Dimension.isKnown(dim) then
-            exp := Expression.INTEGER(Dimension.size(dim));
-          else
-            exp := Expression.SIZE(exp, SOME(index));
-          end if;
+          exp := simplifySizeDim(exp, Expression.toInteger(index));
         else
           exp := Expression.SIZE(exp, SOME(index));
         end if;
@@ -828,6 +897,185 @@ algorithm
 
   end match;
 end simplifySize;
+
+function simplifySizeDim
+  "Returns size(exp, index). If the dimension is not known, the size is taken
+   from a part of exp when possible, so that exp is not evaluated only to get
+   its size."
+  input Expression exp;
+  input Integer index;
+  output Expression sizeExp;
+protected
+  list<Dimension> dims;
+  Dimension dim;
+algorithm
+  dims := Type.arrayDims(Expression.typeOf(exp));
+
+  if index < 1 or index > listLength(dims) then
+    sizeExp := Expression.SIZE(exp, SOME(Expression.INTEGER(index)));
+    return;
+  end if;
+
+  dim := listGet(dims, index);
+
+  if Dimension.isKnown(dim) then
+    sizeExp := Expression.INTEGER(Dimension.size(dim));
+    return;
+  end if;
+
+  sizeExp := match exp
+    case Expression.CREF() then simplifySizeCref(exp, index);
+    case Expression.SUBSCRIPTED_EXP()
+      then simplifySizeSubscripted(exp.exp, exp.subscripts, index, exp);
+    case Expression.BINARY() then simplifySizeBinary(exp, index);
+    case Expression.MULTARY() then simplifySizeMultary(exp, index);
+    case Expression.UNARY() then simplifySizeDim(exp.exp, index);
+    case Expression.CAST() then simplifySizeDim(exp.exp, index);
+    case Expression.RANGE() guard Dimension.isKnown(dim, allowExp = true)
+      then simplify(Dimension.sizeExp(dim));
+    // The dimensions of a call's type are in terms of its arguments.
+    case Expression.CALL(call = Call.TYPED_CALL()) guard Dimension.isKnown(dim, allowExp = true)
+      then simplify(Dimension.sizeExp(dim));
+    else Expression.SIZE(exp, SOME(Expression.INTEGER(index)));
+  end match;
+end simplifySizeDim;
+
+function simplifySizeCref
+  input Expression crefExp;
+  input Integer index;
+  output Expression sizeExp;
+protected
+  ComponentRef cref, stripped_cref;
+  list<Subscript> subs;
+algorithm
+  Expression.CREF(cref = cref) := crefExp;
+  (stripped_cref, subs) := ComponentRef.stripSubscripts(cref);
+
+  if not listEmpty(subs) and
+     Type.dimensionCount(Type.subscript(ComponentRef.nodeType(cref), subs)) ==
+     Type.dimensionCount(Expression.typeOf(crefExp)) then
+    sizeExp := simplifySizeSubscripted(Expression.fromCref(stripped_cref), subs, index, crefExp);
+  else
+    sizeExp := Expression.SIZE(crefExp, SOME(Expression.INTEGER(index)));
+  end if;
+end simplifySizeCref;
+
+function simplifySizeSubscripted
+  "Returns the size of dimension index of exp[subs]."
+  input Expression exp;
+  input list<Subscript> subs;
+  input Integer index;
+  input Expression subscriptedExp;
+  output Expression sizeExp;
+protected
+  Integer i = 0, dim_index = 0;
+algorithm
+  for sub in subs loop
+    dim_index := dim_index + 1;
+
+    if not (Subscript.isIndex(sub) or Subscript.isSplitIndex(sub)) then
+      i := i + 1;
+
+      if i == index then
+        sizeExp := match sub
+          case Subscript.SLICE() then simplifySizeDim(sub.slice, 1);
+          case Subscript.WHOLE() then simplifySizeDim(exp, dim_index);
+          else Expression.SIZE(subscriptedExp, SOME(Expression.INTEGER(index)));
+        end match;
+        return;
+      end if;
+    end if;
+  end for;
+
+  sizeExp := simplifySizeDim(exp, dim_index + index - i);
+end simplifySizeSubscripted;
+
+function simplifySizeBinary
+  input Expression binaryExp;
+  input Integer index;
+  output Expression sizeExp;
+protected
+  Expression e1, e2;
+  Operator op;
+  Boolean is_array1, is_array2;
+algorithm
+  Expression.BINARY(exp1 = e1, operator = op, exp2 = e2) := binaryExp;
+  is_array1 := Type.isArray(Expression.typeOf(e1));
+  is_array2 := Type.isArray(Expression.typeOf(e2));
+
+  if op.op == Op.MATRIX_PRODUCT or op.op == Op.MUL_MATRIX_VECTOR or op.op == Op.MUL_VECTOR_MATRIX then
+    if index == 1 and Type.dimensionCount(Expression.typeOf(e1)) == 2 then
+      sizeExp := simplifySizeDim(e1, 1);
+    elseif Type.dimensionCount(Expression.typeOf(e2)) == 2 then
+      sizeExp := simplifySizeDim(e2, 2);
+    else
+      sizeExp := Expression.SIZE(binaryExp, SOME(Expression.INTEGER(index)));
+    end if;
+  elseif is_array1 and is_array2 then
+    sizeExp := simplifySizeOfAny({e1, e2}, index);
+  elseif is_array1 then
+    sizeExp := simplifySizeDim(e1, index);
+  elseif is_array2 then
+    sizeExp := simplifySizeDim(e2, index);
+  else
+    sizeExp := Expression.SIZE(binaryExp, SOME(Expression.INTEGER(index)));
+  end if;
+end simplifySizeBinary;
+
+function simplifySizeMultary
+  input Expression multaryExp;
+  input Integer index;
+  output Expression sizeExp;
+protected
+  list<Expression> args, inv_args, all_args;
+  Operator op;
+algorithm
+  Expression.MULTARY(arguments = args, inv_arguments = inv_args, operator = op) := multaryExp;
+  all_args := listAppend(args, inv_args);
+
+  if (op.op == Op.ADD or op.op == Op.ADD_EW or op.op == Op.MUL_EW) and
+     not listEmpty(all_args) and not List.any(all_args, Expression.isScalar) then
+    sizeExp := simplifySizeOfAny(all_args, index);
+  else
+    sizeExp := Expression.SIZE(multaryExp, SOME(Expression.INTEGER(index)));
+  end if;
+end simplifySizeMultary;
+
+function simplifySizeOfAny
+  "Returns the size of dimension index of the first of the given expressions
+   whose size can be found without evaluating an expression. The expressions
+   are operands of an element-wise operation, so they have the same size."
+  input list<Expression> exps;
+  input Integer index;
+  output Expression sizeExp;
+protected
+  Expression size_exp;
+algorithm
+  sizeExp := simplifySizeDim(listHead(exps), index);
+
+  for e in listRest(exps) loop
+    if not Expression.contains(sizeExp, isEvaluatingSizeExp) then
+      return;
+    end if;
+
+    size_exp := simplifySizeDim(e, index);
+
+    if not Expression.contains(size_exp, isEvaluatingSizeExp) then
+      sizeExp := size_exp;
+    end if;
+  end for;
+end simplifySizeOfAny;
+
+function isEvaluatingSizeExp
+  input Expression exp;
+  output Boolean res;
+algorithm
+  res := match exp
+    case Expression.SIZE(exp = Expression.CREF()) then false;
+    case Expression.SIZE() then true;
+    else false;
+  end match;
+end isEvaluatingSizeExp;
 
 function simplifyMultary
   input output Expression exp;
@@ -987,16 +1235,19 @@ function simplifyBinary
 protected
   Expression e1, e2, se1, se2;
   Operator op;
+  list<tuple<InstNode, Expression>> lets;
 algorithm
   Expression.BINARY(e1, op, e2) := binaryExp;
-  se1 := simplify(e1);
-  se2 := simplify(e2);
+  (se1, lets) := liftLets(simplify(e1), {});
+  (se2, lets) := liftLets(simplify(e2), lets);
 
   binaryExp := simplifyBinaryOp(se1, op, se2);
 
   if Flags.isSet(Flags.NF_EXPAND_OPERATIONS) and not Expression.hasArrayCall(binaryExp) then
     binaryExp := ExpandExp.expand(binaryExp);
   end if;
+
+  binaryExp := wrapLets(binaryExp, lets);
 end simplifyBinary;
 
 function simplifyBinaryOp
@@ -1217,13 +1468,14 @@ function simplifyUnary
 protected
   Expression e, se;
   Operator op;
+  list<tuple<InstNode, Expression>> lets = {};
 algorithm
   unaryExp := match unaryExp
     case Expression.UNARY(_, Expression.UNARY(_, e))
     then simplify(e);
 
     case Expression.UNARY(op, e) algorithm
-      se := simplify(e);
+      (se, lets) := liftLets(simplify(e), lets);
     then simplifyUnaryOp(se, op);
 
     else algorithm
@@ -1234,6 +1486,8 @@ algorithm
   if Flags.isSet(Flags.NF_EXPAND_OPERATIONS) and not Expression.hasArrayCall(unaryExp) then
     unaryExp := ExpandExp.expand(unaryExp);
   end if;
+
+  unaryExp := wrapLets(unaryExp, lets);
 end simplifyUnary;
 
 function simplifyUnaryOp

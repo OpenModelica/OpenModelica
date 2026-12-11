@@ -20,6 +20,8 @@ use std::collections::BTreeMap;
 use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
+use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::{Mutex, OnceLock};
 
 /// Run a nested build. Captured, not inherited: concurrent children would
 /// interleave, and none may write on this script's `cargo:` stdout.
@@ -55,6 +57,24 @@ fn detach_cargo_env(cmd: &mut Command) {
     cmd.env_remove("CARGO_ENCODED_RUSTFLAGS")
         .env_remove("CARGO_BUILD_RUSTFLAGS")
         .env_remove("RUSTC_WORKSPACE_WRAPPER");
+}
+
+/// The target directory of a nested build, one per `OUT_DIR`. CMake gives a
+/// Windows host a shorter base than `OUT_DIR`: cl.exe and link.exe fail on paths
+/// longer than 260 characters, also with long paths enabled.
+fn nested_target_dir(out_dir: &Path, name: &str) -> PathBuf {
+    println!("cargo:rerun-if-env-changed=OMC_NESTED_TARGET_DIR");
+    let Some(base) = std::env::var_os("OMC_NESTED_TARGET_DIR") else {
+        return out_dir.join(name);
+    };
+    // The hash of `<package>-<hash>/out`.
+    let unit = out_dir
+        .parent()
+        .and_then(Path::file_name)
+        .and_then(|n| n.to_str())
+        .and_then(|n| n.rsplit('-').next())
+        .expect("OUT_DIR is <package>-<hash>/out");
+    PathBuf::from(base).join(unit).join(name)
 }
 
 /// `items.iter().map(f)`, one thread each, results in input order; a worker panic
@@ -130,6 +150,7 @@ fn main() {
 
     write_ondemand_index(&out_dir);
     publish_prebuilt(&out_dir);
+    report_blob_cache();
 
     // openmodelica_wasi_libc's OUT_DIR, handed over by its `links` metadata.
     println!("cargo::rustc-env=OMC_WASI_BLOB_DIR={}", env("DEP_OMC_WASI_BLOBS_DIR"));
@@ -175,6 +196,9 @@ fn build_wasip1_fused_adapter(crate_dir: &Path, out_dir: &Path, hash: &str, sund
     {
         return;
     }
+    if cache_get(&stamp, &stamp_val, &[&dest]) {
+        return;
+    }
     // The runtime crate's own `.cargo/config.toml` flags, which an explicit
     // RUSTFLAGS here replaces. `-Copt-level=3` in the flags and not a `--config`
     // profile, which the crate's `opt-level = "s"` outranks: `rt_solve_nls` and
@@ -183,7 +207,7 @@ fn build_wasip1_fused_adapter(crate_dir: &Path, out_dir: &Path, hash: &str, sund
                      -Clink-arg=--allow-undefined -Ctarget-feature=+simd128 -Copt-level=3 \
                      -Zunstable-options -Cpanic=immediate-abort";
     let target = "wasm32-wasip1";
-    let target_dir = out_dir.join("adapter-fused-target");
+    let target_dir = nested_target_dir(out_dir, "adapter-fused-target");
     let cargo = std::env::var("CARGO").unwrap_or_else(|_| "cargo".to_owned());
     let mut cmd = Command::new(cargo);
     cmd.current_dir(&adapter_dir)
@@ -222,6 +246,7 @@ fn build_wasip1_fused_adapter(crate_dir: &Path, out_dir: &Path, hash: &str, sund
             if produced.exists() {
                 copy(&produced, &dest);
                 std::fs::write(&stamp, &stamp_val).ok();
+                cache_put(&stamp_val, &[&dest]);
                 return;
             }
             println!("cargo:warning=the fused wasip1 adapter produced no wasm");
@@ -331,10 +356,13 @@ fn build_native_fmu_loaders(crate_dir: &Path, out_dir: &Path) {
         let dest = out_dir.join(format!("fmu_loader_{platform}"));
         let stamp = out_dir.join(format!("fmu_loader_{platform}.hash"));
         let hash = match sdk.as_deref().filter(|_| target.contains("apple")) {
-            Some(sdk) => format!("{digest}-{target}-{sdk}"),
+            Some(sdk) => {
+                let settings = file_digest(&Path::new(sdk).join("SDKSettings.json"));
+                format!("{digest}-{target}-{sdk}-{settings:016x}")
+            }
             None => format!("{digest}-{target}"),
         };
-        let cached = dest.exists()
+        let mut cached = dest.exists()
             && std::fs::metadata(&dest).map(|m| m.len() > 0).unwrap_or(false)
             && std::fs::read_to_string(&stamp).ok().as_deref() == Some(&hash);
         let ext = Path::new(&artifact)
@@ -356,6 +384,8 @@ fn build_native_fmu_loaders(crate_dir: &Path, out_dir: &Path) {
         if let (false, Some(f)) = (cached, &handed_over) {
             copy(f, &dest);
             std::fs::write(&stamp, &hash).ok();
+        } else if !cached && handed_over.is_none() {
+            cached = cache_get(&stamp, &hash, &[&dest]);
         }
         loaders.push(Loader {
             target: target.clone(),
@@ -374,6 +404,11 @@ fn build_native_fmu_loaders(crate_dir: &Path, out_dir: &Path) {
     // A wasmtime-linking cdylib per platform, none filling the machine alone.
     // MSVC targets use `cargo xwin` which races on its clang symlink setup when
     // two instances run concurrently; build them sequentially.
+    let store = |l: &Loader, produced: PathBuf| {
+        copy(&produced, &l.dest);
+        std::fs::write(&l.stamp, &l.hash).ok();
+        cache_put(&l.hash, &[&l.dest]);
+    };
     let mut xwin_results: Vec<_> = Vec::new();
     let xwin: Vec<_> = loaders
         .iter()
@@ -381,12 +416,8 @@ fn build_native_fmu_loaders(crate_dir: &Path, out_dir: &Path) {
         .collect();
     for l in &xwin {
         xwin_results.push(
-            build_native_loader(&loader_dir, out_dir, &l.target, &l.artifact, &xwin_arch, sdk.as_deref()).map(
-                |produced| {
-                    copy(&produced, &l.dest);
-                    std::fs::write(&l.stamp, &l.hash).ok();
-                },
-            ),
+            build_native_loader(&loader_dir, out_dir, &l.target, &l.artifact, &xwin_arch, sdk.as_deref())
+                .map(|produced| store(l, produced)),
         );
     }
     let built = par_map(&loaders, |l| {
@@ -396,10 +427,8 @@ fn build_native_fmu_loaders(crate_dir: &Path, out_dir: &Path) {
         if !l.build {
             return Ok(());
         }
-        build_native_loader(&loader_dir, out_dir, &l.target, &l.artifact, &xwin_arch, sdk.as_deref()).map(|produced| {
-            copy(&produced, &l.dest);
-            std::fs::write(&l.stamp, &l.hash).ok();
-        })
+        build_native_loader(&loader_dir, out_dir, &l.target, &l.artifact, &xwin_arch, sdk.as_deref())
+            .map(|produced| store(l, produced))
     });
 
     let mut index = String::new();
@@ -555,7 +584,7 @@ fn build_native_loader(
     xwin_arch: &str,
     macos_sdk: Option<&str>,
 ) -> Result<PathBuf, String> {
-    let target_dir = out_dir.join(format!("fmu-loader-target-{target}"));
+    let target_dir = nested_target_dir(out_dir, &format!("fmu-loader-target-{target}"));
     let cargo = std::env::var("CARGO").unwrap_or_else(|_| "cargo".to_owned());
     let command = |sub: &[String], tgt: &str| -> Result<Command, String> {
         let mut cmd = Command::new(&cargo);
@@ -653,12 +682,16 @@ fn build_lapack_dylink(crate_dir: &Path, out_dir: &Path) {
     {
         return;
     }
+    if cache_get(&stamp, &hash, &[&dest]) {
+        return;
+    }
 
     match build_lapack_wasm(&lapack_dir, out_dir) {
         Ok(produced) => {
             copy(&produced, &dest);
             wasm_opt(&dest);
             std::fs::write(&stamp, &hash).ok();
+            cache_put(&hash, &[&dest]);
         }
         Err(e) => panic!(
             "failed to build the LAPACK dylink module: {e}\n\
@@ -672,7 +705,7 @@ fn build_lapack_dylink(crate_dir: &Path, out_dir: &Path) {
 
 fn build_lapack_wasm(lapack_dir: &Path, out_dir: &Path) -> Result<PathBuf, String> {
     let target = "wasm32-unknown-unknown";
-    let target_dir = out_dir.join("lapack-dylink-target");
+    let target_dir = nested_target_dir(out_dir, "lapack-dylink-target");
     let cargo = std::env::var("CARGO").unwrap_or_else(|_| "cargo".to_owned());
     let rustflags = "-Zcodegen-backend=llvm -Crelocation-model=pic \
         -Clink-arg=--experimental-pic -Clink-arg=--shared -Clink-arg=--no-entry \
@@ -702,7 +735,11 @@ fn build_lapack_wasm(lapack_dir: &Path, out_dir: &Path) -> Result<PathBuf, Strin
 
 /// What `blobs_ondemand!` in src/blobs.rs declares, and whether the file comes
 /// from `openmodelica_wasi_libc`'s OUT_DIR rather than this crate's.
-const ONDEMAND_BLOBS: &[(&str, bool)] = &[("liblapack.wasm", false), ("ModelicaUtilities.wasm", true)];
+const ONDEMAND_BLOBS: &[(&str, bool)] = &[
+    ("liblapack.wasm", false),
+    ("ModelicaUtilities.wasm", true),
+    ("OpenModelicaDataTypes.wasm", true),
+];
 
 /// Read off the modules, so the index cannot drift from what they export.
 /// Whether an export is a name a model's `external` declaration could name. A PIC
@@ -984,7 +1021,9 @@ fn build_solver_dylinks(out_dir: &Path, sundials_dir: Option<&Path>, adapters: &
 /// No `-lc`: that would record a `NEEDED libc.so` the component has no library under
 /// that name for, so the archives' libc calls stay `env` imports the FMU linker
 /// resolves against the PIC `libc.so` beside them. `--strip-all` drops the archives'
-/// DWARF, more bytes than their code; `dylink.0` survives it.
+/// DWARF, more bytes than their code; `dylink.0` survives it. `target_features` is
+/// kept for wasm-opt: the builtins of wasi-sdk enable extended-const, which wasm-ld
+/// then uses in the constant expressions of a side module.
 const DYLINK_LINK_ARGS: &[&str] = &[
     "--target=wasm32-wasip1",
     "-fPIC",
@@ -995,6 +1034,7 @@ const DYLINK_LINK_ARGS: &[&str] = &[
     "-Wl,--no-entry",
     "-Wl,--allow-undefined",
     "-Wl,--strip-all",
+    "-Wl,--keep-section=target_features",
 ];
 
 fn link_solver_dylinks(
@@ -1048,7 +1088,7 @@ fn link_solver_dylinks(
     };
 
     let clang = std::env::var("OMC_WASI_CLANG").unwrap_or_else(|_| "clang".to_owned());
-    let builtins = find_wasm_builtins().ok_or("no libclang_rt.builtins-wasm32.a found")?;
+    let builtins = find_wasm_builtins().ok_or("OMC_WASM_BUILTINS not set (CMake provides it)")?;
     let libc = libc_exports()?;
     let stamp = out_dir.join("solver_dylinks.hash");
     let key = {
@@ -1062,6 +1102,9 @@ fn link_solver_dylinks(
         feed(archives_key(&lib).as_bytes());
         feed(clang.as_bytes());
         feed(wasm_opt_key().as_bytes());
+        for name in &libc {
+            feed(name.as_bytes());
+        }
         for a in DYLINK_LINK_ARGS
             .iter()
             .copied()
@@ -1090,6 +1133,14 @@ fn link_solver_dylinks(
         })
     };
     if all.iter().all(|g| current(g)) && std::fs::read_to_string(&stamp).ok().as_deref() == Some(key.as_str()) {
+        return Ok(());
+    }
+    let blobs: Vec<PathBuf> = all
+        .iter()
+        .flat_map(|g| ["", "_stub"].map(|kind| group_path(out_dir, g, kind)))
+        .collect();
+    let blobs: Vec<&Path> = blobs.iter().map(PathBuf::as_path).collect();
+    if cache_get(&stamp, &key, &blobs) {
         return Ok(());
     }
 
@@ -1169,6 +1220,7 @@ fn link_solver_dylinks(
         link_group_stub(out_dir, &clang, &builtins, g, &owned(g), &types, &type_of)?;
     }
     std::fs::write(&stamp, &key).ok();
+    cache_put(&key, &blobs);
     Ok(())
 }
 
@@ -1514,12 +1566,16 @@ fn build_fmi3_adapter(crate_dir: &Path, out_dir: &Path, v: &AdapterVariant, sund
     {
         return;
     }
+    if cache_get(&stamp, &hash, &[&dest]) {
+        return;
+    }
 
     match build_dylink_adapter(&adapter_dir, out_dir, v, sundials) {
         Ok(produced) => {
             copy(&produced, &dest);
             wasm_opt(&dest);
             std::fs::write(&stamp, &hash).ok();
+            cache_put(&hash, &[&dest]);
         }
         Err(e) => {
             let committed = crate_dir.join(format!("{name}.wasm"));
@@ -1560,7 +1616,7 @@ fn build_dylink_adapter(
     let target = "wasm32-unknown-unknown";
     // Separate target dirs: the worlds differ only by feature, and sharing one
     // would rebuild the crate on every alternation.
-    let target_dir = out_dir.join(format!("adapter-dylink-target-{}", v.name));
+    let target_dir = nested_target_dir(out_dir, &format!("adapter-dylink-target-{}", v.name));
     let cargo = std::env::var("CARGO").unwrap_or_else(|_| "cargo".to_owned());
     let rustflags = "-Zcodegen-backend=llvm -Crelocation-model=pic \
         -Clink-arg=--experimental-pic -Clink-arg=--shared -Clink-arg=--no-entry \
@@ -1600,20 +1656,12 @@ fn build_dylink_adapter(
     Ok(produced)
 }
 
-/// Locate the clang wasm builtins archive (`libclang_rt.builtins-wasm32.a`).
-/// Checked in env override first, then auto-detected via `clang -print-resource-dir`.
+/// The wasm32 compiler-rt builtins archive: `OMC_WASM_BUILTINS` from CMake.
 fn find_wasm_builtins() -> Option<PathBuf> {
-    if let Ok(p) = std::env::var("OMC_WASM_BUILTINS") {
-        let p = PathBuf::from(p);
-        if p.exists() {
-            return Some(p);
-        }
-    }
-    let clang = std::env::var("OMC_WASI_CLANG").unwrap_or_else(|_| "clang".to_owned());
-    let out = Command::new(&clang).arg("-print-resource-dir").output().ok()?;
-    let dir = PathBuf::from(String::from_utf8(out.stdout).ok()?.trim());
-    let cand = dir.join("lib/wasi/libclang_rt.builtins-wasm32.a");
-    cand.exists().then_some(cand)
+    println!("cargo:rerun-if-env-changed=OMC_WASM_BUILTINS");
+    std::env::var_os("OMC_WASM_BUILTINS")
+        .map(PathBuf::from)
+        .filter(|p| p.exists())
 }
 
 /// Return the SUNDIALS/KLU wasm archives dir prebuilt by CMake.
@@ -1663,8 +1711,8 @@ fn sundials_wasm_dir() -> Option<(PathBuf, String)> {
 }
 
 /// The archives the wasip1 runtimes link, as part of the runtime stamp: cargo
-/// tracks the crate's sources, not what the linker pulls in. CMake collects them
-/// with `copy_if_different`, so an unchanged archive keeps its mtime.
+/// tracks the crate's sources, not what the linker pulls in. By content, as the
+/// blob store compares builds made from different checkouts.
 fn archives_key(lib: &Path) -> String {
     let mut archives: Vec<PathBuf> = std::fs::read_dir(lib)
         .into_iter()
@@ -1674,26 +1722,27 @@ fn archives_key(lib: &Path) -> String {
         .filter(|p| p.extension().is_some_and(|e| e == "a"))
         .collect();
     archives.sort();
-    let mut h: u64 = 0xcbf29ce484222325;
-    let mut feed = |bytes: &[u8]| {
-        for b in bytes {
-            h ^= *b as u64;
-            h = h.wrapping_mul(0x100000001b3);
-        }
-    };
+    let mut h = FNV_OFFSET;
     for p in &archives {
         println!("cargo:rerun-if-changed={}", p.display());
-        let meta = std::fs::metadata(p).ok();
-        let len = meta.as_ref().map_or(0, |m| m.len());
-        let mtime = meta
-            .and_then(|m| m.modified().ok())
-            .and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok())
-            .map_or(0, |d| d.as_nanos());
-        feed(p.file_name().unwrap_or_default().as_encoded_bytes());
-        feed(&len.to_le_bytes());
-        feed(&mtime.to_le_bytes());
+        h = fnv1a(h, p.file_name().unwrap_or_default().as_encoded_bytes());
+        h = fnv1a(h, &file_digest(p).to_le_bytes());
     }
     format!("{h:016x}")
+}
+
+const FNV_OFFSET: u64 = 0xcbf29ce484222325;
+
+fn fnv1a(mut h: u64, bytes: &[u8]) -> u64 {
+    for &b in bytes {
+        h ^= b as u64;
+        h = h.wrapping_mul(0x100000001b3);
+    }
+    h
+}
+
+fn file_digest(path: &Path) -> u64 {
+    fnv1a(FNV_OFFSET, &std::fs::read(path).unwrap_or_default())
 }
 
 /// Build + embed the `wasm32-unknown-unknown` JIT runtime (`runtime.wasm`): the
@@ -1717,11 +1766,15 @@ fn build_jit_runtime(crate_dir: &Path, runtime_dir: &Path, out_dir: &Path, dest:
     if dest.exists() && std::fs::read_to_string(&stamp).ok().as_deref() == Some(hash) {
         return;
     }
+    if cache_get(&stamp, hash, &[dest]) {
+        return;
+    }
 
     match build_runtime_wasm(runtime_dir, out_dir, "wasm32-unknown-unknown") {
         Ok(produced) => {
             copy(&produced, dest);
             std::fs::write(&stamp, hash).expect("write runtime.wasm.hash");
+            cache_put(hash, &[dest]);
         }
         Err(e) => {
             // Fall back to a prebuilt artifact committed/dropped next to the crate.
@@ -1777,8 +1830,13 @@ fn build_wasip1_runtime(crate_dir: &Path, runtime_dir: &Path, out_dir: &Path, ha
     }
 
     // The wasip1 variant is built from the same sources, so the same input hash
-    // gates the cache.
-    if dest.exists() && std::fs::read_to_string(&stamp).ok().as_deref() == Some(hash) {
+    // and its features gate the cache.
+    let features = standalone_features(sundials_dir);
+    let stamp_val = format!("{hash}:{features}");
+    if dest.exists() && std::fs::read_to_string(&stamp).ok().as_deref() == Some(stamp_val.as_str()) {
+        return;
+    }
+    if cache_get(&stamp, &stamp_val, &[&dest]) {
         return;
     }
 
@@ -1788,16 +1846,13 @@ fn build_wasip1_runtime(crate_dir: &Path, runtime_dir: &Path, out_dir: &Path, ha
         "wasm32-wasip1",
         "openmodelica_codegen_wasm_jit_runtime",
         "runtime-target",
-        &[
-            "--no-default-features",
-            "--features",
-            &standalone_features(sundials_dir),
-        ],
+        &["--no-default-features", "--features", &features],
         sundials_dir,
     ) {
         Ok(produced) => {
             copy(&produced, &dest);
-            std::fs::write(&stamp, hash).expect("write runtime_wasip1.wasm.hash");
+            std::fs::write(&stamp, &stamp_val).expect("write runtime_wasip1.wasm.hash");
+            cache_put(&stamp_val, &[&dest]);
         }
         Err(e) => {
             let committed = crate_dir.join("runtime_wasip1.wasm");
@@ -1830,13 +1885,15 @@ fn build_wasip1_runtime(crate_dir: &Path, runtime_dir: &Path, out_dir: &Path, ha
 /// build's lock, and scrubs host `RUSTFLAGS`/codegen-backend settings (the host
 /// workspace selects the cranelift backend, which cannot target wasm — the
 /// runtime must build with the default LLVM backend).
-/// Build + embed the `wasm32-wasip1` **interactive** runtime (`runtime_wasip1_
-/// interactive.wasm`): the crate with `--features session` (host-driven in-wasm
-/// driver) so it exports `rt_*`+`memory`+`__indirect_function_table` (the model
+/// Build + embed the `wasm32-wasip1` **interactive** runtime
+/// (`runtime_wasip1_interactive*.wasm`): the crate with `--features session`
+/// (host-driven in-wasm driver) so it exports
+/// `rt_*`+`memory`+`__indirect_function_table` (the model
 /// imports them) and imports only `wasi_snapshot_preview1` — the std runtime the
 /// sparse solver (`rsparse`) needs, instantiated with the existing `wasi_shim`.
 /// Native omc adds `host_lin_solve` (delegate the solve to the host); web omc
-/// omits it and solves in-wasm.
+/// omits it and solves in-wasm. Each variant has a file name of its own, so the
+/// blob hand-over (`prebuilt_in`) from a native build never feeds the web build.
 fn build_wasip1_interactive_runtime(
     crate_dir: &Path,
     runtime_dir: &Path,
@@ -1844,8 +1901,28 @@ fn build_wasip1_interactive_runtime(
     hash: &str,
     sundials_dir: Option<&Path>,
 ) {
-    let dest = out_dir.join("runtime_wasip1_interactive.wasm");
-    let stamp = out_dir.join("runtime_wasip1_interactive.wasm.hash");
+    // Native wasmtime: lean host-delegating blob (`host_lin_solve`), no in-wasm
+    // driver/solver linked in. Web (wasm32) and native-wasmer solve in-wasm
+    // (`session,inwasm_solve`) — the wasmer host has no native solver. `inwasm_driver`
+    // adds the in-wasm driver and solver to the native wasmtime blob, keeping the
+    // host solver too, for OMC_WASM_INWASM_DRIVER=1 / OMC_WASM_HOST_LIN_SOLVE=0.
+    let native = std::env::var("CARGO_CFG_TARGET_ARCH").as_deref() != Ok("wasm32");
+    let wasmer = std::env::var("CARGO_FEATURE_ENGINE_WASMER").is_ok();
+    let inwasm_driver = std::env::var("CARGO_FEATURE_INWASM_DRIVER").is_ok();
+    let (file, mut features) = match (native && !wasmer, inwasm_driver) {
+        (true, false) => ("runtime_wasip1_interactive.wasm", "host_lin_solve,host_log".to_string()),
+        (true, true) => (
+            "runtime_wasip1_interactive_inwasm_host.wasm",
+            "session,inwasm_solve,host_lin_solve,host_log".to_string(),
+        ),
+        (false, _) => (
+            "runtime_wasip1_interactive_inwasm.wasm",
+            "session,inwasm_solve,host_log".to_string(),
+        ),
+    };
+    println!("cargo::rustc-env=OMC_RUNTIME_WASIP1_INTERACTIVE={file}");
+    let dest = out_dir.join(file);
+    let stamp = out_dir.join(format!("{file}.hash"));
 
     // omc-on-wasm builds this too (Part A2 uses it via wasmer-js); no wasm-merge is
     // needed, unlike the standalone variant, so it is not skipped for wasm32 omc.
@@ -1859,19 +1936,6 @@ fn build_wasip1_interactive_runtime(
         return;
     }
 
-    // Native wasmtime: lean host-delegating blob (`host_lin_solve`), no in-wasm
-    // driver/solver linked in. Web (wasm32) and native-wasmer solve in-wasm
-    // (`session,inwasm_solve`) — the wasmer host has no native solver. `inwasm_driver`
-    // adds the in-wasm driver and solver to the native wasmtime blob, keeping the
-    // host solver too, for OMC_WASM_INWASM_DRIVER=1 / OMC_WASM_HOST_LIN_SOLVE=0.
-    let native = std::env::var("CARGO_CFG_TARGET_ARCH").as_deref() != Ok("wasm32");
-    let wasmer = std::env::var("CARGO_FEATURE_ENGINE_WASMER").is_ok();
-    let inwasm_driver = std::env::var("CARGO_FEATURE_INWASM_DRIVER").is_ok();
-    let mut features = match (native && !wasmer, inwasm_driver) {
-        (true, false) => "host_lin_solve,host_log".to_string(),
-        (true, true) => "session,inwasm_solve,host_lin_solve,host_log".to_string(),
-        (false, _) => "session,inwasm_solve,host_log".to_string(),
-    };
     if has_primme(sundials_dir) {
         features.push_str(",primme");
     }
@@ -1883,6 +1947,9 @@ fn build_wasip1_interactive_runtime(
     let stamp_val = format!("{hash}:{features}");
 
     if dest.exists() && std::fs::read_to_string(&stamp).ok().as_deref() == Some(stamp_val.as_str()) {
+        return;
+    }
+    if cache_get(&stamp, &stamp_val, &[&dest]) {
         return;
     }
 
@@ -1897,7 +1964,8 @@ fn build_wasip1_interactive_runtime(
     ) {
         Ok(produced) => {
             copy(&produced, &dest);
-            std::fs::write(&stamp, &stamp_val).expect("write runtime_wasip1_interactive.wasm.hash");
+            std::fs::write(&stamp, &stamp_val).unwrap_or_else(|e| panic!("write {}: {e}", stamp.display()));
+            cache_put(&stamp_val, &[&dest]);
         }
         Err(e) => {
             // Hard error, not a silent fallback: the no_std runtime would dense-solve.
@@ -1905,7 +1973,7 @@ fn build_wasip1_interactive_runtime(
             panic!(
                 "failed to build the wasip1 interactive runtime: {e}\n\
                  Install the target with `rustup target add wasm32-wasip1`, or set \
-                 OMC_WASM_RUNTIME_WASIP1_INTERACTIVE=/path/to/runtime_wasip1_interactive.wasm."
+                 OMC_WASM_RUNTIME_WASIP1_INTERACTIVE=/path/to/{file}."
             );
         }
     }
@@ -1938,7 +2006,7 @@ fn build_runtime_wasm_named(
     extra_args: &[&str],
     sundials_dir: Option<&Path>,
 ) -> Result<PathBuf, String> {
-    let target_dir = out_dir.join(format!("{target_dir_prefix}-{target}"));
+    let target_dir = nested_target_dir(out_dir, &format!("{target_dir_prefix}-{target}"));
     let cargo = std::env::var("CARGO").unwrap_or_else(|_| "cargo".to_owned());
     let mut cmd = Command::new(cargo);
     cmd.current_dir(crate_dir)
@@ -2114,6 +2182,151 @@ fn publish_prebuilt(out_dir: &Path) {
             }
         }
     }
+}
+
+/// A blob store shared between builds, for CI. `OMC_WASM_BLOB_CACHE` names a
+/// command run as `<command> get|put <key> <file>`, which keeps the file as
+/// `<key>/<file name>`; `get` exits with 1 when it does not have it. A key is a
+/// blob's stamp plus [`tool_versions`], which a stamp can leave out as long as
+/// it only compares builds on one machine.
+struct BlobCache {
+    command: std::ffi::OsString,
+    tools: String,
+}
+
+static BLOB_CACHE: OnceLock<Option<BlobCache>> = OnceLock::new();
+static BLOBS_FETCHED: AtomicUsize = AtomicUsize::new(0);
+static BLOBS_STORED: AtomicUsize = AtomicUsize::new(0);
+static BLOB_CACHE_ERROR: Mutex<Option<String>> = Mutex::new(None);
+
+fn blob_cache() -> Option<&'static BlobCache> {
+    BLOB_CACHE
+        .get_or_init(|| {
+            let command = std::env::var_os("OMC_WASM_BLOB_CACHE").filter(|c| !c.is_empty())?;
+            Some(BlobCache {
+                command,
+                tools: tool_versions(),
+            })
+        })
+        .as_ref()
+}
+
+/// What builds the blobs besides the sources their stamps hash: the compilers and
+/// linkers, this script with the nested builds' flags, and the cargo configuration
+/// those builds read from the directories above them.
+fn tool_versions() -> String {
+    let rustc = std::env::var("RUSTC").unwrap_or_else(|_| "rustc".to_owned());
+    let clang = std::env::var("OMC_WASI_CLANG").unwrap_or_else(|_| "clang".to_owned());
+    let cargo = std::env::var("CARGO").unwrap_or_else(|_| "cargo".to_owned());
+    let wasm_opt = std::env::var("OMC_WASM_OPT").unwrap_or_default();
+    let commands: [&[&str]; 7] = [
+        &[&rustc, "-vV"],
+        &[&clang, "--version"],
+        &[&cargo, "zigbuild", "--version"],
+        &[&cargo, "xwin", "--version"],
+        &["zig", "version"],
+        &["python3", "-m", "ziglang", "version"],
+        &[&wasm_opt, "--version"],
+    ];
+    let mut out = String::new();
+    for c in commands {
+        if let Ok(o) = Command::new(c[0]).args(&c[1..]).stdin(Stdio::null()).output() {
+            out.push_str(&String::from_utf8_lossy(&o.stdout));
+            out.push_str(&String::from_utf8_lossy(&o.stderr));
+        }
+        out.push('\0');
+    }
+    let crate_dir = PathBuf::from(env("CARGO_MANIFEST_DIR"));
+    let cargo_home = std::env::var_os("CARGO_HOME")
+        .map(PathBuf::from)
+        .or_else(|| std::env::var_os("HOME").map(|h| PathBuf::from(h).join(".cargo")));
+    let configs = crate_dir
+        .ancestors()
+        .skip(1)
+        .map(|d| d.join(".cargo"))
+        .chain(cargo_home)
+        .flat_map(|d| [d.join("config.toml"), d.join("config")]);
+    for f in std::iter::once(crate_dir.join("build.rs")).chain(configs) {
+        out.push_str(&std::fs::read_to_string(f).unwrap_or_default());
+        out.push('\0');
+    }
+    out
+}
+
+/// Fill `files` from the blob store, all of them or none, and stamp them as a
+/// build would.
+fn cache_get(stamp_file: &Path, stamp: &str, files: &[&Path]) -> bool {
+    let Some(cache) = blob_cache() else {
+        return false;
+    };
+    let key = blob_key(stamp, &cache.tools);
+    let fetched = files
+        .iter()
+        .all(|f| blob_store(cache, "get", &key, f) && std::fs::metadata(f).is_ok_and(|m| m.len() > 0));
+    if fetched {
+        std::fs::write(stamp_file, stamp).ok();
+        BLOBS_FETCHED.fetch_add(files.len(), Ordering::Relaxed);
+    }
+    fetched
+}
+
+fn cache_put(stamp: &str, files: &[&Path]) {
+    let Some(cache) = blob_cache() else {
+        return;
+    };
+    let key = blob_key(stamp, &cache.tools);
+    for f in files {
+        if blob_store(cache, "put", &key, f) {
+            BLOBS_STORED.fetch_add(1, Ordering::Relaxed);
+        }
+    }
+}
+
+fn blob_key(stamp: &str, tools: &str) -> String {
+    let h = fnv1a(fnv1a(fnv1a(FNV_OFFSET, stamp.as_bytes()), &[0]), tools.as_bytes());
+    format!("{h:016x}")
+}
+
+/// A miss is not an error; the first error is kept for [`report_blob_cache`].
+fn blob_store(cache: &BlobCache, op: &str, key: &str, file: &Path) -> bool {
+    let name = file.file_name().unwrap_or_default().to_string_lossy();
+    let output = Command::new(&cache.command)
+        .args([op, key])
+        .arg(file)
+        .stdin(Stdio::null())
+        .output();
+    let error = match output {
+        Ok(o) if o.status.success() => return true,
+        Ok(o) if op == "get" && o.status.code() == Some(1) => return false,
+        Ok(o) => format!(
+            "{op} {name}: {}: {}",
+            o.status,
+            String::from_utf8_lossy(&o.stderr).trim()
+        ),
+        Err(e) => format!("{op} {name}: {e}"),
+    };
+    BLOB_CACHE_ERROR
+        .lock()
+        .expect("blob cache error lock")
+        .get_or_insert(error.replace('\n', " "));
+    false
+}
+
+fn report_blob_cache() {
+    if BLOB_CACHE.get().and_then(Option::as_ref).is_none() {
+        return;
+    }
+    let error = BLOB_CACHE_ERROR
+        .lock()
+        .expect("blob cache error lock")
+        .take()
+        .map(|e| format!("; first error: {e}"))
+        .unwrap_or_default();
+    println!(
+        "cargo:warning=wasm blob cache: {} files fetched, {} stored{error}",
+        BLOBS_FETCHED.load(Ordering::Relaxed),
+        BLOBS_STORED.load(Ordering::Relaxed)
+    );
 }
 
 fn env(key: &str) -> String {

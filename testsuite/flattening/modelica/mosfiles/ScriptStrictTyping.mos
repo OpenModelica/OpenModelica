@@ -1,0 +1,17 @@
+// name:     ScriptStrictTyping
+// keywords: scripting
+// status:   incorrect
+//
+// A script is typed as strictly as a model: a Boolean is not cast to Real.
+
+r := 1.0 + true;
+
+// Result:
+// Error processing file: ScriptStrictTyping.mos
+// [flattening/modelica/mosfiles/ScriptStrictTyping.mos:7:1-7:16:writable] Error: Cannot resolve type of expression 1.0 + true. The operands have types Real, Boolean.
+//
+// # Error encountered! Exiting...
+// # Please check the error message and the flags.
+//
+// Execution failed!
+// endResult

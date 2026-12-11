@@ -3,7 +3,7 @@
 
 loadModel(ModelicaServices, {"4.1.0"});getErrorString();
 loadModel(ModelicaTest, {"4.1.0"});getErrorString();
-setCommandLineOptions("-d=newInst -f -m");
+setCommandLineOptions("-f -m");
 writeFile("Tables.mof", OpenModelica.Scripting.instantiateModel(ModelicaTest.Tables.CombiTable1Dv.Test1));getErrorString();
 clear();
 loadFile("Tables.mof");getErrorString();

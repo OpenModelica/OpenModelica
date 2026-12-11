@@ -39,6 +39,7 @@
 
 #include "MainWindow.h"
 #include "Editors/BaseEditor.h"
+#include "Editors/GitLineChanges.h"
 #include "Options/OptionsDialog.h"
 #include "Modeling/ModelWidgetContainer.h"
 #include "Modeling/DocumentationWidget.h"
@@ -717,26 +718,26 @@ PlainTextEdit::PlainTextEdit(BaseEditor *pBaseEditor)
   mpCompleter->setWrapAround(false);
   mpCompleter->setWidget(this);
   mpCompleter->setCompletionMode(QCompleter::PopupCompletion);
-  connect(mpCompleter, SIGNAL(highlighted(QModelIndex)), this, SLOT(showCompletionItemToolTip(QModelIndex)));
-  connect(mpCompleter, SIGNAL(activated(QModelIndex)), this, SLOT(insertCompletionItem(QModelIndex)));
+  connect(mpCompleter, QOverload<const QModelIndex &>::of(&QCompleter::highlighted), this, &PlainTextEdit::showCompletionItemToolTip);
+  connect(mpCompleter, QOverload<const QModelIndex &>::of(&QCompleter::activated), this, &PlainTextEdit::insertCompletionItem);
   setReadOnlyStyleSheet();
   updateLineNumberAreaWidth(0);
   updateHighlights();
   updateCursorPosition();
   setLineWrapping();
-  connect(this, SIGNAL(blockCountChanged(int)), this, SLOT(updateLineNumberAreaWidth(int)));
-  connect(this, SIGNAL(updateRequest(QRect,int)), this, SLOT(updateLineNumberArea(QRect,int)));
-  connect(this, SIGNAL(cursorPositionChanged()), this, SLOT(updateHighlights()));
-  connect(this, SIGNAL(cursorPositionChanged()), this, SLOT(updateCursorPosition()));
-  connect(document(), SIGNAL(contentsChange(int,int,int)), mpBaseEditor, SLOT(contentsHasChanged(int,int,int)));
+  connect(this, &PlainTextEdit::blockCountChanged, this, &PlainTextEdit::updateLineNumberAreaWidth);
+  connect(this, &PlainTextEdit::updateRequest, this, &PlainTextEdit::updateLineNumberArea);
+  connect(this, &PlainTextEdit::cursorPositionChanged, this, &PlainTextEdit::updateHighlights);
+  connect(this, &PlainTextEdit::cursorPositionChanged, this, &PlainTextEdit::updateCursorPosition);
+  connect(document(), &QTextDocument::contentsChange, mpBaseEditor, &BaseEditor::contentsHasChanged);
   OptionsDialog *pOptionsDialog = OptionsDialog::instance();
-  connect(pOptionsDialog, SIGNAL(textSettingsChanged()), this, SLOT(textSettingsChanged()));
+  connect(pOptionsDialog, &OptionsDialog::textSettingsChanged, this, &PlainTextEdit::textSettingsChanged);
   setContextMenuPolicy(Qt::CustomContextMenu);
-  connect(this, SIGNAL(customContextMenuRequested(QPoint)), mpBaseEditor, SLOT(showContextMenu(QPoint)));
+  connect(this, &PlainTextEdit::customContextMenuRequested, mpBaseEditor, &BaseEditor::showContextMenu);
   setUndoAvailable(false);
   setRedoAvailable(false);
-  connect(this, SIGNAL(undoAvailable(bool)), SLOT(setUndoAvailable(bool)));
-  connect(this, SIGNAL(redoAvailable(bool)), SLOT(setRedoAvailable(bool)));
+  connect(this, &PlainTextEdit::undoAvailable, this, &PlainTextEdit::setUndoAvailable);
+  connect(this, &PlainTextEdit::redoAvailable, this, &PlainTextEdit::setRedoAvailable);
   mDefaultCursor = viewport()->cursor();
 }
 
@@ -773,8 +774,8 @@ bool PlainTextEdit::eventFilter(QObject *pObject, QEvent *pEvent)
  * \param key
  * \param value
  * \param select
- * The constructor is set from outside depending on which editor is used (eg.) MetaModelicaEditor,
- * ModelicaEditor,CEditor etc..
+ * The constructor is set from outside depending on which editor is used (eg.) ModelicaEditor,
+ * CEditor etc..
  */
 CompleterItem::CompleterItem(const QString &key, const QString &value, const QString &select)
   : mKey(key), mValue(value), mSelect(select)
@@ -820,8 +821,8 @@ void PlainTextEdit::insertCompleterSymbols(QList<CompleterItem> symbols, const Q
  * \brief PlainTextEdit::insertCompleterKeywords
  * \param keywords
  * add Keyword list to the QStandardItemModel which will be used by the Completer
- * This function is set from outside depending on which editor is used (eg.) MetaModelicaEditor,
- * ModelicaEditor,CEditor etc..
+ * This function is set from outside depending on which editor is used (eg.) ModelicaEditor,
+ * CEditor etc..
  */
 void PlainTextEdit::insertCompleterKeywords(QStringList keywords)
 {
@@ -837,8 +838,8 @@ void PlainTextEdit::insertCompleterKeywords(QStringList keywords)
  * \brief PlainTextEdit::insertCompleterTypes
  * \param types
  * add types list to the QStandardItemModel which will be used by the Completer
- * This function is set from outside depending on which editor is used (eg.) MetaModelicaEditor,
- * ModelicaEditor,CEditor etc..
+ * This function is set from outside depending on which editor is used (eg.) ModelicaEditor,
+ * CEditor etc..
  */
 void PlainTextEdit::insertCompleterTypes(QStringList types)
 {
@@ -854,8 +855,8 @@ void PlainTextEdit::insertCompleterTypes(QStringList types)
  * \brief PlainTextEdit::insertCompleterCodeSnippets
  * \param items
  * Add codesnippet list to the QStandardItemModel which will be used by the Completer
- * This function is set from outside depending on which editor is used (eg.) MetaModelicaEditor,
- * ModelicaEditor,CEditor etc..
+ * This function is set from outside depending on which editor is used (eg.) ModelicaEditor,
+ * CEditor etc..
  */
 void PlainTextEdit::insertCompleterCodeSnippets(QList<CompleterItem> items)
 {
@@ -896,7 +897,7 @@ int PlainTextEdit::lineNumberAreaWidth()
     ++digits;
   }
   const QFontMetrics fm(document()->defaultFont());
-  int space = fm.horizontalAdvance(QLatin1Char('9')) * digits;
+  int space = fm.horizontalAdvance(QLatin1Char('9')) * digits + gitMarkerWidth();
   if (canHaveBreakpoints()) {
     space += fm.lineSpacing();
   } else {
@@ -934,7 +935,8 @@ void PlainTextEdit::lineNumberAreaPaintEvent(QPaintEvent *event)
   if (pTextEditorPage->getSyntaxHighlightingGroupBox()->isChecked() && pTextEditorPage->getCodeFoldingCheckBox()->isChecked()) {
     collapseColumnWidth = foldBoxWidth(fm);
   }
-  const int lineNumbersWidth = mpLineNumberArea->width() - collapseColumnWidth;
+  const int lineNumbersWidth = mpLineNumberArea->width() - collapseColumnWidth - gitMarkerWidth();
+  GitLineChanges *pGitLineChanges = mpBaseEditor->getGitLineChanges();
 
   while (block.isValid() && top <= event->rect().bottom()) {
     QTextDocument *pTextDocument = document();
@@ -984,6 +986,35 @@ void PlainTextEdit::lineNumberAreaPaintEvent(QPaintEvent *event)
       }
       painter.setFont(document()->defaultFont());
       painter.drawText(0, top, lineNumbersWidth, fm.height(), Qt::AlignRight, number);
+      // paint the Git changes
+      const int change = pGitLineChanges ? pGitLineChanges->lineChange(blockNumber) : GitLineChanges::None;
+      if (change != GitLineChanges::None) {
+        const qreal markerX = lineNumbersWidth + 1;
+        if (change & GitLineChanges::Added) {
+          painter.fillRect(QRectF(markerX, top, 3, height), Style::gitAddedLineColor());
+        } else if (change & GitLineChanges::Modified) {
+          painter.fillRect(QRectF(markerX, top, 3, height), Style::gitModifiedLineColor());
+        }
+        if (change & (GitLineChanges::DeletedAbove | GitLineChanges::DeletedBelow)) {
+          painter.save();
+          painter.setRenderHint(QPainter::Antialiasing, true);
+          painter.setPen(Qt::NoPen);
+          painter.setBrush(Style::gitDeletedLineColor());
+          QList<qreal> positions;
+          if (change & GitLineChanges::DeletedAbove) {
+            positions.append(top);
+          }
+          if (change & GitLineChanges::DeletedBelow) {
+            positions.append(bottom);
+          }
+          for (qreal y : std::as_const(positions)) {
+            QPolygonF triangle;
+            triangle << QPointF(markerX - 1, y - 4) << QPointF(markerX + 3, y) << QPointF(markerX - 1, y + 4);
+            painter.drawPolygon(triangle);
+          }
+          painter.restore();
+        }
+      }
     }
     // paint folding markers
     TextEditorPage *pTextEditorPage = OptionsDialog::instance()->getTextEditorPage();
@@ -1421,6 +1452,32 @@ void PlainTextEdit::updateLineNumberAreaWidth(int newBlockCount)
 }
 
 /*!
+ * \brief PlainTextEdit::gitMarkerWidth
+ * Returns the width of the Git change markers. It is zero when the file is not in Git.
+ * \return
+ */
+int PlainTextEdit::gitMarkerWidth()
+{
+  GitLineChanges *pGitLineChanges = mpBaseEditor->getGitLineChanges();
+  return (pGitLineChanges && pGitLineChanges->hasHeadText()) ? 4 : 0;
+}
+
+/*!
+ * \brief PlainTextEdit::gitLineChangesUpdated
+ * Slot activated when GitLineChanges::changesUpdated signal is raised.
+ * \param headTextChanged - true if the markers are now shown or hidden.
+ */
+void PlainTextEdit::gitLineChangesUpdated(bool headTextChanged)
+{
+  if (headTextChanged) {
+    updateLineNumberAreaWidth(0);
+    QRect cr = contentsRect();
+    mpLineNumberArea->setGeometry(QRect(cr.left(), cr.top(), lineNumberAreaWidth(), cr.height()));
+  }
+  mpLineNumberArea->update();
+}
+
+/*!
  * \brief BaseEditor::updateLineNumberArea
  * Scrolls the LineNumberArea Widget and also updates its width if required.
  * \param rect
@@ -1460,17 +1517,26 @@ void PlainTextEdit::updateHighlights()
 void PlainTextEdit::updateCursorPosition()
 {
   if (mpBaseEditor->getModelWidget() && isVisible()) {
-    const QTextBlock block = textCursor().block();
-    int line = block.blockNumber() + 1;
-    if (mpBaseEditor->isModelicaModelInPackageOneFile()) {
-      line =  block.blockNumber() + mpBaseEditor->getModelWidget()->getLibraryTreeItem()->mClassInformation.lineNumberStart;
-    }
-    // Issue #7753. textCursor().columnNumber() doesn't work when line wrapping is on.
-    const int column = textCursor().position() - block.position();
-    Label *pPositionLabel = MainWindow::instance()->getPositionLabel();
-    pPositionLabel->setText(QString("Ln: %1, Col: %2").arg(line).arg(column));
+    updatePositionLabel();
   }
   ensureCursorVisible();
+}
+
+/*!
+ * \brief PlainTextEdit::updatePositionLabel
+ * Shows the cursor position in the status bar.
+ */
+void PlainTextEdit::updatePositionLabel()
+{
+  const QTextBlock block = textCursor().block();
+  int line = block.blockNumber() + 1;
+  if (mpBaseEditor->isModelicaModelInPackageOneFile()) {
+    line =  block.blockNumber() + mpBaseEditor->getModelWidget()->getLibraryTreeItem()->mClassInformation.lineNumberStart;
+  }
+  // Issue #7753. textCursor().columnNumber() doesn't work when line wrapping is on.
+  const int column = textCursor().position() - block.position();
+  Label *pPositionLabel = MainWindow::instance()->getPositionLabel();
+  pPositionLabel->setText(QString("Ln: %1, Col: %2").arg(line).arg(column));
 }
 
 /*!
@@ -2161,6 +2227,18 @@ bool BaseEditor::isModelicaModelInPackageOneFile()
 }
 
 /*!
+ * \brief BaseEditor::fileTextForGitDiff
+ * Returns the text of the file as it is written on save.
+ * \param lineOffset - set to the number of file lines before the first line of the editor.
+ * \return
+ */
+QString BaseEditor::fileTextForGitDiff(int &lineOffset)
+{
+  lineOffset = 0;
+  return mpPlainTextEdit->toPlainText();
+}
+
+/*!
  * \brief BaseEditor::completerItemsToStringList
  * Converts the CompleterItem list to QStringList using the CompleterItem::mValue.
  * \param items
@@ -2191,6 +2269,13 @@ void BaseEditor::initialize()
   mpPlainTextEdit = new PlainTextEdit(this);
   mpFindReplaceWidget = new FindReplaceWidget(this);
   mpFindReplaceWidget->hide();
+  mpGitLineChanges = new GitLineChanges(this);
+  connect(mpGitLineChanges, &GitLineChanges::changesUpdated, mpPlainTextEdit, &PlainTextEdit::gitLineChangesUpdated);
+  connect(mpPlainTextEdit->document(), &QTextDocument::contentsChanged, mpGitLineChanges, &GitLineChanges::scheduleUpdate);
+  if (mpModelWidget) {
+    connect(MainWindow::instance()->getLibraryWidget(), &LibraryWidget::fileSaved, mpGitLineChanges, &GitLineChanges::fileSaved);
+    mpGitLineChanges->updateHeadText();
+  }
   createActions();
   mForceSetPlainText = false;
   // set the layout
@@ -2214,53 +2299,53 @@ void BaseEditor::createActions()
   mpFindReplaceAction = new QAction(QString(Helper::findReplaceModelicaText), this);
   mpFindReplaceAction->setStatusTip(tr("Shows the Find/Replace window"));
   mpFindReplaceAction->setShortcut(QKeySequence("Ctrl+f"));
-  connect(mpFindReplaceAction, SIGNAL(triggered()), SLOT(showFindReplaceWidget()));
+  connect(mpFindReplaceAction, &QAction::triggered, this, &BaseEditor::showFindReplaceWidget);
   // clear find/replace texts action
   mpClearFindReplaceTextsAction = new QAction(tr("Clear Find/Replace Texts"), this);
   mpClearFindReplaceTextsAction->setStatusTip(tr("Clears the Find/Replace text items"));
-  connect(mpClearFindReplaceTextsAction, SIGNAL(triggered()), SLOT(clearFindReplaceTexts()));
+  connect(mpClearFindReplaceTextsAction, &QAction::triggered, this, &BaseEditor::clearFindReplaceTexts);
   // goto line action
   mpGotoLineNumberAction = new QAction(tr("Go to Line"), this);
   mpGotoLineNumberAction->setStatusTip(tr("Shows the Go to Line Number window"));
   mpGotoLineNumberAction->setShortcut(QKeySequence("Ctrl+l"));
-  connect(mpGotoLineNumberAction, SIGNAL(triggered()), SLOT(showGotoLineNumberDialog()));
+  connect(mpGotoLineNumberAction, &QAction::triggered, this, &BaseEditor::showGotoLineNumberDialog);
   // ShowTabsAndSpaces action
   mpShowTabsAndSpacesAction = new QAction(tr("Show Tabs and Spaces"), this);
   mpShowTabsAndSpacesAction->setStatusTip(tr("Shows the Tabs and Spaces"));
   mpShowTabsAndSpacesAction->setCheckable(true);
-  connect(mpShowTabsAndSpacesAction, SIGNAL(triggered(bool)), mpPlainTextEdit, SLOT(showTabsAndSpaces(bool)));
+  connect(mpShowTabsAndSpacesAction, &QAction::triggered, mpPlainTextEdit, &PlainTextEdit::showTabsAndSpaces);
   /* Toggle breakpoint action */
   mpToggleBreakpointAction = new QAction(tr("Toggle Breakpoint"), this);
-  connect(mpToggleBreakpointAction, SIGNAL(triggered()), mpPlainTextEdit, SLOT(toggleBreakpoint()));
+  connect(mpToggleBreakpointAction, &QAction::triggered, mpPlainTextEdit, QOverload<>::of(&PlainTextEdit::toggleBreakpoint));
   // we only define the zooming actions if ModelWidget is NULL otherwise we use the zooming actions from toolbar.
   if (!mpModelWidget) {
     // reset zoom action
     mpResetZoomAction = new QAction(ResourceCache::getIcon(":/Resources/icons/zoomReset.svg"), Helper::resetZoom, this);
     mpResetZoomAction->setStatusTip(Helper::resetZoom);
     mpResetZoomAction->setShortcut(QKeySequence("Ctrl+0"));
-    connect(mpResetZoomAction, SIGNAL(triggered()), mpPlainTextEdit, SLOT(resetZoom()));
+    connect(mpResetZoomAction, &QAction::triggered, mpPlainTextEdit, &PlainTextEdit::resetZoom);
     mpPlainTextEdit->addAction(mpResetZoomAction);
     // zoom in action
     mpZoomInAction = new QAction(ResourceCache::getIcon(":/Resources/icons/zoomIn.svg"), Helper::zoomIn, this);
     mpZoomInAction->setStatusTip(Helper::zoomIn);
     mpZoomInAction->setShortcut(QKeySequence("Ctrl++"));
-    connect(mpZoomInAction, SIGNAL(triggered()), mpPlainTextEdit, SLOT(zoomIn()));
+    connect(mpZoomInAction, &QAction::triggered, mpPlainTextEdit, &PlainTextEdit::zoomIn);
     mpPlainTextEdit->addAction(mpZoomInAction);
     // zoom out action
     mpZoomOutAction = new QAction(ResourceCache::getIcon(":/Resources/icons/zoomOut.svg"), Helper::zoomOut, this);
     mpZoomOutAction->setStatusTip(Helper::zoomOut);
     mpZoomOutAction->setShortcut(QKeySequence("Ctrl+-"));
-    connect(mpZoomOutAction, SIGNAL(triggered()), mpPlainTextEdit, SLOT(zoomOut()));
+    connect(mpZoomOutAction, &QAction::triggered, mpPlainTextEdit, &PlainTextEdit::zoomOut);
     mpPlainTextEdit->addAction(mpZoomOutAction);
   }
   // open class action
   mpOpenClassAction = new QAction(Helper::openClass, this);
   mpOpenClassAction->setStatusTip(Helper::openClassTip);
-  connect(mpOpenClassAction, SIGNAL(triggered()), SLOT(openClass()));
+  connect(mpOpenClassAction, &QAction::triggered, this, &BaseEditor::openClass);
   // toggle comment action
   mpToggleCommentSelectionAction = new QAction(tr("Toggle Comment Selection"), this);
   mpToggleCommentSelectionAction->setShortcut(QKeySequence("Ctrl+k"));
-  connect(mpToggleCommentSelectionAction, SIGNAL(triggered()), SLOT(toggleCommentSelection()));
+  connect(mpToggleCommentSelectionAction, &QAction::triggered, this, &BaseEditor::toggleCommentSelection);
   // folding actions
   bool enable = true;
   // if user disables the code folding then unfold all the text editors.
@@ -2271,11 +2356,11 @@ void BaseEditor::createActions()
   // fold all action
   mpFoldAllAction = new QAction(tr("Fold All"), this);
   mpFoldAllAction->setEnabled(enable);
-  connect(mpFoldAllAction, SIGNAL(triggered()), mpPlainTextEdit, SLOT(foldAll()));
+  connect(mpFoldAllAction, &QAction::triggered, mpPlainTextEdit, &PlainTextEdit::foldAll);
   // unfold all action
   mpUnFoldAllAction = new QAction(tr("Unfold All"), this);
   mpUnFoldAllAction->setEnabled(enable);
-  connect(mpUnFoldAllAction, SIGNAL(triggered()), mpPlainTextEdit, SLOT(unFoldAll()));
+  connect(mpUnFoldAllAction, &QAction::triggered, mpPlainTextEdit, &PlainTextEdit::unFoldAll);
 }
 
 static inline void setActionIcon(QAction *pAction, const QString &name)
@@ -2304,11 +2389,13 @@ QMenu* BaseEditor::createStandardContextMenu()
     pMenu->addAction(MainWindow::instance()->getUndoAction());
     pMenu->addAction(MainWindow::instance()->getRedoAction());
   } else {
-    QAction *pUndoAction = pMenu->addAction(tr("Undo"), mpPlainTextEdit, SLOT(undo()));
+    QAction *pUndoAction = pMenu->addAction(tr("Undo"));
+    connect(pUndoAction, &QAction::triggered, mpPlainTextEdit, &PlainTextEdit::undo);
     pUndoAction->setIcon(ResourceCache::getIcon(":/Resources/icons/undo.svg"));
     pUndoAction->setShortcut(QKeySequence::Undo);
     pUndoAction->setEnabled(mpPlainTextEdit->isUndoAvailable());
-    QAction *pRedoAction = pMenu->addAction(tr("Redo"), mpPlainTextEdit, SLOT(undo()));
+    QAction *pRedoAction = pMenu->addAction(tr("Redo"));
+    connect(pRedoAction, &QAction::triggered, mpPlainTextEdit, &PlainTextEdit::redo);
     pRedoAction->setIcon(ResourceCache::getIcon(":/Resources/icons/redo.svg"));
     pRedoAction->setShortcut(QKeySequence::Redo);
     pRedoAction->setEnabled(mpPlainTextEdit->isRedoAvailable());
@@ -2327,21 +2414,24 @@ QMenu* BaseEditor::createStandardContextMenu()
 #ifndef QT_NO_CLIPBOARD
     // cut
     if (mpPlainTextEdit->textInteractionFlags() & Qt::TextEditable) {
-      pCutAction = pMenu->addAction(tr("Cu&t"), mpPlainTextEdit, SLOT(cut()));
+      pCutAction = pMenu->addAction(tr("Cu&t"));
+      connect(pCutAction, &QAction::triggered, mpPlainTextEdit, &PlainTextEdit::cut);
       pCutAction->setEnabled(mpPlainTextEdit->textCursor().hasSelection());
       pCutAction->setObjectName(QStringLiteral("edit-cut"));
       setActionIcon(pCutAction, QStringLiteral("edit-cut"));
       pCutAction->setShortcut(QKeySequence::Cut);
     }
     // copy
-    pCopyAction = pMenu->addAction(tr("&Copy"), mpPlainTextEdit, SLOT(copy()));
+    pCopyAction = pMenu->addAction(tr("&Copy"));
+    connect(pCopyAction, &QAction::triggered, mpPlainTextEdit, &PlainTextEdit::copy);
     pCopyAction->setEnabled(mpPlainTextEdit->textCursor().hasSelection());
     pCopyAction->setObjectName(QStringLiteral("edit-copy"));
     setActionIcon(pCopyAction, QStringLiteral("edit-copy"));
     pCopyAction->setShortcut(QKeySequence::Copy);
     // paste
     if (mpPlainTextEdit->textInteractionFlags() & Qt::TextEditable) {
-      pPasteAction = pMenu->addAction(tr("&Paste"), mpPlainTextEdit, SLOT(paste()));
+      pPasteAction = pMenu->addAction(tr("&Paste"));
+      connect(pPasteAction, &QAction::triggered, mpPlainTextEdit, &PlainTextEdit::paste);
       pPasteAction->setEnabled(mpPlainTextEdit->canPaste());
       pPasteAction->setObjectName(QStringLiteral("edit-paste"));
       setActionIcon(pPasteAction, QStringLiteral("edit-paste"));
@@ -2350,7 +2440,8 @@ QMenu* BaseEditor::createStandardContextMenu()
 #endif // QT_NO_CLIPBOARD
     pMenu->addSeparator();
     // select all
-    pSelectAllAction = pMenu->addAction(tr("Select All"), mpPlainTextEdit, SLOT(selectAll()));
+    pSelectAllAction = pMenu->addAction(tr("Select All"));
+    connect(pSelectAllAction, &QAction::triggered, mpPlainTextEdit, &PlainTextEdit::selectAll);
     pSelectAllAction->setEnabled(!mpPlainTextEdit->document()->isEmpty());
     pSelectAllAction->setObjectName(QStringLiteral("select-all"));
     pSelectAllAction->setShortcut(QKeySequence::SelectAll);
@@ -2551,6 +2642,10 @@ void BaseEditor::toggleCommentSelection()
     cursor.setPosition(start);
     cursor.insertText(definition.multiLineStart());
   } else {
+    // include the hidden lines of a folded block. See #15243.
+    while (endBlock.next().isValid() && !endBlock.next().isVisible()) {
+      endBlock = endBlock.next();
+    }
     endBlock = endBlock.next();
     doSingleLineStyleUncomment = true;
     for (QTextBlock block = startBlock; block != endBlock; block = block.next()) {
@@ -2648,20 +2743,20 @@ FindReplaceWidget::FindReplaceWidget(BaseEditor *pBaseEditor)
   mpFindLabel = new Label(tr("Find:"));
   mpFindComboBox = new QComboBox;
   mpFindComboBox->setEditable(true);
-  connect(mpFindComboBox, SIGNAL(editTextChanged(QString)), this, SLOT(textToFindChanged()));
-  connect(mpFindComboBox, SIGNAL(editTextChanged(QString)), this, SLOT(validateRegularExpression(QString)));
-  connect(mpFindComboBox->lineEdit(), SIGNAL(returnPressed()), SLOT(findNext()));
+  connect(mpFindComboBox, &QComboBox::editTextChanged, this, &FindReplaceWidget::textToFindChanged);
+  connect(mpFindComboBox, &QComboBox::editTextChanged, this, &FindReplaceWidget::validateRegularExpression);
+  connect(mpFindComboBox->lineEdit(), &QLineEdit::returnPressed, this, &FindReplaceWidget::findNext);
   /* Since the default QCompleter for QComboBox is case insenstive. */
   QCompleter *pFindComboBoxCompleter = mpFindComboBox->completer();
   pFindComboBoxCompleter->setCaseSensitivity(Qt::CaseSensitive);
   mpFindComboBox->setCompleter(pFindComboBoxCompleter);
   // previous, next & close buttons
   mpFindPreviousButton = new QPushButton(Helper::previous);
-  connect(mpFindPreviousButton, SIGNAL(clicked()), this, SLOT(findPrevious()));
+  connect(mpFindPreviousButton, &QPushButton::clicked, this, &FindReplaceWidget::findPrevious);
   mpFindNextButton = new QPushButton(Helper::next);
-  connect(mpFindNextButton, SIGNAL(clicked()), this, SLOT(findNext()));
+  connect(mpFindNextButton, &QPushButton::clicked, this, &FindReplaceWidget::findNext);
   mpCloseButton = new QPushButton(Helper::close);
-  connect(mpCloseButton, SIGNAL(clicked()), this, SLOT(close()));
+  connect(mpCloseButton, &QPushButton::clicked, this, &FindReplaceWidget::close);
   // buttons layout
   QHBoxLayout *pFindButtonsHorizontalLayout = new QHBoxLayout;
   pFindButtonsHorizontalLayout->addWidget(mpFindPreviousButton);
@@ -2670,16 +2765,16 @@ FindReplaceWidget::FindReplaceWidget(BaseEditor *pBaseEditor)
   // Find replace and text box
   mpReplaceWithLabel = new Label(tr("Replace With:"));
   mpReplaceWithTextBox = new QLineEdit;
-  connect(mpReplaceWithTextBox, SIGNAL(returnPressed()), SLOT(replace()));
+  connect(mpReplaceWithTextBox, &QLineEdit::returnPressed, this, &FindReplaceWidget::replace);
   // Find Options
   mpCaseSensitiveCheckBox = new QCheckBox(tr("Case Sensitive"));
   mpWholeWordCheckBox = new QCheckBox(tr("Whole Words"));
   mpRegularExpressionCheckBox = new QCheckBox(tr("Regular Expressions"));
   // Replace & replace all buttons
   mpReplaceButton = new QPushButton(tr("Replace"));
-  connect(mpReplaceButton, SIGNAL(clicked()), this, SLOT(replace()));
+  connect(mpReplaceButton, &QPushButton::clicked, this, &FindReplaceWidget::replace);
   mpReplaceAllButton = new QPushButton(tr("Replace All"));
-  connect(mpReplaceAllButton, SIGNAL(clicked()), this, SLOT(replaceAll()));
+  connect(mpReplaceAllButton, &QPushButton::clicked, this, &FindReplaceWidget::replaceAll);
   // options layout
   QHBoxLayout *pOptionsHorizontalLayout = new QHBoxLayout;
   pOptionsHorizontalLayout->addWidget(mpCaseSensitiveCheckBox);
@@ -2954,7 +3049,7 @@ GotoLineDialog::GotoLineDialog(BaseEditor *pBaseEditor)
   mpLineNumberLabel = new Label;
   mpLineNumberTextBox = new QLineEdit;
   mpOkButton = new QPushButton(Helper::ok);
-  connect(mpOkButton, SIGNAL(clicked()), SLOT(goToLineNumber()));
+  connect(mpOkButton, &QPushButton::clicked, this, &GotoLineDialog::goToLineNumber);
   // set layout
   QGridLayout *mainLayout = new QGridLayout;
   mainLayout->addWidget(mpLineNumberLabel, 0, 0);
@@ -3017,7 +3112,7 @@ InfoBar::InfoBar(QWidget *pParent)
   mpCloseButton->setAutoRaise(true);
   mpCloseButton->setIcon(ResourceCache::getIcon(":/Resources/icons/delete.svg"));
   mpCloseButton->setToolTip(Helper::close);
-  connect(mpCloseButton, SIGNAL(clicked()), SLOT(hide()));
+  connect(mpCloseButton, &QToolButton::clicked, this, &InfoBar::hide);
   // set the layout
   QHBoxLayout *pMainLayout = new QHBoxLayout;
   pMainLayout->setContentsMargins(2, 2, 2, 2);

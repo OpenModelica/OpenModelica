@@ -78,21 +78,9 @@ uniontype Value
     list<Integer> dimLst;
   end ARRAY;
 
-  record LIST "MetaModelica list"
-    list<Value> valueLst;
-  end LIST;
-
-  record META_ARRAY "MetaModelica array"
-    list<Value> valueLst;
-  end META_ARRAY;
-
   record TUPLE "Modelica Tuple"
     list<Value> valueLst;
   end TUPLE;
-
-  record META_TUPLE "MetaModelica Tuple"
-    list<Value> valueLst;
-  end META_TUPLE;
 
   record RECORD
     Absyn.Path record_ "record name" ;
@@ -101,20 +89,12 @@ uniontype Value
     Integer index "-1 for regular records, 0..n-1 for uniontypes containing n records";
   end RECORD;
 
-  record OPTION
-    Option<Value> some;
-  end OPTION;
-
   record CODE
     Absyn.CodeNode A "A record consist of value  Ident pairs" ;
   end CODE;
 
   record NORETCALL
   end NORETCALL;
-
-  record META_BOX
-    Value value;
-  end META_BOX;
 
   record META_FAIL
     "If the result of constant evaluation of a MetaModelica function call is fail(),

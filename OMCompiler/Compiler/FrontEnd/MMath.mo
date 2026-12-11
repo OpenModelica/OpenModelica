@@ -52,14 +52,6 @@ end Rational;
 public constant Rational RAT0 = RATIONAL(0, 1);
 public constant Rational RAT1 = RATIONAL(1, 1);
 
-public function isGreaterThan "comparison if greater than"
-  input Rational r1;
-  input Rational r2;
-  output Boolean b;
-algorithm
-  b := realGt(r1.nom/r1.denom, r2.nom/r2.denom);
-end isGreaterThan;
-
 public function addRational "adds two rationals"
   input Rational r1;
   input Rational r2;
@@ -175,30 +167,6 @@ algorithm
 end intGcd;
 
 /* Tests */
-
-public function testRational "test rational operators"
-algorithm
-  () := matchcontinue()
-
-    case() algorithm
-      RATIONAL(7,6) := addRational(RATIONAL(1,2),RATIONAL(2,3));
-      RATIONAL(2,1) := addRational(RATIONAL(1,2),RATIONAL(3,2));
-
-      RATIONAL(1,1) := subRational(RATIONAL(3,2),RATIONAL(1,2));
-      RATIONAL(1,3) := subRational(RATIONAL(1,2),RATIONAL(1,6));
-
-      RATIONAL(4,3) := multRational(RATIONAL(2,3),RATIONAL(4,2));
-      RATIONAL(1,1) := multRational(RATIONAL(1,1),RATIONAL(1,1));
-
-      RATIONAL(1,2) := divRational(RATIONAL(1,3),RATIONAL(2,3));
-      print("testRational succeeded\n");
-    then ();
-    else algorithm
-      print("testRationals failed\n");
-    then ();
-
-  end matchcontinue;
-end testRational;
 
 annotation(__OpenModelica_Interface="util");
 end MMath;

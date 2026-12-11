@@ -6,7 +6,9 @@ use super::*;
 pub(super) fn compile_exp(ctx: &mut FnCtx, exp: &DAE::Exp) -> Result<WTy> {
     use DAE::Exp as E;
     // A heap-valued constant is one module-wide object (C's `_OMC_LIT`).
-    if let Some(w) = shared_lits::compile(ctx, exp)? {
+    if !ctx.c_mode()
+        && let Some(w) = shared_lits::compile(ctx, exp)?
+    {
         return Ok(w);
     }
     match exp {
@@ -47,6 +49,19 @@ pub(super) fn compile_exp(ctx: &mut FnCtx, exp: &DAE::Exp) -> Result<WTy> {
             // block, not in wasm locals. Resolve those first; `None` means an
             // ordinary local that the normal path below handles.
             if let Some(wty) = compile_sim_cref_read(ctx, componentRef)? {
+                return Ok(wty);
+            }
+            if ctx.native_fn.is_some() && c_records::is_member(ctx, componentRef) {
+                return c_records::compile_member(ctx, componentRef);
+            }
+            if ctx.native_fn.is_some()
+                && let Some(wty) = c_arrays::compile_record_element_member(ctx, componentRef)?
+            {
+                return Ok(wty);
+            }
+            if ctx.native_fn.is_some()
+                && let Some(wty) = c_arrays::compile_cref(ctx, componentRef)?
+            {
                 return Ok(wty);
             }
             if let Some((v, i)) = flat_field_ref(ctx, componentRef) {
@@ -159,7 +174,7 @@ pub(super) fn compile_exp(ctx: &mut FnCtx, exp: &DAE::Exp) -> Result<WTy> {
                     DAE::Operator::OR { ty } => (OP_OR, ty),
                     other => return Err("CodegenWasmJit: unsupported logical array operator"),
                 };
-                return compile_array_ew(ctx, exp1, exp2, op_code, ty);
+                return compile_array_ew(ctx, exp1, exp2, op_code, ty, None);
             }
             compile_bool_operand(ctx, exp1)?;
             compile_bool_operand(ctx, exp2)?;
@@ -215,8 +230,17 @@ pub(super) fn compile_exp(ctx: &mut FnCtx, exp: &DAE::Exp) -> Result<WTy> {
             Ok(WTy::I32)
         }
         // Array subscription `a[i]` (single index into a 1-D array).
+        E::ASUB { exp, sub }
+            if ctx.native_fn.is_some() || (ctx.c_mode() && !matches!(&**exp, DAE::Exp::CREF { .. })) =>
+        {
+            c_arrays::compile_asub(ctx, exp, sub)
+        }
         E::ASUB { exp, sub } => compile_index(ctx, exp, sub),
         // `size(a)` / `size(a, d)`.
+        E::SIZE { exp, sz } if ctx.native_fn.is_some() => {
+            c_arrays::compile_size(ctx, exp, sz.as_deref())?;
+            Ok(WTy::I32)
+        }
         E::SIZE { exp, sz } => {
             compile_size(ctx, exp, sz.as_deref())?;
             Ok(WTy::I32)
@@ -233,7 +257,13 @@ pub(super) fn compile_exp(ctx: &mut FnCtx, exp: &DAE::Exp) -> Result<WTy> {
             Ok(WTy::I32)
         }
         // Record field access on an expression result: `f().field`.
+        E::RSUB { exp, fieldName, .. }
+            if ctx.c_mode() && exp_sigty(exp).is_ok_and(|t| c_records::struct_record(&t).is_some()) =>
+        {
+            c_records::compile_rsub(ctx, exp, fieldName)
+        }
         E::RSUB { exp, fieldName, .. } => compile_rsub(ctx, exp, fieldName),
+        E::LET { name, binding, body } => compile_let(ctx, exp, name, binding, body),
         E::REDUCTION {
             reductionInfo,
             expr,
@@ -245,6 +275,11 @@ pub(super) fn compile_exp(ctx: &mut FnCtx, exp: &DAE::Exp) -> Result<WTy> {
             let DAE::Exp::CALL { path, expLst, attr } = &**exp else {
                 return Err("CodegenWasmJit: tuple subscript of a non-call expression");
             };
+            if ctx.c_mode()
+                && let Some(w) = c_runtime::compile_tsub(ctx, path, expLst, attr, *ix)?
+            {
+                return Ok(w);
+            }
             let results = compile_call(ctx, path, expLst, attr)?;
             let want = (*ix as usize)
                 .checked_sub(1)
@@ -264,6 +299,38 @@ pub(super) fn compile_exp(ctx: &mut FnCtx, exp: &DAE::Exp) -> Result<WTy> {
     }
 }
 
+fn compile_let(ctx: &mut FnCtx, exp: &DAE::Exp, name: &str, binding: &DAE::Exp, body: &DAE::Exp) -> Result<WTy> {
+    let sty = exp_sigty(binding)?;
+    let is_array = matches!(sty, SigTy::Array { .. });
+    // `daeExpLet` of a function: the array once, in a variable.
+    if ctx.native_fn.is_some() && c_arrays::value_array(&sty).is_some() {
+        let local = c_arrays::compile_array(ctx, binding)?;
+        let prev = ctx.locals.insert(name.to_string(), (local, sty));
+        let res = compile_exp(ctx, body);
+        restore_local(ctx, name, prev);
+        return res;
+    }
+    if (ctx.sim().is_ok() && is_array) || (sty.is_heap() && !is_array) {
+        let expanded = openmodelica_frontend_base::Expression::expandLets(metamodelica::Ref::new(exp.clone()))?;
+        return compile_exp(ctx, &expanded);
+    }
+    let w = compile_exp(ctx, binding)?;
+    coerce(ctx, w, sty.wty());
+    let local = ctx.alloc_temp(sty.vty());
+    ctx.emit(we::Instruction::LocalSet(local));
+    let prev = ctx.locals.insert(name.to_string(), (local, sty));
+    let res = compile_exp(ctx, body);
+    match prev {
+        Some(v) => ctx.locals.insert(name.to_string(), v),
+        None => ctx.locals.remove(name),
+    };
+    let wty = res?;
+    if is_array {
+        release_temp_array(ctx, local)?;
+    }
+    Ok(wty)
+}
+
 /// Name the expression we could not lower in a recorded message; the `Result`
 /// error is a `&'static str`.
 fn unsupported_exp(exp: &DAE::Exp) -> &'static str {
@@ -279,7 +346,7 @@ fn unsupported_exp(exp: &DAE::Exp) -> &'static str {
 }
 
 /// The `DAE.Exp` constructor name, for diagnostics.
-fn exp_variant_name(exp: &DAE::Exp) -> &'static str {
+pub(super) fn exp_variant_name(exp: &DAE::Exp) -> &'static str {
     use DAE::Exp as E;
     match exp {
         E::ICONST { .. } => "ICONST",
@@ -306,20 +373,14 @@ fn exp_variant_name(exp: &DAE::Exp) -> &'static str {
         E::ASUB { .. } => "ASUB",
         E::TSUB { .. } => "TSUB",
         E::RSUB { .. } => "RSUB",
+        E::LET { .. } => "LET",
         E::SIZE { .. } => "SIZE",
-        E::CODE { .. } => "CODE",
         E::EMPTY { .. } => "EMPTY",
         E::REDUCTION { .. } => "REDUCTION",
-        E::LIST { .. } => "LIST",
-        E::CONS { .. } => "CONS",
-        E::META_TUPLE { .. } => "META_TUPLE",
-        E::META_OPTION { .. } => "META_OPTION",
         E::METARECORDCALL { .. } => "METARECORDCALL",
-        E::MATCHEXPRESSION { .. } => "MATCHEXPRESSION",
         E::BOX { .. } => "BOX",
         E::UNBOX { .. } => "UNBOX",
         E::SHARED_LITERAL { .. } => "SHARED_LITERAL",
-        E::PATTERN { .. } => "PATTERN",
     }
 }
 
@@ -350,6 +411,7 @@ fn exp_wty_hint(ctx: &FnCtx, exp: &DAE::Exp) -> Result<WTy> {
             _ => sig_ty(&call_value_ty(&attr.ty))?.wty(),
         },
         E::SHARED_LITERAL { exp, .. } => exp_wty_hint(ctx, exp)?,
+        E::LET { body, .. } => exp_wty_hint(ctx, body)?,
         // Array/record handles and `size(a, d)` are `i32`; an array element's /
         // record field's wasm type comes from its element / field type.
         E::ARRAY { .. } | E::MATRIX { .. } | E::RANGE { .. } | E::SIZE { .. } | E::RECORD { .. } => WTy::I32,
@@ -499,6 +561,7 @@ pub(super) fn exp_sigty(exp: &DAE::Exp) -> Result<SigTy> {
         E::RELATION { .. } => SigTy::Bool,
         E::IFEXP { expThen, .. } => exp_sigty(expThen)?,
         E::SHARED_LITERAL { exp, .. } => exp_sigty(exp)?,
+        E::LET { body, .. } => exp_sigty(body)?,
         // Array-valued expressions carry their (array) type directly.
         E::ARRAY { ty, .. } | E::MATRIX { ty, .. } | E::RANGE { ty, .. } => sig_ty_quiet(ty)?,
         // A reduction's result type is its element/fold type.
@@ -583,10 +646,10 @@ pub(super) fn compile_binary(ctx: &mut FnCtx, e1: &DAE::Exp, op: &DAE::Operator,
     // Handled before the scalar paths because `operator_sigty` does not classify
     // the array operators.
     match op {
-        O::ADD_ARR { ty } => return compile_array_ew(ctx, e1, e2, OP_ADD, ty),
-        O::SUB_ARR { ty } => return compile_array_ew(ctx, e1, e2, OP_SUB, ty),
-        O::MUL_ARR { ty } => return compile_array_ew(ctx, e1, e2, OP_MUL, ty),
-        O::DIV_ARR { ty } => return compile_array_ew(ctx, e1, e2, OP_DIV, ty),
+        O::ADD_ARR { ty } => return compile_array_ew(ctx, e1, e2, OP_ADD, ty, Some(op)),
+        O::SUB_ARR { ty } => return compile_array_ew(ctx, e1, e2, OP_SUB, ty, Some(op)),
+        O::MUL_ARR { ty } => return compile_array_ew(ctx, e1, e2, OP_MUL, ty, Some(op)),
+        O::DIV_ARR { ty } => return compile_array_ew(ctx, e1, e2, OP_DIV, ty, Some(op)),
         // `a + s` / `a * s` (commutative — the array operand is found by type).
         O::ADD_ARRAY_SCALAR { ty } => return compile_array_scalar(ctx, e1, e2, OP_ADD, false, ty),
         O::MUL_ARRAY_SCALAR { ty } => return compile_array_scalar(ctx, e1, e2, OP_MUL, false, ty),
@@ -596,11 +659,14 @@ pub(super) fn compile_binary(ctx: &mut FnCtx, e1: &DAE::Exp, op: &DAE::Operator,
         O::DIV_SCALAR_ARRAY { ty } => return compile_array_scalar(ctx, e1, e2, OP_DIV, true, ty),
         // `v1 * v2` dot product (scalar result) and `a * b` matrix product
         // (matrix·matrix / matrix·vector / vector·matrix → a fresh array).
+        O::MUL_SCALAR_PRODUCT { ty } if ctx.c_mode() => {
+            return c_arrays::compile_scalar_product(ctx, e1, e2, ty);
+        }
         O::MUL_SCALAR_PRODUCT { .. } => return compile_dot(ctx, e1, e2),
         O::MUL_MATRIX_PRODUCT { .. } => return compile_matmul(ctx, e1, e2),
         // Element-wise power: `a .^ b` (POW_ARR2), `a .^ s` (POW_ARRAY_SCALAR)
         // and `s .^ a` (POW_SCALAR_ARRAY). The per-element `pow` runs in-wasm.
-        O::POW_ARR2 { ty, .. } => return compile_array_ew(ctx, e1, e2, OP_POW, ty),
+        O::POW_ARR2 { ty, .. } => return compile_array_ew(ctx, e1, e2, OP_POW, ty, None),
         O::POW_ARRAY_SCALAR { ty, .. } => return compile_array_scalar(ctx, e1, e2, OP_POW, false, ty),
         O::POW_SCALAR_ARRAY { ty, .. } => return compile_array_scalar(ctx, e1, e2, OP_POW, true, ty),
         _ => {}
@@ -653,11 +719,15 @@ pub(super) fn compile_binary(ctx: &mut FnCtx, e1: &DAE::Exp, op: &DAE::Operator,
             emit_unlikely_if(ctx, we::BlockType::Empty);
             ctx.emit(we::Instruction::LocalGet(bt));
             ctx.emit(we::Instruction::F64Const(0.5f64.into()));
-            emit_src_loc(ctx);
-            ctx.emit(we::Instruction::Call(rt_index("rt_invalid_root")?));
-            release_heap_locals(ctx)?;
-            push_outputs(ctx)?;
-            ctx.emit(we::Instruction::Return);
+            if ctx.c_mode() {
+                c_runtime::emit_invalid_root(ctx);
+            } else {
+                emit_src_loc(ctx);
+                ctx.emit(we::Instruction::Call(rt_index("rt_invalid_root")?));
+                release_heap_locals(ctx)?;
+                push_outputs(ctx)?;
+                ctx.emit(we::Instruction::Return);
+            }
             ctx.emit(we::Instruction::End);
             ctx.emit(we::Instruction::LocalGet(bt));
             ctx.emit(we::Instruction::F64Sqrt);
@@ -691,8 +761,14 @@ pub(super) fn compile_binary(ctx: &mut FnCtx, e1: &DAE::Exp, op: &DAE::Operator,
         if let Some(n) = real_exp_int_lit(e2) {
             let a = compile_exp(ctx, e1)?;
             coerce(ctx, a, WTy::F64);
-            ctx.emit(we::Instruction::I32Const(n));
-            ctx.emit(we::Instruction::Call(rt_index("rt_real_int_pow")?));
+            if ctx.c_mode() {
+                c_runtime::emit_real_int_pow(ctx, n);
+            } else {
+                ctx.emit(we::Instruction::I32Const(n));
+                ctx.emit(we::Instruction::Call(rt_index("rt_real_int_pow")?));
+            }
+        } else if ctx.c_mode() {
+            c_runtime::emit_real_pow(ctx, e1, e2)?;
         } else {
             emit_real_pow(ctx, e1, e2)?;
         }
@@ -710,10 +786,26 @@ pub(super) fn compile_binary(ctx: &mut FnCtx, e1: &DAE::Exp, op: &DAE::Operator,
     // C's `daeExpBinary` guards every division: `FUNCTION_CONTEXT` throws outright,
     // an equation's is `DIVISION_SIM` unless the divisor is checked.
     if matches!(op, O::DIV { .. }) {
-        if ctx.sim.is_none() {
+        if ctx.native_fn.is_some() {
+            let exp = DAE::Exp::BINARY {
+                exp1: metamodelica::Ref::new(e1.clone()),
+                operator: op.clone(),
+                exp2: metamodelica::Ref::new(e2.clone()),
+            };
+            return c_runtime::emit_function_division(ctx, &exp, wty);
+        } else if ctx.sim.is_none() {
             emit_div_zero_guard(ctx, e1, op, e2, wty)?;
+        } else if wty == WTy::F64 && ctx.c_mode() && ctx.sim()?.c_context != c_data::CContext::Simulation {
+            // A Jacobian does not guard a checked divisor; the other contexts
+            // guard every division.
+            if ctx.sim()?.c_context != c_data::CContext::Jacobian || !is_checked_divisor(ctx, e2)? {
+                return c_runtime::emit_division(ctx, e2);
+            }
         } else if wty == WTy::F64 && !is_checked_divisor(ctx, e2)? {
-            return emit_div_sim(ctx, e2);
+            return match ctx.sim()?.jacobian {
+                true => emit_div_jac(ctx, e2),
+                false => emit_div_sim(ctx, e2),
+            };
         }
     }
     match (op, wty) {
@@ -801,6 +893,9 @@ fn is_checked_divisor(ctx: &FnCtx, e: &DAE::Exp) -> Result<bool> {
 /// has what C does with those.
 fn emit_div_sim(ctx: &mut FnCtx, e2: &DAE::Exp) -> Result<WTy> {
     use we::Instruction as I;
+    if ctx.sim()?.c_data.is_some() {
+        return c_runtime::emit_div_sim(ctx, e2);
+    }
     let (ta, tb, res) = (
         ctx.alloc_temp(WTy::F64),
         ctx.alloc_temp(WTy::F64),
@@ -825,13 +920,35 @@ fn emit_div_sim(ctx: &mut FnCtx, e2: &DAE::Exp) -> Result<WTy> {
     ctx.emit(I::LocalGet(ta));
     ctx.emit(I::LocalGet(tb));
     emit_shared_str(ctx, &dumped_exp(e2)?);
-    let data = ctx.sim()?.data_local;
-    ctx.emit(I::LocalGet(data));
-    ctx.emit(I::F64Load(mem_arg(0, 3))); // `time` — `SimData` offset 0
+    emit_sim_time(ctx)?;
     emit_initial_flag(ctx)?;
     ctx.emit(I::Call(rt_index("rt_div_sim")?));
     ctx.emit(I::Else);
     ctx.emit(I::LocalGet(res));
+    ctx.emit(I::End);
+    Ok(WTy::F64)
+}
+
+/// C's `DIVISION`, with `a` and `b` on the stack: `rt_div_jac` (nls.rs) has what C
+/// does with a zero divisor.
+fn emit_div_jac(ctx: &mut FnCtx, e2: &DAE::Exp) -> Result<WTy> {
+    use we::Instruction as I;
+    let (ta, tb) = (ctx.alloc_temp(WTy::F64), ctx.alloc_temp(WTy::F64));
+    ctx.emit(I::LocalSet(tb));
+    ctx.emit(I::LocalSet(ta));
+    ctx.emit(I::LocalGet(tb));
+    ctx.emit(I::F64Const(0.0f64.into()));
+    ctx.emit(I::F64Eq);
+    emit_unlikely_if(ctx, we::BlockType::Result(we::ValType::F64));
+    ctx.emit(I::LocalGet(ta));
+    ctx.emit(I::LocalGet(tb));
+    emit_shared_str(ctx, &dumped_exp(e2)?);
+    emit_sim_time(ctx)?;
+    ctx.emit(I::Call(rt_index("rt_div_jac")?));
+    ctx.emit(I::Else);
+    ctx.emit(I::LocalGet(ta));
+    ctx.emit(I::LocalGet(tb));
+    ctx.emit(I::F64Div);
     ctx.emit(I::End);
     Ok(WTy::F64)
 }

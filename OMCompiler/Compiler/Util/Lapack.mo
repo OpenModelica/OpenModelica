@@ -63,8 +63,7 @@ public function dgeev
   output list<Real> outWORK;
   output Integer outINFO;
   external "C" LapackImpl__dgeev(inJOBVL, inJOBVR, inN, inA, inLDA, inLDVL,
-    inLDVR, inWORK, inLWORK, outA, outWR, outWI, outVL, outVR, outWORK, outINFO)
-    annotation(Library = {"omcruntime", "Lapack"});
+    inLDVR, inWORK, inLWORK, outA, outWR, outWI, outVL, outVR, outWORK, outINFO);
 end dgeev;
 
 public function dgegv
@@ -88,7 +87,7 @@ public function dgegv
   output Integer outINFO;
   external "C" LapackImpl__dgegv(inJOBVL, inJOBVR, inN, inA, inLDA, inB, inLDB,
     inLDVL, inLDVR, inWORK, inLWORK, outALPHAR, outALPHAI, outBETA, outVL,
-    outVR, outWORK, outINFO) annotation(Library = {"omcruntime", "Lapack"});
+    outVR, outWORK, outINFO);
 end dgegv;
 
 public function dgels
@@ -107,8 +106,7 @@ public function dgels
   output list<Real> outWORK;
   output Integer outINFO;
   external "C" LapackImpl__dgels(inTRANS, inM, inN, inNRHS, inA, inLDA, inB,
-    inLDB, inWORK, inLWORK, outA, outB, outWORK, outINFO)
-    annotation(Library = {"omcruntime", "Lapack"});
+    inLDB, inWORK, inLWORK, outA, outB, outWORK, outINFO);
 end dgels;
 
 public function dgelsx
@@ -128,8 +126,7 @@ public function dgelsx
   output Integer outRANK;
   output Integer outINFO;
   external "C" LapackImpl__dgelsx(inM, inN, inNRHS, inA, inLDA, inB, inLDB,
-      inJPVT, inRCOND, inWORK, outA, outB, outJPVT, outRANK, outINFO)
-    annotation(Library = {"omcruntime", "Lapack"});
+      inJPVT, inRCOND, inWORK, outA, outB, outJPVT, outRANK, outINFO);
 end dgelsx;
 
 public function dgelsy
@@ -151,8 +148,7 @@ public function dgelsy
   output list<Real> outWORK;
   output Integer outINFO;
   external "C" LapackImpl__dgelsy(inM, inN, inNRHS, inA, inLDA, inB, inLDB,
-      inJPVT, inRCOND, inWORK, inLWORK, outA, outB, outJPVT, outRANK, outWORK, outINFO)
-    annotation(Library = {"omcruntime", "Lapack"});
+      inJPVT, inRCOND, inWORK, inLWORK, outA, outB, outJPVT, outRANK, outWORK, outINFO);
 end dgelsy;
 
 public function dgesv
@@ -167,7 +163,7 @@ public function dgesv
   output list<list<Real>> outB;
   output Integer outINFO;
   external "C" LapackImpl__dgesv(inN, inNRHS, inA, inLDA, inB, inLDB,
-    outA, outIPIV, outB, outINFO) annotation(Library = {"omcruntime", "Lapack"});
+    outA, outIPIV, outB, outINFO);
 end dgesv;
 
 public function dgglse
@@ -190,8 +186,7 @@ public function dgglse
   output list<Real> outWORK;
   output Integer outINFO;
   external "C" LapackImpl__dgglse(inM, inN, inP, inA, inLDA, inB, inLDB, inC,
-    inD, inWORK, inLWORK, outA, outB, outC, outD, outX, outWORK, outINFO)
-    annotation(Library = {"omcruntime", "Lapack"});
+    inD, inWORK, inLWORK, outA, outB, outC, outD, outX, outWORK, outINFO);
 end dgglse;
 
 public function dgtsv
@@ -208,8 +203,7 @@ public function dgtsv
   output list<list<Real>> outB;
   output Integer outINFO;
   external "C" LapackImpl__dgtsv(inN, inNRHS, inDL, inD, inDU, inB, inLDB,
-    outDL, outD, outDU, outB, outINFO)
-    annotation(Library = {"omcruntime", "Lapack"});
+    outDL, outD, outDU, outB, outINFO);
 end dgtsv;
 
 public function dgbsv
@@ -226,8 +220,7 @@ public function dgbsv
   output list<list<Real>> outB;
   output Integer outINFO;
   external "C" LapackImpl__dgbsv(inN, inKL, inKU, inNRHS, inAB, inLDAB, inB,
-    inLDB, outAB, outIPIV, outB, outINFO)
-    annotation(Library = {"omcruntime", "Lapack"});
+    inLDB, outAB, outIPIV, outB, outINFO);
 end dgbsv;
 
 public function dgesvd
@@ -248,8 +241,7 @@ public function dgesvd
   output list<Real> outWORK;
   output Integer outINFO;
   external "C" LapackImpl__dgesvd(inJOBU, inJOBVT, inM, inN, inA, inLDA, inLDU,
-    inLDVT, inWORK, inLWORK, outA, outS, outU, outVT, outWORK, outINFO)
-    annotation(Library = {"omcruntime", "Lapack"});
+    inLDVT, inWORK, inLWORK, outA, outS, outU, outVT, outWORK, outINFO);
 end dgesvd;
 
 public function dgetrf
@@ -260,8 +252,7 @@ public function dgetrf
   output list<list<Real>> outA;
   output list<Integer> outIPIV;
   output Integer outINFO;
-  external "C" LapackImpl__dgetrf(inM, inN, inA, inLDA, outA, outIPIV, outINFO)
-    annotation(Library = {"omcruntime", "Lapack"});
+  external "C" LapackImpl__dgetrf(inM, inN, inA, inLDA, outA, outIPIV, outINFO);
 end dgetrf;
 
 public function dgetrs
@@ -276,8 +267,7 @@ public function dgetrs
   output list<list<Real>> outB;
   output Integer outINFO;
   external "C" LapackImpl__dgetrs(inTRANS, inN, inNRHS, inA, inLDA, inIPIV, inB,
-    inLDB, outB, outINFO)
-    annotation(Library = {"omcruntime", "Lapack"});
+    inLDB, outB, outINFO);
 end dgetrs;
 
 public function dgetri
@@ -291,7 +281,7 @@ public function dgetri
   output list<Real> outWORK;
   output Integer outINFO;
   external "C" LapackImpl__dgetri(inN, inA, inLDA, inIPIV, inWORK, inLWORK,
-    outA, outWORK, outINFO) annotation(Library = {"omcruntime", "Lapack"});
+    outA, outWORK, outINFO);
 end dgetri;
 
 public function dgeqpf
@@ -306,7 +296,7 @@ public function dgeqpf
   output list<Real> outTAU;
   output Integer outINFO;
   external "C" LapackImpl__dgeqpf(inM, inN, inA, inLDA, inJPVT, inWORK, outA,
-    outJPVT, outTAU, outINFO) annotation(Library = {"omcruntime", "Lapack"});
+    outJPVT, outTAU, outINFO);
 end dgeqpf;
 
 public function dorgqr
@@ -322,7 +312,7 @@ public function dorgqr
   output list<Real> outWORK;
   output Integer outINFO;
   external "C" LapackImpl__dorgqr(inM, inN, inK, inA, inLDA, inTAU, inWORK, inLWORK,
-    outA, outWORK, outINFO) annotation(Library = {"omcruntime", "Lapack"});
+    outA, outWORK, outINFO);
 end dorgqr;
 
 public function dhseqr
@@ -344,8 +334,7 @@ public function dhseqr
   output list<Real> outWORK;
   output Integer outINFO;
   external "C" LapackImpl__dhseqr(inJOB, inCOMPZ, inN, inILO, inIHI, inH, inLDH,
-    inZ, inLDZ, inWORK, inLWORK, outH, outWR, outWI, outZ, outWORK, outINFO)
-    annotation(Library = {"omcruntime", "Lapack"});
+    inZ, inLDZ, inWORK, inLWORK, outH, outWR, outWI, outZ, outWORK, outINFO);
 end dhseqr;
 
 annotation(__OpenModelica_Interface="util");

@@ -15,7 +15,7 @@ equation
   (, x, ) = f(time);
   (, , x) = f(time);
   (,x, x) = f(time);
-  annotation(__OpenModelica_commandLineOptions="-d=newInst -f");
+  annotation(__OpenModelica_commandLineOptions="-f");
 end Tuple2;
 
 // Result:

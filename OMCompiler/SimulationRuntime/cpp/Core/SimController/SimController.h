@@ -54,7 +54,7 @@ private:
     shared_ptr<Configuration> _config;
     std::map<string, shared_ptr<IMixedSystem> > _systems;
 
-    // for real-time usage (VxWorks and BODAS)
+    // for real-time usage (BODAS)
     //removed, has to be released after simulation run, see SimController.Start
     shared_ptr<SimManager> _simMgr;
     shared_ptr<ISimObjects> _sim_objects;

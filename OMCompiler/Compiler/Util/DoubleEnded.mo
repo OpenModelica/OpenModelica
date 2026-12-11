@@ -46,7 +46,6 @@ uniontype MutableList<T>
 end MutableList;
 
 protected
-import GCExt;
 import MetaModelica.Dangerous;
 
 public impure function new<T>
@@ -96,24 +95,6 @@ public function length<T>
 algorithm
   length := Mutable.access(delst.length);
 end length;
-
-public function pop_front<T>
-  input MutableList<T> delst;
-  output T elt;
-protected
-  Integer length = Mutable.access(delst.length);
-  list<T> lst;
-algorithm
-  true := length>0;
-  Mutable.update(delst.length, length-1);
-  elt::lst := Mutable.access(delst.front);
-  if length==1 then
-    Mutable.update(delst.front, {});
-    Mutable.update(delst.back, {});
-    return;
-  end if;
-  Mutable.update(delst.front, lst);
-end pop_front;
 
 public function currentBackCell<T>
   input MutableList<T> delst;
@@ -242,20 +223,6 @@ public impure function toListNoCopyNoClear<T>
 algorithm
   res := Mutable.access(delst.front);
 end toListNoCopyNoClear;
-
-public impure function clear<T>
-  input MutableList<T> delst;
-protected
-  list<T> lst;
-algorithm
-  lst := Mutable.access(delst.front);
-  Mutable.update(delst.back, {});
-  Mutable.update(delst.front, {});
-  Mutable.update(delst.length, 0);
-  for l in lst loop
-    GCExt.free(l);
-  end for;
-end clear;
 
 public impure function mapNoCopy_1<T, ArgT1>
   input MutableList<T> delst;

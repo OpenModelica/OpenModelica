@@ -39,8 +39,6 @@ import BackendDAE;
 
 protected
 import Array;
-import Debug;
-import Flags;
 import List;
 import MetaModelica.Dangerous;
 
@@ -61,129 +59,6 @@ algorithm
 end copyAdjacencyMatrix;
 
 public function copyAdjacencyMatrixT = copyAdjacencyMatrix;
-
-public function traverseAdjacencyMatrix<T>
-  input BackendDAE.AdjacencyMatrix inM;
-  input FuncType func;
-  input T inTypeA;
-  output BackendDAE.AdjacencyMatrix outM;
-  output T outTypeA;
-  partial function FuncType
-    input BackendDAE.AdjacencyMatrixElement elem;
-    input Integer pos;
-    input T inTpl;
-    output list<Integer> outList;
-    output T outTpl;
-  end FuncType;
-algorithm
-  (outM, outTypeA) := traverseAdjacencyMatrix1(inM, func, 1, arrayLength(inM), inTypeA);
-end traverseAdjacencyMatrix;
-
-protected function traverseAdjacencyMatrix1<T>
-  input BackendDAE.AdjacencyMatrix inM;
-  input FuncType func;
-  input Integer pos "iterated 1..len";
-  input Integer len "length of array";
-  input T inTypeA;
-  output BackendDAE.AdjacencyMatrix outM;
-  output T outTypeA;
-  partial function FuncType
-    input BackendDAE.AdjacencyMatrixElement elem;
-    input Integer pos;
-    input T inTpl;
-    output list<Integer> outList;
-    output T outTpl;
-  end FuncType;
-algorithm
-  (outM, outTypeA) := traverseAdjacencyMatrix2(inM, func, pos, len, intGt(pos, len), inTypeA);
-  annotation(__OpenModelica_EarlyInline = true);
-end traverseAdjacencyMatrix1;
-
-protected function traverseAdjacencyMatrix2<T>
-  input BackendDAE.AdjacencyMatrix inM;
-  input FuncType func;
-  input Integer pos "iterated 1..len";
-  input Integer len "length of array";
-  input Boolean stop;
-  input T inTypeA;
-  output BackendDAE.AdjacencyMatrix outM;
-  output T outTypeA;
-  partial function FuncType
-    input BackendDAE.AdjacencyMatrixElement elem;
-    input Integer pos;
-    input T inTpl;
-    output list<Integer> outList;
-    output T outTpl;
-  end FuncType;
-algorithm
-  (outM, outTypeA) := match stop
-    local
-      BackendDAE.AdjacencyMatrix m1, m2;
-      T extArg, extArg1, extArg2;
-      list<Integer> eqns, eqns1;
-
-    case true
-    then (inM, inTypeA);
-
-    case false algorithm
-      (eqns, extArg) := func(inM[pos], pos, inTypeA);
-      eqns1 := List.removeOnTrue(pos, intLt, eqns);
-      (m1, extArg1) := traverseAdjacencyMatrixList(eqns1, inM, func, arrayLength(inM), pos, extArg);
-      (m2, extArg2) := traverseAdjacencyMatrix2(m1, func, pos+1, len, intGt(pos+1, len), extArg1);
-    then (m2, extArg2);
-  end match;
-end traverseAdjacencyMatrix2;
-
-protected function traverseAdjacencyMatrixList<T>
-  input list<Integer> inLst "elements to traverse";
-  input BackendDAE.AdjacencyMatrix inM;
-  input FuncType func;
-  input Integer len "length of array";
-  input Integer maxpos "do not go further than this position";
-  input T inTypeA;
-  output BackendDAE.AdjacencyMatrix outM;
-  output T outTypeA;
-  partial function FuncType
-    input BackendDAE.AdjacencyMatrixElement elem;
-    input Integer pos;
-    input T inTpl;
-    output list<Integer> outList;
-    output T outTpl;
-  end FuncType;
-algorithm
-  (outM, outTypeA) := matchcontinue inLst
-    local
-      BackendDAE.AdjacencyMatrix m;
-      T extArg, extArg1;
-      list<Integer> rest, eqns, eqns1, alleqns;
-      Integer pos;
-
-    case {}
-    then (inM, inTypeA);
-
-    case pos::rest algorithm
-      // do not leave the list
-      true := intLt(pos, len+1);
-      // do not more than necesary
-      true := intLt(pos, maxpos);
-      (eqns, extArg) := func(inM[pos], pos, inTypeA);
-      eqns1 := List.removeOnTrue(maxpos, intLt, eqns);
-      alleqns := List.unionOnTrueList({rest, eqns1}, intEq);
-      (m, extArg1) := traverseAdjacencyMatrixList(alleqns, inM, func, len, maxpos, extArg);
-    then (m, extArg1);
-
-    case pos::rest algorithm
-      // do not leave the list
-      true := intLt(pos, len+1);
-      (m, extArg) := traverseAdjacencyMatrixList(rest, inM, func, len, maxpos, inTypeA);
-    then (m, extArg);
-
-    else algorithm
-      true := Flags.isSet(Flags.FAILTRACE);
-      Debug.trace("- BackendDAEOptimize.traverseAdjacencyMatrixList failed\n");
-    then fail();
-  end matchcontinue;
-end traverseAdjacencyMatrixList;
 
 public function getOtherEqSysAdjacencyMatrix
   "This function removes tvar and res from adjacency matrix."
@@ -213,14 +88,6 @@ algorithm
     then getOtherEqSysAdjacencyMatrix(m, size, index+1, skip, rowskip, mnew);
   end match;
 end getOtherEqSysAdjacencyMatrix;
-
-protected function isAssigned
-  input array<Integer> ass;
-  input Integer i;
-  output Boolean b;
-algorithm
-  b := intGt(ass[i], 0);
-end isAssigned;
 
 public function transposeAdjacencyMatrix
   "Calculates the transpose of the adjacency matrix,

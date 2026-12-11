@@ -1068,7 +1068,7 @@ pub fn builtin_function_ty(name: &str) -> Option<Ty> {
     };
     match name {
         // Equality / comparison predicates: (T, T) -> Bool
-        // Formal names mirror MetaModelicaBuiltin.mo exactly — they are used to
+        // Formal names are the builtins' own — they are used to
         // match named-arg partial applications (`function intLt(i2=...)`), so a
         // mismatch silently drops the binding and emits a `todo!()`.
         "valueEq" | "referenceEq" => Some(f(
@@ -1105,7 +1105,7 @@ pub fn builtin_function_ty(name: &str) -> Option<Ty> {
             vec!["T".to_owned()],
         )),
         // `listHead`/`listFirst` (`list<T> -> T`) and `listRest`/`listTail`
-        // (`list<T> -> list<T>`). Declared in MetaModelicaBuiltin.mo. These
+        // (`list<T> -> list<T>`) are MetaModelica builtins. These
         // names also occur as ordinary local variables (e.g. `List.mo`'s
         // `case listHead :: listRest`), but the bare-CREF promotion that
         // consults this registry is gated on the name *not* being a local
@@ -1134,7 +1134,7 @@ pub fn builtin_function_ty(name: &str) -> Option<Ty> {
         // `arrayGet(array<A>, Integer) -> A`. Needed so a partial application
         // `function arrayGet(arr = ...)` (common as a `List.map` mapper, e.g.
         // HpcOmMemory) resolves its signature and lowers to a real closure
-        // rather than a `todo!()`. Formal names mirror MetaModelicaBuiltin.mo.
+        // rather than a `todo!()`. Formal names are the builtin's own.
         "arrayGet" => Some(f(
             vec![inp("arr", Ty::Array(Box::new(tv("A")))), inp("index", Ty::I32)],
             tv("A"),
@@ -1183,8 +1183,8 @@ pub fn builtin_function_ty(name: &str) -> Option<Ty> {
         "boolString" => Some(f(vec![inp("b", Ty::Bool)], Ty::Str, vec![])),
         "anyString" => Some(f(vec![inp("a", tv("T"))], Ty::Str, vec!["T".to_owned()])),
         "stringAppend" => Some(f(vec![inp("s1", Ty::Str), inp("s2", Ty::Str)], Ty::Str, vec![])),
-        // `stringDelimitList(list<String>, String) -> String`. Declared in
-        // MetaModelicaBuiltin.mo. Listing it here pins the result type so
+        // `stringDelimitList(list<String>, String) -> String`, a MetaModelica
+        // builtin. Listing it here pins the result type so
         // that adjacent `+` chains in user code are typed as Ty::Str and
         // routed to the ArcStr concat path rather than the numeric `+`.
         "stringDelimitList" => Some(f(
@@ -1193,7 +1193,7 @@ pub fn builtin_function_ty(name: &str) -> Option<Ty> {
             vec![],
         )),
         "stringAppendList" => Some(f(vec![inp("strs", Ty::List(Box::new(Ty::Str)))], Ty::Str, vec![])),
-        // `getInstanceName()` — MetaModelicaBuiltin.mo. Lowered to a literal at
+        // `getInstanceName()`. Lowered to a literal at
         // each call site by `emit_builtin_call` using the enclosing function's
         // qualified name (`GenCtx::current_fn_qname`). Listed here so the
         // result type is known for surrounding expression typing (e.g. it
@@ -1306,7 +1306,7 @@ fn call_ty(func: &str, args: &[TypedExp], top_level: &BTreeMap<String, NameNode<
         "atan2" if args.len() == 2 => Ty::F64,
         // `integer(Real)` truncates toward -inf, yielding an Integer.
         "integer" if args.len() == 1 => Ty::I32,
-        // `sign(v)` is `input Real v; output Integer` (ModelicaBuiltin.mo).
+        // `sign(v)` is `input Real v; output Integer` (NFModelicaBuiltin.mo).
         "sign" if args.len() == 1 => Ty::I32,
         // Scalar 2-arg `max(a, b)` / `min(a, b)` (emitted as `std::cmp::max`/
         // `min`) return the common type of their operands. Inferring this lets a
@@ -1371,7 +1371,7 @@ fn call_ty(func: &str, args: &[TypedExp], top_level: &BTreeMap<String, NameNode<
             _ => Ty::Unknown,
         },
         // MetaModelica builtin: `stringListStringChar(s)` → `List<String>` of one-char strings.
-        // Declared in MetaModelicaBuiltin.mo (`output List<String> chars`); the metamodelica
+        // It outputs `list<String>`; the metamodelica
         // runtime crate exposes it returning `List<ArcStr>` to match the list convention.
         "stringListStringChar" => Ty::List(Box::new(Ty::Str)),
         // `listStringCharString` / `stringCharListString` invert that — list of one-char strings → String.

@@ -8,6 +8,7 @@ fmi3_array_nonscalarized.mos \
 fmi3_arrays.mos \
 fmi3_arrays_scalarized.mos \
 fmi3_import_me.mos \
+fmi3_import_initial_event.mos \
 fmi3_import_exitinit_assert.mos \
 fmi3_import_boolean.mos \
 fmi3_import_discrete_inputs.mos \
@@ -50,7 +51,8 @@ fmi3_types.mos \
 fmi3_wasm_daemode_me.mos \
 fmi3_wasm_discrete_output_init.mos \
 fmi3_wasm_native_record.mos \
-fmi3_wasm_output_record.mos
+fmi3_wasm_output_record.mos \
+fmi3_wasm_record_struct.mos
 
 # Dependency files that are not .mo .mos or Makefile
 # Add them here or they will be cleaned.

@@ -1,13 +1,11 @@
 TEST = ../../../rtest -v
 
 TESTFILES = \
-fmi1_cs_import_parameters.mos \
-fmi1_cs_import_setters.mos \
+fmi1_unsupported.mos \
 
 # test that currently fail. Move up when fixed. 
 # Run make testfailing
 FAILINGTESTFILES= \
-ExternalFMUs.mos \
 
 # Dependency files that are not .mo .mos or Makefile
 # Add them here or they will be cleaned.

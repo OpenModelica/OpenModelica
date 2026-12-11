@@ -1,6 +1,3 @@
-[submodule "OMOptim"]
-	path = OMOptim
-	url = ../OMOptim.git
 [submodule "OMSimulator"]
 	path = OMSimulator
 	url = ../OMSimulator.git
@@ -10,9 +7,6 @@
 [submodule "OMSens_Qt"]
 	path = OMSens_Qt
 	url = ../OMSens_Qt.git
-[submodule "OMCompiler/Compiler/boot/bomc"]
-	path = OMCompiler/Compiler/boot/bomc
-	url = ../OMBootstrapping.git
 [submodule "OMCompiler/Examples/ModelicaTutorial"]
 	path = OMCompiler/Examples/ModelicaTutorial
 	url = ../ModelicaTutorial.git

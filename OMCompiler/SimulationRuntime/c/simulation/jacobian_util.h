@@ -55,8 +55,10 @@ void freeSparsePattern(SPARSE_PATTERN *spp);
 void debugPrintSparsePattern(const SPARSE_PATTERN* sp);
 void computeColumnColoring(SPARSE_PATTERN* sp, unsigned int nRows, unsigned int nCols);
 void sortSparseColumns(SPARSE_PATTERN* sp, unsigned int nCols);
-FILE * openSparsePatternFile(DATA* data, threadData_t *threadData, const char* filename);
-void readSparsePatternColor(threadData_t* threadData, FILE * pFile, unsigned int* colorCols, unsigned int color, unsigned int length, unsigned int maxIndex);
+SPARSE_PATTERN* omc_jacobian_sparsity(DATA* data, threadData_t *threadData, const char* name);
+NONLINEAR_PATTERN* allocNonlinearPattern(unsigned int numberOfVars, unsigned int numberOfEqns,
+                                         unsigned int numberOfNonlinear);
+NONLINEAR_PATTERN* copyNonlinearPattern(const NONLINEAR_PATTERN *p);
 JACOBIAN_METHOD getRequestedJacobianMethod(threadData_t* threadData);
 JACOBIAN_METHOD checkJacobianMethod(threadData_t* threadData, JACOBIAN* jacobian, JACOBIAN_METHOD jacobianMethod);
 JACOBIAN_METHOD setJacobianMethod(threadData_t* threadData, JACOBIAN* jacobian);

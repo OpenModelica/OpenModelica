@@ -86,7 +86,6 @@ import CodegenUtil.*;
 import CodegenCpp.*; //unqualified import, no need the CodegenC is optional when calling a template; or mandatory when the same named template exists in this package (name hiding)
 import CodegenCppCommon.*;
 import CodegenFMUModelDescription;
-import CodegenCppInit;
 import CodegenFMUCommon;
 import CodegenFMU2;
 
@@ -98,16 +97,8 @@ match simCode
 case SIMCODE(modelInfo=modelInfo as MODELINFO(__)) then
   let guid = getUUIDStr()
   let target  = simulationCodeTarget()
-  let stateDerVectorName = "__zDot"
   let &extraFuncs = buffer "" /*BUFD*/
   let &extraFuncsDecl = buffer "" /*BUFD*/
-  let &complexStartExpressions = buffer ""
-
-  let numRealVars = numRealvars(modelInfo)
-  let numIntVars = numIntvars(modelInfo)
-  let numBoolVars = numBoolvars(modelInfo)
-  let numStringVars = numStringvars(modelInfo)
-
   let extraAnnotations = Flags.getConfigString(FMI_EXTRA_ANNOTATIONS)
 
   let _ = FlagsUtil.set(Flags.HARDCODED_START_VALUES, true)
@@ -115,8 +106,7 @@ case SIMCODE(modelInfo=modelInfo as MODELINFO(__)) then
   let()= textFile(fmuWriteOutputHeaderFile(simCode , &extraFuncs , &extraFuncsDecl, ""),'OMCpp<%fileNamePrefix%>WriteOutput.h')
   let()= textFile(fmuModelHeaderFile(simCode, extraFuncs, extraFuncsDecl, "",guid, FMUVersion), 'OMCpp<%fileNamePrefix%>FMU.h')
   let()= textFile(fmuModelCppFile(simCode, extraFuncs, extraFuncsDecl, "",guid, FMUVersion), 'OMCpp<%fileNamePrefix%>FMU.cpp')
-  let()= textFile((if isFMIVersion10(FMUVersion) then CodegenCppInit.modelInitXMLFile(simCode, numRealVars, numIntVars, numBoolVars, numStringVars, FMUVersion, FMUType, guid, true, "cpp-runtime", complexStartExpressions, stateDerVectorName) else
-                   CodegenFMUModelDescription.fmuModelDescriptionFile(simCode, guid, FMUVersion, FMUType, sourceFiles)), 'modelDescription.xml')
+  let()= textFile(CodegenFMUModelDescription.fmuModelDescriptionFile(simCode, guid, FMUVersion, FMUType, sourceFiles), 'modelDescription.xml')
   let()= textFile(CodegenFMUCommon.fmudeffile(simCode, FMUVersion), '<%fileNamePrefix%>.def')
   let()= textFile(fmuMakefile(target, simCode, extraFuncs, extraFuncsDecl, "", FMUVersion, "", "", "", "", extraAnnotations), '<%fileNamePrefix%>_FMU.makefile')
   let()= textFile(fmuCalcHelperMainfile(simCode), 'OMCpp<%fileNamePrefix%>CalcHelperMain.cpp')
@@ -265,9 +255,7 @@ case SIMCODE(modelInfo=MODELINFO(vars=SIMVARS(inputVars=inputVars, algVars=algVa
   <%ModelDefineData(modelInfo)%>
   #define NUMBER_OF_EVENT_INDICATORS <%CodegenFMUCommon.getNumberOfEventIndicators(simCode)%>
 
-  <%if isFMIVersion10(FMUVersion) then
-    '#include <FMU/FMUWrapper.h>'
-  else if isFMIVersion30(FMUVersion) then
+  <%if isFMIVersion30(FMUVersion) then
     '#include "FMU3/FMU3Wrapper.cpp"'
   else
     '#include "FMU2/FMU2Wrapper.cpp"'%>
@@ -276,8 +264,6 @@ case SIMCODE(modelInfo=MODELINFO(vars=SIMVARS(inputVars=inputVars, algVars=algVa
     // provided by FMU3Interface.cpp using the per-base-type value-reference
     // offsets defined here (see SimCodeCodegenUtil.getFMI3TypeOffset).
     (fmi3CppOffsetDefines(simCode) + "\n  #include \"FMU3/FMU3Interface.cpp\"")
-  else if isFMIVersion10(FMUVersion) then
-    '#include <FMU/FMULibInterface.h>'
   else
     '#include "FMU2/FMU2Interface.cpp"'%>
 
@@ -413,22 +399,6 @@ case MODELINFO(varInfo=VARINFO(__), vars=SIMVARS(stateVars = listStates)) then
   >>
 end ModelDefineData;
 
-template DefineVariables(SimVar simVar, Boolean useFlatArrayNotation)
- "Generates code for defining variables in c file for FMU target. "
-::=
-match simVar
-  case SIMVAR(__) then
-  let description = if comment then '// "<%comment%>"'
-  if stringEq(CodegenUtil.crefStr(name),"$dummy") then
-  <<>>
-  else if stringEq(CodegenUtil.crefStr(name),"der($dummy)") then
-  <<>>
-  else
-  <<
-  #define <%cref(name,useFlatArrayNotation)%>_ <%System.tmpTick()%> <%description%>
-  >>
-end DefineVariables;
-
 template defineExternalFunction(SimCodeFunction.Function fn)
  "Generates external function definitions."
 ::=
@@ -440,56 +410,6 @@ template defineExternalFunction(SimCodeFunction.Function fn)
       >>
 end defineExternalFunction;
 
-
-template setDefaultStartValues(ModelInfo modelInfo)
- "Generates code in c file for function setStartValues() which will set start values for all variables."
-::=
-match modelInfo
-case MODELINFO(varInfo=VARINFO(numStateVars=numStateVars, numAlgVars= numAlgVars),vars=SIMVARS(__)) then
-  <<
-  // Set values for all variables that define a start value
-  void setDefaultStartValues(ModelInstance *comp) {
-  /*
-  <%vars.stateVars |> var => initValsDefault(var,"realVars",0) ;separator="\n"%>
-  <%vars.derivativeVars |> var => initValsDefault(var,"realVars",numStateVars) ;separator="\n"%>
-  <%vars.algVars |> var => initValsDefault(var,"realVars",intMul(2,numStateVars)) ;separator="\n"%>
-  <%vars.discreteAlgVars |> var => initValsDefault(var, "realVars", intAdd(intMul(2,numStateVars), numAlgVars)) ;separator="\n"%>
-  <%vars.intAlgVars |> var => initValsDefault(var,"integerVars",0) ;separator="\n"%>
-  <%vars.boolAlgVars |> var => initValsDefault(var,"booleanVars",0) ;separator="\n"%>
-  <%vars.stringAlgVars |> var => initValsDefault(var,"stringVars",0) ;separator="\n"%>
-  <%vars.paramVars |> var => initParamsDefault(var,"realParameter") ;separator="\n"%>
-  <%vars.intParamVars |> var => initParamsDefault(var,"integerParameter") ;separator="\n"%>
-  <%vars.boolParamVars |> var => initParamsDefault(var,"booleanParameter") ;separator="\n"%>
-  <%vars.stringParamVars |> var => initParamsDefault(var,"stringParameter") ;separator="\n"%>
-  */
-  }
-  >>
-end setDefaultStartValues;
-
-template setStartValues(ModelInfo modelInfo)
- "Generates code in c file for function setStartValues() which will set start values for all variables."
-::=
-match modelInfo
-case MODELINFO(varInfo=VARINFO(numStateVars=numStateVars, numAlgVars= numAlgVars),vars=SIMVARS(__)) then
-  <<
-  // Set values for all variables that define a start value
-  void setStartValues(ModelInstance *comp) {
-  /*
-  <%vars.stateVars |> var => initVals(var,"realVars",0) ;separator="\n"%>
-  <%vars.derivativeVars |> var => initVals(var,"realVars",numStateVars) ;separator="\n"%>
-  <%vars.algVars |> var => initVals(var,"realVars",intMul(2,numStateVars)) ;separator="\n"%>
-  <%vars.discreteAlgVars |> var => initVals(var, "realVars", intAdd(intMul(2,numStateVars), numAlgVars)) ;separator="\n"%>
-  <%vars.intAlgVars |> var => initVals(var,"integerVars",0) ;separator="\n"%>
-  <%vars.boolAlgVars |> var => initVals(var,"booleanVars",0) ;separator="\n"%>
-  <%vars.stringAlgVars |> var => initVals(var,"stringVars",0) ;separator="\n"%>
-  <%vars.paramVars |> var => initParams(var,"realParameter") ;separator="\n"%>
-  <%vars.intParamVars |> var => initParams(var,"integerParameter") ;separator="\n"%>
-  <%vars.boolParamVars |> var => initParams(var,"booleanParameter") ;separator="\n"%>
-  <%vars.stringParamVars |> var => initParams(var,"stringParameter") ;separator="\n"%>
-  */
-  }
-  >>
-end setStartValues;
 
 template initVals(SimVar var, String arrayName, Integer offset) ::=
   match var
@@ -504,90 +424,6 @@ template initVals(SimVar var, String arrayName, Integer offset) ::=
       <%str%> =  comp->fmuData->localData[0]-><%arrayName%>[<%intAdd(index,offset)%>];
     >>
 end initVals;
-
-template initParams(SimVar var, String arrayName) ::=
-  match var
-    case SIMVAR(__) then
-    let str = 'comp->fmuData->modelData.<%arrayName%>Data[<%index%>].attribute.start'
-      '<%str%> = comp->fmuData->simulationInfo.<%arrayName%>[<%index%>];'
-end initParams;
-
-
-template initValsDefault(SimVar var, String arrayName, Integer offset) ::=
-  match var
-    case SIMVAR(index=index, type_=type_) then
-    let str = 'comp->fmuData->modelData.<%arrayName%>Data[<%intAdd(index,offset)%>].attribute.start'
-    match initialValue
-      case SOME(v) then
-      '<%str%> = <%initVal(v)%>;'
-      case NONE() then
-        match type_
-          case T_INTEGER(__)
-          case T_REAL(__)
-          case T_ENUMERATION(__)
-          case T_BOOL(__) then '<%str%> = 0;'
-          case T_STRING(__) then '<%str%> = "";'
-          else 'UNKOWN_TYPE'
-end initValsDefault;
-
-template initParamsDefault(SimVar var, String arrayName) ::=
-  match var
-    case SIMVAR(__) then
-    let str = 'comp->fmuData->modelData.<%arrayName%>Data[<%index%>].attribute.start'
-    match initialValue
-      case SOME(v) then
-      '<%str%> = <%initVal(v)%>;'
-end initParamsDefault;
-
-template initVal(Exp initialValue)
-::=
-  match initialValue
-  case ICONST(__) then integer
-  case RCONST(__) then real
-  case SCONST(__) then '"<%Util.escapeModelicaStringToXmlString(string)%>"'
-  case BCONST(__) then if bool then "1" else "0"
-  case ENUM_LITERAL(__) then '<%index%>/*ENUM:<%CodegenUtil.dotPath(name)%>*/'
-  else "*ERROR* initial value of unknown type"
-end initVal;
-
-
-template setExternalFunction(ModelInfo modelInfo)
- "Generates setString function for c file."
-::=
-match modelInfo
-case MODELINFO(vars=SIMVARS(__)) then
-  let externalFuncs = setExternalFunctionsSwitch(functions)
-  <<
-  fmiStatus setExternalFunction(ModelInstance* c, const fmiValueReference vr, const void* value){
-    switch (vr) {
-    /*
-        <%externalFuncs%>
-    */
-        default:
-            return fmiError;
-    }
-    return fmiOK;
-  }
-
-  >>
-end setExternalFunction;
-
-template setExternalFunctionsSwitch(list<SimCodeFunction.Function> functions)
- "Generates external function definitions."
-::=
-  (functions |> fn => setExternalFunctionSwitch(fn) ; separator="\n")
-end setExternalFunctionsSwitch;
-
-template setExternalFunctionSwitch(SimCodeFunction.Function fn)
- "Generates external function definitions."
-::=
-  match fn
-    case EXTERNAL_FUNCTION(dynamicLoad=true) then
-      let fname = CodegenUtil.extFunctionName(extName, language)
-      <<
-      case $P<%fname%> : ptr_<%fname%>=(ptrT_<%fname%>)value; break;
-      >>
-end setExternalFunctionSwitch;
 
 template accessFunctions(SimCode simCode, String direction, String modelShortName, ModelInfo modelInfo)
  "Generates getters or setters for Real, Integer, Boolean, and String."
@@ -750,7 +586,7 @@ template fmuMakefile(String target, SimCode simCode, Text& extraFuncs, Text& ext
                      String additionalLinkerFlags_MSVC, String additionalCFlags_GCC, String additionalCFlags_MSVC, String extraAnnotations)
  "Generates the contents of the makefile for the simulation case. Copy libexpat & correct linux fmu"
 ::=
-match getGeneralTarget(target)
+match target
 case "msvc" then
 match simCode
 case SIMCODE(modelInfo=MODELINFO(__), makefileParams=MAKEFILE_PARAMS(__), simulationSettingsOpt = sopt) then
@@ -765,12 +601,12 @@ case SIMCODE(modelInfo=MODELINFO(__), makefileParams=MAKEFILE_PARAMS(__), simula
   # FMU packaging requires PATH to <%makefileParams.omhome%>/mingw/bin
   OMHOME=<%if boolOr(stringEq(makefileParams.platform, "win32"),stringEq(makefileParams.platform, "win64")) then '$(OPENMODELICAHOME)' else makefileParams.omhome%>
    <% /* Don't use $(OMHOME) with include. NMAKE fails to evaluate it. */ %>
-  include <%makefileParams.omhome%>/include/omc/cpp/ModelicaConfig_msvc.inc
-  include <%makefileParams.omhome%>/include/omc/cpp/ModelicaLibraryConfig_msvc.inc
+  include <%makefileParams.omhome%>/include/<%Config.targetTriple()%>/omc/cpp/ModelicaConfig_msvc.inc
+  include <%makefileParams.omhome%>/include/<%Config.targetTriple()%>/omc/cpp/ModelicaLibraryConfig_msvc.inc
   # Simulations use /Od by default
   SIM_OR_DYNLOAD_OPT_LEVEL=
   MODELICAUSERCFLAGS=
-  CXX=cl
+  CXX=<%makefileParams.cxxcompiler%>
   EXEEXT=.exe
   DLLEXT=.dll
 
@@ -782,7 +618,7 @@ case SIMCODE(modelInfo=MODELINFO(__), makefileParams=MAKEFILE_PARAMS(__), simula
   # /DNOMINMAX - Define NOMINMAX (does what it says)
   # /TP - Use C++ Compiler
 
-  CFLAGS=$(SYSTEM_CFLAGS) /w /I"<%makefileParams.omhome%>/include/omc/cpp/" /I"$(SUITESPARSE_INCLUDE)" /I. /TP /DNOMINMAX /DNO_INTERACTIVE_DEPENDENCY /DFMU_BUILD /DRUNTIME_STATIC_LINKING
+  CFLAGS=$(SYSTEM_CFLAGS) /w /I"<%makefileParams.omhome%>/include/<%Config.targetTriple()%>/omc/cpp/" /I"<%makefileParams.omhome%>/include/omc/cpp/" /I"<%makefileParams.omhome%>/include/<%Config.targetTriple()%>/omc/suitesparse" /I"$(SUITESPARSE_INCLUDE)" /I. /TP /DNOMINMAX /DNO_INTERACTIVE_DEPENDENCY /DFMU_BUILD /DRUNTIME_STATIC_LINKING
 
 
   # /MD - link with MSVCRT.LIB
@@ -792,7 +628,7 @@ case SIMCODE(modelInfo=MODELINFO(__), makefileParams=MAKEFILE_PARAMS(__), simula
   MODELICA_UTILITIES_LIB=OMCppModelicaUtilities_static.lib
   EXTRA_LIBS=<%dirExtra%> <%libsExtra%>
 
-  LDFLAGS=/link /DLL /NOENTRY /LIBPATH:"<%makefileParams.omhome%>/lib/<%Config.targetTriple()%>/omc/cpp" /LIBPATH:"<%makefileParams.omhome%>/bin" OMCppSystem_static.lib OMCppMath_static.lib OMCppExtensionUtilities_static.lib OMCppFMU_static.lib $(OMCPP_SOLVER_LIBS) $(EXTRA_LIBS) $(MODELICA_UTILITIES_LIB)
+  LDFLAGS=/link /DLL /NOENTRY /LIBPATH:"<%makefileParams.omhome%>/lib/<%Config.targetTriple()%>/omc/cpp" /LIBPATH:"<%makefileParams.omhome%>/bin" OMCppSystem_static.lib OMCppMath_static.lib OMCppExtensionUtilities_static.lib $(OMCPP_SOLVER_LIBS) $(EXTRA_LIBS) $(MODELICA_UTILITIES_LIB)
 
   PLATFORM="<%makefileParams.platform%>"
 
@@ -808,15 +644,14 @@ case SIMCODE(modelInfo=MODELINFO(__), makefileParams=MAKEFILE_PARAMS(__), simula
   <%\t%>$(CXX) /Fe$(MODELICA_SYSTEM_LIB)$(DLLEXT) $(CALCHELPERMAINFILE) $(CFLAGS) $(LDFLAGS)
   >>
 end match
-case "gcc" then
+case "clang" then
 match simCode
 case SIMCODE(modelInfo=MODELINFO(__), makefileParams=MAKEFILE_PARAMS(__), simulationSettingsOpt = sopt) then
   let dirExtra = if modelInfo.directory then '-L"<%modelInfo.directory%>"' //else ""
   let libsExtra = (makefileParams.libs |> lib => lib ;separator=" ")
   let extraCflags = match sopt case SOME(s as SIMULATION_SETTINGS(__)) then ""
-  // Note: FMI 1.0 did not distinguish modelIdentifier from fileNamePrefix
   // FMI 3.0 uses the "{arch}-{os}" platform tuple for the binaries folder
-  // (e.g. x86_64-linux), unlike FMI 1.0/2.0 which use "{os}{bitness}" (linux64).
+  // (e.g. x86_64-linux), unlike FMI 2.0 which uses "{os}{bitness}" (linux64).
   let platformstr = if isFMIVersion30(FMUVersion) then
       (match makefileParams.platform
          case "i386-pc-linux" case "linux32" case "i686-linux" then 'i686-linux'
@@ -854,8 +689,8 @@ case SIMCODE(modelInfo=MODELINFO(__), makefileParams=MAKEFILE_PARAMS(__), simula
 
   OMHOME:=<%if boolOr(stringEq(makefileParams.platform, "win32"),stringEq(makefileParams.platform, "win64")) then '$(OPENMODELICAHOME)' else makefileParams.omhome%>
   OMHOME_ESCAPED:=$(call escape_path,$(OMHOME))
-  include $(OMHOME_ESCAPED)/include/omc/cpp/ModelicaConfig_gcc.inc
-  include $(OMHOME_ESCAPED)/include/omc/cpp/ModelicaLibraryConfig_gcc.inc
+  include $(OMHOME_ESCAPED)/include/<%Config.targetTriple()%>/omc/cpp/ModelicaConfig_gcc.inc
+  include $(OMHOME_ESCAPED)/include/<%Config.targetTriple()%>/omc/cpp/ModelicaLibraryConfig_gcc.inc
 
   # simulations use -O0 by default; can be changed to e.g. -O2 or -Ofast
   SIM_OPT_LEVEL=-O0
@@ -882,7 +717,7 @@ case SIMCODE(modelInfo=MODELINFO(__), makefileParams=MAKEFILE_PARAMS(__), simula
 
   CFLAGS_BASED_ON_INIT_FILE=<%extraCflags%>
   FMU_CFLAGS=$(subst -DUSE_THREAD,,$(subst -O0,$(SIM_OPT_LEVEL),$(SYSTEM_CFLAGS))) $(ABI_CFLAG)
-  CFLAGS=$(CFLAGS_BASED_ON_INIT_FILE) -Winvalid-pch $(FMU_CFLAGS) -DFMU_BUILD -DRUNTIME_STATIC_LINKING -I"$(OMHOME)/include/omc/cpp" -I"$(SUNDIALS_INCLUDE)" <%makefileParams.includes ; separator=" "%> <%additionalCFlags_GCC%>
+  CFLAGS=$(CFLAGS_BASED_ON_INIT_FILE) -Winvalid-pch $(FMU_CFLAGS) -DFMU_BUILD -DRUNTIME_STATIC_LINKING -I"$(OMHOME)/include/<%Config.targetTriple()%>/omc/cpp" -I"$(OMHOME)/include/omc/cpp" -I"$(OMHOME)/include/<%Config.targetTriple()%>/omc/sundials" -I"$(SUNDIALS_INCLUDE)" <%makefileParams.includes ; separator=" "%> <%additionalCFlags_GCC%>
 
   ifeq ($(USE_LOGGER),ON)
     $(eval CFLAGS=$(CFLAGS) -DUSE_LOGGER)
@@ -906,7 +741,7 @@ case SIMCODE(modelInfo=MODELINFO(__), makefileParams=MAKEFILE_PARAMS(__), simula
 
   BINARIES=<%fileNamePrefix%>$(DLLEXT)
 
-  OMCPP_LIBS=-lOMCppSystem_static -lOMCppMath_static -lOMCppFMU_static $(OMCPP_SOLVER_LIBS) -lOMCppExtensionUtilities_static
+  OMCPP_LIBS=-lOMCppSystem_static -lOMCppMath_static $(OMCPP_SOLVER_LIBS) -lOMCppExtensionUtilities_static
   MODELICA_UTILITIES_LIB=-lOMCppModelicaUtilities_static
   EXTRA_LIBS=<%dirExtra%> <%libsExtra%>
   LIBS=$(EXTRA_LIBS) $(OMCPP_LIBS) $(MODELICA_UTILITIES_LIB) $(BASE_LIB)

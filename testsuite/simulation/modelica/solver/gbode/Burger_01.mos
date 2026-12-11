@@ -20,7 +20,7 @@ setCommandLineOptions("--generateDynamicJacobian=symbolic"); getErrorString();
 buildModel(burgerEq); getErrorString();
 
 // Create reference results
-simulate(burgerEq, simflags="-s=dassl -r burgerEq_ref.mat", resimulateExecutable="burgerEq");
+simulate(burgerEq, simflags="-s=ida -r burgerEq_ref.mat", resimulateExecutable="burgerEq");
 
 // Simulate with ESDIRK3 and KINSOL+KLU
 simulate(burgerEq, simflags="-s=gbode -gbm=esdirk3 -gbnls=kinsol -tolerance=1e-6", resimulateExecutable="burgerEq");
@@ -79,11 +79,11 @@ getErrorString();
 // ""
 // true
 // ""
-// {"burgerEq", "burgerEq_init.xml"}
+// {"burgerEq", "burgerEq_init.bin"}
 // ""
 // record SimulationResult
 //     resultFile = "burgerEq_ref.mat",
-//     simulationOptions = "startTime = 0.0, stopTime = 1.0, numberOfIntervals = 500, tolerance = 1e-6, method = 'auto', fileNamePrefix = 'burgerEq', options = '', outputFormat = 'mat', variableFilter = '.*', cflags = '', simflags = '-s=dassl -r burgerEq_ref.mat'",
+//     simulationOptions = "startTime = 0.0, stopTime = 1.0, numberOfIntervals = 500, tolerance = 1e-6, method = 'auto', fileNamePrefix = 'burgerEq', options = '', outputFormat = 'mat', variableFilter = '.*', cflags = '', simflags = '-s=ida -r burgerEq_ref.mat'",
 //     messages = "LOG_SUCCESS       | info    | The initialization finished successfully without homotopy method.
 // LOG_SUCCESS       | info    | The simulation finished successfully.
 // "

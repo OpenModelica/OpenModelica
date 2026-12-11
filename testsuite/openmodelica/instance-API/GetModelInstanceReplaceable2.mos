@@ -1,7 +1,6 @@
 // name: GetModelInstanceReplaceable2
 // keywords:
 // status: correct
-// cflags: -d=newInst
 //
 //
 

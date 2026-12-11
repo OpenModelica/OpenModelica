@@ -158,12 +158,20 @@ pub(super) fn build_sim_model(
     let resizable = has_symbolic_dims(&mi.vars)
         && !openmodelica_util::Flags::getConfigBool(openmodelica_util::Flags::SIM_CODE_SCALARIZE.clone())?;
     let size_scope = resizable.then(crate::CodegenWasmJitFunctions::sizes::SizeScope::begin);
+    let _param_sizes = (!resizable).then(|| ParamSizesScope::new(&mi.vars)).transpose()?;
     let mut size_params = if resizable {
         Some(SizeParams::new(&mi.vars)?)
     } else {
         None
     };
     let (scalarized_vars, array_runs, dyn_vars) = scalarize_sim_vars(&mi.vars, size_params.as_mut())?;
+    if let Some(input) = dyn_vars.inputs.first() {
+        record_error(format!(
+            "CodegenWasmJit: the resizable array `{}` is not supported in this variable category",
+            cref_display(&input.sv.name)?
+        ));
+        return Err("CodegenWasmJit: unsupported resizable array");
+    }
     let _array_dims = ArrayDimsScope::new(&array_runs);
     let vars = &scalarized_vars;
     let states: Vec<&SimCodeVar::SimVar> = svs(&vars.stateVars).collect();
@@ -261,6 +269,7 @@ pub(super) fn build_sim_model(
         // `delay(...)` / `spatialDistribution(...)`: the driver has to store their
         // accepted points, which costs an extra evaluation, so it asks first.
         has_history_ops: sim_code.delayedExps.maxDelayedIndex >= 0 || sim_code.spatialInfo.maxIndex >= 0,
+        has_spatial_distribution: lst(&sim_code.spatialInfo.spatialDistributions).next().is_some(),
         // Mirroring the last accepted step's reals costs a copy per step, so only
         // a model with a method-1 linear system to read them asks for it.
         has_old_real: has_method1_linear(sim_code),
@@ -275,7 +284,8 @@ pub(super) fn build_sim_model(
             .try_map(|v| Ok::<_, &str>(SimOff::from(*v)), |v| Ok(SimOff::from(*v)))?,
     };
 
-    let (mut var_map, mut result_vars, editable_params) = build_var_map(vars, &array_runs, &layout, &lz, &dyn_vars)?;
+    let (mut var_map, mut result_vars, editable_params) =
+        build_var_map(vars, &array_runs, &layout, &lz, &dyn_vars, false)?;
     let (prof_plan, prof_info) = prof_plan(sim_code, mi)?;
     var_map.prof = prof_plan;
     // DAE-mode residual/auxiliary variables: their own `SimData` regions, indexed by
@@ -383,10 +393,14 @@ pub(super) fn build_sim_model(
         // What the `Library` annotations did not provide may come from an `Include`
         // carrying the C source, though most carry only the declarations.
         let mp = &sim_code.makefileParams;
-        let sources: Vec<String> = lst(&sim_code.externalFunctionIncludes)
-            .map(|s| s.to_string())
+        let structs = crate::CodegenWasmJitFunctions::external_struct_sources(&sim_code.recordDecls, &ext_imports)?;
+        let sources: Vec<String> = std::iter::once(structs.prelude)
+            .chain(lst(&sim_code.externalFunctionIncludes).map(|s| s.to_string()))
             .chain(std::mem::take(&mut ext_libs.sources))
+            .chain(std::iter::once(structs.wrappers))
+            .filter(|s| !s.is_empty())
             .collect();
+        let record_wrapped = structs.wrapped;
         let dirs: Vec<String> = lst(&mp.includes).map(|s| s.to_string()).collect();
         let prefix = sim_code.fileNamePrefix.to_string();
         if !sources.is_empty() {
@@ -396,7 +410,7 @@ pub(super) fn build_sim_model(
             // implementation, so there the same decision is made off the exports.
             let hook = ext_builtin && include_overrides_builtin(&sources);
             let missing = missing_ext_symbols(&ext_imports, &ext_libs.wasm);
-            if hook || !missing.is_empty() {
+            if hook || !missing.is_empty() || !record_wrapped.is_empty() {
                 let carried = match ext_builtin {
                     true => openmodelica_wasm_jit::dylink::carried_libraries(
                         ext_imports.iter().map(|s| s.name.as_str()),
@@ -427,7 +441,7 @@ pub(super) fn build_sim_model(
                     ext_lib_notes.extend(notes);
                 } else if (hook && !used_prebuilt) || ext_host == ExtHost::Wasm {
                     let missing = missing_ext_symbols(&ext_imports, &ext_libs.wasm);
-                    if (hook && !used_prebuilt) || !missing.is_empty() {
+                    if (hook && !used_prebuilt) || !missing.is_empty() || !record_wrapped.is_empty() {
                         if let Some(l) =
                             compile_include_library(&prefix, &sources, &dirs, &mp.cflags, &missing, &mut ext_lib_notes)?
                         {
@@ -476,6 +490,7 @@ pub(super) fn build_sim_model(
                 cflags: mp.cflags.to_string(),
                 dllext: mp.dllext.to_string(),
                 prefix: prefix.clone(),
+                record_wrapped,
             });
         }
         if !ext_libs.archives.is_empty() && want_native {
@@ -698,13 +713,7 @@ pub(super) fn build_sim_model(
             .map(|c| (generic_call_index(c), c.clone()))
             .collect(),
     );
-    if let Some(divisors) = &sim_code.checkedDivisors {
-        var_map.checked_divisors = Arc::new(
-            lst(&openmodelica_util::UnorderedSet::toList(divisors.clone()))
-                .map(|e| crate::CodegenWasmJitFunctions::dumped_exp(e))
-                .collect::<Result<_>>()?,
-        );
-    }
+    var_map.checked_divisors = checked_divisors(sim_code)?;
 
     // --- Type section: one type per import, per model function, per equation
     // function (all take one i32 `SimData` ptr, no result), then `simulate`
@@ -1805,7 +1814,7 @@ pub(super) fn build_sim_model(
         idx
     };
     // The optimizer's per-real-variable attributes (C reads them out of the
-    // `_init.xml`): constants here, parameter-dependent ones through `attr_targets`.
+    // `_init.bin`): constants here, parameter-dependent ones through `attr_targets`.
     let opt_attrs = match layout.n_opt_attr {
         0 => optimization::AttrDefaults {
             reals: Vec::new(),
@@ -2068,8 +2077,13 @@ pub(super) fn build_sim_model(
         meta: chunk_meta,
     } = pool;
     bodies.extend(chunk_fns);
+    let spatial_history = if layout.has_spatial_distribution {
+        Some(rt_index("rt_spatial_history")?)
+    } else {
+        None
+    };
     for s in &splits {
-        bodies[s.slot] = s.thunk(chunk_base);
+        bodies[s.slot] = s.thunk(chunk_base, spatial_history);
     }
     let parmod_tasks: Option<Vec<u32>> = parmod_fns.map(|_| {
         splits[ode_split]
@@ -2286,7 +2300,7 @@ pub(super) fn build_sim_model(
     }
 
     if let Some(scope) = &size_scope {
-        let jac_a_sym = size_params.as_mut().and_then(|sp| sym_jac_a(sim_code, sp));
+        let jac_a_sym = size_params.as_mut().and_then(|sp| sym_jac_a(sim_code, sp, false));
         let mut params = size_params.take().map(|p| (p.params, p.keys)).unwrap_or_default();
         for (p, key) in params.0.iter_mut().zip(&params.1) {
             p.off = crate::CodegenWasmJitFunctions::sizes::meta_off(
@@ -2842,8 +2856,24 @@ pub(super) fn lin_system_nnz(lsystem: &SimCode::LinearSystem) -> usize {
 
 /// The lowering context every generated `SimData*` function shares: local 0 is the
 /// `SimData` pointer, and every slot comes from the one variable map.
+/// The divisors the model checks once, so a division by one needs no guard.
+pub(super) fn checked_divisors(sim_code: &SimCode::SimCode) -> Result<Arc<HashSet<String>>> {
+    let Some(divisors) = &sim_code.checkedDivisors else {
+        return Ok(Arc::default());
+    };
+    Ok(Arc::new(
+        lst(&openmodelica_util::UnorderedSet::toList(divisors.clone()))
+            .map(|e| crate::CodegenWasmJitFunctions::dumped_exp(e))
+            .collect::<Result<_>>()?,
+    ))
+}
+
 pub(crate) fn sim_ctx(var_map: &SimVarMap) -> SimCtx {
     SimCtx {
+        c_data: None,
+        c_bases: Vec::new(),
+        c_context: Default::default(),
+        c_clock: None,
         data_local: 0,
         vars: SlotMap::new(var_map.vars.clone()),
         starts: var_map.starts.clone(),
@@ -2868,6 +2898,10 @@ pub(crate) fn sim_ctx(var_map: &SimVarMap) -> SimCtx {
         rel_fresh_off: var_map.rel_fresh_off,
         stored_rel_off: var_map.stored_rel_off,
         relations_pre_off: var_map.relations_pre_off,
+        rel_settled_off: var_map.rel_settled_off,
+        rel_outside_off: var_map.rel_outside_off,
+        mark_rel_outside_off: var_map.mark_rel_outside_off,
+        rel_state_tmp: None,
         n_relations: var_map.n_relations,
         mathevents_off: var_map.mathevents_off,
         n_mathevents: var_map.n_mathevents,
@@ -2879,6 +2913,7 @@ pub(crate) fn sim_ctx(var_map: &SimVarMap) -> SimCtx {
         zc_pre_off: var_map.zc_pre_off,
         zc_context: false,
         when_body: false,
+        jacobian: var_map.jacobian,
         clock_fire_off: var_map.clock_fire_off,
         sub_clock_off: None,
         prof: var_map.prof.clone(),

@@ -35,7 +35,7 @@ buildModel(SlowFastDynamics);
 getErrorString();
 
 // Create reference results
-system(realpath(".") + "/SlowFastDynamics -s=dassl -r SlowFastDynamics_ref.mat ", "refSimulation.log");
+system(realpath(".") + "/SlowFastDynamics -s=ida -r SlowFastDynamics_ref.mat ", "refSimulation.log");
 print(readFile("refSimulation.log"));
 
 // Test all RK methods
@@ -71,7 +71,7 @@ end for;
 // {"newton", "kinsol"}
 // true
 // ""
-// {"SlowFastDynamics", "SlowFastDynamics_init.xml"}
+// {"SlowFastDynamics", "SlowFastDynamics_init.bin"}
 // ""
 // 0
 // LOG_SUCCESS       | info    | The initialization finished successfully without homotopy method.

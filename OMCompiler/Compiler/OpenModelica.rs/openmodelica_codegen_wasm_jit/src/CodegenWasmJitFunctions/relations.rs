@@ -23,6 +23,9 @@ pub(super) fn compile_relation(
         Ok(s) => s,
         Err(_) => operand_sigty(e1, e2)?,
     };
+    if sig == SigTy::Str && ctx.c_mode() {
+        return c_runtime::emit_string_relation(ctx, e1, op, e2);
+    }
     if sig == SigTy::Str {
         match op {
             O::EQUAL { .. } => str_binop(ctx, e1, e2, "rt_streq")?,
@@ -55,6 +58,44 @@ pub(super) fn compile_relation(
     if !indexed {
         return compile_relation_fresh(ctx, e1, op, e2);
     }
+    if ctx.sim()?.c_data.is_some() {
+        let time_event = time_event_trigger(e1, op, e2, index, asub).is_some();
+        // `rel.index + (iterator - i)/j` of a relation in a loop.
+        let dyn_index = match asub {
+            // A crossing in a loop has one copy per iteration, with the
+            // iterator replaced by its value.
+            Some((iterator, i, j)) if ctx.sim()?.c_context == c_data::CContext::ZeroCrossings => {
+                let DAE::Exp::ICONST { integer } = &**iterator else {
+                    return Err("CodegenWasmJit: relation in a loop not lowered for the C data layout");
+                };
+                if time_event {
+                    return compile_relation_fresh(ctx, e1, op, e2);
+                }
+                return c_runtime::emit_relation_zc(ctx, e1, op, e2, index + (integer - i) / j, false);
+            }
+            Some((iterator, i, j)) => {
+                let w = compile_exp(ctx, iterator)?;
+                coerce(ctx, w, WTy::I32);
+                ctx.emit(we::Instruction::I32Const(*i));
+                ctx.emit(we::Instruction::I32Sub);
+                ctx.emit(we::Instruction::I32Const(*j));
+                ctx.emit(we::Instruction::I32DivS);
+                ctx.emit(we::Instruction::I32Const(index));
+                ctx.emit(we::Instruction::I32Add);
+                let local = ctx.alloc_temp(WTy::I32);
+                ctx.emit(we::Instruction::LocalSet(local));
+                Some(local)
+            }
+            None => None,
+        };
+        return match ctx.sim()?.c_context {
+            c_data::CContext::Simulation | c_data::CContext::Jacobian => {
+                c_runtime::emit_relation(ctx, e1, op, e2, index, dyn_index, time_event)
+            }
+            c_data::CContext::Other => compile_relation_fresh(ctx, e1, op, e2),
+            c_data::CContext::ZeroCrossings => c_runtime::emit_relation_zc(ctx, e1, op, e2, index, time_event),
+        };
+    }
     compile_relation_indexed(ctx, e1, op, e2, index, asub)
 }
 
@@ -77,13 +118,12 @@ fn compile_relation_indexed(
             O::LESS { .. } | O::LESSEQ { .. } | O::GREATER { .. } | O::GREATEREQ { .. }
         )
         && !time_event;
-    let data = ctx.sim()?.data_local;
     // Region bases: `relations[]` (live), `relationsPre[]` (held) and the held
     // snapshot the hysteresis band's direction reads. Element `k` is at
     // `base + k*4`.
     let relations_off = ctx.sim()?.relations_off;
     let pre_off = ctx.sim()?.relations_pre_off;
-    let dir_off = plain_off(ctx.sim()?.stored_rel_off)?;
+    let dir_off = ctx.sim()?.stored_rel_off;
     let fresh_off = ctx.sim()?.rel_fresh_off;
     // The slot address `data + eff_index*4`. A relation inside a `for`-loop shares
     // one AST node across iterations, so its effective index is
@@ -92,7 +132,7 @@ fn compile_relation_indexed(
     // the iterator does not exist there and it keeps the base `index`, as C does.
     let zc_context = ctx.sim()?.zc_context;
     let slot = ctx.alloc_temp(WTy::I32);
-    ctx.emit(we::Instruction::LocalGet(data));
+    ctx.emit_sim_elem_begin()?;
     ctx.emit(we::Instruction::I32Const(index));
     if let Some((iter, i, j)) = asub.as_ref().filter(|_| !zc_context) {
         let w = compile_exp(ctx, iter)?;
@@ -105,47 +145,46 @@ fn compile_relation_indexed(
     }
     ctx.emit(we::Instruction::I32Const(4));
     ctx.emit(we::Instruction::I32Mul);
-    ctx.emit(we::Instruction::I32Add); // data + eff_index*4
-    ctx.emit(we::Instruction::LocalSet(slot));
+    ctx.emit_sim_elem_end(slot);
     if zc_context {
         // A time event switches it, so the root function never sees it move.
         if time_event {
-            ctx.emit(we::Instruction::LocalGet(slot));
-            ctx.emit(we::Instruction::I32Load(mem_arg(dir_off, 2)));
+            let rel = ctx.emit_sim_elem_base(slot, dir_off)?;
+            ctx.emit(we::Instruction::I32Load(mem_arg(rel, 2)));
         } else if real_ineq {
-            compile_relation_hyst(ctx, e1, op, e2, slot, dir_off)?;
+            compile_relation_hyst(ctx, e1, op, e2, slot, dir_off, true)?;
         } else {
             compile_relation_fresh(ctx, e1, op, e2)?;
         }
         return Ok(WTy::I32);
     }
     // Equation context: held / init-fresh / event-fresh selected on `rel_fresh`.
-    ctx.emit(we::Instruction::LocalGet(data));
-    ctx.emit(we::Instruction::I32Load(sim_mem(fresh_off, 2)?));
+    let rel = ctx.emit_sim_base(fresh_off)?;
+    ctx.emit(we::Instruction::I32Load(mem_arg(rel, 2)));
     ctx.emit(we::Instruction::If(we::BlockType::Result(we::ValType::I32)));
     let v = ctx.alloc_temp(WTy::I32);
     if real_ineq {
         // rel_fresh == 2 (init): exact; else (event): hysteretic.
-        ctx.emit(we::Instruction::LocalGet(data));
-        ctx.emit(we::Instruction::I32Load(sim_mem(fresh_off, 2)?));
+        let rel = ctx.emit_sim_base(fresh_off)?;
+        ctx.emit(we::Instruction::I32Load(mem_arg(rel, 2)));
         ctx.emit(we::Instruction::I32Const(2));
         ctx.emit(we::Instruction::I32Eq);
         ctx.emit(we::Instruction::If(we::BlockType::Result(we::ValType::I32)));
         compile_relation_fresh(ctx, e1, op, e2)?;
         ctx.emit(we::Instruction::Else);
-        compile_relation_hyst(ctx, e1, op, e2, slot, dir_off)?;
+        compile_relation_hyst(ctx, e1, op, e2, slot, dir_off, false)?;
         ctx.emit(we::Instruction::End);
     } else {
         compile_relation_fresh(ctx, e1, op, e2)?;
     }
     ctx.emit(we::Instruction::LocalSet(v));
-    ctx.emit(we::Instruction::LocalGet(slot)); // store relations[eff] = v
+    let rel = ctx.emit_sim_elem_base(slot, relations_off)?; // store relations[eff] = v
     ctx.emit(we::Instruction::LocalGet(v));
-    ctx.emit(we::Instruction::I32Store(sim_mem(relations_off, 2)?));
+    ctx.emit(we::Instruction::I32Store(mem_arg(rel, 2)));
     ctx.emit(we::Instruction::LocalGet(v));
     ctx.emit(we::Instruction::Else);
-    ctx.emit(we::Instruction::LocalGet(slot)); // held: relationsPre[eff]
-    ctx.emit(we::Instruction::I32Load(sim_mem(pre_off, 2)?));
+    let rel = ctx.emit_sim_elem_base(slot, pre_off)?; // held: relationsPre[eff]
+    ctx.emit(we::Instruction::I32Load(mem_arg(rel, 2)));
     ctx.emit(we::Instruction::End);
     Ok(WTy::I32)
 }
@@ -163,11 +202,15 @@ fn compile_relation_hyst(
     op: &DAE::Operator,
     e2: &metamodelica::Ref<DAE::Exp>,
     slot: u32,
-    dir_off: u32,
+    dir_off: SimOff,
+    zc: bool,
 ) -> Result<()> {
     use we::Instruction as I;
-    let data = ctx.sim()?.data_local;
     let zctol_off = ctx.sim()?.zctol_off;
+    let relations_off = ctx.sim()?.relations_off;
+    let settled_off = ctx.sim()?.rel_settled_off;
+    let outside_off = ctx.sim()?.rel_outside_off;
+    let mark_off = ctx.sim()?.mark_rel_outside_off;
 
     let nom = ctx.alloc_temp(WTy::F64);
     emit_relation_nominal(ctx, e1, e2)?;
@@ -191,8 +234,8 @@ fn compile_relation_hyst(
     ctx.emit(I::F64Max);
     ctx.emit(I::LocalGet(nom));
     ctx.emit(I::F64Add);
-    ctx.emit(I::LocalGet(data));
-    ctx.emit(I::F64Load(sim_mem(zctol_off, 3)?));
+    let rel = ctx.emit_sim_base(zctol_off)?;
+    ctx.emit(I::F64Load(mem_arg(rel, 3)));
     ctx.emit(I::F64Mul);
     ctx.emit(I::LocalSet(eps));
 
@@ -204,13 +247,116 @@ fn compile_relation_hyst(
     ctx.emit(I::LocalSet(diff));
 
     // The held snapshot (`slot + dir_off`) chooses which band edge applies.
-    ctx.emit(I::LocalGet(slot));
-    ctx.emit(I::I32Load(mem_arg(dir_off, 2)));
+    let [dir, settled, exact, extra, res] = ctx.rel_state_temps()?;
+    let rel = ctx.emit_sim_elem_base(slot, dir_off)?;
+    ctx.emit(I::I32Load(mem_arg(rel, 2)));
+    ctx.emit(I::LocalSet(dir));
+    let rel = ctx.emit_sim_elem_base(slot, settled_off)?;
+    ctx.emit(I::I32Load(mem_arg(rel, 2)));
+    ctx.emit(I::LocalSet(settled));
+    // settled == dir && a == b: the operator decides, as in C's relationhysteresis(ZC)
+    ctx.emit(I::LocalGet(settled));
+    ctx.emit(I::LocalGet(dir));
+    ctx.emit(I::I32Eq);
+    ctx.emit(I::LocalGet(a));
+    ctx.emit(I::LocalGet(b));
+    ctx.emit(I::F64Eq);
+    ctx.emit(I::I32And);
+    ctx.emit(I::LocalSet(exact));
+
+    if zc {
+        // Only the full evaluation at an accepted point; a root function may
+        // compute the operands differently.
+        let mark = extra;
+        let rel = ctx.emit_sim_base(mark_off)?;
+        ctx.emit(I::I32Load(mem_arg(rel, 2)));
+        ctx.emit(I::LocalSet(mark));
+        ctx.emit(I::LocalGet(mark));
+        ctx.emit(I::LocalGet(exact));
+        ctx.emit(I::I32And);
+        ctx.emit(I::If(we::BlockType::Result(we::ValType::I32)));
+        emit_exact_cmp(ctx, op, a, b)?;
+        ctx.emit(I::Else);
+        emit_band(ctx, op, diff, eps, dir, false)?;
+        ctx.emit(I::End);
+        ctx.emit(I::LocalSet(res));
+        // A marked evaluation records on which side the operands left the band.
+        ctx.emit(I::LocalGet(mark));
+        ctx.emit(I::If(we::BlockType::Empty));
+        emit_band(ctx, op, diff, eps, dir, true)?;
+        ctx.emit(I::LocalGet(dir));
+        ctx.emit(I::I32Eq);
+        ctx.emit(I::If(we::BlockType::Empty));
+        let rel = ctx.emit_sim_elem_base(slot, outside_off)?;
+        ctx.emit(I::LocalGet(dir));
+        ctx.emit(I::I32Store(mem_arg(rel, 2)));
+        ctx.emit(I::End);
+        ctx.emit(I::End);
+        ctx.emit(I::LocalGet(res));
+        return Ok(());
+    }
+
+    ctx.emit(I::LocalGet(settled));
+    ctx.emit(I::I32Const(RELATION_SWITCHED_EXACTLY));
+    ctx.emit(I::I32Eq);
     ctx.emit(I::If(we::BlockType::Result(we::ValType::I32)));
-    emit_hyst_cmp(ctx, op, diff, eps, true)?;
+    // A system re-solved after the switch can land exactly on the threshold again.
+    let current = extra;
+    let rel = ctx.emit_sim_elem_base(slot, relations_off)?;
+    ctx.emit(I::I32Load(mem_arg(rel, 2)));
+    ctx.emit(I::LocalSet(current));
+    emit_band(ctx, op, diff, eps, current, false)?;
     ctx.emit(I::Else);
-    emit_hyst_cmp(ctx, op, diff, eps, false)?;
+    ctx.emit(I::LocalGet(exact));
+    ctx.emit(I::If(we::BlockType::Result(we::ValType::I32)));
+    emit_exact_cmp(ctx, op, a, b)?;
+    ctx.emit(I::LocalSet(res));
+    ctx.emit(I::LocalGet(res));
+    ctx.emit(I::LocalGet(dir));
+    ctx.emit(I::I32Ne);
+    ctx.emit(I::If(we::BlockType::Empty));
+    let rel = ctx.emit_sim_elem_base(slot, settled_off)?;
+    ctx.emit(I::I32Const(RELATION_SWITCHED_EXACTLY));
+    ctx.emit(I::I32Store(mem_arg(rel, 2)));
     ctx.emit(I::End);
+    ctx.emit(I::LocalGet(res));
+    ctx.emit(I::Else);
+    emit_band(ctx, op, diff, eps, dir, false)?;
+    ctx.emit(I::End);
+    ctx.emit(I::End);
+    Ok(())
+}
+
+/// C's `RELATION_SWITCHED_EXACTLY` in `relationsSettled`.
+pub(super) const RELATION_SWITCHED_EXACTLY: i32 = -2;
+
+/// Emit the band comparison with the direction in the i32 local `dir`, or its
+/// negation when `negate`, leaving an i32 boolean.
+fn emit_band(ctx: &mut FnCtx, op: &DAE::Operator, diff: u32, eps: u32, dir: u32, negate: bool) -> Result<()> {
+    use we::Instruction as I;
+    ctx.emit(I::LocalGet(dir));
+    ctx.emit(I::If(we::BlockType::Result(we::ValType::I32)));
+    emit_hyst_cmp(ctx, op, diff, eps, !negate)?;
+    ctx.emit(I::Else);
+    emit_hyst_cmp(ctx, op, diff, eps, negate)?;
+    ctx.emit(I::End);
+    Ok(())
+}
+
+/// Emit `a <op> b` on the f64 locals `a` and `b`, leaving an i32 boolean.
+fn emit_exact_cmp(ctx: &mut FnCtx, op: &DAE::Operator, a: u32, b: u32) -> Result<()> {
+    use DAE::Operator as O;
+    use we::Instruction as I;
+    let cmp = match op {
+        O::LESS { .. } => I::F64Lt,
+        O::LESSEQ { .. } => I::F64Le,
+        O::GREATER { .. } => I::F64Gt,
+        O::GREATEREQ { .. } => I::F64Ge,
+        _ => return Err("CodegenWasmJit: non-inequality in hysteresis path"),
+    };
+    ctx.emit(I::LocalGet(a));
+    ctx.emit(I::LocalGet(b));
+    ctx.emit(cmp);
     Ok(())
 }
 
@@ -316,6 +462,14 @@ pub(crate) fn time_event_relation(
     }
 }
 
+pub(super) fn relation_nominal(e: &metamodelica::Ref<DAE::Exp>) -> metamodelica::Ref<DAE::Exp> {
+    nominal_exp(e)
+}
+
+pub(super) fn relation_is_real(op: &DAE::Operator) -> Result<bool> {
+    Ok(operand_type_of_relation(op)? == WTy::F64)
+}
+
 fn nominal_exp(e: &metamodelica::Ref<DAE::Exp>) -> metamodelica::Ref<DAE::Exp> {
     openmodelica_codegen_util::SimCodeCodegenUtil::getExpNominal(e.clone())
         .unwrap_or_else(|_| metamodelica::Ref::new(DAE::Exp::RCONST { real: 1.0.into() }))
@@ -417,9 +571,15 @@ pub(super) fn compile_call(
         let Absyn::Path::IDENT { name } = path else {
             return Err("CodegenWasmJit: function-pointer calls are only supported through a local variable");
         };
+        if ctx.c_mode() {
+            return c_closures::emit_call(ctx, name, args);
+        }
         return closures::compile_fnptr_call(ctx, name, args);
     }
     let mangled = mangle(path)?;
+    if let Some(functions) = ctx.c_function(&mangled) {
+        return c_runtime::emit_function_call(ctx, &functions[&mangled], args, &attr.ty);
+    }
     if let Some(outs) = compile_flat_call(ctx, &mangled, args)? {
         let results = ctx.by_name[&mangled].sig.results.clone();
         for (vals, r) in outs.iter().zip(&results) {
@@ -464,6 +624,12 @@ pub(super) fn compile_call(
     let name = AbsynUtil::pathLastIdent(&metamodelica::Ref::new(path.clone())).to_string();
     // `print(s)`: write the String to the model's stdout via the host `rt_print`.
     // A void procedure, so it yields no result; the owned handle is released after.
+    if ctx.c_mode() {
+        let argv: Vec<&metamodelica::Ref<DAE::Exp>> = (&**args).into_iter().collect();
+        if let Some(t) = c_arrays::compile_builtin(ctx, &name, &argv)? {
+            return Ok(vec![t]);
+        }
+    }
     if name == "print" {
         let argv: Vec<&metamodelica::Ref<DAE::Exp>> = (&**args).into_iter().collect();
         if argv.len() != 1 {

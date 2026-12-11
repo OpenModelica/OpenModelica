@@ -1,7 +1,6 @@
 // Manually written file.
 //
-// Rust port of `OMCompiler/Compiler/Util/System.mo`'s `external "C"`
-// declarations into `OMCompiler/Compiler/runtime/systemimpl.c`.
+// The `external "C"` functions of `OMCompiler/Compiler/Util/System.mo`.
 //
 // `System` is the umbrella interface for non-MetaModelica runtime
 // services: string utilities, file/directory ops, process spawning,
@@ -13,9 +12,9 @@
 // well-documented `todo!("...")` stubs for the few that genuinely need
 // LAPACK/dlopen/regex/etc. wiring.
 //
-// State that the C runtime keeps in `threadData` (compiler-config
-// strings, "uses cardinality" booleans, tmpTick counters, realtime
-// stopwatches, …) lives in this file as `thread_local!` `RefCell`s.
+// Per-thread state (compiler-config strings, "uses cardinality" booleans,
+// tmpTick counters, realtime stopwatches, …) lives in this file as
+// `thread_local!` `RefCell`s.
 
 #![allow(non_snake_case)]
 
@@ -40,10 +39,8 @@ use crate::Autoconf;
 
 #[derive(Default)]
 struct SysState {
-    // Compiler / linker config strings. The C runtime initialises these from
-    // build-time defines (CC, CFLAGS, …); we accept "" as the unset sentinel
-    // until a caller sets them, mirroring `init` in `systemimpl.c` which
-    // strdup's the autoconf defaults at startup.
+    // Compiler / linker config strings; "" is the unset sentinel until a
+    // caller sets them.
     cc: String,
     cflags: String,
     cxx: String,
@@ -53,15 +50,14 @@ struct SysState {
     // Per-thread cardinality / connector flags consulted by the front end.
     has_expandable: bool,
     has_overconstrained: bool,
-    partial_instantiation: bool,
     has_stream: bool,
     uses_cardinality: bool,
     has_inner_outer: bool,
     has_partial_instances: bool,
 
     // tmpTick / tmpTickIndex counters. Index 0 is the unindexed `tmpTick`.
-    // The C runtime keeps an array `tmp_tick_no[NUM_TICKS]`; we lazily grow
-    // a Vec so callers don't have to declare the maximum index up-front.
+    // Grown lazily so callers don't have to declare the maximum index
+    // up-front.
     ticks: Vec<i32>,
     tick_max: Vec<i32>,
 
@@ -73,18 +69,8 @@ struct SysState {
     // (`clock_time_get` MONOTONIC) share one monotonic source.
     rt: HashMap<i32, RtSlot>,
 
-    // Free-running timer with a stack (start/stop/reset). Mirrors the
-    // `rt_timer_t` global the C runtime uses for `getTimerElapsedTime`.
-    timer_running: Option<u64>,
-    timer_accum: f64,
-    timer_last_interval: f64,
-    timer_stack: i32,
-
-    // Misc settings.
-    classnames_for_simulation: String,
-
-    // Internal RNG state for realRand/intRand. Linear-congruential, matches
-    // the C runtime's `rand()` semantics (process-thread-local).
+    // Internal RNG state for realRand/intRand. Linear-congruential,
+    // per thread.
     rng: u64,
 }
 
@@ -140,15 +126,6 @@ pub fn trimChar(inString1: ArcStr, inString2: ArcStr) -> Result<ArcStr> {
     Ok(ArcStr::from(inString1.trim_matches(c)))
 }
 
-pub fn strcmp(inString1: ArcStr, inString2: ArcStr) -> i32 {
-    use std::cmp::Ordering::*;
-    match inString1.as_str().cmp(inString2.as_str()) {
-        Less => -1,
-        Equal => 0,
-        Greater => 1,
-    }
-}
-
 pub fn strcmp_offset(string1: ArcStr, offset1: i32, length1: i32, string2: ArcStr, offset2: i32, length2: i32) -> i32 {
     let s1 = string1.as_bytes();
     let s2 = string2.as_bytes();
@@ -170,13 +147,6 @@ pub fn stringFind(r#str: ArcStr, searchStr: ArcStr) -> Result<i32> {
         _ => r#str.find(searchStr.as_str()),
     };
     Ok(found.map(|i| i as i32).unwrap_or(-1))
-}
-
-pub fn stringFindString(r#str: ArcStr, searchStr: ArcStr) -> ArcStr {
-    match r#str.find(searchStr.as_str()) {
-        Some(i) => ArcStr::from(&r#str[i..]),
-        None => literal!(""),
-    }
 }
 
 /// POSIX `regex(3)` wrapper, a port of `OpenModelica_regexImpl`
@@ -332,8 +302,7 @@ pub fn strtokIncludingDelimiters(string: ArcStr, token: ArcStr) -> List<ArcStr> 
 }
 
 pub fn splitOnNewline(r#str: ArcStr, includeDelimiter: bool) -> Result<List<ArcStr>> {
-    // Split on '\n' and '\r\n', mirroring `System_splitOnNewline` in
-    // `runtime/System_omc.c`. When `includeDelimiter` is true the newline
+    // Split on '\n' and '\r\n'. When `includeDelimiter` is true the newline
     // delimiters are emitted as their OWN tokens, not re-attached to the
     // preceding line:
     //     splitOnNewline("a\nb\r\nc")        = {a, b, c}
@@ -409,13 +378,13 @@ const X86_CFLAGS_WINDOWS: &str = if cfg!(target_arch = "x86_64") {
 
 const DEFAULT_CFLAGS: &str = if cfg!(windows) {
     const_str::concat!(
-        "-DOM_HAVE_PTHREADS -Wno-parentheses-equality -falign-functions",
+        "-DOM_HAVE_PTHREADS -Wno-parentheses-equality -falign-functions -fwrapv",
         X86_CFLAGS_WINDOWS,
         " ${MODELICAUSERCFLAGS}"
     )
 } else {
     const_str::concat!(
-        "-DOM_HAVE_PTHREADS -fPIC -falign-functions",
+        "-DOM_HAVE_PTHREADS -fPIC -falign-functions -fwrapv",
         X86_CFLAGS,
         " -fno-dollars-in-identifiers -Wno-parentheses-equality ${MODELICAUSERCFLAGS}"
     )
@@ -429,12 +398,17 @@ const DEFAULT_LDFLAGS: &str = if cfg!(windows) {
 pub fn setCCompiler(inString: ArcStr) {
     with(|s| s.cc = inString.to_string());
 }
+fn target_is_msvc() -> bool {
+    crate::Flags::getConfigString(crate::Flags::TARGET.clone()).is_ok_and(|t| t == "msvc")
+}
 pub fn getCCompiler() -> ArcStr {
     let v = with(|s| s.cc.clone());
-    if v.is_empty() {
-        ArcStr::from(DEFAULT_CC)
-    } else {
+    if !v.is_empty() {
         ArcStr::from(v)
+    } else if target_is_msvc() {
+        literal!("cl")
+    } else {
+        ArcStr::from(DEFAULT_CC)
     }
 }
 pub fn setCFlags(inString: ArcStr) {
@@ -453,10 +427,12 @@ pub fn setCXXCompiler(inString: ArcStr) {
 }
 pub fn getCXXCompiler() -> ArcStr {
     let v = with(|s| s.cxx.clone());
-    if v.is_empty() {
-        ArcStr::from(DEFAULT_CXX)
-    } else {
+    if !v.is_empty() {
         ArcStr::from(v)
+    } else if target_is_msvc() {
+        literal!("cl")
+    } else {
+        ArcStr::from(DEFAULT_CXX)
     }
 }
 pub fn getOMPCCompiler() -> ArcStr {
@@ -487,11 +463,7 @@ pub fn getLDFlags() -> ArcStr {
 
 // ───────────────────────────────── dynamic library loading ────────────────────
 
-// The `-d=gen` pipeline compiles a MetaModelica function to C, builds it into a
-// shared object linking the C MetaModelica runtime, loads it and marshals the
-// argument/result `Values`. The loader state lives in `crate::dynload`; the
-// `Values` marshalling (`DynLoad.executeFunction`) lives in
-// `openmodelica_script_util` since it needs the frontend `Values` type.
+// The loader state lives in `crate::dynload`.
 
 pub fn loadLibrary(inLib: ArcStr, relativePath: bool, printDebug: bool) -> Result<i32> {
     crate::dynload::load_library(&inLib, relativePath, printDebug)
@@ -578,8 +550,7 @@ pub fn systemCall(command: ArcStr, outFile: ArcStr) -> i32 {
         cmd
     };
     if !outFile.is_empty() {
-        // C appends on both; unix here has always truncated, so only the new
-        // path follows the C runtime.
+        // Windows appends, unix truncates.
         #[cfg(windows)]
         let opened = fs::OpenOptions::new().append(true).create(true).open(outFile.as_str());
         #[cfg(not(windows))]
@@ -622,26 +593,6 @@ fn c_stream_stdio(fd: u32) -> Option<std::process::Stdio> {
     let h = openmodelica_wasi::stdio::os_handle(fd)?;
     let h = unsafe { std::os::windows::io::BorrowedHandle::borrow_raw(h) };
     h.try_clone_to_owned().ok().map(Into::into)
-}
-
-pub fn popen(command: ArcStr) -> (ArcStr, i32) {
-    // Windows has no popen; the C runtime returns this verbatim with status 1.
-    #[cfg(windows)]
-    {
-        let _ = command;
-        return (literal!("Windows does not have popen"), 1);
-    }
-    #[cfg(not(windows))]
-    {
-        use std::process::Command;
-        match Command::new("/bin/sh").arg("-c").arg(command.as_str()).output() {
-            Ok(o) => {
-                let out = String::from_utf8_lossy(&o.stdout).into_owned();
-                (ArcStr::from(out), o.status.code().unwrap_or(-1))
-            }
-            Err(_) => (literal!(""), -1),
-        }
-    }
 }
 
 /// `numThreads` workers pulling off a shared index, exit codes collected in
@@ -697,9 +648,8 @@ pub fn spawnCall(_path: ArcStr, _str: ArcStr) -> i32 {
 
 // In the in-process embedding (libOpenModelicaCompiler.so, used by OMEdit) the
 // host registers C callbacks omc invokes when an evaluated script runs
-// `plot(...)` / `loadModel(...)`. The C runtime stored them on `threadData`
-// (`SystemImpl__plotCallBack` in runtime/systemimpl.c reads `threadData->plotCB`);
-// here a process-global registry holds them, set through the `omc_set_*_callback`
+// `plot(...)` / `loadModel(...)`. A process-global registry holds them, set
+// through the `omc_set_*_callback`
 // C entry points the OMEdit C++ shim calls before evaluating a command.
 
 /// Matches the C `PlotCallback` (`gc/omc_gc.h`): the host class pointer, an
@@ -842,10 +792,6 @@ pub fn plotCallBack(
     }
 }
 
-pub fn loadModelCallBackDefined() -> bool {
-    LOAD_CB.lock().unwrap().is_some()
-}
-
 pub fn loadModelCallBack(modelName: ArcStr) {
     let reg = match LOAD_CB.lock().unwrap().as_ref() {
         Some(r) => (r.class_ptr, r.cb),
@@ -955,12 +901,11 @@ pub fn subDirectories(inString: ArcStr) -> List<ArcStr> {
 }
 
 fn files_with_ext(dir: &str, ext: &str) -> Vec<ArcStr> {
-    // Mirrors `file_select_mo`/`file_select_moc` in runtime/systemimpl.c:
-    // list `*.<ext>` files but exclude the directory's own `package.<ext>`
+    // List `*.<ext>` files but exclude the directory's own `package.<ext>`
     // — that file names the package itself, not a sub-class, and callers
     // (ClassLoader.getPackageContentNames) treat every returned name as a
-    // class to load. The C version returns directory order (scandir with a
-    // NULL comparator); callers that care sort the combined list themselves.
+    // class to load. Directory order; callers that care sort the combined
+    // list themselves.
     let package_file = format!("package.{ext}");
     let dot_ext = format!(".{ext}");
     openmodelica_wasi::fs::read_dir(dir)
@@ -989,10 +934,6 @@ pub fn regularFileExists(inString: ArcStr) -> bool {
 
 pub fn regularFileReadable(inString: ArcStr) -> bool {
     openmodelica_wasi::fs::is_readable(inString.as_str())
-}
-
-pub fn regularFileWritable(inString: ArcStr) -> bool {
-    openmodelica_wasi::fs::is_writable(inString.as_str())
 }
 
 pub fn removeFile(fileName: ArcStr) -> i32 {
@@ -1098,7 +1039,7 @@ fn remove_directory_wild(path: &str) -> bool {
             continue;
         }
         let full = format!("{basepath}/{name}");
-        // stat (following symlinks) like the C code; ignore per-item errors.
+        // stat (following symlinks); ignore per-item errors.
         let Ok(meta) = fs::metadata(&full) else { continue };
         if meta.is_dir() {
             match sub {
@@ -1128,26 +1069,6 @@ fn remove_directory_item(path: &str) -> bool {
     }
 }
 
-// ───────────────────────────────── classnames-for-simulation cache ────────────
-
-pub fn getClassnamesForSimulation() -> ArcStr {
-    ArcStr::from(with(|s| s.classnames_for_simulation.clone()))
-}
-pub fn setClassnamesForSimulation(inString: ArcStr) {
-    with(|s| s.classnames_for_simulation = inString.to_string());
-}
-
-pub fn getVariableValue(
-    _timeStamp: metamodelica::Real,
-    _timeValues: List<metamodelica::Real>,
-    _varValues: List<metamodelica::Real>,
-) -> Result<metamodelica::Real> {
-    // Linear interpolation of a varValues sample at timeStamp; the C
-    // runtime walks the parallel `timeValues` list looking for the
-    // surrounding samples. Defer until a caller needs it.
-    todo!("System.getVariableValue: time-series interpolation not yet ported")
-}
-
 pub fn getFileModificationTime(fileName: ArcStr) -> Option<metamodelica::Real> {
     // The store keeps no timestamps and reports epoch (0) for present files, so
     // callers get Some for present files and None for missing ones.
@@ -1157,16 +1078,12 @@ pub fn getFileModificationTime(fileName: ArcStr) -> Option<metamodelica::Real> {
         .map(|d| metamodelica::OrderedFloat(d.as_secs_f64()))
 }
 
-pub fn getCurrentTime() -> metamodelica::Real {
-    time()
-}
-
 pub fn getCurrentDateTime() -> (i32, i32, i32, i32, i32, i32) {
-    // Returns (sec, min, hour, mday, mon, year) — the C runtime mirrors
-    // POSIX `struct tm` *without* the `tm_year - 1900` adjustment, so
-    // `year` is the full year (e.g. 2026). chrono isn't a dependency, so
-    // compute by hand from a unix timestamp: this is good enough for the
-    // `getCurrentTimeStr` formatter, which is the only consumer.
+    // Returns (sec, min, hour, mday, mon, year) — POSIX `struct tm`
+    // *without* the `tm_year - 1900` adjustment, so `year` is the full year
+    // (e.g. 2026). chrono isn't a dependency, so compute by hand from a unix
+    // timestamp: this is good enough for the `getCurrentTimeStr` formatter,
+    // which is the only consumer.
     let secs = (openmodelica_wasi::realtime_nanos() / 1_000_000_000) as i64;
     let (year, mon, mday, hour, min, sec) = epoch_to_civil(secs);
     (sec, min, hour, mday, mon, year)
@@ -1219,7 +1136,6 @@ flag_pair!(
     getHasOverconstrainedConnectors,
     has_overconstrained
 );
-flag_pair!(setPartialInstantiation, getPartialInstantiation, partial_instantiation);
 flag_pair!(setHasStreamConnectors, getHasStreamConnectors, has_stream);
 flag_pair!(setUsesCardinality, getUsesCardinality, uses_cardinality);
 flag_pair!(
@@ -1321,18 +1237,13 @@ pub fn userIsRoot() -> bool {
 }
 
 pub fn getuid() -> i32 {
-    // POSIX `getuid()` returns a `uid_t`; on Windows the C runtime returns
-    // 0 unconditionally. `libc::getuid()` is the canonical path but `libc`
-    // isn't a workspace dep; on the only platform that currently builds
-    // (Linux) we rely on `$UID` if set, falling back to 1000 if not. This
-    // matches the runtime well enough for `userIsRoot()` checks because
-    // production OMC sessions are never run as root.
-    if cfg!(unix) {
-        std::env::var("UID")
-            .ok()
-            .and_then(|s| s.parse::<i32>().ok())
-            .unwrap_or(1000)
-    } else {
+    #[cfg(unix)]
+    {
+        // SAFETY: getuid() always succeeds.
+        unsafe { libc::getuid() as i32 }
+    }
+    #[cfg(not(unix))]
+    {
         0
     }
 }
@@ -1400,55 +1311,10 @@ pub fn realtimeNtick(clockIndex: i32) -> Result<i32> {
     with(|s| Ok(rt_slot_mut(s, clockIndex).ntick))
 }
 
-// ───────────────────────────────── single-instance timer ─────────────────────
-
-pub fn resetTimer() {
-    with(|s| {
-        s.timer_running = None;
-        s.timer_accum = 0.0;
-        s.timer_last_interval = 0.0;
-        s.timer_stack = 0;
-    });
-}
-pub fn startTimer() {
-    with(|s| {
-        if s.timer_running.is_none() {
-            s.timer_running = Some(openmodelica_wasi::monotonic_nanos());
-        }
-        s.timer_stack += 1;
-    });
-}
-pub fn stopTimer() {
-    with(|s| {
-        if let Some(t0) = s.timer_running.take() {
-            let elapsed = openmodelica_wasi::monotonic_nanos().saturating_sub(t0) as f64 / 1.0e9;
-            s.timer_last_interval = elapsed;
-            s.timer_accum += elapsed;
-        }
-        s.timer_stack = (s.timer_stack - 1).max(0);
-    });
-}
-pub fn getTimerIntervalTime() -> metamodelica::Real {
-    metamodelica::OrderedFloat(with(|s| s.timer_last_interval))
-}
-pub fn getTimerCummulatedTime() -> metamodelica::Real {
-    metamodelica::OrderedFloat(with(|s| s.timer_accum))
-}
-pub fn getTimerElapsedTime() -> metamodelica::Real {
-    metamodelica::OrderedFloat(with(|s| match s.timer_running {
-        Some(t0) => s.timer_accum + openmodelica_wasi::monotonic_nanos().saturating_sub(t0) as f64 / 1.0e9,
-        None => s.timer_accum,
-    }))
-}
-pub fn getTimerStackIndex() -> i32 {
-    with(|s| s.timer_stack)
-}
-
 // ───────────────────────────────── UUID / path helpers ────────────────────────
 
 pub fn getUUIDStr() -> ArcStr {
-    // The C runtime uses uuid_generate(3); we synthesise a v4-shaped UUID
-    // from the per-thread RNG. This is not cryptographic — but neither is
+    // A v4-shaped UUID from the per-thread RNG. This is not cryptographic — but neither is
     // the use case (temp directory naming, error report IDs).
     let (a, b) = with(|s| {
         let mut step = || {
@@ -1477,11 +1343,32 @@ pub fn basename(filename: ArcStr) -> ArcStr {
         .unwrap_or_else(|| filename.clone())
 }
 
+/// POSIX `dirname(3)`: "." for a name without a separator. On Windows either
+/// separator, after an optional drive.
 pub fn dirname(filename: ArcStr) -> ArcStr {
-    Path::new(filename.as_str())
-        .parent()
-        .map(|p| ArcStr::from(p.to_string_lossy().as_ref()))
-        .unwrap_or_else(|| literal!(""))
+    let is_sep = |c: u8| c == b'/' || (cfg!(windows) && c == b'\\');
+    let path = filename.as_bytes();
+    let drive = cfg!(windows) && path.len() >= 2 && path[0].is_ascii_alphabetic() && path[1] == b':';
+    let start = if drive { 2 } else { 0 };
+    let rest = &path[start..];
+    let mut n = rest.len();
+    while n > 1 && is_sep(rest[n - 1]) {
+        n -= 1;
+    }
+    while n > 0 && !is_sep(rest[n - 1]) {
+        n -= 1;
+    }
+    if n == 0 {
+        return if drive {
+            ArcStr::from(&filename[..2])
+        } else {
+            literal!(".")
+        };
+    }
+    while n > 1 && is_sep(rest[n - 1]) {
+        n -= 1;
+    }
+    ArcStr::from(&filename[..start + n])
 }
 
 // ───────────────────────────────── escape helpers ────────────────────────────
@@ -1596,13 +1483,13 @@ pub fn unquoteIdentifier(r#str: ArcStr) -> ArcStr {
 
 pub fn intMaxLit() -> i32 {
     // MetaModelica `Integer` lowers to Rust `i32`, so the maximum literal
-    // is `i32::MAX`. (The original C runtime returns LONG_MAX cast to int.)
+    // is `i32::MAX`.
     i32::MAX
 }
 
 pub fn realMaxLit() -> metamodelica::Real {
-    // Mirrors the C runtime (`meta_modelica_builtin.c`): `DBL_MAX / 2048`, kept
-    // below DBL_MAX so a solver adding a small eps to this value can't overflow.
+    // `DBL_MAX / 2048`, kept below DBL_MAX so a solver adding a small eps to
+    // this value can't overflow.
     metamodelica::OrderedFloat(f64::MAX / 2048.0)
 }
 
@@ -1617,9 +1504,8 @@ pub fn realIsNaN(r: metamodelica::Real) -> bool {
 
 // ───────────────────────────────── URI / platform info ───────────────────────
 
-/// Percent-decode a URI component, mirroring `decodeUri2` in
-/// systemimpl.c: `%XX` becomes a hex-decoded byte and a malformed escape is
-/// kept literally. A `+` is a `+` (RFC 3986).
+/// Percent-decode a URI component: `%XX` becomes a hex-decoded byte and a
+/// malformed escape is kept literally. A `+` is a `+` (RFC 3986).
 fn decode_uri_component(src: &str) -> String {
     let bytes = src.as_bytes();
     let mut out = Vec::with_capacity(bytes.len());
@@ -1671,9 +1557,8 @@ fn io_error_text(e: &std::io::Error) -> String {
 }
 
 /// Split `modelica:/Pkg.Sub/dir/file` / `file:///some/path` URIs into
-/// `(scheme, classname, pathname)`. Port of
-/// `SystemImpl__uriToClassAndPath`; sets the error buffer and fails on
-/// malformed or unknown URIs like the C version (which MMC_THROWs).
+/// `(scheme, classname, pathname)`. Sets the error buffer and fails on
+/// malformed or unknown URIs.
 pub fn uriToClassAndPath(uri: ArcStr) -> Result<(ArcStr, ArcStr, ArcStr)> {
     fn split_name_path(rest: &str) -> (String, String) {
         match rest.find('/') {
@@ -1811,7 +1696,7 @@ pub fn dgesv(
     A: List<List<metamodelica::Real>>,
     B: List<metamodelica::Real>,
 ) -> Result<(List<metamodelica::Real>, i32)> {
-    // Port of SystemImpl__dgesv (systemimpl.c). A non-square A gives info -1.
+    // A non-square A gives info -1.
     let mut b: Vec<f64> = B.as_ref().into_iter().map(|v| v.into_inner()).collect();
     let n = b.len();
     let mut a = vec![0.0f64; n * n];
@@ -1846,12 +1731,10 @@ pub fn reopenStandardStream(_stream: i32, _filename: ArcStr) -> bool {
 }
 
 pub fn iconv(string: ArcStr, from: ArcStr, to: ArcStr) -> ArcStr {
-    // Port of `SystemImpl__iconv` (systemimpl.c): reinterpret the bytes of
-    // `string` as being encoded in `from` and convert them to `to`.
+    // Reinterpret the bytes of `string` as being encoded in `from` and
+    // convert them to `to`.
     //
-    // In the C runtime MetaModelica strings are raw byte arrays, so iconv can
-    // both consume and produce arbitrary (non-UTF-8) byte sequences. In this
-    // port strings are `ArcStr`, i.e. always valid UTF-8, which has two
+    // Strings are `ArcStr`, i.e. always valid UTF-8, which has two
     // consequences:
     //   * the input bytes we hand to the decoder are exactly this string's
     //     UTF-8 bytes, and
@@ -1875,8 +1758,7 @@ pub fn iconv(string: ArcStr, from: ArcStr, to: ArcStr) -> ArcStr {
         return iconv_failed(&string, &from, &to, "unknown target character set");
     };
 
-    // UTF-8 → UTF-8: the C code validates the input and returns it unchanged.
-    // An `ArcStr` is already valid UTF-8, so this is unconditionally a no-op.
+    // UTF-8 → UTF-8: an `ArcStr` is already valid UTF-8, so this is a no-op.
     if from_enc == UTF_8 && to_enc == UTF_8 {
         return string;
     }
@@ -1933,7 +1815,7 @@ fn iconv_failed(string: &str, from: &str, to: &str, reason: &str) -> ArcStr {
     ];
     // `addMessage` only returns `Err` if the error machinery itself fails;
     // there is nothing useful to do with that here (and `iconv` is infallible),
-    // so it is dropped — the C runtime likewise cannot surface such a failure.
+    // so it is dropped.
     let _ = crate::Error::addMessage(msg, tokens);
     literal!("")
 }
@@ -1954,8 +1836,8 @@ pub fn snprintff(format: ArcStr, maxlen: i32, val: metamodelica::Real) -> Result
     // floating-point values — used by the dumper to emit Modelica-formatted
     // doubles. Rust's std doesn't expose printf-style format-string parsing,
     // so for now we honour the `%.{prec}{spec}` shape most callers use,
-    // and fall back to `{:?}` for anything else. The C runtime truncates
-    // to maxlen-1 bytes; we mirror that.
+    // and fall back to `{:?}` for anything else. Truncated to maxlen-1
+    // bytes.
     let formatted = c_format_double(format.as_str(), val.into_inner()).ok_or("System.snprintff: unsupported format")?;
     let cap = (maxlen.max(0) as usize).saturating_sub(1);
     let truncated: String = formatted.chars().take(cap).collect();
@@ -2127,7 +2009,7 @@ pub fn intRandom(n: i32) -> i32 {
 }
 
 pub fn anyStringCode<Any: Clone + 'static>(_any: Any) -> ArcStr {
-    // Pretty-prints any MetaModelica runtime value (`mmc_anyString`).
+    // Pretty-prints any MetaModelica runtime value.
     // Useful for debug dumps; defer until a caller needs it.
     todo!("System.anyStringCode: generic runtime-value printer not yet ported")
 }
@@ -2228,32 +2110,83 @@ fn lexical_normalize(path: &str) -> String {
     if absolute { format!("/{joined}") } else { joined }
 }
 
-pub fn getSimulationHelpText(_detailed: bool, _sphinx: bool) -> ArcStr {
-    // Simulation-runtime CLI help; the C version asks the runtime for its
-    // option list. None of the Rust-side callers consume it yet.
-    todo!("System.getSimulationHelpText: simulation runtime help text not yet ported")
+/// The flag tables of the C simulation runtime, from build.rs.
+#[allow(dead_code, non_upper_case_globals)]
+mod simulation_flags {
+    include!(concat!(env!("OUT_DIR"), "/simulation_flags.rs"));
+}
+
+pub fn getSimulationHelpText(detailed: bool, sphinx: bool) -> ArcStr {
+    use simulation_flags as f;
+    use std::fmt::Write;
+    let desc = if detailed { f::FLAG_DETAILED_DESC } else { f::FLAG_DESC };
+    let mut out = String::new();
+    for i in (1..f::FLAG_MAX).filter(|i| !f::FLAG_HIDDEN.contains(i)) {
+        let (name, desc) = (f::FLAG_NAME[i], desc[i]);
+        if sphinx {
+            let _ = write!(out, "\n.. _simflag-{name} :\n\n");
+        }
+        if f::FLAG_TYPE[i] == f::FLAG_TYPE_FLAG {
+            let _ = if sphinx {
+                write!(out, ":ref:`-{name} <simflag-{name}>`\n{desc}\n")
+            } else {
+                write!(out, "<-{name}>\n{desc}\n")
+            };
+        } else if f::FLAG_TYPE[i] == f::FLAG_TYPE_OPTION {
+            let _ = if sphinx {
+                write!(
+                    out,
+                    ":ref:`-{name}=value <simflag-{name}>` *or* -{name} value\n{desc}\n"
+                )
+            } else {
+                write!(out, "<-{name}=value> or <-{name} value>\n{desc}\n")
+            };
+            let values: Option<(Option<&[&str]>, &[&str], usize)> = match i {
+                f::FLAG_IDA_LS => Some((Some(f::IDA_LS_METHOD_NAME), f::IDA_LS_METHOD_DESC, 1)),
+                f::FLAG_IIM => Some((Some(f::INIT_METHOD_NAME), f::INIT_METHOD_DESC, 1)),
+                f::FLAG_JACOBIAN => Some((Some(f::JACOBIAN_METHOD_NAME), f::JACOBIAN_METHOD_DESC, 1)),
+                f::FLAG_LS => Some((Some(f::LS_NAME), f::LS_DESC, 1)),
+                f::FLAG_LSS => Some((Some(f::LSS_NAME), f::LSS_DESC, 1)),
+                f::FLAG_LV => Some((
+                    Some(f::OMC_LOG_STREAM_NAME),
+                    f::OMC_LOG_STREAM_DESC,
+                    f::FIRST_OMC_ERROR_STREAM,
+                )),
+                f::FLAG_NEWTON_STRATEGY => Some((Some(f::NEWTONSTRATEGY_NAME), f::NEWTONSTRATEGY_DESC, 1)),
+                f::FLAG_NLS => Some((Some(f::NLS_NAME), f::NLS_DESC, 1)),
+                f::FLAG_NLS_LS => Some((Some(f::NLS_LS_METHOD_NAME), f::NLS_LS_METHOD_DESC, 1)),
+                f::FLAG_SR | f::FLAG_MR => Some((Some(f::GB_METHOD_NAME), f::GB_METHOD_DESC, 1)),
+                f::FLAG_SR_INT | f::FLAG_MR_INT => {
+                    Some((Some(f::GB_INTERPOL_METHOD_NAME), f::GB_INTERPOL_METHOD_DESC, 1))
+                }
+                f::FLAG_SR_CTRL | f::FLAG_MR_CTRL => Some((Some(f::GB_CTRL_METHOD_NAME), f::GB_CTRL_METHOD_DESC, 1)),
+                f::FLAG_SR_NLS | f::FLAG_MR_NLS => Some((Some(f::GB_NLS_METHOD_NAME), f::GB_NLS_METHOD_DESC, 1)),
+                f::FLAG_S => Some((None, f::SOLVER_METHOD_DESC, 1)),
+                _ => None,
+            };
+            if let Some((names, descs, first)) = values {
+                out.push('\n');
+                for j in first..descs.len() {
+                    let _ = match names {
+                        Some(names) => writeln!(out, "  * {} ({})", names[j], descs[j]),
+                        None => writeln!(out, "  * {}", descs[j]),
+                    };
+                }
+            }
+        } else {
+            let _ = writeln!(out, "[unknown flag-type] <-{name}>");
+        }
+    }
+    ArcStr::from(out)
 }
 
 pub fn getTerminalWidth() -> i32 {
-    // The C runtime probes `TIOCGWINSZ`; without an `ioctl` binding we
-    // fall back to the COLUMNS env var, then 80.
+    // Without an `ioctl` binding for `TIOCGWINSZ`: the COLUMNS env var,
+    // then 80.
     std::env::var("COLUMNS")
         .ok()
         .and_then(|s| s.parse::<i32>().ok())
         .unwrap_or(80)
-}
-
-pub fn fileIsNewerThan(file1: ArcStr, file2: ArcStr) -> Result<bool> {
-    if openmodelica_wasi::fs::IN_MEMORY {
-        // The store has no timestamps; treat file1 as newer when present so
-        // freshness-gated work re-runs.
-        let _ = &file2;
-        Ok(openmodelica_wasi::fs::is_file(file1.as_str()))
-    } else {
-        let t1 = openmodelica_wasi::fs::modified(file1.as_str()).map_err(|_| "stat {file1}")?;
-        let t2 = openmodelica_wasi::fs::modified(file2.as_str()).map_err(|_| "stat {file2}")?;
-        Ok(t1 > t2)
-    }
 }
 
 pub fn fileContentsEqual(file1: ArcStr, file2: ArcStr) -> bool {
@@ -2281,21 +2214,13 @@ pub fn launchParallelTasks<AnyInput: Clone + 'static, AnyOutput: Clone + 'static
     inData: List<AnyInput>,
     func: Arc<dyn Fn(AnyInput) -> Result<AnyOutput> + 'static>,
 ) -> Result<List<AnyOutput>> {
-    // The C runtime (System_omc.c) spawns `numThreads` worker pthreads pulling
-    // tasks off a shared queue, but collects the results back in INPUT ORDER
-    // (`commands[i] = fn(task[i])`) and itself falls back to a plain serial map
-    // (`System_launchParallelTasksSerial`) whenever `numThreads == 1` or there
-    // is a single task. Parallelism is therefore a throughput optimisation, not
-    // a semantic requirement.
-    //
-    // We run the serial map unconditionally: the MetaModelica payloads carried
-    // here (e.g. a `SymbolTable` with `Rc<RefCell<…>>` fields and `Arc<dyn Fn>`
-    // callbacks) are deliberately NOT `Send`, so spawning OS threads is not
-    // possible without a representational change. The `Send` bounds the C-port
-    // stub previously carried were premature and only blocked call sites; drop
-    // them. A failing task aborts the whole run, mirroring the C version's
-    // `MMC_THROW` on a worker failure (here: the first `Err` short-circuits the
-    // `collect`).
+    // The results come back in input order, so parallelism would only be a
+    // throughput optimisation, not a semantic requirement. The map is serial:
+    // the MetaModelica payloads carried here (e.g. a `SymbolTable` with
+    // `Rc<RefCell<…>>` fields and `Arc<dyn Fn>` callbacks) are deliberately
+    // NOT `Send`, so spawning OS threads is not possible without a
+    // representational change. A failing task aborts the whole run (the
+    // first `Err` short-circuits the `collect`).
     let results: Result<Vec<AnyOutput>> = (&*inData).into_iter().map(|x| func(x.clone())).collect();
     Ok(results?.into_iter().collect::<List<AnyOutput>>())
 }
@@ -2398,15 +2323,6 @@ pub fn exit(status: i32) -> Result<()> {
     std::process::exit(status);
 }
 
-pub fn threadWorkFailed() {
-    // The C version calls `pthread_exit(EXIT_FAILURE)`. With no thread
-    // pool to bail out of, the closest equivalent is a panic — but the
-    // .mo callers always wrap this in a guarded try, so the panic will
-    // be observed as a failed task by the orchestrator once
-    // `launchParallelTasks` is implemented.
-    panic!("System.threadWorkFailed: worker thread aborted by user code");
-}
-
 pub fn isCancelled() -> bool {
     metamodelica::cancel::check_cancel()
 }
@@ -2437,14 +2353,8 @@ pub fn reportProgressMessage(message: ArcStr) {
 }
 
 pub fn getMemorySize() -> metamodelica::Real {
-    // Total system memory in bytes. The C runtime reads `_SC_PHYS_PAGES *
-    // _SC_PAGE_SIZE` on POSIX; we don't have a portable shortcut in std.
+    // Total system memory in bytes; std has no portable way to read it.
     todo!("System.getMemorySize: physical memory probe not yet ported")
-}
-
-pub fn initGarbageCollector() {
-    // Boehm GC initialisation — irrelevant in the Rust port; ownership
-    // covers everything the GC used to.
 }
 
 pub fn ctime(t: metamodelica::Real) -> ArcStr {
@@ -2591,8 +2501,8 @@ pub fn alarm(seconds: i32) -> i32 {
 
 #[cfg(not(unix))]
 pub fn alarm(seconds: i32) -> i32 {
-    // The C runtime is just `return alarm(seconds)`. The MSVC CRT has no POSIX
-    // `alarm`/SIGALRM, so reproduce its effect (default SIGALRM disposition
+    // POSIX `alarm(seconds)`. The MSVC CRT has no `alarm`/SIGALRM, so
+    // reproduce its effect (default SIGALRM disposition
     // terminates the process after the timeout — `--alarm=N` bounds omc's
     // runtime) with a one-shot watchdog thread. Unlike the C `alarm`, it cannot
     // be rescheduled or cancelled; `--alarm` is set once at startup, so that is
@@ -2611,65 +2521,6 @@ pub fn alarm(seconds: i32) -> i32 {
         });
     }
     0
-}
-
-pub fn covertTextFileToCLiteral(textFile: ArcStr, outFile: ArcStr, target: ArcStr) -> bool {
-    let Ok(bytes) = openmodelica_wasi::fs::read(textFile.as_str()) else {
-        return false;
-    };
-    let mut out: Vec<u8> = Vec::with_capacity(2 * bytes.len() + 2);
-    if target.as_str() == "msvc" {
-        // MSVC caps a string literal at 64k; emit a char array instead,
-        // broken every BUFSIZ input bytes like C does.
-        out.extend_from_slice(b"{\n");
-        for chunk in bytes.chunks(8192) {
-            for &b in chunk {
-                out.push(b'\'');
-                match b {
-                    b'\n' => out.extend_from_slice(b"\\n"),
-                    b'\r' => out.extend_from_slice(b"\\r"),
-                    b'\\' => out.extend_from_slice(b"\\\\"),
-                    b'"' => out.extend_from_slice(b"\\\""),
-                    b'\'' => out.extend_from_slice(b"\\'"),
-                    b => out.push(b),
-                }
-                out.extend_from_slice(b"',");
-            }
-            out.push(b'\n');
-        }
-        // C's do/while emits it once even for an empty file.
-        if bytes.is_empty() {
-            out.push(b'\n');
-        }
-        out.extend_from_slice(b"'\\0'\n}");
-    } else {
-        out.push(b'"');
-        for &b in &bytes {
-            match b {
-                b'\n' => out.extend_from_slice(b"\\n"),
-                b'\r' => out.extend_from_slice(b"\\r"),
-                b'\\' => out.extend_from_slice(b"\\\\"),
-                b'"' => out.extend_from_slice(b"\\\""),
-                b => out.push(b),
-            }
-        }
-        out.push(b'"');
-    }
-    if let Err(e) = openmodelica_wasi::fs::write(outFile.as_str(), &out) {
-        let _ = crate::Error::addMessage(
-            openmodelica_error::ErrorTypes::Message {
-                id: 85,
-                ty: openmodelica_error::ErrorTypes::MessageType::SCRIPTING,
-                severity: openmodelica_error::ErrorTypes::Severity::ERROR,
-                message: literal!(
-                    "SystemImpl__covertTextFileToCLiteral failed: %s. Maybe the total file name is too long."
-                ),
-            },
-            metamodelica::list![ArcStr::from(e.to_string())],
-        );
-        return false;
-    }
-    true
 }
 
 pub fn dladdr<T: ?Sized>(_symbol: &T) -> (ArcStr, ArcStr, ArcStr) {
@@ -2694,10 +2545,8 @@ pub fn dladdr<T: ?Sized>(_symbol: &T) -> (ArcStr, ArcStr, ArcStr) {
 /// `StringUtil.repeat`, `AbsynUtil.pathStringWork`,
 /// `Initialization.warnAboutVars2Work`).
 ///
-/// The C runtime backs it with an unboxed `mmc_alloc_scon(sz)` string that is
-/// mutated in place; we use a shared zero-initialised byte buffer, which is
-/// deterministic where the C version would expose uninitialised bytes if a
-/// caller left gaps. The handle is `Clone` and shared, matching external-
+/// A shared zero-initialised byte buffer, so a gap a caller leaves reads as
+/// zero bytes. The handle is `Clone` and shared, matching external-
 /// object reference semantics, and the `Mutex` keeps it thread-safe — these
 /// are cold-path string builders, never a hot loop.
 #[derive(Clone, Debug)]
@@ -2707,7 +2556,7 @@ pub struct StringAllocator {
 
 impl StringAllocator {
     pub fn new(sz: i32) -> Result<StringAllocator> {
-        // `StringAllocator_constructor` throws (MMC_THROW) on a negative size.
+        // A negative size fails.
         if sz < 0 {
             return Err("StringAllocator: negative size {sz}");
         }
@@ -2790,17 +2639,14 @@ pub fn fflush() {
 }
 
 pub fn updateUriMapping(namesAndDirs: metamodelica::Array<ArcStr>) {
-    // Port of `OpenModelica_updateUriMapping` (util/utility.c). The table
-    // lives in the `metamodelica` crate (the analogue of the C runtime,
-    // which owns `threadData->localRoots[LOCAL_ROOT_URI_LOOKUP]`) so that
+    // The table lives in the `metamodelica` crate so that
     // `metamodelica::uriToFilename` — the `OpenModelica.Scripting.uriToFilename`
     // builtin — can resolve `modelica://` URIs against it.
     metamodelica::updateUriMapping(namesAndDirs);
 }
 
 pub fn getSizeOfData<T: Clone + 'static>(_data: T) -> (metamodelica::Real, metamodelica::Real, metamodelica::Real) {
-    // Walks the in-memory object graph counting bytes. The C version
-    // leans on Boehm GC's heap layout; Rust has nothing equivalent.
+    // Walks the in-memory object graph counting bytes.
     todo!("System.getSizeOfData: heap-walking memory profiler not yet ported")
 }
 
@@ -2831,17 +2677,26 @@ pub fn fputs(r#str: ArcStr, streamType: StreamType) -> i32 {
     if ok { 0 } else { -1 }
 }
 
-pub fn waitForInput() {
-    // Block until a single byte arrives on stdin — used as a debugger
-    // synchronisation point (attach valgrind, then press enter).
-    let mut buf = [0u8; 1];
-    use std::io::Read as _;
-    let _ = std::io::stdin().read(&mut buf);
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn simulation_help_text() {
+        let short = getSimulationHelpText(false, false);
+        assert!(short.starts_with("<-abortSlowSimulation>\naborts if the simulation chatters\n"));
+        let plain = getSimulationHelpText(true, false);
+        assert!(plain.starts_with("<-abortSlowSimulation>\n  Aborts if the simulation chatters"));
+        assert!(plain.contains("\n<-lv=value> or <-lv value>\n"));
+        assert!(
+            plain.contains("\n  * LOG_ASSERT (this stream is always active, can be disabled with -lv=-LOG_ASSERT)\n")
+        );
+        assert!(!plain.contains("<-ipopt_jac"));
+        let sphinx = getSimulationHelpText(true, true);
+        assert!(sphinx.starts_with(
+            "\n.. _simflag-abortSlowSimulation :\n\n:ref:`-abortSlowSimulation <simflag-abortSlowSimulation>`\n"
+        ));
+    }
 
     #[test]
     fn unescaped_string() {
@@ -2849,6 +2704,19 @@ mod tests {
         assert_eq!(u("plain"), "plain");
         assert_eq!(u("a\\nb\\\"c\\"), "a\nb\"c\\");
         assert_eq!(u("x\\qy"), "x\\qy");
+    }
+
+    #[test]
+    fn dirname_is_posix() {
+        let d = |s: &str| dirname(ArcStr::from(s)).to_string();
+        assert_eq!(d("<interactive>"), ".");
+        assert_eq!(d(""), ".");
+        assert_eq!(d(".."), ".");
+        assert_eq!(d("/"), "/");
+        assert_eq!(d("/a"), "/");
+        assert_eq!(d("a/b/"), "a");
+        assert_eq!(d("a//b"), "a");
+        assert_eq!(d("/a/b/c.mo"), "/a/b");
     }
 
     #[test]

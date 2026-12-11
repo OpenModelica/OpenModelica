@@ -2,12 +2,12 @@
 # generated C against.
 #
 # The crate is a member of the compiler workspace, so an omc build compiles it
-# and its dependencies exactly once. When omc is the Rust port
-# (OM_OMC_ENABLE_RUST), build from the same per-build working copy
-# rust_omc.cmake mirrors into, sharing its cargo target dir. Otherwise there is
-# no compiler workspace to load -- a clean checkout has no generated lib.rs --
-# so build through the workspace rooted in this directory, which reaches the same
-# crates as plain path dependencies (see Cargo.toml).
+# and its dependencies exactly once. When omc is built, build from the same
+# per-build working copy rust_omc.cmake mirrors into, sharing its cargo target
+# dir. Otherwise (OM_OMC_ENABLE_COMPILER=OFF) there is no compiler workspace to
+# load -- a clean checkout has no generated lib.rs -- so build through the
+# workspace rooted in this directory, which reaches the same crates as plain
+# path dependencies (see Cargo.toml).
 
 find_program(CARGO_EXECUTABLE cargo)
 if(NOT CARGO_EXECUTABLE)
@@ -99,14 +99,20 @@ set(_simrt_a ${_simrt_fmu_target_dir}/${_simrt_artifact_subdir}/${CMAKE_STATIC_L
 # real `simulation_data.h`; the test cannot find them from a mirrored working
 # copy. `|`-separated: a `;` would make CMake split the env assignment into
 # arguments, and a `:` is a Windows drive letter.
-set(_simrt_headers "${CMAKE_CURRENT_SOURCE_DIR}/../c|${CMAKE_CURRENT_SOURCE_DIR}/../../3rdParty/gc/include")
+set(_simrt_headers "${CMAKE_CURRENT_SOURCE_DIR}/../c")
 
-set(_simrt_env ${CMAKE_COMMAND} -E env "OMC_SIMRT_INCLUDE_DIRS=${_simrt_headers}")
+include(${CMAKE_CURRENT_SOURCE_DIR}/../../Compiler/.cmake/rust_cargo.cmake)
+set(_simrt_env ${CMAKE_COMMAND} -E env "OMC_SIMRT_INCLUDE_DIRS=${_simrt_headers}"
+    ${OMC_RUST_PROFILE_ENV})
 if(_simrt_sdkroot)
   list(APPEND _simrt_env "SDKROOT=${_simrt_sdkroot}")
 endif()
 if(_simrt_linker_env)
   list(APPEND _simrt_env "${_simrt_linker_env}")
+endif()
+omc_cargo_target_cpu_env(_simrt_cpu_env)
+if(_simrt_cpu_env)
+  list(APPEND _simrt_env "${_simrt_cpu_env}")
 endif()
 # The archives native_solver_archives.cmake collected, so the driver gets
 # CVODE/IDA. Both or neither: openmodelica_solvers' build script needs the index
@@ -135,8 +141,9 @@ if(TARGET primme)
        "OMC_PRIMME_INCLUDE_DIR=${CMAKE_CURRENT_SOURCE_DIR}/../../3rdParty/primme-3.2.3/include")
 endif()
 # Windows has no lapack/blas library for openmodelica_nls and openmodelica_sim_meta
-# to name: MSVC has no lapack.lib/blas.lib and MSYS2 only has OpenBLAS.
-if(WIN32)
+# to name: MSVC has no lapack.lib/blas.lib and MSYS2 only has OpenBLAS. With
+# the OpenBLAS of OMCOpenBLAS.cmake the name would find the system's.
+if(WIN32 OR OM_OPENBLAS_PREFIX)
   set(_simrt_lapack "")
   foreach(_l IN LISTS LAPACK_LIBRARIES BLAS_LIBRARIES)
     if(IS_ABSOLUTE "${_l}" AND NOT _l IN_LIST _simrt_lapack)
@@ -178,7 +185,7 @@ if(TARGET OpenModelicaRuntimeC)
       # Absorbing the archive is not enough on Windows: a cdylib exports only
       # what Rust marks dllexport, so --simCodeTarget=C+Rust found none of the C
       # runtime. An ELF .so exports it anyway.
-      find_program(OMC_NM_EXECUTABLE NAMES llvm-nm nm)
+      find_program(OMC_NM_EXECUTABLE NAMES llvm-nm nm dumpbin)
       if(OMC_NM_EXECUTABLE)
         set(_simrt_def "${CMAKE_CURRENT_BINARY_DIR}/OpenModelicaRuntimeC-reexport.rsp")
         set(_simrt_def_command COMMAND ${CMAKE_COMMAND}
@@ -187,7 +194,7 @@ if(TARGET OpenModelicaRuntimeC)
             -P "${CMAKE_CURRENT_SOURCE_DIR}/reexport_def.cmake")
         list(APPEND _simrt_env "OMC_RUNTIME_C_DEF=${_simrt_def}")
       else()
-        message(WARNING "No llvm-nm/nm found: libSimulationRuntimeRust will not "
+        message(WARNING "No llvm-nm/nm/dumpbin found: libSimulationRuntimeRust will not "
                         "re-export the C runtime, so --simCodeTarget=C+Rust cannot link.")
       endif()
     endif()
@@ -254,16 +261,35 @@ endif()
 if(WIN32)
   # The DLL belongs next to the executables that load it, and the import library
   # where the generated code's -lSimulationRuntimeRust finds it.
-  install(PROGRAMS ${_simrt_so} DESTINATION ${CMAKE_INSTALL_BINDIR} COMPONENT omc)
-  install(FILES ${_simrt_implib} DESTINATION ${CMAKE_INSTALL_LIBDIR} COMPONENT omc
-          RENAME ${_simrt_implib_name})
+  if(CMAKE_VERSION VERSION_GREATER_EQUAL "4.5")
+    install(PROGRAMS ${_simrt_so} DESTINATION ${CMAKE_INSTALL_BINDIR} COMPONENT omc
+            BUILD_DEPENDS SimulationRuntimeRust)
+    install(FILES ${_simrt_implib} DESTINATION ${CMAKE_INSTALL_LIBDIR} COMPONENT omc
+            RENAME ${_simrt_implib_name}
+            BUILD_DEPENDS SimulationRuntimeRust)
+  else()
+    install(PROGRAMS ${_simrt_so} DESTINATION ${CMAKE_INSTALL_BINDIR} COMPONENT omc)
+    install(FILES ${_simrt_implib} DESTINATION ${CMAKE_INSTALL_LIBDIR} COMPONENT omc
+            RENAME ${_simrt_implib_name})
+  endif()
 else()
-  install(PROGRAMS ${_simrt_so} DESTINATION ${CMAKE_INSTALL_LIBDIR} COMPONENT omc)
+  if(CMAKE_VERSION VERSION_GREATER_EQUAL "4.5")
+    install(PROGRAMS ${_simrt_so} DESTINATION ${CMAKE_INSTALL_LIBDIR} COMPONENT omc
+            BUILD_DEPENDS SimulationRuntimeRust)
+  else()
+    install(PROGRAMS ${_simrt_so} DESTINATION ${CMAKE_INSTALL_LIBDIR} COMPONENT omc)
+  endif()
 endif()
 # Component fmu: it travels with the rest of what a source-code FMU is built from.
 # MSVC names it SimulationRuntimeRust.lib, which is the import library above.
-install(FILES ${_simrt_a} DESTINATION ${CMAKE_INSTALL_LIBDIR} COMPONENT fmu
-        RENAME libSimulationRuntimeRust.a)
+if(CMAKE_VERSION VERSION_GREATER_EQUAL "4.5")
+  install(FILES ${_simrt_a} DESTINATION ${CMAKE_INSTALL_LIBDIR} COMPONENT fmu
+          RENAME libSimulationRuntimeRust.a
+          BUILD_DEPENDS SimulationRuntimeRustFmu)
+else()
+  install(FILES ${_simrt_a} DESTINATION ${CMAKE_INSTALL_LIBDIR} COMPONENT fmu
+          RENAME libSimulationRuntimeRust.a)
+endif()
 
 # The crates themselves, for `--fmiSources=slim` / `=full` to put in the FMU.
 # The layout is the checkout's, because the manifests reach openmodelica_lapack by

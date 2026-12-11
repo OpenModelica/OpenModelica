@@ -349,8 +349,8 @@ public
         sim_iter := match range
           case Expression.RANGE() algorithm
             step      := Util.getOptionOrDefault(range.step, Expression.INTEGER(1));
-            addOp     := Operator.makeAdd(Expression.typeOf(range.start));
-            mulOp     := Operator.makeMul(Expression.typeOf(range.start));
+            addOp     := Operator.makeAddCheckType(Expression.typeOf(range.start));
+            mulOp     := Operator.makeMulCheckType(Expression.typeOf(range.start));
             // build the size expression (stop-start)/step+1
             size      := Expression.MULTARY({range.stop}, {range.start}, addOp);
             size      := Expression.MULTARY({size}, {step}, mulOp);

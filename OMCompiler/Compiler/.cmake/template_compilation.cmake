@@ -1,8 +1,7 @@
 
 # Where the *.mo (and the Susan log) generated from the *.tpl are written.
 # Consumers refer to this directory rather than Compiler/Template:
-# meta_modelica_source_list.cmake for the compiler build, and
-# LoadCompilerSources.mos via OMCOMPILERGENERATEDSOURCES for the bootstrapping tests.
+# meta_modelica_source_list.cmake for the compiler build.
 # The source layout is mirrored below it (generated-mo/Template,
 # generated-mo/susan_codegen, ...) so a consumer only has to swap the root.
 set(OMC_GENERATED_MO_DIR ${CMAKE_CURRENT_BINARY_DIR}/generated-mo
@@ -44,19 +43,15 @@ macro(omc_add_template_target)
         # in the current directory only.
         WORKING_DIRECTORY ${source_dir}
 
-        # ${TPL_EXTRA_DEPENDS} is empty for the C build; in the Rust build
-        # (rust_omc.cmake) it is the rust_susan stamp, so each *.mo is
-        # regenerated after the Susan binary is (re)built.
+        # ${TPL_EXTRA_DEPENDS} is the rust_susan stamp (rust_omc.cmake), so each
+        # *.mo is regenerated after the Susan binary is (re)built.
         DEPENDS ${template_file} ${depends_on} ${TPL_EXTRA_DEPENDS}
         COMMAND ${CMAKE_COMMAND} -E make_directory ${output_dir}
         # Susan copies the template path it is given verbatim into the generated
-        # .mo (Tpl.sourceInfo("...", line, column)), and from there it ends up in
-        # the C generated for the compiler. Pass it relative to the working
-        # directory set above so that stays "CodegenC.tpl" instead of the absolute
-        # path of whoever ran the build; the bootstrapping snapshot produced by
-        # .cmake/bootstrap_sources.cmake has to be the same no matter where it was
-        # generated.
-        COMMAND ${OMC_EXE} -d=failtrace --tplOutputDir=${output_dir} ${file_name} > ${output_log_file} || (cat ${output_log_file} && false)
+        # .mo (Tpl.sourceInfo("...", line, column)). Pass it relative to the
+        # working directory set above so that stays "CodegenC.tpl" instead of the
+        # absolute path of whoever ran the build.
+        COMMAND ${OMC_EXE} -d=failtrace --tplOutputDir=${output_dir} ${file_name} > ${output_log_file} || (${CMAKE_COMMAND} -E cat ${output_log_file} && ${CMAKE_COMMAND} -E false)
 
         OUTPUT ${output_mo_file}
         COMMENT "Generating ${output_mo_file} from ${template_file}"
@@ -76,12 +71,6 @@ macro(omc_add_template_target)
 endmacro(omc_add_template_target)
 
 
-omc_add_template_target(SOURCE ${CMAKE_CURRENT_SOURCE_DIR}/Template/AbsynDumpTpl.tpl
-                        DEPENDS ${CMAKE_CURRENT_SOURCE_DIR}/Template/AbsynDumpTV.mo)
-
-omc_add_template_target(SOURCE ${CMAKE_CURRENT_SOURCE_DIR}/Template/AbsynJLDumpTpl.tpl
-                        DEPENDS ${CMAKE_CURRENT_SOURCE_DIR}/Template/AbsynDumpTV.mo)
-
 omc_add_template_target(SOURCE ${CMAKE_CURRENT_SOURCE_DIR}/Template/CodegenCFunctions.tpl
                         DEPENDS ${CMAKE_CURRENT_SOURCE_DIR}/Template/SimCodeTV.mo
                         DEPENDS ${CMAKE_CURRENT_SOURCE_DIR}/Template/CodegenUtil.tpl)
@@ -92,19 +81,8 @@ omc_add_template_target(SOURCE ${CMAKE_CURRENT_SOURCE_DIR}/Template/CodegenUtil.
 omc_add_template_target(SOURCE ${CMAKE_CURRENT_SOURCE_DIR}/Template/DAEDumpTpl.tpl
                         DEPENDS ${CMAKE_CURRENT_SOURCE_DIR}/Template/DAEDumpTV.mo)
 
-omc_add_template_target(SOURCE ${CMAKE_CURRENT_SOURCE_DIR}/Template/ExpressionDumpTpl.tpl
-                        DEPENDS ${CMAKE_CURRENT_SOURCE_DIR}/Template/ExpressionDumpTV.mo
-                        DEPENDS ${CMAKE_CURRENT_SOURCE_DIR}/Template/DAEDumpTpl.tpl)
-
-omc_add_template_target(SOURCE ${CMAKE_CURRENT_SOURCE_DIR}/Template/GenerateAPIFunctionsTpl.tpl
-                        DEPENDS ${CMAKE_CURRENT_SOURCE_DIR}/Template/SimCodeTV.mo)
-
 omc_add_template_target(SOURCE ${CMAKE_CURRENT_SOURCE_DIR}/Template/SCodeDumpTpl.tpl
-                        DEPENDS ${CMAKE_CURRENT_SOURCE_DIR}/Template/SCodeTV.mo
-                        DEPENDS ${CMAKE_CURRENT_SOURCE_DIR}/Template/AbsynDumpTpl.tpl)
-
-omc_add_template_target(SOURCE ${CMAKE_CURRENT_SOURCE_DIR}/Template/Unparsing.tpl
-                        DEPENDS ${CMAKE_CURRENT_SOURCE_DIR}/Template/SimCodeTV.mo)
+                        DEPENDS ${CMAKE_CURRENT_SOURCE_DIR}/Template/SCodeTV.mo)
 
 omc_add_template_target(SOURCE ${CMAKE_CURRENT_SOURCE_DIR}/Template/CodegenC.tpl
                         DEPENDS ${CMAKE_CURRENT_SOURCE_DIR}/Template/SimCodeTV.mo
@@ -142,14 +120,6 @@ omc_add_template_target(SOURCE ${CMAKE_CURRENT_SOURCE_DIR}/Template/CodegenFMU.t
                         DEPENDS ${CMAKE_CURRENT_SOURCE_DIR}/Template/CodegenUtil.tpl
                         DEPENDS ${CMAKE_CURRENT_SOURCE_DIR}/Template/CodegenFMUModelDescription.tpl)
 
-omc_add_template_target(SOURCE ${CMAKE_CURRENT_SOURCE_DIR}/Template/CodegenFMU1.tpl
-                        DEPENDS ${CMAKE_CURRENT_SOURCE_DIR}/Template/SimCodeTV.mo
-                        DEPENDS ${CMAKE_CURRENT_SOURCE_DIR}/Template/CodegenFMUCommon.tpl
-                        DEPENDS ${OMC_GENERATED_MO_DIR}/Template/CodegenFMUCommon.mo
-                        DEPENDS ${CMAKE_CURRENT_SOURCE_DIR}/Template/SimCodeBackendTV.mo
-                        DEPENDS ${CMAKE_CURRENT_SOURCE_DIR}/Template/CodegenC.tpl
-                        DEPENDS ${CMAKE_CURRENT_SOURCE_DIR}/Template/CodegenUtil.tpl)
-
 omc_add_template_target(SOURCE ${CMAKE_CURRENT_SOURCE_DIR}/Template/CodegenFMU2.tpl
                         DEPENDS ${CMAKE_CURRENT_SOURCE_DIR}/Template/SimCodeTV.mo
                         DEPENDS ${CMAKE_CURRENT_SOURCE_DIR}/Template/CodegenFMUCommon.tpl
@@ -169,7 +139,6 @@ omc_add_template_target(SOURCE ${CMAKE_CURRENT_SOURCE_DIR}/Template/CodegenFMU3.
 omc_add_template_target(SOURCE ${CMAKE_CURRENT_SOURCE_DIR}/Template/CodegenFMUModelDescription.tpl
                         DEPENDS ${CMAKE_CURRENT_SOURCE_DIR}/Template/SimCodeTV.mo
                         DEPENDS ${CMAKE_CURRENT_SOURCE_DIR}/Template/SimCodeBackendTV.mo
-                        DEPENDS ${CMAKE_CURRENT_SOURCE_DIR}/Template/CodegenFMU1.tpl
                         DEPENDS ${CMAKE_CURRENT_SOURCE_DIR}/Template/CodegenFMU2.tpl
                         DEPENDS ${CMAKE_CURRENT_SOURCE_DIR}/Template/CodegenFMU3.tpl
                         DEPENDS ${CMAKE_CURRENT_SOURCE_DIR}/Template/CodegenFMUCommon.tpl
@@ -216,10 +185,6 @@ omc_add_template_target(SOURCE ${CMAKE_CURRENT_SOURCE_DIR}/Template/CodegenCppIn
                         DEPENDS ${CMAKE_CURRENT_SOURCE_DIR}/Template/CodegenUtil.tpl
                         DEPENDS ${CMAKE_CURRENT_SOURCE_DIR}/Template/CodegenFMUCommon.tpl)
 
-omc_add_template_target(SOURCE ${CMAKE_CURRENT_SOURCE_DIR}/Template/CodegenMidToC.tpl
-                        DEPENDS ${CMAKE_CURRENT_SOURCE_DIR}/Template/SimCodeTV.mo
-                        DEPENDS ${CMAKE_CURRENT_SOURCE_DIR}/Template/MidCodeTV.mo)
-
 omc_add_template_target(SOURCE ${CMAKE_CURRENT_SOURCE_DIR}/Template/GraphvizDump.tpl
                         DEPENDS ${CMAKE_CURRENT_SOURCE_DIR}/Template/SimCodeTV.mo
                         DEPENDS ${CMAKE_CURRENT_SOURCE_DIR}/Template/SimCodeBackendTV.mo)
@@ -227,19 +192,10 @@ omc_add_template_target(SOURCE ${CMAKE_CURRENT_SOURCE_DIR}/Template/GraphvizDump
 omc_add_template_target(SOURCE ${CMAKE_CURRENT_SOURCE_DIR}/Template/GraphMLDumpTpl.tpl
                         DEPENDS ${CMAKE_CURRENT_SOURCE_DIR}/Template/GraphMLDumpTplTV.mo)
 
-omc_add_template_target(SOURCE ${CMAKE_CURRENT_SOURCE_DIR}/Template/NFInstDumpTpl.tpl
-                        DEPENDS ${CMAKE_CURRENT_SOURCE_DIR}/Template/NFInstDumpTV.mo)
-
 omc_add_template_target(SOURCE ${CMAKE_CURRENT_SOURCE_DIR}/Template/SimCodeDump.tpl
                         DEPENDS ${CMAKE_CURRENT_SOURCE_DIR}/Template/SimCodeTV.mo
                         DEPENDS ${CMAKE_CURRENT_SOURCE_DIR}/Template/CodegenUtil.tpl
                         DEPENDS ${CMAKE_CURRENT_SOURCE_DIR}/Template/SCodeDumpTpl.tpl)
-
-omc_add_template_target(SOURCE ${CMAKE_CURRENT_SOURCE_DIR}/Template/CodegenXML.tpl
-                        DEPENDS ${CMAKE_CURRENT_SOURCE_DIR}/Template/SimCodeTV.mo)
-
-omc_add_template_target(SOURCE ${CMAKE_CURRENT_SOURCE_DIR}/Template/VisualXMLTpl.tpl
-                        DEPENDS ${CMAKE_CURRENT_SOURCE_DIR}/Template/VisualXMLTplTV.mo)
 
 omc_add_template_target(SOURCE ${CMAKE_CURRENT_SOURCE_DIR}/susan_codegen/TplCodegen.tpl
                         DEPENDS ${CMAKE_CURRENT_SOURCE_DIR}/susan_codegen/TplCodegenTV.mo)

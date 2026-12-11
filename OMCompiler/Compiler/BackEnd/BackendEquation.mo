@@ -40,9 +40,9 @@ encapsulated package BackendEquation
                BackendDAE.Equation data type."
 
 import Absyn;
-import AbsynUtil;
 import BackendDAE;
 import DAE;
+import AvlTreePathFunction;
 
 protected
 import Algorithm;
@@ -326,19 +326,6 @@ algorithm
   end match;
 end getForEquationIterIdent;
 
-public function getWhenEquationExpr "Get the left and right hand parts from an equation appearing in a when clause"
-  input BackendDAE.WhenEquation inWhenEquation;
-  output DAE.ComponentRef outComponentRef;
-  output DAE.Exp outExp;
-algorithm
-  try
-    BackendDAE.WHEN_STMTS(whenStmtLst={BackendDAE.ASSIGN(left=DAE.CREF(componentRef = outComponentRef), right=outExp)}) := inWhenEquation;
-  else
-    Error.addInternalError("BackendEquation.getWhenEquationExpr failed\n", sourceInfo());
-    fail();
-  end try;
-end getWhenEquationExpr;
-
 public function setWhenElsePart
 "Set the else part of an whenEquation"
   input BackendDAE.WhenEquation inWhenEquation;
@@ -603,14 +590,6 @@ algorithm
   end match;
 end traversingRelationsforIterationVars;
 
-public function equationsCrefs "author: PA
-  From a list of equations return all occurring variables/component references."
-  input list<BackendDAE.Equation> inEquationLst;
-  output list<DAE.ComponentRef> outExpComponentRefLst;
-algorithm
-  (_, (_,outExpComponentRefLst)) := traverseExpsOfEquationList(inEquationLst, Expression.traverseSubexpressionsHelper, (Expression.traversingComponentRefFinder, {}));
-end equationsCrefs;
-
 public function equationCrefs "author: PA
   From one equation return all occurring variables/component references."
   input BackendDAE.Equation inEquation;
@@ -670,21 +649,6 @@ public function findUnknownCrefs
 algorithm
   (_, ( _, extraArgs)) := traverseExpsOfEquation(inEq, Expression.traverseSubexpressionsHelper, (checkEquationsUnknownCrefsExp, extraArgs));
 end findUnknownCrefs;
-
-public function equationUnknownCrefs "author: Frenkel TUD 2012-05
-  From the equation and a variable array return all
-  variables in the equation an not in the variable array."
-  input list<BackendDAE.Equation> inEquationLst;
-  input BackendDAE.Variables inVars;
-  input BackendDAE.Variables inKnVars;
-  output list<DAE.ComponentRef> cr_lst;
-protected
-  HashTable.HashTable ht;
-algorithm
-  ht := HashTable.emptyHashTable();
-  (_, (_, (_, _, ht))) := traverseExpsOfEquationList(inEquationLst, Expression.traverseSubexpressionsHelper, (checkEquationsUnknownCrefsExp, (inVars, inKnVars, ht)));
-  cr_lst := BaseHashTable.hashTableKeyList(ht);
-end equationUnknownCrefs;
 
 protected function checkEquationsUnknownCrefsExp
   input DAE.Exp inExp;
@@ -1963,12 +1927,6 @@ algorithm
   evalStage.discreteEval := true;
 end setEvalStageDiscrete;
 
-public function setEvalStageOnlyDiscrete
-  input output BackendDAE.EvaluationStages evalStage;
-algorithm
-  evalStage := setEvalStage(evalStage, discreteEval=true);
-end setEvalStageOnlyDiscrete;
-
 public function setEvalStageAll
   input output BackendDAE.EvaluationStages evalStage;
 algorithm
@@ -2479,31 +2437,6 @@ algorithm
 
 end makeTmpEqnForExp_rule;
 
-public function normalizationVec
-"
-  author: Vitalij Ruge
-  normalization of vector
-"
-  input array<DAE.Exp> vec;
-  input String name "var name";
-  input Integer offset;
-  input BackendDAE.EquationArray ieqns;
-  input BackendDAE.Variables ivars;
-  input BackendDAE.Shared ishared;
-  output array<DAE.Exp> nvec;
-  output BackendDAE.EquationArray oeqns;
-  output BackendDAE.Variables ovars;
-  output BackendDAE.Shared oshared;
-protected
-  DAE.Exp len = Expression.lenVec(vec);
-algorithm
-  (len,oeqns,ovars,oshared) := makeTmpEqnForExp(len, name, offset, ieqns, ivars,ishared);
-  if Expression.isZero(len) then
-    fail();
-  end if;
-  nvec := Array.map1(vec, Expression.makeDiv, len);
-end normalizationVec;
-
 public function solveEquation "author: wbraun
   Solves an equation w.r.t. a component reference. All equations are transformed
   to a EQUATION(cref, exp).
@@ -2572,19 +2505,6 @@ algorithm
   outEqn := BackendDAE.RESIDUAL_EQUATION(inExp, inSource, inEqAttr);
 end generateRESIDUAL_EQUATION;
 
-public function generateRESIDUAL_EQUATION1
-  input tuple<DAE.Exp, DAE.Exp> inTpl;
-  input DAE.ElementSource source;
-  input BackendDAE.EquationAttributes inEqAttr;
-  output BackendDAE.Equation outEqn;
-protected
-  DAE.Exp e1, e2, e;
-algorithm
-  (e1, e2) := inTpl;
-  e := Expression.createResidualExp(e1, e2);
-  outEqn := BackendDAE.RESIDUAL_EQUATION(e, source, inEqAttr);
-end generateRESIDUAL_EQUATION1;
-
 public function equationSystemsEqnsLst
   input BackendDAE.EqSystems systs;
   output list<BackendDAE.Equation> outEqns = {};
@@ -2600,14 +2520,6 @@ algorithm
   outEqns := MetaModelica.Dangerous.listReverseInPlace(outEqns);
 end equationSystemsEqnsLst;
 
-public function getEqnsFromEqSystems "
-  Extracts the orderedEqs attribute from an equation system."
-  input BackendDAE.EqSystems inEqSystems;
-  output BackendDAE.EquationArray outOrderedEqs;
-algorithm
-  outOrderedEqs := listEquation(equationSystemsEqnsLst(inEqSystems));
-end getEqnsFromEqSystems;
-
 public function getEqnsFromEqSystem "
   Extracts the orderedEqs attribute from an equation system."
   input BackendDAE.EqSystem inEqSystem;
@@ -2619,294 +2531,6 @@ public function getInitialEqnsFromShared "
   input BackendDAE.Shared inShared;
   output BackendDAE.EquationArray outInitialEqs = inShared.initialEqs;
 end getInitialEqnsFromShared;
-
-public function aliasEquation "author Frenkel TUD 2011-04
-  Returns the two sides of an alias equation as expressions and cref.
-  If the equation is not simple, this function will fail."
-  input BackendDAE.Equation inEqn;
-  output list<tuple<DAE.ComponentRef, DAE.ComponentRef, DAE.Exp, DAE.Exp, Boolean>> outTpls "(cr1, cr2, cr1=e2, cr2=e1, true if negated alias)";
-algorithm
-  outTpls := match inEqn
-    local
-      DAE.Exp e, e1, e2;
-      DAE.ComponentRef cr;
-
-    case BackendDAE.EQUATION(exp=e1, scalar=e2)
-    then aliasEquation1(e1, e2, {});
-
-    case BackendDAE.ARRAY_EQUATION(left=e1, right=e2)
-    then aliasEquation1(e1, e2, {});
-
-    case BackendDAE.SOLVED_EQUATION(componentRef=cr, exp=e2) algorithm
-      e := Expression.crefExp(cr);
-    then aliasEquation1(e, e2, {});
-
-    case BackendDAE.RESIDUAL_EQUATION(exp=e1)
-    then aliasExpression(e1, {});
-
-    case BackendDAE.COMPLEX_EQUATION(left=e1, right=e2)
-    then aliasEquation1(e1, e2, {});
-  end match;
-end aliasEquation;
-
-protected function aliasEquation1 "author Frenkel TUD 2011-04
-  helper for aliasEquation"
-  input DAE.Exp lhs;
-  input DAE.Exp rhs;
-  input list<tuple<DAE.ComponentRef, DAE.ComponentRef, DAE.Exp, DAE.Exp, Boolean>> inTpls "(cr1, cr2, cr1=e2, cr2=e1, true if negated alias)";
-  output list<tuple<DAE.ComponentRef, DAE.ComponentRef, DAE.Exp, DAE.Exp, Boolean>> outTpls "(cr1, cr2, cr1=e2, cr2=e1, true if negated alias)";
-algorithm
-  outTpls := match (lhs, rhs)
-    local
-      DAE.ComponentRef cr1, cr2;
-      DAE.Exp e1, e2;
-      DAE.Operator op;
-      list<DAE.Exp> elst1, elst2;
-      list<list<DAE.Exp>> elstlst1, elstlst2;
-      list<DAE.Var> varLst1, varLst2;
-      Absyn.Path patha, patha1, pathb, pathb1;
-
-    // a = b;
-    case (DAE.CREF(componentRef = cr1), DAE.CREF(componentRef = cr2))
-    then (cr1, cr2, lhs, rhs, false)::inTpls;
-
-    // a = -b;
-    case (DAE.CREF(componentRef = cr1), DAE.UNARY(op as DAE.UMINUS(_), DAE.CREF(componentRef = cr2)))
-    then (cr1, cr2, DAE.UNARY(op, lhs), rhs, true)::inTpls;
-
-    case (DAE.CREF(componentRef = cr1), DAE.UNARY(op as DAE.UMINUS_ARR(_), DAE.CREF(componentRef = cr2)))
-    then (cr1, cr2, DAE.UNARY(op, lhs), rhs, true)::inTpls;
-
-    // -a = b;
-    case (DAE.UNARY(op as DAE.UMINUS(_), DAE.CREF(componentRef = cr1)), DAE.CREF(componentRef = cr2))
-    then (cr1, cr2, lhs, DAE.UNARY(op, rhs), true)::inTpls;
-
-    case (DAE.UNARY(op as DAE.UMINUS_ARR(_), DAE.CREF(componentRef = cr1)), DAE.CREF(componentRef = cr2))
-    then (cr1, cr2, lhs, DAE.UNARY(op, rhs), true)::inTpls;
-
-    // -a = -b;
-    case (DAE.UNARY(DAE.UMINUS(_), e1 as DAE.CREF(componentRef = cr1)), DAE.UNARY(DAE.UMINUS(_), e2 as DAE.CREF(componentRef = cr2)))
-    then (cr1, cr2, e1, e2, false)::inTpls;
-
-    case (DAE.UNARY(DAE.UMINUS_ARR(_), e1 as DAE.CREF(componentRef = cr1)), DAE.UNARY(DAE.UMINUS_ARR(_), e2 as DAE.CREF(componentRef = cr2)))
-    then (cr1, cr2, e1, e2, false)::inTpls;
-
-    // a = not b;
-    case (DAE.CREF(componentRef = cr1), DAE.LUNARY(op as DAE.NOT(_), DAE.CREF(componentRef = cr2)))
-    then (cr1, cr2, DAE.LUNARY(op, lhs), rhs, true)::inTpls;
-
-    // not a = b;
-    case (DAE.LUNARY(op as DAE.NOT(_), DAE.CREF(componentRef = cr1)), DAE.CREF(componentRef = cr2))
-    then (cr1, cr2, lhs, DAE.LUNARY(op, rhs), true)::inTpls;
-
-    // not a = not b;
-    case (DAE.LUNARY(DAE.NOT(_), e1 as DAE.CREF(componentRef = cr1)), DAE.LUNARY(DAE.NOT(_), e2 as DAE.CREF(componentRef = cr2)))
-    then (cr1, cr2, e1, e2, false)::inTpls;
-
-    // {a1, a2, a3, ..} = {b1, b2, b3, ..};
-    case (DAE.ARRAY(array = elst1), DAE.ARRAY(array = elst2))
-    then List.threadFold(elst1, elst2, aliasEquation1, inTpls);
-
-    case (DAE.MATRIX(matrix = elstlst1), DAE.MATRIX(matrix = elstlst2))
-    then List.threadFold(elstlst1, elstlst2, aliasEquationLst, inTpls);
-
-    // a = {b1, b2, b3, ..}
-    //case (DAE.CREF(componentRef = cr1), DAE.ARRAY(array = elst2, dims=dims), _)
-    //then //    aliasArray(cr1, false, elst2, dims, inTpls);
-
-    // -a = {b1, b2, b3, ..}
-    //case (DAE.UNARY(DAE.UMINUS_ARR(_), e1 as DAE.CREF(componentRef = cr1)), DAE.ARRAY(array = elst2, dims=dims), _)
-    //then //    aliasArray(cr1, true, elst2, dims, inTpls);
-
-    // a = -{b1, b2, b3, ..}
-    //case (DAE.CREF(componentRef = cr1), DAE.UNARY(DAE.UMINUS_ARR(_), DAE.ARRAY(array = elst2, ty=ty)), _)
-
-    // -a = -{b1, b2, b3, ..}
-    //case (DAE.UNARY(DAE.UMINUS_ARR(_), e1 as DAE.CREF(componentRef = cr1)), DAE.UNARY(DAE.UMINUS_ARR(_), DAE.ARRAY(array = elst2, ty=ty)), _)
-
-    // {a1, a2, a3, ..} = b
-    //case (DAE.ARRAY(array = elst1), DAE.CREF(componentRef = cr2), _)
-
-    // -{a1, a2, a3, ..} = b
-    //case (DAE.UNARY(DAE.UMINUS_ARR(_), DAE.ARRAY(array = elst1, ty=ty)), DAE.CREF(componentRef = cr2), _)
-
-    // {a1, a2, a3, ..} = -b
-    //case (DAE.ARRAY(array = elst1), DAE.UNARY(DAE.UMINUS_ARR(_), e2 as DAE.CREF(componentRef = cr2)), _)
-
-    // -{a1, a2, a3, ..} = -b
-    //case (DAE.UNARY(DAE.UMINUS_ARR(_)DAE.ARRAY(array = elst1, ty=ty)), DAE.UNARY(DAE.UMINUS_ARR(_), e2 as DAE.CREF(componentRef = cr2)), _)
-
-    // not a = {b1, b2, b3, ..}
-    //case (DAE.LUNARY(DAE.NOT(_), e1 as DAE.CREF(componentRef = cr1)), DAE.ARRAY(array = elst2, ty=ty), _)
-
-    // a = not {b1, b2, b3, ..}
-    //case (DAE.CREF(componentRef = cr1), DAE.LUNARY(DAE.NOT(_), DAE.ARRAY(array = elst2, ty=ty)), _)
-
-    // not a = not {b1, b2, b3, ..}
-    //case (DAE.LUNARY(DAE.NOT(_), e1 as DAE.CREF(componentRef = cr1)), DAE.LUNARY(DAE.NOT(_), DAE.ARRAY(array = elst2, ty=ty)), _)
-
-    // {a1, a2, a3, ..} = not b
-    //case (DAE.ARRAY(array = elst1, ty=ty), DAE.LUNARY(DAE.NOT(_), e2 as DAE.CREF(componentRef = cr2)), _)
-
-    // not {a1, a2, a3, ..} = b
-    //case (DAE.LUNARY(DAE.NOT(_), DAE.ARRAY(array = elst1, ty=ty)), DAE.CREF(componentRef = cr2), _)
-
-    // not {a1, a2, a3, ..} = not b
-    //case (DAE.LUNARY(DAE.NOT(_), DAE.ARRAY(array = elst1, ty=ty)), DAE.LUNARY(DAE.NOT(_), e2 as DAE.CREF(componentRef = cr2)), _)
-
-    // a = Record(b1, b2, b3, ..)
-    case (DAE.CREF(componentRef = cr1), DAE.CALL(path=pathb, expLst=elst2, attr=DAE.CALL_ATTR(ty=DAE.T_COMPLEX(varLst=varLst2, complexClassType=ClassInf.RECORD(pathb1)))))
-      guard AbsynUtil.pathEqual(pathb, pathb1)
-    then aliasRecord(cr1, varLst2, elst2, inTpls);
-
-    // Record(a1, a2, a3, ..) = b
-    case (DAE.CALL(path=patha, expLst=elst1, attr=DAE.CALL_ATTR(ty=DAE.T_COMPLEX(varLst=varLst1, complexClassType=ClassInf.RECORD(patha1)))), DAE.CREF(componentRef = cr2))
-      guard AbsynUtil.pathEqual(patha, patha1)
-    then aliasRecord(cr2, varLst1, elst1, inTpls);
-
-    // Record(a1, a2, a3, ..) = Record(b1, b2, b3, ..)
-    case (DAE.CALL(path=patha, expLst=elst1, attr=DAE.CALL_ATTR(ty=DAE.T_COMPLEX(complexClassType=ClassInf.RECORD(patha1)))), DAE.CALL(path=pathb, expLst=elst2, attr=DAE.CALL_ATTR(ty=DAE.T_COMPLEX(complexClassType=ClassInf.RECORD(pathb1)))))
-      guard  AbsynUtil.pathEqual(patha, patha1) and AbsynUtil.pathEqual(pathb, pathb1)
-    then List.threadFold(elst1, elst2, aliasEquation1, inTpls);
-
-    // matchcontinue part
-    else aliasEquation2(lhs, rhs, inTpls);
-  end match;
-end aliasEquation1;
-
-protected function aliasEquationLst "author Frenkel TUD 2011-04
-  helper for aliasEquation"
-  input list<DAE.Exp> elst1;
-  input list<DAE.Exp> elst2;
-  input list<tuple<DAE.ComponentRef, DAE.ComponentRef, DAE.Exp, DAE.Exp, Boolean>> inTpls "(cr1, cr2, cr1=e2, cr2=e1, true if negated alias)";
-  output list<tuple<DAE.ComponentRef, DAE.ComponentRef, DAE.Exp, DAE.Exp, Boolean>> outTpls "(cr1, cr2, cr1=e2, cr2=e1, true if negated alias)";
-algorithm
-  outTpls := List.threadFold(elst1, elst2, aliasEquation1, inTpls);
-end aliasEquationLst;
-
-protected function aliasEquation2 "author Frenkel TUD 2011-04
-  helper for aliasEquation"
-  input DAE.Exp lhs;
-  input DAE.Exp rhs;
-  input list<tuple<DAE.ComponentRef, DAE.ComponentRef, DAE.Exp, DAE.Exp, Boolean>> inTpls "(cr1, cr2, cr1=e2, cr2=e1, true if negated alias)";
-  output list<tuple<DAE.ComponentRef, DAE.ComponentRef, DAE.Exp, DAE.Exp, Boolean>> outTpls "(cr1, cr2, cr1=e2, cr2=e1, true if negated alias)";
-algorithm
-  outTpls := match (lhs, rhs)
-    local
-      list<DAE.Exp> elst1, elst2;
-
-    // {a1+b1, a2+b2, a3+b3, ..} = 0;
-    case (DAE.ARRAY(array = elst1), _) guard
-      Expression.isZero(rhs)
-    then List.fold(elst1, aliasExpression, inTpls);
-
-    // 0 = {a1+b1, a2+b2, a3+b3, ..};
-    case (_, DAE.ARRAY(array = elst2)) guard
-      Expression.isZero(lhs)
-    then List.fold(elst2, aliasExpression, inTpls);
-
-    // lhs = 0
-    case (_, _) guard
-      Expression.isZero(rhs)
-    then aliasExpression(lhs, inTpls);
-
-    // 0 = rhs
-    case (_, _) guard
-      Expression.isZero(lhs)
-    then aliasExpression(rhs, inTpls);
-  end match;
-end aliasEquation2;
-
-protected function aliasRecord "author Frenkel TUD 2011-04
-  helper for aliasEquation"
-  input DAE.ComponentRef cr;
-  input list<DAE.Var> varLst;
-  input list<DAE.Exp> explst;
-  input list<tuple<DAE.ComponentRef, DAE.ComponentRef, DAE.Exp, DAE.Exp, Boolean>> inTpls "(cr1, cr2, cr1=e2, cr2=e1, true if negated alias)";
-  output list<tuple<DAE.ComponentRef, DAE.ComponentRef, DAE.Exp, DAE.Exp, Boolean>> outTpls "(cr1, cr2, cr1=e2, cr2=e1, true if negated alias)";
-algorithm
-  outTpls := match (varLst, explst)
-    local
-      DAE.ComponentRef cr1, cr2;
-      DAE.Exp e1, e2;
-      DAE.Type ty;
-      DAE.Operator op;
-      list<DAE.Exp> elst;
-      list<DAE.Var> vlst;
-      DAE.Ident ident;
-
-    case ({}, {})
-    then inTpls;
-
-    // a = b
-    case (DAE.TYPES_VAR(name=ident, ty=ty)::vlst, (e2 as DAE.CREF(componentRef = cr2))::elst) algorithm
-      cr1 := ComponentReference.crefPrependIdent(cr, ident, {}, ty);
-      e1 := DAE.CREF(cr1, ty);
-    then aliasRecord(cr, vlst, elst, (cr1, cr2, e1, e2, false)::inTpls);
-
-    // a = -b
-    case (DAE.TYPES_VAR(name=ident, ty=ty)::vlst, (e2 as DAE.UNARY(op as DAE.UMINUS(_), DAE.CREF(componentRef = cr2)))::elst) algorithm
-      cr1 := ComponentReference.crefPrependIdent(cr, ident, {}, ty);
-      e1 := DAE.UNARY(op, DAE.CREF(cr1, ty));
-    then aliasRecord(cr, vlst, elst, (cr1, cr2, e1, e2, true)::inTpls);
-
-    case (DAE.TYPES_VAR(name=ident, ty=ty)::vlst, (e2 as DAE.UNARY(op as DAE.UMINUS_ARR(_), DAE.CREF(componentRef = cr2)))::elst) algorithm
-      cr1 := ComponentReference.crefPrependIdent(cr, ident, {}, ty);
-      e1 := DAE.UNARY(op, DAE.CREF(cr1, ty));
-    then aliasRecord(cr, vlst, elst, (cr1, cr2, e1, e2, true)::inTpls);
-
-    // a = not b
-    case (DAE.TYPES_VAR(name=ident, ty=ty)::vlst, (e2 as DAE.LUNARY(op as DAE.NOT(_), DAE.CREF(componentRef = cr2)))::elst) algorithm
-      cr1 := ComponentReference.crefPrependIdent(cr, ident, {}, ty);
-      e1 := DAE.LUNARY(op, DAE.CREF(cr1, ty));
-    then aliasRecord(cr, vlst, elst, (cr1, cr2, e1, e2, true)::inTpls);
-
-    // a = {b1, b2, b3}
-  end match;
-end aliasRecord;
-
-protected function aliasExpression "author Frenkel TUD 2011-11
-  Returns the two sides of an alias expression as expressions and cref.
-  If the expression is not simple, this function will fail."
-  input DAE.Exp exp;
-  input list<tuple<DAE.ComponentRef, DAE.ComponentRef, DAE.Exp, DAE.Exp, Boolean>> inTpls "(cr1, cr2, cr1=e2, cr2=e1, true if negated alias)";
-  output list<tuple<DAE.ComponentRef, DAE.ComponentRef, DAE.Exp, DAE.Exp, Boolean>> outTpls "(cr1, cr2, cr1=e2, cr2=e1, true if negated alias)";
-algorithm
-  outTpls := match exp
-    local
-      DAE.ComponentRef cr1, cr2;
-      DAE.Exp e1, e2;
-      DAE.Type ty;
-
-    // a + b
-    case DAE.BINARY(e1 as DAE.CREF(componentRef = cr1), DAE.ADD(ty=ty), e2 as DAE.CREF(componentRef = cr2))
-    then (cr1, cr2, DAE.UNARY(DAE.UMINUS(ty), e1), DAE.UNARY(DAE.UMINUS(ty), e2), true)::inTpls;
-
-    case DAE.BINARY(e1 as DAE.CREF(componentRef = cr1), DAE.ADD_ARR(ty=ty), e2 as DAE.CREF(componentRef = cr2))
-    then (cr1, cr2, DAE.UNARY(DAE.UMINUS_ARR(ty), e1), DAE.UNARY(DAE.UMINUS_ARR(ty), e2), true)::inTpls;
-
-    // a - b
-    case DAE.BINARY(e1 as DAE.CREF(componentRef = cr1), DAE.SUB(), e2 as DAE.CREF(componentRef = cr2))
-    then (cr1, cr2, e1, e2, false)::inTpls;
-
-    case DAE.BINARY(e1 as DAE.CREF(componentRef = cr1), DAE.SUB_ARR(), e2 as DAE.CREF(componentRef = cr2))
-    then (cr1, cr2, e1, e2, false)::inTpls;
-
-    // -a + b
-    case DAE.BINARY(DAE.UNARY(DAE.UMINUS(_), e1 as DAE.CREF(componentRef = cr1)), DAE.ADD(), e2 as DAE.CREF(componentRef = cr2))
-    then (cr1, cr2, e1, e2, false)::inTpls;
-
-    case DAE.BINARY(DAE.UNARY(DAE.UMINUS_ARR(_), e1 as DAE.CREF(componentRef = cr1)), DAE.ADD_ARR(), e2 as DAE.CREF(componentRef = cr2))
-    then (cr1, cr2, e1, e2, false)::inTpls;
-
-    // -a - b = 0
-    case DAE.BINARY(e1 as DAE.UNARY(DAE.UMINUS(_), DAE.CREF(componentRef = cr1)), DAE.SUB(ty=ty), e2 as DAE.CREF(componentRef = cr2))
-    then (cr1, cr2, e1, DAE.UNARY(DAE.UMINUS(ty), e2), true)::inTpls;
-
-    case DAE.BINARY(e1 as DAE.UNARY(DAE.UMINUS_ARR(_), DAE.CREF(componentRef = cr1)), DAE.SUB_ARR(ty=ty), e2 as DAE.CREF(componentRef = cr2))
-    then (cr1, cr2, e1, DAE.UNARY(DAE.UMINUS_ARR(ty), e2), true)::inTpls;
-  end match;
-end aliasExpression;
 
 public function derivativeEquation "author Frenkel TUD 2011-04
   Returns the two sides of an derivative equation as expressions and cref.

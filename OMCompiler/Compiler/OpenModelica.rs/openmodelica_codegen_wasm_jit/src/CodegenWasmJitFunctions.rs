@@ -2,19 +2,9 @@
 // placeholder; see HANDWRITTEN_TOP_PACKAGES in mmtorust/src/codegen.rs).
 //
 // The `wasm-jit` simCodeTarget, function half. Counterpart of
-// `CodegenCFunctions` for the C target and of `DynLoad`/`DynLoadExt` for the
-// execute side: instead of generating C, building a shared object and
-// `dlopen`ing it, the `-d=gen` functions are lowered to a WebAssembly module
-// that is JIT-compiled and run in-process with `wasmer`. This skips the
-// gcc/clang invocation, which dominates the latency of interactive function
-// evaluation.
-//
-// `translateFunctions` lowers the `SimCodeFunction.FunctionCode` to a `.wasm`
-// module (via the `wasm-encoder` crate) plus a small `.wasm.sig` sidecar that
-// records the input/output scalar types (the wasm value types alone cannot tell
-// Integer from Boolean). `loadAndExecute` reads them back, instantiates the
-// module and calls the exported entry `main`, marshalling `Values.Value`s in
-// and out.
+// `CodegenCFunctions` for the C target: the functions of a model are lowered to
+// WebAssembly (via the `wasm-encoder` crate) inside the module that
+// `CodegenWasmJit` builds.
 //
 // SCOPE: scalar functions over Integer / Real / Boolean / String (and
 // Enumeration literals, treated as their Integer index). Arithmetic,
@@ -29,7 +19,7 @@
 //
 // When the `wasm-jit` target is selected it is authoritative: a construct this
 // codegen cannot lower is a hard, visible failure (a panic naming the reason),
-// NOT a silent degradation to the C target — see `translateFunctions`. Scalars,
+// NOT a silent degradation to the C target. Scalars,
 // arrays (element-wise/structural ops, slicing, reductions) and records (nested,
 // array-valued fields, value-semantic construction) are supported; default
 // variable bindings are initialized like the C target's `varInit`. Known gaps
@@ -38,7 +28,7 @@
 // byte-identical to the C target), MetaModelica lists, external functions, and
 // the remaining items in `HANDOFF.md`.
 
-// The two entry points keep their MetaModelica camelCase names so the generated
+// The entry points keep their MetaModelica camelCase names so the generated
 // `CevalScript` caller resolves them; the rest of the module is idiomatic Rust.
 #![allow(non_snake_case)]
 
@@ -57,11 +47,10 @@ use openmodelica_ast::Absyn;
 use openmodelica_frontend_base::Expression;
 use openmodelica_frontend_base::Types;
 use openmodelica_frontend_dump::AbsynUtil;
-use openmodelica_frontend_dump::ExpressionDumpTpl;
+use openmodelica_frontend_dump::ExpressionBasics;
 use openmodelica_frontend_types::{ClassInf, DAE, Values};
 use openmodelica_simcode_types::SimCode;
 use openmodelica_simcode_types::SimCodeFunction;
-use openmodelica_tpl::Tpl;
 
 use wasm_encoder as we;
 
@@ -70,20 +59,6 @@ use wasm_encoder as we;
 compile_error!(
     "openmodelica_codegen_wasm_jit: the wasm32 target requires `engine-wasmer` (wasmtime has no wasm backend)"
 );
-
-// The execution engine is selected at compile time: wasmtime natively (the
-// default/fast path), wasmer when `engine-wasmer` is set or on wasm32 (its `js`
-// backend), or a no-engine stub when the `jit` feature is off. Same module
-// interface across all three (see the parallel block in CodegenWasmJit.rs).
-#[cfg(all(feature = "jit", not(feature = "engine-wasmer"), not(target_arch = "wasm32")))]
-#[path = "CodegenWasmJitFunctions/runtime_wasmtime.rs"]
-pub(crate) mod runtime;
-#[cfg(all(feature = "jit", any(feature = "engine-wasmer", target_arch = "wasm32")))]
-#[path = "CodegenWasmJitFunctions/runtime_wasmer.rs"]
-pub(crate) mod runtime;
-#[cfg(not(feature = "jit"))]
-#[path = "CodegenWasmJitFunctions/runtime_stub.rs"]
-pub(crate) mod runtime;
 
 use openmodelica_sim_meta::clock_field;
 /// A wasm value type. MetaModelica `Integer` is the port's `i32`
@@ -102,24 +77,23 @@ pub(crate) use openmodelica_wasm_jit::sig::{ExtCallSig, ExtLang, FnSig, SigTy, W
 mod diag;
 pub(crate) use diag::*;
 
-// The `.wasm.sig` sidecar: parsing and writing signature lines.
-#[path = "CodegenWasmJitFunctions/sidecar.rs"]
-mod sidecar;
-use sidecar::*;
-
 // Import tables: env builtins, env extras, runtime primitives, global
 // indices, name mangling.
 #[path = "CodegenWasmJitFunctions/imports.rs"]
 mod imports;
 pub(crate) use imports::*;
 
-// Module assembly: `build_module` lays out imports, memory, globals,
-// data segments and exports.
+// `Op` and `VTy`: the instruction and value types of generated code.
+#[path = "CodegenWasmJitFunctions/op.rs"]
+mod op;
+pub(crate) use op::*;
+
+// Wasm function indices and signatures of the generated functions.
 #[path = "CodegenWasmJitFunctions/module.rs"]
 mod module;
 pub(crate) use module::*;
 
-// Function signatures: main signature types, variable/type -> `SigTy`.
+// Function signatures: variable/type -> `SigTy`.
 #[path = "CodegenWasmJitFunctions/signatures.rs"]
 mod signatures;
 pub(crate) use signatures::*;
@@ -147,9 +121,26 @@ pub(crate) use flat::*;
 mod ctx;
 pub(crate) use ctx::*;
 
+// The C data layout: `DATA`'s arrays behind the regions of the layout.
+#[path = "CodegenWasmJitFunctions/c_data.rs"]
+pub(crate) mod c_data;
+
+// The calls and macros of the C simulation runtime.
+pub(crate) mod c_arrays;
+pub(crate) mod c_clocks;
+pub(crate) mod c_closures;
+pub(crate) mod c_events;
+pub(crate) mod c_external;
+pub(crate) mod c_functions;
+pub(crate) mod c_layout;
+pub(crate) mod c_records;
+#[path = "CodegenWasmJitFunctions/c_runtime.rs"]
+pub(crate) mod c_runtime;
+pub(crate) mod c_systems;
+
 #[path = "CodegenWasmJitFunctions/sizes.rs"]
 pub(crate) mod sizes;
-pub(crate) use sizes::{SimOff, is_dyn, plain_off, sim_mem};
+pub(crate) use sizes::{SimOff, emit_sim_time, is_dyn, plain_off, sim_mem};
 
 // Compiling one function: body, locals, outputs, heap release.
 #[path = "CodegenWasmJitFunctions/function.rs"]
@@ -181,6 +172,7 @@ use statements::*;
 // Ranges, reductions, thread iterators and array comprehensions.
 #[path = "CodegenWasmJitFunctions/loops.rs"]
 mod loops;
+pub(crate) use loops::pre_cref;
 use loops::*;
 
 // Model-variable keys: pre/der/clkpre crefs, `sim_cref_key`, array-ref
@@ -234,7 +226,7 @@ use array_literals::*;
 mod array_ops;
 use array_ops::*;
 
-// MetaModelica entry points: `translateFunctions`, `loadAndExecute`.
+// MetaModelica entry points: `prebuiltExternalsABI`, `precompilePrebuiltModules`.
 #[path = "CodegenWasmJitFunctions/entry.rs"]
 mod entry;
 pub use entry::*;

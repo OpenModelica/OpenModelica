@@ -334,8 +334,6 @@ File Menu
 
   -  *Encrypted Package* - Exports an encrypted package. see :ref:`encryption`
 
-  -  *XML* - Exports the current model to a xml file.
-
   -  *Figaro* - Exports the current model to Figaro.
 
   -  *To OMNotebook* - Exports the current model to a OMNotebook file.
@@ -495,8 +493,6 @@ Help Menu
 -  *OpenModelica User's Guide* - Opens the OpenModelica User's Guide.
 
 -  *OpenModelica User's Guide (PDF)* - Opens the OpenModelica User's Guide (PDF).
-
--  *OpenModelica System Documentation* - Opens the OpenModelica System Documentation.
 
 -  *OpenModelica Scripting Documentation* - Opens the OpenModelica Scripting Documentation.
 
@@ -699,15 +695,15 @@ General
 
   -  *Jacobian* - the jacobian method to use.
 
-  -  DASSL/IDA Options
+  -  CVODE/DASSL/IDA Options
 
-    -  *Root Finding* - Activates the internal root finding procedure of dassl.
+    -  *Root Finding* - Activates the internal root finding procedure of the solver.
 
-    -  *Restart After Event* - Activates the restart of dassl after an event is performed.
+    -  *Restart After Event* - Activates the restart of dassl or ida after an event is performed.
 
     -  *Initial Step Size*
 
-    -  *Maximum Step Size*
+    -  *Maximum Step Size* - Used by dassl, ida and gbode.
 
     -  *Maximum Integration Order*
 
@@ -739,7 +735,7 @@ General
 Simulation Flags
 ~~~~~~~~~~~~~~~~
 
--  *Model Setup File (Optional)* - specifies a new setup XML file to the generated
+-  *Model Setup File (Optional)* - specifies a new init file (<model>_init.bin) to the generated
    simulation code.
 
 -  *Initialization Method (Optional)* - specifies the initialization method.
@@ -889,7 +885,7 @@ Output
 
 -  *Protected Variables if not encrypted* - adds the protected variables in result file.
 
--  *Equidistant Time Grid -* output the internal steps given by dassl instead of
+-  *Equidistant Time Grid -* output the internal steps given by dassl or ida instead of
    interpolating results into an equidistant time grid as given by stepSize or
    numberOfIntervals.
 
@@ -1667,17 +1663,6 @@ Modelica Script Editor Options
 
   -  *Preview* - Shows the demo of the syntax highlighting.
 
-MetaModelica Editor Options
-~~~~~~~~~~~~~~~~~~~~~~~~~~~
-
--  Colors
-
-  -  *Items* - List of categories used of syntax highlighting the code.
-
-  -  *Item Color* - Sets the color for the selected item.
-
-  -  *Preview* - Shows the demo of the syntax highlighting.
-
 SSP Editor Options
 ~~~~~~~~~~~~~~~~~~
 
@@ -1769,9 +1754,6 @@ Simulation Options
 
     -  *Enable parallelization of independent systems of equations (Experimental)*
 
-    -  *Enable old frontend for code generation (deprecated)* - the old frontend
-       will be removed after OpenModelica 1.28.0 is released.
-
     -  *Enable FMU Import* - See :ref:`fmi-import`.
 
     -  *Profiling (enable performance measurements)* - creates a profiling HTML file.
@@ -1780,11 +1762,14 @@ Simulation Options
 
   -  *Target Language* - sets the target language in which the code is generated.
 
-  -  *Target Build* - sets the target build that is used to compile the generated code.
+  -  *Target Build* - sets the target build that is used to compile the generated code. For the
+     choices on Windows, see :ref:`windows-c-compilers`.
 
-  -  *C Compiler* - sets the C compiler for compiling the generated code.
+  -  *C Compiler* - sets the C compiler for compiling the generated code. When it is empty, the
+     default compiler of the target build is used.
 
-  -  *CXX Compiler* - sets the CXX compiler for compiling the generated code.
+  -  *CXX Compiler* - sets the CXX compiler for compiling the generated code. When it is empty, the
+     default compiler of the target build is used.
 
   -  *Use static linking* - if true then static linking is used for simulation executable.
      The default is dynamic linking. This option is only available on Windows.
@@ -2089,22 +2074,6 @@ Sensitivity Optimization Options
 
   -  *python* - sets the Python executable to run OMSens scripts.
 
-Traceability Options
-~~~~~~~~~~~~~~~~~~~~
-
--  Traceability - when this group is checked, OMEdit sends traceability information to the
-   traceability daemon when you save a model in a Git repository and when you export or import an FMU.
-
-  -  *User Name* - the name of the user.
-
-  -  *Email* - the email of the user.
-
-  -  *Git Repository* - the path of the Git repository.
-
-  -  *Traceability Daemon IP Address* - the IP address of the traceability daemon.
-
-  -  *Traceability Daemon Port* - the port of the traceability daemon.
-
 .. _omedit-options-language-server:
 
 Language Server Options
@@ -2254,7 +2223,7 @@ __OpenModelica_simulationFlags Annotation
 
 OpenModelica specific annotation to define the simulation options needed to simulate the model.
 For example if you always want to simulate the model with a specific solver instead of the
-default DASSL and would also like to see the cpu time then you can write the following code,
+default CVODE and would also like to see the cpu time then you can write the following code,
 
 .. code-block :: modelica
 
@@ -2449,9 +2418,9 @@ where mat is a matlab file format, csv is a comma separated file and plt is an o
 
 Using OMEdit as Text Editor
 ---------------------------
-OMEdit can be be used as a Text editor. Currently support for editing MetaModelica,Modelica and C/C++
+OMEdit can be be used as a Text editor. Currently support for editing Modelica and C/C++
 are available with syntax highlighting and autocompletion of keywords and types. Additionaly the Modelica
-and MetaModelica files are provided with autocompletion of code-snippets along with keywords and types.
+files are provided with autocompletion of code-snippets along with keywords and types.
 The users can load the directory from file menu *File > Open Directory*. which opens the Directory structure
 in the Libraries-browser.
 

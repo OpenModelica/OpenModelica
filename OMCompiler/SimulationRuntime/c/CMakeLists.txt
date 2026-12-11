@@ -1,16 +1,22 @@
-cmake_minimum_required(VERSION 3.14)
+cmake_minimum_required(VERSION 3.21)
 
 project(OpenModelicaSimulationRuntimeC LANGUAGES C CXX)
 
 ### Standards ###############################################################################################
 ## Set the C standard to use.
-set(C_STANDARD C17)
-set(C_STANDARD_REQUIRED ON)
+set(CMAKE_C_STANDARD 17)
+set(CMAKE_C_STANDARD_REQUIRED ON)
 set(CMAKE_C_EXTENSIONS OFF)
+## glibc and musl hide POSIX and XSI declarations, e.g. realpath, in strict ISO C mode.
+if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
+  add_compile_definitions(_XOPEN_SOURCE=700)
+endif()
 
 ## Enforce standards as strictly as possible
 if(NOT MSVC)
   add_compile_options(-Wpedantic -pedantic-errors)
+  # An Integer overflow wraps around (two's complement).
+  add_compile_options(-fwrapv)
   # Clang puts designated-initializer warnings under -Werror=c23-extensions and
   # -Wc++20-extensions / -Wc++23-extensions (warning-level, not
   # extension-level), so -pedantic-errors alone does not promote them to errors.
@@ -75,7 +81,6 @@ install(
 # Library: OpenModelicaRuntimeC
 
 add_subdirectory(gc)
-add_subdirectory(meta)
 add_subdirectory(util)
 
 # Static with MSVC: as its own DLL every global it shares with
@@ -89,7 +94,6 @@ endif()
 
 add_library(omc::simrt::runtime ALIAS OpenModelicaRuntimeC)
 
-# meta/ belongs to libOpenModelicaRuntimeMMC only.
 target_link_libraries(OpenModelicaRuntimeC
   PUBLIC
     omc::simrt::runtime::gc
@@ -118,7 +122,7 @@ install(TARGETS OpenModelicaRuntimeC
 # The ffi/ DLLs the Rust omc loads import ModelicaUtilities from a DLL, so MSVC
 # needs a shared copy as well. Its import library and PDB get their own names so
 # that they do not replace the static library's.
-if(MSVC AND OM_OMC_ENABLE_RUST)
+if(MSVC)
   add_library(OpenModelicaRuntimeC_shared SHARED)
   target_link_libraries(OpenModelicaRuntimeC_shared
     PUBLIC
@@ -208,6 +212,15 @@ if(OM_OMC_ENABLE_C_RUNTIME)
   )
 
   install(TARGETS SimulationRuntimeC)
+endif()
+
+
+# ######################################################################################################################
+# Library: omcmingwcompat, for --target=clang of an MSVC build (see toolchain.txt in OMCompiler/CMakeLists.txt).
+if(MSVC AND OM_OMC_ENABLE_C_RUNTIME)
+  add_library(omcmingwcompat STATIC util/omc_mingw_compat.c)
+  target_compile_options(omcmingwcompat PRIVATE /GS- /Zl)
+  install(TARGETS omcmingwcompat)
 endif()
 
 

@@ -27,7 +27,7 @@ function(omc_result_reader_library)
     set(_lib ${_out}/libomc_result.dylib)
     # The install name build.rs gives it. CMake cannot read it from a dylib that
     # does not exist yet at configure time, and without it the build tree rpath of
-    # bomc and omc misses the directory of the dylib.
+    # its users misses the directory of the dylib.
     set(_soname @rpath/libomc_result.dylib)
   else()
     set(_lib ${_out}/libomc_result.so)
@@ -35,6 +35,7 @@ function(omc_result_reader_library)
   file(GLOB_RECURSE _rust_srcs CONFIGURE_DEPENDS
        ${_crate}/src/*.rs ${_crate}/build.rs ${_crate}/Cargo.toml ${_crate}/include/omc_result.h
        ${_workspace}/openmodelica_result_files/src/*.rs
+       ${_workspace}/openmodelica_result_plot/src/*.rs ${_workspace}/openmodelica_result_plot/Cargo.toml
        ${_workspace}/openmodelica_result_diff/src/*.rs
        ${_workspace}/openmodelica_mat_reader/src/*.rs
        ${_workspace}/openmodelica_arrow_writer/src/*.rs
@@ -42,6 +43,8 @@ function(omc_result_reader_library)
        ${CMAKE_CURRENT_SOURCE_DIR}/OMCompiler/Compiler/OpenModelica.rs/openmodelica_wasi/src/*.rs)
   add_custom_command(
     OUTPUT ${_lib}
+    # Ninja needs the import library a link line names to have a rule.
+    BYPRODUCTS ${_implib}
     WORKING_DIRECTORY ${_workspace}
     ${OMC_JOB_SERVER_AWARE}
     COMMAND ${_env} ${CARGO_EXECUTABLE} ${_cargo_cmd} --release --target-dir ${_target_dir} ${_target_flag} -p openmodelica_result_capi
@@ -59,9 +62,8 @@ function(omc_result_reader_library)
   else()
     set_target_properties(omc::result PROPERTIES IMPORTED_NO_SONAME TRUE)
   endif()
-  # Component omc: omcruntime links this PUBLIC, so omc itself does not run without it. That
-  # also puts it below OMPlot, OMEdit and the simulation runtime, which link it too -- they all
-  # depend on the omc component already. This function is called from the top-level
+  # Component omc: OMPlot, OMEdit and the simulation runtime link it, and they all depend on
+  # the omc component already. This function is called from the top-level
   # CMakeLists.txt, where the default component is the catch-all, so it has to be spelled out.
   if(_implib)
     set_target_properties(omc::result PROPERTIES IMPORTED_IMPLIB ${_implib})

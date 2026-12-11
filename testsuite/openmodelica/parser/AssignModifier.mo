@@ -1,7 +1,7 @@
 // name: AssignModifier
 // keywords: Modelica 3.7 modifier
 // status: incorrect
-// cflags: -d=newInst --std=3.7 --strict
+// cflags: --std=3.7 --strict
 //
 // := in modifiers was removed in Modelica 3.7.
 //

@@ -2,10 +2,10 @@
 // keywords:
 // status: correct
 //
-// Tests if -d=nfAPI will give the correct response for getComponentAnnotations
+// Tests if the API gives the correct response for getComponentAnnotations
 //
 
-setCommandLineOptions("-d=nfAPI,showStatement"); getErrorString();
+setCommandLineOptions("-d=showStatement"); getErrorString();
 
 loadFile("Issue7544.mo"); getErrorString();
 

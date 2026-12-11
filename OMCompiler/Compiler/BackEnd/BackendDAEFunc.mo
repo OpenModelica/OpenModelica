@@ -40,6 +40,7 @@ encapsulated package BackendDAEFunc
 
 "
 
+public import AvlTreePathFunction;
 public import BackendDAE;
 
 /*************************************/
@@ -87,6 +88,19 @@ partial function matchingAlgorithmFunc
   output BackendDAE.Shared oshared;
   output BackendDAE.StructurallySingularSystemHandlerArg outArg;
 end matchingAlgorithmFunc;
+
+partial function fmiDerInitFunc
+ "Creates the partial derivatives of the initialization DAE for FMI."
+  input BackendDAE.BackendDAE initDAE;
+  input BackendDAE.BackendDAE simDAE;
+  input list<BackendDAE.Var> depVars;
+  input list<BackendDAE.Var> indepVars;
+  input BackendDAE.Variables orderedVars;
+  input BackendDAE.SparsePattern sparsePattern;
+  input BackendDAE.SparseColoring sparseColoring;
+  output BackendDAE.SymbolicJacobians jacobians;
+  output AvlTreePathFunction.Tree functionTree;
+end fmiDerInitFunc;
 
 annotation(__OpenModelica_Interface="backend");
 end BackendDAEFunc;

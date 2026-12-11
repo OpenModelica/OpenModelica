@@ -18,10 +18,57 @@ impl ArrayDimsScope {
     }
 }
 
+impl ArrayDimsScope {
+    /// Also the arrays whose elements are scalar variables, from the
+    /// `numArrayElement` that each element keeps.
+    pub(super) fn add_elements(&self, vars: &SimCodeVar::SimVars) {
+        ARRAY_DIMS.with(|d| {
+            let mut d = d.borrow_mut();
+            for list in super::resizable::all_var_lists(vars) {
+                for sv in lst(list) {
+                    // `numArrayElement` also has the dimensions of the arrays
+                    // of the prefix: the last ones are the variable's.
+                    let mut node = &sv.name;
+                    while let DAE::ComponentRef::CREF_QUAL { componentRef, .. } = &**node {
+                        node = componentRef;
+                    }
+                    let DAE::ComponentRef::CREF_IDENT { subscriptLst, .. } = &**node else {
+                        continue;
+                    };
+                    let n = lst(subscriptLst).count();
+                    let Some(all) = lst(&sv.numArrayElement)
+                        .map(|s| s.trim().parse::<u32>().ok())
+                        .collect::<Option<Vec<u32>>>()
+                    else {
+                        continue;
+                    };
+                    if n == 0 || all.len() < n {
+                        continue;
+                    }
+                    let dims = all[all.len() - n..].to_vec();
+                    let Ok(base) = openmodelica_frontend_dump::ComponentReferenceBasics::crefStripLastSubs(&sv.name)
+                    else {
+                        continue;
+                    };
+                    if let Ok(key) = sim_cref_key(&base) {
+                        d.entry(key).or_insert(dims);
+                    }
+                }
+            }
+        });
+    }
+}
+
 impl Drop for ArrayDimsScope {
     fn drop(&mut self) {
         ARRAY_DIMS.with(|d| d.borrow_mut().clear());
     }
+}
+
+/// The dimensions of the array variable `cr`, if [`ArrayDimsScope`] has them.
+pub(crate) fn model_array_dims(cr: &DAE::ComponentRef) -> Option<Vec<u32>> {
+    let key = sim_cref_key(cr).ok()?;
+    ARRAY_DIMS.with(|d| d.borrow().get(&key).cloned())
 }
 
 /// The scalar unknowns of a nonlinear system: a whole array of constant size
@@ -608,8 +655,8 @@ impl DynScratch {
         if n.is_const() {
             return None;
         }
-        // `nls_hist_bytes`: count + last solved, scaling, extrapolation, 10 stored solutions.
-        let hist_off = self.take(Sz::lit(16) + n.clone() * 16 + (Sz::lit(8) + n.clone() * 8) * 10)?;
+        // `nls_hist_bytes`.
+        let hist_off = self.take(Sz::lit(24) + n.clone() * 24)?;
         let nominal_off = self.take(n.clone() * 16)?;
         let bounds_off = self.take(n.clone() * 16)?;
         // The magnitudes and then the signs, all 1.

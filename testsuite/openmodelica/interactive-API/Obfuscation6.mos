@@ -1,7 +1,6 @@
 // name: Obfuscation6
 // keywords:
 // status: correct
-// cflags: -d=newInst
 // teardown_command: rm -rf P.Test* output.log
 //
 // Checks that the public components of an encrypted class that the access

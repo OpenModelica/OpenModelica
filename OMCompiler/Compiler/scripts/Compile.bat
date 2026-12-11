@@ -4,16 +4,19 @@ REM Called by CevalScript.compileModel and by OMEdit.
 REM
 REM Arguments
 REM 1 fileprefix
-REM 2 target (gcc|msvc)
+REM 2 target (clang|msvc|wsl)
 REM 3 platform (ucrt64|mingw64|msvc64|msvc32)
 REM 4 serial/parallel
 REM 5 linkType (dynamic|static)
 REM 6 number of processors
 REM 7 LOGGING 0/1
 REM
-REM The target says which makefile dialect omc generated: "gcc" is a GNU
-REM makefile for mingw32-make, "msvc" an nmake one. Set OMC_TOOLCHAIN=clang-cl
-REM to build the msvc target with clang-cl rather than cl.
+REM The target says which makefile dialect omc generated: "clang" is a GNU
+REM makefile for mingw32-make, "msvc" an nmake one, "wsl" a GNU makefile for
+REM Linux that is built in WSL. The clang target of an MSVC omc
+REM (platform msvc64) uses the MinGW compiler for the UCRT that mingw_env.bat
+REM finds. When a toolchain is missing, it lists the ways to build that the
+REM installation has.
 if not "%5"=="" (set LINK_TYPE=%5) else (set LINK_TYPE=dynamic)
 if not "%6"=="" (set NUM_PROCS=%6) else (set NUM_PROCS=%NUMBER_OF_PROCESSORS%)
 if not "%7"=="" (set LOGGING=%7) else (set LOGGING=1)
@@ -25,24 +28,24 @@ set C_INCLUDE_PATH=
 set LIBRARY_PATH=
 set OLD_PATH=%PATH%
 set RESULT=1
+set CC_OVERRIDE=
 for %%I in ("%OPENMODELICAHOME%") do set OPENMODELICAHOME=%%~sI
 for %%I in ("%CD%") do set CURRENT_DIR=%%~sI
 REM The MinGW branch cd's away, so name the log absolutely.
 set LOGFILE=%CURRENT_DIR%\%1.log
 set MAKEFILE=%1.makefile
+set USERSGUIDE=https://openmodelica.org/doc/OpenModelicaUsersGuide/latest
+if exist "%~dp0usersguide-url.txt" set /p USERSGUIDE=<"%~dp0usersguide-url.txt"
 
+if /I "%2"=="wsl"    goto :WSL
 if /I "%2"=="msvc"   goto :MSVC
-if /I "%2"=="msvc10" goto :MSVC
-if /I "%2"=="msvc12" goto :MSVC
-if /I "%2"=="msvc13" goto :MSVC
-if /I "%2"=="msvc15" goto :MSVC
-if /I "%2"=="msvc19" goto :MSVC
 goto :MINGW
 
 REM ---------------------------------------------------------------- MinGW ---
 REM An OMDev or OpenModelica installation ships its toolchain under
 REM tools\msys\<platform>; a stand-alone MSYS2 is used through the PATH.
 :MINGW
+if /I "%OM_PLATFORM:~0,4%"=="msvc" goto :MINGW_UCRT
 set MINGW=%OPENMODELICAHOME%\tools\msys\%OM_PLATFORM%
 if not "%OMDEV%"=="" set MINGW=%OMDEV%\tools\msys\%OM_PLATFORM%
 set MINGW_MAKE=
@@ -61,31 +64,65 @@ if "%MINGW_MAKE%"=="" goto :NO_MINGW
 :MINGW_BUILD
 set ADDITIONAL_ARGS=
 if "%4"=="parallel" set ADDITIONAL_ARGS=-j%NUM_PROCS%
-call :RUN "%MINGW_MAKE%" -w -f %MAKEFILE% OMC_LDFLAGS_LINK_TYPE=%LINK_TYPE% %ADDITIONAL_ARGS%
+call :RUN "%MINGW_MAKE%" -w -f %MAKEFILE% OMC_LDFLAGS_LINK_TYPE=%LINK_TYPE% %CC_OVERRIDE% %ADDITIONAL_ARGS%
 goto :Final
 
 :NO_MINGW
-call :FAIL No MinGW toolchain found. Searched %MINGW%\bin\mingw32-make.exe and the PATH.
-call :FAIL Install OMDev, or MSYS2 from https://www.msys2.org with the packages
-call :FAIL mingw-w64-ucrt-x86_64-gcc and mingw-w64-ucrt-x86_64-make,
-call :FAIL or build with MSVC instead: omc --target=msvc
+call :FAIL No MinGW toolchain found: searched %MINGW%\bin\mingw32-make.exe and the PATH.
+call :ALTERNATIVES
+goto :Final
+
+REM An MSVC omc links its own runtime, which uses the UCRT, as toolchain.txt
+REM says. The compiler is the CC of the makefile, clang unless set otherwise.
+:MINGW_UCRT
+set MAKE_CC=
+for /f "tokens=2 delims== " %%A in ('findstr /B /C:"CC=" "%MAKEFILE%"') do if not defined MAKE_CC set MAKE_CC=%%~nA
+if not defined MAKE_CC set MAKE_CC=clang
+call "%~dp0mingw_env.bat" %MAKE_CC% > NUL
+if errorlevel 2 goto :NO_MINGW_UCRT_MAKE
+if errorlevel 1 goto :NO_MINGW_UCRT
+set CC_OVERRIDE=
+if /I not "%CC%"=="%MAKE_CC%" set CC_OVERRIDE=CC=gcc CXX=g++
+goto :MINGW_BUILD
+
+:NO_MINGW_UCRT
+call :FAIL No MinGW compiler for the UCRT found: searched %MAKE_CC%.exe in MSYS2 CLANG64
+call :FAIL and UCRT64 under %SystemDrive%\msys64 and OMDEV, and on the PATH.
+call :ALTERNATIVES
+goto :Final
+
+:NO_MINGW_UCRT_MAKE
+call :FAIL Found %MINGW_BIN%\%CC%.exe, but no mingw32-make.exe there or on the PATH.
+call :FAIL In MSYS2: pacman -S %PKG%-make
+call :ALTERNATIVES
 goto :Final
 
 REM ----------------------------------------------------------------- MSVC ---
 :MSVC
-call "%~dp0msvc_env.bat" %OM_PLATFORM%
+call "%~dp0msvc_env.bat" %OM_PLATFORM% > NUL
 if errorlevel 1 goto :NO_MSVC
 set MAKE=
 set MAKEFLAGS=
-set OMC_CC=cl
-if /I "%OMC_TOOLCHAIN%"=="clang-cl" set OMC_CC=clang-cl
-call :RUN nmake /nologo /f %MAKEFILE% CC=%OMC_CC% CXX=%OMC_CC%
+call :RUN nmake /nologo /f %MAKEFILE%
 goto :Final
 
 :NO_MSVC
-call :FAIL No MSVC toolchain found.
-call :FAIL Install the Visual Studio Build Tools with the Desktop development
-call :FAIL with C++ workload, or run this from a Developer Command Prompt.
+call :FAIL No Visual Studio with the C++ toolset found.
+call :ALTERNATIVES
+goto :Final
+
+REM ------------------------------------------------------------------ WSL ---
+:WSL
+where wsl.exe >nul 2>&1
+if errorlevel 1 goto :NO_WSL
+set ADDITIONAL_ARGS=1
+if "%4"=="parallel" set ADDITIONAL_ARGS=%NUM_PROCS%
+call :RUN wsl.exe --cd "%~dp0." --exec sh wsl-build.sh make "%CD%" %MAKEFILE% %ADDITIONAL_ARGS%
+goto :Final
+
+:NO_WSL
+call :FAIL wsl.exe not found.
+call :ALTERNATIVES
 goto :Final
 
 REM ------------------------------------------------------------------------
@@ -104,6 +141,24 @@ if "%LOGGING%"=="1" (
 )
 set RESULT=%ERRORLEVEL%
 if "%LOGGING%"=="1" echo RESULT: %RESULT% >> "%LOGFILE%"
+EXIT /B 0
+
+REM The ways to build that this installation has, and what each needs.
+:ALTERNATIVES
+set ALT_MSVC=
+if /I "%OM_PLATFORM:~0,4%"=="msvc" set ALT_MSVC=1
+set ALT_WSL=
+if defined ALT_MSVC set ALT_WSL=missing
+for %%A in (x86_64 aarch64) do if exist "%OPENMODELICAHOME%\lib\%%A-linux-gnu\omc\toolchain.txt" set ALT_WSL=installed
+call :FAIL This OpenModelica can build the model in these ways. Select one with the omc flag,
+call :FAIL or in OMEdit with Tools, Options, Simulation, Target Build:
+if defined ALT_MSVC call :FAIL - --target=msvc: Visual Studio or the Build Tools for Visual Studio, with the workload Desktop development with C++.
+if defined ALT_MSVC call :FAIL - --target=clang: MSYS2 from https://www.msys2.org. In the MSYS2 UCRT64 shell: pacman -S mingw-w64-ucrt-x86_64-clang mingw-w64-ucrt-x86_64-make mingw-w64-ucrt-x86_64-cmake
+if not defined ALT_MSVC call :FAIL - --target=clang: the MinGW toolchain in tools\msys of the OpenModelica installation, or that of OMDEV.
+if "%ALT_WSL%"=="installed" call :FAIL - --target=wsl: WSL with make and clang, and cmake for FMUs. In PowerShell: wsl --install Ubuntu. In Ubuntu: sudo apt install make clang cmake
+if "%ALT_WSL%"=="missing" call :FAIL - --target=wsl: the component Linux runtime for WSL of the OpenModelica installer, and WSL with make and clang, and cmake for FMUs. In PowerShell: wsl --install Ubuntu. In Ubuntu: sudo apt install make clang cmake
+if exist "%OPENMODELICAHOME%\lib\wasm32-wasip1" call :FAIL - --simCodeTarget=wasm-jit: no C compiler. In OMEdit: Target Language wasm-jit.
+call :FAIL See %USERSGUIDE%/introduction.html#c-compilers-on-windows
 EXIT /B 0
 
 REM Report a setup problem where omc will find it: the model's .log file.

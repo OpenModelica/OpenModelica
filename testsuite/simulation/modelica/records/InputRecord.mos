@@ -1,7 +1,6 @@
 // name:     InputRecord
 // keywords: record, #13524
 // status:   correct
-// cflags:   -d=newInst
 
 loadString("
 model InputRecord

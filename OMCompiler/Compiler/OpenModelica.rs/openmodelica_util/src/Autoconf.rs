@@ -44,9 +44,6 @@
  */
 #![allow(non_upper_case_globals, non_snake_case, dead_code)]
 
-use arcstr::{ArcStr, literal};
-use metamodelica::list;
-
 pub const configureCommandLine: &str =
     "Hand-maintained Autoconf.rs (Rust port); platform detected at compile time, no configure run";
 
@@ -69,10 +66,6 @@ pub const is64Bit: bool = cfg!(target_pointer_width = "64");
 pub const isWasm: bool = cfg!(target_arch = "wasm32");
 
 pub const isWindows: bool = cfg!(windows);
-
-/// No MetaModelica runtime ships with this omc, so a MetaModelica function
-/// cannot be compiled to C and loaded.
-pub const haveMetaModelicaRuntime: bool = false;
 
 pub const platform: &str = if isWindows && is64Bit {
     "WIN64"
@@ -167,9 +160,6 @@ pub const ldflags_runtime: &str = match option_env!("OMC_RT_LDFLAGS_GENERATED_CO
     }
 };
 
-/// `@RT_LDFLAGS_GENERATED_CODE_MMC@`: empty, see [`haveMetaModelicaRuntime`].
-pub const ldflags_runtime_mmc: &str = "";
-
 /// `@RT_LDFLAGS_GENERATED_CODE_SIM@` (CMake-configured via OMC_RT_LDFLAGS_*; the
 /// fallback matches the C runtime build per platform).
 pub const ldflags_runtime_sim: &str = match option_env!("OMC_RT_LDFLAGS_GENERATED_CODE_SIM") {
@@ -254,25 +244,6 @@ pub const fmilibLibs: &str = match option_env!("OMC_FMILIB_LDFLAGS") {
 /// the pair below: the ParModelica auto runtime (`libParModelicaAuto`) ships
 /// with the OpenModelica build on every supported platform.
 pub const parModelicaAutoLibs: &str = " -lParModelicaAuto -ltbb ";
-
-/// `@WITH_HWLOC@` defaults to 0 on every platform unless explicitly
-/// requested at configure time; mirror the default.
-pub const hwloc: &str = "";
-
-pub static systemLibs: std::sync::LazyLock<metamodelica::List<ArcStr>> = std::sync::LazyLock::new(|| {
-    if isWindows {
-        // Autoconf.mo.omdev.mingw: constant list<String> systemLibs = {};
-        metamodelica::nil()
-    } else {
-        list![
-            literal!("-lomcruntime"),
-            literal!("-lexpat"),
-            literal!("-lsqlite3"),
-            literal!("-lomcgc"),
-            arcstr::literal!(hwloc)
-        ]
-    }
-});
 
 /// `$host_cpu` for the compilation target. Extend the chain when porting to
 /// a new architecture — an explicit "unknown" keeps path construction

@@ -42,11 +42,7 @@ extern "C" {
 #include "../omc_inline.h"
 
 /* One string vocabulary per runtime, under the same names. */
-#if defined(OMC_METAMODELICA_RUNTIME)
-#include "../meta/meta_modelica_string.h"
-#else
 #include "modelica_string.h"
-#endif
 #include "../gc/omc_gc.h"
 #include "ModelicaUtilitiesExtra.h"
 #include "index_spec.h"

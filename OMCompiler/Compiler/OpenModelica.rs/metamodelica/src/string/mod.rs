@@ -33,9 +33,9 @@ pub fn intStringChar(i: i32) -> ArcStr {
 
 /// Parses an integer from a string. Fails if the string is not a valid integer.
 ///
-/// Mirrors `nobox_stringInt` (meta_modelica_builtin.c): `strtol` skips
-/// leading whitespace, and the conversion fails unless everything after the
-/// number has been consumed (so trailing whitespace is an error).
+/// Leading whitespace is skipped (as by `strtol`), and the conversion fails
+/// unless everything after the number has been consumed (so trailing
+/// whitespace is an error).
 pub fn stringInt(str: ArcStr) -> Result<i32> {
     str.trim_start_matches(c_isspace)
         .parse::<i32>()
@@ -50,11 +50,9 @@ fn c_isspace(c: char) -> bool {
 /// Parses a real from a string.
 /// Fails unless the whole string can be consumed.
 ///
-/// Mirrors `nobox_stringReal` (meta_modelica_builtin.c): `strtod` skips
-/// leading whitespace — e.g. `" 2.10"` from a CSV column parses — and the
-/// conversion fails unless everything after the number has been consumed.
-/// (C99 hex-float syntax, which strtod would also accept, is not supported
-/// by Rust's parser; no caller is known to rely on it.)
+/// Leading whitespace is skipped (as by `strtod`) — e.g. `" 2.10"` from a CSV
+/// column parses — and the conversion fails unless everything after the
+/// number has been consumed. C99 hex-float syntax is not supported.
 pub fn stringReal(str: ArcStr) -> Result<Real> {
     str.trim_start_matches(c_isspace)
         .parse::<f64>()

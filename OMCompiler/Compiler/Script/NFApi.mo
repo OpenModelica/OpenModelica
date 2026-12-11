@@ -65,6 +65,7 @@ import InstContext = NFInstContext;
 
 import Absyn.Path;
 import AbsynToSCode;
+import AvlTreePathFunction;
 import CevalScriptBackend;
 import NFInstanceAPI;
 import Config;
@@ -123,16 +124,13 @@ function evaluateAnnotation
   input Absyn.Annotation inAnnotation;
   output String outString = "";
 protected
-  Boolean b, s;
+  Boolean s;
 algorithm
-  b := FlagsUtil.set(Flags.SCODE_INST, true);
   s := FlagsUtil.set(Flags.NF_SCALARIZE, true); // #5689
   try
     outString := evaluateAnnotation_dispatch(absynProgram, classPath, inAnnotation);
-    FlagsUtil.set(Flags.SCODE_INST, b);
     FlagsUtil.set(Flags.NF_SCALARIZE, s);
   else
-    FlagsUtil.set(Flags.SCODE_INST, b);
     FlagsUtil.set(Flags.NF_SCALARIZE, s);
     fail();
   end try;
@@ -147,9 +145,8 @@ function evaluateAnnotationRecords
   input list<Absyn.ElementArg> annotations;
   output list<String> strings = {};
 protected
-  Boolean b, s;
+  Boolean s;
 algorithm
-  b := FlagsUtil.set(Flags.SCODE_INST, true);
   s := FlagsUtil.set(Flags.NF_SCALARIZE, true);
 
   for arg in annotations loop
@@ -165,7 +162,6 @@ algorithm
   end for;
 
   strings := listReverse(strings);
-  FlagsUtil.set(Flags.SCODE_INST, b);
   FlagsUtil.set(Flags.NF_SCALARIZE, s);
 end evaluateAnnotationRecords;
 
@@ -367,6 +363,31 @@ algorithm
 end evaluateAnnotationRecord;
 
 public
+function evaluateString
+  "Evaluates a String expression of an annotation, e.g. the info of a
+   Documentation annotation."
+  input Absyn.Exp absynExp;
+  output String str;
+protected
+  InstNode top;
+  Expression exp;
+  Type ty;
+algorithm
+  str := match absynExp
+    case Absyn.STRING() then System.unescapedString(absynExp.value);
+    else
+      algorithm
+        (_, top) := NFInstanceAPI.mkTop(SymbolTable.getAbsyn(), SOME(SymbolTable.getSCode()), "evaluateString");
+        exp := NFInst.instExp(absynExp, top, ANNOTATION_CONTEXT, Absyn.dummyInfo);
+        (exp, ty) := Typing.typeExp(exp, ANNOTATION_CONTEXT, Absyn.dummyInfo);
+        true := Type.isString(ty);
+        Expression.STRING(str) := Ceval.evalExp(exp);
+      then
+        str;
+  end match;
+end evaluateString;
+
+public
 function evaluateAnnotations
   "Instantiates the annotation class, gets the DAE and populates the annotation result"
   input Absyn.Program absynProgram;
@@ -374,16 +395,13 @@ function evaluateAnnotations
   input list<Absyn.Element> inElements;
   output list<String> outStringLst = {};
 protected
-  Boolean b, s;
+  Boolean s;
 algorithm
-  b := FlagsUtil.set(Flags.SCODE_INST, true);
   s := FlagsUtil.set(Flags.NF_SCALARIZE, true); // #5689
   try
     outStringLst := evaluateAnnotations_dispatch(absynProgram, classPath, inElements);
-    FlagsUtil.set(Flags.SCODE_INST, b);
     FlagsUtil.set(Flags.NF_SCALARIZE, s);
   else
-    FlagsUtil.set(Flags.SCODE_INST, b);
     FlagsUtil.set(Flags.NF_SCALARIZE, s);
     fail();
   end try;
@@ -468,7 +486,7 @@ protected
   InstNode expanded_cls, cls;
   SCode.Program program;
   String name, id1, id2;
-  Boolean b, s;
+  Boolean s;
   InstContext.Type context;
 algorithm
   // do some quick checks
@@ -483,7 +501,6 @@ algorithm
   end match;
 
   // else, do the hard stuff!
-  b := FlagsUtil.set(Flags.SCODE_INST, true);
   s := FlagsUtil.set(Flags.NF_SCALARIZE, true); // #5689
   try
     if not Flags.isSet(Flags.NF_API_NOISE) then
@@ -507,14 +524,12 @@ algorithm
       ErrorExt.rollBack("NFApi.mkFullyQual");
     end if;
 
-    FlagsUtil.set(Flags.SCODE_INST, b);
     FlagsUtil.set(Flags.NF_SCALARIZE, s);
   else
     if not Flags.isSet(Flags.NF_API_NOISE) then
       ErrorExt.rollBack("NFApi.mkFullyQual");
     end if;
 
-    FlagsUtil.set(Flags.SCODE_INST, b);
     FlagsUtil.set(Flags.NF_SCALARIZE, s);
 
     if failOnError then
@@ -760,11 +775,6 @@ protected
   array<InstNode> exts;
   Integer start_idx;
 algorithm
-  if not Flags.isSet(Flags.SCODE_INST) then
-    extendsPaths := {};
-    return;
-  end if;
-
   (_, _, cls_node) := frontEndLookup(program, classPath);
 
   if not InstNode.isClass(cls_node) then
@@ -798,11 +808,6 @@ protected
   Class cls;
   array<InstNode> exts;
 algorithm
-  if not Flags.isSet(Flags.SCODE_INST) then
-    result := ValuesMake.makeBoolean(false);
-    return;
-  end if;
-
   (_, _, cls_node) := frontEndLookup(program, classPath);
 
   if not InstNode.isClass(cls_node) then

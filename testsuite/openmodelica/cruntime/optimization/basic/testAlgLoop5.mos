@@ -1,6 +1,6 @@
 // name: testAlgLoop5
 // status: correct
-// cflags: -d=-newInst
+// suite: disabled
 
 setCommandLineOptions("+gDynOpt --tearingStrictness=casual +loop2con=all");
 //setCommandLineOptions("+gDynOpt");

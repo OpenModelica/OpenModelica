@@ -7,15 +7,13 @@
 // depends: UserDllCompilerDirectory-lib.c
 // suite: smoke
 // suite: nativeSharedLib
-// suite: nfScripting
 //
 // MLS 12.9.4: a compiler directory such as win64/vs2022 is used instead of
 // win64. With MSVC, the library in win64/vs2022 returns 1 and the one in
 // win64 returns 2, for the function that omc calls and for the simulation.
 // The other toolchains only have the library that returns 1. The package is
 // copied, not linked, so that its Resources are those of the test directory.
-// The old frontend's script loop does not call f before a simulation without
-// -d=gen.
+// The old frontend's script loop cannot call f.
 //
 
 loadFile("UserDllCompilerDirectory/package.mo"); getErrorString();

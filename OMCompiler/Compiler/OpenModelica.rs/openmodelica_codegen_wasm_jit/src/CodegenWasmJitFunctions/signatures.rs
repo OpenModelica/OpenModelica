@@ -1,4 +1,4 @@
-//! Function signatures: main signature types, variable/type -> `SigTy`.
+//! Function signatures: variable/type -> `SigTy`.
 
 use super::*;
 
@@ -105,9 +105,7 @@ pub(crate) fn sig_ty_quiet(ty: &DAE::Type) -> Result<SigTy> {
                 },
             }
         }
-        // A record class: an ordered set of component fields. MetaModelica
-        // uniontypes / metarecords (`T_METARECORD`) are a different runtime
-        // representation and are not handled here.
+        // A record class: an ordered set of component fields.
         // An external object is an opaque native `void*` held as an `i32` handle.
         DAE::Type::T_COMPLEX {
             complexClassType: ClassInf::State::EXTERNAL_OBJ { .. },

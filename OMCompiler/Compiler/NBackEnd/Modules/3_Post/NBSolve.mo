@@ -421,7 +421,8 @@ public
                   ({generic_comp}, implicit_index) := solveStrongComponent(generic_comp, funcMap, kind, implicit_index, slicing_map, varData, eqData);
                 then ();
                 else algorithm
-                  (generic_comp, solve_status, implicit_index) := solveGenericEquation(slice, funcMap, kind, implicit_index, slicing_map, varData, eqData);
+                  // every for-equation slice is called with the iterator values of the period
+                  (generic_comp, solve_status, implicit_index) := solveGenericEquation(slice, funcMap, kind, implicit_index, slicing_map, varData, eqData, true);
                 then ();
               end match;
             else
@@ -465,6 +466,7 @@ public
     input UnorderedMap<ComponentRef, list<Pointer<Equation>>> slicing_map;
     input VarData varData;
     input EqData eqData;
+    input Boolean keepIterations = false "a single iteration stays a for-equation";
   algorithm
     (comp, solve_status) := match comp
       local
@@ -473,13 +475,13 @@ public
         Equation eqn;
 
       case StrongComponent.SLICED_COMPONENT(var = var_slice, eqn = eqn_slice) guard(Equation.isForEquation(Slice.getT(eqn_slice))) algorithm
-        (comp, solve_status, implicit_index) := solveGenericEquationSlice(var_slice, eqn_slice, comp.var_cref, funcMap, kind, implicit_index, slicing_map, varData, eqData);
+        (comp, solve_status, implicit_index) := solveGenericEquationSlice(var_slice, eqn_slice, comp.var_cref, funcMap, kind, implicit_index, slicing_map, varData, eqData, keepIterations);
       then (comp, solve_status);
 
       // ToDo: make these actually resizable inside entwined equations (?)
       case StrongComponent.RESIZABLE_COMPONENT(var = var_slice, eqn = eqn_slice) guard(Equation.isForEquation(Slice.getT(eqn_slice))) algorithm
         eqn_slice := Slice.apply(eqn_slice, function Pointer.apply(func = function Equation.applyForOrder(order = comp.order)));
-        (comp, solve_status, implicit_index) := solveGenericEquationSlice(var_slice, eqn_slice, comp.var_cref, funcMap, kind, implicit_index, slicing_map, varData, eqData);
+        (comp, solve_status, implicit_index) := solveGenericEquationSlice(var_slice, eqn_slice, comp.var_cref, funcMap, kind, implicit_index, slicing_map, varData, eqData, keepIterations);
       then (comp, solve_status);
 
       // Scalar component inside an entwined block (no subscripts, full slice)
@@ -521,6 +523,7 @@ public
     input UnorderedMap<ComponentRef, list<Pointer<Equation>>> slicing_map;
     input VarData varData;
     input EqData eqData;
+    input Boolean keepIterations = false "a single iteration stays a for-equation";
   protected
     Pointer<Equation> eqn_ptr = Slice.getT(eqn_slice);
     Equation eqn;
@@ -528,10 +531,16 @@ public
     UnorderedMap<ComponentRef, Expression> replacements;
     Option<ComponentRef> iter_cref;
     ComponentRef solve_cref = cref;
+    list<Integer> indices = eqn_slice.indices;
   algorithm
+    // a scalar of an array body is solved from its row, the indices become frame indices
+    if not Type.isArray(ComponentRef.getSubscriptedType(cref, true)) then
+      (eqn_ptr, indices) := Equation.forBodyRow(eqn_ptr, indices);
+    end if;
+
     // single iterations of resizable loops stay generic, their index is only known at the analysis sizes
-    if List.hasOneElement(eqn_slice.indices) and isResizableForSlice(eqn_slice) then
-      iter_cref := iteratorCref(eqn_ptr, listHead(eqn_slice.indices), cref);
+    if List.hasOneElement(indices) and (keepIterations or isResizableForSlice(Slice.SLICE(eqn_ptr, indices))) then
+      iter_cref := iteratorCref(eqn_ptr, listHead(indices), cref);
     else
       iter_cref := NONE();
     end if;
@@ -541,20 +550,20 @@ public
       if solve_status >= Status.UNSOLVABLE then
         // solve the single iteration instead
         solve_cref := cref;
-        (eqn, solve_status) := Equation.singleSlice(eqn_ptr, listHead(eqn_slice.indices), Equation.sizes(eqn_ptr, true), cref,
+        (eqn, solve_status) := Equation.singleSlice(eqn_ptr, listHead(indices), Equation.sizes(eqn_ptr, true), cref,
           UnorderedMap.new<Expression>(ComponentRef.hash, ComponentRef.isEqual), functions);
       end if;
-    elseif List.hasOneElement(eqn_slice.indices) then
+    elseif List.hasOneElement(indices) then
       replacements := UnorderedMap.new<Expression>(ComponentRef.hash, ComponentRef.isEqual);
       // the index refers to the analysis sizes of resizable arrays
-      (eqn, solve_status) := Equation.singleSlice(eqn_ptr, listHead(eqn_slice.indices), Equation.sizes(eqn_ptr, Flags.getConfigBool(Flags.RESIZABLE_ARRAYS)), cref, replacements, functions);
+      (eqn, solve_status) := Equation.singleSlice(eqn_ptr, listHead(indices), Equation.sizes(eqn_ptr, Flags.getConfigBool(Flags.RESIZABLE_ARRAYS)), cref, replacements, functions);
     else
       (eqn, solve_status, implicit_index, _) := solveEquation(Pointer.access(eqn_ptr), cref, functions, kind, implicit_index, slicing_map, varData, eqData);
     end if;
 
     // ToDo: if solve_status not explicit -> algebraic loop with residual and Status.IMPLICIT
     if solve_status < Status.UNSOLVABLE then
-      solved_slice := Slice.SLICE(Pointer.create(eqn), eqn_slice.indices);
+      solved_slice := Slice.SLICE(Pointer.create(eqn), indices);
     else
       (solved_slice, implicit_index, solve_status) := solveForVarSlice(eqn_slice, var_slice, cref, functions, kind, implicit_index, slicing_map, varData, eqData);
     end if;
@@ -663,7 +672,7 @@ public
     Operator op;
     Expression default_exp, range, arg;
     Boolean expanded;
-    list<tuple<NFInstNode.InstNode, Expression>> iters = {};
+    list<tuple<InstNode, Expression>> iters = {};
   algorithm
     exp := match exp
       case Expression.CALL(call = call as Call.TYPED_CALL(arguments = {arg})) algorithm
@@ -676,8 +685,7 @@ public
         if not expanded then
           return;
         end if;
-        (default_exp, op) := if name == "sum" then (Expression.makeZero(ty), Operator.makeAdd(ty))
-                             else (Expression.makeOne(ty), Operator.makeMul(ty));
+        (default_exp, op) := getReductionDefaultAndOp(name, ty);
       then SimplifyExp.simplify(List.fold(Expression.arrayScalarElements(arg), function makeBinary(op = op), default_exp));
 
       case Expression.CALL(call = call as Call.TYPED_REDUCTION()) algorithm
@@ -693,13 +701,24 @@ public
           end if;
           iters := (Util.tuple21(iter), range) :: iters;
         end for;
-        (default_exp, op) := if name == "sum" then (Expression.makeZero(ty), Operator.makeAdd(ty))
-                             else (Expression.makeOne(ty), Operator.makeMul(ty));
+        (default_exp, op) := getReductionDefaultAndOp(name, ty);
       then SimplifyExp.simplify(Expression.foldReduction(call.exp, listReverse(iters), default_exp,
         function SimplifyExp.simplify(includeScope = false), function makeBinary(op = op)));
       else exp;
     end match;
   end expandReduction;
+
+  function getReductionDefaultAndOp
+    input String name;
+    input Type ty;
+    output Expression default;
+    output Operator op;
+  algorithm
+    (default, op) := match name
+      case "sum" then (Expression.makeZero(ty), Operator.makeAddCheckType(ty));
+      case "product" then (Expression.makeOne(ty), Operator.makeMulCheckType(ty));
+    end match;
+  end getReductionDefaultAndOp;
 
   function makeBinary
     input Expression exp1;
@@ -760,6 +779,7 @@ public
     input EqData eqData;
   protected
     ComponentRef var_cref;
+    Equation solved_eqn;
   algorithm
     if ComponentRef.isEmpty(var.name) then
       // empty variable name implies equation without return value
@@ -767,7 +787,12 @@ public
     else
       (var_cref, status) := getVarSlice(var.name, SOME(var.name), eqn);
       var_cref := if status < Status.UNSOLVABLE then var_cref else var.name;
-      (eqn, status, implicit_index, _) := solveEquation(eqn, var_cref, funcMap, kind, implicit_index, slicing_map, varData, eqData);
+      (solved_eqn, status, implicit_index, _) := solveEquation(eqn, var_cref, funcMap, kind, implicit_index, slicing_map, varData, eqData);
+      // an element x[k] can only be solved from sum(x) with the sum expanded
+      if status == Status.UNSOLVABLE then
+        (solved_eqn, status, implicit_index, _) := solveEquation(Equation.map(eqn, expandReduction), var_cref, funcMap, kind, implicit_index, slicing_map, varData, eqData);
+      end if;
+      eqn := solved_eqn;
     end if;
   end solveSingleStrongComponent;
 
@@ -1132,15 +1157,25 @@ public
       solvePrintInput(eqn, fixed_cref);
     end if;
 
+    // no element equation was found, an explicit solution would be array valued
+    if Equation.isArrayEquationForScalar(eqn, fixed_cref) then
+      status := Status.UNSOLVABLE;
+      invertRelation := RelationInversion.FALSE;
+      if Flags.isSet(Flags.DUMP_SOLVE) then
+        solvePrintOutput(eqn, status);
+      end if;
+      return;
+    end if;
+
     (eqn, status, invertRelation) := solveSimple(eqn, fixed_cref);
     // if the equation does not have a simple structure try to solve with other strategies
     if status == Status.UNPROCESSED then
-      residual := Equation.getResidualExp(eqn);
       // call general solving routine, can solve an equation, if a cref is contained once in the equation
-      (eqn, status) := solveUnique(eqn, residual, fixed_cref);
+      (eqn, status) := solveUnique(eqn, fixed_cref);
       if status == Status.EXPLICIT then
         invertRelation := RelationInversion.UNKNOWN; // TODO: make me depend on the derivative
-      else
+      elseif status <> Status.UNSOLVABLE then
+        residual := Equation.getResidualExp(eqn);
         diffArgs := Differentiate.DifferentiationArguments.simpleCref(fixed_cref, funcMap);
         try
           (derivative, diffArgs) := Differentiate.differentiateExpressionDump(residual, diffArgs, getInstanceName());
@@ -1308,7 +1343,7 @@ protected
       // not cref = exp
       case (Expression.LUNARY(exp = Expression.CREF(cref = checkCref)), exp)
         guard(ComponentRef.isEqual(cref, checkCref) and not Expression.containsCref(exp, cref))
-      then (Equation.updateLHSandRHS(eqn, Expression.logicNegate(lhs), Expression.logicNegate(rhs)), Status.EXPLICIT, RelationInversion.FALSE);
+      then (Equation.updateLHSandRHS(eqn, Expression.logicNegateCheckType(lhs), Expression.logicNegateCheckType(rhs)), Status.EXPLICIT, RelationInversion.FALSE);
 
       // 4.1 negate (MINUS) and swap lhs and rhs
       // exp = -cref
@@ -1320,7 +1355,7 @@ protected
       // exp = not cref
       case (exp, Expression.LUNARY(exp = Expression.CREF(cref = checkCref)))
         guard(ComponentRef.isEqual(cref, checkCref) and not Expression.containsCref(exp, cref))
-      then (Equation.updateLHSandRHS(eqn, Expression.logicNegate(rhs), Expression.logicNegate(lhs)), Status.EXPLICIT, RelationInversion.FALSE);
+      then (Equation.updateLHSandRHS(eqn, Expression.logicNegateCheckType(rhs), Expression.logicNegateCheckType(lhs)), Status.EXPLICIT, RelationInversion.FALSE);
 
       // simple solve tuples
       case (exp as Expression.TUPLE(), _) guard(tupleSolvable(exp.elements, {BVariable.getVarPointer(cref, sourceInfo())})) then (eqn, Status.EXPLICIT, RelationInversion.FALSE);
@@ -1398,7 +1433,7 @@ protected
     crefExp := Expression.fromCref(cref);
     ty := ComponentRef.getSubscriptedType(cref, true);
     numerator := replaceUndelayed(residual, crefExp, Expression.makeZero(ty));
-    mulOp := Operator.makeMul(ty);
+    mulOp := Operator.makeMulCheckType(ty);
     uminOp := Operator.makeUMinus(ty);
     // Set eqn: cref = - f/f'
     eqn := Equation.setLHS(eqn, crefExp);
@@ -1431,21 +1466,44 @@ protected
     solves a generic equation in terms of a cref that is contained only once
     returns Status.IMPLICIT if the equation can't be solved or the cref is contained multiple times"
     input output Equation eqn;
-    input Expression residual;
     input ComponentRef cref;
-    output Status status;
+    output Status status = Status.UNPROCESSED;
   protected
-    Expression crefExp = Expression.fromCref(cref), solvedRHS;
-    Boolean crefFound;
+    Expression exp_with, exp_without, solvedRHS;
+    Boolean is_in_lhs, is_in_rhs, crefFound;
     list<Expression> inverseInstructions = {};
     Type ty = ComponentRef.getSubscriptedType(cref, true);
   algorithm
-    // find a list of inverse operations or detect that a cref is contained more than once
-    (crefFound, inverseInstructions, status) := solveUniqueFindInstructions(residual, cref, false, inverseInstructions);
+    (exp_with, exp_without) := match (Equation.getLHS(eqn), Equation.getRHS(eqn))
+      local
+        Expression lhs, rhs;
 
-    if Flags.isSet(Flags.DUMP_SOLVE) then
-      solveUniquePrintInstructions(inverseInstructions, status);
+      case (SOME(lhs), SOME(rhs)) algorithm
+        is_in_lhs := Expression.containsCref(lhs, cref);
+        is_in_rhs := Expression.containsCref(rhs, cref);
+
+        if is_in_lhs and is_in_rhs then
+          status := Status.IMPLICIT;
+        elseif is_in_lhs and not is_in_rhs then
+          exp_with := lhs;
+          exp_without := rhs;
+        elseif not is_in_lhs and is_in_rhs then
+          exp_with := rhs;
+          exp_without := lhs;
+        elseif not is_in_lhs and not is_in_rhs then
+          status := Status.UNSOLVABLE;
+        end if;
+      then (exp_with, exp_without);
+
+      else (Equation.getResidualExp(eqn), Expression.makeZero(ty));
+    end match;
+
+    if status <> Status.UNPROCESSED then
+      return;
     end if;
+
+    // find a list of inverse operations or detect that a cref is contained more than once
+    (crefFound, inverseInstructions, status) := solveUniqueFindInstructions(exp_with, cref, false, inverseInstructions);
 
     // apply the inverse operations or return if implicit
     eqn := match status
@@ -1453,15 +1511,19 @@ protected
         then eqn;
       else algorithm
         if not crefFound then
-          // cref was not found in the residual expression; cannot solve explicitly
+          // cref was not found in the exp_with expression; cannot solve explicitly
+          // FIXME this should not be reachable...
           status := Status.IMPLICIT;
         else
+          if Flags.isSet(Flags.DUMP_SOLVE) then
+            solveUniquePrintInstructions(exp_without, inverseInstructions, status);
+          end if;
           status := Status.EXPLICIT;
-          solvedRHS := Expression.makeZero(ty);
+          solvedRHS := exp_without;
           for instruction in inverseInstructions loop
             solvedRHS := applyInstruction(solvedRHS, instruction);
           end for;
-          eqn := Equation.setLHS(eqn, crefExp);
+          eqn := Equation.setLHS(eqn, Expression.fromCref(cref));
           eqn := Equation.setRHS(eqn, solvedRHS);
         end if;
         then eqn;
@@ -1652,7 +1714,7 @@ protected
           if Expression.containsCref(exp.exp2, cref) then
             status := Status.IMPLICIT;
           else
-            inverseInstructions := Expression.BINARY(substExp, exp.operator, Expression.MULTARY({}, {exp.exp2}, Operator.makeMul(ty))) :: inverseInstructions;
+            inverseInstructions := Expression.BINARY(substExp, exp.operator, Expression.MULTARY({}, {exp.exp2}, Operator.makeMulCheckType(ty))) :: inverseInstructions;
           end if;
         else
           (crefFoundInRecursion, inverseInstructions, status) := solveUniqueFindInstructions(exp.exp2, cref, crefFound, inverseInstructions);
@@ -1675,7 +1737,7 @@ protected
             purity      = NFPrefixes.Purity.PURE
             ));
             // split the instructions, s.t. only top level search for substExp/dummyCref has to be performed in applyInstruction
-            inverseInstructions := local_exp1 :: Expression.MULTARY({substExp}, {local_exp2}, Operator.makeMul(ty)) :: inverseInstructions;
+            inverseInstructions := local_exp1 :: Expression.MULTARY({substExp}, {local_exp2}, Operator.makeMulCheckType(ty)) :: inverseInstructions;
           end if;
         end if;
         then ();
@@ -1876,7 +1938,7 @@ protected
             // calc inverse w.r.t first argument and append to instructions
             inverseInstructions := match name
               case "atan2" algorithm // atan2(x,y) -> x=y*tan($SUBST_CREF)
-                inverseInstructions := Expression.MULTARY({substExp, argExp2}, {}, Operator.makeMul(ty)) :: inverseInstructions;
+                inverseInstructions := Expression.MULTARY({substExp, argExp2}, {}, Operator.makeMulCheckType(ty)) :: inverseInstructions;
                 then solveUniqueCreateSubstCall(NFBuiltinFuncs.TAN_REAL, substExp, inverseInstructions);
               else algorithm // fallback -> set implicit
                 if Flags.isSet(Flags.DUMP_SOLVE) then
@@ -1896,7 +1958,7 @@ protected
             // calc inverse w.r.t second argument and append to instructions
             inverseInstructions := match name
               case "atan2" algorithm // atan2(x,y) -> y=x/tan($SUBST_CREF)
-                inverseInstructions := Expression.MULTARY({argExp1}, {substExp}, Operator.makeMul(ty)) :: inverseInstructions;
+                inverseInstructions := Expression.MULTARY({argExp1}, {substExp}, Operator.makeMulCheckType(ty)) :: inverseInstructions;
                 then solveUniqueCreateSubstCall(NFBuiltinFuncs.TAN_REAL, substExp, inverseInstructions);
               else algorithm // fallback -> set implicit
                 if Flags.isSet(Flags.DUMP_SOLVE) then
@@ -2060,11 +2122,12 @@ protected
   end solvePrintOutput;
 
   function solveUniquePrintInstructions
+    input Expression start;
     input list<Expression> inverseInstructions;
     input Status status;
   algorithm
     print("SolveUnique Instructions (substitute from top to bottom):\n");
-    print("\t0 (is initial)\n");
+    print("\t" + Expression.toString(start) + " (is initial)\n");
     for instruction in inverseInstructions loop
       print("\t" + Expression.toString(instruction) + "\n");
     end for;
@@ -2193,7 +2256,7 @@ protected
         dims      := Type.arrayDims(arrTy);
         sizes     := list(Dimension.size(dim) for dim in dims);
         elements  := expandArraySumExpDim(sizes, arrayCref, elemTy);
-        new_exp   := Expression.MULTARY(listReverse(elements), {}, Operator.makeAdd(elemTy));
+        new_exp   := Expression.MULTARY(listReverse(elements), {}, Operator.makeAddCheckType(elemTy));
       then new_exp;
 
       // a*x and x*a with vectors a and x -> a[1]*x[1] + ... + a[n]*x[n]
@@ -2204,10 +2267,10 @@ protected
         for i in 1:Dimension.size(listHead(Type.arrayDims(Expression.typeOf(exp.exp1)))) loop
           elements := Expression.BINARY(
             SimplifyExp.simplify(Expression.applySubscripts({Subscript.INDEX(Expression.INTEGER(i))}, exp.exp1)),
-            Operator.makeMul(elemTy),
+            Operator.makeMulCheckType(elemTy),
             SimplifyExp.simplify(Expression.applySubscripts({Subscript.INDEX(Expression.INTEGER(i))}, exp.exp2))) :: elements;
         end for;
-      then Expression.MULTARY(listReverse(elements), {}, Operator.makeAdd(elemTy));
+      then Expression.MULTARY(listReverse(elements), {}, Operator.makeAddCheckType(elemTy));
 
       else exp;
     end match;
@@ -2326,7 +2389,8 @@ protected
 
     if solve_status < Status.IMPLICIT then
       (eqn, solve_status, implicit_index, _) := solveEquation(eqn, var_cref, funcMap, kind, implicit_index, slicing_map, varData, eqData);
-      eqn_slice := Slice.SLICE(Pointer.create(eqn), {});
+      // an unsolved equation keeps its rows
+      eqn_slice := Slice.SLICE(Pointer.create(eqn), if solve_status == Status.EXPLICIT then {} else eqn_slice.indices);
     elseif solve_status == Status.IMPLICIT then
       // var_cref is a parent array containing cref as a slice; expand array sums to enable explicit solving
       eqn := Equation.map(eqn, function expandArraySumExp(arrayCref = var_cref));

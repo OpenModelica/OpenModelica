@@ -1,7 +1,6 @@
 // name: getElements1
 // keywords:
 // status: correct
-// cflags: -d=newInst
 
 loadString("
   package ReplaceableComment

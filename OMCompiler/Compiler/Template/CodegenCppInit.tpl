@@ -41,7 +41,6 @@ import CodegenUtil.*;
 import CodegenCppCommon;
 import CodegenFMUCommon;
 import CodegenFMU2;
-import CodegenFMU1;
 
 template modelInitXMLFile(SimCode simCode, String numRealVars, String numIntVars, String numBoolVars, String numStringVars, String FMUVersion, String FMUType, String FMUGuid, Boolean generateFMUModelDescription, String generatorComments, Text& complexStartExpressions, Text stateDerVectorName)
  "Generate a xml file that contains informations for initialization or for the FMU-structure"
@@ -52,9 +51,9 @@ template modelInitXMLFile(SimCode simCode, String numRealVars, String numIntVars
       //let algLoops = (listAppend(allEquations,initialEquations) |> eq => algLoopXML(eq, simCode, varToArrayIndexMapping, '<%numRealVars%> - 1') ;separator="\n")
       //let jacobianMatrices = jacobianMatricesXML(simCode.jacobianMatrices)
       let descriptionTag = if generateFMUModelDescription then "fmiModelDescription" else "ModelDescription"
-      let fmiDescriptionAttributes = if generateFMUModelDescription then fmiDescriptionAttributes(simCode, FMUVersion, FMUType, FMUGuid) else 'modelName="<%dotPath(modelInfo.name)%>"'
-      let fmiTypeDefinitions = if generateFMUModelDescription then CodegenFMUCommon.fmiTypeDefinitions(simCode, FMUVersion)
-      let fmiDefaultExperiment = if generateFMUModelDescription then CodegenFMUCommon.DefaultExperiment(simulationSettingsOpt, FMUVersion)
+      let fmiDescriptionAttributes = if generateFMUModelDescription then fmiDescriptionAttributes(simCode, FMUVersion, FMUType, FMUGuid) else 'modelName="<%dotPath(modelInfo.name)%>" generationTool="OpenModelica Compiler <%getVersionNr()%>"'
+      let fmiTypeDefinitions = if generateFMUModelDescription then CodegenFMUCommon.fmiTypeDefinitions(simCode)
+      let fmiDefaultExperiment = if generateFMUModelDescription then CodegenFMUCommon.DefaultExperiment(simulationSettingsOpt) else defaultExperiment(simulationSettingsOpt)
       <<
       <?xml version="1.0" encoding="UTF-8"?>
       <!--Generated with the modifications: <%generatorComments%> -->
@@ -80,6 +79,13 @@ template modelInitXMLFile(SimCode simCode, String numRealVars, String numIntVars
         %>
       */
 end modelInitXMLFile;
+
+template defaultExperiment(Option<SimulationSettings> simulationSettingsOpt)
+::=
+  match simulationSettingsOpt
+    case SOME(s as SIMULATION_SETTINGS(__)) then
+      '<DefaultExperiment startTime="<%s.startTime%>" stopTime="<%s.stopTime%>" stepSize="<%s.stepSize%>" tolerance="<%s.tolerance%>" solver="<%Util.escapeModelicaStringToXmlString(s.method)%>" outputFormat="<%Util.escapeModelicaStringToXmlString(s.outputFormat)%>" variableFilter="<%Util.escapeModelicaStringToXmlString(s.variableFilter)%>"/>'
+end defaultExperiment;
 
 template fmiDescriptionAttributes(SimCode simCode, String FMUVersion, String FMUType, String FMUGuid)
 ::=
@@ -188,15 +194,30 @@ template scalarVariableAttributeXML(SimVar simVar, SimCode simCode, String index
     case SIMVAR(source = SOURCE(info = info)) then
       let valueReference = SimCodeCodegenUtil.getValueReference(simVar, simCode, true)
       let alias = getAliasAttribute(aliasvar)
-      let causalityAtt = CodegenFMUCommon.getCausality(causality)
+      let causalityAtt = if generateFMUModelDescription then CodegenFMUCommon.getCausality(causality) else initCausality(causality)
       let variability = getVariablity(varKind)
       let description = if comment then 'description="<%Util.escapeModelicaStringToXmlString(comment)%>"'
       let hr = match hideResult case SOME(bval) then '<%bval%>'
-      let additionalAttributes = if generateFMUModelDescription then '' else 'isProtected="<%isProtected%>" hideResult="<%hr%>" isDiscrete="<%isDiscrete%>" isValueChangeable="<%isValueChangeable%>"'
+      let aliasVariable = match aliasvar
+        case ALIAS(varName = n)
+        case NEGATEDALIAS(varName = n) then ' aliasVariable="<%System.stringReplace(Util.escapeModelicaStringToXmlString(crefStrNoUnderscore(n)),"$", "_D_")%>"'
+      let additionalAttributes = if generateFMUModelDescription then '' else 'isProtected="<%isProtected%>" hideResult="<%hr%>" isDiscrete="<%isDiscrete%>" isValueChangeable="<%isValueChangeable%>"<%aliasVariable%>'
       <<
       name="<%System.stringReplace(Util.escapeModelicaStringToXmlString(crefStrNoUnderscore(name)),"$", "_D_")%>" valueReference="<%valueReference%>" <%description%> variability="<%variability%>" causality="<%causalityAtt%>" alias="<%alias%>" <%additionalAttributes%>
       >>
 end scalarVariableAttributeXML;
+
+template initCausality(Option<Causality> c)
+ "The causality as in <prefix>_init.bin."
+::=
+match c
+  case SOME(NONECAUS(__)) then "none"
+  case SOME(OUTPUT(__)) then "output"
+  case SOME(INPUT(__)) then "input"
+  case SOME(PARAMETER(__)) then "parameter"
+  case SOME(CALCULATED_PARAMETER(__)) then "calculatedParameter"
+  else "local"
+end initCausality;
 
 template getAliasAttribute(AliasVariable aliasvar)
   "Returns the alias Attribute of ScalarVariable."
@@ -305,69 +326,6 @@ template ScalarVariableTypeStartAttribute(SimCode simCode, DAE.ComponentRef simV
           '<%startString%>'
     case NONE() then ''
 end ScalarVariableTypeStartAttribute;
-
-template algLoopXML(SimEqSystem eqs, SimCode simCode, HashTableCrIListArray.HashTable varToArrayIndexMapping, String indexForUndefinedReferences)
-::=
-  <<
-  <%
-  match(eqs)
-    case(SES_LINEAR(lSystem = ls as LINEARSYSTEM(__))) then
-      <<
-      <Linear eqIdx="<%ls.index%>" sparse="true" size="<%listLength(ls.vars)%>">
-        <Vars>
-          <%ls.vars |> v as SIMVAR(__) => '<Var type="double" index="<%SimCodeCodegenUtil.getVarIndexListByMapping(varToArrayIndexMapping,v.name,true,indexForUndefinedReferences)%>" />' ;separator="\n"%>
-        </Vars>
-      </Linear>
-      >>
-    case(SES_NONLINEAR(nlSystem = nls as NONLINEARSYSTEM(__))) then
-      <<
-      <NonLinear eqIdx="<%nls.index%>" size="<%listLength(nls.crefs)%>">
-        <Vars>
-          <%nls.crefs |> name => '<Var type="double" index="<%SimCodeCodegenUtil.getVarIndexListByMapping(varToArrayIndexMapping,name,true,indexForUndefinedReferences)%>" />' ;separator="\n"%>
-        </Vars>
-        <NominalVars>
-        <!-- Maybe Expressions here -->
-        </NominalVars>
-      </NonLinear>
-      >>
-    else
-      ''
-  %>
-  >>
-end algLoopXML;
-
-template jacobianMatricesXML(list<JacobianMatrix> JacobianMatrices)
-::=
-  let jacMats = (JacobianMatrices |> JAC_MATRIX(columns=mat, seedVars=vars, matrixName=name, sparsity=sparsepattern, coloredCols=colorList, maxColorCols=maxColor, jacobianIndex=jacIndex) =>
-    jacobianMatrixXML(jacIndex, mat, vars, name, sparsepattern, colorList, maxColor)
-    ;separator="\n";empty)
-  <<
-  <%jacMats%>
-  >>
-end jacobianMatricesXML;
-
-template jacobianMatrixXML(Integer indexJacobian, list<JacobianColumn> jacobianColumn, list<SimVar> seedVars, String matrixName, SparsityPattern sparsepattern, list<list<Integer>> colorList, Integer maxColor)
-::=
-  let indexColumn = (jacobianColumn |> JAC_COLUMN(numberOfResultVars=nRows) => '<%nRows%>'; separator="\n")
-  let jacvals = (sparsepattern |> (index,indexes) hasindex index0 =>
-                   '<Column>
-                   <%(indexes |> i_index hasindex index1 =>
-                     (
-                       match indexColumn case "1" then '<Entry indexX="<%index%>" indexY="0" valueIndex="0"/>'
-                       else '<Entry indexX="<%index%>" indexY="<%i_index%>" valueIndex="<%i_index%>"/>'
-                     );separator="\n"
-                   )%>
-                   </Column>'
-                 ;separator="\n"
-                )
-  <<
-  <Matrix name="<%matrixName%>">
-    <Column>
-      <%jacvals%>
-    </Column>
-  </Matrix>
-  >>
-end jacobianMatrixXML;
 
 annotation(__OpenModelica_Interface="codegen_cpp_common");
 end CodegenCppInit;

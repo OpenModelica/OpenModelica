@@ -36,7 +36,6 @@ set(OM_PACKAGE_COMPONENTS
     omshell
     omedit
     omsens
-    omoptim
     omlibrary
     # Installed above. It holds no program, only dependencies on the components here.
     meta
@@ -69,7 +68,7 @@ include(CPack)
 
 # omc and simrt need each other, and both directions are real: simulating a model means
 # generating C, and that C includes simrt's headers and links its libSimulationRuntimeC,
-# while libSimulationRuntimeC in turn links the libOpenModelicaRuntimeC, libomcgc and
+# while libSimulationRuntimeC in turn links the libOpenModelicaRuntimeC and
 # libomc_result that are installed here. Saying so in only one direction is what let
 # `apt-get install openmodelica-omc` produce an omc that could not compile anything:
 # "fatal error: 'omc_simulation_settings.h' file not found".
@@ -186,13 +185,6 @@ cpack_add_component(omsens
                     DEPENDS omedit
                     GROUP GUIClients
                     DESCRIPTION "The OMSens sensitivity analysis plugin for OMEdit."
-                    )
-
-cpack_add_component(omoptim
-                    DISPLAY_NAME "OMOptim"
-                    DEPENDS simrt omplot
-                    GROUP GUIClients
-                    DESCRIPTION "The (legacy) OpenModelica optimization GUI. Off by default, see OM_OMOPTIM_ENABLE."
                     )
 
 cpack_add_component(omlibrary

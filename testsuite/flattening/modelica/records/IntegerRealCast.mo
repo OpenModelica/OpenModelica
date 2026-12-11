@@ -33,7 +33,6 @@ equation
 
 value = getData(0);
 
-  annotation(__OpenModelica_commandLineOptions="+d=nogen");
 end MissingCast;
 // Result:
 // class MissingCast

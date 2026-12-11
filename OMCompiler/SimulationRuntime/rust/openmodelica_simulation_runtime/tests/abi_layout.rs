@@ -11,7 +11,7 @@
 //! source tree, and skips only if that fails too — a mirrored build copy run
 //! outside CMake. Headers that are found but do not compile are a failure.
 
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 use std::process::Command;
 
 use SimulationRuntimeRust::abi;
@@ -25,21 +25,7 @@ fn include_dirs() -> Option<Vec<PathBuf>> {
     // <repo>/OMCompiler/SimulationRuntime/rust/<crate> -> <repo>/OMCompiler/SimulationRuntime/c
     let manifest = PathBuf::from(env!("CARGO_MANIFEST_DIR"));
     let c = manifest.parent()?.parent()?.join("c");
-    let gc = find_gc_h(&c)?;
-    c.join("simulation_data.h").exists().then(|| vec![c, gc])
-}
-
-/// `gc/omc_gc.h` angle-includes Boehm's `gc.h`, which lives in 3rdParty.
-fn find_gc_h(c_dir: &Path) -> Option<PathBuf> {
-    let third = c_dir.parent()?.parent()?.join("3rdParty/gc");
-    for sub in ["include", "gc-8.2.8/include", "gc/include"] {
-        let p = third.join(sub);
-        if p.join("gc.h").exists() {
-            return Some(p);
-        }
-    }
-    // A configured build tree has an installed copy; take the first one found.
-    None
+    c.join("simulation_data.h").exists().then(|| vec![c])
 }
 
 #[test]
@@ -93,6 +79,10 @@ fn abi_matches_the_c_headers() {
     // layout: `OMC_MINIMAL_RUNTIME` shrinks `rtclock_t` and ends `DATA` early.
     if cfg!(omc_fmi_runtime) {
         cmd.arg("-DOMC_MINIMAL_RUNTIME=1").arg("-DOMC_FMI_RUNTIME=1");
+    } else if cfg!(unix) {
+        // As the runtime and the generated code are compiled: `threadData_t` has
+        // its mutex.
+        cmd.arg("-DOM_HAVE_PTHREADS");
     }
     cmd.arg(&src).arg("-o").arg(&exe);
     let out = cmd.output().expect("run the C compiler");

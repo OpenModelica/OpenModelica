@@ -100,7 +100,7 @@ case SIMCODE(__) then
     <%if isFMIMEType(FMUType) then ModelExchange(simCode, sourceFiles)%>
     <%if isFMICSType(FMUType) then CoSimulation(simCode, FMUType, sourceFiles)%>
     <%UnitDefinitions(simCode)%>
-    <%fmiTypeDefinitions(simCode, "2.0")%>
+    <%fmiTypeDefinitions(simCode)%>
     <% if Flags.isSet(Flags.FMU_EXPERIMENTAL) then
     <<
     <LogCategories>
@@ -132,8 +132,8 @@ case SIMCODE(__) then
       <Category name="logFmi2Call" />
     </LogCategories>
     >> %>
-    <%DefaultExperiment(simulationSettingsOpt, "2.0")%>
-    <%fmiModelVariables(simCode, "2.0")%>
+    <%DefaultExperiment(simulationSettingsOpt)%>
+    <%fmiModelVariables(simCode)%>
     <%ModelStructure(modelStructure)%>
   </fmiModelDescription>
   >>

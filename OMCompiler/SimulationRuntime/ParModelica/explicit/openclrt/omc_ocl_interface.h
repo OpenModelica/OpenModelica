@@ -95,11 +95,11 @@ void ocl_set_local_kernel_arg(cl_kernel kernel, int arg_nr, size_t in_size);
 //overloaded functions from real/integer/boolean _array in the C_runtime library
 //for allocating and copying arrays to openCL device
 
-void alloc_integer_array(device_integer_array *dest, int ndims, ...);
+//allocates the elements on the device. Same arguments as omc_array_alloc_dims.
+void omc_device_array_alloc_dims(device_array *dest, int ndims, const _index_t *dims, size_t sze);
 
-void alloc_real_array(device_integer_array *dest, int ndims, ...);
-
-void alloc_device_local_real_array(device_local_real_array *dest, int ndims, ...);
+//only the sizes: the kernel gets the __local memory.
+void omc_device_local_array_alloc_dims(device_array *dest, int ndims, const _index_t *dims);
 
 void simple_array_copy_data(device_array dev_array_ptr, base_array_t* host_array_ptr, size_t elem_size);
 

@@ -147,10 +147,10 @@ pub(super) fn build_equations_synchronous_fn(
 }
 
 /// Build `functionInitStartValues(SimData*)`: every real variable's `start`
-/// attribute slot, in real-variable index order — the values C's `_init.xml`
+/// attribute slot, in real-variable index order — the values C's `_init.bin`
 /// carries. The driver copies the slots over the live region afterwards (C's
 /// `setAllVarsToStart`), so `-iif`/`-override` land in between. Literals only, as
-/// in C's `SerializeInitXML.expString`: evaluating a parameter-bound start here
+/// in C's `SerializeInitBin.literalElements`: evaluating a parameter-bound start here
 /// would put it on the wrong side of the `pre`-value snapshot.
 pub(super) fn build_init_start_values_fn(
     reals: &[&SimCodeVar::SimVar],
@@ -216,8 +216,8 @@ pub(super) fn bound_attr_equations(
     out
 }
 
-/// What C's `_init.xml` records for an attribute, i.e. what
-/// `SerializeInitXML.expString` serializes: a literal, and nothing else.
+/// What C's `_init.bin` records for an attribute, i.e. what
+/// `SerializeInitBin.literalElements` serializes: a literal, and nothing else.
 pub(super) fn literal_value(exp: &Option<metamodelica::Ref<DAE::Exp>>) -> Option<f64> {
     fn eval(e: &DAE::Exp) -> Option<f64> {
         use DAE::Exp as E;
@@ -476,12 +476,22 @@ pub(super) fn build_store_delayed_fn(
     by_name: &HashMap<String, FnInfo>,
     literals: &mut Literals,
 ) -> Result<we::Function> {
-    let mut delayed: Vec<(
-        i32,
-        metamodelica::Ref<DAE::Exp>,
-        metamodelica::Ref<DAE::Exp>,
-        metamodelica::Ref<DAE::Exp>,
-    )> = lst(&sim_code.delayedExps.delayedExps)
+    let delayed = delayed_exps(sim_code)?;
+    let sim = sim_ctx(var_map);
+    let mut ctx = FnCtx::new_sim(sim, by_name, literals);
+    ctx.emit_store_delayed(&delayed)?;
+    let (locals, instrs) = ctx.finish_sim();
+    let mut func = we::Function::new(locals.into_iter().map(|t| (1u32, t)));
+    for i in &instrs {
+        func.instruction(i);
+    }
+    Ok(func)
+}
+
+/// The `delay(...)` expressions as `(index, expression, delay, delayMax)`, the
+/// delays of for-loops unrolled.
+pub(super) fn delayed_exps(sim_code: &SimCode::SimCode) -> Result<Vec<DelayedExp>> {
+    let mut delayed: Vec<DelayedExp> = lst(&sim_code.delayedExps.delayedExps)
         .map(|(i, (e, d, dmax))| (*i, e.clone(), d.clone(), dmax.clone()))
         .collect();
     for (idx, (e, d, dmax), iters) in lst(&sim_code.delayedExps.delayedLoops) {
@@ -518,16 +528,15 @@ pub(super) fn build_store_delayed_fn(
             delayed.push((i, bind(e)?, bind(d)?, bind(dmax)?));
         }
     }
-    let sim = sim_ctx(var_map);
-    let mut ctx = FnCtx::new_sim(sim, by_name, literals);
-    ctx.emit_store_delayed(&delayed)?;
-    let (locals, instrs) = ctx.finish_sim();
-    let mut func = we::Function::new(locals.into_iter().map(|t| (1u32, t)));
-    for i in &instrs {
-        func.instruction(i);
-    }
-    Ok(func)
+    Ok(delayed)
 }
+
+pub(super) type DelayedExp = (
+    i32,
+    metamodelica::Ref<DAE::Exp>,
+    metamodelica::Ref<DAE::Exp>,
+    metamodelica::Ref<DAE::Exp>,
+);
 
 /// Build `functionInitDelay(SimData*)`: `rt_delay_init(n_delays, time)`, called at
 /// init with `time == startTime`.
@@ -546,7 +555,7 @@ pub(super) fn build_init_delay_fn(n_delays: u32) -> we::Function {
 
 /// The model's `spatialDistribution(...)` operators, lowest index first (the
 /// backend collects them in reverse).
-fn spatial_ops(sim_code: &SimCode::SimCode) -> Vec<SimCode::SpatialDistribution> {
+pub(super) fn spatial_ops(sim_code: &SimCode::SimCode) -> Vec<SimCode::SpatialDistribution> {
     let mut ops: Vec<SimCode::SpatialDistribution> = lst(&sim_code.spatialInfo.spatialDistributions).cloned().collect();
     ops.sort_by_key(|sd| sd.index);
     ops

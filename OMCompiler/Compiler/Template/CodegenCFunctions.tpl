@@ -33,7 +33,7 @@
  *
  */
 
-// This file defines templates for transforming Modelica/MetaModelica code to C
+// This file defines templates for transforming Modelica code to C
 // code. They are used in the code generator phase of the compiler to write
 // target code.
 //
@@ -47,84 +47,6 @@ package CodegenCFunctions
 
 import interface SimCodeTV;
 import CodegenUtil.*;
-import ExpressionDumpTpl;
-
-/* public */ template generateEntryPoint(Absyn.Path entryPoint, String url) "used in Compiler/Script/CevalScript.mo"
-::=
-let name = ("omc_" + underscorePath(entryPoint))
-<<
-/* This is an automatically generated entry point to a MetaModelica function */
-
-#if defined(__cplusplus)
-extern "C" {
-#endif
-
-#if defined(OMC_ENTRYPOINT_STATIC)
-
-#include <stdio.h>
-#include <openmodelica.h>
-
-DLLImport extern int __omc_main(int argc, char **argv);
-
-int main(int argc, char **argv)
-{
-  return __omc_main(argc, argv);
-}
-
-#else
-
-#include <meta/meta_modelica.h>
-#include <stdio.h>
-extern void
-#if defined(OMC_GENERATE_RELOCATABLE_CODE)
-(*<%name%>)
-#else
-<%name%>
-#endif
-(threadData_t*,modelica_metatype);
-
-#ifdef _OPENMP
-#include<omp.h>
-/* Hack to make gcc-4.8 link in the OpenMP runtime if -fopenmp is given */
-int (*force_link_omp)(void) = omp_get_num_threads;
-#endif
-
-static int rml_execution_failed()
-{
-  fflush(NULL);
-  fprintf(stderr, "Execution failed!\n");
-  fflush(NULL);
-  return 1;
-}
-
-DLLModelDirection int __omc_main(int argc, char **argv)
-{
-  OMC_INIT(0);
-  {
-  void *lst = mmc_mk_nil();
-  int i = 0;
-
-  for (i=argc-1; i>0; i--) {
-    lst = mmc_mk_cons(mmc_mk_scon(argv[i]), lst);
-  }
-
-  <%mainTop('<%name%>(threadData, lst);',url)%>
-  }
-
-  <%if Flags.isSet(HPCOM) then "terminateHpcOmThreads();" %>
-  fflush(NULL);
-  EXIT(0);
-  return 0;
-}
-
-#endif
-
-#if defined(__cplusplus)
-} /* end extern "C" */
-#endif
-
->>
-end generateEntryPoint;
 
 template mainTop(Text mainBody, String url)
 ::=
@@ -149,192 +71,9 @@ template mainTop(Text mainBody, String url)
   >>
 end mainTop;
 
-/* public */ template translateFunctions(FunctionCode functionCode)
-  "Generates C code and Makefile for compiling and calling Modelica and
-  MetaModelica functions.
-  used in Compiler/SimCode/SimCodeMain.mo"
-::=
-  match functionCode
-  case fc as FUNCTIONCODE(__) then
-    let()= System.tmpTickResetIndex(0,2) /* auxFunction index */
-    let()= System.tmpTickResetIndex(0,20)  /*parfor index*/
-    let &staticPrototypes = buffer ""
-    let filePrefix = name
-    let _= (if mainFunction then textFile(functionsMakefile(functionCode), '<%filePrefix%>.makefile'))
-    let()= textFile(functionsHeaderFile(filePrefix, mainFunction, functions, extraRecordDecls, staticPrototypes), '<%filePrefix%>.h')
-    let()= textFileConvertLines(functionsFile(filePrefix, mainFunction, functions, literals, staticPrototypes), '<%filePrefix%>.c')
-    let()= textFile(externalFunctionIncludes(fc.externalFunctionIncludes), '<%filePrefix%>_includes.h')
-    let()= textFile(recordsFile(filePrefix, extraRecordDecls, false /*isSimulation*/), '<%filePrefix%>_records.c')
-    // If ParModelica generate the kernels file too.
-    if acceptParModelicaGrammar() then
-      let()= textFile(functionsParModelicaKernelsFile(filePrefix, mainFunction, functions), '<%filePrefix%>_kernels.cl')
-    "" // Return empty result since result written to files directly
-  end match
-end translateFunctions;
-
-template translateFunctionHeaderFiles(FunctionCode functionCode)
-::=
-  match functionCode
-  case fc as FUNCTIONCODE(__) then
-    let()= System.tmpTickResetIndex(0,2) /* auxFunction index */
-    let()= System.tmpTickResetIndex(0,20)  /*parfor index*/
-    let &staticPrototypes = buffer ""
-    let filePrefix = name
-    let _= (if mainFunction then textFile(functionsMakefile(functionCode), '<%filePrefix%>.makefile'))
-    let()= textFile(functionsHeaderFile(filePrefix, mainFunction, functions, extraRecordDecls, staticPrototypes), '<%filePrefix%>.h')
-    let()= textFile(externalFunctionIncludes(fc.externalFunctionIncludes), '<%filePrefix%>_includes.h')
-    let()= textFile(recordsFile(filePrefix, extraRecordDecls, false /*isSimulation*/), '<%filePrefix%>_records.c')
-    "" // Return empty result since result written to files directly
-  end match
-end translateFunctionHeaderFiles;
-
-template functionsFile(String filePrefix,
-                       Option<SimCodeFunction.Function> mainFunction,
-                       list<SimCodeFunction.Function> functions,
-                       list<Exp> literals,
-                       Text &staticPrototypes)
- "Generates the contents of the main C file for the function case."
-::=
-  <<
-  #include "omc_simulation_settings.h"
-  #include "<%filePrefix%>.h"
-  <% /* Note: The literals may not be part of the header due to separate compilation */
-     literals |> literal hasindex i0 fromindex 0 => literalExpConst(literal,i0) ; separator="\n";empty
-  %>
-  #include "util/modelica.h"
-
-  #include "<%filePrefix%>_includes.h"
-
-  <%if acceptParModelicaGrammar() then
-  <<
-  /* the OpenCL Kernels file name needed in libParModelicaExpl.a */
-  const char* omc_ocl_kernels_source = "<%filePrefix%>_kernels.cl";
-  /* the OpenCL program. Made global to avoid repeated builds */
-  extern cl_program omc_ocl_program;
-  /* The default OpenCL device. If not set (=0) show the selection option.*/
-  unsigned int default_ocl_device = <%getDefaultOpenCLDevice()%>;
-  >>
-  %>
-
-  <%if staticPrototypes then
-  <<
-  /* default, do not make protected functions static */
-  #if !defined(PROTECTED_FUNCTION_STATIC)
-  #define PROTECTED_FUNCTION_STATIC
-  #endif
-  <%staticPrototypes%>
-  >>
-  %>
-
-  <%match mainFunction case SOME(fn) then functionBody(fn,true,false)%>
-  <%functionBodies(functions,false)%>
-  <%\n%>
-  >>
-end functionsFile;
-
-template functionsHeaderFile(String filePrefix,
-                       Option<SimCodeFunction.Function> mainFunction,
-                       list<SimCodeFunction.Function> functions,
-                       list<RecordDeclaration> extraRecordDecls,
-                       Text &staticPrototypes)
- "Generates the contents of the main C file for the function case."
-::=
-  <<
-  #ifndef <%makeC89Identifier(filePrefix)%>__H
-  #define <%makeC89Identifier(filePrefix)%>__H
-  <%commonHeader(filePrefix)%>
-  #ifdef __cplusplus
-  extern "C" {
-  #endif
-
-  <%extraRecordDecls |> rd => recordDeclarationHeader(rd) ;separator="\n"%>
-
-  <%match mainFunction case SOME(fn) then functionHeader(fn,true,false,staticPrototypes)%>
-
-  <%functionHeaders(functions, false, staticPrototypes)%>
-
-  #ifdef __cplusplus
-  }
-  #endif
-  #endif<%\n%>
-  >>
-  /* adrpo: leave a newline at the end of file to get rid of the warning */
-end functionsHeaderFile;
-
-template functionsMakefile(FunctionCode fnCode)
- "Generates the contents of the makefile for the function case."
-::=
-match getGeneralTarget(Config.simulationCodeTarget())
-case "msvc" then
-match fnCode
-case FUNCTIONCODE(makefileParams=MAKEFILE_PARAMS(__)) then
-  let libsStr = (makefileParams.libs ;separator=" ")
-  <<
-  # Makefile generated by OpenModelica
-  # Platform: <%makefileParams.platform%>
-  #
-  # For nmake. share/omc/scripts/Compile.bat sets the toolchain up and can
-  # override CC (OMC_TOOLCHAIN=clang-cl).
-
-  CC=cl
-  OMHOME=<%makefileParams.omhome%>
-  OMLIB=$(OMHOME)/lib/<%Config.targetTriple()%>/omc
-  CFLAGS=/nologo /MD /std:c17 /Od /wd4068 /DOM_HAVE_PTHREADS /DIMPORT_INTO
-  CPPFLAGS=<%makefileParams.includes ; separator=" "%> /I"$(OMHOME)/include/omc/c" /I"$(OMHOME)/include/omc"<%
-    if Flags.isSet(Flags.OMC_RELOCATABLE_FUNCTIONS) then " /DOMC_GENERATE_RELOCATABLE_CODE"
-  %>
-  LDFLAGS=/link /STACK:16777216 /LIBPATH:"$(OMLIB)" <%libsStr%> <%if metaModelicaRuntime() then "OpenModelicaCompiler.lib"%> <%makefileParams.runtimelibs%>
-
-  <%name%>: <%name%>.c <%name%>.h <%name%>_records.c
-  <%\t%>$(CC) /LD $(CFLAGS) $(CPPFLAGS) /Fe<%name%><%makefileParams.dllext%> <%name%>.c <%name%>_records.c $(LDFLAGS)
-  >>
-end match
-else
-match fnCode
-case FUNCTIONCODE(makefileParams=MAKEFILE_PARAMS(__)) then
-  let libsStr = (makefileParams.libs ;separator=" ")
-  let ParModelicaExpLibs = if acceptParModelicaGrammar() then '-lParModelicaExpl -lOpenCL' // else ""
-  let ExtraStack = if boolOr(stringEq(makefileParams.platform, "win32"),stringEq(makefileParams.platform, "win64")) then '--stack,16777216,'
-  let WinMingwExtraLibs = if metaModelicaRuntime() then (if boolOr(stringEq(makefileParams.platform, "win32"),stringEq(makefileParams.platform, "win64")) then '-lOpenModelicaCompiler')
-
-  <<
-  # Makefile generated by OpenModelica
-  # Platform: <%makefileParams.platform%>
-
-  # Dynamic loading uses -O0 by default
-  # define OMC_CFLAGS_OPTIMIZATION env variable to your desired optimization level to override this
-  OMC_CFLAGS_OPTIMIZATION=-O0
-  SIM_OR_DYNLOAD_OPT_LEVEL=$(OMC_CFLAGS_OPTIMIZATION)
-  CC=<%if acceptParModelicaGrammar() then 'g++' else '<%makefileParams.ccompiler%>'%>
-  CXX=<%makefileParams.cxxcompiler%>
-  LINK=<%makefileParams.linker%>
-  EXEEXT=<%makefileParams.exeext%>
-  DLLEXT=<%makefileParams.dllext%>
-  DEBUG_FLAGS=<% if Flags.isSet(Flags.GEN_DEBUG_SYMBOLS) then " -g" else "$(SIM_OR_DYNLOAD_OPT_LEVEL)" %>
-  CFLAGS= $(DEBUG_FLAGS) <%makefileParams.cflags%>
-  CPPFLAGS= <%makefileParams.includes ; separator=" "%> -I"<%makefileParams.omhome%>/include/omc/c" -I"<%makefileParams.omhome%>/include/omc" <%
-    if Flags.isSet(Flags.OMC_RELOCATABLE_FUNCTIONS) then " -DOMC_GENERATE_RELOCATABLE_CODE"
-  %>
-  # define OMC_LDFLAGS_LINK_TYPE env variable to "static" to override this
-  OMC_LDFLAGS_LINK_TYPE=dynamic
-  RUNTIME_LIBS=<%makefileParams.runtimelibs%>
-  LDFLAGS= -L"<%makefileParams.omhome%>/lib/<%Config.targetTriple()%>/omc" -Wl,<%ExtraStack%>-rpath,'<%makefileParams.omhome%>/lib/<%Config.targetTriple()%>/omc' <%ParModelicaExpLibs%> <%WinMingwExtraLibs%> <%makefileParams.ldflags%> $(RUNTIME_LIBS)
-  PERL=perl
-  MAINFILE=<%name%>.c
-
-  .PHONY: <%name%>
-  <%name%>: $(MAINFILE) <%name%>.h <%name%>_records.c
-  <%\t%> $(CC) $(CFLAGS) $(CPPFLAGS) -c -o <%name%>.o $(MAINFILE)
-  <%\t%> $(CC) $(CFLAGS) $(CPPFLAGS) -c -o <%name%>_records.o <%name%>_records.c
-  <%\t%> $(LINK) -o <%name%>$(DLLEXT) <%name%>.o <%name%>_records.o <%libsStr%> $(CFLAGS) $(CPPFLAGS) $(LDFLAGS) -lm
-  >>
-end match
-end functionsMakefile;
-
 template commonHeader(String filePrefix)
 ::=
   <<
-  <%if metaModelicaRuntime() then '#include "meta/meta_modelica.h"'%>
   #include "util/modelica.h"
   #include <stdio.h>
   #include <stdlib.h>
@@ -372,7 +111,7 @@ end externalFunctionIncludes;
 template functionHeaders(list<SimCodeFunction.Function> functions, Boolean isSimulation, Text &staticPrototypes)
  "Generates function header part in function files."
 ::=
-  (functions |> fn => functionHeader(fn, false, isSimulation, staticPrototypes) ; separator="\n\n")
+  (functions |> fn => functionHeader(fn, isSimulation, staticPrototypes) ; separator="\n\n")
 end functionHeaders;
 
 template functionHeadersParModelica(String filePrefix, list<SimCodeFunction.Function> functions)
@@ -395,17 +134,17 @@ end functionHeadersParModelica;
 template parallelFunctionHeadersImpl(list<SimCodeFunction.Function> functions)
  "Generates function header part in function files."
 ::=
-  (functions |> fn => parallelFunctionHeader(fn, false) ; separator="\n\n")
+  (functions |> fn => parallelFunctionHeader(fn) ; separator="\n\n")
 end parallelFunctionHeadersImpl;
 
-template functionHeader(SimCodeFunction.Function fn, Boolean inFunc, Boolean isSimulation, Text &staticPrototypes)
+template functionHeader(SimCodeFunction.Function fn, Boolean isSimulation, Text &staticPrototypes)
  "Generates function header part in function files."
 ::=
   match fn
     case FUNCTION(__) then
       <<
-      <%functionHeaderNormal(underscorePath(name), functionArguments, outVars, inFunc, visibility, false, isSimulation, staticPrototypes)%>
-      <%if not funcHasParallelInOutArrays(fn) then functionHeaderBoxed(underscorePath(name), functionArguments, outVars, inFunc, isBoxedFunction(fn), visibility, false, isSimulation, staticPrototypes)%>
+      <%functionHeaderNormal(underscorePath(name), functionArguments, outVars, visibility, false, isSimulation, staticPrototypes)%>
+      <%if not funcHasParallelInOutArrays(fn) then functionHeaderBoxed(underscorePath(name), functionArguments, outVars, isBoxedFunction(fn), visibility, false, isSimulation, staticPrototypes)%>
       >>
     case KERNEL_FUNCTION(__) then
       <<
@@ -413,15 +152,15 @@ template functionHeader(SimCodeFunction.Function fn, Boolean inFunc, Boolean isS
       >>
     case EXTERNAL_FUNCTION(dynamicLoad=true) then
       <<
-      <%functionHeaderNormal(underscorePath(name), funArgs, outVars, inFunc, visibility, true, isSimulation, staticPrototypes)%>
-      <%functionHeaderBoxed(underscorePath(name), funArgs, outVars, inFunc, isBoxedFunction(fn), visibility, true, isSimulation, staticPrototypes)%>
+      <%functionHeaderNormal(underscorePath(name), funArgs, outVars, visibility, true, isSimulation, staticPrototypes)%>
+      <%functionHeaderBoxed(underscorePath(name), funArgs, outVars, isBoxedFunction(fn), visibility, true, isSimulation, staticPrototypes)%>
 
       <%extFunDefDynamic(fn)%>
       >>
     case EXTERNAL_FUNCTION(__) then
       <<
-      <%functionHeaderNormal(underscorePath(name), funArgs, outVars, inFunc, visibility, false, isSimulation, staticPrototypes)%>
-      <%functionHeaderBoxed(underscorePath(name), funArgs, outVars, inFunc, isBoxedFunction(fn), visibility, false, isSimulation, staticPrototypes)%>
+      <%functionHeaderNormal(underscorePath(name), funArgs, outVars, visibility, false, isSimulation, staticPrototypes)%>
+      <%functionHeaderBoxed(underscorePath(name), funArgs, outVars, isBoxedFunction(fn), visibility, false, isSimulation, staticPrototypes)%>
 
       <%extFunDef(fn)%>
       >>
@@ -444,21 +183,21 @@ template functionHeader(SimCodeFunction.Function fn, Boolean inFunc, Boolean isS
         >>
       %>
 
-      <%functionHeaderBoxed(fname, funArgs, boxedRecordOutVars, inFunc, false, visibility, false, isSimulation, staticPrototypes)%>
+      <%functionHeaderBoxed(fname, funArgs, boxedRecordOutVars, false, visibility, false, isSimulation, staticPrototypes)%>
       >>
 end functionHeader;
 
-template parallelFunctionHeader(SimCodeFunction.Function fn, Boolean inFunc)
+template parallelFunctionHeader(SimCodeFunction.Function fn)
  "Generates function header part in function files."
 ::=
   match fn
     case PARALLEL_FUNCTION(__) then
       <<
-      <%functionHeaderParallelImpl(underscorePath(name), functionArguments, outVars, inFunc, false)%>;
+      <%functionHeaderParallelImpl(underscorePath(name), functionArguments, outVars, false)%>;
       >>
 end parallelFunctionHeader;
 
-template functionHeaderParallelImpl(String fname, list<Variable> fargs, list<Variable> outVars, Boolean inFunc, Boolean boxed)
+template functionHeaderParallelImpl(String fname, list<Variable> fargs, list<Variable> outVars, Boolean boxed)
  "Generates parmodelica paralell function header part in kernels files."
 ::=
   let fargsStr = (fargs |> var => funArgDefinitionKernelFunctionInterface(var) ;separator=", ")
@@ -500,7 +239,7 @@ template recordDeclaration(RecordDeclaration recDecl)
     <%recordDisownDef(r.name, r.variables)%>
     >>
     %>
-    <%if r.usedExternally then recordCopyExternalDefs(r.name, r.variables)%>
+    <%match r.externalStruct case SOME(extStruct as SimCodeFunction.EXTERNAL_STRUCT(__)) then recordCopyExternalDefs(r.name, r.variables, extStruct.memberNames)%>
     >>
   case r as RECORD_DECL_ADD_CONSTRCTOR(__) then
     <<
@@ -618,26 +357,15 @@ template recordDeclarationFullHeader(RecordDeclaration recDecl)
       case SOME(str) then
       <<
       typedef <%str%> <%rec_name%>;
-      <% if r.usedExternally then
-        <<
-        typedef <%str%>_external <%rec_name%>_external;
-        >>
-      %>
       >>
       else
       <<
       typedef struct {
         <%r.variables |> var as VARIABLE(__) => '<%varType(var)%> _<%CodegenUtil.crefStr(var.name)%>;' ;separator="\n"%>
       } <%rec_name%>;
-      <% if r.usedExternally then
-        <<
-        typedef struct {
-          <%r.variables |> var as VARIABLE(__) => '<%extType(var.ty, true, false, false)%> _<%CodegenUtil.crefStr(var.name)%>;' ;separator="\n"%>
-        } <%rec_name%>_external;
-        >>
-      %>
       >>
       %>
+      <%match r.externalStruct case SOME(extStruct) then externalStructDeclaration(rec_name, r.variables, extStruct)%>
       extern struct record_description <%underscorePath(r.defPath)%>__desc;
 
       void <%ctor_func_name%>(threadData_t *threadData, void* v_ths <%ctor_additional_inputs%>);
@@ -645,7 +373,7 @@ template recordDeclarationFullHeader(RecordDeclaration recDecl)
       void <%cpy_func_name%>(void* v_src, void* v_dst);
       #define <%cpy_macro_name%>(src,dst) <%cpy_func_name%>(&src, &dst)
 
-      <%if r.usedExternally then
+      <%match r.externalStruct case SOME(__) then
         <<
         void <%cpy_to_external_func_name%>(void* v_src, void* v_dst);
         #define <%cpy_to_external_macro_name%>(src,dst) <%cpy_to_external_func_name%>(&src, &dst)
@@ -751,23 +479,49 @@ template recordDisownDef(String rec_name, list<Variable> variables)
   >>
 end recordDisownDef;
 
-template recordCopyExternalDefs(String rec_name, list<Variable> variables)
- "Generates code for copying a record to/from the extrenal C counterpart.
- The external C counterpart of a record has data types set according to the
- Modelica Standard. The main difference right now is Intger tyepes. In
- OpenModelica Integer types are represented by 'long' a.k.a modelica_integer.
- In the external counter part of the record they are 'int'. These functions
- make sure the conversion is done using assigment (possiblly truncating values)
- to make sure that the data is not interpreted wrong due to the size differences.
- See #8591 for more info."
+template externalStructDeclaration(String rec_name, list<Variable> variables, SimCodeFunction.ExternalStruct extStruct)
+ "The C struct of a record that an external function takes (MLS 3.7, section
+  12.9.1.3), <rec_name>_external as its name in the generated code, and
+  <rec_name>_external_ptr as the pointer the function gets: void* for a struct
+  with no tag, which the external code may define with any name."
 ::=
-  let &varCopiesTo = buffer ""
-  let &varCopiesFrom = buffer ""
+match extStruct
+case s as SimCodeFunction.EXTERNAL_STRUCT(__) then
+  let members = (variables |> var as VARIABLE(__) hasindex i1 fromindex 1 => '<%extType(var.ty, true, false, false)%> <%listGet(s.memberNames, i1)%>;' ;separator="\n")
+  match s.tag
+  case "" then
+    <<
+    typedef struct {
+      <%members%>
+    } <%rec_name%>_external;
+    typedef void *<%rec_name%>_external_ptr;
+    >>
+  else
+    <<
+    <%if s.define then
+    <<
+    struct <%s.tag%> {
+      <%members%>
+    };
+    >>
+    %>
+    <%s.includes ;separator="\n"%>
+    typedef struct <%s.tag%> <%rec_name%>_external;
+    typedef <%rec_name%>_external *<%rec_name%>_external_ptr;
+    >>
+end externalStructDeclaration;
+
+template recordCopyExternalDefs(String rec_name, list<Variable> variables, list<String> memberNames)
+ "Generates code for copying a record to/from its C struct. The members of the
+ struct have the C types of the Modelica Standard, e.g. 'int' for an Integer,
+ which OpenModelica represents as 'long' (modelica_integer). The assignments
+ convert the values. See #8591 for more info."
+::=
   let &auxFunction = buffer ""
   let dst_pref = 'dst->'
   let src_pref = 'src->'
-  let _ = (variables |> var => recordMemberCopyToFromExternal(var, src_pref, dst_pref, true, &varCopiesTo, &auxFunction) ;separator="\n")
-  let _ = (variables |> var => recordMemberCopyToFromExternal(var, src_pref, dst_pref, false, &varCopiesFrom, &auxFunction) ;separator="\n")
+  let varCopiesTo = (variables |> var hasindex i1 fromindex 1 => recordMemberCopyToFromExternal(var, listGet(memberNames, i1), src_pref, dst_pref, true, &auxFunction) ;separator="\n")
+  let varCopiesFrom = (variables |> var hasindex i1 fromindex 1 => recordMemberCopyToFromExternal(var, listGet(memberNames, i1), src_pref, dst_pref, false, &auxFunction) ;separator="\n")
   <<
   void <%rec_name%>_copy_to_external_p(void* v_src, void* v_dst) {
     <%rec_name%>* src = (<%rec_name%>*)(v_src);
@@ -850,37 +604,32 @@ case var as VARIABLE(__) then
   end match
 end recordMemberCopy;
 
-template recordMemberCopyToFromExternal(Variable var, String src_pref, String dst_pref, Boolean copy_to, Text &varCopies, Text &auxFunction)
-  "Generates code for copying memembers of a record during a record copy  to/from the version
-   of the record created for use with external C code.
-   Right now this does not support copying of array or record record memebers. It only handles
-   simple scalar assignments"
+template recordMemberCopyToFromExternal(Variable var, String cName, String src_pref, String dst_pref, Boolean copy_to, Text &auxFunction)
+  "Generates code for copying a member of a record to/from the member cName of
+   its C struct."
 ::=
 match var
 case var as VARIABLE(__) then
-  let dstName = dst_pref + contextCrefNoPrevExp(var.name, contextFunction, &auxFunction)
-  let srcName = src_pref + contextCrefNoPrevExp(var.name, contextFunction, &auxFunction)
+  let memberName = contextCrefNoPrevExp(var.name, contextFunction, &auxFunction)
+  let dstName = dst_pref + (if copy_to then cName else memberName)
+  let srcName = src_pref + (if copy_to then memberName else cName)
 
   match ty
     case ty as T_ARRAY(__) then
-      let &varCopies += 'omc_assert(NULL, omc_dummyFileInfo, "Copying of array record members to/from external functions is not yet supported.");<%\n%>'
-      ""
+      error(sourceInfo(), 'Record member <%CodegenUtil.crefStr(var.name)%> is an array, which an external function cannot take.')
     case ty as T_STRING(__) then
-      let &varCopies += if copy_to then
-                          '<%dstName%> = omc_string_data(<%srcName%>);<%\n%>'
-                        else
-                          'omc_assert(NULL, omc_dummyFileInfo, "Copying of string record members from external functions is not yet supported.");<%\n%>'
-      ""
+      if copy_to then
+        '<%dstName%> = omc_string_data(<%srcName%>);'
+      else
+        'omc_string_move(&<%dstName%>, omc_string_new(<%srcName%> ? <%srcName%> : ""));'
     case ty as T_COMPLEX(complexClassType=RECORD(__)) then
       let recType = expTypeShort(ty)
-      let &varCopies += if copy_to then
-                          '<%recType%>_copy_to_external(<%srcName%>, <%dstName%>);<%\n%>'
-                        else
-                          '<%recType%>_copy_from_external(<%srcName%>, <%dstName%>);<%\n%>'
-      ""
+      if copy_to then
+        '<%recType%>_copy_to_external(<%srcName%>, <%dstName%>);'
+      else
+        '<%recType%>_copy_from_external(<%srcName%>, <%dstName%>);'
     else
-      let &varCopies += '<%dstName%> = <%srcName%>;<%\n%>'
-      ""
+      '<%dstName%> = <%srcName%>;'
 
   end match
 end recordMemberCopyToFromExternal;
@@ -1003,7 +752,7 @@ template arrayVarConstLiteralAlias(DAE.VarKind var_kind, Option<DAE.Exp> value, 
  "A Modelica `constant` array bound to a shared literal can never be assigned, so it can point
   straight at the literal instead of allocating a fresh copy of it on every call. Restricted to
   CONST on purpose: any other variability may be written to, and writing through a shared literal
-  would hit read-only memory."
+  would hit read-only memory. elaborateFunction makes a local that is never assigned CONST."
 ::=
   match var_kind
   case CONST(__) then
@@ -1043,7 +792,7 @@ template arrayVarAllocInit(ComponentRef var_cref, Type var_type, list<DAE.Dimens
         let dims_str = (var_dims |> dim => '(_index_t)<%dimension(dim, context, &preExpAlloc, &varDecls, &varFrees, &auxFunction)%>' ;separator=", ")
         <<
         <%preExpAlloc%>
-        alloc_<%type_name%>_array(&(<%var_name%>), <%listLength(var_dims)%>, <%dims_str%>);
+        <%arrayAlloc(type_name, '&(<%var_name%>)', listLength(var_dims), dims_str)%>
         <%preExpBind%>
         <%type_name%>_array_copy_data(<%rhs%>, <%var_name%>);
 
@@ -1062,7 +811,7 @@ template arrayVarAllocInit(ComponentRef var_cref, Type var_type, list<DAE.Dimens
         let dims_str = (var_dims |> dim => '(_index_t)<%dimension(dim, context, &preExpAlloc, &varDecls, &varFrees, &auxFunction)%>' ;separator=", ")
         <<
         <%preExpAlloc%>
-        alloc_<%type_name%>_array(&(<%var_name%>), <%listLength(var_dims)%>, <%dims_str%>); // <%var_name%> has no default value.<%\n%>
+        <%arrayAlloc(type_name, '&(<%var_name%>)', listLength(var_dims), dims_str)%> // <%var_name%> has no default value.<%\n%>
         >>
   end match
 
@@ -1093,27 +842,19 @@ template recordDefinition(String origName, String encName, String fieldNames, In
   >>
 end recordDefinition;
 
-template recordDefinitionHeader(String origName, String encName, Integer numFields)
- "Generates the definition struct for a record declaration."
-::=
-  <<
-  extern struct record_description <%encName%>__desc;
-  >>
-end recordDefinitionHeader;
-
-template functionHeaderNormal(String fname, list<Variable> fargs, list<Variable> outVars, Boolean inFunc, SCode.Visibility visibility, Boolean dynLoad, Boolean isSimulation, Text &staticPrototypes)
-::=functionHeaderImpl(fname, fargs, outVars, inFunc, false, visibility, dynLoad, isSimulation, staticPrototypes)
+template functionHeaderNormal(String fname, list<Variable> fargs, list<Variable> outVars, SCode.Visibility visibility, Boolean dynLoad, Boolean isSimulation, Text &staticPrototypes)
+::=functionHeaderImpl(fname, fargs, outVars, false, visibility, dynLoad, isSimulation, staticPrototypes)
 end functionHeaderNormal;
 
-template functionHeaderBoxed(String fname, list<Variable> fargs, list<Variable> outVars, Boolean inFunc, Boolean isBoxed, SCode.Visibility visibility, Boolean dynLoad, Boolean isSimulation, Text &staticPrototypes)
+template functionHeaderBoxed(String fname, list<Variable> fargs, list<Variable> outVars, Boolean isBoxed, SCode.Visibility visibility, Boolean dynLoad, Boolean isSimulation, Text &staticPrototypes)
 ::=
   let boxvar =
     <<
-    static const <%litDefBox()%>(boxvar_lit_<%fname%>,2,0) {(void*) <%if unboxedFunctionReferences() then 'omc_<%fname%>' else '<%if Flags.isSet(Flags.OMC_RELOCATABLE_FUNCTIONS) then "&"%>boxptr_<%fname%>'%>,0}};
-    #define boxvar_<%fname%> <%litRefBox()%>(boxvar_lit_<%fname%>)<%\n%>
+    static const OMC_DEFBOXLIT(boxvar_lit_<%fname%>,2,0) {(void*) omc_<%fname%>,0}};
+    #define boxvar_<%fname%> OMC_REFBOXLIT(boxvar_lit_<%fname%>)<%\n%>
     >>
   <<
-  <%if isBoxed then '#define boxptr_<%fname%> omc_<%fname%><%\n%>' else functionHeaderImpl(fname, fargs, outVars, inFunc, true, visibility, dynLoad, isSimulation, staticPrototypes)%>
+  <%if isBoxed then '#define boxptr_<%fname%> omc_<%fname%><%\n%>' else functionHeaderImpl(fname, fargs, outVars, true, visibility, dynLoad, isSimulation, staticPrototypes)%>
   <% match visibility
     case PROTECTED(__) then
       let &staticPrototypes += (if boolOr(isSimulation, Flags.isSet(Flags.OMC_RELOCATABLE_FUNCTIONS)) then "" else boxvar)
@@ -1122,34 +863,28 @@ template functionHeaderBoxed(String fname, list<Variable> fargs, list<Variable> 
   >>
 end functionHeaderBoxed;
 
-template functionHeaderImpl(String fname, list<Variable> fargs, list<Variable> outVars, Boolean inFunc, Boolean boxed, SCode.Visibility visibility, Boolean dynamicLoad, Boolean isSimulation, Text &staticPrototypes)
- "Generates function header for a Modelica/MetaModelica function. Generates a
+template functionHeaderImpl(String fname, list<Variable> fargs, list<Variable> outVars, Boolean boxed, SCode.Visibility visibility, Boolean dynamicLoad, Boolean isSimulation, Text &staticPrototypes)
+ "Generates function header for a Modelica function. Generates a
 
   boxed version of the header if boxed = true, otherwise a normal header"
 ::=
   let &dummy = buffer ""
   let prototype = functionPrototype(fname, fargs, outVars, boxed, visibility, isSimulation, true, dummy)
-  let inFnStr = if boolAnd(boxed,inFunc) then
-    <<
-    DLLModelDirection
-    int in_<%fname%>(threadData_t *threadData, type_description * inArgs, type_description * outVar);
-    >>
   match visibility
     case PROTECTED(__) then
       if boolOr(isSimulation, Flags.isSet(Flags.OMC_RELOCATABLE_FUNCTIONS)) then
         if dynamicLoad then "" else '<%prototype%>;<%\n%>'
       else
         let &staticPrototypes += if dynamicLoad then "" else '<%prototype%>;<%\n%>'
-        inFnStr
+        ""
     else
       <<
-      <%inFnStr%>
       <%if dynamicLoad then '' else 'DLLModelDirection<%\n%><%prototype%>;'%>
       >>
 end functionHeaderImpl;
 
 template functionPrototype(String fname, list<Variable> fargs, list<Variable> outVars, Boolean boxed, SCode.Visibility visibility, Boolean isSimulation, Boolean isPrototype, Text &afterBody)
- "Generates function header definition for a Modelica/MetaModelica function. Generates a boxed version of the header if boxed = true, otherwise a normal definition"
+ "Generates function header definition for a Modelica function. Generates a boxed version of the header if boxed = true, otherwise a normal definition"
 ::=
   let static = if isSimulation then "" else (match visibility case PROTECTED(__) then 'PROTECTED_FUNCTION_STATIC ')
   let fargsStr = if boxed then
@@ -1451,7 +1186,7 @@ template extReturnType(SimExtArg extArg)
   case ex as SIMEXTARG(type_ = ty as T_COMPLEX(complexClassType=RECORD(__)))  then '<%expTypeShort(ty)%>_external'
   case ex as SIMEXTARG(__) then extType(type_,true /*Treat this as an input (pass by value, except for records)*/,false,true)
   case SIMNOEXTARG(__)  then "void"
-  case SIMEXTARGEXP(__) then error(sourceInfo(), 'Expression types are unsupported as return arguments <%ExpressionDumpTpl.dumpExp(exp,"\"")%>')
+  case SIMEXTARGEXP(__) then error(sourceInfo(), 'Expression types are unsupported as return arguments <%ExpressionBasics.dumpExpStr(exp,"\"")%>')
   else error(sourceInfo(), "Unsupported return argument")
 end extReturnType;
 
@@ -1468,8 +1203,7 @@ template extType(Type type, Boolean isInput, Boolean isArray, Boolean returnType
   case T_COMPLEX(complexClassType=EXTERNAL_OBJ(__))
                       then "void *"
   case T_COMPLEX(complexClassType=RECORD(path=rname))
-                      then '<%underscorePath(rname)%>'
-  case T_METATYPE(__)
+                      then '<%underscorePath(rname)%>_external'
   case T_METABOXED(__)
        then "modelica_metatype"
   case T_FUNCTION_REFERENCE_VAR(__)
@@ -1492,7 +1226,7 @@ template extTypeF77(Type type, Boolean isReference)
                          then "void*"
   case T_COMPLEX(complexClassType=RECORD(path=rname))
                          then '<%underscorePath(rname)%>'
-  case T_METATYPE(__) case T_METABOXED(__) then "void*"
+  case T_METABOXED(__) then "void*"
   else error(sourceInfo(), 'Unknown external F77 type <%unparseType(type)%>')
   match type case T_ARRAY(__) then s else if isReference then '<%s%>*' else s
 end extTypeF77;
@@ -1507,7 +1241,7 @@ template extFunDefArg(SimExtArg extArg)
     let name = contextCrefNoPrevExp(c,contextFunction,&auxFunction)
     let typeStr = expTypeShort(ty)
     <<
-    <%typeStr%>_external* /*<%name%>*/
+    <%if ii then "const "%><%typeStr%>_external* /*<%name%>*/
     >>
   case SIMEXTARGEXP(type_= ty as T_COMPLEX(complexClassType=RECORD(__))) then
     let typeStr = expTypeShort(ty)
@@ -1570,36 +1304,36 @@ end functionName;
 template functionBodies(list<SimCodeFunction.Function> functions, Boolean isSimulation)
  "Generates the body for a set of functions."
 ::=
-  (functions |> fn => functionBody(fn, false, isSimulation) ;separator="\n")
+  (functions |> fn => functionBody(fn, isSimulation) ;separator="\n")
 end functionBodies;
 
 template functionBodiesParModelica(list<SimCodeFunction.Function> functions)
  "Generates the body for a set of functions."
 ::=
-  (functions |> fn => functionBodyParModelica(fn, false); separator="\n")
+  (functions |> fn => functionBodyParModelica(fn); separator="\n")
 end functionBodiesParModelica;
 
-template functionBody(SimCodeFunction.Function fn, Boolean inFunc, Boolean isSimulation)
+template functionBody(SimCodeFunction.Function fn, Boolean isSimulation)
  "Generates the body for a function."
 ::=
   match fn
-  case fn as FUNCTION(__)                    then functionBodyRegularFunction(fn, inFunc, isSimulation)
-  case fn as KERNEL_FUNCTION(__)             then functionBodyKernelFunctionInterface(fn, inFunc)
-  case fn as EXTERNAL_FUNCTION(__)           then functionBodyExternalFunction(fn, inFunc, isSimulation)
+  case fn as FUNCTION(__)                    then functionBodyRegularFunction(fn, isSimulation)
+  case fn as KERNEL_FUNCTION(__)             then functionBodyKernelFunctionInterface(fn)
+  case fn as EXTERNAL_FUNCTION(__)           then functionBodyExternalFunction(fn, isSimulation)
   case fn as RECORD_CONSTRUCTOR(__)          then functionBodyRecordConstructor(fn, isSimulation)
 end functionBody;
 
-template functionBodyParModelica(SimCodeFunction.Function fn, Boolean inFunc)
+template functionBodyParModelica(SimCodeFunction.Function fn)
  "Generates the body for a function."
 ::=
   match fn
-  case fn as FUNCTION(__)                  then extractParforBodies(fn, inFunc)
-  case fn as KERNEL_FUNCTION(__)           then functionBodyKernelFunction(fn, inFunc)
-  case fn as PARALLEL_FUNCTION(__)         then functionBodyParallelFunction(fn, inFunc)
+  case fn as FUNCTION(__)                  then extractParforBodies(fn)
+  case fn as KERNEL_FUNCTION(__)           then functionBodyKernelFunction(fn)
+  case fn as PARALLEL_FUNCTION(__)         then functionBodyParallelFunction(fn)
 end functionBodyParModelica;
 
-template extractParforBodies(SimCodeFunction.Function fn, Boolean inFunc)
- "Generates the body for a Modelica/MetaModelica function."
+template extractParforBodies(SimCodeFunction.Function fn)
+ "Generates the body for a Modelica function."
 ::=
 match fn
 case FUNCTION(__) then
@@ -1615,12 +1349,11 @@ case FUNCTION(__) then
   >>
 end extractParforBodies;
 
-template functionBodyRegularFunction(SimCodeFunction.Function fn, Boolean inFunc, Boolean isSimulation)
- "Generates the body for a Modelica/MetaModelica function."
+template functionBodyRegularFunction(SimCodeFunction.Function fn, Boolean isSimulation)
+ "Generates the body for a Modelica function."
 ::=
 match fn
 case FUNCTION(__) then
-  let()= codegenResetTryThrowIndex()
   let()= System.tmpTickReset(1)
   let()= System.tmpTickResetIndex(0,1) /* Boxed array indices */
   let fname = underscorePath(name)
@@ -1628,10 +1361,6 @@ case FUNCTION(__) then
   let &varFrees = buffer ""
   let &varInits = buffer ""
   let &auxFunction = buffer ""
-  let restoreJmpbuf = (if statementsContainReturn(body) then
-    (if statementsContainTryBlock(body) then
-      let &varDecls += 'jmp_buf *old_mmc_jumper = threadData->mmc_jumper;<%\n%>'
-      'threadData->mmc_jumper = old_mmc_jumper;<%\n%>'))
   let _ = (variableDeclarations |> var hasindex i1 fromindex 1 =>
       varInitLocal(var, fn, &varDecls, &varInits, &varFrees, &auxFunction) ; empty /* increase the counter! */
     )
@@ -1657,7 +1386,7 @@ case FUNCTION(__) then
     <%varInits%>
     <%bodyPart%>
     _return: OMC_LABEL_UNUSED
-    <%outVarAssign%><%restoreJmpbuf%>
+    <%outVarAssign%>
     <%freeConstructedExternalObjects%>
     <%match outVars
        case v::_ then 'omc_ret_ = <%funArgName(v)%>;<%\n%>'
@@ -1668,104 +1397,11 @@ case FUNCTION(__) then
     %>
   }
   <%afterBody%>
-  <% if inFunc then generateInFunc(fname,functionArguments,outVars) %>
   <%boxedFn%>
   >>
 end functionBodyRegularFunction;
 
-template outVarsHoldNoHeapData(list<Variable> outVars)
- "Returns non-empty if none of the outputs can carry heap allocated data, i.e. every output is a
-  scalar Real/Integer/Boolean. Arrays, records, strings, metatypes and function pointers can all
-  reference memory the caller keeps using, so they rule the function out."
-::=
-  let heapOut = (outVars |> var => outVarHoldsHeapData(var))
-  if heapOut then "" else "x"
-end outVarsHoldNoHeapData;
-
-template outVarHoldsHeapData(Variable var)
- "Returns non-empty if this output may carry heap allocated data."
-::=
-  match var
-  case var as VARIABLE(__) then
-    if instDims then
-      "x"
-    else
-      match varType(var)
-      case "modelica_real"
-      case "modelica_integer"
-      case "modelica_boolean" then ""
-      else "x"
-  else "x"
-end outVarHoldsHeapData;
-
-template functionHasExternalObject(list<Variable> vars)
- "Returns non-empty if the list holds an external object. Such an object can own memory across
-  calls, and external code reached through it could keep a pointer to something the function
-  allocated, so those functions are left alone. Call it for the arguments as well as the
-  declarations: variableDeclarations never contains the inputs."
-::=
-  (vars |> var =>
-    match var
-    case VARIABLE(ty=T_COMPLEX(complexClassType=EXTERNAL_OBJ(__))) then "x"
-    else "")
-end functionHasExternalObject;
-
-template generateInFunc(Text fname, list<Variable> functionArguments, list<Variable> outVars)
-::=
-  <<
-  /* type_description marshalling for the -d=gen entry point below. */
-  #include "util/read_write.h"
-
-  DLLModelDirection
-  int in_<%fname%>(threadData_t *threadData, type_description * inArgs, type_description * outVar)
-  {
-    //if (!mmc_GC_state) mmc_GC_init();
-    <%functionArguments |> var => '<%funArgDefinition(var)%>;' ;separator="\n"%>
-    <%outVars |> var => '<%funArgDefinition(var)%>;' ;separator="\n"%>
-    <%functionArguments |> arg => readInVar(arg) ;separator="\n"%>
-    OMC_TRY_TOP_INTERNAL()
-    <%match outVars
-        case v::_ then '<%funArgName(v)%> = '
-      %>omc_<%fname%>(threadData<%functionArguments |> var => (", " + funArgName(var) )%><%List.restOrEmpty(outVars) |> var => (", &" + funArgName(var) )%>);
-    if (OMC_ERROR_RAISED()) { OMC_ERROR_CLEAR(); OMC_THROW_INTERNAL(); }
-    OMC_CATCH_TOP(return 1)
-    <% match outVars case first::_ then writeOutVar(first) else "write_noretcall(outVar);" %>
-    <% List.restOrEmpty(outVars) |> var => writeOutVar(var) ;separator="\n"; empty %>
-    fflush(NULL);
-    return 0;
-  }
-  #ifdef GENERATE_MAIN_EXECUTABLE
-  static int rml_execution_failed()
-  {
-    fflush(NULL);
-    fprintf(stderr, "Execution failed!\n");
-    fflush(NULL);
-    return 1;
-  }
-
-  int main(int argc, char **argv) {
-    OMC_INIT(0);
-    {
-    void *lst = mmc_mk_nil();
-    int i = 0;
-
-    for (i=argc-1; i>0; i--) {
-      lst = mmc_mk_cons(mmc_mk_scon(argv[i]), lst);
-    }
-
-    <%mainTop('omc_<%fname%>(threadData, lst);',"https://trac.openmodelica.org/OpenModelica/newticket")%>
-    }
-
-    <%if Flags.isSet(HPCOM) then "terminateHpcOmThreads();" %>
-    fflush(NULL);
-    EXIT(0);
-    return 0;
-  }
-  #endif
-  >>
-end generateInFunc;
-
-template functionBodyKernelFunction(SimCodeFunction.Function fn, Boolean inFunc)
+template functionBodyKernelFunction(SimCodeFunction.Function fn)
  "Generates the body for a ParModelica Kernel function."
 ::=
 match fn
@@ -1832,13 +1468,12 @@ case KERNEL_FUNCTION(__) then
 end functionBodyKernelFunction;
 
 //Generates the body of a parallel function
-template functionBodyParallelFunction(SimCodeFunction.Function fn, Boolean inFunc)
+template functionBodyParallelFunction(SimCodeFunction.Function fn)
  "Generates the body for a Modelica parallel function."
 ::=
 match fn
 case PARALLEL_FUNCTION(__) then
   let &auxFunction = buffer ""
-  let()= codegenResetTryThrowIndex()
   let()= System.tmpTickReset(1)
   let()= System.tmpTickResetIndex(0,1) /* Boxed array indices */
   let fname = underscorePath(name)
@@ -1862,7 +1497,7 @@ case PARALLEL_FUNCTION(__) then
 
   <<
   <%auxFunction%>
-  <%functionHeaderParallelImpl(fname, functionArguments, outVars, false, false)%>
+  <%functionHeaderParallelImpl(fname, functionArguments, outVars, false)%>
   {
     <%varDecls%>
 
@@ -1880,12 +1515,11 @@ case PARALLEL_FUNCTION(__) then
    >>
 end functionBodyParallelFunction;
 
-template functionBodyKernelFunctionInterface(SimCodeFunction.Function fn, Boolean inFunc)
- "Generates the body for a Modelica/MetaModelica function."
+template functionBodyKernelFunctionInterface(SimCodeFunction.Function fn)
+ "Generates the body for a Modelica function."
 ::=
 match fn
 case KERNEL_FUNCTION(__) then
-  let()= codegenResetTryThrowIndex()
   let()= System.tmpTickReset(1)
   let()= System.tmpTickResetIndex(0,1) /* Boxed array indices */
   let fname = underscorePath(name)
@@ -1968,7 +1602,7 @@ case var as VARIABLE(ty=T_ARRAY(__),parallelism=PARLOCAL(__)) then
   // Increment twice. Both data and info set in the function
   // let &parVarList += 'ocl_set_local_array_kernel_arg(<%KernelName%>, <%argNr%>, &<%varName%>); ++<%argNr%>; ++<%argNr%>; <%\n%>'
   let &parVarList += 'ocl_set_local_kernel_arg(<%KernelName%>, <%argNr%>, sizeof(modelica_<%expTypeShort(var.ty)%>) * device_array_nr_of_elements(&<%varName%>)); ++<%argNr%>; <%\n%>'
-  let &parVarList += 'ocl_set_local_kernel_arg(<%KernelName%>, <%argNr%>, sizeof(modelica_integer) * (<%varName%>.info[0]+1)*sizeof(modelica_integer)); ++<%argNr%>; <%\n%>'
+  let &parVarList += 'ocl_set_local_kernel_arg(<%KernelName%>, <%argNr%>, sizeof(modelica_integer) * (<%varName%>.ndims+1)*sizeof(modelica_integer)); ++<%argNr%>; <%\n%>'
   ""
 case var as VARIABLE(__) then
   let varName = '<%contextCrefNoPrevExp(var.name,contextFunction,&auxFunction)%>'
@@ -1998,7 +1632,7 @@ case tupleVar as ((cref as CREF_IDENT(__),_)) then
 end setKernelArgFormTupleLoopVars_ith;
 
 
-template functionBodyExternalFunction(SimCodeFunction.Function fn, Boolean inFunc, Boolean isSimulation)
+template functionBodyExternalFunction(SimCodeFunction.Function fn, Boolean isSimulation)
  "Generates the body for an external function (just a wrapper)."
 ::=
 match fn
@@ -2020,30 +1654,12 @@ case efn as EXTERNAL_FUNCTION(__) then
   let outVarAssign = (List.restOrEmpty(outVars) |> var => varOutput(var))
 
   // Captured before the frees run: they null the local it is read from.
-  let &varDecls += (match outVars case v::_ then if metaModelicaRuntime() then "" else '<%retVarType(v)%> omc_ret_;<%\n%>')
+  let &varDecls += (match outVars case v::_ then '<%retVarType(v)%> omc_ret_;<%\n%>')
   let &varDecls += addRootsTempArray()
   let boxedFn = functionBodyBoxed(fn, isSimulation)
   let &afterBody = buffer ""
   let prototype = functionPrototype(fname, funArgs, outVars, false, visibility, isSimulation, false, afterBody)
-  // A MetaModelica external throws through mmc_jumper; no landing of its own.
-  let fnBody = if metaModelicaRuntime() then <<
-  <%auxFunction%>
-  <%prototype%>
-  {
-    <%varDecls%>
-    <%modelicaLine(info)%>
-    <%outputAlloc%>
-    <%preExp%>
-    <%callPart%>
-    <%outVarAssign%>
-    <%match outVars
-       case v::_ then 'return <%funArgName(v)%>;'
-       else 'return;'
-    %>
-  }
-  <%afterBody%>
-  >>
-  else <<
+  let fnBody = <<
   <%auxFunction%>
   <%prototype%>
   {
@@ -2093,7 +1709,6 @@ case efn as EXTERNAL_FUNCTION(__) then
   ptrT_<%extFunctionName(extName, language)%> ptr_<%extFunctionName(extName, language)%>=NULL;
   >> %>
   <%fnBody%>
-  <% if inFunc then generateInFunc(fname, funArgs, outVars) %>
   <%boxedFn%>
   >>
 end functionBodyExternalFunction;
@@ -2145,7 +1760,7 @@ case var as VARIABLE(parallelism = NON_PARALLEL(__)) then
   let &varInits += initRecords
   let instDimsInit = (instDims |> dim => '(_index_t)<%dimension(dim, appendCurrentCrefPrefix(contextFunction, prefix + "."), &varInits, &varDecls, &varFrees, &auxFunction)%>' ;separator=", ")
   if instDims then
-    let defaultAlloc = 'alloc_<%expTypeShort(var.ty)%>_array(&<%varName%>, <%listLength(instDims)%>, <%instDimsInit%>);<%\n%>'
+    let defaultAlloc = '<%arrayAlloc(expTypeShort(var.ty), '&<%varName%>', listLength(instDims), instDimsInit)%><%\n%>'
     let defaultValue = varAllocDefaultValue(var, appendCurrentCrefPrefix(contextFunction, prefix + "."), varName, defaultAlloc, &varDecls, &varFrees, &varInits, &auxFunction)
     let &varInits += defaultValue
     ""
@@ -2287,16 +1902,9 @@ end funArgUnbox;
 template unboxVariable(String varName, Type varType, Text &preExp, Text &varDecls, Text &varFrees)
 ::=
 match varType
-case T_STRING(__) then if metaModelicaRuntime() then varName else 'omc_unbox_string(<%varName%>)'
+case T_STRING(__) then 'omc_unbox_string(<%varName%>)'
 case T_COMPLEX(complexClassType = EXTERNAL_OBJ(__))
-case T_METATYPE(__)
-case T_METARECORD(__)
-case T_METAUNIONTYPE(__)
-case T_METALIST(__)
-case T_METAARRAY(__)
 case T_METAPOLYMORPHIC(__)
-case T_METAOPTION(__)
-case T_METATUPLE(__)
 case T_METABOXED(__) then varName
 case T_COMPLEX(complexClassType = RECORD(__)) then
   unboxRecord(varName, varType, &preExp, &varDecls, &varFrees)
@@ -2354,10 +1962,8 @@ template mmcConstructorType(Type type)
   case T_REAL(__)
   case T_ENUMERATION(__)
   case T_ARRAY(__)
-  case T_COMPLEX(complexClassType = RECORD(__)) then 'modelica_metatype'
-  // A counted string is a type of its own, so a boxed wrapper has to box it
-  // like the rest; a MetaModelica string already is a metatype.
-  case T_STRING(__) then if metaModelicaRuntime() then "" else 'modelica_metatype'
+  case T_COMPLEX(complexClassType = RECORD(__))
+  case T_STRING(__) then 'modelica_metatype'
 end mmcConstructorType;
 
 template mmcConstructor(Type type, String varName, Text &preExp, Text &varDecls, Text &varFrees)
@@ -2379,76 +1985,6 @@ template mmcConstructor(Type type, String varName, Text &preExp, Text &varDecls,
     'omc_mk_box<%varCount%>3, &<%underscorePath(path)%>__desc<%varsStr%>)'
   case T_COMPLEX(__) then 'omc_mk_box(<%varName%>)'
 end mmcConstructor;
-
-template readInVar(Variable var)
- "Generates code for reading a variable from inArgs."
-::=
-  let &auxFunction = buffer ""
-  match var
-  case VARIABLE(name=cr, ty=T_COMPLEX(complexClassType=RECORD(__))) then
-    <<
-    if (read_modelica_record(&inArgs, <%readInVarRecordMembers(ty, contextCrefNoPrevExp(cr,contextFunction,&auxFunction))%>)) return 1;
-    >>
-  case VARIABLE(name=cr, ty=T_STRING(__)) then
-    <<
-    if (read_<%expTypeArrayIf(ty)%>(&inArgs, <%if not metaModelicaRuntime() then '(<%expTypeArrayIf(ty)%>*)'%> &<%contextCrefNoPrevExp(name,contextFunction,&auxFunction)%>)) return 1;
-    >>
-  case VARIABLE(__) then
-    <<
-    if (read_<%expTypeArrayIf(ty)%>(&inArgs, &<%contextCrefNoPrevExp(name,contextFunction,&auxFunction)%>)) return 1;
-    >>
-end readInVar;
-
-
-template readInVarRecordMembers(Type type, String prefix)
- "Helper to readInVar."
-::=
-match type
-case T_COMPLEX(varLst=vl) then
-  (vl |> subvar as TYPES_VAR(__) =>
-    match ty case T_COMPLEX(__) then
-      let newPrefix = '<%prefix%>._<%subvar.name%>'
-      readInVarRecordMembers(ty, newPrefix)
-    else
-      '&(<%prefix%>._<%subvar.name%>)'
-  ;separator=", ")
-end readInVarRecordMembers;
-
-
-template writeOutVar(Variable var)
- "Generates code for writing a variable to outVar."
-
-::=
-  match var
-  case VARIABLE(ty=T_COMPLEX(complexClassType=RECORD(__))) then
-    <<
-    write_modelica_record(outVar, <%writeOutVarRecordMembers(ty, funArgName(var))%>);
-    >>
-  case VARIABLE(__) then
-
-    <<
-    write_<%varType(var)%>(outVar, &<%funArgName(var)%>);
-    >>
-end writeOutVar;
-
-
-template writeOutVarRecordMembers(Type type, String prefix)
- "Helper to writeOutVar."
-::=
-match type
-case T_COMPLEX(varLst=vl, complexClassType=n) then
-  let basename = underscorePath(ClassInfUtil.getStateName(n))
-  let args = (vl |> subvar as TYPES_VAR(__) =>
-      match ty case T_COMPLEX(__) then
-        let newPrefix = '<%prefix%>._<%subvar.name%>'
-        '<%expTypeRW(ty)%>, <%writeOutVarRecordMembers(ty, newPrefix)%>'
-      else
-        '<%expTypeRW(ty)%>, &(<%prefix%>._<%subvar.name%>)'
-    ;separator=", ")
-  <<
-  &<%basename%>__desc<%if args then ', <%args%>'%>, TYPE_DESC_NONE
-  >>
-end writeOutVarRecordMembers;
 
 template varInitLocal(Variable var, SimCodeFunction.Function fn, Text &varDecls, Text &varInits, Text &varFrees, Text &auxFunction)
  "varInit, except that a small array of constant size (stackArrayLength) is
@@ -2531,7 +2067,7 @@ case var as VARIABLE(parallelism = PARGLOBAL(__)) then
 
   if instDims then
     let &varDecls += 'device_<%expTypeShort(var.ty)%>_array <%varName%>;<%\n%>'
-    let defaultAlloc = 'alloc_<%expTypeShort(var.ty)%>_array(&<%varName%>, <%listLength(instDims)%>, <%instDimsInit%>);<%\n%>'
+    let defaultAlloc = 'omc_device_array_alloc_dims(&<%varName%>, <%listLength(instDims)%>, (const _index_t[]){<%instDimsInit%>}, sizeof(modelica_<%expTypeShort(var.ty)%>));<%\n%>'
     let defaultValue = varAllocDefaultValue(var, contextFunction, varName, defaultAlloc, &varDecls, &varFrees, &varInits, &auxFunction)
     let &varInits += defaultValue
 
@@ -2555,7 +2091,7 @@ case var as VARIABLE(parallelism = PARLOCAL(__)) then
   let instDimsInit = (instDims |> dim => '(_index_t)<%dimension(dim, contextFunction, &varInits, &varDecls, &varFrees, &auxFunction)%>' ;separator=", ")
   if instDims then
     let &varDecls += 'device_local_<%expTypeShort(var.ty)%>_array <%varName%>;<%\n%>'
-    let defaultAlloc = 'alloc_device_local_<%expTypeShort(var.ty)%>_array(&<%varName%>, <%listLength(instDims)%>, <%instDimsInit%>);<%\n%>'
+    let defaultAlloc = 'omc_device_local_array_alloc_dims(&<%varName%>, <%listLength(instDims)%>, (const _index_t[]){<%instDimsInit%>});<%\n%>'
     let defaultValue = varAllocDefaultValue(var, contextFunction, varName, defaultAlloc, &varDecls, &varFrees, &varInits, &auxFunction)
     let &varInits += defaultValue
 
@@ -2577,36 +2113,6 @@ else
   let &varDecls += '#error Unknown parallel variable type<%\n%>'
   error(sourceInfo(), 'parVarInit:error Unknown parallel variable type')
 end parVarInit;
-
-template varInitParallel(Variable var, String outStruct, Integer i, Text &varDecls, Text &varInits, Text &varFrees, Text &auxFunction)
- "Generates code to initialize variables in PARALLEL FUNCTIONS.
-  Does not return anything: just appends declarations to buffers."
-::=
-match var
-case var as VARIABLE(__) then
-  let &varDecls += if not outStruct then '<%varType(var)%> <%contextCrefNoPrevExp(var.name, contextFunction, &auxFunction)%>;<%\n%>' //else ""
-  let varName = if outStruct then '<%outStruct%>.targ<%i%>' else '<%contextCrefNoPrevExp(var.name, contextFunction, &auxFunction)%>'
-
-  let instDimsInit = (instDims |> dim => '(_index_t)<%dimension(dim, contextFunction, &varInits, &varDecls, &varFrees, &auxFunction)%>' ;separator=", ")
-  if instDims then
-    let defaultAlloc = 'alloc_<%expTypeShort(var.ty)%>_array_c99_<%listLength(instDims)%>(&<%varName%>, <%listLength(instDims)%>, <%instDimsInit%>, memory_state);<%\n%>'
-    let defaultValue = varAllocDefaultValue(var, contextFunction, varName, defaultAlloc, &varDecls, &varFrees, &varInits, &auxFunction)
-    let &varInits += defaultValue
-    " "
-  else
-    (match var.value
-    case SOME(exp) then
-      let defaultValue = '<%contextCrefNoPrevExp(var.name,contextFunction,&auxFunction)%> = <%daeExp(exp, contextFunction, &varInits, &varDecls, &varFrees, &auxFunction)%>;<%\n%>'
-      let &varInits += defaultValue
-      " "
-    else
-      "")
-case var as FUNCTION_PTR(__) then
-  ""
-else
-  let &varDecls += '#error Unknown local variable type<%\n%>'
-  error(sourceInfo(), 'varInitParallel:error Unknown local variable type')
-end varInitParallel;
 
 template varAllocDefaultValue(Variable var, Context context, String lhsVarName, Text allocNoDefault, Text &varDecls, Text &varFrees, Text &varInits, Text &auxFunction)
 ::=
@@ -2650,9 +2156,6 @@ template varOutput(Variable var)
   match var
   case FUNCTION_PTR(__) then
     'if (out<%funArgName(var)%>) { *out<%funArgName(var)%> = (modelica_fnptr)<%funArgName(var)%>; }<%\n%>'
-  case VARIABLE(ty=T_ARRAY(__), parallelism = PARGLOBAL(__)) then
-    // If the info (for parallel arrays) is NULL, the output is an array with unknown dimensions. Copy the array.
-    'if (out<%funArgName(var)%>) { if (out<%funArgName(var)%>->info == NULL) {copy_<%expTypeShort(var.ty)%>_array(<%funArgName(var)%>, out<%funArgName(var)%>);} else {<%expTypeShort(var.ty)%>_array_copy_data(<%funArgName(var)%>, *out<%funArgName(var)%>);} }<%\n%>'
   case VARIABLE(ty=T_ARRAY(__)) then
     // If the dim_size is NULL, the output is an array with unknown dimensions. Copy the array.
     'if (out<%funArgName(var)%>) { if (out<%funArgName(var)%>->dim_size == NULL) {copy_<%expTypeShort(var.ty)%>_array(<%funArgName(var)%>, out<%funArgName(var)%>);} else {<%expTypeShort(var.ty)%>_array_copy_data(<%funArgName(var)%>, *out<%funArgName(var)%>);} }<%\n%>'
@@ -2661,7 +2164,7 @@ template varOutput(Variable var)
     if instDims then
       <<
       if (out<%funArgName(var)%>) {
-        if (out<%funArgName(var)%>->info == NULL) {
+        if (out<%funArgName(var)%>->dim_size == NULL) {
           omc_assert(threadData, omc_dummyFileInfo, "Unknown size parallel array.");
         }
         else {
@@ -2692,55 +2195,6 @@ template varOutput(Variable var)
     'if (out<%funArgName(var)%>) { *out<%funArgName(var)%> = <%funArgName(var)%>; }<%\n%>'
   else error(sourceInfo(), 'varOutput:error Unknown variable type as output')
 end varOutput;
-
-template varOutputKernelInterface(Variable var, String dest, Integer ix, Text &varDecls, Text &varFrees,
-          Text &varInits, Text &varCopy, Text &varAssign, Text &auxFunction)
- "Generates code to copy result value from a function to dest."
-::=
-match var
-case var as VARIABLE(parallelism = PARGLOBAL(__)) then
-  let varName = '<%contextCrefNoPrevExp(var.name,contextFunction,&auxFunction)%>'
-  let &varDecls += '<%varType(var)%> <%varName%>;<%\n%>'
-  let instDimsInit = (instDims |> dim => '(_index_t)<%dimension(dim, contextFunction, &varInits, &varDecls, &varFrees, &auxFunction)%>' ;separator=", ")
-  if instDims then
-    let &varInits += 'alloc_<%expTypeShort(var.ty)%>_array(&<%varName%>, <%listLength(instDims)%>, <%instDimsInit%>);<%\n%>'
-    let &varAssign += '<%dest%>.c<%ix%> = <%varName%>;<%\n%>'
-    ""
-  else
-    let &varInits += '<%varName%> = ocl_device_alloc(sizeof(modelica_<%expTypeShort(var.ty)%>));<%\n%>'
-    let &varAssign += '<%dest%>.c<%ix%> = <%varName%>;<%\n%>'
-  ""
-
-case var as VARIABLE(parallelism = PARLOCAL(__)) then
-  let varName = '<%contextCrefNoPrevExp(var.name,contextFunction,&auxFunction)%>'
-  let &varDecls += '<%varType(var)%> <%varName%>;<%\n%>'
-  let instDimsInit = (instDims |> dim => '(_index_t)<%dimension(dim, contextFunction, &varInits, &varDecls, &varFrees, &auxFunction)%>' ;separator=", ")
-  if instDims then
-    let &varInits += 'alloc_<%expTypeShort(var.ty)%>_array(&<%varName%>, <%listLength(instDims)%>, <%instDimsInit%>);<%\n%>'
-    let &varAssign += '<%dest%>.c<%ix%> = <%varName%>;<%\n%>'
-    ""
-  else
-    let &varInits += '<%varName%> = ocl_device_alloc(sizeof(modelica_<%expTypeShort(var.ty)%>));<%\n%>'
-    let &varAssign += '<%dest%>.c<%ix%> = <%varName%>;<%\n%>'
-  ""
-
-case var as VARIABLE(__) then
-  let varName = '<%contextCrefNoPrevExp(var.name,contextFunction,&auxFunction)%>'
-  let &varDecls += '<%varType(var)%> <%varName%>;<%\n%>'
-  let instDimsInit = (instDims |> dim => '(_index_t)<%dimension(dim, contextFunction, &varInits, &varDecls, &varFrees, &auxFunction)%>' ;separator=", ")
-  if instDims then
-    let &varInits += 'alloc_<%expTypeShort(var.ty)%>_array(&<%varName%>, <%listLength(instDims)%>, <%instDimsInit%>);<%\n%>'
-    let &varAssign += '<%dest%>.c<%ix%> = <%varName%>;<%\n%>'
-    ""
-  else
-    let initRecords = initRecordMembers(var, &varDecls, &varFrees, &varInits, &auxFunction)
-    let &varInits += initRecords
-    let &varAssign += '<%dest%>.c<%ix%> = <%varName%>;<%\n%>'
-    ""
-case var as FUNCTION_PTR(__) then
-    let &varAssign += '<%dest%>.c<%ix%> = (modelica_fnptr) _<%var.name%>;<%\n%>'
-    ""
-end varOutputKernelInterface;
 
 template initRecordMembers(Variable var, Text &varDecls, Text &varFrees, Text &varInits, Text &auxFunction)
 ::=
@@ -2931,7 +2385,7 @@ template extFunCallVardecl(SimExtArg arg, Text &varDecls, Text &varFrees, Text &
       case T_COMPLEX(complexClassType=RECORD(__)) then
         let rec_typename = expTypeShort(ty)
         let &varDecls += '<%rec_typename%>_external <%extVarName(c)%>;<%\n%>'
-        ""
+        'memset(&<%extVarName(c)%>, 0, sizeof(<%extVarName(c)%>));'
       else
         let &varDecls += '<%extType(ty,true,false,true)%> <%extVarName(c)%>;<%\n%>'
         ""
@@ -2997,6 +2451,17 @@ template extFunCallVarcopy(SimExtArg arg, Text &auxFunction)
   // Not an output
   case SIMEXTARG(outputIndex=0) then ""
 
+  // Array of records output
+  case SIMEXTARG(isArray=true, cref=c, type_=ty as T_ARRAY(ty=T_COMPLEX(complexClassType=RECORD(__)))) then
+    let var_name = contextCrefNoPrevExp(c, contextFunction, &auxFunction)
+    let cVarName = System.stringReplace(var_name, ".", "_")
+    let rec_typename = expTypeShort(ty)
+    <<
+    for (<%cVarName%>_i = 0; <%cVarName%>_i < base_array_nr_of_elements(<%var_name%>); <%cVarName%>_i++) {
+      <%rec_typename%>_copy_from_external(<%cVarName%>_c89[<%cVarName%>_i], ((<%rec_typename%>*)(<%var_name%>.data))[<%cVarName%>_i]);
+    }
+    >>
+
   // Array output
   case SIMEXTARG(outputIndex=oi, isInput=isInput, isArray=true, cref=c, type_=ty) then
     let var_name = contextCrefNoPrevExp(c, contextFunction, &auxFunction)
@@ -3051,6 +2516,28 @@ template extArg(SimExtArg extArg, Text &preExp, Text &varDecls, Text &varFrees, 
  "Helper to extFunCall. Access data of external function argument."
 ::=
   match extArg
+  // Array of records: an array of C structs, MLS 3.7, section 12.9.1.3
+  case SIMEXTARG(cref=c, outputIndex=oi, isArray=true, type_=t as T_ARRAY(ty=T_COMPLEX(complexClassType=RECORD(__)))) then
+    let argName = contextCrefNoPrevExp(c, contextFunction, &auxFunction)
+    let cVarName = System.stringReplace(argName, ".", "_")
+    let rec_typename = expTypeShort(t)
+    let &varDecls += '<%rec_typename%>_external *<%cVarName%>_c89;<%\n%>size_t <%cVarName%>_i;<%\n%>'
+    let &preExp +=
+      <<
+      <%cVarName%>_c89 = (<%rec_typename%>_external*) omc_alloc_interface.malloc(base_array_nr_of_elements(<%argName%>) * sizeof(<%rec_typename%>_external));
+      <%match oi
+      case 0 then
+        <<
+        for (<%cVarName%>_i = 0; <%cVarName%>_i < base_array_nr_of_elements(<%argName%>); <%cVarName%>_i++) {
+          <%rec_typename%>_copy_to_external(((<%rec_typename%>*)(<%argName%>.data))[<%cVarName%>_i], <%cVarName%>_c89[<%cVarName%>_i]);
+        }
+        >>
+      else
+        'memset(<%cVarName%>_c89, 0, base_array_nr_of_elements(<%argName%>) * sizeof(<%rec_typename%>_external));'
+      %><%\n%>
+      >>
+    '(<%rec_typename%>_external_ptr)<%cVarName%>_c89'
+
   // Array argument
   case SIMEXTARG(cref=c, outputIndex=oi, isArray=true, type_=t, isInput=isInput) then
     let argName = contextCrefNoPrevExp(c, contextFunction, &auxFunction)
@@ -3076,7 +2563,7 @@ template extArg(SimExtArg extArg, Text &preExp, Text &varDecls, Text &varFrees, 
     case T_COMPLEX(complexClassType=RECORD(__)) then
       let &varDecls += '<%expTypeShort(t)%>_external <%extVarName(c)%>;<%\n%>'
       let &preExp += '<%expTypeShort(t)%>_copy_to_external(<%cr%>, <%extVarName(c)%>);<%\n%>'
-      '&<%extVarName(c)%>'
+      '(<%expTypeShort(t)%>_external_ptr)&<%extVarName(c)%>'
     else
       let cType = extType(t, true, false, false)
       let &varDecls += '<%cType%> <%extVarName(c)%>;<%\n%>'
@@ -3089,12 +2576,14 @@ template extArg(SimExtArg extArg, Text &preExp, Text &varDecls, Text &varFrees, 
     case T_STRING(__) then
       let cr = contextCrefNoPrevExp(c,contextFunction,&auxFunction)
       'omc_string_data(<%cr%>)'
-    case T_COMPLEX(complexClassType=RECORD(__)) then '&<%extVarName(c)%>'
+    case T_COMPLEX(complexClassType=RECORD(__)) then '(<%expTypeShort(t)%>_external_ptr)&<%extVarName(c)%>'
     else extVarName(c)
 
   // Scalar output
   case SIMEXTARG(cref=c, isInput=ii, outputIndex=oi, type_=t) then
-    '&<%extVarName(c)%>'
+    match t
+    case T_COMPLEX(complexClassType=RECORD(__)) then '(<%expTypeShort(t)%>_external_ptr)&<%extVarName(c)%>'
+    else '&<%extVarName(c)%>'
 
   case SIMEXTARGEXP(__) then
     daeExternalCExp(exp, contextFunction, &preExp, &varDecls, &varFrees, &auxFunction)
@@ -3117,6 +2606,11 @@ template extArgF77(SimExtArg extArg, Text &preExp, Text &varDecls, Text &varFree
     // Always prefix fortran arguments with &.
     let suffix = if oi then "_ext"
     '(int*) &<%contextCrefNoPrevExp(appendStringFirstIdent(suffix, c),contextFunction,&auxFunction)%>'
+  case SIMEXTARG(cref=c, isInput=false, type_ = T_STRING(__)) then
+    // Writable (MLS 3.7, section 12.9.1): the value may be a shared literal.
+    let s = contextCrefNoPrevExp(c,contextFunction,&auxFunction)
+    let &preExp += 'omc_string_move(&<%s%>, omc_string_new_len(omc_string_data(<%s%>), omc_string_len(<%s%>)));<%\n%>'
+    '(char*)omc_string_data(<%s%>)'
   case SIMEXTARG(cref=c, outputIndex=oi, type_ = T_STRING(__)) then
     // modelica_string SHOULD NOT BE PREFIXED by &!
     '(char*)omc_string_data(<%contextCrefNoPrevExp(c,contextFunction,&auxFunction)%>)'
@@ -3187,7 +2681,6 @@ template algStatement(DAE.Statement stmt, Context context, Text &varDecls, Text 
   match System.tmpTickIndexReserve(1, 0) /* Remember the old tmpTick */
   case oldIndex
   then let res = (match stmt
-  case s as STMT_ASSIGN(exp1=PATTERN(__)) then algStmtAssignPattern(s, context, &varDecls, &varFrees, &auxFunction)
   case s as STMT_ASSIGN(__)         then algStmtAssign(s, context, &varDecls, &varFrees, &auxFunction)
   case s as STMT_ASSIGN_ARR(__)     then algStmtAssignArr(s, context, &varDecls, &varFrees, &auxFunction)
   case s as STMT_TUPLE_ASSIGN(__)   then algStmtTupleAssign(s, context, &varDecls, &varFrees, &auxFunction)
@@ -3200,7 +2693,6 @@ template algStatement(DAE.Statement stmt, Context context, Text &varDecls, Text 
   case s as STMT_WHEN(__)           then algStmtWhen(s, context, &varDecls, &varFrees, &auxFunction)
   case s as STMT_BREAK(__)          then 'break;<%\n%>'
   case s as STMT_CONTINUE(__)       then 'continue;<%\n%>'
-  case s as STMT_FAILURE(__)        then algStmtFailure(s, context, &varDecls, &varFrees, &auxFunction)
   case s as STMT_RETURN(__)         then 'goto _return;<%\n%>'
   case s as STMT_NORETCALL(__)      then algStmtNoretcall(s, context, &varDecls, &varFrees, &auxFunction)
   case s as STMT_REINIT(__)         then algStmtReinit(s, context, &varDecls, &varFrees, &auxFunction)
@@ -3217,34 +2709,14 @@ template algStmtAssign(DAE.Statement stmt, Context context, Text &varDecls, Text
  "Generates an assigment algorithm statement."
 ::=
   match stmt
-  case STMT_ASSIGN(exp=CALL(path=IDENT(name="fail"))) then
-    '<%generateThrow()%><%\n%>'
   case STMT_ASSIGN(exp1=CREF(componentRef=WILD(__)), exp=e) then
     let &preExp = buffer ""
     let expPart = daeExp(e, context, &preExp, &varDecls, &varFrees, &auxFunction)
     <<
     <%preExp%>
     >>
-  case STMT_ASSIGN(exp1=RSUB(exp=explhs as CREF(ty=t1 as T_METARECORD(__)), fieldName=fieldName))
-  case STMT_ASSIGN(exp1=RSUB(exp=explhs as CREF(ty=t1 as T_METAUNIONTYPE(__)), fieldName=fieldName))
-  case STMT_ASSIGN(exp1=explhs as CREF(componentRef=CREF_QUAL(identType=T_METATYPE(ty=t1 as T_METAUNIONTYPE(__)), componentRef=cr2 as CREF_IDENT(ident=fieldName)), ty=t2))
-  case STMT_ASSIGN(exp1=explhs as CREF(componentRef=CREF_QUAL(identType=T_METATYPE(ty=t1 as T_METARECORD(__)), componentRef=cr2 as CREF_IDENT(ident=fieldName)),ty=t2)) then
-    let &preExp = buffer ""
-    let tmp = tempDecl("modelica_metatype",&varDecls, &varFrees)
-    let varPart = daeExp(explhs, context, &preExp, &varDecls, &varFrees, &auxFunction)
-    let expPart = daeExp(exp, context, &preExp, &varDecls, &varFrees, &auxFunction)
-    let indexInRecord = intAdd(1, lookupIndexInMetaRecord(getMetaRecordFields(t1), fieldName))
-    let len = intAdd(2, listLength(getMetaRecordFields(t1)))
-    <<
-    <%preExp%>
-    <%tmp%> = MMC_TAGPTR(mmc_alloc_words(<%len%>));
-    memcpy(MMC_UNTAGPTR(<%tmp%>), MMC_UNTAGPTR(<%varPart%>), <%len%>*sizeof(modelica_metatype));
-    ((modelica_metatype*)MMC_UNTAGPTR(<%tmp%>))[<%indexInRecord%>] = <%expPart%>;
-    <%varPart%> = <%tmp%>;
-    >>
-
   case STMT_ASSIGN(exp1=RSUB(__)) then
-    error(sourceInfo(), 'Code generation not implemented for lhs assignment <%ExpressionDumpTpl.dumpExp(exp1,"\"")%>')
+    error(sourceInfo(), 'Code generation not implemented for lhs assignment <%ExpressionBasics.dumpExpStr(exp1,"\"")%>')
 
   case STMT_ASSIGN(exp1=CREF(ty = T_FUNCTION_REFERENCE_VAR(__)))
   case STMT_ASSIGN(exp1=CREF(ty = T_FUNCTION_REFERENCE_FUNC(__))) then
@@ -3265,17 +2737,6 @@ template algStmtAssign(DAE.Statement stmt, Context context, Text &varDecls, Text
         <%preExp%>
         omc_string_store(&(<%varPart%>), <%expPart%>);
         >>
-      case "metatype" then
-        // MetaModelica Array
-        (match exp1 case ASUB(exp=arr, sub={idx}) then
-        let &preExp = buffer ""
-        let arr1 = daeExp(arr, context, &preExp, &varDecls, &varFrees, &auxFunction)
-        let idx1 = daeSubscript(idx, context, &preExp, &varDecls, &varFrees, &auxFunction)
-        let val1 = daeExp(val, context, &preExp, &varDecls, &varFrees, &auxFunction)
-        <<
-        <%preExp%>
-        arrayUpdate(<%arr1%>,<%idx1%>,<%val1%>);
-        >>)
         // Modelica Array
       else
         let &preExp = buffer ""
@@ -3362,11 +2823,11 @@ template algStmtAssignRecord(DAE.Statement stmt, Context context, Text &preExp, 
     // <%tmp_rec%> = <%rhs_exp_str%>;
     // <%assigns%>
     // >>
-    error(sourceInfo(), 'Left hand side of an assignment is a call expression. <%ExpressionDumpTpl.dumpExp(exp1,"\"")%> = <%ExpressionDumpTpl.dumpExp(exp,"\"")%>')
+    error(sourceInfo(), 'Left hand side of an assignment is a call expression. <%ExpressionBasics.dumpExpStr(exp1,"\"")%> = <%ExpressionBasics.dumpExpStr(exp,"\"")%>')
   case STMT_ASSIGN(exp1=RECORD(), type_ = ty as T_COMPLEX(complexClassType=RECORD(__))) then
-    error(sourceInfo(), 'Left hand side of an assignment is a record expression. <%ExpressionDumpTpl.dumpExp(exp1,"\"")%>')
+    error(sourceInfo(), 'Left hand side of an assignment is a record expression. <%ExpressionBasics.dumpExpStr(exp1,"\"")%>')
   case STMT_ASSIGN() then
-    error(sourceInfo(), 'Unhandled record assignment. <%ExpressionDumpTpl.dumpExp(exp1,"\"")%>')
+    error(sourceInfo(), 'Unhandled record assignment. <%ExpressionBasics.dumpExpStr(exp1,"\"")%>')
 end algStmtAssignRecord;
 
 template assignRhsExpToRecordCref(ComponentRef lhs_cref, Exp rhs_exp, Type rec_type, Context context, Text &preExp, Text &varDecls, Text &varFrees, Text &auxFunction)
@@ -3495,7 +2956,7 @@ match lhsexp
     %>
     >>
   else
-    error(sourceInfo(), 'algStmtAssignWithRhsExpStr: Unhandled lhs expression. <%ExpressionDumpTpl.dumpExp(lhsexp,"\"")%>')
+    error(sourceInfo(), 'algStmtAssignWithRhsExpStr: Unhandled lhs expression. <%ExpressionBasics.dumpExpStr(lhsexp,"\"")%>')
 end algStmtAssignWithRhsExpStr;
 
 template algStmtAssignRecordWithRhsExpStr(DAE.Exp lhsexp, Text &rhsExpStr, Context context,
@@ -3570,11 +3031,10 @@ template indexedAssign(DAE.Exp lhs, String exp, Context context,
         let ispec = daeExpCrefIndexSpec(crefSubs(cr), context, &preExp, &varDecls, &varFrees, &auxFunction)
         let type = expTypeShort(aty)
         let wrapperArray = tempDecl(arrayType, &varDecls, &varFrees)
-        let dimsLenStr = listLength(crefDims(cr))
         let dimsValuesStr = (crefDims(cr) |> dim => '(_index_t)<%dimension(dim, context, &preExp, &varDecls, &varFrees, &auxFunction)%>' ;separator=", ")
         let arrName = contextCref(crefStripSubs(cr), context, &preExp, &varDecls, &varFrees, &auxFunction, &sub)
         <<
-        <%rcReleaseBefore(arrayType, wrapperArray)%><%type%>_array_create(&<%wrapperArray%>, (modelica_<%type%>*)&<%arrName%>, <%dimsLenStr%>, <%dimsValuesStr%>);<%\n%>
+        <%arrayView(type, wrapperArray, '(modelica_<%type%>*)&<%arrName%>', listLength(crefDims(cr)), dimsValuesStr, &varDecls)%>
         indexed_assign_<%arrayType%>(<%exp%>, &<%wrapperArray%>, &<%ispec%>);
         >>
   else
@@ -3604,29 +3064,6 @@ match stmt
     <%postExp%>
     >>
 
-  case STMT_TUPLE_ASSIGN(exp=MATCHEXPRESSION(__)) then
-    let &sub = buffer ""
-    let &preExp = buffer ""
-    let prefix = 'tmp<%System.tmpTick()%>'
-    // get the current index of tmpMeta and reserve N=listLength(inputs) values in it!
-    let startIndexOutputs = '<%System.tmpTickIndexReserve(1, listLength(expExpLst))%>'
-    let _ = daeExpMatch2(exp, expExpLst, prefix, startIndexOutputs, context, &preExp, &varDecls, &varFrees, &auxFunction)
-    let lhsCrefs = (expExpLst |> crefexp as CREF(componentRef = cr) hasindex i0 fromindex 1 =>
-                      let rhsStr = getTempDeclMatchOutputName(expExpLst, prefix, startIndexOutputs, i0)
-                      let lhsStr = contextCref(cr, context, &preExp, &varDecls, &varFrees, &auxFunction, &sub)
-                      <<
-                      <%lhsStr%> = <%rhsStr%>;
-                      >>
-                    ;separator="\n"; empty)
-    <<
-    <%expExpLst |> crefexp hasindex i0 =>
-      let typ = expTypeFromExpModelica(crefexp)
-      let decl = tempDeclMatchOutput(typ, prefix, startIndexOutputs, i0, &varDecls, &varFrees)
-      ""
-    ;separator="\n";empty%>
-    <%preExp%>
-    <%lhsCrefs%>
-    >>
   else error(sourceInfo(), 'algStmtTupleAssign failed')
 
 end algStmtTupleAssign;
@@ -3697,7 +3134,7 @@ template tupleReturnVariableUpdates(Exp inExp, Context context, Text &varDecls, 
         '&<%res%>'
       else '&<%res%>'
   else
-    error(sourceInfo(), 'tupleReturnVariableUpdates: Unhandled expression. <%ExpressionDumpTpl.dumpExp(inExp,"\"")%>')
+    error(sourceInfo(), 'tupleReturnVariableUpdates: Unhandled expression. <%ExpressionBasics.dumpExpStr(inExp,"\"")%>')
 end tupleReturnVariableUpdates;
 
 template algStmtIf(DAE.Statement stmt, Context context, Text &varDecls, Text &varFrees, Text &auxFunction)
@@ -3954,47 +3391,19 @@ template algStmtForGeneric_impl(Exp exp, Ident iterator, String type,
   let ivar = tempDecl(type, &varDecls, &varFrees)
   let &preExp = buffer ""
   let evar = daeExp(exp, context, &preExp, &varDecls, &varFrees, &auxFunction)
+  let stmtStuff = if iterIsArray then
+      'simple_index_alloc_<%type%>1(&<%evar%>, <%tvar%>, &<%ivar%>);'
+    else
+      '<%iterName%> = <%arrayType%>_get1(<%evar%>, 1, <%tvar%>);'
   <<
   <%preExp%>
   {
     <%type%> <%iterName%>;
-    <% match type
-    case "modelica_metatype" then
-      (match typeof(exp)
-      case T_METAARRAY(__)
-      case T_METATYPE(ty=T_METAARRAY(__)) then
-        let tmp = tempDecl("modelica_integer",&varDecls, &varFrees)
-        let len = tempDecl("modelica_integer",&varDecls, &varFrees)
-        <<
-        for (<%tvar%> = <%evar%>, <%len%> = arrayLength(<%tvar%>), <%tmp%> = 1; <%tmp%> <= <%len%>; <%tmp%>++)
-        {
-          <%iterName%> = arrayGet(<%tvar%>,<%tmp%>);
-          <%body%>
-        }
-        >>
-      case T_METALIST(__)
-      case T_METATYPE(ty=T_METALIST(__)) then
-        <<
-        for (<%tvar%> = <%evar%>; !listEmpty(<%tvar%>); <%tvar%>=MMC_CDR(<%tvar%>))
-        {
-          <%iterName%> = MMC_CAR(<%tvar%>);
-          <%body%>
-        }
-        >>
-      case ty then error(sourceInfo(), '<%unparseType(ty)%> iterator is not supported'))
-    else
-      let stmtStuff = if iterIsArray then
-          'simple_index_alloc_<%type%>1(&<%evar%>, <%tvar%>, &<%ivar%>);'
-        else
-          '<%iterName%> = <%arrayType%>_get1(<%evar%>, 1, <%tvar%>);'
-      <<
-      for(<%tvar%> = 1; <%tvar%> <= size_of_dimension_base_array(<%evar%>, 1); ++<%tvar%>)
-      {
-        <%stmtStuff%>
-        <%body%>
-      }
-      >>
-    %>
+    for(<%tvar%> = 1; <%tvar%> <= size_of_dimension_base_array(<%evar%>, 1); ++<%tvar%>)
+    {
+      <%stmtStuff%>
+      <%body%>
+    }
   }
   >>
 end algStmtForGeneric_impl;
@@ -4041,40 +3450,10 @@ case STMT_TERMINATE(__) then
   >>
 end algStmtTerminate;
 
-template algStmtFailure(DAE.Statement stmt, Context context, Text &varDecls, Text &varFrees, Text &auxFunction)
- "Generates a failure() algorithm statement."
-::=
-match stmt
-case STMT_FAILURE(__) then
-  let tmp = tempDecl("modelica_boolean", &varDecls, &varFrees)
-  let () = codegenPushTryThrowIndex(System.tmpTick())
-  let goto = 'goto_<%codegenPeekTryThrowIndex()%>'
-  let stmtBody = (body |> stmt =>
-      algStatement(stmt, context, &varDecls, &varFrees, &auxFunction)
-    ;separator="\n")
-  <<
-  <%tmp%> = 0; /* begin failure */
-  OMC_TRY_INTERNAL(mmc_jumper)
-    <%stmtBody%>
-    <%tmp%> = 1;
-  goto <%goto%>;
-  <%goto%>:;
-  OMC_CATCH_INTERNAL(mmc_jumper)<%let()=codegenPopTryThrowIndex() ""%>
-  if (<%tmp%>) {<%generateThrow()%>;} /* end failure */
-  >>
-end algStmtFailure;
-
 template algStmtNoretcall(DAE.Statement stmt, Context context, Text &varDecls, Text &varFrees, Text &auxFunction)
  "Generates a no return call algorithm statement."
 ::=
 match stmt
-case STMT_NORETCALL(exp=DAE.MATCHEXPRESSION(__)) then
-  let &preExp = buffer ""
-  let expPart = daeExpMatch2(exp,listExpLength1,"","",context,&preExp,&varDecls, &varFrees, &auxFunction)
-  <<
-  <%preExp%>
-  <%expPart%>;
-  >>
 case STMT_NORETCALL(__) then
   let &preExp = buffer ""
   let expPart = daeExp(exp, context, &preExp, &varDecls, &varFrees, &auxFunction)
@@ -4193,29 +3572,6 @@ template elseExpr(DAE.Else else_, Context context, Text &varDecls, Text &varFree
     >>
 end elseExpr;
 
-template functionsParModelicaKernelsFile(String filePrefix, Option<SimCodeFunction.Function> mainFunction, list<SimCodeFunction.Function> functions)
- "Generates the content of the C file for functions in the simulation case."
-::=
-
-  /* Reset the parfor loop id counter to 1*/
-  let()= System.tmpTickResetIndex(0,20) /* parfor index */
-
-  <<
-  #include <ParModelica/explicit/openclrt/OCLRuntimeUtil.cl>
-
-  // ParModelica Parallel Function headers.
-  <%functionHeadersParModelica(filePrefix, functions)%>
-
-  // Headers finish here.
-
-  <%match mainFunction case SOME(fn) then functionBodyParModelica(fn,true)%>
-  <%functionBodiesParModelica(functions)%>
-
-
-  >>
-
-end functionsParModelicaKernelsFile;
-
 /* public */ template recordsFile(String filePrefix, list<RecordDeclaration> recordDecls, Boolean isSimulation)
  "Generates the content of the C file for functions in the simulation case.
   used in Compiler/Template/CodegenFMU.tpl"
@@ -4225,7 +3581,6 @@ end functionsParModelicaKernelsFile;
   /* Additional record code for <%filePrefix%> generated by the OpenModelica Compiler <%getVersionNr()%>. */
 
   #include "omc_simulation_settings.h"
-  <%if metaModelicaRuntime() then '#include "meta/meta_modelica.h"'%>
   #include "<%recDeclsFile%>"
 
   #ifdef __cplusplus
@@ -4246,7 +3601,6 @@ template literalExpConst(Exp lit, Integer litindex) "These should all be declare
 ::=
   let name = '_OMC_LIT<%litindex%>'
   let tmp = '_OMC_LIT_STRUCT<%litindex%>'
-  let meta = 'static modelica_metatype const <%name%>'
 
   match lit
   case RECORD(__) then
@@ -4273,8 +3627,8 @@ template literalExpConst(Exp lit, Integer litindex) "These should all be declare
       else */
       <<
       #define <%name%>_data "<%escstr%>"
-      static const <%litDefString()%>(<%tmp%>,<%unescapedStringLength(escstr)%>,<%name%>_data);
-      #define <%name%> <%litRefString()%>(<%tmp%>)
+      static const OMC_DEFSTRINGLIT(<%tmp%>,<%unescapedStringLength(escstr)%>,<%name%>_data);
+      #define <%name%> OMC_REFSTRINGLIT(<%tmp%>)
       >>
   case lit as MATRIX(ty=ty as T_ARRAY(__))
   case lit as ARRAY(ty=ty as T_ARRAY(__)) then
@@ -4310,105 +3664,14 @@ template literalExpConst(Exp lit, Integer litindex) "These should all be declare
     >>
     %>
     >>
-  case BOX(exp=exp as ICONST(__)) then
-    <<
-    <%meta%> = MMC_IMMEDIATE(MMC_TAGFIXNUM(<%exp.integer%>));
-    >>
-  case BOX(exp=exp as BCONST(__)) then
-    <<
-    <%meta%> = MMC_IMMEDIATE(MMC_TAGFIXNUM(<%boolStrC(exp.bool)%>));
-    >>
   case BOX(exp=exp as RCONST(__)) then
     /* We need to use #define's to be C-compliant. Yea, total crap :) */
     <<
-    static const <%litDefReal()%>(<%tmp%>,<%exp.real%>);
-    #define <%name%> <%litRefReal()%>(<%tmp%>)
+    static const OMC_DEFREALLIT(<%tmp%>,<%exp.real%>);
+    #define <%name%> OMC_REFREALLIT(<%tmp%>)
     >>
-  case CONS(__) then
-    /* We need to use #define's to be C-compliant. Yea, total crap :) */
-    <<
-    <% literalExpConstBoxedValPreLit(car, litindex + "_car") %><% literalExpConstBoxedValPreLit(cdr, litindex + "_cdr")
-    %>static const <%litDefBox()%>(<%tmp%>,2,1) {<%literalExpConstBoxedVal(car,litindex + "_car")%>,<%literalExpConstBoxedVal(cdr, litindex + "_cdr")%>}};
-    #define <%name%> <%litRefBox()%>(<%tmp%>)
-    >>
-  case LIST(__) then
-    let x = listReverse(valList) |> v hasindex i fromindex 1 =>
-      /* We need to use #defines to be C-compliant. Yea, total crap :) */
-      '<%literalExpConstBoxedValPreLit(v,tmp + "_elt_" + i)%>static const <%litDefBox()%>(<%tmp + "_cons_" + i%>,2,1) {<%literalExpConstBoxedVal(v,tmp + "_elt_" + i)%>,<%litRefBox()%>(<% match i case 1 then "mmc_nil" else (tmp + "_cons_" + intSub(i,1))%>)}};<%\n%>'
-    <<
-    <%x%>
-    #define <%name%> <%litRefBox()%>(<%tmp%>_cons_<%listLength(valList)%>)
-    >>
-  case META_TUPLE(__) then
-    /* We need to use #define's to be C-compliant. Yea, total crap :) */
-    <<
-    <%listExp |> exp hasindex i0 => literalExpConstBoxedValPreLit(exp,litindex+"_"+i0) ; empty
-    %>static const <%
-      if listEmpty(listExp) then 'MMC_DEFSTRUCT0LIT(<%tmp%>,0)' else '<%litDefBox()%>(<%tmp%>,<%listLength(listExp)%>,0)'
-    %> {<%listExp |> exp hasindex i0 => literalExpConstBoxedVal(exp,litindex+"_"+i0); separator=","%>}};
-    #define <%name%> <%litRefBox()%>(<%tmp%>)
-    >>
-  case META_OPTION(exp=SOME(exp)) then
-    /* We need to use #define's to be C-compliant. Yea, total crap :) */
-    <<
-    <%literalExpConstBoxedValPreLit(exp,litindex+"_1")
-    %>static const <%litDefBox()%>(<%tmp%>,1,1) {<%literalExpConstBoxedVal(exp,litindex+"_1")%>}};
-    #define <%name%> <%litRefBox()%>(<%tmp%>)
-    >>
-  case METARECORDCALL(__) then
-    /* We need to use #define's to be C-compliant. Yea, total crap :) */
-    let newIndex = getValueCtor(index)
-    <<
-    <%args |> exp hasindex i0 => literalExpConstBoxedValPreLit(exp,litindex+"_"+i0) ; empty
-    %>static const <%litDefBox()%>(<%tmp%>,<%intAdd(1,listLength(args))%>,<%newIndex%>) {&<%underscorePath(path)%>__desc,<%args |> exp hasindex i0 => literalExpConstBoxedVal(exp,litindex+"_"+i0); separator=","%>}};
-    #define <%name%> <%litRefBox()%>(<%tmp%>)
-    >>
-  case CALL(path=IDENT(name="listArrayLiteral"), expLst={e}) then
-    /* We need to use #define's to be C-compliant. Yea, total crap :) */
-    match consToListIgnoreSharedLiteral(e)
-    case LIST(valList=args) then
-    <<
-    <%args |> exp hasindex i0 => literalExpConstBoxedValPreLit(exp,litindex+"_"+i0) ; empty
-    %>static const <%litDefBox()%>(<%tmp%>,<%listLength(args)%>,<%litArrayTag(listLength(args))%>) {<%args |> exp hasindex i0 => literalExpConstBoxedVal(exp,litindex+"_"+i0); separator=","%>}};
-    #define <%name%> <%litRefBox()%>(<%tmp%>)
-    >>
-    else error(sourceInfo(), 'literalExpConst failed; listArrayLiteral requires a list or cons-cells: <%ExpressionDumpTpl.dumpExp(e,"\"")%>')
-  else error(sourceInfo(), 'literalExpConst failed: <%ExpressionDumpTpl.dumpExp(lit,"\"")%>')
+  else error(sourceInfo(), 'literalExpConst failed: <%ExpressionBasics.dumpExpStr(lit,"\"")%>')
 end literalExpConst;
-
-template literalExpConstBoxedVal(Exp lit, Text index)
-::=
-  let name = '_OMC_LIT<%index%>'
-  match lit
-  case ICONST(__) then 'MMC_IMMEDIATE(MMC_TAGFIXNUM(<%integer%>))'
-  case ENUM_LITERAL(__) then 'MMC_IMMEDIATE(MMC_TAGFIXNUM(<%index%>))'
-  case lit as BCONST(__) then 'MMC_IMMEDIATE(MMC_TAGFIXNUM(<%boolStrC(lit.bool)%>))'
-  case lit as RCONST(__) then name
-  case LIST(valList={}) then
-    <<
-    <%litRefBox()%>(mmc_nil)
-    >>
-  case META_OPTION(exp=NONE()) then
-    <<
-    <%litRefBox()%>(mmc_none)
-    >>
-  case lit as BOX(__) then literalExpConstBoxedVal(lit.exp, index)
-  case lit as SHARED_LITERAL(__) then '_OMC_LIT<%lit.index%>'
-  else error(sourceInfo(), 'literalExpConstBoxedVal failed: <%ExpressionDumpTpl.dumpExp(lit,"\"")%>')
-end literalExpConstBoxedVal;
-
-template literalExpConstBoxedValPreLit(Exp lit, Text index)
-::=
-  match lit
-  case lit as RCONST(__) then
-    let tmp = '_OMC_LIT_STRUCT<%index%>'
-    let name = '_OMC_LIT<%index%>'
-    <<
-    static const <%litDefReal()%>(<%tmp%>,<%lit.real%>);
-    #define <%name%> <%litRefReal()%>(<%tmp%>)<%\n%>
-    >>
-  case lit as BOX(__) then literalExpConstBoxedValPreLit(lit.exp, index)
-end literalExpConstBoxedValPreLit;
 
 template literalExpConstArrayVal(Exp lit)
 ::=
@@ -4419,7 +3682,7 @@ template literalExpConstArrayVal(Exp lit)
     case RCONST(__) then real
     case ENUM_LITERAL(__) then index
     case SHARED_LITERAL(__) then '_OMC_LIT<%index%>'
-    else error(sourceInfo(), 'literalExpConstArrayVal failed: <%ExpressionDumpTpl.dumpExp(lit,"\"")%>')
+    else error(sourceInfo(), 'literalExpConstArrayVal failed: <%ExpressionBasics.dumpExpStr(lit,"\"")%>')
 end literalExpConstArrayVal;
 
 
@@ -4466,21 +3729,6 @@ case FUNCTION_PTR(__) then 'modelica_fnptr'
 end retVarType;
 
 
-template expTypeRW(DAE.Type type)
- "Helper to writeOutVarRecordMembers."
-::=
-  match type
-  case T_INTEGER(__)         then "TYPE_DESC_INT"
-  case T_REAL(__)        then "TYPE_DESC_REAL"
-  case T_STRING(__)      then "TYPE_DESC_STRING"
-  case T_BOOL(__)        then "TYPE_DESC_BOOL"
-  case T_ENUMERATION(__) then "TYPE_DESC_INT"
-  case T_ARRAY(__)       then '<%expTypeRW(ty)%>_ARRAY'
-  case T_COMPLEX(complexClassType=RECORD(__))
-                      then "TYPE_DESC_RECORD"
-  case T_METATYPE(__) case T_METABOXED(__)    then "TYPE_DESC_MMC"
-end expTypeRW;
-
 template arrayGetSuffix(DAE.Type arrayType, list<DAE.Subscript> subs)
  "Picks the fixed-arity element accessor for a fully subscripted 1-D or 2-D array.
   The variadic one walks a va_list on every access but is the only one that
@@ -4514,20 +3762,12 @@ template expTypeShort(DAE.Type type)
   case T_ARRAY(__)         then expTypeShort(ty)
   case T_COMPLEX(complexClassType=EXTERNAL_OBJ(__)) then "complex"
   case T_COMPLEX(__)       then '<%underscorePath(ClassInfUtil.getStateName(complexClassType))%>'
-  case T_METAUNIONTYPE(__)
-  case T_METAARRAY(__)
-  case T_METALIST(__)
-  case T_METATUPLE(__)
-  case T_METAOPTION(__)
   case T_METAPOLYMORPHIC(__)
-  case T_METATYPE(__)
   case T_METABOXED(__)     then "metatype"
   case T_FUNCTION(__)
   case T_FUNCTION_REFERENCE_FUNC(__)
   case T_FUNCTION_REFERENCE_VAR(__) then "fnptr"
-  case T_UNKNOWN(__) then if metaModelicaRuntime() /* TODO: Don't do this to me! */
-                          then "complex /* assuming void* for unknown type! when -g=MetaModelica */ "
-                          else "real /* assuming real for unknown type! */"
+  case T_UNKNOWN(__) then "real /* assuming real for unknown type! */"
   case T_ANYTYPE(__) then "complex" /* TODO: Don't do this to me! */
   else error(sourceInfo(),'expTypeShort: <%unparseType(type)%>')
 end expTypeShort;
@@ -4541,13 +3781,7 @@ template mmcTypeShort(DAE.Type type)
   case T_BOOL(__)                    then "integer"
   case T_ENUMERATION(__)             then "integer"
   case T_ARRAY(__)                   then "array"
-  case T_METAUNIONTYPE(__)
-  case T_METATYPE(__)
-  case T_METALIST(__)
-  case T_METAARRAY(__)
   case T_METAPOLYMORPHIC(__)
-  case T_METAOPTION(__)
-  case T_METATUPLE(__)
   case T_METABOXED(__)               then "metatype"
   case T_FUNCTION_REFERENCE_VAR(__)  then "fnptr"
 
@@ -4670,24 +3904,18 @@ template expTypeFromExpFlag(Exp exp, Integer flag)
   case c as RANGE(__)
   case c as CAST(__)
   case c as TSUB(__)
-  case c as CREF(__)
-  case c as CODE(__)     then expTypeFlag(c.ty, flag)
+  case c as CREF(__)     then expTypeFlag(c.ty, flag)
   case c as ASUB(__)     then expTypeFlag(typeof(c), flag)
   case REDUCTION(__)     then expTypeFlag(typeof(exp), flag)
-  case e as CONS(__)
-  case e as LIST(__)
   case e as SIZE(__)     then expTypeFlag(typeof(e), flag)
   case c as RSUB(ix=-1)       then expTypeFlag(c.ty, flag)
 
-  case META_TUPLE(__)
-  case META_OPTION(__)
-  case MATCHEXPRESSION(__)
   case METARECORDCALL(__)
   case RSUB(__)
   case BOX(__)           then match flag case 1 then "metatype" else "modelica_metatype"
   case c as UNBOX(__)    then expTypeFlag(c.ty, flag)
   case c as SHARED_LITERAL(__) then expTypeFromExpFlag(c.exp, flag)
-  else error(sourceInfo(), 'expTypeFromExpFlag(flag=<%flag%>):<%ExpressionDumpTpl.dumpExp(exp,"\"")%>')
+  else error(sourceInfo(), 'expTypeFromExpFlag(flag=<%flag%>):<%ExpressionBasics.dumpExpStr(exp,"\"")%>')
 end expTypeFromExpFlag;
 
 
@@ -4752,158 +3980,9 @@ template checkedDivisor(Text divisor, String type, String desc, Context context,
 ::=
   let tvar = tempDecl(type, &varDecls, &varFrees)
   let &preExp += '<%tvar%> = <%divisor%>;<%\n%><%errorCheck(context)%>'
-  let &preExp +=
-    if metaModelicaRuntime()
-      then 'if (<%tvar%> == 0) {<%generateThrow()%>;}<%\n%>'
-      else 'if (<%tvar%> == 0) {raiseStreamPrint(threadData, "Division by zero %s", "<%Util.escapeModelicaStringToCString(desc)%>"); <%errorCheck(context)%>}<%\n%>'
+  let &preExp += 'if (<%tvar%> == 0) {raiseStreamPrint(threadData, "Division by zero %s", "<%Util.escapeModelicaStringToCString(desc)%>"); <%errorCheck(context)%>}<%\n%>'
   tvar
 end checkedDivisor;
-
-template algStmtAssignPattern(DAE.Statement stmt, Context context, Text &varDecls, Text &varFrees, Text &auxFunction)
- "Generates an assigment algorithm statement."
-::=
-  match stmt
-  case s as STMT_ASSIGN(exp1=lhs as PATTERN(pattern=PAT_CALL_TUPLE(patterns=pat::patterns)),exp=CALL(attr=CALL_ATTR(ty=T_TUPLE(types=ty::tys)))) then
-    let &preExp = buffer ""
-    let &assignments1 = buffer ""
-    let &assignments = buffer ""
-    let &additionalOutputs = buffer ""
-    let &matchPhase = buffer ""
-    let _ = List.zip(patterns,tys) |> (pat,ty) => match pat
-      case PAT_WILD(__) then
-        let &additionalOutputs += ", NULL"
-        ""
-      else
-        let v = tempDecl(expTypeArrayIf(ty), &varDecls, &varFrees)
-        let &additionalOutputs += ', &<%v%>'
-        let &matchPhase += patternMatch(pat,v,generateThrow(),&varDecls, &varFrees,&assignments)
-        ""
-    let expPart = daeExpCallTuple(s.exp,additionalOutputs,context, &preExp, &varDecls, &varFrees, &auxFunction)
-    match pat
-      case PAT_WILD(__) then '/* Pattern-matching tuple assignment, wild first pattern */<%\n%><%preExp%><%expPart%>;<%\n%><%matchPhase%><%assignments%>'
-      else
-        let v = tempDecl(expTypeArrayIf(ty), &varDecls, &varFrees)
-        let res = patternMatch(pat,v,generateThrow(),&varDecls, &varFrees,&assignments1)
-        <<
-        /* Pattern-matching tuple assignment */
-        <%preExp%>
-        <%v%> = <%expPart%>;
-        <%res%><%assignments1%><%matchPhase%><%assignments%>
-        >>
-  case s as STMT_ASSIGN(exp1=lhs as PATTERN(pattern=PAT_WILD(__))) then
-    error(sourceInfo(),'Improve simplifcation, got pattern assignment _ = <%ExpressionDumpTpl.dumpExp(exp,"\"")%>, expected NORETCALL')
-  case s as STMT_ASSIGN(exp1=lhs as PATTERN(__)) then
-    let &preExp = buffer ""
-    let &assignments = buffer ""
-    let expPart = daeExp(s.exp, context, &preExp, &varDecls, &varFrees, &auxFunction)
-    let v = tempDecl(expTypeFromExpModelica(s.exp), &varDecls, &varFrees)
-    <<
-    /* Pattern-matching assignment */
-    <%preExp%>
-    <%v%> = <%expPart%>;
-    <%patternMatch(lhs.pattern,v,generateThrow(),&varDecls, &varFrees,&assignments)%><%assignments%>
-    >>
-end algStmtAssignPattern;
-
-template patternMatch(Pattern pat, Text rhs, Text onPatternFail, Text &varDecls, Text &varFrees, Text &assignments)
-::=
-  match pat
-  case PAT_WILD(__) then ""
-  case p as PAT_CONSTANT(__)
-    then
-      let &unboxBuf = buffer ""
-      let urhs = (match p.ty
-        case SOME(et) then unboxVariable(rhs, et, &unboxBuf, &varDecls, &varFrees)
-        else rhs
-      )
-      <<<%unboxBuf%><%match p.exp
-        case c as ICONST(__) then 'if (<%c.integer%> != <%urhs%>) <%onPatternFail%>;<%\n%>'
-        case c as RCONST(__) then 'if (<%c.real%> != <%urhs%>) <%onPatternFail%>;<%\n%>'
-        case c as SCONST(__) then
-          let escstr = Util.escapeModelicaStringToCString(c.string)
-          'if (<%unescapedStringLength(escstr)%> != omc_string_len(<%urhs%>) || strcmp("<%escstr%>", omc_string_data(<%urhs%>)) != 0) <%onPatternFail%>;<%\n%>'
-        case c as SHARED_LITERAL(exp=d as SCONST(__)) then
-          let escstr = Util.escapeModelicaStringToCString(d.string)
-          'if (<%unescapedStringLength(escstr)%> != omc_string_len(<%urhs%>) || strcmp(omc_string_data(_OMC_LIT<%c.index%>), omc_string_data(<%urhs%>)) != 0) <%onPatternFail%>;<%\n%>'
-        case c as BCONST(__) then 'if (<%boolStrC(c.bool)%> != <%urhs%>) <%onPatternFail%>;<%\n%>'
-        case c as LIST(valList = {}) then 'if (!listEmpty(<%urhs%>)) <%onPatternFail%>;<%\n%>'
-        case c as META_OPTION(exp = NONE()) then 'if (!optionNone(<%urhs%>)) <%onPatternFail%>;<%\n%>'
-        case c as ENUM_LITERAL() then 'if (<%c.index%> != <%urhs%>) <%onPatternFail%>;<%\n%>'
-        case c as SHARED_LITERAL() then 'if (!valueEq(_OMC_LIT<%c.index%>, <%urhs%>)) <%onPatternFail%>;<%\n%>'
-        else error(sourceInfo(), 'UNKNOWN_CONSTANT_PATTERN <%ExpressionDumpTpl.dumpExp(p.exp,"\"")%>')
-      %>>>
-  case p as PAT_SOME(__) then
-    let tvar = tempDecl("modelica_metatype", &varDecls, &varFrees)
-    <<if (optionNone(<%rhs%>)) <%onPatternFail%>;
-    <%tvar%> = OMC_BOX_FIELD(<%rhs%>, 1);
-    <%patternMatch(p.pat,tvar,onPatternFail,&varDecls, &varFrees,&assignments)%>>>
-  case PAT_CONS(__) then
-    let tvarHead = tempDecl("modelica_metatype", &varDecls, &varFrees)
-    let tvarTail = tempDecl("modelica_metatype", &varDecls, &varFrees)
-    <<if (listEmpty(<%rhs%>)) <%onPatternFail%>;
-    <%tvarHead%> = MMC_CAR(<%rhs%>);
-    <%tvarTail%> = MMC_CDR(<%rhs%>);
-    <%patternMatch(head,tvarHead,onPatternFail,&varDecls, &varFrees,&assignments)%><%patternMatch(tail,tvarTail,onPatternFail,&varDecls, &varFrees,&assignments)%>>>
-  case PAT_META_TUPLE(__)
-    then
-      (patterns |> p hasindex i1 fromindex 1 =>
-        match p
-        case PAT_WILD(__) then ""
-        else
-        let tvar = tempDecl("modelica_metatype", &varDecls, &varFrees)
-        <<<%tvar%> = OMC_BOX_FIELD(<%rhs%>, <%i1%>);
-        <%patternMatch(p,tvar,onPatternFail,&varDecls, &varFrees,&assignments)%>
-        >>; empty /* increase the counter even if no output is produced */)
-  case PAT_CALL_TUPLE(__)
-    then
-      // misnomer. Call expressions no longer return tuples using these structs. match-expressions and if-expressions converted to Modelica tuples do
-      (patterns |> p hasindex i1 fromindex 1 =>
-        match p
-        case PAT_WILD(__) then ""
-        else
-        let nrhs = '<%rhs%>.c<%i1%>'
-        patternMatch(p,nrhs,onPatternFail,&varDecls, &varFrees,&assignments)
-        ; empty /* increase the counter even if no output is produced */
-      )
-  case PAT_CALL_NAMED(__)
-    then
-      <<<%patterns |> (p,n,t) =>
-        match p
-        case PAT_WILD(__) then ""
-        else
-        let tvar = tempDecl(expTypeArrayIf(t), &varDecls, &varFrees)
-        <<<%rcAssignRetain(expTypeArrayIf(t), tvar, '<%rhs%>._<%n%>')%><%patternMatch(p,tvar,onPatternFail,&varDecls, &varFrees,&assignments)%>
-        >>%>
-      >>
-  case PAT_CALL(__)
-    then
-      <<<%if not knownSingleton then 'if (mmc__uniontype__metarecord__typedef__equal(<%rhs%>,<%index%>,<%listLength(patterns)%>) == 0) <%onPatternFail%>;<%\n%>'%><%
-      (patterns |> p hasindex i2 fromindex 2 =>
-        match p
-        case PAT_WILD(__) then ""
-        else
-        let tvar = tempDecl("modelica_metatype", &varDecls, &varFrees)
-        <<<%tvar%> = OMC_BOX_FIELD(<%rhs%>, <%i2%>);
-        <%patternMatch(p,tvar,onPatternFail,&varDecls, &varFrees,&assignments)%>
-        >> ;empty) /* increase the counter even if no output is produced */
-      %>
-      >>
-  case p as PAT_AS_FUNC_PTR(__) then
-    let &assignments += '_<%p.id%> = <%rhs%>;<%\n%>'
-    <<<%patternMatch(p.pat,rhs,onPatternFail,&varDecls, &varFrees,&assignments)%>
-    >>
-  case p as PAT_AS(ty = NONE()) then
-    let &assignments += '_<%p.id%> = <%rhs%>;<%\n%>'
-    <<<%patternMatch(p.pat,rhs,onPatternFail,&varDecls, &varFrees,&assignments)%>
-    >>
-  case p as PAT_AS(ty = SOME(et)) then
-    let &unboxBuf = buffer ""
-    let &assignments += '_<%p.id%> = <%unboxVariable(rhs, et, &unboxBuf, &varDecls, &varFrees)%>  /* pattern as ty=<%unparseType(et)%> */;<%\n%>'
-    <<<%&unboxBuf%>
-    <%patternMatch(p.pat,rhs,onPatternFail,&varDecls, &varFrees,&assignments)%>
-    >>
-  else error(sourceInfo(), 'UNKNOWN_PATTERN /* rhs: <%rhs%> */<%\n%>')
-end patternMatch;
 
 template infoArgs(SourceInfo info)
 ::=
@@ -4920,7 +3999,7 @@ template assertCommon(Exp condition, list<Exp> messages, Exp level, Context cont
   let AddionalFuncName = match context
             case FUNCTION_CONTEXT(__) then ''
             else '_withEquationIndexes'
-  let assertExpStr = Util.escapeModelicaStringToCString(ExpressionDumpTpl.dumpExp(condition,"\""))
+  let assertExpStr = Util.escapeModelicaStringToCString(ExpressionBasics.dumpExpStr(condition,"\""))
   let &preExpValues = buffer ""
   // assert(false, msg) in a function without inputs to give, such as Modelica.Utilities.Streams.error.
   let messageOnly = match context
@@ -4998,7 +4077,7 @@ end assertCommon;
 
 template assertValueFormat(Exp exp)
 ::=
-  let name = System.stringReplace(Util.escapeModelicaStringToCString(ExpressionDumpTpl.dumpExp(exp,"\"")), "%", "%%")
+  let name = System.stringReplace(Util.escapeModelicaStringToCString(ExpressionBasics.dumpExpStr(exp,"\"")), "%", "%%")
   match typeof(exp)
   case T_REAL(__) then '<%name%>=%.16g'
   case T_INTEGER(__) then '<%name%>="OMC_INT_FORMAT"'
@@ -5100,8 +4179,8 @@ template stringConstLiteral(String str, Text &auxFunction)
 ::=
   let esc = Util.escapeModelicaStringToCString(str)
   let name = '_OMC_SCONST<%System.tmpTick()%>'
-  let &auxFunction += 'static const <%litDefString()%>(<%name%>,<%unescapedStringLength(esc)%>,"<%esc%>");<%\n%>'
-  '<%litRefString()%>(<%name%>)'
+  let &auxFunction += 'static const OMC_DEFSTRINGLIT(<%name%>,<%unescapedStringLength(esc)%>,"<%esc%>");<%\n%>'
+  'OMC_REFSTRINGLIT(<%name%>)'
 end stringConstLiteral;
 
 template functionContextCref(ComponentRef cr, Context context, Text& pref, Text &preExp, Text &varDecls, Text &varFrees, Text &auxFunction)
@@ -5355,17 +4434,6 @@ template jacCrefs(ComponentRef cr, Context context, Integer ix, Text &sub)
          else crefOldSubContext(cr, ix, context, &sub)
 end jacCrefs;
 
-template jacSparsityIndex(ComponentRef cr, Context context)
-::=
-  match context
-    case JACOBIAN_CONTEXT(jacHT=SOME(jacHT)) then
-      match simVarFromHT(cr, jacHT)
-      case v as SIMVAR(varKind=BackendDAE.JAC_VAR()) then 'ROW <%index%> (<%crefCComment(v, crefStrNoUnderscore(name))%>)'
-      case v as SIMVAR(varKind=BackendDAE.JAC_TMP_VAR()) then 'ROW TMP <%index%> (<%crefCComment(v, crefStrNoUnderscore(name))%>)'
-      case v as SIMVAR(varKind=BackendDAE.SEED_VAR()) then 'SEED <%index%> (<%crefCComment(v, crefStrNoUnderscore(name))%>)'
-      else 'NOT FOUND'
-end jacSparsityIndex;
-
 template contextCrefIsPre(ComponentRef cr, Context context, Text &auxFunction, Boolean isPre)
   "Generates code for a component reference depending on which context we're in."
 ::=
@@ -5427,17 +4495,6 @@ let &sub = buffer ""
   case CREF_IDENT(ident = "time") then "data->localData[0]->timeValueOld" // ??? Should
   else crefToCStr(cr, 0, true, false, &sub)
 end crefPre;
-
-/* public */ template crefDefine(ComponentRef cr)
- "Generates C equivalent name for component reference.
-  used in Compiler/Template/CodegenFMU.tpl"
-::=
-  match cr
-  case CREF_IDENT(ident = "xloc") then CodegenUtil.crefStr(cr)
-  case CREF_IDENT(ident = "time") then "data->localData[0]->timeValue"
-  case WILD(__) then ''
-  else System.unquoteIdentifier(crefStrNoUnderscore(cr))
-end crefDefine;
 
 template crefNonSimVar(ComponentRef cr)
  "Generates code for a cref that is used in simulation context
@@ -5561,11 +4618,7 @@ template modelicaLine(builtin.SourceInfo info)
 ::=
   match info
   case SOURCEINFO(fileName="") then ""
-  else if Flags.isSet(Flags.GEN_DEBUG_SYMBOLS)
-    then (if Flags.isSet(OMC_RECORD_ALLOC_WORDS)
-    then '/*#modelicaLine <%infoStr(info)%>*/<%\n%><% match info case SOURCEINFO() then (if intEq(-1, stringFind(fileName,".interface.mo")) then 'mmc_set_current_pos("<%infoStr(info)%>");<%\n%>') %>'
-    else '/*#modelicaLine <%infoStr(info)%>*/<%\n%>'
-    )
+  else if Flags.isSet(Flags.GEN_DEBUG_SYMBOLS) then '/*#modelicaLine <%infoStr(info)%>*/<%\n%>'
 end modelicaLine;
 
 template endModelicaLine()
@@ -5592,57 +4645,15 @@ template tempDecl(String ty, Text &varDecls, Text &varFrees)
   newVar
 end tempDecl;
 
-template metaModelicaRuntime()
- "Whether the C is compiled against the MetaModelica runtime. Not the grammar: a
-  simulation links the counted runtime even when the model is MetaModelica."
-::= if isSimulationCodegen() then "" else (if Config.acceptMetaModelicaGrammar() then "x")
-end metaModelicaRuntime;
-
 template errorCheck(Context context)
- "MetaModelica throws instead. A parallel body (an OpenCL kernel) has no
-  _return: to jump to."
+ "A parallel body (an OpenCL kernel) has no _return: to jump to."
 ::=
   match context
   case FUNCTION_CONTEXT(is_parallel = true) then ""
-  else if metaModelicaRuntime() then "" else 'OMC_ERROR_CHECK();<%\n%>'
+  else 'OMC_ERROR_CHECK();<%\n%>'
 end errorCheck;
 
-template raiseOrThrow()
- "MetaModelica unwinds by jumping; everything else raises for the caller to check."
-::= if metaModelicaRuntime() then "throwStreamPrint" else "raiseStreamPrint"
-end raiseOrThrow;
-
-template litDefString()
-::= if metaModelicaRuntime() then "MMC_DEFSTRINGLIT" else "OMC_DEFSTRINGLIT"
-end litDefString;
-
-template litRefString()
-::= if metaModelicaRuntime() then "MMC_REFSTRINGLIT" else "OMC_REFSTRINGLIT"
-end litRefString;
-
-template litDefBox()
-::= if metaModelicaRuntime() then "MMC_DEFSTRUCTLIT" else "OMC_DEFBOXLIT"
-end litDefBox;
-
-template litRefBox()
-::= if metaModelicaRuntime() then "MMC_REFSTRUCTLIT" else "OMC_REFBOXLIT"
-end litRefBox;
-
-template litDefReal()
-::= if metaModelicaRuntime() then "MMC_DEFREALLIT" else "OMC_DEFREALLIT"
-end litDefReal;
-
-template litRefReal()
-::= if metaModelicaRuntime() then "MMC_REFREALLIT" else "OMC_REFREALLIT"
-end litRefReal;
-
-template litArrayTag(Integer nslots)
- "The constructor word of an array box. A MetaModelica header records the slot
-  count, a counted box does not, so there it goes above the tag."
-::= if metaModelicaRuntime() then "MMC_ARRAY_TAG" else 'OMC_BOX_ARRAY_TAG(<%nslots%>)'
-end litArrayTag;
-
-template rcKindCounted(String ty)
+template rcKind(String ty)
  "How a temporary of this C type is released, or \"\" for one that owns nothing.
   An array is always safe: base_array_s.owns_data answers at run time whether the
   buffer is its own. modelica_metatype is not: the slot may hold an immediate or
@@ -5664,7 +4675,7 @@ template rcKindCounted(String ty)
       then (if SimCodeFunctionUtil.isTrivialRecord(System.stringReplace(ty, "_array", "")) then "array" else "recordArray")
       else if SimCodeFunctionUtil.isTrivialRecord(ty) then ""
       else if isRecordCType(ty) then "record" else ""
-end rcKindCounted;
+end rcKind;
 
 template isRecordCType(String ty)
  "A record's C type is the underscorePath of its Modelica path. Everything else
@@ -5689,12 +4700,6 @@ template isRecordCType(String ty)
     case "index_spec_t" then ""
     else "x"
 end isRecordCType;
-
-template rcKind(String ty)
- "Nothing is counted under MetaModelica: the collector owns every slot, so the
-  whole retain/release vocabulary below collapses to plain assignment."
-::= if metaModelicaRuntime() then "" else rcKindCounted(ty)
-end rcKind;
 
 template rcRelease(String ty, Text name)
  "Emitted into varFrees at the declaration and replayed at _return:."
@@ -5785,12 +4790,59 @@ template rcAssignRetain(String ty, Text lhs, Text rhs)
     else '<%lhs%> = <%rhs%>;<%\n%>'
 end rcAssignRetain;
 
+template arrayView(String type, Text wrapperArray, Text data, Integer ndims, Text dims, Text &varDecls)
+ "<type>_array_create, with the sizes in a local next to the wrapper instead
+  of a heap block."
+::=
+  if intEq(ndims, 0) then
+    '<%rcReleaseBefore(type + "_array", wrapperArray)%><%type%>_array_create(&<%wrapperArray%>, <%data%>, 0);<%\n%>'
+  else
+    let &varDecls += 'struct <%wrapperArray%>_dims_s { mmc_uint_t rc; _index_t d[<%ndims%>]; } <%wrapperArray%>_dims;<%\n%>'
+    <<
+    <%rcReleaseBefore(type + "_array", wrapperArray)%><%wrapperArray%>_dims = (struct <%wrapperArray%>_dims_s){OMC_RC_IMMORTAL, {<%dims%>}};
+    <%wrapperArray%> = (<%type%>_array){.ndims = <%ndims%>, .dim_size = <%wrapperArray%>_dims.d, .data = <%data%>, .flexible = 0, .owns_data = 0};<%\n%>
+    >>
+end arrayView;
+
+template arrayAlloc(String type, Text ptr, Integer ndims, Text dims)
+ "alloc_<type>_array(ptr, ndims, dims), without varargs for Real, Integer,
+  Boolean and String elements."
+::=
+  match type
+  case "real"
+  case "integer"
+  case "boolean"
+  case "string" then
+    if intEq(ndims, 0) then 'alloc_<%type%>_array(<%ptr%>, 0);'
+    else 'omc_array_alloc_dims(<%ptr%>, <%ndims%>, (const _index_t[]){<%dims%>}, sizeof(modelica_<%type%>));'
+  else 'alloc_<%type%>_array(<%ptr%>, <%ndims%>, <%dims%>);'
+end arrayAlloc;
+
 template rcReleaseBefore(String ty, Text name)
  "A temporary in a loop is re-evaluated each pass but declared once, so what it
   held has to go before it is built over. Only valid on a zeroed tempDecl."
 ::=
   rcRelease(ty, name)
 end rcReleaseBefore;
+
+template arraySizeCheck(Exp exp, Text e1, Text e2, Context context)
+ "Checks that the operands of an element-wise operation have the same size,
+  when that is not known at compile time."
+::=
+  match exp
+  case BINARY(__) then
+    if sameArraySize(exp1, exp2) then ""
+    else 'check_base_array_same_size(threadData, <%e1%>, <%e2%>, "<%Util.escapeModelicaStringToCString(ExpressionBasics.dumpExpStr(exp,"\""))%>");<%\n%><%errorCheck(context)%>'
+end arraySizeCheck;
+
+template inPlaceArray(Text call, Text array, Text &preExp)
+ "array, after call wrote an element-wise operation into it. array is the
+  fresh result of another such operation, which nothing else reads, see
+  SimCodeCodegenUtil.isInPlaceArrayOp."
+::=
+  let &preExp += '<%call%>;<%\n%>'
+  array
+end inPlaceArray;
 
 template rcSpillArray(String ty, Text call, Text &preExp, Text &varDecls, Text &varFrees)
  "An array built as an rvalue would have no owner to release it."
@@ -5847,54 +4899,6 @@ template tempDeclZero(String ty, Text &varDecls, Text &varFrees)
 
 end tempDeclZero;
 
-template tempDeclMatchInput(MatchType matchTy, String ty, String startIndex, String index, Text &varDecls, Text &varFrees)
- "Declares a temporary variable in varDecls for variables in match input list and returns the name."
-::=
-  // Note: We use volatile variables in matchcontinue to avoid problems with optimizing compilers
-  let ix = 'tmp<%startIndex%>_<%index%>'
-  let &varDecls += '<% match matchTy case MATCHCONTINUE(__) then 'volatile '%><%ty%> <%ix%>;'
-  ix
-end tempDeclMatchInput;
-
-template getTempDeclMatchInputName(String startIndex, Integer index)
- "Returns the name of the temporary variable from the match input list."
-::=
-  'tmp<%startIndex%>_<%index%>'
-end getTempDeclMatchInputName;
-
-template tempDeclMatchOutput(String ty, String prefix, String startIndex, String index, Text &varDecls, Text &varFrees)
- "Declares a temporary variable in varDecls for variables in match output list and returns the name."
-::=
-  let newVar
-         =
-    match ty /* TODO! FIXME! UGLY! UGLY! hack! */
-      case "modelica_metatype"
-      case "metamodelica_string"
-      case "metamodelica_string_const"
-        then 'tmpMeta[<%startIndex%>+<%index%>]'
-      else
-        let newVarIx = '<%prefix%>_c<%index%>'
-        let &varDecls += '<%ty%> <%newVarIx%> __attribute__((unused)) = 0;<%\n%>'
-        newVarIx
-  newVar
-end tempDeclMatchOutput;
-
-template getTempDeclMatchOutputName(list<Exp> outputs, String prefix, String startIndex, Integer index)
- "Returns the name of the temporary variable from the match input list."
-::=
-  let typ = '<%expTypeFromExpModelica(listGet(outputs, index))%>'
-  let newVar =
-      match typ /* TODO! FIXME! UGLY! UGLY! hack! */
-      case "modelica_metatype"
-      case "metamodelica_string"
-      case "metamodelica_string_const"
-        then 'tmpMeta[<%startIndex%>+<%intSub(index, 1)%>]'
-      else
-        let newVarIx = '<%prefix%>_c<%intSub(index, 1)%>'
-        newVarIx
-  newVar
-end getTempDeclMatchOutputName;
-
 /* public */ template daeExp(Exp exp, Context context, Text &preExp, Text &varDecls, Text &varFrees, Text &auxFunction)
  "Generates code for an expression.
   used in Compiler/Template/CodegenQSS.tpl"
@@ -5914,7 +4918,7 @@ end getTempDeclMatchOutputName;
   case e as IFEXP(__)           then daeExpIf(e, context, &preExp, &varDecls, &varFrees, &auxFunction)
   case e as CALL(__)            then daeExpCall(e, context, &preExp, &varDecls, &varFrees, &auxFunction)
   case e as RECORD(__)          then daeExpRecord(e, context, &preExp, &varDecls, &varFrees, &auxFunction)
-  case e as PARTEVALFUNCTION(__)then daeExpPartEvalFunction(e, context, &preExp, &varDecls, &varFrees, &auxFunction)
+  case e as PARTEVALFUNCTION(__)then daeExpClosure(e, context, &preExp, &varDecls, &varFrees, &auxFunction)
   case e as ARRAY(__)           then daeExpArray(e, context, &preExp, &varDecls, &varFrees, &auxFunction)
   case e as MATRIX(__)          then daeExpMatrix(e, context, &preExp, &varDecls, &varFrees, &auxFunction)
   case e as RANGE(__)           then daeExpRange(e, context, &preExp, &varDecls, &varFrees, &auxFunction)
@@ -5922,20 +4926,15 @@ end getTempDeclMatchOutputName;
   case e as ASUB(__)            then daeExpAsub(e, context, &preExp, &varDecls, &varFrees, &auxFunction)
   case e as TSUB(__)            then daeExpTsub(e, context, &preExp, &varDecls, &varFrees, &auxFunction)
   case e as RSUB(__)            then daeExpRsub(e, context, &preExp, &varDecls, &varFrees, &auxFunction)
+  case e as LET(__)             then daeExpLet(e, context, &preExp, &varDecls, &varFrees, &auxFunction)
   case e as SIZE(__)            then daeExpSize(e, context, &preExp, &varDecls, &varFrees, &auxFunction)
   case e as REDUCTION(__)       then daeExpReduction(e, context, &preExp, &varDecls, &varFrees, &auxFunction)
   case e as TUPLE(__)           then daeExpTuple(e, context, &preExp, &varDecls, &varFrees, &auxFunction)
-  case e as LIST(__)            then daeExpList(e, context, &preExp, &varDecls, &varFrees, &auxFunction)
-  case e as CONS(__)            then daeExpCons(e, context, &preExp, &varDecls, &varFrees, &auxFunction)
-  case e as META_TUPLE(__)      then daeExpMetaTuple(e, context, &preExp, &varDecls, &varFrees, &auxFunction)
-  case e as META_OPTION(__)     then daeExpMetaOption(e, context, &preExp, &varDecls, &varFrees, &auxFunction)
-  case e as METARECORDCALL(__)  then daeExpMetarecordcall(e, context, &preExp, &varDecls, &varFrees, &auxFunction)
-  case e as MATCHEXPRESSION(__) then daeExpMatch(e, context, &preExp, &varDecls, &varFrees, &auxFunction)
   case e as BOX(__)             then daeExpBox(e, context, &preExp, &varDecls, &varFrees, &auxFunction)
   case e as UNBOX(__)           then daeExpUnbox(e, context, &preExp, &varDecls, &varFrees, &auxFunction)
   case e as SHARED_LITERAL(__)  then daeExpSharedLiteral(e)
-  case e as CLKCONST(__)        then '#error "<%ExpressionDumpTpl.dumpExp(e,"\"")%>"'
-  else error(sourceInfo(), 'Unknown expression: <%ExpressionDumpTpl.dumpExp(exp,"\"")%>')
+  case e as CLKCONST(__)        then '#error "<%ExpressionBasics.dumpExpStr(e,"\"")%>"'
+  else error(sourceInfo(), 'Unknown expression: <%ExpressionBasics.dumpExpStr(exp,"\"")%>')
 end daeExp;
 
 /* public */ template daeExpSimpleLiteral(Exp exp)
@@ -5948,7 +4947,7 @@ end daeExp;
   case e as BCONST(__)          then boolStrC(bool)
   case e as SCONST(__)          then '"<%Util.escapeModelicaStringToCString(string)%>"'
   case e as ENUM_LITERAL(__)    then index
-  else error(sourceInfo(), 'Not a simple literal expression: <%ExpressionDumpTpl.dumpExp(exp,"\"")%>')
+  else error(sourceInfo(), 'Not a simple literal expression: <%ExpressionBasics.dumpExpStr(exp,"\"")%>')
 end daeExpSimpleLiteral;
 
 /* public */ template daeExpAsLValue(Exp exp, Context context, Text &preExp, Text &varDecls, Text &varFrees, Text &auxFunction)
@@ -6005,51 +5004,11 @@ template daeExpSconst(String string, Text &preExp, Text &varDecls, Text &varFree
     case 1 then '(modelica_string) omc_strings_len1[<%stringGet(string, 1)%>]'
     else
       let tmp = 'tmp<%System.tmpTick()%>'
-      let &varDecls += 'static const <%litDefString()%>(<%tmp%>,<%unescapedStringLength(escstr)%>,"<%escstr%>");<%\n%>'
-      '<%litRefString()%>(<%tmp%>)'
+      let &varDecls += 'static const OMC_DEFSTRINGLIT(<%tmp%>,<%unescapedStringLength(escstr)%>,"<%escstr%>");<%\n%>'
+      'OMC_REFSTRINGLIT(<%tmp%>)'
 end daeExpSconst;
 
-template daeExpList(Exp exp, Context context, Text &preExp,
-                    Text &varDecls, Text &varFrees, Text &auxFunction)
- "Generates code for a meta modelica list expression."
-::=
-match exp
-case LIST(__) then
-  let tmp = tempDecl("modelica_metatype", &varDecls, &varFrees)
-  let expPart = daeExpListToCons(valList, context, &preExp, &varDecls, &varFrees, &auxFunction)
-  let &preExp += '<%tmp%> = <%expPart%>;<%\n%>'
-  tmp
-end daeExpList;
 
-
-template daeExpListToCons(list<Exp> listItems, Context context, Text &preExp,
-                          Text &varDecls, Text &varFrees, Text &auxFunction)
- "Helper to daeExpList."
-::=
-  match listItems
-  case e :: rest then
-    let expPart = daeExp(e, context, &preExp, &varDecls, &varFrees, &auxFunction)
-    let restList = daeExpListToCons(rest, context, &preExp, &varDecls, &varFrees, &auxFunction)
-    <<
-    mmc_mk_cons(<%expPart%>, <%restList%>)
-    >>
-  else '<%litRefBox()%>(mmc_nil)'
-end daeExpListToCons;
-
-
-template daeExpCons(Exp exp, Context context, Text &preExp,
-                    Text &varDecls, Text &varFrees, Text &auxFunction)
- "Generates code for a meta modelica cons expression."
-::=
-match exp
-case CONS(__) then
-  let tmp = tempDecl("modelica_metatype", &varDecls, &varFrees)
-  let carExp = daeExp(car, context, &preExp, &varDecls, &varFrees, &auxFunction)
-
-  let cdrExp = daeExp(cdr, context, &preExp, &varDecls, &varFrees, &auxFunction)
-  let &preExp += '<%tmp%> = mmc_mk_cons(<%carExp%>, <%cdrExp%>);<%\n%>'
-  tmp
-end daeExpCons;
 
 template tempDeclTuple(DAE.Type inType, Text &varDecls, Text &varFrees)
 ::=
@@ -6077,50 +5036,7 @@ case TUPLE(__) then
   tmpVar
 end daeExpTuple;
 
-template daeExpMetaTuple(Exp exp, Context context, Text &preExp,
-                         Text &varDecls, Text &varFrees, Text &auxFunction)
- "Generates code for a meta modelica tuple expression."
-::=
-match exp
-case META_TUPLE(__) then
-  let start = daeExpMetaHelperBoxStart(listLength(listExp))
-  let args = (listExp |> e => daeExp(e, context, &preExp, &varDecls, &varFrees, &auxFunction)
-    ;separator=", ")
-  let tmp = tempDecl("modelica_metatype", &varDecls, &varFrees)
-  let &preExp += '<%tmp%> = omc_mk_box<%start%>0<%if args then ", "%><%args%>);<%\n%>'
-  tmp
-end daeExpMetaTuple;
 
-
-template daeExpMetaOption(Exp exp, Context context, Text &preExp, Text &varDecls, Text &varFrees, Text &auxFunction)
- "Generates code for a meta modelica option expression."
-::=
-  match exp
-  case META_OPTION(exp=NONE()) then
-    "mmc_mk_none()"
-  case META_OPTION(exp=SOME(e)) then
-    let expPart = daeExp(e, context, &preExp, &varDecls, &varFrees, &auxFunction)
-    'mmc_mk_some(<%expPart%>)'
-end daeExpMetaOption;
-
-
-template daeExpMetarecordcall(Exp exp, Context context, Text &preExp, Text &varDecls, Text &varFrees, Text &auxFunction)
- "Generates code for a meta modelica record call expression."
-::=
-match exp
-case METARECORDCALL(__) then
-  let newIndex = getValueCtor(index)
-  let argsStr = if args then
-      ', <%args |> exp =>
-        daeExp(exp, context, &preExp, &varDecls, &varFrees, &auxFunction)
-      ;separator=", "%>'
-    else
-      ""
-  let box = 'omc_mk_box<%daeExpMetaHelperBoxStart(incrementInt(listLength(args), 1))%><%newIndex%>, &<%underscorePath(path)%>__desc<%argsStr%>)'
-  let tmp = tempDecl("modelica_metatype", &varDecls, &varFrees)
-  let &preExp += '<%tmp%> = <%box%>;<%\n%>'
-  tmp
-end daeExpMetarecordcall;
 
 template daeExpMetaHelperBoxStart(Integer numVariables)
  "Helper to determine how omc_mk_box should be called."
@@ -6147,7 +5063,7 @@ template subscriptToMStr(DAE.Subscript subscript)
 ::=
   match subscript
   case SLICE(exp=ICONST(integer=i)) then i
-  case SLICE(__) then error(sourceInfo(), "Unknown slice " + ExpressionDumpTpl.dumpExp(exp,"\""))
+  case SLICE(__) then error(sourceInfo(), "Unknown slice " + ExpressionBasics.dumpExpStr(exp,"\""))
   case WHOLEDIM(__) then "WHOLEDIM"
   case WHOLE_NONEXP(__) then "WHOLE_NONEXP"
   case INDEX(__) then
@@ -6166,10 +5082,7 @@ template subscriptToMStr(DAE.Subscript subscript)
 end subscriptToMStr;
 
 template generateThrow()
-::=
-  match codegenPeekTryThrowIndex()
-  case -1 then "OMC_THROW_INTERNAL()"
-  case i then 'goto goto_<%i%>'
+::= "OMC_THROW_INTERNAL()"
 end generateThrow;
 
 template daeExpCrefRhs(Exp exp, Context context, Text &preExp,
@@ -6182,10 +5095,6 @@ template daeExpCrefRhs(Exp exp, Context context, Text &preExp,
     'boxvar_<%crefFunctionName(cr)%>'
   case CREF(componentRef = cr, ty = T_FUNCTION_REFERENCE_VAR(__)) then
     '((modelica_fnptr) _<%CodegenUtil.crefStr(cr)%>)'
-  case CREF(componentRef = cr as CREF_QUAL(subscriptLst={}, identType = T_METATYPE(ty=ty as T_METAUNIONTYPE(__)), componentRef=cri as CREF_IDENT(__)))
-  case CREF(componentRef = cr as CREF_QUAL(subscriptLst={}, identType = T_METATYPE(ty=ty as T_METARECORD(__)), componentRef=cri as CREF_IDENT(__))) then
-    let offset = intAdd(findVarIndex(cri.ident,getMetaRecordFields(ty)),2) // 0-based
-    '(OMC_BOX_FIELD(_<%cr.ident%>, <%offset%>))'
   else
     match context
     case FUNCTION_CONTEXT(is_parallel = true) then daeExpCrefRhsFunContextParallel(exp, context, &preExp, &varDecls, &varFrees, &auxFunction)
@@ -6250,25 +5159,24 @@ template daeExpCrefRhsSimContext(Exp ecr, Context context, Text &preExp,
               '((modelica_<%type%>*)&(<%nosubname%>))'
             else
               '((modelica_<%type%>*)<%daeExpCrefRhsArrayElems(cr, type, context, &preExp, &varDecls, &varFrees, &auxFunction)%>.data)'
-          '<%rcReleaseBefore(arrayType, wrapperArray)%><%type%>_array_create(&<%wrapperArray%>, <%arrayData%>, <%dimsLenStr%>, <%dimsValuesStr%>);<%\n%>'
+          arrayView(type, wrapperArray, arrayData, listLength(dims), dimsValuesStr, &varDecls)
       let &preExp += t
     wrapperArray
     else if contiguousSlice(cr, type, context) then
       let data = contiguousSliceData(cr, type, context, &preExp, &varDecls, &varFrees, &auxFunction)
-      let &preExp += '<%rcReleaseBefore(arrayType, wrapperArray)%><%type%>_array_create(&<%wrapperArray%>, <%data%>, <%listLength(contiguousSliceDims(crefSubs(cr), crefDims(cr)))%>, <%contiguousSliceDims(crefSubs(cr), crefDims(cr)) |> d => '(_index_t)<%d%>' ;separator=", "%>);<%\n%>'
+      let &preExp += arrayView(type, wrapperArray, data, listLength(contiguousSliceDims(crefSubs(cr), crefDims(cr))), (contiguousSliceDims(crefSubs(cr), crefDims(cr)) |> d => '(_index_t)<%d%>' ;separator=", "), &varDecls)
       wrapperArray
     else
       let &sub = buffer ""
-      let dimsLenStr = listLength(crefDims(cr))
       let dimsValuesStr = (crefDims(cr) |> dim => '(_index_t)<%dimension(dim, context, &preExp, &varDecls, &varFrees, &auxFunction)%>' ;separator=", ")
       let arrData = if isContiguousArrayCref(crefStripSubs(cr), context) then
           '&<%contextCref(crefStripSubs(cr), context, &preExp, &varDecls, &varFrees, &auxFunction, &sub)%>'
         else
           '<%daeExpCrefRhsArrayElems(crefStripSubs(cr), type, context, &preExp, &varDecls, &varFrees, &auxFunction)%>.data'
-      let &preExp += '<%rcReleaseBefore(arrayType, wrapperArray)%><%type%>_array_create(&<%wrapperArray%>, (modelica_<%type%>*)<%arrData%>, <%dimsLenStr%>, <%dimsValuesStr%>);<%\n%>'
+      let &preExp += arrayView(type, wrapperArray, '(modelica_<%type%>*)<%arrData%>', listLength(crefDims(cr)), dimsValuesStr, &varDecls)
       let slicedArray = tempDecl(arrayType, &varDecls, &varFrees)
       let spec1 = daeExpCrefIndexSpec(crefSubs(cr), context, &preExp, &varDecls, &varFrees, &auxFunction)
-      let &preExp += '<%rcReleaseBefore(arrayType, slicedArray)%>index_alloc_<%type%>_array(&<%wrapperArray%>, &<%spec1%>, &<%slicedArray%>);<%\n%>'
+      let &preExp += '<%rcReleaseBefore(arrayType, slicedArray)%>index_alloc_<%type%>_array(&<%wrapperArray%>, &<%spec1%>, &<%slicedArray%>);<%\n%><%errorCheck(context)%>'
     slicedArray
 
   case ecr as CREF(componentRef=cr, ty=ty) then
@@ -6306,7 +5214,7 @@ template daeExpCrefRhsSimContext(Exp ecr, Context context, Text &preExp,
       let &sub = buffer ""
       '<%contextCref(cr, context, &preExp, &varDecls, &varFrees, &auxFunction, &sub)%>'
     else
-      error(sourceInfo(),'daeExpCrefRhsSimContext: UNHANDLED CREF: <%ExpressionDumpTpl.dumpExp(ecr,"\"")%>')
+      error(sourceInfo(),'daeExpCrefRhsSimContext: UNHANDLED CREF: <%ExpressionBasics.dumpExpStr(ecr,"\"")%>')
 end daeExpCrefRhsSimContext;
 
 template daeExpCrefRhsArrayElems(ComponentRef cr, String type, Context context,
@@ -6341,17 +5249,17 @@ template daeExpCrefRhsFunContext(Exp ecr, Context context, Text &preExp,
       match context
       case FUNCTION_CONTEXT(__) then
         // The array subscript denotes a slice
-        // let &preExp += '/* daeExpCrefRhsFunContext SLICE(<%ExpressionDumpTpl.dumpExp(ecr,"\"")%>) preExp  */<%\n%>'
+        // let &preExp += '/* daeExpCrefRhsFunContext SLICE(<%ExpressionBasics.dumpExpStr(ecr,"\"")%>) preExp  */<%\n%>'
         let arrName = contextCref(crefStripSubs(cr), context, &preExp, &varDecls, &varFrees, &auxFunction, &sub)
         let arrayType = expTypeArray(ty)
         let tmp = tempDecl(arrayType, &varDecls, &varFrees)
         let spec1 = daeExpCrefIndexSpec(crefSubs(cr), context, &preExp, &varDecls, &varFrees, &auxFunction)
-        let &preExp += '<%rcReleaseBefore(arrayType, tmp)%>index_alloc_<%arrayType%>(&<%arrName%>, &<%spec1%>, &<%tmp%>);<%\n%>'
+        let &preExp += '<%rcReleaseBefore(arrayType, tmp)%>index_alloc_<%arrayType%>(&<%arrName%>, &<%spec1%>, &<%tmp%>);<%\n%><%errorCheck(context)%>'
         tmp
       else
-        error(sourceInfo(),'daeExpCrefRhsFunContext: Slice in simulation context: <%ExpressionDumpTpl.dumpExp(ecr,"\"")%>')
+        error(sourceInfo(),'daeExpCrefRhsFunContext: Slice in simulation context: <%ExpressionBasics.dumpExpStr(ecr,"\"")%>')
   case ecr then
-    error(sourceInfo(),'daeExpCrefRhsFunContext: UNHANDLED EXPRESSION: <%ExpressionDumpTpl.dumpExp(ecr,"\"")%>')
+    error(sourceInfo(),'daeExpCrefRhsFunContext: UNHANDLED EXPRESSION: <%ExpressionBasics.dumpExpStr(ecr,"\"")%>')
 end daeExpCrefRhsFunContext;
 
 template daeExpCrefRhsFunContextParallel(Exp ecr, Context context, Text &preExp,
@@ -6377,43 +5285,16 @@ template daeExpCrefRhsFunContextParallel(Exp ecr, Context context, Text &preExp,
       >>
     else
       // The array subscript denotes a slice
-      // let &preExp += '/* daeExpCrefRhsFunContext SLICE(<%ExpressionDumpTpl.dumpExp(ecr,"\"")%>) preExp  */<%\n%>'
+      // let &preExp += '/* daeExpCrefRhsFunContext SLICE(<%ExpressionBasics.dumpExpStr(ecr,"\"")%>) preExp  */<%\n%>'
       let arrName = contextCref(crefStripLastSubs(cr), context, &preExp, &varDecls, &varFrees, &auxFunction, &sub)
       let arrayType = expTypeArray(ty)
       let tmp = tempDecl(arrayType, &varDecls, &varFrees)
       let spec1 = daeExpCrefIndexSpec(crefSubs(cr), context, &preExp, &varDecls, &varFrees, &auxFunction)
-      let &preExp += 'index_alloc_<%arrayType%>(&<%arrName%>, &<%spec1%>, &<%tmp%>);<%\n%>'
+      let &preExp += 'index_alloc_<%arrayType%>(&<%arrName%>, &<%spec1%>, &<%tmp%>);<%\n%><%errorCheck(context)%>'
       tmp
   case ecr then
-    error(sourceInfo(),'daeExpCrefRhsFunContext: UNHANDLED EXPRESSION: <%ExpressionDumpTpl.dumpExp(ecr,"\"")%>')
+    error(sourceInfo(),'daeExpCrefRhsFunContext: UNHANDLED EXPRESSION: <%ExpressionBasics.dumpExpStr(ecr,"\"")%>')
 end daeExpCrefRhsFunContextParallel;
-
-// TODO: Optimize as in Codegen
-// TODO: Use this function in other places where almost the same thing is hard
-//       coded
-template arrayScalarRhs(Type ty, list<Exp> subs, String arrName, Context context,
-               Text &preExp, Text &varDecls, Text &varFrees, Text &auxFunction)
- "Helper to daeExpAsub."
-::=
-  let arrayType = expTypeArray(ty)
-  let subsLenStr = listLength(subs)
-  let subsValuesStr = (subs |> exp =>
-      daeSubscriptExp(exp, context, &preExp, &varDecls, &varFrees, &auxFunction) ;separator=", ")
-
-  match arrayType
-    case "metatype_array" then
-      'arrayGet(<%arrName%>,<%subsValuesStr%>) /*arrayScalarRhs*/'
-    else
-    match context
-        case FUNCTION_CONTEXT(is_parallel = true) then
-          <<
-          (*<%arrayType%>_element_addr_c99_<%subsLenStr%>(&<%arrName%>, <%subsLenStr%>, <%subsValuesStr%>))
-          >>
-        else
-          <<
-          <%arrayType%>_get<%if intLt(listLength(subs), 3) then listLength(subs)%>(<%arrName%>, <%subsLenStr%>, <%subsValuesStr%>)
-          >>
-end arrayScalarRhs;
 
 template daeExpCrefLhs(Exp exp, Context context, Text &preExp,
                        Text &varDecls, Text &varFrees, Text &auxFunction, Boolean isPre)
@@ -6453,7 +5334,6 @@ template daeExpCrefLhsSimContext(Exp ecr, Context context, Text &preExp,
     let arrayType = type + "_array"
     let wrapperArray = tempDecl(arrayType, &varDecls, &varFrees)
     if crefSubIsScalar(cr) then
-      let dimsLenStr = listLength(dims)
       let dimsValuesStr = (dims |> dim => '(_index_t)<%dimension(dim, context, &preExp, &varDecls, &varFrees, &auxFunction)%>' ;separator=", ")
       // Workaround for https://github.com/OpenModelica/OpenModelica/issues/14470
       let arrayData = if hasZeroDimension(dims) then
@@ -6472,11 +5352,11 @@ template daeExpCrefLhsSimContext(Exp ecr, Context context, Text &preExp,
             else
               contextCref(crefArrayGetFirstCref(cr), context, &preExp, &varDecls, &varFrees, &auxFunction, &sub)
           '((modelica_<%type%>*)&(<%nosubname%>))'
-      let t = '<%rcReleaseBefore(arrayType, wrapperArray)%><%type%>_array_create(&<%wrapperArray%>, <%arrayData%>, <%dimsLenStr%>, <%dimsValuesStr%>);<%\n%>'
+      let t = arrayView(type, wrapperArray, arrayData, listLength(dims), dimsValuesStr, &varDecls)
       let &preExp += t
     wrapperArray
   else
-    error(sourceInfo(),'daeExpCrefLhsSimContext: This should have been handled in indexed assign and should not have gotten here <%ExpressionDumpTpl.dumpExp(ecr,"\"")%>')
+    error(sourceInfo(),'daeExpCrefLhsSimContext: This should have been handled in indexed assign and should not have gotten here <%ExpressionBasics.dumpExpStr(ecr,"\"")%>')
 
   case ecr as CREF(componentRef=cr, ty=ty) then
     if crefIsScalarWithAllConstSubs(cr) then
@@ -6484,7 +5364,7 @@ template daeExpCrefLhsSimContext(Exp ecr, Context context, Text &preExp,
     else if crefIsScalarWithVariableSubs(cr) then
       '(&<%contextCrefIsPre(crefStripSubs(cr),context, &auxFunction, isPre)%>)<%indexSubs(crefDims(cr), crefSubs(crefArrayGetFirstCref(cr)), context, &preExp, &varDecls, &varFrees, &auxFunction)%>'
     else
-      error(sourceInfo(),'daeExpCrefLhsSimContext: UNHANDLED CREF: <%ExpressionDumpTpl.dumpExp(ecr,"\"")%>')
+      error(sourceInfo(),'daeExpCrefLhsSimContext: UNHANDLED CREF: <%ExpressionBasics.dumpExpStr(ecr,"\"")%>')
 end daeExpCrefLhsSimContext;
 
 template indexSubs(list<Dimension> dims, list<DAE.Subscript> subs, Context context, Text &preExp, Text &varDecls, Text &varFrees, Text &auxFunction)
@@ -6517,7 +5397,7 @@ match context
   case FUNCTION_CONTEXT(is_parallel=true) then daeExpCrefLhsFunContextParModExpl(ecr, context, &preExp, &varDecls, &varFrees, &auxFunction)
   case FUNCTION_CONTEXT(__) then daeExpCrefLhsFunContextNormal(ecr, context, &preExp, &varDecls, &varFrees, &auxFunction)
   else
-    error(sourceInfo(),'This should have been handled in the new daeExpCrefLhsSimContext function. <%ExpressionDumpTpl.dumpExp(ecr,"\"")%>')
+    error(sourceInfo(),'This should have been handled in the new daeExpCrefLhsSimContext function. <%ExpressionBasics.dumpExpStr(ecr,"\"")%>')
 end daeExpCrefLhsFunContext;
 
 template daeExpCrefLhsFunContextNormal(Exp ecr, Context context, Text &preExp,
@@ -6533,10 +5413,10 @@ template daeExpCrefLhsFunContextNormal(Exp ecr, Context context, Text &preExp,
     else if crefSubIsScalar(cr) then
       contextCref(cr, context, &preExp, &varDecls, &varFrees, &auxFunction, &sub)
     else
-      error(sourceInfo(),'This should have been handled in indexed assign and should not have gotten here. <%ExpressionDumpTpl.dumpExp(ecr,"\"")%>')
+      error(sourceInfo(),'This should have been handled in indexed assign and should not have gotten here. <%ExpressionBasics.dumpExpStr(ecr,"\"")%>')
 
   case ecr then
-    error(sourceInfo(), 'SimCodeC.tpl template: daeExpCrefLhsFunContextNormal: UNHANDLED EXPRESSION:  <%ExpressionDumpTpl.dumpExp(ecr,"\"")%>')
+    error(sourceInfo(), 'SimCodeC.tpl template: daeExpCrefLhsFunContextNormal: UNHANDLED EXPRESSION:  <%ExpressionBasics.dumpExpStr(ecr,"\"")%>')
 end daeExpCrefLhsFunContextNormal;
 
 // TODO: Needs revision
@@ -6564,10 +5444,10 @@ template daeExpCrefLhsFunContextParModExpl(Exp ecr, Context context, Text &preEx
         (*<%arrayType%>_element_addr_c99_<%subsLenStr%>(&<%arrName%>, <%subsLenStr%>, <%subsValuesStr%>))
         >>
       else
-        error(sourceInfo(),'This should have been handled in indexed assign and should not have gotten here. <%ExpressionDumpTpl.dumpExp(ecr,"\"")%>')
+        error(sourceInfo(),'This should have been handled in indexed assign and should not have gotten here. <%ExpressionBasics.dumpExpStr(ecr,"\"")%>')
 
   case ecr then
-    error(sourceInfo(), 'SimCodeC.tpl template: daeExpCrefLhsFunContextParModExpl: UNHANDLED EXPRESSION:  <%ExpressionDumpTpl.dumpExp(ecr,"\"")%>')
+    error(sourceInfo(), 'SimCodeC.tpl template: daeExpCrefLhsFunContextParModExpl: UNHANDLED EXPRESSION:  <%ExpressionBasics.dumpExpStr(ecr,"\"")%>')
 end daeExpCrefLhsFunContextParModExpl;
 
 template daeExpCrefIndexSpec(list<DAE.Subscript> subs, Context context,
@@ -6642,34 +5522,32 @@ case BINARY(__) then
   case DIV(ty = ty) then
     (match context
       case FUNCTION_CONTEXT(__) then
-        let tvar = checkedDivisor(e2, expTypeModelica(ty), '<%ExpressionDumpTpl.dumpExp(exp,"\"")%> in function context', context, &preExp, &varDecls, &varFrees)
+        let tvar = checkedDivisor(e2, expTypeModelica(ty), '<%ExpressionBasics.dumpExpStr(exp,"\"")%> in function context', context, &preExp, &varDecls, &varFrees)
         '(<%e1%>) / <%tvar%>'
       case SIMULATION_CONTEXT() then
         if isCheckedDivisor(ty, exp2) then daeExpUncheckedDivision(exp1, e1, exp2, e2, ty, &preExp, &varDecls, &varFrees)
         else
-          let e2str = Util.escapeModelicaStringToCString(ExpressionDumpTpl.dumpExp(exp2,"\""))
+          let e2str = Util.escapeModelicaStringToCString(ExpressionBasics.dumpExpStr(exp2,"\""))
           'DIVISION_SIM(<%e1%>,<%e2%>,"<%e2str%>",equationIndexes)'
       case JACOBIAN_CONTEXT(__) then
         if isCheckedDivisor(ty, exp2) then daeExpUncheckedDivision(exp1, e1, exp2, e2, ty, &preExp, &varDecls, &varFrees)
         else
-          let e2str = Util.escapeModelicaStringToCString(ExpressionDumpTpl.dumpExp(exp2,"\""))
+          let e2str = Util.escapeModelicaStringToCString(ExpressionBasics.dumpExpStr(exp2,"\""))
           'DIVISION(<%e1%>,<%e2%>,"<%e2str%>")'
       else
-        let e2str = Util.escapeModelicaStringToCString(ExpressionDumpTpl.dumpExp(exp2,"\""))
+        let e2str = Util.escapeModelicaStringToCString(ExpressionBasics.dumpExpStr(exp2,"\""))
         'DIVISION(<%e1%>,<%e2%>,"<%e2str%>")'
     )
 
   case POW(__) then
     if isHalf(exp2) then
       let tmp = tempDecl(expTypeFromExpModelica(exp1),&varDecls, &varFrees)
-      let cstr = ExpressionDumpTpl.dumpExp(exp1,"\"")
+      let cstr = ExpressionBasics.dumpExpStr(exp1,"\"")
       let &preExp +=
         <<
         <%tmp%> = <%e1%>;
         if(<%tmp%> < 0.0) {
-          <%if metaModelicaRuntime()
-            then '<%generateThrow()%>;<%\n%>'
-            else 'raiseStreamPrint(threadData, "%s:%d: Invalid root: (%g)^(%g)", __FILE__, __LINE__, <%tmp%>, 0.5);<%\n%>'%>
+          raiseStreamPrint(threadData, "%s:%d: Invalid root: (%g)^(%g)", __FILE__, __LINE__, <%tmp%>, 0.5);
         }
         >>
       'sqrt(<%tmp%>)'
@@ -6702,9 +5580,7 @@ case BINARY(__) then
           <%tmp3%> = real_real_pow(<%tmp1%>, <%tmp2%>);
           if(isnan(<%tmp3%>) || isinf(<%tmp3%>))
           {
-            <%if metaModelicaRuntime()
-              then '<%generateThrow()%>;<%\n%>'
-              else 'raiseStreamPrint(threadData, "%s:%d: Invalid root: (%g)^(%g)", __FILE__, __LINE__, <%tmp1%>, <%tmp2%>);<%\n%>'%>
+            raiseStreamPrint(threadData, "%s:%d: Invalid root: (%g)^(%g)", __FILE__, __LINE__, <%tmp1%>, <%tmp2%>);
           }
           >>
         '<%tmp3%>'
@@ -6714,44 +5590,61 @@ case BINARY(__) then
     let type = match ty case T_ARRAY(ty=T_INTEGER(__)) then "integer_array"
                         case T_ARRAY(ty=T_ENUMERATION(__)) then "integer_array"
                         else "real_array"
-    rcSpillArray(type, 'add_alloc_<%type%>(<%e1%>, <%e2%>)', &preExp, &varDecls, &varFrees)
+    let &preExp += arraySizeCheck(exp, e1, e2, context)
+    if isInPlaceArrayOp(exp1) then inPlaceArray('add_real_array(&<%e1%>, &<%e2%>, &<%e1%>)', e1, &preExp)
+    else if isInPlaceArrayOp(exp2) then inPlaceArray('add_real_array(&<%e1%>, &<%e2%>, &<%e2%>)', e2, &preExp)
+    else rcSpillArray(type, 'add_alloc_<%type%>(<%e1%>, <%e2%>)', &preExp, &varDecls, &varFrees)
   case SUB_ARR(__) then
     let type = match ty case T_ARRAY(ty=T_INTEGER(__)) then "integer_array"
                         case T_ARRAY(ty=T_ENUMERATION(__)) then "integer_array"
                         else "real_array"
-    rcSpillArray(type, 'sub_alloc_<%type%>(<%e1%>, <%e2%>)', &preExp, &varDecls, &varFrees)
+    let &preExp += arraySizeCheck(exp, e1, e2, context)
+    if isInPlaceArrayOp(exp1) then inPlaceArray('sub_real_array(&<%e1%>, &<%e2%>, &<%e1%>)', e1, &preExp)
+    else if isInPlaceArrayOp(exp2) then inPlaceArray('sub_real_array(&<%e1%>, &<%e2%>, &<%e2%>)', e2, &preExp)
+    else rcSpillArray(type, 'sub_alloc_<%type%>(<%e1%>, <%e2%>)', &preExp, &varDecls, &varFrees)
   case MUL_ARR(__) then
     let type = match ty case T_ARRAY(ty=T_INTEGER(__)) then "integer_array"
                         case T_ARRAY(ty=T_ENUMERATION(__)) then "integer_array"
                         else "real_array"
-    rcSpillArray(type, 'mul_alloc_<%type%>(<%e1%>, <%e2%>)', &preExp, &varDecls, &varFrees)
+    let &preExp += arraySizeCheck(exp, e1, e2, context)
+    if isInPlaceArrayOp(exp1) then inPlaceArray('mul_real_array(&<%e1%>, &<%e2%>, &<%e1%>)', e1, &preExp)
+    else if isInPlaceArrayOp(exp2) then inPlaceArray('mul_real_array(&<%e1%>, &<%e2%>, &<%e2%>)', e2, &preExp)
+    else rcSpillArray(type, 'mul_alloc_<%type%>(<%e1%>, <%e2%>)', &preExp, &varDecls, &varFrees)
   case DIV_ARR(__) then
     let type = match ty case T_ARRAY(ty=T_INTEGER(__)) then "integer_array"
                         case T_ARRAY(ty=T_ENUMERATION(__)) then "integer_array"
                         else "real_array"
-    rcSpillArray(type, 'div_alloc_<%type%>(<%e1%>, <%e2%>)', &preExp, &varDecls, &varFrees)
+    let &preExp += arraySizeCheck(exp, e1, e2, context)
+    if isInPlaceArrayOp(exp1) then inPlaceArray('div_real_array(&<%e1%>, &<%e2%>, &<%e1%>)', e1, &preExp)
+    else if isInPlaceArrayOp(exp2) then inPlaceArray('div_real_array(&<%e1%>, &<%e2%>, &<%e2%>)', e2, &preExp)
+    else rcSpillArray(type, 'div_alloc_<%type%>(<%e1%>, <%e2%>)', &preExp, &varDecls, &varFrees)
   case MUL_ARRAY_SCALAR(__) then
     let type = match ty case T_ARRAY(ty=T_INTEGER(__)) then "integer_array"
                         case T_ARRAY(ty=T_ENUMERATION(__)) then "integer_array"
                         else "real_array"
     if isArrayType(typeof(exp1)) then
-      rcSpillArray(type, 'mul_alloc_<%type%>_scalar(<%e1%>, <%e2%>)', &preExp, &varDecls, &varFrees)
+      if isInPlaceArrayOp(exp1) then inPlaceArray('mul_real_array_scalar(&<%e1%>, <%e2%>, &<%e1%>)', e1, &preExp)
+      else rcSpillArray(type, 'mul_alloc_<%type%>_scalar(<%e1%>, <%e2%>)', &preExp, &varDecls, &varFrees)
     else
-      rcSpillArray(type, 'mul_alloc_<%type%>_scalar(<%e2%>, <%e1%>)', &preExp, &varDecls, &varFrees)
+      if isInPlaceArrayOp(exp2) then inPlaceArray('mul_real_array_scalar(&<%e2%>, <%e1%>, &<%e2%>)', e2, &preExp)
+      else rcSpillArray(type, 'mul_alloc_<%type%>_scalar(<%e2%>, <%e1%>)', &preExp, &varDecls, &varFrees)
   case ADD_ARRAY_SCALAR(__) then
     let type = match ty case T_ARRAY(ty=T_INTEGER(__)) then "integer_array"
                         case T_ARRAY(ty=T_ENUMERATION(__)) then "integer_array"
                         else "real_array"
     if isArrayType(typeof(exp1)) then
-      rcSpillArray(type, 'add_alloc_<%type%>_scalar(<%e1%>, <%e2%>)', &preExp, &varDecls, &varFrees)
+      if isInPlaceArrayOp(exp1) then inPlaceArray('add_real_array_scalar(&<%e1%>, <%e2%>, &<%e1%>)', e1, &preExp)
+      else rcSpillArray(type, 'add_alloc_<%type%>_scalar(<%e1%>, <%e2%>)', &preExp, &varDecls, &varFrees)
     else
-      rcSpillArray(type, 'add_alloc_<%type%>_scalar(<%e2%>, <%e1%>)', &preExp, &varDecls, &varFrees)
+      if isInPlaceArrayOp(exp2) then inPlaceArray('add_real_array_scalar(&<%e2%>, <%e1%>, &<%e2%>)', e2, &preExp)
+      else rcSpillArray(type, 'add_alloc_<%type%>_scalar(<%e2%>, <%e1%>)', &preExp, &varDecls, &varFrees)
   case SUB_SCALAR_ARRAY(__) then
     let type = match ty case T_ARRAY(ty=T_INTEGER(__)) then "integer_array"
                         case T_ARRAY(ty=T_ENUMERATION(__)) then "integer_array"
                         else "real_array"
     // There is no SUB_ARRAY_SCALAR e.g. (a - 1). Instead it will be ADD_ARRAY_SCALAR(arr, NEG(scalar)) (a + -1)
-    rcSpillArray(type, 'sub_alloc_scalar_<%type%>(<%e1%>, <%e2%>)', &preExp, &varDecls, &varFrees)
+    if isInPlaceArrayOp(exp2) then inPlaceArray('sub_scalar_real_array(<%e1%>, &<%e2%>, &<%e2%>)', e2, &preExp)
+    else rcSpillArray(type, 'sub_alloc_scalar_<%type%>(<%e1%>, <%e2%>)', &preExp, &varDecls, &varFrees)
   case MUL_SCALAR_PRODUCT(__) then
     let type = match ty case T_ARRAY(ty=T_INTEGER(__)) then "integer_scalar"
                         case T_ARRAY(ty=T_ENUMERATION(__)) then "integer_scalar"
@@ -6764,30 +5657,36 @@ case BINARY(__) then
                              case T_ARRAY(ty=T_ENUMERATION(__)) then "integer"
                              else "real"
     let type = '<%typeShort%>_array'
-    rcSpillArray(type, 'mul_alloc_<%typeShort%>_matrix_product_smart(<%e1%>, <%e2%>)', &preExp, &varDecls, &varFrees)
+    let res = rcSpillArray(type, 'mul_alloc_<%typeShort%>_matrix_product_smart(<%e1%>, <%e2%>)', &preExp, &varDecls, &varFrees)
+    let &preExp += errorCheck(context)
+    res
   case DIV_ARRAY_SCALAR(__) then
     let type = match ty case T_ARRAY(ty=T_INTEGER(__)) then "integer_array"
                         case T_ARRAY(ty=T_ENUMERATION(__)) then "integer_array"
                         else "real_array"
-    let e2str = Util.escapeModelicaStringToCString(ExpressionDumpTpl.dumpExp(exp2,"\""))
+    let e2str = Util.escapeModelicaStringToCString(ExpressionBasics.dumpExpStr(exp2,"\""))
     (match context
       case FUNCTION_CONTEXT(__) then
-        rcSpillArray(type, 'div_alloc_<%type%>_scalar(<%e1%>, <%e2%>)', &preExp, &varDecls, &varFrees)
+        if isInPlaceArrayOp(exp1) then inPlaceArray('div_real_array_scalar(&<%e1%>, <%e2%>, &<%e1%>)', e1, &preExp)
+        else rcSpillArray(type, 'div_alloc_<%type%>_scalar(<%e1%>, <%e2%>)', &preExp, &varDecls, &varFrees)
       // same checks as DIVISION_SIM, e.g. 0/0 is 0 during initialization
       case SIMULATION_CONTEXT() then
-        if stringEq(type, "real_array") then
+        if isInPlaceArrayOp(exp1) then inPlaceArray('division_real_array_scalar_sim(threadData, &<%e1%>, <%e2%>, &<%e1%>, "<%e2str%>", equationIndexes, data->simulationInfo->noThrowDivZero, data->localData[0]->timeValue, initial())', e1, &preExp)
+        else if stringEq(type, "real_array") then
           rcSpillArray(type, 'division_alloc_real_array_scalar_sim(threadData,<%e1%>,<%e2%>,"<%e2str%>",equationIndexes,data->simulationInfo->noThrowDivZero,data->localData[0]->timeValue,initial())', &preExp, &varDecls, &varFrees)
         else
           rcSpillArray(type, 'division_alloc_<%type%>_scalar(threadData,<%e1%>,<%e2%>,"<%e2str%>")', &preExp, &varDecls, &varFrees)
       else
-        rcSpillArray(type, 'division_alloc_<%type%>_scalar(threadData,<%e1%>,<%e2%>,"<%e2str%>")', &preExp, &varDecls, &varFrees)
+        if isInPlaceArrayOp(exp1) then inPlaceArray('division_real_array_scalar(threadData, &<%e1%>, <%e2%>, &<%e1%>, "<%e2str%>")', e1, &preExp)
+        else rcSpillArray(type, 'division_alloc_<%type%>_scalar(threadData,<%e1%>,<%e2%>,"<%e2str%>")', &preExp, &varDecls, &varFrees)
     )
 
   case DIV_SCALAR_ARRAY(__) then
     let type = match ty case T_ARRAY(ty = T_INTEGER(__)) then "integer_array"
                         case T_ARRAY(ty = T_ENUMERATION(__)) then "integer_array"
                         else "real_array"
-    rcSpillArray(type, 'div_alloc_scalar_<%type%>(<%e1%>, <%e2%>)', &preExp, &varDecls, &varFrees)
+    if isInPlaceArrayOp(exp2) then inPlaceArray('div_scalar_real_array(<%e1%>, &<%e2%>, &<%e2%>)', e2, &preExp)
+    else rcSpillArray(type, 'div_alloc_scalar_<%type%>(<%e1%>, <%e2%>)', &preExp, &varDecls, &varFrees)
   case POW_ARRAY_SCALAR(__) then
     let type = match ty case T_ARRAY(ty = T_INTEGER(__)) then "integer_array"
                         case T_ARRAY(ty = T_ENUMERATION(__)) then "integer_array"
@@ -6814,6 +5713,7 @@ case UNARY(__) then
       then '(-<%e%>)'
       else '(-(<%e%>))'
   case UMINUS_ARR(ty=T_ARRAY(ty=T_REAL(__))) then
+    if isInPlaceArrayOp(exp) then inPlaceArray('usub_real_array(&<%e%>)', e, &preExp) else
     let var = tempDecl("real_array", &varDecls, &varFrees)
     let &preExp += '<%rcReleaseBefore("real_array", var)%>usub_alloc_real_array(<%e%>,&<%var%>);<%\n%>'
     '<%var%>'
@@ -6927,7 +5827,7 @@ case rel as RELATION(__) then
     case NEQUAL(ty = T_REAL(__))           then '(<%e1%> != <%e2%>)'
     case NEQUAL(ty = T_ENUMERATION(__))    then '(<%e1%> != <%e2%>)'
 
-    else error(sourceInfo(), 'daeExpRelation <%ExpressionDumpTpl.dumpExp(exp,"\"")%>')
+    else error(sourceInfo(), 'daeExpRelation <%ExpressionBasics.dumpExpStr(exp,"\"")%>')
 else error(sourceInfo(), 'daeExpRelation: Input expression not a DAE.RELATION ')
 end match
 end daeExpRelation;
@@ -7010,7 +5910,7 @@ case rel as RELATION(__) then
             let tmp2 = tempDecl("modelica_real", &varDecls, &varFrees)
             let nominalTmp = daeExpNominalTmp(tmp1, tmp2, rel.exp1, rel.exp2, context, &preExp, &varDecls, &varFrees, &auxFunction)
             let &preExp += '<%nominalTmp%><%\n%>'
-            let &preExp += '<%res%> = <%rel_f%>ZC(<%e1%>, <%e2%>, <%tmp1%>, <%tmp2%>, data->simulationInfo->storedRelations[<%rel.index%>]);<%\n%>'
+            let &preExp += 'relationhysteresisZC(data, &<%res%>, <%e1%>, <%e2%>, <%tmp1%>, <%tmp2%>, <%rel.index%>, <%rel_f%>, <%rel_f%>ZC);<%\n%>'
             res
           else
             let &preExp += '<%res%> = <%rel_f%>(<%e1%>,<%e2%>);<%\n%>'
@@ -7022,7 +5922,7 @@ case rel as RELATION(__) then
             let tmp2 = tempDecl("modelica_real", &varDecls, &varFrees)
             let nominalTmp = daeExpNominalTmp(tmp1, tmp2, rel.exp1, rel.exp2, context, &preExp, &varDecls, &varFrees, &auxFunction)
             let &preExp += '<%nominalTmp%><%\n%>'
-            let &preExp += '<%res%> = <%rel_f%>ZC(<%e1%>, <%e2%>, <%tmp1%>, <%tmp2%>, data->simulationInfo->storedRelations[<%rel.index%> + (<%iterator%> - <%i%>)/<%j%>]);<%\n%>'
+            let &preExp += 'relationhysteresisZC(data, &<%res%>, <%e1%>, <%e2%>, <%tmp1%>, <%tmp2%>, <%rel.index%> + (<%iterator%> - <%i%>)/<%j%>, <%rel_f%>, <%rel_f%>ZC);<%\n%>'
             res
           else
             let &preExp += '<%res%> = <%rel_f%>(<%e1%>,<%e2%>);<%\n%>'
@@ -7077,11 +5977,6 @@ case IFEXP(__) then
   )
 end daeExpIf;
 
-template iteratedCrefStr(ComponentRef cref)
-::=
-  System.unquoteIdentifier(crefStrNoUnderscore(cref))
-end iteratedCrefStr;
-
 template resultVarAssignment(DAE.Type ty, Text lhs, Text rhs) "Tuple need to be considered"
 ::=
 // The copy takes its own reference, or both sides release the same blocks.
@@ -7104,13 +5999,6 @@ template daeExpRecord(Exp rec, Context context, Text &preExp, Text &varDecls, Te
   let &preExp += ass
   name
 end daeExpRecord;
-
-template daeExpPartEvalFunction(Exp exp, Context context, Text &preExp, Text &varDecls, Text &varFrees, Text &auxFunction)
-::=
-  if unboxedFunctionReferences()
-  then daeExpClosure(exp, context, &preExp, &varDecls, &varFrees, &auxFunction)
-  else daeExpPartEvalFunctionBoxed(exp, context, &preExp, &varDecls, &varFrees, &auxFunction)
-end daeExpPartEvalFunction;
 
 template daeExpClosure(Exp exp, Context context, Text &preExp, Text &varDecls, Text &varFrees, Text &auxFunction)
  "The closure and what it captured are locals of the frame that makes it, and
@@ -7161,56 +6049,8 @@ template daeExpClosure(Exp exp, Context context, Text &preExp, Text &varDecls, T
       >>
       '(modelica_fnptr) &<%clo%>'
     case PARTEVALFUNCTION(__) then
-      error(sourceInfo(), 'PARTEVALFUNCTION: <%ExpressionDumpTpl.dumpExp(exp,"\"")%>, ty=<%unparseType(ty)%>, origType=<%unparseType(origType)%>')
+      error(sourceInfo(), 'PARTEVALFUNCTION: <%ExpressionBasics.dumpExpStr(exp,"\"")%>, ty=<%unparseType(ty)%>, origType=<%unparseType(origType)%>')
 end daeExpClosure;
-
-template daeExpPartEvalFunctionBoxed(Exp exp, Context context, Text &preExp, Text &varDecls, Text &varFrees, Text &auxFunction)
-::=
-  match exp
-    case PARTEVALFUNCTION(ty=T_FUNCTION_REFERENCE_VAR(functionType = t as T_FUNCTION(__)),origType=T_FUNCTION_REFERENCE_VAR(functionType = orig as T_FUNCTION(functionAttributes=attr as FUNCTION_ATTRIBUTES(__), path=name))) then
-      let &varDeclInner = buffer ""
-      let &ret = buffer ""
-      let retInput = match t.funcResultType
-        case T_TUPLE(types=_::tys) then
-          (tys |> ty =>
-            let name = 'tmp<%System.tmpTick()%>'
-            let &ret += ', <%name%>'
-            ', <%expTypeArrayIf(ty)%> <%name%>')
-      let func = 'closure<%System.tmpTickIndex(2/*auxFunction*/)%>_<%underscorePath(name)%>'
-      let return = match t.funcResultType case T_NORETCALL(__) then "" else "return "
-      let closure = tempDecl("modelica_metatype",&varDecls, &varFrees)
-      let createClosure = (expList |> e => ', <%daeExp(e,context,&preExp,&varDecls, &varFrees,&auxFunction)%>') + (if attr.isFunctionPointer then ', _<%underscorePath(name)%>')
-      let &preExp += '<%closure%> = omc_mk_box<%if attr.isFunctionPointer then daeExpMetaHelperBoxStart(incrementInt(listLength(expList),1)) else daeExpMetaHelperBoxStart(listLength(expList))%>0<%createClosure%>);<%\n%>'
-      let &auxFunction +=
-      <<
-      static <%match t.funcResultType case T_NORETCALL(__) then "void" else "modelica_metatype"%> <%func%>(threadData_t *thData, modelica_metatype closure<%t.funcArg |> a as FUNCARG(__) => ', <%expTypeArrayIf(a.ty)%> <%a.name%>'%><%retInput%>)
-      {
-        <%varDeclInner%>
-        <%setDifference(orig.funcArg,t.funcArg) |> a as FUNCARG(__) hasindex i1 fromindex 1 => '<%expTypeArrayIf(a.ty)%> <%a.name%> = OMC_BOX_FIELD(closure, <%i1%>);<%\n%>'%>
-        <%
-        if attr.isFunctionPointer then
-          let fname = '_<%underscorePath(name)%>'
-          let func = '(OMC_BOX_FIELD(<%fname%>, 1))'
-          let typeCast1 = generateTypeCastFromType(orig, true)
-          let typeCast2 = generateTypeCastFromType(orig, false)
-          <<
-          modelica_fnptr <%fname%> = OMC_BOX_FIELD(closure, <%incrementInt(listLength(setDifference(orig.funcArg,t.funcArg)),1)%>);
-          if (OMC_BOX_FIELD(<%fname%>, 2)) {
-            <%return%> (<%typeCast1%> <%func%>) (thData, OMC_BOX_FIELD(<%fname%>, 2)<%orig.funcArg |> a as FUNCARG(__) => ', <%a.name%>'%><%ret%>);
-          } else { /* No closure in the called variable */
-            <%return%> (<%typeCast2%> <%func%>) (thData<%orig.funcArg |> a as FUNCARG(__) => ', <%a.name%>'%><%ret%>);
-          }
-          >>
-        else
-          '<%return%>boxptr_<%underscorePath(name)%>(thData<%orig.funcArg |> a as FUNCARG(__) => ', <%a.name%>'%><%ret%>);'
-        %>
-      }
-      >>
-      '(modelica_fnptr) omc_mk_box2(0,<%if Flags.isSet(Flags.OMC_RELOCATABLE_FUNCTIONS) then "&"%><%func%>,<%closure%>)'
-      // error(sourceInfo(), 'PARTEVALFUNCTION: <%ExpressionDumpTpl.dumpExp(exp,"\"")%>, ty=<%unparseType(ty)%>, origType=<%unparseType(origType)%>')
-    case PARTEVALFUNCTION(__) then
-      error(sourceInfo(), 'PARTEVALFUNCTION: <%ExpressionDumpTpl.dumpExp(exp,"\"")%>, ty=<%unparseType(ty)%>, origType=<%unparseType(origType)%>')
-end daeExpPartEvalFunctionBoxed;
 
 template daeExpHomotopyLambda(Exp actual, Exp simplified, Context context, Text &preExp, Text &varDecls, Text &varFrees, Text &auxFunction)
  "Generates homotopy(actual, simplified) that evaluates only the branches lambda
@@ -7254,17 +6094,22 @@ let &sub = buffer ""
     var2
 
   case CALL(path=IDENT(name="homotopy"), expLst={actual, simplified}, attr=CALL_ATTR(ty=T_REAL(__))) then
-    if Flags.isSet(Flags.HOMOTOPY_IN_RESIDUALS) then
+    match context
+    case FUNCTION_CONTEXT(__) then
+      // no homotopy parameter in a function: the trivial implementation
+      daeExp(actual, context, &preExp, &varDecls, &varFrees, &auxFunction)
+    else if Flags.isSet(Flags.HOMOTOPY_IN_RESIDUALS) then
       daeExpHomotopyLambda(actual, simplified, context, &preExp, &varDecls, &varFrees, &auxFunction)
     else
       let eActual = daeExp(actual, context, &preExp, &varDecls, &varFrees, &auxFunction)
       let eSimplified = daeExp(simplified, context, &preExp, &varDecls, &varFrees, &auxFunction)
       'homotopy(<%eActual%>, <%eSimplified%>)'
+    end match
 
   case CALL(path=IDENT(name="der"), expLst={arg as CREF(__)}) then
     cref(crefPrefixDer(arg.componentRef), &sub)
   case CALL(path=IDENT(name="der"), expLst={exp}) then
-    error(sourceInfo(), 'Code generation does not support der(<%ExpressionDumpTpl.dumpExp(exp,"\"")%>)')
+    error(sourceInfo(), 'Code generation does not support der(<%ExpressionBasics.dumpExpStr(exp,"\"")%>)')
   case CALL(path=IDENT(name="pre"), expLst={arg}) then
     daeExpCallPre(arg, context, preExp, varDecls, varFrees, &auxFunction)
   // Clock builtins
@@ -7290,13 +6135,13 @@ let &sub = buffer ""
   case CALL(path=IDENT(name="edge"), expLst={LUNARY(exp = arg as CREF(__))}) then
     '(!<%cref(arg.componentRef, &sub)%> && <%crefPre(arg.componentRef)%>)'
   case CALL(path=IDENT(name="edge"), expLst={exp}) then
-    error(sourceInfo(), 'Code generation does not support edge(<%ExpressionDumpTpl.dumpExp(exp,"\"")%>)')
+    error(sourceInfo(), 'Code generation does not support edge(<%ExpressionBasics.dumpExpStr(exp,"\"")%>)')
   case CALL(path=IDENT(name="change"), expLst={arg as CREF(__)}) then
     '(<%cref(arg.componentRef, &sub)%> != <%crefPre(arg.componentRef)%>)'
   case CALL(path=IDENT(name="change"), expLst={exp}) then
-    error(sourceInfo(), 'Code generation does not support change(<%ExpressionDumpTpl.dumpExp(exp,"\"")%>)')
+    error(sourceInfo(), 'Code generation does not support change(<%ExpressionBasics.dumpExpStr(exp,"\"")%>)')
   case CALL(path=IDENT(name="cardinality"), expLst={exp}) then
-    error(sourceInfo(), 'Code generation does not support cardinality(<%ExpressionDumpTpl.dumpExp(exp,"\"")%>). It should have been handled somewhere else in the compiler.')
+    error(sourceInfo(), 'Code generation does not support cardinality(<%ExpressionBasics.dumpExpStr(exp,"\"")%>). It should have been handled somewhere else in the compiler.')
 
   case CALL(path=IDENT(name="print"), expLst={e1}) then
     let var1 = daeExp(e1, context, &preExp, &varDecls, &varFrees, &auxFunction)
@@ -7347,7 +6192,7 @@ let &sub = buffer ""
         'sqrt(<%argStr%>)'
       else
         let tmp = tempDecl(expTypeFromExpModelica(e1), &varDecls, &varFrees)
-        let cstr = ExpressionDumpTpl.dumpExp(e1,"\"")
+        let cstr = ExpressionBasics.dumpExpStr(e1,"\"")
         let &preExp +=
           <<
           <%tmp%> = <%argStr%>;
@@ -7360,8 +6205,8 @@ let &sub = buffer ""
     let n = daeExp(e2, context, &preExp, &varDecls, &varFrees, &auxFunction)
     let vtmp = tempDecl(expTypeFromExpModelica(e1), &varDecls, &varFrees)
     let ntmp = tempDecl(expTypeFromExpModelica(e2), &varDecls, &varFrees)
-    let vstr = ExpressionDumpTpl.dumpExp(e1,"\"")
-    let nstr = ExpressionDumpTpl.dumpExp(e2,"\"")
+    let vstr = ExpressionBasics.dumpExpStr(e1,"\"")
+    let nstr = ExpressionBasics.dumpExpStr(e2,"\"")
     let &preExp +=
       <<
       <%vtmp%> = <%v%>;
@@ -7374,7 +6219,7 @@ let &sub = buffer ""
   case CALL(path=IDENT(name="log"), expLst={e1}, attr=attr as CALL_ATTR(__)) then
     let argStr = daeExp(e1, context, &preExp, &varDecls, &varFrees, &auxFunction)
     let tmp = tempDecl(expTypeFromExpModelica(e1),&varDecls, &varFrees)
-    let cstr = ExpressionDumpTpl.dumpExp(e1,"\"")
+    let cstr = ExpressionBasics.dumpExpStr(e1,"\"")
     let &preExp +=
       <<
       <%tmp%> = <%argStr%>;
@@ -7385,7 +6230,7 @@ let &sub = buffer ""
   case CALL(path=IDENT(name="log10"), expLst={e1}, attr=attr as CALL_ATTR(__)) then
     let argStr = daeExp(e1, context, &preExp, &varDecls, &varFrees, &auxFunction)
     let tmp = tempDecl(expTypeFromExpModelica(e1),&varDecls, &varFrees)
-    let cstr = ExpressionDumpTpl.dumpExp(e1,"\"")
+    let cstr = ExpressionBasics.dumpExpStr(e1,"\"")
     let &preExp +=
       <<
       <%tmp%> = <%argStr%>;
@@ -7396,7 +6241,7 @@ let &sub = buffer ""
   case CALL(path=IDENT(name="acos"), expLst={e1}, attr=attr as CALL_ATTR(__)) then
     let argStr = daeExp(e1, context, &preExp, &varDecls, &varFrees, &auxFunction)
     let tmp = tempDecl("modelica_real",&varDecls, &varFrees)
-    let cstr = ExpressionDumpTpl.dumpExp(call,"\"")
+    let cstr = ExpressionBasics.dumpExpStr(call,"\"")
     let &preExp +=
       <<
       <%tmp%> = <%argStr%>;
@@ -7407,7 +6252,7 @@ let &sub = buffer ""
   case CALL(path=IDENT(name="asin"), expLst={e1}, attr=attr as CALL_ATTR(__)) then
     let argStr = daeExp(e1, context, &preExp, &varDecls, &varFrees, &auxFunction)
     let tmp = tempDecl("modelica_real",&varDecls, &varFrees)
-    let cstr = ExpressionDumpTpl.dumpExp(call,"\"")
+    let cstr = ExpressionBasics.dumpExpStr(call,"\"")
     let &preExp +=
       <<
       <%tmp%> = <%argStr%>;
@@ -7446,7 +6291,7 @@ let &sub = buffer ""
     let constIndex = daeExp(index, context, &preExp, &varDecls, &varFrees, &auxFunction)
     match context
     case ZEROCROSSINGS_CONTEXT(__) then
-      '((modelica_integer)floor(<%exp%>))'
+      'modelica_integer_from_real(floor(<%exp%>))'
     else
       '(_event_integer(<%exp%>, <%constIndex%>, data))'
 
@@ -7472,26 +6317,27 @@ let &sub = buffer ""
 
   case CALL(path=IDENT(name="integer"), expLst={inExp}) then
     let exp = daeExp(inExp, context, &preExp, &varDecls, &varFrees, &auxFunction)
-    '((modelica_integer)floor(<%exp%>))'
+    if isParallelFunctionContext(context) then '((modelica_integer)floor(<%exp%>))'
+    else 'modelica_integer_from_real(floor(<%exp%>))'
 
   case CALL(path=IDENT(name="mod"), expLst={e1,e2}, attr=CALL_ATTR(ty=ty)) then
     let tp_str = expTypeModelica(ty)
     let var1 = daeExp(e1, context, &preExp, &varDecls, &varFrees, &auxFunction)
     let var2 = daeExp(e2, context, &preExp, &varDecls, &varFrees, &auxFunction)
-    let tvar = if metaModelicaRuntime() then var2 else checkedDivisor(var2, tp_str, ExpressionDumpTpl.dumpExp(call,"\""), context, &preExp, &varDecls, &varFrees)
+    let tvar = checkedDivisor(var2, tp_str, ExpressionBasics.dumpExpStr(call,"\""), context, &preExp, &varDecls, &varFrees)
     '<%tp_str%>_mod(<%var1%>, <%tvar%>)'
 
   case CALL(path=IDENT(name="mod"), expLst={e1,e2}) then
     let var1 = daeExp(e1, context, &preExp, &varDecls, &varFrees, &auxFunction)
     let var2 = daeExp(e2, context, &preExp, &varDecls, &varFrees, &auxFunction)
-    let tvar = checkedDivisor(var2, "modelica_real", ExpressionDumpTpl.dumpExp(call,"\""), context, &preExp, &varDecls, &varFrees)
+    let tvar = checkedDivisor(var2, "modelica_real", ExpressionBasics.dumpExpStr(call,"\""), context, &preExp, &varDecls, &varFrees)
     '((<%var1%>) - floor((<%var1%>) / (<%tvar%>)) * (<%tvar%>))'
 
   case CALL(path=IDENT(name="div"), expLst={e1,e2}, attr=CALL_ATTR(ty = T_INTEGER(__))) then
     let var1 = daeExp(e1, context, &preExp, &varDecls, &varFrees, &auxFunction)
     let var2 = daeExp(e2, context, &preExp, &varDecls, &varFrees, &auxFunction)
     let literal = match e2 case ICONST(__) then (if intNe(integer, 0) then var2)
-    let tvar = if literal then literal else checkedDivisor(var2, "modelica_integer", ExpressionDumpTpl.dumpExp(call,"\""), context, &preExp, &varDecls, &varFrees)
+    let tvar = if literal then literal else checkedDivisor(var2, "modelica_integer", ExpressionBasics.dumpExpStr(call,"\""), context, &preExp, &varDecls, &varFrees)
       /* ldiv not available in opencl c*/
     if isParallelFunctionContext(context) then '(modelica_integer)((<%var1%>) / <%tvar%>)'
     else 'modelica_div_integer(<%var1%>,<%tvar%>).quot'
@@ -7499,7 +6345,7 @@ let &sub = buffer ""
   case CALL(path=IDENT(name="div"), expLst={e1,e2}) then
     let var1 = daeExp(e1, context, &preExp, &varDecls, &varFrees, &auxFunction)
     let var2 = daeExp(e2, context, &preExp, &varDecls, &varFrees, &auxFunction)
-    let tvar = checkedDivisor(var2, "modelica_real", ExpressionDumpTpl.dumpExp(call,"\""), context, &preExp, &varDecls, &varFrees)
+    let tvar = checkedDivisor(var2, "modelica_real", ExpressionBasics.dumpExpStr(call,"\""), context, &preExp, &varDecls, &varFrees)
     'trunc((<%var1%>) / (<%tvar%>))'
 
   case CALL(path=IDENT(name="mod"), expLst={e1,e2}, attr=CALL_ATTR(ty = ty)) then
@@ -7562,7 +6408,7 @@ let &sub = buffer ""
               <<
                 <%tvarc%>=0;
               <%dims%>if (<%tvarc%> > 1) {
-                <%raiseOrThrow()%>(threadData, "Called vector with >1 dimensions with size >1: <%Util.escapeModelicaStringToCString(ExpressionDumpTpl.dumpExp(exp,"\""))%>");
+                raiseStreamPrint(threadData, "Called vector with >1 dimensions with size >1: <%Util.escapeModelicaStringToCString(ExpressionBasics.dumpExpStr(exp,"\""))%>");
               }
               <%nElts%> = base_array_nr_of_elements(<%val%>);
               <%tvardata%> = omc_alloc_interface.malloc(<%szElt%>*<%nElts%>);
@@ -7583,7 +6429,7 @@ let &sub = buffer ""
               <<
               for (<%dim%> = 3; <%dim%> <= <%val%>.ndims; <%dim%>++) {
                 if (size_of_dimension_base_array(<%val%>, <%dim%>) != 1) {
-                  <%raiseOrThrow()%>(threadData, "Invalid dimension %d of argument to matrix, expected dimension size 1 but got %d.", <%dim%>, (int) size_of_dimension_base_array(<%val%>, <%dim%>));
+                  raiseStreamPrint(threadData, "Invalid dimension %d of argument to matrix, expected dimension size 1 but got %d.", <%dim%>, (int) size_of_dimension_base_array(<%val%>, <%dim%>));
                   break;
                 }
               }
@@ -7600,7 +6446,7 @@ let &sub = buffer ""
       daeExpAsLValue(array, context, &preExp, &varDecls, &varFrees, &auxFunction) ;separator=", &")
     let ty_str = expTypeArray(ty)
     let tvar = tempDecl(ty_str, &varDecls, &varFrees)
-    let &preExp += '<%rcReleaseBefore(ty_str, tvar)%>cat_alloc_<%ty_str%>(<%dim_exp%>, &<%tvar%>, <%listLength(arrays)%>, &<%arrays_exp%>);<%\n%>'
+    let &preExp += '<%rcReleaseBefore(ty_str, tvar)%>cat_alloc_<%ty_str%>(<%dim_exp%>, &<%tvar%>, <%listLength(arrays)%>, &<%arrays_exp%>);<%\n%><%errorCheck(context)%>'
     tvar
 
   case CALL(path=IDENT(name="promote"), expLst={A, n}) then
@@ -7623,7 +6469,7 @@ let &sub = buffer ""
     let var1 = daeExpAsLValue(A, context, &preExp, &varDecls, &varFrees, &auxFunction)
     let arr_tp_str = '<%expTypeFromExpArray(A)%>'
     let tvar = tempDecl(arr_tp_str, &varDecls, &varFrees)
-    let &preExp += '<%rcReleaseBefore(arr_tp_str, tvar)%>symmetric_<%arr_tp_str%>(&<%var1%>, &<%tvar%>);<%\n%>'
+    let &preExp += '<%rcReleaseBefore(arr_tp_str, tvar)%>symmetric_alloc_<%arr_tp_str%>(&<%var1%>, &<%tvar%>);<%\n%>'
     tvar
 
   case CALL(path=IDENT(name="skew"), expLst={A}) then
@@ -7707,20 +6553,14 @@ let &sub = buffer ""
 
   case CALL(path=IDENT(name="spatialDistribution"), expLst={ICONST(integer=index), in0, in1, posX, posVelo}) then
     let tvar = tempDecl("modelica_real", &varDecls, &varFrees)
-
-    let var1 = daeExp(in0, context, &preExp, &varDecls, &varFrees, &auxFunction)
-    let var2 = daeExp(in1, context, &preExp, &varDecls, &varFrees, &auxFunction)
-    let var3 = daeExp(posX, context, &preExp, &varDecls, &varFrees, &auxFunction)
-    let var4 = daeExp(posVelo, context, &preExp, &varDecls, &varFrees, &auxFunction)
-    let &preExp += '<%tvar%> = spatialDistribution(data, threadData, <%index%>, <%var1%>, <%var2%>, <%var3%>, <%var4%>);<%\n%>'
+    let posX_T = daeExp(posX, context, &preExp, &varDecls, &varFrees, &auxFunction)
+    let dir_T = daeExp(posVelo, context, &preExp, &varDecls, &varFrees, &auxFunction)
+    let &preExp += '<%tvar%> = spatialDistribution(data, threadData, <%index%>, <%posX_T%>, <%dir_T%>, NULL);<%\n%>'
     tvar
 
   case CALL(path=IDENT(name="Integer"), expLst={toBeCasted}) then
     let castedVar = daeExp(toBeCasted, context, &preExp, &varDecls, &varFrees, &auxFunction)
     '((modelica_integer)(<%castedVar%>))'
-
-  case CALL(path=IDENT(name="clock"), expLst={}) then
-    'mmc_clock()'
 
   case CALL(path=IDENT(name="noEvent"), expLst={e1}) then
     daeExp(e1, context, &preExp, &varDecls, &varFrees, &auxFunction)
@@ -7753,12 +6593,6 @@ let &sub = buffer ""
     let dir_T = daeExp(dir, context, &preExp, &varDecls, &varFrees, &auxFunction)
     'spatialDistributionZeroCrossing(data, threadData, <%index%>, <%rindex%>, <%xPos_T%>, <%dir_T%>)'
 
-  case CALL(path=IDENT(name="anyString"), expLst={e1}) then
-    'mmc_anyString(<%daeExp(e1, context, &preExp, &varDecls, &varFrees, &auxFunction)%>)'
-
-  case CALL(path=IDENT(name="fail"), attr = CALL_ATTR(builtin = true)) then
-    '<%generateThrow()%>'
-
   case CALL(path=IDENT(name="mmc_get_field"), expLst={s1, ICONST(integer=i)}) then
     let tvar = tempDecl("modelica_metatype", &varDecls, &varFrees)
     let expPart = daeExp(s1, context, &preExp, &varDecls, &varFrees, &auxFunction)
@@ -7771,26 +6605,6 @@ let &sub = buffer ""
 
   case CALL(path=IDENT(name = "threadData")) then
     "threadData"
-
-  case CALL(path=IDENT(name = "intBitNot"),expLst={e}) then
-    let e1 = daeExp(e, context, &preExp, &varDecls, &varFrees, &auxFunction)
-    '(~<%e1%>)'
-
-  case CALL(path=IDENT(name = name as "intBitNot"),expLst={e1,e2})
-  case CALL(path=IDENT(name = name as "intBitAnd"),expLst={e1,e2})
-  case CALL(path=IDENT(name = name as "intBitOr"),expLst={e1,e2})
-  case CALL(path=IDENT(name = name as "intBitXor"),expLst={e1,e2})
-  case CALL(path=IDENT(name = name as "intBitLShift"),expLst={e1,e2})
-  case CALL(path=IDENT(name = name as "intBitRShift"),expLst={e1,e2}) then
-    let i1 = daeExp(e1, context, &preExp, &varDecls, &varFrees, &auxFunction)
-    let i2 = daeExp(e2, context, &preExp, &varDecls, &varFrees, &auxFunction)
-    let op = (match name
-      case "intBitAnd" then "&"
-      case "intBitOr" then "|"
-      case "intBitXor" then "^"
-      case "intBitLShift" then "<<"
-      case "intBitRShift" then ">>")
-    '((<%i1%>) <%op%> (<%i2%>))'
 
   case exp as CALL(attr=attr as CALL_ATTR(tailCall=tail as TAIL(__))) then
     let &postExp = buffer ""
@@ -7810,9 +6624,8 @@ let &sub = buffer ""
     case FUNCTION_CONTEXT(is_parallel = true) then res
     case FUNCTION_CONTEXT(__) then
       // Check each call, not only the statement: the next call would read what
-      // a failed one left behind. MetaModelica throws instead.
-      if metaModelicaRuntime() then res
-      else if attr.builtin then res
+      // a failed one left behind.
+      if attr.builtin then res
       else callSpillAndCheck(res, attr.ty, context, &preExp, &varDecls, &varFrees)
     else
       if boolAnd(profileFunctions(),boolNot(attr.builtin)) then
@@ -7862,12 +6675,9 @@ template daeExpCallTuple(Exp call, Text additionalOutputs /* arguments 2..N */, 
 
   case CALL(path=IDENT(name="spatialDistribution"), expLst={ICONST(integer=index), in0, in1, posX, dir, _, _}) then
     let tvar = tempDecl("modelica_real", &varDecls, &varFrees)
-
-    let var1 = daeExp(in0, context, &preExp, &varDecls, &varFrees, &auxFunction)
-    let var2 = daeExp(in1, context, &preExp, &varDecls, &varFrees, &auxFunction)
-    let var3 = daeExp(posX, context, &preExp, &varDecls, &varFrees, &auxFunction)
-    let var4 = daeExp(dir, context, &preExp, &varDecls, &varFrees, &auxFunction)
-    let &preExp += '<%tvar%> = spatialDistribution(data, threadData, <%index%> /* index */, <%var1%>, <%var2%>, <%var3%>, <%var4%><%additionalOutputs%>);<%\n%>'
+    let posX_T = daeExp(posX, context, &preExp, &varDecls, &varFrees, &auxFunction)
+    let dir_T = daeExp(dir, context, &preExp, &varDecls, &varFrees, &auxFunction)
+    let &preExp += '<%tvar%> = spatialDistribution(data, threadData, <%index%>, <%posX_T%>, <%dir_T%><%additionalOutputs%>);<%\n%>'
     tvar
 
   case exp as CALL(attr=attr as CALL_ATTR(isFunctionPointerCall=true)) then
@@ -7907,21 +6717,11 @@ case CALL(attr=attr as CALL_ATTR(__)) then
   let func = '(OMC_BOX_FIELD(<%n%>, 1))'
   let closure = '(OMC_BOX_FIELD(<%n%>, 2))'
   let args = (expLst |> exp => ", " + daeExp(exp, context, &preExp, &varDecls, &varFrees, &auxFunction))
-  if unboxedFunctionReferences() then
-    let ret = functionReferenceReturnType(attr.ty)
-    let tys = (expLst |> e => ', <%expTypeFromExpArrayIf(e)%>') + functionReferenceOutputTypes(attr.ty)
-    let callTxt = '(<%closure%> ? ((<%ret%>(*)(threadData_t*, void*<%tys%>)) <%func%>)(threadData, <%closure%><%args%><%additionalOutputs%>) : ((<%ret%>(*)(threadData_t*<%tys%>)) <%func%>)(threadData<%args%><%additionalOutputs%>))'
-    rcCallResult(callTxt, attr.ty, context, &preExp, &varDecls, &varFrees)
-  else
-    let typeCast1 = generateTypeCast(attr.ty, expLst, true)
-    let typeCast2 = generateTypeCast(attr.ty, expLst, false)
-    '<%closure%> ? (<%typeCast1%> <%func%>) (threadData, <%closure%><%args%><%additionalOutputs%>) : (<%typeCast2%> <%func%>) (threadData<%args%><%additionalOutputs%>)'
+  let ret = functionReferenceReturnType(attr.ty)
+  let tys = (expLst |> e => ', <%expTypeFromExpArrayIf(e)%>') + functionReferenceOutputTypes(attr.ty)
+  let callTxt = '(<%closure%> ? ((<%ret%>(*)(threadData_t*, void*<%tys%>)) <%func%>)(threadData, <%closure%><%args%><%additionalOutputs%>) : ((<%ret%>(*)(threadData_t*<%tys%>)) <%func%>)(threadData<%args%><%additionalOutputs%>))'
+  rcCallResult(callTxt, attr.ty, context, &preExp, &varDecls, &varFrees)
 end daeExpCallFunctionReference;
-
-template unboxedFunctionReferences()
- "See SimCodeCodegenUtil.unboxFunctionReferenceCall."
-::= if Config.acceptMetaModelicaGrammar() then "" else "x"
-end unboxedFunctionReferences;
 
 template functionReferenceReturnType(Type ty)
 ::=
@@ -7937,30 +6737,6 @@ template functionReferenceOutputTypes(Type ty)
   match ty
   case T_TUPLE(types=_::tys) then (tys |> t => ', <%expTypeArrayIf(t)%>*')
 end functionReferenceOutputTypes;
-
-template generateTypeCast(Type ty, list<DAE.Exp> es, Boolean isClosure)
-::=
-  let ret = (match ty
-    case T_NORETCALL(__) then "void"
-    else "modelica_metatype")
-  let inputs = es |> e => ', <%expTypeFromExpArrayIf(e)%>'
-  let outputs = match ty
-    case T_TUPLE(types=_::tys) then (tys |> t => ', <%expTypeArrayIf(t)%>')
-  '(<%ret%>(*)(threadData_t*<%if isClosure then ", modelica_metatype"%><%inputs%><%outputs%>))<%if boolAnd(boolNot(isClosure), Flags.isSet(Flags.OMC_RELOCATABLE_FUNCTIONS)) then "*(void**)"%>'
-end generateTypeCast;
-
-template generateTypeCastFromType(Type ty, Boolean isClosure)
-::=
-  let ret = (match ty
-    case T_FUNCTION(funcResultType=T_NORETCALL(__)) then "void"
-    else "modelica_metatype")
-  let inputs = match ty
-    case T_FUNCTION(__) then
-      (funcArg |> fa as FUNCARG(__) => ', <%expTypeArrayIf(fa.ty)%>')
-  let outputs = match ty
-    case T_FUNCTION(funcResultType=T_TUPLE(types=_::tys)) then (tys |> t => ', <%expTypeArrayIf(t)%>')
-  '(<%ret%>(*)(threadData_t*<%if isClosure then ", modelica_metatype"%><%inputs%><%outputs%>))<%if boolAnd(boolNot(isClosure), Flags.isSet(Flags.OMC_RELOCATABLE_FUNCTIONS)) then "*(void**)"%>'
-end generateTypeCastFromType;
 
 template daeExpTailCall(list<DAE.Exp> es, list<String> vs, Context context, Text &preExp, Text &postExp, Text &varDecls, Text &varFrees, Text &auxFunction)
 ::=
@@ -8027,13 +6803,21 @@ case ARRAY(array={}, ty=arrTy) then
 case ARRAY(__) then
   let arrayTypeStr = expTypeArray(ty)
   let arrayVar = tempDecl(arrayTypeStr, &varDecls, &varFrees)
+  let short = if scalar then (match arrayTypeStr case "real_array" then "real" case "integer_array" then "integer" case "boolean_array" then "boolean" else "") else ""
+  if short then
+    let stores = (array |> e hasindex i0 =>
+        '((modelica_<%short%>*)<%arrayVar%>.data)[<%i0%>] = (modelica_<%short%>)<%daeExp(e, context, &preExp, &varDecls, &varFrees, &auxFunction)%>;'
+      ;separator="\n")
+    let &preExp += '<%rcReleaseBefore(arrayTypeStr, arrayVar)%>omc_array_alloc_1d(&<%arrayVar%>, <%listLength(array)%>, sizeof(modelica_<%short%>));<%\n%><%stores%><%\n%>'
+    arrayVar
+  else
   let scalarPrefix = if scalar then "scalar_" else ""
   let scalarRef = if scalar then "&" else ""
   let params = (array |> e =>
       let prefix = if scalar then '(<%expTypeFromExpModelica(e)%>)' else ""
       '<%prefix%><%daeExp(e, context, &preExp, &varDecls, &varFrees, &auxFunction)%>'
     ;separator=", ")
-  let &preExp += '<%rcReleaseBefore(arrayTypeStr, arrayVar)%>array_alloc_<%scalarPrefix%><%arrayTypeStr%>(&<%arrayVar%>, <%listLength(array)%><%if params then ", "%><%params%>);<%\n%>'
+  let &preExp += '<%rcReleaseBefore(arrayTypeStr, arrayVar)%>array_alloc_<%scalarPrefix%><%arrayTypeStr%>(&<%arrayVar%>, <%listLength(array)%><%if params then ", "%><%params%>);<%\n%><%if not scalar then errorCheck(context)%>'
   arrayVar
 end daeExpArray;
 
@@ -8152,7 +6936,7 @@ case CAST(__) then
       case ty2 as T_COMPLEX(__) then
         if intEq(listLength(ty1.varLst),listLength(ty2.varLst)) then expVar
         else
-          error(sourceInfo(), 'Cast on record. Revise me. <%ExpressionDumpTpl.dumpExp(exp,"\"")%>')
+          error(sourceInfo(), 'Cast on record. Revise me. <%ExpressionBasics.dumpExpStr(exp,"\"")%>')
           /*
           let tmp = tempDecl(expTypeModelica(ty2),&varDecls, &varFrees)
           let res = tempDecl(expTypeModelica(ty1),&varDecls, &varFrees)
@@ -8179,8 +6963,41 @@ template daeExpTsub(Exp inExp, Context context, Text &preExp,
     let &preExp += '<%res%>;<%\n%>'
     v
   case TSUB(__) then
-    error(sourceInfo(), '<%ExpressionDumpTpl.dumpExp(inExp,"\"")%>: TSUB only makes sense if the subscripted expression is a function call of tuple type')
+    error(sourceInfo(), '<%ExpressionBasics.dumpExpStr(inExp,"\"")%>: TSUB only makes sense if the subscripted expression is a function call of tuple type')
 end daeExpTsub;
+
+template daeExpLet(Exp exp, Context context, Text &preExp,
+                   Text &varDecls, Text &varFrees, Text &auxFunction)
+::=
+  match exp
+  case LET(name = letName, binding = letBinding, body = letBody) then
+    let ty = expTypeArrayIf(typeof(letBinding))
+    match context
+    case FUNCTION_CONTEXT(__) then
+      match rcKind(ty)
+      case ""
+      case "array" then
+        let var = contextIteratorName(letName, context)
+        let &varDecls += '<%ty%> <%var%><%rcZeroInit(ty)%>;<%\n%>'
+        let &varFrees += rcRelease(ty, var)
+        let b = daeExp(letBinding, context, &preExp, &varDecls, &varFrees, &auxFunction)
+        let &preExp += '<%rcReleaseBefore(ty, var)%><%var%> = <%b%>;<%rcArrayRetain(ty, var)%><%\n%>'
+        daeExp(letBody, context, &preExp, &varDecls, &varFrees, &auxFunction)
+      else daeExp(expandLets(exp), context, &preExp, &varDecls, &varFrees, &auxFunction)
+    else
+      match typeof(letBinding)
+      case T_REAL(__)
+      case T_INTEGER(__)
+      case T_BOOL(__) then
+        // a fresh name, as one let can be emitted more than once in a function
+        let name = '<%letName%>$<%System.tmpTick()%>'
+        let var = contextIteratorName(name, context)
+        let &varDecls += '<%ty%> <%var%>;<%\n%>'
+        let b = daeExp(letBinding, context, &preExp, &varDecls, &varFrees, &auxFunction)
+        let &preExp += '<%var%> = <%b%>;<%\n%>'
+        daeExp(substituteLet(letName, makeCrefExp(makeUntypedCrefIdent(name), typeof(letBinding)), letBody), context, &preExp, &varDecls, &varFrees, &auxFunction)
+      else daeExp(expandLets(exp), context, &preExp, &varDecls, &varFrees, &auxFunction)
+end daeExpLet;
 
 template daeExpRsub(Exp inExp, Context context, Text &preExp,
                     Text &varDecls, Text &varFrees, Text &auxFunction)
@@ -8195,31 +7012,22 @@ template daeExpRsub(Exp inExp, Context context, Text &preExp,
     let offset = intAdd(ix,1) // 1-based
     '(OMC_BOX_FIELD(<%res%>, <%offset%>))'
   else
-    error(sourceInfo(), '<%ExpressionDumpTpl.dumpExp(inExp,"\"")%>: failed')
+    error(sourceInfo(), '<%ExpressionBasics.dumpExpStr(inExp,"\"")%>: failed')
 end daeExpRsub;
 
 template daeExpAsub(Exp inExp, Context context, Text &preExp,
                     Text &varDecls, Text &varFrees, Text &auxFunction)
  "Generates code for an asub expression."
 ::=
-  match expTypeFromExpShort(inExp)
-  case "metatype" then
-  // MetaModelica Array
-    (match inExp case ASUB(exp=e, sub={idx}) then
-      let e1 = daeExp(e, context, &preExp, &varDecls, &varFrees, &auxFunction)
-      let idx1 = daeSubscript(idx, context, &preExp, &varDecls, &varFrees, &auxFunction)
-      'arrayGet(<%e1%>,<%idx1%>) /* DAE.ASUB */')
-  // Modelica Array
-  else
   match inExp
   case ASUB(exp=ASUB(__)) then
-    error(sourceInfo(),'Nested array subscripting *should* have been handled by the routine creating the asub, but for some reason it was not: <%ExpressionDumpTpl.dumpExp(exp,"\"")%>')
+    error(sourceInfo(),'Nested array subscripting *should* have been handled by the routine creating the asub, but for some reason it was not: <%ExpressionBasics.dumpExpStr(exp,"\"")%>')
 
   // Faster asub: Do not construct a whole new array just to access one subscript
   case ASUB(exp=exp as ARRAY(scalar=true), sub={idx}) then
     let res = tempDecl(expTypeFromExpModelica(exp),&varDecls, &varFrees)
     let idx1 = daeSubscript(idx, context, &preExp, &varDecls, &varFrees, &auxFunction)
-    let outOfBounds = '<%raiseOrThrow()%>(threadData, "Index %ld out of bounds [1..<%listLength(exp.array)%>] for array <%Util.escapeModelicaStringToCString(ExpressionDumpTpl.dumpExp(exp,"\""))%>", (long) <%idx1%>);'
+    let outOfBounds = 'raiseStreamPrint(threadData, "Index %ld out of bounds [1..<%listLength(exp.array)%>] for array <%Util.escapeModelicaStringToCString(ExpressionBasics.dumpExpStr(exp,"\""))%>", (long) <%idx1%>);'
     let expl = (exp.array |> e hasindex i1 fromindex 1 =>
       let &caseVarDecls = buffer ""
       let &caseVarFrees = buffer ""
@@ -8251,7 +7059,7 @@ template daeExpAsub(Exp inExp, Context context, Text &preExp,
     let &preExp += <<
     <%res%> = <%idx1%> + <%start%> - 1;
     if (<%res%> > <%stop%>) {
-      <%raiseOrThrow()%>(threadData, "Value %ld out of bounds for range <%Util.escapeModelicaStringToCString(ExpressionDumpTpl.dumpExp(range,"\""))%>", (long) <%res%>);
+      raiseStreamPrint(threadData, "Value %ld out of bounds for range <%Util.escapeModelicaStringToCString(ExpressionBasics.dumpExpStr(range,"\""))%>", (long) <%res%>);
       <%res%> = <%stop%>;
     }
     >>
@@ -8265,14 +7073,14 @@ template daeExpAsub(Exp inExp, Context context, Text &preExp,
     let &preExp += <<
     <%res%> = <%idx1%> + <%start%> - 1;
     if (<%res%> > <%stop%> + 0.5) {
-      <%raiseOrThrow()%>(threadData, "Value %f out of bounds for range <%Util.escapeModelicaStringToCString(ExpressionDumpTpl.dumpExp(range,"\""))%>", <%res%>);
+      raiseStreamPrint(threadData, "Value %f out of bounds for range <%Util.escapeModelicaStringToCString(ExpressionBasics.dumpExpStr(range,"\""))%>", <%res%>);
       <%res%> = <%stop%>;
     }
     >>
     res
 
   case ASUB(exp=RANGE(ty=t), sub={idx}) then
-    error(sourceInfo(),'ASUB_EASY_CASE type:<%unparseType(t)%> range:<%ExpressionDumpTpl.dumpExp(exp,"\"")%> index:<%ExpressionDumpTpl.dumpSubscript(idx)%>')
+    error(sourceInfo(),'ASUB_EASY_CASE type:<%unparseType(t)%> range:<%ExpressionBasics.dumpExpStr(exp,"\"")%> index:<%ExpressionBasics.dumpSubscriptStr(idx)%>')
 
   case ASUB(exp=ecr as CREF(__), sub=subs) then
     daeExpCrefLhs(buildCrefExpFromSubs(ecr, subs), context, &preExp, &varDecls, &varFrees, &auxFunction, false)
@@ -8288,7 +7096,7 @@ template daeExpAsub(Exp inExp, Context context, Text &preExp,
       let arrayType = expTypeArray(ty)
       let tmp = tempDecl(arrayType, &varDecls, &varFrees)
       let spec = daeExpCrefIndexSpec(padAsubSubscripts(e, indexes), context, &preExp, &varDecls, &varFrees, &auxFunction)
-      let &preExp += '<%rcReleaseBefore(arrayType, tmp)%>index_alloc_<%arrayType%>(&<%exp%>, &<%spec%>, &<%tmp%>);<%\n%>'
+      let &preExp += '<%rcReleaseBefore(arrayType, tmp)%>index_alloc_<%arrayType%>(&<%exp%>, &<%spec%>, &<%tmp%>);<%\n%><%errorCheck(context)%>'
       tmp
 
     else
@@ -8296,7 +7104,7 @@ template daeExpAsub(Exp inExp, Context context, Text &preExp,
       '<%typeShort%>_get<%match listLength(indexes) case 1 then "" case i then '_<%i%>D'%>(<%exp%>, <%expIndexes%>)'
 
   else
-    error(sourceInfo(),'OTHER_ASUB <%ExpressionDumpTpl.dumpExp(inExp,"\"")%>')
+    error(sourceInfo(),'OTHER_ASUB <%ExpressionBasics.dumpExpStr(inExp,"\"")%>')
 end daeExpAsub;
 
 template daeSubscriptASubIndex(DAE.Subscript sub, Context context, Text &preExp, Text &varDecls, Text &varFrees, Text &auxFunction)
@@ -8325,7 +7133,7 @@ template daeExpCallPre(Exp exp, Context context, Text &preExp, Text &varDecls, T
   case cr as CREF(__) then
     daeExpCrefLhs(exp, context, &preExp, &varDecls, &varFrees, &auxFunction, true)
   else
-    error(sourceInfo(), 'Code generation does not support pre(<%ExpressionDumpTpl.dumpExp(exp,"\"")%>)')
+    error(sourceInfo(), 'Code generation does not support pre(<%ExpressionBasics.dumpExpStr(exp,"\"")%>)')
 end daeExpCallPre;
 
 template daeExpSize(Exp exp, Context context, Text &preExp,
@@ -8344,14 +7152,13 @@ template daeExpSize(Exp exp, Context context, Text &preExp,
     let resVar = tempDecl("integer_array", &varDecls, &varFrees)
     let &preExp += 'sizes_of_dimensions_base_array(&<%expPart%>, &<%resVar%>);<%\n%>'
     resVar
-  else error(sourceInfo(), ExpressionDumpTpl.dumpExp(exp,"\"") + " not implemented")
+  else error(sourceInfo(), ExpressionBasics.dumpExpStr(exp,"\"") + " not implemented")
 end daeExpSize;
 
 
 template daeExpReduction(Exp exp, Context context, Text &preExp,
                          Text &varDecls, Text &varFrees, Text &auxFunction)
- "Generates code for a reduction expression. The code is quite messy because it handles all
-  special reduction functions (list, listReverse, array) and handles both list and array as input"
+ "Generates code for a reduction expression."
 ::=
   match exp
   case r as REDUCTION(reductionInfo=ri as REDUCTIONINFO(iterType=THREAD()),iterators=iterators)
@@ -8370,7 +7177,6 @@ template daeExpReduction(Exp exp, Context context, Text &preExp,
   let &tmpVarDecls += '<%resType%> <%res%>;<%\n%>'
   let resTmp = tempDecl(resType,&varDecls, &varFrees)
   let &preDefault = buffer ""
-  let resTail = (match ri.path case IDENT(name="list") then tempDecl("modelica_metatype*",&tmpVarDecls, &tmpVarFrees))
   let defaultValue = (match ri.path
     case IDENT(name="array") then ""
     else (match ri.defaultValue
@@ -8382,13 +7188,6 @@ template daeExpReduction(Exp exp, Context context, Text &preExp,
   let &tmpVarDecls += '<%bodyExprType%> <%reductionBodyExpr%>;<%\n%>'
   let &bodyExpPre += '<%reductionBodyExpr%> = <%reductionBodyExprWork%>;<%\n%>'
   let foldExp = (match ri.path
-    case IDENT(name="list") then
-    <<
-    *<%resTail%> = mmc_mk_cons(<%reductionBodyExpr%>,0);
-    <%resTail%> = &MMC_CDR(*<%resTail%>);
-    >>
-    case IDENT(name="listReverse") then // This is too easy; the damn list is already in the correct order
-      '<%res%> = mmc_mk_cons(<%reductionBodyExpr%>,<%res%>);'
     case IDENT(name="array") then
       match typeof(r.expr)
         case T_COMPLEX(complexClassType = record_state) then
@@ -8443,10 +7242,8 @@ template daeExpReduction(Exp exp, Context context, Text &preExp,
     let stepVar = match iter.exp case RANGE(__) then tempDecl(identType,&tmpVarDecls, &tmpVarFrees)
     let stopVar = match iter.exp case RANGE(__) then tempDecl(identType,&tmpVarDecls, &tmpVarFrees)
     let &guardExpPre = buffer ""
-    let &tmpVarDecls += (match identType
-      case "modelica_metatype" then 'modelica_metatype <%loopVar%> = 0;<%\n%>'
-      else (match iter.exp case RANGE(__) then "" else '<%arrayType%> <%loopVar%>;<%\n%>'))
-    let firstIndex = match iter.exp case RANGE(__) then "" else (match identType case "modelica_metatype" then (if Expression.isMetaArray(iter.exp) then tempDecl("modelica_integer",&tmpVarDecls, &tmpVarFrees) else "") else tempDecl("modelica_integer",&tmpVarDecls, &tmpVarFrees))
+    let &tmpVarDecls += (match iter.exp case RANGE(__) then "" else '<%arrayType%> <%loopVar%>;<%\n%>')
+    let firstIndex = match iter.exp case RANGE(__) then "" else tempDecl("modelica_integer",&tmpVarDecls, &tmpVarFrees)
     let rangeExpStep = (match iter.exp case RANGE(step=NONE()) then "1 /* Range step-value */" case RANGE(step=SOME(step)) then '<%daeExp(step,context,&rangeExpPre,&tmpVarDecls, &tmpVarFrees, &auxFunction)%> /* Range step-value */' else "")
     let rangeExpStop = (match iter.exp case RANGE(__) then '<%daeExp(stop,context,&rangeExpPre,&tmpVarDecls, &tmpVarFrees, &auxFunction)%> /* Range stop-value */' else "")
     let rangeExp = (match iter.exp case RANGE(__) then '<%daeExp(start,context,&rangeExpPre,&tmpVarDecls, &tmpVarFrees, &auxFunction)%> /* Range start-value */' else daeExp(iter.exp,context,&rangeExpPre,&tmpVarDecls, &tmpVarFrees, &auxFunction))
@@ -8482,78 +7279,38 @@ template daeExpReduction(Exp exp, Context context, Text &preExp,
         break;
       }
       >>
-    (match identType
-      case "modelica_metatype" then
-      (if Expression.isMetaArray(iter.exp) then
-        (if stringEq(guardCond,"") then
-          <<
-          if (<%firstIndex%> <= arrayLength(<%loopVar%>)) {
-            <%iteratorName%> = arrayGet(<%loopVar%>, <%firstIndex%>++);
-            <%endLoop%>--;
-          }
-          >>
+    (match iter.exp
+    case RANGE(__) then
+      <<
+      <%if stringEq(guardCond,"") then "if" else "while"%> (<%stepVar%> > 0 ? <%iteratorName%>+<%stepVar%> <= <%stopVar%> : <%iteratorName%>+<%stepVar%> >= <%stopVar%>) {
+        <%iteratorName%> += <%stepVar%>;
+        <%if stringEq(guardCond,"") then '<%endLoop%>--;' else guardExp%>
+      }
+      >>
+    else /* Not a range; allocate a big array... */
+      let addr = match iter.ty
+        case T_ARRAY(ty=T_COMPLEX(complexClassType = record_state)) then
+          let rec_name = '<%underscorePath(ClassInfUtil.getStateName(record_state))%>'
+          '<%rec_name%>_array_get(<%loopVar%>, 1, <%firstIndex%>)'
         else
-          <<
-          while (<%firstIndex%> <= arrayLength(<%loopVar%>)) {
-            <%iteratorName%> = arrayGet(<%loopVar%>, <%firstIndex%>++);
-            <%guardExp%>
-          }
-          >>
-        )
+          '<%arrayType%>_get1(<%loopVar%>, 1, <%firstIndex%>)'
+      (if stringEq(guardCond,"") then
+      <<
+      if(<%firstIndex%> <= size_of_dimension_base_array(<%loopVar%>, 1)) {
+        <%iteratorName%> = <%addr%>;
+        <%firstIndex%>++;
+        <%endLoop%>--;
+      }
+      >>
       else
-        (if stringEq(guardCond,"") then
-          <<
-          if (!listEmpty(<%loopVar%>)) {
-            <%iteratorName%> = MMC_CAR(<%loopVar%>);
-            <%loopVar%> = MMC_CDR(<%loopVar%>);
-            <%endLoop%>--;
-          }
-          >>
-        else
-          <<
-          while (!listEmpty(<%loopVar%>)) {
-            <%iteratorName%> = MMC_CAR(<%loopVar%>);
-            <%loopVar%> = MMC_CDR(<%loopVar%>);
-            <%guardExp%>
-          }
-          >>
-        )
-      )
-      else
-      ( /* Not metatype */
-        match iter.exp
-        case RANGE(__) then
-          <<
-          <%if stringEq(guardCond,"") then "if" else "while"%> (<%stepVar%> > 0 ? <%iteratorName%>+<%stepVar%> <= <%stopVar%> : <%iteratorName%>+<%stepVar%> >= <%stopVar%>) {
-            <%iteratorName%> += <%stepVar%>;
-            <%if stringEq(guardCond,"") then '<%endLoop%>--;' else guardExp%>
-          }
-          >>
-        else /* Not a range; allocate a big array... */
-          let addr = match iter.ty
-            case T_ARRAY(ty=T_COMPLEX(complexClassType = record_state)) then
-              let rec_name = '<%underscorePath(ClassInfUtil.getStateName(record_state))%>'
-              '<%rec_name%>_array_get(<%loopVar%>, 1, <%firstIndex%>)'
-            else
-              '<%arrayType%>_get1(<%loopVar%>, 1, <%firstIndex%>)'
-          (if stringEq(guardCond,"") then
-          <<
-          if(<%firstIndex%> <= size_of_dimension_base_array(<%loopVar%>, 1)) {
-            <%iteratorName%> = <%addr%>;
-            <%firstIndex%>++;
-            <%endLoop%>--;
-          }
-          >>
-          else
-          <<
-          while(<%firstIndex%> <= size_of_dimension_base_array(<%loopVar%>, 1)) {
-            <%iteratorName%> = <%addr%>;
-            <%firstIndex%>++;
-            <%guardExp%>
-          }
-          >>
-        )))
-      )
+      <<
+      while(<%firstIndex%> <= size_of_dimension_base_array(<%loopVar%>, 1)) {
+        <%iteratorName%> = <%addr%>;
+        <%firstIndex%>++;
+        <%guardExp%>
+      }
+      >>
+    )))
   let firstValue = (match ri.path
      case IDENT(name="array") then
        let length = tempDecl("modelica_integer",&tmpVarDecls, &tmpVarFrees)
@@ -8561,8 +7318,7 @@ template daeExpReduction(Exp exp, Context context, Text &preExp,
        let _ = (iterators |> iter as REDUCTIONITER(__) =>
          let iteratorName = contextIteratorName(iter.id, context)
          let loopVar = '<%iteratorName%>_loopVar'
-         let identType = expTypeFromExpModelica(iter.exp)
-         let &rangeExpPre += '<%length%> = modelica_integer_max(<%length%>,<%match identType case "modelica_metatype" then (if Expression.isMetaArray(iter.exp) then 'arrayLength(<%loopVar%>)' else 'listLength(<%loopVar%>)') else match iter.exp case RANGE(__) then '<%iteratorName%>_length' else 'size_of_dimension_base_array(<%loopVar%>, 1)'%>);<%\n%>'
+         let &rangeExpPre += '<%length%> = modelica_integer_max(<%length%>,<%match iter.exp case RANGE(__) then '<%iteratorName%>_length' else 'size_of_dimension_base_array(<%loopVar%>, 1)'%>);<%\n%>'
          "")
        <<
        <%arrIndex%> = 1;
@@ -8578,7 +7334,7 @@ template daeExpReduction(Exp exp, Context context, Text &preExp,
             case DIM_BOOLEAN(__) then ", (_index_t)2"
             case DIM_ENUM(__) then ', (_index_t)<%size%>'
             case DAE.DIM_EXP(exp=e) then ', (_index_t)<%daeExp(e,context,&rangeExpPre,&tmpVarDecls, &tmpVarFrees, &auxFunction)%>'
-            else error(sourceInfo(), 'array reduction unable to generate code for element of unknown dimension sizes; type <%unparseType(typeof(r.expr))%>: <%ExpressionDumpTpl.dumpExp(r.expr,"\"")%>')
+            else error(sourceInfo(), 'array reduction unable to generate code for element of unknown dimension sizes; type <%unparseType(typeof(r.expr))%>: <%ExpressionBasics.dumpExpStr(r.expr,"\"")%>')
           'alloc_<%arrayTypeResult%>(&<%res%>, <%intAdd(1,listLength(dims))%>, <%length%><%dimSizes%>);'
         else
           'simple_alloc_1d_<%arrayTypeResult%>(&<%res%>,<%length%>);'%>
@@ -8618,271 +7374,15 @@ template daeExpReduction(Exp exp, Context context, Text &preExp,
     <%&tmpVarDecls%>
     <%&rangeExpPre%>
     <%firstValue%>
-    <% if resTail then '<%resTail%> = &<%res%>;' %>
     <%loop%>
     <% if foundFirst then 'if (!<%foundFirst%>) <%generateThrow()%>;' %>
-    <% if resTail then '*<%resTail%> = mmc_mk_nil();' %>
     <%rcReleaseBefore(resType, resTmp)%><% resTmp %> = <% res %>;
     <%&tmpVarFrees%>
   }<%\n%>
   >>
   resTmp)
-  else error(sourceInfo(), 'Code generation does not support multiple iterators: <%ExpressionDumpTpl.dumpExp(exp,"\"")%>')
+  else error(sourceInfo(), 'Code generation does not support multiple iterators: <%ExpressionBasics.dumpExpStr(exp,"\"")%>')
 end daeExpReduction;
-
-template daeExpMatch(Exp exp, Context context, Text &preExp, Text &varDecls, Text &varFrees, Text &auxFunction)
- "Generates code for a match expression."
-::=
-match exp
-case exp as MATCHEXPRESSION(__) then
-  let res = match et
-    case T_NORETCALL(__) then error(sourceInfo(), 'match expression not returning anything should be caught in a noretcall statement and not reach this code: <%ExpressionDumpTpl.dumpExp(exp,"\"")%>')
-    case T_TUPLE(types={}) then error(sourceInfo(), 'match expression returning an empty tuple should be caught in a noretcall statement and not reach this code: <%ExpressionDumpTpl.dumpExp(exp,"\"")%>')
-    else tempDeclZero(expTypeModelica(et), &varDecls, &varFrees)
-  let startIndexOutputs = "ERROR_INDEX"
-  daeExpMatch2(exp,listExpLength1,res,startIndexOutputs,context,&preExp,&varDecls, &varFrees,&auxFunction)
-end daeExpMatch;
-
-template daeExpMatch2(Exp exp, list<Exp> tupleAssignExps, Text res, Text startIndexOutputs, Context context, Text &preExp, Text &varDecls, Text &varFrees, Text &auxFunction)
- "Generates code for a match expression."
-::=
-match exp
-case exp as MATCHEXPRESSION(__) then
-  let mydummy = match exp.matchType
-    case TRY_STACKOVERFLOW() then ""
-    else codegenPushTryThrowIndex(System.tmpTick())
-  let goto = 'goto_<%codegenPeekTryThrowIndex()%>'
-  let &preExpInner = buffer ""
-  let &preExpRes = buffer ""
-  let &varDeclsInput = buffer ""
-  let &varFreesInput = buffer ""
-  let &varDeclsInner = buffer ""
-  let &varFreesInner = buffer ""
-  let &varFrees = buffer ""
-  let &ignore = buffer ""
-  let ignore2 = (elementVars(localDecls) |> var =>
-      varInit(var, "", &varDeclsInner, &preExpInner, &varFrees, &auxFunction)
-    )
-  let prefix = 'tmp<%System.tmpTick()%>'
-  let &preExpInput = buffer ""
-  let &expInput = buffer ""
-  // get the current index of tmpMeta and reserve N=listLength(inputs) values in it!
-  let startIndexInputs = '<%System.tmpTickIndexReserve(0, 0)%>'
-  let ignore3 = (List.zip(inputs,aliases) |> (e1,alias) hasindex i1 fromindex 1 =>
-    let typ = '<%expTypeFromExpModelica(e1)%>'
-    let decl = tempDeclMatchInput(exp.matchType, typ, startIndexInputs, i1, &varDeclsInput, &varFreesInput)
-    let &expInput += '<%decl%> = <%daeExp(e1, context, &preExpInput, &varDeclsInput, &varFreesInput, &auxFunction)%>;<%\n%>'
-    let &expInput += alias |> a => let &varDeclsInput += '<%typ%> _<%a%>;' '_<%a%> = <%decl%>;' ; separator="\n"
-    ""; empty)
-  let ix = match exp.matchType
-    case MATCH(switch=SOME((switchIndex,ty as T_STRING(__),div))) then
-      let matchInputVar = getTempDeclMatchInputName(startIndexInputs, switchIndex)
-      'stringHashDjb2Mod(<%matchInputVar%>,<%div%>)'
-    case MATCH(switch=SOME((switchIndex,ty as T_METATYPE(__),_))) then
-      let matchInputVar = getTempDeclMatchInputName(startIndexInputs, switchIndex)
-      'valueConstructor(<%matchInputVar%>)'
-    case MATCH(switch=SOME((switchIndex,ty as T_INTEGER(__),_))) then
-      let matchInputVar = getTempDeclMatchInputName(startIndexInputs, switchIndex)
-      '<%matchInputVar%>'
-    case MATCH(switch=SOME((switchIndex,ty as T_ENUMERATION(__),_))) then
-      let matchInputVar = getTempDeclMatchInputName(startIndexInputs, switchIndex)
-      '<%matchInputVar%>'
-    case MATCH(switch=SOME((switchIndex,ty as T_METABOXED(__),_))) then
-      let matchInputVar = getTempDeclMatchInputName(startIndexInputs, switchIndex)
-      'omc_unbox_integer(<%matchInputVar%>)'
-    case MATCH(switch=SOME(_)) then
-      error(sourceInfo(), 'Unknown switch: <%ExpressionDumpTpl.dumpExp(exp,"\"")%>')
-    else tempDecl('volatile mmc_switch_type', &varDeclsInner, &varFreesInner)
-  let done = tempDecl('int', &varDeclsInner, &varFreesInner)
-  let &preExp +=
-      match exp.matchType
-      case TRY_STACKOVERFLOW() then
-      let &varDeclsInner = buffer ""
-      let &varFreesInner = buffer ""
-      (match exp.cases
-      case {try as CASE(__),else as CASE(__)} then
-      let tryb = (try.body |> stmt => algStatement(stmt, context, &varDeclsInner, &varFreesInner, &auxFunction); separator="\n")
-      let elseb = (else.body |> stmt => algStatement(stmt, context, &varDeclsInner, &varFreesInner, &auxFunction); separator="\n")
-      <<
-      <%endModelicaLine()%>
-      { /* stack overflow check */
-        <%varDeclsInput%>
-        <%preExpInput%>
-        <%expInput%>
-        {
-          <%varDeclsInner%>
-          <%preExpInner%>
-          OMC_TRY_STACK()
-          <%tryb%>
-          OMC_ELSE_STACK()
-          <%elseb%>
-          OMC_CATCH_STACK()
-        }
-      }
-      >>
-      else error(sourceInfo(), 'Got stack overflow block with more than 2 cases')
-      )
-      else
-      <<
-      <%endModelicaLine()%>
-      { /* <% match exp.matchType case MATCHCONTINUE(__) then "matchcontinue expression" case MATCH(__) then "match expression" %> */
-        <%varDeclsInput%>
-        <%preExpInput%>
-        <%expInput%>
-        {
-          <%varDeclsInner%>
-          <%preExpInner%>
-          <%match exp.matchType
-          case MATCH(switch=SOME(_)) then '{'
-          else
-          <<
-          <%ix%> = 0;
-          <% match exp.matchType case MATCHCONTINUE(__) then
-          /* One additional OMC_TRY_INTERNAL() for each caught exceptionOne additional OMC_TRY_INTERNAL() for each caught exception
-           * You would expect you could do the setjmp only once, but some counters I guess are stored in registers and would need to become volatile
-           * This is still a lot faster than doing OMC_TRY_INTERNAL() inside the for-loop
-           */
-          <<
-          OMC_TRY_INTERNAL(mmc_jumper)
-          <%prefix%>_top:
-          threadData->mmc_jumper = &new_mmc_jumper;
-          >>
-          %>
-          for (; <%ix%> < <%listLength(exp.cases)%>; <%ix%>++) {
-          >>
-          %>
-            switch (MMC_SWITCH_CAST(<%ix%>)) {
-            <%daeExpMatchCases(exp.cases, tupleAssignExps, exp.matchType, ix, res, startIndexOutputs, prefix, startIndexInputs, exp.inputs, context, &varDecls, &varFrees, &auxFunction, System.tmpTickIndexReserve(1,0) /* Returns the current MM tick */)%>
-            }
-            goto <%prefix%>_end;
-            <%prefix%>_end: ;
-          }<%let() = codegenPopTryThrowIndex() ""%>
-          <% match exp.matchType case MATCHCONTINUE(__) then
-
-          <<
-          goto <%goto%>;
-          <%prefix%>_done:
-          (void)<%ix%>;<%/* When we skip cases, the static analyzer thinks that is a dead assignment even if longjmp is in play. */%>
-          OMC_RESTORE_INTERNAL(mmc_jumper);
-          goto <%prefix%>_done2;
-          <%goto%>:;
-          OMC_CATCH_INTERNAL(mmc_jumper);
-          if (++<%ix%> < <%listLength(exp.cases)%>) {
-            goto <%prefix%>_top;
-          }
-          <%generateThrow()%>;
-          <%prefix%>_done2:;
-          >>
-
-          else
-
-          <<
-          goto <%goto%>;
-          <%goto%>:;
-          <%generateThrow()%>;
-          goto <%prefix%>_done;
-          <%prefix%>_done:;
-          >>
-
-          %>
-        }
-      }
-      >>
-  res
-end daeExpMatch2;
-
-template daeExpMatchCases(list<MatchCase> cases, list<Exp> tupleAssignExps, DAE.MatchType ty, Text ix, Text res, Text startIndexOutputs, Text prefix, Text startIndexInputs, list<Exp> inputs, Context context, Text &varDecls, Text &varFrees, Text &auxFunction, Integer startTmpTickIndex)
-::=
-  cases |> c as CASE(__) hasindex i0 =>
-  let() = System.tmpTickSetIndex(startTmpTickIndex,1)
-  // Susan doesn't let us do this outside the loop...
-  let lastSwitchIndex = (match ty
-    case MATCH(switch=SOME((n,ty as T_STRING(__),div))) then
-      (match List.last(cases)
-      case last as CASE(__) then
-        (match switchIndex(listGet(last.patterns,n),div)
-          case "default" then 'goto <%prefix%>_default'
-          else 'goto <%prefix%>_end'))
-    else 'goto <%prefix%>_end')
-  let onPatternFail = (match ty
-    case MATCH(switch=SOME((switchIndex,ty as T_STRING(__),div))) then
-      lastSwitchIndex
-    else 'goto <%prefix%>_end')
-  let &varDeclsCaseInner = buffer ""
-  let &varFreesCaseInner = buffer ""
-  let &preExpCaseInner = buffer ""
-  let &assignments = buffer ""
-  let &preRes = buffer ""
-  let &varFrees = buffer ""
-  let patternMatching = (sortPatternsByComplexity(c.patterns) |> (lhs,i0)
-    => patternMatch(lhs,'<%getTempDeclMatchInputName(startIndexInputs, i0)%>', onPatternFail, &varDeclsCaseInner, &varFreesCaseInner, &assignments); empty)
-  let() = System.tmpTickSetIndex(startTmpTickIndex,1)
-  let stmts = (c.body |> stmt => algStatement(stmt, context, &varDeclsCaseInner, &varFreesCaseInner, &auxFunction); separator="\n")
-  let &preGuardCheck = buffer ""
-  let guardCheck = (match c.patternGuard case SOME(exp) then
-    <<
-    /* Check guard condition after assignments */
-    if (!<%daeExp(exp,context,&preGuardCheck,&varDeclsCaseInner, &varFreesCaseInner, &auxFunction)%>) <%onPatternFail%>;<%\n%>
-    >>)
-  let caseRes = match res case "" then "" else (match c.result
-    case SOME(TUPLE(PR=exps)) then
-      (exps |> e hasindex i1 fromindex 1 =>
-      '<%getTempDeclMatchOutputName(exps, res, startIndexOutputs, i1)%> = <%daeExp(e,context,&preRes,&varDeclsCaseInner, &varFreesCaseInner, &auxFunction)%>;<%\n%>')
-    case SOME(exp as CALL(attr=CALL_ATTR(tailCall=TAIL(__)))) then
-      daeExp(exp, context, &preRes, &varDeclsCaseInner, &varFreesCaseInner, &auxFunction)
-    case SOME(exp as CALL(attr=CALL_ATTR(tuple_=true))) then
-      let additionalOutputs = List.restOrEmpty(tupleAssignExps) |> cr hasindex i0 fromindex 2 /* starting with second element */ =>
-        ', &<%getTempDeclMatchOutputName(tupleAssignExps, res, startIndexOutputs, i0)%>'
-      let retStruct = daeExpCallTuple(exp, additionalOutputs, context, &preRes, &varDeclsCaseInner, &varFreesCaseInner, &auxFunction)
-      let callRet = match tupleAssignExps
-        case {} then '<%retStruct%>;<%\n%>'
-        case e::_ then '<%getTempDeclMatchOutputName(tupleAssignExps, res, startIndexOutputs, 1)%> = <%retStruct%>;<%\n%>'
-      callRet
-    case SOME(e) then '<%res%> = <%daeExp(e,context,&preRes,&varDeclsCaseInner, &varFreesCaseInner, &auxFunction)%>;<%\n%>')
-  let _ = (elementVars(c.localDecls) |> var => varInit(var, "", &varDeclsCaseInner, &preExpCaseInner, &varFrees, &auxFunction))
-  <<<%match ty case MATCH(switch=SOME((n,_,ea)))
-    then
-      let name = switchIndex(listGet(c.patterns,n),ea)
-      (match name
-        case "default" then
-          // MSVC dislikes goto labels before declarations, so we put it before the block
-          <<
-          <%name%>:
-          <%prefix%>_default: OMC_LABEL_UNUSED; {
-          >>
-        else
-          '<%name%>: {')
-    else
-      'case <%i0%>: {'%>
-    <%varDeclsCaseInner%>
-    <%preExpCaseInner%>
-    <%patternMatching%>
-    <%assignments%>
-    <%&preGuardCheck%>
-    <% match c.jump
-       case 0 then "/* Pattern matching succeeded */"
-       else '<%ix%> += <%c.jump%>; /* Pattern matching succeeded; we may skip some cases if we fail */'
-    %>
-    <%guardCheck%>
-    <%stmts%>
-    <%modelicaLine(c.resultInfo)%>
-    <% if c.result then '<%preRes%><%caseRes%>' else '<%generateThrow()%>;<%\n%>' %>
-    <%endModelicaLine()%>
-    goto <%prefix%>_done;
-  }<%\n%>
-  >>
-end daeExpMatchCases;
-
-template switchIndex(Pattern pattern, Integer extraArg)
-::=
-  match pattern
-    case PAT_CALL(__) then 'case <%getValueCtor(index)%>'
-    case PAT_CONSTANT(exp=e as SCONST(__))
-    case PAT_CONSTANT(exp=SHARED_LITERAL(exp=e as SCONST(__))) then 'case <%stringHashDjb2Mod(e.string,extraArg)%> /* <%e.string%> */'
-    case PAT_CONSTANT(exp=e as ICONST(__)) then 'case <%e.integer%>'
-    case PAT_CONSTANT(exp=e as ENUM_LITERAL(__)) then 'case <%e.index%>'
-    else 'default'
-end switchIndex;
 
 template daeExpBox(Exp exp, Context context, Text &preExp, Text &varDecls, Text &varFrees, Text &auxFunction)
  "Generates code for a match expression."
@@ -8924,7 +7424,7 @@ template daeSubscript(DAE.Subscript sub, Context context, Text &preExp, Text &va
 ::=
   match sub
   case sub as INDEX() then daeSubscriptExp(exp,context,&preExp,&varDecls, &varFrees,&auxFunction)
-  case sub as SLICE() then error(sourceInfo(), 'non INDEX(_) (i.e., SLICE) subscripts should not reach here. Check indexedAssign template. SLICE exp: <%ExpressionDumpTpl.dumpExp(exp,"\"")%>')
+  case sub as SLICE() then error(sourceInfo(), 'non INDEX(_) (i.e., SLICE) subscripts should not reach here. Check indexedAssign template. SLICE exp: <%ExpressionBasics.dumpExpStr(exp,"\"")%>')
   case sub as WHOLEDIM() then error(sourceInfo(), 'non INDEX(_) (i.e., WHOLEDIM) subscripts should not reach here. Check indexedAssign template.')
   else error(sourceInfo(), 'non INDEX(_) (i.e., unknown) subscripts should not reach here. Check indexedAssign template.')
   end match
@@ -9162,48 +7662,12 @@ template crefVarDimension(ComponentRef cr)
 end crefVarDimension;
 
 template lsVarKind(SimVar var)
-"var_kind enum constant matching this var, for initializeStaticLSVars."
+"var_kind enum constant matching this var."
 ::=
   match var
     case SIMVAR(varKind=PARAM()) then 'VAR_KIND_PARAMETER'
     case SIMVAR(__)              then 'VAR_KIND_VARIABLE'
 end lsVarKind;
-
-template initializeStaticLSVars(list<SimVar> vars, Integer index)
-"nominal, min and max of the iteration variables, read per run of consecutive indices
- (see simVarIndexRuns). The variables can be fixed=false parameters, their index is
- one of the parameters."
-::=
-  let len = listLength(simVarIndexRuns(vars))
-  let rows = (simVarIndexRuns(vars) |> (pos, idx, n, kind, firstVar) =>
-    match firstVar case var as SIMVAR() then
-      '{<%pos%>, <%idx%>, <%n%>, <%kind%>} /* <%crefCComment(var, crefStrNoUnderscore(var.name))%> */'
-    ;separator=",\n")
-  <<
-  void initializeStaticLSData<%index%>(DATA* data, threadData_t* threadData, LINEAR_SYSTEM_DATA* linearSystemData, modelica_boolean initSparsePattern)
-  {
-    /* position, first index, length, kind (0 no index, 1 variable, 2 parameter, 3 other variable) */
-    const int runs[<%len%>][4] = {
-      <%rows%>
-    };
-    for (int r = 0; r < <%len%>; ++r) {
-      const enum var_kind kind = runs[r][3] == 2 ? VAR_KIND_PARAMETER : VAR_KIND_VARIABLE;
-      for (int k = 0; k < runs[r][2]; ++k) {
-        const int i = runs[r][0] + k;
-        if (runs[r][3] == 0) {
-          linearSystemData->positiveNominal[i] = 1.0;
-          linearSystemData->min[i]     = -DBL_MAX;
-          linearSystemData->max[i]     = DBL_MAX;
-        } else {
-          linearSystemData->positiveNominal[i] = getPositiveNominalFromScalarIdx(data->simulationInfo, data->modelData, kind, runs[r][1] + k);
-          linearSystemData->min[i]     = getMinFromScalarIdx(data->simulationInfo, data->modelData, VAR_TYPE_REAL, kind, runs[r][1] + k);
-          linearSystemData->max[i]     = getMaxFromScalarIdx(data->simulationInfo, data->modelData, VAR_TYPE_REAL, kind, runs[r][1] + k);
-        }
-      }
-    }
-  }
-  >>
-end initializeStaticLSVars;
 
 template crefIndexWithComment(ComponentRef cr)
 ::=

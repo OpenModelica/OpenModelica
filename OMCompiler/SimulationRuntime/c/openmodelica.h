@@ -46,6 +46,10 @@ extern "C" {
 #include <assert.h>
 #include <float.h>
 
+#if defined(OMC_UCRT_RUNTIME) && defined(__MINGW32__) && !defined(_UCRT)
+#error "This OpenModelica runtime uses the UCRT. Use a MinGW toolchain for the UCRT, e.g. MSYS2 UCRT64 or CLANG64 or llvm-mingw, not one for msvcrt.dll such as MSYS2 MINGW64."
+#endif
+
 #include "omc_dll.h"
 
 #if __STDC_VERSION__ >= 199901L || __cplusplus >= 201103L
@@ -67,7 +71,7 @@ extern "C" {
 #define EXIT(code) exit(code)
 #elif defined(OMC_GCOV_COVERAGE)
 /* Same _exit() as below, but gcov writes its counters from an atexit handler,
- * which _exit() skips - omc and every simulation would record nothing at all.
+ * which _exit() skips - every simulation would record nothing at all.
  * Dump them explicitly first rather than switching to exit(), so a coverage
  * build keeps the exit-code behaviour the comment below describes.
  * Defined by -DOM_ENABLE_COVERAGE=ON; see cmake/modules/OpenModelicaCoverage.cmake. */
@@ -92,73 +96,6 @@ typedef long int fortran_integer;
 typedef unsigned long int fortran_uinteger;
 #endif
 
-
-/* BEFORE: read_write */
-typedef struct type_desc_s type_description;
-
-enum type_desc_e {
-  TYPE_DESC_NONE,
-  TYPE_DESC_REAL,
-  TYPE_DESC_REAL_ARRAY,
-  TYPE_DESC_INT,
-  TYPE_DESC_INT_ARRAY,
-  TYPE_DESC_BOOL,
-  TYPE_DESC_BOOL_ARRAY,
-  TYPE_DESC_STRING,
-  TYPE_DESC_STRING_ARRAY,
-  TYPE_DESC_TUPLE,
-  TYPE_DESC_COMPLEX,
-  TYPE_DESC_RECORD,
-  /* function pointer - added by stefan */
-  TYPE_DESC_FUNCTION,
-  TYPE_DESC_MMC,
-  TYPE_DESC_NORETCALL
-};
-
-/* As type_desc_s.data.string: elements cross as char*, not modelica_string. */
-struct _str_array {
-  int ndims;
-  _index_t *dim_size;
-  const char **data;
-};
-
-static inline size_t str_array_nr_of_elements(struct _str_array a)
-{
-  size_t i, n = 1;
-  for (i = 0; i < (size_t) a.ndims; ++i) {
-    n *= (size_t) a.dim_size[i];
-  }
-  return n;
-}
-
-struct type_desc_s {
-  enum type_desc_e type;
-  int retval : 1;
-  union _data {
-    modelica_real real;
-    real_array r_array;
-    modelica_integer integer;
-    integer_array int_array;
-    modelica_boolean boolean;
-    boolean_array bool_array;
-    const char *string;   /* neutral: omc and a dlopened library differ */
-    struct _str_array str_array;
-    struct _tuple {
-      size_t elements;
-      struct type_desc_s *element;
-    } tuple;
-    modelica_complex om_complex;
-    struct _record {
-      const char *record_name;
-      size_t elements;
-      char **name;
-      struct type_desc_s *element;
-    } record;
-    /* function pointer - stefan */
-    modelica_fnptr function;
-    void* mmc;
-  } data;
-};
 
 /* math functions (-lm)*/
 

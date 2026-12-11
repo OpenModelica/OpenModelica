@@ -1,16 +1,15 @@
 //! In-memory virtual filesystem for the wasm build.
 //!
 //! `wasm32-unknown-unknown` has no OS filesystem, but the compiler still needs
-//! to read the builtin Modelica/MetaModelica sources at startup (FBuiltin parses
-//! `ModelicaBuiltin.mo`, `NFModelicaBuiltin.mo` and `MetaModelicaBuiltin.mo` from
-//! `<installdir>/lib/omc/`) and to read/write scratch files while it runs. This
+//! to read the builtin Modelica sources at startup (FBuiltin parses
+//! `NFModelicaBuiltin.mo` from `<installdir>/lib/omc/`) and to read/write scratch files while it runs. This
 //! crate provides a process-global in-memory store plus the embedded builtin
 //! sources, and the file-I/O entry points in `openmodelica_util::System` and
 //! `openmodelica_ast::ParserExt` route through it on wasm.
 //!
 //! Lookups resolve in two steps: an exact match in the writable store first,
 //! then — for reads/existence — a fallback on the file's *basename* against the
-//! embedded builtins, so the canonical `<installdir>/lib/omc/ModelicaBuiltin.mo`
+//! embedded builtins, so the canonical `<installdir>/lib/omc/NFModelicaBuiltin.mo`
 //! path resolves no matter what `OPENMODELICAHOME` the host seeds.
 //!
 //! The crate compiles on every target (it is a plain dependency) but the store
@@ -39,13 +38,9 @@ pub mod wasi;
 // Compiler tree (../../../{FrontEnd,NFFrontEnd}/ relative to this file) rather
 // than copied into the crate — there must be exactly one copy of each.
 
-/// `ModelicaBuiltin.mo` — the interactive scripting API + Modelica builtins
+/// `NFModelicaBuiltin.mo` — the interactive scripting API + Modelica builtins
 /// (`OpenModelica.Scripting.*`, `size`, `der`, …).
-pub static MODELICA_BUILTIN: &str = include_str!("../../../FrontEnd/ModelicaBuiltin.mo");
-/// `NFModelicaBuiltin.mo` — the new-frontend variant of the Modelica builtins.
 pub static NF_MODELICA_BUILTIN: &str = include_str!("../../../NFFrontEnd/NFModelicaBuiltin.mo");
-/// `MetaModelicaBuiltin.mo` — the MetaModelica builtin operators/types.
-pub static META_MODELICA_BUILTIN: &str = include_str!("../../../FrontEnd/MetaModelicaBuiltin.mo");
 
 /// The Modelica annotation programs, selected by the `--annotationVersion` flag
 /// (default `3.x`); `modelicaAnnotationProgram` parses one of these during
@@ -57,9 +52,7 @@ pub static ANNOTATIONS_BUILTIN_3_X: &str = include_str!("../../../FrontEnd/Annot
 /// The embedded builtin source for `name` (a bare basename), if any.
 pub fn builtin_by_basename(name: &str) -> Option<&'static str> {
     match name {
-        "ModelicaBuiltin.mo" => Some(MODELICA_BUILTIN),
         "NFModelicaBuiltin.mo" => Some(NF_MODELICA_BUILTIN),
-        "MetaModelicaBuiltin.mo" => Some(META_MODELICA_BUILTIN),
         "AnnotationsBuiltin_1_x.mo" => Some(ANNOTATIONS_BUILTIN_1_X),
         "AnnotationsBuiltin_2_x.mo" => Some(ANNOTATIONS_BUILTIN_2_X),
         "AnnotationsBuiltin_3_x.mo" => Some(ANNOTATIONS_BUILTIN_3_X),
@@ -585,7 +578,7 @@ mod mtime_tests {
         assert!(t0 > Duration::ZERO);
         assert_eq!(mtime("/mt/a"), Some(t0));
         // Embedded builtins are immutable: a stable stamp at the epoch.
-        assert_eq!(mtime("ModelicaBuiltin.mo"), Some(Duration::ZERO));
+        assert_eq!(mtime("NFModelicaBuiltin.mo"), Some(Duration::ZERO));
     }
 }
 

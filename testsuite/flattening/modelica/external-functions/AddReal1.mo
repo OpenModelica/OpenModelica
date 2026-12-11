@@ -16,7 +16,6 @@ model AddReal1
   Real c;
 equation
   c = addReal1_(a, b);
-  annotation(__OpenModelica_commandLineOptions="+d=nogen");
 end AddReal1;
 
 // Result:

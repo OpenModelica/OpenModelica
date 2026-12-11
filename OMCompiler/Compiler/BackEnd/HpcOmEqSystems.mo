@@ -63,12 +63,11 @@ protected import ExpressionSimplify;
 protected import ExpressionSolve;
 protected import ExpressionDump;
 protected import Flags;
-protected import HpcOmSimCodeMain;
+protected import GraphML;
 protected import HpcOmScheduler;
 protected import IndexReduction;
 protected import List;
 protected import Matching;
-protected import Tearing;
 protected import Util;
 protected import SimCodeVar;
 
@@ -308,40 +307,6 @@ algorithm
         (syst, tornSysIdx);
   end matchcontinue;
 end reduceLinearTornSystem1;
-
-protected function compHasDummyState "author: Waurich TUD 2014-12
-  outputs true if the component solves a dummy state var"
-  input BackendDAE.StrongComponent comp;
-  input BackendDAE.EqSystem syst;
-  output Boolean hasDummy;
-algorithm
-  hasDummy := match(comp,syst)
-    local
-      Boolean b;
-      BackendDAE.Variables vars;
-      list<Integer> varIdcs;
-      list<BackendDAE.Var> varLst;
-      // list<tuple<Integer,list<Integer>>> otherEqnVarTpl;
-  case(BackendDAE.TORNSYSTEM(BackendDAE.TEARINGSET(tearingvars=varIdcs)),BackendDAE.EQSYSTEM(orderedVars=vars))
-    algorithm
-      // _ = List.flatten(List.map(otherEqnVarTpl,Util.tuple22));
-      //varIdcs = listAppend(varIdcs,otherVars);
-      varLst := List.map1(varIdcs,BackendVariable.getVarAtIndexFirst,vars);
-      b := List.fold(List.map(varLst,BackendVariable.isDummyStateVar),boolOr,false);
-      //b = List.fold(List.map(varLst,BackendVariable.isDummyDerVar),boolOr,b);
-      b := b and intGt(listLength(varIdcs),1);
-      //if b then print("THERE IS A DUMMY STATE!\n"); end if;
-    then b;
-  case(BackendDAE.EQUATIONSYSTEM(vars=varIdcs),BackendDAE.EQSYSTEM(orderedVars=vars))
-    algorithm
-      varLst := List.map1(varIdcs,BackendVariable.getVarAtIndexFirst,vars);
-      b := List.fold(List.map(varLst,BackendVariable.isDummyStateVar),boolOr,false);
-      //b = List.fold(List.map(varLst,BackendVariable.isDummyDerVar),boolOr,b);
-      //if b then print("THERE IS A DUMMY STATE!"); end if;
-    then b;
-    else false;
-  end match;
-end compHasDummyState;
 
 protected function updateAssignmentsByComp "author:Waurich TUD 2014-11
   updates the assignments by the information given in the component."
@@ -1276,52 +1241,6 @@ algorithm
 end getResidualExpressionForEquation;
 
 
-protected function varInFrontList "author: Waurich TUD 2013-08
-  puts the varIn at the front of the first list of lists"
-  input BackendDAE.Var varIn;
-  input list<list<BackendDAE.Var>> lstLstIn;
-  output list<list<BackendDAE.Var>> lstLstOut;
-algorithm
-  lstLstOut := match lstLstIn
-    local
-      list<BackendDAE.Var> varLst;
-    case {}
-      then
-        lstLstIn;
-    case _
-      algorithm
-        varLst := listHead(lstLstIn);
-        varLst := varIn::varLst;
-        lstLstOut := List.replaceAt(varLst, 1, lstLstIn);
-      then
-        lstLstOut;
-  end match;
-end varInFrontList;
-
-
-protected function eqInFrontList "author: Waurich TUD 2013-08
-  puts the eqIn at the front of the first list of lists"
-  input BackendDAE.Equation eqIn;
-  input list<list<BackendDAE.Equation>> lstLstIn;
-  output list<list<BackendDAE.Equation>> lstLstOut;
-algorithm
-  lstLstOut := match lstLstIn
-    local
-      list<BackendDAE.Equation> eqLst;
-    case {}
-      then
-        lstLstIn;
-    case _
-      algorithm
-        eqLst := listHead(lstLstIn);
-        eqLst := eqIn::eqLst;
-        lstLstOut := List.replaceAt(eqLst, 1, lstLstIn);
-      then
-        lstLstOut;
-  end match;
-end eqInFrontList;
-
-
 protected function getAlgebraicEquationsForEI "author: Waurich TUD 2013-08
   computes from otherEqs the equations to solve for xa_i by:
 -replacing (i+1)-times in all otherEqs the tvars with i=0: all tvars=0, i=1: all tvars=0 but tvar{1}=1, i=2: all tvars=0 but tvar{2}=1  etc.
@@ -1743,17 +1662,6 @@ algorithm
   detExp := Expression.makeCrefExp(cr,ty);
 end makeDetExp;
 
-protected function makeVarOfIdent
-  input String ident;
-  input DAE.Type ty;
-  output BackendDAE.Var var;
-protected
-  DAE.ComponentRef cr;
-algorithm
-  cr := ComponentReferenceBasics.makeCrefIdent(ident,ty,{});
-  var := BackendDAE.VAR(cr,BackendDAE.VARIABLE(),DAE.BIDIR(),DAE.NON_PARALLEL(),ty,NONE(),NONE(),{},DAE.emptyElementSource,NONE(),NONE(),NONE(),NONE(),DAE.NON_CONNECTOR(),DAE.NOT_INNER_OUTER(),false,false,false);
-end makeVarOfIdent;
-
 protected function getNewChioRow
   input Integer row;
   input EqSys systemIn;
@@ -2043,35 +1951,6 @@ end transposeMatrix1;
 // Printing stuff
 //-------------------------------------------------//
 
-protected function dumpEqSys
-  input EqSys matrix;
-protected
-  Integer dim;
-  list<String> sLst;
-  array<list<DAE.Exp>> matrixA;
-  array<DAE.Exp> vectorB;
-  array<BackendDAE.Var> vectorX;
-algorithm
-  LINSYS(dim = dim, matrixA=matrixA, vectorB = vectorB, vectorX=vectorX) := matrix;
-  print("Matrix("+intString(dim)+")\n");
-  sLst := list(EqSysRowString(Arow, x, b) threaded for Arow in matrixA, x in vectorX, b in vectorB);
-  print(stringDelimitList(sLst,"\n")+"\n");
-end dumpEqSys;
-
-protected function EqSysRowString
-  input list<DAE.Exp> Arow;
-  input BackendDAE.Var x;
-  input DAE.Exp b;
-  output String s;
-protected
-  String s1,s2,s3;
-algorithm
-  s1 := "{ "+stringDelimitList(List.map(Arow,ExpressionBasics.printExpStr),"  \t  ") + "} ";
-  s2 := "{ " +ComponentReferenceBasics.printComponentRefStr(BackendVariable.varCref(x))+" } ";
-  s3 := " = { "+ExpressionBasics.printExpStr(b)+" }";
-  s:=s1+" * "+s2+s3;
-end EqSysRowString;
-
 protected function dumpMatrix
   input array<list<DAE.Exp>> matrix;
 protected
@@ -2082,68 +1961,6 @@ algorithm
   s := "{ "+stringDelimitList(sLst,"  \n  ") + "} \n";
   print(s);
 end dumpMatrix;
-
-
-protected function dumpVarArrLst "author: Waurich TUD 2013-08
-  dumps a list<list<BackendDAE.Var>> as a String. TODO: remove when finished"
-  input array<list<BackendDAE.Var>> inArrLst;
-  input String heading;
-protected
-  String str;
-  list<list<BackendDAE.Var>> inLstLst;
-algorithm
-  inLstLst := arrayList(inArrLst);
-  print("---------\n"+heading+"-variables\n---------\n");
-  str := List.fold1(List.intRange(arrayLength(inArrLst)),dumpVarArrLst1,inLstLst,heading);
-end dumpVarArrLst;
-
-
-protected function dumpVarArrLst1 "author: Waurich TUD 2013-08
-  mapping function for dumpVarArrLst  TODO: remove when finished"
-  input Integer lstIdx;
-  input list<list<BackendDAE.Var>> inLstLst;
-  input String heading;
-  output String headingOut;
-protected
-  String str1;
-  list<BackendDAE.Var> inLst;
-algorithm
-  inLst := listGet(inLstLst,lstIdx);
-  str1 := heading+"_"+intString(lstIdx-1);
-  BackendDump.dumpVarList(inLst,str1);
-  headingOut := heading;
-end dumpVarArrLst1;
-
-
-protected function dumpEqArrLst "author: Waurich TUD 2013-08
-  dumps a list<list<BackendDAE.Equation>> as a String.  TODO: remove when finished"
-  input array<list<BackendDAE.Equation>> inArrLst;
-  input String heading;
-protected
-  String str;
-  list<list<BackendDAE.Equation>> inLstLst;
-algorithm
-  inLstLst := arrayList(inArrLst);
-  print("---------\n"+heading+"-equations\n---------\n");
-  str := List.fold1(List.intRange(arrayLength(inArrLst)),dumpEqArrLst1,inLstLst,heading);
-end dumpEqArrLst;
-
-
-protected function dumpEqArrLst1 "author: Waurich TUD 2013-08
-  mapping function for dumpEqArrLst  TODO: remove when finished"
-  input Integer lstIdx;
-  input list<list<BackendDAE.Equation>> inLstLst;
-  input String heading;
-  output String headingOut;
-protected
-  String str1;
-  list<BackendDAE.Equation> inLst;
-algorithm
-  inLst := listGet(inLstLst,lstIdx);
-  str1 := heading+"_"+intString(lstIdx-1);
-  BackendDump.dumpEquationList(inLst,str1);
-  headingOut := heading;
-end dumpEqArrLst1;
 
 
 //--------------------------------------------------//
@@ -2297,14 +2114,14 @@ algorithm
 
       // dump graphs
       BackendDump.dumpBipartiteGraphStrongComponent1(comp,eqsIn,varsIn,NONE(),"tornSys_bipartite_"+intString(compIdxIn));
-      BackendDump.dumpDAGStrongComponent(graph,meta,"tornSys_matched_"+intString(compIdxIn));
+      dumpDAGStrongComponent(graph,meta,"tornSys_matched_"+intString(compIdxIn));
 
       //GRS
       //(graphMerged,metaMerged) = HpcOmSimCodeMain.applyGRS(graph,meta);
       (graphMerged,metaMerged) := (graph,meta);
       Error.addMessage(Error.INTERNAL_ERROR, {"function pts_traverseCompsAndParallelize failed. GRS is temporarily disabled."});
 
-      BackendDump.dumpDAGStrongComponent(graphMerged,metaMerged,"tornSys_matched2_"+intString(compIdxIn));
+      dumpDAGStrongComponent(graphMerged,metaMerged,"tornSys_matched2_"+intString(compIdxIn));
         //HpcOmTaskGraph.printTaskGraph(graphMerged);
         //HpcOmTaskGraph.printTaskGraphMeta(metaMerged);
 
@@ -2535,5 +2352,94 @@ algorithm
   schedule := HpcOmSimCode.THREADSCHEDULE(threadTasks,{},scheduledTasks,allCalcTasks);
 end createSingleBlockSchedule;
 
-annotation(__OpenModelica_Interface="backend");
+public function dumpDAGStrongComponent"dumps a directed acyclic graph for the matched strongly connected component"
+  input HpcOmTaskGraph.TaskGraph graphIn;
+  input HpcOmTaskGraph.TaskGraphMeta metaIn;
+  input String fileName;
+protected
+  Integer graphIdx, nameAttIdx;
+  GraphML.GraphInfo graphInfo;
+algorithm
+  graphInfo := GraphML.createGraphInfo();
+  (graphInfo, (_,graphIdx)) := GraphML.addGraph("TornSystemGraph", true, graphInfo);
+  (graphInfo,(_,nameAttIdx)) := GraphML.addAttribute("", "Name", GraphML.TYPE_STRING(), GraphML.TARGET_NODE(), graphInfo);
+  graphInfo := buildGraphInfoDAG(graphIn,metaIn,graphInfo,graphIdx,{nameAttIdx});
+  GraphML.dumpGraph(graphInfo, fileName+".graphml");
+end dumpDAGStrongComponent;
+
+protected function buildGraphInfoDAG"helper function for dumpDAGStrongComponent"
+  input HpcOmTaskGraph.TaskGraph graphIn;
+  input HpcOmTaskGraph.TaskGraphMeta metaIn;
+  input GraphML.GraphInfo graphInfoIn;
+  input Integer graphIdx;
+  input list<Integer> attIdcs;
+  output GraphML.GraphInfo graphInfoOut;
+protected
+  list<Integer> nodeIdcs;
+  list<GraphML.Node> nodes;
+  Integer nameAttIdx;
+algorithm
+  nameAttIdx := listHead(attIdcs);
+  nodeIdcs := List.intRange(arrayLength(graphIn));
+  graphInfoOut := List.fold4(nodeIdcs,addNodeToDAG,graphIn,metaIn,graphIdx,{nameAttIdx},graphInfoIn);
+  GraphML.GRAPHINFO(nodes=nodes) := graphInfoOut;
+end buildGraphInfoDAG;
+
+protected function addNodeToDAG"add a node to a DAG.
+author:Waurich TUD 2014-07"
+  input Integer nodeIdx;
+  input HpcOmTaskGraph.TaskGraph graphIn;
+  input HpcOmTaskGraph.TaskGraphMeta metaIn;
+  input Integer graphIdx;
+  input list<Integer> atts; //{nameAtt}
+  input GraphML.GraphInfo graphInfoIn;
+  output GraphML.GraphInfo graphInfoOut;
+protected
+  GraphML.GraphInfo tmpGraph;
+  Integer nameAttIdx;
+  list<Integer> childNodes;
+  array<String> compDescs;
+  array<list<Integer>> inComps;
+  GraphML.NodeLabel nodeLabel;
+  String nodeString, nodeDesc, compName;
+algorithm
+  HpcOmTaskGraph.TASKGRAPHMETA(inComps=inComps,compDescs=compDescs) := metaIn;
+  nodeDesc := arrayGet(compDescs,nodeIdx);
+  nodeString := intString(nodeIdx);
+  compName := stringDelimitList(List.map(arrayGet(inComps,nodeIdx),intString),",");
+  nameAttIdx := listGet(atts,1);
+  nodeLabel := GraphML.NODELABEL_INTERNAL(nodeString,NONE(),GraphML.FONTPLAIN());
+  (tmpGraph,_) := GraphML.addNode("Node"+intString(nodeIdx),
+                                              GraphML.COLOR_ORANGE,
+                                              GraphML.BORDERWIDTH_STANDARD,
+                                              {nodeLabel},
+                                              GraphML.RECTANGLE(),
+                                              SOME(nodeDesc),
+                                              {(nameAttIdx,compName)},
+                                              graphIdx,
+                                              graphInfoIn);
+  childNodes := arrayGet(graphIn,nodeIdx);
+  graphInfoOut := List.fold1(childNodes, addDirectedEdge, nodeIdx, tmpGraph);
+end addNodeToDAG;
+
+protected function addDirectedEdge"add a directed edge from child to parent
+author: Waurich TUD 2014-07"
+  input Integer child;
+  input Integer parent;
+  input GraphML.GraphInfo graphInfoIn;
+  output GraphML.GraphInfo graphInfoOut;
+algorithm
+  (graphInfoOut,_) := GraphML.addEdge( "Edge" + intString(parent)+intString(child),
+                                      "Node" + intString(child),
+                                      "Node" + intString(parent),
+                                      GraphML.COLOR_BLACK,
+                                      GraphML.LINE(),
+                                      GraphML.LINEWIDTH_STANDARD,
+                                      false,{},
+                                      (GraphML.ARROWNONE(),GraphML.ARROWSTANDART()),
+                                      {},
+                                      graphInfoIn);
+end addDirectedEdge;
+
+annotation(__OpenModelica_Interface="hpcom");
 end HpcOmEqSystems;

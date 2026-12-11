@@ -78,10 +78,6 @@ extern void create_integer_array_from_range(integer_array *dest, modelica_intege
 void fill_integer_array_from_range(integer_array *dest, modelica_integer start,
                                    modelica_integer step, modelica_integer stop/*, size_t dim*/);
 
-extern modelica_integer* calc_integer_index(int ndims, const _index_t* idx_vec,
-                                            const integer_array * arr);
-extern modelica_integer* calc_integer_index_va(const integer_array * source,int ndims,
-                                               va_list ap);
 
 extern void put_integer_element(modelica_integer value,int i1,integer_array* dest);
 extern void put_integer_matrix_element(modelica_integer value, int r, int c,
@@ -99,12 +95,6 @@ void integer_vector_to_string(const integer_array *source, modelica_boolean isSc
 extern void indexed_assign_integer_array(const integer_array source,
                                          integer_array* dest,
                                          const index_spec_t* dest_spec);
-extern void simple_indexed_assign_integer_array1(const integer_array * source,
-                                                 int i1,
-                                                 integer_array* dest);
-extern void simple_indexed_assign_integer_array2(const integer_array * source,
-                                                 int i1, int i2,
-                                                 integer_array* dest);
 
 /*
 
@@ -123,9 +113,6 @@ extern void simple_index_alloc_integer_array1(const integer_array * source,int i
 
 extern void simple_index_integer_array1(const integer_array * source,
                                         int i1,
-                                        integer_array* dest);
-extern void simple_index_integer_array2(const integer_array * source,
-                                        int i1, int i2,
                                         integer_array* dest);
 
 /* array(A,B,C) for arrays A,B,C */
@@ -160,8 +147,6 @@ extern void usub_alloc_integer_array(const integer_array a, integer_array* dest)
 extern void sub_integer_array(const integer_array * a, const integer_array * b,
                               integer_array* dest);
 extern integer_array sub_alloc_integer_array(const integer_array a, const integer_array b);
-extern void sub_integer_array_data_mem(const integer_array * a, const integer_array * b,
-                                       modelica_integer* dest);
 
 extern void mul_scalar_integer_array(modelica_integer a,const integer_array * b,
                                      integer_array* dest);
@@ -214,13 +199,9 @@ extern void sizes_of_dimensions_base_array(const base_array_t *a, integer_array 
 extern void size_integer_array(const integer_array * a,integer_array* dest);
 extern modelica_integer scalar_integer_array(const integer_array * a);
 extern void vector_integer_array(const integer_array * a, integer_array* dest);
-extern void vector_integer_scalar(modelica_integer a,integer_array* dest);
 extern void matrix_integer_array(const integer_array * a, integer_array* dest);
-extern void matrix_integer_scalar(modelica_integer a,integer_array* dest);
 extern void transpose_integer_array(const integer_array * a, integer_array* dest);
 extern void transpose_alloc_integer_array(const integer_array * a, integer_array* dest);
-extern void outer_product_alloc_integer_array(const integer_array * v1,const integer_array * v2, integer_array* dest);
-extern void outer_product_integer_array(const integer_array * v1,const integer_array * v2, integer_array* dest);
 extern void fill_alloc_integer_array(integer_array* dest, modelica_integer value, int ndims, ...);
 extern void identity_integer_array(int n, integer_array* dest);
 extern void identity_alloc_integer_array(int n, integer_array* dest);
@@ -235,6 +216,7 @@ extern modelica_integer max_integer_array(const integer_array a);
 extern modelica_integer sum_integer_array(const integer_array a);
 extern modelica_integer product_integer_array(const integer_array a);
 extern void symmetric_integer_array(const integer_array * a,integer_array* dest);
+extern void symmetric_alloc_integer_array(const integer_array * a,integer_array* dest);
 extern void cross_integer_array(const integer_array * x,const integer_array * y,integer_array* dest);
 extern void cross_alloc_integer_array(const integer_array * x,const integer_array * y,integer_array* dest);
 extern void skew_integer_array(const integer_array * x,integer_array* dest);

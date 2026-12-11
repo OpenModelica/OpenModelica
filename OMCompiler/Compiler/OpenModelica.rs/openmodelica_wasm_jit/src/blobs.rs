@@ -35,21 +35,21 @@ fn load(file: &str) -> &'static [u8] {
 
 #[cfg(target_arch = "wasm32")]
 macro_rules! blob_bytes {
-    ($dir:expr, $file:literal) => {
+    ($dir:expr, $file:expr) => {
         include_bytes!(concat!($dir, "/", $file))
     };
 }
 
 #[cfg(not(target_arch = "wasm32"))]
 macro_rules! blob_bytes {
-    ($dir:expr, $file:literal) => {{
+    ($dir:expr, $file:expr) => {{
         static BYTES: std::sync::OnceLock<&'static [u8]> = std::sync::OnceLock::new();
         *BYTES.get_or_init(|| load($file))
     }};
 }
 
 macro_rules! blobs {
-    ($dir:expr, $($(#[$doc:meta])* $name:ident = $file:literal;)*) => {$(
+    ($dir:expr, $($(#[$doc:meta])* $name:ident = $file:expr;)*) => {$(
         $(#[$doc])*
         pub fn $name() -> &'static [u8] {
             blob_bytes!($dir, $file)
@@ -158,7 +158,7 @@ blobs! {env!("OUT_DIR"),
     /// links in; imports `wasi_snapshot_preview1` (satisfied by `wasi_shim`). Empty
     /// when the wasip1 target was unavailable at build time (host then uses
     /// [`RUNTIME_WASM`]).
-    RUNTIME_WASM_INTERACTIVE_WASIP1 = "runtime_wasip1_interactive.wasm";
+    RUNTIME_WASM_INTERACTIVE_WASIP1 = env!("OMC_RUNTIME_WASIP1_INTERACTIVE");
     /// The FMI 3.0 Model Exchange adapter component.
     FMI3_ME_ADAPTER = "fmi3_me_adapter.wasm";
     /// Both interfaces in one component, and what a Co-Simulation FMU carries too:
@@ -196,6 +196,8 @@ blobs_ondemand! {env!("OMC_WASI_BLOB_DIR"),
     /// The ModelicaUtilities.h functions for a host-free FMU, whose libraries
     /// cannot import them from a host.
     MODELICA_UTILITIES_DYLINK = "ModelicaUtilities.wasm";
+    /// The array and string functions of the C runtime.
+    DATA_TYPES_DYLINK = "OpenModelicaDataTypes.wasm";
 }
 
 blobs! {env!("OMC_WASI_BLOB_DIR"),
@@ -207,12 +209,14 @@ blobs! {env!("OMC_WASI_BLOB_DIR"),
 }
 
 /// The shared libraries omc carries, by the file name `dylink.0` NEEDED uses:
-/// LAPACK, which needs no libc, and the ModelicaUtilities.h functions. The
-/// libraries' own C code, the MSL's included, and their libc come with them.
-/// Nothing here is linked unconditionally; see `dylink::libraries_for`.
+/// LAPACK, which needs no libc, the ModelicaUtilities.h functions and the data
+/// types of the C runtime. The libraries' own C code, the MSL's included, and
+/// their libc come with them. Nothing here is linked unconditionally; see
+/// `dylink::libraries_for`.
 pub const EXT_FAMILY: &[(&str, fn() -> &'static [u8])] = &[
     ("liblapack.wasm", LAPACK_DYLINK),
     ("ModelicaUtilities.wasm", MODELICA_UTILITIES_DYLINK),
+    ("OpenModelicaDataTypes.wasm", DATA_TYPES_DYLINK),
 ];
 
 /// The bytes of a library named by [`EXT_FAMILY`] or a NEEDED entry.

@@ -56,6 +56,7 @@ DefaultComponentName.mos \
 DeleteConnection.mos \
 deleteEquation1.mos \
 DialogAnnotation.mos \
+EncryptedPkg.mos \
 ErrorMessageFileName.mos \
 evaluateProbe1.mos \
 evaluateProbe2.mos \
@@ -92,7 +93,6 @@ NewBackendFlagsReset.mos \
 getComponentCondition.mos \
 GetComponents.mos \
 getComponentsTestNF.mos \
-getComponentsTestOF.mos \
 getConnectorCount.mos \
 getDefinitionAt1.mos \
 getDependencyGraph1.mos \
@@ -171,8 +171,6 @@ Promote1.mos \
 ProtectedHandlingBug2917.mos \
 ReadOnlyPkg.mos \
 readSimulationResult1.mos \
-refactorGraphAnn1.mos \
-refactorGraphAnn2.mos \
 regex.mos \
 Rename.mos \
 RenameComponent.mos \
@@ -188,7 +186,8 @@ saveTotalModel2.mos \
 saveTotalModel3.mos \
 saveTotalModel4.mos \
 saveTotalModel5.mos \
-previous_saveTotalModel.mos \
+saveTotalModel6.mos \
+saveTotalModel7.mos \
 setComponentComment.mos \
 setComponentModifierValue.mos \
 setElementAnnotation.mos \
@@ -248,6 +247,7 @@ FAILINGTESTFILES=differentiate.mos
 DEPENDENCIES = \
 *.mo \
 *.mos \
+EncryptedPkg \
 ReadOnlyPkg \
 TestDirPkg \
 TestTicket5871 \

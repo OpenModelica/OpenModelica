@@ -303,12 +303,6 @@ algorithm
   end if;
 end union;
 
-function getNodeCount
-  "Returns the number of nodes in the disjoint-set forest."
-  input Sets sets;
-  output Integer nodeCount = sets.nodeCount;
-end getNodeCount;
-
 function extractSets
   "Extracts all the sets from the disjoint sets structure, and returns
    them as an array. The function also returns a new DisjointSets structure where

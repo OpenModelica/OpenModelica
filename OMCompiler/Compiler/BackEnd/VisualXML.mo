@@ -61,12 +61,9 @@ import DAE;
 import DAEUtil;
 import ElementSource;
 import Expression;
-import ExpressionDump;
 import ExpressionSolve;
 import List;
 import Util;
-import Tpl;
-import VisualXMLTpl;
 import System;
 
 //----------------------------
@@ -166,7 +163,7 @@ algorithm
   visuals := List.map1(visuals, inlineConstVisAttributes, constVars);
 
   //dump xml file
-  dumpVis(listArray(visuals), fileName+"_visual.xml");
+  dumpVis(visuals, fileName+"_visual.xml");
 
   //update the variabels
   globalKnownVars := BackendVariable.traverseBackendDAEVarsWithUpdate(globalKnownVars, setVisVarsPublic,"");
@@ -481,22 +478,6 @@ algorithm
         fail();
   end match;
 end newVisualizer;
-
-function makeCrefQualFromString
-  "generates a qualified cref from the '.' separated string.
-   author: Waurich TUD 2015-04"
-  input String s;
-  output DAE.ComponentRef crefOut;
-protected
-  list<String> sLst;
-  DAE.ComponentRef cref;
-  list<DAE.ComponentRef> crefs;
-algorithm
-  sLst := Util.stringSplitAtChar(s,".");
-  crefs := List.map2(sLst,ComponentReferenceBasics.makeCrefIdent,DAE.T_REAL_DEFAULT,{});
-  cref::crefs := crefs;
-  crefOut := List.foldr(crefs,ComponentReference.joinCrefs,cref);
-end makeCrefQualFromString;
 
 function splitCrefAfter
   "checks if crefCut exists in the crefIn and outputs the appending crefs
@@ -886,28 +867,6 @@ algorithm
   end if;
 end getVariableBinding;
 
-function printVisualization
-  "printing function for debugging.
-   author:Waurich TUD 2015-04"
-  input Visualization vis;
-  output String s;
-algorithm
-  s := match vis
-    local
-      DAE.ComponentRef ident;
-      DAE.Exp length, width, height, extra, shapeType;
-      array<DAE.Exp> color, r, widthDir, lengthDir;
-      array<list<DAE.Exp>> T;
-  case SHAPE(ident=ident, shapeType=shapeType, color=color, r=r, lengthDir=lengthDir, widthDir=widthDir, T=T, length=length, width=width, height=height, extra=extra)
-  then ("SHAPE "+ComponentReferenceBasics.printComponentRefStr(ident)+" '"+ExpressionBasics.printExpStr(shapeType) + "'\n r{"+stringDelimitList(list(ExpressionDump.dumpExpStr(e, 0) for e in r),",")+"}" +
-        "\nlD{"+stringDelimitList(List.mapArray(lengthDir, ExpressionBasics.printExpStr),",")+"}"+" wD{"+stringDelimitList(List.mapArray(widthDir, ExpressionBasics.printExpStr),",")+"}"+
-        "\ncolor("+stringDelimitList(List.mapArray(color, ExpressionBasics.printExpStr),",")+")"+" w: "+ExpressionBasics.printExpStr(width)+" h: "+ExpressionBasics.printExpStr(height)+" l: "+ExpressionBasics.printExpStr(length) +
-        "\nT {"+ stringDelimitList(List.map(List.flatten(arrayList(T)),ExpressionBasics.printExpStr),", ")+"}"+"\nextra{"+ExpressionBasics.printExpStr(extra)+"}");
-  else
-    then "-";
-  end match;
-end printVisualization;
-
 function isVisualizationVar
   "the var inherits from an visualization object. Therefore, the paths are checked.
    author:Waurich TUD 2015-04"
@@ -1023,14 +982,12 @@ algorithm
 end isVisualizerName;
 
 function dumpVis
-  "author: waurich TUD
-   Dumps the graph into a *.xml-file."
-  input array<Visualization> visIn;
-  input String iFileName;
-algorithm
-  print("");
-  Tpl.tplNoret2(VisualXMLTpl.dumpVisXML, visIn, iFileName);
+  "Writes the visualization objects to an xml file. Implemented in
+   OpenModelica.rs/openmodelica_simcode/src/VisualXML.handwritten.rs."
+  input list<Visualization> visuals;
+  input String fileName;
+  external "C" VisualXML_dumpVis(visuals, fileName);
 end dumpVis;
 
-annotation(__OpenModelica_Interface="backend");
+annotation(__OpenModelica_Interface="simcode");
 end VisualXML;

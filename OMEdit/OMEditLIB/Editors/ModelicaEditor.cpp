@@ -101,12 +101,12 @@ ModelicaEditor::ModelicaEditor(QWidget *pParent)
   mpContentChangeTimer = new QTimer(this);
   mpContentChangeTimer->setSingleShot(true);
   mpContentChangeTimer->setInterval(kContentChangeDebounceMs);
-  connect(mpContentChangeTimer, SIGNAL(timeout()), SLOT(sendLanguageServerContentChange()));
+  connect(mpContentChangeTimer, &QTimer::timeout, this, &ModelicaEditor::sendLanguageServerContentChange);
   // Falls back to basic navigation when the server does not answer go-to-definition in time.
   mpDefinitionFallbackTimer = new QTimer(this);
   mpDefinitionFallbackTimer->setSingleShot(true);
   mpDefinitionFallbackTimer->setInterval(kDefinitionFallbackMs);
-  connect(mpDefinitionFallbackTimer, SIGNAL(timeout()), SLOT(onDefinitionFallbackTimeout()));
+  connect(mpDefinitionFallbackTimer, &QTimer::timeout, this, &ModelicaEditor::onDefinitionFallbackTimeout);
 }
 
 ModelicaEditor::~ModelicaEditor()
@@ -423,13 +423,13 @@ bool ModelicaEditor::ensureLanguageServerConnected()
     return false;
   }
   if (mConnectedLSPClient != pLSPClient) {
-    connect(pLSPClient, SIGNAL(hoverResult(int,QString)), this, SLOT(onLSPHoverResult(int,QString)));
-    connect(pLSPClient, SIGNAL(definitionResult(int,LSP::Location)), this, SLOT(onLSPDefinitionResult(int,LSP::Location)));
+    connect(pLSPClient, &LSPClient::hoverResult, this, &ModelicaEditor::onLSPHoverResult);
+    connect(pLSPClient, &LSPClient::definitionResult, this, &ModelicaEditor::onLSPDefinitionResult);
     // A server that crashes is restarted by the same client object, which drops
     // the documents it had open. Without this the editor would keep believing
     // its document is open and never send didOpen again, so every later request
     // would name a uri the new process has never seen.
-    connect(pLSPClient, SIGNAL(initialized()), this, SLOT(onLanguageServerInitialized()));
+    connect(pLSPClient, &LSPClient::initialized, this, &ModelicaEditor::onLanguageServerInitialized);
     mConnectedLSPClient = pLSPClient;
     mLSPDocumentOpened = false;
   }
@@ -1065,6 +1065,24 @@ QString ModelicaEditor::getPlainText()
 }
 
 /*!
+ * \brief ModelicaEditor::fileTextForGitDiff
+ * A class in a one-file package shows only a part of the file. Returns the whole file, as it is written on save.
+ * \param lineOffset
+ * \return
+ */
+QString ModelicaEditor::fileTextForGitDiff(int &lineOffset)
+{
+  if (isModelicaModelInPackageOneFile()) {
+    LibraryTreeItem *pLibraryTreeItem = mpModelWidget->getLibraryTreeItem();
+    const QString before = pLibraryTreeItem->getClassTextBefore();
+    lineOffset = before.count(QLatin1Char('\n'));
+    return before + StringHandler::trimmedEnd(getPlainText()) + "\n" + pLibraryTreeItem->getClassTextAfter();
+  }
+  lineOffset = 0;
+  return getPlainText();
+}
+
+/*!
  * \brief ModelicaEditor::showContextMenu
  * Create a context menu.
  * \param point
@@ -1331,6 +1349,11 @@ QStringList ModelicaHighlighter::getTypes()
   return typesList;
 }
 
+namespace {
+// Block state bit that is set while an annotation is open.
+const int FoldingStateFlag = 0x100;
+}
+
 /*!
  * \brief ModelicaTextHighlighter::highlightMultiLine
  * Highlights the multilines text.
@@ -1341,7 +1364,7 @@ void ModelicaHighlighter::highlightMultiLine(const QString &text)
 {
   /* Hand-written recognizer beats the crap known as QRegEx ;) */
   int index = 0, startIndex = 0;
-  int blockState = previousBlockState();
+  int blockState = previousBlockState() & ~FoldingStateFlag;
   bool foldingState = false;
   QTextBlock previousTextBlck = currentBlock().previous();
   TextBlockUserData *pPreviousTextBlockUserData = BaseEditorDocumentLayout::userData(previousTextBlck);
@@ -1471,6 +1494,13 @@ void ModelicaHighlighter::highlightMultiLine(const QString &text)
       setFormat(startIndex, text.length()-startIndex, mQuotationFormat);
       setCurrentBlockState(3);
       break;
+  }
+  /* The folding state is part of the block state so that QSyntaxHighlighter also highlights the next blocks when it changes,
+   * e.g., when the line that starts an annotation is commented out.
+   * See #15243.
+   */
+  if (foldingState) {
+    setCurrentBlockState(currentBlockState() | FoldingStateFlag);
   }
 }
 

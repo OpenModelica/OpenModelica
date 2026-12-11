@@ -14,7 +14,6 @@ end M;
 
 model ReplaceableBaseClass
   M m(redeclare type T = Integer);
-  annotation(__OpenModelica_commandLineOptions="-d=-newInst");
 end ReplaceableBaseClass;
 
 // Result:

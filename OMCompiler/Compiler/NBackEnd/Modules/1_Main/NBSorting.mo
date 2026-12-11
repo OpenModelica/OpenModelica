@@ -279,7 +279,6 @@ public
               phase2_indices := tarjanScalar(phase2_adj.m, phase2_matching);
               var_loc := arrayCreate(arrayLength(matching.var_to_eqn), 0);
               comps := list(SuperNode.collapse(comp, super_nodes, adj.m, adj.mapping, matching, vars, eqns, var_loc) for comp in phase2_indices);
-              GCExt.free(var_loc);
             then ();
 
             else algorithm
@@ -342,13 +341,6 @@ public
       end if;
     end for;
 
-    // free auxiliary arrays
-    GCExt.free(number);
-    GCExt.free(lowlink);
-    GCExt.free(onStack);
-    GCExt.free(call_eqn);
-    GCExt.free(call_pos);
-
     // reverse for correct ordering
     comps := listReverse(comps);
   end tarjanScalar;
@@ -377,7 +369,9 @@ public
       input LoopIdentifier li;
       output String str;
     algorithm
-      str := " eqns: " + UnorderedSet.toString(li.eqns, intString) + "\n vars:" + UnorderedSet.toString(li.vars, intString) + "\n";
+      // sorted, the order of a set depends on the insertion order
+      str := " eqns: " + List.toString(List.sort(UnorderedSet.toList(li.eqns), intGt), intString)
+        + "\n vars:" + List.toString(List.sort(UnorderedSet.toList(li.vars), intGt), intString) + "\n";
     end toString;
 
     function fromSCC

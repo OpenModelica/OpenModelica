@@ -49,10 +49,7 @@ public
 
 uniontype BackendInterfaceFunctions
   record BACKEND_INTERFACE_FUNCTIONS
-    partialNoRewriteRulesFrontEnd noRewriteRulesFrontEnd;
-    partialRewriteFrontEnd rewriteFrontEnd;
     partialAppendLibrary appendLibrary;
-    partialInitInstHashTable initInstHashTable;
     partialEvalScriptingFunction evalScriptingFunction;
     partialLookupScriptVariable lookupScriptVariable;
   end BACKEND_INTERFACE_FUNCTIONS;
@@ -65,28 +62,15 @@ algorithm
 end initializeBackendInterface;
 
 public function initializeWithoutBackend
-  "A table for a host that has no backend: no rewrite rules, no library
-   loading, and nothing to prepare for the old instantiation, which such a host
-   never runs. AbsynToSCode.translateAbsyn2SCode reaches initInstHashTable
-   through this table, so anything that translates a program at all has to
-   install one; the compiler does it from BackendInterfaceImplementation and a
-   frontend-only tool -- the documentation generator -- from here, which is why
-   this lives beside the table rather than in the frontend."
+  "A table for a host that has no backend: no library loading, no scripting
+   functions and no script variables. The new frontend reaches the table, e.g.
+   to load a library that it does not find, so a host that instantiates
+   without the compiler -- the documentation generator -- installs this one;
+   the compiler installs its own from BackendInterfaceImplementation."
 algorithm
   initializeBackendInterface(BACKEND_INTERFACE_FUNCTIONS(
-    noBackendRewriteRules, keepExpression, noBackendLibrary, doNothing, noScriptingFunctions,
-    noScriptVariables));
+    noBackendLibrary, noScriptingFunctions, noScriptVariables));
 end initializeWithoutBackend;
-
-protected function noBackendRewriteRules
-  output Boolean noRules = true;
-end noBackendRewriteRules;
-
-protected function keepExpression
-  input Absyn.Exp inExp;
-  output Absyn.Exp outExp = inExp;
-  output Boolean isChanged = false;
-end keepExpression;
 
 protected function noBackendLibrary
   input Absyn.Path modelName;
@@ -94,9 +78,6 @@ protected function noBackendLibrary
   output Absyn.Program program = Absyn.Program.PROGRAM({}, Absyn.Within.TOP());
   output Boolean success = false;
 end noBackendLibrary;
-
-protected function doNothing
-end doNothing;
 
 protected function noScriptingFunctions
   input String name;
@@ -117,30 +98,6 @@ end noScriptVariables;
 
 public
 
-function noRewriteRulesFrontEnd
-  output Boolean noRules;
-protected
-  BackendInterfaceFunctions functions;
-  partialNoRewriteRulesFrontEnd func;
-algorithm
-  functions := getGlobalRoot(Global.backendInterface);
-  func := functions.noRewriteRulesFrontEnd;
-  noRules := func();
-end noRewriteRulesFrontEnd;
-
-function rewriteFrontEnd
-  input Absyn.Exp inExp;
-  output Absyn.Exp outExp;
-  output Boolean isChanged;
-protected
-  BackendInterfaceFunctions functions;
-  partialRewriteFrontEnd func;
-algorithm
-  functions := getGlobalRoot(Global.backendInterface);
-  func := functions.rewriteFrontEnd;
-  (outExp,isChanged) := func(inExp);
-end rewriteFrontEnd;
-
 function appendLibrary
   input Absyn.Path modelName;
   input String modelicaPath;
@@ -154,16 +111,6 @@ algorithm
   func := functions.appendLibrary;
   (program, success) := func(modelName, modelicaPath);
 end appendLibrary;
-
-function initInstHashTable
-protected
-  BackendInterfaceFunctions functions;
-  partialInitInstHashTable func;
-algorithm
-  functions := getGlobalRoot(Global.backendInterface);
-  func := functions.initInstHashTable;
-  func();
-end initInstHashTable;
 
 function evalScriptingFunction
   "Evaluates a call to an OpenModelica.Scripting function, named as the old
@@ -195,25 +142,12 @@ algorithm
   exp := func(cref);
 end lookupScriptVariable;
 
-partial function partialNoRewriteRulesFrontEnd
-  output Boolean noRules;
-end partialNoRewriteRulesFrontEnd;
-
-partial function partialRewriteFrontEnd
-  input Absyn.Exp inExp;
-  output Absyn.Exp outExp;
-  output Boolean isChanged;
-end partialRewriteFrontEnd;
-
 partial function partialAppendLibrary
   input Absyn.Path modelName;
   input String modelicaPath;
   output Absyn.Program program;
   output Boolean success;
 end partialAppendLibrary;
-
-partial function partialInitInstHashTable
-end partialInitInstHashTable;
 
 partial function partialLookupScriptVariable
   input Absyn.ComponentRef cref;

@@ -43,12 +43,12 @@ encapsulated package SimCodeMain
 
 public
 import Absyn;
+import AvlTreePathFunction;
 import ProgramUtil;
 import BackendDAE;
 import BackendDAEUtil;
 import Ceval;
 import DAE;
-import FCore;
 import UnorderedMap;
 import Tpl;
 import Values;
@@ -62,11 +62,11 @@ import Array;
 import Autoconf;
 import AvlSetString;
 import BackendDAECreate;
+import BackendDAEPipeline;
 import BackendDump;
 import NBackendDAE;
 import NBJacobian;
 import BackendVariable;
-import Builtin;
 import ClockIndexes;
 import CevalScriptBackend;
 import CodegenC;
@@ -80,7 +80,6 @@ import CodegenFMUCpp;
 import CodegenFMUCppHpcom;
 import CodegenCpp;
 import CodegenCppHpcom;
-import CodegenXML;
 import CodegenWasmJit;
 import Config;
 import DAEMode;
@@ -89,16 +88,13 @@ import Debug;
 import Error;
 import ErrorExt;
 import ExecStat;
-import FGraph;
 import Flags;
 import FlagsUtil;
 import FlatModel = NFFlatModel;
-import FindZeroCrossings;
 import NFFunction;
 import NFFlatten.{FunctionTree, FunctionTreeImpl};
 import NFApi;
 import FMI;
-import GCExt;
 import HashTable;
 import HashTableCrefSimVar;
 import HashTableCrIListArray;
@@ -106,16 +102,15 @@ import HashTableCrILst;
 import HpcOmSimCodeMain;
 import HpcOmTaskGraph;
 import NFConvertDAE;
+import NFInstContext;
 import RuntimeSources;
 import SemanticVersion;
 import ParamDeps;
 import SerializeFmuInit;
-import SerializeInitXML;
+import SerializeInitBin;
 import SerializeModelInfo;
-import SerializeSparsityPattern;
 import SimCodeUtil;
 import SimCodeFunctionUtil;
-import StateMachineFlatten;
 import SimCodeUtilShared;
 import SimCodeVar;
 import StackOverflow;
@@ -148,8 +143,6 @@ public
 uniontype TranslateModelKind
   record NORMAL
   end NORMAL;
-  record XML
-  end XML;
   record FMU
     String kind;
     String targetName;
@@ -228,46 +221,6 @@ algorithm
   timeTemplates := System.realtimeTock(ClockIndexes.RT_CLOCK_TEMPLATES);
 end generateModelCodeFMU;
 
-
-protected function generateModelCodeXML "
-  Generates code for a model by creating a SimCode structure and calling the
-  template-based code generator on it."
-  input BackendDAE.BackendDAE inBackendDAE;
-  input BackendDAE.BackendDAE inInitDAE;
-  input Option<BackendDAE.BackendDAE> inInitDAE_lambda0;
-  input list<BackendDAE.Equation> inRemovedInitialEquationLst;
-  input Absyn.Program p;
-  input Absyn.Path className;
-  input String filenamePrefix;
-  input Option<SimCode.SimulationSettings> simSettingsOpt;
-  output list<String> libs;
-  output String fileDir;
-  output Real timeSimCode;
-  output Real timeTemplates;
-protected
-  list<String> includes,includeDirs;
-  list<SimCodeFunction.Function> functions;
-  SimCode.SimCode simCode;
-  list<SimCodeFunction.RecordDeclaration> recordDecls;
-  list<String> libPaths;
-  Absyn.ComponentRef a_cref;
-  tuple<Integer,UnorderedMap<DAE.Exp, Integer>,list<DAE.Exp>> literals;
-algorithm
-  System.realtimeTick(ClockIndexes.RT_CLOCK_SIMCODE);
-  a_cref := AbsynUtil.pathToCref(className);
-  fileDir := ProgramUtil.getFileDir(a_cref, p);
-  (libs, libPaths, includes, includeDirs, recordDecls, functions, literals) :=
-    SimCodeUtilShared.createFunctions(p, inBackendDAE.shared.functionTree);
-  (simCode,_) := SimCodeUtil.createSimCode(inBackendDAE, inInitDAE, inInitDAE_lambda0, inRemovedInitialEquationLst,
-    className, filenamePrefix, fileDir, functions, includes, includeDirs, libs,libPaths, p, simSettingsOpt, recordDecls, literals,Absyn.FUNCTIONARGS({},{}),
-    aliasEquations = false);
-  timeSimCode := System.realtimeTock(ClockIndexes.RT_CLOCK_SIMCODE);
-  ExecStat.execStat("SimCode");
-
-  System.realtimeTick(ClockIndexes.RT_CLOCK_TEMPLATES);
-  callTargetTemplatesXML(simCode, Config.simCodeTarget());
-  timeTemplates := System.realtimeTock(ClockIndexes.RT_CLOCK_TEMPLATES);
-end generateModelCodeXML;
 
 public function generateModelCode "
   Generates code for a model by creating a SimCode structure and calling the
@@ -394,7 +347,7 @@ algorithm
     then HpcOmSimCodeMain.createSimCode(inBackendDAE, inInitDAE, inInitDAE_lambda0, inRemovedInitialEquationLst, inClassName, filenamePrefix, inString11, functions, externalFunctionIncludes, includeDirs, libs, libPaths,program,simSettingsOpt, recordDecls, literals, args);
 
     else algorithm
-      (tmpSimCode, _) := SimCodeUtil.createSimCode(inBackendDAE, inInitDAE, inInitDAE_lambda0, inRemovedInitialEquationLst, inClassName, filenamePrefix, inString11, functions, externalFunctionIncludes, includeDirs, libs,libPaths,program, simSettingsOpt, recordDecls, literals, args, isFMU=isFMU, FMUVersion=FMUVersion, fmuTargetName=fmuTargetName, inFMIDer=inFMIDer);
+      (tmpSimCode, _) := SimCodeUtil.createSimCode(inBackendDAE, inInitDAE, inInitDAE_lambda0, inRemovedInitialEquationLst, inClassName, filenamePrefix, inString11, functions, externalFunctionIncludes, includeDirs, libs,libPaths,program, simSettingsOpt, recordDecls, literals, args, SymbolicJacobian.createFMIModelDerivativesForInitialization, isFMU=isFMU, FMUVersion=FMUVersion, fmuTargetName=fmuTargetName, inFMIDer=inFMIDer);
     then tmpSimCode;
   end matchcontinue;
 end createSimCode;
@@ -530,8 +483,7 @@ algorithm
   res := (false,{});
   try
     SimCodeCodegenUtil.resetFunctionIndex();
-    SimCodeFunctionUtil.codegenResetTryThrowIndex();
-    if /*Config.acceptMetaModelicaGrammar() or*/ Flags.isSet(Flags.GEN_DEBUG_SYMBOLS) then
+    if Flags.isSet(Flags.GEN_DEBUG_SYMBOLS) then
       Tpl.textFileConvertLines(Tpl.tplCallWithFailErrorNoArg(func), file);
     else
       nErr := Error.getNumErrorMessages();
@@ -550,7 +502,6 @@ algorithm
   res := (false,{});
   try
     SimCodeCodegenUtil.resetFunctionIndex();
-    SimCodeFunctionUtil.codegenResetTryThrowIndex();
     Tpl.tplCallWithFailErrorNoArg(func);
     res := (true,SimCodeUtil.getFunctionIndex());
   else
@@ -592,7 +543,6 @@ protected
     res := (false,{});
     try
       SimCodeCodegenUtil.resetFunctionIndex();
-      SimCodeFunctionUtil.codegenResetTryThrowIndex();
       func();
       res := (true,SimCodeUtil.getFunctionIndex());
     else
@@ -642,8 +592,9 @@ algorithm
       list<PartialRunTpl> codegenFuncs;
       Integer numThreads, n;
       list<tuple<Boolean,list<String>>> res = {};
-      list<String> strs, tmp, matches;
+      list<String> strs, tmp, matches, objects;
       String esp32Dir;
+      Boolean cranelift;
 
     case "Cpp"
       algorithm
@@ -658,54 +609,71 @@ algorithm
         guid := System.getUUIDStr();
 
         System.realtimeTick(ClockIndexes.RT_PROFILER0);
+        cranelift := Config.simCodeCranelift();
+        objects := {};
+        if cranelift then
+          if Config.simulationCodeTarget() == "msvc" then
+            Error.addMessage(Error.COMPILER_ERROR, {"--simCodeTarget=cranelift does not support --target=msvc."});
+            fail();
+          end if;
+          objects := CodegenWasmJit.nativeEquations(simCode, guid, Tpl.tplString(CodegenC.simulationFile_lnz, simCode));
+          writeExternalFunctionsFile(simCode);
+          for str in objects loop
+            generatedObjects := AvlSetString.add(generatedObjects, str + "\n");
+          end for;
+        end if;
         codegenFuncs := {};
-        codegenFuncs := (function runToBoolean(func=function SerializeInitXML.simulationInitFileReturnBool(simCode=simCode, guid=guid))) :: codegenFuncs;
+        codegenFuncs := (function runToBoolean(func=function SerializeInitBin.writeReturnBool(simCode=simCode, guid=guid))) :: codegenFuncs;
         if Flags.getConfigBool(Flags.TUNABLE_PARAMETERS) then
           SerializeFmuInit.writeParamDeps(simCode.paramDeps, simCode.fileNamePrefix + "_paramdeps.bin");
         elseif System.regularFileExists(simCode.fileNamePrefix + "_paramdeps.bin") then
           System.removeFile(simCode.fileNamePrefix + "_paramdeps.bin");
         end if;
-        codegenFuncs := (function runTpl(func=function CodegenC.translateModel(in_a_simCode=simCode))) :: codegenFuncs;
-        for f in {
-          // external objects
-          (CodegenC.simulationFile_exo, "_01exo.c"),
-          // non-linear systems
-          (CodegenC.simulationFile_nls, "_02nls.c"),
-          (CodegenC.simulationFile_lsy, "_03lsy.c"),
-          (CodegenC.simulationFile_set, "_04set.c"),
-          (CodegenC.simulationFile_evt, "_05evt.c"),
-          (CodegenC.simulationFile_inz, "_06inz.c"),
-          (CodegenC.simulationFile_dly, "_07dly.c"),
-          (CodegenC.simulationFile_bnd, "_08bnd.c"),
-          (CodegenC.simulationFile_alg, "_09alg.c"),
-          (CodegenC.simulationFile_asr, "_10asr.c"),
-          (CodegenC.simulationFile_jac, "_12jac.c"),
-          (CodegenC.simulationFile_jac_header, "_12jac.h"),
-          (CodegenC.simulationFile_opt, "_13opt.c"),
-          (CodegenC.simulationFile_opt_header, "_13opt.h"),
-          (CodegenC.simulationFile_lnz, "_14lnz.c"),
-          (CodegenC.simulationFile_syn, "_15syn.c"),
-          (CodegenC.simulationFile_dae, "_16dae.c"),
-          (CodegenC.simulationFile_dae_header, "_16dae.h"),
-          (CodegenC.simulationFile_spd, "_18spd.c"),
-          (CodegenC.simulationHeaderFile, "_model.h")
-        } loop
-          (func,str) := f;
-          codegenFuncs := (function runTplWriteFile(func=function func(a_simCode=simCode), file=simCode.fileNamePrefix + str)) :: codegenFuncs;
-          (n,matches) := System.regex(str, "\\(.*\\)[.]c$", 2, false, false);
-          if n==2 then
-            _::str::_ := matches;
-            generatedObjects := AvlSetString.add(generatedObjects, simCode.fileNamePrefix + str + ".o\n");
-          end if;
-        end for;
-        for str in {"_11mix.o\n","_functions.o\n","_info.json\n","_init.xml\n"} loop
+        if not cranelift then
+          codegenFuncs := (function runTpl(func=function CodegenC.translateModel(in_a_simCode=simCode))) :: codegenFuncs;
+          for f in {
+            // external objects
+            (CodegenC.simulationFile_exo, "_01exo.c"),
+            // non-linear systems
+            (CodegenC.simulationFile_nls, "_02nls.c"),
+            (CodegenC.simulationFile_lsy, "_03lsy.c"),
+            (CodegenC.simulationFile_set, "_04set.c"),
+            (CodegenC.simulationFile_evt, "_05evt.c"),
+            (CodegenC.simulationFile_inz, "_06inz.c"),
+            (CodegenC.simulationFile_dly, "_07dly.c"),
+            (CodegenC.simulationFile_bnd, "_08bnd.c"),
+            (CodegenC.simulationFile_alg, "_09alg.c"),
+            (CodegenC.simulationFile_asr, "_10asr.c"),
+            (CodegenC.simulationFile_jac, "_12jac.c"),
+            (CodegenC.simulationFile_jac_header, "_12jac.h"),
+            (CodegenC.simulationFile_opt, "_13opt.c"),
+            (CodegenC.simulationFile_opt_header, "_13opt.h"),
+            (CodegenC.simulationFile_lnz, "_14lnz.c"),
+            (CodegenC.simulationFile_syn, "_15syn.c"),
+            (CodegenC.simulationFile_dae, "_16dae.c"),
+            (CodegenC.simulationFile_dae_header, "_16dae.h"),
+            (CodegenC.simulationFile_spd, "_18spd.c"),
+            (CodegenC.simulationHeaderFile, "_model.h")
+          } loop
+            (func,str) := f;
+            codegenFuncs := (function runTplWriteFile(func=function func(a_simCode=simCode), file=simCode.fileNamePrefix + str)) :: codegenFuncs;
+            (n,matches) := System.regex(str, "\\(.*\\)[.]c$", 2, false, false);
+            if n==2 then
+              _::str::_ := matches;
+              generatedObjects := AvlSetString.add(generatedObjects, simCode.fileNamePrefix + str + ".o\n");
+            end if;
+          end for;
+          for str in {"_11mix.o\n","_functions.o\n"} loop
+            generatedObjects := AvlSetString.add(generatedObjects, simCode.fileNamePrefix + str);
+          end for;
+          codegenFuncs := (function runTpl(func=function CodegenC.simulationFile_mixAndHeader(a_simCode=simCode, a_modelNamePrefix=simCode.fileNamePrefix))) :: codegenFuncs;
+          codegenFuncs := (function runTplWriteFile(func=function CodegenC.simulationFile(in_a_simCode=simCode, in_a_guid=guid, in_a_isModelExchangeFMU=""), file=simCode.fileNamePrefix + ".c")) :: codegenFuncs;
+          codegenFuncs := (function runTplWriteFile(func=function CodegenC.simulationFunctionsFile(a_filePrefix=simCode.fileNamePrefix, a_functions=simCode.modelInfo.functions, a_genericCalls=simCode.generic_loop_calls), file=simCode.fileNamePrefix + "_functions.c")) :: codegenFuncs;
+        end if;
+        for str in {"_info.json\n","_init.bin\n"} loop
           generatedObjects := AvlSetString.add(generatedObjects, simCode.fileNamePrefix + str);
         end for;
-        codegenFuncs := (function runTpl(func=function CodegenC.simulationFile_mixAndHeader(a_simCode=simCode, a_modelNamePrefix=simCode.fileNamePrefix))) :: codegenFuncs;
-        codegenFuncs := (function runTplWriteFile(func=function CodegenC.simulationFile(in_a_simCode=simCode, in_a_guid=guid, in_a_isModelExchangeFMU=""), file=simCode.fileNamePrefix + ".c")) :: codegenFuncs;
-        codegenFuncs := (function runTplWriteFile(func=function CodegenC.simulationFunctionsFile(a_filePrefix=simCode.fileNamePrefix, a_functions=simCode.modelInfo.functions, a_genericCalls=simCode.generic_loop_calls), file=simCode.fileNamePrefix + "_functions.c")) :: codegenFuncs;
 
-        codegenFuncs := (function runToStr(func=function SerializeSparsityPattern.serialize(code=simCode))) :: codegenFuncs;
         codegenFuncs := (function runToStr(func=function SerializeModelInfo.serialize(code=infoSimCode, withOperations=Flags.isSet(Flags.INFO_XML_OPERATIONS)))) :: codegenFuncs;
 
         if Flags.getConfigBool(Flags.PARMODAUTO) then
@@ -739,7 +707,7 @@ algorithm
           end if;
         end for;
         // write the makefile last!
-        Tpl.closeFile(Tpl.tplCallWithFailError3(CodegenC.simulationMakefile,Config.simulationCodeTarget(),simCode,strs,txt=Tpl.redirectToFile(Tpl.emptyTxt, simCode.fileNamePrefix+".makefile")));
+        Tpl.closeFile(Tpl.tplCallWithFailError3(function CodegenC.simulationMakefile(in_a_nativeObjects=objects),Config.simulationCodeTarget(),simCode,strs,txt=Tpl.redirectToFile(Tpl.emptyTxt, simCode.fileNamePrefix+".makefile")));
       then ();
 
     case "ExperimentalEmbeddedC"
@@ -795,23 +763,16 @@ algorithm
                         file = esp32Dir + "/README.md");
       then ();
 
-    case "XML" algorithm
-      Tpl.tplNoret(CodegenXML.translateModel, simCode);
-    then ();
-
     case "wasm-jit" algorithm
+      // CodegenWasmJit.translateModel reads it for -listVariables.
+      _ := SerializeInitBin.writeReturnBool(simCode, System.getUUIDStr());
       // translateModel records the lowering error and fails, so the message
       // surfaces (getErrorString / OMEdit) instead of a later "no prepared model".
       CodegenWasmJit.translateModel(simCode);
       writeExternalFunctionsFile(simCode);
-      // The wasm module carries its own metadata; *_init.xml is only read by
-      // OMEdit's variable browser and *_info.json only by its transformational
-      // debugger, so the latter is written only when debugging is asked for
-      // (OMEdit passes -d=infoXmlOperations when Generate Operations is on).
-      if Flags.isSet(Flags.OMEDIT) then
-        guid := System.getUUIDStr();
-        SerializeInitXML.simulationInitFile(simCode, guid);
-      end if;
+      // The wasm module carries its own metadata; *_info.json is only read by
+      // the transformational debugger, so it is written only when debugging is
+      // asked for (OMEdit passes -d=infoXmlOperations when Generate Operations is on).
       if Flags.isSet(Flags.INFO_XML_OPERATIONS) then
         SerializeModelInfo.serialize(infoSimCode, true);
       elseif System.regularFileExists(simCode.fileNamePrefix + "_info.json") then
@@ -823,7 +784,7 @@ algorithm
     case "wasm" algorithm
       // Standalone WASI command module (merged model + runtime); run on the
       // desktop with wasmtime. The module carries its own metadata, so no
-      // _init.xml is needed for a CLI simulate. emitStandalone records the error
+      // _init.bin is needed for a CLI simulate. emitStandalone records the error
       // and fails if lowering fails, instead of emitting a silent empty module.
       CodegenWasmJit.emitStandalone(simCode);
     then ();
@@ -1099,7 +1060,7 @@ algorithm
     ExecStat.execStat("FMU terminalsAndIcons.xml");
   end if;
   // After the icons, so the page references the one terminalsAndIcons/ holds.
-  if not bareExport and writeFMUDocumentation(program, simCode, FMUVersion, fmutmp) then
+  if not bareExport and writeFMUDocumentation(program, simCode, fmutmp) then
     documentationDir := fmutmp + "/documentation/";
     ExecStat.execStat("FMU documentation");
   end if;
@@ -1146,7 +1107,6 @@ algorithm
       String fmutmp;
       String guid;
       list<SimCode.FmiTerminal> terminals;
-      Boolean b;
       Boolean needSundials = false;
       String fileprefix, fileNamePrefixHash;
       String install_include_omc_dir, install_include_omc_c_dir, install_share_buildproject_dir, install_fmu_sources_dir, fmu_tmp_sources_dir;
@@ -1241,37 +1201,15 @@ algorithm
           end for;
         end if;
 
-        // FMI 1.0 has no resources; it compiles the generated _init_fmu.c instead.
-        if FMUVersion <> "1.0" then
-          SerializeFmuInit.write(simCode, resourcesDir + simCode.fileNamePrefix + "_init.bin");
-          SerializeFmuInit.writeParamDeps(simCode.paramDeps, resourcesDir + simCode.fileNamePrefix + "_paramdeps.bin");
-        end if;
-
-        SerializeSparsityPattern.serialize(simCode);
-        for jac in simCode.jacobianMatrices loop
-          if not listEmpty(jac.sparsity) then
-            fileName := simCode.fileNamePrefix + "_Jac" + jac.matrixName + ".bin";
-            if not System.rename(fileName, resourcesDir + fileName) then
-              Error.addInternalError("Failed to move " + simCode.fileNamePrefix + "_Jac" + jac.matrixName + ".bin file", sourceInfo());
-            end if;
-          end if;
-        end for;
+        SerializeInitBin.write(simCode, "", fmu = true, fileName = resourcesDir + simCode.fileNamePrefix + "_init.bin");
+        SerializeFmuInit.writeParamDeps(simCode.paramDeps, resourcesDir + simCode.fileNamePrefix + "_paramdeps.bin");
 
         SerializeModelInfo.serialize(infoSimCode, Flags.isSet(Flags.INFO_XML_OPERATIONS));
-        str := fmutmp + "/sources/" + simCode.fileNamePrefix;
-        if FMUVersion == "1.0" then
-          b := System.covertTextFileToCLiteral(simCode.fileNamePrefix + "_info.json", str + "_info.c", Flags.getConfigString(Flags.TARGET));
-          if not b then
-            Error.addMessage(Error.INTERNAL_ERROR, {"System.covertTextFileToCLiteral failed. Could not write " + str + "_info.c\n"});
-            fail();
-          end if;
-        else
-          // Add _info.json file to resources/ directory if neither --fmiFilter=blackBox nor --fmiFilter=protected are used
-          if Flags.getConfigEnum(Flags.FMI_FILTER) <> Flags.FMI_BLACKBOX and Flags.getConfigEnum(Flags.FMI_FILTER) <> Flags.FMI_PROTECTED then
-            fileName := simCode.fileNamePrefix + "_info.json";
-            if not System.rename(fileName, resourcesDir + fileName) then
-              Error.addInternalError("Failed to move " + simCode.fileNamePrefix + "_info.json file", sourceInfo());
-            end if;
+        // Add _info.json file to resources/ directory if neither --fmiFilter=blackBox nor --fmiFilter=protected are used
+        if Flags.getConfigEnum(Flags.FMI_FILTER) <> Flags.FMI_BLACKBOX and Flags.getConfigEnum(Flags.FMI_FILTER) <> Flags.FMI_PROTECTED then
+          fileName := simCode.fileNamePrefix + "_info.json";
+          if not System.rename(fileName, resourcesDir + fileName) then
+            Error.addInternalError("Failed to move " + simCode.fileNamePrefix + "_info.json file", sourceInfo());
           end if;
         end if;
 
@@ -1338,7 +1276,7 @@ algorithm
         needIda := daeModeFmu and FMI.isFMICSType(FMUType);
         // The C Co-Simulation interface; it has CVODE also with s:euler, so that
         // _flags.json can select CVODE without a rebuild.
-        coSimulation := FMUVersion <> "1.0" and not rustFmi and FMI.isFMICSType(FMUType);
+        coSimulation := not rustFmi and FMI.isFMICSType(FMUType);
 
         // The linear and non-linear solvers of the C runtime use SuiteSparse, SUNDIALS
         // and Lis, as in a simulation.
@@ -1385,13 +1323,7 @@ algorithm
         // This fmu export files of OMC are located in a very unexpected place. Right now they are in SimulationRuntime/fmi/export/openmodelica
         // and then then they are installed to include/omc/c/fmi-export for some reason. The source, install, and source fmu location
         // for these files should be made consistent. For now to avoid modifing things a lot they are left as they are and copied here.
-        if FMUVersion == "1.0" and rustFmi then
-          copyFiles(RuntimeSources.fmi1_rust_headers, source=install_include_omc_c_dir, destination=fmu_tmp_sources_dir);
-          fmi_export_files := {};
-        elseif FMUVersion == "1.0" then
-          copyFiles(RuntimeSources.fmi1Files, source=install_include_omc_c_dir, destination=fmu_tmp_sources_dir);
-          fmi_export_files := RuntimeSources.fmi1Files;
-        elseif FMUVersion == "3.0" then
+        if FMUVersion == "3.0" then
           // FMI 3.0 export. fmu3_model_interface.c is built on top of the FMI 2.0
           // ModelInstance and the generated per-base-type get/set helpers, so the
           // FMI 2.0 header (but not the FMI 2.0 interface .c) is required as well.
@@ -1419,13 +1351,13 @@ algorithm
          * fix issue https://github.com/OpenModelica/OpenModelica/issues/13213
          * copy fmu reference headers directly to FMU sources, to support source code compilation
         */
-        fmi2HeaderFiles := {"fmi/fmi2Functions.h","fmi/fmi2FunctionTypes.h", "fmi/fmi2TypesPlatform.h", "fmi/fmiModelFunctions.h", "fmi/fmiModelTypes.h"};
+        fmi2HeaderFiles := {"fmi/fmi2Functions.h","fmi/fmi2FunctionTypes.h", "fmi/fmi2TypesPlatform.h"};
         copyFiles(fmi2HeaderFiles, source=install_include_omc_c_dir, destination=fmu_tmp_sources_dir);
 
         // FMI 3.0 Terminals, also in FMI 2.0.4: create the terminalsAndIcons/
         // directory (the CodegenFMU3 template writes terminalsAndIcons.xml into it)
         // when the model has connector-derived terminals.
-        if FMUVersion <> "1.0" and not listEmpty(SimCodeCodegenUtil.getFMI3Terminals(simCode, FMUVersion == "2.0")) then
+        if not listEmpty(SimCodeCodegenUtil.getFMI3Terminals(simCode, FMUVersion == "2.0")) then
           Util.createDirectoryTree(fmutmp + "/terminalsAndIcons/");
         end if;
 
@@ -1453,12 +1385,12 @@ algorithm
         modelica_standard_table_sources := RuntimeSources.modelica_external_c_sources;
         zlib_sources := list(f for f guard StringUtil.endsWith(f, ".c") in RuntimeSources.modelica_external_c_zlib_files);
 
-        System.writeFile(fmutmp+"/sources/isfmi" + (if FMUVersion=="1.0" then "1" elseif FMUVersion=="3.0" then "3" else "2"), "");
+        System.writeFile(fmutmp+"/sources/isfmi" + (if FMUVersion=="3.0" then "3" else "2"), "");
         if withFMI2 then
           System.writeFile(fmutmp+"/sources/isfmi2", "");
         end if;
 
-        model_gen_files := list(simCode.fileNamePrefix + f for f guard FMUVersion == "1.0" or f <> "_init_fmu.c" in RuntimeSources.defaultFileSuffixes);
+        model_gen_files := list(simCode.fileNamePrefix + f for f in RuntimeSources.defaultFileSuffixes);
 
         // I need to see some tests failing or something not working to make sense of what to add here
         shared_source_files := List.flatten({fmi_export_files,
@@ -1489,12 +1421,8 @@ algorithm
         // FMI 3.0 graphical user annotations (issue #15686 task 9), also in FMI
         // 2.0.4: the template above wrote terminalsAndIcons.xml, this adds the
         // icons beside it. Before the documentation, which shows the icon it produced.
-        if FMUVersion == "1.0" then
-          CevalScriptBackend.generateFMI1ModelIcon(simCode.modelInfo.name, fmutmp);
-        else
-          CevalScriptBackend.generateFMI3GraphicalRepresentation(simCode.modelInfo.name, fmutmp, simCode.fileNamePrefix, modelPng = FMUVersion == "2.0");
-        end if;
-        if writeFMUDocumentation(program, simCode, FMUVersion, fmutmp) then
+        CevalScriptBackend.generateFMI3GraphicalRepresentation(simCode.modelInfo.name, fmutmp, simCode.fileNamePrefix, modelPng = FMUVersion == "2.0");
+        if writeFMUDocumentation(program, simCode, fmutmp) then
           ExecStat.execStat("FMU documentation");
         end if;
         if withFMI2 and not (System.rename(fmutmp + "/modelDescription.xml", fmutmp + "/modelDescription.fmi3.xml")
@@ -1590,10 +1518,8 @@ algorithm
         // interface source includes a version-specific placeholder header
         // ("fmu2_dummy_model_defines.h" / "fmu3_dummy_model_defines.h") that is
         // replaced here with the generated model-specific "<model>_FMU.h".
-        // Only for FMI 2.0+. FMI 1.0 includes fmu1_model_interface.c.inc directly into
-        // the generated <model>_FMU.c (which already has the model defines), so there is
-        // no standalone fmu2_model_interface.c to patch. See issue #15838.
-        if FMUVersion <> "1.0" and not rustFmi then
+        // See issue #15838.
+        if not rustFmi then
           fmu_dummy_include_defines := (if FMUVersion == "2.0" then "fmu2" else "fmu3") + "_dummy_model_defines.h";
           for fmuModelInterfaceFile in (
               if FMUVersion == "3.0"
@@ -1662,11 +1588,10 @@ protected function writeFMUDocumentation
                                  revisions=\"<html> </html>\",
                                  __OpenModelica_infoHeader = \"<html> </html>\"))
   plus the modelica:// images it references, so the page needs nothing outside the
-  FMU. FMI 2.0 and 3.0 pages also show the icon rendered to terminalsAndIcons/.
+  FMU. The page also shows the icon rendered to terminalsAndIcons/.
   False when the model carries no such annotation and nothing was written."
   input Absyn.Program program;
   input SimCode.SimCode simCode;
-  input String FMUVersion;
   input String fmutmp;
   output Boolean written = false;
 protected
@@ -1700,7 +1625,7 @@ algorithm
   docDir := fmutmp + "/documentation/";
   Util.createDirectoryTree(docDir);
   page := copyFMUDocumentationResources(program, page, docDir);
-  System.writeFile(docDir + (if FMUVersion == "1.0" then "_main.html" else "index.html"), page);
+  System.writeFile(docDir + "index.html", page);
   written := true;
 end writeFMUDocumentation;
 
@@ -1769,21 +1694,11 @@ algorithm
   end for;
 end copyFMUDocumentationResources;
 
-protected function callTargetTemplatesXML
-"Generate target code by passing the SimCode data structure to templates."
-  input SimCode.SimCode simCode;
-  input String target;
-algorithm
-  Tpl.tplNoret(CodegenXML.translateModel, simCode);
-end callTargetTemplatesXML;
-
 public function translateModel "
-  Entry point to translate a Modelica model for simulation / FMU / XML.
+  Entry point to translate a Modelica model for simulation / FMU.
   Called from other places in the compiler."
   output Boolean success;
   input TranslateModelKind kind;
-  input output FCore.Cache cache;
-  input FCore.Graph inEnv;
   input Absyn.Path className "path for the model";
   input String inFileNamePrefix;
   input Boolean runBackend "if true, run the backend as well. This will run SimCode and Codegen as well.";
@@ -1795,10 +1710,8 @@ public function translateModel "
   output String outFileDir;
   output list<tuple<String, Values.Value>> resultValues;
 protected
-  FCore.Cache inCache = cache;
   Real timeFrontend=0.0;
   DAE.DAElist dae;
-  FCore.Graph env;
   Option<DAE.DAElist> odae;
   AvlTreePathFunction.Tree funcs;
   list<Option<Integer>> allRoots;
@@ -1808,7 +1721,6 @@ protected
   Boolean dumpValidFlatModelicaNF;
   String flatString = "", NFFlatString = "";
   Boolean restart;
-  list<String> structuralParameters;
 
 algorithm
   // BUILD_MODEL starts only once the translation is through, so clear it too:
@@ -1873,14 +1785,13 @@ algorithm
         // calculate stuff that we need to create SimCode data structure
         System.realtimeTick(ClockIndexes.RT_CLOCK_FRONTEND);
         ExecStat.execStatReset();
-        (cache, env, odae, NFFlatString) := CevalScriptBackend.runFrontEnd(inCache, inEnv, className, false, dumpValidFlatModelicaNF);
+        (funcs, odae, NFFlatString) := CevalScriptBackend.runFrontEnd(className, false, dumpValidFlatModelicaNF);
         ExecStat.execStat("FrontEnd");
         SOME(dae) := odae;
 
         if dumpValidFlatModelicaNF then
           flatString := NFFlatString;
         elseif not runSilent then
-          funcs := FCore.getFunctionTree(cache);
           flatString := DAEDump.dumpStr(dae, funcs);
         end if;
 
@@ -1895,18 +1806,18 @@ algorithm
           end for;
           serializeNotify(allRoots, "All local+global roots (1:300)");
           serializeNotify(dae, "FrontEnd DAE");
-          serializeNotify((env,inEnv,cache,inCache), "FCore.Graph + Cache + Old graph + Old cache");
-          serializeNotify((SymbolTable.get(),dae,env,inEnv,cache,inCache), "Symbol Table, DAE, Graph, OldGraph, Cache, OldCache");
+          serializeNotify(funcs, "Function tree");
+          serializeNotify((SymbolTable.get(),dae,funcs), "Symbol Table, DAE, Function tree");
           ExecStat.execStat("Serialize FrontEnd");
         end if;
 
         timeFrontend := System.realtimeTock(ClockIndexes.RT_CLOCK_FRONTEND);
         if runBackend then
           if useDAEMode then
-            (cache, outLibs, outFileDir, resultValues) := translateModelCallBackendOBDAEMode(cache, env, dae, className, inFileNamePrefix, inSimSettingsOpt, args, kind);
+            (outLibs, outFileDir, resultValues) := translateModelCallBackendOBDAEMode(funcs, dae, className, inFileNamePrefix, inSimSettingsOpt, args, kind);
             restart := false;
           else
-            (cache, outLibs, outFileDir, resultValues, restart) := translateModelCallBackendOB(kind, cache, env, dae, className, inFileNamePrefix, inSimSettingsOpt, args);
+            (outLibs, outFileDir, resultValues, restart) := translateModelCallBackendOB(kind, funcs, dae, className, inFileNamePrefix, inSimSettingsOpt, args);
           end if;
         else
           restart := false;
@@ -1923,15 +1834,15 @@ algorithm
       fail();
     end try;
     ErrorExt.delCheckpoint(getInstanceName());
-
-    structuralParameters := getGlobalRoot(Global.structuralParameters);
-    if not listEmpty(structuralParameters) then
-      Error.addMessage(Error.EVALUATED_ZERO_COEFFICIENT, {stringDelimitList(listReverse(structuralParameters), ", ")});
-      setGlobalRoot(Global.structuralParameters, {});
-    end if;
+    setGlobalRoot(Global.structuralParameters, {});
   end if;
 
   resultValues := List.appendElt(("timeFrontend", Values.REAL(timeFrontend)), resultValues);
+  if Config.simCodeCranelift() then
+    // The compile of the native code after the templates is compile time.
+    System.realtimeTick(ClockIndexes.RT_CLOCK_BUILD_MODEL);
+    CodegenWasmJit.nativeCompileDeferred();
+  end if;
   FlagsUtil.setConfigBool(Flags.BUILDING_MODEL, false);
 
   if not stringEmpty(flatString) and runSilent then
@@ -1975,8 +1886,6 @@ protected
   UnorderedMap<Absyn.Path, NFFunction.Function> func_map;
   DAE.DAElist dae;
   AvlTreePathFunction.Tree dae_funcs;
-  FCore.Graph env;
-  FCore.Cache cache;
   String file_name_prefix;
 algorithm
   file_name_prefix := if fileNamePrefix == "<default>" then AbsynUtil.pathString(className) else fileNamePrefix;
@@ -1996,14 +1905,11 @@ algorithm
   else
     dae := NFConvertDAE.convertModel(flatModel);
     dae_funcs := NFConvertDAE.convertFunctionTree(functions);
-    env := FGraph.new("graph", FCore.dummyTopModel);
-    cache := FCore.emptyCache();
-    FCore.setCachedFunctionTree(cache, dae_funcs);
 
     if useDAEMode then
-      (cache, outLibs, outFileDir, resultValues) := translateModelCallBackendOBDAEMode(cache, env, dae, className, file_name_prefix, simSettings, Absyn.emptyFunctionArgs);
+      (outLibs, outFileDir, resultValues) := translateModelCallBackendOBDAEMode(dae_funcs, dae, className, file_name_prefix, simSettings, Absyn.emptyFunctionArgs);
     else
-      (cache, outLibs, outFileDir, resultValues) := translateModelCallBackendOB(TranslateModelKind.NORMAL(), cache, env, dae, className, file_name_prefix, simSettings, Absyn.emptyFunctionArgs);
+      (outLibs, outFileDir, resultValues) := translateModelCallBackendOB(TranslateModelKind.NORMAL(), dae_funcs, dae, className, file_name_prefix, simSettings, Absyn.emptyFunctionArgs);
     end if;
   end if;
 end translateModelCallBackend;
@@ -2024,8 +1930,7 @@ end simSettingsSimflags;
 
 protected function translateModelCallBackendOB
   input TranslateModelKind kind;
-  input output FCore.Cache cache;
-  input FCore.Graph inEnv;
+  input AvlTreePathFunction.Tree functions;
   input DAE.DAElist inDae;
   input Absyn.Path className "path for the model";
   input String inFileNamePrefix;
@@ -2036,50 +1941,27 @@ protected function translateModelCallBackendOB
   output list<tuple<String, Values.Value>> resultValues;
   output Boolean restart = false "the backend added parameters that the frontend must evaluate";
 protected
-  Boolean generateFunctions = false;
   Real timeSimCode=0.0, timeTemplates=0.0, timeBackend=0.0;
   Integer numStructuralParameters = listLength(getGlobalRoot(Global.structuralParameters));
 algorithm
   FlagsUtil.setConfigBool(Flags.BUILDING_MODEL, true);
-  (outLibs, outFileDir) := match inEnv
+  (outLibs, outFileDir) := match ()
     local
       String file_dir, description, fmuType;
       list<String> libs;
-      DAE.DAElist dae;
-      FCore.Graph graph;
       BackendDAE.BackendDAE dlow, initDAE;
       Option<BackendDAE.BackendDAE> initDAE_lambda0;
       list<BackendDAE.Equation> removedInitialEquationLst;
       Option<list<String>> strPreOptModules;
       Boolean isFMI2;
       BackendDAE.SymbolicJacobians fmiDer;
-      AvlTreePathFunction.Tree funcs;
+      AvlTreePathFunction.Tree funcs, allFuncs;
 
     // old backend
-    case graph algorithm
+    case () algorithm
       System.realtimeTick(ClockIndexes.RT_CLOCK_BACKEND);
-      dae := DAEUtil.transformationsBeforeBackend(cache, graph, inDae, StateMachineFlatten.stateMachineToDataFlow);
-      ExecStat.execStat("Transformations before backend");
-
-      if Flags.isSet(Flags.SERIALIZED_SIZE) then
-        serializeNotify(dae, "FrontEnd DAE after transformations");
-        serializeNotify((dae,inDae), "FrontEnd DAE before+after transformations");
-        ExecStat.execStat("Serialize DAE (2)");
-      end if;
-      GCExt.free(inDae);
-      // inDae := DAE.emptyDae;
-
-      generateFunctions := FlagsUtil.set(Flags.GEN, false);
-      // We should not need to lookup constants and classes in the backend,
-      // so let's free up the old graph and just make it the initial environment.
-      if not Flags.isSet(Flags.BACKEND_KEEP_ENV_GRAPH) then
-        (cache,graph) := Builtin.initialGraph(cache);
-      end if;
-
-      description := DAEUtil.daeDescription(dae);
-      dlow := BackendDAECreate.lower(dae, cache, graph, BackendDAE.EXTRA_INFO(description, inFileNamePrefix, simSettingsSimflags(inSimSettingsOpt)));
-
-      GCExt.free(dae);
+      description := DAEUtil.daeDescription(inDae);
+      dlow := BackendDAECreate.lower(inDae, functions, BackendDAE.EXTRA_INFO(description, inFileNamePrefix, simSettingsSimflags(inSimSettingsOpt)));
 
       if Flags.isSet(Flags.SERIALIZED_SIZE) then
         serializeNotify(dlow, "BackendDAECreate.lower");
@@ -2094,14 +1976,25 @@ algorithm
       end match;
       // FMI 2.0/3.0: enable postOptModule to create alias variables for output states
       strPreOptModules := if (isFMI2) then SOME("introduceOutputAliases"::BackendDAEUtil.getPreOptModulesString()) else NONE();
-
-      // FMI 2.0/3.0: enable postOptModule "introduceOutputRealDerivatives" to set maxOutputDerivativeOrder = 1
-      if (isFMI2 and fmuType == "cs") then
-        strPreOptModules := SOME("introduceOutputRealDerivatives":: Util.getOption(strPreOptModules));
-      end if;
+      // getSolvedSystem removes the functions that no equation calls
+      allFuncs := BackendDAEUtil.getFunctions(dlow.shared);
 
       //BackendDump.printBackendDAE(dlow);
-      (dlow, initDAE, initDAE_lambda0, removedInitialEquationLst) := BackendDAEUtil.getSolvedSystem(dlow,inFileNamePrefix,strPreOptModules=strPreOptModules);
+      // FMI 2.0/3.0 Co-Simulation: "introduceOutputRealDerivatives" gives
+      // maxOutputDerivativeOrder = 1. Without it if an output has no derivative.
+      if isFMI2 and fmuType == "cs" then
+        ErrorExt.setCheckpoint(getInstanceName());
+        try
+          (dlow, initDAE, initDAE_lambda0, removedInitialEquationLst) := BackendDAEPipeline.getSolvedSystem(BackendDAEUtil.copyBackendDAE(dlow), inFileNamePrefix,
+            strPreOptModules = SOME("introduceOutputRealDerivatives" :: Util.getOption(strPreOptModules)));
+          ErrorExt.delCheckpoint(getInstanceName());
+        else
+          ErrorExt.rollBack(getInstanceName());
+          (dlow, initDAE, initDAE_lambda0, removedInitialEquationLst) := BackendDAEPipeline.getSolvedSystem(dlow,inFileNamePrefix,strPreOptModules=strPreOptModules);
+        end try;
+      else
+        (dlow, initDAE, initDAE_lambda0, removedInitialEquationLst) := BackendDAEPipeline.getSolvedSystem(dlow,inFileNamePrefix,strPreOptModules=strPreOptModules);
+      end if;
       restart := listLength(getGlobalRoot(Global.structuralParameters)) > numStructuralParameters;
 
       // generate derivatives
@@ -2109,7 +2002,7 @@ algorithm
         // activate symolic jacobains for fmi 2.0
         // to provide dependence information and partial derivatives
         System.realtimeTick(ClockIndexes.RT_CLOCK_FMU_BACKEND);
-        (fmiDer, funcs) := SymbolicJacobian.createFMIModelDerivatives(dlow);
+        (fmiDer, funcs) := SymbolicJacobian.createFMIModelDerivatives(dlow, allFuncs);
         dlow := BackendDAEUtil.setFunctionTree(dlow, funcs);
         System.realtimeAccumulate(ClockIndexes.RT_CLOCK_FMU_BACKEND);
       else
@@ -2135,10 +2028,6 @@ algorithm
           algorithm
             (libs,file_dir,timeSimCode,timeTemplates) := generateModelCodeFMU(dlow, initDAE, initDAE_lambda0, fmiDer, removedInitialEquationLst, SymbolTable.getAbsyn(), className, FMI.getFMIVersionString(), kind.kind, inFileNamePrefix, kind.targetName, inSimSettingsOpt, kind.translateOnly);
           then (libs, file_dir, timeSimCode, timeTemplates);
-        case TranslateModelKind.XML()
-          algorithm
-            (libs, file_dir, timeSimCode, timeTemplates) := generateModelCodeXML(dlow, initDAE, initDAE_lambda0, removedInitialEquationLst, SymbolTable.getAbsyn(), className, inFileNamePrefix, inSimSettingsOpt);
-          then (libs, file_dir, timeSimCode, timeTemplates);
         else
           algorithm
             Error.addInternalError("Unknown translateModel kind: " + anyString(kind), sourceInfo());
@@ -2148,10 +2037,6 @@ algorithm
 
   end match;
 
-  if generateFunctions then
-    FlagsUtil.set(Flags.GEN, true);
-  end if;
-
   resultValues := {("timeTemplates", Values.REAL(timeTemplates)),
                   ("timeSimCode", Values.REAL(timeSimCode)),
                   ("timeBackend", Values.REAL(timeBackend))};
@@ -2160,8 +2045,7 @@ end translateModelCallBackendOB;
 public function translateModelCallBackendOBDAEMode
 " Entry point to translate a Modelica model for simulation in DAE mode
   Called from CevalScriptBackend"
-  input output FCore.Cache cache;
-  input FCore.Graph inEnv;
+  input AvlTreePathFunction.Tree functions;
   input DAE.DAElist inDae;
   input Absyn.Path className "path for the model";
   input String inFileNamePrefix;
@@ -2172,44 +2056,23 @@ public function translateModelCallBackendOBDAEMode
   output String outFileDir;
   output list<tuple<String, Values.Value>> resultValues;
 protected
-  Boolean generateFunctions = false;
   Real timeSimCode=0.0, timeTemplates=0.0, timeBackend=0.0;
 algorithm
   (outLibs, outFileDir) :=
-  matchcontinue inEnv
+  matchcontinue ()
     local
       String file_dir, resstr, description;
       list<String> libs;
-      DAE.DAElist dae;
-      FCore.Graph graph;
       BackendDAE.BackendDAE dlow, initDAE;
       Option<BackendDAE.BackendDAE> initDAE_lambda0_option;
       list<BackendDAE.Equation> removedInitialEquationLst;
       Option<list<String>> strPreOptModules;
       Boolean isFMI;
 
-    case graph algorithm
+    case () algorithm
       System.realtimeTick(ClockIndexes.RT_CLOCK_BACKEND);
-      dae := DAEUtil.transformationsBeforeBackend(cache, graph, inDae, StateMachineFlatten.stateMachineToDataFlow);
-      ExecStat.execStat("Transformations before backend");
-
-      if Flags.isSet(Flags.SERIALIZED_SIZE) then
-        serializeNotify(dae, "dae2");
-        ExecStat.execStat("Serialize DAE (2)");
-      end if;
-      GCExt.free(inDae);
-
-      generateFunctions := FlagsUtil.set(Flags.GEN, false);
-      // We should not need to lookup constants and classes in the backend,
-      // so let's free up the old graph and just make it the initial environment.
-      if not Flags.isSet(Flags.BACKEND_KEEP_ENV_GRAPH) then
-        (cache,graph) := Builtin.initialGraph(cache);
-      end if;
-
-      description := DAEUtil.daeDescription(dae);
-      dlow := BackendDAECreate.lower(dae, cache, graph, BackendDAE.EXTRA_INFO(description,inFileNamePrefix,simSettingsSimflags(inSimSettingsOpt)));
-
-      GCExt.free(dae);
+      description := DAEUtil.daeDescription(inDae);
+      dlow := BackendDAECreate.lower(inDae, functions, BackendDAE.EXTRA_INFO(description,inFileNamePrefix,simSettingsSimflags(inSimSettingsOpt)));
 
       if Flags.isSet(Flags.SERIALIZED_SIZE) then
         serializeNotify(dlow, "dlow");
@@ -2252,10 +2115,6 @@ algorithm
 
   end matchcontinue;
 
-  if generateFunctions then
-    FlagsUtil.set(Flags.GEN, true);
-  end if;
-
   resultValues := {("timeTemplates", Values.REAL(timeTemplates)),
                   ("timeSimCode", Values.REAL(timeSimCode)),
                   ("timeBackend", Values.REAL(timeBackend))};
@@ -2276,10 +2135,10 @@ protected function translateModelCallBackendNB
 protected
   Real timeSimCode=0.0, timeTemplates=0.0, timeBackend=0.0;
   NBackendDAE bdae;
-  Boolean nf_api;
+  Option<Boolean> api_mode;
 algorithm
   FlagsUtil.setConfigBool(Flags.BUILDING_MODEL, true);
-  nf_api := FlagsUtil.set(Flags.NF_API, false);
+  api_mode := NFInstContext.setApiMode(false);
 
   System.realtimeTick(ClockIndexes.RT_CLOCK_BACKEND);
   bdae := NBackendDAE.lower(inFlatModel, funcMap, inFileNamePrefix, simSettingsSimflags(inSimSettingsOpt), SymbolTable.getAbsyn());
@@ -2289,7 +2148,7 @@ algorithm
   bdae := NBackendDAE.main(bdae);
   timeBackend := System.realtimeTock(ClockIndexes.RT_CLOCK_BACKEND);
   ExecStat.execStat("backend");
-  FlagsUtil.set(Flags.NF_API, nf_api);
+  NFInstContext.restoreApiMode(api_mode);
 
   (outLibs, outFileDir, timeSimCode, timeTemplates, oldFunctionTree) := generateModelCodeNewBackend(bdae, inClassName, inFileNamePrefix, inSimSettingsOpt, kind);
 
@@ -2604,7 +2463,8 @@ algorithm
       System.realtimeTick(ClockIndexes.RT_CLOCK_FMU_SIMCODE);
       if FMI.isFMIVersion20(FMUVersion) or FMI.isFMIVersion30(FMUVersion) then
         (_, modelStructure, modelInfo, _, uniqueEqIndex, _) :=
-          SimCodeUtil.createFMIModelStructure({}, modelInfo, uniqueEqIndex, inInitDAE, inBackendDAE);
+          SimCodeUtil.createFMIModelStructure({}, modelInfo, uniqueEqIndex, inInitDAE, inBackendDAE,
+            SymbolicJacobian.createFMIModelDerivativesForInitialization);
       end if;
       fmiSimulationFlags := SimCodeUtil.createFMISimulationFlags();
       System.realtimeAccumulate(ClockIndexes.RT_CLOCK_FMU_SIMCODE);
@@ -2653,7 +2513,7 @@ algorithm
       stateSets                   = {},
       constraints                 = {},
       classAttributes             = {},
-      zeroCrossings               = FindZeroCrossings.setOperatorZeroCrossingIndices(ZeroCrossings.updateIndices(zeroCrossings)),
+      zeroCrossings               = BackendDAEUtil.setOperatorZeroCrossingIndices(ZeroCrossings.updateIndices(zeroCrossings)),
       relations                   = ZeroCrossings.updateIndices(relations),
       timeEvents                  = timeEvents,
       discreteModelVars           = discreteModelVars,
@@ -2858,41 +2718,6 @@ algorithm
     + "[workspace]\n"
     + "exclude = [\n" + excludes + "\n]\n");
 end writeFmuRustWorkspace;
-
-protected function objectFilesOf
-  "The object files a list of runtime sources compiles to, for the makefile of a
-   source FMU.
-
-   Only .c becomes an object, that being what the generated makefile has a rule for.
-   The lists also carry files that are shipped but never compiled - headers and the
-   .inc the FMI 1.0 and 2.0 interfaces include - and those are simply left out.
-
-   A C++ source is left out too, but reported, because it is one that would have to
-   be built and cannot be: the makefile has no rule for it, and the .c to .o
-   replacement this used to do turned jacobian_colpack.cpp into
-   jacobian_colpack.opp, an object nothing can build. That went unnoticed because it
-   only breaks when somebody builds the FMU from its sources with the makefile."
-  input list<String> sourceFiles;
-  output list<String> objectFiles = {};
-protected
-  String ext;
-algorithm
-  for f in sourceFiles loop
-    ext := "";
-    for part in System.strtok(f, ".") loop
-      ext := part; // the last one is the extension
-    end for;
-
-    if ext == "c" then
-      // drop the extension character and put the object one in its place
-      objectFiles := substring(f, 1, stringLength(f) - 1) + "o" :: objectFiles;
-    elseif ext == "cpp" or ext == "cc" or ext == "cxx" or ext == "c++" then
-      Error.addCompilerWarning("Leaving " + f + " out of the object files of the FMU makefile: "
-        + "the makefile has no rule for '." + ext + "'.");
-    end if;
-  end for;
-  objectFiles := listReverse(objectFiles);
-end objectFilesOf;
 
 annotation(__OpenModelica_Interface="backend_main");
 end SimCodeMain;

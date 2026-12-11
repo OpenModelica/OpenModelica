@@ -49,27 +49,27 @@ public function initialize
   input Integer port;
   output Option<Integer> zmqSocket;
 
-  external "C" zmqSocket = ZeroMQ_initialize(fileSuffix, listenToAll, port) annotation(Library = "omcruntime");
+  external "C" zmqSocket = ZeroMQ_initialize(fileSuffix, listenToAll, port);
 end initialize;
 
 public function handleRequest
   input Option<Integer> zmqSocket;
   output String request;
 
-  external "C" request = ZeroMQ_handleRequest(zmqSocket) annotation(Library = "omcruntime");
+  external "C" request = ZeroMQ_handleRequest(zmqSocket);
 end handleRequest;
 
 public function sendReply
   input Option<Integer> zmqSocket;
   input String reply;
 
-  external "C" ZeroMQ_sendReply(zmqSocket, reply) annotation(Library = "omcruntime");
+  external "C" ZeroMQ_sendReply(zmqSocket, reply);
 end sendReply;
 
 public function close
   input Option<Integer> zmqSocket;
 
-  external "C" ZeroMQ_close(zmqSocket) annotation(Library = "omcruntime");
+  external "C" ZeroMQ_close(zmqSocket);
 end close;
 
 annotation(__OpenModelica_Interface="util");

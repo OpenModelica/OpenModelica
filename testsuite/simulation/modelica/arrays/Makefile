@@ -38,6 +38,8 @@ crefIndex.mos \
 DimConvert.mos \
 ConstantSubscriptOutOfRange.mos \
 DynamicSubscriptAliasArray.mos \
+ElementWiseSizeCheck.mos \
+FillLet.mos \
 FunctionArraySlices.mos \
 gc.mos \
 gc2980.mos \
@@ -57,6 +59,8 @@ ticket5114.mos \
 VariableRangeSubscript.mos \
 VectorizedCallArrayLhs.mos \
 VectorizeOneReturnValue.mos \
+VectorizedSizeCheck.mos \
+VectorizedLet.mos \
 Xpowers1.mos \
 Xpowers2.mos \
 Xpowers3.mos \

@@ -68,11 +68,23 @@ public:
     long index;
     std::set<std::string> lhs;
     std::set<std::string> rhs;
+    /*! The records and arrays the variables in lhs and rhs are a part of. */
+    std::set<std::string> lhs_wholes;
+    std::set<std::string> rhs_wholes;
     std::string type;
 
+    void update_wholes();
     bool depends_on(const TaskNode&) const;
 
     void execute();
+
+    /*! Runs the tasks of a cluster on the calling thread, with the threadData
+        of that thread. An error in a task ends the cluster and is given to the
+        thread that evaluates by end_evaluation. */
+    static void execute_tasks(Equation* tasks, size_t count);
+    /*! To be called by the evaluating thread around a parallel evaluation. */
+    static void begin_evaluation(DATA* data, threadData_t* threadData);
+    static void end_evaluation(threadData_t* threadData);
 
     friend class OMModel;
 

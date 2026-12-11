@@ -106,7 +106,6 @@ public
 protected
   import Array;
   import DoubleEnded;
-  import GCExt;
   import MetaModelica.Dangerous.{listReverseInPlace, arrayGetNoBoundsChecking, arrayUpdateNoBoundsChecking, arrayCreateNoInit};
   import MetaModelica.Dangerous;
 
@@ -193,21 +192,6 @@ algorithm
   if inStep == 0 then fail(); end if;
   outRange := list(i for i in inStart:inStep:inStop);
 end intRange3;
-
-public function fromOption<T>
-  "Returns an empty list for NONE() and a list containing the element for
-   SOME(element)."
-  input Option<T> inElement;
-  output list<T> outList;
-algorithm
-  outList := match inElement
-    local
-      T e;
-
-    case SOME(e) then {e};
-    else {};
-  end match;
-end fromOption;
 
 public function isEqual<T>
   "Checks if two lists are equal. If inEqualLength is true the lists are assumed
@@ -347,44 +331,6 @@ algorithm
   end for;
 end compare;
 
-public function isPrefixOnTrue<T1, T2>
-  "Checks if the first list is a prefix of the second list, i.e. that all
-   elements in the first list is equal to the corresponding elements in the
-   second list."
-  input list<T1> inList1;
-  input list<T2> inList2;
-  input CompFunc inCompFunc;
-  output Boolean outIsPrefix;
-
-  partial function CompFunc
-    input T1 inElement1;
-    input T2 inElement2;
-    output Boolean outIsEqual;
-  end CompFunc;
-protected
-  list<T1> rest1 = inList1;
-  list<T2> rest2 = inList2;
-  T1 e1;
-  T2 e2;
-algorithm
-  while not listEmpty(rest1) loop
-    if listEmpty(rest2) then
-      outIsPrefix := false;
-      return;
-    end if;
-
-    e1 :: rest1 := rest1;
-    e2 :: rest2 := rest2;
-
-    if not inCompFunc(e1, e2) then
-      outIsPrefix := false;
-      return;
-    end if;
-  end while;
-
-  outIsPrefix := true;
-end isPrefixOnTrue;
-
 public function consr<T>
   "The same as the builtin cons operator, but with the order of the arguments
   swapped."
@@ -456,36 +402,6 @@ public function appendElt<T>
 algorithm
   outList := listAppend(inList, {inElement});
 end appendElt;
-
-public function appendLastList<T>
-  "Appends a list to the last list in a list of lists."
-  input list<list<T>> inListList;
-  input list<T> inList;
-  output list<list<T>> outListList;
-algorithm
-  outListList := match inListList
-    local
-      list<T> l;
-      list<list<T>> ll;
-      list<list<T>> ol = {};
-
-    case {} then {inList};
-
-    case {l}
-      then {listAppend(l, inList)};
-
-    case l :: ll
-      algorithm
-        while not listEmpty(ll) loop
-          ol := l::ol;
-          l::ll := ll;
-        end while;
-        ol := listAppend(l, inList) :: ol;
-        ol := listReverseInPlace(ol);
-      then ol;
-
-  end match;
-end appendLastList;
 
 public function insert<T>
  "Inserts an element at a position
@@ -608,17 +524,6 @@ algorithm
     outLast := e;
   end for;
 end last;
-
-public function lastListOrEmpty<T>
-  "Returns the last element(list) of a list of lists. Returns empty list
-  if the outer list is empty."
-  input list<list<T>> inListList;
-  output list<T> outLastList = {};
-algorithm
-  for e in inListList loop
-    outLastList := e;
-  end for;
-end lastListOrEmpty;
 
 public function lastN<T>
   "Returns the last N elements of a list."
@@ -811,36 +716,6 @@ algorithm
   outDuplicates := listReverseInPlace(outDuplicates);
 end sortedDuplicates;
 
-public function sortedListAllUnique<T>
-  "The input is a sorted list. The functions checks if all elements are unique."
-  input list<T> lst;
-  input CompareFunc compareFn;
-  output Boolean allUnique = false;
-
-  partial function CompareFunc
-    input T inElement1;
-    input T inElement2;
-    output Boolean outEqual;
-  end CompareFunc;
-protected
-  list<T> rest = lst;
-algorithm
-  while not listEmpty(rest) loop
-    rest := match rest
-      local
-        T e1,e2;
-      case {_} then {};
-      case e1::(rest as e2::_)
-        algorithm
-          if compareFn(e1,e2) then
-            return;
-          end if;
-        then rest;
-    end match;
-  end while;
-  allUnique := true;
-end sortedListAllUnique;
-
 public function sortedUnique<T>
   "Returns a list of unique elements in a sorted list, using the given
    comparison function to check for equality."
@@ -867,64 +742,6 @@ algorithm
 
   outUniqueElements := listReverseInPlace(outUniqueElements);
 end sortedUnique;
-
-public function sortedUniqueAndDuplicates<T>
-  "Returns a list with all duplicate elements removed, as well as a list of the
-   removed elements, using the given comparison function to check for equality."
-  input list<T> inList;
-  input CompareFunc inCompFunc;
-  output list<T> outUniqueElements = {};
-  output list<T> outDuplicateElements = {};
-
-  partial function CompareFunc
-    input T inElement1;
-    input T inElement2;
-    output Boolean outEqual;
-  end CompareFunc;
-protected
-  T e;
-  list<T> rest = inList;
-algorithm
-  while not listEmpty(rest) loop
-    e :: rest := rest;
-
-    if not listEmpty(rest) and inCompFunc(e, listHead(rest)) then
-      outDuplicateElements := e :: outDuplicateElements;
-    else
-      outUniqueElements := e :: outUniqueElements;
-    end if;
-  end while;
-
-  outUniqueElements := listReverseInPlace(outUniqueElements);
-  outDuplicateElements := listReverseInPlace(outDuplicateElements);
-end sortedUniqueAndDuplicates;
-
-public function sortedUniqueOnlyDuplicates<T>
-  "Returns a list with all duplicate elements removed, as well as a list of the
-   removed elements, using the given comparison function to check for equality."
-  input list<T> inList;
-  input CompareFunc inCompFunc;
-  output list<T> outDuplicateElements = {};
-
-  partial function CompareFunc
-    input T inElement1;
-    input T inElement2;
-    output Boolean outEqual;
-  end CompareFunc;
-protected
-  T e;
-  list<T> rest = inList;
-algorithm
-  while not listEmpty(rest) loop
-    e :: rest := rest;
-
-    if not listEmpty(rest) and inCompFunc(e, listHead(rest)) then
-      outDuplicateElements := e :: outDuplicateElements;
-    end if;
-  end while;
-
-  outDuplicateElements := listReverseInPlace(outDuplicateElements);
-end sortedUniqueOnlyDuplicates;
 
 protected function merge<T>
   "Helper function to sort, merges two sorted lists."
@@ -958,76 +775,6 @@ algorithm
              else append_reverse(res, left);
 end merge;
 
-public function mergeSorted<T>
-  "This function merges two sorted lists into one sorted list. It takes a
-  comparison function that defines a strict weak ordering of the elements, i.e.
-  that returns true if the first element should be placed before the second
-  element in the sorted list."
-  input list<T> inList1;
-  input list<T> inList2;
-  input CompFunc inCompFunc;
-  output list<T> outList = {};
-
-  partial function CompFunc
-    input T inElement1;
-    input T inElement2;
-    output Boolean outIsEqual;
-  end CompFunc;
-protected
-  list<T> l1, l2;
-  T e1, e2;
-algorithm
-  l1 := inList1;
-  l2 := inList2;
-
-  // While both lists contain elements.
-  while not listEmpty(l1) and not listEmpty(l2) loop
-    e1 :: _ := l1;
-    e2 :: _ := l2;
-
-    // Move the smallest head from either list to accumulator.
-    if inCompFunc(e1, e2) then
-      outList := e1 :: outList;
-      _ :: l1 := l1;
-    else
-      outList := e2 :: outList;
-      _ :: l2 := l2;
-    end if;
-  end while;
-
-  // Reverse accumulator and append the remaining elements.
-  l1 := if listEmpty(l1) then l2 else l1;
-  outList := append_reverse(outList, l1);
-end mergeSorted;
-
-public function countingSort
- "Provides same functionality as sort, but for integer values between 1
-   and N. The complexity in this case is O(N + n).
-   This will terminate if the list contains an element > N."
-  input list<Integer> inList;
-  input Integer N;
-  output list<Integer> outSorted = {};
-protected
-  array<Integer> a1;
-algorithm
-  if not hasSeveralElements(inList) then
-    outSorted := inList;
-    return;
-  end if;
-
-  a1 := arrayCreate(N, 0);
-  for v in inList loop
-    a1[v] := intAdd(a1[v], 1);
-  end for;
-
-  for v in N:-1:1 loop
-    for c in 1:a1[v] loop
-      outSorted := v :: outSorted;
-    end for;
-  end for;
-  GCExt.free(a1);
-end countingSort;
-
 public function unique<T>
   "Takes a list of elements and returns a list with duplicates removed, so that
    each element in the new list is unique."
@@ -1060,7 +807,6 @@ algorithm
 
     arrayUpdate(arr, i, false);
   end for;
-  GCExt.free(arr);
 end uniqueIntN;
 
 public function uniqueOnTrue<T>
@@ -1575,7 +1321,6 @@ algorithm
         outDifference := i :: outDifference;
       end if;
     end for;
-    GCExt.free(a);
   end if;
 end setDifferenceIntN;
 
@@ -1622,30 +1367,6 @@ algorithm
     outDifference := deleteMemberOnTrue(e, outDifference, valueEq);
   end for;
 end setDifference;
-
-public function unionIntN
-  "Provides same functionality as listUnion, but for integer values between 1
-   and N. The complexity in this case is O(n)"
-  input list<Integer> inList1;
-  input list<Integer> inList2;
-  input Integer inN;
-  output list<Integer> outUnion = {};
-protected
-  array<Integer> a;
-algorithm
-  if inN > 0 then
-    a := arrayCreate(inN, 0);
-    a := addPos(inList1, a, 1);
-    a := addPos(inList2, a, 1);
-
-    for i in inN:-1:1 loop
-      if arrayGet(a, i) > 0 then
-        outUnion := i :: outUnion;
-      end if;
-    end for;
-    GCExt.free(a);
-  end if;
-end unionIntN;
 
 public function unionElt<T>
   "Takes a value and a list of values and inserts the value into the list if it
@@ -1722,21 +1443,6 @@ algorithm
 
   outUnion := listReverseInPlace(outUnion);
 end unionOnTrue;
-
-public function unionAppendListOnTrue<T>
-  input list<T> inList;
-  input list<T> inUnion;
-  input CompFunc inCompFunc;
-  output list<T> outUnion;
-
-  partial function CompFunc
-    input T inElement1;
-    input T inElement2;
-    output Boolean outIsEqual;
-  end CompFunc;
-algorithm
-  outUnion := fold(inList, function unionEltOnTrue(inCompFunc = inCompFunc), inUnion);
-end unionAppendListOnTrue;
 
 public function unionList<T>
   "Takes a list of lists and returns the union of the sublists.
@@ -1977,36 +1683,6 @@ algorithm
   outList := listReverseInPlace(outList);
 end map1Option;
 
-public function map2Option<TI, TO, ArgT1, ArgT2>
-  "The same as map2(map(inList, getOption), inMapFunc), but is more efficient and
-   it strips out NONE() instead of failing on them."
-  input list<Option<TI>> inList;
-  input MapFunc inFunc;
-  input ArgT1 inArg1;
-  input ArgT2 inArg2;
-  output list<TO> outList = {};
-
-  partial function MapFunc
-    input TI inElement;
-    input ArgT1 inArg1;
-    input ArgT2 inArg2;
-    output TO outElement;
-  end MapFunc;
-protected
-  TI ei;
-  TO eo;
-algorithm
-  for oe in inList loop
-    if isSome(oe) then
-      SOME(ei) := oe;
-      eo := inFunc(ei, inArg1, inArg2);
-      outList := eo :: outList;
-    end if;
-  end for;
-
-  outList := listReverseInPlace(outList);
-end map2Option;
-
 public function map_0<T>
   "Takes a list and a function which does not return a value. The function is
    probably a function with side effects, like print."
@@ -2121,26 +1797,6 @@ public function map2<TI, TO, ArgT1, ArgT2>
 algorithm
   outList := list(inFunc(e, inArg1, inArg2) for e in inList);
 end map2;
-
-public function map2Reverse<TI, TO, ArgT1, ArgT2>
-  "Takes a list, a function and two extra arguments, and creates a new list
-   by applying the function to each element of the list. The created list will
-   be reversed compared to the given list."
-  input list<TI> inList;
-  input MapFunc inFunc;
-  input ArgT1 inArg1;
-  input ArgT2 inArg2;
-  output list<TO> outList;
-
-  partial function MapFunc
-    input TI inElement;
-    input ArgT1 inArg1;
-    input ArgT2 inArg2;
-    output TO outElement;
-  end MapFunc;
-algorithm
-  outList := listReverse(inFunc(e, inArg1, inArg2) for e in inList);
-end map2Reverse;
 
 public function map2_0<TI, ArgT1, ArgT2>
   "Takes a list, a function and two extra argument, and applies the functions to
@@ -2518,24 +2174,6 @@ algorithm
   outListList := list(list(inFunc(e, inArg1) for e in lst) for lst in inListList);
 end map1List;
 
-public function map2List<TI, TO, ArgT1, ArgT2>
-  "Similar to mapList but with a mapping function that takes two extra arguments."
-  input list<list<TI>> inListList;
-  input MapFunc inFunc;
-  input ArgT1 inArg1;
-  input ArgT2 inArg2;
-  output list<list<TO>> outListList;
-
-  partial function MapFunc
-    input TI inElement;
-    input ArgT1 inArg1;
-    input ArgT2 inArg2;
-    output TO outElement;
-  end MapFunc;
-algorithm
-  outListList := list(list(inFunc(e, inArg1, inArg2) for e in lst) for lst in inListList);
-end map2List;
-
 public function fold<T, FT>
   "Takes a list and a function operating on list elements having an extra
    argument that is 'updated', thus returned from the function. fold will call
@@ -2644,35 +2282,6 @@ algorithm
   end for;
 end fold2;
 
-public function fold22<T, FT1, FT2, ArgT1, ArgT2>
-  "Takes a list and a function operating on list elements having three extra
-   arguments that is 'updated', thus returned from the function, and three constant
-   arguments that are not updated. fold will call the function for each element in
-   a sequence, updating the start values."
-  input list<T> inList;
-  input FoldFunc inFoldFunc;
-  input ArgT1 inExtraArg1;
-  input ArgT2 inExtraArg2;
-  input FT1 inStartValue1;
-  input FT2 inStartValue2;
-  output FT1 outResult1 = inStartValue1;
-  output FT2 outResult2 = inStartValue2;
-
-  partial function FoldFunc
-    input T inElement;
-    input ArgT1 inConstantArg1;
-    input ArgT2 inConstantArg2;
-    input FT1 inFoldArg1;
-    input FT2 inFoldArg2;
-    output FT1 outFoldArg1;
-    output FT2 outFoldArg2;
-  end FoldFunc;
-algorithm
-  for e in inList loop
-    (outResult1, outResult2) := inFoldFunc(e, inExtraArg1, inExtraArg2, outResult1, outResult2);
-  end for;
-end fold22;
-
 public function foldList<T, FT>
   input list<list<T>> inList;
   input FoldFunc inFoldFunc;
@@ -2691,28 +2300,6 @@ algorithm
     end for;
   end for;
 end foldList;
-
-public function fold2r<T, FT, ArgT1, ArgT2>
-  "Same as fold2, but with reversed order on the fold function arguments."
-  input list<T> inList;
-  input FoldFunc inFoldFunc;
-  input ArgT1 inExtraArg1;
-  input ArgT2 inExtraArg2;
-  input FT inStartValue;
-  output FT outResult = inStartValue;
-
-  partial function FoldFunc
-    input FT inFoldArg;
-    input T inElement;
-    input ArgT1 inArg1;
-    input ArgT2 inArg2;
-    output FT outFoldArg;
-  end FoldFunc;
-algorithm
-  for e in inList loop
-    outResult := inFoldFunc(outResult, e, inExtraArg1, inExtraArg2);
-  end for;
-end fold2r;
 
 public function fold3<T, FT, ArgT1, ArgT2, ArgT3>
   "Takes a list and a function operating on list elements having an extra
@@ -3286,87 +2873,6 @@ algorithm
   outList := list(inMapFunc(e1, e2) threaded for e1 in inList1, e2 in inList2);
 end threadMap;
 
-public function threadMap_2<T1, T2, TO1, TO2>
-  "Like threadMap, but returns two lists instead of one."
-  input list<T1> inList1;
-  input list<T2> inList2;
-  input MapFunc inMapFunc;
-  output list<TO1> outList1 = {};
-  output list<TO2> outList2 = {};
-
-  partial function MapFunc
-    input T1 inElement1;
-    input T2 inElement2;
-    output TO1 outElement1;
-    output TO2 outElement2;
-  end MapFunc;
-protected
-  T2 e2;
-  list<T2> rest_e2 = inList2;
-  TO1 ret1;
-  TO2 ret2;
-algorithm
-  for e1 in inList1 loop
-    e2 :: rest_e2 := rest_e2;
-    (ret1, ret2) := inMapFunc(e1, e2);
-    outList1 := ret1 :: outList1;
-    outList2 := ret2 :: outList2;
-  end for;
-
-  outList1 := listReverseInPlace(outList1);
-  outList2 := listReverseInPlace(outList2);
-end threadMap_2;
-
-public function threadMapList<T1, T2, TO>
-  "Takes two lists of lists and a function and threads (interleaves) and maps
-   the elements of the two lists, creating a new list.
-     Example: threadMapList({{1, 2}}, {{3, 4}}, intAdd) => {{1 + 3, 2 + 4}}"
-  input list<list<T1>> inList1;
-  input list<list<T2>> inList2;
-  input MapFunc inMapFunc;
-  output list<list<TO>> outList;
-
-  partial function MapFunc
-    input T1 inElement1;
-    input T2 inElement2;
-    output TO outElement;
-  end MapFunc;
-algorithm
-  outList := list(threadMap(lst1, lst2, inMapFunc) threaded for lst1 in inList1,
-      lst2 in inList2);
-end threadMapList;
-
-public function threadMapList_2<T1, T2, TO1, TO2>
-  "Like threadMapList, but returns two lists instead of one."
-  input list<list<T1>> inList1;
-  input list<list<T2>> inList2;
-  input MapFunc inMapFunc;
-  output list<list<TO1>> outList1 = {};
-  output list<list<TO2>> outList2 = {};
-
-  partial function MapFunc
-    input T1 inElement1;
-    input T2 inElement2;
-    output TO1 outElement1;
-    output TO2 outElement2;
-  end MapFunc;
-protected
-  list<T2> l2;
-  list<list<T2>> rest_l2 = inList2;
-  list<TO1> ret1;
-  list<TO2> ret2;
-algorithm
-  for l1 in inList1 loop
-    l2 :: rest_l2 := rest_l2;
-    (ret1, ret2) := threadMap_2(l1, l2, inMapFunc);
-    outList1 := ret1 :: outList1;
-    outList2 := ret2 :: outList2;
-  end for;
-
-  outList1 := listReverseInPlace(outList1);
-  outList2 := listReverseInPlace(outList2);
-end threadMapList_2;
-
 public function threadMap1<T1, T2, TO, ArgT1>
   "Takes two lists and a function and threads (interleaves) and maps the
    elements of two lists, creating a new list. This function also takes an
@@ -3878,30 +3384,6 @@ algorithm
   outRemainingList := listReverseInPlace(outRemainingList);
 end extract1OnTrue;
 
-public function filter<T>
-  "Takes a list of values and a filter function over the values and returns a
-   sub list of values for which the matching function succeeds.
-     Example:
-       filter({1, 2, 3, 4, 5}, isEven) => {2, 4}"
-  input list<T> inList;
-  input FilterFunc inFilterFunc;
-  output list<T> outList = {};
-
-  partial function FilterFunc
-    input T inElement;
-  end FilterFunc;
-algorithm
-  for e in inList loop
-    try
-      inFilterFunc(e);
-      outList := e :: outList;
-    else
-    end try;
-  end for;
-
-  outList := listReverseInPlace(outList);
-end filter;
-
 public function filterMap<TI, TO>
   "Applies a function to each element in the given list, but also filters out
    all elements for which the function fails."
@@ -4056,33 +3538,6 @@ algorithm
   outList_a := listReverseInPlace(outList_a);
   outList_b := listReverseInPlace(outList_b);
 end filterOnTrueSync;
-
-public function filter1<T, ArgT1>
-  "Takes a list of values, a filter function over the values and an extra
-   argument, and returns a sub list of values for which the matching function
-   succeeds.
-     Example:
-       filter({1, 2, 3, 4, 5}, isEven) => {2, 4}"
-  input list<T> inList;
-  input FilterFunc inFilterFunc;
-  input ArgT1 inArg1;
-  output list<T> outList = {};
-
-  partial function FilterFunc
-    input T inElement;
-    input ArgT1 inArg1;
-  end FilterFunc;
-algorithm
-  for e in inList loop
-    try
-      inFilterFunc(e, inArg1);
-      outList := e :: outList;
-    else
-    end try;
-  end for;
-
-  outList := listReverseInPlace(outList);
-end filter1;
 
 public function filter1OnTrue<T, ArgT1>
   "Takes a list of values and a filter function over the values and returns a
@@ -4310,65 +3765,6 @@ algorithm
   fail();
 end findAndRemove;
 
-
-public function findAndRemove1<T, ArgT1>
-  "This function retrieves the first element of a list for which the passed
-   function evaluates to true. And returns the list with the element removed."
-  input list<T> inList;
-  input SelectFunc inFunc;
-  input ArgT1 arg1;
-  output T outElement;
-  output list<T> rest;
-
-  partial function SelectFunc
-    input T inElement;
-    input ArgT1 arg;
-    output Boolean outSelect;
-  end SelectFunc;
-protected
-  Integer i=0;
-  DoubleEnded.MutableList<T> delst;
-  T t;
-algorithm
-  for e in inList loop
-    if inFunc(e, arg1) then
-      outElement := e;
-      delst := DoubleEnded.fromList({});
-      rest := inList;
-      for i in 1:i loop
-        t::rest := rest;
-        DoubleEnded.push_back(delst, t);
-      end for;
-      _::rest := rest;
-      rest := DoubleEnded.toListAndClear(delst, prependToList=rest);
-      return;
-    end if;
-    i := i + 1;
-  end for;
-  fail();
-end findAndRemove1;
-
-public function findBoolList<T>
-  "This function returns the first value in the given list for which the
-   corresponding element in the boolean list is true."
-  input list<Boolean> inBooleans;
-  input list<T> inList;
-  input T inFalseValue;
-  output T outElement;
-protected
-  T e;
-  list<T> rest = inList;
-algorithm
-  for b in inBooleans loop
-    e :: rest := rest;
-
-    if b then
-      outElement := e;
-      return;
-    end if;
-  end for;
-  outElement := inFalseValue;
-end findBoolList;
 
 public function deleteMemberOnTrue<T, VT>
   "Takes a list and a value and a comparison function and deletes the first
@@ -4702,26 +4098,6 @@ algorithm
   outLength := sum(listLength(lst) for lst in inListList);
 end lengthListElements;
 
-public function accumulateMapAccum<TI, TO>
-  "Takes a list, a function and a result list. The function is applied to each
-   element of the list, and the function is itself responsible for adding
-   elements to the result list."
-  input list<TI> inList;
-  input MapFunc inMapFunc;
-  output list<TO> outList = {};
-
-  partial function MapFunc
-    input TI inElement;
-    input list<TO> inAccumList;
-    output list<TO> outList;
-  end MapFunc;
-algorithm
-  for e in inList loop
-    outList := inMapFunc(e, outList);
-  end for;
-  outList := listReverse(outList);
-end accumulateMapAccum;
-
 public function findMap<T>
   "Same as map, but stops when it find a certain element as indicated by the
    mapping function. Returns the new list, and whether the element was found or
@@ -4809,44 +4185,6 @@ algorithm
     end if;
   end for;
 end findSome;
-
-public function splitEqualPrefix<T1, T2>
-  input list<T1> inFullList;
-  input list<T2> inPrefixList;
-  input EqFunc inEqFunc;
-  input list<T1> inAccum = {};
-  output list<T1> outPrefix = {};
-  output list<T1> outRest;
-
-  partial function EqFunc
-    input T1 inElem1;
-    input T2 inElem2;
-    output Boolean outIsEqual;
-  end EqFunc;
-protected
-  T1 e1;
-  T2 e2;
-  list<T1> rest_e1 = inFullList;
-  list<T2> rest_e2 = inPrefixList;
-algorithm
-  while true loop
-    if listEmpty(rest_e1) or listEmpty(rest_e2) then
-      break;
-    end if;
-
-    e1 :: rest_e1 := rest_e1;
-    e2 :: rest_e2 := rest_e2;
-
-    if not inEqFunc(e1, e2) then
-      break;
-    end if;
-
-    outPrefix := e1 :: outPrefix;
-  end while;
-
-  outPrefix := listReverseInPlace(outPrefix);
-  outRest := rest_e1;
-end splitEqualPrefix;
 
 public function combination<TI>
   "Takes a two-dimensional list and creates a list combinations
@@ -4989,16 +4327,6 @@ algorithm
   end for;
   outList := listReverseInPlace(outList);
 end toListWithPositions;
-
-public function mkOption<T>
-  "@author: adrpo
-   make NONE() if the list is empty
-   make SOME(list) if the list is not empty"
-  input list<T> inList;
-  output Option<list<T>> outOption;
-algorithm
-  outOption := if listEmpty(inList) then NONE() else SOME(inList);
-end mkOption;
 
 public function all<T>
   "Returns true if the given predicate function returns true for all elements in

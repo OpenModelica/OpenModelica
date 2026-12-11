@@ -72,6 +72,7 @@ public:
   static QString bitmapFileTypes;
   static QString fmuFileTypes;
   static QString xmlFileTypes;
+  static QString initFileTypes;
   static QString infoXmlFileTypes;
   static QString matFileTypes;
   static QString csvFileTypes;
@@ -121,18 +122,11 @@ public:
   static QString toolsOptionsPath;
   static QString speedOptions;
   static QStringList timeDisplayUnits;
-  /* Meta Modelica Types */
-  static QString MODELICA_METATYPE;
+  /* C types of the generated code */
   static QString MODELICA_STRING;
   static QString MODELICA_BOOLEAN;
   static QString MODELICA_INETGER;
   static QString MODELICA_REAL;
-  static QString REPLACEABLE_TYPE_ANY;
-  static QString RECORD;
-  static QString LIST;
-  static QString OPTION;
-  static QString TUPLE;
-  static QString ARRAY;
   static QString VALUE_OPTIMIZED_OUT;
   /* Modelica Types */
   static QString STRING;
@@ -170,6 +164,8 @@ public:
   static QString browse;
   static QString ok;
   static QString cancel;
+  static QString yes;
+  static QString no;
   static QString reset;
   static QString close;
   static QString error;
@@ -223,8 +219,6 @@ public:
   static QString exportEncryptedPackageTip;
   static QString importFMU;
   static QString importFMUTip;
-  static QString exportXML;
-  static QString exportXMLTip;
   static QString exportToOMNotebook;
   static QString exportToOMNotebookTip;
   static QString importFromOMNotebook;
@@ -369,16 +363,6 @@ public:
   static QString algorithmicDebugger;
   static QString debugConfigurations;
   static QString debugConfigurationsTip;
-  static QString createGitReposiory;
-  static QString createGitReposioryTip;
-  static QString logCurrentFile;
-  static QString logCurrentFileTip;
-  static QString stageCurrentFileForCommit;
-  static QString stageCurrentFileForCommitTip;
-  static QString unstageCurrentFileFromCommit;
-  static QString unstageCurrentFileFromCommitTip;
-  static QString commitFiles;
-  static QString commitFilesTip;
   static QString resume;
   static QString interrupt;
   static QString exit;
@@ -500,7 +484,6 @@ public:
     FMU_GENERATED,
     FMU_MOVE_FAILED,
     FMU_EMPTY_PLATFORMS,
-    XML_GENERATED,
     FIGARO_GENERATED,
     ENCRYPTED_PACKAGE_GENERATED,
     READONLY_PACKAGE_GENERATED,

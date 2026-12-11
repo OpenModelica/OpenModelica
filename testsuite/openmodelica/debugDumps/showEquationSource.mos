@@ -5,7 +5,6 @@
 // omc debug dump: +d=showEquationSource
 // 
 
-// cflags: -d=-newInst
 // suite: disabled
 // TODO: change this model to test the dump +d=showEquationSource
 loadString("
@@ -21,6 +20,6 @@ buildModel(testShowEquationSource); getErrorString();
 // ""
 // true
 // ""
-// {"testShowEquationSource","testShowEquationSource_init.xml"}
+// {"testShowEquationSource","testShowEquationSource_init.bin"}
 // ""
 // endResult

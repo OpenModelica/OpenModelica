@@ -48,10 +48,8 @@ protected
 import AbsynUtil;
 import ComponentReferenceBasics;
 import Error;
-import ExpressionDumpTpl;
 import List;
 import MetaModelica.Dangerous;
-import Tpl;
 import Util;
 
 public function printExpStr
@@ -59,8 +57,29 @@ public function printExpStr
   input DAE.Exp e;
   output String s;
 algorithm
-  s := Tpl.tplString2(ExpressionDumpTpl.dumpExp, e, "\"");
+  s := dumpExpStr(e, "\"");
 end printExpStr;
+
+public function dumpExpStr
+  "Prints an expression with its string literals between stringDelimiter.
+   Implemented in OpenModelica.rs/openmodelica_frontend_dump/src/ExpressionBasics.handwritten.rs."
+  input DAE.Exp exp;
+  input String stringDelimiter;
+  output String str;
+  external "C" str = ExpressionBasics_dumpExpStr(exp, stringDelimiter);
+end dumpExpStr;
+
+public function dumpCrefStr
+  input DAE.ComponentRef cref;
+  output String str;
+  external "C" str = ExpressionBasics_dumpCrefStr(cref);
+end dumpCrefStr;
+
+public function dumpSubscriptStr
+  input DAE.Subscript subscript;
+  output String str;
+  external "C" str = ExpressionBasics_dumpSubscriptStr(subscript);
+end dumpSubscriptStr;
 
 public function dimensionString
   "Returns a string representation of an array dimension."
@@ -198,7 +217,7 @@ end isNonAssociativeOp;
 
 public function priority
   "Returns an integer priority given an expression, which is used by
-   ExpressionDumpTpl to add parentheses when dumping expressions. The inLhs
+   dumpExpStr to add parentheses when dumping expressions. The inLhs
    argument should be true if the expression occurs on the left side of a binary
    operation, otherwise false. This is because we don't need to add parentheses
    to expressions such as x * y / z, but x / (y * z) needs them, so the
@@ -588,6 +607,13 @@ algorithm
         comp := if comp==0 then stringCompare(inExp1.fieldName, s) else comp;
       then if comp==0 then compare(inExp1.exp, e) else comp;
 
+    case DAE.LET()
+      algorithm
+        DAE.LET(name = s, binding = e1, body = e2) := inExp2;
+        comp := stringCompare(inExp1.name, s);
+        comp := if comp == 0 then compare(inExp1.binding, e1) else comp;
+      then if comp == 0 then compare(inExp1.body, e2) else comp;
+
     case DAE.TSUB()
       algorithm
         DAE.TSUB(exp = e, ix=i, ty = ty) := inExp2;
@@ -605,38 +631,11 @@ algorithm
       // Reductions contain too much information to compare in a sane manner.
       then valueCompare(inExp1, inExp2);
 
-    case DAE.LIST()
-      algorithm
-        DAE.LIST(valList = expl) := inExp2;
-      then
-        compareList(inExp1.valList, expl);
-
-    case DAE.CONS()
-      algorithm
-        DAE.CONS(car = e1, cdr = e2) := inExp2;
-        comp := compare(inExp1.car, e1);
-      then if 0==comp then compare(inExp1.cdr, e2) else comp;
-
-    case DAE.META_TUPLE()
-      algorithm
-        DAE.META_TUPLE(listExp = expl) := inExp2;
-      then
-        compareList(inExp1.listExp, expl);
-
-    case DAE.META_OPTION()
-      algorithm
-        DAE.META_OPTION(exp = oe) := inExp2;
-      then
-        compareOpt(inExp1.exp, oe);
-
     case DAE.METARECORDCALL()
       algorithm
         DAE.METARECORDCALL(path = p, args = expl) := inExp2;
         comp := AbsynUtil.pathCompare(inExp1.path, p);
       then if comp==0 then compareList(inExp1.args, expl) else comp;
-
-    case DAE.MATCHEXPRESSION()
-      then valueCompare(inExp1, inExp2);
 
     case DAE.BOX()
       algorithm
@@ -659,9 +658,6 @@ algorithm
       algorithm
         DAE.EMPTY(name=cr) := inExp2;
       then ComponentReferenceBasics.crefCompareGeneric(inExp1.name, cr);
-
-    case DAE.CODE()
-      then valueCompare(inExp1, inExp2);
 
     else
       algorithm
@@ -958,7 +954,6 @@ algorithm
  case DAE.TSUB(e1,i,_)                             then 17 + hashExp(e1)+stringHashDjb2(intString(i));
  case DAE.SIZE(e1,SOME(e2))                        then 18 + hashExp(e1)+hashExp(e2);
  case DAE.SIZE(e1,NONE())                          then 19 + hashExp(e1);
- // case(DAE.CODE(_,_))                             then 20; // TODO: implement hashing of CODE AST
  // case(DAE.EMPTY(scope=_))                        then 21; // TODO: implement hashing of EMTPY (needed ?)
  case DAE.REDUCTION(info,e1,iters)                 then 22 + hashReductionInfo(info)+hashExp(e1)+List.reduce(List.map(iters,hashReductionIter),intAdd);
  // TODO: hashing of all MetaModelica extensions

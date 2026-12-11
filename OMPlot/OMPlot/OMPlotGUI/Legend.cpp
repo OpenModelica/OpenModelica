@@ -42,6 +42,8 @@
 #include "PlotCurve.h"
 
 #include "qwt_text.h"
+#include "qwt_legend_label.h"
+#include "qwt_graphic.h"
 
 #include <QAction>
 #include <QEvent>
@@ -58,17 +60,17 @@ Legend::Legend(Plot *pParent)
 
   mpToggleSignAction = new QAction(tr("Toggle Sign"), this);
   mpToggleSignAction->setCheckable(true);
-  connect(mpToggleSignAction, SIGNAL(triggered(bool)), SLOT(toggleSign(bool)));
+  connect(mpToggleSignAction, &QAction::triggered, this, &Legend::toggleSign);
 
   mpToggleAxisAction = new QAction(tr("Right Y-Axis"), this);
   mpToggleAxisAction->setCheckable(true);
-  connect(mpToggleAxisAction, SIGNAL(triggered(bool)), SLOT(switchAxis(bool)));
+  connect(mpToggleAxisAction, &QAction::triggered, this, &Legend::switchAxis);
 
   mpSetupAction = new QAction(tr("Setup"), this);
-  connect(mpSetupAction, SIGNAL(triggered()), SLOT(showSetupDialog()));
+  connect(mpSetupAction, &QAction::triggered, this, &Legend::showSetupDialog);
 
   setContextMenuPolicy(Qt::CustomContextMenu);
-  connect(this, SIGNAL(customContextMenuRequested(QPoint)), SLOT(legendMenu(QPoint)));
+  connect(this, &Legend::customContextMenuRequested, this, &Legend::legendMenu);
   /* Ticket #3984
    * In order to show tooltip for each legend item we need to install event filter for contentsWidget()
    * contentsWidget() contains a list of legend item
@@ -191,6 +193,58 @@ QWidget* Legend::createWidget(const QwtLegendData &data) const
   pWidget->setFont(mpPlot->getParentPlotWindow()->getLegendFont());
   pWidget->setMouseTracking(true);
   return pWidget;
+}
+
+/*!
+ * \brief updateLegendLabelIcon
+ * Renders the icon of the legend label at the device pixel ratio of the label.
+ * QwtLegendLabel renders it at QGuiApplication::devicePixelRatio(), the highest ratio of all screens.
+ * When the label is on a screen with another ratio the icon is scaled without smoothing and
+ * the one device pixel wide curve line can disappear.
+ * \param pWidget
+ */
+static void updateLegendLabelIcon(QWidget *pWidget)
+{
+  QwtLegendLabel *pLegendLabel = qobject_cast<QwtLegendLabel*>(pWidget);
+  if (pLegendLabel) {
+    pLegendLabel->setIcon(pLegendLabel->data().icon().toPixmap(pLegendLabel->devicePixelRatioF()));
+  }
+}
+
+/*!
+ * \brief Legend::updateWidget
+ * Reimplementation of QwtLegend::updateWidget()
+ * \param pWidget
+ * \param data
+ */
+void Legend::updateWidget(QWidget *pWidget, const QwtLegendData &data)
+{
+  QwtLegend::updateWidget(pWidget, data);
+  updateLegendLabelIcon(pWidget);
+}
+
+/*!
+ * \brief Legend::event
+ * Reimplementation of QWidget::event()
+ * Renders the icons again when the device pixel ratio of the legend changes.
+ * \param event
+ * \return
+ */
+bool Legend::event(QEvent *event)
+{
+  switch (event->type()) {
+    case QEvent::ScreenChangeInternal:
+#if QT_VERSION >= QT_VERSION_CHECK(6, 6, 0)
+    case QEvent::DevicePixelRatioChange:
+#endif
+      foreach (QwtLegendLabel *pLegendLabel, contentsWidget()->findChildren<QwtLegendLabel*>()) {
+        updateLegendLabelIcon(pLegendLabel);
+      }
+      break;
+    default:
+      break;
+  }
+  return QwtLegend::event(event);
 }
 
 /*!

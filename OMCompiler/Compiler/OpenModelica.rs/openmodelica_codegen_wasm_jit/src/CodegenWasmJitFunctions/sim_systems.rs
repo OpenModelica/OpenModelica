@@ -1222,15 +1222,6 @@ fn emit_linsolve_context(ctx: &mut FnCtx, index: i32) -> Result<()> {
     emit_sim_time(ctx)
 }
 
-/// Push `SimData`'s `time` (offset 0).
-fn emit_sim_time(ctx: &mut FnCtx) -> Result<()> {
-    use we::Instruction as I;
-    let data = ctx.sim()?.data_local;
-    ctx.emit(I::LocalGet(data));
-    ctx.emit(I::F64Load(mem_arg(0, 3)));
-    Ok(())
-}
-
 /// C's `check_linear_solution` plus the `throwStreamPrintWithEquationIndexes` its
 /// generated equation function runs into — consumes the solver's i32 result on the
 /// stack. `rt_ls_failed` returns only inside a nonlinear-solver trial.
@@ -1376,15 +1367,10 @@ fn emit_lin_step(
 ) -> Result<()> {
     use we::Instruction as I;
     let data = ctx.sim()?.data_local;
-    // `retry` guards the second pass: C never checks the total-pivot step.
-    let retry = dense_a_sparse.is_some().then(|| {
-        let l = ctx.alloc_temp(WTy::I32);
-        ctx.emit(I::I32Const(0));
-        ctx.emit(I::LocalSet(l));
+    if dense_a_sparse.is_some() {
         ctx.emit(I::Block(we::BlockType::Empty));
         ctx.emit(I::Loop(we::BlockType::Empty));
-        l
-    });
+    }
 
     match m1.slot_tab_off {
         Some(tab) => {
@@ -1413,10 +1399,6 @@ fn emit_lin_step(
     }
     emit_residual_eval(ctx, base, m1.residuals, m1.res_off, lower_inner)?;
 
-    if let Some(retry) = retry {
-        ctx.emit(I::LocalGet(retry));
-        ctx.emit(I::BrIf(1));
-    }
     // rt_ls_check_step(res_ptr, b_ptr, n, index, time, dense).
     ctx.emit(I::LocalGet(base));
     ctx.emit(I::I32Const(m1.res_off as i32));
@@ -1430,8 +1412,8 @@ fn emit_lin_step(
     ctx.emit(I::I32Const(dense_a_sparse.map_or(0, |sparse| 1 + sparse as i32)));
     ctx.emit(I::I32Const(ctx.dt_casual() as i32));
     ctx.emit(I::Call(rt_index("rt_ls_check_step")?));
-    match retry {
-        Some(retry) => {
+    match dense_a_sparse {
+        Some(_) => {
             let verdict = ctx.alloc_temp(WTy::I32);
             ctx.emit(I::LocalSet(verdict));
             ctx.emit(I::LocalGet(verdict));
@@ -1453,8 +1435,6 @@ fn emit_lin_step(
             emit_linsolve_context(ctx, index)?;
             ctx.emit(I::Call(rt_index("rt_linsolve_totalpivot")?));
             emit_lin_unsolved(ctx, index, base)?;
-            ctx.emit(I::I32Const(1));
-            ctx.emit(I::LocalSet(retry));
             ctx.emit(I::Br(0));
             ctx.emit(I::End); // loop
             ctx.emit(I::End); // block
@@ -2438,8 +2418,7 @@ pub(crate) fn emit_solve_nls_call(ctx: &mut FnCtx, job: NlsJob) -> Result<()> {
             ctx.emit(I::I32Add);
         }
     }
-    ctx.emit(I::LocalGet(data));
-    ctx.emit(I::F64Load(mem_arg(0, 3))); // time at SimData offset 0
+    emit_sim_time(ctx)?;
     // relation-mode flag address: the solver holds relations around the Newton
     // solve so the residual stays smooth.
     ctx.emit_sim_addr(rel_fresh_off)?;
@@ -2719,11 +2698,9 @@ fn jac_count_loop(ctx: &mut FnCtx, loc: u32, end: i32, body: &mut dyn FnMut(&mut
 /// strict set's equation index when `index` names a casual tearing set, else -1.
 pub(crate) fn emit_dt_solving(ctx: &mut FnCtx, index: i32, strict: i32, linear: bool) -> Result<()> {
     use we::Instruction as I;
-    let data = ctx.sim()?.data_local;
     ctx.emit(I::I32Const(index));
     ctx.emit(I::I32Const(strict));
-    ctx.emit(I::LocalGet(data));
-    ctx.emit(I::F64Load(mem_arg(0, 3))); // time
+    emit_sim_time(ctx)?;
     ctx.emit(I::I32Const(linear as i32));
     ctx.emit(I::Call(rt_index("rt_dt_solving")?));
     Ok(())

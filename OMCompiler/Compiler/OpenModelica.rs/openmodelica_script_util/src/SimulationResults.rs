@@ -3,8 +3,7 @@
 // `OMCompiler/Compiler/Util/SimulationResults.mo` is all `external "C"`
 // functions, which mmtorust cannot translate; `SimulationResults` is listed in
 // `HANDWRITTEN_TOP_PACKAGES` (mmtorust/src/codegen.rs). The functions are
-// `openmodelica_result_files::scripting`, which the C omc calls through
-// libomc_result.
+// `openmodelica_result_files::scripting`.
 
 /*
  * This file is part of OpenModelica.
@@ -90,6 +89,7 @@ pub fn readVariables(
     mut filename: ArcStr,
     mut readParameters: bool,
     mut openmodelicaStyle: bool,
+    mut readDerivatives: bool,
 ) -> Result<metamodelica::List<ArcStr>> {
     reporting(|m| {
         list(scripting::read_variables(
@@ -97,6 +97,7 @@ pub fn readVariables(
             &filename,
             readParameters,
             openmodelicaStyle,
+            readDerivatives,
         ))
     })
 }
@@ -119,6 +120,19 @@ pub fn readDataset(
         })
         .collect();
     Ok(make_array(rows))
+}
+
+pub fn readInitFile(filename: ArcStr) -> Result<ArcStr> {
+    let file = openmodelica_wasi::fs::read(filename.as_str())
+        .map_err(|e| format!("cannot read {filename}: {e}"))
+        .and_then(|bytes| omc_init::InitFile::parse(&bytes).map_err(|e| format!("{filename}: {e}")));
+    match file {
+        Ok(f) => Ok(ArcStr::from(f.to_text())),
+        Err(e) => {
+            reporting(|m| m.error("Failed to read the init file: %s", &[&e]))?;
+            Err("readInitFile")
+        }
+    }
 }
 
 pub fn readSimulationResultSize(mut filename: ArcStr) -> Result<i32> {
@@ -233,5 +247,18 @@ pub fn filterSimulationResults(
             numberOfIntervals,
             removeDescription,
         )
+    })
+}
+
+pub fn plotFigure(
+    mut figureJSON: ArcStr,
+    mut filename: ArcStr,
+    mut outputFile: ArcStr,
+    mut width: i32,
+    mut height: i32,
+    mut legendPosition: ArcStr,
+) -> Result<bool> {
+    reporting(|m| {
+        openmodelica_result_plot::plot(m, &figureJSON, &filename, &outputFile, width, height, &legendPosition)
     })
 }

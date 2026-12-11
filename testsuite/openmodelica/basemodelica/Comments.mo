@@ -10,7 +10,7 @@ equation
   x + y = 0 "Some equation" annotation(__A = true);
   x - y = 1 "Some other equation";
   annotation(version = "1.0.0", experiment(StopTime = 1.0));
-  annotation(__OpenModelica_commandLineOptions="-d=newInst -f");
+  annotation(__OpenModelica_commandLineOptions="-f");
 end Comments;
 
 // Result:

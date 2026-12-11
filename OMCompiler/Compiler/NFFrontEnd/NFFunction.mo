@@ -40,6 +40,8 @@ import AbsynUtil;
 import Expression = NFExpression;
 import Pointer;
 import NFInstNode.InstNode;
+import NFInstNode.NodeHandle;
+import NFInstNode.ScopeRef;
 import Type = NFType;
 import NFPrefixes.*;
 import List;
@@ -50,6 +52,7 @@ import BaseModelica;
 
 protected
 import ErrorExt;
+import Call = NFCall;
 import Inst = NFInst;
 import NFInst.InstSettings;
 import Binding = NFBinding;
@@ -271,10 +274,10 @@ type FunctionStatus = enumeration(
 uniontype Function
   record FUNCTION
     Absyn.Path path;
-    NFInstNode.NodeHandle node "Weakly: the function's scope owns it, and its
+    NodeHandle node "Weakly: the function's scope owns it, and its
       cache holds this function.";
     list<InstNode> inputs;
-    list<NFInstNode.NodeHandle> outputs "Weakly: a record constructor's output
+    list<NodeHandle> outputs "Weakly: a record constructor's output
       is typed by the constructor node, whose cache holds this function.";
     list<InstNode> locals;
     Option<UnorderedSet<InstNode>> interfaceDiffInfo;
@@ -286,6 +289,7 @@ uniontype Function
     array<FunctionInverse> inverses;
     Pointer<FunctionStatus> status;
     Pointer<Integer> callCounter "Used during function evaluation to limit recursion.";
+    Pointer<DAE.SideEffects> sideEffects;
   end FUNCTION;
 
   function new
@@ -304,7 +308,8 @@ uniontype Function
     status := if isBuiltinAttr(attr) then FunctionStatus.COLLECTED else FunctionStatus.INITIAL;
     fn := FUNCTION(path, InstNode.handle(node), inputs,
       list(InstNode.handle(o) for o in outputs), locals, NONE(), {}, Type.UNKNOWN(),
-      attr, {}, {}, listArray({}), Pointer.create(status), Pointer.create(0));
+      attr, {}, {}, listArray({}), Pointer.create(status), Pointer.create(0),
+      Pointer.create(if isBuiltinAttr(attr) then DAE.SideEffects.ABSENT else DAE.SideEffects.UNKNOWN));
   end new;
 
   function lookupFunctionSimple
@@ -876,7 +881,7 @@ uniontype Function
     end param_str;
 
     function param_cell_str
-      input NFInstNode.NodeHandle p;
+      input NodeHandle p;
       output String s = param_str(InstNode.fromHandle(p));
     end param_cell_str;
   algorithm
@@ -1223,27 +1228,23 @@ uniontype Function
     for s in slots loop
       SLOT(default = default, arg = arg) := s;
 
-      args := matchcontinue arg
+      if isSome(arg) then
         // Use the argument from the call if one was given.
-        case SOME(a) then a :: args;
-
+        args := Util.getOption(arg) :: args;
+      else
         // Otherwise, try to fill the slot with its default argument.
-        case _
-          algorithm
-            a := fillDefaultSlot(s, slots, context, info);
+        try
+          a := fillDefaultSlot(s, slots, context, info);
 
-            if rebase then
-              a := rebaseDefaultArg(a, callPrefix, info);
-            end if;
-          then
-            a :: args;
+          if rebase then
+            a := rebaseDefaultArg(a, callPrefix, info);
+          end if;
 
+          args := a :: args;
         else
-          algorithm
-            matching := false;
-          then
-            args;
-      end matchcontinue;
+          matching := false;
+        end try;
+      end if;
     end for;
 
     args := listReverse(args);
@@ -2187,6 +2188,75 @@ uniontype Function
                                 Class.isExternalFunction(InstNode.getClass(InstNode.fromHandle(fn.node)));
   end isExternal;
 
+  function mayHaveSideEffects
+    "Returns true if a call of the function can do more than return its
+     outputs: if it is impure, external or a function pointer, or if it can
+     call assert or terminate, also through other functions."
+    input Function fn;
+    output Boolean res;
+  protected
+    Boolean cyclic;
+  algorithm
+    (res, cyclic) := analyseSideEffects(fn);
+
+    // All the functions that this function reaches have been analysed now.
+    if cyclic and not res then
+      Pointer.update(fn.sideEffects, DAE.SideEffects.ABSENT);
+    end if;
+  end mayHaveSideEffects;
+
+  function analyseSideEffects
+    input Function fn;
+    output Boolean res;
+    output Boolean cyclic "The result assumes that the functions still being
+      analysed have no side effects, so a result without side effects is not final.";
+  algorithm
+    (res, cyclic) := match Pointer.access(fn.sideEffects)
+      case DAE.SideEffects.ABSENT then (false, false);
+      case DAE.SideEffects.POSSIBLE then (true, false);
+      case DAE.SideEffects.PENDING then (false, true);
+      else
+        algorithm
+          Pointer.update(fn.sideEffects, DAE.SideEffects.PENDING);
+          res := isImpure(fn) or isExternal(fn) or isFunctionPointer(fn) or
+                 Statement.containsList(getBody(fn), Statement.isAssertOrTerminate);
+          cyclic := false;
+
+          if not res then
+            (res, cyclic) := foldExp(fn, callSideEffects, (false, false));
+          end if;
+
+          Pointer.update(fn.sideEffects, if res then DAE.SideEffects.POSSIBLE
+            elseif cyclic then DAE.SideEffects.UNKNOWN else DAE.SideEffects.ABSENT);
+        then
+          (res, cyclic);
+    end match;
+  end analyseSideEffects;
+
+  function callSideEffects
+    input Expression exp;
+    input output tuple<Boolean, Boolean> result "(side effects, cyclic)";
+  protected
+    Function f;
+    Boolean res, cyclic;
+  algorithm
+    if not Util.tuple21(result) then
+      () := match exp
+        case Expression.CALL(call = Call.TYPED_CALL(fn = f))
+          algorithm
+            (res, cyclic) := analyseSideEffects(f);
+
+            if res or cyclic then
+              result := (res, cyclic or Util.tuple22(result));
+            end if;
+          then
+            ();
+
+        else ();
+      end match;
+    end if;
+  end callSideEffects;
+
   function isExternalObjectConstructorOrDestructor
     input Function fn;
     output Boolean isExternal;
@@ -2285,7 +2355,7 @@ uniontype Function
     defs := def :: defs;
     daeFn := DAE.FUNCTION(fn.path, defs, ty, vis, par, impr, ity, unused_inputs,
       ElementSource.createElementSource(InstNode.info(InstNode.fromHandle(fn.node))),
-      SCodeUtil.getElementComment(InstNode.definition(InstNode.fromHandle(fn.node))));
+      SCodeUtil.getElementComment(InstNode.definition(InstNode.fromHandle(fn.node))), fn.sideEffects);
   end toDAE;
 
   function makeDAEType
@@ -2750,75 +2820,98 @@ protected
     cmt := mergeFunctionAnnotations(comments);
     purity := InstBasics.getFunctionRestrictionPurity(SCodeUtil.getFunctionRestrictionPurity(fres), cmt, newFrontend = true);
 
-    attr := matchcontinue fres
+    attr := match fres
       local
-        Boolean has_unbox_args;
+        Boolean builtin;
         String name;
+        Option<String> opt_name;
         list<String> in_params, out_params;
         DAE.InlineType inline_ty;
-        Boolean generateEvents;
+        Boolean generate_events;
+        DAE.FunctionBuiltin fn_builtin;
 
-      // External builtin function.
+      // External function
       case SCode.FunctionRestriction.FR_EXTERNAL_FUNCTION()
         algorithm
-          in_params := list(InstNode.name(i) for i in inputs);
-          out_params := list(InstNode.name(o) for o in outputs);
-          name := SCodeUtil.isBuiltinFunction(def, in_params, out_params);
+          (fn_builtin, builtin) := makeExternalFunctionBuiltin(def, inputs, outputs, cmt);
           inline_ty := InstBasics.commentIsInlineFunc(cmt);
-          generateEvents := InstBasics.commentGenerateEvents(cmt);
-          has_unbox_args := hasUnboxArgsAnnotation(cmt);
-        then
-          DAE.FUNCTION_ATTRIBUTES(inline_ty, generateEvents, purity, is_partial,
-            DAE.FUNCTION_BUILTIN(SOME(name), has_unbox_args), DAE.FP_NON_PARALLEL(), DAE.NoReturn.RETURNS);
+          generate_events := InstBasics.commentGenerateEvents(cmt);
 
-      // Parallel function: there are some builtin functions. Their results depend
-      // on the executing thread, and the parser drops the impure prefix of
-      // parallel and kernel functions.
+          if not builtin then
+            // External functions are impure by default since Modelica 3.3.
+            if purity == DAE.Purity.UNDEFINED and Config.languageStandardAtLeast(Config.LanguageStandard._3_3) then
+              purity := DAE.Purity.IMPURE;
+            end if;
+
+            if not builtin and SCodeUtil.hasNamedExternalCall("ModelicaError", SCodeUtil.getClassDef(def)) then
+              purity := DAE.Purity.PURE;
+            end if;
+          end if;
+        then
+          DAE.FUNCTION_ATTRIBUTES(inline_ty, generate_events, purity, is_partial,
+            fn_builtin, DAE.FP_NON_PARALLEL(), DAE.NoReturn.RETURNS);
+
+      // Parallel function
       case SCode.FunctionRestriction.FR_PARALLEL_FUNCTION()
         algorithm
-          in_params := list(InstNode.name(i) for i in inputs);
-          out_params := list(InstNode.name(o) for o in outputs);
-          name := SCodeUtil.isBuiltinFunction(def, in_params, out_params);
+          // There are some builtin functions. Their results depend on the executing thread,
+          // and the parser drops the impure prefix of parallel and kernel functions.
+          (fn_builtin, builtin) := makeExternalFunctionBuiltin(def, inputs, outputs, cmt);
           inline_ty := InstBasics.commentIsInlineFunc(cmt);
-          generateEvents := InstBasics.commentGenerateEvents(cmt);
-          has_unbox_args := hasUnboxArgsAnnotation(cmt);
-        then
-          DAE.FUNCTION_ATTRIBUTES(inline_ty, generateEvents, DAE.Purity.IMPURE, is_partial,
-            DAE.FUNCTION_BUILTIN(SOME(name), has_unbox_args), DAE.FP_PARALLEL_FUNCTION(), DAE.NoReturn.RETURNS);
+          generate_events := InstBasics.commentGenerateEvents(cmt);
 
-      // Parallel function: non-builtin.
-      case SCode.FunctionRestriction.FR_PARALLEL_FUNCTION()
-        algorithm
-          inline_ty := InstBasics.commentIsInlineFunc(cmt);
-          generateEvents := InstBasics.commentGenerateEvents(cmt);
+          if builtin then
+            purity := DAE.Purity.IMPURE;
+          end if;
         then
-          DAE.FUNCTION_ATTRIBUTES(inline_ty, generateEvents, purity, is_partial,
-            getBuiltinPtr(cmt), DAE.FP_PARALLEL_FUNCTION(), DAE.NoReturn.RETURNS);
+          DAE.FUNCTION_ATTRIBUTES(inline_ty, generate_events, purity, is_partial,
+            fn_builtin, DAE.FP_PARALLEL_FUNCTION(), DAE.NoReturn.RETURNS);
 
       // Kernel functions: never builtin and never inlined.
       case SCode.FunctionRestriction.FR_KERNEL_FUNCTION()
         then DAE.FUNCTION_ATTRIBUTES(DAE.NO_INLINE(), false, DAE.Purity.IMPURE, is_partial,
           DAE.FUNCTION_NOT_BUILTIN(), DAE.FP_KERNEL_FUNCTION(), DAE.NoReturn.RETURNS);
 
-      // Normal function.
+      // Normal function
       else
         algorithm
           inline_ty := InstBasics.commentIsInlineFunc(cmt);
-          generateEvents := InstBasics.commentGenerateEvents(cmt);
+          generate_events := InstBasics.commentGenerateEvents(cmt);
 
-          // Since Modelica 3.3, normal functions are pure by default and external functions are impure.
+          // Normal functions are pure by default since Modelica 3.3.
           if purity == DAE.Purity.UNDEFINED and Config.languageStandardAtLeast(Config.LanguageStandard._3_3) then
-            purity := if SCodeUtil.isExternalFunctionRestriction(fres) then DAE.Purity.IMPURE else DAE.Purity.PURE;
-          end if;
-
-          if SCodeUtil.hasNamedExternalCall("ModelicaError", SCodeUtil.getClassDef(def)) then
             purity := DAE.Purity.PURE;
           end if;
         then
-          DAE.FUNCTION_ATTRIBUTES(inline_ty, generateEvents, purity, is_partial, getBuiltinPtr(cmt), DAE.FP_NON_PARALLEL(), DAE.NoReturn.RETURNS);
+          DAE.FUNCTION_ATTRIBUTES(inline_ty, generate_events, purity, is_partial, getBuiltinPtr(cmt), DAE.FP_NON_PARALLEL(), DAE.NoReturn.RETURNS);
 
-    end matchcontinue;
+    end match;
   end makeAttributes;
+
+  function makeExternalFunctionBuiltin
+    input SCode.Element definition;
+    input list<InstNode> inputs;
+    input list<InstNode> outputs;
+    input SCode.Comment cmt;
+    output DAE.FunctionBuiltin fnBuiltin;
+    output Boolean builtin;
+  protected
+    list<String> in_params, out_params;
+    Option<String> name;
+    Boolean has_unbox_args;
+  algorithm
+    in_params := list(InstNode.name(i) for i in inputs);
+    out_params := list(InstNode.name(o) for o in outputs);
+    name := SCodeUtil.isBuiltinFunction(definition, in_params, out_params);
+
+    if isSome(name) then
+      fnBuiltin := DAE.FUNCTION_BUILTIN(name, hasUnboxArgsAnnotation(cmt));
+      builtin := true;
+    else
+      fnBuiltin := getBuiltinPtr(cmt);
+      builtin := false;
+    end if;
+  end makeExternalFunctionBuiltin;
 
   function checkParamTypes
     "Checks that all the function parameters have types which are allowed in a
@@ -2836,7 +2929,7 @@ protected
     input Function fn;
   protected
     Type ty;
-    NFInstNode.ScopeRef ctor_ref;
+    ScopeRef ctor_ref;
     InstNode ctor;
   algorithm
     for o in fn.outputs loop

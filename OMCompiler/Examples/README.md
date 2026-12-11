@@ -29,7 +29,7 @@ This directory stores Modelica examples and scripts used to build the OpenModeli
 ### Environment variables
 
 ```bash
-export COMPLIANCEEXTRAOMFLAGS="-d=newInst"
+export COMPLIANCEEXTRAOMFLAGS="--newBackend"
 export COMPLIANCEEXTRAREPORTFLAGS="--expectedFailures=/path/to/OpenModelica/.CI/compliance.failures --flakyTests=/path/to/OpenModelica/.CI/compliance.flaky"
 export COMPLIANCEPREFIX="compliance"
 ```
@@ -37,7 +37,7 @@ export COMPLIANCEPREFIX="compliance"
 ### Run script
 
 ```bash
-omc -g=MetaModelica ComplianceSuite.mos
+omc ComplianceSuite.mos
 ```
 
 The sucessfull result can be found in file [compliance.html](./compliance.html)

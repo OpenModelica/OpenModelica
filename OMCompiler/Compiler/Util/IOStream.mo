@@ -196,26 +196,6 @@ algorithm
   dstStream := appendListReverse(dstStream, data);
 end appendListStream;
 
-function close
-  input IOStream inStream;
-  output IOStream outStream;
-algorithm
-  outStream := matchcontinue inStream
-    local
-      Integer fileID;
-      IOStream fStream;
-
-    case fStream as IOSTREAM(data = FILE_DATA(fileID))
-      algorithm
-        IOStreamExt.closeFile(fileID);
-      then
-        fStream;
-
-    // close does nothing for list or buffer streams
-    else inStream;
-  end matchcontinue;
-end close;
-
 function delete
   input IOStream inStream;
 algorithm
@@ -240,36 +220,6 @@ algorithm
         ();
   end match;
 end delete;
-
-function clear
-  input IOStream inStream;
-  output IOStream outStream;
-algorithm
-  outStream := matchcontinue inStream
-    local
-      Integer fileID, bufferID;
-      IOStream fStream, bStream;
-      String name;
-      IOStreamData data;
-      IOStreamType ty;
-
-    case fStream as IOSTREAM(data = FILE_DATA(fileID))
-      algorithm
-        IOStreamExt.clearFile(fileID);
-      then
-        fStream;
-
-    case IOSTREAM(name, ty, _)
-      then
-        IOSTREAM(name, ty, LIST_DATA({}));
-
-    case bStream as IOSTREAM(data = BUFFER_DATA(bufferID))
-      algorithm
-        IOStreamExt.clearBuffer(bufferID);
-      then
-        bStream;
-  end matchcontinue;
-end clear;
 
 function empty
   input IOStream inStream;

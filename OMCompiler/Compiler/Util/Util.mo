@@ -73,7 +73,6 @@ import Autoconf;
 import ClockIndexes;
 import Global;
 import List;
-import Print;
 import System;
 
 public constant Integer HASH_SEED = 5381;
@@ -84,19 +83,6 @@ public function isIntGreater "Author: BZ"
   input Integer rhs;
   output Boolean b = lhs > rhs;
 end isIntGreater;
-
-public function isRealGreater "Author: BZ"
-  input Real lhs;
-  input Real rhs;
-  output Boolean b = lhs > rhs;
-end isRealGreater;
-
-public function linuxDotSlash "If operating system is Linux/Unix, return a './', otherwise return empty string"
-  output String str;
-algorithm
-  str := Autoconf.os;
-  str := if str == "linux" or str == "darwin" then "./" else "";
-end linuxDotSlash;
 
 public function msvcLibraryDirectories
   "The compiler directories below a platform directory of a LibraryDirectory,
@@ -127,21 +113,6 @@ algorithm
   flagVal := if listEmpty(rest) then "" else listHead(rest);
 end flagValue;
 
-public function selectFirstNonEmptyString
-  "Selects the first non-empty string from a list of strings.
-   Returns an empty string if no such string exists."
-  input list<String> inStrings;
-  output String outResult;
-algorithm
-  for e in inStrings loop
-    if e <> "" then
-      outResult := e;
-      return;
-    end if;
-  end for;
-  outResult := "";
-end selectFirstNonEmptyString;
-
 public function compareTupleIntGt<T>
 "  Function could used with List.sort to sort a
   List as list< tuple<Integer, Type_a> > by first argument.
@@ -156,21 +127,6 @@ algorithm
   (b, _) := inTplB;
   res := intGt(a,b);
 end compareTupleIntGt;
-
-public function compareTupleIntLt<T>
-"  Function could used with List.sort to sort a
-  List as list< tuple<Integer, Type_a> > by first argument.
-  "
-  input tuple<Integer, T> inTplA;
-  input tuple<Integer, T> inTplB;
-  output Boolean res;
-protected
-  Integer a,b;
-algorithm
-  (a, _) := inTplA;
-  (b, _) := inTplB;
-  res := intLt(a,b);
-end compareTupleIntLt;
 
 public function compareTuple2IntGt<T>
 "  Function could used with List.sort to sort a
@@ -219,15 +175,6 @@ public function tuple22<T1, T2>
 algorithm
   (_, outValue) := inTuple;
 end tuple22;
-
-public function optTuple22<T1, T2>
-  "Takes an option tuple of two values and returns the second value.
-   Example: optTuple22(SOME('a',1)) => 1"
-  input Option<tuple<T1, T2>> inTuple;
-  output T2 outValue;
-algorithm
-  SOME((_, outValue)) := inTuple;
-end optTuple22;
 
 public function tuple312<T1, T2, T3>
   "Takes a tuple of three values and returns the tuple of the two first values.
@@ -297,41 +244,6 @@ algorithm
   (_, _, _, outValue) := inTuple;
 end tuple44;
 
-public function tuple51<T1, T2, T3, T4, T5>
-  input tuple<T1, T2, T3, T4, T5> inTuple;
-  output T1 outValue;
-algorithm
-  (outValue, _, _, _, _) := inTuple;
-end tuple51;
-
-public function tuple52<T1, T2, T3, T4, T5>
-  input tuple<T1, T2, T3, T4, T5> inTuple;
-  output T2 outValue;
-algorithm
-  (_, outValue, _, _, _) := inTuple;
-end tuple52;
-
-public function tuple53<T1, T2, T3, T4, T5>
-  input tuple<T1, T2, T3, T4, T5> inTuple;
-  output T3 outValue;
-algorithm
-  (_, _, outValue, _, _) := inTuple;
-end tuple53;
-
-public function tuple54<T1, T2, T3, T4, T5>
-  input tuple<T1, T2, T3, T4, T5> inTuple;
-  output T4 outValue;
-algorithm
-  (_, _, _, outValue, _) := inTuple;
-end tuple54;
-
-public function tuple55<T1, T2, T3, T4, T5>
-  input tuple<T1, T2, T3, T4, T5> inTuple;
-  output T5 outValue;
-algorithm
-  (_, _, _, _, outValue) := inTuple;
-end tuple55;
-
 public function tuple61<T1, T2, T3, T4, T5, T6>
   input tuple<T1, T2, T3, T4, T5, T6> inTuple;
   output T1 outValue;
@@ -345,112 +257,6 @@ public function tuple62<T1, T2, T3, T4, T5, T6>
 algorithm
   (_, outValue, _ ,_ ,_ ,_ ) := inTuple;
 end tuple62;
-
-public function stringContainsChar "Returns true if a string contains a specified character"
-  input String str;
-  input String char;
-  output Boolean res = false;
-protected
-  Integer ch;
-algorithm
-  ch := stringCharInt(char);
-  for i in 1:stringLength(str) loop
-    if MetaModelica.Dangerous.stringGetNoBoundsChecking(str, i) == ch then
-      res := true;
-      return;
-    end if;
-  end for;
-end stringContainsChar;
-
-public function stringDelimitListPrintBuf "
-Author: BZ, 2009-11
-Same functionality as stringDelimitListPrint, but writes to print buffer instead of string variable.
-Usefull for heavy string operations(causes malloc error on some models when generating init file).
-"
-  input list<String> inStringLst;
-  input String inDelimiter;
-algorithm
-  ():=
-  matchcontinue inStringLst
-    local
-      String f;
-      list<String> r;
-    case {} then ();
-    case {f} algorithm Print.printBuf(f); then ();
-    case f :: r
-      algorithm
-        stringDelimitListPrintBuf(r, inDelimiter);
-        Print.printBuf(f);
-        Print.printBuf(inDelimiter);
-      then
-        ();
-  end matchcontinue;
-end stringDelimitListPrintBuf;
-
-public function stringDelimitListAndSeparate "author: PA
-  This function is similar to stringDelimitList, i.e it inserts string delimiters between
-  consecutive strings in a list. But it also count the lists and inserts a second string delimiter
-  when the counter is reached. This can be used when for instance outputting large lists of values
-  and a newline is needed after ten or so items."
-  input list<String> str;
-  input String sep1;
-  input String sep2;
-  input Integer n;
-  output String res;
-protected
-  Integer handle;
-algorithm
-  handle := Print.saveAndClearBuf();
-  stringDelimitListAndSeparate2(str, sep1, sep2, n, 0);
-  res := Print.getString();
-  Print.restoreBuf(handle);
-end stringDelimitListAndSeparate;
-
-protected function stringDelimitListAndSeparate2 "author: PA
-  Helper function to stringDelimitListAndSeparate"
-  input list<String> inStringLst1;
-  input String inString2;
-  input String inString3;
-  input Integer inInteger4;
-  input Integer inInteger5;
-algorithm
-  () := matchcontinue (inStringLst1,inString2,inString3,inInteger4,inInteger5)
-    local
-      String s,f,sep1,sep2;
-      list<String> r;
-      Integer n,iter_1,iter;
-    case ({},_,_,_,_) then ();  /* iterator */
-    case ({s},_,_,_,_) algorithm
-      Print.printBuf(s);
-    then ();
-    case ((f :: r),sep1,sep2,n,0)
-      algorithm
-        Print.printBuf(f);Print.printBuf(sep1);
-        stringDelimitListAndSeparate2(r, sep1, sep2, n, 1) "special case for first element" ;
-      then
-        ();
-    case ((f :: r),sep1,sep2,n,iter)
-      algorithm
-        0 := intMod(iter, n) "insert second delimiter" ;
-        iter_1 := iter + 1;
-        Print.printBuf(f);Print.printBuf(sep1);Print.printBuf(sep2);
-        stringDelimitListAndSeparate2(r, sep1, sep2, n, iter_1);
-      then
-        ();
-    case ((f :: r),sep1,sep2,n,iter)
-      algorithm
-        iter_1 := iter + 1 "not inserting second delimiter" ;
-        Print.printBuf(f);Print.printBuf(sep1);
-        stringDelimitListAndSeparate2(r, sep1, sep2, n, iter_1);
-      then
-        ();
-    else
-      algorithm
-        print("- stringDelimitListAndSeparate2 failed\n");
-      then
-        fail();
-  end matchcontinue;
-end stringDelimitListAndSeparate2;
 
 public function stringDelimitListNonEmptyElts "the string delimiter inserted between those elements that are not empty.
   Example: stringDelimitListNonEmptyElts({\"x\",\"\",\"z\"}, \", \") => \"x, z\""
@@ -519,23 +325,6 @@ algorithm
   end if;
   strings := listReverse(strings);
 end stringSplitAtChar;
-
-public function optionToString<T>
-  input Option<T> ot;
-  input FuncType f;
-  output String str;
-  partial function FuncType
-    input T t;
-    output String str;
-  end FuncType;
-protected
-  T t;
-algorithm
-  str := match ot
-    case SOME(t) then "SOME(" + f(t) + ")";
-    else "NONE()";
-  end match;
-end optionToString;
 
 public function applyOption<TI, TO>
   "Takes an option value and a function over the value. It returns in another
@@ -608,90 +397,12 @@ algorithm
   end match;
 end applyOptionOrDefault;
 
-public function applyOptionOrDefault1<TI, TO, ArgT>
-  "Takes an optional value, a function, an extra argument and an extra value.
-   If the optional value is SOME, applies the function on that value and the
-   extra argument and returns the result. Otherwise returns the extra value."
-  input Option<TI> inValue;
-  input FuncType inFunc;
-  input ArgT inArg;
-  input TO inDefaultValue;
-  output TO outValue;
-
-  partial function FuncType
-    input TI inValue;
-    input ArgT inArg;
-    output TO outValue;
-  end FuncType;
-algorithm
-  outValue := match inValue
-    local
-      TI value;
-
-    case SOME(value) then inFunc(value, inArg);
-    else inDefaultValue;
-  end match;
-end applyOptionOrDefault1;
-
-public function applyOptionOrDefault2<TI, TO, ArgT1, ArgT2>
-  "Takes an optional value, a function, two extra arguments and an extra value.
-   If the optional value is SOME, applies the function on that value and the
-   extra argument and returns the result. Otherwise returns the extra value."
-  input Option<TI> inValue;
-  input FuncType inFunc;
-  input ArgT1 inArg1;
-  input ArgT2 inArg2;
-  input TO inDefaultValue;
-  output TO outValue;
-
-  partial function FuncType
-    input TI inValue;
-    input ArgT1 inArg1;
-    input ArgT2 inArg2;
-    output TO outValue;
-  end FuncType;
-algorithm
-  outValue := match inValue
-    local
-      TI value;
-
-    case SOME(value) then inFunc(value, inArg1, inArg2);
-    else inDefaultValue;
-  end match;
-end applyOptionOrDefault2;
-
-public function applyOption_2<T>
-  input Option<T> inValue1;
-  input Option<T> inValue2;
-  input FuncType inFunc;
-  output Option<T> outValue;
-
-  partial function FuncType
-    input T inValue1;
-    input T inValue2;
-    output T outValue;
-  end FuncType;
-algorithm
-  outValue := match (inValue1, inValue2)
-    case (NONE(), _) then inValue2;
-    case (_, NONE()) then inValue1;
-    else SOME(inFunc(getOption(inValue1), getOption(inValue2)));
-  end match;
-end applyOption_2;
-
 public function makeOption<T>
   "Makes a value into value option, using SOME(value)"
   input T inValue;
   output Option<T> outOption = SOME(inValue);
   annotation(__OpenModelica_EarlyInline = true);
 end makeOption;
-
-public function makeOptionOnTrue<T>
-  input Boolean inCondition;
-  input T inValue;
-  output Option<T> outOption = if inCondition then SOME(inValue) else NONE();
-  annotation(__OpenModelica_EarlyInline = true);
-end makeOptionOnTrue;
 
 public function getOption<T>
   "Returns an option value if SOME, otherwise fails"
@@ -716,23 +427,11 @@ algorithm
   end match;
 end getOptionOrDefault;
 
-public function intGreaterZero
-  "Returns true if integer value is greater zero (> 0)"
-  input Integer v;
-  output Boolean res = v > 0;
-end intGreaterZero;
-
 public function intPositive
   "Returns true if integer value is positive (>= 0)"
   input Integer v;
   output Boolean res = v >= 0;
 end intPositive;
-
-public function intNegative
-  "Returns true if integer value is negative (< 0)"
-  input Integer v;
-  output Boolean res = v < 0;
-end intNegative;
 
 public function intSign
   input Integer i;
@@ -789,18 +488,6 @@ public function isNotEmptyString "Returns true if string is not the empty string
   output Boolean outIsNotEmpty = stringLength(inString) > 0;
 end isNotEmptyString;
 
-public function writeFileOrErrorMsg "This function tries to write to a file and if it fails then it
-  outputs \"# Cannot write to file: <filename>.\" to errorBuf"
-  input String inFilename;
-  input String inString;
-algorithm
-  try
-    System.writeFile(inFilename, inString);
-  else
-    Print.printErrorBuf("# Cannot write to file: " + inFilename + ".");
-  end try;
-end writeFileOrErrorMsg;
-
 public function strncmp "Compare two strings up to the nth character
   Returns true if they are equal."
   input String inString1;
@@ -810,22 +497,6 @@ public function strncmp "Compare two strings up to the nth character
 algorithm
   outEqual := (0 == System.strncmp(inString1, inString2, inLength));
 end strncmp;
-
-public function notStrncmp
-  "Compares two strings up to the nth character. Returns true if they are not
-  equal."
-  input String inString1;
-  input String inString2;
-  input Integer inLength;
-  output Boolean outEqual;
-algorithm
-  outEqual := (0 <> System.strncmp(inString1, inString2, inLength));
-end notStrncmp;
-
-public function tickStr "author: PA
-  Returns tick as a string, i.e. an unique number."
-  output String s = intString(tick());
-end tickStr;
 
 public function replaceWindowsBackSlashWithPathDelimiter
 "@author: adrpo
@@ -856,15 +527,6 @@ algorithm
   dirname := replaceWindowsBackSlashWithPathDelimiter(dirname);
 end getAbsoluteDirectoryAndFile;
 
-public function rawStringToInputString "author: x02lucpo
-  replace the double-backslash with backslash"
-  input String inString;
-  output String outString;
-algorithm
-  outString := System.stringReplace(inString, "\\\"", "\"") "change backslash-double-quote to double-quote ";
-  outString := System.stringReplace(outString, "\\\\", "\\") "double-backslash with backslash ";
-end rawStringToInputString;
-
 public function escapeModelicaStringToCString
   input String modelicaString;
   output String cString;
@@ -872,18 +534,6 @@ algorithm
   // C cannot handle newline in string constants
   cString := System.escapedString(modelicaString,true);
 end escapeModelicaStringToCString;
-
-public function escapeModelicaStringToJLString
-  input String modelicaString;
-  output String cString;
-algorithm
-  //TODO. Do this the proper way. We just remove all the dollars for now
-  cString := System.stringReplace(modelicaString, "$", "");
-  cString := System.stringReplace(cString, "\"", "");
-  cString := System.stringReplace(cString, "\"", "");
-  cString := System.stringReplace(cString, "\"\"", "");
-  cString := System.escapedString(cString,true);
-end escapeModelicaStringToJLString;
 
 public function escapeModelicaStringToXmlString
   input String modelicaString;
@@ -927,13 +577,6 @@ public function makeTuple<T1, T2>
   annotation(__OpenModelica_EarlyInline = true);
 end makeTuple;
 
-public function makeTupleR<T1, T2>
-  input T1 inValue1;
-  input T2 inValue2;
-  output tuple<T2, T1> outTuple = (inValue2, inValue1);
-  annotation(__OpenModelica_EarlyInline = true);
-end makeTupleR;
-
 public function make3Tuple<T1, T2, T3>
   input T1 inValue1;
   input T2 inValue2;
@@ -941,22 +584,6 @@ public function make3Tuple<T1, T2, T3>
   output tuple<T1, T2, T3> outTuple = (inValue1, inValue2, inValue3);
   annotation(__OpenModelica_EarlyInline = true);
 end make3Tuple;
-
-public function mulListIntegerOpt
-  input list<Option<Integer>> inList;
-  input Integer inAccum = 1;
-  output Integer outResult;
-algorithm
-  outResult := match inList
-    local
-      Integer i;
-      list<Option<Integer>> rest;
-
-    case {} then inAccum;
-    case SOME(i) :: rest then mulListIntegerOpt(rest, i * inAccum);
-    case NONE() :: rest then mulListIntegerOpt(rest, inAccum);
-  end match;
-end mulListIntegerOpt;
 
 public type StatefulBoolean = array<Boolean> "A single boolean value that can be updated (a destructive operation). NOTE: Use Mutable<Boolean> instead. This implementation is kept since Susan cannot use that type.";
 
@@ -1047,25 +674,6 @@ public function strcmpNoCaseBool
   output Boolean b = stringCompare(System.tolower(s1), System.tolower(s2)) > 0;
 end strcmpNoCaseBool;
 
-public function stringAppendReverse
-  "@author: adrpo
-  This function will append the first string to the second string"
-  input String str1;
-  input String str2;
-  output String str = stringAppend(str2, str1);
-end stringAppendReverse;
-
-public function stringAppendNonEmpty
-  input String inString1;
-  input String inString2;
-  output String outString;
-algorithm
-  outString := match inString2
-    case "" then inString2;
-    else stringAppend(inString1, inString2);
-  end match;
-end stringAppendNonEmpty;
-
 public function getCurrentDateTime
   output DateTime dt;
 protected
@@ -1079,16 +687,6 @@ algorithm
   (sec,min,hour,mday,mon,year) := System.getCurrentDateTime();
   dt := DATETIME(sec,min,hour,mday,mon,year);
 end getCurrentDateTime;
-
-public function isSuccess
-  input Status status;
-  output Boolean bool;
-algorithm
-  bool := match status
-    case SUCCESS() then true;
-    case FAILURE() then false;
-  end match;
-end isSuccess;
 
 public function id<T>
   input T inValue;
@@ -1147,12 +745,6 @@ public function boolInt
   input Boolean inBoolean;
   output Integer outInteger = if inBoolean then 1 else 0;
 end boolInt;
-
-public function intBool
-  "Returns true if the given integer is larger than 0, otherwise false."
-  input Integer inInteger;
-  output Boolean outBoolean = inInteger > 0;
-end intBool;
 
 public function stringBool
   "Converts a string to a boolean value. true and yes is converted to true,
@@ -1227,11 +819,6 @@ algorithm
   end if;
 end stringPadLeft;
 
-public function intProduct
-  input list<Integer> lst;
-  output Integer i = List.fold(lst, intMul, 1);
-end intProduct;
-
 public function nextPrime
   "Given a positive integer, returns the closest prime number that is equal or
    larger. This algorithm checks every odd number larger than the given number
@@ -1278,11 +865,6 @@ algorithm
   // All factors have been checked, inN is a prime.
   outIsPrime := true;
 end nextPrime_isPrime;
-
-public function anyToEmptyString<T> "Useful if you do not want to write an unparser"
-  input T a;
-  output String empty = "";
-end anyToEmptyString;
 
 public function removeLast3Char
   input String str;
@@ -1392,20 +974,6 @@ algorithm
   end if;
 end createDirectoryTree;
 
-public function nextPowerOf2
-  "Rounds up to the nearest power of 2"
-  input Integer i;
-  output Integer v;
-algorithm
-  v := i - 1;
-  v := intBitOr(v, intBitRShift(v, 1));
-  v := intBitOr(v, intBitRShift(v, 2));
-  v := intBitOr(v, intBitRShift(v, 4));
-  v := intBitOr(v, intBitRShift(v, 8));
-  v := intBitOr(v, intBitRShift(v, 16));
-  v := v + 1;
-end nextPowerOf2;
-
 public function isCIdentifier
   input String str;
   output Boolean b;
@@ -1416,6 +984,23 @@ algorithm
   b := i == 1;
 end isCIdentifier;
 
+public constant list<String> C_KEYWORDS = {
+  "_Alignas", "_Alignof", "_Atomic", "_BitInt", "_Bool", "_Complex",
+  "_Decimal128", "_Decimal32", "_Decimal64", "_Generic", "_Imaginary",
+  "_Noreturn", "_Static_assert", "_Thread_local", "alignas", "alignof", "auto",
+  "bool", "break", "case", "char", "const", "constexpr", "continue", "default",
+  "do", "double", "else", "enum", "extern", "false", "float", "for", "goto",
+  "if", "inline", "int", "long", "nullptr", "register", "restrict", "return",
+  "short", "signed", "sizeof", "static", "static_assert", "struct", "switch",
+  "thread_local", "true", "typedef", "typeof", "typeof_unqual", "union",
+  "unsigned", "void", "volatile", "while"};
+
+public function isCKeyword
+  "A keyword of C23, which cannot be used as an identifier."
+  input String str;
+  output Boolean b = listMember(str, C_KEYWORDS);
+end isCKeyword;
+
 public function isIntegerString
   input String str;
   output Boolean b;
@@ -1425,17 +1010,6 @@ algorithm
   (i,_) := System.regex(str, "^[0-9][0-9]*$", 0, true, false);
   b := i == 1;
 end isIntegerString;
-
-public function stringTrunc
-"@author:adrpo
- if the string is bigger than len keep only until len
- if not, return the same string"
-  input String str;
-  input Integer len;
-  output String truncatedStr;
-algorithm
-  truncatedStr := if stringLength(str) <= len then str else substring(str, 0, len);
-end stringTrunc;
 
 public function getTempVariableIndex "Create an iterator or the like with a unique name"
   output String name;
@@ -1478,36 +1052,6 @@ algorithm
   s := stringDelimitList(List.map(lst,intString),", ");
 end intLstString;
 
-public function sourceInfoIsEmpty
-  "Returns whether the given SourceInfo is empty or not."
-  input SourceInfo inInfo;
-  output Boolean outIsEmpty;
-algorithm
-  outIsEmpty := match inInfo
-    case SOURCEINFO(fileName = "") then true;
-    else false;
-  end match;
-end sourceInfoIsEmpty;
-
-public function sourceInfoIsEqual
-  "Returns whether two SourceInfo are equal or not."
-  input SourceInfo inInfo1;
-  input SourceInfo inInfo2;
-  output Boolean outIsEqual;
-algorithm
-  outIsEqual := match (inInfo1, inInfo2)
-    case (SOURCEINFO(), SOURCEINFO())
-      then inInfo1.fileName == inInfo2.fileName and
-           inInfo1.isReadOnly == inInfo2.isReadOnly and
-           inInfo1.lineNumberStart == inInfo2.lineNumberStart and
-           inInfo1.columnNumberStart == inInfo2.columnNumberStart and
-           inInfo1.lineNumberEnd == inInfo2.lineNumberEnd and
-           inInfo1.columnNumberEnd == inInfo2.columnNumberEnd;
-
-    else false;
-  end match;
-end sourceInfoIsEqual;
-
 /*************************************************
  * profiler stuff
  ************************************************/
@@ -1519,19 +1063,6 @@ algorithm
   setGlobalRoot(Global.profilerTime2Index, 0.0);
   System.realtimeTick(ClockIndexes.RT_PROFILER0);
 end profilerinit;
-
-function profilerresults
-protected
-   Real tg,t1,t2;
-algorithm
-  tg := System.realtimeTock(ClockIndexes.RT_PROFILER0);
-  t1 := profilertime1();
-  t2 := profilertime2();
-  print("Time all: "); print(realString(tg)); print("\n");
-  print("Time t1: "); print(realString(t1)); print("\n");
-  print("Time t2: "); print(realString(t2)); print("\n");
-  print("Time all-t1-t2: "); print(realString(realSub(realSub(tg,t1),t2))); print("\n");
-end profilerresults;
 
 function profilertime1
   output Real t1;
@@ -1577,23 +1108,6 @@ function profilerreset1
 algorithm
   setGlobalRoot(Global.profilerTime1Index, 0.0);
 end profilerreset1;
-
-function profilerreset2
-algorithm
-  setGlobalRoot(Global.profilerTime2Index, 0.0);
-end profilerreset2;
-
-function profilertock1
-  output Real t;
-algorithm
-   t := System.realtimeTock(ClockIndexes.RT_PROFILER1);
-end profilertock1;
-
-function profilertock2
-  output Real t;
-algorithm
-   t := System.realtimeTock(ClockIndexes.RT_PROFILER2);
-end profilertock2;
 
 function applyTuple21<T1, T2>
   "Applies a function to the first element of a tuple."
@@ -1671,15 +1185,6 @@ function gcd
 algorithm
   res := if b == 0 then a else gcd(b, intMod(a, b));
 end gcd;
-
-function lcm
-  "Returns the least common multiplier of two integers."
-  input Integer a;
-  input Integer b;
-  output Integer res;
-algorithm
-  res := if a < 0 or b < 0 then -1 else intDiv((a * b), gcd(a, b));
-end lcm;
 
 function msb
   "Returns the one-based index of the most significant set bit in an integer > 0,

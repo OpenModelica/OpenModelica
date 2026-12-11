@@ -53,7 +53,7 @@ encapsulated package BackendDump
 import BackendDAE;
 import DAE;
 import HashSet;
-import Tpl;
+import AvlTreePathFunction;
 
 protected
 import Absyn;
@@ -76,10 +76,7 @@ import Expression;
 protected import ExpressionBasics;
 import ExpressionDump;
 import Flags;
-import GraphvizDump;
 import GraphML;
-import HpcOmTaskGraph;
-import Initialization;
 import IOStream;
 import List;
 import Matching;
@@ -202,55 +199,6 @@ algorithm
   outTuple := (i + 1, iscalar + size, buffer);
 end equationList2String;
 
-public function printEquations ""
-  input list<Integer> inIntegerLst;
-  input BackendDAE.EqSystem syst;
-algorithm
-  ():= match inIntegerLst
-    local
-      Integer n;
-      list<Integer> rest;
-    case {} then ();
-    case n :: rest algorithm
-      printEquations(rest, syst);
-      printEquationNo(n, syst);
-    then ();
-  end match;
-end printEquations;
-
-protected function printEquationNo "author: PA
-  Helper function to printEquations"
-  input Integer inInteger;
-  input BackendDAE.EqSystem syst;
-algorithm
-  ():=
-  match (inInteger,syst)
-    local
-      Integer eqno;
-      BackendDAE.Equation eq;
-      BackendDAE.EquationArray eqns;
-    case (eqno,BackendDAE.EQSYSTEM(orderedEqs = eqns))
-      algorithm
-        eq := BackendEquation.get(eqns, eqno);
-        printEquation(eq);
-      then
-        ();
-  end match;
-end printEquationNo;
-
-public function printClassAttributes "This unction print the  Optimica ClassAttributes: objetiveE, objetiveE"
-  input DAE.ClassAttributes optimicaFun;
-  protected
-    Option<DAE.Exp> e1,e2;
-  algorithm
-    DAE.OPTIMIZATION_ATTRS(objetiveE = e1, objectiveIntegrandE = e2) := optimicaFun;
-    print("Mayer" + "\n" + UNDERLINE + "\n\n");
-    print(ExpressionDump.printOptExpStr(e1));
-    print("Lagrange" + "\n" + UNDERLINE + "\n\n");
-    print(ExpressionDump.printOptExpStr(e2));
-    print("\n");
-end printClassAttributes;
-
 public function printShared "This function dumps the BackendDAE.Shared representation to stdout."
   input BackendDAE.Shared inShared;
 protected
@@ -289,8 +237,7 @@ protected
   String clkExpStr, nSubClocksStr;
 algorithm
   for i in 1:arrayLength(basePartitions) loop
-    clkExpStr := Tpl.tplString2( ExpressionDumpTpl.dumpClockKind,
-                                 basePartitions[i].clock, "");
+    clkExpStr := ExpressionBasics.dumpExpStr(DAE.CLKCONST(basePartitions[i].clock), "");
     nSubClocksStr := intString(basePartitions[i].nSubClocks);
     print(intString(i) + ": " + clkExpStr + "[" + nSubClocksStr + "]" + "\n");
   end for;
@@ -561,46 +508,6 @@ end printSparsityPatternCrefs;
 //
 // =============================================================================
 
-public function graphvizBackendDAE
-  input BackendDAE.BackendDAE inBackendDAE;
-  input String inFileNameSuffix;
-protected
-  BackendDAE.BackendDAE dae;
-algorithm
-  dae := setAdjacencyMatrix(inBackendDAE);
-  Tpl.tplNoret2(GraphvizDump.dumpBackendDAE, dae, inFileNameSuffix);
-end graphvizBackendDAE;
-
-public function graphvizAdjacencyMatrix
-  input BackendDAE.BackendDAE inBackendDAE;
-  input String inFileNameSuffix;
-protected
-  BackendDAE.BackendDAE dae;
-algorithm
-  dae := setAdjacencyMatrix(inBackendDAE);
-  Tpl.tplNoret2(GraphvizDump.dumpAdjacencyMatrix, dae, inFileNameSuffix);
-end graphvizAdjacencyMatrix;
-
-protected function setAdjacencyMatrix
-  input BackendDAE.BackendDAE inBackendDAE;
-  output BackendDAE.BackendDAE outBackendDAE;
-protected
-  BackendDAE.EqSystems eqSystems;
-  BackendDAE.Shared shared;
-algorithm
-  BackendDAE.DAE(eqSystems, shared) := inBackendDAE;
-  eqSystems := List.map1(eqSystems, setAdjacencyMatrix1, BackendDAEUtil.isInitializationDAE(shared));
-  outBackendDAE := BackendDAE.DAE(eqSystems, shared);
-end setAdjacencyMatrix;
-
-protected function setAdjacencyMatrix1
-  input BackendDAE.EqSystem inEqSystem;
-  input Boolean isInitial;
-  output BackendDAE.EqSystem outEqSystem;
-algorithm
-  (outEqSystem, _, _) := BackendDAEUtil.getAdjacencyMatrix(inEqSystem, BackendDAE.NORMAL(), NONE(), isInitial);
-end setAdjacencyMatrix1;
-
 // =============================================================================
 // section for all dump* functions
 //
@@ -799,18 +706,6 @@ algorithm
   end if;
 end dumpConstraintList;
 
-public function dumpHashSet "author lochel"
-  input HashSet.HashSet hashSet;
-  input String heading;
-protected
-  Integer size;
-algorithm
-  size := BaseHashSet.currentSize(hashSet);
-  print("\n" + heading + " (" + intString(size) + ")\n" + UNDERLINE + "\n");
-  BaseHashSet.printHashSet(hashSet);
-  print("\n");
-end dumpHashSet;
-
 public function dumpSparsityPattern
   input BackendDAE.SparsePattern inPattern;
   input String heading;
@@ -848,38 +743,6 @@ algorithm
     i := i+1;
   end for;
 end dumpSparseColoring;
-
-public function dumpTearing "
-  author: Frenkel TUD
-  Dump tearing vars and residual equations."
-  input list<list<Integer>> inResEqn;
-  input list<list<Integer>> inTearVar;
-algorithm
-  ():=
-  match (inResEqn,inTearVar)
-    local
-      list<Integer> tearingvars,residualeqns;
-      list<list<Integer>> r,t;
-      list<String> str_r,str_t;
-      String str_r_f,str_r_1,str_t_f,str_t_1,str,sr,st;
-    case (residualeqns::r,tearingvars::t)
-      algorithm
-        str_r := List.map(residualeqns, intString);
-        str_r_f := stringDelimitList(str_r, ", ");
-        str_r_1 := stringAppend(str_r_f, "\n");
-        sr := stringAppend("ResidualEqns: ",str_r_1);
-        str_t := List.map(tearingvars, intString);
-        str_t_f := stringDelimitList(str_t, ", ");
-        str_t_1 := stringAppend(str_t_f, "\n");
-        st := stringAppend("TearingVars: ",str_t_1);
-        str := stringAppend(sr, st);
-        print(str);
-        print("\n");
-        dumpTearing(r,t);
-      then
-        ();
-  end match;
-end dumpTearing;
 
 public function dumpBackendDAEEqnList
   input list<BackendDAE.Equation> inBackendDAEEqnList;
@@ -1007,15 +870,6 @@ algorithm
     then ();
   end matchcontinue;
 end dumpBackendDAEEqnList2;
-
-public function dumpBackendDAEVarList
-  input list<BackendDAE.Var> inBackendDAEVarList;
-  input String header;
-algorithm
-   print(header + "\n");
-   printVarList(inBackendDAEVarList);
-   print("===================\n");
-end dumpBackendDAEVarList;
 
 public function dumpEqnsSolved "This function dumps the equations in the order they have to be calculate."
   input BackendDAE.BackendDAE inBackendDAE;
@@ -1279,97 +1133,6 @@ algorithm
   print("\n\n");
   dumpAdjacencyMatrixTEnhanced(mT);
 end printComponentAdjacencyMatrixEnhanced;
-
-public function dumpComponentsAdvanced "author: Frenkel TUD
-  Prints the blocks of the BLT sorting on stdout."
-  input list<list<Integer>> l;
-  input array<Integer> v2;
-  input BackendDAE.EqSystem syst;
-protected
-  BackendDAE.Variables vars;
-algorithm
-  print("Blocks\n");
-  print("=======\n");
-  vars := BackendVariable.daeVars(syst);
-  dumpComponentsAdvanced2(l, 1,v2,vars);
-end dumpComponentsAdvanced;
-
-protected function dumpComponentsAdvanced2 "author: PA
-  Helper function to dump_components."
-  input list<list<Integer>> inIntegerLstLst;
-  input Integer inInteger;
-  input array<Integer> v2;
-  input BackendDAE.Variables vars;
-algorithm
-  ():=
-  match (inIntegerLstLst, inInteger)
-    local
-      Integer i_1,i;
-      list<String> ls;
-      String s;
-      list<Integer> l;
-      list<list<Integer>> lst;
-    case ({}, _) then ();
-    case ((l :: lst), i)
-      algorithm
-        print("{");
-        ls := List.map(l, intString);
-        s := stringDelimitList(ls, ", ");
-        print(s);
-        print("} ");
-        dumpComponentsAdvanced3(l,v2,vars);
-        print("\n");
-        i_1 := i + 1;
-        dumpComponentsAdvanced2(lst, i_1,v2,vars);
-      then ();
-  end match;
-end dumpComponentsAdvanced2;
-
-protected function dumpComponentsAdvanced3 "author: PA
-  Helper function to dump_components."
-  input list<Integer> inIntegerLst;
-  input array<Integer> v2;
-  input BackendDAE.Variables vars;
-algorithm
-  ():=
-  match inIntegerLst
-    local
-      Integer i,v;
-      String s;
-      list<Integer> l;
-      DAE.ComponentRef c;
-      BackendDAE.Var var;
-      Boolean b;
-    case {} then ();
-    case i::{}
-      algorithm
-        v := v2[i];
-        var := BackendVariable.getVarAt(vars,v);
-        c := BackendVariable.varCref(var);
-        b := BackendVariable.isStateVar(var);
-        s := if b then "der(" else "";
-        print(s);
-        s := ComponentReferenceBasics.printComponentRefStr(c);
-        print(s);
-        s := if b then ") " else " ";
-        print(s);
-      then ();
-    case i::l
-      algorithm
-        v := v2[i];
-        var := BackendVariable.getVarAt(vars,v);
-        c := BackendVariable.varCref(var);
-        b := BackendVariable.isStateVar(var);
-        s := if b then "der(" else "";
-        print(s);
-        s := ComponentReferenceBasics.printComponentRefStr(c);
-        print(s);
-        s := if b then ") " else " ";
-        print(s);
-        dumpComponentsAdvanced3(l,v2,vars);
-      then ();
-  end match;
-end dumpComponentsAdvanced3;
 
 public function dumpComponents
   input BackendDAE.StrongComponents inComps;
@@ -1810,21 +1573,6 @@ algorithm
   debuglst(b,ComponentReferenceBasics.printComponentRefStr,c,d);
 end debugStrCrefLstStr;
 
-public function debugCrefStr
-  input DAE.ComponentRef a;
-  input String b;
-algorithm
-  print(ComponentReferenceBasics.printComponentRefStr(a) + b);
-end debugCrefStr;
-
-public function debugStrIntStr
-  input String a;
-  input Integer b;
-  input String c;
-algorithm
-  print(a + intString(b) + c);
-end debugStrIntStr;
-
 public function debugStrIntStrIntStr
   input String a;
   input Integer b;
@@ -1834,33 +1582,6 @@ public function debugStrIntStrIntStr
 algorithm
   print(a + intString(b) + c + intString(d) + e);
 end debugStrIntStrIntStr;
-
-public function debugCrefStrIntStr
-  input DAE.ComponentRef a;
-  input String b;
-  input Integer c;
-  input String d;
-algorithm
-  print(ComponentReferenceBasics.printComponentRefStr(a) + b + intString(c) + d);
-end debugCrefStrIntStr;
-
-public function debugStrCrefStr
-  input String a;
-  input DAE.ComponentRef b;
-  input String c;
-algorithm
-  print(a +ComponentReferenceBasics.printComponentRefStr(b) + c);
-end debugStrCrefStr;
-
-public function debugStrCrefStrIntStr
-  input String a;
-  input DAE.ComponentRef b;
-  input String c;
-  input Integer d;
-  input String e;
-algorithm
-  print(a + ComponentReferenceBasics.printComponentRefStr(b) + c + intString(d) + e);
-end debugStrCrefStrIntStr;
 
 public function debugStrCrefStrRealStrRealStrRealStr
   input String a;
@@ -1875,20 +1596,6 @@ public function debugStrCrefStrRealStrRealStrRealStr
 algorithm
   print(a + ComponentReferenceBasics.printComponentRefStr(b) + c + realString(d) + e + realString(f) + g + realString(h) + i);
 end debugStrCrefStrRealStrRealStrRealStr;
-
-public function debugStrRealStrRealStrRealStrRealStr
-  input String a;
-  input Real b;
-  input String c;
-  input Real d;
-  input String e;
-  input Real f;
-  input String g;
-  input Real h;
-  input String i;
-algorithm
-  print(a + realString(b) + c + realString(d) + e + realString(f) + g + realString(h) + i);
-end debugStrRealStrRealStrRealStrRealStr;
 
 public function debugStrCrefStrExpStr
   input String a;
@@ -1924,15 +1631,6 @@ public function debugStrExpStr
 algorithm
   print(a + ExpressionBasics.printExpStr(b) + c);
 end debugStrExpStr;
-
-public function debugStrExpLstStr
-  input String a;
-  input list<DAE.Exp> b;
-  input String c, d;
-algorithm
-  print(a);
-  debuglst(b,ExpressionBasics.printExpStr,c,d);
-end debugStrExpLstStr;
 
 public function debugStrExpStrCrefStr
   input String a;
@@ -1985,16 +1683,6 @@ algorithm
   print(a + equationString(b) + c);
 end debugStrEqnStr;
 
-public function debugStrEqnStrEqnStr
-  input String a;
-  input BackendDAE.Equation b;
-  input String c;
-  input BackendDAE.Equation d;
-  input String e;
-algorithm
-  print(a + equationString(b) + c + equationString(d) + e);
-end debugStrEqnStrEqnStr;
-
 public function debuglst
   input list<Type_a> lst;
   input FuncTypeType_aToStr f;
@@ -2034,54 +1722,6 @@ end debuglst;
 // These section should be empty. Feel free to sort these functions into one of
 // the upper sections.
 // =============================================================================
-
-public function printCallFunction2StrDIVISION
-"Print the exp of typ DAE.CALL."
-  input DAE.Exp inExp;
-  input String stringDelimiter;
-  input Option<tuple<strongComponentStringRefStrFunc,Type_a>> opcreffunc "tuple of function that print component references and a extra parameter passet throug the function";
-  output String outString;
-  replaceable type Type_a subtypeof Any;
-  partial function strongComponentStringRefStrFunc
-    input DAE.ComponentRef inComponentRef;
-    input Type_a Param;
-    output String outString;
-  end strongComponentStringRefStrFunc;
-algorithm
-  outString := match inExp
-    local
-      String s,s_1,s_2,fs,argstr;
-      Absyn.Path fcn;
-      list<DAE.Exp> args;
-      DAE.Exp e1,e2;
-      DAE.Type  ty;
-    case DAE.CALL(path = Absyn.IDENT("DIVISION"), expLst = {e1,e2,DAE.SCONST(_)}, attr = DAE.CALL_ATTR(ty = ty))
-      algorithm
-        s := ExpressionDump.printExp2Str(DAE.BINARY(e1,DAE.DIV(ty),e2),stringDelimiter,opcreffunc, SOME(printCallFunction2StrDIVISION));
-      then
-        s;
-    case DAE.CALL(path = Absyn.IDENT("DIVISION_ARRAY_SCALAR"),expLst = {e1,e2,DAE.SCONST(_)}, attr = DAE.CALL_ATTR(ty =ty))
-      algorithm
-        s := ExpressionDump.printExp2Str(DAE.BINARY(e1,DAE.DIV_ARRAY_SCALAR(ty),e2),stringDelimiter,opcreffunc, SOME(printCallFunction2StrDIVISION));
-      then
-        s;
-    case DAE.CALL(path = Absyn.IDENT("DIVISION_SCALAR_ARRAY"),expLst = {e1,e2,DAE.SCONST(_)}, attr = DAE.CALL_ATTR(ty =ty))
-      algorithm
-        s := ExpressionDump.printExp2Str(DAE.BINARY(e1,DAE.DIV_SCALAR_ARRAY(ty),e2),stringDelimiter,opcreffunc, SOME(printCallFunction2StrDIVISION));
-      then
-        s;
-    case DAE.CALL(path = fcn,expLst = args)
-      algorithm
-        fs := AbsynUtil.pathString(fcn);
-        argstr := stringDelimitList(
-          List.map3(args, ExpressionDump.printExp2Str, stringDelimiter,opcreffunc, SOME(printCallFunction2StrDIVISION)), ",");
-        s := stringAppend(fs, "(");
-        s_1 := stringAppend(s, argstr);
-        s_2 := stringAppend(s_1, ")");
-      then
-        s_2;
-  end match;
-end printCallFunction2StrDIVISION;
 
 // protected function printVarsStatistics "author: PA
 //
@@ -2382,32 +2022,6 @@ algorithm
   end match;
 end dumpJacobianString;
 
-public function symJacString "dumps a string representation of a jacobian."
-  input tuple<Option<BackendDAE.SymbolicJacobian>, BackendDAE.SparsePattern, BackendDAE.SparseColoring> jacIn;
-  output String sOut;
-algorithm
-  sOut := match jacIn
-    local
-      BackendDAE.BackendDAE dae;
-      BackendDAE.SymbolicJacobian sJac;
-      BackendDAE.SparsePattern sparsePattern;
-      String s;
-  case (SOME(sJac), sparsePattern, _)
-    algorithm
-      (dae,_,_,_,_, _) := sJac;
-      s := "GENERIC JACOBIAN:\n";
-      dumpBackendDAE(dae,"Directional Derivatives System");
-      dumpSparsityPattern(sparsePattern,"Sparse Pattern");
-    then s;
-  case (NONE(), sparsePattern, _)
-    algorithm
-      s := "GENERIC JACOBIAN:\n";
-      dumpSparsityPattern(sparsePattern,"Sparse Pattern");
-    then s;
-
-  end match;
-end symJacString;
-
 public function dumpEqnsStr
 "Helper function to dump."
   input list<BackendDAE.Equation> eqns;
@@ -2506,13 +2120,6 @@ algorithm
   outStr := ComponentReferenceBasics.printComponentRefStr(inVar.varName);
 end varStringShort;
 
-public function dumpKind
-"Helper function to dump."
-  input BackendDAE.VarKind inVarKind;
-algorithm
-  print(kindString(inVarKind));
-end dumpKind;
-
 public function kindString
 "Helper function to dump."
   input BackendDAE.VarKind inVarKind;
@@ -2552,12 +2159,6 @@ algorithm
   end match;
 end kindString;
 
-public function dumpConnectorType
-  input DAE.ConnectorType inConnectorType;
-algorithm
-  print(connectorTypeString(inConnectorType));
-end dumpConnectorType;
-
 public function connectorTypeString
   input DAE.ConnectorType inConnectorType;
   output String connectorTypeStr;
@@ -2568,149 +2169,6 @@ algorithm
     else "";
   end match;
 end connectorTypeString;
-
-public function dumpAttributes
-"Helper function to dump."
-  input Option<DAE.VariableAttributes> inAttr;
-algorithm
-  ():=
-  match inAttr
-    local
-       Option<DAE.Exp> min,max,start,fixed,nominal;
-       Option<Boolean> isProtected,finalPrefix;
-       Option<DAE.Distribution> dist;
-       Option<DAE.StateSelect> stateSelectOption;
-    case NONE() then ();
-    case SOME(DAE.VAR_ATTR_REAL(min=NONE(),max=NONE(),start=NONE(),fixed=NONE(),nominal=NONE(),stateSelectOption=NONE(),isProtected=NONE(),finalPrefix=NONE(),distributionOption=NONE()))
-     then ();
-    case SOME(DAE.VAR_ATTR_REAL(min=min,max=max,start=start,fixed=fixed,nominal=nominal,stateSelectOption=stateSelectOption,isProtected=isProtected,finalPrefix=finalPrefix,distributionOption=dist))
-      algorithm
-        dumpOptExpression(min,"min");
-        dumpOptExpression(max,"max");
-        dumpOptExpression(start,"start");
-        dumpOptExpression(fixed,"fixed");
-        dumpOptExpression(nominal,"nominal");
-        dumpOptStateSelection(stateSelectOption);
-        dumpOptBoolean(isProtected,"protected");
-        dumpOptBoolean(finalPrefix,"final");
-        dumpOptDistribution(dist);
-     then ();
-    case SOME(DAE.VAR_ATTR_INT(min=NONE(),max=NONE(),start=NONE(),fixed=NONE(),isProtected=NONE(),finalPrefix=NONE(),distributionOption=NONE()))
-     then ();
-    case SOME(DAE.VAR_ATTR_INT(min=min,max=max,start=start,fixed=fixed,isProtected=isProtected,finalPrefix=finalPrefix,distributionOption=dist))
-      algorithm
-        dumpOptExpression(min,"min");
-        dumpOptExpression(max,"max");
-        dumpOptExpression(start,"start");
-        dumpOptExpression(fixed,"fixed");
-        dumpOptBoolean(isProtected,"protected");
-        dumpOptBoolean(finalPrefix,"final");
-        dumpOptDistribution(dist);
-     then ();
-    case SOME(DAE.VAR_ATTR_BOOL(start=NONE(),fixed=NONE(),isProtected=NONE(),finalPrefix=NONE()))
-      then ();
-    case SOME(DAE.VAR_ATTR_BOOL(start=start,fixed=fixed,isProtected=isProtected,finalPrefix=finalPrefix))
-      algorithm
-        dumpOptExpression(start,"start");
-        dumpOptExpression(fixed,"fixed");
-        dumpOptBoolean(isProtected,"protected");
-        dumpOptBoolean(finalPrefix,"final");
-     then ();
-    case SOME(DAE.VAR_ATTR_STRING(start=NONE(),isProtected=NONE(),finalPrefix=NONE()))
-     then ();
-    case SOME(DAE.VAR_ATTR_STRING(start=start,isProtected=isProtected,finalPrefix=finalPrefix))
-      algorithm
-        dumpOptExpression(start,"start");
-        dumpOptBoolean(isProtected,"protected");
-        dumpOptBoolean(finalPrefix,"final");
-     then ();
-    case SOME(DAE.VAR_ATTR_ENUMERATION(min=NONE(),max=NONE(),start=NONE(),fixed=NONE(),isProtected=NONE(),finalPrefix=NONE()))
-     then ();
-    case SOME(DAE.VAR_ATTR_ENUMERATION(min=min,max=max,start=start,fixed=fixed,isProtected=isProtected,finalPrefix=finalPrefix))
-      algorithm
-        dumpOptExpression(min,"min");
-        dumpOptExpression(max,"max");
-        dumpOptExpression(start,"start");
-        dumpOptExpression(fixed,"fixed");
-        dumpOptBoolean(isProtected,"protected");
-        dumpOptBoolean(finalPrefix,"final");
-     then ();
-    else ();
-  end match;
-end dumpAttributes;
-
-protected function dumpOptDistribution "
-
-"
-  input Option<DAE.Distribution> dist;
-algorithm
-  () := match dist
-  local
-    DAE.Exp e1,e2,e3;
-
-    case NONE() then ();
-    case SOME(DAE.DISTRIBUTION(e1,e2,e3)) algorithm
-      print("distribution = Distribution("+ExpressionBasics.printExpStr(e1)+", "
-      +ExpressionBasics.printExpStr(e2)+", "
-      +ExpressionBasics.printExpStr(e3)+")");
-    then ();
-  end match;
-end dumpOptDistribution;
-
-
-protected function dumpOptStateSelection "
-
-"
-  input Option<DAE.StateSelect> ss;
-algorithm
-  () := match ss
-  local
-    case SOME(DAE.NEVER()) algorithm print("stateSelect=StateSelect.never "); then ();
-    case SOME(DAE.AVOID()) algorithm print("stateSelect=StateSelect.avoid "); then ();
-    case SOME(DAE.DEFAULT()) then ();
-    case SOME(DAE.PREFER()) algorithm print("stateSelect=StateSelect.prefer "); then ();
-    case SOME(DAE.ALWAYS()) algorithm print("stateSelect=StateSelect.alwas "); then ();
-    else ();
-  end match;
-end dumpOptStateSelection;
-
-protected function dumpOptExpression
-"Helper function to dump."
-  input Option<DAE.Exp> inExp;
-  input String inString;
-algorithm
-  ():=
-  match (inExp,inString)
-    local
-       DAE.Exp e;
-       String s,se,str;
-    case (SOME(e),s)
-      algorithm
-         se := ExpressionBasics.printExpStr(e);
-         str := stringAppendList({s," = ",se," "});
-         print(str);
-     then ();
-    else ();
-  end match;
-end dumpOptExpression;
-
-protected function dumpOptBoolean
-"Helper function to dump."
-  input Option<Boolean> inExp;
-  input String inString;
-algorithm
-  ():=
-  match (inExp,inString)
-    local
-       String s,str;
-    case (SOME(true),s)
-      algorithm
-         str := stringAppendList({s," = true "});
-         print(str);
-     then ();
-    else ();
-  end match;
-end dumpOptBoolean;
 
 public function attributesString
 "Helper function to dump."
@@ -3299,23 +2757,6 @@ algorithm
   end if;
 end dumpComponentsGraphStr2;
 
-public function dumpList "author: PA
-
-  Helper function to dump.
-"
-  input list<Integer> l;
-  input String str;
-protected
-  list<String> s;
-  String sl;
-algorithm
-  s := List.map(l, intString);
-  sl := stringDelimitList(s, ", ");
-  print(str);
-  print(sl);
-  print("\n");
-end dumpList;
-
 public function dumpComponentsOLD "author: PA
 
   Prints the blocks of the BLT sorting on stdout.
@@ -3391,40 +2832,6 @@ end intListStr;
 //   end matchcontinue;
 // end dumpAliasVariable;
 
-public function dumpStateVariables "author: Frenkel TUD 2010-12
-
-  dump State Variables.
-"
-  input BackendDAE.Variables inVars;
-algorithm
-  print("States Variables\n");
-  print("=================\n");
-  BackendVariable.traverseBackendDAEVars(inVars,dumpStateVariable,1);
-  print("\n");
-end dumpStateVariables;
-
-protected function dumpStateVariable
-  input BackendDAE.Var inVar;
-  input Integer inPos;
-  output BackendDAE.Var v;
-  output Integer pos;
-algorithm
-  (v,pos) := matchcontinue (inVar,inPos)
-    local
-      DAE.ComponentRef cr;
-      String scr;
-    case (v,pos)
-      algorithm
-        true := BackendVariable.isStateVar(v);
-        cr := BackendVariable.varCref(v);
-        scr := ComponentReferenceBasics.printComponentRefStr(cr);
-        print(intString(pos)); print(": ");
-        print(scr); print("\n");
-      then (v,pos+1);
-    else (inVar,inPos);
-  end matchcontinue;
-end dumpStateVariable;
-
 public function bltdump "author: Frenkel TUD 2011-03"
   input String headerline;
   input BackendDAE.BackendDAE inDAE;
@@ -3493,8 +2900,8 @@ algorithm
   daeType := printBackendDAEType2String(backendDAEType);
 
   HS := HashSet.emptyHashSet();
-  HS := List.fold(systs, Initialization.collectPreVariablesEqSystem, HS);
-  (_,HS) := BackendDAEUtil.traverseBackendDAEExpsEqns(removedEqs, Expression.traverseSubexpressionsHelper, (Initialization.collectPreVariablesTraverseExp, HS));
+  HS := List.fold(systs, BackendDAEUtil.collectPreVariablesEqSystem, HS);
+  (_,HS) := BackendDAEUtil.traverseBackendDAEExpsEqns(removedEqs, Expression.traverseSubexpressionsHelper, (BackendDAEUtil.collectPreVariablesTraverseExp, HS));
   discstates := BaseHashSet.hashSetList(HS);
   dst := listLength(discstates);
 
@@ -3838,22 +3245,6 @@ algorithm
   end match;
 end dumpCompShort2;
 
-public function dumpNrOfEquations
-"author Frenkel TUD 2012-11
-  prints the number of scalar equations in the dae system"
-  input BackendDAE.BackendDAE inDAE;
-  input String preStr;
-protected
-  list<Integer> nlst;
-  Integer n;
-  BackendDAE.EqSystems systs;
-algorithm
-  BackendDAE.DAE(eqs=systs) := inDAE;
-  nlst := List.map(systs,BackendDAEUtil.systemSize);
-  n := List.fold(nlst,intAdd,0);
-  print(preStr + " NrOfEquations: " + intString(n) + "\n");
-end dumpNrOfEquations;
-
 public function dumpCompInfo"dumps the information about the operations in the component.
 author Waurich TUD 2014-04"
   input BackendDAE.CompInfo compInfo;
@@ -3911,23 +3302,6 @@ end printCompInfo;
 // section for all html-dumping functions
 //
 // =============================================================================
-
-public function dumpEqSystemMatrixHTML"dumps the adjacency matrix for the eqsystem as html file.
-author: waurich TUD 2016-05"
-  input BackendDAE.EqSystem sys;
-protected
-  BackendDAE.AdjacencyMatrix m;
-algorithm
-  if isSome(sys.m) then
-    m := Util.getOption(sys.m);
-  else
-    (_,m,_) := BackendDAEUtil.getAdjacencyMatrix(sys,BackendDAE.NORMAL(),NONE(),false); //no shared available so dump regular system.
-  end if;
-  BackendDump.dumpEqSystem(sys,"SYS");
-  BackendDump.dumpMatrixHTML(m,List.map(List.intRange(BackendDAEUtil.systemSize(sys)),intString),
-                               List.map(BackendVariable.varList(sys.orderedVars),BackendDump.varStringShort),
-                               "MATRIX_"+intString(BackendDAEUtil.systemSize(sys)));
-end dumpEqSystemMatrixHTML;
 
 public function dumpEqSystemBLTmatrixHTML"dumps the adjacency matrix for the eqsystem as html file.
 author: waurich TUD 2016-05"
@@ -4033,24 +3407,6 @@ algorithm
     dumpBipartiteGraphStrongComponent2(vars,eqs,m,varAtts,eqAtts,"BipartiteGraph2_"+fileName);
   end if;
 end dumpBipartiteGraphEqSystem;
-
-public function dumpBipartiteGraphStrongComponent"dumps a bipartite graph of an equation system or a torn system as graphml.Can be opened with yEd.
-waurich: TUD 2014-09"
-  input BackendDAE.StrongComponent inComp;
-  input BackendDAE.EqSystem eqSys;
-  input Option<AvlTreePathFunction.Tree> funcs;
-  input String name;
-protected
-  BackendDAE.EquationArray eqs;
-  BackendDAE.Variables vars;
-  list<BackendDAE.Var> varLst;
-  list<BackendDAE.Equation> eqLst;
-algorithm
-  BackendDAE.EQSYSTEM(orderedVars=vars, orderedEqs=eqs) := eqSys;
-  varLst := BackendVariable.varList(vars);
-  eqLst := BackendEquation.equationList(eqs);
-  dumpBipartiteGraphStrongComponent1(inComp,eqLst,varLst,funcs,name);
-end dumpBipartiteGraphStrongComponent;
 
 public function dumpBipartiteGraphStrongComponent1"helper function for dumpBipartiteGraphStrongComponent which handles either an equationsystem or a torn system"
   input BackendDAE.StrongComponent inComp;
@@ -4203,95 +3559,6 @@ algorithm
   graphInfoOut := (graphInfo,graphIdx);
 end addEqNodesToGraph;
 
-public function dumpDAGStrongComponent"dumps a directed acyclic graph for the matched strongly connected component"
-  input HpcOmTaskGraph.TaskGraph graphIn;
-  input HpcOmTaskGraph.TaskGraphMeta metaIn;
-  input String fileName;
-protected
-  Integer graphIdx, nameAttIdx;
-  GraphML.GraphInfo graphInfo;
-algorithm
-  graphInfo := GraphML.createGraphInfo();
-  (graphInfo, (_,graphIdx)) := GraphML.addGraph("TornSystemGraph", true, graphInfo);
-  (graphInfo,(_,nameAttIdx)) := GraphML.addAttribute("", "Name", GraphML.TYPE_STRING(), GraphML.TARGET_NODE(), graphInfo);
-  graphInfo := buildGraphInfoDAG(graphIn,metaIn,graphInfo,graphIdx,{nameAttIdx});
-  GraphML.dumpGraph(graphInfo, fileName+".graphml");
-end dumpDAGStrongComponent;
-
-protected function buildGraphInfoDAG"helper function for dumpDAGStrongComponent"
-  input HpcOmTaskGraph.TaskGraph graphIn;
-  input HpcOmTaskGraph.TaskGraphMeta metaIn;
-  input GraphML.GraphInfo graphInfoIn;
-  input Integer graphIdx;
-  input list<Integer> attIdcs;
-  output GraphML.GraphInfo graphInfoOut;
-protected
-  list<Integer> nodeIdcs;
-  list<GraphML.Node> nodes;
-  Integer nameAttIdx;
-algorithm
-  nameAttIdx := listHead(attIdcs);
-  nodeIdcs := List.intRange(arrayLength(graphIn));
-  graphInfoOut := List.fold4(nodeIdcs,addNodeToDAG,graphIn,metaIn,graphIdx,{nameAttIdx},graphInfoIn);
-  GraphML.GRAPHINFO(nodes=nodes) := graphInfoOut;
-end buildGraphInfoDAG;
-
-protected function addNodeToDAG"add a node to a DAG.
-author:Waurich TUD 2014-07"
-  input Integer nodeIdx;
-  input HpcOmTaskGraph.TaskGraph graphIn;
-  input HpcOmTaskGraph.TaskGraphMeta metaIn;
-  input Integer graphIdx;
-  input list<Integer> atts; //{nameAtt}
-  input GraphML.GraphInfo graphInfoIn;
-  output GraphML.GraphInfo graphInfoOut;
-protected
-  GraphML.GraphInfo tmpGraph;
-  Integer nameAttIdx;
-  list<Integer> childNodes;
-  array<String> compDescs;
-  array<list<Integer>> inComps;
-  GraphML.NodeLabel nodeLabel;
-  String nodeString, nodeDesc, compName;
-algorithm
-  HpcOmTaskGraph.TASKGRAPHMETA(inComps=inComps,compDescs=compDescs) := metaIn;
-  nodeDesc := arrayGet(compDescs,nodeIdx);
-  nodeString := intString(nodeIdx);
-  compName := stringDelimitList(List.map(arrayGet(inComps,nodeIdx),intString),",");
-  nameAttIdx := listGet(atts,1);
-  nodeLabel := GraphML.NODELABEL_INTERNAL(nodeString,NONE(),GraphML.FONTPLAIN());
-  (tmpGraph,_) := GraphML.addNode("Node"+intString(nodeIdx),
-                                              GraphML.COLOR_ORANGE,
-                                              GraphML.BORDERWIDTH_STANDARD,
-                                              {nodeLabel},
-                                              GraphML.RECTANGLE(),
-                                              SOME(nodeDesc),
-                                              {(nameAttIdx,compName)},
-                                              graphIdx,
-                                              graphInfoIn);
-  childNodes := arrayGet(graphIn,nodeIdx);
-  graphInfoOut := List.fold1(childNodes, addDirectedEdge, nodeIdx, tmpGraph);
-end addNodeToDAG;
-
-protected function addDirectedEdge"add a directed edge from child to parent
-author: Waurich TUD 2014-07"
-  input Integer child;
-  input Integer parent;
-  input GraphML.GraphInfo graphInfoIn;
-  output GraphML.GraphInfo graphInfoOut;
-algorithm
-  (graphInfoOut,_) := GraphML.addEdge( "Edge" + intString(parent)+intString(child),
-                                      "Node" + intString(child),
-                                      "Node" + intString(parent),
-                                      GraphML.COLOR_BLACK,
-                                      GraphML.LINE(),
-                                      GraphML.LINEWIDTH_STANDARD,
-                                      false,{},
-                                      (GraphML.ARROWNONE(),GraphML.ARROWSTANDART()),
-                                      {},
-                                      graphInfoIn);
-end addDirectedEdge;
-
 protected function addVarNodeToGraph "adds a node for a variable to the graph.
 author:Waurich TUD 2013-12"
   input Integer indx;
@@ -4323,38 +3590,6 @@ algorithm
   (graphInfo,_) := GraphML.addNode(varNodeId, GraphML.COLOR_ORANGE2,GraphML.BORDERWIDTH_STANDARD, {nodeLabel},GraphML.ELLIPSE(),SOME(varString),{(nameAttrIdx,varString),(typeAttIdx,typeStr),(idxAttrIdx,daeIdxStr)},graphIdx,graphInfo);
   graphInfoOut := (graphInfo,graphIdx);
 end addVarNodeToGraph;
-
-protected function addEqNodeToGraph "adds a node for an equation to the graph.
-author:Waurich TUD 2013-12"
-  input Integer indx;
-  input BackendDAE.EquationArray eqs;
-  input list<tuple<Boolean,String>> attsIn; // <isResEq,"daeIdx">
-  input list<Integer> attributeIdcs;//<name,type>
-  input tuple<GraphML.GraphInfo,Integer> graphInfoIn;
-  output tuple<GraphML.GraphInfo,Integer> graphInfoOut;
-protected
-  BackendDAE.Equation eq;
-  Boolean isResEq;
-  Integer nameAttrIdx,typeAttrIdx,idxAttrIdx,  graphIdx;
-  String eqString, eqNodeId, idxString, typeStr, daeIdxStr;
-  GraphML.GraphInfo graphInfo;
-  GraphML.NodeLabel nodeLabel;
-algorithm
-  (graphInfo,graphIdx) := graphInfoIn;
-  nameAttrIdx := listGet(attributeIdcs,1);
-  typeAttrIdx := listGet(attributeIdcs,2); // if its a residual or not
-  idxAttrIdx := listGet(attributeIdcs,3);
-  isResEq := Util.tuple21(listGet(attsIn,indx));
-  daeIdxStr := Util.tuple22(listGet(attsIn,indx));
-  typeStr := if isResEq then "residualEq" else "otherEq";
-  {eq} := BackendEquation.getList({indx}, eqs);
-  eqString := BackendDump.equationString(eq);
-  eqNodeId := getEqNodeIdx(indx);
-  idxString := intString(indx);
-  nodeLabel := GraphML.NODELABEL_INTERNAL(idxString,NONE(),GraphML.FONTPLAIN());
-  (graphInfo,_) := GraphML.addNode(eqNodeId,GraphML.COLOR_GREEN2,GraphML.BORDERWIDTH_STANDARD,{nodeLabel},GraphML.RECTANGLE(),SOME(eqString),{(nameAttrIdx,eqString),(typeAttrIdx,typeStr),(idxAttrIdx,daeIdxStr)},graphIdx,graphInfo);
-  graphInfoOut := (graphInfo,graphIdx);
-end addEqNodeToGraph;
 
 protected function addEdgeToGraph "adds an edge to the graph by traversing the adjacency matrix.
 author:Waurich TUD 2013-12"
@@ -4561,43 +3796,6 @@ algorithm
     then false;
   end match;
 end isResidualEq;
-
-public function SSSHandlerArgString"
-author:Waurich"
-  input  Option<BackendDAE.StructurallySingularSystemHandlerArg> arg;
-protected
-  BackendDAE.StateOrder stateorder;
-  BackendDAE.ConstraintEquations constraints;
-  array<list<Integer>> eqs2EqIdxs;
-  array<Integer> eqIdx2Eq;
-  Integer numEqs;
-algorithm
-  if isSome(arg) then
-    SOME((stateorder,constraints,eqs2EqIdxs,eqIdx2Eq,numEqs)) := arg;
-    print(intString(numEqs)+"eqs before IR\n");
-    dumpStateOrder(stateorder);
-    print("Constraints:\n"+constraintEquationString(constraints)+"\n");
-  else
-    print("Empty StructurallySingularSystemHandlerArg\n");
-  end if;
-end SSSHandlerArgString;
-
-public function constraintEquationString"
-author:Waurich"
-  input BackendDAE.ConstraintEquations constraints;
-  output String s = "";
-protected
-  Integer i;
-  String s1;
-algorithm
-  for i in 1:arrayLength(constraints) loop
-    s1 := stringDelimitList(List.map(arrayGet(constraints,i),BackendDump.equationString),"\n")+"\n------------------\n";
-    if listEmpty(arrayGet(constraints,i)) then
-      s1 := "empty Constraints\n";
-    end if;
-    s := "eq "+intString(i) +": "+ s1 + s;
-  end for;
-end constraintEquationString;
 
 public function dumpStateOrder
 "author: Frenkel TUD 2011-05

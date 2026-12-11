@@ -1,7 +1,6 @@
 // name:     CopyClass10
 // keywords:
 // status:   correct
-// cflags:   -d=newInst
 //
 
 loadString("

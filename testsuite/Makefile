@@ -1,5 +1,4 @@
 SLOWLOGS = \
-bootstrapping.log \
 msl40simulation.log \
 msl41simulation.log \
 msl41simulation_cpp_mini.log \
@@ -8,7 +7,6 @@ flatteningPlanarMechanics.log \
 TestMedia.log \
 cppruntime.log \
 cppruntimeHpcom.log \
-cppruntimeFMU1.log \
 cppruntimeFMU2.log \
 cppruntimeFMU3.log \
 cppruntimeOutputFormat.log \
@@ -146,7 +144,6 @@ modelicamodification.log \
 modelicaconnectors.log \
 modelicablocks.log \
 parser.log \
-meta.log \
 biochem.log \
 flatteningmodelicamsl.log \
 flatteningmosfiles.log \
@@ -159,7 +156,6 @@ linearization.log \
 modelicaML.log \
 streams.log \
 redeclare.log \
-fmi_me_10.log \
 fmi_me_20.log \
 fmi_me_30.log \
 fmi_cs_30.log \
@@ -170,7 +166,6 @@ uncertainties.log \
 dataReconciliation.log \
 dataReconciliationNBackend.log \
 scodeinst.log \
-xml.log \
 xogeny.log \
 openmodelicadiff.log \
 basemodelica.log
@@ -210,7 +205,7 @@ omc-diff :
 	 exit 1
 test : slow.logs fast.logs
 	@cat `ls $(FASTLOGS) $(SLOWLOGS) | sort`
-	@rm -f {flattening/modelica/asserts,flattening/modelica/algorithms-functions,flattening/modelica/arrays,flattening/modelica/others,flattening/modelica/external-functions,flattening/modelica/equations,flattening/modelica/built-in-functions,flattening/modelica/extends,flattening/modelica/operators,flattening/modelica/packages,flattening/modelica/declarations,flattening/modelica/enums,flattening/modelica/synchronous,flattening/modelica/statemachines,flattening/modelica/scoping,flattening/modelica/types,flattening/modelica/modification,flattening/modelica/connectors,flattening/modelica/blocks,flattening/modelica/streams,flattening/modelica/msl,metamodelica/meta,flattening/modelica/records,openmodelica/interactive-API,openmodelica/instance-API,flattening/modelica/mosfiles}/*.{dll,so,exe};
+	@rm -f {flattening/modelica/asserts,flattening/modelica/algorithms-functions,flattening/modelica/arrays,flattening/modelica/others,flattening/modelica/external-functions,flattening/modelica/equations,flattening/modelica/built-in-functions,flattening/modelica/extends,flattening/modelica/operators,flattening/modelica/packages,flattening/modelica/declarations,flattening/modelica/enums,flattening/modelica/synchronous,flattening/modelica/statemachines,flattening/modelica/scoping,flattening/modelica/types,flattening/modelica/modification,flattening/modelica/connectors,flattening/modelica/blocks,flattening/modelica/streams,flattening/modelica/msl,flattening/modelica/records,openmodelica/interactive-API,openmodelica/instance-API,flattening/modelica/mosfiles}/*.{dll,so,exe};
 test-oldresult:
 	@cat `ls $(FASTLOGS) $(SLOWLOGS) | sort`
 test-oldresult-summary:
@@ -219,7 +214,7 @@ test-oldresult-summary:
 	@grep ^== test.log | grep failed | gawk '{ fail += $$2; sum += $$5 } END {printf "== Total: %d out of %d failed\n",fail,sum}'
 fast : omc-diff fast.logs
 	@cat `ls $(FASTLOGS) | sort`
-	@rm -f {flattening/modelica/asserts,flattening/modelica/algorithms-functions,flattening/modelica/arrays,flattening/modelica/others,flattening/modelica/external-functions,flattening/modelica/equations,flattening/modelica/built-in-functions,flattening/modelica/extends,flattening/modelica/operators,flattening/modelica/packages,flattening/modelica/declarations,flattening/modelica/enums,flattening/modelica/synchronous,flattening/modelica/statemachines,flattening/modelica/scoping,flattening/modelica/types,flattening/modelica/modification,flattening/modelica/connectors,flattening/modelica/blocks,flattening/modelica/streams,flattening/modelica/msl,metamodelica/meta,flattening/modelica/records}/*.{dll,so,exe};
+	@rm -f {flattening/modelica/asserts,flattening/modelica/algorithms-functions,flattening/modelica/arrays,flattening/modelica/others,flattening/modelica/external-functions,flattening/modelica/equations,flattening/modelica/built-in-functions,flattening/modelica/extends,flattening/modelica/operators,flattening/modelica/packages,flattening/modelica/declarations,flattening/modelica/enums,flattening/modelica/synchronous,flattening/modelica/statemachines,flattening/modelica/scoping,flattening/modelica/types,flattening/modelica/modification,flattening/modelica/connectors,flattening/modelica/blocks,flattening/modelica/streams,flattening/modelica/msl,flattening/modelica/records}/*.{dll,so,exe};
 simulation: omc-diff simulation.logs
 	@cat `ls $(SIMULATIONLOGS) | sort` > simulation.log
 	@cat simulation.log
@@ -476,9 +471,6 @@ simulationtypes.log: omc-diff
 flatteningmosfiles.log: omc-diff
 	$(MAKE) -C flattening/modelica/mosfiles -f Makefile test > $@
 	@echo $@ done
-meta.log: omc-diff
-	$(MAKE) -C metamodelica/meta -f Makefile test > $@
-	@echo $@ done
 records.log: omc-diff
 	$(MAKE) -C flattening/modelica/records -f Makefile test > $@
 	@echo $@ done
@@ -504,9 +496,6 @@ cppruntimeHpcom.log: omc-diff
 cppruntimeOMEdit.log: omc-diff
 	$(MAKE) -j1 -C openmodelica/cppruntime/omedit -f Makefile test  > $@
 	@echo $@ done
-cppruntimeFMU1.log: omc-diff
-	$(MAKE) -j1 -C openmodelica/cppruntime/fmu/modelExchange/1.0 -f Makefile test  > $@
-	@echo $@ done
 cppruntimeFMU2.log: omc-diff
 	$(MAKE) -j1 -C openmodelica/cppruntime/fmu/modelExchange/2.0 -f Makefile test  > $@
 	@echo $@ done
@@ -531,9 +520,6 @@ linearization.log: omc-diff
 modelicaML.log: omc-diff
 	$(MAKE) -C openmodelica/modelicaML -f Makefile test > $@
 	@echo $@ done
-bootstrapping.log: omc-diff
-	$(MAKE) -C openmodelica/bootstrapping -f Makefile test > $@
-	@echo $@ done
 biochem.log: omc-diff
 	$(MAKE) -C flattening/libraries/biochem -f Makefile test > $@
 	@echo $@ done
@@ -557,9 +543,6 @@ MathematicalAspects_simulation.log: omc-diff
 	@echo $@ done
 PNlib_simulation.log: omc-diff
 	$(MAKE) -C simulation/libraries/3rdParty/PNlib -f Makefile test > $@
-	@echo $@ done
-fmi_me_10.log: omc-diff
-	$(MAKE) -C openmodelica/fmi/ModelExchange/1.0/ -f Makefile test > $@
 	@echo $@ done
 fmi_me_20.log: omc-diff
 	$(MAKE) -C openmodelica/fmi/ModelExchange/2.0/ -f Makefile test > $@
@@ -605,9 +588,6 @@ simulationDrModelica.log: omc-diff
 	@echo $@ done
 scodeinst.log: omc-diff
 	$(MAKE) -C flattening/modelica/scodeinst -f Makefile test > $@
-	@echo $@ done
-xml.log: omc-diff
-	$(MAKE) -C openmodelica/xml -f Makefile test > $@
 	@echo $@ done
 parallel.log: omc-diff
 	$(MAKE) -C simulation/modelica/parallel -f Makefile test > $@
@@ -728,11 +708,9 @@ clean_g_2 :
 	$(MAKE) -C flattening/modelica/mosfiles -f Makefile clean
 	$(MAKE) -C flattening/modelica/msl -f Makefile clean
 	$(MAKE) -C flattening/modelica/records -f Makefile clean
-	$(MAKE) -C metamodelica/meta -f Makefile clean
 	$(MAKE) -C openmodelica/cppruntime -f Makefile clean
 	$(MAKE) -C openmodelica/cppruntime/hpcom -f Makefile clean
 	$(MAKE) -C openmodelica/cppruntime/omedit -f Makefile clean
-	$(MAKE) -C openmodelica/cppruntime/fmu/modelExchange/1.0 -f Makefile clean
 	$(MAKE) -C openmodelica/cppruntime/fmu/modelExchange/2.0 -f Makefile clean
 	$(MAKE) -C openmodelica/cppruntime/fmu/modelExchange/3.0 -f Makefile clean
 	$(MAKE) -C openmodelica/cppruntime/staticLinking -f Makefile clean
@@ -745,7 +723,6 @@ clean_g_2 :
 	$(MAKE) -C openmodelica/instance-API -f Makefile clean
 	$(MAKE) -C openmodelica/parser -f Makefile clean
 	$(MAKE) -C openmodelica/typed-API -f Makefile clean
-	$(MAKE) -C openmodelica/xml -f Makefile clean
 	$(MAKE) -C simulation/modelica/algorithms_functions -f Makefile clean
 	$(MAKE) -C simulation/modelica/arrays -f Makefile clean
 	$(MAKE) -C simulation/modelica/asserts -f Makefile clean
@@ -773,7 +750,6 @@ clean_g_3 :
 	$(MAKE) -C simulation/libraries/msl40 -f Makefile clean
 	$(MAKE) -C simulation/libraries/msl41 -f Makefile clean
 	$(MAKE) -C simulation/libraries/msl41_cpp -f Makefile clean
-	$(MAKE) -C openmodelica/bootstrapping -f Makefile clean
 	$(MAKE) -C openmodelica/linearization -f Makefile clean
 	$(MAKE) -C openmodelica/modelicaML -f Makefile clean
 
@@ -783,7 +759,6 @@ clean_g_4:
 	$(MAKE) -C openmodelica/fmi/CoSimulation/2.0 -f Makefile clean
 	$(MAKE) -C openmodelica/fmi/CoSimulation/3.0 -f Makefile clean
 	$(MAKE) -C openmodelica/fmi/CoSimulationStandAlone -f Makefile clean
-	$(MAKE) -C openmodelica/fmi/ModelExchange/1.0 -f Makefile clean
 	$(MAKE) -C openmodelica/fmi/ModelExchange/2.0 -f Makefile clean
 	$(MAKE) -C openmodelica/fmi/ModelExchange/3.0 -f Makefile clean
 	$(MAKE) -C omsimulator -f Makefile clean

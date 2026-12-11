@@ -2,6 +2,8 @@
 name = "openmodelica_ast"
 version = "0.1.0"
 edition = "2024"
+# Links OMEncryption for the `encryption` feature.
+build = "link_encryption.rs"
 
 [dependencies]
 openmodelica_wasi.workspace = true
@@ -18,5 +20,10 @@ encoding_rs.workspace = true
 
 [target.'cfg(unix)'.dependencies]
 libc.workspace = true
+
+[features]
+# Load encrypted packages through OMEncryption, which the build script links
+# from OMC_ENCRYPTION_NATIVE_DIR.
+encryption = []
 
 [dev-dependencies]

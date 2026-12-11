@@ -1,38 +1,33 @@
 // Manually written file.
 //
-// Rust counterpart of `OMCompiler/Compiler/runtime/OMSimulator_omc.c` for the
-// `external "C"` bodies of `OMCompiler/Compiler/Util/OMSimulatorExt.mo`
+// The `external "C"` bodies of `OMCompiler/Compiler/Util/OMSimulatorExt.mo`
 // (`statusToString` is plain MetaModelica and is hand-ported at the bottom).
 //
-// The C runtime does not link OMSimulator; it `dlopen`s `libOMSimulator` from
-// the installation on the first `loadOMSimulator()` call and resolves each
-// `oms_*` entry point from it. We mirror that:
+// omc does not link OMSimulator; it `dlopen`s `libOMSimulator` from the
+// installation on the first `loadOMSimulator()` call and resolves each
+// `oms_*` entry point from it:
 //
 //   * `loadOMSimulator` opens
-//     `<install>/lib/<triple>/omc/libOMSimulator<dllExt>` (on Windows the C
-//     code loads `<install>/bin/libOMSimulator<dllExt>` instead) with
-//     `RTLD_LAZY` and keeps the handle in a process-global slot.
+//     `<install>/lib/<triple>/omc/libOMSimulator<dllExt>` (on Windows
+//     `<install>/bin/libOMSimulator<dllExt>`) with `RTLD_LAZY` and keeps the
+//     handle in a process-global slot.
 //   * Every wrapper resolves its symbol from that handle and forwards the
 //     call. Calling any wrapper before `loadOMSimulator()` — or with a
-//     library that lacks the symbol — prints the same
-//     `could not locate the function <name>` message as the C wrapper and
-//     exits with status 0, because scripts compare that output verbatim.
-//   * `unloadOMSimulator` closes the handle. (The C code `dlclose`s but
-//     keeps the stale handle and function pointers around, so a second
-//     load/call sequence after unload is undefined behavior there. We clear
-//     the slot instead so load→unload→load works; for the load-once usage in
-//     all scripts the behavior is identical.)
+//     library that lacks the symbol — prints
+//     `could not locate the function <name>` and exits with status 0,
+//     because scripts compare that output verbatim.
+//   * `unloadOMSimulator` closes the handle and clears the slot, so
+//     load→unload→load works.
 //
-// Symbols are resolved per call (`dlsym` on the held handle) instead of all
-// at once like the C `resolveFunctionNames()`. Observable behavior is the
-// same — the C code also only notices a missing symbol when the wrapper is
-// called — and these calls are never on a hot path (each one drives a whole
-// model-composition/simulation step inside OMSimulator).
+// Symbols are resolved per call (`dlsym` on the held handle), so a missing
+// symbol shows only when the wrapper is called. These calls are never on a
+// hot path (each one drives a whole model-composition/simulation step inside
+// OMSimulator).
 //
 // Thread-safety: the handle lives behind a `Mutex`; the function pointer is
 // resolved under the lock and the foreign call is made after dropping it.
-// Concurrent calls into OMSimulator itself are no more synchronized than in
-// the C omc (OMSimulator has its own global model state).
+// Concurrent calls into OMSimulator itself are not synchronized (OMSimulator
+// has its own global model state).
 
 #![allow(non_snake_case)]
 
@@ -102,7 +97,7 @@ macro_rules! oms_sym {
     ($name:expr => $fty:ty) => {{
         let addr = resolve($name);
         // SAFETY: the symbol comes from libOMSimulator whose C API declares
-        // exactly this signature (see the typedefs in OMSimulator_omc.c).
+        // exactly this signature.
         unsafe { std::mem::transmute::<usize, $fty>(addr) }
     }};
 }
@@ -115,8 +110,8 @@ pub fn loadOMSimulator() -> i32 {
         // fails (it falls back to the executable's prefix). Use "" so the
         // failure mode is the load-error message below, not a crash.
         let path = Settings::getInstallationDirectoryPath().unwrap_or_else(|_| arcstr::literal!(""));
-        // Same layout split as the C code: Windows installs the DLL next to
-        // the executables under bin/, unix under lib/<triple>/omc/.
+        // Windows installs the DLL next to the executables under bin/, unix
+        // under lib/<triple>/omc/.
         let full_file_name = if cfg!(windows) {
             format!("{path}/bin/libOMSimulator{}", Autoconf::dllExt)
         } else {

@@ -1,7 +1,6 @@
 // name:     CopyClass5
 // keywords:
 // status:   correct
-// cflags:   -d=newInst
 //
 // Checks that copyClass doesn't load libraries if they're referenced,
 // since such references are already fully qualified anyway.

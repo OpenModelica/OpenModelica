@@ -419,6 +419,7 @@ NLS_SOLVER_STATUS solveHybrd(DATA *data, threadData_t *threadData, NONLINEAR_SYS
 {
   DATA_HYBRD* hybrdData = (DATA_HYBRD*)nlsData->solverData;
   int eqSystemNumber = nlsData->equationIndex;
+  hybrdData->userData->threadData = threadData;
 
   int i, j;
   integer iflag = 1;

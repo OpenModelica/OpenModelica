@@ -1,7 +1,6 @@
 // Manually written file.
 //
-// Rust port of `OMCompiler/Compiler/Util/File.mo` and its companion C runtime
-// `OMCompiler/Compiler/Util/omc_file_ext.h`.
+// Rust port of `OMCompiler/Compiler/Util/File.mo`.
 //
 // The MetaModelica source declares `File` as an ExternalObject whose runtime
 // representation in C is `__OMC_FILE { FILE* file; mmc_sint_t cnt; const char*
@@ -44,7 +43,7 @@ use std::collections::HashMap;
 #[cfg(not(target_arch = "wasm32"))]
 use std::fs::OpenOptions;
 #[cfg(not(target_arch = "wasm32"))]
-use std::io::{BufWriter, Seek, SeekFrom, Write};
+use std::io::{BufWriter, Seek, Write};
 use std::sync::{Arc, Mutex};
 
 use arcstr::{ArcStr, literal};
@@ -176,20 +175,17 @@ thread_local! {
     /// constructor path — see the module-level comment. Maps the punned
     /// `Option<Integer>` handle to a clone of the `File`. Entries are
     /// created by [`getReference`] and removed by [`releaseReference`];
-    /// a Text dropped without `Tpl.closeFile` leaks its entry, exactly as
-    /// the C version leaks the un-decremented refcount (and never closes
-    /// the file).
+    /// a Text dropped without `Tpl.closeFile` leaks its entry (and never
+    /// closes the file).
     static FILE_REGISTRY: RefCell<HashMap<i32, File>> = RefCell::new(HashMap::new());
-    /// Next registry handle. Starts at 1 — the C side's NULL/None means
-    /// "no reference", so 0 is never a valid handle.
+    /// Next registry handle. Starts at 1: 0 is never a valid handle.
     static NEXT_FILE_REF: Cell<i32> = const { Cell::new(1) };
 }
 
 impl File {
     /// Constructor. `fromID` mirrors the MM signature: `None` creates a new
     /// (unopened) file object; `Some(id)` reconstructs the `File` registered
-    /// under `id` by [`getReference`] (the C runtime bumps the refcount on a
-    /// raw pointer here; cloning the `Arc` handle is the Rust equivalent).
+    /// under `id` by [`getReference`] (a clone of the `Arc` handle).
     pub fn new(fromID: Option<i32>) -> Result<File> {
         match fromID {
             None => Ok(File {
@@ -227,8 +223,7 @@ pub fn open(file: File, filename: ArcStr, mode: Mode) -> Result<()> {
     let mut guard = file.inner.lock().unwrap();
     #[cfg(not(target_arch = "wasm32"))]
     {
-        // If a file is already open, close it (drop it) before opening a new one,
-        // matching the C runtime's behavior.
+        // If a file is already open, close it (drop it) before opening a new one.
         guard.file = None;
         let handle = match mode {
             Mode::Read => OpenOptions::new().read(true).open(filename.as_str()),
@@ -343,16 +338,8 @@ fn fmt_int_field(data: i32, zero: bool, width: usize) -> String {
 }
 
 pub fn writeReal(file: File, data: metamodelica::Real, format: ArcStr) -> Result<()> {
-    // The MetaModelica formal is `input Real data`; `Real` maps to
-    // `metamodelica::Real` (`OrderedFloat<f64>`) in generated code, so callers
-    // pass that. Operate on the inner `f64` via `.0`.
-    let data = data.0;
+    let s = crate::System::sprintff(format, data)?;
     let mut guard = file.inner.lock().unwrap();
-    let s = match format.as_str() {
-        "%.15g" => format!("{:.15e}", data).replace("e0", ""),
-        // Generic fallback: just print using Rust's default Display.
-        _ => data.to_string(),
-    };
     guard.write_bytes(s.as_bytes(), "writeReal")
 }
 
@@ -419,37 +406,6 @@ pub fn writeEscape(file: File, data: ArcStr, escape: Escape) -> Result<()> {
     guard.write_bytes(&buf, "writeEscape")
 }
 
-pub fn seek(file: File, offset: i32, whence: Whence) -> Result<bool> {
-    let mut guard = file.inner.lock().unwrap();
-    #[cfg(not(target_arch = "wasm32"))]
-    {
-        let Some(f) = guard.file.as_mut() else { return Ok(false) };
-        let from = match whence {
-            Whence::Set => SeekFrom::Start(offset as u64),
-            Whence::Current => SeekFrom::Current(offset as i64),
-            Whence::End => SeekFrom::End(offset as i64),
-        };
-        Ok(f.seek(from).is_ok())
-    }
-    #[cfg(target_arch = "wasm32")]
-    {
-        if guard.mode.is_none() {
-            return Ok(false);
-        }
-        let base = match whence {
-            Whence::Set => 0i64,
-            Whence::Current => guard.pos as i64,
-            Whence::End => guard.buf.len() as i64,
-        };
-        let np = base + offset as i64;
-        if np < 0 {
-            return Ok(false);
-        }
-        guard.pos = np as usize;
-        Ok(true)
-    }
-}
-
 pub fn tell(file: File) -> i32 {
     let mut guard = file.inner.lock().unwrap();
     #[cfg(not(target_arch = "wasm32"))]
@@ -469,13 +425,6 @@ pub fn tell(file: File) -> i32 {
             None => -1,
         }
     }
-}
-
-pub fn getFilename(file: Option<i32>) -> Result<ArcStr> {
-    // `file` is the opaque registry handle produced by `getReference`.
-    let file = File::new(file)?;
-    let guard = file.inner.lock().unwrap();
-    Ok(guard.name.clone())
 }
 
 pub fn noReference() -> Option<i32> {

@@ -60,7 +60,6 @@ class GeneralSettingsPage;
 class LibrariesPage;
 class TextEditorPage;
 class ModelicaEditorPage;
-class MetaModelicaEditorPage;
 class CRMLEditorPage;
 class MOSEditorPage;
 class OMSimulatorEditorPage;
@@ -80,7 +79,6 @@ class FMIPage;
 class LanguageServerPage;
 class OMSimulatorPage;
 class SensitivityOptimizationPage;
-class TraceabilityPage;
 class CloudStoragePage;
 class TabSettings;
 class StackFramesWidget;
@@ -113,7 +111,6 @@ public:
   void readTextEditorSettings();
   void readModelicaEditorSettings();
   void readMOSEditorSettings();
-  void readMetaModelicaEditorSettings();
   void readOMSimulatorEditorSettings();
   void readCRMLEditorSettings();
   void readCEditorSettings();
@@ -131,7 +128,6 @@ public:
   void readFMISettings();
   void readOMSimulatorSettings();
   void readSensitivityOptimizationSettings();
-  void readTraceabilitySettings();
   void readLanguageServerSettings();
   void readCloudStorageSettings();
   void saveGeneralSettings();
@@ -140,14 +136,12 @@ public:
   void saveTextEditorSettings();
   void saveModelicaEditorSettings();
   void saveMOSEditorSettings();
-  void saveMetaModelicaEditorSettings();
   void saveOMSimulatorEditorSettings();
   void saveCRMLEditorSettings();
   void saveCEditorSettings();
   void saveHTMLEditorSettings();
   void saveOMSimulatorSettings();
   void saveSensitivityOptimizationSettings();
-  void saveTraceabilitySettings();
   void saveLanguageServerSettings();
   void saveCloudStorageSettings();
   void saveGraphicalViewsSettings();
@@ -170,7 +164,6 @@ public:
   LibrariesPage* getLibrariesPage() {return mpLibrariesPage;}
   TextEditorPage* getTextEditorPage() {return mpTextEditorPage;}
   ModelicaEditorPage* getModelicaEditorPage() {return mpModelicaEditorPage;}
-  MetaModelicaEditorPage* getMetaModelicaEditorPage() {return mpMetaModelicaEditorPage;}
   CRMLEditorPage* getCRMLEditorPage() {return mpCRMLEditorPage;}
   MOSEditorPage* getMOSEditorPage() {return mpMOSEditorPage;}
   OMSimulatorEditorPage* getOMSimulatorEditorPage() {return mpOMSimulatorEditorPage;}
@@ -190,7 +183,6 @@ public:
   void saveFMIExportDefaults() {saveFMISettings();}
   OMSimulatorPage* getOMSimulatorPage() {return mpOMSimulatorPage;}
   SensitivityOptimizationPage* getSensitivityOptimizationPage() {return mpSensitivityOptimizationPage;}
-  TraceabilityPage* getTraceabilityPage() {return mpTraceabilityPage;}
   LanguageServerPage* getLanguageServerPage() {return mpLanguageServerPage;}
   CloudStoragePage* getCloudStoragePage() {return mpCloudStoragePage;}
   void emitModelicaEditorSettingsChanged() {emit modelicaEditorSettingsChanged();}
@@ -200,7 +192,6 @@ public:
 signals:
   void textSettingsChanged();
   void modelicaEditorSettingsChanged();
-  void metaModelicaEditorSettingsChanged();
   void crmlEditorSettingsChanged();
   void mosEditorSettingsChanged();
   void omsimulatorEditorSettingsChanged();
@@ -218,7 +209,6 @@ private:
   TextEditorPage *mpTextEditorPage;
   ModelicaEditorPage *mpModelicaEditorPage;
   MOSEditorPage *mpMOSEditorPage;
-  MetaModelicaEditorPage *mpMetaModelicaEditorPage;
   OMSimulatorEditorPage *mpOMSimulatorEditorPage;
   CRMLEditorPage *mpCRMLEditorPage;
   CEditorPage *mpCEditorPage;
@@ -231,7 +221,6 @@ private:
   bool mEvaluateAllParameters;
   bool mNLSanalyticJacobian;
   bool mParmodauto;
-  bool mOldInstantiation;
   bool mEnableFMUImport;
   QString mProfiling;
   QString mAdditionalTranslationFlags;
@@ -246,7 +235,6 @@ private:
   FMIPage *mpFMIPage;
   OMSimulatorPage *mpOMSimulatorPage;
   SensitivityOptimizationPage *mpSensitivityOptimizationPage;
-  TraceabilityPage *mpTraceabilityPage;
   LanguageServerPage *mpLanguageServerPage;
   CloudStoragePage *mpCloudStoragePage;
   QSettings *mpSettings;
@@ -541,24 +529,6 @@ public slots:
   void setLineWrapping(bool enabled);
 };
 
-class MetaModelicaEditorPage : public QWidget
-{
-  Q_OBJECT
-public:
-  MetaModelicaEditorPage(OptionsDialog *pOptionsDialog);
-  OptionsDialog* getOptionsDialog() {return mpOptionsDialog;}
-  void setColor(QString item, QColor color);
-  QColor getColor(QString item);
-  void emitUpdatePreview() {emit updatePreview();}
-private:
-  OptionsDialog *mpOptionsDialog;
-  CodeColorsWidget *mpCodeColorsWidget;
-signals:
-  void updatePreview();
-public slots:
-  void setLineWrapping(bool enabled);
-};
-
 class CRMLEditorPage : public QWidget
 {
   Q_OBJECT
@@ -740,6 +710,7 @@ private:
   ComboBox *mpCompilerComboBox;
   Label *mpCXXCompilerLabel;
   ComboBox *mpCXXCompilerComboBox;
+  QHash<QString, QPair<QString, QString>> mDefaultCompilers;
 #ifdef Q_OS_WIN
   QCheckBox *mpUseStaticLinkingCheckBox;
 #endif
@@ -819,12 +790,6 @@ class NotificationsPage : public QWidget
 {
   Q_OBJECT
 public:
-  enum OldFrontend {
-    AlwaysAskForOF = 0,
-    TryOnceWithOF = 1,
-    SwitchPermanentlyToOF = 2,
-    KeepUsingNF = 3
-  };
   NotificationsPage(OptionsDialog *pOptionsDialog);
   QCheckBox* getQuitApplicationCheckBox() {return mpQuitApplicationCheckBox;}
   QCheckBox* getItemDroppedOnItselfCheckBox() {return mpItemDroppedOnItselfCheckBox;}
@@ -1056,7 +1021,6 @@ private:
   OptionsDialog *mpOptionsDialog;
   QGroupBox *mpExportGroupBox;
   QGroupBox *mpVersionGroupBox;
-  QRadioButton *mpVersion1RadioButton;
   QRadioButton *mpVersion2RadioButton;
   QRadioButton *mpVersion3RadioButton;
   QGroupBox *mpTypeGroupBox;
@@ -1123,41 +1087,6 @@ private:
 private slots:
   void browseOMSensBackendPath();
   void browsePythonExecutable();
-};
-
-class TraceabilityPage : public QWidget
-{
-  Q_OBJECT
-public:
-  TraceabilityPage(OptionsDialog *pOptionsDialog);
-  QGroupBox* getTraceabilityGroupBox() {return mpTraceabilityGroupBox;}
-//  QLineEdit* getFMUOutputDirectory() {return mpFMUOutputDirectoryTextBox;}
-//  QPushButton *mpBrowseFMUOutputDirectoryButton;
-  QPushButton *mpBrowseGitRepositoryButton;
-  QLineEdit* getTraceabilityDaemonIpAdress() {return mpTraceabilityDaemonIpAdressTextBox;}
-  QLineEdit* getTraceabilityDaemonPort() {return mpTraceabilityDaemonPortTextBox;}
-  QLineEdit* getUserName() {return mpUserNameTextBox;}
-  QLineEdit* getEmail() {return mpEmailTextBox;}
-  QLineEdit* getGitRepository() {return mpGitRepositoryTextBox;}
-private:
-  OptionsDialog *mpOptionsDialog;
-  QGroupBox *mpTraceabilityGroupBox;
-  Label *mpUserNameLabel;
-  QLineEdit *mpUserNameTextBox;
-  Label *mpEmailLabel;
-  QLineEdit *mpEmailTextBox;
-  Label *mpGitRepositoryLabel;
-  QLineEdit *mpGitRepositoryTextBox;
-//  Label *mpFMUOutputDirectoryLabel;
-//  QLineEdit *mpFMUOutputDirectoryTextBox;
-  Label *mpTraceabilityDaemonIpAdressLabel;
-  QLineEdit *mpTraceabilityDaemonIpAdressTextBox;
-  Label *mpTraceabilityDaemonPortLabel;
-  QLineEdit *mpTraceabilityDaemonPortTextBox;
-private slots:
-//  void browseFMUOutputDirectory();
-  void browseGitRepository();
-
 };
 
 class DiscardLocalTranslationFlagsDialog : public QDialog

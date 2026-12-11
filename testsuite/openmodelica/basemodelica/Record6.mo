@@ -17,7 +17,7 @@ end specificEnthalpy;
 model Record6
   Real X_in_internal[2];
   Real h_internal = specificEnthalpy(ThermodynamicState(X_in_internal));
-  annotation(__OpenModelica_commandLineOptions="-d=newInst -f");
+  annotation(__OpenModelica_commandLineOptions="-f");
 end Record6;
 
 // Result:

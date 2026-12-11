@@ -278,6 +278,15 @@ pub(super) fn emit_sim_const_index_error(ctx: &mut FnCtx, cref: &DAE::ComponentR
     if !outside {
         return Ok(None);
     }
+    // C addresses the element from the first one.
+    if ctx.c_mode() && !group.heap {
+        let wty = emit_sim_array_elem_addr(ctx, &group, &subs)?;
+        match wty {
+            WTy::F64 => ctx.emit(we::Instruction::F64Load(mem_arg(0, 3))),
+            WTy::I32 => ctx.emit(we::Instruction::I32Load(mem_arg(0, 2))),
+        }
+        return Ok(Some(wty));
+    }
     let dims = group
         .dims
         .iter()

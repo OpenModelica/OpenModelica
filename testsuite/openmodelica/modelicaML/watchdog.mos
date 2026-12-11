@@ -1,6 +1,6 @@
 // name:    Simulation ModelicaML model watchdog
 // keywords:  ModelicaML, solver, dassl
-// cflags: +std=2.x -d=-newInst
+// cflags: +std=2.x
 // status: correct
 // teardown_command: rm -f WatchDogSystem.SystemSimulations.WatchDogSystemSimulation_1 *.c *.plt *.mat *.makefile *.libs *.log *.h *.cpp *.txt
 // suite: disabled

@@ -40,10 +40,8 @@
 
 #if defined(__EMSCRIPTEN__)
 #include "omc_wasm_compat.h"
-#elif defined(OMC_RUST_ABI)
-#include "omc_rust_embedding.h"
 #else
-#include "meta/meta_modelica.h"
+#include "omc_rust_embedding.h"
 #endif
 #include "inputcelldelegate.h"
 

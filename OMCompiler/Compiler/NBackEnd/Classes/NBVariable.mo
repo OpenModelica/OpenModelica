@@ -2933,7 +2933,7 @@ function isJacobianResultVar
             exp := Expression.BINARY(exp, Operator.makeArrayScalar(ty, NFOperator.Op.DIV, false), k);
           else
             if not Expression.isZero(c) then
-              exp := Expression.BINARY(exp, Operator.makeSub(ty), c);
+              exp := Expression.BINARY(exp, Operator.makeSubCheckType(ty), c);
             end if;
             exp := Expression.BINARY(exp, Operator.makeDiv(ty), k);
           end if;

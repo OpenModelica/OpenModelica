@@ -80,10 +80,6 @@ interface package GraphvizDumpTV
       input DAE.Exp e;
       output String s;
     end printExpStr;
-    function printCrefsFromExpStr
-      input DAE.Exp e;
-      output String s;
-    end printCrefsFromExpStr;
   end ExpressionDump;
 
   package BackendDAE
@@ -215,8 +211,6 @@ interface package GraphvizDumpTV
         EquationArray removedEqs             "these are equations that cannot solve for a variable. for example assertions, external function calls, algorithm sections without effect" ;
         list<DAE.Constraint> constraints     "constraints (Optimica extension)";
         list<DAE.ClassAttributes> classAttrs "class attributes (Optimica extension)";
-        FCore.Cache cache;
-        FCore.Graph env;
         AvlTreePathFunction.Tree functionTree        "functions for Backend";
         EventInfo eventInfo                  "eventInfo" ;
         ExternalObjectClasses extObjClasses  "classes of external objects, contains constructor & destructor";
@@ -548,41 +542,6 @@ interface package GraphvizDumpTV
       end T_ANYTYPE;
 
       // MetaModelica extensions
-      record T_METALIST "MetaModelica list type"
-        Type listType "listType";
-        TypeSource source;
-      end T_METALIST;
-
-      record T_METATUPLE "MetaModelica tuple type"
-        list<Type> types;
-        TypeSource source;
-      end T_METATUPLE;
-
-      record T_METAOPTION "MetaModelica option type"
-        Type optionType;
-        TypeSource source;
-      end T_METAOPTION;
-
-      record T_METAUNIONTYPE "MetaModelica Uniontype, added by simbj"
-        list<Absyn.Path> paths;
-        Boolean knownSingleton "The runtime system (dynload), does not know if the value is a singleton. But optimizations are safe if this is true.";
-        TypeSource source;
-      end T_METAUNIONTYPE;
-
-      record T_METARECORD "MetaModelica Record, used by Uniontypes. added by simbj"
-        Absyn.Path utPath "the path to its uniontype; this is what we match the type against";
-        // If the metarecord constructor was added to the FunctionTree, this would
-        // not be needed. They are used to create the datatype in the runtime...
-        Integer index; //The index in the uniontype
-        list<Var> fields;
-        Boolean knownSingleton "The runtime system (dynload), does not know if the value is a singleton. But optimizations are safe if this is true.";
-        TypeSource source;
-      end T_METARECORD;
-
-      record T_METAARRAY
-        Type ty;
-        TypeSource source;
-      end T_METAARRAY;
 
       record T_METABOXED "Used for MetaModelica generic types"
         Type ty;
@@ -594,10 +553,6 @@ interface package GraphvizDumpTV
         TypeSource source;
       end T_METAPOLYMORPHIC;
 
-      record T_METATYPE "this type contains all the meta types"
-        Type ty;
-        TypeSource source;
-      end T_METATYPE;
     end Type;
 
     uniontype StartOrigin "where the start attribute of a variable was set"

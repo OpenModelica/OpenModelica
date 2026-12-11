@@ -5,7 +5,6 @@
 // omc debug dump: +d=dumpPPrepl
 // 
 
-// cflags: -d=-newInst
 // suite: disabled
 // TODO: change this model to test the dump +d=dumpPPrepl
 loadString("
@@ -21,6 +20,6 @@ buildModel(testDumpPPrepl); getErrorString();
 // ""
 // true
 // ""
-// {"testDumpPPrepl","testDumpPPrepl_init.xml"}
+// {"testDumpPPrepl","testDumpPPrepl_init.bin"}
 // ""
 // endResult

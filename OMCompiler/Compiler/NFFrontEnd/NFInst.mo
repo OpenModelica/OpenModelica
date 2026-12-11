@@ -37,8 +37,6 @@ encapsulated package NFInst
 " file:        NFInst.mo
   package:     NFInst
   description: Instantiation
-
-  New instantiation, enable with -d=newInst.
 "
 
 import Absyn;
@@ -107,6 +105,7 @@ import Scalarize = NFScalarize;
 import Restriction = NFRestriction;
 import ComplexType = NFComplexType;
 import Package = NFPackage;
+import NFPDEModelica;
 import NFFunction.Function;
 import FlatModel = NFFlatModel;
 import ElementSource;
@@ -119,7 +118,6 @@ import EvalConstants = NFEvalConstants;
 import VerifyModel = NFVerifyModel;
 import Structural = NFStructural;
 import UnorderedMap;
-import CheckModel = NFCheckModel;
 import EvalFunction = NFEvalFunction;
 import MetaModelica.Dangerous.listReverseInPlace;
 
@@ -192,10 +190,15 @@ protected
   InstSettings settings;
   list<Expression> constraints;
   list<tuple<String, Expression>> opt_attrs;
+  list<String> evaluated;
 algorithm
   resetGlobalFlags();
-  context := if relaxedFrontend or Flags.getConfigBool(Flags.CHECK_MODEL) or Flags.isSet(Flags.NF_API) then
+  context := if relaxedFrontend or Flags.getConfigBool(Flags.CHECK_MODEL) or InstContext.inApiMode() then
     NFInstContext.RELAXED else NFInstContext.NO_CONTEXT;
+
+  if Flags.getConfigEnum(Flags.GRAMMAR) == Flags.PDEMODELICA then
+    prog := NFPDEModelica.rewriteProgram(prog);
+  end if;
 
   // Create a top scope from the given top-level classes.
   top := makeTopNode(prog, annotationProgram);
@@ -229,8 +232,12 @@ algorithm
   execStat("NFInst.instExpressions");
 
   // Mark structural parameters.
-  updateImplicitVariability(inst_cls, Flags.isSet(Flags.EVAL_PARAM), context);
+  evaluated := updateImplicitVariability(inst_cls, Flags.isSet(Flags.EVAL_PARAM), context);
   execStat("NFInst.updateImplicitVariability");
+
+  if not listEmpty(evaluated) then
+    Error.addMessage(Error.EVALUATED_ZERO_COEFFICIENT, {stringDelimitList(listReverse(evaluated), ", ")});
+  end if;
 
   // Type the class.
   Error.checkCancel();
@@ -265,6 +272,7 @@ algorithm
 
   // Collect a tree of all functions that are still used in the flat model.
   functions := Flatten.collectFunctions(flatModel);
+  Record.warnUntaggedExternalStructs(functions);
 
   // Dump the flat model to a string if dumpFlat = true and --baseModelicaOptions=scalarize is not set.
   if not Flags.isConfigFlagSet(Flags.BASE_MODELICA_OPTIONS, "scalarize") then
@@ -318,9 +326,6 @@ algorithm
     flatModel := FlatModel.obfuscate(flatModel);
   end if;
 
-  //(var_count, eq_count) := CheckModel.checkModel(flatModel);
-  //print(AbsynUtil.pathString(classPath) + " has " + String(var_count) + " variable(s) and " + String(eq_count) + " equation(s).\n");
-
   clearCaches();
 end instClassInProgram2;
 
@@ -337,7 +342,7 @@ protected
   InstContext.Type context;
 algorithm
   resetGlobalFlags();
-  context := if Flags.getConfigBool(Flags.CHECK_MODEL) or Flags.isSet(Flags.NF_API) then
+  context := if Flags.getConfigBool(Flags.CHECK_MODEL) or InstContext.inApiMode() then
     NFInstContext.RELAXED else NFInstContext.NO_CONTEXT;
 
   // Create a top scope from the given top-level classes.
@@ -630,7 +635,7 @@ algorithm
   elems := Class.classTree(cls);
   ClassTree.mapClasses(elems, markBuiltinTypeNodesByAnnotation);
 
-  // ModelicaBuiltin has a dummy declaration of Clock to make sure no one can
+  // NFModelicaBuiltin has a dummy declaration of Clock to make sure no one can
   // declare another Clock class in the top scope, here we replace it with the
   // actual Clock node (which can't be defined in regular Modelica).
   ClassTree.replaceClass(NFBuiltin.CLOCK_NODE, elems);
@@ -713,7 +718,7 @@ algorithm
       algorithm
         ty := makeEnumerationType(cdef.enumLst, scope);
       then
-        Class.fromEnumeration(cdef.enumLst, ty, prefs, scope);
+        Class.fromEnumeration(cdef.enumLst, ty, prefs, scope, SCodeUtil.elementInfo(definition));
 
     else Class.PARTIAL_CLASS(NFClassTree.EMPTY, Modifier.NOMOD(), Modifier.NOMOD(), prefs);
   end match;
@@ -2719,38 +2724,25 @@ function instTypeSpec
   output Attributes outAttributes;
 protected
   list<InstNode> prefixes;
+  Absyn.Path path;
 algorithm
-  node := matchcontinue typeSpec
-    case Absyn.TPATH()
-      algorithm
-        (node, prefixes) := Lookup.lookupClassName(typeSpec.path, scope, context, info);
+  try
+    (node, prefixes) := Lookup.lookupClassName(AbsynUtil.typeSpecPath(typeSpec), scope, context, info);
 
-        // An instantiated class is reused, so the depth limit cannot catch a
-        // loop through it. Other classes may occur again if the tree is finite.
-        if instLevel >= 100 or isInstantiatedClass(node) then
-          checkRecursiveDefinition(node, parent, limitReached = instLevel >= 100);
-        end if;
+    // An instantiated class is reused, so the depth limit cannot catch a
+    // loop through it. Other classes may occur again if the tree is finite.
+    if instLevel >= 100 or isInstantiatedClass(node) then
+      checkRecursiveDefinition(node, parent, limitReached = instLevel >= 100);
+    end if;
 
-        node := expand(node, context);
-        (node, outAttributes) := instClass(node, modifier, attributes, useBinding, instLevel,
-          classConfidence(node, scope, instLevel, prefixes), parent, context);
-      then
-        node;
-
-    case Absyn.TPATH()
-      guard InstContext.inInstanceAPI(context)
-      algorithm
-        outAttributes := attributes;
-      then
-        InstNode.EMPTY_NODE();
-
-    case Absyn.TCOMPLEX()
-      algorithm
-        print("NFInst.instTypeSpec: TCOMPLEX not implemented.\n");
-      then
-        fail();
-
-  end matchcontinue;
+    node := expand(node, context);
+    (node, outAttributes) := instClass(node, modifier, attributes, useBinding, instLevel,
+      classConfidence(node, scope, instLevel, prefixes), parent, context);
+  else
+    true := InstContext.inInstanceAPI(context);
+    outAttributes := attributes;
+    node := InstNode.EMPTY_NODE();
+  end try;
 end instTypeSpec;
 
 function checkRecursiveDefinition
@@ -2855,42 +2847,46 @@ algorithm
 end updateParameterBinding;
 
 function instDimension
-  input output Dimension dimension;
+  input Dimension dimension;
   input InstContext.Type context;
   input InstSettings settings;
   input SourceInfo info;
+  output Dimension outDimension;
+protected
+  Absyn.Subscript dim;
+  Expression exp;
 algorithm
-  dimension := match dimension
-    local
-      Absyn.Subscript dim;
-      Expression exp;
-
+  outDimension := match dimension
     case Dimension.RAW_DIM(dim = dim)
       then
-        matchcontinue dim
+        match dim
           case Absyn.NOSUB() then Dimension.UNKNOWN();
           case Absyn.SUBSCRIPT()
             algorithm
-              exp := instExp(dim.subscript, InstNode.fromCell(dimension.scope), context, info);
+              try
+                exp := instExp(dim.subscript, InstNode.fromCell(dimension.scope), context, info);
+              else
+                true := InstContext.inRelaxed(context);
+                outDimension := Dimension.UNKNOWN();
+                return;
+              end try;
+
               if settings.resizableArrays then
-                exp := Expression.map(exp, instResizable);
+                exp := Expression.map(exp, function instResizable(context = context));
               end if;
             then
               Dimension.UNTYPED(exp, false);
-
-          case _
-            guard InstContext.inRelaxed(context)
-            then Dimension.UNKNOWN();
-
-        end matchcontinue;
+        end match;
 
     else dimension;
   end match;
 end instDimension;
 
 function instResizable
-  "only updates component pointers"
+  "only updates component pointers. Constants and evaluated parameters of the
+  model are resizable with a fixed size, see BackendExtension.Annotations.create."
   input output Expression exp;
+  input InstContext.Type context;
 algorithm
   () := match exp
     local
@@ -2900,8 +2896,7 @@ algorithm
 
     case Expression.CREF(cref = ComponentRef.CREF())
       guard InstNode.isComponent(ComponentRef.node(exp.cref)) and
-            Component.variability(InstNode.component(ComponentRef.node(exp.cref))) == Variability.PARAMETER and
-            not Util.getOptionOrDefault(Component.getEvaluateAnnotation(InstNode.component(ComponentRef.node(exp.cref))), false)
+            isResizableSize(exp.cref, InstNode.component(ComponentRef.node(exp.cref)), context)
       algorithm
         node := ComponentRef.node(exp.cref);
         comp := InstNode.component(node);
@@ -2918,6 +2913,25 @@ algorithm
     else ();
   end match;
 end instResizable;
+
+function isResizableSize
+  input ComponentRef cref;
+  input Component comp;
+  input InstContext.Type context;
+  output Boolean b;
+protected
+  Variability var = Component.variability(comp);
+algorithm
+  if var == Variability.PARAMETER then
+    b := not (Util.getOptionOrDefault(Component.getEvaluateAnnotation(comp), false) and InstContext.inFunction(context));
+  else
+    // constants of other classes can also be looked up through the class
+    // (e.g. Medium.nX), which requires them to stay constant
+    b := var == Variability.CONSTANT and not InstContext.inFunction(context)
+         and InstNode.isRootElement(ComponentRef.node(cref))
+         and not ComponentRef.isPackageConstant(cref);
+  end if;
+end isResizableSize;
 
 function instExpressions
   input InstNode node;
@@ -3986,7 +4000,7 @@ algorithm
           ret_cref := ComponentRef.EMPTY();
         end if;
       then
-        Sections.EXTERNAL(name, args, ret_cref, lang, extDecl.annotation_, isSome(extDecl.funcName), info);
+        Sections.EXTERNAL(name, args, ret_cref, lang, extDecl.annotation_, isSome(extDecl.funcName), info, {});
 
   end match;
 end instExternalDecl;
@@ -4633,6 +4647,7 @@ function updateImplicitVariability
   input InstNode node;
   input Boolean parentEval;
   input InstContext.Type context;
+  input output list<String> evaluated = {} "Parameters evaluated since they are in Global.structuralParameters.";
 protected
   Class cls = InstNode.getClass(node);
   ClassTree cls_tree;
@@ -4641,7 +4656,7 @@ algorithm
     case Class.INSTANCED_CLASS(elements = cls_tree as ClassTree.FLAT_TREE())
       algorithm
         for c in cls_tree.components loop
-          updateImplicitVariabilityComp(c, parentEval, context);
+          evaluated := updateImplicitVariabilityComp(c, parentEval, context, evaluated);
         end for;
 
         Sections.apply(cls.sections,
@@ -4656,14 +4671,14 @@ algorithm
           Structural.markDimension(dim);
         end for;
 
-        updateImplicitVariability(cls.baseClass, parentEval, context);
+        evaluated := updateImplicitVariability(cls.baseClass, parentEval, context, evaluated);
       then
         ();
 
     case Class.INSTANCED_BUILTIN(elements = cls_tree as ClassTree.FLAT_TREE())
       algorithm
         for c in cls_tree.components loop
-          updateImplicitVariabilityComp(c, parentEval, context);
+          evaluated := updateImplicitVariabilityComp(c, parentEval, context, evaluated);
         end for;
       then
         ();
@@ -4686,6 +4701,7 @@ function updateImplicitVariabilityComp
   input InstNode component;
   input Boolean parentEval;
   input InstContext.Type context;
+  input output list<String> evaluated;
 protected
   InstNode node;
   Component c;
@@ -4701,7 +4717,7 @@ algorithm
     local
       Binding binding, condition;
       Option<Boolean> opt_eval;
-      Boolean eval;
+      Boolean eval, forced;
 
     case Component.COMPONENT(binding = binding, condition = condition)
       algorithm
@@ -4714,9 +4730,15 @@ algorithm
           InstNode.updateComponent(Component.setVariability(Variability.NON_STRUCTURAL_PARAMETER, c), node);
         else
           // Otherwise check if we should mark it as structural.
-          if Structural.isStructuralComponent(c, c.attributes, binding, node,
-               eval or (c.attributes.variability == Variability.PARAMETER and isForcedStructural(node)), parentEval, context) then
+          forced := not eval and c.attributes.variability == Variability.PARAMETER and isForcedStructural(node);
+          // The backend already evaluated the binding of a forced parameter, however deep it is.
+          if Structural.isStructuralComponent(c, c.attributes, binding, node, eval or forced, parentEval, context,
+               maxDepth = if forced then 100 else 4) then
             Structural.markComponent(c, node);
+
+            if forced then
+              evaluated := AbsynUtil.pathString(InstNode.scopePath(node)) :: evaluated;
+            end if;
           end if;
         end if;
 
@@ -4736,7 +4758,7 @@ algorithm
         end if;
 
         if not InstNode.isEmpty(c.classInst) then
-          updateImplicitVariability(c.classInst, eval or parentEval, context);
+          evaluated := updateImplicitVariability(c.classInst, eval or parentEval, context, evaluated);
         end if;
       then
         ();

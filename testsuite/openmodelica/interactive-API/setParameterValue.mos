@@ -1,7 +1,6 @@
 // name: setParameterValue
 // keywords:
 // status: correct
-// cflags: -d=newInst
 //
 // Tests the setParameterValue API function.
 //

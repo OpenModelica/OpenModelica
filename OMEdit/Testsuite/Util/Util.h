@@ -44,13 +44,7 @@
 #include <QtTest/QtTest>
 
 #include "OMEditApplication.h"
-
-#ifndef GC_THREADS
-#define GC_THREADS
-#endif
-extern "C" {
-#include "meta/meta_modelica.h"
-}
+#include "omc_rust_embedding.h"
 
 #define OMEDITTEST_MAIN(TestObject) \
 static int execution_failed() \
@@ -69,7 +63,6 @@ int main(int argc, char *argv[]) \
   Q_INIT_RESOURCE(resource_omedit); \
   OMEditApplication app(argc, argv, threadData, true); \
   app.setAttribute(Qt::AA_Use96Dpi, true); \
-  QTEST_DISABLE_KEYPAD_NAVIGATION \
   TestObject tc; \
   QTEST_SET_MAIN_SOURCE_PATH \
   return QTest::qExec(&tc,argc, argv); \

@@ -46,6 +46,7 @@
 #include "Util/Utilities.h"
 
 #include <QTimer>
+#include <limits>
 
 class CustomExpressionBox;
 class OutputPlainTextEdit;
@@ -54,6 +55,17 @@ class StringHandler;
 class OMCInterface;
 class LibraryTreeItem;
 class QNetworkReply;
+
+/*!
+ * \brief The DefaultExperiment of an exported FMU. NaN and -1 take the value of the experiment annotation.
+ */
+struct FMUDefaultExperiment {
+  double startTime = std::numeric_limits<double>::quiet_NaN();
+  double stopTime = std::numeric_limits<double>::quiet_NaN();
+  int numberOfIntervals = -1;
+  double stepSize = std::numeric_limits<double>::quiet_NaN();
+  double tolerance = std::numeric_limits<double>::quiet_NaN();
+};
 
 typedef struct {
   QString mFromUnit;
@@ -189,10 +201,10 @@ public:
   bool deleteClass(QString className);
   QString getSourceFile(QString className);
   bool setSourceFile(QString className, QString path);
-  bool saveTotalModel(QString fileName, QString className, bool stripAnnotations, bool stripComments, bool obfuscate, bool simplified);
+  bool saveTotalModel(QString fileName, QString className, QString keepAnnotations, bool stripComments, bool obfuscate, bool simplified);
   QString list(QString className);
   QString listFile(QString className, bool nestedClasses = true);
-  QString getTotalModel(QString className, bool stripAnnotations = false, bool stripComments = false, bool obfuscate = false);
+  QString getTotalModel(QString className, QString keepAnnotations = "All", bool stripComments = false, bool obfuscate = false);
   QString diffModelicaFileListings(const QString &before, const QString &after);
   QString instantiateModel(QString className);
   QString runScript(QString fileName);
@@ -230,9 +242,10 @@ public:
   QString checkAllModelsRecursive(QString className);
   bool isExperiment(QString className);
   OMCInterface::getSimulationOptions_res getSimulationOptions(QString className, double defaultTolerance = 1e-6);
-  QString buildModelFMU(QString className, QString version, QString type, QString fileNamePrefix, QList<QString> platforms, bool includeResources, QString method = "<default>");
-  bool translateModelFMU(QString className, QString version, QString type, QString fileNamePrefix, QList<QString> platforms, bool includeResources);
-  QString translateModelXML(QString className);
+  QString buildModelFMU(QString className, QString version, QString type, QString fileNamePrefix, QList<QString> platforms, bool includeResources,
+                        QString method = "<default>", const FMUDefaultExperiment &experiment = FMUDefaultExperiment());
+  bool translateModelFMU(QString className, QString version, QString type, QString fileNamePrefix, QList<QString> platforms, bool includeResources,
+                         QString method = "<default>", const FMUDefaultExperiment &experiment = FMUDefaultExperiment());
   QString importFMU(QString fmuName, QString outputDirectory, int logLevel, bool debugLogging, bool generateInputConnectors, bool generateOutputConnectors, QString modelName);
   QString importFMUModelDescription(QString fmuModelDescriptionName, QString outputDirectory, int logLevel, bool debugLogging, bool generateInputConnectors, bool generateOutputConnectors);
   QString getMatchingAlgorithm();
@@ -245,8 +258,6 @@ public:
   bool setCommandLineOptions(QString options);
   bool clearCommandLineOptions();
   void setOMEditDebugFlag();
-  bool enableNewInstantiation();
-  bool disableNewInstantiation();
   QString makeDocumentationUriToFileName(QString documentation);
   QString uriToFilename(QString uri);
   bool setModelicaPath(const QString &path);

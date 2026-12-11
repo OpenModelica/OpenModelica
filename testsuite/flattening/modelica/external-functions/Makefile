@@ -11,7 +11,6 @@ ExternalFunction8.mo \
 ExternalFunctionAnno.mo \
 ExternalFunctionArray.mo \
 ExternalFunctionBuiltin.mo \
-ExternalFunctionExtends.mo \
 ExternalFunctionInvalidArg.mo \
 ExternalObjectMod.mo \
 InvalidExternalObject1.mo
@@ -30,8 +29,7 @@ DEPENDENCIES = \
 Makefile \
 ExternalFunction1_f.c \
 ExternalFunction2_f.c \
-ExternalFunction3-addmatrices.c \
-addReal1_.c 
+ExternalFunction3-addmatrices.c
 
 CLEAN = `ls | grep -w -v -f deps.tmp`
 

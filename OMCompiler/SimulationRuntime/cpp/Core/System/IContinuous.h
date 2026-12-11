@@ -120,8 +120,8 @@ public:
      virtual void restoreNewValues() = 0;
     /// Update transfer behavior of the system of equations according to command given by solver
 
-    virtual bool evaluateAll(const UPDATETYPE command = UNDEF_UPDATE) = 0;  // vxworks
-    virtual void evaluateODE(const UPDATETYPE command = UNDEF_UPDATE) = 0;  // vxworks
+    virtual bool evaluateAll(const UPDATETYPE command = UNDEF_UPDATE) = 0;
+    virtual void evaluateODE(const UPDATETYPE command = UNDEF_UPDATE) = 0;
     virtual void evaluateZeroFuncs(const UPDATETYPE command = UNDEF_UPDATE) = 0;
     virtual bool evaluateConditions(const UPDATETYPE command = UNDEF_UPDATE) = 0;
     virtual void evaluateDAE(const UPDATETYPE command = UNDEF_UPDATE) =0;

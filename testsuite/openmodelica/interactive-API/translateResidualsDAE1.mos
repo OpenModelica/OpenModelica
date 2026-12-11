@@ -1,7 +1,7 @@
 // name: translateResidualsDAE1
 // keywords:
 // status: correct
-// cflags: -d=newInst --dumpFlatModel=translateResidualsDAE
+// cflags: --dumpFlatModel=translateResidualsDAE
 //
 
 loadModel(Modelica, {"4.0.0"}); getErrorString();

@@ -53,7 +53,6 @@ import Subscript = NFSubscript;
 
 protected
 import Error;
-import Flags;
 import List;
 import Operator = NFOperator;
 import Type = NFType;
@@ -184,7 +183,16 @@ algorithm
     (binaryExp, resultType) := match operator.op
       case Op.ADD then checkBinaryOperationAdd(exp1, type1, exp2, type2, info);
       case Op.SUB then checkBinaryOperationSub(exp1, type1, exp2, type2, info);
-      case Op.MUL then checkBinaryOperationMul(exp1, type1, exp2, type2, info);
+      // the backend uses MUL for elementwise multiplication of arrays
+      case Op.MUL
+        algorithm
+          if retype then
+            (binaryExp, resultType) := checkBinaryOperationEW(exp1, type1, exp2, type2, Op.MUL, info);
+          else
+            (binaryExp, resultType) := checkBinaryOperationMul(exp1, type1, exp2, type2, info);
+          end if;
+        then
+          (binaryExp, resultType);
       case Op.DIV then checkBinaryOperationDiv(exp1, type1, exp2, type2, info, isElementWise = retype);
       case Op.POW then checkBinaryOperationPow(exp1, type1, exp2, type2, info);
       case Op.ADD_EW then checkBinaryOperationEW(exp1, type1, exp2, type2, Op.ADD, info);
@@ -1803,16 +1811,16 @@ algorithm
       then
         (type1, MatchKind.CAST);
 
-    // Boolean can be cast to Real (only if -d=nfAPI is on)
+    // Boolean can be cast to Real in an API call,
     // as there are annotations having expressions such as Boolean x > 0.5
-    case (Type.BOOLEAN(), Type.REAL()) guard Flags.isSet(Flags.NF_API)
+    case (Type.BOOLEAN(), Type.REAL()) guard InstContext.inApiMode()
       algorithm
         Error.addCompilerWarning("Allowing casting of Boolean expression: " + Expression.toString(exp1) + " to Real.");
         exp1 := Expression.typeCast(exp1, type2);
       then
         (type2, MatchKind.CAST);
 
-    case (Type.REAL(), Type.BOOLEAN()) guard Flags.isSet(Flags.NF_API)
+    case (Type.REAL(), Type.BOOLEAN()) guard InstContext.inApiMode()
       algorithm
         Error.addCompilerWarning("Allowing casting of Boolean expression: " + Expression.toString(exp2) + " to Real.");
         exp2 := Expression.typeCast(exp2, type1);
@@ -3048,7 +3056,7 @@ algorithm
 
           dim_exp := Expression.BINARY(
             dim_exp,
-            Operator.makeAdd( Type.INTEGER()),
+            Operator.makeAdd(Type.INTEGER()),
             Expression.INTEGER(1));
 
           dim_exp := SimplifyExp.simplify(dim_exp);

@@ -168,7 +168,7 @@ public
     This should be applied before partitioning. Otherwise all systems have to be checked for jacobians
     and hessians on which this also has to be applied. Can be applied on single jacobians and hessians
     while removing simple equations on them."
-    input EqData eqData;
+    input EquationPointers equations;
     input VarData varData; // bindings
     input UnorderedMap<ComponentRef, Expression> replacements "rules for replacements are stored inside here";
     output list<Pointer<Equation>> changed = {} "the changed equations";
@@ -180,7 +180,7 @@ public
   algorithm
     // do nothing if replacements are empty
     if UnorderedMap.isEmpty(replacements) then return; end if;
-    (_, changed) := EqData.mapExp(eqData, function applySimpleExp(replacements = replacements), SOME(function applySimpleCref(replacements = replacements)));
+    (_, changed) := EquationPointers.mapExp(equations, function applySimpleExp(replacements = replacements), SOME(function applySimpleCref(replacements = replacements)));
 
     // apply on bindings (is this necessary?)
     () := match varData
@@ -382,6 +382,7 @@ public
 
             // get the expression from function body (fails if its not a single replacable assignment)
             body_exp := Function.getSingleBodyExp(fn);
+            body_exp := Expression.expandLets(body_exp);
             // replace input withs arguments in expression
             body_exp := Expression.map(body_exp, function applySimpleExp(replacements = local_replacements));
             // if any of the inputs had an undetermined size, retype the new body

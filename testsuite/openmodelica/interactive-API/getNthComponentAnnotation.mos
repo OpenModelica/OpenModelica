@@ -1,7 +1,6 @@
 // name: getNthComponentAnnotation
 // keywords:
 // status: correct
-// cflags: -d=newInst
 
 loadString("
   model M

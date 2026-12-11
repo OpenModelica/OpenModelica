@@ -1,10 +1,9 @@
 // Manually written file.
 //
 // Rust port of `OMCompiler/Compiler/Util/ErrorExt.mo`'s `external "C"`
-// declarations. The MetaModelica source defines this module purely as
-// FFI shims into `OMCompiler/Compiler/runtime/errorext.cpp`, so the
-// auto-generator emits `todo!()` stubs; we replace those with a real
-// implementation here.
+// declarations. The MetaModelica source declares this module purely as
+// `external "C"` functions, so the auto-generator emits `todo!()` stubs; we
+// replace those with a real implementation here.
 //
 // The C++ side keeps one `errorext_members` per thread containing:
 //
@@ -57,9 +56,8 @@ struct QueuedMessage {
 }
 
 impl QueuedMessage {
-    /// Mirrors `get_message_alloc` in `errorext.cpp`: the message handed
-    /// back to MetaModelica carries the token-substituted text (the C++
-    /// `veryshort_msg`), not the raw `%s`/`%1` template.
+    /// The message handed back to MetaModelica carries the token-substituted
+    /// text, not the raw `%s`/`%1` template.
     fn as_total(&self) -> TotalMessage {
         let mut msg = self.msg.clone();
         msg.message = ArcStr::from(self.substituted_body());
@@ -187,9 +185,7 @@ fn severity_label(s: &Severity) -> &'static str {
     }
 }
 
-/// Mirrors `ErrorType_toStr` in `errorext.cpp`. Note that the
-/// MetaModelica constructor `SIMULATION` corresponds to the C enum value
-/// `ErrorType_runtime`, which prints as `RUNTIME`.
+/// Note that the MetaModelica constructor `SIMULATION` prints as `RUNTIME`.
 fn message_type_label(t: &MessageType) -> &'static str {
     match t {
         MessageType::SYNTAX => "SYNTAX",
@@ -253,7 +249,7 @@ fn bump_counters(state: &mut State, severity: &Severity, delta: i32) {
     }
 }
 
-/// Mirrors `pop_message` in `errorext.cpp`: remove the newest queued
+/// Remove the newest queued
 /// message *and any consecutive duplicates of it* (same
 /// [`QueuedMessage::full_message`]), updating the severity counters.
 /// During a rollback the duplicate scan stops at the topmost checkpoint
@@ -326,7 +322,9 @@ pub fn addSourceMessage(
         if s.show_messages {
             // `--showErrorMessages`: echo at push time. Route through the host
             // stderr sink so the echo reaches the JS console on wasm (a bare
-            // `eprintln!` is discarded there).
+            // `eprintln!` is discarded there). Flush stdout first, as C++'s
+            // std::cerr does, so the echo comes after what was printed before.
+            metamodelica::host_flush();
             metamodelica::host_eprint(&format!("{}\n", entry.full_message()));
         }
         bump_counters(s, &msg_severity, 1);
@@ -360,28 +358,6 @@ pub fn delCheckpoint(id: ArcStr) {
         }
         s.last_deleted_checkpoint = id;
     });
-}
-
-/// Pop the topmost `n` checkpoints. Used to unwind after a stack-overflow
-/// exception where the matching `delCheckpoint`s were skipped.
-pub fn deleteNumCheckpoints(n: i32) {
-    with_state(|s| {
-        for _ in 0..n.max(0) {
-            if s.check_points.pop().is_none() {
-                break;
-            }
-        }
-    });
-}
-
-/// Free a previously `popCheckPoint`-saved list of message handles.
-///
-/// In the C++ runtime each handle is a raw `ErrorMessage*` heap pointer
-/// that must be `delete`d. In Rust the `QueuedMessage` lives by value, so
-/// there is nothing to free — the handle list is purely an opaque
-/// MetaModelica value we no longer reference once it is dropped.
-pub fn freeMessages(_handles: List<i32>) {
-    // Intentionally empty — see doc comment.
 }
 
 /// Drain and return the messages added since the most recent checkpoint,
@@ -442,18 +418,12 @@ pub fn getNumWarningMessages() -> i32 {
 /// on this redirection (it always reads errors back through the queue
 /// directly), so we leave it as a no-op.
 pub fn initAssertionFunctions() {
-    // Mirror `Error_initAssertionFunctions` (`runtime/Error_omc.cpp`): bind the
-    // runtime's `omc_assert` reporter to `omc_assert_compiler`'s behaviour, so
+    // Bind the runtime's `omc_assert` reporter to `omc_assert_compiler`'s behaviour, so
     // that assertions raised by metamodelica runtime functions (e.g.
     // `uriToFilename`) append a `RUNTIME`/`Error` message to the buffer before
     // the assertion fails. The message carries no source position, so it
     // renders as `Error: <msg>`, exactly like the C compiler.
     metamodelica::setAssertHook(add_runtime_error_message);
-    // Also request that the dlopened C runtime's `omc_assert` be rebound (see
-    // `dynload::ensure_runtime`), so assertions raised inside an evaluated
-    // external function reach the buffer instead of the default
-    // `omc_assert_function` stderr print.
-    ASSERT_FUNCTIONS_REGISTERED.store(true, std::sync::atomic::Ordering::Relaxed);
 }
 
 std::thread_local! {
@@ -471,8 +441,7 @@ pub fn take_last_runtime_error() -> Option<String> {
 /// of `c_add_message(NULL, 0, ErrorType_runtime, ErrorLevel_error, str, ...)`.
 /// With no source location it renders as `Error: <msg>`, matching the C
 /// compiler. Shared by the `omc_assert` hook and the external-function
-/// `ModelicaError`/`ModelicaFormatError` interception (see
-/// [`registerModelicaFormatError`]).
+/// `ModelicaError`/`ModelicaFormatError` interception (`runtime_error_shim.c`).
 fn add_runtime_error_message(msg: &str) {
     LAST_RUNTIME_ERROR.with(|c| *c.borrow_mut() = Some(msg.to_owned()));
     addSourceMessage(
@@ -488,16 +457,6 @@ fn add_runtime_error_message(msg: &str) {
         ArcStr::from("%s"),
         cons(ArcStr::from(msg), nil()),
     );
-}
-
-/// Whether [`initAssertionFunctions`] ran and so the dlopened runtime's
-/// `omc_assert` should be rebound (the rebinding happens in
-/// `dynload::ensure_runtime`, once the runtime is loaded).
-static ASSERT_FUNCTIONS_REGISTERED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
-
-/// Read by `dynload::ensure_runtime` to decide whether to rebind `omc_assert`.
-pub fn assertFunctionsRegistered() -> bool {
-    ASSERT_FUNCTIONS_REGISTERED.load(std::sync::atomic::Ordering::Relaxed)
 }
 
 /// Exported for the C interception shim (`src/runtime_error_shim.c`): append an
@@ -539,18 +498,6 @@ pub unsafe extern "C" fn omrs_add_runtime_error_pos(
         ArcStr::from(text.as_ref()),
         nil(),
     );
-}
-
-/// Whether the host requested `ModelicaError`/`ModelicaFormatError` interception
-/// (i.e. [`registerModelicaFormatError`] ran). The rebinding itself happens in
-/// `dynload::ensure_runtime`, once the C runtime that owns the
-/// `OpenModelica_Modelica*Error` function pointers has been loaded.
-static MODELICA_ERROR_REGISTERED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
-
-/// Whether [`registerModelicaFormatError`] has been called. Read by
-/// `dynload::ensure_runtime` to decide whether to rebind the runtime pointers.
-pub fn modelicaFormatErrorRegistered() -> bool {
-    MODELICA_ERROR_REGISTERED.load(std::sync::atomic::Ordering::Relaxed)
 }
 
 /// Exported for the C interception shim (`src/runtime_error_shim.c`): append a
@@ -650,10 +597,6 @@ pub fn runtime_warning(msg: &str) {
     add_runtime_message_at(msg, Severity::WARNING);
 }
 
-pub fn isTopCheckpoint(id: ArcStr) -> bool {
-    with_state(|s| s.check_points.last().map(|(_, cid)| cid == &id).unwrap_or(false))
-}
-
 /// Drain a worker's pending messages into the parallel staging buffer. A no-op
 /// outside a parallel run, or on the parent thread itself (rayon may run a task
 /// inline — those messages are already where they belong).
@@ -726,26 +669,6 @@ pub fn printCheckpointMessagesStr(warningsAsErrors: bool) -> ArcStr {
     })
 }
 
-/// Drain the whole queue, rendering only ERROR/INTERNAL messages (oldest
-/// first); warnings and notifications are discarded. Unlike the other
-/// drains this does *not* suppress consecutive duplicates — the C++
-/// `ErrorImpl__printErrorsNoWarning` pops each entry individually. (The
-/// C++ version also forgets to decrement `numWarningMessages` for the
-/// discarded warnings; we keep the counters consistent instead.)
-pub fn printErrorsNoWarning() -> ArcStr {
-    with_state(|s| {
-        let mut out = String::new();
-        while let Some(m) = s.queue.pop() {
-            bump_counters(s, &m.msg.severity, -1);
-            if matches!(m.msg.severity, Severity::ERROR | Severity::INTERNAL) {
-                out.insert(0, '\n');
-                out.insert_str(0, &m.rendered(false));
-            }
-        }
-        ArcStr::from(out)
-    })
-}
-
 /// Drain the whole queue and render it oldest first, one message per
 /// line, suppressing consecutive duplicates — mirrors
 /// `ErrorImpl__printMessagesStr`.
@@ -780,19 +703,9 @@ pub fn pushMessages(handles: List<i32>) {
     });
 }
 
-/// Mirror `Error_registerModelicaFormatError` (`runtime/Error_omc.cpp`): make
-/// `ModelicaError`/`ModelicaFormatError` raised inside an evaluated external C
-/// function route to the error buffer (as a `RUNTIME`/`Error` message) rather
-/// than only streaming to the simulation log.
-///
-/// The C compiler rebinds the `OpenModelica_Modelica{,V}FormatError` function
-/// pointers here directly, because it links the runtime statically. The Rust
-/// port dlopens the runtime lazily, so the pointers do not exist yet; we only
-/// record the request and let `dynload::ensure_runtime` perform the rebinding
-/// once the runtime is loaded (see [`modelicaFormatErrorRegistered`]).
-pub fn registerModelicaFormatError() {
-    MODELICA_ERROR_REGISTERED.store(true, std::sync::atomic::Ordering::Relaxed);
-}
+/// A no-op: `FFI` catches a `ModelicaError` itself, and the simulation host
+/// installs its own `OpenModelica_Modelica{,V}FormatError` shims.
+pub fn registerModelicaFormatError() {}
 
 /// Roll back messages added since the most recent checkpoint and discard
 /// them. The checkpoint itself is removed.
@@ -856,10 +769,7 @@ struct DetachedTable {
 fn store_detached(m: QueuedMessage) -> i32 {
     DETACHED.with(|d| {
         let mut d = d.borrow_mut();
-        // Skip 0 so the value never collides with the C runtime's NULL
-        // sentinel — callers that round-trip through C-style code paths
-        // (none in the bootstrap, but cheap to preserve) can treat 0 as
-        // "no handle".
+        // Skip 0, so that callers can treat 0 as "no handle".
         d.next_id = d.next_id.wrapping_add(1);
         if d.next_id == 0 {
             d.next_id = 1;

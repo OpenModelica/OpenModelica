@@ -44,7 +44,7 @@ encapsulated package HpcOmSchedulerExt
 public function readScheduleFromGraphMl
   input String filename;
   output list<Integer> res;
-  external "C" res=HpcOmSchedulerExt_readScheduleFromGraphMl(filename) annotation(Library = "omcruntime");
+  external "C" res=HpcOmSchedulerExt_readScheduleFromGraphMl(filename);
 end readScheduleFromGraphMl;
 
 public function scheduleMetis
@@ -54,7 +54,7 @@ public function scheduleMetis
   input array<Integer> adjwgt;
   input Integer nparts;
   output list<Integer> res;
-  external "C" res=HpcOmSchedulerExt_scheduleMetis(xadj,adjncy,vwgt,adjwgt,nparts) annotation(Library = "omcruntime");
+  external "C" res=HpcOmSchedulerExt_scheduleMetis(xadj,adjncy,vwgt,adjwgt,nparts);
 end scheduleMetis;
 
 public function schedulehMetis
@@ -64,8 +64,8 @@ public function schedulehMetis
   input array<Integer> hewgts;
   input Integer nparts;
   output list<Integer> res;
-  external "C" res=HpcOmSchedulerExt_schedulehMetis(vwgts,eptr,eint,hewgts,nparts) annotation(Library = "omcruntime");
+  external "C" res=HpcOmSchedulerExt_schedulehMetis(vwgts,eptr,eint,hewgts,nparts);
 end schedulehMetis;
 
-annotation(__OpenModelica_Interface="backend");
+annotation(__OpenModelica_Interface="hpcom");
 end HpcOmSchedulerExt;

@@ -1,5 +1,4 @@
 // status: correct
-// suite: stackoverflow
 
 loadString("model StackOverflowTest
   function f

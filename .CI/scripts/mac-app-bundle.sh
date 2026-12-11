@@ -1,10 +1,12 @@
 #!/bin/bash
-# Fold a unix-style macOS install tree into a self-contained OMEdit.app.
+# Fold a unix-style macOS install tree into a self-contained .app per GUI client.
 #
-#   mac-app-bundle.sh <install-tree> <out.app> [qt-macos-prefix]
+#   mac-app-bundle.sh <install-tree> <out-dir> [qt-macos-prefix]
 #
 # <install-tree> is the merged tree the omc and GUI stages install into, including
-# the Applications/OMEdit.app CMake builds (which holds only the OMEdit binary).
+# the Applications/<client>.app bundles CMake builds (which hold only the binary).
+# OMEdit.app gets the installation; the other clients are hard links of it with
+# their own Info.plist and icon, so a .dmg of <out-dir> stores it once.
 #
 #   Contents/MacOS/        the executables
 #   Contents/Frameworks/   the dylibs, where dyld and codesign expect Mach-O
@@ -14,12 +16,12 @@
 set -eu
 
 if [ $# -lt 2 ] || [ $# -gt 3 ]; then
-  echo "usage: $0 <install-tree> <out.app> [qt-macos-prefix]" >&2
+  echo "usage: $0 <install-tree> <out-dir> [qt-macos-prefix]" >&2
   exit 2
 fi
 
 tree=$1
-out=$2
+dest=$2
 qt=${3:-${QT_MACOS_PREFIX:-}}
 
 # LLVM's, on a Linux host; macOS spells them without the prefix.
@@ -40,16 +42,22 @@ if [ ! -d "$src_app" ]; then
   exit 1
 fi
 
-rm -rf "$out"
+out=$dest/OMEdit.app
+for app in "$tree"/Applications/*.app; do
+  rm -rf "$dest/${app##*/}"
+done
 mkdir -p "$out/Contents/MacOS" "$out/Contents/Frameworks" "$out/Contents/Resources"
 
 # What CMake's bundle already has: Info.plist, the OMEdit binary, its icon.
 cp -a "$src_app/Contents/." "$out/Contents/"
 
-# The command-line tools (omc, OMSimulator, the other clients) alongside OMEdit.
+# The command-line tools (omc, OMSimulator) and the other clients alongside OMEdit.
 if [ -d "$tree/bin" ]; then
   find "$tree/bin" -maxdepth 1 -type f -perm -u+x -exec cp -a {} "$out/Contents/MacOS/" \;
 fi
+for app in "$tree"/Applications/*.app; do
+  [ "$app" = "$src_app" ] || cp -a "$app/Contents/MacOS/." "$out/Contents/MacOS/"
+done
 
 # The data prefix. `lib` keeps its <triple>/omc shape: omc builds those paths from
 # OPENMODELICAHOME, and a simulation's dlopen has to find them there.
@@ -61,12 +69,16 @@ for d in lib share include; do
 done
 
 # To Frameworks, which the launchers carry an `@loader_path/../Frameworks` rpath
-# for. Everything the generated code dlopens by path stays where it is.
+# for, with libOMCDLL, which finds it through @loader_path. Everything the
+# generated code dlopens by path stays where it is.
 found=0
 for lib in "$out"/Contents/Resources/lib/*/omc/libOpenModelicaCompiler.dylib; do
   [ -e "$lib" ] || continue
   mv "$lib" "$out/Contents/Frameworks/"
   found=1
+done
+for lib in "$out"/Contents/Resources/lib/*/omc/libOMCDLL.dylib; do
+  [ -e "$lib" ] && mv "$lib" "$out/Contents/Frameworks/"
 done
 if [ "$found" -eq 0 ]; then
   echo "ERROR: no libOpenModelicaCompiler.dylib under $tree/lib/*/omc" >&2
@@ -269,5 +281,17 @@ if [ "$missing" -ne 0 ]; then
   exit 1
 fi
 
-echo "bundle: $out"
-du -sh "$out"
+for app in "$tree"/Applications/*.app; do
+  [ "$app" = "$src_app" ] && continue
+  client=$dest/${app##*/}
+  cp -al "$out" "$client"
+  # Replace the links, never write through them into OMEdit.app.
+  (cd "$app/Contents" && find . -type f ! -path './MacOS/*') | while read -r f; do
+    rm -f "$client/Contents/$f"
+    mkdir -p "$(dirname "$client/Contents/$f")"
+    cp -p "$app/Contents/$f" "$client/Contents/$f"
+  done
+done
+
+# du counts a hard link once: the clients after OMEdit.app show only their own files.
+du -sh "$dest"/*.app

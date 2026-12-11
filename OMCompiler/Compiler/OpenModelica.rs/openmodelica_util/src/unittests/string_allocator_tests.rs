@@ -57,8 +57,8 @@ fn test_reverse_fill_does_not_corrupt_earlier_segments() {
 
 #[test]
 fn test_empty_source_is_a_no_op() {
-    // C guards with `if (*source)`; an empty copy must not touch the buffer
-    // (offset may even be out of range in the C version's callers).
+    // An empty copy must not touch the buffer (the offset may even be out
+    // of range).
     let sa = System::StringAllocator(2).unwrap();
     System::stringAllocatorStringCopy(sa.clone(), literal!("hi"), 0);
     System::stringAllocatorStringCopy(sa.clone(), literal!(""), 2);

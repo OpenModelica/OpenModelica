@@ -4,10 +4,9 @@ version = "0.1.0"
 edition = "2024"
 
 # Generates the Modelica library documentation at
-# https://build.openmodelica.org/Documentation/, replacing
-# OMCompiler/Examples/GenerateDoc.mos and its Python helpers. It reads the
-# Absyn AST directly, so it links the parser and the dump packages but none of
-# the backend.
+# https://build.openmodelica.org/Documentation/. It reads the Absyn AST
+# directly, so it links the parser and the dump packages but none of the
+# backend.
 [[bin]]
 name = "omgendoc"
 path = "src/main.rs"

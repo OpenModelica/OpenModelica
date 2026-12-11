@@ -5,7 +5,8 @@
 // suite: smoke
 //
 // Checks that simulation of models using external fortran functions works
-// correctly.
+// correctly. dgesvx writes into the protected String equed, which is bound
+// to a literal.
 //
 
 loadFile("LapackInverse.mo");
@@ -15,6 +16,7 @@ getErrorString();
 {val(A[1, 1], 0.0), val(A[1, 2], 0.0), val(A[1, 3], 0.0)};
 {val(A[2, 1], 0.0), val(A[2, 2], 0.0), val(A[2, 3], 0.0)};
 {val(A[3, 1], 0.0), val(A[3, 2], 0.0), val(A[3, 3], 0.0)};
+{val(D[1, 1], 0.0), val(D[2, 2], 0.0), val(D[1, 2], 0.0)};
 
 // Result:
 // true
@@ -29,4 +31,5 @@ getErrorString();
 // {1.0, 0.0, 0.0}
 // {0.0, 1.0, 0.0}
 // {0.0, 0.0, 1.0}
+// {1.0, 1.0, 0.0}
 // endResult

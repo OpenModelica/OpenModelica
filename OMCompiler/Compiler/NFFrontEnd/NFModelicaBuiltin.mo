@@ -1046,6 +1046,15 @@ package Internal "Contains internal implementations, e.g. overloaded builtin fun
   type BuiltinType "Integer,Real,String,enumeration or array of some kind"
   end BuiltinType;
 
+  function checkedSize "Returns n, and stops with an error if n and m are different"
+    input Integer n;
+    input Integer m;
+    input String description;
+    output Integer s = n;
+  algorithm
+    assert(n == m, description + " has different sizes: " + String(n) + " and " + String(m) + ".");
+  end checkedSize;
+
   function ClockConstructor = $overload(OpenModelica.Internal.inferredClock, OpenModelica.Internal.rationalClock, OpenModelica.Internal.realClock, OpenModelica.Internal.booleanClock, OpenModelica.Internal.solverClock)
     "Overloaded clock constructor"
     annotation(version="Modelica 3.3", Documentation(info="<html>
@@ -1305,6 +1314,12 @@ record CheckSettingsResult
 annotation(preferredView="text");
 end CheckSettingsResult;
 
+type LinePattern = enumeration(None, Solid, Dash, Dot, DashDot, DashDotDot)
+  "Line pattern of a figure curve, as in the Line annotation.";
+
+type LegendPosition = enumeration(top, bottom, left, right, none)
+  "Position of the legend of a plot.";
+
 record AxisScale
   "Scale of a figure axis, from the figures annotation."
   String scaleType = "Linear" "\"Linear\" | \"Log\" | vendor markup";
@@ -1328,6 +1343,10 @@ record Curve
   String y "result reference";
   String legend = "";
   Integer zOrder = 0;
+  String color = "" "A CSS color such as \"red\" or \"#ff0000\"; empty = automatic. Not in the figures annotation.";
+  LinePattern pattern = LinePattern.Solid "Not in the figures annotation.";
+  Real thickness = 0.25 "In mm. Not in the figures annotation.";
+  String fileName = "" "The result file; empty = the one of the figure. Not in the figures annotation.";
 annotation(preferredView="text");
 end Curve;
 
@@ -1355,14 +1374,43 @@ end Figure;
 package Internal
   "Internal definitions."
 
-partial function simulationArguments
-  "The arguments of simulate, buildModel and the other simulation calls."
+partial function classNameArgument
+  "The model of a simulation call."
   input TypeName className "The model";
+end classNameArgument;
+
+partial function experimentArguments
+  "The experiment of simulate, buildModelFMU and the other calls that simulate or export a model."
   input Real startTime = nan() "Start time";
   input Real stopTime = nan() "Stop time";
   input Integer numberOfIntervals = -1 "Number of intervals";
-  input Real stepSize = nan() "Interval of the result file";
+  input Real stepSize = nan() "Interval";
   input Real tolerance = nan() "Integration tolerance";
+annotation(Documentation(info="<html>
+<p>An argument that is not given gets its value from the <code>experiment</code> annotation of the class,
+or of a class that it extends, or else from the default below.
+The declared values <code>nan()</code> and <code>-1</code> only mark an argument that is not given.</p>
+<table>
+<tr><th>Argument</th><th>Value if not given</th></tr>
+<tr><td><code>startTime</code></td><td><code>StartTime</code> of the experiment annotation, else 0.</td></tr>
+<tr><td><code>stopTime</code></td><td><code>StopTime</code>, else 1.</td></tr>
+<tr><td><code>numberOfIntervals</code></td><td>(<code>StopTime</code> - <code>StartTime</code>) / <code>Interval</code>, rounded to the nearest integer,
+or <code>NumberOfIntervals</code>, else 500. For optimize(), 50.
+If <code>stepSize</code> is given, (stopTime - startTime) / stepSize, rounded down.</td></tr>
+<tr><td><code>stepSize</code></td><td><code>Interval</code>, else (stopTime - startTime) / 500.
+If startTime, stopTime or numberOfIntervals is given, (stopTime - startTime) / numberOfIntervals.</td></tr>
+<tr><td><code>tolerance</code></td><td><code>Tolerance</code>, else 1e-6.</td></tr>
+</table>
+<p>A simulation uses numberOfIntervals and not stepSize. An FMU export writes startTime, stopTime, stepSize and tolerance
+into the <code>DefaultExperiment</code> element of modelDescription.xml.</p>
+</html>"),
+  preferredView="text");
+end experimentArguments;
+
+partial function simulationArguments
+  "The arguments of simulate, buildModel and the other simulation calls."
+  extends classNameArgument;
+  extends experimentArguments;
   input String method = "<default>" "Integration method";
   input String fileNamePrefix = "<default>" "File name prefix";
   input String options = "<default>" "Not used";
@@ -1371,17 +1419,11 @@ partial function simulationArguments
   input String cflags = "<default>" "Flags for the C compiler";
   input String simflags = "<default>" "Flags for the simulation";
 annotation(Documentation(info="<html>
-<p>Only <code>className</code> is necessary. An argument that is not given gets its value from the
-<code>experiment</code> annotation of the class, or of a class that it extends, or else from the default below.
-The declared values <code>nan()</code>, <code>-1</code> and <code>\"&lt;default&gt;\"</code> only mark an argument that is not given.</p>
+<p>Only <code>className</code> is necessary. For startTime, stopTime, numberOfIntervals, stepSize and tolerance,
+see <code>experimentArguments</code>. An argument that is not given gets its value from the default below.
+The declared value <code>\"&lt;default&gt;\"</code> only marks an argument that is not given.</p>
 <table>
 <tr><th>Argument</th><th>Value if not given</th></tr>
-<tr><td><code>startTime</code></td><td><code>StartTime</code> of the experiment annotation, else 0.</td></tr>
-<tr><td><code>stopTime</code></td><td><code>StopTime</code>, else 1.</td></tr>
-<tr><td><code>numberOfIntervals</code></td><td>(<code>StopTime</code> - <code>StartTime</code>) / <code>Interval</code>, rounded to the nearest integer,
-or <code>NumberOfIntervals</code>, else 500. For optimize(), 50.</td></tr>
-<tr><td><code>stepSize</code></td><td>Not used. If it is given, numberOfIntervals is (stopTime - startTime) / stepSize, rounded down.</td></tr>
-<tr><td><code>tolerance</code></td><td><code>Tolerance</code>, else 1e-6.</td></tr>
 <tr><td><code>method</code></td><td>\"auto\": the simulation runtime chooses the method (see <code>-s</code>). With <code>--daeMode</code>, \"ida\". For optimize(), \"optimization\".</td></tr>
 <tr><td><code>fileNamePrefix</code></td><td>The name of the class. The result file is <code>&lt;fileNamePrefix&gt;_res.&lt;outputFormat&gt;</code>.</td></tr>
 <tr><td><code>options</code></td><td>Not used.</td></tr>
@@ -1396,6 +1438,22 @@ for example, <code>-s=euler</code> replaces <code>method</code>.</p>
 </html>"),
   preferredView="text");
 end simulationArguments;
+
+partial function fmuArguments
+  "The arguments of buildModelFMU and translateModelFMU that come before the experiment."
+  input TypeName className "the class that should translated";
+  input String version = "2.0" "FMU version, 2.0 or 3.0.";
+  input String fmuType = "me" "FMU type, me (model exchange), cs (co-simulation), me_cs (both model exchange and co-simulation)";
+  input String fileNamePrefix = "<default>" "fileNamePrefix. <default> = \"className\"";
+  input String platforms[:] = {"static"} "The list of platforms to generate code for.
+                                          \"dynamic\"=current platform, dynamically link the runtime.
+                                          \"static\"=current platform, statically link everything.
+                                          \"<cpu>-<vendor>-<os>\", host tripple, e.g. \"x86_64-linux-gnu\" or \"x86_64-w64-mingw32\".
+                                          \"<cpu>-<vendor>-<os> docker run ghcr.io/openmodelica/crossbuild:v1.28.0\" host triple with OpenModelica supplied Docker image, e.g. \"x86_64-linux-gnu docker run ghcr.io/openmodelica/crossbuild:v1.28.0\".
+                                          \"<cpu>-<vendor>-<os> docker run <image>\" host triple with Docker image, e.g. \"x86_64-linux-gnu docker run --pull=never multiarch/crossbuild\"";
+  input Boolean includeResources = false "Deprecated and has no effect";
+  input String method = "<default>" "Integration method of a Co-Simulation FMU. <default>: cvode, or the method of the model for a wasm FMU";
+end fmuArguments;
 
 function nan
   "Not a number; the default of an argument that is computed when it is not given."
@@ -1719,44 +1777,6 @@ external "builtin";
 annotation(preferredView="text");
 end clearVariables;
 
-impure function generateHeader
-  "Generates header file for external MetaModelica functions."
-  input String fileName;
-  output Boolean success;
-external "builtin";
-annotation(preferredView="text");
-end generateHeader;
-
-impure function generateSeparateCode
-  "Generates code for a MetaModelica package."
-  input TypeName className;
-  input Boolean cleanCache = false "If true, the cache is reset between each generated package. This conserves memory at the cost of speed.";
-  output Boolean success;
-external "builtin";
-annotation(Documentation(info="<html><p>Under construction.</p>
-</html>"),preferredView="text");
-end generateSeparateCode;
-
-impure function generateSeparateCodeDependencies
-  "Generates dependencies for a MetaModelica package."
-  input String stampSuffix = ".c" "Suffix to add to dependencies (often .c.stamp)";
-  output String [:] dependencies;
-external "builtin";
-annotation(Documentation(info="<html><p>Under construction.</p>
-</html>"),preferredView="text");
-end generateSeparateCodeDependencies;
-
-impure function generateSeparateCodeDependenciesMakefile
-  "Generates dependencies Makefile for a MetaModelica package."
-  input String filename "The file to write the makefile to";
-  input String directory = "" "The relative path of the generated files";
-  input String suffix = ".c" "Often .stamp since we do not update all the files";
-  output Boolean success;
-external "builtin";
-annotation(Documentation(info="<html><p>Under construction.</p>
-</html>"),preferredView="text");
-end generateSeparateCodeDependenciesMakefile;
-
 impure function getLinker
   "Returns the linker (LINK) used for simulation code."
   output String linker;
@@ -1795,7 +1815,7 @@ annotation(preferredView="text");
 end getCompiler;
 
 impure function setCompiler
-  "Sets the C compiler (CC) used for simulation code."
+  "Sets the C compiler (CC) used for simulation code. The empty string selects the default of --target."
   input String compiler;
   output Boolean success;
 external "builtin";
@@ -1831,7 +1851,7 @@ annotation(preferredView="text");
 end getCXXCompiler;
 
 impure function setCXXCompiler
-  "Sets the C++ compiler (CXX) used for simulation code."
+  "Sets the C++ compiler (CXX) used for simulation code. The empty string selects the default of --target."
   input String compiler;
   output Boolean success;
 external "builtin";
@@ -1951,20 +1971,6 @@ impure function setCompilerFlags
 external "builtin";
 annotation(preferredView="text");
 end setCompilerFlags;
-
-impure function enableNewInstantiation
-  "Enables the new (default) instantiation."
-  output Boolean success;
-external "builtin";
-annotation(preferredView="text");
-end enableNewInstantiation;
-
-impure function disableNewInstantiation
-  "Disables the new (default) instantiation."
-  output Boolean success;
-external "builtin";
-annotation(preferredView="text");
-end disableNewInstantiation;
 
 impure function setDebugFlags
   "Sets compiler debug flags."
@@ -2233,7 +2239,7 @@ impure function alarm
   "Schedules an alarm signal for the process."
   input Integer seconds;
   output Integer previousSeconds;
-external "builtin" annotation(Library = {"omcruntime"});
+external "builtin";
 annotation(__OpenModelica_Impure=true, Documentation(info="<html>
 <p>Like <a href=\"http://linux.die.net/man/2/alarm\">alarm(2)</a>.</p>
 <p>Note that OpenModelica also sends SIGALRM to the process group when the alarm is triggered (in order to kill running simulations).</p>
@@ -2568,17 +2574,6 @@ external "builtin";
 annotation(preferredView="text");
 end instantiateModel;
 
-impure function generateCode
-  "Generates code for a function."
-  input TypeName className;
-  output Boolean success;
-external "builtin";
-annotation(Documentation(info="<html>
-<p>The input is a function name for which C-code is generated and compiled into a dll/so.</p>
-</html>"),
-  preferredView="text");
-end generateCode;
-
 impure function getExternalFunctions
   "Describes the external \"C\" functions of a library."
   input TypeName className;
@@ -2656,11 +2651,17 @@ external "builtin";
 annotation(preferredView="text");
 end saveModel;
 
+type AnnotationFilter = enumeration(
+  All "Keep all annotations",
+  Simulation "Keep only the annotations that can change translation or simulation",
+  None "Keep no annotations; the model can fail to link or give different results")
+  "Enumeration used by saveTotalModel, getTotalModel and saveTotalModelDebug to select the annotations to keep.";
+
 impure function saveTotalModel
   "Saves a model and dependencies to a single file."
   input String fileName;
   input TypeName className;
-  input Boolean stripAnnotations = false;
+  input AnnotationFilter keepAnnotations = AnnotationFilter.All;
   input Boolean stripComments = false;
   input Boolean obfuscate = false;
   output Boolean success;
@@ -2681,6 +2682,21 @@ only the ones used and of their packages only the constants used are saved. A cl
 that fails to instantiate is saved with what it refers to, so the saved model fails
 the same way. The <code>className_total</code> model extending
 <code>className</code> is not added for packages and functions.</p>
+<p><code>keepAnnotations</code> selects the annotations to save.
+<code>AnnotationFilter.Simulation</code> keeps only the annotations that can change
+how the model is translated, linked or simulated, e.g. <code>Library</code>,
+<code>Include</code>, <code>derivative</code>, <code>Inline</code>, <code>Evaluate</code>
+and <code>experiment</code>. It removes all other annotations, also those of other
+tools. <code>AnnotationFilter.None</code> removes all annotations, so a model with
+external functions can fail to link. <code>obfuscate = true</code> keeps at most the
+annotations of <code>AnnotationFilter.Simulation</code>.</p>
+<p>The files that the saved classes refer to with <code>modelica://</code> URIs are
+copied into the directory <code>name_Resources</code> beside the file
+<code>name.mo</code>, and the URIs are changed to refer to the copies. Only these
+files are copied: from the directories of external functions, the files that their
+<code>Include</code> annotations include and their libraries, for all platforms.
+An external function that uses a default directory gets the directory annotation.
+If the classes refer to no files, no directory is made.</p>
 <p>Please note that the resulting file is not a valid Modelica .mo file according
 to the specification and cannot be loaded in OMEdit - it can only be
 loaded with loadFile() or passing the file to the compiler on the command line.</p>
@@ -2688,27 +2704,10 @@ loaded with loadFile() or passing the file to the compiler on the command line.<
   preferredView="text");
 end saveTotalModel;
 
-impure function previous_saveTotalModel
-  "Saves a model and dependencies to a single file, the previous way."
-  input String fileName;
-  input TypeName className;
-  input Boolean stripAnnotations = false;
-  input Boolean stripComments = false;
-  input Boolean obfuscate = false;
-  output Boolean success;
-external "builtin";
-annotation(Documentation(info="<html>
-<p>The previous implementation of <a href=\"modelica://OpenModelica.Scripting.saveTotalModel\">saveTotalModel()</a>,
-which finds the classes <code>className</code> depends upon with the dependency
-analysis of the old frontend. It is kept for comparison for now and will be removed.</p>
-</html>"),
-  preferredView="text");
-end previous_saveTotalModel;
-
 impure function getTotalModel
   "Saves a model and dependencies to a single string."
   input TypeName className;
-  input Boolean stripAnnotations = false;
+  input AnnotationFilter keepAnnotations = AnnotationFilter.All;
   input Boolean stripComments = false;
   input Boolean obfuscate = false;
   output String result;
@@ -2729,6 +2728,14 @@ only the ones used and of their packages only the constants used are saved. A cl
 that fails to instantiate is saved with what it refers to, so the saved model fails
 the same way. The <code>className_total</code> model extending
 <code>className</code> is not added for packages and functions.</p>
+<p><code>keepAnnotations</code> selects the annotations to save.
+<code>AnnotationFilter.Simulation</code> keeps only the annotations that can change
+how the model is translated, linked or simulated, e.g. <code>Library</code>,
+<code>Include</code>, <code>derivative</code>, <code>Inline</code>, <code>Evaluate</code>
+and <code>experiment</code>. It removes all other annotations, also those of other
+tools. <code>AnnotationFilter.None</code> removes all annotations, so a model with
+external functions can fail to link. <code>obfuscate = true</code> keeps at most the
+annotations of <code>AnnotationFilter.Simulation</code>.</p>
 <p>Please note that the resulting file is not a valid Modelica .mo file according
 to the specification and cannot be loaded in OMEdit - it can only be
 loaded with loadFile() or passing the file to the compiler on the command line.</p>
@@ -2740,7 +2747,7 @@ impure function saveTotalModelDebug
   "Saves a model and dependencies to a single file using a heuristic."
   input String filename;
   input TypeName className;
-  input Boolean stripAnnotations = false;
+  input AnnotationFilter keepAnnotations = AnnotationFilter.All;
   input Boolean stripComments = false;
   input Boolean obfuscate = false;
   output Boolean success;
@@ -2765,14 +2772,6 @@ end save;
 
 impure function saveTotalSCode = saveTotalModel "Alias for saveTotalModel";
 
-impure function translateGraphics
-  "Translates old graphical annotations to Modelica standard annotations."
-  input TypeName className;
-  output String result;
-external "builtin";
-annotation(preferredView="text");
-end translateGraphics;
-
 function codeToString
   "Converts a $Code expression to a string."
   input ExpressionOrModification className;
@@ -2780,24 +2779,6 @@ function codeToString
 external "builtin";
 annotation(preferredView="text");
 end codeToString;
-
-impure function dumpXMLDAE
-  "Outputs the DAE system corresponding to a specific model."
-  input TypeName className;
-  input String translationLevel = "flat" "flat, optimiser, backEnd, or stateSpace";
-  input Boolean addOriginalAdjacencyMatrix = false;
-  input Boolean addSolvingInfo = false;
-  input Boolean addMathMLCode = false;
-  input Boolean dumpResiduals = false;
-  input String fileNamePrefix = "<default>" "this is the className in string form by default";
-  input String rewriteRulesFile = "" "the file from where the rewiteRules are read, default is empty which means no rewrite rules";
-  output Boolean success "if the function succeeded true/false";
-  output String xmlfileName "the Xml file";
-external "builtin";
-annotation(Documentation(info="<html>
-<p>Valid translationLevel strings are: <em>flat</em>, <em>optimiser</em> (runs the backend until sorting/matching), <em>backEnd</em>, or <em>stateSpace</em>.</p>
-</html>"),preferredView="text");
-end dumpXMLDAE;
 
 impure function modelEquationsUC
   "Extracts the equations needed for data reconciliation of a model with uncertainties."
@@ -3105,21 +3086,13 @@ end importFMUModelDescription;
 
 impure function translateModelFMU
   "Translates a model into C code for a FMU without building it."
-  input TypeName className "the class that should translated";
-  input String version = "2.0" "FMU version, 2.0 or 3.0 (1.0 is deprecated).";
-  input String fmuType = "me" "FMU type, me (model exchange), cs (co-simulation), me_cs (both model exchange and co-simulation)";
-  input String fileNamePrefix = "<default>" "fileNamePrefix. <default> = \"className\"";
-  input String platforms[:] = {"static"} "The list of platforms to generate code for.
-                                          \"dynamic\"=current platform, dynamically link the runtime.
-                                          \"static\"=current platform, statically link everything.
-                                          \"<cpu>-<vendor>-<os>\", host tripple, e.g. \"x86_64-linux-gnu\" or \"x86_64-w64-mingw32\".
-                                          \"<cpu>-<vendor>-<os> docker run ghcr.io/openmodelica/crossbuild:v1.28.0\" host triple with OpenModelica supplied Docker image, e.g. \"x86_64-linux-gnu docker run ghcr.io/openmodelica/crossbuild:v1.28.0\".
-                                          \"<cpu>-<vendor>-<os> docker run <image>\" host triple with Docker image, e.g. \"x86_64-linux-gnu docker run --pull=never multiarch/crossbuild\"";
-  input Boolean includeResources = false "include Modelica based resources via loadResource or not";
+  extends Internal.fmuArguments;
+  extends Internal.experimentArguments;
   output Boolean success;
 external "builtin";
 annotation(Documentation(info="<html>
-<p>The only required argument is the className, while all others have some default values.</p>
+<p>The only required argument is the className, while all others have some default values.
+For the experiment, see <code>Internal.experimentArguments</code>.</p>
 <p>Example command:
 <pre>translateModelFMU(className, version=\"2.0\");</pre>
 </p>
@@ -3129,22 +3102,13 @@ end translateModelFMU;
 
 impure function buildModelFMU
   "Translates a Modelica model into a Functional Mockup Unit."
-  input TypeName className "the class that should translated";
-  input String version = "2.0" "FMU version, 2.0 or 3.0 (1.0 is deprecated).";
-  input String fmuType = "me" "FMU type, me (model exchange), cs (co-simulation), me_cs (both model exchange and co-simulation)";
-  input String fileNamePrefix = "<default>" "fileNamePrefix. <default> = \"className\"";
-  input String platforms[:] = {"static"} "The list of platforms to generate code for.
-                                          \"dynamic\"=current platform, dynamically link the runtime.
-                                          \"static\"=current platform, statically link everything.
-                                          \"<cpu>-<vendor>-<os>\", host tripple, e.g. \"x86_64-linux-gnu\" or \"x86_64-w64-mingw32\".
-                                          \"<cpu>-<vendor>-<os> docker run ghcr.io/openmodelica/crossbuild:v1.28.0\" host triple with OpenModelica supplied Docker image, e.g. \"x86_64-linux-gnu docker run ghcr.io/openmodelica/crossbuild:v1.28.0\".
-                                          \"<cpu>-<vendor>-<os> docker run <image>\" host triple with Docker image, e.g. \"x86_64-linux-gnu docker run --pull=never multiarch/crossbuild\"";
-  input Boolean includeResources = false "Depreacted and no effect";
-  input String method = "<default>" "integration method embedded in a Co-Simulation FMU. <default> = dassl";
+  extends Internal.fmuArguments;
+  extends Internal.experimentArguments;
   output String generatedFileName "Returns the full path of the generated FMU.";
 external "builtin";
 annotation(Documentation(info="<html>
-<p>The only required argument is the className, while all others have some default values.</p>
+<p>The only required argument is the className, while all others have some default values.
+For the experiment, see <code>Internal.experimentArguments</code>.</p>
 <p>Example command:
 <pre>buildModelFMU(className, version=\"2.0\");</pre>
 </p>
@@ -3199,19 +3163,6 @@ impure function translateModel
 external "builtin";
 annotation(preferredView="text");
 end translateModel;
-
-impure function translateModelXML
-  "Translates a model into an XML representation of its equation system."
-  input TypeName className "the class that should be translated";
-  input String fileNamePrefix = "<default>" "fileNamePrefix. <default> = \"className\"";
-  output String xmlFile;
-external "builtin";
-annotation(Documentation(info="<html>
-<p>Translates a model and writes its equation system to <code>fileNamePrefix.xml</code>, with dots in <code>fileNamePrefix</code> replaced by underscores.</p>
-<p>Returns the name of the XML file, or an empty string on failure.</p>
-</html>"),
-  preferredView="text");
-end translateModelXML;
 
 impure function buildModel
   "Translates a Modelica model into C code and builds a simulation executable."
@@ -3423,17 +3374,6 @@ external "builtin";
 annotation(preferredView="text");
 end deleteClass;
 
-impure function refactorClass
-  "Updates old graphical annotations to Modelica standard ones in a class."
-  input TypeName className;
-  output String result;
-external "builtin";
-annotation(
-  Documentation(info="<html>
-</html>"),
-  preferredView="text");
-end refactorClass;
-
 impure function linearize
   "Creates a model with symbolic linearization matrices."
   extends Internal.simulationArguments;
@@ -3532,22 +3472,6 @@ external "builtin";
 annotation(preferredView="text");
 end getDiagramAnnotation;
 
-impure function refactorIconAnnotation
-  "Updates an old Icon annotation to a Modelica standard one in the given class."
-  input TypeName className;
-  output Expression result;
-external "builtin";
-annotation(preferredView="text");
-end refactorIconAnnotation;
-
-impure function refactorDiagramAnnotation
-  "Updates an old Diagram annotation to a Modelica standard one in the given class."
-  input TypeName className;
-  output Expression result;
-external "builtin";
-annotation(preferredView="text");
-end refactorDiagramAnnotation;
-
 impure function getClassNames
   "Returns the list of class names defined in the class."
   input TypeName class_ = $TypeName(AllLoadedClasses);
@@ -3622,6 +3546,7 @@ impure function plot
   input String yLabelRight = "" "This text will be used as the right vertical label in the diagram.";
   input Real yRangeRight[2] = {0.0,0.0} "Determines the right vertical interval that is visible in the diagram. {0,0} will select a suitable range.";
   input Boolean stack = false "Draws each curve in a lane of its own, one below the other.";
+  input String outputFile = "" "Writes the plot into this file (.svg or .png) instead of showing it.";
   output Boolean success "Returns true on success";
 external "builtin";
 annotation(preferredView="text",Documentation(info="<html>
@@ -3633,6 +3558,7 @@ annotation(preferredView="text",Documentation(info="<html>
 <li><code>simulate(A); plot(x, externalWindow=true);</code></li>
 <li><code>simulate(A,fileNamePrefix=\"B\"); simulate(C); plot(z,fileName=\"B.mat\",legendPosition=none);</code></li>
 <li><code>simulate(A); plot({b,x}, stack=true);</code></li>
+<li><code>simulate(A); plot({x,y}, outputFile=\"xy.png\");</code></li>
 </ul>
 </html>"));
 end plot;
@@ -3659,6 +3585,7 @@ impure function plotAll
   input String yLabelRight = "" "This text will be used as the right vertical label in the diagram.";
   input Real yRangeRight[2] = {0.0,0.0} "Determines the right vertical interval that is visible in the diagram. {0,0} will select a suitable range.";
   input Boolean stack = false "Draws each curve in a lane of its own, one below the other.";
+  input String outputFile = "" "Writes the plot into this file (.svg or .png) instead of showing it.";
   output Boolean success "Returns true on success";
 external "builtin";
 annotation(Documentation(info="<html>
@@ -3697,6 +3624,7 @@ impure function plotParametric
   input String yAxis = "L" "Sets the variable to be plotted on the left (L) or right (R) y-axis.";
   input String yLabelRight = "" "This text will be used as the right vertical label in the diagram.";
   input Real yRangeRight[2] = {0.0,0.0} "Determines the right vertical interval that is visible in the diagram. {0,0} will select a suitable range.";
+  input String outputFile = "" "Writes the plot into this file (.svg or .png) instead of showing it.";
   output Boolean success "Returns true on success";
 external "builtin";
 annotation(Documentation(info="<html>
@@ -3705,9 +3633,32 @@ annotation(Documentation(info="<html>
 <ul>
 <li><code>simulate(A); plotParametric(x,y);</code></li>
 <li><code>simulate(A); plotParametric(x,y, externalWindow=true);</code></li>
+<li><code>simulate(A); plotParametric(x,y, outputFile=\"xy.svg\");</code></li>
 </html>"),
   preferredView="text");
 end plotParametric;
+
+impure function plotFigure
+  "Draws a figure of simulation results into a file, or shows it the way plot does."
+  input Figure figure;
+  input String outputFile = "" "The file to write, .svg or .png. Empty: show each plot of the figure with plot or plotParametric.";
+  input String fileName = "<default>" "The result file of the curves without a fileName. <default> will read the last simulation result";
+  input Integer width = 800 "The width of each plot, in pixels.";
+  input Integer height = 450 "The height of each plot, in pixels.";
+  input LegendPosition legendPosition = LegendPosition.top;
+  output Boolean success "Returns true on success";
+external "builtin";
+annotation(preferredView="text",Documentation(info="<html>
+<p>Draws the plots of a figure (see the figures annotation of the Modelica Language Specification) one below the other.
+The fields color, pattern, thickness and fileName of a Curve are not in the figures annotation.
+A plot that is shown instead of written shows only the curves of one result file, in the style of its first curve.</p>
+<p>Example command sequences:</p>
+<ul>
+<li><code>simulate(A); plotFigure(Figure(plots={Plot(curves={Curve(y=\"x\"), Curve(y=\"y\")})}), \"xy.svg\");</code></li>
+<li><code>simulate(A); figures := getModelFigures(A); plotFigure(figures[1], \"figure.png\");</code></li>
+</ul>
+</html>"));
+end plotFigure;
 
 impure function readSimulationResult
   "Reads a result file, returning a matrix corresponding to the variables and size given."
@@ -3718,6 +3669,17 @@ impure function readSimulationResult
 external "builtin";
 annotation(preferredView="text");
 end readSimulationResult;
+
+impure function readInitFile
+  "Returns the variables of a <prefix>_init.bin file as text, one line per
+   variable, or as the JSON of the simulation flag -listVariables."
+  input String fileName;
+  input Boolean json = false;
+  input String simflags = "" "For json: the -override and -overrideFile flags of the start values.";
+  output String text;
+external "builtin";
+annotation(preferredView="text");
+end readInitFile;
 
 impure function readSimulationResultSize
   "Returns the number of intervals that are present in the output file."
@@ -3732,12 +3694,14 @@ impure function readSimulationResultVars
   input String fileName;
   input Boolean readParameters = true;
   input Boolean openmodelicaStyle = false;
+  input Boolean readDerivatives = true;
   output String[:] vars;
 external "builtin";
 annotation(Documentation(info="<html>
 <p>Takes a simulation results file and returns the variables stored in it. These names can be used with e.g. <a href=\"modelica://OpenModelica.Scripting.val\">val()</a> or <a href=\"modelica://OpenModelica.Scripting.plot\">plot()</a></p>
 <p>If readParameters is true, parameter names are also returned.</p>
 <p>If openmodelicaStyle is true, the stored variable names are converted to the canonical form used by OpenModelica variables (a.der(b) becomes der(a.b), and so on).</p>
+<p>If readDerivatives is false, derivatives (der(x)) are not returned.</p>
 </html>"),preferredView="text");
 end readSimulationResultVars;
 
@@ -4802,15 +4766,6 @@ external "builtin";
 annotation(preferredView="text");
 end getImportCount;
 
-impure function getMMfileTotalDependencies
-  "Returns imports for a MetaModelica package."
-  input String in_package_name;
-  input String public_imports_dir;
-  output String[:] total_pub_imports;
-external "builtin";
-annotation(preferredView="text");
-end getMMfileTotalDependencies;
-
 impure function getImportedNames
   "Returns the definition names of all import-clauses in a class."
   input TypeName class_;
@@ -5159,6 +5114,7 @@ algorithm
     success := 0 == system(command);
   end if;
 annotation(Documentation(info="<html>
+<p>Only the Cpp target writes an init XML file; the other targets write <code>&lt;prefix&gt;_init.bin</code>, and this function returns false for them. Give the start values to the simulation with the simulation flag <code>-override</code> instead.</p>
 <p>Requires <code>xsltproc</code> from libxslt (included in the OpenModelica installer for Windows).</p>
 </html>"),
   preferredView="text");
@@ -5584,18 +5540,6 @@ annotation(
   preferredView="text");
 end getDerivedClassModifierValue;
 
-impure function generateEntryPoint
-  "Generates an entry point for a MetaModelica program."
-  input String fileName;
-  input TypeName entryPoint;
-  input String url = "https://trac.openmodelica.org/OpenModelica/newticket";
-external "builtin";
-annotation(Documentation(info="<html>
-<p>Generates a main() function that calls the given MetaModelica entry point (assumed to have input list<String> and no outputs).</p>
-</html>"),
-  preferredView="text");
-end generateEntryPoint;
-
 impure function numProcessors
   "Returns the number of available processors or threads."
   output Integer result;
@@ -5649,66 +5593,13 @@ annotation(
   preferredView="text");
 end getMemorySize;
 
-impure function GC_gcollect_and_unmap
-  "Forces the GC to collect and unmap memory."
-external "builtin";
-annotation(
-  Documentation(info="<html>
-<p>Forces GC to collect and unmap memory (we use it before we start and wait for memory-intensive tasks in child processes).</p>
-</html>"),
-  preferredView="text");
-end GC_gcollect_and_unmap;
-
-impure function GC_expand_hp
-  "Forces the GC to expand the heap to accomodate more data."
-  input Integer size;
-  output Boolean success;
-external "builtin";
-annotation(preferredView="text");
-end GC_expand_hp;
-
 impure function GC_set_max_heap_size
-  "Forces the GC to limit the maximum heap size."
+  "Limits the resident memory of omc. 0 removes the limit."
   input Real size "In bytes; a Real so that sizes past 2^31 fit";
   output Boolean success;
 external "builtin";
 annotation(preferredView="text");
 end GC_set_max_heap_size;
-
-record GC_PROFSTATS
-  "Return type for GC_get_prof_stats."
-  Integer heapsize_full;
-  Integer free_bytes_full;
-  Integer unmapped_bytes;
-  Integer bytes_allocd_since_gc;
-  Integer allocd_bytes_before_gc;
-  Integer non_gc_bytes;
-  Integer gc_no;
-  Integer markers_m1;
-  Integer bytes_reclaimed_since_gc;
-  Integer reclaimed_bytes_before_gc;
-end GC_PROFSTATS;
-
-impure function GC_get_prof_stats
-  "Returns a record with the GC statistics."
-  output GC_PROFSTATS gcStats;
-external "builtin";
-annotation(preferredView="text");
-end GC_get_prof_stats;
-
-impure function checkInterfaceOfPackages
-  "Checks the interfaces of MetaModelica packages."
-  input TypeName cl;
-  input String dependencyMatrix[:,:];
-  output Boolean success;
-  external "builtin";
-annotation(
-  Documentation(info="<html>
-<p>Verifies the __OpenModelica_Interface=str annotation of all loaded packages with respect to the given main class.</p>
-<p>For each row in the dependencyMatrix, the first element is the name of a dependency type. The rest of the elements are the other accepted dependency types for this one (frontend can call frontend and util, for example). Empty entries are ignored (necessary in order to have a rectangular matrix).</p>
-</html>"),
-  preferredView="text");
-end checkInterfaceOfPackages;
 
 function sortStrings
   "Sorts a string array in ascending order."
@@ -5908,22 +5799,6 @@ impure function updateInitialState
 external "builtin";
 annotation(preferredView="text");
 end updateInitialState;
-
-impure function generateScriptingAPI
-  "Generates the scripting API."
-  input TypeName cl;
-  input String name;
-  output Boolean success;
-  output String moFile;
-  output String qtFile;
-  output String qtHeader;
-external "builtin";
-annotation(
-  Documentation(info="<html>
-<p>Returns OpenModelica.Scripting API entry points for the classes that we can automatically generate entry points for.</p>
-<p>The entry points are MetaModelica code calling CevalScript directly, and Qt/C++ code that calls the MetaModelica code.</p>
-</html>"), preferredView="text");
-end generateScriptingAPI;
 
 impure function runConversionScript
   "Runs a conversion script on a selected package."
@@ -7031,12 +6906,6 @@ annotation(
 (as long as the function interfaces are the same).</p>
 </html>"), preferredView="text");
 end relocateFunctions;
-
-impure function interactiveDumpAbsynToJL
-  "Dumps the AST into a Julia representation."
-  output String res;
-external "builtin";
-end interactiveDumpAbsynToJL;
 
 end Experimental;
 

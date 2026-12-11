@@ -38,7 +38,7 @@ public:
   enum OUTPUT
   {
     UNDEF_OUTPUT = 0x00000000,
-    WRITEOUT     = 0x00000001,  ///< vxworks! Store current position of curser and write out current results
+    WRITEOUT     = 0x00000001,  ///< Store current position of curser and write out current results
     RESET        = 0x00000002,  ///< Reset curser position
     OVERWRITE    = 0x00000003,  ///< RESET|WRITE
     HEAD_LINE    = 0x00000010,  ///< Write out head line

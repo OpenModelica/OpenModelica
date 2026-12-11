@@ -1,7 +1,6 @@
 // name: Obfuscation4
 // keywords:
 // status: correct
-// cflags: -d=newInst
 //
 
 setCommandLineOptions("--obfuscate=full --showAnnotations");

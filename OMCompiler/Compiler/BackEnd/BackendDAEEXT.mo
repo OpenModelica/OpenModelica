@@ -45,160 +45,65 @@ encapsulated package BackendDAEEXT
 
 "
 
-public function initMarks
-  input Integer inInteger1;
-  input Integer inInteger2;
-
-  external "C" BackendDAEEXT_initMarks(inInteger1,inInteger2) annotation(Library = "omcruntime");
-end initMarks;
-
-public function eMark
-  input Integer inInteger;
-
-  external "C" BackendDAEEXT_eMark(inInteger) annotation(Library = "omcruntime");
-end eMark;
-
 /* TODO: Implement an external C function for bootstrapped omc or remove me. DO NOT SIMPLY REMOVE THIS COMMENT
 public function getEMark
   input Integer inInteger;
   output Boolean outBoolean;
 
-  external "C" outBoolean=BackendDAEEXT_getEMark(inInteger) annotation(Library = "omcruntime");
+  external "C" outBoolean=BackendDAEEXT_getEMark(inInteger);
 end getEMark;*/
-
-public function vMark
-  input Integer inInteger;
-
-  external "C" BackendDAEEXT_vMark(inInteger) annotation(Library = "omcruntime");
-end vMark;
-
-public function getVMark
-  input Integer inInteger;
-  output Boolean outBoolean;
-
-  external "C" outBoolean=BackendDAEEXT_getVMark(inInteger) annotation(Library = "omcruntime");
-end getVMark;
-
-public function getMarkedEqns
-  output list<Integer> outIntegerLst;
-
-  external "C" outIntegerLst=BackendDAEEXT_getMarkedEqns() annotation(Library = "omcruntime");
-end getMarkedEqns;
-
-public function getDifferentiatedEqns
-  output list<Integer> outIntegerLst;
-
-  external "C" outIntegerLst=BackendDAEEXT_getDifferentiatedEqns() annotation(Library = "omcruntime");
-end getDifferentiatedEqns;
-
-public function clearDifferentiated
-
-  external "C" BackendDAEEXT_clearDifferentiated() annotation(Library = "omcruntime");
-end clearDifferentiated;
-
-public function markDifferentiated
-  input Integer inInteger;
-
-  external "C" BackendDAEEXT_markDifferentiated(inInteger) annotation(Library = "omcruntime");
-end markDifferentiated;
-
-public function getMarkedVariables
-  output list<Integer> outIntegerLst;
-
-  external "C" outIntegerLst=BackendDAEEXT_getMarkedVariables() annotation(Library = "omcruntime");
-end getMarkedVariables;
-
-public function initLowLink
-  input Integer inInteger;
-
-  external "C" BackendDAEEXT_initLowLink(inInteger) annotation(Library = "omcruntime");
-end initLowLink;
-
-public function initNumber
-  input Integer inInteger;
-
-  external "C" BackendDAEEXT_initNumber(inInteger) annotation(Library = "omcruntime");
-end initNumber;
-
-public function setLowLink
-  input Integer inInteger1;
-  input Integer inInteger2;
-
-  external "C" BackendDAEEXT_setLowLink(inInteger1,inInteger2) annotation(Library = "omcruntime");
-end setLowLink;
-
-public function getLowLink
-  input Integer inInteger;
-  output Integer outInteger;
-
-  external "C" outInteger=BackendDAEEXT_getLowLink(inInteger) annotation(Library = "omcruntime");
-end getLowLink;
-
-public function setNumber
-  input Integer inInteger1;
-  input Integer inInteger2;
-
-  external "C" BackendDAEEXT_setNumber(inInteger1,inInteger2) annotation(Library = "omcruntime");
-end setNumber;
-
-public function getNumber
-  input Integer inInteger;
-  output Integer outInteger;
-
-  external "C" outInteger=BackendDAEEXT_getNumber(inInteger) annotation(Library = "omcruntime");
-end getNumber;
 
 /* TODO: Implement an external C function for bootstrapped omc or remove me. DO NOT SIMPLY REMOVE THIS COMMENT
 public function dumpMarkedEquations
   input Integer inInteger;
 
-  external "C" BackendDAEEXT_dumpMarkedEquations(inInteger) annotation(Library = "omcruntime");
+  external "C" BackendDAEEXT_dumpMarkedEquations(inInteger);
 end dumpMarkedEquations;
 
 public function dumpMarkedVariables
   input Integer inInteger;
 
-  external "C" BackendDAEEXT_dumpMarkedVariables(inInteger) annotation(Library = "omcruntime");
+  external "C" BackendDAEEXT_dumpMarkedVariables(inInteger);
 end dumpMarkedVariables;
 
 public function initV
   input Integer inInteger;
 
-  external "C" BackendDAEEXT_initV(inInteger) annotation(Library = "omcruntime");
+  external "C" BackendDAEEXT_initV(inInteger);
 end initV;
 
 public function initF
   input Integer inInteger;
 
-  external "C" BackendDAEEXT_initF(inInteger) annotation(Library = "omcruntime");
+  external "C" BackendDAEEXT_initF(inInteger);
 end initF;
 
 public function setV
   input Integer inInteger1;
   input Integer inInteger2;
 
-  external "C" BackendDAEEXT_setV(inInteger1,inInteger2) annotation(Library = "omcruntime");
+  external "C" BackendDAEEXT_setV(inInteger1,inInteger2);
 end setV;
 
 public function getV
   input Integer inInteger;
   output Integer outInteger;
 
-  external "C" outInteger=BackendDAEEXT_getV(inInteger) annotation(Library = "omcruntime");
+  external "C" outInteger=BackendDAEEXT_getV(inInteger);
 end getV;
 
 public function setF
   input Integer inInteger1;
   input Integer inInteger2;
 
-  external "C" BackendDAEEXT_setF(inInteger1,inInteger2) annotation(Library = "omcruntime");
+  external "C" BackendDAEEXT_setF(inInteger1,inInteger2);
 end setF;
 
 public function getF
   input Integer inInteger;
   output Integer outInteger;
 
-  external "C" outInteger=BackendDAEEXT_getF(inInteger) annotation(Library = "omcruntime");
+  external "C" outInteger=BackendDAEEXT_getF(inInteger);
 end getF;
 */
 
@@ -214,19 +119,8 @@ public function setAdjacencyMatrix "author: Frenkel TUD 2012-04"
   input Integer nz;
   input array<list<Integer>> m;
 
-  external "C" BackendDAEEXT_setAdjacencyMatrix(nv,ne,nz,m) annotation(Library = "omcruntime");
+  external "C" BackendDAEEXT_setAdjacencyMatrix(nv,ne,nz,m);
 end setAdjacencyMatrix;
-
-public function setAdjacencyMatrixFlat "the adjacency matrix with each row stored as a slice of one flat buffer"
-  input Integer nv;
-  input Integer ne;
-  input Integer nz;
-  input array<Integer> start  "row -> 1-based index of its first entry in data";
-  input array<Integer> len    "row -> number of entries";
-  input array<Integer> data;
-
-  external "C" BackendDAEEXT_setAdjacencyMatrixFlat(nv,ne,nz,start,len,data) annotation(Library = "omcruntime");
-end setAdjacencyMatrixFlat;
 
 public function setAdjacencyMatrixPieces "the adjacency matrix with each row stored as pieces of one flat buffer, pieces of different rows can share a range"
   input Integer nv;
@@ -237,7 +131,7 @@ public function setAdjacencyMatrixPieces "the adjacency matrix with each row sto
   input array<Integer> plen   "piece -> number of entries";
   input array<Integer> data;
 
-  external "C" BackendDAEEXT_setAdjacencyMatrixPieces(nv,ne,first,count,pstart,plen,data) annotation(Library = "omcruntime");
+  external "C" BackendDAEEXT_setAdjacencyMatrixPieces(nv,ne,first,count,pstart,plen,data);
 end setAdjacencyMatrixPieces;
 
 /* TODO: Implement an external C function for bootstrapped omc or remove me. DO NOT SIMPLY REMOVE THIS COMMENT
@@ -256,7 +150,7 @@ public function cheapmatching
   input Integer ne;
   input Integer cheapID;
   input Integer clear_match;
-  external "C" BackendDAEEXT_cheapmatching(nv,ne,cheapID,clear_match) annotation(Library = "omcruntime");
+  external "C" BackendDAEEXT_cheapmatching(nv,ne,cheapID,clear_match);
 end cheapmatching;*/
 
 public function matching
@@ -295,13 +189,13 @@ public function matching
   input Integer cheapID;
   input Real relabel_period;
   input Integer clear_match;
-  external "C" BackendDAEEXT_matching(nv,ne,matchingID,cheapID,relabel_period,clear_match) annotation(Library = "omcruntime");
+  external "C" BackendDAEEXT_matching(nv,ne,matchingID,cheapID,relabel_period,clear_match);
 end matching;
 
 public function getAssignment "author: Frenkel TUD 2012-04"
   input array<Integer> ass1;
   input array<Integer> ass2;
-  external "C" BackendDAEEXT_getAssignment(ass1, ass2) annotation(Library = "omcruntime");
+  external "C" BackendDAEEXT_getAssignment(ass1, ass2);
 end getAssignment;
 
 public function setAssignment
@@ -312,7 +206,7 @@ public function setAssignment
   input array<Integer> ass2;
   output Boolean outBoolean;
 
-  external "C" outBoolean=BackendDAEEXT_setAssignment(lenass1,lenass2,ass1,ass2) annotation(Library = "omcruntime");
+  external "C" outBoolean=BackendDAEEXT_setAssignment(lenass1,lenass2,ass1,ass2);
 end setAssignment;
 
 annotation(__OpenModelica_Interface="backend_util");

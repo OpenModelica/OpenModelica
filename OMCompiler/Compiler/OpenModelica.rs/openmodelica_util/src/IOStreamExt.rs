@@ -1,14 +1,12 @@
 // Manually written file.
 //
-// Rust port of `OMCompiler/Compiler/Util/IOStreamExt.mo`'s `external "C"`
-// declarations into `OMCompiler/Compiler/runtime/IOStreamExt_omc.cpp`.
+// The `external "C"` functions of `OMCompiler/Compiler/Util/IOStreamExt.mo`.
 //
-// The C runtime only actually implements `appendReversedList` and
-// `printReversedList`; every file/buffer entry point prints `NYI` to
-// stderr and throws (the IOStream module's LIST() backend is the only one
-// the compiler uses). We mirror that exactly: the unimplemented functions
-// report and fail instead of panicking, so MetaModelica-level
-// try/matchcontinue around them keeps working.
+// Only `appendReversedList` and `printReversedList` are implemented; every
+// file/buffer entry point prints `NYI` to stderr and fails (the IOStream
+// module's LIST() backend is the only one the compiler uses). They fail
+// instead of panicking, so MetaModelica-level try/matchcontinue around them
+// keeps working.
 
 #![allow(non_snake_case)]
 
@@ -16,9 +14,7 @@ use arcstr::ArcStr;
 use metamodelica::List;
 use metamodelica::Result;
 
-/// Shared body for the entry points that are NYI in the C runtime too:
-/// report on stderr (like the `fprintf(stderr, "NYI: ...")` there) and
-/// fail (MMC_THROW).
+/// Shared body for the NYI entry points: report on stderr and fail.
 macro_rules! nyi {
     ($name:literal) => {{
         eprintln!(concat!("NYI: IOStreamExt.", $name));
@@ -30,16 +26,8 @@ pub fn createFile(_fileName: ArcStr) -> Result<i32> {
     nyi!("createFile")
 }
 
-pub fn closeFile(_fileID: i32) -> Result<()> {
-    nyi!("closeFile")
-}
-
 pub fn deleteFile(_fileID: i32) -> Result<()> {
     nyi!("deleteFile")
-}
-
-pub fn clearFile(_fileID: i32) -> Result<()> {
-    nyi!("clearFile")
 }
 
 pub fn appendFile(_fileID: i32, _inString: ArcStr) -> Result<()> {
@@ -66,10 +54,6 @@ pub fn deleteBuffer(_bufferID: i32) -> Result<()> {
     nyi!("deleteBuffer")
 }
 
-pub fn clearBuffer(_bufferID: i32) -> Result<()> {
-    nyi!("clearBuffer")
-}
-
 pub fn readBuffer(_bufferID: i32) -> Result<ArcStr> {
     nyi!("readBuffer")
 }
@@ -92,7 +76,7 @@ pub fn appendReversedList(inStringLst: List<ArcStr>) -> ArcStr {
 }
 
 /// Print a *reversed* list of strings to stdout (`whereToPrint` = 1) or
-/// stderr (= 2); any other destination fails like the C version.
+/// stderr (= 2); any other destination fails.
 pub fn printReversedList(inStringLst: List<ArcStr>, whereToPrint: i32) -> Result<()> {
     let write: fn(&str) -> bool = match whereToPrint {
         1 => metamodelica::host_print,

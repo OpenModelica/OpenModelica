@@ -16,10 +16,6 @@ encapsulated package RuntimeSources
 
   constant list<String> simrt_c_headers={@SOURCE_FMU_COMMON_HEADERS@};
 
-  constant list<String> fmi1Files={"fmi-export/fmu1_model_interface.c.inc",
-                                   "fmi-export/fmu1_model_interface.h"};
-  constant list<String> fmi1_rust_headers={"fmi-export/fmu1_model_interface.h",
-                                           "fmi-export/fmu1_rust_interface.c.inc"};
   // fmu_model_interface.c.inc is the model interface that FMI 2.0 and 3.0 share.
   constant list<String> fmi2_headers={"fmi-export/fmu2_model_interface.h",
                                       "fmi-export/fmu2_rust_interface.c.inc",
@@ -50,7 +46,6 @@ encapsulated package RuntimeSources
                                              "_15syn.c",
                                              "_16dae.c",
                                              "_18spd.c",
-                                             "_init_fmu.c",
                                              "_FMU.c"};
 
 

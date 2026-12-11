@@ -1,7 +1,6 @@
 // name:     ModelicaServicesShapeExtends
 // keywords: visualization
 // status:   correct
-// cflags: -d=newInst
 //
 // A model that inherits (via `extends`) from ModelicaServices.Animation.Shape
 // must be picked up for visualization as well. The extends chain is collapsed

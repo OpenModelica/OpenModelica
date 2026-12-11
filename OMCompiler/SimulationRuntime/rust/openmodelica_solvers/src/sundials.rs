@@ -42,6 +42,7 @@ pub type CvodeJacFn =
 const CV_ADAMS: c_int = 1;
 const CV_BDF: c_int = 2;
 const CV_NORMAL: c_int = 1;
+const CV_ONE_STEP: c_int = 2;
 
 const SUN_SUCCESS: c_int = 0;
 const SUN_COMM_NULL: c_int = 0;
@@ -172,6 +173,7 @@ unsafe extern "C" {
     fn CVodeGetNumJacEvals(mem: *mut c_void, n: *mut c_long) -> c_int;
     fn CVodeGetNumErrTestFails(mem: *mut c_void, n: *mut c_long) -> c_int;
     fn CVodeGetNumNonlinSolvConvFails(mem: *mut c_void, n: *mut c_long) -> c_int;
+    fn CVodeGetNumStepSolveFails(mem: *mut c_void, n: *mut c_long) -> c_int;
 }
 
 /// Where one [`Cvode::step`] stopped.
@@ -387,6 +389,11 @@ impl Cvode {
     /// CVODE may step past `tout` and interpolate back to it, as IDA does; an FMU's
     /// `doStep` must not, as its inputs change there.
     pub fn step(&mut self, t: &mut f64, tout: f64, stop: bool) -> Stop {
+        self.step_internal(t, tout, stop, false)
+    }
+
+    pub fn step_internal(&mut self, t: &mut f64, tout: f64, stop: bool, one_step: bool) -> Stop {
+        let mode = if one_step { CV_ONE_STEP } else { CV_NORMAL };
         unsafe {
             if stop {
                 let flag = CVodeSetStopTime(self.mem, tout);
@@ -394,8 +401,14 @@ impl Cvode {
                     return Stop::Failed(flag);
                 }
             }
-            match CVode(self.mem, tout, self.y, t, CV_NORMAL) {
-                CV_SUCCESS | CV_TSTOP_RETURN => Stop::Reached,
+            match CVode(self.mem, tout, self.y, t, mode) {
+                CV_SUCCESS | CV_TSTOP_RETURN => {
+                    if one_step && *t < tout {
+                        Stop::Stepped
+                    } else {
+                        Stop::Reached
+                    }
+                }
                 CV_ROOT_RETURN => {
                     CVodeGetRootInfo(self.mem, self.roots.as_mut_ptr());
                     Stop::Root
@@ -1096,6 +1109,17 @@ pub fn cvode_current_step(mem: *mut c_void) -> f64 {
     let mut h = 0.0;
     unsafe { CVodeGetCurrentStep(mem, &mut h) };
     h
+}
+
+/// CVODE's steps and the step attempts it gave up on after a nonlinear solver
+/// failure, both since the last (re)initialization.
+pub fn cvode_steps_and_solve_fails(mem: *mut c_void) -> (i64, i64) {
+    let (mut steps, mut fails): (c_long, c_long) = (0, 0);
+    unsafe {
+        CVodeGetNumSteps(mem, &mut steps);
+        CVodeGetNumStepSolveFails(mem, &mut fails);
+    }
+    (steps as i64, fails as i64)
 }
 
 /// A dense `SUNMatrix`'s column-major data, `n*n` in length.

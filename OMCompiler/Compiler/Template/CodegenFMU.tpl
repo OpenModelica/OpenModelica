@@ -88,7 +88,6 @@ import CodegenC.*; //unqualified import, no need the CodegenC is optional when c
 import CodegenCFunctions.*;
 import CodegenFMUCommon.*;
 import CodegenFMUModelDescription.*;
-import CodegenFMU1;
 import CodegenFMU2;
 import CodegenFMU3;
 
@@ -112,8 +111,6 @@ case sc as SIMCODE(modelInfo=modelInfo as MODELINFO(__)) then
 
   let _ = generateSimulationFiles(simCode,guid,fileNamePrefixTmpDir,FMUVersion)
 
-  // FMI 2.0 and 3.0 read resources/<prefix>_init.bin (SerializeFmuInit) instead.
-  let _ = if isFMIVersion10(FMUVersion) then simulationInitFunctionFile(simCode,guid,fileNamePrefixTmpDir)
   let()= textFile(fmumodel_identifierHeaderFile(simCode,guid,FMUVersion,FMUType), '<%fileNamePrefixTmpDir%>_FMU.h')
   let()= textFile(fmumodel_identifierFile(simCode,guid,FMUVersion,FMUType,'<%fileNamePrefix%>_FMU.h'), '<%fileNamePrefixTmpDir%>_FMU.c')
   let _ = if Flags.getConfigBool(Flags.FMU_WITH_FMI2) then
@@ -137,7 +134,7 @@ case sc as SIMCODE(modelInfo=modelInfo as MODELINFO(__)) then
   let _ = if stringEq(FMUVersion, "3.0") then CodegenFMU3.fmiLsDaeManifestFile(simCode, FMUType, fileNamePrefixHash)
 
   // Generate optional terminalsAndIcons/terminalsAndIcons.xml (FMI 3.0 Terminals, also in FMI 2.0.4)
-  let _ = if boolNot(isFMIVersion10(FMUVersion)) then CodegenFMU3.fmiTerminalsAndIconsFile(simCode, fileNamePrefixHash, isFMIVersion20(FMUVersion))
+  let _ = CodegenFMU3.fmiTerminalsAndIconsFile(simCode, fileNamePrefixHash, isFMIVersion20(FMUVersion))
 
   // Generate sources/buildDescription.xml (FMI 3.0 source-FMU build instructions)
   let _ = if stringEq(FMUVersion, "3.0") then CodegenFMU3.fmiBuildDescriptionFile(simCode, sourceFiles, fileNamePrefixHash)
@@ -244,18 +241,6 @@ end translateModel;
   end match
 end generateSimulationFiles;
 
-template VendorAnnotations(SimCode simCode)
- "Generates code for VendorAnnotations file for FMU target."
-::=
-match simCode
-case SIMCODE(__) then
-  <<
-  <VendorAnnotations>
-  </VendorAnnotations>
-  >>
-end VendorAnnotations;
-
-
 template fmumodel_identifierHeaderFile(SimCode simCode, String guid, String FMUVersion, String FMUType)
  "Generates code for model defines."
 ::=
@@ -285,20 +270,10 @@ case SIMCODE(__) then
     #define fmu3_model_interface_setupDataStruc <%setupDataStruc%>
     #include "fmi-export/fmu3_model_interface.h"
     >>
-  else if isFMIVersion20(FMUVersion) then
+  else
     <<
     #define fmu2_model_interface_setupDataStruc <%setupDataStruc%>
     #include "fmi-export/fmu2_model_interface.h"
-    >>
-  else
-    <<
-    // fmu1_model_interface.h pulls in fmiModelFunctions.h (the FMI 1.0 types) and defines the
-    // ModelInstance struct used by the declarations below and by fmu1_model_interface.c.inc.
-    // The FMI 2.0 fmi2Functions.h header is not needed for FMI 1.0. The implementation
-    // (fmu1_model_interface.c.inc) is inlined further down, after the forward declarations
-    // that it calls (setStartValues, getReal, ...). See #15838.
-    #include "fmi-export/fmu1_model_interface.h"
-    #define fmu1_model_interface_setupDataStruc <%symbolName(modelNamePrefix(simCode),"setupDataStruc")%>
     >>
   %>
 
@@ -328,7 +303,7 @@ case SIMCODE(__) then
   <%if Flags.getConfigBool(Flags.NEW_BACKEND) then '#define FMI3_DIRECTIONAL_NB_MAP'%>
   <%SimCodeCodegenUtil.fmi3ArrayDefines(simCode)%>
   >>
-  else if isFMIVersion20(FMUVersion) then
+  else
   <<
   #define FMI2_FUNCTION_PREFIX <%modelNamePrefix(simCode)%>_
   #include "fmi2Functions.h"
@@ -339,14 +314,6 @@ case SIMCODE(__) then
   >>
   %>
 
-  <%if isFMIVersion10(FMUVersion) then
-  <<
-  void setStartValues(ModelInstance *comp);
-  void setDefaultStartValues(ModelInstance *comp);
-  >>
-  %>
-  <%if boolOr(isFMIVersion20(FMUVersion), isFMIVersion30(FMUVersion)) then
-  <<
   void eventUpdate(ModelInstance* comp, fmi2EventInfo* eventInfo);
   fmi2Real getReal(ModelInstance* comp, const fmi2ValueReference vr);
   fmi2Status setReal(ModelInstance* comp, const fmi2ValueReference vr, const fmi2Real value);
@@ -366,32 +333,6 @@ case SIMCODE(__) then
   fmi2ValueReference mapOutputReference2RealOutputDerivatives(const fmi2ValueReference vr);
   fmi2ValueReference mapInitialUnknownsdependentIndex(const fmi2ValueReference vr);
   fmi2ValueReference mapInitialUnknownsIndependentIndex(const fmi2ValueReference vr);
-  >>
-  else
-  <<
-  void eventUpdate(ModelInstance* comp, fmiEventInfo* eventInfo);
-  fmiReal getReal(ModelInstance* comp, const fmiValueReference vr);
-  fmiStatus setReal(ModelInstance* comp, const fmiValueReference vr, const fmiReal value);
-  fmiInteger getInteger(ModelInstance* comp, const fmiValueReference vr);
-  fmiStatus setInteger(ModelInstance* comp, const fmiValueReference vr, const fmiInteger value);
-  fmiBoolean getBoolean(ModelInstance* comp, const fmiValueReference vr);
-  fmiStatus setBoolean(ModelInstance* comp, const fmiValueReference vr, const fmiBoolean value);
-  fmiString getString(ModelInstance* comp, const fmiValueReference vr);
-  fmiStatus setString(ModelInstance* comp, const fmiValueReference vr, fmiString value);
-  fmiStatus setExternalFunction(ModelInstance* c, const fmiValueReference vr, const void* value);
-  >>
-  %>
-
-  <%if isFMIVersion10(FMUVersion) then
-  <<
-  // FMI 1.0 inlines the model interface implementation here, after the forward declarations
-  // above (setStartValues, setDefaultStartValues, getReal, ...) that it calls. See #15838.
-  #if !defined(OMC_RUST_SIMULATION_RUNTIME)
-  #include "fmi-export/fmu1_model_interface.c.inc"
-  #endif
-  >>
-  else ""
-  %>
 
   #ifdef __cplusplus
   }
@@ -420,12 +361,6 @@ case SIMCODE(__) then
 
   #include "simulation/solver/events.h"
 
-  <%if isFMIVersion10(FMUVersion) then
-  <<
-  <%setDefaultStartValues(modelInfo)%>
-  <%setStartValues(modelInfo)%>
-  >>
-  %>
   const size_t omc_fmu_threadDataSize = sizeof(threadData_t);
   <%if isFMIVersion30(FMUVersion) then
   <<
@@ -456,7 +391,7 @@ case SIMCODE(__) then
     <%symbolName(modelNamePrefix(simCode),"setupDataStruc")%>(data, threadData);
   }
   #if defined(OMC_RUST_SIMULATION_RUNTIME)
-  #include "fmi-export/fmu<%if isFMIVersion30(FMUVersion) then "3" else if isFMIVersion20(FMUVersion) then "2" else "1"%>_rust_interface.c.inc"
+  #include "fmi-export/fmu<%if isFMIVersion30(FMUVersion) then "3" else "2"%>_rust_interface.c.inc"
   <%if Flags.getConfigBool(Flags.FMU_WITH_FMI2) then
   <<
   #include "fmi2Functions.h"
@@ -466,8 +401,6 @@ case SIMCODE(__) then
   #endif
 
   // implementation of the Model Exchange functions
-  <%if boolOr(isFMIVersion20(FMUVersion), isFMIVersion30(FMUVersion)) then
-  <<
   <%eventUpdateFunction2(simCode)%>
   <%getRealFunction2(simCode, modelInfo)%>
   <%setRealFunction2(simCode, modelInfo)%>
@@ -482,21 +415,6 @@ case SIMCODE(__) then
   <%mapRealOutputDerivatives(simCode, FMUType)%>
   <%mapInitialUnknownsdependentCrefs(simCode)%>
   <%mapInitialUnknownsIndependentCrefs(simCode)%>
-  >>
-  else
-  <<
-    <%eventUpdateFunction(simCode)%>
-    <%getRealFunction(simCode, modelInfo)%>
-    <%setRealFunction(simCode, modelInfo)%>
-    <%getIntegerFunction(simCode, modelInfo)%>
-    <%setIntegerFunction(simCode, modelInfo)%>
-    <%getBooleanFunction(simCode, modelInfo)%>
-    <%setBooleanFunction(simCode, modelInfo)%>
-    <%getStringFunction(simCode, modelInfo)%>
-    <%setStringFunction(simCode, modelInfo)%>
-    <%setExternalFunction(modelInfo)%>
-  >>
-  %>
 
   >>
 end fmumodel_identifierFile;
@@ -537,13 +455,6 @@ let numberOfRealInputs = varInfo.numRealInputVars
   >>
 end ModelDefineData;
 
-template dervativeNameCStyle(ComponentRef cr)
- "Generates the name of a derivative in c style, replaces ( with _"
-::=
-  match cr
-  case CREF_QUAL(ident = "$DER") then 'der_<%CodegenUtil.crefStr(componentRef)%>_'
-end dervativeNameCStyle;
-
 template defineExternalFunction(SimCodeFunction.Function fn)
  "Generates external function definitions."
 ::=
@@ -554,377 +465,6 @@ template defineExternalFunction(SimCodeFunction.Function fn)
       #define $P<%fname%> <%System.tmpTick()%>
       >>
 end defineExternalFunction;
-
-
-template setDefaultStartValues(ModelInfo modelInfo)
- "Generates code in c file for function setStartValues() which will set start values for all variables."
-::=
-match modelInfo
-case MODELINFO(varInfo=VARINFO(numStateVars=numStateVars, numAlgVars= numAlgVars),vars=SIMVARS(__)) then
-  <<
-  // Set values for all variables that define a start value
-  OMC_DISABLE_OPT
-  void omc_fmu_setDefaultStartValues(DATA *fmuData) {
-    <%vars.stateVars |> var => initValsDefault(var,"realVars") ;separator="\n"%>
-    <%vars.derivativeVars |> var => initValsDefault(var,"realVars") ;separator="\n"%>
-    <%vars.algVars |> var => initValsDefault(var,"realVars") ;separator="\n"%>
-    <%vars.discreteAlgVars |> var => initValsDefault(var, "realVars") ;separator="\n"%>
-    <%vars.intAlgVars |> var => initValsDefault(var,"integerVars") ;separator="\n"%>
-    <%vars.boolAlgVars |> var => initValsDefault(var,"booleanVars") ;separator="\n"%>
-    <%vars.stringAlgVars |> var => initValsDefault(var,"stringVars") ;separator="\n"%>
-    <%vars.paramVars |> var => initParamsDefault(var,"realParameter") ;separator="\n"%>
-    <%vars.intParamVars |> var => initParamsDefault(var,"integerParameter") ;separator="\n"%>
-    <%vars.boolParamVars |> var => initParamsDefault(var,"booleanParameter") ;separator="\n"%>
-    <%vars.stringParamVars |> var => initParamsDefault(var,"stringParameter") ;separator="\n"%>
-  }
-
-  void setDefaultStartValues(ModelInstance *comp) {
-    omc_fmu_setDefaultStartValues(comp->fmuData);
-  }
-  >>
-end setDefaultStartValues;
-
-template setStartValues(ModelInfo modelInfo)
- "Generates code in c file for function setStartValues() which will set start values for all variables."
-::=
-match modelInfo
-case MODELINFO(varInfo=VARINFO(numStateVars=numStateVars, numAlgVars= numAlgVars),vars=SIMVARS(__)) then
-  <<
-  // Set values for all variables that define a start value
-  OMC_DISABLE_OPT
-  void setStartValues(ModelInstance *comp) {
-    <%vars.stateVars |> var => initVals(var,"realVars") ;separator="\n"%>
-    <%vars.derivativeVars |> var => initVals(var,"realVars") ;separator="\n"%>
-    <%vars.algVars |> var => initVals(var,"realVars") ;separator="\n"%>
-    <%vars.discreteAlgVars |> var => initVals(var, "realVars") ;separator="\n"%>
-    <%vars.intAlgVars |> var => initVals(var,"integerVars") ;separator="\n"%>
-    <%vars.boolAlgVars |> var => initVals(var,"booleanVars") ;separator="\n"%>
-    <%vars.stringAlgVars |> var => initVals(var,"stringVars") ;separator="\n"%>
-    <%vars.paramVars |> var => initParams(var,"realParameter") ;separator="\n"%>
-    <%vars.intParamVars |> var => initParams(var,"integerParameter") ;separator="\n"%>
-    <%vars.boolParamVars |> var => initParams(var,"booleanParameter") ;separator="\n"%>
-    <%vars.stringParamVars |> var => initParams(var,"stringParameter") ;separator="\n"%>
-  }
-
-  >>
-end setStartValues;
-
-template initializeFunction(list<SimEqSystem> allEquations)
-  "Generates initialize function for c file."
-::=
-  let &sub = buffer ""
-  let &varDecls = buffer "" /*BUFD*/
-  let &varFrees = buffer ""
-  let eqPart = ""/* (allEquations |> eq as SES_SIMPLE_ASSIGN(__) =>
-      equation_(eq, contextOther, &varDecls, &varFrees)
-    ;separator="\n") */
-  <<
-  // Used to set the first time event, if any.
-  void initialize(ModelInstance* comp, fmiEventInfo* eventInfo) {
-
-    <%varDecls%>
-
-    <%eqPart%>
-    <%allEquations |> SES_SIMPLE_ASSIGN(__) =>
-      'if (sim_verbose) { printf("Setting variable start value: %s(start=%f)\n", "<%escapeModelicaStringToCString(crefStrNoUnderscore(cref))%>", <%cref(cref, &sub)%>); }'
-    ;separator="\n"%>
-
-  }
-  >>
-end initializeFunction;
-
-
-template initVals(SimVar var, String arrayName) ::=
-  match var
-    case var as SIMVAR(type_=type_) then
-      if stringEq(CodegenUtil.crefStr(name),"$dummy") then
-        ''
-      else if stringEq(CodegenUtil.crefStr(name),"der($dummy)") then
-        ''
-      else
-        // For a non-scalarized array the start attribute is a single
-        // (broadcast) scalar element, so it is set like a scalar.
-        <<
-        put_<%expTypeShort(type_)%>_element(comp->fmuData->localData[0]-><%arrayName%>[<%var.index%>], 0, &comp->fmuData->modelData-><%arrayName%>Data[<%var.index%>].attribute.start);
-        >>
-end initVals;
-
-template initParams(SimVar var, String arrayName) ::=
-  match var
-    case SIMVAR(index=index, type_=type_) then
-      <<
-      put_<%expTypeShort(type_)%>_element(comp->fmuData->simulationInfo-><%arrayName%>[<%index%>], 0, &comp->fmuData->modelData-><%arrayName%>Data[<%index%>].attribute.start);
-      >>
-end initParams;
-
-template initValsDefault(SimVar var, String arrayName) ::=
-  match var
-    // a non-scalarized real array's start attribute is a single broadcast scalar.
-    case SIMVAR(index=index, type_=T_REAL())
-    case SIMVAR(index=index, type_=T_ARRAY(ty=T_REAL())) then
-      <<
-      put_real_element(<%initValDefault(var)%>, 0, &fmuData->modelData-><%arrayName%>Data[<%index%>].attribute.start);
-      >>
-    case SIMVAR(index=index, type_=T_STRING())
-    case SIMVAR(index=index, type_=T_ARRAY(ty=T_STRING())) then
-      <<
-      omc_string_move((modelica_string*) fmuData->modelData-><%arrayName%>Data[<%index%>].attribute.start.data, <%initValDefault(var)%>);
-      >>
-    case SIMVAR(index=index, type_=type_) then
-      <<
-      put_<%expTypeShort(type_)%>_element(<%initValDefault(var)%>, 0, &fmuData->modelData-><%arrayName%>Data[<%index%>].attribute.start);
-      >>
-end initValsDefault;
-
-template initParamsDefault(SimVar var, String arrayName) ::=
-  match var
-    case SIMVAR(index=index, type_=T_REAL()) then
-      <<
-      put_real_element(<%initValDefault(var)%>, 0, &fmuData->modelData-><%arrayName%>Data[<%index%>].attribute.start);
-      >>
-    case SIMVAR(index=index, type_=T_STRING()) then
-      <<
-      omc_string_move((modelica_string*) fmuData->modelData-><%arrayName%>Data[<%index%>].attribute.start.data, <%initValDefault(var)%>);
-      >>
-    case SIMVAR(index=index, type_=type_) then
-      <<
-      put_<%expTypeShort(type_)%>_element(<%initValDefault(var)%>, 0, &fmuData->modelData-><%arrayName%>Data[<%index%>].attribute.start);
-      >>
-end initParamsDefault;
-
-template initValDefault(SimVar var) ::=
-  match var
-    case var as SIMVAR(__) then
-    match var.initialValue
-      case SOME(v as SCONST(__)) then 'omc_string_new(<%initVal(v)%>)'
-      case SOME(v as ICONST(__))
-      case SOME(v as RCONST(__))
-      case SOME(v as BCONST(__))
-      case SOME(v as ENUM_LITERAL(__))
-      // non-scalarized array start (broadcast scalar) given as an array
-      // constructor / reduction:
-      case SOME(v as ARRAY(__))
-      case SOME(v as REDUCTION(__)) then initVal(v)
-      else
-        match var.type_
-          case T_INTEGER(__)
-          case T_REAL(__)
-          case T_ENUMERATION(__)
-          case T_BOOL(__)
-          case T_ARRAY(ty=T_INTEGER())
-          case T_ARRAY(ty=T_REAL())
-          case T_ARRAY(ty=T_ENUMERATION())
-          case T_ARRAY(ty=T_BOOL()) then '0'
-          case T_STRING(__)
-          case T_ARRAY(ty=T_STRING()) then 'omc_string_new("")'
-          else error(sourceInfo(), 'Unknown type for initValDefault: <%unparseType(var.type_)%>')
-end initValDefault;
-
-template initVal(Exp initialValue)
-::=
-  match initialValue
-  case ICONST(__) then integer
-  case RCONST(__) then real
-  case SCONST(__) then '"<%Util.escapeModelicaStringToXmlString(string)%>"'
-  case BCONST(__) then if bool then "1" else "0"
-  case ENUM_LITERAL(__) then '<%index%>'
-  // non-scalarized array start (broadcast scalar): extract the element value.
-  case ARRAY(array = first :: _) then initVal(first)
-  case REDUCTION(expr = first) then initVal(first)
-  else error(sourceInfo(), 'initial value of unknown type: <%printExpStr(initialValue)%>')
-end initVal;
-
-template eventUpdateFunction(SimCode simCode)
- "Generates event update function for c file."
-::=
-match simCode
-case SIMCODE(__) then
-  <<
-  // Used to set the next time event, if any.
-  void eventUpdate(ModelInstance* comp, fmiEventInfo* eventInfo) {
-  }
-
-  >>
-end eventUpdateFunction;
-
-template getRealFunction(SimCode simCode, ModelInfo modelInfo)
- "Generates getReal function for c file."
-::=
-match modelInfo
-case MODELINFO(vars=SIMVARS(__),varInfo=VARINFO(numStateVars=numStateVars, numAlgVars= numAlgVars)) then
-  <<
-  fmiReal getReal(ModelInstance* comp, const fmiValueReference vr) {
-    switch (vr) {
-      <%vars.stateVars |> var => SwitchVars(simCode, var, "realVars") ;separator="\n"%>
-      <%vars.derivativeVars |> var => SwitchVars(simCode, var, "realVars") ;separator="\n"%>
-      <%vars.algVars |> var => SwitchVars(simCode, var, "realVars") ;separator="\n"%>
-      <%vars.discreteAlgVars |> var => SwitchVars(simCode, var, "realVars") ;separator="\n"%>
-      <%vars.paramVars |> var => SwitchParameters(simCode, var, "realParameter") ;separator="\n"%>
-      <%vars.aliasVars |> var => SwitchAliasVars(simCode, var, "Real","-") ;separator="\n"%>
-      default:
-        return 0;
-    }
-  }
-
-  >>
-end getRealFunction;
-
-template setRealFunction(SimCode simCode, ModelInfo modelInfo)
- "Generates setReal function for c file."
-::=
-match modelInfo
-case MODELINFO(vars=SIMVARS(__),varInfo=VARINFO(numStateVars=numStateVars, numAlgVars= numAlgVars)) then
-  <<
-  fmiStatus setReal(ModelInstance* comp, const fmiValueReference vr, const fmiReal value) {
-    switch (vr) {
-      <%vars.stateVars |> var => SwitchVarsSet(simCode, var, "realVars") ;separator="\n"%>
-      <%vars.derivativeVars |> var => SwitchVarsSet(simCode, var, "realVars") ;separator="\n"%>
-      <%vars.algVars |> var => SwitchVarsSet(simCode, var, "realVars") ;separator="\n"%>
-      <%vars.discreteAlgVars |> var => SwitchVarsSet(simCode, var, "realVars") ;separator="\n"%>
-      <%vars.paramVars |> var => SwitchParametersSet(simCode, var, "realParameter") ;separator="\n"%>
-      <%vars.aliasVars |> var => SwitchAliasVarsSet(simCode, var, "Real", "-") ;separator="\n"%>
-      default:
-        return fmiError;
-    }
-    return fmiOK;
-  }
-
-  >>
-end setRealFunction;
-
-template getIntegerFunction(SimCode simCode, ModelInfo modelInfo)
- "Generates getInteger function for c file."
-::=
-match modelInfo
-case MODELINFO(vars=SIMVARS(__)) then
-  <<
-  fmiInteger getInteger(ModelInstance* comp, const fmiValueReference vr) {
-    switch (vr) {
-      <%vars.intAlgVars |> var => SwitchVars(simCode, var, "integerVars") ;separator="\n"%>
-      <%vars.intParamVars |> var => SwitchParameters(simCode, var, "integerParameter") ;separator="\n"%>
-      <%vars.intAliasVars |> var => SwitchAliasVars(simCode, var, "Integer", "-") ;separator="\n"%>
-      default:
-        return 0;
-    }
-  }
-  >>
-end getIntegerFunction;
-
-template setIntegerFunction(SimCode simCode, ModelInfo modelInfo)
- "Generates setInteger function for c file."
-::=
-match modelInfo
-case MODELINFO(vars=SIMVARS(__)) then
-  <<
-  fmiStatus setInteger(ModelInstance* comp, const fmiValueReference vr, const fmiInteger value) {
-    switch (vr) {
-      <%vars.intAlgVars |> var => SwitchVarsSet(simCode, var, "integerVars") ;separator="\n"%>
-      <%vars.intParamVars |> var => SwitchParametersSet(simCode, var, "integerParameter") ;separator="\n"%>
-      <%vars.intAliasVars |> var => SwitchAliasVarsSet(simCode, var, "Integer", "-") ;separator="\n"%>
-      default:
-        return fmiError;
-    }
-    return fmiOK;
-  }
-  >>
-end setIntegerFunction;
-
-template getBooleanFunction(SimCode simCode, ModelInfo modelInfo)
- "Generates getBoolean function for c file."
-::=
-match modelInfo
-case MODELINFO(vars=SIMVARS(__)) then
-  <<
-  fmiBoolean getBoolean(ModelInstance* comp, const fmiValueReference vr) {
-    switch (vr) {
-      <%vars.boolAlgVars |> var => SwitchVars(simCode, var, "booleanVars") ;separator="\n"%>
-      <%vars.boolParamVars |> var => SwitchParameters(simCode, var, "booleanParameter") ;separator="\n"%>
-      <%vars.boolAliasVars |> var => SwitchAliasVars(simCode, var, "Boolean", "!") ;separator="\n"%>
-      default:
-        return fmiFalse;
-    }
-  }
-
-  >>
-end getBooleanFunction;
-
-template setBooleanFunction(SimCode simCode, ModelInfo modelInfo)
- "Generates setBoolean function for c file."
-::=
-match modelInfo
-case MODELINFO(vars=SIMVARS(__)) then
-  <<
-  fmiStatus setBoolean(ModelInstance* comp, const fmiValueReference vr, const fmiBoolean value) {
-    switch (vr) {
-      <%vars.boolAlgVars |> var => SwitchVarsSet(simCode, var, "booleanVars") ;separator="\n"%>
-      <%vars.boolParamVars |> var => SwitchParametersSet(simCode, var, "booleanParameter") ;separator="\n"%>
-      <%vars.boolAliasVars |> var => SwitchAliasVarsSet(simCode, var, "Boolean", "!") ;separator="\n"%>
-      default:
-        return fmiError;
-    }
-    return fmiOK;
-  }
-
-  >>
-end setBooleanFunction;
-
-template getStringFunction(SimCode simCode, ModelInfo modelInfo)
- "Generates getString function for c file."
-::=
-match modelInfo
-case MODELINFO(vars=SIMVARS(__)) then
-  <<
-  fmiString getString(ModelInstance* comp, const fmiValueReference vr) {
-    switch (vr) {
-      <%vars.stringAlgVars |> var => SwitchVars(simCode, var, "stringVars") ;separator="\n"%>
-      <%vars.stringParamVars |> var => SwitchParameters(simCode, var, "stringParameter") ;separator="\n"%>
-      <%vars.stringAliasVars |> var => SwitchAliasVars(simCode, var, "String", "") ;separator="\n"%>
-      default:
-        return "";
-    }
-  }
-
-  >>
-end getStringFunction;
-
-template setStringFunction(SimCode simCode, ModelInfo modelInfo)
- "Generates setString function for c file."
-::=
-match modelInfo
-case MODELINFO(vars=SIMVARS(__)) then
-  <<
-  fmiStatus setString(ModelInstance* comp, const fmiValueReference vr, fmiString value) {
-    switch (vr) {
-      <%vars.stringAlgVars |> var => SwitchVarsSet(simCode, var, "stringVars") ;separator="\n"%>
-      <%vars.stringParamVars |> var => SwitchParametersSet(simCode, var, "stringParameter") ;separator="\n"%>
-      <%vars.stringAliasVars |> var => SwitchAliasVarsSet(simCode, var, "String", "") ;separator="\n"%>
-      default:
-        return fmiError;
-    }
-    return fmiOK;
-  }
-
-  >>
-end setStringFunction;
-
-template setExternalFunction(ModelInfo modelInfo)
- "Generates setExternal function for c file."
-::=
-match modelInfo
-case MODELINFO(vars=SIMVARS(__)) then
-  let externalFuncs = setExternalFunctionsSwitch(functions)
-  <<
-  fmiStatus setExternalFunction(ModelInstance* c, const fmiValueReference vr, const void* value){
-    switch (vr) {
-      <%externalFuncs%>
-      default:
-        return fmiError;
-    }
-    return fmiOK;
-  }
-
-  >>
-end setExternalFunction;
 
 template eventUpdateFunction2(SimCode simCode)
  "Generates event update function for c file."
@@ -1234,143 +774,6 @@ template setExternalFunctionSwitch(SimCodeFunction.Function fn)
       >>
 end setExternalFunctionSwitch;
 
-template SwitchVars(SimCode simCode, SimVar simVar, String arrayName)
- "Generates code for defining variables in c file for FMU target. "
-::=
-match simVar
-  case SIMVAR(__) then
-  let description = if comment then '// "<%comment%>"'
-  if stringEq(CodegenUtil.crefStr(name),"$dummy") then
-  <<>>
-  else if stringEq(CodegenUtil.crefStr(name),"der($dummy)") then
-  <<>>
-  else
-  if stringEq(arrayName, "stringVars")
-  then
-  <<
-  case <%lookupVR(name,simCode)%> : return omc_string_data(comp->fmuData->localData[0]-><%arrayName%>[<%index%>]); break;
-  >>
-  else
-  <<
-  case <%lookupVR(name,simCode)%> : return comp->fmuData->localData[0]-><%arrayName%>[<%index%>]; break;
-  >>
-end SwitchVars;
-
-template SwitchParameters(SimCode simCode, SimVar simVar, String arrayName)
- "Generates code for defining variables in c file for FMU target. "
-::=
-match simVar
-  case SIMVAR(__) then
-  let description = if comment then '// "<%comment%>"'
-  if stringEq(arrayName,  "stringParameter")
-  then
-  <<
-  case <%lookupVR(name,simCode)%> : return omc_string_data(comp->fmuData->simulationInfo-><%arrayName%>[<%index%>]); break;
-  >>
-  else
-  <<
-  case <%lookupVR(name,simCode)%> : return comp->fmuData->simulationInfo-><%arrayName%>[<%index%>]; break;
-  >>
-end SwitchParameters;
-
-
-template SwitchAliasVars(SimCode simCode, SimVar simVar, String arrayName, String negate)
- "Generates code for defining variables in c file for FMU target. "
-::=
-match simVar
-  case SIMVAR(__) then
-    let description = if comment then '// "<%comment%>"'
-    let crefName = lookupVR(name,simCode)
-      match aliasvar
-        case ALIAS(__) then
-        if stringEq(CodegenUtil.crefStr(varName),"time") then
-        <<
-        case <%crefName%> : return comp->fmuData->localData[0]->timeValue; break;
-        >>
-        else
-        <<
-        case <%crefName%> : return get<%arrayName%>(comp, <%lookupVR(varName,simCode)%>); break;
-        >>
-        case NEGATEDALIAS(__) then
-        if stringEq(CodegenUtil.crefStr(varName),"time") then
-        <<
-        case <%crefName%> : return comp->fmuData->localData[0]->timeValue; break;
-        >>
-        else
-        <<
-        case <%crefName%> : return (<%negate%> get<%arrayName%>(comp, <%lookupVR(varName,simCode)%>)); break;
-        >>
-     end match
-end SwitchAliasVars;
-
-
-template SwitchVarsSet(SimCode simCode, SimVar simVar, String arrayName)
- "Generates code for defining variables in c file for FMU target. "
-::=
-match simVar
-  case SIMVAR(__) then
-  let description = if comment then '// "<%comment%>"'
-  if stringEq(CodegenUtil.crefStr(name),"$dummy") then
-  <<>>
-  else if stringEq(CodegenUtil.crefStr(name),"der($dummy)") then
-  <<>>
-  else
-  if stringEq(arrayName, "stringVars")
-  then
-  <<
-  case <%lookupVR(name,simCode)%> : omc_string_move(&comp->fmuData->localData[0]-><%arrayName%>[<%index%>], omc_string_new(value)); break;
-  >>
-  else
-  <<
-  case <%lookupVR(name,simCode)%> : comp->fmuData->localData[0]-><%arrayName%>[<%index%>] = value; break;
-  >>
-end SwitchVarsSet;
-
-template SwitchParametersSet(SimCode simCode, SimVar simVar, String arrayName)
- "Generates code for defining variables in c file for FMU target. "
-::=
-match simVar
-  case SIMVAR(__) then
-  let description = if comment then '// "<%comment%>"'
-  if stringEq(arrayName, "stringParameter")
-  then
-  <<
-  case <%lookupVR(name,simCode)%> : omc_string_move(&comp->fmuData->simulationInfo-><%arrayName%>[<%index%>], omc_string_new(value)); break;
-  >>
-  else
-  <<
-  case <%lookupVR(name,simCode)%> : comp->fmuData->simulationInfo-><%arrayName%>[<%index%>] = value; break;
-  >>
-end SwitchParametersSet;
-
-
-template SwitchAliasVarsSet(SimCode simCode, SimVar simVar, String arrayName, String negate)
- "Generates code for defining variables in c file for FMU target. "
-::=
-match simVar
-  case SIMVAR(__) then
-    let description = if comment then '// "<%comment%>"'
-    let crefName = lookupVR(name,simCode)
-      match aliasvar
-        case ALIAS(__) then
-        if stringEq(CodegenUtil.crefStr(varName),"time") then
-        <<
-        >>
-        else
-        <<
-        case <%crefName%> : return set<%arrayName%>(comp, <%lookupVR(varName,simCode)%>, value); break;
-        >>
-        case NEGATEDALIAS(__) then
-        if stringEq(CodegenUtil.crefStr(varName),"time") then
-        <<
-        >>
-        else
-        <<
-        case <%crefName%> : return set<%arrayName%>(comp, <%lookupVR(varName,simCode)%>, (<%negate%> value)); break;
-        >>
-     end match
-end SwitchAliasVarsSet;
-
 template mapInputAndOutputs(SimCode simCode)
 ""
 ::=
@@ -1561,9 +964,8 @@ template fmuSourceMakefile(SimCode simCode, String FMUVersion, String fileNamePr
   #COPY_RUNTIMEFILES=$(FMI_ME_OBJS:%= && (OMCFILE=% && cp $(RUNTIMEDIR)/$$OMCFILE.c $$OMCFILE.c))
 
   fmu:
-  <%match getGeneralTarget(Config.simulationCodeTarget())
-  case "msvc" then
-  // nmake runs these in cmd; cmake comes with the Visual Studio environment.
+  <%if boolOr(stringEq(Config.simulationCodeTarget(), "msvc"), Config.targetIsMinGWForMSVC()) then
+  // cmd runs these, without rm and cp; cmake comes with the toolchain environment.
   <<
   <%\t%>cmake -E rm -f <%fileNamePrefixHash%>.fmutmp/sources/<%prefix%>_init.xml
   <%\t%>cmake -E copy_directory "<%omhome%>/share/omc/runtime/c/fmi/buildproject" <%fileNamePrefixHash%>.fmutmp/sources
@@ -1585,9 +987,8 @@ template importFMUModelDescription(FmiImport fmi)
 ::=
 match fmi
 case FMIIMPORT(fmiInfo=INFO(__),fmiExperimentAnnotation=EXPERIMENTANNOTATION(__)) then
-  /* FMI 1.0 and 2.0 share the records and are both dumped by the "1.0" case; FMI 3.0
-     has records of its own. */
-  let mdVersion = if isFMIVersion30(fmiInfo.fmiVersion) then "3.0" else "1.0"
+  /* FMI 3.0 has variable records of its own. */
+  let mdVersion = if isFMIVersion30(fmiInfo.fmiVersion) then "3.0" else "2.0"
   <<
   model <%fmiInfo.fmiModelIdentifier%>_Input_Output_FMU<%if stringEq(fmiInfo.fmiDescription, "") then "" else " \""+fmiInfo.fmiDescription+"\""%>
     <%dumpFMITypeDefinitions(fmiTypeDefinitionsList)%>
@@ -1607,7 +1008,7 @@ end dumpFMUModelDescriptionVariablesList;
 template dumpFMUModelDescriptionVariable(String FMUVersion, ModelVariables fmiModelVariable, list<TypeDefinitions> fmiTypeDefinitionsList, Boolean generateInputConnectors, Boolean generateOutputConnectors)
 ::=
 match FMUVersion
-case "1.0" then
+case "2.0" then
   match fmiModelVariable
   case REALVARIABLE(__) then
     let isInputOrOutput = if boolOr(stringEq(causality, "input"), stringEq(causality, "output")) then true
@@ -1641,7 +1042,7 @@ case "1.0" then
     >>
   end match
 case "3.0" then
-  /* The FMI 3.0 records, which carry the same baseType as the older ones -- Real for
+  /* The FMI 3.0 records, which carry the same baseType as the FMI 2.0 ones -- Real for
      both float types, Integer for all eight integer types -- so the connector a
      variable becomes is chosen exactly as above. Binary and Clock have no Modelica
      type and are left out, as are arrays, which a connector cannot carry. */
@@ -1695,10 +1096,6 @@ template importFMUModelica(FmiImport fmi, String name)
 match fmi
 case FMIIMPORT(__) then
   match fmiInfo
-    case (INFO(fmiVersion = "1.0", fmiType = 0)) then
-      importFMU1ModelExchange(fmi, name)
-    case (INFO(fmiVersion = "1.0", fmiType = 1)) then
-      importFMU1CoSimulationStandAlone(fmi, name)
     case (INFO(fmiVersion = "2.0", fmiType = 1)) then
       importFMU2ModelExchange(fmi, name)
     /* FMI 3.0 numbers its interface types as flags, so Model Exchange is 2 here and
@@ -1706,362 +1103,6 @@ case FMIIMPORT(__) then
     case (INFO(fmiVersion = "3.0", fmiType = 2)) then
       importFMU3ModelExchange(fmi, name)
 end importFMUModelica;
-
-template importFMU1ModelExchange(FmiImport fmi, String name)
- "Generates Modelica code for FMI Model Exchange version 1.0"
-::=
-match fmi
-case FMIIMPORT(fmiInfo=INFO(__),fmiExperimentAnnotation=EXPERIMENTANNOTATION(__)) then
-  /* Get Real parameters and their value references */
-  let realParametersVRs = dumpVariables(fmiModelVariablesList, "real", "parameter", false, 1, "1.0")
-  let realParametersNames = dumpVariables(fmiModelVariablesList, "real", "parameter", false, 2, "1.0")
-  /* Get Integer parameters and their value references */
-  let integerParametersVRs = dumpVariables(fmiModelVariablesList, "integer", "parameter", false, 1, "1.0")
-  let integerParametersNames = dumpVariables(fmiModelVariablesList, "integer", "parameter", false, 2, "1.0")
-  /* Get Boolean parameters and their value references */
-  let booleanParametersVRs = dumpVariables(fmiModelVariablesList, "boolean", "parameter", false, 1, "1.0")
-  let booleanParametersNames = dumpVariables(fmiModelVariablesList, "boolean", "parameter", false, 2, "1.0")
-  /* Get String parameters and their value references */
-  let stringParametersVRs = dumpVariables(fmiModelVariablesList, "string", "parameter", false, 1, "1.0")
-  let stringParametersNames = dumpVariables(fmiModelVariablesList, "string", "parameter", false, 2, "1.0")
-  /* Get dependent Real parameters and their value references */
-  let realDependentParametersVRs = dumpVariables(fmiModelVariablesList, "real", "parameter", true, 1, "1.0")
-  let realDependentParametersNames = dumpVariables(fmiModelVariablesList, "real", "parameter", true, 2, "1.0")
-  /* Get dependent Integer parameters and their value references */
-  let integerDependentParametersVRs = dumpVariables(fmiModelVariablesList, "integer", "parameter", true, 1, "1.0")
-  let integerDependentParametersNames = dumpVariables(fmiModelVariablesList, "integer", "parameter", true, 2, "1.0")
-  /* Get dependent Boolean parameters and their value references */
-  let booleanDependentParametersVRs = dumpVariables(fmiModelVariablesList, "boolean", "parameter", true, 1, "1.0")
-  let booleanDependentParametersNames = dumpVariables(fmiModelVariablesList, "boolean", "parameter", true, 2, "1.0")
-  /* Get dependent String parameters and their value references */
-  let stringDependentParametersVRs = dumpVariables(fmiModelVariablesList, "string", "parameter", true, 1, "1.0")
-  let stringDependentParametersNames = dumpVariables(fmiModelVariablesList, "string", "parameter", true, 2, "1.0")
-  /* Get input Real varibales and their value references */
-  let realInputVariablesVRs = dumpVariables(fmiModelVariablesList, "real", "input", false, 1, "1.0")
-  let realInputVariablesNames = dumpVariables(fmiModelVariablesList, "real", "input", false, 2, "1.0")
-  let realInputVariablesReturnNames = dumpVariables(fmiModelVariablesList, "real", "input", false, 3, "1.0")
-  /* Get input Integer varibales and their value references */
-  let integerInputVariablesVRs = dumpVariables(fmiModelVariablesList, "integer", "input", false, 1, "1.0")
-  let integerInputVariablesNames = dumpVariables(fmiModelVariablesList, "integer", "input", false, 2, "1.0")
-  let integerInputVariablesReturnNames = dumpVariables(fmiModelVariablesList, "integer", "input", false, 3, "1.0")
-  /* Get input Boolean varibales and their value references */
-  let booleanInputVariablesVRs = dumpVariables(fmiModelVariablesList, "boolean", "input", false, 1, "1.0")
-  let booleanInputVariablesNames = dumpVariables(fmiModelVariablesList, "boolean", "input", false, 2, "1.0")
-  let booleanInputVariablesReturnNames = dumpVariables(fmiModelVariablesList, "boolean", "input", false, 3, "1.0")
-  /* Get input String varibales and their value references */
-  let stringInputVariablesVRs = dumpVariables(fmiModelVariablesList, "string", "input", false, 1, "1.0")
-  let stringStartVariablesNames = dumpVariables(fmiModelVariablesList, "string", "input", false, 2, "1.0")
-  let stringInputVariablesReturnNames = dumpVariables(fmiModelVariablesList, "string", "input", false, 3, "1.0")
-  /* Get output Real varibales and their value references */
-  let realOutputVariablesVRs = dumpVariables(fmiModelVariablesList, "real", "output", false, 1, "1.0")
-  let realOutputVariablesNames = dumpVariables(fmiModelVariablesList, "real", "output", false, 2, "1.0")
-  /* Get output Integer varibales and their value references */
-  let integerOutputVariablesVRs = dumpVariables(fmiModelVariablesList, "integer", "output", false, 1, "1.0")
-  let integerOutputVariablesNames = dumpVariables(fmiModelVariablesList, "integer", "output", false, 2, "1.0")
-  /* Get output Boolean varibales and their value references */
-  let booleanOutputVariablesVRs = dumpVariables(fmiModelVariablesList, "boolean", "output", false, 1, "1.0")
-  let booleanOutputVariablesNames = dumpVariables(fmiModelVariablesList, "boolean", "output", false, 2, "1.0")
-  /* Get output String varibales and their value references */
-  let stringOutputVariablesVRs = dumpVariables(fmiModelVariablesList, "string", "output", false, 1, "1.0")
-  let stringOutputVariablesNames = dumpVariables(fmiModelVariablesList, "string", "output", false, 2, "1.0")
-  <<
-  model <%if stringEq(name, "") then fmiInfo.fmiModelIdentifier+"_"+getFMIType(fmiInfo)+"_FMU" else name%><%if stringEq(fmiInfo.fmiDescription, "") then "" else " \""+fmiInfo.fmiDescription+"\""%>
-    <%dumpFMITypeDefinitions(fmiTypeDefinitionsList)%>
-    constant String fmuWorkingDir = "<%fmuWorkingDirectory%>";
-    parameter Integer logLevel = <%fmiLogLevel%> "log level used during the loading of FMU" annotation (Dialog(tab="FMI", group="Enable logging"));
-    parameter Boolean debugLogging = <%fmiDebugOutput%> "enables the FMU simulation logging" annotation (Dialog(tab="FMI", group="Enable logging"));
-    <%dumpFMIModelVariablesList("1.0", fmiModelVariablesList, fmiTypeDefinitionsList, generateInputConnectors, generateOutputConnectors)%>
-  protected
-    FMI1ModelExchange fmi1me = FMI1ModelExchange(logLevel, fmuWorkingDir, "<%fmiInfo.fmiModelIdentifier%>", debugLogging);
-    constant Integer numberOfContinuousStates = <%listLength(fmiInfo.fmiNumberOfContinuousStates)%>;
-    Real fmi_x[numberOfContinuousStates] "States";
-    Real fmi_x_new[numberOfContinuousStates](each fixed = true) "New States";
-    constant Integer numberOfEventIndicators = <%listLength(fmiInfo.fmiNumberOfEventIndicators)%>;
-    Real fmi_z[numberOfEventIndicators] "Events Indicators";
-    Boolean fmi_z_positive[numberOfEventIndicators](each fixed = true);
-    parameter Real flowStartTime(fixed=false);
-    Real flowTime;
-    parameter Real flowInitialized(fixed=false);
-    parameter Real flowParamsStart(fixed=false);
-    parameter Real flowInitInputs(fixed=false);
-    Real flowStatesInputs;
-    <%if not stringEq(realInputVariablesVRs, "") then "Real "+realInputVariablesReturnNames+";"%>
-    <%if not stringEq(integerInputVariablesVRs, "") then "Integer "+integerInputVariablesReturnNames+";"%>
-    <%if not stringEq(booleanInputVariablesVRs, "") then "Boolean "+booleanInputVariablesReturnNames+";"%>
-    <%if not stringEq(stringInputVariablesVRs, "") then "String "+stringInputVariablesReturnNames+";"%>
-    Boolean callEventUpdate;
-    constant Boolean intermediateResults = false;
-    Boolean newStatesAvailable(fixed = true);
-    Real triggerDSSEvent;
-    Real nextEventTime;
-  initial equation
-    <%if intGt(listLength(fmiInfo.fmiNumberOfContinuousStates), 0) then
-    <<
-    fmi_x = fmi1Functions.fmi1GetContinuousStates(fmi1me, numberOfContinuousStates, flowParamsStart+flowInitialized);
-    >>
-    %>
-  initial algorithm
-    flowParamsStart := 1;
-    flowInitInputs := 1;
-    flowStartTime := fmi1Functions.fmi1SetTime(fmi1me, time, 1);
-    /* the parameters must be set before the FMU is initialized,
-       otherwise the FMU computes its calculated parameters from the default values */
-    <%if not stringEq(realParametersVRs, "") then "flowParamsStart := fmi1Functions.fmi1SetRealParameter(fmi1me, {"+realParametersVRs+"}, {"+realParametersNames+"});"%>
-    <%if not stringEq(integerParametersVRs, "") then "flowParamsStart := fmi1Functions.fmi1SetIntegerParameter(fmi1me, {"+integerParametersVRs+"}, {"+integerParametersNames+"});"%>
-    <%if not stringEq(booleanParametersVRs, "") then "flowParamsStart := fmi1Functions.fmi1SetBooleanParameter(fmi1me, {"+booleanParametersVRs+"}, {"+booleanParametersNames+"});"%>
-    <%if not stringEq(stringParametersVRs, "") then "flowParamsStart := fmi1Functions.fmi1SetStringParameter(fmi1me, {"+stringParametersVRs+"}, {"+stringParametersNames+"});"%>
-    flowInitialized := fmi1Functions.fmi1Initialize(fmi1me, flowParamsStart+flowInitInputs+flowStartTime);
-  initial equation
-    <%if not stringEq(realDependentParametersVRs, "") then "{"+realDependentParametersNames+"} = fmi1Functions.fmi1GetReal(fmi1me, {"+realDependentParametersVRs+"}, flowInitialized);"%>
-    <%if not stringEq(integerDependentParametersVRs, "") then "{"+integerDependentParametersNames+"} = fmi1Functions.fmi1GetInteger(fmi1me, {"+integerDependentParametersVRs+"}, flowInitialized);"%>
-    <%if not stringEq(booleanDependentParametersVRs, "") then "{"+booleanDependentParametersNames+"} = fmi1Functions.fmi1GetBoolean(fmi1me, {"+booleanDependentParametersVRs+"}, flowInitialized);"%>
-    <%if not stringEq(stringDependentParametersVRs, "") then "{"+stringDependentParametersNames+"} = fmi1Functions.fmi1GetString(fmi1me, {"+stringDependentParametersVRs+"}, flowInitialized);"%>
-  equation
-    flowTime = fmi1Functions.fmi1SetTime(fmi1me, time, flowInitialized);
-    <%if not stringEq(realInputVariablesVRs, "") then "{"+realInputVariablesReturnNames+"} = fmi1Functions.fmi1SetReal(fmi1me, {"+realInputVariablesVRs+"}, {"+realInputVariablesNames+"});"%>
-    <%if not stringEq(integerInputVariablesVRs, "") then "{"+integerInputVariablesReturnNames+"} = fmi1Functions.fmi1SetInteger(fmi1me, {"+integerInputVariablesVRs+"}, {"+integerInputVariablesNames+"});"%>
-    <%if not stringEq(booleanInputVariablesVRs, "") then "{"+booleanInputVariablesReturnNames+"} = fmi1Functions.fmi1SetBoolean(fmi1me, {"+booleanInputVariablesVRs+"}, {"+booleanInputVariablesNames+"});"%>
-    <%if not stringEq(stringInputVariablesVRs, "") then "{"+stringInputVariablesReturnNames+"} = fmi1Functions.fmi1SetString(fmi1me, {"+stringInputVariablesVRs+"}, {"+stringStartVariablesNames+"});"%>
-    flowStatesInputs = fmi1Functions.fmi1SetContinuousStates(fmi1me, fmi_x, flowParamsStart + flowTime);
-    der(fmi_x) = fmi1Functions.fmi1GetDerivatives(fmi1me, numberOfContinuousStates, flowStatesInputs);
-    fmi_z  = fmi1Functions.fmi1GetEventIndicators(fmi1me, numberOfEventIndicators, flowStatesInputs);
-    for i in 1:size(fmi_z,1) loop
-      fmi_z_positive[i] = if not terminal() then fmi_z[i] > 0 else pre(fmi_z_positive[i]);
-    end for;
-    callEventUpdate = fmi1Functions.fmi1CompletedIntegratorStep(fmi1me, flowStatesInputs);
-    triggerDSSEvent = noEvent(if callEventUpdate then flowStatesInputs+1.0 else flowStatesInputs-1.0);
-    nextEventTime = fmi1Functions.fmi1nextEventTime(fmi1me, flowStatesInputs);
-    <%if not boolAnd(stringEq(realOutputVariablesNames, ""), stringEq(realOutputVariablesVRs, "")) then "{"+realOutputVariablesNames+"} = fmi1Functions.fmi1GetReal(fmi1me, {"+realOutputVariablesVRs+"}, flowStatesInputs);"%>
-    <%if not boolAnd(stringEq(integerOutputVariablesNames, ""), stringEq(integerOutputVariablesVRs, "")) then "{"+integerOutputVariablesNames+"} = fmi1Functions.fmi1GetInteger(fmi1me, {"+integerOutputVariablesVRs+"}, flowStatesInputs);"%>
-    <%if not boolAnd(stringEq(booleanOutputVariablesNames, ""), stringEq(booleanOutputVariablesVRs, "")) then "{"+booleanOutputVariablesNames+"} = fmi1Functions.fmi1GetBoolean(fmi1me, {"+booleanOutputVariablesVRs+"}, flowStatesInputs);"%>
-    <%if not boolAnd(stringEq(stringOutputVariablesNames, ""), stringEq(stringOutputVariablesVRs, "")) then "{"+stringOutputVariablesNames+"} = fmi1Functions.fmi1GetString(fmi1me, {"+stringOutputVariablesVRs+"}, flowStatesInputs);"%>
-    <%dumpOutputGetEnumerationVariables(fmiModelVariablesList, fmiTypeDefinitionsList, "fmi1Functions.fmi1GetInteger", "fmi1me")%>
-  algorithm
-  <%if intGt(listLength(fmiInfo.fmiNumberOfEventIndicators), 0) then
-  <<
-    when {<%fmiInfo.fmiNumberOfEventIndicators |> eventIndicator =>  "change(fmi_z_positive["+eventIndicator+"])" ;separator=" or "%>, triggerDSSEvent > flowStatesInputs, nextEventTime < time, terminal()} then
-  >>
-  else
-  <<
-    when {triggerDSSEvent > flowStatesInputs, nextEventTime < time, terminal()} then
-  >>
-  %>
-      newStatesAvailable := fmi1Functions.fmi1EventUpdate(fmi1me, intermediateResults);
-  <%if intGt(listLength(fmiInfo.fmiNumberOfContinuousStates), 0) then
-  <<
-      if newStatesAvailable then
-        fmi_x_new := fmi1Functions.fmi1GetContinuousStates(fmi1me, numberOfContinuousStates, flowStatesInputs);
-        <%fmiInfo.fmiNumberOfContinuousStates |> continuousStates =>  "reinit(fmi_x["+continuousStates+"], fmi_x_new["+continuousStates+"]);" ;separator="\n"%>
-      end if;
-  >>
-  %>
-    end when;
-    annotation(experiment(StartTime=<%fmiExperimentAnnotation.fmiExperimentStartTime%>, StopTime=<%fmiExperimentAnnotation.fmiExperimentStopTime%>, Tolerance=<%fmiExperimentAnnotation.fmiExperimentTolerance%>));
-    annotation (Icon(graphics={
-        Rectangle(
-          extent={{-100,100},{100,-100}},
-          lineColor={0,0,0},
-          fillColor={240,240,240},
-          fillPattern=FillPattern.Solid,
-          lineThickness=0.5),
-        Text(
-          extent={{-100,40},{100,0}},
-          lineColor={0,0,0},
-          textString="%name"),
-        Text(
-          extent={{-100,-50},{100,-90}},
-          lineColor={0,0,0},
-          textString="V1.0")}));
-  protected
-    class FMI1ModelExchange
-      extends ExternalObject;
-        function constructor
-          input Integer logLevel;
-          input String workingDirectory;
-          input String instanceName;
-          input Boolean debugLogging;
-          output FMI1ModelExchange fmi1me;
-          external "C" fmi1me = FMI1ModelExchangeConstructor_OMC(logLevel, workingDirectory, instanceName, debugLogging) annotation(Library = {"OpenModelicaFMIRuntimeC", "fmilib"});
-        end constructor;
-
-        function destructor
-          input FMI1ModelExchange fmi1me;
-          external "C" FMI1ModelExchangeDestructor_OMC(fmi1me) annotation(Library = {"OpenModelicaFMIRuntimeC", "fmilib"});
-        end destructor;
-    end FMI1ModelExchange;
-
-    <%dumpFMITypeDefinitionsMappingFunctions(fmiTypeDefinitionsList)%>
-
-    <%dumpFMITypeDefinitionsArrayMappingFunctions(fmiTypeDefinitionsList)%>
-
-    package fmi1Functions
-      function fmi1Initialize
-        input FMI1ModelExchange fmi1me;
-        input Real preInitialized;
-        output Real postInitialized=preInitialized;
-        external "C" fmi1Initialize_OMC(fmi1me) annotation(Library = {"OpenModelicaFMIRuntimeC", "fmilib"});
-      end fmi1Initialize;
-
-      function fmi1SetTime
-        input FMI1ModelExchange fmi1me;
-        input Real inTime;
-        input Real inFlow;
-        output Real outFlow = inFlow;
-        external "C" fmi1SetTime_OMC(fmi1me, inTime) annotation(Library = {"OpenModelicaFMIRuntimeC", "fmilib"});
-      end fmi1SetTime;
-
-      function fmi1GetContinuousStates
-        input FMI1ModelExchange fmi1me;
-        input Integer numberOfContinuousStates;
-        input Real inFlowParams;
-        output Real fmi_x[numberOfContinuousStates];
-        external "C" fmi1GetContinuousStates_OMC(fmi1me, numberOfContinuousStates, inFlowParams, fmi_x) annotation(Library = {"OpenModelicaFMIRuntimeC", "fmilib"});
-      end fmi1GetContinuousStates;
-
-      function fmi1SetContinuousStates
-        input FMI1ModelExchange fmi1me;
-        input Real fmi_x[:];
-        input Real inFlowParams;
-        output Real outFlowStates;
-        external "C" outFlowStates = fmi1SetContinuousStates_OMC(fmi1me, size(fmi_x, 1), inFlowParams, fmi_x) annotation(Library = {"OpenModelicaFMIRuntimeC", "fmilib"});
-      end fmi1SetContinuousStates;
-
-      function fmi1GetDerivatives
-        input FMI1ModelExchange fmi1me;
-        input Integer numberOfContinuousStates;
-        input Real inFlowStates;
-        output Real fmi_x[numberOfContinuousStates];
-        external "C" fmi1GetDerivatives_OMC(fmi1me, numberOfContinuousStates, inFlowStates, fmi_x) annotation(Library = {"OpenModelicaFMIRuntimeC", "fmilib"});
-      end fmi1GetDerivatives;
-
-      function fmi1GetEventIndicators
-        input FMI1ModelExchange fmi1me;
-        input Integer numberOfEventIndicators;
-        input Real inFlowStates;
-        output Real fmi_z[numberOfEventIndicators];
-        external "C" fmi1GetEventIndicators_OMC(fmi1me, numberOfEventIndicators, inFlowStates, fmi_z) annotation(Library = {"OpenModelicaFMIRuntimeC", "fmilib"});
-      end fmi1GetEventIndicators;
-
-      function fmi1GetReal
-        input FMI1ModelExchange fmi1me;
-        input Real realValuesReferences[:];
-        input Real inFlowStatesInput;
-        output Real realValues[size(realValuesReferences, 1)];
-        external "C" fmi1GetReal_OMC(fmi1me, size(realValuesReferences, 1), realValuesReferences, inFlowStatesInput, realValues, 1) annotation(Library = {"OpenModelicaFMIRuntimeC", "fmilib"});
-      end fmi1GetReal;
-
-      function fmi1SetReal
-        input FMI1ModelExchange fmi1me;
-        input Real realValueReferences[:];
-        input Real realValues[size(realValueReferences, 1)];
-        output Real outValues[size(realValueReferences, 1)] = realValues;
-        external "C" fmi1SetReal_OMC(fmi1me, size(realValueReferences, 1), realValueReferences, realValues, 1) annotation(Library = {"OpenModelicaFMIRuntimeC", "fmilib"});
-      end fmi1SetReal;
-
-      function fmi1SetRealParameter
-        input FMI1ModelExchange fmi1me;
-        input Real realValueReferences[:];
-        input Real realValues[size(realValueReferences, 1)];
-        output Real out_Value = 1;
-        external "C" fmi1SetReal_OMC(fmi1me, size(realValueReferences, 1), realValueReferences, realValues, 1) annotation(Library = {"OpenModelicaFMIRuntimeC", "fmilib"});
-      end fmi1SetRealParameter;
-
-      function fmi1GetInteger
-        input FMI1ModelExchange fmi1me;
-        input Real integerValueReferences[:];
-        input Real inFlowStatesInput;
-        output Integer integerValues[size(integerValueReferences, 1)];
-        external "C" fmi1GetInteger_OMC(fmi1me, size(integerValueReferences, 1), integerValueReferences, inFlowStatesInput, integerValues, 1) annotation(Library = {"OpenModelicaFMIRuntimeC", "fmilib"});
-      end fmi1GetInteger;
-
-      function fmi1SetInteger
-        input FMI1ModelExchange fmi1me;
-        input Real integerValuesReferences[:];
-        input Integer integerValues[size(integerValuesReferences, 1)];
-        output Integer outValues[size(integerValuesReferences, 1)] = integerValues;
-        external "C" fmi1SetInteger_OMC(fmi1me, size(integerValuesReferences, 1), integerValuesReferences, integerValues, 1) annotation(Library = {"OpenModelicaFMIRuntimeC", "fmilib"});
-      end fmi1SetInteger;
-
-      function fmi1SetIntegerParameter
-        input FMI1ModelExchange fmi1me;
-        input Real integerValuesReferences[:];
-        input Integer integerValues[size(integerValuesReferences, 1)];
-        output Real out_Value = 1;
-        external "C" fmi1SetInteger_OMC(fmi1me, size(integerValuesReferences, 1), integerValuesReferences, integerValues, 1) annotation(Library = {"OpenModelicaFMIRuntimeC", "fmilib"});
-      end fmi1SetIntegerParameter;
-
-      function fmi1GetBoolean
-        input FMI1ModelExchange fmi1me;
-        input Real booleanValuesReferences[:];
-        input Real inFlowStatesInput;
-        output Boolean booleanValues[size(booleanValuesReferences, 1)];
-        external "C" fmi1GetBoolean_OMC(fmi1me, size(booleanValuesReferences, 1), booleanValuesReferences, inFlowStatesInput, booleanValues, 1) annotation(Library = {"OpenModelicaFMIRuntimeC", "fmilib"});
-      end fmi1GetBoolean;
-
-      function fmi1SetBoolean
-        input FMI1ModelExchange fmi1me;
-        input Real booleanValueReferences[:];
-        input Boolean booleanValues[size(booleanValueReferences, 1)];
-        output Boolean outValues[size(booleanValueReferences, 1)] = booleanValues;
-        external "C" fmi1SetBoolean_OMC(fmi1me, size(booleanValueReferences, 1), booleanValueReferences, booleanValues, 1) annotation(Library = {"OpenModelicaFMIRuntimeC", "fmilib"});
-      end fmi1SetBoolean;
-
-      function fmi1SetBooleanParameter
-        input FMI1ModelExchange fmi1me;
-        input Real booleanValueReferences[:];
-        input Boolean booleanValues[size(booleanValueReferences, 1)];
-        output Real out_Value = 1;
-        external "C" fmi1SetBoolean_OMC(fmi1me, size(booleanValueReferences, 1), booleanValueReferences, booleanValues, 1) annotation(Library = {"OpenModelicaFMIRuntimeC", "fmilib"});
-      end fmi1SetBooleanParameter;
-
-      function fmi1GetString
-        input FMI1ModelExchange fmi1me;
-        input Real stringValuesReferences[:];
-        input Real inFlowStatesInput;
-        output String stringValues[size(stringValuesReferences, 1)];
-        external "C" fmi1GetString_OMC(fmi1me, size(stringValuesReferences, 1), stringValuesReferences, inFlowStatesInput, stringValues, 1) annotation(Library = {"OpenModelicaFMIRuntimeC", "fmilib"});
-      end fmi1GetString;
-
-      function fmi1SetString
-        input FMI1ModelExchange fmi1me;
-        input Real stringValueReferences[:];
-        input String stringValues[size(stringValueReferences, 1)];
-        output String outValues[size(stringValueReferences, 1)] = stringValues;
-        external "C" fmi1SetString_OMC(fmi1me, size(stringValueReferences, 1), stringValueReferences, stringValues, 1) annotation(Library = {"OpenModelicaFMIRuntimeC", "fmilib"});
-      end fmi1SetString;
-
-      function fmi1SetStringParameter
-        input FMI1ModelExchange fmi1me;
-        input Real stringValueReferences[:];
-        input String stringValues[size(stringValueReferences, 1)];
-        output Real out_Value = 1;
-        external "C" fmi1SetString_OMC(fmi1me, size(stringValueReferences, 1), stringValueReferences, stringValues, 1) annotation(Library = {"OpenModelicaFMIRuntimeC", "fmilib"});
-      end fmi1SetStringParameter;
-
-      function fmi1EventUpdate
-        input FMI1ModelExchange fmi1me;
-        input Boolean intermediateResults;
-        output Boolean outNewStatesAvailable;
-        external "C" outNewStatesAvailable = fmi1EventUpdate_OMC(fmi1me, intermediateResults) annotation(Library = {"OpenModelicaFMIRuntimeC", "fmilib"});
-      end fmi1EventUpdate;
-
-      function fmi1nextEventTime
-        input FMI1ModelExchange fmi1me;
-        input Real inFlowStates;
-        output Real outNewnextTime;
-        external "C" outNewnextTime = fmi1nextEventTime_OMC(fmi1me, inFlowStates) annotation(Library = {"OpenModelicaFMIRuntimeC", "fmilib"});
-      end fmi1nextEventTime;
-
-      function fmi1CompletedIntegratorStep
-        input FMI1ModelExchange fmi1me;
-        input Real inFlowStates;
-        output Boolean outCallEventUpdate;
-        external "C" outCallEventUpdate = fmi1CompletedIntegratorStep_OMC(fmi1me, inFlowStates) annotation(Library = {"OpenModelicaFMIRuntimeC", "fmilib"});
-      end fmi1CompletedIntegratorStep;
-    end fmi1Functions;
-  end <%if stringEq(name, "") then fmiInfo.fmiModelIdentifier+"_"+getFMIType(fmiInfo)+"_FMU" else name%>;
-  >>
-end importFMU1ModelExchange;
 
 template importFMU2ModelExchange(FmiImport fmi, String name)
  "Generates Modelica code for FMI Model Exchange version 2.0"
@@ -2181,7 +1222,8 @@ case FMIIMPORT(fmiInfo=INFO(__),fmiExperimentAnnotation=EXPERIMENTANNOTATION(__)
     Boolean callEventUpdate;
     Boolean newStatesAvailable(fixed = true);
     Real triggerDSSEvent;
-    Real nextEventTime(fixed = true);
+    parameter Real initialNextEventTime(fixed = false);
+    Real nextEventTime(start = initialNextEventTime, fixed = true);
   initial equation
     <%if intGt(listLength(fmiInfo.fmiNumberOfContinuousStates), 0) then
     <<
@@ -2200,6 +1242,8 @@ case FMIIMPORT(fmiInfo=INFO(__),fmiExperimentAnnotation=EXPERIMENTANNOTATION(__)
     <%if not stringEq(booleanParametersVRs, "") then "flowParamsStart := fmi2Functions.fmi2SetBooleanParameter(fmi2me, {"+booleanParametersVRs+"}, {"+booleanParametersNames+"});"%>
     <%if not stringEq(stringParametersVRs, "") then "flowParamsStart := fmi2Functions.fmi2SetStringParameter(fmi2me, {"+stringParametersVRs+"}, {"+stringParametersNames+"});"%>
     flowInitialized := fmi2Functions.fmi2ExitInitialization(fmi2me, flowParamsStart+flowInitInputs+flowStartTime+flowEnterInitialization);
+    fmi2Functions.fmi2EndEventUpdate(fmi2me);
+    initialNextEventTime := fmi2Functions.fmi2nextEventTime(fmi2me, flowInitialized);
   initial equation
     <%if not stringEq(realDependentParametersVRs, "") then "{"+realDependentParametersNames+"} = fmi2Functions.fmi2GetReal(fmi2me, {"+realDependentParametersVRs+"}, flowInitialized);"%>
     <%if not stringEq(integerDependentParametersVRs, "") then "{"+integerDependentParametersNames+"} = fmi2Functions.fmi2GetInteger(fmi2me, {"+integerDependentParametersVRs+"}, flowInitialized);"%>
@@ -2606,7 +1650,8 @@ case FMIIMPORT(fmiInfo=INFO(__),fmiExperimentAnnotation=EXPERIMENTANNOTATION(__)
     Boolean callEventUpdate;
     Boolean newStatesAvailable(fixed = true);
     Real triggerDSSEvent;
-    Real nextEventTime(fixed = true);
+    parameter Real initialNextEventTime(fixed = false);
+    Real nextEventTime(start = initialNextEventTime, fixed = true);
   initial equation
     <%if intGt(listLength(fmiInfo.fmiNumberOfContinuousStates), 0) then
     <<
@@ -2625,6 +1670,8 @@ case FMIIMPORT(fmiInfo=INFO(__),fmiExperimentAnnotation=EXPERIMENTANNOTATION(__)
     <%if not stringEq(booleanParametersVRs, "") then "flowParamsStart := fmi3Functions.fmi3SetBooleanParameter(fmi3me, {"+booleanParametersVRs+"}, {"+booleanParametersNames+"});"%>
     <%if not stringEq(stringParametersVRs, "") then "flowParamsStart := fmi3Functions.fmi3SetStringParameter(fmi3me, {"+stringParametersVRs+"}, {"+stringParametersNames+"});"%>
     flowInitialized := fmi3Functions.fmi3ExitInitialization(fmi3me, flowParamsStart+flowInitInputs+flowStartTime+flowEnterInitialization);
+    fmi3Functions.fmi3EndEventUpdate(fmi3me);
+    initialNextEventTime := fmi3Functions.fmi3nextEventTime(fmi3me, flowInitialized);
   initial equation
     <%if not stringEq(realDependentParametersVRs, "") then "{"+realDependentParametersNames+"} = fmi3Functions.fmi3GetReal(fmi3me, {"+realDependentParametersVRs+"}, flowInitialized);"%>
     <%if not stringEq(integerDependentParametersVRs, "") then "{"+integerDependentParametersNames+"} = fmi3Functions.fmi3GetInteger(fmi3me, {"+integerDependentParametersVRs+"}, flowInitialized);"%>
@@ -2907,277 +1954,6 @@ case FMIIMPORT(fmiInfo=INFO(__),fmiExperimentAnnotation=EXPERIMENTANNOTATION(__)
   >>
 end importFMU3ModelExchange;
 
-template importFMU1CoSimulationStandAlone(FmiImport fmi, String name)
- "Generates Modelica code for FMI Co-simulation stand alone version 1.0"
-::=
-match fmi
-case FMIIMPORT(fmiInfo=INFO(__),fmiExperimentAnnotation=EXPERIMENTANNOTATION(__)) then
-  /* Get Real parameters and their value references */
-  let realParametersVRs = dumpVariables(fmiModelVariablesList, "real", "parameter", false, 1, "1.0")
-  let realParametersNames = dumpVariables(fmiModelVariablesList, "real", "parameter", false, 2, "1.0")
-  /* Get Integer parameters and their value references */
-  let integerParametersVRs = dumpVariables(fmiModelVariablesList, "integer", "parameter", false, 1, "1.0")
-  let integerParametersNames = dumpVariables(fmiModelVariablesList, "integer", "parameter", false, 2, "1.0")
-  /* Get Boolean parameters and their value references */
-  let booleanParametersVRs = dumpVariables(fmiModelVariablesList, "boolean", "parameter", false, 1, "1.0")
-  let booleanParametersNames = dumpVariables(fmiModelVariablesList, "boolean", "parameter", false, 2, "1.0")
-  /* Get String parameters and their value references */
-  let stringParametersVRs = dumpVariables(fmiModelVariablesList, "string", "parameter", false, 1, "1.0")
-  let stringParametersNames = dumpVariables(fmiModelVariablesList, "string", "parameter", false, 2, "1.0")
-  /* Get dependent Real parameters and their value references */
-  let realDependentParametersVRs = dumpVariables(fmiModelVariablesList, "real", "parameter", true, 1, "1.0")
-  let realDependentParametersNames = dumpVariables(fmiModelVariablesList, "real", "parameter", true, 2, "1.0")
-  /* Get dependent Integer parameters and their value references */
-  let integerDependentParametersVRs = dumpVariables(fmiModelVariablesList, "integer", "parameter", true, 1, "1.0")
-  let integerDependentParametersNames = dumpVariables(fmiModelVariablesList, "integer", "parameter", true, 2, "1.0")
-  /* Get dependent Boolean parameters and their value references */
-  let booleanDependentParametersVRs = dumpVariables(fmiModelVariablesList, "boolean", "parameter", true, 1, "1.0")
-  let booleanDependentParametersNames = dumpVariables(fmiModelVariablesList, "boolean", "parameter", true, 2, "1.0")
-  /* Get dependent String parameters and their value references */
-  let stringDependentParametersVRs = dumpVariables(fmiModelVariablesList, "string", "parameter", true, 1, "1.0")
-  let stringDependentParametersNames = dumpVariables(fmiModelVariablesList, "string", "parameter", true, 2, "1.0")
-  /* Get input Real varibales and their value references */
-  let realInputVariablesVRs = dumpVariables(fmiModelVariablesList, "real", "input", false, 1, "1.0")
-  let realInputVariablesNames = dumpVariables(fmiModelVariablesList, "real", "input", false, 2, "1.0")
-  let realInputVariablesReturnNames = dumpVariables(fmiModelVariablesList, "real", "input", false, 3, "1.0")
-  /* Get input Integer varibales and their value references */
-  let integerInputVariablesVRs = dumpVariables(fmiModelVariablesList, "integer", "input", false, 1, "1.0")
-  let integerInputVariablesNames = dumpVariables(fmiModelVariablesList, "integer", "input", false, 2, "1.0")
-  let integerInputVariablesReturnNames = dumpVariables(fmiModelVariablesList, "integer", "input", false, 3, "1.0")
-  /* Get input Boolean varibales and their value references */
-  let booleanInputVariablesVRs = dumpVariables(fmiModelVariablesList, "boolean", "input", false, 1, "1.0")
-  let booleanInputVariablesNames = dumpVariables(fmiModelVariablesList, "boolean", "input", false, 2, "1.0")
-  let booleanInputVariablesReturnNames = dumpVariables(fmiModelVariablesList, "boolean", "input", false, 3, "1.0")
-  /* Get input String varibales and their value references */
-  let stringInputVariablesVRs = dumpVariables(fmiModelVariablesList, "string", "input", false, 1, "1.0")
-  let stringStartVariablesNames = dumpVariables(fmiModelVariablesList, "string", "input", false, 2, "1.0")
-  let stringInputVariablesReturnNames = dumpVariables(fmiModelVariablesList, "string", "input", false, 3, "1.0")
-  /* Get output Real varibales and their value references */
-  let realOutputVariablesVRs = dumpVariables(fmiModelVariablesList, "real", "output", false, 1, "1.0")
-  let realOutputVariablesNames = dumpVariables(fmiModelVariablesList, "real", "output", false, 2, "1.0")
-  /* Get output Integer varibales and their value references */
-  let integerOutputVariablesVRs = dumpVariables(fmiModelVariablesList, "integer", "output", false, 1, "1.0")
-  let integerOutputVariablesNames = dumpVariables(fmiModelVariablesList, "integer", "output", false, 2, "1.0")
-  /* Get output Boolean varibales and their value references */
-  let booleanOutputVariablesVRs = dumpVariables(fmiModelVariablesList, "boolean", "output", false, 1, "1.0")
-  let booleanOutputVariablesNames = dumpVariables(fmiModelVariablesList, "boolean", "output", false, 2, "1.0")
-  /* Get output String varibales and their value references */
-  let stringOutputVariablesVRs = dumpVariables(fmiModelVariablesList, "string", "output", false, 1, "1.0")
-  let stringOutputVariablesNames = dumpVariables(fmiModelVariablesList, "string", "output", false, 2, "1.0")
-  <<
-  model <%if stringEq(name, "") then fmiInfo.fmiModelIdentifier+"_"+getFMIType(fmiInfo)+"_FMU" else name%><%if stringEq(fmiInfo.fmiDescription, "") then "" else " \""+fmiInfo.fmiDescription+"\""%>
-    <%dumpFMITypeDefinitions(fmiTypeDefinitionsList)%>
-    constant String fmuLocation = "file://<%fmuWorkingDirectory%>/resources";
-    constant String fmuWorkingDir = "<%fmuWorkingDirectory%>";
-    parameter Integer logLevel = <%fmiLogLevel%> "log level used during the loading of FMU" annotation (Dialog(tab="FMI", group="Enable logging"));
-    parameter Boolean debugLogging = <%fmiDebugOutput%> "enables the FMU simulation logging" annotation (Dialog(tab="FMI", group="Enable logging"));
-    constant String mimeType = "";
-    constant Real timeout = 0.0;
-    constant Boolean visible = false;
-    constant Boolean interactive = false;
-    parameter Real startTime = <%fmiExperimentAnnotation.fmiExperimentStartTime%> "start time used to initialize the slave" annotation (Dialog(tab="FMI", group="Step time"));
-    parameter Real stopTime = <%fmiExperimentAnnotation.fmiExperimentStopTime%> "stop time used to initialize the slave" annotation (Dialog(tab="FMI", group="Step time"));
-    parameter Real numberOfSteps = 500 annotation (Dialog(tab="FMI", group="Step time"));
-    parameter Real communicationStepSize = (stopTime-startTime)/numberOfSteps "step size used by fmiDoStep" annotation (Dialog(tab="FMI", group="Step time"));
-    constant Boolean stopTimeDefined = true;
-    <%dumpFMIModelVariablesList("1.0", fmiModelVariablesList, fmiTypeDefinitionsList, generateInputConnectors, generateOutputConnectors)%>
-  protected
-    FMI1CoSimulation fmi1cs = FMI1CoSimulation(logLevel, fmuWorkingDir, "<%fmiInfo.fmiModelIdentifier%>", debugLogging, fmuLocation, mimeType, timeout, visible, interactive, startTime, stopTimeDefined, stopTime);
-    parameter Real flowParamsStart(fixed=false);
-    parameter Real flowInitialized(fixed=false);
-    Real flowStep;
-    <%if not stringEq(realInputVariablesVRs, "") then "Real "+realInputVariablesReturnNames+";"%>
-    <%if not stringEq(integerInputVariablesVRs, "") then "Integer "+integerInputVariablesReturnNames+";"%>
-    <%if not stringEq(booleanInputVariablesVRs, "") then "Boolean "+booleanInputVariablesReturnNames+";"%>
-    <%if not stringEq(stringInputVariablesVRs, "") then "String "+stringInputVariablesReturnNames+";"%>
-  initial algorithm
-    flowParamsStart := 1;
-    /* the parameters must be set before the slave is initialized,
-       otherwise the FMU computes its calculated parameters from the default values */
-    <%if not stringEq(realParametersVRs, "") then "flowParamsStart := fmi1Functions.fmi1SetRealParameter(fmi1cs, {"+realParametersVRs+"}, {"+realParametersNames+"});"%>
-    <%if not stringEq(integerParametersVRs, "") then "flowParamsStart := fmi1Functions.fmi1SetIntegerParameter(fmi1cs, {"+integerParametersVRs+"}, {"+integerParametersNames+"});"%>
-    <%if not stringEq(booleanParametersVRs, "") then "flowParamsStart := fmi1Functions.fmi1SetBooleanParameter(fmi1cs, {"+booleanParametersVRs+"}, {"+booleanParametersNames+"});"%>
-    <%if not stringEq(stringParametersVRs, "") then "flowParamsStart := fmi1Functions.fmi1SetStringParameter(fmi1cs, {"+stringParametersVRs+"}, {"+stringParametersNames+"});"%>
-    flowInitialized := fmi1Functions.fmi1InitializeSlave(fmi1cs, flowParamsStart);
-  initial equation
-    <%if not stringEq(realDependentParametersVRs, "") then "{"+realDependentParametersNames+"} = fmi1Functions.fmi1GetReal(fmi1cs, {"+realDependentParametersVRs+"}, flowInitialized);"%>
-    <%if not stringEq(integerDependentParametersVRs, "") then "{"+integerDependentParametersNames+"} = fmi1Functions.fmi1GetInteger(fmi1cs, {"+integerDependentParametersVRs+"}, flowInitialized);"%>
-    <%if not stringEq(booleanDependentParametersVRs, "") then "{"+booleanDependentParametersNames+"} = fmi1Functions.fmi1GetBoolean(fmi1cs, {"+booleanDependentParametersVRs+"}, flowInitialized);"%>
-    <%if not stringEq(stringDependentParametersVRs, "") then "{"+stringDependentParametersNames+"} = fmi1Functions.fmi1GetString(fmi1cs, {"+stringDependentParametersVRs+"}, flowInitialized);"%>
-  equation
-    <%if not boolAnd(stringEq(realOutputVariablesNames, ""), stringEq(realOutputVariablesVRs, "")) then "{"+realOutputVariablesNames+"} = fmi1Functions.fmi1GetReal(fmi1cs, {"+realOutputVariablesVRs+"}, flowInitialized);"%>
-    <%if not boolAnd(stringEq(integerOutputVariablesNames, ""), stringEq(integerOutputVariablesVRs, "")) then "{"+integerOutputVariablesNames+"} = fmi1Functions.fmi1GetInteger(fmi1cs, {"+integerOutputVariablesVRs+"}, flowInitialized);"%>
-    <%if not boolAnd(stringEq(booleanOutputVariablesNames, ""), stringEq(booleanOutputVariablesVRs, "")) then "{"+booleanOutputVariablesNames+"} = fmi1Functions.fmi1GetBoolean(fmi1cs, {"+booleanOutputVariablesVRs+"}, flowInitialized);"%>
-    <%if not boolAnd(stringEq(stringOutputVariablesNames, ""), stringEq(stringOutputVariablesVRs, "")) then "{"+stringOutputVariablesNames+"} = fmi1Functions.fmi1GetString(fmi1cs, {"+stringOutputVariablesVRs+"}, flowInitialized);"%>
-    <%if not stringEq(realInputVariablesVRs, "") then "{"+realInputVariablesReturnNames+"} = fmi1Functions.fmi1SetReal(fmi1cs, {"+realInputVariablesVRs+"}, {"+realInputVariablesNames+"});"%>
-    <%if not stringEq(integerInputVariablesVRs, "") then "{"+integerInputVariablesReturnNames+"} = fmi1Functions.fmi1SetInteger(fmi1cs, {"+integerInputVariablesVRs+"}, {"+integerInputVariablesNames+"});"%>
-    <%if not stringEq(booleanInputVariablesVRs, "") then "{"+booleanInputVariablesReturnNames+"} = fmi1Functions.fmi1SetBoolean(fmi1cs, {"+booleanInputVariablesVRs+"}, {"+booleanInputVariablesNames+"});"%>
-    <%if not stringEq(stringInputVariablesVRs, "") then "{"+stringInputVariablesReturnNames+"} = fmi1Functions.fmi1SetString(fmi1cs, {"+stringInputVariablesVRs+"}, {"+stringStartVariablesNames+"});"%>
-    flowStep = fmi1Functions.fmi1DoStep(fmi1cs, time, communicationStepSize, true, flowInitialized);
-    annotation(experiment(StartTime=<%fmiExperimentAnnotation.fmiExperimentStartTime%>, StopTime=<%fmiExperimentAnnotation.fmiExperimentStopTime%>, Tolerance=<%fmiExperimentAnnotation.fmiExperimentTolerance%>));
-    annotation (Icon(graphics={
-        Rectangle(
-          extent={{-100,100},{100,-100}},
-          lineColor={0,0,0},
-          fillColor={240,240,240},
-          fillPattern=FillPattern.Solid,
-          lineThickness=0.5),
-        Text(
-          extent={{-100,40},{100,0}},
-          lineColor={0,0,0},
-          textString="%name"),
-        Text(
-          extent={{-100,-50},{100,-90}},
-          lineColor={0,0,0},
-          textString="V1.0")}));
-  protected
-    class FMI1CoSimulation
-      extends ExternalObject;
-        function constructor
-          input Integer fmiLogLevel;
-          input String workingDirectory;
-          input String instanceName;
-          input Boolean debugLogging;
-          input String fmuLocation;
-          input String mimeType;
-          input Real timeOut;
-          input Boolean visible;
-          input Boolean interactive;
-          input Real tStart;
-          input Boolean stopTimeDefined;
-          input Real tStop;
-          output FMI1CoSimulation fmi1cs;
-          external "C" fmi1cs = FMI1CoSimulationConstructor_OMC(fmiLogLevel, workingDirectory, instanceName, debugLogging, fmuLocation, mimeType, timeOut, visible, interactive, tStart, stopTimeDefined, tStop) annotation(Library = {"OpenModelicaFMIRuntimeC", "fmilib"});
-        end constructor;
-
-        function destructor
-          input FMI1CoSimulation fmi1cs;
-          external "C" FMI1CoSimulationDestructor_OMC(fmi1cs) annotation(Library = {"OpenModelicaFMIRuntimeC", "fmilib"});
-        end destructor;
-    end FMI1CoSimulation;
-
-    <%dumpFMITypeDefinitionsMappingFunctions(fmiTypeDefinitionsList)%>
-
-    <%dumpFMITypeDefinitionsArrayMappingFunctions(fmiTypeDefinitionsList)%>
-
-    package fmi1Functions
-      function fmi1InitializeSlave
-        input FMI1CoSimulation fmi1cs;
-        input Real preInitialized;
-        output Real postInitialized=preInitialized;
-        external "C" fmi1InitializeSlave_OMC(fmi1cs) annotation(Library = {"OpenModelicaFMIRuntimeC", "fmilib"});
-      end fmi1InitializeSlave;
-
-      function fmi1DoStep
-        input FMI1CoSimulation fmi1cs;
-        input Real currentCommunicationPoint;
-        input Real communicationStepSize;
-        input Boolean newStep;
-        input Real preInitialized;
-        output Real postInitialized=preInitialized;
-        external "C" fmi1DoStep_OMC(fmi1cs, currentCommunicationPoint, communicationStepSize, newStep) annotation(Library = {"OpenModelicaFMIRuntimeC", "fmilib"});
-      end fmi1DoStep;
-
-      function fmi1GetReal
-        input FMI1CoSimulation fmi1cs;
-        input Real realValuesReferences[:];
-        input Real inFlowStatesInput;
-        output Real realValues[size(realValuesReferences, 1)];
-        external "C" fmi1GetReal_OMC(fmi1cs, size(realValuesReferences, 1), realValuesReferences, inFlowStatesInput, realValues, 2) annotation(Library = {"OpenModelicaFMIRuntimeC", "fmilib"});
-      end fmi1GetReal;
-
-      function fmi1SetReal
-        input FMI1CoSimulation fmi1cs;
-        input Real realValuesReferences[:];
-        input Real realValues[size(realValuesReferences, 1)];
-        output Real out_Values[size(realValuesReferences, 1)] = realValues;
-        external "C" fmi1SetReal_OMC(fmi1cs, size(realValuesReferences, 1), realValuesReferences, realValues, 2) annotation(Library = {"OpenModelicaFMIRuntimeC", "fmilib"});
-      end fmi1SetReal;
-
-      function fmi1SetRealParameter
-        input FMI1CoSimulation fmi1cs;
-        input Real realValuesReferences[:];
-        input Real realValues[size(realValuesReferences, 1)];
-        output Real out_Value = 1;
-        external "C" fmi1SetReal_OMC(fmi1cs, size(realValuesReferences, 1), realValuesReferences, realValues, 2) annotation(Library = {"OpenModelicaFMIRuntimeC", "fmilib"});
-      end fmi1SetRealParameter;
-
-      function fmi1GetInteger
-        input FMI1CoSimulation fmi1cs;
-        input Real integerValuesReferences[:];
-        input Real inFlowStatesInput;
-        output Integer integerValues[size(integerValuesReferences, 1)];
-        external "C" fmi1GetInteger_OMC(fmi1cs, size(integerValuesReferences, 1), integerValuesReferences, inFlowStatesInput, integerValues, 2) annotation(Library = {"OpenModelicaFMIRuntimeC", "fmilib"});
-      end fmi1GetInteger;
-
-      function fmi1SetInteger
-        input FMI1CoSimulation fmi1cs;
-        input Real integerValuesReferences[:];
-        input Integer integerValues[size(integerValuesReferences, 1)];
-        output Integer out_Values[size(integerValuesReferences, 1)] = integerValues;
-        external "C" fmi1SetInteger_OMC(fmi1cs, size(integerValuesReferences, 1), integerValuesReferences, integerValues, 2) annotation(Library = {"OpenModelicaFMIRuntimeC", "fmilib"});
-      end fmi1SetInteger;
-
-      function fmi1SetIntegerParameter
-        input FMI1CoSimulation fmi1cs;
-        input Real integerValuesReferences[:];
-        input Integer integerValues[size(integerValuesReferences, 1)];
-        output Real out_Value = 1;
-        external "C" fmi1SetInteger_OMC(fmi1cs, size(integerValuesReferences, 1), integerValuesReferences, integerValues, 2) annotation(Library = {"OpenModelicaFMIRuntimeC", "fmilib"});
-      end fmi1SetIntegerParameter;
-
-      function fmi1GetBoolean
-        input FMI1CoSimulation fmi1cs;
-        input Real booleanValuesReferences[:];
-        input Real inFlowStatesInput;
-        output Boolean booleanValues[size(booleanValuesReferences, 1)];
-        external "C" fmi1GetBoolean_OMC(fmi1cs, size(booleanValuesReferences, 1), booleanValuesReferences, inFlowStatesInput, booleanValues, 2) annotation(Library = {"OpenModelicaFMIRuntimeC", "fmilib"});
-      end fmi1GetBoolean;
-
-      function fmi1SetBoolean
-        input FMI1CoSimulation fmi1cs;
-        input Real booleanValuesReferences[:];
-        input Boolean booleanValues[size(booleanValuesReferences, 1)];
-        output Boolean out_Values[size(booleanValuesReferences, 1)] = booleanValues;
-        external "C" fmi1SetBoolean_OMC(fmi1cs, size(booleanValuesReferences, 1), booleanValuesReferences, booleanValues, 2) annotation(Library = {"OpenModelicaFMIRuntimeC", "fmilib"});
-      end fmi1SetBoolean;
-
-      function fmi1SetBooleanParameter
-        input FMI1CoSimulation fmi1cs;
-        input Real booleanValuesReferences[:];
-        input Boolean booleanValues[size(booleanValuesReferences, 1)];
-        output Real out_Value = 1;
-        external "C" fmi1SetBoolean_OMC(fmi1cs, size(booleanValuesReferences, 1), booleanValuesReferences, booleanValues, 2) annotation(Library = {"OpenModelicaFMIRuntimeC", "fmilib"});
-      end fmi1SetBooleanParameter;
-
-      function fmi1GetString
-        input FMI1CoSimulation fmi1cs;
-        input Real stringValuesReferences[:];
-        input Real inFlowStatesInput;
-        output String stringValues[size(stringValuesReferences, 1)];
-        external "C" fmi1GetString_OMC(fmi1cs, size(stringValuesReferences, 1), stringValuesReferences, inFlowStatesInput, stringValues, 2) annotation(Library = {"OpenModelicaFMIRuntimeC", "fmilib"});
-      end fmi1GetString;
-
-      function fmi1SetString
-        input FMI1CoSimulation fmi1cs;
-        input Real stringValuesReferences[:];
-        input String stringValues[size(stringValuesReferences, 1)];
-        output String out_Values[size(stringValuesReferences, 1)] = stringValues;
-        external "C" fmi1SetString_OMC(fmi1cs, size(stringValuesReferences, 1), stringValuesReferences, stringValues, 2) annotation(Library = {"OpenModelicaFMIRuntimeC", "fmilib"});
-      end fmi1SetString;
-
-      function fmi1SetStringParameter
-        input FMI1CoSimulation fmi1cs;
-        input Real stringValuesReferences[:];
-        input String stringValues[size(stringValuesReferences, 1)];
-        output Real out_Value = 1;
-        external "C" fmi1SetString_OMC(fmi1cs, size(stringValuesReferences, 1), stringValuesReferences, stringValues, 2) annotation(Library = {"OpenModelicaFMIRuntimeC", "fmilib"});
-      end fmi1SetStringParameter;
-    end fmi1Functions;
-  end <%if stringEq(name, "") then fmiInfo.fmiModelIdentifier+"_"+getFMIType(fmiInfo)+"_FMU" else name%>;
-  >>
-end importFMU1CoSimulationStandAlone;
-
 template dumpFMITypeDefinitions(list<TypeDefinitions> fmiTypeDefinitionsList)
  "Generates the Type Definitions code."
 ::=
@@ -3292,29 +2068,6 @@ end dumpFMIModelVariablesList;
 template dumpFMIModelVariable(String FMUVersion, ModelVariables fmiModelVariable, list<TypeDefinitions> fmiTypeDefinitionsList, Boolean generateInputConnectors, Boolean generateOutputConnectors)
 ::=
 match FMUVersion
-case "1.0" then
-  match fmiModelVariable
-  case REALVARIABLE(__) then
-    <<
-    <%dumpFMIModelVariableVariability(variability)%><%dumpFMIModelVariableCausalityAndBaseType(causality, baseType, generateInputConnectors, generateOutputConnectors)%> <%name%><%dumpFMIRealModelVariableStartValue(FMUVersion, variability, hasStartValue, startValue, isFixed)%><%dumpFMIModelVariableDescription(description)%><%dumpFMIModelVariablePlacementAnnotation(x1Placement, x2Placement, y1Placement, y2Placement, generateInputConnectors, generateOutputConnectors, causality)%>;
-    >>
-  case INTEGERVARIABLE(__) then
-    <<
-    <%dumpFMIModelVariableVariability(variability)%><%dumpFMIModelVariableCausalityAndBaseType(causality, baseType, generateInputConnectors, generateOutputConnectors)%> <%name%><%dumpFMIIntegerModelVariableStartValue(FMUVersion, variability, hasStartValue, startValue, isFixed)%><%dumpFMIModelVariableDescription(description)%><%dumpFMIModelVariablePlacementAnnotation(x1Placement, x2Placement, y1Placement, y2Placement, generateInputConnectors, generateOutputConnectors, causality)%>;
-    >>
-  case BOOLEANVARIABLE(__) then
-    <<
-    <%dumpFMIModelVariableVariability(variability)%><%dumpFMIModelVariableCausalityAndBaseType(causality, baseType, generateInputConnectors, generateOutputConnectors)%> <%name%><%dumpFMIBooleanModelVariableStartValue(FMUVersion, variability, hasStartValue, startValue, isFixed)%><%dumpFMIModelVariableDescription(description)%><%dumpFMIModelVariablePlacementAnnotation(x1Placement, x2Placement, y1Placement, y2Placement, generateInputConnectors, generateOutputConnectors, causality)%>;
-    >>
-  case STRINGVARIABLE(__) then
-    <<
-    <%dumpFMIModelVariableVariability(variability)%><%dumpFMIModelVariableCausalityAndBaseType(causality, baseType, generateInputConnectors, generateOutputConnectors)%> <%name%><%dumpFMIStringModelVariableStartValue(FMUVersion, variability, hasStartValue, startValue, isFixed)%><%dumpFMIModelVariableDescription(description)%><%dumpFMIModelVariablePlacementAnnotation(x1Placement, x2Placement, y1Placement, y2Placement, generateInputConnectors, generateOutputConnectors, causality)%>;
-    >>
-  case ENUMERATIONVARIABLE(__) then
-    <<
-    <%dumpFMIModelVariableVariability(variability)%><%dumpFMIModelVariableCausalityAndBaseType(causality, baseType, generateInputConnectors, generateOutputConnectors)%> <%name%><%dumpFMIEnumerationModelVariableStartValue(fmiTypeDefinitionsList, baseType, hasStartValue, startValue, isFixed)%><%dumpFMIModelVariableDescription(description)%><%dumpFMIModelVariablePlacementAnnotation(x1Placement, x2Placement, y1Placement, y2Placement, generateInputConnectors, generateOutputConnectors, causality)%>;
-    >>
-  end match
 case "2.0" then
   match fmiModelVariable
   case REALVARIABLE(causality="independent") then ""
@@ -3384,13 +2137,6 @@ template dumpFMIModelVariableCausalityAndBaseType(String causality, String baseT
   else if boolAnd(generateOutputConnectors, boolAnd(stringEq(causality, "output"),stringEq(baseType, "Boolean"))) then "Modelica.Blocks.Interfaces.BooleanOutput"
   else if stringEq(causality, "") then baseType else causality+" "+baseType
 end dumpFMIModelVariableCausalityAndBaseType;
-
-template dumpFMIModelVariableCausality(String causality)
-::=
-  <<
-  <%if stringEq(causality, "") then "" else causality+" "%>
-  >>
-end dumpFMIModelVariableCausality;
 
 template dumpFMI3RealModelVariableStartValue(String causality, list<Real> startValue, Boolean isFixed)
  "The start value part of an FMI 3.0 Real variable declaration.
@@ -3483,16 +2229,6 @@ end dumpFMI3StringModelVariableStartValue;
 template dumpFMIRealModelVariableStartValue(String FMUVersion, String variabilityCausality, Boolean hasStartValue, Real startValue, Boolean isFixed)
 ::=
 match FMUVersion
-case "1.0" then
-  match variabilityCausality
-  case "parameter" then
-    if boolAnd(hasStartValue,isFixed) then " = "+startValue
-    else if boolAnd(hasStartValue,boolNot(isFixed)) then "(start="+startValue+",fixed=false)"
-    else if boolAnd(boolNot(hasStartValue),isFixed) then "(fixed=true)"
-    else if boolAnd(boolNot(hasStartValue),boolNot(isFixed)) then "(fixed=false)"
-  case "" then
-    if boolAnd(hasStartValue,boolNot(isFixed)) then "(start="+startValue+",fixed=false)"
-  end match
 case "2.0" then
   match variabilityCausality
   case "parameter" then
@@ -3507,16 +2243,6 @@ end dumpFMIRealModelVariableStartValue;
 template dumpFMIIntegerModelVariableStartValue(String FMUVersion, String variabilityCausality, Boolean hasStartValue, Integer startValue, Boolean isFixed)
 ::=
 match FMUVersion
-case "1.0" then
-  match variabilityCausality
-  case "parameter" then
-    if boolAnd(hasStartValue,isFixed) then " = "+startValue
-    else if boolAnd(hasStartValue,boolNot(isFixed)) then "(start="+startValue+",fixed=false)"
-    else if boolAnd(boolNot(hasStartValue),isFixed) then "(fixed=true)"
-    else if boolAnd(boolNot(hasStartValue),boolNot(isFixed)) then "(fixed=false)"
-  case "" then
-    if boolAnd(hasStartValue,boolNot(isFixed)) then "(start="+startValue+",fixed=false)"
-  end match
 case "2.0" then
   match variabilityCausality
   case "parameter" then
@@ -3531,16 +2257,6 @@ end dumpFMIIntegerModelVariableStartValue;
 template dumpFMIBooleanModelVariableStartValue(String FMUVersion, String variabilityCausality, Boolean hasStartValue, Boolean startValue, Boolean isFixed)
 ::=
 match FMUVersion
-case "1.0" then
-  match variabilityCausality
-  case "parameter" then
-    if boolAnd(hasStartValue,isFixed) then " = "+startValue
-    else if boolAnd(hasStartValue,boolNot(isFixed)) then "(start="+startValue+",fixed=false)"
-    else if boolAnd(boolNot(hasStartValue),isFixed) then "(fixed=true)"
-    else if boolAnd(boolNot(hasStartValue),boolNot(isFixed)) then "(fixed=false)"
-  case "" then
-    if boolAnd(hasStartValue,boolNot(isFixed)) then "(start="+startValue+",fixed=false)"
-  end match
 case "2.0" then
   match variabilityCausality
   case "parameter" then
@@ -3555,17 +2271,6 @@ end dumpFMIBooleanModelVariableStartValue;
 template dumpFMIStringModelVariableStartValue(String FMUVersion, String variabilityCausality, Boolean hasStartValue, String startValue, Boolean isFixed)
 ::=
 match FMUVersion
-case "1.0" then
-  match variabilityCausality
-  case "parameter" then
-    if boolAnd(hasStartValue,isFixed) then " = \""+startValue+"\""
-    /* If we set fixed=false, we generate bad code; let make OM handle the bad values */
-    else if boolAnd(hasStartValue,boolNot(isFixed)) then "(start=\""+startValue+"\")"
-    else if boolAnd(boolNot(hasStartValue),isFixed) then "(fixed=true)"
-    else if boolAnd(boolNot(hasStartValue),boolNot(isFixed)) then "(fixed=false)"
-  case "" then
-    if boolAnd(hasStartValue,boolNot(isFixed)) then "(start=\""+startValue+"\",fixed=false)"
-  end match
 case "2.0" then
   match variabilityCausality
   case "parameter" then
@@ -3609,12 +2314,7 @@ template dumpVariable(ModelVariables fmiModelVariable, String type, String varia
 if boolAnd(stringEq(type, "real"), (boolAnd(stringEq(variabilityCausality, "parameter"), boolNot(dependent)))) then
 <<
 <%
-if stringEq(fmiVersion,"1.0") then
-match fmiModelVariable
-  case REALVARIABLE(variability="parameter", hasStartValue=true) then
-    if intEq(what,1) then valueReference else if intEq(what,2) then name
-end match
-else if stringEq(fmiVersion,"2.0") then
+if stringEq(fmiVersion,"2.0") then
   match fmiModelVariable
   case REALVARIABLE(causality="parameter", hasStartValue=true) then
     if intEq(what,1) then valueReference else if intEq(what,2) then name
@@ -3628,12 +2328,7 @@ else if stringEq(fmiVersion,"3.0") then
 else if boolAnd(stringEq(type, "integer"), (boolAnd(stringEq(variabilityCausality, "parameter"), boolNot(dependent)))) then
 <<
 <%
-if stringEq(fmiVersion,"1.0") then
-match fmiModelVariable
-  case INTEGERVARIABLE(variability="parameter", hasStartValue=true) then
-    if intEq(what,1) then valueReference else if intEq(what,2) then name
-end match
-else if stringEq(fmiVersion,"2.0") then
+if stringEq(fmiVersion,"2.0") then
 match fmiModelVariable
 case INTEGERVARIABLE(causality="parameter", hasStartValue=true) then
     if intEq(what,1) then valueReference else if intEq(what,2) then name
@@ -3647,12 +2342,7 @@ case FMI3INTEGERVARIABLE(causality="parameter", hasStartValue=true) then
 else if boolAnd(stringEq(type, "boolean"), (boolAnd(stringEq(variabilityCausality, "parameter"), boolNot(dependent)))) then
 <<
 <%
-if stringEq(fmiVersion,"1.0") then
-match fmiModelVariable
-  case BOOLEANVARIABLE(variability="parameter", hasStartValue=true) then
-    if intEq(what,1) then valueReference else if intEq(what,2) then name
-end match
-else if stringEq(fmiVersion,"2.0") then
+if stringEq(fmiVersion,"2.0") then
 match fmiModelVariable
 case BOOLEANVARIABLE(causality="parameter", hasStartValue=true) then
     if intEq(what,1) then valueReference else if intEq(what,2) then name
@@ -3666,12 +2356,7 @@ case FMI3BOOLEANVARIABLE(causality="parameter", hasStartValue=true) then
 else if boolAnd(stringEq(type, "string"), (boolAnd(stringEq(variabilityCausality, "parameter"), boolNot(dependent)))) then
 <<
 <%
-if stringEq(fmiVersion,"1.0") then
-match fmiModelVariable
-  case STRINGVARIABLE(variability="parameter", hasStartValue=true) then
-    if intEq(what,1) then valueReference else if intEq(what,2) then name
-end match
-else if stringEq(fmiVersion,"2.0") then
+if stringEq(fmiVersion,"2.0") then
 match fmiModelVariable
 case STRINGVARIABLE(causality="parameter", hasStartValue=true) then
     if intEq(what,1) then valueReference else if intEq(what,2) then name
@@ -3685,12 +2370,7 @@ case FMI3STRINGVARIABLE(causality="parameter", hasStartValue=true) then
 else if boolAnd(stringEq(type, "real"), (boolAnd(stringEq(variabilityCausality, "parameter"), dependent))) then
 <<
 <%
-if stringEq(fmiVersion,"1.0") then
-match fmiModelVariable
-  case REALVARIABLE(variability="parameter",  hasStartValue=false, isFixed=false) then
-    if intEq(what,1) then valueReference else if intEq(what,2) then name
-end match
-else if stringEq(fmiVersion,"2.0") then
+if stringEq(fmiVersion,"2.0") then
 match fmiModelVariable
 case REALVARIABLE(causality="parameter", hasStartValue=false, isFixed=false) then
     if intEq(what,1) then valueReference else if intEq(what,2) then name
@@ -3704,12 +2384,7 @@ case FMI3REALVARIABLE(causality="parameter", hasStartValue=false, isFixed=false)
 else if boolAnd(stringEq(type, "integer"), (boolAnd(stringEq(variabilityCausality, "parameter"), dependent))) then
 <<
 <%
-if stringEq(fmiVersion,"1.0") then
-match fmiModelVariable
-  case INTEGERVARIABLE(variability="parameter",  hasStartValue=false, isFixed=false) then
-    if intEq(what,1) then valueReference else if intEq(what,2) then name
-end match
-else if stringEq(fmiVersion,"2.0") then
+if stringEq(fmiVersion,"2.0") then
 match fmiModelVariable
 case INTEGERVARIABLE(causality="parameter", hasStartValue=false, isFixed=false) then
     if intEq(what,1) then valueReference else if intEq(what,2) then name
@@ -3723,12 +2398,7 @@ case FMI3INTEGERVARIABLE(causality="parameter", hasStartValue=false, isFixed=fal
 else if boolAnd(stringEq(type, "boolean"), (boolAnd(stringEq(variabilityCausality, "parameter"), dependent))) then
 <<
 <%
-if stringEq(fmiVersion,"1.0") then
-match fmiModelVariable
-  case BOOLEANVARIABLE(variability="parameter",  hasStartValue=false, isFixed=false) then
-    if intEq(what,1) then valueReference else if intEq(what,2) then name
-end match
-else if stringEq(fmiVersion,"2.0") then
+if stringEq(fmiVersion,"2.0") then
 match fmiModelVariable
 case BOOLEANVARIABLE(causality="parameter", hasStartValue=false, isFixed=false) then
     if intEq(what,1) then valueReference else if intEq(what,2) then name
@@ -3742,12 +2412,7 @@ case FMI3BOOLEANVARIABLE(causality="parameter", hasStartValue=false, isFixed=fal
 else if boolAnd(stringEq(type, "string"), (boolAnd(stringEq(variabilityCausality, "parameter"), dependent))) then
 <<
 <%
-if stringEq(fmiVersion,"1.0") then
-match fmiModelVariable
-  case STRINGVARIABLE(variability="parameter",  hasStartValue=false, isFixed=false) then
-    if intEq(what,1) then valueReference else if intEq(what,2) then name
-end match
-else if stringEq(fmiVersion,"2.0") then
+if stringEq(fmiVersion,"2.0") then
 match fmiModelVariable
 case STRINGVARIABLE(causality="parameter", hasStartValue=false, isFixed=false) then
     if intEq(what,1) then valueReference else if intEq(what,2) then name
@@ -3883,197 +2548,6 @@ case FMI3ENUMERATIONVARIABLE(variability = "",causality="output") then
   {<%name%>} = map_<%getEnumerationTypeFromTypes(fmiTypeDefinitionsList, baseType)%>_from_integers(<%fmiGetFunction%>(<%fmiInstance%>, {<%valueReference%>}, flowStatesInputs));<%\n%>
   >>
 end dumpOutputGetEnumerationVariable;
-
-template simulationInitFunctionFile(SimCode simCode, String guid, String fileNamePrefixTmpDir)
-::=
-  let()= textFile(simulationInitFunction(simCode,guid), '<%fileNamePrefixTmpDir%>_init_fmu.c')
-  ""
-end simulationInitFunctionFile;
-
-/* public */ template simulationInitFunction(SimCode simCode, String guid)
- "Generates the contents of the makefile for the simulation case.
-  used in Compiler/Template/CodegenFMU.tpl"
-::=
-match simCode
-case SIMCODE(modelInfo = MODELINFO(functions = functions, varInfo = vi as VARINFO(__), vars = vars as SIMVARS(__)),
-             simulationSettingsOpt = SOME(s as SIMULATION_SETTINGS(__)), makefileParams = makefileParams as MAKEFILE_PARAMS(__))
-  then
-  <<
-  #include "simulation_data.h"
-  #include "util/real_array.h"
-  #include "util/integer_array.h"
-  #include "util/boolean_array.h"
-  #include "util/string_array.h"
-  #include "util/varinfo.h"
-
-  OMC_DISABLE_OPT<%/* This function is very simple and doesn't need to be optimized. GCC/clang spend way too much time looking at it. */%>
-
-  void <%symbolName(modelNamePrefix(simCode),"read_simulation_info")%>(SIMULATION_INFO* simulationInfo)
-  {
-    simulationInfo->startTime = <%s.startTime%>;
-    simulationInfo->stopTime = <%s.stopTime%>;
-    simulationInfo->stepSize = <%s.stepSize%>;
-    simulationInfo->tolerance = <%s.tolerance%>;
-    /* Freed in deInitializeDataStruc, like the ones read from the init XML. */
-    simulationInfo->solverMethod = GC_strdup("<%s.method%>");
-    simulationInfo->outputFormat = GC_strdup("<%s.outputFormat%>");
-    simulationInfo->variableFilter = GC_strdup("<%s.variableFilter%>");
-    simulationInfo->OPENMODELICAHOME = GC_strdup("<%makefileParams.omhome%>");
-  }
-
-  void <%symbolName(modelNamePrefix(simCode),"read_input_fmu")%>(MODEL_DATA* modelData)
-  {
-    <%System.tmpTickReset(1000)%>
-    <%System.tmpTickResetIndex(0,2)%>
-    <%vars.stateVars       |> var => ScalarVariableFMU(var,"realVarsData") ;separator="\n";empty%>
-    <%vars.derivativeVars  |> var => ScalarVariableFMU(var,"realVarsData") ;separator="\n";empty%>
-    <%vars.algVars         |> var => ScalarVariableFMU(var,"realVarsData") ;separator="\n";empty%>
-    <%vars.discreteAlgVars |> var => ScalarVariableFMU(var,"realVarsData") ;separator="\n";empty%>
-    <%vars.realOptimizeConstraintsVars
-                           |> var => ScalarVariableFMU(var,"realVarsData") ;separator="\n";empty%>
-    <%vars.realOptimizeFinalConstraintsVars
-                           |> var => ScalarVariableFMU(var,"realVarsData") ;separator="\n";empty%>
-    <%System.tmpTickResetIndex(0,2)%>
-    <%vars.paramVars       |> var => ScalarVariableFMU(var,"realParameterData") ;separator="\n";empty%>
-    <%System.tmpTickResetIndex(0,2)%>
-    <%vars.intAlgVars      |> var => ScalarVariableFMU(var,"integerVarsData") ;separator="\n";empty%>
-    <%System.tmpTickResetIndex(0,2)%>
-    <%vars.intParamVars    |> var => ScalarVariableFMU(var,"integerParameterData") ;separator="\n";empty%>
-    <%System.tmpTickResetIndex(0,2)%>
-    <%vars.boolAlgVars     |> var => ScalarVariableFMU(var,"booleanVarsData") ;separator="\n";empty%>
-    <%System.tmpTickResetIndex(0,2)%>
-    <%vars.boolParamVars   |> var => ScalarVariableFMU(var,"booleanParameterData") ;separator="\n";empty%>
-    <%System.tmpTickResetIndex(0,2)%>
-    <%vars.stringAlgVars   |> var => ScalarVariableFMU(var,"stringVarsData") ;separator="\n";empty%>
-    <%System.tmpTickResetIndex(0,2)%>
-    <%vars.stringParamVars |> var => ScalarVariableFMU(var,"stringParameterData") ;separator="\n";empty%>
-    <%System.tmpTickResetIndex(0,2)%>
-  }
-  >>
-end simulationInitFunction;
-
-template getInfoArgsFMU(String str, builtin.SourceInfo info)
-::=
-  match info
-    case SOURCEINFO(__) then
-      <<
-      <%str%>.filename = "<%Util.escapeModelicaStringToCString(fileName)%>";
-      <%str%>.lineStart = <%lineNumberStart%>;
-      <%str%>.colStart = <%columnNumberStart%>;
-      <%str%>.lineEnd = <%lineNumberEnd%>;
-      <%str%>.colEnd = <%columnNumberEnd%>;
-      <%str%>.readonly = <%if isReadOnly then 1 else 0%>;
-      >>
-end getInfoArgsFMU;
-
-template ScalarVariableFMU(SimVar simVar, String classType)
- "Generates code for ScalarVariable file for FMU target."
-::=
-  match simVar
-    case SIMVAR(source = SOURCE(info = info)) then
-      let valueReference = System.tmpTick()
-      let ci = System.tmpTickIndex(2)
-      let description = if comment then Util.escapeModelicaStringToCString(comment)
-      let infostr = 'modelData-><%classType%>[<%ci%>].info'
-      let attrstr = 'modelData-><%classType%>[<%ci%>].attribute'
-      <<
-      <%infostr%>.id = <%valueReference%>;
-      <%infostr%>.name = "<%Util.escapeModelicaStringToCString(crefStrNoUnderscore(name))%>";
-      <%infostr%>.comment = "<%description%>";
-      <%getInfoArgsFMU(infostr+".info", info)%>
-      <%DimensionsFMU(simVar, classType, ci)%>
-      <%ScalarVariableTypeFMU(attrstr, infostr, unit, displayUnit, minValue, maxValue, initialValue, nominalValue, isFixed, type_)%>
-      >>
-end ScalarVariableFMU;
-
-template DimensionsFMU(SimVar simVar, String classType, String ci)
- "Sets the runtime array dimensions of a non-scalarized array variable so that
-  calculateAllScalarLength / computeVarIndices size the value vectors correctly.
-  Emits nothing for scalars (numberOfDimensions defaults to 0). Only genuine
-  array variables (type_ = T_ARRAY) are dimensioned: a scalarized array element
-  still carries the parent numArrayElement but is a scalar and must keep
-  numberOfDimensions 0, otherwise the start/min/max/nominal bound-attribute
-  update treats it as an array."
-::=
-match simVar
-case SIMVAR(type_ = T_ARRAY(), numArrayElement = dims) then
-  if listEmpty(dims) then '' else
-  <<
-  modelData-><%classType%>[<%ci%>].dimension.numberOfDimensions = <%listLength(dims)%>;
-  modelData-><%classType%>[<%ci%>].dimension.dimensions = (DIMENSION_ATTRIBUTE*)calloc(<%listLength(dims)%>, sizeof(DIMENSION_ATTRIBUTE));
-  <%dims |> d hasindex k0 =>
-    'modelData-><%classType%>[<%ci%>].dimension.dimensions[<%k0%>].start = <%d%>;<%\n%>modelData-><%classType%>[<%ci%>].dimension.dimensions[<%k0%>].valueReference = -1;<%\n%>modelData-><%classType%>[<%ci%>].dimension.dimensions[<%k0%>].type = DIMENSION_BY_START;'
-   ;separator="\n"%>
-  >>
-end DimensionsFMU;
-
-template scalarValFMU(Exp e, String default)
- "Returns a C literal for a scalar constant expression. For a non-scalarized
-  array start (a uniform array constructor / reduction) the single broadcast
-  element value is extracted."
-::=
-  match e
-  case ICONST(__) then integer
-  case RCONST(__) then real
-  case SCONST(__) then 'omc_string_new("<%Util.escapeModelicaStringToCString(string)%>")'
-  case BCONST(__) then if bool then 1 else 0
-  case ENUM_LITERAL(__) then '<%index%>'
-  case ARRAY(array = first :: _) then scalarValFMU(first, default)
-  case REDUCTION(expr = first) then scalarValFMU(first, default)
-  else default // error(sourceInfo(), 'initial value of unknown type: <%printExpStr(e)%>')
-end scalarValFMU;
-
-template optInitValFMU(Option<Exp> exp, String default)
-::=
-  match exp
-  case SOME(e) then scalarValFMU(e, default)
-  else default
-end optInitValFMU;
-
-template ScalarVariableTypeFMU(String attrstr, String infostr, String unit, String displayUnit, Option<DAE.Exp> minValue, Option<DAE.Exp> maxValue, Option<DAE.Exp> startValue, Option<DAE.Exp> nominalValue, Boolean isFixed, DAE.Type type_)
- "Generates code for ScalarVariable Type file for FMU target."
-::=
-  match type_
-    case T_REAL(__) then
-      <<
-      omc_string_move(&<%attrstr%>.unit, omc_string_new("<%Util.escapeModelicaStringToCString(unit)%>"));
-      omc_string_move(&<%attrstr%>.displayUnit, omc_string_new("<%Util.escapeModelicaStringToCString(displayUnit)%>"));
-      put_real_element(<%optInitValFMU(minValue,"-DBL_MAX")%>, 0, &<%attrstr%>.min);
-      put_real_element(<%optInitValFMU(maxValue,"DBL_MAX")%>, 0, &<%attrstr%>.max);
-      <%attrstr%>.fixed = <%if isFixed then 1 else 0%>;
-      <%attrstr%>.useNominal = <%if nominalValue then 1 else 0%>;
-      put_real_element(<%optInitValFMU(nominalValue,"1.0")%>, 0, &<%attrstr%>.positiveNominal);
-      normalizeNominal(&<%attrstr%>, <%infostr%>.name);
-      put_real_element(<%optInitValFMU(startValue,"0.0")%>, 0, &<%attrstr%>.start);
-      >>
-    case T_INTEGER(__) then
-      <<
-      put_integer_element(<%optInitValFMU(minValue,"-LONG_MAX")%>, 0, &<%attrstr%>.min);
-      put_integer_element(<%optInitValFMU(maxValue,"LONG_MAX")%>, 0, &<%attrstr%>.max);
-      <%attrstr%>.fixed = <%if isFixed then 1 else 0%>;
-      put_integer_element(<%optInitValFMU(startValue,"0")%>, 0, &<%attrstr%>.start);
-      >>
-    case T_BOOL(__) then
-      <<
-      <%attrstr%>.fixed = <%if isFixed then 1 else 0%>;
-      put_boolean_element(<%optInitValFMU(startValue,"0")%>, 0, &<%attrstr%>.start);
-      >>
-    case T_STRING(__) then
-      <<
-      omc_string_move((modelica_string*) <%attrstr%>.start.data, <%optInitValFMU(startValue,"omc_string_new(\"\")")%>);
-      >>
-    case T_ENUMERATION(__) then
-      <<
-      put_integer_element(<%optInitValFMU(minValue,"1")%>, 0, &<%attrstr%>.min);
-      put_integer_element(<%optInitValFMU(maxValue,listLength(names))%>, 0, &<%attrstr%>.max);
-      <%attrstr%>.fixed = <%if isFixed then 1 else 0%>;
-      put_integer_element(<%optInitValFMU(startValue,"0")%>, 0, &<%attrstr%>.start);
-      >>
-    case T_ARRAY(ty=ty) then
-      // non-scalarized array variable: emit the attributes using the element type
-      ScalarVariableTypeFMU(attrstr, infostr, unit, displayUnit, minValue, maxValue, startValue, nominalValue, isFixed, ty)
-    else error(sourceInfo(), 'ScalarVariableTypeFMU: <%unparseType(type_)%>')
-end ScalarVariableTypeFMU;
 
 annotation(__OpenModelica_Interface="codegen_fmu_c");
 end CodegenFMU;

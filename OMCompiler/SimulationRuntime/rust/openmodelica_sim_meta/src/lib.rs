@@ -189,6 +189,7 @@ pub struct Layout<T = u32> {
     /// with an internal history that `functionStoreDelayed` /
     /// `functionStoreSpatialDistribution` must be fed at every accepted point.
     pub has_history_ops: bool,
+    pub has_spatial_distribution: bool,
     /// The model has a `SES_LINEAR` with a symbolic Jacobian, the only reader of
     /// `old_real_off`.
     pub has_old_real: bool,
@@ -264,6 +265,12 @@ pub struct Layout<T = u32> {
     pub stored_rel_off: T,
     /// `relationsPre` (one i32 per relation).
     pub relations_pre_off: T,
+    /// `relationsSettled` (one i32 per relation).
+    pub rel_settled_off: T,
+    /// `relationsOutside` (one i32 per relation).
+    pub rel_outside_off: T,
+    /// `markRelationsOutside` (i32).
+    pub mark_rel_outside_off: T,
     /// Base of the state-set Jacobian scratch region (f64).
     pub stateset_off: T,
     /// Base of the nonlinear-system analytic-Jacobian scratch region (f64): the
@@ -297,7 +304,7 @@ pub struct Layout<T = u32> {
     /// `linearJac*` fill (column-major), then their seed/`$pDER` slots.
     pub linz_off: T,
     pub n_linz: T,
-    /// `method="optimization"`: the attribute arrays C reads out of the `_init.xml`
+    /// `method="optimization"`: the attribute arrays C reads out of the `_init.bin`
     /// (`realVarsData[i].attribute`), one entry per real variable in real-variable
     /// index order — `min`, `max`, `nominal` as f64 and `useNominal` as i32
     /// (`start` is [`Layout::start_off`], which every model has). Written by
@@ -438,6 +445,7 @@ impl Layout {
             homotopy_method,
             has_init_lambda0,
             has_history_ops,
+            has_spatial_distribution: false,
             has_old_real,
             compiled_dae_mode,
             resizable: false,
@@ -519,6 +527,7 @@ pub struct LayoutFlags {
     pub homotopy_method: HomotopyMethod,
     pub has_init_lambda0: bool,
     pub has_history_ops: bool,
+    pub has_spatial_distribution: bool,
     pub has_old_real: bool,
     pub compiled_dae_mode: bool,
     /// The size-table pointer in the header ([`REAL_OFF_RESIZABLE`]), and the
@@ -553,6 +562,7 @@ impl<T: sizes::LayoutNum> Layout<T> {
             homotopy_method: f.homotopy_method,
             has_init_lambda0: f.has_init_lambda0,
             has_history_ops: f.has_history_ops,
+            has_spatial_distribution: f.has_spatial_distribution,
             has_old_real: f.has_old_real,
             compiled_dae_mode: f.compiled_dae_mode,
             ..Layout::zero()
@@ -593,6 +603,7 @@ impl<T: sizes::LayoutNum> Layout<T> {
             homotopy_method: HomotopyMethod::default(),
             has_init_lambda0: false,
             has_history_ops: false,
+            has_spatial_distribution: false,
             has_old_real: false,
             compiled_dae_mode: false,
             lambda_off: z.clone(),
@@ -627,6 +638,9 @@ impl<T: sizes::LayoutNum> Layout<T> {
             rel_fresh_off: z.clone(),
             stored_rel_off: z.clone(),
             relations_pre_off: z.clone(),
+            rel_settled_off: z.clone(),
+            rel_outside_off: z.clone(),
+            mark_rel_outside_off: z.clone(),
             stateset_off: z.clone(),
             nls_jac_off: z.clone(),
             n_math: z.clone(),
@@ -714,7 +728,10 @@ impl<T: sizes::LayoutNum> Layout<T> {
         self.rel_fresh_off = self.relations_off.clone() + c.n_rel.clone().times(4);
         self.stored_rel_off = self.rel_fresh_off.clone() + lit(4);
         self.relations_pre_off = self.stored_rel_off.clone() + c.n_rel.clone().times(4);
-        self.stateset_off = (self.relations_pre_off.clone() + c.n_rel.clone().times(4)).align8();
+        self.rel_settled_off = self.relations_pre_off.clone() + c.n_rel.clone().times(4);
+        self.rel_outside_off = self.rel_settled_off.clone() + c.n_rel.clone().times(4);
+        self.mark_rel_outside_off = self.rel_outside_off.clone() + c.n_rel.clone().times(4);
+        self.stateset_off = (self.mark_rel_outside_off.clone() + lit(4)).align8();
         self.nls_jac_off = self.stateset_off.clone() + c.n_stateset_f64.clone().times(8);
         self.mathevents_off = self.nls_jac_off.clone() + c.n_nlsjac_f64.clone().times(8);
         let n_math_slots = c.n_math.clone().plus_if_positive(2);
@@ -778,6 +795,7 @@ impl<T> Layout<T> {
             homotopy_method: self.homotopy_method,
             has_init_lambda0: self.has_init_lambda0,
             has_history_ops: self.has_history_ops,
+            has_spatial_distribution: self.has_spatial_distribution,
             has_old_real: self.has_old_real,
             compiled_dae_mode: self.compiled_dae_mode,
             lambda_off: off(&self.lambda_off)?,
@@ -812,6 +830,9 @@ impl<T> Layout<T> {
             rel_fresh_off: off(&self.rel_fresh_off)?,
             stored_rel_off: off(&self.stored_rel_off)?,
             relations_pre_off: off(&self.relations_pre_off)?,
+            rel_settled_off: off(&self.rel_settled_off)?,
+            rel_outside_off: off(&self.rel_outside_off)?,
+            mark_rel_outside_off: off(&self.mark_rel_outside_off)?,
             stateset_off: off(&self.stateset_off)?,
             nls_jac_off: off(&self.nls_jac_off)?,
             n_math: count(&self.n_math)?,
@@ -2018,7 +2039,7 @@ impl SimMeta {
     }
 
     /// C's `simulationInfo->stepSize`: the output interval `SimCodeMain` writes into
-    /// the init XML, or the `-stepSize` override. Solver policy reads it too (the NLS
+    /// the init file, or the `-stepSize` override. Solver policy reads it too (the NLS
     /// initial-guess window, the chattering limit), so it is not only the grid.
     pub fn step_size(&self) -> f64 {
         if let Some(h) = crate::simflags::with_flags(|f| f.step_size) {
@@ -2040,7 +2061,7 @@ impl SimMeta {
     }
 
     /// [`step_size`](Self::step_size) as the model was translated, ignoring
-    /// `-stepSize`: what C reads out of the init XML.
+    /// `-stepSize`: what C reads out of the init file.
     fn translated_step_size(&self) -> f64 {
         let n = if self.n_intervals > 0 { self.n_intervals } else { 500 };
         (self.stop_time - self.start_time) / n as f64
@@ -2174,7 +2195,7 @@ impl SimMeta {
             omclog::close_warning(STDOUT);
         }
         // Only when a flag moved it: `n_intervals` is exact where C re-derives it
-        // from the step size the init XML carries.
+        // from the step size the init file carries.
         if (recalc || f.step_size.is_some()) && span > 0.0 && step > 0.0 {
             self.n_intervals = fmath::round(span / step) as u32;
         }
@@ -2216,7 +2237,7 @@ impl SimMeta {
 // the crate dependency-free and trivially buildable for every target.
 
 const MAGIC: &[u8; 4] = b"OMSM";
-const VERSION: u32 = 30;
+const VERSION: u32 = 32;
 
 fn put_u32(o: &mut Vec<u8>, v: u32) {
     o.extend_from_slice(&v.to_le_bytes());
@@ -2276,6 +2297,9 @@ fn put_layout(o: &mut Vec<u8>, l: &Layout) {
         l.rel_fresh_off,
         l.stored_rel_off,
         l.relations_pre_off,
+        l.rel_settled_off,
+        l.rel_outside_off,
+        l.mark_rel_outside_off,
         l.stateset_off,
         l.nls_jac_off,
         l.n_math,
@@ -2323,6 +2347,7 @@ fn put_layout(o: &mut Vec<u8>, l: &Layout) {
     o.push(l.homotopy_method.code());
     o.push(l.has_init_lambda0 as u8);
     o.push(l.has_history_ops as u8);
+    o.push(l.has_spatial_distribution as u8);
     o.push(l.has_old_real as u8);
     o.push(l.compiled_dae_mode as u8);
 }
@@ -2865,6 +2890,9 @@ impl<'a> Reader<'a> {
             rel_fresh_off: self.u32()?,
             stored_rel_off: self.u32()?,
             relations_pre_off: self.u32()?,
+            rel_settled_off: self.u32()?,
+            rel_outside_off: self.u32()?,
+            mark_rel_outside_off: self.u32()?,
             stateset_off: self.u32()?,
             nls_jac_off: self.u32()?,
             n_math: self.u32()?,
@@ -2909,6 +2937,7 @@ impl<'a> Reader<'a> {
             homotopy_method: HomotopyMethod::default(),
             has_init_lambda0: false,
             has_history_ops: false,
+            has_spatial_distribution: false,
             has_old_real: false,
             compiled_dae_mode: false,
             extra_cols: 0,
@@ -2918,6 +2947,7 @@ impl<'a> Reader<'a> {
         l.homotopy_method = HomotopyMethod::from_code(self.u8()?);
         l.has_init_lambda0 = self.u8()? != 0;
         l.has_history_ops = self.u8()? != 0;
+        l.has_spatial_distribution = self.u8()? != 0;
         l.has_old_real = self.u8()? != 0;
         l.compiled_dae_mode = self.u8()? != 0;
         Ok(l)
@@ -3953,12 +3983,89 @@ mod tests {
 
     #[test]
     fn round_trips() {
-        let m = with_enumeration(sample());
+        let mut m = with_enumeration(sample());
+        m.layout.has_spatial_distribution = true;
         let blob = encode(&m);
         let back = decode(&blob).expect("decode");
         assert_eq!(m, back);
         // Re-encoding the decoded value is byte-identical (canonical).
         assert_eq!(blob, encode(&back));
+    }
+
+    #[test]
+    fn spatial_driver_selection_precedes_operator_allocation() {
+        #[derive(Default)]
+        struct Uninitialized {
+            spatial_driver_selected: bool,
+            history: Option<bool>,
+        }
+        impl driver::SimEngine for Uninitialized {
+            fn spatial_history(&mut self, action: driver::SpatialHistory) -> bool {
+                let history = self
+                    .history
+                    .as_mut()
+                    .expect("driver selection queried unallocated spatial storage");
+                let needed = *history;
+                if matches!(action, driver::SpatialHistory::Clear) {
+                    *history = false;
+                }
+                needed
+            }
+            fn read_bytes(&self, _: u32, buf: &mut [u8]) -> driver::Result<()> {
+                buf.fill(0);
+                Ok(())
+            }
+            fn write_bytes(&mut self, _: u32, _: &[u8]) -> driver::Result<()> {
+                Ok(())
+            }
+            fn call1_raw(&mut self, name: &str, _: u32) -> driver::Result<()> {
+                if let Some(history) = &mut self.history {
+                    assert!(!*history, "previous evaluation's history failure was not cleared");
+                    *history = true;
+                    return Ok(());
+                }
+                self.spatial_driver_selected = name == "functionAttrDefaults";
+                Err("stop before allocating spatial operators")
+            }
+            fn call1_if_present_raw(&mut self, name: &str, arg: u32) -> driver::Result<()> {
+                self.call1_raw(name, arg)
+            }
+            fn call2_raw(&mut self, name: &str, arg: u32, _: u32) -> driver::Result<()> {
+                self.call1_raw(name, arg)
+            }
+            fn call_simulate(&mut self, _: u32, _: f64, _: f64, _: u32) -> driver::Result<u32> {
+                unreachable!()
+            }
+            fn take_pending_assert(&mut self) -> Option<[i32; 10]> {
+                None
+            }
+        }
+        let mut m = sample();
+        m.layout.n_zc = 0;
+        m.layout.n_samples = 0;
+        m.layout.n_dae_res = 0;
+        m.layout.n_dae_alg = 0;
+        m.layout.has_spatial_distribution = true;
+        m.clocks.clear();
+        m.parmod = None;
+        for (method, available) in [("dassl", true), ("cvode", CVODE), ("ida", IDA)] {
+            if !available {
+                continue;
+            }
+            let mut e = Uninitialized::default();
+            assert!(driver::make_driver(&mut e, &m, 0, method).is_err());
+            assert!(e.spatial_driver_selected, "{method} selected the ordinary driver");
+        }
+        let mut e = Uninitialized {
+            history: Some(true),
+            ..Uninitialized::default()
+        };
+        driver::SimEngine::call1(&mut e, "functionODE", 0).unwrap();
+        assert_eq!(e.history, Some(true), "a fresh failure must remain visible");
+        driver::SimEngine::call2(&mut e, driver::MODEL_FN_DAE, 0, driver::eval_stage::DYNAMIC).unwrap();
+        assert_eq!(e.history, Some(true), "a fresh DAE failure must remain visible");
+        driver::SimEngine::call1(&mut e, "functionZeroCrossingsEquations", 0).unwrap();
+        assert_eq!(e.history, Some(true), "a fresh root probe failure must remain visible");
     }
 
     #[test]

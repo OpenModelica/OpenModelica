@@ -1,4 +1,4 @@
-FROM docker.openmodelica.org/build-deps:alpine-3.24
+FROM docker.openmodelica.org/build-deps:alpine-3.24-2.0.0
 
 ENV SHELL=/bin/bash
 

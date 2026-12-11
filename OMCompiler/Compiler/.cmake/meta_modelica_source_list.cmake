@@ -16,8 +16,6 @@ set(OMC_MM_ALWAYS_SOURCES
     ${CMAKE_CURRENT_SOURCE_DIR}/FrontEnd/ClassLoader.mo
     ${CMAKE_CURRENT_SOURCE_DIR}/FrontEnd/ComponentReference.mo
     ${CMAKE_CURRENT_SOURCE_DIR}/FrontEnd/ComponentReferenceBasics.mo
-    ${CMAKE_CURRENT_SOURCE_DIR}/FrontEnd/ConnectionGraph.mo
-    ${CMAKE_CURRENT_SOURCE_DIR}/FrontEnd/ConnectUtil.mo
     ${CMAKE_CURRENT_SOURCE_DIR}/FrontEnd/DAEDump.mo
     ${CMAKE_CURRENT_SOURCE_DIR}/FrontEnd/DAEDumpTypes.mo
     ${CMAKE_CURRENT_SOURCE_DIR}/FrontEnd/DAE.mo
@@ -30,41 +28,18 @@ set(OMC_MM_ALWAYS_SOURCES
     ${CMAKE_CURRENT_SOURCE_DIR}/FrontEnd/ExpressionBasics.mo
     ${CMAKE_CURRENT_SOURCE_DIR}/FrontEnd/ExpressionSimplify.mo
     ${CMAKE_CURRENT_SOURCE_DIR}/FrontEnd/ExpressionSimplifyTypes.mo
-    ${CMAKE_CURRENT_SOURCE_DIR}/FrontEnd/Graphviz.mo
     ${CMAKE_CURRENT_SOURCE_DIR}/FrontEnd/Inline.mo
-    ${CMAKE_CURRENT_SOURCE_DIR}/FrontEnd/InnerOuter.mo
-    ${CMAKE_CURRENT_SOURCE_DIR}/FrontEnd/Inst.mo
-    ${CMAKE_CURRENT_SOURCE_DIR}/FrontEnd/InstVar.mo
     ${CMAKE_CURRENT_SOURCE_DIR}/FrontEnd/InstBasics.mo
-    ${CMAKE_CURRENT_SOURCE_DIR}/FrontEnd/InstDAE.mo
-    ${CMAKE_CURRENT_SOURCE_DIR}/FrontEnd/InstBinding.mo
-    ${CMAKE_CURRENT_SOURCE_DIR}/FrontEnd/InstFunction.mo
-    ${CMAKE_CURRENT_SOURCE_DIR}/FrontEnd/InstHashTable.mo
-    ${CMAKE_CURRENT_SOURCE_DIR}/FrontEnd/InstMeta.mo
-    ${CMAKE_CURRENT_SOURCE_DIR}/FrontEnd/InstUtil.mo
-    ${CMAKE_CURRENT_SOURCE_DIR}/FrontEnd/InstExtends.mo
-    ${CMAKE_CURRENT_SOURCE_DIR}/FrontEnd/InstSection.mo
-    ${CMAKE_CURRENT_SOURCE_DIR}/FrontEnd/InstTypes.mo
-    ${CMAKE_CURRENT_SOURCE_DIR}/FrontEnd/Lookup.mo
-    ${CMAKE_CURRENT_SOURCE_DIR}/FrontEnd/MetaUtil.mo
     ${CMAKE_CURRENT_SOURCE_DIR}/FrontEnd/MMath.mo
-    ${CMAKE_CURRENT_SOURCE_DIR}/FrontEnd/Mod.mo
   # Remember: Only files needed for compiling MetaModelica
-    ${CMAKE_CURRENT_SOURCE_DIR}/FrontEnd/OperatorOverloading.mo
     ${CMAKE_CURRENT_SOURCE_DIR}/FrontEnd/Parser.mo
     ${CMAKE_CURRENT_SOURCE_DIR}/FrontEnd/ParserExt.mo
-    ${CMAKE_CURRENT_SOURCE_DIR}/FrontEnd/Patternm.mo
     ${CMAKE_CURRENT_SOURCE_DIR}/FrontEnd/PrefixUtil.mo
     ${CMAKE_CURRENT_SOURCE_DIR}/FrontEnd/SCode.mo
     ${CMAKE_CURRENT_SOURCE_DIR}/FrontEnd/SCodeDump.mo
-    ${CMAKE_CURRENT_SOURCE_DIR}/FrontEnd/SCodeInstUtil.mo
     ${CMAKE_CURRENT_SOURCE_DIR}/FrontEnd/SCodeUtil.mo
-    ${CMAKE_CURRENT_SOURCE_DIR}/FrontEnd/Static.mo
-    #${CMAKE_CURRENT_SOURCE_DIR}/FrontEnd/SCodeSimplify.mo
-    ${CMAKE_CURRENT_SOURCE_DIR}/FrontEnd/StateMachineFlatten.mo
     ${CMAKE_CURRENT_SOURCE_DIR}/FrontEnd/Types.mo
     ${CMAKE_CURRENT_SOURCE_DIR}/FrontEnd/TypesDump.mo
-    ${CMAKE_CURRENT_SOURCE_DIR}/FrontEnd/UnitAbsyn.mo
     ${CMAKE_CURRENT_SOURCE_DIR}/FrontEnd/UnitParserExt.mo
     ${CMAKE_CURRENT_SOURCE_DIR}/FrontEnd/Values.mo
     ${CMAKE_CURRENT_SOURCE_DIR}/FrontEnd/ValuesDump.mo
@@ -74,17 +49,6 @@ set(OMC_MM_ALWAYS_SOURCES
   # Only files needed for compiling MetaModelica
   # "FFrontEnd";
     ${CMAKE_CURRENT_SOURCE_DIR}/FFrontEnd/FBuiltin.mo
-    ${CMAKE_CURRENT_SOURCE_DIR}/FFrontEnd/FCore.mo
-    ${CMAKE_CURRENT_SOURCE_DIR}/FFrontEnd/FExpand.mo
-    ${CMAKE_CURRENT_SOURCE_DIR}/FFrontEnd/FGraph.mo
-    ${CMAKE_CURRENT_SOURCE_DIR}/FFrontEnd/FGraphBuild.mo
-    ${CMAKE_CURRENT_SOURCE_DIR}/FFrontEnd/FGraphBuildEnv.mo
-    ${CMAKE_CURRENT_SOURCE_DIR}/FFrontEnd/FLookup.mo
-    ${CMAKE_CURRENT_SOURCE_DIR}/FFrontEnd/FMod.mo
-    ${CMAKE_CURRENT_SOURCE_DIR}/FFrontEnd/FNode.mo
-    ${CMAKE_CURRENT_SOURCE_DIR}/FFrontEnd/FResolve.mo
-    ${CMAKE_CURRENT_SOURCE_DIR}/FFrontEnd/FTraverse.mo
-    ${CMAKE_CURRENT_SOURCE_DIR}/FFrontEnd/FVisit.mo
 
    # NF files required for bootstrapping are put in the FrontEnd folder
    # NF files not required for bootstrapping are put together with the backend files
@@ -110,26 +74,21 @@ set(OMC_MM_ALWAYS_SOURCES
     ${CMAKE_CURRENT_SOURCE_DIR}/Script/Interactive.mo
     ${CMAKE_CURRENT_SOURCE_DIR}/Script/InteractiveTypes.mo
     ${CMAKE_CURRENT_SOURCE_DIR}/Script/ProgramUtil.mo
-    ${CMAKE_CURRENT_SOURCE_DIR}/Script/StaticScript.mo
     ${CMAKE_CURRENT_SOURCE_DIR}/Script/SymbolTable.mo
     ${CMAKE_CURRENT_SOURCE_DIR}/Script/InteractiveUtil.mo
 
 # Only files needed for compiling MetaModelica
 # "Template";
-    ${OMC_GENERATED_MO_DIR}/Template/AbsynDumpTpl.mo
     ${OMC_GENERATED_MO_DIR}/Template/CodegenCFunctions.mo
     ${CMAKE_CURRENT_SOURCE_DIR}/Template/CodegenWasmJit.mo
     ${OMC_GENERATED_MO_DIR}/Template/CodegenUtil.mo
     ${OMC_GENERATED_MO_DIR}/Template/DAEDumpTpl.mo
-    ${OMC_GENERATED_MO_DIR}/Template/ExpressionDumpTpl.mo
-    ${OMC_GENERATED_MO_DIR}/Template/GenerateAPIFunctionsTpl.mo
     ${OMC_GENERATED_MO_DIR}/Template/SCodeDumpTpl.mo
     ${CMAKE_CURRENT_SOURCE_DIR}/Template/TplAbsyn.mo
     ${OMC_GENERATED_MO_DIR}/susan_codegen/TplCodegen.mo
     ${CMAKE_CURRENT_SOURCE_DIR}/Template/TplMain.mo
     ${CMAKE_CURRENT_SOURCE_DIR}/Template/Tpl.mo
     ${CMAKE_CURRENT_SOURCE_DIR}/Template/TplParser.mo
-    ${OMC_GENERATED_MO_DIR}/Template/Unparsing.mo
 
   # Only files needed for compiling MetaModelica
   # "Global";
@@ -156,27 +115,21 @@ set(OMC_MM_ALWAYS_SOURCES
     #${CMAKE_CURRENT_SOURCE_DIR}/Util/Database.mo
     ${CMAKE_CURRENT_SOURCE_DIR}/Util/Debug.mo
     ${CMAKE_CURRENT_SOURCE_DIR}/Util/DoubleEnded.mo
-    ${CMAKE_CURRENT_SOURCE_DIR}/Util/DynLoad.mo
     ${CMAKE_CURRENT_SOURCE_DIR}/Util/ErrorExt.mo
     ${CMAKE_CURRENT_SOURCE_DIR}/Util/Error.mo
     ${CMAKE_CURRENT_SOURCE_DIR}/Util/ErrorTypes.mo
     ${CMAKE_CURRENT_SOURCE_DIR}/Util/ExecStat.mo
     ${CMAKE_CURRENT_SOURCE_DIR}/Util/Flags.mo
     ${CMAKE_CURRENT_SOURCE_DIR}/Util/FlagsUtil.mo
-    ${CMAKE_CURRENT_SOURCE_DIR}/Util/GCExt.mo
     ${CMAKE_CURRENT_SOURCE_DIR}/Util/Graph.mo
   # Remember: Only files needed for compiling MetaModelica
     ${CMAKE_CURRENT_SOURCE_DIR}/Util/HashSet.mo
-    ${CMAKE_CURRENT_SOURCE_DIR}/Util/HashSetExp.mo
-    ${CMAKE_CURRENT_SOURCE_DIR}/Util/HashSetString.mo
     ${CMAKE_CURRENT_SOURCE_DIR}/Util/HashTable2.mo
     ${CMAKE_CURRENT_SOURCE_DIR}/Util/HashTable3.mo
-    ${CMAKE_CURRENT_SOURCE_DIR}/Util/HashTable5.mo
     ${CMAKE_CURRENT_SOURCE_DIR}/Util/HashTableCG.mo
     ${CMAKE_CURRENT_SOURCE_DIR}/Util/HashTableCrefSimVar.mo
     ${CMAKE_CURRENT_SOURCE_DIR}/Util/HashTableCrILst.mo
     ${CMAKE_CURRENT_SOURCE_DIR}/Util/HashTableCrIListArray.mo
-    ${CMAKE_CURRENT_SOURCE_DIR}/Util/HashTableCrToExpOption.mo
     ${CMAKE_CURRENT_SOURCE_DIR}/Util/HashTable.mo
     ${CMAKE_CURRENT_SOURCE_DIR}/Util/HashTableExpToIndex.mo
     ${CMAKE_CURRENT_SOURCE_DIR}/Util/HashTableStringToPath.mo
@@ -185,6 +138,7 @@ set(OMC_MM_ALWAYS_SOURCES
     ${CMAKE_CURRENT_SOURCE_DIR}/Util/IOStream.mo
     ${CMAKE_CURRENT_SOURCE_DIR}/Util/Lapack.mo
     ${CMAKE_CURRENT_SOURCE_DIR}/Util/List.mo
+    ${CMAKE_CURRENT_SOURCE_DIR}/Util/Memory.mo
     ${CMAKE_CURRENT_SOURCE_DIR}/Util/Mutable.mo
     ${CMAKE_CURRENT_SOURCE_DIR}/Util/MutableWeak.mo
     ${CMAKE_CURRENT_SOURCE_DIR}/Util/PointerWeak.mo
@@ -209,6 +163,7 @@ set(OMC_MM_BACKEND_SOURCES
     ${CMAKE_CURRENT_SOURCE_DIR}/BackEnd/BackendDAECreate.mo
     ${CMAKE_CURRENT_SOURCE_DIR}/BackEnd/BackendDAEEXT.mo
     ${CMAKE_CURRENT_SOURCE_DIR}/BackEnd/BackendDAEOptimize.mo
+    ${CMAKE_CURRENT_SOURCE_DIR}/BackEnd/BackendDAEPipeline.mo
     ${CMAKE_CURRENT_SOURCE_DIR}/BackEnd/BackendDAETransform.mo
     ${CMAKE_CURRENT_SOURCE_DIR}/BackEnd/BackendDAEUtil.mo
     ${CMAKE_CURRENT_SOURCE_DIR}/BackEnd/BackendDump.mo
@@ -218,7 +173,6 @@ set(OMC_MM_BACKEND_SOURCES
     ${CMAKE_CURRENT_SOURCE_DIR}/BackEnd/BackendVariable.mo
     ${CMAKE_CURRENT_SOURCE_DIR}/BackEnd/BackendVarTransform.mo
     ${CMAKE_CURRENT_SOURCE_DIR}/BackEnd/BinaryTree.mo
-    ${CMAKE_CURRENT_SOURCE_DIR}/BackEnd/BinaryTreeInt.mo
     ${CMAKE_CURRENT_SOURCE_DIR}/BackEnd/Causalize.mo
     ${CMAKE_CURRENT_SOURCE_DIR}/BackEnd/Coloring.mo
     ${CMAKE_CURRENT_SOURCE_DIR}/BackEnd/CommonSubExpression.mo
@@ -249,38 +203,15 @@ set(OMC_MM_BACKEND_SOURCES
     ${CMAKE_CURRENT_SOURCE_DIR}/BackEnd/ResolveLoops.mo
     ${CMAKE_CURRENT_SOURCE_DIR}/BackEnd/Sorting.mo
     ${CMAKE_CURRENT_SOURCE_DIR}/BackEnd/SymbolicJacobian.mo
+    ${CMAKE_CURRENT_SOURCE_DIR}/BackEnd/SymbolicJacobianUtil.mo
     ${CMAKE_CURRENT_SOURCE_DIR}/BackEnd/SynchronousFeatures.mo
     ${CMAKE_CURRENT_SOURCE_DIR}/BackEnd/Tearing.mo
     ${CMAKE_CURRENT_SOURCE_DIR}/BackEnd/Uncertainties.mo
     ${CMAKE_CURRENT_SOURCE_DIR}/BackEnd/Vectorization.mo
     ${CMAKE_CURRENT_SOURCE_DIR}/BackEnd/VisualXML.mo
-    ${CMAKE_CURRENT_SOURCE_DIR}/BackEnd/XMLDump.mo
     ${CMAKE_CURRENT_SOURCE_DIR}/BackEnd/ZeroCrossings.mo
 
-    ${CMAKE_CURRENT_SOURCE_DIR}/FFrontEnd/FGraphDump.mo
-    ${CMAKE_CURRENT_SOURCE_DIR}/FFrontEnd/FInst.mo
-
     ${CMAKE_CURRENT_SOURCE_DIR}/FrontEnd/CheckModel.mo
-    ${CMAKE_CURRENT_SOURCE_DIR}/FrontEnd/DumpGraphviz.mo
-    ${CMAKE_CURRENT_SOURCE_DIR}/FrontEnd/InstStateMachineUtil.mo
-    ${CMAKE_CURRENT_SOURCE_DIR}/FrontEnd/NFEnvExtends.mo
-    ${CMAKE_CURRENT_SOURCE_DIR}/FrontEnd/NFInstDump.mo
-    ${CMAKE_CURRENT_SOURCE_DIR}/FrontEnd/NFInstPrefix.mo
-    ${CMAKE_CURRENT_SOURCE_DIR}/FrontEnd/NFInstTypes.mo
-    ${CMAKE_CURRENT_SOURCE_DIR}/FrontEnd/NFSCodeDependency.mo
-    ${CMAKE_CURRENT_SOURCE_DIR}/FrontEnd/NFSCodeEnv.mo
-    ${CMAKE_CURRENT_SOURCE_DIR}/FrontEnd/NFSCodeFlattenImports.mo
-    ${CMAKE_CURRENT_SOURCE_DIR}/FrontEnd/NFSCodeFlatten.mo
-    ${CMAKE_CURRENT_SOURCE_DIR}/FrontEnd/NFSCodeFlattenRedeclare.mo
-    ${CMAKE_CURRENT_SOURCE_DIR}/FrontEnd/NFSCodeLookup.mo
-    ${CMAKE_CURRENT_SOURCE_DIR}/FrontEnd/NFSCodeCheck.mo
-    ${CMAKE_CURRENT_SOURCE_DIR}/FrontEnd/UnitAbsynBuilder.mo
-
-    # "MidCode";
-    ${CMAKE_CURRENT_SOURCE_DIR}/MidCode/MidCode.mo
-    ${CMAKE_CURRENT_SOURCE_DIR}/MidCode/DAEToMid.mo
-    ${CMAKE_CURRENT_SOURCE_DIR}/MidCode/MidToMid.mo
-    ${CMAKE_CURRENT_SOURCE_DIR}/MidCode/HashTableMidVar.mo
 
     # "NBackend Classes";
     ${CMAKE_CURRENT_SOURCE_DIR}/NBackEnd/Classes/NBackendDAE.mo
@@ -379,6 +310,7 @@ set(OMC_MM_BACKEND_SOURCES
     ${CMAKE_CURRENT_SOURCE_DIR}/NFFrontEnd/NFOperator.mo
     ${CMAKE_CURRENT_SOURCE_DIR}/NFFrontEnd/NFOperatorOverloading.mo
     ${CMAKE_CURRENT_SOURCE_DIR}/NFFrontEnd/NFPackage.mo
+    ${CMAKE_CURRENT_SOURCE_DIR}/NFFrontEnd/NFPDEModelica.mo
     ${CMAKE_CURRENT_SOURCE_DIR}/NFFrontEnd/NFPrefixes.mo
     ${CMAKE_CURRENT_SOURCE_DIR}/NFFrontEnd/NFRangeIterator.mo
     ${CMAKE_CURRENT_SOURCE_DIR}/NFFrontEnd/NFRecord.mo
@@ -412,13 +344,10 @@ set(OMC_MM_BACKEND_SOURCES
     ${CMAKE_CURRENT_SOURCE_DIR}/NSimCode/NSimStrongComponent.mo
     ${CMAKE_CURRENT_SOURCE_DIR}/NSimCode/NSimVar.mo
 
-    ${CMAKE_CURRENT_SOURCE_DIR}/Lexers/LexerJSON.mo
     ${CMAKE_CURRENT_SOURCE_DIR}/Parsers/JSON.mo
 
     ${CMAKE_CURRENT_SOURCE_DIR}/Script/CevalScriptOMSimulator.mo
     ${CMAKE_CURRENT_SOURCE_DIR}/Script/ProbeTree.mo
-    ${CMAKE_CURRENT_SOURCE_DIR}/Script/Refactor.mo
-    ${CMAKE_CURRENT_SOURCE_DIR}/Script/RewriteRules.mo
     ${CMAKE_CURRENT_SOURCE_DIR}/Script/Figaro.mo
     ${CMAKE_CURRENT_SOURCE_DIR}/Script/BlockCallRewrite.mo
     ${CMAKE_CURRENT_SOURCE_DIR}/Script/Binding.mo
@@ -430,15 +359,15 @@ set(OMC_MM_BACKEND_SOURCES
     ${CMAKE_CURRENT_SOURCE_DIR}/Script/Conversion.mo
     ${CMAKE_CURRENT_SOURCE_DIR}/Script/Obfuscate.mo
     ${CMAKE_CURRENT_SOURCE_DIR}/Script/TotalModelDebug.mo
+    ${CMAKE_CURRENT_SOURCE_DIR}/Script/TotalModelResources.mo
     ${CMAKE_CURRENT_SOURCE_DIR}/Script/ReverseLookup.mo
 
     ${CMAKE_CURRENT_SOURCE_DIR}/SimCode/HpcOmCodegenUtil.mo
     ${CMAKE_CURRENT_SOURCE_DIR}/SimCode/HpcOmSimCodeMain.mo
     ${CMAKE_CURRENT_SOURCE_DIR}/SimCode/ParamDeps.mo
     ${CMAKE_CURRENT_SOURCE_DIR}/SimCode/SerializeFmuInit.mo
-    ${CMAKE_CURRENT_SOURCE_DIR}/SimCode/SerializeInitXML.mo
+    ${CMAKE_CURRENT_SOURCE_DIR}/SimCode/SerializeInitBin.mo
     ${CMAKE_CURRENT_SOURCE_DIR}/SimCode/SerializeModelInfo.mo
-    ${CMAKE_CURRENT_SOURCE_DIR}/SimCode/SerializeSparsityPattern.mo
     ${CMAKE_CURRENT_SOURCE_DIR}/SimCode/SerializeTaskSystemInfo.mo
     ${CMAKE_CURRENT_SOURCE_DIR}/SimCode/SimCode.mo
     ${CMAKE_CURRENT_SOURCE_DIR}/SimCode/SimCodeMain.mo
@@ -447,7 +376,6 @@ set(OMC_MM_BACKEND_SOURCES
     ${CMAKE_CURRENT_SOURCE_DIR}/SimCode/SimCodeUtilShared.mo
     ${CMAKE_CURRENT_SOURCE_DIR}/SimCode/ReduceDAE.mo
 
-    ${OMC_GENERATED_MO_DIR}/Template/AbsynJLDumpTpl.mo
     ${OMC_GENERATED_MO_DIR}/Template/CodegenC.mo
     ${OMC_GENERATED_MO_DIR}/Template/CodegenEmbeddedC.mo
     ${OMC_GENERATED_MO_DIR}/Template/CodegenESP32.mo
@@ -456,29 +384,22 @@ set(OMC_MM_BACKEND_SOURCES
     ${OMC_GENERATED_MO_DIR}/Template/CodegenCppHpcom.mo
     ${OMC_GENERATED_MO_DIR}/Template/CodegenCppInit.mo
     ${OMC_GENERATED_MO_DIR}/Template/CodegenFMU.mo
-    ${OMC_GENERATED_MO_DIR}/Template/CodegenFMU1.mo
     ${OMC_GENERATED_MO_DIR}/Template/CodegenFMU2.mo
     ${OMC_GENERATED_MO_DIR}/Template/CodegenFMU3.mo
     ${OMC_GENERATED_MO_DIR}/Template/CodegenFMUCommon.mo
     ${OMC_GENERATED_MO_DIR}/Template/CodegenFMUModelDescription.mo
     ${OMC_GENERATED_MO_DIR}/Template/CodegenFMUCpp.mo
     ${OMC_GENERATED_MO_DIR}/Template/CodegenFMUCppHpcom.mo
-    ${OMC_GENERATED_MO_DIR}/Template/CodegenMidToC.mo
     ${OMC_GENERATED_MO_DIR}/Template/CodegenUtilSimulation.mo
     ${CMAKE_CURRENT_SOURCE_DIR}/Template/CodegenWasmJitFunctions.mo
-    ${OMC_GENERATED_MO_DIR}/Template/CodegenXML.mo
     ${OMC_GENERATED_MO_DIR}/Template/GraphvizDump.mo
     ${OMC_GENERATED_MO_DIR}/Template/GraphMLDumpTpl.mo
-    ${OMC_GENERATED_MO_DIR}/Template/NFInstDumpTpl.mo
     ${OMC_GENERATED_MO_DIR}/Template/SimCodeDump.mo
-    ${OMC_GENERATED_MO_DIR}/Template/VisualXMLTpl.mo
 
     ${CMAKE_CURRENT_SOURCE_DIR}/Util/Autoconf.mo
-    ${CMAKE_CURRENT_SOURCE_DIR}/Util/AvlTree.mo
     ${CMAKE_CURRENT_SOURCE_DIR}/Util/AvlTreeString.mo
     ${CMAKE_CURRENT_SOURCE_DIR}/Util/AvlSetInt.mo
 
-    # ${CMAKE_CURRENT_SOURCE_DIR}/Util/BasePVector.mo
     ${CMAKE_CURRENT_SOURCE_DIR}/Util/ContainerImage.mo
     ${CMAKE_CURRENT_SOURCE_DIR}/Util/DisjointSets.mo
     ${CMAKE_CURRENT_SOURCE_DIR}/Util/ExpandableArray.mo
@@ -492,7 +413,6 @@ set(OMC_MM_BACKEND_SOURCES
     ${CMAKE_CURRENT_SOURCE_DIR}/Util/HashTableCrToExpSourceTpl.mo
     ${CMAKE_CURRENT_SOURCE_DIR}/Util/HashTableCrToCrEqLst.mo
     ${CMAKE_CURRENT_SOURCE_DIR}/Util/HashTableSimCodeEqCache.mo
-    ${CMAKE_CURRENT_SOURCE_DIR}/Util/HashTableSM1.mo
     ${CMAKE_CURRENT_SOURCE_DIR}/Util/ModelicaDiff.mo
     ${CMAKE_CURRENT_SOURCE_DIR}/Util/OMGraphics.mo
     ${CMAKE_CURRENT_SOURCE_DIR}/Util/OMSimulatorExt.mo
@@ -509,6 +429,7 @@ set(OMC_MM_BACKEND_SOURCES
     ${CMAKE_CURRENT_SOURCE_DIR}/Util/SBSet.mo
     ${CMAKE_CURRENT_SOURCE_DIR}/Util/SimulationResults.mo
     ${CMAKE_CURRENT_SOURCE_DIR}/Util/TaskGraphResults.mo
+    ${CMAKE_CURRENT_SOURCE_DIR}/Util/TotalModelResourcesExt.mo
     ${CMAKE_CURRENT_SOURCE_DIR}/Util/UnitConversion.mo
     ${CMAKE_CURRENT_SOURCE_DIR}/Util/UnorderedMap.mo
     ${CMAKE_CURRENT_SOURCE_DIR}/Util/UnorderedSet.mo

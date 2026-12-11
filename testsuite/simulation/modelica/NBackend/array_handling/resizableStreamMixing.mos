@@ -102,12 +102,12 @@ val(l3.sink.hIn, 3, "resizableStreamMixing_7.mat");
 // Result:
 // true
 // ""
-// {"resizableStreamMixing", "resizableStreamMixing_init.xml"}
+// {"resizableStreamMixing", "resizableStreamMixing_init.bin"}
 // ""
 // 0
 // true
 // ""
-// {"resizableStreamMixing_ref", "resizableStreamMixing_ref_init.xml"}
+// {"resizableStreamMixing_ref", "resizableStreamMixing_ref_init.bin"}
 // ""
 // 0
 // true

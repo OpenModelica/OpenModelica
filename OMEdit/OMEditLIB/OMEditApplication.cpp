@@ -44,15 +44,14 @@
 #include "Util/Helper.h"
 #include "MainWindow.h"
 #include "Modeling/LibraryTreeWidget.h"
-//! @todo Remove this once new frontend is used as default and old frontend is removed.
 #include "Options/OptionsDialog.h"
-#include "Simulation/TranslationFlagsWidget.h"
 #include "PlotTranslator.h"
 
 #include <locale.h>
 #include <QDir>
 #include <QFile>
 #include <QFileInfo>
+#include <QDialogButtonBox>
 #include <QMessageBox>
 #include <QTextCodec>
 #include <QTimer>
@@ -63,8 +62,6 @@
 #if QT_VERSION >= QT_VERSION_CHECK(6, 5, 0)
 #include <QStyleHints>
 #endif // #if QT_VERSION >= QT_VERSION_CHECK(6, 5, 0)
-
-#include "../../OMCompiler/Compiler/runtime/settingsimpl.h"
 
 #define QT_LIBRRY_INFO_PATH_OR_LOCATION QLibraryInfo::path
 #define QT_LIBRRY_INFO_QMLIP QLibraryInfo::QmlImportsPath
@@ -377,6 +374,7 @@ OMEditApplication::OMEditApplication(int &argc, char **argv, threadData_t* threa
   }
 #endif
   Helper::initHelperVariables();
+  installEventFilter(this);
   /* Force C-style doubles */
   setlocale(LC_NUMERIC, "C");
   // if user has requested to open the file by passing it in argument then,
@@ -513,27 +511,6 @@ OMEditApplication::OMEditApplication(int &argc, char **argv, threadData_t* threa
 #else
     WasmSplash::finish();
 #endif
-    //! @todo Remove this once new frontend is used as default and old frontend is removed.
-    //! Fixes issue #7456
-    if (OptionsDialog::instance()->getSimulationPage()->getTranslationFlagsWidget()->getOldInstantiationCheckBox()->isChecked()) {
-      QMessageBox *pMessageBox = new QMessageBox;
-      pMessageBox->setWindowTitle(QString("%1 - %2").arg(Helper::applicationName, Helper::question));
-      pMessageBox->setIcon(QMessageBox::Question);
-      pMessageBox->setAttribute(Qt::WA_DeleteOnClose);
-      pMessageBox->setText(tr("You have enabled the old frontend for code generation. It is deprecated and will be removed after OpenModelica 1.28.0 is released. Do you want to switch to the new frontend?"));
-      pMessageBox->addButton(tr("Switch to new frontend"), QMessageBox::AcceptRole);
-      pMessageBox->addButton(tr("Keep using old frontend"), QMessageBox::RejectRole);
-      int answer = pMessageBox->exec();
-      switch (answer) {
-        case QMessageBox::AcceptRole:
-          OptionsDialog::instance()->getSimulationPage()->getTranslationFlagsWidget()->getOldInstantiationCheckBox()->setChecked(false);
-          OptionsDialog::instance()->saveSimulationSettings();
-          break;
-        case QMessageBox::RejectRole:
-        default:
-          break;
-      }
-    }
   }
   }; // initMainWindow
 #if defined(__EMSCRIPTEN__)
@@ -579,4 +556,64 @@ bool OMEditApplication::event(QEvent *pEvent)
       break;
   }
   return QApplication::event(pEvent);
+}
+
+/*!
+ * \brief OMEditApplication::eventFilter
+ * Replaces the platform specific texts and icons of the standard buttons of QDialogButtonBox with the texts of Helper,
+ * so that the buttons look the same on all platforms. QMessageBox uses QDialogButtonBox for its buttons.
+ * A text set by the code is kept.
+ * \param pObject
+ * \param pEvent
+ * \return
+ */
+bool OMEditApplication::eventFilter(QObject *pObject, QEvent *pEvent)
+{
+  if (pEvent->type() == QEvent::Show) {
+    if (QDialogButtonBox *pDialogButtonBox = qobject_cast<QDialogButtonBox*>(pObject)) {
+      static QHash<int, QString> platformTexts;
+      const QList<QAbstractButton*> buttons = pDialogButtonBox->buttons();
+      for (QAbstractButton *pButton : buttons) {
+        const QDialogButtonBox::StandardButton standardButton = pDialogButtonBox->standardButton(pButton);
+        QString text;
+        switch (standardButton) {
+          case QDialogButtonBox::Ok:
+            text = Helper::ok;
+            break;
+          case QDialogButtonBox::Cancel:
+            text = Helper::cancel;
+            break;
+          case QDialogButtonBox::Yes:
+            text = Helper::yes;
+            break;
+          case QDialogButtonBox::No:
+            text = Helper::no;
+            break;
+          case QDialogButtonBox::Close:
+            text = Helper::close;
+            break;
+          case QDialogButtonBox::Save:
+            text = Helper::save;
+            break;
+          case QDialogButtonBox::Apply:
+            text = Helper::apply;
+            break;
+          case QDialogButtonBox::Reset:
+            text = Helper::reset;
+            break;
+          default:
+            continue;
+        }
+        if (!platformTexts.contains(standardButton)) {
+          QDialogButtonBox dialogButtonBox(standardButton);
+          platformTexts.insert(standardButton, dialogButtonBox.button(standardButton)->text());
+        }
+        if (pButton->text() == platformTexts.value(standardButton)) {
+          pButton->setText(text);
+          pButton->setIcon(QIcon());
+        }
+      }
+    }
+  }
+  return QApplication::eventFilter(pObject, pEvent);
 }

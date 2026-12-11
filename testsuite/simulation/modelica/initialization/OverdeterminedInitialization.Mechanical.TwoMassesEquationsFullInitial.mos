@@ -1,7 +1,6 @@
 // name: OverdeterminedInitialization.Mechanical.TwoMassesEquationsFullInitial
 // keywords: initialization, over-determined
 // status: correct
-// cflags: -d=newInst
 
 loadModel(Modelica, {"4.0.0"}); getErrorString();
 loadFile("OverdeterminedInitialization.mo"); getErrorString();
@@ -16,7 +15,7 @@ buildModel(OverdeterminedInitialization.Mechanical.TwoMassesEquationsFullInitial
 // ""
 // true
 // ""
-// {"OverdeterminedInitialization.Mechanical.TwoMassesEquationsFullInitial", "OverdeterminedInitialization.Mechanical.TwoMassesEquationsFullInitial_init.xml"}
+// {"OverdeterminedInitialization.Mechanical.TwoMassesEquationsFullInitial", "OverdeterminedInitialization.Mechanical.TwoMassesEquationsFullInitial_init.bin"}
 // "Warning: The initial conditions are over specified. The following 2 initial equations are redundant, so they are removed from the initialization system:
 //          x1 = 0.0
 //          v1 = 0.0.

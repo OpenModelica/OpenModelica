@@ -68,9 +68,8 @@ public
   );
 
   record CREF
-    InstNode node "The node this cref names. The Rust port stores a weak
-      handle here instead -- see NFComponentRef.rust.mo -- because the class
-      tree owns the node and its class holds the equation the cref sits in.";
+    NFInstNode.NodeHandle node "Weakly: the class tree owns the node, and its
+      class holds the equation the cref sits in.";
     list<Subscript> subscripts;
     Type ty "The type of the node, without taking subscripts into account.";
     Origin origin;
@@ -85,7 +84,7 @@ public
     input Type ty;
     input list<Subscript> subs = {};
     input Origin origin = Origin.CREF;
-    output ComponentRef cref = CREF(node, subs, ty, origin, EMPTY());
+    output ComponentRef cref = CREF(InstNode.handle(node), subs, ty, origin, EMPTY());
   end fromNode;
 
   function fromOwnedNode
@@ -94,14 +93,16 @@ public
      read back whatever was published for the node it was copied from."
     input InstNode node;
     input Type ty;
-    output ComponentRef cref = CREF(node, {}, ty, Origin.CREF, EMPTY());
+    output ComponentRef cref = CREF(NFInstNode.NodeHandle.VALUE(node), {}, ty, Origin.CREF, EMPTY());
   end fromOwnedNode;
 
   function storeNode
-    "What CREF stores for a node. Identity here; see NFComponentRef.rust.mo."
+    "`handle` publishes only into a cell nobody has published into yet, so an
+     update of the same node has to replace the snapshot instead."
     input InstNode node;
     input Boolean update = false "The same node again, not a different one.";
-    output InstNode stored = node;
+    output NFInstNode.NodeHandle stored =
+      if update then InstNode.republish(node) else InstNode.handle(node);
   end storeNode;
 
   function prefixCref
@@ -109,7 +110,7 @@ public
     input Type ty;
     input list<Subscript> subs;
     input ComponentRef restCref;
-    output ComponentRef cref = CREF(node, subs, ty, Origin.CREF, restCref);
+    output ComponentRef cref = CREF(InstNode.handle(node), subs, ty, Origin.CREF, restCref);
   end prefixCref;
 
   function prefixScope
@@ -117,7 +118,7 @@ public
     input Type ty;
     input list<Subscript> subs;
     input ComponentRef restCref;
-    output ComponentRef cref = CREF(node, subs, ty, Origin.SCOPE, restCref);
+    output ComponentRef cref = CREF(InstNode.handle(node), subs, ty, Origin.SCOPE, restCref);
   end prefixScope;
 
   function fromAbsyn
@@ -130,7 +131,7 @@ public
     list<Subscript> sl;
   algorithm
     sl := list(Subscript.RAW_SUBSCRIPT(s) for s in subs);
-    cref := CREF(node, sl, Type.UNKNOWN(), if isIterator then Origin.ITERATOR else Origin.CREF, restCref);
+    cref := CREF(InstNode.handle(node), sl, Type.UNKNOWN(), if isIterator then Origin.ITERATOR else Origin.CREF, restCref);
   end fromAbsyn;
 
   function fromAbsynCref
@@ -157,13 +158,13 @@ public
   function fromBuiltin
     input InstNode node;
     input Type ty;
-    output ComponentRef cref = CREF(node, {}, ty, Origin.SCOPE, EMPTY());
+    output ComponentRef cref = CREF(InstNode.handle(node), {}, ty, Origin.SCOPE, EMPTY());
   end fromBuiltin;
 
   function makeIterator
     input InstNode node;
     input Type ty = InstNode.getType(node);
-    output ComponentRef cref = CREF(node, {}, ty, Origin.ITERATOR, EMPTY());
+    output ComponentRef cref = CREF(InstNode.handle(node), {}, ty, Origin.ITERATOR, EMPTY());
   end makeIterator;
 
   function isWild
@@ -361,17 +362,24 @@ public
   function node
     input ComponentRef cref;
     output InstNode node;
+  protected
+    NFInstNode.NodeHandle hnd;
   algorithm
-    CREF(node = node) := cref;
+    CREF(node = hnd) := cref;
+    node := InstNode.fromHandle(hnd);
   end node;
 
   function nodeName
-    "The name of the node this cref names, without necessarily resolving the
-     node. Identical to `InstNode.name(node(cref))` here; in the Rust port the
-     name is cached in the handle, which is what keeps `isEqual` and
-     `hashContinue` off the weak-read path."
+    "The name off the handle: no weak upgrade, no record clone. `isEqual` and
+     `hashContinue` want only this, and between them they were a quarter of
+     every weak read in the compiler."
     input ComponentRef cref;
-    output String name = InstNode.name(node(cref));
+    output String name;
+  protected
+    NFInstNode.NodeHandle hnd;
+  algorithm
+    CREF(node = hnd) := cref;
+    name := InstNode.handleName(hnd);
   end nodeName;
 
   function nodes
@@ -755,7 +763,7 @@ public
     cref := match cref
       case CREF()
         algorithm
-          cref.node := InstNode.rename(name, node(cref));
+          cref.node := InstNode.handle(InstNode.rename(name, node(cref)));
         then
           cref;
 
@@ -813,7 +821,7 @@ public
         list<Subscript> cref_subs;
 
       case CREF(subscripts = cref_subs)
-        guard applyToScope or cref.origin == Origin.CREF
+        guard applyToScope or cref.origin == Origin.CREF or cref.origin == Origin.ITERATOR
         algorithm
           if not reverse then
             (subscripts, rest_cref) := mergeSubscripts2(subscripts, cref.restCref, applyToScope, backend, reverse);
@@ -1253,13 +1261,14 @@ public
      appending them at the end to preserve subscript order.
      E.g. a[i] for Real[10,2] becomes a[i,:]."
     input output ComponentRef cref;
+    input Boolean includeScope = true;
   algorithm
     () := match cref
       local
         list<Dimension> dims;
         Integer dim_count, sub_count;
 
-      case CREF()
+      case CREF() guard includeScope or cref.origin == Origin.CREF
         algorithm
           dims := Type.arrayDims(cref.ty);
           dim_count := listLength(dims);
@@ -1269,7 +1278,7 @@ public
             cref.subscripts := listAppend(cref.subscripts, List.fill(Subscript.WHOLE(), dim_count - sub_count));
           end if;
 
-          cref.restCref := fillSubscripts(cref.restCref);
+          cref.restCref := fillSubscripts(cref.restCref, includeScope);
         then
           ();
 
@@ -1857,7 +1866,7 @@ public
     output ComponentRef cref = ComponentRef.EMPTY();
   algorithm
     for n in nodes loop
-      cref := CREF(n, {}, InstNode.getType(n), Origin.SCOPE, cref);
+      cref := CREF(InstNode.handle(n), {}, InstNode.getType(n), Origin.SCOPE, cref);
     end for;
   end fromNodeList;
 
@@ -2621,7 +2630,7 @@ public
           node := func(node(cref));
           rest := mapNodes(cref.restCref, func);
         then
-          CREF(node, cref.subscripts, cref.ty, cref.origin, rest);
+          CREF(InstNode.handle(node), cref.subscripts, cref.ty, cref.origin, rest);
 
       else cref;
     end match;

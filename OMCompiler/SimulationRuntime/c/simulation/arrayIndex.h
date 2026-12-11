@@ -80,6 +80,7 @@ extern "C"
 
   void calculateAllScalarLength(MODEL_DATA *modelData);
 
+  char *omc_array_element_name(const char *name, int ndims, const modelica_integer *dims, size_t k);
   void computeVarIndices(SIMULATION_INFO *simulationInfo,
                          MODEL_DATA *modelData);
 
@@ -124,6 +125,17 @@ extern "C"
                                     enum var_type type,
                                     enum var_kind kind,
                                     size_t scalar_idx);
+
+#if !defined(OMC_NUM_NONLINEAR_SYSTEMS) || OMC_NUM_NONLINEAR_SYSTEMS>0 || defined(OMC_FMI_DAE_MODE)
+  void initializeStaticNLSData(DATA* data, threadData_t *threadData, NONLINEAR_SYSTEM_DATA* sysData,
+                               modelica_boolean initSparsePattern, modelica_boolean initNonlinearPattern);
+  void freeStaticNLSData(DATA* data, threadData_t *threadData, NONLINEAR_SYSTEM_DATA* sysData);
+  void nonlinearSystemsFromInitFile(DATA *data, threadData_t *threadData);
+#endif
+#if !defined(OMC_NUM_LINEAR_SYSTEMS) || OMC_NUM_LINEAR_SYSTEMS>0
+  void initializeStaticLSData(DATA* data, threadData_t* threadData, LINEAR_SYSTEM_DATA* linearSystemData);
+  void linearSystemsFromInitFile(DATA *data, threadData_t *threadData);
+#endif
 
 #ifdef __cplusplus
 }

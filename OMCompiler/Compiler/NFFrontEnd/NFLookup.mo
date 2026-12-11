@@ -125,7 +125,7 @@ protected
   InstNode node;
 algorithm
   try
-    (foundCref, foundScope, state) := lookupCref(cref, scope, context);
+    (foundCref, foundScope, state) := lookupComponentCref(cref, scope, context);
     node := ComponentRef.node(foundCref);
     // Don't allow the node to be a name node, except in annotations where it's
     // needed to handle undeclared expandable connector variables.
@@ -268,6 +268,42 @@ algorithm
   (foundCref, foundScope, state) := lookupCref(cref, scope, context);
 end lookupFunctionCref;
 
+function lookupComponentCref
+  "In a script, a qualified name whose first part is not found is looked up in
+   OpenModelica.Scripting before a library with that name is loaded, so that
+   e.g. LinePattern.Dash needs no qualification."
+  input Absyn.ComponentRef cref;
+  input InstNode scope;
+  input InstContext.Type context;
+  output ComponentRef foundCref;
+  output InstNode foundScope;
+  output LookupState state;
+protected
+  Boolean qualified;
+algorithm
+  qualified := match cref
+    case Absyn.ComponentRef.CREF_QUAL() then true;
+    else false;
+  end match;
+
+  if qualified and InstContext.inScripting(context) then
+    try
+      (foundCref, foundScope, state) := lookupCref(cref, scope, context, loadLibraries = false);
+      return;
+    else
+    end try;
+
+    try
+      (foundCref, foundScope, state) := lookupCref(
+        Absyn.CREF_QUAL("OpenModelica", {}, Absyn.CREF_QUAL("Scripting", {}, cref)), scope, context);
+      return;
+    else
+    end try;
+  end if;
+
+  (foundCref, foundScope, state) := lookupCref(cref, scope, context);
+end lookupComponentCref;
+
 function lookupScriptingCref
   input Absyn.ComponentRef cref;
   input InstNode scope;
@@ -408,31 +444,30 @@ protected
   InstNode node;
   Boolean is_iterator;
 algorithm
-  (foundCref, foundScope, state) := matchcontinue cref
-    case Absyn.ComponentRef.CREF_IDENT()
-      algorithm
-        (node, foundScope) := lookupLocalSimpleCref(cref.name, scope);
-        state := LookupState.nodeState(node);
-      then
-        (ComponentRef.fromAbsyn(node, cref.subscripts), foundScope, state);
+  try
+    (foundCref, foundScope, state) := match cref
+      case Absyn.ComponentRef.CREF_IDENT()
+        algorithm
+          (node, foundScope) := lookupLocalSimpleCref(cref.name, scope);
+          state := LookupState.nodeState(node);
+        then
+          (ComponentRef.fromAbsyn(node, cref.subscripts), foundScope, state);
 
-    case Absyn.ComponentRef.CREF_QUAL()
-      algorithm
-        (node, foundScope, is_iterator) := lookupLocalSimpleCref(cref.name, scope);
-        state := LookupState.nodeState(node);
-        foundCref := ComponentRef.fromAbsyn(node, cref.subscripts, isIterator = is_iterator);
-        (foundCref, foundScope, state) :=
-          lookupCrefInNode(cref.componentRef, node, is_iterator, foundCref, foundScope, state, context);
-      then
-        (foundCref, foundScope, state);
-
-    else
-      algorithm
-        Error.addSourceMessage(Error.LOOKUP_VARIABLE_ERROR,
-          {Dump.printComponentRefStr(cref), InstNode.scopeName(scope)}, info);
-      then
-        fail();
-  end matchcontinue;
+      case Absyn.ComponentRef.CREF_QUAL()
+        algorithm
+          (node, foundScope, is_iterator) := lookupLocalSimpleCref(cref.name, scope);
+          state := LookupState.nodeState(node);
+          foundCref := ComponentRef.fromAbsyn(node, cref.subscripts, isIterator = is_iterator);
+          (foundCref, foundScope, state) :=
+            lookupCrefInNode(cref.componentRef, node, is_iterator, foundCref, foundScope, state, context);
+        then
+          (foundCref, foundScope, state);
+    end match;
+  else
+    Error.addSourceMessage(Error.LOOKUP_VARIABLE_ERROR,
+      {Dump.printComponentRefStr(cref), InstNode.scopeName(scope)}, info);
+    fail();
+  end try;
 end lookupLocalCref;
 
 function lookupInner
@@ -750,7 +785,7 @@ algorithm
   if not selfReference then
     node := Inst.instPackage(node, context);
 
-    // allow lookup in partial nodes if -d=nfAPI is on
+    // allow lookup in partial nodes in a relaxed context
     if InstNode.isPartial(node) and not (InstContext.inRelaxed(context) or InstContext.inRedeclared(context)) then
       state := LookupState.ERROR(LookupState.PARTIAL_CLASS());
       return;

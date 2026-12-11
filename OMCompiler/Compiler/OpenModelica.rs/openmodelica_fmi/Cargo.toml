@@ -1,4 +1,4 @@
-# Reading FMUs: the archive, `modelDescription.xml` of FMI 1.0, 2.0 and 3.0, and
+# Reading FMUs: the archive, `modelDescription.xml` of FMI 2.0 and 3.0, and
 # the fmi-ls-wasm layered standard. Import side only — nothing here executes an
 # FMU; `openmodelica_fmi_driver` does that. Pure Rust with no host dependency
 # beyond `std`, so the browser omc reads an FMU the same way the native one does.

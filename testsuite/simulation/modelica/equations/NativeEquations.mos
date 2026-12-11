@@ -1,0 +1,71 @@
+// name:     NativeEquations
+// keywords: cranelift relation division assert
+// status:   correct
+// teardown_command: rm -rf NativeEqModel NativeEqModel.exe NativeEqModel.c NativeEqModel_* NativeEqModel.makefile NativeEqModel.libs NativeEqModel.log NativeEqModel.o
+//
+// Equations compiled to native code give the results of the C code: a relation
+// with a state event, a time event, divisions, a call of a function, Integer
+// and Boolean equations, and a warning that is reported once.
+//
+
+loadString("
+function NativeEqF
+  input Real u;
+  input Real k;
+  output Real y;
+algorithm
+  y := k*u^2 + 1;
+  annotation(Inline = false);
+end NativeEqF;
+
+model NativeEqModel
+  parameter Real k = 3;
+  Real x(start = 1, fixed = true);
+  Real y;
+  Real z;
+  Real w;
+  Real f;
+  Integer n;
+  Boolean b;
+equation
+  der(x) = -k*x + (if x > 0.5 then 0 else 1);
+  y = 1/(x + 0.1);
+  z = y/(1 + time) + x/k;
+  b = time > 0.3;
+  n = if y > 2 then 2 else 1;
+  w = if b then x else -x;
+  f = NativeEqF(x, k);
+  assert(x > 0.6, \"x is small: \" + String(x, significantDigits = 3), AssertionLevel.warning);
+end NativeEqModel;
+"); getErrorString();
+simulate(NativeEqModel, stopTime = 1.0); getErrorString();
+val(x, 0.25);
+val(y, 0.5);
+val(z, 1.0);
+val(w, 0.2);
+val(w, 0.8);
+val(n, 1.0);
+val(f, 1.0);
+
+// Result:
+// true
+// ""
+// record SimulationResult
+//     resultFile = "NativeEqModel_res.mat",
+//     simulationOptions = "startTime = 0.0, stopTime = 1.0, numberOfIntervals = 500, tolerance = 1e-6, method = 'auto', fileNamePrefix = 'NativeEqModel', options = '', outputFormat = 'mat', variableFilter = '.*', cflags = '', simflags = ''",
+//     messages = "LOG_SUCCESS       | info    | The initialization finished successfully without homotopy method.
+// LOG_ASSERT        | info    | [<interactive>:28:3-28:93:writable]
+// |                 | |       | The following assertion has been violated at time 0.172000
+// |                 | |       | ((x > 0.6), x=0.596901214014006) --> \"x is small: 0.597\"
+// LOG_SUCCESS       | info    | The simulation finished successfully.
+// "
+// end SimulationResult;
+// ""
+// 0.4907889225716335
+// 1.9696419189439083
+// 1.2279355651863126
+// -0.5488092114896845
+// 0.3635699496082365
+// 2.0
+// 1.3673449033888474
+// endResult

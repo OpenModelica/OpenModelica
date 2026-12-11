@@ -35,19 +35,16 @@
 
 // C++ exception barrier for FFI.callFunction (see src/FFI.rs).
 //
-// The reference compiler wraps its ffi_call in `try { ... } catch (...) {
-// MMC_THROW(); }` (Compiler/runtime/ffi_omc.cpp) so an external function
-// that throws — e.g. the testsuite's `exception1_ext`, which does
-// `throw std::runtime_error(...)` — turns into an ordinary MetaModelica
-// failure. A foreign exception must never unwind through a Rust frame
+// An external function that throws — e.g. the testsuite's `exception1_ext`,
+// which does `throw std::runtime_error(...)` — must turn into an ordinary
+// MetaModelica failure. A foreign exception must never unwind through a Rust frame
 // (that aborts the process), so the try/catch has to wrap the `ffi_call`
 // itself in C++; Rust only sees the result.
 //
 // A ModelicaError in the external function ends in the C runtime's
 // longjmp to the thread's jump buffer, which this thread does not have.
 // For the duration of the call, the runtime's two error slots point here
-// instead: the message goes to omc's error buffer, as in the reference
-// compiler, and the call returns 2.
+// instead: the message goes to omc's error buffer, and the call returns 2.
 //
 // `ffi_cif` is opaque here on purpose: declaring `ffi_call` ourselves
 // avoids needing libffi's headers at build time — the symbol resolves

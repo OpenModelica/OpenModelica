@@ -70,16 +70,6 @@ replaceable partial function keyCompare
   output Integer outResult;
 end keyCompare;
 
-replaceable function printNodeStr
-  input Tree inNode;
-  output String outString;
-algorithm
-  outString := match inNode
-    case NODE() then keyStr(inNode.key);
-    case LEAF() then keyStr(inNode.key);
-  end match;
-end printNodeStr;
-
 function new
   "Return an empty tree"
   output Tree outTree = EMPTY();
@@ -234,23 +224,6 @@ algorithm
   end match;
 end join;
 
-function printTreeStr
-  "Prints the tree to a string using UTF-8 box-drawing characters to construct a
-   graphical view of the tree."
-  input Tree inTree;
-  output String outString;
-protected
-  Tree left, right;
-algorithm
-  outString := match inTree
-    case EMPTY() then "EMPTY()";
-    case LEAF() then printNodeStr(inTree);
-    case NODE(left = left, right = right) then printTreeStr2(left, true, "") +
-               printNodeStr(inTree) + "\n" +
-               printTreeStr2(right, false, "");
-  end match;
-end printTreeStr;
-
 replaceable function setTreeLeftRight
   input Tree orig, left=EMPTY(), right=EMPTY();
   output Tree res;
@@ -316,17 +289,6 @@ algorithm
     end for;
   end if;
 end intersection;
-
-function smallestKey
-  input Tree tree;
-  output Key key;
-algorithm
-  key := match tree
-    case NODE(right = EMPTY()) then tree.key;
-    case NODE() then smallestKey(tree.right);
-    case LEAF() then tree.key;
-  end match;
-end smallestKey;
 
 protected
 
@@ -446,28 +408,6 @@ algorithm
     else inNode;
   end match;
 end rotateRight;
-
-function printTreeStr2
-  "Helper function to printTreeStr."
-  input Tree inTree;
-  input Boolean isLeft;
-  input String inIndent;
-  output String outString;
-protected
-  Option<Tree> left, right;
-algorithm
-  outString := match inTree
-    case NODE()
-      then printTreeStr2(inTree.left, true, inIndent + (if isLeft then "     " else " │   ")) +
-           inIndent + (if isLeft then " ┌" else " └") + "────" + printNodeStr(inTree) + "\n" +
-           printTreeStr2(inTree.right, false, inIndent + (if isLeft then " │   " else "     "));
-
-    case LEAF()
-      then inIndent + (if isLeft then " ┌" else " └") + "────" + printNodeStr(inTree) + "\n";
-
-    else "";
-  end match;
-end printTreeStr2;
 
 annotation(__OpenModelica_Interface="util", __OpenModelica_isBaseClass=true);
 end BaseAvlSet;

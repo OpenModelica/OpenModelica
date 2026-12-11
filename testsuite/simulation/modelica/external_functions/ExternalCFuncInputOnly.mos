@@ -1,7 +1,6 @@
 // name:     ExternalCFuncInputOnly
 // keywords: ExternalObject
 // status:   correct
-// cflags: -d=newInst
 // setup_command: $OMC_CC $OMC_CFLAGS $OMC_EXTLIB_FLAGS -o ExternalCFuncInputOnly$OMC_EXTLIB_EXT ExternalCFuncInputOnly.c $OMC_EXTLIB_LIBS
 // teardown_command: rm -rf ExternalCFuncInputOnly_* ExternalCFuncInputOnly$OMC_EXTLIB_EXT
 // depends: ExternalCFuncInputOnly.c
@@ -28,5 +27,6 @@ getErrorString();
 // LOG_SUCCESS       | info    | The simulation finished successfully.
 // "
 // end SimulationResult;
-// ""
+// "[simulation/modelica/external_functions/ExternalCFuncInputOnly.mo:8:3-11:11:writable] Warning: The C struct of record ExternalCFuncInputOnly.Data is assumed to have the components of the record in the same order. This is deprecated: give the record an Include annotation that defines the struct.
+// "
 // endResult

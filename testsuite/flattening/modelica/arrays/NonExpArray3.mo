@@ -15,7 +15,7 @@ model Array3
   end A;
 
   A[2] a (x = {{1,2,3},{4,5,6}}, y = {{1,2,3},{4,5,6}});
-  annotation(__OpenModelica_commandLineOptions="+a -d=-newInst");
+  annotation(__OpenModelica_commandLineOptions="+a");
 end Array3;
 
 // Result:

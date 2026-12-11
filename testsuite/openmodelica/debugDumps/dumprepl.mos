@@ -5,7 +5,6 @@
 // omc debug dump: +d=dumprepl
 // 
 
-// cflags: -d=-newInst
 // suite: disabled
 // TODO: change this model to test the dump +d=dumprepl
 loadString("
@@ -29,6 +28,6 @@ buildModel(test_dumprepl); getErrorString();
 // Unreplaceable Crefs: (0)
 // ========================================
 //
-// {"test_dumprepl","test_dumprepl_init.xml"}
+// {"test_dumprepl","test_dumprepl_init.bin"}
 // ""
 // endResult

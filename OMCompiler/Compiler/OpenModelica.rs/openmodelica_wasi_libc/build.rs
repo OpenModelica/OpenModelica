@@ -1,7 +1,8 @@
 //! Builds the external-"C" artifacts omc carries itself: a `-fPIC` wasi-libc
 //! `libc.so` for its own side modules, the ModelicaUtilities.h functions a
-//! host-free FMU's libraries call and the dummy `usertab` the MSL's tables import,
-//! as PIC dylink side modules, and the vendored `wasi_snapshot_preview1` adapter.
+//! host-free FMU's libraries call, the dummy `usertab` the MSL's tables import and
+//! the data types of the C runtime, as PIC dylink side modules, and the vendored
+//! `wasi_snapshot_preview1` adapter.
 //! The libraries' own modules, and the libc they were built against, come with the
 //! libraries, from the package manager.
 //!
@@ -28,10 +29,11 @@ fn main() {
     let libc_dest = out_dir.join("libc_pic.wasm");
     let utilities_dest = out_dir.join("ModelicaUtilities.wasm");
     let usertab_dest = out_dir.join("usertab_dylink.wasm");
+    let data_types_dest = out_dir.join("OpenModelicaDataTypes.wasm");
 
     // The CI hand-over: with every side module already built there is nothing
     // here that needs a wasm toolchain or the sysroot.
-    if ![&libc_dest, &utilities_dest, &usertab_dest]
+    if ![&libc_dest, &utilities_dest, &usertab_dest, &data_types_dest]
         .iter()
         .all(|d| prebuilt_in(d))
     {
@@ -44,12 +46,16 @@ fn main() {
         let usertab = build_usertab_dylink(&out_dir, &sysroot, "wasm32-wasip1")
             .unwrap_or_else(|e| panic!("failed to build the PIC usertab dummy dylink module: {e}"));
         copy(&usertab, &usertab_dest);
+        let data_types = build_data_types_dylink(&crate_dir, &out_dir, &sysroot, "wasm32-wasip1")
+            .unwrap_or_else(|e| panic!("failed to build the PIC data types dylink module: {e}"));
+        copy(&data_types, &data_types_dest);
     }
 
     let published = [
         libc_dest.as_path(),
         utilities_dest.as_path(),
         usertab_dest.as_path(),
+        data_types_dest.as_path(),
         adapter_dest.as_path(),
     ];
     publish(&published);
@@ -123,7 +129,7 @@ fn build_utilities_dylink(crate_dir: &Path, out_dir: &Path, sysroot: &Path, trip
     let src = crate_dir.join("external_c_callbacks.c");
     println!("cargo:rerun-if-changed={}", src.display());
     let raw = out_dir.join("ModelicaUtilities_raw.wasm");
-    let builtins = find_wasm_builtins().ok_or("no libclang_rt.builtins-wasm32.a found")?;
+    let builtins = find_wasm_builtins().ok_or("OMC_WASM_BUILTINS not set (CMake provides it)")?;
     let clang = std::env::var("OMC_WASI_CLANG").unwrap_or_else(|_| "clang".to_owned());
     let status = Command::new(&clang)
         .arg(format!("--target={triple}"))
@@ -165,7 +171,7 @@ fn build_usertab_dylink(out_dir: &Path, sysroot: &Path, triple: &str) -> Result<
     println!("cargo:rerun-if-changed={}", src.display());
 
     let raw = out_dir.join("usertab_dylink_raw.wasm");
-    let builtins = find_wasm_builtins().ok_or("no libclang_rt.builtins-wasm32.a found")?;
+    let builtins = find_wasm_builtins().ok_or("OMC_WASM_BUILTINS not set (CMake provides it)")?;
     let clang = std::env::var("OMC_WASI_CLANG").unwrap_or_else(|_| "clang".to_owned());
     let status = Command::new(&clang)
         .arg(format!("--target={triple}"))
@@ -198,6 +204,77 @@ fn build_usertab_dylink(out_dir: &Path, sysroot: &Path, triple: &str) -> Result<
     let bytes = std::fs::read(&raw).map_err(|e| format!("read raw usertab dylink: {e}"))?;
     let out = out_dir.join("usertab_dylink_stripped.wasm");
     std::fs::write(&out, strip_wasm_export(&bytes, "_initialize")).map_err(|e| format!("write usertab dylink: {e}"))?;
+    Ok(out)
+}
+
+/// The array and string functions of the C runtime (`SimulationRuntime/c`, from
+/// `OMC_SIMRT_INCLUDE_DIRS`), with `data_types_errors.c` for their errors. The
+/// headers include `setjmp.h`, hence the exception flags; nothing in these files
+/// throws.
+fn build_data_types_dylink(crate_dir: &Path, out_dir: &Path, sysroot: &Path, triple: &str) -> Result<PathBuf, String> {
+    const SOURCES: &[&str] = &[
+        "util/base_array.c",
+        "util/real_array.c",
+        "util/integer_array.c",
+        "util/boolean_array.c",
+        "util/string_array.c",
+        "util/index_spec.c",
+        "util/generic_array.c",
+        "util/modelica_string.c",
+        "util/modelica_string_lit.c",
+        "util/omc_string.c",
+        "gc/omc_rc.c",
+        "gc/omc_alloc.c",
+    ];
+    println!("cargo:rerun-if-env-changed=OMC_SIMRT_INCLUDE_DIRS");
+    let simrt = std::env::var("OMC_SIMRT_INCLUDE_DIRS")
+        .ok()
+        .and_then(|dirs| dirs.split('|').next().map(PathBuf::from))
+        .ok_or("OMC_SIMRT_INCLUDE_DIRS not set (CMake provides it)")?;
+    let errors = crate_dir.join("data_types_errors.c");
+    println!("cargo:rerun-if-changed={}", errors.display());
+    let raw = out_dir.join("OpenModelicaDataTypes_raw.wasm");
+    let builtins = find_wasm_builtins().ok_or("OMC_WASM_BUILTINS not set (CMake provides it)")?;
+    let clang = std::env::var("OMC_WASI_CLANG").unwrap_or_else(|_| "clang".to_owned());
+    let mut cmd = Command::new(&clang);
+    cmd.arg(format!("--target={triple}"))
+        .arg(format!("--sysroot={}", sysroot.display()))
+        .args(["-O2", "-fPIC", "-nodefaultlibs", "-mexec-model=reactor"])
+        .args([
+            "-mllvm",
+            "-wasm-enable-sjlj",
+            "-fwasm-exceptions",
+            "-mllvm",
+            "-wasm-use-legacy-eh=false",
+        ])
+        .arg("-I")
+        .arg(&simrt);
+    for src in SOURCES {
+        let path = simrt.join(src);
+        println!("cargo:rerun-if-changed={}", path.display());
+        cmd.arg(path);
+    }
+    let status = cmd
+        .arg(&errors)
+        .args([
+            "-Wl,--experimental-pic",
+            "-Wl,--shared",
+            "-Wl,--no-entry",
+            "-Wl,--export-all",
+            "-Wl,--allow-undefined",
+        ])
+        .arg(&builtins)
+        .arg("-o")
+        .arg(&raw)
+        .status()
+        .map_err(|e| format!("spawn {clang}: {e}"))?;
+    if !status.success() {
+        return Err(format!("clang (data types dylink) exited with {status}"));
+    }
+    let bytes = std::fs::read(&raw).map_err(|e| format!("read raw data types dylink: {e}"))?;
+    let out = out_dir.join("OpenModelicaDataTypes_stripped.wasm");
+    std::fs::write(&out, strip_wasm_export(&bytes, "_initialize"))
+        .map_err(|e| format!("write data types dylink: {e}"))?;
     Ok(out)
 }
 
@@ -275,20 +352,12 @@ fn strip_wasm_export(module: &[u8], name: &str) -> Vec<u8> {
     out
 }
 
+/// The wasm32 compiler-rt builtins archive: `OMC_WASM_BUILTINS` from CMake.
 fn find_wasm_builtins() -> Option<PathBuf> {
-    if let Ok(p) = std::env::var("OMC_WASM_BUILTINS") {
-        let p = PathBuf::from(p);
-        if p.exists() {
-            return Some(p);
-        }
-    }
-    let out = Command::new(std::env::var("OMC_WASI_CLANG").unwrap_or_else(|_| "clang".to_owned()))
-        .arg("-print-resource-dir")
-        .output()
-        .ok()?;
-    let dir = PathBuf::from(String::from_utf8(out.stdout).ok()?.trim());
-    let cand = dir.join("lib/wasi/libclang_rt.builtins-wasm32.a");
-    cand.exists().then_some(cand)
+    println!("cargo:rerun-if-env-changed=OMC_WASM_BUILTINS");
+    std::env::var_os("OMC_WASM_BUILTINS")
+        .map(PathBuf::from)
+        .filter(|p| p.exists())
 }
 
 fn copy(from: &Path, to: &Path) {

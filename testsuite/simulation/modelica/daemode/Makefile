@@ -22,6 +22,7 @@ illegalDerInput.mos \
 testDAEModeSolverMethod.mos \
 testDAEModeTimeEventTinyStep.mos \
 testDAEModeStateSetAndDummyStates.mos \
+testDAEModeCSEInit.mos \
 
 # Dependency files that are not .mo .mos or Makefile
 # Add them here or they will be cleaned.

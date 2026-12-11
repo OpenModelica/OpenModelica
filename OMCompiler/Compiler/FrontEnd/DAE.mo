@@ -47,6 +47,7 @@ encapsulated package DAE
 // public imports
 import Absyn;
 import ClassInf;
+import Pointer;
 import SCode;
 import Values;
 
@@ -55,8 +56,6 @@ public type Ident = String;
 public type InstDims = list<Dimension>;
 
 public type StartValue = Option<Exp>;
-
-public constant String UNIQUEIO = "$unique$outer$";
 
 public constant String derivativeNamePrefix = "$DER";
 public constant String partialDerivativeNamePrefix = "$pDER";
@@ -251,14 +250,6 @@ public uniontype Element
     EquationOrigin origin;
   end INITIAL_ARRAY_EQUATION;
 
-  record CONNECT_EQUATION "a connect equation"
-    Element lhsElement;
-    Connect.Face lhsFace;
-    Element rhsElement;
-    Connect.Face rhsFace;
-    ElementSource source "the origin of the component/equation/algorithm";
-  end CONNECT_EQUATION;
-
   record COMPLEX_EQUATION "an equation of complex type, e.g. record = func(..)"
     Exp lhs;
     Exp rhs;
@@ -394,17 +385,6 @@ public uniontype Element
     ClassAttributes classAttrs;
   end CLASS_ATTRIBUTES;
 
-  record FLAT_SM "Flat state machine section"
-    Ident ident;
-    list<Element> dAElist "The states/modes transitions and variable
-                      merging equations within the the flat state machine";
-  end FLAT_SM;
-
-  record SM_COMP "A state/mode component in a state machine"
-    ComponentRef componentRef;
-    list<Element> dAElist "a component with subelements";
-  end SM_COMP;
-
   record COMMENT
     SCode.Comment cmt "Functions store the inherited class annotations in the DAE";
   end COMMENT;
@@ -421,12 +401,13 @@ public uniontype Function
     list<FunctionDefinition> functions "contains the body and an optional function derivative mapping";
     Type type_;
     SCode.Visibility visibility;
-    Boolean partialPrefix "MetaModelica extension";
+    Boolean partialPrefix;
     Boolean isImpure "Modelica 3.3 impure/pure, by default isImpure = false all the time only if prefix *impure* function is specified";
     InlineType inlineType;
     list<Integer> unusedInputs "The indices of any inputs not used in the function.";
     ElementSource source "the origin of the component/equation/algorithm" ;
     Option<SCode.Comment> comment;
+    Pointer<SideEffects> sideEffects;
   end FUNCTION;
 
   record RECORD_CONSTRUCTOR "A Modelica record constructor. The function can be generated from the Path and Type alone."
@@ -435,6 +416,13 @@ public uniontype Function
     ElementSource source "the origin of the component/equation/algorithm" ;
   end RECORD_CONSTRUCTOR;
 end Function;
+
+type SideEffects = enumeration(
+  UNKNOWN  "Not analysed yet.",
+  PENDING  "Being analysed.",
+  ABSENT   "A call can only return the outputs.",
+  POSSIBLE "A call can do more than return the outputs."
+);
 
 public uniontype InlineType
   record NORM_INLINE "Normal inline, inline as soon as possible"
@@ -637,8 +625,20 @@ public uniontype ExternalDecl
     ExtArg returnArg;
     String language;
     Option<SCode.Annotation> ann;
+    list<ExternalStruct> structs "The C mapping of the records the call passes";
   end EXTERNALDECL;
 end ExternalDecl;
+
+public uniontype ExternalStruct
+  "The C struct of a record, MLS 3.7, section 12.9.1.3."
+  record EXTERNAL_STRUCT
+    Absyn.Path path "The path of the record type";
+    String tag "The CStructTag, else the name of the record class; empty if the record has neither an Include nor a CStructTag annotation";
+    list<tuple<String, String>> cNames "Components with a CName annotation";
+    Option<SCode.Annotation> ann "The record's annotation, for Include and IncludeDirectory";
+    SourceInfo info;
+  end EXTERNAL_STRUCT;
+end ExternalStruct;
 
 public uniontype DAElist "A DAElist is a list of Elements. Variables, equations, functions,
   algorithms, etc. are all found in this list.
@@ -793,11 +793,6 @@ uniontype Statement "There are four kinds of statements:
     ElementSource source "the origin of the component/equation/algorithm" ;
   end STMT_ARRAY_INIT;
 
-  // MetaModelica extension. KS
-  record STMT_FAILURE
-    list<Statement> body;
-    ElementSource source "the origin of the component/equation/algorithm" ;
-  end STMT_FAILURE;
 end Statement;
 
 public
@@ -888,36 +883,11 @@ constant Type T_STRING_DEFAULT      = T_STRING({});
 constant Type T_BOOL_DEFAULT        = T_BOOL({});
 constant Type T_CLOCK_DEFAULT       = T_CLOCK({});
 constant Type T_ENUMERATION_DEFAULT = T_ENUMERATION(NONE(), Absyn.IDENT(""), {}, {}, {});
-constant Type T_REAL_BOXED          = T_METABOXED(T_REAL_DEFAULT);
-constant Type T_INTEGER_BOXED       = T_METABOXED(T_INTEGER_DEFAULT);
-constant Type T_STRING_BOXED        = T_METABOXED(T_STRING_DEFAULT);
-constant Type T_BOOL_BOXED          = T_METABOXED(T_BOOL_DEFAULT);
-constant Type T_METABOXED_DEFAULT   = T_METABOXED(T_UNKNOWN_DEFAULT);
-constant Type T_METALIST_DEFAULT    = T_METALIST(T_UNKNOWN_DEFAULT);
-constant Type T_NONE_DEFAULT        = T_METAOPTION(T_UNKNOWN_DEFAULT);
 constant Type T_ANYTYPE_DEFAULT     = T_ANYTYPE(NONE());
 constant Type T_UNKNOWN_DEFAULT     = T_UNKNOWN();
 constant Type T_NORETCALL_DEFAULT   = T_NORETCALL();
-constant Type T_METATYPE_DEFAULT    = T_METATYPE(T_UNKNOWN_DEFAULT);
-constant Type T_COMPLEX_DEFAULT     = T_COMPLEX(ClassInf.UNKNOWN(Absyn.IDENT("")), {}, NONE(), false) "default complex with unknown CiState";
-constant Type T_COMPLEX_DEFAULT_RECORD = T_COMPLEX(ClassInf.RECORD(Absyn.IDENT("")), {}, NONE(), false) "default complex with record CiState";
-
-constant Type T_SOURCEINFO_DEFAULT_METARECORD = T_METARECORD(Absyn.QUALIFIED("SourceInfo",Absyn.IDENT("SOURCEINFO")), Absyn.IDENT("SourceInfo"), {}, 1, {
-    TYPES_VAR("fileName", dummyAttrVar, T_STRING_DEFAULT, UNBOUND(), false, NONE()),
-    TYPES_VAR("isReadOnly", dummyAttrVar, T_BOOL_DEFAULT, UNBOUND(), false, NONE()),
-    TYPES_VAR("lineNumberStart", dummyAttrVar, T_INTEGER_DEFAULT, UNBOUND(), false, NONE()),
-    TYPES_VAR("columnNumberStart", dummyAttrVar, T_INTEGER_DEFAULT, UNBOUND(), false, NONE()),
-    TYPES_VAR("lineNumberEnd", dummyAttrVar, T_INTEGER_DEFAULT, UNBOUND(), false, NONE()),
-    TYPES_VAR("columnNumberEnd", dummyAttrVar, T_INTEGER_DEFAULT, UNBOUND(), false, NONE()),
-    TYPES_VAR("lastModification", dummyAttrVar, T_REAL_DEFAULT, UNBOUND(), false, NONE())
-  }, true);
-constant Type T_SOURCEINFO_DEFAULT  = T_METAUNIONTYPE({Absyn.QUALIFIED("SourceInfo",Absyn.IDENT("SOURCEINFO"))},{},true,EVAL_SINGLETON_KNOWN_TYPE(T_SOURCEINFO_DEFAULT_METARECORD),Absyn.IDENT("SourceInfo"));
-
-// Arrays of unknown dimension, eg. Real[:]
-public constant Type T_ARRAY_REAL_NODIM    = T_ARRAY(T_REAL_DEFAULT,{DIM_UNKNOWN()});
-public constant Type T_ARRAY_INT_NODIM     = T_ARRAY(T_INTEGER_DEFAULT,{DIM_UNKNOWN()});
-public constant Type T_ARRAY_BOOL_NODIM    = T_ARRAY(T_BOOL_DEFAULT,{DIM_UNKNOWN()});
-public constant Type T_ARRAY_STRING_NODIM  = T_ARRAY(T_STRING_DEFAULT,{DIM_UNKNOWN()});
+constant Type T_COMPLEX_DEFAULT     = T_COMPLEX(ClassInf.UNKNOWN(Absyn.IDENT("")), {}, NONE()) "default complex with unknown CiState";
+constant Type T_COMPLEX_DEFAULT_RECORD = T_COMPLEX(ClassInf.RECORD(Absyn.IDENT("")), {}, NONE()) "default complex with record CiState";
 
 
 public uniontype Type "models the different front-end and back-end types"
@@ -969,7 +939,6 @@ public uniontype Type "models the different front-end and back-end types"
     ClassInf.State complexClassType "The type of a class";
     list<Var> varLst "The variables of a complex type";
     EqualityConstraint equalityConstraint;
-    Boolean usedExternally "If the record is passed to an external function at any point, we need to generate conversion functions for it (for instance to convert 'modelica_integer' to 'int')";
   end T_COMPLEX;
 
   record T_SUBTYPE_BASIC
@@ -986,11 +955,11 @@ public uniontype Type "models the different front-end and back-end types"
     Absyn.Path path;
   end T_FUNCTION;
 
-  record T_FUNCTION_REFERENCE_VAR "MetaModelica Function Reference that is a variable"
+  record T_FUNCTION_REFERENCE_VAR "Function reference that is a variable"
     Type functionType "the type of the function";
   end T_FUNCTION_REFERENCE_VAR;
 
-  record T_FUNCTION_REFERENCE_FUNC "MetaModelica Function Reference that is a direct reference to a function"
+  record T_FUNCTION_REFERENCE_FUNC "Function reference that is a direct reference to a function"
     Boolean builtin;
     Type functionType "type of the non-boxptr function";
   end T_FUNCTION_REFERENCE_FUNC;
@@ -1008,54 +977,13 @@ public uniontype Type "models the different front-end and back-end types"
     Option<ClassInf.State> anyClassType "anyClassType - used for generic types. When class state present the type is assumed to be a complex type which has that restriction.";
   end T_ANYTYPE;
 
-  // MetaModelica extensions
-  record T_METALIST "MetaModelica list type"
-    Type ty "listType";
-  end T_METALIST;
-
-  record T_METATUPLE "MetaModelica tuple type"
-    list<Type> types;
-  end T_METATUPLE;
-
-  record T_METAOPTION "MetaModelica option type"
-    Type ty;
-  end T_METAOPTION;
-
-  record T_METAUNIONTYPE "MetaModelica Uniontype, added by simbj"
-    // TODO: You can't trust these fields as it seems MetaUtil.fixUniontype is sent empty elements when running dependency analysis
-    list<Absyn.Path> paths;
-    list<Type> typeVars;
-    Boolean knownSingleton "The runtime system (dynload), does not know if the value is a singleton. But optimizations are safe if this is true.";
-    EvaluateSingletonType singletonType;
-    Absyn.Path path;
-  end T_METAUNIONTYPE;
-
-  record T_METARECORD "MetaModelica Record, used by Uniontypes. added by simbj"
-    Absyn.Path path "the path to the record";
-    Absyn.Path utPath "the path to its uniontype; this is what we match the type against";
-    // If the metarecord constructor was added to the FunctionTree, this would
-    // not be needed. They are used to create the datatype in the runtime...
-    list<Type> typeVars;
-    Integer index; //The index in the uniontype
-    list<Var> fields;
-    Boolean knownSingleton "The runtime system (dynload), does not know if the value is a singleton. But optimizations are safe if this is true.";
-  end T_METARECORD;
-
-  record T_METAARRAY
-    Type ty;
-  end T_METAARRAY;
-
-  record T_METABOXED "Used for MetaModelica generic types"
+  record T_METABOXED "A boxed value, e.g. an argument of a function reference"
     Type ty;
   end T_METABOXED;
 
   record T_METAPOLYMORPHIC
     String name;
   end T_METAPOLYMORPHIC;
-
-  record T_METATYPE "this type contains all the meta types"
-    Type ty;
-  end T_METATYPE;
 
 end Type;
 
@@ -1078,24 +1006,6 @@ public uniontype CodeType
   record C_VARIABLENAMES "Array of VariableName"
   end C_VARIABLENAMES;
 end CodeType;
-
-uniontype EvaluateSingletonType "Is here because constants are not allowed to contain function pointers for some reason"
-  record EVAL_SINGLETON_TYPE_FUNCTION
-    EvaluateSingletonTypeFunction fun;
-    annotation(__OpenModelica_Retired = true);
-  end EVAL_SINGLETON_TYPE_FUNCTION;
-
-  record EVAL_SINGLETON_KNOWN_TYPE
-    Type ty;
-  end EVAL_SINGLETON_KNOWN_TYPE;
-
-  record NOT_SINGLETON
-  end NOT_SINGLETON;
-end EvaluateSingletonType;
-
-partial function EvaluateSingletonTypeFunction
-  output Type ty;
-end EvaluateSingletonTypeFunction;
 
 public constant FunctionAttributes FUNCTION_ATTRIBUTES_BUILTIN = FUNCTION_ATTRIBUTES(NO_INLINE(),false,Purity.PURE,false,FUNCTION_BUILTIN(NONE(), false),FP_NON_PARALLEL(),NoReturn.RETURNS);
 public constant FunctionAttributes FUNCTION_ATTRIBUTES_DEFAULT = FUNCTION_ATTRIBUTES(DEFAULT_INLINE(),false,Purity.PURE,false,FUNCTION_NOT_BUILTIN(),FP_NON_PARALLEL(),NoReturn.RETURNS);
@@ -1176,19 +1086,6 @@ uniontype Dimension
   end DIM_UNKNOWN;
 end Dimension;
 
-// adrpo: this is used to bind unknown dimensions to an expression
-//        and when we do subtyping we add constrains to this expression.
-//        this should be used for typechecking with unknown dimensions
-//        when running checkModel. the binding acts like a type variable.
-public uniontype DimensionBinding
-   record DIM_UNBOUND "dimension is not bound"
-   end DIM_UNBOUND;
-   record DIM_BOUND "dimension is bound to an expression with constrains"
-      Exp binding "the dimension is bound to this expression";
-      Dimensions constrains "the bound has these constrains (collected when doing subtyping)";
-   end DIM_BOUND;
-end DimensionBinding;
-
 public
 uniontype FuncArg
   record FUNCARG
@@ -1251,59 +1148,6 @@ uniontype Properties "P.R 1.1 for multiple return arguments from functions,
   end PROP_TUPLE;
 
 end Properties;
-
-public
-uniontype EqMod "To generate the correct set of equations, the translator has to
-  differentiate between the primitive types `Real\', `Integer\',
-  `String\', `Boolean\' and types directly derived from then from
-  other, complex types.  For arrays and matrices the type
-  `T_ARRAY\' is used, with the first argument being the number of
-  dimensions, and the second being the type of the objects in the
-  array.  The `Type\' type is used to store
-  information about whether a class is derived from a primitive
-  type, and whether a variable is of one of these types.
-  - Modification datatype, was originally in Mod"
-  record TYPED
-    Exp modifierAsExp "modifier as expression" ;
-    Option<Values.Value> modifierAsValue "modifier as Value option" ;
-    Properties properties "properties" ;
-    Absyn.Exp modifierAsAbsynExp "keep the untyped modifier as an absyn expression for modification comparison";
-    SourceInfo info;
-  end TYPED;
-
-  record UNTYPED
-    Absyn.Exp exp;
-  end UNTYPED;
-
-end EqMod;
-
-public
-uniontype SubMod "-Sub Modification"
-  record NAMEMOD "named modification, i.e. (a = 5)"
-    Ident ident "component name";
-    Mod mod "modification";
-  end NAMEMOD;
-end SubMod;
-
-public
-uniontype Mod "Modification"
-  record MOD
-    SCode.Final   finalPrefix "final prefix";
-    SCode.Each    eachPrefix "each prefix";
-    list<SubMod>  subModLst;
-    Option<EqMod> binding;
-    SourceInfo    info;
-  end MOD;
-
-  record REDECL
-    SCode.Final finalPrefix "final prefix";
-    SCode.Each  eachPrefix "each prefix";
-    SCode.Element element;
-    Mod mod;
-  end REDECL;
-
-  record NOMOD end NOMOD;
-end Mod;
 
 public
 uniontype ClockKind
@@ -1487,11 +1331,6 @@ uniontype Exp "Expressions
     Option<Exp> sz;
   end SIZE;
 
-  record CODE "Modelica AST constructor"
-    Absyn.CodeNode code;
-    Type ty;
-  end CODE;
-
   record EMPTY
     "an empty expression, meaning a constant without a binding. is used to be able to continue the evaluation of a model even if there are
      constants with no bindings. at the end, when we have the DAE we should have no EMPTY values or expressions in it when we need to simulate
@@ -1509,29 +1348,7 @@ uniontype Exp "Expressions
     ReductionIterators iterators;
   end REDUCTION;
 
-  /* Part of MetaModelica extension. KS */
-  record LIST "MetaModelica list"
-    list<Exp> valList;
-  end LIST;
-
-  record CONS "MetaModelica list cons"
-    Exp car;
-    Exp cdr;
-  end CONS;
-
-  record META_TUPLE
-    list<Exp> listExp;
-  end META_TUPLE;
-
-  record META_OPTION
-    Option<Exp> exp;
-  end META_OPTION;
-
-  /*
-    Holds a metarecord call
-     <metarecord>(<args>)
-  */
-  record METARECORDCALL //Metamodelica extension, simbj
+  record METARECORDCALL "A boxed record, e.g. a record argument of a partial function application"
     Absyn.Path path;
     list<Exp> args;
     list<String> fieldNames;
@@ -1539,36 +1356,29 @@ uniontype Exp "Expressions
     list<Type> typeVars;
   end METARECORDCALL;
 
-  record MATCHEXPRESSION
-    MatchType matchType;
-    list<Exp> inputs;
-    list<list<String>> aliases "input aliases (input as-bindings)";
-    list<Element> localDecls;
-    list<MatchCase> cases;
-    Type et;
-  end MATCHEXPRESSION;
-
-  record BOX "MetaModelica boxed value"
+  record BOX "Boxed value"
     Exp exp;
   end BOX;
 
-  record UNBOX "MetaModelica value unboxing (similar to a cast)"
+  record UNBOX "Value unboxing (similar to a cast)"
     Exp exp;
     Type ty;
   end UNBOX;
 
   record SHARED_LITERAL
     "Before code generation, we make a pass that replaces constant literals
-    with a SHARED_LITERAL expression. Any immutable type can be shared:
-    basic MetaModelica types and Modelica strings are fine. There is no point
-    to share Real, Integer, Boolean or Enum though."
+    with a SHARED_LITERAL expression. Any immutable type can be shared, e.g.
+    strings. There is no point to share Real, Integer, Boolean or Enum though."
     Integer index "A unique indexing that can be used to point to a single shared literal in generated code";
     Exp exp "For printing strings, code generators that do not support this kind of literal, or for getting the type in case the code generator needs that";
   end SHARED_LITERAL;
 
-  record PATTERN "(x,1,ROOT(a as _,false,_)) := rhs; MetaModelica extension"
-    Pattern pattern;
-  end PATTERN;
+  record LET "let name = binding in body. The binding is evaluated one
+    time, and references to name in body have its value."
+    Ident name;
+    Exp binding;
+    Exp body;
+  end LET;
 
   /* --- */
 
@@ -1596,7 +1406,6 @@ public constant CallAttributes callAttrBuiltinImpureBool = CALL_ATTR(T_BOOL_DEFA
 public constant CallAttributes callAttrBuiltinImpureInteger = CALL_ATTR(T_INTEGER_DEFAULT,false,true,true,false,NO_INLINE(),NO_TAIL(),NoReturn.RETURNS);
 public constant CallAttributes callAttrBuiltinImpureReal = CALL_ATTR(T_REAL_DEFAULT,false,true,true,false,NO_INLINE(),NO_TAIL(),NoReturn.RETURNS);
 public constant CallAttributes callAttrBuiltinImpureString = CALL_ATTR(T_STRING_DEFAULT,false,true,true,false,NO_INLINE(),NO_TAIL(),NoReturn.RETURNS);
-public constant CallAttributes callAttrOther = CALL_ATTR(T_UNKNOWN_DEFAULT,false,false,false,false,NO_INLINE(),NO_TAIL(),NoReturn.RETURNS);
 
 public
 uniontype CallAttributes
@@ -1634,71 +1443,6 @@ public uniontype ReductionIterator
 end ReductionIterator;
 
 public type ReductionIterators = list<ReductionIterator> "NOTE: OMC only handles one iterator for now";
-
-public uniontype MatchCase
-  record CASE
-    list<Pattern> patterns "ELSE is handled by not doing pattern-matching";
-    Option<Exp> patternGuard "Guard-expression";
-    list<Element> localDecls;
-    list<Statement> body;
-    Option<Exp> result;
-    SourceInfo resultInfo "We need to keep the line info here so we can set a breakpoint at the last statement of a match-expression";
-    Integer jump "the number of iterations we should skip if we succeed with pattern-matching, but don't succeed";
-    SourceInfo info;
-  end CASE;
-end MatchCase;
-
-public uniontype MatchType
-  record MATCHCONTINUE end MATCHCONTINUE;
-  record TRY_STACKOVERFLOW end TRY_STACKOVERFLOW;
-  record MATCH
-    Option<tuple<Integer,Type,Integer>> switch "The index of the pattern to switch over, its type and the value to divide string hashes with";
-  end MATCH;
-end MatchType;
-
-public uniontype Pattern "Patterns deconstruct expressions"
-  record PAT_WILD "_"
-  end PAT_WILD;
-  record PAT_CONSTANT "compare to this constant value using equality"
-    Option<Type> ty "so we can unbox if needed";
-    Exp exp;
-  end PAT_CONSTANT;
-  record PAT_AS "id as pat"
-    String id;
-    Option<Type> ty "so we can unbox if needed";
-    Attributes attr "so we know if the ident is parameter or assignable";
-    Pattern pat;
-  end PAT_AS;
-  record PAT_AS_FUNC_PTR "id as pat"
-    String id;
-    Pattern pat;
-  end PAT_AS_FUNC_PTR;
-  record PAT_META_TUPLE "(pat1,...,patn)"
-    list<Pattern> patterns;
-  end PAT_META_TUPLE;
-  record PAT_CALL_TUPLE "(pat1,...,patn)"
-    list<Pattern> patterns;
-  end PAT_CALL_TUPLE;
-  record PAT_CONS "head::tail"
-    Pattern head;
-    Pattern tail;
-  end PAT_CONS;
-  record PAT_CALL "RECORD(pat1,...,patn); all patterns are positional"
-    Absyn.Path name;
-    Integer index;
-    list<Pattern> patterns;
-    list<Var> fields; // Needed to be able to bind a variable to the fields
-    list<Type> typeVars;
-    Boolean knownSingleton "The runtime system (dynload), does not know if the value is a singleton. But optimizations are safe if this is true.";
-  end PAT_CALL;
-  record PAT_CALL_NAMED "RECORD(pat1,...,patn); all patterns are named"
-    Absyn.Path name;
-    list<tuple<Pattern,String,Type>> patterns;
-  end PAT_CALL_NAMED;
-  record PAT_SOME "SOME(pat)"
-    Pattern pat;
-  end PAT_SOME;
-end Pattern;
 
 public
 uniontype Operator "Operators which are overloaded in the abstract syntax are here
@@ -1902,20 +1646,6 @@ end Expand;
 
 public constant DAElist emptyDae = DAE({});
 
-uniontype Prefix "A Prefix has a component prefix and a class prefix.
-The component prefix consist of a name an a list of constant valued subscripts.
-The class prefix contains the variability of the class, i.e unspecified, parameter or constant."
-
-  record NOPRE "No prefix information" end NOPRE;
-
-  record PREFIX
-    ComponentPrefix compPre "component prefixes are stored in inverse order c.b.a";
-    ClassPrefix classPre "the class prefix, i.e. variability, var, discrete, param, const";
-  end PREFIX;
-end Prefix;
-
-type ComponentPrefixOpt = Option<ComponentPrefix> "a type alias for an optional component prefix";
-
 uniontype ComponentPrefix
 "Prefix for component name, e.g. a.b[2].c.
  NOTE: Component prefixes are stored in inverse order c.b[2].a!"
@@ -1930,136 +1660,6 @@ uniontype ComponentPrefix
 
   record NOCOMPPRE end NOCOMPPRE;
 end ComponentPrefix;
-
-uniontype ClassPrefix "Prefix for classes is its variability"
-  record CLASSPRE
-    SCode.Variability variability "VAR, DISCRETE, PARAM, or CONST";
-  end CLASSPRE;
-end ClassPrefix;
-
-package Connect "
-  Connections generate connection sets which are stored in the Sets type, which
-  is then used to generate equations and evaluate stream operators during
-  instantiation.
-
-  Whenever a connection is instantiated by InstSection.connectComponents it is
-  added to the connection sets with addConnection or addArrayConnection. The
-  connector elements are stored in a trie, a.k.a. a prefix tree, where each node
-  represents a part of the elements component reference. The connection sets
-  are not stored explicitly, but each element keeps track of which set it
-  belongs to. Adding a new element to a set simply means assigning the element a
-  set index. Sets are not merged while connections are added either, instead a
-  list of set connections are kept.
-
-  The sets are collected and merged only when it's time to generate equations
-  from them in Inst.instClass. The elements are then bucket sorted into an
-  array, with pointers between buckets representing the set connections, and
-  then equations are generated for each resulting set. The stream operators
-  inStream and actualStream are also evaluated in the DAE at the same time,
-  since they need the same data as the equation generation.
-"
-
-public constant Integer NEW_SET = -1 "The index used for new sets which have not
-  yet been assigned a set index.";
-
-public uniontype Face
-  "This type indicates whether a connector is an inside or an outside connector.
-   Note: this is not the same as inner and outer references.
-   A connector is inside if it connects from the outside into a component and it
-   is outside if it connects out from the component.  This is important when
-   generating equations for flow variables, where outside connectors are
-   multiplied with -1 (since flow is always into a component)."
-  record INSIDE "This is an inside connection" end INSIDE;
-  record OUTSIDE "This is an outside connection" end OUTSIDE;
-  record NO_FACE end NO_FACE;
-end Face;
-
-public uniontype ConnectorType
-  "The type of a connector element."
-  record EQU end EQU;
-  record FLOW end FLOW;
-  record STREAM
-    Option<ComponentRef> associatedFlow;
-  end STREAM;
-  record NO_TYPE end NO_TYPE;
-end ConnectorType;
-
-public uniontype ConnectorElement
-  record CONNECTOR_ELEMENT
-    ComponentRef name;
-    Face face;
-    ConnectorType ty;
-    ElementSource source;
-    Integer set "Which set this element belongs to.";
-  end CONNECTOR_ELEMENT;
-end ConnectorElement;
-
-public uniontype SetTrieNode
-  record SET_TRIE_NODE
-    "A trie node has a name and contains a list of child nodes."
-    String name;
-    ComponentRef cref;
-    list<SetTrieNode> nodes;
-    Integer connectCount;
-  end SET_TRIE_NODE;
-
-  record SET_TRIE_LEAF
-    "A trie leaf contains information about a connector element. Each connector
-     might be connected as both inside and outside, and stream connector
-     elements have an associated flow element."
-    String name;
-    Option<ConnectorElement> insideElement "The inside element.";
-    Option<ConnectorElement> outsideElement "The outside element.";
-    Option<ComponentRef> flowAssociation "The name of the associated flow
-      variable, if the leaf represents a stream variable.";
-    Integer connectCount "How many times this connector has been connected.";
-  end SET_TRIE_LEAF;
-end SetTrieNode;
-
-public type SetTrie = SetTrieNode "A trie, a.k.a. prefix tree, that maps crefs to sets.";
-
-public type SetConnection = tuple<Integer, Integer> "A connection between two sets.";
-
-public uniontype OuterConnect
-  record OUTERCONNECT
-    Prefix scope "the scope where this connect was created";
-    ComponentRef cr1 "the lhs component reference";
-    Absyn.InnerOuter io1 "inner/outer attribute for cr1 component";
-    Face f1 "the face of the lhs component";
-    ComponentRef cr2 "the rhs component reference";
-    Absyn.InnerOuter io2 "inner/outer attribute for cr2 component";
-    Face f2 "the face of the rhs component";
-    ElementSource source "the element origin";
-  end OUTERCONNECT;
-end OuterConnect;
-
-public uniontype Sets
-  record SETS
-    SetTrie sets;
-    Integer setCount "How many sets the trie contains.";
-    list<SetConnection> connections;
-    list<OuterConnect> outerConnects "Connect statements to propagate upwards.";
-  end SETS;
-end Sets;
-
-public uniontype Set
-  "A set of connection elements."
-
-  record SET
-    "A set with a type and a list of elements."
-    ConnectorType ty;
-    list<ConnectorElement> elements;
-  end SET;
-
-  record SET_POINTER
-    "A pointer to another set."
-    Integer index;
-  end SET_POINTER;
-end Set;
-
-public constant Sets emptySet = SETS(SET_TRIE_NODE("", WILD(), {}, 0), 0, {}, {});
-
-end Connect;
 
 annotation(__OpenModelica_Interface="frontend_types");
 end DAE;

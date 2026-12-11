@@ -49,6 +49,7 @@ protected
 import Absyn;
 import AdjacencyMatrix;
 import Array;
+import AvlTreePathFunction;
 import BackendDAEEXT;
 import BackendDAEUtil;
 import BackendDump;
@@ -316,21 +317,6 @@ algorithm
         fail();
   end matchcontinue;
 end pantelidesIndexReductionMSS;
-
-protected function eqnstplDebugString"
-prints the eqnstpl that contains the information about derived equations from Index Reduction.
-author:Waurich"
-  input tuple<Integer,Option<BackendDAE.Equation>,BackendDAE.Equation> tpl;
-  output String s;
-algorithm
-  if isSome(Util.tuple32(tpl)) then
-    s := "";
-  else
-    s := BackendDump.equationString(Util.getOption(Util.tuple32(tpl)));
-  end if;
-  s := "Original Eq "+intString(Util.tuple31(tpl))+": "+s+"\n\t-->"+BackendDump.equationString(Util.tuple33(tpl))+"";
-end eqnstplDebugString;
-
 
 public function minimalStructurallySingularSystem "author: Frenkel TUD - 2012-04,
   checks if the subset of equations is minimal structurally singular. The
@@ -1391,44 +1377,6 @@ algorithm
     else inCount;
   end match;
 end countStateCandidates;
-
-protected function countStateCandidatesWithNever
-"author: kabdelhak FHB 2019-07
-  count the number of states with stateSelect.never"
-  input BackendDAE.Var inVar;
-  input Integer inCount;
-  output BackendDAE.Var outVar = inVar;
-  output Integer outCount;
-algorithm
-  outCount := match inVar
-    local
-      Integer diffcount,statecount;
-      Boolean b;
-    case BackendDAE.VAR(varKind=BackendDAE.STATE(index=1))
-      algorithm
-        // do only count states with stateSelect.never
-        b := BackendVariable.varStateSelectNever(inVar);
-        statecount := if b then inCount+1 else inCount;
-      then statecount;
-
-    case BackendDAE.VAR(varKind=BackendDAE.STATE(derName=SOME(_)))
-      algorithm
-        // do only count states with stateSelect.never, but ignore only higest state
-        b := BackendVariable.varStateSelectNever(inVar);
-        statecount := if not b then inCount+1 else inCount;
-      then statecount;
-
-    case BackendDAE.VAR(varKind=BackendDAE.STATE(index=diffcount,derName=NONE()))
-      algorithm
-        statecount := diffcount + inCount;
-        // do only count states with stateSelect.never, but ignore only higest state
-        b := BackendVariable.varStateSelectNever(inVar);
-        statecount := if not b then statecount-1 else statecount;
-      then statecount;
-
-    else inCount;
-  end match;
-end countStateCandidatesWithNever;
 
 protected function countOrgEqns
 "author: Frenkel TUD 2012-06
@@ -2728,36 +2676,6 @@ algorithm
   vars := List.select1(vars,intGt,0);
   oAcc := listAppend(vars,iAcc);
 end getCompsExtraVars;
-
-protected function dumpBlock
-  input list<Integer> comp;
-  input array<Integer> iMapIncRowEqn;
-  input Integer nvars;
-  input BackendDAE.EqSystem syst;
-protected
-  list<Integer> eqns;
-  list<Integer> ilst,ilst1;
-  array<Integer> ass2,invindexmap;
-  BackendDAE.AdjacencyMatrix m;
-algorithm
-  BackendDAE.EQSYSTEM(m=SOME(m),matching=BackendDAE.MATCHING(ass1=invindexmap,ass2=ass2)) := syst;
-  eqns := List.map1r(comp,arrayGet,iMapIncRowEqn);
-  eqns := List.uniqueIntN(eqns, BackendDAEUtil.equationArraySizeDAE(syst));
-  ilst := List.map1r(comp,arrayGet,ass2);
-  (ilst1,ilst) := List.split1OnTrue(ilst,intGt,nvars);
-  ilst1 := List.map1(ilst1,intSub,nvars);
-  ilst1 := List.map1r(ilst1,arrayGet,invindexmap);
-  ilst1 := listAppend(ilst,ilst1);
-  // add states of that level
-  //ilst1 := List.flatten(List.map1r(comp,arrayGet,m));
-  //(ilst1,_) := List.split1OnTrue(ilst1,intGt,nvars);
-  //ilst1 := List.map1(ilst1,intSub,nvars);
-  //ilst1 := List.map1r(ilst1,arrayGet,invindexmap);
-  //ilst := List.unionIntN(ilst, ilst1, nvars);
-  print("##########################\n");
-  print(BackendDump.dumpMarkedVars(syst, ilst1) + "\n");
-  print(BackendDump.dumpMarkedEqns(syst, eqns));
-end dumpBlock;
 
 protected function getStateIndexes
   input BackendDAE.Var inVar;

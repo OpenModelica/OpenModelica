@@ -96,7 +96,7 @@ readFile("BranchingDynamicPipes.mo");
 //         connect(pipe3.port_b, pipe4.port_a);
 //         connect(pipe4.port_b, boundary4.ports[1]);
 //         connect(heat2.port, pipe2.heatPorts);
-//         annotation(experiment(StopTime = 10), __Dymola_Commands(file(ensureSimulated = true) = \"modelica://Modelica/Resources/Scripts/Dymola/Fluid/BranchingDynamicPipes/plotResults.mos\"));
+//         annotation(experiment(StopTime = 10), __Dymola_Commands(file(ensureSimulated = true) = \"modelica://Modelica/BranchingDynamicPipes_Resources/Modelica/Resources/Scripts/Dymola/Fluid/BranchingDynamicPipes/plotResults.mos\"));
 //       end BranchingDynamicPipes;
 //     end Examples;
 //

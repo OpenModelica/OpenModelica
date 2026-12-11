@@ -231,7 +231,7 @@ impl CEngine {
             si.needToReThrow = 0;
             driver::note_no_throw_assert();
         }
-        if rc != -1 && !crate::support::error_raised(self.rt.thread_data) {
+        if !crate::support::error_raised(self.rt.thread_data) && rc != -1 {
             return Ok(());
         }
         if Self::error_absorbed(self.driver_stage()) {
@@ -273,6 +273,10 @@ impl SimEngine for CEngine {
     /// C's `currentContext`, mapped past the layout's end (`data::CONTEXT_OFF`).
     fn context_addr(&mut self) -> u32 {
         self.rt.layout.total + crate::data::CONTEXT_OFF
+    }
+
+    fn spatial_history(&mut self, action: driver::SpatialHistory) -> bool {
+        crate::spatial::history(self.rt.data, action)
     }
 
     /// The `[stage, hit]` pair, in the driver's own memory past the layout's end.
@@ -843,9 +847,7 @@ impl SimEngine for CEngine {
         if linear {
             for i in 0..md.nLinearSystems.max(0) as usize {
                 let ls = unsafe { &mut *si.linearSystemData.add(i) };
-                if let Some(f) = ls.initializeStaticLSData {
-                    unsafe { f(data, td, ls, 0) };
-                }
+                crate::support::initialize_static_ls_data(data, td, ls);
             }
         } else {
             for i in 0..md.nNonLinearSystems.max(0) as usize {

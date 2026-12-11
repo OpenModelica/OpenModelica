@@ -57,9 +57,13 @@ We simulate as usual, after setting the profiling flag:
   .. error ::
     Profiling output should go here, but is currently broken on the build server.
 
+The times in the report below are dummy values, so that the guide is the same
+in each build.
+
 .. omc-mos ::
   :hidden:
 
+  system("python3 ../source/dummy_profile.py ProfilingTest '" + getInstallationDirectoryPath() + "'")
   system("pandoc -o ProfilingTest_prof.rst ProfilingTest_prof.html")
   system("sed -i= 's/:target: ProfilingTest_prof.*/:width: 32px/' ProfilingTest_prof.rst")
   system("mv ProfilingTest_prof.rst ../source/ProfilingTest_prof.inc")

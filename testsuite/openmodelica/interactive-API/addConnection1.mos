@@ -1,7 +1,6 @@
 // name: addConnection1
 // keywords:
 // status: correct
-// cflags: -d=newInst
 //
 // Tests the addConnection API.
 //

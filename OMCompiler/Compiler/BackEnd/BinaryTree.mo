@@ -173,28 +173,6 @@ algorithm
   end match;
 end treeGet3;
 
-public function treeAddList "author: Frenkel TUD"
-  input BinTree inBinTree;
-  input list<Key> inKeyLst;
-  output BinTree outBinTree;
-algorithm
-  outBinTree := match (inBinTree,inKeyLst)
-    local
-      Key key;
-      list<Key> res;
-      BinTree bt,bt_1,bt_2;
-
-    case (bt,{}) then bt;
-
-    case (bt,key::res)
-      algorithm
-        bt_1 := treeAdd(bt,key,0);
-        bt_2 := treeAddList(bt_1,res);
-      then
-        bt_2;
-  end match;
-end treeAddList;
-
 public function treeAdd "author: PA
   Copied from generic implementation. Changed that no hashfunction is passed
   since a string (ComponentRef) can not be uniquely mapped to an int. Therefore we need to compare two strings

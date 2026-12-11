@@ -926,15 +926,6 @@ algorithm
 annotation(__OpenModelica_EarlyInline = true);
 end makeIdentPathFromString;
 
-public function makeQualifiedPathFromStrings
-  input String s1;
-  input String s2;
-  output Absyn.Path p;
-algorithm
-  p := Absyn.QUALIFIED(s1,Absyn.IDENT(s2));
-annotation(__OpenModelica_EarlyInline = true);
-end makeQualifiedPathFromStrings;
-
 public function className
   "Returns the class name of a Absyn.Class."
   input Absyn.Class cl;
@@ -1020,18 +1011,6 @@ algorithm
     else false;
   end match;
 end isClassdef;
-
-public function printImportString
-  "This function takes a Absyn.Import and prints it as a flat-string."
-  input Absyn.Import imp;
-  output String ostring;
-algorithm
-  ostring := match imp
-    case Absyn.NAMED_IMPORT() then imp.name;
-    case Absyn.QUAL_IMPORT() then pathString(imp.path);
-    case Absyn.UNQUAL_IMPORT() then pathString(imp.path);
-  end match;
-end printImportString;
 
 public function expString "returns the string of an expression if it is a string constant."
   input Absyn.Exp exp;
@@ -1246,13 +1225,6 @@ function pathStringDefault
   input Absyn.Path path;
   output String s = pathString(path);
 end pathStringDefault;
-
-public function classNameCompare
-  input Absyn.Class c1,c2;
-  output Integer o;
-algorithm
-  o := stringCompare(c1.name, c2.name);
-end classNameCompare;
 
 public function classNameGreater
   input Absyn.Class c1,c2;
@@ -1526,18 +1498,6 @@ algorithm
     else hash;
   end match;
 end modificationHashContinue;
-
-public function optPathString "Returns a path converted to string or an empty string if nothing exist"
-  input Option<Absyn.Path> inPathOption;
-  output String outString;
-algorithm
-  outString := match inPathOption
-    local
-      Absyn.Path p;
-    case NONE() then "";
-    case SOME(p) then pathString(p);
-  end match;
-end optPathString;
 
 public function pathStringUnquoteReplaceDot
 " Changes a path to string. Uses the input string as separator.
@@ -1851,34 +1811,6 @@ algorithm
   end match;
 end pathToStringListReverse;
 
-public function addSubscriptsLast
-  "Function for appending subscripts at end of last ident"
-  input Absyn.ComponentRef icr;
-  input list<Absyn.Subscript> i;
-  output Absyn.ComponentRef ocr;
-algorithm
-  ocr := match icr
-    local
-      list<Absyn.Subscript> subs;
-      String id;
-      Absyn.ComponentRef cr;
-
-    case Absyn.CREF_IDENT(id,subs)
-      then Absyn.CREF_IDENT(id, listAppend(subs, i));
-
-    case Absyn.CREF_QUAL(id,subs,cr)
-      algorithm
-        cr := addSubscriptsLast(cr,i);
-      then
-        Absyn.CREF_QUAL(id,subs,cr);
-    case Absyn.CREF_FULLYQUALIFIED(cr)
-      algorithm
-        cr := addSubscriptsLast(cr,i);
-      then
-        crefMakeFullyQualified(cr);
-  end match;
-end addSubscriptsLast;
-
 public function crefReplaceFirst
   "Replaces the first part of a cref with another cref."
   input Absyn.ComponentRef cref;
@@ -1893,36 +1825,6 @@ algorithm
       then Absyn.ComponentRef.CREF_FULLYQUALIFIED(crefReplaceFirst(cref.componentRef, replacement));
   end match;
 end crefReplaceFirst;
-
-public function crefReplaceFirstIdent "
-  Replaces the first part of a cref with a replacement path:
-  (a[4].b.c[3], d.e) => d.e[4].b.c[3]
-  (a[3], b.c.d) => b.c.d[3]
-"
-  input Absyn.ComponentRef icref;
-  input Absyn.Path replPath;
-  output Absyn.ComponentRef outCref;
-algorithm
-  outCref := match icref
-    local
-      list<Absyn.Subscript> subs;
-      Absyn.ComponentRef cr,cref;
-    case Absyn.CREF_FULLYQUALIFIED(componentRef = cr)
-      algorithm
-        cr := crefReplaceFirstIdent(cr,replPath);
-      then crefMakeFullyQualified(cr);
-    case Absyn.CREF_QUAL(componentRef = cr, subscripts = subs)
-      algorithm
-        cref := pathToCref(replPath);
-        cref := addSubscriptsLast(cref,subs);
-      then joinCrefs(cref,cr);
-    case Absyn.CREF_IDENT(subscripts = subs)
-      algorithm
-        cref := pathToCref(replPath);
-        cref := addSubscriptsLast(cref,subs);
-      then cref;
-  end match;
-end crefReplaceFirstIdent;
 
 public function pathPrefixOf
   "Returns true if prefixPath is a prefix of path, false otherwise."
@@ -2005,286 +1907,12 @@ algorithm
   end match;
 end removePrefixOpt;
 
-public function removePartialPrefix
-  "Tries to remove a given prefix from a path with removePrefix. If it fails it
-  removes the first identifier in the prefix and tries again, until it either
-  succeeds or reaches the end of the prefix. Ex:
-    removePartialPrefix(A.B.C, B.C.D.E) => D.E
-  "
-  input Absyn.Path inPrefix;
-  input Absyn.Path inPath;
-  output Absyn.Path outPath;
-algorithm
-  outPath := matchcontinue inPrefix
-    case _ then removePrefix(inPrefix, inPath);
-    case Absyn.QUALIFIED() then removePrefix(inPrefix.path, inPath);
-    case Absyn.FULLYQUALIFIED() then removePartialPrefix(inPrefix.path, inPath);
-    else inPath;
-  end matchcontinue;
-end removePartialPrefix;
-
-public function getCrefsFromSubs
-  "Author BZ 2009-08
-   Function for getting ComponentRefs out from Subscripts"
-  input list<Absyn.Subscript> isubs;
-  input Boolean includeSubs "include crefs from array subscripts";
-  input Boolean includeFunctions "note that if you say includeSubs = false then you won't get the functions from array subscripts";
-  output list<Absyn.ComponentRef> crefs;
-algorithm
-  crefs := match isubs
-    local
-      list<Absyn.ComponentRef> crefs1;
-      Absyn.Exp exp;
-      list<Absyn.Subscript> subs;
-
-    case {} then {};
-
-    case Absyn.NOSUB()::subs then getCrefsFromSubs(subs,includeSubs,includeFunctions);
-
-    case Absyn.SUBSCRIPT(exp)::subs
-      algorithm
-        crefs1 := getCrefsFromSubs(subs,includeSubs,includeFunctions);
-        crefs := getCrefFromExp(exp,includeSubs,includeFunctions);
-      then
-        listAppend(crefs,crefs1);
-  end match;
-end getCrefsFromSubs;
-
-public function getCrefFromExp
-  "Returns a flattened list of the
-   component references in an expression"
-  input Absyn.Exp inExp;
-  input Boolean includeSubs "include crefs from array subscripts";
-  input Boolean includeFunctions "note that if you say includeSubs = false then you won't get the functions from array subscripts";
-  output list<Absyn.ComponentRef> outComponentRefLst;
-algorithm
-  outComponentRefLst := match inExp
-    local
-      Absyn.ComponentRef cr;
-      list<Absyn.ComponentRef> l1,l2,res;
-      Absyn.ComponentCondition e1,e2,e3;
-      Absyn.FunctionArgs farg;
-      list<Absyn.ComponentCondition> expl;
-      list<list<Absyn.ComponentCondition>> expll;
-      list<Absyn.Subscript> subs;
-      list<list<Absyn.ComponentRef>> lstres1;
-      list<list<Absyn.ComponentRef>> crefll;
-
-    case Absyn.INTEGER() then {};
-    case Absyn.REAL() then {};
-    case Absyn.STRING() then {};
-    case Absyn.BOOL() then {};
-    case Absyn.CREF(componentRef = Absyn.ALLWILD()) then {};
-    case Absyn.CREF(componentRef = Absyn.WILD()) then {};
-    case Absyn.CREF(componentRef = cr) guard not includeSubs then {cr};
-
-    case Absyn.CREF(componentRef = (cr))
-      algorithm
-        subs := getSubsFromCref(cr,includeSubs,includeFunctions);
-        l1 := getCrefsFromSubs(subs,includeSubs,includeFunctions);
-      then cr::l1;
-
-    case Absyn.BINARY(exp1 = e1,exp2 = e2)
-      algorithm
-        l1 := getCrefFromExp(e1,includeSubs,includeFunctions);
-        l2 := getCrefFromExp(e2,includeSubs,includeFunctions);
-        res := listAppend(l1, l2);
-      then
-        res;
-
-    case Absyn.UNARY(exp = e1)
-      algorithm
-        res := getCrefFromExp(e1,includeSubs,includeFunctions);
-      then
-        res;
-
-    case Absyn.LBINARY(exp1 = e1,exp2 = e2)
-      algorithm
-        l1 := getCrefFromExp(e1,includeSubs,includeFunctions);
-        l2 := getCrefFromExp(e2,includeSubs,includeFunctions);
-        res := listAppend(l1, l2);
-      then
-        res;
-
-    case Absyn.LUNARY(exp = e1)
-      algorithm
-        res := getCrefFromExp(e1,includeSubs,includeFunctions);
-      then
-        res;
-
-    case Absyn.RELATION(exp1 = e1,exp2 = e2)
-      algorithm
-        l1 := getCrefFromExp(e1,includeSubs,includeFunctions);
-        l2 := getCrefFromExp(e2,includeSubs,includeFunctions);
-        res := listAppend(l1, l2);
-      then
-        res;
-
-    // TODO: Handle else if-branches.
-    case Absyn.IFEXP(ifExp = e1,trueBranch = e2,elseBranch = e3)
-      then List.flatten({
-        getCrefFromExp(e1, includeSubs, includeFunctions),
-        getCrefFromExp(e2, includeSubs, includeFunctions),
-        getCrefFromExp(e3, includeSubs, includeFunctions)});
-
-    case Absyn.CALL(function_ = cr, functionArgs = farg)
-      algorithm
-        res := getCrefFromFarg(farg,includeSubs,includeFunctions);
-        res := if includeFunctions then cr::res else res;
-      then
-        res;
-    case Absyn.PARTEVALFUNCTION(function_ = cr, functionArgs = farg)
-      algorithm
-        res := getCrefFromFarg(farg,includeSubs,includeFunctions);
-        res := if includeFunctions then cr::res else res;
-      then
-        res;
-    case Absyn.ARRAY(arrayExp = expl)
-      algorithm
-        lstres1 := List.map2(expl, getCrefFromExp, includeSubs, includeFunctions);
-        res := List.flatten(lstres1);
-      then
-        res;
-    case Absyn.MATRIX(matrix = expll)
-      algorithm
-        res := List.flatten(List.flatten(List.map2List(expll, getCrefFromExp, includeSubs, includeFunctions)));
-      then
-        res;
-    case Absyn.RANGE(start = e1,step = SOME(e3),stop = e2)
-      algorithm
-        l1 := getCrefFromExp(e1,includeSubs,includeFunctions);
-        l2 := getCrefFromExp(e2,includeSubs,includeFunctions);
-        l2 := listAppend(l1, l2);
-        l1 := getCrefFromExp(e3,includeSubs,includeFunctions);
-        res := listAppend(l1, l2);
-      then
-        res;
-    case Absyn.RANGE(start = e1,step = NONE(),stop = e2)
-      algorithm
-        l1 := getCrefFromExp(e1,includeSubs,includeFunctions);
-        l2 := getCrefFromExp(e2,includeSubs,includeFunctions);
-        res := listAppend(l1, l2);
-      then
-        res;
-
-    case Absyn.END() then {};
-
-    case Absyn.TUPLE(expressions = expl)
-      algorithm
-        crefll := List.map2(expl,getCrefFromExp,includeSubs,includeFunctions);
-        res := List.flatten(crefll);
-      then
-        res;
-
-    case Absyn.CODE() then {};
-
-    case Absyn.AS(exp = e1) then getCrefFromExp(e1,includeSubs,includeFunctions);
-
-    case Absyn.CONS(e1,e2)
-      algorithm
-        l1 := getCrefFromExp(e1,includeSubs,includeFunctions);
-        l2 := getCrefFromExp(e2,includeSubs,includeFunctions);
-        res := listAppend(l1, l2);
-      then
-        res;
-
-    case Absyn.LIST(expl)
-      algorithm
-        crefll := List.map2(expl,getCrefFromExp,includeSubs,includeFunctions);
-        res := List.flatten(crefll);
-      then
-        res;
-
-    case Absyn.MATCHEXP() then fail();
-
-    case Absyn.DOT()
-      // inExp.index is only allowed to contain names to index the function call; not crefs that are evaluated in any way
-      then getCrefFromExp(inExp.exp,includeSubs,includeFunctions);
-
-    case Absyn.EXPRESSIONCOMMENT()
-      then getCrefFromExp(inExp.exp,includeSubs,includeFunctions);
-
-    case Absyn.SUBSCRIPTED_EXP()
-      algorithm
-        l1 := getCrefFromExp(inExp.exp, includeSubs, includeFunctions);
-
-        if includeSubs then
-          l2 := getCrefsFromSubs(inExp.subscripts, includeSubs, includeFunctions);
-          l1 := listAppend(l2, l1);
-        end if;
-      then
-        l1;
-
-    case Absyn.BREAK() then {};
-    case Absyn.UNITFUL_LITERAL() then {};
-
-    else
-      algorithm
-        Error.addInternalError(getInstanceName() + " failed " + Dump.printExpStr(inExp), sourceInfo());
-      then fail();
-  end match;
-end getCrefFromExp;
-
-public function getCrefFromFarg "Returns the flattened list of all component references
-  present in a list of function arguments."
-  input Absyn.FunctionArgs inFunctionArgs;
-  input Boolean includeSubs "include crefs from array subscripts";
-  input Boolean includeFunctions "note that if you say includeSubs = false then you won't get the functions from array subscripts";
-  output list<Absyn.ComponentRef> outComponentRefLst;
-algorithm
-  outComponentRefLst := match inFunctionArgs
-    local
-      list<list<Absyn.ComponentRef>> l1,l2;
-      list<Absyn.ComponentRef> fl1,fl2,fl3,res;
-      list<Absyn.ComponentCondition> expl;
-      list<Absyn.NamedArg> nargl;
-      Absyn.ForIterators iterators;
-      Absyn.Exp exp;
-
-    case Absyn.FUNCTIONARGS(args = expl,argNames = nargl)
-      algorithm
-        l1 := List.map2(expl, getCrefFromExp, includeSubs, includeFunctions);
-        fl1 := List.flatten(l1);
-        l2 := List.map2(nargl, getCrefFromNarg, includeSubs, includeFunctions);
-        fl2 := List.flatten(l2);
-        res := listAppend(fl1, fl2);
-      then
-        res;
-
-    case Absyn.FOR_ITER_FARG(exp,_,iterators)
-      algorithm
-        l1 := List.map2Option(List.map(iterators,iteratorRange),getCrefFromExp,includeSubs,includeFunctions);
-        l2 := List.map2Option(List.map(iterators,iteratorGuard),getCrefFromExp,includeSubs,includeFunctions);
-        fl1 := List.flatten(l1);
-        fl2 := List.flatten(l2);
-        fl3 := getCrefFromExp(exp,includeSubs,includeFunctions);
-        res := listAppend(fl1,listAppend(fl2, fl3));
-      then
-        res;
-
-  end match;
-end getCrefFromFarg;
-
 public function iteratorName
   input Absyn.ForIterator iterator;
   output String name;
 algorithm
   Absyn.ITERATOR(name=name) := iterator;
 end iteratorName;
-
-public function iteratorRange
-  input Absyn.ForIterator iterator;
-  output Option<Absyn.Exp> range;
-algorithm
-  Absyn.ITERATOR(range=range) := iterator;
-end iteratorRange;
-
-public function iteratorGuard
-  input Absyn.ForIterator iterator;
-  output Option<Absyn.Exp> guardExp;
-algorithm
-  Absyn.ITERATOR(guardExp=guardExp) := iterator;
-end iteratorGuard;
 
 // stefan
 public function getNamedFuncArgNamesAndValues
@@ -2298,16 +1926,6 @@ algorithm
     values := arg.argValue :: values;
   end for;
 end getNamedFuncArgNamesAndValues;
-
-protected function getCrefFromNarg "Returns the flattened list of all component references
-  present in a list of named function arguments."
-  input Absyn.NamedArg inNamedArg;
-  input Boolean includeSubs "include crefs from array subscripts";
-  input Boolean includeFunctions "note that if you say includeSubs = false then you won't get the functions from array subscripts";
-  output list<Absyn.ComponentRef> outComponentRefLst;
-algorithm
-  outComponentRefLst := getCrefFromExp(inNamedArg.argValue, includeSubs, includeFunctions);
-end getCrefFromNarg;
 
 public function joinPaths "This function joins two paths"
   input Absyn.Path inPath1;
@@ -2328,32 +1946,6 @@ algorithm
     case(p,Absyn.FULLYQUALIFIED(p2)) then joinPaths(p,p2);
   end match;
 end joinPaths;
-
-public function joinPathsOpt "This function joins two paths when the first one might be NONE"
-  input Option<Absyn.Path> inPath1;
-  input Absyn.Path inPath2;
-  output Absyn.Path outPath;
-algorithm
-  outPath := match inPath1
-    local Absyn.Path p;
-    case NONE() then inPath2;
-    case SOME(p) then joinPaths(p, inPath2);
-  end match;
-end joinPathsOpt;
-
-public function joinPathsOptSuffix
-  input Absyn.Path inPath1;
-  input Option<Absyn.Path> inPath2;
-  output Absyn.Path outPath;
-algorithm
-  outPath := match inPath2
-    local
-      Absyn.Path p;
-
-    case SOME(p) then joinPaths(inPath1, p);
-    else inPath1;
-  end match;
-end joinPathsOptSuffix;
 
 public function stripLast "Returns the path given as argument to
   the function minus the last ident."
@@ -2536,35 +2128,6 @@ algorithm
   end match;
 end pathToCref;
 
-public function pathToCrefWithSubs
-  "This function converts a Absyn.Path to a Absyn.ComponentRef, and applies the given
-  subscripts to the last identifier."
-  input Absyn.Path inPath;
-  input list<Absyn.Subscript> inSubs;
-  output Absyn.ComponentRef outComponentRef;
-algorithm
-  outComponentRef := match inPath
-    local
-      Absyn.Ident i;
-      Absyn.ComponentRef c;
-      Absyn.Path p;
-
-    case Absyn.IDENT(name = i) then Absyn.CREF_IDENT(i, inSubs);
-
-    case Absyn.QUALIFIED(name = i, path = p)
-      algorithm
-        c := pathToCrefWithSubs(p, inSubs);
-      then
-        Absyn.CREF_QUAL(i, {}, c);
-
-    case Absyn.FULLYQUALIFIED(p)
-      algorithm
-        c := pathToCrefWithSubs(p, inSubs);
-      then
-        crefMakeFullyQualified(c);
-  end match;
-end pathToCrefWithSubs;
-
 public function crefLastIdent
   "Returns the last identifier in a component reference."
   input Absyn.ComponentRef cref;
@@ -2576,19 +2139,6 @@ algorithm
     case Absyn.CREF_FULLYQUALIFIED() then crefLastIdent(cref.componentRef);
   end match;
 end crefLastIdent;
-
-public function crefFirstIdentNoSubs
-  "Returns the basename of the component reference, but fails if it encounters
-  any subscripts."
-  input Absyn.ComponentRef cref;
-  output Absyn.Ident outIdent;
-algorithm
-  outIdent := match cref
-    case Absyn.CREF_IDENT(subscripts = {}) then cref.name;
-    case Absyn.CREF_QUAL(subscripts = {}) then cref.name;
-    case Absyn.CREF_FULLYQUALIFIED() then crefFirstIdentNoSubs(cref.componentRef);
-  end match;
-end crefFirstIdentNoSubs;
 
 public function crefIsIdent
   "Returns true if the component reference is a simple identifier, otherwise false."
@@ -2635,32 +2185,6 @@ algorithm
     case Absyn.CREF_FULLYQUALIFIED() then crefLastSubs(cref.componentRef);
   end match;
 end crefLastSubs;
-
-public function crefSetFirstSubs
-  "Sets the subscripts of the first part of an Absyn.ComponentRef."
-  input output Absyn.ComponentRef cref;
-  input list<Absyn.Subscript> subscripts;
-algorithm
-  () := match cref
-    case Absyn.ComponentRef.CREF_IDENT()
-      algorithm
-        cref.subscripts := subscripts;
-      then
-        ();
-
-    case Absyn.ComponentRef.CREF_QUAL()
-      algorithm
-        cref.subscripts := subscripts;
-      then
-        ();
-
-    case Absyn.ComponentRef.CREF_FULLYQUALIFIED()
-      algorithm
-        cref.componentRef := crefSetFirstSubs(cref.componentRef, subscripts);
-      then
-        ();
-  end match;
-end crefSetFirstSubs;
 
 public function crefSetLastSubs
   input output Absyn.ComponentRef cref;
@@ -2763,18 +2287,6 @@ algorithm
     else exp;
   end match;
 end stripCommentExpressionsHelper;
-
-public function crefGetLastIdent
-  "Gets the last ident in a Absyn.ComponentRef"
-  input Absyn.ComponentRef cref;
-  output Absyn.Ident ident;
-algorithm
-  ident := match cref
-    case Absyn.CREF_IDENT() then cref.name;
-    case Absyn.CREF_QUAL() then crefGetLastIdent(cref.componentRef);
-    case Absyn.CREF_FULLYQUALIFIED() then crefGetLastIdent(cref.componentRef);
-  end match;
-end crefGetLastIdent;
 
 public function crefGetLastSubs
   "Gets the last subscripts in a Absyn.ComponentRef"
@@ -3187,17 +2699,6 @@ algorithm
   end match;
 end crefEqual;
 
-public function crefFirstEqual
-  "@author: adrpo
-   a.b, a -> true
-   b.c, a -> false"
-  input Absyn.ComponentRef iCr1;
-  input Absyn.ComponentRef iCr2;
-  output Boolean outBoolean;
-algorithm
-  outBoolean := stringEq(crefFirstIdent(iCr1),crefFirstIdent(iCr2));
-end crefFirstEqual;
-
 public function subscriptEqual
   input Absyn.Subscript inSubscript1;
   input Absyn.Subscript inSubscript2;
@@ -3221,25 +2722,6 @@ public function subscriptsEqual
 algorithm
   outIsEqual := List.isEqualOnTrue(inSubList1, inSubList2, subscriptEqual);
 end subscriptsEqual;
-
-public function crefEqualNoSubs
-  "Checks if the name of a Absyn.ComponentRef is equal to the name
-   of another Absyn.ComponentRef without checking subscripts.
-   See also crefEqual."
-  input Absyn.ComponentRef cr1;
-  input Absyn.ComponentRef cr2;
-  output Boolean equal;
-algorithm
-  equal := match (cr1,cr2)
-    case (Absyn.CREF_IDENT(), Absyn.CREF_IDENT())
-      then stringEq(cr1.name, cr2.name);
-    case (Absyn.CREF_QUAL(), Absyn.CREF_QUAL())
-      then stringEq(cr1.name, cr2.name) and crefEqualNoSubs(cr1.componentRef, cr2.componentRef);
-    case (Absyn.CREF_FULLYQUALIFIED(), Absyn.CREF_FULLYQUALIFIED())
-      then crefEqualNoSubs(cr1.componentRef, cr2.componentRef);
-    else false;
-  end match;
-end crefEqualNoSubs;
 
 public function crefCompare
   input Absyn.ComponentRef cr1;
@@ -3366,133 +2848,6 @@ end getClassName;
 
 public type IteratorIndexedCref = tuple<Absyn.ComponentRef, Integer>;
 
-public function findIteratorIndexedCrefs
-  "Find all crefs in an expression which are subscripted with the given
-   iterator, and return a list of cref-Integer tuples, where the cref is the
-   index of the subscript."
-  input Absyn.Exp inExp;
-  input String inIterator;
-  input list<IteratorIndexedCref> inCrefs = {};
-  output list<IteratorIndexedCref> outCrefs;
-algorithm
-  (_, outCrefs) := traverseExp(inExp,
-    function findIteratorIndexedCrefs_traverser(inIterator = inIterator), {});
-  outCrefs := List.fold(outCrefs,
-    function List.unionEltOnTrue(inCompFunc = iteratorIndexedCrefsEqual), inCrefs);
-end findIteratorIndexedCrefs;
-
-protected function findIteratorIndexedCrefs_traverser
-  "Traversal function used by deduceReductionIterationRange. Used to find crefs
-   which are subscripted by a given iterator."
-  input Absyn.Exp inExp;
-  input list<IteratorIndexedCref> inCrefs;
-  input String inIterator;
-  output Absyn.Exp outExp = inExp;
-  output list<IteratorIndexedCref> outCrefs;
-algorithm
-  outCrefs := match inExp
-    case Absyn.CREF()
-      then getIteratorIndexedCrefs(inExp.componentRef, inIterator, inCrefs);
-
-    else inCrefs;
-  end match;
-end findIteratorIndexedCrefs_traverser;
-
-protected function iteratorIndexedCrefsEqual
-  "Checks whether two cref-index pairs are equal."
-  input IteratorIndexedCref inCref1;
-  input IteratorIndexedCref inCref2;
-  output Boolean outEqual;
-protected
-  Absyn.ComponentRef cr1, cr2;
-  Integer idx1, idx2;
-algorithm
-  (cr1, idx1) := inCref1;
-  (cr2, idx2) := inCref2;
-  outEqual := idx1 == idx2 and crefEqual(cr1, cr2);
-end iteratorIndexedCrefsEqual;
-
-protected function getIteratorIndexedCrefs
-  "Checks if the given component reference is subscripted by the given iterator.
-   Only cases where a subscript consists of only the iterator is considered.
-   If so it adds a cref-index pair to the list, where the cref is the subscripted
-   cref without subscripts, and the index is the subscripted dimension. E.g. for
-   iterator i:
-     a[i] => (a, 1), b[1, i] => (b, 2), c[i+1] => (), d[2].e[i] => (d[2].e, 1)"
-  input Absyn.ComponentRef inCref;
-  input String inIterator;
-  input list<IteratorIndexedCref> inCrefs;
-  output list<IteratorIndexedCref> outCrefs = inCrefs;
-protected
-  list<tuple<Absyn.ComponentRef, Integer>> crefs;
-algorithm
-  outCrefs := match inCref
-    local
-      list<Absyn.Subscript> subs;
-      Integer idx;
-      String name, id;
-      Absyn.ComponentRef cref;
-
-    case Absyn.CREF_IDENT(name = id, subscripts = subs)
-      algorithm
-        // For each subscript, check if the subscript consists of only the
-        // iterator we're looking for.
-        idx := 1;
-        for sub in subs loop
-          () := match sub
-            case Absyn.SUBSCRIPT(subscript = Absyn.CREF(componentRef =
-                Absyn.CREF_IDENT(name = name, subscripts = {})))
-              algorithm
-                if name == inIterator then
-                  outCrefs := (Absyn.CREF_IDENT(id, {}), idx) :: outCrefs;
-                end if;
-              then
-                ();
-
-            else ();
-          end match;
-
-          idx := idx + 1;
-        end for;
-      then
-        outCrefs;
-
-    case Absyn.CREF_QUAL(name = id, subscripts = subs, componentRef = cref)
-      algorithm
-        crefs := getIteratorIndexedCrefs(cref, inIterator, {});
-
-        // Append the prefix from the qualified cref to any matches, and add
-        // them to the result list.
-        for cr in crefs loop
-          (cref, idx) := cr;
-          outCrefs := (Absyn.CREF_QUAL(id, subs, cref), idx) :: outCrefs;
-        end for;
-      then
-        getIteratorIndexedCrefs(Absyn.CREF_IDENT(id, subs), inIterator, outCrefs);
-
-    case Absyn.CREF_FULLYQUALIFIED(componentRef = cref)
-      algorithm
-        crefs := getIteratorIndexedCrefs(cref, inIterator, {});
-
-        // Make any matches fully qualified, and add them to the result list.
-        for cr in crefs loop
-          (cref, idx) := cr;
-          outCrefs := (Absyn.CREF_FULLYQUALIFIED(cref), idx) :: outCrefs;
-        end for;
-      then
-        outCrefs;
-
-    else inCrefs;
-  end match;
-end getIteratorIndexedCrefs;
-
-public function getFileNameFromInfo
-  input SourceInfo inInfo;
-  output String inFileName;
-algorithm
-  SOURCEINFO(fileName = inFileName) := inInfo;
-end getFileNameFromInfo;
-
 public function isOuter
 "@author: adrpo
   this function returns true if the given Absyn.InnerOuter
@@ -3521,17 +2876,6 @@ algorithm
   end match;
 end isInner;
 
-public function isOnlyInner
-  "Returns true if the Absyn.InnerOuter is Absyn.INNER, false otherwise."
-  input Absyn.InnerOuter inIO;
-  output Boolean outOnlyInner;
-algorithm
-  outOnlyInner := match inIO
-    case Absyn.INNER() then true;
-    else false;
-  end match;
-end isOnlyInner;
-
 public function isOnlyOuter
   "Returns true if the Absyn.InnerOuter is Absyn.OUTER, false otherwise."
   input Absyn.InnerOuter inIO;
@@ -3542,26 +2886,6 @@ algorithm
     else false;
   end match;
 end isOnlyOuter;
-
-public function isInnerOuter
-  input Absyn.InnerOuter inIO;
-  output Boolean outIsInnerOuter;
-algorithm
-  outIsInnerOuter := match inIO
-    case Absyn.INNER_OUTER() then true;
-    else false;
-  end match;
-end isInnerOuter;
-
-public function isNotInnerOuter
-  input Absyn.InnerOuter inIO;
-  output Boolean outIsNotInnerOuter;
-algorithm
-  outIsNotInnerOuter := match inIO
-    case Absyn.NOT_INNER_OUTER() then true;
-    else false;
-  end match;
-end isNotInnerOuter;
 
 public function innerOuterEqual "Returns true if two Absyn.InnerOuter's are equal"
   input Absyn.InnerOuter io1;
@@ -3788,15 +3112,6 @@ algorithm
   end match;
 end onlyLiteralsInExpExit;
 
-public function makeCons
-  input Absyn.Exp e1;
-  input Absyn.Exp e2;
-  output Absyn.Exp e;
-algorithm
-  e := Absyn.CONS(e1,e2);
-annotation(__OpenModelica_EarlyInline = true);
-end makeCons;
-
 public function crefIdent
   input Absyn.ComponentRef cr;
   output String str;
@@ -3810,18 +3125,6 @@ public function unqotePathIdents
 algorithm
   path := stringListPath(List.map(pathToStringList(inPath), System.unquoteIdentifier));
 end unqotePathIdents;
-
-public function unqualifyCref
-  "If the given component reference is fully qualified this function removes the
-  fully qualified qualifier, otherwise does nothing."
-  input Absyn.ComponentRef inCref;
-  output Absyn.ComponentRef outCref;
-algorithm
-  outCref := match inCref
-    case Absyn.CREF_FULLYQUALIFIED() then inCref.componentRef;
-    else inCref;
-  end match;
-end unqualifyCref;
 
 public function pathIsFullyQualified
   input Absyn.Path inPath;
@@ -3910,64 +3213,6 @@ algorithm
   end match;
 end innerOuterStr;
 
-public function subscriptExpOpt
-  input Absyn.Subscript inSub;
-  output Option<Absyn.Exp> outExpOpt;
-algorithm
-  outExpOpt := match inSub
-    case Absyn.SUBSCRIPT() then SOME(inSub.subscript);
-    case Absyn.NOSUB() then NONE();
-  end match;
-end subscriptExpOpt;
-
-public function crefInsertSubscriptLstLst
-  input Absyn.Exp inExp;
-  input list<list<Absyn.Subscript>> inLst;
-  output Absyn.Exp outExp;
-  output list<list<Absyn.Subscript>> outLst;
-algorithm
-  (outExp,outLst) := matchcontinue(inExp,inLst)
-    local
-      Absyn.ComponentRef cref,cref2;
-      list<list<Absyn.Subscript>> subs;
-    case (Absyn.CREF(componentRef=cref),subs)
-      algorithm
-        cref2 := crefInsertSubscriptLstLst2(cref,subs);
-      then
-         (Absyn.CREF(cref2),subs);
-    else (inExp,inLst);
-  end matchcontinue;
-end crefInsertSubscriptLstLst;
-
-public function crefInsertSubscriptLstLst2
-"Helper function to crefInsertSubscriptLstLst"
-  input Absyn.ComponentRef inCref;
-  input list<list<Absyn.Subscript>> inSubs;
-  output Absyn.ComponentRef outCref;
-algorithm
-  outCref := matchcontinue(inCref,inSubs)
-    local
-      Absyn.ComponentRef cref, cref2;
-      Absyn.Ident n;
-      list<list<Absyn.Subscript>> subs;
-      list<Absyn.Subscript> s;
-      case (cref,{})
-        then cref;
-      case (Absyn.CREF_IDENT(name = n), {s})
-        then Absyn.CREF_IDENT(n,s);
-      case (Absyn.CREF_QUAL(name = n, componentRef = cref), s::subs)
-        algorithm
-          cref2 := crefInsertSubscriptLstLst2(cref, subs);
-        then
-          Absyn.CREF_QUAL(n,s,cref2);
-      case (Absyn.CREF_FULLYQUALIFIED(componentRef = cref), subs)
-        algorithm
-          cref2 := crefInsertSubscriptLstLst2(cref, subs);
-        then
-          crefMakeFullyQualified(cref2);
-  end matchcontinue;
-end crefInsertSubscriptLstLst2;
-
 public function isCref
   input Absyn.Exp exp;
   output Boolean b;
@@ -3977,39 +3222,6 @@ algorithm
     else false;
   end match;
 end isCref;
-
-public function isTuple
-  input Absyn.Exp exp;
-  output Boolean b;
-algorithm
-  b := match exp
-    case Absyn.TUPLE(__) then true;
-    else false;
-  end match;
-end isTuple;
-
-public function allFieldsAreCrefs
-  "@author: johti
-   Returns true if all fields are crefs"
-  input list<Absyn.Exp> expLst;
-  output Boolean b;
-algorithm
-  b := List.all(expLst, complexIsCref);
-end allFieldsAreCrefs;
-
-public function complexIsCref
-  " @author: johti
-    Returns true if everything contained
-    in the tuple or a cons cell is a constant reference."
-  input Absyn.Exp inExp;
-  output Boolean b;
-algorithm
-  b := match inExp
-    case Absyn.TUPLE(__) then allFieldsAreCrefs(inExp.expressions);
-    case Absyn.CONS(__) then complexIsCref(inExp.head) and complexIsCref(inExp.rest);
-    case _ then isCref(inExp);
-  end match;
-end complexIsCref;
 
 public function isDerCref
   input Absyn.Exp exp;
@@ -4021,75 +3233,6 @@ algorithm
     else false;
   end match;
 end isDerCref;
-
-public function isDerCrefFail
-  input Absyn.Exp exp;
-algorithm
-  Absyn.CALL(function_ = Absyn.CREF_IDENT("der",{}),
-             functionArgs = Absyn.FUNCTIONARGS({Absyn.CREF()},{})) := exp;
-end isDerCrefFail;
-
-public function getExpsFromArrayDim
- "author: adrpo
-  returns all the expressions from array dimension as a list
-  also returns if we have unknown dimensions in the array dimension"
-  input Absyn.ArrayDim inAd;
-  output Boolean hasUnknownDimensions;
-  output list<Absyn.Exp> outExps;
-algorithm
-  (hasUnknownDimensions, outExps) := getExpsFromArrayDim_tail(inAd, {});
-end getExpsFromArrayDim;
-
-public function getExpsFromArrayDimOpt
- "author: adrpo
-  returns all the expressions from array dimension as a list
-  also returns if we have unknown dimensions in the array dimension"
-  input Option<Absyn.ArrayDim> inAdO;
-  output Boolean hasUnknownDimensions;
-  output list<Absyn.Exp> outExps;
-algorithm
-  (hasUnknownDimensions, outExps) := match inAdO
-    local Absyn.ArrayDim ad;
-
-    case NONE() then (false, {});
-    case SOME(ad) then getExpsFromArrayDim_tail(ad, {});
-  end match;
-end getExpsFromArrayDimOpt;
-
-public function getExpsFromArrayDim_tail
- "author: adrpo
-  returns all the expressions from array dimension as a list
-  also returns if we have unknown dimensions in the array dimension"
-  input Absyn.ArrayDim inAd;
-  input list<Absyn.Exp> inAccumulator;
-  output Boolean hasUnknownDimensions;
-  output list<Absyn.Exp> outExps;
-algorithm
-  (hasUnknownDimensions, outExps) := match(inAd, inAccumulator)
-    local
-      list<Absyn.Subscript> rest;
-      Absyn.Exp e;
-      list<Absyn.Exp> exps, acc;
-      Boolean b;
-
-    // handle empty list
-    case ({}, acc) then (false, listReverse(acc));
-
-    // handle Absyn.SUBSCRIPT
-    case (Absyn.SUBSCRIPT(e)::rest, acc)
-      algorithm
-        (b, exps) := getExpsFromArrayDim_tail(rest, e::acc);
-       then
-         (b, exps);
-
-    // handle Absyn.NOSUB
-    case (Absyn.NOSUB()::rest, acc)
-      algorithm
-        (_, exps) := getExpsFromArrayDim_tail(rest, acc);
-       then
-         (true, exps);
-  end match;
-end getExpsFromArrayDim_tail;
 
 public function isInputOrOutput
 "@author: adrpo
@@ -4333,45 +3476,6 @@ algorithm
   Absyn.COMPONENTITEM(component=Absyn.COMPONENT(name=name)) := c;
 end componentName;
 
-public function expContainsInitial
-"@author:
-  returns true if expression contains initial()"
-  input Absyn.Exp inExp;
-  output Boolean hasInitial;
-algorithm
-  hasInitial := matchcontinue inExp
-    local Boolean b;
-    case _
-      algorithm
-        (_, b) := traverseExp(inExp, isInitialTraverseHelper, false);
-      then
-        b;
-    else false;
-  end matchcontinue;
-end expContainsInitial;
-
-protected function isInitialTraverseHelper
-"@author:
-  returns true if expression is initial()"
-  input Absyn.Exp inExp;
-  input Boolean inBool;
-  output Absyn.Exp outExp;
-  output Boolean outBool;
-algorithm
-  (outExp,outBool) := match inExp
-    local Absyn.Exp e; Boolean b;
-
-    // make sure we don't have not initial()
-    case Absyn.UNARY(Absyn.NOT(), _) then (inExp,inBool);
-    // we have initial
-    case e
-      algorithm
-        b := isInitial(e);
-      then (e, b);
-    else (inExp,inBool);
-  end match;
-end isInitialTraverseHelper;
-
 public function isInitial
 "@author:
   returns true if expression is initial()"
@@ -4401,18 +3505,6 @@ algorithm
 
   end match;
 end importPath;
-
-public function setImportPath
-  input output Absyn.Import imp;
-  input Absyn.Path path;
-algorithm
-  () := match imp
-    case Absyn.NAMED_IMPORT()  algorithm imp.path := path;   then ();
-    case Absyn.QUAL_IMPORT()   algorithm imp.path := path;   then ();
-    case Absyn.UNQUAL_IMPORT() algorithm imp.path := path;   then ();
-    case Absyn.GROUP_IMPORT()  algorithm imp.prefix := path; then ();
-  end match;
-end setImportPath;
 
 public function importName
   "Returns the import name of a named or qualified import."
@@ -4646,13 +3738,6 @@ algorithm
   Absyn.ANNOTATION(args) := ann;
 end annotationToElementArgs;
 
-public function pathToTypeSpec
-  input Absyn.Path inPath;
-  output Absyn.TypeSpec outTypeSpec;
-algorithm
-  outTypeSpec := Absyn.TPATH(inPath, NONE());
-end pathToTypeSpec;
-
 public function typeSpecString
   input Absyn.TypeSpec inTs;
   output String outStr;
@@ -4697,98 +3782,6 @@ algorithm
   outString := List.toStringCustom(inTypeSpecLst, typeSpecStringNoQualNoDims,
     "", "", ", ", "", false);
 end typeSpecStringNoQualNoDimsLst;
-
-public function crefStringIgnoreSubs
-  input Absyn.ComponentRef inCr;
-  output String outStr;
-protected
-  Absyn.Path p;
-algorithm
-  p := crefToPathIgnoreSubs(inCr);
-  outStr := pathString(makeNotFullyQualified(p));
-end crefStringIgnoreSubs;
-
-public function importString
-  input Absyn.Import inImp;
-  output String outStr;
-algorithm
-  outStr := Dump.unparseImportStr(inImp);
-end importString;
-
-public function refString
-"@author: adrpo
- full Absyn.Ref -> string
- cref/path full qualified, type dims, subscripts in crefs"
-  input Absyn.Ref inRef;
-  output String outStr;
-algorithm
-  outStr := match inRef
-    case Absyn.RCR() then crefString(inRef.cr);
-    case Absyn.RTS() then typeSpecString(inRef.ts);
-    case Absyn.RIM() then importString(inRef.im);
-  end match;
-end refString;
-
-public function refStringBrief
-"@author: adrpo
- brief Absyn.Ref -> string
- no cref/path full qualified, no type dims, no subscripts in crefs"
-  input Absyn.Ref inRef;
-  output String outStr;
-algorithm
-  outStr := match inRef
-    case Absyn.RCR() then crefStringIgnoreSubs(inRef.cr);
-    case Absyn.RTS() then typeSpecStringNoQualNoDims(inRef.ts);
-    case Absyn.RIM() then importString(inRef.im);
-  end match;
-end refStringBrief;
-
-public function getArrayDimOptAsList
-  input Option<Absyn.ArrayDim> inArrayDim;
-  output Absyn.ArrayDim outArrayDim;
-algorithm
-  outArrayDim := match inArrayDim
-    local Absyn.ArrayDim ad;
-    case SOME(ad) then ad;
-    else {};
-  end match;
-end getArrayDimOptAsList;
-
-public function removeCrefFromCrefs
-"Removes a variable from a variable list"
-  input list<Absyn.ComponentRef> inAbsynComponentRefLst;
-  input Absyn.ComponentRef inComponentRef;
-  output list<Absyn.ComponentRef> outAbsynComponentRefLst;
-algorithm
-  outAbsynComponentRefLst := matchcontinue (inAbsynComponentRefLst,inComponentRef)
-    local
-      String n1,n2;
-      list<Absyn.ComponentRef> rest;
-      Absyn.ComponentRef cr1,cr2;
-    case ({},_) then {};
-    case ((cr1 :: rest),cr2)
-      algorithm
-        Absyn.CREF_IDENT(name = n1,subscripts = {}) := cr1;
-        Absyn.CREF_IDENT(name = n2,subscripts = {}) := cr2;
-        true := stringEq(n1, n2);
-      then
-
-        removeCrefFromCrefs(rest, cr2);
-    case ((cr1 :: rest),cr2) // If modifier like on comp like: T t(x=t.y) => t.y must be removed
-      algorithm
-        Absyn.CREF_QUAL(name = n1) := cr1;
-        Absyn.CREF_IDENT(name = n2) := cr2;
-        true := stringEq(n1, n2);
-      then
-        removeCrefFromCrefs(rest, cr2);
-
-    case ((cr1 :: rest),cr2)
-      algorithm
-        rest := removeCrefFromCrefs(rest, cr2);
-      then
-        (cr1 :: rest);
-  end matchcontinue;
-end removeCrefFromCrefs;
 
 public function lookupClassAnnotation
   "Looks up the modifier for a specific annotation in the given class."
@@ -5018,70 +4011,6 @@ algorithm
   end if;
 end transformAnnotationInArgs;
 
-public function mapCrefParts
-  "This function splits each part of a cref into CREF_IDENTs and applies the
-   given function to each part. If the given cref is a qualified cref then the
-   map function is expected to also return Absyn.CREF_IDENT, so that the split cref
-   can be reconstructed. Otherwise the map function is free to return whatever
-   it wants."
-  input Absyn.ComponentRef inCref;
-  input MapFunc inMapFunc;
-  output Absyn.ComponentRef outCref;
-
-  partial function MapFunc
-    input Absyn.ComponentRef inCref;
-    output Absyn.ComponentRef outCref;
-  end MapFunc;
-algorithm
-  outCref := match inCref
-    local
-      Absyn.Ident name;
-      list<Absyn.Subscript> subs;
-      Absyn.ComponentRef rest_cref;
-      Absyn.ComponentRef cref;
-
-    case Absyn.CREF_QUAL(name, subs, rest_cref)
-      algorithm
-        cref := Absyn.CREF_IDENT(name, subs);
-        Absyn.CREF_IDENT(name, subs) := inMapFunc(cref);
-        rest_cref := mapCrefParts(rest_cref, inMapFunc);
-      then
-        Absyn.CREF_QUAL(name, subs, rest_cref);
-
-    case Absyn.CREF_FULLYQUALIFIED(cref)
-      algorithm
-        cref := mapCrefParts(cref, inMapFunc);
-      then
-        Absyn.CREF_FULLYQUALIFIED(cref);
-
-    else inMapFunc(inCref);
-  end match;
-end mapCrefParts;
-
-public function opEqual
- input Absyn.Operator op1;
- input Absyn.Operator op2;
- output Boolean isEqual;
-algorithm
-  isEqual := valueEq(op1, op2);
-end opEqual;
-
-public function opIsElementWise
- input Absyn.Operator op;
- output Boolean isElementWise;
-algorithm
-  isElementWise := match op
-    case Absyn.ADD_EW() then true;
-    case Absyn.SUB_EW() then true;
-    case Absyn.MUL_EW() then true;
-    case Absyn.DIV_EW() then true;
-    case Absyn.POW_EW() then true;
-    case Absyn.UPLUS_EW() then true;
-    case Absyn.UMINUS_EW() then true;
-    else false;
-  end match;
-end opIsElementWise;
-
 public function dummyTraverseExp<Arg>
   input Absyn.Exp inExp;
   input Arg inArg;
@@ -5091,20 +4020,6 @@ algorithm
   outExp := inExp;
   outArg := inArg;
 end dummyTraverseExp;
-
-public function getDefineUnitsInElements "retrives defineunit definitions in elements"
-  input list<Absyn.ElementItem> elts;
-  output list<Absyn.Element> outElts = {};
-algorithm
-  for i in elts loop
-    outElts := match i
-      case Absyn.ELEMENTITEM(element = Absyn.DEFINEUNIT()) then i.element :: outElts;
-      else outElts;
-    end match;
-  end for;
-
-  outElts := listReverseInPlace(outElts);
-end getDefineUnitsInElements;
 
 public function getClassPartsInClass
   input Absyn.Class cls;
@@ -5453,16 +4368,6 @@ algorithm
   end match;
 end isEmptySubMod;
 
-function isEmptyEqMod
-  input Absyn.EqMod eqMod;
-  output Boolean isEmpty;
-algorithm
-  isEmpty := match eqMod
-    case Absyn.EqMod.NOMOD() then true;
-    else false;
-  end match;
-end isEmptyEqMod;
-
 public function elementArgName
   input Absyn.ElementArg inArg;
   output Absyn.Path outName;
@@ -5475,21 +4380,35 @@ algorithm
   end match;
 end elementArgName;
 
+public function elementArgInfo
+  input Absyn.ElementArg arg;
+  output SourceInfo info;
+algorithm
+  info := match arg
+    case Absyn.MODIFICATION() then arg.info;
+    case Absyn.REDECLARATION() then arg.info;
+    case Absyn.INHERITANCEBREAK() then arg.info;
+    else Absyn.dummyInfo;
+  end match;
+end elementArgInfo;
+
 public function elementArgEqualName
   input Absyn.ElementArg inArg1;
   input Absyn.ElementArg inArg2;
   output Boolean outEqual = pathEqual(elementArgName(inArg1), elementArgName(inArg2));
 end elementArgEqualName;
 
-public function optMsg
-  "Creates a Absyn.Msg based on a boolean value."
-  input Boolean inShowMessage;
-  input SourceInfo inInfo;
-  output Absyn.Msg outMsg;
+public function isElementArgNamed
+  input Absyn.ElementArg arg;
+  input Absyn.Path name;
+  output Boolean named;
 algorithm
-  outMsg := if inShowMessage then Absyn.MSG(inInfo) else Absyn.NO_MSG();
-  annotation(__OpenModelica_EarlyInline = true);
-end optMsg;
+  named := match (arg, name)
+    case (Absyn.MODIFICATION(), _) then pathEqual(arg.path, name);
+    case (Absyn.REDECLARATION(), Absyn.Path.IDENT()) then elementSpecName(arg.elementSpec) == name.name;
+    else false;
+  end match;
+end isElementArgNamed;
 
 public function makeSubscript
   input Absyn.Exp inExp;
@@ -5504,236 +4423,6 @@ public function makeIntegerSubscript
 algorithm
   sub := Absyn.SUBSCRIPT(Absyn.INTEGER(n));
 end makeIntegerSubscript;
-
-public function crefExplode
-  "Splits a cref into parts."
-  input Absyn.ComponentRef inCref;
-  input list<Absyn.ComponentRef> inAccum = {};
-  output list<Absyn.ComponentRef> outCrefParts;
-algorithm
-  outCrefParts := match inCref
-    case Absyn.CREF_QUAL() then crefExplode(inCref.componentRef, crefFirstCref(inCref) :: inAccum);
-    case Absyn.CREF_FULLYQUALIFIED() then crefExplode(inCref.componentRef, inAccum);
-    else listReverse(inCref :: inAccum);
-  end match;
-end crefExplode;
-
-public function traverseExpShallow<ArgT>
-  "Calls the given function on each subexpression (non-recursively) of the given
-   expression, sending in the extra argument to each call."
-  input Absyn.Exp inExp;
-  input ArgT inArg;
-  input FuncT inFunc;
-  output Absyn.Exp outExp = inExp;
-
-  partial function FuncT
-    input Absyn.Exp inExp;
-    input ArgT inArg;
-    output Absyn.Exp outExp;
-  end FuncT;
-algorithm
-  () := match outExp
-    local
-
-    case Absyn.BINARY()
-      algorithm
-        outExp.exp1 := inFunc(outExp.exp1, inArg);
-        outExp.exp2 := inFunc(outExp.exp2, inArg);
-      then
-        ();
-
-    case Absyn.UNARY()
-      algorithm
-        outExp.exp := inFunc(outExp.exp, inArg);
-      then
-        ();
-
-    case Absyn.LBINARY()
-      algorithm
-        outExp.exp1 := inFunc(outExp.exp1, inArg);
-        outExp.exp2 := inFunc(outExp.exp2, inArg);
-      then
-        ();
-
-    case Absyn.LUNARY()
-      algorithm
-        outExp.exp := inFunc(outExp.exp, inArg);
-      then
-        ();
-
-    case Absyn.RELATION()
-      algorithm
-        outExp.exp1 := inFunc(outExp.exp1, inArg);
-        outExp.exp2 := inFunc(outExp.exp2, inArg);
-      then
-        ();
-
-    case Absyn.IFEXP()
-      algorithm
-        outExp.ifExp := inFunc(outExp.ifExp, inArg);
-        outExp.trueBranch := inFunc(outExp.trueBranch, inArg);
-        outExp.elseBranch := inFunc(outExp.elseBranch, inArg);
-        outExp.elseIfBranch := list((inFunc(Util.tuple21(e), inArg),
-          inFunc(Util.tuple22(e), inArg)) for e in outExp.elseIfBranch);
-      then
-        ();
-
-    case Absyn.CALL()
-      algorithm
-        outExp.functionArgs := traverseExpShallowFuncArgs(outExp.functionArgs,
-          inArg, inFunc);
-      then
-        ();
-
-    case Absyn.PARTEVALFUNCTION()
-      algorithm
-        outExp.functionArgs := traverseExpShallowFuncArgs(outExp.functionArgs,
-          inArg, inFunc);
-      then
-        ();
-
-    case Absyn.ARRAY()
-      algorithm
-        outExp.arrayExp := list(inFunc(e, inArg) for e in outExp.arrayExp);
-      then
-        ();
-
-    case Absyn.MATRIX()
-      algorithm
-        outExp.matrix := list(list(inFunc(e, inArg) for e in lst) for lst in
-            outExp.matrix);
-      then
-        ();
-
-    case Absyn.RANGE()
-      algorithm
-        outExp.start := inFunc(outExp.start, inArg);
-        outExp.step := Util.applyOption1(outExp.step, inFunc, inArg);
-        outExp.stop := inFunc(outExp.stop, inArg);
-      then
-        ();
-
-    case Absyn.TUPLE()
-      algorithm
-        outExp.expressions := list(inFunc(e, inArg) for e in outExp.expressions);
-      then
-        ();
-
-    case Absyn.AS()
-      algorithm
-        outExp.exp := inFunc(outExp.exp, inArg);
-      then
-        ();
-
-    case Absyn.CONS()
-      algorithm
-        outExp.head := inFunc(outExp.head, inArg);
-        outExp.rest := inFunc(outExp.rest, inArg);
-      then
-        ();
-
-    case Absyn.LIST()
-      algorithm
-        outExp.exps := list(inFunc(e, inArg) for e in outExp.exps);
-      then
-        ();
-
-    case Absyn.DOT()
-      algorithm
-        outExp.exp := inFunc(outExp.exp, inArg);
-        outExp.index := inFunc(outExp.index, inArg);
-      then
-        ();
-
-    case Absyn.EXPRESSIONCOMMENT()
-      algorithm
-        outExp.exp := inFunc(outExp.exp, inArg);
-      then
-        ();
-
-    case Absyn.SUBSCRIPTED_EXP()
-      algorithm
-        outExp.exp := inFunc(outExp.exp, inArg);
-        outExp.subscripts := list(traverseExpShallowSub(s, inArg, inFunc) for s in outExp.subscripts);
-      then
-        ();
-
-    else ();
-  end match;
-end traverseExpShallow;
-
-protected function traverseExpShallowFuncArgs<ArgT>
-  input Absyn.FunctionArgs inArgs;
-  input ArgT inArg;
-  input FuncT inFunc;
-  output Absyn.FunctionArgs outArgs = inArgs;
-
-  partial function FuncT
-    input Absyn.Exp inExp;
-    input ArgT inArg;
-    output Absyn.Exp outExp;
-  end FuncT;
-algorithm
-  outArgs := match outArgs
-    case Absyn.FUNCTIONARGS()
-      algorithm
-        outArgs.args := list(inFunc(arg, inArg) for arg in outArgs.args);
-      then
-        outArgs;
-
-    case Absyn.FOR_ITER_FARG()
-      algorithm
-        outArgs.exp := inFunc(outArgs.exp, inArg);
-        outArgs.iterators := list(traverseExpShallowIterator(it, inArg, inFunc)
-          for it in outArgs.iterators);
-      then
-        outArgs;
-
-  end match;
-end traverseExpShallowFuncArgs;
-
-protected function traverseExpShallowIterator<ArgT>
-  input Absyn.ForIterator inIterator;
-  input ArgT inArg;
-  input FuncT inFunc;
-  output Absyn.ForIterator outIterator;
-
-  partial function FuncT
-    input Absyn.Exp inExp;
-    input ArgT inArg;
-    output Absyn.Exp outExp;
-  end FuncT;
-protected
-  String name;
-  Option<Absyn.Exp> guard_exp, range_exp;
-algorithm
-  Absyn.ITERATOR(name, guard_exp, range_exp) := inIterator;
-  guard_exp := Util.applyOption1(guard_exp, inFunc, inArg);
-  range_exp := Util.applyOption1(range_exp, inFunc, inArg);
-  outIterator := Absyn.ITERATOR(name, guard_exp, range_exp);
-end traverseExpShallowIterator;
-
-public function traverseExpShallowSub<ArgT>
-  input output Absyn.Subscript sub;
-  input ArgT inArg;
-  input FuncT inFunc;
-
-  partial function FuncT
-    input Absyn.Exp inExp;
-    input ArgT inArg;
-    output Absyn.Exp outExp;
-  end FuncT;
-algorithm
-  () := match sub
-    case Absyn.Subscript.SUBSCRIPT()
-      algorithm
-        sub.subscript := inFunc(sub.subscript, inArg);
-      then
-        ();
-
-    else ();
-  end match;
-end traverseExpShallowSub;
 
 public function isElementItemClass
   input Absyn.ElementItem inElement;
@@ -5754,16 +4443,6 @@ algorithm
     else false;
   end match;
 end isElementItemExtends;
-
-public function isElementItem
-  input Absyn.ElementItem inElement;
-  output Boolean outIsClass;
-algorithm
-  outIsClass := match inElement
-    case Absyn.ELEMENTITEM() then true;
-    else false;
-  end match;
-end isElementItem;
 
 public function isAlgorithmItem
   input Absyn.AlgorithmItem inAlg;
@@ -5841,37 +4520,7 @@ algorithm
   end match;
 end isEmptyClassPart;
 
-public function isInvariantExpNoTraverse "For use with traverseExp"
-  input output Absyn.Exp e;
-  input output Boolean b;
-algorithm
-  if not b then
-    return;
-  end if;
-  b := match e
-    case Absyn.INTEGER() then true;
-    case Absyn.REAL() then true;
-    case Absyn.UNITFUL_LITERAL() then true;
-    case Absyn.STRING() then true;
-    case Absyn.BOOL() then true;
-    case Absyn.BINARY() then true;
-    case Absyn.UNARY() then true;
-    case Absyn.LBINARY() then true;
-    case Absyn.LUNARY() then true;
-    case Absyn.RELATION() then true;
-    case Absyn.IFEXP() then true;
-    // case Absyn.CREF(Absyn.CREF_FULLYQUALIFIED()) then true;
-    case Absyn.CALL(function_=Absyn.CREF_FULLYQUALIFIED()) then true;
-    case Absyn.PARTEVALFUNCTION(function_=Absyn.CREF_FULLYQUALIFIED()) then true;
-    case Absyn.ARRAY() then true;
-    case Absyn.MATRIX() then true;
-    case Absyn.RANGE() then true;
-    case Absyn.CONS() then true;
-    case Absyn.LIST() then true;
-    case Absyn.BREAK() then true;
-    else false;
-  end match;
-end isInvariantExpNoTraverse;
+public
 
 function pathPartCount
   "Returns the number of parts a path consists of, e.g. A.B.C gives 3."
@@ -6326,35 +4975,6 @@ algorithm
   end match;
 end traverseInnerClassElementspec;
 
-public function getTypeSpecFromElementItemOpt
-"@auhtor: johti
- Get the typespec path in an Absyn.ElementItem if it has one"
-  input Absyn.ElementItem inElementItem;
-  output Option<Absyn.TypeSpec> outTypeSpec;
-algorithm
-  outTypeSpec := match inElementItem
-    local
-      Absyn.TypeSpec ty_spec;
-    case Absyn.ELEMENTITEM(element = Absyn.ELEMENT(specification = Absyn.COMPONENTS(typeSpec = ty_spec)))
-      then SOME(ty_spec);
-    else NONE();
-  end match;
-end getTypeSpecFromElementItemOpt;
-
-public function getElementSpecificationFromElementItemOpt
-  "@auhtor: johti
-     Get a Absyn.ComponentItem from an Absyn.ElementItem if it has one"
-  input Absyn.ElementItem inElementItem;
-  output Option<Absyn.ElementSpec> outSpec;
-algorithm
-  outSpec := match inElementItem
-    local
-      Absyn.ElementSpec spec;
-    case Absyn.ELEMENTITEM(element = Absyn.ELEMENT(specification = spec)) then SOME(spec);
-    else NONE();
-  end match;
-end getElementSpecificationFromElementItemOpt;
-
 public function getComponentItemsFromElement
   input Absyn.Element element;
   output list<Absyn.ComponentItem> items;
@@ -6364,71 +4984,6 @@ algorithm
     else {};
   end match;
 end getComponentItemsFromElement;
-
-public function getComponentItemsFromElementSpec
-"@auhtor: johti
- Get the componentItems from a given elemSpec otherwise returns an empty list"
-  input Absyn.ElementSpec elemSpec;
-  output list<Absyn.ComponentItem> componentItems;
-algorithm
-  componentItems := match elemSpec
-    case Absyn.COMPONENTS() then elemSpec.components;
-    else {};
-  end match;
-end getComponentItemsFromElementSpec;
-
-public function getComponentItemsFromElementItem
-"@author: johti
- Get the componentItems from a given elementItem"
-  input Absyn.ElementItem inElementItem;
-  output list<Absyn.ComponentItem> componentItems;
-algorithm
-  componentItems := match getElementSpecificationFromElementItemOpt(inElementItem)
-    local Absyn.ElementSpec elementSpec;
-    case SOME(elementSpec) then getComponentItemsFromElementSpec(elementSpec);
-    else {};
-  end match;
-end getComponentItemsFromElementItem;
-
-public function getDirection
-"@author johti
-  Get the direction if one exists otherwise returns Absyn.BIDIR()"
-  input Absyn.ElementItem elementItem;
-  output Absyn.Direction oDirection;
-algorithm
-  oDirection := match elementItem
-    case Absyn.ELEMENTITEM(element =
-        Absyn.ELEMENT(specification =
-          Absyn.COMPONENTS(attributes =
-            Absyn.ATTR(direction = oDirection))))
-      then oDirection;
-
-    else Absyn.BIDIR();
-  end match;
-end getDirection;
-
-function isNamedPathIdent
-  input Absyn.Path path;
-  input String name;
-  output Boolean res;
-algorithm
-  res := match path
-    case Absyn.IDENT() then path.name == name;
-    else false;
-  end match;
-end isNamedPathIdent;
-
-function isUniontype
-" @author johti17: Returns true if the class is of type uniontype
-"
-input Absyn.Class cls;
-output Boolean b;
-algorithm
-  b := match cls.restriction
-    case Absyn.R_UNIONTYPE(__) then true;
-    else false;
- end match;
-end isUniontype;
 
 public function traverseClassElements<ArgT>
   input output Absyn.Class cls;
@@ -6545,19 +5100,6 @@ algorithm
   Absyn.ELEMENT(specification = elSpec) := el;
 end elementSpec;
 
-public function isClassOrComponentElementSpec
-  "The Absyn.ElementSpec type contains the name of the element, and this function
-   extracts this name."
-  input Absyn.ElementSpec inElementSpec;
-  output Boolean yes = false;
-algorithm
-  yes := match inElementSpec
-    case Absyn.CLASSDEF(class_ = Absyn.CLASS()) then true;
-    case Absyn.COMPONENTS(components = {Absyn.COMPONENTITEM()}) then true;
-    else false;
-  end match;
-end isClassOrComponentElementSpec;
-
 public function isPartial
 "Return true if Class is a partial."
   input Absyn.Class inClass;
@@ -6593,13 +5135,6 @@ public function makeCall
 algorithm
   callExp := Absyn.Exp.CALL(name, Absyn.FunctionArgs.FUNCTIONARGS(posArgs, namedArgs), {});
 end makeCall;
-
-public function setClassCommentsAfterEnd
-  input output Absyn.Class cl;
-  input list<String> comments;
-algorithm
-  cl.commentsAfterEnd := comments;
-end setClassCommentsAfterEnd;
 
 public function pathReplaceFirst
   "Replaces the first identifier of a path with another path. Ex:

@@ -26,14 +26,13 @@ Also, it provides some utility functions:
     for its Matrix/Vector computations.
 
   - [fmi/](./fmi/)<br/>
-    Wrappers for FMI1 and FMI2 C-functions to be called from Modelica external
+    Wrappers for FMI 2.0 and 3.0 C functions to be called from Modelica external
     C. Used by the compiler for the mostly not working FMU import in Modelica to
     integrate FMUs into a Modelica model.
 
   - [gc/](./gc/)<br/>
-    Boehm GC mark-and-sweep garbage collector for the C runtime. Is used for C
-    variables the runtime doesn't know the lifetime of. E.g. for some strings or
-    arrays.
+    Allocation interface of the C runtime. Strings and arrays whose lifetime
+    the runtime does not know are reference counted.
 
   - [linearization/](./linearization/)<br/>
     Single function `linearize` to linearize an ODE system. Written in C++ to

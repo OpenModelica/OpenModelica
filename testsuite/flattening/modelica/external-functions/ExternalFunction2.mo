@@ -19,7 +19,6 @@ model ExternalFunction2
   Real y[size(x,1)];
 equation
   y = ext_f(x);
-  annotation(__OpenModelica_commandLineOptions="-d=gen");
 end ExternalFunction2;
 
 // Result:

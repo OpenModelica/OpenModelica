@@ -39,11 +39,6 @@
 #include <math.h>
 #include <float.h>
 
-static inline modelica_real *real_ptrget(const real_array *a, size_t i)
-{
-    return ((modelica_real *)a->data) + i;
-}
-
 static inline void real_set(real_array *a, size_t i, modelica_real r)
 {
     ((modelica_real *)a->data)[i] = r;
@@ -193,7 +188,7 @@ void real_array_create(real_array *dest, modelica_real *data, int ndims, ...)
  */
 void simple_alloc_1d_real_array(real_array *dest, int n)
 {
-    simple_alloc_1d_base_array(dest, n, real_alloc(n));
+    omc_array_alloc_1d(dest, n, sizeof(modelica_real));
 }
 
 /**
@@ -208,7 +203,7 @@ void simple_alloc_1d_real_array(real_array *dest, int n)
  */
 void simple_alloc_2d_real_array(real_array *dest, int r, int c)
 {
-    simple_alloc_2d_base_array(dest, r, c, real_alloc(r * c));
+    omc_array_alloc_2d(dest, r, c, sizeof(modelica_real));
 }
 
 /**
@@ -226,12 +221,10 @@ void simple_alloc_2d_real_array(real_array *dest, int r, int c)
  */
 void alloc_real_array(real_array *dest, int ndims, ...)
 {
-    size_t elements = 0;
     va_list ap;
     va_start(ap, ndims);
-    elements = alloc_base_array(dest, ndims, ap);
+    omc_array_alloc_va(dest, ndims, sizeof(modelica_real), ap);
     va_end(ap);
-    dest->data = real_alloc(elements);
 }
 
 /**
@@ -301,7 +294,7 @@ void copy_real_array_data_mem(const real_array source, modelica_real *dest)
 {
     size_t i, nr_of_elements;
 
-    omc_assert_macro(base_array_ok(&source));
+    omc_check(base_array_ok(&source));
 
     nr_of_elements = base_array_nr_of_elements(source);
 
@@ -372,7 +365,7 @@ void fill_real_array_from_range(real_array *dest,
     size_t i;
     modelica_real value = start;
     modelica_real (*comp_func)(modelica_real, modelica_real);
-    omc_assert_macro(step != 0);
+    omc_check(step != 0);
 
     comp_func = (step > 0) ? &real_le : &real_ge;
     elements = comp_func(start, stop) ? (((stop - start) / step) + 1) : 0;
@@ -381,60 +374,6 @@ void fill_real_array_from_range(real_array *dest,
     {
         real_set(dest, i, value);
     }
-}
-
-/**
- * @brief Get pointer to a real array element using an index specification.
- *
- * Internal helper function (static inline) for accessing array elements with
- * index specifications that handle slicing and dimension selection.
- */
-static inline modelica_real *calc_real_index_spec(int ndims, const _index_t *idx_vec,
-                                                  const real_array *arr,
-                                                  const index_spec_t *spec)
-{
-    return real_ptrget(arr, calc_base_index_spec(ndims, idx_vec, arr, spec));
-}
-
-/**
- * @brief Get pointer to a real array element using 0-based multi-dimensional indices.
- *
- * Calculates the flat memory address of an element given its coordinates in
- * a multi-dimensional array using 0-based indexing.
- *
- * @param ndims   Number of dimensions.
- * @param idx_vec Array of 0-based indices, one for each dimension.
- * @param arr     The real array.
- *
- * @return Pointer to the element at the specified indices.
- *
- * @pre ndims must match arr->ndims.
- * @pre idx_vec must contain exactly ndims valid indices.
- */
-modelica_real *calc_real_index(int ndims, const _index_t *idx_vec, const real_array *arr)
-{
-    return real_ptrget(arr, calc_base_index(ndims, idx_vec, arr));
-}
-
-/**
- * @brief Get pointer to a real array element using 1-based indices from variable arguments.
- *
- * Calculates the flat memory address of an element given its 1-based coordinates
- * as variable arguments. Provides bounds checking.
- *
- * @param source  The real array.
- * @param ndims   Number of dimensions.
- * @param ap      Variable argument list of 1-based indices.
- *
- * @return Pointer to the element at the specified indices.
- *
- * @pre source must be a valid array with ndims dimensions.
- * @pre ap must contain exactly ndims valid 1-based indices within bounds.
- * @attention Asserts on out-of-bounds indices.
- */
-modelica_real *calc_real_index_va(const real_array *source, int ndims, va_list ap)
-{
-    return real_ptrget(source, calc_base_index_va(source, ndims, ap));
 }
 
 /**
@@ -484,7 +423,7 @@ void print_real_array(const real_array *source)
 {
     _index_t i, j;
     modelica_real *data;
-    omc_assert_macro(base_array_ok(source));
+    omc_check(base_array_ok(source));
 
     data = (modelica_real *)source->data;
     if (source->ndims == 1)
@@ -579,52 +518,6 @@ void put_real_matrix_element(modelica_real value, int r, int c, real_array *dest
 }
 
 /**
- * @brief Simple indexed assignment for 1D arrays: dest[i1] := source[i1].
- *
- * Copies a single element from the source vector into the destination at
- * the same flat index.
- *
- * @param source  Source real array (vector).
- * @param i1      Index to copy (0-based).
- * @param dest    Destination real array.
- *
- * @pre source and dest must be valid and have compatible dimensions.
- */
-void simple_indexed_assign_real_array1(const real_array *source,
-                                       int i1,
-                                       real_array *dest)
-{
-    /* Assert that source has the correct dimension */
-    /* Assert that dest has the correct dimension */
-    real_set(dest, i1, real_get(*source, i1));
-}
-
-/**
- * @brief Simple indexed assignment for 2D arrays: dest[i1,i2] := source[i1,i2].
- *
- * Copies a single element from the source 2D array into the destination at
- * the computed flat index.
- *
- * @param source  Source real array (2D).
- * @param i1      First index (0-based).
- * @param i2      Second index (0-based).
- * @param dest    Destination real array.
- *
- * @pre source and dest must be valid and have compatible dimensions.
- */
-void simple_indexed_assign_real_array2(const real_array *source,
-                                       int i1,
-                                       int i2,
-                                       real_array *dest)
-{
-    size_t index;
-    /* Assert that source has correct dimension */
-    /* Assert that dest has correct dimension */
-    index = (i1 * source->dim_size[1]) + i2;
-    real_set(dest, index, real_get(*source, index));
-}
-
-/**
  * @brief Perform indexed assignment from a source vector into a destination array
  *        according to an index specification.
  *
@@ -675,13 +568,14 @@ void index_real_array(const real_array *source,
 {
     _index_t *idx_vec1;
     _index_t *idx_size;
+    omc_index_buf_t idx_vec1_buf, idx_size_buf;
     int j;
     int i;
 
-    omc_assert_macro(base_array_ok(source));
-    omc_assert_macro(base_array_ok(dest));
-    omc_assert_macro(index_spec_ok(source_spec));
-    omc_assert_macro(index_spec_fit_base_array(source_spec, source));
+    omc_check(base_array_ok(source));
+    omc_check(base_array_ok(dest));
+    omc_check(index_spec_ok(source_spec));
+    omc_check(index_spec_fit_base_array(source_spec, source));
 
     for (i = 0, j = 0; i < source_spec->ndims; ++i)
     {
@@ -690,14 +584,14 @@ void index_real_array(const real_array *source,
             ++j;
         }
     }
-    omc_assert_macro(imax(j, 1) == dest->ndims);
+    omc_check(imax(j, 1) == dest->ndims);
     if (base_array_nr_of_elements(*dest) == 0)
     {
         return;
     }
 
-    idx_vec1 = size_alloc(source->ndims);
-    idx_size = size_alloc(source_spec->ndims);
+    idx_vec1 = omc_index_alloc(&idx_vec1_buf, source->ndims);
+    idx_size = omc_index_alloc(&idx_size_buf, source_spec->ndims);
 
     for (i = 0; i < source->ndims; ++i)
     {
@@ -726,15 +620,15 @@ void index_real_array(const real_array *source,
 
     } while (0 == next_index(source->ndims, idx_vec1, idx_size));
 
-    omc_assert_macro(j == base_array_nr_of_elements(*dest));
     omc_rc_release_inline(idx_vec1);
     omc_rc_release_inline(idx_size);
+    omc_check(j == base_array_nr_of_elements(*dest));
 }
 
 /**
  * @brief Allocate destination array and extract a subarray defined by an index spec.
  *
- * Computes the required destination dimensions (using `index_alloc_base_array_size`),
+ * Computes the required destination dimensions (using `omc_array_index_alloc`),
  * allocates the data buffer, and performs the extraction via `index_real_array`.
  *
  * @param source       The source real array.
@@ -745,8 +639,7 @@ void index_alloc_real_array(const real_array *source,
                             const index_spec_t *source_spec,
                             real_array *dest)
 {
-    index_alloc_base_array_size(source, source_spec, dest);
-    alloc_real_array_data(dest);
+    omc_array_index_alloc(source, source_spec, dest, sizeof(modelica_real));
     index_real_array(source, source_spec, dest);
 }
 
@@ -760,12 +653,12 @@ void simple_index_alloc_real_array1(const real_array *source, int i1,
                                     real_array *dest)
 {
     int i;
-    omc_assert_macro(base_array_ok(source));
+    omc_check(base_array_ok(source));
 
     dest->ndims = source->ndims - 1;
     dest->dim_size = size_alloc(dest->ndims);
     dest->owns_data = 1;
-    omc_assert_macro(dest->dim_size);
+    omc_check(dest->dim_size);
 
     for (i = 0; i < dest->ndims; ++i)
     {
@@ -796,23 +689,6 @@ void simple_index_real_array1(const real_array *source,
 }
 
 /**
- * @brief Extract a subarray for fixed two first indices: dest := source[i1,i2,:,:...].
- */
-void simple_index_real_array2(const real_array *source,
-                              int i1, int i2,
-                              real_array *dest)
-{
-    size_t i;
-    size_t nr_of_elements = base_array_nr_of_elements(*dest);
-    size_t off = nr_of_elements * ((source->dim_size[1] * i1) + i2);
-
-    for (i = 0; i < nr_of_elements; i++, off++)
-    {
-        real_set(dest, i, real_get(*source, off));
-    }
-}
-
-/**
  * @brief Concatenate multiple real arrays into a pre-allocated destination.
  *
  * Appends the flattened contents of `n` input arrays (`first`, followed by
@@ -828,8 +704,9 @@ void array_real_array(real_array *dest, int n, real_array first, ...)
     int i, j, c;
     va_list ap;
 
-    real_array *elts = (real_array *)malloc(sizeof(real_array) * n);
-    omc_assert_macro(elts);
+    real_array elts_local[8];
+    real_array *elts = n <= 8 ? elts_local : (real_array *)malloc(sizeof(real_array) * n);
+    omc_check(elts);
     /* collect all array ptrs to simplify traversal.*/
     va_start(ap, first);
     elts[0] = first;
@@ -839,18 +716,20 @@ void array_real_array(real_array *dest, int n, real_array first, ...)
     }
     va_end(ap);
 
-    check_base_array_dim_sizes(elts, n);
-
-    for (i = 0, c = 0; i < n; ++i)
-    {
-        int m = base_array_nr_of_elements(elts[i]);
-        for (j = 0; j < m; ++j)
+    if (check_base_array_dim_sizes(elts, n)) {
+        for (i = 0, c = 0; i < n; ++i)
         {
-            real_set(dest, c, real_get(elts[i], j));
-            c++;
+            int m = base_array_nr_of_elements(elts[i]);
+            for (j = 0; j < m; ++j)
+            {
+                real_set(dest, c, real_get(elts[i], j));
+                c++;
+            }
         }
     }
-    free(elts);
+    if (elts != elts_local) {
+        free(elts);
+    }
 }
 
 /**
@@ -865,11 +744,12 @@ void array_real_array(real_array *dest, int n, real_array first, ...)
  */
 void array_alloc_real_array(real_array *dest, int n, real_array first, ...)
 {
-    int i, j, c;
+    int i;
     va_list ap;
 
-    real_array *elts = (real_array *)malloc(sizeof(real_array) * n);
-    omc_assert_macro(elts);
+    real_array elts_local[8];
+    real_array *elts = n <= 8 ? elts_local : (real_array *)malloc(sizeof(real_array) * n);
+    omc_check(elts);
     /* collect all array ptrs to simplify traversal.*/
     va_start(ap, first);
     elts[0] = first;
@@ -879,39 +759,10 @@ void array_alloc_real_array(real_array *dest, int n, real_array first, ...)
     }
     va_end(ap);
 
-    check_base_array_dim_sizes(elts, n);
-
-    if (first.ndims == 1)
-    {
-        alloc_real_array(dest, 2, n, first.dim_size[0]);
+    omc_array_alloc_arrays(dest, n, elts, sizeof(modelica_real));
+    if (elts != elts_local) {
+        free(elts);
     }
-    else if (first.ndims == 2)
-    {
-        alloc_real_array(dest, 3, n, first.dim_size[0], first.dim_size[1]);
-    }
-    else if (first.ndims == 3)
-    {
-        alloc_real_array(dest, 4, n, first.dim_size[0], first.dim_size[1], first.dim_size[2]);
-    }
-    else if (first.ndims == 4)
-    {
-        alloc_real_array(dest, 5, n, first.dim_size[0], first.dim_size[1], first.dim_size[2], first.dim_size[3]);
-    }
-    else
-    {
-        omc_assert_macro(0 && "Dimension size > 4 not impl. yet");
-    }
-
-    for (i = 0, c = 0; i < n; ++i)
-    {
-        int m = base_array_nr_of_elements(elts[i]);
-        for (j = 0; j < m; ++j)
-        {
-            real_set(dest, c, real_get(elts[i], j));
-            c++;
-        }
-    }
-    free(elts);
 }
 
 /**
@@ -953,65 +804,21 @@ void cat_real_array(int k, real_array *dest, int n,
                     const real_array *first, ...)
 {
     va_list ap;
-    int i, j, r, c;
-    int n_sub = 1, n_super = 1;
-    int new_k_dim_size = 0;
-    const real_array **elts = (const real_array **)malloc(sizeof(real_array *) * n);
+    int i;
+    real_array elts_local[8];
+    real_array *elts = n <= 8 ? elts_local : (real_array *)malloc(sizeof(real_array) * n);
 
-    omc_assert_macro(elts);
-    /* collect all array ptrs to simplify traversal.*/
+    omc_check(elts);
     va_start(ap, first);
-    elts[0] = first;
-
-    for (i = 1; i < n; i++)
-    {
-        elts[i] = va_arg(ap, const real_array *);
+    elts[0] = *first;
+    for (i = 1; i < n; i++) {
+        elts[i] = *va_arg(ap, const real_array *);
     }
     va_end(ap);
-
-    /* check dim sizes of all inputs and dest */
-    omc_assert_macro(elts[0]->ndims >= k);
-    for (i = 0; i < n; i++)
-    {
-        omc_assert_macro(dest->ndims == elts[i]->ndims);
-        for (j = 0; j < (k - 1); j++)
-        {
-            omc_assert_macro(dest->dim_size[j] == elts[i]->dim_size[j]);
-        }
-        new_k_dim_size += elts[i]->dim_size[k - 1];
-        for (j = k; j < elts[0]->ndims; j++)
-        {
-            omc_assert_macro(dest->dim_size[j] == elts[i]->dim_size[j]);
-        }
+    omc_array_cat(k, dest, n, elts, sizeof(modelica_real));
+    if (elts != elts_local) {
+        free(elts);
     }
-    omc_assert_macro(dest->dim_size[k - 1] == new_k_dim_size);
-
-    /* calculate size of sub and super structure in 1-dim data representation */
-    for (i = 0; i < (k - 1); i++)
-    {
-        n_super *= elts[0]->dim_size[i];
-    }
-    for (i = k; i < elts[0]->ndims; i++)
-    {
-        n_sub *= elts[0]->dim_size[i];
-    }
-
-    /* concatenation along k-th dimension */
-    j = 0;
-    for (i = 0; i < n_super; i++)
-    {
-        for (c = 0; c < n; c++)
-        {
-            int n_sub_k = n_sub * elts[c]->dim_size[k - 1];
-            for (r = 0; r < n_sub_k; r++)
-            {
-                real_set(dest, j,
-                         real_get(*elts[c], r + (i * n_sub_k)));
-                j++;
-            }
-        }
-    }
-    free(elts);
 }
 
 /**
@@ -1031,74 +838,21 @@ void cat_alloc_real_array(int k,
                           const real_array *first, ...)
 {
     va_list ap;
-    int i, j, r, c;
-    int n_sub = 1, n_super = 1;
-    int new_k_dim_size = 0;
-    const real_array **elts = (const real_array **)malloc(sizeof(real_array *) * n);
+    int i;
+    real_array elts_local[8];
+    real_array *elts = n <= 8 ? elts_local : (real_array *)malloc(sizeof(real_array) * n);
 
-    omc_assert_macro(elts);
-    /* collect all array ptrs to simplify traversal.*/
+    omc_check(elts);
     va_start(ap, first);
-    elts[0] = first;
-
-    for (i = 1; i < n; i++)
-    {
-        elts[i] = va_arg(ap, const real_array *);
+    elts[0] = *first;
+    for (i = 1; i < n; i++) {
+        elts[i] = *va_arg(ap, const real_array *);
     }
     va_end(ap);
-
-    /* check dim sizes of all inputs */
-    omc_assert_macro(elts[0]->ndims >= k);
-    new_k_dim_size = elts[0]->dim_size[k - 1];
-    for (i = 1; i < n; i++)
-    {
-        omc_assert_macro(elts[0]->ndims == elts[i]->ndims);
-        for (j = 0; j < (k - 1); j++)
-        {
-            omc_assert_macro(elts[0]->dim_size[j] == elts[i]->dim_size[j]);
-        }
-        new_k_dim_size += elts[i]->dim_size[k - 1];
-        for (j = k; j < elts[0]->ndims; j++)
-        {
-            omc_assert_macro(elts[0]->dim_size[j] == elts[i]->dim_size[j]);
-        }
+    omc_array_cat_alloc(k, dest, n, elts, sizeof(modelica_real));
+    if (elts != elts_local) {
+        free(elts);
     }
-
-    /* calculate size of sub and super structure in 1-dim data representation */
-    for (i = 0; i < (k - 1); i++)
-    {
-        n_super *= elts[0]->dim_size[i];
-    }
-    for (i = k; i < elts[0]->ndims; i++)
-    {
-        n_sub *= elts[0]->dim_size[i];
-    }
-    /* allocate dest structure */
-    dest->data = real_alloc(n_super * new_k_dim_size * n_sub);
-    dest->ndims = elts[0]->ndims;
-    dest->dim_size = size_alloc(dest->ndims);
-    dest->owns_data = 1;
-    for (j = 0; j < dest->ndims; j++)
-    {
-        dest->dim_size[j] = elts[0]->dim_size[j];
-    }
-    dest->dim_size[k - 1] = new_k_dim_size;
-    /* concatenation along k-th dimension */
-    j = 0;
-    for (i = 0; i < n_super; i++)
-    {
-        for (c = 0; c < n; c++)
-        {
-            int n_sub_k = n_sub * elts[c]->dim_size[k - 1];
-            for (r = 0; r < n_sub_k; r++)
-            {
-                real_set(dest, j,
-                         real_get(*elts[c], r + (i * n_sub_k)));
-                j++;
-            }
-        }
-    }
-    free(elts);
 }
 
 /**
@@ -1172,10 +926,22 @@ void add_real_array(const real_array *a, const real_array *b, real_array *dest)
 real_array add_alloc_real_array(const real_array a, const real_array b)
 {
     real_array dest;
-    clone_real_array_spec(&a, &dest);
-    alloc_real_array_data(&dest);
+    omc_array_alloc_like(&dest, &a, sizeof(modelica_real));
     add_real_array(&a, &b, &dest);
     return dest;
+}
+
+/**
+ * @brief Add scalar `sc` to every element of `arr` and store in `dest`.
+ */
+void add_real_array_scalar(const real_array *arr, modelica_real sc, real_array *dest)
+{
+    size_t nr_of_elements, i;
+    nr_of_elements = base_array_nr_of_elements(*arr);
+    for (i = 0; i < nr_of_elements; ++i)
+    {
+        real_set(dest, i, sc + real_get(*arr, i));
+    }
 }
 
 /**
@@ -1185,29 +951,30 @@ real_array add_alloc_real_array(const real_array a, const real_array b)
  */
 real_array add_alloc_real_array_scalar(const real_array arr, const modelica_real sc)
 {
-    size_t nr_of_elements, i;
     real_array dest;
-    clone_real_array_spec(&arr, &dest);
-    alloc_real_array_data(&dest);
-    nr_of_elements = base_array_nr_of_elements(arr);
+    omc_array_alloc_like(&dest, &arr, sizeof(modelica_real));
+    add_real_array_scalar(&arr, sc, &dest);
+    return dest;
+}
+
+/**
+ * @brief Subtract every element of `arr` from scalar `sc` and store in `dest`.
+ */
+void sub_scalar_real_array(modelica_real sc, const real_array *arr, real_array *dest)
+{
+    size_t nr_of_elements, i;
+    nr_of_elements = base_array_nr_of_elements(*arr);
     for (i = 0; i < nr_of_elements; ++i)
     {
-        real_set(&dest, i, sc + real_get(arr, i));
+        real_set(dest, i, sc - real_get(*arr, i));
     }
-    return dest;
 }
 
 real_array sub_alloc_scalar_real_array(modelica_real sc, const real_array arr)
 {
-    size_t nr_of_elements, i;
     real_array dest;
-    clone_real_array_spec(&arr, &dest);
-    alloc_real_array_data(&dest);
-    nr_of_elements = base_array_nr_of_elements(arr);
-    for (i = 0; i < nr_of_elements; ++i)
-    {
-        real_set(&dest, i, sc - real_get(arr, i));
-    }
+    omc_array_alloc_like(&dest, &arr, sizeof(modelica_real));
+    sub_scalar_real_array(sc, &arr, &dest);
     return dest;
 }
 
@@ -1231,8 +998,7 @@ void usub_real_array(real_array *a)
 void usub_alloc_real_array(const real_array a, real_array *dest)
 {
     size_t nr_of_elements, i;
-    clone_real_array_spec(&a, dest);
-    alloc_real_array_data(dest);
+    omc_array_alloc_like(dest, &a, sizeof(modelica_real));
 
     nr_of_elements = base_array_nr_of_elements(*dest);
     for (i = 0; i < nr_of_elements; ++i)
@@ -1259,34 +1025,12 @@ void sub_real_array(const real_array *a, const real_array *b, real_array *dest)
 }
 
 /**
- * @brief Element-wise subtraction writing into a pre-allocated C buffer.
- *
- * Writes (a - b) into `dest` (C array of modelica_real).
- */
-void sub_real_array_data_mem(const real_array *a,
-                             const real_array *b,
-                             modelica_real *dest)
-{
-    size_t nr_of_elements;
-    size_t i;
-
-    /* Assert a and b are of the same size */
-    /* Assert that dest are of correct size */
-    nr_of_elements = base_array_nr_of_elements(*a);
-    for (i = 0; i < nr_of_elements; ++i)
-    {
-        dest[i] = real_get(*a, i) - real_get(*b, i);
-    }
-}
-
-/**
  * @brief Allocate and return dest := a - b.
  */
 real_array sub_alloc_real_array(const real_array a, const real_array b)
 {
     real_array dest;
-    clone_real_array_spec(&a, &dest);
-    alloc_real_array_data(&dest);
+    omc_array_alloc_like(&dest, &a, sizeof(modelica_real));
     sub_real_array(&a, &b, &dest);
     return dest;
 }
@@ -1316,8 +1060,7 @@ void mul_scalar_real_array(modelica_real a,
 real_array mul_alloc_scalar_real_array(modelica_real a, const real_array b)
 {
     real_array dest;
-    clone_real_array_spec(&b, &dest);
-    alloc_real_array_data(&dest);
+    omc_array_alloc_like(&dest, &b, sizeof(modelica_real));
     mul_scalar_real_array(a, &b, &dest);
     return dest;
 }
@@ -1346,8 +1089,7 @@ real_array mul_alloc_real_array_scalar(const real_array a,
                                        const modelica_real b)
 {
     real_array dest;
-    clone_real_array_spec(&a, &dest);
-    alloc_real_array_data(&dest);
+    omc_array_alloc_like(&dest, &a, sizeof(modelica_real));
     mul_real_array_scalar(&a, b, &dest);
     return dest;
 }
@@ -1373,8 +1115,7 @@ void mul_real_array(const real_array *a, const real_array *b, real_array *dest)
 real_array mul_alloc_real_array(const real_array a, const real_array b)
 {
     real_array dest;
-    clone_real_array_spec(&a, &dest);
-    alloc_real_array_data(&dest);
+    omc_array_alloc_like(&dest, &a, sizeof(modelica_real));
     mul_real_array(&a, &b, &dest);
     return dest;
 }
@@ -1500,7 +1241,10 @@ void mul_real_vector_matrix(const real_array *a, const real_array *b, real_array
  */
 real_array mul_alloc_real_matrix_product_smart(const real_array a, const real_array b)
 {
-    real_array dest;
+    real_array dest = {0};
+    if (!omc_matrix_product_fits(&a, &b)) {
+        return dest;
+    }
     if ((a.ndims == 1) && (b.ndims == 2))
     {
         simple_alloc_1d_real_array(&dest, b.dim_size[1]);
@@ -1511,14 +1255,10 @@ real_array mul_alloc_real_matrix_product_smart(const real_array a, const real_ar
         simple_alloc_1d_real_array(&dest, a.dim_size[0]);
         mul_real_matrix_vector(&a, &b, &dest);
     }
-    else if ((a.ndims == 2) && (b.ndims == 2))
+    else
     {
         simple_alloc_2d_real_array(&dest, a.dim_size[0], b.dim_size[1]);
         mul_real_matrix_product(&a, &b, &dest);
-    }
-    else
-    {
-        omc_assert_macro(0 == "Invalid size of matrix");
     }
     return dest;
 }
@@ -1545,8 +1285,7 @@ void div_real_array_scalar(const real_array *a, modelica_real b, real_array *des
 real_array div_alloc_real_array_scalar(const real_array a, const modelica_real b)
 {
     real_array dest;
-    clone_real_array_spec(&a, &dest);
-    alloc_real_array_data(&dest);
+    omc_array_alloc_like(&dest, &a, sizeof(modelica_real));
     div_real_array_scalar(&a, b, &dest);
     return dest;
 }
@@ -1572,10 +1311,24 @@ void division_real_array_scalar(threadData_t *threadData, const real_array *a, m
 real_array division_alloc_real_array_scalar(threadData_t *threadData, const real_array a, modelica_real b, const char *division_str)
 {
     real_array dest;
-    clone_real_array_spec(&a, &dest);
-    alloc_real_array_data(&dest);
+    omc_array_alloc_like(&dest, &a, sizeof(modelica_real));
     division_real_array_scalar(threadData, &a, b, &dest, division_str);
     return dest;
+}
+
+/**
+ * @brief Divide every element of `a` by `b` with the checks of DIVISION_SIM (0/0 is 0 during initialization) and store in `dest`.
+ *        Stops at the first element that raises an error and does not store it.
+ */
+void division_real_array_scalar_sim(threadData_t *threadData, const real_array *a, modelica_real b, real_array *dest, const char *division_str, const int *equationIndexes, modelica_boolean noThrowDivZero, modelica_real time, modelica_boolean initial)
+{
+    size_t nr_of_elements, i;
+    nr_of_elements = base_array_nr_of_elements(*a);
+    for (i = 0; i < nr_of_elements; ++i) {
+        modelica_real res = __OMC_DIV_SIM(threadData, real_get(*a, i), b, division_str, equationIndexes, noThrowDivZero, time, initial);
+        if (OMC_ERROR_RAISED()) break;
+        real_set(dest, i, res);
+    }
 }
 
 /**
@@ -1584,14 +1337,8 @@ real_array division_alloc_real_array_scalar(threadData_t *threadData, const real
 real_array division_alloc_real_array_scalar_sim(threadData_t *threadData, const real_array a, modelica_real b, const char *division_str, const int *equationIndexes, modelica_boolean noThrowDivZero, modelica_real time, modelica_boolean initial)
 {
     real_array dest;
-    size_t nr_of_elements, i;
-    clone_real_array_spec(&a, &dest);
-    alloc_real_array_data(&dest);
-    nr_of_elements = base_array_nr_of_elements(a);
-    for (i = 0; i < nr_of_elements; ++i) {
-        real_set(&dest, i, __OMC_DIV_SIM(threadData, real_get(a, i), b, division_str, equationIndexes, noThrowDivZero, time, initial));
-        if (OMC_ERROR_RAISED()) break;
-    }
+    omc_array_alloc_like(&dest, &a, sizeof(modelica_real));
+    division_real_array_scalar_sim(threadData, &a, b, &dest, division_str, equationIndexes, noThrowDivZero, time, initial);
     return dest;
 }
 
@@ -1617,8 +1364,7 @@ void div_scalar_real_array(modelica_real a, const real_array *b, real_array *des
 real_array div_alloc_scalar_real_array(modelica_real a, const real_array b)
 {
     real_array dest;
-    clone_real_array_spec(&b, &dest);
-    alloc_real_array_data(&dest);
+    omc_array_alloc_like(&dest, &b, sizeof(modelica_real));
     div_scalar_real_array(a, &b, &dest);
     return dest;
 }
@@ -1644,8 +1390,7 @@ void div_real_array(const real_array *a, const real_array *b, real_array *dest)
 real_array div_alloc_real_array(const real_array a, const real_array b)
 {
     real_array dest;
-    clone_real_array_spec(&a, &dest);
-    alloc_real_array_data(&dest);
+    omc_array_alloc_like(&dest, &a, sizeof(modelica_real));
     div_real_array(&a, &b, &dest);
     return dest;
 }
@@ -1658,7 +1403,7 @@ void pow_real_array_scalar(const real_array *a, modelica_real b, real_array *des
     size_t nr_of_elements = base_array_nr_of_elements(*a);
     size_t i;
 
-    omc_assert_macro(nr_of_elements == base_array_nr_of_elements(*dest));
+    omc_check(nr_of_elements == base_array_nr_of_elements(*dest));
 
     for (i = 0; i < nr_of_elements; ++i)
     {
@@ -1672,8 +1417,7 @@ void pow_real_array_scalar(const real_array *a, modelica_real b, real_array *des
 real_array pow_alloc_real_array_scalar(const real_array a, const modelica_real b)
 {
     real_array dest;
-    clone_real_array_spec(&a, &dest);
-    alloc_real_array_data(&dest);
+    omc_array_alloc_like(&dest, &a, sizeof(modelica_real));
     pow_real_array_scalar(&a, b, &dest);
     return dest;
 }
@@ -1686,11 +1430,11 @@ real_array pow_alloc_real_array_scalar(const real_array a, const modelica_real b
 void exp_real_array(const real_array *a, modelica_integer n, real_array *dest)
 {
     /* Assert n>=0 */
-    omc_assert_macro(n >= 0);
+    omc_check(n >= 0);
     /* Assert that a is a two dimensional square array */
-    omc_assert_macro((a->ndims == 2) && (a->dim_size[0] == a->dim_size[1]));
+    omc_check((a->ndims == 2) && (a->dim_size[0] == a->dim_size[1]));
     /* Assert that dest is a two dimensional square array with the same size as a */
-    omc_assert_macro((dest->ndims == 2) && (dest->dim_size[0] == dest->dim_size[1]) && (a->dim_size[0] == dest->dim_size[0]));
+    omc_check((dest->ndims == 2) && (dest->dim_size[0] == dest->dim_size[1]) && (a->dim_size[0] == dest->dim_size[0]));
 
     if (n == 0)
     {
@@ -1753,8 +1497,7 @@ void exp_real_array(const real_array *a, modelica_integer n, real_array *dest)
 real_array exp_alloc_real_array(const real_array a, modelica_integer b)
 {
     real_array dest;
-    clone_real_array_spec(&a, &dest);
-    alloc_real_array_data(&dest);
+    omc_array_alloc_like(&dest, &a, sizeof(modelica_real));
     exp_real_array(&a, b, &dest);
     return dest;
 }
@@ -1843,8 +1586,8 @@ void size_real_array(const real_array *a, integer_array *dest)
     /* This should be an integer array dest instead */
     int i;
 
-    omc_assert_macro(dest->ndims == 1);
-    omc_assert_macro(dest->dim_size[0] == a->ndims);
+    omc_check(dest->ndims == 1);
+    omc_check(dest->dim_size[0] == a->ndims);
 
     for (i = 0; i < a->ndims; i++)
     {
@@ -1863,8 +1606,8 @@ void size_real_array(const real_array *a, integer_array *dest)
  */
 modelica_real scalar_real_array(const real_array *a)
 {
-    omc_assert_macro(base_array_ok(a));
-    omc_assert_macro(base_array_one_element_ok(a));
+    omc_check_return(base_array_ok(a), 0);
+    omc_check_return(base_array_one_element_ok(a), 0);
 
     return real_get(*a, 0);
 }
@@ -1889,21 +1632,6 @@ void vector_real_array(const real_array *a, real_array *dest)
     {
         real_set(dest, i, real_get(*a, i));
     }
-}
-
-/**
- * @brief Place a scalar into a 1-D real vector at index 0.
- *
- * Writes the scalar `a` into `dest[0]`. `dest` is expected to be a
- * 1-element vector.
- *
- * @param a Scalar value to write.
- * @param dest Destination real array (1-vector).
- */
-void vector_real_scalar(modelica_real a, real_array *dest)
-{
-    /* Assert that dest is a 1-vector */
-    real_set(dest, 0, a);
 }
 
 /**
@@ -1932,23 +1660,6 @@ void matrix_real_array(const real_array *a, real_array *dest)
 }
 
 /**
- * @brief Place scalar `a` into a 1x1 matrix `dest`.
- *
- * Sets `dest` to a 2-D array of size 1x1 and stores `a` as its single
- * element.
- *
- * @param a Scalar value to write.
- * @param dest Destination real array (1x1 matrix).
- */
-void matrix_real_scalar(modelica_real a, real_array *dest)
-{
-    dest->ndims = 2;
-    dest->dim_size[0] = 1;
-    dest->dim_size[1] = 1;
-    real_set(dest, 0, a);
-}
-
-/**
  * @brief Allocate and produce the transpose of matrix `a` into `dest`.
  *
  * Allocates `dest` with the transposed shape and copies the transposed
@@ -1964,7 +1675,7 @@ void transpose_alloc_real_array(const real_array *a, real_array *dest)
 
     /* transpose only valid for matrices.*/
 
-    omc_assert_macro(a->ndims == 2);
+    omc_check(a->ndims == 2);
     dest->dim_size[0] = a->dim_size[1];
     dest->dim_size[1] = a->dim_size[0];
     dest->ndims = 2;
@@ -1995,12 +1706,12 @@ void transpose_real_array(const real_array *a, real_array *dest)
         return;
     }
 
-    omc_assert_macro(a->ndims == 2 && dest->ndims == 2);
+    omc_check(a->ndims == 2 && dest->ndims == 2);
 
     n = a->dim_size[0];
     m = a->dim_size[1];
 
-    omc_assert_macro(dest->dim_size[0] == m && dest->dim_size[1] == n);
+    omc_check(dest->dim_size[0] == m && dest->dim_size[1] == n);
 
     for (i = 0; i < n; ++i)
     {
@@ -2009,50 +1720,6 @@ void transpose_real_array(const real_array *a, real_array *dest)
             real_set(dest, (j * n) + i, real_get(*a, (i * m) + j));
         }
     }
-}
-
-/**
- * @brief Compute the outer product of two vectors `v1` and `v2` into `dest`.
- *
- * The result is a matrix with shape `(len(v1), len(v2))` where
- * `dest[i,j] = v1[i] * v2[j]`.
- *
- * @param v1 Left vector operand.
- * @param v2 Right vector operand.
- * @param dest Destination matrix to receive the outer product.
- */
-void outer_product_real_array(const real_array *v1, const real_array *v2,
-                              real_array *dest)
-{
-    size_t i;
-    size_t j;
-    size_t number_of_elements_a;
-    size_t number_of_elements_b;
-
-    number_of_elements_a = base_array_nr_of_elements(*v1);
-    number_of_elements_b = base_array_nr_of_elements(*v2);
-
-    /* Assert a is a vector */
-    /* Assert b is a vector */
-
-    for (i = 0; i < number_of_elements_a; ++i)
-    {
-        for (j = 0; j < number_of_elements_b; ++j)
-        {
-            real_set(dest, (i * number_of_elements_b) + j,
-                     real_get(*v1, i) * real_get(*v2, j));
-        }
-    }
-}
-
-void outer_product_alloc_real_array(real_array *v1, real_array *v2, real_array *dest)
-{
-    size_t dim1, dim2;
-    omc_assert_macro(base_array_ok(v1));
-    dim1 = base_array_nr_of_elements(*v1);
-    dim2 = base_array_nr_of_elements(*v2);
-    alloc_real_array(dest, dim1, dim2);
-    outer_product_real_array(v1, v2, dest);
 }
 
 /**
@@ -2071,11 +1738,11 @@ void identity_real_array(int n, real_array *dest)
     int i;
     int j;
 
-    omc_assert_macro(base_array_ok(dest));
+    omc_check(base_array_ok(dest));
 
     /* Check that dest size is ok */
-    omc_assert_macro(dest->ndims == 2);
-    omc_assert_macro((dest->dim_size[0] == n) && (dest->dim_size[1] == n));
+    omc_check(dest->ndims == 2);
+    omc_check((dest->dim_size[0] == n) && (dest->dim_size[1] == n));
 
     for (i = 0; i < (n * n); ++i)
     {
@@ -2126,12 +1793,12 @@ void diagonal_real_array(const real_array *v, real_array *dest)
     size_t n;
 
     /* Assert that v is a vector */
-    omc_assert_macro(v->ndims == 1);
+    omc_check(v->ndims == 1);
 
     /* Assert that dest is a nxn matrix */
     n = v->dim_size[0];
-    omc_assert_macro(dest->ndims == 2);
-    omc_assert_macro((dest->dim_size[0] == n) && (dest->dim_size[1] == n));
+    omc_check(dest->ndims == 2);
+    omc_check((dest->dim_size[0] == n) && (dest->dim_size[1] == n));
 
     diagonal_real_array_impl(v, dest);
 }
@@ -2151,7 +1818,7 @@ void diagonal_alloc_real_array(const real_array *v, real_array *dest)
     size_t n;
 
     /* Assert that v is a vector */
-    omc_assert_macro(v->ndims == 1);
+    omc_check(v->ndims == 1);
 
     /* Allocate a n*n matrix and fill it. */
     n = v->dim_size[0];
@@ -2226,7 +1893,7 @@ modelica_real max_real_array(const real_array a)
     size_t nr_of_elements;
     modelica_real max_element = -DBL_MAX;
 
-    omc_assert_macro(base_array_ok(&a));
+    omc_check_return(base_array_ok(&a), 0);
 
     nr_of_elements = base_array_nr_of_elements(a);
 
@@ -2260,7 +1927,7 @@ modelica_real min_real_array(const real_array a)
     size_t nr_of_elements;
     modelica_real min_element = DBL_MAX;
 
-    omc_assert_macro(base_array_ok(&a));
+    omc_check_return(base_array_ok(&a), 0);
 
     nr_of_elements = base_array_nr_of_elements(a);
 
@@ -2291,7 +1958,7 @@ modelica_integer argmin_real_array(const real_array a)
     size_t i, nr_of_elements;
     modelica_integer arg = 0;
 
-    omc_assert_macro(base_array_ok(&a));
+    omc_check_return(base_array_ok(&a), 0);
 
     nr_of_elements = base_array_nr_of_elements(a);
     for (i = 0; i < nr_of_elements; ++i)
@@ -2315,7 +1982,7 @@ modelica_integer argmax_real_array(const real_array a)
     size_t i, nr_of_elements;
     modelica_integer arg = 0;
 
-    omc_assert_macro(base_array_ok(&a));
+    omc_check_return(base_array_ok(&a), 0);
 
     nr_of_elements = base_array_nr_of_elements(a);
     for (i = 0; i < nr_of_elements; ++i)
@@ -2340,7 +2007,7 @@ modelica_real sum_real_array(const real_array a)
     size_t nr_of_elements;
     modelica_real sum = 0;
 
-    omc_assert_macro(base_array_ok(&a));
+    omc_check_return(base_array_ok(&a), 0);
 
     nr_of_elements = base_array_nr_of_elements(a);
 
@@ -2364,7 +2031,7 @@ modelica_real product_real_array(const real_array a)
     size_t nr_of_elements;
     modelica_real product = 1;
 
-    omc_assert_macro(base_array_ok(&a));
+    omc_check_return(base_array_ok(&a), 0);
 
     nr_of_elements = base_array_nr_of_elements(a);
 
@@ -2376,27 +2043,44 @@ modelica_real product_real_array(const real_array a)
     return product;
 }
 
+/**
+ * @brief Allocate `dest` and set it to `symmetric(a)`.
+ *
+ * @param a Source square matrix.
+ * @param dest Destination real array; will be allocated to the shape of `a`.
+ */
+void symmetric_alloc_real_array(const real_array *a, real_array *dest)
+{
+    omc_array_alloc_like(dest, a, sizeof(modelica_real));
+    symmetric_real_array(a, dest);
+}
+
+/**
+ * @brief Set pre-allocated `dest` to `symmetric(a)`: the diagonal and the
+ *        upper part of `a`, mirrored to the lower part.
+ *
+ * @param a Source square matrix.
+ * @param dest Destination square matrix of the same size as `a`.
+ */
 void symmetric_real_array(const real_array *a, real_array *dest)
 {
     size_t i;
     size_t j;
-    size_t nr_of_elements;
+    size_t n;
 
-    nr_of_elements = base_array_nr_of_elements(*a);
+    omc_check((a->ndims == 2) && (a->dim_size[0] == a->dim_size[1]));
+    omc_check((dest->ndims == 2) && (dest->dim_size[0] == a->dim_size[0]) && (dest->dim_size[1] == a->dim_size[1]));
 
-    /* Assert that a is a two dimensional square array */
-    /* Assert that dest is a two dimensional square array */
-    for (i = 0; i < nr_of_elements; ++i)
+    n = a->dim_size[0];
+    for (i = 0; i < n; ++i)
     {
         for (j = 0; j < i; ++j)
         {
-            real_set(dest, (i * nr_of_elements) + j,
-                     real_get(*a, (j * nr_of_elements) + i));
+            real_set(dest, (i * n) + j, real_get(*a, (j * n) + i));
         }
-        for (; j < nr_of_elements; ++j)
+        for (; j < n; ++j)
         {
-            real_set(dest, (i * nr_of_elements) + j,
-                     real_get(*a, (i * nr_of_elements) + j));
+            real_set(dest, (i * n) + j, real_get(*a, (i * n) + j));
         }
     }
 }
@@ -2414,11 +2098,11 @@ void symmetric_real_array(const real_array *a, real_array *dest)
 void cross_real_array(const real_array *x, const real_array *y, real_array *dest)
 {
     /* Assert x and y are vectors */
-    omc_assert_macro((x->ndims == 1) && (x->dim_size[0] == 3));
+    omc_check((x->ndims == 1) && (x->dim_size[0] == 3));
     /* Assert y is vector of size 3 */
-    omc_assert_macro((y->ndims == 1) && (y->dim_size[0] == 3));
+    omc_check((y->ndims == 1) && (y->dim_size[0] == 3));
     /* Assert dest is vector of size 3 */
-    omc_assert_macro((dest->ndims == 1) && (dest->dim_size[0] == 3));
+    omc_check((dest->ndims == 1) && (dest->dim_size[0] == 3));
 
     real_set(dest, 0, (real_get(*x, 1) * real_get(*y, 2)) - (real_get(*x, 2) * real_get(*y, 1)));
     real_set(dest, 1, (real_get(*x, 2) * real_get(*y, 0)) - (real_get(*x, 0) * real_get(*y, 2)));
@@ -2529,8 +2213,7 @@ void cast_integer_array_to_real(const integer_array *a, real_array *dest)
 {
     int els = base_array_nr_of_elements(*a);
     int i;
-    clone_base_array_spec(a, dest);
-    alloc_real_array_data(dest);
+    omc_array_alloc_like(dest, a, sizeof(modelica_real));
     for (i = 0; i < els; i++)
     {
         real_set(dest, i, (modelica_real)integer_get(*a, i));
@@ -2550,8 +2233,7 @@ void cast_real_array_to_integer(const real_array *a, integer_array *dest)
 {
     int els = base_array_nr_of_elements(*a);
     int i;
-    clone_base_array_spec(a, dest);
-    alloc_integer_array_data(dest);
+    omc_array_alloc_like(dest, a, sizeof(modelica_integer));
     for (i = 0; i < els; i++)
     {
         put_integer_element((modelica_integer)real_get(*a, i), i, dest);
@@ -2574,9 +2256,8 @@ void fill_alloc_real_array(real_array *dest, modelica_real value, int ndims, ...
     size_t elements = 0;
     va_list ap;
     va_start(ap, ndims);
-    elements = alloc_base_array(dest, ndims, ap);
+    elements = omc_array_alloc_va(dest, ndims, sizeof(modelica_real), ap);
     va_end(ap);
-    dest->data = real_alloc(elements);
 
     for (i = 0; i < elements; ++i)
     {
@@ -2620,7 +2301,7 @@ void create_real_array_from_range(real_array *dest, modelica_real start, modelic
     size_t i;
     modelica_real (*comp_func)(modelica_real, modelica_real);
 
-    omc_assert_macro(step != 0);
+    omc_check(step != 0);
 
     comp_func = (step > 0) ? &real_le : &real_ge;
     elements = comp_func(start, stop) ? (((stop - start) / step) + 1) : 0;

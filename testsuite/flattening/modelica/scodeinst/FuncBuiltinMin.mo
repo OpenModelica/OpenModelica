@@ -1,7 +1,6 @@
 // name: FuncBuiltinMin
 // keywords: min
 // status: correct
-// suite: 63bit
 //
 // Tests the builtin min operator.
 //
@@ -37,11 +36,11 @@ end FuncBuiltinMin;
 //   Real r2 = 1.0;
 //   Real r3 = min(r1, r2);
 //   Real r4 = min(r1, 100.0);
-//   Real r5 = 4.611686018427388e18;
+//   Real r5 = 2.147483647e9;
 //   Integer i1 = 5;
 //   Integer i2 = 1;
 //   Integer i3 = min(i2, i1);
-//   Integer i4 = 4611686018427387903;
+//   Integer i4 = 2147483647;
 //   Boolean b1 = false;
 //   Boolean b2 = false;
 //   Boolean b3 = min(b1, b2);

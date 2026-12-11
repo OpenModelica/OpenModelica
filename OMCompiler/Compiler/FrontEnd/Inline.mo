@@ -64,7 +64,6 @@ protected
 import ClassInf;
 import ComponentReference;
 protected import ComponentReferenceBasics;
-import Config;
 import DAEDump;
 import DAEUtil;
 import Debug;
@@ -73,10 +72,8 @@ import Error;
 import Expression;
 import ExpressionSimplify;
 import Flags;
-import Global;
-import HashTable2;
-import HashTable3;
 import List;
+import Pointer;
 import SCodeUtil;
 import Types;
 import TypesDump;
@@ -580,11 +577,6 @@ algorithm
         (e_1,source,true,_) := inlineExp(e,fns,source);
       then
         (DAE.STMT_NORETCALL(e_1,source),true);
-    case(DAE.STMT_FAILURE(stmts,source),fns)
-      algorithm
-        (stmts_1,true) := inlineStatements(stmts,fns,{},false);
-      then
-        (DAE.STMT_FAILURE(stmts_1,source),true);
     case(stmt,_) then (stmt,false);
   end matchcontinue;
 end inlineStatement;
@@ -795,15 +787,10 @@ algorithm
       Boolean b;
     case _
       algorithm
-        if Config.acceptMetaModelicaGrammar() then
-          // adrpo: DO NOT COMPARE TYPES for equivalence for MetaModelica!
-          b := true;
-        else // compare
-          ty1 := Expression.typeof(inExp1);
-          ty2 := Expression.typeof(inExp2);
-          ty2 := Types.traverseType(ty2, -1, Types.makeExpDimensionsUnknown);
-          b := Types.equivtypesOrRecordSubtypeOf(ty1,ty2);
-        end if;
+        ty1 := Expression.typeof(inExp1);
+        ty2 := Expression.typeof(inExp2);
+        ty2 := Types.traverseType(ty2, -1, Types.makeExpDimensionsUnknown);
+        b := Types.equivtypesOrRecordSubtypeOf(ty1,ty2);
       then b;
   end match;
 end checkExpsTypeEquiv;
@@ -854,14 +841,13 @@ algorithm
         false := valueEq(DAE.BUILTIN_EARLY_INLINE(), inlineType);
       then (exp,assrtLst);
 
-    // remove empty calls entirely if it is not impure
+    // remove empty calls entirely if they cannot have side effects
     case DAE.CALL(p,_,DAE.CALL_ATTR(ty=ty))
       algorithm
         // no return value?
         0 := Types.getDimensionProduct(ty);
-        // is impure?
         func := getFunction(p,fns);
-        false := DAEUtil.getFunctionImpureAttribute(func);
+        false := mayHaveSideEffects(func, fns);
         newExp := Expression.makeArray({}, ty, true);
       then (newExp, assrtLst);
 
@@ -871,65 +857,48 @@ algorithm
         true := checkInlineType(inlineType,fns);
         (fn,comment) := getFunctionBody(p,fns);
         (checkcr,repl) := getInlineHashTableVarTransform();
-        if (Config.acceptMetaModelicaGrammar()) then // MetaModelica
-          crefs := List.map(fn,getInputCrefs);
-          crefs := List.select(crefs,removeWilds);
-          argmap := List.zip(crefs,args);
-          false := List.any(fn,DAEUtil.isProtectedVar);
-          newExp := getRhsExp(fn);
+        // get inputs, body and output
+        (crefs,lst_cr,stmts,repl) := getFunctionInputsOutputBody(fn, repl);
+        // merge statements to one line
+        (repl,assrtStmts) := mergeFunctionBody(stmts,repl,{});
+        // depend on detection of assert or not
+        if (listEmpty(assrtStmts)) then // no assert detected
+
+          // output
+          newExp := Expression.makeTuple(list( getReplacementCheckComplex(repl,cr,ty) for cr in lst_cr));
           // compare types
           true := checkExpsTypeEquiv(e1, newExp);
+          // input map cref again function args
+          argmap := List.zip(crefs,args);
+          (checkcr,_) := getInlineHashTableVarTransform();
           (argmap,checkcr) := extendCrefRecords(argmap,checkcr);
           // add noEvent to avoid events as usually for functions
           // MSL 3.2.1 need GenerateEvents to disable this
-          newExp := Expression.addNoEventToRelationsAndConds(newExp);
+          generateEvents := hasGenerateEventsAnnotation(comment);
+          newExp := if not generateEvents then Expression.addNoEventToRelationsAndConds(newExp) else newExp;
           newExp := replaceArgsInExp(newExp,argmap,checkcr);
+          newExp := setTsubTypesFromCall(newExp, ty);
           // for inlinecalls in functions
           (newExp1,assrtLst) := Expression.traverseExpBottomUp(newExp,function inlineCall(fns=fns),assrtLst);
-        else // normal Modelica
-          // get inputs, body and output
-          (crefs,lst_cr,stmts,repl) := getFunctionInputsOutputBody(fn, repl);
-          // merge statements to one line
-          (repl,assrtStmts) := mergeFunctionBody(stmts,repl,{});
-          // depend on detection of assert or not
-          if (listEmpty(assrtStmts)) then // no assert detected
-
-            // output
-            newExp := Expression.makeTuple(list( getReplacementCheckComplex(repl,cr,ty) for cr in lst_cr));
-            // compare types
-            true := checkExpsTypeEquiv(e1, newExp);
-            // input map cref again function args
-            argmap := List.zip(crefs,args);
-            (checkcr,_) := getInlineHashTableVarTransform();
-            (argmap,checkcr) := extendCrefRecords(argmap,checkcr);
-            // add noEvent to avoid events as usually for functions
-            // MSL 3.2.1 need GenerateEvents to disable this
-            generateEvents := hasGenerateEventsAnnotation(comment);
-            newExp := if not generateEvents then Expression.addNoEventToRelationsAndConds(newExp) else newExp;
-            newExp := replaceArgsInExp(newExp,argmap,checkcr);
-            newExp := setTsubTypesFromCall(newExp, ty);
-            // for inlinecalls in functions
-            (newExp1,assrtLst) := Expression.traverseExpBottomUp(newExp,function inlineCall(fns=fns),assrtLst);
-          else // assert detected
-            true := listLength(assrtStmts) == 1;
-            assrt := listHead(assrtStmts);
-            DAE.STMT_ASSERT() := assrt;
-            //newExp = getReplacementCheckComplex(repl,cr,ty); // the function that replaces the output variable
-            newExp := Expression.makeTuple(list( getReplacementCheckComplex(repl,cr,ty) for cr in lst_cr));
-            // compare types
-            true := checkExpsTypeEquiv(e1, newExp);
-            argmap := List.zip(crefs,args);
-            (argmap,checkcr) := extendCrefRecords(argmap,checkcr);
-            // add noEvent to avoid events as usually for functions
-            // MSL 3.2.1 need GenerateEvents to disable this
-            generateEvents := hasGenerateEventsAnnotation(comment);
-            newExp := if not generateEvents then Expression.addNoEventToRelationsAndConds(newExp) else newExp;
-            newExp := replaceArgsInExp(newExp,argmap,checkcr);
-            newExp := setTsubTypesFromCall(newExp, ty);
-            assrt := inlineAssert(assrt,fns,argmap,checkcr);
-            // for inlinecalls in functions
-            (newExp1,assrtLst) := Expression.traverseExpBottomUp(newExp,function inlineCall(fns=fns),assrt::assrtLst);
-          end if;
+        else // assert detected
+          true := listLength(assrtStmts) == 1;
+          assrt := listHead(assrtStmts);
+          DAE.STMT_ASSERT() := assrt;
+          //newExp = getReplacementCheckComplex(repl,cr,ty); // the function that replaces the output variable
+          newExp := Expression.makeTuple(list( getReplacementCheckComplex(repl,cr,ty) for cr in lst_cr));
+          // compare types
+          true := checkExpsTypeEquiv(e1, newExp);
+          argmap := List.zip(crefs,args);
+          (argmap,checkcr) := extendCrefRecords(argmap,checkcr);
+          // add noEvent to avoid events as usually for functions
+          // MSL 3.2.1 need GenerateEvents to disable this
+          generateEvents := hasGenerateEventsAnnotation(comment);
+          newExp := if not generateEvents then Expression.addNoEventToRelationsAndConds(newExp) else newExp;
+          newExp := replaceArgsInExp(newExp,argmap,checkcr);
+          newExp := setTsubTypesFromCall(newExp, ty);
+          assrt := inlineAssert(assrt,fns,argmap,checkcr);
+          // for inlinecalls in functions
+          (newExp1,assrtLst) := Expression.traverseExpBottomUp(newExp,function inlineCall(fns=fns),assrt::assrtLst);
         end if;
       then
         (newExp1,assrtLst);
@@ -1045,16 +1014,6 @@ algorithm
   end match;
 end hasGenerateEventsAnnotation;
 
-protected function dumpArgmap
-  input tuple<DAE.ComponentRef, DAE.Exp> inTpl;
-protected
-  DAE.ComponentRef cr;
-  DAE.Exp exp;
-algorithm
-  (cr,exp) := inTpl;
-  print(ComponentReferenceBasics.printComponentRefStr(cr) + " -> " + ExpressionBasics.printExpStr(exp) + "\n");
-end dumpArgmap;
-
 public function forceInlineCall
 "replaces an inline call with the expression from the function"
   input output DAE.Exp exp;
@@ -1080,7 +1039,6 @@ algorithm
 
     case e1 as DAE.CALL(p,args,DAE.CALL_ATTR(inlineType=inlineType)) guard not AvlSetPath.hasKey(visitedPaths, p)
       algorithm
-        false := Config.acceptMetaModelicaGrammar();
         true := checkInlineType(inlineType,fns);
         (fn,comment) := getFunctionBody(p,fns);
         (checkcr,repl) := getInlineHashTableVarTransform();
@@ -1567,31 +1525,162 @@ algorithm
   end matchcontinue;
 end getFunction;
 
-protected function getRhsExp
-"returns the right hand side of an assignment from a function"
-  input list<DAE.Element> inElementList;
-  output DAE.Exp outExp;
+protected function mayHaveSideEffects
+  "Returns true if a call of the function can do more than return its outputs:
+   if it is impure or external, or if it can call assert or terminate, also
+   through other functions."
+  input DAE.Function func;
+  input Functiontuple fns;
+  output Boolean res;
+protected
+  Boolean cyclic;
+  Pointer<DAE.SideEffects> side_effects;
 algorithm
-  outExp := match inElementList
-    local
-      list<DAE.Element> cdr;
-      DAE.Exp res;
-    case {}
+  (res, cyclic) := analyseSideEffects(func, fns);
+
+  // All the functions that this function reaches have been analysed now.
+  if cyclic and not res then
+    () := match func
+      case DAE.FUNCTION(sideEffects = side_effects)
+        algorithm
+          Pointer.update(side_effects, DAE.SideEffects.ABSENT);
+        then
+          ();
+      else ();
+    end match;
+  end if;
+end mayHaveSideEffects;
+
+protected function analyseSideEffects
+  input DAE.Function func;
+  input Functiontuple fns;
+  output Boolean res;
+  output Boolean cyclic "The result assumes that the functions still being
+    analysed have no side effects, so a result without side effects is not final.";
+protected
+  Pointer<DAE.SideEffects> side_effects;
+  list<DAE.Element> body;
+algorithm
+  (res, cyclic) := match func
+    case DAE.FUNCTION(sideEffects = side_effects)
       algorithm
-        true := Flags.isSet(Flags.FAILTRACE);
-        Debug.trace("Inline.getRhsExp failed - cannot inline such a function\n");
+        (res, cyclic) := match Pointer.access(side_effects)
+          case DAE.SideEffects.ABSENT then (false, false);
+          case DAE.SideEffects.POSSIBLE then (true, false);
+          case DAE.SideEffects.PENDING then (false, true);
+          else
+            algorithm
+              Pointer.update(side_effects, DAE.SideEffects.PENDING);
+
+              try
+                (res, cyclic) := match func
+                  case DAE.FUNCTION(isImpure = false, functions = DAE.FUNCTION_DEF(body = body) :: _)
+                    then bodySideEffects(body, fns);
+                  else (true, false);
+                end match;
+              else
+                (res, cyclic) := (true, false);
+              end try;
+
+              Pointer.update(side_effects, if res then DAE.SideEffects.POSSIBLE
+                elseif cyclic then DAE.SideEffects.UNKNOWN else DAE.SideEffects.ABSENT);
+            then
+              (res, cyclic);
+        end match;
       then
-        fail();
-    case DAE.ALGORITHM(algorithm_ = DAE.ALGORITHM_STMTS({DAE.STMT_ASSIGN(exp=res)})) :: _ then res;
-    case DAE.ALGORITHM(algorithm_ = DAE.ALGORITHM_STMTS({DAE.STMT_TUPLE_ASSIGN(exp=res)})):: _ then res;
-    case DAE.ALGORITHM(algorithm_ = DAE.ALGORITHM_STMTS({DAE.STMT_ASSIGN_ARR(exp=res)})) :: _ then res;
-    case _ :: cdr
-      algorithm
-        res := getRhsExp(cdr);
-      then
-        res;
+        (res, cyclic);
+
+    case DAE.RECORD_CONSTRUCTOR() then (false, false);
+    else (true, false);
   end match;
-end getRhsExp;
+end analyseSideEffects;
+
+protected function bodySideEffects
+  input list<DAE.Element> body;
+  input Functiontuple fns;
+  output Boolean res = false;
+  output Boolean cyclic = false;
+protected
+  list<DAE.Statement> stmts;
+  DAE.Exp e;
+  tuple<Boolean, Boolean> result = (false, false);
+algorithm
+  for el in body loop
+    () := match el
+      case DAE.ALGORITHM(algorithm_ = DAE.ALGORITHM_STMTS(stmts))
+        algorithm
+          (_, result) := DAEUtil.traverseDAEStmts(stmts, function stmtSideEffects(fns = fns), result);
+        then
+          ();
+
+      case DAE.VAR(binding = SOME(e))
+        algorithm
+          (_, result) := Expression.traverseExpBottomUp(e, function callSideEffects(fns = fns), result);
+        then
+          ();
+
+      else ();
+    end match;
+
+    (res, cyclic) := result;
+
+    if res then
+      return;
+    end if;
+  end for;
+end bodySideEffects;
+
+protected function stmtSideEffects
+  input output DAE.Exp exp;
+  input DAE.Statement stmt;
+  input output tuple<Boolean, Boolean> result "(side effects, cyclic)";
+  input Functiontuple fns;
+algorithm
+  if not Util.tuple21(result) then
+    if DAEUtil.isStmtAssert(stmt) or DAEUtil.isStmtTerminate(stmt) then
+      result := (true, false);
+    else
+      (_, result) := Expression.traverseExpBottomUp(exp, function callSideEffects(fns = fns), result);
+    end if;
+  end if;
+end stmtSideEffects;
+
+protected function callSideEffects
+  input output DAE.Exp exp;
+  input output tuple<Boolean, Boolean> result "(side effects, cyclic)";
+  input Functiontuple fns;
+protected
+  Absyn.Path p;
+  Boolean res, cyclic;
+algorithm
+  if not Util.tuple21(result) then
+    () := match exp
+      case DAE.CALL(attr = DAE.CALL_ATTR(builtin = true)) then ();
+
+      case DAE.CALL(attr = DAE.CALL_ATTR(isFunctionPointerCall = true))
+        algorithm
+          result := (true, false);
+        then
+          ();
+
+      case DAE.CALL(path = p)
+        algorithm
+          try
+            (res, cyclic) := analyseSideEffects(getFunction(p, fns), fns);
+          else
+            (res, cyclic) := (true, false);
+          end try;
+
+          if res or cyclic then
+            result := (res, cyclic or Util.tuple22(result));
+          end if;
+        then
+          ();
+
+      else ();
+    end match;
+  end if;
+end callSideEffects;
 
 protected function replaceArgsInExp
   "Replaces the function inputs in exp by the call's arguments, failing if
@@ -1601,6 +1690,7 @@ protected function replaceArgsInExp
   input HashTableCG.HashTable checkcr;
 algorithm
   (exp,(_,_,true,_)) := Expression.traverseExpBottomUp(exp,replaceArgs,(argmap,checkcr,true,newArgMemo()));
+  exp := Expression.expandLets(exp);
 end replaceArgsInExp;
 
 public function newArgMemo
@@ -1671,6 +1761,8 @@ algorithm
       DAE.Type ty,ty2;
       DAE.InlineType inlineType;
       DAE.TailCall tc;
+      DAE.CallAttributes attr;
+      DAE.Dimensions dims, dims2;
       HashTableCG.HashTable checkcr;
       ArgMemo memo;
 
@@ -1719,68 +1811,42 @@ algorithm
       then (e,(argmap,checkcr,false,memo));
 
     // TODO: Use the inlineType of the function reference!
-    case (DAE.CALL(path,expLst,DAE.CALL_ATTR(DAE.T_METATYPE(),tuple_,false,isImpure,_,_,tc,_)),(argmap,_,true,_))
+    case (DAE.CALL(path,expLst,attr as DAE.CALL_ATTR(ty=DAE.T_ARRAY(ty,dims))),(_,_,true,_))
       algorithm
-        cref := ComponentReference.pathToCref(path);
-        e as DAE.CREF(componentRef=cref,ty=ty) := getExpFromArgMap(argmap,cref);
-        path := ComponentReference.crefToPath(cref);
-        expLst := List.map(expLst,Expression.unboxExp);
-        b := Expression.isBuiltinFunctionReference(e);
-        (ty2,inlineType) := functionReferenceType(ty);
-        isFunctionPointerCall := Types.isFunctionReferenceVar(ty2);
-        e := DAE.CALL(path,expLst,DAE.CALL_ATTR(ty2,tuple_,b,isImpure,isFunctionPointerCall,inlineType,tc,DAE.NoReturn.RETURNS));
-        e := boxIfUnboxedFunRef(e,ty);
-        (e,_) := ExpressionSimplify.simplify(e);
-      then (e,inTuple);
-
-    case (e as DAE.CALL(path,_,DAE.CALL_ATTR(ty=DAE.T_METATYPE(),builtin=false)),(argmap,checkcr,true,memo))
-      algorithm
-        cref := ComponentReference.pathToCref(path);
-        true := BaseHashTable.hasKey(cref,checkcr);
-      then (e,(argmap,checkcr,false,memo));
+        dims2 := list(replaceArgsInDim(dim,inTuple) for dim in dims);
+        false := List.allReferenceEq(dims,dims2);
+        attr.ty := DAE.T_ARRAY(ty,dims2);
+      then (DAE.CALL(path,expLst,attr),inTuple);
 
     else (inExp,inTuple);
   end matchcontinue;
 end replaceArgs;
 
-protected function boxIfUnboxedFunRef
-  "Replacing a function pointer with a regular function means that you:
-  (1) Need to unbox all inputs
-  (2) Need to box the output if it was not done before
-  This function handles (2)
-  "
-  input DAE.Exp iexp;
-  input DAE.Type ty;
-  output DAE.Exp outExp;
+protected function replaceArgsInDim
+  "Replaces the function inputs in a dimension expression, or keeps the
+   dimension if that is not possible."
+  input DAE.Dimension dim;
+  input ReplaceArgsTuple inTuple;
+  output DAE.Dimension outDim = dim;
+protected
+  DAE.Exp exp;
+  Boolean ok;
 algorithm
-  outExp := match (iexp,ty)
-    local
-      DAE.Type t;
-      DAE.Exp exp;
-    case (exp,DAE.T_FUNCTION_REFERENCE_FUNC(functionType=DAE.T_FUNCTION(funcResultType=t)))
+  () := match dim
+    case DAE.DIM_EXP()
       algorithm
-        exp := if Types.isBoxedType(t) then exp else DAE.BOX(exp);
-      then exp;
-    else iexp;
+        (exp,(_,_,ok,_)) := Expression.traverseExpBottomUp(dim.exp,replaceArgs,inTuple);
+        if ok and not referenceEq(exp,dim.exp) then
+          (exp,_) := ExpressionSimplify.simplify(exp);
+          outDim := match exp
+            case DAE.ICONST() then DAE.DIM_INTEGER(exp.integer);
+            else DAE.DIM_EXP(exp);
+          end match;
+        end if;
+      then ();
+    else ();
   end match;
-end boxIfUnboxedFunRef;
-
-protected function functionReferenceType
-  "Retrieves the ExpType that the call should have (this changes if the replacing
-  function does not return a boxed value).
-  We also return the inline type of the new call."
-  input DAE.Type ty1;
-  output DAE.Type ty2;
-  output DAE.InlineType inlineType;
-algorithm
-  (ty2,inlineType) := match ty1
-    local
-      DAE.Type ty;
-    case DAE.T_FUNCTION_REFERENCE_FUNC(functionType=DAE.T_FUNCTION(functionAttributes=DAE.FUNCTION_ATTRIBUTES(inline=inlineType),funcResultType=ty))
-      then (Types.simplifyType(ty),inlineType);
-    else (ty1,DAE.NO_INLINE());
-  end match;
-end functionReferenceType;
+end replaceArgsInDim;
 
 protected function getExpFromArgMap
 "returns the exp from the given argmap with the given key"
@@ -1814,59 +1880,6 @@ algorithm
   fail();
 
 end getExpFromArgMap;
-
-protected function getInputCrefs
-"returns the crefs of vars that are inputs, wild if not input"
-  input DAE.Element inElement;
-  output DAE.ComponentRef outComponentRef;
-algorithm
-  outComponentRef := match inElement
-    local
-      DAE.ComponentRef cref;
-    case DAE.VAR(componentRef=cref,direction=DAE.INPUT()) then cref;
-    else DAE.WILD();
-  end match;
-end getInputCrefs;
-
-protected function removeWilds
-"returns false if the given cref is a wild"
-  input DAE.ComponentRef inComponentRef;
-  output Boolean outBoolean;
-algorithm
-  outBoolean := match inComponentRef
-    case DAE.WILD() then false;
-    else true;
-  end match;
-end removeWilds;
-
-public function printInlineTypeStr
-"Print what kind of inline we have"
-  input DAE.InlineType it;
-  output String str;
-algorithm
-  str := match it
-    case DAE.NO_INLINE() then "No inline";
-    case DAE.AFTER_INDEX_RED_INLINE() then "Inline after index reduction";
-    case DAE.EARLY_INLINE() then "Inline as soon as possible";
-    case DAE.BUILTIN_EARLY_INLINE() then "Inline as soon as possible, even if inlining is globally disabled";
-    case DAE.NORM_INLINE() then "Inline before index reduction";
-    case DAE.DEFAULT_INLINE() then "Inline if necessary";
-  end match;
-end printInlineTypeStr;
-
-public function simplifyAndInlineEquationExp "
-  Takes a residual or equality equation, then
-  simplifies, inlines and simplifies again
-"
-  input DAE.EquationExp inExp;
-  input Functiontuple fns;
-  input DAE.ElementSource inSource;
-  output DAE.EquationExp exp;
-  output DAE.ElementSource source;
-algorithm
-  (exp,source) := ExpressionSimplify.simplifyAddSymbolicOperation(inExp,inSource);
-  (exp,source) := inlineEquationExp(exp,function inlineCall(fns=fns),source);
-end simplifyAndInlineEquationExp;
 
 public function simplifyAndForceInlineEquationExp "
   Takes a residual or equality equation, then
@@ -1959,29 +1972,10 @@ algorithm
 end getReplacementCheckComplex;
 
 protected function getInlineHashTableVarTransform
-  output HashTableCG.HashTable ht;
-  output VarTransform.VariableReplacements repl;
-protected
-  Option<tuple<HashTableCG.HashTable,VarTransform.VariableReplacements>> opt;
-  HashTable2.HashTable regRepl;
-  HashTable3.HashTable invRepl;
-algorithm
-  opt := getGlobalRoot(Global.inlineHashTable);
-  (ht,repl) := match opt
-    case SOME((ht,repl as VarTransform.REPLACEMENTS(regRepl,invRepl)))
-      algorithm
-        // Always stored with n=0, etc with the first global root
-        BaseHashTable.clearAssumeNoDelete(ht);
-        BaseHashTable.clearAssumeNoDelete(regRepl);
-        BaseHashTable.clearAssumeNoDelete(invRepl);
-      then (ht,repl);
-    else
-      algorithm
-        ht := HashTableCG.emptyHashTable();
-        repl := VarTransform.emptyReplacements();
-        setGlobalRoot(Global.inlineHashTable, SOME((ht,repl)));
-      then (ht,repl);
-  end match;
+  "Fresh tables: that is cheaper than clearing cached ones. They hold one
+   function's variables, so the smallest size will do."
+  output HashTableCG.HashTable ht = HashTableCG.emptyHashTableSized(BaseHashTable.lowBucketSize);
+  output VarTransform.VariableReplacements repl = VarTransform.emptyReplacementsSized(BaseHashTable.lowBucketSize);
 end getInlineHashTableVarTransform;
 
 annotation(__OpenModelica_Interface="frontend_base");

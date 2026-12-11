@@ -73,8 +73,6 @@ extern void create_real_array_from_range(real_array *dest, modelica_real start, 
 
 void fill_real_array_from_range(real_array *dest, modelica_real start, modelica_real step, modelica_real stop);
 
-extern modelica_real *calc_real_index(int ndims, const _index_t *idx_vec, const real_array *arr);
-extern modelica_real *calc_real_index_va(const real_array *source, int ndims, va_list ap);
 
 extern void put_real_element(modelica_real value, int i1, real_array *dest);
 extern void put_real_matrix_element(modelica_real value, int r, int c, real_array *dest);
@@ -87,12 +85,6 @@ void real_vector_to_string(const real_array *source, modelica_boolean isScalar, 
 extern void indexed_assign_real_array(const real_array source,
                                       real_array *dest,
                                       const index_spec_t *dest_spec);
-extern void simple_indexed_assign_real_array1(const real_array *source,
-                                              int i1,
-                                              real_array *dest);
-extern void simple_indexed_assign_real_array2(const real_array *source,
-                                              int i1, int i2,
-                                              real_array *dest);
 
 extern void index_real_array(const real_array *source,
                              const index_spec_t *source_spec,
@@ -106,9 +98,6 @@ extern void simple_index_alloc_real_array1(const real_array *source, int i1,
 
 extern void simple_index_real_array1(const real_array *source,
                                      int i1,
-                                     real_array *dest);
-extern void simple_index_real_array2(const real_array *source,
-                                     int i1, int i2,
                                      real_array *dest);
 
 /* array(A,B,C) for arrays A,B,C */
@@ -128,7 +117,9 @@ extern void range_real_array(modelica_real start, modelica_real stop, modelica_r
 
 extern real_array add_alloc_real_array(const real_array a, const real_array b);
 extern void add_real_array(const real_array *a, const real_array *b, real_array *dest);
+extern void add_real_array_scalar(const real_array *arr, modelica_real sc, real_array *dest);
 extern real_array add_alloc_real_array_scalar(const real_array arr, const modelica_real sc);
+extern void sub_scalar_real_array(modelica_real sc, const real_array *arr, real_array *dest);
 extern real_array sub_alloc_scalar_real_array(const modelica_real sc, const real_array arr);
 
 /* Unary subtraction */
@@ -136,9 +127,6 @@ extern void usub_real_array(real_array *a);
 extern void usub_alloc_real_array(const real_array a, real_array *dest);
 extern void sub_real_array(const real_array *a, const real_array *b, real_array *dest);
 extern real_array sub_alloc_real_array(const real_array a, const real_array b);
-
-extern void sub_real_array_data_mem(const real_array *a, const real_array *b,
-                                    modelica_real *dest);
 
 extern void mul_scalar_real_array(modelica_real a, const real_array *b, real_array *dest);
 extern real_array mul_alloc_scalar_real_array(modelica_real a, const real_array b);
@@ -166,6 +154,7 @@ extern real_array div_alloc_real_array_scalar(const real_array a, const modelica
 
 extern void division_real_array_scalar(threadData_t *, const real_array *a, modelica_real b, real_array *dest, const char *division_str);
 extern real_array division_alloc_real_array_scalar(threadData_t *, const real_array a, modelica_real b, const char *division_str);
+extern void division_real_array_scalar_sim(threadData_t *, const real_array *a, modelica_real b, real_array *dest, const char *division_str, const int *equationIndexes, modelica_boolean noThrowDivZero, modelica_real time, modelica_boolean initial);
 extern real_array division_alloc_real_array_scalar_sim(threadData_t *, const real_array a, modelica_real b, const char *division_str, const int *equationIndexes, modelica_boolean noThrowDivZero, modelica_real time, modelica_boolean initial);
 extern void div_scalar_real_array(modelica_real a, const real_array *b, real_array *dest);
 extern real_array div_alloc_scalar_real_array(modelica_real a, const real_array b);
@@ -187,13 +176,9 @@ static inline int ndims_real_array(const real_array *a)
 extern void size_real_array(const real_array *a, integer_array *dest);
 extern modelica_real scalar_real_array(const real_array *a);
 extern void vector_real_array(const real_array *a, real_array *dest);
-extern void vector_real_scalar(modelica_real a, real_array *dest);
 extern void matrix_real_array(const real_array *a, real_array *dest);
-extern void matrix_real_scalar(modelica_real a, real_array *dest);
 extern void transpose_alloc_real_array(const real_array *a, real_array *dest);
 extern void transpose_real_array(const real_array *a, real_array *dest);
-extern void outer_product_alloc_real_array(real_array *v1, real_array *v2, real_array *dest);
-extern void outer_product_real_array(const real_array *v1, const real_array *v2, real_array *dest);
 extern void identity_real_array(int n, real_array *dest);
 extern void diagonal_real_array(const real_array *v, real_array *dest);
 extern void diagonal_alloc_real_array(const real_array *v, real_array *dest);
@@ -207,6 +192,7 @@ extern modelica_integer argmax_real_array(const real_array a);
 extern modelica_real sum_real_array(const real_array a);
 extern modelica_real product_real_array(const real_array a);
 extern void symmetric_real_array(const real_array *a, real_array *dest);
+extern void symmetric_alloc_real_array(const real_array *a, real_array *dest);
 extern void cross_real_array(const real_array *x, const real_array *y, real_array *dest);
 extern void cross_alloc_real_array(const real_array *x, const real_array *y, real_array *dest);
 extern void skew_real_array(const real_array *x, real_array *dest);

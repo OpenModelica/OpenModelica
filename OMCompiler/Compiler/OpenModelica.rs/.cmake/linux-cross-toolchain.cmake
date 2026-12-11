@@ -1,6 +1,6 @@
 # Cross-compile OpenModelica's C/C++ to another Linux architecture with the
 # distribution's own GNU cross toolchain and its multiarch target libraries
-# (build-deps' qt-aarch64-linux add-on installs both).
+# (build-deps' rust-nightly-aarch64 add-on installs both).
 #
 #   cmake -S . -B build-arm64 \
 #     -DCMAKE_TOOLCHAIN_FILE=OMCompiler/Compiler/OpenModelica.rs/.cmake/linux-cross-toolchain.cmake \

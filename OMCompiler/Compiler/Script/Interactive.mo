@@ -55,10 +55,9 @@ import Absyn;
 import ProgramUtil;
 import AbsynUtil;
 import DAE;
-import FCore;
 import Global;
+import InteractiveTypes;
 import SCode;
-import AbsynToSCode;
 import Settings;
 import GlobalScript;
 import Values;
@@ -67,53 +66,35 @@ import Values;
 // protected imports
 protected
 
-import Ceval;
-import CevalScript;
 import CevalScriptBackend;
-import ClassInf;
 import ClockIndexes;
 import Config;
-import DAE.Connect;
 import DAEDump;
 import DAEUtil;
 import Dump;
 import Error;
 import ErrorExt;
-import ExpressionBasics;
-import ExpressionSimplify;
-import FGraph;
 import Flags;
-import GCExt;
+import Memory;
 import GlobalScriptDump;
-import InnerOuter;
-import Inst;
-import InstHashTable;
 import InteractiveUtil;
 import JSON;
 import List;
-import Lookup;
-import MetaUtil;
-import Mod;
 import NFApi;
 import NFInteractive;
 import Parser;
 import Print;
-import Refactor;
 import SCodeUtil;
 import StackOverflow;
-import Static;
-import StaticScript;
 import StringUtil;
 import SymbolTable;
 import System;
 import Testsuite;
-import Types;
 import Util;
 import ValuesDump;
 import ValuesUtil;
 
 import MetaModelica.Dangerous;
-import ClassInfUtil;
 
 public uniontype AnnotationType
   record ICON_ANNOTATION end ICON_ANNOTATION;
@@ -121,25 +102,11 @@ public uniontype AnnotationType
 end AnnotationType;
 
 public uniontype GraphicEnvCache
-  "Used by buildEnvForGraphicProgram to avoid excessive work."
-  record GRAPHIC_ENV_NO_CACHE
+  "The class that an API call works on."
+  record GRAPHIC_ENV
     Absyn.Program program;
     Absyn.Path modelPath;
-  end GRAPHIC_ENV_NO_CACHE;
-
-  record GRAPHIC_ENV_PARTIAL_CACHE
-    Absyn.Program program;
-    Absyn.Path modelPath;
-    FCore.Cache cache;
-    FCore.Graph env;
-  end GRAPHIC_ENV_PARTIAL_CACHE;
-
-  record GRAPHIC_ENV_FULL_CACHE
-    Absyn.Program program;
-    Absyn.Path modelPath;
-    FCore.Cache cache;
-    FCore.Graph env;
-  end GRAPHIC_ENV_FULL_CACHE;
+  end GRAPHIC_ENV;
 end GraphicEnvCache;
 
 type Access = enumeration(hide, icon, documentation, diagram, nonPackageText, nonPackageDuplicate, packageText, packageDuplicate, all);
@@ -292,34 +259,13 @@ protected function evaluate2
   output String outString;
 protected
   String str, str_1;
-  Absyn.AlgorithmItem algitem;
-  Absyn.Exp exp;
-  SourceInfo info;
 algorithm
   try /* Stack overflow */
-    outString := match inStatement
-      case _ guard Flags.isSet(Flags.NF_SCRIPTING) and Flags.isSet(Flags.SCODE_INST) and
-                   not Config.acceptMetaModelicaGrammar()
-        then NFInteractive.evaluate(inStatement);
-
-      // Evaluate algorithm statements in evaluateAlgStmt()
-      case GlobalScript.IALG(algItem = algitem as Absyn.ALGORITHMITEM())
-        algorithm
-          InstHashTable.init();
-        then
-          evaluateAlgItem(algitem);
-
-      // Evaluate expressions in evaluate_exprToStr()
-      case GlobalScript.IEXP(exp = exp, info = info)
-        algorithm
-          InstHashTable.init();
-        then
-          evaluateExprToStr(exp, info);
-    end match;
+    outString := NFInteractive.evaluate(inStatement);
   else
     str := "";
     str_1 := "";
-    GCExt.gcollect();
+    Memory.collect();
     str := StackOverflow.getReadableMessage();
     if Testsuite.isRunning() then
       /* It's useful to print the name of the component we failed on.
@@ -337,390 +283,6 @@ algorithm
     outString := "";
   end try annotation(__OpenModelica_stackOverflowCheckpoint=true);
 end evaluate2;
-
-protected function evaluateAlgItem
-"This function takes an AlgorithmItem, i.e. a statement located in an
-  algorithm section, and a symboltable as input arguments. The statements
-  are recursivly evalutated and a new interactive symbol table is returned."
-  input Absyn.AlgorithmItem alg;
-  output String result;
-algorithm
-  result := match alg
-    case Absyn.AlgorithmItem.ALGORITHMITEM() then evaluateAlgStmt(alg.algorithm_, alg.info);
-    else "";
-  end match;
-end evaluateAlgItem;
-
-protected function evaluateAlgStmt
-  input Absyn.Algorithm alg;
-  input SourceInfo info;
-  output String result;
-protected
-  FCore.Graph env;
-  FCore.Cache cache;
-  Absyn.Exp cond, msg, exp;
-  DAE.Exp dcond, dmsg, dexp;
-  String str, ident;
-  Absyn.ComponentRef cr;
-  Values.Value value;
-  list<Values.Value> values;
-  DAE.Type ty;
-  list<Absyn.Subscript> subs;
-  list<DAE.Subscript> dsubs;
-  list<Absyn.Exp> expl;
-  DAE.Properties prop;
-  list<DAE.Type> types;
-  list<DAE.ComponentRef> crefs;
-  list<tuple<Absyn.Exp, list<Absyn.AlgorithmItem>>> branches;
-  Values.Value startv, stepv, stopv;
-  Absyn.Exp starte, stepe, stope;
-algorithm
-  result := matchcontinue alg
-    case Absyn.ALG_NORETCALL(functionCall = Absyn.CREF_IDENT(name = "assert"),
-                             functionArgs = Absyn.FUNCTIONARGS(args = {cond,_}))
-      algorithm
-        env := SymbolTable.buildEnv();
-        (cache, dcond, _) := StaticScript.elabExp(FCore.emptyCache(), env, cond, true, true, DAE.NOPRE(), info);
-        (_,Values.BOOL(true)) := CevalScript.ceval(cache,env, dcond, true, Absyn.MSG(info), 0);
-      then
-        "";
-
-    case Absyn.ALG_NORETCALL(functionCall = Absyn.CREF_IDENT(name = "assert"),
-                             functionArgs = Absyn.FUNCTIONARGS(args = {_, msg}))
-      algorithm
-        env := SymbolTable.buildEnv();
-        (cache, dmsg,_) := StaticScript.elabExp(FCore.emptyCache(), env, msg, true, true, DAE.NOPRE(), info);
-        (_,Values.STRING(str)) := CevalScript.ceval(cache,env, dmsg, true, Absyn.MSG(info), 0);
-      then
-        str;
-
-    case Absyn.ALG_NORETCALL()
-      algorithm
-        env := SymbolTable.buildEnv();
-        exp := Absyn.CALL(alg.functionCall, alg.functionArgs, {});
-        (cache, dexp) := StaticScript.elabExp(FCore.emptyCache(), env, exp, true, true, DAE.NOPRE(), info);
-        CevalScript.ceval(cache, env, dexp, true, Absyn.MSG(info), 0);
-      then
-        "";
-
-    // Special case to lookup fields of records.
-    // SimulationResult, etc are not in the environment,
-    // but it's nice to be able to script them anyway
-    case Absyn.ALG_ASSIGN(assignComponent = Absyn.CREF(Absyn.CREF_IDENT(name = ident, subscripts = {})),
-                          value = Absyn.CREF(cr))
-      algorithm
-        value := getVariableValueLst(AbsynUtil.pathToStringList(AbsynUtil.crefToPath(cr)), SymbolTable.getVars());
-        str := ValuesDump.valStringInteractive(value);
-        ty := Types.typeOfValue(value);
-        SymbolTable.addVar(DAE.CREF_IDENT(ident, ty, {}), value, FGraph.empty());
-      then
-        str;
-
-    case Absyn.ALG_ASSIGN(assignComponent = Absyn.CREF(Absyn.CREF_IDENT(name = ident, subscripts = subs)))
-      algorithm
-        env := SymbolTable.buildEnv();
-        (cache, dexp, DAE.PROP(_,_)) := StaticScript.elabExp(FCore.emptyCache(), env, alg.value, true, true, DAE.NOPRE(), info);
-        (_, value) := CevalScript.ceval(cache, env, dexp, true, Absyn.MSG(info), 0);
-        (_, dsubs, _) := Static.elabSubscripts(cache, env, subs, true, DAE.NOPRE(), info);
-
-        ty := Types.typeOfValue(value) "This type can be more specific than the elaborated type; if the dimensions are unknown...";
-        str := ValuesDump.valStringInteractive(value);
-        SymbolTable.addVar(DAE.CREF_IDENT(ident, ty, dsubs), value, env);
-      then
-        str;
-
-    // Since expressions cannot be tuples an empty string is returned
-    case Absyn.ALG_ASSIGN(assignComponent = Absyn.TUPLE(expressions = expl))
-      algorithm
-        env := SymbolTable.buildEnv();
-        (cache, dexp, prop) := StaticScript.elabExp(FCore.emptyCache(), env, alg.value, true, true, DAE.NOPRE(), info);
-        DAE.T_TUPLE(types = types) := Types.getPropType(prop);
-        crefs := makeTupleCrefs(expl, types, env, cache, info);
-        (_, Values.TUPLE(values)) := CevalScript.ceval(cache, env, dexp, true, Absyn.MSG(info), 0);
-        SymbolTable.addVars(crefs, values, env);
-      then "";
-
-    // if statement
-    case Absyn.ALG_IF()
-      algorithm
-        branches := (alg.ifExp, alg.trueBranch) :: alg.elseIfAlgorithmBranch;
-        branches := List.appendElt((Absyn.BOOL(true), alg.elseBranch), branches);
-        evaluateIfStatementLst(branches, info);
-      then
-        "";
-
-    // while-statement
-    case Absyn.ALG_WHILE()
-      algorithm
-        value := evaluateExpr(alg.boolExpr, info);
-        evaluateWhileStmt(value, alg.boolExpr, alg.whileBody, info);
-      then
-        "";
-
-    // for-statement, optimized case, e.g.: for i in 1:1000 loop
-    case Absyn.ALG_FOR(iterators = {Absyn.ITERATOR(ident, NONE(), SOME(Absyn.RANGE(start=starte, step=NONE(), stop=stope)))})
-      algorithm
-        startv := evaluateExpr(starte, info);
-        stopv := evaluateExpr(stope, info);
-        evaluateForStmtRangeOpt(ident, startv, Values.INTEGER(1), stopv, alg.forBody);
-     then
-       "";
-
-    // for-statement, optimized case, e.g.: for i in 7.3:0.4:1000.3 loop
-    case Absyn.ALG_FOR(iterators = {Absyn.ITERATOR(ident, NONE(), SOME(Absyn.RANGE(start=starte, step=SOME(stepe), stop=stope)))})
-      algorithm
-        startv := evaluateExpr(starte, info);
-        stepv := evaluateExpr(stepe, info);
-        stopv := evaluateExpr(stope, info);
-        evaluateForStmtRangeOpt(ident, startv, stepv, stopv, alg.forBody);
-      then
-        "";
-
-    // for-statement, general case
-    case Absyn.ALG_FOR(iterators = {Absyn.ITERATOR(ident, NONE(), SOME(exp))})
-      algorithm
-        Values.ARRAY(valueLst = values) := evaluateExpr(exp, info);
-        evaluateForStmt(ident, values, alg.forBody);
-      then
-        "";
-
-    // for-statement - not an array type
-    case Absyn.ALG_FOR(iterators = {Absyn.ITERATOR(range = SOME(exp))})
-      algorithm
-        str := stringRepresOfExpr(exp);
-        Error.addSourceMessage(Error.NOT_ARRAY_TYPE_IN_FOR_STATEMENT, {str}, info);
-      then
-        fail();
-  end matchcontinue;
-end evaluateAlgStmt;
-
-protected function evaluateForStmt
-"evaluates a for-statement in an algorithm section"
-  input String iter "The iterator variable which will be assigned different values";
-  input list<Values.Value> valList "List of values that the iterator later will be assigned to";
-  input list<Absyn.AlgorithmItem> algItemList;
-algorithm
-  for val in valList loop
-    SymbolTable.appendVar(iter, val, Types.typeOfValue(val));
-    evaluateAlgStmtLst(algItemList);
-    SymbolTable.deleteVarFirstEntry(iter);
-  end for;
-end evaluateForStmt;
-
-protected function evaluateForStmtRangeOpt
-  "Optimized version of for statement. In this case, we do not create a large array if
-  a range expression is given. E.g. for i in 1:10000 loop"
-  input String iter "The iterator variable which will be assigned different values";
-  input Values.Value startVal;
-  input Values.Value stepVal;
-  input Values.Value stopVal;
-  input list<Absyn.AlgorithmItem> algItems;
-protected
-  Values.Value val;
-algorithm
-  val := startVal;
-  try
-    while ValuesUtil.safeLessEq(val, stopVal) loop
-      SymbolTable.appendVar(iter, val, Types.typeOfValue(val));
-      evaluateAlgStmtLst(algItems);
-      SymbolTable.deleteVarFirstEntry(iter);
-      val := ValuesUtil.safeIntRealOp(val, stepVal, Values.ADDOP());
-    end while;
-  else
-    // Just... ignore errors and stop the loop. Really bad, I know...
-  end try;
-end evaluateForStmtRangeOpt;
-
-protected function evaluateWhileStmt
-"Recursively evaluates the while statement.
-  Note that it is tail-recursive, so we should result
-  in a iterative implementation."
-  input Values.Value inValue;
-  input Absyn.Exp inExp;
-  input list<Absyn.AlgorithmItem> inAbsynAlgorithmItemLst;
-  input SourceInfo info;
-algorithm
-  () :=
-  matchcontinue (inValue, inExp, inAbsynAlgorithmItemLst)
-    local
-      Values.Value value;
-      Absyn.Exp exp;
-      list<Absyn.AlgorithmItem> algitemlst;
-      String estr,tstr;
-      DAE.Type vtype;
-
-    case (Values.BOOL(boolean = false), _, _) then ();
-
-    case (Values.BOOL(boolean = true), exp, algitemlst)
-      algorithm
-        evaluateAlgStmtLst(algitemlst);
-        value := evaluateExpr(exp, info);
-        evaluateWhileStmt(value, exp, algitemlst, info); /* Tail recursive */
-      then ();
-
-    // An error occured when evaluating the algorithm items
-    case (Values.BOOL(_), _, _)
-      then ();
-
-    // The condition value was not a boolean
-    case (value, exp, _)
-      algorithm
-        estr := stringRepresOfExpr(exp);
-        vtype := Types.typeOfValue(value);
-        tstr := TypesDump.unparseTypeNoAttr(vtype);
-        Error.addSourceMessage(Error.WHILE_CONDITION_TYPE_ERROR, {estr,tstr}, info);
-      then fail();
-
-  end matchcontinue;
-end evaluateWhileStmt;
-
-protected function evaluatePartOfIfStatement
-"Evaluates one part of a if statement, i.e. one \"case\". If the condition is true, the algorithm items
-  associated with this condition are evaluated. The first argument returned is set to true if the
-  condition was evaluated to true. Fails if the value is not a boolean.
-  Note that we are sending the expression as an value, so that it does not need to be evaluated twice."
-  input Values.Value inValue;
-  input Absyn.Exp inExp;
-  input list<Absyn.AlgorithmItem> inAbsynAlgorithmItemLst;
-  input list<tuple<Absyn.Exp, list<Absyn.AlgorithmItem>>> inTplAbsynExpAbsynAlgorithmItemLstLst;
-  input SourceInfo info;
-algorithm
-  () :=
-  matchcontinue (inValue, inExp, inAbsynAlgorithmItemLst, inTplAbsynExpAbsynAlgorithmItemLstLst)
-    local
-      list<Absyn.AlgorithmItem> algitemlst;
-      list<tuple<Absyn.Exp, list<Absyn.AlgorithmItem>>> algrest;
-      String estr,tstr;
-      DAE.Type vtype;
-      Values.Value value;
-      Absyn.Exp exp;
-
-    case (Values.BOOL(boolean = true), _, algitemlst, _)
-      algorithm
-        evaluateAlgStmtLst(algitemlst);
-      then ();
-
-    case (Values.BOOL(boolean = false), _, _, algrest)
-      algorithm
-        evaluateIfStatementLst(algrest, info);
-      then ();
-
-    // Report type error
-    case (value, exp, _, _)
-      algorithm
-        estr := stringRepresOfExpr(exp);
-        vtype := Types.typeOfValue(value);
-        tstr := TypesDump.unparseTypeNoAttr(vtype);
-        Error.addSourceMessage(Error.IF_CONDITION_TYPE_ERROR, {estr,tstr}, info);
-      then fail();
-
-  end matchcontinue;
-end evaluatePartOfIfStatement;
-
-protected function evaluateIfStatementLst
-"Evaluates all parts of a if statement
-  (i.e. a list of exp  statements)"
-  input list<tuple<Absyn.Exp, list<Absyn.AlgorithmItem>>> inTplAbsynExpAbsynAlgorithmItemLstLst;
-  input SourceInfo info;
-algorithm
-  () :=
-  match inTplAbsynExpAbsynAlgorithmItemLstLst
-    local
-      Values.Value value;
-      Absyn.Exp exp;
-      list<Absyn.AlgorithmItem> algitemlst;
-      list<tuple<Absyn.Exp, list<Absyn.AlgorithmItem>>> algrest;
-
-    case {} then ();
-
-    case (exp,algitemlst) :: algrest
-      algorithm
-        value := evaluateExpr(exp, info);
-        evaluatePartOfIfStatement(value, exp, algitemlst, algrest, info);
-      then ();
-
-  end match;
-end evaluateIfStatementLst;
-
-protected function evaluateAlgStmtLst
-" Evaluates a list of algorithm statements"
-  input list<Absyn.AlgorithmItem> inAbsynAlgorithmItemLst;
-algorithm
-  for algitem in inAbsynAlgorithmItemLst loop
-    evaluateAlgItem(algitem);
-  end for;
-end evaluateAlgStmtLst;
-
-protected function evaluateExpr
-" Evaluates an expression and returns its value.
-   We need to return the symbol table, since the command loadFile()
-   reads in data to the interactive environment.
-   Note that this function may fail.
-
-   Input:  Absyn.Exp - Expression to be evaluated
-   Output: Values.Value - Resulting value of the expression"
-  input Absyn.Exp inExp;
-  input SourceInfo info;
-  output Values.Value outValue;
-algorithm
-  outValue:=
-  matchcontinue inExp
-    local
-      FCore.Graph env;
-      DAE.Exp sexp;
-      Values.Value value;
-      Absyn.Exp exp;
-      FCore.Cache cache;
-      Absyn.ComponentRef cr;
-
-    // Special case to lookup fields of records.
-    // SimulationResult, etc are not in the environment, but it's nice to be able to script them anyway */
-    case Absyn.CREF(cr)
-      then getVariableValueLst(AbsynUtil.pathToStringList(AbsynUtil.crefToPath(cr)), SymbolTable.getVars());
-
-    case exp
-      algorithm
-        env := SymbolTable.buildEnv();
-        (cache,sexp,_) := StaticScript.elabExp(FCore.emptyCache(), env, exp, true, true, DAE.NOPRE(), info);
-        (_,value) := CevalScript.ceval(cache, env, sexp, true, Absyn.MSG(info),0);
-      then value;
-
-  end matchcontinue;
-end evaluateExpr;
-
-protected function stringRepresOfExpr
-" This function returns a string representation of an expression. For example expression
-   33+22 will result in \"55\" and expression: \"my\" + \"string\" will result in  \"\"my\"+\"string\"\". "
-  input Absyn.Exp exp;
-  output String estr;
-protected
-  FCore.Graph env;
-  DAE.Exp sexp;
-  DAE.Properties prop;
-algorithm
-  env := SymbolTable.buildEnv();
-  (_, sexp, prop) := StaticScript.elabExp(FCore.emptyCache(), env, exp, true, true, DAE.NOPRE(), Absyn.dummyInfo);
-  (_, sexp, prop) := Ceval.cevalIfConstant(FCore.emptyCache(), env, sexp, prop, true, Absyn.dummyInfo);
-  estr := ExpressionBasics.printExpStr(sexp);
-end stringRepresOfExpr;
-
-protected function evaluateExprToStr
-" This function is similar to evaluateExpr, with the difference that it returns a string
-   and that it never fails. If the expression contain errors, an empty string will be returned
-   and the errors will be stated using Error.mo
-
-   Input:  Absyn.Exp - Expression to be evaluated
-   Output: string - The resulting value represented as a string"
-  input Absyn.Exp inExp;
-  input SourceInfo info;
-  output String outString;
-algorithm
-  try
-    outString := ValuesDump.valStringInteractive(evaluateExpr(inExp, info));
-  else
-    outString := "";
-  end try;
-end evaluateExprToStr;
 
 public function simulateModel
   "simulate() with the given arguments; empty or non-positive arguments are left out."
@@ -741,57 +303,15 @@ algorithm
     if tolerance > 0.0 then args := ("tolerance", Values.REAL(tolerance)) :: args; end if;
     if numberOfIntervals > 0 then args := ("numberOfIntervals", Values.INTEGER(numberOfIntervals)) :: args; end if;
     if stopTime > 0.0 then args := ("stopTime", Values.REAL(stopTime)) :: args; end if;
-    (_, value) := CevalScriptBackend.simulate(
+    value := CevalScriptBackend.simulate(
       CevalScriptBackend.simulationArguments(Parser.stringPath(className), args, "simulate"),
-      FCore.emptyCache(), FGraph.empty(), Absyn.MSG(Absyn.dummyInfo));
+      Absyn.MSG(Absyn.dummyInfo));
     result := ValuesDump.valStringInteractive(value);
   else
     result := "";
   end try;
 end simulateModel;
 
-protected function makeTupleCrefs
-  input list<Absyn.Exp> inCrefs;
-  input list<DAE.Type> inTypes;
-  input FCore.Graph inEnv;
-  input FCore.Cache inCache;
-  input SourceInfo inInfo;
-  output list<DAE.ComponentRef> outCrefs;
-algorithm
-  outCrefs := list(makeTupleCref(c, t, inEnv, inCache, inInfo) threaded for c in inCrefs, t in inTypes);
-end makeTupleCrefs;
-
-protected function makeTupleCref
-  "Translates an Absyn.CREF to a DAE.CREF_IDENT."
-  input Absyn.Exp inCref;
-  input DAE.Type inType;
-  input FCore.Graph inEnv;
-  input FCore.Cache inCache;
-  input SourceInfo inInfo;
-  output DAE.ComponentRef outCref;
-algorithm
-  outCref := match inCref
-    local
-      Absyn.Ident id;
-      list<Absyn.Subscript> asubs;
-      list<DAE.Subscript> dsubs;
-      String str;
-
-    case Absyn.CREF(componentRef = Absyn.CREF_IDENT(id, asubs))
-      algorithm
-        (_, dsubs, _) := Static.elabSubscripts(inCache, inEnv, asubs, true, DAE.NOPRE(), inInfo);
-      then
-        DAE.CREF_IDENT(id, inType, dsubs);
-
-    else
-      algorithm
-        str := Dump.printExpStr(inCref);
-        Error.addMessage(Error.INVALID_TUPLE_CONTENT, {str});
-      then
-        fail();
-
-  end match;
-end makeTupleCref;
 
 public function getTypeOfVariable
 "Return the type of an interactive variable,
@@ -1591,102 +1111,6 @@ algorithm
   end match;
 end renameComponentInAlgorithms;
 
-protected function renameComponentInAlgorithm
-"author: x02lucpo
-  helper function to renameComponentVisitor"
-  input Absyn.Algorithm inAlgorithm1;
-  input Absyn.ComponentRef inComponentRef2;
-  input Absyn.ComponentRef inComponentRef3;
-  output Absyn.Algorithm outAlgorithm;
-algorithm
-  outAlgorithm:=
-  match (inAlgorithm1,inComponentRef2,inComponentRef3)
-    local
-      Absyn.ComponentRef cr_1,cr,old_comp,new_comp;
-      Absyn.Exp exp_1,exp,exp1_1,exp2_1,exp1,exp2;
-      list<Absyn.AlgorithmItem> algs1_1,algs2_1,algs1,algs2,algs_1,algs;
-      list<tuple<Absyn.Exp, list<Absyn.AlgorithmItem>>> exp_algs_list_1,exp_algs_list;
-      String id;
-      Absyn.FunctionArgs func_args_1,func_args;
-    case (Absyn.ALG_ASSIGN(assignComponent = Absyn.CREF(cr),value = exp),old_comp,new_comp) /* the old name for the component */
-      algorithm
-        cr_1 := replaceStartInComponentRef(cr, old_comp, new_comp);
-        exp_1 := renameComponentInExp(exp, old_comp, new_comp);
-      then
-        Absyn.ALG_ASSIGN(Absyn.CREF(cr_1),exp_1);
-    case (Absyn.ALG_ASSIGN(assignComponent = exp1 as Absyn.TUPLE(_),value = exp2),old_comp,new_comp)
-      algorithm
-        exp1_1 := renameComponentInExp(exp1, old_comp, new_comp);
-        exp2_1 := renameComponentInExp(exp2, old_comp, new_comp);
-      then
-        Absyn.ALG_ASSIGN(exp1_1, exp2_1);
-    case (Absyn.ALG_IF(ifExp = exp,trueBranch = algs1,elseIfAlgorithmBranch = exp_algs_list,elseBranch = algs2),old_comp,new_comp)
-      algorithm
-        exp_1 := renameComponentInExp(exp, old_comp, new_comp);
-        algs1_1 := renameComponentInAlgorithms(algs1, old_comp, new_comp);
-        exp_algs_list_1 := renameComponentInExpAlgoritmsList(exp_algs_list, old_comp, new_comp);
-        algs2_1 := renameComponentInAlgorithms(algs2, old_comp, new_comp);
-      then
-        Absyn.ALG_IF(exp_1,algs1_1,exp_algs_list_1,algs2_1);
-    case (Absyn.ALG_FOR(iterators = {Absyn.ITERATOR(id,NONE(),SOME(exp))},forBody = algs),old_comp,new_comp)
-      algorithm
-        exp_1 := renameComponentInExp(exp, old_comp, new_comp);
-        algs_1 := renameComponentInAlgorithms(algs, old_comp, new_comp);
-      then
-        Absyn.ALG_FOR({Absyn.ITERATOR(id,NONE(),SOME(exp_1))},algs_1);
-    case (Absyn.ALG_WHILE(boolExpr = exp,whileBody = algs),old_comp,new_comp)
-      algorithm
-        exp_1 := renameComponentInExp(exp, old_comp, new_comp);
-        algs_1 := renameComponentInAlgorithms(algs, old_comp, new_comp);
-      then
-        Absyn.ALG_WHILE(exp_1,algs_1);
-    case (Absyn.ALG_WHEN_A(boolExpr = exp,whenBody = algs,elseWhenAlgorithmBranch = exp_algs_list),old_comp,new_comp)
-      algorithm
-        exp_1 := renameComponentInExp(exp, old_comp, new_comp);
-        algs_1 := renameComponentInAlgorithms(algs, old_comp, new_comp);
-        exp_algs_list_1 := renameComponentInExpAlgoritmsList(exp_algs_list, old_comp, new_comp);
-      then
-        Absyn.ALG_WHEN_A(exp_1,algs_1,exp_algs_list_1);
-    case (Absyn.ALG_NORETCALL(functionCall = cr,functionArgs = func_args),old_comp,new_comp)
-      algorithm
-        cr_1 := replaceStartInComponentRef(cr, old_comp, new_comp);
-        func_args_1 := renameComponentInFunctionArgs(func_args, old_comp, new_comp);
-      then
-        Absyn.ALG_NORETCALL(cr_1,func_args_1);
-  end match;
-end renameComponentInAlgorithm;
-
-protected function renameComponentInExpAlgoritmsList
-"author: x02lucpo
-  helper function to renameComponentVisitor"
-  input list<tuple<Absyn.Exp, list<Absyn.AlgorithmItem>>> inTplAbsynExpAbsynAlgorithmItemLstLst1;
-  input Absyn.ComponentRef inComponentRef2;
-  input Absyn.ComponentRef inComponentRef3;
-  output list<tuple<Absyn.Exp, list<Absyn.AlgorithmItem>>> outTplAbsynExpAbsynAlgorithmItemLstLst;
-algorithm
-  outTplAbsynExpAbsynAlgorithmItemLstLst:=
-  matchcontinue (inTplAbsynExpAbsynAlgorithmItemLstLst1,inComponentRef2,inComponentRef3)
-    local
-      Absyn.Exp exp_1,exp;
-      list<Absyn.AlgorithmItem> algs_1,algs;
-      list<tuple<Absyn.Exp, list<Absyn.AlgorithmItem>>> res_1,res;
-      Absyn.ComponentRef old_comp,new_comp;
-    case ({},_,_) then {};
-    case (((exp,algs) :: res),old_comp,new_comp)
-      algorithm
-        exp_1 := renameComponentInExp(exp, old_comp, new_comp);
-        algs_1 := renameComponentInAlgorithms(algs, old_comp, new_comp);
-        res_1 := renameComponentInExpAlgoritmsList(res, old_comp, new_comp);
-      then
-        ((exp_1,algs_1) :: res_1);
-    else
-      algorithm
-        print("-rename_component_in_exp_algoritms_list failed\n");
-      then
-        fail();
-  end matchcontinue;
-end renameComponentInExpAlgoritmsList;
-
 protected function renameComponentInFunctionArgs
 "author: x02lucpo
   helper function to renameComponentVisitor"
@@ -1890,125 +1314,6 @@ algorithm
     else {};
   end matchcontinue;
 end getParameterNames;
-
-public function getClassEnv
-"Retrieves the environment of the class, including the
- frame of the class itself by partially instantiating it.
- It uses a LRU cache as to remember and speed things up"
-  input Absyn.Program p;
-  input Absyn.Path p_class;
-  output GraphicEnvCache env_2;
-protected
-   Option<list<tuple<Absyn.Program, Absyn.Path, GraphicEnvCache>>> ocache;
-   list<tuple<Absyn.Program, Absyn.Path, GraphicEnvCache>> cache;
-   Absyn.Program po;
-   Absyn.Path patho;
-   GraphicEnvCache envo;
-   Boolean invalidate = false;
-   FCore.Cache fcache;
-   FCore.Graph env;
-algorithm
-  if Flags.isSet(Flags.NF_API) then
-    env_2 := GRAPHIC_ENV_FULL_CACHE(p, p_class, FCore.emptyCache(), FGraph.empty());
-    return;
-  end if;
-
-  // see if we have it already
-  ocache := getGlobalRoot(Global.interactiveCache);
-  if isSome(ocache) then
-    SOME(cache) := ocache;
-    for x in cache loop
-      (po, patho, envo) := x;
-      // found the path
-      if AbsynUtil.pathEqual(patho, p_class) then
-        // make sure the program did not change
-        if referenceEq(po, p) then
-          //print("Got it from cache: " + AbsynUtil.pathString(patho) + "\n");
-          env_2 := envo;
-          return;
-        else // program not the same, invalidate cache
-          //print("Invalidating: " + AbsynUtil.pathString(patho) + "\n");
-          invalidate := true;
-          break;
-        end if;
-      end if;
-    end for;
-
-    // remove the entry if the program is not the same!
-    if invalidate then
-      SOME(cache) := ocache;
-      cache := List.deleteMemberOnTrue(p_class, cache, matchPath);
-      setGlobalRoot(Global.interactiveCache, SOME(cache));
-    end if;
-
-  end if;
-
-  (fcache, env) := getClassEnv_dispatch(p, p_class);
-  env_2 := GRAPHIC_ENV_FULL_CACHE(p, p_class, fcache, env);
-
-
-  // update cache
-  ocache := getGlobalRoot(Global.interactiveCache);
-  if isSome(ocache) then
-    SOME(cache) := ocache;
-    setGlobalRoot(Global.interactiveCache, SOME((p, p_class, env_2)::cache));
-  else // is NONE, have our first one in
-    setGlobalRoot(Global.interactiveCache, SOME((p, p_class, env_2)::{}));
-  end if;
-end getClassEnv;
-
-function matchPath
-  input Absyn.Path p;
-  input tuple<Absyn.Program, Absyn.Path, GraphicEnvCache> entry;
-  output Boolean matches;
-protected
-  Absyn.Path po;
-algorithm
-  (_, po, _) := entry;
-  matches := AbsynUtil.pathEqual(po, p);
-end matchPath;
-
-protected function getClassEnv_dispatch
-" Retrieves the environment of the class,
-   including the frame of the class itself
-   by partially instantiating it."
-  input Absyn.Program p;
-  input Absyn.Path p_class;
-  output FCore.Cache cache;
-  output FCore.Graph env_2;
-protected
-  list<SCode.Element> p_1;
-  FCore.Graph env,env_1,env2;
-  SCode.Element cl;
-  String id;
-  SCode.Encapsulated encflag;
-  SCode.Restriction restr;
-  ClassInf.State ci_state;
-algorithm
-  p_1 := AbsynToSCode.translateAbsyn2SCode(p);
-  (cache,env) := Inst.makeEnvFromProgram(p_1);
-  (cache, cl, env_1) := Lookup.lookupClass(cache,env, p_class);
-
-  env_2 := matchcontinue cl
-    local
-
-    // Special case for derived classes. When instantiating a derived class, the environment
-    // of the derived class is returned, which can be a totally different scope.
-    case SCode.CLASS(name=id,encapsulatedPrefix=encflag,restriction=restr,classDef=SCode.DERIVED(typeSpec=Absyn.TPATH(_,_)))
-      then env_1;
-
-    case SCode.CLASS(name=id,encapsulatedPrefix=encflag,restriction=restr)
-      algorithm
-        env2 := FGraph.openScope(env_1, encflag, id, FGraph.restrictionToScopeType(restr));
-        ci_state := ClassInfUtil.start(restr, FGraph.getGraphName(env2));
-        (cache,env_2,_,_,_) :=
-          Inst.partialInstClassIn(cache,env2,InnerOuter.emptyInstHierarchy,
-            DAE.NOMOD(), DAE.NOPRE(), ci_state, cl, SCode.PUBLIC(), {}, 0);
-      then env_2;
-
-    else FGraph.empty();
-  end matchcontinue;
-end getClassEnv_dispatch;
 
 uniontype ComponentProperties
   record PROPERTIES
@@ -2611,7 +1916,7 @@ algorithm
       algorithm
         within_ := ProgramUtil.buildWithin(p_class);
         cdef := ProgramUtil.getPathedClassInProgram(p_class, p);
-        env := getClassEnv(p, p_class);
+        env := GRAPHIC_ENV(p, p_class);
         cdef_1 := removeExtendsModifiersInClass(cdef, inherit_class, env, keepRedeclares);
         newp := ProgramUtil.updateProgram(Absyn.PROGRAM({cdef_1},within_), p);
       then
@@ -2756,7 +2061,7 @@ algorithm
       specification = Absyn.EXTENDS(path = path,elementArg = eargs,annotationOpt=annOpt),info = info,constrainClass = constr),
       inherit,env)
       algorithm
-        (_, path_1) := mkFullyQual(env, path);
+        path_1 := mkFullyQual(env, path);
         true := AbsynUtil.pathEqual(inherit, path_1);
         eargs := if not keepRedeclares then {} else list(e for e guard(match e case Absyn.REDECLARATION() then true; else false; end match) in eargs);
       then
@@ -2769,19 +2074,7 @@ public function mkFullyQual
   input GraphicEnvCache env;
   input Absyn.Path ipath;
   input Boolean failOnError = false;
-  output FCore.Cache ocache;
-  output Absyn.Path opath;
-protected
-  Absyn.Path cpath;
-  Absyn.Program program;
-algorithm
-  if Flags.isSet(Flags.NF_API) then
-    ocache := cacheFromGraphicEnvCache(env);
-    (program, cpath) := cacheProgramAndPath(env);
-    opath := NFApi.mkFullyQual(program, cpath, ipath, failOnError);
-  else
-    (ocache, opath) := Inst.makeFullyQualified(cacheFromGraphicEnvCache(env), envFromGraphicEnvCache(env), ipath);
-  end if;
+  output Absyn.Path opath = NFApi.mkFullyQual(env.program, env.modelPath, ipath, failOnError);
 end mkFullyQual;
 
 public function getExtendsModifierValue
@@ -2874,7 +2167,7 @@ algorithm
 
     case (Absyn.EXTENDS(path = path,elementArg = earg,annotationOpt=annOpt),env)
       algorithm
-        (_, path_1) := mkFullyQual(env, path);
+        path_1 := mkFullyQual(env, path);
       then
         Absyn.EXTENDS(path_1,earg,annOpt);
   end match;
@@ -3146,33 +2439,6 @@ algorithm
   end match;
 end getComponentitemName;
 
-public function refactorClass
-  input Absyn.Path classPath;
-  input Absyn.Program program;
-  output Values.Value result;
-protected
-  function impl
-    input Absyn.Path classPath;
-    input Absyn.Program program;
-    input Access accessLevel;
-    output Values.Value result;
-  protected
-    Absyn.Class cls;
-    Absyn.Program p;
-    String str;
-  algorithm
-    cls := ProgramUtil.getPathedClassInProgram(classPath, program);
-    cls := Refactor.refactorGraphicalAnnotation(program, cls);
-    p := ProgramUtil.updateProgram(Absyn.PROGRAM({cls}, Absyn.TOP()), program);
-    SymbolTable.setAbsyn(p);
-    str := Dump.unparseStr(Absyn.PROGRAM({cls}, Absyn.TOP()), false);
-    result := ValuesMake.makeString(str);
-  end impl;
-algorithm
-  result := InteractiveUtil.accessClass(classPath, program, impl,
-    evaluateParams = true, graphicsExpMode = true, accessLevel = Access.icon);
-end refactorClass;
-
 public function isPrimitive
 "Thisfunction takes a component reference and a program.
   It returns the true if the refrenced type is a primitive
@@ -3413,21 +2679,6 @@ algorithm
 
   result := ValuesMake.makeArray(vals);
 end getExternalFunctionSpecification;
-
-protected function getClassDimensions
-  "Returns the dimensions of a class as vector of dimension sizes in a string.
-   Note: A class can only have dimensions if it is a short class definition."
-  input Absyn.ClassDef cdef;
-  output String str;
-protected
-  Absyn.ArrayDim ad;
-algorithm
-  str := match cdef
-    case Absyn.DERIVED(typeSpec = Absyn.TPATH(arrayDim = SOME(ad)))
-      then List.toString(ad, Dump.printSubscriptStr, List.Style.FLAT_CURLY);
-    else "{}";
-  end match;
-end getClassDimensions;
 
 public function getClassRestriction
   "Returns the class restriction of a class as a string."
@@ -3798,31 +3049,6 @@ algorithm
   end try;
 end getDerivedClassModifierValue;
 
-protected function getElementitemContainsName
-"Returns the element that has the component name given as argument."
-  input Absyn.ComponentRef inComponentRef;
-  input list<Absyn.ElementItem> inAbsynElementItemLst;
-  output Absyn.ElementItem outElementItem;
-algorithm
-  outElementItem:=
-  matchcontinue (inComponentRef,inAbsynElementItemLst)
-    local
-      Absyn.ComponentRef cr;
-      Absyn.ElementItem elt,res;
-      list<Absyn.ElementItem> rest;
-    case (cr,(elt :: _))
-      algorithm
-        getComponentsContainsName(cr, {elt});
-      then
-        elt;
-    case (cr,(_ :: rest))
-      algorithm
-        res := getElementitemContainsName(cr, rest);
-      then
-        res;
-  end matchcontinue;
-end getElementitemContainsName;
-
 protected function getComponentsContainsName
 "Return the ElementSpec containing the name
   given as argument from a list of ElementItems"
@@ -4019,46 +3245,6 @@ algorithm
   end matchcontinue;
 end getVariableValue;
 
-protected function getVariableValueLst
-"Return the value of an interactive variable
-  from a list of InteractiveTypes.Variable."
-  input list<String> ids;
-  input list<InteractiveTypes.Variable> vars;
-  output Values.Value val;
-algorithm
-  val := matchcontinue (ids,vars)
-    local
-      Integer ix;
-      String id1,id2,id3;
-      Values.Value v;
-      list<InteractiveTypes.Variable> rest;
-      list<String> comp,srest;
-      list<Values.Value> vals;
-
-    case (id1::_, (InteractiveTypes.IVAR(varIdent = id2) :: rest))
-      algorithm
-        false := stringEq(id1, id2);
-        v := getVariableValueLst(ids, rest);
-      then
-        v;
-
-    case (id1::id2::srest, (InteractiveTypes.IVAR(varIdent = id3,value = Values.RECORD(orderd = vals, comp = comp)) :: _))
-      algorithm
-        true := stringEq(id1, id3);
-        ix := List.position1OnTrue(comp, stringEq, id2);
-        v := listGet(vals, ix);
-        v := getVariableValueLst(id2::srest, {InteractiveTypes.IVAR(id2,v,DAE.T_UNKNOWN_DEFAULT)});
-      then
-        v;
-
-    case ({id1}, (InteractiveTypes.IVAR(varIdent = id2,value = v) :: _))
-      algorithm
-        true := stringEq(id1, id2);
-      then
-        v;
-
-  end matchcontinue;
-end getVariableValueLst;
 
 protected function lookupClassdef
 " This function takes a Path of a class to lookup and a Path
@@ -4592,109 +3778,9 @@ algorithm
   outClass := AbsynUtil.setClassBody(inClass, body);
 end addClassAnnotationToClass;
 
-protected function getInheritedClassesHelper
-"Helper function to getInheritedClasses."
-  input SCode.Element inClass1;
-  input Absyn.Class inClass2;
-  input FCore.Graph inEnv4;
-  output list<Absyn.Path> outAbsynComponentRefLst;
-algorithm
-  outAbsynComponentRefLst := matchcontinue (inClass1,inClass2,inEnv4)
-    local
-      list<Absyn.Path> lst;
-      String id;
-      SCode.Element c;
-      Absyn.Class cdef;
-      FCore.Graph env,env2,env_2;
-      ClassInf.State ci_state;
-      SCode.Encapsulated encflag;
-      SCode.Restriction restr;
-
-    case ((c as SCode.CLASS(name = id,encapsulatedPrefix = encflag,restriction = restr)),cdef,env)
-      algorithm
-        ErrorExt.setCheckpoint("getInheritedClassesHelper");
-        if SCodeUtil.isDerivedClass(c) then
-          // for derived classes search in the parent
-          env_2 := env;
-        else
-          // for non-derived classes search from self
-          env2 := FGraph.openScope(env, encflag, id, FGraph.restrictionToScopeType(restr));
-          ci_state := ClassInfUtil.start(restr, FGraph.getGraphName(env2));
-          (_,env_2,_,_,_) :=
-            Inst.partialInstClassIn(FCore.emptyCache(),env2,InnerOuter.emptyInstHierarchy,
-            DAE.NOMOD(), DAE.NOPRE(), ci_state, c, SCode.PUBLIC(), {}, 0);
-        end if;
-        lst := getBaseClasses(cdef, env_2);
-        ErrorExt.rollBack("getInheritedClassesHelper");
-      then
-        lst;
-
-    // clear any messages that may have been added
-    case ((SCode.CLASS()),_,_)
-      algorithm
-        ErrorExt.rollBack("getInheritedClassesHelper");
-      then
-        fail();
-
-  end matchcontinue;
-end getInheritedClassesHelper;
-
 public function getInheritedClasses
   input Absyn.Path inPath;
-  output list<Absyn.Path> outPaths;
-algorithm
-  if Flags.isSet(Flags.NF_API) then
-    outPaths := NFApi.getInheritedClasses(inPath, SymbolTable.getAbsyn());
-    return;
-  end if;
-
-try
-
-  if not Flags.isSet(Flags.NF_API_NOISE) then
-    ErrorExt.setCheckpoint("getInheritedClasses");
-  end if;
-
-  outPaths := matchcontinue inPath
-    local
-      Absyn.Path modelpath;
-      Absyn.Class cdef;
-      list<SCode.Element> p_1;
-      FCore.Graph env,env_1;
-      SCode.Element c;
-      list<Absyn.ElementSpec> extendsLst;
-      FCore.Cache cache;
-      list<Absyn.Path> paths;
-
-    case modelpath
-      algorithm
-        cdef := ProgramUtil.getPathedClassInProgram(modelpath, SymbolTable.getAbsyn());
-        p_1 := SymbolTable.getSCode();
-        (cache,env) := Inst.makeEnvFromProgram(p_1);
-        (_,(c as SCode.CLASS()),env_1) := Lookup.lookupClass(cache,env, modelpath);
-        paths := getInheritedClassesHelper(c, cdef, env_1);
-        failure({} := paths);
-      then
-        paths;
-    case modelpath /* if above fails, baseclass not defined. return its name */
-      algorithm
-        cdef := ProgramUtil.getPathedClassInProgram(modelpath, SymbolTable.getAbsyn());
-        extendsLst := getExtendsInClass(cdef);
-        paths := List.map(extendsLst, AbsynUtil.elementSpecToPath);
-      then
-        paths;
-    else {};
-  end matchcontinue;
-
-  if not Flags.isSet(Flags.NF_API_NOISE) then
-    ErrorExt.rollBack("getInheritedClasses");
-  end if;
-
-else
-  if not Flags.isSet(Flags.NF_API_NOISE) then
-    ErrorExt.rollBack("getInheritedClasses");
-  end if;
-end try;
-
+  output list<Absyn.Path> outPaths = NFApi.getInheritedClasses(inPath, SymbolTable.getAbsyn());
 end getInheritedClasses;
 
 public function getInheritanceCount
@@ -4734,19 +3820,7 @@ algorithm
       list<Absyn.ElementSpec> extends_;
       Option<Absyn.Annotation> annOpt;
 
-    /* adrpo: fixme, handle this case too!
-    case (modelpath,n,inClass,p)
-      algorithm
-        cdef = inClass;
-        p_1 = AbsynToSCode.translateAbsyn2SCode(p);
-        (cache,env) = Inst.makeEnvFromProgram(p_1);
-        (_,(c as SCode.CLASS(id,_,encflag,restr,_)),env_1) = Lookup.lookupClass(cache, env, modelpath);
-        str = getNthInheritedClass2(c, cdef, n, env_1);
-      then
-        (str, annOpt);
-    */
-
-    case n /* if above fails, baseclass not defined. return its name */
+    case n
       algorithm
         cdef := inClass;
         extends_ := getExtendsInClass(cdef);
@@ -4781,7 +3855,7 @@ algorithm
       algorithm
         // make sure is the given type: IconMap or DiagramMap
         true := stringEqual(mapType, inMapType);
-        str := getAnnotationString(Absyn.ANNOTATION({ann}), inClass, inFullProgram, inModelPath);
+        str := getAnnotationString(Absyn.ANNOTATION({ann}), inFullProgram, inModelPath);
       then
         str;
 
@@ -5016,7 +4090,7 @@ protected
   Absyn.Class cdef;
 algorithm
   try
-    genv := InteractiveUtil.createEnvironment(SymbolTable.getAbsyn(), SOME(SymbolTable.getSCode()), classPath);
+    genv := GRAPHIC_ENV(SymbolTable.getAbsyn(), classPath);
     cdef := ProgramUtil.getPathedClassInProgram(classPath, program);
     result := getNthComponent2(cdef, n, genv);
   else
@@ -5044,24 +4118,6 @@ algorithm
     ValuesMake.makeString(cmt)
   }, {3});
 end getNthComponent2;
-
-protected function useQuotes
-  input list<Absyn.NamedArg> inAbsynNamedArgLst;
-  output Boolean outBoolean;
-algorithm
-  outBoolean := match inAbsynNamedArgLst
-    local
-      list<Absyn.NamedArg> al;
-      Boolean b,res;
-    case {} then false;
-    case Absyn.NAMEDARG(argName = "useQuotes",argValue = Absyn.BOOL(value = b)) :: _ then b;
-    case _ :: al
-      algorithm
-        res := useQuotes(al);
-      then
-        res;
-  end match;
-end useQuotes;
 
 public function insertQuotesToList
   input list<String> inStringList;
@@ -5119,7 +4175,7 @@ algorithm
     end if;
 
     cls := ProgramUtil.getPathedClassInProgram(classPath, program);
-    env := InteractiveUtil.createEnvironment(program, SOME(SymbolTable.getSCode()), classPath);
+    env := GRAPHIC_ENV(program, classPath);
 
     if access >= Access.diagram then // Access.diagram
       elems := InteractiveUtil.getProtectedElementsInClass(cls);
@@ -5166,7 +4222,7 @@ protected
     end if;
 
     comps := listAppend(InteractiveUtil.getPublicComponentsInClass(cdef), comps);
-    result := InteractiveUtil.getElementAnnotationsFromElts(comps, cdef, program, classPath);
+    result := InteractiveUtil.getElementAnnotationsFromElts(comps, program, classPath);
   end impl;
 algorithm
   result := InteractiveUtil.accessClass(classPath, program, impl, evaluateParams = true);
@@ -5197,7 +4253,7 @@ protected
     end if;
 
     elts := listAppend(InteractiveUtil.getPublicElementsInClass(cdef), elts);
-    result := InteractiveUtil.getElementAnnotationsFromElts(elts, cdef, program, classPath);
+    result := InteractiveUtil.getElementAnnotationsFromElts(elts, program, classPath);
   end impl;
 algorithm
   result := InteractiveUtil.accessClass(classPath, program, impl, evaluateParams = true);
@@ -5225,7 +4281,7 @@ protected
   algorithm
     cdef := ProgramUtil.getPathedClassInProgram(classPath, program);
     comp := InteractiveUtil.getNthComponentInClass(cdef, n);
-    result := InteractiveUtil.getElementAnnotationsFromElts({comp}, cdef, program, classPath);
+    result := InteractiveUtil.getElementAnnotationsFromElts({comp}, program, classPath);
 
     // Only return an array of arrays if there are multiple components in the same declaration.
     if ValuesUtil.isArray(result) and ValuesUtil.arraySize(result) == 1 then
@@ -6211,28 +5267,6 @@ algorithm
     evaluateParams = true, graphicsExpMode = true, accessLevel = Access.icon);
 end getIconAnnotation;
 
-public function refactorIconAnnotation
-  input Absyn.Path classPath;
-  input Absyn.Program program;
-  output Values.Value result;
-protected
-  function impl
-    input Absyn.Path classPath;
-    input Absyn.Program program;
-    input Access accessLevel;
-    output Values.Value result;
-  protected
-    Absyn.Class cls;
-  algorithm
-    cls := ProgramUtil.getPathedClassInProgram(classPath, program);
-    cls := Refactor.refactorGraphicalAnnotation(program, cls);
-    result := getNamedAnnotationValue(classPath, program, "Icon");
-  end impl;
-algorithm
-  result := InteractiveUtil.accessClass(classPath, program, impl,
-    evaluateParams = true, graphicsExpMode = true, accessLevel = Access.icon);
-end refactorIconAnnotation;
-
 public function getDiagramAnnotation
 "This function takes a Path and a Program and returns a comma separated
   string of values for the icon annotation for the class named by the
@@ -6253,28 +5287,6 @@ algorithm
   result := InteractiveUtil.accessClass(classPath, program, impl,
     evaluateParams = true, graphicsExpMode = true, accessLevel = Access.icon);
 end getDiagramAnnotation;
-
-public function refactorDiagramAnnotation
-  input Absyn.Path classPath;
-  input Absyn.Program program;
-  output Values.Value result;
-protected
-  function impl
-    input Absyn.Path classPath;
-    input Absyn.Program program;
-    input Access accessLevel;
-    output Values.Value result;
-  protected
-    Absyn.Class cls;
-  algorithm
-    cls := ProgramUtil.getPathedClassInProgram(classPath, program);
-    cls := Refactor.refactorGraphicalAnnotation(program, cls);
-    result := getNamedAnnotationValue(classPath, program, "Diagram");
-  end impl;
-algorithm
-  result := InteractiveUtil.accessClass(classPath, program, impl,
-    evaluateParams = true, graphicsExpMode = true, accessLevel = Access.icon);
-end refactorDiagramAnnotation;
 
 public function getNamedAnnotation
   input Absyn.Path classPath;
@@ -6370,7 +5382,7 @@ algorithm
       algorithm
         arg := Absyn.ElementArg.MODIFICATION(false, Absyn.Each.NON_EACH(),
           Absyn.Path.IDENT(name), mod, NONE(), Absyn.dummyInfo);
-        str := getAnnotationString(Absyn.ANNOTATION({arg}), cls, program, classPath);
+        str := getAnnotationString(Absyn.ANNOTATION({arg}), program, classPath);
       then
         InteractiveUtil.makeAnnotationArrayValue({str});
 
@@ -6866,29 +5878,6 @@ algorithm
   end match;
 end getPackagesInElts;
 
-public function getClassnamesInPath
-"Return a comma separated list of classes in a given Path."
-  input Absyn.Path inPath;
-  input Absyn.Program inProgram;
-  input Boolean inShowProtected;
-  input Boolean includeConstants;
-  output list<Absyn.Path> paths;
-algorithm
-  paths :=
-  matchcontinue (inPath,inProgram,inShowProtected,includeConstants)
-    local
-      Absyn.Class cdef;
-      Absyn.Path modelpath;
-      Absyn.Program p;
-      Boolean b,c;
-    case (modelpath,p,b,c)
-      algorithm
-        cdef := ProgramUtil.getPathedClassInProgram(modelpath, p);
-      then ProgramUtil.getClassnamesInClass(modelpath, p, cdef, b, c);
-    else {};
-  end matchcontinue;
-end getClassnamesInPath;
-
 public function getTopClassnames
 " This function takes a Path and a Program and returns a list of
    the names of the packages found at the top scope."
@@ -6954,89 +5943,6 @@ algorithm
         res;
   end matchcontinue;
 end getTopQualifiedClassnames;
-
-protected function getBaseClasses
-" This function gets all base classes of a class, NOT Recursive.
-   It uses the environment to get the fully qualified names of the classes."
-  input Absyn.Class cls;
-  input FCore.Graph env;
-  output list<Absyn.Path> baseClasses;
-protected
-  String base_class_name;
-  list<Absyn.ClassPart> parts;
-  FCore.Graph cenv;
-  Option<Absyn.Path> env_path_opt;
-  Absyn.Path env_path, path;
-algorithm
-  baseClasses := matchcontinue cls
-    case Absyn.CLASS(body = Absyn.PARTS(classParts = parts))
-      then getBaseClassesFromParts(parts, env);
-
-    // adrpo: handle the case for model extends baseClassName end baseClassName;
-    case Absyn.CLASS(body = Absyn.CLASS_EXTENDS(baseClassName = base_class_name, parts = parts))
-      algorithm
-        (_, _, cenv) := Lookup.lookupClassIdent(FCore.emptyCache(), env, base_class_name, SOME(cls.info));
-        SOME(env_path) := FGraph.getScopePath(cenv);
-        path := AbsynUtil.suffixPath(env_path, base_class_name);
-      then
-        path :: getBaseClassesFromParts(parts, env);
-
-    case Absyn.CLASS(body = Absyn.DERIVED(typeSpec = Absyn.TPATH(path = path)))
-      algorithm
-        (_, _, cenv) := Lookup.lookupClass(FCore.emptyCache(), env, path, SOME(cls.info));
-        env_path_opt := FGraph.getScopePath(cenv);
-
-        if isSome(env_path_opt) then
-          path := AbsynUtil.suffixPath(Util.getOption(env_path_opt), AbsynUtil.pathLastIdent(path));
-        end if;
-      then
-        {path};
-
-    else {};
-  end matchcontinue;
-end getBaseClasses;
-
-protected function getBaseClassesFromParts
-"Helper function to getBaseClasses."
-  input list<Absyn.ClassPart> parts;
-  input FCore.Graph env;
-  output list<Absyn.Path> baseClasses = {};
-algorithm
-  for part in parts loop
-    for el in AbsynUtil.getElementItemsInClassPart(part) loop
-      baseClasses := getBaseClassesFromElt(el, env, baseClasses);
-    end for;
-  end for;
-
-  baseClasses := Dangerous.listReverseInPlace(baseClasses);
-end getBaseClassesFromParts;
-
-protected function getBaseClassesFromElt
-"Helper function to getBaseClassesFromParts."
-  input Absyn.ElementItem element;
-  input FCore.Graph env;
-  input output list<Absyn.Path> baseClasses;
-protected
-  Absyn.Path path;
-  SourceInfo info;
-  FCore.Graph cenv;
-  Option<Absyn.Path> env_path_opt;
-algorithm
-  baseClasses := matchcontinue element
-    case Absyn.ELEMENTITEM(element = Absyn.ELEMENT(specification = Absyn.EXTENDS(path = path), info = info))
-      algorithm
-        (_, _, cenv) := Lookup.lookupClass(FCore.emptyCache(), env, path, SOME(info));
-        env_path_opt := FGraph.getScopePath(cenv);
-
-        if isSome(env_path_opt) then
-          path := AbsynUtil.suffixPath(Util.getOption(env_path_opt), AbsynUtil.pathLastIdent(path));
-        end if;
-      then
-        path :: baseClasses;
-
-    else baseClasses;
-  end matchcontinue;
-end getBaseClassesFromElt;
 
 protected function countBaseClasses
 " This function counts the number of base classes of a class"
@@ -7216,102 +6122,34 @@ end getExperimentAnnotationString2;
 public function getDocumentationAnnotationString
   input Option<Absyn.Modification> mod;
   output tuple<String,String,String> docStr;
+protected
+  list<Absyn.ElementArg> args;
 algorithm
-  docStr := match mod
-    local
-      list<Absyn.ElementArg> arglst;
-      String info, revisions, infoHeader;
-      Boolean partialInst;
-    case SOME(Absyn.CLASSMOD(elementArgLst = arglst))
-      algorithm
-        partialInst := System.getPartialInstantiation();
-        System.setPartialInstantiation(true);
-        info := getDocumentationAnnotationInfo(arglst);
-        revisions := getDocumentationAnnotationRevision(arglst);
-        infoHeader := getDocumentationAnnotationInfoHeader(arglst);
-        System.setPartialInstantiation(partialInst);
-      then ((info,revisions,infoHeader));
-  end match;
+  SOME(Absyn.CLASSMOD(elementArgLst = args)) := mod;
+  docStr := (getDocumentationAnnotationField("info", args),
+             getDocumentationAnnotationField("revisions", args),
+             getDocumentationAnnotationField("__OpenModelica_infoHeader", args));
 end getDocumentationAnnotationString;
 
-protected function getDocumentationAnnotationInfo
-"Helper function to getDocumentationAnnotationString"
-  input list<Absyn.ElementArg> eltArgs;
+protected function getDocumentationAnnotationField
+  input String name;
+  input list<Absyn.ElementArg> args;
   output String str;
 algorithm
-  str := matchcontinue eltArgs
+  str := matchcontinue args
     local
+      String id;
       Absyn.Exp exp;
-      DAE.Exp dexp;
-      list<Absyn.ElementArg> xs;
-      String s;
-      String ss;
-    case {} then "";
-    case Absyn.MODIFICATION(path = Absyn.IDENT(name = "info"),
-          modification=SOME(Absyn.CLASSMOD(eqMod=Absyn.EQMOD(exp=exp))))::_
-      algorithm
-        (_,dexp,_) := StaticScript.elabGraphicsExp(FCore.emptyCache(), FGraph.empty(), exp, true, DAE.NOPRE(), Absyn.dummyInfo);
-        (DAE.SCONST(s),_) := ExpressionSimplify.simplify(dexp);
-        // ss = getDocumentationAnnotationInfo(xs);
-      then s;
-    case _::xs
-      algorithm
-        ss := getDocumentationAnnotationInfo(xs);
-      then ss;
-    end matchcontinue;
-end getDocumentationAnnotationInfo;
+      list<Absyn.ElementArg> rest;
 
-protected function getDocumentationAnnotationRevision
-"Helper function to getDocumentationAnnotationString"
-  input list<Absyn.ElementArg> eltArgs;
-  output String str;
-algorithm
-  str := matchcontinue eltArgs
-    local
-      Absyn.Exp exp;
-      list<Absyn.ElementArg> xs;
-      String s;
-      String ss;
-      DAE.Exp dexp;
-    case {} then "";
-    case Absyn.MODIFICATION(path = Absyn.IDENT(name = "revisions"),
-          modification=SOME(Absyn.CLASSMOD(eqMod=Absyn.EQMOD(exp=exp))))::_
-      algorithm
-        (_,dexp,_) := StaticScript.elabGraphicsExp(FCore.emptyCache(), FGraph.empty(), exp, true, DAE.NOPRE(), Absyn.dummyInfo);
-        (DAE.SCONST(s),_) := ExpressionSimplify.simplify(dexp);
-      then s;
-    case _::xs
-      algorithm
-        ss := getDocumentationAnnotationRevision(xs);
-      then ss;
-    end matchcontinue;
-end getDocumentationAnnotationRevision;
+    case Absyn.MODIFICATION(path = Absyn.IDENT(id), modification = SOME(Absyn.CLASSMOD(eqMod = Absyn.EQMOD(exp = exp)))) :: _
+      guard stringEq(id, name)
+      then NFApi.evaluateString(exp);
 
-protected function getDocumentationAnnotationInfoHeader
-"Helper function to getDocumentationAnnotationString"
-  input list<Absyn.ElementArg> eltArgs;
-  output String str;
-algorithm
-  str := matchcontinue eltArgs
-    local
-      Absyn.Exp exp;
-      list<Absyn.ElementArg> xs;
-      String s;
-      String ss;
-      DAE.Exp dexp;
-    case {} then "";
-    case Absyn.MODIFICATION(path = Absyn.IDENT(name = "__OpenModelica_infoHeader"),
-          modification=SOME(Absyn.CLASSMOD(eqMod=Absyn.EQMOD(exp=exp))))::_
-      algorithm
-        (_,dexp,_) := StaticScript.elabGraphicsExp(FCore.emptyCache(), FGraph.empty(), exp, true, DAE.NOPRE(), Absyn.dummyInfo);
-        (DAE.SCONST(s),_) := ExpressionSimplify.simplify(dexp);
-      then s;
-    case _::xs
-      algorithm
-        ss := getDocumentationAnnotationInfoHeader(xs);
-      then ss;
-    end matchcontinue;
-end getDocumentationAnnotationInfoHeader;
+    case _ :: rest then getDocumentationAnnotationField(name, rest);
+    else "";
+  end matchcontinue;
+end getDocumentationAnnotationField;
 
 protected function getNthPublicConnectorStr
   "Returns the n:th connector's name and type in the given class, or n minus
@@ -7610,62 +6448,18 @@ algorithm
   end match;
 end getComponentModification;
 
-public function cacheProgramAndPath
-  input GraphicEnvCache inCache;
-  output Absyn.Program outProgram;
-  output Absyn.Path outPath;
-algorithm
-  (outProgram, outPath) := match inCache
-    case GRAPHIC_ENV_FULL_CACHE() then (inCache.program, inCache.modelPath);
-    case GRAPHIC_ENV_PARTIAL_CACHE() then (inCache.program, inCache.modelPath);
-    case GRAPHIC_ENV_NO_CACHE() then (inCache.program, inCache.modelPath);
-  end match;
-end cacheProgramAndPath;
-
-public function envFromGraphicEnvCache
-  input GraphicEnvCache inEnvCache;
-  output FCore.Graph env;
-algorithm
-  GRAPHIC_ENV_FULL_CACHE(env = env) := inEnvCache;
-end envFromGraphicEnvCache;
-
-protected function cacheFromGraphicEnvCache
-  input GraphicEnvCache inEnvCache;
-  output FCore.Cache cache;
-algorithm
-  GRAPHIC_ENV_FULL_CACHE(cache = cache) := inEnvCache;
-end cacheFromGraphicEnvCache;
-
 protected function getAnnotationString
   "Renders an annotation as a string."
   input Absyn.Annotation inAnnotation;
-  input Absyn.Class inClass;
   input Absyn.Program inFullProgram;
   input Absyn.Path inModelPath;
   output String outString;
-protected
-  list<Absyn.ElementArg> el = {};
 algorithm
-
-  if Flags.isSet(Flags.NF_API) then
-    try
-      outString := NFApi.evaluateAnnotation(inFullProgram, inModelPath, inAnnotation);
-    else
-      outString := Dump.unparseAnnotation(inAnnotation) + " ";
-    end try;
-    return;
-  end if;
-
-  outString := matchcontinue inAnnotation
-    case Absyn.ANNOTATION(el)
-      algorithm
-        outString := listHead(InteractiveUtil.getElementitemsAnnotationsElArgs(el, FGraph.emptyGraph, inClass, GRAPHIC_ENV_NO_CACHE(inFullProgram, inModelPath), false));
-      then
-        outString;
-
-    // If we fail, just return the annotation as it is.
-    else Dump.unparseAnnotation(inAnnotation) + " ";
-  end matchcontinue;
+  try
+    outString := NFApi.evaluateAnnotation(inFullProgram, inModelPath, inAnnotation);
+  else
+    outString := Dump.unparseAnnotation(inAnnotation) + " ";
+  end try;
 end getAnnotationString;
 
 public function keywordReplaceable
@@ -8105,581 +6899,6 @@ algorithm
   end matchcontinue;
 end getSurroundingPackage;
 
-public function transformFlatProgram
-"Transforms component references in a Absyn.PROGRAM
-  to same format as the variables of the flat program.
-  i.e. a.b[3].c[2] becomes CREF_IDENT(\"a.b[3].c\",[INDEX(ICONST(2))])"
-input Absyn.Program p;
-output Absyn.Program newP;
-algorithm
-  newP := match p
-    case _ algorithm
-      (newP,_,_) := AbsynUtil.traverseClasses(p,NONE(), transformFlatClass, 0, true) "traverse protected" ;
-      then newP;
-  end match;
-end transformFlatProgram;
-
-protected function transformFlatClass
-"This is the visitor function for traversing a class in transformFlatProgram."
-  input tuple<Absyn.Class, Option<Absyn.Path>,Integer > inTuple;
-  output tuple<Absyn.Class, Option<Absyn.Path>, Integer> outTuple;
-algorithm
-  outTuple:= matchcontinue inTuple
-    local
-      Option<Absyn.Path> pa;
-      Absyn.ClassDef cdef,cdef1;
-      Integer i;
-      Absyn.Class cl;
-
-    case (cl as Absyn.CLASS(body=cdef),pa,i)
-      algorithm
-        cdef1 := transformFlatClassDef(cdef);
-        cl.body := cdef1;
-      then ((cl,pa,i));
-
-    else
-      algorithm
-        print("Interactive.transformFlatClass failed\n");
-      then fail();
-  end matchcontinue;
-end transformFlatClass;
-
-protected function transformFlatClassDef
-"Help function to transformFlatClass."
-  input Absyn.ClassDef cdef;
-  output Absyn.ClassDef outCdef;
-algorithm
-  outCdef := matchcontinue cdef
-    local
-      list<Absyn.ClassPart> parts,partsTransformed;
-      String baseClassName;
-      list<Absyn.ElementArg> modifications;
-      Option<String> cmt;
-      list<String> typeVars;
-      list<Absyn.NamedArg> classAttrs;
-      list<Absyn.Annotation> ann;
-    case Absyn.DERIVED() then cdef;
-    case Absyn.ENUMERATION() then cdef;
-    case Absyn.OVERLOAD() then cdef;
-    case Absyn.PDER() then cdef;
-    case Absyn.PARTS(typeVars,classAttrs,parts,ann,cmt)
-      algorithm
-        partsTransformed := List.map(parts,transformFlatPart);
-      then
-        Absyn.PARTS(typeVars,classAttrs,partsTransformed,ann,cmt);
-    /*
-     * adrpo: TODO! are we sure we shouldn't handle also the parts in model extends X parts end X; ??!!
-                    how about the modifications also??
-     *        before it was: case (cdef as Absyn.CLASS_EXTENDS(baseClassName = _) then cdef;
-     */
-    case Absyn.CLASS_EXTENDS(baseClassName = baseClassName,
-                                     modifications = modifications,
-                                     comment = cmt,
-                                     ann = ann,
-                                     parts = parts)
-      algorithm
-        partsTransformed := List.map(parts,transformFlatPart);
-      then
-        Absyn.CLASS_EXTENDS(baseClassName, modifications, cmt, partsTransformed, ann);
-    else algorithm print("Interactive.transformFlatClassDef failed\n");
-      then fail();
-  end matchcontinue;
-end transformFlatClassDef;
-
-public function transformFlatPart
-"Help function to transformFlatClassDef."
-  input Absyn.ClassPart part;
-  output Absyn.ClassPart outPart;
-algorithm
-  outPart := matchcontinue part
-    local
-      list<Absyn.ElementItem> eitems, eitems1;
-      list<Absyn.EquationItem> eqnitems, eqnitems1;
-      list<Absyn.AlgorithmItem> algitems,algitems1;
-    case Absyn.PUBLIC(eitems)
-      algorithm
-        eitems1 := List.map(eitems,transformFlatElementItem);
-      then Absyn.PUBLIC(eitems1);
-    case Absyn.PROTECTED(eitems)
-      algorithm
-        eitems1 := List.map(eitems,transformFlatElementItem);
-      then Absyn.PROTECTED(eitems1);
-    case Absyn.EQUATIONS(eqnitems)
-      algorithm
-        eqnitems1 := List.map(eqnitems,transformFlatEquationItem);
-      then Absyn.EQUATIONS(eqnitems1);
-    case Absyn.INITIALEQUATIONS(eqnitems)
-      algorithm
-        eqnitems1 := List.map(eqnitems,transformFlatEquationItem);
-      then Absyn.INITIALEQUATIONS(eqnitems1);
-    case Absyn.ALGORITHMS(algitems)
-      algorithm
-        algitems1 := List.map(algitems,transformFlatAlgorithmItem);
-      then Absyn.ALGORITHMS(algitems1);
-    case Absyn.INITIALALGORITHMS(algitems)
-      algorithm
-        algitems1 := List.map(algitems,transformFlatAlgorithmItem);
-      then Absyn.INITIALALGORITHMS(algitems1);
-    case Absyn.EXTERNAL(_,_) then part;
-    else
-      algorithm print("Interactive.transformFlatPart failed\n");
-      then fail();
-  end matchcontinue;
-end transformFlatPart;
-
-protected function transformFlatElementItem
-"Help function to transformFlatParts"
-  input Absyn.ElementItem eitem;
-  output Absyn.ElementItem outEitem;
-algorithm
-  outEitem := match eitem
-  local Absyn.Element elt,elt1;
-    case Absyn.ELEMENTITEM(elt) algorithm elt1 := transformFlatElement(elt); then (Absyn.ELEMENTITEM(elt1));
-  end match;
-end transformFlatElementItem;
-
-protected function transformFlatElement
-"Help function to transformFlatElementItem"
-  input Absyn.Element elt;
-  output Absyn.Element outElt;
-algorithm
-  outElt := match elt
-    local
-      Boolean f;
-      Option<Absyn.RedeclareKeywords> r;
-      Absyn.InnerOuter io;
-      Absyn.ElementSpec spec,spec1;
-      SourceInfo info ;
-      Option<Absyn.ConstrainClass> constr;
-    case Absyn.TEXT() then elt;
-    case Absyn.ELEMENT(f,r,io,spec,info,constr)
-      algorithm
-        spec1:=transformFlatElementSpec(spec);
-        //TODO: constr clause might need transformation too.
-      then
-        Absyn.ELEMENT(f,r,io,spec1,info,constr);
-  end match;
-end transformFlatElement;
-
-protected function transformFlatElementSpec
-"Helper to transformFlatElement"
-  input Absyn.ElementSpec eltSpec;
-  output Absyn.ElementSpec outEltSpec;
-algorithm
-  outEltSpec := match eltSpec
-    local
-      Boolean r;
-      Absyn.Class cl,cl1;
-      Absyn.Path path;
-      Absyn.TypeSpec tp;
-      list<Absyn.ElementArg> eargs,eargs1;
-      Absyn.ElementAttributes attr;
-      list<Absyn.ComponentItem> comps,comps1;
-      Option<Absyn.Annotation> annOpt;
-
-    case Absyn.CLASSDEF(r,cl)
-      algorithm
-        (cl1,_,_) := transformFlatClass((cl,NONE(),0));
-      then Absyn.CLASSDEF(r,cl1);
-
-    case Absyn.EXTENDS(path,eargs,annOpt)
-      algorithm
-        eargs1 := List.map(eargs,transformFlatElementArg);
-      then Absyn.EXTENDS(path,eargs1,annOpt);
-
-    case Absyn.IMPORT() then eltSpec;
-
-    case Absyn.COMPONENTS(attr,tp,comps)
-      algorithm
-        comps1 := List.map(comps,transformFlatComponentItem);
-      then Absyn.COMPONENTS(attr,tp,comps1);
-
-  end match;
-end transformFlatElementSpec;
-
-protected function transformFlatComponentItem
-"Help function to transformFlatElementSpec"
-  input Absyn.ComponentItem compitem;
-  output Absyn.ComponentItem outCompitem;
-algorithm
-  outCompitem := match compitem
-    local
-      Option<Absyn.ComponentCondition> cond;
-      Option<Absyn.Comment> cmt;
-      Absyn.Component comp,compTransformed;
-    case Absyn.COMPONENTITEM(comp,cond,cmt)
-      algorithm
-        compTransformed := transformFlatComponent(comp);
-      then
-        Absyn.COMPONENTITEM(compTransformed,cond,cmt);
-  end match;
-end transformFlatComponentItem;
-
-protected function transformFlatComponent
-"Help function to transformFlatComponentItem"
-  input Absyn.Component comp;
-  output Absyn.Component outComp;
-algorithm
-  outComp := match comp
-    local
-      Absyn.ArrayDim arraydim,arraydimTransformed;
-      Option<Absyn.Modification> mod,modTransformed;
-      Absyn.Ident id;
-    case Absyn.COMPONENT(id,arraydim,mod)
-      algorithm
-        modTransformed := transformFlatModificationOption(mod);
-        arraydimTransformed := transformFlatArrayDim(arraydim);
-    then
-      Absyn.COMPONENT(id,arraydimTransformed,modTransformed);
-  end match;
-end transformFlatComponent;
-
-protected function transformFlatArrayDim
-"Help function to transformFlatComponent"
-  input Absyn.ArrayDim ad;
-  output  Absyn.ArrayDim outAd;
-algorithm
-  outAd := match ad
-    local Absyn.ArrayDim adTransformed;
-    case _
-      algorithm
-        adTransformed := List.map(ad,transformFlatSubscript);
-      then adTransformed;
-  end match;
-end transformFlatArrayDim;
-
-protected function transformFlatSubscript
-"Help function to TransformFlatArrayDim"
-  input Absyn.Subscript s;
-  output Absyn.Subscript outS;
-algorithm
-  outS := match s
-    local Absyn.Exp e,e1;
-    case Absyn.NOSUB() then Absyn.NOSUB();
-    case Absyn.SUBSCRIPT(e)
-      algorithm
-        (e1,_) := AbsynUtil.traverseExp(e,transformFlatExp,0);
-      then
-        Absyn.SUBSCRIPT(e1);
-  end match;
-end transformFlatSubscript;
-
-protected function transformFlatElementArg
-"Helper function to e.g. transformFlatElementSpec"
-  input Absyn.ElementArg eltArg;
-  output Absyn.ElementArg outEltArg;
-algorithm
-  outEltArg := match eltArg
-    local
-      Boolean f;
-      Absyn.Each e;
-      Option<Absyn.Modification> mod,mod1;
-      Option<String> cmt;
-      SourceInfo info;
-      Absyn.Path p;
-
-    case Absyn.MODIFICATION(f,e,p,mod,cmt,info)
-      algorithm
-        mod1 := transformFlatModificationOption(mod);
-      then
-        Absyn.MODIFICATION(f,e,p,mod1,cmt,info);
-    // redeclarations not in flat Modelica
-    case Absyn.REDECLARATION()
-      then eltArg;
-  end match;
-end transformFlatElementArg;
-
-protected function transformFlatModificationOption
-"Help function to transformFlatElementArg"
-  input Option<Absyn.Modification> mod;
-  output Option<Absyn.Modification> outMod;
-algorithm
-  outMod := match mod
-    local
-      SourceInfo info;
-      Absyn.Exp e,e1;
-      list<Absyn.ElementArg> eltArgs,eltArgs1;
-    case SOME(Absyn.CLASSMOD(eltArgs,Absyn.EQMOD(e,info)))
-      algorithm
-        eltArgs1:=List.map(eltArgs,transformFlatElementArg);
-        (e1,_) := AbsynUtil.traverseExp(e,transformFlatExp,0);
-      then SOME(Absyn.CLASSMOD(eltArgs1,Absyn.EQMOD(e1,info)));
-    case SOME(Absyn.CLASSMOD(eltArgs,Absyn.NOMOD()))
-      algorithm
-        eltArgs1:=List.map(eltArgs,transformFlatElementArg);
-      then SOME(Absyn.CLASSMOD(eltArgs1,Absyn.NOMOD()));
-    case NONE() then NONE();
-  end match;
-end transformFlatModificationOption;
-
-protected function transformFlatComponentRef
-"Help function to e.g. transformFlatElementArg and transformFlatExp"
-  input Absyn.ComponentRef cr;
-  output Absyn.ComponentRef outCr;
-algorithm
-  outCr := match cr
-  local Absyn.ComponentRef cr1;
-    list<Absyn.Subscript> ss;
-    String s;
-    case _ algorithm
-      ss := AbsynUtil.crefLastSubs(cr);
-      cr1 := AbsynUtil.crefStripLastSubs(cr);
-      s := Dump.printComponentRefStr(cr1);
-    then Absyn.CREF_IDENT(s,ss);
-  end match;
-end transformFlatComponentRef;
-
-protected function transformFlatEquationItem
-"Help function to transformFlatParts"
-  input Absyn.EquationItem eqnitem;
-  output Absyn.EquationItem outEqnitem;
-algorithm
-  outEqnitem := match eqnitem
-    local
-      Option<Absyn.Comment> cmt;
-      Absyn.Equation eqn,eqn1;
-      SourceInfo info;
-    case Absyn.EQUATIONITEM(eqn,cmt,info)
-      algorithm
-        eqn1 := transformFlatEquation(eqn);
-      then Absyn.EQUATIONITEM(eqn1,cmt,info);
-  end match;
-end transformFlatEquationItem;
-
-protected function transformFlatEquation
-"Help function to transformFlatEquationItem"
-  input Absyn.Equation eqn;
-  output Absyn.Equation outEqn;
-algorithm
-  outEqn := match eqn
-    local
-      Absyn.Exp e1,e2,e11,e21;
-      Absyn.Ident id;
-      Absyn.ComponentRef name;
-      list<Absyn.EquationItem> thenpart,thenpart1,elsepart,elsepart1,forEqns,forEqns1,whenEqns,whenEqns1;
-      list<tuple<Absyn.Exp,list<Absyn.EquationItem>>> elseifpart,elseifpart1,elseWhenEqns,elseWhenEqns1;
-      Absyn.ComponentRef cr1,cr2,cr11,cr21;
-      Absyn.FunctionArgs fargs,fargs1;
-
-    case Absyn.EQ_IF(e1,thenpart,elseifpart,elsepart)
-      algorithm
-        (e11,_) := AbsynUtil.traverseExp(e1,transformFlatExp,0);
-        thenpart1 := List.map(thenpart,transformFlatEquationItem);
-        elsepart1 := List.map(elsepart,transformFlatEquationItem);
-        elseifpart1 := List.map(elseifpart,transformFlatElseIfPart);
-      then
-        Absyn.EQ_IF(e11,thenpart1,elseifpart1,elsepart1);
-
-    case Absyn.EQ_EQUALS(e1,e2)
-      algorithm
-        (e11,_) := AbsynUtil.traverseExp(e1,transformFlatExp,0);
-        (e21,_) := AbsynUtil.traverseExp(e2,transformFlatExp,0);
-      then
-        Absyn.EQ_EQUALS(e11,e21);
-
-    case Absyn.EQ_PDE(e1,e2,cr1)
-      algorithm
-        (e11,_) := AbsynUtil.traverseExp(e1,transformFlatExp,0);
-        (e21,_) := AbsynUtil.traverseExp(e2,transformFlatExp,0);
-        cr11 := transformFlatComponentRef(cr1);
-      then
-        Absyn.EQ_PDE(e11,e21,cr11);
-
-    case Absyn.EQ_CONNECT(cr1,cr2)
-      algorithm
-        cr11 := transformFlatComponentRef(cr1);
-        cr21 := transformFlatComponentRef(cr2);
-      then
-        Absyn.EQ_CONNECT(cr11,cr21);
-
-    case Absyn.EQ_FOR({Absyn.ITERATOR(id,NONE(),SOME(e1))},forEqns)
-      algorithm
-        (e11,_) := AbsynUtil.traverseExp(e1,transformFlatExp,0);
-        forEqns1 := List.map(forEqns,transformFlatEquationItem);
-      then
-        Absyn.EQ_FOR({Absyn.ITERATOR(id,NONE(),SOME(e11))},forEqns1);
-
-    case Absyn.EQ_WHEN_E(e1,whenEqns,elseWhenEqns)
-      algorithm
-        (e11,_) := AbsynUtil.traverseExp(e1,transformFlatExp,0);
-        elseWhenEqns1 := List.map(elseWhenEqns,transformFlatElseIfPart);
-        whenEqns1 := List.map(whenEqns,transformFlatEquationItem);
-      then
-        Absyn.EQ_WHEN_E(e11,whenEqns1,elseWhenEqns1);
-
-    case Absyn.EQ_NORETCALL(name,fargs)
-      algorithm
-        fargs1 := transformFlatFunctionArgs(fargs);
-      then
-        Absyn.EQ_NORETCALL(name,fargs1);
-  end match;
-end transformFlatEquation;
-
-protected function transformFlatElseIfPart
-"Help function to transformFlatEquation"
-  input tuple<Absyn.Exp, list<Absyn.EquationItem>> elseIfPart;
-  output tuple<Absyn.Exp, list<Absyn.EquationItem>> outElseIfPart;
-algorithm
-  outElseIfPart := match elseIfPart
-    local
-      Absyn.Exp e1,e11;
-      list<Absyn.EquationItem> eqnitems,eqnitems1;
-    case (e1,eqnitems)
-      algorithm
-        (e11,_) := AbsynUtil.traverseExp(e1,transformFlatExp,0);
-        eqnitems1 := List.map(eqnitems,transformFlatEquationItem);
-      then
-        ((e11,eqnitems1));
-  end match;
-end transformFlatElseIfPart;
-
-protected function transformFlatFunctionArgs
-"Help function to e.g. transformFlatEquation"
-  input Absyn.FunctionArgs fargs;
-  output Absyn.FunctionArgs outFargs;
-algorithm
-  outFargs := match fargs
-    local
-      list<Absyn.Exp> expl,expl1;
-      list<Absyn.NamedArg> namedArgs,namedArgs1;
-    case Absyn.FUNCTIONARGS(expl,namedArgs)
-      algorithm
-        expl1 := list(AbsynUtil.traverseExp(e, transformFlatExp, 0) for e in expl);
-        namedArgs1 := List.map(namedArgs,transformFlatNamedArg);
-      then
-        Absyn.FUNCTIONARGS(expl1,namedArgs1);
-    case Absyn.FOR_ITER_FARG()
-      then fargs;
-  end match;
-end transformFlatFunctionArgs;
-
-protected function transformFlatNamedArg
-"Helper functin to e.g. transformFlatFunctionArgs"
-  input Absyn.NamedArg namedArg;
-  output Absyn.NamedArg outNamedArg;
-algorithm
-  outNamedArg := match namedArg
-    local Absyn.Exp e1,e11; Absyn.Ident id;
-    case Absyn.NAMEDARG(id,e1)
-      algorithm
-        (e11,_) := AbsynUtil.traverseExp(e1,transformFlatExp,0);
-      then Absyn.NAMEDARG(id,e11);
-  end match;
-end transformFlatNamedArg;
-
-protected function transformFlatExp
-  input Absyn.Exp inExp;
-  input Integer inDummy;
-  output Absyn.Exp outExp;
-  output Integer outDummy;
-algorithm
-  (outExp,outDummy) := matchcontinue(inExp,inDummy)
-    local
-      Absyn.ComponentRef cr,cr1;
-      Integer i;
-    case (Absyn.CREF(cr),i)
-      algorithm
-        cr1 := transformFlatComponentRef(cr);
-      then (Absyn.CREF(cr1),i);
-    else (inExp,inDummy);
-  end matchcontinue;
-end transformFlatExp;
-
-protected function transformFlatAlgorithmItem
-  input Absyn.AlgorithmItem algitem;
-  output Absyn.AlgorithmItem outAlgitem;
-algorithm
-  outAlgitem := match algitem
-    local
-      Option<Absyn.Comment> cmt;
-      Absyn.Algorithm alg,alg1;
-      SourceInfo info;
-    case Absyn.ALGORITHMITEM(alg,cmt,info)
-      algorithm
-        alg1 := transformFlatAlgorithm(alg);
-      then Absyn.ALGORITHMITEM(alg1,cmt,info);
-  end match;
-end transformFlatAlgorithmItem;
-
-protected function transformFlatAlgorithm
-"Help function to transformFlatAlgorithmItem"
-  input Absyn.Algorithm alg;
-  output Absyn.Algorithm outAlg;
-algorithm
-  outAlg := match alg
-    local Absyn.Exp e1,e11,e2,e21;
-      Absyn.ComponentRef cr,cr1;
-      list<Absyn.AlgorithmItem> body,body1,thenPart,thenPart1,elsePart,elsePart1;
-      list<tuple<Absyn.Exp, list<Absyn.AlgorithmItem>>> elseIfPart,elseIfPart1,whenBranch,whenBranch1;
-      Absyn.Ident id;
-      Absyn.FunctionArgs fargs,fargs1;
-    case Absyn.ALG_ASSIGN(Absyn.CREF(cr),e1)
-      algorithm
-        AbsynUtil.traverseExp(e1,transformFlatExp,0);
-        cr1 := transformFlatComponentRef(cr);
-      then
-        Absyn.ALG_ASSIGN(Absyn.CREF(cr1),e1);
-    case Absyn.ALG_ASSIGN(e1 as Absyn.TUPLE(_),e2)
-      algorithm
-        (e11,_) := AbsynUtil.traverseExp(e1,transformFlatExp,0);
-        (e21,_) := AbsynUtil.traverseExp(e2,transformFlatExp,0);
-      then
-        Absyn.ALG_ASSIGN(e11,e21);
-    case Absyn.ALG_IF(e1,thenPart,elseIfPart,elsePart)
-      algorithm
-        thenPart1 := List.map(thenPart,transformFlatAlgorithmItem);
-        elseIfPart1 :=  List.map(elseIfPart,transformFlatElseIfAlgorithm);
-        elsePart1 := List.map(elsePart,transformFlatAlgorithmItem);
-        (e11,_) := AbsynUtil.traverseExp(e1,transformFlatExp,0);
-    then
-      Absyn.ALG_IF(e11,thenPart1,elseIfPart1,elsePart1);
-    case Absyn.ALG_FOR({Absyn.ITERATOR(id,NONE(),SOME(e1))},body)
-      algorithm
-        (e11,_) := AbsynUtil.traverseExp(e1,transformFlatExp,0);
-        body1 := List.map(body,transformFlatAlgorithmItem);
-      then
-        Absyn.ALG_FOR({Absyn.ITERATOR(id,NONE(),SOME(e11))},body1);
-    case Absyn.ALG_WHILE(e1,body)
-      algorithm
-        (e11,_) := AbsynUtil.traverseExp(e1,transformFlatExp,0);
-        body1 := List.map(body,transformFlatAlgorithmItem);
-      then
-        Absyn.ALG_WHILE(e11,body1);
-    case Absyn.ALG_WHEN_A(e1,body,whenBranch)
-      algorithm
-        (e11,_) := AbsynUtil.traverseExp(e1,transformFlatExp,0);
-        body1 := List.map(body,transformFlatAlgorithmItem);
-        whenBranch1 :=  List.map(whenBranch,transformFlatElseIfAlgorithm);
-      then
-        Absyn.ALG_WHEN_A(e11,body1,whenBranch1);
-    case Absyn.ALG_NORETCALL(cr,fargs)
-      algorithm
-        cr1 := transformFlatComponentRef(cr);
-        fargs1 := transformFlatFunctionArgs(fargs);
-      then
-        Absyn.ALG_NORETCALL(cr1,fargs1);
-    case Absyn.ALG_BREAK() then Absyn.ALG_BREAK();
-    case Absyn.ALG_RETURN() then Absyn.ALG_RETURN();
-
-  end match;
-end transformFlatAlgorithm;
-
-protected function transformFlatElseIfAlgorithm
-  input tuple<Absyn.Exp, list<Absyn.AlgorithmItem>> elseIfbranch;
-  output tuple<Absyn.Exp, list<Absyn.AlgorithmItem>> outElseIfbranch;
-algorithm
-  outElseIfbranch := match elseIfbranch
-    local
-      Absyn.Exp e1,e11;
-      list<Absyn.AlgorithmItem> algitems,algitems1;
-    case (e1,algitems)
-      algorithm
-        (e11,_) := AbsynUtil.traverseExp(e1,transformFlatExp,0);
-        algitems1 := List.map(algitems,transformFlatAlgorithmItem);
-      then ((e11,algitems1));
-  end match;
-end transformFlatElseIfAlgorithm;
-
 public function parseFile
 "@author adrpo
  This function just parses a file and report contents ONLY if the
@@ -8708,7 +6927,6 @@ algorithm
     end if;
   end if;
   parsed := Parser.parse(fileName,encoding,dir,lveInstance);
-  parsed := MetaUtil.createMetaClassesInProgram(parsed);
   topClassNamesQualified := getTopQualifiedClassnames(parsed);
   if (lveStarted) then
     Parser.stopLibraryVendorExecutable(lveInstance);

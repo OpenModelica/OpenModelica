@@ -384,7 +384,6 @@ private:
   QAction *mpExportFMUWithSetupAction;
   QAction *mpExportReadonlyPackageAction;
   QAction *mpExportEncryptedPackageAction;
-  QAction *mpExportXMLAction;
   QAction *mpExportFigaroAction;
   QAction *mpUpdateBindingsAction;
   QAction *mpGenerateVerificationScenariosAction;
@@ -441,7 +440,6 @@ public slots:
   void exportModelFMUWithSetup();
   void exportEncryptedPackage();
   void exportReadonlyPackage();
-  void exportModelXML();
   void exportModelFigaro();
   void updateBindings();
   void generateVerificationScenarios();
@@ -526,6 +524,7 @@ private:
   void saveOMSLibraryTreeItemHelper(LibraryTreeItem *pLibraryTreeItem, QString fileName);
   bool saveAsOMSLibraryTreeItem(LibraryTreeItem *pLibraryTreeItem);
   void saveTotalLibraryTreeItemHelper(LibraryTreeItem *pLibraryTreeItem);
+  bool isConflictWithLoadedLibraries(const QStringList &classes);
   bool resolveConflictWithLoadedLibraries(const QString &library, const QStringList classes);
   static void cancelLoadingLibraries(const QStringList classes);
   void reDrawModelsToUpdate();
@@ -544,6 +543,8 @@ public slots:
   void scrollToActiveLibraryTreeItem();
   void searchClasses();
   void refreshLibraryFileWatcher();
+signals:
+  void fileSaved(const QString &fileName);
 };
 
 #endif // LIBRARYTREEWIDGET_H

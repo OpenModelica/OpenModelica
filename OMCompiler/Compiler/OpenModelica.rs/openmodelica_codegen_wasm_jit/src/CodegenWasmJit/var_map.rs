@@ -68,6 +68,12 @@ pub(crate) struct SimVarMap {
     pub(super) stored_rel_off: SimOff,
     /// `SimData` byte offset of `relationsPre` (`SimLayout::relations_pre_off`).
     pub(super) relations_pre_off: SimOff,
+    /// `SimData` byte offset of `relationsSettled` (`SimLayout::rel_settled_off`).
+    pub(super) rel_settled_off: SimOff,
+    /// `SimData` byte offset of `relationsOutside` (`SimLayout::rel_outside_off`).
+    pub(super) rel_outside_off: SimOff,
+    /// `SimData` byte offset of the mark flag (`SimLayout::mark_rel_outside_off`).
+    pub(super) mark_rel_outside_off: SimOff,
     /// Number of indexed relations (bounds the `relations[]` region).
     pub(super) n_relations: u32,
     /// `SimData` byte offset of the held math-event values (`mathEventsValuePre`).
@@ -94,6 +100,8 @@ pub(crate) struct SimVarMap {
     pub(super) n_spatial: u32,
     /// `+profiling`'s clock plan (`SimCtx::prof`).
     pub(super) prof: Option<Arc<ProfPlan>>,
+    /// `SimCtx::jacobian`.
+    pub(super) jacobian: bool,
 }
 
 /// The result variables; an array's elements may be one entry ([`VarArray`]).
@@ -240,7 +248,7 @@ impl RunPos<'_> {
     }
 }
 
-/// C's `crefStrXml`: the display name `_init.xml` carries into `modelData`'s
+/// C's `crefStrXml`: the display name `_init.bin` carries into `modelData`'s
 /// `info.name`, and with it the result file. `$DER` / `$PRE` qualifiers print as
 /// `der(...)` / `pre(...)`, nesting included (`$DER.$DER.x` -> `der(der(x))`).
 pub(crate) fn cref_display(cr: &metamodelica::Ref<DAE::ComponentRef>) -> Result<String> {
@@ -580,7 +588,7 @@ pub(super) fn scalarize_sim_vars(
     out.realOptimizeFinalConstraintsVars = s!(realOptimizeFinalConstraintsVars);
     out.intAlgVars = s!(intAlgVars, int_algs);
     out.boolAlgVars = s!(boolAlgVars, bool_algs);
-    out.inputVars = s!(inputVars);
+    out.inputVars = s!(inputVars, inputs);
     out.outputVars = s!(outputVars);
     out.aliasVars = s!(aliasVars, aliases);
     out.intAliasVars = s!(intAliasVars, int_aliases);
@@ -700,7 +708,7 @@ fn run_base(cr: &metamodelica::Ref<DAE::ComponentRef>) -> Option<String> {
 }
 
 /// Parse `numArrayElement` (dimension sizes) to integers; empty for a scalar.
-fn array_dims_of(nae: &List<ArcStr>) -> Result<Vec<u32>> {
+pub(super) fn array_dims_of(nae: &List<ArcStr>) -> Result<Vec<u32>> {
     let mut dims = Vec::new();
     for s in &**nae {
         match s.trim().parse::<u32>() {
@@ -1024,12 +1032,37 @@ pub(super) fn push_sensitivity_vars(
 /// `SimVars`. The slot offsets follow [`SimLayout`]; the result order matches
 /// the C runtime (time, states, state derivatives, real algebraics, then
 /// parameters) so the `.mat` reads back identically.
+/// The positions in their region of a list's variables of constant size (with
+/// the SimVar index of each) and of its runtime-sized arrays, and the size of
+/// the list: the constant ones first, or with `c_order` all in the order of
+/// their index, as C's `computeVarsIndex` places them.
+fn list_positions(statics: impl Iterator<Item = i32>, dyns: &[DynVar], c_order: bool) -> (Vec<Sz>, Vec<Sz>, Sz) {
+    let statics: Vec<i32> = statics.collect();
+    let (mut static_pos, mut dyn_pos) = (Vec::with_capacity(statics.len()), Vec::with_capacity(dyns.len()));
+    let mut pos = Sz::lit(0);
+    let (mut j, mut d) = (0, 0);
+    while j < statics.len() || d < dyns.len() {
+        let take_static = d == dyns.len() || (j < statics.len() && (!c_order || statics[j] < dyns[d].sv.index));
+        if take_static {
+            static_pos.push(pos.clone());
+            pos = pos + Sz::lit(1);
+            j += 1;
+        } else {
+            dyn_pos.push(pos.clone());
+            pos = pos + dyns[d].len();
+            d += 1;
+        }
+    }
+    (static_pos, dyn_pos, pos)
+}
+
 pub(super) fn build_var_map(
     vars: &SimCodeVar::SimVars,
     runs: &ArrayRuns,
     layout: &SimLayout,
     lz: &openmodelica_sim_meta::Layout<Sz>,
     dynv: &DynVars,
+    c_order: bool,
 ) -> Result<(SimVarMap, ResultList, Vec<EditableParam>)> {
     let resizing = crate::CodegenWasmJitFunctions::sizes::is_resizing();
     let at = |base: &Sz, idx: &Sz, stride: i64| sim_offset(&(base.clone() + idx.clone() * stride));
@@ -1063,6 +1096,9 @@ pub(super) fn build_var_map(
         rel_fresh_off: layout.rel_fresh_off,
         stored_rel_off: layout.stored_rel_off,
         relations_pre_off: layout.relations_pre_off,
+        rel_settled_off: layout.rel_settled_off,
+        rel_outside_off: layout.rel_outside_off,
+        mark_rel_outside_off: layout.mark_rel_outside_off,
         n_relations: layout.n_rel as u32,
         mathevents_off: layout.mathevents_off,
         n_mathevents: layout.n_math as u32,
@@ -1078,6 +1114,7 @@ pub(super) fn build_var_map(
         n_delays: 0,
         n_spatial: 0,
         prof: None,
+        jacobian: false,
     };
     let mut results = ResultList::default();
     // User-settable parameters (isValueChangeable), collected as they are laid out.
@@ -1205,8 +1242,9 @@ pub(super) fn build_var_map(
         (&ders, dynv.ders.clone()),
         (&real_algs, dynv.real_algs()),
     ] {
+        let (static_pos, dyn_pos, total) = list_positions(list.iter().map(|sv| sv.index), &dyns, c_order);
         for (j, sv) in list.iter().enumerate() {
-            let i = ridx.clone() + Sz::lit(j as i64);
+            let i = ridx.clone() + static_pos[j].clone();
             let off = at(&lz.real_off, &i, 8)?;
             let start_off = at(&lz.start_off, &i, 8)?;
             let pre = if resizing { at(&lz.pre_real_off, &i, 8)? } else { 0 };
@@ -1225,19 +1263,19 @@ pub(super) fn build_var_map(
                 brackets,
             )?;
         }
-        ridx = ridx + Sz::lit(list.len() as i64);
-        for dv in &dyns {
+        for (dv, pos) in dyns.iter().zip(dyn_pos) {
+            let i = ridx.clone() + pos;
             let slot = SimSlot {
-                off: at(&lz.real_off, &ridx, 8)?,
+                off: at(&lz.real_off, &i, 8)?,
                 wty: WTy::F64,
                 negate: Neg::None,
                 heap: false,
-                pre: at(&lz.pre_real_off, &ridx, 8)?,
+                pre: at(&lz.pre_real_off, &i, 8)?,
             };
-            register_dyn(&mut map, dv, slot, Some(at(&lz.start_off, &ridx, 8)?))?;
+            register_dyn(&mut map, dv, slot, Some(at(&lz.start_off, &i, 8)?))?;
             results.push_dyn(dv, slot, 0)?;
-            ridx = ridx + dv.len();
         }
+        ridx = ridx + total;
     }
 
     // Real / Integer / Boolean parameters -> data_1. Integer & Boolean algebraic
@@ -1296,10 +1334,11 @@ pub(super) fn build_var_map(
     for (list, base_sz, pre_base, dyns, stride, heap, editable_param) in lists {
         let wty = if stride == 8 { WTy::F64 } else { WTy::I32 };
         let elems: Vec<&SimCodeVar::SimVar> = svs(list).collect();
+        let (static_pos, dyn_pos, _) = list_positions(elems.iter().map(|sv| sv.index), dyns, c_order);
         for (k, sv) in elems.iter().enumerate() {
-            let off = at(base_sz, &Sz::lit(k as i64), stride as i64)?;
+            let off = at(base_sz, &static_pos[k], stride as i64)?;
             let pre = match (resizing, pre_base) {
-                (true, Some(p)) => at(p, &Sz::lit(k as i64), stride as i64)?,
+                (true, Some(p)) => at(p, &static_pos[k], stride as i64)?,
                 _ => 0,
             };
             let pos = in_run(&mut map, &elems[k..], off, wty, heap, None, pre);
@@ -1328,7 +1367,7 @@ pub(super) fn build_var_map(
                     enum_names: enumeration_type(&sv.type_).map(|e| e.literals).unwrap_or_default(),
                 });
             }
-            // Not a result signal, but `_init.xml` lists it and C's `-override` reaches it.
+            // Not a result signal, but `_init.bin` lists it and C's `-override` reaches it.
             if heap && std::ptr::eq(base_sz, &lz.sparam_off) && sv.isValueChangeable && is_result_output(sv) {
                 string_editable.push(EditableParam {
                     name: cref_display(&sv.name)?,
@@ -1351,8 +1390,7 @@ pub(super) fn build_var_map(
                 brackets,
             )?;
         }
-        let mut idx = Sz::lit(elems.len() as i64);
-        for dv in dyns {
+        for (dv, idx) in dyns.iter().zip(dyn_pos) {
             let pre = match pre_base {
                 Some(p) => at(p, &idx, stride as i64)?,
                 None => 0,
@@ -1366,7 +1404,6 @@ pub(super) fn build_var_map(
             };
             register_dyn(&mut map, dv, slot, None)?;
             results.push_dyn(dv, slot, 0)?;
-            idx = idx + dv.len();
         }
     }
     // External objects: one i32 pointer-registry handle each. Not heap (no ARC);

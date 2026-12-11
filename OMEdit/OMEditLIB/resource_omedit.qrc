@@ -118,7 +118,6 @@
         <file>Resources/icons/flip-vertical.svg</file>
         <file>Resources/icons/connect-mode.svg</file>
         <file>Resources/icons/transition-mode.svg</file>
-        <file>Resources/icons/export-xml.svg</file>
         <file>Resources/icons/optimization-icon.svg</file>
         <file>Resources/icons/crml-icon.svg</file>
         <file>Resources/icons/mos-icon.svg</file>
@@ -189,7 +188,6 @@
         <file>Resources/icons/changeColor.svg</file>
         <file>Resources/icons/specularity.svg</file>
         <file>Resources/bitmaps/check.png</file>
-        <file>Resources/icons/traceability.svg</file>
         <file>Resources/icons/interaction.svg</file>
         <file>Resources/icons/completerkeyword.svg</file>
         <file>Resources/icons/completerType.svg</file>

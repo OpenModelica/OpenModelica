@@ -643,13 +643,13 @@ public function storeModelInstanceReference
   "Stores a boxed JSON value and returns a 1-based handle (0 on failure)."
   input JSON json;
   output Integer handle;
-  external "C" handle = ModelInstanceReference_store(json) annotation(Library = "omcruntime");
+  external "C" handle = ModelInstanceReference_store(json);
 end storeModelInstanceReference;
 
 public function releaseModelInstanceReferenceImpl
   input Integer handle;
   output Boolean success;
-  external "C" success = ModelInstanceReference_release(handle) annotation(Library = "omcruntime");
+  external "C" success = ModelInstanceReference_release(handle);
 end releaseModelInstanceReferenceImpl;
 
 function parseModifier
@@ -1675,7 +1675,7 @@ algorithm
   json := match absynExp
     case Absyn.Exp.INTEGER() then JSON.makeInteger(absynExp.value);
     case Absyn.Exp.REAL() then JSON.makeNumber(stringReal(absynExp.value));
-    case Absyn.Exp.STRING() then JSON.makeString(absynExp.value);
+    case Absyn.Exp.STRING() then JSON.makeString(System.unescapedString(absynExp.value));
     case Absyn.Exp.BOOL() then JSON.makeBoolean(absynExp.value);
 
     // For non-literal arrays, dump each element separately to avoid
@@ -1736,7 +1736,7 @@ algorithm
     case Absyn.Exp.INTEGER() then JSON.makeInteger(exp.value);
     case Absyn.Exp.REAL() then JSON.makeNumber(stringReal(exp.value));
     case Absyn.Exp.CREF() then dumpJSONAbsynCref(exp.componentRef);
-    case Absyn.Exp.STRING() then JSON.makeString(exp.value);
+    case Absyn.Exp.STRING() then JSON.makeString(System.unescapedString(exp.value));
     case Absyn.Exp.BOOL() then JSON.makeBoolean(exp.value);
 
     case Absyn.Exp.UNARY(op = Absyn.Operator.UMINUS(), exp = Absyn.Exp.INTEGER(value = i))
@@ -2080,29 +2080,6 @@ algorithm
     else ();
   end match;
 end dumpJSONSCodeMod_impl;
-
-function dumpJSONRedeclareType
-  input SCode.Element element;
-  input InstNode scope;
-  input output JSON json;
-protected
-  Absyn.Path path;
-  InstContext.Type context;
-  InstNode cls;
-algorithm
-  () := matchcontinue element
-    case SCode.Element.COMPONENT()
-      algorithm
-        path := AbsynUtil.typeSpecPath(element.typeSpec);
-        context := InstContext.set(NFInstContext.RELAXED, NFInstContext.FAST_LOOKUP);
-        cls := Lookup.lookupName(path, scope, context, checkAccessViolations = false);
-        json := JSON.addPair("$type", dumpJSONNodePath(cls), json);
-      then
-        ();
-
-    else ();
-  end matchcontinue;
-end dumpJSONRedeclareType;
 
 function dumpJSONSCodeElement
   input SCode.Element element;

@@ -2,6 +2,7 @@ TEST = ../../../rtest -v
 
 
 TESTFILES = \
+listVariables.mos \
 lssMinSize.mos \
 nlssMaxDensity.mos \
 nlssMinSize.mos \

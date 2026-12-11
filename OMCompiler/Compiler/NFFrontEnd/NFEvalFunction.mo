@@ -47,6 +47,7 @@ import NFClassTree.ClassTree;
 import NFFunction.Function;
 import NFInstNode.InstNode;
 import NFInstNode.CachedData;
+import NFInstNode.NodeHandle;
 import Record = NFRecord;
 import Sections = NFSections;
 import Statement = NFStatement;
@@ -177,29 +178,28 @@ algorithm
   Sections.EXTERNAL(name = name, args = ext_args, outputRef = output_ref, language = lang, ann = ann) :=
     Class.getSections(InstNode.getClass(InstNode.fromHandle(fn.node)));
 
-  result := matchcontinue lang
-    case "builtin"
-      // Functions defined as 'external "builtin"', delegate to Ceval.
-      then Ceval.evalBuiltinCall(fn, args, NFCeval.noTarget);
+  try
+    result := match lang
+      case "builtin"
+        // Functions defined as 'external "builtin"', delegate to Ceval.
+        then Ceval.evalBuiltinCall(fn, args, NFCeval.noTarget);
 
-    case "FORTRAN 77"
-      // This had better be a Lapack function.
-      then evaluateExternal2(name, fn, args, ext_args);
+      case "FORTRAN 77"
+        // This had better be a Lapack function.
+        then evaluateExternal2(name, fn, args, ext_args);
 
-    case _
-      guard not InstContext.inInstanceAPI(target.context)
-      // For anything else, try to call the function via FFI.
-      then callExternalFunction(name, fn, args, ext_args, output_ref, ann, InstContext.inScripting(target.context));
-
-    else
-      algorithm
-        if EvalTarget.hasInfo(target) then
-          Error.addSourceMessage(Error.FAILED_TO_EVALUATE_FUNCTION,
-            {AbsynUtil.pathString(fn.path)}, EvalTarget.getInfo(target));
-        end if;
-      then
-        fail();
-  end matchcontinue;
+      case _
+        guard not InstContext.inInstanceAPI(target.context)
+        // For anything else, try to call the function via FFI.
+        then callExternalFunction(name, fn, args, ext_args, output_ref, ann, InstContext.inScripting(target.context));
+    end match;
+  else
+    if EvalTarget.hasInfo(target) then
+      Error.addSourceMessage(Error.FAILED_TO_EVALUATE_FUNCTION,
+        {AbsynUtil.pathString(fn.path)}, EvalTarget.getInfo(target));
+    end if;
+    fail();
+  end try;
 end evaluateExternal;
 
 function evaluateRecordConstructor
@@ -250,7 +250,7 @@ protected
 
 function createArgumentMap
   input list<InstNode> inputs;
-  input list<NFInstNode.NodeHandle> outputs;
+  input list<NodeHandle> outputs;
   input list<InstNode> locals;
   input list<Expression> args;
   input Boolean mutableParams;
@@ -683,7 +683,7 @@ end optimizeStatement;
 
 function createResult
   input ArgumentMap map;
-  input list<NFInstNode.NodeHandle> outputs;
+  input list<NodeHandle> outputs;
   output Expression exp;
 protected
   list<Expression> expl;
@@ -1677,7 +1677,7 @@ function makeExternalResult
   input list<Expression> values;
   input ComponentRef outputRef;
   input list<Expression> extArgs;
-  input list<NFInstNode.NodeHandle> outputs;
+  input list<NodeHandle> outputs;
   output Expression outExp;
 protected
   ArgumentMap arg_map;

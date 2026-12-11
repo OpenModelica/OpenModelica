@@ -27,5 +27,4 @@ model OperatorIllegal
 equation
   MyRec.r = 2.0;
   MyRec.k = 1.0;
-  annotation(__OpenModelica_commandLineOptions="-d=-newInst");
 end OperatorIllegal;

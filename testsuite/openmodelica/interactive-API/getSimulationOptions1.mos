@@ -1,7 +1,6 @@
 // name: getSimulationOptions1
 // keywords:
 // status: correct
-// cflags: -d=newInst
 
 loadString("
   model A

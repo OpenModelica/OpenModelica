@@ -1,10 +1,9 @@
 include(FeatureSummary)
-include(CMakePrintHelpers)
 include(CheckCCompilerFlag)
 include(CMakeDependentOption)
 
 macro(omc_add_to_report var)
-  cmake_print_variables(${var})
+  message(STATUS "${var}=\"${${var}}\"")
   # quote to change variables with empty values to "" (empty string).
   # Otherwise they will valuate to nothing and that will cause a
   # syntax error since add_feature_info expects 3 arguments.

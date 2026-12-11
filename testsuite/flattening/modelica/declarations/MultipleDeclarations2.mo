@@ -10,7 +10,6 @@
 model MultipleDeclarations2
   Real x;
   Real x;
-  annotation(__OpenModelica_commandLineOptions="-d=-newInst");
 end MultipleDeclarations2;
 
 // Result:

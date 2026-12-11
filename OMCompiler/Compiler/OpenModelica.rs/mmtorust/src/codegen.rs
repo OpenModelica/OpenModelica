@@ -128,7 +128,7 @@ pub(crate) fn is_cell_ctor(name: &str) -> bool {
 pub(crate) const HANDWRITTEN_TOP_PACKAGES: &[&str] = &[
     "Mutable",
     "MutableWeak",
-    "GCExt",
+    "Memory",
     "Pointer",
     "PointerWeak",
     "File",
@@ -141,86 +141,75 @@ pub(crate) const HANDWRITTEN_TOP_PACKAGES: &[&str] = &[
     "Settings",
     "StackOverflow",
     "BackendDAEEXT",
-    // Its `external "C"` bodies (`serializeJ`/`serializeC`) exist only as
-    // inline C snippets in the .mo's Include annotation; hand-written in
-    // `openmodelica_backend_tools/src/SerializeSparsityPattern.rs`.
-    "SerializeSparsityPattern",
-    // All bodies are `external "C"` wrappers over the result-file reader /
-    // comparison runtime (`runtime/SimulationResults*.c`); hand-written in
-    // `openmodelica_script_util/src/SimulationResults.rs`.
+    // All bodies are `external "C"` (result-file readers and comparison);
+    // hand-written in `openmodelica_script_util/src/SimulationResults.rs`.
     "SimulationResults",
-    // `external "C"` wrappers over `runtime/om_zip.c`; hand-written over
-    // `openmodelica_zip` in `openmodelica_script_util/src/Unzip.rs`.
+    // `external "C"` bodies; hand-written over `openmodelica_zip` in
+    // `openmodelica_script_util/src/Unzip.rs`.
     "Unzip",
-    // `external "C"` wrappers over `runtime/SemanticVersion_omc.c`; hand-written
-    // over `openmodelica_version` in `openmodelica_util/src/SemanticVersion.rs`.
+    // `external "C"` bodies; hand-written over `openmodelica_version` in
+    // `openmodelica_util/src/SemanticVersion.rs`.
     "SemanticVersion",
-    // `external "C"` wrappers over `runtime/ModelicaDiff_omc.c`; hand-written
-    // over `openmodelica_modelica_diff` in `openmodelica_util/src/ModelicaDiff.rs`.
+    // `external "C"` bodies; hand-written over `openmodelica_modelica_diff` in
+    // `openmodelica_util/src/ModelicaDiff.rs`.
     "ModelicaDiff",
-    // `external "C"` wrapper over `runtime/PackageManagerExt_omc.c`; hand-written
-    // over `openmodelica_package_manager` in `openmodelica_script_util/src/PackageManagerExt.rs`.
+    // An `external "C"` body; hand-written over `openmodelica_package_manager`
+    // in `openmodelica_script_util/src/PackageManagerExt.rs`.
     "PackageManagerExt",
-    // All bodies but `statusToString` are `external "C"` wrappers over
-    // `runtime/OMSimulator_omc.c`, which `dlopen`s libOMSimulator and
-    // forwards each `oms_*` call. Hand-written (libc dlopen/dlsym) in
-    // `openmodelica_util/src/OMSimulatorExt.rs`.
+    // All bodies but `statusToString` are `external "C"`: they `dlopen`
+    // libOMSimulator and forward each `oms_*` call. Hand-written (libc
+    // dlopen/dlsym) in `openmodelica_util/src/OMSimulatorExt.rs`.
     "OMSimulatorExt",
-    // Two `external "C"` wrappers over `runtime/FMIImpl.c` (FMU import via
-    // fmilib: unzip + modelDescription.xml → FMI.* records). Hand-written
-    // (zip + roxmltree, no fmilib) in `openmodelica_util/src/FMIExt.rs`.
+    // Two `external "C"` bodies (FMU import: unzip + modelDescription.xml →
+    // FMI.* records). Hand-written (zip + roxmltree, no fmilib) in
+    // `openmodelica_util/src/FMIExt.rs`.
     "FMIExt",
-    // All bodies are `external "C"` into `runtime/IOStreamExt_omc.cpp`
-    // (mostly NYI there too); hand-written in
+    // All bodies are `external "C"` (mostly NYI); hand-written in
     // `openmodelica_util/src/IOStreamExt.rs`.
     "IOStreamExt",
-    // Upstream Autoconf.mo is produced by configure-time substitution
-    // (Autoconf.mo.in / Autoconf.mo.omdev.mingw); the Rust port detects the
-    // platform with compile-time `cfg!` instead. Hand-written in
+    // Autoconf.mo is produced by configure-time substitution of
+    // Autoconf.mo.in; the Rust port detects the platform with compile-time
+    // `cfg!` instead. Hand-written in
     // `openmodelica_util/src/Autoconf.rs`.
     "Autoconf",
-    // Single `external "C"` wrapper over `runtime/ffi_omc.cpp`
-    // (FFI_callFunction — dynamic foreign calls for compile-time evaluation
-    // of external functions); hand-written (using the `libffi` crate) in
-    // `openmodelica_nf_frontend/src/FFI.rs`.
+    // A single `external "C"` body (FFI_callFunction — dynamic foreign calls
+    // for compile-time evaluation of external functions); hand-written (using
+    // the `libffi` crate) in `openmodelica_nf_frontend/src/FFI.rs`.
     "FFI",
-    // All bodies are `external "C"` into the unit parser/scanner runtime
-    // (`runtime/unitparser.cpp` + `unitparserext.cpp`); reimplemented in pure
-    // Rust in `openmodelica_script_util/src/UnitParserExt.rs`.
+    // All bodies are `external "C"` (the unit parser); hand-written in
+    // `openmodelica_script_util/src/UnitParserExt.rs`.
     "UnitParserExt",
-    // All bodies are `external "C"` wrappers over LAPACK (`runtime/lapackimpl.c`);
-    // hand-written in `openmodelica_util/src/Lapack.rs`, whose Fortran-ABI
-    // declarations bind `openmodelica_lapack`.
+    // All bodies are `external "C"` wrappers over LAPACK; hand-written in
+    // `openmodelica_util/src/Lapack.rs`, whose Fortran-ABI declarations bind
+    // `openmodelica_lapack`.
     "Lapack",
-    // All bodies are `external "C"` wrappers over
-    // `runtime/HpcOmBenchmarkExt.cpp` (hardcoded op/comm cost estimates plus
+    // All bodies are `external "C"` (hardcoded op/comm cost estimates plus
     // readers for the `*_prof.xml` / `*_prof.json` profiling files written by
     // the simulation runtime); hand-written in
-    // `openmodelica_backend/src/HpcOmBenchmarkExt.rs` using `roxmltree` /
+    // `openmodelica_hpcom/src/HpcOmBenchmarkExt.rs` using `roxmltree` /
     // `serde_json`.
     "HpcOmBenchmarkExt",
-    // All bodies are `external "C"` wrappers over
-    // `runtime/TaskGraphResultsCmp.cpp` (structural comparison of hpcom task
+    // All bodies are `external "C"` (structural comparison of hpcom task
     // graphs in GraphML form, plus the TG_NODE/TG_DEPENDENCY comment-graph
     // reader); hand-written in `openmodelica_util/src/TaskGraphResults.rs`
     // using `roxmltree`.
     "TaskGraphResults",
-    // All bodies are `external "C"` wrappers over `runtime/zeromqimpl.c` (the
-    // interactive `--interactive=zmq` server socket used by OMEdit). Hand-
-    // written FFI against the system `libzmq.so.5` in
+    // An `external "C"` body (the file operations of saving the resources of
+    // a total model); hand-written in
+    // `openmodelica_util/src/TotalModelResourcesExt.rs`.
+    "TotalModelResourcesExt",
+    // All bodies are `external "C"` (the interactive `--interactive=zmq`
+    // server socket used by OMEdit). Hand-written FFI against the system `libzmq.so.5` in
     // `openmodelica_util/src/ZeroMQ.rs`.
     "ZeroMQ",
     // The `wasm-jit` simCodeTarget code generators. Both bodies are
     // placeholders in the .mo sources; the real implementation is hand-written
-    // in Rust (`openmodelica_codegen_wasm_jit`): CodegenWasmJitFunctions lowers
-    // SimCodeFunction bodies to a WebAssembly module (via `wasm-encoder`) and
-    // JIT-runs them with `wasmtime` for -d=gen, replacing the C->.so->dlopen
-    // path. CodegenWasmJit is a placeholder for the future simulation target.
+    // in Rust (`openmodelica_codegen_wasm_jit`).
     "CodegenWasmJitFunctions",
     "CodegenWasmJit",
-    // All bodies are `external "C"` into `runtime/OMGraphics.cpp` (the Qt-free
-    // renderer for Modelica Icon annotations: SVG, PNG and the FMI 3.0
-    // <GraphicalRepresentation>); reimplemented in pure Rust in
+    // All bodies are `external "C"` (the Qt-free renderer for Modelica Icon
+    // annotations: SVG, PNG and the FMI 3.0 <GraphicalRepresentation>);
+    // hand-written in
     // `openmodelica_omgraphics/src/OMGraphics.rs`.
     "OMGraphics",
 ];
@@ -271,8 +260,8 @@ struct GenCtx {
     /// contains a uniontype `InnerOuter`). Consulted by [`Self::shorten`] to
     /// avoid mis-qualifying a bare reference to such a member as a top-level
     /// package — there may be an unrelated top-level package of the same name
-    /// (e.g. `FrontEnd/InnerOuter.mo`) which would otherwise be pulled in via
-    /// `implicit_modules` and shadow the wildcard-imported type.
+    /// which would otherwise be pulled in via `implicit_modules` and shadow the
+    /// wildcard-imported type.
     wildcard_members: BTreeMap<String, String>,
     /// Simple names of direct children of the file's top-level node (other
     /// uniontypes / packages / functions defined inside the same `.mo` file).
@@ -563,11 +552,10 @@ struct GenCtx {
     /// wrap output tuples in `Ok(...)`.
     current_fn_fallible: bool,
     /// Fully-qualified MetaModelica name (dot-separated) of the function
-    /// currently being emitted. Used by the `getInstanceName()` builtin —
-    /// MetaModelicaBuiltin.mo specifies this returns the enclosing function's
-    /// qualified name, and the C bootstrap rewrites it to a literal at compile
-    /// time. We do the same in codegen rather than at runtime so the constant
-    /// is folded directly into the call site.
+    /// currently being emitted. Used by the `getInstanceName()` builtin,
+    /// which returns the enclosing function's qualified name. Codegen
+    /// rewrites it to a literal rather than looking it up at runtime, so the
+    /// constant is folded directly into the call site.
     current_fn_qname: String,
     /// The `.mo` file the current output file was generated from, as the
     /// reference compiler reports it in diagnostics: relative to
@@ -1868,43 +1856,37 @@ pub fn generate_all(hier: &InstanceHierarchy<'_>, output_dir: &str) -> std::io::
                 // `openmodelica_util/src/Global.rs` so that `initialize()` can
                 // reference typed `Globals::` variables correctly.
                 // `ErrorExt` declares only `external "C"` functions that
-                // implement OMC's per-thread error/warning message buffer
-                // (mirrors `OMCompiler/Compiler/runtime/errorext.cpp`).
+                // implement OMC's per-thread error/warning message buffer.
                 // The generated `todo!()` stubs panic the moment any code
                 // path queries error counts (e.g. `Tpl::tplString*`), so we
                 // hand-write the runtime in `openmodelica_util/src/ErrorExt.rs`
                 // and skip codegen for it here.
-                // `Print` mirrors the per-thread print/error string buffer
-                // from `OMCompiler/Compiler/runtime/printimpl.c` — every
+                // `Print` is the per-thread print/error string buffer — every
                 // function is `external "C"` so the auto-generated body is
                 // a useless `todo!()`. Hand-write in
                 // `openmodelica_util/src/Print.rs`.
                 //
-                // `System` is the umbrella `external "C"` wrapper around
-                // `OMCompiler/Compiler/runtime/systemimpl.c` (strings, file
-                // ops, env vars, timers, dlopen, regex, ...). Same story as
+                // `System` is the umbrella `external "C"` package (strings,
+                // file ops, env vars, timers, dlopen, regex, ...). Same story as
                 // `Print` — codegen produces `todo!()` for every body.
                 // Hand-write in `openmodelica_util/src/System.rs`.
                 //
-                // `Settings` is likewise all `external "C"`, wrapping
-                // `OMCompiler/Compiler/runtime/settingsimpl.c` — process-global
+                // `Settings` is likewise all `external "C"` — process-global
                 // config (version string, temp dir, installation/Modelica
                 // paths, home dir, echo flag). Hand-write in
                 // `openmodelica_util/src/Settings.rs`.
                 //
-                // `StackOverflow` wraps the `mmc_*StacktraceMessages*`
-                // externals from the MMC runtime (stack-overflow recovery via
-                // sigaltstack + backtrace capture), which have no Rust
-                // counterpart. Hand-maintained in
-                // `openmodelica_util/src/StackOverflow.rs` (the externals are
-                // no-ops there: Rust has no equivalent of the C runtime's
-                // longjmp-based stack-overflow recovery, so there is never a
-                // captured stacktrace to fetch/clear).
+                // `StackOverflow` declares the `mmc_*StacktraceMessages*`
+                // externals (stack-overflow recovery with a captured
+                // backtrace). Hand-maintained in
+                // `openmodelica_util/src/StackOverflow.rs`, where they are
+                // no-ops: Rust has no longjmp-based stack-overflow recovery,
+                // so there is never a captured stacktrace to fetch/clear.
                 //
-                // `BackendDAEEXT` wraps `OMCompiler/Compiler/runtime/
-                // BackendDAEEXT.cpp` (mark bit-vectors + Tarjan low-link state)
-                // and the Kaya/Langguth/Ucar matchmaker bipartite-matching
-                // library (`matching.c`, `matching_cheap.c`, tinymt64). All
+                // `BackendDAEEXT` holds mark bit-vectors + Tarjan low-link state
+                // and a port of the Kaya/Langguth/Ucar matchmaker
+                // bipartite-matching library (`matching.c`, `matching_cheap.c`,
+                // tinymt64). All
                 // bodies are `external "C"`, so codegen only yields `todo!()` —
                 // hand-written in
                 // `openmodelica_backend_util/src/BackendDAEEXT.rs`.
@@ -2224,8 +2206,8 @@ fn emit_scripting_api_qt(hier: &InstanceHierarchy<'_>, output_dir: &str) -> std:
     let qt_dir = std::env::var("OMC_SCRIPTING_API_QT_OUT").unwrap_or_else(|_| format!("{crate_root}/qt"));
 
     // Derive the builtin path from the package's own .mo location. The package
-    // lives at `<Compiler>/Script/OpenModelicaScriptingAPI.mo`; the builtins are
-    // siblings at `<Compiler>/{NFFrontEnd/NFModelicaBuiltin,FrontEnd/ModelicaBuiltin}.mo`.
+    // lives at `<Compiler>/Script/OpenModelicaScriptingAPI.mo`; the builtin is
+    // at `<Compiler>/NFFrontEnd/NFModelicaBuiltin.mo`.
     // Navigate up two directories (Script/ -> <Compiler>) rather than matching a
     // hardcoded "/Compiler/" path fragment, so it works whether the source list
     // uses absolute paths (the CMake build) or relative `../Script/...` paths
@@ -2235,18 +2217,10 @@ fn emit_scripting_api_qt(hier: &InstanceHierarchy<'_>, output_dir: &str) -> std:
     let compiler_dir = std::path::Path::new(&src_file).parent().and_then(|p| p.parent());
     let output_names = match compiler_dir {
         Some(dir) => {
-            // The NF builtin is the source of truth for the current (new-frontend)
-            // compiler; fall back to the old-frontend file if it is absent.
-            let candidates = [
-                dir.join("NFFrontEnd/NFModelicaBuiltin.mo"),
-                dir.join("FrontEnd/ModelicaBuiltin.mo"),
-            ];
-            let builtin = candidates
-                .iter()
-                .find(|p| p.exists())
-                .cloned()
-                .unwrap_or_else(|| candidates[0].clone());
-            let builtin = builtin.to_string_lossy().into_owned();
+            let builtin = dir
+                .join("NFFrontEnd/NFModelicaBuiltin.mo")
+                .to_string_lossy()
+                .into_owned();
             match std::fs::read_to_string(&builtin) {
                 Ok(code) => match openmodelica_ast::parser::parse(
                     &code,
@@ -2308,8 +2282,7 @@ fn emit_scripting_api_qt(hier: &InstanceHierarchy<'_>, output_dir: &str) -> std:
 /// The native build is unaffected. `Some(stub)` → native real file +
 /// `#[cfg(wasm32)] #[path = stub]`; `None` → native-only, absent on wasm.
 const WASM_GATED_TOP_MODULES: &[(&str, Option<&str>)] = &[
-    // dlopen loader for the `-d=gen` C/.so function-eval pipeline; wasm evaluates
-    // through the in-process wasm JIT instead.
+    // dlopen loader for `System.loadLibrary`; wasm loads wasm side modules instead.
     ("dynload", Some("dynload_wasm.rs")),
     // libffi dynamic call for `external "C"` compile-time evaluation.
     ("FFI", Some("FFI_wasm.rs")),
@@ -2411,23 +2384,19 @@ fn generate_lib_file(hier: &InstanceHierarchy<'_>, this_dir: &str, default_dir: 
     if std::path::Path::new(&parser_path).exists() {
         writeln!(out, "pub mod parser;").unwrap();
     }
-    // Hand-written helpers for the `-d=gen` dynamic-load pipeline, neither of
-    // which has a MetaModelica source: the dlopen loader (`openmodelica_util`)
-    // and the `Values` marshalling (`openmodelica_script_util`). Declared when
-    // their file is present in this crate's source directory.
-    for (file, module) in [("dynload.rs", "dynload"), ("DynLoadExt.rs", "DynLoadExt")] {
-        if std::path::Path::new(&format!("{this_dir}/{file}")).exists() {
-            emit_top_mod_decl(&mut out, module);
-        }
+    // Hand-written dlopen loader (`openmodelica_util`), which has no
+    // MetaModelica source. Declared when present in this crate.
+    if std::path::Path::new(&format!("{this_dir}/dynload.rs")).exists() {
+        emit_top_mod_decl(&mut out, "dynload");
     }
-    // Hand-written port of the `NBASSC` `external "C"` bodies
-    // (`runtime/ASSCEXT_omc.cpp`); referenced from generated `NBASSC.rs` via
-    // `external_c_calls::external_c_impl_path` (`crate::NBASSCExt::*`). No
-    // MetaModelica source of its own. Declared when present in this crate.
+    // Hand-written `NBASSC` `external "C"` bodies; referenced from generated
+    // `NBASSC.rs` via `external_c_calls::external_c_impl_path`
+    // (`crate::NBASSCExt::*`). No MetaModelica source of its own. Declared when
+    // present in this crate.
     if std::path::Path::new(&format!("{this_dir}/NBASSCExt.rs")).exists() {
         writeln!(out, "pub mod NBASSCExt;").unwrap();
     }
-    // Hand-written `JSON.parse`/`parseFile` (Parsers/JSON.rust.mo).
+    // Hand-written `JSON.parse`/`parseFile` (Parsers/JSON.mo).
     if std::path::Path::new(&format!("{this_dir}/JSONExt.rs")).exists() {
         writeln!(out, "pub mod JSONExt;").unwrap();
     }
@@ -2440,8 +2409,8 @@ fn generate_lib_file(hier: &InstanceHierarchy<'_>, this_dir: &str, default_dir: 
         writeln!(out, "pub mod capi;").unwrap();
     }
     // Hand-written in-memory model-instance reference store + JSON walker
-    // (`openmodelica_util/src/ModelInstanceReference.rs`), the Rust port
-    // of `runtime/ModelInstanceReference_omc.c` (issue #15219). `NFApi` calls
+    // (`openmodelica_util/src/ModelInstanceReference.rs`, issue #15219).
+    // `NFApi` calls
     // its `store`/`release` via `external_c_calls::external_c_impl_path`; OMEdit
     // calls its `ModelInstanceReference_get` + `omc_json_*` C ABI in-process. No
     // MetaModelica source of its own. Declared when present in this crate.
@@ -3486,10 +3455,8 @@ fn emit_package_body<'a>(
             MM::ClassMember::ClassDef(cdm) => {
                 let cn = cdm.class_def.name.as_str();
                 // MetaModelica allows the same class name to appear twice in
-                // a package via `redeclare package X` (e.g. LexerJSON
-                // declares `replaceable package LexTable` once at the top
-                // and redeclares it later with the actual table). The
-                // hierarchy collapses these into a single entry, so we must
+                // a package via `redeclare package X`. The hierarchy
+                // collapses these into a single entry, so we must
                 // only emit the dispatch once — preferring the *last*
                 // occurrence's surrounding comments, mirroring how the
                 // hierarchy resolves the override.
@@ -3544,8 +3511,8 @@ fn emit_package_body<'a>(
 ///
 /// External objects are opaque, nominal types whose lifecycle is governed by a
 /// `constructor` and a `destructor` function declared inside the class body.
-/// The actual implementation lives in C runtime code (the `external "C" ...`
-/// annotations point at functions like `om_file_new`). The codegen cannot
+/// The implementation is hand-written (the `external "C"` declarations name
+/// functions like `om_file_new`). The codegen cannot
 /// know how to bridge those calls in general — so we emit a placeholder Rust
 /// surface that compiles, names the type correctly, and clearly marks where
 /// runtime glue is missing.
@@ -3678,7 +3645,7 @@ fn emit_external_object<'a>(
         .unwrap();
         writeln!(
             out,
-            "{indent}        // matching C runtime function must be ported to Rust or FFI'd."
+            "{indent}        // matching external C function must be implemented in Rust."
         )
         .unwrap();
         let _ = arg_names; // bindings are unused until the runtime is wired up
@@ -3882,9 +3849,9 @@ fn emit_uniontype<'a>(
                 &mm_variants,
             );
             // Interned singletons for fieldless constructors of Arc-wrapped
-            // enums. MMC compiles a fieldless record constructor to a static
-            // immediate shared by every use, so `referenceEq(NOELSE(),
-            // NOELSE())` is *true* in the C runtime. Compiler code relies on
+            // enums. A fieldless record constructor is one value shared by
+            // every use, so `referenceEq(NOELSE(), NOELSE())` is *true*.
+            // Compiler code relies on
             // that for identity-based change detection — e.g.
             // ExpressionSimplify's fixpoint loop checks
             // `referenceEq(expAfterSimplify, exp)`, and
@@ -12348,9 +12315,8 @@ fn emit_exp<'a>(
                 // For +,-,*,/ the i32→Real promotion was already applied to
                 // `l`/`r` by the general block above; don't wrap twice.
                 //
-                // MetaModelica `Integer` is the C runtime's `modelica_integer`
-                // (a `long`): its arithmetic wraps on overflow and OMC relies on
-                // that (DJB2-style hashes like `hashComponentRef`, tick counters,
+                // MetaModelica `Integer` arithmetic wraps on overflow and OMC
+                // relies on that (DJB2-style hashes like `hashComponentRef`, tick counters,
                 // bit twiddling). We model that by disabling overflow checks for
                 // the whole workspace (`overflow-checks = false` on every profile
                 // in the root Cargo.toml) instead of emitting `wrapping_*` here —
@@ -12363,8 +12329,7 @@ fn emit_exp<'a>(
                 BinOpKind::Mul => format!("{l} * {r}"),
                 BinOpKind::Div =>
                 // `/` is always Real division in MetaModelica, and a zero
-                // divisor is a recoverable failure (the C runtime emits
-                // `if (denom == 0) goto fail;` before every Real division).
+                // divisor is a recoverable failure.
                 // Route runtime divisions through the checked helper so the
                 // failure propagates via `?`; `crate::fallibility` marks the
                 // `/` operator fallible to keep the enclosing function's
@@ -13654,7 +13619,15 @@ fn emit_parteval<'a>(
     }
 
     let params_list = closure_params.join(", ");
-    let call_expr = format!("{func_str}({})", call_arg_exprs.join(", "));
+    // A function-typed local is captured by a clone, so that it can still be
+    // used after the closure is built, e.g. in the next iteration of a loop.
+    let callee = if callee_is_local {
+        captures.insert(0, format!("let __pe_f = {func_str}.clone();"));
+        "__pe_f".to_owned()
+    } else {
+        func_str.clone()
+    };
+    let call_expr = format!("{callee}({})", call_arg_exprs.join(", "));
     // The closure escapes into a function-pointer slot whose signature is
     // `... -> Result<T>`. When the inner function is *infallible* (its Rust
     // signature returns `T`), the closure body produces `T` and we have to
@@ -13999,8 +13972,7 @@ fn emit_reduction<'a>(
         }
         "min" | "max" => {
             // An empty `min`/`max` reduction is NOT an error in MetaModelica: it
-            // yields the element type's identity element (the value `v` returned
-            // by `reductionInfo` in FrontEnd/Static.mo). `min` over an empty
+            // yields the element type's identity element. `min` over an empty
             // collection is the type's maximum, `max` its minimum, so that
             // combining the identity with any element leaves the element
             // unchanged. Using `unwrap_or(identity)` keeps the computed min/max
@@ -14264,14 +14236,13 @@ fn emit_reduction<'a>(
         }
         ReductionIterKind::Thread => {
             // MetaModelica's `threaded for` requires all ranges to have the
-            // same length: the bootstrapped compiler advances every range each
-            // step and throws (MMC_THROW) when only some are exhausted — see
-            // e.g. `omc_List_threadMap` in boot/build/List.c. `Iterator::zip`
+            // same length: every range advances each step, and the loop fails
+            // when only some are exhausted. `Iterator::zip`
             // would silently truncate to the shortest range instead, which
             // changes program behavior (e.g. `Types.superType` must *fail* on
             // tuples of different lengths rather than compare a prefix). So:
             // hoist each range to a named iterator, advance them together, and
-            // dispatch on how many are exhausted, exactly like the C version.
+            // dispatch on how many are exhausted.
             //
             // Lists are iterated by reference (the body clones what it needs,
             // same as the rest of the codegen); arrays clone through the
@@ -14879,15 +14850,11 @@ fn emit_builtin_call<'a>(
             }
         },
         // setGlobalRoot(index, value)
-        //   MetaModelicaBuiltin.mo: writes `value` into the process-wide
-        //   global-root table at the integer slot `index`. The MMC C runtime
-        //   (`nobox_setGlobalRoot` in meta_modelica_builtin.c) splits the
-        //   table at index 8: slots 0..8 live in `threadData->localRoots`,
-        //   slots 9..N in `mmc_GC_state->global_roots`. We mirror that
-        //   semantic in `metamodelica::setGlobalRoot` (currently a single
-        //   thread_local Vec — see the long comment there for why we can't
-        //   use a process-wide static while values may contain non-Send
-        //   `Rc<RefCell<…>>`).
+        //   Writes `value` into the process-wide
+        //   global-root table at the integer slot `index`.
+        //   `metamodelica::setGlobalRoot` keeps a single thread_local Vec —
+        //   see the long comment there for why we can't use a process-wide
+        //   static while values may contain non-Send `Rc<RefCell<…>>`.
         //
         // We pin the type parameter `A` of the runtime function with an
         // explicit turbofish whenever the value's type is known. The Rust
@@ -14899,19 +14866,17 @@ fn emit_builtin_call<'a>(
         // a type that the surrounding context doesn't pin.
         //
         // The index argument is emitted as-is. We deliberately do *not*
-        // constant-fold a `constant Integer` cref like `Global.instHashIndex`
+        // constant-fold a `constant Integer` cref like `Global.builtinIndex`
         // to its literal value: the generated Rust module already exposes
-        // these as `pub const` items, and emitting `Global::instHashIndex`
+        // these as `pub const` items, and emitting `Global::builtinIndex`
         // keeps the call site in sync with future edits to Global.mo. (The
         // C bootstrap folds them, but here the const item is right there in
         // the same crate.)
         //
         // TODO(per-index typed slots): the longer-term design is to resolve
         // each *known* index to its own typed `LazyLock`/thread-local (e.g.
-        // `Global.instHashIndex` → a dedicated
-        // `LazyLock<RefCell<InstHashTable::HashTable>>` initialised from
-        // `InstHashTable::emptyInstHashTable()`). That requires a
-        // whole-program pre-pass to gather (idx_const_qname, value_type)
+        // `Global.builtinIndex` → a dedicated typed thread-local). That
+        // requires a whole-program pre-pass to gather (idx_const_qname, value_type)
         // pairs across files and resolve type-variable indirection.
         "setGlobalRoot" if args.len() == 2 => {
             // Fast path: if the index argument resolves to a named `constant Integer`
@@ -14962,10 +14927,8 @@ fn emit_builtin_call<'a>(
             Ok(format!("metamodelica::setGlobalRoot{turbofish}({idx_expr}, {val_expr}){q}"))
         }
         // getGlobalRoot(index) — read the value previously stored at `index`.
-        //   Mirrors `nobox_getGlobalRoot` (see comment on setGlobalRoot for
-        //   the slot-layout details). The runtime fails with an Err if the
-        //   slot was never written — matching the C runtime's
-        //   `MMC_THROW_INTERNAL` behavior — so we propagate with `?`.
+        //   The runtime fails with an Err if the slot was never written, so
+        //   we propagate with `?`.
         //
         // We don't emit a turbofish here: the result type is inferred from
         // the assignment LHS, which is almost always a typed local in
@@ -14979,8 +14942,7 @@ fn emit_builtin_call<'a>(
                 let var_path = global_root_var_path(&grc, ctx);
                 if ctx.nullable_global_roots.contains(&grc.const_name) {
                     // `Option<T>` slot: reading an empty (`None`) slot must fail,
-                    // mirroring the C runtime's throw on an unset root so callers'
-                    // surrounding `try`/`else` recompute. `q_form` lowers the
+                    // so callers' surrounding `try`/`else` recompute. `q_form` lowers the
                     // resulting `Result` per the current `QMode` (`?`, `.unwrap()`,
                     // or `unwrap_break_err!` inside a `try` block).
                     let read = format!(
@@ -15028,9 +14990,8 @@ fn emit_builtin_call<'a>(
             Ok(format!("metamodelica::valueConstructor({ref_expr}){q}"))
         }
         "getInstanceName" if args.is_empty() => {
-            // MetaModelicaBuiltin.mo: returns a String literal with the
-            // fully-qualified name of the enclosing function. The MMC bootstrap
-            // resolves this at compile time, and so do we — emit the captured
+            // Returns a String literal with the fully-qualified name of the
+            // enclosing function, resolved at compile time — emit the captured
             // `current_fn_qname` as a string literal!. This is preferable to a
             // runtime lookup because it avoids any thread-local plumbing and
             // makes the result a true compile-time constant.
@@ -15138,7 +15099,7 @@ fn emit_builtin_call<'a>(
             };
             Ok(format!("({arg1}) {op} ({arg2})"))
         },
-        // `realInt(r)` is defined in MetaModelicaBuiltin.mo as `i := integer(r)`
+        // The MetaModelica builtin `realInt(r)` is `i := integer(r)`
         // (with `__OpenModelica_EarlyInline`), so it shares `integer`'s
         // floor-toward-minus-infinity semantics — the bootstrap C inlines it to
         // `((modelica_integer)floor(_r))`, NOT a truncating `(int)` cast. It is
@@ -15309,7 +15270,7 @@ fn emit_builtin_call<'a>(
         "sign" if args.len() == 1 => {
             // Modelica `sign(v)` is `input Real v; output Integer` — the single
             // Real overload coerces an Integer actual to Real at the call site
-            // (ModelicaBuiltin.mo). The runtime `metamodelica::sign(Real) -> i32`
+            // (NFModelicaBuiltin.mo). The runtime `metamodelica::sign(Real) -> i32`
             // implements the Modelica semantics (`sign(0) == 0`, unlike
             // `f64::signum`). Coerce an i32 actual to Real to match the formal.
             let arg = args.first().map(|a| emit_builtin_call_arg_raw(func, 0, a, is_const, ctx, top_level)).unwrap_or_default();
@@ -16182,12 +16143,7 @@ fn global_root_var_path(grc: &GlobalRootConst, ctx: &GenCtx) -> String {
     // downstream crate's Globals.rs to avoid circular dependencies.
     let crate_override: Option<&str> = match grc.const_name.as_str() {
         // openmodelica_frontend — types from Absyn, SCode, FCore, etc.
-        "instHashIndex"
-        | "builtinIndex"
-        | "builtinGraphIndex"
-        | "operatorOverloadingCache"
-        | "backendCevalInterface"
-        | "adjacencyIfCondCache" => Some("openmodelica_frontend"),
+        "builtinIndex" | "backendCevalInterface" | "adjacencyIfCondCache" => Some("openmodelica_frontend"),
         // openmodelica_frontend_base — inlineHashTable holds a
         // VarTransform.VariableReplacements value; VarTransform/Inline live in
         // the frontend base crate, so the thread_local is declared there.
@@ -16209,24 +16165,18 @@ fn global_root_var_path(grc: &GlobalRootConst, ctx: &GenCtx) -> String {
         // function table populated by the frontend_dump-side interface
         // (see FrontEnd/BackendInterface.mo and its `__OpenModelica_Interface`).
         "backendInterface" => Some("openmodelica_frontend_dump"),
-        // openmodelica_backend — symbolTable/rewriteRulesIndex hold SymbolTable
-        // and RewriteRules types defined here.
-        "symbolTable" | "rewriteRulesIndex" => Some("openmodelica_backend"),
+        // openmodelica_backend — symbolTable holds the SymbolTable type defined
+        // here.
+        "symbolTable" => Some("openmodelica_backend"),
         // openmodelica_codegen_util — optionSimCode and fmi3VariableAliasCache
         // hold SimCode values read by the codegen queries there. The types crate
         // is datatype-only and must not own mutable global state.
         "optionSimCode" | "fmi3VariableAliasCache" | "timeIndependentVars" | "timeAliasVars" | "jacobianOffsets" => {
             Some("openmodelica_codegen_util")
         }
-        // openmodelica_backend_main — the interactive cache holds a tuple
-        // whose third element is `Interactive.GraphicEnvCache`, a uniontype
-        // defined in Script/Interactive.mo (→ openmodelica_backend_main). The
-        // root cannot be declared in openmodelica_backend (which does not, and
-        // must not, depend on backend_main); its only accessor is also in
-        // backend_main, so place the thread_local there.
         // fmuTranslation holds a SimCodeMain.FmuTranslation, a uniontype defined
-        // in SimCode/SimCodeMain.mo, which is in this crate.
-        "interactiveCache" | "fmuTranslation" => Some("openmodelica_backend_main"),
+        // in SimCode/SimCodeMain.mo (→ openmodelica_backend_main).
+        "fmuTranslation" => Some("openmodelica_backend_main"),
         _ => None,
     };
     let pkg_top = grc.pkg.split('.').next().unwrap_or(&grc.pkg);
@@ -22710,14 +22660,14 @@ fn is_static_const_emittable(exp: &TypedExp, ctx: &GenCtx, top_level: &BTreeMap<
         // A `Call` whose function is actually a record/uniontype constructor
         // gets rendered as a struct literal in `emit_exp`. The `typedexp` pass
         // can fail to classify these as `Constructor` when its scope-limited
-        // resolver doesn't find the record (e.g., SOURCEINFO from MetaModelicaBuiltin
+        // resolver doesn't find the record (e.g., the builtin SOURCEINFO
         // referenced from Util.mo) — codegen's `is_constructor` has wider lookups.
         TypedExp::Call {
             func, args, named_args, ..
         } => {
             // `is_constructor` covers records resolvable through the hierarchy;
-            // `is_sourceinfo_ctor` covers the SOURCEINFO builtin whose definition
-            // lives in MetaModelicaBuiltin.mo (not in the user-visible scope).
+            // `is_sourceinfo_ctor` covers the builtin SOURCEINFO, which no
+            // compiler source defines.
             let recognized_ctor = is_constructor(func, ctx, top_level) || is_sourceinfo_ctor(func);
             if !recognized_ctor {
                 return false;
@@ -23008,7 +22958,11 @@ fn try_emit_reference_eq<'a>(
             };
             Some(format!("referenceEq({}, {})", pointee(lhs), pointee(rhs)))
         }
-        Ty::Generic(name, _) if is_cell_ctor(name) => Some(format!("{name}::referenceEq(&({lhs}), &({rhs}))")),
+        // The module that compares a cell field need not import the cell package.
+        Ty::Generic(name, _) if is_cell_ctor(name) => {
+            let path = ctx.dotted_to_rust_path(name);
+            Some(format!("{path}::referenceEq(&({lhs}), &({rhs}))"))
+        }
         Ty::Option(inner) => {
             // The match borrows the operands, so `__refeq_l`/`__refeq_r` are
             // `&T` payload references; recurse with `*__refeq_l` as the value
@@ -23640,8 +23594,8 @@ fn emit_pat_assign<'a>(
             // records, primitives), the bindings remain owned moves.
             //
             // We must also recurse through Tuple types: a let-let pattern
-            // `(STRING{r#str=key}, tokens) := parse_string(..)` has
-            // scrut_ty = (Ref<JSON>, List<Token>), where the outer tuple
+            // `(STRING{r#str=key}, rest) := f(..)` has
+            // scrut_ty = (Ref<JSON>, List<T>), where the outer tuple
             // itself isn't Arc-wrapped but the first element is. Without
             // borrowing the whole tuple, the inner Constructor pattern would
             // still trigger Arc deref_patterns and fail to move non-Copy
@@ -26582,8 +26536,8 @@ fn emit_else_body<'a>(
     }
 }
 
-/// A `__OpenModelica_stackOverflowCheckpoint` `try`. The C runtime longjmps here
-/// when memory or stack runs out; Rust unwinds, so the body runs inside
+/// A `__OpenModelica_stackOverflowCheckpoint` `try`. When memory or stack runs
+/// out, Rust unwinds, so the body runs inside
 /// `heap_limit::catch`. Only that unwind is caught, per `DAE.TRY_STACKOVERFLOW`.
 ///
 /// The closure reports whether the body ran `return;`; the values it would
@@ -27215,8 +27169,8 @@ fn emit_stmt<'a>(
             // inside the body panics. Hoist into a local first so the Ref dies at
             // the `;` before the loop runs.
             if matches!(range_ty, Ty::Array(..)) {
-                // Like arrayGet in the C code: the length is fixed on entry,
-                // but each element is read when its iteration starts.
+                // The length is fixed on entry, but each element is read when
+                // its iteration starts.
                 let n = *fresh;
                 *fresh += 1;
                 writeln!(out, "{indent}let __range{n} = {r};").unwrap();
@@ -27522,8 +27476,8 @@ fn emit_stmt<'a>(
                     // the emitted Rust at this point — assigned by an earlier
                     // statement, or given the implicit type default at its
                     // declaration (`ty_default_init_with_hier`) — is NOT left unset
-                    // by an empty else fall-through: it keeps its pre-try value,
-                    // exactly like the C runtime's variable slot. E.g.
+                    // by an empty else fall-through: it keeps its pre-try value.
+                    // E.g.
                     // SimCodeMain.runTpl does `res := (false,{}); try … res := (true,…);
                     // else end try;` and relies on the pre-try value surviving a
                     // template failure. Only a genuinely uninitialised output (a bare
@@ -29821,9 +29775,8 @@ fn pick_default_variant_for_enum<'a>(
 ///      the picked variant's fields of an enum `E`.
 ///
 ///   4. *Implicit local init* — MetaModelica gives every protected local
-///      and output an implicit type-default initial value, which the
-///      bootstrap C runtime honours by zero-initialising the boxed slot.
-///      In Rust we surface that with `let mut x: T = Default::default();`
+///      and output an implicit type-default initial value. In Rust we
+///      surface that with `let mut x: T = Default::default();`
 ///      (see [`ty_default_init_with_hier`]). For struct/alias types that
 ///      consumer requires `T: Default` to be present, so any function
 ///      that declares such a local without an explicit initialiser
@@ -30954,7 +30907,7 @@ fn fmt_ty(ty: &Ty, ctx: &mut GenCtx) -> String {
             // `ModName::TypeName`. Apply `::TypeName` doubling unless we are currently
             // emitting inside that mod (current_path ends with the simple name).
             // Top-level-file unittypes have a single-component qname (e.g. "List");
-            // nested ones have a dotted qname (e.g. "LexerJSON.Token").
+            // nested ones have a dotted qname (e.g. "NFPrefixes.Variability").
             let first = name.split('.').next().unwrap_or(name);
             let last = name.rsplit('.').next().unwrap_or(name);
             let shortened = ctx.shorten(name);

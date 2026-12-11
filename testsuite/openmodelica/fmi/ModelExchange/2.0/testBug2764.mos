@@ -85,13 +85,13 @@ readFile("modelDescription.tmp.xml");
 //       <File name=\"gc/omc_gc.c\" />
 //       <File name=\"gc/omc_rc.c\" />
 //       <File name=\"math-support/pivot.c\" />
-//       <File name=\"meta/meta_modelica_catch.c\" />
 //       <File name=\"simulation/arrayIndex.c\" />
 //       <File name=\"simulation/eval_dep.c\" />
 //       <File name=\"simulation/jacobian_util.c\" />
 //       <File name=\"simulation/omc_simulation_util.c\" />
 //       <File name=\"simulation/options.c\" />
 //       <File name=\"simulation/simulation_info_json.c\" />
+//       <File name=\"simulation/simulation_input.c\" />
 //       <File name=\"simulation/simulation_omc_assert.c\" />
 //       <File name=\"simulation/solver/delay.c\" />
 //       <File name=\"simulation/solver/discrete_changes.c\" />
@@ -121,6 +121,7 @@ readFile("modelDescription.tmp.xml");
 //       <File name=\"util/omc_fmu_init.c\" />
 //       <File name=\"util/omc_fmu_paramdeps.c\" />
 //       <File name=\"util/omc_init.c\" />
+//       <File name=\"util/omc_init_bin.c\" />
 //       <File name=\"util/omc_mmap.c\" />
 //       <File name=\"util/omc_msvc.c\" />
 //       <File name=\"util/omc_numbers.c\" />

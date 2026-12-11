@@ -45,7 +45,6 @@
 #include "Debugger/StackFrames/StackFramesWidget.h"
 #include "Debugger/Locals/LocalsWidget.h"
 #include "Debugger/GDB/CommandFactory.h"
-#include "Debugger/Locals/ModelicaValue.h"
 #include "Simulation/SimulationOutputWidget.h"
 #include "Simulation/SimulationDialog.h"
 
@@ -78,11 +77,11 @@ GDBLoggerWidget::GDBLoggerWidget(QWidget *pParent)
   mpCommandTextBox = new QLineEdit;
   mpCommandTextBox->setEnabled(false);
   mpCommandTextBox->setFont(QFont(Helper::monospacedFontInfo.family()));
-  connect(mpCommandTextBox, SIGNAL(returnPressed()), SLOT(postCommand()));
+  connect(mpCommandTextBox, &QLineEdit::returnPressed, this, &GDBLoggerWidget::postCommand);
   /* send command button */
   mpSendCommandButton = new QPushButton(Helper::send);
   mpSendCommandButton->setEnabled(false);
-  connect(mpSendCommandButton, SIGNAL(clicked()), SLOT(postCommand()));
+  connect(mpSendCommandButton, &QPushButton::clicked, this, &GDBLoggerWidget::postCommand);
   /* Log Windows Splitter */
   QSplitter *pLogWindowsSplitter = new QSplitter;
   pLogWindowsSplitter->setChildrenCollapsible(false);
@@ -100,8 +99,8 @@ GDBLoggerWidget::GDBLoggerWidget(QWidget *pParent)
   pGridLayout->addWidget(mpCommandTextBox, 1, 0);
   pGridLayout->addWidget(mpSendCommandButton, 1, 1);
   setLayout(pGridLayout);
-  connect(GDBAdapter::instance(), SIGNAL(GDBProcessStarted()), SLOT(handleGDBProcessStarted()));
-  connect(GDBAdapter::instance(), SIGNAL(GDBProcessFinished()), SLOT(handleGDBProcessFinished()));
+  connect(GDBAdapter::instance(), &GDBAdapter::GDBProcessStarted, this, &GDBLoggerWidget::handleGDBProcessStarted);
+  connect(GDBAdapter::instance(), &GDBAdapter::GDBProcessFinished, this, &GDBLoggerWidget::handleGDBProcessFinished);
 }
 
 /*!
@@ -200,7 +199,7 @@ TargetOutputWidget::TargetOutputWidget(QWidget *pParent)
   : OutputPlainTextEdit(pParent)
 {
   setFont(QFont(Helper::monospacedFontInfo.family()));
-  connect(GDBAdapter::instance(), SIGNAL(GDBProcessStarted()), SLOT(handleGDBProcessStarted()));
+  connect(GDBAdapter::instance(), &GDBAdapter::GDBProcessStarted, this, &TargetOutputWidget::handleGDBProcessStarted);
 }
 
 /*!
@@ -298,9 +297,8 @@ GDBAdapter::GDBAdapter(QWidget *pParent)
   mIsInferiorTerminated = false;
   mIsInferiorRunning = false;
   mToken = 0;
-  mCatchOMCBreakpointId = "1";
   mGDBCommandTimer.setSingleShot(true);
-  connect(&mGDBCommandTimer, SIGNAL(timeout()), SLOT(GDBcommandTimeout()));
+  connect(&mGDBCommandTimer, &QTimer::timeout, this, &GDBAdapter::GDBcommandTimeout);
 }
 
 /*!
@@ -337,16 +335,16 @@ void GDBAdapter::launch(QString program, QString workingDirectory, QStringList a
   mpGDBProcess->setProcessEnvironment(processEnvironment);
 #endif
   mpGDBProcess->setWorkingDirectory(workingDirectory);
-  connect(mpGDBProcess, SIGNAL(started()), SLOT(handleGDBProcessStarted()));
-  connect(mpGDBProcess, SIGNAL(readyReadStandardOutput()), SLOT(readGDBStandardOutput()));
-  connect(mpGDBProcess, SIGNAL(readyReadStandardError()), SLOT(readGDBErrorOutput()));
-  connect(mpGDBProcess, SIGNAL(errorOccurred(QProcess::ProcessError)), SLOT(handleGDBProcessError(QProcess::ProcessError)));
-  connect(mpGDBProcess, SIGNAL(finished(int)), SLOT(handleGDBProcessFinished(int)));
-  connect(mpGDBProcess, SIGNAL(finished(int)), mpGDBProcess, SLOT(deleteLater()));
+  connect(mpGDBProcess, &QProcess::started, this, &GDBAdapter::handleGDBProcessStarted);
+  connect(mpGDBProcess, &QProcess::readyReadStandardOutput, this, &GDBAdapter::readGDBStandardOutput);
+  connect(mpGDBProcess, &QProcess::readyReadStandardError, this, &GDBAdapter::readGDBErrorOutput);
+  connect(mpGDBProcess, &QProcess::errorOccurred, this, &GDBAdapter::handleGDBProcessError);
+  connect(mpGDBProcess, QOverload<int, QProcess::ExitStatus>::of(&QProcess::finished), this, &GDBAdapter::handleGDBProcessFinished);
+  connect(mpGDBProcess, QOverload<int, QProcess::ExitStatus>::of(&QProcess::finished), mpGDBProcess, &QProcess::deleteLater);
   mSimulationOptions = simulationOptions;
   if (mSimulationOptions.isValid()) {
-    connect(mpGDBProcess, SIGNAL(started()), SLOT(handleGDBProcessStartedForSimulation()));
-    connect(mpGDBProcess, SIGNAL(finished(int)), SLOT(handleGDBProcessFinishedForSimulation(int)));
+    connect(mpGDBProcess, &QProcess::started, this, &GDBAdapter::handleGDBProcessStartedForSimulation);
+    connect(mpGDBProcess, QOverload<int, QProcess::ExitStatus>::of(&QProcess::finished), this, &GDBAdapter::handleGDBProcessFinishedForSimulation);
   }
   /* launch gdb with the default arguments
    * -q  quiet mode. Don't print welcome messages
@@ -377,12 +375,12 @@ void GDBAdapter::launch(QString processId, QString GDBPath)
   /* Set the environment for GDB process */
   mpGDBProcess->setProcessEnvironment(StringHandler::simulationProcessEnvironment());
 #endif
-  connect(mpGDBProcess, SIGNAL(started()), SLOT(handleGDBProcessStartedForAttach()));
-  connect(mpGDBProcess, SIGNAL(readyReadStandardOutput()), SLOT(readGDBStandardOutput()));
-  connect(mpGDBProcess, SIGNAL(readyReadStandardError()), SLOT(readGDBErrorOutput()));
-  connect(mpGDBProcess, SIGNAL(error(QProcess::ProcessError)), SLOT(handleGDBProcessError(QProcess::ProcessError)));
-  connect(mpGDBProcess, SIGNAL(finished(int)), SLOT(handleGDBProcessFinished(int)));
-  connect(mpGDBProcess, SIGNAL(finished(int)), mpGDBProcess, SLOT(deleteLater()));
+  connect(mpGDBProcess, &QProcess::started, this, &GDBAdapter::handleGDBProcessStartedForAttach);
+  connect(mpGDBProcess, &QProcess::readyReadStandardOutput, this, &GDBAdapter::readGDBStandardOutput);
+  connect(mpGDBProcess, &QProcess::readyReadStandardError, this, &GDBAdapter::readGDBErrorOutput);
+  connect(mpGDBProcess, &QProcess::errorOccurred, this, &GDBAdapter::handleGDBProcessError);
+  connect(mpGDBProcess, QOverload<int, QProcess::ExitStatus>::of(&QProcess::finished), this, &GDBAdapter::handleGDBProcessFinished);
+  connect(mpGDBProcess, QOverload<int, QProcess::ExitStatus>::of(&QProcess::finished), mpGDBProcess, &QProcess::deleteLater);
   /*
     launch gdb with the default arguments
     -q  quiet mode. Don't print welcome messages
@@ -464,8 +462,8 @@ void GDBAdapter::postCommand(QByteArray command, GDBCommandFlags flags, QObject 
     if (cmd.mFlags & GDBAdapter::BlockUntilResponse) {
       QEventLoop eventLoop;
       QTimer timer;
-      connect(&timer, SIGNAL(timeout()), &eventLoop, SLOT(quit()));
-      connect(this, SIGNAL(commandCompleted()), &eventLoop, SLOT(quit()));
+      connect(&timer, &QTimer::timeout, &eventLoop, &QEventLoop::quit);
+      connect(this, &GDBAdapter::commandCompleted, &eventLoop, &QEventLoop::quit);
       /* Just in case command response doesn't arrive for some reason we don't want to stay in blocked state.
        * So we start a timer which will quit the event loop after 5 secs.
        */
@@ -491,42 +489,6 @@ int GDBAdapter::commandTimeoutTime() const
 {
   int timeout = OptionsDialog::instance()->getDebuggerPage()->getGDBCommandTimeoutSpinBox()->value();
   return 1000 * qMax(40, timeout);
-}
-
-/*!
- * \brief GDBAdapter::insertCatchOMCBreakpoint
- * Inserts a breakpoint at Catch.omc:1 to handle MMC_THROW()
- */
-void GDBAdapter::insertCatchOMCBreakpoint()
-{
-  postCommand(CommandFactory::breakInsert("Catch.omc", 1, true), GDBAdapter::SilentCommand);
-}
-
-/*!
- * \brief GDBAdapter::enableCatchOMCBreakpoint
- * Enables the breakpoint at Catch.omc:1 to handle MMC_THROW()
- */
-void GDBAdapter::enableCatchOMCBreakpoint()
-{
-  postCommand(CommandFactory::breakEnable(QStringList() << mCatchOMCBreakpointId), GDBAdapter::SilentCommand);
-}
-
-/*!
- * \brief GDBAdapter::disableCatchOMCBreakpoint
- * Disables the breakpoint at Catch.omc:1 to handle MMC_THROW()
- */
-void GDBAdapter::disableCatchOMCBreakpoint()
-{
-  postCommand(CommandFactory::breakDisable(QStringList() << mCatchOMCBreakpointId), GDBAdapter::SilentCommand);
-}
-
-/*!
- * \brief GDBAdapter::deleteCatchOMCBreakpoint
- * Deletes the breakpoint at Catch.omc:1
- */
-void GDBAdapter::deleteCatchOMCBreakpoint()
-{
-  postCommand(CommandFactory::breakDelete(QStringList() << mCatchOMCBreakpointId), GDBAdapter::SilentCommand);
 }
 
 /*!
@@ -587,39 +549,6 @@ void GDBAdapter::stackListVariablesCB(GDBMIResultRecord *pGDBMIResultRecord)
 }
 
 /*!
- * Callback function for handling the "-data-evaluate-expression (char*)getTypeOfAny(expr)" command.
- * \param pGDBMIResultRecord - the variable type result record.
- * \param pGDBMIResultRecord
- */
-/*
-  935^done,value="0x72e1938 \"String\""
-  59^done,value="0x5c012e0 \"record<GlobalScript.SymbolTable.SYMBOLTABLE>\""
-  Sometimes the values are optimized out if -O2 is used then we get this,
-  14^error,msg="value has been optimized out"
-  */
-void GDBAdapter::getTypeOfAnyCB(GDBMIResultRecord *pGDBMIResultRecord)
-{
-  GDBMIResult *pGDBMIResult = 0;
-  QString metaTypeValue = "";
-  if (pGDBMIResultRecord->cls.compare("done") == 0) { // if the value is not optimized out then read the value.
-    pGDBMIResult = getGDBMIResult("value", pGDBMIResultRecord->miResultsList);
-    if (pGDBMIResult && pGDBMIResult->miValue->type == GDBMIValue::ConstantValue) {
-      QString value = getGDBMIConstantValue(pGDBMIResult);
-      int beginIndex = value.indexOf("\"") + 1;
-      int endIndex = value.lastIndexOf("\"");
-      metaTypeValue = value.mid(beginIndex, endIndex - beginIndex);
-    }
-  } else if (pGDBMIResultRecord->cls.compare("error") == 0) { // if the value is optimized out then read the error message.
-    pGDBMIResult = getGDBMIResult("msg", pGDBMIResultRecord->miResultsList);
-    metaTypeValue = getGDBMIConstantValue(pGDBMIResult);
-  }
-  GDBMICommand cmd = mGDBMICommandsHash.value(pGDBMIResultRecord->token);
-  if (LocalsTreeItem *pLocalsTreeItem = qobject_cast<LocalsTreeItem*>(cmd.mpCallbackObject)) {
-    pLocalsTreeItem->setModelicaMetaType(metaTypeValue);
-  }
-}
-
-/*!
  * \brief GDBAdapter::dataEvaluateExpressionCB
  * Callback function for handling the "-data-evaluate-expression expr" command.
  * \param pGDBMIResultRecord - the variable value result record.
@@ -644,14 +573,14 @@ void GDBAdapter::dataEvaluateExpressionCB(GDBMIResultRecord *pGDBMIResultRecord)
 }
 
 /*!
- * \brief GDBAdapter::anyStringCB
- * Callback function for handling the "-data-evaluate-expression (char*)anyString(expr)" command.
+ * \brief GDBAdapter::stringDataCB
+ * Callback function for handling the "-data-evaluate-expression (char*)expr->data" command.
  * \param pGDBMIResultRecord - the variable value result record.
  */
 /*
   1302^done,value="0x456c158 \"C:/OpenModelica/trunk/build/\""
   */
-void GDBAdapter::anyStringCB(GDBMIResultRecord *pGDBMIResultRecord)
+void GDBAdapter::stringDataCB(GDBMIResultRecord *pGDBMIResultRecord)
 {
   if (pGDBMIResultRecord->cls.compare("done") == 0) {
     GDBMIResult *pGDBMIResult = getGDBMIResult("value", pGDBMIResultRecord->miResultsList);
@@ -663,97 +592,6 @@ void GDBAdapter::anyStringCB(GDBMIResultRecord *pGDBMIResultRecord)
       GDBMICommand cmd = mGDBMICommandsHash.value(pGDBMIResultRecord->token);
       if (LocalsTreeItem *pLocalsTreeItem = qobject_cast<LocalsTreeItem*>(cmd.mpCallbackObject)) {
         pLocalsTreeItem->setValue(value.mid(beginIndex, endIndex - beginIndex));
-      }
-    }
-  }
-}
-
-/*!
- * \brief GDBAdapter::arrayLengthCB
- * Callback function for handling the "-data-evaluate-expression (int)arrayLength(expr)" command.
- * \param pGDBMIResultRecord - the variable value result record.
- */
-/*
-  252^done,value="3"
-  */
-void GDBAdapter::arrayLengthCB(GDBMIResultRecord *pGDBMIResultRecord)
-{
-  if (pGDBMIResultRecord->cls.compare("done") == 0) {
-    GDBMIResult *pGDBMIResult = getGDBMIResult("value", pGDBMIResultRecord->miResultsList);
-    if (pGDBMIResult->miValue->type == GDBMIValue::ConstantValue) {
-      QString value = QString(pGDBMIResult->miValue->value.c_str());
-      value = StringHandler::removeFirstLastQuotes(value);
-      GDBMICommand cmd = mGDBMICommandsHash.value(pGDBMIResultRecord->token);
-      if (ModelicaValue *pModelicaValue = qobject_cast<ModelicaValue*>(cmd.mpCallbackObject)) {
-        pModelicaValue->setChildrenSize(value);
-        pModelicaValue->getLocalsTreeItem()->getLocalsTreeModel()->updateLocalsTreeItem(pModelicaValue->getLocalsTreeItem());
-      }
-    }
-  }
-}
-
-/*!
- * \brief GDBAdapter::getMetaTypeElementCB
- * Callback function for handling the "-data-evaluate-expression "(char*)getMetaTypeElementCB(expr, index)"" command.
- * \param pGDBMIResultRecord - the meta type element array as result record.
- */
-/*
-  20^done,value="0x59f7008 \"^omc_element{3411547,name,String,BouncingBall}\""
-  21^done,value="0x59f7008 \"^omc_element{21175143,subscripts,list<Any>,{NIL}}\""
-  */
-void GDBAdapter::getMetaTypeElementCB(GDBMIResultRecord *pGDBMIResultRecord)
-{
-  if (pGDBMIResultRecord->cls.compare("done") == 0) {
-    GDBMIResult *pGDBMIResult = getGDBMIResult("value", pGDBMIResultRecord->miResultsList);
-    if (pGDBMIResult->miValue->type == GDBMIValue::ConstantValue) {
-      QString value = QString(pGDBMIResult->miValue->value.c_str());
-      value = StringHandler::removeFirstLastQuotes(value);
-      GDBMICommand cmd = mGDBMICommandsHash.value(pGDBMIResultRecord->token);
-      int beginIndex = value.indexOf("\"") + 1;
-      int endIndex = value.lastIndexOf("\"") - 1;
-      QString trimmedValue = value.mid(beginIndex, endIndex - beginIndex);
-      trimmedValue = trimmedValue.remove("\\");
-      QString name, displayName, type;
-      GDBMIResponse *pGDBMIResponse = parseGDBOutput(trimmedValue.toUtf8().constData());
-      if (pGDBMIResponse) {
-        if (pGDBMIResponse->type == GDBMIResponse::ResultRecordResponse) {
-          GDBMIResult* pGDBMIResult = getGDBMIResult("omc_element", pGDBMIResponse->miResultRecord->miResultsList);
-          if (pGDBMIResult->miValue->type == GDBMIValue::TupleValue) {
-            GDBMIResultList resultsList = pGDBMIResult->miValue->miTuple->miResultsList;
-            name = getGDBMIConstantValue(getGDBMIResult("name", resultsList));
-            displayName = getGDBMIConstantValue(getGDBMIResult("displayName", resultsList));
-            type = getGDBMIConstantValue(getGDBMIResult("type", resultsList));
-          }
-        }
-        delete pGDBMIResponse;
-      }
-      if (LocalsTreeItem *pLocalsTreeItem = qobject_cast<LocalsTreeItem*>(cmd.mpCallbackObject)) {
-        QVector<QVariant> localItemData;
-        localItemData << name << displayName << type << ""; /* always return 4 items */
-        MainWindow::instance()->getLocalsWidget()->getLocalsTreeModel()->insertLocalItemData(localItemData, pLocalsTreeItem);
-      }
-    }
-  }
-}
-
-/*!
- * \brief GDBAdapter::isOptionNoneCB
- * Callback function for handling the "-data-evaluate-expression (int)isOptionNone(expr)" command.
- * \param pGDBMIResultRecord - the option none value result record.
- */
-/*
-  252^done,value="1"
-  */
-void GDBAdapter::isOptionNoneCB(GDBMIResultRecord *pGDBMIResultRecord)
-{
-  if (pGDBMIResultRecord->cls.compare("done") == 0) {
-    GDBMIResult *pGDBMIResult = getGDBMIResult("value", pGDBMIResultRecord->miResultsList);
-    if (pGDBMIResult->miValue->type == GDBMIValue::ConstantValue) {
-      QString value = QString(pGDBMIResult->miValue->value.c_str());
-      value = StringHandler::removeFirstLastQuotes(value);
-      GDBMICommand cmd = mGDBMICommandsHash.value(pGDBMIResultRecord->token);
-      if (ModelicaValue *pModelicaValue = qobject_cast<ModelicaValue*>(cmd.mpCallbackObject)) {
-        pModelicaValue->setChildrenSize(value);
       }
     }
   }
@@ -924,7 +762,6 @@ void GDBAdapter::handleGDBProcessStartedHelper()
    */
   postCommand(CommandFactory::GDBSet(QString("args %1").arg(mInferiorArguments.join(" "))), GDBAdapter::NonCriticalResponse);
   /* Insert breakpoints */
-  insertCatchOMCBreakpoint();
   insertBreakpoints();
 }
 
@@ -1169,9 +1006,7 @@ void GDBAdapter::handleGDBMILogStream(GDBMIStreamRecord *pGDBMIStreamRecord)
 {
   QString logData = StringHandler::unparse(pGDBMIStreamRecord->value.c_str());
   mPendingLogStreamOutput += logData.toUtf8();
-  /*! \note Skip the log messages we get as a result of pending breakpoint.
-   * e.g., No source file named Catch.omc.
-   */
+  /*! \note Skip the log messages we get as a result of pending breakpoint. */
   if (logData.startsWith("No source file named")) {
     return;
   }
@@ -1193,7 +1028,6 @@ bool GDBAdapter::skipSteppedInFrames(GDBMIResultRecord *pGDBMIResultRecord)
     QString file = getGDBMIConstantValue(getGDBMIResult("file", resultsList));
     QFileInfo fileInfo(file);
     if (!Utilities::isModelicaFile(fileInfo.suffix())) {
-      enableCatchOMCBreakpoint();
       if (getExecuteCommand() == GDBAdapter::ExecNext) {
         postCommand(CommandFactory::execNext(), GDBAdapter::SilentCommand);
       } else if (getExecuteCommand() == GDBAdapter::ExecStep) {
@@ -1246,24 +1080,10 @@ void GDBAdapter::handleStoppedEvent(std::string reason, GDBMIResultRecord *pGDBM
  */
 void GDBAdapter::handleBreakpointHit(GDBMIResultRecord *pGDBMIResultRecord)
 {
-  GDBMIResult *pGDBMIResult = getGDBMIResult("frame", pGDBMIResultRecord->miResultsList);
-  if (pGDBMIResult && pGDBMIResult->miValue->type == GDBMIValue::TupleValue) {
-    GDBMIResultList resultsList = pGDBMIResult->miValue->miTuple->miResultsList;
-    QString file = getGDBMIConstantValue(getGDBMIResult("file", resultsList));
-    if (file.compare("Catch.omc") == 0) {
-      disableCatchOMCBreakpoint();
-      /* since we reached inside the Catch.omc::mmc_catch_dummy_fn() function we should move out from there
-       * send -exec-finish command to return back to actual function.
-       */
-      postCommand(CommandFactory::execFinish());
-      return;
-    }
-  }
   /* Display stopped message */
   QString breakPoint = getGDBMIConstantValue(getGDBMIResult("bkptno", pGDBMIResultRecord->miResultsList));
-  int breakPointNumber = breakPoint.toInt() - 1; /* since we add an internal breakpoint at Catch.omc:1 */
   QString threadId = getGDBMIConstantValue(getGDBMIResult("thread-id", pGDBMIResultRecord->miResultsList));
-  MainWindow::instance()->getStackFramesWidget()->setStatusMessage(QString("Stopped at breakpoint %1 in thread %2").arg(breakPointNumber).arg(threadId));
+  MainWindow::instance()->getStackFramesWidget()->setStatusMessage(QString("Stopped at breakpoint %1 in thread %2").arg(breakPoint).arg(threadId));
   /* Get the list of threads. */
   postCommand(CommandFactory::threadInfo(), &GDBAdapter::threadInfoCB);
   /* Get the list of stack frames. */
@@ -1278,7 +1098,6 @@ void GDBAdapter::handleBreakpointHit(GDBMIResultRecord *pGDBMIResultRecord)
  */
 void GDBAdapter::handleSteppingRange(GDBMIResultRecord *pGDBMIResultRecord)
 {
-  disableCatchOMCBreakpoint();
   if (skipSteppedInFrames(pGDBMIResultRecord)) {
     /* Display end stepping range message */
     QString threadId = getGDBMIConstantValue(getGDBMIResult("thread-id", pGDBMIResultRecord->miResultsList));

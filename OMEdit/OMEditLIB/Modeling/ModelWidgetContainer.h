@@ -51,7 +51,7 @@
 #include "Editors/CRMLEditor.h"
 #include "Editors/MOSEditor.h"
 #include "Editors/TextEditor.h"
-#include "Editors/MetaModelicaEditor.h"
+#include "Editors/ModelicaFileEditor.h"
 #include "LibraryTreeWidget.h"
 
 #include <QOpenGLContext>
@@ -119,6 +119,8 @@ private:
   bool mIsCreatingBitmapShape;
   bool mIsPanning;
   QPoint mLastMouseEventPos;
+  QPoint mLastMouseScenePosition;
+  bool mHasLastMouseScenePosition;
   Element *mpClickedComponent;
   Element *mpClickedState;
   bool mIsMovingComponentsAndShapes;
@@ -169,11 +171,13 @@ private:
   QAction *mpCancelConnectionAction;
   QAction *mpSetInitialStateAction;
   QAction *mpCancelTransitionAction;
+  QAction *mpCreateModelFromSelectionAction;
   // scene->items().contains(...) involves sorting on each items() call, avoid it
   QSet<QGraphicsItem*> mAllItems;
 public:
   GraphicsView(StringHandler::ViewType viewType, ModelWidget *pModelWidget);
   ~GraphicsView();
+  void updatePositionLabel();
   ModelInstance::CoordinateSystem mCoordinateSystem;
   ModelInstance::CoordinateSystem mMergedCoordinateSystem;
   bool mSkipBackground; /* Do not draw the background rectangle */
@@ -190,6 +194,7 @@ public:
   void drawCoordinateSystem(bool openingModel);
   void drawShapes(ModelInstance::Model *pModelInstance, bool inhertied, bool openingModel);
   void drawElements(ModelInstance::Model *pModelInstance, bool inherited, const ModelInfo &modelInfo);
+  bool showOnlyPublicInterface() const;
   void drawConnections(ModelInstance::Model *pModelInstance, bool inherited, const ModelInfo &modelInfo);
   void drawTransitions(ModelInstance::Model *pModelInstance, bool inherited, const ModelInfo &modelInfo);
   void drawInitialStates(ModelInstance::Model *pModelInstance, bool inherited, const ModelInfo &modelInfo);
@@ -253,7 +258,7 @@ public:
   void addElementToOutOfSceneList(Element *pElement) {mOutOfSceneElementsList.append(pElement);}
   void addInheritedElementToList(Element *pElement) {mInheritedElementsList.append(pElement);}
   void addElementToClass(Element *pElement);
-  static void addUsesAnnotation(const QString &insertedClassName, const QString &containingClassName, bool updateParentText);
+  static void addUsesAnnotation(const QString &insertedClassName, const QString &containingClassName, bool updateParentText, const QString &version = QString());
   void addElementItem(Element *pElement);
   void removeElementItem(Element *pElement);
   void deleteElement(Element *pElement);
@@ -284,6 +289,7 @@ public:
   void removeConnectionDetails(LineAnnotation *pConnectionLineAnnotation);
   void deleteInheritedConnectionFromList(LineAnnotation *pConnectionLineAnnotation) {mInheritedConnectionsList.removeOne(pConnectionLineAnnotation);}
   int numberOfElementConnections(Element *pElement, LineAnnotation *pExcludeConnectionLineAnnotation = 0);
+  static int numberOfElementConnectionsInConnection(Element *pElement, LineAnnotation *pConnectionLineAnnotation);
   QString getConnectorName(Element *pConnector);
   QList<LineAnnotation*> getTransitionsList() {return mTransitionsList;}
   static ModelInstance::Transition* createModelInstanceTransition(ModelInstance::Model *pModelInstance, LineAnnotation *pTransitionLineAnnotation);
@@ -366,8 +372,12 @@ public:
   void addErrorTextShape();
   void removeErrorTextShape();
   void getCoordinateSystemAndGraphics(QStringList &coOrdinateSystemList, QStringList &graphicsList);
+  bool createModelFromSelection(const QString &name, const QString &description, const QString &parentClass, const QString &componentName,
+                                bool replaceSelection);
 private:
   void createActions();
+  void scaleUnderMouse(qreal factor);
+  QList<Element*> getElementsToMoveToNewModel() const;
   bool isClassDroppedOnItself(LibraryTreeItem *pLibraryTreeItem);
   bool isAnyItemSelectedAndEditable(int key);
   void duplicateItems(const QString &action);
@@ -376,7 +386,7 @@ private:
   Element* elementAtPosition(QPoint position);
   Element* connectorElementAtPosition(QPoint position);
   Element* stateElementAtPosition(QPoint position);
-  static bool updateElementConnectorSizingParameter(GraphicsView *pGraphicsView, QString className, Element *pElement);
+  static bool updateElementConnectorSizingParameter(GraphicsView *pGraphicsView, QString className, Element *pElement, LineAnnotation *pConnectionLineAnnotation = nullptr);
   Element* getConnectorElement(ModelInstance::Connector *pConnector);
   bool handleDoubleClickOnComponent(QMouseEvent *event);
   void uncheckAllShapeDrawingActions();
@@ -456,6 +466,7 @@ public slots:
   void cancelConnection();
   void setInitialState();
   void cancelTransition();
+  void createModelFromSelection();
 protected:
   virtual void dragMoveEvent(QDragMoveEvent *event) override;
   virtual void dropEvent(QDropEvent *event) override;
@@ -470,7 +481,6 @@ protected:
   virtual void contextMenuEvent(QContextMenuEvent *event) override;
   virtual void resizeEvent(QResizeEvent *event) override;
   virtual void wheelEvent(QWheelEvent *event) override;
-  virtual void leaveEvent(QEvent *event) override;
 };
 
 class WelcomePageWidget : public QWidget
@@ -674,6 +684,7 @@ public slots:
   void showDocumentationView();
   void handleCanUndoChanged(bool canUndo);
   void handleCanRedoChanged(bool canRedo);
+  void updatePositionLabel();
   void updateModelIfDependsOn(const QString &modelName, bool unload);
 protected:
   virtual void closeEvent(QCloseEvent *event) override;
@@ -688,6 +699,7 @@ public:
   ModelWidgetContainer(QWidget *pParent = 0);
   void addModelWidget(ModelWidget *pModelWidget, bool checkPreferedView = true);
   ModelWidget* getCurrentModelWidget();
+  void updatePositionLabel(ModelWidget *pModelWidget);
   ModelWidget* getModelWidget(const QString &className);
   QMdiSubWindow* getCurrentMdiSubWindow();
   QMdiSubWindow* getMdiSubWindow(ModelWidget *pModelWidget);

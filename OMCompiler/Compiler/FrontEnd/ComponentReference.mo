@@ -70,26 +70,11 @@ protected import Util;
 // do not make this public. instead use the function below.
 protected constant DAE.ComponentRef dummyCref = DAE.CREF_IDENT("dummy", DAE.T_UNKNOWN_DEFAULT, {});
 
-public function createEmptyCrefMemory
-"@author: adrpo
-  creates an array, with one element for each record in ComponentRef!"
-  output array<list<DAE.ComponentRef>> crefMemory;
-algorithm
-  crefMemory := arrayCreate(3, {});
-end createEmptyCrefMemory;
+public
 
 /***************************************************/
 /* generate a ComponentRef */
 /***************************************************/
-
-public function makeDummyCref
-"@author: adrpo
-  This function creates a dummy component reference"
-  output DAE.ComponentRef outCrefIdent;
-  annotation(__OpenModelica_EarlyInline = true);
-algorithm
-  outCrefIdent := dummyCref;
-end makeDummyCref;
 
 public function makeUntypedCrefIdent
   input DAE.Ident ident;
@@ -311,16 +296,6 @@ algorithm
   outString := stringDelimitList(toStringList(inComponentRef), if Flags.getConfigBool(Flags.MODELICA_OUTPUT) then "__" else ".");
 end crefStr;
 
-public function crefListStr
-"This function simply converts a list of ComponentReferences to a String."
-  input list<DAE.ComponentRef> crList;
-  output String outString = "";
-algorithm
-  for cr in crList loop
-    outString := outString + crefStr(cr) + "\n";
-  end for;
-end crefListStr;
-
 public function crefModelicaStr
 "Same as crefStr, but uses _ instead of . "
   input DAE.ComponentRef inComponentRef;
@@ -328,44 +303,6 @@ public function crefModelicaStr
 algorithm
   outString := stringDelimitList(toStringList(inComponentRef), "_");
 end crefModelicaStr;
-
-public function printComponentRefOptStr
-"@autor: adrpo
-  Print a cref or none"
-  input Option<DAE.ComponentRef> inComponentRefOpt;
-  output String outString;
-algorithm
-   outString := match inComponentRefOpt
-     local
-       String str;
-       DAE.ComponentRef cref;
-
-     // none
-     case NONE() then "NONE()";
-
-     // some
-     case SOME(cref)
-       algorithm
-         str := ComponentReferenceBasics.printComponentRefStr(cref);
-         str := "SOME(" + str + ")";
-       then
-         str;
-   end match;
-end printComponentRefOptStr;
-
-public function printComponentRefStrFixDollarDer
-  "Like printComponentRefStr but also fixes the special dollar-sign variables"
-  input DAE.ComponentRef inComponentRef;
-  output String outString;
-algorithm
-  outString := match inComponentRef
-    local
-      DAE.ComponentRef cr;
-    case DAE.CREF_QUAL(ident = DAE.derivativeNamePrefix, subscriptLst = {}, componentRef = cr)
-      then "der(" + ComponentReferenceBasics.printComponentRefStr(cr) + ")";
-    else ComponentReferenceBasics.printComponentRefStr(inComponentRef);
-  end match;
-end printComponentRefStrFixDollarDer;
 
 public function debugPrintComponentRefTypeStr "Function: debugPrintComponentRefTypeStr
 This function is equal to debugPrintComponentRefTypeStr with the extra feature that it
@@ -682,31 +619,6 @@ algorithm
   end matchcontinue;
 end crefIsScalarWithVariableSubs;
 
-public function containWholeDim " A function to check if a cref contains a [:] wholedim element in the subscriptlist.
-"
-  input DAE.ComponentRef inRef;
-  output Boolean wholedim;
-
-algorithm
-  wholedim := match inRef
-    local
-      DAE.ComponentRef cr;
-      list<DAE.Subscript> ssl;
-      DAE.Type ty;
-    case DAE.CREF_IDENT(_,ty,ssl)
-      algorithm
-        wholedim := containWholeDim2(ssl,ty);
-      then
-        wholedim;
-    case DAE.CREF_QUAL(_,_,_,cr)
-      algorithm
-        wholedim := containWholeDim(cr);
-      then
-        wholedim;
-    else false;
-  end match;
-end containWholeDim;
-
 public function traverseCref
   replaceable type Type_a subtypeof Any;
   input DAE.ComponentRef cref;
@@ -769,67 +681,7 @@ algorithm
   end match;
 end crefGetFirstRec;
 
-protected function containWholeDim2 "
-  A function to check if a cref contains a [:] wholedim element in the subscriptlist."
-  input list<DAE.Subscript> inRef;
-  input DAE.Type inType;
-  output Boolean wholedim;
-algorithm
-  wholedim := matchcontinue(inRef,inType)
-    local
-      list<DAE.Subscript> ssl;
-      Boolean b;
-      DAE.Type tty;
-      DAE.Dimensions ad;
-      DAE.Exp es1;
-
-    case({},_) then false;
-
-    case((DAE.WHOLEDIM())::_,DAE.T_ARRAY()) then true;
-
-    case((DAE.SLICE(es1))::_, DAE.T_ARRAY(dims=ad))
-      algorithm
-        true := containWholeDim3(es1,ad);
-      then
-        true;
-
-    case(_::ssl,DAE.T_ARRAY(tty,ad))
-      algorithm
-        ad := List.restOrEmpty(ad);
-        b := containWholeDim2(ssl,DAE.T_ARRAY(tty,ad));
-      then
-        b;
-
-    case(_::ssl,_)
-      algorithm
-        wholedim := containWholeDim2(ssl,inType);
-      then
-        wholedim;
-  end matchcontinue;
-end containWholeDim2;
-
-protected function containWholeDim3 "Verify that a slice adresses all dimensions"
-  input DAE.Exp inExp;
-  input DAE.Dimensions ad;
-  output Boolean ob;
-algorithm
-  ob := matchcontinue(inExp,ad)
-    local
-      list<DAE.Exp> expl;
-      Integer x1,x2;
-      DAE.Dimension d;
-
-    case(DAE.ARRAY(array=expl), d :: _)
-      algorithm
-        x1 := listLength(expl);
-        x2 := Expression.dimensionSize(d);
-        true := intEq(x1, x2);
-      then
-        true;
-
-    else false;
-  end matchcontinue;
-end containWholeDim3;
+protected
 
 /***************************************************/
 /* Getter  */
@@ -875,20 +727,6 @@ algorithm
   end match;
 end crefArrayGetFirstCref;
 
-
-public function crefLastPath
-  "Returns the last identifier of a cref as an Absyn.IDENT."
-  input DAE.ComponentRef inComponentRef;
-  output Absyn.Path outPath;
-algorithm
-  outPath := match inComponentRef
-    local
-      DAE.Ident i;
-      DAE.ComponentRef c;
-    case DAE.CREF_IDENT(ident = i, subscriptLst = {}) then Absyn.IDENT(i);
-    case DAE.CREF_QUAL(componentRef = c, subscriptLst = {}) then crefLastPath(c);
-  end match;
-end crefLastPath;
 
 public function crefRest
   input DAE.ComponentRef inCref;
@@ -1098,35 +936,6 @@ algorithm
  res := Expression.unliftArrayTypeWithSubs(crefLastSubs(cr),crefLastType(cr));
 end crefTypeConsiderSubs;
 
-public function crefNameType "Function: crefType
-Function for extracting the name and type out of the first cref of a componentReference.
-"
-  input DAE.ComponentRef inRef;
-  output DAE.Ident id;
-  output DAE.Type res;
-algorithm
-  (id,res) :=
-  match inRef
-    local
-      DAE.Type t2;
-      DAE.Ident name;
-      String s;
-
-    case DAE.CREF_IDENT(name,t2,_) then (name,t2);
-
-    case DAE.CREF_QUAL(name,t2,_,_) then (name,t2);
-
-    else
-      algorithm
-        true := Flags.isSet(Flags.FAILTRACE);
-        Debug.trace("-ComponentReference.crefType failed on Cref:");
-        s := ComponentReferenceBasics.printComponentRefStr(inRef);
-        Debug.traceln(s);
-      then
-        fail();
-  end match;
-end crefNameType;
-
 public function getArrayCref
   input DAE.ComponentRef name;
   output Option<DAE.ComponentRef> arrayCref;
@@ -1149,22 +958,7 @@ algorithm
   end matchcontinue;
 end getArrayCref;
 
-public function getArraySubs
-  input DAE.ComponentRef name;
-  output list<DAE.Subscript> arraySubs;
-algorithm
-  arraySubs := matchcontinue name
-    local
-      list<DAE.Subscript> arrayCrefSubs;
-
-    case _ algorithm
-      arrayCrefSubs := ComponentReferenceBasics.crefSubs(name);
-    then arrayCrefSubs;
-
-    else
-    then {};
-  end matchcontinue;
-end getArraySubs;
+public
 
 /***************************************************/
 /* Change  */
@@ -1276,67 +1070,6 @@ public function crefPrefixStart "public function crefPrefixStart
 algorithm
   outCref := ComponentReferenceBasics.makeCrefQual(DAE.startNamePrefix, DAE.T_UNKNOWN_DEFAULT, {}, inCref);
 end crefPrefixStart;
-
-public function crefPrefixString
-  "Prefixes a cref with a string identifier, e.g.:
-    crefPrefixString(a, b.c) => a.b.c"
-  input String inString;
-  input DAE.ComponentRef inCref;
-  output DAE.ComponentRef outCref;
-algorithm
-  outCref := ComponentReferenceBasics.makeCrefQual(inString, DAE.T_UNKNOWN_DEFAULT, {}, inCref);
-end crefPrefixString;
-
-public function crefPrefixStringList
-  "Prefixes a cref with a list of strings, e.g.:
-    crefPrefixStringList({a, b, c}, d.e.f) => a.b.c.d.e.f"
-  input list<String> inStrings;
-  input DAE.ComponentRef inCref;
-  output DAE.ComponentRef outCref;
-algorithm
-  outCref := match(inStrings, inCref)
-    local
-      String str;
-      list<String> rest_str;
-      DAE.ComponentRef cref;
-
-    case (str :: rest_str, cref)
-      algorithm
-        cref := crefPrefixStringList(rest_str, cref);
-        cref := crefPrefixString(str, cref);
-      then
-        cref;
-
-    else inCref;
-
-  end match;
-end crefPrefixStringList;
-
-public function prefixWithPath
-  input DAE.ComponentRef inCref;
-  input Absyn.Path inPath;
-  output DAE.ComponentRef outCref;
-algorithm
-  outCref := match inPath
-    local
-      Absyn.Ident name;
-      Absyn.Path rest_path;
-      DAE.ComponentRef cref;
-
-    case Absyn.IDENT(name = name)
-      then DAE.CREF_QUAL(name, DAE.T_UNKNOWN_DEFAULT, {}, inCref);
-
-    case Absyn.QUALIFIED(name = name, path = rest_path)
-      algorithm
-        cref := prefixWithPath(inCref, rest_path);
-      then
-        DAE.CREF_QUAL(name, DAE.T_UNKNOWN_DEFAULT, {}, cref);
-
-    case Absyn.FULLYQUALIFIED(path = rest_path)
-      then prefixWithPath(inCref, rest_path);
-
-  end match;
-end prefixWithPath;
 
 public function prependStringCref
 "Prepend a string to a component reference.
@@ -1641,26 +1374,6 @@ algorithm
   end match;
 end crefApplySubs;
 
-public function crefSetType "
-sets the type of a cref."
-  input output DAE.ComponentRef cref;
-  input DAE.Type ty;
-algorithm
-  cref := match cref
-    case DAE.CREF_IDENT() algorithm
-      cref.identType := ty;
-    then cref;
-
-    case DAE.CREF_QUAL() algorithm
-      cref.identType := ty;
-    then cref;
-
-    else algorithm
-      Error.addInternalError(getInstanceName() + " was applied on a cref that has no type: " + crefStr(cref), sourceInfo());
-    then fail();
-  end match;
-end crefSetType;
-
 public function crefSetLastType "
 sets the 'last' type of a cref."
   input DAE.ComponentRef inRef;
@@ -1685,120 +1398,6 @@ algorithm
 
   end match;
 end crefSetLastType;
-
-public function replaceCrefSliceSub "
-Go trough ComponentRef searching for a slice eighter in
-qual's or finaly ident. if none find, add dimension to DAE.CREF_IDENT(,ss:INPUTARG,)"
-  input DAE.ComponentRef inCr;
-  input list<DAE.Subscript> newSub;
-  output DAE.ComponentRef outCr;
-algorithm
-  outCr := matchcontinue inCr
-    local
-      DAE.Type t2,identType;
-      DAE.ComponentRef child;
-      list<DAE.Subscript> subs;
-      String name;
-
-    // debugging case, uncomment for enabling
-    // case(child,newSub)
-    //  equation
-    //    str1 = ComponentReferenceBasics.printComponentRefStr(child);
-    //    str2 = stringDelimitList(List.map(newSub, printSubscriptStr), ", ");
-    //    str  = "replaceCrefSliceSub(" + str1 + " subs: [" + str2 + "]\n";
-    //    print(str);
-    //  then
-    //    fail();
-
-    // Case where we try to find a Expression.DAE.SLICE()
-    case DAE.CREF_IDENT(name,identType,subs)
-      algorithm
-        subs := replaceSliceSub(subs, newSub);
-      then
-        ComponentReferenceBasics.makeCrefIdent(name,identType,subs);
-
-    // case where there is not existant Expression.DAE.SLICE() as subscript
-    case DAE.CREF_IDENT(identType  = t2, subscriptLst = subs)
-      algorithm
-        true := (listLength(Expression.arrayTypeDimensions(t2)) >= (listLength(subs)+1));
-        child := subscriptCref(inCr,newSub);
-      then
-        child;
-
-    case DAE.CREF_IDENT(identType  = t2, subscriptLst = subs)
-      algorithm
-        false := (listLength(Expression.arrayTypeDimensions(t2)) >= (listLength(subs)+listLength(newSub)));
-        child := subscriptCref(inCr,newSub);
-        if Flags.isSet(Flags.FAILTRACE) then
-          Debug.trace("WARNING - Expression.replaceCref_SliceSub setting subscript last, not containing dimension\n");
-        end if;
-      then
-        child;
-
-    // Try DAE.CREF_QUAL with DAE.SLICE subscript
-    case DAE.CREF_QUAL(name,identType,subs,child)
-      algorithm
-        subs := replaceSliceSub(subs, newSub);
-      then
-        ComponentReferenceBasics.makeCrefQual(name,identType,subs,child);
-
-    // case where there is not existant Expression.DAE.SLICE() as subscript in CREF_QUAL
-    case DAE.CREF_QUAL(name,identType,subs,child)
-      algorithm
-        true := (listLength(Expression.arrayTypeDimensions(identType)) >= (listLength(subs)+1));
-      then
-        ComponentReferenceBasics.makeCrefQual(name, identType, listAppend(subs, newSub), child);
-
-    // DAE.CREF_QUAL without DAE.SLICE, search child
-    case DAE.CREF_QUAL(name,identType,subs,child)
-      algorithm
-        child := replaceCrefSliceSub(child,newSub);
-      then
-        ComponentReferenceBasics.makeCrefQual(name,identType,subs,child);
-
-    else
-      algorithm
-        true := Flags.isSet(Flags.FAILTRACE);
-        Debug.trace("- Expression.replaceCref_SliceSub failed\n");
-      then
-        fail();
-  end matchcontinue;
-end replaceCrefSliceSub;
-
-protected function replaceSliceSub "
-A function for replacing any occurance of DAE.SLICE or DAE.WHOLEDIM with new sub."
-  input list<DAE.Subscript> inSubs;
-  input list<DAE.Subscript> inSub;
-  output list<DAE.Subscript> osubs;
-algorithm
-  osubs := match inSubs
-    local
-      list<DAE.Subscript> subs;
-      DAE.Subscript sub;
-
-    case (DAE.SLICE(_))::subs
-      algorithm
-        subs := listAppend(inSub,subs);
-      then
-        subs;
-
-    // adrpo, 2010-02-23:
-    //   WHOLEDIM is *also* a special case of SLICE
-    //   that contains the all subscripts, so we need
-    //   to handle that too here!
-    case (DAE.WHOLEDIM())::subs
-      algorithm
-        subs := listAppend(inSub,subs);
-      then
-        subs;
-
-    case (sub)::subs
-      algorithm
-        subs := replaceSliceSub(subs,inSub);
-      then
-        (sub::subs);
-  end match;
-end replaceSliceSub;
 
 public function stripCrefIdentSliceSubs "
 Author BZ
@@ -2071,55 +1670,7 @@ algorithm
   end match;
 end crefStripFirstIdent;
 
-public function crefStripLastSubsStringified
-"author: PA
-  Same as crefStripLastSubs but works on
-  a stringified component ref instead."
-  input DAE.ComponentRef inComponentRef;
-  output DAE.ComponentRef outComponentRef;
-algorithm
-  outComponentRef := matchcontinue inComponentRef
-    local
-      list<DAE.Ident> lst,lst_1;
-      DAE.Ident id_1,id;
-      DAE.ComponentRef cr;
-      DAE.Type t2;
-
-    case DAE.CREF_IDENT(ident = id,identType = t2,subscriptLst = {})
-      algorithm
-        //print("\n +++++++++++++++++++++++++++++ ");print(id);print("\n");
-        lst := Util.stringSplitAtChar(id, "[");
-        lst_1 := List.stripLast(lst);
-        id_1 := stringDelimitList(lst_1, "[");
-      then
-        ComponentReferenceBasics.makeCrefIdent(id_1,t2,{});
-
-    case cr then cr;
-
-  end matchcontinue;
-end crefStripLastSubsStringified;
-
-public function stringifyComponentRef
-"Translates a ComponentRef into a DAE.CREF_IDENT by putting
-  the string representation of the ComponentRef into it.
-  See also stringigyCrefs.
-
-  NOTE: This function should not be used in OMC, since the OMC backend no longer
-    uses stringified components. It is still used by MathCore though."
-  input DAE.ComponentRef cr;
-  output DAE.ComponentRef outComponentRef;
-protected
-  list<DAE.Subscript> subs;
-  DAE.ComponentRef cr_1;
-  DAE.Ident crs;
-  DAE.Type ty;
-algorithm
-  subs := crefLastSubs(cr);
-  cr_1 := ComponentReferenceBasics.crefStripLastSubs(cr);
-  crs := ComponentReferenceBasics.printComponentRefStr(cr_1);
-  ty := crefLastType(cr) "The type of the stringified cr is taken from the last identifier";
-  outComponentRef := ComponentReferenceBasics.makeCrefIdent(crs,ty,subs);
-end stringifyComponentRef;
+public
 
 /***************************************************/
 /* Print and Dump */
@@ -2209,55 +1760,6 @@ algorithm
   print(buffer);
 end printComponentRefList;
 
-public function replaceWholeDimSubscript
-  input DAE.ComponentRef icr;
-  input Integer index;
-  output DAE.ComponentRef ocr;
-algorithm
-  ocr := matchcontinue icr
-    local
-      String id;
-      DAE.Type et;
-      list<DAE.Subscript> ss;
-      DAE.ComponentRef cr;
-
-    case DAE.CREF_QUAL(id,et,ss,cr)
-      algorithm
-        ss := replaceWholeDimSubscript2(ss,index);
-      then DAE.CREF_QUAL(id,et,ss,cr);
-    case DAE.CREF_QUAL(id,et,ss,cr)
-      algorithm
-        cr := replaceWholeDimSubscript(cr,index);
-      then DAE.CREF_QUAL(id,et,ss,cr);
-    case DAE.CREF_IDENT(id,et,ss)
-      algorithm
-        ss := replaceWholeDimSubscript2(ss,index);
-      then DAE.CREF_IDENT(id,et,ss);
-  end matchcontinue;
-end replaceWholeDimSubscript;
-
-public function replaceWholeDimSubscript2
-  input list<DAE.Subscript> isubs;
-  input Integer index;
-  output list<DAE.Subscript> osubs;
-algorithm
-  osubs := match isubs
-    local
-      DAE.Subscript sub;
-      list<DAE.Subscript> subs;
-
-    case DAE.WHOLEDIM()::subs
-      algorithm
-        sub := DAE.INDEX(DAE.ICONST(index));
-      then sub::subs;
-    // TODO: SLICE, NONEXP
-    case sub::subs
-      algorithm
-        subs := replaceWholeDimSubscript2(subs,index);
-      then sub::subs;
-  end match;
-end replaceWholeDimSubscript2;
-
 public function splitCrefLast
   "Splits a cref at the end, e.g. a.b.c.d => {a.b.c, d}."
   input DAE.ComponentRef inCref;
@@ -2316,19 +1818,6 @@ algorithm
 
   end match;
 end firstNCrefs;
-
-public function splitCrefFirst
-  input DAE.ComponentRef inCref;
-  output DAE.ComponentRef outCrefFirst;
-  output DAE.ComponentRef outCrefRest;
-protected
-  DAE.Ident id;
-  DAE.Type ty;
-  list<DAE.Subscript> subs;
-algorithm
-  DAE.CREF_QUAL(id, ty, subs, outCrefRest) := inCref;
-  outCrefFirst := DAE.CREF_IDENT(id, ty, subs);
-end splitCrefFirst;
 
 public function toStringList
   "Converts a component reference to a list of strings."
@@ -2703,30 +2192,6 @@ algorithm
   end match;
 end makeCrefsFromSubScriptExp;
 
-public function replaceLast
-  "Replaces the last part of a cref with a new cref."
-  input DAE.ComponentRef inCref;
-  input DAE.ComponentRef inNewLast;
-  output DAE.ComponentRef outCref;
-algorithm
-  outCref := match inCref
-    local
-      DAE.Ident ident;
-      DAE.Type ty;
-      list<DAE.Subscript> subs;
-      DAE.ComponentRef cref;
-
-    case DAE.CREF_QUAL(ident, ty, subs, cref)
-      algorithm
-        cref := replaceLast(cref, inNewLast);
-      then
-        DAE.CREF_QUAL(ident, ty, subs, cref);
-
-    case DAE.CREF_IDENT() then inNewLast;
-
-  end match;
-end replaceLast;
-
 public function expandArrayCref
 "deprecated. use expandArray"
   input DAE.ComponentRef inCr;
@@ -2741,302 +2206,6 @@ algorithm
   tmpcref := crefSetLastType(inCr, lasttype);
   outCrefs := expandCref(tmpcref, false);
 end expandArrayCref;
-
-protected function expandArrayCref1
-  input DAE.ComponentRef inCr;
-  input list<list<DAE.Subscript>> inSubscripts;
-  input list<DAE.Subscript> inAccumSubs;
-  input list<DAE.ComponentRef> inAccumCrefs;
-  output list<DAE.ComponentRef> outCrefs;
-algorithm
-  outCrefs := match inSubscripts
-    local
-      DAE.Subscript sub;
-      list<DAE.Subscript> subs;
-      list<list<DAE.Subscript>> rest_subs;
-      list<DAE.ComponentRef> crefs;
-      DAE.ComponentRef cref;
-
-    case (sub :: subs) :: rest_subs
-      algorithm
-        crefs := expandArrayCref1(inCr, subs :: rest_subs, inAccumSubs, inAccumCrefs);
-        crefs := expandArrayCref1(inCr, rest_subs, sub :: inAccumSubs, crefs);
-      then
-        crefs;
-
-    case _ :: _
-      then inAccumCrefs;
-
-    else
-      algorithm
-        cref := crefSetLastSubs(inCr,inAccumSubs);
-      then
-        cref :: inAccumCrefs;
-
-  end match;
-end expandArrayCref1;
-
-public function explode
-  "Explodes a cref into a list of CREF_IDENTs."
-  input DAE.ComponentRef inCref;
-  output list<DAE.ComponentRef> outParts;
-algorithm
-  outParts := Dangerous.listReverseInPlace(explode_tail(inCref, {}));
-end explode;
-
-protected function explode_tail
-  input DAE.ComponentRef inCref;
-  input list<DAE.ComponentRef> inParts;
-  output list<DAE.ComponentRef> outParts;
-algorithm
-  outParts := match inCref
-    local
-      DAE.ComponentRef first_cr, rest_cr;
-
-    case DAE.CREF_QUAL(componentRef = rest_cr)
-      algorithm
-        first_cr := ComponentReferenceBasics.crefFirstCref(inCref);
-      then
-        explode_tail(rest_cr, first_cr :: inParts);
-
-    else inCref :: inParts;
-
-  end match;
-end explode_tail;
-
-public function implode
-  "Constructs a cref from a list of CREF_IDENTs."
-  input list<DAE.ComponentRef> inParts;
-  output DAE.ComponentRef outCref;
-protected
-algorithm
-  outCref := implode_reverse(listReverse(inParts));
-end implode;
-
-public function implode_reverse
-  "Constructs a cref from a reversed list of CREF_IDENTs."
-  input list<DAE.ComponentRef> inParts;
-  output DAE.ComponentRef outCref;
-protected
-  DAE.ComponentRef first;
-  list<DAE.ComponentRef> rest;
-algorithm
-  first :: rest := inParts;
-  outCref := implode_tail(rest, first);
-end implode_reverse;
-
-protected function implode_tail
-  input list<DAE.ComponentRef> inParts;
-  input DAE.ComponentRef inAccumCref;
-  output DAE.ComponentRef outCref;
-algorithm
-  outCref := match inParts
-    local
-      DAE.Ident id;
-      DAE.Type ty;
-      list<DAE.Subscript> subs;
-      list<DAE.ComponentRef> rest;
-      DAE.ComponentRef cr;
-
-    case DAE.CREF_IDENT(id, ty, subs) :: rest
-      algorithm
-        cr := DAE.CREF_QUAL(id, ty, subs, inAccumCref);
-      then
-        implode_tail(rest, cr);
-
-    case {} then inAccumCref;
-
-  end match;
-end implode_tail;
-
-public function identifierCount
-  input DAE.ComponentRef inCref;
-  output Integer outIdCount;
-algorithm
-  outIdCount := identifierCount_tail(inCref, 0);
-end identifierCount;
-
-protected function identifierCount_tail
-  input DAE.ComponentRef inCref;
-  input Integer inAccumCount;
-  output Integer outIdCount;
-algorithm
-  outIdCount := match inCref
-    local
-      DAE.ComponentRef cr;
-
-    case DAE.CREF_QUAL(componentRef = cr)
-      then identifierCount_tail(cr, inAccumCount + 1);
-
-    else inAccumCount + 1;
-  end match;
-end identifierCount_tail;
-
-public function checkCrefSubscriptsBounds
-  "Checks that the subscripts in a cref are valid given the dimensions of the
-   cref's type. Prints an error if they are not."
-  input DAE.ComponentRef inCref;
-  input SourceInfo inInfo;
-algorithm
-  checkCrefSubscriptsBounds2(inCref, inCref, inInfo);
-end checkCrefSubscriptsBounds;
-
-protected function checkCrefSubscriptsBounds2
-  input DAE.ComponentRef inCref;
-  input DAE.ComponentRef inWholeCref;
-  input SourceInfo inInfo;
-algorithm
-  () := match inCref
-    local
-      DAE.Type ty;
-      list<DAE.Subscript> subs;
-      DAE.ComponentRef rest_cr;
-
-    case DAE.CREF_QUAL(identType = ty, subscriptLst = subs, componentRef = rest_cr)
-      algorithm
-        checkCrefSubscriptsBounds3(ty, subs, inWholeCref, inInfo);
-        checkCrefSubscriptsBounds2(rest_cr, inWholeCref, inInfo);
-      then
-        ();
-
-    case DAE.CREF_IDENT(identType = ty, subscriptLst = subs)
-      algorithm
-        checkCrefSubscriptsBounds3(ty, subs, inWholeCref, inInfo);
-      then
-        ();
-
-  end match;
-end checkCrefSubscriptsBounds2;
-
-protected function checkCrefSubscriptsBounds3
-  input DAE.Type inCrefType;
-  input list<DAE.Subscript> inSubscripts;
-  input DAE.ComponentRef inWholeCref;
-  input SourceInfo inInfo;
-protected
-  list<DAE.Dimension> dims;
-  list<DAE.Subscript> subs;
-algorithm
-  dims := TypesDump.getDimensions(inCrefType);
-  // The type might contain dimensions from the cref part's prefix here, so
-  // reverse the lists and check them from the back to pair up each subscript
-  // with the correct dimension.
-  dims := listReverse(dims);
-  subs := listReverse(inSubscripts);
-  checkCrefSubscriptsBounds4(subs, dims, 1, inWholeCref, inInfo);
-end checkCrefSubscriptsBounds3;
-
-protected function checkCrefSubscriptsBounds4
-  input list<DAE.Subscript> inSubscripts;
-  input list<DAE.Dimension> inDimensions;
-  input Integer inIndex;
-  input DAE.ComponentRef inWholeCref;
-  input SourceInfo inInfo;
-algorithm
-  () := match(inSubscripts, inDimensions)
-    local
-      DAE.Subscript sub;
-      list<DAE.Subscript> rest_subs;
-      DAE.Dimension dim;
-      list<DAE.Dimension> rest_dims;
-
-    case (sub :: rest_subs, dim :: rest_dims)
-      algorithm
-        true := checkCrefSubscriptBounds(sub, dim, inIndex, inWholeCref, inInfo);
-        checkCrefSubscriptsBounds4(rest_subs, rest_dims, inIndex + 1, inWholeCref, inInfo);
-      then
-        ();
-
-    case ({}, _) then ();
-
-    // Cref types are sometimes messed up, and we might get a cref with
-    // subscripts but no dimensions here. That's usually fine, since the
-    // subscripts in those cases are generated by the compiler.
-    case (_, {}) then ();
-  end match;
-end checkCrefSubscriptsBounds4;
-
-protected function checkCrefSubscriptBounds
-  input DAE.Subscript inSubscript;
-  input DAE.Dimension inDimension;
-  input Integer inIndex;
-  input DAE.ComponentRef inWholeCref;
-  input SourceInfo inInfo;
-  output Boolean outIsValid;
-algorithm
-  outIsValid := matchcontinue(inSubscript, inDimension)
-    local
-      Integer idx, dim;
-      list<DAE.Exp> expl;
-      DAE.Exp exp;
-
-    /*/ allow index 0 with dimension 0
-    case (DAE.INDEX(exp = exp as DAE.ICONST(integer = idx)),
-          DAE.DIM_INTEGER(integer = dim), _, _, _)
-      algorithm
-        true = idx == 0 and dim == 0;
-      then
-        true;*/
-
-    case (DAE.INDEX(exp = exp as DAE.ICONST(integer = idx)), DAE.DIM_INTEGER(integer = dim))
-      algorithm
-        false := idx > 0 and idx <= dim;
-        printSubscriptBoundsError(exp, inDimension, inIndex, inWholeCref, inInfo);
-      then
-        false;
-
-    case (DAE.SLICE(exp = DAE.ARRAY(array = expl)), DAE.DIM_INTEGER(integer = dim))
-      algorithm
-        exp := List.getMemberOnTrue(dim, expl, subscriptExpOutOfBounds);
-        printSubscriptBoundsError(exp, inDimension, inIndex, inWholeCref, inInfo);
-      then
-        false;
-
-    else true;
-  end matchcontinue;
-end checkCrefSubscriptBounds;
-
-protected function subscriptExpOutOfBounds
-  input Integer inDimSize;
-  input DAE.Exp inSubscriptExp;
-  output Boolean outOutOfBounds;
-algorithm
-  outOutOfBounds := match inSubscriptExp
-    local
-      Integer i;
-
-    case DAE.ICONST(integer = i) then i < 1 or i > inDimSize;
-    else false;
-  end match;
-end subscriptExpOutOfBounds;
-
-protected function printSubscriptBoundsError
-  input DAE.Exp inSubscriptExp;
-  input DAE.Dimension inDimension;
-  input Integer inIndex;
-  input DAE.ComponentRef inCref;
-  input SourceInfo inInfo;
-protected
-  String sub_str, dim_str, idx_str, cref_str;
-algorithm
-  sub_str := ExpressionBasics.printExpStr(inSubscriptExp);
-  dim_str := ExpressionBasics.dimensionString(inDimension);
-  idx_str := intString(inIndex);
-  cref_str := ComponentReferenceBasics.printComponentRefStr(inCref);
-  Error.addSourceMessage(Error.ARRAY_INDEX_OUT_OF_BOUNDS,
-    {sub_str, idx_str, dim_str, cref_str}, inInfo);
-end printSubscriptBoundsError;
-
-public function crefAppendedSubs
-  input DAE.ComponentRef cref;
-  output String s;
-protected
-  String s1,s2;
-algorithm
-  s1 := stringDelimitList(toStringList(cref), "_P");
-  s2 := stringDelimitList(List.mapMap(ComponentReferenceBasics.crefSubs(cref),Expression.getSubscriptExp,ExpressionBasics.printExpStr),",");
-  s := s1+"["+s2+"]";
-end crefAppendedSubs;
 
 public function writeCref
   input File.File file;
@@ -3115,34 +2284,6 @@ algorithm
   end for;
   File.write(file, "]");
 end writeSubscripts;
-
-function getConsumedMemory
-  input DAE.ComponentRef inCref;
-  output Real szIdents=0;
-  output Real szTypes=0;
-  output Real szSubs=0;
-protected
-  DAE.ComponentRef cr=inCref;
-  Boolean b = true;
-algorithm
-  while b loop
-    (b,cr) := match cr
-      case DAE.CREF_IDENT()
-        algorithm
-          szIdents := szIdents + System.getSizeOfData(cr.ident);
-          szTypes := szTypes + System.getSizeOfData(cr.identType);
-          szSubs := szSubs + System.getSizeOfData(cr.subscriptLst);
-        then (false,cr);
-      case DAE.CREF_QUAL()
-        algorithm
-          szIdents := szIdents + System.getSizeOfData(cr.ident);
-          szTypes := szTypes + System.getSizeOfData(cr.identType);
-          szSubs := szSubs + System.getSizeOfData(cr.subscriptLst);
-        then (true,cr.componentRef);
-      else (false,cr);
-    end match;
-  end while;
-end getConsumedMemory;
 
 public function createDifferentiatedCrefName
   input DAE.ComponentRef inCref;

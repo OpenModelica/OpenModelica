@@ -54,8 +54,6 @@ SystemStateSelection::SystemStateSelection(IMixedSystem* system)
 
 void SystemStateSelection::initialize()
 {
-#if defined(__vxworks)
-#else
   _dimStateSets = _state_selection->getDimStateSets();
 
   _dimStates.clear();
@@ -83,25 +81,18 @@ void SystemStateSelection::initialize()
   _jac = new double[maxJacSize];
 
   _initialized = true;
-#endif
 }
 
 SystemStateSelection::~SystemStateSelection()
 {
-#if defined(__vxworks)
-#else
   _rowPivot.clear();
   _colPivot.clear();
   if (_jac)
     delete [] _jac;
-#endif
 }
 
 bool SystemStateSelection::stateSelection(int switchStates)
 {
-#if defined(__vxworks)
-  return true;
-#else
   if(!_initialized)
     initialize();
   int res=0;
@@ -137,13 +128,10 @@ bool SystemStateSelection::stateSelection(int switchStates)
     }
   }
   return changed;
-#endif
 }
 
 void SystemStateSelection::setAMatrix(int* newEnable, unsigned int index)
 {
-#if defined(__vxworks)
-#else
   int col;
   int row=0;
   DynArrayDim2<int> A2;
@@ -195,7 +183,6 @@ void SystemStateSelection::setAMatrix(int* newEnable, unsigned int index)
   _state_selection->setStates(index,states);
   delete [] states ;
   delete [] states2 ;
-#endif
 }
 
 

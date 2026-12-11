@@ -81,7 +81,6 @@
 package CodegenUtil
 
 import interface SimCodeTV;
-import ExpressionDumpTpl.*;
 
 /* public */ template symbolName(String modelNamePrefix, String symbolName)
   "Creates a unique name for the function"
@@ -101,18 +100,6 @@ template replaceDotAndUnderscore(String str)
   let str_underscores = System.stringReplace(str_dots, "_", "__")
   System.unquoteIdentifier(str_underscores)
 end replaceDotAndUnderscore;
-
-template getGeneralTarget(String str)
-::=
-  match str
-  case "msvc10"
-  case "msvc12"
-  case "msvc13"
-  case "msvc15"
-  case "msvc19"
-  then "msvc"
-  else str
-end getGeneralTarget;
 
 template underscorePath(Absyn.Path path)
  "Generate paths with components separated by underscores.
@@ -264,7 +251,7 @@ template initValXml(Exp exp, String stringQuotes)
   case ARRAY(__)        then '<%array |> elem => initValXml(elem, stringQuotes) ;separator=" "%>'
   case REDUCTION(__)    then if Expression.isSimpleLiteralValue(expr, true) then '<%initValXml(expr, stringQuotes)%>' else ''
   case ENUM_LITERAL(__) then '<%index%>'
-  else error(sourceInfo(), 'initial value of unknown type: <%dumpExp(exp,"\"")%>')
+  else error(sourceInfo(), 'initial value of unknown type: <%ExpressionBasics.dumpExpStr(exp,"\"")%>')
 end initValXml;
 
 /*********************************************************************
@@ -315,17 +302,6 @@ template variabilityString(BackendDAE.VarKind varKind)
   end match
 end variabilityString;
 
-template getAliasVar(AliasVariable aliasvar)
- "Returns the alias Attribute of ScalarVariable."
-::=
-  match aliasvar
-    case NOALIAS(__) then '"noAlias"'
-    case ALIAS(__) then '"alias" aliasVariable="<%crefStrNoUnderscore(varName)%>"'
-    case NEGATEDALIAS(__) then '"negatedAlias" aliasVariable="<%crefStrNoUnderscore(varName)%>"'
-    else '"noAlias"'
-end getAliasVar;
-
-
 /*********************************************************************
  *********************************************************************
  *                       Paths
@@ -358,18 +334,6 @@ let() = Tpl.addSourceTemplateError(errMessage, srcInfo)
 #error "<% Error.infoStr(srcInfo) %> <% errMessage %>"<%\n%>
 >>
 end error;
-
-//for completeness; although the error() template above is preferable
-template errorMsg(String errMessage)
-"Example template error reporting template
- that is reporting only the error message without the usage of source infotmation."
-::=
-let() = Tpl.addTemplateError(errMessage)
-<<
-
-#error "<% errMessage %>"<%\n%>
->>
-end errorMsg;
 
 /* public */ template extFunctionName(String name, String language) "used in Compiler/Template/CodegenFMU.tpl"
 ::=

@@ -43,7 +43,7 @@ static int generic_array_ndims_eq(const base_array_t* src, const base_array_t* d
     return 1;
 }
 
-#define omc_FORMAT "src->dim_size[%d] != dst->dim_size[%d], %" PRINT_MMC_SINT_T " != %" PRINT_MMC_SINT_T "\n"
+#define omc_FORMAT "src->dim_size[%d] != dst->dim_size[%d], %ld != %ld\n"
 
 static int generic_array_dimsizes_eq(const base_array_t* src, const base_array_t* dst, int print_error)
 {
@@ -52,7 +52,7 @@ static int generic_array_dimsizes_eq(const base_array_t* src, const base_array_t
         if(src->dim_size[i] != dst->dim_size[i]) {
             if (print_error) {
                 fprintf(stderr, omc_FORMAT,
-                        i, i, src->dim_size[i], dst->dim_size[i]);
+                        i, i, (long) src->dim_size[i], (long) dst->dim_size[i]);
             }
             return 0;
         }
@@ -65,10 +65,10 @@ static int generic_array_dimsizes_eq(const base_array_t* src, const base_array_t
 static size_t check_copy_sanity(const base_array_t* src, base_array_t* dst, size_t sze) {
     size_t i;
     // TODO wrap me in debug. No need to do this in release.
-    omc_assert_macro(base_array_ok(src));
-    omc_assert_macro(generic_array_ndims_eq(src, dst));
+    omc_check_return(base_array_ok(src), 0);
+    omc_check_return(generic_array_ndims_eq(src, dst), 0);
 
-    size_t nr_of_elements = base_array_nr_of_elements(*src);
+    size_t nr_of_elements = omc_array_nr_of_elements_p(src);
 
     // Check if shape is equal.
     int shape_eq = generic_array_dimsizes_eq(src, dst, 0 /*do not print error yet*/);
@@ -115,9 +115,8 @@ void generic_array_create(threadData_t* td, base_array_t* dst, constructor_func 
 
     va_list ap;
     va_start(ap, sze);
-    nr_of_elements = alloc_base_array(dst, ndims, ap);
+    nr_of_elements = omc_array_alloc_va(dst, ndims, sze, ap);
     va_end(ap);
-    dst->data = generic_alloc(nr_of_elements, sze);
 
     // If we get here then the dst array has known dims
     // Which means it is not flexible.
@@ -136,9 +135,8 @@ void simple_array_create(threadData_t* td, base_array_t* dst, int ndims, size_t 
 
     va_list ap;
     va_start(ap, sze);
-    nr_of_elements = alloc_base_array(dst, ndims, ap);
+    nr_of_elements = omc_array_alloc_va(dst, ndims, sze, ap);
     va_end(ap);
-    dst->data = generic_alloc(nr_of_elements, sze);
 
     // If we get here then the dst array has known dims
     // Which means it is not flexible.
@@ -154,7 +152,7 @@ void generic_array_alloc_copy(const base_array_t src_cp, base_array_t* dst, copy
 {
     const base_array_t* src = &src_cp;
 
-    clone_base_array_spec(src, dst);
+    omc_array_alloc_like(dst, src, sze);
 
     // If we get here then it means the dst array had a default value (i.e., binding to src array)
     // Which means even if it was unknown size, it is not flexible anymore and is
@@ -162,7 +160,6 @@ void generic_array_alloc_copy(const base_array_t src_cp, base_array_t* dst, copy
     dst->flexible = 0;
 
     size_t nr_of_elements = base_array_nr_of_elements(*dst);
-    dst->data = generic_alloc(nr_of_elements, sze);
 
     size_t i;
     char* d_data = (char*)(dst->data);
@@ -174,17 +171,21 @@ void generic_array_alloc_copy(const base_array_t src_cp, base_array_t* dst, copy
 
 void simple_array_alloc_copy(const base_array_t src_cp, base_array_t* dst, size_t sze)
 {
-    const base_array_t* src = &src_cp;
+    omc_array_alloc_copy_p(&src_cp, dst, sze);
+}
 
-    clone_base_array_spec(src, dst);
+/* The by-value functions call these: native code writes a base_array_t
+ * field by field, and a copy of the whole struct right after that stalls. */
+void omc_array_alloc_copy_p(const base_array_t *src, base_array_t *dst, size_t sze)
+{
+    omc_array_alloc_like(dst, src, sze);
 
     // If we get here then it means the dst array had a default value (i.e., binding to src array)
     // Which means even if it was unknown size, it is not flexible anymore and is
     // same shape as the src array.
     dst->flexible = 0;
 
-    size_t nr_of_elements = base_array_nr_of_elements(*dst);
-    dst->data = generic_alloc(nr_of_elements, sze);
+    size_t nr_of_elements = omc_array_nr_of_elements_p(dst);
 
     memcpy(dst->data, src->data, sze*nr_of_elements);
 }
@@ -215,11 +216,15 @@ void simple_array_copy_to(const base_array_t src, void* dst, size_t n, size_t sz
 
 void simple_array_copy_data(const base_array_t src_cp, base_array_t* dst, size_t sze)
 {
-    const base_array_t* src = &src_cp;
+    omc_array_copy_data_p(&src_cp, dst, sze);
+}
 
+void omc_array_copy_data_p(const base_array_t *src, base_array_t *dst, size_t sze)
+{
     size_t nr_of_elements = check_copy_sanity(src, dst, sze);
     memcpy(dst->data, src->data, sze*nr_of_elements);
 }
+
 
 
 

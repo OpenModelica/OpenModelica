@@ -1,7 +1,6 @@
 // name: getClassComment
 // keywords:
 // status: correct
-// cflags: -d=newInst
 
 loadString("
   package P \"P comment\"

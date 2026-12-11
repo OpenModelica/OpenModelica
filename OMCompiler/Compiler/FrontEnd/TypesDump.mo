@@ -60,41 +60,6 @@ protected type Properties = DAE.Properties;
 protected type TupleConst = DAE.TupleConst;
 protected type Type = DAE.Type;
 protected type Var = DAE.Var;
-protected type EqMod = DAE.EqMod;
-
-public function unparseEqMod
-"prints eqmod to a string"
-  input DAE.EqMod eq;
-  output String str;
-algorithm
-  str := match eq
-    local DAE.Exp e; Absyn.Exp e2;
-
-    case DAE.TYPED(modifierAsExp = e)
-      algorithm
-        str := ExpressionBasics.printExpStr(e);
-      then
-        str;
-
-    case DAE.UNTYPED(exp=e2)
-      algorithm
-        str := Dump.printExpStr(e2);
-      then str;
-  end match;
-end unparseEqMod;
-
-public function unparseOptionEqMod
-"prints eqmod to a string"
-  input Option<DAE.EqMod> eq;
-  output String str;
-algorithm
-  str := match eq
-    local
-      DAE.EqMod e;
-    case NONE() then "NONE()";
-    case SOME(e) then unparseEqMod(e);
-  end match;
-end unparseOptionEqMod;
 
 public function unparseType
 "This function prints a Modelica type as a piece of Modelica code."
@@ -220,75 +185,17 @@ algorithm
       then
         res;
 
-    // MetaModelica tuple
-    case DAE.T_METATUPLE(types = tys)
-      algorithm
-        tystrs := List.map(tys, unparseType);
-        tystr := stringDelimitList(tystrs, ", ");
-        res := stringAppendList({"tuple<",tystr,">"});
-      then
-        res;
-
-     // MetaModelica list
-    case DAE.T_METALIST(ty = ty)
-      algorithm
-        tystr := unparseType(ty);
-        res := stringAppendList({"list<",tystr,">"});
-      then
-        res;
-
-    case DAE.T_METAARRAY(ty = ty)
-      algorithm
-        tystr := unparseType(ty);
-        res := stringAppendList({"array<",tystr,">"});
-      then
-        res;
-
-    // MetaModelica list
     case DAE.T_METAPOLYMORPHIC(name = tystr)
       algorithm
         res := stringAppendList({"polymorphic<",tystr,">"});
       then
         res;
 
-     // MetaModelica uniontype
-    case DAE.T_METAUNIONTYPE()
-      algorithm
-        res := AbsynUtil.pathStringNoQual(inType.path);
-      then if listEmpty(inType.typeVars) then res else (res+"<"+stringDelimitList(list(unparseType(tv) for tv in inType.typeVars), ",")+">");
-
-    // MetaModelica uniontype (but we know which record in the UT it is)
-/*
-    case (DAE.T_METARECORD(utPath=_, fields = vs, source = {p}))
-      algorithm
-        str = AbsynUtil.pathStringNoQual(p);
-        vars = List.map(vs, unparseVar);
-        vstr = stringAppendList(vars);
-        res = stringAppendList({"metarecord ",str,"\n",vstr,"end ", str, ";"});
-      then res;
-*/
-    case DAE.T_METARECORD()
-      algorithm
-        res := AbsynUtil.pathStringNoQual(inType.path);
-      then if listEmpty(inType.typeVars) then res else (res+"<"+stringDelimitList(list(unparseType(tv) for tv in inType.typeVars), ",")+">");
-
-    // MetaModelica boxed type
     case DAE.T_METABOXED(ty = ty)
       algorithm
         res := unparseType(ty);
         res := "#" /* this is a box */ + res;
       then res;
-
-    // MetaModelica Option type
-    case DAE.T_METAOPTION(ty = DAE.T_UNKNOWN()) then "Option<Any>";
-    case DAE.T_METAOPTION(ty = ty)
-      algorithm
-        tystr := unparseType(ty);
-        res := stringAppendList({"Option<",tystr,">"});
-      then
-        res;
-
-    case DAE.T_METATYPE(ty = ty) then unparseType(ty);
 
     case DAE.T_NORETCALL()              then "#NORETCALL#";
     case DAE.T_UNKNOWN()                then "#T_UNKNOWN#";
@@ -310,31 +217,6 @@ algorithm
   (ty, _) := stripTypeVars(inType);
   outString := unparseType(ty);
 end unparseTypeNoAttr;
-
-public function unparsePropTypeNoAttr
-  input DAE.Properties inProps;
-  output String outString;
-algorithm
-  outString := match inProps
-    local
-      DAE.Type ty;
-
-    case DAE.PROP(type_ = ty) then unparseTypeNoAttr(ty);
-    case DAE.PROP_TUPLE(type_ = ty) then unparseTypeNoAttr(ty);
-  end match;
-end unparsePropTypeNoAttr;
-
-public function unparseConst
-  input DAE.Const inConst;
-  output String outString;
-algorithm
-  outString := match inConst
-    case DAE.C_CONST() then "constant";
-    case DAE.C_PARAM() then "parameter";
-    case DAE.C_VAR() then "continuous";
-    case DAE.C_UNKNOWN() then "unknown";
-  end match;
-end unparseConst;
 
 public function printConstStr
   "This function prints a Const as a string."
@@ -452,38 +334,6 @@ algorithm
       then
         str;
 
-    // MetaModelica tuple
-    case DAE.T_METATUPLE(types = tys)
-      algorithm
-        str := printTypeStr(DAE.T_TUPLE(tys,NONE()));
-      then
-        str;
-
-    // MetaModelica list
-    case DAE.T_METALIST(ty = ty)
-      algorithm
-        s1 := printTypeStr(ty);
-        str := stringAppendList({"list<",s1,">"});
-      then
-        str;
-
-    // MetaModelica Option
-    case DAE.T_METAOPTION(ty = ty)
-      algorithm
-        s1 := printTypeStr(ty);
-        str := stringAppendList({"Option<",s1,">"});
-      then
-        str;
-
-    // MetaModelica Array
-    case DAE.T_METAARRAY(ty = ty)
-      algorithm
-        s1 := printTypeStr(ty);
-        str := stringAppendList({"array<",s1,">"});
-      then
-        str;
-
-    // MetaModelica Boxed
     case DAE.T_METABOXED(ty = ty)
       algorithm
         s1 := printTypeStr(ty);
@@ -491,7 +341,6 @@ algorithm
       then
         str;
 
-    // MetaModelica polymorphic
     case DAE.T_METAPOLYMORPHIC(name = s1)
       algorithm
         str := stringAppendList({"polymorphic<",s1,">"});
@@ -522,28 +371,6 @@ algorithm
     case DAE.T_NORETCALL()
       then "()";
 
-    // MetaType
-    case DAE.T_METATYPE(ty = t)
-      algorithm
-        s1 := printTypeStr(t);
-        str := stringAppendList({"METATYPE(", s1, ")"});
-      then
-        str;
-
-    // Uniontype, Metarecord
-    case t as DAE.T_METARECORD()
-      algorithm
-        s1 := AbsynUtil.pathStringNoQual(t.path);
-        str := "#" + s1 + "#";
-      then
-        str;
-    case t as DAE.T_METAUNIONTYPE()
-      algorithm
-        s1 := AbsynUtil.pathStringNoQual(t.path);
-        str := "#" + s1 + "#";
-      then
-        str;
-
     // Code
     case DAE.T_CODE(DAE.C_EXPRESSION()) then "$Code(Expression)";
     case DAE.T_CODE(DAE.C_EXPRESSION_OR_MODIFICATION()) then "$Code(ExpressionOrModification)";
@@ -560,45 +387,6 @@ algorithm
 
   end matchcontinue;
 end printTypeStr;
-
-public function printConnectorTypeStr
-"Author BZ, 2009-09
- Print the connector-type-name"
-  input DAE.Type it;
-  output String s "Connector type";
-  output String s2 "Components of connector";
-algorithm
-  (s,s2) := matchcontinue it
-    local
-      Absyn.Path connectorName;
-      list<DAE.Var> vars;
-      list<String> varNames;
-      Boolean isExpandable;
-      String isExpandableStr;
-      Type t;
-
-    case DAE.T_COMPLEX(complexClassType = (ClassInf.CONNECTOR(connectorName,isExpandable)),varLst = vars)
-      algorithm
-        varNames := List.map(vars,getVarName);
-        isExpandableStr := if isExpandable then "/* expandable */ " else "";
-        s := isExpandableStr + AbsynUtil.pathString(connectorName);
-        s2 := "{" + stringDelimitList(varNames,", ") + "}";
-      then
-        (s,s2);
-
-    // TODO! check if we can get T_SUBTYPE_BASIC here??!!
-    case DAE.T_SUBTYPE_BASIC(complexClassType = (ClassInf.CONNECTOR(connectorName,isExpandable)), varLst = vars, complexType = t)
-      algorithm
-        varNames := List.map(vars,getVarName);
-        isExpandableStr := if isExpandable then "/* expandable */ " else "";
-        s := isExpandableStr + AbsynUtil.pathString(connectorName);
-        s2 := "{" + stringDelimitList(varNames,", ") + "}" + " subtype of: " + printTypeStr(t);
-      then
-        (s,s2);
-
-    else ("", unparseType(it));
-  end matchcontinue;
-end printConnectorTypeStr;
 
 public function printParamsStr "Prints function arguments to a string."
   input list<DAE.FuncArg> inFuncArgLst;
@@ -790,90 +578,7 @@ algorithm
   end match;
 end printBindingStr;
 
-public function printFarg "Prints a function argument to the Print buffer."
-  input DAE.FuncArg inFuncArg;
-algorithm
-  () := match inFuncArg
-    local
-      String n;
-      DAE.Type ty;
-    case DAE.FUNCARG(name=n,ty=ty)
-      algorithm
-        Print.printErrorBuf(printTypeStr(ty));
-        Print.printErrorBuf(" ");
-        Print.printErrorBuf(n);
-      then
-        ();
-  end match;
-end printFarg;
-
-public function printFargStr "Prints a function argument to a string"
-  input DAE.FuncArg inFuncArg;
-  output String outString;
-algorithm
-  outString := match inFuncArg
-    local
-      String s,res,n,cs;
-      DAE.Type ty;
-      DAE.Const c;
-
-    case DAE.FUNCARG(n,ty,c,_,_)
-      algorithm
-        s := unparseType(ty);
-        cs := constStrFriendly(c);
-        // res = stringAppendList({ps,cs,s," ",n});
-        res := stringAppendList({cs,s," ",n});
-      then
-        res;
-  end match;
-end printFargStr;
-
-public function getTypeName "Return the type name of a Type."
-  input DAE.Type inType;
-  output String outString;
-algorithm
-  outString := matchcontinue inType
-    local
-      String n,dimstr,tystr,str;
-      ClassInf.State st;
-      DAE.Type ty,arrayty;
-      list<DAE.Dimension> dims;
-
-    case DAE.T_INTEGER() then "Integer";
-    case DAE.T_REAL() then "Real";
-    case DAE.T_STRING() then "String";
-    case DAE.T_BOOL() then "Boolean";
-    // BTH
-    case DAE.T_CLOCK() then "Clock";
-    case DAE.T_COMPLEX(complexClassType = st)
-      algorithm
-        n := AbsynUtil.pathString(ClassInfUtil.getStateName(st));
-      then
-        n;
-    case DAE.T_SUBTYPE_BASIC(complexClassType = st)
-      algorithm
-        n := AbsynUtil.pathString(ClassInfUtil.getStateName(st));
-      then
-        n;
-    case arrayty as DAE.T_ARRAY()
-      algorithm
-        (ty,dims) := flattenArrayType(arrayty);
-        dimstr := ExpressionBasics.dimensionsString(dims);
-        tystr := getTypeName(ty);
-        str := stringAppendList({tystr,"[",dimstr,"]"});
-      then
-        str;
-
-    // MetaModelica type
-    case DAE.T_METALIST(ty = ty)
-      algorithm
-        n := getTypeName(ty);
-      then
-        n;
-
-    else "Not nameable type or no type";
-  end matchcontinue;
-end getTypeName;
+public
 
 function constStrFriendly "return the DAE.Const as a friendly string. Used for debugging."
   input DAE.Const const;
@@ -1019,9 +724,7 @@ public function getDimensions
 algorithm
   outDimensions := match inType
     case DAE.T_ARRAY() then listAppend(inType.dims, getDimensions(inType.ty));
-    case DAE.T_METAARRAY() then DAE.DIM_UNKNOWN() :: getDimensions(inType.ty);
     case DAE.T_SUBTYPE_BASIC() then getDimensions(inType.complexType);
-    case DAE.T_METATYPE() then getDimensions(inType.ty);
     else {};
   end match;
 end getDimensions;

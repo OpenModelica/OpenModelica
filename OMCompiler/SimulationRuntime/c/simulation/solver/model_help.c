@@ -51,6 +51,7 @@
 #include "spatialDistribution.h"
 #include "../eval_dep.h"
 #include "../jacobian_util.h"
+#include "../simulation_input.h"
 
 /* Private function prototypes */
 void* syncTimerListAlloc(const void* data);
@@ -169,10 +170,68 @@ void saveZeroCrossings(DATA* data, threadData_t *threadData)
 {
   long i = 0;
 
+  /* the previous marked evaluation was at the point the solver accepted */
+  updateRelationsSettled(data);
+
   for(i=0;i<data->modelData->nZeroCrossings;i++)
     data->simulationInfo->zeroCrossingsPre[i] = data->simulationInfo->zeroCrossings[i];
 
+  functionZeroCrossingsMarked(data, threadData);
+}
+
+/**
+ * @brief Evaluate the zero crossings at a point that may be accepted and mark
+ * on which side the operands of each relation left the hysteresis band.
+ */
+void functionZeroCrossingsMarked(DATA* data, threadData_t *threadData)
+{
+  discardRelationsOutside(data);
+  data->simulationInfo->markRelationsOutside = 1;
   data->callback->function_ZeroCrossings(data, threadData, data->simulationInfo->zeroCrossings);
+  data->simulationInfo->markRelationsOutside = 0;
+}
+
+/**
+ * @brief A relation is settled once its operands left the hysteresis band
+ * after its last switch, and stays settled until it switches again.
+ */
+void updateRelationsSettled(DATA* data)
+{
+  long i;
+  /* an unfinished marked evaluation may have left marks from rejected points */
+  modelica_boolean finished = !data->simulationInfo->markRelationsOutside;
+
+  data->simulationInfo->markRelationsOutside = 0;
+  for(i=0; i<data->modelData->nRelations; i++)
+  {
+    modelica_boolean value = data->simulationInfo->storedRelations[i];
+    if(data->simulationInfo->relationsSettled[i] != value)
+      data->simulationInfo->relationsSettled[i] = finished && data->simulationInfo->relationsOutside[i] == value ? value : RELATION_NONE;
+  }
+}
+
+/**
+ * @brief Forget the marks of the last marked evaluation.
+ */
+void discardRelationsOutside(DATA* data)
+{
+  long i;
+
+  for(i=0; i<data->modelData->nRelations; i++)
+    data->simulationInfo->relationsOutside[i] = RELATION_NONE;
+  data->simulationInfo->markRelationsOutside = 0;
+}
+
+/**
+ * @brief Forget the settled state, e.g. when initialization starts again.
+ */
+void resetRelationsSettled(DATA* data)
+{
+  long i;
+
+  for(i=0; i<data->modelData->nRelations; i++)
+    data->simulationInfo->relationsSettled[i] = RELATION_NONE;
+  discardRelationsOutside(data);
 }
 
 /*! \fn copyStartValuestoInitValues
@@ -510,6 +569,30 @@ modelica_boolean sparsitySanityCheck(SPARSE_PATTERN *sparsePattern, int nlsSize,
  *  \param [in]  [data]
  *  \param [in]  [stream]
  */
+/**
+ * @brief The description of zero crossing i from the init file, and the
+ * equations it occurs in: their number, then the equations.
+ */
+const char* zeroCrossingDescription(DATA *data, int i, int **out_EquationIndexes)
+{
+  const STATIC_MODEL_DATA *s = data->modelData->staticData;
+  if (!s || i < 0 || (size_t) i >= s->nZeroCrossings) {
+    *out_EquationIndexes = NULL;
+    return "empty";
+  }
+  *out_EquationIndexes = s->zeroCrossingEquations[i];
+  return s->zeroCrossingDescriptions[i];
+}
+
+const char* relationDescription(DATA *data, int i)
+{
+  const STATIC_MODEL_DATA *s = data->modelData->staticData;
+  if (!s || i < 0 || (size_t) i >= s->nRelations) {
+    return "empty";
+  }
+  return s->relationDescriptions[i];
+}
+
 void printRelations(DATA *data, int stream)
 {
   long i;
@@ -522,7 +605,7 @@ void printRelations(DATA *data, int stream)
   infoStreamPrint(stream, 1, "status of relations at time=%.12g", data->localData[0]->timeValue);
   for(i=0; i<data->modelData->nRelations; i++)
   {
-    infoStreamPrint(stream, 0, "[%ld] (pre: %s) %s = %s", i+1, data->simulationInfo->relationsPre[i] ? " true" : "false", data->simulationInfo->relations[i] ? " true" : "false", data->callback->relationDescription(i));
+    infoStreamPrint(stream, 0, "[%ld] (pre: %s) %s = %s", i+1, data->simulationInfo->relationsPre[i] ? " true" : "false", data->simulationInfo->relations[i] ? " true" : "false", relationDescription(data, i));
   }
   messageClose(stream);
 }
@@ -547,7 +630,7 @@ void printZeroCrossings(DATA *data, int stream)
   for(i=0; i<data->modelData->nZeroCrossings; i++)
   {
     int *eq_indexes;
-    const char *exp_str = data->callback->zeroCrossingDescription(i,&eq_indexes);
+    const char *exp_str = zeroCrossingDescription(data, i, &eq_indexes);
     infoStreamPrintWithEquationIndexes(stream, omc_dummyFileInfo, 0, eq_indexes, "[%ld] (pre: %s) %s = %s", i+1, (data->simulationInfo->zeroCrossingsPre[i] > 0.0) ? " true" : "false", (data->simulationInfo->zeroCrossings[i] > 0.0) ? " true" : "false", exp_str);
   }
   messageClose(stream);
@@ -1126,7 +1209,7 @@ void allocModelDataVars(MODEL_DATA* modelData, modelica_boolean allocAlias, thre
   modelData->stringParameterData = (STATIC_STRING_DATA*) omc_alloc_interface.malloc_uncollectable(modelData->nParametersStringArray * sizeof(STATIC_STRING_DATA));
   assertStreamPrint(threadData, modelData->nParametersStringArray == 0 || modelData->stringParameterData != NULL, "Out of memory");
 
-  // Enumeration types, which only read_input_xml fills
+  // Enumeration types, which read_input fills
   for (long i = 0; i < modelData->nVariablesIntegerArray; i++) {
     modelData->integerVarsData[i].enumeration = NULL;
   }
@@ -1135,6 +1218,7 @@ void allocModelDataVars(MODEL_DATA* modelData, modelica_boolean allocAlias, thre
   }
   modelData->nEnumerationTypes = 0;
   modelData->enumerationTypes = NULL;
+  modelData->staticData = NULL;
 
   // Sensitivity
   modelData->realSensitivityData = (STATIC_REAL_DATA*) omc_alloc_interface.malloc_uncollectable(modelData->nSensitivityVars * sizeof(STATIC_REAL_DATA));
@@ -1252,6 +1336,7 @@ void freeModelDataVars(MODEL_DATA* modelData)
   free(modelData->enumerationTypes);
   modelData->enumerationTypes = NULL;
   modelData->nEnumerationTypes = 0;
+  freeStaticModelData(modelData);
 
   freeModelDataVarArrays(modelData);
 }
@@ -1259,9 +1344,7 @@ void freeModelDataVars(MODEL_DATA* modelData)
 /**
  * @brief Free the var data arrays allocated by `allocModelDataVars`.
  *
- * Leaves the VAR_INFO strings alone. Use this instead of `freeModelDataVars`
- * when the strings were not allocated by `read_var_info`, e.g. for FMUs, where
- * `read_input_fmu` points them at string literals in the generated code.
+ * Leaves the VAR_INFO strings alone; `freeModelDataVars` frees both.
  *
  * @param modelData   Pointer to model data.
  */
@@ -1521,7 +1604,7 @@ void initializeDataStruc(DATA *data, threadData_t *threadData)
   memset(data->localData, 0, SIZERINGBUFFER * sizeof(SIMULATION_DATA));
   lookupRingBuffer(data->simulationData, (void**) data->localData);
 
-  /* modelData vars, parameter and alias arrays are already allocated in read_input_xml */
+  /* modelData vars, parameter and alias arrays are already allocated in read_input */
 
   data->modelData->samplesInfo = (SAMPLE_INFO*) omc_alloc_interface.malloc_uncollectable(data->modelData->nSamples * sizeof(SAMPLE_INFO));
   data->simulationInfo->nextSampleEvent = data->simulationInfo->startTime;
@@ -1555,6 +1638,9 @@ void initializeDataStruc(DATA *data, threadData_t *threadData)
   data->simulationInfo->relations = (modelica_boolean*) calloc(data->modelData->nRelations, sizeof(modelica_boolean));
   data->simulationInfo->relationsPre = (modelica_boolean*) calloc(data->modelData->nRelations, sizeof(modelica_boolean));
   data->simulationInfo->storedRelations = (modelica_boolean*) calloc(data->modelData->nRelations, sizeof(modelica_boolean));
+  data->simulationInfo->relationsSettled = (modelica_boolean*) malloc(data->modelData->nRelations*sizeof(modelica_boolean));
+  data->simulationInfo->relationsOutside = (modelica_boolean*) malloc(data->modelData->nRelations*sizeof(modelica_boolean));
+  resetRelationsSettled(data);
   data->simulationInfo->mathEventsValuePre = (modelica_real*) malloc(data->modelData->nMathEvents*sizeof(modelica_real));
   data->simulationInfo->zeroCrossingIndex = (long*) malloc(data->modelData->nZeroCrossings*sizeof(long));
   /* initialize zeroCrossingsIndex with corresponding index is used by events lists */
@@ -1607,7 +1693,7 @@ void initializeDataStruc(DATA *data, threadData_t *threadData)
 #endif
   {
     data->simulationInfo->linearSystemData = (LINEAR_SYSTEM_DATA*) omc_alloc_interface.malloc_uncollectable(data->modelData->nLinearSystems*sizeof(LINEAR_SYSTEM_DATA));
-    data->callback->initialLinearSystem(data->modelData->nLinearSystems, data->simulationInfo->linearSystemData);
+    linearSystemsFromInitFile(data, threadData);
   }
 #endif
 
@@ -1618,7 +1704,7 @@ void initializeDataStruc(DATA *data, threadData_t *threadData)
 #endif
   {
     data->simulationInfo->nonlinearSystemData = (NONLINEAR_SYSTEM_DATA*) omc_alloc_interface.malloc_uncollectable(data->modelData->nNonLinearSystems*sizeof(NONLINEAR_SYSTEM_DATA));
-    data->callback->initialNonLinearSystem(data->modelData->nNonLinearSystems, data->simulationInfo->nonlinearSystemData);
+    nonlinearSystemsFromInitFile(data, threadData);
   }
 #endif
 
@@ -1729,13 +1815,7 @@ void deInitializeDataStruc(DATA *data)
   omc_alloc_interface.free_uncollectable(data->localData);
   freeRingBuffer(data->simulationData);
 
-  if (data->callback->read_input_fmu) {
-    /* FMI 1.0: `read_input_fmu` points the VAR_INFO strings at literals in the generated code,
-     * but the arrays were still allocated by `allocModelDataVars` in `fmi2Instantiate`. */
-    freeModelDataVarArrays(data->modelData);
-  } else {
-    freeModelDataVars(data->modelData);
-  }
+  freeModelDataVars(data->modelData);
 
   omc_alloc_interface.free_uncollectable(data->modelData->samplesInfo);
   free(data->simulationInfo->nextSampleTimes);
@@ -1755,6 +1835,8 @@ void deInitializeDataStruc(DATA *data)
   free(data->simulationInfo->relations);
   free(data->simulationInfo->relationsPre);
   free(data->simulationInfo->storedRelations);
+  free(data->simulationInfo->relationsSettled);
+  free(data->simulationInfo->relationsOutside);
   free(data->simulationInfo->mathEventsValuePre);
   free(data->simulationInfo->zeroCrossingIndex);
   free(data->simulationInfo->states_left);
@@ -1856,7 +1938,7 @@ void deInitializeDataStruc(DATA *data)
   /* Free model info xml data */
   modelInfoDeinit(&(data->modelData->modelDataXml));
 
-  /* GC_strdup'd from the init XML and the command line. */
+  /* GC_strdup'd from the init file and the command line. */
   omc_rc_release((void*) data->simulationInfo->solverMethod);
   omc_rc_release((void*) data->simulationInfo->outputFormat);
   omc_rc_release((void*) data->simulationInfo->variableFilter);
@@ -1921,12 +2003,12 @@ modelica_integer _event_integer(modelica_real x, modelica_integer index, DATA *d
   modelica_real value;
   if(data->simulationInfo->discreteCall && !data->simulationInfo->solveContinuous)
   {
-    data->simulationInfo->mathEventsValuePre[index] = (modelica_integer)floor(x);
+    data->simulationInfo->mathEventsValuePre[index] = floor(x);
   }
 
   value = data->simulationInfo->mathEventsValuePre[index];
 
-  return value;
+  return modelica_integer_from_real(value);
 }
 
 /*! \fn _event_floor

@@ -1,7 +1,6 @@
 // name: Bouncing Ball (Quoted identifiers using Japanese UTF-8 characters)
 // status: correct
 // teardown_command: rm -f JapaneseBouncingBall* output.log
-// cflags: -d=-newInst
 // suite: disabled
 
 loadFile("JBouncingBall.mo");

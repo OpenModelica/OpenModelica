@@ -38,6 +38,10 @@ members = [
   "openmodelica_frontend",
   "openmodelica_frontend_base",
   "openmodelica_backend",
+  "openmodelica_backend_opt",
+  "openmodelica_simcode",
+  "openmodelica_hpcom",
+  "openmodelica_backend_pipeline",
   "openmodelica_backend_tools",
   "openmodelica_backend_types",
   "openmodelica_simcode_types",
@@ -68,7 +72,6 @@ members = [
   "openmodelica_codegen_c",
   "openmodelica_codegen_fmu",
   "openmodelica_codegen_fmu_c",
-  "openmodelica_codegen_xml",
   "openmodelica_codegen",
   "openmodelica_codegen_cpp_common",
   "openmodelica_codegen_cpp_ext",
@@ -79,6 +82,7 @@ members = [
   "openmodelica_scripting_qt",
   "openmodelica_modelica_utilities",
   "libopenmodelica_compiler",
+  "omc_capi",
   "openmodelica_wasi",
   "openmodelica_wasi_libc",
   "openmodelica_zip",
@@ -105,6 +109,7 @@ members = [
   "../../SimulationRuntime/rust/openmodelica_mat_writer",
   "../../SimulationRuntime/rust/openmodelica_arrow_writer",
   "../../SimulationRuntime/rust/openmodelica_hdf5_result",
+  "../../SimulationRuntime/rust/openmodelica_init_file",
   "../../SimulationRuntime/rust/openmodelica_nls",
   "../../SimulationRuntime/rust/openmodelica_plt_writer",
   "../../SimulationRuntime/rust/openmodelica_regex",
@@ -112,6 +117,7 @@ members = [
   "../../SimulationRuntime/rust/openmodelica_result_cli",
   "../../SimulationRuntime/rust/openmodelica_result_diff",
   "../../SimulationRuntime/rust/openmodelica_result_files",
+  "../../SimulationRuntime/rust/openmodelica_result_plot",
   "../../SimulationRuntime/rust/openmodelica_result_web",
   "../../SimulationRuntime/rust/openmodelica_sim_meta",
   "../../SimulationRuntime/rust/openmodelica_simulation_runtime",
@@ -163,13 +169,8 @@ serde_json = "1"
 # in .cargo/config.toml (this image has no libzmq.pc).
 zmq = "0.10"
 # WebAssembly JIT backend for the `wasm-jit` simCodeTarget
-# (openmodelica_codegen_wasm_jit): wasm-encoder emits the module, wasmer
-# JIT-compiles and runs it in-process, replacing the C->.so->dlopen path of
-# -d=gen. wasmer (not wasmtime) is used because its `js` backend can later JIT
-# *inside* a browser-wasm build of omc, which wasmtime cannot; here we select
-# the native `sys`/cranelift backend. wasmer errors are wrapped with
-# anyhow::anyhow! via the `wt` helper (their Debug formatting), since the
-# crate's many engine error types do not share one anyhow-convertible type.
+# (openmodelica_codegen_wasm_jit): wasm-encoder emits the module, which an
+# engine below JIT-compiles and runs in-process.
 wasm-encoder = "0.263"
 # Engine backends for the wasm-jit target, selected by feature/target in
 # openmodelica_codegen_wasm_jit: wasmtime (native default, fastest cranelift),
@@ -219,15 +220,21 @@ openmodelica_animation = { path = "openmodelica_animation" }
 openmodelica_mat_writer = { path = "../../SimulationRuntime/rust/openmodelica_mat_writer" }
 openmodelica_arrow_writer = { path = "../../SimulationRuntime/rust/openmodelica_arrow_writer" }
 openmodelica_hdf5_result = { path = "../../SimulationRuntime/rust/openmodelica_hdf5_result" }
+openmodelica_init_file = { path = "../../SimulationRuntime/rust/openmodelica_init_file" }
 arrow-array = { version = "60", default-features = false }
 arrow-schema = { version = "60", default-features = false }
 arrow-ipc = { version = "60", default-features = false }
 openmodelica_mat_reader = { path = "../../SimulationRuntime/rust/openmodelica_mat_reader", features = ["vfs"] }
 openmodelica_result_diff = { path = "../../SimulationRuntime/rust/openmodelica_result_diff" }
 openmodelica_result_files = { path = "../../SimulationRuntime/rust/openmodelica_result_files", features = ["vfs"] }
+openmodelica_result_plot = { path = "../../SimulationRuntime/rust/openmodelica_result_plot" }
 openmodelica_plt_writer = { path = "../../SimulationRuntime/rust/openmodelica_plt_writer" }
 openmodelica_sim_meta = { path = "../../SimulationRuntime/rust/openmodelica_sim_meta", features = ["vfs"] }
 openmodelica_backend = { path = "openmodelica_backend" }
+openmodelica_backend_opt = { path = "openmodelica_backend_opt" }
+openmodelica_simcode = { path = "openmodelica_simcode" }
+openmodelica_hpcom = { path = "openmodelica_hpcom" }
+openmodelica_backend_pipeline = { path = "openmodelica_backend_pipeline" }
 openmodelica_backend_tools = { path = "openmodelica_backend_tools" }
 openmodelica_backend_types = { path = "openmodelica_backend_types" }
 openmodelica_simcode_types = { path = "openmodelica_simcode_types" }
@@ -253,7 +260,6 @@ openmodelica_codegen_cfunctions = { path = "openmodelica_codegen_cfunctions" }
 openmodelica_codegen_c = { path = "openmodelica_codegen_c" }
 openmodelica_codegen_fmu = { path = "openmodelica_codegen_fmu" }
 openmodelica_codegen_fmu_c = { path = "openmodelica_codegen_fmu_c" }
-openmodelica_codegen_xml = { path = "openmodelica_codegen_xml" }
 openmodelica_codegen_cpp = { path = "openmodelica_codegen_cpp" }
 openmodelica_codegen_cpp_common = { path = "openmodelica_codegen_cpp_common" }
 openmodelica_codegen_cpp_ext = { path = "openmodelica_codegen_cpp_ext" }

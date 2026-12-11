@@ -1,10 +1,10 @@
-//! MetaModelica-ABI compatibility shims for OMEdit (built with `-DOMC_RUST_ABI`).
+//! MetaModelica-ABI compatibility shims for OMEdit.
 //!
 //! OMEdit's in-process command path calls the MMC entry points `omc_Main_init` /
-//! `omc_Main_handleCommand` (and the GC/Windows no-ops), exchanging values built
+//! `omc_Main_handleCommand` (and the Windows no-op), exchanging values built
 //! with the `mmc_mk_*` constructors from `include/omc_rust_embedding.h`. That
-//! header replaces the real MMC value/runtime with a trivial malloc-boxed value
-//! (no OMC Boehm GC); these shims implement the entry points over the safe Rust
+//! header replaces the real MMC value/runtime with a trivial malloc-boxed value;
+//! these shims implement the entry points over the safe Rust
 //! embedding ABI ([`crate::omc_compiler_eval_keep`] etc.), reading and freeing
 //! those boxes at the boundary.
 //!
@@ -18,7 +18,7 @@
 //! OMEdit's init/command calls run on one thread.
 
 use std::cell::RefCell;
-use std::ffi::{CString, c_char, c_int, c_void};
+use std::ffi::{CStr, CString, c_char, c_int, c_long, c_void};
 use std::panic::catch_unwind;
 use std::ptr;
 use std::sync::atomic::{AtomicPtr, Ordering};
@@ -94,11 +94,6 @@ unsafe fn make_scon_box(s: *const c_char) -> *mut OmcRtBox {
 /// safe to free at the next call. (Single-threaded; the atomic just satisfies
 /// `Sync` for the static.)
 static PREV_REPLY: AtomicPtr<OmcRtBox> = AtomicPtr::new(ptr::null_mut());
-
-/// GC no-op: the Rust runtime owns and lazily initialises its own collector.
-/// Kept so OMEdit's `omc_System_initGarbageCollector(NULL)` call links.
-#[unsafe(no_mangle)]
-pub extern "C" fn omc_System_initGarbageCollector(_thread_data: *mut c_void) {}
 
 /// OMEdit (Utilities.cpp) calls this omc `System.*` function directly to learn the
 /// MSYS2 platform ("ucrt64"/"mingw64"). Interned so the returned pointer stays valid.
@@ -178,10 +173,25 @@ pub extern "C" fn omc_Main_handleCommand(thread_data: *mut c_void, imsg: *mut c_
 #[unsafe(no_mangle)]
 pub extern "C" fn omc_Main_setWindowsPaths(_thread_data: *mut c_void, _in_om_home: *mut c_void) {}
 
-// OMEdit calls this Settings runtime symbol once at startup (OMEditApplication,
-// via settingsimpl.h) to discover OPENMODELICAHOME. Providing it here lets OMEdit
-// drop `-lomcruntime` entirely (the MMC value runtime) — the only other symbols
-// it pulled from there (ModelInstanceReference_get/release) are exported above.
+/// The `stringHashDjb2` builtin of a boxed string. OMEdit finds omc's
+/// `<hash>.fmutmp` directory with it.
+#[unsafe(no_mangle)]
+pub extern "C" fn stringHashDjb2(boxed: *mut c_void) -> c_long {
+    unsafe {
+        let b = boxed as *mut OmcRtBox;
+        let s = if b.is_null() || (*b).s.is_null() {
+            c""
+        } else {
+            CStr::from_ptr((*b).s)
+        };
+        let hash = metamodelica::stringHashDjb2(s.to_string_lossy());
+        free_box(b);
+        hash as c_long
+    }
+}
+
+// OMEdit and OMNotebook call this once at startup to discover
+// OPENMODELICAHOME.
 thread_local! {
     static INSTALL_DIR: RefCell<Option<CString>> = const { RefCell::new(None) };
 }

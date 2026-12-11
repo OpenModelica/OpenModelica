@@ -12,3 +12,13 @@ edition = "2024"
 # orders rust_libopenmodelica before this binary. The wasm-jit engine choice
 # (wasmtime default, or engine-wasmer) is a feature of libopenmodelica_compiler,
 # selected when that crate is built.
+
+# omgendoc, built only on Linux, where libOpenModelicaCompiler.so exports
+# `omgendoc_cli_run`.
+[[bin]]
+name = "openmodelica-gendoc"
+path = "src/bin/openmodelica-gendoc.rs"
+required-features = ["gendoc"]
+
+[features]
+gendoc = []

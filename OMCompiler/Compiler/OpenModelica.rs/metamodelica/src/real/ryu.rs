@@ -6,8 +6,7 @@ use arcstr::ArcStr;
 
 /// Converts Real to String.
 ///
-/// Mirrors the C runtime's `realString` (`SimulationRuntime/c/meta/realString.c`):
-/// the shortest round-trip representation (ryu's `d2s`; Rust's `{:e}` is the
+/// The shortest round-trip representation (ryu's `d2s`; Rust's `{:e}` is the
 /// same shortest form) post-processed by `ryu_to_hr` with `real_output=true`,
 /// so round values keep a trailing `.0` (`3.0` → `"3.0"`, never `"3"`).
 pub fn realString(r: Real) -> ArcStr {

@@ -278,6 +278,23 @@ public
     end match;
   end isScalarProduct;
 
+  function isMultiplication
+    input Operator operator;
+    output Boolean res;
+  algorithm
+    res := match operator.op
+      case Op.MUL then true;
+      case Op.MUL_EW then true;
+      case Op.MUL_SCALAR_ARRAY then true;
+      case Op.MUL_ARRAY_SCALAR then true;
+      case Op.MUL_VECTOR_MATRIX then true;
+      case Op.MUL_MATRIX_VECTOR then true;
+      case Op.SCALAR_PRODUCT then true;
+      case Op.MATRIX_PRODUCT then true;
+      else false;
+    end match;
+  end isMultiplication;
+
   function fromAbsyn
     input Absyn.Operator inOperator;
     output Operator outOperator;
@@ -638,15 +655,58 @@ public
     output Operator op = OPERATOR(ty, Op.ADD, false);
   end makeAdd;
 
+  function makeAddCheckType
+    input Type ty;
+    output Operator op = OPERATOR(ty, Op.ADD, false);
+  algorithm
+    () := match Type.arrayElementType(ty)
+      case Type.INTEGER() then ();
+      case Type.REAL() then ();
+      case Type.STRING() then ();
+      case Type.UNKNOWN() then ();
+      else algorithm
+        Error.addSourceMessage(Error.FOUND_WRONG_TYPE, {opToString(op.op), "String or numeric type", Type.toString(ty)}, sourceInfo());
+      then fail();
+    end match;
+  end makeAddCheckType;
+
   function makeSub
     input Type ty;
     output Operator op = OPERATOR(ty, Op.SUB, false);
   end makeSub;
 
+  function makeSubCheckType
+    input Type ty;
+    output Operator op = OPERATOR(ty, Op.SUB, false);
+  algorithm
+    () := match Type.arrayElementType(ty)
+      case Type.INTEGER() then ();
+      case Type.REAL() then ();
+      case Type.UNKNOWN() then ();
+      else algorithm
+        Error.addSourceMessage(Error.FOUND_WRONG_TYPE, {opToString(op.op), "numeric type", Type.toString(ty)}, sourceInfo());
+      then fail();
+    end match;
+  end makeSubCheckType;
+
   function makeMul
     input Type ty;
     output Operator op = OPERATOR(ty, Op.MUL, false);
   end makeMul;
+
+  function makeMulCheckType
+    input Type ty;
+    output Operator op = OPERATOR(ty, Op.MUL, false);
+  algorithm
+    () := match Type.arrayElementType(ty)
+      case Type.INTEGER() then ();
+      case Type.REAL() then ();
+      case Type.UNKNOWN() then ();
+      else algorithm
+        Error.addSourceMessage(Error.FOUND_WRONG_TYPE, {opToString(op.op), "numeric type", Type.toString(ty)}, sourceInfo());
+      then fail();
+    end match;
+  end makeMulCheckType;
 
   function makeScalarProduct
     input Type ty;
@@ -694,6 +754,19 @@ public
     output Operator op = OPERATOR(ty, Op.AND, false);
   end makeAnd;
 
+  function makeAndCheckType
+    input Type ty;
+    output Operator op = OPERATOR(ty, Op.AND, false);
+  algorithm
+    () := match Type.arrayElementType(ty)
+      case Type.BOOLEAN() then ();
+      case Type.UNKNOWN() then ();
+      else algorithm
+        Error.addSourceMessage(Error.FOUND_WRONG_TYPE, {opToString(op.op), "Boolean", Type.toString(ty)}, sourceInfo());
+      then fail();
+    end match;
+  end makeAndCheckType;
+
   function makeOr
     input Type ty;
     output Operator op = OPERATOR(ty, Op.OR, false);
@@ -703,6 +776,19 @@ public
     input Type ty;
     output Operator op = OPERATOR(ty, Op.NOT, false);
   end makeNot;
+
+  function makeNotCheckType
+    input Type ty;
+    output Operator op = OPERATOR(ty, Op.NOT, false);
+  algorithm
+    () := match Type.arrayElementType(ty)
+      case Type.BOOLEAN() then ();
+      case Type.UNKNOWN() then ();
+      else algorithm
+        Error.addSourceMessage(Error.FOUND_WRONG_TYPE, {opToString(op.op), "Boolean", Type.toString(ty)}, sourceInfo());
+      then fail();
+    end match;
+  end makeNotCheckType;
 
   function makeLess
     input Type ty;

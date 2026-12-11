@@ -1,7 +1,6 @@
 // name:     String1
 // keywords: ffi
 // status:   correct
-// cflags: -d=newInst
 //
 //
 

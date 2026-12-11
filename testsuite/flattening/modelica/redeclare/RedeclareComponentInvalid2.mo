@@ -9,7 +9,6 @@
 class RedeclareComponentInvalid2
   replaceable Real r;
   redeclare Real r(start = 1.0);
-  annotation(__OpenModelica_commandLineOptions="-d=-newInst");
 end RedeclareComponentInvalid2;
 
 // Result:

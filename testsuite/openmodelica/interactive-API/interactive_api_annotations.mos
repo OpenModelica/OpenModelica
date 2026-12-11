@@ -1,7 +1,6 @@
 // name: Test Interactive API for Annotations
 // keywords: Graphical API, annotations
 // status: correct
-// cflags: -d=newInst
 // Subset of the Graphical API for annotations
 //
 

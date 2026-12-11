@@ -1,7 +1,6 @@
 // name: getConnectorCount
 // keywords:
 // status: correct
-// cflags: -d=newInst
 
 loadString("
   connector C

@@ -36,7 +36,7 @@
 encapsulated package NFInteractive
 " file:        NFInteractive.mo
   package:     NFInteractive
-  description: Evaluates script statements with the new frontend (-d=nfScripting).
+  description: Evaluates script statements with the new frontend.
 
   Script variables stay in SymbolTable, where the scripting API reads them. A
   name the new frontend does not find otherwise is looked up there through
@@ -53,7 +53,6 @@ import DAE;
 import Error;
 import ErrorTypes;
 import Expression;
-import FGraph;
 import Global;
 import InteractiveTypes;
 import List;
@@ -85,14 +84,19 @@ function evaluate
    prints nothing; a failing statement fails, as in the old frontend's loop."
   input GlobalScript.Statement statement;
   output String result;
+protected
+  Option<Boolean> api_mode;
 algorithm
+  api_mode := NFInstContext.setApiMode(false);
   try
     result := evaluateStatement(statement);
   else
     releaseClearedScope();
+    NFInstContext.restoreApiMode(api_mode);
     fail();
   end try;
   releaseClearedScope();
+  NFInstContext.restoreApiMode(api_mode);
 end evaluate;
 
 function evaluateStatement
@@ -147,7 +151,7 @@ algorithm
   try
     exp := emptyArrayExp(value, ty);
   else
-    exp := Expression.unelabExp(ValuesUtil.valueExp(value));
+    exp := valueAbsynExp(value);
     // Absyn holds strings as written, with escape sequences.
     (exp, _) := AbsynUtil.traverseExp(exp, escapeString, 0);
   end try;
@@ -159,6 +163,34 @@ algorithm
 end lookupVariable;
 
 protected
+function valueAbsynExp
+  "Expression.unelabExp(ValuesUtil.valueExp(value)), extended to code values
+   (type and variable names) and arrays of them."
+  input Values.Value value;
+  output Absyn.Exp exp;
+algorithm
+  exp := match value
+    case Values.CODE() then Absyn.CODE(value.A);
+    case Values.ARRAY() guard isCodeValue(value)
+      then Absyn.ARRAY(list(valueAbsynExp(v) for v in value.valueLst));
+    else Expression.unelabExp(ValuesUtil.valueExp(value));
+  end match;
+end valueAbsynExp;
+
+function isCodeValue
+  "True for a code value and for an array whose first element is one."
+  input Values.Value value;
+  output Boolean res;
+algorithm
+  res := match value
+    local
+      Values.Value v;
+    case Values.CODE() then true;
+    case Values.ARRAY(valueLst = v :: _) then isCodeValue(v);
+    else false;
+  end match;
+end isCodeValue;
+
 function escapeString
   input output Absyn.Exp exp;
   input output Integer dummy;
@@ -484,7 +516,7 @@ algorithm
   Absyn.CREF_IDENT(name = name, subscripts = subs) := cref;
   ty := if listEmpty(subs) and not Types.isUnknownType(emptyArrayType) then emptyArrayType else Types.typeOfValue(value);
   SymbolTable.addVar(DAE.CREF_IDENT(name, ty,
-    list(evaluateSubscript(s, info) for s in subs)), value, FGraph.empty());
+    list(evaluateSubscript(s, info) for s in subs)), value);
 end assignVariable;
 
 function evaluateSubscript

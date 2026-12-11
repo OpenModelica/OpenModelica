@@ -33,14 +33,12 @@ pub fn realDiv(r1: Real, r2: Real) -> Result<Real> {
 }
 
 /// Real division `/` with MetaModelica failure semantics: dividing by exactly
-/// zero is a *recoverable* MetaModelica failure, not `inf`/`nan`. The C runtime
-/// generated for every `Real / Real` emits `if (denom == 0) goto fail;` before
-/// the division, so a zero divisor fails the enclosing `match`/`matchcontinue`
-/// arm rather than producing a non-finite constant. mmtorust lowers the `/`
-/// operator (`BinOpKind::Div`) through this helper so the same observable
-/// behaviour holds — e.g. `ExpressionSimplify.simplifyBinaryConst` must *fail*
-/// on `1.0 / 0.0` (leaving the expression unsimplified) instead of folding it
-/// to `RCONST(inf)`.
+/// zero is a *recoverable* MetaModelica failure, not `inf`/`nan`: a zero
+/// divisor fails the enclosing `match`/`matchcontinue` arm rather than
+/// producing a non-finite constant. mmtorust lowers the `/` operator
+/// (`BinOpKind::Div`) through this helper — e.g.
+/// `ExpressionSimplify.simplifyBinaryConst` must *fail* on `1.0 / 0.0` (leaving
+/// the expression unsimplified) instead of folding it to `RCONST(inf)`.
 #[inline(always)]
 pub fn real_div_checked(r1: Real, r2: Real) -> Result<Real> {
     if r2.0 == 0.0 {
@@ -89,7 +87,7 @@ pub fn realNeg(x: Real) -> Real {
 }
 
 /// Modelica `sign(v)` builtin: the signum of a Real, returning an Integer
-/// `-1`, `0`, or `1` (see ModelicaBuiltin.mo `function sign`). Note this is
+/// `-1`, `0`, or `1` (see NFModelicaBuiltin.mo `function sign`). Note this is
 /// NOT `f64::signum`, which returns `±1.0` for zero/negative-zero; Modelica
 /// requires `sign(0) == 0`. Integer arguments are coerced to Real at the call
 /// site (the builtin's formal is `Real v`), so a single Real overload suffices.

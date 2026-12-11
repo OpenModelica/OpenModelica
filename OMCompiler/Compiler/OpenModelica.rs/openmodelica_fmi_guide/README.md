@@ -76,7 +76,7 @@ depend on an earlier one (`csSolver` depends on `fmiType`).
 
 | Key       | Effect when `when` holds                                         |
 | --------- | ---------------------------------------------------------------- |
-| `exclude` | Rules options out: `{ "fmiVersion": ["1.0"] }`                   |
+| `exclude` | Rules options out: `{ "fmiVersion": ["2.0"] }`                   |
 | `score`   | Adds points: 1 slight, 2 clear, 3 strong; negative speaks against |
 | `warn`    | Shows a warning                                                  |
 | `advice`  | Shows a tip                                                      |
@@ -137,8 +137,8 @@ The crate has the file built in and answers JSON requests (`call`):
 
 It is part of omc, but it is not a scripting function:
 
-- The C omc has it in `libomcruntime_rust` as `omcrs_fmi_guide(request)`.
-  Desktop OMEdit calls that.
+- `libomcruntime_rust` has it as `omcrs_fmi_guide(request)`. Desktop OMEdit
+  calls that.
 - The Rust omc exports `omc_fmi_guide(request)` from its WebAssembly module.
   The workers of the web clients pass requests to it (`fmiGuide`).
 

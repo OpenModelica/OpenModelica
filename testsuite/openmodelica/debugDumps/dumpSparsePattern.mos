@@ -1,7 +1,6 @@
 // name: dumpSparsePattern.mos
 // keywords: omc debug dump
 // status: correct
-// cflags: -d=-newInst
 // suite: disabled
 // 
 // omc debug dump: +d=dumpSparsePattern
@@ -62,6 +61,6 @@ buildModel(testDumpSparsePattern); getErrorString();
 // Print sparse pattern: 1
 // Row[1] = {1}
 //
-// {"testDumpSparsePattern","testDumpSparsePattern_init.xml"}
+// {"testDumpSparsePattern","testDumpSparsePattern_init.bin"}
 // ""
 // endResult

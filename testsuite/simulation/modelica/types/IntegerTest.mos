@@ -2,7 +2,6 @@
 // keywords: Test that Integer works fine
 // status:   correct
 // teardown_command: rm -rf IntegerTest_* IntegerTest.exe IntegerTest.bat IntegerTest.cpp IntegerTest.makefile IntegerTest.libs IntegerTest.log output.log
-// suite: 63bit
 
 
 loadFile("IntegerTest.mo"); getErrorString();
@@ -15,21 +14,21 @@ simulate(IntegerTest, stopTime=0); getErrorString();
 //     resultFile = "IntegerTest_res.mat",
 //     simulationOptions = "startTime = 0.0, stopTime = 0.0, numberOfIntervals = 500, tolerance = 1e-06, method = 'auto', fileNamePrefix = 'IntegerTest', options = '', outputFormat = 'mat', variableFilter = '.*', cflags = '', simflags = ''",
 //     messages = "z: 2147483647: 2147483647
-// z * 2: 4294967294
+// z * 2: -2
 // z: 2147483647: 2147483647
-// z + 10: 2147483657
-// div(z, 2): 1073741828
+// z + 10: -2147483639
+// div(z, 2): -1073741819
 // z: 2147483647: 2147483647
-// z * 2: 4294967294
+// z * 2: -2
 // z: 2147483647: 2147483647
-// z + 10: 2147483657
-// div(z, 2): 1073741828
+// z + 10: -2147483639
+// div(z, 2): -1073741819
 // LOG_SUCCESS       | info    | The initialization finished successfully without homotopy method.
 // z: 2147483647: 2147483647
-// z * 2: 4294967294
+// z * 2: -2
 // z: 2147483647: 2147483647
-// z + 10: 2147483657
-// div(z, 2): 1073741828
+// z + 10: -2147483639
+// div(z, 2): -1073741819
 // LOG_SUCCESS       | info    | The simulation finished successfully.
 // "
 // end SimulationResult;

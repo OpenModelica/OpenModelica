@@ -120,8 +120,7 @@ pub fn clearRoots() {
     });
 }
 
-/// Add a cell to the current set. A no-op in the bootstrapped compiler, where
-/// a weak reference is the strong one.
+/// Add a cell to the current set.
 pub fn root<T: Clone + metamodelica::gc::MMTrace + 'static>(mutable: Mutable<T>) {
     if crate::Mutable::stats::enabled() {
         crate::Mutable::stats::bump(&crate::Mutable::stats::ROOTED);
@@ -184,12 +183,6 @@ impl<T: Clone> Default for MutableWeak<T> {
     fn default() -> Self {
         MutableWeak(Weak::new())
     }
-}
-
-/// Only the C compiler stores a value in place of a cell; the Rust port has
-/// real weak semantics and always has a cell.
-pub fn ofValue<T: Clone>(_val: T) -> MutableWeak<T> {
-    unreachable!("MutableWeak.ofValue is for the C compiler only")
 }
 
 pub fn value<T: Clone>(_weak: MutableWeak<T>) -> T {

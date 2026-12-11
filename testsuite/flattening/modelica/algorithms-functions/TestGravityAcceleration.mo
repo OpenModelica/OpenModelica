@@ -86,7 +86,6 @@ model TestGravityAcceleration
   Real gravity[3];
 equation
   gravity = w.gravityAcceleration({1,5,6});
-  annotation(__OpenModelica_commandLineOptions="-d=gen");
 end TestGravityAcceleration;
 
 

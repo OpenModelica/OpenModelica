@@ -2,10 +2,10 @@
 // keywords:
 // status: correct
 //
-// Tests if -d=nfAPI works fine for getElementModifierValues on replaceable *components*
+// Tests getElementModifierValues on replaceable *components*
 //
 
-setCommandLineOptions("-d=nfAPI,showStatement"); getErrorString();
+setCommandLineOptions("-d=showStatement"); getErrorString();
 
 loadModel(Modelica, {"4.1.0"}); getErrorString();
 loadFile("DC_Drive.mo"); getErrorString();

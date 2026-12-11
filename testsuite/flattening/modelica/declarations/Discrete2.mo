@@ -9,7 +9,6 @@ class Discrete2
   discrete Real x;
 equation
   x = sin(time);
-  annotation(__OpenModelica_commandLineOptions="-d=-newInst");
 end Discrete2;
 
 // Result:

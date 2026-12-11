@@ -359,8 +359,6 @@ public constant ErrorTypes.Message MODIFICATION_INDEX_NOT_FOUND = ErrorTypes.MES
   "Instantiation of array component: %s failed because index modification: %s is invalid.\n\tArray component: %s has more dimensions than binding %s.");
 public constant ErrorTypes.Message DUPLICATE_MODIFICATIONS_WARNING = ErrorTypes.MESSAGE(141, ErrorTypes.TRANSLATION(), ErrorTypes.WARNING(),
   "Duplicate modifications for attribute: %s in modifier: %s.\n\tConsidering only the first modification: %s and ignoring the rest %s.");
-public constant ErrorTypes.Message GENERATECODE_INVARS_HAS_FUNCTION_PTR = ErrorTypes.MESSAGE(142, ErrorTypes.SYMBOLIC(), ErrorTypes.ERROR(),
-  "%s has a function pointer as input. OpenModelica does not support this feature in the interactive environment. Suggested workaround: Call this function with the arguments you want from another function (that does not have function pointer input). Then call that function from the interactive environment instead.");
 public constant ErrorTypes.Message LOOKUP_FOUND_WRONG_TYPE = ErrorTypes.MESSAGE(143, ErrorTypes.TRANSLATION(), ErrorTypes.ERROR(),
   "Expected %s to be a %s, but found %s instead.");
 public constant ErrorTypes.Message DUPLICATE_ELEMENTS_NOT_SYNTACTICALLY_IDENTICAL = ErrorTypes.MESSAGE(144, ErrorTypes.TRANSLATION(), ErrorTypes.WARNING(),
@@ -411,8 +409,6 @@ public constant ErrorTypes.Message ELAB_CODE_EXP_FAILED = ErrorTypes.MESSAGE(166
   "Failed to elaborate %s as a code expression of type %s.");
 public constant ErrorTypes.Message EQUATION_TRANSITION_FAILURE = ErrorTypes.MESSAGE(167, ErrorTypes.TRANSLATION(), ErrorTypes.ERROR(),
   "Equations are not allowed in %s.");
-public constant ErrorTypes.Message METARECORD_CONTAINS_METARECORD_MEMBER = ErrorTypes.MESSAGE(168, ErrorTypes.TRANSLATION(), ErrorTypes.ERROR(),
-  "The called uniontype record (%s) contains a member (%s) that has a uniontype record as its type instead of a uniontype.");
 public constant ErrorTypes.Message INVALID_EXTERNAL_OBJECT = ErrorTypes.MESSAGE(169, ErrorTypes.TRANSLATION(), ErrorTypes.ERROR(),
   "Invalid external object %s, %s.");
 public constant ErrorTypes.Message CIRCULAR_COMPONENTS = ErrorTypes.MESSAGE(170, ErrorTypes.TRANSLATION(), ErrorTypes.ERROR(),
@@ -559,10 +555,6 @@ public constant ErrorTypes.Message FOUND_ELEMENT_NOT_IN_ORDER_FILE = ErrorTypes.
   "Got element %1 that was not referenced in the package.order file.");
 public constant ErrorTypes.Message ORDER_FILE_COMPONENTS = ErrorTypes.MESSAGE(241, ErrorTypes.GRAMMAR(), ErrorTypes.WARNING(),
   "Components referenced in the package.order file must be moved in full chunks. Either split the constants to different lines or make them subsequent in the package.order file.");
-public constant ErrorTypes.Message GUARD_EXPRESSION_TYPE_MISMATCH = ErrorTypes.MESSAGE(242, ErrorTypes.GRAMMAR(), ErrorTypes.ERROR(),
-  "Guard expressions need to be Boolean, got expression of type %s.");
-public constant ErrorTypes.Message FUNCTION_RETURNS_META_ARRAY = ErrorTypes.MESSAGE(243, ErrorTypes.TRANSLATION(), ErrorTypes.ERROR(),
-  "User-defined function calls that return Array<...> are not supported: %s.");
 public constant ErrorTypes.Message ASSIGN_UNKNOWN_ERROR = ErrorTypes.MESSAGE(244, ErrorTypes.TRANSLATION(), ErrorTypes.ERROR(),
   "Failed to elaborate assignment for some unknown reason: %1 := %2. File a bug report and we will make sure this error gets a better message in the future.");
 public constant ErrorTypes.Message WARNING_DEF_USE = ErrorTypes.MESSAGE(245, ErrorTypes.TRANSLATION(), ErrorTypes.WARNING(),
@@ -607,8 +599,6 @@ public constant ErrorTypes.Message BACKEND_DAE_TO_MODELICA = ErrorTypes.MESSAGE(
   "The following Modelica-like model represents the back-end DAE for the '%s' stage:\n%s");
 public constant ErrorTypes.Message NEGATIVE_DIMENSION_INDEX = ErrorTypes.MESSAGE(265, ErrorTypes.TRANSLATION(), ErrorTypes.ERROR(),
   "Negative dimension index (%s) for component %s.");
-public constant ErrorTypes.Message GENERATE_SEPARATE_CODE_DEPENDENCIES_FAILED = ErrorTypes.MESSAGE(266, ErrorTypes.SCRIPTING(), ErrorTypes.ERROR(),
-  "Failed to get dependencies for package %s. Perhaps there is an import to a non-existing package.");
 public constant ErrorTypes.Message CYCLIC_DEFAULT_VALUE = ErrorTypes.MESSAGE(267, ErrorTypes.SCRIPTING(), ErrorTypes.ERROR(),
   "The default value of %s causes a cyclic dependency.");
 public constant ErrorTypes.Message NAMED_ARG_TYPE_MISMATCH = ErrorTypes.MESSAGE(268, ErrorTypes.TRANSLATION(), ErrorTypes.ERROR(),
@@ -643,8 +633,6 @@ public constant ErrorTypes.Message EXT_LIBRARY_NOT_FOUND = ErrorTypes.MESSAGE(28
   "Could not find library %s in either of:%s");
 public constant ErrorTypes.Message EXT_LIBRARY_NOT_FOUND_DESPITE_COMPILATION_SUCCESS = ErrorTypes.MESSAGE(283, ErrorTypes.TRANSLATION(), ErrorTypes.WARNING(),
   "Could not find library %s despite compilation command %s in directory %s returning success.");
-public constant ErrorTypes.Message GENERATE_SEPARATE_CODE_DEPENDENCIES_FAILED_UNKNOWN_PACKAGE = ErrorTypes.MESSAGE(284, ErrorTypes.SCRIPTING(), ErrorTypes.ERROR(),
-  "Failed to get dependencies for package %s. %s contains an import to non-existing package %s.");
 public constant ErrorTypes.Message USE_OF_PARTIAL_CLASS = ErrorTypes.MESSAGE(285, ErrorTypes.TRANSLATION(), ErrorTypes.ERROR(),
   "component %s contains the definition of a partial class %s.\nPlease redeclare it to any package compatible with %s.");
 public constant ErrorTypes.Message SCANNER_ERROR = ErrorTypes.MESSAGE(286, ErrorTypes.SYNTAX(), ErrorTypes.ERROR(),
@@ -880,8 +868,6 @@ public constant ErrorTypes.Message INVALID_SPECIALIZATION_FOR_BINDING_EQUATION =
   "Component '%s' may not have a binding equation due to class specialization '%s'.");
 public constant ErrorTypes.Message INVALID_SPECIALIZATION_IN_ASSIGNMENT = ErrorTypes.MESSAGE(401, ErrorTypes.TRANSLATION(), ErrorTypes.ERROR(),
   "Component '%s' may not be assigned to due to class specialization '%s'.");
-public constant ErrorTypes.Message NF_PDE_NOT_IMPLEMENTED = ErrorTypes.MESSAGE(402, ErrorTypes.TRANSLATION(), ErrorTypes.NOTIFICATION(),
-  "PDEModelica is not yet supported by the new front-end, using the old front-end instead.");
 public constant ErrorTypes.Message NON_CONSTANT_IN_ENCLOSING_SCOPE = ErrorTypes.MESSAGE(403, ErrorTypes.TRANSLATION(), ErrorTypes.ERROR(),
   "Component '%s' was found in an enclosing scope but is not a constant.");
 public constant ErrorTypes.Message PARTIAL_DERIVATIVE_INPUT_NOT_FOUND = ErrorTypes.MESSAGE(404, ErrorTypes.TRANSLATION(), ErrorTypes.ERROR(),
@@ -1000,8 +986,6 @@ public constant ErrorTypes.Message EVAL_EXTERNAL_OBJECT_CONSTRUCTOR = ErrorTypes
   "OpenModelica requires that all external objects input arguments are possible to evaluate before initialization in order to avoid odd run-time failures, but %s is a variable.");
 public constant ErrorTypes.Message CLASS_ANNOTATION_DOES_NOT_EXIST = ErrorTypes.MESSAGE(536, ErrorTypes.SCRIPTING(), ErrorTypes.ERROR(),
   "Could not find class annotation %s in class %s.");
-public constant ErrorTypes.Message SEPARATE_COMPILATION_PACKAGE_FAILED = ErrorTypes.MESSAGE(537, ErrorTypes.SCRIPTING(), ErrorTypes.ERROR(),
-  "Failed to compile all functions in package %s.");
 public constant ErrorTypes.Message INVALID_ARRAY_DIM_IN_SCALAR_OP = ErrorTypes.MESSAGE(538, ErrorTypes.TRANSLATION(), ErrorTypes.ERROR(),
   "The operator scalar requires all dimension size to be 1, but the input has type %s.");
 public constant ErrorTypes.Message NON_STANDARD_OPERATOR_CLASS_DIRECTORY = ErrorTypes.MESSAGE(539, ErrorTypes.TRANSLATION(), ErrorTypes.WARNING(),
@@ -1026,10 +1010,6 @@ public constant ErrorTypes.Message OVERCONSTRAINED_OPERATOR_SIZE_ZERO = ErrorTyp
   "Ignoring overconstrained operator applied to array components having size zero: %s.");
 public constant ErrorTypes.Message OVERCONSTRAINED_OPERATOR_SIZE_ZERO_RETURN_FALSE = ErrorTypes.MESSAGE(552, ErrorTypes.TRANSLATION(), ErrorTypes.WARNING(),
   "Returning false from overconstrained operator applied to array components having size zero: %s.");
-public constant ErrorTypes.Message MISMATCHING_INTERFACE_TYPE = ErrorTypes.MESSAGE(553, ErrorTypes.SCRIPTING(), ErrorTypes.ERROR(),
-  "__OpenModelica_Interface types are incompatible. Got interface type '%s', expected something compatible with '%s'.");
-public constant ErrorTypes.Message MISSING_INTERFACE_TYPE = ErrorTypes.MESSAGE(554, ErrorTypes.SCRIPTING(), ErrorTypes.ERROR(),
-  "Annotation __OpenModelica_Interface is missing or the string is not in the input list.");
 public constant ErrorTypes.Message CLASS_NOT_FOUND = ErrorTypes.MESSAGE(555, ErrorTypes.SCRIPTING(), ErrorTypes.WARNING(),
   "Class %s not found inside class %s.");
 public constant ErrorTypes.Message NOTIFY_LOAD_MODEL_FAILED = ErrorTypes.MESSAGE(556, ErrorTypes.SCRIPTING(), ErrorTypes.NOTIFICATION(),
@@ -1101,11 +1081,9 @@ public constant ErrorTypes.Message UNITFUL_LITERAL_UNIT_CONFLICT = ErrorTypes.ME
 public constant ErrorTypes.Message UNITFUL_LITERAL_ABSOLUTE_VALUE = ErrorTypes.MESSAGE(631, ErrorTypes.TRANSLATION(), ErrorTypes.WARNING(),
   "The unitful literal %s can only be converted to the unit \"%s\" of %s if it has an absoluteValue annotation.");
 public constant ErrorTypes.Message EVALUATED_ZERO_COEFFICIENT = ErrorTypes.MESSAGE(632, ErrorTypes.SYMBOLIC(), ErrorTypes.NOTIFICATION(),
-  "Evaluated the parameters %s, since an equation would be solved by dividing by zero otherwise. Changing them requires recompiling the model.");
+  "Evaluated the parameters %s, since an equation would be solved by dividing by zero otherwise. Use annotation(Evaluate=false) to keep them changeable after translation.");
 public constant ErrorTypes.Message NON_CAUSAL_BLOCK_CONNECTOR = ErrorTypes.MESSAGE(633, ErrorTypes.TRANSLATION(), ErrorTypes.ERROR(),
   "Public connector %s in a block may only have variables that are input or output, but the following are neither: %s.");
-public constant ErrorTypes.Message OLD_FRONTEND_DEPRECATED = ErrorTypes.MESSAGE(634, ErrorTypes.TRANSLATION(), ErrorTypes.WARNING(),
-  "The old frontend (-d=-newInst) is deprecated and will be removed after OpenModelica 1.28.0 is released. Please report models that only work with the old frontend, see https://github.com/OpenModelica/OpenModelica/issues/17177.");
 public constant ErrorTypes.Message POST_OPT_MODULE_DISCARDED_TEARING = ErrorTypes.MESSAGE(635, ErrorTypes.SYMBOLIC(), ErrorTypes.WARNING(),
   "The post-optimization module %s discarded the tearing of %s strong component(s), which are now solved without tearing. Run modules that change the equations before tearingSystem.");
 public constant ErrorTypes.Message PACKAGE_ORDER_BOM = ErrorTypes.MESSAGE(636, ErrorTypes.GRAMMAR(), ErrorTypes.WARNING(),
@@ -1134,8 +1112,6 @@ public constant ErrorTypes.Message UNBOUND_PARAMETER_EVALUATE_TRUE = ErrorTypes.
   "Parameter %s has annotation(Evaluate=true) and no binding.");
 public constant ErrorTypes.Message FMI_URI_RESOLVE = ErrorTypes.MESSAGE(597, ErrorTypes.TRANSLATION(), ErrorTypes.WARNING(),
   "Could not resolve URI (%s) at compile-time; copying all loaded packages into the FMU");
-public constant ErrorTypes.Message PATTERN_MIXED_POS_NAMED = ErrorTypes.MESSAGE(598, ErrorTypes.TRANSLATION(), ErrorTypes.WARNING(),
-  "Call to %s contains mixed positional and named arguments.");
 public constant ErrorTypes.Message STATE_STATESELECT_NEVER_FORCED = ErrorTypes.MESSAGE(599, ErrorTypes.TRANSLATION(), ErrorTypes.WARNING(),
   "Following variables have attribute stateSelect=StateSelect.never, but cant be statically chosen. %s");
 public constant ErrorTypes.Message STATE_STATESELECT_PREFER_REVERT = ErrorTypes.MESSAGE(600, ErrorTypes.TRANSLATION(), ErrorTypes.WARNING(),
@@ -1193,94 +1169,32 @@ public constant ErrorTypes.Message TEARING_NOT_WORTH_IT = ErrorTypes.MESSAGE(626
 public constant ErrorTypes.Message TEARING_AMPLIFIES_ERROR = ErrorTypes.MESSAGE(627, ErrorTypes.SYMBOLIC(), ErrorTypes.NOTIFICATION(),
   "Tearing is skipped for linear strong component %s: substituting through its %s inner equations amplifies an error by 1e%s, which double precision cannot carry.");
 
-public constant ErrorTypes.Message MATCH_SHADOWING = ErrorTypes.MESSAGE(5001, ErrorTypes.TRANSLATION(), ErrorTypes.ERROR(),
-  "Local variable '%s' shadows another variable.");
 public constant ErrorTypes.Message META_POLYMORPHIC = ErrorTypes.MESSAGE(5002, ErrorTypes.TRANSLATION(), ErrorTypes.ERROR(),
   "%s uses invalid subtypeof syntax. Only subtypeof Any is supported.");
 public constant ErrorTypes.Message META_FUNCTION_TYPE_NO_PARTIAL_PREFIX = ErrorTypes.MESSAGE(5003, ErrorTypes.TRANSLATION(), ErrorTypes.ERROR(),
   "%s is used as a function reference, but doesn't specify the partial prefix.");
 public constant ErrorTypes.Message META_MATCH_EQUATION_FORBIDDEN = ErrorTypes.MESSAGE(5004, ErrorTypes.TRANSLATION(), ErrorTypes.ERROR(),
   "Match expression equation sections forbid the use of %s-equations.");
-public constant ErrorTypes.Message META_UNIONTYPE_ALIAS_MODS = ErrorTypes.MESSAGE(5005, ErrorTypes.TRANSLATION(), ErrorTypes.ERROR(),
-  "Uniontype %s was not generated correctly. One possible cause is modifications, which are not allowed.");
-public constant ErrorTypes.Message META_COMPLEX_TYPE_MOD = ErrorTypes.MESSAGE(5006, ErrorTypes.TRANSLATION(), ErrorTypes.ERROR(),
-  "MetaModelica complex types may not have modifiers.");
 public constant ErrorTypes.Message META_CEVAL_FUNCTION_REFERENCE = ErrorTypes.MESSAGE(5008, ErrorTypes.TRANSLATION(), ErrorTypes.ERROR(),
   "Cannot evaluate function pointers (got %s).");
 public constant ErrorTypes.Message NON_INSTANTIATED_FUNCTION = ErrorTypes.MESSAGE(5009, ErrorTypes.TRANSLATION(), ErrorTypes.ERROR(),
   "Tried to use function %s, but it was not instantiated.");
 public constant ErrorTypes.Message META_UNSOLVED_POLYMORPHIC_BINDINGS = ErrorTypes.MESSAGE(5010, ErrorTypes.TRANSLATION(), ErrorTypes.ERROR(),
   "Could not solve the polymorphism in the function call to %s\n  Input bindings:\n%s\n  Solved bindings:\n%s\n  Unsolved bindings:\n%s");
-public constant ErrorTypes.Message META_RECORD_FOUND_FAILURE = ErrorTypes.MESSAGE(5011, ErrorTypes.TRANSLATION(), ErrorTypes.ERROR(),
-  "In record constructor %s: %s");
-public constant ErrorTypes.Message META_INVALID_PATTERN = ErrorTypes.MESSAGE(5012, ErrorTypes.TRANSLATION(), ErrorTypes.ERROR(),
-  "Invalid pattern: %s");
-public constant ErrorTypes.Message META_MATCH_GENERAL_FAILURE = ErrorTypes.MESSAGE(5014, ErrorTypes.TRANSLATION(), ErrorTypes.ERROR(),
-  "Failed to elaborate match expression %s");
-public constant ErrorTypes.Message META_CONS_TYPE_MATCH = ErrorTypes.MESSAGE(5015, ErrorTypes.TRANSLATION(), ErrorTypes.ERROR(),
-  "Failed to match types of cons expression %s. The head has type %s and the tail %s.");
-public constant ErrorTypes.Message META_NONE_CREF = ErrorTypes.MESSAGE(5017, ErrorTypes.TRANSLATION(), ErrorTypes.ERROR(),
-  "NONE is not acceptable syntax. Use NONE() instead.");
-public constant ErrorTypes.Message META_INVALID_PATTERN_NAMED_FIELD = ErrorTypes.MESSAGE(5018, ErrorTypes.TRANSLATION(), ErrorTypes.ERROR(),
-  "Invalid named fields: %s. Valid field names: %s.");
-public constant ErrorTypes.Message META_INVALID_LOCAL_ELEMENT = ErrorTypes.MESSAGE(5019, ErrorTypes.TRANSLATION(), ErrorTypes.ERROR(),
-  "Only components without direction are allowed in local declarations, got: %s");
-public constant ErrorTypes.Message META_INVALID_COMPLEX_TYPE = ErrorTypes.MESSAGE(5020, ErrorTypes.TRANSLATION(), ErrorTypes.ERROR(),
-  "Invalid complex type name: %s");
-public constant ErrorTypes.Message META_CONSTRUCTOR_NOT_PART_OF_UNIONTYPE = ErrorTypes.MESSAGE(5021, ErrorTypes.TRANSLATION(), ErrorTypes.ERROR(),
-  "In pattern %s: %s is not part of uniontype %s");
-public constant ErrorTypes.Message META_TYPE_MISMATCH_PATTERN = ErrorTypes.MESSAGE(5022, ErrorTypes.TRANSLATION(), ErrorTypes.ERROR(),
-  "Type mismatch in pattern %s\nexpression type:\n  %s\npattern type:\n  %s");
-public constant ErrorTypes.Message META_CONSTRUCTOR_NOT_RECORD = ErrorTypes.MESSAGE(5023, ErrorTypes.TRANSLATION(), ErrorTypes.ERROR(),
-  "Call pattern is not a record constructor %s");
-public constant ErrorTypes.Message META_MATCHEXP_RESULT_TYPES = ErrorTypes.MESSAGE(5024, ErrorTypes.TRANSLATION(), ErrorTypes.ERROR(),
-  "Match expression has mismatched result types:%s");
-public constant ErrorTypes.Message MATCHCONTINUE_TO_MATCH_OPTIMIZATION = ErrorTypes.MESSAGE(5025, ErrorTypes.TRANSLATION(), ErrorTypes.NOTIFICATION(),
-  "This matchcontinue expression has no overlapping patterns and should be using match instead of matchcontinue.");
-public constant ErrorTypes.Message META_DEAD_CODE = ErrorTypes.MESSAGE(5026, ErrorTypes.TRANSLATION(), ErrorTypes.NOTIFICATION(),
-  "Dead code elimination: %s.");
-public constant ErrorTypes.Message META_UNUSED_DECL = ErrorTypes.MESSAGE(5027, ErrorTypes.TRANSLATION(), ErrorTypes.NOTIFICATION(),
-  "Unused local variable: %s.");
-public constant ErrorTypes.Message META_UNUSED_AS_BINDING = ErrorTypes.MESSAGE(5028, ErrorTypes.TRANSLATION(), ErrorTypes.NOTIFICATION(),
-  "Removing unused as-binding: %s.");
-public constant ErrorTypes.Message MATCH_TO_SWITCH_OPTIMIZATION = ErrorTypes.MESSAGE(5029, ErrorTypes.TRANSLATION(), ErrorTypes.NOTIFICATION(),
-  "Converted match expression to switch of type %s.");
 public constant ErrorTypes.Message REDUCTION_TYPE_ERROR = ErrorTypes.MESSAGE(5030, ErrorTypes.TRANSLATION(), ErrorTypes.ERROR(),
   "Reductions require the types of the %s and %s to be %s, but got: %s and %s.");
 public constant ErrorTypes.Message UNSUPPORTED_REDUCTION_TYPE = ErrorTypes.MESSAGE(5031, ErrorTypes.TRANSLATION(), ErrorTypes.ERROR(),
   "Expected a reduction function with type signature ('A,'B) => 'B, but got %s.");
-public constant ErrorTypes.Message FOUND_NON_NUMERIC_TYPES = ErrorTypes.MESSAGE(5032, ErrorTypes.TRANSLATION(), ErrorTypes.ERROR(),
-  "Operator %s expects numeric types as operands, but got '%s and %s'.");
+public constant ErrorTypes.Message FOUND_WRONG_TYPE = ErrorTypes.MESSAGE(5032, ErrorTypes.TRANSLATION(), ErrorTypes.ERROR(),
+  "Operator %s expects %s, but got %s.");
 public constant ErrorTypes.Message STRUCTURAL_PARAMETER_OR_CONSTANT_WITH_NO_BINDING = ErrorTypes.MESSAGE(5033, ErrorTypes.TRANSLATION(), ErrorTypes.ERROR(),
   "Could not evaluate structural parameter (or constant): %s which gives dimensions of array: %s. Array dimensions must be known at compile time.");
-public constant ErrorTypes.Message META_UNUSED_ASSIGNMENT = ErrorTypes.MESSAGE(5034, ErrorTypes.TRANSLATION(), ErrorTypes.NOTIFICATION(),
-  "Removing unused assignment to: %s.");
-public constant ErrorTypes.Message META_EMPTY_CALL_PATTERN = ErrorTypes.MESSAGE(5035, ErrorTypes.TRANSLATION(), ErrorTypes.NOTIFICATION(),
-  "Removing empty call named pattern argument: %s.");
-public constant ErrorTypes.Message META_ALL_EMPTY = ErrorTypes.MESSAGE(5036, ErrorTypes.TRANSLATION(), ErrorTypes.NOTIFICATION(),
-  "All patterns in call were empty: %s.");
 public constant ErrorTypes.Message DUPLICATE_DEFINITION = ErrorTypes.MESSAGE(5037, ErrorTypes.TRANSLATION(), ErrorTypes.ERROR(),
   "The same variable is being defined twice: %s.");
-public constant ErrorTypes.Message PATTERN_VAR_NOT_VARIABLE = ErrorTypes.MESSAGE(5038, ErrorTypes.TRANSLATION(), ErrorTypes.ERROR(),
-  "Identifiers need to point to local or output variables. Variable %s is %s.");
 public constant ErrorTypes.Message LIST_REVERSE_WRONG_ORDER = ErrorTypes.MESSAGE(5039, ErrorTypes.TRANSLATION(), ErrorTypes.WARNING(),
   "%1:=listAppend(%1, _) has the first argument in the \"wrong\" order.\n  It is very slow to keep appending a linked list (scales like O(N²)).\n  Consider building the list in the reverse order in order to improve performance (scales like O(N) even if you need to reverse a lot of lists). Use annotation __OpenModelica_DisableListAppendWarning=true to disable this message for a certain assignment.");
-public constant ErrorTypes.Message IS_PRESENT_WRONG_SCOPE = ErrorTypes.MESSAGE(5040, ErrorTypes.TRANSLATION(), ErrorTypes.ERROR(),
-  "isPresent needs to be called from a function scope, got %s.");
-public constant ErrorTypes.Message IS_PRESENT_WRONG_DIRECTION = ErrorTypes.MESSAGE(5041, ErrorTypes.TRANSLATION(), ErrorTypes.ERROR(),
-  "isPresent needs to be called on an input or output formal parameter.");
-public constant ErrorTypes.Message IS_PRESENT_INVALID_EXP = ErrorTypes.MESSAGE(5042, ErrorTypes.TRANSLATION(), ErrorTypes.ERROR(),
-  "isPresent needs to be called on an input or output formal parameter, but got a non-identifier expression: %s.");
-public constant ErrorTypes.Message METARECORD_WITH_TYPEVARS = ErrorTypes.MESSAGE(5043, ErrorTypes.TRANSLATION(), ErrorTypes.ERROR(),
-  "Records inside uniontypes must not contain type variables (got: %s). Put them on the uniontype instead.");
-public constant ErrorTypes.Message UNIONTYPE_MISSING_TYPEVARS = ErrorTypes.MESSAGE(5044, ErrorTypes.TRANSLATION(), ErrorTypes.ERROR(),
-  "Uniontype %s has type variables, but they were not given in the declaration.");
-public constant ErrorTypes.Message UNIONTYPE_WRONG_NUM_TYPEVARS = ErrorTypes.MESSAGE(5045, ErrorTypes.TRANSLATION(), ErrorTypes.ERROR(),
-  "Uniontype %s has %s type variables, but got %s.");
 public constant ErrorTypes.Message SERIALIZED_SIZE = ErrorTypes.MESSAGE(5046, ErrorTypes.TRANSLATION(), ErrorTypes.NOTIFICATION(),
   "%s uses %s of memory (%s without GC overhead; %s is consumed by not performing String sharing).");
-public constant ErrorTypes.Message META_MATCH_CONSTANT = ErrorTypes.MESSAGE(5047, ErrorTypes.TRANSLATION(), ErrorTypes.NOTIFICATION(),
-  "Match input %s is a constant value.");
 public constant ErrorTypes.Message CONVERSION_MISSING_FROM_VERSION = ErrorTypes.MESSAGE(5048, ErrorTypes.SCRIPTING(), ErrorTypes.WARNING(),
   "Conversion-annotation is missing version for from-conversion: %s.");
 public constant ErrorTypes.Message CONVERSION_UNKNOWN_ANNOTATION = ErrorTypes.MESSAGE(5049, ErrorTypes.SCRIPTING(), ErrorTypes.WARNING(),
@@ -1289,16 +1203,6 @@ public constant ErrorTypes.Message CONVERSION_MISSING_NONE_FROM_VERSION = ErrorT
   "Conversion-annotation is missing version for noneFromVersion: %s.");
 public constant ErrorTypes.Message UNPATCHED_MODELICA_SERVICES = ErrorTypes.MESSAGE(5049, ErrorTypes.SCRIPTING(), ErrorTypes.WARNING(),
   "This version of ModelicaServices does not appear to be patched for use with OpenModelica, consider using a version distributed by OpenModelica instead to avoid compatibility issues.");
-public constant ErrorTypes.Message META_MATCH_UNUSED_INPUT = ErrorTypes.MESSAGE(5050, ErrorTypes.TRANSLATION(), ErrorTypes.NOTIFICATION(),
-  "Match input %s is not used by any case and could be removed.");
-public constant ErrorTypes.Message META_PATTERN_INFALLIBLE_NO_BINDING = ErrorTypes.MESSAGE(5051, ErrorTypes.TRANSLATION(), ErrorTypes.NOTIFICATION(),
-  "Pattern %s is infallible and binds no variables; it could be replaced with a wildcard.");
-public constant ErrorTypes.Message META_PATTERN_AS_ONLY = ErrorTypes.MESSAGE(5052, ErrorTypes.TRANSLATION(), ErrorTypes.NOTIFICATION(),
-  "Pattern only renames the match input %s; the match expression could be rewritten without this input and the body could use %s directly.");
-public constant ErrorTypes.Message MATCHCONTINUE_TO_TRY_OPTIMIZATION = ErrorTypes.MESSAGE(5053, ErrorTypes.TRANSLATION(), ErrorTypes.NOTIFICATION(),
-  "This matchcontinue has a single case and an else and could be rewritten as a try/else.");
-public constant ErrorTypes.Message MATCH_SINGLE_INFALLIBLE_CASE = ErrorTypes.MESSAGE(5054, ErrorTypes.TRANSLATION(), ErrorTypes.NOTIFICATION(),
-  "This match expression has a single case with an infallible pattern; it could be rewritten as a destructuring assignment of the input(s).");
 
 public constant ErrorTypes.Message COMPILER_ERROR = ErrorTypes.MESSAGE(5999, ErrorTypes.TRANSLATION(), ErrorTypes.ERROR(),
   "%s");
@@ -1321,11 +1225,11 @@ public constant ErrorTypes.Message OPTIMICA_ERROR = ErrorTypes.MESSAGE(7006, Err
 public constant ErrorTypes.Message FILE_NOT_FOUND_ERROR = ErrorTypes.MESSAGE(7007, ErrorTypes.SCRIPTING(), ErrorTypes.ERROR(),
   "File not Found: %s.");
 public constant ErrorTypes.Message UNKNOWN_FMU_VERSION = ErrorTypes.MESSAGE(7008, ErrorTypes.SCRIPTING(), ErrorTypes.ERROR(),
-  "Unknown FMU version %s. Only version 1.0 & 2.0 are supported.");
+  "Unknown FMU version %s. Only versions 2.0 and 3.0 are supported.");
 public constant ErrorTypes.Message UNKNOWN_FMU_TYPE = ErrorTypes.MESSAGE(7009, ErrorTypes.SCRIPTING(), ErrorTypes.ERROR(),
   "Unknown FMU type %s. Supported types are me (model exchange), cs (co-simulation) & me_cs (model exchange & co-simulation).");
 public constant ErrorTypes.Message FMU_EXPORT_NOT_SUPPORTED = ErrorTypes.MESSAGE(7010, ErrorTypes.SCRIPTING(), ErrorTypes.ERROR(),
-  "Export of FMU type %s for version %s is not supported. Supported combinations are me (model exchange) for versions 1.0 & 2.0, cs (co-simulation) & me_cs (model exchange & co-simulation) for version 2.0.");
+  "Export of FMU type %s for version %s is not supported. Supported combinations are me (model exchange), cs (co-simulation) and me_cs (model exchange and co-simulation) for versions 2.0 and 3.0, and se (scheduled execution) for version 3.0.");
 // FIGARO_ERROR added by Alexander Carlqvist
 public constant ErrorTypes.Message FIGARO_ERROR = ErrorTypes.MESSAGE(7011, ErrorTypes.SCRIPTING(), ErrorTypes.ERROR(),
   "Figaro: %s.");
@@ -1375,14 +1279,28 @@ public constant ErrorTypes.Message ALARM_EXPIRED = ErrorTypes.MESSAGE(7031, Erro
   "Operation aborted: the time limit set by the alarm ran out.");
 public constant ErrorTypes.Message FMU_EXPORT_FMI_LS_DAE_DRAFT = ErrorTypes.MESSAGE(7032, ErrorTypes.SCRIPTING(), ErrorTypes.NOTIFICATION(),
   "The Model Exchange FMU carries a DAE formulation as fmi-ls-dae %s, implemented against the draft of %s (commit %s). fmi-ls-dae is not a released layered standard yet, so an importer written against another revision of the draft may not read the manifest.");
-public constant ErrorTypes.Message FMU_EXPORT_WASM_FMI1 = ErrorTypes.MESSAGE(7029, ErrorTypes.SCRIPTING(), ErrorTypes.ERROR(),
-  "The wasm FMU export does not serve the deprecated FMI 1.0. Ask for version=\"2.0\" or version=\"3.0\", or drop \"wasm\" from platforms to export a C FMU.");
 public constant ErrorTypes.Message FMU_EXPORT_WASM_FMI2_AS_FMI3 = ErrorTypes.MESSAGE(7033, ErrorTypes.SCRIPTING(), ErrorTypes.WARNING(),
   "No native platform was selected for the wasm FMU, so it is exported as FMI 3.0 (fmi-ls-wasm) instead of FMI 2.0. An FMI 2.0 FMU needs a native platform to load the wasm binary.");
-public constant ErrorTypes.Message FMU_EXPORT_FMI1_DEPRECATED = ErrorTypes.MESSAGE(7034, ErrorTypes.SCRIPTING(), ErrorTypes.WARNING(),
-  "FMI 1.0 export is deprecated and will be removed after OpenModelica 1.28.0 is released. Export FMI 2.0 or 3.0 instead, see https://github.com/OpenModelica/OpenModelica/issues/6143.");
-public constant ErrorTypes.Message FMU_IMPORT_FMI1_DEPRECATED = ErrorTypes.MESSAGE(7035, ErrorTypes.SCRIPTING(), ErrorTypes.WARNING(),
-  "FMI 1.0 import is deprecated and will be removed after OpenModelica 1.28.0 is released. Import an FMI 2.0 or 3.0 FMU instead, see https://github.com/OpenModelica/OpenModelica/issues/6143.");
+public constant ErrorTypes.Message FMU_EXPORT_FMI1 = ErrorTypes.MESSAGE(7034, ErrorTypes.SCRIPTING(), ErrorTypes.ERROR(),
+  "FMI 1.0 is not supported. Export FMI 2.0 or 3.0 instead.");
+public constant ErrorTypes.Message EXTERNAL_RECORD_ARRAY_COMPONENT = ErrorTypes.MESSAGE(7040, ErrorTypes.TRANSLATION(), ErrorTypes.ERROR(),
+  "Record %s cannot be passed to an external function, because its component %s is an array.");
+public constant ErrorTypes.Message EXTERNAL_RECORD_LANGUAGE = ErrorTypes.MESSAGE(7041, ErrorTypes.TRANSLATION(), ErrorTypes.ERROR(),
+  "Record %s cannot be passed to an external \"%s\" function. Only external \"C\" functions take records.");
+public constant ErrorTypes.Message EXTERNAL_RECORD_C_NAME = ErrorTypes.MESSAGE(7042, ErrorTypes.TRANSLATION(), ErrorTypes.ERROR(),
+  "%s is not a valid C identifier for %s. Give a valid name with the %s annotation.");
+public constant ErrorTypes.Message ANNOTATION_NOT_STRING_LITERAL = ErrorTypes.MESSAGE(7043, ErrorTypes.TRANSLATION(), ErrorTypes.ERROR(),
+  "The %s annotation must be a String literal.");
+public constant ErrorTypes.Message EXTERNAL_STRUCT_TAG_CONFLICT = ErrorTypes.MESSAGE(7044, ErrorTypes.TRANSLATION(), ErrorTypes.ERROR(),
+  "Records %s and %s have the same C struct tag %s, but their members are different.");
+public constant ErrorTypes.Message EXTERNAL_RECORD_NO_INCLUDE = ErrorTypes.MESSAGE(7045, ErrorTypes.TRANSLATION(), ErrorTypes.WARNING(),
+  "The C struct of record %s is assumed to have the components of the record in the same order. This is deprecated: give the record an Include annotation that defines the struct.");
+public constant ErrorTypes.Message TARGET_RUNTIME_MISSING = ErrorTypes.MESSAGE(7046, ErrorTypes.SCRIPTING(), ErrorTypes.ERROR(),
+  "--target=%s needs the %s runtime, which is not installed (%s not found).");
+public constant ErrorTypes.Message TOTAL_MODEL_EXTERNAL_ANNOTATIONS_REMOVED = ErrorTypes.MESSAGE(7047, ErrorTypes.SCRIPTING(), ErrorTypes.WARNING(),
+  "The annotations of external functions, e.g. %s, are removed. The saved model can fail to link. Use keepAnnotations = AnnotationFilter.Simulation to keep them.");
+public constant ErrorTypes.Message TOTAL_MODEL_RESOURCE_NOT_FOUND = ErrorTypes.MESSAGE(7048, ErrorTypes.SCRIPTING(), ErrorTypes.WARNING(),
+  "The URI %s does not refer to a file. The saved model keeps it unchanged.");
 
 constant SourceInfo dummyInfo = SOURCEINFO("",false,0,0,0,0,0.0);
 
@@ -1643,33 +1561,6 @@ algorithm
   end match;
 end addMultiSourceMessage;
 
-public function addMessageOrSourceMessage
-"@author:adrpo
-  Adds a message or a source message depending on the OPTIONAL source file info.
-  If the source file info is not present a normal message is added.
-  If the source file info is present a source message is added"
-  input ErrorTypes.Message inErrorMsg;
-  input ErrorTypes.MessageTokens inMessageTokens;
-  input Option<SourceInfo> inInfoOpt;
-algorithm
-  () := match inInfoOpt
-    local
-      SourceInfo info;
-
-    // we DON'T have an info, add message
-    case NONE()
-      algorithm
-        addMessage(inErrorMsg, inMessageTokens);
-      then ();
-
-    // we have an info, add source message
-    case SOME(info)
-      algorithm
-        addSourceMessage(inErrorMsg, inMessageTokens, info);
-      then ();
-  end match;
-end addMessageOrSourceMessage;
-
 function addTotalMessage
   input ErrorTypes.TotalMessage message;
 protected
@@ -1696,42 +1587,6 @@ public function printMessagesStr "Relations for pretty printing.
 algorithm
   res := ErrorExt.printMessagesStr(warningsAsErrors);
 end printMessagesStr;
-
-public function printErrorsNoWarning "
-  Prints errors only to a string.
-"
-  output String res;
-algorithm
-  res := ErrorExt.printErrorsNoWarning();
-end printErrorsNoWarning;
-
-public function printMessagesStrLst "Returns all messages as a list of strings, one for each message."
-  output list<String> outStringLst;
-algorithm
-  outStringLst := match ()
-    case () then {"Not impl. yet"};
-  end match;
-end printMessagesStrLst;
-
-public function printMessagesStrLstType " Returns all messages as a list of strings, one for each message.
-   Filters out messages of certain type."
-  input ErrorTypes.MessageType inMessageType;
-  output list<String> outStringLst;
-algorithm
-  outStringLst := match inMessageType
-    case _ then {"Not impl. yet"};
-  end match;
-end printMessagesStrLstType;
-
-public function printMessagesStrLstSeverity "Returns all messages as a list of strings, one for each message.
-  Filters out messages of certain severity"
-  input ErrorTypes.Severity inSeverity;
-  output list<String> outStringLst;
-algorithm
-  outStringLst := match inSeverity
-    case _ then {"Not impl. yet"};
-  end match;
-end printMessagesStrLstSeverity;
 
 public function clearMessages "clears the message buffer"
 algorithm
@@ -1760,54 +1615,6 @@ public function getMessages "
 algorithm
   res := ErrorExt.getMessages();
 end getMessages;
-
-public function getMessagesStrType "
-  Return all messages in a matrix format, vector of strings for each
-  message, written out as a string.
-  Filtered by a specific MessageType."
-  input ErrorTypes.MessageType inMessageType;
-  output String outString;
-algorithm
-  outString := "not impl yet.";
-end getMessagesStrType;
-
-public function getMessagesStrSeverity "
-  Return all messages in a matrix format, vector of strings for each
-  message, written out as a string.
-  Filtered by a specific MessageType."
-  input ErrorTypes.Severity inSeverity;
-  output String outString;
-algorithm
-  outString := "not impl yet.";
-end getMessagesStrSeverity;
-
-public function messageTypeStr "
-  Converts a MessageType to a string."
-  input ErrorTypes.MessageType inMessageType;
-  output String outString;
-algorithm
-  outString := match inMessageType
-    case ErrorTypes.SYNTAX() then "SYNTAX";
-    case ErrorTypes.GRAMMAR() then "GRAMMAR";
-    case ErrorTypes.TRANSLATION() then "TRANSLATION";
-    case ErrorTypes.SYMBOLIC() then "SYMBOLIC";
-    case ErrorTypes.SIMULATION() then "SIMULATION";
-    case ErrorTypes.SCRIPTING() then "SCRIPTING";
-  end match;
-end messageTypeStr;
-
-public function severityStr "
-  Converts a Severity to a string."
-  input ErrorTypes.Severity inSeverity;
-  output String outString;
-algorithm
-  outString := match inSeverity
-    case ErrorTypes.INTERNAL() then "Internal error";
-    case ErrorTypes.ERROR() then "Error";
-    case ErrorTypes.WARNING() then "Warning";
-    case ErrorTypes.NOTIFICATION() then "Notification";
-  end match;
-end severityStr;
 
 public function infoStr "
   Converts an SourceInfo into a string ready to be used in error messages.

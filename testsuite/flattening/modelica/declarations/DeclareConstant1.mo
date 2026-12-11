@@ -11,5 +11,4 @@ class DeclareConstant1
   constant String s;
 equation
   s = "value";
-  annotation(__OpenModelica_commandLineOptions="-d=-newInst");
 end DeclareConstant1;

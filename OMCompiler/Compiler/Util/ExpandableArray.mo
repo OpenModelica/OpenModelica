@@ -268,24 +268,6 @@ algorithm
   Mutable.update(exarray.lastUsedIndex, lastUsedIndex);
 end compress;
 
-function shrink "O(n)
-  Reduces the capacity of the ExpandableArray to the number of elements.
-  Be careful: This may change the indices of the elements."
-  input output ExpandableArray<T> exarray;
-protected
-  Integer numberOfElements = Mutable.access(exarray.numberOfElements);
-  array<Option<T>> data = Mutable.access(exarray.data);
-  array<Option<T>> newData;
-algorithm
-  exarray := compress(exarray);
-  Mutable.update(exarray.capacity, numberOfElements);
-  newData := Dangerous.arrayCreateNoInit(numberOfElements, Dangerous.arrayGetNoBoundsChecking(data, 1));
-  for i in 1:numberOfElements loop
-    Dangerous.arrayUpdateNoBoundsChecking(newData, i, Dangerous.arrayGetNoBoundsChecking(data, i));
-  end for;
-  Mutable.update(exarray.data, newData);
-end shrink;
-
 function toString "O(n)
   Dumps all elements with the given print function."
   input ExpandableArray<T> exarray;
@@ -337,11 +319,6 @@ function getLastUsedIndex
   input ExpandableArray<T> exarray;
   output Integer lastUsedIndex = Mutable.access(exarray.lastUsedIndex);
 end getLastUsedIndex;
-
-function getCapacity
-  input ExpandableArray<T> exarray;
-  output Integer capacity = Mutable.access(exarray.capacity);
-end getCapacity;
 
 function getData
   input ExpandableArray<T> exarray;

@@ -35,7 +35,7 @@
 #include "../../../openmodelica.h"
 #include "../../../openmodelica_func.h"
 #include "../../../simulation/options.h"
-#include "../../simulation_input_xml.h"
+#include "../../simulation_input.h"
 #include "../../arrayIndex.h"
 #include "../model_help.h"
 #if !defined(OMC_MINIMAL_RUNTIME)
@@ -822,6 +822,8 @@ int initialization(DATA *data, threadData_t *threadData, const char* pInitMethod
   modelica_boolean fmi_init_method = !strcmp(pInitMethod, "fmi");
 
   data->simulationInfo->homotopySteps = 0;
+  /* an FMU in initialization mode can run this repeatedly */
+  resetRelationsSettled(data);
 
   infoStreamPrint(OMC_LOG_INIT, 0, "### START INITIALIZATION ###");
 

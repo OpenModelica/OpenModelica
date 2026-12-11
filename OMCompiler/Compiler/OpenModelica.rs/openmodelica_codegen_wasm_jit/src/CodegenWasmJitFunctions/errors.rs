@@ -23,20 +23,22 @@ pub(crate) fn take_unlikely_ifs() -> bool {
 /// after each communication point, and fill C's `TermMsg`/`TermInfo` slots.
 /// Shared by `STMT_TERMINATE` and the `when`-body `TERMINATE`.
 pub(super) fn emit_terminate(ctx: &mut FnCtx, message: &DAE::Exp, source: &DAE::ElementSource) -> Result<()> {
-    let data = ctx.sim()?.data_local;
+    if ctx.c_mode() {
+        return c_runtime::emit_terminate(ctx, message, source);
+    }
     let off = ctx.sim()?.terminate_off;
     let info_off = ctx.sim()?.term_info_off;
     let info = &source.info;
     let file = openmodelica_util::Testsuite::friendly(info.fileName.clone())?;
-    ctx.emit(we::Instruction::LocalGet(data));
+    let rel = ctx.emit_sim_base(info_off)?;
     let mw = compile_exp(ctx, message)?;
     if mw != WTy::I32 {
         return Err("CodegenWasmJit: terminate message is not a String");
     }
-    ctx.emit(we::Instruction::I32Store(sim_mem(info_off, 2)?));
-    ctx.emit(we::Instruction::LocalGet(data));
+    ctx.emit(we::Instruction::I32Store(mem_arg(rel, 2)));
+    let rel = ctx.emit_sim_base(info_off + 4)?;
     emit_str_literal(ctx, file.as_bytes())?;
-    ctx.emit(we::Instruction::I32Store(sim_mem(info_off + 4, 2)?));
+    ctx.emit(we::Instruction::I32Store(mem_arg(rel, 2)));
     let pos = [
         info.lineNumberStart,
         info.columnNumberStart,
@@ -45,16 +47,13 @@ pub(super) fn emit_terminate(ctx: &mut FnCtx, message: &DAE::Exp, source: &DAE::
         info.isReadOnly as i32,
     ];
     for (i, v) in pos.iter().enumerate() {
-        ctx.emit(we::Instruction::LocalGet(data));
+        let rel = ctx.emit_sim_base(info_off + 8 + SimOff::from(i as u32 * 4))?;
         ctx.emit(we::Instruction::I32Const(*v));
-        ctx.emit(we::Instruction::I32Store(sim_mem(
-            info_off + 8 + SimOff::from(i as u32 * 4),
-            2,
-        )?));
+        ctx.emit(we::Instruction::I32Store(mem_arg(rel, 2)));
     }
-    ctx.emit(we::Instruction::LocalGet(data));
+    let rel = ctx.emit_sim_base(off)?;
     ctx.emit(we::Instruction::I32Const(1));
-    ctx.emit(we::Instruction::I32Store(sim_mem(off, 2)?));
+    ctx.emit(we::Instruction::I32Store(mem_arg(rel, 2)));
     Ok(())
 }
 
@@ -72,6 +71,12 @@ pub(super) fn emit_assert(
     level: &DAE::Exp,
     source: &DAE::ElementSource,
 ) -> Result<()> {
+    if ctx.sim.as_ref().is_some_and(|s| s.c_data.is_some()) {
+        return c_runtime::emit_assert(ctx, cond, msg, level, source);
+    }
+    if ctx.native_fn.is_some() {
+        return c_runtime::emit_function_assert(ctx, cond, msg, level, source);
+    }
     let is_warning = matches!(level, DAE::Exp::ENUM_LITERAL { index: 1, .. });
     // C's `FUNCTION_CONTEXT` arm gives no condition: a function body puts it in the message.
     let in_function = ctx.sim().is_err();
@@ -387,10 +392,10 @@ fn emit_model_error(ctx: &mut FnCtx) -> Result<()> {
 
 /// 0 outside a simulation: C's `FUNCTION_CONTEXT` arm prints no header at all.
 pub(super) fn emit_initial_flag(ctx: &mut FnCtx) -> Result<()> {
-    match ctx.sim.as_ref().map(|s| (s.data_local, s.initial_off)) {
-        Some((data, off)) => {
-            ctx.emit(we::Instruction::LocalGet(data));
-            ctx.emit(we::Instruction::I32Load(sim_mem(off, 2)?));
+    match ctx.sim.as_ref().map(|s| s.initial_off) {
+        Some(off) => {
+            let rel = ctx.emit_sim_base(off)?;
+            ctx.emit(we::Instruction::I32Load(mem_arg(rel, 2)));
         }
         None => ctx.emit(we::Instruction::I32Const(0)),
     }
@@ -399,148 +404,12 @@ pub(super) fn emit_initial_flag(ctx: &mut FnCtx) -> Result<()> {
 
 /// The dumped source form of `e`, for embedding in an assertion message.
 pub(crate) fn dumped_exp(e: &DAE::Exp) -> Result<String> {
-    let e = metamodelica::Ref::new(e.clone());
-    if !openmodelica_util::Config::typeinfo()? {
-        let mut s = String::new();
-        if push_dumped_exp(&e, openmodelica_util::Config::modelicaOutput()?, &mut s)? {
-            return Ok(s);
-        }
-    }
-    Ok(Tpl::textString(ExpressionDumpTpl::dumpExp(
-        Tpl::emptyTxt(),
-        &e,
-        &arcstr::literal!("\""),
-    )?)?
-    .to_string())
+    Ok(ExpressionBasics::dumpExpStr(metamodelica::Ref::new(e.clone()), arcstr::literal!("\""))?.to_string())
 }
 
-/// `ExpressionDumpTpl.dumpExp` for literals, crefs, scalar arithmetic and calls
-/// of those; false for anything else.
-fn push_dumped_exp(e: &metamodelica::Ref<DAE::Exp>, modelica_output: bool, s: &mut String) -> Result<bool> {
-    use DAE::Exp as E;
-    use DAE::Operator as O;
-    use std::fmt::Write;
-    Ok(match &**e {
-        E::ICONST { integer } => {
-            let _ = write!(s, "{integer}");
-            true
-        }
-        E::RCONST { real } => {
-            s.push_str(&metamodelica::realString(*real));
-            true
-        }
-        E::CREF { componentRef, .. } => push_dumped_cref(componentRef, modelica_output, s),
-        E::BINARY { exp1, operator, exp2 } => {
-            let op = match operator {
-                O::ADD { .. } => " + ",
-                O::SUB { .. } => " - ",
-                O::MUL { .. } => " * ",
-                O::DIV { .. } => " / ",
-                O::POW { .. } => " ^ ",
-                _ => return Ok(false),
-            };
-            push_dumped_operand(exp1, e, true, modelica_output, s)? && {
-                s.push_str(op);
-                push_dumped_operand(exp2, e, false, modelica_output, s)?
-            }
-        }
-        E::UNARY {
-            operator: O::UMINUS { .. },
-            exp,
-        } => {
-            s.push('-');
-            push_dumped_operand(exp, e, false, modelica_output, s)?
-        }
-        E::CALL { path, expLst, .. } => {
-            match &**path {
-                Absyn::Path::FULLYQUALIFIED { path } => push_dumped_path(path, modelica_output, s),
-                _ => push_dumped_path(path, modelica_output, s),
-            }
-            s.push('(');
-            for (i, arg) in expLst.iter().enumerate() {
-                if i > 0 {
-                    s.push_str(", ");
-                }
-                if !push_dumped_exp(arg, modelica_output, s)? {
-                    return Ok(false);
-                }
-            }
-            s.push(')');
-            true
-        }
-        _ => false,
-    })
-}
-
-/// `ExpressionDumpTpl.dumpOperand`, with `ExpressionBasics.shouldParenthesize`.
-fn push_dumped_operand(
-    operand: &metamodelica::Ref<DAE::Exp>,
-    operation: &metamodelica::Ref<DAE::Exp>,
-    lhs: bool,
-    modelica_output: bool,
-    s: &mut String,
-) -> Result<bool> {
-    use DAE::Exp as E;
-    use DAE::Operator as O;
-    use std::cmp::Ordering;
-    let paren = match &**operand {
-        E::UNARY { .. } => true,
-        _ => match openmodelica_frontend_dump::ExpressionBasics::priority(&operand, lhs)?.cmp(
-            &openmodelica_frontend_dump::ExpressionBasics::priority(&operation, lhs)?,
-        ) {
-            Ordering::Greater => true,
-            Ordering::Less => false,
-            Ordering::Equal => match &**operand {
-                E::BINARY { operator, .. } if lhs => matches!(
-                    operator,
-                    O::POW { .. }
-                        | O::POW_ARRAY_SCALAR { .. }
-                        | O::POW_SCALAR_ARRAY { .. }
-                        | O::POW_ARR { .. }
-                        | O::POW_ARR2 { .. }
-                ),
-                E::BINARY { operator, .. } => !matches!(
-                    operator,
-                    O::ADD { .. }
-                        | O::MUL { .. }
-                        | O::ADD_ARR { .. }
-                        | O::MUL_ARRAY_SCALAR { .. }
-                        | O::ADD_ARRAY_SCALAR { .. }
-                ),
-                E::LBINARY { .. } => false,
-                _ => !lhs,
-            },
-        },
-    };
-    if paren {
-        s.push('(');
-    }
-    let ok = push_dumped_exp(operand, modelica_output, s)?;
-    if paren {
-        s.push(')');
-    }
-    Ok(ok)
-}
-
-/// `AbsynDumpTpl.dumpPath`.
-fn push_dumped_path(path: &Absyn::Path, modelica_output: bool, s: &mut String) {
-    match path {
-        Absyn::Path::FULLYQUALIFIED { path } => {
-            s.push('.');
-            push_dumped_path(path, modelica_output, s);
-        }
-        Absyn::Path::QUALIFIED { name, path } => {
-            s.push_str(name);
-            s.push_str(if modelica_output { "__" } else { "." });
-            push_dumped_path(path, modelica_output, s);
-        }
-        Absyn::Path::IDENT { name } => s.push_str(name),
-    }
-}
-
-/// `ExpressionDumpTpl.dumpCref` for crefs whose subscripts are all `:` or
-/// integer literals; false for anything else.
-fn push_dumped_cref(cr: &DAE::ComponentRef, modelica_output: bool, s: &mut String) -> bool {
+/// The C name of `cr`, e.g. `a.b[1,:]`; false when a subscript is not `:` or an
+/// integer literal.
+pub(super) fn push_dumped_cref(cr: &DAE::ComponentRef, s: &mut String) -> bool {
     use DAE::ComponentRef as C;
     use std::fmt::Write;
     let (ident, subs, rest) = match cr {
@@ -561,10 +430,10 @@ fn push_dumped_cref(cr: &DAE::ComponentRef, modelica_output: bool, s: &mut Strin
     };
     s.push_str(ident);
     if !subs.is_empty() {
-        s.push_str(if modelica_output { "_" } else { "[" });
+        s.push('[');
         for (i, sub) in subs.iter().enumerate() {
             if i > 0 {
-                s.push(if modelica_output { '_' } else { ',' });
+                s.push(',');
             }
             match &**sub {
                 DAE::Subscript::WHOLEDIM => s.push(':'),
@@ -577,14 +446,12 @@ fn push_dumped_cref(cr: &DAE::ComponentRef, modelica_output: bool, s: &mut Strin
                 _ => return false,
             }
         }
-        if !modelica_output {
-            s.push(']');
-        }
+        s.push(']');
     }
     match rest {
         Some(rest) => {
-            s.push_str(if modelica_output { "__" } else { "." });
-            push_dumped_cref(rest, modelica_output, s)
+            s.push('.');
+            push_dumped_cref(rest, s)
         }
         None => true,
     }
@@ -651,6 +518,13 @@ pub(super) fn emit_math_domain_guard(
     ctx.emit(I::I32Eqz);
     emit_unlikely_if(ctx, we::BlockType::Empty);
     let call = format!("{name}({})", dumped_exp(arg)?);
+    if ctx.c_mode() {
+        let format = format!("Model error: Argument of {call} {}%g{}", d.head, d.tail);
+        c_runtime::emit_model_error(ctx, &format, t, false)?;
+        ctx.emit(I::End);
+        ctx.emit(I::LocalGet(t));
+        return Ok(());
+    }
     emit_str_literal(ctx, format!("Model error: Argument of {call} {}", d.head).as_bytes())?;
     ctx.emit(I::LocalGet(t));
     ctx.emit(I::I32Const(6)); // significant digits (C's `%g`)
@@ -701,14 +575,19 @@ pub(super) fn emit_nth_root(ctx: &mut FnCtx, argv: &[&metamodelica::Ref<DAE::Exp
     ctx.emit(we::Instruction::I32GtS);
     ctx.emit(we::Instruction::I32Eqz);
     emit_unlikely_if(ctx, we::BlockType::Empty);
-    emit_str_literal(
-        ctx,
-        format!("Model error: Second argument of nthRoot({vstr}, {nstr}) must be > 0, got ").as_bytes(),
-    )?;
-    ctx.emit(we::Instruction::LocalGet(nt));
-    ctx.emit(we::Instruction::Call(rt_index("rt_int_string")?));
-    emit_concat_owned(ctx)?;
-    emit_model_error(ctx)?;
+    if ctx.c_mode() {
+        let format = format!("Model error: Second argument of nthRoot({vstr}, {nstr}) must be > 0, got %d");
+        c_runtime::emit_model_error(ctx, &format, nt, true)?;
+    } else {
+        emit_str_literal(
+            ctx,
+            format!("Model error: Second argument of nthRoot({vstr}, {nstr}) must be > 0, got ").as_bytes(),
+        )?;
+        ctx.emit(we::Instruction::LocalGet(nt));
+        ctx.emit(we::Instruction::Call(rt_index("rt_int_string")?));
+        emit_concat_owned(ctx)?;
+        emit_model_error(ctx)?;
+    }
     ctx.emit(we::Instruction::End);
 
     // assert(mod(n, 2) != 0 or v >= 0, "…must be >= 0 if the second is even, got <v>")
@@ -723,18 +602,20 @@ pub(super) fn emit_nth_root(ctx: &mut FnCtx, argv: &[&metamodelica::Ref<DAE::Exp
     ctx.emit(we::Instruction::I32Or);
     ctx.emit(we::Instruction::I32Eqz);
     emit_unlikely_if(ctx, we::BlockType::Empty);
-    emit_str_literal(
-        ctx,
-        format!("Model error: First argument of nthRoot({vstr}, {nstr}) must be >= 0 if the second is even, got ")
-            .as_bytes(),
-    )?;
-    ctx.emit(we::Instruction::LocalGet(vt));
-    ctx.emit(we::Instruction::I32Const(6)); // significant digits
-    ctx.emit(we::Instruction::I32Const(0)); // minimum length
-    ctx.emit(we::Instruction::I32Const(0)); // left justified
-    ctx.emit(we::Instruction::Call(rt_index("rt_real_format")?));
-    emit_concat_owned(ctx)?;
-    emit_model_error(ctx)?;
+    let first =
+        format!("Model error: First argument of nthRoot({vstr}, {nstr}) must be >= 0 if the second is even, got ");
+    if ctx.c_mode() {
+        c_runtime::emit_model_error(ctx, &format!("{first}%g"), vt, false)?;
+    } else {
+        emit_str_literal(ctx, first.as_bytes())?;
+        ctx.emit(we::Instruction::LocalGet(vt));
+        ctx.emit(we::Instruction::I32Const(6)); // significant digits
+        ctx.emit(we::Instruction::I32Const(0)); // minimum length
+        ctx.emit(we::Instruction::I32Const(0)); // left justified
+        ctx.emit(we::Instruction::Call(rt_index("rt_real_format")?));
+        emit_concat_owned(ctx)?;
+        emit_model_error(ctx)?;
+    }
     ctx.emit(we::Instruction::End);
 
     // copysign(pow(|v|, 1/n), v)
@@ -771,7 +652,6 @@ pub(super) fn stmt_source(stmt: &DAE::Statement) -> &metamodelica::Ref<DAE::Elem
         | S::STMT_RETURN { source, .. }
         | S::STMT_BREAK { source, .. }
         | S::STMT_CONTINUE { source, .. }
-        | S::STMT_ARRAY_INIT { source, .. }
-        | S::STMT_FAILURE { source, .. } => source,
+        | S::STMT_ARRAY_INIT { source, .. } => source,
     }
 }

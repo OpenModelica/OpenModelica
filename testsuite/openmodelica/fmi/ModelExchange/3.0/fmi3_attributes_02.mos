@@ -6,7 +6,7 @@
 // #17636, without the dependency analysis: a state that is not initial="exact"
 // is an InitialUnknown, also the fixed state w with a start expression.
 
-setCommandLineOptions("-d=newInst,disableFMIDependency"); getErrorString();
+setCommandLineOptions("-d=disableFMIDependency"); getErrorString();
 
 loadString("
 model fmi3_attributes_02

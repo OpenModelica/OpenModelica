@@ -26,7 +26,8 @@ setCommandLineOptions("--newBackend"); getErrorString();
 simulate(ArrayAliasBoundsNegated, stopTime = 1); getErrorString();
 val(y[3], 1);
 writeFile("bounds.log", "");
-system("awk '/name = \"z\\[3\\]\"/{f=1} f && /alias =/{print} f && /<Real/{print; exit}' ArrayAliasBoundsNegated_init.xml", "bounds.log"); readFile("bounds.log");
+writeFile("init.txt", readInitFile("ArrayAliasBoundsNegated_init.bin"));
+system("awk '$2 == \"z[3]\"' init.txt", "bounds.log"); readFile("bounds.log");
 // Result:
 // true
 // ""
@@ -43,8 +44,8 @@ system("awk '/name = \"z\\[3\\]\"/{f=1} f && /alias =/{print} f && /<Real/{print
 // "
 // -0.056448003223946885
 // true
+// true
 // 0
-// "    alias = \"noAlias\"
-//     <Real fixed=\"false\" useNominal=\"false\" min=\"-1.0\" max=\"0.5\" />
+// "rAlg z[3] Real continuous hideResult=false min=-1.0 max=0.5
 // "
 // endResult

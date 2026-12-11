@@ -10,6 +10,12 @@ set(CMAKE_SYSTEM_NAME WASI)
 set(CMAKE_SYSTEM_VERSION 1)
 set(CMAKE_SYSTEM_PROCESSOR wasm32)
 
+# Keep the host's distro flags out of the wasm build.
+unset(ENV{CFLAGS})
+unset(ENV{CPPFLAGS})
+unset(ENV{CXXFLAGS})
+unset(ENV{LDFLAGS})
+
 if(NOT OMC_WASI_SYSROOT AND DEFINED ENV{OMC_WASI_SYSROOT})
   set(OMC_WASI_SYSROOT "$ENV{OMC_WASI_SYSROOT}")
 endif()

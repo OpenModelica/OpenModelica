@@ -147,18 +147,10 @@ public:
   void setChangeStdStreamBuffer(bool changeStdStreamBuffer) {mChangeStdStreamBuffer = changeStdStreamBuffer;}
   bool isChangeStdStreamBuffer() {return mChangeStdStreamBuffer;}
   int commandTimeoutTime() const;
-  void insertCatchOMCBreakpoint();
-  void enableCatchOMCBreakpoint();
-  void disableCatchOMCBreakpoint();
-  void deleteCatchOMCBreakpoint();
   void stackListFramesCB(GDBMIResultRecord *pGDBMIResultRecord);
   void stackListVariablesCB(GDBMIResultRecord *pGDBMIResultRecord);
-  void getTypeOfAnyCB(GDBMIResultRecord *pGDBMIResultRecord);
   void dataEvaluateExpressionCB(GDBMIResultRecord *pGDBMIResultRecord);
-  void anyStringCB(GDBMIResultRecord *pGDBMIResultRecord);
-  void arrayLengthCB(GDBMIResultRecord *pGDBMIResultRecord);
-  void getMetaTypeElementCB(GDBMIResultRecord *pGDBMIResultRecord);
-  void isOptionNoneCB(GDBMIResultRecord *pGDBMIResultRecord);
+  void stringDataCB(GDBMIResultRecord *pGDBMIResultRecord);
   void createFullBacktraceCB(GDBMIResultRecord *pGDBMIResultRecord);
   void insertBreakpointCB(GDBMIResultRecord *pGDBMIResultRecord);
   GDBMIResult* getGDBMIResult(const char *variable, GDBMIResultList resultsList);
@@ -185,7 +177,6 @@ private:
   bool mIsInferiorRunning;
   int mToken;
   bool mChangeStdStreamBuffer;
-  QString mCatchOMCBreakpointId;
   QFile mDebuggerLogFile;
   QTextStream mDebuggerLogFileTextStream;
   SimulationOptions mSimulationOptions;

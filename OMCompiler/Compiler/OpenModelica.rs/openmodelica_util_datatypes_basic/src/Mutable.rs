@@ -146,7 +146,7 @@ impl<T: Clone + Default + MMTrace + 'static> Default for Mutable<T> {
 }
 
 /// `OPENMODELICA_CELL_STATS=1` counts the identity-cell traffic, reported by
-/// `GCExt.gcollect`. The weak-parent design pays a record copy per publish
+/// `Memory.collect`. The weak-parent design pays a record copy per publish
 /// (`disown`) and per owning read (`reown`), so these counts are what a
 /// redesign has to move.
 pub mod stats {
@@ -155,7 +155,7 @@ pub mod stats {
         pub static CREATED: Cell<u64> = const { Cell::new(0) };
         pub static UPDATED: Cell<u64> = const { Cell::new(0) };
         pub static ACCESSED: Cell<u64> = const { Cell::new(0) };
-        // These belong to `MutableWeak`, but they live here so that `GCExt`
+        // These belong to `MutableWeak`, but they live here so that `Memory`
         // can report them without naming that module: the bootstrap pass
         // compiles this crate against a partial `lib.rs` that declares
         // `Mutable` but not `MutableWeak`, and the full transpile which would

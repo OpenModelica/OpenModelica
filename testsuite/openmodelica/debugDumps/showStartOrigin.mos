@@ -5,7 +5,6 @@
 // omc debug dump: +d=showStartOrigin
 // 
 
-// cflags: -d=-newInst
 // suite: disabled
 // TODO: change this model to test the dump +d=showStartOrigin
 loadString("
@@ -21,6 +20,6 @@ buildModel(testShowStartOrigin); getErrorString();
 // ""
 // true
 // ""
-// {"testShowStartOrigin","testShowStartOrigin_init.xml"}
+// {"testShowStartOrigin","testShowStartOrigin_init.bin"}
 // ""
 // endResult

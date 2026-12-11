@@ -499,7 +499,7 @@ public
         rhs := Expression.MULTARY(
             arguments = {rhs, sub_exp},
             inv_arguments = {},
-            operator = Operator.makeAdd(Expression.typeOf(sub_exp)));
+            operator = Operator.makeAddCheckType(Expression.typeOf(sub_exp)));
       end for;
       rhs := SimplifyExp.simplify(rhs);
       if Flags.isSet(Flags.DUMP_ASSC) then
@@ -530,31 +530,31 @@ public
     input Integer nz                "number of nonzero values";
     input array<list<Integer>> adj  "adjacency matrix";
     input array<list<Integer>> val  "value matrix";
-    external "C" ASSC_setMatrix(nv,ne,nz,adj,val) annotation(Library = "omcruntime");
+    external "C" ASSC_setMatrix(nv,ne,nz,adj,val);
   end setMatrix;
 
   function getMatrix
     input array<list<Integer>> adj  "adjacency matrix";
     input array<list<Integer>> val  "value matrix";
-    external "C" ASSC_getMatrix(adj,val) annotation(Library = "omcruntime");
+    external "C" ASSC_getMatrix(adj,val);
   end getMatrix;
 
   function freeMatrix
-    external "C" ASSC_freeMatrix() annotation(Library = "omcruntime");
+    external "C" ASSC_freeMatrix();
   end freeMatrix;
 
   function printMatrix
-    external "C" ASSC_printMatrix() annotation(Library = "omcruntime");
+    external "C" ASSC_printMatrix();
   end printMatrix;
 
   function bareiss
-    external "C" ASSC_bareiss() annotation(Library = "omcruntime");
+    external "C" ASSC_bareiss();
   end bareiss;
 
   function getNumberOfOperations
     input array<Integer> nop /* always size 1 */;
     output Integer num;
-    external "C" num=ASSC_getNumberOfOperations(nop) annotation(Library = "omcruntime");
+    external "C" num=ASSC_getNumberOfOperations(nop);
   end getNumberOfOperations;
 
   function getOperations
@@ -563,7 +563,7 @@ public
     input array<Integer> op_val2;
     input array<Integer> op_val3;
     input array<Integer> op_val4;
-    external "C" ASSC_getOperations(op_modes, op_val1, op_val2, op_val3, op_val4) annotation(Library = "omcruntime");
+    external "C" ASSC_getOperations(op_modes, op_val1, op_val2, op_val3, op_val4);
   end getOperations;
 
 protected

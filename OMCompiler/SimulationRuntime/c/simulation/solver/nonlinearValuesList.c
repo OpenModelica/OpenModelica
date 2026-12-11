@@ -74,6 +74,8 @@ VALUES_LIST* allocValueList(unsigned int numberOfList, unsigned int valueSize)
 
   for(i=0; i<numberOfList; i++) {
     valueList[i].valueList = allocList(valueListAlloc, valueListFree, valueListCopy);
+    /* All values of a list have the same size. */
+    listReuseNodes(valueList[i].valueList);
   }
 
   return valueList;
@@ -309,7 +311,13 @@ void getValues(LIST* valuesList, double time, double* extrapolatedValues, double
     }
     else if(elem->time < time)
     {
+      /* The list is in the order of storage. A solution for a later time, e.g.
+       * of a rejected step, can be on another branch. */
       old2 = listNextNode(old);
+      if(old2 && ((VALUE*)listNodeData(old2))->time > time)
+      {
+        old2 = NULL;
+      }
       infoStreamPrint(OMC_LOG_NLS_EXTRAPOLATE, 0, "found element to use for extrapolation.");
       break;
     }

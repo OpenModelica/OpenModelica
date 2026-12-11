@@ -47,6 +47,7 @@
 
 #include <QRectF>
 #include <QtMath>
+#include <algorithm>
 #include <QVariant>
 #include <QStringBuilder>
 #include <QDebug>
@@ -796,6 +797,7 @@ namespace ModelInstance
    */
   void Figure::deserialize(const QJsonValue &jsonValue)
   {
+    mValid = !jsonValue.toObject().contains("$error");
     const QJsonArray elements = getRecordElements(jsonValue);
     if (elements.size() > 0) {
       mTitle = elements.at(0).toString();
@@ -889,6 +891,15 @@ namespace ModelInstance
   }
 
   /*!
+   * \brief DocumentationAnnotation::hasInvalidFigures
+   * Returns true if a figure could not be read. Such a figure cannot be written back, so the annotation must not be saved.
+   */
+  bool DocumentationAnnotation::hasInvalidFigures() const
+  {
+    return std::any_of(mFigures.cbegin(), mFigures.cend(), [](const std::unique_ptr<Figure> &figure) {return !figure->isValid();});
+  }
+
+  /*!
    * \brief DocumentationAnnotation::setDocumentation
    * Replaces the editable info, revisions, and info-header fields.
    */
@@ -901,12 +912,14 @@ namespace ModelInstance
 
   /*!
    * \brief DocumentationAnnotation::setFigure
-   * Replaces a figure with the matching title or appends it if no title matches.
+   * Replaces the figure with the title oldTitle, or with the title of pFigure if oldTitle is empty.
+   * Appends pFigure if no title matches.
    */
-  void DocumentationAnnotation::setFigure(std::unique_ptr<Figure> pFigure)
+  void DocumentationAnnotation::setFigure(std::unique_ptr<Figure> pFigure, const QString &oldTitle)
   {
+    const QString title = oldTitle.isEmpty() ? pFigure->getTitle() : oldTitle;
     for (auto &figure : mFigures) {
-      if (figure->getTitle() == pFigure->getTitle()) {
+      if (figure->getTitle() == title) {
         figure = std::move(pFigure);
         return;
       }
@@ -920,7 +933,7 @@ namespace ModelInstance
    */
   QString DocumentationAnnotation::toString() const
   {
-    return toString(mInfo, mRevisions, mInfoHeader, nullptr);
+    return toString(mInfo, mRevisions, mInfoHeader, nullptr, QString());
   }
 
   /*!
@@ -929,20 +942,21 @@ namespace ModelInstance
    */
   QString DocumentationAnnotation::toString(const QString &info, const QString &revisions, const QString &infoHeader) const
   {
-    return toString(info, revisions, infoHeader, nullptr);
+    return toString(info, revisions, infoHeader, nullptr, QString());
   }
 
   /*!
    * \brief DocumentationAnnotation::toString
-   * Serializes with figure replacing the figure with the same title, or appended if no title matches.
+   * Serializes with figure replacing the figure with the title oldTitle, or with the same title if oldTitle is empty.
+   * The figure is appended if no title matches.
    */
-  QString DocumentationAnnotation::toString(const Figure &figure) const
+  QString DocumentationAnnotation::toString(const Figure &figure, const QString &oldTitle) const
   {
-    return toString(mInfo, mRevisions, mInfoHeader, &figure);
+    return toString(mInfo, mRevisions, mInfoHeader, &figure, oldTitle);
   }
 
   QString DocumentationAnnotation::toString(const QString &info, const QString &revisions, const QString &infoHeader,
-                                            const Figure *pNewFigure) const
+                                            const Figure *pNewFigure, const QString &oldTitle) const
   {
     QStringList fields;
     if (!info.isEmpty()) {
@@ -964,8 +978,9 @@ namespace ModelInstance
 
     QStringList figures;
     bool replacedFigure = false;
+    const QString title = (pNewFigure && oldTitle.isEmpty()) ? pNewFigure->getTitle() : oldTitle;
     for (const auto &figure : mFigures) {
-      if (pNewFigure && !replacedFigure && figure->getTitle() == pNewFigure->getTitle()) {
+      if (pNewFigure && !replacedFigure && figure->getTitle() == title) {
         figures.append(pNewFigure->toString());
         replacedFigure = true;
       } else {
@@ -2767,6 +2782,17 @@ namespace ModelInstance
   bool Element::isPublic() const
   {
     return mpPrefixes ? mpPrefixes.get()->isPublic() : true;
+  }
+
+  /*!
+   * \brief Element::isPublicInterface
+   * Returns true if the element is a public parameter, constant, input, output or connector.
+   * Access.icon and Access.documentation give access only to these elements. See Protection of Classes in the Modelica specification.
+   * \return
+   */
+  bool Element::isPublicInterface() const
+  {
+    return isPublic() && (isConnector() || isParameter() || getVariability().compare(QStringLiteral("constant")) == 0 || !getDirection().isEmpty());
   }
 
   bool Element::isFinal() const

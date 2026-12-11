@@ -30,7 +30,7 @@
  *
  *  @{
  */
-#if defined(__vxworks) || defined (__TRICORE__)
+#if defined (__TRICORE__)
 #define BOOST_EXTENSION_MONITOR_DECL
 #endif
 /*
