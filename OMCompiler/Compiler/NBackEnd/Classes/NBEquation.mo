@@ -357,10 +357,12 @@ public
               b := Expression.isEqual(iter1.ranges[i], iter2.ranges[i]);
               if not b then break; end if;
             end for;
-            for i in 1:arrayLength(iter1.maps) loop
-              b := Util.optionEqual(iter1.maps[i], iter2.maps[i], isEqual);
-              if not b then break; end if;
-            end for;
+            if b then
+              for i in 1:arrayLength(iter1.maps) loop
+                b := Util.optionEqual(iter1.maps[i], iter2.maps[i], isEqual);
+                if not b then break; end if;
+              end for;
+            end if;
           else
             b := false;
           end if;
