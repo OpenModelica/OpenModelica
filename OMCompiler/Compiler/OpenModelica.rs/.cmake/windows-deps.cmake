@@ -90,11 +90,14 @@ endif()
 set(pthreads_DIR "${_om_p4w_cfgdir}" CACHE PATH "" FORCE)
 
 # --- OpenBLAS (lib/libopenblas.lib is a usable MSVC import lib) ---
+# The prebuilt release, unless OMCOpenBLAS.cmake has one.
 set(OM_WINDOWS_OPENBLAS_VERSION "0.3.33" CACHE STRING "OpenBLAS prebuilt release to fetch.")
 set(_om_openblas_sha256 "7ad797ef0c9a5c42e28903bf726eaaaade307dafe187ff0e923d90cd4002780c")
 set(_om_openblas_zip "${OM_DOWNLOADS_DIR}/OpenBLAS-${OM_WINDOWS_OPENBLAS_VERSION}-x64.zip")
 set(_om_openblas_prefix "${_om_win_build}/openblas")
-if(NOT EXISTS "${_om_openblas_prefix}/lib/libopenblas.lib")
+if(OM_OPENBLAS_PREFIX)
+  set(_om_openblas_prefix "${OM_OPENBLAS_PREFIX}")
+elseif(NOT EXISTS "${_om_openblas_prefix}/lib/libopenblas.lib")
   omc_download(
     "https://github.com/OpenMathLib/OpenBLAS/releases/download/v${OM_WINDOWS_OPENBLAS_VERSION}/OpenBLAS-${OM_WINDOWS_OPENBLAS_VERSION}-x64.zip"
     "${_om_openblas_zip}" "${_om_openblas_sha256}" _om_openblas_dl SHOW_PROGRESS)

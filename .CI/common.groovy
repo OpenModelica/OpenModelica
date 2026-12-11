@@ -772,13 +772,16 @@ Map nightlyTarget(String name) {
   // Qt's one macOS desktop kit is universal, so both targets share it.
   List qtMac = ["-DCMAKE_PREFIX_PATH=${qtMacPrefix()}",
                 "-DQT_HOST_PATH=${qtLinuxPrefix()}"]
+  // OM_OPENBLAS_ROOT: the single-threaded OpenBLAS that the build-deps image
+  // has for the target (cmake/OMCOpenBLAS.cmake). macOS has Accelerate.
   Map all = [
     'win64': [
       triple: 'x86_64-pc-windows-msvc',
       toolchain: "${rs}/xwin-toolchain.cmake",
-      // OpenBLAS and PThreads4W are fetched/built by windows-deps.cmake,
-      // which the top-level CMakeLists includes when cross-compiling to Windows.
-      configure: noFortran + ['-DENABLE_CPACK=OFF', '-DZMQ_BUILD_TESTS=OFF'],
+      // PThreads4W is fetched and built by windows-deps.cmake, which the
+      // top-level CMakeLists includes when cross-compiling to Windows.
+      configure: noFortran + ['-DOM_OPENBLAS_ROOT=/opt/openblas/x86_64-pc-windows-msvc',
+                              '-DENABLE_CPACK=OFF', '-DZMQ_BUILD_TESTS=OFF'],
       qt: ["-DCMAKE_PREFIX_PATH=${qtDir('msvc2022_64')}",
            "-DQT_HOST_PATH=${qtLinuxPrefix()}"],
       sccache: true,
@@ -814,7 +817,7 @@ Map nightlyTarget(String name) {
     'linux64': [
       triple: '',
       toolchain: '',
-      configure: [],
+      configure: ['-DOM_OPENBLAS_ROOT=/opt/openblas/x86_64-unknown-linux-gnu'],
       qt: ["-DCMAKE_PREFIX_PATH=${qtLinuxPrefix()}",
            '-DOM_OMEDIT_ANIMATION_QUICK3D=ON'],
       sccache: true,
@@ -833,7 +836,7 @@ Map nightlyTarget(String name) {
     'linux-aarch64': [
       triple: 'aarch64-unknown-linux-gnu',
       toolchain: "${rs}/linux-cross-toolchain.cmake",
-      configure: [],
+      configure: ['-DOM_OPENBLAS_ROOT=/opt/openblas/aarch64-unknown-linux-gnu'],
       qt: [],
       sccache: true,
       cdylib: 'libOpenModelicaCompiler.so',
