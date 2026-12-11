@@ -276,6 +276,8 @@ endif()
 #     compiler front-end, which dominates the build of the huge generated crates
 #     (their dependency chain is near-linear, so the front-ends sit on the serial
 #     critical path). Off by default; needs the nightly toolchain.
+#   * OM_TARGET_CPU (cmake/omc_target_cpu.cmake): -Ctarget-cpu, here for the host
+#     or else for RUST_OMC_TARGET.
 option(RUST_OMC_MOLD "Link the native cargo builds with mold when found on PATH." ON)
 set(RUST_OMC_THREADS "0" CACHE STRING
     "If >0, pass rustc -Zthreads=N to parallelise the compiler front-end (nightly only).")
@@ -288,6 +290,14 @@ if(RUST_OMC_MOLD)
 endif()
 if(RUST_OMC_THREADS GREATER 0)
   list(APPEND _rust_host_rustflags "-Zthreads=${RUST_OMC_THREADS}")
+endif()
+if(RUST_OMC_TARGET)
+  omc_cargo_target_cpu_env(_rust_cpu_env)
+  if(_rust_cpu_env)
+    list(APPEND CARGO_ENV "${_rust_cpu_env}")
+  endif()
+elseif(OM_TARGET_CPU)
+  list(APPEND _rust_host_rustflags "-Ctarget-cpu=${OM_TARGET_CPU}")
 endif()
 if(_rust_host_rustflags)
   execute_process(COMMAND ${CARGO_EXECUTABLE} -vV

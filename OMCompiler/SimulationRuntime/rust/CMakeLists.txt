@@ -110,6 +110,10 @@ endif()
 if(_simrt_linker_env)
   list(APPEND _simrt_env "${_simrt_linker_env}")
 endif()
+omc_cargo_target_cpu_env(_simrt_cpu_env)
+if(_simrt_cpu_env)
+  list(APPEND _simrt_env "${_simrt_cpu_env}")
+endif()
 # The archives native_solver_archives.cmake collected, so the driver gets
 # CVODE/IDA. Both or neither: openmodelica_solvers' build script needs the index
 # size whenever the archive directory is given.
