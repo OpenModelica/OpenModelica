@@ -340,7 +340,7 @@ protected
           // -----------------------------------
           alias_records := aliasRecords(eqData.simulation);
           (replacements, newEquations) := aliasCausalizePre(varData.unknowns, eqData.simulation, kind, eqData.uniqueIndex, context, alias_records);
-          (replacements, auxEquations) := checkReplacements(replacements, exceptions(eqData.equations), eqData.uniqueIndex, kind);
+          replacements := checkReplacements(replacements, exceptions(eqData.equations), eqData.uniqueIndex, function updateAuxEquationPre(auxEquations = auxEquations), kind);
           eqData.simulation := newEquations;
           // -----------------------------------
           //            4. 5.
@@ -450,7 +450,7 @@ protected
                   for keyValueTpl in UnorderedMap.toList(replacements) loop
                     (cref, exp) := keyValueTpl;
                     var := BVariable.getVarPointer(cref, sourceInfo());
-                    if isValidReplacement(cref, exp, exceptions(eqData)) then
+                    if isValidReplacement(cref, exp, exceptions(eqData.equations)) then
                       // replacement is valid -> mark comp for removal
                       comps_to_remove[i] := true;
                     end if;
