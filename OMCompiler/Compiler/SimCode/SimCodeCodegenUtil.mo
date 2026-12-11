@@ -4426,5 +4426,32 @@ algorithm
   ranges := n :: listReverse(ranges);
 end comparedRanges;
 
+public function crefStrNoUnderscore
+  "The name of a variable in the generated code and files: a.b[1], der(a.b).
+   Implemented in
+   OpenModelica.rs/openmodelica_codegen_util/src/SimCodeCodegenUtil.handwritten.rs."
+  input DAE.ComponentRef cr;
+  output String str;
+  external "C" str = SimCodeCodegenUtil_crefStrNoUnderscore(cr);
+end crefStrNoUnderscore;
+
+public function crefStrMatlabSafe
+  "The name of a variable in the Matlab, Julia and Python linear models:
+   a_b(1), der_a_b. Implemented in
+   OpenModelica.rs/openmodelica_codegen_util/src/SimCodeCodegenUtil.handwritten.rs."
+  input DAE.ComponentRef cr;
+  output String str;
+  external "C" str = SimCodeCodegenUtil_crefStrMatlabSafe(cr);
+end crefStrMatlabSafe;
+
+public function dumpVarsShort
+  "Lists the variables as index: name, with crefStrNoUnderscore names.
+   Implemented in
+   OpenModelica.rs/openmodelica_codegen_util/src/SimCodeCodegenUtil.handwritten.rs."
+  input list<SimCodeVar.SimVar> vars;
+  output String str;
+  external "C" str = SimCodeCodegenUtil_dumpVarsShort(vars);
+end dumpVarsShort;
+
 annotation(__OpenModelica_Interface="codegen_util");
 end SimCodeCodegenUtil;

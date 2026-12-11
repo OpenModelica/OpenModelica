@@ -57,7 +57,6 @@ OMCompiler/Compiler/Template/DAEDumpTpl.mo
 OMCompiler/Compiler/Template/GraphMLDumpTpl.mo
 OMCompiler/Compiler/Template/GraphvizDump.mo
 OMCompiler/Compiler/Template/SCodeDumpTpl.mo
-OMCompiler/Compiler/Template/SimCodeDump.mo
 OMCompiler/Compiler/Template/TplCodegen.mo
 
 OMCompiler/Compiler/Util/MessagePack.mo

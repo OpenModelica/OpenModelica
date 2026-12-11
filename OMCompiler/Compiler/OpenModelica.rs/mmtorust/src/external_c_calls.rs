@@ -157,6 +157,11 @@ fn registry() -> &'static BTreeMap<&'static str, Fallibility> {
         // ── VisualXML.mo ───────────────────────────────────────────────────
         m.insert("VisualXML_dumpVis", Fallible); // VisualXML.handwritten.rs
 
+        // ── SimCodeCodegenUtil.mo: SimCodeCodegenUtil.handwritten.rs ───────
+        m.insert("SimCodeCodegenUtil_crefStrNoUnderscore", Fallible);
+        m.insert("SimCodeCodegenUtil_crefStrMatlabSafe", Fallible);
+        m.insert("SimCodeCodegenUtil_dumpVarsShort", Fallible);
+
         // ── ExpressionBasics.mo: ExpressionBasics.handwritten.rs ───────────
         m.insert("ExpressionBasics_dumpExpStr", Fallible);
         m.insert("ExpressionBasics_dumpCrefStr", Fallible);

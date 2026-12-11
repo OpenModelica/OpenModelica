@@ -4,9 +4,8 @@
 //! `openmodelica_sim_meta::linearize` fills the `printf` conversions at run time,
 //! so these are the C templates' string *values*, `%s`/`%g`/`%%` included.
 
-use metamodelica::List;
 use openmodelica_backend_types::BackendDAE;
-use openmodelica_frontend_types::DAE;
+use openmodelica_codegen_util::SimCodeCodegenUtil;
 use openmodelica_sim_meta::LinLanguage;
 use openmodelica_simcode_types::{SimCode, SimCodeVar};
 use std::fmt::Write;
@@ -20,101 +19,6 @@ pub(crate) struct Frames {
     pub frame_datarec: String,
     /// C's message ahead of the empty frame; empty when a frame was built.
     pub disabled_reason: String,
-}
-
-/// C's `crefStrNoUnderscore`.
-fn cref_str(cr: &metamodelica::Ref<DAE::ComponentRef>) -> String {
-    use DAE::ComponentRef as C;
-    match &**cr {
-        C::CREF_IDENT {
-            ident, subscriptLst, ..
-        } => format!("{ident}{}", subscripts(subscriptLst, false)),
-        C::CREF_QUAL {
-            ident, componentRef, ..
-        } if &**ident == "$DER" => {
-            format!("der({})", cref_str(componentRef))
-        }
-        C::CREF_QUAL {
-            ident, componentRef, ..
-        } if &**ident == "$CLKPRE" => {
-            format!("previous({})", cref_str(componentRef))
-        }
-        C::CREF_QUAL {
-            ident,
-            subscriptLst,
-            componentRef,
-            ..
-        } => {
-            format!("{ident}{}.{}", subscripts(subscriptLst, false), cref_str(componentRef))
-        }
-        _ => "CREF_NOT_IDENT_OR_QUAL".to_string(),
-    }
-}
-
-/// C's `crefStrMatlabSafe`: an identifier for the target language's name list.
-fn cref_str_safe(cr: &metamodelica::Ref<DAE::ComponentRef>) -> String {
-    use DAE::ComponentRef as C;
-    match &**cr {
-        C::CREF_IDENT {
-            ident, subscriptLst, ..
-        } => format!("{ident}{}", subscripts(subscriptLst, true)),
-        C::CREF_QUAL {
-            ident, componentRef, ..
-        } if &**ident == "$DER" => {
-            format!("der_{}", cref_str_safe(componentRef))
-        }
-        C::CREF_QUAL {
-            ident, componentRef, ..
-        } if &**ident == "$CLKPRE" => {
-            format!("pre_{}", cref_str_safe(componentRef))
-        }
-        C::CREF_QUAL {
-            ident,
-            subscriptLst,
-            componentRef,
-            ..
-        } => {
-            format!(
-                "{ident}{}_{}",
-                subscripts(subscriptLst, true),
-                cref_str_safe(componentRef)
-            )
-        }
-        _ => "CREF_NOT_IDENT_OR_QUAL".to_string(),
-    }
-}
-
-fn subscripts(subs: &List<metamodelica::Ref<DAE::Subscript>>, matlab_safe: bool) -> String {
-    let items: Vec<String> = lst(subs).map(|s| subscript_str(s)).collect();
-    if items.is_empty() {
-        return String::new();
-    }
-    let (open, close) = if matlab_safe { ('(', ')') } else { ('[', ']') };
-    format!("{open}{}{close}", items.join(","))
-}
-
-/// C's `subscriptStr`: only the constant-index forms a scalarized name carries.
-fn subscript_str(s: &DAE::Subscript) -> String {
-    use DAE::Exp as E;
-    use DAE::Subscript as S;
-    let exp = match s {
-        S::INDEX { exp } | S::SLICE { exp } => exp,
-        S::WHOLEDIM => return "WHOLEDIM".to_string(),
-        S::WHOLE_NONEXP { .. } => return "WHOLE_NONEXP".to_string(),
-    };
-    match &**exp {
-        E::ICONST { integer } => integer.to_string(),
-        E::BCONST { bool } => bool.to_string(),
-        E::ENUM_LITERAL { name, .. } => {
-            openmodelica_frontend_dump::AbsynUtil::pathString(name.clone(), arcstr::literal!("."), true, false)
-                .map(|p| p.to_string())
-                .unwrap_or_default()
-        }
-        E::CREF { .. } => openmodelica_frontend_dump::ExpressionBasics::printExpStr(exp.clone())
-            .map(|p| p.to_string())
-            .unwrap_or_default(),
-        _ => "UNKNOWN_SUBSCRIPT".to_string(),
-    }
 }
 
 /// C's `escapeSingleQuoteIdent`.
@@ -149,26 +53,24 @@ fn gen_vector(name: &str, num: &str, num_n: u32, flag: u32) -> String {
 }
 
 /// C's `getVarNameC`: keeps the original names in the linearized model.
-fn var_names_modelica(vars: &[&SimCodeVar::SimVar], array: &str) -> String {
+fn var_names_modelica(vars: &[&SimCodeVar::SimVar], array: &str) -> metamodelica::Result<String> {
     let mut out = String::new();
     for (i, sv) in vars.iter().enumerate() {
-        let _ = writeln!(
-            out,
-            "  Real '{array}_{}' = {array}[{}];",
-            escape_quoted(&cref_str(&sv.name)),
-            i + 1
-        );
+        let name = SimCodeCodegenUtil::crefStrNoUnderscore(sv.name.clone())?;
+        let _ = writeln!(out, "  Real '{array}_{}' = {array}[{}];", escape_quoted(&name), i + 1);
     }
-    out
+    Ok(out)
 }
 
 /// C's `getVarNameMatlab`/`Python`/`Julia`; Julia quotes with `"`.
-fn var_names_list(vars: &[&SimCodeVar::SimVar], lang: LinLanguage) -> String {
+fn var_names_list(vars: &[&SimCodeVar::SimVar], lang: LinLanguage) -> metamodelica::Result<String> {
     let q = if lang == LinLanguage::Julia { '"' } else { '\'' };
-    vars.iter()
-        .map(|sv| format!("{q}{}{q}", cref_str_safe(&sv.name)))
-        .collect::<Vec<_>>()
-        .join(",")
+    let mut names = Vec::with_capacity(vars.len());
+    for sv in vars {
+        let name = SimCodeCodegenUtil::crefStrMatlabSafe(sv.name.clone())?;
+        names.push(format!("{q}{name}{q}"));
+    }
+    Ok(names.join(","))
 }
 
 /// C's `simulationFile_lnz`: `none`, an oversized system and `--daeMode` each
@@ -237,10 +139,10 @@ pub(crate) fn build_frames(
             let vec_u = gen_vector("u", "m", n_in, 1);
             let vec_y = gen_vector("y", "p", n_out, 2);
             let vec_z = gen_vector("z", "nz", n_alg, 2);
-            let nm_x = var_names_modelica(&states, "x");
-            let nm_u = var_names_modelica(&inputs, "u");
-            let nm_y = var_names_modelica(&outputs, "y");
-            let nm_z = var_names_modelica(&algs, "z");
+            let nm_x = var_names_modelica(&states, "x")?;
+            let nm_u = var_names_modelica(&inputs, "u")?;
+            let nm_y = var_names_modelica(&outputs, "y")?;
+            let nm_z = var_names_modelica(&algs, "z")?;
             (
                 format!(
                     "{}  parameter Real x0[n] = %s;\n  parameter Real u0[m] = %s;\n\n\
@@ -268,9 +170,9 @@ pub(crate) fn build_frames(
                  \x20 x0 = %s;\n  u0 = %s;\n\n{a}{b}{c}{d}\
                  \x20 stateVars  = {{{}}};\n  inputVars  = {{{}}};\n  outputVars = {{{}}};\n\
                  \x20 Ts = %g; %% stop time\n\nend",
-                var_names_list(&states, language),
-                var_names_list(&inputs, language),
-                var_names_list(&outputs, language),
+                var_names_list(&states, language)?,
+                var_names_list(&inputs, language)?,
+                var_names_list(&outputs, language)?,
             ),
             String::new(),
         ),
@@ -284,9 +186,9 @@ pub(crate) fn build_frames(
                  \x20 stateVars  = [{}]\n  inputVars  = [{}]\n  outputVars = [{}]\n\
                  \x20 Ts = %g; #stop time\n\n\n\
                  \x20 return (n, m, p, x0, u0, A, B, C, D, stateVars, inputVars, outputVars)\nend",
-                var_names_list(&states, language),
-                var_names_list(&inputs, language),
-                var_names_list(&outputs, language),
+                var_names_list(&states, language)?,
+                var_names_list(&inputs, language)?,
+                var_names_list(&outputs, language)?,
             ),
             String::new(),
         ),
@@ -299,9 +201,9 @@ pub(crate) fn build_frames(
                  \x20   x0 = %s\n    u0 = %s\n\n{a}{b}{c}{d}\
                  \x20   stateVars  = [{}]\n    inputVars  = [{}]\n    outputVars = [{}]\n\n\
                  \x20   return (n, m, p, x0, u0, A, B, C, D, stateVars, inputVars, outputVars)\n",
-                var_names_list(&states, language),
-                var_names_list(&inputs, language),
-                var_names_list(&outputs, language),
+                var_names_list(&states, language)?,
+                var_names_list(&inputs, language)?,
+                var_names_list(&outputs, language)?,
             ),
             String::new(),
         ),
