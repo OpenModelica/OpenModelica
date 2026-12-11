@@ -128,47 +128,12 @@ template crefStr(ComponentRef cr)
   else "CREF_NOT_IDENT_OR_QUAL"
 end crefStr;
 
-template crefStrNoUnderscore(ComponentRef cr)
- "Generates the name of a variable for variable name array.
-  However does not use underscores on qualified names.
-  a.b not a._b.
-
-  Used for generating variable names that are exported e.g. to xml files"
-::=
-  match cr
-  case CREF_IDENT(__) then
-    '<%ident%><%subscriptsStr(subscriptLst)%>'
-  case CREF_QUAL(ident = "$DER") then 'der(<%crefStrNoUnderscore(componentRef)%>)'
-  case CREF_QUAL(ident = "$CLKPRE") then 'previous(<%crefStrNoUnderscore(componentRef)%>)'
-  case CREF_QUAL(__) then '<%ident%><%subscriptsStr(subscriptLst)%>.<%crefStrNoUnderscore(componentRef)%>'
-  else "CREF_NOT_IDENT_OR_QUAL"
-end crefStrNoUnderscore;
-
 template subscriptsStr(list<DAE.Subscript> subscripts)
  "Generares subscript part of the name."
 ::=
   if subscripts then
     '[<%subscripts |> s => subscriptStr(s) ;separator=","%>]'
 end subscriptsStr;
-
-template crefStrMatlabSafe(ComponentRef cr)
- "Generates the name of a variable for variable name array. Used for linearization
- to generate matlab safe variable names."
-::=
-  match cr
-  case CREF_IDENT(__) then '<%ident%><%subscriptsStrMatlabSafe(subscriptLst)%>'
-  case CREF_QUAL(ident = "$DER") then 'der_<%crefStrMatlabSafe(componentRef)%>'
-  case CREF_QUAL(ident = "$CLKPRE") then 'pre_<%crefStrMatlabSafe(componentRef)%>'
-  case CREF_QUAL(__) then '<%ident%><%subscriptsStrMatlabSafe(subscriptLst)%>_<%crefStrMatlabSafe(componentRef)%>'
-  else "CREF_NOT_IDENT_OR_QUAL"
-end crefStrMatlabSafe;
-
-template subscriptsStrMatlabSafe(list<DAE.Subscript> subscripts)
- "Generares subscript part of the name for matlab safe variable names."
-::=
-  if subscripts then
-    '(<%subscripts |> s => subscriptStr(s) ;separator=","%>)'
-end subscriptsStrMatlabSafe;
 
 template subscriptStr(DAE.Subscript subscript)
  "Generates a single subscript.

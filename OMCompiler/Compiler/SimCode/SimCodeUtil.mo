@@ -62,7 +62,6 @@ import SCodeUtil;
 import SimCode;
 import SimCodeFunction;
 import SimCodeVar;
-import Tpl;
 import Types;
 import Unit = NFUnit;
 import Values;
@@ -118,7 +117,6 @@ import Matching;
 import MetaModelica.Dangerous;
 import Mutable;
 import PriorityQueue;
-import SimCodeDump;
 import SimCodeFunctionUtil;
 import SimCodeUtilShared;
 import StringUtil;
@@ -4532,9 +4530,9 @@ algorithm
         indexVars := rewriteIndex(indexVars, 0);
         if Flags.isSet(Flags.JAC_DUMP2) then
           print("\n---+++ seedVars variables +++---\n");
-          print(Tpl.tplString(SimCodeDump.dumpVarsShort, seedVars));
+          print(SimCodeCodegenUtil.dumpVarsShort(seedVars));
           print("\n---+++ indexVars variables +++---\n");
-          print(Tpl.tplString(SimCodeDump.dumpVarsShort, indexVars));
+          print(SimCodeCodegenUtil.dumpVarsShort(indexVars));
         end if;
         //sort sparse pattern
         varsSeedIndex := listAppend(seedVars, indexVars);
@@ -4580,7 +4578,7 @@ algorithm
 
         if Flags.isSet(Flags.JAC_DUMP2) then
           print("\n---+++ all column variables +++---\n");
-          print(Tpl.tplString(SimCodeDump.dumpVarsShort, columnVars));
+          print(SimCodeCodegenUtil.dumpVarsShort(columnVars));
           print("analytical Jacobians -> create all SimCode vars for Matrix " + name + " time: " + realString(clock()) + "\n");
         end if;
 
@@ -4590,9 +4588,9 @@ algorithm
         indexVars := rewriteIndex(listReverse(indexVars), 0);
         if Flags.isSet(Flags.JAC_DUMP2) then
           print("\n---+++ seedVars variables +++---\n");
-          print(Tpl.tplString(SimCodeDump.dumpVarsShort, seedVars));
+          print(SimCodeCodegenUtil.dumpVarsShort(seedVars));
           print("\n---+++ indexVars variables +++---\n");
-          print(Tpl.tplString(SimCodeDump.dumpVarsShort, indexVars));
+          print(SimCodeCodegenUtil.dumpVarsShort(indexVars));
         end if;
         //sort sparse pattern
         varsSeedIndex := listAppend(seedVars, indexVars);
@@ -4852,7 +4850,7 @@ algorithm
         if Flags.isSet(Flags.JAC_DUMP2) then
           print("diffCrefs: " + ComponentReferenceBasics.printComponentRefListStr(diffCompRefs) + "\n");
           print("\n---+++  seedVars +++---\n");
-          print(Tpl.tplString(SimCodeDump.dumpVarsShort, seedVars));
+          print(SimCodeCodegenUtil.dumpVarsShort(seedVars));
         end if;
 
         indexVars := getSimVars2Crefs(diffedCompRefs, inSimVarHT);
@@ -4861,7 +4859,7 @@ algorithm
         if Flags.isSet(Flags.JAC_DUMP2) then
           print("diffedCrefs: " + ComponentReferenceBasics.printComponentRefListStr(diffedCompRefs) + "\n");
           print("\n---+++  indexVars +++---\n");
-          print(Tpl.tplString(SimCodeDump.dumpVarsShort, indexVars));
+          print(SimCodeCodegenUtil.dumpVarsShort(indexVars));
           print("\n---+++  sparse pattern vars +++---\n");
           dumpSparsePattern(sparsepattern);
           print("\n---+++  sparse pattern transpose +++---\n");
@@ -4929,14 +4927,14 @@ algorithm
         columnVars := createAllDiffedSimVars(alldiffedVars, x, vars, 0, listLength(otherColumnVars), name, otherColumnVars);
         if Flags.isSet(Flags.JAC_DUMP2) then
           print("\n---+++ second columnVars +++---\n");
-          print(Tpl.tplString(SimCodeDump.dumpVarsShort, columnVars));
+          print(SimCodeCodegenUtil.dumpVarsShort(columnVars));
           print("analytical Jacobians -> create column variables for matrix " + name + " time: " + realString(clock()) + "\n");
         end if;
 
         if Flags.isSet(Flags.JAC_DUMP2) then
           print("analytical Jacobians -> create all SimCode vars for Matrix " + name + " time: " + realString(clock()) + "\n");
           print("\n---+++  columnVars +++---\n");
-          print(Tpl.tplString(SimCodeDump.dumpVarsShort, columnVars));
+          print(SimCodeCodegenUtil.dumpVarsShort(columnVars));
         end if;
 
         seedVars := getSimVars2Crefs(diffCompRefs, inSimVarHT);
@@ -4945,7 +4943,7 @@ algorithm
         if Flags.isSet(Flags.JAC_DUMP2) then
           print("diffCrefs: " + ComponentReferenceBasics.printComponentRefListStr(diffCompRefs) + "\n");
           print("\n---+++  seedVars +++---\n");
-          print(Tpl.tplString(SimCodeDump.dumpVarsShort, seedVars));
+          print(SimCodeCodegenUtil.dumpVarsShort(seedVars));
         end if;
 
         indexVars := getSimVars2Crefs(diffedCompRefs, inSimVarHT);
@@ -4954,7 +4952,7 @@ algorithm
         if Flags.isSet(Flags.JAC_DUMP2) then
           print("diffedCrefs: " + ComponentReferenceBasics.printComponentRefListStr(diffedCompRefs) + "\n");
           print("\n---+++  indexVars +++---\n");
-          print(Tpl.tplString(SimCodeDump.dumpVarsShort, indexVars));
+          print(SimCodeCodegenUtil.dumpVarsShort(indexVars));
 
           print("\n---+++  sparse pattern vars +++---\n");
           dumpSparsePattern(sparsepattern);

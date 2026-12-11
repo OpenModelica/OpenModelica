@@ -340,7 +340,6 @@ openmodelica_simcode/src/HashTableSimCodeEqCache.rs
 openmodelica_simcode/src/ParamDeps.rs
 openmodelica_simcode/src/ReduceDAE.rs
 openmodelica_simcode/src/SerializeModelInfo.rs
-openmodelica_simcode/src/SimCodeDump.rs
 openmodelica_simcode/src/SimCodeUtil.rs
 openmodelica_simcode/src/VisualXML.rs
 openmodelica_simcode_types/src/AvlTreeCRToInt.rs

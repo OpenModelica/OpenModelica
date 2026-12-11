@@ -1926,6 +1926,16 @@ package SimCodeCodegenUtil
     input SimCode.SimGenericCall call;
     output String str;
   end simGenericCallString;
+
+  function crefStrNoUnderscore
+    input DAE.ComponentRef cr;
+    output String str;
+  end crefStrNoUnderscore;
+
+  function crefStrMatlabSafe
+    input DAE.ComponentRef cr;
+    output String str;
+  end crefStrMatlabSafe;
 end SimCodeCodegenUtil;
 
 package SimCodeFunctionUtil
