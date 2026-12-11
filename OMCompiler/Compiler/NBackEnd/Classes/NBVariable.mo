@@ -2201,22 +2201,21 @@ function isJacobianResultVar
 
 
   function isReal
-    "FMI directional and adjoint derivative APIs operate only on Float64 variables."
+    "Real scalar or array variable."
     extends checkVar;
   algorithm
     b := Type.isReal(Type.arrayElementType(var.ty));
   end isReal;
 
   function isRealOutput
-    "Top-level Real output eligible for the FMI derivative unknown axis."
+    "Top-level Real output."
     extends checkVar;
   algorithm
     b := BVariable.isOutput(var_ptr) and isReal(var_ptr);
   end isRealOutput;
 
   function isResult
-    "Select only FMI unknowns as reverse-mode seeds; all other continuous
-     partial candidates remain temporary adjoints for reverse propagation."
+    "State derivative or Real output on the input/output Jacobian result axis."
     extends checkVar;
   algorithm
     b := (BVariable.isStateDerivative(var_ptr) or BVariable.isOutput(var_ptr)) and isReal(var_ptr);

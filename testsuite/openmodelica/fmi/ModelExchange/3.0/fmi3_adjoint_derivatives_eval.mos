@@ -27,8 +27,21 @@ buildModelFMU(AdjointSmoke, version="3.0", fmuType="me"); getErrorString();
 // test, so rtest hands it over in FMPY_TOOL; python3 is the default.
 system("\"" + (if getEnvironmentVar("FMPY_TOOL") == "" then "python3" else getEnvironmentVar("FMPY_TOOL")) + "\" ../../check_fmi3_adjoint_derivatives_fmpy.py AdjointSmoke.fmu"); getErrorString();
 
+setCommandLineOptions("--simCodeScalarize=false -d=disableDirectionalDerivatives"); getErrorString();
+buildModelFMU(AdjointSmoke, version="3.0", fmuType="me"); getErrorString();
+system("\"" + (if getEnvironmentVar("FMPY_TOOL") == "" then "python3" else getEnvironmentVar("FMPY_TOOL")) + "\" ../../check_fmi3_adjoint_derivatives_fmpy.py AdjointSmoke.fmu"); getErrorString();
+
 // Result:
 // true
+// ""
+// true
+// ""
+// "AdjointSmoke.fmu"
+// "Notification: Building FMU for platform 'static' (1/1).
+// Notification: Finished FMU for platform 'static' (1/1).
+// "
+// PASS: FMI 3 New Backend export and adjoint derivatives
+// 0
 // ""
 // true
 // ""

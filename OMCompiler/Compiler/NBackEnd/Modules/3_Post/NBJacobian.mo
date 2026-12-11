@@ -99,7 +99,7 @@ protected
   import Util;
 
 public
-  type JacobianType = enumeration(ODE, DAE, LS, NLS, OPT_LFG, OPT_MRF, OPT_R0, FMI, DATA_RECON);
+  type JacobianType = enumeration(ODE, DAE, LS, NLS, OPT_LFG, OPT_MRF, OPT_R0, INPUT_OUTPUT, DATA_RECON);
 
   function isDynamic
     "is the jacobian used for integration (-> true)
@@ -110,7 +110,7 @@ public
     b := match jacType
       case JacobianType.ODE     then true;
       case JacobianType.DAE     then true;
-      case JacobianType.FMI     then true;
+      case JacobianType.INPUT_OUTPUT then true;
       case JacobianType.OPT_LFG then true;
       case JacobianType.OPT_MRF then true;
       case JacobianType.OPT_R0  then true;
@@ -169,71 +169,74 @@ public
     end match;
   end main;
 
-  function fmiAdjoint
-    "Generate the reverse-mode FMI Jacobian."
+  function adjoint
+    "Generate the reverse-mode Real input/output Jacobian."
     input Jacobian bdae;
+    input String name;
+    input Boolean includeParameters = false;
     output Option<Jacobian> jacobian;
   algorithm
-    jacobian := fmi(bdae, true);
-  end fmiAdjoint;
+    jacobian := inputOutput(bdae, name, true, includeParameters);
+  end adjoint;
 
-  function fmi
-    "Generate FMIDER (forward) or FMIDERADJ (reverse) from the same flat FMI
-     variable sets and strong components. Knowns are states, Real inputs and
-     optionally retained Real parameters; unknowns are state derivatives and
-     Real outputs. Other continuous unknowns remain partial candidates so
-     differentiation propagates through intermediate algebraic variables."
+  function forward
+    "Generate the forward-mode Real input/output Jacobian."
     input Jacobian bdae;
+    input String name;
+    input Boolean includeParameters = false;
+    output Option<Jacobian> jacobian;
+  algorithm
+    jacobian := inputOutput(bdae, name, false, includeParameters);
+  end forward;
+
+  function inputOutput
+    "Differentiate state derivatives and Real outputs with respect to states,
+     Real inputs and optionally retained Real parameters. Intermediate continuous
+     unknowns remain partial candidates for differentiation. Output states are
+     independent variables; their identity contributions are left to the caller."
+    input Jacobian bdae;
+    input String name;
     input Boolean adjoint = false "Reverse mode instead of forward directional derivatives";
+    input Boolean includeParameters = false;
     output Option<Jacobian> jacobian;
   protected
     BVariable.VarData varData;
-    VariablePointers fmiKnowns, fmiUnknowns, partialCandidates;
+    VariablePointers knowns, unknowns, partialCandidates;
     list<Pointer<Variable>> stateVars, derivativeVars, inputVars, outputVars, parameterVars;
-    Boolean includeParameters = Flags.isSet(if adjoint then Flags.FMI_ADJOINT_PARAMETERS else Flags.FMI_DIRECTIONAL_PARAMETERS);
     list<StrongComponent> comps = {};
     list<Partition.Partition> partitions;
     EquationPointers equations;
-    Jacobian fmiJacobian;
   algorithm
     jacobian := match bdae
       case BackendDAE.MAIN(varData = varData as BVariable.VAR_DATA_SIM()) algorithm
-        /* Match the old-backend FMIDER variable sets: knowns = states + inputs,
-         * unknowns = der(states) + outputs. FMI derivatives are Float64-only. */
         stateVars := list(var for var guard(BVariable.isReal(var)) in VariablePointers.toList(varData.states));
-        /* Keep FMI derivative unknowns in the same state order used by the
-         * runtime's value-reference mapping. varData.derivatives has its own
-         * backend ordering (e.g. reverse causal order), which is not
-         * necessarily the FMI state/derivative order. */
+        // Preserve the state order rather than the independent backend derivative order.
         derivativeVars := list(BVariable.getDerivativeOfState(stateVar) for stateVar in stateVars);
         inputVars := list(var for var guard(BVariable.isReal(var)) in VariablePointers.toList(varData.top_level_inputs));
-        /* Output states are independent variables: their output rows are
-         * identities, handled by the FMI runtime. Creating seeds for them
-         * would overwrite their result entries in the adjoint diff_map.
-         * Output derivatives are already present in derivativeVars. Synthetic
-         * start variables inherit causality but are not FMI outputs. */
+        // Output-state seeds would overwrite their independent-variable entries in diff_map.
+        // Derivatives are already included; synthetic starts inherit output causality.
         outputVars := list(var for var guard(BVariable.isRealOutput(var)
           and not BVariable.isState(var) and not BVariable.isStateDerivative(var)
           and not BVariable.isStart(var))
           in VariablePointers.toList(varData.variables));
         parameterVars := if includeParameters then
           list(var for var guard(BVariable.isReal(var)) in VariablePointers.toList(varData.parameters)) else {};
-        fmiKnowns := VariablePointers.fromList(
+        knowns := VariablePointers.fromList(
           listAppend(
             stateVars,
             listAppend(inputVars, parameterVars)),
           varData.states.scalarized);
-        fmiUnknowns := VariablePointers.fromList(
+        unknowns := VariablePointers.fromList(
           listAppend(
             derivativeVars,
             outputVars),
-          fmiKnowns.scalarized);
+          knowns.scalarized);
 
         /* ODE partitions contain state derivatives and ALG partitions contain
          * top-level output equations. Preserve their primal execution order;
          * jacobianSymbolicAdjoint traverses this list in reverse. */
         partitions := listAppend(bdae.ode, bdae.algebraic);
-        partialCandidates := VariablePointers.clone(fmiUnknowns);
+        partialCandidates := VariablePointers.clone(unknowns);
         for part in partitions loop
           partialCandidates := VariablePointers.addList(VariablePointers.toList(part.unknowns), partialCandidates);
           if isSome(part.strongComponents) then
@@ -241,34 +244,26 @@ public
           end if;
         end for;
         comps := listReverse(comps);
-        partialCandidates := VariablePointers.removeList(VariablePointers.toList(fmiKnowns), partialCandidates);
+        partialCandidates := VariablePointers.removeList(VariablePointers.toList(knowns), partialCandidates);
 
-        if VariablePointers.size(fmiKnowns) == 0 or VariablePointers.size(fmiUnknowns) == 0 or listEmpty(comps) then
+        if VariablePointers.size(knowns) == 0 or VariablePointers.size(unknowns) == 0 or listEmpty(comps) then
           jacobian := NONE();
         else
           equations := EquationPointers.fromList(List.flatten(list(StrongComponent.getEquations(comp) for comp in comps)));
           // Parameters are constant in time, but independent for these partial derivatives.
           if adjoint then
-            jacobian := jacobianSymbolicAdjoint("FMIDER", JacobianType.FMI, fmiKnowns,
+            jacobian := jacobianSymbolicAdjoint(name, JacobianType.INPUT_OUTPUT, knowns,
               partialCandidates, equations, SOME(listArray(comps)), NONE(), bdae.funcMap, includeParameters);
           else
-            jacobian := jacobianSymbolic("FMIDER", JacobianType.FMI, fmiKnowns,
+            jacobian := jacobianSymbolic(name, JacobianType.INPUT_OUTPUT, knowns,
               partialCandidates, equations, SOME(listArray(comps)), NONE(), bdae.funcMap, includeParameters);
           end if;
-          /* jacobianSymbolicAdjoint uses an internal _ADJ suffix for generated
-           * variables. The matrix name must match the FMI callback symbols. */
-          fmiJacobian := match Util.getOption(jacobian)
-            case fmiJacobian as BackendDAE.JACOBIAN() algorithm
-              fmiJacobian.name := if adjoint then "FMIDERADJ" else "FMIDER";
-            then fmiJacobian;
-          end match;
-          jacobian := SOME(fmiJacobian);
         end if;
       then jacobian;
 
       else NONE();
     end match;
-  end fmi;
+  end inputOutput;
 
   function applyToPartitions
     input output list<Partition.Partition> partitions;
@@ -449,7 +444,7 @@ public
     str := match jacType
       case JacobianType.ODE     then "[ODE]";
       case JacobianType.DAE     then "[DAE]";
-      case JacobianType.FMI     then "[FMI]";
+      case JacobianType.INPUT_OUTPUT then "[INPUT-OUTPUT]";
       case JacobianType.LS      then "[LS-]";
       case JacobianType.NLS     then "[NLS]";
       case JacobianType.OPT_LFG then "[OPT-LFG]";
@@ -944,7 +939,7 @@ protected
     // For ODE Jacobians, also include state derivatives as adjacency variables.
     // Some equations use der(x_j) as an RHS input (e.g. der(x_i) = f(der(x_j), x_k)).
     // Without this, the transitive seed dependency der(x_i) -> der(x_j) -> x_j is lost.
-    if jacType == JacobianType.ODE or jacType == JacobianType.FMI then
+    if jacType == JacobianType.ODE or jacType == JacobianType.INPUT_OUTPUT then
       adjacencyVars := VariablePointers.addList(res_vars, adjacencyVars);
     end if;
     // the inner equations of algebraic loops are needed for their dependencies
@@ -1730,7 +1725,7 @@ protected
     adjacencyVars := VariablePointers.clone(seedCandidates);
     // tmp_vars are diffed so use the undiffed ones for adjacency
     adjacencyVars := VariablePointers.addList(baseTmpVarCandidates, adjacencyVars);
-    if jacType == JacobianType.ODE or jacType == JacobianType.FMI then
+    if jacType == JacobianType.ODE or jacType == JacobianType.INPUT_OUTPUT then
       adjacencyVars := VariablePointers.addList(VariablePointers.toList(partialCandidates), adjacencyVars);
     end if;
     fullLocal := Adjacency.Matrix.createFull(adjacencyVars,
@@ -1841,7 +1836,7 @@ protected
       case JacobianType.OPT_LFG then BVariable.isLfgFunction;
       case JacobianType.OPT_MRF then BVariable.isMrfFunction;
       case JacobianType.OPT_R0  then BVariable.isInitialConstraint;
-      case JacobianType.FMI     then BVariable.isResult;
+      case JacobianType.INPUT_OUTPUT then BVariable.isResult;
       case JacobianType.DATA_RECON then DataReconciliation.isResidual;
       else algorithm
         Error.addMessage(Error.INTERNAL_ERROR,{getInstanceName() + " failed because jacobian type is not known: " + jacobianTypeString(jacType)});

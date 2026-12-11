@@ -598,7 +598,7 @@ public
     end create;
 
     function addJacobian
-      "Include a target-specific Jacobian before converting SimCode to the template representation."
+      "Include an additional Jacobian before converting SimCode to the template representation."
       input BackendDAE jacobian;
       input output SimCode simCode;
       input output SimCodeIndices indices;
@@ -619,7 +619,7 @@ public
         end if;
         // Creating the Jacobian also allocates equation and system indices.
         varInfo := VarInfo.create(modelInfo.vars, simCode.eventInfo, indices);
-        // Target-specific matrices are not included in VarInfo's default count.
+        // Additional matrices are not included in VarInfo's default count.
         varInfo.numJacobians := indices.jacobianIndex;
         modelInfo.varInfo := varInfo;
         simCode.modelInfo := modelInfo;

@@ -368,11 +368,10 @@ protected
   NSimCode.SimCode simCode;
   NSimCode.SimCodeIndices simCodeIndices;
   SimCode.SimCode oldSimCode;
-  Option<NBackendDAE.BackendDAE> fmiAdjointBackendJacobian;
-  Option<NBackendDAE.BackendDAE> fmiForwardBackendJacobian;
-  Option<SimCode.JacobianMatrix> fmiForwardJacobian;
-  Option<SimCode.JacobianMatrix> fmiAdjointJacobian;
-  list<SimCode.JacobianMatrix> fmiAdjointJacobians;
+  Option<NBackendDAE.BackendDAE> adjointBackendJacobian;
+  Option<NBackendDAE.BackendDAE> forwardBackendJacobian;
+  Option<SimCode.JacobianMatrix> forwardJacobian;
+  Option<SimCode.JacobianMatrix> adjointJacobian;
 algorithm
   numCheckpoints := ErrorExt.getNumCheckpoints();
   StackOverflow.clearStacktraceMessages();
@@ -385,16 +384,25 @@ algorithm
         // final index counters until the target-specific Jacobian is included;
         // converting to template SimCode first would lose this context.
         if FMI.getFMIVersionString() == "3.0" and not Flags.isSet(Flags.DIS_SYMJAC_FMI20) then
-          fmiForwardBackendJacobian := NBJacobian.fmi(bdae);
-          if isSome(fmiForwardBackendJacobian) then
+          forwardBackendJacobian := NBJacobian.forward(bdae, "FMIDER",
+            includeParameters = Flags.isSet(Flags.FMI_DIRECTIONAL_PARAMETERS));
+          if isSome(forwardBackendJacobian) then
             (simCode, simCodeIndices) := NSimCode.SimCode.addJacobian(
-              Util.getOption(fmiForwardBackendJacobian), simCode, simCodeIndices);
+              Util.getOption(forwardBackendJacobian), simCode, simCodeIndices);
           end if;
         end if;
-        fmiAdjointBackendJacobian := NBJacobian.fmiAdjoint(bdae);
-        if isSome(fmiAdjointBackendJacobian) then
+        adjointBackendJacobian := NBJacobian.adjoint(bdae, "FMIDER",
+          includeParameters = Flags.isSet(Flags.FMI_ADJOINT_PARAMETERS));
+        adjointBackendJacobian := match adjointBackendJacobian
+          local NBackendDAE.BackendDAE jac;
+          case SOME(jac as NBackendDAE.JACOBIAN()) algorithm
+            jac.name := "FMIDERADJ";
+          then SOME(jac);
+          else adjointBackendJacobian;
+        end match;
+        if isSome(adjointBackendJacobian) then
           (simCode, simCodeIndices) := NSimCode.SimCode.addJacobian(
-            Util.getOption(fmiAdjointBackendJacobian), simCode, simCodeIndices);
+            Util.getOption(adjointBackendJacobian), simCode, simCodeIndices);
         end if;
       then ();
       else ();
@@ -432,19 +440,18 @@ algorithm
         // Use the same converted matrix for the C callbacks and FMI capability
         // flags. Generation and list insertion happen in the FMU branch above,
         // before the one-time NB SimCode conversion.
-        fmiAdjointJacobians := list(jac for jac guard(jac.matrixName == "FMIDERADJ") in oldSimCode.jacobianMatrices);
-        fmiAdjointJacobian := if listEmpty(fmiAdjointJacobians) then NONE() else SOME(listHead(fmiAdjointJacobians));
-        fmiForwardJacobian := NONE();
+        adjointJacobian := NONE();
+        forwardJacobian := NONE();
         for jac in oldSimCode.jacobianMatrices loop
           if jac.matrixName == "FMIDER" then
-            fmiForwardJacobian := SOME(jac);
-            break;
+            forwardJacobian := SOME(jac);
+          elseif jac.matrixName == "FMIDERADJ" then
+            adjointJacobian := SOME(jac);
           end if;
         end for;
         // Minimal ModelStructure (state derivatives + outputs) so an FMI master
         // can drive Model Exchange integration. TODO: add dependencies.
-        oldSimCode.modelStructure := SimCodeUtil.createMinimalFMIModelStructure(oldSimCode.modelInfo, fmiAdjointJacobian, fmiForwardJacobian);
-        //oldSimCode.modelStructure := SimCodeUtil.createMinimalFMIModelStructure(oldSimCode.modelInfo);
+        oldSimCode.modelStructure := SimCodeUtil.createMinimalFMIModelStructure(oldSimCode.modelInfo, adjointJacobian, forwardJacobian);
         callTargetTemplatesFMU(oldSimCode, Config.simCodeTarget(), FMI.getFMIVersionString(), fmuType, SymbolTable.getAbsyn());
       then ();
       else algorithm
