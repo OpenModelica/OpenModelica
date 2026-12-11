@@ -6907,12 +6907,6 @@ annotation(
 </html>"), preferredView="text");
 end relocateFunctions;
 
-impure function interactiveDumpAbsynToJL
-  "Dumps the AST into a Julia representation."
-  output String res;
-external "builtin";
-end interactiveDumpAbsynToJL;
-
 end Experimental;
 
 end Scripting;

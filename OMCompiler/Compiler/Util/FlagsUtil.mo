@@ -237,7 +237,7 @@ constant list<Flags.DebugFlag> allDebugFlags = {
   Flags.FMI20_DEPENDENCIES,
   Flags.WARNING_MINMAX_ATTRIBUTES,
   Flags.NF_EXPAND_FUNC_ARGS,
-  Flags.DUMP_JL,
+  Flags.DUMP_SOLVE,
   Flags.DUMP_ASSC,
   Flags.SPLIT_CONSTANT_PARTS_SYMJAC,
   Flags.DUMP_FORCE_FMI_ATTRIBUTES,
@@ -254,8 +254,7 @@ constant list<Flags.DebugFlag> allDebugFlags = {
   Flags.DUMP_SLICE,
   Flags.VECTORIZE_BINDINGS,
   Flags.DUMP_EVENTS,
-  Flags.DUMP_RESIZABLE,
-  Flags.DUMP_SOLVE
+  Flags.DUMP_RESIZABLE
 };
 
 protected

@@ -45,7 +45,6 @@ import Absyn;
 import AvlTreePathFunction;
 import ProgramUtil;
 import AbsynUtil;
-import AbsynJLDumpTpl;
 import DAE;
 import Interactive;
 import InteractiveTypes;
@@ -3038,12 +3037,6 @@ algorithm
         b := System.relocateFunctions(str, relocatableFunctionsTuple);
       then
         Values.BOOL(b);
-
-    case ("interactiveDumpAbsynToJL",{})
-      algorithm
-        str := Tpl.tplString(AbsynJLDumpTpl.dump, SymbolTable.getAbsyn());
-      then
-        Values.STRING(str);
 
     case ("relocateFunctions",_) then Values.BOOL(false);
 

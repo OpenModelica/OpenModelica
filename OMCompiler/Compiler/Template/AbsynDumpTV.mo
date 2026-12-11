@@ -941,11 +941,6 @@ function escapeModelicaStringToCString
   output String cString;
 end escapeModelicaStringToCString;
 
-function escapeModelicaStringToJLString
-  input String modelicaString;
-  output String cString;
-end escapeModelicaStringToJLString;
-
 end Util;
 
 package Dump
@@ -982,14 +977,6 @@ package System
     input String inString;
     output String outString;
   end trimWhitespace;
-
-  function tmpTick
-    output Integer tickNo;
-  end tmpTick;
-
-  function tmpTickReset
-    input Integer start;
-  end tmpTickReset;
 end System;
 
 package Tpl
