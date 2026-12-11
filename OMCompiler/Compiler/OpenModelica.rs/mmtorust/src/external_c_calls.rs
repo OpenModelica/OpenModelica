@@ -124,6 +124,29 @@ fn registry() -> &'static BTreeMap<&'static str, Fallibility> {
         m.insert("Error_registerModelicaFormatError", Infallible);
         m.insert("Error_setShowErrorMessages", Infallible);
 
+        // ── Dump.mo: Dump.handwritten.rs ───────────────────────────────────
+        m.insert("Dump_unparseProgramStr", Fallible);
+        m.insert("Dump_unparseClassStr", Fallible);
+        m.insert("Dump_unparseWithin", Fallible);
+        m.insert("Dump_unparseRestrictionStr", Fallible);
+        m.insert("Dump_unparseElementArgStr", Fallible);
+        m.insert("Dump_unparseAnnotation", Fallible);
+        m.insert("Dump_unparseComponentCondition", Fallible);
+        m.insert("Dump_unparseModificationStr", Fallible);
+        m.insert("Dump_unparseEquationStr", Fallible);
+        m.insert("Dump_unparseEquationItemStr", Fallible);
+        m.insert("Dump_unparseAlgorithmStr", Fallible);
+        m.insert("Dump_printExpStr", Fallible);
+        m.insert("Dump_printCodeStr", Fallible);
+        m.insert("Dump_unparseTypeSpec", Fallible);
+        m.insert("Dump_dumpExp", Fallible);
+        m.insert("Dump_dumpLhsExp", Fallible);
+        m.insert("Dump_dumpCref", Fallible);
+        m.insert("Dump_dumpPath", Fallible);
+        m.insert("Dump_dumpPathNoQual", Fallible);
+        m.insert("Dump_dumpTypeSpec", Fallible);
+        m.insert("Dump_dumpSubscripts", Fallible);
+
         // ── FFI.mo ─────────────────────────────────────────────────────────
         m.insert("FFI_callFunction", Fallible); // arg packing + dlsym lookup may throw
 

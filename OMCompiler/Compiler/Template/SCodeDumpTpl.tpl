@@ -36,7 +36,6 @@
 package SCodeDumpTpl
 
 import interface SCodeTV;
-import AbsynDumpTpl;
 
 template dumpProgram(list<SCode.Element> program, SCodeDumpOptions options)
 ::= dumpElements(program, false, options)
@@ -141,11 +140,11 @@ case IMPORT(__) then
   let visibility_str = dumpVisibility(visibility)
   let import_str = match imp
     case NAMED_IMPORT(__) then
-      'import <%name%> = <%AbsynDumpTpl.dumpPath(path)%>'
+      'import <%name%> = <%Dump.dumpPath(path)%>'
     case QUAL_IMPORT(__) then
-      'import <%AbsynDumpTpl.dumpPath(path)%>'
+      'import <%Dump.dumpPath(path)%>'
     case UNQUAL_IMPORT(__) then
-      'import <%AbsynDumpTpl.dumpPath(path)%>.*'
+      'import <%Dump.dumpPath(path)%>.*'
     else errorMsg("SCodeDump.dumpImport: Unknown import.")
   '<%visibility_str%><%import_str%>'
 end dumpImport;
@@ -154,7 +153,7 @@ template dumpExtends(SCode.Element extends, SCodeDumpOptions options)
 ::=
 match extends
   case EXTENDS(__) then
-    let bc_str = AbsynDumpTpl.dumpPath(baseClassPath)
+    let bc_str = Dump.dumpPath(baseClassPath)
     let visibility_str = dumpVisibility(visibility)
     let mod_str = dumpModifier(modifications, options)
     let ann_str = dumpAnnotationOpt(ann, options)
@@ -219,7 +218,7 @@ match classDef
     <%cdef_str%>
     >>
   case DERIVED(__) then
-    let type_str = AbsynDumpTpl.dumpTypeSpec(typeSpec)
+    let type_str = Dump.dumpTypeSpec(typeSpec)
     let mod_str = dumpModifier(modifications,options)
     let attr_str = dumpAttributes(attributes)
     ' = <%attr_str%><%type_str%><%mod_str%>'
@@ -230,10 +229,10 @@ match classDef
         ':'
     ' = enumeration(<%enum_str%>)'
   case PDER(__) then
-    let func_str = AbsynDumpTpl.dumpPath(functionPath)
+    let func_str = Dump.dumpPath(functionPath)
     ' = der(<%func_str%>, <%derivedVariables ;separator=", "%>)'
   case OVERLOAD(__) then
-    ' = overload(<%pathLst |> path => AbsynDumpTpl.dumpPath(path); separator=", "%>)'
+    ' = overload(<%pathLst |> path => Dump.dumpPath(path); separator=", "%>)'
   else errorMsg("SCodeDump.dumpClassDef: Unknown class definition.")
 end dumpClassDef;
 
@@ -278,7 +277,7 @@ match component
     let cc_str = dumpReplaceableConstrainClass(prefixes,options)
     let attr_pre_str = dumpAttributes(attributes)
     let attr_dim_str = dumpAttributeDim(attributes)
-    let type_str = AbsynDumpTpl.dumpTypeSpec(typeSpec)
+    let type_str = Dump.dumpTypeSpec(typeSpec)
     let mod_str1 = dumpModifier(modifications,options)
     let mod_str = // If stripOutputBindings is set, we need to look for the direction
       match options
@@ -287,7 +286,7 @@ match component
         case ATTR(direction=OUTPUT(__)) then ""
         else mod_str1
       end match
-    let cond_str = match condition case SOME(cond) then ' if <%AbsynDumpTpl.dumpExp(cond)%>'
+    let cond_str = match condition case SOME(cond) then ' if <%Dump.dumpExp(cond)%>'
     let cmt_str = dumpComment(comment, options)
     '<%prefix_str%><%attr_pre_str%><%type_str%> <%name%><%attr_dim_str%><%mod_str%><%cond_str%><%cc_str%><%cmt_str%>'
 end dumpComponent;
@@ -327,34 +326,34 @@ template dumpEquation(SCode.Equation equation, SCodeDumpOptions options)
 match equation
   case EQ_IF(__) then dumpIfEquation(equation, options)
   case EQ_EQUALS(__) then
-    let lhs_str = AbsynDumpTpl.dumpLhsExp(expLeft)
-    let rhs_str = AbsynDumpTpl.dumpExp(expRight)
+    let lhs_str = Dump.dumpLhsExp(expLeft)
+    let rhs_str = Dump.dumpExp(expRight)
     let cmt_str = dumpComment(comment, options)
     '<%lhs_str%> = <%rhs_str%><%cmt_str%>;'
   case EQ_CONNECT(__) then
-    let lhs_str = AbsynDumpTpl.dumpCref(crefLeft)
-    let rhs_str = AbsynDumpTpl.dumpCref(crefRight)
+    let lhs_str = Dump.dumpCref(crefLeft)
+    let rhs_str = Dump.dumpCref(crefRight)
     let cmt_str = dumpComment(comment, options)
     'connect(<%lhs_str%>, <%rhs_str%>)<%cmt_str%>;'
   case EQ_FOR(__) then dumpForEquation(equation, options)
   case EQ_WHEN(__) then dumpWhenEquation(equation, options)
   case EQ_ASSERT(__) then
-    let cond_str = AbsynDumpTpl.dumpExp(condition)
-    let msg_str = AbsynDumpTpl.dumpExp(message)
+    let cond_str = Dump.dumpExp(condition)
+    let msg_str = Dump.dumpExp(message)
     let lvl_str = dumpAssertionLevel(level)
     let cmt_str = dumpComment(comment, options)
     'assert(<%cond_str%>, <%msg_str%><%lvl_str%>)<%cmt_str%>;'
   case EQ_TERMINATE(__) then
-    let msg_str = AbsynDumpTpl.dumpExp(message)
+    let msg_str = Dump.dumpExp(message)
     let cmt_str = dumpComment(comment, options)
     'terminate(<%msg_str%>)<%cmt_str%>;'
   case EQ_REINIT(__) then
-    let cref_str = AbsynDumpTpl.dumpExp(cref)
-    let exp_str = AbsynDumpTpl.dumpExp(expReinit)
+    let cref_str = Dump.dumpExp(cref)
+    let exp_str = Dump.dumpExp(expReinit)
     let cmt_str = dumpComment(comment, options)
     'reinit(<%cref_str%>, <%exp_str%>)<%cmt_str%>;'
   case EQ_NORETCALL(__) then
-    let exp_str = AbsynDumpTpl.dumpExp(exp)
+    let exp_str = Dump.dumpExp(exp)
     let cmt_str = dumpComment(comment, options)
     '<%exp_str%><%cmt_str%>;'
   else errorMsg("SCodeDump.dumpEquation: Unknown Equation.")
@@ -365,7 +364,7 @@ template dumpIfEquation(SCode.Equation ifequation, SCodeDumpOptions options)
 match ifequation
   case EQ_IF(condition = if_cond :: elseif_conds,
              thenBranch = if_branch :: elseif_branches) then
-    let if_cond_str = AbsynDumpTpl.dumpExp(if_cond)
+    let if_cond_str = Dump.dumpExp(if_cond)
     let if_branch_str = (if_branch |> e => dumpEquation(e, options) ;separator="\n")
     let elseif_str = dumpElseIfEquation(elseif_conds, elseif_branches, options)
     let else_str = if elseBranch then
@@ -390,7 +389,7 @@ match condition
   case cond :: rest_conds then
     match branches
       case branch :: rest_branches then
-        let cond_str = AbsynDumpTpl.dumpExp(cond)
+        let cond_str = Dump.dumpExp(cond)
         let branch_str = (branch |> e => dumpEquation(e, options) ;separator="\n")
         let rest_str = dumpElseIfEquation(rest_conds, rest_branches, options)
         <<
@@ -404,7 +403,7 @@ template dumpForEquation(SCode.Equation for_equation, SCodeDumpOptions options)
 ::=
 match for_equation
   case EQ_FOR(range=SOME(range)) then
-    let range_str = AbsynDumpTpl.dumpExp(range)
+    let range_str = Dump.dumpExp(range)
     let eq_str = (eEquationLst |> e => dumpEquation(e, options) ;separator="\n")
     let cmt_str = dumpComment(comment, options)
     <<
@@ -426,10 +425,10 @@ template dumpWhenEquation(SCode.Equation when_equation, SCodeDumpOptions options
 ::=
 match when_equation
   case EQ_WHEN(__) then
-    let cond_str = AbsynDumpTpl.dumpExp(condition)
+    let cond_str = Dump.dumpExp(condition)
     let body_str = (eEquationLst |> e => dumpEquation(e, options) ;separator="\n")
     let else_str = (elseBranches |> (else_cond, else_body) =>
-      let else_cond_str = AbsynDumpTpl.dumpExp(else_cond)
+      let else_cond_str = Dump.dumpExp(else_cond)
       let else_body_str = (else_body |> e => dumpEquation(e, options) ;separator="\n")
       <<
       elsewhen <%else_cond_str%> then
@@ -450,7 +449,7 @@ template dumpAssertionLevel(Absyn.Exp exp)
     name = "AssertionLevel", componentRef = CREF_IDENT(name = "error")))) then ""
   case CREF(componentRef = CREF_QUAL(name = "AssertionLevel",
     componentRef = CREF_IDENT(name = "error"))) then ""
-  else ', <%AbsynDumpTpl.dumpExp(exp)%>'
+  else ', <%Dump.dumpExp(exp)%>'
 end dumpAssertionLevel;
 
 template dumpAlgorithmSections(list<SCode.AlgorithmSection> algorithms,
@@ -475,8 +474,8 @@ template dumpStatement(SCode.Statement statement, SCodeDumpOptions options)
 ::=
 match statement
   case ALG_ASSIGN(__) then
-    let lhs_str = AbsynDumpTpl.dumpLhsExp(assignComponent)
-    let rhs_str = AbsynDumpTpl.dumpExp(value)
+    let lhs_str = Dump.dumpLhsExp(assignComponent)
+    let rhs_str = Dump.dumpExp(value)
     let cmt_str = dumpComment(comment, options)
     '<%lhs_str%> := <%rhs_str%><%cmt_str%>;'
   case ALG_IF(__) then dumpIfStatement(statement, options)
@@ -484,19 +483,19 @@ match statement
   case ALG_WHILE(__) then dumpWhileStatement(statement, options)
   case ALG_WHEN_A(__) then dumpWhenStatement(statement, options)
   case ALG_ASSERT(__) then
-    let cond_str = AbsynDumpTpl.dumpExp(condition)
-    let msg_str = AbsynDumpTpl.dumpExp(message)
+    let cond_str = Dump.dumpExp(condition)
+    let msg_str = Dump.dumpExp(message)
     let lvl_str = dumpAssertionLevel(level)
     'assert(<%cond_str%>, <%msg_str%><%lvl_str%>);'
   case ALG_TERMINATE(__) then
-    let msg_str = AbsynDumpTpl.dumpExp(message)
+    let msg_str = Dump.dumpExp(message)
     'terminate(<%msg_str%>);'
   case ALG_REINIT(__) then
-    let cr_str = AbsynDumpTpl.dumpExp(cref)
-    let exp_str = AbsynDumpTpl.dumpExp(newValue)
+    let cr_str = Dump.dumpExp(cref)
+    let exp_str = Dump.dumpExp(newValue)
     'reinit(<%cr_str%>, <%exp_str%>);'
   case ALG_NORETCALL(__) then
-    let exp_str = AbsynDumpTpl.dumpExp(exp)
+    let exp_str = Dump.dumpExp(exp)
     let cmt_str = dumpComment(comment, options)
     '<%exp_str%><%cmt_str%>;'
   case ALG_RETURN(__) then
@@ -519,7 +518,7 @@ template dumpIfStatement(SCode.Statement if_statement, SCodeDumpOptions options)
 ::=
 match if_statement
   case ALG_IF(__) then
-    let cond_str = AbsynDumpTpl.dumpExp(boolExpr)
+    let cond_str = Dump.dumpExp(boolExpr)
     let true_branch_str = dumpStatements(trueBranch, options)
     let else_if_str = dumpElseIfStatements(elseIfBranch, options)
     let else_branch_str = dumpStatements(elseBranch, options)
@@ -537,7 +536,7 @@ end dumpIfStatement;
 template dumpElseIfStatements(list<tuple<Absyn.Exp, list<SCode.Statement>>> else_if, SCodeDumpOptions options)
 ::=
   else_if |> eib as (cond, body) =>
-    let cond_str = AbsynDumpTpl.dumpExp(cond)
+    let cond_str = Dump.dumpExp(cond)
     let body_str = dumpStatements(body, options)
     <<
     elseif <%cond_str%> then
@@ -549,7 +548,7 @@ template dumpForStatement(SCode.Statement for_statement, SCodeDumpOptions option
 ::=
 match for_statement
   case ALG_FOR(range=SOME(e)) then
-    let range_str = AbsynDumpTpl.dumpExp(e)
+    let range_str = Dump.dumpExp(e)
     let body_str = dumpStatements(forBody, options)
     let cmt_str = dumpComment(comment, options)
     <<
@@ -571,7 +570,7 @@ template dumpWhileStatement(SCode.Statement while_statement, SCodeDumpOptions op
 ::=
 match while_statement
   case ALG_WHILE(__) then
-    let cond_str = AbsynDumpTpl.dumpExp(boolExpr)
+    let cond_str = Dump.dumpExp(boolExpr)
     let body_str = dumpStatements(whileBody, options)
     let cmt_str = dumpComment(comment, options)
     <<
@@ -585,10 +584,10 @@ template dumpWhenStatement(SCode.Statement when_statement, SCodeDumpOptions opti
 ::=
 match when_statement
   case ALG_WHEN_A(branches = ((when_cond, when_body) :: elsewhens)) then
-    let when_cond_str = AbsynDumpTpl.dumpExp(when_cond)
+    let when_cond_str = Dump.dumpExp(when_cond)
     let when_body_str = dumpStatements(when_body, options)
     let elsewhen_str = (elsewhens |> ew as (ew_cond, ew_body) =>
-      let ew_cond_str = AbsynDumpTpl.dumpExp(ew_cond)
+      let ew_cond_str = Dump.dumpExp(ew_cond)
       let ew_body_str = dumpStatements(ew_body, options)
       <<
       elsewhen <%ew_cond_str%> then
@@ -668,7 +667,7 @@ template dumpReplaceableConstrainClass(SCode.Prefixes replaceable, SCodeDumpOpti
 match replaceable
   case PREFIXES(replaceablePrefix = REPLACEABLE(cc = SOME(CONSTRAINCLASS(
       constrainingClass = cc_path, modifier = cc_mod)))) then
-    let path_str = AbsynDumpTpl.dumpPath(cc_path)
+    let path_str = Dump.dumpPath(cc_path)
     let mod_str = dumpModifier(cc_mod, options)
     ' constrainedby <%path_str%><%mod_str%>'
 end dumpReplaceableConstrainClass;
@@ -726,11 +725,19 @@ match restriction
   else ""
 end dumpRestrictionTypeVars;
 
+template dumpPurity(Absyn.FunctionPurity purity)
+::=
+match purity
+  case PURE(__) then "pure "
+  case IMPURE(__) then "impure "
+  case NO_PURITY(__) then ""
+end dumpPurity;
+
 template dumpFunctionRestriction(SCode.FunctionRestriction funcRest)
 ::=
 match funcRest
-  case FR_NORMAL_FUNCTION(__) then '<%AbsynDumpTpl.dumpPurity(purity)%>function'
-  case FR_EXTERNAL_FUNCTION(__) then '<%AbsynDumpTpl.dumpPurity(purity)%>function'
+  case FR_NORMAL_FUNCTION(__) then '<%dumpPurity(purity)%>function'
+  case FR_EXTERNAL_FUNCTION(__) then '<%dumpPurity(purity)%>function'
   case FR_OPERATOR_FUNCTION(__) then 'operator function'
   case FR_RECORD_CONSTRUCTOR(__) then 'function'
   else errorMsg("SCodeDump.dumpFunctionRestriction: Unknown Function restriction.")
@@ -778,7 +785,7 @@ match modifier
 end dumpRedeclModifier;
 
 template dumpModifierBinding(Option<Absyn.Exp> binding)
-::= match binding case SOME(exp) then '<%\ %>= <%AbsynDumpTpl.dumpExp(exp)%>'
+::= match binding case SOME(exp) then '<%\ %>= <%Dump.dumpExp(exp)%>'
 end dumpModifierBinding;
 
 template dumpSubModifier(SCode.SubMod submod, SCodeDumpOptions options)
@@ -858,7 +865,7 @@ match direction
 end dumpDirection;
 
 template dumpAttributeDim(SCode.Attributes attributes)
-::= match attributes case ATTR(__) then AbsynDumpTpl.dumpSubscripts(arrayDims)
+::= match attributes case ATTR(__) then Dump.dumpSubscripts(arrayDims)
 end dumpAttributeDim;
 
 template dumpAnnotationOpt(Option<SCode.Annotation> annotation, SCodeDumpOptions options)
@@ -882,11 +889,11 @@ template dumpExternalDecl(SCode.ExternalDecl externalDecl, SCodeDumpOptions opti
 let res = match externalDecl
   case EXTERNALDECL(__) then
     let func_name_str = match funcName case SOME(name) then name
-    let func_args_str = (args |> arg => AbsynDumpTpl.dumpExp(arg) ;separator=", ")
+    let func_args_str = (args |> arg => Dump.dumpExp(arg) ;separator=", ")
     let func_str = if func_name_str then ' <%func_name_str%>(<%func_args_str%>)'
     let lang_str = match lang case SOME(l) then ' "<%l%>"'
     let ann_str = dumpAnnotationOpt(annotation_, options)
-    let output_str = match output_ case SOME(name) then ' <%AbsynDumpTpl.dumpCref(name)%> ='
+    let output_str = match output_ case SOME(name) then ' <%Dump.dumpCref(name)%> ='
     'external<%lang_str%><%output_str%><%func_str%><%ann_str%>;'
 match externalDecl
   case EXTERNALDECL(lang=SOME("builtin")) then res

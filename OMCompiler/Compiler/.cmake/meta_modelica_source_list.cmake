@@ -79,7 +79,6 @@ set(OMC_MM_ALWAYS_SOURCES
 
 # Only files needed for compiling MetaModelica
 # "Template";
-    ${OMC_GENERATED_MO_DIR}/Template/AbsynDumpTpl.mo
     ${OMC_GENERATED_MO_DIR}/Template/CodegenCFunctions.mo
     ${CMAKE_CURRENT_SOURCE_DIR}/Template/CodegenWasmJit.mo
     ${OMC_GENERATED_MO_DIR}/Template/CodegenUtil.mo

@@ -177,7 +177,6 @@ openmodelica_frontend_base/src/Inline.rs
 openmodelica_frontend_base/src/Types.rs
 openmodelica_frontend_base/src/ValuesUtil.rs
 openmodelica_frontend_base/src/VarTransform.rs
-openmodelica_frontend_dump/src/AbsynDumpTpl.rs
 openmodelica_frontend_dump/src/AbsynToSCode.rs
 openmodelica_frontend_dump/src/AbsynUtil.rs
 openmodelica_frontend_dump/src/AvlSetCR.rs

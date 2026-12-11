@@ -181,6 +181,20 @@ protected package Absyn
   end Direction;
 end Absyn;
 
+package Dump
+  function dumpPath
+    input Tpl.Text in_txt;
+    input Absyn.Path in_a;
+    output Tpl.Text out_txt;
+  end dumpPath;
+
+  function dumpPathNoQual
+    input Tpl.Text in_txt;
+    input Absyn.Path in_a;
+    output Tpl.Text out_txt;
+  end dumpPathNoQual;
+end Dump;
+
 protected package SCode
 
    uniontype Visibility
