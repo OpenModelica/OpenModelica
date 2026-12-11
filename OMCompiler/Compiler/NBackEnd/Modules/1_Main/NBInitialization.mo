@@ -74,6 +74,7 @@ protected
   import BPartition = NBPartition;
   import NBPartition.Partition;
   import Replacements = NBReplacements;
+  import Resizable = NBResizable;
   import StrongComponent = NBStrongComponent;
   import Tearing = NBTearing;
 
@@ -261,6 +262,8 @@ public
           EquationKind kind;
           Expression start_exp;
           Pointer<Boolean> start_ok;
+          Option<list<Integer>> fixed_indices;
+          list<Integer> fixed_idx;
 
         // if it is an array create for-equation (fixed or unfixed)
         case Variable.VARIABLE() guard BVariable.isArray(var) algorithm
@@ -280,7 +283,12 @@ public
               return;
             end if;
           end if;
-          if BVariable.isFixed(var) then
+          fixed_indices := BVariable.fixedIndices(var);
+          if isSome(fixed_indices) then
+            SOME(fixed_idx) := fixed_indices;
+            createStartEquationSlice(Slice.SLICE(var, fixed_idx), ptr_start_vars, ptr_start_eqs, idx, true);
+            createStartEquationSlice(Slice.SLICE(var, {}), ptr_start_vars_init, ptr_start_eqs, idx, false);
+          elseif BVariable.isFixed(var) then
             createStartEquationSlice(Slice.SLICE(var, {}), ptr_start_vars, ptr_start_eqs, idx, BVariable.isFixed(var));
           else
             createStartEquationSlice(Slice.SLICE(var, {}), ptr_start_vars_init, ptr_start_eqs, idx, BVariable.isFixed(var));
@@ -902,6 +910,7 @@ public
     EquationKind kind;
     Iterator iterator;
     list<Pointer<Equation>> sliced_eqn;
+    list<Integer> var_sizes;
   algorithm
     var_ptr := Slice.getT(var_slice);
     name    := BVariable.getVarName(var_ptr);
@@ -939,13 +948,37 @@ public
     if isSome(start_eq) then
       // empty list indicates full array, slice otherwise
       if not listEmpty(var_slice.indices) then
-        (sliced_eqn, _) := Equation.slice(Util.getOption(start_eq), var_slice.indices);
+        // the indices of resizable arrays only hold for the analysis sizes, the iterators are innermost first
+        var_sizes := list(Dimension.size(d, true) for d in Type.arrayDims(Variable.typeOf(Pointer.access(var_ptr))));
+        sliced_eqn := match Resizable.restrictedFors(Util.getOption(start_eq), list(reversedIndex(i, var_sizes) for i in var_slice.indices), idx, NBEquation.START_STR)
+          case SOME(sliced_eqn) then sliced_eqn;
+          else algorithm
+            (sliced_eqn, _) := Equation.slice(Util.getOption(start_eq), var_slice.indices);
+            // the pieces need their own names
+            for eqn in List.restOrEmpty(sliced_eqn) loop
+              Equation.createName(eqn, idx, NBEquation.START_STR);
+            end for;
+          then sliced_eqn;
+        end match;
         Pointer.update(ptr_start_eqs, listAppend(Pointer.access(ptr_start_eqs), sliced_eqn));
       else
         Pointer.update(ptr_start_eqs, Util.getOption(start_eq) :: Pointer.access(ptr_start_eqs));
       end if;
     end if;
   end createStartEquationSlice;
+
+  function reversedIndex
+    "the flat index (zero based, last dimension fastest) of the reversed location"
+    input Integer index;
+    input list<Integer> sizes;
+    output Integer res = 0;
+  protected
+    list<Integer> loc = listReverse(Resizable.indexLocation(index, sizes));
+  algorithm
+    for tpl in List.zip(loc, listReverse(sizes)) loop
+      res := res * Util.tuple22(tpl) + Util.tuple21(tpl);
+    end for;
+  end reversedIndex;
 
   function createStartExpressionSlice
     input Expression exp;

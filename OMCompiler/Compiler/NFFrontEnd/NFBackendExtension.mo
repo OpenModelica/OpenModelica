@@ -727,6 +727,20 @@ public
       end match;
     end getStartAttribute;
 
+    function getFixedAttribute
+      input VariableAttributes attributes;
+      output Option<Expression> fixed;
+    algorithm
+      fixed := match attributes
+        case VAR_ATTR_REAL()          then Util.applyOption(attributes.fixed, Binding.getTypedExp);
+        case VAR_ATTR_INT()           then Util.applyOption(attributes.fixed, Binding.getTypedExp);
+        case VAR_ATTR_BOOL()          then Util.applyOption(attributes.fixed, Binding.getTypedExp);
+        case VAR_ATTR_STRING()        then Util.applyOption(attributes.fixed, Binding.getTypedExp);
+        case VAR_ATTR_ENUMERATION()   then Util.applyOption(attributes.fixed, Binding.getTypedExp);
+        else NONE();
+      end match;
+    end getFixedAttribute;
+
     function setMin
       input output VariableAttributes attributes;
       input Option<Expression> min_val;

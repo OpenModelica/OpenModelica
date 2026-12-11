@@ -1,6 +1,7 @@
 TEST = ../../../../rtest -v
 
 TESTFILES = \
+resizableDummyBoxes.mos \
 sumArrayConstructor.mos \
 sumElementSolve.mos \
 emptyArrayReduction.mos \

@@ -437,31 +437,12 @@ public
     input Pointer<Integer> eq_index;
     output Option<list<Pointer<Equation>>> kept = NONE();
   protected
-    Equation eqn;
     list<Integer> remaining;
-    list<Option<Iterator>> iters;
-    list<Pointer<Equation>> eqns = {};
-    Pointer<Equation> new_ptr;
   algorithm
-    eqn := Pointer.access(eqn_ptr);
-    () := match eqn
-      case Equation.FOR_EQUATION() guard Iterator.isResizable(eqn.iter) and
-          Equation.size(eqn_ptr, true) == Iterator.size(eqn.iter, true) algorithm
-        remaining := list(i for i guard not List.contains(indices, i, intEq) in 0:Iterator.size(eqn.iter, true) - 1);
-        iters := list(Resizable.restrictIterator(eqn.iter, part) for part in Resizable.boxes(remaining, Iterator.sizes(eqn.iter, true)));
-        if not List.any(iters, isNone) then
-          for iter in iters loop
-            eqn.iter := Util.getOption(iter);
-            eqn.size := Iterator.size(eqn.iter);
-            new_ptr := Pointer.create(eqn);
-            Equation.createName(new_ptr, eq_index, NBEquation.SIMULATION_STR);
-            eqns := new_ptr :: eqns;
-          end for;
-          kept := SOME(listReverse(eqns));
-        end if;
-      then ();
-      else ();
-    end match;
+    if Equation.isForEquation(eqn_ptr) then
+      remaining := list(i for i guard not List.contains(indices, i, intEq) in 0:Equation.size(eqn_ptr, true) - 1);
+      kept := Resizable.restrictedFors(eqn_ptr, remaining, eq_index, NBEquation.SIMULATION_STR);
+    end if;
   end keptResizableIterations;
 
   function balanceInitialization
@@ -1213,8 +1194,8 @@ protected
     SliceSet cover_set;
     Integer full_size;
     list<Slice<VariablePointer>> resolved = {};
-    Pointer<Variable> alias_var;
-    Pointer<Equation> alias_eqn;
+    list<Pointer<Variable>> alias_vars;
+    list<Pointer<Equation>> new_eqns;
   algorithm
     // gather, per variable, every index matched as either state or dummy in this call
     for cand in listAppend(states, dummy_states) loop
@@ -1242,10 +1223,10 @@ protected
           resolved := Slice.SLICE(Slice.getT(dummy), {}) :: resolved;
         elseif UnorderedMap.contains(cref, unreferenced) and
                UnorderedSet.size(cover_set) + UnorderedSet.size(UnorderedMap.getSafe(cref, unreferenced, sourceInfo())) == full_size then
-          (alias_var, alias_eqn) := resolveSlicedDummy(dummy, subst, aux_index, eq_index);
-          alias_eqns := alias_eqn :: alias_eqns;
+          (alias_vars, new_eqns) := resolveSlicedDummy(dummy, subst, aux_index, eq_index);
+          alias_eqns := listAppend(new_eqns, alias_eqns);
           UnorderedSet.add(cref, aliased);
-          resolved := Slice.SLICE(alias_var, {}) :: resolved;
+          resolved := listAppend(list(Slice.SLICE(v, {}) for v in listReverse(alias_vars)), resolved);
         else
           Error.addMessage(Error.INTERNAL_ERROR,{getInstanceName() + " failed because the partially matched array variable "
             + ComponentRef.toString(cref) + " could not be fully accounted for during index reduction ("
@@ -1330,16 +1311,16 @@ protected
     output list<Pointer<Equation>> alias_eqns = {};
   protected
     list<Slice<VariablePointer>> resolved = {};
-    Pointer<Variable> alias_var;
-    Pointer<Equation> alias_eqn;
+    list<Pointer<Variable>> alias_vars;
+    list<Pointer<Equation>> new_eqns;
   algorithm
     for cand in candidates loop
       if listEmpty(cand.indices) then
         resolved := cand :: resolved;
       else
-        (alias_var, alias_eqn) := resolveSlicedDummy(cand, subst, aux_index, eq_index);
-        alias_eqns := alias_eqn :: alias_eqns;
-        resolved := Slice.SLICE(alias_var, {}) :: resolved;
+        (alias_vars, new_eqns) := resolveSlicedDummy(cand, subst, aux_index, eq_index);
+        alias_eqns := listAppend(new_eqns, alias_eqns);
+        resolved := listAppend(list(Slice.SLICE(v, {}) for v in listReverse(alias_vars)), resolved);
       end if;
     end for;
     candidates := listReverse(resolved);
@@ -1348,14 +1329,17 @@ protected
   function resolveSlicedDummy
     "materializes one sliced candidate as its own whole alias variable (see
     resolveSlicedCandidates): creates the alias, records cref substitution rules in
-    subst for each selected index, and returns the linking equation."
+    subst for each selected index, and returns the linking equation. A resizable
+    variable gets one alias per box of the indices instead, see resolveSlicedResizable."
     input Slice<VariablePointer> dummy;
     input UnorderedMap<ComponentRef, Expression> subst;
     input Pointer<Integer> aux_index;
     input Pointer<Integer> eq_index;
-    output Pointer<Variable> alias_var;
-    output Pointer<Equation> alias_eqn;
+    output list<Pointer<Variable>> alias_vars;
+    output list<Pointer<Equation>> alias_eqns;
   protected
+    Pointer<Variable> alias_var;
+    Pointer<Equation> alias_eqn;
     Variable var = Pointer.access(Slice.getT(dummy));
     ComponentRef orig_cref = BVariable.getVarName(Slice.getT(dummy));
     Type elem_ty = Type.arrayElementType(Variable.typeOf(var));
@@ -1368,12 +1352,12 @@ protected
     list<Subscript> subs;
     Integer i = 1;
     Expression rhs;
-    Option<tuple<Pointer<Variable>, Pointer<Equation>>> resizable_alias;
+    Option<list<tuple<Pointer<Variable>, Pointer<Equation>>>> resizable_alias;
   algorithm
     if BVariable.isResizable(Slice.getT(dummy)) then
       resizable_alias := resolveSlicedResizable(dummy, aux_index, eq_index);
       if isSome(resizable_alias) then
-        SOME((alias_var, alias_eqn)) := resizable_alias;
+        (alias_vars, alias_eqns) := List.unzip(Util.getOption(resizable_alias));
         return;
       end if;
     end if;
@@ -1420,36 +1404,59 @@ protected
       then ();
       else ();
     end match;
+    alias_vars := {alias_var};
+    alias_eqns := {alias_eqn};
   end resolveSlicedDummy;
 
   function resolveSlicedResizable
     "x[1:N-1] of a resizable x becomes the whole alias $DUM[1:N-1] with
-     for i in 1:N-1 loop $DUM[i] = x[i]; end for. The indices only hold for the
-     analysis sizes, the iterator for every size. NONE() if they are no box."
+     for i in 1:N-1 loop $DUM[i] = x[i]; end for, one alias per box of the indices.
+     The indices only hold for the analysis sizes, the iterators for every size.
+     NONE() if a box can not be restricted."
     input Slice<VariablePointer> slice;
     input Pointer<Integer> aux_index;
     input Pointer<Integer> eq_index;
-    output Option<tuple<Pointer<Variable>, Pointer<Equation>>> res = NONE();
+    output Option<list<tuple<Pointer<Variable>, Pointer<Equation>>>> res = NONE();
   protected
     Variable var = Pointer.access(Slice.getT(slice));
     list<Dimension> dims = Type.arrayDims(var.ty);
-    list<ComponentRef> iters, names;
+    list<ComponentRef> iters;
     list<Expression> ranges;
-    Option<Iterator> o_iter;
-    Iterator iter;
+    Iterator full_iter;
+    list<Option<Iterator>> o_iters;
+    list<tuple<Pointer<Variable>, Pointer<Equation>>> aliases = {};
+  algorithm
+    iters := list(BackendDAE.lowerIteratorCref(ComponentRef.makeIterator(InstNode.newUniqueIterator(), Type.INTEGER())) for d in dims);
+    ranges := list(Expression.RANGE(Type.ARRAY(Type.INTEGER(), {d}), Expression.INTEGER(1), NONE(), Dimension.sizeExp(d)) for d in dims);
+    full_iter := Iterator.fromFrames(List.zip3(iters, ranges, list(NONE() for d in dims)));
+    o_iters := list(Resizable.restrictIterator(full_iter, part) for part in Resizable.boxes(slice.indices, Iterator.sizes(full_iter, true)));
+    if listEmpty(o_iters) or List.any(o_iters, isNone) then
+      return;
+    end if;
+    for o_iter in o_iters loop
+      aliases := resolveSlicedBox(slice, iters, Util.getOption(o_iter), aux_index, eq_index) :: aliases;
+    end for;
+    res := SOME(listReverse(aliases));
+  end resolveSlicedResizable;
+
+  function resolveSlicedBox
+    "the alias of one box of a sliced variable, see resolveSlicedResizable"
+    input Slice<VariablePointer> slice;
+    input list<ComponentRef> iters  "the iterators of the full variable";
+    input Iterator iter             "restricted to the box";
+    input Pointer<Integer> aux_index;
+    input Pointer<Integer> eq_index;
+    output tuple<Pointer<Variable>, Pointer<Equation>> alias;
+  protected
+    Variable var = Pointer.access(Slice.getT(slice));
+    list<ComponentRef> names;
+    list<Expression> ranges;
     Pointer<Variable> alias_var;
     ComponentRef alias_cref;
     list<Subscript> alias_subs = {};
     Expression start;
     Pointer<Equation> eqn;
   algorithm
-    iters := list(BackendDAE.lowerIteratorCref(ComponentRef.makeIterator(InstNode.newUniqueIterator(), Type.INTEGER())) for d in dims);
-    ranges := list(Expression.RANGE(Type.ARRAY(Type.INTEGER(), {d}), Expression.INTEGER(1), NONE(), Dimension.sizeExp(d)) for d in dims);
-    o_iter := Resizable.restrictIterator(Iterator.fromFrames(List.zip3(iters, ranges, list(NONE() for d in dims))), slice.indices);
-    if isNone(o_iter) then
-      return;
-    end if;
-    SOME(iter) := o_iter;
     (names, ranges, _) := Iterator.getFrames(iter);
     (alias_var, alias_cref) := BVariable.makeAuxVar(NBVariable.DUMMY_ALIAS_STR, Pointer.access(aux_index),
       Type.ARRAY(Type.arrayElementType(var.ty), list(Type.nthDimension(Expression.typeOf(r), 1) for r in ranges)), false);
@@ -1475,8 +1482,8 @@ protected
       then ();
       else ();
     end match;
-    res := SOME((alias_var, eqn));
-  end resolveSlicedResizable;
+    alias := (alias_var, eqn);
+  end resolveSlicedBox;
 
   function substituteSlicedDummyEqn
     "applies the sliced-dummy alias substitution rules (see resolveSlicedCandidates) to
