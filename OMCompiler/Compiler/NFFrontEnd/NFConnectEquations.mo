@@ -277,7 +277,7 @@ protected
 algorithm
   c1 := listHead(elements);
 
-  if Connector.variability(c1) > Variability.PARAMETER then
+  if Connector.variability(c1) >= Variability.DISCRETE then
     equations := list(makeEqualityEquation(c1.name, c1.source, c2.name, c2.source)
       for c2 in listRest(elements));
     // collect inputs and outputs that are inside in connections if --exposeLocalIOs > 0
