@@ -748,6 +748,8 @@ public uniontype FmiModelStructure
     FmiDerivatives fmiDerivatives;
     Option<JacobianMatrix> continuousPartialDerivatives;
     Option<JacobianMatrix> initialPartialDerivatives;
+    Option<JacobianMatrix> adjointPartialDerivatives "Symbolic adjoint (vector-Jacobian product) Jacobian used by fmi3GetAdjointDerivative. Only ever produced by the new backend.";
+    Option<JacobianMatrix> initialAdjointPartialDerivatives;
     FmiDiscreteStates fmiDiscreteStates;
     FmiInitialUnknowns fmiInitialUnknowns;
     list<FmiArray> fmiArrays;

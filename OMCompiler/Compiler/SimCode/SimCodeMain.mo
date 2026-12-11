@@ -65,6 +65,7 @@ import BackendDAECreate;
 import BackendDAEPipeline;
 import BackendDump;
 import NBackendDAE;
+import NBJacobian;
 import BackendVariable;
 import ClockIndexes;
 import CevalScriptBackend;
@@ -365,13 +366,58 @@ function generateModelCodeNewBackend
 protected
   Integer numCheckpoints;
   NSimCode.SimCode simCode;
+  NSimCode.SimCodeIndices simCodeIndices;
   SimCode.SimCode oldSimCode;
+  Option<NBackendDAE.BackendDAE> adjointBackendJacobian;
+  Option<NBackendDAE.BackendDAE> forwardBackendJacobian;
+  Option<NBackendDAE.BackendDAE> initialAdjointBackendJacobian;
+
+  Option<SimCode.JacobianMatrix> fmiForwardJacobian;
+  Option<SimCode.JacobianMatrix> fmiAdjointJacobian;
+  Option<SimCode.JacobianMatrix> fmiInitialAdjointJacobian;
 algorithm
   numCheckpoints := ErrorExt.getNumCheckpoints();
   StackOverflow.clearStacktraceMessages();
   try
     System.realtimeTick(ClockIndexes.RT_CLOCK_SIMCODE);
-    (simCode, oldFunctionTree) := NSimCode.SimCode.create(bdae, className, fileNamePrefix, simSettingsOpt, SymbolTable.getAbsyn());
+    (simCode, oldFunctionTree, simCodeIndices) := NSimCode.SimCode.create(bdae, className, fileNamePrefix, simSettingsOpt, SymbolTable.getAbsyn());
+    () := match kind
+      case TranslateModelKind.FMU() algorithm
+        // Generate FMI derivatives only for FMU export. Keep the NB maps and
+        // final index counters until the target-specific Jacobian is included;
+        // converting to template SimCode first would lose this context.
+        if FMI.getFMIVersionString() == "3.0" and not Flags.isSet(Flags.DIS_SYMJAC_FMI20) then
+          forwardBackendJacobian := NBJacobian.forward(bdae, "FMIDER",
+            includeParameters = Flags.isSet(Flags.FMI_DIRECTIONAL_PARAMETERS));
+          if isSome(forwardBackendJacobian) then
+            (simCode, simCodeIndices) := NSimCode.SimCode.addJacobian(
+              Util.getOption(forwardBackendJacobian), simCode, simCodeIndices);
+          end if;
+
+          adjointBackendJacobian := NBJacobian.adjoint(bdae, "FMIDER",
+          includeParameters = Flags.isSet(Flags.FMI_ADJOINT_PARAMETERS));
+          adjointBackendJacobian := match adjointBackendJacobian
+            local NBackendDAE.BackendDAE jac;
+            case SOME(jac as NBackendDAE.JACOBIAN()) algorithm
+              jac.name := "FMIDERADJ";
+            then SOME(jac);
+
+            else adjointBackendJacobian;
+          end match;
+          if isSome(adjointBackendJacobian) then
+            (simCode, simCodeIndices) := NSimCode.SimCode.addJacobian(
+              Util.getOption(adjointBackendJacobian), simCode, simCodeIndices);
+          end if;
+
+          initialAdjointBackendJacobian := NBJacobian.fmiInitialization(bdae);
+          if isSome(initialAdjointBackendJacobian) then
+            (simCode, simCodeIndices) := NSimCode.SimCode.addJacobian(
+              Util.getOption(initialAdjointBackendJacobian), simCode, simCodeIndices);
+          end if;
+        end if;
+      then ();
+      else ();
+    end match;
     if Flags.isSet(Flags.DUMP_SIMCODE) then
       print(NSimCode.SimCode.toString(simCode));
     end if;
@@ -402,10 +448,25 @@ algorithm
         oldSimCode.fullPathPrefix := Util.hashFileNamePrefix(fileNamePrefix) + ".fmutmp/sources/";
         // cref -> value reference map used by the FMU model interface templates (lookupVR).
         oldSimCode.valueReferences := SimCodeUtil.getValueReferenceMapping(oldSimCode.modelInfo);
+        // Use the same converted matrix for the C callbacks and FMI capability
+        // flags. Generation and list insertion happen in the FMU branch above,
+        // before the one-time NB SimCode conversion.
+        fmiAdjointJacobian := NONE();
+        fmiForwardJacobian := NONE();
+        fmiInitialAdjointJacobian := NONE();
+        for jac in oldSimCode.jacobianMatrices loop
+          if jac.matrixName == "FMIDER" then
+            fmiForwardJacobian := SOME(jac);
+          elseif jac.matrixName == "FMIDERADJ" then
+            fmiAdjointJacobian := SOME(jac);
+          elseif jac.matrixName == "FMIDERINITADJ" then
+            fmiInitialAdjointJacobian := SOME(jac);
+          end if;
+        end for;
         // Minimal ModelStructure (state derivatives + outputs) so an FMI master
         // can drive Model Exchange integration. TODO: add dependencies.
-        oldSimCode.modelStructure := SimCodeUtil.createMinimalFMIModelStructure(oldSimCode.modelInfo);
-        callTargetTemplatesFMU(oldSimCode, Config.simCodeTarget(), FMI.getFMIVersionString(), fmuType, SymbolTable.getAbsyn(), kind.translateOnly);
+        oldSimCode.modelStructure := SimCodeUtil.createMinimalFMIModelStructure(oldSimCode.modelInfo, fmiAdjointJacobian, fmiForwardJacobian, fmiInitialAdjointJacobian);
+        callTargetTemplatesFMU(oldSimCode, Config.simCodeTarget(), FMI.getFMIVersionString(), fmuType, SymbolTable.getAbsyn());
       then ();
       else algorithm
         callTargetTemplates(oldSimCode, Config.simCodeTarget());
@@ -1986,7 +2047,6 @@ algorithm
           then (libs, file_dir, timeSimCode, timeTemplates);
         case TranslateModelKind.FMU()
           algorithm
-
             (libs,file_dir,timeSimCode,timeTemplates) := generateModelCodeFMU(dlow, initDAE, initDAE_lambda0, fmiDer, removedInitialEquationLst, SymbolTable.getAbsyn(), className, FMI.getFMIVersionString(), kind.kind, inFileNamePrefix, kind.targetName, inSimSettingsOpt, kind.translateOnly);
           then (libs, file_dir, timeSimCode, timeTemplates);
         else
