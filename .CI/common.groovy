@@ -1259,7 +1259,7 @@ void buildRustNightlyWindowsInstaller(List omcStashes, List guiStashes) {
   if (params.SIGN_WINDOWS) {
     stash name: 'nightly-windows-installers', includes: (installers + ['.CI/scripts/windows-sign.ps1']).join(',')
   } else {
-    uploadRustNightlyBuild('windows', installers)
+    uploadRustNightlyInstallers('windows', installers)
   }
 }
 
@@ -1277,7 +1277,7 @@ void signRustNightlyWindowsInstallers() {
   withCredentials([string(credentialsId: 'osmc-token-password', variable: 'TOKEN_PW')]) {
     powershell ".\\.CI\\scripts\\windows-sign.ps1 ${installers.join(' ')}"
   }
-  uploadRustNightlyBuild('windows', installers)
+  uploadRustNightlyInstallers('windows', installers)
 }
 
 String nightlyWslRuntimeDir() { return 'install/wsl-runtime' }
@@ -1321,12 +1321,14 @@ String nightlyDescribe() {
 // The files of a zip of the nightly, e.g. of prefix OpenModelica-CLI and
 // platform x86_64-linux: the zip, named after the version, so that a client
 // never reads the manifest of one build and the zip of another; the usual name
-// of the zip, for those who download it; the manifest for openmodelicaup; the
-// zips of all the versions.
+// of the zip, for those who download it; the manifest for openmodelicaup, also
+// under the name of the version for the older builds; the zips of all the
+// versions.
 Map nightlyZip(String prefix, String platform) {
   return [zip: "${prefix}-${nightlyDescribe()}-${platform}.zip",
           link: "${prefix}-${nightlyTag()}-${platform}.zip",
           manifest: "${prefix}-${nightlyTag()}-${platform}.zip.manifest.json",
+          versionManifest: "${prefix}-${nightlyDescribe()}-${platform}.zip.manifest.json",
           versions: "${prefix}-v*-${platform}.zip"]
 }
 
@@ -1346,7 +1348,7 @@ String nightlyZipsDir(String platform) { return "${platform}/openmodelicaup" }
 // publishRustNightlyZips. Elsewhere than on master and the maintenance
 // branches it is uploaded at once.
 void stashRustNightlyZip(String name, String platform, Map z) {
-  writeFile file: "nightly-zip-${name}.txt", text: "${platform} ${z.zip} ${z.link} ${z.manifest} ${z.versions}"
+  writeFile file: "nightly-zip-${name}.txt", text: "${platform} ${z.zip} ${z.link} ${z.manifest} ${z.versionManifest}"
   stash name: "nightly-zip-${name}", includes: "${z.zip},${z.manifest},nightly-zip-${name}.txt"
   if (!nightlyDir()) {
     uploadRustNightly(z.zip)
@@ -1357,11 +1359,11 @@ void stashRustNightlyZip(String name, String platform, Map z) {
 // Stage 7, on the build server itself, after every other stage passed: puts
 // the zips of stashRustNightlyZip into omc/builds/<platform>/<nightlyDir()>/.
 // All of them are unstashed first. Then for each, the zip, a hard link of it
-// under the usual name and the manifest go into place, each through a rename.
-// The zips of the two newest versions stay, as a client may still be reading
-// the previous manifest. A build of the same version again replaces its zip;
-// a client in the middle of reading it fails the SHA-256 check and gets the
-// new one at its next update.
+// under the usual name and the manifest, under both names, go into place, each
+// through a rename. The older versions stay until nightly-retention.py of
+// LINUX_BUILDS (apt-build) deletes them. A build of the same version again
+// replaces its zip; a client in the middle of reading it fails the SHA-256
+// check and gets the new one at its next update.
 void publishRustNightlyZips(List names) {
   dir('nightly-zips') {
     deleteDir()
@@ -1370,15 +1372,15 @@ void publishRustNightlyZips(List names) {
     }
     for (n in names) {
       List f = readFile("nightly-zip-${n}.txt").trim().tokenize(' ')
-      Map z = [zip: f[1], link: f[2], manifest: f[3], versions: f[4]]
+      Map z = [zip: f[1], link: f[2], manifest: f[3], versionManifest: f[4]]
       String path = "${buildServerRoot()}/omc/builds/${f[0]}/${nightlyDir()}"
       sh """
         set -e
         mkdir -p ${path}
         cp ${z.zip} ${path}/.${z.zip}.tmp && mv -f ${path}/.${z.zip}.tmp ${path}/${z.zip}
         ln -f ${path}/${z.zip} ${path}/.${z.link}.tmp && mv -f ${path}/.${z.link}.tmp ${path}/${z.link}
+        cp ${z.manifest} ${path}/.${z.versionManifest}.tmp && mv -f ${path}/.${z.versionManifest}.tmp ${path}/${z.versionManifest}
         cp ${z.manifest} ${path}/.${z.manifest}.tmp && mv -f ${path}/.${z.manifest}.tmp ${path}/${z.manifest}
-        ls -t ${path}/${z.versions} | tail -n +3 | xargs -r rm -f
       """
     }
     deleteDir()
@@ -1564,7 +1566,7 @@ void packageRustNightlyMacUniversal(List omcStashes, List guiStashes) {
   sh "rm -rf install/mac-apps && .CI/scripts/mac-app-bundle.sh ${out} install/mac-apps ${qtMacPrefix()}"
   String dmg = "OpenModelica-${nightlyTag()}-macos-universal.dmg"
   sh ".CI/scripts/mac-dmg.sh install/mac-apps ${dmg} OpenModelica"
-  uploadRustNightlyBuild('mac/binaries', [dmg])
+  uploadRustNightlyInstallers('mac/binaries', [dmg])
   sh "rm -rf install/mac-app && mkdir install/mac-app && mv install/mac-apps/OMEdit.app install/mac-app/"
   stashRustNightlyZip('mac-universal-gui', 'mac/binaries', zipRustNightly('install/mac-app', 'OpenModelica', 'macos-universal'))
 }
@@ -1682,6 +1684,28 @@ void uploadRustNightlyBuild(String platform, List files) {
   }
 }
 
+// The installers of the nightly in omc/builds/<platform>/<nightlyDir()>/ under
+// the name of their version, and a hard link of each under its usual name, as
+// for the zips. The older versions stay until nightly-retention.py of
+// LINUX_BUILDS (apt-build) deletes them.
+void uploadRustNightlyInstallers(String platform, List files) {
+  if (isPR() || !nightlyDir()) {
+    uploadRustNightlyBuild(platform, files)
+    return
+  }
+  String path = "${buildServerRoot()}/omc/builds/${platform}/${nightlyDir()}"
+  withCredentials([sshUserPrivateKey(credentialsId: 'Hudson-SSH-Key', keyFileVariable: 'identity')]) {
+    def remote = buildServerRemote(env.identity)
+    sshCommand remote: remote, command: "mkdir -p ${path}/.upload"
+    for (f in files) {
+      String name = f.tokenize('/').last()
+      String versioned = name.replace("-${nightlyTag()}-", "-${nightlyDescribe()}-")
+      sshPut remote: remote, from: f, into: "${path}/.upload/"
+      sshCommand remote: remote, command: "mv -f ${path}/.upload/${name} ${path}/${versioned} && ln -f ${path}/${versioned} ${path}/.${name}.tmp && mv -f ${path}/.${name}.tmp ${path}/${name}"
+    }
+  }
+}
+
 // build.openmodelica.org/omc/rust/<nightlyDir()>/ (the source tarball), or
 // omc/rust/pr-testing/ for a pull request. `rust-builds` is the publisher
 // config rooted at omc/rust/.
@@ -1698,12 +1722,16 @@ void uploadRustNightly(String file) {
 
 String buildServerRoot() { return '/var/www/build.openmodelica.org' }
 
+Map buildServerRemote(String identity) {
+  return [name: 'build', host: 'build.openmodelica.org', allowAnyHosts: true, user: 'hudson', identityFile: identity]
+}
+
 // Copies files into dir, relative to the web root of build.openmodelica.org.
 // keep: do not replace the files that are already there.
 void uploadToBuildServer(String dir, List files, boolean keep = false) {
   String path = "${buildServerRoot()}/${dir}"
   withCredentials([sshUserPrivateKey(credentialsId: 'Hudson-SSH-Key', keyFileVariable: 'identity')]) {
-    def remote = [name: 'build', host: 'build.openmodelica.org', allowAnyHosts: true, user: 'hudson', identityFile: env.identity]
+    def remote = buildServerRemote(env.identity)
     sshCommand remote: remote, command: "mkdir -p ${path}"
     List there = keep ? sshCommand(remote: remote, command: "ls -A ${path}").tokenize("\n") : []
     for (f in files) {
