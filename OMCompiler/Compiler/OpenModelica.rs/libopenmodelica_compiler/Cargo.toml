@@ -45,6 +45,9 @@ tikv-jemallocator = { version = "0.7", optional = true }
 # model-independent blobs once so no run has to. The wasm build keeps no on-disk
 # artifact cache, hence native only.
 openmodelica_wasm_jit.workspace = true
+# The panic payloads `julia_api` (native only) names in its messages.
+openmodelica_error.workspace = true
+openmodelica_ext_native = { path = "../openmodelica_ext_native" }
 
 # The library-documentation generator behind the `omgendoc` launcher. Its
 # memory budget reads glibc's malloc statistics, hence Linux only.

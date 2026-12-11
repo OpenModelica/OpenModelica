@@ -245,6 +245,16 @@ else
 
     #= omc keeps the arrays (instantiate's scalarize = false): x one variable, der(x) = -k .* x one equation; omc's
        flags as before afterwards (the instantiation leaves nfExpandOperations off). =#
+    #= A panic in omc while a value is read (here: its memory ceiling) is a Julia error, not an abort of the process. =#
+    @testset "a failure while reading a value" begin
+      local fm::OMCompiler.FlatModel = OMCompiler.instantiate(string = first(ROUTE_CASES)[2].source)
+      @test OMCompiler.evaluate("GC_set_max_heap_size(1)") == "true\n"
+      sleep(0.5) #= omc samples its memory every 0.1 s =#
+      @test_throws "Out of memory" fm.model.variables
+      @test OMCompiler.evaluate("GC_set_max_heap_size(0)") == "true\n"
+      @test length(fm.model.variables) == 1
+    end
+
     @testset "arrays kept by omc" begin
       local source::String = ROUTE_CASES[4][2].source
       local options::String = OMCompiler.evaluate("getCommandLineOptions()")
