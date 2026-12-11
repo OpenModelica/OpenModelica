@@ -2199,6 +2199,39 @@ function isJacobianResultVar
     end match;
   end isBound;
 
+
+  function isReal
+    "Real scalar or array variable."
+    extends checkVar;
+  algorithm
+    b := Type.isReal(Type.arrayElementType(var.ty));
+  end isReal;
+
+  function isRealOutput
+    "Top-level Real output."
+    extends checkVar;
+  algorithm
+    b := BVariable.isOutput(var_ptr) and isReal(var_ptr);
+  end isRealOutput;
+
+  function isResult
+    "State derivative or Real output on the input/output Jacobian result axis."
+    extends checkVar;
+  algorithm
+    b := (BVariable.isStateDerivative(var_ptr) or BVariable.isOutput(var_ptr)) and isReal(var_ptr);
+  end isResult;
+
+  function getDerivativeOfState
+    "Return the time derivative belonging to a state variable."
+    input Pointer<Variable> stateVar;
+    output Pointer<Variable> derivativeVar;
+  protected
+    Option<Pointer<Variable>> derivativeOpt;
+  algorithm
+    (derivativeOpt, _) := BVariable.getVarDer(stateVar);
+    derivativeVar := Util.getOption(derivativeOpt);
+  end getDerivativeOfState;
+
   // ==========================================================================
   //                        Other type wrappers
   //

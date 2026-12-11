@@ -254,7 +254,9 @@ constant list<Flags.DebugFlag> allDebugFlags = {
   Flags.DUMP_SLICE,
   Flags.VECTORIZE_BINDINGS,
   Flags.DUMP_EVENTS,
-  Flags.DUMP_RESIZABLE
+  Flags.DUMP_RESIZABLE,
+  Flags.FMI_ADJOINT_PARAMETERS,
+  Flags.FMI_DIRECTIONAL_PARAMETERS
 };
 
 protected
