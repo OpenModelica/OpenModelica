@@ -2654,8 +2654,11 @@ fn main_file(
     let mi = &sim_code.modelInfo;
     let info = &mi.varInfo;
     let flag = |f: &openmodelica_util::Flags::DebugFlag| Flags::isSet(f.clone()).unwrap_or(true);
-    let why = if flag(&Flags::HPCOM) || Flags::getConfigBool(Flags::PARMODAUTO.clone()).ok()? {
+    let parmod = Flags::getConfigBool(Flags::PARMODAUTO.clone()).ok()?;
+    let why = if flag(&Flags::HPCOM) {
         Some("parallel simulation")
+    } else if parmod && lst(&sim_code.odeEquations).count() > 1 {
+        Some("parallel simulation of more than one ODE list")
     } else if svs(&mi.vars.inputVars).any(|v| {
         !matches!(
             v.aliasvar,
@@ -2831,7 +2834,13 @@ fn main_file(
     b.op(I::LocalGet(1));
     b.call(model("functionLocalKnownVars"), &[VTy::Ptr; 2], Some(VTy::I32));
     b.op(I::Drop);
-    for (n, eqs) in systems.iter().enumerate() {
+    if parmod {
+        b.op(Op::CNamed(model("pm_model").as_str().into()));
+        b.op(Op::PtrLoad(0));
+        b.call("PM_evaluate_ODE_system", &[VTy::Ptr], None);
+        work.extend(parmod_work(sim_code, prefix)?);
+    }
+    for (n, eqs) in systems.iter().enumerate().filter(|_| !parmod) {
         let name = format!("{prefix}_nativeODE_{n}");
         let fuse = eqs.iter().all(|index| done.contains(index));
         for spec in list_specs(prefix, name.clone(), eqs, fuse, true) {
@@ -3289,12 +3298,73 @@ fn main_file(
     b.op(function_address(model("setupDataStruc"), ptrs(2), None));
     b.op(I::I32Const(sim_code.daeModeData.is_some() as i32));
     b.op(I::I32Const(measure));
+    match parmod {
+        true => {
+            b.op(function_address(model("parmodInit"), ptrs(3), None));
+            b.op(function_address(model("parmodDone"), Vec::new(), None));
+        }
+        false => {
+            b.op(Op::CSize(0));
+            b.op(Op::CSize(0));
+        }
+    }
     b.call(
         "omc_model_main",
-        &[VTy::I32, VTy::Ptr, VTy::Ptr, VTy::I32, VTy::I32],
+        &[VTy::I32, VTy::Ptr, VTy::Ptr, VTy::I32, VTy::I32, VTy::Ptr, VTy::Ptr],
         int,
     );
     work.push(b.job("main".to_string(), int));
+    Some(work)
+}
+
+/// `--parmodauto`: the `functionODE_systems` table of the ODE equation
+/// functions, the ParModelica model in `pm_model`, and the functions that
+/// `omc_model_main` calls before and after the simulation.
+fn parmod_work(sim_code: &SimCode::SimCode, prefix: &str) -> Option<Vec<Work>> {
+    let model = |name: &str| format!("{prefix}_{name}");
+    let pm_model = model("pm_model");
+    let table = model("functionODE_systems");
+    let eqs: Vec<&metamodelica::Ref<SimCode::SimEqSystem>> = lst(&sim_code.odeEquations).flat_map(lst).collect();
+    let mut work = vec![Work::Struct(pm_model.clone(), 8, Vec::new(), true)];
+    // As the C template: no entry for an empty algorithm, and as many words
+    // as equations.
+    let mut entries = Vec::with_capacity(eqs.len());
+    for eq in &eqs {
+        if matches!(&***eq, SimCode::SimEqSystem::SES_ALGORITHM { statements, .. } if statements.is_empty()) {
+            continue;
+        }
+        entries.push(Some(Field::Function(Arc::new(CFn {
+            name: format!("{prefix}_eqFunction_{}", general_index(eq)?).into(),
+            params: vec![VTy::Ptr; 2].into(),
+            result: None,
+            agg: None,
+        }))));
+    }
+    entries.resize_with(eqs.len(), || None);
+    if !eqs.is_empty() {
+        work.push(word_table(table.clone(), entries));
+    }
+    let mut b = Body::new(&[VTy::Ptr; 3]);
+    b.op(Op::CNamed(pm_model.as_str().into()));
+    b.op(Op::CStr(sim_code.fileNamePrefix.as_str().into()));
+    for param in 0..3 {
+        b.op(I::LocalGet(param));
+    }
+    b.call("PM_Model_create", &[VTy::Ptr; 4], Some(VTy::Ptr));
+    b.op(Op::PtrStore(0));
+    b.op(Op::CNamed(pm_model.as_str().into()));
+    b.op(Op::PtrLoad(0));
+    b.op(match eqs.is_empty() {
+        true => Op::CSize(0),
+        false => Op::CNamed(table.as_str().into()),
+    });
+    b.call("PM_Model_load_ODE_system", &[VTy::Ptr; 2], None);
+    work.push(b.job(model("parmodInit"), None));
+    let mut b = Body::new(&[]);
+    b.op(Op::CNamed(pm_model.as_str().into()));
+    b.op(Op::PtrLoad(0));
+    b.call("dump_times", &[VTy::Ptr], None);
+    work.push(b.job(model("parmodDone"), None));
     Some(work)
 }
 
