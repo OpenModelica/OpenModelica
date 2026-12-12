@@ -100,6 +100,7 @@ fn env_member(t: &SigTy) -> Result<(u32, u32)> {
     match t {
         SigTy::Real => Ok((8, 8)),
         SigTy::Int | SigTy::Bool => Ok((4, 4)),
+        SigTy::Ptr => Ok((8, 8)),
         _ if c_arrays::scalar_array(t).is_some() => Ok((c_arrays::BASE_ARRAY_SIZE, 8)),
         _ if flat_fields(t).is_some() => Ok((c_runtime::c_struct(flat_fields(t).ok_or("")?).size, 8)),
         _ => match c_records::struct_record(t) {
@@ -129,7 +130,7 @@ fn emit_closure(
         .c_function(&mangled)
         .ok_or("CodegenNative: function value of a function that is not one of the C functions")?;
     let f = &functions[&mangled];
-    if f.constructor || f.results.len() > 1 || !f.params.iter().chain(&f.results).all(scalar_or_array) {
+    if f.constructor || f.results.len() > 1 || !f.params.iter().chain(&f.results).all(closure_value) {
         return Err("CodegenNative: function value not lowered");
     }
     let call = f.call.clone();
@@ -282,8 +283,8 @@ fn emit_closure(
     Ok(clo)
 }
 
-fn scalar_or_array(t: &SigTy) -> bool {
-    scalar(t) || by_address(t)
+fn closure_value(t: &SigTy) -> bool {
+    scalar(t) || *t == SigTy::Ptr || by_address(t)
 }
 
 /// A call through the function value in the variable `name`: a closure takes

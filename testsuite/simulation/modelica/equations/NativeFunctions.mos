@@ -1,0 +1,106 @@
+// name:     NativeFunctions
+// keywords: cranelift function record closure
+// status:   correct
+// teardown_command: rm -rf NativeFunModel NativeFunModel.exe NativeFunModel.c NativeFunModel_* NativeFunModel.makefile NativeFunModel.libs NativeFunModel.log NativeFunModel.o
+//
+// Functions and equations of library models that give the same results as
+// C when compiled to native code: an input of a record without components,
+// a tuple output into an element of a matrix, and a function value that keeps
+// an external object.
+//
+
+loadModel(Modelica, {"4.1.0"}); getErrorString();
+loadString("
+class NativeFunObj
+  extends ExternalObject;
+  function constructor
+    input Real k;
+    output NativeFunObj obj;
+    external \"C\" obj = NativeFunObj_new(k) annotation(Include = \"
+#include <stdlib.h>
+void *NativeFunObj_new(double k) { double *p = malloc(sizeof(double)); *p = k; return p; }
+void NativeFunObj_free(void *p) { free(p); }
+double NativeFunObj_get(void *p, double u) { return *(double *)p*u; }\");
+  end constructor;
+  function destructor
+    input NativeFunObj obj;
+    external \"C\" NativeFunObj_free(obj);
+  end destructor;
+end NativeFunObj;
+
+function NativeFunObjGet
+  input NativeFunObj obj;
+  input Real u;
+  output Real y;
+  external \"C\" y = NativeFunObj_get(obj, u);
+end NativeFunObjGet;
+
+record NativeFunEmpty
+end NativeFunEmpty;
+
+function NativeFunScale
+  input Real x;
+  input NativeFunEmpty data;
+  output Real y = 2*x;
+end NativeFunScale;
+
+function NativeFunPair
+  input Real x;
+  output Real y = x + 1;
+  output Integer n = 2;
+end NativeFunPair;
+
+function NativeFunMatrix
+  input Integer m;
+  input Integer n;
+  output Real A[m, n];
+protected
+  Integer k;
+algorithm
+  for i in 1:m loop
+    for j in 1:n loop
+      (A[i, j], k) := NativeFunPair(i*10 + j);
+    end for;
+  end for;
+end NativeFunMatrix;
+
+function NativeFunResidual
+  input Real u;
+  input Real offset;
+  input NativeFunObj obj;
+  output Real y;
+algorithm
+  y := NativeFunObjGet(obj, u) - offset;
+end NativeFunResidual;
+
+model NativeFunModel
+  parameter NativeFunObj obj = NativeFunObj(2);
+  Real s = NativeFunScale(time, NativeFunEmpty());
+  Real a[2, 3] = NativeFunMatrix(2, 3)*(1 + time);
+  Real r = Modelica.Math.Nonlinear.solveOneNonlinearEquation(function NativeFunResidual(offset = 1 + time, obj = obj), 0, 2);
+end NativeFunModel;
+"); getErrorString();
+simulate(NativeFunModel, stopTime = 1.0); getErrorString();
+val(s, 1.0);
+val(a[2, 3], 0.0);
+val(a[1, 2], 1.0);
+val(r, 0.5);
+
+// Result:
+// true
+// ""
+// true
+// ""
+// record SimulationResult
+//     resultFile = "NativeFunModel_res.mat",
+//     simulationOptions = "startTime = 0.0, stopTime = 1.0, numberOfIntervals = 500, tolerance = 1e-6, method = 'auto', fileNamePrefix = 'NativeFunModel', options = '', outputFormat = 'mat', variableFilter = '.*', cflags = '', simflags = ''",
+//     messages = "LOG_SUCCESS       | info    | The initialization finished successfully without homotopy method.
+// LOG_SUCCESS       | info    | The simulation finished successfully.
+// "
+// end SimulationResult;
+// ""
+// 2.0
+// 24.0
+// 26.0
+// 0.7499999999999999
+// endResult
