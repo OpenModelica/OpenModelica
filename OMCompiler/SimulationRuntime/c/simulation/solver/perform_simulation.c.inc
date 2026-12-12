@@ -112,6 +112,7 @@ static fire_timer_t simulationUpdate(DATA* data, threadData_t *threadData, SOLVE
   fire_timer_t syncRet;
   data->simulationInfo->noThrowAsserts = 1 /* true */;
   data->simulationInfo->needToReThrow = 0 /* false */;
+  data->simulationInfo->holdWarnings = 1;
 
   prefixedName_updateContinuousSystem(data, threadData);
   /* Everything below would evaluate the model again, on the point that just
@@ -133,6 +134,19 @@ static fire_timer_t simulationUpdate(DATA* data, threadData_t *threadData, SOLVE
     if (OMC_ERROR_RAISED()) goto update_failed;
     int eventType = checkEvents(data, threadData, solverInfo->eventLst, !solverInfo->solverRootFinding, /*out*/ &solverInfo->currentTime);
     if (OMC_ERROR_RAISED()) goto update_failed;
+    /* The warnings of the end of the step waited for the event location. Without
+       an event the point is accepted: evaluate it again to write them. A held error
+       ends the simulation below. */
+    if (data->simulationInfo->holdWarnings == 2 && eventType == 0 && syncRet != TIMER_FIRED_EVENT && !data->simulationInfo->needToReThrow) {
+      data->simulationInfo->holdWarnings = 0;
+      if (compiledInDAEMode) {
+        data->simulationInfo->daeModeData->evaluateDAEResiduals(data, threadData, EVAL_ALGEBRAIC);
+      } else {
+        data->callback->functionODE(data, threadData);
+        data->callback->functionAlgebraics(data, threadData);
+      }
+    }
+    data->simulationInfo->holdWarnings = 0;
     if(eventType > 0 || syncRet == TIMER_FIRED_EVENT) /* event */
     {
       if (storeSpatialDistributionStep(data, threadData)) goto update_failed;
@@ -205,6 +219,7 @@ static fire_timer_t simulationUpdate(DATA* data, threadData_t *threadData, SOLVE
 
 update_failed:
   data->simulationInfo->noThrowAsserts = 0;
+  data->simulationInfo->holdWarnings = 0;
   if (threadData->currentErrorStage == ERROR_EVENTHANDLING) messageClose(OMC_LOG_EVENTS);
   threadData->currentErrorStage = ERROR_SIMULATION;
   if (foundEvent || timerWasActivated) {
