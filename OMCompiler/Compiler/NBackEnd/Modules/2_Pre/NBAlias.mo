@@ -116,17 +116,15 @@ public
   // ==========================================================================
   constant Real NOMINAL_THRESHOLD = 1000.0;
 
-  function main
+  function pre
     "Wrapper function for any alias removal function. This will be
      called during simulation and gets the corresponding subfunction from
      Config."
     extends Module.wrapper;
     input Partition.Kind kind;
   protected
-    Module.aliasInterface func;
+    Module.aliasPreInterface func = getPreModule();
   algorithm
-    func := getModule();
-
     bdae := match bdae
       local
         VarData varData         "Data containing variable pointers";
@@ -141,62 +139,165 @@ public
           bdae.eqData := eqData;
       then bdae;
 
-      case BackendDAE.HESSIAN(varData = varData, eqData = eqData)
+      else algorithm
+        Error.addMessage(Error.INTERNAL_ERROR, {getInstanceName() + " failed."});
+      then fail();
+    end match;
+  end pre;
+
+  function post
+    extends Module.wrapper;
+  protected
+    Module.aliasPostInterface func = getPostModule();
+  algorithm
+    bdae := match bdae
+      local
+        VarData varData         "Data containing variable pointers";
+        EqData eqData           "Data containing equation pointers";
+        list<Partition.Partition> ode;
+
+      case BackendDAE.MAIN(varData = varData, eqData = eqData)
         algorithm
-          (varData, eqData) := func(varData, eqData, kind);
-          bdae.varData := varData;
-          bdae.eqData := eqData;
+          (ode, varData, eqData)  := List.mapFold2(bdae.ode, func, varData, eqData);
+          bdae.ode                := ode;
+          bdae.varData            := varData;
+          bdae.eqData             := eqData;
       then bdae;
 
       else algorithm
         Error.addMessage(Error.INTERNAL_ERROR, {getInstanceName() + " failed."});
       then fail();
     end match;
-  end main;
+  end post;
 
-  function getModule
+  function getPreModule
     "Returns the module function that was chosen by the user."
-    output Module.aliasInterface func;
+    output Module.aliasPreInterface func;
   protected
     String flag = "default"; //Flags.getConfigString(Flags.REMOVE_SIMPLE_EQUATIONS)
   algorithm
     func := match flag
-      case "default" then aliasDefault;
+      case "default" then aliasPreDefault;
       /* ... New alias modules have to be added here */
       else fail();
     end match;
-  end getModule;
+  end getPreModule;
+
+  function getPostModule
+    "Returns the module function that was chosen by the user."
+    output Module.aliasPostInterface func;
+  protected
+    String flag = "default"; //Flags.getConfigString(Flags.REMOVE_SIMPLE_EQUATIONS)
+  algorithm
+    func := match flag
+      case "default" then aliasPostDefault;
+      /* ... New alias modules have to be added here */
+      else fail();
+    end match;
+  end getPostModule;
 
 protected
   uniontype AliasSet "gets accumulated to find sets of alias equations and solve them"
-    record ALIAS_SET
+    record PRE_SET
       list<ComponentRef> simple_variables         "list of all variables in this set";
       list<Pointer<Equation>> simple_equations    "list of all equations in this set";
       Option<Pointer<Equation>> const_opt         "optional constant binding of one variable";
-    end ALIAS_SET;
+    end PRE_SET;
+
+    record POST_SET
+      list<ComponentRef> simple_variables         "list of all variables in this set";
+      Option<Pointer<Equation>> const_opt         "optional constant binding of one variable";
+      Option<Pointer<Variable>> first_var;
+    end POST_SET;
+
+    function getSimpleVariables
+      input AliasSet set;
+      output list<ComponentRef> simple_variables;
+    algorithm
+      simple_variables := match set
+        case PRE_SET() then set.simple_variables;
+        case POST_SET() then set.simple_variables;
+      end match;
+    end getSimpleVariables;
+
+    function setSimpleVariables
+      input AliasSet set;
+      input list<ComponentRef> simple_variables;
+      output AliasSet newSet;
+    algorithm
+      newSet := match set
+        case PRE_SET() then PRE_SET(simple_variables, set.simple_equations, set.const_opt);
+        case POST_SET() then POST_SET(simple_variables, set.const_opt, set.first_var);
+      end match;
+    end setSimpleVariables;
+
+    function getSimpleEquations
+      input AliasSet set;
+      output list<Pointer<Equation>> simple_equations;
+    algorithm
+      simple_equations := match set
+        case PRE_SET() then set.simple_equations;
+        else fail();
+      end match;
+    end getSimpleEquations;
+
+    function setSimpleEquations
+      input AliasSet set;
+      input list<Pointer<Equation>> simple_equations;
+      output AliasSet newSet;
+    algorithm
+      newSet := match set
+        case PRE_SET() then PRE_SET(set.simple_variables, simple_equations, set.const_opt);
+        else fail();
+      end match;
+    end setSimpleEquations;
+
+    function getConstOpt
+      input AliasSet set;
+      output Option<Pointer<Equation>> const_opt;
+    algorithm
+      const_opt := match set
+        case PRE_SET() then set.const_opt;
+        case POST_SET() then set.const_opt;
+      end match;
+    end getConstOpt;
+
+    function setConstOpt
+      input AliasSet set;
+      input Option<Pointer<Equation>> const_opt;
+      output AliasSet newSet;
+    algorithm
+      newSet := match set
+        case PRE_SET() then PRE_SET(set.simple_variables, set.simple_equations, const_opt);
+        case POST_SET() then POST_SET(set.simple_variables, const_opt, set.first_var);
+      end match;
+    end setConstOpt;
 
     function toString
       input AliasSet set;
       output String str;
+    protected
+      Option<Pointer<Equation>> const_opt = getConstOpt(set);
+      list<Pointer<Equation>> simple_equations = getSimpleEquations(set);
     algorithm
-      if isSome(set.const_opt) then
-        str := "\tConstant/Parameter Binding: "
-          + Equation.toString(Pointer.access(Util.getOption(set.const_opt))) + "\n";
+      if isSome(const_opt) then
+        str := "\tConstant/Parameter/Input Binding: "
+          + Equation.toString(Pointer.access(Util.getOption(const_opt))) + "\n";
       else
-        str := "\t<No Constant/Parameter Binding>\n";
+        str := "\t<No Constant/Parameter/Input Binding>\n";
       end if;
-      if listEmpty(set.simple_equations) then
+      if listEmpty(simple_equations) then
         str := str + "\t###<No Set Equations>\n";
       else
         str := str + "\t### Set Equations:\n";
-        for eq in set.simple_equations loop
+        for eq in simple_equations loop
           str := str + Equation.toString(Pointer.access(eq), "\t") + "\n";
         end for;
       end if;
     end toString;
   end AliasSet;
 
-  constant AliasSet EMPTY_ALIAS_SET = ALIAS_SET({}, {}, NONE());
+  constant AliasSet EMPTY_PRE_SET = PRE_SET({}, {}, NONE());
 
   // needed for unordered map
   type SetPtr = Pointer<AliasSet>;
@@ -213,7 +314,7 @@ protected
   constant CrefTpl EMPTY_CREF_TPL = CREF_TPL(true, 0, 0, {});
   constant CrefTpl FAILED_CREF_TPL = CREF_TPL(false, 0, 0, {});
 
-  function aliasDefault
+  function aliasPreDefault
     "STEPS:
       1. collect alias sets (variables, equations, optional constant binding)
       2. balance sets - choose variable to keep if necessary
@@ -221,19 +322,15 @@ protected
       4. apply replacements
       5. save replacements in bindings of alias variables
     "
-    extends Module.aliasInterface;
+    extends Module.aliasPreInterface;
   algorithm
     (varData, eqData) := match (varData, eqData)
       local
         String context;
         UnorderedMap<ComponentRef, Expression> replacements;
-        UnorderedSet<VariablePointer> new_iters = UnorderedSet.new(BVariable.hash, BVariable.equalName);
         EquationPointers newEquations;
-        list<Pointer<Variable>> alias_vars, const_vars, non_trivial_alias;
-        list<Pointer<Equation>> non_trivial_eqs, auxEquations, changed;
         UnorderedSet<ComponentRef> alias_records;
-        Pointer<list<Pointer<Variable>>> acc_discrete_states = Pointer.create({});
-        Pointer<list<Pointer<Variable>>> acc_previous = Pointer.create({});
+        Pointer<list<Pointer<Equation>>> auxEquations = Pointer.create({});
 
       case (BVariable.VAR_DATA_SIM(), BEquation.EQ_DATA_SIM())
         algorithm
@@ -242,17 +339,222 @@ protected
           //            1. 2. 3.
           // -----------------------------------
           alias_records := aliasRecords(eqData.simulation);
-          (replacements, newEquations) := aliasCausalize(varData.unknowns, eqData.simulation, kind, eqData.uniqueIndex, context, alias_records);
-          (replacements, auxEquations) := checkReplacements(replacements, exceptions(eqData.equations), eqData.uniqueIndex, kind);
+          (replacements, newEquations) := aliasCausalizePre(varData.unknowns, eqData.simulation, kind, eqData.uniqueIndex, context, alias_records);
+          replacements := checkReplacements(replacements, exceptions(eqData.equations), eqData.uniqueIndex, function updateAuxEquationPre(auxEquations = auxEquations), kind);
+          eqData.simulation := newEquations;
+          // -----------------------------------
+          //            4. 5.
+          // -----------------------------------
+          (eqData, varData) := aliasDefaultUpdateData(eqData, varData, context, replacements, Pointer.access(auxEquations), kind, SOME(alias_records));
+      then (varData, eqData);
 
+      else algorithm
+        Error.addMessage(Error.INTERNAL_ERROR, {getInstanceName() + " failed."});
+      then fail();
+    end match;
+  end aliasPreDefault;
+
+  function aliasPostDefault
+    " collecting from sorted strong components.
+    ToDo: do not causalize again. only call aliasDefaultUpdataData once and not for every partition.
+    Note: Apply after causalization and inline after index reduction but before the initialization system is split off.
+    STEPS:
+      1. collect alias sets (variables, equations, optional constant binding)
+      2. balance sets - choose variable to keep if necessary
+      3. match/sort set (linear w.r.t. unknowns since all equations contain two crefs at max and are simple/linear)
+      4. apply replacements
+      5. save replacements in bindings of alias variables
+
+    OR:
+      for each comp:
+        1. apply replacements to component equations
+        2. if new equation is alias equation:
+          2.1 add to replacements
+          2.2 check if valid, else mark comp for removal
+          2.3 merge LHS-cref into alias-set of RHS-cref or create new set
+          2.4 rateVar to check if LHS-cref is 'better' than set varToKeep
+
+      for each comp:
+        3. replace again with final alias choices
+        4. resolve occurrences that defy sorting (der(), pre(), delay(), ...)
+
+      5. resolve attributes for all alias sets
+    "
+    extends Module.aliasPostInterface;
+  protected
+    array<StrongComponent> comps;
+    array<Boolean> comps_to_remove = arrayCreate(arrayLength(comps), false);
+    UnorderedMap<ComponentRef, Expression> replacements;
+    UnorderedMap<ComponentRef, Integer> solved_map = UnorderedMap.new<Integer>(ComponentRef.hash, ComponentRef.isEqual);
+    Pointer<list<Pointer<Equation>>> auxEquations = Pointer.create({});
+  algorithm
+    (varData, eqData) := match (partition.strongComponents, eqData)
+      local
+        list<Pointer<Variable>> alias_vars;
+        list<Pointer<Equation>> alias_eqs = {};
+        list<StrongComponent> new_comps = {};
+        StrongComponent comp;
+        ComponentRef cref;
+        Pointer<Variable> var;
+        Expression exp;
+        UnorderedMap<ComponentRef, SetPtr> map = UnorderedMap.new<SetPtr>(ComponentRef.hash, ComponentRef.isEqual, arrayLength(comps));
+        UnorderedSet<ComponentRef> alias_records;
+        list<AliasSet> sets;
+        Pointer<Pointer<Variable>> var_to_keep;
+
+      case (SOME(comps), EqData.EQ_DATA_SIM()) algorithm
+        // -----------------------------------
+        //            1. 2. 3.
+        // -----------------------------------
+        /*(replacements, comps_to_remove, solved_map) := aliasCausalizePost(comps, Partition.Partition.getKind(partition), EqData.getUniqueIndex(eqData), aliasRecords(partition.equations));
+        replacements := checkReplacements(replacements, exceptions(eqData), EqData.getUniqueIndex(eqData), function updateAuxEquationPost(comps = comps, comps_to_remove = comps_to_remove, solved_map = solved_map, auxEquations = auxEquations));
+
+        // apply replacements on comps
+        //comps := Replacements.applySimpleStrongComponents(comps, varData, replacements);
+
+        // resolve comps to remove
+        comps := removeStrongComponents(comps, comps_to_remove);
+
+        // update local structures
+        partition.equations := EquationPointers.addList(Pointer.access(auxEquations), partition.equations);
+        partition.equations := EquationPointers.compress(partition.equations);
+        alias_vars := list(BVariable.getVarPointer(cref, sourceInfo()) for cref in UnorderedMap.keyList(replacements));
+        partition.unknowns  := VariablePointers.removeList(alias_vars, partition.unknowns);
+
+        // -----------------------------------
+        //            4. 5.
+        // -----------------------------------
+        (eqData, varData) := aliasDefaultUpdateData(eqData, varData, replacements, Pointer.access(auxEquations), Partition.Partition.getKind(partition), NONE());*/
+
+
+        // empty replacements UnorderedMap new
+        replacements := UnorderedMap.new<Expression>(ComponentRef.hash, ComponentRef.isEqual);
+        for i in 1:arrayLength(comps) loop
+          comp := comps[i];
+          _ := match comp
+
+            case comp as StrongComponent.SINGLE_COMPONENT()
+              algorithm
+                // 1. apply replacements on comp
+                (comp, replacements) := Replacements.applySimpleStrongComponent(comp, replacements);
+                //2. if new equation is alias equation
+                // check isAlias / isSimple
+                alias_records := aliasRecords(eqData.simulation); // or aliasRecords(partition.equations)
+                if findSimpleComponent(comp, Pointer.access(eqData.uniqueIndex), map, solved_map, alias_records) then // delete =true
+                  print("isAlias\n");
+                  //2.1 add to replacements
+                  UnorderedMap.add(BVariable.getVarName(comp.var), Util.getOption(Equation.getRHS(Pointer.access(comp.eqn))), replacements);
+                  print("repl after add: "+UnorderedMap.toString(replacements, ComponentRef.toString, Expression.toString,"\n"));
+                  //2.2 check if valid, else mark comp for removal
+                  // check if valid replacement
+                  for keyValueTpl in UnorderedMap.toList(replacements) loop
+                    (cref, exp) := keyValueTpl;
+                    var := BVariable.getVarPointer(cref, sourceInfo());
+                    if isValidReplacement(cref, exp, exceptions(eqData.equations)) then
+                      // replacement is valid -> mark comp for removal
+                      comps_to_remove[i] := true;
+                    end if;
+                  end for;
+                end if;
+                comps[i] := comp;
+            then comp;
+            else comp;
+          end match;
+        end for;
+
+        // call resolveSetPost -> var_to_keep as output?
+        sets := getSimpleSets(map);
+        for set in sets loop
+          (replacements, var_to_keep) := resolveSetPost(set, EqData.getUniqueIndex(eqData), replacements, Partition.Partition.getKind(partition));
+        end for;
+
+        // for each comp: 3. replace again with final alias choices 4. resolve occurrences that defy sorting (der(), pre(), delay(), ...)
+        for i in 1:arrayLength(comps) loop
+          comp := comps[i];
+          _ := match comp
+
+            case comp as StrongComponent.SINGLE_COMPONENT()
+              algorithm
+                // 1. check comps_to_remove: if true, then add to alias_eqs; if false, add to new_comps
+                if comps_to_remove[i] then
+                  alias_eqs := comp.eqn :: alias_eqs;
+                else
+                  new_comps := comp :: new_comps;
+                  // 2. replace pre and implicit dependencies (ToDo: needs to be well defined)
+                end if;
+                // 3. resolve replacements with new var_to_keep
+                comps[i] := comp;
+            then comp;
+            else comp;
+          end match;
+        end for;
+
+        //5. resolve attributes for all alias sets
+        // ToDo: split trivial / non-trivial
+        partition.strongComponents := SOME(listArray(listReverse(new_comps)));
+        eqData.removed := EquationPointers.addList(alias_eqs, eqData.removed);
+        //(eqData, varData) := aliasDefaultUpdateData(eqData, varData, replacements, Pointer.access(auxEquations), Partition.Partition.getKind(partition), NONE());
+      then (varData, eqData);
+      else (varData, eqData);
+    end match;
+  end aliasPostDefault;
+
+  function removeStrongComponents
+    input output array<StrongComponent> comps;
+    input array<Boolean> comps_to_remove;
+  protected
+    list<StrongComponent> new_comps = {};
+  algorithm
+    for i in 1:arrayLength(comps_to_remove) loop
+      if comps_to_remove[i] then
+        // if the comp needs to be removed, delete its equation
+        () := match comps[i]
+          local
+            Pointer<Equation> eqn;
+          case StrongComponent.SINGLE_COMPONENT(eqn = eqn) algorithm
+            Pointer.update(eqn, Equation.DUMMY_EQUATION());
+          then ();
+          else ();
+        end match;
+      else
+        // fill the new list if its not removed
+        new_comps := comps[i] :: new_comps;
+      end if;
+    end for;
+    // reverse list as we built it in reverse
+    comps := listArray(listReverse(new_comps));
+  end removeStrongComponents;
+
+  function aliasDefaultUpdateData
+    input output EqData eqData;
+    input output VarData varData;
+    input String context;
+    input UnorderedMap<ComponentRef, Expression> replacements;
+    input list<Pointer<Equation>> auxEquations;
+    input Partition.Kind kind;
+    input Option<UnorderedSet<ComponentRef>> alias_records "for the follow-up alias search, none after causalization";
+  algorithm
+    (varData, eqData) := match (varData, eqData)
+      local
+        UnorderedSet<VariablePointer> new_iters = UnorderedSet.new(BVariable.hash, BVariable.equalName);
+        list<Pointer<Variable>> alias_vars, const_vars, non_trivial_alias;
+        list<Pointer<Equation>> non_trivial_eqs, changed, aux_eqns = auxEquations;
+        Pointer<list<Pointer<Variable>>> acc_discrete_states = Pointer.create({});
+        Pointer<list<Pointer<Variable>>> acc_previous = Pointer.create({});
+        EquationPointers newEquations;
+
+      case (BVariable.VAR_DATA_SIM(), BEquation.EQ_DATA_SIM()) algorithm
           // -----------------------------------
           // 4. apply replacements
           // 5. save replacements in bindings of alias variables
           // -----------------------------------
           changed := applyReplacements(eqData.equations, varData, replacements);
-          auxEquations := aliasFollowUp(eqData.equations, varData, varData.unknowns, newEquations, EqData.getUniqueIndex(eqData), context, replacements, changed, auxEquations,
-            alias_records, kind, acc_discrete_states, acc_previous);
-          simplifyEquations(auxEquations, acc_discrete_states, acc_previous);
+          // the follow-up removes equations, after causalization they belong to strong components
+          if isSome(alias_records) then
+            aux_eqns := aliasFollowUp(eqData.equations, varData, varData.unknowns, newEquations, EqData.getUniqueIndex(eqData), context, replacements, changed, aux_eqns,
+              Util.getOption(alias_records), kind, acc_discrete_states, acc_previous);
+            simplifyEquations(aux_eqns, acc_discrete_states, acc_previous);
+          end if;
           alias_vars := list(BVariable.getVarPointer(cref, sourceInfo()) for cref in UnorderedMap.keyList(replacements));
 
           // update record variability and flatten to record children
@@ -308,13 +610,13 @@ protected
           non_trivial_eqs := list(Equation.generateBindingEquation(var, eqData.uniqueIndex, false, new_iters) for var in non_trivial_alias);
           eqData.removed := EquationPointers.addList(non_trivial_eqs, eqData.removed);
           // add all new iterators
-      then (VarData.addTypedList(varData, UnorderedSet.toList(new_iters), NBVariable.VarData.VarType.ITERATOR), EqData.addUntypedList(eqData, auxEquations, false));
+      then (VarData.addTypedList(varData, UnorderedSet.toList(new_iters), NBVariable.VarData.VarType.ITERATOR), EqData.addUntypedList(eqData, aux_eqns, false));
 
       else algorithm
         Error.addMessage(Error.INTERNAL_ERROR, {getInstanceName() + " failed."});
       then fail();
     end match;
-  end aliasDefault;
+  end aliasDefaultUpdateData;
 
   type ElementStarts = UnorderedMap<Integer, Expression> "start values of array elements by flat index";
   type SymbolicStarts = list<tuple<list<Expression>, Expression>> "start values of array elements by parameter subscripts (e.g. x[n] of a resizable array)";
@@ -605,34 +907,83 @@ protected
     input UnorderedMap<ComponentRef, Expression> replacements;
     input UnorderedMap<ComponentRef, ExceptionKind> exceptionMap;
     input Pointer<Integer> uniqueIndex;
+    input updateAuxEquation updateFunc;
     input Partition.Kind kind;
     input Boolean dump = true;
     output UnorderedMap<ComponentRef, Expression> newReplacements = UnorderedMap.new<Expression>(ComponentRef.hash, ComponentRef.isEqual);
-    output list<Pointer<Equation>> auxEquations = {};
   protected
     ComponentRef cref;
+    Pointer<Variable> var;
     Expression exp;
-    Pointer<Equation> eqPtr;
+    Pointer<Equation> aux_eqn;
     EquationAttributes attr;
+    list<Pointer<Equation>> dump_eqns = {};
     String kindStr = Partition.Partition.kindToString(kind);
   algorithm
     for keyValueTpl in UnorderedMap.toList(replacements) loop
       (cref, exp) := keyValueTpl;
+      var := BVariable.getVarPointer(cref, sourceInfo());
       if isValidReplacement(cref, exp, exceptionMap) then
         // replacement is valid - add to newReplacements
         UnorderedMap.add(cref, exp, newReplacements);
       else
-        // add auxiliary equation
-        attr := BackendDAE.lowerEquationAttributes(ComponentRef.getSubscriptedType(cref), false);
-        eqPtr := Equation.makeAssignment(Expression.fromCref(cref), exp, uniqueIndex, kindStr, Iterator.EMPTY(), attr);
-        auxEquations := eqPtr :: auxEquations;
+        // add auxiliary equation as the cref cannot be replaced
+        attr      := BackendDAE.lowerEquationAttributes(ComponentRef.getSubscriptedType(cref), false);
+        aux_eqn   := Equation.makeAssignment(Expression.fromCref(cref), exp, uniqueIndex, kindStr, Iterator.EMPTY(), attr);
+        dump_eqns := aux_eqn :: dump_eqns;
+        updateFunc(aux_eqn, cref);
       end if;
     end for;
 
     if dump and Flags.isSet(Flags.DUMP_REPL) then
-      dumpReplacements(newReplacements, auxEquations);
+      dumpReplacements(newReplacements, dump_eqns);
     end if;
   end checkReplacements;
+
+  partial function updateAuxEquation
+    input Pointer<Equation> aux_eqn;
+    input ComponentRef solved_cref;
+  end updateAuxEquation;
+
+  function updateAuxEquationPre extends updateAuxEquation;
+    input Pointer<list<Pointer<Equation>>> auxEquations;
+  algorithm
+    Pointer.update(auxEquations, aux_eqn :: Pointer.access(auxEquations));
+  end updateAuxEquationPre;
+
+  function updateAuxEquationPost extends updateAuxEquation;
+    input array<StrongComponent> comps;
+    input array<Boolean> comps_to_remove;
+    input UnorderedMap<ComponentRef, Integer> solved_map;
+    input Pointer<list<Pointer<Equation>>> auxEquations;
+  protected
+    Integer index = UnorderedMap.getSafe(solved_cref, solved_map, sourceInfo());
+  algorithm
+    Pointer.update(auxEquations, aux_eqn :: Pointer.access(auxEquations));
+    () := match comps[index]
+      local
+        StrongComponent comp;
+
+      // replace the component's equation
+      case comp as StrongComponent.SINGLE_COMPONENT() algorithm
+        comp.eqn := aux_eqn;
+        arrayUpdate(comps, index, comp);
+        arrayUpdate(comps_to_remove, index, false);
+      then ();
+
+      // cannot replace -> throw error
+      else algorithm
+        Error.addMessage(Error.INTERNAL_ERROR, {getInstanceName() + " failed. Supposed to update equation but can't for component:\n"
+          + StrongComponent.toString(comps[index])});
+      then fail();
+    end match;
+  end updateAuxEquationPost;
+
+  function removeEquation
+    input Pointer<Equation> eqn;
+    input UnorderedSet<ComponentRef> eqns_to_remove;
+    output Boolean delete = UnorderedSet.contains(Equation.getEqnName(eqn), eqns_to_remove);
+  end removeEquation;
 
   function isValidReplacement
     "Checks if a replacement (cref, exp) is valid"
@@ -703,10 +1054,25 @@ protected
         Call call;
         ComponentRef cref;
 
-      // all variables in pre() call shall not be replaced
+      // [PRE] all variables in pre() call shall not be replaced
       case Expression.CALL(call = call as Call.TYPED_CALL(arguments = {Expression.CREF(cref = cref)}))
-      guard(AbsynUtil.pathString(Function.nameConsiderBuiltin(call.fn)) == "pre") algorithm
+      guard(AbsynUtil.pathString(Function.nameConsiderBuiltin(call.fn)) == "pre" or AbsynUtil.pathString(Function.nameConsiderBuiltin(call.fn)) == "previous") algorithm
         UnorderedMap.add(cref, ExceptionKind.NO_ALIAS, acc);
+      then ();
+
+      // [POST] the same goes for pre() and previous() variables after causalization
+      case Expression.CREF() guard(BVariable.isPrevious(BVariable.getVarPointer(exp.cref, sourceInfo()))) algorithm
+        UnorderedMap.add(exp.cref, ExceptionKind.NO_ALIAS, acc);
+      then ();
+
+      // [POST] cannot replace state derivatives
+      case Expression.CREF() guard(BVariable.isStateDerivative(BVariable.getVarPointer(exp.cref, sourceInfo()))) algorithm
+        UnorderedMap.add(exp.cref, ExceptionKind.NO_ALIAS, acc);
+      then ();
+
+      // [ALL] cannot replace toplevel inputs
+      case Expression.CREF() guard(Variable.isTopLevelInput(BVariable.getVar(exp.cref, sourceInfo()))) algorithm
+        UnorderedMap.add(exp.cref, ExceptionKind.NO_ALIAS, acc);
       then ();
 
       case Expression.CREF() algorithm
@@ -752,14 +1118,15 @@ protected
       4. apply replacements
       5. save replacements in bindings of alias variables
     "
-      extends Module.aliasInterface;
+      extends Module.aliasPreInterface;
   algorithm
     (varData, eqData) := match (varData, eqData)
       local
         UnorderedMap<ComponentRef, Expression> replacements;
         EquationPointers newEquations;
         list<Pointer<Variable>> alias_vars;
-        list<Pointer<Equation>> auxEquations, changed;
+        list<Pointer<Equation>> changed;
+        Pointer<list<Pointer<Equation>>> auxEquations = Pointer.create({});
         Pointer<list<Pointer<Variable>>> acc_discrete_states = Pointer.create({});
         Pointer<list<Pointer<Variable>>> acc_previous = Pointer.create({});
 
@@ -768,15 +1135,15 @@ protected
           // -----------------------------------
           //            1. 2. 3.
           // -----------------------------------
-          (replacements, newEquations) := aliasCausalize(varData.clocks, eqData.clocked, kind, eqData.uniqueIndex, "Clocked", aliasRecords(eqData.clocked));
-          (replacements, auxEquations) := checkReplacements(replacements, exceptions(eqData.clocked), eqData.uniqueIndex, kind);
+          (replacements, newEquations) := aliasCausalizePre(varData.clocks, eqData.clocked, kind, eqData.uniqueIndex, "Clocked", aliasRecords(eqData.clocked));
+          replacements := checkReplacements(replacements, exceptions(eqData.clocked), eqData.uniqueIndex, function updateAuxEquationPre(auxEquations = auxEquations), kind);
 
           // -----------------------------------
           // 4. apply replacements
           // 5. save replacements in bindings of alias variables
           // -----------------------------------
           changed := applyReplacements(eqData.equations, varData, replacements);
-          simplifyEquations(listAppend(filterEquations(changed, eqData.equations), auxEquations), acc_discrete_states, acc_previous);
+          simplifyEquations(listAppend(filterEquations(changed, eqData.equations), Pointer.access(auxEquations)), acc_discrete_states, acc_previous);
           alias_vars := list(BVariable.getVarPointer(cref, sourceInfo()) for cref in UnorderedMap.keyList(replacements));
 
           // save new equations and compress affected arrays(some might have been removed)
@@ -787,7 +1154,7 @@ protected
           // remove alias variables from clocks and add to alias
           varData.clocks    := VariablePointers.removeList(alias_vars, varData.clocks);
           varData.aliasVars := VariablePointers.addList(alias_vars, varData.aliasVars);
-      then (varData, EqData.addUntypedList(eqData, auxEquations, false));
+      then (varData, EqData.addUntypedList(eqData, Pointer.access(auxEquations), false));
 
       else algorithm
         Error.addMessage(Error.INTERNAL_ERROR, {getInstanceName() + " failed."});
@@ -795,7 +1162,7 @@ protected
     end match;
   end aliasClocks;
 
-  function aliasCausalize
+  function aliasCausalizePre
     "STEPS:
       1. collect alias sets (variables, equations, optional constant binding)
       2. balance sets - choose variable to keep if necessary
@@ -811,19 +1178,50 @@ protected
     output UnorderedMap<ComponentRef, Expression> replacements;
     output EquationPointers newEquations;
   protected
-    Integer size, setIdx = 1;
-    UnorderedMap<ComponentRef, SetPtr> map;
-    list<AliasSet> sets;
+    UnorderedMap<ComponentRef, SetPtr> map = UnorderedMap.new<SetPtr>(ComponentRef.hash, ComponentRef.isEqual, VariablePointers.size(variables));
   algorithm
     // ------------------------------------------------------------------------------
     // 1. collect alias sets (variables, equations, optional constant binding)
     // ------------------------------------------------------------------------------
-    // collect (cref) -> (simpleSet) hashtable
-    size := VariablePointers.size(variables);
-    map := UnorderedMap.new<SetPtr>(ComponentRef.hash, ComponentRef.isEqual, size);
-    (newEquations, map) := NBEquation.EquationPointers.foldRemovePtr(equations, function findSimpleEquation(alias_records = alias_records), map);
+    // collect (cref) -> (simpleSet) map
+    (newEquations, map) := EquationPointers.foldRemovePtr(equations, function findSimpleEquation(isPost = false, alias_records = alias_records), map);
+    replacements        := aliasReplacements(map, kind, index, context, dumpEmpty);
+  end aliasCausalizePre;
 
-    sets := getSimpleSets(map, size);
+  function aliasCausalizePost
+    "alias module after causalization"
+    input array<StrongComponent> comps;
+    input Partition.Kind kind;
+    input Pointer<Integer> index;
+    input UnorderedSet<ComponentRef> alias_records "records of simple record equations";
+    output UnorderedMap<ComponentRef, Expression> replacements;
+    output array<Boolean> comps_to_remove = arrayCreate(arrayLength(comps), false);
+    output UnorderedMap<ComponentRef, Integer> solved_map = UnorderedMap.new<Integer>(ComponentRef.hash, ComponentRef.isEqual);
+  protected
+    UnorderedMap<ComponentRef, SetPtr> map = UnorderedMap.new<SetPtr>(ComponentRef.hash, ComponentRef.isEqual);
+  algorithm
+    // ------------------------------------------------------------------------------
+    // 1. collect alias sets (variables, equations, optional constant binding)
+    // ------------------------------------------------------------------------------
+    // collect (cref) -> (simpleSet) map
+    for i in 1:arrayLength(comps) loop
+      comps_to_remove[i] := findSimpleComponent(comps[i], i, map, solved_map, alias_records);
+    end for;
+    replacements  := aliasReplacements(map, kind, index, "Post Causalization");
+  end aliasCausalizePost;
+
+  function aliasReplacements
+    input UnorderedMap<ComponentRef, SetPtr> map;
+    input Partition.Kind kind;
+    input Pointer<Integer> index;
+    input String context;
+    input Boolean dumpEmpty = true;
+    output UnorderedMap<ComponentRef, Expression> replacements;
+  protected
+    Integer setIdx = 1;
+    list<AliasSet> sets;
+  algorithm
+    sets := getSimpleSets(map);
     if Flags.isSet(Flags.DUMP_REPL) and (dumpEmpty or not listEmpty(sets)) then
       print(StringUtil.headline_2("[dumprepl] " + context + " Alias Sets:") + "\n");
       if listEmpty(sets) then
@@ -840,12 +1238,30 @@ protected
     // 2. balance sets - choose variable to keep if necessary
     // 3. match/sort set (linear w.r.t. vars since all equations contain two crefs at max and are simple/linear)
     // --------------------------------------------------------------------------------------------------------
-    replacements := UnorderedMap.new<Expression>(ComponentRef.hash, ComponentRef.isEqual, size);
+    replacements := UnorderedMap.new<Expression>(ComponentRef.hash, ComponentRef.isEqual);
     for set in sets loop
       replacements := createReplacementRules(set, index, replacements, kind);
     end for;
+  end aliasReplacements;
 
-  end aliasCausalize;
+  function findSimpleComponent
+    input StrongComponent comp;
+    input Integer index;
+    input UnorderedMap<ComponentRef, SetPtr> map;
+    input UnorderedMap<ComponentRef, Integer> solved_map;
+    input UnorderedSet<ComponentRef> alias_records;
+    output Boolean delete;
+  algorithm
+    delete := match comp
+      case StrongComponent.SINGLE_COMPONENT() algorithm
+        (_, delete) := findSimpleEquation(comp.eqn, map, true, alias_records = alias_records);
+        if delete then
+          UnorderedMap.add(BVariable.getVarName(comp.var), index, solved_map);
+        end if;
+      then delete;
+      else false;
+    end match;
+  end findSimpleComponent;
 
   function applyReplacements
     "applies the replacements to all equations and variable bindings and returns the changed equations"
@@ -878,6 +1294,7 @@ protected
     UnorderedMap<ComponentRef, ExceptionKind> exceptionMap = exceptions(all_equations);
     UnorderedMap<ComponentRef, Expression> repl;
     list<Pointer<Equation>> changed_eqns = changed, aux;
+    Pointer<list<Pointer<Equation>>> aux_ptr;
     EquationPointers candidates, aux_eqns;
   algorithm
     while not listEmpty(changed_eqns) loop
@@ -886,8 +1303,10 @@ protected
       candidates := EquationPointers.fromList(filterEquations(changed_eqns, equations));
       if EquationPointers.size(candidates) == 0 then break; end if;
       candidates := EquationPointers.map(candidates, function filterExceptionsEquation(acc = exceptionMap));
-      (repl, _) := aliasCausalize(variables, candidates, kind, uniqueIndex, context, alias_records, false);
-      (repl, aux) := checkReplacements(repl, exceptionMap, uniqueIndex, kind, not UnorderedMap.isEmpty(repl));
+      (repl, _) := aliasCausalizePre(variables, candidates, kind, uniqueIndex, context, alias_records, false);
+      aux_ptr := Pointer.create({});
+      repl := checkReplacements(repl, exceptionMap, uniqueIndex, function updateAuxEquationPre(auxEquations = aux_ptr), kind, not UnorderedMap.isEmpty(repl));
+      aux := Pointer.access(aux_ptr);
 
       // the auxiliary equations are not part of eqData yet
       aux_eqns := EquationPointers.fromList(auxEquations);
@@ -944,6 +1363,7 @@ protected
     "Checks if the equation is simple and adds it to the correct set in the hashTable."
     input Pointer<Equation> eq_ptr;
     input output UnorderedMap<ComponentRef, SetPtr> map;
+    input Boolean isPost;
     output Boolean delete = false;
     input UnorderedSet<ComponentRef> alias_records "records of simple record equations";
   protected
@@ -953,20 +1373,20 @@ protected
     eq := forToFullArrayEquation(Pointer.access(eq_ptr));
     crefTpl := match eq
       case BEquation.SCALAR_EQUATION() guard(isSimpleExp(eq.lhs) and isSimpleExp(eq.rhs)) algorithm
-        crefTpl := Expression.fold(eq.rhs, findCrefs, crefTpl);
-        crefTpl := Expression.fold(eq.lhs, findCrefs, crefTpl);
+        crefTpl := Expression.fold(eq.rhs, function findCrefs(isPost = isPost), crefTpl);
+        crefTpl := Expression.fold(eq.lhs, function findCrefs(isPost = isPost), crefTpl);
       then crefTpl;
 
       // an array variable and a scalar are not aliases, even if the array has only one element:
       // replacing the array by the scalar breaks the array expressions it is used in
       case BEquation.ARRAY_EQUATION() guard(isSimpleExp(eq.lhs) and isSimpleExp(eq.rhs) and sameArrayness(eq.lhs, eq.rhs)) algorithm
-        crefTpl := Expression.fold(eq.rhs, findCrefs, crefTpl);
-        crefTpl := Expression.fold(eq.lhs, findCrefs, crefTpl);
+        crefTpl := Expression.fold(eq.rhs, function findCrefs(isPost = isPost), crefTpl);
+        crefTpl := Expression.fold(eq.lhs, function findCrefs(isPost = isPost), crefTpl);
       then crefTpl;
 
       case BEquation.RECORD_EQUATION() guard(isSimpleExp(eq.lhs) and isSimpleExp(eq.rhs)) algorithm
-        crefTpl := Expression.fold(eq.rhs, findCrefs, crefTpl);
-        crefTpl := Expression.fold(eq.lhs, findCrefs, crefTpl);
+        crefTpl := Expression.fold(eq.rhs, function findCrefs(isPost = isPost), crefTpl);
+        crefTpl := Expression.fold(eq.lhs, function findCrefs(isPost = isPost), crefTpl);
       then crefTpl;
 
       else crefTpl;
@@ -991,26 +1411,25 @@ protected
         AliasSet set, set1, set2;
         ComponentRef cr1, cr2;
         Pointer<Equation> new_eq_ptr;
+        list<ComponentRef> set1_simple_variables, set2_simple_variables;
 
       // one variable is connected to a parameter or constant
       case CREF_TPL(cr_lst = {cr1}) algorithm
         if not UnorderedMap.contains(cr1, map) then
           // the variable does not belong to a set -> create new one
-          set := EMPTY_ALIAS_SET;
-          set.simple_variables := {cr1};
-          set.const_opt := SOME(Pointer.create(eq));
+          set := PRE_SET({cr1}, {}, SOME(Pointer.create(eq)));
           UnorderedMap.add(cr1, Pointer.create(set), map);
         else
           // it already belongs to a set, try to update it and throw error if there already is a const binding
           set_ptr := UnorderedMap.getOrFail(cr1, map);
           set := Pointer.access(set_ptr);
-          if isSome(set.const_opt) then
+          if isSome(AliasSet.getConstOpt(set)) then
             Error.addMessage(Error.INTERNAL_ERROR,{getInstanceName() + " failed to add Equation:\n"
               + Equation.toString(eq) + "\n because the set already contains a constant binding.
               Overdetermined Set!:" + AliasSet.toString(set)});
             fail();
           else
-            set.const_opt := SOME(Pointer.create(eq));
+            set := AliasSet.setConstOpt(set, SOME(Pointer.create(eq)));
             Pointer.update(set_ptr, set);
           end if;
         end if;
@@ -1026,7 +1445,7 @@ protected
 
           if referenceEq(set1_ptr, set2_ptr) then
             // check if there is a constant binding
-            if isSome(set1.const_opt) then
+            if isSome(AliasSet.getConstOpt(set1)) then
               set2 := Pointer.access(set2_ptr);
               Error.addMessage(Error.INTERNAL_ERROR,{getInstanceName() + " failed to merge following sets " +
                 "because they would create a loop and both have a constant binding. This would create an underdetermined Set!:\n\n" +
@@ -1035,42 +1454,44 @@ protected
             end if;
             // add eq to set1
             new_eq_ptr := Pointer.create(eq);
-            set1.simple_equations := new_eq_ptr :: set1.simple_equations;
+            set1 := AliasSet.setSimpleEquations(set1, new_eq_ptr :: AliasSet.getSimpleEquations(set1));
             // update pointer of set1 -> set1
             Pointer.update(set1_ptr, set1);
 
           else
             set2 := Pointer.access(set2_ptr);
-            set := EMPTY_ALIAS_SET;
-            if (isSome(set1.const_opt) and isSome(set2.const_opt)) then
+            set := EMPTY_PRE_SET;
+            if (isSome(AliasSet.getConstOpt(set1)) and isSome(AliasSet.getConstOpt(set2))) then
               Error.addMessage(Error.INTERNAL_ERROR,{getInstanceName() + " failed to merge following sets " +
                   "because both have a constant binding. This would create an overdetermined Set!:\n\n" +
                   AliasSet.toString(set1) + "\n" + AliasSet.toString(set2)});
               fail();
-            elseif isSome(set1.const_opt) then
-              set.const_opt := set1.const_opt;
-            elseif isSome(set2.const_opt) then
-              set.const_opt := set2.const_opt;
+            elseif isSome(AliasSet.getConstOpt(set1)) then
+              set := AliasSet.setConstOpt(set, AliasSet.getConstOpt(set1));
+            elseif isSome(AliasSet.getConstOpt(set2)) then
+              AliasSet.setConstOpt(set, AliasSet.getConstOpt(set2));
             end if;
 
             // try to append the shorter to the longer lists
-            if List.compareLength(set1.simple_equations, set2.simple_equations) > 0 then
-              set.simple_equations := Pointer.create(eq) :: Dangerous.listAppendDestroy(set2.simple_equations, set1.simple_equations);
+            if List.compareLength(AliasSet.getSimpleEquations(set1), AliasSet.getSimpleEquations(set2)) > 0 then
+              set := AliasSet.setSimpleEquations(set, Pointer.create(eq) :: Dangerous.listAppendDestroy(AliasSet.getSimpleEquations(set2), AliasSet.getSimpleEquations(set1)));
             else
-              set.simple_equations := Pointer.create(eq) :: Dangerous.listAppendDestroy(set1.simple_equations, set2.simple_equations);
+              set := AliasSet.setSimpleEquations(set, Pointer.create(eq) :: Dangerous.listAppendDestroy(AliasSet.getSimpleEquations(set1), AliasSet.getSimpleEquations(set2)));
             end if;
 
             // try to change as few pointer entries as possible
-            if List.compareLength(set1.simple_variables, set2.simple_variables) > 0 then
-              set.simple_variables := Dangerous.listAppendDestroy(set2.simple_variables, set1.simple_variables);
+            if List.compareLength(AliasSet.getSimpleVariables(set1), AliasSet.getSimpleVariables(set2)) > 0 then
+              set := AliasSet.setSimpleVariables(set, Dangerous.listAppendDestroy(AliasSet.getSimpleVariables(set2), AliasSet.getSimpleVariables(set1)));
               Pointer.update(set1_ptr, set);
-              for cr in set2.simple_variables loop
+              set2_simple_variables := AliasSet.getSimpleVariables(set2);
+              for cr in set2_simple_variables loop
                 UnorderedMap.add(cr, set1_ptr, map);
               end for;
             else
-              set.simple_variables := Dangerous.listAppendDestroy(set2.simple_variables, set1.simple_variables);
+              set := AliasSet.setSimpleVariables(set, Dangerous.listAppendDestroy(AliasSet.getSimpleVariables(set2), AliasSet.getSimpleVariables(set1)));
               Pointer.update(set2_ptr, set);
-              for cr in set1.simple_variables loop
+              set1_simple_variables := AliasSet.getSimpleVariables(set1);
+              for cr in set1_simple_variables loop
                 UnorderedMap.add(cr, set2_ptr, map);
               end for;
             end if;
@@ -1080,8 +1501,8 @@ protected
           set_ptr := UnorderedMap.getOrFail(cr1, map);
           set := Pointer.access(set_ptr);
           // add cr2 to variables and add new equation pointer
-          set.simple_variables := cr2 :: set.simple_variables;
-          set.simple_equations := Pointer.create(eq) :: set.simple_equations;
+          set := AliasSet.setSimpleVariables(set, cr2 :: AliasSet.getSimpleVariables(set));
+          set := AliasSet.setSimpleEquations(set, Pointer.create(eq) :: AliasSet.getSimpleEquations(set));
           Pointer.update(set_ptr, set);
           // add new hash entry for c2
           UnorderedMap.add(cr2, set_ptr, map);
@@ -1090,21 +1511,25 @@ protected
           set_ptr := UnorderedMap.getOrFail(cr2, map);
           set := Pointer.access(set_ptr);
           // add cr1 to variables and add new equation pointer
-          set.simple_variables := cr1 :: set.simple_variables;
-          set.simple_equations := Pointer.create(eq) :: set.simple_equations;
+          set := AliasSet.setSimpleVariables(set, cr1 :: AliasSet.getSimpleVariables(set));
+          set := AliasSet.setSimpleEquations(set, Pointer.create(eq) :: AliasSet.getSimpleEquations(set));
           Pointer.update(set_ptr, set);
           // add new hash entry for c1
           UnorderedMap.add(cr1, set_ptr, map);
         else
           // create new set
-          set := EMPTY_ALIAS_SET;
-          // add both variables and add new equation pointer
-          set.simple_variables := {cr1, cr2};
-          set.simple_equations := {Pointer.create(eq)};
-          set_ptr := Pointer.create(set);
-          // add new hash entry for both variables
-          UnorderedMap.add(cr1, set_ptr, map);
-          UnorderedMap.add(cr2, set_ptr, map);
+          if isPost then
+            set := POST_SET({cr1, cr2}, NONE(), SOME(BVariable.getVarPointer(cr1, sourceInfo())));
+            set_ptr := Pointer.create(set);
+            UnorderedMap.add(cr1, set_ptr, map);
+          else
+            // add both variables and add new equation pointer
+            set := PRE_SET({cr1, cr2}, {Pointer.create(eq)}, NONE());
+            set_ptr := Pointer.create(set);
+            // add new hash entry for both variables
+            UnorderedMap.add(cr1, set_ptr, map);
+            UnorderedMap.add(cr2, set_ptr, map);
+          end if;
         end if;
       then (map, true);
 
@@ -1457,6 +1882,7 @@ protected
   "
     input Expression exp;
     input output CrefTpl tpl;
+    input Boolean isPost;
   algorithm
     tpl := match exp
 
@@ -1464,12 +1890,14 @@ protected
 
       // time, parameter or constant found (nothing happens)
       case Expression.CREF()
-        guard((BVariable.isParamOrConst(BVariable.getVarPointer(exp.cref, sourceInfo())) and not hasVariableSubscript(exp.cref)) or ComponentRef.isTime(exp.cref))
+        guard((BVariable.isParamOrConst(BVariable.getVarPointer(exp.cref, sourceInfo())) and not hasVariableSubscript(exp.cref))
+          or ComponentRef.isTime(exp.cref)
+          or Variable.isTopLevelInput(BVariable.getVar(exp.cref, sourceInfo())))
       then tpl;
 
-      // fail for top level inputs
+      // do not handle state and previous alias in post causalization
       case Expression.CREF()
-        guard(Variable.isTopLevelInput(Pointer.access(BVariable.getVarPointer(exp.cref, sourceInfo()))))
+        guard(isPost and (BVariable.isState(BVariable.getVarPointer(exp.cref, sourceInfo())) or BVariable.isPrevious(BVariable.getVarPointer(exp.cref, sourceInfo()))))
       then FAILED_CREF_TPL;
 
       // fail for the variables of interest of data reconciliation, they are inputs too
@@ -1645,14 +2073,14 @@ protected
   function getSimpleSets
     "extracts all simple sets from the hashTable and avoids duplicates by marking variables"
     input UnorderedMap<ComponentRef, SetPtr> map;
-    input Integer size;
     output list<AliasSet> sets = {};
   protected
-    UnorderedSet<ComponentRef> cref_marks = UnorderedSet.new(ComponentRef.hash, ComponentRef.isEqual, size);
+    UnorderedSet<ComponentRef> cref_marks = UnorderedSet.new(ComponentRef.hash, ComponentRef.isEqual);
     list<tuple<ComponentRef, SetPtr>> entry_lst;
     ComponentRef simple_cref;
     SetPtr set_ptr;
     AliasSet set;
+    list<ComponentRef> simple_variables;
   algorithm
     entry_lst := UnorderedMap.toList(map);
     for entry in entry_lst loop
@@ -1660,7 +2088,8 @@ protected
       if not UnorderedSet.contains(simple_cref, cref_marks) then
         set := Pointer.access(set_ptr);
         sets := set :: sets;
-        for cr in set.simple_variables loop
+        simple_variables := AliasSet.getSimpleVariables(set);
+        for cr in simple_variables loop
           try
             UnorderedSet.addUnique(cr, cref_marks);
           else
@@ -1677,12 +2106,18 @@ protected
     input Pointer<Integer> index;
     input output UnorderedMap<ComponentRef, Expression> replacements;
     input Partition.Kind kind;
+  protected
+    Option<Pointer<Equation>> const_opt;
+    list<ComponentRef> simple_variables;
+    list<Pointer<Equation>> simple_equations;
   algorithm
-    replacements := match set.const_opt
+    const_opt := AliasSet.getConstOpt(set);
+    simple_variables := AliasSet.getSimpleVariables(set);
+    simple_equations := AliasSet.getSimpleEquations(set);
+    replacements := match const_opt
       local
         Expression rhs;
-        Equation solved_eq;
-        Pointer<Equation> const_eq, eq;
+        Pointer<Equation> const_eq;
         list<Pointer<Variable>> alias_vars;
         VariablePointers vars;
         list<Pointer<Variable>> var_lst;
@@ -1691,7 +2126,6 @@ protected
         list<StrongComponent> comps;
         AttributeCollector collector;
         Pointer<Pointer<Variable>> var_to_keep = Pointer.create(Pointer.create(NBVariable.DUMMY_VARIABLE));
-        Status status;
         Expression res, expr;
         DifferentiationArguments args;
         array<Real> lhs;
@@ -1701,18 +2135,18 @@ protected
 
       case SOME(const_eq) algorithm
         // there is a constant binding -> no variable will be kept and all will be replaced by a constant
-        vars := VariablePointers.fromList(list(BVariable.getVarPointer(cr, sourceInfo()) for cr in set.simple_variables), true);
-        eqs := EquationPointers.fromList(const_eq :: set.simple_equations);
+        vars := VariablePointers.fromList(list(BVariable.getVarPointer(cr, sourceInfo()) for cr in simple_variables), true);
+        eqs := EquationPointers.fromList(const_eq :: simple_equations);
         // causalize the system
         (_, comps) := Causalize.simple(vars, eqs, kind);
         // create replacements from strong components
         Replacements.simple(comps, replacements);
       then replacements;
 
-      case NONE() guard(listLength(set.simple_variables) == listLength(set.simple_equations)) algorithm
-        vars := VariablePointers.fromList(list(BVariable.getVarPointer(cr, sourceInfo()) for cr in set.simple_variables), true);
+      case NONE() guard(listLength(simple_variables) == listLength(simple_equations)) algorithm
+        vars := VariablePointers.fromList(list(BVariable.getVarPointer(cr, sourceInfo()) for cr in simple_variables), true);
         // solve the equation system by performing analytical-to-structural singularity conversion
-        eqns := ASSC.main(set.simple_equations, set.simple_variables, index);
+        eqns := ASSC.main(simple_equations, simple_variables, index);
         eqs := EquationPointers.fromList(eqns);
         // causalize the system
         (_, comps) := Causalize.simple(vars, eqs, kind);
@@ -1721,10 +2155,11 @@ protected
       then replacements;
 
       else algorithm
+        print("createReplacementRules else part\n");
         // there is no constant binding -> all others will be replaced by one variable
-        (alias_vars, collector) := chooseVariableToKeep(list(BVariable.getVarPointer(cr, sourceInfo()) for cr in set.simple_variables), var_to_keep);
+        (alias_vars, collector) := chooseVariableToKeep(list(BVariable.getVarPointer(cr, sourceInfo()) for cr in simple_variables), var_to_keep);
         vars := VariablePointers.fromList(alias_vars);
-        eqs := EquationPointers.fromList(set.simple_equations);
+        eqs := EquationPointers.fromList(simple_equations);
 
         // causalize the system
         (_, comps) := Causalize.simple(vars, eqs, kind);
@@ -1739,27 +2174,99 @@ protected
           print(StringUtil.headline_4("Attribute collector (before replacements): ") + collector.toString(collector) + "\n");
         end if;
 
-        // solve equations for vars to have attribute conversion rules
-        for var in var_lst loop
-          rhs := UnorderedMap.getSafe(BVariable.getVarName(var), replacements, sourceInfo());
-          eq := Equation.makeAssignment(BVariable.toExpression(var), rhs, index, NBEquation.TMP_STR, Iterator.EMPTY(), EquationAttributes.default(EquationKind.UNKNOWN, false));
-          (solved_eq, status, _) := Solve.solveBody(Pointer.access(eq), BVariable.getVarName(Pointer.access(var_to_keep)), UnorderedMap.new<Function>(AbsynUtil.pathHash, AbsynUtil.pathEqual));
-          collector := AttributeCollector.fixValues(collector, BVariable.getVarName(var), solved_eq);
-        end for;
+        _ := resolveAliasAttributes(set, var_lst, replacements, var_to_keep, collector, index);
 
-        if Flags.isSet(Flags.DEBUG_ALIAS) then
-          print(StringUtil.headline_4("Attribute collector (after replacements): ") + collector.toString(collector) + "\n");
-        end if;
-        diffTearingSelect(collector.tearingSelect_map, set);
-        stateSelectAlways(collector.stateSelect_map, set);
-        checkNominalThreshold(collector.nominal_map, set);
-        setNewAttributes(var_to_keep, collector, set);
-        if Flags.isSet(Flags.DEBUG_ALIAS) then
-          print(StringUtil.headline_3("Variable to keep (values of attributes after replacements):") + BVariable.pointerToString(Pointer.access(var_to_keep))+"\n");
-        end if;
       then replacements;
     end match;
   end createReplacementRules;
+
+  // function resolveSetPost (similar to above function)
+  // [second case can not be called] no causalize and no create replacements
+  // alias_vars instead of var_lst
+  // getVariable because we use now new var_to_keep (?)
+
+  function resolveSetPost
+    "Similar to createReplacementRules but for post alias; no causalization and not creating replacements"
+    input AliasSet set;
+    input Pointer<Integer> index;
+    input output UnorderedMap<ComponentRef, Expression> replacements;
+    input Partition.Kind kind;
+    output Pointer<Pointer<Variable>> var_to_keep = Pointer.create(Pointer.create(NBVariable.DUMMY_VARIABLE));
+  protected
+    Option<Pointer<Equation>> const_opt;
+    list<ComponentRef> simple_variables;
+    list<Pointer<Equation>> simple_equations;
+  algorithm
+    const_opt := AliasSet.getConstOpt(set);
+    simple_variables := AliasSet.getSimpleVariables(set);
+    simple_equations := AliasSet.getSimpleEquations(set);
+    replacements := match const_opt
+      local
+        Pointer<Equation> const_eq;
+        list<Pointer<Variable>> alias_vars;
+        VariablePointers vars;
+        EquationPointers eqs;
+        list<StrongComponent> comps;
+        AttributeCollector collector;
+
+      case SOME(const_eq) algorithm
+        // there is a constant binding -> no variable will be kept and all will be replaced by a constant
+        vars := VariablePointers.fromList(list(BVariable.getVarPointer(cr, sourceInfo()) for cr in simple_variables), true);
+        eqs := EquationPointers.fromList(const_eq :: simple_equations);
+        // causalize the system
+        (_, comps) := Causalize.simple(vars, eqs, kind);
+        // create replacements from strong components
+        Replacements.simple(comps, replacements);
+      then replacements;
+
+      else algorithm
+        print("resolveSetPost else part\n");
+        // there is no constant binding -> all others will be replaced by one variable
+        (alias_vars, collector) := chooseVariableToKeep(list(BVariable.getVarPointer(cr, sourceInfo()) for cr in simple_variables), var_to_keep);
+
+        _ := resolveAliasAttributes(set, alias_vars, replacements, var_to_keep, collector, index);
+
+      then replacements;
+    end match;
+  end resolveSetPost;
+
+  function resolveAliasAttributes
+  "Resolves the attributes of aliased variables based on their replacements with respect to the variable to keep."
+    input AliasSet set;
+    input list<Pointer<Variable>> var_lst;
+    input UnorderedMap<ComponentRef, Expression> replacements;
+    input Pointer<Pointer<Variable>> var_to_keep;
+    input output AttributeCollector collector;
+    input Pointer<Integer> index;
+  protected
+    Expression rhs;
+    Pointer<Equation> eq;
+    Equation solved_eq;
+    Status status;
+  algorithm
+    // solve equations for vars to have attribute conversion rules
+    for var in var_lst loop
+      rhs := UnorderedMap.getSafe(BVariable.getVarName(var), replacements, sourceInfo());
+      eq := Equation.makeAssignment(BVariable.toExpression(var), rhs, index, NBEquation.TMP_STR, Iterator.EMPTY(), EquationAttributes.default(EquationKind.UNKNOWN, false));
+      (solved_eq, status, _) := Solve.solveBody(Pointer.access(eq), BVariable.getVarName(Pointer.access(var_to_keep)), UnorderedMap.new<Function>(AbsynUtil.pathHash, AbsynUtil.pathEqual));
+      if status <> NBSolve.Status.EXPLICIT then
+        Error.addMessage(Error.INTERNAL_ERROR,{getInstanceName() + " failed because equation must be solved explicitly: " + Equation.toString(Pointer.access(eq))});
+        fail();
+      end if;
+      collector := AttributeCollector.fixValues(collector, BVariable.getVarName(var), solved_eq);
+    end for;
+
+    if Flags.isSet(Flags.DEBUG_ALIAS) then
+      print(StringUtil.headline_4("Attribute collector (after replacements): ") + collector.toString(collector) + "\n");
+    end if;
+    diffTearingSelect(collector.tearingSelect_map, set);
+    stateSelectAlways(collector.stateSelect_map, set);
+    checkNominalThreshold(collector.nominal_map, set);
+    setNewAttributes(var_to_keep, collector, set);
+    if Flags.isSet(Flags.DEBUG_ALIAS) then
+      print(StringUtil.headline_3("Variable to keep (values of attributes after replacements):") + BVariable.pointerToString(Pointer.access(var_to_keep))+"\n");
+    end if;
+  end resolveAliasAttributes;
 
   function setNewAttributes
     "Sets new values for each attribute of kept variable, if possible. "
@@ -2340,7 +2847,7 @@ protected
     StateSelect stateSelect_val;
     TearingSelect tearingSelect_val;
   algorithm
-    if BVariable.isFunctionAlias(var_ptr) or BVariable.isClockAlias(var_ptr) then
+    if BVariable.isFunctionAlias(var_ptr) or BVariable.isClockAlias(var_ptr) or BVariable.isAuxiliaryAlias(var_ptr) then
       rating := -10000;
     else
       name := BVariable.getVarName(var_ptr);
@@ -2391,7 +2898,7 @@ protected
       UnorderedMap<ComponentRef,Expression> min_val_map             "set containing all minimum values";
       UnorderedMap<ComponentRef,Expression> max_val_map             "set containing all maximum values";
       UnorderedMap<ComponentRef,Expression> start_map               "set containing all start values";
-      UnorderedMap<ComponentRef,Binding> start_binding_map         "start bindings, for their confidence";
+      UnorderedMap<ComponentRef,Binding> start_binding_map          "start bindings, for their confidence";
       UnorderedMap<ComponentRef,Expression> fixed_map               "set containing all fixed values";
       UnorderedMap<ComponentRef,Expression> nominal_map             "set containing all nominal values";
       UnorderedMap<ComponentRef,StateSelect> stateSelect_map        "set containing all stateSelect values";
