@@ -2804,8 +2804,9 @@ end isContiguousArrayCref;
 public function contiguousSliceStart
   "The subscripts of the first element of a slice that is one block of its
    variable's storage, {} for any other slice. Such a slice has scalar
-   subscripts, then optionally one literal range with step 1, then whole
-   dimensions. Only the sliced dimensions need constant sizes."
+   subscripts, then optionally one range with step 1, then whole dimensions.
+   The range starts at a literal and ends at a literal or at an expression
+   that is at most the size of its dimension."
   input list<DAE.Subscript> subs;
   input list<DAE.Dimension> dims;
   output list<DAE.Subscript> start;
@@ -2814,10 +2815,11 @@ algorithm
 end contiguousSliceStart;
 
 public function contiguousSliceDims
-  "The dimensions of a slice accepted by contiguousSliceStart."
+  "The dimensions of a slice accepted by contiguousSliceStart, an ICONST if
+   the size is constant."
   input list<DAE.Subscript> subs;
   input list<DAE.Dimension> dims;
-  output list<Integer> sliceDims;
+  output list<DAE.Exp> sliceDims;
 algorithm
   (_, sliceDims) := contiguousSlice(subs, dims);
 end contiguousSliceDims;
@@ -2826,17 +2828,18 @@ protected function contiguousSlice
   input list<DAE.Subscript> subs;
   input list<DAE.Dimension> dims;
   output list<DAE.Subscript> start = {};
-  output list<Integer> sliceDims = {};
+  output list<DAE.Exp> sliceDims = {};
 protected
   Integer i, j, d;
-  Option<DAE.Exp> step;
-  DAE.Exp e;
+  Option<DAE.Exp> step, dim_exp;
+  DAE.Exp e, stop;
   DAE.Subscript sub;
   list<DAE.Subscript> rest = subs;
   Boolean inBlock = false, sliced = false, ok;
 algorithm
   for dim in dims loop
     d := match dim case DAE.DIM_INTEGER() then dim.integer; case DAE.DIM_UNKNOWN() then 0; else -1; end match;
+    dim_exp := match dim case DAE.DIM_EXP() then SOME(dim.exp); else NONE(); end match;
     if listEmpty(rest) then
       sub := DAE.WHOLEDIM();
     else
@@ -2857,13 +2860,28 @@ algorithm
           inBlock := true;
           sliced := true;
           start := DAE.INDEX(DAE.ICONST(i)) :: start;
-          sliceDims := (j - i + 1) :: sliceDims;
+          sliceDims := DAE.ICONST(j - i + 1) :: sliceDims;
+        then true;
+      case DAE.SLICE(exp = DAE.RANGE(start = e as DAE.ICONST(integer = i), step = step, stop = stop))
+        guard not inBlock and i >= 1 and not Expression.isConst(stop) and Util.applyOptionOrDefault(step, Expression.isConstOne, true)
+              and atMostDimSize(stop, dim)
+        algorithm
+          inBlock := true;
+          sliced := true;
+          start := DAE.INDEX(e) :: start;
+          sliceDims := Expression.makePureBuiltinCall("max", {if i == 1 then stop else Expression.expSub(stop, DAE.ICONST(i - 1)), DAE.ICONST(0)}, DAE.T_INTEGER_DEFAULT) :: sliceDims;
         then true;
       case DAE.WHOLEDIM() guard d >= 1
         algorithm
           inBlock := true;
           start := DAE.INDEX(DAE.ICONST(1)) :: start;
-          sliceDims := d :: sliceDims;
+          sliceDims := DAE.ICONST(d) :: sliceDims;
+        then true;
+      case DAE.WHOLEDIM() guard isSome(dim_exp)
+        algorithm
+          inBlock := true;
+          start := DAE.INDEX(DAE.ICONST(1)) :: start;
+          sliceDims := Util.getOption(dim_exp) :: sliceDims;
         then true;
       else false;
     end match;
@@ -2882,6 +2900,42 @@ algorithm
     sliceDims := listReverse(sliceDims);
   end if;
 end contiguousSlice;
+
+protected function atMostDimSize
+  "Whether the integer expression e is at most the size of dim: the terms of
+   the size cancel the other terms of e and the constants left sum to at most 0."
+  input DAE.Exp e;
+  input DAE.Dimension dim;
+  output Boolean b = false;
+protected
+  list<DAE.Exp> rest = Expression.terms(e), size_terms;
+  Option<DAE.Exp> found;
+  Integer c = 0;
+  Boolean isInt;
+algorithm
+  size_terms := match dim
+    case DAE.DIM_INTEGER() then {DAE.ICONST(dim.integer)};
+    case DAE.DIM_EXP() then Expression.terms(dim.exp);
+    else {};
+  end match;
+  if listEmpty(size_terms) then
+    return;
+  end if;
+  for t in size_terms loop
+    (rest, found) := List.deleteMemberOnTrue(t, rest, ExpressionBasics.expEqual);
+    if isNone(found) then
+      rest := Expression.negate(t) :: rest;
+    end if;
+  end for;
+  for t in rest loop
+    isInt := match t case DAE.ICONST() then true; else false; end match;
+    if not isInt then
+      return;
+    end if;
+    c := c + Expression.expInt(t);
+  end for;
+  b := c <= 0;
+end atMostDimSize;
 
 public function stackArrayLength
   "The number of elements of a function's array variable that can be stored on

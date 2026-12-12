@@ -3026,7 +3026,7 @@ template indexedAssign(DAE.Exp lhs, String exp, Context context,
       else if contiguousSlice(cr, expTypeShort(aty), context) then
         let type = expTypeShort(aty)
         let data = contiguousSliceData(cr, type, context, &preExp, &varDecls, &varFrees, &auxFunction)
-        'simple_array_copy_to(<%exp%>, <%data%>, <%contiguousSliceDims(crefSubs(cr), crefDims(cr)) |> d => d ;separator="*"%>, sizeof(modelica_<%type%>));'
+        'simple_array_copy_to(<%exp%>, <%data%>, <%contiguousSliceDims(crefSubs(cr), crefDims(cr)) |> d => contiguousSliceDim(d, context, &preExp, &varDecls, &varFrees, &auxFunction) ;separator="*"%>, sizeof(modelica_<%type%>));'
       else
         let ispec = daeExpCrefIndexSpec(crefSubs(cr), context, &preExp, &varDecls, &varFrees, &auxFunction)
         let type = expTypeShort(aty)
@@ -5150,7 +5150,8 @@ template daeExpCrefRhsSimContext(Exp ecr, Context context, Text &preExp,
     wrapperArray
     else if contiguousSlice(cr, type, context) then
       let data = contiguousSliceData(cr, type, context, &preExp, &varDecls, &varFrees, &auxFunction)
-      let &preExp += arrayView(type, wrapperArray, data, listLength(contiguousSliceDims(crefSubs(cr), crefDims(cr))), (contiguousSliceDims(crefSubs(cr), crefDims(cr)) |> d => '(_index_t)<%d%>' ;separator=", "), &varDecls)
+      let sliceDims = (contiguousSliceDims(crefSubs(cr), crefDims(cr)) |> d => '(_index_t)<%contiguousSliceDim(d, context, &preExp, &varDecls, &varFrees, &auxFunction)%>' ;separator=", ")
+      let &preExp += arrayView(type, wrapperArray, data, listLength(contiguousSliceDims(crefSubs(cr), crefDims(cr))), sliceDims, &varDecls)
       wrapperArray
     else
       let &sub = buffer ""
@@ -7495,6 +7496,13 @@ template contiguousSlice(ComponentRef cr, String type, Context context)
              boolAnd(boolNot(stringEq(type, "string")), isContiguousArrayCref(crefStripSubs(cr), context)))
   then "true"
 end contiguousSlice;
+
+template contiguousSliceDim(DAE.Exp d, Context context, Text &preExp, Text &varDecls, Text &varFrees, Text &auxFunction)
+::=
+  match d
+  case ICONST(__) then integer
+  else '(<%daeExp(d, context, &preExp, &varDecls, &varFrees, &auxFunction)%>)'
+end contiguousSliceDim;
 
 template contiguousSliceData(ComponentRef cr, String type, Context context, Text &preExp, Text &varDecls, Text &varFrees, Text &auxFunction)
 ::=
