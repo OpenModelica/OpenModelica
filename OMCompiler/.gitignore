@@ -104,7 +104,6 @@ Compiler/Script/OpenModelicaScriptingAPI.mo
 Compiler/Script/OpenModelicaScriptingAPIQt.cpp
 Compiler/Script/OpenModelicaScriptingAPIQt.h
 Compiler/Template/Codegen*.mo
-Compiler/Template/DAEDumpTpl.mo
 Compiler/Template/SCodeDumpTpl.mo
 Compiler/Template/*.err.mo
 Compiler/runtime/omc_communication.cc

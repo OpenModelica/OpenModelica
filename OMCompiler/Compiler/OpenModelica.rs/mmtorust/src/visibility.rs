@@ -85,6 +85,9 @@ const HANDWRITTEN_EXPORTS: &[&str] = &[
     // → call attributes of the builtin abs/div/mod operators.
     "DAE.callAttrBuiltinInteger",
     "DAE.callAttrBuiltinReal",
+    // openmodelica_frontend_base/src/DAEDump.handwritten.rs → the flags of the
+    // flat model.
+    "Config.showStartOrigin",
     // openmodelica_gendoc/src/{icons,main}.rs → the documentation generator
     // instantiates a library once and renders each class' icon from the model
     // instance, then drops the top scope.

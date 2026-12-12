@@ -182,7 +182,6 @@ openmodelica_frontend_dump/src/AvlTreePathFunction.rs
 openmodelica_frontend_dump/src/BackendInterface.rs
 openmodelica_frontend_dump/src/ClassInfUtil.rs
 openmodelica_frontend_dump/src/ComponentReferenceBasics.rs
-openmodelica_frontend_dump/src/DAEDumpTpl.rs
 openmodelica_frontend_dump/src/DAEDumpTypes.rs
 openmodelica_frontend_dump/src/Dump.rs
 openmodelica_frontend_dump/src/ElementSource.rs

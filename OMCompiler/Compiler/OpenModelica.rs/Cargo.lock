@@ -4758,6 +4758,7 @@ version = "0.1.0"
 dependencies = [
  "arcstr",
  "const-str",
+ "itoa",
  "loop_unwrap",
  "match_deref",
  "metamodelica",
@@ -4778,6 +4779,7 @@ version = "0.1.0"
 dependencies = [
  "arcstr",
  "const-str",
+ "itoa",
  "loop_unwrap",
  "match_deref",
  "metamodelica",

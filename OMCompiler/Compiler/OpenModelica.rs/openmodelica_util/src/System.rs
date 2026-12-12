@@ -1384,20 +1384,55 @@ pub fn escapedString(unescapedString: ArcStr, unescapeNewline: bool) -> ArcStr {
     // tabs are NOT escaped — escaping them (as an earlier port did) corrupts
     // round-tripped strings such as simulate()'s `method = 'dassl'`.
     let mut out = String::with_capacity(unescapedString.len());
-    for c in unescapedString.chars() {
-        match c {
-            '"' => out.push_str("\\\""),
-            '\\' => out.push_str("\\\\"),
-            '\x07' => out.push_str("\\a"),
-            '\x08' => out.push_str("\\b"),
-            '\x0c' => out.push_str("\\f"),
-            '\x0b' => out.push_str("\\v"),
-            '\r' if unescapeNewline => out.push_str("\\r"),
-            '\n' if unescapeNewline => out.push_str("\\n"),
-            c => out.push(c),
-        }
-    }
+    escape_into(&mut out, &unescapedString, unescapeNewline);
     ArcStr::from(out)
+}
+
+/// Appends `s` to `out` as `escapedString` does.
+pub fn escape_into(out: &mut String, s: &str, escape_newlines: bool) {
+    let bytes = s.as_bytes();
+    let mut start = 0;
+    let mut i = 0;
+    while i < bytes.len() {
+        if let Some(word) = bytes.get(i..i + 8)
+            && !may_need_escape(u64::from_le_bytes(word.try_into().unwrap()))
+        {
+            i += 8;
+            continue;
+        }
+        let esc = match bytes[i] {
+            b'"' => "\\\"",
+            b'\\' => "\\\\",
+            0x07 => "\\a",
+            0x08 => "\\b",
+            0x0c => "\\f",
+            0x0b => "\\v",
+            b'\r' if escape_newlines => "\\r",
+            b'\n' if escape_newlines => "\\n",
+            _ => {
+                i += 1;
+                continue;
+            }
+        };
+        out.push_str(&s[start..i]);
+        out.push_str(esc);
+        i += 1;
+        start = i;
+    }
+    out.push_str(&s[start..]);
+}
+
+/// Whether one of the 8 bytes of `w` is at most b'\r', a double quote or a
+/// backslash (the bit tricks that find a zero byte or a byte below a limit).
+fn may_need_escape(w: u64) -> bool {
+    const ONES: u64 = 0x0101_0101_0101_0101;
+    const HIGH: u64 = 0x8080_8080_8080_8080;
+    let quote = w ^ (ONES * b'"' as u64);
+    let backslash = w ^ (ONES * b'\\' as u64);
+    let below = w.wrapping_sub(ONES * (b'\r' as u64 + 1)) & !w;
+    let zero_quote = quote.wrapping_sub(ONES) & !quote;
+    let zero_backslash = backslash.wrapping_sub(ONES) & !backslash;
+    (below | zero_quote | zero_backslash) & HIGH != 0
 }
 
 pub fn unescapedString(escapedString: ArcStr) -> ArcStr {
@@ -2704,6 +2739,19 @@ mod tests {
         assert_eq!(u("plain"), "plain");
         assert_eq!(u("a\\nb\\\"c\\"), "a\nb\"c\\");
         assert_eq!(u("x\\qy"), "x\\qy");
+    }
+
+    #[test]
+    fn escaped_string() {
+        let e = |s: &str, nl: bool| escapedString(ArcStr::from(s), nl).to_string();
+        assert_eq!(e("plain text", false), "plain text");
+        assert_eq!(e("a\"b\\c\x07\x08\x0b\x0c", false), "a\\\"b\\\\c\\a\\b\\v\\f");
+        assert_eq!(e("a\r\nb\t'ä'", false), "a\r\nb\t'ä'");
+        assert_eq!(e("a\r\nb", true), "a\\r\\nb");
+        for k in 0..20 {
+            let s = std::format!("{}\"{}", "x".repeat(k), "y".repeat(20 - k));
+            assert_eq!(e(&s, false), s.replace('"', "\\\""));
+        }
     }
 
     #[test]
