@@ -1233,7 +1233,15 @@ pub fn tmpTickMaximum(index: i32) -> i32 {
 // ───────────────────────────────── user IDs ───────────────────────────────────
 
 pub fn userIsRoot() -> bool {
-    getuid() == 0
+    #[cfg(unix)]
+    {
+        // SAFETY: geteuid() always succeeds.
+        unsafe { libc::geteuid() == 0 }
+    }
+    #[cfg(not(unix))]
+    {
+        false
+    }
 }
 
 pub fn getuid() -> i32 {
