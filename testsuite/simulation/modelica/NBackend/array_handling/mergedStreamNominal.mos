@@ -1,0 +1,59 @@
+// name: mergedStreamNominal
+// keywords: NewBackend mergeComponents stream nominal
+// status: correct
+// cflags: --newBackend -d=mergeComponents
+// teardown_command: rm -f mergedStreamNominal_*
+//
+// The stream mixing of merged components uses the element of the merged
+// nominal attribute of the flow variable, not the whole array.
+
+loadString("
+type FlowRate = Real(nominal = 600);
+
+connector Port
+  Real p;
+  flow FlowRate q;
+  stream Real h;
+end Port;
+
+model Source
+  parameter Real p0 = 1;
+  parameter Real hs = 1;
+  Port port;
+equation
+  port.p = p0 - port.q;
+  port.h = hs;
+end Source;
+
+model Node
+  parameter Real hs = 1;
+  Source a(p0 = 3, hs = hs);
+  Source b(p0 = 1, hs = 2 * hs);
+  Source c(p0 = 2, hs = 3 * hs);
+  Real h = inStream(a.port.h);
+equation
+  connect(a.port, b.port);
+  connect(a.port, c.port);
+end Node;
+
+model mergedStreamNominal
+  Node n1(hs = 1);
+  Node n2(hs = 2);
+  Node n3(hs = 3);
+end mergedStreamNominal;
+"); getErrorString();
+simulate(mergedStreamNominal, stopTime = 0.1); getErrorString();
+abs(val($Node1[3].h, 0.1, "mergedStreamNominal_res.mat") - 6.0) < 1e-3;
+// Result:
+// true
+// ""
+// record SimulationResult
+//     resultFile = "mergedStreamNominal_res.mat",
+//     simulationOptions = "startTime = 0.0, stopTime = 0.1, numberOfIntervals = 500, tolerance = 1e-6, method = 'auto', fileNamePrefix = 'mergedStreamNominal', options = '', outputFormat = 'mat', variableFilter = '.*', cflags = '', simflags = ''",
+//     messages = "LOG_SUCCESS       | info    | The initialization finished successfully without homotopy method.
+// LOG_SUCCESS       | info    | The simulation finished successfully.
+// "
+// end SimulationResult;
+// ""
+// true
+// endResult
