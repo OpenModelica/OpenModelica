@@ -169,36 +169,36 @@ regexBool(msg, "Sparsity pattern for non-linear system 2 is not regular");
 //   (33)[ALGB] (1) Real plant.TIP
 //   (34)[ALGB] (1) Real plant.pin
 //   (35)[ALGB] (1) Real $FUN_1
-//   (36)[ALGB] (1) Real $RZ_38[1]
-//   (37)[ALGB] (1) Real $RZ_38[2]
-//   (38)[ALGB] (1) Real $RZ_38[3]
-//   (39)[ALGB] (1) Real $RZ_38[4]
-//   (40)[ALGB] (1) Real $RZ_38[5]
-//   (41)[ALGB] (1) Real $RZ_34[1]
-//   (42)[ALGB] (1) Real $RZ_34[2]
-//   (43)[ALGB] (1) Real $RZ_34[3]
-//   (44)[ALGB] (1) Real $RZ_34[4]
-//   (45)[ALGB] (1) Real $RZ_34[5]
-//   (46)[ALGB] (1) Real $RZ_30[1]
-//   (47)[ALGB] (1) Real $RZ_30[2]
-//   (48)[ALGB] (1) Real $RZ_30[3]
-//   (49)[ALGB] (1) Real $RZ_30[4]
-//   (50)[ALGB] (1) Real $RZ_30[5]
-//   (51)[ALGB] (1) Real $RZ_26[1]
-//   (52)[ALGB] (1) Real $RZ_26[2]
-//   (53)[ALGB] (1) Real $RZ_26[3]
-//   (54)[ALGB] (1) Real $RZ_26[4]
-//   (55)[ALGB] (1) Real $RZ_48[1]
-//   (56)[ALGB] (1) Real $RZ_48[2]
-//   (57)[ALGB] (1) Real $RZ_48[3]
-//   (58)[ALGB] (1) Real $RZ_48[4]
-//   (59)[ALGB] (1) Real $RZ_48[5]
-//   (60)[ALGB] (1) Real $RZ_46[1]
-//   (61)[ALGB] (1) Real $RZ_42[1]
-//   (62)[ALGB] (1) Real $RZ_42[2]
-//   (63)[ALGB] (1) Real $RZ_42[3]
-//   (64)[ALGB] (1) Real $RZ_42[4]
-//   (65)[ALGB] (1) Real $RZ_42[5]
+//   (36)[ALGB] (1) Real $RZ_42[1]
+//   (37)[ALGB] (1) Real $RZ_42[2]
+//   (38)[ALGB] (1) Real $RZ_42[3]
+//   (39)[ALGB] (1) Real $RZ_42[4]
+//   (40)[ALGB] (1) Real $RZ_42[5]
+//   (41)[ALGB] (1) Real $RZ_38[1]
+//   (42)[ALGB] (1) Real $RZ_38[2]
+//   (43)[ALGB] (1) Real $RZ_38[3]
+//   (44)[ALGB] (1) Real $RZ_38[4]
+//   (45)[ALGB] (1) Real $RZ_38[5]
+//   (46)[ALGB] (1) Real $RZ_34[1]
+//   (47)[ALGB] (1) Real $RZ_34[2]
+//   (48)[ALGB] (1) Real $RZ_34[3]
+//   (49)[ALGB] (1) Real $RZ_34[4]
+//   (50)[ALGB] (1) Real $RZ_34[5]
+//   (51)[ALGB] (1) Real $RZ_30[1]
+//   (52)[ALGB] (1) Real $RZ_30[2]
+//   (53)[ALGB] (1) Real $RZ_30[3]
+//   (54)[ALGB] (1) Real $RZ_30[4]
+//   (55)[ALGB] (1) Real $RZ_52[1]
+//   (56)[ALGB] (1) Real $RZ_52[2]
+//   (57)[ALGB] (1) Real $RZ_52[3]
+//   (58)[ALGB] (1) Real $RZ_52[4]
+//   (59)[ALGB] (1) Real $RZ_52[5]
+//   (60)[ALGB] (1) Real $RZ_50[1]
+//   (61)[ALGB] (1) Real $RZ_46[1]
+//   (62)[ALGB] (1) Real $RZ_46[2]
+//   (63)[ALGB] (1) Real $RZ_46[3]
+//   (64)[ALGB] (1) Real $RZ_46[4]
+//   (65)[ALGB] (1) Real $RZ_46[5]
 //
 // Real Parameters (12)
 // **********************
@@ -290,7 +290,7 @@ regexBool(msg, "Sparsity pattern for non-linear system 2 is not regular");
 //   (27) resizable call [index  6]
 //   (26) resizable call [index  5]
 //   (25) Nonlinear System (size = 11, homotopy = true, mixed = false, torn = true)
-//   --Iteration Vars:{plant.wfg, $RZ_26[1], $RZ_26[2], $RZ_26[3], $RZ_26[4], $RZ_30[1], $RZ_30[2], $RZ_30[3], $RZ_30[4], $RZ_30[5], ...}
+//   --Iteration Vars:{plant.wfg, $RZ_30[1], $RZ_30[2], $RZ_30[3], $RZ_30[4], $RZ_34[1], $RZ_34[2], $RZ_34[3], $RZ_34[4], $RZ_34[5], ...}
 //   --(3) resizable call [index  1]
 //   --(4) resizable call [index  2]
 //   --(5) plant.p[6] := plant.TIP
@@ -316,12 +316,12 @@ regexBool(msg, "Sparsity pattern for non-linear system 2 is not regular");
 //   (96) Alias of 32
 //   (95) Alias of 31
 //   (94) resizable call [index  15]
-//   (93) $RZ_46[1] := plant.p[6]
+//   (93) $RZ_50[1] := plant.p[6]
 //   (92) resizable call [index  14]
 //   (91) Nonlinear System (size = 28, homotopy = true, mixed = false, torn = true)
-//   --Iteration Vars:{plant.w, plant.Ts, plant.wfg, $RZ_42[1], $RZ_42[2], $RZ_42[3], $RZ_42[4], $RZ_42[5], plant.Q[1], plant.Q[2], ...}
+//   --Iteration Vars:{plant.w, plant.Ts, plant.wfg, $RZ_46[1], $RZ_46[2], $RZ_46[3], $RZ_46[4], $RZ_46[5], plant.Q[1], plant.Q[2], ...}
 //   --(61) resizable call [index  12]
-//   --(62) plant.p[6] := $RZ_46[1]
+//   --(62) plant.p[6] := $RZ_50[1]
 //   --(63) resizable call [index  13]
 //   --(64) 0 = plant.Tfg[6] - plant.Ts
 //   --(65) 0 = plant.Tsnom - plant.Ts
@@ -358,35 +358,35 @@ regexBool(msg, "Sparsity pattern for non-linear system 2 is not regular");
 //   (0) [SNGL]: {{$i1 | start:5, step:-1, stop:1, size: 5}}
 // 	plant.p[$i1] = (0.2*plant.kf)*plant.w^2.0 + plant.p[1 + $i1]
 //   (1) [SNGL]: {{$i0 | start:2, step:1, stop:5, size: 4}}
-// 	plant.Tfg[$i0] = $RZ_26[(-1) + $i0]
+// 	plant.Tfg[$i0] = $RZ_30[(-1) + $i0]
 //   (2) [SNGL]: {{$i1 | start:2, step:1, stop:6, size: 5}}
-// 	plant.T[$i1] = $RZ_30[(-1) + $i1]
+// 	plant.T[$i1] = $RZ_34[(-1) + $i1]
 //   (3) [SNGL]: {{$i1 | start:1, step:1, stop:5, size: 5}}
 // 	plant.Q[$i1] = plant.cp*plant.wfg*(plant.Tfg[6 - $i1] - plant.Tfg[7 - $i1])
 //   (4) [SNGL]: {{$i1 | start:1, step:1, stop:5, size: 5}}
 // 	plant.G[$i1] = (0.2*plant.NTU)*plant.w^0.8
 //   (5) [SNGL]: {{$i1 | start:2, step:1, stop:6, size: 5}}
-// 	$RZ_30[(-1) + $i1] = plant.T[$i1]
+// 	$RZ_34[(-1) + $i1] = plant.T[$i1]
 //   (6) [SNGL]: {{$i0 | start:2, step:1, stop:5, size: 4}}
-// 	$RZ_26[(-1) + $i0] = plant.Tfg[$i0]
+// 	$RZ_30[(-1) + $i0] = plant.Tfg[$i0]
 //   (7) [SNGL]: {{$i2 | start:2, step:1, stop:6, size: 5}}
-// 	plant.Tfg[$i2] = $RZ_34[(-1) + $i2]
+// 	plant.Tfg[$i2] = $RZ_38[(-1) + $i2]
 //   (8) [SNGL]: {{$i3 | start:2, step:1, stop:6, size: 5}}
-// 	plant.T[$i3] = $RZ_38[(-1) + $i3]
+// 	plant.T[$i3] = $RZ_42[(-1) + $i3]
 //   (9) [SNGL]: {{$i1 | start:1, step:1, stop:5, size: 5}}
 // 	plant.Q[$i1] = (0.5*(plant.Tfg[7 - $i1] + plant.Tfg[6 - $i1]) - 0.5*(plant.T[1 + $i1] + plant.T[$i1]))*plant.G[$i1]
 //   (10) [SNGL]: {{$i3 | start:2, step:1, stop:6, size: 5}}
-// 	$RZ_38[(-1) + $i3] = plant.T[$i3]
+// 	$RZ_42[(-1) + $i3] = plant.T[$i3]
 //   (11) [SNGL]: {{$i2 | start:2, step:1, stop:6, size: 5}}
-// 	$RZ_34[(-1) + $i2] = plant.Tfg[$i2]
+// 	$RZ_38[(-1) + $i2] = plant.Tfg[$i2]
 //   (12) [SNGL]: {{$i4 | start:2, step:1, stop:6, size: 5}}
-// 	plant.Tfg[$i4] = $RZ_42[(-1) + $i4]
+// 	plant.Tfg[$i4] = $RZ_46[(-1) + $i4]
 //   (13) [SNGL]: {{$i6 | start:2, step:1, stop:6, size: 5}}
-// 	plant.T[$i6] = $RZ_48[(-1) + $i6]
+// 	plant.T[$i6] = $RZ_52[(-1) + $i6]
 //   (14) [SNGL]: {{$i6 | start:2, step:1, stop:6, size: 5}}
-// 	$RZ_48[(-1) + $i6] = plant.T[$i6]
+// 	$RZ_52[(-1) + $i6] = plant.T[$i6]
 //   (15) [SNGL]: {{$i4 | start:2, step:1, stop:6, size: 5}}
-// 	$RZ_42[(-1) + $i4] = plant.Tfg[$i4]
+// 	$RZ_46[(-1) + $i4] = plant.Tfg[$i4]
 //
 // ==========================================================
 //   SimCode Jacobian INI_NLS_JAC_1(idx = 0, partition = 0)
@@ -395,15 +395,15 @@ regexBool(msg, "Sparsity pattern for non-linear system 2 is not regular");
 // SeedVars (size = 11)
 // **********************
 //   (0)[SEED] (1) Real $SEED_INI_NLS_JAC_1.plant.wfg
-//   (1)[SEED] (1) Real $SEED_INI_NLS_JAC_1.$RZ_26[1]
-//   (2)[SEED] (1) Real $SEED_INI_NLS_JAC_1.$RZ_26[2]
-//   (3)[SEED] (1) Real $SEED_INI_NLS_JAC_1.$RZ_26[3]
-//   (4)[SEED] (1) Real $SEED_INI_NLS_JAC_1.$RZ_26[4]
-//   (5)[SEED] (1) Real $SEED_INI_NLS_JAC_1.$RZ_30[1]
-//   (6)[SEED] (1) Real $SEED_INI_NLS_JAC_1.$RZ_30[2]
-//   (7)[SEED] (1) Real $SEED_INI_NLS_JAC_1.$RZ_30[3]
-//   (8)[SEED] (1) Real $SEED_INI_NLS_JAC_1.$RZ_30[4]
-//   (9)[SEED] (1) Real $SEED_INI_NLS_JAC_1.$RZ_30[5]
+//   (1)[SEED] (1) Real $SEED_INI_NLS_JAC_1.$RZ_30[1]
+//   (2)[SEED] (1) Real $SEED_INI_NLS_JAC_1.$RZ_30[2]
+//   (3)[SEED] (1) Real $SEED_INI_NLS_JAC_1.$RZ_30[3]
+//   (4)[SEED] (1) Real $SEED_INI_NLS_JAC_1.$RZ_30[4]
+//   (5)[SEED] (1) Real $SEED_INI_NLS_JAC_1.$RZ_34[1]
+//   (6)[SEED] (1) Real $SEED_INI_NLS_JAC_1.$RZ_34[2]
+//   (7)[SEED] (1) Real $SEED_INI_NLS_JAC_1.$RZ_34[3]
+//   (8)[SEED] (1) Real $SEED_INI_NLS_JAC_1.$RZ_34[4]
+//   (9)[SEED] (1) Real $SEED_INI_NLS_JAC_1.$RZ_34[5]
 //   (10)[SEED] (1) Real $SEED_INI_NLS_JAC_1.plant.TIP
 //
 // TmpVars (size = 31)
@@ -465,9 +465,9 @@ regexBool(msg, "Sparsity pattern for non-linear system 2 is not regular");
 //
 // Resizable Sparsity Pattern
 // ----------------------------
-// $RES_SIM_12 ... {$pDER_INI_NLS_JAC_1.$RES_SIM_12[:]} ... {($SEED_INI_NLS_JAC_1.$RZ_26[6 - $i1], {}, false), ($SEED_INI_NLS_JAC_1.$RZ_26[5 - $i1], {}, false), ($SEED_INI_NLS_JAC_1.plant.wfg, {}, false), ($SEED_INI_NLS_JAC_1.plant.TIP, {}, false), ($SEED_INI_NLS_JAC_1.$RZ_30[5], {}, false), ($SEED_INI_NLS_JAC_1.$RZ_30[(-1) + $i1], {}, false), ($SEED_INI_NLS_JAC_1.$RZ_30[$i1], {}, false)}
-// $RES_SIM_8 ... {$pDER_INI_NLS_JAC_1.$RES_SIM_8[:]} ... {($SEED_INI_NLS_JAC_1.$RZ_26[6 - $i1], {}, false), ($SEED_INI_NLS_JAC_1.$RZ_26[5 - $i1], {}, false), ($SEED_INI_NLS_JAC_1.plant.wfg, {}, false), ($SEED_INI_NLS_JAC_1.$RZ_30[(-1) + $i1], {}, false), ($SEED_INI_NLS_JAC_1.plant.TIP, {}, false), ($SEED_INI_NLS_JAC_1.$RZ_30[5], {}, false), ($SEED_INI_NLS_JAC_1.$RZ_30[$i1], {}, false)}
-// $RES_SIM_6 ... {$pDER_INI_NLS_JAC_1.$RES_SIM_6} ... {($SEED_INI_NLS_JAC_1.plant.TIP, {}, false), ($SEED_INI_NLS_JAC_1.$RZ_30[5], {}, false)}
+// $RES_SIM_12 ... {$pDER_INI_NLS_JAC_1.$RES_SIM_12[:]} ... {($SEED_INI_NLS_JAC_1.$RZ_30[6 - $i1], {}, false), ($SEED_INI_NLS_JAC_1.$RZ_30[5 - $i1], {}, false), ($SEED_INI_NLS_JAC_1.plant.wfg, {}, false), ($SEED_INI_NLS_JAC_1.plant.TIP, {}, false), ($SEED_INI_NLS_JAC_1.$RZ_34[5], {}, false), ($SEED_INI_NLS_JAC_1.$RZ_34[(-1) + $i1], {}, false), ($SEED_INI_NLS_JAC_1.$RZ_34[$i1], {}, false)}
+// $RES_SIM_8 ... {$pDER_INI_NLS_JAC_1.$RES_SIM_8[:]} ... {($SEED_INI_NLS_JAC_1.$RZ_30[6 - $i1], {}, false), ($SEED_INI_NLS_JAC_1.$RZ_30[5 - $i1], {}, false), ($SEED_INI_NLS_JAC_1.plant.wfg, {}, false), ($SEED_INI_NLS_JAC_1.$RZ_34[(-1) + $i1], {}, false), ($SEED_INI_NLS_JAC_1.plant.TIP, {}, false), ($SEED_INI_NLS_JAC_1.$RZ_34[5], {}, false), ($SEED_INI_NLS_JAC_1.$RZ_34[$i1], {}, false)}
+// $RES_SIM_6 ... {$pDER_INI_NLS_JAC_1.$RES_SIM_6} ... {($SEED_INI_NLS_JAC_1.plant.TIP, {}, false), ($SEED_INI_NLS_JAC_1.$RZ_34[5], {}, false)}
 // Generic Calls
 // ---------------
 //   (0) [SNGL]: {{$i1 | start:1, step:1, stop:5, size: 5}}
@@ -475,25 +475,25 @@ regexBool(msg, "Sparsity pattern for non-linear system 2 is not regular");
 //   (1) [SNGL]: {{$i1 | start:1, step:1, stop:5, size: 5}}
 // 	$pDER_INI_NLS_JAC_1.plant.Q[$i1] = plant.cp*$SEED_INI_NLS_JAC_1.plant.wfg*(plant.Tfg[6 - $i1] - plant.Tfg[7 - $i1]) + plant.cp*plant.wfg*($pDER_INI_NLS_JAC_1.plant.Tfg[6 - $i1] - $pDER_INI_NLS_JAC_1.plant.Tfg[7 - $i1])
 //   (2) [SNGL]: {{$i1 | start:2, step:1, stop:6, size: 5}}
-// 	$pDER_INI_NLS_JAC_1.plant.T[$i1] = $SEED_INI_NLS_JAC_1.$RZ_30[(-1) + $i1]
+// 	$pDER_INI_NLS_JAC_1.plant.T[$i1] = $SEED_INI_NLS_JAC_1.$RZ_34[(-1) + $i1]
 //   (3) [SNGL]: {{$i0 | start:2, step:1, stop:5, size: 4}}
-// 	$pDER_INI_NLS_JAC_1.plant.Tfg[$i0] = $SEED_INI_NLS_JAC_1.$RZ_26[(-1) + $i0]
+// 	$pDER_INI_NLS_JAC_1.plant.Tfg[$i0] = $SEED_INI_NLS_JAC_1.$RZ_30[(-1) + $i0]
 // ===========================================================
 //   SimCode Jacobian INI_0_LS_JAC_1(idx = 1, partition = 1)
 // ===========================================================
 //
 // SeedVars (size = 10)
 // **********************
-//   (0)[SEED] (1) Real $SEED_INI_0_LS_JAC_1.$RZ_34[1]
-//   (1)[SEED] (1) Real $SEED_INI_0_LS_JAC_1.$RZ_34[2]
-//   (2)[SEED] (1) Real $SEED_INI_0_LS_JAC_1.$RZ_34[3]
-//   (3)[SEED] (1) Real $SEED_INI_0_LS_JAC_1.$RZ_34[4]
-//   (4)[SEED] (1) Real $SEED_INI_0_LS_JAC_1.$RZ_34[5]
-//   (5)[SEED] (1) Real $SEED_INI_0_LS_JAC_1.$RZ_38[1]
-//   (6)[SEED] (1) Real $SEED_INI_0_LS_JAC_1.$RZ_38[2]
-//   (7)[SEED] (1) Real $SEED_INI_0_LS_JAC_1.$RZ_38[3]
-//   (8)[SEED] (1) Real $SEED_INI_0_LS_JAC_1.$RZ_38[4]
-//   (9)[SEED] (1) Real $SEED_INI_0_LS_JAC_1.$RZ_38[5]
+//   (0)[SEED] (1) Real $SEED_INI_0_LS_JAC_1.$RZ_38[1]
+//   (1)[SEED] (1) Real $SEED_INI_0_LS_JAC_1.$RZ_38[2]
+//   (2)[SEED] (1) Real $SEED_INI_0_LS_JAC_1.$RZ_38[3]
+//   (3)[SEED] (1) Real $SEED_INI_0_LS_JAC_1.$RZ_38[4]
+//   (4)[SEED] (1) Real $SEED_INI_0_LS_JAC_1.$RZ_38[5]
+//   (5)[SEED] (1) Real $SEED_INI_0_LS_JAC_1.$RZ_42[1]
+//   (6)[SEED] (1) Real $SEED_INI_0_LS_JAC_1.$RZ_42[2]
+//   (7)[SEED] (1) Real $SEED_INI_0_LS_JAC_1.$RZ_42[3]
+//   (8)[SEED] (1) Real $SEED_INI_0_LS_JAC_1.$RZ_42[4]
+//   (9)[SEED] (1) Real $SEED_INI_0_LS_JAC_1.$RZ_42[5]
 //
 // TmpVars (size = 17)
 // *********************
@@ -534,17 +534,17 @@ regexBool(msg, "Sparsity pattern for non-linear system 2 is not regular");
 //
 // Resizable Sparsity Pattern
 // ----------------------------
-// $RES_SIM_10 ... {$pDER_INI_0_LS_JAC_1.$RES_SIM_10[:]} ... {($SEED_INI_0_LS_JAC_1.$RZ_38[(-1) + $i1], {}, false), ($SEED_INI_0_LS_JAC_1.$RZ_34[5 - $i1], {}, false), ($SEED_INI_0_LS_JAC_1.$RZ_38[$i1], {}, false), ($SEED_INI_0_LS_JAC_1.$RZ_34[6 - $i1], {}, false)}
-// $RES_SIM_8 ... {$pDER_INI_0_LS_JAC_1.$RES_SIM_8[:]} ... {($SEED_INI_0_LS_JAC_1.$RZ_38[(-1) + $i1], {}, false), ($SEED_INI_0_LS_JAC_1.$RZ_34[5 - $i1], {}, false), ($SEED_INI_0_LS_JAC_1.$RZ_38[$i1], {}, false), ($SEED_INI_0_LS_JAC_1.$RZ_34[6 - $i1], {}, false)}
-// $RES_SIM_8 ... {$pDER_INI_0_LS_JAC_1.$RES_SIM_8[$i1]} ... {($SEED_INI_0_LS_JAC_1.$RZ_38[(-1) + $i1], {}, false)}
+// $RES_SIM_10 ... {$pDER_INI_0_LS_JAC_1.$RES_SIM_10[:]} ... {($SEED_INI_0_LS_JAC_1.$RZ_38[6 - $i1], {}, false), ($SEED_INI_0_LS_JAC_1.$RZ_38[5 - $i1], {}, false), ($SEED_INI_0_LS_JAC_1.$RZ_42[(-1) + $i1], {}, false), ($SEED_INI_0_LS_JAC_1.$RZ_42[$i1], {}, false)}
+// $RES_SIM_8 ... {$pDER_INI_0_LS_JAC_1.$RES_SIM_8[:]} ... {($SEED_INI_0_LS_JAC_1.$RZ_38[6 - $i1], {}, false), ($SEED_INI_0_LS_JAC_1.$RZ_38[5 - $i1], {}, false), ($SEED_INI_0_LS_JAC_1.$RZ_42[(-1) + $i1], {}, false), ($SEED_INI_0_LS_JAC_1.$RZ_42[$i1], {}, false)}
+// $RES_SIM_8 ... {$pDER_INI_0_LS_JAC_1.$RES_SIM_8[$i1]} ... {($SEED_INI_0_LS_JAC_1.$RZ_42[(-1) + $i1], {}, false)}
 // Generic Calls
 // ---------------
 //   (0) [SNGL]: {{$i1 | start:1, step:1, stop:5, size: 5}}
 // 	$pDER_INI_0_LS_JAC_1.plant.Q[$i1] = (0.5*($pDER_INI_0_LS_JAC_1.plant.Tfg[7 - $i1] + $pDER_INI_0_LS_JAC_1.plant.Tfg[6 - $i1]) - 0.5*($pDER_INI_0_LS_JAC_1.plant.T[1 + $i1] + $pDER_INI_0_LS_JAC_1.plant.T[$i1]))*plant.G[$i1]
 //   (1) [SNGL]: {{$i3 | start:2, step:1, stop:6, size: 5}}
-// 	$pDER_INI_0_LS_JAC_1.plant.T[$i3] = $SEED_INI_0_LS_JAC_1.$RZ_38[(-1) + $i3]
+// 	$pDER_INI_0_LS_JAC_1.plant.T[$i3] = $SEED_INI_0_LS_JAC_1.$RZ_42[(-1) + $i3]
 //   (2) [SNGL]: {{$i2 | start:2, step:1, stop:6, size: 5}}
-// 	$pDER_INI_0_LS_JAC_1.plant.Tfg[$i2] = $SEED_INI_0_LS_JAC_1.$RZ_34[(-1) + $i2]
+// 	$pDER_INI_0_LS_JAC_1.plant.Tfg[$i2] = $SEED_INI_0_LS_JAC_1.$RZ_38[(-1) + $i2]
 // ==========================================================
 //   SimCode Jacobian ALG_NLS_JAC_1(idx = 2, partition = 2)
 // ==========================================================
@@ -554,11 +554,11 @@ regexBool(msg, "Sparsity pattern for non-linear system 2 is not regular");
 //   (0)[SEED] (1) Real $SEED_ALG_NLS_JAC_1.plant.w
 //   (1)[SEED] (1) Real $SEED_ALG_NLS_JAC_1.plant.Ts
 //   (2)[SEED] (1) Real $SEED_ALG_NLS_JAC_1.plant.wfg
-//   (3)[SEED] (1) Real $SEED_ALG_NLS_JAC_1.$RZ_42[1]
-//   (4)[SEED] (1) Real $SEED_ALG_NLS_JAC_1.$RZ_42[2]
-//   (5)[SEED] (1) Real $SEED_ALG_NLS_JAC_1.$RZ_42[3]
-//   (6)[SEED] (1) Real $SEED_ALG_NLS_JAC_1.$RZ_42[4]
-//   (7)[SEED] (1) Real $SEED_ALG_NLS_JAC_1.$RZ_42[5]
+//   (3)[SEED] (1) Real $SEED_ALG_NLS_JAC_1.$RZ_46[1]
+//   (4)[SEED] (1) Real $SEED_ALG_NLS_JAC_1.$RZ_46[2]
+//   (5)[SEED] (1) Real $SEED_ALG_NLS_JAC_1.$RZ_46[3]
+//   (6)[SEED] (1) Real $SEED_ALG_NLS_JAC_1.$RZ_46[4]
+//   (7)[SEED] (1) Real $SEED_ALG_NLS_JAC_1.$RZ_46[5]
 //   (8)[SEED] (1) Real $SEED_ALG_NLS_JAC_1.plant.Q[1]
 //   (9)[SEED] (1) Real $SEED_ALG_NLS_JAC_1.plant.Q[2]
 //   (10)[SEED] (1) Real $SEED_ALG_NLS_JAC_1.plant.Q[3]
@@ -566,14 +566,14 @@ regexBool(msg, "Sparsity pattern for non-linear system 2 is not regular");
 //   (12)[SEED] (1) Real $SEED_ALG_NLS_JAC_1.plant.Q[5]
 //   (13)[SEED] (1) Real $SEED_ALG_NLS_JAC_1.plant.TIT
 //   (14)[SEED] (1) Real $SEED_ALG_NLS_JAC_1.$FUN_1
-//   (15)[SEED] (1) Real $SEED_ALG_NLS_JAC_1.$RZ_46[1]
+//   (15)[SEED] (1) Real $SEED_ALG_NLS_JAC_1.$RZ_50[1]
 //   (16)[SEED] (1) Real $SEED_ALG_NLS_JAC_1.plant.TIP
 //   (17)[SEED] (1) Real $SEED_ALG_NLS_JAC_1.plant.P
-//   (18)[SEED] (1) Real $SEED_ALG_NLS_JAC_1.$RZ_48[1]
-//   (19)[SEED] (1) Real $SEED_ALG_NLS_JAC_1.$RZ_48[2]
-//   (20)[SEED] (1) Real $SEED_ALG_NLS_JAC_1.$RZ_48[3]
-//   (21)[SEED] (1) Real $SEED_ALG_NLS_JAC_1.$RZ_48[4]
-//   (22)[SEED] (1) Real $SEED_ALG_NLS_JAC_1.$RZ_48[5]
+//   (18)[SEED] (1) Real $SEED_ALG_NLS_JAC_1.$RZ_52[1]
+//   (19)[SEED] (1) Real $SEED_ALG_NLS_JAC_1.$RZ_52[2]
+//   (20)[SEED] (1) Real $SEED_ALG_NLS_JAC_1.$RZ_52[3]
+//   (21)[SEED] (1) Real $SEED_ALG_NLS_JAC_1.$RZ_52[4]
+//   (22)[SEED] (1) Real $SEED_ALG_NLS_JAC_1.$RZ_52[5]
 //   (23)[SEED] (1) Real $SEED_ALG_NLS_JAC_1.plant.G[1]
 //   (24)[SEED] (1) Real $SEED_ALG_NLS_JAC_1.plant.G[2]
 //   (25)[SEED] (1) Real $SEED_ALG_NLS_JAC_1.plant.G[3]
@@ -607,7 +607,7 @@ regexBool(msg, "Sparsity pattern for non-linear system 2 is not regular");
 // Column Equations (size = 15)
 // ------------------------------
 //   (90) resizable call [index  1]
-//   (89) $pDER_ALG_NLS_JAC_1.plant.p[6] := $SEED_ALG_NLS_JAC_1.$RZ_46[1]
+//   (89) $pDER_ALG_NLS_JAC_1.plant.p[6] := $SEED_ALG_NLS_JAC_1.$RZ_50[1]
 //   (88) resizable call [index  0]
 //   (87) $pDER_ALG_NLS_JAC_1.$RES_BND_21 := $pDER_ALG_NLS_JAC_1.plant.Tfg[6] - $SEED_ALG_NLS_JAC_1.plant.Ts
 //   (86) $pDER_ALG_NLS_JAC_1.$RES_SIM_2 := -$SEED_ALG_NLS_JAC_1.plant.Ts
@@ -636,26 +636,26 @@ regexBool(msg, "Sparsity pattern for non-linear system 2 is not regular");
 //
 // Resizable Sparsity Pattern
 // ----------------------------
-// $RES_BND_21 ... {$pDER_ALG_NLS_JAC_1.$RES_BND_21} ... {($SEED_ALG_NLS_JAC_1.plant.Ts, {}, false), ($SEED_ALG_NLS_JAC_1.$RZ_42[5], {}, false)}
+// $RES_BND_21 ... {$pDER_ALG_NLS_JAC_1.$RES_BND_21} ... {($SEED_ALG_NLS_JAC_1.plant.Ts, {}, false), ($SEED_ALG_NLS_JAC_1.$RZ_46[5], {}, false)}
 // $RES_SIM_2 ... {$pDER_ALG_NLS_JAC_1.$RES_SIM_2} ... {($SEED_ALG_NLS_JAC_1.plant.Ts, {}, false)}
-// $RES_SIM_12 ... {$pDER_ALG_NLS_JAC_1.$RES_SIM_12[:]} ... {($SEED_ALG_NLS_JAC_1.plant.Q[$i1], {}, false), ($SEED_ALG_NLS_JAC_1.plant.G[$i1], {}, false), ($SEED_ALG_NLS_JAC_1.$RZ_42[5 - $i1], {}, false), ($SEED_ALG_NLS_JAC_1.$RZ_42[6 - $i1], {}, false), ($SEED_ALG_NLS_JAC_1.$RZ_48[$i1], {}, false)}
-// $RES_SIM_12 ... {$pDER_ALG_NLS_JAC_1.$RES_SIM_12[$i1]} ... {($SEED_ALG_NLS_JAC_1.$RZ_48[(-1) + $i1], {}, false)}
-// $RES_SIM_10 ... {$pDER_ALG_NLS_JAC_1.$RES_SIM_10[:]} ... {($SEED_ALG_NLS_JAC_1.plant.Q[$i1], {}, false), ($SEED_ALG_NLS_JAC_1.$RZ_42[6 - $i1], {}, false), ($SEED_ALG_NLS_JAC_1.$RZ_42[5 - $i1], {}, false), ($SEED_ALG_NLS_JAC_1.plant.wfg, {}, false)}
-// $RES_BND_20 ... {$pDER_ALG_NLS_JAC_1.$RES_BND_20} ... {($SEED_ALG_NLS_JAC_1.plant.TIT, {}, false), ($SEED_ALG_NLS_JAC_1.$RZ_48[5], {}, false)}
+// $RES_SIM_12 ... {$pDER_ALG_NLS_JAC_1.$RES_SIM_12[:]} ... {($SEED_ALG_NLS_JAC_1.plant.Q[$i1], {}, false), ($SEED_ALG_NLS_JAC_1.plant.G[$i1], {}, false), ($SEED_ALG_NLS_JAC_1.$RZ_46[5 - $i1], {}, false), ($SEED_ALG_NLS_JAC_1.$RZ_46[6 - $i1], {}, false), ($SEED_ALG_NLS_JAC_1.$RZ_52[$i1], {}, false)}
+// $RES_SIM_12 ... {$pDER_ALG_NLS_JAC_1.$RES_SIM_12[$i1]} ... {($SEED_ALG_NLS_JAC_1.$RZ_52[(-1) + $i1], {}, false)}
+// $RES_SIM_10 ... {$pDER_ALG_NLS_JAC_1.$RES_SIM_10[:]} ... {($SEED_ALG_NLS_JAC_1.plant.Q[$i1], {}, false), ($SEED_ALG_NLS_JAC_1.$RZ_46[6 - $i1], {}, false), ($SEED_ALG_NLS_JAC_1.$RZ_46[5 - $i1], {}, false), ($SEED_ALG_NLS_JAC_1.plant.wfg, {}, false)}
+// $RES_BND_20 ... {$pDER_ALG_NLS_JAC_1.$RES_BND_20} ... {($SEED_ALG_NLS_JAC_1.plant.TIT, {}, false), ($SEED_ALG_NLS_JAC_1.$RZ_52[5], {}, false)}
 // $RES_AUX_24 ... {$pDER_ALG_NLS_JAC_1.$RES_AUX_24} ... {($SEED_ALG_NLS_JAC_1.$FUN_1, {}, false), ($SEED_ALG_NLS_JAC_1.plant.TIT, {}, true)}
-// $RES_SIM_7 ... {$pDER_ALG_NLS_JAC_1.$RES_SIM_7} ... {($SEED_ALG_NLS_JAC_1.plant.w, {}, false), ($SEED_ALG_NLS_JAC_1.$FUN_1, {}, false), ($SEED_ALG_NLS_JAC_1.$RZ_46[1], {}, false)}
-// $RES_BND_22 ... {$pDER_ALG_NLS_JAC_1.$RES_BND_22} ... {($SEED_ALG_NLS_JAC_1.plant.TIP, {}, false), ($SEED_ALG_NLS_JAC_1.$RZ_46[1], {}, false)}
+// $RES_SIM_7 ... {$pDER_ALG_NLS_JAC_1.$RES_SIM_7} ... {($SEED_ALG_NLS_JAC_1.plant.w, {}, false), ($SEED_ALG_NLS_JAC_1.$FUN_1, {}, false), ($SEED_ALG_NLS_JAC_1.$RZ_50[1], {}, false)}
+// $RES_BND_22 ... {$pDER_ALG_NLS_JAC_1.$RES_BND_22} ... {($SEED_ALG_NLS_JAC_1.plant.TIP, {}, false), ($SEED_ALG_NLS_JAC_1.$RZ_50[1], {}, false)}
 // $RES_SIM_6 ... {$pDER_ALG_NLS_JAC_1.$RES_SIM_6} ... {($SEED_ALG_NLS_JAC_1.plant.P, {}, false), ($SEED_ALG_NLS_JAC_1.plant.TIP, {}, false), ($SEED_ALG_NLS_JAC_1.plant.w, {}, false), ($SEED_ALG_NLS_JAC_1.plant.TIT, {}, false)}
 // $RES_SIM_5 ... {$pDER_ALG_NLS_JAC_1.$RES_SIM_5} ... {($SEED_ALG_NLS_JAC_1.plant.P, {}, false)}
-// $RES_SIM_8 ... {$pDER_ALG_NLS_JAC_1.$RES_SIM_8[:]} ... {($SEED_ALG_NLS_JAC_1.plant.Q[$i1], {}, false), ($SEED_ALG_NLS_JAC_1.plant.w, {}, false), ($SEED_ALG_NLS_JAC_1.$RZ_48[$i1], {}, false)}
-// $RES_SIM_8 ... {$pDER_ALG_NLS_JAC_1.$RES_SIM_8[$i1]} ... {($SEED_ALG_NLS_JAC_1.$RZ_48[(-1) + $i1], {}, false)}
+// $RES_SIM_8 ... {$pDER_ALG_NLS_JAC_1.$RES_SIM_8[:]} ... {($SEED_ALG_NLS_JAC_1.plant.Q[$i1], {}, false), ($SEED_ALG_NLS_JAC_1.plant.w, {}, false), ($SEED_ALG_NLS_JAC_1.$RZ_52[$i1], {}, false)}
+// $RES_SIM_8 ... {$pDER_ALG_NLS_JAC_1.$RES_SIM_8[$i1]} ... {($SEED_ALG_NLS_JAC_1.$RZ_52[(-1) + $i1], {}, false)}
 // $RES_SIM_14 ... {$pDER_ALG_NLS_JAC_1.$RES_SIM_14[:]} ... {($SEED_ALG_NLS_JAC_1.plant.G[$i1], {}, false), ($SEED_ALG_NLS_JAC_1.plant.w, {}, false)}
 // Generic Calls
 // ---------------
 //   (0) [SNGL]: {{$i6 | start:2, step:1, stop:6, size: 5}}
-// 	$pDER_ALG_NLS_JAC_1.plant.T[$i6] = $SEED_ALG_NLS_JAC_1.$RZ_48[(-1) + $i6]
+// 	$pDER_ALG_NLS_JAC_1.plant.T[$i6] = $SEED_ALG_NLS_JAC_1.$RZ_52[(-1) + $i6]
 //   (1) [SNGL]: {{$i4 | start:2, step:1, stop:6, size: 5}}
-// 	$pDER_ALG_NLS_JAC_1.plant.Tfg[$i4] = $SEED_ALG_NLS_JAC_1.$RZ_42[(-1) + $i4]
+// 	$pDER_ALG_NLS_JAC_1.plant.Tfg[$i4] = $SEED_ALG_NLS_JAC_1.$RZ_46[(-1) + $i4]
 // ======================================================
 //   [EMPTY] SimCode Jacobian A(idx = 3, partition = 0)
 // ======================================================
@@ -710,14 +710,14 @@ regexBool(msg, "Sparsity pattern for non-linear system 2 is not regular");
 // 95: alias of 31
 // 94:  (SES_RESIZABLE_ASSIGN)  call index: 15
 //
-// 93: $RZ_46[1]=plant.p[6] [Real]
+// 93: $RZ_50[1]=plant.p[6] [Real]
 // 92:  (SES_RESIZABLE_ASSIGN)  call index: 14
 //
 // 91:  (NONLINEAR) index:1 jacobian: true
-// crefs: plant.w , plant.Ts , plant.wfg , $RZ_42[1] , $RZ_42[2] , $RZ_42[3] , $RZ_42[4] , $RZ_42[5] , plant.Q[1] , plant.Q[2] , plant.Q[3] , plant.Q[4] , plant.Q[5] , plant.TIT , $FUN_1 , $RZ_46[1] , plant.TIP , plant.P , $RZ_48[1] , $RZ_48[2] , $RZ_48[3] , $RZ_48[4] , $RZ_48[5] , plant.G[1] , plant.G[2] , plant.G[3] , plant.G[4] , plant.G[5]
+// crefs: plant.w , plant.Ts , plant.wfg , $RZ_46[1] , $RZ_46[2] , $RZ_46[3] , $RZ_46[4] , $RZ_46[5] , plant.Q[1] , plant.Q[2] , plant.Q[3] , plant.Q[4] , plant.Q[5] , plant.TIT , $FUN_1 , $RZ_50[1] , plant.TIP , plant.P , $RZ_52[1] , $RZ_52[2] , $RZ_52[3] , $RZ_52[4] , $RZ_52[5] , plant.G[1] , plant.G[2] , plant.G[3] , plant.G[4] , plant.G[5]
 // 	61:  (SES_RESIZABLE_ASSIGN)  call index: 12
 //
-// 	62: plant.p[6]=$RZ_46[1] [Real]
+// 	62: plant.p[6]=$RZ_50[1] [Real]
 // 	63:  (SES_RESIZABLE_ASSIGN)  call index: 13
 //
 // 	64: plant.Tfg[6] - plant.Ts (RESIDUAL)
@@ -735,7 +735,7 @@ regexBool(msg, "Sparsity pattern for non-linear system 2 is not regular");
 // 	Jacobian idx: 2
 // 	90:  (SES_RESIZABLE_ASSIGN)  call index: 1
 //
-// 	89: $pDER_ALG_NLS_JAC_1.plant.p[6]=$SEED_ALG_NLS_JAC_1.$RZ_46[1] [Real]
+// 	89: $pDER_ALG_NLS_JAC_1.plant.p[6]=$SEED_ALG_NLS_JAC_1.$RZ_50[1] [Real]
 // 	88:  (SES_RESIZABLE_ASSIGN)  call index: 0
 //
 // 	87: $pDER_ALG_NLS_JAC_1.$RES_BND_21=$pDER_ALG_NLS_JAC_1.plant.Tfg[6] - $SEED_ALG_NLS_JAC_1.plant.Ts [Real]
@@ -802,14 +802,14 @@ regexBool(msg, "Sparsity pattern for non-linear system 2 is not regular");
 // 95: alias of 31
 // 94:  (SES_RESIZABLE_ASSIGN)  call index: 15
 //
-// 93: $RZ_46[1]=plant.p[6] [Real]
+// 93: $RZ_50[1]=plant.p[6] [Real]
 // 92:  (SES_RESIZABLE_ASSIGN)  call index: 14
 //
 // 91:  (NONLINEAR) index:1 jacobian: true
-// crefs: plant.w , plant.Ts , plant.wfg , $RZ_42[1] , $RZ_42[2] , $RZ_42[3] , $RZ_42[4] , $RZ_42[5] , plant.Q[1] , plant.Q[2] , plant.Q[3] , plant.Q[4] , plant.Q[5] , plant.TIT , $FUN_1 , $RZ_46[1] , plant.TIP , plant.P , $RZ_48[1] , $RZ_48[2] , $RZ_48[3] , $RZ_48[4] , $RZ_48[5] , plant.G[1] , plant.G[2] , plant.G[3] , plant.G[4] , plant.G[5]
+// crefs: plant.w , plant.Ts , plant.wfg , $RZ_46[1] , $RZ_46[2] , $RZ_46[3] , $RZ_46[4] , $RZ_46[5] , plant.Q[1] , plant.Q[2] , plant.Q[3] , plant.Q[4] , plant.Q[5] , plant.TIT , $FUN_1 , $RZ_50[1] , plant.TIP , plant.P , $RZ_52[1] , $RZ_52[2] , $RZ_52[3] , $RZ_52[4] , $RZ_52[5] , plant.G[1] , plant.G[2] , plant.G[3] , plant.G[4] , plant.G[5]
 // 	61:  (SES_RESIZABLE_ASSIGN)  call index: 12
 //
-// 	62: plant.p[6]=$RZ_46[1] [Real]
+// 	62: plant.p[6]=$RZ_50[1] [Real]
 // 	63:  (SES_RESIZABLE_ASSIGN)  call index: 13
 //
 // 	64: plant.Tfg[6] - plant.Ts (RESIDUAL)
@@ -827,7 +827,7 @@ regexBool(msg, "Sparsity pattern for non-linear system 2 is not regular");
 // 	Jacobian idx: 2
 // 	90:  (SES_RESIZABLE_ASSIGN)  call index: 1
 //
-// 	89: $pDER_ALG_NLS_JAC_1.plant.p[6]=$SEED_ALG_NLS_JAC_1.$RZ_46[1] [Real]
+// 	89: $pDER_ALG_NLS_JAC_1.plant.p[6]=$SEED_ALG_NLS_JAC_1.$RZ_50[1] [Real]
 // 	88:  (SES_RESIZABLE_ASSIGN)  call index: 0
 //
 // 	87: $pDER_ALG_NLS_JAC_1.$RES_BND_21=$pDER_ALG_NLS_JAC_1.plant.Tfg[6] - $SEED_ALG_NLS_JAC_1.plant.Ts [Real]
@@ -899,7 +899,7 @@ regexBool(msg, "Sparsity pattern for non-linear system 2 is not regular");
 // 26:  (SES_RESIZABLE_ASSIGN)  call index: 5
 //
 // 25:  (NONLINEAR) index:0 jacobian: true
-// crefs: plant.wfg , $RZ_26[1] , $RZ_26[2] , $RZ_26[3] , $RZ_26[4] , $RZ_30[1] , $RZ_30[2] , $RZ_30[3] , $RZ_30[4] , $RZ_30[5] , plant.TIP
+// crefs: plant.wfg , $RZ_30[1] , $RZ_30[2] , $RZ_30[3] , $RZ_30[4] , $RZ_34[1] , $RZ_34[2] , $RZ_34[3] , $RZ_34[4] , $RZ_34[5] , plant.TIP
 // 	3:  (SES_RESIZABLE_ASSIGN)  call index: 1
 //
 // 	4:  (SES_RESIZABLE_ASSIGN)  call index: 2
@@ -993,16 +993,16 @@ regexBool(msg, "Sparsity pattern for non-linear system 2 is not regular");
 //
 // 51:  (LINEAR) index:0 jacobian: true
 // 	variables:
-// index:41: $RZ_34[1] (no alias)  initial: 	arrCref:$RZ_34 index:(42) []
-// index:42: $RZ_34[2] (no alias)  initial: 	no arrCref index:(43) []
-// index:43: $RZ_34[3] (no alias)  initial: 	no arrCref index:(44) []
-// index:44: $RZ_34[4] (no alias)  initial: 	no arrCref index:(45) []
-// index:45: $RZ_34[5] (no alias)  initial: 	no arrCref index:(46) []
-// index:36: $RZ_38[1] (no alias)  initial: 	arrCref:$RZ_38 index:(37) []
-// index:37: $RZ_38[2] (no alias)  initial: 	no arrCref index:(38) []
-// index:38: $RZ_38[3] (no alias)  initial: 	no arrCref index:(39) []
-// index:39: $RZ_38[4] (no alias)  initial: 	no arrCref index:(40) []
-// index:40: $RZ_38[5] (no alias)  initial: 	no arrCref index:(41) []
+// index:41: $RZ_38[1] (no alias)  initial: 	arrCref:$RZ_38 index:(42) []
+// index:42: $RZ_38[2] (no alias)  initial: 	no arrCref index:(43) []
+// index:43: $RZ_38[3] (no alias)  initial: 	no arrCref index:(44) []
+// index:44: $RZ_38[4] (no alias)  initial: 	no arrCref index:(45) []
+// index:45: $RZ_38[5] (no alias)  initial: 	no arrCref index:(46) []
+// index:36: $RZ_42[1] (no alias)  initial: 	arrCref:$RZ_42 index:(37) []
+// index:37: $RZ_42[2] (no alias)  initial: 	no arrCref index:(38) []
+// index:38: $RZ_42[3] (no alias)  initial: 	no arrCref index:(39) []
+// index:39: $RZ_42[4] (no alias)  initial: 	no arrCref index:(40) []
+// index:40: $RZ_42[5] (no alias)  initial: 	no arrCref index:(41) []
 // 	b-vector:
 // 	41:  (SES_RESIZABLE_ASSIGN)  call index: 7
 //
@@ -1092,35 +1092,35 @@ regexBool(msg, "Sparsity pattern for non-linear system 2 is not regular");
 // single generic call 0 {$i1 in 5:-1:1}
 //   plant.p[$i1] = 0.2 * plant.kf * plant.w ^ 2.0 + plant.p[1 + $i1];
 // single generic call 1 {$i0 in 2:1:5}
-//   plant.Tfg[$i0] = $RZ_26[-1 + $i0];
+//   plant.Tfg[$i0] = $RZ_30[-1 + $i0];
 // single generic call 2 {$i1 in 2:1:6}
-//   plant.T[$i1] = $RZ_30[-1 + $i1];
+//   plant.T[$i1] = $RZ_34[-1 + $i1];
 // single generic call 3 {$i1 in 1:1:5}
 //   plant.Q[$i1] = plant.cp * plant.wfg * (plant.Tfg[6 - $i1] - plant.Tfg[7 - $i1]);
 // single generic call 4 {$i1 in 1:1:5}
 //   plant.G[$i1] = 0.2 * plant.NTU * plant.w ^ 0.8;
 // single generic call 5 {$i1 in 2:1:6}
-//   $RZ_30[-1 + $i1] = plant.T[$i1];
+//   $RZ_34[-1 + $i1] = plant.T[$i1];
 // single generic call 6 {$i0 in 2:1:5}
-//   $RZ_26[-1 + $i0] = plant.Tfg[$i0];
+//   $RZ_30[-1 + $i0] = plant.Tfg[$i0];
 // single generic call 7 {$i2 in 2:1:6}
-//   plant.Tfg[$i2] = $RZ_34[-1 + $i2];
+//   plant.Tfg[$i2] = $RZ_38[-1 + $i2];
 // single generic call 8 {$i3 in 2:1:6}
-//   plant.T[$i3] = $RZ_38[-1 + $i3];
+//   plant.T[$i3] = $RZ_42[-1 + $i3];
 // single generic call 9 {$i1 in 1:1:5}
 //   plant.Q[$i1] = (0.5 * (plant.Tfg[7 - $i1] + plant.Tfg[6 - $i1]) - 0.5 * (plant.T[1 + $i1] + plant.T[$i1])) * plant.G[$i1];
 // single generic call 10 {$i3 in 2:1:6}
-//   $RZ_38[-1 + $i3] = plant.T[$i3];
+//   $RZ_42[-1 + $i3] = plant.T[$i3];
 // single generic call 11 {$i2 in 2:1:6}
-//   $RZ_34[-1 + $i2] = plant.Tfg[$i2];
+//   $RZ_38[-1 + $i2] = plant.Tfg[$i2];
 // single generic call 12 {$i4 in 2:1:6}
-//   plant.Tfg[$i4] = $RZ_42[-1 + $i4];
+//   plant.Tfg[$i4] = $RZ_46[-1 + $i4];
 // single generic call 13 {$i6 in 2:1:6}
-//   plant.T[$i6] = $RZ_48[-1 + $i6];
+//   plant.T[$i6] = $RZ_52[-1 + $i6];
 // single generic call 14 {$i6 in 2:1:6}
-//   $RZ_48[-1 + $i6] = plant.T[$i6];
+//   $RZ_52[-1 + $i6] = plant.T[$i6];
 // single generic call 15 {$i4 in 2:1:6}
-//   $RZ_42[-1 + $i4] = plant.Tfg[$i4];
+//   $RZ_46[-1 + $i4] = plant.Tfg[$i4];
 // jacobianEquations:
 // ========================================
 //
@@ -1220,7 +1220,7 @@ regexBool(msg, "Sparsity pattern for non-linear system 2 is not regular");
 // 	Jacobian idx: 2
 // 	90:  (SES_RESIZABLE_ASSIGN)  call index: 1
 //
-// 	89: $pDER_ALG_NLS_JAC_1.plant.p[6]=$SEED_ALG_NLS_JAC_1.$RZ_46[1] [Real]
+// 	89: $pDER_ALG_NLS_JAC_1.plant.p[6]=$SEED_ALG_NLS_JAC_1.$RZ_50[1] [Real]
 // 	88:  (SES_RESIZABLE_ASSIGN)  call index: 0
 //
 // 	87: $pDER_ALG_NLS_JAC_1.$RES_BND_21=$pDER_ALG_NLS_JAC_1.plant.Tfg[6] - $SEED_ALG_NLS_JAC_1.plant.Ts [Real]
@@ -1329,36 +1329,36 @@ regexBool(msg, "Sparsity pattern for non-linear system 2 is not regular");
 // index:33: plant.TIP (no alias)  initial: 	no arrCref index:(34) []
 // index:34: plant.pin (no alias)  initial: 	no arrCref index:(35) []
 // index:35: $FUN_1 (no alias)  hideResult  initial: 	no arrCref index:(36) []
-// index:36: $RZ_38[1] (no alias)  initial: 	arrCref:$RZ_38 index:(37) []
-// index:37: $RZ_38[2] (no alias)  initial: 	no arrCref index:(38) []
-// index:38: $RZ_38[3] (no alias)  initial: 	no arrCref index:(39) []
-// index:39: $RZ_38[4] (no alias)  initial: 	no arrCref index:(40) []
-// index:40: $RZ_38[5] (no alias)  initial: 	no arrCref index:(41) []
-// index:41: $RZ_34[1] (no alias)  initial: 	arrCref:$RZ_34 index:(42) []
-// index:42: $RZ_34[2] (no alias)  initial: 	no arrCref index:(43) []
-// index:43: $RZ_34[3] (no alias)  initial: 	no arrCref index:(44) []
-// index:44: $RZ_34[4] (no alias)  initial: 	no arrCref index:(45) []
-// index:45: $RZ_34[5] (no alias)  initial: 	no arrCref index:(46) []
-// index:46: $RZ_30[1] (no alias)  initial: 	arrCref:$RZ_30 index:(47) []
-// index:47: $RZ_30[2] (no alias)  initial: 	no arrCref index:(48) []
-// index:48: $RZ_30[3] (no alias)  initial: 	no arrCref index:(49) []
-// index:49: $RZ_30[4] (no alias)  initial: 	no arrCref index:(50) []
-// index:50: $RZ_30[5] (no alias)  initial: 	no arrCref index:(51) []
-// index:51: $RZ_26[1] (no alias)  initial: 	arrCref:$RZ_26 index:(52) []
-// index:52: $RZ_26[2] (no alias)  initial: 	no arrCref index:(53) []
-// index:53: $RZ_26[3] (no alias)  initial: 	no arrCref index:(54) []
-// index:54: $RZ_26[4] (no alias)  initial: 	no arrCref index:(55) []
-// index:55: $RZ_48[1] (no alias)  initial: 	arrCref:$RZ_48 index:(56) []
-// index:56: $RZ_48[2] (no alias)  initial: 	no arrCref index:(57) []
-// index:57: $RZ_48[3] (no alias)  initial: 	no arrCref index:(58) []
-// index:58: $RZ_48[4] (no alias)  initial: 	no arrCref index:(59) []
-// index:59: $RZ_48[5] (no alias)  initial: 	no arrCref index:(60) []
-// index:60: $RZ_46[1] (no alias)  initial: 	arrCref:$RZ_46 index:(61) []
-// index:61: $RZ_42[1] (no alias)  initial: 	arrCref:$RZ_42 index:(62) []
-// index:62: $RZ_42[2] (no alias)  initial: 	no arrCref index:(63) []
-// index:63: $RZ_42[3] (no alias)  initial: 	no arrCref index:(64) []
-// index:64: $RZ_42[4] (no alias)  initial: 	no arrCref index:(65) []
-// index:65: $RZ_42[5] (no alias)  initial: 	no arrCref index:(66) []
+// index:36: $RZ_42[1] (no alias)  initial: 	arrCref:$RZ_42 index:(37) []
+// index:37: $RZ_42[2] (no alias)  initial: 	no arrCref index:(38) []
+// index:38: $RZ_42[3] (no alias)  initial: 	no arrCref index:(39) []
+// index:39: $RZ_42[4] (no alias)  initial: 	no arrCref index:(40) []
+// index:40: $RZ_42[5] (no alias)  initial: 	no arrCref index:(41) []
+// index:41: $RZ_38[1] (no alias)  initial: 	arrCref:$RZ_38 index:(42) []
+// index:42: $RZ_38[2] (no alias)  initial: 	no arrCref index:(43) []
+// index:43: $RZ_38[3] (no alias)  initial: 	no arrCref index:(44) []
+// index:44: $RZ_38[4] (no alias)  initial: 	no arrCref index:(45) []
+// index:45: $RZ_38[5] (no alias)  initial: 	no arrCref index:(46) []
+// index:46: $RZ_34[1] (no alias)  initial: 	arrCref:$RZ_34 index:(47) []
+// index:47: $RZ_34[2] (no alias)  initial: 	no arrCref index:(48) []
+// index:48: $RZ_34[3] (no alias)  initial: 	no arrCref index:(49) []
+// index:49: $RZ_34[4] (no alias)  initial: 	no arrCref index:(50) []
+// index:50: $RZ_34[5] (no alias)  initial: 	no arrCref index:(51) []
+// index:51: $RZ_30[1] (no alias)  initial: 	arrCref:$RZ_30 index:(52) []
+// index:52: $RZ_30[2] (no alias)  initial: 	no arrCref index:(53) []
+// index:53: $RZ_30[3] (no alias)  initial: 	no arrCref index:(54) []
+// index:54: $RZ_30[4] (no alias)  initial: 	no arrCref index:(55) []
+// index:55: $RZ_52[1] (no alias)  initial: 	arrCref:$RZ_52 index:(56) []
+// index:56: $RZ_52[2] (no alias)  initial: 	no arrCref index:(57) []
+// index:57: $RZ_52[3] (no alias)  initial: 	no arrCref index:(58) []
+// index:58: $RZ_52[4] (no alias)  initial: 	no arrCref index:(59) []
+// index:59: $RZ_52[5] (no alias)  initial: 	no arrCref index:(60) []
+// index:60: $RZ_50[1] (no alias)  initial: 	arrCref:$RZ_50 index:(61) []
+// index:61: $RZ_46[1] (no alias)  initial: 	arrCref:$RZ_46 index:(62) []
+// index:62: $RZ_46[2] (no alias)  initial: 	no arrCref index:(63) []
+// index:63: $RZ_46[3] (no alias)  initial: 	no arrCref index:(64) []
+// index:64: $RZ_46[4] (no alias)  initial: 	no arrCref index:(65) []
+// index:65: $RZ_46[5] (no alias)  initial: 	no arrCref index:(66) []
 // paramVars
 // ----------------------
 // index:0: plant.NTU (no alias)  initial: 4.0	no arrCref index:(68) []
