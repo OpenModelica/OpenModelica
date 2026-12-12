@@ -331,6 +331,7 @@ pub(super) fn compile_tuple_assign(
                     }
                     _ => return Err("CodegenNative: record output into this target is not lowered"),
                 },
+                None if c_arrays::store_element(ctx, lhs_exp, vals[0], r)? => {}
                 None => store_fresh_into_tuple_target(ctx, lhs_exp, r, vals[0])?,
             }
         }

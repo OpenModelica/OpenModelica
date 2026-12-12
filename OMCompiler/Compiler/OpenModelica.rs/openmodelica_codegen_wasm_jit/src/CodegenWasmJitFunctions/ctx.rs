@@ -1764,7 +1764,14 @@ impl<'a> FnCtx<'a> {
         match op {
             W::ASSIGN { left, right, .. } => compile_assign(self, left, right),
             W::REINIT { stateVar, value, .. } => {
-                let ty = openmodelica_frontend_base::ComponentReference::crefTypeConsiderSubs(stateVar)
+                use openmodelica_frontend_base::ComponentReference as CR;
+                // crefTypeFull keeps the dimension of a slice, which C mode
+                // assigns as an array.
+                let ty = match self.c_mode() {
+                    true => CR::crefTypeFull(stateVar),
+                    false => CR::crefTypeConsiderSubs(stateVar),
+                };
+                let ty = ty
                     .ok()
                     .filter(|t| matches!(&**t, DAE::Type::T_ARRAY { .. }))
                     .unwrap_or_else(crate::CodegenWasmJit::t_real);

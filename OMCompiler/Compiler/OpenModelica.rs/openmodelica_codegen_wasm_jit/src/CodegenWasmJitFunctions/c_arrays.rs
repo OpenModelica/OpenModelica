@@ -1944,6 +1944,18 @@ pub(super) fn compile_builtin(
     name: &str,
     args: &[&metamodelica::Ref<DAE::Exp>],
 ) -> Result<Option<SigTy>> {
+    if let ([a], "scalar") = (args, name) {
+        let Ok(t) = exp_sigty(a) else { return Ok(None) };
+        let Some((elem, _)) = scalar_array(&t) else {
+            return Ok(None);
+        };
+        let elem = elem.clone();
+        let arr = compile_array(ctx, a)?;
+        ctx.emit(we::Instruction::LocalGet(arr));
+        ctx.emit(Op::PtrLoad(DATA));
+        ctx.emit(c_runtime::scalar_load(elem.vty(), 0));
+        return Ok(Some(elem));
+    }
     let ([a], "sum" | "product" | "min" | "max") = (args, name) else {
         return Ok(None);
     };
@@ -2055,6 +2067,28 @@ pub(super) fn assign(ctx: &mut FnCtx, cref: &DAE::ComponentRef, rhs: &DAE::Exp) 
     ctx.emit(we::Instruction::LocalSet(value));
     emit_element_addr(ctx, arr, &elem, &subs)?;
     ctx.emit(we::Instruction::LocalGet(value));
+    ctx.emit(c_runtime::scalar_store(elem.vty(), 0));
+    Ok(true)
+}
+
+/// Store the scalar in `value`, of type `t`, into `target` if it is an element
+/// of an array of scalars of the function; `false` for another target.
+pub(super) fn store_element(ctx: &mut FnCtx, target: &DAE::Exp, value: u32, t: &SigTy) -> Result<bool> {
+    let DAE::Exp::CREF { componentRef, .. } = target else {
+        return Ok(false);
+    };
+    let Some((arr, elem, subs)) = element_of(ctx, componentRef) else {
+        return Ok(false);
+    };
+    if elem == SigTy::Str {
+        return Ok(false);
+    }
+    let v = ctx.alloc_temp(elem.vty());
+    ctx.emit(we::Instruction::LocalGet(value));
+    coerce(ctx, t.wty(), elem.wty());
+    ctx.emit(we::Instruction::LocalSet(v));
+    emit_element_addr(ctx, arr, &elem, &subs)?;
+    ctx.emit(we::Instruction::LocalGet(v));
     ctx.emit(c_runtime::scalar_store(elem.vty(), 0));
     Ok(true)
 }

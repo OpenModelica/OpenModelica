@@ -45,9 +45,6 @@ pub(crate) fn layout(t: &SigTy) -> Option<Layout> {
         off += size;
         align = align.max(a);
     }
-    if members.is_empty() {
-        return None;
-    }
     Some(Layout {
         size: off.next_multiple_of(align),
         align,

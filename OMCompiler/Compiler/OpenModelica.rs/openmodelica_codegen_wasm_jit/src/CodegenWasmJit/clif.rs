@@ -82,7 +82,7 @@ struct Abi {
 /// The eightbytes of a struct of at most 16 bytes, in the class of their
 /// members: SSE when all are doubles (System V x86-64).
 fn eightbytes(agg: &CAgg) -> Option<Vec<(Type, u32, u32)>> {
-    if agg.size == 0 || agg.size > 16 {
+    if agg.size > 16 {
         return None;
     }
     let mut out = Vec::new();
@@ -379,7 +379,7 @@ impl NativeModule {
             let v = match pass {
                 ParamPass::Scalar | ParamPass::Memory | ParamPass::Sret => next.next().ok_or(INTERNAL)?,
                 ParamPass::Regs(ebs) => {
-                    let size = ebs.iter().map(|(_, _, n)| *n).sum::<u32>().next_multiple_of(8);
+                    let size = ebs.iter().map(|(_, _, n)| *n).sum::<u32>().next_multiple_of(8).max(8);
                     let slot =
                         b.create_sized_stack_slot(ir::StackSlotData::new(ir::StackSlotKind::ExplicitSlot, size, 3));
                     let addr = b.ins().stack_addr(types::I64, slot, 0);
@@ -393,8 +393,11 @@ impl NativeModule {
                     addr
                 }
                 ParamPass::Hidden(size) => {
-                    let slot =
-                        b.create_sized_stack_slot(ir::StackSlotData::new(ir::StackSlotKind::ExplicitSlot, *size, 3));
+                    let slot = b.create_sized_stack_slot(ir::StackSlotData::new(
+                        ir::StackSlotKind::ExplicitSlot,
+                        (*size).max(8),
+                        3,
+                    ));
                     b.ins().stack_addr(types::I64, slot, 0)
                 }
             };
@@ -796,9 +799,11 @@ impl Translator<'_> {
                 return Ok(());
             }
             Op::CScratch(size) => {
-                let slot =
-                    self.b
-                        .create_sized_stack_slot(ir::StackSlotData::new(ir::StackSlotKind::ExplicitSlot, *size, 3));
+                let slot = self.b.create_sized_stack_slot(ir::StackSlotData::new(
+                    ir::StackSlotKind::ExplicitSlot,
+                    (*size).max(8),
+                    3,
+                ));
                 let v = self.b.ins().stack_addr(types::I64, slot, 0);
                 self.stack.push(v);
                 return Ok(());
