@@ -18,6 +18,7 @@ forNestedElseIf.mos \
 forSliceRowMajor.mos \
 sliceRangeSparsity.mos \
 sparsityForArrayBody.mos \
+mergedPipeSparsity.mos \
 sparsityLiteralKeys.mos \
 sparsityScalarTemplates.mos \
 sparsityNegatedAlias.mos \

@@ -465,8 +465,8 @@ regexBool(msg, "Sparsity pattern for non-linear system 2 is not regular");
 //
 // Resizable Sparsity Pattern
 // ----------------------------
-// $RES_SIM_12 ... {$pDER_INI_NLS_JAC_1.$RES_SIM_12[:]} ... {($SEED_INI_NLS_JAC_1.$RZ_26[6 - $i1], {}, false), ($SEED_INI_NLS_JAC_1.$RZ_26[5 - $i1], {}, false), ($SEED_INI_NLS_JAC_1.plant.wfg, {}, false), ($SEED_INI_NLS_JAC_1.plant.TIP, {}, false), ($SEED_INI_NLS_JAC_1.$RZ_30[5], {}, false), ($SEED_INI_NLS_JAC_1.$RZ_30[(-1) + $i1], {}, false), ($SEED_INI_NLS_JAC_1.$RZ_30[$i1], {}, false)}
-// $RES_SIM_8 ... {$pDER_INI_NLS_JAC_1.$RES_SIM_8[:]} ... {($SEED_INI_NLS_JAC_1.$RZ_26[6 - $i1], {}, false), ($SEED_INI_NLS_JAC_1.$RZ_26[5 - $i1], {}, false), ($SEED_INI_NLS_JAC_1.plant.wfg, {}, false), ($SEED_INI_NLS_JAC_1.$RZ_30[(-1) + $i1], {}, false), ($SEED_INI_NLS_JAC_1.plant.TIP, {}, false), ($SEED_INI_NLS_JAC_1.$RZ_30[5], {}, false), ($SEED_INI_NLS_JAC_1.$RZ_30[$i1], {}, false)}
+// $RES_SIM_12 ... {$pDER_INI_NLS_JAC_1.$RES_SIM_12[:]} ... {($SEED_INI_NLS_JAC_1.plant.wfg, {}, false), ($SEED_INI_NLS_JAC_1.$RZ_26[if 2 <= (7 - $i1) and 7 - $i1 <= 5 then 6 - $i1 else 0], {}, false), ($SEED_INI_NLS_JAC_1.$RZ_26[if 2 <= (6 - $i1) and 6 - $i1 <= 5 then 5 - $i1 else 0], {}, false), ($SEED_INI_NLS_JAC_1.plant.TIP, {}, false), ($SEED_INI_NLS_JAC_1.$RZ_30[5], {}, false), ($SEED_INI_NLS_JAC_1.$RZ_30[(-1) + $i1], {}, false), ($SEED_INI_NLS_JAC_1.$RZ_30[$i1], {}, false)}
+// $RES_SIM_8 ... {$pDER_INI_NLS_JAC_1.$RES_SIM_8[:]} ... {($SEED_INI_NLS_JAC_1.plant.wfg, {}, false), ($SEED_INI_NLS_JAC_1.$RZ_26[if 2 <= (7 - $i1) and 7 - $i1 <= 5 then 6 - $i1 else 0], {}, false), ($SEED_INI_NLS_JAC_1.$RZ_26[if 2 <= (6 - $i1) and 6 - $i1 <= 5 then 5 - $i1 else 0], {}, false), ($SEED_INI_NLS_JAC_1.$RZ_30[(-1) + $i1], {}, false), ($SEED_INI_NLS_JAC_1.plant.TIP, {}, false), ($SEED_INI_NLS_JAC_1.$RZ_30[5], {}, false), ($SEED_INI_NLS_JAC_1.$RZ_30[$i1], {}, false)}
 // $RES_SIM_6 ... {$pDER_INI_NLS_JAC_1.$RES_SIM_6} ... {($SEED_INI_NLS_JAC_1.plant.TIP, {}, false), ($SEED_INI_NLS_JAC_1.$RZ_30[5], {}, false)}
 // Generic Calls
 // ---------------
@@ -534,8 +534,10 @@ regexBool(msg, "Sparsity pattern for non-linear system 2 is not regular");
 //
 // Resizable Sparsity Pattern
 // ----------------------------
-// $RES_SIM_10 ... {$pDER_INI_0_LS_JAC_1.$RES_SIM_10[:]} ... {($SEED_INI_0_LS_JAC_1.$RZ_38[(-1) + $i1], {}, false), ($SEED_INI_0_LS_JAC_1.$RZ_34[5 - $i1], {}, false), ($SEED_INI_0_LS_JAC_1.$RZ_38[$i1], {}, false), ($SEED_INI_0_LS_JAC_1.$RZ_34[6 - $i1], {}, false)}
-// $RES_SIM_8 ... {$pDER_INI_0_LS_JAC_1.$RES_SIM_8[:]} ... {($SEED_INI_0_LS_JAC_1.$RZ_38[(-1) + $i1], {}, false), ($SEED_INI_0_LS_JAC_1.$RZ_34[5 - $i1], {}, false), ($SEED_INI_0_LS_JAC_1.$RZ_38[$i1], {}, false), ($SEED_INI_0_LS_JAC_1.$RZ_34[6 - $i1], {}, false)}
+// $RES_SIM_10 ... {$pDER_INI_0_LS_JAC_1.$RES_SIM_10[:]} ... {($SEED_INI_0_LS_JAC_1.$RZ_34[if 2 <= (7 - $i1) and 7 - $i1 <= 6 then 6 - $i1 else 0], {}, false), ($SEED_INI_0_LS_JAC_1.$RZ_34[if 2 <= (6 - $i1) and 6 - $i1 <= 6 then 5 - $i1 else 0], {}, false), ($SEED_INI_0_LS_JAC_1.$RZ_38[$i1], {}, false)}
+// $RES_SIM_10 ... {$pDER_INI_0_LS_JAC_1.$RES_SIM_10[$i1]} ... {($SEED_INI_0_LS_JAC_1.$RZ_38[(-1) + $i1], {}, false)}
+// $RES_SIM_8 ... {$pDER_INI_0_LS_JAC_1.$RES_SIM_8[:]} ... {($SEED_INI_0_LS_JAC_1.$RZ_38[$i1], {}, false), ($SEED_INI_0_LS_JAC_1.$RZ_34[if 2 <= (6 - $i1) and 6 - $i1 <= 6 then 5 - $i1 else 0], {}, false), ($SEED_INI_0_LS_JAC_1.$RZ_34[if 2 <= (7 - $i1) and 7 - $i1 <= 6 then 6 - $i1 else 0], {}, false)}
+// $RES_SIM_8 ... {$pDER_INI_0_LS_JAC_1.$RES_SIM_8[$i1]} ... {($SEED_INI_0_LS_JAC_1.$RZ_38[(-1) + $i1], {}, false)}
 // $RES_SIM_8 ... {$pDER_INI_0_LS_JAC_1.$RES_SIM_8[$i1]} ... {($SEED_INI_0_LS_JAC_1.$RZ_38[(-1) + $i1], {}, false)}
 // Generic Calls
 // ---------------
@@ -638,9 +640,9 @@ regexBool(msg, "Sparsity pattern for non-linear system 2 is not regular");
 // ----------------------------
 // $RES_BND_21 ... {$pDER_ALG_NLS_JAC_1.$RES_BND_21} ... {($SEED_ALG_NLS_JAC_1.plant.Ts, {}, false), ($SEED_ALG_NLS_JAC_1.$RZ_42[5], {}, false)}
 // $RES_SIM_2 ... {$pDER_ALG_NLS_JAC_1.$RES_SIM_2} ... {($SEED_ALG_NLS_JAC_1.plant.Ts, {}, false)}
-// $RES_SIM_12 ... {$pDER_ALG_NLS_JAC_1.$RES_SIM_12[:]} ... {($SEED_ALG_NLS_JAC_1.plant.Q[$i1], {}, false), ($SEED_ALG_NLS_JAC_1.plant.G[$i1], {}, false), ($SEED_ALG_NLS_JAC_1.$RZ_42[5 - $i1], {}, false), ($SEED_ALG_NLS_JAC_1.$RZ_42[6 - $i1], {}, false), ($SEED_ALG_NLS_JAC_1.$RZ_48[$i1], {}, false)}
+// $RES_SIM_12 ... {$pDER_ALG_NLS_JAC_1.$RES_SIM_12[:]} ... {($SEED_ALG_NLS_JAC_1.plant.Q[$i1], {}, false), ($SEED_ALG_NLS_JAC_1.plant.G[$i1], {}, false), ($SEED_ALG_NLS_JAC_1.$RZ_42[if 2 <= (6 - $i1) and 6 - $i1 <= 6 then 5 - $i1 else 0], {}, false), ($SEED_ALG_NLS_JAC_1.$RZ_42[if 2 <= (7 - $i1) and 7 - $i1 <= 6 then 6 - $i1 else 0], {}, false), ($SEED_ALG_NLS_JAC_1.$RZ_48[$i1], {}, false)}
 // $RES_SIM_12 ... {$pDER_ALG_NLS_JAC_1.$RES_SIM_12[$i1]} ... {($SEED_ALG_NLS_JAC_1.$RZ_48[(-1) + $i1], {}, false)}
-// $RES_SIM_10 ... {$pDER_ALG_NLS_JAC_1.$RES_SIM_10[:]} ... {($SEED_ALG_NLS_JAC_1.plant.Q[$i1], {}, false), ($SEED_ALG_NLS_JAC_1.$RZ_42[6 - $i1], {}, false), ($SEED_ALG_NLS_JAC_1.$RZ_42[5 - $i1], {}, false), ($SEED_ALG_NLS_JAC_1.plant.wfg, {}, false)}
+// $RES_SIM_10 ... {$pDER_ALG_NLS_JAC_1.$RES_SIM_10[:]} ... {($SEED_ALG_NLS_JAC_1.plant.Q[$i1], {}, false), ($SEED_ALG_NLS_JAC_1.$RZ_42[if 2 <= (7 - $i1) and 7 - $i1 <= 6 then 6 - $i1 else 0], {}, false), ($SEED_ALG_NLS_JAC_1.$RZ_42[if 2 <= (6 - $i1) and 6 - $i1 <= 6 then 5 - $i1 else 0], {}, false), ($SEED_ALG_NLS_JAC_1.plant.wfg, {}, false)}
 // $RES_BND_20 ... {$pDER_ALG_NLS_JAC_1.$RES_BND_20} ... {($SEED_ALG_NLS_JAC_1.plant.TIT, {}, false), ($SEED_ALG_NLS_JAC_1.$RZ_48[5], {}, false)}
 // $RES_AUX_24 ... {$pDER_ALG_NLS_JAC_1.$RES_AUX_24} ... {($SEED_ALG_NLS_JAC_1.$FUN_1, {}, false), ($SEED_ALG_NLS_JAC_1.plant.TIT, {}, true)}
 // $RES_SIM_7 ... {$pDER_ALG_NLS_JAC_1.$RES_SIM_7} ... {($SEED_ALG_NLS_JAC_1.plant.w, {}, false), ($SEED_ALG_NLS_JAC_1.$FUN_1, {}, false), ($SEED_ALG_NLS_JAC_1.$RZ_46[1], {}, false)}

@@ -49,6 +49,8 @@ SPARSE_PATTERN* allocSparsePattern(unsigned int n_leadIndex, unsigned int nnz, u
 SPARSE_PATTERN* cscToCsr(const SPARSE_PATTERN* csc, unsigned int nRows);
 SPARSE_PATTERN* transposeSparsePattern(const SPARSE_PATTERN* in, unsigned int nLeadOut);
 void addSparsePair(SPARSE_PAIRS* pairs, unsigned int col, unsigned int row);
+void markLoopPairs(SPARSE_PAIRS* pairs, unsigned int vbase, unsigned int nVirt, int* vloop, int loop);
+void resolveLoopPairs(SPARSE_PAIRS* pairs, unsigned int nCols, unsigned int nRows, unsigned int vbase, unsigned int nVirt, const int* vloop);
 SPARSE_PATTERN* sparsePatternFromPairs(SPARSE_PAIRS* pairs, unsigned int nCols);
 SPARSE_PATTERN* getJacobianCscPattern(JACOBIAN* jac);
 void freeSparsePattern(SPARSE_PATTERN *spp);

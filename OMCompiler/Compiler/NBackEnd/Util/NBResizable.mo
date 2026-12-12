@@ -1173,6 +1173,57 @@ public
     end match;
   end restrictedFors;
 
+  function pointValues
+    "the values of the iterators in one iteration (flat index at the analysis sizes),
+     symbolic for resizable ranges (see restrictIterator). NONE() if a position is ambiguous."
+    input Iterator iter;
+    input Integer index;
+    output Option<UnorderedMap<ComponentRef, Expression>> values = NONE();
+  protected
+    list<ComponentRef> names;
+    list<Expression> ranges, starts = {};
+  algorithm
+    () := match restrictIterator(iter, {index})
+      local
+        Iterator point;
+      case SOME(point) algorithm
+        (names, ranges, _) := Iterator.getFrames(point);
+        for range in ranges loop
+          starts := match range
+            case Expression.RANGE() then range.start :: starts;
+            else algorithm return; then starts;
+          end match;
+        end for;
+        values := SOME(UnorderedMap.fromLists(names, listReverse(starts), ComponentRef.hash, ComponentRef.isEqual));
+      then ();
+      else ();
+    end match;
+  end pointValues;
+
+  function bindCref
+    "the cref with the iterators in its subscripts replaced by their values"
+    input output ComponentRef cref;
+    input UnorderedMap<ComponentRef, Expression> values;
+  protected
+    Expression exp;
+  algorithm
+    exp := Expression.map(Expression.fromCref(cref), function bindIterator(values = values));
+    exp := SimplifyExp.simplify(SimplifyExp.combineBinaries(SimplifyExp.simplify(exp)));
+    if Expression.isCref(exp) then
+      cref := Expression.toCref(exp);
+    end if;
+  end bindCref;
+
+  function bindIterator
+    input output Expression exp;
+    input UnorderedMap<ComponentRef, Expression> values;
+  algorithm
+    exp := match exp
+      case Expression.CREF() then UnorderedMap.getOrDefault(exp.cref, values, exp);
+      else exp;
+    end match;
+  end bindIterator;
+
   function restrictIterator
     "The iterator restricted to the box of iterations given by flat slice indices
      at the analysis sizes (zero based, last frame fastest). Positions near the

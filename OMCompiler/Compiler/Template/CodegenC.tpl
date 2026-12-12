@@ -6245,7 +6245,8 @@ match sparsity
     let &varFrees = buffer ""
     let &auxFunction = buffer ""
     let &sub = buffer ""
-    let fillCode = (rows |> row => resizableSparsityRowFill(row, "_jac_nCols", context, &preExp, &varDecls, &varFrees, &auxFunction, &sub) ;separator="\n")
+    let nColsBound = match loops case {} then "_jac_nCols" else "_jac_nColsV"
+    let fillCode = (rows |> row => resizableSparsityRowFill(row, nColsBound, context, &preExp, &varDecls, &varFrees, &auxFunction, &sub) ;separator="\n")
     let &varDecls += 'unsigned int local_row_base = 0;<%\n%>'
     let sizeRows = resizableJacobianRows(columns, sparsity, context)
     // Adjoint metadata describes the primal CSC pattern using adjoint variable
@@ -6258,6 +6259,25 @@ match sparsity
       match constantEqns case {} then 'NULL' case _ then '<%symbolName(modelNamePrefix,"functionJac")%><%matrixname%>_constantEqns'
       ;separator="")
     let evalColumn = if SimCodeCodegenUtil.jacobianColumnsAreEmpty(columns) then 'NULL' else '<%symbolName(modelNamePrefix,"functionJac")%><%matrixname%>_column'
+    let loopDecls = match loops case {} then '' else
+      <<
+      const modelica_integer _jac_nRowsP = <%patternRows%>;
+      const modelica_integer _jac_vbase = _jac_nCols > _jac_nRowsP ? _jac_nCols : _jac_nRowsP;
+      const modelica_integer _jac_nVirt = <%tmpvarsSize%>;
+      const modelica_integer _jac_nColsV = _jac_vbase + _jac_nVirt;
+      int* _jac_vloop = (int*) malloc((_jac_nVirt > 0 ? _jac_nVirt : 1) * sizeof(int));
+      >>
+    let loopFill = match loops case {} then '' else
+      let fills = (loops |> l hasindex li => resizableLoopFill(l, li, context, &preExp, &varDecls, &varFrees, &auxFunction, &sub) ;separator="\n")
+      <<
+      { modelica_integer _i; for (_i = 0; _i < _jac_nVirt; _i++) _jac_vloop[_i] = -1; }
+      <%fills%>
+      >>
+    let loopResolve = match loops case {} then '' else
+      <<
+      resolveLoopPairs(&_sp_pairs, (unsigned int) _jac_nCols, (unsigned int) _jac_nRowsP, (unsigned int) _jac_vbase, (unsigned int) _jac_nVirt, _jac_vloop);
+      free(_jac_vloop);
+      >>
     <<
     OMC_DISABLE_OPT
     int <%symbolName(modelNamePrefix,"initialResizableAnalyticJacobian")%><%matrixname%>(DATA* data, threadData_t *threadData, JACOBIAN *jacobian)
@@ -6269,10 +6289,13 @@ match sparsity
 
       <%preExp%>
       <%auxFunction%>
+      <%loopDecls%>
 
       initJacobian(jacobian, <%patternCols%>, <%patternRows%>, <%tmpvarsSize%>, NULL, <%evalColumn%>, <%constantEqns%>, NULL, <%if isAdjoint then 'TRUE' else 'FALSE'%>);
 
+      <%loopFill%>
       <%fillCode%>
+      <%loopResolve%>
       jacobian->sparsePattern = sparsePatternFromPairs(&_sp_pairs, <%patternCols%>);
       <%jacobianOffsetFrees(context)%>
       <%varFrees%>
@@ -6293,6 +6316,39 @@ match sparsity
     }
     >>
 end initialResizableAnalyticJacobians;
+
+template resizableLoopFill(list<SparsityRow> members, Integer loopIndex, Context context, Text &preExp, Text &varDecls, Text &varFrees, Text &auxFunction, Text &sub)
+"Marks the virtual positions of the elements of an algebraic loop with the loop: whole variables
+ directly, other elements by the entries of their rows, see resolveLoopPairs."
+::=
+  let elements = (members |> row => match row
+    case SPARSITY_ROW(equation_iterators = {}, solved_crefs = {sc}) then (match crefSubs(sc) case {} then '' else resizableSparsityRowFill(row, "_jac_nColsV", context, &preExp, &varDecls, &varFrees, &auxFunction, &sub))
+    else resizableSparsityRowFill(row, "_jac_nColsV", context, &preExp, &varDecls, &varFrees, &auxFunction, &sub)
+    ;separator="\n")
+  let wholes = (members |> row => match row
+    case SPARSITY_ROW(equation_iterators = {}, solved_crefs = {sc}) then (match crefSubs(sc) case {} then resizableLoopVarFill(sc, loopIndex, context, &preExp, &varDecls, &varFrees, &auxFunction))
+    ;separator="\n")
+  <<
+  <%wholes%>
+  <%if elements then
+    <<
+    <%elements%>
+    markLoopPairs(&_sp_pairs, (unsigned int) _jac_vbase, (unsigned int) _jac_nVirt, _jac_vloop, <%loopIndex%>);
+    >>%>
+  >>
+end resizableLoopFill;
+
+template resizableLoopVarFill(ComponentRef cref, Integer loopIndex, Context context, Text &preExp, Text &varDecls, Text &varFrees, Text &auxFunction)
+"Marks the virtual positions of a variable of an algebraic loop with the loop, see resolveLoopPairs."
+::=
+  match context
+  case JACOBIAN_CONTEXT(jacHT=SOME(jacHT)) then
+    match simVarFromHT(cref, jacHT)
+    case v as SIMVAR() then
+      <<
+      { modelica_integer _p = <%jacobianVarPosition(v, context)%>, _e = _p + (<%daeExp(simVarSizeExp(v), contextOther, &preExp, &varDecls, &varFrees, &auxFunction)%>); for (; _p < _e; _p++) _jac_vloop[_p] = <%loopIndex%>; }
+      >>
+end resizableLoopVarFill;
 
 template allWholeSubs(list<Subscript> subs)
  "non empty if all subscripts are whole dimensions"
@@ -6354,7 +6410,7 @@ match row
     let scNames = (solved_crefs |> sc => System.stringReplace(System.stringReplace(crefStrNoUnderscore(sc), "/*", ""), "*/", "") ;separator=", ")
     if bodyCode then
       <<
-      /* <%crefStrNoUnderscore(equation_name)%> [<%scNames%>] fill */
+      /* <%System.stringReplace(System.stringReplace(crefStrNoUnderscore(equation_name), "/*", ""), "*/", "")%> [<%scNames%>] fill */
       <%forIter%>
         <%bodyCode%>
       <%forTail%>

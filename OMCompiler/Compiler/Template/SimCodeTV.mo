@@ -429,6 +429,7 @@ end SparsityRow;
     record SPARSITY
       list<SparsityRow> rows;
       Boolean resizable;
+      list<list<SparsityRow>> loops;
     end SPARSITY;
 
     record EMPTY

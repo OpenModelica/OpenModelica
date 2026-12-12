@@ -99,6 +99,7 @@ uniontype Sparsity
   record SPARSITY
     list<SparsityRow> rows;
     Boolean resizable "the model has variables with resizable dimensions";
+    list<list<SparsityRow>> loops "the elements of each algebraic loop as rows of themselves, see resolveLoopPairs";
   end SPARSITY;
 
   record EMPTY

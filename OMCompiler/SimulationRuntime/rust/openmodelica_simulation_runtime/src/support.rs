@@ -814,16 +814,7 @@ pub extern "C" fn sparsePatternFromPairs(pairs: *mut SPARSE_PAIRS, nCols: c_uint
     let p = unsafe { &mut *pairs };
     let cols = nCols as usize;
     let sp = allocSparsePattern(nCols, p.size as c_uint, 0);
-    let (pc, pr): (&[c_uint], &[c_uint]) = if p.size == 0 {
-        (&[], &[])
-    } else {
-        unsafe {
-            (
-                core::slice::from_raw_parts(p.cols, p.size),
-                core::slice::from_raw_parts(p.rows, p.size),
-            )
-        }
-    };
+    let (pc, pr) = pair_slices(p);
     let mut next = vec![0 as c_uint; cols + 1];
     for &c in pc {
         next[c as usize + 1] += 1;
@@ -848,6 +839,194 @@ pub extern "C" fn sparsePatternFromPairs(pairs: *mut SPARSE_PAIRS, nCols: c_uint
         capacity: 0,
     };
     sp
+}
+
+fn pair_slices(p: &SPARSE_PAIRS) -> (&[c_uint], &[c_uint]) {
+    if p.size == 0 {
+        (&[], &[])
+    } else {
+        unsafe {
+            (
+                core::slice::from_raw_parts(p.cols, p.size),
+                core::slice::from_raw_parts(p.rows, p.size),
+            )
+        }
+    }
+}
+
+/// C's `markLoopPairs`: mark the virtual columns of the entries with the loop
+/// and empty the buffer.
+#[unsafe(no_mangle)]
+pub extern "C" fn markLoopPairs(
+    pairs: *mut SPARSE_PAIRS,
+    vbase: c_uint,
+    nVirt: c_uint,
+    vloop: *mut c_int,
+    loop_: c_int,
+) {
+    let p = unsafe { &mut *pairs };
+    if nVirt > 0 {
+        let vloop = unsafe { core::slice::from_raw_parts_mut(vloop, nVirt as usize) };
+        for &col in pair_slices(p).0 {
+            if col >= vbase && col - vbase < nVirt {
+                vloop[(col - vbase) as usize] = loop_;
+            }
+        }
+    }
+    p.size = 0;
+}
+
+#[derive(Clone, Copy, PartialEq)]
+enum LoopInputsState {
+    Open,
+    InProgress,
+    Resolved,
+}
+
+struct LoopInputs {
+    cols: Vec<c_uint>,
+    state: LoopInputsState,
+}
+
+fn loop_find(parent: &mut [c_uint], mut i: c_uint) -> c_uint {
+    while parent[i as usize] != i {
+        parent[i as usize] = parent[parent[i as usize] as usize];
+        i = parent[i as usize];
+    }
+    i
+}
+
+/// The columns of the inputs of the block with the given root: its own columns
+/// and the inputs of the blocks of other loops it uses.
+fn resolve_loop_inputs(
+    root: c_uint,
+    direct: &[u64],
+    start: &[usize],
+    n_cols: c_uint,
+    parent: &mut [c_uint],
+    inputs: &mut [LoopInputs],
+) {
+    if inputs[root as usize].state != LoopInputsState::Open {
+        return;
+    }
+    inputs[root as usize].state = LoopInputsState::InProgress;
+    let mut cols = Vec::new();
+    for &d in &direct[start[root as usize]..start[root as usize + 1]] {
+        let enc = d as c_uint;
+        if enc >= n_cols {
+            let other = loop_find(parent, enc - n_cols);
+            resolve_loop_inputs(other, direct, start, n_cols, parent, inputs);
+            cols.extend_from_slice(&inputs[other as usize].cols);
+        } else {
+            cols.push(enc);
+        }
+    }
+    cols.sort_unstable();
+    cols.dedup();
+    inputs[root as usize] = LoopInputs {
+        cols,
+        state: LoopInputsState::Resolved,
+    };
+}
+
+/// C's `resolveLoopPairs`: replace the virtual variables of algebraic loops
+/// (indices from `vbase` on) by the inputs of their blocks; the result is
+/// sorted by column and row without duplicates.
+#[unsafe(no_mangle)]
+pub extern "C" fn resolveLoopPairs(
+    pairs: *mut SPARSE_PAIRS,
+    nCols: c_uint,
+    nRows: c_uint,
+    vbase: c_uint,
+    nVirt: c_uint,
+    vloop: *const c_int,
+) {
+    let nv = nVirt as usize;
+    let vloop: &[c_int] = if nv == 0 {
+        &[]
+    } else {
+        unsafe { core::slice::from_raw_parts(vloop, nv) }
+    };
+    let virt = |i: c_uint| (i >= vbase && i - vbase < nVirt).then(|| (i - vbase) as usize);
+    let (pc, pr) = {
+        let (c, r) = pair_slices(unsafe { &*pairs });
+        (c.to_vec(), r.to_vec())
+    };
+    let mut parent: Vec<c_uint> = (0..nVirt).collect();
+
+    // blocks: the variables of a loop connected by its equations
+    for (&col, &row) in pc.iter().zip(&pr) {
+        if let (Some(r), Some(c)) = (virt(row), virt(col)) {
+            if vloop[r] >= 0 && vloop[r] == vloop[c] {
+                let a = loop_find(&mut parent, r as c_uint);
+                let b = loop_find(&mut parent, c as c_uint);
+                if a != b {
+                    parent[a as usize] = b;
+                }
+            }
+        }
+    }
+
+    // direct inputs of the blocks: real columns, or nCols + variable of another loop
+    let mut direct = Vec::new();
+    for (&col, &row) in pc.iter().zip(&pr) {
+        let Some(r) = virt(row).filter(|&r| vloop[r] >= 0) else {
+            continue;
+        };
+        let enc = if col < nCols {
+            col
+        } else if let Some(c) = virt(col).filter(|&c| vloop[c] >= 0 && vloop[c] != vloop[r]) {
+            nCols + c as c_uint
+        } else {
+            continue;
+        };
+        direct.push(((loop_find(&mut parent, r as c_uint) as u64) << 32) | enc as u64);
+    }
+    direct.sort_unstable();
+    direct.dedup();
+    let mut start = vec![0usize; nv + 1];
+    for &d in &direct {
+        start[(d >> 32) as usize + 1] += 1;
+    }
+    for v in 0..nv {
+        start[v + 1] += start[v];
+    }
+
+    // the real entries, with the variables of loops replaced by the inputs of their blocks
+    let mut inputs: Vec<LoopInputs> = (0..nv)
+        .map(|_| LoopInputs {
+            cols: Vec::new(),
+            state: LoopInputsState::Open,
+        })
+        .collect();
+    let mut out = Vec::with_capacity(pc.len());
+    for (&col, &row) in pc.iter().zip(&pr) {
+        if row >= nRows {
+            continue;
+        }
+        if col < nCols {
+            out.push(((col as u64) << 32) | row as u64);
+            continue;
+        }
+        let Some(c) = virt(col).filter(|&c| vloop[c] >= 0) else {
+            continue;
+        };
+        let root = loop_find(&mut parent, c as c_uint);
+        resolve_loop_inputs(root, &direct, &start, nCols, &mut parent, &mut inputs);
+        out.extend(
+            inputs[root as usize]
+                .cols
+                .iter()
+                .map(|&a| ((a as u64) << 32) | row as u64),
+        );
+    }
+    out.sort_unstable();
+    out.dedup();
+
+    unsafe { (*pairs).size = 0 };
+    for o in out {
+        addSparsePair(pairs, (o >> 32) as c_uint, o as c_uint);
+    }
 }
 
 /// C's `sortUniqueSparsePattern`: the resizable NBackend pattern can have unsorted

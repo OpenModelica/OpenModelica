@@ -1073,8 +1073,9 @@ algorithm
     if not listEmpty(ComponentReferenceBasics.crefSubs(sc)) or not BaseHashTable.hasKey(sc, ht) then
       return;
     end if;
-    pos := constantJacobianIndex(BaseHashTable.get(sc, ht), ht);
-    if isNone(pos) then
+    var := BaseHashTable.get(sc, ht);
+    pos := constantJacobianIndex(var, ht);
+    if isNone(pos) or isJacobianTmpVar(var) then
       return;
     end if;
     rows := Util.getOption(pos) :: rows;
@@ -1088,7 +1089,7 @@ algorithm
       var := BaseHashTable.get(cref, ht);
       if var.index >= 0 then
         pos := constantJacobianIndex(var, ht);
-        if isNone(pos) then
+        if isNone(pos) or isJacobianTmpVar(var) then
           return;
         end if;
         cols := Util.getOption(pos) :: cols;
@@ -1616,11 +1617,22 @@ algorithm
         UnorderedSet.add(ComponentReference.crefStripSubs(cr), crefs);
       end for;
     end for;
-    vars := list(BaseHashTable.get(cr, ht) for cr in UnorderedSet.toList(crefs));
+    // the rows of the equations of algebraic loops are virtual, see resolveLoopPairs
+    vars := list(v for v guard not isJacobianTmpVar(v) in list(BaseHashTable.get(cr, ht) for cr in UnorderedSet.toList(crefs)));
   else
     vars := {};
   end try;
 end jacobianResultVars;
+
+protected function isJacobianTmpVar
+  input SimCodeVar.SimVar var;
+  output Boolean b;
+algorithm
+  b := match var.varKind
+    case BackendDAE.JAC_TMP_VAR() then true;
+    else false;
+  end match;
+end isJacobianTmpVar;
 
 public function hasSymbolicDims
   "true if an array SimVar has a dimension that is no integer literal, e.g. the
