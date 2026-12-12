@@ -60,6 +60,7 @@ protected
   import Variable = NFVariable;
 
   // Backend imports
+  import Alias = NBAlias;
   import BackendDAE = NBackendDAE;
   import BEquation = NBEquation;
   import NBEquation.{Equation, EquationPointers, EqData, EquationAttributes, EquationKind, Iterator, WhenEquationBody, WhenStatement, IfEquationBody};
@@ -180,6 +181,7 @@ public
       // Modules
       modules := {
         (function BackendDAE.simplify(init = true),               "Simplify"),
+        (function Alias.main(kind = NBPartition.Kind.INI),        "Alias"),
         (function Inline.main(inline_types = {DAE.NORM_INLINE(), DAE.BUILTIN_EARLY_INLINE(), DAE.EARLY_INLINE(), DAE.DEFAULT_INLINE()}, init = true), "Inline"),
         (function Partitioning.main(kind = NBPartition.Kind.INI), "Partitioning"),
         (cleanup,                                                 "Cleanup"),
