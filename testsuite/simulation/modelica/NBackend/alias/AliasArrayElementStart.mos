@@ -11,8 +11,8 @@ model AliasArrayElementStart
 equation
   n[1] = r1;
   n[2] = r2;
-  r1^3 - r1 = 0*time;
-  r2^3 - r2 = 0*time;
+  r1^3 - r1 = 0;
+  r2^3 - r2 = 0;
 end AliasArrayElementStart;
 "); getErrorString();
 
