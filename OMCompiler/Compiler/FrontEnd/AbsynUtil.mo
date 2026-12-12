@@ -5136,6 +5136,23 @@ algorithm
   callExp := Absyn.Exp.CALL(name, Absyn.FunctionArgs.FUNCTIONARGS(posArgs, namedArgs), {});
 end makeCall;
 
+public function makeFillCall
+  "Returns fill(exp, size(cref, firstDim), ..., size(cref, lastDim))."
+  input Absyn.Exp exp;
+  input Absyn.ComponentRef cref;
+  input Integer firstDim;
+  input Integer lastDim;
+  output Absyn.Exp callExp;
+protected
+  list<Absyn.Exp> args = {};
+  Absyn.Exp cref_exp = Absyn.Exp.CREF(cref);
+algorithm
+  for i in lastDim:-1:firstDim loop
+    args := makeCall(Absyn.ComponentRef.CREF_IDENT("size", {}), {cref_exp, Absyn.Exp.INTEGER(i)}) :: args;
+  end for;
+  callExp := makeCall(Absyn.ComponentRef.CREF_IDENT("fill", {}), exp :: args);
+end makeFillCall;
+
 public function pathReplaceFirst
   "Replaces the first identifier of a path with another path. Ex:
     pathReplaceFirst(A.B.C, X.Y.Z) => X.Y.Z.B.C"
