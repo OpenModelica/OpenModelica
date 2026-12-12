@@ -1336,10 +1336,9 @@ protected
     input Pointer<Integer> aux_index;
     input Pointer<Integer> eq_index;
     output list<Pointer<Variable>> alias_vars;
-    output list<Pointer<Equation>> alias_eqns;
+    output list<Pointer<Equation>> alias_eqns = {};
   protected
     Pointer<Variable> alias_var;
-    Pointer<Equation> alias_eqn;
     Variable var = Pointer.access(Slice.getT(dummy));
     ComponentRef orig_cref = BVariable.getVarName(Slice.getT(dummy));
     Type elem_ty = Type.arrayElementType(Variable.typeOf(var));
@@ -1347,19 +1346,17 @@ protected
     Integer n = listLength(dummy.indices);
     Type alias_ty;
     ComponentRef alias_cref, elem_cref, alias_elem_cref;
-    list<Expression> elems = {};
     list<Integer> loc;
     list<Subscript> subs;
     Integer i = 1;
-    Expression rhs;
     Option<list<tuple<Pointer<Variable>, Pointer<Equation>>>> resizable_alias;
   algorithm
-    if BVariable.isResizable(Slice.getT(dummy)) then
-      resizable_alias := resolveSlicedResizable(dummy, aux_index, eq_index);
-      if isSome(resizable_alias) then
-        (alias_vars, alias_eqns) := List.unzip(Util.getOption(resizable_alias));
-        return;
-      end if;
+    // one alias per box keeps the elements in for-equations, the substitution only holds for fixed sizes
+    resizable_alias := if BVariable.isResizable(Slice.getT(dummy)) then resolveSlicedResizable(dummy, aux_index, eq_index, NONE())
+      elseif n > 1 then resolveSlicedResizable(dummy, aux_index, eq_index, SOME(subst)) else NONE();
+    if isSome(resizable_alias) then
+      (alias_vars, alias_eqns) := List.unzip(Util.getOption(resizable_alias));
+      return;
     end if;
 
     alias_ty := if n == 1 then elem_ty else Type.ARRAY(elem_ty, {Dimension.fromInteger(n)});
@@ -1373,16 +1370,14 @@ protected
       subs := list(Subscript.INDEX(Expression.INTEGER(l + 1)) for l in loc);
       // the subscripts belong to the array of records if the variable is a member of one
       elem_cref := ComponentRef.mergeSubscripts(subs, orig_cref, true, true, true);
-      elems := Expression.fromCref(elem_cref) :: elems;
-
       alias_elem_cref := if n == 1 then alias_cref else ComponentRef.setSubscripts({Subscript.INDEX(Expression.INTEGER(i))}, alias_cref);
       UnorderedMap.add(elem_cref, Expression.fromCref(alias_elem_cref), subst);
+      // scalar equations, the elements are arbitrary and the alias is not resizable
+      alias_eqns := Equation.makeAssignment(Expression.fromCref(alias_elem_cref), Expression.fromCref(elem_cref), eq_index, "DUM",
+        Iterator.EMPTY(), EquationAttributes.default(EquationKind.CONTINUOUS, false)) :: alias_eqns;
       i := i + 1;
     end for;
-    elems := listReverse(elems);
-
-    rhs := if n == 1 then listHead(elems) else Expression.makeArray(alias_ty, listArray(elems));
-    alias_eqn := Equation.makeAssignment(Expression.fromCref(alias_cref), rhs, eq_index, "DUM", Iterator.EMPTY(), EquationAttributes.default(EquationKind.CONTINUOUS, false));
+    alias_eqns := listReverse(alias_eqns);
 
     // the alias starts at the start values of the elements it replaces
     () := match BVariable.getStartAttribute(Slice.getT(dummy))
@@ -1405,7 +1400,6 @@ protected
       else ();
     end match;
     alias_vars := {alias_var};
-    alias_eqns := {alias_eqn};
   end resolveSlicedDummy;
 
   function resolveSlicedResizable
@@ -1416,6 +1410,7 @@ protected
     input Slice<VariablePointer> slice;
     input Pointer<Integer> aux_index;
     input Pointer<Integer> eq_index;
+    input Option<UnorderedMap<ComponentRef, Expression>> subst "the elements by their alias elements";
     output Option<list<tuple<Pointer<Variable>, Pointer<Equation>>>> res = NONE();
   protected
     Variable var = Pointer.access(Slice.getT(slice));
@@ -1424,20 +1419,49 @@ protected
     list<Expression> ranges;
     Iterator full_iter;
     list<Option<Iterator>> o_iters;
+    list<list<Integer>> parts;
     list<tuple<Pointer<Variable>, Pointer<Equation>>> aliases = {};
   algorithm
     iters := list(BackendDAE.lowerIteratorCref(ComponentRef.makeIterator(InstNode.newUniqueIterator(), Type.INTEGER())) for d in dims);
     ranges := list(Expression.RANGE(Type.ARRAY(Type.INTEGER(), {d}), Expression.INTEGER(1), NONE(), Dimension.sizeExp(d)) for d in dims);
     full_iter := Iterator.fromFrames(List.zip3(iters, ranges, list(NONE() for d in dims)));
-    o_iters := list(Resizable.restrictIterator(full_iter, part) for part in Resizable.boxes(slice.indices, Iterator.sizes(full_iter, true)));
+    parts := Resizable.boxes(slice.indices, Iterator.sizes(full_iter, true));
+    o_iters := list(Resizable.restrictIterator(full_iter, part) for part in parts);
     if listEmpty(o_iters) or List.any(o_iters, isNone) then
       return;
     end if;
-    for o_iter in o_iters loop
-      aliases := resolveSlicedBox(slice, iters, Util.getOption(o_iter), aux_index, eq_index) :: aliases;
+    for tpl in List.zip(o_iters, parts) loop
+      aliases := resolveSlicedBox(slice, iters, Util.getOption(Util.tuple21(tpl)), aux_index, eq_index) :: aliases;
+      if isSome(subst) then
+        addSlicedBoxSubst(slice, Util.tuple22(tpl), Util.tuple22(listHead(aliases)), Util.getOption(subst));
+      end if;
     end for;
     res := SOME(listReverse(aliases));
   end resolveSlicedResizable;
+
+  function addSlicedBoxSubst
+    "adds the substitution rules of the elements of a box of a sliced variable by the elements
+    of its alias, see resolveSlicedResizable"
+    input Slice<VariablePointer> slice;
+    input list<Integer> part "the flat indices of the box, in the order of its iterations";
+    input Pointer<Equation> eqn "the equation of the alias";
+    input UnorderedMap<ComponentRef, Expression> subst;
+  protected
+    Equation e = Pointer.access(eqn);
+    Iterator iter = Equation.getForIterator(e);
+    ComponentRef alias_cref = Expression.toCref(Util.getOption(Equation.getLHS(e)));
+    ComponentRef orig_cref = BVariable.getVarName(Slice.getT(slice));
+    list<Integer> sizes = list(Dimension.size(d, true) for d in Type.arrayDims(Variable.typeOf(Pointer.access(Slice.getT(slice)))));
+    ComponentRef elem_cref;
+    Integer k = 0;
+  algorithm
+    for idx in part loop
+      elem_cref := ComponentRef.mergeSubscripts(list(Subscript.INDEX(Expression.INTEGER(l + 1)) for l in Slice.indexToLocation(idx, sizes)), orig_cref, true, true, true);
+      UnorderedMap.add(elem_cref, Expression.fromCref(if Iterator.isEmpty(iter) then alias_cref
+        else Resizable.bindCref(alias_cref, Util.getOption(Resizable.pointValues(iter, k)))), subst);
+      k := k + 1;
+    end for;
+  end addSlicedBoxSubst;
 
   function resolveSlicedBox
     "the alias of one box of a sliced variable, see resolveSlicedResizable"
