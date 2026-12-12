@@ -81,6 +81,7 @@ protected
   import BackendDAE = NBackendDAE;
   import BackendUtil = NBBackendUtil;
   import NBPartitioning.ClockedInfo;
+  import Partitioning = NBPartitioning;
   import BEquation = NBEquation;
   import NBEquation.{Equation, EquationPointer, EquationPointers, EqData, Iterator};
   import NBEvents.EventInfo;
@@ -344,6 +345,7 @@ public
           list<SimGenericCall> generic_loop_calls;
           list<SimStrongComponent.Block> independent, allSim = {}, nominal, min, max, param, no_ret, event_clocks, algorithms;
           list<SimStrongComponent.Block> event_blocks = {}, jac_blocks;
+          UnorderedSet<ComponentRef> event_crefs;
           list<SimStrongComponent.Block> init, init_0, init_no_ret, start;
           list<list<SimStrongComponent.Block>> ode, algebraic;
           list<SimStrongComponent.Block> linearLoops, nonlinearLoops;
@@ -417,8 +419,9 @@ public
               daeModeData := NONE();
               (ode, allSim, simCodeIndices)                     := SimStrongComponent.Block.createBlocks(bdae.ode, allSim, simCodeIndices, simcode_map, equation_map);
               (algebraic, allSim, simCodeIndices)               := SimStrongComponent.Block.createBlocks(bdae.algebraic, allSim, simCodeIndices, simcode_map, equation_map);
-              (ode, allSim, event_blocks, simCodeIndices)       := SimStrongComponent.Block.createDiscreteBlocks(bdae.ode_event, ode, allSim, event_blocks, simCodeIndices, simcode_map, equation_map);
-              (algebraic, allSim, event_blocks, simCodeIndices) := SimStrongComponent.Block.createDiscreteBlocks(bdae.alg_event, algebraic, allSim, event_blocks, simCodeIndices, simcode_map, equation_map);
+              event_crefs                                       := Partitioning.eventCrefs(bdae.eventInfo, listAppend(bdae.ode_event, bdae.alg_event));
+              (ode, allSim, event_blocks, simCodeIndices)       := SimStrongComponent.Block.createDiscreteBlocks(bdae.ode_event, event_crefs, ode, allSim, event_blocks, simCodeIndices, simcode_map, equation_map);
+              (algebraic, allSim, event_blocks, simCodeIndices) := SimStrongComponent.Block.createDiscreteBlocks(bdae.alg_event, event_crefs, algebraic, allSim, event_blocks, simCodeIndices, simcode_map, equation_map);
             end if;
 
             // create clocked partitions
