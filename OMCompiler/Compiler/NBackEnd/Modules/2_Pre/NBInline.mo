@@ -804,6 +804,12 @@ public
           guard(AbsynUtil.pathString(Function.nameConsiderBuiltin(Call.typedFunction(call))) == "promote")
         then inlinePromoteCall(eqn, rhs.cref, Call.arguments(call), eqn.attr, iter, variables, new_eqns, set, index);
 
+        // x = element-wise expression of resizable arrays, e.g. der(x) = (y[1:n] - y[2:n+1])/k
+        case Equation.ARRAY_EQUATION(lhs = lhs, rhs = rhs)
+          guard(isElementWiseTarget(lhs) and not Expression.isCref(rhs) and isElementWise(rhs)
+            and List.any(Type.arrayDims(Expression.typeOf(lhs)), Dimension.isResizable))
+        then inlineElementWiseEquation(eqn, lhs, rhs, eqn.attr, iter, variables, new_eqns, set, index);
+
         // apply on for-equation. assumed to be split up
         case Equation.FOR_EQUATION(body = {body}) algorithm
           new_eqn := inlineRecordTupleArrayEquation(body, eqn.iter, variables, new_eqns, set, index, true);
@@ -1094,6 +1100,153 @@ protected
       else eqn;
     end match;
   end inlinePromoteCall;
+
+  function inlineElementWiseEquation
+    "inlines x = exp, where exp is element-wise in all dimensions of x, as
+      for $i1 in 1:size(x, 1), ... loop
+        x[$i1, ...] = exp[$i1, ...];
+      end for;
+    so that the operations of exp need no array temporaries."
+    input output Equation eqn;
+    input Expression lhs;
+    input Expression rhs;
+    input EquationAttributes attr;
+    input Iterator iter;
+    input VariablePointers variables;
+    input Pointer<list<Pointer<Equation>>> new_eqns;
+    input UnorderedSet<VariablePointer> set "new iterators";
+    input Pointer<Integer> index;
+  protected
+    ComponentRef iterator_name;
+    Pointer<Variable> iterator_var;
+    list<Pointer<Variable>> iterator_vars = {};
+    list<Subscript> subs = {};
+    list<tuple<ComponentRef, Expression, Option<Iterator>>> frames = {};
+    VariablePointers update_vars;
+    Expression lhs_exp, rhs_exp;
+  algorithm
+    if Flags.isSet(Flags.DUMPBACKENDINLINE) then
+      print("\n[" + getInstanceName() + "] Inlining: ");
+      if not Iterator.isEmpty(iter) then
+        print("{" + Iterator.toString(iter) + "} ");
+      end if;
+      print(Equation.toString(eqn) + "\n");
+    end if;
+
+    for dim in Type.arrayDims(Expression.typeOf(lhs)) loop
+      iterator_name := ComponentRef.makeIterator(InstNode.newUniqueIterator(), Type.INTEGER());
+      iterator_var  := BackendDAE.lowerIterator(iterator_name);
+      iterator_name := BVariable.getVarName(iterator_var);
+      UnorderedSet.add(iterator_var, set);
+      iterator_vars := iterator_var :: iterator_vars;
+      subs          := Subscript.INDEX(Expression.fromCref(iterator_name)) :: subs;
+      frames        := (iterator_name, Expression.makeRange(Expression.INTEGER(1), NONE(), Dimension.sizeExp(dim)), NONE()) :: frames;
+    end for;
+    subs        := listReverse(subs);
+    update_vars := VariablePointers.fromList(iterator_vars);
+    lhs_exp     := Expression.map(Expression.applySubscripts(subs, lhs, true), function BackendDAE.lowerComponentReferenceExp(variables = update_vars, complete = false));
+    rhs_exp     := SimplifyExp.simplify(applyElementWiseSubscripts(subs, rhs));
+    rhs_exp     := Expression.map(rhs_exp, function BackendDAE.lowerComponentReferenceExp(variables = update_vars, complete = false));
+
+    Pointer.update(new_eqns, createInlinedEquation(Pointer.access(new_eqns), lhs_exp, rhs_exp, attr, Iterator.addFrames(iter, listReverse(frames)), variables, set, index));
+    eqn := Equation.DUMMY_EQUATION();
+  end inlineElementWiseEquation;
+
+  function isElementWiseTarget
+    "true for x and der(x)"
+    input Expression exp;
+    output Boolean b;
+  algorithm
+    b := match exp
+      local
+        Call call;
+      case Expression.CREF() then true;
+      case Expression.CALL(call = call as Call.TYPED_CALL(arguments = {Expression.CREF()}))
+      then AbsynUtil.pathString(Function.nameConsiderBuiltin(call.fn)) == "der";
+      else false;
+    end match;
+  end isElementWiseTarget;
+
+  function isElementWise
+    "true for crefs, literals, der() and pre() of crefs and element-wise
+    arithmetic of them"
+    input Expression exp;
+    output Boolean b;
+  algorithm
+    b := match exp
+      local
+        Call call;
+      case Expression.CREF() then true;
+      case Expression.INTEGER() then true;
+      case Expression.REAL() then true;
+      case Expression.BINARY() then isElementWiseOperator(exp.operator, {exp.exp1, exp.exp2}) and isElementWise(exp.exp1) and isElementWise(exp.exp2);
+      case Expression.MULTARY() then isElementWiseOperator(exp.operator, listAppend(exp.arguments, exp.inv_arguments))
+        and List.all(exp.arguments, isElementWise) and List.all(exp.inv_arguments, isElementWise);
+      case Expression.UNARY() then isElementWise(exp.exp);
+      case Expression.CAST() then isElementWise(exp.exp);
+      case Expression.CALL(call = call as Call.TYPED_CALL(arguments = {Expression.CREF()})) then Function.isSubscriptableBuiltin(call.fn);
+      else false;
+    end match;
+  end isElementWise;
+
+  function isElementWiseOperator
+    "true if the operator applies element by element to its array operands"
+    input Operator op;
+    input list<Expression> operands;
+    output Boolean b;
+  protected
+    NFOperator.MathClassification mc;
+    NFOperator.SizeClassification sc;
+  algorithm
+    (mc, sc) := Operator.classify(op);
+    b := match sc
+      case NFOperator.SizeClassification.ELEMENT_WISE then true;
+      case NFOperator.SizeClassification.ARRAY_SCALAR then true;
+      case NFOperator.SizeClassification.SCALAR_ARRAY then true;
+      case NFOperator.SizeClassification.SCALAR
+      then op.op <> NFOperator.Op.SCALAR_PRODUCT and (mc == NFOperator.MathClassification.ADDITION
+        or mc == NFOperator.MathClassification.SUBTRACTION
+        or listLength(list(e for e guard Type.isArray(Expression.typeOf(e)) in operands)) <= 1);
+      else false;
+    end match;
+  end isElementWiseOperator;
+
+  function applyElementWiseSubscripts
+    "exp[subs] for an expression accepted by isElementWise, with one subscript
+    for each dimension. Only the array operands are subscripted."
+    input list<Subscript> subs;
+    input Expression exp;
+    output Expression outExp;
+  protected
+    Expression e;
+  algorithm
+    if not Type.isArray(Expression.typeOf(exp)) then
+      outExp := exp;
+      return;
+    end if;
+    outExp := match exp
+      case Expression.BINARY()
+      then Expression.BINARY(applyElementWiseSubscripts(subs, exp.exp1), scalarOperator(exp.operator), applyElementWiseSubscripts(subs, exp.exp2));
+      case Expression.MULTARY()
+      then Expression.MULTARY(list(applyElementWiseSubscripts(subs, a) for a in exp.arguments),
+        list(applyElementWiseSubscripts(subs, a) for a in exp.inv_arguments), scalarOperator(exp.operator));
+      case Expression.UNARY() algorithm
+        e := applyElementWiseSubscripts(subs, exp.exp);
+      then Expression.UNARY(Operator.setType(Expression.typeOf(e), exp.operator), e);
+      case Expression.CAST() then Expression.CAST(Type.arrayElementType(exp.ty), applyElementWiseSubscripts(subs, exp.exp));
+      else Expression.applySubscripts(subs, exp, true);
+    end match;
+  end applyElementWiseSubscripts;
+
+  function scalarOperator
+    input Operator op;
+    output Operator scalar_op;
+  protected
+    NFOperator.MathClassification mc;
+  algorithm
+    (mc, _) := Operator.classify(op);
+    scalar_op := Operator.fromClassification((mc, NFOperator.SizeClassification.SCALAR), Type.arrayElementType(op.ty));
+  end scalarOperator;
 
   function inlineCatCall
     "inlines a cat() call by creating a new equation each of the arguments. needs prior handling in function alias

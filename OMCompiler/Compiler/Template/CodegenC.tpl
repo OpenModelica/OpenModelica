@@ -7682,6 +7682,8 @@ case eqn as SES_RESIZABLE_ASSIGN() then
   let forIter = (iters |> it => forIterator(it, context, &preExp, &varDecls, &varFrees, &auxFunction, &sub);separator="\n";empty)
   let forNames = (iters |> it => forIteratorName(it, context, &preExp, &varDecls, &varFrees, &auxFunction, &sub);separator=", ";empty)
   let forTail = (iters |> it => "}";separator="\n";empty)
+  let loop = match context case JACOBIAN_CONTEXT() then "" else genericCallInline(eqn.call_index, forIter, preExp, forTail, &varDecls, &varFrees, &auxFunction)
+  if loop then loop else
   <<
     <%forIter%>
     <%preExp%>
@@ -8877,6 +8879,67 @@ template genericCallBodies(list<SimGenericCall> genericCalls, Context context)
   ; separator="\n\n")
 end genericCallBodies;
 
+template genericCallInline(Integer call_index, Text forIter, Text forPreExp, Text forTail, Text &varDecls, Text &varFrees, Text &auxFunction)
+ "The loop of a resizable generic call with the body of the call in it, so
+  that the C compiler can optimize the loop. If the body divides by values
+  that the loop does not change, it divides without a check when they are
+  not zero. Empty if the call must stay a call."
+::=
+  match getSimCode()
+  case SIMCODE(__) then
+    match getGenericCall(generic_loop_calls, call_index)
+    case SOME(call as SINGLE_GENERIC_CALL(resizable = true)) then
+      let body = genericCallInlineBody(call, contextSimulationNonDiscrete, &auxFunction)
+      let loop =
+        <<
+        <%forIter%>
+        <%forPreExp%>
+        <%body%>
+        <%forTail%>
+        >>
+      if body then
+        (match loopInvariantDivisors(call)
+          case {} then loop
+          case divisors then
+            let &preExp = buffer ""
+            let checks = (divisors |> d => '(<%daeExp(d, contextSimulationNonDiscrete, &preExp, &varDecls, &varFrees, &auxFunction)%>) != 0.0' ; separator = " && ")
+            <<
+            <%preExp%>
+            if (<%checks%>) {
+              <%forIter%>
+              <%forPreExp%>
+              <%genericCallInlineBody(call, checkedDivisorsContext(divisors), &auxFunction)%>
+              <%forTail%>
+            } else {
+              <%loop%>
+            }
+            >>)
+end genericCallInline;
+
+template genericCallInlineBody(SimGenericCall call, Context context, Text &auxFunction)
+ "The body of a resizable generic call, empty for a start attribute."
+::=
+  match call
+  case SINGLE_GENERIC_CALL(__) then
+    let &sub = buffer ""
+    let &preExp = buffer ""
+    let &varDecls = buffer ""
+    let &varFrees = buffer ""
+    let body_ = genericCallLhsRhs(lhs, rhs, context, &preExp, &varDecls, &varFrees, &auxFunction)
+    let iter_ = (iters |> iter => resizableIterator(iter, context, &preExp, &varDecls, &varFrees, &auxFunction, &sub); separator = "\n")
+    let isStart = match lhs case CREF(componentRef=cr) then (if isStartCref(cr) then "true")
+    if isStart then "" else
+    <<
+    {
+      <%varDecls%>
+      <%iter_%>
+      <%preExp%>
+      <%body_%>;
+      <%varFrees%>
+    }
+    >>
+end genericCallInlineBody;
+
 template genericCallLhsRhs(DAE.Exp lhs, DAE.Exp rhs, Context context, Text &preExp, Text &varDecls, Text &varFrees, Text &auxFunction)
 ::= match lhs
     case CREF(componentRef=cr, ty = T_ARRAY()) then
@@ -8992,7 +9055,7 @@ template forIterator(SimIterator iter, Context context, Text &preExp, Text &varD
     // Emit them inside the loop body so expressions referencing them compile correctly.
     let subIterDecls = (sub_iter |> si => subIterator(si, iter_, context, &preExp, &varDecls, &varFrees, &auxFunction, &sub); separator="\n")
     <<
-    for(modelica_integer <%iter_%>=<%start_%>; (<%step_%>) > 0 ? <%iter_%> <= (<%stop_%>) : <%iter_%> >= (<%stop_%>); <%iter_%>+=<%step_%>){
+    for(modelica_integer <%iter_%>=<%start_%>, <%iter_%>_stop=<%stop_%>, <%iter_%>_step=<%step_%>; <%iter_%>_step > 0 ? <%iter_%> <= <%iter_%>_stop : <%iter_%> >= <%iter_%>_stop; <%iter_%>+=<%iter_%>_step){
     <%if subIterDecls then subIterDecls%>
     >>
   case SIM_ITERATOR_LIST() then
