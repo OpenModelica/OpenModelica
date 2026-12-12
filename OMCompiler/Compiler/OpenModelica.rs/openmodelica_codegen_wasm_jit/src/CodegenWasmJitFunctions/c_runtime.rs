@@ -1713,27 +1713,46 @@ pub(super) fn emit_terminate(ctx: &mut FnCtx, message: &DAE::Exp, source: &DAE::
 }
 
 /// What the C templates emit after the assignment of a `reinit`: the log line
-/// and `needToIterate`.
+/// and `needToIterate`. A slice has no value in the line.
 pub(super) fn emit_reinit_note(ctx: &mut FnCtx, state: &DAE::ComponentRef) -> Result<()> {
     use we::Instruction as I;
-    let mut name = String::new();
-    if !push_dumped_cref(state, &mut name) {
-        return Err("CodegenWasmJit: reinit of this variable is not lowered for a C model");
-    }
-    ctx.emit(Op::CStr(format!("reinit {name} = %g").as_str().into()));
-    // `cref(stateVar)` of an array is its first element.
-    let first =
-        openmodelica_frontend_base::ComponentReference::crefArrayGetFirstCref(&metamodelica::Ref::new(state.clone()))
+    let state_ref = metamodelica::Ref::new(state.clone());
+    if only_index_subscripts(state) {
+        let name = openmodelica_codegen_util::SimCodeCodegenUtil::crefStrNoUnderscore(state_ref.clone())?;
+        ctx.emit(Op::CStr(
+            format!("reinit {} = %g", name.replace('%', "%%")).as_str().into(),
+        ));
+        // `cref(stateVar)` of an array is its first element.
+        let first = openmodelica_frontend_base::ComponentReference::crefArrayGetFirstCref(&state_ref)
             .map_err(|_| "CodegenWasmJit: reinit of this variable is not lowered for a C model")?;
-    match compile_sim_cref_read(ctx, &first)? {
-        Some(WTy::F64) => {}
-        _ => return Err("CodegenWasmJit: reinit of a variable that is not a Real"),
+        match compile_sim_cref_read(ctx, &first)? {
+            Some(WTy::F64) => {}
+            _ => return Err("CodegenWasmJit: reinit of a variable that is not a Real"),
+        }
+    } else {
+        let name = openmodelica_frontend_dump::ComponentReferenceBasics::printComponentRefStr(&state_ref)?;
+        ctx.emit(Op::CStr(format!("reinit {}", name.replace('%', "%%")).as_str().into()));
+        ctx.emit(I::F64Const(0.0f64.into()));
     }
     ctx.emit(runtime_call("omc_reinit_message", &[VTy::Ptr, VTy::F64], None));
     ctx.emit_c_base(CRegion::Info)?;
     ctx.emit(I::I32Const(1));
     ctx.emit(I::I32Store(mem_arg(need_to_iterate(), 2)));
     Ok(())
+}
+
+fn only_index_subscripts(cr: &DAE::ComponentRef) -> bool {
+    use DAE::ComponentRef as C;
+    let (subs, rest) = match cr {
+        C::CREF_IDENT { subscriptLst, .. } => (subscriptLst, None),
+        C::CREF_QUAL {
+            subscriptLst,
+            componentRef,
+            ..
+        } => (subscriptLst, Some(componentRef)),
+        _ => return true,
+    };
+    subs.iter().all(|s| matches!(&**s, DAE::Subscript::INDEX { .. })) && rest.is_none_or(|r| only_index_subscripts(r))
 }
 
 /// `discreteCall == 1`, the guard of a when-statement.
