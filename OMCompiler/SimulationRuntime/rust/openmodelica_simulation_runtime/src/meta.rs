@@ -665,7 +665,13 @@ fn log_jac_a(j: &JACOBIAN) {
         return;
     };
     omclog::info(omclog::SIMULATION, true, "Initialized Jacobian:");
-    omclog::info!(omclog::SIMULATION, false, "columns: {} rows: {}", j.sizeCols, j.sizeRows);
+    omclog::info!(
+        omclog::SIMULATION,
+        false,
+        "columns: {} rows: {}",
+        j.sizeCols,
+        j.sizeRows
+    );
     omclog::info!(omclog::SIMULATION, false, "NNZ: {} colors: {}", sp.nnz, sp.maxColors);
     omclog::close(omclog::SIMULATION);
 }
