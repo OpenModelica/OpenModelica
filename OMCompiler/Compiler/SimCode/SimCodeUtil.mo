@@ -12336,8 +12336,8 @@ algorithm
   end if;
 end exportIfAlgebraicState;
 
-public constant String FMI_LS_DAE_DRAFT_DATE = "2026-09-02";
-public constant String FMI_LS_DAE_DRAFT_COMMIT = "78313f4";
+public constant String FMI_LS_DAE_DRAFT_DATE = "2026-09-11";
+public constant String FMI_LS_DAE_DRAFT_COMMIT = "e5b8ffa";
 
 
 protected function hasLargeEquationSystems "Returns true if the model contains large linear or nonlinear equation
