@@ -39,6 +39,9 @@ fn link_runtime_c() {
     let Ok(dir) = std::env::var("OMC_RUNTIME_C_DIR") else {
         return;
     };
+    if std::env::var("CARGO_CFG_TARGET_ARCH").as_deref() == Ok("wasm32") {
+        return;
+    }
     println!("cargo:rustc-link-search=native={dir}");
     println!("cargo:rustc-link-lib=dylib=OpenModelicaRuntimeC");
     match std::env::var("CARGO_CFG_TARGET_OS").as_deref() {
@@ -51,6 +54,240 @@ fn link_runtime_c() {
 
 /// ld64 defaults a dylib's install name to its output path in the cargo target
 /// directory, which every simulation linking it would then load from.
+/// setjmp/longjmp over the exception-handling proposal (exnref).
+fn wasm_c_flags(b: &mut cc::Build) {
+    if wasm_side_module() {
+        b.flag("-fPIC");
+    }
+    b.flag("-fvisibility=default")
+        .flag("-mllvm")
+        .flag("-wasm-enable-sjlj")
+        .flag("-fwasm-exceptions")
+        .flag("-mllvm")
+        .flag("-wasm-use-legacy-eh=false");
+}
+
+/// The FMU component links this crate as a side module beside the model and
+/// `libc.so`, not as the runtime module.
+fn wasm_side_module() -> bool {
+    std::env::var_os("CARGO_FEATURE_FMI_WIT").is_some()
+}
+
+/// The files of libOpenModelicaRuntimeC that the wasm runtime module needs.
+const RUNTIME_C_WASM: &[&str] = &[
+    "gc/omc_alloc.c",
+    "gc/omc_gc.c",
+    "gc/omc_rc.c",
+    "util/ModelicaUtilities.c",
+    "util/OldModelicaTables.c",
+    "util/base_array.c",
+    "util/boolean_array.c",
+    "util/context.c",
+    "util/division.c",
+    "util/doubleEndedList.c",
+    "util/generic_array.c",
+    "util/index_spec.c",
+    "util/integer_array.c",
+    "util/libcsv.c",
+    "util/list.c",
+    "util/modelica_string.c",
+    "util/modelica_string_lit.c",
+    "util/omc_box.c",
+    "util/omc_error.c",
+    "util/omc_file.c",
+    "util/omc_fmu_init.c",
+    "util/omc_fmu_paramdeps.c",
+    "util/omc_init.c",
+    "util/omc_init_bin.c",
+    "util/omc_mmap.c",
+    "util/omc_msvc.c",
+    "util/omc_numbers.c",
+    "util/omc_stackoverflow.c",
+    "util/omc_str_utils.c",
+    "util/omc_string.c",
+    "util/rational.c",
+    "util/read_csv.c",
+    "util/read_matlab4.c",
+    "util/real_array.c",
+    "util/ringbuffer.c",
+    "util/rtclock.c",
+    "util/simulation_options.c",
+    "util/string_array.c",
+    "util/tinymt64.c",
+    "util/utility.c",
+    "util/varinfo.c",
+    "util/write_csv.c",
+    "util/write_matlab4.c",
+];
+
+/// libc and libm functions the generated code calls that the runtime itself
+/// may not: an export pulls them out of the archives.
+const LIBC_WASM_EXPORTS: &str = "malloc free calloc realloc memcpy memmove memset memcmp strlen strcmp strncmp strcpy strncpy \
+     strcat strdup strchr strstr sprintf snprintf vsnprintf printf fprintf puts fputs fflush sin cos \
+     tan asin acos atan atan2 sinh cosh tanh exp log log10 log2 pow sqrt fabs floor ceil fmod round \
+     trunc cbrt hypot expm1 log1p erf erfc tgamma lgamma fmin fmax nearbyint rint lround llround \
+     asinh acosh atanh exp2 frexp ldexp modf copysign nextafter remainder setvbuf fopen fclose fread \
+     fwrite fgets fseek ftell getenv atoi atof strtod strtol abort exit";
+
+/// The wasm runtime module: this crate with libOpenModelicaRuntimeC compiled to
+/// wasm32, linked as one module that exports every symbol, its memory, table
+/// and stack pointer, for the model and its libraries to link against.
+fn build_runtime_c_wasm() {
+    println!("cargo:rustc-check-cfg=cfg(omc_host)");
+    if std::env::var("CARGO_CFG_TARGET_OS").as_deref() != Ok("wasi") {
+        return;
+    }
+    let dirs = std::env::var("OMC_SIMRT_INCLUDE_DIRS").expect("OMC_SIMRT_INCLUDE_DIRS (CMake sets it)");
+    let src = dirs
+        .split(';')
+        .map(PathBuf::from)
+        .find(|d| d.join("util/omc_error.c").exists())
+        .expect("OMC_SIMRT_INCLUDE_DIRS has no SimulationRuntime/c");
+    let mut b = cc::Build::new();
+    wasm_c_flags(&mut b);
+    b.include(&src)
+        .include(src.join("util"))
+        .define("OM_HAVE_PTHREADS", None)
+        .warnings(false)
+        .flag("-Wno-pointer-integer-compare")
+        .link_lib_modifier("+whole-archive");
+    for f in RUNTIME_C_WASM {
+        let path = src.join(f);
+        println!("cargo:rerun-if-changed={}", path.display());
+        b.file(path);
+    }
+    b.compile("OpenModelicaRuntimeC");
+
+    println!("cargo:rerun-if-env-changed=WASI_SYSROOT");
+    if wasm_side_module() {
+        // Not `libsetjmp.so`: the component has no copy of it.
+        let sysroot = std::env::var("WASI_SYSROOT").expect("WASI_SYSROOT");
+        let lib = PathBuf::from(sysroot).join("lib/wasm32-wasip1");
+        println!("cargo:rustc-cdylib-link-arg={}", lib.join("libsetjmp.a").display());
+        return;
+    }
+    if let Ok(sysroot) = std::env::var("WASI_SYSROOT") {
+        let lib = PathBuf::from(sysroot).join("lib/wasm32-wasip1");
+        println!("cargo:rustc-link-search=native={}", lib.display());
+        // All of libc, for the libraries a model loads: they link against the
+        // `libc.so` of the same sysroot. Its functions are hidden in `libc.a`, so
+        // `--export-dynamic` leaves them out.
+        let so = lib.join("libc.so");
+        println!("cargo:rerun-if-changed={}", so.display());
+        let bytes = std::fs::read(&so).unwrap_or_else(|e| panic!("{}: {e}", so.display()));
+        for name in wasm_export_names(&bytes) {
+            println!("cargo:rustc-cdylib-link-arg=--export-if-defined={name}");
+        }
+    }
+    // omc's host serves `omc_libm` and `omc_clock`.
+    println!("cargo:rustc-cfg=omc_host");
+    // Ahead of libc: these definitions win over its own.
+    println!("cargo:rerun-if-changed=src/host_libm.c");
+    let mut libm = cc::Build::new();
+    wasm_c_flags(&mut libm);
+    libm.file("src/host_libm.c")
+        .link_lib_modifier("+whole-archive")
+        .compile("omc_host_libm");
+    println!("cargo:rustc-cdylib-link-arg=--allow-multiple-definition");
+    println!("cargo:rustc-link-lib=static:+whole-archive=c");
+    // What all of libc needs beyond Rust's builtins (`long double`).
+    println!("cargo:rustc-link-lib=static=clang_rt.builtins-wasm32");
+    println!("cargo:rustc-link-lib=static=setjmp");
+    for arg in [
+        "--export-dynamic",
+        "--growable-table",
+        "--export-table",
+        "--export=__stack_pointer",
+        "--export=__wasm_call_ctors",
+        "--export=__wasilibc_cwd",
+        // libc's data the wasm builds of the external libraries reach.
+        "--export=errno",
+        "--export=stdout",
+        "--export=stderr",
+        "--export=_CLOCK_MONOTONIC",
+    ] {
+        println!("cargo:rustc-cdylib-link-arg={arg}");
+    }
+    for f in LIBC_WASM_EXPORTS.split_whitespace() {
+        println!("cargo:rustc-cdylib-link-arg=--export={f}");
+    }
+}
+
+fn leb(b: &[u8], p: &mut usize) -> usize {
+    let (mut v, mut shift) = (0, 0);
+    loop {
+        let byte = b[*p];
+        *p += 1;
+        v |= ((byte & 0x7f) as usize) << shift;
+        if byte & 0x80 == 0 {
+            return v;
+        }
+        shift += 7;
+    }
+}
+
+/// The names a wasm module exports.
+fn wasm_export_names(b: &[u8]) -> Vec<String> {
+    let mut names = Vec::new();
+    let mut p = 8;
+    while p < b.len() {
+        let id = b[p];
+        p += 1;
+        let size = leb(b, &mut p);
+        let end = p + size;
+        if id == 7 {
+            let mut q = p;
+            for _ in 0..leb(b, &mut q) {
+                let len = leb(b, &mut q);
+                names.push(String::from_utf8_lossy(&b[q..q + len]).into_owned());
+                q += len + 1;
+                leb(b, &mut q);
+            }
+        }
+        p = end;
+    }
+    names
+}
+
+/// The wasm32 SUNDIALS, KLU, LIS and PRIMME archives of the wasm runtime module
+/// (`OMC_SUNDIALS_WASM_DIR` from CMake), in link order: each may only depend on
+/// later ones.
+fn link_sundials_wasm() {
+    const LIBS: &[&str] = &[
+        "sundials_kinsol",
+        "sundials_idas",
+        "sundials_cvode",
+        "sundials_sunlinsolklu",
+        "sundials_sunlinsoldense",
+        "sundials_sunmatrixsparse",
+        "sundials_sunmatrixdense",
+        "sundials_nvecserial",
+        "sundials_core",
+        "klu",
+        "amd",
+        "colamd",
+        "btf",
+        "suitesparseconfig",
+        "lis",
+        "primme",
+    ];
+    println!("cargo:rerun-if-env-changed=OMC_SUNDIALS_WASM_DIR");
+    if std::env::var("CARGO_CFG_TARGET_OS").as_deref() != Ok("wasi") {
+        return;
+    }
+    let Ok(dir) = std::env::var("OMC_SUNDIALS_WASM_DIR") else {
+        return;
+    };
+    let lib = PathBuf::from(dir).join("lib");
+    println!("cargo:rustc-link-search=native={}", lib.display());
+    for l in LIBS {
+        let archive = lib.join(format!("lib{l}.a"));
+        assert!(archive.exists(), "{} is missing", archive.display());
+        println!("cargo:rustc-link-lib=static={l}");
+        println!("cargo:rerun-if-changed={}", archive.display());
+    }
+}
+
 fn macos_install_name() {
     if matches!(std::env::var("CARGO_CFG_TARGET_OS").as_deref(), Ok("macos" | "ios")) {
         println!("cargo:rustc-cdylib-link-arg=-Wl,-install_name,@rpath/libSimulationRuntimeRust.dylib");
@@ -104,6 +341,8 @@ fn export_shim_entry_points() {
     match std::env::var("CARGO_CFG_TARGET_OS").as_deref() {
         // link.exe honours the objects' __declspec(dllexport) alongside its /DEF.
         Ok("windows") => {}
+        // The wasm runtime module exports every symbol (`--export-dynamic`).
+        Ok("wasi") => {}
         Ok("macos" | "ios") => {
             let path = out.join("shim_exports.txt");
             let names: String = SHIM_ENTRY_POINTS.iter().map(|s| format!("_{s}\n")).collect();
@@ -128,7 +367,7 @@ const SKIP: &[&str] = &["rtclock_t"];
 /// Mirrored for the simulation runtime only: an FMU compiles its own.
 const NOT_FMI: &[&str] = &["threadData_t"];
 /// The attribute of a field that only a unix target has.
-const UNIX_GATE: &str = "#[cfg(unix)]";
+const UNIX_GATE: &str = "#[cfg(any(unix, target_os = \"wasi\"))]";
 /// `field in Rust` -> `field in C`, where the C name is a Rust keyword.
 const RENAME: &[(&str, &str)] = &[("ty", "type")];
 /// Mirrors of a plain C `struct` with no typedef, which C must name with the tag.
@@ -158,6 +397,9 @@ fn main() {
     let trampolines = shim_trampolines();
     let mut shim = cc::Build::new();
     shim.file("src/shim.c").warnings(true);
+    if std::env::var("CARGO_CFG_TARGET_ARCH").as_deref() == Ok("wasm32") {
+        wasm_c_flags(&mut shim);
+    }
     if trampolines {
         shim.define("OMR_SHIM_TRAMPOLINES", None);
     }
@@ -166,6 +408,8 @@ fn main() {
         export_shim_entry_points();
     }
     link_runtime_c();
+    build_runtime_c_wasm();
+    link_sundials_wasm();
     macos_install_name();
     link_blas();
     println!("cargo:rerun-if-changed=src/abi.rs");

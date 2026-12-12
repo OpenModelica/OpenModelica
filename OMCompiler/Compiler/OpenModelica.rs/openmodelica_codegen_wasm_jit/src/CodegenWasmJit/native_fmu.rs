@@ -135,11 +135,16 @@ pub fn available() -> Vec<String> {
     names
 }
 
+/// Nothing to announce: this omc compiles in process.
+#[cfg(all(feature = "fmu-native", not(target_arch = "wasm32")))]
+pub fn preload_aot_compiler() {}
+
 /// Compile `component` to machine code for `p`. The engine configuration must be
 /// the loader's — a mismatch is rejected at load time, not here.
 #[cfg(all(feature = "fmu-native", not(target_arch = "wasm32")))]
 pub fn precompile(component: &[u8], p: &Platform) -> Result<Vec<u8>> {
     let mut cfg = wasmtime::Config::new();
+    cfg.parallel_compilation(!super::entry::single_threaded());
     cfg.wasm_component_model(true);
     // A model with external "C" carries the `model_error` tag its call sites catch.
     cfg.wasm_exceptions(true);
@@ -157,10 +162,6 @@ pub fn precompile(component: &[u8], p: &Platform) -> Result<Vec<u8>> {
         "CodegenWasmJit: cannot compile the component for the FMU platform"
     })
 }
-
-/// Nothing to announce: this omc compiles in process.
-#[cfg(all(feature = "fmu-native", not(target_arch = "wasm32")))]
-pub fn preload_aot_compiler() {}
 
 #[cfg(target_arch = "wasm32")]
 thread_local! {

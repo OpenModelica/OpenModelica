@@ -91,6 +91,17 @@ impl Natives {
     pub fn call(&mut self, _index: u32, _args: &[Value]) -> Result<Vec<Value>, String> {
         Err("native externals are not served on this host".to_string())
     }
+    pub fn usertab(&self, _table_name: &str, _nipo: i32) -> Result<Usertab, String> {
+        Err("native externals are not served on this host".to_string())
+    }
+}
+
+/// What MSL's `usertab` returned: its result, `dim`, `colWise` and the table.
+pub struct Usertab {
+    pub result: i32,
+    pub dim: [i32; 2],
+    pub col_wise: i32,
+    pub table: Vec<f64>,
 }
 
 #[cfg(unix)]
@@ -259,6 +270,7 @@ mod unix {
         fns: Vec<Resolved>,
         /// External-object pointers, by the handle the model holds; 0 is null.
         registry: Vec<usize>,
+        usertab: Option<usize>,
     }
 
     unsafe impl Send for Natives {}
@@ -358,7 +370,49 @@ mod unix {
                     ret_bytes,
                 });
             }
-            Ok(Natives { fns, registry: vec![0] })
+            Ok(Natives {
+                fns,
+                registry: vec![0],
+                usertab: resolve(&handles, "usertab"),
+            })
+        }
+
+        /// MSL's `usertab` of the libraries, with the table copied out.
+        pub fn usertab(&self, table_name: &str, nipo: i32) -> Result<super::Usertab, String> {
+            type F = unsafe extern "C-unwind" fn(
+                *mut libc::c_char,
+                libc::c_int,
+                *mut libc::c_int,
+                *mut libc::c_int,
+                *mut *mut f64,
+            ) -> libc::c_int;
+            let addr = self.usertab.ok_or("Function \"usertab\" is not implemented")?;
+            let f = unsafe { std::mem::transmute::<usize, F>(addr) };
+            let name = CString::new(table_name).map_err(|_| "a table name has an interior NUL")?;
+            let (mut dim, mut col_wise, mut table) = ([0 as libc::c_int; 2], 0 as libc::c_int, std::ptr::null_mut());
+            error::begin();
+            let outcome = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| unsafe {
+                f(
+                    name.as_ptr() as *mut _,
+                    nipo,
+                    dim.as_mut_ptr(),
+                    &mut col_wise,
+                    &mut table,
+                )
+            }));
+            let failure = error::end();
+            let result = outcome.map_err(|_| failure.unwrap_or_else(|| "`usertab` failed".to_string()))?;
+            let n = (dim[0].max(0) as usize) * (dim[1].max(0) as usize);
+            let table = match (result, table.is_null()) {
+                (0, false) => unsafe { std::slice::from_raw_parts(table, n) }.to_vec(),
+                _ => Vec::new(),
+            };
+            Ok(super::Usertab {
+                result,
+                dim,
+                col_wise,
+                table,
+            })
         }
 
         /// Call function `index` with `args` as [`marshal::gather`] laid them out;
@@ -442,6 +496,7 @@ mod unix {
                         records.push(buf);
                         Cell(p)
                     }
+                    (Ty::Array(_), Value::Addr(p)) => Cell(*p),
                     (Ty::Array(_), Value::Bytes(b)) => {
                         let mut buf = b.clone();
                         // An empty array still needs an address.

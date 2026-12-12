@@ -23,10 +23,17 @@ fn member(t: &SigTy) -> Option<(u32, u32, Vec<(u32, VTy)>)> {
     match t {
         SigTy::Real => Some((8, 8, vec![(0, VTy::F64)])),
         SigTy::Int | SigTy::Bool => Some((4, 4, vec![(0, VTy::I32)])),
-        SigTy::Str | SigTy::Ptr => Some((8, 8, vec![(0, VTy::Ptr)])),
+        SigTy::Str | SigTy::Ptr => Some((c_layout::ptr_size(), c_layout::ptr_size(), vec![(0, VTy::Ptr)])),
         SigTy::Record { .. } => layout(t).map(|l| (l.size, l.align, l.scalars)),
-        _ if c_arrays::value_array(t).is_some() || c_arrays::record_array(t).is_some() => {
-            Some((c_arrays::BASE_ARRAY_SIZE, 8, c_arrays::base_array().fields.clone()))
+        _ if c_arrays::value_array(t).is_some()
+            || c_arrays::record_array(t).is_some()
+            || c_arrays::struct_record_array(t).is_some() =>
+        {
+            Some((
+                c_arrays::base_array_size(),
+                c_layout::ptr_size(),
+                c_arrays::base_array().fields.clone(),
+            ))
         }
         _ => None,
     }
@@ -61,19 +68,36 @@ pub(crate) fn struct_record(t: &SigTy) -> Option<Layout> {
     layout(t)
 }
 
-/// The C name of the record type, `underscorePath` of its path.
+/// The C name of the record type, `AbsynUtil.pathStringUnquoteReplaceDot` of
+/// its path, as the record declaration has it.
 pub(super) fn c_type(t: &SigTy) -> Result<String> {
     let SigTy::Record { path, .. } = t else {
         return Err(not_lowered("c_type:69"));
     };
-    if path.contains('\'') {
-        return Err(not_lowered("c_type:72"));
-    }
-    Ok(path
-        .split('.')
-        .map(|p| p.replace('_', "__"))
+    Ok(path_idents(path)
+        .into_iter()
+        .map(|p| openmodelica_util::System::unquoteIdentifier(p.replace('_', "__").as_str().into()).to_string())
         .collect::<Vec<_>>()
         .join("_"))
+}
+
+/// The identifiers of a dotted path. A quoted identifier keeps its dots.
+fn path_idents(path: &str) -> Vec<&str> {
+    let (mut idents, mut start, mut quoted, mut escaped) = (Vec::new(), 0, false, false);
+    for (i, c) in path.char_indices() {
+        match c {
+            _ if escaped => escaped = false,
+            '\\' if quoted => escaped = true,
+            '\'' => quoted = !quoted,
+            '.' if !quoted => {
+                idents.push(&path[start..i]);
+                start = i + 1;
+            }
+            _ => {}
+        }
+    }
+    idents.push(&path[start..]);
+    idents
 }
 
 pub(super) fn trivial(t: &SigTy) -> Result<bool> {
@@ -119,13 +143,13 @@ pub(super) fn release_before(ctx: &mut FnCtx, t: &SigTy, ptr: u32) -> Result<()>
 /// Copy `size` bytes from `*src` to `*dst`.
 pub(super) fn copy_bytes(ctx: &mut FnCtx, src: u32, dst: u32, size: u32) {
     use we::Instruction as I;
-    let mut off = 0;
-    while off + 8 <= size {
+    let (mut off, word) = (0, c_layout::ptr_size());
+    while off + word <= size {
         ctx.emit(I::LocalGet(dst));
         ctx.emit(I::LocalGet(src));
         ctx.emit(Op::PtrLoad(off));
         ctx.emit(Op::PtrStore(off));
-        off += 8;
+        off += word;
     }
     if off < size {
         ctx.emit(I::LocalGet(dst));
@@ -174,19 +198,33 @@ pub(super) fn init_var(ctx: &mut FnCtx, v: &SimCodeFunction::Variable::Variable,
         return Err(not_lowered("init_var:175"));
     }
     let (_, t) = var_name_ty(v)?;
-    let path = match &t {
+    emit_construct(ctx, ty, &t, ptr, true)?;
+    if let Some(value) = value {
+        let lhs = DAE::Exp::CREF {
+            componentRef: name.clone(),
+            ty: ty.clone(),
+        };
+        compile_assign(ctx, &lhs, value)?;
+    }
+    Ok(())
+}
+
+/// `<R>_construct(threadData, *ptr)` of the record type `ty` (`t`): with the
+/// members of `ty` bound from outside, `<R>_<i>..._construct_p` and their
+/// values (`recordInitOutsideBindings`). `declared`: the declaration of `R`
+/// is known, without a member bound from outside, which makes
+/// `<R>_construct_p` take it.
+fn emit_construct(ctx: &mut FnCtx, ty: &DAE::Type, t: &SigTy, ptr: u32, declared: bool) -> Result<()> {
+    let path = match t {
         SigTy::Record { path, .. } => path.clone(),
         _ => return Err(not_lowered("init_var:180")),
     };
-    // A member bound from outside makes `<R>_construct_p` take it.
-    if record_decl_fields(&path).is_none_or(|d| d.iter().any(|f| f.bind_outside)) {
+    if declared && record_decl_fields(&path).is_none_or(|d| d.iter().any(|f| f.bind_outside)) {
         return Err(not_lowered("init_var:184"));
     }
-    // `recordInitOutsideBindings`: the members of the type that are bound
-    // from outside go to `<R>_<i>..._construct_p`.
     let mut suffix = String::new();
     let mut outside = Vec::new();
-    if let DAE::Type::T_COMPLEX { varLst, .. } = &**ty {
+    if let DAE::Type::T_COMPLEX { varLst, .. } = ty {
         for (i, m) in (&**varLst).into_iter().enumerate() {
             if !m.bind_from_outside {
                 continue;
@@ -201,26 +239,19 @@ pub(super) fn init_var(ctx: &mut FnCtx, v: &SimCodeFunction::Variable::Variable,
     ctx.emit_thread_data();
     ctx.emit(we::Instruction::LocalGet(ptr));
     if outside.is_empty() {
-        ctx.emit(call(format!("{}_construct_p", c_type(&t)?), &[A::P, A::P], None));
-    } else {
-        let mut in_tys = vec![SigTy::Ptr];
-        let mut strings = Vec::new();
-        for (e, mt) in &outside {
-            c_runtime::push_arg(ctx, e, mt, &mut strings)?;
-            in_tys.push(mt.clone());
-        }
-        let sig = c_runtime::c_signature(format!("{}{suffix}_construct_p", c_type(&t)?), &in_tys, &[]);
-        ctx.emit(Op::CCall(Arc::new(sig)));
-        for s in strings {
-            c_runtime::release_string(ctx, s);
-        }
+        ctx.emit(call(format!("{}_construct_p", c_type(t)?), &[A::P, A::P], None));
+        return Ok(());
     }
-    if let Some(value) = value {
-        let lhs = DAE::Exp::CREF {
-            componentRef: name.clone(),
-            ty: ty.clone(),
-        };
-        compile_assign(ctx, &lhs, value)?;
+    let mut in_tys = vec![SigTy::Ptr];
+    let mut strings = Vec::new();
+    for (e, mt) in &outside {
+        c_runtime::push_arg(ctx, e, mt, &mut strings)?;
+        in_tys.push(mt.clone());
+    }
+    let sig = c_runtime::c_signature(format!("{}{suffix}_construct_p", c_type(t)?), &in_tys, &[]);
+    ctx.emit(Op::CCall(Arc::new(sig)));
+    for s in strings {
+        c_runtime::release_string(ctx, s);
     }
     Ok(())
 }
@@ -243,7 +274,7 @@ fn array_element(ctx: &mut FnCtx, a: &DAE::Exp, sub: &List<metamodelica::Ref<DAE
     let arr = c_arrays::compile_array(ctx, a)?;
     let out = ctx.alloc_temp(VTy::Ptr);
     ctx.emit(I::LocalGet(arr));
-    ctx.emit(Op::PtrLoad(c_arrays::DATA));
+    ctx.emit(Op::PtrLoad(c_arrays::data_off()));
     let w = compile_exp(ctx, index)?;
     coerce(ctx, w, WTy::I32);
     ctx.emit(I::I32Const(1));
@@ -284,6 +315,20 @@ pub(super) fn compile_struct(ctx: &mut FnCtx, e: &DAE::Exp) -> Result<u32> {
             let (ptr, ft) = field(ctx, &t, base, fieldName)?;
             struct_record(&ft).ok_or_else(|| not_lowered("compile_struct:217"))?;
             Ok(ptr)
+        }
+        // A function value returns its record unboxed here.
+        E::UNBOX { exp, .. } if matches!(&**exp, E::CALL { attr, .. } if attr.isFunctionPointerCall) => {
+            compile_struct(ctx, exp)
+        }
+        E::CALL { path, expLst, attr } if attr.isFunctionPointerCall => {
+            let Absyn::Path::IDENT { name } = &**path else {
+                return Err(not_lowered("compile_struct:function value"));
+            };
+            let (outs, results) = super::c_closures::emit_call_values(ctx, name, expLst, &attr.ty)?;
+            match (outs.first().map(|o| o.as_slice()), results.first()) {
+                (Some([slot]), Some(r)) if struct_record(r).is_some() => Ok(*slot),
+                _ => Err(not_lowered("compile_struct:function value")),
+            }
         }
         E::CALL { path, expLst, attr } if !attr.isFunctionPointerCall && !attr.builtin => {
             let mangled = mangle(path)?;
@@ -675,7 +720,7 @@ fn assign_member(ctx: &mut FnCtx, t: &SigTy, dst: u32, rhs: &DAE::Exp, fresh: bo
             match fresh {
                 // `omc_array_release(&m); m = a; omc_array_retain(&m);`
                 true => {
-                    for off in (0..c_arrays::BASE_ARRAY_SIZE).step_by(8) {
+                    for off in (0..c_arrays::base_array_size()).step_by(c_layout::ptr_size() as usize) {
                         ctx.emit(I::LocalGet(dst));
                         ctx.emit(I::LocalGet(src));
                         ctx.emit(Op::PtrLoad(off));
@@ -847,7 +892,7 @@ fn fill_from_vars(ctx: &mut FnCtx, dst: u32, cref: &DAE::ComponentRef) -> Result
                 let arr = c_arrays::compile_sim_array(ctx, &field_cref)?;
                 ctx.emit(I::LocalGet(at));
                 ctx.emit(call(release, &[A::P], None));
-                for o in (0..c_arrays::BASE_ARRAY_SIZE).step_by(8) {
+                for o in (0..c_arrays::base_array_size()).step_by(c_layout::ptr_size() as usize) {
                     ctx.emit(I::LocalGet(at));
                     ctx.emit(I::LocalGet(arr));
                     ctx.emit(Op::PtrLoad(o));
@@ -1003,7 +1048,7 @@ fn copy_external_member(ctx: &mut FnCtx, t: &SigTy, src: u32, dst: u32, to: bool
             ctx.emit(I::LocalGet(dst));
             ctx.emit(I::LocalGet(src));
             ctx.emit(Op::PtrLoad(0));
-            ctx.emit(I::I32Const(core::mem::size_of::<usize>() as i32));
+            ctx.emit(I::I32Const(c_layout::ptr_size() as i32));
             ctx.emit(I::I32Add);
             ctx.emit(Op::PtrStore(0));
         }
@@ -1051,8 +1096,6 @@ pub(crate) struct RecordFile {
 pub(crate) fn record_file(
     decls: &List<SimCodeFunction::RecordDeclaration>,
     functions: &Arc<HashMap<String, c_runtime::CFunction>>,
-    by_name: &HashMap<String, FnInfo>,
-    literals: &mut Literals,
 ) -> Result<RecordFile> {
     use SimCodeFunction::RecordDeclaration as D;
     let mut file = RecordFile::default();
@@ -1092,8 +1135,6 @@ pub(crate) fn record_file(
                 record_fn(
                     &mut file,
                     functions,
-                    by_name,
-                    literals,
                     &mut |ctx| {
                         ctx.thread_data = 0;
                         // A binding can also name a later member, as `ths->m` in C.
@@ -1120,8 +1161,6 @@ pub(crate) fn record_file(
                 record_fn(
                     &mut file,
                     functions,
-                    by_name,
-                    literals,
                     &mut |ctx| {
                         for (k, (_, ft, off)) in l.members.iter().enumerate() {
                             let at = member_ptr(ctx, 1, *off);
@@ -1137,8 +1176,6 @@ pub(crate) fn record_file(
                 record_fn(
                     &mut file,
                     functions,
-                    by_name,
-                    literals,
                     &mut |ctx| {
                         for (_, ft, off) in &l.members {
                             let (src, dst) = (member_ptr(ctx, 0, *off), member_ptr(ctx, 1, *off));
@@ -1155,8 +1192,6 @@ pub(crate) fn record_file(
                         record_fn(
                             &mut file,
                             functions,
-                            by_name,
-                            literals,
                             &mut |ctx| {
                                 for (_, ft, off) in &l.members {
                                     let at = member_ptr(ctx, 0, *off);
@@ -1176,8 +1211,6 @@ pub(crate) fn record_file(
                         record_fn(
                             &mut file,
                             functions,
-                            by_name,
-                            literals,
                             &mut |ctx| {
                                 for (_, ft, off) in &l.members {
                                     let (src, dst) = (member_ptr(ctx, 0, *off), member_ptr(ctx, 1, *off));
@@ -1236,8 +1269,6 @@ pub(crate) fn record_file(
                 record_fn(
                     &mut file,
                     functions,
-                    by_name,
-                    literals,
                     &mut |ctx| {
                         ctx.thread_data = 0;
                         let mut k = 2;
@@ -1301,7 +1332,6 @@ pub(crate) fn record_file(
                 let names: Vec<String> = (&**fieldNames).into_iter().map(|n| n.to_string()).collect();
                 add_desc(&mut file, path, &names)?;
             }
-            _ => return Err(not_lowered("record_file:declaration")),
         }
     }
     Ok(file)
@@ -1334,17 +1364,11 @@ fn construct_member(ctx: &mut FnCtx, v: &SimCodeFunction::Variable::Variable, t:
     };
     match t {
         _ if c_arrays::value_array(t).is_some() => c_arrays::init_var(ctx, v, at, false, false),
-        _ if c_arrays::record_array(t).is_some() => c_arrays::init_record_array(ctx, v, at),
+        _ if c_arrays::record_array(t).is_some() || c_arrays::struct_record_array(t).is_some() => {
+            c_arrays::init_record_array(ctx, v, at)
+        }
         SigTy::Record { .. } => {
-            // A member record bound from outside has its own constructor.
-            if let DAE::Type::T_COMPLEX { varLst, .. } = &**ty
-                && (&**varLst).into_iter().any(|m| m.bind_from_outside)
-            {
-                return Err(not_lowered("construct_member:outside binding"));
-            }
-            ctx.emit_thread_data();
-            ctx.emit(I::LocalGet(at));
-            ctx.emit(call(format!("{}_construct_p", c_type(t)?), &[A::P, A::P], None));
+            emit_construct(ctx, ty, t, at, false)?;
             // `recordVarAllocInit`: the binding after the construction.
             if let Some(value) = value {
                 assign_member(ctx, t, at, value, false)?;
@@ -1393,8 +1417,6 @@ fn member_ptr(ctx: &mut FnCtx, base: u32, off: u32) -> u32 {
 fn record_fn(
     file: &mut RecordFile,
     functions: &Arc<HashMap<String, c_runtime::CFunction>>,
-    by_name: &HashMap<String, FnInfo>,
-    literals: &mut Literals,
     f: &mut dyn FnMut(&mut FnCtx) -> Result<()>,
     fname: String,
     params: Vec<VTy>,
@@ -1404,8 +1426,6 @@ fn record_fn(
         HashMap::default(),
         Vec::new(),
         params.len() as u32,
-        by_name,
-        literals,
         HashMap::default(),
         0,
     );
@@ -1435,6 +1455,12 @@ fn record_fn(
 /// it, as `ths-><name>` in C.
 fn register_member(ctx: &mut FnCtx, name: &str, t: &SigTy, at: u32) {
     use we::Instruction as I;
+    if let Some(fields) = flat_fields(t) {
+        let fields = fields.clone();
+        let locals = c_runtime::load_value(ctx, at, t);
+        ctx.flat.insert(name.to_string(), super::FlatVar { fields, locals });
+        return;
+    }
     let local = match t {
         SigTy::Real | SigTy::Int | SigTy::Bool | SigTy::Str => {
             let v = ctx.alloc_temp(t.vty());
@@ -1474,7 +1500,7 @@ fn store_member(ctx: &mut FnCtx, t: &SigTy, at: u32, input: u32, counted: bool) 
             }
         }
         _ => {
-            let size = layout(t).map_or(c_arrays::BASE_ARRAY_SIZE, |l| l.size);
+            let size = layout(t).map_or(c_arrays::base_array_size(), |l| l.size);
             if counted {
                 rc_member(ctx, t, at, "release")?;
             }
@@ -1488,13 +1514,27 @@ fn store_member(ctx: &mut FnCtx, t: &SigTy, at: u32, input: u32, counted: bool) 
 }
 
 /// `recordMemberCopy`.
-fn copy_member(ctx: &mut FnCtx, t: &SigTy, src: u32, dst: u32) -> Result<()> {
+pub(super) fn copy_member(ctx: &mut FnCtx, t: &SigTy, src: u32, dst: u32) -> Result<()> {
     use we::Instruction as I;
     match t {
         _ if c_arrays::value_array(t).is_some() => c_arrays::copy_into(ctx, src, dst, t),
         // The elements are structs of scalars.
         _ if let Some((elem, _)) = c_arrays::record_array(t) => {
             c_arrays::copy_data(ctx, src, dst, elem);
+            Ok(())
+        }
+        // `<R>_array_copy_data(src, dst)`: `generic_array_copy_data` with `<R>_copy_p`.
+        _ if let Some((elem, _)) = c_arrays::struct_record_array(t) => {
+            ctx.emit(I::LocalGet(src));
+            ctx.emit(I::LocalGet(dst));
+            ctx.emit(Op::CFnAddr(Arc::new(CFn {
+                name: format!("{}_copy_p", c_type(elem)?).into(),
+                params: (&[VTy::Ptr, VTy::Ptr][..]).into(),
+                result: None,
+                agg: None,
+            })));
+            ctx.emit(Op::CSize(c_arrays::elem_size(elem)));
+            ctx.emit(call("generic_array_copy_data", &[A::Arr, A::P, A::P, A::P], None));
             Ok(())
         }
         SigTy::Record { .. } => {
@@ -1538,19 +1578,47 @@ fn rc_member(ctx: &mut FnCtx, t: &SigTy, at: u32, what: &str) -> Result<()> {
     match t {
         _ if c_arrays::value_array(t).is_some() || c_arrays::record_array(t).is_some() => match what {
             "disown" => {
-                for off in [8, 16] {
+                for off in [c_arrays::dim_size_off(), c_arrays::data_off()] {
                     ctx.emit(I::LocalGet(at));
                     ctx.emit(Op::CSize(0));
                     ctx.emit(Op::PtrStore(off));
                 }
                 ctx.emit(I::LocalGet(at));
                 ctx.emit(I::I32Const(0));
-                ctx.emit(I::I32Store(mem_arg(28, 2)));
+                ctx.emit(I::I32Store(mem_arg(c_arrays::owns_data_off(), 2)));
             }
             "release" => {
                 let elem = c_arrays::value_array(t).map_or(&SigTy::Real, |(e, _)| e);
                 ctx.emit(I::LocalGet(at));
                 ctx.emit(call(c_arrays::release_fn(elem), &[A::P], None));
+            }
+            _ => {
+                ctx.emit(I::LocalGet(at));
+                ctx.emit(call(format!("omc_array_{what}"), &[A::P], None));
+            }
+        },
+        // `<R>_array_release(a)`: `omc_record_array_release` with `<R>_release_p`.
+        _ if let Some((elem, _)) = c_arrays::struct_record_array(t) => match what {
+            "release" if !trivial(elem)? => {
+                ctx.emit(I::LocalGet(at));
+                ctx.emit(Op::CFnAddr(Arc::new(CFn {
+                    name: format!("{}_release_p", c_type(elem)?).into(),
+                    params: (&[VTy::Ptr][..]).into(),
+                    result: None,
+                    agg: None,
+                })));
+                ctx.emit(Op::CSize(c_arrays::elem_size(elem)));
+                ctx.emit(call("omc_record_array_release", &[A::P, A::P, A::P], None));
+            }
+            "disown" => {
+                for off in [c_arrays::dim_size_off(), c_arrays::data_off()] {
+                    ctx.emit(I::LocalGet(at));
+                    ctx.emit(Op::CSize(0));
+                    ctx.emit(Op::PtrStore(off));
+                }
+                ctx.emit(I::LocalGet(at));
+                ctx.emit(I::I32Const(0));
+                ctx.emit(I::I32Store(mem_arg(c_arrays::owns_data_off(), 2)));
             }
             _ => {
                 ctx.emit(I::LocalGet(at));

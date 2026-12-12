@@ -2,11 +2,10 @@
 //! `<prefix><suffix>` of the C templates is native, the templates do not write
 //! the file and the makefile does not compile it.
 
-use super::clif::Field;
-use super::native::{Job, State, Work, function_table, list_specs, spec_work, word_table};
+use super::native::{Field, Job, State, Work, list_specs, spec_work, word_table};
 use super::*;
 use crate::CodegenWasmJitFunctions::c_data::{CContext, abi, discrete_call, error_state, need_to_iterate};
-use crate::CodegenWasmJitFunctions::c_layout::{c_offset, c_size};
+use crate::CodegenWasmJitFunctions::c_layout::{c_offset, c_size, long_bytes, ptr_size, word_bytes};
 use crate::CodegenWasmJitFunctions::{CFn, Op, VTy, mem_arg, note_decline};
 use we::Instruction as I;
 
@@ -98,7 +97,7 @@ impl Body {
         let field = field as u32;
         self.op(I::LocalGet(base));
         self.op(I::LocalGet(base));
-        match core::mem::size_of::<core::ffi::c_long>() {
+        match crate::CodegenWasmJitFunctions::c_layout::long_size() {
             8 => {
                 self.op(Op::PtrLoad(field));
                 self.op(I::I32Const(1));
@@ -128,19 +127,19 @@ impl Body {
 }
 
 /// The index in the name of the function the C templates call for `eq`
-/// (`equationIndexGeneral`), or `None` for a dynamically torn system.
+/// (`equationIndexGeneral`): of a dynamically torn system the casual set.
 fn general_index(eq: &SimCode::SimEqSystem) -> Option<i32> {
     use SimCode::SimEqSystem as E;
     match eq {
         E::SES_ALIAS { aliasOf, .. } => Some(*aliasOf),
         E::SES_LINEAR {
-            alternativeTearing: Some(_),
+            alternativeTearing: Some(at),
             ..
-        }
-        | E::SES_NONLINEAR {
-            alternativeTearing: Some(_),
+        } => Some(at.index),
+        E::SES_NONLINEAR {
+            alternativeTearing: Some(at),
             ..
-        } => None,
+        } => Some(at.index),
         other => Some(eq_index_of(other)).filter(|i| *i >= 0),
     }
 }
@@ -154,8 +153,6 @@ pub(super) fn glue(
     linearization: &str,
     state: &State,
     done: &HashSet<i32>,
-    by_name: &HashMap<String, FnInfo>,
-    literals: &mut Literals,
 ) -> (Vec<Work>, Vec<&'static str>) {
     let mut work = Vec::new();
     let mut files = Vec::new();
@@ -205,7 +202,7 @@ pub(super) fn glue(
     }
 
     // `functionStoreDelayed`.
-    if let Some(job) = store_delayed(sim_code, prefix, state, by_name, literals) {
+    if let Some(job) = store_delayed(sim_code, prefix, state) {
         work.push(job);
         files.push("_07dly.c");
     }
@@ -235,7 +232,7 @@ pub(super) fn glue(
 
     // `functionInitialStateSets`: `<prefix>_native_initializeStateSets(data,
     // NULL, statesetData, nStateSets)` does the work.
-    if let Some(set_work) = state_sets(sim_code, prefix, state, by_name, literals) {
+    if let Some(set_work) = state_sets(sim_code, prefix, state) {
         work.extend(set_work);
         files.push("_04set.c");
     } else {
@@ -254,10 +251,11 @@ pub(super) fn glue(
         b.call_model(format!("{prefix}_function_savePreSynchronous"));
         for (n, eqs) in systems.iter().enumerate() {
             let name = format!("{prefix}_nativeAlg_{n}");
-            let fuse = eqs.iter().all(|index| done.contains(index));
-            for spec in list_specs(prefix, name.clone(), eqs, fuse, true) {
-                work.push(spec_work(state, by_name, literals, prefix, spec));
+            let fuse = state.fuse && eqs.iter().all(|index| done.contains(index));
+            for spec in list_specs(prefix, name.clone(), eqs, fuse) {
+                work.push(spec_work(state, prefix, spec));
             }
+            work.extend(select_works(&name, &eq_functions(prefix, eqs), 2));
             emit_system(&mut b, info, name);
         }
         b.timer("rt_accumulate", SIM_TIMER_ALGEBRAICS, Some(VTy::F64));
@@ -272,7 +270,7 @@ pub(super) fn glue(
         &sim_code.initialEquations_lambda0,
         &sim_code.removedInitialEquations,
     ];
-    let removed = removed_initial(sim_code, prefix, state, by_name, literals);
+    let removed = removed_initial(sim_code, prefix, state);
     let removed_ok = removed.is_some();
     if sim_code.modelInfo.varInfo.numMixedSystems == 0
         && removed_ok
@@ -287,8 +285,8 @@ pub(super) fn glue(
                 continue;
             }
             let list = format!("{prefix}_native_{name}");
-            for spec in list_specs(prefix, list.clone(), &calls(eqs), false, false) {
-                work.push(spec_work(state, by_name, literals, prefix, spec));
+            for spec in list_specs(prefix, list.clone(), &calls(eqs), false) {
+                work.push(spec_work(state, prefix, spec));
             }
             let mut b = Body::model();
             let info = b.simulation_info();
@@ -314,34 +312,52 @@ pub(super) fn glue(
     }
 
     // `simulationFile_bnd`.
-    let literal = |eq: &SimCode::SimEqSystem| match eq {
-        SimCode::SimEqSystem::SES_SIMPLE_ASSIGN { exp, .. } => matches!(
-            &**exp,
-            DAE::Exp::ICONST { .. } | DAE::Exp::RCONST { .. } | DAE::Exp::BCONST { .. } | DAE::Exp::ENUM_LITERAL { .. }
-        ),
-        _ => false,
-    };
+    let literal = |eq: &SimCode::SimEqSystem| literal_binding(eq);
     let starts: Vec<i32> = lst(&sim_code.startValueEquations).map(|eq| eq_index_of(eq)).collect();
-    let attributes = attribute_equations(sim_code, prefix, state, by_name, literals);
+    let attributes = attribute_equations(sim_code, prefix, state);
+    // A tunable parameter can also be an attribute equation.
+    let attribute_fns: HashSet<i32> = attributes
+        .as_ref()
+        .map(|(_, calls)| calls.iter().flatten().copied().collect())
+        .unwrap_or_default();
+    let has_fn = |index: &i32| done.contains(index) || attribute_fns.contains(index);
     let tunable: Option<Vec<(u32, i32)>> = lst(&sim_code.paramDeps.eqs)
         .enumerate()
         .filter_map(|(k, e)| e.eq.as_ref().map(|eq| (k, eq)))
-        .map(|(k, eq)| {
-            general_index(eq)
-                .filter(|index| done.contains(index))
-                .map(|index| (k as u32, index))
-        })
+        .map(|(k, eq)| general_index(eq).filter(has_fn).map(|index| (k as u32, index)))
         .collect();
-    if attributes.is_some()
-        && ext_obj_destructors(sim_code).is_some()
-        && let Some(tunable) = tunable
-        && starts.iter().all(|index| done.contains(index))
-        && lst(&sim_code.parameterEquations).all(|eq| literal(eq) || is_native(eq, done))
-    {
-        if let (Some(parameters), Some((attribute_work, calls))) = (
-            bound_parameters(sim_code, prefix, state, by_name, literals, &literal),
-            attributes,
-        ) {
+    let not_native = |eq: &SimCode::SimEqSystem| {
+        format!(
+            "{} {}",
+            super::equations::eq_kind_name(eq),
+            general_index(eq).unwrap_or(-1)
+        )
+    };
+    let why = if attributes.is_none() {
+        Some("an attribute equation that is not lowered".to_string())
+    } else if ext_obj_destructors(sim_code).is_none() {
+        Some("an external object destructor that is not lowered".to_string())
+    } else if tunable.is_none() {
+        let eq = lst(&sim_code.paramDeps.eqs)
+            .filter_map(|e| e.eq.as_ref())
+            .find(|eq| !general_index(eq).is_some_and(|i| has_fn(&i)));
+        Some(format!(
+            "a tunable parameter equation that is not native ({})",
+            eq.map(|eq| not_native(eq)).unwrap_or_default()
+        ))
+    } else if !starts.iter().all(|index| done.contains(index)) {
+        Some("a start value equation that is not native".to_string())
+    } else if let Some(eq) = lst(&sim_code.parameterEquations).find(|eq| !(literal(eq) || is_native(eq, done))) {
+        Some(format!("a parameter equation that is not native ({})", not_native(eq)))
+    } else {
+        None
+    };
+    if let Some(why) = why {
+        glue_declined(prefix, "_08bnd.c", &why);
+    } else if let Some(tunable) = tunable {
+        if let (Some(parameters), Some((attribute_work, calls))) =
+            (bound_parameters(sim_code, prefix, state, &literal), attributes)
+        {
             work.extend(parameters);
             work.extend(attribute_work);
             let mut b = Body::model();
@@ -382,11 +398,18 @@ pub(super) fn glue(
             b.op(I::I32Const(0));
             work.push(b.job(format!("{prefix}_updateTunableParameters"), Some(VTy::I32)));
             files.push("_08bnd.c");
+        } else {
+            let detail = crate::CodegenWasmJitFunctions::take_decline_detail().unwrap_or_default();
+            glue_declined(
+                prefix,
+                "_08bnd.c",
+                &format!("a bound parameter that is not lowered {detail}"),
+            );
         }
     }
 
     // `simulationFile_evt`.
-    if let Some(events) = events(sim_code, prefix, state, done, by_name, literals) {
+    if let Some(events) = events(sim_code, prefix, state, done) {
         work.extend(events);
         files.push("_05evt.c");
     } else {
@@ -417,7 +440,7 @@ pub(super) fn glue(
     }
 
     // `simulationFile_lsy`.
-    if let Some(systems) = linear_file(sim_code, prefix, state, done, by_name, literals) {
+    if let Some(systems) = linear_file(sim_code, prefix, state, done) {
         work.extend(systems);
         files.push("_03lsy.c");
     } else {
@@ -425,7 +448,7 @@ pub(super) fn glue(
     }
 
     // `simulationFile_jac`.
-    if let Some(jacobians) = jacobian_file(sim_code, prefix, state, by_name, literals) {
+    if let Some(jacobians) = jacobian_file(sim_code, prefix, state) {
         work.extend(jacobians);
         files.push("_12jac.c");
     } else {
@@ -449,7 +472,7 @@ pub(super) fn glue(
     }
 
     // `simulationFile`, the main file.
-    if let Some(main) = main_file(sim_code, prefix, guid, state, done, by_name, literals) {
+    if let Some(main) = main_file(sim_code, prefix, guid, state, done) {
         work.extend(main);
         files.push(".c");
     }
@@ -470,12 +493,21 @@ pub(super) fn glue(
             work.push(b.job(format!("{prefix}_{name}"), Some(VTy::I32)));
         }
         files.push("_13opt.c");
+    } else if let Some(jobs) = optimization_jobs(sim_code, prefix, state) {
+        work.extend(jobs);
+        files.push("_13opt.c");
     }
 
     // `simulationFile_lnz`: each function returns the text of the template,
-    // or prints its message and returns "".
-    let frames = ["linear_model_frame", "linear_model_datarecovery_frame"]
-        .map(|name| linear_model_frame(linearization, &format!("{prefix}_{name}")).map(|f| (name, f)));
+    // or prints its message and returns "". No C code: a build without the C
+    // code generator.
+    let frames = ["linear_model_frame", "linear_model_datarecovery_frame"].map(|name| {
+        let frame = match linearization {
+            "" => Some(Frame::Message("Linearization not available in this build.".into())),
+            c => linear_model_frame(c, &format!("{prefix}_{name}")),
+        };
+        frame.map(|f| (name, f))
+    });
     if let [Some(a), Some(b)] = frames {
         for (name, frame) in [a, b] {
             let mut b = Body::new(&[]);
@@ -494,7 +526,7 @@ pub(super) fn glue(
     }
 
     // `simulationFile_syn`.
-    if let Some(syn) = synchronous(sim_code, prefix, state, done, by_name, literals) {
+    if let Some(syn) = synchronous(sim_code, prefix, state, done) {
         work.extend(syn);
         files.push("_15syn.c");
     }
@@ -507,7 +539,7 @@ pub(super) fn glue(
             work.push(b.job(format!("{prefix}_initializeDAEmodeData"), Some(VTy::I32)));
             files.push("_16dae.c");
         }
-        Some(dae) => match dae_file(dae, prefix, state, done, by_name, literals) {
+        Some(dae) => match dae_file(dae, prefix, state, done) {
             Some(dae) => {
                 work.extend(dae);
                 files.push("_16dae.c");
@@ -528,7 +560,7 @@ pub(super) fn glue(
         }
         files.push("_18spd.c");
     } else {
-        match spatial_functions(sim_code, prefix, state, by_name, literals) {
+        match spatial_functions(sim_code, prefix, state) {
             Some(jobs) => {
                 work.extend(jobs);
                 files.push("_18spd.c");
@@ -574,7 +606,7 @@ fn calls(eqs: &List<metamodelica::Ref<SimCode::SimEqSystem>>) -> Vec<i32> {
 /// `base->field` through `<list>_table`, or all of them with the function
 /// `list`. The functions take the first `params` parameters of this one.
 fn emit_selection(b: &mut Body, base: u32, field: usize, list: String, params: usize) {
-    let word = core::mem::size_of::<usize>() as u32;
+    let word = ptr_size();
     let (selection, left, next) = (b.local(VTy::Ptr), b.local(VTy::Ptr), b.local(VTy::Ptr));
     b.op(I::LocalGet(base));
     b.op(Op::PtrLoad(field as u32));
@@ -601,17 +633,10 @@ fn emit_selection(b: &mut Body, base: u32, field: usize, list: String, params: u
     for local in 0..params {
         b.op(I::LocalGet(local as u32));
     }
-    b.op(Op::CNamed(format!("{list}_table").as_str().into()));
+    // The low word of the `size_t` index.
     b.op(I::LocalGet(next));
-    b.op(Op::PtrLoad(0));
-    b.op(Op::PtrIndex(word));
-    b.op(Op::PtrLoad(0));
-    b.op(Op::CCallPtr(Arc::new(CFn {
-        name: "eqFunction".into(),
-        params: vec![VTy::Ptr; params].into(),
-        result: None,
-        agg: None,
-    })));
+    b.op(I::I32Load(mem_arg(0, 2)));
+    b.call(format!("{list}_select"), &select_signature(params), None);
     b.error_raised();
     b.op(I::BrIf(1));
     b.op(I::LocalGet(next));
@@ -628,9 +653,80 @@ fn emit_selection(b: &mut Body, base: u32, field: usize, list: String, params: u
     b.op(I::End);
 }
 
+fn eq_functions(prefix: &str, eqs: &[i32]) -> Vec<String> {
+    eqs.iter().map(|index| format!("{prefix}_eqFunction_{index}")).collect()
+}
+
+/// `params` pointers and the index of the function to call.
+fn select_signature(params: usize) -> Vec<VTy> {
+    let mut sig = vec![VTy::Ptr; params];
+    sig.push(VTy::I32);
+    sig
+}
+
+/// `<list>_select(params..., k)`: call `functions[k]`, which C calls through a
+/// table of their addresses. A decision tree on `k` with direct calls, in parts:
+/// wasmtime compiles an entry for every function in a table.
+fn select_works(list: &str, functions: &[String], params: usize) -> Vec<Work> {
+    const PART: usize = 256;
+    fn tree(b: &mut Body, k: u32, scale: usize, lo: usize, hi: usize, leaf: &mut dyn FnMut(&mut Body, usize)) {
+        match hi - lo {
+            0 => {}
+            1 => leaf(b, lo),
+            _ => {
+                let mid = (lo + hi) / 2;
+                b.op(I::LocalGet(k));
+                b.op(I::I32Const((mid * scale) as i32));
+                b.op(I::I32LtU);
+                b.op(I::If(we::BlockType::Empty));
+                tree(b, k, scale, lo, mid, leaf);
+                b.op(I::Else);
+                tree(b, k, scale, mid, hi, leaf);
+                b.op(I::End);
+            }
+        }
+    }
+    let sig = select_signature(params);
+    let k = params as u32;
+    let mut work = Vec::new();
+    let parts: Vec<&[String]> = functions.chunks(PART).collect();
+    for (p, part) in parts.iter().enumerate() {
+        let mut b = Body::new(&sig);
+        let base = p * PART;
+        tree(&mut b, k, 1, base, base + part.len(), &mut |b, i| {
+            for l in 0..params {
+                b.op(I::LocalGet(l as u32));
+            }
+            b.call(part[i - base].clone(), &sig[..params], None);
+        });
+        work.push(b.job(format!("{list}_select_{p}"), None));
+    }
+    let mut b = Body::new(&sig);
+    tree(&mut b, k, PART, 0, parts.len(), &mut |b, p| {
+        for l in 0..=params {
+            b.op(I::LocalGet(l as u32));
+        }
+        b.call(format!("{list}_select_{p}"), &sig, None);
+    });
+    work.push(b.job(format!("{list}_select"), None));
+    work
+}
+
 /// [`emit_selection`] with `simulationInfo->evalSelection`.
 fn emit_system(b: &mut Body, info: u32, list: String) {
     emit_selection(b, info, c_offset!(abi::SIMULATION_INFO, evalSelection), list, 2);
+}
+
+/// A parameter equation `updateBoundParameters` sets in place, as C's
+/// `selectScalarLiteralAssignments`; it has no equation function.
+pub(super) fn literal_binding(eq: &SimCode::SimEqSystem) -> bool {
+    match eq {
+        SimCode::SimEqSystem::SES_SIMPLE_ASSIGN { exp, .. } => matches!(
+            &**exp,
+            DAE::Exp::ICONST { .. } | DAE::Exp::RCONST { .. } | DAE::Exp::BCONST { .. } | DAE::Exp::ENUM_LITERAL { .. }
+        ),
+        _ => false,
+    }
 }
 
 /// `functionUpdateBoundParameters`: the assignments of literals with
@@ -640,8 +736,6 @@ fn bound_parameters(
     sim_code: &SimCode::SimCode,
     prefix: &str,
     state: &State,
-    by_name: &HashMap<String, FnInfo>,
-    literals: &mut Literals,
     literal: &dyn Fn(&SimCode::SimEqSystem) -> bool,
 ) -> Option<Vec<Work>> {
     use crate::CodegenWasmJitFunctions::c_runtime::emit_time_unvarying;
@@ -652,20 +746,52 @@ fn bound_parameters(
         .filter_map(|eq| general_index(eq))
         .collect();
     let list = format!("{prefix}_native_updateBoundParameters");
-    for spec in list_specs(prefix, list.clone(), &others, false, false) {
-        work.push(spec_work(state, by_name, literals, prefix, spec));
+    for spec in list_specs(prefix, list.clone(), &others, false) {
+        work.push(spec_work(state, prefix, spec));
     }
-    let mut ctx = FnCtx::new_native(state.sim.clone(), by_name, literals);
+    let mut bindings = Vec::new();
     for eq in lst(&sim_code.parameterEquations).filter(|eq| literal(eq)) {
         let SimCode::SimEqSystem::SES_SIMPLE_ASSIGN { cref, exp, .. } = &**eq else {
             return None;
         };
-        let lhs = DAE::Exp::CREF {
-            componentRef: cref.clone(),
-            ty: t_real(),
-        };
-        ctx.sim_assign(&lhs, exp).ok()?;
-        emit_time_unvarying(&mut ctx, cref).ok()?;
+        bindings.push((cref.clone(), exp.clone()));
+    }
+    let mut main = FnCtx::new_native(state.sim.clone());
+    let refs: Vec<(&DAE::ComponentRef, &DAE::Exp)> = bindings.iter().map(|(c, e)| (&**c, &**e)).collect();
+    let rest = crate::CodegenWasmJitFunctions::c_runtime::emit_literal_parameters(&mut main, &refs).ok()?;
+    let mut parts = Vec::new();
+    for (k, chunk) in rest.chunks(super::native::PER_PART).enumerate() {
+        let mut ctx = FnCtx::new_native(state.sim.clone());
+        for (cref, exp) in chunk.iter().map(|&i| &bindings[i]) {
+            let lhs = DAE::Exp::CREF {
+                componentRef: cref.clone(),
+                ty: t_real(),
+            };
+            ctx.sim_assign(&lhs, exp).ok()?;
+            emit_time_unvarying(&mut ctx, cref).ok()?;
+        }
+        let (locals, ops) = ctx.finish_native();
+        let name = format!("{prefix}_updateBoundParameters_{k}");
+        work.push(Work::Function(Job {
+            name: name.clone(),
+            params: vec![VTy::Ptr; 2],
+            result: None,
+            locals,
+            ops,
+            agg: None,
+        }));
+        parts.push(name);
+    }
+    let mut ctx = main;
+    for name in parts {
+        ctx.emit(I::LocalGet(0));
+        ctx.emit(I::LocalGet(1));
+        ctx.emit(Op::CCall(Arc::new(CFn {
+            name: name.into(),
+            params: (&[VTy::Ptr, VTy::Ptr][..]).into(),
+            result: None,
+            agg: None,
+        })));
     }
     let destructors = ext_obj_destructors(sim_code)?;
     if !destructors.is_empty() {
@@ -702,19 +828,13 @@ fn bound_parameters(
 
 /// `functionRemovedInitialEquations`: a residual is checked in the context
 /// "other", the other equations are called.
-fn removed_initial(
-    sim_code: &SimCode::SimCode,
-    prefix: &str,
-    state: &State,
-    by_name: &HashMap<String, FnInfo>,
-    literals: &mut Literals,
-) -> Option<Work> {
+fn removed_initial(sim_code: &SimCode::SimCode, prefix: &str, state: &State) -> Option<Work> {
     use crate::CodegenWasmJitFunctions::c_runtime;
     let sim = SimCtx {
         c_context: CContext::Other,
         ..state.sim.clone()
     };
-    let mut ctx = FnCtx::new_native(sim, by_name, literals);
+    let mut ctx = FnCtx::new_native(sim);
     in_return_block(&mut ctx, |ctx| {
         for eq in lst(&sim_code.removedInitialEquations) {
             match &**eq {
@@ -752,15 +872,9 @@ fn removed_initial(
 
 /// `initializeStateSets(nStateSets, statesetData, data)` and the native
 /// function that it calls.
-fn state_sets(
-    sim_code: &SimCode::SimCode,
-    prefix: &str,
-    state: &State,
-    by_name: &HashMap<String, FnInfo>,
-    literals: &mut Literals,
-) -> Option<Vec<Work>> {
+fn state_sets(sim_code: &SimCode::SimCode, prefix: &str, state: &State) -> Option<Vec<Work>> {
     let inner = format!("{prefix}_native_initializeStateSets");
-    let mut ctx = FnCtx::new_native_params(state.sim.clone(), by_name, literals, 4);
+    let mut ctx = FnCtx::new_native_params(state.sim.clone(), 4);
     for (i, set) in lst(&sim_code.stateSets).enumerate() {
         crate::CodegenWasmJitFunctions::c_runtime::emit_state_set(&mut ctx, i as u32, set, prefix).ok()?;
     }
@@ -810,14 +924,7 @@ pub(super) fn dae_slots(
 
 /// The functions of `simulationFile_dae` in DAE mode: the equations of the
 /// residuals, `evaluateDAEResiduals` and `initializeDAEmodeData`.
-fn dae_file(
-    dae: &SimCode::DaeModeData,
-    prefix: &str,
-    state: &State,
-    done: &HashSet<i32>,
-    by_name: &HashMap<String, FnInfo>,
-    literals: &mut Literals,
-) -> Option<Vec<Work>> {
+fn dae_file(dae: &SimCode::DaeModeData, prefix: &str, state: &State, done: &HashSet<i32>) -> Option<Vec<Work>> {
     use super::equations::eq_attr_of;
     use super::native::lower_one;
     use crate::CodegenWasmJitFunctions::Neg;
@@ -850,7 +957,7 @@ fn dae_file(
         if done.contains(&index) {
             continue;
         }
-        let mut ctx = FnCtx::new_native(sim.clone(), by_name, literals);
+        let mut ctx = FnCtx::new_native(sim.clone());
         noted(lower_one(&mut ctx, eq, index))?;
         let (locals, ops) = ctx.finish_native();
         work.push(Work::Function(Job::equation(
@@ -860,39 +967,55 @@ fn dae_file(
         )));
     }
 
-    // `evaluateDAEResiduals(data, threadData, currentEvalStage)`.
+    // `evaluateDAEResiduals(data, threadData, currentEvalStage)`, its calls in
+    // parts of at most `CALLS_MAX`.
     const SIM_TIMER_DAE: i32 = 15;
-    let mut b = Body::new(&[VTy::Ptr, VTy::Ptr, VTy::I32]);
+    const PARAMS: [VTy; 3] = [VTy::Ptr, VTy::Ptr, VTy::I32];
+    let pieces: Vec<&[(i32, i32, bool)]> = calls.chunks(super::native::CALLS_MAX).collect();
+    let mut parts = Vec::new();
+    for (k, piece) in pieces.iter().enumerate() {
+        let mut b = Body::new(&PARAMS);
+        let not_discrete = b.local(VTy::I32);
+        b.op(I::LocalGet(2));
+        b.op(Op::CSymbol("EVAL_DISCRETE"));
+        b.op(I::I32Load(mem_arg(0, 2)));
+        b.op(I::I32Ne);
+        b.op(I::LocalSet(not_discrete));
+        for &(index, stages, discrete) in piece.iter() {
+            // `(evalStages & currentEvalStage) && !((currentEvalStage != EVAL_DISCRETE) ? discrete : 0)`
+            b.op(I::I32Const(stages));
+            b.op(I::LocalGet(2));
+            b.op(I::I32And);
+            b.op(I::I32Const(0));
+            b.op(I::I32Ne);
+            if discrete {
+                b.op(I::LocalGet(not_discrete));
+                b.op(I::I32Eqz);
+                b.op(I::I32And);
+            }
+            b.op(I::If(we::BlockType::Empty));
+            b.call_model(format!("{prefix}_eqFunction_{index}"));
+            b.op(I::LocalGet(1));
+            b.op(I::I32Const(index));
+            b.op(I::I32Store(mem_arg(
+                c_offset!(abi::threadData_t, lastEquationSolved) as u32,
+                2,
+            )));
+            b.op(I::End);
+        }
+        let name = format!("{prefix}_evaluateDAEResiduals_{k}");
+        work.push(b.job(name.clone(), None));
+        parts.push(name);
+    }
+    let mut b = Body::new(&PARAMS);
     let info = b.simulation_info();
     b.count(info, c_offset!(abi::SIMULATION_INFO, callStatistics.functionEvalDAE));
     b.timer("rt_tick", SIM_TIMER_DAE, None);
-    let not_discrete = b.local(VTy::I32);
-    b.op(I::LocalGet(2));
-    b.op(Op::CSymbol("EVAL_DISCRETE"));
-    b.op(I::I32Load(mem_arg(0, 2)));
-    b.op(I::I32Ne);
-    b.op(I::LocalSet(not_discrete));
-    for (index, stages, discrete) in calls {
-        // `(evalStages & currentEvalStage) && !((currentEvalStage != EVAL_DISCRETE) ? discrete : 0)`
-        b.op(I::I32Const(stages));
-        b.op(I::LocalGet(2));
-        b.op(I::I32And);
-        b.op(I::I32Const(0));
-        b.op(I::I32Ne);
-        if discrete {
-            b.op(I::LocalGet(not_discrete));
-            b.op(I::I32Eqz);
-            b.op(I::I32And);
+    for part in parts {
+        for local in 0..3 {
+            b.op(I::LocalGet(local));
         }
-        b.op(I::If(we::BlockType::Empty));
-        b.call_model(format!("{prefix}_eqFunction_{index}"));
-        b.op(I::LocalGet(1));
-        b.op(I::I32Const(index));
-        b.op(I::I32Store(mem_arg(
-            c_offset!(abi::threadData_t, lastEquationSolved) as u32,
-            2,
-        )));
-        b.op(I::End);
+        b.call(part, &PARAMS, None);
     }
     b.timer("rt_accumulate", SIM_TIMER_DAE, Some(VTy::F64));
     b.op(I::I32Const(0));
@@ -905,15 +1028,12 @@ fn dae_file(
         work.push(b.job(format!("{prefix}_initializeDAEmodeData"), Some(VTy::I32)));
         return Some(work);
     };
-    if matches!(&jm.sparsityMatrix, SimCode::Sparsity::SPARSITY { .. }) {
-        crate::CodegenWasmJitFunctions::note_decline(|| "DAE mode with a resizable sparsity pattern".to_string());
-        return None;
-    }
+    let resizable = matches!(&jm.sparsityMatrix, SimCode::Sparsity::SPARSITY { .. });
     let mut b = Body::new(&[VTy::Ptr; 2]);
     let n_res = lst(&dae.residualVars).count() as i32;
     let n_aux = lst(&dae.auxiliaryVars).count() as i32;
     // `crefToIndex`: the position of each algebraic unknown in realVars.
-    let c = state.sim.c_data.clone()?;
+    let c = state.sim.c_data.clone();
     let mut alg = Vec::new();
     for v in lst(&dae.algebraicVars) {
         let slot = state.sim.vars.get(&sim_cref_key(&v.name).ok()?)?;
@@ -927,7 +1047,7 @@ fn dae_file(
     let long = |b: &mut Body, field: usize, value: i32| {
         b.op(I::LocalGet(1));
         b.op(Op::CLong(value));
-        b.op(match core::mem::size_of::<core::ffi::c_long>() {
+        b.op(match crate::CodegenWasmJitFunctions::c_layout::long_size() {
             8 => Op::PtrStore(field as u32),
             _ => I::I32Store(mem_arg(field as u32, 2)).into(),
         });
@@ -960,7 +1080,18 @@ fn dae_file(
         b.call("memcpy", &[VTy::Ptr; 3], Some(VTy::Ptr));
         b.op(I::Drop);
     }
-    emit_sparse_pattern_alloc(&mut b, 1, c_offset!(D, sparsePattern), jm)?;
+    if resizable {
+        // `initializeDAEmodeDataResizable`.
+        let n_cols = super::nls_jac::jac_seed_scalar_count(jm)?;
+        let dims = (n_cols, n_res as usize);
+        emit_pattern_from_pairs(&mut b, 1, c_offset!(D, sparsePattern), jm, dims, dims)?;
+        b.op(I::LocalGet(1));
+        b.op(Op::PtrLoad(c_offset!(D, sparsePattern) as u32));
+        b.op(I::I32Const(n_cols as i32));
+        b.call("sortSparseColumns", &[VTy::Ptr, VTy::I32], None);
+    } else {
+        emit_sparse_pattern_alloc(&mut b, 1, c_offset!(D, sparsePattern), jm)?;
+    }
     b.op(I::I32Const(0));
     work.push(b.job(format!("{prefix}_initializeDAEmodeData"), Some(VTy::I32)));
     Some(work)
@@ -1069,15 +1200,8 @@ pub(super) fn take_declined_files() -> Vec<(String, String)> {
 
 /// The functions of `simulationFile_syn`, or `None` when an equation of a
 /// clocked partition is not native.
-fn synchronous(
-    sim_code: &SimCode::SimCode,
-    prefix: &str,
-    state: &State,
-    done: &HashSet<i32>,
-    by_name: &HashMap<String, FnInfo>,
-    literals: &mut Literals,
-) -> Option<Vec<Work>> {
-    use crate::CodegenWasmJitFunctions::c_clocks::{self, LONG};
+fn synchronous(sim_code: &SimCode::SimCode, prefix: &str, state: &State, done: &HashSet<i32>) -> Option<Vec<Work>> {
+    use crate::CodegenWasmJitFunctions::c_clocks::{self, long_vty};
     let partitions: Vec<&SimCode::ClockedPartition> = lst(&sim_code.clockedPartitions).collect();
     let mut work = Vec::new();
     let mut systems: Vec<Vec<String>> = Vec::new();
@@ -1096,8 +1220,8 @@ fn synchronous(
                 .filter_map(|eq| general_index(eq))
                 .collect();
             let name = format!("{prefix}_nativeSynchronous_{b}_{s}");
-            for spec in list_specs(prefix, name.clone(), &indices, false, false) {
-                work.push(spec_work(state, by_name, literals, prefix, spec));
+            for spec in list_specs(prefix, name.clone(), &indices, false) {
+                work.push(spec_work(state, prefix, spec));
             }
             subs.push(name);
             for (var, _) in lst(&sub.vars) {
@@ -1116,7 +1240,7 @@ fn synchronous(
         c_context: CContext::Other,
         ..state.sim.clone()
     };
-    let mut ctx = FnCtx::new_native(other(), by_name, literals);
+    let mut ctx = FnCtx::new_native(other());
     c_clocks::emit_init_synchronous(&mut ctx, &partitions).ok()?;
     let (locals, ops) = ctx.finish_native();
     work.push(Work::Function(Job {
@@ -1128,7 +1252,7 @@ fn synchronous(
         agg: None,
     }));
 
-    let mut ctx = FnCtx::new_native_params(other(), by_name, literals, 3);
+    let mut ctx = FnCtx::new_native_params(other(), 3);
     for (b, partition) in partitions.iter().enumerate() {
         ctx.emit(I::LocalGet(2));
         ctx.emit(Op::CLong(b as i32));
@@ -1140,26 +1264,26 @@ fn synchronous(
     }
     ctx.emit(I::I32Const(0));
     ctx.emit(I::LocalGet(2));
-    ctx.emit(Op::CCall(Arc::new(CFn::runtime(
+    ctx.emit(Op::CCall(Arc::new(CFn::runtime_owned(
         "omc_unknown_base_partition",
-        &[VTy::I32, LONG],
+        &[VTy::I32, long_vty()],
         None,
     ))));
     let (locals, ops) = ctx.finish_native();
     work.push(Work::Function(Job {
         name: format!("{prefix}_function_updateSynchronous"),
-        params: vec![VTy::Ptr, VTy::Ptr, LONG],
+        params: vec![VTy::Ptr, VTy::Ptr, long_vty()],
         result: None,
         locals,
         ops,
         agg: None,
     }));
 
-    let mut b = Body::new(&[VTy::Ptr, VTy::Ptr, LONG, LONG]);
+    let mut b = Body::new(&[VTy::Ptr, VTy::Ptr, long_vty(), long_vty()]);
     let unknown = |b: &mut Body, kind: i32, idx: u32| {
         b.op(I::I32Const(kind));
         b.op(I::LocalGet(idx));
-        b.call("omc_unknown_base_partition", &[VTy::I32, LONG], None);
+        b.call("omc_unknown_base_partition", &[VTy::I32, long_vty()], None);
         b.op(I::I32Const(1));
         b.op(I::Return);
     };
@@ -1196,7 +1320,7 @@ fn synchronous(
     b.op(I::I32Const(1));
     work.push(b.job(format!("{prefix}_function_equationsSynchronous"), Some(VTy::I32)));
 
-    let mut ctx = FnCtx::new_native(state.sim.clone(), by_name, literals);
+    let mut ctx = FnCtx::new_native(state.sim.clone());
     for var in &save_pre {
         let ty = var.type_.clone();
         let lhs = DAE::Exp::CREF {
@@ -1223,20 +1347,14 @@ fn synchronous(
 
 /// `function_storeSpatialDistribution`, which returns
 /// `OMC_ERROR_RAISED() ? -1 : 0`, and `function_initSpatialDistribution`.
-fn spatial_functions(
-    sim_code: &SimCode::SimCode,
-    prefix: &str,
-    state: &State,
-    by_name: &HashMap<String, FnInfo>,
-    literals: &mut Literals,
-) -> Option<Vec<Work>> {
+fn spatial_functions(sim_code: &SimCode::SimCode, prefix: &str, state: &State) -> Option<Vec<Work>> {
     let ops = super::aux_fns::spatial_ops(sim_code);
     let mut work = Vec::new();
     for (name, init) in [
         ("function_storeSpatialDistribution", false),
         ("function_initSpatialDistribution", true),
     ] {
-        let mut ctx = FnCtx::new_native(state.sim.clone(), by_name, literals);
+        let mut ctx = FnCtx::new_native(state.sim.clone());
         in_return_block(&mut ctx, |ctx| match init {
             true => ctx.emit_init_spatial(0, &ops).ok(),
             false => ctx.emit_store_spatial(&ops).ok(),
@@ -1267,15 +1385,9 @@ fn spatial_functions(
 
 /// `storeDelayedExpression(data, threadData, index, e, delay, delayMax)` for
 /// each `delay(...)`.
-fn store_delayed(
-    sim_code: &SimCode::SimCode,
-    prefix: &str,
-    state: &State,
-    by_name: &HashMap<String, FnInfo>,
-    literals: &mut Literals,
-) -> Option<Work> {
+fn store_delayed(sim_code: &SimCode::SimCode, prefix: &str, state: &State) -> Option<Work> {
     let delayed = super::aux_fns::delayed_exps(sim_code).ok()?;
-    let mut ctx = FnCtx::new_native(state.sim.clone(), by_name, literals);
+    let mut ctx = FnCtx::new_native(state.sim.clone());
     in_return_block(&mut ctx, |ctx| ctx.emit_store_delayed(&delayed).ok())?;
     ctx.emit(I::I32Const(0));
     let (locals, ops) = ctx.finish_native();
@@ -1315,7 +1427,7 @@ fn emit_destructors<'d>(emit: &mut dyn FnMut(Op), destructors: impl Iterator<Ite
         emit(I::LocalGet(0).into());
         emit(Op::PtrLoad(c_offset!(abi::DATA, simulationInfo) as u32));
         emit(Op::PtrLoad(c_offset!(abi::SIMULATION_INFO, extObjs) as u32));
-        emit(Op::PtrLoad(8 * index));
+        emit(Op::PtrLoad(ptr_size() * index));
     };
     for (index, destructor) in destructors {
         ext_obj(emit, *index);
@@ -1338,13 +1450,7 @@ fn emit_destructors<'d>(emit: &mut dyn FnMut(Op), destructors: impl Iterator<Ite
 /// `functionUpdateBoundVariableAttributesFunctions` writes them in
 /// `contextOther`, and their indices in that order; `None` when one is not
 /// lowered.
-fn attribute_equations(
-    sim_code: &SimCode::SimCode,
-    prefix: &str,
-    state: &State,
-    by_name: &HashMap<String, FnInfo>,
-    literals: &mut Literals,
-) -> Option<(Vec<Work>, [Vec<i32>; 3])> {
+fn attribute_equations(sim_code: &SimCode::SimCode, prefix: &str, state: &State) -> Option<(Vec<Work>, [Vec<i32>; 3])> {
     use crate::CodegenWasmJitFunctions::c_runtime::emit_attribute_assign;
     let mut work = Vec::new();
     let mut calls: [Vec<i32>; 3] = Default::default();
@@ -1362,7 +1468,7 @@ fn attribute_equations(
                 c_context: CContext::Other,
                 ..state.sim.clone()
             };
-            let mut ctx = FnCtx::new_native(sim, by_name, literals);
+            let mut ctx = FnCtx::new_native(sim);
             ctx.eq = *index;
             in_return_block(&mut ctx, |ctx| emit_attribute_assign(ctx, cref, exp, attribute).ok())?;
             let (locals, ops) = ctx.finish_native();
@@ -1379,14 +1485,7 @@ fn attribute_equations(
 
 /// The functions of `simulationFile_evt`, or `None` when one of them is not
 /// lowered. Zero crossings in for-loops are not lowered.
-fn events(
-    sim_code: &SimCode::SimCode,
-    prefix: &str,
-    state: &State,
-    done: &HashSet<i32>,
-    by_name: &HashMap<String, FnInfo>,
-    literals: &mut Literals,
-) -> Option<Vec<Work>> {
+fn events(sim_code: &SimCode::SimCode, prefix: &str, state: &State, done: &HashSet<i32>) -> Option<Vec<Work>> {
     use crate::CodegenWasmJitFunctions::c_events;
     use openmodelica_backend_types::BackendDAE;
     use openmodelica_codegen_util::SimCodeCodegenUtil;
@@ -1416,7 +1515,7 @@ fn events(
             samples.push((*index, startExp.clone(), intervalExp.clone(), iters));
         }
     }
-    let mut ctx = FnCtx::new_native(state.sim.clone(), by_name, literals);
+    let mut ctx = FnCtx::new_native(state.sim.clone());
     in_return_block(&mut ctx, |ctx| noted(c_events::emit_init_sample(ctx, &samples)))?;
     work.push(pointer_job(ctx, "function_initSample", vec![VTy::Ptr; 2], None));
 
@@ -1446,9 +1545,9 @@ fn events(
         .map(|eq| general_index(eq))
         .collect::<Option<_>>()?;
     let list = format!("{prefix}_native_zeroCrossingsEquations");
-    let fuse = eqs.iter().all(|index| done.contains(index));
-    for spec in list_specs(prefix, list.clone(), &eqs, fuse, false) {
-        work.push(spec_work(state, by_name, literals, prefix, spec));
+    let fuse = state.fuse && eqs.iter().all(|index| done.contains(index));
+    for spec in list_specs(prefix, list.clone(), &eqs, fuse) {
+        work.push(spec_work(state, prefix, spec));
     }
     let mut b = Body::model();
     let info = b.simulation_info();
@@ -1465,7 +1564,7 @@ fn events(
     if crossings.len() > c_events::ENTRIES_MAX {
         let mut position = 0;
         for (k, piece) in crossings.chunks(c_events::ENTRIES_MAX).enumerate() {
-            let mut ctx = FnCtx::new_native_params(state.sim.clone(), by_name, literals, 3);
+            let mut ctx = FnCtx::new_native_params(state.sim.clone(), 3);
             position = in_return_block(&mut ctx, |ctx| {
                 noted(c_events::emit_zero_crossing_values(ctx, piece, position))
             })?;
@@ -1474,7 +1573,7 @@ fn events(
             pieces.push(format!("{prefix}_{name}"));
         }
     }
-    let mut ctx = FnCtx::new_native_params(state.sim.clone(), by_name, literals, 3);
+    let mut ctx = FnCtx::new_native_params(state.sim.clone(), 3);
     in_return_block(&mut ctx, |ctx| {
         noted(c_events::emit_zero_crossings(ctx, &crossings, &pieces))
     })?;
@@ -1493,7 +1592,7 @@ fn events(
             let first = k * c_events::ENTRIES_MAX;
             let mut names = Vec::new();
             for (context, kind) in [(CContext::ZeroCrossings, "zc"), (CContext::Other, "other")] {
-                let mut ctx = FnCtx::new_native_params(state.sim.clone(), by_name, literals, 2);
+                let mut ctx = FnCtx::new_native_params(state.sim.clone(), 2);
                 in_return_block(&mut ctx, |ctx| {
                     noted(c_events::emit_relations(ctx, piece, first, context))
                 })?;
@@ -1505,7 +1604,7 @@ fn events(
             pieces.push((zero_crossings, other));
         }
     }
-    let mut ctx = FnCtx::new_native_params(state.sim.clone(), by_name, literals, 3);
+    let mut ctx = FnCtx::new_native_params(state.sim.clone(), 3);
     in_return_block(&mut ctx, |ctx| {
         noted(c_events::emit_update_relations(ctx, &relations, &pieces))
     })?;
@@ -1524,7 +1623,7 @@ fn events(
             triggers.push(trigger);
         }
     }
-    let mut ctx = FnCtx::new_native(state.sim.clone(), by_name, literals);
+    let mut ctx = FnCtx::new_native(state.sim.clone());
     let next = in_return_block(&mut ctx, |ctx| noted(c_events::emit_next_time_event(ctx, &triggers)))?;
     ctx.emit(I::LocalGet(next));
     work.push(pointer_job(
@@ -1542,7 +1641,7 @@ pub(super) const VAR_KIND_VARIABLE: i32 = 2;
 pub(super) const VAR_KIND_PARAMETER: i32 = 3;
 
 /// The nonlinear systems the C templates emit for `eqs`, the systems inside a
-/// system first; `None` for a dynamically torn system.
+/// system first, a strict tearing set before its casual set.
 pub(super) fn nonlinear_systems<'a>(
     eqs: &'a List<metamodelica::Ref<SimCode::SimEqSystem>>,
     out: &mut Vec<&'a metamodelica::Ref<SimCode::NonlinearSystem>>,
@@ -1559,15 +1658,38 @@ pub(super) fn nonlinear_systems<'a>(
             ..
         } = system
         {
-            if alternativeTearing.is_some() {
-                note_decline(|| format!("nonlinear system {} with dynamic tearing", nlSystem.index));
-                return None;
-            }
             nonlinear_systems(&nlSystem.eqs, out)?;
             out.push(nlSystem);
+            if let Some(at) = alternativeTearing {
+                nonlinear_systems(&at.eqs, out)?;
+                out.push(at);
+            }
         }
     }
     Some(())
+}
+
+/// `found(strict, casual)` for each dynamically torn nonlinear system in `eqs`.
+fn torn_nonlinear(eqs: &List<metamodelica::Ref<SimCode::SimEqSystem>>, found: &mut impl FnMut(i32, i32)) {
+    use SimCode::SimEqSystem as E;
+    for eq in lst(eqs) {
+        let system = match &**eq {
+            E::SES_MIXED { cont, .. } => &**cont,
+            other => other,
+        };
+        if let E::SES_NONLINEAR {
+            nlSystem,
+            alternativeTearing,
+            ..
+        } = system
+        {
+            torn_nonlinear(&nlSystem.eqs, found);
+            if let Some(at) = alternativeTearing {
+                torn_nonlinear(&at.eqs, found);
+                found(nlSystem.index, at.index);
+            }
+        }
+    }
 }
 
 /// `allocSparsePattern` of the pattern of `jm` into the field at `field` of
@@ -1632,12 +1754,20 @@ fn nonlinear_file(sim_code: &SimCode::SimCode, prefix: &str, state: &State, done
     use openmodelica_codegen_util::SimCodeCodegenUtil;
     let mut systems = Vec::new();
     nonlinear_systems(&sim_code.modelInfo.nonLinearSystems, &mut systems)?;
+    // Dynamic tearing: the strict set of each casual set, and the casual set
+    // whose equation function holds a strict one.
+    let mut strict_of = HashMap::default();
+    let mut group_of = HashMap::default();
+    torn_nonlinear(&sim_code.modelInfo.nonLinearSystems, &mut |strict, casual| {
+        strict_of.insert(casual, strict);
+        group_of.insert(strict, casual);
+    });
     let mut work = Vec::new();
     let count = usize::try_from(sim_code.modelInfo.varInfo.numNonLinearSystems).ok()?;
     let mut table = FunctionTable::new(count, c_size::<F>());
     for nls in &systems {
         let index = nls.index;
-        if !done.contains(&index) {
+        if !done.contains(group_of.get(&index).unwrap_or(&index)) {
             note_decline(|| format!("nonlinear system {index} is not native"));
             return None;
         }
@@ -1687,7 +1817,8 @@ fn nonlinear_file(sim_code: &SimCode::SimCode, prefix: &str, state: &State, done
             b.op(I::LocalGet(3));
             b.op(I::If(we::BlockType::Empty));
             let n_cols = super::nls_jac::jac_seed_scalar_count(jm)?;
-            emit_pattern_from_pairs(&mut b, 2, c_offset!(S, sparsePattern), jm, n_cols, crefs.len())?;
+            let dims = (n_cols, crefs.len());
+            emit_pattern_from_pairs(&mut b, 2, c_offset!(S, sparsePattern), jm, dims, dims)?;
             b.op(I::End);
             work.push(b.job(format!("initializeStaticDataNLS{index}"), None));
         }
@@ -1695,12 +1826,34 @@ fn nonlinear_file(sim_code: &SimCode::SimCode, prefix: &str, state: &State, done
         let mut set = |field: usize, name: String, params: Vec<VTy>, result: Option<VTy>| {
             table.set(position, field, name, params, result)
         };
-        set(
-            c_offset!(F, residualFunc),
-            format!("residualFunc{index}"),
-            ptrs(4),
-            None,
-        );
+        match strict_of.get(&index) {
+            Some(strict) => {
+                set(
+                    c_offset!(F, residualFuncConstraints),
+                    format!("residualFuncConstraints{index}"),
+                    ptrs(4),
+                    Some(VTy::I32),
+                );
+                set(
+                    c_offset!(F, strictTearingFunctionCall),
+                    format!("{prefix}_eqFunction_{strict}"),
+                    ptrs(2),
+                    Some(VTy::I32),
+                );
+                set(
+                    c_offset!(F, checkConstraints),
+                    format!("checkConstraints{index}"),
+                    ptrs(2),
+                    Some(VTy::I32),
+                );
+            }
+            None => set(
+                c_offset!(F, residualFunc),
+                format!("residualFunc{index}"),
+                ptrs(4),
+                None,
+            ),
+        }
         set(
             c_offset!(F, getIterationVars),
             format!("getIterationVarsNLS{index}"),
@@ -1776,7 +1929,7 @@ struct FunctionTable {
 
 impl FunctionTable {
     fn new(count: usize, size: usize) -> Self {
-        let slots = size / core::mem::size_of::<usize>();
+        let slots = size / ptr_size() as usize;
         FunctionTable {
             slots,
             entries: vec![None; count * slots],
@@ -1784,7 +1937,7 @@ impl FunctionTable {
     }
 
     fn set(&mut self, position: usize, field: usize, name: String, params: Vec<VTy>, result: Option<VTy>) {
-        self.entries[position * self.slots + field / core::mem::size_of::<usize>()] = Some(Arc::new(CFn {
+        self.entries[position * self.slots + field / ptr_size() as usize] = Some(Arc::new(CFn {
             name: name.into(),
             params: params.into(),
             result,
@@ -1801,14 +1954,7 @@ impl FunctionTable {
 /// The functions of `simulationFile_lsy` that are not the residual or the
 /// matrix functions: the table `linearSystemFunctions`. `None` when a system or
 /// one of its inner equations is not native.
-fn linear_file(
-    sim_code: &SimCode::SimCode,
-    prefix: &str,
-    state: &State,
-    done: &HashSet<i32>,
-    by_name: &HashMap<String, FnInfo>,
-    literals: &mut Literals,
-) -> Option<Vec<Work>> {
+fn linear_file(sim_code: &SimCode::SimCode, prefix: &str, state: &State, done: &HashSet<i32>) -> Option<Vec<Work>> {
     use SimCode::SimEqSystem as E;
     use abi::LINEAR_SYSTEM_FUNCTIONS as F;
     let mut work = Vec::new();
@@ -1820,57 +1966,71 @@ fn linear_file(
             other => other,
         };
         let E::SES_LINEAR {
-            lSystem: ls,
+            lSystem,
             alternativeTearing,
             ..
         } = system
         else {
             continue;
         };
-        let index = ls.index;
-        if ls.partOfJac && alternativeTearing.is_none() {
-            work.extend(jacobian_linear_residual(
-                sim_code, prefix, state, by_name, literals, ls,
-            )?);
-        } else if alternativeTearing.is_some()
-            || !done.contains(&index)
-            || !lst(&ls.residual).all(|eq| is_native(eq, done))
-        {
-            note_decline(|| match alternativeTearing.is_some() {
-                true => format!("linear system {index} with dynamic tearing"),
-                false => format!("linear system {index} is not native"),
-            });
-            return None;
-        }
-        let position = usize::try_from(ls.indexLinearSystem).ok()?;
-        let mut set = |field: usize, name: String, params: Vec<VTy>, result: Option<VTy>| {
-            table.set(position, field, name, params, result)
+        // Dynamic tearing: the strict set, then the casual set, whose equation
+        // function holds both.
+        let sets: Vec<(&SimCode::LinearSystem, Option<i32>, i32)> = match alternativeTearing {
+            Some(at) => vec![(&**lSystem, None, at.index), (&**at, Some(lSystem.index), at.index)],
+            None => vec![(&**lSystem, None, lSystem.index)],
         };
-        match ls.jacobianMatrix.as_ref() {
-            None => {
-                set(c_offset!(F, setA), format!("setLinearMatrixA{index}"), ptrs(3), None);
-                set(c_offset!(F, setb), format!("setLinearVectorb{index}"), ptrs(3), None);
+        for (ls, strict, group) in sets {
+            let index = ls.index;
+            if ls.partOfJac && alternativeTearing.is_none() {
+                work.extend(jacobian_linear_residual(sim_code, prefix, state, ls)?);
+            } else if !done.contains(&group) || !lst(&ls.residual).all(|eq| is_native(eq, done)) {
+                note_decline(|| format!("linear system {index} is not native"));
+                return None;
             }
-            Some(jm) => {
-                let name = &jm.matrixName;
+            let position = usize::try_from(ls.indexLinearSystem).ok()?;
+            let mut set = |field: usize, name: String, params: Vec<VTy>, result: Option<VTy>| {
+                table.set(position, field, name, params, result)
+            };
+            if let Some(strict) = strict {
                 set(
-                    c_offset!(F, residualFunc),
-                    format!("residualFunc{index}"),
-                    ptrs(4),
-                    None,
-                );
-                set(
-                    c_offset!(F, analyticalJacobianColumn),
-                    format!("{prefix}_functionJac{name}_column"),
-                    ptrs(4),
+                    c_offset!(F, strictTearingFunctionCall),
+                    format!("{prefix}_eqFunction_{strict}"),
+                    ptrs(2),
                     Some(VTy::I32),
                 );
                 set(
-                    c_offset!(F, initialAnalyticalJacobian),
-                    format!("{prefix}_initialAnalyticJacobian{name}"),
-                    ptrs(3),
+                    c_offset!(F, checkConstraints),
+                    format!("checkConstraints{index}"),
+                    ptrs(2),
                     Some(VTy::I32),
                 );
+            }
+            match ls.jacobianMatrix.as_ref() {
+                None => {
+                    set(c_offset!(F, setA), format!("setLinearMatrixA{index}"), ptrs(3), None);
+                    set(c_offset!(F, setb), format!("setLinearVectorb{index}"), ptrs(3), None);
+                }
+                Some(jm) => {
+                    let name = &jm.matrixName;
+                    set(
+                        c_offset!(F, residualFunc),
+                        format!("residualFunc{index}"),
+                        ptrs(4),
+                        None,
+                    );
+                    set(
+                        c_offset!(F, analyticalJacobianColumn),
+                        format!("{prefix}_functionJac{name}_column"),
+                        ptrs(4),
+                        Some(VTy::I32),
+                    );
+                    set(
+                        c_offset!(F, initialAnalyticalJacobian),
+                        format!("{prefix}_initialAnalyticJacobian{name}"),
+                        ptrs(3),
+                        Some(VTy::I32),
+                    );
+                }
             }
         }
     }
@@ -1881,8 +2041,8 @@ fn linear_file(
 }
 
 /// The context of the equations of a Jacobian: its variables in
-/// `jacobian->seedVars`, `tmpVars` and `resultVars`, as `jacCrefs` of the C
-/// templates finds them.
+/// `jacobian->seedVars`, `tmpVars` and `resultVars` (of an adjoint the
+/// `*Adj` ones), as `jacCrefs` of the C templates finds them.
 fn jacobian_slots(
     sim: &SimCtx,
     jm: &SimCode::JacobianMatrix,
@@ -1890,32 +2050,37 @@ fn jacobian_slots(
     state: &State,
 ) -> Option<SimCtx> {
     use crate::CodegenWasmJitFunctions::c_data::{
-        CRegion, JAC_REGION, JAC_RESULT_OFF, JAC_SEED_OFF, JAC_TMP_OFF, PARENT_JAC_RESULT_OFF, PARENT_JAC_SEED_OFF,
-        PARENT_JAC_TMP_OFF, resizable_start,
+        CRegion, JAC_REGION, JAC_RESULT_ADJ_OFF, JAC_RESULT_OFF, JAC_SEED_ADJ_OFF, JAC_SEED_OFF, JAC_TMP_ADJ_OFF,
+        JAC_TMP_OFF, PARENT_JAC_RESULT_ADJ_OFF, PARENT_JAC_RESULT_OFF, PARENT_JAC_SEED_ADJ_OFF, PARENT_JAC_SEED_OFF,
+        PARENT_JAC_TMP_ADJ_OFF, PARENT_JAC_TMP_OFF, resizable_start,
     };
-    let resizable = sim.c_data.as_ref().is_some_and(|c| c.is_resizable());
+    let resizable = sim.c_data.is_resizable();
     use crate::CodegenWasmJitFunctions::{ArrayGroup, Neg, SimSlot, WTy};
     use openmodelica_backend_types::BackendDAE::VarKind;
     use openmodelica_codegen_util::SimCodeCodegenUtil;
     use openmodelica_sim_meta::Sz;
     let mut slots = HashMap::default();
-    let mut groups = (*sim.array_groups).clone();
+    let mut groups = HashMap::default();
+    // The scalar elements of each array, which `(&first)[i - 1]` reaches.
+    let mut acc: HashMap<String, Vec<super::var_map::AccElem>> = HashMap::default();
     // `cref2simvar` finds a variable of the parent at `parentJacobian`.
     if parent.is_some() && resizable {
         note_decline(|| "a Jacobian in a Jacobian with resizable arrays".to_string());
         return None;
     }
     for (jm, of_parent) in parent.into_iter().map(|p| (p, true)).chain([(jm, false)]) {
-        let table = jm.crefsHT.as_ref()?;
-        // The matrix `ADJ` has its variables in other arrays.
-        if jm.isAdjoint || jm.matrixName.as_str() == "ADJ" {
+        let Some(table) = jm.crefsHT.as_ref() else {
+            note_decline(|| format!("jacobian {} without its table", jm.matrixName));
+            return None;
+        };
+        // An adjoint matrix has its variables in the `*Adj` arrays.
+        if (jm.isAdjoint && resizable) || (!jm.isAdjoint && jm.matrixName.as_str() == "ADJ") {
+            note_decline(|| format!("the variables of the adjoint jacobian {}", jm.matrixName));
             return None;
         }
-        // Without scalarization the results are only in the table.
-        let listed = match scalarized() {
-            true => Vec::new(),
-            false => super::nls_jac::jac_listed_vars(jm),
-        };
+        // Without scalarization, or from the new backend, the results are only
+        // in the table.
+        let listed = super::nls_jac::jac_listed_vars(jm);
         let vars = lst(&jm.seedVars)
             .chain(lst(&jm.columns).flat_map(|c| lst(&c.columnVars)))
             .chain(listed.iter());
@@ -1924,22 +2089,34 @@ fn jacobian_slots(
                 note_decline(|| "a Jacobian variable missing from its table".to_string());
                 return None;
             };
-            let (region, c_region) = match (&found.varKind, of_parent) {
-                (VarKind::JAC_VAR, false) => (JAC_RESULT_OFF, CRegion::JacResult),
-                (VarKind::JAC_TMP_VAR, false) => (JAC_TMP_OFF, CRegion::JacTmp),
-                (VarKind::SEED_VAR, false) => (JAC_SEED_OFF, CRegion::JacSeed),
-                (VarKind::JAC_VAR, true) => (PARENT_JAC_RESULT_OFF, CRegion::ParentJacResult),
-                (VarKind::JAC_TMP_VAR, true) => (PARENT_JAC_TMP_OFF, CRegion::ParentJacTmp),
-                (VarKind::SEED_VAR, true) => (PARENT_JAC_SEED_OFF, CRegion::ParentJacSeed),
+            let (region, c_region) = match (&found.varKind, of_parent, jm.isAdjoint) {
+                (VarKind::JAC_VAR, false, true) => (JAC_RESULT_ADJ_OFF, CRegion::JacResultAdj),
+                (VarKind::JAC_TMP_VAR, false, true) => (JAC_TMP_ADJ_OFF, CRegion::JacTmpAdj),
+                (VarKind::SEED_VAR, false, true) => (JAC_SEED_ADJ_OFF, CRegion::JacSeedAdj),
+                (VarKind::JAC_VAR, false, _) => (JAC_RESULT_OFF, CRegion::JacResult),
+                (VarKind::JAC_TMP_VAR, false, _) => (JAC_TMP_OFF, CRegion::JacTmp),
+                (VarKind::SEED_VAR, false, _) => (JAC_SEED_OFF, CRegion::JacSeed),
+                (VarKind::JAC_VAR, true, true) => (PARENT_JAC_RESULT_ADJ_OFF, CRegion::ParentJacResultAdj),
+                (VarKind::JAC_TMP_VAR, true, true) => (PARENT_JAC_TMP_ADJ_OFF, CRegion::ParentJacTmpAdj),
+                (VarKind::SEED_VAR, true, true) => (PARENT_JAC_SEED_ADJ_OFF, CRegion::ParentJacSeedAdj),
+                (VarKind::JAC_VAR, true, _) => (PARENT_JAC_RESULT_OFF, CRegion::ParentJacResult),
+                (VarKind::JAC_TMP_VAR, true, _) => (PARENT_JAC_TMP_OFF, CRegion::ParentJacTmp),
+                (VarKind::SEED_VAR, true, _) => (PARENT_JAC_SEED_OFF, CRegion::ParentJacSeed),
                 _ => continue,
             };
             let region = if resizable { resizable_start(c_region) } else { region };
-            let key = sim_cref_key(&var.name).ok()?;
+            let Ok(key) = sim_cref_key(&var.name) else {
+                note_decline(|| "the name of a Jacobian variable".to_string());
+                return None;
+            };
             // A position or size only known at runtime.
             if let Some((index, dims)) = state.jac_dyn.get(&key) {
-                let off =
+                let Ok(off) =
                     crate::CodegenWasmJitFunctions::sizes::sim_offset(&(Sz::lit(region as i64) + index.clone() * 8))
-                        .ok()?;
+                else {
+                    note_decline(|| format!("the position of Jacobian variable {key} at runtime"));
+                    return None;
+                };
                 let slot = SimSlot {
                     off,
                     wty: WTy::F64,
@@ -1962,20 +2139,23 @@ fn jacobian_slots(
                         heap: false,
                         dims: dims.clone(),
                         total,
-                        key_pieces,
                     },
                 );
                 continue;
             }
-            let index = SimCodeCodegenUtil::jacobianIndexExp(&found, table.clone()).ok()?;
+            let Ok(index) = SimCodeCodegenUtil::jacobianIndexExp(&found, table.clone()) else {
+                note_decline(|| format!("the position of Jacobian variable {key}"));
+                return None;
+            };
             let DAE::Exp::ICONST { integer } = &*index else {
                 note_decline(|| format!("the position of Jacobian variable {key} at runtime"));
                 return None;
             };
-            let at = 8 * u32::try_from(*integer).ok()?;
-            // Without scalarization an array is one variable at the position of
-            // its first element.
-            let dims = match scalarized() {
+            let at = 8 * i64::from(*integer);
+            // Without scalarization, and for an array the new backend keeps, an
+            // array is one variable at the position of its first element.
+            let array = !scalarized() || matches!(&*found.type_, DAE::Type::T_ARRAY { .. });
+            let dims = match !array {
                 true => Vec::new(),
                 false => match super::var_map::array_dims_of(&found.numArrayElement) {
                     Ok(dims) => dims,
@@ -1986,43 +2166,75 @@ fn jacobian_slots(
                 },
             };
             let n: u32 = dims.iter().product();
-            if at + 8 * n.max(1) > JAC_REGION {
+            // The virtual entry of an array that the new backend adds for the
+            // lookup of its elements, when the Jacobian does not have the first.
+            if dims.is_empty() && at < 0 {
+                continue;
+            }
+            if at + 8 * i64::from(n.max(1)) > i64::from(JAC_REGION) {
+                note_decline(|| format!("Jacobian variable {key} at position {integer}"));
                 return None;
             }
             let slot = |k: u32| SimSlot {
-                off: SimOff::from(region + at + 8 * k),
+                off: SimOff::from((i64::from(region) + at) as u32 + 8 * k),
                 wty: WTy::F64,
                 negate: Neg::None,
                 heap: false,
                 pre: 0,
             };
             if dims.is_empty() {
-                slots.insert(key, slot(0));
+                if slots.insert(key, slot(0)).is_none() {
+                    for g in super::var_map::array_element_keys(&var.name).ok()? {
+                        acc.entry(g.base).or_default().push(super::var_map::AccElem {
+                            subs: g.subs,
+                            pieces: g.pieces,
+                            off: slot(0).off,
+                            wty: WTy::F64,
+                            neg: Neg::None,
+                            heap: false,
+                            pre: 0,
+                        });
+                    }
+                }
                 continue;
             }
             for (k, idx) in super::var_map::row_major_indices(&dims).into_iter().enumerate() {
+                if at + 8 * (k as i64) < 0 {
+                    continue;
+                }
                 let element = super::var_map::cref_with_indices(&var.name, &idx);
-                slots.insert(sim_cref_key(&element).ok()?, slot(k as u32));
+                let Ok(element) = sim_cref_key(&element) else {
+                    note_decline(|| format!("an element of Jacobian variable {key}"));
+                    return None;
+                };
+                slots.insert(element, slot(k as u32));
             }
-            let mut key_pieces = vec![key.clone()];
-            key_pieces.resize(dims.len() + 1, String::new());
+            if at < 0 {
+                continue;
+            }
             groups.insert(
                 key,
                 ArrayGroup {
-                    base_off: SimOff::from(region + at),
+                    base_off: slot(0).off,
                     wty: WTy::F64,
                     heap: false,
                     dims: dims.iter().map(|&d| Sz::lit(d as i64)).collect(),
                     total: Sz::lit(n as i64),
-                    key_pieces,
                 },
             );
         }
     }
+    let Ok((elements, _)) = super::var_map::array_groups_of(acc) else {
+        note_decline(|| "the arrays of a Jacobian".to_string());
+        return None;
+    };
+    for (base, group) in elements {
+        groups.entry(base).or_insert(group);
+    }
     Some(SimCtx {
         c_context: CContext::Jacobian,
         vars: sim.vars.with_overlay(Arc::new(slots)),
-        array_groups: Arc::new(groups),
+        array_groups: sim.array_groups.with_overlay(groups),
         ..sim.clone()
     })
 }
@@ -2054,8 +2266,6 @@ fn jacobian_linear_residual(
     sim_code: &SimCode::SimCode,
     prefix: &str,
     state: &State,
-    by_name: &HashMap<String, FnInfo>,
-    literals: &mut Literals,
     ls: &SimCode::LinearSystem,
 ) -> Option<Vec<Work>> {
     use super::native::{lower_one, system_parts};
@@ -2070,7 +2280,10 @@ fn jacobian_linear_residual(
         note_decline(|| format!("linear system {index} is in no Jacobian"));
         return None;
     };
-    let sim = jacobian_slots(&state.sim, jm, None, state)?;
+    let sim = SimCtx {
+        generic_calls: super::jacobians::jac_generic_calls(&state.sim.generic_calls, jm),
+        ..jacobian_slots(&state.sim, jm, None, state)?
+    };
     let job = |ctx: FnCtx, name: String, params: usize| {
         let (locals, ops) = ctx.finish_native();
         Work::Function(Job {
@@ -2099,10 +2312,10 @@ fn jacobian_linear_residual(
         let beqs: Vec<metamodelica::Ref<DAE::Exp>> = lst(&ls.beqs).cloned().collect();
         for (name, matrix) in [("setLinearMatrixA", true), ("setLinearVectorb", false)] {
             let body = format!("{name}{index}_body");
-            let mut ctx = FnCtx::new_native_params(sim.clone(), by_name, literals, 4);
+            let mut ctx = FnCtx::new_native_params(sim.clone(), 4);
             noted(match matrix {
-                true => c_systems::emit_ls_matrix(&mut ctx, index, 3, &entries),
-                false => c_systems::emit_ls_vector(&mut ctx, index, 3, &beqs),
+                true => c_systems::emit_ls_matrix(&mut ctx, index, 3, &entries, 0),
+                false => c_systems::emit_ls_vector(&mut ctx, index, 3, &beqs, 0),
             })?;
             work.push(job(ctx, body.clone(), 4));
             work.push(Work::Function(Job {
@@ -2116,24 +2329,16 @@ fn jacobian_linear_residual(
         }
         return Some(work);
     }
-    for eq in lst(&ls.residual) {
-        if let SimCode::SimEqSystem::SES_SIMPLE_ASSIGN { index, .. } = &**eq {
-            let mut ctx = FnCtx::new_native_params(sim.clone(), by_name, literals, 4);
-            noted(lower_one(&mut ctx, eq, *index))?;
-            work.push(job(ctx, format!("{prefix}_eqFunction_{index}"), 4));
-        }
-    }
-    let (eqs, residuals) = noted(system_parts(
-        &ls.residual,
-        state.sim.c_data.as_ref().is_some_and(|c| c.is_resizable()),
-    ))?;
-    if eqs.len() != work.len() {
-        note_decline(|| format!("linear system {index} of a Jacobian calls an equation that is not lowered"));
-        return None;
+    let (eqs, residuals) = noted(system_parts(&ls.residual, state.sim.c_data.is_resizable()))?;
+    for eq in &eqs {
+        let at = eq_index_of(eq);
+        let mut ctx = FnCtx::new_native_params(sim.clone(), 4);
+        noted(lower_one(&mut ctx, eq, at))?;
+        work.push(job(ctx, format!("{prefix}_eqFunction_{at}"), 4));
     }
     let vars: Vec<metamodelica::Ref<DAE::ComponentRef>> = lst(&ls.vars).map(|v| v.name.clone()).collect();
     let body = format!("{prefix}_residualFunc{index}_body");
-    let mut ctx = FnCtx::new_native_params(sim, by_name, literals, 5);
+    let mut ctx = FnCtx::new_native_params(sim, 5);
     let calls: Vec<String> = eqs
         .iter()
         .map(|eq| format!("{prefix}_eqFunction_{}", eq_index_of(eq)))
@@ -2145,6 +2350,7 @@ fn jacobian_linear_residual(
         &vars,
         |ctx| c_systems::emit_equation_calls(ctx, &calls),
         &residuals,
+        None,
     ))?;
     work.push(job(ctx, body.clone(), 5));
     let system = u32::try_from(ls.indexLinearSystem).ok()?;
@@ -2165,10 +2371,9 @@ fn jacobian_linear_residual(
 fn jacobian_equations(
     prefix: &str,
     sim: &SimCtx,
-    by_name: &HashMap<String, FnInfo>,
-    literals: &mut Literals,
     eqs: &[&metamodelica::Ref<SimCode::SimEqSystem>],
     list: &str,
+    fuse: bool,
 ) -> Option<Vec<Work>> {
     use super::native::{emit_error_return, lower_one};
     use crate::CodegenWasmJitFunctions::c_systems;
@@ -2198,7 +2403,14 @@ fn jacobian_equations(
         } if lSystem.partOfJac => {
             let system = u32::try_from(lSystem.indexLinearSystem).ok()?;
             let vars: Vec<metamodelica::Ref<DAE::ComponentRef>> = lst(&lSystem.vars).map(|v| v.name.clone()).collect();
-            noted(c_systems::emit_ls_equation(ctx, lSystem.index, system, &vars))
+            noted(c_systems::emit_ls_equation(
+                ctx,
+                lSystem.index,
+                system,
+                &vars,
+                None,
+                false,
+            ))
         }
         other => {
             note_decline(|| {
@@ -2210,18 +2422,56 @@ fn jacobian_equations(
             None
         }
     };
-    let mut fused = FnCtx::new_native_params(sim.clone(), by_name, literals, 4);
-    for eq in eqs {
-        let from = fused.instr_len();
-        lower(&mut fused, eq)?;
-        if fused.calls_c_since(from) {
-            emit_error_return(&mut fused);
+    // The code of the equations, or calls of their functions, in parts.
+    let max = match fuse {
+        true => super::native::FUSED_MAX,
+        false => super::native::CALLS_MAX,
+    };
+    let call = |ctx: &mut FnCtx, name: String| {
+        for local in 0..4 {
+            ctx.emit(we::Instruction::LocalGet(local));
         }
+        ctx.emit(Op::CCall(Arc::new(CFn {
+            name: name.into(),
+            params: (&[VTy::Ptr; 4][..]).into(),
+            result: None,
+            agg: None,
+        })));
+        emit_error_return(ctx);
+    };
+    let mut parts = Vec::new();
+    for (k, chunk) in eqs.chunks(max).enumerate() {
+        let mut fused = FnCtx::new_native_params(sim.clone(), 4);
+        for eq in chunk {
+            if !fuse {
+                call(&mut fused, format!("{prefix}_eqFunction_{}", eq_index_of(eq)));
+                continue;
+            }
+            let from = fused.instr_len();
+            lower(&mut fused, eq)?;
+            if fused.calls_c_since(from) {
+                emit_error_return(&mut fused);
+            }
+        }
+        let name = match eqs.len() > max {
+            true => format!("{list}_{k}"),
+            false => list.to_string(),
+        };
+        work.push(job(fused, name.clone()));
+        parts.push(name);
     }
-    work.push(job(fused, list.to_string()));
+    if eqs.len() > max {
+        let mut ctx = FnCtx::new_native_params(sim.clone(), 4);
+        for part in parts {
+            call(&mut ctx, part);
+        }
+        work.push(job(ctx, list.to_string()));
+    } else if eqs.is_empty() {
+        work.push(job(FnCtx::new_native_params(sim.clone(), 4), list.to_string()));
+    }
     for eq in eqs {
         let index = eq_index_of(eq);
-        let mut ctx = FnCtx::new_native_params(sim.clone(), by_name, literals, 4);
+        let mut ctx = FnCtx::new_native_params(sim.clone(), 4);
         lower(&mut ctx, eq)?;
         work.push(job(ctx, format!("{prefix}_eqFunction_{index}")));
     }
@@ -2232,13 +2482,7 @@ fn jacobian_equations(
 /// initialization functions of each matrix. `None` for a matrix with a
 /// resizable pattern, generic calls, more than one column, or an equation that
 /// is not lowered.
-fn jacobian_file(
-    sim_code: &SimCode::SimCode,
-    prefix: &str,
-    state: &State,
-    by_name: &HashMap<String, FnInfo>,
-    literals: &mut Literals,
-) -> Option<Vec<Work>> {
+fn jacobian_file(sim_code: &SimCode::SimCode, prefix: &str, state: &State) -> Option<Vec<Work>> {
     use abi::JACOBIAN as J;
     use openmodelica_codegen_util::SimCodeCodegenUtil;
     let mut work = Vec::new();
@@ -2250,10 +2494,6 @@ fn jacobian_file(
             return None;
         }
         let resizable = matches!(&jm.sparsityMatrix, SimCode::Sparsity::SPARSITY { .. });
-        if resizable && jm.isAdjoint {
-            note_decline(|| format!("jacobian {name}: adjoint with a resizable pattern"));
-            return None;
-        }
         let constant_eqs: Vec<&metamodelica::Ref<SimCode::SimEqSystem>> =
             columns.iter().flat_map(|c| lst(&c.constantEqns)).collect();
         let column_eqs: Vec<&metamodelica::Ref<SimCode::SimEqSystem>> =
@@ -2278,27 +2518,19 @@ fn jacobian_file(
                 generic_calls: super::jacobians::jac_generic_calls(&state.sim.generic_calls, jm),
                 ..jacobian_slots(&state.sim, jm, parent_jacobian(sim_code, jm), state)?
             };
+            work.extend(jacobian_equations(prefix, &sim, &column_eqs, &column_list, state.fuse)?);
             work.extend(jacobian_equations(
                 prefix,
                 &sim,
-                by_name,
-                literals,
-                &column_eqs,
-                &column_list,
-            )?);
-            work.extend(jacobian_equations(
-                prefix,
-                &sim,
-                by_name,
-                literals,
                 &constant_eqs,
                 &constant_list,
+                state.fuse,
             )?);
-            let functions = column_eqs
+            let functions: Vec<String> = column_eqs
                 .iter()
                 .map(|eq| format!("{prefix}_eqFunction_{}", eq_index_of(eq)))
                 .collect();
-            work.push(function_table(format!("{column_list}_table"), functions, 4));
+            work.extend(select_works(&column_list, &functions, 4));
         }
         let mut b = Body::new(&[VTy::Ptr; 4]);
         if has_equations {
@@ -2320,7 +2552,7 @@ fn jacobian_file(
             // buildEvalDAG_Jac(jacobian, data->modelData, n, eqMap)
             let map: Vec<u8> = column_eqs
                 .iter()
-                .flat_map(|eq| (eq_index_of(eq) as usize).to_ne_bytes())
+                .flat_map(|eq| word_bytes(eq_index_of(eq) as i64))
                 .collect();
             b.op(I::LocalGet(2));
             b.op(I::LocalGet(0));
@@ -2345,12 +2577,14 @@ fn jacobian_file(
                 None => Some(0),
             }
         };
-        if let Some(pat) = state.sym_patterns.get(name.as_str()) {
+        if jm.isAdjoint && (state.sym_patterns.contains_key(name.as_str()) || state.jac_tmp.contains_key(name.as_str()))
+        {
+            note_decline(|| format!("jacobian {name}: adjoint with a pattern of runtime size"));
+            return None;
+        } else if let Some(pat) = state.sym_patterns.get(name.as_str()) {
             let function = |present: bool, what: &str| present.then(|| format!("{prefix}_functionJac{name}_{what}"));
             work.push(noted(super::native_sparsity::init_job(
                 state,
-                by_name,
-                literals,
                 resizable_init.clone(),
                 super::native_sparsity::Pairs::Sym(pat),
                 &match state.jac_tmp.get(name.as_str()) {
@@ -2368,7 +2602,8 @@ fn jacobian_file(
                 note_decline(|| format!("the sparsity of jacobian {name} at runtime"));
                 return None;
             };
-            let Some(by_col) = super::sparsity::resizable_rows_by_col(jm, n_cols, rows.max(0) as usize) else {
+            let rows = rows.max(0) as usize;
+            let Some((by_col, None)) = super::sparsity::resizable_rows_by_col(jm, n_cols, rows, rows) else {
                 note_decline(|| format!("the sparsity of jacobian {name}"));
                 return None;
             };
@@ -2380,8 +2615,6 @@ fn jacobian_file(
             let function = |present: bool, what: &str| present.then(|| format!("{prefix}_functionJac{name}_{what}"));
             work.push(noted(super::native_sparsity::init_job(
                 state,
-                by_name,
-                literals,
                 resizable_init.clone(),
                 super::native_sparsity::Pairs::Fixed(pairs, n_cols as u32, rows.max(0) as u32),
                 tmp,
@@ -2399,16 +2632,45 @@ fn jacobian_file(
                 note_decline(|| format!("the size of jacobian {name} at runtime"));
                 return None;
             };
+            // An adjoint has the pattern of the primal, with rows and columns
+            // swapped, and its transpose.
+            let (pattern_cols, pattern_rows) = match jm.isAdjoint {
+                true => (rows.max(0) as usize, n_cols),
+                false => (n_cols, rows.max(0) as usize),
+            };
             let null = b.local(VTy::Ptr);
             emit_init_jacobian(
                 &mut b,
-                (n_cols as i32, rows, tmp_vars, null),
+                (pattern_cols as i32, pattern_rows as i32, tmp_vars, null),
                 prefix,
                 name,
                 (has_equations, !constant_eqs.is_empty()),
-                false,
+                jm.isAdjoint,
             );
-            emit_pattern_from_pairs(&mut b, 2, c_offset!(J, sparsePattern), jm, n_cols, rows.max(0) as usize)?;
+            emit_pattern_from_pairs(
+                &mut b,
+                2,
+                c_offset!(J, sparsePattern),
+                jm,
+                (n_cols, rows.max(0) as usize),
+                (pattern_cols, pattern_rows),
+            )?;
+            if jm.isAdjoint {
+                // jacobian->sparsePatternT = cscToCsr(jacobian->sparsePattern, rows)
+                b.op(I::LocalGet(2));
+                b.op(I::LocalGet(2));
+                b.op(Op::PtrLoad(c_offset!(J, sparsePattern) as u32));
+                b.op(I::I32Const(pattern_rows as i32));
+                b.call("cscToCsr", &[VTy::Ptr, VTy::I32], Some(VTy::Ptr));
+                b.op(Op::PtrStore(c_offset!(J, sparsePatternT) as u32));
+                b.op(I::LocalGet(2));
+                b.op(Op::PtrLoad(c_offset!(J, sparsePatternT) as u32));
+                b.op(I::I32Eqz);
+                b.op(I::If(we::BlockType::Empty));
+                b.op(I::I32Const(1));
+                b.op(I::Return);
+                b.op(I::End);
+            }
             b.op(I::I32Const(0));
             work.push(b.job(resizable_init.clone(), Some(VTy::I32)));
         } else {
@@ -2488,10 +2750,13 @@ fn emit_pattern_from_pairs(
     owner: u32,
     field: usize,
     jm: &SimCode::JacobianMatrix,
-    n_cols: usize,
-    n_rows: usize,
+    (n_cols, n_rows): (usize, usize),
+    (pattern_cols, pattern_rows): (usize, usize),
 ) -> Option<()> {
-    let by_col = super::sparsity::resizable_rows_by_col(jm, n_cols, n_rows)?;
+    let Some((by_col, loops)) = super::sparsity::resizable_rows_by_col(jm, n_cols, n_rows, pattern_rows) else {
+        note_decline(|| format!("the sparsity of jacobian {} at build time", jm.matrixName));
+        return None;
+    };
     let (pair_cols, pair_rows): (Vec<u32>, Vec<u32>) = by_col
         .iter()
         .enumerate()
@@ -2500,10 +2765,10 @@ fn emit_pattern_from_pairs(
     let pairs = b.local(VTy::Ptr);
     b.op(Op::CScratch(c_size::<abi::SPARSE_PAIRS>() as u32));
     b.op(I::LocalSet(pairs));
-    for word in 0..(c_size::<abi::SPARSE_PAIRS>() / 8) as u32 {
+    for word in 0..c_size::<abi::SPARSE_PAIRS>() as u32 / ptr_size() {
         b.op(I::LocalGet(pairs));
         b.op(Op::CSize(0));
-        b.op(Op::PtrStore(8 * word));
+        b.op(Op::PtrStore(ptr_size() * word));
     }
     if !pair_cols.is_empty() {
         let bytes = |v: &[u32]| v.iter().flat_map(|x| x.to_ne_bytes()).collect::<Vec<u8>>();
@@ -2534,17 +2799,30 @@ fn emit_pattern_from_pairs(
         b.op(I::End);
         b.op(I::End);
     }
+    if let Some(loops) = loops {
+        b.op(I::LocalGet(pairs));
+        b.op(I::I32Const(n_cols as i32));
+        b.op(I::I32Const(pattern_rows as i32));
+        b.op(I::I32Const(loops.vbase as i32));
+        b.op(I::I32Const(loops.vloop.len() as i32));
+        b.op(Op::CInts(loops.vloop.into()));
+        b.call(
+            "resolveLoopPairs",
+            &[VTy::Ptr, VTy::I32, VTy::I32, VTy::I32, VTy::I32, VTy::Ptr],
+            None,
+        );
+    }
     let sp = b.local(VTy::Ptr);
     b.op(I::LocalGet(pairs));
-    b.op(I::I32Const(n_cols as i32));
+    b.op(I::I32Const(pattern_cols as i32));
     b.call("sparsePatternFromPairs", &[VTy::Ptr, VTy::I32], Some(VTy::Ptr));
     b.op(I::LocalSet(sp));
     b.op(I::LocalGet(owner));
     b.op(I::LocalGet(sp));
     b.op(Op::PtrStore(field as u32));
     b.op(I::LocalGet(sp));
-    b.op(I::I32Const(n_rows as i32));
-    b.op(I::I32Const(n_cols as i32));
+    b.op(I::I32Const(pattern_rows as i32));
+    b.op(I::I32Const(pattern_cols as i32));
     b.call("computeColumnColoring", &[VTy::Ptr, VTy::I32, VTy::I32], None);
     Some(())
 }
@@ -2639,25 +2917,199 @@ fn field_size<S, T>(_: fn(&S) -> &T) -> usize {
 /// of the differential-algebraic system, the callbacks, `setupDataStruc` and
 /// `main`. `None` for a model with inputs, outputs, data reconciliation, local
 /// known variables or an equation that is not native.
+/// `optimizationComponents1`: what `optimize()` reads of a model with an
+/// optimization goal.
+fn optimization_jobs(sim_code: &SimCode::SimCode, prefix: &str, state: &State) -> Option<Vec<Work>> {
+    use abi::{DATA, SIMULATION_DATA, SIMULATION_INFO};
+    use openmodelica_backend_types::BackendDAE::VarKind;
+    use openmodelica_codegen_util::SimCodeCodegenUtil;
+    use openmodelica_frontend_base::ComponentReference as CR;
+    let attrs = lst(&sim_code.classAttributes).next()?;
+    let c = state.sim.c_data.clone();
+    let sc = metamodelica::Ref::new(sim_code.clone());
+    let ident = |n: &str| CR::makeUntypedCrefIdent(ArcStr::from(n));
+    let index = |cr| SimCodeCodegenUtil::cref2simvar(cr, &sc).map_or(-2, |v| v.index);
+    let diff = |n: &str, x: &str, m: &str| {
+        CR::createDifferentiatedCrefName(&ident(n), ident(x), &ArcStr::from(m))
+            .ok()
+            .map(index)
+    };
+    // `&data->localData[0]->realVars[i]` of a Real variable.
+    let real_addr = |b: &mut Body, cr: &DAE::ComponentRef| -> Option<()> {
+        let slot = state.sim.vars.get(&sim_cref_key(cr).ok()?)?;
+        let (region, rel) = c.resolve(plain_off(slot.off).ok()?).ok()?;
+        if region != crate::CodegenWasmJitFunctions::c_data::CRegion::RealVars || slot.negate != Neg::None {
+            return None;
+        }
+        b.op(I::LocalGet(0));
+        b.op(Op::PtrLoad(c_offset!(DATA, localData) as u32));
+        b.op(Op::PtrLoad(0));
+        b.op(Op::PtrLoad(c_offset!(SIMULATION_DATA, realVars) as u32));
+        b.op(I::I32Const(rel as i32));
+        b.op(I::I32Add);
+        Some(())
+    };
+    let model = |name: &str| format!("{prefix}_{name}");
+    let mut work = Vec::new();
+    // `mayer(data, res, index_Dres)`, `lagrange(data, res, index_DresB, index_DresC)`.
+    for (name, term, exp, seeds) in [
+        (
+            "mayer",
+            "$OMC$objectMayerTerm",
+            &attrs.objetiveE,
+            &[("dummyVarC", "C")][..],
+        ),
+        (
+            "lagrange",
+            "$OMC$objectLagrangeTerm",
+            &attrs.objectiveIntegrandE,
+            &[("dummyVarB", "B"), ("dummyVarC", "C")][..],
+        ),
+    ] {
+        let mut b = Body::new(&vec![VTy::Ptr; 2 + seeds.len()]);
+        if exp.is_some() {
+            b.op(I::LocalGet(1));
+            real_addr(&mut b, &ident(term))?;
+            b.op(Op::PtrStore(0));
+            let indices: Vec<i32> = seeds.iter().map(|(x, m)| diff(term, x, m)).collect::<Option<_>>()?;
+            if indices[0] != -2 {
+                for (k, i) in indices.iter().enumerate() {
+                    b.op(I::LocalGet(2 + k as u32));
+                    b.op(I::I32Const(*i));
+                    b.op(I::I32Store16(mem_arg(0, 1)));
+                }
+                b.op(I::I32Const(0));
+                b.op(I::Return);
+            }
+        }
+        b.op(I::I32Const(-1));
+        work.push(b.job(model(name), Some(VTy::I32)));
+    }
+    let inputs: Vec<_> = svs(&sim_code.modelInfo.vars.inputVars).collect();
+    // `getInputVarIndicesInOptimization(data, input_var_indices, loop_input_indices)`.
+    let mut b = Body::new(&[VTy::Ptr; 3]);
+    for (i, v) in inputs.iter().enumerate() {
+        let looped = match &v.varKind {
+            VarKind::OPT_LOOP_INPUT { replaceExp } => index(replaceExp.clone()),
+            _ => -1,
+        };
+        for (arg, value) in [(1, index(v.name.clone())), (2, looped)] {
+            b.op(I::LocalGet(arg));
+            b.op(I::I32Const(value));
+            b.op(I::I32Store(mem_arg(4 * i as u32, 2)));
+        }
+    }
+    b.op(I::I32Const(0));
+    work.push(b.job(model("getInputVarIndicesInOptimization"), Some(VTy::I32)));
+    // `pickUpBoundsForInputsInOptimization`.
+    let reals: Vec<_> = inputs
+        .iter()
+        .filter(|v| matches!(&*v.type_, DAE::Type::T_REAL { .. }))
+        .map(|v| {
+            (
+                v.name.clone(),
+                matches!(v.varKind, VarKind::PARAM),
+                index(v.name.clone()) as i64,
+            )
+        })
+        .collect();
+    let mut ctx = FnCtx::new_native_params(state.sim.clone(), 8);
+    ctx.thread_data = ctx.alloc_temp(VTy::Ptr);
+    crate::CodegenWasmJitFunctions::c_runtime::emit_input_bounds(&mut ctx, &reals).ok()?;
+    ctx.emit(I::LocalGet(7));
+    match &attrs.startTimeE {
+        Some(e) => {
+            crate::CodegenWasmJitFunctions::c_runtime::emit_real(&mut ctx, e).ok()?;
+        }
+        None => {
+            ctx.emit(I::LocalGet(0));
+            ctx.emit(Op::PtrLoad(c_offset!(DATA, simulationInfo) as u32));
+            ctx.emit(I::F64Load(mem_arg(c_offset!(SIMULATION_INFO, startTime) as u32, 3)));
+            ctx.emit(I::F64Const((-1.0f64).into()));
+            ctx.emit(I::F64Add);
+        }
+    }
+    ctx.emit(I::F64Store(mem_arg(0, 3)));
+    ctx.emit(I::I32Const(0));
+    let (locals, ops) = ctx.finish_native();
+    work.push(Work::Function(Job {
+        name: model("pickUpBoundsForInputsInOptimization"),
+        params: vec![VTy::Ptr; 8],
+        result: Some(VTy::I32),
+        locals,
+        ops,
+        agg: None,
+    }));
+    // `setInputData(data)`: `inputVars[i] = <input>`.
+    let mut ctx = FnCtx::new_native_params(state.sim.clone(), 1);
+    ctx.thread_data = ctx.alloc_temp(VTy::Ptr);
+    for (i, v) in inputs.iter().enumerate() {
+        ctx.emit(I::LocalGet(0));
+        ctx.emit(Op::PtrLoad(c_offset!(DATA, simulationInfo) as u32));
+        ctx.emit(Op::PtrLoad(c_offset!(SIMULATION_INFO, inputVars) as u32));
+        let exp = DAE::Exp::CREF {
+            componentRef: v.name.clone(),
+            ty: v.type_.clone(),
+        };
+        crate::CodegenWasmJitFunctions::c_runtime::emit_real(&mut ctx, &exp).ok()?;
+        ctx.emit(I::F64Store(mem_arg(8 * i as u32, 3)));
+    }
+    ctx.emit(I::I32Const(0));
+    let (locals, ops) = ctx.finish_native();
+    work.push(Work::Function(Job {
+        name: model("setInputData"),
+        params: vec![VTy::Ptr],
+        result: Some(VTy::I32),
+        locals,
+        ops,
+        agg: None,
+    }));
+    // `getTimeGrid(data, nsi, idx)`: the indices of the time-grid parameters.
+    let grid: Vec<i32> = svs(&sim_code.modelInfo.vars.paramVars)
+        .filter(|v| matches!(v.varKind, VarKind::OPT_TGRID))
+        .map(|v| v.index)
+        .collect();
+    let long = crate::CodegenWasmJitFunctions::c_layout::ptr_size();
+    let mut b = Body::new(&[VTy::Ptr; 3]);
+    b.op(I::LocalGet(1));
+    b.op(Op::CLong(grid.len() as i32 - 1));
+    b.op(Op::PtrStore(0));
+    let at = b.local(VTy::Ptr);
+    b.op(Op::CLong((grid.len() as u32 * long) as i32));
+    b.call("malloc", &[VTy::Ptr], Some(VTy::Ptr));
+    b.op(I::LocalSet(at));
+    b.op(I::LocalGet(2));
+    b.op(I::LocalGet(at));
+    b.op(Op::PtrStore(0));
+    for (i, index) in grid.iter().enumerate() {
+        b.op(I::LocalGet(at));
+        b.op(I::LocalGet(0));
+        b.op(Op::PtrLoad(c_offset!(DATA, simulationInfo) as u32));
+        b.op(Op::PtrLoad(c_offset!(SIMULATION_INFO, realParamsIndex) as u32));
+        b.op(Op::PtrLoad(*index as u32 * long));
+        b.op(Op::PtrStore(i as u32 * long));
+    }
+    b.op(I::I32Const(0));
+    work.push(b.job(model("getTimeGrid"), Some(VTy::I32)));
+    Some(work)
+}
+
 fn main_file(
     sim_code: &SimCode::SimCode,
     prefix: &str,
     guid: &str,
     state: &State,
     done: &HashSet<i32>,
-    by_name: &HashMap<String, FnInfo>,
-    literals: &mut Literals,
 ) -> Option<Vec<Work>> {
     use abi::{MODEL_DATA as M, OpenModelicaGeneratedFunctionCallbacks as C};
     use openmodelica_codegen_util::SimCodeCodegenUtil;
     use openmodelica_util::{Config, Flags};
     let mi = &sim_code.modelInfo;
     let info = &mi.varInfo;
-    let flag = |f: &openmodelica_util::Flags::DebugFlag| Flags::isSet(f.clone()).unwrap_or(true);
+    // `-d=hpcom` schedules the same equations across threads; they run in order
+    // here.
     let parmod = Flags::getConfigBool(Flags::PARMODAUTO.clone()).ok()?;
-    let why = if flag(&Flags::HPCOM) {
-        Some("parallel simulation")
-    } else if parmod && lst(&sim_code.odeEquations).count() > 1 {
+    let why = if parmod && lst(&sim_code.odeEquations).count() > 1 {
         Some("parallel simulation of more than one ODE list")
     } else if svs(&mi.vars.inputVars).any(|v| {
         !matches!(
@@ -2666,17 +3118,10 @@ fn main_file(
         )
     }) {
         Some("inputs that are aliases")
-    } else if info.numSetcVars != 0
-        || info.numSetbVars != 0
-        || info.numDataReconVars != 0
-        || info.numRelatedBoundaryConditions != 0
+    } else if let Some(eq) = lst(&sim_code.allEquations)
+        .chain(lst(&sim_code.localKnownVars))
+        .find(|eq| !is_native(eq, done))
     {
-        Some("data reconciliation")
-    } else if !sim_code.localKnownVars.is_empty() {
-        Some("local known variables")
-    } else if sim_code.modelStructure.is_some() {
-        Some("FMI model structure")
-    } else if let Some(eq) = lst(&sim_code.allEquations).find(|eq| !is_native(eq, done)) {
         glue_declined(
             prefix,
             ".c",
@@ -2696,10 +3141,10 @@ fn main_file(
     let mut work = Vec::new();
     let model = |name: &str| format!("{prefix}_{name}");
     // `functionInput`: the elements of an array input one after the other.
-    let dyn_inputs = state.sim.c_data.as_ref().is_some_and(|c| c.is_resizable())
-        && SimCodeCodegenUtil::hasSymbolicDims(&mi.vars.inputVars).unwrap_or(false);
+    let numeric = SimCodeCodegenUtil::numericInputVars(mi.vars.inputVars.clone());
+    let dyn_inputs = state.sim.c_data.is_resizable() && SimCodeCodegenUtil::hasSymbolicDims(&numeric).unwrap_or(false);
     let mut inputs = Vec::new();
-    for v in svs(&mi.vars.inputVars).filter(|_| !dyn_inputs) {
+    for v in svs(&numeric).filter(|_| !dyn_inputs) {
         let dims = match scalarized() {
             true => Vec::new(),
             false => super::var_map::array_dims_of(&v.numArrayElement).ok()?,
@@ -2753,7 +3198,7 @@ fn main_file(
     .into_iter()
     .filter(|_| !dyn_inputs)
     {
-        let mut ctx = FnCtx::new_native(state.sim.clone(), by_name, literals);
+        let mut ctx = FnCtx::new_native(state.sim.clone());
         crate::CodegenWasmJitFunctions::c_runtime::emit_inputs(&mut ctx, &inputs, what).ok()?;
         ctx.emit(I::I32Const(0));
         let (locals, ops) = ctx.finish_native();
@@ -2766,25 +3211,89 @@ fn main_file(
             agg: None,
         }));
     }
-    for name in [
-        "data_function",
-        "dataReconciliationInputNames",
-        "dataReconciliationUnmeasuredVariables",
-        "setc_function",
-        "setb_function",
-        "functionLocalKnownVars",
-    ] {
-        let mut b = Body::model();
-        b.op(I::I32Const(0));
-        work.push(b.job(model(name), Some(VTy::I32)));
+    // `functionDataInput`, `functionSetC`, `functionSetB`.
+    {
+        use crate::CodegenWasmJitFunctions::c_runtime::{emit_var_array, emit_var_names};
+        use abi::SIMULATION_INFO as S;
+        let names =
+            |l: &metamodelica::List<metamodelica::Ref<openmodelica_simcode_types::SimCodeVar::SimVar>>| -> Vec<_> {
+                svs(l).map(|v| v.name.clone()).collect()
+            };
+        let reals =
+            |l: &metamodelica::List<metamodelica::Ref<openmodelica_simcode_types::SimCodeVar::SimVar>>| -> Vec<_> {
+                svs(l)
+                    .filter(|v| matches!(&*v.type_, DAE::Type::T_REAL { .. }))
+                    .map(|v| v.name.clone())
+                    .collect()
+            };
+        let v = &mi.vars;
+        let arrays = [
+            (
+                "data_function",
+                reals(&v.dataReconinputVars),
+                c_offset!(S, datainputVars),
+                false,
+            ),
+            (
+                "setc_function",
+                reals(&v.dataReconSetcVars),
+                c_offset!(S, setcVars),
+                true,
+            ),
+            (
+                "setb_function",
+                reals(&v.dataReconSetBVars),
+                c_offset!(S, setbVars),
+                true,
+            ),
+        ];
+        for (name, crefs, array, to_array) in arrays {
+            let mut ctx = FnCtx::new_native(state.sim.clone());
+            emit_var_array(&mut ctx, &crefs, array as u32, to_array).ok()?;
+            ctx.emit(I::I32Const(0));
+            let (locals, ops) = ctx.finish_native();
+            work.push(Work::Function(Job {
+                name: model(name),
+                params: vec![VTy::Ptr; 2],
+                result: Some(VTy::I32),
+                locals,
+                ops,
+                agg: None,
+            }));
+        }
+        for (name, crefs) in [
+            ("dataReconciliationInputNames", names(&v.dataReconinputVars)),
+            ("dataReconciliationUnmeasuredVariables", names(&v.dataReconSetBVars)),
+        ] {
+            let mut ctx = FnCtx::new_native(state.sim.clone());
+            emit_var_names(&mut ctx, &crefs).ok()?;
+            ctx.emit(I::I32Const(0));
+            let (locals, ops) = ctx.finish_native();
+            work.push(Work::Function(Job {
+                name: model(name),
+                params: vec![VTy::Ptr; 2],
+                result: Some(VTy::I32),
+                locals,
+                ops,
+                agg: None,
+            }));
+        }
     }
+    let list = format!("{prefix}_native_functionLocalKnownVars");
+    for spec in list_specs(prefix, list.clone(), &calls(&sim_code.localKnownVars), false) {
+        work.push(spec_work(state, prefix, spec));
+    }
+    let mut b = Body::model();
+    b.call_model(list);
+    b.op(I::I32Const(0));
+    work.push(b.job(model("functionLocalKnownVars"), Some(VTy::I32)));
 
     // `functionOutput`.
     let outputs: Vec<metamodelica::Ref<DAE::ComponentRef>> = lst(&mi.vars.outputVars)
         .filter(|v| matches!(&*v.type_, DAE::Type::T_REAL { .. }))
         .map(|v| v.name.clone())
         .collect();
-    let mut ctx = FnCtx::new_native(state.sim.clone(), by_name, literals);
+    let mut ctx = FnCtx::new_native(state.sim.clone());
     crate::CodegenWasmJitFunctions::c_systems::emit_outputs(&mut ctx, &outputs).ok()?;
     ctx.emit(I::I32Const(0));
     let (locals, ops) = ctx.finish_native();
@@ -2799,8 +3308,8 @@ fn main_file(
 
     // `functionDAE`.
     let list = model("native_functionDAE");
-    for spec in list_specs(prefix, list.clone(), &calls(&sim_code.allEquations), false, false) {
-        work.push(spec_work(state, by_name, literals, prefix, spec));
+    for spec in list_specs(prefix, list.clone(), &calls(&sim_code.allEquations), false) {
+        work.push(spec_work(state, prefix, spec));
     }
     let mut b = Body::model();
     b.timer("rt_tick", SIM_TIMER_DAE, None);
@@ -2842,10 +3351,11 @@ fn main_file(
     }
     for (n, eqs) in systems.iter().enumerate().filter(|_| !parmod) {
         let name = format!("{prefix}_nativeODE_{n}");
-        let fuse = eqs.iter().all(|index| done.contains(index));
-        for spec in list_specs(prefix, name.clone(), eqs, fuse, true) {
-            work.push(spec_work(state, by_name, literals, prefix, spec));
+        let fuse = state.fuse && eqs.iter().all(|index| done.contains(index));
+        for spec in list_specs(prefix, name.clone(), eqs, fuse) {
+            work.push(spec_work(state, prefix, spec));
         }
+        work.extend(select_works(&name, &eq_functions(prefix, eqs), 2));
         emit_system(&mut b, sim_info, name);
     }
     b.timer("rt_accumulate", SIM_TIMER_FUNCTION_ODE, Some(VTy::F64));
@@ -2855,12 +3365,12 @@ fn main_file(
     let map: Vec<u8> = systems
         .iter()
         .flatten()
-        .flat_map(|index| (*index as usize).to_ne_bytes())
+        .flat_map(|index| word_bytes(*index as i64))
         .collect();
     let mut b = Body::model();
     b.op(I::LocalGet(0));
     b.op(Op::PtrLoad(c_offset!(abi::DATA, modelData) as u32));
-    b.op(Op::CSize((map.len() / 8) as u32));
+    b.op(Op::CSize(map.len() as u32 / ptr_size()));
     b.op(Op::CConst(if map.is_empty() { vec![0u8; 8] } else { map }.into()));
     b.call("buildEvalDAG_ODE", &[VTy::Ptr; 3], None);
     work.push(b.job(model("ODE_DAG"), None));
@@ -3093,6 +3603,10 @@ fn main_file(
         entries.push((initial, model(&format!("initialAnalyticJacobian{name}")), ptrs(3), int));
         entries.push((column, model(&format!("functionJac{name}_column")), ptrs(4), int));
     }
+    // The C+Rust runtime of wasm-jit has its own simulation loop.
+    if crate::CodegenWasmJitFunctions::c_layout::is_wasm32() {
+        entries.retain(|(_, name, ..)| name != "omc_performSimulation" && name != "omc_updateContinuousSystem");
+    }
     let mut fields: Vec<(usize, Field)> = entries
         .into_iter()
         .map(|(field, name, params, result)| {
@@ -3121,8 +3635,11 @@ fn main_file(
             fields.push((field, Field::Symbol(model(functions))));
         }
     }
-    // The index of each Jacobian is its position in the list of the model.
-    let jacobian = |name: &str| lst(&sim_code.jacobianMatrices).position(|jm| jm.matrixName.as_str() == name);
+    let jacobian = |name: &str| {
+        lst(&sim_code.jacobianMatrices)
+            .find(|jm| jm.matrixName.as_str() == name)
+            .map(|jm| jm.jacobianIndex)
+    };
     let homotopy = match (
         Config::replacedHomotopy().ok()?,
         Config::adaptiveHomotopy().ok()?,
@@ -3148,13 +3665,57 @@ fn main_file(
     ] {
         fields.push((field, Field::I32(value)));
     }
+    // `fmiAliasIndexTables` of an FMU: the value reference of the variable an
+    // alias stands for, `-1 - vr` for a negated alias.
+    if SimCodeCodegenUtil::isFMUSimCode(&state.sim_code) {
+        use openmodelica_simcode_types::SimCodeVar::AliasVariable as AV;
+        for (field, n, aliases) in [
+            (
+                c_offset!(C, fmiRealAliasIndexes),
+                info.numAlgAliasVars,
+                &mi.vars.aliasVars,
+            ),
+            (
+                c_offset!(C, fmiIntegerAliasIndexes),
+                info.numIntAliasVars,
+                &mi.vars.intAliasVars,
+            ),
+            (
+                c_offset!(C, fmiBooleanAliasIndexes),
+                info.numBoolAliasVars,
+                &mi.vars.boolAliasVars,
+            ),
+            (
+                c_offset!(C, fmiStringAliasIndexes),
+                info.numStringAliasVars,
+                &mi.vars.stringAliasVars,
+            ),
+        ] {
+            if n <= 0 {
+                continue;
+            }
+            let mut bytes = vec![0u8; 4 * n as usize];
+            for (k, v) in svs(aliases).enumerate().take(n as usize) {
+                let vr = |cr: &metamodelica::Ref<DAE::ComponentRef>| {
+                    SimCodeCodegenUtil::lookupVR(cr.clone(), &state.sim_code).ok()
+                };
+                let ix = match &v.aliasvar {
+                    AV::ALIAS { varName } => vr(varName)?,
+                    AV::NEGATEDALIAS { varName } => -1 - vr(varName)?,
+                    _ => return None,
+                };
+                bytes[4 * k..4 * k + 4].copy_from_slice(&ix.to_le_bytes());
+            }
+            fields.push((field, Field::Bytes(bytes, 4)));
+        }
+    }
     let callbacks = model("native_callback");
     work.push(Work::Struct(callbacks.clone(), c_size::<C>(), fields, true));
     // `setupDataStruc`.
     let mut b = Body::model();
     // threadData->localRoots[LOCAL_ROOT_SIMULATION_DATA] = data;
     // data->callback = &callbacks;
-    let word = core::mem::size_of::<usize>();
+    let word = ptr_size() as usize;
     b.op(I::LocalGet(1));
     b.op(I::LocalGet(0));
     b.op(Op::PtrStore(
@@ -3168,8 +3729,8 @@ fn main_file(
     // directories of the classes: `rc`, `ctor`, then the Strings.
     let string_literal = |text: &str| {
         let mut bytes = Vec::with_capacity(2 * word + text.len() + 1);
-        bytes.extend_from_slice(&usize::MAX.to_ne_bytes());
-        bytes.extend_from_slice(&text.len().to_ne_bytes());
+        bytes.extend_from_slice(&word_bytes(-1));
+        bytes.extend_from_slice(&word_bytes(text.len() as i64));
         bytes.extend_from_slice(text.as_bytes());
         bytes.push(0);
         Op::CConst(bytes.into())
@@ -3193,9 +3754,9 @@ fn main_file(
     b.op(Op::CNamed(resources.as_str().into()));
     b.op(I::LocalSet(boxed));
     // Two words that are -1 (immortal) and the constructor of the array.
-    let header: Vec<u8> = [usize::MAX, (2 * classes.len()) << 8 | OMC_ARRAY_TAG]
-        .iter()
-        .flat_map(|w| w.to_ne_bytes())
+    let header: Vec<u8> = [-1, ((2 * classes.len()) << 8 | OMC_ARRAY_TAG) as i64]
+        .into_iter()
+        .flat_map(word_bytes)
         .collect();
     b.op(I::LocalGet(boxed));
     b.op(Op::CConst(header.into()));
@@ -3230,7 +3791,6 @@ fn main_file(
         (c_offset!(M, modelDir), Some(mi.directory.to_string())),
         (c_offset!(M, modelGUID), Some(format!("{{{guid}}}"))),
         (c_offset!(M, modelDataXml.infoXMLData), None),
-        (c_offset!(M, resourcesDir), None),
     ] {
         b.op(I::LocalGet(model_data));
         match text {
@@ -3242,19 +3802,19 @@ fn main_file(
         }
         b.op(Op::PtrStore(field as u32));
     }
+    // The FMU runtime sets `resourcesDir` before the setup, and the wasm module
+    // is also an FMU's model. C's `omc_model_main` leaves it unset.
+    if !crate::CodegenWasmJitFunctions::c_layout::is_wasm32() {
+        let null = b.local(VTy::Ptr);
+        b.op(I::LocalGet(model_data));
+        b.op(I::LocalGet(null));
+        b.op(Op::PtrStore(c_offset!(M, resourcesDir) as u32));
+    }
     b.op(I::LocalGet(model_data));
-    // `GC_strdup`: the fifth function of `omc_alloc_interface_rc` (gc/omc_gc.h).
     b.op(Op::CStr(format!("{file_prefix}_info.json").as_str().into()));
-    b.op(Op::CSymbol("omc_alloc_interface_rc"));
-    b.op(Op::PtrLoad(4 * word as u32));
-    b.op(Op::CCallPtr(Arc::new(CFn::runtime(
-        "malloc_strdup",
-        &[VTy::Ptr],
-        Some(VTy::Ptr),
-    ))));
-    b.op(Op::PtrStore(c_offset!(M, modelDataXml.fileName) as u32));
+    b.call("omc_model_info_file", &[VTy::Ptr, VTy::Ptr], None);
     let ranges: Vec<u8> = lst(&SimCodeCodegenUtil::discreteChangeRanges(&mi.vars).ok()?)
-        .flat_map(|v| (*v as core::ffi::c_long).to_ne_bytes())
+        .flat_map(|v| long_bytes(*v as i64))
         .collect();
     b.op(I::LocalGet(model_data));
     b.op(Op::CConst(if ranges.is_empty() { vec![0u8; 8] } else { ranges }.into()));
@@ -3283,8 +3843,8 @@ fn main_file(
     }
     work.push(b.job(model("setupDataStruc"), None));
 
-    // int main(int argc, char **argv)
-    let mut b = Body::new(&[VTy::I32, VTy::Ptr]);
+    // int main(int argc, char **argv); in wasm the run its host continues in
+    // steps instead (`omc_model_session_start`).
     let level = openmodelica_util::Flags::getConfigString(openmodelica_util::Flags::PROFILING_LEVEL.clone()).ok()?;
     let p = crate::CodegenWasmJitFunctions::c_runtime::profiling();
     let measure = match (level.as_str() == "blocks+html", p.blocks, p.all) {
@@ -3293,6 +3853,12 @@ fn main_file(
         (_, _, true) => 2,
         _ => 0,
     };
+    let wasm = crate::CodegenWasmJitFunctions::c_layout::is_wasm32();
+    let (name, callee) = match wasm {
+        true => ("omc_session_main", "omc_model_session_start"),
+        false => ("main", "omc_model_main"),
+    };
+    let mut b = Body::new(&[VTy::I32, VTy::Ptr]);
     b.op(I::LocalGet(0));
     b.op(I::LocalGet(1));
     b.op(function_address(model("setupDataStruc"), ptrs(2), None));
@@ -3309,11 +3875,69 @@ fn main_file(
         }
     }
     b.call(
-        "omc_model_main",
+        callee,
         &[VTy::I32, VTy::Ptr, VTy::Ptr, VTy::I32, VTy::I32, VTy::Ptr, VTy::Ptr],
         int,
     );
-    work.push(b.job("main".to_string(), int));
+    super::native::export(name);
+    work.push(b.job(name.to_string(), int));
+    if wasm {
+        work.extend(fmu_glue(sim_code, prefix)?);
+    }
+    Some(work)
+}
+
+/// What `<Model>_FMU.c` gives the FMU runtime of the C+Rust runtime
+/// (`CodegenFMU.fmumodel_identifierFile`), so the same module is an FMU's model.
+fn fmu_glue(sim_code: &SimCode::SimCode, prefix: &str) -> Option<Vec<Work>> {
+    use openmodelica_codegen_util::SimCodeCodegenUtil;
+    let defines = SimCodeCodegenUtil::fmi3ArrayDefines(&metamodelica::Ref::new(sim_code.clone())).ok()?;
+    let list = |key: &str| -> Vec<i32> {
+        defines
+            .lines()
+            .find_map(|l| l.strip_prefix(&format!("#define {key} {{")))
+            .map(|l| {
+                l.trim_end_matches('}')
+                    .split(',')
+                    .filter_map(|x| x.trim().parse().ok())
+                    .collect()
+            })
+            .unwrap_or_default()
+    };
+    let (vrs, lens) = (list("FMI3_ARRAY_VRS"), list("FMI3_ARRAY_LENGTHS"));
+    let words = |v: &[i32]| {
+        (
+            4 * v.len().max(1),
+            v.iter().enumerate().map(|(i, x)| (4 * i, Field::I32(*x))).collect(),
+        )
+    };
+    let ((nv, vr_fields), (nl, len_fields)) = (words(&vrs), words(&lens));
+    let size = c_size::<abi::threadData_t>() as i32;
+    let mut work = vec![
+        Work::Struct(
+            "omc_fmu_threadDataSize".into(),
+            ptr_size() as usize,
+            vec![(0, Field::I32(size))],
+            false,
+        ),
+        Work::Struct(
+            "omc_fmu3_nArrays".into(),
+            4,
+            vec![(0, Field::I32(vrs.len() as i32))],
+            false,
+        ),
+        Work::Struct("omc_fmu3_arrayVrs".into(), nv, vr_fields, false),
+        Work::Struct("omc_fmu3_arrayLengths".into(), nl, len_fields, false),
+    ];
+    let mut b = Body::model();
+    if sim_code.daeModeData.is_some() {
+        b.op(Op::CSymbol("compiledInDAEMode"));
+        b.op(I::I32Const(1));
+        b.op(I::I32Store(mem_arg(0, 2)));
+    }
+    b.call_model(format!("{prefix}_setupDataStruc"));
+    super::native::export("omc_fmu_setupDataStruc");
+    work.push(b.job("omc_fmu_setupDataStruc".to_string(), None));
     Some(work)
 }
 

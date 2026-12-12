@@ -3,120 +3,71 @@
 use super::*;
 use openmodelica_sim_meta::sym_sparsity::{SymIter, SymPattern, SymRow, SymVar};
 
-/// A nonlinear system's Jacobian sparsity in CSC — `colptr` (`n+1`), `rowidx`
-/// (`nnz`) and the column coloring. Columns and rows are positional, as C's
-/// `evalJacobian` indexes `seedVars[column]` / `resultVars[row]`.
-pub(super) struct NlsJacPattern {
-    pub(super) colptr: Vec<i32>,
-    pub(super) rowidx: Vec<i32>,
-    pub(super) colors: Vec<Vec<u32>>,
-}
-
-impl NlsJacPattern {
-    pub(super) fn passes_sanity_check(&self, n: usize) -> bool {
-        sparsity_sanity_check(&self.colptr, &self.rowidx, self.colptr.len() - 1, n)
-    }
-
-    /// C's `colorCols`, 0-based. A column the backend left out of the colouring gets
-    /// one of its own.
-    pub(super) fn color_of_column(&self, n: usize) -> Vec<i32> {
-        let mut of = vec![-1i32; n];
-        for (c, cols) in self.colors.iter().enumerate() {
-            for &col in cols {
-                if let Some(slot) = of.get_mut(col as usize) {
-                    *slot = c as i32;
-                }
-            }
-        }
-        let mut next = self.colors.len() as i32;
-        for slot in of.iter_mut().filter(|s| **s < 0) {
-            *slot = next;
-            next += 1;
-        }
-        of
-    }
-
-    /// C keeps a pattern that is not `n × n`; no solver here could use one.
-    pub(super) fn is_square(&self, n: usize) -> bool {
-        self.colptr.len() == n + 1 && self.rowidx.iter().all(|&r| (r as usize) < n)
-    }
-}
-
-/// The two patterns C can carry, in the order `functionNonLinearResiduals` picks
-/// them, minus what C's `sparsitySanityCheck` rejects.
-pub(super) fn nls_jac_pattern(jm: &SimCode::JacobianMatrix, n: usize) -> Option<NlsJacPattern> {
-    let pat = nls_jac_pattern_raw(jm, n)?;
-    (pat.passes_sanity_check(n) && pat.is_square(n)).then_some(pat)
-}
-
-/// The pattern as the backend emitted it, before C's sanity check.
-pub(super) fn nls_jac_pattern_raw(jm: &SimCode::JacobianMatrix, n: usize) -> Option<NlsJacPattern> {
-    match &jm.sparsityMatrix {
-        SimCode::Sparsity::SPARSITY { .. } => nls_jac_pattern_resizable(jm, n),
-        _ => nls_jac_pattern_static(jm, n),
-    }
-}
-
-/// C's `sparsitySanityCheck`; `size_cols` is what the pattern was built with,
-/// which need not be `n`.
-fn sparsity_sanity_check(colptr: &[i32], rowidx: &[i32], size_cols: usize, n: usize) -> bool {
-    if n == 0 || rowidx.len() < n {
-        return false;
-    }
-    if (1..size_cols.min(n)).any(|i| colptr[i] == colptr[i - 1]) {
-        return false;
-    }
-    let mut seen = vec![false; n];
-    for &r in &rowidx[..colptr[size_cols] as usize] {
-        if let Some(s) = seen.get_mut(r as usize) {
-            *s = true;
-        }
-    }
-    seen.iter().all(|&s| s)
-}
-
-/// C's `generateStaticSparseData`: one `sparsity` entry per column holding its
-/// nonzero rows, coloring precomputed in `coloredCols`.
-fn nls_jac_pattern_static(jm: &SimCode::JacobianMatrix, n: usize) -> Option<NlsJacPattern> {
-    let mut cols: Vec<Vec<i32>> = lst(&jm.sparsity)
-        .map(|(_, rows)| lst(rows).copied().collect())
-        .collect();
-    if cols.iter().flatten().any(|&r| r < 0) {
-        return None;
-    }
-    let (colptr, rowidx) = csc_from_columns(&mut cols)?;
-    // A coloring that is not a partition of the columns would drop or double-count
-    // entries, so recompute instead of trusting it.
-    let colors: Vec<Vec<u32>> = lst(&jm.coloredCols)
-        .map(|grp| lst(grp).map(|&c| c as u32).collect())
-        .collect();
-    let mut seen = vec![false; n];
-    let partition = cols.len() == n
-        && colors
-            .iter()
-            .flatten()
-            .all(|&c| (c as usize) < n && !core::mem::replace(&mut seen[c as usize], true))
-        && seen.iter().all(|&s| s);
-    let colors = match (partition, rowidx.iter().all(|&r| (r as usize) < cols.len())) {
-        (true, _) => colors,
-        (false, true) => computed_coloring(&colptr, &rowidx, cols.len()),
-        (false, false) => (0..cols.len() as u32).map(|c| vec![c]).collect(),
-    };
-    Some(NlsJacPattern { colptr, rowidx, colors })
+/// The algebraic loops of a pattern: their elements are virtual rows and
+/// columns from `vbase` on, `vloop` holds the loop of each (-1 for none), as
+/// `resolveLoopPairs` takes them.
+pub(super) struct Loops {
+    pub(super) vbase: usize,
+    pub(super) vloop: Vec<i32>,
 }
 
 /// C's `initialResizableAnalyticJacobian<M>`, with the equation iterators expanded
 /// at build time. A regular whole-array dependency of a whole-array unknown pairs
 /// element-wise (`resizableColCountRegular`); everything else is the cross product.
+/// With algebraic loops, the virtual positions come after the `n_cols` columns
+/// and the `pattern_rows` rows, and the pairs keep them for `resolveLoopPairs`.
 pub(super) fn resizable_rows_by_col(
     jm: &SimCode::JacobianMatrix,
     n_cols: usize,
     n_rows: usize,
-) -> Option<Vec<Vec<i32>>> {
-    let SimCode::Sparsity::SPARSITY { rows, .. } = &jm.sparsityMatrix else {
+    pattern_rows: usize,
+) -> Option<(Vec<Vec<i32>>, Option<Loops>)> {
+    let SimCode::Sparsity::SPARSITY { rows, loops, .. } = &jm.sparsityMatrix else {
         return None;
     };
-    let slots = JacArraySlots::of(jm)?;
+    let loops: Vec<_> = lst(loops).collect();
+    let vbase = (!loops.is_empty()).then(|| n_cols.max(pattern_rows));
+    let slots = JacArraySlots::of(jm, vbase)?;
+    let (n_virt, (n_rows, n_cols)) = match vbase {
+        Some(vbase) => {
+            let n: usize =
+                openmodelica_codegen_util::SimCodeCodegenUtil::numScalarElems(&lst(&jm.columns).next()?.columnVars)
+                    .ok()?
+                    .to_string()
+                    .parse()
+                    .ok()?;
+            (n, (vbase + n, vbase + n))
+        }
+        None => (0, (n_rows, n_cols)),
+    };
+    let loops = match vbase {
+        Some(vbase) => {
+            let mut vloop = vec![-1; n_virt];
+            for (index, members) in loops.into_iter().enumerate() {
+                let mut mark = |c: usize| {
+                    if let Some(v) = c.checked_sub(vbase).and_then(|v| vloop.get_mut(v)) {
+                        *v = index as i32;
+                    }
+                };
+                for row in lst(members) {
+                    let mut solved = lst(&row.solved_crefs);
+                    let whole = match (lst(&row.equation_iterators).next(), solved.next(), solved.next()) {
+                        (None, Some(sc), None) => all_subs(sc).is_empty().then_some(sc),
+                        _ => None,
+                    };
+                    match whole {
+                        Some(sc) => slots
+                            .offsets(&BoundCref::new(sc, &[])?)?
+                            .into_iter()
+                            .for_each(&mut mark),
+                        None => expand_row(row, &slots, &mut |_, c| mark(c))?,
+                    }
+                }
+            }
+            Some(Loops { vbase, vloop })
+        }
+        None => None,
+    };
     let mut cols: Vec<Vec<i32>> = vec![Vec::new(); n_cols];
     let mut add = |r: usize, c: usize| {
         if r < n_rows && c < n_cols {
@@ -124,44 +75,50 @@ pub(super) fn resizable_rows_by_col(
         }
     };
     for row in lst(rows) {
-        let iters: Vec<&BackendDAE::SimIterator> = lst(&row.equation_iterators).collect();
-        let solved: Vec<CrefShape> = lst(&row.solved_crefs).map(CrefShape::new).collect::<Option<_>>()?;
-        let deps: Vec<(CrefShape, _, _)> = lst(&row.dependencies)
-            .map(|(seed, dep, rep)| Some((CrefShape::new(seed)?, dep, rep)))
-            .collect::<Option<_>>()?;
-        for_each_iteration(&iters, |flat, bindings| {
-            for sc in &solved {
-                let sc = sc.bind(bindings)?;
-                // A whole looped residual is the loop itself, unless the iterators select its element.
-                let iter_row = !bindings.is_empty() && !sc.dims.is_empty() && sc.dims.iter().all(|(_, p)| p.is_all());
-                let sc_offs = match iter_row {
-                    true => vec![slots.base(&sc.cref)? + flat],
-                    false => slots.offsets(&sc)?,
-                };
-                let whole_2d = sc.dims.len() == 2 && sc.dims.iter().all(|(_, p)| p.is_all());
-                let pairs_regular = sc.whole_1d() || (iter_row && !whole_2d);
-                for (seed, dep, rep) in &deps {
-                    let seed = seed.bind(bindings)?;
-                    let regular = !**rep && lst(&dep.kinds).next() == Some(&false) && seed.whole_1d() && pairs_regular;
-                    if regular {
-                        let (rb, cb) = (slots.base(&sc.cref)?, slots.base(&seed.cref)?);
-                        match bindings.is_empty() {
-                            true => (0..sc.first_dim()?).for_each(|k| add(rb + k, cb + k)),
-                            false => add(rb + flat, cb + flat),
-                        }
-                        continue;
+        expand_row(row, &slots, &mut add)?;
+    }
+    Some((cols, loops))
+}
+
+/// The (row, column) pairs of `row` with its iterators expanded.
+fn expand_row(row: &SimCode::SparsityRow, slots: &JacArraySlots, add: &mut dyn FnMut(usize, usize)) -> Option<()> {
+    let iters: Vec<&BackendDAE::SimIterator> = lst(&row.equation_iterators).collect();
+    let solved: Vec<CrefShape> = lst(&row.solved_crefs).map(CrefShape::new).collect::<Option<_>>()?;
+    let deps: Vec<(CrefShape, _, _)> = lst(&row.dependencies)
+        .map(|(seed, dep, rep)| Some((CrefShape::new(seed)?, dep, rep)))
+        .collect::<Option<_>>()?;
+    for_each_iteration(&iters, |flat, bindings| {
+        for sc in &solved {
+            let sc = sc.bind(bindings)?;
+            // A whole looped residual is the loop itself, unless the iterators select its element.
+            let iter_row = !bindings.is_empty() && !sc.dims.is_empty() && sc.dims.iter().all(|(_, p)| p.is_all());
+            let sc_offs = match iter_row {
+                true => vec![slots.base(&sc.cref)? + flat],
+                false => slots.offsets(&sc)?,
+            };
+            let whole_2d = sc.dims.len() == 2 && sc.dims.iter().all(|(_, p)| p.is_all());
+            let pairs_regular = sc.whole_1d() || (iter_row && !whole_2d);
+            for (seed, dep, rep) in &deps {
+                let seed = seed.bind(bindings)?;
+                let regular = !**rep && lst(&dep.kinds).next() == Some(&false) && seed.whole_1d() && pairs_regular;
+                if regular {
+                    let (rb, cb) = (slots.base(&sc.cref)?, slots.base(&seed.cref)?);
+                    match bindings.is_empty() {
+                        true => (0..sc.first_dim()?).for_each(|k| add(rb + k, cb + k)),
+                        false => add(rb + flat, cb + flat),
                     }
-                    for c in slots.offsets(&seed)? {
-                        for &r in &sc_offs {
-                            add(r, c);
-                        }
+                    continue;
+                }
+                for c in slots.offsets(&seed)? {
+                    for &r in &sc_offs {
+                        add(r, c);
                     }
                 }
             }
-            Some(())
-        })?;
-    }
-    Some(cols)
+        }
+        Some(())
+    })?;
+    Some(())
 }
 
 /// `SimVar.index` per array base (the C template's `crefsHT` after `crefStripSubs`)
@@ -176,11 +133,18 @@ struct JacArraySlots {
 }
 
 impl JacArraySlots {
-    fn of(jm: &SimCode::JacobianMatrix) -> Option<JacArraySlots> {
+    /// With `vbase`, the tmp variables are the virtual ones of the algebraic
+    /// loops, from `vbase` on (the C template's `jacobianVarOffset`).
+    fn of(jm: &SimCode::JacobianMatrix, vbase: Option<usize>) -> Option<JacArraySlots> {
         let mut base = HashMap::default();
         let mut exact = HashMap::default();
         for sv in lst(&jm.seedVars).cloned().chain(jac_listed_vars(jm)) {
-            let Ok(index) = usize::try_from(sv.index) else { continue };
+            let Ok(mut index) = usize::try_from(sv.index) else {
+                continue;
+            };
+            if matches!(sv.varKind, BackendDAE::VarKind::JAC_TMP_VAR) {
+                index += vbase.unwrap_or(0);
+            }
             let stripped = openmodelica_frontend_base::ComponentReference::crefStripSubs(&sv.name).ok()?;
             let key = sim_cref_key(&stripped).ok()?;
             if let Some(positions) = BoundCref::new(&sv.name, &[]).and_then(|b| b.single_positions()) {
@@ -374,22 +338,10 @@ thread_local! {
     static PARAM_SIZES: std::cell::RefCell<Option<SizeParams>> = const { std::cell::RefCell::new(None) };
 }
 
-/// While alive, [`type_dims`] sizes a dimension given by Integer parameters
-/// from their start values, as a model that is not resizable is laid out.
-pub(super) struct ParamSizesScope;
-
-impl ParamSizesScope {
-    pub(super) fn new(vars: &SimCodeVar::SimVars) -> Result<ParamSizesScope> {
-        let sizes = SizeParams::quiet(vars)?;
-        PARAM_SIZES.with(|p| *p.borrow_mut() = Some(sizes));
-        Ok(ParamSizesScope)
-    }
-}
-
-impl Drop for ParamSizesScope {
-    fn drop(&mut self) {
-        PARAM_SIZES.with(|p| *p.borrow_mut() = None);
-    }
+/// The sizes [`type_dims`] gives a dimension of a parameter: the parameters'
+/// start values, which a model whose arrays are scalarized cannot change.
+pub(super) fn set_param_sizes(sizes: Option<SizeParams>) {
+    PARAM_SIZES.with(|p| *p.borrow_mut() = sizes);
 }
 
 fn param_size(exp: &DAE::Exp) -> Option<usize> {
@@ -422,17 +374,23 @@ fn bound_int(exp: &metamodelica::Ref<DAE::Exp>, bindings: &Bindings) -> Option<i
 }
 
 /// `exp` evaluated without substituting into it, when it is integer arithmetic
-/// on literals and iterators.
+/// on literals, iterators and size parameters.
 fn affine_int(exp: &DAE::Exp, bindings: &Bindings) -> Option<i32> {
     use DAE::Operator as O;
     match exp {
         DAE::Exp::ICONST { integer } => Some(*integer),
-        DAE::Exp::CREF { componentRef, .. } => match &**componentRef {
-            DAE::ComponentRef::CREF_IDENT {
-                ident, subscriptLst, ..
-            } if subscriptLst.is_empty() => const_int_exp(&bindings.iter().find(|(n, _)| *n == ident.as_str())?.1),
-            _ => None,
-        },
+        DAE::Exp::CREF { componentRef, .. } => {
+            let iter = match &**componentRef {
+                DAE::ComponentRef::CREF_IDENT {
+                    ident, subscriptLst, ..
+                } if subscriptLst.is_empty() => bindings.iter().find(|(n, _)| *n == ident.as_str()),
+                _ => None,
+            };
+            match iter {
+                Some((_, v)) => const_int_exp(v),
+                None => i32::try_from(param_size(exp)?).ok(),
+            }
+        }
         DAE::Exp::BINARY { exp1, operator, exp2 } => {
             let (a, b) = (affine_int(exp1, bindings)?, affine_int(exp2, bindings)?);
             match operator {
@@ -513,149 +471,11 @@ fn for_each_iteration(
     Some(())
 }
 
-/// Built at C's size (`numScalarElems(seedVars)` columns, rows unguarded) so the
-/// sanity check sees what C's does.
-fn nls_jac_pattern_resizable(jm: &SimCode::JacobianMatrix, _n: usize) -> Option<NlsJacPattern> {
-    let n_cols = jac_seed_scalar_count(jm)?;
-    let mut cols = resizable_rows_by_col(jm, n_cols, usize::MAX)?;
-    let (colptr, rowidx) = csc_from_columns(&mut cols)?;
-    let colors = match rowidx.iter().all(|&r| (r as usize) < n_cols) {
-        true => computed_coloring(&colptr, &rowidx, n_cols),
-        false => (0..n_cols as u32).map(|c| vec![c]).collect(),
-    };
-    Some(NlsJacPattern { colptr, rowidx, colors })
-}
-
-/// Per-column row lists → CSC, sorted and deduplicated. `None` for an all-zero
-/// Jacobian.
-fn csc_from_columns(cols: &mut [Vec<i32>]) -> Option<(Vec<i32>, Vec<i32>)> {
-    let mut colptr = vec![0i32; cols.len() + 1];
-    let mut rowidx: Vec<i32> = Vec::new();
-    for (c, rows) in cols.iter_mut().enumerate() {
-        rows.sort_unstable();
-        rows.dedup();
-        rowidx.extend_from_slice(rows);
-        colptr[c + 1] = rowidx.len() as i32;
-    }
-    (!rowidx.is_empty()).then_some((colptr, rowidx))
-}
-
-/// C's `computeColumnColoring`: one column-equation pass per group of columns
-/// sharing no row.
-fn computed_coloring(colptr: &[i32], rowidx: &[i32], n: usize) -> Vec<Vec<u32>> {
-    let (color_ptr, color_cols) = crate::CodegenWasmJitFunctions::lin_jac_coloring(colptr, rowidx, n);
-    (0..color_ptr.len() - 1)
-        .map(|c| {
-            color_cols[color_ptr[c] as usize..color_ptr[c + 1] as usize]
-                .iter()
-                .map(|&j| j as u32)
-                .collect()
-        })
-        .collect()
-}
-
-/// C's `sparsityNonzeros`: a resizable pattern counts its rows' dependencies
-/// unexpanded.
-pub(super) fn sparsity_nonzeros(jm: &SimCode::JacobianMatrix) -> Option<usize> {
-    if lst(&jm.sparsity).next().is_some() {
-        return Some(lst(&jm.sparsity).map(|(_, rows)| count(rows)).sum());
-    }
-    match &jm.sparsityMatrix {
-        SimCode::Sparsity::SPARSITY { rows, .. } => Some(lst(rows).map(|r| count(&r.dependencies)).sum()),
-        SimCode::Sparsity::EMPTY => None,
-    }
-}
-
-/// The nonzero count of a nonlinear system's Jacobian, matching C's
-/// `initializeNonlinearSystemData` (`sparsePattern->nnz`).
-pub(super) fn nls_system_nnz(nlsystem: &SimCode::NonlinearSystem) -> usize {
-    let Some(jm) = nlsystem.jacobianMatrix.as_ref() else {
-        return 0;
-    };
-    let n = nls_crefs(nlsystem).len();
-    nls_jac_pattern(jm, n).map_or(0, |p| p.rowidx.len())
-}
-
-/// Row coloring for the adjoint evaluation: rows seeded together share no column.
-pub(super) fn row_coloring(rows_by_col: &[Vec<u32>], n: usize) -> Vec<Vec<u32>> {
-    let mut cols_by_row: Vec<Vec<i32>> = vec![Vec::new(); n];
-    for (c, rows) in rows_by_col.iter().enumerate() {
-        for &r in rows {
-            cols_by_row[r as usize].push(c as i32);
-        }
-    }
-    match csc_from_columns(&mut cols_by_row) {
-        Some((colptr, rowidx)) => computed_coloring(&colptr, &rowidx, n),
-        None => (0..n as u32).map(|r| vec![r]).collect(),
-    }
-}
-
 /// The ODE state Jacobian "A", if the backend emitted one at all.
 fn jac_a_matrix(sim_code: &SimCode::SimCode) -> Option<&SimCode::JacobianMatrix> {
     lst(&sim_code.jacobianMatrices)
         .find(|j| &*j.matrixName == "A")
         .map(|j| &**j)
-}
-
-pub(super) fn build_jac_a_info(sim_code: &SimCode::SimCode, n_states: u32) -> Option<JacAInfo> {
-    if n_states == 0 {
-        return None;
-    }
-    let jac = jac_a_matrix(sim_code)?;
-    let info = jac_pattern_info(jac, n_states as usize)?;
-    if std::env::var("OMC_WASM_SIM_BENCH").is_ok() {
-        let nnz: usize = info.rows_by_col.iter().map(|r| r.len()).sum();
-        eprintln!("wasm-jit jac-A: n={n_states} colors={} nnz={nnz}", info.colors.len());
-    }
-    Some(info)
-}
-
-/// One Jacobian matrix's `n × n` sparsity + coloring, or `None` when the backend
-/// left either out (or produced indices out of range), in which case the caller
-/// falls back to a solver-internal numerical Jacobian.
-pub(super) fn jac_pattern_info(jac: &SimCode::JacobianMatrix, n: usize) -> Option<JacAInfo> {
-    if n == 0 {
-        return None;
-    }
-    let (rows_by_col, colors): (Vec<Vec<u32>>, Vec<Vec<u32>>) = match &jac.sparsityMatrix {
-        SimCode::Sparsity::SPARSITY { .. } => {
-            if jac_seed_scalar_count(jac)? != n {
-                return None;
-            }
-            let mut cols = resizable_rows_by_col(jac, n, n)?;
-            let (colptr, rowidx) = csc_from_columns(&mut cols)?;
-            let colors = computed_coloring(&colptr, &rowidx, n);
-            (
-                cols.iter().map(|c| c.iter().map(|&r| r as u32).collect()).collect(),
-                colors,
-            )
-        }
-        _ => {
-            // sparsity: positional per column → 0-based nonzero rows (CSC), one entry per
-            // column (empty columns carry an empty row list).
-            let rows_by_col = lst(&jac.sparsity)
-                .map(|(_, rows)| lst(rows).map(|r| *r as u32).collect())
-                .collect();
-            // coloredCols: each color → its 0-based column indices.
-            let colors = lst(&jac.coloredCols)
-                .map(|grp| lst(grp).map(|c| *c as u32).collect())
-                .collect();
-            (rows_by_col, colors)
-        }
-    };
-    if rows_by_col.len() != n
-        || colors.is_empty()
-        || colors.iter().flatten().any(|&c| c as usize >= n)
-        || rows_by_col.iter().flatten().any(|&r| r as usize >= n)
-    {
-        return None;
-    }
-    Some(JacAInfo {
-        n: n as u32,
-        colors,
-        rows_by_col,
-        sym: None,
-    })
 }
 
 /// The ODE Jacobian's sparsity of a resizable model, for the runtime to expand
@@ -687,8 +507,6 @@ pub(super) fn sym_jac_a(sim_code: &SimCode::SimCode, sizes: &mut SizeParams, c_o
 /// crefs without the Jacobian's qualifier.
 pub(super) struct SymNlsJac {
     pub(super) pattern: SymPattern,
-    rows: HashMap<String, SymVar>,
-    cols: HashMap<String, SymVar>,
 }
 
 /// Rows are the Jacobian's results in `index` order (the residual rows),
@@ -716,58 +534,7 @@ pub(super) fn sym_nls_jac(
     let (res_vars, _) = sym_vars(res_vars);
     let (cols, n) = sym_vars(unknowns);
     let pattern = sym_pattern(rows, n, (&res_vars, 1), (&cols, 1), sizes)?;
-    Some(SymNlsJac {
-        pattern,
-        rows: res_vars,
-        cols,
-    })
-}
-
-/// Where a variable of a runtime-sized system's Jacobian lives: in the seed
-/// vector or the result vector at that element, or in a region of its own.
-pub(super) enum JacPlace {
-    Seed(Sz),
-    Result(Sz),
-    Tmp,
-}
-
-/// The variables the Jacobian's equations use, with their places and
-/// dimensions; `None` when its equations cannot be lowered.
-pub(super) fn sym_nls_jac_vars(
-    jm: &metamodelica::Ref<SimCode::JacobianMatrix>,
-    jac: &SymNlsJac,
-    sizes: &mut SizeParams,
-) -> Option<Vec<(String, JacPlace, Vec<Sz>)>> {
-    use BackendDAE::VarKind as K;
-    if lst(&jm.columns)
-        .next()
-        .is_none_or(|c| lst(&c.columnEqns).next().is_none())
-        || !jac_lowerable(jm)
-    {
-        return None;
-    }
-    let mut seen = HashSet::default();
-    let mut out = Vec::new();
-    for sv in lst(&jm.seedVars).cloned().chain(jac_listed_vars(jm)) {
-        let key = sim_cref_key(&sv.name).ok()?;
-        if !seen.insert(key.clone()) {
-            continue;
-        }
-        let (place, dims) = match sv.varKind {
-            K::SEED_VAR => {
-                let v = jac.cols.get(&unqualified_key(&sv.name)?)?;
-                (JacPlace::Seed(v.base.clone()), v.dims.clone())
-            }
-            K::JAC_VAR => {
-                let v = jac.rows.get(&unqualified_key(&sv.name)?)?;
-                (JacPlace::Result(v.base.clone()), v.dims.clone())
-            }
-            K::JAC_TMP_VAR => (JacPlace::Tmp, sizes.dims(&sv.type_).ok()?),
-            _ => return None,
-        };
-        out.push((key, place, dims));
-    }
-    Some(out)
+    Some(SymNlsJac { pattern })
 }
 
 /// `$pDER_X.a[i].b` -> `a.b`.

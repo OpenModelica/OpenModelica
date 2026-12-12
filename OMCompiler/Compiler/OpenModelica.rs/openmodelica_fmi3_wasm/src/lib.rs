@@ -1,29 +1,13 @@
-//! Model-agnostic FMI 3.0 Model-Exchange adapter.
-//!
-//! Compiled once to a `wasm32-unknown-unknown` dylink side module, then linked
-//! (`wit_component::Linker`, see `CodegenWasmJit::link_fmu_component`) with a
-//! per-model kernel module into an `fmi:fmi3/model-exchange-fmu` component. It
-//! drives the model over the shared `SimData` linear-memory block, calling the
-//! model's exported equation functions.
+//! The FMI 3.0 state machine the Rust runtime's FMUs serve their interfaces with,
+//! over the host's [`FmiHost`]/[`SimEngine`].
 //!
 //! Value references are `CodegenFMU3`'s (the same ones in the FMU's
-//! `modelDescription.xml`); the emitter embeds the vr -> `SimData` slot table in
-//! the metadata blob, since that scheme cannot be derived from the layout.
-//!
-//! The runtime is linked in only for the shared dlmalloc allocator + `rt_*`
-//! primitives + linear memory: one heap for both the model's `rt_alloc` and
-//! wit-bindgen's `cabi_realloc`.
+//! `modelDescription.xml`).
 
 #![no_std]
-// The FMI C entry points a native host reaches this state machine through are not
-// in the tree yet, so what only the wasm component calls is unused there.
-#![cfg_attr(not(feature = "wasm"), allow(dead_code))]
+#![allow(dead_code)]
 
 extern crate alloc;
-// Linked in for its allocator, panic handler, memory and `rt_*` exports, which
-// also satisfy the model's `env` imports.
-#[cfg(feature = "wasm")]
-extern crate openmodelica_codegen_wasm_jit_runtime;
 
 use alloc::string::{String, ToString};
 use alloc::vec;
@@ -33,8 +17,6 @@ use core::cell::RefCell;
 mod param_deps;
 use param_deps::ParamDeps;
 
-#[cfg(feature = "wasm")]
-use openmodelica_sim_meta::decode;
 use openmodelica_sim_meta::driver::{
     self, EventUpdate, Samples, SimEngine, dae_solve_explicit, eval_stage, event_update, run_initialization,
     set_param_overrides, set_zc_tolerance,
@@ -43,99 +25,6 @@ use openmodelica_sim_meta::driver::{
 use openmodelica_sim_meta::driver::{CsDefer, CsDriver, CsStep};
 use openmodelica_sim_meta::{FmiVr, Layout, Neg, REAL_OFF, TIME_OFF, WTy, clock_field, omclog, simflags};
 
-// ── Model kernel imports ─────────────────────────────────────────────────────
-// `env` is the dylink convention: the Linker resolves these against the model
-// library's exports, and the model's `rt_*` + memory against this adapter's.
-#[cfg(feature = "wasm")]
-#[link(wasm_import_module = "env")]
-unsafe extern "C" {
-    // The two-argument entry points, not yet guarded: a failed `assert()` in one of
-    // these still traps.
-    fn functionZeroCrossings(sim_data: u32, gout: u32);
-    fn functionUpdateSynchronous(sim_data: u32, base_idx: u32);
-    fn functionEquationsSynchronous(sim_data: u32, idx: u32);
-    // `--daeMode`'s residual, exported (empty) by every model so this resolves.
-    fn evaluateDAEResiduals(sim_data: u32, eval_stage: u32);
-    fn om_meta_ptr() -> u32;
-    fn om_meta_len() -> u32;
-}
-
-// The rest of the driver's entry points, imported only by the me_cs build, which
-// also carries the model's own simulation runtime (`om:sim/simulation`). The
-// emitter exports all of them from every model, so the link resolves regardless.
-#[cfg(all(feature = "wasm", feature = "me", feature = "cs"))]
-#[link(wasm_import_module = "env")]
-unsafe extern "C" {
-    fn simulate(sim_data: u32, start: f64, stop: f64, n_steps: u32) -> u32;
-    #[link_name = "linearJacA$guard"]
-    fn linearJacA_guard(sim_data: u32) -> u32;
-    #[link_name = "linearJacB$guard"]
-    fn linearJacB_guard(sim_data: u32) -> u32;
-    #[link_name = "linearJacC$guard"]
-    fn linearJacC_guard(sim_data: u32) -> u32;
-    #[link_name = "linearJacD$guard"]
-    fn linearJacD_guard(sim_data: u32) -> u32;
-}
-
-// Each entry point again, wrapped by the emitter in a `try_table` for the model-error
-// tag: 1 means a failed `assert()` unwound out of it.
-#[cfg(feature = "wasm")]
-#[link(wasm_import_module = "env")]
-unsafe extern "C" {
-    #[link_name = "functionParameters$guard"]
-    fn functionParameters_guard(sim_data: u32) -> u32;
-    #[link_name = "functionInitStartValues$guard"]
-    fn functionInitStartValues_guard(sim_data: u32) -> u32;
-    #[link_name = "functionInitialEquations$guard"]
-    fn functionInitialEquations_guard(sim_data: u32) -> u32;
-    #[link_name = "functionInitialEquations_lambda0$guard"]
-    fn functionInitialEquations_lambda0_guard(sim_data: u32) -> u32;
-    #[link_name = "functionODE$guard"]
-    fn functionODE_guard(sim_data: u32) -> u32;
-    #[link_name = "functionAlgebraics$guard"]
-    fn functionAlgebraics_guard(sim_data: u32) -> u32;
-    #[link_name = "functionOutputs$guard"]
-    fn functionOutputs_guard(sim_data: u32) -> u32;
-    #[link_name = "functionStateSetJacobians$guard"]
-    fn functionStateSetJacobians_guard(sim_data: u32) -> u32;
-    #[link_name = "functionZeroCrossingsEquations$guard"]
-    fn functionZeroCrossingsEquations_guard(sim_data: u32) -> u32;
-    #[link_name = "functionUpdateRelations$guard"]
-    fn functionUpdateRelations_guard(sim_data: u32) -> u32;
-    #[link_name = "functionNextTimeEvent$guard"]
-    fn functionNextTimeEvent_guard(sim_data: u32) -> u32;
-    #[link_name = "functionCheckAsserts$guard"]
-    fn functionCheckAsserts_guard(sim_data: u32) -> u32;
-    #[link_name = "functionStoreDelayed$guard"]
-    fn functionStoreDelayed_guard(sim_data: u32) -> u32;
-    #[link_name = "functionInitDelay$guard"]
-    fn functionInitDelay_guard(sim_data: u32) -> u32;
-    #[link_name = "functionStoreSpatialDistribution$guard"]
-    fn functionStoreSpatialDistribution_guard(sim_data: u32) -> u32;
-    #[link_name = "functionInitSpatialDistribution$guard"]
-    fn functionInitSpatialDistribution_guard(sim_data: u32) -> u32;
-    #[link_name = "functionUpdateBoundParameters$guard"]
-    fn functionUpdateBoundParameters_guard(sim_data: u32) -> u32;
-    #[link_name = "functionUpdateTunableParameters$guard"]
-    fn functionUpdateTunableParameters_guard(sim_data: u32, mask: u32) -> u32;
-    #[link_name = "functionUpdateBoundVariableAttributes$guard"]
-    fn functionUpdateBoundVariableAttributes_guard(sim_data: u32) -> u32;
-    #[link_name = "functionRemovedInitialEquations$guard"]
-    fn functionRemovedInitialEquations_guard(sim_data: u32) -> u32;
-    #[link_name = "functionJacA_constantEqns$guard"]
-    fn functionJacA_constantEqns_guard(sim_data: u32) -> u32;
-    #[link_name = "functionJacA_column$guard"]
-    fn functionJacA_column_guard(sim_data: u32) -> u32;
-    #[link_name = "initSample$guard"]
-    fn initSample_guard(sim_data: u32) -> u32;
-    #[link_name = "functionInitSynchronous$guard"]
-    fn functionInitSynchronous_guard(sim_data: u32) -> u32;
-    #[link_name = "callExternalObjectDestructors$guard"]
-    fn callExternalObjectDestructors_guard(sim_data: u32) -> u32;
-    #[link_name = "functionDAE$guard"]
-    fn functionDAE_guard(sim_data: u32) -> u32;
-}
-
 // ── Messages ─────────────────────────────────────────────────────────────────
 // Two channels, as C's FMU has: `messageText` prints the `-lv` streams to stdout,
 // and the `log-message` callback (`fmi3LogMessage`) carries what
@@ -143,64 +32,14 @@ unsafe extern "C" {
 
 /// The same two streams a native host already has. The crate is `no_std`, so std
 /// is named explicitly.
-#[cfg(not(feature = "wasm"))]
 extern crate std;
 
-#[cfg(not(feature = "wasm"))]
 mod stdio {
     use std::io::Write;
     pub fn print(bytes: &[u8]) {
         let mut out = std::io::stdout();
         let _ = out.write_all(bytes);
         let _ = out.flush();
-    }
-}
-
-/// The FMU's stdout, which for a component is WASI's: `fd_write` on the preview1
-/// descriptor, which the adapter `CodegenWasmJit::link_fmu_component` composes in
-/// bridges to `wasi:cli/stdout`.
-#[cfg(feature = "wasm")]
-mod stdio {
-    const STDOUT: i32 = 1;
-    const STDERR: i32 = 2;
-
-    #[repr(C)]
-    struct Ciovec {
-        buf: *const u8,
-        len: usize,
-    }
-
-    #[link(wasm_import_module = "wasi_snapshot_preview1")]
-    unsafe extern "C" {
-        #[link_name = "fd_write"]
-        fn fd_write(fd: i32, iovs: *const Ciovec, iovs_len: usize, nwritten: *mut usize) -> i32;
-    }
-
-    fn write(fd: i32, bytes: &[u8]) {
-        let mut rest = bytes;
-        while !rest.is_empty() {
-            let iov = Ciovec {
-                buf: rest.as_ptr(),
-                len: rest.len(),
-            };
-            let mut n = 0usize;
-            let rc = unsafe { fd_write(fd, &iov, 1, &mut n) };
-            if rc != 0 || n == 0 || n > rest.len() {
-                return;
-            }
-            rest = &rest[n..];
-        }
-    }
-
-    /// C's `printf` + `fflush(NULL)`: written whole and now, so it interleaves
-    /// with the importer's own output in the order the two produced it.
-    pub fn print(bytes: &[u8]) {
-        write(STDOUT, bytes);
-    }
-
-    /// The same for fd 2, where C's `omc_assert_fmi` writes a thread-less assertion.
-    pub fn stderr(bytes: &[u8]) {
-        write(STDERR, bytes);
     }
 }
 
@@ -244,45 +83,18 @@ fn logger() -> &'static mut Logger {
 
 /// A native host has no WIT callback and no stdout of its own: the FMI C layer
 /// installs the importer's logger here at instantiate.
-#[cfg(not(feature = "wasm"))]
 static mut LOG_HOOK: Option<fn(Status, &str, &str)> = None;
 
 /// Install the logger every `log_raw` below reaches. Called once per process by
 /// the C entry points, before any instance exists.
-#[cfg(not(feature = "wasm"))]
 pub fn set_log_hook(f: fn(Status, &str, &str)) {
     unsafe { LOG_HOOK = Some(f) };
 }
 
-#[cfg(not(feature = "wasm"))]
 fn log_raw(status: Status, cat: u32, msg: &str) {
     if let Some(f) = unsafe { LOG_HOOK } {
         f(status, CATEGORIES[cat as usize], msg.trim_end_matches('\n'));
     }
-}
-
-#[cfg(all(feature = "wasm", not(feature = "capi")))]
-fn log_raw(status: Status, cat: u32, msg: &str) {
-    let l = logger();
-    fmi::fmi3::callbacks::log_message(&l.name, status, CATEGORIES[cat as usize], msg.trim_end_matches('\n'));
-}
-
-/// Linked as a core module there is no importer to call back into, so what the
-/// component sends through `fmi3LogMessage` goes where its `-lv` streams already
-/// go: the FMU's stdout, which the host captures.
-#[cfg(all(feature = "wasm", feature = "capi"))]
-fn log_raw(status: Status, cat: u32, msg: &str) {
-    let _ = status;
-    let l = logger();
-    stdio::print(
-        alloc::format!(
-            "{}: {}: {}\n",
-            l.name,
-            CATEGORIES[cat as usize],
-            msg.trim_end_matches('\n')
-        )
-        .as_bytes(),
-    );
 }
 
 /// [`Engine::call1`] was asked for a model function this adapter does not import.
@@ -427,25 +239,6 @@ fn terminate_fmi(t: &driver::TerminateInfo) {
     );
 }
 
-/// The runtime `String` behind a handle, empty for the null handle.
-#[cfg(feature = "wasm")]
-fn rt_string(handle: i32) -> String {
-    use openmodelica_codegen_wasm_jit_runtime as rt;
-    let h = handle as u32;
-    if h == 0 {
-        return String::new();
-    }
-    let len = rt::rt_str_len(h) as usize;
-    let bytes = unsafe { core::slice::from_raw_parts(rt::rt_str_data(h) as *const u8, len) };
-    String::from_utf8_lossy(bytes).into_owned()
-}
-
-/// C's `omc_assert_fmi_common`: the source position, then the message.
-#[cfg(feature = "wasm")]
-fn assert_message(msg: i32, file: i32, sline: i32) -> String {
-    driver::ext_assert_message(&rt_string(file), sline, &rt_string(msg))
-}
-
 /// The `assert()`s a driver window suppressed, drained by `take_pending_warnings`.
 static mut SUPPRESSED: Vec<[i32; 11]> = Vec::new();
 
@@ -453,143 +246,6 @@ static mut SUPPRESSED: Vec<[i32; 11]> = Vec::new();
 /// `PendingAssert`. A residual recovers from it silently; the call that ends on it
 /// reports it.
 static mut PENDING: Option<[i32; 10]> = None;
-
-/// C's FMU logs the violation then `longjmp`s out of the FMI call, which returns
-/// `fmi3Error` with the instance usable — so answer that the code must unwind.
-/// An equation `assert()` (`cond`) is reported by the call that ends on it, in
-/// [`failed`].
-#[cfg(feature = "wasm")]
-#[unsafe(no_mangle)]
-pub extern "C" fn rt_assert(
-    msg: i32,
-    file: i32,
-    sline: i32,
-    scol: i32,
-    eline: i32,
-    ecol: i32,
-    read_only: i32,
-    cond: i32,
-    initial: i32,
-    sim_data: i32,
-    eq: i32,
-) -> i32 {
-    assert_failed(
-        true, msg, file, sline, scol, eline, ecol, read_only, cond, initial, sim_data, eq,
-    )
-}
-
-/// `rt_assert` for a when-body, which runs only at its event: never held.
-#[cfg(feature = "wasm")]
-#[unsafe(no_mangle)]
-pub extern "C" fn rt_assert_when(
-    msg: i32,
-    file: i32,
-    sline: i32,
-    scol: i32,
-    eline: i32,
-    ecol: i32,
-    read_only: i32,
-    cond: i32,
-    initial: i32,
-    sim_data: i32,
-    eq: i32,
-) -> i32 {
-    assert_failed(
-        false, msg, file, sline, scol, eline, ecol, read_only, cond, initial, sim_data, eq,
-    )
-}
-
-#[cfg(feature = "wasm")]
-fn assert_failed(
-    holdable: bool,
-    msg: i32,
-    file: i32,
-    sline: i32,
-    scol: i32,
-    eline: i32,
-    ecol: i32,
-    read_only: i32,
-    cond: i32,
-    initial: i32,
-    sim_data: i32,
-    eq: i32,
-) -> i32 {
-    if cond != 0 {
-        let hold = if holdable {
-            driver::assert_hold()
-        } else {
-            driver::AssertHold::Throw
-        };
-        match hold {
-            driver::AssertHold::Throw => {}
-            driver::AssertHold::Record => {
-                unsafe {
-                    SUPPRESSED.push([
-                        driver::ASSERT_SUPPRESSED,
-                        cond,
-                        msg,
-                        file,
-                        sline,
-                        scol,
-                        eline,
-                        ecol,
-                        read_only,
-                        initial,
-                        eq,
-                    ]);
-                }
-                return 0;
-            }
-            driver::AssertHold::Discard => return 0,
-        }
-        unsafe { PENDING = Some([msg, file, sline, scol, eline, ecol, read_only, cond, initial, eq]) };
-        return 1;
-    }
-    fmi_log(Status::Error, CAT_ERROR, &assert_message(msg, file, sline));
-    1
-}
-
-/// Warning-level assertion: non-fatal, so continue (C's `omc_assert_fmi_warning`).
-#[cfg(feature = "wasm")]
-#[unsafe(no_mangle)]
-pub extern "C" fn rt_assert_warning(
-    _cond: i32,
-    msg: i32,
-    file: i32,
-    sline: i32,
-    _scol: i32,
-    _eline: i32,
-    _ecol: i32,
-    _read_only: i32,
-    _initial: i32,
-    _eq: i32,
-) {
-    fmi_log(Status::Warning, CAT_WARNING, &assert_message(msg, file, sline));
-}
-
-/// The `print` builtin: model output, which C sends to stdout unformatted — not a
-/// `-lv` stream.
-#[cfg(feature = "wasm")]
-#[unsafe(no_mangle)]
-pub extern "C" fn rt_print(str: i32) {
-    stdio::print(rt_string(str).as_bytes());
-}
-
-/// Where the runtime's `omc_assert` writes: it has no WASI of its own.
-#[cfg(feature = "wasm")]
-#[unsafe(no_mangle)]
-pub extern "C" fn rt_stderr_write(ptr: *const u8, len: usize) {
-    let bytes = unsafe { core::slice::from_raw_parts(ptr, len) };
-    stdio::stderr(bytes);
-}
-
-/// Per-row assert formatting: the FMI master steps the model instead of the emitted
-/// `simulate` loop that calls this.
-#[cfg(feature = "wasm")]
-#[unsafe(no_mangle)]
-pub extern "C" fn rt_row_asserts(_sim_data: i32, _warn: i32) -> i32 {
-    0
-}
 
 /// What this component needs of its host beyond [`SimEngine`]: the two things
 /// that are the *runtime's* rather than the model's. A wasm component answers
@@ -622,232 +278,6 @@ pub trait FmiHost: SimEngine {
 }
 
 // ── SimEngine over the merged module's shared linear memory ──────────────────
-#[cfg(feature = "wasm")]
-struct Engine;
-
-#[cfg(feature = "wasm")]
-impl FmiHost for Engine {
-    fn sim_capabilities(&self) -> simflags::Capabilities {
-        openmodelica_codegen_wasm_jit_runtime::sim_capabilities()
-    }
-    fn apply_sim_flags(&mut self, flags: &simflags::SimFlags) {
-        openmodelica_codegen_wasm_jit_runtime::apply_sim_flags(flags);
-    }
-    fn free_sim_data(&mut self, sim_data: u32) {
-        openmodelica_codegen_wasm_jit_runtime::rt_free(sim_data);
-    }
-    /// The string variables' bytes, then the runtime's `delay`/`spatialDistribution`
-    /// histories.
-    fn opaque_state(&mut self, sim_data: u32, layout: &openmodelica_sim_meta::Layout) -> Vec<u8> {
-        use openmodelica_codegen_wasm_jit_runtime as rt;
-        let mut out = Vec::new();
-        for k in 0..layout.n_str_alg() {
-            let h = unsafe { *((sim_data + layout.str_off + 4 * k) as *const u32) };
-            let len = if h == 0 { 0 } else { rt::rt_str_len(h) as usize };
-            out.extend((len as u64).to_le_bytes());
-            if len > 0 {
-                out.extend(unsafe { core::slice::from_raw_parts(rt::rt_str_data(h) as *const u8, len) });
-            }
-        }
-        let mut words = Vec::new();
-        rt::delay::to_words(&mut words);
-        rt::spatial::to_words(&mut words);
-        out.extend(words.iter().flat_map(|w| w.to_le_bytes()));
-        out
-    }
-    fn opaque_state_fits(&mut self, _sim_data: u32, layout: &openmodelica_sim_meta::Layout, state: &[u8]) -> bool {
-        read_opaque(layout, state).is_some()
-    }
-    fn set_opaque_state(&mut self, sim_data: u32, layout: &openmodelica_sim_meta::Layout, state: &[u8]) -> bool {
-        use openmodelica_codegen_wasm_jit_runtime as rt;
-        let Some((strings, delay, spatial)) = read_opaque(layout, state) else {
-            return false;
-        };
-        rt::delay::restore(delay);
-        rt::spatial::restore(spatial);
-        for (k, s) in strings.into_iter().enumerate() {
-            let slot = (sim_data + layout.str_off + 4 * k as u32) as *mut u32;
-            let h = rt::rt_str_new(s.len() as u32);
-            unsafe {
-                core::ptr::copy_nonoverlapping(s.as_ptr(), rt::rt_str_data(h) as *mut u8, s.len());
-                rt::rt_release(*slot);
-                *slot = h;
-            }
-        }
-        true
-    }
-}
-
-/// The string variables and histories in `state`, not applied yet; `None` if
-/// [`FmiHost::opaque_state`] did not write it for this model.
-#[cfg(feature = "wasm")]
-#[allow(clippy::type_complexity)]
-fn read_opaque<'a>(
-    layout: &openmodelica_sim_meta::Layout,
-    state: &'a [u8],
-) -> Option<(
-    Vec<&'a [u8]>,
-    Option<openmodelica_sim_meta::delay::DelayState>,
-    Option<openmodelica_sim_meta::spatial::SpatialState>,
-)> {
-    use openmodelica_codegen_wasm_jit_runtime as rt;
-    let mut strings = Vec::new();
-    let mut at = 0;
-    for _ in 0..layout.n_str_alg() {
-        let len = u64::from_le_bytes(state.get(at..at + 8)?.try_into().unwrap()) as usize;
-        let end = (at + 8).checked_add(len)?;
-        strings.push(state.get(at + 8..end)?);
-        at = end;
-    }
-    let rest = &state[at..];
-    if rest.len() % 8 != 0 {
-        return None;
-    }
-    let mut words = rest.chunks_exact(8).map(|b| f64::from_le_bytes(b.try_into().unwrap()));
-    let delay = rt::delay::from_words(&mut words)?;
-    let spatial = rt::spatial::from_words(&mut words)?;
-    words.next().is_none().then_some((strings, delay, spatial))
-}
-
-#[cfg(feature = "wasm")]
-impl SimEngine for Engine {
-    fn update_tunable_parameters(&mut self, sim_data: u32, mask: &[u8]) -> driver::Result<()> {
-        if unsafe { functionUpdateTunableParameters_guard(sim_data, mask.as_ptr() as u32) } != 0 {
-            return Err(driver::ASSERT_ERR);
-        }
-        Ok(())
-    }
-    fn read_bytes(&self, addr: u32, buf: &mut [u8]) -> driver::Result<()> {
-        let src = unsafe { core::slice::from_raw_parts(addr as *const u8, buf.len()) };
-        buf.copy_from_slice(src);
-        Ok(())
-    }
-    fn write_bytes(&mut self, addr: u32, buf: &[u8]) -> driver::Result<()> {
-        let dst = unsafe { core::slice::from_raw_parts_mut(addr as *mut u8, buf.len()) };
-        dst.copy_from_slice(buf);
-        Ok(())
-    }
-    fn set_string(&mut self, addr: u32, bytes: &[u8]) -> driver::Result<()> {
-        openmodelica_codegen_wasm_jit_runtime::set_string_slot(addr, bytes);
-        Ok(())
-    }
-    fn call1_raw(&mut self, name: &str, arg: u32) -> driver::Result<()> {
-        let threw = unsafe {
-            match name {
-                "functionParameters" => functionParameters_guard(arg),
-                "functionInitStartValues" => functionInitStartValues_guard(arg),
-                "functionInitialEquations" => functionInitialEquations_guard(arg),
-                "functionInitialEquations_lambda0" => functionInitialEquations_lambda0_guard(arg),
-                "functionODE" => functionODE_guard(arg),
-                "functionAlgebraics" => functionAlgebraics_guard(arg),
-                "functionOutputs" => functionOutputs_guard(arg),
-                "functionStateSetJacobians" => functionStateSetJacobians_guard(arg),
-                "functionZeroCrossingsEquations" => functionZeroCrossingsEquations_guard(arg),
-                "functionUpdateRelations" => functionUpdateRelations_guard(arg),
-                "functionNextTimeEvent" => functionNextTimeEvent_guard(arg),
-                "functionCheckAsserts" => functionCheckAsserts_guard(arg),
-                "functionStoreDelayed" => functionStoreDelayed_guard(arg),
-                "functionInitDelay" => functionInitDelay_guard(arg),
-                "functionStoreSpatialDistribution" => functionStoreSpatialDistribution_guard(arg),
-                "functionInitSpatialDistribution" => functionInitSpatialDistribution_guard(arg),
-                "functionUpdateBoundParameters" => functionUpdateBoundParameters_guard(arg),
-                "functionUpdateBoundVariableAttributes" => functionUpdateBoundVariableAttributes_guard(arg),
-                "functionRemovedInitialEquations" => functionRemovedInitialEquations_guard(arg),
-                "functionJacA_constantEqns" => functionJacA_constantEqns_guard(arg),
-                "functionJacA_column" => functionJacA_column_guard(arg),
-                "initSample" => initSample_guard(arg),
-                "functionInitSynchronous" => functionInitSynchronous_guard(arg),
-                "callExternalObjectDestructors" => callExternalObjectDestructors_guard(arg),
-                "functionDAE" => functionDAE_guard(arg),
-                #[cfg(all(feature = "me", feature = "cs"))]
-                "linearJacA" => linearJacA_guard(arg),
-                #[cfg(all(feature = "me", feature = "cs"))]
-                "linearJacB" => linearJacB_guard(arg),
-                #[cfg(all(feature = "me", feature = "cs"))]
-                "linearJacC" => linearJacC_guard(arg),
-                #[cfg(all(feature = "me", feature = "cs"))]
-                "linearJacD" => linearJacD_guard(arg),
-                _ => return Err(UNKNOWN_MODEL_FN),
-            }
-        };
-        // The assertion was logged where it fired; the caller turns this into the
-        // status the FMI call answers with, leaving the instance usable.
-        if threw != 0 {
-            return Err(driver::ASSERT_ERR);
-        }
-        Ok(())
-    }
-
-    fn call2_raw(&mut self, name: &str, a: u32, b: u32) -> driver::Result<()> {
-        unsafe {
-            match name {
-                driver::MODEL_FN_ZC => functionZeroCrossings(a, b),
-                driver::MODEL_FN_UPDATE_SYNC => functionUpdateSynchronous(a, b),
-                driver::MODEL_FN_EQS_SYNC => functionEquationsSynchronous(a, b),
-                driver::MODEL_FN_DAE => evaluateDAEResiduals(a, b),
-                _ => return Err(UNKNOWN_MODEL_FN),
-            }
-        }
-        Ok(())
-    }
-    /// A name this adapter does not import is a function the model does not have.
-    fn call1_if_present_raw(&mut self, name: &str, arg: u32) -> driver::Result<()> {
-        match self.call1_raw(name, arg) {
-            Err(UNKNOWN_MODEL_FN) => Ok(()),
-            r => r,
-        }
-    }
-    #[cfg(all(feature = "me", feature = "cs"))]
-    fn call_simulate(&mut self, s: u32, a: f64, b: f64, n: u32) -> driver::Result<u32> {
-        Ok(unsafe { simulate(s, a, b, n) })
-    }
-    /// The FMI interfaces step the model themselves; only the simulation runtime
-    /// the me_cs build carries takes the emitted `simulate` loop.
-    #[cfg(not(all(feature = "me", feature = "cs")))]
-    fn call_simulate(&mut self, _s: u32, _a: f64, _b: f64, _n: u32) -> driver::Result<u32> {
-        Err("fmi3-me: simulate not used")
-    }
-    fn take_pending_assert(&mut self) -> Option<[i32; 10]> {
-        unsafe { PENDING.take() }
-    }
-    fn take_pending_warnings(&mut self) -> Vec<[i32; 11]> {
-        unsafe { core::mem::take(&mut SUPPRESSED) }
-    }
-    fn take_pending_reinits(&mut self) -> Vec<(u32, f64)> {
-        openmodelica_codegen_wasm_jit_runtime::take_reinit_notes()
-    }
-    fn clean_nls_history(&mut self, time: f64) {
-        openmodelica_codegen_wasm_jit_runtime::rt_nls_clean_history(time);
-    }
-    // The adapter, the runtime and the model kernel share one linear memory.
-    fn context_addr(&mut self) -> u32 {
-        openmodelica_codegen_wasm_jit_runtime::rt_context_addr()
-    }
-    fn spatial_history(&mut self, action: openmodelica_sim_meta::driver::SpatialHistory) -> bool {
-        openmodelica_codegen_wasm_jit_runtime::spatial::rt_spatial_history(action as u32) != 0
-    }
-
-    fn error_stage_addr(&mut self) -> u32 {
-        openmodelica_codegen_wasm_jit_runtime::rt_error_stage_addr()
-    }
-    fn no_throw_div_zero_addr(&mut self) -> u32 {
-        openmodelica_codegen_wasm_jit_runtime::rt_no_throw_div_zero_addr()
-    }
-    // `+profiling`'s clocks: the artifact links the model and the runtime into one
-    // module, so they are this module's own.
-    fn prof_row(&mut self) -> u32 {
-        openmodelica_codegen_wasm_jit_runtime::prof::rt_prof_row()
-    }
-    fn prof_dump(&mut self) -> u32 {
-        openmodelica_codegen_wasm_jit_runtime::prof::rt_prof_dump()
-    }
-    fn prof_clear(&mut self) {
-        openmodelica_codegen_wasm_jit_runtime::prof::rt_prof_clear(0);
-    }
-    fn prof_init(&mut self, n: u32) {
-        openmodelica_codegen_wasm_jit_runtime::prof::rt_prof_init(n);
-    }
-}
 
 // ── Value references ─────────────────────────────────────────────────────────
 /// vr -> `SimData` slot, agreeing with the `modelDescription.xml` `CodegenFMU3`
@@ -1575,58 +1005,9 @@ impl<E: FmiHost + 'static> MeState<E> {
     }
 }
 
-// ── WIT bindings ────────────────────────────────────────────────────────────
-// One crate, three FMU types selected by the `me`/`cs` features: `me` → Model
-// Exchange, `cs` → Co-Simulation, both → a single me_cs component. All builds
-// share the state, the vr table and the 54 common resource methods.
-#[cfg(all(feature = "wasm", feature = "me", not(feature = "cs")))]
-wit_bindgen::generate!({
-    world: "model-exchange-fmu",
-    path: "wit",
-    std_feature,
-});
-#[cfg(all(feature = "wasm", feature = "cs", not(feature = "me")))]
-wit_bindgen::generate!({
-    world: "co-simulation-fmu",
-    path: "wit",
-    std_feature,
-});
-#[cfg(all(feature = "wasm", feature = "me", feature = "cs"))]
-wit_bindgen::generate!({
-    world: "model-exchange-and-co-simulation-fmu",
-    path: "wit",
-    std_feature,
-    // The OpenModelica interfaces are ours; the FMI ones come from the world's
-    // own package.
-    with: { "om:sim/simulation@0.1.0": generate, "om:ext/native@0.1.0": generate },
-});
-
-#[cfg(all(feature = "wasm", feature = "cs"))]
-use exports::fmi::fmi3::co_simulation::{
-    CoSimulationInstance, DoStepResult, Guest as CsGuest, GuestCoSimulationInstance,
-};
-#[cfg(feature = "wasm")]
-use exports::fmi::fmi3::common::Guest as CommonGuest;
-#[cfg(all(feature = "wasm", feature = "me"))]
-use exports::fmi::fmi3::model_exchange::{
-    CompletedStepResult, Guest as MeGuest, GuestModelExchangeInstance, ModelExchangeInstance,
-};
-// The shared types (`use types.{…}` in both interfaces) are one type; import them
-// from whichever interface this build exports, preferring model-exchange.
-#[cfg(all(feature = "wasm", feature = "cs", not(feature = "me")))]
-use exports::fmi::fmi3::co_simulation::{
-    DiscreteStatesInfo, IntervalFraction, IntervalQualifier, Status, VariableDependency,
-};
-#[cfg(all(feature = "wasm", feature = "me"))]
-use exports::fmi::fmi3::model_exchange::{
-    DiscreteStatesInfo, IntervalFraction, IntervalQualifier, Status, VariableDependency,
-};
-
-/// The seven types the state machine names, which a wasm build gets from
-/// `wit_bindgen::generate!`. Mirrors `wit/fmi3-types.wit`,
+/// The seven types the state machine names. Mirrors `wit/fmi3-types.wit`,
 /// `wit/fmi3-model-exchange.wit` and `wit/fmi3-co-simulation.wit`; the FMI C API
 /// over this crate converts them to the standard's own enums and out-parameters.
-#[cfg(not(feature = "wasm"))]
 pub mod fmi_types {
     #[derive(Clone, Copy, PartialEq, Eq, Debug)]
     pub enum Status {
@@ -1682,16 +1063,11 @@ pub mod fmi_types {
         pub early_return: bool,
     }
 }
-#[cfg(not(feature = "wasm"))]
 #[allow(unused_imports)]
 use fmi_types::{
     CompletedStepResult, DiscreteStatesInfo, DoStepResult, IntervalFraction, IntervalQualifier, Status,
     VariableDependency,
 };
-
-/// This crate's own instantiation: the wasm component's engine.
-#[cfg(feature = "wasm")]
-pub type WasmInstance = Instance<Engine>;
 
 pub struct Instance<E: FmiHost + 'static> {
     st: RefCell<MeState<E>>,
@@ -1740,71 +1116,6 @@ fn apply_baked_solver_flags<H: FmiHost>(host: &mut H, flags: &str) -> Option<()>
     simflags::set_flags(parsed);
     omclog::set_mask(omclog::FMU_STREAMS | streams);
     Some(())
-}
-
-#[cfg(feature = "wasm")]
-fn new_state() -> Option<MeState<Engine>> {
-    #[allow(unused_mut)]
-    let mut meta = read_meta();
-    let layout = meta.layout;
-    if layout.total == 0 {
-        return None;
-    }
-    // From the model's own DefaultExperiment, as in C's FMU.
-    openmodelica_codegen_wasm_jit_runtime::rt_set_step_size(meta.step_size());
-    let mut engine = Engine;
-    apply_baked_solver_flags(&mut engine, &meta.fmi_solver_flags)?;
-    let sim_data = openmodelica_codegen_wasm_jit_runtime::rt_sim_data_new(layout.total);
-    let dae_enable_vr = meta.fmi_dae_enable_vr;
-    let dss = driver::StateSelection::new(&meta);
-    let tunable = Tunable::new(&meta)?;
-    let mut st = MeState {
-        engine,
-        sim_data,
-        layout,
-        exp_tolerance: meta.tolerance,
-        vrs: Vrs::new(core::mem::take(&mut meta.fmi_vrs)),
-        meta,
-        dss,
-        #[cfg(feature = "cs")]
-        cs: None,
-        #[cfg(feature = "cs")]
-        defer: CsDefer::None,
-        mode: Mode::Instantiated,
-        continuous_time: false,
-        dae_enable_vr,
-        dae_mode: false,
-        configuring: false,
-        dae_current: false,
-        need_update: true,
-        step_event: false,
-        #[cfg(feature = "cs")]
-        input_ders: Vec::new(),
-        terminated: false,
-        event_mode: false,
-        assert_held: false,
-        assert_logged: false,
-        init_overrides: Vec::new(),
-        init_start_overrides: Vec::new(),
-        init_string_overrides: Vec::new(),
-        stop_time: None,
-        samples: None,
-        sync: None,
-        jacobian_cache: Vec::new(),
-        jacobian_valid: false,
-        tunable,
-    };
-    st.seed_start_state();
-    Some(st)
-}
-
-/// The metadata blob the emitter embedded in the model module.
-#[cfg(feature = "wasm")]
-fn read_meta() -> openmodelica_sim_meta::SimMeta {
-    let ptr = unsafe { om_meta_ptr() };
-    let len = unsafe { om_meta_len() } as usize;
-    let bytes = unsafe { core::slice::from_raw_parts(ptr as *const u8, len) };
-    decode(bytes).unwrap_or_default()
 }
 
 /// The 54 methods both resources share (`co-simulation-instance` and
@@ -2867,100 +2178,11 @@ macro_rules! shared_instance_methods {
     };
 }
 
-#[cfg(all(feature = "wasm", feature = "me"))]
-impl GuestModelExchangeInstance for Instance<Engine> {
-    shared_instance_methods!();
-    fn instantiate_model_exchange(
-        instance_name: String,
-        _instantiation_token: String,
-        _resource_path: String,
-        _visible: bool,
-        logging_on: bool,
-    ) -> Option<ModelExchangeInstance> {
-        init_logging(instance_name, logging_on);
-        // What `OpenModelica_fmuLoadResource` resolves against: the loader preopens
-        // the FMU's `resources/` as this component's root, not the host path.
-        openmodelica_codegen_wasm_jit_runtime::set_resources_dir("/");
-        let st = new_state()?;
-        Some(ModelExchangeInstance::new(Instance { st: RefCell::new(st) }))
-    }
-
-    me_instance_methods!();
-}
-
-#[cfg(feature = "wasm")]
-struct Fmu;
-
-#[cfg(feature = "wasm")]
-impl CommonGuest for Fmu {
-    fn get_version() -> String {
-        "3.0".to_string()
-    }
-}
-
-#[cfg(all(feature = "wasm", feature = "me"))]
-impl MeGuest for Fmu {
-    type ModelExchangeInstance = Instance<Engine>;
-}
-
-#[cfg(all(feature = "wasm", feature = "cs"))]
-impl GuestCoSimulationInstance for Instance<Engine> {
-    shared_instance_methods!();
-
-    fn instantiate_co_simulation(
-        instance_name: String,
-        _instantiation_token: String,
-        _resource_path: String,
-        _visible: bool,
-        logging_on: bool,
-        event_mode_used: bool,
-        early_return_allowed: bool,
-        _required_intermediate_variables: Vec<u32>,
-    ) -> Option<CoSimulationInstance> {
-        init_logging(instance_name, logging_on);
-        // What `OpenModelica_fmuLoadResource` resolves against: the loader preopens
-        // the FMU's `resources/` as this component's root, not the host path.
-        openmodelica_codegen_wasm_jit_runtime::set_resources_dir("/");
-        let mut st = new_state()?;
-        st.defer = match (event_mode_used, early_return_allowed) {
-            (false, _) => CsDefer::None,
-            (true, false) => CsDefer::AtTarget,
-            (true, true) => CsDefer::Any,
-        };
-        // C's `fmi2Instantiate` sets the internal solver up here, CS only.
-        driver::log_cs_solver_setup(&st.meta);
-        Some(CoSimulationInstance::new(Instance { st: RefCell::new(st) }))
-    }
-
-    /// Integrate to the communication point, reporting the events the instance's
-    /// [`CsDefer`] leaves to the master and resolving the rest.
-    cs_instance_methods!();
-}
-
-#[cfg(all(feature = "wasm", feature = "cs"))]
-impl CsGuest for Fmu {
-    type CoSimulationInstance = Instance<Engine>;
-}
-
-/// The model's own simulation runtime, exported alongside the FMI interfaces by
-/// the me_cs build (the world that declares `om:sim/simulation`).
-#[cfg(all(feature = "wasm", feature = "me", feature = "cs"))]
-mod sim_run;
 // The host serves it in the C-API (linked) build, where the WIT import has no
 // canonical-ABI lowering to reach it through.
-#[cfg(all(feature = "wasm", feature = "me", feature = "cs", not(feature = "capi")))]
-mod native_ext;
-
-/// The same adapter reached as a core module rather than a component, so a host
-/// can compile it once and keep the artifact.
-#[cfg(all(feature = "wasm", feature = "capi"))]
-mod capi;
 
 // The component's exports, which is what pulls in the resource intrinsics: the
 // C-API build is linked as a core module and needs none of them.
-#[cfg(not(feature = "capi"))]
-#[cfg(feature = "wasm")]
-export!(Fmu);
 
 /// The FMI surface as inherent methods, so a host that is not the wasm component
 /// can use it: a native FMU links this crate and brings its own [`SimEngine`].

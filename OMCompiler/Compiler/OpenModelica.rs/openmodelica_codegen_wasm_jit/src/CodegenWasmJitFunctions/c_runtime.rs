@@ -262,7 +262,10 @@ pub(crate) fn emit_profile_function(ctx: &mut FnCtx, tick: bool, ix: i32) {
 fn emit_rt_timer(ctx: &mut FnCtx, tick: bool) {
     match tick {
         true => ctx.emit(runtime_call("rt_tick", &[VTy::I32], None)),
-        false => ctx.emit(runtime_call("rt_accumulate", &[VTy::I32], None)),
+        false => {
+            ctx.emit(runtime_call("rt_accumulate", &[VTy::I32], Some(VTy::F64)));
+            ctx.emit(we::Instruction::Drop);
+        }
     }
 }
 
@@ -367,7 +370,8 @@ pub(crate) fn c_struct(fields: &FlatFields) -> CAgg {
     let mut out = Vec::with_capacity(fields.len());
     for (_, t) in fields.iter() {
         let (size, a) = match t.vty() {
-            VTy::F64 | VTy::Ptr => (8, 8),
+            VTy::F64 => (8, 8),
+            VTy::Ptr => (c_layout::ptr_size(), c_layout::ptr_size()),
             VTy::I32 => (4, 4),
         };
         off = u32::next_multiple_of(off, a);
@@ -615,6 +619,18 @@ pub(super) fn emit_function_call_values(
     args: &List<metamodelica::Ref<DAE::Exp>>,
     ty: &DAE::Type,
 ) -> Result<Vec<Vec<u32>>> {
+    emit_call_values(ctx, f, args, ty, None)
+}
+
+/// [`emit_function_call_values`], or with `through` a call of the closure in
+/// that local, whose function has the signature of `f`.
+pub(super) fn emit_call_values(
+    ctx: &mut FnCtx,
+    f: &CFunction,
+    args: &List<metamodelica::Ref<DAE::Exp>>,
+    ty: &DAE::Type,
+    through: Option<u32>,
+) -> Result<Vec<Vec<u32>>> {
     let argv: Vec<&metamodelica::Ref<DAE::Exp>> = (&**args).into_iter().collect();
     if argv.len() != f.params.len() {
         return Err("CodegenWasmJit: call argument count mismatch");
@@ -662,27 +678,38 @@ pub(super) fn emit_function_call_values(
         }
     }
     let dest = slots.first().filter(|(k, _)| *k == 0).map(|(_, s)| *s);
-    if let Some(d) = dest {
-        ctx.emit(we::Instruction::LocalGet(d));
-    }
-    ctx.emit_thread_data();
     let mut strings = Vec::new();
-    for (a, p) in argv.iter().zip(&f.params) {
-        push_arg(ctx, a, p, &mut strings)?;
-    }
-    for (k, slot) in &slots {
-        if *k > 0 {
-            ctx.emit(we::Instruction::LocalGet(*slot));
+    let out_ptrs = slots.iter().filter(|(k, _)| *k > 0).map(|(_, s)| *s);
+    if let Some(clo) = through {
+        let mut vals = Vec::new();
+        for (a, p) in argv.iter().zip(&f.params) {
+            push_arg(ctx, a, p, &mut strings)?;
+            let t = ctx.alloc_temp(p.vty());
+            ctx.emit(we::Instruction::LocalSet(t));
+            vals.push(t);
         }
-    }
-    // `SIM_PROF_TICK_FN` and `SIM_PROF_ACC_FN` around a call of an equation.
-    let profiled = ctx.native_fn.is_none() && f.index >= 0 && profiling().functions;
-    if profiled {
-        emit_profile_function(ctx, true, f.index);
-    }
-    ctx.emit(Op::CCall(call));
-    if profiled {
-        emit_profile_function(ctx, false, f.index);
+        vals.extend(out_ptrs);
+        c_closures::emit_indirect(ctx, clo, &call, dest, &vals);
+    } else {
+        if let Some(d) = dest {
+            ctx.emit(we::Instruction::LocalGet(d));
+        }
+        ctx.emit_thread_data();
+        for (a, p) in argv.iter().zip(&f.params) {
+            push_arg(ctx, a, p, &mut strings)?;
+        }
+        for slot in out_ptrs {
+            ctx.emit(we::Instruction::LocalGet(slot));
+        }
+        // `SIM_PROF_TICK_FN` and `SIM_PROF_ACC_FN` around a call of an equation.
+        let profiled = ctx.native_fn.is_none() && f.index >= 0 && profiling().functions;
+        if profiled {
+            emit_profile_function(ctx, true, f.index);
+        }
+        ctx.emit(Op::CCall(call));
+        if profiled {
+            emit_profile_function(ctx, false, f.index);
+        }
     }
     // C's `callSpillAndCheck`.
     let first = match (results.first(), dest) {
@@ -755,7 +782,7 @@ pub(super) fn emit_noretcall(ctx: &mut FnCtx, exp: &DAE::Exp) -> Result<bool> {
     {
         let s = emit_string(ctx, s)?;
         ctx.emit(we::Instruction::LocalGet(s));
-        ctx.emit(we::Instruction::I32Const(core::mem::size_of::<usize>() as i32));
+        ctx.emit(we::Instruction::I32Const(c_layout::ptr_size() as i32));
         ctx.emit(we::Instruction::I32Add);
         ctx.emit(runtime_call("omc_print", &[VTy::Ptr], None));
         release_string(ctx, s);
@@ -881,10 +908,10 @@ pub(crate) fn emit_string_move(ctx: &mut FnCtx, slot: u32, s: u32) {
 /// The address of a string literal (`OMC_DEFSTRINGLIT`, util/omc_string.h): a
 /// count that is never written, the length and the bytes.
 fn emit_string_literal(ctx: &mut FnCtx, text: &str) {
-    let word = core::mem::size_of::<usize>();
+    let word = c_layout::ptr_size() as usize;
     let mut bytes = Vec::with_capacity(2 * word + text.len() + 1);
-    bytes.extend_from_slice(&usize::MAX.to_ne_bytes());
-    bytes.extend_from_slice(&text.len().to_ne_bytes());
+    bytes.extend_from_slice(&c_layout::word_bytes(-1));
+    bytes.extend_from_slice(&c_layout::word_bytes(text.len() as i64));
     bytes.extend_from_slice(text.as_bytes());
     bytes.push(0);
     ctx.emit(Op::CConst(bytes.into()));
@@ -897,12 +924,12 @@ fn emit_string_literal(ctx: &mut FnCtx, text: &str) {
 /// event (`simulationInfo->stringVarsPre`; a parameter is its own).
 fn emit_string_attribute(ctx: &mut FnCtx, start: bool, var: &DAE::ComponentRef) -> Result<()> {
     use super::c_data::abi::{DATA, MODEL_DATA, SIMULATION_INFO, STATIC_STRING_DATA};
-    use core::mem::size_of;
+
     const NOT_LOWERED: &str = "CodegenNative: start or pre value of this String variable not lowered";
     let off = sim_string_slot(ctx, var)?.ok_or(NOT_LOWERED)?;
-    let c = ctx.sim()?.c_data.clone().ok_or(NOT_LOWERED)?;
+    let c = ctx.sim()?.c_data.clone();
     let (region, rel) = c.resolve(plain_off(off)?)?;
-    let word = size_of::<usize>() as u32;
+    let word = c_layout::ptr_size();
     let (data, info) = match (region, start) {
         (CRegion::StringVars, true) => (c_offset!(MODEL_DATA, stringVarsData), None),
         (CRegion::StringParameter, true) => (c_offset!(MODEL_DATA, stringParameterData), None),
@@ -941,15 +968,15 @@ pub(super) fn emit_string(ctx: &mut FnCtx, e: &DAE::Exp) -> Result<u32> {
     const NOT_LOWERED: &str = "CodegenWasmJit: String expression not lowered for a C model";
     let out = ctx.alloc_temp(VTy::Ptr);
     match e {
-        // A String variable of a function: one more reference to it.
+        // A String variable of a function or a for-iterator: one more
+        // reference to it.
         DAE::Exp::CREF { componentRef, .. }
-            if ctx.native_fn.is_some()
-                && matches!(&**componentRef, DAE::ComponentRef::CREF_IDENT { subscriptLst, .. } if subscriptLst.is_empty()) =>
+            if let DAE::ComponentRef::CREF_IDENT {
+                ident, subscriptLst, ..
+            } = &**componentRef
+                && subscriptLst.is_empty()
+                && let Some(&(local, SigTy::Str)) = ctx.locals.get(ident.as_str()) =>
         {
-            let name = cref_ident(componentRef)?;
-            let (local, SigTy::Str) = ctx.locals.get(&name).cloned().ok_or(NOT_LOWERED)? else {
-                return Err(NOT_LOWERED);
-            };
             ctx.emit(I::LocalGet(local));
             ctx.emit(runtime_call("omc_rc_retain", &[VTy::Ptr], Some(VTy::Ptr)));
         }
@@ -977,7 +1004,6 @@ pub(super) fn emit_string(ctx: &mut FnCtx, e: &DAE::Exp) -> Result<u32> {
         // `$START.s` and `$PRE.s` of a String variable of a C model.
         DAE::Exp::CREF { componentRef, .. }
             if ctx.native_fn.is_none()
-                && ctx.c_mode()
                 && let DAE::ComponentRef::CREF_QUAL {
                     ident,
                     componentRef: var,
@@ -991,7 +1017,6 @@ pub(super) fn emit_string(ctx: &mut FnCtx, e: &DAE::Exp) -> Result<u32> {
         // `pre(s)` of a String variable of a C model.
         DAE::Exp::CALL { path, expLst, attr }
             if ctx.native_fn.is_none()
-                && ctx.c_mode()
                 && attr.builtin
                 && matches!(&**path, Absyn::Path::IDENT { name } if name.as_str() == "pre")
                 && let [arg] = (&**expLst).into_iter().collect::<Vec<_>>()[..]
@@ -1000,8 +1025,19 @@ pub(super) fn emit_string(ctx: &mut FnCtx, e: &DAE::Exp) -> Result<u32> {
             emit_string_attribute(ctx, false, componentRef)?;
             ctx.emit(runtime_call("omc_rc_retain", &[VTy::Ptr], Some(VTy::Ptr)));
         }
+        // A String constant of a C model: its binding, as C's
+        // `varArrayNameValues`.
+        DAE::Exp::CREF { componentRef, .. }
+            if ctx.native_fn.is_none()
+                && let Ok(key) = sim_var_key(ctx.sim()?, componentRef)
+                && !ctx.sim()?.vars.contains_key(&key)
+                && let Some(exp) = ctx.sim()?.consts.get(&key).cloned() =>
+        {
+            let s = emit_string(ctx, &exp)?;
+            ctx.emit(I::LocalGet(s));
+        }
         // A String variable of a C model.
-        DAE::Exp::CREF { componentRef, .. } if ctx.native_fn.is_none() && ctx.c_mode() => {
+        DAE::Exp::CREF { componentRef, .. } if ctx.native_fn.is_none() => {
             match sim_string_slot(ctx, componentRef)? {
                 Some(off) => {
                     let rel = ctx.emit_sim_base(off)?;
@@ -1177,12 +1213,12 @@ pub(super) fn emit_string(ctx: &mut FnCtx, e: &DAE::Exp) -> Result<u32> {
                 // `enum_to_modelica_string(v, {"a", ...}, minLength, leftJustified)`.
                 (SigTy::Int, [v, min_len, left]) if let Some(names) = super::strings::exp_enum_names(v) => {
                     let table = ctx.alloc_temp(VTy::Ptr);
-                    ctx.emit(Op::CScratch(8 * names.len() as u32));
+                    ctx.emit(Op::CScratch(c_layout::ptr_size() * names.len() as u32));
                     ctx.emit(I::LocalSet(table));
                     for (k, name) in names.iter().enumerate() {
                         ctx.emit(I::LocalGet(table));
                         ctx.emit(Op::CStr(name.as_str().into()));
-                        ctx.emit(Op::PtrStore(8 * k as u32));
+                        ctx.emit(Op::PtrStore(c_layout::ptr_size() * k as u32));
                     }
                     scalar(ctx, v, WTy::I32)?;
                     ctx.emit(I::LocalGet(table));
@@ -1309,7 +1345,7 @@ pub(super) fn emit_assert(
     ctx.emit(I::LocalGet(scratch));
     // `omc_string_data`: the bytes follow the length.
     ctx.emit(I::LocalGet(message));
-    ctx.emit(I::I32Const(core::mem::size_of::<usize>() as i32));
+    ctx.emit(I::I32Const(c_layout::ptr_size() as i32));
     ctx.emit(I::I32Add);
     const PARAMS: &[VTy] = &[
         VTy::Ptr,
@@ -1433,7 +1469,7 @@ pub(super) fn emit_function_assert(
     ctx.emit(Op::CStr(value_format.as_str().into()));
     ctx.emit(I::LocalGet(scratch));
     ctx.emit(I::LocalGet(message));
-    ctx.emit(I::I32Const(core::mem::size_of::<usize>() as i32));
+    ctx.emit(I::I32Const(c_layout::ptr_size() as i32));
     ctx.emit(I::I32Add);
     const PARAMS: &[VTy] = &[
         VTy::Ptr,
@@ -1695,7 +1731,7 @@ pub(super) fn emit_terminate(ctx: &mut FnCtx, message: &DAE::Exp, source: &DAE::
         ctx.emit(I::I32Const(n));
     }
     ctx.emit(I::LocalGet(msg));
-    ctx.emit(I::I32Const(core::mem::size_of::<usize>() as i32));
+    ctx.emit(I::I32Const(c_layout::ptr_size() as i32));
     ctx.emit(I::I32Add);
     const PARAMS: &[VTy] = &[
         VTy::Ptr,
@@ -1716,6 +1752,7 @@ pub(super) fn emit_terminate(ctx: &mut FnCtx, message: &DAE::Exp, source: &DAE::
 /// and `needToIterate`. A slice has no value in the line.
 pub(super) fn emit_reinit_note(ctx: &mut FnCtx, state: &DAE::ComponentRef) -> Result<()> {
     use we::Instruction as I;
+    const NOT_LOWERED: &str = "CodegenWasmJit: reinit of this variable is not lowered for a C model";
     let state_ref = metamodelica::Ref::new(state.clone());
     if only_index_subscripts(state) {
         let name = openmodelica_codegen_util::SimCodeCodegenUtil::crefStrNoUnderscore(state_ref.clone())?;
@@ -1723,8 +1760,11 @@ pub(super) fn emit_reinit_note(ctx: &mut FnCtx, state: &DAE::ComponentRef) -> Re
             format!("reinit {} = %g", name.replace('%', "%%")).as_str().into(),
         ));
         // `cref(stateVar)` of an array is its first element.
-        let first = openmodelica_frontend_base::ComponentReference::crefArrayGetFirstCref(&state_ref)
-            .map_err(|_| "CodegenWasmJit: reinit of this variable is not lowered for a C model")?;
+        let first = match super::c_arrays::sim_elements(state).and_then(|(elems, ..)| elems.into_iter().next()) {
+            Some(first) => first,
+            None => openmodelica_frontend_base::ComponentReference::crefArrayGetFirstCref(&state_ref)
+                .map_err(|_| NOT_LOWERED)?,
+        };
         match compile_sim_cref_read(ctx, &first)? {
             Some(WTy::F64) => {}
             _ => return Err("CodegenWasmJit: reinit of a variable that is not a Real"),
@@ -1836,6 +1876,8 @@ struct StaticData {
     elem_at: Option<u32>,
     stride: u32,
     time_unvarying: u32,
+    /// The bytes of an entry of the static data.
+    size: u32,
 }
 
 /// The address of the start value, from the array of static data on the
@@ -1883,9 +1925,8 @@ pub(crate) fn emit_start_array(ctx: &mut FnCtx, cref: &DAE::ComponentRef) -> Res
 
 /// The static data of the variable `cref`; pushes the array it is in.
 fn emit_static_data(ctx: &mut FnCtx, cref: &DAE::ComponentRef) -> Result<StaticData> {
-    use super::c_data::abi::{DATA, MODEL_DATA, STATIC_BOOLEAN_DATA, STATIC_INTEGER_DATA, STATIC_REAL_DATA};
     const NOT_LOWERED: &str = "CodegenWasmJit: static data of this variable is not lowered for a C model";
-    let c = ctx.sim()?.c_data.clone().ok_or(NOT_LOWERED)?;
+    let c = ctx.sim()?.c_data.clone();
     // An element of an array of runtime size: the element at runtime.
     let mut elem_at = None;
     let key = match sim_var_key(ctx.sim()?, cref) {
@@ -1896,7 +1937,14 @@ fn emit_static_data(ctx: &mut FnCtx, cref: &DAE::ComponentRef) -> Result<StaticD
                 (group.dims.len() == subs.len() && c.keys.contains_key(&base)).then_some((base, subs, group))
             });
             match array {
-                None => found?,
+                None => found.inspect_err(|_| {
+                    note_decline(|| {
+                        let shown = openmodelica_frontend_dump::ComponentReferenceBasics::printComponentRefStr(
+                            &metamodelica::Ref::new(cref.clone()),
+                        );
+                        format!("static data of {}", shown.map(|s| s.to_string()).unwrap_or_default())
+                    })
+                })?,
                 Some((base, subs, group)) => {
                     let l = ctx.alloc_temp(WTy::I32);
                     super::sim_access::emit_sim_flat_index(ctx, &group.dims, &subs)?;
@@ -1917,7 +1965,10 @@ fn emit_static_data(ctx: &mut FnCtx, cref: &DAE::ComponentRef) -> Result<StaticD
             (wty, region, Some((entry, elem)), 0)
         }
         None => {
-            let slot = ctx.sim()?.vars.get(&key).ok_or(NOT_LOWERED)?;
+            let Some(slot) = ctx.sim()?.vars.get(&key) else {
+                note_decline(|| format!("static data of {key}"));
+                return Err(NOT_LOWERED);
+            };
             if slot.heap || slot.negate != Neg::None {
                 note_decline(|| format!("static data of {key}"));
                 return Err(NOT_LOWERED);
@@ -1926,6 +1977,27 @@ fn emit_static_data(ctx: &mut FnCtx, cref: &DAE::ComponentRef) -> Result<StaticD
             (slot.wty, region, None, rel)
         }
     };
+    static_data_at(ctx, wty, region, located, rel, elem_at)
+}
+
+/// The static data of the slot `off` of a variable of type `wty`; pushes the
+/// array it is in.
+fn emit_static_data_of_slot(ctx: &mut FnCtx, off: SimOff, wty: WTy) -> Result<StaticData> {
+    let (region, rel) = ctx.sim()?.c_data.clone().resolve(plain_off(off)?)?;
+    static_data_at(ctx, wty, region, None, rel, None)
+}
+
+fn static_data_at(
+    ctx: &mut FnCtx,
+    wty: WTy,
+    region: CRegion,
+    located: Option<(u32, Option<u32>)>,
+    rel: u32,
+    elem_at: Option<u32>,
+) -> Result<StaticData> {
+    use super::c_data::abi::{DATA, MODEL_DATA, STATIC_BOOLEAN_DATA, STATIC_INTEGER_DATA, STATIC_REAL_DATA};
+    const NOT_LOWERED: &str = "CodegenWasmJit: static data of this variable is not lowered for a C model";
+    let c = ctx.sim()?.c_data.clone();
     // (size, name, start, start data, time_unvarying, bytes of a value)
     let real = (
         c_size::<STATIC_REAL_DATA>(),
@@ -1994,7 +2066,40 @@ fn emit_static_data(ctx: &mut FnCtx, cref: &DAE::ComponentRef) -> Result<StaticD
         elem_at,
         stride,
         time_unvarying: element + time_unvarying as u32,
+        size: size as u32,
     })
+}
+
+/// The address of `attribute.start`, an array, in the static data of the slot
+/// `off`, in a new local; `None` for an element of a variable that is not
+/// scalarized.
+pub(crate) fn emit_slot_start_attr(ctx: &mut FnCtx, off: SimOff, wty: WTy) -> Result<Option<u32>> {
+    let sd = emit_static_data_of_slot(ctx, off, wty)?;
+    if sd.elem.is_some() {
+        ctx.emit(we::Instruction::Drop);
+        return Ok(None);
+    }
+    ctx.emit(we::Instruction::I32Const(sd.start_array as i32));
+    ctx.emit(we::Instruction::I32Add);
+    let l = ctx.alloc_temp(VTy::Ptr);
+    ctx.emit(we::Instruction::LocalSet(l));
+    Ok(Some(l))
+}
+
+/// The address of `attribute.start.data` in the static data of the slot `off`,
+/// in a new local, and the bytes of an entry of the static data; `None` for an
+/// element of a variable that is not scalarized.
+pub(crate) fn emit_slot_start_field(ctx: &mut FnCtx, off: SimOff, wty: WTy) -> Result<Option<(u32, u32)>> {
+    let sd = emit_static_data_of_slot(ctx, off, wty)?;
+    if sd.elem.is_some() {
+        ctx.emit(we::Instruction::Drop);
+        return Ok(None);
+    }
+    ctx.emit(we::Instruction::I32Const(sd.start as i32));
+    ctx.emit(we::Instruction::I32Add);
+    let l = ctx.alloc_temp(VTy::Ptr);
+    ctx.emit(we::Instruction::LocalSet(l));
+    Ok(Some((l, sd.size)))
 }
 
 /// `functionInitialStateSets` for state set `i`, with `data` in local 0, the
@@ -2047,7 +2152,7 @@ pub(crate) fn emit_state_set(
             ctx.emit(I::LocalGet(2));
             ctx.emit(Op::PtrLoad(field(off)));
             var_info(ctx, cref)?;
-            ctx.emit(Op::PtrStore(8 * k as u32));
+            ctx.emit(Op::PtrStore(c_layout::ptr_size() * k as u32));
         }
     }
     ctx.emit(I::LocalGet(2));
@@ -2183,16 +2288,135 @@ pub(crate) fn emit_inputs(ctx: &mut FnCtx, inputs_of: &[Input], what: u32) -> Re
             _ if input.name.is_some() => {
                 ctx.emit(I::LocalGet(1));
                 ctx.emit(Op::CStr(input.name.as_deref().unwrap_or_default().into()));
-                ctx.emit(Op::PtrStore(at));
+                ctx.emit(Op::PtrStore(super::c_layout::ptr_size() * i as u32));
             }
             // `names[i] = <t>VarsData[index].info.name`.
             _ => {
                 ctx.emit(I::LocalGet(1));
                 let sd = emit_static_data(ctx, cref)?;
                 ctx.emit(Op::PtrLoad(sd.name));
-                ctx.emit(Op::PtrStore(at));
+                ctx.emit(Op::PtrStore(super::c_layout::ptr_size() * i as u32));
             }
         }
+    }
+    Ok(())
+}
+
+/// `names[i] = <t>VarsData[index].info.name` for each of `crefs`, the second
+/// parameter being `names`.
+pub(crate) fn emit_var_names(ctx: &mut FnCtx, crefs: &[metamodelica::Ref<DAE::ComponentRef>]) -> Result<()> {
+    use we::Instruction as I;
+    for (i, cref) in crefs.iter().enumerate() {
+        ctx.emit(I::LocalGet(1));
+        let sd = emit_static_data(ctx, cref)?;
+        ctx.emit(Op::PtrLoad(sd.name));
+        ctx.emit(Op::PtrStore(super::c_layout::ptr_size() * i as u32));
+    }
+    Ok(())
+}
+
+/// `simulationInfo-><array>[i] = cref` for each of `crefs` when `to_array`, else
+/// `cref = simulationInfo-><array>[i]`; `array` is the field's offset.
+pub(crate) fn emit_var_array(
+    ctx: &mut FnCtx,
+    crefs: &[metamodelica::Ref<DAE::ComponentRef>],
+    array: u32,
+    to_array: bool,
+) -> Result<()> {
+    use super::c_data::abi::DATA;
+    use we::Instruction as I;
+    for (i, cref) in crefs.iter().enumerate() {
+        let at = 8 * i as u32;
+        ctx.emit(I::LocalGet(0));
+        ctx.emit(Op::PtrLoad(c_offset!(DATA, simulationInfo) as u32));
+        ctx.emit(Op::PtrLoad(array));
+        if to_array {
+            emit_real(
+                ctx,
+                &DAE::Exp::CREF {
+                    componentRef: cref.clone(),
+                    ty: metamodelica::Ref::new(DAE::Type::T_REAL {
+                        varLst: List::default(),
+                    }),
+                },
+            )?;
+            ctx.emit(I::F64Store(mem_arg(at, 3)));
+        } else {
+            let value = ctx.alloc_temp(WTy::F64);
+            ctx.emit(I::F64Load(mem_arg(at, 3)));
+            ctx.emit(I::LocalSet(value));
+            let rhs = RhsSource::Temp {
+                local: value,
+                wty: WTy::F64,
+            };
+            if !compile_sim_cref_assign(ctx, cref, rhs)? {
+                return Err("CodegenNative: a data reconciliation variable is not a model variable");
+            }
+        }
+    }
+    Ok(())
+}
+
+/// Push `exp` as a Real.
+pub(crate) fn emit_real(ctx: &mut FnCtx, exp: &DAE::Exp) -> Result<()> {
+    let w = compile_exp(ctx, exp)?;
+    coerce(ctx, w, WTy::F64);
+    Ok(())
+}
+
+/// The inputs part of `pickUpBoundsForInputsInOptimization(data, min, max,
+/// nominal, useNominal, name, start, startTimeOpt)`: each `(cref, parameter,
+/// index)` is a Real input.
+pub(crate) fn emit_input_bounds(
+    ctx: &mut FnCtx,
+    inputs: &[(metamodelica::Ref<DAE::ComponentRef>, bool, i64)],
+) -> Result<()> {
+    use super::c_data::abi::{DATA, STATIC_REAL_DATA};
+    use we::Instruction as I;
+    const VAR_TYPE_REAL: i32 = 1;
+    const VAR_KIND_VARIABLE: i32 = 2;
+    const VAR_KIND_PARAMETER: i32 = 3;
+    for (i, (cref, param, index)) in inputs.iter().enumerate() {
+        let kind = if *param { VAR_KIND_PARAMETER } else { VAR_KIND_VARIABLE };
+        let at = 8 * i as u32;
+        for (out, f, typed) in [
+            (6, "getStartFromScalarIdx", true),
+            (1, "getMinFromScalarIdx", true),
+            (2, "getMaxFromScalarIdx", true),
+            (3, "getPositiveNominalFromScalarIdx", false),
+        ] {
+            ctx.emit(I::LocalGet(out));
+            ctx.emit(I::LocalGet(0));
+            ctx.emit(Op::PtrLoad(c_offset!(DATA, simulationInfo) as u32));
+            ctx.emit(I::LocalGet(0));
+            ctx.emit(Op::PtrLoad(c_offset!(DATA, modelData) as u32));
+            let mut params = vec![VTy::Ptr, VTy::Ptr];
+            if typed {
+                ctx.emit(I::I32Const(VAR_TYPE_REAL));
+                params.push(VTy::I32);
+            }
+            ctx.emit(I::I32Const(kind));
+            ctx.emit(Op::CLong(*index as i32));
+            params.extend([VTy::I32, VTy::Ptr]);
+            ctx.emit(Op::CCall(Arc::new(CFn {
+                name: f.into(),
+                params: params.into(),
+                result: Some(VTy::F64),
+                agg: None,
+            })));
+            ctx.emit(I::F64Store(mem_arg(at, 3)));
+        }
+        ctx.emit(I::LocalGet(4));
+        emit_static_data(ctx, cref)?;
+        ctx.emit(I::I32Load8U(mem_arg(
+            c_offset!(STATIC_REAL_DATA, attribute.useNominal) as u32,
+            0,
+        )));
+        ctx.emit(I::I32Store8(mem_arg(i as u32, 0)));
+        ctx.emit(I::LocalGet(5));
+        let sd = emit_static_data(ctx, cref)?;
+        ctx.emit(Op::PtrLoad(sd.name));
+        ctx.emit(Op::PtrStore(super::c_layout::ptr_size() * i as u32));
     }
     Ok(())
 }
@@ -2276,7 +2500,7 @@ pub(super) fn emit_division_msg(ctx: &mut FnCtx, msg: &str) -> Result<WTy> {
     info_field(ctx, no_throw_div_zero())?;
     ctx.emit(I::I32Const(0));
     ctx.emit(I::I32Ne);
-    let long = match core::mem::size_of::<core::ffi::c_long>() {
+    let long = match crate::CodegenWasmJitFunctions::c_layout::long_size() {
         8 => VTy::Ptr,
         _ => VTy::I32,
     };
@@ -2414,11 +2638,132 @@ pub(crate) fn real_position(sim: &SimCtx, cref: &DAE::ComponentRef) -> Option<(b
     if slot.heap || slot.negate != Neg::None || slot.wty != WTy::F64 {
         return None;
     }
-    match sim.c_data.as_ref()?.resolve(plain_off(slot.off).ok()?).ok()? {
+    match sim.c_data.resolve(plain_off(slot.off).ok()?).ok()? {
         (CRegion::RealVars, rel) => Some((false, rel / 8)),
         (CRegion::RealParameter, rel) => Some((true, rel / 8)),
         _ => None,
     }
+}
+
+/// For a scalar parameter `cref`: its region and its index there.
+fn parameter_position(sim: &SimCtx, cref: &DAE::ComponentRef) -> Option<(CRegion, u32)> {
+    let slot = sim.vars.get(&sim_var_key(sim, cref).ok()?)?;
+    if slot.heap || slot.negate != Neg::None {
+        return None;
+    }
+    match sim.c_data.resolve(plain_off(slot.off).ok()?).ok()? {
+        (CRegion::RealParameter, rel) => Some((CRegion::RealParameter, rel / 8)),
+        (r @ (CRegion::IntegerParameter | CRegion::BooleanParameter), rel) => Some((r, rel / 4)),
+        _ => None,
+    }
+}
+
+/// `updateBoundParameters`' `<kind>Parameter[i] = v;
+/// <kind>ParameterData[i].time_unvarying = 1;` for the literal bindings of
+/// parameters among `bindings`: per kind, constant tables of the indices and
+/// the values, and a loop. Returns the positions in `bindings` it leaves.
+pub(crate) fn emit_literal_parameters(
+    ctx: &mut FnCtx,
+    bindings: &[(&DAE::ComponentRef, &DAE::Exp)],
+) -> Result<Vec<usize>> {
+    use super::c_data::abi::{DATA, MODEL_DATA, STATIC_BOOLEAN_DATA, STATIC_INTEGER_DATA, STATIC_REAL_DATA};
+    use DAE::Exp as E;
+    use we::Instruction as I;
+    let mut rest = Vec::new();
+    let mut tables: [(Vec<i32>, Vec<u8>); 3] = Default::default();
+    for (k, (cref, exp)) in bindings.iter().enumerate() {
+        let value = match (parameter_position(ctx.sim()?, cref), exp) {
+            (Some((CRegion::RealParameter, i)), E::RCONST { real }) => {
+                Some((0, i, real.into_inner().to_le_bytes().to_vec()))
+            }
+            (Some((CRegion::RealParameter, i)), E::ICONST { integer }) => {
+                Some((0, i, (*integer as f64).to_le_bytes().to_vec()))
+            }
+            (Some((CRegion::IntegerParameter, i)), E::ICONST { integer } | E::ENUM_LITERAL { index: integer, .. }) => {
+                Some((1, i, integer.to_le_bytes().to_vec()))
+            }
+            (Some((CRegion::BooleanParameter, i)), E::BCONST { bool }) => {
+                Some((2, i, (*bool as i32).to_le_bytes().to_vec()))
+            }
+            _ => None,
+        };
+        match value {
+            Some((kind, i, bytes)) => {
+                tables[kind].0.push(i as i32);
+                tables[kind].1.extend(bytes);
+            }
+            None => rest.push(k),
+        }
+    }
+    let kinds = [
+        (
+            CRegion::RealParameter,
+            8,
+            c_offset!(MODEL_DATA, realParameterData),
+            c_size::<STATIC_REAL_DATA>(),
+            c_offset!(STATIC_REAL_DATA, time_unvarying),
+        ),
+        (
+            CRegion::IntegerParameter,
+            4,
+            c_offset!(MODEL_DATA, integerParameterData),
+            c_size::<STATIC_INTEGER_DATA>(),
+            c_offset!(STATIC_INTEGER_DATA, time_unvarying),
+        ),
+        (
+            CRegion::BooleanParameter,
+            4,
+            c_offset!(MODEL_DATA, booleanParameterData),
+            c_size::<STATIC_BOOLEAN_DATA>(),
+            c_offset!(STATIC_BOOLEAN_DATA, time_unvarying),
+        ),
+    ];
+    for ((region, width, statics, size, time_unvarying), (indices, values)) in kinds.into_iter().zip(tables) {
+        if indices.is_empty() {
+            continue;
+        }
+        let (vals, data, i) = (
+            ctx.alloc_temp(VTy::Ptr),
+            ctx.alloc_temp(VTy::Ptr),
+            ctx.alloc_temp(VTy::I32),
+        );
+        ctx.emit(I::LocalGet(region.root()));
+        for off in region.chain() {
+            ctx.emit(Op::PtrLoad(off));
+        }
+        ctx.emit(I::LocalSet(vals));
+        ctx.emit(I::LocalGet(0));
+        ctx.emit(Op::PtrLoad(c_offset!(DATA, modelData) as u32));
+        ctx.emit(Op::PtrLoad(statics as u32));
+        ctx.emit(I::LocalSet(data));
+        let values: Arc<[u8]> = values.into();
+        super::c_systems::emit_count_loop(ctx, indices.len(), |ctx, k| {
+            super::c_systems::emit_int_at(ctx, &indices, k);
+            ctx.emit(I::LocalSet(i));
+            ctx.emit(I::LocalGet(vals));
+            ctx.emit(I::LocalGet(i));
+            ctx.emit(Op::PtrIndex(width));
+            ctx.emit(Op::CConst(values.clone()));
+            ctx.emit(I::LocalGet(k));
+            ctx.emit(Op::PtrIndex(width));
+            match width {
+                8 => {
+                    ctx.emit(I::F64Load(mem_arg(0, 3)));
+                    ctx.emit(I::F64Store(mem_arg(0, 3)));
+                }
+                _ => {
+                    ctx.emit(I::I32Load(mem_arg(0, 2)));
+                    ctx.emit(I::I32Store(mem_arg(0, 2)));
+                }
+            }
+            ctx.emit(I::LocalGet(data));
+            ctx.emit(I::LocalGet(i));
+            ctx.emit(Op::PtrIndex(size as u32));
+            ctx.emit(I::I32Const(1));
+            ctx.emit(I::I32Store(mem_arg(time_unvarying as u32, 2)));
+        });
+    }
+    Ok(rest)
 }
 
 /// `div` or `mod` of the values in the locals `ta` and `tb`: the truncated
@@ -2570,7 +2915,7 @@ pub(crate) fn emit_attribute_assign(
         }
         slot.off
     };
-    let c = ctx.sim()?.c_data.clone().ok_or(NOT_LOWERED)?;
+    let c = ctx.sim()?.c_data.clone();
     let (region, rel) = c.resolve(plain_off(off)?)?;
     let real = |field: usize| (c_size::<STATIC_REAL_DATA>(), field);
     let (array, (size, field), stride, ty) = match (region, attribute) {
@@ -2670,7 +3015,7 @@ pub(crate) fn emit_attribute_assign(
         None => {
             ctx.emit(I::LocalGet(value));
             ctx.emit(I::LocalGet(attr));
-            ctx.emit(Op::PtrLoad(16));
+            ctx.emit(Op::PtrLoad(c_arrays::data_off()));
             ctx.emit(call(format!("copy_{ty}_array_data_mem"), &[A::Arr, A::P], None));
         }
     }

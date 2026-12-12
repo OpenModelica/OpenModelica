@@ -263,7 +263,8 @@ pub(crate) fn build(data: *mut DATA, layout: &Layout) -> (Vec<FmiVr>, u32) {
         out.push(scalar(time_vr + 1 + k, layout.zc_off + k * 8));
     }
     let mut dae_enable_vr = 0;
-    if layout.dae_mode() {
+    // A `--daeMode` export with every residual eliminated still declares it.
+    if layout.dae_mode() || unsafe { crate::support::compiledInDAEMode } != 0 {
         dae_enable_vr = time_vr + 1 + layout.n_zc;
         for i in 0..layout.n_dae_res {
             out.push(scalar(dae_enable_vr + 1 + i, layout.dae_res_off + i * 8));

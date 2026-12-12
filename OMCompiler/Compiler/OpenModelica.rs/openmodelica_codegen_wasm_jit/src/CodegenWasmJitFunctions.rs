@@ -1,32 +1,11 @@
 // Manually written file (the `CodegenWasmJitFunctions` MetaModelica package is a
 // placeholder; see HANDWRITTEN_TOP_PACKAGES in mmtorust/src/codegen.rs).
 //
-// The `wasm-jit` simCodeTarget, function half. Counterpart of
-// `CodegenCFunctions` for the C target: the functions of a model are lowered to
-// WebAssembly (via the `wasm-encoder` crate) inside the module that
-// `CodegenWasmJit` builds.
-//
-// SCOPE: scalar functions over Integer / Real / Boolean / String (and
-// Enumeration literals, treated as their Integer index). Arithmetic,
-// comparisons, `if`/`while`/`for`, calls to other generated functions and a
-// curated set of math builtins are supported. Strings are reference-counted
-// values in the shared runtime's linear memory (see the `rt_*` imports and
-// `openmodelica_codegen_wasm_jit_runtime`): literals are materialized from
-// passive data segments with `memory.init`, retain/release is inserted by this
-// codegen (ownership-based ARC; see `release_heap_locals` / `str_binop`), and
-// the string builtins (`+`/concat, comparison, `substring`, `stringLength`,
-// `String`/`intString`/`boolString`) lower to runtime calls.
-//
-// When the `wasm-jit` target is selected it is authoritative: a construct this
-// codegen cannot lower is a hard, visible failure (a panic naming the reason),
-// NOT a silent degradation to the C target. Scalars,
-// arrays (element-wise/structural ops, slicing, reductions) and records (nested,
-// array-valued fields, value-semantic construction) are supported; default
-// variable bindings are initialized like the C target's `varInit`. Known gaps
-// that still panic today: `String(Real, significantDigits, …)` and any non-zero
-// `minimumLength` padding/justification (need printf-style formatting to stay
-// byte-identical to the C target), MetaModelica lists, external functions, and
-// the remaining items in `HANDOFF.md`.
+// The `wasm-jit` simCodeTarget, function half: the counterpart of
+// `CodegenCFunctions`. Equations and Modelica functions are lowered on the C data
+// types of the runtime module (`c_runtime`, `c_arrays`, `c_records`). A
+// construct outside them declines (`unsupported`), and the model does not
+// compile.
 
 // The entry points keep their MetaModelica camelCase names so the generated
 // `CevalScript` caller resolves them; the rest of the module is idiomatic Rust.
@@ -35,8 +14,6 @@
 /// std's maps with foldhash, still seeded per process.
 pub(crate) type HashMap<K, V> = std::collections::HashMap<K, V, foldhash::fast::RandomState>;
 pub(crate) type HashSet<K> = std::collections::HashSet<K, foldhash::fast::RandomState>;
-// The record layout is shared with the host, which reads records this code built.
-use openmodelica_wasm_jit::sig::{RecordLayout, record_layout};
 use std::sync::Arc;
 
 use arcstr::ArcStr;
@@ -45,7 +22,6 @@ use metamodelica::Result;
 
 use openmodelica_ast::Absyn;
 use openmodelica_frontend_base::Expression;
-use openmodelica_frontend_base::Types;
 use openmodelica_frontend_dump::AbsynUtil;
 use openmodelica_frontend_dump::ExpressionBasics;
 use openmodelica_frontend_types::{ClassInf, DAE, Values};
@@ -69,7 +45,7 @@ use openmodelica_sim_meta::clock_field;
 // wasm-encoder `ValType` mapping is host-only, so it lives here as an extension
 // trait rather than an inherent method.
 pub(crate) use openmodelica_sim_meta::{Neg, WTy};
-pub(crate) use openmodelica_wasm_jit::sig::{ExtCallSig, ExtLang, FnSig, SigTy, WTyVal};
+pub(crate) use openmodelica_wasm_jit::sig::{ExtCallSig, ExtLang, SigTy, WTyVal};
 
 // Diagnostics context: the part/function being lowered and the
 // unknown-variable message.
@@ -87,11 +63,6 @@ pub(crate) use imports::*;
 #[path = "CodegenWasmJitFunctions/op.rs"]
 mod op;
 pub(crate) use op::*;
-
-// Wasm function indices and signatures of the generated functions.
-#[path = "CodegenWasmJitFunctions/module.rs"]
-mod module;
-pub(crate) use module::*;
 
 // Function signatures: variable/type -> `SigTy`.
 #[path = "CodegenWasmJitFunctions/signatures.rs"]
@@ -140,7 +111,7 @@ pub(crate) mod c_systems;
 
 #[path = "CodegenWasmJitFunctions/sizes.rs"]
 pub(crate) mod sizes;
-pub(crate) use sizes::{SimOff, emit_sim_time, is_dyn, plain_off, sim_mem};
+pub(crate) use sizes::{SimOff, emit_sim_time, plain_off};
 
 // Compiling one function: body, locals, outputs, heap release.
 #[path = "CodegenWasmJitFunctions/function.rs"]
@@ -151,7 +122,6 @@ pub(crate) use function::*;
 // externals, native externals, error catching.
 #[path = "CodegenWasmJitFunctions/external_calls.rs"]
 mod external_calls;
-pub(crate) use external_calls::*;
 
 // Assignments: scalar, tuple, fresh-value stores into locals, fields,
 // elements and crefs.
@@ -185,7 +155,7 @@ pub(crate) use sim_keys::*;
 // scatter, constant stores, start values.
 #[path = "CodegenWasmJitFunctions/sim_access.rs"]
 mod sim_access;
-pub(crate) use sim_access::*;
+use sim_access::*;
 
 // Expression compilation: `compile_exp`, type inference, unary/binary
 // operators, division guards.
@@ -196,18 +166,12 @@ use expressions::*;
 // Relations: indexed (event) relations, hysteresis, nominal scaling.
 #[path = "CodegenWasmJitFunctions/relations.rs"]
 mod relations;
-pub(crate) use relations::time_event_trigger;
 use relations::*;
 
 // Calls: user functions, profiling hooks, spatialDistribution, math events.
 #[path = "CodegenWasmJitFunctions/calls.rs"]
 mod calls;
 pub(crate) use calls::*;
-
-// `compile_math_builtin`: the curated scalar builtins.
-#[path = "CodegenWasmJitFunctions/math_builtins.rs"]
-mod math_builtins;
-use math_builtins::*;
 
 // Strings: concatenation, comparison, substring, `String(...)` formatting,
 // enumeration names.
@@ -234,24 +198,12 @@ pub use entry::*;
 #[path = "CodegenWasmJitFunctions/closures.rs"]
 pub(crate) mod closures;
 
-#[path = "CodegenWasmJitFunctions/shared_lits.rs"]
-pub(crate) mod shared_lits;
-
 #[path = "CodegenWasmJitFunctions/generic_calls.rs"]
 mod generic_calls;
 pub(crate) use generic_calls::{
-    emit_entwined_assign, emit_generic_assign, emit_index_list_loop, emit_resizable_assign,
-    emit_resizable_entwined_assign,
+    emit_entwined_assign, emit_generic_assign, emit_resizable_assign, emit_resizable_entwined_assign,
 };
 
 #[path = "CodegenWasmJitFunctions/sim_systems.rs"]
 mod sim_systems;
-pub(crate) use sim_systems::{
-    IterBlock, IterSlot, NlsResidual, NlsResiduals, backup_known_outputs, compile_linear_system,
-    compile_linear_system_analytic, compile_linear_system_analytic_csc, compile_linear_system_symbolic,
-    emit_dt_local_constraint, emit_dt_solving, emit_dynamic_tearing, emit_linz_jac_body, emit_ls_bracket,
-    emit_nls_jac_body, emit_nls_jac_csc_body, emit_nls_jac_dyn_body, emit_nls_load_body, emit_nls_residual_body,
-    emit_nls_residual_epilogue, emit_nls_residual_prologue, emit_nls_residual_store, emit_nls_strict_body,
-    emit_solve_nls_call, lin_jac_coloring, lin_use_sparse, nls_residuals_all_scalar, nls_use_sparse, residual_rows,
-    restore_known_outputs,
-};
+pub(crate) use sim_systems::{backup_known_outputs, restore_known_outputs};

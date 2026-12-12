@@ -100,7 +100,7 @@ fn gate(attrs: &[syn::Attribute]) -> Option<&'static str> {
     for a in attrs.iter().filter(|a| a.path().is_ident("cfg")) {
         let text: String = a.meta.to_token_string().split_whitespace().collect();
         gate = match text.as_str() {
-            "cfg(unix)" => "Gate::Unix",
+            "cfg(unix)" | "cfg(any(unix,target_os=\"wasi\"))" => "Gate::Unix",
             "cfg(not(omc_fmi_runtime))" => "Gate::NotFmi",
             _ => return None,
         };
@@ -142,12 +142,10 @@ fn ty(t: &syn::Type, aliases: &HashMap<String, syn::Type>, consts: &HashMap<Stri
             }
             Some(
                 match name.as_str() {
-                    "i8" | "u8" | "c_char" | "c_schar" | "c_uchar" => "Ty::I8",
-                    "i16" | "u16" | "c_short" | "c_ushort" => "Ty::I16",
-                    "i32" | "u32" | "c_int" | "c_uint" => "Ty::I32",
-                    "i64" | "u64" | "c_longlong" | "c_ulonglong" => "Ty::I64",
-                    "f32" => "Ty::F32",
-                    "f64" => "Ty::F64",
+                    "i8" | "u8" | "c_char" | "c_schar" | "c_uchar" => "Ty::Fixed(1)",
+                    "i16" | "u16" | "c_short" | "c_ushort" => "Ty::Fixed(2)",
+                    "i32" | "u32" | "c_int" | "c_uint" | "f32" => "Ty::Fixed(4)",
+                    "i64" | "u64" | "c_longlong" | "c_ulonglong" | "f64" => "Ty::Fixed(8)",
                     "usize" | "isize" | "size_t" => "Ty::Size",
                     "c_long" | "c_ulong" => "Ty::Long",
                     _ => {

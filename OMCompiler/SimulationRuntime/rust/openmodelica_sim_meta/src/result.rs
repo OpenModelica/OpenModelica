@@ -635,6 +635,14 @@ pub mod file {
     /// Route the run's rows to `path`, written as they arrive: opened at C's
     /// `writeParameterData` point, closed by the driver inside the run's total time.
     pub fn arm(keep: Vec<bool>, precision: Precision, path: String) {
+        // In the directory the run starts in, as C opens the file: the model
+        // can change the working directory.
+        let path = match std::path::Path::new(&path).is_relative() {
+            true => std::env::current_dir()
+                .map(|d| d.join(&path).to_string_lossy().into_owned())
+                .unwrap_or(path),
+            false => path,
+        };
         unsafe { (*ARMED.0.get()).0 = Some((keep, precision, path)) };
         OK.store(true, Ordering::Relaxed);
         driver::set_result_opener(Some(open_result));

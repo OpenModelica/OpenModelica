@@ -91,7 +91,7 @@ impl Units<'_> {
             .group(class_type)
             .get(index)
             .and_then(|o| o.as_ref())
-            .map(|v| v.attrs.get(attr).cloned().unwrap_or_default())
+            .map(|v| v.get(attr).into_owned())
             .unwrap_or_default()
     }
     fn get(&self, class_type: &str, index: usize) -> String {
@@ -599,7 +599,7 @@ pub fn build(data: *mut DATA, thread_data: *mut threadData_t, xml: &InitXml, lay
         inputs: input_vars(data, md, si, layout, &real_names),
         opt: crate::optimization::describe(data, thread_data, layout, real_names),
         recon: crate::datarecon::describe(data, layout, &version),
-        prof: crate::info_json::prof_info(data),
+        prof: crate::equation_info::prof_info(data),
         resize: None,
     }
 }

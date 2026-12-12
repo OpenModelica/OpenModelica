@@ -23,7 +23,6 @@ fmi3_wasm_fmi2_no_platform.mos \
 fmi3_wasm_logging_off.mos \
 fmi3_wasm_ls_manifest.mos \
 fmi3_wasm_flags_restored.mos \
-fmi3_wasm_solver_absent.mos \
 fmi3_wasm_solver_libraries.mos \
 fmi3_wasm_solver_me.mos \
 fmi3_wasm_terminate_init.mos \

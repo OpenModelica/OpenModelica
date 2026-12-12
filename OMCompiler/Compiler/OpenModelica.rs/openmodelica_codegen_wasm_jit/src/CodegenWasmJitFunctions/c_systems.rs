@@ -15,6 +15,10 @@ fn emit_error_check(ctx: &mut FnCtx) {
     use we::Instruction as I;
     ctx.emit(I::LocalGet(1));
     ctx.emit(I::I32Load(mem_arg(error_state(), 2)));
+    if let Some(level) = ctx.c_return {
+        ctx.emit(I::BrIf(ctx.ctrl_depth() - level));
+        return;
+    }
     ctx.emit(I::If(we::BlockType::Empty));
     ctx.emit(I::Return);
     ctx.emit(I::End);
@@ -91,7 +95,7 @@ pub(crate) enum Residual {
     At(u32, metamodelica::Ref<DAE::Exp>),
     Loop(
         u32,
-        openmodelica_backend_types::BackendDAE::SimIterator,
+        Vec<openmodelica_backend_types::BackendDAE::SimIterator>,
         metamodelica::Ref<DAE::Exp>,
     ),
 }
@@ -107,7 +111,7 @@ pub(crate) fn dyn_iter_group(ctx: &FnCtx, cref: &DAE::ComponentRef) -> Result<Op
         .cloned())
 }
 
-fn has_dyn_iter(ctx: &FnCtx, crefs: &[metamodelica::Ref<DAE::ComponentRef>]) -> Result<bool> {
+pub(crate) fn has_dyn_iter(ctx: &FnCtx, crefs: &[metamodelica::Ref<DAE::ComponentRef>]) -> Result<bool> {
     for cref in crefs {
         if dyn_iter_group(ctx, cref)?.is_some() {
             return Ok(true);
@@ -203,11 +207,13 @@ fn emit_assign_from(ctx: &mut FnCtx, cref: &DAE::ComponentRef, from: u32, i: usi
 
 /// The equation function of the nonlinear system `index`, number `system` of
 /// `nonlinearSystemData`: old values, `solve_nonlinear_system`, the solution.
+/// The strict set of dynamic tearing returns before `lastEquationSolved`.
 pub(crate) fn emit_nls_equation(
     ctx: &mut FnCtx,
     index: i32,
     system: u32,
     crefs: &[metamodelica::Ref<DAE::ComponentRef>],
+    strict: bool,
 ) -> Result<()> {
     use we::Instruction as I;
     ctx.eq = index;
@@ -217,6 +223,29 @@ pub(crate) fn emit_nls_equation(
     ctx.emit(runtime_call("omc_nls_solving_message", &[VTy::I32, VTy::F64], None));
     profile_block(ctx, true, None, index)?;
     profile_block(ctx, true, Some(-1), index)?;
+    emit_nls_solve(ctx, system, crefs)?;
+    ctx.emit(I::I32Const(0));
+    ctx.emit(I::I32GtS);
+    emit_unlikely_if(ctx, we::BlockType::Empty);
+    ctx.emit(I::LocalGet(1));
+    ctx.emit(I::I32Const(index));
+    emit_sim_time(ctx)?;
+    ctx.emit(runtime_call("omc_nls_failed", &[VTy::Ptr, VTy::I32, VTy::F64], None));
+    emit_error_check(ctx);
+    ctx.emit(I::End);
+    emit_nls_solution(ctx, system, crefs)?;
+    profile_block(ctx, false, None, index)?;
+    profile_all(ctx, false, index)?;
+    if !strict {
+        emit_last_equation(ctx, index);
+    }
+    Ok(())
+}
+
+/// The old values of the iteration variables, then `solve_nonlinear_system`,
+/// whose result it pushes.
+fn emit_nls_solve(ctx: &mut FnCtx, system: u32, crefs: &[metamodelica::Ref<DAE::ComponentRef>]) -> Result<()> {
+    use we::Instruction as I;
     let old = emit_nls_field(ctx, system, c_offset!(NONLINEAR_SYSTEM_DATA, nlsxOld));
     if has_dyn_iter(ctx, crefs)? {
         emit_iter_copy(ctx, crefs, old, true)?;
@@ -232,15 +261,11 @@ pub(crate) fn emit_nls_equation(
     ctx.emit(I::I32Const(system as i32));
     const SOLVE: &[VTy] = &[VTy::Ptr, VTy::Ptr, VTy::I32];
     ctx.emit(runtime_call("solve_nonlinear_system", SOLVE, Some(VTy::I32)));
-    ctx.emit(I::I32Const(0));
-    ctx.emit(I::I32GtS);
-    emit_unlikely_if(ctx, we::BlockType::Empty);
-    ctx.emit(I::LocalGet(1));
-    ctx.emit(I::I32Const(index));
-    emit_sim_time(ctx)?;
-    ctx.emit(runtime_call("omc_nls_failed", &[VTy::Ptr, VTy::I32, VTy::F64], None));
-    emit_error_check(ctx);
-    ctx.emit(I::End);
+    Ok(())
+}
+
+/// The iteration variables from `nlsx`.
+fn emit_nls_solution(ctx: &mut FnCtx, system: u32, crefs: &[metamodelica::Ref<DAE::ComponentRef>]) -> Result<()> {
     let x = emit_nls_field(ctx, system, c_offset!(NONLINEAR_SYSTEM_DATA, nlsx));
     if has_dyn_iter(ctx, crefs)? {
         emit_iter_copy(ctx, crefs, x, false)?;
@@ -249,17 +274,185 @@ pub(crate) fn emit_nls_equation(
             emit_assign_from(ctx, cref, x, i)?;
         }
     }
-    profile_block(ctx, false, None, index)?;
-    profile_all(ctx, false, index)?;
+    Ok(())
+}
+
+const OMC_LOG_DT: i32 = 10;
+const OMC_LOG_DT_CONS: i32 = 11;
+
+/// `omc_info_string(stream, text)`, C's `debugString`.
+fn emit_info_string(ctx: &mut FnCtx, stream: i32, text: String) {
+    ctx.emit(we::Instruction::I32Const(stream));
+    ctx.emit(Op::CStr(text.into()));
+    ctx.emit(runtime_call("omc_info_string", &[VTy::I32, VTy::Ptr], None));
+}
+
+/// C's `equationNonlinearAlternativeTearing`: the casual tearing set, system
+/// `system` of equation `index`, when `checks` (its `checkConstraints`) holds;
+/// else `strict`, the equation function of the strict set of equation
+/// `strict_index`.
+pub(crate) fn emit_nls_casual_equation(
+    ctx: &mut FnCtx,
+    (index, system): (i32, u32),
+    (strict_index, strict): (i32, &str),
+    checks: &str,
+    crefs: &[metamodelica::Ref<DAE::ComponentRef>],
+) -> Result<()> {
+    use we::Instruction as I;
+    let call = |ctx: &mut FnCtx, name: &str| {
+        ctx.emit(I::LocalGet(0));
+        ctx.emit(I::LocalGet(1));
+        ctx.emit(Op::CCall(Arc::new(CFn {
+            name: name.to_string().into(),
+            params: (&[VTy::Ptr, VTy::Ptr][..]).into(),
+            result: Some(VTy::I32),
+            agg: None,
+        })));
+    };
+    ctx.eq = index;
+    ctx.emit(I::I32Const(index));
+    ctx.emit(I::I32Const(strict_index));
+    emit_sim_time(ctx)?;
+    ctx.emit(runtime_call(
+        "omc_nls_casual_message",
+        &[VTy::I32, VTy::I32, VTy::F64],
+        None,
+    ));
+    call(ctx, checks);
+    ctx.emit(I::I32Const(1));
+    ctx.emit(I::I32Eq);
+    ctx.emit(I::If(we::BlockType::Empty));
+    emit_nls_solve(ctx, system, crefs)?;
+    ctx.emit(I::I32Eqz);
+    ctx.emit(I::If(we::BlockType::Empty));
+    emit_nls_solution(ctx, system, crefs)?;
+    ctx.emit(I::End);
+    ctx.emit(I::Else);
+    emit_info_string(
+        ctx,
+        OMC_LOG_DT,
+        "Constraints of the casual tearing set are violated! Now the strict tearing set is used.".into(),
+    );
+    call(ctx, strict);
+    ctx.emit(I::Drop);
+    ctx.emit(I::End);
     emit_last_equation(ctx, index);
     Ok(())
+}
+
+/// The check of the dynamic tearing constraint `cond` (`local` or global):
+/// `fail` runs when it does not hold, after the message.
+pub(crate) fn emit_constraint_check(
+    ctx: &mut FnCtx,
+    cond: &DAE::Exp,
+    local: bool,
+    fail: impl FnOnce(&mut FnCtx),
+) -> Result<()> {
+    use we::Instruction as I;
+    let w = compile_exp(ctx, cond)?;
+    coerce(ctx, w, WTy::I32);
+    ctx.emit(I::I32Eqz);
+    ctx.emit(I::If(we::BlockType::Empty));
+    let kind = if local { "local" } else { "global" };
+    let text = format!(
+        "The following {kind} constraint is violated:\n{}",
+        super::errors::dumped_exp(cond)?
+    );
+    emit_info_string(ctx, OMC_LOG_DT_CONS, text);
+    fail(ctx);
+    ctx.emit(I::End);
+    Ok(())
+}
+
+/// What `createLocalConstraints` adds to the residual of a casual set when a
+/// local constraint does not hold: the messages, then `return 1` (`failed`
+/// set, to `_return:`), or the return of a residual without a result.
+pub(crate) fn emit_local_constraints(
+    ctx: &mut FnCtx,
+    cons: &[(metamodelica::Ref<DAE::Exp>, bool)],
+    failed: Option<u32>,
+) -> Result<()> {
+    use we::Instruction as I;
+    let level = ctx
+        .c_return
+        .ok_or("CodegenNative: a local constraint outside a residual")?;
+    for (c, _) in cons.iter().filter(|(_, local)| *local) {
+        emit_constraint_check(ctx, c, true, |ctx| {
+            emit_info_string(
+                ctx,
+                OMC_LOG_DT,
+                "Local constraints of the casual tearing set are violated! Let's fail...".into(),
+            );
+            if let Some(failed) = failed {
+                ctx.emit(I::I32Const(1));
+                ctx.emit(I::LocalSet(failed));
+            }
+            ctx.emit(I::Br(ctx.ctrl_depth() - level));
+        })?;
+    }
+    Ok(())
+}
+
+/// `checkConstraints<index>`: 1 when every constraint of the casual set holds,
+/// else 0.
+pub(crate) fn emit_check_constraints(
+    ctx: &mut FnCtx,
+    index: i32,
+    cons: &[(metamodelica::Ref<DAE::Exp>, bool)],
+) -> Result<()> {
+    use we::Instruction as I;
+    ctx.eq = index;
+    let ok = ctx.alloc_temp(VTy::I32);
+    ctx.emit(I::I32Const(1));
+    ctx.emit(I::LocalSet(ok));
+    ctx.emit(I::Block(we::BlockType::Empty));
+    let outer = ctx.c_return.replace(ctx.ctrl_depth());
+    let level = ctx.ctrl_depth();
+    for (c, local) in cons {
+        emit_constraint_check(ctx, c, *local, |ctx| {
+            ctx.emit(I::I32Const(0));
+            ctx.emit(I::LocalSet(ok));
+            ctx.emit(I::Br(ctx.ctrl_depth() - level));
+        })?;
+    }
+    emit_last_equation(ctx, index);
+    ctx.emit(I::End);
+    ctx.c_return = outer;
+    ctx.emit(I::LocalGet(ok));
+    Ok(())
+}
+
+/// The functions a residual function of many iteration variables or residuals
+/// calls, [`PER_PART`] each: so that no function is too large to compile.
+pub(crate) struct ResidualParts {
+    pub(crate) inputs: Vec<String>,
+    pub(crate) residuals: Vec<String>,
+}
+
+/// What one of the [`ResidualParts`] does.
+pub(crate) enum ResidualPart<'a> {
+    /// The iteration variables from position `first` of `total`.
+    Inputs {
+        crefs: &'a [metamodelica::Ref<DAE::ComponentRef>],
+        first: usize,
+        total: usize,
+    },
+    Residuals(&'a [Residual]),
+}
+
+/// The locals of `xloc` and `res`: 2 and 3, or in a Jacobian 3 and 4 after
+/// `jacobian`.
+fn residual_locals(ctx: &FnCtx) -> Result<(u32, u32)> {
+    let jacobian = ctx.sim()?.c_context == super::c_data::CContext::Jacobian;
+    Ok(if jacobian { (3, 4) } else { (2, 3) })
 }
 
 /// The residual function of the system `index`, with `xloc` and `res` in locals
 /// 2 and 3, or in a Jacobian 3 and 4 after `jacobian`: the iteration
 /// variables, the inner equations that `equations` emits and releases the
-/// slots of, and `res[k] = exp` for `residuals`. A nonlinear system first
-/// checks that the iteration variables are finite.
+/// slots of, and `res[k] = exp` for `residuals`; or calls of `parts` for the
+/// first and the last. A nonlinear system first checks that the iteration
+/// variables are finite.
 pub(crate) fn emit_residual(
     ctx: &mut FnCtx,
     index: i32,
@@ -267,28 +460,148 @@ pub(crate) fn emit_residual(
     crefs: &[metamodelica::Ref<DAE::ComponentRef>],
     equations: impl FnOnce(&mut FnCtx) -> Result<()>,
     residuals: &[Residual],
+    parts: Option<&ResidualParts>,
 ) -> Result<()> {
     use we::Instruction as I;
-    let jacobian = ctx.sim()?.c_context == super::c_data::CContext::Jacobian;
-    let (xloc, res) = if jacobian { (3, 4) } else { (2, 3) };
+    let (xloc, res) = residual_locals(ctx)?;
     ctx.eq = index;
     // `_return:`, where the arrays of the residuals are released.
     ctx.emit(I::Block(we::BlockType::Empty));
     let outer = ctx.c_return.replace(ctx.ctrl_depth());
     profile_all(ctx, true, index)?;
     profile_block(ctx, true, Some(1), index)?;
-    let value = ctx.alloc_temp(WTy::F64);
     let dyn_iter = has_dyn_iter(ctx, crefs)?;
-    if nonlinear && dyn_iter {
-        emit_finite_check(ctx, index, crefs, (xloc, res))?;
+    match parts {
+        Some(parts) => emit_part_calls(ctx, &parts.inputs, res)?,
+        None if dyn_iter => {
+            if nonlinear {
+                emit_finite_check(ctx, index, crefs, (xloc, res))?;
+            }
+            emit_iter_copy(ctx, crefs, xloc, false)?;
+        }
+        None => emit_iteration_inputs(ctx, index, nonlinear, crefs, 0, crefs.len())?,
     }
-    for (i, cref) in crefs.iter().enumerate().filter(|_| nonlinear && !dyn_iter) {
+    let inner = ctx.c_slots.len();
+    equations(ctx)?;
+    let inner = inner..ctx.c_slots.len();
+    ctx.eq = index;
+    match parts {
+        Some(parts) => emit_part_calls(ctx, &parts.residuals, res)?,
+        None => emit_residual_stores(ctx, residuals, res)?,
+    }
+    profile_all(ctx, false, index)?;
+    if nonlinear {
+        emit_last_equation(ctx, index);
+    }
+    ctx.emit(I::End);
+    ctx.c_return = outer;
+    let slots: Vec<_> = (0..ctx.c_slots.len())
+        .filter(|k| !inner.contains(k))
+        .map(|k| ctx.c_slots[k].clone())
+        .collect();
+    super::c_arrays::release_slots(ctx, &slots);
+    Ok(())
+}
+
+/// The body of the residual function of a nonlinear system that is one
+/// inverse algorithm, as C's: the known outputs are kept, the algorithm runs
+/// (`run`), `res[k % n] += (OLD_k - out_k)^2`, and the known outputs get their
+/// values back.
+pub(crate) fn emit_inverse_algorithm(
+    ctx: &mut FnCtx,
+    known: &[metamodelica::Ref<DAE::ComponentRef>],
+    n: usize,
+    run: impl FnOnce(&mut FnCtx) -> Result<()>,
+) -> Result<()> {
+    use we::Instruction as I;
+    let (_, res) = residual_locals(ctx)?;
+    let saved = super::sim_systems::backup_known_outputs(ctx, known)?;
+    run(ctx)?;
+    for k in 0..n as u32 {
+        ctx.emit(I::LocalGet(res));
+        ctx.emit(I::F64Const(0.0f64.into()));
+        ctx.emit(I::F64Store(mem_arg(8 * k, 3)));
+    }
+    let diff = ctx.alloc_temp(WTy::F64);
+    for (k, (cr, &(old, wty))) in known.iter().zip(&saved).enumerate() {
+        let at = 8 * (k % n.max(1)) as u32;
+        ctx.emit(I::LocalGet(old));
+        coerce(ctx, wty, WTy::F64);
+        let w = compile_sim_cref_read(ctx, cr)?
+            .ok_or("CodegenWasmJit: inverse-algorithm output is not a simulation variable")?;
+        coerce(ctx, w, WTy::F64);
+        ctx.emit(I::F64Sub);
+        ctx.emit(I::LocalSet(diff));
+        ctx.emit(I::LocalGet(res));
+        ctx.emit(I::LocalGet(res));
+        ctx.emit(I::F64Load(mem_arg(at, 3)));
+        ctx.emit(I::LocalGet(diff));
+        ctx.emit(I::LocalGet(diff));
+        ctx.emit(I::F64Mul);
+        ctx.emit(I::F64Add);
+        ctx.emit(I::F64Store(mem_arg(at, 3)));
+    }
+    super::sim_systems::restore_known_outputs(ctx, known, &saved)
+}
+
+/// One of the [`ResidualParts`] of the nonlinear system `index`, with the
+/// parameters of its residual function.
+pub(crate) fn emit_residual_part(ctx: &mut FnCtx, index: i32, part: ResidualPart<'_>) -> Result<()> {
+    use we::Instruction as I;
+    let (_, res) = residual_locals(ctx)?;
+    ctx.eq = index;
+    ctx.emit(I::Block(we::BlockType::Empty));
+    let outer = ctx.c_return.replace(ctx.ctrl_depth());
+    match part {
+        ResidualPart::Inputs { crefs, first, total } => emit_iteration_inputs(ctx, index, true, crefs, first, total)?,
+        ResidualPart::Residuals(residuals) => emit_residual_stores(ctx, residuals, res)?,
+    }
+    ctx.emit(I::End);
+    ctx.c_return = outer;
+    let slots = ctx.c_slots.clone();
+    super::c_arrays::release_slots(ctx, &slots);
+    Ok(())
+}
+
+/// Calls of `parts` with the parameters of the residual function, `res` the
+/// last of them.
+fn emit_part_calls(ctx: &mut FnCtx, parts: &[String], res: u32) -> Result<()> {
+    let params = vec![VTy::Ptr; res as usize + 1];
+    for part in parts {
+        for p in 0..=res {
+            ctx.emit(we::Instruction::LocalGet(p));
+        }
+        ctx.emit(Op::CCall(Arc::new(CFn {
+            name: part.clone().into(),
+            params: params.clone().into(),
+            result: None,
+            agg: None,
+        })));
+        ctx.emit_error_check();
+    }
+    Ok(())
+}
+
+/// The iteration variables `crefs`, from position `first` of `total`, into
+/// their variables; for a nonlinear system checked to be finite first.
+fn emit_iteration_inputs(
+    ctx: &mut FnCtx,
+    index: i32,
+    nonlinear: bool,
+    crefs: &[metamodelica::Ref<DAE::ComponentRef>],
+    first: usize,
+    total: usize,
+) -> Result<()> {
+    use we::Instruction as I;
+    let (xloc, res) = residual_locals(ctx)?;
+    let value = ctx.alloc_temp(WTy::F64);
+    for (i, cref) in crefs.iter().enumerate().filter(|_| nonlinear) {
         let mut name = String::new();
         if !push_dumped_cref(cref, &mut name) {
             return Err("CodegenWasmJit: iteration variable name is not lowered for a C model");
         }
         ctx.emit(I::LocalGet(xloc));
-        ctx.emit(I::F64Load(mem_arg(8 * i as u32, 3)));
+        ctx.emit(I::F64Load(mem_arg(8 * (first + i) as u32, 3)));
         ctx.emit(I::LocalTee(value));
         ctx.emit(I::LocalGet(value));
         ctx.emit(I::F64Sub);
@@ -300,24 +613,22 @@ pub(crate) fn emit_residual(
         ctx.emit(Op::CStr(name.as_str().into()));
         ctx.emit(I::LocalGet(value));
         ctx.emit(I::LocalGet(res));
-        ctx.emit(I::I32Const(crefs.len() as i32));
+        ctx.emit(I::I32Const(total as i32));
         emit_sim_time(ctx)?;
         const PARAMS: &[VTy] = &[VTy::Ptr, VTy::I32, VTy::Ptr, VTy::F64, VTy::Ptr, VTy::I32, VTy::F64];
         ctx.emit(runtime_call("omc_nls_iteration_var_not_finite", PARAMS, None));
         ctx.emit_error_check();
         ctx.emit(I::End);
     }
-    if dyn_iter {
-        emit_iter_copy(ctx, crefs, xloc, false)?;
-    } else {
-        for (i, cref) in crefs.iter().enumerate() {
-            emit_assign_from(ctx, cref, xloc, i)?;
-        }
+    for (i, cref) in crefs.iter().enumerate() {
+        emit_assign_from(ctx, cref, xloc, first + i)?;
     }
-    let inner = ctx.c_slots.len();
-    equations(ctx)?;
-    let inner = inner..ctx.c_slots.len();
-    ctx.eq = index;
+    Ok(())
+}
+
+/// `res[k] = exp` for `residuals`.
+fn emit_residual_stores(ctx: &mut FnCtx, residuals: &[Residual], res: u32) -> Result<()> {
+    use we::Instruction as I;
     // With a loop of runtime size the positions after it are only known at
     // runtime: the residuals then fill `res` in order.
     let next = residuals
@@ -364,22 +675,34 @@ pub(crate) fn emit_residual(
             }
             _ => return Err("CodegenWasmJit: array residual is not lowered for a C model"),
         }
-        match iter {
-            None => store(ctx, at, exp)?,
-            Some(iter) => super::generic_calls::emit_loops(ctx, &[iter], &mut |ctx, _| store(ctx, at, exp))?,
+        let iters: Vec<_> = iter.into_iter().flatten().collect();
+        match (iters.len(), next) {
+            (0, _) => store(ctx, at, exp)?,
+            (1, _) | (_, None) => super::generic_calls::emit_loops(ctx, &iters, &mut |ctx, _| store(ctx, at, exp))?,
+            // `res[off + (i1 - start1) / step1 + size1 * (...)]`: the first
+            // iterator the fastest, not the order of the loops.
+            (_, Some(next)) => {
+                super::generic_calls::emit_loops(ctx, &iters, &mut |ctx, positions| {
+                    let k = super::generic_calls::emit_flat_position(ctx, &iters, positions)?;
+                    ctx.emit(I::LocalGet(next));
+                    ctx.emit(I::LocalGet(k));
+                    ctx.emit(Op::PtrIndex(8));
+                    let w = compile_exp(ctx, exp)?;
+                    coerce(ctx, w, WTy::F64);
+                    ctx.emit(I::F64Store(mem_arg(0, 3)));
+                    Ok(())
+                })?;
+                ctx.emit(I::LocalGet(next));
+                ctx.emit(I::I32Const(1));
+                for iter in &iters {
+                    super::generic_calls::emit_iter_size(ctx, iter)?;
+                    ctx.emit(I::I32Mul);
+                }
+                ctx.emit(Op::PtrIndex(8));
+                ctx.emit(I::LocalSet(next));
+            }
         }
     }
-    profile_all(ctx, false, index)?;
-    if nonlinear {
-        emit_last_equation(ctx, index);
-    }
-    ctx.emit(I::End);
-    ctx.c_return = outer;
-    let slots: Vec<_> = (0..ctx.c_slots.len())
-        .filter(|k| !inner.contains(k))
-        .map(|k| ctx.c_slots[k].clone())
-        .collect();
-    super::c_arrays::release_slots(ctx, &slots);
     Ok(())
 }
 
@@ -405,7 +728,6 @@ pub(crate) fn emit_equation_calls(ctx: &mut FnCtx, calls: &[String]) -> Result<(
     Ok(())
 }
 
-/// `getIterationVars`: `array[i] = cref`, with `array` in local 1.
 /// C's check that the iteration variables are finite, for a system with
 /// arrays of runtime size: each element with the name of its variable.
 fn emit_finite_check(
@@ -493,6 +815,12 @@ pub(crate) fn emit_nls_iteration_vars(ctx: &mut FnCtx, crefs: &[metamodelica::Re
 /// system `jacobian` of a Jacobian of
 /// `body(data, threadData, linearSystemData[jacobian].parentJacobian, xloc, res)`.
 pub(crate) fn residual_entry(body: String, jacobian: Option<u32>) -> Vec<Op> {
+    residual_entry_with(body, jacobian, None)
+}
+
+/// [`residual_entry`] of a body with a result, which it returns:
+/// `residualFuncConstraints<index>`.
+pub(crate) fn residual_entry_with(body: String, jacobian: Option<u32>, result: Option<VTy>) -> Vec<Op> {
     use super::c_data::abi::LINEAR_SYSTEM_DATA;
     use we::Instruction as I;
     let mut ops = vec![
@@ -523,7 +851,7 @@ pub(crate) fn residual_entry(body: String, jacobian: Option<u32>) -> Vec<Op> {
         Op::CCall(Arc::new(CFn {
             name: body.into(),
             params: params.into(),
-            result: None,
+            result,
             agg: None,
         })),
         I::End.into(),
@@ -553,6 +881,68 @@ pub(crate) fn parent_jacobian_entry(body: String) -> Vec<Op> {
     ]
 }
 
+/// Functions `(data, threadData, aux_x)` that move the iteration variables of a
+/// large linear system into `aux_x` and the solution out of it.
+pub(crate) struct LsParts {
+    pub(crate) start: Vec<String>,
+    pub(crate) solution: Vec<String>,
+}
+
+/// `aux_x[first + i]` from `vars[i]` of the step before (`crefOld`); of a
+/// parameter the parameter.
+pub(crate) fn emit_ls_start(
+    ctx: &mut FnCtx,
+    vars: &[metamodelica::Ref<DAE::ComponentRef>],
+    aux: u32,
+    first: usize,
+) -> Result<()> {
+    use we::Instruction as I;
+    const NOT_REAL: &str = "CodegenWasmJit: linear system variable is not a Real variable";
+    for (i, cref) in vars.iter().enumerate() {
+        let off = {
+            let sim = ctx.sim()?;
+            let slot = sim.vars.get(&sim_var_key(sim, cref)?).ok_or(NOT_REAL)?;
+            if slot.negate != Neg::None {
+                return Err(NOT_REAL);
+            }
+            slot.off
+        };
+        ctx.emit(I::LocalGet(aux));
+        let (_, rel) = ctx.emit_sim_base_old(off)?;
+        ctx.emit(I::F64Load(mem_arg(rel, 3)));
+        ctx.emit(I::F64Store(mem_arg(8 * (first + i) as u32, 3)));
+    }
+    Ok(())
+}
+
+/// `vars[i]` from the solution `aux_x[first + i]`.
+pub(crate) fn emit_ls_solution(
+    ctx: &mut FnCtx,
+    vars: &[metamodelica::Ref<DAE::ComponentRef>],
+    aux: u32,
+    first: usize,
+) -> Result<()> {
+    for (i, cref) in vars.iter().enumerate() {
+        emit_assign_from(ctx, cref, aux, first + i)?;
+    }
+    Ok(())
+}
+
+fn call_ls_parts(ctx: &mut FnCtx, parts: &[String], aux: u32) {
+    use we::Instruction as I;
+    for part in parts {
+        ctx.emit(I::LocalGet(0));
+        ctx.emit(I::LocalGet(1));
+        ctx.emit(I::LocalGet(aux));
+        ctx.emit(Op::CCall(Arc::new(CFn {
+            name: part.clone().into(),
+            params: (&[VTy::Ptr; 3][..]).into(),
+            result: None,
+            agg: None,
+        })));
+    }
+}
+
 /// The equation function of the linear system `index`, number `system` of
 /// `linearSystemData`: `equationLinear`.
 pub(crate) fn emit_ls_equation(
@@ -560,10 +950,11 @@ pub(crate) fn emit_ls_equation(
     index: i32,
     system: u32,
     vars: &[metamodelica::Ref<DAE::ComponentRef>],
+    parts: Option<&LsParts>,
+    strict: bool,
 ) -> Result<()> {
     use super::c_data::abi::LINEAR_SYSTEM_DATA;
     use we::Instruction as I;
-    const NOT_REAL: &str = "CodegenWasmJit: linear system variable is not a Real variable";
     ctx.eq = index;
     let jacobian = ctx.sim()?.c_context == super::c_data::CContext::Jacobian;
     profile_all(ctx, true, index)?;
@@ -577,20 +968,10 @@ pub(crate) fn emit_ls_equation(
         emit_read(ctx, cref)?;
         ctx.emit(I::F64Store(mem_arg(8 * i as u32, 3)));
     }
-    for (i, cref) in vars.iter().enumerate().filter(|_| !jacobian) {
-        let off = {
-            let sim = ctx.sim()?;
-            let slot = sim.vars.get(&sim_var_key(sim, cref)?).ok_or(NOT_REAL)?;
-            if slot.negate != Neg::None {
-                return Err(NOT_REAL);
-            }
-            slot.off
-        };
-        // `crefOld`: the value of the step before; of a parameter the parameter.
-        ctx.emit(I::LocalGet(aux));
-        let (_, rel) = ctx.emit_sim_base_old(off)?;
-        ctx.emit(I::F64Load(mem_arg(rel, 3)));
-        ctx.emit(I::F64Store(mem_arg(8 * i as u32, 3)));
+    match parts {
+        _ if jacobian => {}
+        Some(p) => call_ls_parts(ctx, &p.start, aux),
+        None => emit_ls_start(ctx, vars, aux, 0)?,
     }
     ctx.emit(I::I32Const(index));
     emit_sim_time(ctx)?;
@@ -617,68 +998,227 @@ pub(crate) fn emit_ls_equation(
     ctx.emit(runtime_call("omc_ls_failed", &[VTy::Ptr, VTy::I32, VTy::F64], None));
     emit_error_check(ctx);
     ctx.emit(I::End);
-    for (i, cref) in vars.iter().enumerate() {
-        emit_assign_from(ctx, cref, aux, i)?;
+    match parts {
+        Some(p) => call_ls_parts(ctx, &p.solution, aux),
+        None => emit_ls_solution(ctx, vars, aux, 0)?,
     }
     profile_block(ctx, false, None, index)?;
     profile_all(ctx, false, index)?;
+    if !strict {
+        emit_last_equation(ctx, index);
+    }
+    Ok(())
+}
+
+/// C's `equationLinearAlternativeTearing`: [`emit_nls_casual_equation`] of a
+/// linear system, from the values the variables have now.
+pub(crate) fn emit_ls_casual_equation(
+    ctx: &mut FnCtx,
+    (index, system): (i32, u32),
+    (strict_index, strict): (i32, &str),
+    checks: &str,
+    vars: &[metamodelica::Ref<DAE::ComponentRef>],
+) -> Result<()> {
+    use we::Instruction as I;
+    let call = |ctx: &mut FnCtx, name: &str| {
+        ctx.emit(I::LocalGet(0));
+        ctx.emit(I::LocalGet(1));
+        ctx.emit(Op::CCall(Arc::new(CFn {
+            name: name.to_string().into(),
+            params: (&[VTy::Ptr, VTy::Ptr][..]).into(),
+            result: Some(VTy::I32),
+            agg: None,
+        })));
+    };
+    ctx.eq = index;
+    ctx.emit(I::I32Const(index));
+    ctx.emit(I::I32Const(strict_index));
+    emit_sim_time(ctx)?;
+    ctx.emit(runtime_call(
+        "omc_ls_casual_message",
+        &[VTy::I32, VTy::I32, VTy::F64],
+        None,
+    ));
+    call(ctx, checks);
+    ctx.emit(I::I32Const(1));
+    ctx.emit(I::I32Eq);
+    ctx.emit(I::If(we::BlockType::Empty));
+    let aux = ctx.alloc_temp(VTy::Ptr);
+    ctx.emit(Op::CScratch(8 * vars.len().max(1) as u32));
+    ctx.emit(I::LocalSet(aux));
+    for (i, cref) in vars.iter().enumerate() {
+        ctx.emit(I::LocalGet(aux));
+        emit_read(ctx, cref)?;
+        ctx.emit(I::F64Store(mem_arg(8 * i as u32, 3)));
+    }
+    ctx.emit(I::LocalGet(0));
+    ctx.emit(I::LocalGet(1));
+    ctx.emit(I::I32Const(system as i32));
+    ctx.emit(I::LocalGet(aux));
+    const SOLVE: &[VTy] = &[VTy::Ptr, VTy::Ptr, VTy::I32, VTy::Ptr];
+    ctx.emit(runtime_call("solve_linear_system", SOLVE, Some(VTy::I32)));
+    ctx.emit(I::I32Eqz);
+    ctx.emit(I::If(we::BlockType::Empty));
+    emit_ls_solution(ctx, vars, aux, 0)?;
+    ctx.emit(I::End);
+    ctx.emit(I::Else);
+    emit_info_string(
+        ctx,
+        OMC_LOG_DT,
+        "Constraints of the casual tearing set are violated! Now the strict tearing set is used.".into(),
+    );
+    call(ctx, strict);
+    ctx.emit(I::Drop);
+    ctx.emit(I::End);
     emit_last_equation(ctx, index);
     Ok(())
 }
 
+/// The most statements of one kind a generated function gets before they go in
+/// parts: a compiler takes time superlinear in the size of one function.
+pub(crate) const PER_PART: usize = 1000;
+
+/// The values of `exps` in a stack array that local `vals` points at.
+fn emit_values(ctx: &mut FnCtx, vals: u32, exps: &[&metamodelica::Ref<DAE::Exp>]) -> Result<()> {
+    use we::Instruction as I;
+    for (k, exp) in exps.iter().enumerate() {
+        ctx.emit(I::LocalGet(vals));
+        let w = compile_exp(ctx, exp)?;
+        coerce(ctx, w, WTy::F64);
+        ctx.emit(I::F64Store(mem_arg(8 * k as u32, 3)));
+    }
+    Ok(())
+}
+
+/// `for (k = 0; k < n; k++) body`, with `k` in the local `body` gets.
+pub(crate) fn emit_count_loop(ctx: &mut FnCtx, n: usize, body: impl FnOnce(&mut FnCtx, u32)) {
+    use we::Instruction as I;
+    let k = ctx.alloc_temp(VTy::I32);
+    ctx.emit(I::I32Const(0));
+    ctx.emit(I::LocalSet(k));
+    ctx.emit(I::Block(we::BlockType::Empty));
+    ctx.emit(I::Loop(we::BlockType::Empty));
+    ctx.emit(I::LocalGet(k));
+    ctx.emit(I::I32Const(n as i32));
+    ctx.emit(I::I32GeS);
+    ctx.emit(I::BrIf(1));
+    body(ctx, k);
+    ctx.emit(I::LocalGet(k));
+    ctx.emit(I::I32Const(1));
+    ctx.emit(I::I32Add);
+    ctx.emit(I::LocalSet(k));
+    ctx.emit(I::Br(0));
+    ctx.emit(I::End);
+    ctx.emit(I::End);
+}
+
+/// Push element `k` (a local) of the `int` table `table`.
+pub(crate) fn emit_int_at(ctx: &mut FnCtx, table: &[i32], k: u32) {
+    ctx.emit(Op::CInts(table.into()));
+    ctx.emit(we::Instruction::LocalGet(k));
+    ctx.emit(Op::PtrIndex(4));
+    ctx.emit(we::Instruction::I32Load(mem_arg(0, 2)));
+}
+
 /// `setLinearMatrixA`: `linearSystemData->setAElement(row, col, exp, n, ...)`
-/// for each `(row, col, exp)`, with `linearSystemData` in local `lsd`.
+/// for each `(row, col, exp)`, with `linearSystemData` in local `lsd`; the
+/// first is element `first`. The values first, then the calls in a loop over
+/// constant tables: one indirect call costs a compiler a dozen blocks.
 pub(crate) fn emit_ls_matrix(
     ctx: &mut FnCtx,
     index: i32,
     lsd: u32,
     entries: &[(i32, i32, metamodelica::Ref<DAE::Exp>)],
+    first: usize,
 ) -> Result<()> {
     use super::c_data::abi::LINEAR_SYSTEM_DATA;
     use we::Instruction as I;
     ctx.eq = index;
     in_return_block(ctx, |ctx| {
-        for (n, (row, col, exp)) in entries.iter().enumerate() {
-            ctx.emit(I::I32Const(*row));
-            ctx.emit(I::I32Const(*col));
-            let w = compile_exp(ctx, exp)?;
-            coerce(ctx, w, WTy::F64);
-            ctx.emit(I::I32Const(n as i32));
-            ctx.emit(I::LocalGet(lsd));
-            ctx.emit(I::LocalGet(1));
-            ctx.emit(I::LocalGet(lsd));
-            ctx.emit(Op::PtrLoad(c_offset!(LINEAR_SYSTEM_DATA, setAElement) as u32));
-            const PARAMS: &[VTy] = &[VTy::I32, VTy::I32, VTy::F64, VTy::I32, VTy::Ptr, VTy::Ptr];
-            ctx.emit(Op::CCallPtr(Arc::new(CFn::runtime("setAElement", PARAMS, None))));
+        let vals = ctx.alloc_temp(VTy::Ptr);
+        ctx.emit(Op::CScratch(8 * entries.len().clamp(1, PER_PART) as u32));
+        ctx.emit(I::LocalSet(vals));
+        for (part, chunk) in entries.chunks(PER_PART).enumerate() {
+            emit_values(ctx, vals, &chunk.iter().map(|e| &e.2).collect::<Vec<_>>())?;
+            let rows: Vec<i32> = chunk.iter().map(|e| e.0).collect();
+            let cols: Vec<i32> = chunk.iter().map(|e| e.1).collect();
+            let at = first + part * PER_PART;
+            emit_count_loop(ctx, chunk.len(), |ctx, k| {
+                emit_int_at(ctx, &rows, k);
+                emit_int_at(ctx, &cols, k);
+                ctx.emit(I::LocalGet(vals));
+                ctx.emit(I::LocalGet(k));
+                ctx.emit(Op::PtrIndex(8));
+                ctx.emit(I::F64Load(mem_arg(0, 3)));
+                ctx.emit(I::LocalGet(k));
+                ctx.emit(I::I32Const(at as i32));
+                ctx.emit(I::I32Add);
+                ctx.emit(I::LocalGet(lsd));
+                ctx.emit(I::LocalGet(1));
+                ctx.emit(I::LocalGet(lsd));
+                ctx.emit(Op::PtrLoad(c_offset!(LINEAR_SYSTEM_DATA, setAElement) as u32));
+                const PARAMS: &[VTy] = &[VTy::I32, VTy::I32, VTy::F64, VTy::I32, VTy::Ptr, VTy::Ptr];
+                ctx.emit(Op::CCallPtr(Arc::new(CFn::runtime("setAElement", PARAMS, None))));
+            });
         }
         Ok(())
     })
 }
 
-/// `setLinearVectorb`: `linearSystemData->setBElement(n, exp, ...)`.
+/// `setLinearVectorb`: `linearSystemData->setBElement(n, exp, ...)`, from
+/// `n = first`, as [`emit_ls_matrix`].
 pub(crate) fn emit_ls_vector(
     ctx: &mut FnCtx,
     index: i32,
     lsd: u32,
     exps: &[metamodelica::Ref<DAE::Exp>],
+    first: usize,
 ) -> Result<()> {
     use super::c_data::abi::LINEAR_SYSTEM_DATA;
     use we::Instruction as I;
     ctx.eq = index;
     in_return_block(ctx, |ctx| {
-        for (n, exp) in exps.iter().enumerate() {
-            ctx.emit(I::I32Const(n as i32));
-            let w = compile_exp(ctx, exp)?;
-            coerce(ctx, w, WTy::F64);
-            ctx.emit(I::LocalGet(lsd));
-            ctx.emit(I::LocalGet(1));
-            ctx.emit(I::LocalGet(lsd));
-            ctx.emit(Op::PtrLoad(c_offset!(LINEAR_SYSTEM_DATA, setBElement) as u32));
-            const PARAMS: &[VTy] = &[VTy::I32, VTy::F64, VTy::Ptr, VTy::Ptr];
-            ctx.emit(Op::CCallPtr(Arc::new(CFn::runtime("setBElement", PARAMS, None))));
+        let vals = ctx.alloc_temp(VTy::Ptr);
+        ctx.emit(Op::CScratch(8 * exps.len().clamp(1, PER_PART) as u32));
+        ctx.emit(I::LocalSet(vals));
+        for (part, chunk) in exps.chunks(PER_PART).enumerate() {
+            emit_values(ctx, vals, &chunk.iter().collect::<Vec<_>>())?;
+            let at = first + part * PER_PART;
+            emit_count_loop(ctx, chunk.len(), |ctx, k| {
+                ctx.emit(I::LocalGet(k));
+                ctx.emit(I::I32Const(at as i32));
+                ctx.emit(I::I32Add);
+                ctx.emit(I::LocalGet(vals));
+                ctx.emit(I::LocalGet(k));
+                ctx.emit(Op::PtrIndex(8));
+                ctx.emit(I::F64Load(mem_arg(0, 3)));
+                ctx.emit(I::LocalGet(lsd));
+                ctx.emit(I::LocalGet(1));
+                ctx.emit(I::LocalGet(lsd));
+                ctx.emit(Op::PtrLoad(c_offset!(LINEAR_SYSTEM_DATA, setBElement) as u32));
+                const PARAMS: &[VTy] = &[VTy::I32, VTy::F64, VTy::Ptr, VTy::Ptr];
+                ctx.emit(Op::CCallPtr(Arc::new(CFn::runtime("setBElement", PARAMS, None))));
+            });
         }
         Ok(())
     })
+}
+
+/// Call `parts(data, threadData, linearSystemData)` in order, until one raises.
+pub(crate) fn emit_ls_parts(ctx: &mut FnCtx, parts: &[String]) {
+    use we::Instruction as I;
+    for part in parts {
+        for p in 0..3 {
+            ctx.emit(I::LocalGet(p));
+        }
+        ctx.emit(Op::CCall(Arc::new(CFn {
+            name: part.clone().into(),
+            params: (&[VTy::Ptr; 3][..]).into(),
+            result: None,
+            agg: None,
+        })));
+        emit_error_check(ctx);
+    }
 }
 
 /// `body` before C's `_return:`, where the arrays that it made are released.

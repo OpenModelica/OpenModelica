@@ -132,9 +132,14 @@ pub struct RtData {
     /// `prof_dump`), past [`Extra`], sized for the model's function and block clocks.
     pub prof_off: u32,
     regions: Vec<Region>,
-    /// `[start, end)` of the real-variable region and its native base -- checked
-    /// before the region table, as almost every access lands here.
-    reals: (u32, u32, *mut u8),
+    /// Per 4-byte slot of the flat address space: which run of `plain` serves it.
+    /// The runs are the regions and the gaps between them, so a span whose first
+    /// and last slot name the same run lies in one backing.
+    slots: Vec<u16>,
+    /// Per run: the host address of flat address 0 for a `Direct` region or a gap
+    /// of `owned`, 0 for a backing that converts.
+    plain: Vec<usize>,
+    map: Option<openmodelica_sim_meta::driver::DirectMap>,
 }
 
 // The runtime is single-threaded; the pointers are the run's own C structures.
@@ -208,7 +213,35 @@ fn clock_io(
     Ok(())
 }
 
+/// `memcpy` without the call for the widths of a scalar.
+#[inline(always)]
+unsafe fn move_bytes(src: *const u8, dst: *mut u8, len: usize) {
+    unsafe {
+        match len {
+            8 => dst.cast::<u64>().write_unaligned(src.cast::<u64>().read_unaligned()),
+            4 => dst.cast::<u32>().write_unaligned(src.cast::<u32>().read_unaligned()),
+            _ => core::ptr::copy_nonoverlapping(src, dst, len),
+        }
+    }
+}
+
 impl RtData {
+    /// The host bytes behind `[addr, addr + len)` when one plain backing holds
+    /// them all.
+    #[inline(always)]
+    fn plain_ptr(&self, addr: u32, len: usize) -> Option<*mut u8> {
+        let first = (addr / 4) as usize;
+        let last = (addr as usize + len.max(1) - 1) / 4;
+        let k = *self.slots.get(first)?;
+        if *self.slots.get(last)? != k {
+            return None;
+        }
+        match self.plain[k as usize] {
+            0 => None,
+            base => Some(base.wrapping_add(addr as usize) as *mut u8),
+        }
+    }
+
     /// The region `addr` falls in and its offset within it; `None` means the
     /// address belongs to the driver's own buffer.
     #[inline]
@@ -232,10 +265,10 @@ impl RtData {
     /// The native bytes behind `[addr, addr + len)` when they are stored as the
     /// layout has them, in one piece.
     fn span(&mut self, addr: u32, len: usize) -> Option<*mut u8> {
-        let end = addr as usize + len;
-        if addr >= self.reals.0 && end <= self.reals.1 as usize {
-            return Some(unsafe { self.reals.2.add((addr - self.reals.0) as usize) });
+        if let Some(p) = self.plain_ptr(addr, len) {
+            return Some(p);
         }
+        let end = addr as usize + len;
         match self.find(addr) {
             None => self.owned.get_mut(addr as usize..end).map(|s| s.as_mut_ptr()),
             Some((r, off)) => match r.backing {
@@ -257,20 +290,31 @@ impl RtData {
         self.write(to, &buf)
     }
 
+    /// The slot tables, for the driver to reach plain memory without a call.
+    pub fn direct_map(&self) -> Option<&openmodelica_sim_meta::driver::DirectMap> {
+        self.map.as_ref()
+    }
+
+    /// The host address of `[addr, addr + len)` when one plain backing holds it.
+    #[inline(always)]
+    pub fn host_ptr(&self, addr: u32, len: usize) -> Option<*mut u8> {
+        self.plain_ptr(addr, len)
+    }
+
     /// Read `buf.len()` bytes at flat address `addr`, converting on the way where
     /// the backing's width differs from the layout's.
-    #[inline]
+    #[inline(always)]
     pub fn read(&self, addr: u32, buf: &mut [u8]) -> Result<(), &'static str> {
-        if addr >= self.reals.0 && addr + buf.len() as u32 <= self.reals.1 {
-            unsafe {
-                core::ptr::copy_nonoverlapping(
-                    self.reals.2.add((addr - self.reals.0) as usize),
-                    buf.as_mut_ptr(),
-                    buf.len(),
-                )
-            };
+        if let Some(p) = self.plain_ptr(addr, buf.len()) {
+            unsafe { move_bytes(p, buf.as_mut_ptr(), buf.len()) };
             return Ok(());
         }
+        self.read_slow(addr, buf)
+    }
+
+    #[cold]
+    #[inline(never)]
+    fn read_slow(&self, addr: u32, buf: &mut [u8]) -> Result<(), &'static str> {
         let end = addr + buf.len() as u32;
         let cut = self.piece_end(addr, end);
         if cut < end {
@@ -331,18 +375,18 @@ impl RtData {
     }
 
     /// [`RtData::read`]'s counterpart.
-    #[inline]
+    #[inline(always)]
     pub fn write(&mut self, addr: u32, buf: &[u8]) -> Result<(), &'static str> {
-        if addr >= self.reals.0 && addr + buf.len() as u32 <= self.reals.1 {
-            unsafe {
-                core::ptr::copy_nonoverlapping(
-                    buf.as_ptr(),
-                    self.reals.2.add((addr - self.reals.0) as usize),
-                    buf.len(),
-                )
-            };
+        if let Some(p) = self.plain_ptr(addr, buf.len()) {
+            unsafe { move_bytes(buf.as_ptr(), p, buf.len()) };
             return Ok(());
         }
+        self.write_slow(addr, buf)
+    }
+
+    #[cold]
+    #[inline(never)]
+    fn write_slow(&mut self, addr: u32, buf: &[u8]) -> Result<(), &'static str> {
         let end = addr + buf.len() as u32;
         let cut = self.piece_end(addr, end);
         if cut < end {
@@ -1017,7 +1061,9 @@ pub fn build_rt(data: *mut DATA, thread_data: *mut threadData_t) -> RtData {
         owned: vec![0u8; (prof_off + prof_clocks(md) * 40) as usize],
         prof_off,
         regions: Vec::new(),
-        reals: (0, 0, core::ptr::null_mut()),
+        slots: Vec::new(),
+        plain: Vec::new(),
+        map: None,
     };
     build_regions(&mut rt);
     rt
@@ -1385,8 +1431,56 @@ pub fn build_regions(rt: &mut RtData) {
     }
 
     regions.sort_by_key(|r| r.start);
-    rt.reals = (REAL_OFF, REAL_OFF + n_real * 8, sd0.realVars as *mut u8);
     rt.regions = regions;
+    index_slots(rt);
+}
+
+/// [`RtData::slots`] and [`RtData::plain`] for the current regions. Left empty,
+/// which sends every access the long way, if a region is not slot-aligned or the
+/// runs do not fit a `u16`.
+fn index_slots(rt: &mut RtData) {
+    rt.slots.clear();
+    rt.plain.clear();
+    rt.map = None;
+    let n = rt.owned.len() / 4;
+    let owned = rt.owned.as_mut_ptr() as usize;
+    let mut slots = vec![0u16; n];
+    let mut plain: Vec<usize> = Vec::new();
+    let mut at = 0usize;
+    for r in &rt.regions {
+        let (s, e) = (r.start as usize / 4, r.end as usize / 4);
+        if r.start % 4 != 0 || r.end % 4 != 0 || s < at {
+            return;
+        }
+        // Past the buffer: the slots stop before it.
+        if e > n {
+            slots.truncate(s);
+            break;
+        }
+        if s > at {
+            slots[at..s].fill(plain.len() as u16);
+            plain.push(owned);
+        }
+        slots[s..e].fill(plain.len() as u16);
+        plain.push(match r.backing {
+            Backing::Direct(base) => (base as usize).wrapping_sub(r.start as usize),
+            _ => 0,
+        });
+        at = e;
+    }
+    if at < slots.len() {
+        slots[at..].fill(plain.len() as u16);
+        plain.push(owned);
+    }
+    if plain.len() <= u16::MAX as usize && !slots.is_empty() {
+        rt.slots = slots;
+        rt.plain = plain;
+        rt.map = Some(openmodelica_sim_meta::driver::DirectMap {
+            slots: rt.slots.as_ptr(),
+            n_slots: rt.slots.len(),
+            plain: rt.plain.as_ptr(),
+        });
+    }
 }
 
 /// `allocateArrayIndexMaps` + `computeVarIndices` + the reverse maps.

@@ -27,10 +27,10 @@ impl SizeParams {
         Ok(s)
     }
 
-    pub(crate) fn quiet(vars: &SimCodeVar::SimVars) -> Result<SizeParams> {
-        let mut s = SizeParams::new(vars)?;
-        s.quiet = true;
-        Ok(s)
+    /// The same, recording no error for a size it cannot resolve.
+    pub(crate) fn quiet(mut self) -> Self {
+        self.quiet = true;
+        self
     }
 
     /// The values of [`SizeParams::params`] from their start values.
@@ -40,10 +40,6 @@ impl SizeParams {
             values.push(p.start.eval(&values));
         }
         values
-    }
-
-    pub(crate) fn index_of(&self, key: &str) -> Option<u32> {
-        self.by_key.get(key).copied()
     }
 
     fn param(&mut self, key: &str) -> Result<Sz> {
@@ -287,76 +283,4 @@ pub(crate) fn resizable_counts(
         n_attr_log: l(c.n_attr_log),
         n_removed_init: l(c.n_removed_init),
     }
-}
-
-/// A count the codegen cannot know: large enough that a loop or allocation
-/// sized by it fails loudly.
-pub(crate) const UNKNOWN_COUNT: u32 = 0x4000_0000;
-
-/// The layout the codegen addresses through: offsets tagged where they depend on
-/// a size ([`crate::CodegenWasmJitFunctions::sizes::sim_offset`]), counts that do
-/// set to [`UNKNOWN_COUNT`].
-pub(crate) fn tagged_layout(l: &openmodelica_sim_meta::Layout<Sz>) -> Result<SimLayout> {
-    use crate::CodegenWasmJitFunctions::sizes::sim_offset;
-    l.try_map(
-        |v| Ok(v.as_const().map_or(UNKNOWN_COUNT, |c| c as u32).into()),
-        sim_offset,
-    )
-}
-
-/// The layout the meta records (`sizes::meta_off`).
-pub(crate) fn meta_layout(l: &SimLayout) -> Result<openmodelica_sim_meta::Layout> {
-    use crate::CodegenWasmJitFunctions::sizes::meta_off;
-    l.try_map(
-        |v| u32::try_from(*v).map_err(|_| "CodegenWasmJit: layout count out of range"),
-        |v| meta_off(*v),
-    )
-}
-
-/// Where the reals sit in the real region: the `n_fixed` constant-size ones of the
-/// states, derivatives and algebraics (`all_reals` order), each list followed by
-/// its runtime-sized arrays, as `build_var_map` lays them out.
-pub(crate) struct RealPositions {
-    n_fixed: [usize; 3],
-    n_states: Sz,
-    /// Each runtime-sized real array and the index of its first element.
-    pub(crate) dyn_reals: Vec<(DynVar, Sz)>,
-}
-
-impl RealPositions {
-    pub(crate) fn new(n_fixed: [usize; 3], d: &DynVars) -> RealPositions {
-        let n_states = Sz::lit(n_fixed[0] as i64) + total(&d.states);
-        let mut dyn_reals = Vec::new();
-        let mut idx = Sz::lit(0);
-        for (n, dyns) in n_fixed.iter().zip([d.states.clone(), d.ders.clone(), d.real_algs()]) {
-            idx = idx + Sz::lit(*n as i64);
-            for dv in dyns {
-                let len = dv.len();
-                dyn_reals.push((dv, idx.clone()));
-                idx = idx + len;
-            }
-        }
-        RealPositions {
-            n_fixed,
-            n_states,
-            dyn_reals,
-        }
-    }
-
-    /// The index of the `i`-th constant-size real (`all_reals` order).
-    pub(crate) fn fixed(&self, i: usize) -> Sz {
-        let [s, d, _] = self.n_fixed;
-        if i < s {
-            Sz::lit(i as i64)
-        } else if i < s + d {
-            self.n_states.clone() + Sz::lit((i - s) as i64)
-        } else {
-            self.n_states.clone() * 2 + Sz::lit((i - s - d) as i64)
-        }
-    }
-}
-
-/// `SimData` offset of real-region-parallel slot `idx` of the region at `base`.
-pub(crate) fn at_real(base: &Sz, idx: &Sz) -> Result<SimOff> {
-    crate::CodegenWasmJitFunctions::sizes::sim_offset(&(base.clone() + idx.clone() * 8))
 }

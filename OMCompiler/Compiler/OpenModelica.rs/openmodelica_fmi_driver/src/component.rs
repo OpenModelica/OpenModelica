@@ -7,10 +7,6 @@
 //! [`cs::simulate`](crate::cs::simulate) drive it exactly as they drive a native
 //! FMU.
 //!
-//! The world bound here is OpenModelica's `me_cs` one, which also carries the
-//! model's own simulation runtime (`om:sim/simulation`) — so one artifact, one
-//! compilation, three ways to run it.
-//!
 //! A `.cwasm` is tied to the exact wasmtime version *and* [`engine`]
 //! configuration that produced it; the exporter uses this same configuration.
 
@@ -27,7 +23,7 @@ mod bindings {
     //! The WIT is shared with the wasm-side adapter rather than copied.
     wasmtime::component::bindgen!({
         path: "../openmodelica_fmi3_wasm/wit",
-        world: "model-exchange-and-co-simulation-fmu",
+        world: "om-fmu-host",
     });
 }
 
@@ -72,7 +68,7 @@ fn unwrap<T>(call: &'static str, r: std::result::Result<T, WitStatus>) -> Result
 // ── Host state ──────────────────────────────────────────────────────────────
 
 /// What the component's imports are served from: the log callback and WASI (the
-/// FMU's stdout, and the preopen a file-reading `external "C"` needs).
+/// FMU's stdout, and the preopen of its resources).
 pub struct Host {
     /// What the FMU logged since the master last drained it.
     log: Vec<(Status, String, String)>,
@@ -94,17 +90,6 @@ impl wasmtime_wasi::WasiView for Host {
             table: &mut self.table,
         }
     }
-}
-
-impl bindings::fmi::fmi3::types::Host for Host {}
-
-impl bindings::fmi::fmi3::callbacks::Host for Host {
-    fn log_message(&mut self, _instance_name: String, s: WitStatus, category: String, message: String) {
-        self.log.push((status(s), category, message));
-    }
-    fn clock_update(&mut self) {}
-    fn lock_preemption(&mut self) {}
-    fn unlock_preemption(&mut self) {}
 }
 
 impl bindings::om::ext::native::Host for Host {
@@ -129,17 +114,18 @@ impl bindings::om::ext::native::Host for Host {
                 W::Handle(h) => V::Handle(h),
             })
             .collect();
-        Ok(natives
+        natives
             .call(index, &args)?
             .into_iter()
             .map(|v| match v {
-                V::Int(i) => W::Int(i),
-                V::Real(r) => W::Real(r),
-                V::Str(s) => W::Str(s),
-                V::Bytes(b) => W::Bytes(b),
-                V::Handle(h) => W::Handle(h),
+                V::Int(i) => Ok(W::Int(i)),
+                V::Real(r) => Ok(W::Real(r)),
+                V::Str(s) => Ok(W::Str(s)),
+                V::Bytes(b) => Ok(W::Bytes(b)),
+                V::Handle(h) => Ok(W::Handle(h)),
+                V::Addr(_) => Err("om:ext: a native result cannot be an address".to_string()),
             })
-            .collect())
+            .collect()
     }
 }
 
@@ -159,21 +145,32 @@ fn open_natives(resources: Option<&Path>) -> std::result::Result<openmodelica_ex
     openmodelica_ext_native::Natives::open(&table, &binaries)
 }
 
-impl bindings::fmi::fmi3::intermediate_update_callbacks::Host for Host {
-    /// The master handles events between communication points instead, so it
-    /// never asks the FMU to return early from inside a step.
-    fn intermediate_update(&mut self, _t: f64, _set: bool, _get: bool, _finished: bool, _early: bool) -> (bool, f64) {
-        (false, 0.0)
+impl bindings::fmi::fmi3::types::Host for Host {}
+
+impl bindings::fmi::fmi3::callbacks::Host for Host {
+    fn log_message(&mut self, _instance_name: String, s: WitStatus, category: String, message: String) {
+        self.log.push((status(s), category, message));
     }
+    fn clock_update(&mut self) {}
+    fn lock_preemption(&mut self) {}
+    fn unlock_preemption(&mut self) {}
 }
 
 // ── The component ───────────────────────────────────────────────────────────
+
+static SINGLE_THREADED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+/// Set from `-n`: one processor compiles a component on one thread.
+pub fn set_single_threaded(on: bool) {
+    SINGLE_THREADED.store(on, std::sync::atomic::Ordering::Relaxed);
+}
 
 /// The engine every artifact is compiled and run with. A `.cwasm` records the
 /// configuration and is refused by an engine configured differently, so the
 /// exporter (`CodegenWasmJit::native_fmu::precompile`) uses these same settings.
 pub fn engine() -> Result<Engine> {
     let mut cfg = Config::new();
+    cfg.parallel_compilation(!SINGLE_THREADED.load(std::sync::atomic::Ordering::Relaxed));
     cfg.wasm_component_model(true);
     // A model with external "C" carries the `model_error` tag its call sites catch.
     cfg.wasm_exceptions(true);
@@ -293,29 +290,26 @@ impl WasmArtifact {
     fn linker(&self) -> Result<Linker<Host>> {
         let mut linker: Linker<Host> = Linker::new(&self.engine);
         wasmtime_wasi::p2::add_to_linker_sync(&mut linker).map_err(|e| trap("linking WASI", e))?;
-        bindings::ModelExchangeAndCoSimulationFmu::add_to_linker::<Host, wasmtime::component::HasSelf<Host>>(
-            &mut linker,
-            |s| s,
-        )
-        .map_err(|e| trap("linking the FMI callbacks", e))?;
+        bindings::OmFmuHost::add_to_linker::<Host, wasmtime::component::HasSelf<Host>>(&mut linker, |s| s)
+            .map_err(|e| trap("linking the FMI callbacks", e))?;
         Ok(linker)
     }
 
-    fn instantiate(&self) -> Result<(Store<Host>, bindings::ModelExchangeAndCoSimulationFmu)> {
+    fn instantiate(&self) -> Result<(Store<Host>, bindings::OmFmuHost)> {
         let linker = self.linker()?;
         let mut store = self.store()?;
-        let world = bindings::ModelExchangeAndCoSimulationFmu::instantiate(&mut store, &self.component, &linker)
+        let world = bindings::OmFmuHost::instantiate(&mut store, &self.component, &linker)
             .map_err(|e| trap("instantiating the artifact", e))?;
         Ok((store, world))
     }
 
-    pub fn model_exchange(&self, name: &str, logging_on: bool) -> Result<WasmInstance> {
+    pub fn model_exchange(&self, name: &str, token: &str, logging_on: bool) -> Result<WasmInstance> {
         let (mut store, world) = self.instantiate()?;
         let res = self.resource_path();
         let handle = world
             .fmi_fmi3_model_exchange()
             .model_exchange_instance()
-            .call_instantiate_model_exchange(&mut store, name, "", &res, false, logging_on)
+            .call_instantiate_model_exchange(&mut store, name, token, &res, false, logging_on)
             .map_err(|e| trap("fmi3InstantiateModelExchange", e))?
             .ok_or_else(|| Error::Instantiate {
                 call: "fmi3InstantiateModelExchange",
@@ -331,7 +325,7 @@ impl WasmArtifact {
 
     /// Instantiate the Co-Simulation interface. `event_mode` lets the FMU stop at
     /// its own events and hand them to the master, with early return.
-    pub fn co_simulation(&self, name: &str, logging_on: bool, event_mode: bool) -> Result<WasmInstance> {
+    pub fn co_simulation(&self, name: &str, token: &str, logging_on: bool, event_mode: bool) -> Result<WasmInstance> {
         let (mut store, world) = self.instantiate()?;
         let res = self.resource_path();
         let handle = world
@@ -340,7 +334,7 @@ impl WasmArtifact {
             .call_instantiate_co_simulation(
                 &mut store,
                 name,
-                "",
+                token,
                 &res,
                 false,
                 logging_on,
@@ -361,36 +355,6 @@ impl WasmArtifact {
         })
     }
 
-    /// Run the model's own simulation runtime inside the artifact (`om:sim/run`).
-    /// `args` are the runtime flags a simulation executable would be given.
-    pub fn run_simulation(&self, args: &[String]) -> std::result::Result<SimRun, SimFailed> {
-        let (mut store, world) = self.instantiate().map_err(|error| SimFailed {
-            error,
-            log: Vec::new(),
-            output: String::new(),
-        })?;
-        let run = world
-            .om_sim_simulation()
-            .call_run(&mut store, args)
-            .map_err(|e| trap("om:sim/simulation.run", e))
-            .and_then(|r| r.map_err(Error::Simulation));
-        let log = std::mem::take(&mut store.data_mut().log);
-        let output = stdout_of(&store);
-        match run {
-            Ok(out) => Ok(SimRun {
-                file: out.file,
-                linear_file: out.linear_file,
-                prof_files: out.prof_files,
-                prof_html: out.prof_html,
-                rows: out.rows,
-                solver: out.solver,
-                log,
-                output,
-            }),
-            Err(error) => Err(SimFailed { error, log, output }),
-        }
-    }
-
     /// What `fmi3Instantiate*` is told its resources are. The component's own
     /// root, since the preopen above is what it reaches them through.
     fn resource_path(&self) -> String {
@@ -400,31 +364,6 @@ impl WasmArtifact {
             String::new()
         }
     }
-}
-
-/// What the artifact's own simulation runtime produced.
-pub struct SimRun {
-    /// The result file's bytes, empty when the run was asked to emit none.
-    pub file: Vec<u8>,
-    /// `-l`'s linearized model: its file name and content.
-    pub linear_file: Option<(String, String)>,
-    /// `+profiling`'s report files, each as a name and its content.
-    pub prof_files: Vec<(String, Vec<u8>)>,
-    /// The report asked for gnuplot + xsltproc (`+profiling=...+html`).
-    pub prof_html: bool,
-    pub rows: u32,
-    /// The integration method the run actually used.
-    pub solver: String,
-    pub log: Vec<(Status, String, String)>,
-    /// What the run printed: the `-lv` streams and the model's own `print`.
-    pub output: String,
-}
-
-/// A failed run, with its output.
-pub struct SimFailed {
-    pub error: Error,
-    pub log: Vec<(Status, String, String)>,
-    pub output: String,
 }
 
 fn stdout_of(store: &Store<Host>) -> String {
@@ -439,7 +378,7 @@ enum Kind {
 /// One instantiated FMI interface of an artifact.
 pub struct WasmInstance {
     store: Store<Host>,
-    world: bindings::ModelExchangeAndCoSimulationFmu,
+    world: bindings::OmFmuHost,
     handle: ResourceAny,
     kind: Kind,
 }

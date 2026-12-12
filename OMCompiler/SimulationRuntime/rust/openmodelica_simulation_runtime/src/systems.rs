@@ -782,7 +782,7 @@ fn log_matrix(stream: omclog::Stream, name: &str, a: &[f64], n: usize) {
 
 /// `[i] name = x[i]` for each iteration variable, at `%.<prec>g`.
 fn log_vars(data: *mut DATA, ls: &LINEAR_SYSTEM_DATA, x: *const f64, prec: i32) {
-    let vars = crate::info_json::equation_vars(data, ls.equationIndex as u32);
+    let vars = crate::equation_info::equation_vars(data, ls.equationIndex as u32);
     for i in 0..ls.size.max(0) as usize {
         let name = vars.get(i).map_or("", String::as_str);
         omclog::info!(
@@ -806,7 +806,7 @@ fn log_solution(data: *mut DATA, ls: &LINEAR_SYSTEM_DATA, residual_norm: Option<
         ),
         None => omclog::info(omclog::LS_V, true, "Solution x:"),
     }
-    let num_var = crate::info_json::equation_vars(data, ls.equationIndex as u32).len();
+    let num_var = crate::equation_info::equation_vars(data, ls.equationIndex as u32).len();
     omclog::info!(omclog::LS_V, false, "System {} numVars {num_var}.", ls.equationIndex);
     log_vars(data, ls, x, prec);
     omclog::close(omclog::LS_V);

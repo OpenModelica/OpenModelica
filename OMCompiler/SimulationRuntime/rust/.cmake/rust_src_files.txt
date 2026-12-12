@@ -114,6 +114,7 @@ openmodelica_sim_meta/src/lapack_dyn.rs
 openmodelica_sim_meta/src/lib.rs
 openmodelica_sim_meta/src/linearize.rs
 openmodelica_sim_meta/src/optimization/eval.rs
+openmodelica_sim_meta/src/optimization/host.rs
 openmodelica_sim_meta/src/optimization/ipopt.rs
 openmodelica_sim_meta/src/optimization/ipopt_out.rs
 openmodelica_sim_meta/src/optimization/mod.rs
@@ -138,12 +139,14 @@ openmodelica_simulation_runtime/src/engine.rs
 openmodelica_simulation_runtime/src/fmi.rs
 openmodelica_simulation_runtime/src/fmi2_capi.rs
 openmodelica_simulation_runtime/src/fmi3_capi.rs
+openmodelica_simulation_runtime/src/fmi3_wit.rs
 openmodelica_simulation_runtime/src/fmi_host.rs
 openmodelica_simulation_runtime/src/fmi_native.rs
 openmodelica_simulation_runtime/src/fmi_vrs.rs
 openmodelica_simulation_runtime/src/help.rs
+openmodelica_simulation_runtime/src/host_libm.c
 openmodelica_simulation_runtime/src/iif.rs
-openmodelica_simulation_runtime/src/info_json.rs
+openmodelica_simulation_runtime/src/equation_info.rs
 openmodelica_simulation_runtime/src/init_bin.rs
 openmodelica_simulation_runtime/src/lib.rs
 openmodelica_simulation_runtime/src/linearize.rs

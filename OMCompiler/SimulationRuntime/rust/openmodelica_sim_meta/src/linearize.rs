@@ -68,8 +68,7 @@ fn ode_residual(
     // A wasm model's slots are its variables, so the write above is the whole
     // assignment; C copies `simulationInfo->inputVars` across with these two.
     e.call1_if_present("functionInputVars", sim_data)?;
-    e.call1("functionODE", sim_data)?;
-    e.call1("functionAlgebraics", sim_data)?;
+    e.call_continuous(sim_data)?;
     e.call1_if_present("functionOutputVars", sim_data)?;
     for (i, slot) in dx.iter_mut().enumerate() {
         *slot = read_f64(e, sim_data + layout.real_off + (layout.n_states + i as u32) * 8)?;

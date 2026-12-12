@@ -12,6 +12,9 @@ openmodelica_sim_meta.workspace = true
 metamodelica.workspace = true
 # The engine + model modules (sim_driver, sim_runtime, wasi_shim, model).
 openmodelica_util.workspace = true
+openmodelica_lapack.workspace = true
+# The browser's `omc_libm`, which a native run can ask for too.
+libm = "0.2"
 openmodelica_error.workspace = true
 openmodelica_wasi.workspace = true
 # The PIC wasi-libc a model's own external "C" library is loaded on top of.
@@ -27,10 +30,6 @@ default = ["jit"]
 jit = ["dep:wasmtime", "dep:daskr"]
 # Select wasmer instead of wasmtime (native benchmarking; mandatory on wasm32).
 engine-wasmer = ["jit", "dep:wasmer"]
-# Build the native interactive runtime with the in-wasm driver + solver (instead
-# of the lean host-delegating default), so OMC_WASM_INWASM_DRIVER=1 can run the
-# in-wasm session driver natively for benchmarking. Read by build.rs only.
-inwasm_driver = []
 
 # wasmtime is native-only; the wasm target uses wasmer-js.
 [target.'cfg(not(target_arch = "wasm32"))'.dependencies]

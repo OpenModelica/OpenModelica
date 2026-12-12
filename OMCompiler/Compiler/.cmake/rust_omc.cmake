@@ -221,7 +221,7 @@ option(RUST_OMC_SCRIPTING_API
   "Compile the OMEdit C-ABI (scripting_api) into the cdylib even when the GUI clients are not built in this configuration."
   ${OM_ENABLE_GUI_CLIENTS})
 
-# Prebuilt-cdylib hand-off (mirrors RUST_OMC_WASM_RUNTIME below): point a GUI-only
+# Prebuilt-cdylib hand-off: point a GUI-only
 # build at an already-built libOpenModelicaCompiler.so + the generated Qt API
 # sources from an earlier stage, so configuring with the GUI clients ON does NOT
 # run cargo or the codegen at all (Compiler/CMakeLists.txt takes the prebuilt
@@ -327,14 +327,14 @@ include(${CMAKE_CURRENT_SOURCE_DIR}/.cmake/rt_ldflags_generated_code.cmake)
 # RUST_OMC_WASM_ARTIFACTS_OUT set and stashes that directory, and every later
 # stage points RUST_OMC_PREBUILT_WASM_DIR at it and builds no wasm at all --
 # which is what lets the Windows and macOS cross builds run without one.
-# Trusted, not checked, like RUST_OMC_WASM_RUNTIME. The layout is:
+# Trusted, not checked. The layout is:
 #
 #   <dir>/wasi-pic-sysroot/    the PIC wasi-libc sysroot omc's own side modules
 #                              are built against
 #   <dir>/sundials-wasm/       SUNDIALS/KLU/Lis/PRIMME archives+headers
 #   <dir>/wasi_snapshot_preview1.reactor.wasm
 #   <dir>/blobs/               every wasm blob the cargo build scripts produce,
-#                              the wasm-jit runtime.wasm among them
+#                              the wasm-jit runtime module among them
 # ---------------------------------------------------------------------------
 set(RUST_OMC_PREBUILT_WASM_DIR "" CACHE PATH
     "Directory of prebuilt wasm artifacts to use instead of building them (empty = build them).")
@@ -905,7 +905,7 @@ if(RUST_OMC_FMU_NATIVE_TARGETS)
   list(APPEND CARGO_ENV "OMC_FMU_NATIVE_TARGETS=${RUST_OMC_FMU_NATIVE_TARGETS}")
 endif()
 # Loaders from a previous build, reused instead of cross-built again; whatever is
-# missing is still built. Same hand-off as RUST_OMC_WASM_RUNTIME.
+# missing is still built.
 set(RUST_OMC_FMU_LOADERS "" CACHE PATH
     "Directory of prebuilt FMU loader libraries to reuse (empty = build them).")
 if(RUST_OMC_FMU_LOADERS)
@@ -1110,23 +1110,6 @@ add_test(NAME rust_cargo_test
           --workspace --exclude openmodelica
   WORKING_DIRECTORY ${RUST_OMC_DIR})
 
-# ---------------------------------------------------------------------------
-# wasm-jit runtime artifact (CI hand-off). The wasm-jit simCodeTarget embeds a
-# precompiled linear-memory runtime (the openmodelica_codegen_wasm_jit_runtime
-# crate, a standalone wasm32 cdylib) into the compiler via include_bytes!.
-# Normally that crate's build.rs builds it on demand during *any* omc build
-# (native or wasm); it never runs the wasm-opt binary on it.
-#
-# Two knobs let a multi-stage CI build it once, optimise it, and reuse it:
-#   * rust_wasm_runtime (target): build the runtime crate for wasm32 and, if
-#     binaryen is present, `wasm-opt -Oz` it, writing RUST_OMC_WASM_RUNTIME_OUT.
-#     Stage 1 (a normal native Rust build) runs this and archives the output.
-#   * RUST_OMC_WASM_RUNTIME (cache path): a prebuilt runtime.wasm to embed
-#     instead of rebuilding. Stage 2 (the web build) sets it to stage 1's
-#     artifact; it is forwarded as OMC_WASM_RUNTIME to the cargo build, which the
-#     build.rs honours (skipping the rebuild). Empty = build it normally.
-# ---------------------------------------------------------------------------
-
 # Independent of RUST_OMC_WASM_OPT (which only gates omc.wasm -Oz): an -O0 OMEdit
 # link does not run in the browser, so keep it ON even for PR builds.
 option(OMEDIT_WASM_OPTIMIZE "Optimize OMEdit-qt.wasm at link (-O0 does not run in-browser; OFF only for dev)" ON)
@@ -1140,33 +1123,6 @@ if(RUST_OMC_WEB_QT_STANDALONE)
 else()
   set(_qt_web_all ALL)
 endif()
-set(RUST_OMC_WASM_RUNTIME "" CACHE FILEPATH
-    "Prebuilt wasm-jit runtime.wasm to embed (empty = build it). In CI stage 2, point at the rust_wasm_runtime artifact from stage 1.")
-set(RUST_OMC_WASM_RUNTIME_OUT ${RUST_OMC_TARGET_DIR}/runtime.wasm CACHE PATH
-    "Output path of the rust_wasm_runtime target (the built + wasm-opt'd wasm-jit runtime).")
-
-set(_wasm_jit_runtime_dir ${RUST_OMC_DIR}/openmodelica_codegen_wasm_jit_runtime)
-set(_wasm_jit_runtime_target_dir ${RUST_OMC_TARGET_DIR}/wasm-jit-runtime)
-set(_wasm_jit_runtime_wasm
-    ${_wasm_jit_runtime_target_dir}/wasm32-unknown-unknown/release/openmodelica_codegen_wasm_jit_runtime.wasm)
-if(WASM_OPT_EXECUTABLE)
-  set(_wasm_jit_runtime_opt COMMAND ${WASM_OPT_EXECUTABLE} -Oz ${WASM_OPT_FEATURES}
-      ${RUST_OMC_WASM_RUNTIME_OUT} -o ${RUST_OMC_WASM_RUNTIME_OUT})
-else()
-  set(_wasm_jit_runtime_opt "")
-endif()
-# Standalone [workspace] crate, so build it directly (no codegen dependency); its
-# own target-dir keeps it from contending with the main build's lock.
-add_custom_target(rust_wasm_runtime
-  WORKING_DIRECTORY ${_wasm_jit_runtime_dir}
-  ${OMC_JOB_SERVER_AWARE}
-  COMMAND ${CARGO_ENV} ${CARGO_EXECUTABLE} build --release
-          --target wasm32-unknown-unknown --target-dir ${_wasm_jit_runtime_target_dir}
-  COMMAND ${CMAKE_COMMAND} -E copy ${_wasm_jit_runtime_wasm} ${RUST_OMC_WASM_RUNTIME_OUT}
-  ${_wasm_jit_runtime_opt}
-  COMMENT "Rust: building + optimising the wasm-jit runtime -> ${RUST_OMC_WASM_RUNTIME_OUT}"
-  VERBATIM)
-add_dependencies(rust_wasm_runtime rust_src_sync)
 
 # ---------------------------------------------------------------------------
 # Autoconf.mo is a generated compiler source (configure_file from
@@ -1397,12 +1353,10 @@ function(omc_rust_setup_codegen)
   if(RUST_OMC_WASM_ARTIFACTS_OUT)
     set(_wasm_out ${RUST_OMC_WASM_ARTIFACTS_OUT})
     set(_wasm_collect
-        # The wasm-opt'd runtime over the unoptimised one the build script wrote.
         COMMAND ${CMAKE_COMMAND} -E make_directory ${_wasm_out}/blobs
-        COMMAND ${CMAKE_COMMAND} -E copy ${RUST_OMC_WASM_RUNTIME_OUT} ${_wasm_out}/blobs/runtime.wasm
         COMMAND ${CMAKE_COMMAND} -E copy ${_wasi_p1_adapter} ${_wasm_out}/wasi_snapshot_preview1.reactor.wasm
         COMMAND ${CMAKE_COMMAND} -E copy_directory ${RUST_WASI_PIC_SYSROOT} ${_wasm_out}/wasi-pic-sysroot)
-    set(_wasm_collect_deps rust_codegen rust_wasm_runtime rust_wasi_pic_sysroot)
+    set(_wasm_collect_deps rust_codegen rust_wasi_pic_sysroot)
     # openmodelica_wasm_jit is a host build: its solver crates link these.
     foreach(_native_collect rust_sundials_native_collect rust_ipopt_native_collect)
       if(TARGET ${_native_collect})
@@ -1462,12 +1416,6 @@ function(omc_rust_setup_codegen)
   option(RUST_OMC_ENGINE_WASMER "Build the native omc with the wasmer wasm-jit host (the web target's) instead of wasmtime." OFF)
   if(RUST_OMC_ENGINE_WASMER)
     list(APPEND _rust_omc_features engine-wasmer)
-  endif()
-  # Link the web's in-wasm driver and solvers into the native runtime as well, so
-  # OMC_WASM_INWASM_DRIVER=1 and OMC_WASM_HOST_LIN_SOLVE=0 can run the web's path.
-  option(RUST_OMC_WASM_INWASM_DRIVER "Build the native wasm-jit runtime with the web's in-wasm driver and solvers." OFF)
-  if(RUST_OMC_WASM_INWASM_DRIVER)
-    list(APPEND _rust_omc_features openmodelica_wasm_jit/inwasm_driver)
   endif()
   # --no-default-features makes sundials off by default; enable it only when
   # the wasm cross-compile is enabled.
@@ -1646,10 +1594,9 @@ function(omc_rust_setup_codegen)
           DESTINATION lib COMPONENT omc
           PATTERN "index.json" EXCLUDE)
 
-  # The wasm-jit runtime, the FMI adapter and the external "C" side libraries,
-  # compiled here rather than by whoever runs omc first: the per-user cache is
-  # filled lazily, so parallel omc processes each compile them before any writes
-  # one. `aot_module` reads this directory before `$HOME/.openmodelica/cache`.
+  # The wasm-jit runtime and the external "C" side libraries, compiled here
+  # rather than by whoever runs omc first: the per-user cache is filled lazily.
+  # `aot_module` reads this directory before `$HOME/.openmodelica/cache`.
   # No OUTPUT to go stale on: the artifacts are keyed by a hash of the blobs, so
   # one left behind by an earlier omc is never looked up again and the run it was
   # meant to spare compiles instead. omc skips a blob whose artifact is current,
@@ -2632,13 +2579,8 @@ function(omc_rust_setup_wasm)
         --symbolmap=${_wasm_pkgdir}/${_wasm_name}_bg.symbols)
   endif()
 
-  # Cargo invocation. If a prebuilt runtime.wasm was supplied (CI stage 2),
-  # forward it as OMC_WASM_RUNTIME so the wasm-jit build.rs embeds it instead of
-  # rebuilding it. Built from CARGO_ENV (incremental setting) like CARGO_BUILD.
+  # Cargo invocation, built from CARGO_ENV (incremental setting) like CARGO_BUILD.
   set(_wasm_cargo ${CARGO_ENV})
-  if(RUST_OMC_WASM_RUNTIME)
-    list(APPEND _wasm_cargo OMC_WASM_RUNTIME=${RUST_OMC_WASM_RUNTIME})
-  endif()
   list(APPEND _wasm_cargo ${CARGO_EXECUTABLE} build --target-dir ${RUST_TARGET_DIR})
 
   # Always run cargo (incremental, so a no-op when nothing changed) to pick up
@@ -2674,7 +2616,9 @@ function(omc_rust_setup_wasm)
     COMMAND ${CMAKE_COMMAND} -E copy ${RUST_OMC_WASM_BLOB_DIR}/liblapack.wasm
             ${RUST_OMC_WASM_BLOB_DIR}/libc_pic.wasm
             ${RUST_OMC_WASM_BLOB_DIR}/ModelicaUtilities.wasm
-            ${RUST_OMC_WASM_BLOB_DIR}/OpenModelicaDataTypes.wasm
+            ${RUST_OMC_WASM_BLOB_DIR}/ModelicaExternalC.wasm
+            ${RUST_OMC_WASM_BLOB_DIR}/c_runtime_wasip1.wasm
+            ${RUST_OMC_WASM_BLOB_DIR}/fmu_runtime_wasip1.wasm
             ${RUST_OMC_WASM_BLOB_DIR}/index.json
             ${_web_dir}/wasm-blobs/
     ${_web_launcher_extra}
@@ -2697,8 +2641,9 @@ function(omc_rust_setup_wasm)
     file(GLOB _emsdk_node_bins "$ENV{EMSDK}/node/*/bin")
     find_program(NODE_EXECUTABLE node PATHS ${_emsdk_node_bins})
     if(NODE_EXECUTABLE)
+      # The runtime module's setjmp needs exnref, which Node 22 has behind a flag.
       add_test(NAME omcWeb-simulate
-               COMMAND ${NODE_EXECUTABLE} --max-old-space-size=8192
+               COMMAND ${NODE_EXECUTABLE} --max-old-space-size=8192 --experimental-wasm-exnref
                        ${RUST_OMC_DIR}/wasm/web-simulate-test.mjs ${_web_dir})
       set_tests_properties(omcWeb-simulate PROPERTIES LABELS omcWeb TIMEOUT 900)
     endif()

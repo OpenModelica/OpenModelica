@@ -339,13 +339,32 @@ impl Mat4Stream {
         if n == 0 {
             return;
         }
+        let width = self.precision.size();
         self.buf.clear();
-        self.buf.reserve(n * (1 + self.varying.len()) * self.precision.size());
-        for row in rows.chunks_exact(n_reals) {
-            push_real(&mut self.buf, row[0], self.precision); // time
-            for &(c, neg) in &self.varying {
-                let v = row[c];
-                push_real(&mut self.buf, if neg == Neg::Not { 1.0 - v } else { v }, self.precision);
+        self.buf.resize(n * (1 + self.varying.len()) * width, 0);
+        let buf = &mut self.buf[..];
+        let mut at = 0;
+        let value = |row: &[f64], c: usize, neg: Neg| if neg == Neg::Not { 1.0 - row[c] } else { row[c] };
+        match self.precision {
+            Precision::Double => {
+                for row in rows.chunks_exact(n_reals) {
+                    buf[at..at + 8].copy_from_slice(&row[0].to_le_bytes());
+                    at += 8;
+                    for &(c, neg) in &self.varying {
+                        buf[at..at + 8].copy_from_slice(&value(row, c, neg).to_le_bytes());
+                        at += 8;
+                    }
+                }
+            }
+            Precision::Single => {
+                for row in rows.chunks_exact(n_reals) {
+                    buf[at..at + 4].copy_from_slice(&(row[0] as f32).to_le_bytes());
+                    at += 4;
+                    for &(c, neg) in &self.varying {
+                        buf[at..at + 4].copy_from_slice(&(value(row, c, neg) as f32).to_le_bytes());
+                        at += 4;
+                    }
+                }
             }
         }
         out.write(&self.buf);
@@ -572,11 +591,10 @@ fn write_char_matrix_cols(out: &mut Vec<u8>, name: &str, cols: &[&str]) {
     let mrows = cols.iter().map(|s| s.len()).max().unwrap_or(0) + 1;
     let ncols = cols.len();
     write_mat_header(out, name, mat_type(5, true), mrows, ncols);
+    out.reserve(mrows * ncols);
     for c in cols {
-        let bytes = c.as_bytes();
-        for r in 0..mrows {
-            out.push(if r < bytes.len() { bytes[r] } else { 0 });
-        }
+        out.extend_from_slice(c.as_bytes());
+        out.resize(out.len() + mrows - c.len(), 0);
     }
 }
 

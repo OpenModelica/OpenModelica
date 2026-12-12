@@ -4,19 +4,76 @@
 
 use super::*;
 use crate::CodegenWasmJitFunctions::c_data::{
-    Absent, CContext, CData, CRegion, LAMBDA_OFF, SAMPLES_OFF, SKIP_START_OFF, TERMINAL_OFF, abi, error_state,
+    CContext, CData, CRegion, LAMBDA_OFF, SAMPLES_OFF, SKIP_START_OFF, TERMINAL_OFF, abi, error_state,
 };
 use crate::CodegenWasmJitFunctions::c_layout::c_offset;
 use crate::CodegenWasmJitFunctions::{CAggSig, CFn, Op, VTy, mem_arg};
 
+/// A field of `Work::Struct`.
+pub(crate) enum Field {
+    /// The address of a C function.
+    Function(std::sync::Arc<CFn>),
+    /// The address of the data of a symbol.
+    Symbol(String),
+    /// The address of constant bytes with this alignment.
+    Bytes(Vec<u8>, u64),
+    I32(i32),
+}
+
+/// A function `result name(params)` with its other locals and its body.
+pub(crate) struct Def<'a> {
+    pub(crate) name: &'a str,
+    pub(crate) params: &'a [VTy],
+    pub(crate) result: Option<VTy>,
+    pub(crate) locals: &'a [VTy],
+    pub(crate) ops: &'a [Op],
+    pub(crate) agg: Option<&'a CAggSig>,
+}
+
 thread_local! {
     /// With one thread, the work of each object file, compiled by [`compile_deferred`].
     static DEFERRED: std::cell::RefCell<Vec<(String, String, Vec<Work>)>> = const { std::cell::RefCell::new(Vec::new()) };
+    /// The module of a model compiled for wasm-jit.
+    static WASM: std::cell::RefCell<Option<super::wasm_obj::WasmModule>> = const { std::cell::RefCell::new(None) };
+}
+
+/// What the code is compiled to.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(super) enum Target {
+    /// Object files for `--simCodeTarget=cranelift`.
+    #[cfg(all(feature = "native", not(target_arch = "wasm32")))]
+    Native,
+    /// One wasm module for wasm-jit.
+    Wasm,
 }
 
 /// The equations compiled, and the object files `<fileNamePrefix>_native<k>.o`
 /// that hold them.
 pub(super) fn compile(
+    sim_code: &metamodelica::Ref<SimCode::SimCode>,
+    prefix: &str,
+    guid: &str,
+    linearization: &str,
+    target: Target,
+) -> Result<Native> {
+    use crate::CodegenWasmJitFunctions::c_layout;
+    match target {
+        #[cfg(all(feature = "native", not(target_arch = "wasm32")))]
+        Target::Native => compile_for(sim_code, prefix, guid, linearization),
+        Target::Wasm => {
+            WASM.set(Some(super::wasm_obj::WasmModule::new()));
+            let made = c_layout::with_target(&c_layout::WASM32_LAYOUTS, || {
+                compile_for(sim_code, prefix, guid, linearization)
+            });
+            let module = WASM.take();
+            let mut native = made?;
+            native.wasm = Some(module.ok_or("CodegenWasmJit: no module (internal error)")?.finish()?);
+            Ok(native)
+        }
+    }
+}
+
+fn compile_for(
     sim_code: &metamodelica::Ref<SimCode::SimCode>,
     prefix: &str,
     guid: &str,
@@ -31,6 +88,8 @@ pub(super) fn compile(
         return Err("CodegenNative: resizable arrays are not lowered with scalarization");
     }
     let sizes = resizable.then(crate::CodegenWasmJitFunctions::sizes::SizeScope::begin);
+    let fixed = (!resizable).then(|| SizeParams::new(&mi.vars)).transpose()?;
+    super::sparsity::set_param_sizes(fixed.map(SizeParams::quiet));
     let mut size_params = resizable.then(|| SizeParams::new(&mi.vars)).transpose()?;
     let (vars, array_runs, dyn_vars) = scalarize_sim_vars(&mi.vars, size_params.as_mut())?;
     let array_dims = ArrayDimsScope::new(&array_runs);
@@ -82,7 +141,7 @@ pub(super) fn compile(
         true => HashMap::default(),
     };
 
-    let n_samples = collect_samples(&sim_code.timeEvents)?.len() as u32;
+    let n_samples = count_samples(&sim_code.timeEvents)?;
     let mut c_data = CData::new(&l32, &counts, n_samples);
     c_data.entries = entries;
     // Made before the locations of the size parameters: it can add some.
@@ -124,32 +183,14 @@ pub(super) fn compile(
             .collect(),
     );
     let sim = SimCtx {
-        c_data: Some(Arc::new(c_data)),
-        terminate_off: Absent::Terminate.off(),
         terminal_off: TERMINAL_OFF.into(),
-        term_info_off: Absent::TerminateInfo.off(),
-        nls_fail_off: Absent::NlsFail.off(),
         n_samples,
         sample_active_off: SAMPLES_OFF.into(),
-        relations_off: Absent::Relations.off(),
-        rel_fresh_off: Absent::Relations.off(),
-        stored_rel_off: Absent::Relations.off(),
-        relations_pre_off: Absent::Relations.off(),
-        rel_settled_off: Absent::Relations.off(),
-        rel_outside_off: Absent::Relations.off(),
-        mark_rel_outside_off: Absent::Relations.off(),
         n_relations: mi.varInfo.numRelations.max(0) as u32,
-        mathevents_off: Absent::MathEvents.off(),
-        n_mathevents: 0,
         lambda_off: LAMBDA_OFF.into(),
         skip_start_off: SKIP_START_OFF.into(),
-        old_real: None,
-        zctol_off: Absent::ZcTolerance.off(),
-        zc_pre_off: Absent::ZeroCrossingsPre.off(),
-        clock_fire_off: Absent::ClockFire.off(),
-        prof: None,
         checked_divisors: checked_divisors(sim_code)?,
-        ..sim_ctx(&var_map)
+        ..sim_ctx(&var_map, Arc::new(c_data))
     };
     let sim = match &sim_code.daeModeData {
         Some(dae) => SimCtx {
@@ -170,6 +211,7 @@ pub(super) fn compile(
         sym_patterns,
         jac_dyn,
         jac_tmp,
+        fuse: true,
     };
     // The lists the C templates emit with `contextSimulationDiscrete`. The start
     // value equations are `contextOther`, which has other relations and divisions.
@@ -178,12 +220,15 @@ pub(super) fn compile(
         &sim_code.initialEquations,
         &sim_code.initialEquations_lambda0,
         &sim_code.removedInitialEquations,
-        &sim_code.parameterEquations,
         &sim_code.removedEquations,
         &sim_code.algorithmAndEquationAsserts,
+        &sim_code.localKnownVars,
     ];
     let mut nested = Vec::new();
     for eq in lists.into_iter().flat_map(lst) {
+        with_nested(eq, &mut nested);
+    }
+    for eq in lst(&sim_code.parameterEquations).filter(|eq| !super::native_glue::literal_binding(eq)) {
         with_nested(eq, &mut nested);
     }
     // `functionEquationsSynchronous` emits the equations of the clocked
@@ -206,12 +251,11 @@ pub(super) fn compile(
         .map(|eq| (eq, CContext::Simulation, None))
         .chain(lst(&sim_code.startValueEquations).map(|eq| (eq, CContext::Other, None)))
         .chain(clocked);
-    let by_name: HashMap<String, FnInfo> = HashMap::default();
-    let mut literals = Literals::default();
     let mut seen: HashSet<i32> = HashSet::default();
     let mut declined: Declined = Default::default();
+    let mut eq_missing = Vec::new();
     let mut lowered: HashMap<i32, metamodelica::Ref<SimCode::SimEqSystem>> = HashMap::default();
-    let start = std::time::Instant::now();
+    let start = openmodelica_wasi::Instant::now();
     let mut lowering = std::time::Duration::ZERO;
     // The lowering reads compiler state that belongs to this thread; only the
     // translation to machine code runs on the workers.
@@ -220,8 +264,8 @@ pub(super) fn compile(
             use SimCode::SimEqSystem as E;
             let index = match &**eq {
                 // In another context only the assignments are lowered, in a
-                // clocked partition also algorithms, array calls, when-equations
-                // and systems.
+                // clocked partition also algorithms, array calls, loops,
+                // when-equations and systems.
                 other
                     if context != CContext::Simulation
                         && !matches!(other, E::SES_SIMPLE_ASSIGN { .. })
@@ -231,15 +275,17 @@ pub(super) fn compile(
                                 other,
                                 E::SES_ALGORITHM { .. }
                                     | E::SES_ARRAY_CALL_ASSIGN { .. }
+                                    | E::SES_RESIZABLE_ASSIGN { .. }
+                                    | E::SES_GENERIC_ASSIGN { .. }
                                     | E::SES_IFEQUATION { .. }
                                     | E::SES_WHEN { .. }
                                     | E::SES_NONLINEAR { .. }
                                     | E::SES_LINEAR { .. }
                             )) =>
                 {
-                    *declined
-                        .entry(format!("kind {} outside the simulation context", eq_kind_name(other)))
-                        .or_default() += 1;
+                    let why = format!("kind {} outside the simulation context", eq_kind_name(other));
+                    eq_missing.push(Missing::equation(eq, &why));
+                    *declined.entry(why).or_default() += 1;
                     return None;
                 }
                 E::SES_SIMPLE_ASSIGN { index, .. }
@@ -257,32 +303,63 @@ pub(super) fn compile(
                     alternativeTearing: None,
                     ..
                 } => nlSystem.index,
+                // `equationIndexGeneral`: the casual set, which calls the strict one.
+                E::SES_NONLINEAR {
+                    alternativeTearing: Some(at),
+                    ..
+                } => at.index,
+                E::SES_SIMPLE_ASSIGN_CONSTRAINTS { index, .. } => *index,
                 E::SES_LINEAR {
                     lSystem,
                     alternativeTearing: None,
                     ..
                 } => lSystem.index,
+                E::SES_LINEAR {
+                    alternativeTearing: Some(at),
+                    ..
+                } => at.index,
                 other if system_part(other) => return None,
                 other => {
-                    *declined.entry(format!("kind {}", eq_kind_name(other))).or_default() += 1;
+                    let why = format!("kind {}", eq_kind_name(other));
+                    eq_missing.push(Missing::equation(eq, &why));
+                    *declined.entry(why).or_default() += 1;
                     return None;
                 }
             };
             if !seen.insert(index) {
                 return None;
             }
-            let t = std::time::Instant::now();
+            let t = openmodelica_wasi::Instant::now();
             // The equations of a system in a clocked partition have its clock.
             let system_sim = || SimCtx {
                 c_clock: clock,
                 ..state.sim.clone()
             };
             let made = match &**eq {
-                E::SES_NONLINEAR { nlSystem, .. } => {
-                    lower_nonlinear(&system_sim(), &by_name, &mut literals, prefix, nlSystem)
-                        .map(|jobs| Work::Group(index, with_closures(jobs)))
-                }
-                E::SES_LINEAR { lSystem, .. } => lower_linear(&system_sim(), &by_name, &mut literals, prefix, lSystem)
+                E::SES_NONLINEAR {
+                    nlSystem,
+                    alternativeTearing: Some(at),
+                    ..
+                } => lower_nonlinear(&system_sim(), prefix, nlSystem, Torn::Strict)
+                    .and_then(|mut jobs| {
+                        let casual = Torn::Casual(nlSystem.index);
+                        jobs.extend(lower_nonlinear(&system_sim(), prefix, at, casual)?);
+                        Ok(jobs)
+                    })
+                    .map(|jobs| Work::Group(index, with_closures(jobs))),
+                E::SES_NONLINEAR { nlSystem, .. } => lower_nonlinear(&system_sim(), prefix, nlSystem, Torn::No)
+                    .map(|jobs| Work::Group(index, with_closures(jobs))),
+                E::SES_LINEAR {
+                    lSystem,
+                    alternativeTearing: Some(at),
+                    ..
+                } => lower_linear(&system_sim(), prefix, lSystem, Torn::Strict)
+                    .and_then(|mut jobs| {
+                        jobs.extend(lower_linear(&system_sim(), prefix, at, Torn::Casual(lSystem.index))?);
+                        Ok(jobs)
+                    })
+                    .map(|jobs| Work::Group(index, with_closures(jobs))),
+                E::SES_LINEAR { lSystem, .. } => lower_linear(&system_sim(), prefix, lSystem, Torn::No)
                     .map(|jobs| Work::Group(index, with_closures(jobs))),
                 _ => {
                     let sim = SimCtx {
@@ -290,7 +367,7 @@ pub(super) fn compile(
                         c_clock: clock,
                         ..state.sim.clone()
                     };
-                    let mut ctx = FnCtx::new_native(sim, &by_name, &mut literals);
+                    let mut ctx = FnCtx::new_native(sim);
                     let lowered = match &**eq {
                         E::SES_IFEQUATION { .. } => lower_if_equation(&mut ctx, prefix, eq, index),
                         _ => lower_one(&mut ctx, eq, index),
@@ -314,7 +391,9 @@ pub(super) fn compile(
                     Some(work)
                 }
                 Err(why) => {
-                    *declined.entry(decline_key(why)).or_default() += 1;
+                    let why = decline_key(why);
+                    eq_missing.push(Missing::equation(eq, &why));
+                    *declined.entry(why).or_default() += 1;
                     None
                 }
             }
@@ -322,6 +401,7 @@ pub(super) fn compile(
     let jobs = candidates.filter_map(|(eq, context, clock)| lower(eq, context, clock));
     let made = run_workers(prefix, &format!("{}_native", state.file_prefix), state.threads, jobs)?;
     for (why, n) in made.declined {
+        eq_missing.push(Missing::part(&why));
         *declined.entry(why).or_default() += n;
     }
     if std::env::var_os("OMC_NATIVE_STATS").is_some() {
@@ -341,36 +421,34 @@ pub(super) fn compile(
     let done: HashSet<i32> = made.done.iter().copied().collect();
     lowered.retain(|index, _| done.contains(index));
     state.eqs = lowered;
+    state.fuse = done.len() <= FUSE_MAX_EQUATIONS;
     let mut native = Native {
         objects: made.objects,
         files: Vec::new(),
         missing: Vec::new(),
+        wasm: None,
+        include_unit: None,
     };
     let (unit_text, unit) = include_unit(sim_code)?;
-    if let Some(text) = unit_text {
-        let file = format!("{}_includes.c", state.file_prefix);
-        std::fs::write(&file, text).map_err(|_| "CodegenNative: cannot write the unit of the Include code")?;
-        native.objects.push(format!("{}_includes.o", state.file_prefix));
+    match unit_text {
+        Some(text) if WASM.with_borrow(Option::is_some) => native.include_unit = Some(text),
+        Some(text) => {
+            let file = format!("{}_includes.c", state.file_prefix);
+            std::fs::write(&file, text).map_err(|_| "CodegenNative: cannot write the unit of the Include code")?;
+            native.objects.push(format!("{}_includes.o", state.file_prefix));
+        }
+        None => {}
     }
-    let (objects, fn_declined) = native_functions(sim_code, &state, &by_name, &mut literals, &unit)?;
+    let (objects, fn_missing) = native_functions(sim_code, &state, &unit)?;
     native.objects.extend(objects);
-    if fn_declined.is_empty() {
+    if fn_missing.is_empty() {
         native.files.push("_functions.c");
     }
-    if let Some(objects) = native_records(sim_code, &state, &by_name, &mut literals)? {
+    if let Some(objects) = native_records(sim_code, &state)? {
         native.objects.extend(objects);
         native.files.push("_records.c");
     }
-    let (mut work, files) = super::native_glue::glue(
-        sim_code,
-        prefix,
-        guid,
-        linearization,
-        &state,
-        &done,
-        &by_name,
-        &mut literals,
-    );
+    let (mut work, files) = super::native_glue::glue(sim_code, prefix, guid, linearization, &state, &done);
     work.extend(with_closures(Vec::new()).into_iter().map(Work::Function));
     if !work.is_empty() {
         let glue = run_workers(
@@ -390,7 +468,7 @@ pub(super) fn compile(
         native.objects.extend(glue.objects);
         native.files.extend(files);
     }
-    native.missing = missing_parts(prefix, &native.files, &declined, &fn_declined);
+    native.missing = missing_parts(prefix, &native.files, eq_missing, fn_missing);
     Ok(native)
 }
 
@@ -418,27 +496,111 @@ const C_FILES: [&str; 20] = [
     "_18spd.c",
 ];
 
-/// What keeps a C file of the model, one line each; empty when the model is
-/// all native code.
-fn missing_parts(prefix: &str, files: &[&'static str], equations: &Declined, functions: &Declined) -> Vec<String> {
+/// What the model cannot be compiled without; empty when it is all native
+/// code. The equations and functions that are not lowered, else the parts of
+/// the model that are not.
+fn missing_parts(
+    prefix: &str,
+    files: &[&'static str],
+    equations: Vec<Missing>,
+    functions: Vec<Missing>,
+) -> Vec<Missing> {
     let declined = super::native_glue::take_declined_files();
-    let mut missing = Vec::new();
-    for file in C_FILES.into_iter().filter(|f| !files.contains(f)) {
-        let why = declined
-            .iter()
-            .find(|(f, _)| f == file)
-            .map_or("not lowered", |(_, why)| why.as_str());
-        missing.push(format!("{prefix}{file}: {why}"));
+    let parts: Vec<Missing> = C_FILES
+        .into_iter()
+        .filter(|f| !files.contains(f))
+        .map(|file| match declined.iter().find(|(f, _)| f == file) {
+            Some((_, why)) => Missing::part(why),
+            None => Missing::part(&format!("{prefix}{file} is not lowered")),
+        })
+        .collect();
+    if parts.is_empty() || equations.len() + functions.len() == 0 {
+        return parts;
     }
-    if !missing.is_empty() {
-        for (why, n) in equations {
-            missing.push(format!("{n} equations: {why}"));
-        }
-        for (why, n) in functions {
-            missing.push(format!("{n} functions: {why}"));
+    equations.into_iter().chain(functions).collect()
+}
+
+/// An equation, function or other part of the model that is not lowered.
+pub(super) struct Missing {
+    /// Where it is in the Modelica source.
+    info: Option<metamodelica::SourceInfo>,
+    /// Which equation or function, empty for the model itself.
+    what: String,
+    why: String,
+}
+
+impl Missing {
+    fn equation(eq: &metamodelica::Ref<SimCode::SimEqSystem>, why: &str) -> Missing {
+        let mut nested = Vec::new();
+        with_nested(eq, &mut nested);
+        Missing {
+            info: nested.iter().find_map(|e| eq_info(e)).cloned(),
+            what: format!("equation {} ({})", eq_index_of(eq), eq_kind_name(eq)),
+            why: why.to_string(),
         }
     }
-    missing
+
+    fn function(f: &SimCodeFunction::Function::Function, why: &str) -> Missing {
+        use SimCodeFunction::Function::Function as F;
+        let (F::FUNCTION { info, .. }
+        | F::PARALLEL_FUNCTION { info, .. }
+        | F::KERNEL_FUNCTION { info, .. }
+        | F::EXTERNAL_FUNCTION { info, .. }
+        | F::RECORD_CONSTRUCTOR { info, .. }) = f;
+        Missing {
+            info: Some(info.clone()),
+            what: format!("function {}", crate::CodegenWasmJitFunctions::function_path(f)),
+            why: why.to_string(),
+        }
+    }
+
+    pub(super) fn part(why: &str) -> Missing {
+        Missing {
+            info: None,
+            what: String::new(),
+            why: why.to_string(),
+        }
+    }
+}
+
+/// The name of the model of `sim_code`.
+pub(super) fn model_name(sim_code: &SimCode::SimCode) -> String {
+    openmodelica_frontend_dump::AbsynUtil::pathString(
+        sim_code.modelInfo.name.clone(),
+        arcstr::literal!("."),
+        true,
+        false,
+    )
+    .map_or_else(|_| sim_code.fileNamePrefix.to_string(), |s| s.to_string())
+}
+
+/// One error for each of the first `missing` of `model`, at its place in the
+/// Modelica source.
+pub(super) fn report_missing(target: &str, model: &str, missing: &[Missing]) {
+    use openmodelica_util::Error;
+    const SHOWN: usize = 20;
+    for m in missing.iter().take(SHOWN) {
+        let why = m
+            .why
+            .trim_start_matches("CodegenNative: ")
+            .trim_start_matches("CodegenWasmJit: ");
+        let text = match m.what.as_str() {
+            "" => format!("--simCodeTarget={target} cannot compile {model}: {why}"),
+            what => format!("--simCodeTarget={target} cannot compile {what} of {model}: {why}"),
+        };
+        let _ = match &m.info {
+            Some(info) if !info.fileName.is_empty() => {
+                Error::addSourceMessage(&Error::COMPILER_ERROR, metamodelica::list![ArcStr::from(text)], info)
+            }
+            _ => Error::addCompilerError(ArcStr::from(text)),
+        };
+    }
+    if missing.len() > SHOWN {
+        let _ = Error::addCompilerError(ArcStr::from(format!(
+            "--simCodeTarget={target} cannot compile {} more equations or functions of {model}",
+            missing.len() - SHOWN
+        )));
+    }
 }
 
 /// The unit that compiles the code of the `Include` annotations, as wasm-jit
@@ -507,21 +669,11 @@ fn include_unit(
 
 /// The functions and descriptions of `_records.c` as native code, all or
 /// none: the objects, or `None` to keep the C file.
-fn native_records(
-    sim_code: &SimCode::SimCode,
-    state: &State,
-    by_name: &HashMap<String, FnInfo>,
-    literals: &mut Literals,
-) -> Result<Option<Vec<String>>> {
+fn native_records(sim_code: &SimCode::SimCode, state: &State) -> Result<Option<Vec<String>>> {
     use crate::CodegenWasmJitFunctions::c_records;
     let stats = std::env::var_os("OMC_NATIVE_STATS").is_some();
-    let callable = state
-        .sim
-        .c_data
-        .as_ref()
-        .map(|c| c.functions.clone())
-        .ok_or("CodegenNative: no C data (internal error)")?;
-    let file = match c_records::record_file(&sim_code.recordDecls, &callable, by_name, literals) {
+    let callable = state.sim.c_data.functions.clone();
+    let file = match c_records::record_file(&sim_code.recordDecls, &callable) {
         Ok(file) => file,
         Err(why) => {
             let why = decline_key(why);
@@ -567,7 +719,7 @@ fn native_records(
         tables.push(word_table(name, names.into_iter().map(|s| Some(c_string(s))).collect()));
     }
     for (symbol, enc, orig, fields) in file.descs {
-        let entries = vec![c_string(enc), c_string(orig), clif::Field::Symbol(fields)];
+        let entries = vec![c_string(enc), c_string(orig), Field::Symbol(fields)];
         tables.push(word_table(symbol, entries.into_iter().map(Some).collect()));
     }
     if !tables.is_empty() {
@@ -593,8 +745,12 @@ fn native_records(
 pub(super) struct Native {
     pub(super) objects: Vec<String>,
     pub(super) files: Vec<&'static str>,
-    /// What keeps C code in the model, see [`missing_parts`].
-    pub(super) missing: Vec<String>,
+    /// What the model cannot be compiled without, see [`missing_parts`].
+    pub(super) missing: Vec<Missing>,
+    /// The module, for [`Target::Wasm`].
+    pub(super) wasm: Option<Vec<u8>>,
+    /// The C of the `Include` annotations and the wrappers over them.
+    pub(super) include_unit: Option<String>,
 }
 
 /// The Modelica functions of `_functions.c` as native code: the objects and
@@ -602,26 +758,20 @@ pub(super) struct Native {
 fn native_functions(
     sim_code: &SimCode::SimCode,
     state: &State,
-    by_name: &HashMap<String, FnInfo>,
-    literals: &mut Literals,
     unit: &crate::CodegenWasmJitFunctions::c_external::IncludeUnit,
-) -> Result<(Vec<String>, Declined)> {
+) -> Result<(Vec<String>, Vec<Missing>)> {
     use crate::CodegenWasmJitFunctions::{c_external, c_functions};
     let mi = &sim_code.modelInfo;
-    let callable = state
-        .sim
-        .c_data
-        .as_ref()
-        .map(|c| c.functions.clone())
-        .ok_or("CodegenNative: no C data (internal error)")?;
+    let callable = state.sim.c_data.functions.clone();
     let mut jobs = Vec::new();
     let mut declined: Declined = Default::default();
+    let mut missing = Vec::new();
     for f in lst(&mi.functions) {
         let made = match &**f {
             SimCodeFunction::Function::Function::EXTERNAL_FUNCTION { .. } => {
-                c_external::compile_native_external(f, &callable, by_name, literals, unit)
+                c_external::compile_native_external(f, &callable, unit)
             }
-            _ => c_functions::compile_native_function(f, &callable, by_name, literals).map(|nf| vec![nf]),
+            _ => c_functions::compile_native_function(f, &callable).map(|nf| vec![nf]),
         };
         let closures = crate::CodegenWasmJitFunctions::c_closures::take();
         let made = made.map(|mut nfs| {
@@ -630,6 +780,7 @@ fn native_functions(
         });
         match made {
             Ok(nfs) => {
+                nfs.iter().for_each(|nf| export(&nf.name));
                 let group = nfs
                     .into_iter()
                     .map(|nf| Job {
@@ -644,11 +795,9 @@ fn native_functions(
                 jobs.push(Work::Group(jobs.len() as i32, group));
             }
             Err(why) => {
-                let key = format!(
-                    "{}: {}",
-                    decline_key(why),
-                    crate::CodegenWasmJitFunctions::function_path(f)
-                );
+                let why = decline_key(why);
+                missing.push(Missing::function(f, &why));
+                let key = format!("{why}: {}", crate::CodegenWasmJitFunctions::function_path(f));
                 *declined.entry(key).or_default() += 1
             }
         }
@@ -660,6 +809,7 @@ fn native_functions(
         jobs.into_iter(),
     )?;
     for (why, n) in made.declined {
+        missing.push(Missing::part(&why));
         *declined.entry(why).or_default() += n;
     }
     if std::env::var_os("OMC_NATIVE_STATS").is_some() {
@@ -672,7 +822,7 @@ fn native_functions(
             eprintln!("CodegenNative:   {n} functions declined: {why}");
         }
     }
-    Ok((made.objects, declined))
+    Ok((made.objects, missing))
 }
 
 /// `jobs` and the `closure<N>_<f>` functions that their lowering made.
@@ -710,7 +860,15 @@ pub(super) struct State {
     pub(super) jac_dyn: HashMap<String, (Sz, Vec<Sz>)>,
     /// The number of column variables of these Jacobians, by matrix name.
     pub(super) jac_tmp: HashMap<String, Sz>,
+    /// Whether call sequences repeat the code of their equations rather than
+    /// call their functions; see [`FUSE_MAX_EQUATIONS`].
+    pub(super) fuse: bool,
 }
+
+/// Above this many native equations a call sequence calls the equation
+/// functions instead of repeating their code: the module is then about half
+/// the size, which is what its compile costs in memory and time.
+const FUSE_MAX_EQUATIONS: usize = 50_000;
 
 /// One equation in an equation function: its body, then C's
 /// `threadData->lastEquationSolved = index`.
@@ -846,8 +1004,8 @@ fn system_part(eq: &SimCode::SimEqSystem) -> bool {
 
 /// Equations in one function of a list whose code is fused, and calls in one
 /// function of a list that calls its equation functions.
-const FUSED_MAX: usize = 64;
-const CALLS_MAX: usize = 256;
+pub(super) const FUSED_MAX: usize = 64;
+pub(super) const CALLS_MAX: usize = 256;
 
 /// A function of a call sequence.
 pub(super) enum Spec {
@@ -855,13 +1013,11 @@ pub(super) enum Spec {
     Fused(String, Vec<i32>),
     /// Calls of these functions, one after the other.
     Calls(String, Vec<String>),
-    Table(String, Vec<String>),
 }
 
 /// The functions of the call sequence `name` of the equations `eqs`: their code
-/// when `fuse`, else calls of their functions; and `<name>_table`, the addresses
-/// of the equation functions, when `table`.
-pub(super) fn list_specs(prefix: &str, name: String, eqs: &[i32], fuse: bool, table: bool) -> Vec<Spec> {
+/// when `fuse`, else calls of their functions.
+pub(super) fn list_specs(prefix: &str, name: String, eqs: &[i32], fuse: bool) -> Vec<Spec> {
     let eq_fn = |index: &i32| format!("{prefix}_eqFunction_{index}");
     let mut specs = Vec::new();
     let pieces: Vec<&[i32]> = eqs.chunks(if fuse { FUSED_MAX } else { CALLS_MAX }).collect();
@@ -878,25 +1034,15 @@ pub(super) fn list_specs(prefix: &str, name: String, eqs: &[i32], fuse: bool, ta
     if pieces.len() != 1 {
         specs.push(Spec::Calls(name.clone(), (0..pieces.len()).map(piece_fn).collect()));
     }
-    if table {
-        specs.push(Spec::Table(format!("{name}_table"), eqs.iter().map(eq_fn).collect()));
-    }
     specs
 }
 
 /// The function or table of `spec`.
-pub(super) fn spec_work(
-    state: &State,
-    by_name: &HashMap<String, FnInfo>,
-    literals: &mut Literals,
-    prefix: &str,
-    spec: Spec,
-) -> Work {
+pub(super) fn spec_work(state: &State, prefix: &str, spec: Spec) -> Work {
     let eq_fn = |index: &i32| format!("{prefix}_eqFunction_{index}");
     let (name, body) = match spec {
-        Spec::Table(name, functions) => return function_table(name, functions, 2),
         Spec::Calls(name, callees) => {
-            let mut ctx = FnCtx::new_native(state.sim.clone(), by_name, literals);
+            let mut ctx = FnCtx::new_native(state.sim.clone());
             for callee in callees {
                 emit_call(&mut ctx, callee);
             }
@@ -904,7 +1050,7 @@ pub(super) fn spec_work(
         }
         Spec::Fused(name, eqs) => {
             let fused = (|| {
-                let mut ctx = FnCtx::new_native(state.sim.clone(), by_name, literals);
+                let mut ctx = FnCtx::new_native(state.sim.clone());
                 for index in &eqs {
                     let eq = state
                         .eqs
@@ -926,7 +1072,7 @@ pub(super) fn spec_work(
             })();
             // The caller exists already: so must the function.
             let body = fused.unwrap_or_else(|_| {
-                let mut ctx = FnCtx::new_native(state.sim.clone(), by_name, literals);
+                let mut ctx = FnCtx::new_native(state.sim.clone());
                 for index in &eqs {
                     emit_call(&mut ctx, eq_fn(index));
                 }
@@ -986,7 +1132,7 @@ fn with_nested<'a>(
 type Declined = std::collections::BTreeMap<String, usize>;
 
 /// `why`, with what the lowering noted about it.
-fn decline_key(why: &str) -> String {
+pub(super) fn decline_key(why: &str) -> String {
     match crate::CodegenWasmJitFunctions::take_decline_detail() {
         Some(detail) => format!("{why}: {detail}"),
         None => why.to_string(),
@@ -1061,18 +1207,17 @@ pub(super) fn system_parts(
                     }
                     // A range only known at runtime.
                     Err(why) => {
-                        let mut iters = lst(iterators);
-                        match (iters.next(), iters.next()) {
-                            (Some(it @ BackendDAE::SimIterator::SIM_ITERATOR_RANGE { .. }), None) => {
-                                residuals.push(Residual::Loop(at, it.clone(), exp.clone()))
-                            }
-                            _ => return Err(why),
+                        let iters: Vec<_> = lst(iterators).cloned().collect();
+                        if iters.is_empty() {
+                            return Err(why);
                         }
+                        residuals.push(Residual::Loop(at, iters, exp.clone()));
                     }
                 }
             }
             E::SES_ALGORITHM { statements, .. } if statements.is_empty() => {}
             E::SES_SIMPLE_ASSIGN { .. }
+            | E::SES_SIMPLE_ASSIGN_CONSTRAINTS { .. }
             | E::SES_ARRAY_CALL_ASSIGN { .. }
             | E::SES_RESIZABLE_ASSIGN { .. }
             | E::SES_GENERIC_ASSIGN { .. }
@@ -1118,16 +1263,11 @@ fn emit_system_equations(ctx: &mut FnCtx, prefix: &str, eqs: &[metamodelica::Ref
     Ok(())
 }
 
-/// The functions of a linear system without dynamic tearing: the equation
-/// function, and `residualFunc<index>` with its body or
-/// `setLinearMatrixA<index>` and `setLinearVectorb<index>`.
-fn lower_linear(
-    sim: &SimCtx,
-    by_name: &HashMap<String, FnInfo>,
-    literals: &mut Literals,
-    prefix: &str,
-    ls: &SimCode::LinearSystem,
-) -> Result<Vec<Job>> {
+/// The functions of a linear system, or of one set of a dynamically torn one:
+/// the equation function, and `residualFunc<index>` with its body or
+/// `setLinearMatrixA<index>` and `setLinearVectorb<index>`; of a casual set
+/// also `checkConstraints<index>`.
+fn lower_linear(sim: &SimCtx, prefix: &str, ls: &SimCode::LinearSystem, torn: Torn) -> Result<Vec<Job>> {
     use crate::CodegenWasmJitFunctions::c_systems;
     const NOT_LOWERED: &str = "CodegenNative: linear system of this form is not lowered";
     if ls.partOfJac {
@@ -1136,16 +1276,77 @@ fn lower_linear(
     let index = ls.index;
     let system = u32::try_from(ls.indexLinearSystem).map_err(|_| NOT_LOWERED)?;
     let vars: Vec<metamodelica::Ref<DAE::ComponentRef>> = lst(&ls.vars).map(|v| v.name.clone()).collect();
-    let mut ctx = FnCtx::new_native(sim.clone(), by_name, literals);
-    c_systems::emit_ls_equation(&mut ctx, index, system, &vars)?;
-    let (locals, ops) = ctx.finish_native();
-    let mut jobs = vec![Job::equation(format!("{prefix}_eqFunction_{index}"), locals, ops)];
+    let casual = matches!(torn, Torn::Casual(_));
+    // The casual set of the C templates has a residual function.
+    if casual && (ls.jacobianMatrix.is_none() || vars.len() > PER_PART) {
+        return Err(NOT_LOWERED);
+    }
+    let mut jobs = Vec::new();
+    let parts = match vars.len() > PER_PART {
+        false => None,
+        true => {
+            let mut parts = c_systems::LsParts {
+                start: Vec::new(),
+                solution: Vec::new(),
+            };
+            for (k, chunk) in vars.chunks(PER_PART).enumerate() {
+                let first = k * PER_PART;
+                for (kind, start) in [("start", true), ("solution", false)] {
+                    let mut ctx = FnCtx::new_native_params(sim.clone(), 3);
+                    match start {
+                        true => c_systems::emit_ls_start(&mut ctx, chunk, 2, first)?,
+                        false => c_systems::emit_ls_solution(&mut ctx, chunk, 2, first)?,
+                    }
+                    let (locals, ops) = ctx.finish_native();
+                    let name = format!("{prefix}_eqFunction_{index}_{kind}_{k}");
+                    jobs.push(Job {
+                        name: name.clone(),
+                        params: vec![VTy::Ptr; 3],
+                        result: None,
+                        locals,
+                        ops,
+                        agg: None,
+                    });
+                    match start {
+                        true => parts.start.push(name),
+                        false => parts.solution.push(name),
+                    }
+                }
+            }
+            Some(parts)
+        }
+    };
+    let mut ctx = FnCtx::new_native(sim.clone());
+    let name = format!("{prefix}_eqFunction_{index}");
+    match torn {
+        Torn::No => {
+            c_systems::emit_ls_equation(&mut ctx, index, system, &vars, parts.as_ref(), false)?;
+            let (locals, ops) = ctx.finish_native();
+            jobs.push(Job::equation(name, locals, ops));
+        }
+        Torn::Strict => {
+            jobs.push(strict_equation(ctx, name, |ctx| {
+                c_systems::emit_ls_equation(ctx, index, system, &vars, parts.as_ref(), true)
+            })?);
+        }
+        Torn::Casual(strict) => {
+            let checks = format!("checkConstraints{index}");
+            let strict_fn = format!("{prefix}_eqFunction_{strict}");
+            c_systems::emit_ls_casual_equation(&mut ctx, (index, system), (strict, &strict_fn), &checks, &vars)?;
+            let (locals, ops) = ctx.finish_native();
+            jobs.push(Job::equation(name, locals, ops));
+            jobs.push(check_constraints(sim, index, &ls.residual)?);
+        }
+    }
     if ls.jacobianMatrix.is_some() {
-        let (eqs, residuals) = system_parts(&ls.residual, sim.c_data.as_ref().is_some_and(|c| c.is_resizable()))?;
+        let (eqs, residuals) = system_parts(&ls.residual, sim.c_data.is_resizable())?;
         let body = format!("{prefix}_residualFunc{index}_body");
-        let mut ctx = FnCtx::new_native_params(sim.clone(), by_name, literals, 4);
-        let equations = |ctx: &mut FnCtx| emit_system_equations(ctx, prefix, &eqs);
-        c_systems::emit_residual(&mut ctx, index, false, &vars, equations, &residuals)?;
+        let mut ctx = FnCtx::new_native_params(sim.clone(), 4);
+        let equations = |ctx: &mut FnCtx| match casual {
+            true => emit_casual_equations(ctx, prefix, &eqs, None),
+            false => emit_system_equations(ctx, prefix, &eqs),
+        };
+        c_systems::emit_residual(&mut ctx, index, false, &vars, equations, &residuals, None)?;
         let (locals, ops) = ctx.finish_native();
         jobs.push(Job {
             name: body.clone(),
@@ -1174,71 +1375,243 @@ fn lower_linear(
     }
     let beqs: Vec<metamodelica::Ref<DAE::Exp>> = lst(&ls.beqs).cloned().collect();
     for (name, matrix) in [("setLinearMatrixA", true), ("setLinearVectorb", false)] {
-        let mut ctx = FnCtx::new_native_params(sim.clone(), by_name, literals, 3);
-        match matrix {
-            true => c_systems::emit_ls_matrix(&mut ctx, index, 2, &entries)?,
-            false => c_systems::emit_ls_vector(&mut ctx, index, 2, &beqs)?,
+        let n = if matrix { entries.len() } else { beqs.len() };
+        let whole = format!("{name}{index}");
+        let parts = n.div_ceil(PER_PART).max(1);
+        let mut names = Vec::new();
+        for k in 0..parts {
+            let range = k * PER_PART..((k + 1) * PER_PART).min(n);
+            let mut ctx = FnCtx::new_native_params(sim.clone(), 3);
+            match matrix {
+                true => c_systems::emit_ls_matrix(&mut ctx, index, 2, &entries[range.clone()], range.start)?,
+                false => c_systems::emit_ls_vector(&mut ctx, index, 2, &beqs[range.clone()], range.start)?,
+            }
+            let (locals, ops) = ctx.finish_native();
+            let part = if parts == 1 {
+                whole.clone()
+            } else {
+                format!("{whole}_{k}")
+            };
+            jobs.push(Job {
+                name: part.clone(),
+                params: vec![VTy::Ptr; 3],
+                result: None,
+                locals,
+                ops,
+                agg: None,
+            });
+            names.push(part);
         }
-        let (locals, ops) = ctx.finish_native();
-        jobs.push(Job {
-            name: format!("{name}{index}"),
-            params: vec![VTy::Ptr; 3],
-            result: None,
-            locals,
-            ops,
-            agg: None,
-        });
+        if parts > 1 {
+            let mut ctx = FnCtx::new_native_params(sim.clone(), 3);
+            c_systems::emit_ls_parts(&mut ctx, &names);
+            let (locals, ops) = ctx.finish_native();
+            jobs.push(Job {
+                name: whole,
+                params: vec![VTy::Ptr; 3],
+                result: None,
+                locals,
+                ops,
+                agg: None,
+            });
+        }
     }
     Ok(jobs)
 }
 
-/// The functions of a nonlinear system without dynamic tearing: the equation
-/// function, `residualFunc<index>` with its body, `getIterationVarsNLS<index>`.
-fn lower_nonlinear(
-    sim: &SimCtx,
-    by_name: &HashMap<String, FnInfo>,
-    literals: &mut Literals,
+/// The equation function of the strict set of a dynamically torn system,
+/// which `body` writes: it returns 1 after the solution, 0 after an error.
+fn strict_equation(mut ctx: FnCtx, name: String, body: impl FnOnce(&mut FnCtx) -> Result<()>) -> Result<Job> {
+    use we::Instruction as I;
+    let solved = ctx.alloc_temp(VTy::I32);
+    ctx.emit(I::Block(we::BlockType::Empty));
+    ctx.c_return = Some(ctx.ctrl_depth());
+    body(&mut ctx)?;
+    ctx.emit(I::I32Const(1));
+    ctx.emit(I::LocalSet(solved));
+    ctx.emit(I::End);
+    ctx.c_return = None;
+    ctx.emit(I::LocalGet(solved));
+    let (locals, ops) = ctx.finish_native();
+    Ok(Job {
+        result: Some(VTy::I32),
+        ..Job::equation(name, locals, ops)
+    })
+}
+
+/// `checkConstraints<index>` of a casual set with the equations `eqs`
+/// (`createGlobalConstraintsFunction`).
+fn check_constraints(sim: &SimCtx, index: i32, eqs: &List<metamodelica::Ref<SimCode::SimEqSystem>>) -> Result<Job> {
+    let cons: Vec<_> = lst(eqs)
+        .flat_map(|eq| match &**eq {
+            SimCode::SimEqSystem::SES_SIMPLE_ASSIGN_CONSTRAINTS { cons, .. } => super::lower_eq::dt_constraints(cons),
+            _ => Vec::new(),
+        })
+        .collect();
+    let mut ctx = FnCtx::new_native(sim.clone());
+    crate::CodegenWasmJitFunctions::c_systems::emit_check_constraints(&mut ctx, index, &cons)?;
+    let (locals, ops) = ctx.finish_native();
+    Ok(Job {
+        result: Some(VTy::I32),
+        ..Job::equation(format!("checkConstraints{index}"), locals, ops)
+    })
+}
+
+/// The equations of the residual of a casual set, each after its local
+/// constraints (`functionExtraResidualsPreBody`).
+fn emit_casual_equations(
+    ctx: &mut FnCtx,
     prefix: &str,
-    nls: &SimCode::NonlinearSystem,
-) -> Result<Vec<Job>> {
+    eqs: &[metamodelica::Ref<SimCode::SimEqSystem>],
+    failed: Option<u32>,
+) -> Result<()> {
     use crate::CodegenWasmJitFunctions::c_systems;
+    for eq in eqs {
+        if let SimCode::SimEqSystem::SES_SIMPLE_ASSIGN_CONSTRAINTS { cons, .. } = &**eq {
+            c_systems::emit_local_constraints(ctx, &super::lower_eq::dt_constraints(cons), failed)?;
+        }
+        emit_system_equations(ctx, prefix, std::slice::from_ref(eq))?;
+    }
+    Ok(())
+}
+
+/// Which set of a dynamically torn system a nonlinear system is.
+#[derive(Clone, Copy, PartialEq)]
+enum Torn {
+    No,
+    /// Its equation function returns an `int`, for `strictTearingFunctionCall`.
+    Strict,
+    /// The casual set of the strict set of this equation index.
+    Casual(i32),
+}
+
+/// The functions of a nonlinear system, or of one set of a dynamically torn
+/// one: the equation function, `residualFunc<index>` (of a casual set
+/// `residualFuncConstraints<index>`) with its body, `getIterationVarsNLS<index>`,
+/// and of a casual set `checkConstraints<index>`.
+fn lower_nonlinear(sim: &SimCtx, prefix: &str, nls: &SimCode::NonlinearSystem, torn: Torn) -> Result<Vec<Job>> {
+    use crate::CodegenWasmJitFunctions::c_systems;
+    use we::Instruction as I;
     const NOT_LOWERED: &str = "CodegenNative: nonlinear system of this form is not lowered";
     let index = nls.index;
     let system = u32::try_from(nls.indexNonLinearSystem).map_err(|_| NOT_LOWERED)?;
     let crefs: Vec<metamodelica::Ref<DAE::ComponentRef>> = lst(&nls.crefs).cloned().collect();
-    let (eqs, residuals) = system_parts(&nls.eqs, sim.c_data.as_ref().is_some_and(|c| c.is_resizable()))?;
-    let mut ctx = FnCtx::new_native(sim.clone(), by_name, literals);
-    c_systems::emit_nls_equation(&mut ctx, index, system, &crefs)?;
-    let (locals, ops) = ctx.finish_native();
-    let equation = Job::equation(format!("{prefix}_eqFunction_{index}"), locals, ops);
+    let (eqs, residuals) = system_parts(&nls.eqs, sim.c_data.is_resizable())?;
+    let mut ctx = FnCtx::new_native(sim.clone());
+    let mut jobs = Vec::new();
+    let checks = format!("checkConstraints{index}");
+    let equation = match torn {
+        Torn::No => {
+            c_systems::emit_nls_equation(&mut ctx, index, system, &crefs, false)?;
+            let (locals, ops) = ctx.finish_native();
+            Job::equation(format!("{prefix}_eqFunction_{index}"), locals, ops)
+        }
+        Torn::Strict => strict_equation(ctx, format!("{prefix}_eqFunction_{index}"), |ctx| {
+            c_systems::emit_nls_equation(ctx, index, system, &crefs, true)
+        })?,
+        Torn::Casual(strict) => {
+            let strict_fn = format!("{prefix}_eqFunction_{strict}");
+            c_systems::emit_nls_casual_equation(&mut ctx, (index, system), (strict, &strict_fn), &checks, &crefs)?;
+            let (locals, ops) = ctx.finish_native();
+            jobs.push(check_constraints(sim, index, &nls.eqs)?);
+            Job::equation(format!("{prefix}_eqFunction_{index}"), locals, ops)
+        }
+    };
 
     let body = format!("{prefix}_residualFunc{index}_body");
-    let mut ctx = FnCtx::new_native_params(sim.clone(), by_name, literals, 4);
-    let equations = |ctx: &mut FnCtx| emit_system_equations(ctx, prefix, &eqs);
-    c_systems::emit_residual(&mut ctx, index, true, &crefs, equations, &residuals)?;
+    let mut ctx = FnCtx::new_native_params(sim.clone(), 4);
+    let casual = matches!(torn, Torn::Casual(_));
+    // `return 1` of a local constraint of the casual set.
+    let failed = casual.then(|| ctx.alloc_temp(VTy::I32));
+    let large = !casual && (crefs.len() > PER_PART || residuals.len() > PER_PART);
+    let parts = match large
+        && !c_systems::has_dyn_iter(&ctx, &crefs)?
+        && !residuals.iter().any(|r| matches!(r, c_systems::Residual::Loop(..)))
+    {
+        true => {
+            let mut parts = c_systems::ResidualParts {
+                inputs: Vec::new(),
+                residuals: Vec::new(),
+            };
+            let inputs = crefs.chunks(PER_PART).enumerate().map(|(k, c)| {
+                let part = c_systems::ResidualPart::Inputs {
+                    crefs: c,
+                    first: k * PER_PART,
+                    total: crefs.len(),
+                };
+                (format!("{body}_x{k}"), part)
+            });
+            let outputs = residuals
+                .chunks(PER_PART)
+                .enumerate()
+                .map(|(k, c)| (format!("{body}_r{k}"), c_systems::ResidualPart::Residuals(c)));
+            for (name, part) in inputs.chain(outputs) {
+                match part {
+                    c_systems::ResidualPart::Inputs { .. } => parts.inputs.push(name.clone()),
+                    c_systems::ResidualPart::Residuals(_) => parts.residuals.push(name.clone()),
+                }
+                let mut part_ctx = FnCtx::new_native_params(sim.clone(), 4);
+                c_systems::emit_residual_part(&mut part_ctx, index, part)?;
+                let (locals, ops) = part_ctx.finish_native();
+                jobs.push(Job {
+                    name,
+                    params: vec![VTy::Ptr; 4],
+                    result: None,
+                    locals,
+                    ops,
+                    agg: None,
+                });
+            }
+            Some(parts)
+        }
+        false => None,
+    };
+    // A system that is one inverse algorithm has no residual equations.
+    let inverse = match lst(&nls.eqs).map(|eq| &**eq).collect::<Vec<_>>()[..] {
+        [SimCode::SimEqSystem::SES_INVERSE_ALGORITHM { knownOutputCrefs, .. }] => {
+            Some(lst(knownOutputCrefs).cloned().collect::<Vec<_>>())
+        }
+        _ => None,
+    };
+    let equations = |ctx: &mut FnCtx| match (&inverse, failed) {
+        (Some(known), _) => {
+            c_systems::emit_inverse_algorithm(ctx, known, crefs.len(), |ctx| emit_system_equations(ctx, prefix, &eqs))
+        }
+        (None, Some(failed)) => emit_casual_equations(ctx, prefix, &eqs, Some(failed)),
+        (None, None) => emit_system_equations(ctx, prefix, &eqs),
+    };
+    c_systems::emit_residual(&mut ctx, index, true, &crefs, equations, &residuals, parts.as_ref())?;
+    let result = failed.map(|failed| {
+        ctx.emit(I::LocalGet(failed));
+        VTy::I32
+    });
     let (locals, ops) = ctx.finish_native();
     let residual_body = Job {
         name: body.clone(),
         params: vec![VTy::Ptr; 4],
-        result: None,
+        result,
         locals,
         ops,
         agg: None,
     };
     let residual = Job {
-        name: format!("residualFunc{index}"),
+        name: match casual {
+            true => format!("residualFuncConstraints{index}"),
+            false => format!("residualFunc{index}"),
+        },
         params: vec![VTy::Ptr; 4],
-        result: None,
+        result,
         locals: Vec::new(),
-        ops: c_systems::residual_entry(body, None),
+        ops: c_systems::residual_entry_with(body, None, result),
         agg: None,
     };
 
-    let mut ctx = FnCtx::new_native(sim.clone(), by_name, literals);
+    let mut ctx = FnCtx::new_native(sim.clone());
     c_systems::emit_nls_iteration_vars(&mut ctx, &crefs)?;
     let (locals, ops) = ctx.finish_native();
     let iteration_vars = Job::equation(format!("getIterationVarsNLS{index}"), locals, ops);
-    Ok(vec![equation, residual_body, residual, iteration_vars])
+    jobs.extend([equation, residual_body, residual, iteration_vars]);
+    Ok(jobs)
 }
 
 #[derive(Default)]
@@ -1257,12 +1630,12 @@ pub(super) enum Work {
     Group(i32, Vec<Job>),
     /// Data with this name and size: zero but for these fields at their
     /// offsets; writable or constant.
-    Struct(String, usize, Vec<(usize, clif::Field)>, bool),
+    Struct(String, usize, Vec<(usize, Field)>, bool),
 }
 
 /// The constant `name`: a word for each of `entries`, NULL for `None`.
-pub(super) fn word_table(name: String, entries: Vec<Option<clif::Field>>) -> Work {
-    let word = core::mem::size_of::<usize>();
+pub(super) fn word_table(name: String, entries: Vec<Option<Field>>) -> Work {
+    let word = crate::CodegenWasmJitFunctions::c_layout::ptr_size() as usize;
     let size = word * entries.len().max(1);
     let fields = entries
         .into_iter()
@@ -1272,26 +1645,20 @@ pub(super) fn word_table(name: String, entries: Vec<Option<clif::Field>>) -> Wor
     Work::Struct(name, size, fields, false)
 }
 
-/// The constant `name`: the addresses of `functions`, which have `params`
-/// pointer parameters.
-pub(super) fn function_table(name: String, functions: Vec<String>, params: usize) -> Work {
-    let entries = functions
-        .into_iter()
-        .map(|f| {
-            Some(clif::Field::Function(Arc::new(CFn {
-                name: f.into(),
-                params: vec![VTy::Ptr; params].into(),
-                result: None,
-                agg: None,
-            })))
-        })
-        .collect();
-    word_table(name, entries)
-}
-
 /// Compile `jobs` on `threads` threads, one object file `<file><k>.o` for each.
 /// One thread compiles them later, in [`compile_deferred`].
 fn run_workers(prefix: &str, file: &str, threads: usize, jobs: impl Iterator<Item = Work>) -> Result<Compiled> {
+    if WASM.with_borrow(Option::is_some) {
+        let mut w = Worker {
+            module: Backend::Wasm,
+            #[cfg(all(feature = "native", not(target_arch = "wasm32")))]
+            file: String::new(),
+            made: Compiled::default(),
+            defined: 0,
+        };
+        jobs.for_each(|j| w.compile(j));
+        return Ok(w.made);
+    }
     if threads == 1 {
         let works: Vec<Work> = jobs.collect();
         let mut made = Compiled::default();
@@ -1361,48 +1728,123 @@ fn run_workers(prefix: &str, file: &str, threads: usize, jobs: impl Iterator<Ite
 }
 
 /// Compile the work that [`run_workers`] kept, and write its object files.
-/// The model prefix and what does not compile, as `<object>: <why>`.
-pub(super) fn compile_deferred() -> Result<(String, Vec<String>)> {
+/// The model prefix and what does not compile.
+#[cfg(all(feature = "native", not(target_arch = "wasm32")))]
+pub(super) fn compile_deferred() -> Result<(String, Vec<Missing>)> {
     let (mut model, mut missing) = (String::new(), Vec::new());
     for (prefix, object, works) in DEFERRED.with_borrow_mut(std::mem::take) {
         let mut w = Worker::new(&prefix, object.clone())?;
         works.into_iter().for_each(|j| w.compile(j));
         let made = w.finish()?;
-        missing.extend(made.declined.keys().map(|why| format!("{object}: {why}")));
+        missing.extend(
+            made.declined
+                .keys()
+                .map(|why| Missing::part(&format!("{object}: {why}"))),
+        );
         model = prefix;
     }
     Ok((model, missing))
 }
 
 /// A C string as a field of a [`Work::Struct`].
-fn c_string(text: String) -> clif::Field {
+fn c_string(text: String) -> Field {
     let mut bytes = text.into_bytes();
     bytes.push(0);
-    clif::Field::Bytes(bytes, 1)
+    Field::Bytes(bytes, 1)
 }
 
 /// Translates functions into one object file.
+enum Backend {
+    #[cfg(all(feature = "native", not(target_arch = "wasm32")))]
+    Native(clif::NativeModule),
+    /// The module in [`WASM`].
+    Wasm,
+}
+
+impl Backend {
+    fn define(&mut self, functions: &[Def]) -> Result<()> {
+        match self {
+            #[cfg(all(feature = "native", not(target_arch = "wasm32")))]
+            Backend::Native(m) => m.define(functions),
+            Backend::Wasm => WASM.with_borrow_mut(|m| m.as_mut().ok_or(NO_MODULE)?.define(functions)),
+        }
+    }
+
+    fn define_struct(&mut self, name: &str, size: usize, fields: &[(usize, Field)], writable: bool) -> Result<()> {
+        match self {
+            #[cfg(all(feature = "native", not(target_arch = "wasm32")))]
+            Backend::Native(m) => m.define_struct(name, size, fields, writable),
+            Backend::Wasm => {
+                WASM.with_borrow_mut(|m| m.as_mut().ok_or(NO_MODULE)?.define_struct(name, size, fields, writable))
+            }
+        }
+    }
+}
+
+const NO_MODULE: &str = "CodegenWasmJit: no module (internal error)";
+
+pub(super) use crate::CodegenWasmJitFunctions::c_systems::PER_PART;
+
+/// Export `name` from the model module of wasm-jit, for a module that calls it
+/// by name.
+pub(super) fn export(name: &str) {
+    WASM.with_borrow_mut(|m| {
+        if let Some(m) = m.as_mut() {
+            m.export(name);
+        }
+    });
+}
+
 struct Worker {
-    module: clif::NativeModule,
+    module: Backend,
+    #[cfg(all(feature = "native", not(target_arch = "wasm32")))]
     file: String,
     made: Compiled,
     defined: usize,
 }
 
 impl Worker {
+    #[cfg(all(feature = "native", not(target_arch = "wasm32")))]
     fn new(prefix: &str, file: String) -> Result<Self> {
         Ok(Worker {
-            module: clif::NativeModule::new(prefix)?,
+            module: Backend::Native(clif::NativeModule::new(prefix)?),
             file,
             made: Compiled::default(),
             defined: 0,
         })
     }
 
-    fn compile(&mut self, work: Work) {
-        let t = std::time::Instant::now();
-        fn parts(job: &Job) -> clif::Def<'_> {
-            clif::Def {
+    #[cfg(not(all(feature = "native", not(target_arch = "wasm32"))))]
+    fn new(_prefix: &str, _file: String) -> Result<Self> {
+        Err("--simCodeTarget=cranelift is not available in this omc build")
+    }
+
+    fn compile(&mut self, mut work: Work) {
+        let t = openmodelica_wasi::Instant::now();
+        let data_off = crate::CodegenWasmJitFunctions::c_arrays::data_off();
+        match &mut work {
+            Work::Function(job) => super::scalar_arrays::scalarize(job, data_off),
+            Work::Group(_, jobs) => jobs
+                .iter_mut()
+                .for_each(|j| super::scalar_arrays::scalarize(j, data_off)),
+            Work::Struct(..) => {}
+        }
+        if std::env::var("OMC_NATIVE_STATS").is_ok_and(|v| v == "2") {
+            let jobs: Vec<&Job> = match &work {
+                Work::Function(job) => vec![job],
+                Work::Group(_, jobs) => jobs.iter().collect(),
+                Work::Struct(..) => Vec::new(),
+            };
+            for job in jobs.into_iter().filter(|j| j.ops.len() > 100_000) {
+                eprintln!(
+                    "CodegenNative:   large function {}: {} operations",
+                    job.name,
+                    job.ops.len()
+                );
+            }
+        }
+        fn parts(job: &Job) -> Def<'_> {
+            Def {
                 name: &job.name,
                 params: &job.params,
                 result: job.result,
@@ -1443,10 +1885,10 @@ impl Worker {
     }
 
     fn finish(mut self) -> Result<Compiled> {
-        let t = std::time::Instant::now();
-        if self.defined != 0 {
-            std::fs::write(&self.file, self.module.finish()?)
-                .map_err(|_| "CodegenNative: cannot write the object file")?;
+        let t = openmodelica_wasi::Instant::now();
+        #[cfg(all(feature = "native", not(target_arch = "wasm32")))]
+        if let (Backend::Native(m), true) = (self.module, self.defined != 0) {
+            std::fs::write(&self.file, m.finish()?).map_err(|_| "CodegenNative: cannot write the object file")?;
             self.made.objects.push(self.file);
         }
         self.made.busy += t.elapsed();
@@ -1669,9 +2111,19 @@ fn check_positions(
                 pos += n;
             }
         }
+        // The new backend can list a variable twice; C's `cref2simvar` finds
+        // the last entry.
+        let mut last: HashMap<String, usize> = HashMap::default();
+        for (pos, sv) in lists.iter().flat_map(|list| svs(list)).enumerate() {
+            last.insert(sim_cref_key(&sv.name)?, pos);
+        }
         let mut seen: HashMap<i32, u32> = HashMap::default();
-        for sv in lists.iter().flat_map(|list| svs(list)) {
-            let slot = map.vars.get(&sim_cref_key(&sv.name)?);
+        for (pos, sv) in lists.iter().flat_map(|list| svs(list)).enumerate() {
+            let key = sim_cref_key(&sv.name)?;
+            if last.get(&key) != Some(&pos) {
+                continue;
+            }
+            let slot = map.vars.get(&key);
             if sv.index < 0 {
                 return Err("CodegenNative: variable without an index");
             }

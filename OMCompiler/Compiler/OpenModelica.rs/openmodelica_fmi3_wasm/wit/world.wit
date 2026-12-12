@@ -72,26 +72,25 @@ world co-simulation-fmu {
 
 // ── Model Exchange + Co-Simulation FMU (OpenModelica extension) ────────────────
 
-// A single component exporting both interfaces, the wasm equivalent of a classic
-// me_cs FMU (one binary, one modelIdentifier). Not part of upstream fmi-ls-wasm.
-world model-exchange-and-co-simulation-fmu {
+/// A wasm FMU on the OpenModelica simulation runtime: both kinds in one
+/// component, the wasm equivalent of a classic me_cs FMU (one binary, one
+/// modelIdentifier). Not part of upstream fmi-ls-wasm.
+world om-fmu {
   import callbacks;
-  import intermediate-update-callbacks;
 
   export common;
   export model-exchange;
   export co-simulation;
+}
 
-  /// The model's own simulation runtime (OpenModelica extension).
-  export om:sim/simulation@0.1.0;
-
-  /// `external "C"` functions served from a platform library (OpenModelica
-  /// extension); see `deps/om-ext/native.wit`.
+/// An `om-fmu` whose model calls `external "C"` functions of a platform library
+/// also imports `om:ext/native` (see `deps/om-ext/native.wit`).
+world om-fmu-host {
+  include om-fmu;
   import om:ext/native@0.1.0;
 }
 
-// What a host adds to serve the OpenModelica extension imports of the world
-// above beside the FMI ones it already serves.
+/// What a host adds to serve that import beside the FMI ones it already serves.
 world openmodelica-extension-host {
   import om:ext/native@0.1.0;
 }

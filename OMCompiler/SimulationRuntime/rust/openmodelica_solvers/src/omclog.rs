@@ -333,6 +333,18 @@ pub(crate) fn capture_line(s: &str) -> bool {
     })
 }
 
+static GENERATION: core::sync::atomic::AtomicU32 = core::sync::atomic::AtomicU32::new(0);
+
+fn mask_changed() {
+    GENERATION.fetch_add(1, core::sync::atomic::Ordering::Relaxed);
+}
+
+/// Changes whenever a thread's active streams change, so a copy of them can be
+/// kept until then.
+pub fn generation() -> u32 {
+    GENERATION.load(core::sync::atomic::Ordering::Relaxed)
+}
+
 /// Install the run's active streams, and reset the indentation state so a run never
 /// inherits an unclosed block.
 pub fn set_mask(m: Mask) {
@@ -342,6 +354,7 @@ pub fn set_mask(m: Mask) {
         s.use_stream = m;
         s.xml = xml;
     });
+    mask_changed();
 }
 
 /// C's `setStreamPrintXML`: write every message as a `<message …>` element.
@@ -379,6 +392,7 @@ pub fn deactivate() {
         s.use_stream = ALWAYS_ON | (s.use_stream & SHOW_ALL_WARNINGS);
         s.streams_active = false;
     });
+    mask_changed();
 }
 
 pub fn reactivate() {
@@ -389,6 +403,7 @@ pub fn reactivate() {
         s.use_stream = (s.backup & !ALWAYS_ON) | (s.use_stream & ALWAYS_ON);
         s.streams_active = true;
     });
+    mask_changed();
 }
 
 // The macros the `_fmt` entry points below exist for; `omclog::info!` and the

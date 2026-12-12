@@ -930,7 +930,7 @@ pub struct threadData_t {
     pub currentErrorStage: c_int,
     pub parent: *mut threadData_t,
     /// `OM_HAVE_PTHREADS`.
-    #[cfg(unix)]
+    #[cfg(any(unix, target_os = "wasi"))]
     pub parentMutex: libc::pthread_mutex_t,
     pub plotClassPointer: *mut c_void,
     pub plotCB: *mut c_void,
@@ -1120,6 +1120,7 @@ pub struct omc_alloc_interface_t {
 
 unsafe extern "C" {
     pub static omc_alloc_interface: omc_alloc_interface_t;
+    pub static omc_alloc_interface_rc: omc_alloc_interface_t;
 }
 
 /// `enum _FLAG` (util/simulation_options.h), indexing `omc_flag`/`omc_flagValue`.
@@ -1141,6 +1142,7 @@ pub const FLAG_OUTPUT_FORMAT: usize = 107;
 pub const FLAG_OUTPUT_PATH: usize = 108;
 pub const FLAG_OVERRIDE: usize = 109;
 pub const FLAG_OVERRIDE_FILE: usize = 110;
+pub const FLAG_PARMODNUMTHREADS: usize = 151;
 pub const FLAG_R: usize = 112;
 pub const FLAG_S: usize = 133;
 pub const FLAG_VARIABLE_FILTER: usize = 149;

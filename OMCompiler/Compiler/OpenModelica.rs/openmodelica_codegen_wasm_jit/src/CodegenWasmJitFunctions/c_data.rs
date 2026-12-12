@@ -42,6 +42,14 @@ pub(crate) enum CRegion {
     ParentJacSeed,
     ParentJacTmp,
     ParentJacResult,
+    /// `jacobian->seedVarsAdj`, `tmpVarsAdj` and `resultVarsAdj` of an adjoint
+    /// Jacobian.
+    JacSeedAdj,
+    JacTmpAdj,
+    JacResultAdj,
+    ParentJacSeedAdj,
+    ParentJacTmpAdj,
+    ParentJacResultAdj,
     /// `daeModeData->residualVars` and `auxiliaryVars` of DAE mode.
     DaeResidual,
     DaeAux,
@@ -69,8 +77,18 @@ impl CRegion {
     /// The local that [`Self::chain`] starts at: `data`, or `jacobian`.
     pub(crate) fn root(self) -> u32 {
         match self {
-            CRegion::JacSeed | CRegion::JacTmp | CRegion::JacResult => 2,
-            CRegion::ParentJacSeed | CRegion::ParentJacTmp | CRegion::ParentJacResult => 3,
+            CRegion::JacSeed
+            | CRegion::JacTmp
+            | CRegion::JacResult
+            | CRegion::JacSeedAdj
+            | CRegion::JacTmpAdj
+            | CRegion::JacResultAdj => 2,
+            CRegion::ParentJacSeed
+            | CRegion::ParentJacTmp
+            | CRegion::ParentJacResult
+            | CRegion::ParentJacSeedAdj
+            | CRegion::ParentJacTmpAdj
+            | CRegion::ParentJacResultAdj => 3,
             _ => 0,
         }
     }
@@ -85,7 +103,7 @@ impl CRegion {
             CRegion::RealVars => local(c_offset!(SIMULATION_DATA, realVars)),
             CRegion::RealVarsOld => vec![
                 c_offset!(DATA, localData),
-                core::mem::size_of::<usize>(),
+                super::c_layout::ptr_size() as usize,
                 c_offset!(SIMULATION_DATA, realVars),
             ],
             CRegion::IntegerVars => local(c_offset!(SIMULATION_DATA, integerVars)),
@@ -107,6 +125,9 @@ impl CRegion {
             CRegion::JacSeed | CRegion::ParentJacSeed => vec![c_offset!(abi::JACOBIAN, seedVars)],
             CRegion::JacTmp | CRegion::ParentJacTmp => vec![c_offset!(abi::JACOBIAN, tmpVars)],
             CRegion::JacResult | CRegion::ParentJacResult => vec![c_offset!(abi::JACOBIAN, resultVars)],
+            CRegion::JacSeedAdj | CRegion::ParentJacSeedAdj => vec![c_offset!(abi::JACOBIAN, seedVarsAdj)],
+            CRegion::JacTmpAdj | CRegion::ParentJacTmpAdj => vec![c_offset!(abi::JACOBIAN, tmpVarsAdj)],
+            CRegion::JacResultAdj | CRegion::ParentJacResultAdj => vec![c_offset!(abi::JACOBIAN, resultVarsAdj)],
             CRegion::DaeResidual => vec![
                 c_offset!(DATA, simulationInfo),
                 c_offset!(SIMULATION_INFO, daeModeData),
@@ -168,9 +189,14 @@ pub(crate) const DAE_AUX_OFF: u32 = TERMINAL_OFF + (6 << 20);
 pub(crate) const PARENT_JAC_SEED_OFF: u32 = TERMINAL_OFF + (7 << 20);
 pub(crate) const PARENT_JAC_TMP_OFF: u32 = TERMINAL_OFF + (8 << 20);
 pub(crate) const PARENT_JAC_RESULT_OFF: u32 = TERMINAL_OFF + (9 << 20);
+pub(crate) const JAC_SEED_ADJ_OFF: u32 = TERMINAL_OFF + (10 << 20);
+pub(crate) const JAC_TMP_ADJ_OFF: u32 = TERMINAL_OFF + (11 << 20);
+pub(crate) const JAC_RESULT_ADJ_OFF: u32 = TERMINAL_OFF + (12 << 20);
+pub(crate) const PARENT_JAC_SEED_ADJ_OFF: u32 = TERMINAL_OFF + (13 << 20);
+pub(crate) const PARENT_JAC_TMP_ADJ_OFF: u32 = TERMINAL_OFF + (14 << 20);
+pub(crate) const PARENT_JAC_RESULT_ADJ_OFF: u32 = TERMINAL_OFF + (15 << 20);
 /// Bytes of each of the three regions of a Jacobian.
 pub(crate) const JAC_REGION: u32 = 1 << 20;
-const ABSENT_OFF: u32 = 3 << 29;
 
 /// The regions of the variables in the layout of a model with resizable
 /// arrays, each at [`resizable_start`]: the constant part of an offset then
@@ -197,37 +223,6 @@ const RESIZABLE_REGION: u32 = 1 << 25;
 pub(crate) fn resizable_start(region: CRegion) -> u32 {
     let k = RESIZABLE_REGIONS.iter().position(|r| *r == region).unwrap_or(0) as u32;
     (k + 1) * RESIZABLE_REGION
-}
-
-/// What the lowering does not reach in a C model.
-#[derive(Clone, Copy)]
-pub(crate) enum Absent {
-    Terminate,
-    TerminateInfo,
-    NlsFail,
-    Relations,
-    MathEvents,
-    ZcTolerance,
-    ZeroCrossingsPre,
-    ClockFire,
-}
-
-impl Absent {
-    const NAMES: [&'static str; 8] = [
-        "terminate",
-        "terminate message",
-        "nonlinear solver state",
-        "relations",
-        "math events",
-        "zero-crossing tolerance",
-        "zeroCrossingsPre",
-        "clocks",
-    ];
-
-    /// A layout offset no region holds.
-    pub(crate) fn off(self) -> super::SimOff {
-        super::SimOff::from(ABSENT_OFF + ((self as u32) << 20))
-    }
 }
 
 /// The regions of a layout that a C model keeps byte for byte the same.
@@ -287,6 +282,32 @@ impl CData {
                 PARENT_JAC_RESULT_OFF,
                 PARENT_JAC_RESULT_OFF + JAC_REGION,
                 CRegion::ParentJacResult,
+                0,
+            ),
+            (JAC_SEED_ADJ_OFF, JAC_SEED_ADJ_OFF + JAC_REGION, CRegion::JacSeedAdj, 0),
+            (JAC_TMP_ADJ_OFF, JAC_TMP_ADJ_OFF + JAC_REGION, CRegion::JacTmpAdj, 0),
+            (
+                JAC_RESULT_ADJ_OFF,
+                JAC_RESULT_ADJ_OFF + JAC_REGION,
+                CRegion::JacResultAdj,
+                0,
+            ),
+            (
+                PARENT_JAC_SEED_ADJ_OFF,
+                PARENT_JAC_SEED_ADJ_OFF + JAC_REGION,
+                CRegion::ParentJacSeedAdj,
+                0,
+            ),
+            (
+                PARENT_JAC_TMP_ADJ_OFF,
+                PARENT_JAC_TMP_ADJ_OFF + JAC_REGION,
+                CRegion::ParentJacTmpAdj,
+                0,
+            ),
+            (
+                PARENT_JAC_RESULT_ADJ_OFF,
+                PARENT_JAC_RESULT_ADJ_OFF + JAC_REGION,
+                CRegion::ParentJacResultAdj,
                 0,
             ),
             (DAE_RESIDUAL_OFF, DAE_RESIDUAL_OFF + JAC_REGION, CRegion::DaeResidual, 0),
@@ -399,7 +420,7 @@ impl CData {
                     region,
                     CRegion::StringVars | CRegion::StringParameter | CRegion::ExtObjs
                 );
-                return Ok((region, if handle { 2 * past } else { past }));
+                return Ok((region, if handle { handle_scale() as i64 * past } else { past }));
             }
         }
         self.resolve(rel).map(|(region, byte)| (region, byte as i64))
@@ -419,7 +440,7 @@ impl CData {
             .iter()
             .find(|(start, end, _)| (*start..*end).contains(&off))
         {
-            return Ok((*region, 2 * (off - start)));
+            return Ok((*region, handle_scale() * (off - start)));
         }
         self.regions
             .iter()
@@ -427,14 +448,15 @@ impl CData {
             .map(|(start, _, region, base)| (*region, base + off - start))
             .ok_or_else(|| {
                 super::note_decline(|| {
-                    if off >= ABSENT_OFF {
-                        let name = Absent::NAMES.get(((off - ABSENT_OFF) >> 20) as usize);
-                        return name.copied().unwrap_or("unknown").to_string();
-                    }
                     let at = self.other.iter().rev().find(|(start, _)| *start <= off);
                     at.map_or("before the variables", |(_, name)| name).to_string()
                 });
                 "CodegenWasmJit: not a variable of the C data layout"
             })
     }
+}
+
+/// The bytes of a C pointer for each byte of a 4-byte handle of the layout.
+fn handle_scale() -> u32 {
+    super::c_layout::ptr_size() / 4
 }

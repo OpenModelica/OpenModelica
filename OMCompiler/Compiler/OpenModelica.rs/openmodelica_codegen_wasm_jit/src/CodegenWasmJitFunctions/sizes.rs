@@ -7,7 +7,7 @@
 //! adding to a tagged offset stays within its entry.
 
 use super::*;
-use openmodelica_sim_meta::{Sz, TABLE_PTR_OFF};
+use openmodelica_sim_meta::Sz;
 use std::cell::RefCell;
 
 #[derive(Default)]
@@ -30,14 +30,6 @@ impl SizeScope {
     pub(crate) fn begin() -> SizeScope {
         TABLE.with(|t| *t.borrow_mut() = Some(SizeTable::default()));
         SizeScope
-    }
-
-    pub(crate) fn entries(&self) -> Vec<Sz> {
-        TABLE.with(|t| t.borrow().as_ref().map(|t| t.entries.clone()).unwrap_or_default())
-    }
-
-    pub(crate) fn meta_offs(&self) -> Vec<(u32, u32)> {
-        TABLE.with(|t| t.borrow().as_ref().map(|t| t.meta_offs.clone()).unwrap_or_default())
     }
 }
 
@@ -104,11 +96,6 @@ pub(crate) fn plain_off(off: SimOff) -> Result<u32> {
     }
 }
 
-/// The memarg of an access to `off` from `data`; `off` must not be tagged.
-pub(crate) fn sim_mem(off: SimOff, align_log2: u32) -> Result<we::MemArg> {
-    Ok(mem_arg(plain_off(off)?, align_log2))
-}
-
 /// Push the model's `time`.
 pub(crate) fn emit_sim_time(ctx: &mut FnCtx) -> Result<()> {
     let rel = ctx.emit_sim_base(0)?;
@@ -133,15 +120,6 @@ pub(crate) fn meta_off(off: SimOff) -> Result<u32> {
     })
 }
 
-/// `off` past its base: itself unless tagged.
-pub(crate) fn rel_of(off: SimOff) -> u32 {
-    split_dyn(off).map_or(off as u32, |(_, rel)| rel)
-}
-
-pub(crate) fn sz_product(dims: &[Sz]) -> Sz {
-    dims.iter().fold(Sz::lit(1), |a, d| a * d.clone())
-}
-
 /// The size `sim_offset` made `off` from.
 pub(crate) fn off_sz(off: SimOff) -> Sz {
     match split_dyn(off) {
@@ -153,29 +131,6 @@ pub(crate) fn off_sz(off: SimOff) -> Sz {
     }
 }
 
-/// Whether `SimData` offset `off` lies in `[lo, hi)`. Sizes only grow the
-/// regions after them, so a difference has the sign it has for large sizes.
-pub(crate) fn off_in(off: SimOff, lo: SimOff, hi: SimOff) -> bool {
-    if ![off, lo, hi].into_iter().any(is_dyn) {
-        return off >= lo && off < hi;
-    }
-    let sign = |b: SimOff| (off_sz(off) - off_sz(b)).sign_for_large_sizes();
-    sign(lo).is_some_and(|s| s >= 0) && sign(hi) == Some(-1)
-}
-
-/// `off` moved from the region at `from` to the one at `to`.
-pub(crate) fn off_rebase(off: SimOff, from: SimOff, to: SimOff) -> Result<SimOff> {
-    if ![off, from, to].into_iter().any(is_dyn) {
-        return Ok(to + (off - from));
-    }
-    sim_offset(&(off_sz(off) - off_sz(from) + off_sz(to)))
-}
-
-/// The size-table entry holding `v`, for a value read at runtime ([`FnCtx::emit_size_entry`]).
-pub(crate) fn size_entry(v: &Sz) -> Result<u32> {
-    entry(v)
-}
-
 pub(crate) fn is_resizing() -> bool {
     TABLE.with(|t| t.borrow().is_some())
 }
@@ -183,14 +138,13 @@ pub(crate) fn is_resizing() -> bool {
 /// Locals of one function caching the table entries it reads.
 #[derive(Default)]
 pub(crate) struct SizeLocals {
-    table: Option<u32>,
     /// entry -> (`data + value` local, `value` local)
     by_entry: HashMap<u32, (Option<u32>, Option<u32>)>,
     /// A C model: (entry, region) -> local of the region's base plus the value.
     c_ptrs: HashMap<(u32, c_data::CRegion), u32>,
 }
 
-impl FnCtx<'_> {
+impl FnCtx {
     fn size_local(&mut self, k: u32, ptr: bool) -> u32 {
         let have = self.size_locals.by_entry.get(&k).copied().unwrap_or_default();
         let cur = if ptr { have.0 } else { have.1 };
@@ -210,27 +164,14 @@ impl FnCtx<'_> {
     /// Push the base address `off` is relative to and return the offset for the
     /// access's memarg: `data` and `off` itself, unless `off` is tagged.
     pub(crate) fn emit_sim_base(&mut self, off: SimOff) -> Result<u32> {
-        if let Some(c) = self.sim()?.c_data.clone() {
-            let Some((k, rel)) = split_dyn(off) else {
-                let (region, rel) = c.resolve(plain_off(off)?)?;
-                self.emit_c_base(region)?;
-                return Ok(rel);
-            };
-            let (region, past) = c.resolve_dyn(rel)?;
-            return self.emit_tagged_base(k, region, past);
-        }
-        match split_dyn(off) {
-            None => {
-                let data = self.sim()?.data_local;
-                self.emit(we::Instruction::LocalGet(data));
-                plain_off(off)
-            }
-            Some((k, rel)) => {
-                let l = self.size_local(k, true);
-                self.emit(we::Instruction::LocalGet(l));
-                Ok(rel)
-            }
-        }
+        let c = self.sim()?.c_data.clone();
+        let Some((k, rel)) = split_dyn(off) else {
+            let (region, rel) = c.resolve(plain_off(off)?)?;
+            self.emit_c_base(region)?;
+            return Ok(rel);
+        };
+        let (region, past) = c.resolve_dyn(rel)?;
+        self.emit_tagged_base(k, region, past)
     }
 
     /// The base of a tagged offset `(k, ..)`: `region` plus the value of entry
@@ -261,11 +202,7 @@ impl FnCtx<'_> {
     /// `old` instead of `RealVars`: the same positions in `localData[1]`.
     pub(crate) fn emit_sim_base_old(&mut self, off: SimOff) -> Result<(c_data::CRegion, u32)> {
         use c_data::CRegion;
-        let c = self
-            .sim()?
-            .c_data
-            .clone()
-            .ok_or("CodegenNative: no C data (internal error)")?;
+        let c = self.sim()?.c_data.clone();
         let old = |region: CRegion| match region {
             CRegion::RealVars => Ok(CRegion::RealVarsOld),
             CRegion::RealParameter => Ok(region),
@@ -286,14 +223,9 @@ impl FnCtx<'_> {
         }
     }
 
-    /// Whether the code is for a C model's `DATA`.
-    pub(crate) fn c_mode(&self) -> bool {
-        self.native_fn.is_some() || self.sim.as_ref().is_some_and(|s| s.c_data.is_some())
-    }
-
     /// The generated function `mangled`, when native code calls it as C does.
     pub(crate) fn c_function(&self, mangled: &str) -> Option<Arc<HashMap<String, c_runtime::CFunction>>> {
-        let functions = match (&self.native_fn, self.sim.as_ref().and_then(|s| s.c_data.as_ref())) {
+        let functions = match (&self.native_fn, self.sim.as_ref().map(|s| &s.c_data)) {
             (Some(f), _) => f.functions.clone(),
             (None, Some(c)) => c.functions.clone(),
             (None, None) => return None,
@@ -309,6 +241,9 @@ impl FnCtx<'_> {
     /// Modelica function.
     pub(crate) fn emit_error_check(&mut self) {
         use we::Instruction as I;
+        if !self.checks.take() {
+            return;
+        }
         self.emit_thread_data();
         self.emit(I::I32Load(mem_arg(c_data::error_state(), 2)));
         match self.native_fn.as_ref().map(|f| f.return_level).or(self.c_return) {
@@ -392,11 +327,7 @@ impl FnCtx<'_> {
             for atom in atoms {
                 match atom {
                     Atom::Param(i) => {
-                        let cd = self
-                            .sim()?
-                            .c_data
-                            .clone()
-                            .ok_or("CodegenNative: no C data (internal error)")?;
+                        let cd = self.sim()?.c_data.clone();
                         let (region, off, derived) = cd
                             .size_params
                             .get(*i as usize)
@@ -463,13 +394,6 @@ impl FnCtx<'_> {
         Ok(())
     }
 
-    fn wasm_data_only(&self) -> Result<()> {
-        match self.sim()?.c_data {
-            Some(_) => Err("CodegenWasmJit: not lowered for the C data layout"),
-            None => Ok(()),
-        }
-    }
-
     /// The loads of the `DATA` region bases the body used, to run before it.
     pub(crate) fn c_prologue(&self) -> Vec<Op> {
         let mut out = Vec::new();
@@ -481,36 +405,6 @@ impl FnCtx<'_> {
         out
     }
 
-    /// Start an element base that accesses to several regions share: push the
-    /// element's byte displacement next, then call [`Self::emit_sim_elem_end`].
-    pub(crate) fn emit_sim_elem_begin(&mut self) -> Result<()> {
-        self.wasm_data_only()?;
-        let data = self.sim()?.data_local;
-        self.emit(we::Instruction::LocalGet(data));
-        Ok(())
-    }
-
-    pub(crate) fn emit_sim_elem_end(&mut self, elem: u32) {
-        self.emit(we::Instruction::I32Add);
-        self.emit(we::Instruction::LocalSet(elem));
-    }
-
-    /// [`Self::emit_sim_base`] for the element `elem` of the region at `off`.
-    pub(crate) fn emit_sim_elem_base(&mut self, elem: u32, off: SimOff) -> Result<u32> {
-        self.wasm_data_only()?;
-        self.emit(we::Instruction::LocalGet(elem));
-        plain_off(off)
-    }
-
-    /// Turn the [`Self::emit_sim_rel`] value on the stack into an address.
-    pub(crate) fn emit_sim_rel_addr(&mut self) -> Result<()> {
-        self.wasm_data_only()?;
-        let data = self.sim()?.data_local;
-        self.emit(we::Instruction::LocalGet(data));
-        self.emit(we::Instruction::I32Add);
-        Ok(())
-    }
-
     /// Push the absolute address of `SimData` offset `off`.
     pub(crate) fn emit_sim_addr(&mut self, off: SimOff) -> Result<()> {
         let rel = self.emit_sim_base(off)?;
@@ -518,20 +412,6 @@ impl FnCtx<'_> {
             self.emit(we::Instruction::I32Const(rel as i32));
             self.emit(we::Instruction::I32Add);
         }
-        Ok(())
-    }
-
-    /// Push `off` past `SimData` as an i32, for an offset table indexed at runtime.
-    pub(crate) fn emit_sim_rel(&mut self, off: SimOff) -> Result<()> {
-        self.wasm_data_only()?;
-        if !is_dyn(off) {
-            self.emit(we::Instruction::I32Const(plain_off(off)? as i32));
-            return Ok(());
-        }
-        self.emit_sim_addr(off)?;
-        let data = self.sim()?.data_local;
-        self.emit(we::Instruction::LocalGet(data));
-        self.emit(we::Instruction::I32Sub);
         Ok(())
     }
 
@@ -545,53 +425,5 @@ impl FnCtx<'_> {
         let l = self.size_local(k, false);
         self.emit(we::Instruction::LocalGet(l));
         Ok(())
-    }
-
-    pub(crate) fn emit_size_entry(&mut self, k: u32) {
-        let l = self.size_local(k, false);
-        self.emit(we::Instruction::LocalGet(l));
-    }
-
-    /// The loads of the table entries the body used, to run before it.
-    pub(crate) fn size_prologue(&mut self) -> Vec<we::Instruction<'static>> {
-        use we::Instruction as I;
-        if self.size_locals.by_entry.is_empty() {
-            return Vec::new();
-        }
-        let Some(data) = self.sim.as_ref().map(|s| s.data_local) else {
-            return Vec::new();
-        };
-        let t = match self.size_locals.table {
-            Some(t) => t,
-            None => {
-                let t = self.alloc_temp(WTy::I32);
-                self.size_locals.table = Some(t);
-                t
-            }
-        };
-        let mut out = vec![
-            I::LocalGet(data),
-            I::LocalGet(data),
-            I::I32Load(mem_arg(TABLE_PTR_OFF, 2)),
-            I::I32Add,
-            I::LocalSet(t),
-        ];
-        let mut entries: Vec<_> = self.size_locals.by_entry.iter().map(|(&k, &v)| (k, v)).collect();
-        entries.sort_by_key(|e| e.0);
-        for (k, (ptr, val)) in entries {
-            if let Some(v) = val {
-                out.extend([I::LocalGet(t), I::I32Load(mem_arg(4 * k, 2)), I::LocalSet(v)]);
-            }
-            if let Some(p) = ptr {
-                out.extend([
-                    I::LocalGet(data),
-                    I::LocalGet(t),
-                    I::I32Load(mem_arg(4 * k, 2)),
-                    I::I32Add,
-                    I::LocalSet(p),
-                ]);
-            }
-        }
-        out
     }
 }
