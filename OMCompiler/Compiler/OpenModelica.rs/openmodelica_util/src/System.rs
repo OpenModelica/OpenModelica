@@ -1271,6 +1271,16 @@ pub fn realtimeTick(clockIndex: i32) -> Result<()> {
     Ok(())
 }
 
+/// [`realtimeTick`] as if it had happened `nanos` ago.
+pub fn realtimeTickBefore(clockIndex: i32, nanos: u64) -> Result<()> {
+    with(|s| {
+        let slot = rt_slot_mut(s, clockIndex);
+        slot.tick = Some(openmodelica_wasi::monotonic_nanos().saturating_sub(nanos));
+        slot.ntick += 1;
+    });
+    Ok(())
+}
+
 pub fn realtimeTock(clockIndex: i32) -> Result<metamodelica::Real> {
     // Callers tock without tick, so this must not fail. -1 is what
     // `System_realtimeTock` answers for a clock whose `rt_ncall` is zero.

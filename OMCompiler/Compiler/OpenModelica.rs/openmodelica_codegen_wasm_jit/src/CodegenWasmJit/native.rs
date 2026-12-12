@@ -7,11 +7,17 @@ use crate::CodegenWasmJitFunctions::c_data::{
     Absent, CContext, CData, CRegion, LAMBDA_OFF, SAMPLES_OFF, SKIP_START_OFF, TERMINAL_OFF, abi, error_state,
 };
 use crate::CodegenWasmJitFunctions::c_layout::c_offset;
+use crate::CodegenWasmJitFunctions::c_systems::Split;
 use crate::CodegenWasmJitFunctions::{CAggSig, CFn, Op, VTy, mem_arg};
 
 thread_local! {
-    /// With one thread, the work of each object file, compiled by [`compile_deferred`].
-    static DEFERRED: std::cell::RefCell<Vec<(String, String, Vec<Work>)>> = const { std::cell::RefCell::new(Vec::new()) };
+    /// What the last [`compile`] spent compiling on this thread, with one thread.
+    static COMPILED_HERE: std::cell::Cell<std::time::Duration> = const { std::cell::Cell::new(std::time::Duration::ZERO) };
+}
+
+/// The time the last [`compile`] spent compiling on the thread that lowers, once.
+pub(super) fn take_compiled_here() -> std::time::Duration {
+    COMPILED_HERE.take()
 }
 
 /// The equations compiled, and the object files `<fileNamePrefix>_native<k>.o`
@@ -22,7 +28,7 @@ pub(super) fn compile(
     guid: &str,
     linearization: &str,
 ) -> Result<Native> {
-    DEFERRED.with_borrow_mut(Vec::clear);
+    COMPILED_HERE.set(std::time::Duration::ZERO);
     crate::CodegenWasmJitFunctions::set_record_decls(&sim_code.recordDecls)?;
     super::native_glue::take_declined_files();
     let mi = &sim_code.modelInfo;
@@ -361,32 +367,37 @@ pub(super) fn compile(
         native.objects.extend(objects);
         native.files.push("_records.c");
     }
-    let (mut work, files) = super::native_glue::glue(
-        sim_code,
+    let mut files = Vec::new();
+    let glue = run_workers_with(
         prefix,
-        guid,
-        linearization,
-        &state,
-        &done,
-        &by_name,
-        &mut literals,
-    );
-    work.extend(with_closures(Vec::new()).into_iter().map(Work::Function));
-    if !work.is_empty() {
-        let glue = run_workers(
-            prefix,
-            &format!("{}_native_glue", state.file_prefix),
-            state.threads,
-            work.into_iter(),
-        )?;
-        if glue.declined.values().sum::<usize>() != 0 {
-            if std::env::var_os("OMC_NATIVE_STATS").is_some() {
-                for why in glue.declined.keys() {
-                    eprintln!("CodegenNative:   failed: {why}");
-                }
+        &format!("{}_native_glue", state.file_prefix),
+        state.threads,
+        |sink| {
+            files = super::native_glue::glue(
+                sim_code,
+                prefix,
+                guid,
+                linearization,
+                &state,
+                &done,
+                &by_name,
+                &mut literals,
+                sink,
+            );
+            with_closures(Vec::new())
+                .into_iter()
+                .for_each(|f| sink(Work::Function(f)));
+        },
+    )?;
+    if glue.declined.values().sum::<usize>() != 0 {
+        if std::env::var_os("OMC_NATIVE_STATS").is_some() {
+            for why in glue.declined.keys() {
+                eprintln!("CodegenNative:   failed: {why}");
             }
-            return Err("CodegenNative: a function of a native file did not compile (internal error)");
         }
+        return Err("CodegenNative: a function of a native file did not compile (internal error)");
+    }
+    if !glue.objects.is_empty() {
         native.objects.extend(glue.objects);
         native.files.extend(files);
     }
@@ -1018,6 +1029,18 @@ impl Job {
             agg: None,
         }
     }
+
+    /// The functions of `split`, with `params` pointer parameters.
+    pub(super) fn split_off(split: Split, params: usize) -> impl Iterator<Item = Job> {
+        split.made.into_iter().map(move |(name, locals, ops)| Job {
+            name,
+            params: vec![VTy::Ptr; params],
+            result: None,
+            locals,
+            ops,
+            agg: None,
+        })
+    }
 }
 
 /// The inner equations of a system as the residual function runs them: the
@@ -1101,21 +1124,31 @@ pub(super) fn system_parts(
 
 /// The inner equations of a system in its residual function: the code of an
 /// assignment, as C inlines its equation function, else a call.
-fn emit_system_equations(ctx: &mut FnCtx, prefix: &str, eqs: &[metamodelica::Ref<SimCode::SimEqSystem>]) -> Result<()> {
+fn emit_system_equations(
+    ctx: &mut FnCtx,
+    split: &mut Split,
+    prefix: &str,
+    eqs: &[metamodelica::Ref<SimCode::SimEqSystem>],
+) -> Result<()> {
     use crate::CodegenWasmJitFunctions::c_systems;
-    for eq in eqs {
-        let index = eq_index_of(eq);
-        if !matches!(&**eq, SimCode::SimEqSystem::SES_SIMPLE_ASSIGN { .. }) {
-            c_systems::emit_equation_calls(ctx, &[format!("{prefix}_eqFunction_{index}")])?;
-            continue;
-        }
-        let from = ctx.instr_len();
-        lower_one(ctx, eq, index)?;
-        if ctx.calls_c_since(from) {
-            ctx.emit_error_check();
-        }
-    }
-    Ok(())
+    split.emit(
+        ctx,
+        false,
+        eqs,
+        |_| (),
+        |ctx, _, eq| {
+            let index = eq_index_of(eq);
+            if !matches!(&**eq, SimCode::SimEqSystem::SES_SIMPLE_ASSIGN { .. }) {
+                return c_systems::emit_equation_calls(ctx, &[format!("{prefix}_eqFunction_{index}")]);
+            }
+            let from = ctx.instr_len();
+            lower_one(ctx, eq, index)?;
+            if ctx.calls_c_since(from) {
+                ctx.emit_error_check();
+            }
+            Ok(())
+        },
+    )
 }
 
 /// The functions of a linear system without dynamic tearing: the equation
@@ -1143,10 +1176,12 @@ fn lower_linear(
     if ls.jacobianMatrix.is_some() {
         let (eqs, residuals) = system_parts(&ls.residual, sim.c_data.as_ref().is_some_and(|c| c.is_resizable()))?;
         let body = format!("{prefix}_residualFunc{index}_body");
+        let mut split = Split::new(body.clone());
         let mut ctx = FnCtx::new_native_params(sim.clone(), by_name, literals, 4);
-        let equations = |ctx: &mut FnCtx| emit_system_equations(ctx, prefix, &eqs);
-        c_systems::emit_residual(&mut ctx, index, false, &vars, equations, &residuals)?;
+        let equations = |ctx: &mut FnCtx, split: &mut Split| emit_system_equations(ctx, split, prefix, &eqs);
+        c_systems::emit_residual(&mut ctx, &mut split, index, false, &vars, equations, &residuals)?;
         let (locals, ops) = ctx.finish_native();
+        jobs.extend(Job::split_off(split, 4));
         jobs.push(Job {
             name: body.clone(),
             params: vec![VTy::Ptr; 4],
@@ -1213,9 +1248,10 @@ fn lower_nonlinear(
     let equation = Job::equation(format!("{prefix}_eqFunction_{index}"), locals, ops);
 
     let body = format!("{prefix}_residualFunc{index}_body");
+    let mut split = Split::new(body.clone());
     let mut ctx = FnCtx::new_native_params(sim.clone(), by_name, literals, 4);
-    let equations = |ctx: &mut FnCtx| emit_system_equations(ctx, prefix, &eqs);
-    c_systems::emit_residual(&mut ctx, index, true, &crefs, equations, &residuals)?;
+    let equations = |ctx: &mut FnCtx, split: &mut Split| emit_system_equations(ctx, split, prefix, &eqs);
+    c_systems::emit_residual(&mut ctx, &mut split, index, true, &crefs, equations, &residuals)?;
     let (locals, ops) = ctx.finish_native();
     let residual_body = Job {
         name: body.clone(),
@@ -1238,7 +1274,9 @@ fn lower_nonlinear(
     c_systems::emit_nls_iteration_vars(&mut ctx, &crefs)?;
     let (locals, ops) = ctx.finish_native();
     let iteration_vars = Job::equation(format!("getIterationVarsNLS{index}"), locals, ops);
-    Ok(vec![equation, residual_body, residual, iteration_vars])
+    let mut jobs: Vec<Job> = Job::split_off(split, 4).collect();
+    jobs.extend([equation, residual_body, residual, iteration_vars]);
+    Ok(jobs)
 }
 
 #[derive(Default)]
@@ -1290,23 +1328,23 @@ pub(super) fn function_table(name: String, functions: Vec<String>, params: usize
 }
 
 /// Compile `jobs` on `threads` threads, one object file `<file><k>.o` for each.
-/// One thread compiles them later, in [`compile_deferred`].
 fn run_workers(prefix: &str, file: &str, threads: usize, jobs: impl Iterator<Item = Work>) -> Result<Compiled> {
+    run_workers_with(prefix, file, threads, |sink| jobs.for_each(sink))
+}
+
+/// [`run_workers`] of what `produce` gives its sink. One thread compiles each
+/// job when it is made, so only one is kept.
+fn run_workers_with(
+    prefix: &str,
+    file: &str,
+    threads: usize,
+    produce: impl FnOnce(&mut dyn FnMut(Work)),
+) -> Result<Compiled> {
     if threads == 1 {
-        let works: Vec<Work> = jobs.collect();
-        let mut made = Compiled::default();
-        if !works.is_empty() {
-            let object = format!("{file}0.o");
-            made.objects.push(object.clone());
-            made.done = works
-                .iter()
-                .filter_map(|w| match w {
-                    Work::Group(index, _) => Some(*index),
-                    _ => None,
-                })
-                .collect();
-            DEFERRED.with_borrow_mut(|d| d.push((prefix.to_string(), object, works)));
-        }
+        let mut w = Worker::new(prefix, format!("{file}0.o"))?;
+        produce(&mut |j| w.compile(j));
+        let made = w.finish()?;
+        COMPILED_HERE.set(COMPILED_HERE.get() + made.busy);
         return Ok(made);
     }
     let results: Vec<Result<Compiled>> = {
@@ -1331,12 +1369,12 @@ fn run_workers(prefix: &str, file: &str, threads: usize, jobs: impl Iterator<Ite
                 let _ = senders[next % threads].send(batch);
                 next += 1;
             };
-            for job in jobs {
+            produce(&mut |job| {
                 batch.push(job);
                 if batch.len() == BATCH {
                     send(core::mem::replace(&mut batch, Vec::with_capacity(BATCH)));
                 }
-            }
+            });
             if !batch.is_empty() {
                 send(batch);
             }
@@ -1358,20 +1396,6 @@ fn run_workers(prefix: &str, file: &str, threads: usize, jobs: impl Iterator<Ite
         }
     }
     Ok(all)
-}
-
-/// Compile the work that [`run_workers`] kept, and write its object files.
-/// The model prefix and what does not compile, as `<object>: <why>`.
-pub(super) fn compile_deferred() -> Result<(String, Vec<String>)> {
-    let (mut model, mut missing) = (String::new(), Vec::new());
-    for (prefix, object, works) in DEFERRED.with_borrow_mut(std::mem::take) {
-        let mut w = Worker::new(&prefix, object.clone())?;
-        works.into_iter().for_each(|j| w.compile(j));
-        let made = w.finish()?;
-        missing.extend(made.declined.keys().map(|why| format!("{object}: {why}")));
-        model = prefix;
-    }
-    Ok((model, missing))
 }
 
 /// A C string as a field of a [`Work::Struct`].
@@ -1445,8 +1469,7 @@ impl Worker {
     fn finish(mut self) -> Result<Compiled> {
         let t = std::time::Instant::now();
         if self.defined != 0 {
-            std::fs::write(&self.file, self.module.finish()?)
-                .map_err(|_| "CodegenNative: cannot write the object file")?;
+            self.module.write(&self.file)?;
             self.made.objects.push(self.file);
         }
         self.made.busy += t.elapsed();

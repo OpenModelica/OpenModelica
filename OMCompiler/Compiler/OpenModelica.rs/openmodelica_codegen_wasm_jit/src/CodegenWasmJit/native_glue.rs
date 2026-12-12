@@ -145,8 +145,9 @@ fn general_index(eq: &SimCode::SimEqSystem) -> Option<i32> {
     }
 }
 
-/// The functions of the files that can be native as a whole, and the suffixes
-/// of those files.
+/// Gives `sink` the functions of the files that can be native as a whole, one
+/// file after the other; the suffixes of those files.
+#[allow(clippy::too_many_arguments)]
 pub(super) fn glue(
     sim_code: &SimCode::SimCode,
     prefix: &str,
@@ -156,8 +157,9 @@ pub(super) fn glue(
     done: &HashSet<i32>,
     by_name: &HashMap<String, FnInfo>,
     literals: &mut Literals,
-) -> (Vec<Work>, Vec<&'static str>) {
-    let mut work = Vec::new();
+    sink: &mut dyn FnMut(Work),
+) -> Vec<&'static str> {
+    let mut work = Sink(sink);
     let mut files = Vec::new();
     let eq_fn = |index: i32| format!("{prefix}_eqFunction_{index}");
 
@@ -543,7 +545,20 @@ pub(super) fn glue(
             }
         }
     }
-    (work, files)
+    files
+}
+
+/// Where [`glue`] puts the functions of a file once it has all of them.
+struct Sink<'s>(&'s mut dyn FnMut(Work));
+
+impl Sink<'_> {
+    fn push(&mut self, work: Work) {
+        (self.0)(work)
+    }
+
+    fn extend(&mut self, work: impl IntoIterator<Item = Work>) {
+        work.into_iter().for_each(&mut *self.0)
+    }
 }
 
 /// Whether the function the C templates define for `eq` is native code, or they
@@ -860,39 +875,64 @@ fn dae_file(
         )));
     }
 
-    // `evaluateDAEResiduals(data, threadData, currentEvalStage)`.
+    // `evaluateDAEResiduals(data, threadData, currentEvalStage)`; with more
+    // equations than a split function has ops / 16, in functions that it calls.
     const SIM_TIMER_DAE: i32 = 15;
-    let mut b = Body::new(&[VTy::Ptr, VTy::Ptr, VTy::I32]);
+    let part_size = (crate::CodegenWasmJitFunctions::c_systems::split_ops() / 16).max(1);
+    const PARAMS: [VTy; 3] = [VTy::Ptr, VTy::Ptr, VTy::I32];
+    let emit_calls = |b: &mut Body, calls: &[(i32, i32, bool)]| {
+        let not_discrete = b.local(VTy::I32);
+        b.op(I::LocalGet(2));
+        b.op(Op::CSymbol("EVAL_DISCRETE"));
+        b.op(I::I32Load(mem_arg(0, 2)));
+        b.op(I::I32Ne);
+        b.op(I::LocalSet(not_discrete));
+        for &(index, stages, discrete) in calls {
+            // `(evalStages & currentEvalStage) && !((currentEvalStage != EVAL_DISCRETE) ? discrete : 0)`
+            b.op(I::I32Const(stages));
+            b.op(I::LocalGet(2));
+            b.op(I::I32And);
+            b.op(I::I32Const(0));
+            b.op(I::I32Ne);
+            if discrete {
+                b.op(I::LocalGet(not_discrete));
+                b.op(I::I32Eqz);
+                b.op(I::I32And);
+            }
+            b.op(I::If(we::BlockType::Empty));
+            b.call_model(format!("{prefix}_eqFunction_{index}"));
+            b.op(I::LocalGet(1));
+            b.op(I::I32Const(index));
+            b.op(I::I32Store(mem_arg(
+                c_offset!(abi::threadData_t, lastEquationSolved) as u32,
+                2,
+            )));
+            b.op(I::End);
+        }
+    };
+    let parts: Vec<&[(i32, i32, bool)]> = calls.chunks(part_size).collect();
+    let part_fn = |k: usize| format!("{prefix}_evaluateDAEResiduals_part{k}");
+    if parts.len() > 1 {
+        for (k, part) in parts.iter().enumerate() {
+            let mut b = Body::new(&PARAMS);
+            emit_calls(&mut b, part);
+            work.push(b.job(part_fn(k), None));
+        }
+    }
+    let mut b = Body::new(&PARAMS);
     let info = b.simulation_info();
     b.count(info, c_offset!(abi::SIMULATION_INFO, callStatistics.functionEvalDAE));
     b.timer("rt_tick", SIM_TIMER_DAE, None);
-    let not_discrete = b.local(VTy::I32);
-    b.op(I::LocalGet(2));
-    b.op(Op::CSymbol("EVAL_DISCRETE"));
-    b.op(I::I32Load(mem_arg(0, 2)));
-    b.op(I::I32Ne);
-    b.op(I::LocalSet(not_discrete));
-    for (index, stages, discrete) in calls {
-        // `(evalStages & currentEvalStage) && !((currentEvalStage != EVAL_DISCRETE) ? discrete : 0)`
-        b.op(I::I32Const(stages));
-        b.op(I::LocalGet(2));
-        b.op(I::I32And);
-        b.op(I::I32Const(0));
-        b.op(I::I32Ne);
-        if discrete {
-            b.op(I::LocalGet(not_discrete));
-            b.op(I::I32Eqz);
-            b.op(I::I32And);
+    match parts.len() {
+        0 | 1 => emit_calls(&mut b, &calls),
+        _ => {
+            for k in 0..parts.len() {
+                for param in 0..PARAMS.len() as u32 {
+                    b.op(I::LocalGet(param));
+                }
+                b.call(part_fn(k), &PARAMS, None);
+            }
         }
-        b.op(I::If(we::BlockType::Empty));
-        b.call_model(format!("{prefix}_eqFunction_{index}"));
-        b.op(I::LocalGet(1));
-        b.op(I::I32Const(index));
-        b.op(I::I32Store(mem_arg(
-            c_offset!(abi::threadData_t, lastEquationSolved) as u32,
-            2,
-        )));
-        b.op(I::End);
     }
     b.timer("rt_accumulate", SIM_TIMER_DAE, Some(VTy::F64));
     b.op(I::I32Const(0));
@@ -2133,6 +2173,7 @@ fn jacobian_linear_residual(
     }
     let vars: Vec<metamodelica::Ref<DAE::ComponentRef>> = lst(&ls.vars).map(|v| v.name.clone()).collect();
     let body = format!("{prefix}_residualFunc{index}_body");
+    let mut split = c_systems::Split::new(body.clone());
     let mut ctx = FnCtx::new_native_params(sim, by_name, literals, 5);
     let calls: Vec<String> = eqs
         .iter()
@@ -2140,12 +2181,14 @@ fn jacobian_linear_residual(
         .collect();
     noted(c_systems::emit_residual(
         &mut ctx,
+        &mut split,
         index,
         false,
         &vars,
-        |ctx| c_systems::emit_equation_calls(ctx, &calls),
+        |ctx, _| c_systems::emit_equation_calls(ctx, &calls),
         &residuals,
     ))?;
+    work.extend(Job::split_off(split, 5).map(Work::Function));
     work.push(job(ctx, body.clone(), 5));
     let system = u32::try_from(ls.indexLinearSystem).ok()?;
     work.push(Work::Function(Job {
@@ -2210,14 +2253,26 @@ fn jacobian_equations(
             None
         }
     };
+    let mut split = c_systems::Split::new(list.to_string());
     let mut fused = FnCtx::new_native_params(sim.clone(), by_name, literals, 4);
-    for eq in eqs {
-        let from = fused.instr_len();
-        lower(&mut fused, eq)?;
-        if fused.calls_c_since(from) {
-            emit_error_return(&mut fused);
-        }
-    }
+    // `lower` noted why an equation is not lowered.
+    split
+        .emit(
+            &mut fused,
+            false,
+            eqs,
+            |_| (),
+            |ctx, _, eq| {
+                let from = ctx.instr_len();
+                lower(ctx, eq).ok_or("")?;
+                if ctx.calls_c_since(from) {
+                    emit_error_return(ctx);
+                }
+                Ok(())
+            },
+        )
+        .ok()?;
+    work.extend(Job::split_off(split, 4).map(Work::Function));
     work.push(job(fused, list.to_string()));
     for eq in eqs {
         let index = eq_index_of(eq);

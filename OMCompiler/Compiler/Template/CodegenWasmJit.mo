@@ -221,13 +221,15 @@ algorithm
   fail();
 end nativeEquations;
 
-function nativeCompileDeferred
-  " With -n=1, nativeEquations only lowers the model; this compiles it. A
-    part that does not compile is an error. Implemented in Rust. "
+function nativeCompileTick
+  " Ticks the build model clock as if it had started when the last
+    nativeEquations began to compile on this thread (with -n=1), and returns
+    the seconds of that compile. Implemented in Rust. "
+  output Real seconds;
 algorithm
-  Error.addInternalError("CodegenWasmJit.nativeCompileDeferred: native code is only implemented in the Rust omc build", sourceInfo());
+  Error.addInternalError("CodegenWasmJit.nativeCompileTick: native code is only implemented in the Rust omc build", sourceInfo());
   fail();
-end nativeCompileDeferred;
+end nativeCompileTick;
 
 function fmuAcceptsFlag
   " Whether a wasm FMU can honour the simulation flag `-name=value` (an empty

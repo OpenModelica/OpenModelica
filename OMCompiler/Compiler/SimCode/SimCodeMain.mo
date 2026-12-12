@@ -1670,7 +1670,7 @@ public function translateModel "
   output String outFileDir;
   output list<tuple<String, Values.Value>> resultValues;
 protected
-  Real timeFrontend=0.0;
+  Real timeFrontend=0.0, timeNativeCompile;
   DAE.DAElist dae;
   Option<DAE.DAElist> odae;
   AvlTreePathFunction.Tree funcs;
@@ -1799,9 +1799,13 @@ algorithm
 
   resultValues := List.appendElt(("timeFrontend", Values.REAL(timeFrontend)), resultValues);
   if Config.simCodeCranelift() then
-    // The compile of the native code after the templates is compile time.
-    System.realtimeTick(ClockIndexes.RT_CLOCK_BUILD_MODEL);
-    CodegenWasmJit.nativeCompileDeferred();
+    // The native code compiled with the templates is compile time.
+    timeNativeCompile := CodegenWasmJit.nativeCompileTick();
+    resultValues := list(match v
+        local Real t;
+        case ("timeTemplates", Values.REAL(t)) then ("timeTemplates", Values.REAL(t - timeNativeCompile));
+        else v;
+      end match for v in resultValues);
   end if;
   FlagsUtil.setConfigBool(Flags.BUILDING_MODEL, false);
 

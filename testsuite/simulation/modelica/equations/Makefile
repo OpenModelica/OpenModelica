@@ -26,6 +26,7 @@ IfEquationZeroCrossing.mos \
 ModelBalance1.mos ModelBalance2.mos ModelBalance3.mos ModelBalance4.mos \
 NativeEquations.mos \
 NativeFunctions.mos \
+NativeSplit.mos \
 ticket-2337.mos \
 ticket-5206.mos \
 WatchDog1AlgorithmWhen.mos WatchDog2EquationWhen.mos \

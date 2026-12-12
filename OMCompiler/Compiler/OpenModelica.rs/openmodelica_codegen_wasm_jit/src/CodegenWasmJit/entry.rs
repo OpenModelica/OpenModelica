@@ -306,19 +306,19 @@ fn not_native(prefix: &str, missing: &[String]) -> Result<List<ArcStr>> {
     Err("CodegenNative: the model is not all native code")
 }
 
-/// `CodegenWasmJit.nativeCompileDeferred`: with `-n=1`, `nativeEquations` only
-/// lowers the model, and this compiles it.
-pub fn nativeCompileDeferred() -> Result<()> {
+/// `CodegenWasmJit.nativeCompileTick`: tick `RT_CLOCK_BUILD_MODEL` as if it
+/// had started when the last `nativeEquations` began to compile on this thread
+/// (with `-n=1`); the seconds of that compile.
+pub fn nativeCompileTick() -> Result<metamodelica::Real> {
     #[cfg(all(feature = "native", not(target_arch = "wasm32")))]
-    {
-        let (prefix, missing) = native::compile_deferred().inspect_err(|e| {
-            let _ = openmodelica_util::Error::addCompilerError(ArcStr::from(*e));
-        })?;
-        if !missing.is_empty() {
-            not_native(&prefix, &missing)?;
-        }
-    }
-    Ok(())
+    let busy = native::take_compiled_here();
+    #[cfg(not(all(feature = "native", not(target_arch = "wasm32"))))]
+    let busy = std::time::Duration::ZERO;
+    openmodelica_util::System::realtimeTickBefore(
+        openmodelica_util::ClockIndexes::RT_CLOCK_BUILD_MODEL,
+        u64::try_from(busy.as_nanos()).unwrap_or(u64::MAX),
+    )?;
+    Ok(metamodelica::OrderedFloat(busy.as_secs_f64()))
 }
 
 /// `CodegenWasmJit.finishCompile`: force the model's wasm modules to finish

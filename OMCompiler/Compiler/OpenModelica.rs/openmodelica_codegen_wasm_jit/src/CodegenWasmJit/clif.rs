@@ -343,10 +343,13 @@ impl NativeModule {
         Ok(id)
     }
 
-    pub(crate) fn finish(self) -> Result<Vec<u8>> {
+    /// Writes the object file `path`.
+    pub(crate) fn write(self, path: &str) -> Result<()> {
+        let file = std::fs::File::create(path).map_err(|_| "CodegenNative: cannot write the object file")?;
         self.module
             .finish()
-            .emit()
+            .object
+            .write_stream(std::io::BufWriter::new(file))
             .map_err(|_| "CodegenNative: failed to write the object file")
     }
 

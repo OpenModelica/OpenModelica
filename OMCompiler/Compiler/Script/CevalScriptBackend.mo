@@ -6089,7 +6089,7 @@ algorithm
         //SimCodeUtil.generateInitData(indexed_dlow_1, classname, filenameprefix, init_filename,
         //  starttime_r, stoptime_r, interval_r, tolerance_r, method_str,options_str,outputFormat_str);
 
-        // translateModel started it for the compile of the native code.
+        // translateModel started it when the native code began to compile.
         if not Config.simCodeCranelift() then
           System.realtimeTick(ClockIndexes.RT_CLOCK_BUILD_MODEL);
         end if;

@@ -11,6 +11,92 @@ fn runtime_call(name: &'static str, params: &'static [VTy], result: Option<VTy>)
     Op::CCall(Arc::new(CFn::runtime(name, params, result)))
 }
 
+/// Ops past which [`Split::emit`] moves code into functions of its own: the
+/// memory of Cranelift grows with the variables times the blocks of a function.
+/// `OMC_NATIVE_SPLIT_OPS` overrides it.
+pub(crate) fn split_ops() -> usize {
+    static N: std::sync::OnceLock<usize> = std::sync::OnceLock::new();
+    *N.get_or_init(|| {
+        std::env::var("OMC_NATIVE_SPLIT_OPS")
+            .ok()
+            .and_then(|v| v.parse().ok())
+            .unwrap_or(1 << 15)
+    })
+}
+
+/// The functions that [`Split::emit`] moved code of a native function into, with
+/// its pointer parameters: name, locals and ops.
+pub(crate) struct Split {
+    name: String,
+    pub(crate) made: Vec<(String, Vec<VTy>, Vec<Op>)>,
+}
+
+impl Split {
+    pub(crate) fn new(name: String) -> Self {
+        Split { name, made: Vec::new() }
+    }
+
+    /// `piece` for each of `items` in `ctx` until it holds [`split_ops`] ops, the
+    /// rest in functions `<name>_split<k>` that `ctx` calls in order. The pieces
+    /// share only the parameters and what `setup` makes in each function. With
+    /// `release`, a split function releases the slots of its pieces at its end.
+    pub(crate) fn emit<S, T>(
+        &mut self,
+        ctx: &mut FnCtx,
+        release: bool,
+        items: impl IntoIterator<Item = T>,
+        mut setup: impl FnMut(&mut FnCtx) -> S,
+        mut piece: impl FnMut(&mut FnCtx, &S, T) -> Result<()>,
+    ) -> Result<()> {
+        use we::Instruction as I;
+        let limit = split_ops();
+        let mut items = items.into_iter().peekable();
+        if items.peek().is_some() && ctx.instr_len() < limit {
+            let state = setup(ctx);
+            while ctx.instr_len() < limit {
+                let Some(item) = items.next() else {
+                    return Ok(());
+                };
+                piece(ctx, &state, item)?;
+            }
+        }
+        while items.peek().is_some() {
+            let name = format!("{}_split{}", self.name, self.made.len());
+            let sim = ctx.sim()?.clone();
+            let mut c = FnCtx::new_native_params(sim, ctx.by_name, &mut *ctx.literals, ctx.n_params);
+            c.eq = ctx.eq;
+            c.emit(I::Block(we::BlockType::Empty));
+            c.c_return = Some(c.ctrl_depth());
+            let state = setup(&mut c);
+            while c.instr_len() < limit {
+                let Some(item) = items.next() else {
+                    break;
+                };
+                piece(&mut c, &state, item)?;
+            }
+            c.emit(I::End);
+            c.c_return = None;
+            if release {
+                let slots = c.c_slots.clone();
+                super::c_arrays::release_slots(&mut c, &slots);
+            }
+            let (locals, ops) = c.finish_native();
+            for param in 0..ctx.n_params {
+                ctx.emit(I::LocalGet(param));
+            }
+            ctx.emit(Op::CCall(Arc::new(CFn {
+                name: name.clone().into(),
+                params: vec![VTy::Ptr; ctx.n_params as usize].into(),
+                result: None,
+                agg: None,
+            })));
+            ctx.emit_error_check();
+            self.made.push((name, locals, ops));
+        }
+        Ok(())
+    }
+}
+
 fn emit_error_check(ctx: &mut FnCtx) {
     use we::Instruction as I;
     ctx.emit(I::LocalGet(1));
@@ -259,13 +345,15 @@ pub(crate) fn emit_nls_equation(
 /// 2 and 3, or in a Jacobian 3 and 4 after `jacobian`: the iteration
 /// variables, the inner equations that `equations` emits and releases the
 /// slots of, and `res[k] = exp` for `residuals`. A nonlinear system first
-/// checks that the iteration variables are finite.
+/// checks that the iteration variables are finite. A long one goes partly
+/// into the functions of `split`.
 pub(crate) fn emit_residual(
     ctx: &mut FnCtx,
+    split: &mut Split,
     index: i32,
     nonlinear: bool,
     crefs: &[metamodelica::Ref<DAE::ComponentRef>],
-    equations: impl FnOnce(&mut FnCtx) -> Result<()>,
+    equations: impl FnOnce(&mut FnCtx, &mut Split) -> Result<()>,
     residuals: &[Residual],
 ) -> Result<()> {
     use we::Instruction as I;
@@ -277,12 +365,13 @@ pub(crate) fn emit_residual(
     let outer = ctx.c_return.replace(ctx.ctrl_depth());
     profile_all(ctx, true, index)?;
     profile_block(ctx, true, Some(1), index)?;
-    let value = ctx.alloc_temp(WTy::F64);
     let dyn_iter = has_dyn_iter(ctx, crefs)?;
     if nonlinear && dyn_iter {
         emit_finite_check(ctx, index, crefs, (xloc, res))?;
     }
-    for (i, cref) in crefs.iter().enumerate().filter(|_| nonlinear && !dyn_iter) {
+    let checked = crefs.iter().enumerate().filter(|_| nonlinear && !dyn_iter);
+    let temp = |ctx: &mut FnCtx| ctx.alloc_temp(WTy::F64);
+    split.emit(ctx, true, checked, temp, |ctx, &value, (i, cref)| {
         let mut name = String::new();
         if !push_dumped_cref(cref, &mut name) {
             return Err("CodegenWasmJit: iteration variable name is not lowered for a C model");
@@ -306,16 +395,21 @@ pub(crate) fn emit_residual(
         ctx.emit(runtime_call("omc_nls_iteration_var_not_finite", PARAMS, None));
         ctx.emit_error_check();
         ctx.emit(I::End);
-    }
+        Ok(())
+    })?;
     if dyn_iter {
         emit_iter_copy(ctx, crefs, xloc, false)?;
     } else {
-        for (i, cref) in crefs.iter().enumerate() {
-            emit_assign_from(ctx, cref, xloc, i)?;
-        }
+        split.emit(
+            ctx,
+            true,
+            crefs.iter().enumerate(),
+            |_| (),
+            |ctx, _, (i, cref)| emit_assign_from(ctx, cref, xloc, i),
+        )?;
     }
     let inner = ctx.c_slots.len();
-    equations(ctx)?;
+    equations(ctx, split)?;
     let inner = inner..ctx.c_slots.len();
     ctx.eq = index;
     // With a loop of runtime size the positions after it are only known at
@@ -328,6 +422,37 @@ pub(crate) fn emit_residual(
         ctx.emit(I::LocalGet(res));
         ctx.emit(I::LocalSet(next));
     }
+    match next {
+        None => split.emit(
+            ctx,
+            true,
+            residuals,
+            |_| (),
+            |ctx, _, r| emit_residual_store(ctx, res, None, r),
+        )?,
+        Some(_) => {
+            for r in residuals {
+                emit_residual_store(ctx, res, next, r)?;
+            }
+        }
+    }
+    profile_all(ctx, false, index)?;
+    if nonlinear {
+        emit_last_equation(ctx, index);
+    }
+    ctx.emit(I::End);
+    ctx.c_return = outer;
+    let slots: Vec<_> = (0..ctx.c_slots.len())
+        .filter(|k| !inner.contains(k))
+        .map(|k| ctx.c_slots[k].clone())
+        .collect();
+    super::c_arrays::release_slots(ctx, &slots);
+    Ok(())
+}
+
+/// `res[at] = exp` of `residual`, or with `next` at the position it holds.
+fn emit_residual_store(ctx: &mut FnCtx, res: u32, next: Option<u32>, residual: &Residual) -> Result<()> {
+    use we::Instruction as I;
     let store = |ctx: &mut FnCtx, at: u32, exp: &DAE::Exp| -> Result<()> {
         ctx.emit(I::LocalGet(next.unwrap_or(res)));
         let w = compile_exp(ctx, exp)?;
@@ -344,43 +469,29 @@ pub(crate) fn emit_residual(
         }
         Ok(())
     };
-    for residual in residuals {
-        let (at, exp, iter) = match residual {
-            Residual::At(at, exp) => (*at, exp, None),
-            Residual::Loop(at, iter, exp) => (*at, exp, Some(iter)),
-        };
-        match exp_sigty(exp)? {
-            SigTy::Real | SigTy::Int | SigTy::Bool => {}
-            // `copy_real_array_data_mem(exp, res + res_index)`.
-            SigTy::Array { elem, .. } if *elem == SigTy::Real && iter.is_none() && next.is_none() => {
-                use super::c_arrays::{A, call};
-                let arr = super::c_arrays::compile_array(ctx, exp)?;
-                ctx.emit(I::LocalGet(arr));
-                ctx.emit(I::LocalGet(res));
-                ctx.emit(I::I32Const(8 * at as i32));
-                ctx.emit(I::I32Add);
-                ctx.emit(call("copy_real_array_data_mem", &[A::Arr, A::P], None));
-                continue;
-            }
-            _ => return Err("CodegenWasmJit: array residual is not lowered for a C model"),
+    let (at, exp, iter) = match residual {
+        Residual::At(at, exp) => (*at, exp, None),
+        Residual::Loop(at, iter, exp) => (*at, exp, Some(iter)),
+    };
+    match exp_sigty(exp)? {
+        SigTy::Real | SigTy::Int | SigTy::Bool => {}
+        // `copy_real_array_data_mem(exp, res + res_index)`.
+        SigTy::Array { elem, .. } if *elem == SigTy::Real && iter.is_none() && next.is_none() => {
+            use super::c_arrays::{A, call};
+            let arr = super::c_arrays::compile_array(ctx, exp)?;
+            ctx.emit(I::LocalGet(arr));
+            ctx.emit(I::LocalGet(res));
+            ctx.emit(I::I32Const(8 * at as i32));
+            ctx.emit(I::I32Add);
+            ctx.emit(call("copy_real_array_data_mem", &[A::Arr, A::P], None));
+            return Ok(());
         }
-        match iter {
-            None => store(ctx, at, exp)?,
-            Some(iter) => super::generic_calls::emit_loops(ctx, &[iter], &mut |ctx, _| store(ctx, at, exp))?,
-        }
+        _ => return Err("CodegenWasmJit: array residual is not lowered for a C model"),
     }
-    profile_all(ctx, false, index)?;
-    if nonlinear {
-        emit_last_equation(ctx, index);
+    match iter {
+        None => store(ctx, at, exp),
+        Some(iter) => super::generic_calls::emit_loops(ctx, &[iter], &mut |ctx, _| store(ctx, at, exp)),
     }
-    ctx.emit(I::End);
-    ctx.c_return = outer;
-    let slots: Vec<_> = (0..ctx.c_slots.len())
-        .filter(|k| !inner.contains(k))
-        .map(|k| ctx.c_slots[k].clone())
-        .collect();
-    super::c_arrays::release_slots(ctx, &slots);
-    Ok(())
 }
 
 /// Calls of the equation functions `calls` in a residual function:
