@@ -76,6 +76,7 @@ protected
   import NBVariable.{VariablePointers, VarData};
   import StrongComponent = NBStrongComponent;
   import Partition = NBPartition;
+  import Resizable = NBResizable;
 
   // Util import
   import Array;
@@ -88,6 +89,7 @@ protected
   import Vector;
 
 public
+  constant String VIRTUAL_STR = "$VIRT";
   type MatrixStrictness  = enumeration(LINEAR, MATCHING, SORTING, FULL);
 
   function strictnessString
@@ -1202,6 +1204,7 @@ public
       array<UnorderedMap<ComponentRef, Dependency>> dependencies;
       array<UnorderedSet<ComponentRef>> repetitions;
       array<list<ComponentRef>> solved_crefs;
+      list<LoopMembers> loops "the virtual elements of each algebraic loop, see sparsityVirtualCref";
     end SPARSITY;
 
     function createFull
@@ -1412,6 +1415,24 @@ public
       all_deps := UnorderedSet.unique_list(all_deps, ComponentRef.hash, ComponentRef.isEqual);
     end sparsityAddTemplates;
 
+    function sparsityIsVirtual
+      input ComponentRef cref;
+      output Boolean b = ComponentRef.firstName(ComponentRef.last(cref)) == VIRTUAL_STR;
+    end sparsityIsVirtual;
+
+    function sparsityVirtualCref
+      "The virtual variable of a variable of an algebraic loop, $VIRT.x for x. The sparsity
+      pattern resolves its dependencies at runtime with the blocks of the loop."
+      input ComponentRef cref;
+      output ComponentRef virtual;
+    protected
+      InstNode qual;
+    algorithm
+      qual := ComponentRef.node(ComponentRef.last(cref));
+      qual := InstNode.rename(VIRTUAL_STR, qual);
+      virtual := ComponentRef.append(cref, ComponentRef.fromNode(qual, Type.INTEGER()));
+    end sparsityVirtualCref;
+
     function fullToSparsity
       input Matrix full;
       input list<StrongComponent> comps;
@@ -1423,6 +1444,7 @@ public
       output Matrix sparsity;
 
       type Dependencies = list<ComponentRef>;
+      type Indices = list<Integer>;
     algorithm
       sparsity := match full
         local
@@ -1449,12 +1471,25 @@ public
           list<UnorderedSet<ComponentRef>> reps = {};
           list<list<ComponentRef>> solved_crefs = {};
           list<ComponentRef> iter_names;
+          list<ComponentRef> rec_iters;
           UnorderedSet<ComponentRef> own_iters;
           UnorderedMap<ComponentRef, Dependencies> seed_elements = UnorderedMap.new<Dependencies>(ComponentRef.hash, ComponentRef.isEqual);
           UnorderedSet<ComponentRef> no_iters = UnorderedSet.new(ComponentRef.hash, ComponentRef.isEqual);
           UnorderedMap<ComponentRef, SliceAliases> slice_map = UnorderedMap.new<SliceAliases>(ComponentRef.hash, ComponentRef.isEqual);
           UnorderedMap<ComponentRef, InnerTemplates> template_map = UnorderedMap.new<InnerTemplates>(ComponentRef.hash, ComponentRef.isEqual);
-          Boolean handled, loop_union, single;
+          Boolean handled, tpl_handled, loop_union, single, is_virtual;
+          Option<LoopMembers> virtual_members;
+          LoopMembers members;
+          UnorderedSet<ComponentRef> virtual_vars = UnorderedSet.new(ComponentRef.hash, ComponentRef.isEqual) "loop variables solved by their loops only";
+          UnorderedMap<ComponentRef, Positions> partial_vars = UnorderedMap.new<Positions>(ComponentRef.hash, ComponentRef.isEqual) "loop variables with other elements solved elsewhere, the positions of the loop elements";
+          UnorderedSet<ComponentRef> loop_vvars;
+          list<LoopMembers> loops = {};
+          ComponentRef v_base;
+          VirtualDep vdep;
+          list<Iterator> row_iters;
+          InnerTemplates own_templates;
+          UnorderedMap<ComponentRef, InnerTemplates> own_map;
+          StrongComponent comp;
           UnorderedSet<ComponentRef> loop_deps;
           list<ComponentRef> alias_deps, template_deps;
           UnorderedMap<ComponentRef, Dependency> eqn_deps;
@@ -1470,12 +1505,19 @@ public
           list<tuple<list<Condition>, LocalDep>> cond_deps;
           list<ConditionGroup> cond_groups;
           list<tuple<Iterator, UnorderedMap<ComponentRef, Dependency>, UnorderedSet<ComponentRef>>> extra_rows;
+          list<tuple<Iterator, list<LocalDep>>> cond_rows "dependencies of virtual loop rows that hold for some iterations only";
+          list<LocalDep> row_local;
           list<ComponentRef> row_crefs, uncovered;
           Boolean ok;
           Boolean non_empty, restricted;
           Iterator cond_iter, tpl_iter;
+          list<Iterator> tpl_iters "the boxes of the iterations the component solves";
           UnorderedMap<ComponentRef, Dependency> c_map;
           UnorderedSet<ComponentRef> c_rep;
+          UnorderedMap<ComponentRef, Indices> loop_slices;
+          Iterator block_iter;
+          list<ComponentRef> block_keys;
+          UnorderedMap<ComponentRef, Dependency> block_seeds;
 
         case FULL() algorithm
           // create the equation name -> index map
@@ -1493,8 +1535,8 @@ public
 
           // slices of a for-equation solved as scalar equations share its name, full only has
           // the dependencies of one of them
-          for comp in comps loop
-            for eqn in StrongComponent.getEquations(comp) loop
+          for c in comps loop
+            for eqn in StrongComponent.getEquations(c) loop
               eqn_name := Equation.getEqnName(eqn);
               () := match UnorderedMap.get(eqn_name, first_eqns)
                 local
@@ -1515,22 +1557,70 @@ public
           //    if it is EITHER inner or result, map all deps with tmp
           //    if it is an inner equation save the mapping to tmp name -> deps
           //    if it is a result equation save the mapping to final name -> deps
-          for comp in comps loop
+          for tpl in sparsityLoopComps(comps, seed_set, pder_set, isAdjoint) loop
+            (comp, virtual_members) := tpl;
+            is_virtual := isSome(virtual_members);
             eqns      := StrongComponent.getEquations(comp);
             var_crefs := StrongComponent.getVariableCrefs(comp);
 
+            // the variables of the loop are virtual columns, its equations virtual rows
+            loop_vvars := UnorderedSet.new(ComponentRef.hash, ComponentRef.isEqual);
+            if is_virtual then
+              SOME(members) := virtual_members;
+              eqns := sparsityLoopEquations(comp);
+              for m in members loop
+                (iter, dep_cref) := m;
+                pder_cref := ComponentRef.stripSubscriptsAll(dep_cref);
+                if ComponentRef.isEqual(pder_cref, dep_cref) then
+                  UnorderedSet.add(pder_cref, virtual_vars);
+                else
+                  UnorderedMap.add(pder_cref, sparsityAddPositions(iter, dep_cref, UnorderedMap.getOrDefault(pder_cref, partial_vars, {})), partial_vars);
+                end if;
+                v_base := sparsityVirtualCref(pder_cref);
+                UnorderedSet.add(v_base, loop_vvars);
+                UnorderedSet.add(v_base, seed_set);
+                UnorderedMap.add(v_base, v_base, diff_map);
+              end for;
+              loops := list((Util.tuple21(m), sparsityVirtualCref(Util.tuple22(m))) for m in members) :: loops;
+            end if;
+
             // an algebraic loop of independent blocks gets elementwise dependencies
             (comp_pder_crefs, comp_tmp_crefs) := List.splitOnTrue(var_crefs, function sparsityFilterSet(set = pder_set));
-            handled := StrongComponent.isAlgebraicLoop(comp) and listEmpty(comp_pder_crefs)
-              and sparsityLoopBlocks(comp, var_crefs, full.dependencies, index_map, seed_set, inner_map, inner_keys, template_map, slice_map, seed_elements);
+            handled := false;
+            if StrongComponent.isAlgebraicLoop(comp) and not is_virtual then
+              (handled, block_iter, block_keys, block_seeds) := sparsityLoopBlocks(comp, var_crefs, full.dependencies, index_map, seed_set, inner_map, inner_keys, template_map, slice_map, seed_elements);
+            end if;
+            // the result variables of independent blocks are rows of the block frame
+            if handled and not listEmpty(comp_pder_crefs) then
+              (iter_names, _, _) := Iterator.getFrames(block_iter);
+              for key in list(k for k guard sparsityFilterSet(k, pder_set) in block_keys) loop
+                dep_map := UnorderedMap.new<Dependency>(ComponentRef.hash, ComponentRef.isEqual);
+                rep_set := UnorderedSet.new(ComponentRef.hash, ComponentRef.isEqual);
+                sparsityAddSeedDeps(list(({Util.tuple21(t)}, Util.tuple22(t), false) for t in UnorderedMap.toList(block_seeds)),
+                  UnorderedSet.fromList(iter_names, ComponentRef.hash, ComponentRef.isEqual), seed_elements, diff_map, seed_set, dep_map, rep_set);
+                sparsityRemoveCovered(dep_map, rep_set);
+                eqn_names     := Equation.getEqnName(listHead(eqns)) :: eqn_names;
+                eqn_iters     := block_iter :: eqn_iters;
+                deps          := dep_map :: deps;
+                reps          := rep_set :: reps;
+                solved_crefs  := {if isAdjoint then ComponentRef.copySubscripts(key, ComponentRef.stripSubscriptsAll(UnorderedMap.getSafe(ComponentRef.stripSubscriptsAll(key), diff_map, sourceInfo())))
+                  else BVariable.getPartnerCref(key, function BVariable.getVarPDer(isTmp = false))} :: solved_crefs;
+              end for;
+            end if;
             // all inner variables of a loop depend on the union of its equations, add it once
             single := List.hasOneElement(eqns) and not StrongComponent.isAlgebraicLoop(comp);
-            loop_union := not handled and List.hasSeveralElements(eqns) and listEmpty(comp_pder_crefs);
+            loop_union := not handled and not is_virtual and List.hasSeveralElements(eqns) and listEmpty(comp_pder_crefs);
             loop_deps := UnorderedSet.new(ComponentRef.hash, ComponentRef.isEqual);
+            loop_slices := UnorderedMap.new<Indices>(ComponentRef.hash, ComponentRef.isEqual);
+            for slice in listAppend(StrongComponent.getResidualSlices(comp), sparsityInnerSlices(comp)) loop
+              UnorderedMap.add(Equation.getEqnName(Slice.getT(slice)), listAppend(slice.indices,
+                UnorderedMap.getOrDefault(Equation.getEqnName(Slice.getT(slice)), loop_slices, {})), loop_slices);
+            end for;
             for eqn in (if handled then {} else eqns) loop
               eqn_name    := Equation.getEqnName(eqn);
               eqn_index   := UnorderedMap.getSafe(eqn_name, index_map, sourceInfo());
               eqn_iter    := Equation.getForIterator(Pointer.access(eqn));
+              tpl_iters   := sparsityTemplateIterators(comp, eqn_iter);
               eqn_deps    := full.dependencies[eqn_index];
               eqn_reps    := full.repetitions[eqn_index];
               if isSome(vars) and UnorderedSet.contains(eqn_name, shared_names) then
@@ -1539,6 +1629,20 @@ public
                 eqn_reps := UnorderedSet.new(ComponentRef.hash, ComponentRef.isEqual);
                 collectDependenciesEquation(Pointer.access(eqn), NBPartition.Kind.ODE, full_vars.map, eqn_deps,
                   UnorderedMap.new<Solvability>(ComponentRef.hash, ComponentRef.isEqual), eqn_reps);
+              end if;
+              // the iterations of a loop are given by its slices
+              row_iters := {};
+              if is_virtual and UnorderedMap.contains(eqn_name, loop_slices) and List.hasSeveralElements(List.unique(UnorderedMap.getSafe(eqn_name, loop_slices, sourceInfo()))) then
+                // the rows of a virtual loop are its iterations, as boxes
+                row_iters := sparsityBoxIterators(eqn_iter, UnorderedMap.getSafe(eqn_name, loop_slices, sourceInfo()));
+              elseif UnorderedMap.contains(eqn_name, loop_slices) then
+                (eqn_deps, eqn_reps, ok) := sparsityBindIterations(eqn, UnorderedMap.getSafe(eqn_name, loop_slices, sourceInfo()), eqn_deps, eqn_reps);
+                if ok then
+                  eqn_iter := Iterator.EMPTY();
+                end if;
+              end if;
+              if listEmpty(row_iters) then
+                row_iters := {eqn_iter};
               end if;
               origins     := UnorderedMap.new<ComponentRef>(ComponentRef.hash, ComponentRef.isEqual);
               template_crefs := {};
@@ -1557,25 +1661,41 @@ public
                   in UnorderedMap.toList(eqn_deps)) loop
                 (dep_cref, dep) := tpl;
                 repeated := UnorderedSet.contains(UnorderedMap.getOrDefault(dep_cref, origins, dep_cref), eqn_reps);
+                vdep := sparsityVirtualDep(dep_cref, eqn_iter, virtual_vars, partial_vars);
                 (inner_deps, changed) := match UnorderedMap.get(dep_cref, inner_map)
+                  case _ guard vdep == VirtualDep.ONLY
+                    then ({sparsityVirtualCref(dep_cref)}, true);
                   // with resizable arrays other slices of the variable (e.g. solved by an algebraic
                   // loop) can have the same iterator but another range, also use their dependencies
-                  case SOME(inner_deps) guard Flags.getConfigBool(Flags.RESIZABLE_ARRAYS) and not sparsityFilterSet(dep_cref, seed_set) and ComponentRef.hasSubscripts(dep_cref) algorithm
-                    // only if several components solve slices of it (with the same cref, but other ranges,
-                    // or another cref), the variable a single component solves has no other dependencies
+                  // other components can solve other slices of the variable (with the same cref, but other
+                  // ranges, or another cref), the stored dependencies are those of this slice only
+                  case SOME(inner_deps) guard not sparsityFilterSet(dep_cref, seed_set) and ComponentRef.hasSubscripts(dep_cref) algorithm
                     solved_keys := UnorderedMap.getOrDefault(ComponentRef.stripSubscriptsAll(dep_cref), inner_keys, {});
                     inner_opt := UnorderedMap.get(ComponentRef.stripSubscriptsAll(dep_cref), inner_map);
                     if listLength(solved_keys) > 1 and isSome(inner_opt) then
                       // the templates of the slices address their elements, the iterators of whole
                       // dependencies of other slices can not be matched
-                      (handled, template_deps, conditionals, uncovered) := sparsityTemplateDeps(dep_cref, template_map, eqn_iter, inner_map, inner_keys);
-                      if handled then
+                      (tpl_handled, template_deps, conditionals, uncovered) := sparsityTemplateDeps(dep_cref, template_map, eqn_iter, inner_map, inner_keys);
+                      if tpl_handled then
                         template_deps := listAppend(template_deps, List.flatten(list(sparsityExpandForeignIterators(c, no_iters, seed_elements) for c in uncovered)));
-                        inner_deps := UnorderedSet.unique_list(listAppend(inner_deps, template_deps), ComponentRef.hash, ComponentRef.isEqual);
+                        inner_deps := if Flags.getConfigBool(Flags.RESIZABLE_ARRAYS) then UnorderedSet.unique_list(listAppend(inner_deps, template_deps), ComponentRef.hash, ComponentRef.isEqual) else template_deps;
                         cond_deps := listAppend(list((Util.tuple21(c), (Util.tuple22(c), dep, repeated)) for c in conditionals), cond_deps);
                       else
                         inner_deps := UnorderedSet.unique_list(listAppend(inner_deps, List.flatten(list(sparsityExpandForeignIterators(c, no_iters, seed_elements)
                           for c guard not List.contains(inner_deps, c, ComponentRef.isEqual) in Util.getOption(inner_opt)))), ComponentRef.hash, ComponentRef.isEqual);
+                      end if;
+                    else
+                      // the restricted templates of the same cref give the dependencies of some iterations only
+                      own_templates := list(t for t guard(ComponentRef.isEqual(Util.tuple31(t), dep_cref))
+                        in UnorderedMap.getOrDefault(ComponentRef.stripSubscriptsAll(dep_cref), template_map, {}));
+                      if List.hasSeveralElements(own_templates) then
+                        own_map := UnorderedMap.new<InnerTemplates>(ComponentRef.hash, ComponentRef.isEqual);
+                        UnorderedMap.add(ComponentRef.stripSubscriptsAll(dep_cref), own_templates, own_map);
+                        (tpl_handled, template_deps, conditionals, uncovered) := sparsityTemplateDeps(dep_cref, own_map, eqn_iter, inner_map, inner_keys);
+                        if tpl_handled then
+                          inner_deps := listAppend(template_deps, List.flatten(list(sparsityExpandForeignIterators(c, no_iters, seed_elements) for c in uncovered)));
+                          cond_deps := listAppend(list((Util.tuple21(c), (Util.tuple22(c), dep, repeated)) for c in conditionals), cond_deps);
+                        end if;
                       end if;
                     end if;
                   then (inner_deps, true);
@@ -1612,20 +1732,34 @@ public
                     end if;
                   then (inner_deps, changed);
                 end match;
+                // the elements solved elsewhere are found as usual
+                if vdep == VirtualDep.BOTH then
+                  inner_deps := sparsityVirtualCref(dep_cref) :: inner_deps;
+                  changed := true;
+                end if;
                 local_deps := (inner_deps, dep, repeated) :: local_deps;
               end for;
 
               // a recurrence x[i] = f(x[i + 1]) depends on all elements its chain reaches
               if not Iterator.isEmpty(eqn_iter) and not StrongComponent.isAlgebraicLoop(comp)
                  and sparsityIsRecurrence(var_crefs, UnorderedMap.keyList(eqn_deps), origins) then
-                local_deps := list((list(if sparsityCrefHasIterator(c) then ComponentRef.stripSubscriptsAll(c) else c for c in Util.tuple31(d)), Util.tuple32(d), Util.tuple33(d))
-                  for d in listAppend(list(Util.tuple22(c) for c in cond_deps), local_deps));
-                cond_deps := {};
+                (iter_names, _, _) := Iterator.getFrames(eqn_iter);
+                rec_iters := sparsityRecurrenceIterators(var_crefs, UnorderedMap.keyList(eqn_deps), origins, iter_names);
+                iter_names := list(c for c guard not List.contains(rec_iters, c, ComponentRef.isEqual) in iter_names);
+                local_deps := list(sparsityRecurrenceDep(d, iter_names) for d in local_deps);
+                cond_deps := list((list(c for c guard List.contains(iter_names, Util.tuple21(c), ComponentRef.isEqual) in Util.tuple21(cd)),
+                  sparsityRecurrenceDep(Util.tuple22(cd), iter_names)) for cd in cond_deps);
+                local_deps := listAppend(list(Util.tuple22(cd) for cd guard listEmpty(Util.tuple21(cd)) in cond_deps), local_deps);
+                cond_deps := list(cd for cd guard not listEmpty(Util.tuple21(cd)) in cond_deps);
                 changed := true;
               end if;
 
               // dependencies of some iterations only, the iterations of a loop are not its rows
-              if StrongComponent.isAlgebraicLoop(comp) then
+              cond_deps := list(c for c guard Util.tuple31(sparsityRestrictIterator(eqn_iter, Util.tuple21(c))) in cond_deps);
+              if is_virtual then
+                cond_groups := sparsityGroupConditions(cond_deps);
+                tpl_iter := Iterator.EMPTY();
+              elseif StrongComponent.isAlgebraicLoop(comp) then
                 local_deps := listAppend(list(Util.tuple22(c) for c in cond_deps), local_deps);
                 cond_groups := {};
                 tpl_iter := Iterator.EMPTY();
@@ -1633,9 +1767,54 @@ public
                 cond_groups := sparsityGroupConditions(cond_deps);
                 tpl_iter := eqn_iter;
               end if;
+              // the slices are iterations of the iterator of the equation
+              if not Iterator.isEqual(tpl_iter, Equation.getForIterator(Pointer.access(eqn))) then
+                tpl_iters := {tpl_iter};
+              end if;
 
               pder_crefs := comp_pder_crefs;
               tmp_crefs := comp_tmp_crefs;
+
+              // a row of the loop, see resolveLoopPairs
+              if is_virtual then
+                (iter_names, _, _) := Iterator.getFrames(eqn_iter);
+                own_iters := UnorderedSet.fromList(iter_names, ComponentRef.hash, ComponentRef.isEqual);
+                for r_iter in row_iters loop
+                  // dependencies of some iterations only are extra rows of these iterations
+                  row_local := local_deps;
+                  cond_rows := {};
+                  for group in cond_groups loop
+                    (non_empty, restricted, cond_iter) := sparsityRestrictIterator(r_iter, Util.tuple21(group));
+                    if non_empty and restricted then
+                      cond_rows := (cond_iter, Util.tuple22(group)) :: cond_rows;
+                    elseif non_empty then
+                      row_local := listAppend(Util.tuple22(group), row_local);
+                    end if;
+                  end for;
+                  (dep_map, rep_set) := sparsityLoopRowDeps(row_local, own_iters, seed_elements, diff_map, seed_set);
+                  // the loop variables of the row can also be in dependencies of some iterations only
+                  row_crefs := sparsityLoopRow(if listEmpty(cond_rows) then dep_map else Util.tuple21(sparsityLoopRowDeps(
+                    listAppend(row_local, List.flatten(list(Util.tuple22(c) for c in cond_rows))), own_iters, seed_elements, diff_map, seed_set)),
+                    loop_vvars, iter_names, r_iter, virtual_vars, partial_vars);
+                  if not listEmpty(row_crefs) then
+                    eqn_names     := eqn_name :: eqn_names;
+                    eqn_iters     := r_iter :: eqn_iters;
+                    deps          := dep_map :: deps;
+                    reps          := rep_set :: reps;
+                    solved_crefs  := row_crefs :: solved_crefs;
+                    for cond_row in cond_rows loop
+                      (dep_map, rep_set) := sparsityLoopRowDeps(Util.tuple22(cond_row), own_iters, seed_elements, diff_map, seed_set);
+                      eqn_names     := eqn_name :: eqn_names;
+                      eqn_iters     := Util.tuple21(cond_row) :: eqn_iters;
+                      deps          := dep_map :: deps;
+                      reps          := rep_set :: reps;
+                      solved_crefs  := row_crefs :: solved_crefs;
+                    end for;
+                  end if;
+                end for;
+                pder_crefs := {};
+                tmp_crefs := {};
+              end if;
 
               // handle result rows
               if not listEmpty(pder_crefs) then
@@ -1673,8 +1852,8 @@ public
                   inner_deps := UnorderedMap.keyList(eqn_deps);
                 end if;
                 inner_deps := List.filterOnTrue(List.flatten(list(sparsityExpandSlice(c, diff_map) for c in inner_deps)), function sparsityFilterSet(set = seed_set));
-                for cref in pder_crefs loop
-                  sparsityAddInner(cref, sparsityAddTemplates(sparsityTemplateKey(cref, template_crefs), inner_deps, tpl_iter, cond_groups, template_map, diff_map, seed_set), inner_map, inner_keys);
+                for cref in sparsityLoopSolved(comp, pder_crefs) loop
+                  sparsityAddInner(cref, UnorderedSet.unique_list(List.flatten(list(sparsityAddTemplates(sparsityTemplateKey(cref, template_crefs), inner_deps, i, cond_groups, template_map, diff_map, seed_set) for i in tpl_iters)), ComponentRef.hash, ComponentRef.isEqual), inner_map, inner_keys);
                 end for;
                 // the rows of an elementwise equation are its elements
                 pder_crefs := list(sparsityTemplateKey(cref, template_crefs) for cref in pder_crefs);
@@ -1751,8 +1930,8 @@ public
                     UnorderedSet.add(c, loop_deps);
                   end for;
                 else
-                  for cref in tmp_crefs loop
-                    sparsityAddInner(cref, sparsityAddTemplates(sparsityTemplateKey(cref, template_crefs), inner_deps, tpl_iter, cond_groups, template_map, diff_map, seed_set), inner_map, inner_keys);
+                  for cref in sparsityLoopSolved(comp, tmp_crefs) loop
+                    sparsityAddInner(cref, UnorderedSet.unique_list(List.flatten(list(sparsityAddTemplates(sparsityTemplateKey(cref, template_crefs), inner_deps, i, cond_groups, template_map, diff_map, seed_set) for i in tpl_iters)), ComponentRef.hash, ComponentRef.isEqual), inner_map, inner_keys);
                   end for;
                 end if;
                 sparsityAddSliceAlias(Pointer.access(eqn), tmp_crefs, seed_set, slice_map);
@@ -1761,7 +1940,7 @@ public
 
             if loop_union then
               inner_deps := UnorderedSet.toList(loop_deps);
-              for cref in var_crefs loop
+              for cref in sparsityLoopSolved(comp, var_crefs) loop
                 sparsityAddInner(cref, inner_deps, inner_map, inner_keys, true);
                 sparsityAddTemplate(sparsityTemplateKey(cref, {}), inner_deps, template_map);
               end for;
@@ -1772,14 +1951,16 @@ public
           equation_iterators  = listArray(listReverse(eqn_iters)),
           dependencies        = listArray(listReverse(deps)),
           repetitions         = listArray(listReverse(reps)),
-          solved_crefs        = listArray(listReverse(solved_crefs)));
+          solved_crefs        = listArray(listReverse(solved_crefs)),
+          loops               = listReverse(loops));
 
         case EMPTY() then SPARSITY(
           equation_names      = listArray({}),
           equation_iterators  = listArray({}),
           dependencies        = listArray({}),
           repetitions         = listArray({}),
-          solved_crefs        = listArray({}));
+          solved_crefs        = listArray({}),
+          loops               = {});
 
         else algorithm
           Error.addMessage(Error.INTERNAL_ERROR,{getInstanceName() + " failed because of wrong matrix type.
@@ -1791,6 +1972,430 @@ public
         print(toString(sparsity) + "\n");
       end if;
     end fullToSparsity;
+
+    function sparsityLoopComps
+      "the components with the loop members of algebraic loops whose blocks are resolved at runtime
+      (see sparsityVirtualMembers), those come with their inner components instead of after them.
+      The initial guesses of iteration arrays are skipped."
+      input list<StrongComponent> comps;
+      input UnorderedSet<ComponentRef> seed_set;
+      input UnorderedSet<ComponentRef> pder_set;
+      input Boolean isAdjoint;
+      output list<tuple<StrongComponent, Option<LoopMembers>>> result = {};
+      type Comps = list<StrongComponent>;
+    protected
+      list<StrongComponent> inner_comps;
+      Option<LoopMembers> members;
+      UnorderedSet<ComponentRef> iteration_arrays = UnorderedSet.new(ComponentRef.hash, ComponentRef.isEqual);
+      UnorderedMap<ComponentRef, Comps> solvers = UnorderedMap.new<Comps>(ComponentRef.hash, ComponentRef.isEqual);
+      ComponentRef name;
+    algorithm
+      for comp in comps loop
+        for cref in StrongComponent.getVariableCrefs(comp) loop
+          name := ComponentRef.stripSubscriptsAll(cref);
+          UnorderedMap.add(name, comp :: UnorderedMap.getOrDefault(name, solvers, {}), solvers);
+        end for;
+        sparsityAddIterationArrays(comp, iteration_arrays);
+      end for;
+
+      for comp in comps loop
+        // the initial guess of an iteration array (see Tearing.iterationArrays) is overwritten by its loop
+        if not StrongComponent.isAlgebraicLoop(comp) and not UnorderedSet.isEmpty(iteration_arrays) and List.all(StrongComponent.getVariableCrefs(comp),
+           function sparsityFilterSet(set = iteration_arrays)) then
+          continue;
+        end if;
+        members := if isAdjoint then NONE() else sparsityVirtualMembers(comp, solvers, seed_set, pder_set);
+        if isSome(members) then
+          inner_comps := sparsityInnerComps(comp);
+          result := list(t for t guard not List.any(inner_comps, function sparsityCompRefEq(c1 = Util.tuple21(t))) in result);
+          result := (comp, members) :: result;
+          continue;
+        end if;
+        result := (comp, NONE()) :: result;
+      end for;
+      result := listReverse(result);
+    end sparsityLoopComps;
+
+    function sparsityVirtualMembers
+      "The elements an algebraic loop solves, with the iterators of their elements, if its variables
+      are virtual: no part of them is a seed or a result. Its blocks are resolved at runtime (see
+      sparsityVirtualCref). Elements of the variables can be solved elsewhere."
+      input StrongComponent comp;
+      input UnorderedMap<ComponentRef, list<StrongComponent>> solvers;
+      input UnorderedSet<ComponentRef> seed_set;
+      input UnorderedSet<ComponentRef> pder_set;
+      output Option<LoopMembers> members = NONE();
+    protected
+      LoopMembers result = {}, parts = {};
+      ComponentRef name;
+      Boolean ok;
+      list<StrongComponent> inner_comps;
+      UnorderedSet<ComponentRef> whole = UnorderedSet.new(ComponentRef.hash, ComponentRef.isEqual);
+    algorithm
+      if not StrongComponent.isAlgebraicLoop(comp) then
+        return;
+      end if;
+      inner_comps := sparsityInnerComps(comp);
+      for cref in StrongComponent.getVariableCrefs(comp) loop
+        name := ComponentRef.stripSubscriptsAll(cref);
+        if sparsityFilterSet(name, seed_set) or sparsityFilterSet(name, pder_set) then
+          return;
+        end if;
+        // variables solved by the loop only are whole members
+        if not UnorderedSet.contains(name, whole) and List.all(UnorderedMap.getOrDefault(name, solvers, {}),
+           function sparsityIsLoopComp(loop_comp = comp, inner_comps = inner_comps)) then
+          UnorderedSet.add(name, whole);
+          result := (Iterator.EMPTY(), name) :: result;
+        end if;
+      end for;
+      () := match StrongComponent.removeAlias(comp)
+        local
+          list<Slice<VariablePointer>> iteration_vars;
+        case StrongComponent.ALGEBRAIC_LOOP(strict = NBTearing.TEARING_SET(iteration_vars = iteration_vars)) algorithm
+          for slice in iteration_vars loop
+            name := BVariable.getVarName(Slice.getT(slice));
+            if not UnorderedSet.contains(name, whole) then
+              if not listEmpty(slice.indices) then
+                return;
+              end if;
+              result := (Iterator.EMPTY(), name) :: result;
+            end if;
+          end for;
+        then ();
+        else algorithm
+          return;
+        then ();
+      end match;
+      for c in inner_comps loop
+        if not List.all(StrongComponent.getVariableCrefs(c), function sparsityFilterSet(set = whole)) then
+          (parts, ok) := sparsityAddMember(c, parts);
+          if not ok then
+            return;
+          end if;
+        end if;
+      end for;
+      members := SOME(listAppend(listReverse(result), listReverse(parts)));
+    end sparsityVirtualMembers;
+
+    function sparsityAddMember
+      "adds the elements an inner component of an algebraic loop solves, false if they can not be given"
+      input StrongComponent comp;
+      input output LoopMembers members;
+      output Boolean ok = true;
+    algorithm
+      () := match comp
+        case StrongComponent.SINGLE_COMPONENT() algorithm
+          members := (Iterator.EMPTY(), BVariable.getVarName(comp.var)) :: members;
+        then ();
+        case StrongComponent.SLICED_COMPONENT() guard not sparsityCrefHasIterator(comp.var_cref) algorithm
+          members := (Iterator.EMPTY(), comp.var_cref) :: members;
+        then ();
+        case StrongComponent.RESIZABLE_COMPONENT() algorithm
+          (members, ok) := sparsityAddSliceMembers(comp.var_cref, comp.eqn, members);
+        then ();
+        case StrongComponent.GENERIC_COMPONENT() algorithm
+          (members, ok) := sparsityAddSliceMembers(comp.var_cref, comp.eqn, members);
+        then ();
+        else algorithm
+          ok := false;
+        then ();
+      end match;
+    end sparsityAddMember;
+
+    function sparsityAddSliceMembers
+      "adds the elements a slice of a for-equation solves, one member per box of its iterations"
+      input ComponentRef cref;
+      input Slice<EquationPointer> eqn;
+      input output LoopMembers members;
+      output Boolean ok = true;
+    protected
+      Iterator iter = Equation.getForIterator(Pointer.access(Slice.getT(eqn)));
+      Option<Iterator> o_iter;
+    algorithm
+      if Iterator.isEmpty(iter) then
+        ok := not sparsityCrefHasIterator(cref);
+        members := (iter, cref) :: members;
+      elseif listEmpty(eqn.indices) then
+        members := (iter, cref) :: members;
+      else
+        for part in Resizable.boxes(eqn.indices, Iterator.sizes(iter, true)) loop
+          o_iter := Resizable.restrictIterator(iter, part);
+          if isNone(o_iter) then
+            ok := false;
+            return;
+          end if;
+          members := (Util.getOption(o_iter), cref) :: members;
+        end for;
+      end if;
+    end sparsityAddSliceMembers;
+
+    function sparsityAddPositions
+      "adds the flat positions (zero based) of the elements of a member of an algebraic loop"
+      input Iterator iter;
+      input ComponentRef cref;
+      input output Positions positions;
+    protected
+      Option<UnorderedMap<ComponentRef, Expression>> values;
+    algorithm
+      if Iterator.isEmpty(iter) then
+        positions := sparsityPosition(cref) :: positions;
+        return;
+      end if;
+      for idx in 0:Iterator.size(iter, true) - 1 loop
+        values := Resizable.pointValues(iter, idx);
+        positions := (match values
+          local
+            UnorderedMap<ComponentRef, Expression> value_map;
+          case SOME(value_map) then sparsityPosition(Resizable.bindCref(cref, value_map));
+          else -1;
+        end match) :: positions;
+      end for;
+    end sparsityAddPositions;
+
+    function sparsityPosition
+      "the flat position (zero based, last dimension fastest) of an element, -1 if it is no literal element"
+      input ComponentRef cref;
+      output Integer pos = 0;
+    protected
+      list<Subscript> subs = ComponentRef.subscriptsAllFlat(cref);
+      list<Integer> sizes = {};
+      Integer value;
+    algorithm
+      for part in ComponentRef.toListReverse(ComponentRef.stripSubscriptsAll(cref)) loop
+        sizes := listAppend(sizes, list(Dimension.size(d, true) for d in Type.arrayDims(ComponentRef.nodeType(part))));
+      end for;
+      if listLength(subs) <> listLength(sizes) then
+        pos := -1;
+        return;
+      end if;
+      for tpl in List.zip(subs, sizes) loop
+        pos := match Util.tuple21(tpl)
+          case Subscript.INDEX(index = Expression.INTEGER(value)) then pos * Util.tuple22(tpl) + value - 1;
+          else -1;
+        end match;
+        if pos < 0 then
+          return;
+        end if;
+      end for;
+    end sparsityPosition;
+
+    function sparsityVirtualDep
+      "how a dependency on a variable of a virtual loop is resolved, see VirtualDep"
+      input ComponentRef cref;
+      input Iterator iter "the iterator of the equation using cref";
+      input UnorderedSet<ComponentRef> virtual_vars;
+      input UnorderedMap<ComponentRef, Positions> partial_vars;
+      output VirtualDep vdep = VirtualDep.NO;
+    protected
+      ComponentRef name = ComponentRef.stripSubscriptsAll(cref);
+      Positions positions, own;
+      Boolean any_in, any_out;
+    algorithm
+      if UnorderedSet.contains(name, virtual_vars) then
+        vdep := VirtualDep.ONLY;
+      elseif UnorderedMap.contains(name, partial_vars) then
+        positions := UnorderedMap.getSafe(name, partial_vars, sourceInfo());
+        own := sparsityAddPositions(iter, cref, {});
+        if listEmpty(own) or List.contains(own, -1, intEq) then
+          vdep := VirtualDep.BOTH;
+        else
+          any_in := List.any(list(List.contains(positions, p, intEq) for p in own), Util.id);
+          any_out := not List.all(list(List.contains(positions, p, intEq) for p in own), Util.id);
+          vdep := if any_in and any_out then VirtualDep.BOTH elseif any_in then VirtualDep.ONLY else VirtualDep.NO;
+        end if;
+      end if;
+    end sparsityVirtualDep;
+
+    function sparsityTemplateIterators
+      "the boxes of the iterations a sliced component solves, the iterator itself if it solves all"
+      input StrongComponent comp;
+      input Iterator iter;
+      output list<Iterator> iters = {iter};
+    protected
+      list<Integer> indices;
+    algorithm
+      if Iterator.isEmpty(iter) then
+        return;
+      end if;
+      indices := match StrongComponent.removeAlias(comp)
+        local
+          Slice<EquationPointer> eqn_slice;
+        case StrongComponent.SLICED_COMPONENT(eqn = eqn_slice) then eqn_slice.indices;
+        case StrongComponent.GENERIC_COMPONENT(eqn = eqn_slice) then eqn_slice.indices;
+        else {};
+      end match;
+      if not listEmpty(indices) then
+        iters := sparsityBoxIterators(iter, indices);
+      end if;
+    end sparsityTemplateIterators;
+
+    function sparsityBoxIterators
+      "the iterator restricted to the boxes of the given iterations, the iterator itself if they are none"
+      input Iterator iter;
+      input list<Integer> indices;
+      output list<Iterator> iters = {};
+    protected
+      Option<Iterator> o_iter;
+    algorithm
+      for part in Resizable.boxes(indices, Iterator.sizes(iter, true)) loop
+        o_iter := Resizable.restrictIterator(iter, part);
+        if isNone(o_iter) then
+          iters := {iter};
+          return;
+        end if;
+        iters := Util.getOption(o_iter) :: iters;
+      end for;
+      iters := listReverse(iters);
+    end sparsityBoxIterators;
+
+    function sparsityIsLoopComp
+      input StrongComponent comp;
+      input StrongComponent loop_comp;
+      input list<StrongComponent> inner_comps;
+      output Boolean b = referenceEq(comp, loop_comp) or List.any(inner_comps, function sparsityCompRefEq(c1 = comp));
+    end sparsityIsLoopComp;
+
+    function sparsityCompRefEq
+      input StrongComponent c1;
+      input StrongComponent c2;
+      output Boolean b = referenceEq(c1, c2);
+    end sparsityCompRefEq;
+
+    function sparsityLoopEquations
+      "the residual equations of an algebraic loop and the equations of its inner components"
+      input StrongComponent comp;
+      output list<Pointer<Equation>> eqns;
+    algorithm
+      eqns := listAppend(StrongComponent.getEquations(comp), List.flatten(list(StrongComponent.getEquations(c) for c in sparsityInnerComps(comp))));
+    end sparsityLoopEquations;
+
+    function sparsityLoopRowDeps
+      "the seeds of the resolved dependencies of a row of an algebraic loop"
+      input list<LocalDep> local_deps;
+      input UnorderedSet<ComponentRef> own_iters;
+      input UnorderedMap<ComponentRef, list<ComponentRef>> seed_elements;
+      input UnorderedMap<ComponentRef, ComponentRef> diff_map;
+      input UnorderedSet<ComponentRef> seed_set;
+      output UnorderedMap<ComponentRef, Dependency> dep_map = UnorderedMap.new<Dependency>(ComponentRef.hash, ComponentRef.isEqual);
+      output UnorderedSet<ComponentRef> rep_set = UnorderedSet.new(ComponentRef.hash, ComponentRef.isEqual);
+    algorithm
+      sparsityAddSeedDeps(local_deps, own_iters, seed_elements, diff_map, seed_set, dep_map, rep_set);
+      sparsityRemoveCovered(dep_map, rep_set);
+    end sparsityLoopRowDeps;
+
+    function sparsityLoopRow
+      "The virtual variables of the row of an equation of an algebraic loop: its own variables
+      of the loop, with all iterators of the equation if there are some. All variables of an
+      equation are in the same block of the loop. Elements of partial variables are rows only if
+      they are in the loop for all iterations of the row."
+      input UnorderedMap<ComponentRef, Dependency> dep_map;
+      input UnorderedSet<ComponentRef> loop_vars;
+      input list<ComponentRef> iter_names;
+      input Iterator row_iter;
+      input UnorderedSet<ComponentRef> virtual_vars;
+      input UnorderedMap<ComponentRef, Positions> partial_vars;
+      output list<ComponentRef> rows = {};
+    protected
+      list<ComponentRef> own, full;
+      ComponentRef name;
+    algorithm
+      own := list(c for c guard UnorderedSet.contains(ComponentRef.stripSubscriptsAll(c), loop_vars) in UnorderedMap.keyList(dep_map));
+      full := list(c for c guard List.all(iter_names, function sparsityCrefHasIteratorNamed(cref = c)) in own);
+      for c in (if listEmpty(full) then own else full) loop
+        name := ComponentRef.stripSubscriptsAll(sparsityRealCref(c));
+        if UnorderedSet.contains(name, virtual_vars) or sparsityInLoop(sparsityRealCref(c), row_iter, UnorderedMap.getOrDefault(name, partial_vars, {})) then
+          rows := c :: rows;
+        end if;
+      end for;
+    end sparsityLoopRow;
+
+    function sparsityRealCref
+      "the variable of a virtual variable"
+      input ComponentRef virtual;
+      output ComponentRef cref = ComponentRef.stripFirst(virtual);
+    end sparsityRealCref;
+
+    function sparsityInLoop
+      "true if all elements of the cref in the iterations are loop elements"
+      input ComponentRef cref;
+      input Iterator iter;
+      input Positions positions;
+      output Boolean b;
+    protected
+      Positions own;
+    algorithm
+      own := sparsityAddPositions(iter, cref, {});
+      b := not listEmpty(positions) and List.all(list(List.contains(positions, p, intEq) for p in own), Util.id);
+    end sparsityInLoop;
+
+    function sparsityCrefHasIteratorNamed
+      input ComponentRef iter;
+      input ComponentRef cref;
+      output Boolean b = List.any(list(Expression.containsCref(Subscript.toExp(s), iter) for s guard(not Subscript.isWhole(s)) in ComponentRef.subscriptsAllFlat(cref)), Util.id);
+    end sparsityCrefHasIteratorNamed;
+
+    function sparsityLoopSolved
+      "the elements an algebraic loop solves of the given variables, other elements can be solved
+      elsewhere. The variables themselves for other components and with resizable arrays (their
+      literal positions are only those at the analysis sizes)."
+      input StrongComponent comp;
+      input list<ComponentRef> crefs;
+      output list<ComponentRef> solved;
+    algorithm
+      if StrongComponent.isAlgebraicLoop(comp) and not Flags.getConfigBool(Flags.RESIZABLE_ARRAYS) then
+        solved := list(c for c guard List.contains(crefs, ComponentRef.stripSubscriptsAll(c), ComponentRef.isEqual)
+          in StrongComponent.getSolvedCrefs(comp));
+      else
+        solved := crefs;
+      end if;
+    end sparsityLoopSolved;
+
+    function sparsityAddIterationArrays
+      "adds the whole iteration variables of an algebraic loop"
+      input StrongComponent comp;
+      input UnorderedSet<ComponentRef> set;
+    algorithm
+      () := match StrongComponent.removeAlias(comp)
+        local
+          list<Slice<VariablePointer>> iteration_vars;
+        case StrongComponent.ALGEBRAIC_LOOP(strict = NBTearing.TEARING_SET(iteration_vars = iteration_vars)) algorithm
+          for slice in iteration_vars loop
+            if listEmpty(slice.indices) then
+              UnorderedSet.add(BVariable.getVarName(Slice.getT(slice)), set);
+            end if;
+          end for;
+        then ();
+        else ();
+      end match;
+    end sparsityAddIterationArrays;
+
+    function sparsityInnerSlices
+      "the equation slices of the sliced inner components of an algebraic loop"
+      input StrongComponent comp;
+      output list<Slice<EquationPointer>> slices = {};
+    algorithm
+      for c in sparsityInnerComps(comp) loop
+        slices := match c
+          case StrongComponent.SLICED_COMPONENT() then c.eqn :: slices;
+          case StrongComponent.RESIZABLE_COMPONENT() then c.eqn :: slices;
+          case StrongComponent.GENERIC_COMPONENT() then c.eqn :: slices;
+          else slices;
+        end match;
+      end for;
+    end sparsityInnerSlices;
+
+    function sparsityInnerComps
+      "the inner components of an algebraic loop"
+      input StrongComponent comp;
+      output list<StrongComponent> comps;
+    algorithm
+      comps := match StrongComponent.removeAlias(comp)
+        local
+          array<StrongComponent> inner_comps;
+        case StrongComponent.ALGEBRAIC_LOOP(strict = NBTearing.TEARING_SET(innerEquations = inner_comps)) then arrayList(inner_comps);
+        else {};
+      end match;
+    end sparsityInnerComps;
 
     function sparsityElementwise
       "An array equation (or the array body of a for-equation) whose array occurrences are all
@@ -1856,10 +2461,11 @@ public
     end sparsityElementwise;
 
     function sparsityResolveLookups
-      "x[{a, a + 1, ..., b}[e]] -> x[a - 1 + e]. The bound index e of an inner equation can be
-      outside of its range for some rows (e.g. i - 1 for i = 1), where the lookup in the
-      generated pattern code fails, but a plain index only addresses a wrong column. Any
-      other subscript that indexes an expression gives the whole variable."
+      "Lookups in integer literal tables stay array based, the generated pattern code evaluates
+      them per row: x[{a, a + 1, ..., b}[e]] -> x[a - 1 + e], x[{3, 2, 5}[e]] -> x[if 1 <= e and
+      e <= 3 then {3, 2, 5}[e] else 0]. The bound index e of an inner equation can be outside of
+      the table for some rows (e.g. i - 1 for i = 1), index 0 is no element. Any other subscript
+      that indexes an expression gives the whole variable."
       input output ComponentRef cref;
     protected
       list<Subscript> subs;
@@ -1870,19 +2476,61 @@ public
       end if;
       subs := list(match s
           local
-            Expression e, index;
-            array<Expression> e_arr;
-          case Subscript.INDEX(index = Expression.SUBSCRIPTED_EXP(exp = Expression.ARRAY(elements = e_arr), subscripts = {Subscript.INDEX(index = index)}))
-            guard(sparsityIsUnitRange(arrayList(e_arr)))
-            then Subscript.INDEX(sparsitySimplify(Expression.MULTARY({Expression.INTEGER(Expression.integerValue(arrayGet(e_arr, 1))), index},
-              {Expression.INTEGER(1)}, Operator.makeAdd(Type.INTEGER()))));
+            Expression e;
           case Subscript.INDEX(index = e) guard(Expression.contains(e, Expression.isSubscriptedExp)) algorithm
-            ok := false;
-          then s;
+            e := Expression.map(e, sparsityResolveLookup);
+            ok := ok and not Expression.contains(e, sparsityIsForeignLookup);
+          then Subscript.INDEX(sparsitySimplify(e));
           else s;
         end match for s in ComponentRef.getSubscripts(cref));
       cref := if ok then ComponentRef.setSubscripts(subs, cref) else ComponentRef.stripSubscriptsAll(cref);
     end sparsityResolveLookups;
+
+    function sparsityResolveLookup
+      "see sparsityResolveLookups"
+      input output Expression exp;
+    protected
+      list<Expression> elems;
+      array<Expression> e_arr;
+      Integer n;
+      Expression index, cond;
+    algorithm
+      exp := match exp
+        case Expression.SUBSCRIPTED_EXP(exp = Expression.ARRAY(elements = e_arr), subscripts = {Subscript.INDEX(index = index)})
+          guard(Array.all(e_arr, Expression.isInteger)) algorithm
+          elems := arrayList(e_arr);
+          n := listLength(elems);
+          if sparsityIsUnitRange(elems) then
+            exp := sparsitySimplify(Expression.MULTARY({Expression.INTEGER(Expression.integerValue(listHead(elems))), index},
+              {Expression.INTEGER(1)}, Operator.makeAdd(Type.INTEGER())));
+          elseif Expression.isInteger(index) then
+            n := Expression.integerValue(index);
+            exp := if n >= 1 and n <= listLength(elems) then listGet(elems, n) else Expression.INTEGER(0);
+          else
+            cond := Expression.LBINARY(
+              Expression.RELATION(Expression.INTEGER(1), Operator.makeLessEq(Type.INTEGER()), index, -1),
+              Operator.makeAnd(Type.BOOLEAN()),
+              Expression.RELATION(index, Operator.makeLessEq(Type.INTEGER()), Expression.INTEGER(n), -1));
+            exp := Expression.IF(Type.INTEGER(), cond, Expression.SUBSCRIPTED_EXP(exp.exp, exp.subscripts, exp.ty, exp.split), Expression.INTEGER(0));
+          end if;
+        then exp;
+        else exp;
+      end match;
+    end sparsityResolveLookup;
+
+    function sparsityIsForeignLookup
+      "a lookup in anything but an integer literal table"
+      input Expression exp;
+      output Boolean b;
+    protected
+      array<Expression> e_arr;
+    algorithm
+      b := match exp
+        case Expression.SUBSCRIPTED_EXP(exp = Expression.ARRAY(elements = e_arr)) then not Array.all(e_arr, Expression.isInteger);
+        case Expression.SUBSCRIPTED_EXP() then true;
+        else false;
+      end match;
+    end sparsityIsForeignLookup;
 
     function sparsityIsUnitRange
       input list<Expression> elems;
@@ -1984,6 +2632,9 @@ public
       input UnorderedMap<ComponentRef, SliceAliases> slice_map;
       input UnorderedMap<ComponentRef, list<ComponentRef>> seed_elements;
       output Boolean success = false;
+      output Iterator block_iter = Iterator.EMPTY() "the frame of the blocks";
+      output list<ComponentRef> block_keys = {} "the loop variables in the block frame";
+      output UnorderedMap<ComponentRef, Dependency> block_seeds = UnorderedMap.new<Dependency>(ComponentRef.hash, ComponentRef.isEqual);
     protected
       list<Pointer<Equation>> eqns;
       UnorderedSet<ComponentRef> loop_vars = UnorderedSet.new(ComponentRef.hash, ComponentRef.isEqual);
@@ -1997,6 +2648,7 @@ public
       Integer eqn_index, n;
       Iterator iter;
       Boolean changed, ok;
+      Dependency dep;
       LoopMap d;
       Option<LoopMap> od;
       list<LoopDimMap> m;
@@ -2029,6 +2681,7 @@ public
       end for;
       infos := listReverse(infos);
       (_, block_iters, _, _) := listHead(infos);
+      block_iter := UnorderedMap.getSafe(Util.tuple41(listHead(infos)), eqn_iters, sourceInfo());
       n := listLength(block_iters);
       UnorderedMap.add(Util.tuple41(listHead(infos)), list((k, Expression.INTEGER(0)) for k in 1:n), shifts);
 
@@ -2080,11 +2733,14 @@ public
         d := UnorderedMap.getSafe(eqn_name, shifts, sourceInfo());
         own_iters := UnorderedSet.fromList(frame, ComponentRef.hash, ComponentRef.isEqual);
         for c in others loop
+          dep := UnorderedMap.getSafe(c, dependencies[UnorderedMap.getSafe(eqn_name, index_map, sourceInfo())], sourceInfo());
           deps := sparsityLoopResolve(c, seed_set, inner_map, template_map, slice_map, UnorderedMap.getSafe(eqn_name, eqn_iters, sourceInfo()), inner_keys);
           deps := List.flatten(list(sparsityExpandForeignIterators(x, own_iters, seed_elements) for x in deps));
           for x in deps loop
             if sparsityInSet(x, seed_set) or UnorderedSet.contains(x, seed_set) then
-              seeds := sparsityLoopToBlock(x, frame, d, block_iters) :: seeds;
+              stripped := sparsityLoopToBlock(x, frame, d, block_iters);
+              seeds := stripped :: seeds;
+              UnorderedMap.add(stripped, dep, block_seeds);
             end if;
           end for;
         end for;
@@ -2094,6 +2750,7 @@ public
       for v in UnorderedSet.toList(loop_vars) loop
         sparsityAddInner(v, list(if sparsityCrefHasIterator(c) then ComponentRef.stripSubscriptsAll(c) else c for c in seeds), inner_map, inner_keys);
         sparsityAddTemplate(UnorderedMap.getSafe(v, keys, sourceInfo()), seeds, template_map);
+        block_keys := UnorderedMap.getSafe(v, keys, sourceInfo()) :: block_keys;
       end for;
       if Flags.isSet(Flags.BLT_MATRIX_DUMP) then
         print("[sparsityLoopBlocks] independent blocks " + List.toString(list(UnorderedMap.getSafe(v, keys, sourceInfo()) for v in UnorderedSet.toList(loop_vars)), ComponentRef.toString)
@@ -2294,6 +2951,9 @@ public
     type Condition = tuple<ComponentRef, Expression> "an iterator and the range it is restricted to";
     type ConditionalDeps = tuple<list<Condition>, list<ComponentRef>> "dependencies of some iterations only";
     type LocalDep = tuple<list<ComponentRef>, Dependency, Boolean> "resolved dependencies of a dependency of an equation, repeated";
+    type LoopMembers = list<tuple<Iterator, ComponentRef>> "the elements of an algebraic loop, by an iterator and a cref with its iterators";
+    type Positions = list<Integer>;
+    type VirtualDep = enumeration(NO "no virtual variable", ONLY "elements of a loop", BOTH "elements of a loop and others");
     type ConditionGroup = tuple<list<Condition>, list<LocalDep>>;
 
     function sparsityGroupConditions
@@ -2368,6 +3028,7 @@ public
     protected
       Iterator key_iter;
       list<Condition> conditions;
+      list<Expression> guards;
       list<ComponentRef> tpl_deps;
       ComponentRef stripped = ComponentRef.stripSubscriptsAll(cref);
       InnerTemplates templates = UnorderedMap.getOrDefault(stripped, template_map, {});
@@ -2388,7 +3049,7 @@ public
       end if;
       for template in templates loop
         (key, key_deps, key_iter) := template;
-        (status, bindings, conditions) := sparsityUnify(ComponentRef.subscriptsAllWithWholeFlat(key), subs, key_iter, exact_literals);
+        (status, bindings, conditions, guards) := sparsityUnify(ComponentRef.subscriptsAllWithWholeFlat(key), subs, key_iter, exact_literals);
         if status == UnifyStatus.UNKNOWN then
           return;
         elseif status == UnifyStatus.MATCHED then
@@ -2402,6 +3063,7 @@ public
               tpl_deps := ComponentRef.stripSubscriptsAll(d) :: tpl_deps;
             else
               dep := ComponentRef.mapExp(ComponentRef.mapExp(dep, function sparsityBind(bindings = bindings)), sparsitySimplify);
+              dep := sparsityGuard(dep, guards);
               dep := sparsityResolveLookups(dep);
               if sparsityInBounds(dep) then
                 tpl_deps := dep :: tpl_deps;
@@ -2552,6 +3214,17 @@ public
       end for;
     end sparsityBoxInterval;
 
+    function sparsityLiteralBefore
+      "a < b by a constant"
+      input Expression a;
+      input Expression b;
+      output Boolean res;
+    protected
+      Expression d = sparsitySimplify(Expression.BINARY(a, Operator.makeSub(Type.INTEGER()), b));
+    algorithm
+      res := Expression.isInteger(d) and Expression.integerValue(d) < 0;
+    end sparsityLiteralBefore;
+
     function sparsityStartsAtOrBefore
       "a <= b, for large values of the parameters (like the boxes of resizable for-equations)"
       input Expression a;
@@ -2651,6 +3324,7 @@ public
       output UnifyStatus status = UnifyStatus.MATCHED;
       output UnorderedMap<ComponentRef, Expression> bindings = UnorderedMap.new<Expression>(ComponentRef.hash, ComponentRef.isEqual);
       output list<Condition> conditions = {} "ranges of the iterators of subs for which they match";
+      output list<Expression> guards = {} "conditions that are no iterator ranges, e.g. lookups {3, 2, 5}[i] == 5";
     protected
       Expression key_exp, exp, value, offset;
       Boolean ok, negated;
@@ -2688,7 +3362,7 @@ public
                 end if;
               then ();
               case Subscript.INDEX(index = exp) algorithm
-                conditions := sparsityCondition(exp, key_exp, key_exp, conditions);
+                (conditions, guards) := sparsityCondition(exp, key_exp, key_exp, conditions, guards);
               then ();
               else ();
             end match;
@@ -2708,7 +3382,7 @@ public
                 status := UnifyStatus.UNKNOWN;
               else
                 UnorderedMap.add(iter, value, bindings);
-                (status, conditions) := sparsityKeyRange(iter, value, key_iter, conditions);
+                (status, conditions, guards) := sparsityKeyRange(iter, value, key_iter, conditions, guards);
               end if;
             else
               status := UnifyStatus.UNKNOWN;
@@ -2725,7 +3399,8 @@ public
     end sparsityUnify;
 
     function sparsitySliceContains
-      "false if a literal index is not an element of a slice with literal bounds"
+      "false if a literal index is not an element of a slice with literal bounds, or a
+      symbolic index is beyond a bound of a range by a constant (N + 1 for 1:N)"
       input Expression slice;
       input Expression index;
       output Boolean b = true;
@@ -2733,6 +3408,11 @@ public
       Integer v, start, step, stop;
     algorithm
       if not Expression.isInteger(index) then
+        b := match slice
+          case Expression.RANGE() guard(isNone(slice.step) or Expression.isOne(Util.getOption(slice.step)))
+            then not (sparsityLiteralBefore(index, slice.start) or sparsityLiteralBefore(slice.stop, index));
+          else true;
+        end match;
         return;
       end if;
       v := Expression.integerValue(index);
@@ -2758,6 +3438,7 @@ public
       input Iterator key_iter;
       output UnifyStatus status = UnifyStatus.MATCHED;
       input output list<Condition> conditions;
+      input output list<Expression> guards;
     protected
       list<ComponentRef> names;
       list<Expression> ranges;
@@ -2771,13 +3452,13 @@ public
         return;
       end if;
       () := match listGet(ranges, k)
-        case Expression.RANGE(start = start, step = NONE(), stop = stop) algorithm
+        case Expression.RANGE(start = start, stop = stop) guard(sparsityUnitStep(listGet(ranges, k))) algorithm
           if Expression.isInteger(value) then
             if not sparsitySliceContains(listGet(ranges, k), value) then
               status := UnifyStatus.DIFFERENT;
             end if;
           else
-            conditions := sparsityCondition(value, start, stop, conditions);
+            (conditions, guards) := sparsityCondition(value, start, stop, conditions, guards);
           end if;
         then ();
         else ();
@@ -2785,11 +3466,13 @@ public
     end sparsityKeyRange;
 
     function sparsityCondition
-      "i + o in start:stop -> i in start - o:stop - o"
+      "i + o in start:stop -> i in start - o:stop - o, any other expression gives the guard
+      start <= exp and exp <= stop"
       input Expression exp;
       input Expression start;
       input Expression stop;
       input output list<Condition> conditions;
+      input output list<Expression> guards;
     protected
       Boolean ok, negated;
       ComponentRef iter;
@@ -2800,8 +3483,113 @@ public
         conditions := (iter, Expression.makeRange(
           sparsitySimplify(Expression.BINARY(start, Operator.makeSub(Type.INTEGER()), offset)), NONE(),
           sparsitySimplify(Expression.BINARY(stop, Operator.makeSub(Type.INTEGER()), offset)))) :: conditions;
+      elseif sparsityHasIterator(exp) then
+        guards := (if Expression.isEqual(start, stop)
+          then Expression.RELATION(exp, Operator.makeEqual(Type.INTEGER()), start, -1)
+          else Expression.LBINARY(
+            Expression.RELATION(start, Operator.makeLessEq(Type.INTEGER()), exp, -1),
+            Operator.makeAnd(Type.BOOLEAN()),
+            Expression.RELATION(exp, Operator.makeLessEq(Type.INTEGER()), stop, -1))) :: guards;
       end if;
     end sparsityCondition;
+
+    function sparsityGuard
+      "x[e, f] -> x[if guard then e else 0, f], index 0 is no element in the generated pattern
+      code. Only for dependencies with index subscripts only, else unguarded (more entries)."
+      input output ComponentRef cref;
+      input list<Expression> guards;
+    protected
+      list<Subscript> subs;
+      Expression cond, e;
+    algorithm
+      if listEmpty(guards) or not ComponentRef.hasSubscripts(cref)
+         or listLength(ComponentRef.subscriptsAllFlat(cref)) <> listLength(ComponentRef.getSubscripts(cref))
+         or not List.all(ComponentRef.getSubscripts(cref), Subscript.isIndex)
+         or listLength(ComponentRef.getSubscripts(cref)) <> listLength(Type.arrayDims(ComponentRef.nodeType(cref))) then
+        return;
+      end if;
+      cond := List.reduce(guards, function sparsityAnd());
+      Subscript.INDEX(index = e) :: subs := ComponentRef.getSubscripts(cref);
+      cref := ComponentRef.setSubscripts(Subscript.INDEX(Expression.IF(Type.INTEGER(), cond, e, Expression.INTEGER(0))) :: subs, cref);
+    end sparsityGuard;
+
+    function sparsityAnd
+      input Expression e1;
+      input Expression e2;
+      output Expression e = Expression.LBINARY(e1, Operator.makeAnd(Type.BOOLEAN()), e2);
+    end sparsityAnd;
+
+    function sparsityRecurrenceIterators
+      "the iterators along which a recurrence reaches other elements: those of the subscripts that
+      differ between the solved variable and its other elements, all if they can not be compared"
+      input list<ComponentRef> var_crefs;
+      input list<ComponentRef> deps;
+      input UnorderedMap<ComponentRef, ComponentRef> origins;
+      input list<ComponentRef> iter_names;
+      output list<ComponentRef> rec_iters = {};
+    protected
+      ComponentRef d;
+      list<Subscript> var_subs, dep_subs;
+    algorithm
+      for v in var_crefs loop
+        var_subs := ComponentRef.subscriptsAllFlat(v);
+        for dep in deps loop
+          d := UnorderedMap.getOrDefault(dep, origins, dep);
+          if ComponentRef.isEqual(ComponentRef.stripSubscriptsAll(d), ComponentRef.stripSubscriptsAll(v)) then
+            dep_subs := ComponentRef.subscriptsAllFlat(d);
+            if listLength(dep_subs) <> listLength(var_subs) then
+              rec_iters := iter_names;
+              return;
+            end if;
+            for tpl in List.zip(var_subs, dep_subs) loop
+              if not Subscript.isEqual(Util.tuple21(tpl), Util.tuple22(tpl)) then
+                for name in iter_names loop
+                  if not List.contains(rec_iters, name, ComponentRef.isEqual) and
+                    (Expression.containsCref(Subscript.toExp(Util.tuple21(tpl)), name) or Expression.containsCref(Subscript.toExp(Util.tuple22(tpl)), name)) then
+                    rec_iters := name :: rec_iters;
+                  end if;
+                end for;
+              end if;
+            end for;
+          end if;
+        end for;
+      end for;
+      if listEmpty(rec_iters) then
+        rec_iters := iter_names;
+      end if;
+    end sparsityRecurrenceIterators;
+
+    function sparsityRecurrenceDep
+      "the dependency of all elements a recurrence reaches: the subscripts with other iterators
+      than the kept ones (of the equation, not of the recurrence) are whole"
+      input output LocalDep dep;
+      input list<ComponentRef> keep_iters;
+    algorithm
+      dep := (list(ComponentRef.mapSubscripts(c, function sparsityWholeIfIterator(keep_iters = keep_iters), true) for c in Util.tuple31(dep)), Util.tuple32(dep), Util.tuple33(dep));
+    end sparsityRecurrenceDep;
+
+    function sparsityWholeIfIterator
+      input output Subscript sub;
+      input list<ComponentRef> keep_iters;
+    algorithm
+      // the chain reaches all iterations, the guard of sparsityGuard does not apply
+      sub := match sub
+        local
+          Expression e;
+        case Subscript.INDEX(index = Expression.IF(trueBranch = e, falseBranch = Expression.INTEGER(value = 0))) then Subscript.INDEX(e);
+        else sub;
+      end match;
+      if not Subscript.isWhole(sub) and UnorderedSet.any(Expression.extractCrefs(Subscript.toExp(sub)),
+          function sparsityIsOtherIterator(keep_iters = keep_iters)) then
+        sub := Subscript.WHOLE();
+      end if;
+    end sparsityWholeIfIterator;
+
+    function sparsityIsOtherIterator
+      input ComponentRef cref;
+      input list<ComponentRef> keep_iters;
+      output Boolean b = ComponentRef.isIterator(cref) and not List.contains(keep_iters, cref, ComponentRef.isEqual);
+    end sparsityIsOtherIterator;
 
     function sparsityIsRecurrence
       "true if the equation depends on several elements of a variable it solves (its own and others)"
@@ -2991,6 +3779,52 @@ public
       output Boolean b = List.any(list(sparsityHasIterator(Subscript.toExp(s))
         for s guard(not Subscript.isWhole(s)) in ComponentRef.subscriptsAllFlat(cref)), Util.id);
     end sparsityCrefHasIterator;
+
+    function sparsityBindIterations
+      "The dependencies of some iterations of a for-equation in an algebraic loop, with its
+      iterators replaced by their values (symbolic for resizable ranges). Unchanged and false
+      if an iteration can not be bound."
+      input Pointer<Equation> eqn;
+      input list<Integer> indices;
+      input output UnorderedMap<ComponentRef, Dependency> deps;
+      input output UnorderedSet<ComponentRef> reps;
+      output Boolean bound = false;
+    protected
+      Iterator iter = Equation.getForIterator(Pointer.access(eqn));
+      Integer size;
+      Option<UnorderedMap<ComponentRef, Expression>> values;
+      UnorderedMap<ComponentRef, Expression> value_map;
+      UnorderedMap<ComponentRef, Dependency> new_deps = UnorderedMap.new<Dependency>(ComponentRef.hash, ComponentRef.isEqual);
+      UnorderedSet<ComponentRef> new_reps = UnorderedSet.new(ComponentRef.hash, ComponentRef.isEqual);
+    algorithm
+      if Iterator.isEmpty(iter) then
+        return;
+      end if;
+      size := Iterator.size(iter, true);
+      // an empty slice is the whole equation, a single iteration can be bound as well
+      if listEmpty(indices) and size == 1 then
+        indices := {0};
+      end if;
+      if listEmpty(indices) or Equation.size(eqn, true) <> size or (listLength(indices) >= size and size > 1) then
+        return;
+      end if;
+      for idx in List.unique(indices) loop
+        values := Resizable.pointValues(iter, idx);
+        if isNone(values) then
+          return;
+        end if;
+        SOME(value_map) := values;
+        for tpl in UnorderedMap.toList(deps) loop
+          UnorderedMap.add(Resizable.bindCref(Util.tuple21(tpl), value_map), Util.tuple22(tpl), new_deps);
+        end for;
+        for c in UnorderedSet.toList(reps) loop
+          UnorderedSet.add(Resizable.bindCref(c, value_map), new_reps);
+        end for;
+      end for;
+      deps := new_deps;
+      reps := new_reps;
+      bound := true;
+    end sparsityBindIterations;
 
     function sparsityLoopRows
       "The rows of an algebraic loop are the elements it solves, e.g. der(x)[1] and
@@ -4051,6 +4885,7 @@ public
       list<list<UnorderedMap<ComponentRef, Dependency>>> dependencies = {};
       list<list<UnorderedSet<ComponentRef>>> repetitions = {};
       list<list<list<ComponentRef>>> solved_crefs = {};
+      list<list<LoopMembers>> loops = {};
     algorithm
       for matrix in listReverse(matrices) loop
         _ := match matrix
@@ -4060,6 +4895,7 @@ public
             dependencies        := arrayList(matrix.dependencies) :: dependencies;
             repetitions         := arrayList(matrix.repetitions) :: repetitions;
             solved_crefs        := arrayList(matrix.solved_crefs) :: solved_crefs;
+            loops               := matrix.loops :: loops;
           then ();
 
           else algorithm
@@ -4074,7 +4910,8 @@ public
         equation_iterators  = listArray(List.flatten(equation_iterators)),
         dependencies        = listArray(List.flatten(dependencies)),
         repetitions         = listArray(List.flatten(repetitions)),
-        solved_crefs        = listArray(List.flatten(solved_crefs))
+        solved_crefs        = listArray(List.flatten(solved_crefs)),
+        loops               = List.flatten(loops)
       );
     end combine;
 

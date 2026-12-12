@@ -60,6 +60,7 @@ public
   import DataReconciliation = NBDataReconciliation;
   import Jacobian = NBJacobian;
   import Partition = NBPartition;
+  import NFBackendExtension.VariableKind;
 
   // SimCode imports
   import SimCodeUtil = NSimCodeUtil;
@@ -75,6 +76,7 @@ public
 
   // Util imports
   import StringUtil;
+  import System;
 
   uniontype SparsityRow
     record SPARSITY_ROW
@@ -109,6 +111,20 @@ public
         dependencies        = list((cref, dep, rep) threaded for cref in crefs, dep in deps, rep in reps),
         solved_crefs        = list(ComponentRef.fillSubscripts(cref) for cref in solved_crefs));
     end create;
+
+    function member
+      "the row of an element of an algebraic loop that depends on itself, it marks the positions
+      of its elements (see resolveLoopPairs). Whole variables keep their name."
+      input Iterator iter;
+      input ComponentRef cref;
+      output SparsityRow row;
+    algorithm
+      row := SPARSITY_ROW(
+        equation_name       = cref,
+        equation_iterators  = SimGenericCall.SimIterator.fromIterator(iter),
+        dependencies        = {(cref, Adjacency.Dependency.DEPENDENCY(arrayCreate(0, {}), {}), false)},
+        solved_crefs        = {cref});
+    end member;
 
     function convert
       input SparsityRow row;
@@ -269,7 +285,11 @@ public
           end match;
         end for;
         if key < 0 then
-          return;
+          // the rows of the equations of algebraic loops are virtual and come last
+          if not List.all(row.solved_crefs, Adjacency.Matrix.sparsityIsVirtual) then
+            return;
+          end if;
+          key := System.intMaxLit();
         end if;
         keyed := (key, pos, row) :: keyed;
         pos := pos + 1;
@@ -304,6 +324,7 @@ public
     record SPARSITY
       list<SparsityRow> rows;
       Boolean resizable "the model has variables with resizable dimensions";
+      list<list<SparsityRow>> loops "the elements of each algebraic loop, as rows of themselves";
     end SPARSITY;
 
     record EMPTY
@@ -324,7 +345,7 @@ public
             SimVars.numScalarElems(vars));
           rows := SparsityRow.mergeScalarRows(rows);
           rows := SparsityRow.sortByResultVars(rows, vars);
-        then SPARSITY(rows, resizable);
+        then SPARSITY(rows, resizable, list(list(SparsityRow.member(Util.tuple21(m), Util.tuple22(m)) for m in l) for l in mat.loops));
         case Adjacency.EMPTY() then EMPTY();
 
         else algorithm
@@ -338,7 +359,8 @@ public
       output OldSimCode.Sparsity oldsparsity;
     algorithm
       oldsparsity := match sparsity
-        case SPARSITY() then OldSimCode.SPARSITY(list(SparsityRow.convert(row) for row in sparsity.rows), sparsity.resizable);
+        case SPARSITY() then OldSimCode.SPARSITY(list(SparsityRow.convert(row) for row in sparsity.rows), sparsity.resizable,
+          list(list(SparsityRow.convert(r) for r in l) for l in sparsity.loops));
         case EMPTY() then OldSimCode.EMPTY();
       end match;
     end convert;
@@ -582,6 +604,8 @@ public
                 then ();
             end match;
           end for;
+
+          addVirtualLoopVars(jacobian.sparsity, tmpVars, jac_map);
 
           // temporarily save the generic call map from simcode to recover it afterwards
           // we use a local map to have seperated generic call lists for each jacobian
@@ -998,6 +1022,52 @@ public
       else {};
     end match;
   end crefSubDimPairsLeafToRoot;
+
+  protected function addVirtualLoopVars
+    "The variables of algebraic loops in the sparsity pattern are the tmp variables of
+    the Jacobian under their virtual name, see Adjacency.Matrix.sparsityVirtualCref.
+    Scalarized variables get one entry at the position of their first element, like the
+    seed variables, with the number of their elements as size."
+    input Adjacency.Matrix sparsity;
+    input list<SimVar> tmpVars;
+    input UnorderedMap<ComponentRef, SimVar> jac_map;
+  protected
+    UnorderedMap<ComponentRef, SimVar> first_map;
+    UnorderedMap<ComponentRef, Integer> count_map;
+    ComponentRef name;
+    SimVar var;
+    Integer count;
+  algorithm
+    () := match sparsity
+      case Adjacency.SPARSITY(loops = _ :: _) algorithm
+        first_map := UnorderedMap.new<SimVar>(ComponentRef.hash, ComponentRef.isEqual, listLength(tmpVars));
+        count_map := UnorderedMap.new<Integer>(ComponentRef.hash, ComponentRef.isEqual, listLength(tmpVars));
+        for v in tmpVars loop
+          name := if StringUtil.startsWith(ComponentRef.firstName(ComponentRef.last(v.name)), "$pDER") then ComponentRef.stripFirst(v.name) else v.name;
+          name := ComponentRef.stripSubscriptsAll(name);
+          UnorderedMap.add(name, UnorderedMap.getOrDefault(name, count_map, 0) + 1, count_map);
+          var := UnorderedMap.getOrDefault(name, first_map, v);
+          if v.index <= var.index then
+            UnorderedMap.add(name, v, first_map);
+          end if;
+        end for;
+        for c in UnorderedSet.unique_list(list(ComponentRef.stripSubscriptsAll(Util.tuple22(m)) for m in List.flatten(sparsity.loops)), ComponentRef.hash, ComponentRef.isEqual) loop
+          name := ComponentRef.stripFirst(c);
+          var := UnorderedMap.getSafe(name, first_map, sourceInfo());
+          count := UnorderedMap.getSafe(name, count_map, sourceInfo());
+          if count > 1 or ComponentRef.hasSubscripts(var.name) then
+            var.index := var.index - crefFlatOffset(var.name);
+            var.type_ := Type.liftArrayLeft(Type.arrayElementType(var.type_), Dimension.fromInteger(count));
+          end if;
+          var.name := c;
+          var.arrayCref := NONE();
+          var.varKind := VariableKind.JAC_TMP_VAR();
+          UnorderedMap.add(c, var, jac_map);
+        end for;
+      then ();
+      else ();
+    end match;
+  end addVirtualLoopVars;
 
   protected function sortByStateIndex
     "Orders seed or result variables like the simulation variables they belong to.

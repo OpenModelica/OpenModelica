@@ -4326,6 +4326,16 @@ template jacobianVarIndex(SimVar var, Context context)
 end jacobianVarIndex;
 
 template jacobianVarOffset(SimVar var, Context context)
+  "The column or row of a variable in the resizable sparsity pattern functions.
+   The tmp variables are the virtual variables of algebraic loops, they come
+   after the real columns and rows, see resolveLoopPairs."
+::=
+  match var
+  case SIMVAR(varKind=BackendDAE.JAC_TMP_VAR()) then '(_jac_vbase + <%jacobianVarPosition(var, context)%>)'
+  else jacobianVarPosition(var, context)
+end jacobianVarOffset;
+
+template jacobianVarPosition(SimVar var, Context context)
   "jacobianVarIndex for the resizable sparsity pattern functions: runtime
    positions are read from the arrays of jacobianOffsetDecls, spelling out the
    sum for every entry makes the code quadratic in the number of arrays."
@@ -4340,7 +4350,7 @@ template jacobianVarOffset(SimVar var, Context context)
       case SIMVAR(varKind=BackendDAE.JAC_TMP_VAR()) then '_jac_off_tmp[<%index%>]'
       else jacobianVarIndex(var, context)
   else jacobianVarIndex(var, context)
-end jacobianVarOffset;
+end jacobianVarPosition;
 
 template jacobianOffsetDecls(Context context)
   "Allocates and fills the offset arrays used by jacobianVarOffset."
