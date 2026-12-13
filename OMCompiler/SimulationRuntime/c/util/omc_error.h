@@ -42,7 +42,7 @@ extern "C" {
 
 typedef struct _FILE_INFO
 {
-  const char* filename;
+  OMC_W(const char* filename);
   int lineStart;
   int colStart;
   int lineEnd;

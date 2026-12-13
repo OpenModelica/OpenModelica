@@ -7,6 +7,10 @@
 //!
 //! Fields the Rust runtime never reads keep their C name and width; pointers to
 //! types we do not follow are `*mut c_void`.
+//!
+//! The C side declares each pointer, `size_t` and `long` member with `OMC_W`
+//! (util/omc_abi.h): 8 bytes, aligned to 8, on every target. `build.rs` adds
+//! that padding to the structs here; this file declares only the members.
 
 #![allow(non_camel_case_types, non_snake_case, dead_code)]
 
@@ -67,6 +71,7 @@ impl FILE_INFO {
             lineEnd: 0,
             colEnd: 0,
             readonly: 0,
+            ..unsafe { core::mem::zeroed() }
         }
     }
 }
@@ -349,6 +354,17 @@ pub struct RESIDUAL_USERDATA {
     pub data: *mut DATA,
     pub threadData: *mut threadData_t,
     pub solverData: *mut c_void,
+}
+
+impl RESIDUAL_USERDATA {
+    pub fn new(data: *mut DATA, threadData: *mut threadData_t) -> Self {
+        RESIDUAL_USERDATA {
+            data,
+            threadData,
+            solverData: core::ptr::null_mut(),
+            ..unsafe { core::mem::zeroed() }
+        }
+    }
 }
 
 pub type residual_func_ptr = Option<unsafe extern "C" fn(*mut RESIDUAL_USERDATA, *const f64, *mut f64, *const c_int)>;

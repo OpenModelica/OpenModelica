@@ -3,8 +3,11 @@
 
 use metamodelica::Result;
 
-#[path = "../../../../../SimulationRuntime/rust/openmodelica_simulation_runtime/src/abi.rs"]
-pub(crate) mod abi;
+/// The runtime's mirror `abi.rs`, padded as its build script pads it.
+#[allow(non_camel_case_types, non_snake_case, dead_code)]
+pub(crate) mod abi {
+    include!(concat!(env!("OUT_DIR"), "/abi.rs"));
+}
 
 use crate::CodegenWasmJitFunctions::c_layout::c_offset;
 use abi::{DATA, SIMULATION_DATA, SIMULATION_INFO};

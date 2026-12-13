@@ -748,6 +748,7 @@ fn alias_dimension(md: &MODEL_DATA, al: &DATA_ALIAS, kind: usize) -> &'static DI
         numberOfDimensions: 0,
         dimensions: core::ptr::null_mut(),
         scalar_length: 1,
+        ..unsafe { core::mem::zeroed() }
     };
     let ix = al.nameID as usize;
     unsafe {

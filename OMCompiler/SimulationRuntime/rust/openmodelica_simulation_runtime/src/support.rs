@@ -837,6 +837,7 @@ pub extern "C" fn sparsePatternFromPairs(pairs: *mut SPARSE_PAIRS, nCols: c_uint
         rows: ptr::null_mut(),
         size: 0,
         capacity: 0,
+        ..unsafe { core::mem::zeroed() }
     };
     sp
 }
@@ -1260,6 +1261,7 @@ fn nonlinear_pattern(n: &omc_init::NonlinearPattern) -> *mut NONLINEAR_PATTERN {
             indexEqn: malloc_copy(&n.index_eqn),
             columns: malloc_copy(&n.columns),
             rows: malloc_copy(&n.rows),
+            ..core::mem::zeroed()
         })
     };
     p

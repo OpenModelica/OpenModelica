@@ -11,7 +11,12 @@
 // reached is unused rather than deleted.
 #![cfg_attr(not(feature = "standalone"), allow(dead_code))]
 
-pub mod abi;
+#[allow(non_camel_case_types, non_snake_case, dead_code)]
+pub mod abi {
+    //! Rust mirrors of the C runtime's ABI: `src/abi.rs` with the padding of
+    //! `OMC_W` (util/omc_abi.h) that `build.rs` adds.
+    include!(concat!(env!("OUT_DIR"), "/abi.rs"));
+}
 mod data;
 mod datarecon;
 mod engine;

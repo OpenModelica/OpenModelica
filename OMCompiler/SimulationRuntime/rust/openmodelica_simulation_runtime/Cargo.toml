@@ -114,3 +114,6 @@ openmodelica_ext_native_marshal = { path = "../../../Compiler/OpenModelica.rs/op
 [build-dependencies]
 # Compiles src/shim.c -- the setjmp/longjmp and printf-varargs half of the ABI.
 cc = "1"
+# Pads the structs of src/abi.rs as util/omc_abi.h pads the C ones.
+quote = "1"
+syn = { version = "3", features = ["full", "parsing", "printing"] }

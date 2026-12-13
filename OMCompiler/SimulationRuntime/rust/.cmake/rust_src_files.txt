@@ -132,6 +132,7 @@ openmodelica_sim_meta/src/sym_sparsity.rs
 openmodelica_sim_meta/src/sync.rs
 openmodelica_simulation_runtime/Cargo.toml
 openmodelica_simulation_runtime/build.rs
+openmodelica_simulation_runtime/abi_pad.rs
 openmodelica_simulation_runtime/src/abi.rs
 openmodelica_simulation_runtime/src/data.rs
 openmodelica_simulation_runtime/src/datarecon.rs
