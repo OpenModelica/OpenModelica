@@ -130,41 +130,30 @@ pub(super) fn compile(
 ) -> Result<Arc<CModel>> {
     let file_prefix = sim_code.fileNamePrefix.to_string();
     let prefix = openmodelica_util::System::makeC89Identifier(sim_code.fileNamePrefix.clone()).to_string();
-    let id: ArcStr = "CodegenWasmJit".into();
-    openmodelica_error::ErrorExt::setCheckpoint(id.clone());
-    let done = super::native::compile(sim_code, &prefix, guid, linearization, super::native::Target::Wasm);
-    openmodelica_error::ErrorExt::rollBack(id);
-    let missing = match done {
-        Ok(native) if native.missing.is_empty() => {
-            let wasm = native.wasm.ok_or("CodegenWasmJit: no module (internal error)")?;
-            let (found, env) = super::ext_libs::c_model_libraries(sim_code, &wasm, native.include_unit)?;
-            let mut list = String::new();
-            let mut libs = Vec::with_capacity(found.len());
-            let native = found.iter().any(|(k, _)| *k == CLibrary::Native);
-            for (kind, mut l) in found {
-                if kind == CLibrary::Include {
-                    l.name = format!("{file_prefix}_includes.wasm");
-                    write_output(&l.name, &l.bytes).map_err(|_| "CodegenWasmJit: write failed")?;
-                }
-                list.push_str(&format!("{}\t{}\n", kind.tag(), l.name));
-                libs.push(l);
-            }
-            for v in &env {
-                list.push_str(&format!("{ENV_TAG}\t{v}\n"));
-            }
-            let wasm = with_libraries(wasm, &list);
-            return Ok(Arc::new(CModel {
-                wasm,
-                libs,
-                env,
-                native,
-            }));
+    let native = super::native::compile(sim_code, &prefix, guid, linearization, super::native::Target::Wasm)?;
+    let wasm = native.wasm.ok_or("CodegenWasmJit: no module (internal error)")?;
+    let (found, env) = super::ext_libs::c_model_libraries(sim_code, &wasm, native.include_unit)?;
+    let mut list = String::new();
+    let mut libs = Vec::with_capacity(found.len());
+    let native = found.iter().any(|(k, _)| *k == CLibrary::Native);
+    for (kind, mut l) in found {
+        if kind == CLibrary::Include {
+            l.name = format!("{file_prefix}_includes.wasm");
+            write_output(&l.name, &l.bytes).map_err(|_| "CodegenWasmJit: write failed")?;
         }
-        Ok(native) => native.missing,
-        Err(e) => vec![super::native::Missing::part(&super::native::decline_key(e))],
-    };
-    super::native::report_missing("wasm-jit", &super::native::model_name(sim_code), &missing);
-    Err("CodegenWasmJit: the model is not compiled")
+        list.push_str(&format!("{}\t{}\n", kind.tag(), l.name));
+        libs.push(l);
+    }
+    for v in &env {
+        list.push_str(&format!("{ENV_TAG}\t{v}\n"));
+    }
+    let wasm = with_libraries(wasm, &list);
+    Ok(Arc::new(CModel {
+        wasm,
+        libs,
+        env,
+        native,
+    }))
 }
 
 /// The engine that runs the runtime module: wasmtime here, wasmer in the
