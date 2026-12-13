@@ -149,25 +149,14 @@ pub fn nativeEquations(
     #[cfg(all(feature = "native", not(target_arch = "wasm32")))]
     {
         let prefix = openmodelica_util::System::makeC89Identifier(simCode.fileNamePrefix.clone());
-        let id: ArcStr = "CodegenNative".into();
-        openmodelica_error::ErrorExt::setCheckpoint(id.clone());
-        let done = native::compile(
+        let native = native::compile(
             &simCode,
             &prefix,
             guid.as_str(),
             linearization.as_str(),
             native::Target::Native,
-        );
-        openmodelica_error::ErrorExt::rollBack(id);
-        let missing = match done {
-            Ok(native) if native.missing.is_empty() => {
-                return Ok(native.objects.into_iter().map(ArcStr::from).collect());
-            }
-            Ok(native) => native.missing,
-            Err(e) => vec![native::Missing::part(&native::decline_key(e))],
-        };
-        native::report_missing("cranelift", &native::model_name(&simCode), &missing);
-        Err("CodegenNative: the model is not all native code")
+        )?;
+        Ok(native.objects.into_iter().map(ArcStr::from).collect())
     }
     #[cfg(not(all(feature = "native", not(target_arch = "wasm32"))))]
     {

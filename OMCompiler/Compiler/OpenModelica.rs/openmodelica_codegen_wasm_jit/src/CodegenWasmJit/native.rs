@@ -53,9 +53,40 @@ pub(super) enum Target {
     Wasm,
 }
 
-/// The equations compiled, and the object files `<fileNamePrefix>_native<k>.o`
-/// that hold them.
+impl Target {
+    /// The value of `--simCodeTarget`.
+    fn flag(self) -> &'static str {
+        match self {
+            #[cfg(all(feature = "native", not(target_arch = "wasm32")))]
+            Target::Native => "cranelift",
+            Target::Wasm => "wasm-jit",
+        }
+    }
+}
+
+/// The model compiled for `target`. What is not lowered is an error at its
+/// place in the Modelica source.
 pub(super) fn compile(
+    sim_code: &metamodelica::Ref<SimCode::SimCode>,
+    prefix: &str,
+    guid: &str,
+    linearization: &str,
+    target: Target,
+) -> Result<Native> {
+    let id: ArcStr = "CodegenNative".into();
+    openmodelica_error::ErrorExt::setCheckpoint(id.clone());
+    let done = compile_target(sim_code, prefix, guid, linearization, target);
+    openmodelica_error::ErrorExt::rollBack(id);
+    let missing = match done {
+        Ok(native) if native.missing.is_empty() => return Ok(native),
+        Ok(native) => native.missing,
+        Err(e) => vec![Missing::part(&decline_key(e))],
+    };
+    report_missing(target.flag(), &model_name(sim_code), &missing);
+    Err("CodegenNative: the model is not compiled")
+}
+
+fn compile_target(
     sim_code: &metamodelica::Ref<SimCode::SimCode>,
     prefix: &str,
     guid: &str,
@@ -87,7 +118,7 @@ fn compile_for(
 ) -> Result<Native> {
     COMPILED_HERE.set(std::time::Duration::ZERO);
     crate::CodegenWasmJitFunctions::set_record_decls(&sim_code.recordDecls)?;
-    super::native_glue::take_declined_files();
+    super::native_glue::take_declined();
     let mi = &sim_code.modelInfo;
     let resizable = has_symbolic_dims(&mi.vars);
     if resizable && sim_code.scalarized {
@@ -430,7 +461,6 @@ fn compile_for(
     state.fuse = done.len() <= FUSE_MAX_EQUATIONS;
     let mut native = Native {
         objects: made.objects,
-        files: Vec::new(),
         missing: Vec::new(),
         wasm: None,
         include_unit: None,
@@ -447,20 +477,15 @@ fn compile_for(
     }
     let (objects, fn_missing) = native_functions(sim_code, &state, &unit)?;
     native.objects.extend(objects);
-    if fn_missing.is_empty() {
-        native.files.push("_functions.c");
-    }
     if let Some(objects) = native_records(sim_code, &state)? {
         native.objects.extend(objects);
-        native.files.push("_records.c");
     }
-    let mut files = Vec::new();
     let glue = run_workers_with(
         prefix,
         &format!("{}_native_glue", state.file_prefix),
         state.threads,
         |sink| {
-            files = super::native_glue::glue(sim_code, prefix, guid, linearization, &state, &done, sink);
+            super::native_glue::glue(sim_code, prefix, guid, linearization, &state, &done, sink);
             with_closures(Vec::new())
                 .into_iter()
                 .for_each(|f| sink(Work::Function(f)));
@@ -472,62 +497,29 @@ fn compile_for(
                 eprintln!("CodegenNative:   failed: {why}");
             }
         }
-        return Err("CodegenNative: a function of a native file did not compile (internal error)");
+        return Err("CodegenNative: a function of the model did not compile (internal error)");
     }
-    if glue.defined != 0 {
-        native.objects.extend(glue.objects);
-        native.files.extend(files);
-    }
-    native.missing = missing_parts(&native.files, eq_missing, fn_missing);
+    native.objects.extend(glue.objects);
+    native.missing = missing_parts(eq_missing, fn_missing);
     Ok(native)
 }
 
-/// The C files of the makefile (`CodegenC.tpl:simulationMakefile`), and what
-/// is in them.
-const C_FILES: [(&str, &str); 20] = [
-    (".c", "model data and inputs"),
-    ("_functions.c", "functions"),
-    ("_records.c", "records"),
-    ("_01exo.c", "external objects"),
-    ("_02nls.c", "nonlinear systems"),
-    ("_03lsy.c", "linear systems"),
-    ("_04set.c", "state sets"),
-    ("_05evt.c", "events"),
-    ("_06inz.c", "initialization"),
-    ("_07dly.c", "delays"),
-    ("_08bnd.c", "bound parameters"),
-    ("_09alg.c", "algebraic equations"),
-    ("_10asr.c", "asserts"),
-    ("_11mix.c", "mixed systems"),
-    ("_12jac.c", "Jacobians"),
-    ("_13opt.c", "optimization"),
-    ("_14lnz.c", "linearization"),
-    ("_15syn.c", "clocked partitions"),
-    ("_16dae.c", "DAE mode"),
-    ("_18spd.c", "spatialDistribution"),
-];
-
-/// What the model cannot be compiled without; empty when it is all native
-/// code. The equations and functions that are not lowered, else the parts of
+/// What the model cannot be compiled without; empty when it is all lowered.
+/// The equations and functions that are not lowered, else the other parts of
 /// the model that are not.
-fn missing_parts(files: &[&'static str], equations: Vec<Missing>, functions: Vec<Missing>) -> Vec<Missing> {
-    let declined = super::native_glue::take_declined_files();
-    let parts: Vec<Missing> = C_FILES
-        .into_iter()
-        .filter(|(f, _)| !files.contains(f))
-        .map(|(file, part)| match declined.iter().find(|(f, _)| f == file) {
-            Some((_, why)) => Missing::part(why),
-            None => Missing::part(&format!("{part} not lowered")),
-        })
+fn missing_parts(equations: Vec<Missing>, functions: Vec<Missing>) -> Vec<Missing> {
+    let parts: Vec<Missing> = super::native_glue::take_declined()
+        .iter()
+        .map(|why| Missing::part(why))
         .collect();
-    if parts.is_empty() || equations.len() + functions.len() == 0 {
+    if (parts.is_empty() || equations.is_empty()) && functions.is_empty() {
         return parts;
     }
     equations.into_iter().chain(functions).collect()
 }
 
 /// An equation, function or other part of the model that is not lowered.
-pub(super) struct Missing {
+struct Missing {
     /// Where it is in the Modelica source.
     info: Option<metamodelica::SourceInfo>,
     /// Which equation or function, empty for the model itself.
@@ -560,7 +552,7 @@ impl Missing {
         }
     }
 
-    pub(super) fn part(why: &str) -> Missing {
+    fn part(why: &str) -> Missing {
         Missing {
             info: None,
             what: String::new(),
@@ -570,7 +562,7 @@ impl Missing {
 }
 
 /// The name of the model of `sim_code`.
-pub(super) fn model_name(sim_code: &SimCode::SimCode) -> String {
+fn model_name(sim_code: &SimCode::SimCode) -> String {
     openmodelica_frontend_dump::AbsynUtil::pathString(
         sim_code.modelInfo.name.clone(),
         arcstr::literal!("."),
@@ -582,7 +574,7 @@ pub(super) fn model_name(sim_code: &SimCode::SimCode) -> String {
 
 /// One error for each of the first `missing` of `model`, at its place in the
 /// Modelica source.
-pub(super) fn report_missing(target: &str, model: &str, missing: &[Missing]) {
+fn report_missing(target: &str, model: &str, missing: &[Missing]) {
     use openmodelica_util::Error;
     const SHOWN: usize = 20;
     for m in missing.iter().take(SHOWN) {
@@ -673,20 +665,16 @@ fn include_unit(
     Ok((Some(text), unit))
 }
 
-/// The functions and descriptions of `_records.c` as native code, all or
-/// none: the objects, or `None` to keep the C file.
+/// The functions and descriptions of the records (`_records.c` of the C
+/// target): the objects, or `None` after noting why not.
 fn native_records(sim_code: &SimCode::SimCode, state: &State) -> Result<Option<Vec<String>>> {
     use crate::CodegenWasmJitFunctions::c_records;
-    let stats = std::env::var_os("OMC_NATIVE_STATS").is_some();
     let callable = state.sim.c_data.functions.clone();
     let file = match c_records::record_file(&sim_code.recordDecls, &callable) {
         Ok(file) => file,
         Err(why) => {
             let why = decline_key(why);
-            if stats {
-                eprintln!("CodegenNative: {}: records stay C: {why}", state.prefix);
-            }
-            super::native_glue::glue_declined(&state.prefix, "_records.c", &why);
+            super::native_glue::glue_declined(&state.prefix, &why);
             return Ok(None);
         }
     };
@@ -711,10 +699,11 @@ fn native_records(sim_code: &SimCode::SimCode, state: &State) -> Result<Option<V
             std::iter::once(Work::Group(0, jobs)),
         )?;
         if made.done.is_empty() {
-            if stats {
-                for why in made.declined.keys() {
-                    eprintln!("CodegenNative: {}: records stay C: {why}", state.prefix);
-                }
+            for why in made.declined.keys() {
+                super::native_glue::glue_declined(&state.prefix, &format!("records: {why}"));
+            }
+            if made.declined.is_empty() {
+                super::native_glue::glue_declined(&state.prefix, "records not lowered");
             }
             return Ok(None);
         }
@@ -740,19 +729,14 @@ fn native_records(sim_code: &SimCode::SimCode, state: &State) -> Result<Option<V
         }
         objects.extend(made.objects);
     }
-    if stats {
-        eprintln!("CodegenNative: {}: records native", state.prefix);
-    }
     Ok(Some(objects))
 }
 
-/// What [`compile`] made: the object files, and the suffixes of the files of
-/// the C target that are native as a whole.
+/// What [`compile`] made.
 pub(super) struct Native {
     pub(super) objects: Vec<String>,
-    pub(super) files: Vec<&'static str>,
     /// What the model cannot be compiled without, see [`missing_parts`].
-    pub(super) missing: Vec<Missing>,
+    missing: Vec<Missing>,
     /// The module, for [`Target::Wasm`].
     pub(super) wasm: Option<Vec<u8>>,
     /// The C of the `Include` annotations and the wrappers over them.

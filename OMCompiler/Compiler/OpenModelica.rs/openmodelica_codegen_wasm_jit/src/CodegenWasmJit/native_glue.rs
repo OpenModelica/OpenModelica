@@ -1,6 +1,5 @@
-//! Native code for whole files of a C model. When every function of a file
-//! `<prefix><suffix>` of the C templates is native, the templates do not write
-//! the file and the makefile does not compile it.
+//! The functions of a C model other than its equations and Modelica
+//! functions: the system functions, the callbacks, the data setup and `main`.
 
 use super::native::{Field, Job, State, Work, list_specs, spec_work, word_table};
 use super::*;
@@ -144,8 +143,8 @@ fn general_index(eq: &SimCode::SimEqSystem) -> Option<i32> {
     }
 }
 
-/// Gives `sink` the functions of the files that can be native as a whole, one
-/// file after the other; the suffixes of those files.
+/// Gives `sink` the functions of the model; [`glue_declined`] notes each part
+/// that is not lowered.
 #[allow(clippy::too_many_arguments)]
 pub(super) fn glue(
     sim_code: &SimCode::SimCode,
@@ -155,9 +154,8 @@ pub(super) fn glue(
     state: &State,
     done: &HashSet<i32>,
     sink: &mut dyn FnMut(Work),
-) -> Vec<&'static str> {
+) {
     let mut work = Sink(sink);
-    let mut files = Vec::new();
     let eq_fn = |index: i32| format!("{prefix}_eqFunction_{index}");
 
     // `functionAssertsforCheck`: as the table of bounds in C, an assert that
@@ -200,13 +198,13 @@ pub(super) fn glue(
         }
         b.op(I::I32Const(0));
         work.push(b.job(format!("{prefix}_checkForAsserts"), Some(VTy::I32)));
-        files.push("_10asr.c");
+    } else {
+        glue_declined(prefix, "an assert that is not native");
     }
 
     // `functionStoreDelayed`.
-    if let Some(job) = store_delayed(sim_code, prefix, state) {
+    if let Some(job) = part(prefix, "delays", || store_delayed(sim_code, prefix, state)) {
         work.push(job);
-        files.push("_07dly.c");
     }
 
     // `functionCallExternalObjectDestructors`.
@@ -229,16 +227,16 @@ pub(super) fn glue(
         b.op(Op::PtrStore(ext_objs));
         b.op(I::End);
         work.push(b.job(format!("{prefix}_callExternalObjectDestructors"), None));
-        files.push("_01exo.c");
+    } else {
+        glue_declined(prefix, "an external object destructor that is not lowered");
     }
 
     // `functionInitialStateSets`: `<prefix>_native_initializeStateSets(data,
     // NULL, statesetData, nStateSets)` does the work.
     if let Some(set_work) = state_sets(sim_code, prefix, state) {
         work.extend(set_work);
-        files.push("_04set.c");
     } else {
-        glue_declined(prefix, "_04set.c", "a state set");
+        glue_declined(prefix, "a state set");
     }
 
     // `functionAlgebraic`.
@@ -263,7 +261,8 @@ pub(super) fn glue(
         b.timer("rt_accumulate", SIM_TIMER_ALGEBRAICS, Some(VTy::F64));
         b.op(I::I32Const(0));
         work.push(b.job(format!("{prefix}_functionAlgebraics"), Some(VTy::I32)));
-        files.push("_09alg.c");
+    } else {
+        glue_declined(prefix, "algebraic equations not lowered");
     }
 
     // `simulationFile_inz` of a model without mixed systems.
@@ -304,13 +303,12 @@ pub(super) fn glue(
             work.push(b.job(format!("{prefix}_{name}"), Some(VTy::I32)));
         }
         work.extend(removed);
-        files.push("_06inz.c");
     } else if sim_code.modelInfo.varInfo.numMixedSystems != 0 {
-        glue_declined(prefix, "_06inz.c", "mixed systems");
+        glue_declined(prefix, "mixed systems");
     } else if !removed_ok {
-        glue_declined(prefix, "_06inz.c", "a removed initial equation");
+        glue_declined(prefix, "a removed initial equation");
     } else {
-        glue_declined(prefix, "_06inz.c", "an initial equation that is not native");
+        glue_declined(prefix, "an initial equation that is not native");
     }
 
     // `simulationFile_bnd`.
@@ -355,7 +353,7 @@ pub(super) fn glue(
         None
     };
     if let Some(why) = why {
-        glue_declined(prefix, "_08bnd.c", &why);
+        glue_declined(prefix, &why);
     } else if let Some(tunable) = tunable {
         if let (Some(parameters), Some((attribute_work, calls))) =
             (bound_parameters(sim_code, prefix, state, &literal), attributes)
@@ -399,21 +397,15 @@ pub(super) fn glue(
             }
             b.op(I::I32Const(0));
             work.push(b.job(format!("{prefix}_updateTunableParameters"), Some(VTy::I32)));
-            files.push("_08bnd.c");
         } else {
             let detail = crate::CodegenWasmJitFunctions::take_decline_detail().unwrap_or_default();
-            glue_declined(
-                prefix,
-                "_08bnd.c",
-                &format!("a bound parameter that is not lowered {detail}"),
-            );
+            glue_declined(prefix, &format!("a bound parameter that is not lowered {detail}"));
         }
     }
 
     // `simulationFile_evt`.
     if let Some(events) = events(sim_code, prefix, state, done) {
         work.extend(events);
-        files.push("_05evt.c");
     } else {
         let in_loop = lst(&sim_code.zeroCrossings)
             .chain(lst(&sim_code.relations))
@@ -421,7 +413,6 @@ pub(super) fn glue(
         let detail = crate::CodegenWasmJitFunctions::take_decline_detail().unwrap_or_default();
         glue_declined(
             prefix,
-            "_05evt.c",
             &match in_loop {
                 true => "a zero crossing in a for-loop".to_string(),
                 false => format!("an event function that is not lowered {detail}"),
@@ -430,54 +421,37 @@ pub(super) fn glue(
     }
 
     // `simulationFile_nls`.
-    let declined = |file: &str| {
-        if let Some(detail) = crate::CodegenWasmJitFunctions::take_decline_detail() {
-            glue_declined(prefix, file, &detail);
+    let detailed = |what: &str, lower: &mut dyn FnMut() -> Option<Vec<Work>>| {
+        let made = lower();
+        if made.is_none() {
+            let detail = crate::CodegenWasmJitFunctions::take_decline_detail();
+            glue_declined(prefix, &detail.unwrap_or_else(|| format!("{what} not lowered")));
         }
+        made
     };
-    if let Some(systems) = nonlinear_file(sim_code, prefix, state, done) {
+    if let Some(systems) = detailed("nonlinear systems", &mut || {
+        nonlinear_functions(sim_code, prefix, state, done)
+    }) {
         work.extend(systems);
-        files.push("_02nls.c");
-    } else {
-        declined("_02nls.c");
     }
 
     // `simulationFile_lsy`.
-    if let Some(systems) = linear_file(sim_code, prefix, state, done) {
+    if let Some(systems) = detailed("linear systems", &mut || {
+        linear_functions(sim_code, prefix, state, done)
+    }) {
         work.extend(systems);
-        files.push("_03lsy.c");
-    } else {
-        declined("_03lsy.c");
     }
 
     // `simulationFile_jac`.
-    if let Some(jacobians) = jacobian_file(sim_code, prefix, state) {
+    if let Some(jacobians) = detailed("Jacobians", &mut || jacobian_functions(sim_code, prefix, state)) {
         work.extend(jacobians);
-        files.push("_12jac.c");
-    } else {
-        declined("_12jac.c");
     }
 
-    // The files that have no code: the mixed systems of a model without them,
-    // the functions and records of a model without functions. The templates
-    // still write them; the makefile does not compile them.
-    if sim_code.modelInfo.varInfo.numMixedSystems == 0 {
-        files.push("_11mix.c");
-    }
-    if sim_code.modelInfo.functions.is_empty()
-        && sim_code.recordDecls.is_empty()
-        && sim_code.literals.is_empty()
-        && sim_code.generic_loop_calls.is_empty()
-        && sim_code.externalFunctionIncludes.is_empty()
-    {
-        files.push("_functions.c");
-        files.push("_records.c");
-    }
-
-    // `simulationFile`, the main file.
-    if let Some(main) = main_file(sim_code, prefix, guid, state, done) {
+    // `simulationFile`.
+    if let Some(main) = part(prefix, "the model data", || {
+        model_functions(sim_code, prefix, guid, state, done)
+    }) {
         work.extend(main);
-        files.push(".c");
     }
 
     // `optimizationComponents` of a model without an optimization goal.
@@ -495,10 +469,8 @@ pub(super) fn glue(
             b.op(I::I32Const(0));
             work.push(b.job(format!("{prefix}_{name}"), Some(VTy::I32)));
         }
-        files.push("_13opt.c");
-    } else if let Some(jobs) = optimization_jobs(sim_code, prefix, state) {
+    } else if let Some(jobs) = part(prefix, "optimization", || optimization_jobs(sim_code, prefix, state)) {
         work.extend(jobs);
-        files.push("_13opt.c");
     }
 
     // `simulationFile_lnz`: each function returns the text of the template,
@@ -523,15 +495,15 @@ pub(super) fn glue(
             }
             work.push(b.job(format!("{prefix}_{name}"), Some(VTy::Ptr)));
         }
-        files.push("_14lnz.c");
     } else {
-        glue_declined(prefix, "_14lnz.c", "a linear model frame of another form");
+        glue_declined(prefix, "a linear model frame of another form");
     }
 
     // `simulationFile_syn`.
-    if let Some(syn) = synchronous(sim_code, prefix, state, done) {
+    if let Some(syn) = part(prefix, "clocked partitions", || {
+        synchronous(sim_code, prefix, state, done)
+    }) {
         work.extend(syn);
-        files.push("_15syn.c");
     }
 
     // `simulationFile_dae`.
@@ -540,18 +512,12 @@ pub(super) fn glue(
             let mut b = Body::model();
             b.op(I::I32Const(-1));
             work.push(b.job(format!("{prefix}_initializeDAEmodeData"), Some(VTy::I32)));
-            files.push("_16dae.c");
         }
-        Some(dae) => match dae_file(dae, prefix, state, done) {
-            Some(dae) => {
+        Some(dae) => {
+            if let Some(dae) = detailed("DAE mode", &mut || dae_functions(dae, prefix, state, done)) {
                 work.extend(dae);
-                files.push("_16dae.c");
             }
-            None => {
-                let detail = crate::CodegenWasmJitFunctions::take_decline_detail();
-                glue_declined(prefix, "_16dae.c", detail.as_deref().unwrap_or("DAE mode not lowered"));
-            }
-        },
+        }
     }
 
     // `simulationFile_spd`.
@@ -561,27 +527,14 @@ pub(super) fn glue(
             b.op(I::I32Const(0));
             work.push(b.job(format!("{prefix}_{name}"), Some(VTy::I32)));
         }
-        files.push("_18spd.c");
-    } else {
-        match spatial_functions(sim_code, prefix, state) {
-            Some(jobs) => {
-                work.extend(jobs);
-                files.push("_18spd.c");
-            }
-            None => {
-                let detail = crate::CodegenWasmJitFunctions::take_decline_detail();
-                glue_declined(
-                    prefix,
-                    "_18spd.c",
-                    detail.as_deref().unwrap_or("spatialDistribution not lowered"),
-                );
-            }
-        }
+    } else if let Some(jobs) = detailed("spatialDistribution", &mut || {
+        spatial_functions(sim_code, prefix, state)
+    }) {
+        work.extend(jobs);
     }
-    files
 }
 
-/// Where [`glue`] puts the functions of a file once it has all of them.
+/// Where [`glue`] puts the functions of the model.
 struct Sink<'s>(&'s mut dyn FnMut(Work));
 
 impl Sink<'_> {
@@ -940,7 +893,7 @@ pub(super) fn dae_slots(
 
 /// The functions of `simulationFile_dae` in DAE mode: the equations of the
 /// residuals, `evaluateDAEResiduals` and `initializeDAEmodeData`.
-fn dae_file(dae: &SimCode::DaeModeData, prefix: &str, state: &State, done: &HashSet<i32>) -> Option<Vec<Work>> {
+fn dae_functions(dae: &SimCode::DaeModeData, prefix: &str, state: &State, done: &HashSet<i32>) -> Option<Vec<Work>> {
     use super::equations::eq_attr_of;
     use super::native::lower_one;
     use crate::CodegenWasmJitFunctions::Neg;
@@ -1206,21 +1159,35 @@ fn noted<T>(r: metamodelica::Result<T>) -> Option<T> {
 }
 
 thread_local! {
-    static DECLINED_FILES: std::cell::RefCell<Vec<(String, String)>> = const { std::cell::RefCell::new(Vec::new()) };
+    static DECLINED: std::cell::RefCell<Vec<String>> = const { std::cell::RefCell::new(Vec::new()) };
 }
 
-/// Why a file of the C templates is not native; with `OMC_NATIVE_STATS=2`
-/// also printed.
-pub(super) fn glue_declined(prefix: &str, file: &str, why: &str) {
+/// Why a part of the model is not lowered; with `OMC_NATIVE_STATS=2` also
+/// printed.
+pub(super) fn glue_declined(prefix: &str, why: &str) {
     if std::env::var("OMC_NATIVE_STATS").is_ok_and(|v| v == "2") {
-        eprintln!("CodegenNative:   file declined: {prefix}{file}: {why}");
+        eprintln!("CodegenNative:   {prefix}: declined: {why}");
     }
-    DECLINED_FILES.with(|d| d.borrow_mut().push((file.to_string(), why.to_string())));
+    DECLINED.with(|d| d.borrow_mut().push(why.to_string()));
 }
 
-/// The files that [`glue_declined`] noted since the last call, and why.
-pub(super) fn take_declined_files() -> Vec<(String, String)> {
-    DECLINED_FILES.with(|d| core::mem::take(&mut *d.borrow_mut()))
+/// What [`glue_declined`] noted since the last call, each reason once.
+pub(super) fn take_declined() -> Vec<String> {
+    let mut declined = DECLINED.with(|d| core::mem::take(&mut *d.borrow_mut()));
+    let mut seen = HashSet::default();
+    declined.retain(|why| seen.insert(why.clone()));
+    declined
+}
+
+/// What `lower` makes of the part `what` of the model. When it makes nothing
+/// and notes no reason, the reason is that `what` is not lowered.
+fn part<T>(prefix: &str, what: &str, lower: impl FnOnce() -> Option<T>) -> Option<T> {
+    let before = DECLINED.with(|d| d.borrow().len());
+    let made = lower();
+    if made.is_none() && DECLINED.with(|d| d.borrow().len()) == before {
+        glue_declined(prefix, &format!("{what} not lowered"));
+    }
+    made
 }
 
 /// The functions of `simulationFile_syn`, or `None` when an equation of a
@@ -1236,7 +1203,7 @@ fn synchronous(sim_code: &SimCode::SimCode, prefix: &str, state: &State, done: &
         for (s, sub) in lst(&partition.subPartitions).enumerate() {
             let eqs: Vec<_> = lst(&sub.equations).chain(lst(&sub.removedEquations)).collect();
             if !eqs.iter().all(|eq| is_native(eq, done)) {
-                glue_declined(prefix, "_15syn.c", "a clocked equation that is not native");
+                glue_declined(prefix, "a clocked equation that is not native");
                 return None;
             }
             let indices: Vec<i32> = eqs
@@ -1773,7 +1740,12 @@ fn emit_sparse_pattern_alloc(b: &mut Body, system: u32, field: usize, jm: &SimCo
 /// the static data of the systems whose iteration variables are not in the init
 /// file, and the table `nonlinearSystemFunctions`. `None` when a system or one of
 /// its inner equations is not native, or its data is not lowered.
-fn nonlinear_file(sim_code: &SimCode::SimCode, prefix: &str, state: &State, done: &HashSet<i32>) -> Option<Vec<Work>> {
+fn nonlinear_functions(
+    sim_code: &SimCode::SimCode,
+    prefix: &str,
+    state: &State,
+    done: &HashSet<i32>,
+) -> Option<Vec<Work>> {
     use abi::NONLINEAR_SYSTEM_DATA as S;
     use abi::NONLINEAR_SYSTEM_FUNCTIONS as F;
     use openmodelica_codegen_util::SimCodeCodegenUtil;
@@ -1979,7 +1951,12 @@ impl FunctionTable {
 /// The functions of `simulationFile_lsy` that are not the residual or the
 /// matrix functions: the table `linearSystemFunctions`. `None` when a system or
 /// one of its inner equations is not native.
-fn linear_file(sim_code: &SimCode::SimCode, prefix: &str, state: &State, done: &HashSet<i32>) -> Option<Vec<Work>> {
+fn linear_functions(
+    sim_code: &SimCode::SimCode,
+    prefix: &str,
+    state: &State,
+    done: &HashSet<i32>,
+) -> Option<Vec<Work>> {
     use SimCode::SimEqSystem as E;
     use abi::LINEAR_SYSTEM_FUNCTIONS as F;
     let mut work = Vec::new();
@@ -2500,7 +2477,7 @@ fn jacobian_equations(
 /// initialization functions of each matrix. `None` for a matrix with a
 /// resizable pattern, generic calls, more than one column, or an equation that
 /// is not lowered.
-fn jacobian_file(sim_code: &SimCode::SimCode, prefix: &str, state: &State) -> Option<Vec<Work>> {
+fn jacobian_functions(sim_code: &SimCode::SimCode, prefix: &str, state: &State) -> Option<Vec<Work>> {
     use abi::JACOBIAN as J;
     use openmodelica_codegen_util::SimCodeCodegenUtil;
     let mut work = Vec::new();
@@ -3112,7 +3089,7 @@ fn optimization_jobs(sim_code: &SimCode::SimCode, prefix: &str, state: &State) -
     Some(work)
 }
 
-fn main_file(
+fn model_functions(
     sim_code: &SimCode::SimCode,
     prefix: &str,
     guid: &str,
@@ -3142,7 +3119,6 @@ fn main_file(
     {
         glue_declined(
             prefix,
-            ".c",
             &format!(
                 "an equation that is not native ({})",
                 super::equations::eq_kind_name(eq)
@@ -3153,7 +3129,7 @@ fn main_file(
         None
     };
     if let Some(why) = why {
-        glue_declined(prefix, ".c", why);
+        glue_declined(prefix, why);
         return None;
     }
     let mut work = Vec::new();
@@ -3204,7 +3180,7 @@ fn main_file(
             ))?);
         }
     } else if info.numInVars as usize != inputs.len() {
-        glue_declined(prefix, ".c", "inputs of a size that is not known");
+        glue_declined(prefix, "inputs of a size that is not known");
         return None;
     }
     for (what, name, params) in [

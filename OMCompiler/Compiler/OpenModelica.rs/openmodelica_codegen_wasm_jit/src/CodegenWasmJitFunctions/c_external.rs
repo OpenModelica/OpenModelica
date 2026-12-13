@@ -1234,9 +1234,6 @@ fn emit_f77_call(
 
 /// Whether `include` only includes headers of ModelicaExternalC, which
 /// declare the functions of the libraries that OpenModelica links.
-/// Why an external function with the code of an `Include` annotation stays C:
-/// that code is the user's C.
-
 pub(crate) fn declares_only(include: &str) -> bool {
     const HEADERS: [&str; 8] = [
         "ModelicaFFT.h",
