@@ -253,7 +253,10 @@ impl CModule {
             if self.defined_fns.contains(f.name) {
                 return Err("CodegenNative: duplicate function");
             }
-            texts.push(Translator::run(self, &mut fresh, f)?);
+            texts.push(
+                Translator::run(self, &mut fresh, f)
+                    .inspect_err(|_| crate::CodegenWasmJitFunctions::note_decline_in(f.name))?,
+            );
         }
         for (f, text) in functions.iter().zip(texts) {
             self.defined_fns.insert(f.name.to_string());

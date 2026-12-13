@@ -250,16 +250,18 @@ fn emit_string_array(ctx: &mut FnCtx, arr: u32) -> (u32, u32) {
     ctx.emit(I::LocalSet(ext));
     // `omc_string_data`; an unset element stays NULL.
     emit_each_element(ctx, arr, ext, n, ptr, |ctx, elem, c| {
-        ctx.emit(I::LocalGet(c));
         ctx.emit(I::LocalGet(elem));
         ctx.emit(Op::PtrLoad(0));
         ctx.emit(I::LocalTee(s));
+        ctx.emit(I::I32Eqz);
+        ctx.emit(I::I32Eqz);
+        ctx.emit(I::If(we::BlockType::Empty));
+        ctx.emit(I::LocalGet(c));
+        ctx.emit(I::LocalGet(s));
         ctx.emit(I::I32Const(ptr as i32));
         ctx.emit(I::I32Add);
-        ctx.emit(I::I32Const(0));
-        ctx.emit(I::LocalGet(s));
-        ctx.emit(I::Select);
         ctx.emit(Op::PtrStore(0));
+        ctx.emit(I::End);
     });
     (base, ext)
 }

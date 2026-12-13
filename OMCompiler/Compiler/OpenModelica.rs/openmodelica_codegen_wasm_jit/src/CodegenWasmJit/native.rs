@@ -305,6 +305,7 @@ fn compile_for(
     let mut declined: Declined = Default::default();
     let mut eq_missing = Vec::new();
     let mut lowered: HashMap<i32, metamodelica::Ref<SimCode::SimEqSystem>> = HashMap::default();
+    let mut sent: HashMap<i32, metamodelica::Ref<SimCode::SimEqSystem>> = HashMap::default();
     let start = openmodelica_wasi::Instant::now();
     let mut lowering = std::time::Duration::ZERO;
     // The lowering reads compiler state that belongs to this thread; only the
@@ -434,6 +435,7 @@ fn compile_for(
             lowering += t.elapsed();
             match made {
                 Ok(work) => {
+                    sent.insert(index, eq.clone());
                     // Fused call sequences are in the simulation context.
                     if context == CContext::Simulation {
                         lowered.insert(index, eq.clone());
@@ -453,6 +455,13 @@ fn compile_for(
     for (why, n) in made.declined {
         eq_missing.push(Missing::part(&why));
         *declined.entry(why).or_default() += n;
+    }
+    for (index, why) in made.failed {
+        eq_missing.push(match sent.get(&index) {
+            Some(eq) => Missing::equation(eq, &why),
+            None => Missing::part(&why),
+        });
+        *declined.entry(why).or_default() += 1;
     }
     if std::env::var_os("OMC_NATIVE_STATS").is_some() {
         eprintln!(
@@ -707,10 +716,10 @@ fn native_records(sim_code: &SimCode::SimCode, state: &State) -> Result<Option<V
             std::iter::once(Work::Group(0, jobs)),
         )?;
         if made.done.is_empty() {
-            for why in made.declined.keys() {
+            for (_, why) in &made.failed {
                 super::native_glue::glue_declined(&state.prefix, &format!("records: {why}"));
             }
-            if made.declined.is_empty() {
+            if made.failed.is_empty() {
                 super::native_glue::glue_declined(&state.prefix, "records not lowered");
             }
             return Ok(None);
@@ -762,6 +771,7 @@ fn native_functions(
     let mi = &sim_code.modelInfo;
     let callable = state.sim.c_data.functions.clone();
     let mut jobs = Vec::new();
+    let mut grouped = Vec::new();
     let mut declined: Declined = Default::default();
     let mut missing = Vec::new();
     for f in lst(&mi.functions) {
@@ -791,6 +801,7 @@ fn native_functions(
                     })
                     .collect();
                 jobs.push(Work::Group(jobs.len() as i32, group));
+                grouped.push(f);
             }
             Err(why) => {
                 let why = decline_key(why);
@@ -809,6 +820,12 @@ fn native_functions(
     for (why, n) in made.declined {
         missing.push(Missing::part(&why));
         *declined.entry(why).or_default() += n;
+    }
+    for (index, why) in made.failed {
+        let f = grouped[index as usize];
+        missing.push(Missing::function(f, &why));
+        let key = format!("{why}: {}", crate::CodegenWasmJitFunctions::function_path(f));
+        *declined.entry(key).or_default() += 1;
     }
     if std::env::var_os("OMC_NATIVE_STATS").is_some() {
         eprintln!(
@@ -1593,6 +1610,8 @@ struct Compiled {
     /// The equations whose functions compiled.
     done: Vec<i32>,
     declined: Declined,
+    /// The groups that did not compile, and why.
+    failed: Vec<(i32, String)>,
     /// Time spent in Cranelift and writing the objects.
     busy: std::time::Duration,
     objects: Vec<String>,
@@ -1711,6 +1730,7 @@ fn run_workers_with(
     for r in results {
         let c = r?;
         all.done.extend(c.done);
+        all.failed.extend(c.failed);
         all.objects.extend(c.objects);
         all.defined += c.defined;
         all.busy += c.busy;
@@ -1852,18 +1872,14 @@ impl Worker {
                 self.made.defined += 1;
                 self.made.done.extend(index);
             }
-            Err(why) => {
-                // `OMC_NATIVE_STATS=2` names the functions of a group too.
-                let named = std::env::var("OMC_NATIVE_STATS").is_ok_and(|v| v == "2");
-                let key = match &work {
-                    Work::Function(job) => format!("{}: {}", decline_key(why), job.name),
-                    Work::Group(_, jobs) if named => {
-                        format!("{}: {}", decline_key(why), jobs.first().map_or("", |j| j.name.as_str()))
-                    }
-                    _ => decline_key(why),
-                };
-                *self.made.declined.entry(key).or_default() += 1
-            }
+            Err(why) => match &work {
+                Work::Group(index, _) => self.made.failed.push((*index, decline_key(why))),
+                Work::Function(job) => {
+                    let key = format!("{}: {}", decline_key(why), job.name);
+                    *self.made.declined.entry(key).or_default() += 1
+                }
+                Work::Struct(..) => *self.made.declined.entry(decline_key(why)).or_default() += 1,
+            },
         }
         self.made.busy += t.elapsed();
     }

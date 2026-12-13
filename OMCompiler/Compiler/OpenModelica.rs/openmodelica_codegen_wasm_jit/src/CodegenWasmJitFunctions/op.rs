@@ -142,6 +142,17 @@ pub(crate) fn note_decline(detail: impl FnOnce() -> String) {
     DECLINE_DETAIL.with(|d| *d.borrow_mut() = Some(detail()));
 }
 
+/// Add the function that the note is about.
+pub(crate) fn note_decline_in(function: &str) {
+    DECLINE_DETAIL.with(|d| {
+        let mut d = d.borrow_mut();
+        *d = Some(match d.take() {
+            Some(detail) => format!("{detail} in {function}"),
+            None => format!("in {function}"),
+        });
+    });
+}
+
 pub(crate) fn take_decline_detail() -> Option<String> {
     DECLINE_DETAIL.with(|d| d.borrow_mut().take())
 }

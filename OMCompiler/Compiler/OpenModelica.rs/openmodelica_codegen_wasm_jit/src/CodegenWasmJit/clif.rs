@@ -231,6 +231,7 @@ impl NativeModule {
                 })
             });
             if let Err(e) = translated {
+                crate::CodegenWasmJitFunctions::note_decline_in(f.name);
                 self.fctx = FunctionBuilderContext::new();
                 return Err(e);
             }
@@ -692,6 +693,18 @@ impl Translator<'_> {
     }
 
     fn op(&mut self, op: &Op) -> Result<()> {
+        let types: Vec<Type> = (self.stack.iter().rev().take(3))
+            .map(|v| self.b.func.dfg.value_type(*v))
+            .collect();
+        self.op_inner(op).inspect_err(|e| {
+            if *e == BAD_TYPE {
+                let types: Vec<String> = types.iter().map(Type::to_string).collect();
+                crate::CodegenWasmJitFunctions::note_decline(|| format!("{op:?} on [{}]", types.join(", ")));
+            }
+        })
+    }
+
+    fn op_inner(&mut self, op: &Op) -> Result<()> {
         use we::Instruction as I;
         if !self.reachable {
             match op {
