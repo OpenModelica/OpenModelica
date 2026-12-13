@@ -1,6 +1,7 @@
-//! Native code for `--simCodeTarget=cranelift`: the equations, functions and
-//! glue of a model as object files with the ABI of the C target. Each equation
-//! is `<prefix>_eqFunction_<index>` in `<prefix>_native<k>.o`.
+//! The model for `--simCodeTarget=cranelift` and `C.new`: the equations,
+//! functions and glue of a model with the ABI of the C target, as object files
+//! for cranelift and as C source files for `C.new`. Each equation is
+//! `<prefix>_eqFunction_<index>` in `<prefix>_eqs<k>.o` or `.c`.
 
 use super::*;
 use crate::CodegenWasmJitFunctions::c_data::{
@@ -36,6 +37,8 @@ thread_local! {
     static COMPILED_HERE: std::cell::Cell<std::time::Duration> = const { std::cell::Cell::new(std::time::Duration::ZERO) };
     /// The module of a model compiled for wasm-jit.
     static WASM: std::cell::RefCell<Option<super::wasm_obj::WasmModule>> = const { std::cell::RefCell::new(None) };
+    /// [`Target::C`]: C source files in place of object files.
+    static C_SOURCE: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
 }
 
 /// The time the last [`compile`] spent compiling on the thread that lowers, once.
@@ -49,6 +52,9 @@ pub(super) enum Target {
     /// Object files for `--simCodeTarget=cranelift`.
     #[cfg(all(feature = "native", not(target_arch = "wasm32")))]
     Native,
+    /// C source files for `--simCodeTarget=C.new`.
+    #[cfg(all(feature = "native", not(target_arch = "wasm32")))]
+    C,
     /// One wasm module for wasm-jit.
     Wasm,
 }
@@ -59,6 +65,8 @@ impl Target {
         match self {
             #[cfg(all(feature = "native", not(target_arch = "wasm32")))]
             Target::Native => "cranelift",
+            #[cfg(all(feature = "native", not(target_arch = "wasm32")))]
+            Target::C => "C.new",
             Target::Wasm => "wasm-jit",
         }
     }
@@ -96,7 +104,12 @@ fn compile_target(
     use crate::CodegenWasmJitFunctions::c_layout;
     match target {
         #[cfg(all(feature = "native", not(target_arch = "wasm32")))]
-        Target::Native => compile_for(sim_code, prefix, guid, linearization),
+        Target::Native | Target::C => {
+            let old = C_SOURCE.replace(target == Target::C);
+            let made = compile_for(sim_code, prefix, guid, linearization);
+            C_SOURCE.set(old);
+            made
+        }
         Target::Wasm => {
             WASM.set(Some(super::wasm_obj::WasmModule::new()));
             let made = c_layout::with_target(&c_layout::WASM32_LAYOUTS, || {
@@ -436,7 +449,7 @@ fn compile_for(
             }
         };
     let jobs = candidates.filter_map(|(eq, context, clock)| lower(eq, context, clock));
-    let made = run_workers(prefix, &format!("{}_native", state.file_prefix), state.threads, jobs)?;
+    let made = run_workers(prefix, &format!("{}_eqs", state.file_prefix), state.threads, jobs)?;
     for (why, n) in made.declined {
         eq_missing.push(Missing::part(&why));
         *declined.entry(why).or_default() += n;
@@ -480,17 +493,12 @@ fn compile_for(
     if let Some(objects) = native_records(sim_code, &state)? {
         native.objects.extend(objects);
     }
-    let glue = run_workers_with(
-        prefix,
-        &format!("{}_native_glue", state.file_prefix),
-        state.threads,
-        |sink| {
-            super::native_glue::glue(sim_code, prefix, guid, linearization, &state, &done, sink);
-            with_closures(Vec::new())
-                .into_iter()
-                .for_each(|f| sink(Work::Function(f)));
-        },
-    )?;
+    let glue = run_workers_with(prefix, &format!("{}_model", state.file_prefix), state.threads, |sink| {
+        super::native_glue::glue(sim_code, prefix, guid, linearization, &state, &done, sink);
+        with_closures(Vec::new())
+            .into_iter()
+            .for_each(|f| sink(Work::Function(f)));
+    })?;
     if glue.declined.values().sum::<usize>() != 0 {
         if std::env::var_os("OMC_NATIVE_STATS").is_some() {
             for why in glue.declined.keys() {
@@ -694,7 +702,7 @@ fn native_records(sim_code: &SimCode::SimCode, state: &State) -> Result<Option<V
     if !jobs.is_empty() {
         let made = run_workers(
             &state.prefix,
-            &format!("{}_native_rec", state.file_prefix),
+            &format!("{}_rec", state.file_prefix),
             state.threads,
             std::iter::once(Work::Group(0, jobs)),
         )?;
@@ -720,7 +728,7 @@ fn native_records(sim_code: &SimCode::SimCode, state: &State) -> Result<Option<V
     if !tables.is_empty() {
         let made = run_workers(
             &state.prefix,
-            &format!("{}_native_desc", state.file_prefix),
+            &format!("{}_desc", state.file_prefix),
             1,
             tables.into_iter(),
         )?;
@@ -794,7 +802,7 @@ fn native_functions(
     }
     let made = run_workers(
         &state.prefix,
-        &format!("{}_native_fn", state.file_prefix),
+        &format!("{}_fn", state.file_prefix),
         state.threads,
         jobs.into_iter(),
     )?;
@@ -1032,7 +1040,7 @@ pub(super) fn spec_work(state: &State, prefix: &str, spec: Spec) -> Work {
                     let eq = state
                         .eqs
                         .get(index)
-                        .ok_or("CodegenNative: a run names an equation that is not native")?;
+                        .ok_or("CodegenNative: a run names an equation that is not lowered")?;
                     // An assertion keeps "reported once" in its equation function.
                     if !matches!(&**eq, SimCode::SimEqSystem::SES_SIMPLE_ASSIGN { .. }) {
                         emit_call(&mut ctx, eq_fn(index));
@@ -1116,8 +1124,11 @@ pub(super) fn decline_key(why: &str) -> String {
     }
 }
 
-/// Functions sent to a worker at a time.
+/// Functions sent to a worker at a time, at most.
 const BATCH: usize = 64;
+/// Ops sent to a worker at a time, about: a batch of a few large functions
+/// goes to its own worker.
+const BATCH_OPS: usize = 4096;
 
 /// A lowered function `result name(params)`.
 pub(super) struct Job {
@@ -1598,6 +1609,17 @@ pub(super) enum Work {
     Struct(String, usize, Vec<(usize, Field)>, bool),
 }
 
+impl Work {
+    /// About what it costs to compile.
+    fn weight(&self) -> usize {
+        match self {
+            Work::Function(job) => job.ops.len(),
+            Work::Group(_, jobs) => jobs.iter().map(|j| j.ops.len()).sum(),
+            Work::Struct(_, _, fields, _) => fields.len(),
+        }
+    }
+}
+
 /// The constant `name`: a word for each of `entries`, NULL for `None`.
 pub(super) fn word_table(name: String, entries: Vec<Option<Field>>) -> Work {
     let word = crate::CodegenWasmJitFunctions::c_layout::ptr_size() as usize;
@@ -1633,8 +1655,9 @@ fn run_workers_with(
         produce(&mut |j| w.compile(j));
         return Ok(w.made);
     }
+    let c = C_SOURCE.get();
     if threads == 1 {
-        let mut w = Worker::new(prefix, format!("{file}0.o"))?;
+        let mut w = Worker::new(prefix, format!("{file}0.o"), c)?;
         produce(&mut |j| w.compile(j));
         let made = w.finish()?;
         COMPILED_HERE.set(COMPILED_HERE.get() + made.busy);
@@ -1648,7 +1671,7 @@ fn run_workers_with(
                 let (tx, rx) = std::sync::mpsc::sync_channel::<Vec<Work>>(2);
                 senders.push(tx);
                 handles.push(s.spawn(move || {
-                    let mut w = Worker::new(prefix, format!("{file}{k}.o"))?;
+                    let mut w = Worker::new(prefix, format!("{file}{k}.o"), c)?;
                     for batch in rx {
                         batch.into_iter().for_each(|j| w.compile(j));
                     }
@@ -1656,20 +1679,26 @@ fn run_workers_with(
                 }));
             }
             let mut batch = Vec::with_capacity(BATCH);
-            let mut next = 0;
-            let mut send = |batch: Vec<Work>| {
+            let mut weight = 0;
+            let mut load = vec![0usize; threads];
+            let mut send = |batch: Vec<Work>, weight: usize| {
+                let k = (0..threads).min_by_key(|&k| load[k]).unwrap_or(0);
+                load[k] += weight;
                 // A worker that failed to start has dropped its receiver.
-                let _ = senders[next % threads].send(batch);
-                next += 1;
+                let _ = senders[k].send(batch);
             };
             produce(&mut |job| {
+                weight += job.weight();
                 batch.push(job);
-                if batch.len() == BATCH {
-                    send(core::mem::replace(&mut batch, Vec::with_capacity(BATCH)));
+                if batch.len() == BATCH || weight >= BATCH_OPS {
+                    send(
+                        core::mem::replace(&mut batch, Vec::with_capacity(BATCH)),
+                        core::mem::take(&mut weight),
+                    );
                 }
             });
             if !batch.is_empty() {
-                send(batch);
+                send(batch, weight);
             }
             drop(senders);
             handles
@@ -1703,6 +1732,8 @@ fn c_string(text: String) -> Field {
 enum Backend {
     #[cfg(all(feature = "native", not(target_arch = "wasm32")))]
     Native(clif::NativeModule),
+    #[cfg(all(feature = "native", not(target_arch = "wasm32")))]
+    C(c_src::CModule),
     /// The module in [`WASM`].
     Wasm,
 }
@@ -1712,6 +1743,8 @@ impl Backend {
         match self {
             #[cfg(all(feature = "native", not(target_arch = "wasm32")))]
             Backend::Native(m) => m.define(functions),
+            #[cfg(all(feature = "native", not(target_arch = "wasm32")))]
+            Backend::C(m) => m.define(functions),
             Backend::Wasm => WASM.with_borrow_mut(|m| m.as_mut().ok_or(NO_MODULE)?.define(functions)),
         }
     }
@@ -1720,6 +1753,8 @@ impl Backend {
         match self {
             #[cfg(all(feature = "native", not(target_arch = "wasm32")))]
             Backend::Native(m) => m.define_struct(name, size, fields, writable),
+            #[cfg(all(feature = "native", not(target_arch = "wasm32")))]
+            Backend::C(m) => m.define_struct(name, size, fields, writable),
             Backend::Wasm => {
                 WASM.with_borrow_mut(|m| m.as_mut().ok_or(NO_MODULE)?.define_struct(name, size, fields, writable))
             }
@@ -1749,18 +1784,23 @@ struct Worker {
 }
 
 impl Worker {
+    /// A worker for the object file `file`, or for its C source with `c`.
     #[cfg(all(feature = "native", not(target_arch = "wasm32")))]
-    fn new(prefix: &str, file: String) -> Result<Self> {
+    fn new(prefix: &str, file: String, c: bool) -> Result<Self> {
+        let module = match c {
+            true => Backend::C(c_src::CModule::new()),
+            false => Backend::Native(clif::NativeModule::new(prefix)?),
+        };
         Ok(Worker {
-            module: Backend::Native(clif::NativeModule::new(prefix)?),
+            module,
             file,
             made: Compiled::default(),
         })
     }
 
     #[cfg(not(all(feature = "native", not(target_arch = "wasm32"))))]
-    fn new(_prefix: &str, _file: String) -> Result<Self> {
-        Err("--simCodeTarget=cranelift is not available in this omc build")
+    fn new(_prefix: &str, _file: String, _c: bool) -> Result<Self> {
+        Err("this omc build has neither cranelift nor C.new")
     }
 
     fn compile(&mut self, mut work: Work) {
@@ -1831,8 +1871,12 @@ impl Worker {
     fn finish(mut self) -> Result<Compiled> {
         let t = openmodelica_wasi::Instant::now();
         #[cfg(all(feature = "native", not(target_arch = "wasm32")))]
-        if let (Backend::Native(m), true) = (self.module, self.made.defined != 0) {
-            m.write(&self.file)?;
+        if self.made.defined != 0 {
+            match self.module {
+                Backend::Native(m) => m.write(&self.file)?,
+                Backend::C(m) => m.write(&format!("{}.c", self.file.trim_end_matches(".o")))?,
+                Backend::Wasm => {}
+            }
             self.made.objects.push(self.file);
         }
         self.made.busy += t.elapsed();

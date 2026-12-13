@@ -312,21 +312,25 @@ end getTearingHeuristic;
 
 public function simCodeTarget "Default is set by +simCodeTarget=C.
   \"C+Rust\" generates the same sources as \"C\" and differs only in what the
-  makefile links and defines, so every code generator sees \"C\". So does
-  \"cranelift\", which compiles the code of the C target to native code."
+  makefile links and defines, so every code generator sees \"C\". So do
+  \"cranelift\" and \"C.new\", which compile the model of the C target from
+  the lowering of wasm-jit."
   output String target;
 algorithm
   target := Flags.getConfigString(Flags.SIMCODE_TARGET);
-  if target == "C+Rust" or target == "cranelift" then
+  if target == "C+Rust" or simCodeLowered() then
     target := "C";
   end if;
 end simCodeTarget;
 
-public function simCodeCranelift "+simCodeTarget=cranelift: native code instead of the C code."
-  output Boolean cranelift;
+public function simCodeLowered "+simCodeTarget=cranelift or C.new: the model of
+  the C target from the lowering of wasm-jit instead of the C templates."
+  output Boolean lowered;
+protected
+  String target = Flags.getConfigString(Flags.SIMCODE_TARGET);
 algorithm
-  cranelift := Flags.getConfigString(Flags.SIMCODE_TARGET) == "cranelift";
-end simCodeCranelift;
+  lowered := target == "cranelift" or target == "C.new";
+end simCodeLowered;
 
 public function targetTriple
   "The lib/<triple>/omc holding the runtime --target builds against. --target=clang

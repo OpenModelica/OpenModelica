@@ -6087,7 +6087,7 @@ algorithm
         //  starttime_r, stoptime_r, interval_r, tolerance_r, method_str,options_str,outputFormat_str);
 
         // translateModel started it when the native code began to compile.
-        if not Config.simCodeCranelift() then
+        if not Config.simCodeLowered() then
           System.realtimeTick(ClockIndexes.RT_CLOCK_BUILD_MODEL);
         end if;
         init_filename := filenameprefix + (if Config.simCodeTarget() == "Cpp" then "_init.xml" else "_init.bin");
