@@ -13532,8 +13532,18 @@ algorithm
                   "    list(APPEND RUNTIME_DEPENDS ${" + lib + "})" + "\n" +
                   "  endif()\n" +
                   "endif()\n";
+    // MSVC: the OpenBLAS of OpenModelica, which the FMU carries.
     elseif lib == "lapack" then
-      cmakeCode := cmakeCode + "find_package(LAPACK REQUIRED)\n" +
+      cmakeCode := cmakeCode + "if(MSVC)\n" +
+                  "  find_library(OM_OPENBLAS_LIBRARY NAMES libopenblas.lib\n" +
+                  "               PATHS ${EXTERNAL_LIBDIRECTORIES} NO_DEFAULT_PATH NO_CMAKE_FIND_ROOT_PATH REQUIRED)\n" +
+                  "  find_file(OM_OPENBLAS_DLL NAMES libopenblas.dll\n" +
+                  "            PATHS ${EXTERNAL_LIBDIRECTORIES} NO_DEFAULT_PATH NO_CMAKE_FIND_ROOT_PATH REQUIRED)\n" +
+                  "  set(LAPACK_LIBRARIES ${OM_OPENBLAS_LIBRARY})\n" +
+                  "  list(APPEND RUNTIME_DEPENDS ${OM_OPENBLAS_DLL})\n" +
+                  "else()\n" +
+                  "  find_package(LAPACK REQUIRED)\n" +
+                  "endif()\n" +
                   "message(STATUS \"Linking ${LAPACK_LIBRARIES}\")\n" +
                   "target_link_libraries(${FMU_NAME_HASH} PRIVATE ${LAPACK_LIBRARIES})\n";
     else
