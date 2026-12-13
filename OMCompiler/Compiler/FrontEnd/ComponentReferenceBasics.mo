@@ -97,6 +97,41 @@ algorithm
   end match;
 end crefSubs;
 
+public function crefLiteralFlatOffset
+  "The zero based flat offset (last dimension fastest) of an element with literal subscripts
+  in dimensions of literal size. -1 if an index is outside of its dimension, -2 if a subscript
+  or a dimension is no literal or their numbers differ."
+  input DAE.ComponentRef cref;
+  output Integer offset = 0;
+protected
+  list<DAE.Dimension> dims = crefDims(cref);
+  list<DAE.Subscript> subs = crefSubs(cref);
+  DAE.Dimension dim;
+  Integer index, size;
+  Boolean outside = false;
+algorithm
+  if listEmpty(subs) or listLength(dims) <> listLength(subs) then
+    offset := -2;
+    return;
+  end if;
+  for sub in subs loop
+    dim :: dims := dims;
+    (index, size) := match (sub, dim)
+      case (DAE.INDEX(exp = DAE.ICONST(integer = index)), DAE.DIM_INTEGER(integer = size)) then (index, size);
+      else (-1, -1);
+    end match;
+    if size < 0 then
+      offset := -2;
+      return;
+    end if;
+    outside := outside or index < 1 or index > size;
+    offset := offset * size + index - 1;
+  end for;
+  if outside then
+    offset := -1;
+  end if;
+end crefLiteralFlatOffset;
+
 /***************************************************/
 /* Compare  */
 /***************************************************/

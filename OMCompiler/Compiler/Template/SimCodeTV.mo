@@ -3923,6 +3923,11 @@ package ComponentReferenceBasics
     output list<DAE.Subscript> subs;
   end crefSubs;
 
+  function crefLiteralFlatOffset
+    input DAE.ComponentRef cref;
+    output Integer offset;
+  end crefLiteralFlatOffset;
+
   function crefStripLastSubs
     input DAE.ComponentRef inComponentRef;
     output DAE.ComponentRef outComponentRef;

@@ -6659,8 +6659,8 @@ match row
               // SparsityRow entries whose target rows overlap with other rows already
               // assigned by the same or another equation (see simple_der_for.mos).
               let &offsetPreExp = buffer ""
-              let offset = indexSubRecursive(listReverse(List.restOrEmpty(crefDims(sc))), listReverse(crefSubs(sc)), context, &offsetPreExp, &varDecls, &varFrees, &auxFunction)
-              let rowExpr = '<%jacobianVarOffset(v, context)%> + (unsigned int)(<%offset%>)'
+              let rowExpr = if intGt(crefLiteralFlatOffset(sc), -1) then '<%jacobianVarOffset(v, context)%> + <%crefLiteralFlatOffset(sc)%>'
+                else '<%jacobianVarOffset(v, context)%> + (unsigned int)(<%indexSubRecursive(listReverse(List.restOrEmpty(crefDims(sc))), listReverse(crefSubs(sc)), context, &offsetPreExp, &varDecls, &varFrees, &auxFunction)%>)'
               let fillCode = (deps |> (seed, _, _) => resizableColFill(seed, nCols, rowExpr, context, &preExp, &varDecls, &varFrees, &auxFunction) ;separator="\n")
               <<
               <%offsetPreExp%>
@@ -6906,6 +6906,12 @@ template resizableColFillBase(ComponentRef seed, String nCols, String rowExpr, C
               }
             }
             >>
+          else if intGt(crefLiteralFlatOffset(seed), -1) then
+            <<
+            <%seedComment%>
+            if ((modelica_integer)(<%jacobianVarOffset(v, context)%>) + <%crefLiteralFlatOffset(seed)%> < (modelica_integer)(<%nCols%>)) { addSparsePair(&_sp_pairs, <%jacobianVarOffset(v, context)%> + <%crefLiteralFlatOffset(seed)%>, <%rowExpr%>); }
+            >>
+          else if intEq(crefLiteralFlatOffset(seed), -1) then ''
           else
             let &offsetPreExp = buffer ""
             let offset = indexSubRecursive(listReverse(List.restOrEmpty(crefDims(seed))), listReverse(crefSubs(seed)), context, &offsetPreExp, &varDecls, &varFrees, &auxFunction)
