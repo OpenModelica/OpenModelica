@@ -123,7 +123,9 @@ String buildDepsImage(String name) {
 void insideTestImage(String image, String extraArgs, Closure body) {
   def img = docker.image(image)
   img.pull()
-  img.inside("${memoryLimitArgs()} ${extraArgs}") {
+  // OpenBLAS picks its kernel from the CPU of the node; a singular matrix
+  // gives other results with AVX512 (dynamicTearing3, TSP_FourFlows7).
+  img.inside("${memoryLimitArgs()} -e OPENBLAS_CORETYPE=Haswell ${extraArgs}") {
     body()
   }
 }
@@ -411,7 +413,8 @@ List wasmBlobCache() {
 // The configure of a Rust omc that installs into build/ for the tests.
 // RUST_OMC_THREADS=4 parallelises the rustc front-end on the (near-serial)
 // generated-crate chain. Linking uses mold (RUST_OMC_MOLD defaults ON); the
-// image ships a current mold.
+// image ships a current mold. OM_OPENBLAS_ROOT: the single-threaded OpenBLAS
+// of the nightly, which the image has.
 void configureRustOMC(List extraFlags = []) {
   sh """
     cmake -S . -B build_cmake \
@@ -427,6 +430,7 @@ void configureRustOMC(List extraFlags = []) {
       -DRUST_OMC_THREADS=4 \
       -DRUST_OMC_WORK_DIR=${rustWorkDir()} \
       -DOM_DOWNLOADS_DIR=/cache/thirdparty \
+      -DOM_OPENBLAS_ROOT=/opt/openblas/x86_64-unknown-linux-gnu \
       ${extraFlags.join(' ')}
   """
 }
@@ -1885,9 +1889,6 @@ void compliance() {
   // ModelicaCompliance, and a CMake install tree has no Makefile to drive.
   unstash 'omc-rust'
   installTestLibraries()
-  // The suite gives each model 120 s of CPU time, and compiling the wasm-jit
-  // runtime module takes most of that: precompile it where omc looks first.
-  sh 'OMC_WASM_PRECOMPILE_CACHE=$PWD/build/lib/$(uname -m)-linux-gnu/omc/cache build/bin/omc'
   sh 'HOME=$PWD/libraries/ build/bin/omc build/share/doc/omc/testmodels/ComplianceSuite.mos'
   sh "mv ${env.COMPLIANCEPREFIX}.html ${env.COMPLIANCEPREFIX}-current.html"
   sh "test -f ${env.COMPLIANCEPREFIX}.xml"
