@@ -2494,8 +2494,7 @@ end generateExtFunctionLibraryDirectoryPaths2;
 
 protected function getLibraryStringInMSVCFormat
 "Takes an Absyn.STRING describing a library and outputs a list
-of strings corresponding to it.
-Note: Normally only outputs a single string, but Lapack on MinGW is special."
+of strings corresponding to it."
   input Absyn.Exp exp;
   output list<String> strs;
   output list<String> names;
@@ -2504,10 +2503,9 @@ algorithm
     local
       String str;
 
-    // seems lapack can show on Lapack form or lapack (different case) (MLS revision 6155)
-    // Lapack on MinGW/Windows is linked against f2c
+    // OpenBLAS, which the runtime links, except in an FMU.
     case Absyn.STRING(str) guard str=="Lapack" or str=="lapack"
-      then ({"lapack_win32_MT.lib", "f2c.lib"}, {});
+      then (if Flags.getConfigBool(Flags.BUILDING_FMU) then {"lapack.lib"} else {}, {});
 
     case Absyn.STRING("fmilib")
       then ({"fmilib.lib","shlwapi.lib"},{});
