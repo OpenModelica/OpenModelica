@@ -860,8 +860,7 @@ pub(super) struct State {
 /// the size, which is what its compile costs in memory and time.
 const FUSE_MAX_EQUATIONS: usize = 50_000;
 
-/// One equation in an equation function: its body, then C's
-/// `threadData->lastEquationSolved = index`.
+/// One equation in an equation function.
 /// The `base_array_t`s of the equation are released at `_return:`, where an
 /// error goes too.
 pub(super) fn lower_one(ctx: &mut FnCtx, eq: &metamodelica::Ref<SimCode::SimEqSystem>, index: i32) -> Result<()> {
@@ -885,12 +884,6 @@ pub(super) fn lower_one(ctx: &mut FnCtx, eq: &metamodelica::Ref<SimCode::SimEqSy
     if all {
         profile(ctx, false)?;
     }
-    ctx.emit(we::Instruction::LocalGet(1));
-    ctx.emit(we::Instruction::I32Const(index));
-    ctx.emit(we::Instruction::I32Store(mem_arg(
-        c_offset!(abi::threadData_t, lastEquationSolved) as u32,
-        2,
-    )));
     ctx.emit(we::Instruction::End);
     ctx.c_return = outer;
     // The other slots belong to the equations before this one in `ctx`.
@@ -946,12 +939,6 @@ fn lower_if_equation(ctx: &mut FnCtx, prefix: &str, eq: &SimCode::SimEqSystem, i
     for _ in &branches {
         ctx.emit(I::End);
     }
-    ctx.emit(I::LocalGet(1));
-    ctx.emit(I::I32Const(index));
-    ctx.emit(I::I32Store(mem_arg(
-        c_offset!(abi::threadData_t, lastEquationSolved) as u32,
-        2,
-    )));
     ctx.emit(I::End);
     ctx.c_return = outer;
     let slots = ctx.c_slots.clone();
@@ -1335,13 +1322,13 @@ fn lower_linear(sim: &SimCtx, prefix: &str, ls: &SimCode::LinearSystem, torn: To
     let name = format!("{prefix}_eqFunction_{index}");
     match torn {
         Torn::No => {
-            c_systems::emit_ls_equation(&mut ctx, index, system, &vars, parts.as_ref(), false)?;
+            c_systems::emit_ls_equation(&mut ctx, index, system, &vars, parts.as_ref())?;
             let (locals, ops) = ctx.finish_native();
             jobs.push(Job::equation(name, locals, ops));
         }
         Torn::Strict => {
             jobs.push(strict_equation(ctx, name, |ctx| {
-                c_systems::emit_ls_equation(ctx, index, system, &vars, parts.as_ref(), true)
+                c_systems::emit_ls_equation(ctx, index, system, &vars, parts.as_ref())
             })?);
         }
         Torn::Casual(strict) => {
@@ -1519,12 +1506,12 @@ fn lower_nonlinear(sim: &SimCtx, prefix: &str, nls: &SimCode::NonlinearSystem, t
     let checks = format!("checkConstraints{index}");
     let equation = match torn {
         Torn::No => {
-            c_systems::emit_nls_equation(&mut ctx, index, system, &crefs, false)?;
+            c_systems::emit_nls_equation(&mut ctx, index, system, &crefs)?;
             let (locals, ops) = ctx.finish_native();
             Job::equation(format!("{prefix}_eqFunction_{index}"), locals, ops)
         }
         Torn::Strict => strict_equation(ctx, format!("{prefix}_eqFunction_{index}"), |ctx| {
-            c_systems::emit_nls_equation(ctx, index, system, &crefs, true)
+            c_systems::emit_nls_equation(ctx, index, system, &crefs)
         })?,
         Torn::Casual(strict) => {
             let strict_fn = format!("{prefix}_eqFunction_{strict}");

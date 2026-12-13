@@ -962,12 +962,6 @@ fn dae_functions(dae: &SimCode::DaeModeData, prefix: &str, state: &State, done: 
             }
             b.op(I::If(we::BlockType::Empty));
             b.call_model(format!("{prefix}_eqFunction_{index}"));
-            b.op(I::LocalGet(1));
-            b.op(I::I32Const(index));
-            b.op(I::I32Store(mem_arg(
-                c_offset!(abi::threadData_t, lastEquationSolved) as u32,
-                2,
-            )));
             b.op(I::End);
         }
     };
@@ -2407,14 +2401,7 @@ fn jacobian_equations(
         } if lSystem.partOfJac => {
             let system = u32::try_from(lSystem.indexLinearSystem).ok()?;
             let vars: Vec<metamodelica::Ref<DAE::ComponentRef>> = lst(&lSystem.vars).map(|v| v.name.clone()).collect();
-            noted(c_systems::emit_ls_equation(
-                ctx,
-                lSystem.index,
-                system,
-                &vars,
-                None,
-                false,
-            ))
+            noted(c_systems::emit_ls_equation(ctx, lSystem.index, system, &vars, None))
         }
         other => {
             note_decline(|| {
@@ -3707,14 +3694,12 @@ fn model_functions(
     work.push(Work::Struct(callbacks.clone(), c_size::<C>(), fields, true));
     // `setupDataStruc`.
     let mut b = Body::model();
-    // threadData->localRoots[LOCAL_ROOT_SIMULATION_DATA] = data;
+    // threadData->simulationData = data;
     // data->callback = &callbacks;
     let word = ptr_size() as usize;
     b.op(I::LocalGet(1));
     b.op(I::LocalGet(0));
-    b.op(Op::PtrStore(
-        (c_offset!(abi::threadData_t, localRoots) + word * abi::LOCAL_ROOT_SIMULATION_DATA) as u32,
-    ));
+    b.op(Op::PtrStore(c_offset!(abi::threadData_t, simulationData) as u32));
     b.op(I::LocalGet(0));
     b.op(Op::CNamed(callbacks.as_str().into()));
     b.op(Op::PtrStore(c_offset!(abi::DATA, callback) as u32));

@@ -792,7 +792,7 @@ pub extern "C" fn OpenModelica_fmuLoadResource(
     path: modelica_string,
 ) -> modelica_string {
     unsafe {
-        let data = (*threadData).localRoots[LOCAL_ROOT_SIMULATION_DATA] as *mut DATA;
+        let data = (*threadData).simulationData as *mut DATA;
         OpenModelica_uriToFilename_impl(threadData, path, (*(*data).modelData).resourcesDir)
     }
 }

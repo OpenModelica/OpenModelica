@@ -1616,7 +1616,7 @@ template functionInitializeDataStruc(ModelInfo modelInfo, String fileNamePrefix,
   void <%symbolName(modelNamePrefix,"setupDataStruc")%>(DATA *data, threadData_t *threadData)
   {
     assertStreamPrint(threadData,0!=data, "Error while initialize Data");
-    threadData->localRoots[LOCAL_ROOT_SIMULATION_DATA] = data;
+    threadData->simulationData = data;
     data->callback = &<%symbolName(modelNamePrefix,"callback")%>;
     <%populateModelInfo(modelInfo, fileNamePrefix, guid, isModelExchangeFMU)%>
   }
@@ -2598,7 +2598,6 @@ template functionSetupLinearSystems(list<SimEqSystem> linearSystems, String mode
          <%prebody%>
          <%body%>
          <% if profileAll() then 'SIM_PROF_ACC_EQ(<%ls.index%>);' %>
-         threadData->lastEquationSolved = <%ls.index%>;
          _return: OMC_LABEL_UNUSED ;
          <%varFreesRes%>
        }
@@ -2622,7 +2621,6 @@ template functionSetupLinearSystems(list<SimEqSystem> linearSystems, String mode
          <%prebody2%>
          <%body2%>
          <% if profileAll() then 'SIM_PROF_ACC_EQ(<%at.index%>);' %>
-         threadData->lastEquationSolved = <%at.index%>;
          _return: OMC_LABEL_UNUSED ;
          <%varFreesRes2%>
        }
@@ -3325,7 +3323,6 @@ match system
       /* restore known outputs */
       <%restoreKnownOutputs%>
       <% if profileAll() then 'SIM_PROF_ACC_EQ(<%nls.index%>);' %>
-      threadData->lastEquationSolved = <%nls.index%>;
       _return: OMC_LABEL_UNUSED ;
       <%varFrees%>
       <%returnValue%>
@@ -7406,7 +7403,6 @@ template equation_withProfile(String index, String body)
   <% if profileAll() then 'SIM_PROF_TICK_EQ(<%index%>);' %>
   <%body%>
   <% if profileAll() then 'SIM_PROF_ACC_EQ(<%index%>);' %>
-  threadData->lastEquationSolved = <%index%>;
   >>
 end equation_withProfile;
 

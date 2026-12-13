@@ -33,7 +33,7 @@
 
 extern modelica_string OpenModelica_fmuLoadResource(threadData_t *threadData, modelica_string path)
 {
-  DATA *data = (DATA*) threadData->localRoots[LOCAL_ROOT_SIMULATION_DATA];
+  DATA *data = (DATA*) threadData->simulationData;
   const char *resourcesDir=data->modelData->resourcesDir;
   return OpenModelica_uriToFilename_impl(threadData, path, resourcesDir);
 }

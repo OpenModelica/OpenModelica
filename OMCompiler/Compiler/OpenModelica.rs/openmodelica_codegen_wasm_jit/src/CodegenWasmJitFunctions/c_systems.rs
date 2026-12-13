@@ -130,17 +130,6 @@ fn profile_block(ctx: &mut FnCtx, tick: bool, ncall: Option<i32>, index: i32) ->
     c_runtime::emit_profile_equation(ctx, tick, ncall, |ctx| c_runtime::emit_profile_block(ctx, index))
 }
 
-/// `threadData->lastEquationSolved = index`.
-fn emit_last_equation(ctx: &mut FnCtx, index: i32) {
-    use we::Instruction as I;
-    ctx.emit(I::LocalGet(1));
-    ctx.emit(I::I32Const(index));
-    ctx.emit(I::I32Store(mem_arg(
-        c_offset!(threadData_t, lastEquationSolved) as u32,
-        2,
-    )));
-}
-
 /// `&data->simulationInfo->linearSystemData[system]` in a new local.
 fn emit_ls_data(ctx: &mut FnCtx, system: u32) -> u32 {
     use super::c_data::abi::LINEAR_SYSTEM_DATA;
@@ -293,13 +282,11 @@ fn emit_assign_from(ctx: &mut FnCtx, cref: &DAE::ComponentRef, from: u32, i: usi
 
 /// The equation function of the nonlinear system `index`, number `system` of
 /// `nonlinearSystemData`: old values, `solve_nonlinear_system`, the solution.
-/// The strict set of dynamic tearing returns before `lastEquationSolved`.
 pub(crate) fn emit_nls_equation(
     ctx: &mut FnCtx,
     index: i32,
     system: u32,
     crefs: &[metamodelica::Ref<DAE::ComponentRef>],
-    strict: bool,
 ) -> Result<()> {
     use we::Instruction as I;
     ctx.eq = index;
@@ -322,9 +309,6 @@ pub(crate) fn emit_nls_equation(
     emit_nls_solution(ctx, system, crefs)?;
     profile_block(ctx, false, None, index)?;
     profile_all(ctx, false, index)?;
-    if !strict {
-        emit_last_equation(ctx, index);
-    }
     Ok(())
 }
 
@@ -422,7 +406,6 @@ pub(crate) fn emit_nls_casual_equation(
     call(ctx, strict);
     ctx.emit(I::Drop);
     ctx.emit(I::End);
-    emit_last_equation(ctx, index);
     Ok(())
 }
 
@@ -501,7 +484,6 @@ pub(crate) fn emit_check_constraints(
             ctx.emit(I::Br(ctx.ctrl_depth() - level));
         })?;
     }
-    emit_last_equation(ctx, index);
     ctx.emit(I::End);
     ctx.c_return = outer;
     ctx.emit(I::LocalGet(ok));
@@ -552,9 +534,6 @@ pub(crate) fn emit_residual(
     ctx.eq = index;
     emit_residual_stores(ctx, split, residuals, res)?;
     profile_all(ctx, false, index)?;
-    if nonlinear {
-        emit_last_equation(ctx, index);
-    }
     ctx.emit(I::End);
     ctx.c_return = outer;
     let slots: Vec<_> = (0..ctx.c_slots.len())
@@ -995,7 +974,6 @@ pub(crate) fn emit_ls_equation(
     system: u32,
     vars: &[metamodelica::Ref<DAE::ComponentRef>],
     parts: Option<&LsParts>,
-    strict: bool,
 ) -> Result<()> {
     use super::c_data::abi::LINEAR_SYSTEM_DATA;
     use we::Instruction as I;
@@ -1048,9 +1026,6 @@ pub(crate) fn emit_ls_equation(
     }
     profile_block(ctx, false, None, index)?;
     profile_all(ctx, false, index)?;
-    if !strict {
-        emit_last_equation(ctx, index);
-    }
     Ok(())
 }
 
@@ -1114,7 +1089,6 @@ pub(crate) fn emit_ls_casual_equation(
     call(ctx, strict);
     ctx.emit(I::Drop);
     ctx.emit(I::End);
-    emit_last_equation(ctx, index);
     Ok(())
 }
 
