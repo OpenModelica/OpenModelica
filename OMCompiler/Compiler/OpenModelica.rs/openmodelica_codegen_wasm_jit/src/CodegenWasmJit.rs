@@ -83,6 +83,9 @@ mod c_fmu;
 mod c_model;
 pub use c_fmu::emitFmu;
 #[cfg(all(feature = "native", not(target_arch = "wasm32")))]
+#[path = "CodegenWasmJit/c_src.rs"]
+mod c_src;
+#[cfg(all(feature = "native", not(target_arch = "wasm32")))]
 #[path = "CodegenWasmJit/clif.rs"]
 mod clif;
 #[path = "CodegenWasmJit/native.rs"]

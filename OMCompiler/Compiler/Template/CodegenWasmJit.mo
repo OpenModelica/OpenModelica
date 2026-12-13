@@ -133,11 +133,13 @@ algorithm
 end fmuCsSolvers;
 
 function nativeEquations
-  " Compile the model to object files for --simCodeTarget=cranelift. A part
-    that cannot be compiled is an error. Implemented in Rust. "
+  " Compile the model to object files for --simCodeTarget=cranelift, or to
+    C source files for C.new. A part that cannot be compiled is an error.
+    Implemented in Rust. "
   input SimCode.SimCode simCode;
   input String guid;
   input String linearization "The C code of simulationFile_lnz.";
+  input Boolean cSource;
   output list<String> objects;
 algorithm
   Error.addInternalError("CodegenWasmJit.nativeEquations: native code is only implemented in the Rust omc build", sourceInfo());

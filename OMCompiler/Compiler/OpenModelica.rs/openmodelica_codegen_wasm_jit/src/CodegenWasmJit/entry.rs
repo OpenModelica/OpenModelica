@@ -140,11 +140,13 @@ fn run_artifact(path: &std::path::Path, log_file: &str, result_file: &str, simfl
 }
 
 /// `CodegenWasmJit.nativeEquations`: compile the model to object files for
-/// `--simCodeTarget=cranelift`. A part that cannot be lowered is an error.
+/// `--simCodeTarget=cranelift`, or to C source files for `C.new`. A part that
+/// cannot be lowered is an error.
 pub fn nativeEquations(
     simCode: metamodelica::Ref<SimCode::SimCode>,
     guid: ArcStr,
     linearization: ArcStr,
+    cSource: bool,
 ) -> Result<List<ArcStr>> {
     #[cfg(all(feature = "native", not(target_arch = "wasm32")))]
     {
@@ -154,16 +156,21 @@ pub fn nativeEquations(
             &prefix,
             guid.as_str(),
             linearization.as_str(),
-            native::Target::Native,
+            if cSource {
+                native::Target::C
+            } else {
+                native::Target::Native
+            },
         )?;
         Ok(native.objects.into_iter().map(ArcStr::from).collect())
     }
     #[cfg(not(all(feature = "native", not(target_arch = "wasm32"))))]
     {
         let _ = (simCode, guid, linearization);
-        let _ = openmodelica_util::Error::addCompilerError(arcstr::literal!(
-            "--simCodeTarget=cranelift is not available in this omc build."
-        ));
+        let _ = openmodelica_util::Error::addCompilerError(ArcStr::from(format!(
+            "--simCodeTarget={} is not available in this omc build.",
+            if cSource { "C.new" } else { "cranelift" }
+        )));
         Err("CodegenNative: not in this build")
     }
 }

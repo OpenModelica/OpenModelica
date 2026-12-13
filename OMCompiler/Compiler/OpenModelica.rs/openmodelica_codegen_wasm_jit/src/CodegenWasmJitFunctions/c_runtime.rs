@@ -824,7 +824,7 @@ pub(super) fn compile_tsub(
 
 /// Output `ix` of a call whose type `accept` takes, in locals (one per field
 /// of a flat record); the String outputs that are dropped are released.
-/// `None` if the function is not native.
+/// `None` if the function is not lowered.
 pub(super) fn tsub_output(
     ctx: &mut FnCtx,
     path: &Absyn::Path,
@@ -1088,7 +1088,7 @@ pub(super) fn emit_string(ctx: &mut FnCtx, e: &DAE::Exp) -> Result<u32> {
         DAE::Exp::CALL { path, expLst, attr } if !attr.isFunctionPointerCall && !attr.builtin => {
             let mangled = mangle(path)?;
             let Some(functions) = ctx.c_function(&mangled) else {
-                note_decline(|| format!("String result of {mangled}, which is not native"));
+                note_decline(|| format!("String result of {mangled}, which is not lowered"));
                 return Err(NOT_LOWERED);
             };
             let f = &functions[&mangled];

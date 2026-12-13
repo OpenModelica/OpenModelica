@@ -4256,9 +4256,9 @@ package Config
     output Boolean rust;
   end simCodeRustRuntime;
 
-  function simCodeCranelift
-    output Boolean cranelift;
-  end simCodeCranelift;
+  function simCodeLowered
+    output Boolean lowered;
+  end simCodeLowered;
 
   function simulationCodeTarget
   "@author: adrpo

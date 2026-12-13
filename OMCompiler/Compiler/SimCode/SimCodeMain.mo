@@ -554,7 +554,7 @@ algorithm
       list<tuple<Boolean,list<String>>> res = {};
       list<String> strs, tmp, matches, objects;
       String esp32Dir;
-      Boolean cranelift;
+      Boolean lowered;
 
     case "Cpp"
       algorithm
@@ -569,14 +569,14 @@ algorithm
         guid := System.getUUIDStr();
 
         System.realtimeTick(ClockIndexes.RT_PROFILER0);
-        cranelift := Config.simCodeCranelift();
+        lowered := Config.simCodeLowered();
         objects := {};
-        if cranelift then
+        if lowered then
           if Config.simulationCodeTarget() == "msvc" then
-            Error.addMessage(Error.COMPILER_ERROR, {"--simCodeTarget=cranelift does not support --target=msvc."});
+            Error.addMessage(Error.COMPILER_ERROR, {"--simCodeTarget=" + Flags.getConfigString(Flags.SIMCODE_TARGET) + " does not support --target=msvc."});
             fail();
           end if;
-          objects := CodegenWasmJit.nativeEquations(simCode, guid, linearModelCode(simCode));
+          objects := CodegenWasmJit.nativeEquations(simCode, guid, linearModelCode(simCode), Flags.getConfigString(Flags.SIMCODE_TARGET) == "C.new");
           writeExternalFunctionsFile(simCode);
           for str in objects loop
             generatedObjects := AvlSetString.add(generatedObjects, str + "\n");
@@ -589,7 +589,7 @@ algorithm
         elseif System.regularFileExists(simCode.fileNamePrefix + "_paramdeps.bin") then
           System.removeFile(simCode.fileNamePrefix + "_paramdeps.bin");
         end if;
-        if not cranelift then
+        if not lowered then
           codegenFuncs := (function runTpl(func=function CodegenC.translateModel(in_a_simCode=simCode))) :: codegenFuncs;
           for f in {
             // external objects
@@ -1804,7 +1804,7 @@ algorithm
   end if;
 
   resultValues := List.appendElt(("timeFrontend", Values.REAL(timeFrontend)), resultValues);
-  if Config.simCodeCranelift() then
+  if Config.simCodeLowered() then
     // The native code compiled with the templates is compile time.
     timeNativeCompile := CodegenWasmJit.nativeCompileTick();
     resultValues := list(match v

@@ -199,7 +199,7 @@ pub(super) fn glue(
         b.op(I::I32Const(0));
         work.push(b.job(format!("{prefix}_checkForAsserts"), Some(VTy::I32)));
     } else {
-        glue_declined(prefix, "an assert that is not native");
+        glue_declined(prefix, "an assert that is not lowered");
     }
 
     // `functionStoreDelayed`.
@@ -231,7 +231,7 @@ pub(super) fn glue(
         glue_declined(prefix, "an external object destructor that is not lowered");
     }
 
-    // `functionInitialStateSets`: `<prefix>_native_initializeStateSets(data,
+    // `functionInitialStateSets`: `<prefix>_initializeStateSets_all(data,
     // NULL, statesetData, nStateSets)` does the work.
     if let Some(set_work) = state_sets(sim_code, prefix, state) {
         work.extend(set_work);
@@ -250,7 +250,7 @@ pub(super) fn glue(
         b.count(info, c_offset!(abi::SIMULATION_INFO, callStatistics.functionAlgebraics));
         b.call_model(format!("{prefix}_function_savePreSynchronous"));
         for (n, eqs) in systems.iter().enumerate() {
-            let name = format!("{prefix}_nativeAlg_{n}");
+            let name = format!("{prefix}_eqs_algebraics_{n}");
             let fuse = state.fuse && eqs.iter().all(|index| done.contains(index));
             for spec in list_specs(prefix, name.clone(), eqs, fuse) {
                 work.push(spec_work(state, prefix, spec));
@@ -285,7 +285,7 @@ pub(super) fn glue(
             if eqs.is_empty() && name != "functionInitialEquations" {
                 continue;
             }
-            let list = format!("{prefix}_native_{name}");
+            let list = format!("{prefix}_eqs_{name}");
             for spec in list_specs(prefix, list.clone(), &calls(eqs), false) {
                 work.push(spec_work(state, prefix, spec));
             }
@@ -308,7 +308,7 @@ pub(super) fn glue(
     } else if !removed_ok {
         glue_declined(prefix, "a removed initial equation");
     } else {
-        glue_declined(prefix, "an initial equation that is not native");
+        glue_declined(prefix, "an initial equation that is not lowered");
     }
 
     // `simulationFile_bnd`.
@@ -342,13 +342,13 @@ pub(super) fn glue(
             .filter_map(|e| e.eq.as_ref())
             .find(|eq| !general_index(eq).is_some_and(|i| has_fn(&i)));
         Some(format!(
-            "a tunable parameter equation that is not native ({})",
+            "a tunable parameter equation that is not lowered ({})",
             eq.map(|eq| not_native(eq)).unwrap_or_default()
         ))
     } else if !starts.iter().all(|index| done.contains(index)) {
-        Some("a start value equation that is not native".to_string())
+        Some("a start value equation that is not lowered".to_string())
     } else if let Some(eq) = lst(&sim_code.parameterEquations).find(|eq| !(literal(eq) || is_native(eq, done))) {
-        Some(format!("a parameter equation that is not native ({})", not_native(eq)))
+        Some(format!("a parameter equation that is not lowered ({})", not_native(eq)))
     } else {
         None
     };
@@ -714,7 +714,7 @@ fn bound_parameters(
         .filter(|eq| !matches!(&***eq, SimCode::SimEqSystem::SES_ALGORITHM { statements, .. } if statements.is_empty()))
         .filter_map(|eq| general_index(eq))
         .collect();
-    let list = format!("{prefix}_native_updateBoundParameters");
+    let list = format!("{prefix}_eqs_updateBoundParameters");
     for spec in list_specs(prefix, list.clone(), &others, false) {
         work.push(spec_work(state, prefix, spec));
     }
@@ -839,10 +839,10 @@ fn removed_initial(sim_code: &SimCode::SimCode, prefix: &str, state: &State) -> 
     }))
 }
 
-/// `initializeStateSets(nStateSets, statesetData, data)` and the native
+/// `initializeStateSets(nStateSets, statesetData, data)` and the inner
 /// function that it calls.
 fn state_sets(sim_code: &SimCode::SimCode, prefix: &str, state: &State) -> Option<Vec<Work>> {
-    let inner = format!("{prefix}_native_initializeStateSets");
+    let inner = format!("{prefix}_initializeStateSets_all");
     let mut ctx = FnCtx::new_native_params(state.sim.clone(), 4);
     for (i, set) in lst(&sim_code.stateSets).enumerate() {
         crate::CodegenWasmJitFunctions::c_runtime::emit_state_set(&mut ctx, i as u32, set, prefix).ok()?;
@@ -1185,7 +1185,7 @@ fn part<T>(prefix: &str, what: &str, lower: impl FnOnce() -> Option<T>) -> Optio
 }
 
 /// The functions of `simulationFile_syn`, or `None` when an equation of a
-/// clocked partition is not native.
+/// clocked partition is not lowered.
 fn synchronous(sim_code: &SimCode::SimCode, prefix: &str, state: &State, done: &HashSet<i32>) -> Option<Vec<Work>> {
     use crate::CodegenWasmJitFunctions::c_clocks::{self, long_vty};
     let partitions: Vec<&SimCode::ClockedPartition> = lst(&sim_code.clockedPartitions).collect();
@@ -1197,7 +1197,7 @@ fn synchronous(sim_code: &SimCode::SimCode, prefix: &str, state: &State, done: &
         for (s, sub) in lst(&partition.subPartitions).enumerate() {
             let eqs: Vec<_> = lst(&sub.equations).chain(lst(&sub.removedEquations)).collect();
             if !eqs.iter().all(|eq| is_native(eq, done)) {
-                glue_declined(prefix, "a clocked equation that is not native");
+                glue_declined(prefix, "a clocked equation that is not lowered");
                 return None;
             }
             let indices: Vec<i32> = eqs
@@ -1205,7 +1205,7 @@ fn synchronous(sim_code: &SimCode::SimCode, prefix: &str, state: &State, done: &
                 .filter(|eq| !matches!(&****eq, SimCode::SimEqSystem::SES_ALGORITHM { statements, .. } if statements.is_empty()))
                 .filter_map(|eq| general_index(eq))
                 .collect();
-            let name = format!("{prefix}_nativeSynchronous_{b}_{s}");
+            let name = format!("{prefix}_eqs_synchronous_{b}_{s}");
             for spec in list_specs(prefix, name.clone(), &indices, false) {
                 work.push(spec_work(state, prefix, spec));
             }
@@ -1530,7 +1530,7 @@ fn events(sim_code: &SimCode::SimCode, prefix: &str, state: &State, done: &HashS
     let eqs: Vec<i32> = lst(&sim_code.equationsForZeroCrossings)
         .map(|eq| general_index(eq))
         .collect::<Option<_>>()?;
-    let list = format!("{prefix}_native_zeroCrossingsEquations");
+    let list = format!("{prefix}_eqs_zeroCrossingsEquations");
     let fuse = state.fuse && eqs.iter().all(|index| done.contains(index));
     for spec in list_specs(prefix, list.clone(), &eqs, fuse) {
         work.push(spec_work(state, prefix, spec));
@@ -1733,7 +1733,7 @@ fn emit_sparse_pattern_alloc(b: &mut Body, system: u32, field: usize, jm: &SimCo
 /// The functions of `simulationFile_nls` that are not the residual functions:
 /// the static data of the systems whose iteration variables are not in the init
 /// file, and the table `nonlinearSystemFunctions`. `None` when a system or one of
-/// its inner equations is not native, or its data is not lowered.
+/// its inner equations is not lowered, or its data is not lowered.
 fn nonlinear_functions(
     sim_code: &SimCode::SimCode,
     prefix: &str,
@@ -1759,13 +1759,13 @@ fn nonlinear_functions(
     for nls in &systems {
         let index = nls.index;
         if !done.contains(group_of.get(&index).unwrap_or(&index)) {
-            note_decline(|| format!("nonlinear system {index} is not native"));
+            note_decline(|| format!("nonlinear system {index} is not lowered"));
             return None;
         }
         if let Some(eq) = lst(&nls.eqs).find(|eq| !is_native(eq, done)) {
             note_decline(|| {
                 format!(
-                    "an equation of nonlinear system {index} is not native: {}",
+                    "an equation of nonlinear system {index} is not lowered: {}",
                     eq_index_of(eq)
                 )
             });
@@ -1944,7 +1944,7 @@ impl FunctionTable {
 
 /// The functions of `simulationFile_lsy` that are not the residual or the
 /// matrix functions: the table `linearSystemFunctions`. `None` when a system or
-/// one of its inner equations is not native.
+/// one of its inner equations is not lowered.
 fn linear_functions(
     sim_code: &SimCode::SimCode,
     prefix: &str,
@@ -1980,7 +1980,7 @@ fn linear_functions(
             if ls.partOfJac && alternativeTearing.is_none() {
                 work.extend(jacobian_linear_residual(sim_code, prefix, state, ls)?);
             } else if !done.contains(&group) || !lst(&ls.residual).all(|eq| is_native(eq, done)) {
-                note_decline(|| format!("linear system {index} is not native"));
+                note_decline(|| format!("linear system {index} is not lowered"));
                 return None;
             }
             let position = usize::try_from(ls.indexLinearSystem).ok()?;
@@ -2493,8 +2493,8 @@ fn jacobian_functions(sim_code: &SimCode::SimCode, prefix: &str, state: &State) 
             note_decline(|| format!("jacobian {name} has equations and no rows"));
             return None;
         }
-        let column_list = format!("{prefix}_nativeJac{name}_column");
-        let constant_list = format!("{prefix}_nativeJac{name}_constant");
+        let column_list = format!("{prefix}_eqs_jacobian{name}_column");
+        let constant_list = format!("{prefix}_eqs_jacobian{name}_constant");
         if has_equations {
             let sim = SimCtx {
                 generic_calls: super::jacobians::jac_generic_calls(&state.sim.generic_calls, jm),
@@ -2898,7 +2898,7 @@ fn field_size<S, T>(_: fn(&S) -> &T) -> usize {
 /// The functions of the main file of a model of the C runtime: the functions
 /// of the differential-algebraic system, the callbacks, `setupDataStruc` and
 /// `main`. `None` for a model with inputs, outputs, data reconciliation, local
-/// known variables or an equation that is not native.
+/// known variables or an equation that is not lowered.
 /// `optimizationComponents1`: what `optimize()` reads of a model with an
 /// optimization goal.
 fn optimization_jobs(sim_code: &SimCode::SimCode, prefix: &str, state: &State) -> Option<Vec<Work>> {
@@ -3107,7 +3107,7 @@ fn model_functions(
         glue_declined(
             prefix,
             &format!(
-                "an equation that is not native ({})",
+                "an equation that is not lowered ({})",
                 super::equations::eq_kind_name(eq)
             ),
         );
@@ -3260,7 +3260,7 @@ fn model_functions(
             }));
         }
     }
-    let list = format!("{prefix}_native_functionLocalKnownVars");
+    let list = format!("{prefix}_eqs_functionLocalKnownVars");
     for spec in list_specs(prefix, list.clone(), &calls(&sim_code.localKnownVars), false) {
         work.push(spec_work(state, prefix, spec));
     }
@@ -3288,7 +3288,7 @@ fn model_functions(
     }));
 
     // `functionDAE`.
-    let list = model("native_functionDAE");
+    let list = model("eqs_functionDAE");
     for spec in list_specs(prefix, list.clone(), &calls(&sim_code.allEquations), false) {
         work.push(spec_work(state, prefix, spec));
     }
@@ -3331,7 +3331,7 @@ fn model_functions(
         work.extend(parmod_work(sim_code, prefix)?);
     }
     for (n, eqs) in systems.iter().enumerate().filter(|_| !parmod) {
-        let name = format!("{prefix}_nativeODE_{n}");
+        let name = format!("{prefix}_eqs_ODE_{n}");
         let fuse = state.fuse && eqs.iter().all(|index| done.contains(index));
         for spec in list_specs(prefix, name.clone(), eqs, fuse) {
             work.push(spec_work(state, prefix, spec));
@@ -3690,7 +3690,7 @@ fn model_functions(
             fields.push((field, Field::Bytes(bytes, 4)));
         }
     }
-    let callbacks = model("native_callback");
+    let callbacks = model("callback");
     work.push(Work::Struct(callbacks.clone(), c_size::<C>(), fields, true));
     // `setupDataStruc`.
     let mut b = Body::model();
@@ -3722,7 +3722,7 @@ fn model_functions(
             )
         })
         .collect();
-    let resources = model("native_resources");
+    let resources = model("resources");
     work.push(Work::Struct(
         resources.clone(),
         word * (2 + 2 * classes.len()),

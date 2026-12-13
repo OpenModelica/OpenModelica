@@ -18,8 +18,8 @@ use metamodelica::Result;
 use super::native::{Def, Field};
 use crate::CodegenWasmJitFunctions::{BUILTINS, CAgg, CAggSig, CFn, HashMap, Op, VTy};
 
-const UNSUPPORTED: &str = "CodegenNative: operation not lowered to native code";
-const BAD_TYPE: &str = "CodegenNative: operand type not lowered to native code";
+const UNSUPPORTED: &str = "CodegenNative: operation not lowered to Cranelift";
+const BAD_TYPE: &str = "CodegenNative: operand type not lowered to Cranelift";
 const INTERNAL: &str = "CodegenNative: malformed function body (internal error)";
 
 fn ty(v: VTy) -> Type {

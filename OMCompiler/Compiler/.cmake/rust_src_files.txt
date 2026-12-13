@@ -158,6 +158,7 @@ openmodelica_codegen_wasm_jit/src/CodegenWasmJit.rs
 openmodelica_codegen_wasm_jit/src/CodegenWasmJit/artifact.rs
 openmodelica_codegen_wasm_jit/src/CodegenWasmJit/linked_fmi.rs
 openmodelica_codegen_wasm_jit/src/CodegenWasmJit/aux_fns.rs
+openmodelica_codegen_wasm_jit/src/CodegenWasmJit/c_src.rs
 openmodelica_codegen_wasm_jit/src/CodegenWasmJit/clif.rs
 openmodelica_codegen_wasm_jit/src/CodegenWasmJit/entry.rs
 openmodelica_codegen_wasm_jit/src/CodegenWasmJit/equations.rs
