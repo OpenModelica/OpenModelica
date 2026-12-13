@@ -18,6 +18,7 @@ forNestedElseIf.mos \
 forSliceRowMajor.mos \
 sliceRangeSparsity.mos \
 sparsityForArrayBody.mos \
+fillArrayConstructor.mos \
 mergedPipeSparsity.mos \
 mergedJunctionSparsity.mos \
 sparsityLiteralKeys.mos \
