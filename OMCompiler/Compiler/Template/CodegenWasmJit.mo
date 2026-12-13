@@ -135,7 +135,8 @@ end fmuCsSolvers;
 function nativeEquations
   " Compile the model to object files for --simCodeTarget=cranelift, or to
     C source files for C.new. A part that cannot be compiled is an error.
-    Implemented in Rust. "
+    The result names the files to build: objects, and C sources to compile
+    (the Include code also for cranelift). Implemented in Rust. "
   input SimCode.SimCode simCode;
   input String guid;
   input String linearization "The C code of simulationFile_lnz.";

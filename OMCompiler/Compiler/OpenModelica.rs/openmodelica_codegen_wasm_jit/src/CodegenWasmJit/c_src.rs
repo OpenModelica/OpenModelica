@@ -5,7 +5,7 @@
 //! The source is for the target omc generates code for: the offsets in it are
 //! that target's, which `_Static_assert`s on the widths check.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::fmt::Write as _;
 use std::sync::Arc;
 
@@ -29,6 +29,11 @@ const PRELUDE: &str = r#"#include <stddef.h>
 #else
 #define OMC_C_ALIAS
 #define OMC_C_UNLIKELY(c) (c)
+#endif
+#if defined(_MSC_VER) && defined(IMPORT_INTO)
+#define OMC_C_IMPORT __declspec(dllimport)
+#else
+#define OMC_C_IMPORT
 #endif
 typedef int32_t OMC_C_ALIAS omc_c_i32;
 typedef uint8_t OMC_C_ALIAS omc_c_u8;
@@ -222,6 +227,8 @@ pub(crate) struct CModule {
     defined_fns: HashSet<String>,
     /// The data symbols named, and whether this file defines them.
     data: BTreeMap<String, bool>,
+    /// The data of the runtime that `Op::CSymbol` names.
+    runtime: BTreeSet<String>,
     /// Forward declarations of the data this file defines.
     data_decls: Vec<String>,
     constants: HashMap<Vec<u8>, String>,
@@ -237,6 +244,7 @@ impl CModule {
             prototypes: BTreeMap::new(),
             defined_fns: HashSet::default(),
             data: BTreeMap::new(),
+            runtime: BTreeSet::new(),
             data_decls: Vec::new(),
             constants: HashMap::default(),
             constant_defs: Vec::new(),
@@ -378,8 +386,11 @@ impl CModule {
         for (name, def) in &self.types {
             let _ = writeln!(out, "{def} {name};");
         }
+        for name in &self.runtime {
+            let _ = writeln!(out, "OMC_C_IMPORT extern char {name}[];");
+        }
         for (name, defined) in &self.data {
-            if !defined {
+            if !defined && !self.runtime.contains(name) {
                 let _ = writeln!(out, "extern char {name}[];");
             }
         }
@@ -407,6 +418,7 @@ impl CModule {
 #[derive(Default)]
 struct Fresh {
     prototypes: Vec<CFn>,
+    /// The data named, and whether it is the runtime's.
     data: Vec<(String, bool)>,
     statics: Vec<u32>,
 }
@@ -416,7 +428,10 @@ impl Fresh {
         for f in &self.prototypes {
             m.function_named(f);
         }
-        for (name, _) in self.data {
+        for (name, runtime) in self.data {
+            if runtime {
+                m.runtime.insert(name.clone());
+            }
             m.data.entry(name).or_insert(false);
         }
         m.statics.extend(self.statics);
@@ -771,7 +786,7 @@ impl<'a> Translator<'a> {
                 return Ok(());
             }
             Op::CSymbol(name) => {
-                self.fresh.data.push((name.to_string(), false));
+                self.fresh.data.push((name.to_string(), true));
                 self.push_const(format!("((char *)&{name})"), Ct::Ptr);
                 return Ok(());
             }

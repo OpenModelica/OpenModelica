@@ -8456,7 +8456,8 @@ end simulationFunctionsHeaderFile;
 
 template simulationMakefile(String target, SimCode simCode, list<String> extraFiles, list<String> nativeObjects)
  "Generates the contents of the makefile for the simulation case. With
-  --simCodeTarget=cranelift or C.new it only links nativeObjects."
+  --simCodeTarget=cranelift or C.new it only builds nativeObjects: objects
+  and C sources."
 ::=
 match target
 case "msvc" then
@@ -8486,15 +8487,26 @@ case SIMCODE(modelInfo=MODELINFO(varInfo=varInfo as VARINFO(__)), delayedExps=DE
   CFLAGS=/nologo /MD /std:c17 $(OMC_CFLAGS_OPTIMIZATION) /fp:except /wd4068 /DOM_HAVE_PTHREADS /DIMPORT_INTO <%extraCflags%><%match sopt case SOME(s as SIMULATION_SETTINGS(__)) then '<%s.cflags%> ' /* From the simulate() command */%>
   CPPFLAGS=<%makefileParams.includes ; separator=" "%> /I"$(OMHOME)/include/<%Config.targetTriple()%>/omc" /I"$(OMHOME)/include/omc/c" /I"$(OMHOME)/include/omc" /I. /DOPENMODELICA_XML_FROM_FILE_AT_RUNTIME<% if Flags.isSet(Flags.OMC_RELOCATABLE_FUNCTIONS) then " /DOMC_GENERATE_RELOCATABLE_CODE"%> /DOMC_MODEL_PREFIX=<%modelNamePrefix(simCode)%> /DOMC_NUM_MIXED_SYSTEMS=<%varInfo.numMixedSystems%> /DOMC_NUM_LINEAR_SYSTEMS=<%varInfo.numLinearSystems%> /DOMC_NUM_NONLINEAR_SYSTEMS=<%varInfo.numNonLinearSystems%> /DOMC_NDELAY_EXPRESSIONS=<%maxDelayedIndex%> /DOMC_NVAR_STRING=<%varInfo.numStringAlgVars%><% if Config.simCodeRustRuntime() then " /DOMC_RUST_SIMULATION_RUNTIME"%>
   RUNTIME_LIBS=<%makefileParams.runtimelibs%>
-  LDFLAGS=/link /STACK:16777216 /LIBPATH:"$(OMLIB)" <%dirExtra%> <%libsStr%> $(RUNTIME_LIBS)
+  LDFLAGS=/link /STACK:16777216 /LIBPATH:"$(OMLIB)" <%dirExtra%> <%libsStr%> $(RUNTIME_LIBS) $(CRTLIBS)
 
   FILEPREFIX=<%fileNamePrefix%>
+  <%if Config.simCodeLowered() then
+  <<
+  MAINFILE=
+  CFILES=<%nativeObjects ; separator=" "%>
+  # The objects of cranelift name no C runtime, as /MD does for compiled C.
+  CRTLIBS=msvcrt.lib vcruntime.lib ucrt.lib
+  GENERATEDFILES=$(FILEPREFIX).makefile
+  >>
+  else
+  <<
   MAINFILE=$(FILEPREFIX).c
   CFILES=<%fileNamePrefix%>_functions.c <%fileNamePrefix%>_records.c \
   <%fileNamePrefix%>_01exo.c <%fileNamePrefix%>_02nls.c <%fileNamePrefix%>_03lsy.c <%fileNamePrefix%>_04set.c <%fileNamePrefix%>_05evt.c <%fileNamePrefix%>_06inz.c <%fileNamePrefix%>_07dly.c \
   <%fileNamePrefix%>_08bnd.c <%fileNamePrefix%>_09alg.c <%fileNamePrefix%>_10asr.c <%fileNamePrefix%>_11mix.c <%fileNamePrefix%>_12jac.c <%fileNamePrefix%>_13opt.c <%fileNamePrefix%>_14lnz.c \
   <%fileNamePrefix%>_15syn.c <%fileNamePrefix%>_16dae.c <%fileNamePrefix%>_18spd.c <%extraFiles |> extraFile => extraFile ;separator=" "%>
   GENERATEDFILES=$(MAINFILE) $(FILEPREFIX).makefile $(FILEPREFIX)_literals.h $(FILEPREFIX)_functions.h $(CFILES)
+  >>%>
 
   omc_main_target:
   <%\t%>$(CC) /MP $(CFLAGS) $(CPPFLAGS) /Fe$(FILEPREFIX)$(EXEEXT) $(MAINFILE) $(CFILES) $(LDFLAGS)
@@ -8547,7 +8559,7 @@ case SIMCODE(modelInfo=MODELINFO(varInfo=varInfo as VARINFO(__)), delayedExps=DE
   DIREXTRA=<%stringReplace(dirExtra,"#","\\#") /* make strips everything after # */%>
   <%if Config.simCodeLowered() then
   <<
-  OFILES=<%nativeObjects ; separator=" "%>
+  OFILES=$(patsubst %.c,%.o,<%nativeObjects ; separator=" "%>)
   GENERATEDFILES=<%fileNamePrefix%>.makefile
   >>
   else

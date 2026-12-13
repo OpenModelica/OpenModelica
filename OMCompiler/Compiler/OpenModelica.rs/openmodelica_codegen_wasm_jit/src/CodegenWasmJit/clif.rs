@@ -42,6 +42,8 @@ enum ParamPass {
     Sret,
     /// The address of a struct result that returns in registers: no parameter.
     Hidden(u32),
+    /// The address of a copy of a struct of this size (Windows x64).
+    Pointer(u32),
 }
 
 #[derive(Clone)]
@@ -93,8 +95,11 @@ fn c_abi(params: &[VTy], result: Option<VTy>, agg: Option<&CAggSig>) -> Result<A
         abi.result = result.map_or(ResultPass::None, |r| ResultPass::Scalar(ty(r)));
         return Ok(abi);
     };
-    if !cfg!(all(target_arch = "x86_64", not(windows))) {
-        return Err("CodegenNative: a struct passed by value is lowered only for System V x86-64");
+    if cfg!(all(target_arch = "x86_64", windows)) {
+        return Ok(win64_abi(params, result, agg, abi));
+    }
+    if !cfg!(target_arch = "x86_64") {
+        return Err("CodegenNative: a struct passed by value is lowered only for x86-64");
     }
     let (mut ints, mut sses) = (6usize, 8usize);
     let mut first = 0;
@@ -162,6 +167,51 @@ fn c_abi(params: &[VTy], result: Option<VTy>, agg: Option<&CAggSig>) -> Result<A
     Ok(abi)
 }
 
+/// Windows x64: a struct of 1, 2, 4 or 8 bytes is passed and returned in an
+/// integer register, a larger one by the address of a copy that the caller
+/// makes, and a larger result in memory at a hidden first parameter.
+fn win64_abi(params: &[VTy], result: Option<VTy>, agg: &CAggSig, mut abi: Abi) -> Abi {
+    let reg = |s: &CAgg| matches!(s.size, 1 | 2 | 4 | 8).then(|| vec![(types::I64, 0, s.size)]);
+    let mut first = 0;
+    match &agg.result {
+        Some(r) => {
+            first = 1;
+            match reg(r) {
+                Some(ebs) => {
+                    abi.returns = vec![AbiParam::new(types::I64)];
+                    abi.pass.push(ParamPass::Hidden(r.size.next_multiple_of(8)));
+                    abi.result = ResultPass::Regs(ebs);
+                }
+                None => {
+                    abi.params.push(AbiParam::new(types::I64));
+                    abi.returns.push(AbiParam::new(types::I64));
+                    abi.pass.push(ParamPass::Sret);
+                    abi.result = ResultPass::Sret;
+                }
+            }
+        }
+        None => {
+            abi.returns = result.iter().map(|r| AbiParam::new(ty(*r))).collect();
+            abi.result = result.map_or(ResultPass::None, |r| ResultPass::Scalar(ty(r)));
+        }
+    }
+    for (i, p) in params.iter().enumerate().skip(first) {
+        let pass = match agg.params.get(i).and_then(|s| s.as_ref()) {
+            None => ParamPass::Scalar,
+            Some(s) => match reg(s) {
+                Some(ebs) => ParamPass::Regs(ebs),
+                None => ParamPass::Pointer(s.size),
+            },
+        };
+        abi.params.push(AbiParam::new(match pass {
+            ParamPass::Scalar => ty(*p),
+            _ => types::I64,
+        }));
+        abi.pass.push(pass);
+    }
+    abi
+}
+
 pub(crate) struct NativeModule {
     module: ObjectModule,
     ctx: cranelift_codegen::Context,
@@ -188,7 +238,9 @@ struct Frame {
 impl NativeModule {
     pub(crate) fn new(name: &str) -> Result<Self> {
         let mut flags = settings::builder();
-        for (k, v) in [("opt_level", "speed"), ("is_pic", "true")] {
+        // COFF has no GOT: a Windows image is relocated by its base relocations.
+        let pic = if cfg!(windows) { "false" } else { "true" };
+        for (k, v) in [("opt_level", "speed"), ("is_pic", pic)] {
             flags
                 .set(k, v)
                 .map_err(|_| "CodegenNative: Cranelift setting rejected")?;
@@ -361,7 +413,9 @@ impl NativeModule {
         for (p, pass) in params.iter().zip(&abi.pass) {
             let var = b.declare_var(ty(*p));
             let v = match pass {
-                ParamPass::Scalar | ParamPass::Memory | ParamPass::Sret => next.next().ok_or(INTERNAL)?,
+                ParamPass::Scalar | ParamPass::Memory | ParamPass::Sret | ParamPass::Pointer(_) => {
+                    next.next().ok_or(INTERNAL)?
+                }
                 ParamPass::Regs(ebs) => {
                     let size = ebs.iter().map(|(_, _, n)| *n).sum::<u32>().next_multiple_of(8).max(8);
                     let slot =
@@ -1026,21 +1080,31 @@ impl Translator<'_> {
         self.call_import(name, &params, Some(types::F64))
     }
 
-    /// Push the address of the data `name` of another object.
-    fn symbol(&mut self, name: &str, writable: bool) -> Result<()> {
-        let id = match self.symbols.get(name) {
+    /// Push the address of the data `name` of another object: of the runtime's
+    /// writable data, or of a constant of the model. On Windows the runtime's
+    /// data is in its DLL, at the address in `__imp_<name>`.
+    fn symbol(&mut self, name: &str, runtime: bool) -> Result<()> {
+        let dll = runtime && cfg!(windows);
+        let symbol = match dll {
+            true => format!("__imp_{name}"),
+            false => name.to_string(),
+        };
+        let id = match self.symbols.get(&symbol) {
             Some(id) => *id,
             None => {
                 let id = self
                     .module
-                    .declare_data(name, Linkage::Import, writable, false)
+                    .declare_data(&symbol, Linkage::Import, runtime && !dll, false)
                     .map_err(|_| "CodegenNative: cannot declare a data symbol")?;
-                self.symbols.insert(name.to_string(), id);
+                self.symbols.insert(symbol, id);
                 id
             }
         };
         let gv = self.module.declare_data_in_func(id, self.b.func);
-        let v = self.b.ins().symbol_value(types::I64, gv);
+        let mut v = self.b.ins().symbol_value(types::I64, gv);
+        if dll {
+            v = self.b.ins().load(types::I64, ir::MemFlagsData::trusted(), v, 0);
+        }
         self.stack.push(v);
         Ok(())
     }
@@ -1100,6 +1164,20 @@ impl Translator<'_> {
                 ParamPass::Scalar | ParamPass::Memory | ParamPass::Sret => args.push(*v),
                 ParamPass::Regs(ebs) => args.extend(Self::load_eightbytes(&mut self.b, *v, ebs)),
                 ParamPass::Hidden(_) => dest = Some(*v),
+                ParamPass::Pointer(size) => {
+                    let slot = self.b.create_sized_stack_slot(ir::StackSlotData::new(
+                        ir::StackSlotKind::ExplicitSlot,
+                        size.next_multiple_of(8),
+                        4,
+                    ));
+                    let copy = self.b.ins().stack_addr(types::I64, slot, 0);
+                    let flags = ir::MemFlagsData::trusted();
+                    for off in (0..*size).step_by(4) {
+                        let w = self.b.ins().load(types::I32, flags, *v, off as i32);
+                        self.b.ins().store(flags, w, copy, off as i32);
+                    }
+                    args.push(copy);
+                }
             }
         }
         let inst = self.b.ins().call(fref, &args);

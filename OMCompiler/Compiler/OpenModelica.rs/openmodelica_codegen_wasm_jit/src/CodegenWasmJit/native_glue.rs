@@ -2880,7 +2880,7 @@ fn store_integer(b: &mut Body, base: u32, field: usize, size: usize, value: i32)
     b.op(I::LocalGet(base));
     match size {
         8 => {
-            b.op(Op::CLong(value));
+            b.op(Op::CSize(value as u32));
             b.op(Op::PtrStore(field as u32));
         }
         _ => {
@@ -3051,13 +3051,14 @@ fn optimization_jobs(sim_code: &SimCode::SimCode, prefix: &str, state: &State) -
         .filter(|v| matches!(v.varKind, VarKind::OPT_TGRID))
         .map(|v| v.index)
         .collect();
-    let long = crate::CodegenWasmJitFunctions::c_layout::ptr_size();
+    // `modelica_integer` is `int`; an index is the low half of a `size_t`.
+    let size_t = crate::CodegenWasmJitFunctions::c_layout::ptr_size();
     let mut b = Body::new(&[VTy::Ptr; 3]);
     b.op(I::LocalGet(1));
-    b.op(Op::CLong(grid.len() as i32 - 1));
-    b.op(Op::PtrStore(0));
+    b.op(I::I32Const(grid.len() as i32 - 1));
+    b.op(I::I32Store(mem_arg(0, 2)));
     let at = b.local(VTy::Ptr);
-    b.op(Op::CLong((grid.len() as u32 * long) as i32));
+    b.op(Op::CSize(grid.len() as u32 * 4));
     b.call("malloc", &[VTy::Ptr], Some(VTy::Ptr));
     b.op(I::LocalSet(at));
     b.op(I::LocalGet(2));
@@ -3068,8 +3069,8 @@ fn optimization_jobs(sim_code: &SimCode::SimCode, prefix: &str, state: &State) -
         b.op(I::LocalGet(0));
         b.op(Op::PtrLoad(c_offset!(DATA, simulationInfo) as u32));
         b.op(Op::PtrLoad(c_offset!(SIMULATION_INFO, realParamsIndex) as u32));
-        b.op(Op::PtrLoad(*index as u32 * long));
-        b.op(Op::PtrStore(i as u32 * long));
+        b.op(I::I32Load(mem_arg(*index as u32 * size_t, 2)));
+        b.op(I::I32Store(mem_arg(i as u32 * 4, 2)));
     }
     b.op(I::I32Const(0));
     work.push(b.job(model("getTimeGrid"), Some(VTy::I32)));
@@ -3359,6 +3360,7 @@ fn model_functions(
     // The callbacks: a constant table, as the C template's initializer.
     let ptrs = |n: usize| vec![VTy::Ptr; n];
     let int = Some(VTy::I32);
+    let long = crate::CodegenWasmJitFunctions::c_clocks::long_vty();
     let mut entries: Vec<(usize, String, Vec<VTy>, Option<VTy>)> = vec![
         (
             c_offset!(C, performSimulation),
@@ -3453,13 +3455,13 @@ fn model_functions(
         (
             c_offset!(C, function_updateSynchronous),
             model("function_updateSynchronous"),
-            ptrs(3),
+            vec![VTy::Ptr, VTy::Ptr, long],
             None,
         ),
         (
             c_offset!(C, function_equationsSynchronous),
             model("function_equationsSynchronous"),
-            ptrs(4),
+            vec![VTy::Ptr, VTy::Ptr, long, long],
             int,
         ),
         (c_offset!(C, inputNames), model("inputNames"), ptrs(2), int),
