@@ -80,8 +80,7 @@ fn abi_matches_the_c_headers() {
     if cfg!(omc_fmi_runtime) {
         cmd.arg("-DOMC_MINIMAL_RUNTIME=1").arg("-DOMC_FMI_RUNTIME=1");
     } else if cfg!(unix) {
-        // As the runtime and the generated code are compiled: `threadData_t` has
-        // its mutex.
+        // As the runtime and the generated code are compiled.
         cmd.arg("-DOM_HAVE_PTHREADS");
     }
     cmd.arg(&src).arg("-o").arg(&exe);

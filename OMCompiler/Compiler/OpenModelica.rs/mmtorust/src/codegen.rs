@@ -16060,8 +16060,8 @@ struct GlobalRootConst {
     pkg: String,
     /// Simple name of the constant within that package (e.g. `"currentInstVar"`).
     const_name: String,
-    /// Integer value of the constant; 0–8 are thread-local (C `localRoots`),
-    /// 9+ are process-global (C `global_roots`). Both use `thread_local!` in
+    /// Integer value of the constant; 0–8 are thread-local roots, 9+ are
+    /// process-global. Both use `thread_local!` in
     /// Rust for now because `Array<T> = Rc<RefCell<Vec<T>>>` is not `Send`.
     #[allow(dead_code)]
     index_value: i32,

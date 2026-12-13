@@ -435,7 +435,7 @@ fn build(resources: Option<&CString>, kind: Kind, token: Option<&str>, fmi3: boo
         (*data).modelData = calloc::<MODEL_DATA>(1);
         (*data).simulationInfo = calloc::<SIMULATION_INFO>(1);
         let td = libc::calloc(1, omc_fmu_threadDataSize) as *mut threadData_t;
-        (*td).localRoots[LOCAL_ROOT_SIMULATION_DATA] = data as *mut c_void;
+        (*td).simulationData = data as *mut c_void;
         #[cfg(any(unix, target_os = "wasi"))]
         libc::pthread_setspecific(mmc_thread_data_key, td as *const c_void);
         omc_assert = omc_assert_simulation as *const c_void;

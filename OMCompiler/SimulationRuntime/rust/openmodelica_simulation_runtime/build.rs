@@ -366,8 +366,6 @@ fn export_shim_entry_points() {
 const SKIP: &[&str] = &["rtclock_t"];
 /// Mirrored for the simulation runtime only: an FMU compiles its own.
 const NOT_FMI: &[&str] = &["threadData_t"];
-/// The attribute of a field that only a unix target has.
-const UNIX_GATE: &str = "#[cfg(any(unix, target_os = \"wasi\"))]";
 /// `field in Rust` -> `field in C`, where the C name is a Rust keyword.
 const RENAME: &[(&str, &str)] = &[("ty", "type")];
 /// Mirrors of a plain C `struct` with no typedef, which C must name with the tag.
@@ -461,8 +459,6 @@ fn main() {
         // Fields end at the closing brace; `pub <name>:` at one indent level.
         let mut depth = 1usize;
         let mut field_gated = false;
-        let mut unix_gated = false;
-        let unix = std::env::var_os("CARGO_CFG_UNIX").is_some();
         for body in lines.by_ref() {
             depth += body.matches('{').count();
             depth -= body.matches('}').count();
@@ -474,16 +470,9 @@ fn main() {
                 field_gated = true;
                 continue;
             }
-            if t == UNIX_GATE {
-                unix_gated = true;
-                continue;
-            }
             let Some(field) = t.strip_prefix("pub ").and_then(|s| s.split(':').next()) else {
                 continue;
             };
-            if core::mem::take(&mut unix_gated) && !unix {
-                continue;
-            }
             if fmi && core::mem::take(&mut field_gated) {
                 continue;
             }

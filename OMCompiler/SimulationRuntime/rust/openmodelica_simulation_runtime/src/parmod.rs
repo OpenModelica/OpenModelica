@@ -30,13 +30,6 @@ unsafe extern "C" {
     static mmc_thread_data_key: libc::pthread_key_t;
 }
 
-/// A worker's `threadData_t`. Only the head of the struct is mirrored (the tail
-/// past `parent` depends on build options no runtime reads), so the block is sized
-/// well past what any platform's `sizeof(threadData_t)` can be — 304 bytes on
-/// x86-64 glibc — and C code writing a field this runtime does not know about
-/// still writes inside it.
-const THREAD_DATA_BYTES: usize = 1024;
-
 struct Model {
     prefix: String,
     data: *mut DATA,
@@ -332,19 +325,20 @@ fn pool(main_td: *mut threadData_t) -> &'static Arc<Pool> {
 }
 
 /// A worker's own `threadData_t`: C's `MMC_ALLOC_AND_INIT_THREADDATA` without what
-/// only MetaModelica needs (the stack-overflow bottom, the parent mutex). C's own
+/// only MetaModelica needs (the stack-overflow bottom). C's own
 /// ParModelica shares the main thread's, which cannot be right — a violated
 /// assertion inside a task leaves through `simulationJumpBuffer`, and that buffer
-/// belongs to whichever thread installed it. `localRoots` is carried over because
-/// external functions reach the run's data through it.
+/// belongs to whichever thread installed it. External functions reach the run's
+/// data through the members copied from `main`.
 fn thread_data_for(main: *mut threadData_t) -> *mut threadData_t {
     unsafe {
         // One per worker, alive until the process ends.
-        let td = libc::calloc(1, THREAD_DATA_BYTES) as *mut threadData_t;
+        let td = libc::calloc(1, core::mem::size_of::<threadData_t>()) as *mut threadData_t;
         if !main.is_null() {
-            (*td).localRoots = (*main).localRoots;
+            (*td).simulationData = (*main).simulationData;
+            (*td).fmiComponent = (*main).fmiComponent;
+            (*td).uriLookup = (*main).uriLookup;
         }
-        (*td).parent = main;
         #[cfg(any(unix, target_os = "wasi"))]
         libc::pthread_setspecific(mmc_thread_data_key, td as *const c_void);
         CURRENT_TD.set(td);

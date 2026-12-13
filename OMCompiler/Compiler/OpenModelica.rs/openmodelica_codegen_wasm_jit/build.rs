@@ -7,7 +7,7 @@ use std::fmt::Write as _;
 
 const ABI: &str = "../../../SimulationRuntime/rust/openmodelica_simulation_runtime/src/abi.rs";
 /// Types whose layout the target description gives.
-const OPAQUE: &[&str] = &["rtclock_t", "pthread_mutex_t"];
+const OPAQUE: &[&str] = &["rtclock_t"];
 
 fn main() {
     println!("cargo:rerun-if-changed={ABI}");
@@ -100,7 +100,6 @@ fn gate(attrs: &[syn::Attribute]) -> Option<&'static str> {
     for a in attrs.iter().filter(|a| a.path().is_ident("cfg")) {
         let text: String = a.meta.to_token_string().split_whitespace().collect();
         gate = match text.as_str() {
-            "cfg(unix)" | "cfg(any(unix,target_os=\"wasi\"))" => "Gate::Unix",
             "cfg(not(omc_fmi_runtime))" => "Gate::NotFmi",
             _ => return None,
         };

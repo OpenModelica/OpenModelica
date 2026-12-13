@@ -160,7 +160,7 @@ extern int OpenModelica_regex(const char* str, const char* re, int maxn, int ext
 void OpenModelica_updateUriMapping(threadData_t *threadData, void *namesAndDirs)
 {
   int i;
-  threadData->localRoots[LOCAL_ROOT_URI_LOOKUP] = namesAndDirs; /* This should keep the names from being garbage collected */
+  threadData->uriLookup = namesAndDirs;
 }
 
 #include <sys/stat.h>
@@ -376,7 +376,7 @@ extern modelica_string OpenModelica_uriToFilename_impl(threadData_t *threadData,
       omc_assert(threadData, omc_dummyFileInfo, "Malformed URI (couldn't get a class name): %s", omc_string_data(uri_om));
       OMC_THROW();
     }
-    dir = lookupDirectoryFromName(buf, threadData->localRoots[LOCAL_ROOT_URI_LOOKUP]);
+    dir = lookupDirectoryFromName(buf, threadData->uriLookup);
     if (dir==NULL || omc_string_len(dir)==0) {
       omc_assert(threadData, omc_dummyFileInfo, "Failed to lookup URI (is the package loaded?) %s", omc_string_data(uri_om));
       OMC_THROW();

@@ -30,8 +30,6 @@ pub(crate) enum Ty {
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub(crate) enum Gate {
     Always,
-    /// `OM_HAVE_PTHREADS` in C.
-    Unix,
     /// Not in an FMU's minimal runtime.
     NotFmi,
 }
@@ -43,8 +41,6 @@ pub(crate) struct Target {
     pub long: u32,
     /// (size, alignment) of `rtclock_t`.
     pub rtclock: (u32, u32),
-    /// (size, alignment) of `pthread_mutex_t`, `None` without pthreads.
-    pub pthread_mutex: Option<(u32, u32)>,
     pub fmi: bool,
 }
 
@@ -52,13 +48,6 @@ pub(crate) const HOST: Target = Target {
     ptr: size_of::<usize>() as u32,
     long: size_of::<core::ffi::c_long>() as u32,
     rtclock: (size_of::<abi::rtclock_t>() as u32, align_of::<abi::rtclock_t>() as u32),
-    #[cfg(unix)]
-    pthread_mutex: Some((
-        size_of::<libc::pthread_mutex_t>() as u32,
-        align_of::<libc::pthread_mutex_t>() as u32,
-    )),
-    #[cfg(not(unix))]
-    pthread_mutex: None,
     fmi: cfg!(omc_fmi_runtime),
 };
 
@@ -67,7 +56,6 @@ pub(crate) const WASM32_WASIP1: Target = Target {
     ptr: 4,
     long: 4,
     rtclock: (16, 8),
-    pthread_mutex: Some((24, 4)),
     fmi: false,
 };
 
@@ -82,7 +70,6 @@ pub(crate) struct Layout {
 fn present(gate: Gate, target: &Target) -> bool {
     match gate {
         Gate::Always => true,
-        Gate::Unix => target.pthread_mutex.is_some(),
         Gate::NotFmi => !target.fmi,
     }
 }
@@ -97,7 +84,6 @@ fn size_align(ty: &Ty, target: &Target, layouts: &mut HashMap<&'static str, Layo
         Ty::Ptr | Ty::Size => (target.ptr, target.ptr),
         Ty::Long => (target.long, target.long),
         Ty::Opaque("rtclock_t") => target.rtclock,
-        Ty::Opaque("pthread_mutex_t") => target.pthread_mutex?,
         Ty::Opaque(_) => return None,
         Ty::Struct(name) => {
             let l = layout_of(name, target, layouts)?;
