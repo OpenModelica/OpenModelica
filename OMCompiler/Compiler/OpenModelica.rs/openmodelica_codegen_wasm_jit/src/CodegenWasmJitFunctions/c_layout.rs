@@ -34,20 +34,18 @@ pub(crate) enum Gate {
     NotFmi,
 }
 
-/// What the layout of a target depends on besides the fields.
+/// A target: the widths of the values in its pointers and `long`s, and
+/// whether it has the FMU runtime's structs.
 #[derive(Clone, Copy, Debug)]
 pub(crate) struct Target {
     pub ptr: u32,
     pub long: u32,
-    /// (size, alignment) of `rtclock_t`.
-    pub rtclock: (u32, u32),
     pub fmi: bool,
 }
 
 pub(crate) const HOST: Target = Target {
     ptr: size_of::<usize>() as u32,
     long: size_of::<core::ffi::c_long>() as u32,
-    rtclock: (size_of::<abi::rtclock_t>() as u32, align_of::<abi::rtclock_t>() as u32),
     fmi: cfg!(omc_fmi_runtime),
 };
 
@@ -55,7 +53,6 @@ pub(crate) const HOST: Target = Target {
 pub(crate) const WASM32_WASIP1: Target = Target {
     ptr: 4,
     long: 4,
-    rtclock: (16, 8),
     fmi: false,
 };
 
@@ -81,9 +78,9 @@ fn round_up(n: u32, align: u32) -> u32 {
 fn size_align(ty: &Ty, target: &Target, layouts: &mut HashMap<&'static str, Layout>) -> Option<(u32, u32)> {
     Some(match ty {
         Ty::Fixed(n) => (*n, *n),
-        Ty::Ptr | Ty::Size => (target.ptr, target.ptr),
-        Ty::Long => (target.long, target.long),
-        Ty::Opaque("rtclock_t") => target.rtclock,
+        // `OMC_W` and `OMC_W16` (util/omc_abi.h).
+        Ty::Ptr | Ty::Size | Ty::Long => (8, 8),
+        Ty::Opaque("rtclock_t") => (16, 8),
         Ty::Opaque(_) => return None,
         Ty::Struct(name) => {
             let l = layout_of(name, target, layouts)?;
@@ -262,6 +259,31 @@ mod tests {
             };
             if computed != Some(value as u32) {
                 wrong.push(format!("{name}.{field}: {computed:?} != {value}"));
+            }
+        }
+        assert!(wrong.is_empty(), "{}", wrong.join("\n"));
+    }
+
+    /// `OMC_W` gives every target the same layout.
+    #[test]
+    fn layout_is_the_same_for_every_target() {
+        let windows = Layouts::new(&Target {
+            ptr: 8,
+            long: 4,
+            fmi: false,
+        });
+        let mut wrong = Vec::new();
+        for other in [&*WASM32_LAYOUTS, &windows] {
+            for (name, size, fields) in all(&HOST_LAYOUTS) {
+                for (field, offset) in fields {
+                    let theirs = other.offset(name, &[field]);
+                    if theirs.is_some_and(|o| o != offset) {
+                        wrong.push(format!("{name}.{field}: {offset} != {theirs:?}"));
+                    }
+                }
+                if other.size(name) != Some(size) {
+                    wrong.push(format!("sizeof({name}): {size} != {:?}", other.size(name)));
+                }
             }
         }
         assert!(wrong.is_empty(), "{}", wrong.join("\n"));

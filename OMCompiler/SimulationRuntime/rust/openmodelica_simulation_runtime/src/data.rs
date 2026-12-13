@@ -1540,6 +1540,7 @@ fn array_index_maps(md: &mut MODEL_DATA, si: &mut SIMULATION_INFO) {
                     *out.add(s) = array_index_t {
                         array_idx: a,
                         dim_idx: k,
+                        ..core::mem::zeroed()
                     }
                 };
             }

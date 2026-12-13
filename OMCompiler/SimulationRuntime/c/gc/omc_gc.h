@@ -35,6 +35,7 @@
 #ifndef OMC_GC_H_
 #define OMC_GC_H_
 #include "../omc_dll.h"
+#include "../util/omc_abi.h"
 
 #if defined(__cplusplus)
 extern "C" {
@@ -56,16 +57,16 @@ extern "C" {
 #endif
 
 typedef struct {
-  void (*init)(void);
-  void* (*malloc)(size_t);
-  void* (*malloc_atomic)(size_t);
-  char* (*malloc_string)(size_t);
-  char* (*malloc_strdup)(const char*);
-  int (*collect_a_little)(void);
-  void* (*malloc_uncollectable)(size_t);
-  void (*free_uncollectable)(void*);
-  void* (*malloc_string_persist)(size_t);
-  void (*free_string_persist)(void*);
+  OMC_W(void (*init)(void));
+  OMC_W(void* (*malloc)(size_t));
+  OMC_W(void* (*malloc_atomic)(size_t));
+  OMC_W(char* (*malloc_string)(size_t));
+  OMC_W(char* (*malloc_strdup)(const char*));
+  OMC_W(int (*collect_a_little)(void));
+  OMC_W(void* (*malloc_uncollectable)(size_t));
+  OMC_W(void (*free_uncollectable)(void*));
+  OMC_W(void* (*malloc_string_persist)(size_t));
+  OMC_W(void (*free_string_persist)(void*));
 } omc_alloc_interface_t;
 
 DLLDataDirection extern omc_alloc_interface_t omc_alloc_interface;
@@ -90,11 +91,11 @@ typedef enum {
 /* Thread-specific data passed around in most functions.
  * It is also possible to fetch it using pthread_getspecific (mostly for external functions that were not passed the pointer) */
 typedef struct threadData_s {
-  jmp_buf *mmc_jumper;
-  jmp_buf *mmc_stack_overflow_jumper;
-  void *simulationData; /* DATA *, for functions that only get threadData */
-  void *fmiComponent;   /* ModelInstance * of an FMU */
-  void *uriLookup;      /* OpenModelica_updateUriMapping */
+  OMC_W(jmp_buf *mmc_jumper);
+  OMC_W(jmp_buf *mmc_stack_overflow_jumper);
+  OMC_W(void *simulationData); /* DATA *, for functions that only get threadData */
+  OMC_W(void *fmiComponent);   /* ModelInstance * of an FMU */
+  OMC_W(void *uriLookup);      /* OpenModelica_updateUriMapping */
 /*
  * simulationJumpBufer:
  *  Jump-buffer to handle simulation error
@@ -104,14 +105,14 @@ typedef struct threadData_s {
  *   define which simulation jump buffer
  *   is currently used.
  */
-  jmp_buf *globalJumpBuffer;
-  jmp_buf *simulationJumpBuffer;
+  OMC_W(jmp_buf *globalJumpBuffer);
+  OMC_W(jmp_buf *simulationJumpBuffer);
   errorStage currentErrorStage;
-  void *stackBottom; /* Actually offset 64 kB from bottom, just to never reach the bottom */
+  OMC_W(void *stackBottom); /* Actually offset 64 kB from bottom, just to never reach the bottom */
   int errorState; /* A raised error, waiting to be returned; see OMC_ERROR_RAISE */
   /* Set only while an external function runs: its ModelicaError must land at
      the wrapper, not the solver. */
-  jmp_buf *externalJumpBuffer;
+  OMC_W(jmp_buf *externalJumpBuffer);
 } threadData_t;
 
 typedef threadData_t OpenModelica_threadData_ThreadData;

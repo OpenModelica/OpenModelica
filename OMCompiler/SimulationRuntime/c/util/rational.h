@@ -28,6 +28,8 @@
 #ifndef _RATIONAL_H_
 #define _RATIONAL_H_
 
+#include "omc_abi.h"
+
 #ifdef __cplusplus
 extern "C" {
 #endif
@@ -44,8 +46,8 @@ typedef long rat_int_t;
  * @brief Rational number num/den
  */
 typedef struct RATIONAL {
-  rat_int_t num;  /**< numerator */
-  rat_int_t den;  /**< denominator */
+  OMC_W(rat_int_t num);  /**< numerator */
+  OMC_W(rat_int_t den);  /**< denominator */
 } RATIONAL;
 
 RATIONAL makeRATIONAL(rat_int_t num, rat_int_t den);

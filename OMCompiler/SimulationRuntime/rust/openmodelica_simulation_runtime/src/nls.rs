@@ -220,11 +220,7 @@ impl nls::NlsModel for CModel {
             r.copy_from_slice(&full[..r.len()]);
             return;
         }
-        let mut user = RESIDUAL_USERDATA {
-            data: self.data,
-            threadData: self.thread_data,
-            solverData: core::ptr::null_mut(),
-        };
+        let mut user = RESIDUAL_USERDATA::new(self.data, self.thread_data);
         // C passes `&nonlinsys->size` as the flag; the generated residual reads it
         // only where it distinguishes the residual from the Jacobian call.
         let flag: c_int = 1;

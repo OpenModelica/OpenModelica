@@ -61,6 +61,7 @@ fn dummy() -> EQUATION_INFO {
         vars: EMPTY.0.as_ptr(),
         numVarUsed: 0,
         varsUsed: core::ptr::null(),
+        ..unsafe { core::mem::zeroed() }
     }
 }
 
@@ -263,6 +264,7 @@ pub extern "C" fn modelInfoGetEquation(xml: *mut MODEL_DATA_XML, ix: usize) -> E
         vars: e.vars.as_ptr(),
         numVarUsed: e.uses.len() as c_int,
         varsUsed: e.uses.as_ptr(),
+        ..unsafe { core::mem::zeroed() }
     }
 }
 
