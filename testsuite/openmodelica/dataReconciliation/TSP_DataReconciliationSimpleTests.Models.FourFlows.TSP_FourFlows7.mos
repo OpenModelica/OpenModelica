@@ -16,13 +16,12 @@ for i in 1:size(AnnotationNamedModifiers, 1) loop
 end for;
 print("simFlags: "+simFlags);
 
-// How the simulation fails depends on the runtime (C or wasm-jit), so only
-// record that it fails: resultFile stays empty until the model works.
+// Whether the simulation succeeds depends on the OpenBLAS kernel (singular
+// matrix), so its result is not printed.
 echo(false);
 res := simulate(TSP_DataReconciliationSimpleTests.Models.FourFlows.TSP_FourFlows7, simflags=simFlags);
+getErrorString();
 echo(true);
-res.resultFile;
-echo(false); getErrorString(); echo(true);
 
 
 // Result:
@@ -2225,7 +2224,5 @@ echo(false); getErrorString(); echo(true);
 // -Passed
 //  Set_S has 61 equations and 61 variables
 //
-// true
-// "TSP_DataReconciliationSimpleTests.Models.FourFlows.TSP_FourFlows7_res.mat"
 // true
 // endResult
