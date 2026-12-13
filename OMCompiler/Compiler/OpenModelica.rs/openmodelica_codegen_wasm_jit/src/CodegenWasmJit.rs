@@ -94,6 +94,8 @@ mod native;
 mod native_glue;
 #[path = "CodegenWasmJit/native_sparsity.rs"]
 mod native_sparsity;
+#[path = "CodegenWasmJit/peephole.rs"]
+mod peephole;
 #[path = "CodegenWasmJit/scalar_arrays.rs"]
 mod scalar_arrays;
 #[path = "CodegenWasmJit/wasm_obj.rs"]
