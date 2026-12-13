@@ -484,7 +484,7 @@ fn compile_for(
         Some(text) => {
             let file = format!("{}_includes.c", state.file_prefix);
             std::fs::write(&file, text).map_err(|_| "CodegenNative: cannot write the unit of the Include code")?;
-            native.objects.push(format!("{}_includes.o", state.file_prefix));
+            native.objects.push(file);
         }
         None => {}
     }
@@ -1124,6 +1124,10 @@ pub(super) fn decline_key(why: &str) -> String {
     }
 }
 
+/// The extension of an object file, which the linker of the C compiler takes.
+#[cfg(all(feature = "native", not(target_arch = "wasm32")))]
+const OBJECT_EXT: &str = if cfg!(windows) { ".obj" } else { ".o" };
+
 /// Functions sent to a worker at a time, at most.
 const BATCH: usize = 64;
 /// Ops sent to a worker at a time, about: a batch of a few large functions
@@ -1657,7 +1661,7 @@ fn run_workers_with(
     }
     let c = C_SOURCE.get();
     if threads == 1 {
-        let mut w = Worker::new(prefix, format!("{file}0.o"), c)?;
+        let mut w = Worker::new(prefix, format!("{file}0"), c)?;
         produce(&mut |j| w.compile(j));
         let made = w.finish()?;
         COMPILED_HERE.set(COMPILED_HERE.get() + made.busy);
@@ -1671,7 +1675,7 @@ fn run_workers_with(
                 let (tx, rx) = std::sync::mpsc::sync_channel::<Vec<Work>>(2);
                 senders.push(tx);
                 handles.push(s.spawn(move || {
-                    let mut w = Worker::new(prefix, format!("{file}{k}.o"), c)?;
+                    let mut w = Worker::new(prefix, format!("{file}{k}"), c)?;
                     for batch in rx {
                         batch.into_iter().for_each(|j| w.compile(j));
                     }
@@ -1786,20 +1790,20 @@ struct Worker {
 impl Worker {
     /// A worker for the object file `file`, or for its C source with `c`.
     #[cfg(all(feature = "native", not(target_arch = "wasm32")))]
-    fn new(prefix: &str, file: String, c: bool) -> Result<Self> {
-        let module = match c {
-            true => Backend::C(c_src::CModule::new()),
-            false => Backend::Native(clif::NativeModule::new(prefix)?),
+    fn new(prefix: &str, stem: String, c: bool) -> Result<Self> {
+        let (module, ext) = match c {
+            true => (Backend::C(c_src::CModule::new()), ".c"),
+            false => (Backend::Native(clif::NativeModule::new(prefix)?), OBJECT_EXT),
         };
         Ok(Worker {
             module,
-            file,
+            file: stem + ext,
             made: Compiled::default(),
         })
     }
 
     #[cfg(not(all(feature = "native", not(target_arch = "wasm32"))))]
-    fn new(_prefix: &str, _file: String, _c: bool) -> Result<Self> {
+    fn new(_prefix: &str, _stem: String, _c: bool) -> Result<Self> {
         Err("this omc build has neither cranelift nor C.new")
     }
 
@@ -1874,7 +1878,7 @@ impl Worker {
         if self.made.defined != 0 {
             match self.module {
                 Backend::Native(m) => m.write(&self.file)?,
-                Backend::C(m) => m.write(&format!("{}.c", self.file.trim_end_matches(".o")))?,
+                Backend::C(m) => m.write(&self.file)?,
                 Backend::Wasm => {}
             }
             self.made.objects.push(self.file);

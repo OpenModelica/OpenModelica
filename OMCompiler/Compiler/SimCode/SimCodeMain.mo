@@ -572,14 +572,13 @@ algorithm
         lowered := Config.simCodeLowered();
         objects := {};
         if lowered then
-          if Config.simulationCodeTarget() == "msvc" then
-            Error.addMessage(Error.COMPILER_ERROR, {"--simCodeTarget=" + Flags.getConfigString(Flags.SIMCODE_TARGET) + " does not support --target=msvc."});
-            fail();
-          end if;
           objects := CodegenWasmJit.nativeEquations(simCode, guid, linearModelCode(simCode), Flags.getConfigString(Flags.SIMCODE_TARGET) == "C.new");
           writeExternalFunctionsFile(simCode);
           for str in objects loop
             generatedObjects := AvlSetString.add(generatedObjects, str + "\n");
+            if StringUtil.endsWith(str, ".c") then
+              generatedObjects := AvlSetString.add(generatedObjects, substring(str, 1, stringLength(str) - 1) + (if Config.simulationCodeTarget() == "msvc" then "obj\n" else "o\n"));
+            end if;
           end for;
         end if;
         codegenFuncs := {};
