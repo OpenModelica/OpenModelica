@@ -206,7 +206,7 @@ unsafe extern "C" {
     );
 }
 
-#[cfg(unix)]
+#[cfg(any(unix, target_os = "wasi"))]
 unsafe extern "C" {
     static mmc_thread_data_key: libc::pthread_key_t;
 }
@@ -216,7 +216,7 @@ unsafe extern "C" {
 #[unsafe(no_mangle)]
 pub extern "C" fn omr_thread_data() -> *mut threadData_t {
     let td = crate::parmod::current_thread_data();
-    #[cfg(unix)]
+    #[cfg(any(unix, target_os = "wasi"))]
     if td.is_null() {
         return unsafe { libc::pthread_getspecific(mmc_thread_data_key) as *mut threadData_t };
     }
@@ -1537,7 +1537,7 @@ fn build_eval_dag(md: *mut MODEL_DATA, n_vars: usize, n_eqns: usize, ixs: *const
     };
     let mut map_var_to_eq = vec![NO_INDEX; n_vars];
     for (i, &ix) in ixs.iter().enumerate() {
-        let eq = crate::info_json::modelInfoGetEquation(&mut md.modelDataXml, ix);
+        let eq = crate::equation_info::modelInfoGetEquation(&mut md.modelDataXml, ix);
         for name in cstrs(eq.vars, eq.numVar) {
             let Some(entry) = table.get_mut(name) else { continue };
             if entry.0 == NO_INDEX {
@@ -1563,7 +1563,7 @@ fn build_eval_dag(md: *mut MODEL_DATA, n_vars: usize, n_eqns: usize, ixs: *const
     let eq_dep = ixs
         .iter()
         .map(|&ix| {
-            let eq = crate::info_json::modelInfoGetEquation(&mut md.modelDataXml, ix);
+            let eq = crate::equation_info::modelInfoGetEquation(&mut md.modelDataXml, ix);
             cstrs(eq.varsUsed, eq.numVarUsed)
                 .iter()
                 .map(|u| table.get(u).map_or(NO_INDEX, |e| e.1))
@@ -1895,4 +1895,23 @@ pub extern "C" fn getNominalSignFromScalarIdx(
         |a| &a.nominalSign,
         1.0,
     )
+}
+
+/// `modelDataXml.fileName` as C's `populateModelInfo` sets it: `name` in the
+/// resources of an FMU, whose runtime set `resourcesDir` before the model's
+/// setup, else `name` itself.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn omc_model_info_file(md: *mut MODEL_DATA, name: *const c_char) {
+    unsafe {
+        let md = &mut *md;
+        let strdup = omc_alloc_interface_rc.malloc_strdup.expect("omc_alloc_interface_rc");
+        md.modelDataXml.fileName = if md.resourcesDir.is_null() {
+            strdup(name)
+        } else {
+            let dir = core::ffi::CStr::from_ptr(md.resourcesDir).to_string_lossy();
+            let name = core::ffi::CStr::from_ptr(name).to_string_lossy();
+            let path = std::ffi::CString::new(format!("{dir}/{name}")).unwrap_or_default();
+            strdup(path.as_ptr())
+        } as *const c_char;
+    }
 }

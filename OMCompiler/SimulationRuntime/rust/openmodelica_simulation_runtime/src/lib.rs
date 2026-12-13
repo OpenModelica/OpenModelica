@@ -15,6 +15,7 @@ pub mod abi;
 mod data;
 mod datarecon;
 mod engine;
+mod equation_info;
 mod fmi;
 #[cfg(feature = "fmi")]
 mod fmi2_capi;
@@ -29,7 +30,6 @@ mod fmi_vrs;
 mod help;
 #[cfg(feature = "standalone")]
 mod iif;
-mod info_json;
 mod init_bin;
 mod linearize;
 mod meta;

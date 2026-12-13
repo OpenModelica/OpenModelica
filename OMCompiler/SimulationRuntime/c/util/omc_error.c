@@ -910,6 +910,16 @@ void omc_nls_solving_message(int index, double time)
   infoStreamPrint(OMC_LOG_DT, 0, "Solving nonlinear system %d (STRICT TEARING SET if tearing enabled) at time = %18.10e", index, time);
 }
 
+void omc_nls_casual_message(int index, int strict, double time)
+{
+  infoStreamPrint(OMC_LOG_DT, 0, "Solving nonlinear system %d (CASUAL TEARING SET, strict: %d) at time = %18.10e", index, strict, time);
+}
+
+void omc_info_string(int stream, const char *message)
+{
+  infoStreamPrint(stream, 0, "%s", message);
+}
+
 void omc_nls_failed(threadData_t *threadData, int index, double time)
 {
   const int indexes[2] = {1, index};
@@ -996,6 +1006,11 @@ void omc_inferred_clock_warning(void)
 void omc_ls_solving_message(int index, double time)
 {
   infoStreamPrint(OMC_LOG_DT, 0, "Solving linear system %d (STRICT TEARING SET if tearing enabled) at time = %18.10e", index, time);
+}
+
+void omc_ls_casual_message(int index, int strict, double time)
+{
+  infoStreamPrint(OMC_LOG_DT, 0, "Solving linear system %d (CASUAL TEARING SET, strict: %d) at time = %18.10e", index, strict, time);
 }
 
 void omc_ls_failed(threadData_t *threadData, int index, double time)

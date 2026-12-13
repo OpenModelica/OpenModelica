@@ -1545,8 +1545,6 @@ algorithm
           // model in-process instead of spawning an executable.
           if Config.simCodeTarget() == "wasm-jit" then
             resI := CodegenWasmJit.runSimulation(executable, result_file, simflags, logFile);
-          elseif Config.simCodeTarget() == "wasm" then
-            resI := CodegenWasmJit.runSimulationWasmtime(executable, result_file, simflags);
           else
             resI := System.systemCallRestrictedEnv(sim_call, logFile);
           end if;
@@ -3968,7 +3966,7 @@ protected
   String target = Config.simCodeTarget();
 algorithm
   canExport := isWasmFMU or
-               (target == "C" or target == "wasm-jit" or target == "wasm") and
+               (target == "C" or target == "wasm-jit") and
                ((FMI.isFMIVersion30(FMUVersion) and FMI.isFMIMEType(FMUType)) or
                 not FMI.isFMIMEType(FMUType));
 end canExportDaeModeFMU;
@@ -4465,7 +4463,7 @@ protected
   String FMUVersion = inFMUVersion;
   String FMUType = inFMUType;
   Boolean wasmRequested = listMember("wasm", platforms);
-  Boolean wasmTarget = Config.simCodeTarget() == "wasm-jit" or Config.simCodeTarget() == "wasm";
+  Boolean wasmTarget = Config.simCodeTarget() == "wasm-jit";
   Boolean isWasmFMU = isWasmFMUExport(platforms);
   Option<SimCode.SimCode> keptSimCode;
   SimCode.SimCode keptTranslation;
@@ -4584,7 +4582,7 @@ algorithm
   logfile := filenameprefix + ".log";
   dir := fmutmp+"/sources/";
 
-  // wasm FMU: CodegenWasmJit.emitMeFmu already wrote the self-contained
+  // wasm FMU: CodegenWasmJit.emitFmu already wrote the self-contained
   // <name>.fmu (component linked in Rust, ZIP assembled in Rust) — nothing to
   // build or zip. Just confirm it exists. With --fmuDirectory it is an unzipped
   // directory of that name instead.
@@ -4686,8 +4684,7 @@ protected function isWasmFMUExport
   input list<String> platforms;
   output Boolean isWasm;
 algorithm
-  isWasm := listMember("wasm", platforms) or Config.simCodeTarget() == "wasm-jit"
-            or Config.simCodeTarget() == "wasm";
+  isWasm := listMember("wasm", platforms) or Config.simCodeTarget() == "wasm-jit";
 end isWasmFMUExport;
 
 protected function isNotWasmPlatform
@@ -6108,9 +6105,6 @@ algorithm
             // timeSimulation at runSimulation.
             if Config.simCodeTarget() == "wasm-jit" then
               CodegenWasmJit.finishCompile(filenameprefix);
-            elseif Config.simCodeTarget() == "wasm" then
-              // The standalone module was already produced in emitStandalone;
-              // there is nothing to compile/link here.
             else
               CevalScript.compileModel(filenameprefix, libsAndLibDirs);
             end if;
@@ -9901,12 +9895,9 @@ algorithm
        SimulationResults.close() "Windows cannot handle reading and writing to the same file from different processes like any real OS :(";
 
        // The wasm-jit target runs the JIT-compiled model in-process and
-       // writes the result file directly, instead of spawning an executable;
-       // the wasm target runs the standalone module in a wasmtime subprocess.
+       // writes the result file directly, instead of spawning an executable.
        if Config.simCodeTarget() == "wasm-jit" then
          resI := CodegenWasmJit.runSimulation(executable, result_file, simflags, logFile);
-       elseif Config.simCodeTarget() == "wasm" then
-         resI := CodegenWasmJit.runSimulationWasmtime(executable, result_file, simflags);
        else
          resI := System.systemCallRestrictedEnv(sim_call, logFile);
        end if;

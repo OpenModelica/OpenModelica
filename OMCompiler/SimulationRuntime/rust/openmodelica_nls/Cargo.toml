@@ -28,6 +28,9 @@ sundials_extern = ["openmodelica_solvers/sundials_extern"]
 # ill-conditioned iterate that picks a different root. Only a host that links
 # LAPACK may set it; wasm keeps the port.
 system-lapack = []
+# The same in the wasm-jit runtime module: the `omc_lapack` imports omc serves
+# with the system LAPACK.
+host-lapack = []
 # PRIMME's partial SVD, which `-lv=LOG_NLS_SVD` with `-svdCount` runs. The wasm
 # archive already carries `src/primme_svds.c`; a native host names
 # `OMC_PRIMME_NATIVE_DIR` and build.rs compiles the shim there.

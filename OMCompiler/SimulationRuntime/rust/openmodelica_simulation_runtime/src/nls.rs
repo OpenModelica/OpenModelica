@@ -100,7 +100,7 @@ fn open_nls_csv(data: *mut DATA, sys: &NONLINEAR_SYSTEM_DATA) -> Option<NlsCsv> 
             "solvedSystem",
         ]),
     );
-    let vars = crate::info_json::equation_vars(data, eq as u32);
+    let vars = crate::equation_info::equation_vars(data, eq as u32);
     let mut iter = head(&["numberOfCall", "iteration"]);
     iter.extend(vars.iter().cloned());
     iter.extend((1..=vars.len()).map(|j| format!("r{j}")));
@@ -660,7 +660,7 @@ fn register_names(data: *mut DATA, sys: &NONLINEAR_SYSTEM_DATA) {
         eq,
         openmodelica_nls::newton_diagnostics::DiagInfo {
             pattern: [p.numberOfEqns, p.numberOfVars, p.numberOfNonlinear],
-            init_diag: crate::info_json::is_init_diag_section(data, eq),
+            init_diag: crate::equation_info::is_init_diag_section(data, eq),
             eqns,
         },
     );
@@ -975,7 +975,7 @@ pub fn install_hooks(data: *mut DATA, thread_data: *mut threadData_t, prefix: &s
         if data.is_null() {
             Vec::new()
         } else {
-            crate::info_json::equation_vars(data, eq)
+            crate::equation_info::equation_vars(data, eq)
         }
     });
     nls::host::set_trap(|| {

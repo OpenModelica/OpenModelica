@@ -59,6 +59,7 @@ import List;
 import Settings;
 import SimCode.{SimulationSettings,VarInfo};
 import SimCodeCodegenUtil;
+import SimCodeFunction;
 import SimCodeVar.{AliasVariable,Causality,SimVar};
 import Types;
 import TypesDump;
@@ -90,7 +91,10 @@ constant Integer SECTION_NONLINEAR_SYSTEMS = 19;
 constant Integer SECTION_LINEAR_SYSTEMS = 20;
 constant Integer SECTION_ZERO_CROSSINGS = 21;
 constant Integer SECTION_RELATIONS = 22;
-constant Integer NUM_SECTIONS = 22;
+constant Integer SECTION_EQUATIONS = 23;
+constant Integer SECTION_EQUATION_REFS = 24;
+constant Integer SECTION_FUNCTIONS = 25;
+constant Integer NUM_SECTIONS = 25;
 constant Integer MODEL_SIZE = 148;
 constant Integer EXPERIMENT_SIZE = 44;
 
@@ -134,7 +138,7 @@ uniontype Columns
     array<SourceInfo> lastInfo "of the last position";
     array<String> lastTexts "of the last text: description, unit, displayUnit, declaredType";
     array<String> lastFileName;
-    Boolean needIndexOfName "only alias variables use indexOfName";
+    Boolean needIndexOfName "alias variables and the equations use indexOfName";
     Vector<Integer> kindsLow, kindsHigh;
     Vector<String> names;
     UnorderedMap<String, Integer> fileIds;
@@ -158,6 +162,9 @@ uniontype Columns
     Vector<Integer> linearSystems "nine per system";
     Vector<Integer> zeroCrossings "three per zero crossing";
     Vector<Integer> relations;
+    Vector<Integer> equations "five per equation";
+    Vector<Integer> equationRefs;
+    Vector<Integer> functions;
   end COLUMNS;
 end Columns;
 
@@ -168,6 +175,7 @@ function write
   input String guid;
   input Boolean fmu = false "only what an FMU reads, for its resources/<prefix>_init.bin";
   input String fileName = "" "<prefix>_init.bin if empty";
+  input Option<SimCode.SimCode> equationsOf = NONE() "the code whose equations the Rust runtime's table describes";
 protected
   Columns c;
   list<Integer> modelFields, experiment;
@@ -182,7 +190,7 @@ algorithm
   SOME(s) := simCode.simulationSettingsOpt;
   c := COLUMNS(UnorderedMap.new<Integer>(stringHashDjb2, stringEq), Vector.new<String>(), arrayCreate(5, -1),
                arrayCreate(1, Absyn.dummyInfo), arrayCreate(4, ""), arrayCreate(1, ""),
-               not fmu and hasAliases(simCode.modelInfo.vars),
+               isSome(equationsOf) or (not fmu and hasAliases(simCode.modelInfo.vars)),
                Vector.new<Integer>(), Vector.new<Integer>(), Vector.new<String>(),
                UnorderedMap.new<Integer>(stringHashDjb2, stringEq), Vector.new<Integer>(),
                UnorderedMap.new<Integer>(positionHash, positionEq), Vector.new<Integer>(), Vector.new<Integer>(),
@@ -191,7 +199,8 @@ algorithm
                Vector.new<Integer>(), Vector.new<Integer>(), Vector.new<Integer>(), Vector.new<Integer>(),
                UnorderedMap.new<Integer>(ComponentReferenceBasics.hashComponentRef, ComponentReferenceBasics.crefEqual),
                Vector.new<Integer>(), Vector.new<Integer>(), Vector.new<Integer>(), Vector.new<Integer>(),
-               Vector.new<Integer>(), Vector.new<Integer>());
+               Vector.new<Integer>(), Vector.new<Integer>(), Vector.new<Integer>(), Vector.new<Integer>(),
+               Vector.new<Integer>());
   arrayUpdate(c.sizes, 1, 0);
   arrayUpdate(c.sizes, 2, 0);
   internString("", c);
@@ -205,6 +214,9 @@ algorithm
   linearSystems(simCode.modelInfo.linearSystems, simCode, c);
   zeroCrossings(simCode.zeroCrossings, c.zeroCrossings, true, c);
   zeroCrossings(simCode.relations, c.relations, false, c);
+  if isSome(equationsOf) then
+    equationTable(Util.getOption(equationsOf), c);
+  end if;
   experiment := list(internString(str, c) for str in {s.method, s.outputFormat, s.variableFilter});
 
   positionWidth := if Vector.size(c.positionTable) < 5*65536 then 2 else 4;
@@ -230,6 +242,9 @@ algorithm
   sizes[SECTION_LINEAR_SYSTEMS] := 4*Vector.size(c.linearSystems);
   sizes[SECTION_ZERO_CROSSINGS] := 4*Vector.size(c.zeroCrossings);
   sizes[SECTION_RELATIONS] := 4*Vector.size(c.relations);
+  sizes[SECTION_EQUATIONS] := 4*Vector.size(c.equations);
+  sizes[SECTION_EQUATION_REFS] := 4*Vector.size(c.equationRefs);
+  sizes[SECTION_FUNCTIONS] := 4*Vector.size(c.functions);
   sizes[SECTION_NAMES] := c.sizes[2];
   sizes[SECTION_STRINGS] := c.sizes[1];
   widths[SECTION_MODEL] := MODEL_SIZE;
@@ -252,11 +267,15 @@ algorithm
   widths[SECTION_LINEAR_SYSTEMS] := 36;
   widths[SECTION_ZERO_CROSSINGS] := 12;
   widths[SECTION_RELATIONS] := 4;
+  widths[SECTION_EQUATIONS] := 20;
+  widths[SECTION_EQUATION_REFS] := 4;
+  widths[SECTION_FUNCTIONS] := 4;
   for i in {SECTION_MODEL, SECTION_EXPERIMENT, SECTION_ENUMERATIONS, SECTION_LITERALS, SECTION_KINDS,
             SECTION_POSITIONS, SECTION_TEXTS, SECTION_ALIASES, SECTION_INPUTS, SECTION_FILES,
             SECTION_POSITION_TABLE, SECTION_TEXT_TABLE, SECTION_REALS, SECTION_INTEGERS, SECTION_JACOBIANS,
             SECTION_INDICES, SECTION_NONLINEAR_SYSTEMS, SECTION_LINEAR_SYSTEMS, SECTION_ZERO_CROSSINGS,
-            SECTION_RELATIONS, SECTION_NAMES, SECTION_STRINGS} loop
+            SECTION_RELATIONS, SECTION_EQUATIONS, SECTION_EQUATION_REFS, SECTION_FUNCTIONS,
+            SECTION_NAMES, SECTION_STRINGS} loop
     if sizes[i] > 0 then
       sections := i :: sections;
     end if;
@@ -288,10 +307,11 @@ end write;
 function writeReturnBool
   input SimCode.SimCode simCode;
   input String guid;
+  input Option<SimCode.SimCode> equationsOf = NONE();
   output Boolean success;
 algorithm
   try
-    write(simCode, guid);
+    write(simCode, guid, equationsOf = equationsOf);
     success := true;
   else
     success := false;
@@ -381,8 +401,355 @@ algorithm
     case SECTION_LINEAR_SYSTEMS then c.linearSystems;
     case SECTION_ZERO_CROSSINGS then c.zeroCrossings;
     case SECTION_RELATIONS then c.relations;
+    case SECTION_EQUATIONS then c.equations;
+    case SECTION_EQUATION_REFS then c.equationRefs;
+    case SECTION_FUNCTIONS then c.functions;
   end match;
 end sectionIntegers;
+
+constant Integer EQ_SECTION_INITIAL = 1;
+constant Integer EQ_SECTION_INITIAL_LAMBDA0 = 2;
+constant Integer EQ_SECTION_REMOVED_INITIAL = 3;
+constant Integer EQ_SECTION_REGULAR = 4;
+constant Integer EQ_SECTION_SYNCHRONOUS = 5;
+constant Integer EQ_SECTION_START = 6;
+constant Integer EQ_SECTION_NOMINAL = 7;
+constant Integer EQ_SECTION_MIN = 8;
+constant Integer EQ_SECTION_MAX = 9;
+constant Integer EQ_SECTION_PARAMETER = 10;
+constant Integer EQ_SECTION_ASSERTIONS = 11;
+constant Integer EQ_SECTION_RESIDUALS = 12;
+constant Integer EQ_SECTION_JACOBIAN = 13;
+
+constant Integer EQ_TAG_RESIDUAL = 1;
+constant Integer EQ_TAG_ASSIGN = 2;
+constant Integer EQ_TAG_TORN = 3;
+constant Integer EQ_TAG_JACOBIAN = 4;
+constant Integer EQ_TAG_SYSTEM = 5;
+constant Integer EQ_TAG_TORN_SYSTEM = 6;
+constant Integer EQ_TAG_ALGORITHM = 7;
+constant Integer EQ_TAG_IF = 8;
+constant Integer EQ_TAG_CONTAINER = 9;
+constant Integer EQ_TAG_WHEN = 10;
+constant Integer EQ_TAG_ALIAS = 11;
+
+
+function equationTable
+  "The equations as SerializeModelInfo describes them in _info.json, only what
+   the runtime reads: section, tag, the variables they define and use."
+  input SimCode.SimCode code;
+  input Columns c;
+protected
+  Integer section;
+  list<SimCode.SimEqSystem> eqs, residuals;
+algorithm
+  residuals := match code.daeModeData
+    local
+      SimCode.DaeModeData dae;
+    case SOME(dae) then List.flatten(dae.daeEquations);
+    else {};
+  end match;
+  for tpl in {
+    (EQ_SECTION_INITIAL, code.initialEquations),
+    (EQ_SECTION_INITIAL_LAMBDA0, code.initialEquations_lambda0),
+    (EQ_SECTION_REMOVED_INITIAL, code.removedInitialEquations),
+    (EQ_SECTION_REGULAR, code.allEquations),
+    (EQ_SECTION_SYNCHRONOUS, SimCodeCodegenUtil.getClockedEquations(SimCodeCodegenUtil.getSubPartitions(code.clockedPartitions))),
+    (EQ_SECTION_START, code.startValueEquations),
+    (EQ_SECTION_NOMINAL, code.nominalValueEquations),
+    (EQ_SECTION_MIN, code.minValueEquations),
+    (EQ_SECTION_MAX, code.maxValueEquations),
+    (EQ_SECTION_PARAMETER, code.parameterEquations),
+    (EQ_SECTION_ASSERTIONS, code.algorithmAndEquationAsserts),
+    (EQ_SECTION_RESIDUALS, residuals),
+    (EQ_SECTION_JACOBIAN, code.jacobianEquations)
+  } loop
+    (section, eqs) := tpl;
+    for eq in eqs loop
+      equationEntries(eq, section, EQ_TAG_ASSIGN, c);
+    end for;
+  end for;
+  for f in code.modelInfo.functions loop
+    Vector.push(c.functions, internString(AbsynUtil.pathString(functionName(f), usefq = false), c));
+  end for;
+end equationTable;
+
+function functionName
+  input SimCodeFunction.Function fn;
+  output Absyn.Path name;
+algorithm
+  name := match fn
+    case SimCodeFunction.FUNCTION() then fn.name;
+    case SimCodeFunction.PARALLEL_FUNCTION() then fn.name;
+    case SimCodeFunction.KERNEL_FUNCTION() then fn.name;
+    case SimCodeFunction.EXTERNAL_FUNCTION() then fn.name;
+    case SimCodeFunction.RECORD_CONSTRUCTOR() then fn.name;
+  end match;
+end functionName;
+
+function equationEntries
+  "An equation and the equations inside it, as SerializeModelInfo.serializeEquation."
+  input SimCode.SimEqSystem eq;
+  input Integer section;
+  input Integer assignTag;
+  input Columns c;
+algorithm
+  () := match eq
+    case SimCode.SES_RESIDUAL()
+      algorithm equationEntry(eq.index, section, EQ_TAG_RESIDUAL, {}, Expression.extractUniqueCrefsFromExpDerPreStart(eq.exp), c);
+      then ();
+    case SimCode.SES_FOR_RESIDUAL()
+      algorithm equationEntry(eq.index, section, EQ_TAG_RESIDUAL, {}, Expression.extractUniqueCrefsFromExpDerPreStart(eq.exp), c);
+      then ();
+    case SimCode.SES_GENERIC_RESIDUAL()
+      algorithm equationEntry(eq.index, section, EQ_TAG_RESIDUAL, {}, Expression.extractUniqueCrefsFromExpDerPreStart(eq.exp), c);
+      then ();
+    case SimCode.SES_SIMPLE_ASSIGN()
+      algorithm equationEntry(eq.index, section, assignTag, {eq.cref}, Expression.extractUniqueCrefsFromExpDerPreStart(eq.exp), c);
+      then ();
+    case SimCode.SES_SIMPLE_ASSIGN_CONSTRAINTS()
+      algorithm equationEntry(eq.index, section, assignTag, {eq.cref}, Expression.extractUniqueCrefsFromExpDerPreStart(eq.exp), c);
+      then ();
+    case SimCode.SES_FOR_LOOP()
+      algorithm equationEntry(eq.index, section, assignTag, {eq.cref}, Expression.extractUniqueCrefsFromExpDerPreStart(eq.exp), c);
+      then ();
+    case SimCode.SES_ARRAY_CALL_ASSIGN()
+      algorithm equationEntry(eq.index, section, assignTag, expCrefs({eq.lhs}), Expression.extractUniqueCrefsFromExpDerPreStart(eq.exp), c);
+      then ();
+    case SimCode.SES_RESIZABLE_ASSIGN()
+      algorithm equationEntry(eq.index, section, assignTag, {}, {}, c);
+      then ();
+    case SimCode.SES_GENERIC_ASSIGN()
+      algorithm equationEntry(eq.index, section, assignTag, {}, {}, c);
+      then ();
+    case SimCode.SES_ENTWINED_ASSIGN()
+      algorithm equationEntry(eq.index, section, assignTag, {}, {}, c);
+      then ();
+    case SimCode.SES_ALGORITHM(statements = {DAE.STMT_ASSIGN()})
+      algorithm
+        () := match eq.statements
+          local
+            DAE.Exp lhs, rhs;
+          case {DAE.STMT_ASSIGN(exp1 = lhs, exp = rhs)}
+            algorithm equationEntry(eq.index, section, EQ_TAG_ALGORITHM, expCrefs({lhs}), Expression.extractUniqueCrefsFromExpDerPreStart(rhs), c);
+            then ();
+        end match;
+      then ();
+    case SimCode.SES_ALGORITHM()
+      algorithm equationEntry(eq.index, section, EQ_TAG_ALGORITHM, {}, {}, c);
+      then ();
+    case SimCode.SES_INVERSE_ALGORITHM()
+      algorithm equationEntry(eq.index, section, EQ_TAG_ALGORITHM, {}, {}, c);
+      then ();
+    case SimCode.SES_LINEAR()
+      algorithm
+        linearEntries(eq.lSystem, section, c);
+        if isSome(eq.alternativeTearing) then
+          linearEntries(Util.getOption(eq.alternativeTearing), section, c);
+        end if;
+      then ();
+    case SimCode.SES_NONLINEAR()
+      algorithm
+        nonlinearEntries(eq.nlSystem, section, c);
+        if isSome(eq.alternativeTearing) then
+          nonlinearEntries(Util.getOption(eq.alternativeTearing), section, c);
+        end if;
+      then ();
+    case SimCode.SES_IFEQUATION()
+      algorithm
+        for branch in eq.ifbranches loop
+          for e in Util.tuple22(branch) loop
+            equationEntries(e, section, EQ_TAG_ASSIGN, c);
+          end for;
+        end for;
+        for e in eq.elsebranch loop
+          equationEntries(e, section, EQ_TAG_ASSIGN, c);
+        end for;
+        equationEntry(eq.index, section, EQ_TAG_IF, {}, {}, c);
+      then ();
+    case SimCode.SES_MIXED()
+      algorithm
+        equationEntries(eq.cont, section, EQ_TAG_ASSIGN, c);
+        for e in eq.discEqs loop
+          equationEntries(e, section, EQ_TAG_ASSIGN, c);
+        end for;
+        equationEntry(eq.index, section, EQ_TAG_CONTAINER, list(v.name for v in eq.discVars), {}, c);
+      then ();
+    case SimCode.SES_WHEN()
+      algorithm
+        whenEntry(eq.index, eq.conditions, eq.whenStmtLst, section, c);
+        () := match eq.elseWhen
+          local
+            SimCode.SimEqSystem e;
+          case SOME(e) guard SimCodeCodegenUtil.simEqSystemIndex(e) <> 0
+            algorithm equationEntries(e, section, EQ_TAG_ASSIGN, c);
+            then ();
+          else ();
+        end match;
+      then ();
+    case SimCode.SES_ALIAS()
+      algorithm equationEntry(eq.index, section, EQ_TAG_ALIAS, {}, {}, c);
+      then ();
+    else
+      algorithm
+        Error.addInternalError("SerializeInitBin.equationEntries failed: " + anyString(eq), sourceInfo());
+      then fail();
+  end match;
+end equationEntries;
+
+function linearEntries
+  input SimCode.LinearSystem ls;
+  input Integer section;
+  input Columns c;
+algorithm
+  for e in ls.residual loop
+    equationEntries(e, section, if ls.tornSystem then EQ_TAG_TORN else EQ_TAG_ASSIGN, c);
+  end for;
+  for e in jacobianEquations(ls.jacobianMatrix) loop
+    equationEntries(e, section, EQ_TAG_JACOBIAN, c);
+  end for;
+  equationEntry(ls.index, section, if ls.tornSystem then EQ_TAG_TORN_SYSTEM else EQ_TAG_SYSTEM,
+                list(v.name for v in ls.vars), {}, c);
+end linearEntries;
+
+function nonlinearEntries
+  input SimCode.NonlinearSystem nls;
+  input Integer section;
+  input Columns c;
+algorithm
+  for e in nls.eqs loop
+    equationEntries(e, section, if nls.tornSystem then EQ_TAG_TORN else EQ_TAG_ASSIGN, c);
+  end for;
+  for e in jacobianEquations(nls.jacobianMatrix) loop
+    equationEntries(e, section, EQ_TAG_JACOBIAN, c);
+  end for;
+  equationEntry(nls.index, section, if nls.tornSystem then EQ_TAG_TORN_SYSTEM else EQ_TAG_SYSTEM, nls.crefs, {}, c);
+end nonlinearEntries;
+
+function jacobianEquations
+  "The column equations of a system's Jacobian, as SerializeModelInfo lists them."
+  input Option<SimCode.JacobianMatrix> jac;
+  output list<SimCode.SimEqSystem> eqs;
+algorithm
+  eqs := match jac
+    local
+      list<SimCode.SimEqSystem> columnEqns, constantEqns;
+    case SOME(SimCode.JAC_MATRIX(columns = {SimCode.JAC_COLUMN(columnEqns = columnEqns, constantEqns = constantEqns)}))
+      then listAppend(columnEqns, constantEqns);
+    else {};
+  end match;
+end jacobianEquations;
+
+function whenEntry
+  "The variables a when-equation assigns or reinitializes, and what it reads,
+   as SerializeModelInfo.serializeEquation. An assigned expression that is no
+   variable is named by its text."
+  input Integer index;
+  input list<DAE.ComponentRef> conditions;
+  input list<BackendDAE.WhenOperator> whenStmtLst;
+  input Integer section;
+  input Columns c;
+protected
+  list<DAE.Exp> defines = {};
+  list<DAE.ComponentRef> uses = {};
+  list<Integer> refs = {};
+algorithm
+  for whenOp in whenStmtLst loop
+    (defines, uses) := match whenOp
+      case BackendDAE.ASSIGN()
+        then (whenOp.left :: defines, listAppend(uses, whenUses(conditions, whenOp.right)));
+      case BackendDAE.REINIT()
+        then (Expression.crefExp(whenOp.stateVar) :: defines, listAppend(uses, whenUses(conditions, whenOp.value)));
+      case BackendDAE.ASSERT()
+        then (defines, listAppend(uses, whenUses(Expression.extractCrefsFromExpDerPreStart(whenOp.condition), whenOp.message)));
+      case BackendDAE.TERMINATE()
+        then (defines, listAppend(uses, whenUses(conditions, whenOp.message)));
+      case BackendDAE.NORETCALL()
+        then (defines, listAppend(uses, whenUses(conditions, whenOp.exp)));
+    end match;
+  end for;
+  for e in defines loop
+    refs := (match e
+      case DAE.CREF() then variableRef(e.componentRef, c);
+      else stringRef(ExpressionBasics.printExpStr(e), c);
+    end match) :: refs;
+  end for;
+  pushEquation(index, section, EQ_TAG_WHEN, refs,
+               list(variableRef(cr, c) for cr in UnorderedSet.unique_list(uses, ComponentReferenceBasics.hashComponentRef, ComponentReferenceBasics.crefEqual)),
+               c);
+end whenEntry;
+
+function whenUses
+  input list<DAE.ComponentRef> conditions;
+  input DAE.Exp value;
+  output list<DAE.ComponentRef> uses;
+algorithm
+  uses := listAppend(conditions, Expression.extractCrefsFromExpDerPreStart(value));
+  uses := UnorderedSet.unique_list(uses, ComponentReferenceBasics.hashComponentRef, ComponentReferenceBasics.crefEqual);
+end whenUses;
+
+function expCrefs
+  input list<DAE.Exp> exps;
+  output list<DAE.ComponentRef> crefs = {};
+algorithm
+  for e in listReverse(exps) loop
+    crefs := match e
+      case DAE.CREF() then e.componentRef :: crefs;
+      else crefs;
+    end match;
+  end for;
+end expCrefs;
+
+function equationEntry
+  input Integer index;
+  input Integer section;
+  input Integer tag;
+  input list<DAE.ComponentRef> defines;
+  input list<DAE.ComponentRef> uses;
+  input Columns c;
+algorithm
+  pushEquation(index, section, tag, list(variableRef(cr, c) for cr in defines),
+               list(variableRef(cr, c) for cr in uses), c);
+end equationEntry;
+
+function pushEquation
+  "{index, section + 256*tag, start of the references, defines, uses}."
+  input Integer index;
+  input Integer section;
+  input Integer tag;
+  input list<Integer> defines;
+  input list<Integer> uses;
+  input Columns c;
+algorithm
+  for v in {index, section + 256*tag, Vector.size(c.equationRefs), listLength(defines), listLength(uses)} loop
+    Vector.push(c.equations, v);
+  end for;
+  for r in defines loop
+    Vector.push(c.equationRefs, r);
+  end for;
+  for r in uses loop
+    Vector.push(c.equationRefs, r);
+  end for;
+end pushEquation;
+
+function variableRef
+  "Twice the variable's position in KINDS, else stringRef of its name."
+  input DAE.ComponentRef cref;
+  input Columns c;
+  output Integer ref;
+algorithm
+  ref := match UnorderedMap.get(cref, c.indexOfName)
+    case SOME(ref) then 2*ref;
+    else stringRef(crefString(cref), c);
+  end match;
+end variableRef;
+
+function stringRef
+  "Twice the offset of str in STRINGS, plus one."
+  input String str;
+  input Columns c;
+  output Integer ref = 2*internString(str, c) + 1;
+end stringRef;
 
 function jacobians
   "The Jacobians, see jacobian. The names of those with an entry."

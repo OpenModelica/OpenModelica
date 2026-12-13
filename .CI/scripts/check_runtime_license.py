@@ -684,7 +684,6 @@ def main() -> int:
         Path(root) / "OMCompiler" / "Compiler" / "omcCAPI",
         Path(root) / "OMCompiler" / "3rdParty" / "ryu",
     ] + [Path(root) / "OMCompiler" / "Compiler" / "OpenModelica.rs" / subdir for subdir in [
-        "openmodelica_codegen_wasm_jit_runtime",
         "openmodelica_wasi",
         "openmodelica_wasi_libc",
         "openmodelica_wasm_jit",

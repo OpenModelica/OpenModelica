@@ -3,15 +3,8 @@
 
 use super::*;
 
-// Runs the model and returns its captured stdout/stderr (the model's runtime
-// output — Modelica `Streams.print`, `ModelicaMessage`, …) alongside the result.
-// Capturing keeps that output out of the process stdout (the browser console on
-// the web target) so the caller can fold it into the simulation log.
-/// Whether the driver that will run the model has CVODE and IDA: the host one links
-/// the native archives, the in-wasm one (always, on the web) the wasm archives in the
-/// runtime blob.
-const SUNDIALS_DRIVER: bool =
-    openmodelica_sim_meta::IDA || (cfg!(target_arch = "wasm32") && openmodelica_wasm_jit::SUNDIALS);
+/// Whether the runtime module has CVODE and IDA.
+const SUNDIALS_DRIVER: bool = openmodelica_wasm_jit::SUNDIALS;
 
 /// What the wasm-jit runtimes can serve, for `simflags::check`. Checked at the host
 /// parse, where a rejection still has a message channel to report on.
@@ -25,10 +18,15 @@ const CAPABILITIES: simflags::Capabilities = simflags::Capabilities {
     alarm: true,
     // The `.mat` is written here, where a regex engine is available.
     variable_filter: true,
-    // `optimize()`'s solver: the host-driven driver's Ipopt.
-    optimization: openmodelica_sim_meta::optimization::AVAILABLE,
+    // `optimize()`'s solver: omc's Ipopt, which the runtime imports.
+    optimization: IPOPT,
     // A `simulate()` run drives the whole trajectory, which is all QSS can do.
 };
+
+#[cfg(not(target_arch = "wasm32"))]
+const IPOPT: bool = openmodelica_sim_meta::optimization::host::LINKED;
+#[cfg(target_arch = "wasm32")]
+const IPOPT: bool = false;
 
 /// The solver values a caller may offer for this build, so a menu built from it
 /// cannot disagree with [`install_sim_flags`]'s check.
@@ -36,16 +34,15 @@ pub fn solver_options() -> Vec<(&'static str, Vec<&'static str>)> {
     simflags::supported(CAPABILITIES)
 }
 
-/// What an exported wasm FMU *could* serve: every solver, each a PIC side module the
-/// FMU linker adds beside the model. What a given FMU carries is narrower —
-/// [`fmu_solver_libraries`] picks.
+/// What an exported wasm FMU can serve: its runtime has the solver archives
+/// linked in when this omc was built with them.
 fn fmu_capabilities() -> simflags::Capabilities {
     simflags::Capabilities {
-        klu: sundials_available(),
-        kinsol: sundials_available(),
-        lis: sundials_available(),
-        ida: sundials_available(),
-        cvode: sundials_available(),
+        klu: openmodelica_wasm_jit::SUNDIALS,
+        kinsol: openmodelica_wasm_jit::SUNDIALS,
+        lis: openmodelica_wasm_jit::SUNDIALS,
+        ida: openmodelica_wasm_jit::SUNDIALS,
+        cvode: openmodelica_wasm_jit::SUNDIALS,
         // The driver's per-step deadline comes along; a regex engine does not.
         alarm: true,
         variable_filter: false,
@@ -53,32 +50,6 @@ fn fmu_capabilities() -> simflags::Capabilities {
         optimization: false,
         // A Co-Simulation FMU steps to communication points; QSS cannot be stepped.
     }
-}
-
-/// Whether an FMU exported with `method` needs the SUNDIALS side module.
-fn fmu_needs_sundials(method: &str) -> bool {
-    matches!(method, "cvode" | "ida")
-}
-
-/// The simulation flags to hard-code into an FMU's metadata: the export's
-/// `_flags.json` but `-s`, which [`SimMeta::cs_method`] carries. An importer has no
-/// channel to pass simulation flags, so the FMU applies these when it instantiates.
-/// `--fmiFlags` takes any name; like C's `parseFlags`, ignore what this FMU cannot
-/// honour — `createFMISimulationFlags` has already warned about the name.
-pub(super) fn fmu_solver_flags(flags_json: &str) -> String {
-    fmi_flags(flags_json)
-        .into_iter()
-        .filter(|(name, _)| name != "s")
-        .filter(|(name, value)| fmu_accepts_flag(name, value))
-        .map(|(name, value)| {
-            if value.is_empty() {
-                format!("-{name}")
-            } else {
-                format!("-{name}={value}")
-            }
-        })
-        .collect::<Vec<_>>()
-        .join(" ")
 }
 
 /// `CodegenWasmJit.fmuAcceptsFlag`: whether a wasm FMU can honour `-name=value`
@@ -113,51 +84,6 @@ fn fmu_accepts_flag(name: &str, value: &str) -> bool {
     }
 }
 
-/// Every `"name" : "value"` pair of a `_flags.json`, in file order.
-fn fmi_flags(json: &str) -> Vec<(String, String)> {
-    let mut out = Vec::new();
-    let mut rest = json;
-    while let Some(start) = rest.find('"') {
-        let Some(len) = rest[start + 1..].find('"') else { break };
-        let name = &rest[start + 1..start + 1 + len];
-        let after = rest[start + 1 + len + 1..].trim_start();
-        let Some(value_part) = after
-            .strip_prefix(':')
-            .map(str::trim_start)
-            .and_then(|a| a.strip_prefix('"'))
-        else {
-            rest = &rest[start + 1 + len + 1..];
-            continue;
-        };
-        let Some(vlen) = value_part.find('"') else { break };
-        out.push((name.to_string(), value_part[..vlen].to_string()));
-        rest = &value_part[vlen + 1..];
-    }
-    out
-}
-
-/// Which solver libraries an FMU exported with these `--fmiFlags` and this
-/// Co-Simulation method links; the rest are linked as stubs. kinsol, with the KLU
-/// core it calls into, is always linked: the compiler's density/size rule, `-nls`
-/// and `-nlssMaxDensity` / `-nlssMinSize` can all send a nonlinear system to it,
-/// and the simulation flags can change before the FMU starts.
-///
-/// `cs` gates only the integrator: Model Exchange never integrates, but its
-/// initialisation and residuals run the same nonlinear and linear solvers.
-pub(super) fn fmu_solver_libraries(flags_json: &str, cs_method: &str, cs: bool) -> Vec<&'static str> {
-    let flag = |name: &str| fmi_flag(flags_json, name).unwrap_or_default();
-    let mut wanted = Vec::new();
-    if cs && fmu_needs_sundials(cs_method) {
-        wanted.push("sundials_driver");
-    }
-    wanted.push("kinsol");
-    if flag("ls") == "lis" || flag("lss") == "lis" {
-        wanted.push("lis");
-    }
-    wanted.push("klu");
-    wanted
-}
-
 /// The `method=` values `buildModelFMU` accepts for a `cs`/`me_cs` wasm FMU.
 pub fn fmu_cs_solvers() -> Vec<&'static str> {
     simflags::supported(fmu_capabilities())
@@ -184,6 +110,7 @@ pub fn fmu_platforms() -> Vec<String> {
 /// executable's argv; `argv[0]` stands in for the program name a WASI command would
 /// see, so the same parser serves this path and a standalone `wasmtime model.wasm …`
 /// run.
+#[cfg(all(feature = "artifact", not(target_arch = "wasm32")))]
 pub(super) fn install_sim_flags(simflags: &str) -> std::result::Result<simflags::SimFlags, String> {
     let argv: Vec<String> = core::iter::once("model".to_string())
         .chain(split_simflags(simflags))
@@ -225,13 +152,4 @@ pub(super) fn split_simflags(s: &str) -> Vec<String> {
         out.push(cur);
     }
     out
-}
-
-/// This run's scalars, and what `read_experiment` printed getting them — captured
-/// separately because C prints it ahead of every other startup notice.
-pub(super) fn run_experiment(model: &SimModel, flags: &simflags::SimFlags) -> (SimMeta, String) {
-    openmodelica_wasi::wasi::start_stdout_capture();
-    let mut meta = model.meta().with_flags(flags);
-    apply_resized_variable_filter(&mut meta);
-    (meta, openmodelica_wasi::wasi::take_stdout_capture())
 }
