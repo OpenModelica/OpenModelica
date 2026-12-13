@@ -247,8 +247,8 @@ The native libraries are handled per target, so no MSVC-ABI build of a system
 library is needed:
 
 - In the crates: LAPACK is `openmodelica_lapack` on every target; libcurl is
-  built from source (`static-curl`, with schannel for TLS); libzmq is dropped
-  (interactive `=zmq` mode unavailable). libffi (for compile-time
+  built from source (`static-curl`, with schannel for TLS); libzmq is built
+  from source by the `zmq` crate. libffi (for compile-time
   `external "C"` evaluation) *is* built: a workspace `[patch.crates-io]`
   pointing libffi-sys at the `cargo-xwin-assembler` branch of
   `github.com/sjoelund/libffi-rs` makes it assemble libffi's GNU-syntax
