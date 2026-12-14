@@ -1655,6 +1655,30 @@ pub(super) fn nonlinear_systems<'a>(
     Some(())
 }
 
+/// The linear systems of `eqs`, both sets of a dynamically torn one.
+pub(super) fn linear_systems(
+    eqs: &List<metamodelica::Ref<SimCode::SimEqSystem>>,
+) -> Vec<&metamodelica::Ref<SimCode::LinearSystem>> {
+    use SimCode::SimEqSystem as E;
+    let mut out = Vec::new();
+    for eq in lst(eqs) {
+        let system = match &**eq {
+            E::SES_MIXED { cont, .. } => &**cont,
+            other => other,
+        };
+        if let E::SES_LINEAR {
+            lSystem,
+            alternativeTearing,
+            ..
+        } = system
+        {
+            out.push(lSystem);
+            out.extend(alternativeTearing.as_ref());
+        }
+    }
+    out
+}
+
 /// `found(strict, casual)` for each dynamically torn nonlinear system in `eqs`.
 fn torn_nonlinear(eqs: &List<metamodelica::Ref<SimCode::SimEqSystem>>, found: &mut impl FnMut(i32, i32)) {
     use SimCode::SimEqSystem as E;
@@ -1774,19 +1798,18 @@ fn nonlinear_functions(
         let jacobian = nls.jacobianMatrix.as_ref();
         let resizable = jacobian.filter(|jm| matches!(&jm.sparsityMatrix, SimCode::Sparsity::SPARSITY { .. }));
         let crefs: Vec<metamodelica::Ref<DAE::ComponentRef>> = lst(&nls.crefs).cloned().collect();
-        let dynamic = crefs.iter().any(|cr| {
-            sim_cref_key(cr)
-                .ok()
-                .and_then(|k| state.sim.array_groups.get(&k))
-                .is_some_and(|g| g.dims.iter().any(|d| !d.is_const()))
-        });
+        let dynamic = has_dynamic_array(state, &crefs);
         let in_file = SimCodeCodegenUtil::nlsStaticDataInInitFile(&nls.crefs, &state.sim_code).ok()?;
         if dynamic {
             let pattern = state.sym_patterns.get(&format!("NLS{index}"));
             work.push(noted(super::native_sparsity::nls_static_job(
                 state, index, &crefs, pattern,
             ))?);
-            work.push(noted(super::native_sparsity::nls_size_job(state, index, &crefs))?);
+            work.push(noted(super::native_sparsity::size_job(
+                state,
+                format!("updateSizeNLS{index}"),
+                &crefs,
+            ))?);
         } else if !in_file {
             note_decline(|| format!("nonlinear system {index}: an iteration variable is not in the init file"));
             return None;
@@ -1942,6 +1965,16 @@ impl FunctionTable {
     }
 }
 
+/// Whether an iteration variable is an array of runtime size.
+fn has_dynamic_array(state: &State, crefs: &[metamodelica::Ref<DAE::ComponentRef>]) -> bool {
+    crefs.iter().any(|cr| {
+        sim_cref_key(cr)
+            .ok()
+            .and_then(|k| state.sim.array_groups.get(&k))
+            .is_some_and(|g| g.dims.iter().any(|d| !d.is_const()))
+    })
+}
+
 /// The functions of `simulationFile_lsy` that are not the residual or the
 /// matrix functions: the table `linearSystemFunctions`. `None` when a system or
 /// one of its inner equations is not lowered.
@@ -2027,6 +2060,12 @@ fn linear_functions(
                         Some(VTy::I32),
                     );
                 }
+            }
+            let vars: Vec<metamodelica::Ref<DAE::ComponentRef>> = lst(&ls.vars).map(|v| v.name.clone()).collect();
+            if has_dynamic_array(state, &vars) {
+                let name = format!("updateSizeLS{index}");
+                set(c_offset!(F, updateSize), name.clone(), ptrs(2), Some(VTy::I32));
+                work.push(noted(super::native_sparsity::size_job(state, name, &vars))?);
             }
         }
     }

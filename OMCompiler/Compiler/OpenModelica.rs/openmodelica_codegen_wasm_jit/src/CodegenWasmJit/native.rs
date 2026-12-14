@@ -1908,8 +1908,9 @@ impl Worker {
 
 /// A C model indexes its arrays with `SimVar.index`: the layout must put every
 /// variable at that position.
-/// The sparsity of each nonlinear system with iteration variables of runtime
-/// size, as `NLS<index>`: its columns in the order of the iteration variables.
+/// The sparsity of each algebraic loop with iteration variables of runtime
+/// size, by the name of its Jacobian and for a nonlinear system also as
+/// `NLS<index>`: its columns in the order of the iteration variables.
 fn nls_sym_patterns(
     sim_code: &SimCode::SimCode,
     sizes: &mut SizeParams,
@@ -1919,6 +1920,21 @@ fn nls_sym_patterns(
     if super::native_glue::nonlinear_systems(&sim_code.modelInfo.nonLinearSystems, &mut systems).is_none() {
         return;
     }
+    let mut loops: Vec<(
+        &metamodelica::Ref<SimCode::JacobianMatrix>,
+        Vec<&metamodelica::Ref<DAE::ComponentRef>>,
+        Option<i32>,
+    )> = Vec::new();
+    for nls in systems {
+        if let Some(jm) = nls.jacobianMatrix.as_ref() {
+            loops.push((jm, lst(&nls.crefs).collect(), Some(nls.index)));
+        }
+    }
+    for ls in super::native_glue::linear_systems(&sim_code.modelInfo.linearSystems) {
+        if let Some(jm) = ls.jacobianMatrix.as_ref() {
+            loops.push((jm, lst(&ls.vars).map(|v| &v.name).collect(), None));
+        }
+    }
     let mut types: HashMap<String, metamodelica::Ref<DAE::Type>> = HashMap::default();
     for list in all_var_lists(&sim_code.modelInfo.vars) {
         for sv in lst(list) {
@@ -1927,11 +1943,9 @@ fn nls_sym_patterns(
             }
         }
     }
-    for nls in systems {
-        let Some(jm) = nls.jacobianMatrix.as_ref() else {
-            continue;
-        };
-        let unknowns: Option<Vec<(String, Vec<Sz>)>> = lst(&nls.crefs)
+    for (jm, crefs, nls) in loops {
+        let unknowns: Option<Vec<(String, Vec<Sz>)>> = crefs
+            .into_iter()
             .map(|cr| {
                 let key = sim_cref_key(cr).ok()?;
                 let dims = sizes.dims(types.get(&key)?).ok()?;
@@ -1942,8 +1956,10 @@ fn nls_sym_patterns(
             continue;
         };
         if let Some(p) = super::sparsity::sym_nls_jac(jm, unknowns, sizes) {
-            out.insert(jm.matrixName.to_string(), p.pattern.clone());
-            out.insert(format!("NLS{}", nls.index), p.pattern);
+            if let Some(index) = nls {
+                out.insert(format!("NLS{index}"), p.pattern.clone());
+            }
+            out.insert(jm.matrixName.to_string(), p.pattern);
         }
     }
 }
@@ -1963,6 +1979,11 @@ fn jacobian_positions(
     if super::native_glue::nonlinear_systems(&sim_code.modelInfo.nonLinearSystems, &mut systems).is_some() {
         matrices.extend(systems.iter().filter_map(|nls| nls.jacobianMatrix.as_ref()));
     }
+    matrices.extend(
+        super::native_glue::linear_systems(&sim_code.modelInfo.linearSystems)
+            .into_iter()
+            .filter_map(|ls| ls.jacobianMatrix.as_ref()),
+    );
     for jm in matrices {
         let Some(table) = jm.crefsHT.as_ref() else { continue };
         if let Some(total) = super::sparsity::jac_tmp_size(jm, sizes).filter(|t| !t.is_const()) {

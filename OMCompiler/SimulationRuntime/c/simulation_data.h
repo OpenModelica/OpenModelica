@@ -573,6 +573,7 @@ typedef struct LINEAR_SYSTEM_DATA
   OMC_W(void (*residualFunc)(RESIDUAL_USERDATA* userData, const double* x, double* res, const int* flag));
   OMC_W(int (*strictTearingFunctionCall)(DATA* data, threadData_t* threadData));
   OMC_W(int (*checkConstraints)(DATA* data, threadData_t* threadData));
+  OMC_W(int (*updateSize)(struct DATA*, threadData_t*)); /* the size for resizable arrays, NULL if fixed */
 
   /* attributes of iteration variables */
   OMC_W(modelica_real *min);
@@ -595,6 +596,7 @@ typedef struct LINEAR_SYSTEM_DATA
                                           both are used for the default solver */
   OMC_W(modelica_real *A);                    /* matrix A */
   OMC_W(modelica_real *b);                    /* vector b */
+  OMC_W(modelica_real *x);                    /* the iteration variables of a system sized at runtime */
   OMC_W(JACOBIAN* parentJacobian);            /* if != NULL then it's the parent jacobian matrix */
   OMC_W(JACOBIAN* jacobian);                  /* jacobian */
 
@@ -624,6 +626,7 @@ typedef struct LINEAR_SYSTEM_FUNCTIONS
   OMC_W(void (*residualFunc)(RESIDUAL_USERDATA* userData, const double* x, double* res, const int* flag));
   OMC_W(int (*strictTearingFunctionCall)(DATA* data, threadData_t* threadData));
   OMC_W(int (*checkConstraints)(DATA* data, threadData_t* threadData));
+  OMC_W(int (*updateSize)(struct DATA*, threadData_t*));
 } LINEAR_SYSTEM_FUNCTIONS;
 #else
 typedef void* LINEAR_SYSTEM_DATA;

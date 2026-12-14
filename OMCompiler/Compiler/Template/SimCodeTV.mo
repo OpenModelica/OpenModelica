@@ -1564,6 +1564,11 @@ package SimCodeCodegenUtil
     output Boolean b;
   end isWholeResizableArray;
 
+  function simVarNames
+    input list<SimCodeVar.SimVar> vars;
+    output list<DAE.ComponentRef> crefs;
+  end simVarNames;
+
   function residualOffsetExp
     input list<SimCode.SimEqSystem> eqs;
     input Integer n;

@@ -1328,6 +1328,11 @@ public function isWholeResizableArray
   output Boolean b = not ComponentReference.crefHaveSubs(cr) and isSymbolicArrayVar(var);
 end isWholeResizableArray;
 
+public function simVarNames
+  input list<SimCodeVar.SimVar> vars;
+  output list<DAE.ComponentRef> crefs = list(v.name for v in vars);
+end simVarNames;
+
 public function nlsStaticVariables
   "The iteration variables of a nonlinear system as the runtime finds their
    nominal, min and max: a kind, the index of the array variable and the
@@ -2435,7 +2440,8 @@ public function linearSystemRuns
   "The iteration variables of a linear system as runs (position in the list,
    array index, element, length, kind), see simVarIndexRuns. In code that is
    not scalarized each variable is a run of its own, the defaults for one
-   whose position is not constant."
+   whose position is not constant. A whole resizable array has the length -1:
+   all its elements at runtime."
   input list<SimCodeVar.SimVar> vars;
   input SimCode.SimCode simCode;
   output list<tuple<Integer, Integer, Integer, Integer, Integer>> runs = {};
@@ -2451,8 +2457,12 @@ algorithm
     return;
   end if;
   for var in vars loop
-    (kind, index, element) := iterationVariable(var.name, simCode);
-    runs := (if kind == 1 or kind == 2 then (pos, index, element, 1, kind) else (pos, 0, 0, 1, 0)) :: runs;
+    if isWholeResizableArray(var.name, var) then
+      runs := (pos, var.index, 0, -1, if isParamVarKind(var.varKind) then 2 else 1) :: runs;
+    else
+      (kind, index, element) := iterationVariable(var.name, simCode);
+      runs := (if kind == 1 or kind == 2 then (pos, index, element, 1, kind) else (pos, 0, 0, 1, 0)) :: runs;
+    end if;
     pos := pos + 1;
   end for;
   runs := listReverse(runs);
