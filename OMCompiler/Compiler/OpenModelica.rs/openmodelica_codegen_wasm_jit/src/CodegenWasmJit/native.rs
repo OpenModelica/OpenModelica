@@ -1965,14 +1965,7 @@ fn jacobian_positions(
     }
     for jm in matrices {
         let Some(table) = jm.crefsHT.as_ref() else { continue };
-        let mut total = Some(Sz::lit(0));
-        for sv in lst(&jm.columns).flat_map(|c| lst(&c.columnVars)) {
-            total = match (total, sizes.dims(&sv.type_)) {
-                (Some(t), Ok(dims)) => Some(t + dims.into_iter().fold(Sz::lit(1), |a, d| a * d)),
-                _ => None,
-            };
-        }
-        if let Some(total) = total.filter(|t| !t.is_const()) {
+        if let Some(total) = super::sparsity::jac_tmp_size(jm, sizes).filter(|t| !t.is_const()) {
             tmp.insert(jm.matrixName.to_string(), total);
         }
         let listed = super::nls_jac::jac_listed_vars(jm);
