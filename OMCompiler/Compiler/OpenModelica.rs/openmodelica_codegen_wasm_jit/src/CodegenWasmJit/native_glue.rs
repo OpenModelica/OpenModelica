@@ -3835,33 +3835,36 @@ fn model_functions(
         _ => 0,
     };
     let wasm = crate::CodegenWasmJitFunctions::c_layout::is_wasm32();
-    let (name, callee) = match wasm {
-        true => ("omc_session_main", "omc_model_session_start"),
-        false => ("main", "omc_model_main"),
+    let (names, callee): (&[&str], _) = match wasm {
+        true => (&["omc_session_main"], "omc_model_session_start"),
+        // omcDllMain: the entry of the shared library that link.rs makes.
+        false => (&["main", "omcDllMain"], "omc_model_main"),
     };
-    let mut b = Body::new(&[VTy::I32, VTy::Ptr]);
-    b.op(I::LocalGet(0));
-    b.op(I::LocalGet(1));
-    b.op(function_address(model("setupDataStruc"), ptrs(2), None));
-    b.op(I::I32Const(sim_code.daeModeData.is_some() as i32));
-    b.op(I::I32Const(measure));
-    match parmod {
-        true => {
-            b.op(function_address(model("parmodInit"), ptrs(3), None));
-            b.op(function_address(model("parmodDone"), Vec::new(), None));
+    for name in names {
+        let mut b = Body::new(&[VTy::I32, VTy::Ptr]);
+        b.op(I::LocalGet(0));
+        b.op(I::LocalGet(1));
+        b.op(function_address(model("setupDataStruc"), ptrs(2), None));
+        b.op(I::I32Const(sim_code.daeModeData.is_some() as i32));
+        b.op(I::I32Const(measure));
+        match parmod {
+            true => {
+                b.op(function_address(model("parmodInit"), ptrs(3), None));
+                b.op(function_address(model("parmodDone"), Vec::new(), None));
+            }
+            false => {
+                b.op(Op::CSize(0));
+                b.op(Op::CSize(0));
+            }
         }
-        false => {
-            b.op(Op::CSize(0));
-            b.op(Op::CSize(0));
-        }
+        b.call(
+            callee,
+            &[VTy::I32, VTy::Ptr, VTy::Ptr, VTy::I32, VTy::I32, VTy::Ptr, VTy::Ptr],
+            int,
+        );
+        super::native::export(name);
+        work.push(b.job(name.to_string(), int));
     }
-    b.call(
-        callee,
-        &[VTy::I32, VTy::Ptr, VTy::Ptr, VTy::I32, VTy::I32, VTy::Ptr, VTy::Ptr],
-        int,
-    );
-    super::native::export(name);
-    work.push(b.job(name.to_string(), int));
     if wasm {
         work.extend(fmu_glue(sim_code, prefix)?);
     }
