@@ -225,12 +225,13 @@ pub(crate) struct NativeModule {
 }
 
 struct Frame {
-    /// The block after the frame's `end`.
-    next: Block,
+    /// The block after the frame's `end`, made when a branch first needs it.
+    next: Option<Block>,
     /// A loop's header, which a branch to the frame targets.
     header: Option<Block>,
-    /// An `if` without its `else` yet.
-    else_block: Option<Block>,
+    /// The branch of an `if` without its `else` yet, which targets `next`
+    /// until the `else` comes.
+    if_branch: Option<ir::Inst>,
     height: usize,
     result: Option<Type>,
 }
@@ -240,7 +241,8 @@ impl NativeModule {
         let mut flags = settings::builder();
         // COFF has no GOT: a Windows image is relocated by its base relocations.
         let pic = if cfg!(windows) { "false" } else { "true" };
-        for (k, v) in [("opt_level", "speed"), ("is_pic", pic)] {
+        // `define` verifies each function once before it is compiled.
+        for (k, v) in [("opt_level", "speed"), ("is_pic", pic), ("enable_verifier", "false")] {
             flags
                 .set(k, v)
                 .map_err(|_| "CodegenNative: Cranelift setting rejected")?;
@@ -442,19 +444,18 @@ impl NativeModule {
             b.def_var(var, v);
             vars.push((var, ty(*p)));
         }
-        for l in locals.iter() {
+        let zeroed = read_before_write(params.len(), locals.len(), ops);
+        for (l, zeroed) in locals.iter().zip(&zeroed[params.len()..]) {
             let t = ty(*l);
             let var = b.declare_var(t);
-            let zero = match t {
-                types::F64 => b.ins().f64const(0.0),
-                _ => b.ins().iconst(t, 0),
-            };
-            b.def_var(var, zero);
+            if *zeroed {
+                let zero = match t {
+                    types::F64 => b.ins().f64const(0.0),
+                    _ => b.ins().iconst(t, 0),
+                };
+                b.def_var(var, zero);
+            }
             vars.push((var, t));
-        }
-        let exit = b.create_block();
-        if let Some(r) = result {
-            b.append_block_param(exit, r);
         }
         let mut t = Translator {
             b,
@@ -466,9 +467,9 @@ impl NativeModule {
             vars,
             stack: Vec::new(),
             frames: vec![Frame {
-                next: exit,
+                next: None,
                 header: None,
-                else_block: None,
+                if_branch: None,
                 height: 0,
                 result,
             }],
@@ -490,7 +491,9 @@ impl NativeModule {
         if !t.frames.is_empty() {
             return Err(INTERNAL);
         }
-        t.ret()?;
+        if t.reachable {
+            t.ret()?;
+        }
         t.b.seal_all_blocks();
         let config = t.module.target_config();
         t.b.finalize(config);
@@ -532,6 +535,104 @@ fn straight_locals(params: usize, locals: usize, ops: &[Op]) -> Vec<bool> {
         }
     }
     straight
+}
+
+/// The locals that a read can reach before any write. Only these need the
+/// zero that a wasm local starts with.
+fn read_before_write(params: usize, locals: usize, ops: &[Op]) -> Vec<bool> {
+    use we::Instruction as I;
+    /// The locals written on every path, as bits; `None` in unreachable code.
+    type Set = Option<Vec<u64>>;
+    fn meet(a: &mut Set, b: &Set) {
+        match (a.as_mut(), b) {
+            (_, None) => {}
+            (None, Some(b)) => *a = Some(b.clone()),
+            (Some(a), Some(b)) => a.iter_mut().zip(b).for_each(|(x, y)| *x &= y),
+        }
+    }
+    struct Frame {
+        is_loop: bool,
+        /// The set at an `if`, for its `else`; `None` for other frames.
+        at_if: Option<Set>,
+        /// The meet of the sets that reach the end.
+        at_end: Set,
+    }
+    let n = params + locals;
+    let mut out = vec![false; n];
+    let mut cur: Set = Some(vec![0; n.div_ceil(64)]);
+    if let Some(bits) = cur.as_mut() {
+        (0..params).for_each(|l| bits[l / 64] |= 1 << (l % 64));
+    }
+    let mut frames: Vec<Frame> = Vec::new();
+    let branch = |frames: &mut Vec<Frame>, cur: &Set, depth: u32| {
+        let Some(i) = frames.len().checked_sub(1 + depth as usize) else {
+            return;
+        };
+        if !frames[i].is_loop {
+            meet(&mut frames[i].at_end, cur);
+        }
+    };
+    for op in ops {
+        let Op::Wasm(i) = op else { continue };
+        match i {
+            I::LocalGet(l) => {
+                let l = *l as usize;
+                if let Some(bits) = &cur
+                    && l < n
+                    && bits[l / 64] & (1 << (l % 64)) == 0
+                {
+                    out[l] = true;
+                }
+            }
+            I::LocalSet(l) | I::LocalTee(l) => {
+                let l = *l as usize;
+                if let Some(bits) = cur.as_mut()
+                    && l < n
+                {
+                    bits[l / 64] |= 1 << (l % 64);
+                }
+            }
+            I::Block(_) | I::Loop(_) => frames.push(Frame {
+                is_loop: matches!(i, I::Loop(_)),
+                at_if: None,
+                at_end: None,
+            }),
+            I::If(_) => frames.push(Frame {
+                is_loop: false,
+                at_if: Some(cur.clone()),
+                at_end: None,
+            }),
+            I::Else => {
+                let Some(f) = frames.last_mut() else { continue };
+                meet(&mut f.at_end, &cur);
+                let Some(at_if) = f.at_if.take() else {
+                    return vec![true; n];
+                };
+                cur = at_if;
+            }
+            I::End => {
+                let Some(f) = frames.pop() else { continue };
+                meet(&mut cur, &f.at_end);
+                if let Some(at_if) = &f.at_if {
+                    meet(&mut cur, at_if);
+                }
+            }
+            I::Br(d) => {
+                branch(&mut frames, &cur, *d);
+                cur = None;
+            }
+            I::BrIf(d) => branch(&mut frames, &cur, *d),
+            I::BrTable(targets, d) => {
+                for t in targets.iter().chain([d]) {
+                    branch(&mut frames, &cur, *t);
+                }
+                cur = None;
+            }
+            I::Return | I::Unreachable => cur = None,
+            _ => {}
+        }
+    }
+    out
 }
 
 struct Translator<'a> {
@@ -634,20 +735,34 @@ impl Translator<'_> {
             (types::I32, types::I32, true) => self.b.ins().iadd(x, y),
             (types::I32, types::I32, false) => self.b.ins().isub(x, y),
             (types::I64, types::I32, _) => {
-                let y = self.b.ins().sextend(types::I64, y);
+                let y = self.sextend(y);
                 match add {
                     true => self.b.ins().iadd(x, y),
                     false => self.b.ins().isub(x, y),
                 }
             }
             (types::I32, types::I64, true) => {
-                let x = self.b.ins().sextend(types::I64, x);
+                let x = self.sextend(x);
                 self.b.ins().iadd(x, y)
             }
             _ => return Err(BAD_TYPE),
         };
         self.stack.push(v);
         Ok(())
+    }
+
+    /// `v`, an `i32`, as an `i64`; a constant as a new constant.
+    fn sextend(&mut self, v: Value) -> Value {
+        let dfg = &self.b.func.dfg;
+        if let Some(inst) = dfg.value_def(v).inst()
+            && let ir::InstructionData::UnaryImm {
+                opcode: ir::Opcode::Iconst,
+                imm,
+            } = dfg.insts[inst]
+        {
+            return self.b.ins().iconst(types::I64, i64::from(imm.bits() as i32));
+        }
+        self.b.ins().sextend(types::I64, v)
     }
 
     fn address(&mut self) -> Result<Value> {
@@ -682,27 +797,49 @@ impl Translator<'_> {
     }
 
     fn new_frame(&mut self, bt: &we::BlockType) -> Result<Frame> {
-        let result = Self::block_result(bt)?;
+        Ok(Frame {
+            next: None,
+            header: None,
+            if_branch: None,
+            height: self.stack.len(),
+            result: Self::block_result(bt)?,
+        })
+    }
+
+    /// The block after the `end` of the frame `i`.
+    fn next_block(&mut self, i: usize) -> Result<Block> {
+        let frame = self.frames.get_mut(i).ok_or(INTERNAL)?;
+        if let Some(next) = frame.next {
+            return Ok(next);
+        }
         let next = self.b.create_block();
-        if let Some(t) = result {
+        if let Some(t) = frame.result {
             self.b.append_block_param(next, t);
         }
-        Ok(Frame {
-            next,
-            header: None,
-            else_block: None,
-            height: self.stack.len(),
-            result,
-        })
+        frame.next = Some(next);
+        Ok(next)
+    }
+
+    /// Start the `else` of the innermost frame, an `if`.
+    fn start_else(&mut self) -> Result<()> {
+        let i = self.frames.len().checked_sub(1).ok_or(INTERNAL)?;
+        let branch = self.frames[i].if_branch.take().ok_or(INTERNAL)?;
+        let next = self.frames[i].next.ok_or(INTERNAL)?;
+        let els = self.b.create_block();
+        self.b.change_jump_destination(branch, next, els);
+        self.b.switch_to_block(els);
+        self.stack.truncate(self.frames[i].height);
+        Ok(())
     }
 
     /// The target of a branch to the frame `depth` levels out, and its argument.
     fn branch_target(&mut self, depth: u32, keep: bool) -> Result<(Block, Vec<ir::BlockArg>)> {
         let i = self.frames.len().checked_sub(1 + depth as usize).ok_or(INTERNAL)?;
-        let (next, header, result) = (self.frames[i].next, self.frames[i].header, self.frames[i].result);
-        if let Some(h) = header {
+        if let Some(h) = self.frames[i].header {
             return Ok((h, Vec::new()));
         }
+        let result = self.frames[i].result;
+        let next = self.next_block(i)?;
         let args = match result {
             None => Vec::new(),
             Some(t) => {
@@ -721,25 +858,33 @@ impl Translator<'_> {
 
     /// Close the innermost frame, falling through to the block after it.
     fn end(&mut self) -> Result<()> {
+        if self
+            .frames
+            .last()
+            .is_some_and(|f| f.if_branch.is_some() && f.result.is_some())
+        {
+            return Err(INTERNAL);
+        }
         let frame = self.frames.pop().ok_or(INTERNAL)?;
+        let result = match frame.result {
+            Some(t) if self.reachable => Some(self.pop_ty(t)?),
+            _ => None,
+        };
+        let Some(next) = frame.next else {
+            // Nothing branches to the end: the code after it continues the
+            // current block, or is unreachable as well.
+            self.stack.truncate(frame.height);
+            self.stack.extend(result);
+            return Ok(());
+        };
         if self.reachable {
-            let args = match frame.result {
-                None => Vec::new(),
-                Some(t) => vec![ir::BlockArg::Value(self.pop_ty(t)?)],
-            };
-            self.b.ins().jump(frame.next, &args);
+            let args: Vec<ir::BlockArg> = result.into_iter().map(ir::BlockArg::Value).collect();
+            self.b.ins().jump(next, &args);
         }
-        if let Some(e) = frame.else_block {
-            if frame.result.is_some() {
-                return Err(INTERNAL);
-            }
-            self.b.switch_to_block(e);
-            self.b.ins().jump(frame.next, &[]);
-        }
-        self.b.switch_to_block(frame.next);
+        self.b.switch_to_block(next);
         self.stack.truncate(frame.height);
         if frame.result.is_some() {
-            let v = self.b.block_params(frame.next)[0];
+            let v = self.b.block_params(next)[0];
             self.stack.push(v);
         }
         self.reachable = true;
@@ -765,11 +910,7 @@ impl Translator<'_> {
                 Op::Wasm(I::Block(_) | I::Loop(_) | I::If(_)) => self.dead_depth += 1,
                 Op::Wasm(I::TryTable(..) | I::Try(_)) => return Err(UNSUPPORTED),
                 Op::Wasm(I::Else) if self.dead_depth == 0 => {
-                    let frame = self.frames.last_mut().ok_or(INTERNAL)?;
-                    let e = frame.else_block.take().ok_or(INTERNAL)?;
-                    let height = frame.height;
-                    self.b.switch_to_block(e);
-                    self.stack.truncate(height);
+                    self.start_else()?;
                     self.reachable = true;
                 }
                 Op::Wasm(I::End) if self.dead_depth == 0 => self.end()?,
@@ -836,7 +977,7 @@ impl Translator<'_> {
             Op::PtrIndex(scale) => {
                 let index = self.pop()?;
                 let index = match self.b.func.dfg.value_type(index) {
-                    types::I32 => self.b.ins().sextend(types::I64, index),
+                    types::I32 => self.sextend(index),
                     types::I64 => index,
                     _ => return Err(BAD_TYPE),
                 };
@@ -1015,27 +1156,27 @@ impl Translator<'_> {
             }
             I::If(bt) => {
                 let c = self.pop_ty(types::I32)?;
-                let mut frame = self.new_frame(bt)?;
-                let (then, els) = (self.b.create_block(), self.b.create_block());
+                let frame = self.new_frame(bt)?;
+                self.frames.push(frame);
+                let i = self.frames.len() - 1;
+                let next = self.next_block(i)?;
+                let then = self.b.create_block();
                 if unlikely {
                     self.b.set_cold_block(then);
                 }
-                self.b.ins().brif(c, then, &[], els, &[]);
+                let branch = self.b.ins().brif(c, then, &[], next, &[]);
                 self.b.switch_to_block(then);
-                frame.else_block = Some(els);
-                self.frames.push(frame);
+                self.frames[i].if_branch = Some(branch);
             }
             I::Else => {
-                let frame = self.frames.last_mut().ok_or(INTERNAL)?;
-                let e = frame.else_block.take().ok_or(INTERNAL)?;
-                let (next, height, result) = (frame.next, frame.height, frame.result);
+                let frame = self.frames.last().ok_or(INTERNAL)?;
+                let (next, result) = (frame.next.ok_or(INTERNAL)?, frame.result);
                 let args = match result {
                     None => Vec::new(),
                     Some(t) => vec![ir::BlockArg::Value(self.pop_ty(t)?)],
                 };
                 self.b.ins().jump(next, &args);
-                self.b.switch_to_block(e);
-                self.stack.truncate(height);
+                self.start_else()?;
             }
             I::End => self.end()?,
             I::Br(depth) => {
@@ -1277,4 +1418,44 @@ fn constant_id(
         .map_err(|_| "CodegenNative: cannot define constant data")?;
     data.insert(bytes.to_vec(), id);
     Ok(id)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use we::Instruction as I;
+
+    #[test]
+    fn locals_read_before_write() {
+        let ops: Vec<Op> = [
+            I::LocalGet(0),
+            I::LocalSet(1),
+            I::LocalGet(1),
+            I::LocalGet(2),
+            I::Drop,
+            I::If(we::BlockType::Empty),
+            I::I32Const(1),
+            I::LocalSet(3),
+            I::Else,
+            I::I32Const(2),
+            I::LocalSet(3),
+            I::I32Const(3),
+            I::LocalSet(4),
+            I::End,
+            I::LocalGet(3),
+            I::LocalGet(4),
+            I::Drop,
+            I::Drop,
+            I::Block(we::BlockType::Empty),
+            I::Br(0),
+            I::LocalGet(5),
+            I::Drop,
+            I::End,
+            I::End,
+        ]
+        .into_iter()
+        .map(Op::Wasm)
+        .collect();
+        assert_eq!(read_before_write(1, 5, &ops), [false, false, true, false, true, false]);
+    }
 }

@@ -1830,11 +1830,13 @@ impl Worker {
     fn compile(&mut self, mut work: Work) {
         let t = openmodelica_wasi::Instant::now();
         let data_off = crate::CodegenWasmJitFunctions::c_arrays::data_off();
+        let prepare = |job: &mut Job| {
+            super::scalar_arrays::scalarize(job, data_off);
+            super::peephole::simplify(job);
+        };
         match &mut work {
-            Work::Function(job) => super::scalar_arrays::scalarize(job, data_off),
-            Work::Group(_, jobs) => jobs
-                .iter_mut()
-                .for_each(|j| super::scalar_arrays::scalarize(j, data_off)),
+            Work::Function(job) => prepare(job),
+            Work::Group(_, jobs) => jobs.iter_mut().for_each(prepare),
             Work::Struct(..) => {}
         }
         if std::env::var("OMC_NATIVE_STATS").is_ok_and(|v| v == "2") {
