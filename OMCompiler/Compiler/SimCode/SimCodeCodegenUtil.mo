@@ -2999,7 +2999,7 @@ public function isAdjointJacobian
 protected
   SimCode.SimCode simCode = getSimCode();
 algorithm
-  // FMI directional/adjointe naming is fixed and used across multiple
+  // FMI directional/adjoint naming is fixed and used across multiple
   // codegen passes; keep this classification stable even if per-SimVar
   // metadata is inconsistent.
   if matrixName == "FMIDER" then

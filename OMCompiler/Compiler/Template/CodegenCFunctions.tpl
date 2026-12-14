@@ -4399,10 +4399,9 @@ template jacCrefs(ComponentRef cr, Context context, Integer ix, Text &sub)
 ::=
  match context
    case JACOBIAN_CONTEXT(name=jacName, jacHT=SOME(jacHT)) then
-     let isAdjoint = match jacName case "FMIDERADJ" then true case "ADJ" then true else false
-     let resultField = if isAdjoint then "resultVarsAdj" else "resultVars"
-     let tmpField = if isAdjoint then "tmpVarsAdj" else "tmpVars"
-     let seedField = if isAdjoint then "seedVarsAdj" else "seedVars"
+     let resultField = if SimCodeCodegenUtil.isAdjointJacobian(jacName) then "resultVarsAdj" else "resultVars"
+     let tmpField = if SimCodeCodegenUtil.isAdjointJacobian(jacName) then "tmpVarsAdj" else "tmpVars"
+     let seedField = if SimCodeCodegenUtil.isAdjointJacobian(jacName) then "seedVarsAdj" else "seedVars"
      match simVarFromHT(cr, jacHT)
      case v as SIMVAR(varKind=BackendDAE.JAC_VAR()) then
        if stringEq(sub, "") then 'jacobian-><%resultField%>[<%jacobianVarIndex(v, context)%>]<%crefCCommentWithVariability(v)%>'
@@ -4546,16 +4545,22 @@ template crefToCStrContext(ComponentRef cr, Integer ix, Boolean isPre, Boolean i
     case SIMVAR(aliasvar = NEGATEDALIAS(varName = varName), type_=T_BOOL()) then '!(<%crefToCStrContext(varName, ix, isPre, isStart, context, &sub)%>)'
     case SIMVAR(aliasvar = NEGATEDALIAS(varName = varName)) then '-(<%crefToCStrContext(varName, ix, isPre, isStart, context, &sub)%>)'
     case v as SIMVAR(varKind = JAC_VAR()) then
-      let isAdjoint = match context case JACOBIAN_CONTEXT(name=jacName) then match jacName case "FMIDERADJ" then true case "ADJ" then true else false else match v.matrixName case SOME(name) then SimCodeCodegenUtil.isAdjointJacobian(name) else false
-      let field = if isAdjoint then "resultVarsAdj" else "resultVars"
+      let isAdjoint = match context
+        case JACOBIAN_CONTEXT(name=jacName) then if SimCodeCodegenUtil.isAdjointJacobian(jacName) then "true" else "false"
+        else match v.matrixName case SOME(name) then if SimCodeCodegenUtil.isAdjointJacobian(name) then "true" else "false" else "false"
+      let field = if stringEq(isAdjoint, "true") then "resultVarsAdj" else "resultVars"
       '(<%if stringEq(sub, "") then "" else "&"%>parentJacobian-><%field%>[<%index%>])<%&sub%><%crefCCommentWithVariability(v)%>'
     case v as SIMVAR(varKind = JAC_TMP_VAR()) then
-      let isAdjoint = match context case JACOBIAN_CONTEXT(name=jacName) then match jacName case "FMIDERADJ" then true case "ADJ" then true else false else match v.matrixName case SOME(name) then SimCodeCodegenUtil.isAdjointJacobian(name) else false
-      let field = if isAdjoint then "tmpVarsAdj" else "tmpVars"
+      let isAdjoint = match context
+        case JACOBIAN_CONTEXT(name=jacName) then if SimCodeCodegenUtil.isAdjointJacobian(jacName) then "true" else "false"
+        else match v.matrixName case SOME(name) then if SimCodeCodegenUtil.isAdjointJacobian(name) then "true" else "false" else "false"
+      let field = if stringEq(isAdjoint, "true") then "tmpVarsAdj" else "tmpVars"
       '(<%if stringEq(sub, "") then "" else "&"%>parentJacobian-><%field%>[<%index%>])<%&sub%><%crefCCommentWithVariability(v)%>'
     case v as SIMVAR(varKind = SEED_VAR()) then
-      let isAdjoint = match context case JACOBIAN_CONTEXT(name=jacName) then match jacName case "FMIDERADJ" then true case "ADJ" then true else false else match v.matrixName case SOME(name) then SimCodeCodegenUtil.isAdjointJacobian(name) else false
-      let field = if isAdjoint then "seedVarsAdj" else "seedVars"
+      let isAdjoint = match context
+        case JACOBIAN_CONTEXT(name=jacName) then if SimCodeCodegenUtil.isAdjointJacobian(jacName) then "true" else "false"
+        else match v.matrixName case SOME(name) then if SimCodeCodegenUtil.isAdjointJacobian(name) then "true" else "false" else "false"
+      let field = if stringEq(isAdjoint, "true") then "seedVarsAdj" else "seedVars"
       '(<%if stringEq(sub, "") then "" else "&"%>parentJacobian-><%field%>[<%index%>])<%&sub%><%crefCCommentWithVariability(v)%>'
     case v as SIMVAR(varKind = DAE_RESIDUAL_VAR()) then '(data->simulationInfo->daeModeData->residualVars[<%index%>])<%&sub%><%crefCCommentWithVariability(v)%>'
     case v as SIMVAR(varKind = DAE_AUX_VAR()) then '(data->simulationInfo->daeModeData->auxiliaryVars[<%index%>])<%&sub%><%crefCCommentWithVariability(v)%>'
