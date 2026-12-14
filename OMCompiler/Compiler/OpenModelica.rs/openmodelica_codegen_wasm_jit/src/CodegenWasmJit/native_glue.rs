@@ -1092,7 +1092,7 @@ enum Frame {
 
 /// The function `name` of the C code `c` of `simulationFile_lnz`.
 fn linear_model_frame(c: &str, name: &str) -> Option<Frame> {
-    let head = format!("const char *{name}()");
+    let head = format!("const char *{name}(void)");
     let mut rest = c[c.find(&head)? + head.len()..]
         .trim_start()
         .strip_prefix('{')?
