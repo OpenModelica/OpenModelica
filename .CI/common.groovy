@@ -1070,9 +1070,29 @@ void buildRustNightlyOMC(String name) {
   """
   stash name: "nightly-cdylib-${name}", includes: 'nightly-cdylib/**'
   stash name: "nightly-omc-${name}", includes: "${nightlyInstallDir(name)}/**"
+  String fmuLibs = "nightly-fmu-libs/${name}"
+  sh "rm -rf ${fmuLibs} && .CI/scripts/fmu-libs.py collect ${nightlyInstallDir(name)} ${fmuLibs} '${t.triple}'"
+  stash name: "nightly-fmu-libs-${name}", includes: "${fmuLibs}/**"
   if (t.triple.contains('windows')) {
     sh "mkdir -p ${nightlySignDir()} && .CI/scripts/windows-installer.sh --uninstaller ${nightlySignDir()}/Uninstall.exe"
     stashNightlyUnsigned("omc-${name}", nightlyInstallDir(name))
+  }
+}
+
+// The FMU libraries of the other targets (buildRustNightlyOMC), so that each
+// distribution exports FMUs for all of them.
+void addNightlyFmuLibs(String tree) {
+  List dirs = []
+  for (name in ['win64', 'mac-x86_64', 'mac-aarch64', 'linux64', 'linux-aarch64']) {
+    try {
+      unstash "nightly-fmu-libs-${name}"
+      dirs << "nightly-fmu-libs/${name}"
+    } catch (e) {
+      echo "No FMU libraries of ${name}: ${e}"
+    }
+  }
+  if (dirs) {
+    sh ".CI/scripts/fmu-libs.py add ${tree} ${dirs.join(' ')}"
   }
 }
 
@@ -1224,6 +1244,7 @@ void packageRustNightlyWindows(List omcStashes, List guiStashes) {
     unstash s
   }
   applyNightlySignatures([nightlyInstallDir('win64')], 'omc-win64')
+  addNightlyFmuLibs(nightlyInstallDir('win64'))
   String linux = restoreNightlyWslRuntime()
   if (linux) {
     sh "python3 .CI/installer/add-wsl-runtime.py ${nightlyInstallDir('win64')} ${linux}"
@@ -1256,6 +1277,7 @@ void buildRustNightlyWindowsInstaller(List omcStashes, List guiStashes) {
   if (guiStashes) {
     applyNightlySignatures([nightlyInstallDir('win64')], 'gui-win64')
   }
+  addNightlyFmuLibs(nightlyInstallDir('win64'))
   addNightlyUsersGuide(nightlyInstallDir('win64'))
   String linux = restoreNightlyWslRuntime()
   List installers = nightlyWindowsInstallers()
@@ -1407,6 +1429,7 @@ void packageRustNightlyLinux(String name, List omcStashes) {
     unstash s
   }
   applyNightlySignatures([nightlyInstallDir(name)], 'shared')
+  addNightlyFmuLibs(nightlyInstallDir(name))
   String pkgs = nightlyLinuxPackagesDir(name)
   sh "rm -rf ${pkgs}"
   // No Qt prefix: the CLI tree has no GUI clients, but it still needs its own
@@ -1561,6 +1584,7 @@ void packageRustNightlyMacUniversal(List omcStashes, List guiStashes) {
   applyNightlySignatures(trees, 'shared')
   String cli = 'install/mac-universal-cli'
   macUniversalTree(cli)
+  addNightlyFmuLibs(cli)
   stashRustNightlyZip('mac-universal', 'mac/binaries', zipRustNightly(cli, 'OpenModelica-CLI', 'macos-universal'))
   if (!guiStashes) {
     return
@@ -1571,6 +1595,7 @@ void packageRustNightlyMacUniversal(List omcStashes, List guiStashes) {
   applyNightlySignatures(trees, 'shared')
   String out = 'install/mac-universal'
   macUniversalTree(out)
+  addNightlyFmuLibs(out)
   addNightlyUsersGuide(out)
   sh "rm -rf install/mac-apps && .CI/scripts/mac-app-bundle.sh ${out} install/mac-apps ${qtMacPrefix()}"
   String dmg = "OpenModelica-${nightlyTag()}-macos-universal.dmg"
