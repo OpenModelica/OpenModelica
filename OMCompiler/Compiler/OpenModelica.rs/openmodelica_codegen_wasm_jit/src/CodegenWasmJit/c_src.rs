@@ -1,6 +1,7 @@
 //! C source for function bodies of `Op`s, which the makefile compiles in place
-//! of the objects of `clif`. A value lives in a C variable of its type; a
-//! pointer is a `char *`, so that adding an `i32` moves it by bytes.
+//! of the objects of `clif`. A value is a C expression of its type, put in a
+//! variable only before something can change what it reads; a pointer is a
+//! `char *`, so that adding an `i32` moves it by bytes.
 //!
 //! The source is for the target omc generates code for: the offsets in it are
 //! that target's, which `_Static_assert`s on the widths check.
@@ -438,6 +439,63 @@ impl Fresh {
     }
 }
 
+/// Deeper expressions go to a temporary: clang allows 256 nested brackets.
+const MAX_DEPTH: u8 = 16;
+
+/// A temporary, a constant or an expression without side effects.
+#[derive(Clone)]
+struct Val {
+    e: String,
+    ct: Ct,
+    /// A binary or conditional expression: in parentheses as an operand.
+    loose: bool,
+    reads: Reads,
+}
+
+/// What an expression reads, which a store, a call or a `local.set` can change.
+#[derive(Clone, Copy, Default)]
+struct Reads {
+    mem: bool,
+    /// The locals, by bit `l % 64`.
+    locals: u64,
+    depth: u8,
+}
+
+impl Reads {
+    fn add(&mut self, r: Reads) {
+        self.mem |= r.mem;
+        self.locals |= r.locals;
+        self.depth = self.depth.max(r.depth);
+    }
+
+    fn any(self) -> bool {
+        self.mem || self.locals != 0
+    }
+}
+
+impl Val {
+    fn atom(e: String, ct: Ct) -> Val {
+        Val {
+            e,
+            ct,
+            loose: false,
+            reads: Reads::default(),
+        }
+    }
+
+    fn operand(&self, want: Ct) -> Result<String> {
+        let e = conv(&self.e, self.ct, want)?;
+        Ok(match self.loose && self.ct == want {
+            true => format!("({e})"),
+            false => e,
+        })
+    }
+}
+
+fn local_bit(l: u32) -> u64 {
+    1 << (l % 64)
+}
+
 /// A frame of structured control flow.
 struct Frame {
     label: u32,
@@ -454,7 +512,9 @@ struct Translator<'a> {
     m: &'a mut CModule,
     fresh: &'a mut Fresh,
     locals: Vec<Ct>,
-    stack: Vec<(String, Ct)>,
+    stack: Vec<Val>,
+    /// What the operands popped by the current op read.
+    popped: Reads,
     frames: Vec<Frame>,
     temps: Vec<Ct>,
     out: String,
@@ -505,6 +565,7 @@ impl<'a> Translator<'a> {
             fresh,
             locals,
             stack: Vec::new(),
+            popped: Reads::default(),
             frames: vec![Frame {
                 label: 0,
                 is_loop: false,
@@ -549,91 +610,153 @@ impl<'a> Translator<'a> {
         self.out.push('\n');
     }
 
-    fn pop(&mut self) -> Result<(String, Ct)> {
-        self.stack.pop().ok_or(INTERNAL)
+    fn pop(&mut self) -> Result<Val> {
+        let v = self.stack.pop().ok_or(INTERNAL)?;
+        self.popped.add(v.reads);
+        Ok(v)
     }
 
     fn pop_as(&mut self, want: Ct) -> Result<String> {
-        let (e, ct) = self.pop()?;
-        conv(&e, ct, want)
+        self.pop()?.operand(want)
     }
 
-    /// Push `e` of type `ct` through a new temporary.
-    fn push(&mut self, e: String, ct: Ct) {
+    /// Without parentheses: an argument or the right side of an assignment.
+    fn pop_whole(&mut self, want: Ct) -> Result<String> {
+        let v = self.pop()?;
+        conv(&v.e, v.ct, want)
+    }
+
+    fn push(&mut self, e: String, ct: Ct, loose: bool) {
+        let mut reads = core::mem::take(&mut self.popped);
+        reads.depth += 1;
+        self.stack.push(Val { e, ct, loose, reads });
+        if reads.depth > MAX_DEPTH {
+            self.spill(self.stack.len() - 1);
+        }
+    }
+
+    fn push_load(&mut self, e: String, ct: Ct) {
+        self.popped.mem = true;
+        self.push(e, ct, false);
+    }
+
+    /// A call, which keeps its order with the other side effects.
+    fn push_temp(&mut self, e: String, ct: Ct) {
+        self.popped = Reads::default();
         let t = self.temps.len();
         self.temps.push(ct);
         self.line(&format!("t{t} = {e};"));
-        self.stack.push((format!("t{t}"), ct));
+        self.stack.push(Val::atom(format!("t{t}"), ct));
     }
 
     fn push_const(&mut self, e: String, ct: Ct) {
-        self.stack.push((e, ct));
+        self.stack.push(Val::atom(e, ct));
     }
 
-    fn i32_bin(&mut self, f: impl FnOnce(&str, &str) -> String) -> Result<()> {
+    fn push_local(&mut self, l: u32, ct: Ct) {
+        let mut v = Val::atom(format!("l{l}"), ct);
+        v.reads.locals = local_bit(l);
+        self.stack.push(v);
+    }
+
+    fn spill(&mut self, i: usize) {
+        let t = self.temps.len();
+        let ct = self.stack[i].ct;
+        self.temps.push(ct);
+        let line = format!("t{t} = {};", self.stack[i].e);
+        self.line(&line);
+        self.stack[i] = Val::atom(format!("t{t}"), ct);
+    }
+
+    /// Evaluate the values that `changes` applies to before the next statement.
+    fn spill_if(&mut self, changes: impl Fn(Reads) -> bool) {
+        for i in 0..self.stack.len() {
+            if changes(self.stack[i].reads) {
+                self.spill(i);
+            }
+        }
+    }
+
+    fn settle(&mut self) {
+        self.spill_if(Reads::any);
+    }
+
+    fn i32_bin(&mut self, loose: bool, f: impl FnOnce(&str, &str) -> String) -> Result<()> {
         let y = self.pop_as(Ct::I32)?;
         let x = self.pop_as(Ct::I32)?;
-        self.push(f(&x, &y), Ct::I32);
+        self.push(f(&x, &y), Ct::I32, loose);
         Ok(())
     }
 
-    fn f64_bin(&mut self, f: impl FnOnce(&str, &str) -> String) -> Result<()> {
-        let y = self.pop_as(Ct::F64)?;
-        let x = self.pop_as(Ct::F64)?;
-        self.push(f(&x, &y), Ct::F64);
+    fn f64_bin(&mut self, loose: bool, f: impl FnOnce(&str, &str) -> String) -> Result<()> {
+        let (y, x) = match loose {
+            true => (self.pop_as(Ct::F64)?, self.pop_as(Ct::F64)?),
+            false => (self.pop_whole(Ct::F64)?, self.pop_whole(Ct::F64)?),
+        };
+        self.push(f(&x, &y), Ct::F64, loose);
         Ok(())
     }
 
     fn f64_un(&mut self, f: &str) -> Result<()> {
-        let x = self.pop_as(Ct::F64)?;
-        self.push(format!("{f}({x})"), Ct::F64);
+        let x = self.pop_whole(Ct::F64)?;
+        self.push(format!("{f}({x})"), Ct::F64, false);
         Ok(())
     }
 
     fn cmp(&mut self, op: &str, unsigned: bool) -> Result<()> {
-        let (y, ty) = self.pop()?;
-        let (x, tx) = self.pop()?;
-        let e = match (tx, ty) {
-            _ if tx.wide() && ty.wide() && matches!(op, "==" | "!=") => {
-                format!("((uintptr_t)({x}) {op} (uintptr_t)({y}))")
+        let y = self.pop()?;
+        let x = self.pop()?;
+        let e = match (x.ct, y.ct) {
+            (tx, ty) if tx.wide() && ty.wide() && matches!(op, "==" | "!=") => {
+                format!("(uintptr_t)({}) {op} (uintptr_t)({})", x.e, y.e)
             }
-            _ if tx.wide() || ty.wide() => return Err(BAD_TYPE),
-            (Ct::F64, Ct::F64) => format!("({x} {op} {y})"),
+            (tx, ty) if tx.wide() || ty.wide() => return Err(BAD_TYPE),
+            (Ct::F64, Ct::F64) => format!("{} {op} {}", x.operand(Ct::F64)?, y.operand(Ct::F64)?),
             _ if unsigned => format!(
-                "((uint32_t)({}) {op} (uint32_t)({}))",
-                conv(&x, tx, Ct::I32)?,
-                conv(&y, ty, Ct::I32)?
+                "(uint32_t){} {op} (uint32_t){}",
+                x.operand(Ct::I32)?,
+                y.operand(Ct::I32)?
             ),
-            _ => format!("({} {op} {})", conv(&x, tx, Ct::I32)?, conv(&y, ty, Ct::I32)?),
+            _ => format!("{} {op} {}", x.operand(Ct::I32)?, y.operand(Ct::I32)?),
         };
-        self.push(e, Ct::I32);
+        self.push(e, Ct::I32, true);
         Ok(())
     }
 
     fn add_sub(&mut self, op: &str) -> Result<()> {
-        let (y, ty) = self.pop()?;
-        let (x, tx) = self.pop()?;
-        match (tx, ty) {
-            (Ct::Ptr, Ct::I32) => self.push(format!("{x} {op} {y}"), Ct::Ptr),
-            (Ct::I32, Ct::Ptr) if op == "+" => self.push(format!("{y} + {x}"), Ct::Ptr),
-            (w, Ct::I32) if w.wide() => self.push(format!("{x} {op} ({})({y})", w.name()), w),
-            (Ct::I32, w) if w.wide() && op == "+" => self.push(format!("({})({x}) + {y}", w.name()), w),
-            (Ct::I32, Ct::I32) => self.push(format!("(int32_t)((uint32_t){x} {op} (uint32_t){y})"), Ct::I32),
+        let y = self.pop()?;
+        let x = self.pop()?;
+        let (xo, yo) = (x.operand(x.ct)?, y.operand(y.ct)?);
+        match (x.ct, y.ct) {
+            (Ct::Ptr, Ct::I32) => self.push(format!("{xo} {op} {yo}"), Ct::Ptr, true),
+            (Ct::I32, Ct::Ptr) if op == "+" => self.push(format!("{yo} + {xo}"), Ct::Ptr, true),
+            (w, Ct::I32) if w.wide() => self.push(format!("{xo} {op} ({})({})", w.name(), y.e), w, true),
+            (Ct::I32, w) if w.wide() && op == "+" => self.push(format!("({})({}) + {yo}", w.name(), x.e), w, true),
+            (Ct::I32, Ct::I32) => self.push(format!("(int32_t)((uint32_t){xo} {op} (uint32_t){yo})"), Ct::I32, false),
             _ => return Err(BAD_TYPE),
         }
         Ok(())
     }
 
-    fn load(&mut self, ty: &str, ct: Ct, off: u64) -> Result<()> {
+    fn place(&mut self, ty: &str, off: u64) -> Result<String> {
         let a = self.pop_as(Ct::Ptr)?;
-        self.push(format!("*({ty} *)({a} + {off})"), ct);
+        Ok(match off {
+            0 => format!("*({ty} *){a}"),
+            _ => format!("*({ty} *)({a} + {off})"),
+        })
+    }
+
+    fn load(&mut self, ty: &str, ct: Ct, off: u64) -> Result<()> {
+        let p = self.place(ty, off)?;
+        self.push_load(p, ct);
         Ok(())
     }
 
     fn store(&mut self, ty: &str, ct: Ct, off: u64) -> Result<()> {
-        let v = self.pop_as(ct)?;
-        let a = self.pop_as(Ct::Ptr)?;
-        self.line(&format!("*({ty} *)({a} + {off}) = {v};"));
+        let v = self.pop_whole(ct)?;
+        let p = self.place(ty, off)?;
+        self.spill_if(|r| r.mem);
+        self.line(&format!("{p} = {v};"));
         Ok(())
     }
 
@@ -674,11 +797,11 @@ impl<'a> Translator<'a> {
         let set = match self.frames[i].result.clone() {
             None => String::new(),
             Some((var, ct)) => {
-                let (e, from) = match keep {
+                let v = match keep {
                     true => self.stack.last().cloned().ok_or(INTERNAL)?,
                     false => self.pop()?,
                 };
-                format!("{var} = {}; ", conv(&e, from, ct)?)
+                format!("{var} = {}; ", conv(&v.e, v.ct, ct)?)
             }
         };
         Ok(format!("{set}goto L{label}_end;"))
@@ -689,7 +812,7 @@ impl<'a> Translator<'a> {
         if self.reachable
             && let Some((var, ct)) = &frame.result
         {
-            let v = self.pop_as(*ct)?;
+            let v = self.pop_whole(*ct)?;
             self.line(&format!("{var} = {v};"));
         }
         if frame.is_if {
@@ -700,7 +823,7 @@ impl<'a> Translator<'a> {
         }
         self.stack.truncate(frame.height);
         if let Some((var, ct)) = frame.result {
-            self.stack.push((var, ct));
+            self.stack.push(Val::atom(var, ct));
         }
         self.reachable = true;
         Ok(())
@@ -709,7 +832,7 @@ impl<'a> Translator<'a> {
     fn emit_return(&mut self) -> Result<()> {
         let s = match (&self.struct_result, self.result) {
             (Some(_), _) => "return result;".to_string(),
-            (None, Some(ct)) => format!("return {};", self.pop_as(ct)?),
+            (None, Some(ct)) => format!("return {};", self.pop_whole(ct)?),
             (None, None) => "return;".to_string(),
         };
         self.line(&s);
@@ -717,7 +840,7 @@ impl<'a> Translator<'a> {
     }
 
     fn op(&mut self, op: &Op) -> Result<()> {
-        let types: Vec<Ct> = self.stack.iter().rev().take(3).map(|(_, ct)| *ct).collect();
+        let types: Vec<Ct> = self.stack.iter().rev().take(3).map(|v| v.ct).collect();
         self.op_inner(op).inspect_err(|e| {
             if *e == BAD_TYPE {
                 crate::CodegenWasmJitFunctions::note_decline(|| format!("{op:?} on {types:?}"));
@@ -747,6 +870,7 @@ impl<'a> Translator<'a> {
             }
             return Ok(());
         }
+        self.popped = Reads::default();
         let unlikely = core::mem::replace(&mut self.after_nop, matches!(op, Op::Wasm(I::Nop)));
         let i = match op {
             Op::Wasm(i) => i,
@@ -809,13 +933,12 @@ impl<'a> Translator<'a> {
                 return Ok(());
             }
             Op::PtrIndex(scale) => {
-                let (index, ct) = self.pop()?;
-                if ct == Ct::F64 {
+                let index = self.pop()?;
+                if index.ct == Ct::F64 {
                     return Err(BAD_TYPE);
                 }
-                let index = format!("(intptr_t)({index})");
                 let base = self.pop_as(Ct::Ptr)?;
-                self.push(format!("{base} + {index} * {scale}"), Ct::Ptr);
+                self.push(format!("{base} + (intptr_t)({}) * {scale}", index.e), Ct::Ptr, true);
                 return Ok(());
             }
             Op::CScratch(size) => {
@@ -837,14 +960,15 @@ impl<'a> Translator<'a> {
             }
             I::LocalGet(l) => {
                 let ct = *self.locals.get(*l as usize).ok_or(INTERNAL)?;
-                self.push(format!("l{l}"), ct);
+                self.push_local(*l, ct);
             }
             I::LocalSet(l) | I::LocalTee(l) => {
                 let ct = *self.locals.get(*l as usize).ok_or(INTERNAL)?;
-                let v = self.pop_as(ct)?;
+                let v = self.pop_whole(ct)?;
+                self.spill_if(|r| r.locals & local_bit(*l) != 0);
                 self.line(&format!("l{l} = {v};"));
                 if matches!(i, I::LocalTee(_)) {
-                    self.push(format!("l{l}"), ct);
+                    self.push_local(*l, ct);
                 }
             }
             I::I32Const(c) => self.push_const(format!("((int32_t){c})"), Ct::I32),
@@ -860,20 +984,20 @@ impl<'a> Translator<'a> {
             }
             I::I32Add => self.add_sub("+")?,
             I::I32Sub => self.add_sub("-")?,
-            I::I32Mul => self.i32_bin(|x, y| format!("(int32_t)((uint32_t){x} * (uint32_t){y})"))?,
-            I::I32DivS => self.i32_bin(|x, y| format!("{x} / {y}"))?,
-            I::I32RemS => self.i32_bin(|x, y| format!("{x} % {y}"))?,
-            I::I32And => self.i32_bin(|x, y| format!("{x} & {y}"))?,
-            I::I32Or => self.i32_bin(|x, y| format!("{x} | {y}"))?,
-            I::I32Xor => self.i32_bin(|x, y| format!("{x} ^ {y}"))?,
-            I::I32DivU => self.i32_bin(|x, y| format!("(int32_t)((uint32_t){x} / (uint32_t){y})"))?,
-            I::I32RemU => self.i32_bin(|x, y| format!("(int32_t)((uint32_t){x} % (uint32_t){y})"))?,
-            I::I32Shl => self.i32_bin(|x, y| format!("(int32_t)((uint32_t){x} << ({y} & 31))"))?,
-            I::I32ShrS => self.i32_bin(|x, y| format!("{x} >> ({y} & 31)"))?,
-            I::I32ShrU => self.i32_bin(|x, y| format!("(int32_t)((uint32_t){x} >> ({y} & 31))"))?,
+            I::I32Mul => self.i32_bin(false, |x, y| format!("(int32_t)((uint32_t){x} * (uint32_t){y})"))?,
+            I::I32DivS => self.i32_bin(true, |x, y| format!("{x} / {y}"))?,
+            I::I32RemS => self.i32_bin(true, |x, y| format!("{x} % {y}"))?,
+            I::I32And => self.i32_bin(true, |x, y| format!("{x} & {y}"))?,
+            I::I32Or => self.i32_bin(true, |x, y| format!("{x} | {y}"))?,
+            I::I32Xor => self.i32_bin(true, |x, y| format!("{x} ^ {y}"))?,
+            I::I32DivU => self.i32_bin(false, |x, y| format!("(int32_t)((uint32_t){x} / (uint32_t){y})"))?,
+            I::I32RemU => self.i32_bin(false, |x, y| format!("(int32_t)((uint32_t){x} % (uint32_t){y})"))?,
+            I::I32Shl => self.i32_bin(false, |x, y| format!("(int32_t)((uint32_t){x} << ({y} & 31))"))?,
+            I::I32ShrS => self.i32_bin(true, |x, y| format!("{x} >> ({y} & 31)"))?,
+            I::I32ShrU => self.i32_bin(false, |x, y| format!("(int32_t)((uint32_t){x} >> ({y} & 31))"))?,
             I::I32Eqz => {
-                let (x, _) = self.pop()?;
-                self.push(format!("!{x}"), Ct::I32);
+                let x = self.pop()?;
+                self.push(format!("!{}", x.operand(x.ct)?), Ct::I32, false);
             }
             I::I32Eq => self.cmp("==", false)?,
             I::I32Ne => self.cmp("!=", false)?,
@@ -885,13 +1009,13 @@ impl<'a> Translator<'a> {
             I::I32LeU => self.cmp("<=", true)?,
             I::I32GtU => self.cmp(">", true)?,
             I::I32GeU => self.cmp(">=", true)?,
-            I::F64Add => self.f64_bin(|x, y| format!("{x} + {y}"))?,
-            I::F64Sub => self.f64_bin(|x, y| format!("{x} - {y}"))?,
-            I::F64Mul => self.f64_bin(|x, y| format!("{x} * {y}"))?,
-            I::F64Div => self.f64_bin(|x, y| format!("{x} / {y}"))?,
-            I::F64Min => self.f64_bin(|x, y| format!("fmin({x}, {y})"))?,
-            I::F64Max => self.f64_bin(|x, y| format!("fmax({x}, {y})"))?,
-            I::F64Copysign => self.f64_bin(|x, y| format!("copysign({x}, {y})"))?,
+            I::F64Add => self.f64_bin(true, |x, y| format!("{x} + {y}"))?,
+            I::F64Sub => self.f64_bin(true, |x, y| format!("{x} - {y}"))?,
+            I::F64Mul => self.f64_bin(true, |x, y| format!("{x} * {y}"))?,
+            I::F64Div => self.f64_bin(true, |x, y| format!("{x} / {y}"))?,
+            I::F64Min => self.f64_bin(false, |x, y| format!("fmin({x}, {y})"))?,
+            I::F64Max => self.f64_bin(false, |x, y| format!("fmax({x}, {y})"))?,
+            I::F64Copysign => self.f64_bin(false, |x, y| format!("copysign({x}, {y})"))?,
             I::F64Neg => self.f64_un("-")?,
             I::F64Abs => self.f64_un("fabs")?,
             I::F64Sqrt => self.f64_un("sqrt")?,
@@ -907,24 +1031,25 @@ impl<'a> Translator<'a> {
             I::F64Ge => self.cmp(">=", false)?,
             I::F64ConvertI32S => {
                 let x = self.pop_as(Ct::I32)?;
-                self.push(format!("(double){x}"), Ct::F64);
+                self.push(format!("(double){x}"), Ct::F64, false);
             }
             I::F64ConvertI32U => {
                 let x = self.pop_as(Ct::I32)?;
-                self.push(format!("(double)(uint32_t){x}"), Ct::F64);
+                self.push(format!("(double)(uint32_t){x}"), Ct::F64, false);
             }
             I::I32TruncF64S | I::I32TruncSatF64S => {
-                let x = self.pop_as(Ct::F64)?;
-                self.push(format!("omc_c_trunc_sat({x})"), Ct::I32);
+                let x = self.pop_whole(Ct::F64)?;
+                self.push(format!("omc_c_trunc_sat({x})"), Ct::I32, false);
             }
             I::Select => {
                 let c = self.pop_as(Ct::I32)?;
-                let (y, ty) = self.pop()?;
-                let (x, tx) = self.pop()?;
-                if tx != ty {
+                let y = self.pop()?;
+                let x = self.pop()?;
+                if x.ct != y.ct {
                     return Err(BAD_TYPE);
                 }
-                self.push(format!("{c} ? {x} : {y}"), tx);
+                let e = format!("{c} ? {} : {}", x.operand(x.ct)?, y.operand(y.ct)?);
+                self.push(e, x.ct, true);
             }
             I::F64Load(m) => self.load("omc_c_f64", Ct::F64, m.offset)?,
             I::I32Load(m) => self.load("omc_c_i32", Ct::I32, m.offset)?,
@@ -932,16 +1057,19 @@ impl<'a> Translator<'a> {
             I::F64Store(m) => self.store("omc_c_f64", Ct::F64, m.offset)?,
             I::I32Store(m) => self.store("omc_c_i32", Ct::I32, m.offset)?,
             I::Block(bt) => {
+                self.settle();
                 let frame = self.new_frame(bt, false, false)?;
                 self.frames.push(frame);
             }
             I::Loop(bt) => {
+                self.settle();
                 let frame = self.new_frame(bt, true, false)?;
                 self.line(&format!("L{}_top:;", frame.label));
                 self.frames.push(frame);
             }
             I::If(bt) => {
-                let c = self.pop_as(Ct::I32)?;
+                let c = self.pop_whole(Ct::I32)?;
+                self.settle();
                 let frame = self.new_frame(bt, false, true)?;
                 match unlikely {
                     true => self.line(&format!("if (OMC_C_UNLIKELY({c})) {{")),
@@ -956,7 +1084,7 @@ impl<'a> Translator<'a> {
                 }
                 let (height, result) = (frame.height, frame.result.clone());
                 if let Some((var, ct)) = result {
-                    let v = self.pop_as(ct)?;
+                    let v = self.pop_whole(ct)?;
                     self.line(&format!("{var} = {v};"));
                 }
                 self.line("} else {");
@@ -969,7 +1097,8 @@ impl<'a> Translator<'a> {
                 self.reachable = false;
             }
             I::BrIf(depth) => {
-                let c = self.pop_as(Ct::I32)?;
+                let c = self.pop_whole(Ct::I32)?;
+                self.settle();
                 let s = self.branch(*depth, true)?;
                 self.line(&format!("if ({c}) {{ {s} }}"));
             }
@@ -1017,14 +1146,15 @@ impl<'a> Translator<'a> {
             let arg = match (by_value, known_param(&f.name, i)) {
                 (Some(s), _) => {
                     let t = agg_type(&mut self.m.types, s);
-                    format!("*({t} *)({})", self.pop_as(Ct::Ptr)?)
+                    format!("*({t} *)({})", self.pop_whole(Ct::Ptr)?)
                 }
-                (None, Some(ct)) => self.pop_as(ct)?,
-                (None, None) => self.pop_as(Ct::of(*p))?,
+                (None, Some(ct)) => self.pop_whole(ct)?,
+                (None, None) => self.pop_whole(Ct::of(*p))?,
             };
             args.push(arg);
         }
         args.reverse();
+        self.spill_if(|r| r.mem);
         let callee = match callee {
             Some(c) => c,
             None => {
@@ -1039,7 +1169,7 @@ impl<'a> Translator<'a> {
                 let dest = &args[0];
                 self.line(&format!("*({s} *)({dest}) = {call};"));
             }
-            (None, Some(r)) => self.push(call, Ct::of(r)),
+            (None, Some(r)) => self.push_temp(call, Ct::of(r)),
             (None, None) => self.line(&format!("{call};")),
         }
         Ok(())
