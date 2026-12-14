@@ -1,0 +1,75 @@
+// name: c17Compatibility
+// keywords: code generation C17 pedantic MSVC
+// status: correct
+// suite: cSources
+//
+// The generated C code must be ISO C17, as MSVC compiles it with /std:c17.
+// Build models with many kinds of generated code using -std=c17
+// -pedantic-errors.
+// Not covered: Modelica functions. Their boxed literals store a function
+// pointer in a void* slot, which GCC rejects with -pedantic.
+
+loadString("
+package C17
+  model EmptyJacobian
+    Real x(start = 1, fixed = true);
+  equation
+    der(x) = -x;
+  end EmptyJacobian;
+
+  model Features
+    record R
+      Real a;
+      Integer b;
+    end R;
+    parameter R r(a = 2, b = 3);
+    Real x(start = 1, fixed = true);
+    Real z(start = 0.5);
+    Real w1, w2;
+    Real d;
+    discrete Real s(start = 0, fixed = true);
+    Integer i(start = 0, fixed = true);
+    Boolean b;
+    String str;
+  equation
+    der(x) = -r.a*x + (z^2 + sin(z))*time;
+    z + 0.1*z^3 = x;
+    w1 + time*w2 = x;
+    3*w1 - w2 = r.b;
+    d = delay(x, 0.1);
+    b = x > 0.5;
+    when sample(0, 0.25) then
+      s = pre(s) + 1;
+      i = pre(i) + 1;
+    end when;
+    str = if b then \"high\" else \"low\";
+  end Features;
+end C17;
+"); getErrorString();
+
+setCommandLineOptions("--generateDynamicJacobian=symbolic"); getErrorString();
+simulate(C17.EmptyJacobian, cflags = "-std=c17 -pedantic-errors"); getErrorString();
+simulate(C17.Features, cflags = "-std=c17 -pedantic-errors"); getErrorString();
+
+// Result:
+// true
+// ""
+// true
+// ""
+// record SimulationResult
+//     resultFile = "C17.EmptyJacobian_res.mat",
+//     simulationOptions = "startTime = 0.0, stopTime = 1.0, numberOfIntervals = 500, tolerance = 1e-6, method = 'auto', fileNamePrefix = 'C17.EmptyJacobian', options = '', outputFormat = 'mat', variableFilter = '.*', cflags = '-std=c17 -pedantic-errors', simflags = ''",
+//     messages = "LOG_SUCCESS       | info    | The initialization finished successfully without homotopy method.
+// LOG_SUCCESS       | info    | The simulation finished successfully.
+// "
+// end SimulationResult;
+// ""
+// record SimulationResult
+//     resultFile = "C17.Features_res.mat",
+//     simulationOptions = "startTime = 0.0, stopTime = 1.0, numberOfIntervals = 500, tolerance = 1e-6, method = 'auto', fileNamePrefix = 'C17.Features', options = '', outputFormat = 'mat', variableFilter = '.*', cflags = '-std=c17 -pedantic-errors', simflags = ''",
+//     messages = "LOG_SUCCESS       | info    | The initialization finished successfully without homotopy method.
+// LOG_SUCCESS       | info    | The simulation finished successfully.
+// "
+// end SimulationResult;
+// ""
+// endResult
