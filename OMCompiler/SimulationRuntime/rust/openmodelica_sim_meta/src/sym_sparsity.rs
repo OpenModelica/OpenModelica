@@ -59,6 +59,11 @@ pub struct SymPattern {
     pub rows_vars: Vec<SymVar>,
     pub cols_vars: Vec<SymVar>,
     pub rows: Vec<SymRow>,
+    /// The number of virtual variables of algebraic loops, at `n` and after,
+    /// as C's `resolveLoopPairs` takes them.
+    pub n_virt: Sz,
+    /// The rows of the elements of each algebraic loop (C's `markLoopPairs`).
+    pub loops: Vec<Vec<SymRow>>,
 }
 
 enum Pos {
@@ -93,8 +98,12 @@ impl Bound {
 }
 
 impl SymPattern {
-    /// Rows per column, `None` when the expansion leaves the `n × n` square.
+    /// Rows per column, `None` when the expansion leaves the `n × n` square or
+    /// the pattern has algebraic loops.
     pub fn expand(&self, params: &[i64]) -> Option<Vec<Vec<u32>>> {
+        if !self.loops.is_empty() {
+            return None;
+        }
         let ev = |s: &Sz| s.eval(params);
         let n = usize::try_from(ev(&self.n)).ok()?;
         let vars = |vs: &[SymVar]| -> Option<Vec<(usize, Vec<usize>)>> {
@@ -289,23 +298,31 @@ pub fn put(o: &mut Vec<u8>, p: &Option<SymPattern>) {
             }
         }
     }
-    u32_(o, p.rows.len() as u32);
-    for r in &p.rows {
-        u32_(o, r.iters.len() as u32);
-        for it in &r.iters {
-            it.start.encode(o);
-            i64_(o, it.step);
-            it.size.encode(o);
+    let rows = |o: &mut Vec<u8>, rows: &[SymRow]| {
+        u32_(o, rows.len() as u32);
+        for r in rows {
+            u32_(o, r.iters.len() as u32);
+            for it in &r.iters {
+                it.start.encode(o);
+                i64_(o, it.step);
+                it.size.encode(o);
+            }
+            u32_(o, r.solved.len() as u32);
+            for s in &r.solved {
+                rf(o, s);
+            }
+            u32_(o, r.deps.len() as u32);
+            for (s, pair) in &r.deps {
+                rf(o, s);
+                o.push(*pair as u8);
+            }
         }
-        u32_(o, r.solved.len() as u32);
-        for s in &r.solved {
-            rf(o, s);
-        }
-        u32_(o, r.deps.len() as u32);
-        for (s, pair) in &r.deps {
-            rf(o, s);
-            o.push(*pair as u8);
-        }
+    };
+    rows(o, &p.rows);
+    p.n_virt.encode(o);
+    u32_(o, p.loops.len() as u32);
+    for l in &p.loops {
+        rows(o, l);
     }
 }
 
@@ -364,32 +381,40 @@ pub fn get(b: &[u8], p: &mut usize) -> Result<Option<SymPattern>, &'static str> 
             vars.push(SymVar { base, dims });
         }
     }
-    let [rows_vars, cols_vars] = var_lists;
-    let mut rows = Vec::new();
-    for _ in 0..u32_(b, p)? {
-        let mut iters = Vec::new();
+    fn sym_rows(b: &[u8], p: &mut usize) -> Result<Vec<SymRow>, &'static str> {
+        let mut rows = Vec::new();
         for _ in 0..u32_(b, p)? {
-            let start = Sz::decode(b, p)?;
-            let step = i64_(b, p)?;
-            iters.push(SymIter {
-                start,
-                step,
-                size: Sz::decode(b, p)?,
-            });
+            let mut iters = Vec::new();
+            for _ in 0..u32_(b, p)? {
+                let start = Sz::decode(b, p)?;
+                let step = i64_(b, p)?;
+                iters.push(SymIter {
+                    start,
+                    step,
+                    size: Sz::decode(b, p)?,
+                });
+            }
+            let solved = (0..u32_(b, p)?).map(|_| rf(b, p)).collect::<Result<_, _>>()?;
+            let mut deps = Vec::new();
+            for _ in 0..u32_(b, p)? {
+                let r = rf(b, p)?;
+                deps.push((r, u8_(b, p)? != 0));
+            }
+            rows.push(SymRow { iters, solved, deps });
         }
-        let solved = (0..u32_(b, p)?).map(|_| rf(b, p)).collect::<Result<_, _>>()?;
-        let mut deps = Vec::new();
-        for _ in 0..u32_(b, p)? {
-            let r = rf(b, p)?;
-            deps.push((r, u8_(b, p)? != 0));
-        }
-        rows.push(SymRow { iters, solved, deps });
+        Ok(rows)
     }
+    let [rows_vars, cols_vars] = var_lists;
+    let rows = sym_rows(b, p)?;
+    let n_virt = Sz::decode(b, p)?;
+    let loops = (0..u32_(b, p)?).map(|_| sym_rows(b, p)).collect::<Result<_, _>>()?;
     Ok(Some(SymPattern {
         n,
         rows_vars,
         cols_vars,
         rows,
+        n_virt,
+        loops,
     }))
 }
 
@@ -440,6 +465,7 @@ mod tests {
                     ),
                 ],
             }],
+            ..Default::default()
         };
         let cols = p.expand(&[4]).unwrap();
         assert_eq!(cols, vec![vec![0, 1], vec![1, 2], vec![2, 3], vec![3]]);
@@ -481,6 +507,7 @@ mod tests {
                 solved: vec![elem.clone()],
                 deps: vec![(elem, false)],
             }],
+            ..Default::default()
         };
         let cols = p.expand(&[2]).unwrap();
         assert_eq!(cols, [vec![vec![0, 1, 2]; 3], vec![vec![3, 4, 5]; 3]].concat());

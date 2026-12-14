@@ -484,9 +484,6 @@ fn jac_a_matrix(sim_code: &SimCode::SimCode) -> Option<&SimCode::JacobianMatrix>
 /// with `c_order` all in `stateVars` order, as C's seed and result vectors.
 pub(super) fn sym_jac_a(sim_code: &SimCode::SimCode, sizes: &mut SizeParams, c_order: bool) -> Option<SymPattern> {
     let jm = jac_a_matrix(sim_code)?;
-    let SimCode::Sparsity::SPARSITY { rows, .. } = &jm.sparsityMatrix else {
-        return None;
-    };
     let mut fixed: Vec<(String, Vec<Sz>)> = Vec::new();
     let mut dynamic: Vec<(String, Vec<Sz>)> = Vec::new();
     for sv in lst(&sim_code.modelInfo.vars.stateVars) {
@@ -499,7 +496,43 @@ pub(super) fn sym_jac_a(sim_code: &SimCode::SimCode, sizes: &mut SizeParams, c_o
         }
     }
     let (states, n) = sym_vars(fixed.into_iter().chain(dynamic));
-    sym_pattern(rows, n, (&states, 2), (&states, 1), sizes)
+    let virt = virtual_vars(jm, &n, sizes)?;
+    sym_pattern(&jm.sparsityMatrix, n, (&states, 2), (&states, 1), Some(&virt), sizes)
+}
+
+/// The tmp variables of `jm` under their `$VIRT` names, at `n` plus their
+/// Jacobian index (C's `jacobianVarOffset` with `_jac_vbase = n`).
+fn virtual_vars(jm: &SimCode::JacobianMatrix, n: &Sz, sizes: &mut SizeParams) -> Option<Virtual> {
+    use openmodelica_codegen_util::SimCodeCodegenUtil;
+    let mut vars = HashMap::default();
+    if let Some(table) = jm.crefsHT.as_ref() {
+        for sv in jac_listed_vars(jm) {
+            if !matches!(sv.varKind, BackendDAE::VarKind::JAC_TMP_VAR) || !is_virtual(&sv.name) {
+                continue;
+            }
+            let index = SimCodeCodegenUtil::jacobianIndexExp(&sv, table.clone()).ok()?;
+            let stripped = strip_all_subs(&sv.name)?;
+            let key = sim_cref_key(&stripped).ok()?;
+            let var = SymVar {
+                base: n.clone() + sizes.sz_of_exp(&index).ok()?,
+                dims: sizes.dims(&sv.type_).ok()?,
+            };
+            vars.insert(key, var);
+        }
+    }
+    Some(Virtual {
+        vars,
+        n: jac_tmp_size(jm, sizes)?,
+    })
+}
+
+/// The number of elements of the tmp variables of `jm`.
+pub(super) fn jac_tmp_size(jm: &SimCode::JacobianMatrix, sizes: &mut SizeParams) -> Option<Sz> {
+    let mut total = Sz::lit(0);
+    for sv in lst(&jm.columns).flat_map(|c| lst(&c.columnVars)) {
+        total = total + sizes.dims(&sv.type_).ok()?.into_iter().fold(Sz::lit(1), |a, d| a * d);
+    }
+    Some(total)
 }
 
 /// The Jacobian of a nonlinear system with runtime-sized unknowns: its sparsity,
@@ -516,9 +549,6 @@ pub(super) fn sym_nls_jac(
     unknowns: Vec<(String, Vec<Sz>)>,
     sizes: &mut SizeParams,
 ) -> Option<SymNlsJac> {
-    let SimCode::Sparsity::SPARSITY { rows, .. } = &jm.sparsityMatrix else {
-        return None;
-    };
     let mut results: Vec<_> = jac_listed_vars(jm)
         .into_iter()
         .filter(|sv| matches!(sv.varKind, BackendDAE::VarKind::JAC_VAR))
@@ -533,7 +563,7 @@ pub(super) fn sym_nls_jac(
     }
     let (res_vars, _) = sym_vars(res_vars);
     let (cols, n) = sym_vars(unknowns);
-    let pattern = sym_pattern(rows, n, (&res_vars, 1), (&cols, 1), sizes)?;
+    let pattern = sym_pattern(&jm.sparsityMatrix, n, (&res_vars, 1), (&cols, 1), None, sizes)?;
     Some(SymNlsJac { pattern })
 }
 
@@ -555,22 +585,70 @@ fn sym_vars(vars: impl IntoIterator<Item = (String, Vec<Sz>)>) -> (HashMap<Strin
     (out, at)
 }
 
-/// `rows` over the row and column variables, each found by the crefs' name
-/// without that many leading qualifiers.
-fn sym_pattern(
-    rows: &List<SimCode::SparsityRow>,
+/// The virtual variables of the algebraic loops of a Jacobian (`$VIRT.x`), by
+/// key, after the `n` rows and columns, and their number.
+struct Virtual {
+    vars: HashMap<String, SymVar>,
     n: Sz,
-    (row_vars, row_quals): (&HashMap<String, SymVar>, usize),
-    (col_vars, col_quals): (&HashMap<String, SymVar>, usize),
+}
+
+/// The rows of `sparsity` over the row and column variables, each found by the
+/// crefs' name without that many leading qualifiers, and its algebraic loops
+/// over `virt`.
+fn sym_pattern(
+    sparsity: &SimCode::Sparsity,
+    n: Sz,
+    rows: (&HashMap<String, SymVar>, usize),
+    cols: (&HashMap<String, SymVar>, usize),
+    virt: Option<&Virtual>,
     sizes: &mut SizeParams,
 ) -> Option<SymPattern> {
-    let mut pat = SymPattern {
-        n,
-        ..Default::default()
+    let SimCode::Sparsity::SPARSITY {
+        rows: sparsity_rows,
+        loops,
+        ..
+    } = sparsity
+    else {
+        return None;
     };
-    let mut row_ids: HashMap<String, u32> = HashMap::default();
-    let mut col_ids: HashMap<String, u32> = HashMap::default();
-    for row in lst(rows) {
+    let loops: Vec<_> = lst(loops).collect();
+    if !loops.is_empty() && virt.is_none() {
+        return None;
+    }
+    let mut b = SymBuilder {
+        pat: SymPattern {
+            n,
+            n_virt: virt.map_or(Sz::lit(0), |v| v.n.clone()),
+            ..Default::default()
+        },
+        row_ids: HashMap::default(),
+        col_ids: HashMap::default(),
+        rows,
+        cols,
+        virt,
+    };
+    for row in lst(sparsity_rows) {
+        let row = b.row(row, sizes)?;
+        b.pat.rows.push(row);
+    }
+    for members in loops {
+        let members = lst(members).map(|row| b.row(row, sizes)).collect::<Option<_>>()?;
+        b.pat.loops.push(members);
+    }
+    Some(b.pat)
+}
+
+struct SymBuilder<'a> {
+    pat: SymPattern,
+    row_ids: HashMap<String, u32>,
+    col_ids: HashMap<String, u32>,
+    rows: (&'a HashMap<String, SymVar>, usize),
+    cols: (&'a HashMap<String, SymVar>, usize),
+    virt: Option<&'a Virtual>,
+}
+
+impl SymBuilder<'_> {
+    fn row(&mut self, row: &SimCode::SparsityRow, sizes: &mut SizeParams) -> Option<SymRow> {
         let mut names = Vec::new();
         let mut iters = Vec::new();
         for it in lst(&row.equation_iterators) {
@@ -595,36 +673,60 @@ fn sym_pattern(
                 size: sizes.sz_of_exp(size).ok()?,
             });
         }
-        let mut sym_ref = |cr: &metamodelica::Ref<DAE::ComponentRef>,
-                           (vars_by_key, strip): (&HashMap<String, SymVar>, usize),
-                           ids: &mut HashMap<String, u32>,
-                           vars: &mut Vec<SymVar>| {
-            let var_cref = strip_quals(cr, strip)?;
-            let stripped = strip_all_subs(&var_cref)?;
-            let key = sim_cref_key(&stripped).ok()?;
-            let var = vars_by_key.get(&key)?;
-            let id = *ids.entry(key).or_insert_with(|| {
-                vars.push(var.clone());
-                vars.len() as u32 - 1
-            });
-            let subs = all_subs(&var_cref)
-                .into_iter()
-                .map(|s| sym_sub(&s, &names, sizes))
-                .collect::<Option<_>>()?;
-            Some(openmodelica_sim_meta::sym_sparsity::SymRef { var: id, subs })
-        };
         let solved = lst(&row.solved_crefs)
-            .map(|c| sym_ref(c, (row_vars, row_quals), &mut row_ids, &mut pat.rows_vars))
+            .map(|c| self.sym_ref(c, true, &names, sizes))
             .collect::<Option<_>>()?;
         let deps = lst(&row.dependencies)
             .map(|(seed, dep, rep)| {
-                let seed = sym_ref(seed, (col_vars, col_quals), &mut col_ids, &mut pat.cols_vars)?;
+                let seed = self.sym_ref(seed, false, &names, sizes)?;
                 Some((seed, !*rep && lst(&dep.kinds).next() == Some(&false)))
             })
             .collect::<Option<_>>()?;
-        pat.rows.push(SymRow { iters, solved, deps });
+        Some(SymRow { iters, solved, deps })
     }
-    Some(pat)
+
+    fn sym_ref(
+        &mut self,
+        cr: &metamodelica::Ref<DAE::ComponentRef>,
+        row: bool,
+        names: &[String],
+        sizes: &mut SizeParams,
+    ) -> Option<openmodelica_sim_meta::sym_sparsity::SymRef> {
+        let (vars_by_key, strip) = if row { self.rows } else { self.cols };
+        let (ids, vars) = match row {
+            true => (&mut self.row_ids, &mut self.pat.rows_vars),
+            false => (&mut self.col_ids, &mut self.pat.cols_vars),
+        };
+        let (var_cref, var) = match self.virt.filter(|_| is_virtual(cr)) {
+            Some(virt) => {
+                let stripped = strip_all_subs(cr)?;
+                let key = sim_cref_key(&stripped).ok()?;
+                (cr.clone(), (key.clone(), virt.vars.get(&key)?))
+            }
+            None => {
+                let var_cref = strip_quals(cr, strip)?;
+                let stripped = strip_all_subs(&var_cref)?;
+                let key = sim_cref_key(&stripped).ok()?;
+                let var = vars_by_key.get(&key)?;
+                (var_cref, (key, var))
+            }
+        };
+        let (key, var) = var;
+        let id = *ids.entry(key).or_insert_with(|| {
+            vars.push(var.clone());
+            vars.len() as u32 - 1
+        });
+        let subs = all_subs(&var_cref)
+            .into_iter()
+            .map(|s| sym_sub(&s, names, sizes))
+            .collect::<Option<_>>()?;
+        Some(openmodelica_sim_meta::sym_sparsity::SymRef { var: id, subs })
+    }
+}
+
+/// The backend's virtual variable of an algebraic loop, `$VIRT.x`.
+fn is_virtual(cr: &DAE::ComponentRef) -> bool {
+    matches!(cr, DAE::ComponentRef::CREF_QUAL { ident, .. } if ident.as_str() == "$VIRT")
 }
 
 /// `cr` without its first `n` qualifiers (`$pDER_ODE_JAC.$DER.x` -> `x`).
