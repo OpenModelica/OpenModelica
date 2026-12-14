@@ -32,6 +32,7 @@ ConnectInnerOuter4.mo \
 ConnectInnerOuterArray1.mo \
 ConnectionOrder1.mo \
 ConnectionOrder2.mo \
+ConnectNonStructuralParameter1.mo \
 ConnectParamArray.mo \
 ConnectorBalance1.mo \
 ConnectorBalance2.mo \

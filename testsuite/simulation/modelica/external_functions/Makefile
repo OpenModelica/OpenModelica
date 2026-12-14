@@ -13,6 +13,7 @@ ExternalRecordStruct.mos \
 ExternalRecordStructErrors.mos \
 ExternalRecordStructMLS36.mos \
 ExternalRHSFlag.mos \
+ExternalStringArray.mos \
 ExternalUncaughtException.mos \
 extObj_ticket3446.mos \
 ExtObj.mos \

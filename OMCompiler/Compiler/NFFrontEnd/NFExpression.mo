@@ -1493,7 +1493,7 @@ public
     arr_ty := Type.ARRAY(Type.arrayElementType(ty), dims);
     outExp := ARRAY(arr_ty, listArray({}), true);
     // Lift the empty array with the dimensions preceeding the zero dimension.
-    outExp := liftArrayList(non_empty_dims, outExp);
+    outExp := liftArrayList(listReverseInPlace(non_empty_dims), outExp);
   end makeEmptyArray;
 
   function makeIntegerArray

@@ -117,7 +117,9 @@ dependencies = [
  "openmodelica_nls",
  "openmodelica_sim_meta",
  "openmodelica_solvers",
+ "quote",
  "serde_json",
+ "syn",
 ]
 
 [[package]]

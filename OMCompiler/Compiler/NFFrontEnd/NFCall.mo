@@ -2570,7 +2570,7 @@ public
           // if there are nested calls, combine them
           (body, iterators) := match body
             case Expression.CALL(call = body_call as TYPED_ARRAY_CONSTRUCTOR()) algorithm
-            then (body_call.exp, listAppend(iterators, body_call.iters));
+            then (body_call.exp, listAppend(iterators, listReverse(body_call.iters)));
             else (body, iterators);
           end match;
 

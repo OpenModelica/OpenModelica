@@ -93,7 +93,7 @@ fn sim_cref_key_into(cr: &DAE::ComponentRef, s: &mut String) -> Result<()> {
             s.push('.');
             sim_cref_key_into(componentRef, s)?;
         }
-        other => return Err("CodegenWasmJit: unsupported component reference in simulation"),
+        _other => return Err("CodegenWasmJit: unsupported component reference in simulation"),
     }
     Ok(())
 }
@@ -152,8 +152,8 @@ pub(crate) fn flat_sim_key(cr: &DAE::ComponentRef) -> Option<String> {
     outer_subs.then(|| key + &subs)
 }
 
-/// [`sim_cref_key`] for the call sites with no fallback left: it names the cref in
-/// a recorded message. The callers that recover must not record one.
+/// [`sim_cref_key`] for the call sites with no fallback left: the decline names
+/// the cref.
 pub(super) fn sim_cref_key_fatal(cr: &DAE::ComponentRef) -> Result<String> {
     sim_cref_key(cr).map_err(|e| {
         let shown = openmodelica_frontend_dump::ComponentReferenceBasics::printComponentRefStr(
@@ -161,9 +161,7 @@ pub(super) fn sim_cref_key_fatal(cr: &DAE::ComponentRef) -> Result<String> {
         )
         .map(|s| s.to_string())
         .unwrap_or_default();
-        crate::CodegenWasmJit::record_error(format!(
-            "CodegenWasmJit: cannot resolve `{shown}` to a simulation variable"
-        ));
+        note_decline(|| shown);
         e
     })
 }
@@ -261,7 +259,7 @@ pub(crate) fn push_qual_subs(subs: &List<metamodelica::Ref<DAE::Subscript>>, s: 
 /// `for i in 1:n loop ... T[i-1] ...` leaves in a branch the model never takes. C
 /// emits that access too, so it lowers to the run-time error instead of failing the
 /// translation. Leaves a value of the element type on the stack.
-pub(super) fn emit_sim_const_index_error(ctx: &mut FnCtx, cref: &DAE::ComponentRef, key: &str) -> Result<Option<WTy>> {
+pub(super) fn emit_sim_const_index_error(ctx: &mut FnCtx, cref: &DAE::ComponentRef, _key: &str) -> Result<Option<WTy>> {
     let Some((base, subs)) = array_ref_of(cref)? else {
         return Ok(None);
     };
@@ -279,7 +277,7 @@ pub(super) fn emit_sim_const_index_error(ctx: &mut FnCtx, cref: &DAE::ComponentR
         return Ok(None);
     }
     // C addresses the element from the first one.
-    if ctx.c_mode() && !group.heap {
+    if !group.heap {
         let wty = emit_sim_array_elem_addr(ctx, &group, &subs)?;
         match wty {
             WTy::F64 => ctx.emit(we::Instruction::F64Load(mem_arg(0, 3))),
@@ -287,29 +285,16 @@ pub(super) fn emit_sim_const_index_error(ctx: &mut FnCtx, cref: &DAE::ComponentR
         }
         return Ok(Some(wty));
     }
-    let dims = group
-        .dims
-        .iter()
-        .map(|d| d.as_const().unwrap_or(0).to_string())
-        .collect::<Vec<_>>()
-        .join(",");
-    emit_runtime_error(ctx, &format!("Index out of bounds: `{key}` of array of size [{dims}]"))?;
-    match group.wty {
-        WTy::F64 => ctx.emit(we::Instruction::F64Const(0.0.into())),
-        WTy::I32 => ctx.emit(we::Instruction::I32Const(0)),
-    }
-    Ok(Some(group.wty))
+    crate::CodegenWasmJitFunctions::unsupported("a String element outside its array here")
 }
 
-/// A Jacobian column array element (`x.$pDER<M>.dummyVar<M>[i]`) no column
-/// equation defines: the backend kept only the elements that depend on the seeds,
-/// so the rest are structurally zero.
+/// A Jacobian column element (`x.$pDER<M>.dummyVar<M>`, also an array element
+/// of one) no column equation defines: the backend kept only the elements that
+/// depend on the seeds, so the rest are structurally zero, as in C's `jacCrefs`.
 pub(super) fn is_jac_column_elem_key(key: &str) -> bool {
-    let Some(stem) = key.strip_suffix(']') else {
-        return false;
-    };
-    let Some((base, _)) = stem.rsplit_once('[') else {
-        return false;
+    let base = match key.strip_suffix(']').and_then(|stem| stem.rsplit_once('[')) {
+        Some((base, _)) => base,
+        None => key,
     };
     let Some((qual, last)) = base.rsplit_once('.') else {
         return false;
@@ -538,36 +523,4 @@ pub(super) fn flat_sim_array_base_subs(
 pub(super) fn subs_select_array(subs: &List<metamodelica::Ref<DAE::Subscript>>, group: &ArrayGroup) -> bool {
     let rank = group.dims.len() as u32;
     (&**subs).into_iter().count() as u32 <= rank && !is_scalar_index(subs, rank)
-}
-
-/// Push the byte address of element `group[leading, 1, …]` and return
-/// `(trailing_element_count, element_stride)`; the block spans
-/// `trailing_count * stride` contiguous bytes from there.
-pub(super) fn emit_sim_slice_addr(
-    ctx: &mut FnCtx,
-    group: &ArrayGroup,
-    leading: &[metamodelica::Ref<DAE::Exp>],
-) -> Result<()> {
-    let (_, stride) = sim_array_elem_kind_stride(group.wty);
-    let k = leading.len();
-    if k >= group.dims.len() {
-        return Err("CodegenWasmJit: array slice indexes all dimensions");
-    }
-    let trailing_total = super::sizes::sz_product(&group.dims[k..]);
-    ctx.emit(we::Instruction::I32Const(0)); // acc = 0
-    for (axis, exp) in leading.iter().enumerate() {
-        ctx.emit_size(&group.dims[axis])?;
-        ctx.emit(we::Instruction::I32Mul); // acc * dims[axis]
-        let wt = compile_exp(ctx, exp)?;
-        coerce(ctx, wt, WTy::I32);
-        ctx.emit(we::Instruction::I32Const(1));
-        ctx.emit(we::Instruction::I32Sub); // e - 1
-        ctx.emit(we::Instruction::I32Add); // acc = acc*dims[axis] + (e - 1)
-    }
-    // addr = data + base_off + acc * (trailing_total * stride)
-    ctx.emit_size(&(trailing_total * stride as i64))?;
-    ctx.emit(we::Instruction::I32Mul);
-    ctx.emit_sim_addr(group.base_off)?;
-    ctx.emit(we::Instruction::I32Add);
-    Ok(())
 }

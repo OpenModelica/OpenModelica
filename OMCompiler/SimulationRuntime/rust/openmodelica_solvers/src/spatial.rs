@@ -926,6 +926,9 @@ impl SpatialState {
     }
 
     pub fn history(&mut self, action: History) -> bool {
+        if self.ops.is_empty() && self.checkpoint.is_empty() {
+            return false;
+        }
         match action {
             History::Needed => return self.needs_history(false),
             History::Clear => return self.needs_history(true),

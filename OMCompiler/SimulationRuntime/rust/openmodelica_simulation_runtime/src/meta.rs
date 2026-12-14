@@ -10,6 +10,7 @@ use core::ffi::{c_char, c_long};
 
 use openmodelica_sim_meta::VarTy;
 use openmodelica_sim_meta::{InputVar, Layout, MetaKind, MetaVar, Neg, ParamVars, SimMeta, SotiVars, WTy, var_filter};
+use openmodelica_solvers::omclog;
 
 use crate::abi::*;
 use crate::model_data::InitXml;
@@ -90,7 +91,7 @@ impl Units<'_> {
             .group(class_type)
             .get(index)
             .and_then(|o| o.as_ref())
-            .map(|v| v.attrs.get(attr).cloned().unwrap_or_default())
+            .map(|v| v.get(attr).into_owned())
             .unwrap_or_default()
     }
     fn get(&self, class_type: &str, index: usize) -> String {
@@ -598,7 +599,7 @@ pub fn build(data: *mut DATA, thread_data: *mut threadData_t, xml: &InitXml, lay
         inputs: input_vars(data, md, si, layout, &real_names),
         opt: crate::optimization::describe(data, thread_data, layout, real_names),
         recon: crate::datarecon::describe(data, layout, &version),
-        prof: crate::info_json::prof_info(data),
+        prof: crate::equation_info::prof_info(data),
         resize: None,
     }
 }
@@ -658,11 +659,29 @@ fn sparsity_info(sp: *const SPARSE_PATTERN, n: u32) -> Option<openmodelica_sim_m
     })
 }
 
+/// The pattern of the ODE Jacobian, as C's `initSymbolicOdeJacobian` logs it.
+fn log_jac_a(j: &JACOBIAN) {
+    let Some(sp) = (unsafe { j.sparsePattern.as_ref() }) else {
+        return;
+    };
+    omclog::info(omclog::SIMULATION, true, "Initialized Jacobian:");
+    omclog::info!(
+        omclog::SIMULATION,
+        false,
+        "columns: {} rows: {}",
+        j.sizeCols,
+        j.sizeRows
+    );
+    omclog::info!(omclog::SIMULATION, false, "NNZ: {} colors: {}", sp.nnz, sp.maxColors);
+    omclog::close(omclog::SIMULATION);
+}
+
 /// `SimMeta::jac_a` from `analyticJacobians[INDEX_JAC_A]`, which `data::initialize`
 /// has already had the model fill. The seeds and results are C's own arrays, which
 /// `build_regions` maps onto the layout's Jacobian window.
 fn jac_a_info(data: *mut DATA, layout: &Layout) -> Option<openmodelica_sim_meta::JacAInfo> {
     let j = crate::data::jac_a(data)?;
+    log_jac_a(j);
     let n = layout.n_states;
     let mut info = sparsity_info(j.sparsePattern, n)?;
     if j.evalColumn.is_none() || j.sizeCols != n as usize || j.sizeRows != n as usize {
@@ -729,6 +748,7 @@ fn alias_dimension(md: &MODEL_DATA, al: &DATA_ALIAS, kind: usize) -> &'static DI
         numberOfDimensions: 0,
         dimensions: core::ptr::null_mut(),
         scalar_length: 1,
+        ..unsafe { core::mem::zeroed() }
     };
     let ix = al.nameID as usize;
     unsafe {

@@ -15,10 +15,11 @@ use wasm_encoder as we;
 
 use metamodelica::Result;
 
+use super::native::{Def, Field};
 use crate::CodegenWasmJitFunctions::{BUILTINS, CAgg, CAggSig, CFn, HashMap, Op, VTy};
 
-const UNSUPPORTED: &str = "CodegenNative: operation not lowered to native code";
-const BAD_TYPE: &str = "CodegenNative: operand type not lowered to native code";
+const UNSUPPORTED: &str = "CodegenNative: operation not lowered to Cranelift";
+const BAD_TYPE: &str = "CodegenNative: operand type not lowered to Cranelift";
 const INTERNAL: &str = "CodegenNative: malformed function body (internal error)";
 
 fn ty(v: VTy) -> Type {
@@ -27,27 +28,6 @@ fn ty(v: VTy) -> Type {
         VTy::F64 => types::F64,
         VTy::Ptr => types::I64,
     }
-}
-
-/// A field of [`NativeModule::define_struct`].
-pub(crate) enum Field {
-    /// The address of a C function.
-    Function(std::sync::Arc<CFn>),
-    /// The address of the data of a symbol.
-    Symbol(String),
-    /// The address of constant bytes with this alignment.
-    Bytes(Vec<u8>, u64),
-    I32(i32),
-}
-
-/// A function `result name(params)` with its other locals and its body.
-pub(crate) struct Def<'a> {
-    pub(crate) name: &'a str,
-    pub(crate) params: &'a [VTy],
-    pub(crate) result: Option<VTy>,
-    pub(crate) locals: &'a [VTy],
-    pub(crate) ops: &'a [Op],
-    pub(crate) agg: Option<&'a CAggSig>,
 }
 
 /// How a parameter of a body reaches it.
@@ -62,6 +42,8 @@ enum ParamPass {
     Sret,
     /// The address of a struct result that returns in registers: no parameter.
     Hidden(u32),
+    /// The address of a copy of a struct of this size (Windows x64).
+    Pointer(u32),
 }
 
 #[derive(Clone)]
@@ -82,7 +64,7 @@ struct Abi {
 /// The eightbytes of a struct of at most 16 bytes, in the class of their
 /// members: SSE when all are doubles (System V x86-64).
 fn eightbytes(agg: &CAgg) -> Option<Vec<(Type, u32, u32)>> {
-    if agg.size == 0 || agg.size > 16 {
+    if agg.size > 16 {
         return None;
     }
     let mut out = Vec::new();
@@ -113,8 +95,11 @@ fn c_abi(params: &[VTy], result: Option<VTy>, agg: Option<&CAggSig>) -> Result<A
         abi.result = result.map_or(ResultPass::None, |r| ResultPass::Scalar(ty(r)));
         return Ok(abi);
     };
-    if !cfg!(all(target_arch = "x86_64", not(windows))) {
-        return Err("CodegenNative: a struct passed by value is lowered only for System V x86-64");
+    if cfg!(all(target_arch = "x86_64", windows)) {
+        return Ok(win64_abi(params, result, agg, abi));
+    }
+    if !cfg!(target_arch = "x86_64") {
+        return Err("CodegenNative: a struct passed by value is lowered only for x86-64");
     }
     let (mut ints, mut sses) = (6usize, 8usize);
     let mut first = 0;
@@ -182,6 +167,51 @@ fn c_abi(params: &[VTy], result: Option<VTy>, agg: Option<&CAggSig>) -> Result<A
     Ok(abi)
 }
 
+/// Windows x64: a struct of 1, 2, 4 or 8 bytes is passed and returned in an
+/// integer register, a larger one by the address of a copy that the caller
+/// makes, and a larger result in memory at a hidden first parameter.
+fn win64_abi(params: &[VTy], result: Option<VTy>, agg: &CAggSig, mut abi: Abi) -> Abi {
+    let reg = |s: &CAgg| matches!(s.size, 1 | 2 | 4 | 8).then(|| vec![(types::I64, 0, s.size)]);
+    let mut first = 0;
+    match &agg.result {
+        Some(r) => {
+            first = 1;
+            match reg(r) {
+                Some(ebs) => {
+                    abi.returns = vec![AbiParam::new(types::I64)];
+                    abi.pass.push(ParamPass::Hidden(r.size.next_multiple_of(8)));
+                    abi.result = ResultPass::Regs(ebs);
+                }
+                None => {
+                    abi.params.push(AbiParam::new(types::I64));
+                    abi.returns.push(AbiParam::new(types::I64));
+                    abi.pass.push(ParamPass::Sret);
+                    abi.result = ResultPass::Sret;
+                }
+            }
+        }
+        None => {
+            abi.returns = result.iter().map(|r| AbiParam::new(ty(*r))).collect();
+            abi.result = result.map_or(ResultPass::None, |r| ResultPass::Scalar(ty(r)));
+        }
+    }
+    for (i, p) in params.iter().enumerate().skip(first) {
+        let pass = match agg.params.get(i).and_then(|s| s.as_ref()) {
+            None => ParamPass::Scalar,
+            Some(s) => match reg(s) {
+                Some(ebs) => ParamPass::Regs(ebs),
+                None => ParamPass::Pointer(s.size),
+            },
+        };
+        abi.params.push(AbiParam::new(match pass {
+            ParamPass::Scalar => ty(*p),
+            _ => types::I64,
+        }));
+        abi.pass.push(pass);
+    }
+    abi
+}
+
 pub(crate) struct NativeModule {
     module: ObjectModule,
     ctx: cranelift_codegen::Context,
@@ -195,12 +225,13 @@ pub(crate) struct NativeModule {
 }
 
 struct Frame {
-    /// The block after the frame's `end`.
-    next: Block,
+    /// The block after the frame's `end`, made when a branch first needs it.
+    next: Option<Block>,
     /// A loop's header, which a branch to the frame targets.
     header: Option<Block>,
-    /// An `if` without its `else` yet.
-    else_block: Option<Block>,
+    /// The branch of an `if` without its `else` yet, which targets `next`
+    /// until the `else` comes.
+    if_branch: Option<ir::Inst>,
     height: usize,
     result: Option<Type>,
 }
@@ -208,7 +239,10 @@ struct Frame {
 impl NativeModule {
     pub(crate) fn new(name: &str) -> Result<Self> {
         let mut flags = settings::builder();
-        for (k, v) in [("opt_level", "speed"), ("is_pic", "true")] {
+        // COFF has no GOT: a Windows image is relocated by its base relocations.
+        let pic = if cfg!(windows) { "false" } else { "true" };
+        // `define` verifies each function once before it is compiled.
+        for (k, v) in [("opt_level", "speed"), ("is_pic", pic), ("enable_verifier", "false")] {
             flags
                 .set(k, v)
                 .map_err(|_| "CodegenNative: Cranelift setting rejected")?;
@@ -251,6 +285,7 @@ impl NativeModule {
                 })
             });
             if let Err(e) = translated {
+                crate::CodegenWasmJitFunctions::note_decline_in(f.name);
                 self.fctx = FunctionBuilderContext::new();
                 return Err(e);
             }
@@ -343,10 +378,13 @@ impl NativeModule {
         Ok(id)
     }
 
-    pub(crate) fn finish(self) -> Result<Vec<u8>> {
+    /// Writes the object file `path`.
+    pub(crate) fn write(self, path: &str) -> Result<()> {
+        let file = std::fs::File::create(path).map_err(|_| "CodegenNative: cannot write the object file")?;
         self.module
             .finish()
-            .emit()
+            .object
+            .write_stream(std::io::BufWriter::new(file))
             .map_err(|_| "CodegenNative: failed to write the object file")
     }
 
@@ -377,9 +415,11 @@ impl NativeModule {
         for (p, pass) in params.iter().zip(&abi.pass) {
             let var = b.declare_var(ty(*p));
             let v = match pass {
-                ParamPass::Scalar | ParamPass::Memory | ParamPass::Sret => next.next().ok_or(INTERNAL)?,
+                ParamPass::Scalar | ParamPass::Memory | ParamPass::Sret | ParamPass::Pointer(_) => {
+                    next.next().ok_or(INTERNAL)?
+                }
                 ParamPass::Regs(ebs) => {
-                    let size = ebs.iter().map(|(_, _, n)| *n).sum::<u32>().next_multiple_of(8);
+                    let size = ebs.iter().map(|(_, _, n)| *n).sum::<u32>().next_multiple_of(8).max(8);
                     let slot =
                         b.create_sized_stack_slot(ir::StackSlotData::new(ir::StackSlotKind::ExplicitSlot, size, 3));
                     let addr = b.ins().stack_addr(types::I64, slot, 0);
@@ -393,27 +433,29 @@ impl NativeModule {
                     addr
                 }
                 ParamPass::Hidden(size) => {
-                    let slot =
-                        b.create_sized_stack_slot(ir::StackSlotData::new(ir::StackSlotKind::ExplicitSlot, *size, 3));
+                    let slot = b.create_sized_stack_slot(ir::StackSlotData::new(
+                        ir::StackSlotKind::ExplicitSlot,
+                        (*size).max(8),
+                        3,
+                    ));
                     b.ins().stack_addr(types::I64, slot, 0)
                 }
             };
             b.def_var(var, v);
             vars.push((var, ty(*p)));
         }
-        for l in locals.iter() {
+        let zeroed = read_before_write(params.len(), locals.len(), ops);
+        for (l, zeroed) in locals.iter().zip(&zeroed[params.len()..]) {
             let t = ty(*l);
             let var = b.declare_var(t);
-            let zero = match t {
-                types::F64 => b.ins().f64const(0.0),
-                _ => b.ins().iconst(t, 0),
-            };
-            b.def_var(var, zero);
+            if *zeroed {
+                let zero = match t {
+                    types::F64 => b.ins().f64const(0.0),
+                    _ => b.ins().iconst(t, 0),
+                };
+                b.def_var(var, zero);
+            }
             vars.push((var, t));
-        }
-        let exit = b.create_block();
-        if let Some(r) = result {
-            b.append_block_param(exit, r);
         }
         let mut t = Translator {
             b,
@@ -425,13 +467,12 @@ impl NativeModule {
             vars,
             stack: Vec::new(),
             frames: vec![Frame {
-                next: exit,
+                next: None,
                 header: None,
-                else_block: None,
+                if_branch: None,
                 height: 0,
                 result,
             }],
-            fn_result: result,
             ret: abi.result.clone(),
             reachable: true,
             dead_depth: 0,
@@ -450,7 +491,9 @@ impl NativeModule {
         if !t.frames.is_empty() {
             return Err(INTERNAL);
         }
-        t.ret()?;
+        if t.reachable {
+            t.ret()?;
+        }
         t.b.seal_all_blocks();
         let config = t.module.target_config();
         t.b.finalize(config);
@@ -494,6 +537,104 @@ fn straight_locals(params: usize, locals: usize, ops: &[Op]) -> Vec<bool> {
     straight
 }
 
+/// The locals that a read can reach before any write. Only these need the
+/// zero that a wasm local starts with.
+fn read_before_write(params: usize, locals: usize, ops: &[Op]) -> Vec<bool> {
+    use we::Instruction as I;
+    /// The locals written on every path, as bits; `None` in unreachable code.
+    type Set = Option<Vec<u64>>;
+    fn meet(a: &mut Set, b: &Set) {
+        match (a.as_mut(), b) {
+            (_, None) => {}
+            (None, Some(b)) => *a = Some(b.clone()),
+            (Some(a), Some(b)) => a.iter_mut().zip(b).for_each(|(x, y)| *x &= y),
+        }
+    }
+    struct Frame {
+        is_loop: bool,
+        /// The set at an `if`, for its `else`; `None` for other frames.
+        at_if: Option<Set>,
+        /// The meet of the sets that reach the end.
+        at_end: Set,
+    }
+    let n = params + locals;
+    let mut out = vec![false; n];
+    let mut cur: Set = Some(vec![0; n.div_ceil(64)]);
+    if let Some(bits) = cur.as_mut() {
+        (0..params).for_each(|l| bits[l / 64] |= 1 << (l % 64));
+    }
+    let mut frames: Vec<Frame> = Vec::new();
+    let branch = |frames: &mut Vec<Frame>, cur: &Set, depth: u32| {
+        let Some(i) = frames.len().checked_sub(1 + depth as usize) else {
+            return;
+        };
+        if !frames[i].is_loop {
+            meet(&mut frames[i].at_end, cur);
+        }
+    };
+    for op in ops {
+        let Op::Wasm(i) = op else { continue };
+        match i {
+            I::LocalGet(l) => {
+                let l = *l as usize;
+                if let Some(bits) = &cur
+                    && l < n
+                    && bits[l / 64] & (1 << (l % 64)) == 0
+                {
+                    out[l] = true;
+                }
+            }
+            I::LocalSet(l) | I::LocalTee(l) => {
+                let l = *l as usize;
+                if let Some(bits) = cur.as_mut()
+                    && l < n
+                {
+                    bits[l / 64] |= 1 << (l % 64);
+                }
+            }
+            I::Block(_) | I::Loop(_) => frames.push(Frame {
+                is_loop: matches!(i, I::Loop(_)),
+                at_if: None,
+                at_end: None,
+            }),
+            I::If(_) => frames.push(Frame {
+                is_loop: false,
+                at_if: Some(cur.clone()),
+                at_end: None,
+            }),
+            I::Else => {
+                let Some(f) = frames.last_mut() else { continue };
+                meet(&mut f.at_end, &cur);
+                let Some(at_if) = f.at_if.take() else {
+                    return vec![true; n];
+                };
+                cur = at_if;
+            }
+            I::End => {
+                let Some(f) = frames.pop() else { continue };
+                meet(&mut cur, &f.at_end);
+                if let Some(at_if) = &f.at_if {
+                    meet(&mut cur, at_if);
+                }
+            }
+            I::Br(d) => {
+                branch(&mut frames, &cur, *d);
+                cur = None;
+            }
+            I::BrIf(d) => branch(&mut frames, &cur, *d),
+            I::BrTable(targets, d) => {
+                for t in targets.iter().chain([d]) {
+                    branch(&mut frames, &cur, *t);
+                }
+                cur = None;
+            }
+            I::Return | I::Unreachable => cur = None,
+            _ => {}
+        }
+    }
+    out
+}
+
 struct Translator<'a> {
     b: FunctionBuilder<'a>,
     module: &'a mut ObjectModule,
@@ -504,7 +645,6 @@ struct Translator<'a> {
     vars: Vec<(Variable, Type)>,
     stack: Vec<Value>,
     frames: Vec<Frame>,
-    fn_result: Option<Type>,
     ret: ResultPass,
     reachable: bool,
     /// Blocks opened in unreachable code.
@@ -595,20 +735,34 @@ impl Translator<'_> {
             (types::I32, types::I32, true) => self.b.ins().iadd(x, y),
             (types::I32, types::I32, false) => self.b.ins().isub(x, y),
             (types::I64, types::I32, _) => {
-                let y = self.b.ins().sextend(types::I64, y);
+                let y = self.sextend(y);
                 match add {
                     true => self.b.ins().iadd(x, y),
                     false => self.b.ins().isub(x, y),
                 }
             }
             (types::I32, types::I64, true) => {
-                let x = self.b.ins().sextend(types::I64, x);
+                let x = self.sextend(x);
                 self.b.ins().iadd(x, y)
             }
             _ => return Err(BAD_TYPE),
         };
         self.stack.push(v);
         Ok(())
+    }
+
+    /// `v`, an `i32`, as an `i64`; a constant as a new constant.
+    fn sextend(&mut self, v: Value) -> Value {
+        let dfg = &self.b.func.dfg;
+        if let Some(inst) = dfg.value_def(v).inst()
+            && let ir::InstructionData::UnaryImm {
+                opcode: ir::Opcode::Iconst,
+                imm,
+            } = dfg.insts[inst]
+        {
+            return self.b.ins().iconst(types::I64, i64::from(imm.bits() as i32));
+        }
+        self.b.ins().sextend(types::I64, v)
     }
 
     fn address(&mut self) -> Result<Value> {
@@ -643,27 +797,49 @@ impl Translator<'_> {
     }
 
     fn new_frame(&mut self, bt: &we::BlockType) -> Result<Frame> {
-        let result = Self::block_result(bt)?;
+        Ok(Frame {
+            next: None,
+            header: None,
+            if_branch: None,
+            height: self.stack.len(),
+            result: Self::block_result(bt)?,
+        })
+    }
+
+    /// The block after the `end` of the frame `i`.
+    fn next_block(&mut self, i: usize) -> Result<Block> {
+        let frame = self.frames.get_mut(i).ok_or(INTERNAL)?;
+        if let Some(next) = frame.next {
+            return Ok(next);
+        }
         let next = self.b.create_block();
-        if let Some(t) = result {
+        if let Some(t) = frame.result {
             self.b.append_block_param(next, t);
         }
-        Ok(Frame {
-            next,
-            header: None,
-            else_block: None,
-            height: self.stack.len(),
-            result,
-        })
+        frame.next = Some(next);
+        Ok(next)
+    }
+
+    /// Start the `else` of the innermost frame, an `if`.
+    fn start_else(&mut self) -> Result<()> {
+        let i = self.frames.len().checked_sub(1).ok_or(INTERNAL)?;
+        let branch = self.frames[i].if_branch.take().ok_or(INTERNAL)?;
+        let next = self.frames[i].next.ok_or(INTERNAL)?;
+        let els = self.b.create_block();
+        self.b.change_jump_destination(branch, next, els);
+        self.b.switch_to_block(els);
+        self.stack.truncate(self.frames[i].height);
+        Ok(())
     }
 
     /// The target of a branch to the frame `depth` levels out, and its argument.
     fn branch_target(&mut self, depth: u32, keep: bool) -> Result<(Block, Vec<ir::BlockArg>)> {
         let i = self.frames.len().checked_sub(1 + depth as usize).ok_or(INTERNAL)?;
-        let (next, header, result) = (self.frames[i].next, self.frames[i].header, self.frames[i].result);
-        if let Some(h) = header {
+        if let Some(h) = self.frames[i].header {
             return Ok((h, Vec::new()));
         }
+        let result = self.frames[i].result;
+        let next = self.next_block(i)?;
         let args = match result {
             None => Vec::new(),
             Some(t) => {
@@ -682,25 +858,33 @@ impl Translator<'_> {
 
     /// Close the innermost frame, falling through to the block after it.
     fn end(&mut self) -> Result<()> {
+        if self
+            .frames
+            .last()
+            .is_some_and(|f| f.if_branch.is_some() && f.result.is_some())
+        {
+            return Err(INTERNAL);
+        }
         let frame = self.frames.pop().ok_or(INTERNAL)?;
+        let result = match frame.result {
+            Some(t) if self.reachable => Some(self.pop_ty(t)?),
+            _ => None,
+        };
+        let Some(next) = frame.next else {
+            // Nothing branches to the end: the code after it continues the
+            // current block, or is unreachable as well.
+            self.stack.truncate(frame.height);
+            self.stack.extend(result);
+            return Ok(());
+        };
         if self.reachable {
-            let args = match frame.result {
-                None => Vec::new(),
-                Some(t) => vec![ir::BlockArg::Value(self.pop_ty(t)?)],
-            };
-            self.b.ins().jump(frame.next, &args);
+            let args: Vec<ir::BlockArg> = result.into_iter().map(ir::BlockArg::Value).collect();
+            self.b.ins().jump(next, &args);
         }
-        if let Some(e) = frame.else_block {
-            if frame.result.is_some() {
-                return Err(INTERNAL);
-            }
-            self.b.switch_to_block(e);
-            self.b.ins().jump(frame.next, &[]);
-        }
-        self.b.switch_to_block(frame.next);
+        self.b.switch_to_block(next);
         self.stack.truncate(frame.height);
         if frame.result.is_some() {
-            let v = self.b.block_params(frame.next)[0];
+            let v = self.b.block_params(next)[0];
             self.stack.push(v);
         }
         self.reachable = true;
@@ -708,17 +892,25 @@ impl Translator<'_> {
     }
 
     fn op(&mut self, op: &Op) -> Result<()> {
+        let types: Vec<Type> = (self.stack.iter().rev().take(3))
+            .map(|v| self.b.func.dfg.value_type(*v))
+            .collect();
+        self.op_inner(op).inspect_err(|e| {
+            if *e == BAD_TYPE {
+                let types: Vec<String> = types.iter().map(Type::to_string).collect();
+                crate::CodegenWasmJitFunctions::note_decline(|| format!("{op:?} on [{}]", types.join(", ")));
+            }
+        })
+    }
+
+    fn op_inner(&mut self, op: &Op) -> Result<()> {
         use we::Instruction as I;
         if !self.reachable {
             match op {
                 Op::Wasm(I::Block(_) | I::Loop(_) | I::If(_)) => self.dead_depth += 1,
                 Op::Wasm(I::TryTable(..) | I::Try(_)) => return Err(UNSUPPORTED),
                 Op::Wasm(I::Else) if self.dead_depth == 0 => {
-                    let frame = self.frames.last_mut().ok_or(INTERNAL)?;
-                    let e = frame.else_block.take().ok_or(INTERNAL)?;
-                    let height = frame.height;
-                    self.b.switch_to_block(e);
-                    self.stack.truncate(height);
+                    self.start_else()?;
                     self.reachable = true;
                 }
                 Op::Wasm(I::End) if self.dead_depth == 0 => self.end()?,
@@ -774,7 +966,7 @@ impl Translator<'_> {
                 return Ok(());
             }
             Op::CLong(value) => {
-                let t = match core::mem::size_of::<core::ffi::c_long>() {
+                let t = match crate::CodegenWasmJitFunctions::c_layout::long_size() {
                     8 => types::I64,
                     _ => types::I32,
                 };
@@ -785,7 +977,7 @@ impl Translator<'_> {
             Op::PtrIndex(scale) => {
                 let index = self.pop()?;
                 let index = match self.b.func.dfg.value_type(index) {
-                    types::I32 => self.b.ins().sextend(types::I64, index),
+                    types::I32 => self.sextend(index),
                     types::I64 => index,
                     _ => return Err(BAD_TYPE),
                 };
@@ -796,9 +988,11 @@ impl Translator<'_> {
                 return Ok(());
             }
             Op::CScratch(size) => {
-                let slot =
-                    self.b
-                        .create_sized_stack_slot(ir::StackSlotData::new(ir::StackSlotKind::ExplicitSlot, *size, 3));
+                let slot = self.b.create_sized_stack_slot(ir::StackSlotData::new(
+                    ir::StackSlotKind::ExplicitSlot,
+                    (*size).max(8),
+                    3,
+                ));
                 let v = self.b.ins().stack_addr(types::I64, slot, 0);
                 self.stack.push(v);
                 return Ok(());
@@ -962,27 +1156,27 @@ impl Translator<'_> {
             }
             I::If(bt) => {
                 let c = self.pop_ty(types::I32)?;
-                let mut frame = self.new_frame(bt)?;
-                let (then, els) = (self.b.create_block(), self.b.create_block());
+                let frame = self.new_frame(bt)?;
+                self.frames.push(frame);
+                let i = self.frames.len() - 1;
+                let next = self.next_block(i)?;
+                let then = self.b.create_block();
                 if unlikely {
                     self.b.set_cold_block(then);
                 }
-                self.b.ins().brif(c, then, &[], els, &[]);
+                let branch = self.b.ins().brif(c, then, &[], next, &[]);
                 self.b.switch_to_block(then);
-                frame.else_block = Some(els);
-                self.frames.push(frame);
+                self.frames[i].if_branch = Some(branch);
             }
             I::Else => {
-                let frame = self.frames.last_mut().ok_or(INTERNAL)?;
-                let e = frame.else_block.take().ok_or(INTERNAL)?;
-                let (next, height, result) = (frame.next, frame.height, frame.result);
+                let frame = self.frames.last().ok_or(INTERNAL)?;
+                let (next, result) = (frame.next.ok_or(INTERNAL)?, frame.result);
                 let args = match result {
                     None => Vec::new(),
                     Some(t) => vec![ir::BlockArg::Value(self.pop_ty(t)?)],
                 };
                 self.b.ins().jump(next, &args);
-                self.b.switch_to_block(e);
-                self.stack.truncate(height);
+                self.start_else()?;
             }
             I::End => self.end()?,
             I::Br(depth) => {
@@ -1020,34 +1214,38 @@ impl Translator<'_> {
     /// A call of one of the `libm` functions the wasm module imports first.
     fn call(&mut self, index: u32) -> Result<()> {
         let (name, params, _) = BUILTINS.get(index as usize).ok_or_else(|| {
-            crate::CodegenWasmJitFunctions::note_decline(|| {
-                let rt = index as usize - BUILTINS.len();
-                match crate::CodegenWasmJitFunctions::RT_BUILTINS.get(rt) {
-                    Some(f) => f.0.to_string(),
-                    None => "call of a wasm function".to_string(),
-                }
-            });
+            crate::CodegenWasmJitFunctions::note_decline(|| "call of a wasm function".to_string());
             UNSUPPORTED
         })?;
         let params = vec![types::F64; params.len()];
         self.call_import(name, &params, Some(types::F64))
     }
 
-    /// Push the address of the data `name` of another object.
-    fn symbol(&mut self, name: &str, writable: bool) -> Result<()> {
-        let id = match self.symbols.get(name) {
+    /// Push the address of the data `name` of another object: of the runtime's
+    /// writable data, or of a constant of the model. On Windows the runtime's
+    /// data is in its DLL, at the address in `__imp_<name>`.
+    fn symbol(&mut self, name: &str, runtime: bool) -> Result<()> {
+        let dll = runtime && cfg!(windows);
+        let symbol = match dll {
+            true => format!("__imp_{name}"),
+            false => name.to_string(),
+        };
+        let id = match self.symbols.get(&symbol) {
             Some(id) => *id,
             None => {
                 let id = self
                     .module
-                    .declare_data(name, Linkage::Import, writable, false)
+                    .declare_data(&symbol, Linkage::Import, runtime && !dll, false)
                     .map_err(|_| "CodegenNative: cannot declare a data symbol")?;
-                self.symbols.insert(name.to_string(), id);
+                self.symbols.insert(symbol, id);
                 id
             }
         };
         let gv = self.module.declare_data_in_func(id, self.b.func);
-        let v = self.b.ins().symbol_value(types::I64, gv);
+        let mut v = self.b.ins().symbol_value(types::I64, gv);
+        if dll {
+            v = self.b.ins().load(types::I64, ir::MemFlagsData::trusted(), v, 0);
+        }
         self.stack.push(v);
         Ok(())
     }
@@ -1107,6 +1305,20 @@ impl Translator<'_> {
                 ParamPass::Scalar | ParamPass::Memory | ParamPass::Sret => args.push(*v),
                 ParamPass::Regs(ebs) => args.extend(Self::load_eightbytes(&mut self.b, *v, ebs)),
                 ParamPass::Hidden(_) => dest = Some(*v),
+                ParamPass::Pointer(size) => {
+                    let slot = self.b.create_sized_stack_slot(ir::StackSlotData::new(
+                        ir::StackSlotKind::ExplicitSlot,
+                        size.next_multiple_of(8),
+                        4,
+                    ));
+                    let copy = self.b.ins().stack_addr(types::I64, slot, 0);
+                    let flags = ir::MemFlagsData::trusted();
+                    for off in (0..*size).step_by(4) {
+                        let w = self.b.ins().load(types::I32, flags, *v, off as i32);
+                        self.b.ins().store(flags, w, copy, off as i32);
+                    }
+                    args.push(copy);
+                }
             }
         }
         let inst = self.b.ins().call(fref, &args);
@@ -1206,4 +1418,44 @@ fn constant_id(
         .map_err(|_| "CodegenNative: cannot define constant data")?;
     data.insert(bytes.to_vec(), id);
     Ok(id)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use we::Instruction as I;
+
+    #[test]
+    fn locals_read_before_write() {
+        let ops: Vec<Op> = [
+            I::LocalGet(0),
+            I::LocalSet(1),
+            I::LocalGet(1),
+            I::LocalGet(2),
+            I::Drop,
+            I::If(we::BlockType::Empty),
+            I::I32Const(1),
+            I::LocalSet(3),
+            I::Else,
+            I::I32Const(2),
+            I::LocalSet(3),
+            I::I32Const(3),
+            I::LocalSet(4),
+            I::End,
+            I::LocalGet(3),
+            I::LocalGet(4),
+            I::Drop,
+            I::Drop,
+            I::Block(we::BlockType::Empty),
+            I::Br(0),
+            I::LocalGet(5),
+            I::Drop,
+            I::End,
+            I::End,
+        ]
+        .into_iter()
+        .map(Op::Wasm)
+        .collect();
+        assert_eq!(read_before_write(1, 5, &ops), [false, false, true, false, true, false]);
+    }
 }

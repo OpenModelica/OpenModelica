@@ -65,6 +65,7 @@ set(OMC_SIMRT_UTIL_HEADERS
   "omc_stackoverflow.h"
   "modelica.h"
   "ModelicaUtilitiesExtra.h"
+  "omc_abi.h"
   "omc_error.h"
   "omc_file.h"
   "omc_init.h"

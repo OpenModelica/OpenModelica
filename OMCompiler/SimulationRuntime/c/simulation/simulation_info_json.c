@@ -750,3 +750,15 @@ EQUATION_INFO modelInfoGetEquationIndexByProfileBlock(MODEL_DATA_XML* xml, size_
   }
   throwStreamPrint(NULL, "Requested equation with profiler index %ld, but could not find it!", (long int)ix);
 }
+
+/* modelDataXml.fileName as the generated populateModelInfo sets it: name in the
+ * resources of an FMU, whose runtime set resourcesDir before the model's setup,
+ * else name itself. */
+void omc_model_info_file(MODEL_DATA* md, const char* name)
+{
+  if (md->resourcesDir) {
+    GC_asprintf(&md->modelDataXml.fileName, "%s/%s", md->resourcesDir, name);
+  } else {
+    md->modelDataXml.fileName = GC_strdup(name);
+  }
+}

@@ -159,17 +159,18 @@ impl bindings::ext::om::ext::native::Host for Host {
                 W::Handle(h) => V::Handle(h),
             })
             .collect();
-        Ok(natives
+        natives
             .call(index, &args)?
             .into_iter()
             .map(|v| match v {
-                V::Int(i) => W::Int(i),
-                V::Real(r) => W::Real(r),
-                V::Str(s) => W::Str(s),
-                V::Bytes(b) => W::Bytes(b),
-                V::Handle(h) => W::Handle(h),
+                V::Int(i) => Ok(W::Int(i)),
+                V::Real(r) => Ok(W::Real(r)),
+                V::Str(s) => Ok(W::Str(s)),
+                V::Bytes(b) => Ok(W::Bytes(b)),
+                V::Handle(h) => Ok(W::Handle(h)),
+                V::Addr(_) => Err("om:ext: a native result cannot be an address".to_string()),
             })
-            .collect())
+            .collect()
     }
 }
 
@@ -301,6 +302,27 @@ impl Machine {
             Machine::Fmi2(m) => m.restored(r, mode),
             Machine::Fmi3(m) => m.restored(r, mode),
         }
+    }
+
+    /// The mode word for the component with a state of `mode`: the FMI 3.0
+    /// mode this layer leaves its error state for, as the component may not be
+    /// in its own (this layer refuses calls itself), or 0 to keep its mode.
+    fn component_mode(&self, mode: u32) -> u32 {
+        use sm::fmi2::st as s2;
+        sm::FOLLOW
+            | match self {
+                Machine::Fmi3(m) if m.recovers(mode) => mode,
+                Machine::Fmi2(m) if m.recovers(mode) => match mode {
+                    s2::INSTANTIATED => st::INSTANTIATED,
+                    s2::INIT => st::INIT,
+                    s2::EVENT => st::EVENT,
+                    s2::CONTINUOUS => st::CONTINUOUS,
+                    s2::TERMINATED => st::TERMINATED,
+                    s2::ERROR => st::ERROR,
+                    _ => st::STEP,
+                },
+                _ => 0,
+            }
     }
 }
 
@@ -1294,8 +1316,10 @@ pub unsafe extern "C" fn fmi3GetFMUState(c: *mut c_void, state: *mut *mut c_void
             Err(_) => Err(ERROR),
         }
     );
-    let bytes = match got {
-        Ok(bytes) => inst.machine.save(&bytes),
+    // The state has one mode, this layer's.
+    let bytes = match got.map(|b| sm::fmi3::Machine::split(&b).map(|(_, b)| inst.machine.save(b))) {
+        Ok(Some(bytes)) => bytes,
+        Ok(None) => return ERROR,
         Err(r) => return r,
     };
     // A non-null incoming state is a buffer to reuse.
@@ -1319,7 +1343,7 @@ pub unsafe extern "C" fn fmi3SetFMUState(c: *mut c_void, state: *mut c_void) -> 
     let Some((mode, bytes)) = inst.machine.split(saved) else {
         return ERROR;
     };
-    let bytes = bytes.to_vec();
+    let bytes = [&inst.machine.component_mode(mode).to_le_bytes()[..], bytes].concat();
     let r = on_instance!(
         Some(&mut *inst),
         |store, g, h, st| match g.call_set_fmu_state(store, h, &bytes) {

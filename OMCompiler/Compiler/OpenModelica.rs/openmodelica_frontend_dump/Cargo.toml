@@ -12,5 +12,6 @@ openmodelica_util_datatypes_basic.workspace = true
 openmodelica_util.workspace = true
 const-str.workspace = true
 arcstr.workspace = true
+itoa.workspace = true
 loop_unwrap.workspace = true
 match_deref.workspace = true

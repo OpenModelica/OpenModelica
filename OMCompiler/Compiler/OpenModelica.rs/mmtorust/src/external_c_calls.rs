@@ -157,10 +157,25 @@ fn registry() -> &'static BTreeMap<&'static str, Fallibility> {
         // ── VisualXML.mo ───────────────────────────────────────────────────
         m.insert("VisualXML_dumpVis", Fallible); // VisualXML.handwritten.rs
 
+        // ── SimCodeCodegenUtil.mo: SimCodeCodegenUtil.handwritten.rs ───────
+        m.insert("SimCodeCodegenUtil_crefStrNoUnderscore", Fallible);
+        m.insert("SimCodeCodegenUtil_crefStrMatlabSafe", Fallible);
+        m.insert("SimCodeCodegenUtil_dumpVarsShort", Fallible);
+
         // ── ExpressionBasics.mo: ExpressionBasics.handwritten.rs ───────────
         m.insert("ExpressionBasics_dumpExpStr", Fallible);
         m.insert("ExpressionBasics_dumpCrefStr", Fallible);
         m.insert("ExpressionBasics_dumpSubscriptStr", Fallible);
+
+        // ── BackendDAEPipeline.mo: BackendDAEPipeline.handwritten.rs ───────
+        m.insert("BackendDAEPipeline_graphvizDependence", Fallible);
+        m.insert("BackendDAEPipeline_graphvizMatching", Fallible);
+
+        // ── GraphML.mo ─────────────────────────────────────────────────────
+        m.insert("GraphML_dumpGraph", Fallible); // GraphML.handwritten.rs
+
+        // ── DAEDump.mo: DAEDump.handwritten.rs ─────────────────────────────
+        m.insert("DAEDump_dumpDAEStr", Fallible);
 
         // ── TotalModelResourcesExt.mo ──────────────────────────────────────
         m.insert("TotalModelResourcesExt_copyUsedFiles", Infallible); // reports copy failures

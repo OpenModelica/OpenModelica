@@ -13,12 +13,8 @@ include!(concat!(env!("OUT_DIR"), "/c_layout_defs.rs"));
 /// The C type of a field.
 #[derive(Clone, Copy, Debug)]
 pub(crate) enum Ty {
-    I8,
-    I16,
-    I32,
-    I64,
-    F32,
-    F64,
+    /// A number of this many bytes, aligned to its size.
+    Fixed(u32),
     Ptr,
     /// `size_t`.
     Size,
@@ -34,35 +30,22 @@ pub(crate) enum Ty {
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub(crate) enum Gate {
     Always,
-    /// `OM_HAVE_PTHREADS` in C.
-    Unix,
     /// Not in an FMU's minimal runtime.
     NotFmi,
 }
 
-/// What the layout of a target depends on besides the fields.
+/// A target: the widths of the values in its pointers and `long`s, and
+/// whether it has the FMU runtime's structs.
 #[derive(Clone, Copy, Debug)]
 pub(crate) struct Target {
     pub ptr: u32,
     pub long: u32,
-    /// (size, alignment) of `rtclock_t`.
-    pub rtclock: (u32, u32),
-    /// (size, alignment) of `pthread_mutex_t`, `None` without pthreads.
-    pub pthread_mutex: Option<(u32, u32)>,
     pub fmi: bool,
 }
 
 pub(crate) const HOST: Target = Target {
     ptr: size_of::<usize>() as u32,
     long: size_of::<core::ffi::c_long>() as u32,
-    rtclock: (size_of::<abi::rtclock_t>() as u32, align_of::<abi::rtclock_t>() as u32),
-    #[cfg(unix)]
-    pthread_mutex: Some((
-        size_of::<libc::pthread_mutex_t>() as u32,
-        align_of::<libc::pthread_mutex_t>() as u32,
-    )),
-    #[cfg(not(unix))]
-    pthread_mutex: None,
     fmi: cfg!(omc_fmi_runtime),
 };
 
@@ -70,8 +53,6 @@ pub(crate) const HOST: Target = Target {
 pub(crate) const WASM32_WASIP1: Target = Target {
     ptr: 4,
     long: 4,
-    rtclock: (16, 8),
-    pthread_mutex: Some((24, 4)),
     fmi: false,
 };
 
@@ -86,7 +67,6 @@ pub(crate) struct Layout {
 fn present(gate: Gate, target: &Target) -> bool {
     match gate {
         Gate::Always => true,
-        Gate::Unix => target.pthread_mutex.is_some(),
         Gate::NotFmi => !target.fmi,
     }
 }
@@ -97,14 +77,10 @@ fn round_up(n: u32, align: u32) -> u32 {
 
 fn size_align(ty: &Ty, target: &Target, layouts: &mut HashMap<&'static str, Layout>) -> Option<(u32, u32)> {
     Some(match ty {
-        Ty::I8 => (1, 1),
-        Ty::I16 => (2, 2),
-        Ty::I32 | Ty::F32 => (4, 4),
-        Ty::I64 | Ty::F64 => (8, 8),
-        Ty::Ptr | Ty::Size => (target.ptr, target.ptr),
-        Ty::Long => (target.long, target.long),
-        Ty::Opaque("rtclock_t") => target.rtclock,
-        Ty::Opaque("pthread_mutex_t") => target.pthread_mutex?,
+        Ty::Fixed(n) => (*n, *n),
+        // `OMC_W` and `OMC_W16` (util/omc_abi.h).
+        Ty::Ptr | Ty::Size | Ty::Long => (8, 8),
+        Ty::Opaque("rtclock_t") => (16, 8),
         Ty::Opaque(_) => return None,
         Ty::Struct(name) => {
             let l = layout_of(name, target, layouts)?;
@@ -157,7 +133,7 @@ pub(crate) trait CStruct {
 }
 
 /// The layouts of all structs for a target.
-pub(crate) struct Layouts(HashMap<&'static str, Layout>);
+pub(crate) struct Layouts(HashMap<&'static str, Layout>, Target);
 
 impl Layouts {
     fn new(target: &Target) -> Self {
@@ -165,7 +141,7 @@ impl Layouts {
         for (name, ..) in STRUCTS {
             layout_of(name, target, &mut layouts);
         }
-        Layouts(layouts)
+        Layouts(layouts, *target)
     }
 
     /// The offset of `path` (a field, then members of nested structs) in struct
@@ -205,6 +181,31 @@ pub(crate) fn with_target<R>(layouts: &'static Layouts, f: impl FnOnce() -> R) -
     }
     let _restore = Restore(CURRENT.replace(layouts));
     f()
+}
+
+/// Whether the code is for wasm32.
+pub(crate) fn is_wasm32() -> bool {
+    std::ptr::eq(CURRENT.get(), &*WASM32_LAYOUTS)
+}
+
+/// `sizeof(void*)` of the target the code is generated for.
+pub(crate) fn ptr_size() -> u32 {
+    CURRENT.get().1.ptr
+}
+
+/// `sizeof(long)` of the target the code is generated for.
+pub(crate) fn long_size() -> u32 {
+    CURRENT.get().1.long
+}
+
+/// A pointer-sized integer as the target stores it.
+pub(crate) fn word_bytes(v: i64) -> Vec<u8> {
+    v.to_le_bytes()[..ptr_size() as usize].to_vec()
+}
+
+/// A C `long` as the target stores it.
+pub(crate) fn long_bytes(v: i64) -> Vec<u8> {
+    v.to_le_bytes()[..long_size() as usize].to_vec()
 }
 
 pub(crate) fn offset<T: CStruct>(path: &[&str]) -> usize {
@@ -258,6 +259,31 @@ mod tests {
             };
             if computed != Some(value as u32) {
                 wrong.push(format!("{name}.{field}: {computed:?} != {value}"));
+            }
+        }
+        assert!(wrong.is_empty(), "{}", wrong.join("\n"));
+    }
+
+    /// `OMC_W` gives every target the same layout.
+    #[test]
+    fn layout_is_the_same_for_every_target() {
+        let windows = Layouts::new(&Target {
+            ptr: 8,
+            long: 4,
+            fmi: false,
+        });
+        let mut wrong = Vec::new();
+        for other in [&*WASM32_LAYOUTS, &windows] {
+            for (name, size, fields) in all(&HOST_LAYOUTS) {
+                for (field, offset) in fields {
+                    let theirs = other.offset(name, &[field]);
+                    if theirs.is_some_and(|o| o != offset) {
+                        wrong.push(format!("{name}.{field}: {offset} != {theirs:?}"));
+                    }
+                }
+                if other.size(name) != Some(size) {
+                    wrong.push(format!("sizeof({name}): {size} != {:?}", other.size(name)));
+                }
             }
         }
         assert!(wrong.is_empty(), "{}", wrong.join("\n"));

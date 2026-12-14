@@ -1,0 +1,114 @@
+// name:     NativeSplit
+// keywords: cranelift nonlinear jacobian
+// status:   correct
+// teardown_command: rm -rf NativeSplitTorn NativeSplitTorn.* NativeSplitTorn_* NativeSplitFull NativeSplitFull.* NativeSplitFull_* NativeSplitDAE NativeSplitDAE.* NativeSplitDAE_*
+//
+// A nonlinear system with and without tearing, symbolic Jacobians and DAE
+// mode. With a small OMC_NATIVE_SPLIT_OPS, native code splits the residual,
+// column and DAE residual functions into functions that they call in order.
+//
+
+setEnvironmentVar("OMC_NATIVE_SPLIT_OPS", "40"); getErrorString();
+loadString("
+model NativeSplitTorn
+  Real x[6](each start = 0.5);
+  Real y(start = 1, fixed = true);
+  Real z(start = 0, fixed = true);
+equation
+  der(y) = -0.5*x[6]*y + z;
+  der(z) = -y*z - x[1];
+  for i in 1:5 loop
+    x[i] = 0.3*sin(x[i+1]) + 0.1*i + 0.05*y;
+  end for;
+  x[6] = 0.2*cos(x[1]) + 0.1*y;
+  annotation(__OpenModelica_commandLineOptions = \"--generateDynamicJacobian=symbolic\");
+end NativeSplitTorn;
+
+model NativeSplitFull
+  Real x[6](each start = 0.5);
+  Real y(start = 1, fixed = true);
+  Real z(start = 0, fixed = true);
+equation
+  der(y) = -0.5*x[6]*y + z;
+  der(z) = -y*z - x[1];
+  for i in 1:5 loop
+    x[i] = 0.3*sin(x[i+1]) + 0.1*i + 0.05*y;
+  end for;
+  x[6] = 0.2*cos(x[1]) + 0.1*y;
+  annotation(__OpenModelica_commandLineOptions = \"--generateDynamicJacobian=symbolic --tearingMethod=minimalTearing\");
+end NativeSplitFull;
+
+model NativeSplitDAE
+  Real x[6](each start = 0.5);
+  Real y(start = 1, fixed = true);
+  Real z(start = 0, fixed = true);
+equation
+  der(y) = -0.5*x[6]*y + z;
+  der(z) = -y*z - x[1];
+  for i in 1:5 loop
+    x[i] = 0.3*sin(x[i+1]) + 0.1*i + 0.05*y;
+  end for;
+  x[6] = 0.2*cos(x[1]) + 0.1*y;
+  annotation(__OpenModelica_commandLineOptions = \"--daeMode\");
+end NativeSplitDAE;
+"); getErrorString();
+
+simulate(NativeSplitTorn, stopTime = 1, simflags = "-jacobian=coloredSymbolical"); getErrorString();
+String(val(x[1], 1.0), significantDigits = 8);
+String(val(x[6], 1.0), significantDigits = 8);
+String(val(y, 1.0), significantDigits = 8);
+String(val(z, 1.0), significantDigits = 8);
+simulate(NativeSplitFull, stopTime = 1, simflags = "-jacobian=coloredSymbolical"); getErrorString();
+String(val(x[1], 1.0), significantDigits = 8);
+String(val(x[6], 1.0), significantDigits = 8);
+String(val(y, 1.0), significantDigits = 8);
+String(val(z, 1.0), significantDigits = 8);
+simulate(NativeSplitDAE, stopTime = 1); getErrorString();
+String(val(x[1], 1.0), significantDigits = 8);
+String(val(x[6], 1.0), significantDigits = 8);
+String(val(y, 1.0), significantDigits = 8);
+String(val(z, 1.0), significantDigits = 8);
+
+// Result:
+// true
+// ""
+// true
+// ""
+// record SimulationResult
+//     resultFile = "NativeSplitTorn_res.mat",
+//     simulationOptions = "startTime = 0.0, stopTime = 1.0, numberOfIntervals = 500, tolerance = 1e-6, method = 'auto', fileNamePrefix = 'NativeSplitTorn', options = '', outputFormat = 'mat', variableFilter = '.*', cflags = '', simflags = '-jacobian=coloredSymbolical'",
+//     messages = "LOG_SUCCESS       | info    | The initialization finished successfully without homotopy method.
+// LOG_SUCCESS       | info    | The simulation finished successfully.
+// "
+// end SimulationResult;
+// ""
+// "0.25146721"
+// "0.27106096"
+// "0.77351281"
+// "-0.17412056"
+// record SimulationResult
+//     resultFile = "NativeSplitFull_res.mat",
+//     simulationOptions = "startTime = 0.0, stopTime = 1.0, numberOfIntervals = 500, tolerance = 1e-6, method = 'auto', fileNamePrefix = 'NativeSplitFull', options = '', outputFormat = 'mat', variableFilter = '.*', cflags = '', simflags = '-jacobian=coloredSymbolical'",
+//     messages = "LOG_SUCCESS       | info    | The initialization finished successfully without homotopy method.
+// LOG_SUCCESS       | info    | The simulation finished successfully.
+// "
+// end SimulationResult;
+// ""
+// "0.25146721"
+// "0.27106096"
+// "0.77351281"
+// "-0.17412056"
+// record SimulationResult
+//     resultFile = "NativeSplitDAE_res.mat",
+//     simulationOptions = "startTime = 0.0, stopTime = 1.0, numberOfIntervals = 500, tolerance = 1e-6, method = 'auto', fileNamePrefix = 'NativeSplitDAE', options = '', outputFormat = 'mat', variableFilter = '.*', cflags = '', simflags = ''",
+//     messages = "LOG_STDOUT        | warning | Internal Numerical Jacobians without coloring are currently not supported by IDA with KLU. Colored numerical Jacobian will be used.
+// LOG_SUCCESS       | info    | The initialization finished successfully without homotopy method.
+// LOG_SUCCESS       | info    | The simulation finished successfully.
+// "
+// end SimulationResult;
+// ""
+// "0.25146753"
+// "0.27106141"
+// "0.77351746"
+// "-0.17412469"
+// endResult

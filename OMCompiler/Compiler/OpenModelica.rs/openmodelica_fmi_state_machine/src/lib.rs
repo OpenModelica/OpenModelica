@@ -15,6 +15,11 @@ use alloc::vec::Vec;
 pub const DISCARD: i32 = 2;
 pub const ERROR: i32 = 3;
 
+/// In the mode word of a state passed to an FMU below another state machine
+/// (the FMI loader over its wasm component): the rest of the word is the mode
+/// that machine is in afterwards, 0 for no change.
+pub const FOLLOW: u32 = 1 << 31;
+
 fn save(mode: u32, bytes: &[u8]) -> Vec<u8> {
     [&mode.to_le_bytes()[..], bytes].concat()
 }
@@ -180,14 +185,28 @@ pub mod fmi3 {
             split(bytes, st::FMU_STATE)
         }
 
+        /// Whether fmi3SetFMUState of a state taken in `mode` leaves the error
+        /// state, if it succeeds.
+        pub fn recovers(&self, mode: u32) -> bool {
+            self.state == st::ERROR && mode & self.modes() != 0
+        }
+
         /// fmi3SetFMUState of a state taken in `mode` returned `r`. Whether the
         /// instance left the error state for `mode`.
         pub fn restored(&mut self, r: i32, mode: u32) -> bool {
-            let back = r < DISCARD && self.state == st::ERROR && mode & self.modes() != 0;
+            let back = r < DISCARD && self.recovers(mode);
             if back {
                 self.state = mode;
             }
             back
+        }
+
+        /// fmi3SetFMUState returned `r` under a layer that left its error state
+        /// for `mode`: this instance follows it. No change for mode 0.
+        pub fn adopt(&mut self, r: i32, mode: u32) {
+            if r < DISCARD && mode & self.modes() != 0 {
+                self.state = mode;
+            }
         }
     }
 }
@@ -296,11 +315,17 @@ pub mod fmi2 {
             split(bytes, st::ME_ANY | st::CS_ANY)
         }
 
+        /// Whether fmi2SetFMUstate of a state taken in `mode` leaves the error
+        /// state, if it succeeds.
+        pub fn recovers(&self, mode: u32) -> bool {
+            let modes = if self.model_exchange { st::ME_ANY } else { st::CS_ANY };
+            self.state == st::ERROR && mode & modes != 0
+        }
+
         /// fmi2SetFMUstate of a state taken in `mode` returned `r`. Whether the
         /// instance left the error state for `mode`.
         pub fn restored(&mut self, r: i32, mode: u32) -> bool {
-            let modes = if self.model_exchange { st::ME_ANY } else { st::CS_ANY };
-            let back = r < DISCARD && self.state == st::ERROR && mode & modes != 0;
+            let back = r < DISCARD && self.recovers(mode);
             if back {
                 self.state = mode;
             }

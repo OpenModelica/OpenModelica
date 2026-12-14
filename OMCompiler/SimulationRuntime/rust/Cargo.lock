@@ -913,7 +913,9 @@ dependencies = [
  "openmodelica_result_files",
  "openmodelica_sim_meta",
  "openmodelica_solvers",
+ "quote",
  "serde_json",
+ "syn 3.0.10",
 ]
 
 [[package]]

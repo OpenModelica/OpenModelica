@@ -71,7 +71,7 @@ int main(int argc, char *argv[])
     OMC_TRY_TOP()
     OMC_TRY_STACK()
 
-    threadData->localRoots[LOCAL_ROOT_SIMULATION_DATA] = &data;
+    threadData->simulationData = &data;
 
     // Call the function under test
     read_input(&modelData, &simulationInfo, FALSE, threadData);
