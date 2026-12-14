@@ -445,9 +445,9 @@ end buildSimulationOptionsFromModelExperimentAnnotation;
 public function experimentOptions
   "The experiment of a simulation call or an FMU export: the arguments that are
    given, else the experiment annotation, else the defaults. A given stepSize
-   sets numberOfIntervals to (stopTime - startTime) / stepSize, rounded down.
-   Without it, a given startTime, stopTime or numberOfIntervals sets stepSize to
-   (stopTime - startTime) / numberOfIntervals."
+   greater than zero sets numberOfIntervals to (stopTime - startTime) / stepSize,
+   rounded down. Without it, a given startTime, stopTime or numberOfIntervals
+   sets stepSize to (stopTime - startTime) / numberOfIntervals."
   input Absyn.Path className;
   input list<tuple<String, Values.Value>> namedArgs "The given arguments";
   input String fileNamePrefix;
@@ -455,9 +455,9 @@ public function experimentOptions
   input Boolean optimization = false;
   output InteractiveTypes.SimulationOptions opts;
 protected
-  Option<Real> step_size = NONE();
+  Real step = 0.0;
   Boolean span_given = false;
-  Real span, step;
+  Real span;
 algorithm
   opts := buildSimulationOptionsFromModelExperimentAnnotation(className, fileNamePrefix, defaultOptions, optimization);
 
@@ -482,7 +482,7 @@ algorithm
         then ();
       case ("stepSize", v)
         algorithm
-          step_size := SOME(ValuesUtil.valueReal(v));
+          step := ValuesUtil.valueReal(v);
         then ();
       case ("tolerance", v)
         algorithm
@@ -493,8 +493,7 @@ algorithm
   end for;
 
   span := Expression.toReal(opts.stopTime) - Expression.toReal(opts.startTime);
-  if isSome(step_size) then
-    SOME(step) := step_size;
+  if step > 0.0 then
     opts.stepSize := DAE.RCONST(step);
     opts.numberOfIntervals := DAE.ICONST(realInt(span / step));
   elseif span_given then
@@ -732,7 +731,7 @@ protected function populateSimulationOptions
 protected
   String name;
   Absyn.Exp value;
-  Option<DAE.Exp> interval = NONE();
+  Real interval = 0.0;
 algorithm
   for arg in args loop
     Absyn.NAMEDARG(argName = name, argValue = value) := arg;
@@ -742,7 +741,7 @@ algorithm
       case "StartTime"         algorithm options.startTime := getConst(value, DAE.T_REAL_DEFAULT);            then ();
       case "StopTime"          algorithm options.stopTime := getConst(value, DAE.T_REAL_DEFAULT);             then ();
       case "NumberOfIntervals" algorithm options.numberOfIntervals := getConst(value, DAE.T_INTEGER_DEFAULT); then ();
-      case "Interval"          algorithm interval := SOME(getConst(value, DAE.T_REAL_DEFAULT));               then ();
+      case "Interval"          algorithm interval := Expression.toReal(getConst(value, DAE.T_REAL_DEFAULT)); then ();
       else
         algorithm
           if not StringUtil.startsWith(name, "__") then
@@ -755,8 +754,8 @@ algorithm
   end for;
 
   // Interval needs to be handled last since it depends on the start and stop time.
-  if isSome(interval) then
-    options := setSimulationOptionsInterval(options, Expression.toReal(Util.getOption(interval)));
+  if interval > 0.0 then
+    options := setSimulationOptionsInterval(options, interval);
   else
     /*fix issue 12070, set proper default value of stepSize when Interval annotation is not provided
       stepSize = (StopTime-StartTime)/500
