@@ -1648,11 +1648,11 @@ void MainWindow::exportModelFMU(LibraryTreeItem *pLibraryTreeItem, const FMUDefa
 {
   // check for a targetLanguage that can produce an FMU
   QString targetLanguage = OptionsDialog::instance()->getSimulationPage()->getTargetLanguageComboBox()->currentText();
-  // The wasm targets export inside omc (component + a loader per native platform),
+  // The wasm-jit target exports inside omc (component + a loader per native platform),
   // so buildModelFMU finishes the FMU and there is no compile step here.
-  const bool wasmTarget = targetLanguage.compare("wasm") == 0 || targetLanguage.compare("wasm-jit") == 0;
+  const bool wasmTarget = targetLanguage.compare("wasm-jit") == 0;
   if (!wasmTarget && targetLanguage.compare("C") != 0 && targetLanguage.compare("Cpp") != 0) {
-    MessagesWidget::instance()->addGUIMessage(MessageItem(MessageItem::Modelica, tr("Target Language <b>%1</b> is not supported for FMU Export. Only <b>C</b>, <b>Cpp</b>, <b>wasm</b> and <b>wasm-jit</b> are supported").arg(targetLanguage),
+    MessagesWidget::instance()->addGUIMessage(MessageItem(MessageItem::Modelica, tr("Target Language <b>%1</b> is not supported for FMU Export. Only <b>C</b>, <b>Cpp</b> and <b>wasm-jit</b> are supported").arg(targetLanguage),
                                                                   Helper::scriptingKind, Helper::errorLevel));
     return;
   }

@@ -1,0 +1,47 @@
+// name: resizableDummyBoxes
+// keywords: NewBackend, resizable, index reduction
+// status: correct
+// suite: cSources
+// cflags: --newBackend --resizableArrays
+// teardown_command: rm -f resizableDummyBoxes_6.mat resizableDummyBoxes_6.log
+//
+// The dummy states x[1, 1:N-1] and x[2, 1] are two boxes. Each box needs
+// its own resizable alias, so that x[2, 2:N] stay states for every size.
+
+loadString("
+model resizableDummyBoxes
+  parameter Integer N = 4;
+  Real x[2, N](each start = 1);
+  Real f[2, N];
+equation
+  for i in 1:2, j in 1:N loop
+    der(x[i, j]) = f[i, j];
+  end for;
+  for j in 1:N - 1 loop
+    x[1, j] = x[1, j + 1] * (1 + 0.1 * j);
+  end for;
+  x[2, 1] = 2 * x[2, 2];
+  for j in 2:N loop
+    f[2, j] = -x[2, j];
+  end for;
+  f[1, N] = -x[1, N];
+end resizableDummyBoxes;
+"); getErrorString();
+
+buildModel(resizableDummyBoxes, stopTime = 1); getErrorString();
+system("./resizableDummyBoxes -override=N=6 -r=resizableDummyBoxes_6.mat", "resizableDummyBoxes_6.log");
+val(x[1, 1], 1, "resizableDummyBoxes_6.mat");
+val(x[1, 6], 1, "resizableDummyBoxes_6.mat");
+val(x[2, 1], 1, "resizableDummyBoxes_6.mat");
+val(x[2, 6], 1, "resizableDummyBoxes_6.mat");
+// Result:
+// true
+// ""
+// {"resizableDummyBoxes", "resizableDummyBoxes_init.bin"}
+// ""
+// 0
+// 0.36788056199872354
+// 0.10208695804160382
+// 0.3678805619987268
+// 0.3678805619987268
+// endResult

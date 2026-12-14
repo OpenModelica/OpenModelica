@@ -58,6 +58,7 @@ public
   import Class = NFClass;
   import ComponentRef = NFComponentRef;
   import Dimension = NFDimension;
+  import ExpandExp = NFExpandExp;
   import Expression = NFExpression;
   import Operator = NFOperator;
   import NFFunction.Function;
@@ -1041,6 +1042,67 @@ function isJacobianResultVar
       else false;
     end match;
   end isFixed;
+
+  function analysisValue
+    "a resizable parameter as its value at the analysis sizes, needs to be mapped with Expression.map()"
+    input output Expression exp;
+  algorithm
+    exp := match exp
+      local
+        Integer value;
+      case Expression.CREF(ty = Type.INTEGER()) guard(not ComponentRef.isIterator(exp.cref) and checkCref(exp.cref, isResizableParameter, sourceInfo()))
+      then match Pointer.access(getVarPointer(exp.cref, sourceInfo()))
+        case Variable.VARIABLE(backendinfo = BackendInfo.BACKEND_INFO(varKind = VariableKind.PARAMETER(resize_value = SOME(value))))
+          then Expression.INTEGER(value);
+        else exp;
+      end match;
+      else exp;
+    end match;
+  end analysisValue;
+
+  function fixedIndices
+    "the zero based flat indices of the fixed elements of an array with a fixed attribute
+    that evaluates to literals, at the analysis sizes for resizable arrays. NONE() if all or no elements are fixed."
+    input Pointer<Variable> var_ptr;
+    output Option<list<Integer>> indices = NONE();
+  protected
+    Expression fixed;
+    Boolean expanded;
+    list<Expression> elements;
+    list<Integer> fixed_idx = {};
+    Boolean has_unfixed = false;
+    Integer i = 0;
+  algorithm
+    fixed := match VariableAttributes.getFixedAttribute(Variable.getVariableAttributes(Pointer.access(var_ptr)))
+      case SOME(fixed) then fixed;
+      else algorithm return; then Expression.BOOLEAN(false);
+    end match;
+    if not isArray(var_ptr) then
+      return;
+    end if;
+    // resizable arrays at the analysis sizes
+    if isResizable(var_ptr) then
+      fixed := Expression.map(fixed, analysisValue);
+    end if;
+    (fixed, expanded) := ExpandExp.expand(fixed);
+    elements := list(SimplifyExp.simplify(e) for e in Expression.arrayScalarElements(fixed));
+    if not expanded or listLength(elements) <> size(var_ptr, true) then
+      return;
+    end if;
+    for e in elements loop
+      if Expression.isTrue(e) then
+        fixed_idx := i :: fixed_idx;
+      elseif Expression.isFalse(e) then
+        has_unfixed := true;
+      else
+        return;
+      end if;
+      i := i + 1;
+    end for;
+    if has_unfixed and not listEmpty(fixed_idx) then
+      indices := SOME(listReverseInPlace(fixed_idx));
+    end if;
+  end fixedIndices;
 
   function isFixable
     "states, discretes and parameters are fixable if they are not already fixed.

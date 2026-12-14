@@ -116,9 +116,10 @@ threadData_t* thread_data_of_this_thread(threadData_t* main_thread_data) {
     }
     /* One per worker thread, alive until the process ends. */
     own = static_cast<threadData_t*>(calloc(1, sizeof(threadData_t)));
-    /* External functions reach the data of the run through the roots. */
-    memcpy(own->localRoots, main_thread_data->localRoots, sizeof(own->localRoots));
-    own->parent = main_thread_data;
+    /* External functions reach the data of the run through these. */
+    own->simulationData = main_thread_data->simulationData;
+    own->fmiComponent = main_thread_data->fmiComponent;
+    own->uriLookup = main_thread_data->uriLookup;
 #if defined(OM_HAVE_PTHREADS)
     pthread_setspecific(mmc_thread_data_key, own);
 #endif

@@ -1,0 +1,39 @@
+// name: sparsityForArrayBody
+// keywords: NewBackend resizable jacobian sparsity
+// status: correct
+// cflags: --newBackend --resizableArrays
+// suite: cSources
+// teardown_command: rm -f sparsityForArrayBody.log
+//
+// The rows of a for-equation with an array body (c[i].y = 2 * c[i].x) are its
+// elements: der(c[i].x[k]) only depends on c[i].x[k], 12 non-zeros.
+
+loadString("
+model sparsityForArrayBody
+  record R
+    Real x[3];
+    Real y[3];
+  end R;
+  parameter Integer N = 4;
+  R c[N](each x(each start = 1, each fixed = true));
+equation
+  for i in 1:N loop
+    c[i].y = 2 * c[i].x;
+    der(c[i].x) = -c[i].y;
+  end for;
+end sparsityForArrayBody;
+"); getErrorString();
+
+buildModel(sparsityForArrayBody, stopTime = 1); getErrorString();
+system("./sparsityForArrayBody -lv=LOG_SIMULATION", "sparsityForArrayBody.log");
+system("grep -q 'NNZ: 12 ' sparsityForArrayBody.log");
+system("grep -q 'The simulation finished successfully' sparsityForArrayBody.log");
+// Result:
+// true
+// ""
+// {"sparsityForArrayBody", "sparsityForArrayBody_init.bin"}
+// ""
+// 0
+// 0
+// 0
+// endResult

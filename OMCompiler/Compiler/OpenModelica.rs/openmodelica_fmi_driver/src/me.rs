@@ -852,16 +852,16 @@ pub fn simulate(inst: &mut dyn Fmi3ModelExchange, md: &ModelDescription, opts: &
         common.terminate()?;
         return Ok(terminated_at_init(rec, opts.start_time));
     }
-    inst.enter_continuous_time_mode()?;
-
     // The FMU's own counts win over the model description's, since an FMU with
     // structural parameters can have fewer states than the description lists.
+    // Asked in Event Mode: an FMU may refuse them in Continuous-Time Mode.
     let nx = inst
         .get_number_of_continuous_states()
         .unwrap_or(md.number_of_continuous_states() as usize);
     let nz = inst
         .get_number_of_event_indicators()
         .unwrap_or(md.number_of_event_indicators as usize);
+    inst.enter_continuous_time_mode()?;
 
     let dae = opts.dae.as_ref().map(|m| dae_vrs(md, m, nx)).transpose()?;
     let n_alg = dae.as_ref().map(|d| d.alg_vrs.len());

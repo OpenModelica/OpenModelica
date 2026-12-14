@@ -8,9 +8,6 @@ use openmodelica_sim_meta::Sz;
 /// Byte offset of `time` within `SimData`.
 pub(super) const TIME_OFF: u32 = 0;
 
-/// Byte offset of the first real variable (`realVars[0]`, a state).
-pub(super) const REAL_OFF: u32 = 8;
-
 /// The data the equation-function lowering needs to resolve component
 /// references: the cref->slot map and the per-variable start expressions.
 #[derive(Clone)]
@@ -30,10 +27,10 @@ pub(crate) struct SimVarMap {
     /// The arrays that are not one contiguous range (see `ScatterGroup`).
     pub(super) scatter_groups: Arc<HashMap<String, ScatterGroup>>,
     /// `varKind = CONST` variables own no `SimData` slot: a reference is the
-    /// binding literal, as in C's `varArrayNameValues`. `const_groups` is the
-    /// `array_groups` counterpart, `const_acc` its transient accumulator.
+    /// binding literal, as in C's `varArrayNameValues`. `const_groups` are the
+    /// whole constant arrays, `const_acc` their transient accumulator.
     pub(super) consts: Arc<HashMap<String, metamodelica::Ref<DAE::Exp>>>,
-    pub(super) const_groups: Arc<HashMap<String, ConstGroup>>,
+    pub(super) const_groups: Arc<HashSet<String>>,
     const_acc: HashMap<String, Vec<(Vec<i32>, metamodelica::Ref<DAE::Exp>, WTy)>>,
     /// External object cref key -> the mangled name of its class's destructor.
     pub(super) extobj_dtors: Arc<HashMap<String, String>>,
@@ -41,65 +38,22 @@ pub(crate) struct SimVarMap {
     /// Finalized into `array_groups` / `scatter_groups` at the end of
     /// [`build_var_map`].
     pub(super) array_acc: HashMap<String, Vec<AccElem>>,
-    /// `SimData` byte offset of the `terminate` flag (see [`SimLayout`]).
-    pub(super) terminate_off: SimOff,
     pub(super) terminal_off: SimOff,
     pub(super) initial_off: SimOff,
-    /// `SimData` byte offset of the fired `terminate`'s message + source position.
-    pub(super) term_info_off: SimOff,
-    /// `SimData` byte offset of the nonlinear-solver failure flag (see [`SimLayout`]).
-    pub(super) nls_fail_off: SimOff,
-    /// `SES_NONLINEAR` system index -> its `rt_solve_nls` job. Filled by
-    /// [`collect_nls_jobs`] before the equation functions are lowered.
-    pub(super) nls_jobs: Arc<HashMap<i32, NlsJob>>,
     /// `SimGenericCall` index -> the shared for-loop body (`generic_loop_calls`).
     pub(super) generic_calls: Arc<HashMap<i32, SimCode::SimGenericCall>>,
     /// `SimCode.checkedDivisors`, as `dumped_exp` keys.
     pub(super) checked_divisors: Arc<HashSet<String>>,
-    /// Number of `sample(...)` time events (see [`SampleInfo`]).
+    /// Number of `sample(...)` time events.
     pub(super) n_samples: u32,
     /// `SimData` byte offset of the per-sample `active` flags (`SimLayout`).
     pub(super) sample_active_off: SimOff,
-    /// `SimData` byte offset of the held relation values (`SimLayout::relations_off`).
-    pub(super) relations_off: SimOff,
-    /// `SimData` byte offset of the relation-evaluation-mode flag.
-    pub(super) rel_fresh_off: SimOff,
-    /// `SimData` byte offset of the held relation snapshot (`SimLayout::stored_rel_off`).
-    pub(super) stored_rel_off: SimOff,
-    /// `SimData` byte offset of `relationsPre` (`SimLayout::relations_pre_off`).
-    pub(super) relations_pre_off: SimOff,
-    /// `SimData` byte offset of `relationsSettled` (`SimLayout::rel_settled_off`).
-    pub(super) rel_settled_off: SimOff,
-    /// `SimData` byte offset of `relationsOutside` (`SimLayout::rel_outside_off`).
-    pub(super) rel_outside_off: SimOff,
-    /// `SimData` byte offset of the mark flag (`SimLayout::mark_rel_outside_off`).
-    pub(super) mark_rel_outside_off: SimOff,
     /// Number of indexed relations (bounds the `relations[]` region).
     pub(super) n_relations: u32,
-    /// `SimData` byte offset of the held math-event values (`mathEventsValuePre`).
-    pub(super) mathevents_off: SimOff,
-    /// Number of math-event slots (bounds the `mathEventsValuePre` region).
-    pub(super) n_mathevents: u32,
     /// `SimData` byte offset of the homotopy parameter lambda (`SimLayout`).
     pub(super) lambda_off: SimOff,
     /// `SimData` byte offset of C's `skipStartEquations` flag (`SimLayout`).
     pub(super) skip_start_off: SimOff,
-    /// C's `homotopyMethod` code (`SimLayout::homotopy_method`).
-    pub(super) homotopy_method: u8,
-    /// `SimCtx::old_real`.
-    pub(super) old_real: Option<(SimOff, SimOff, SimOff)>,
-    /// `SimData` byte offset of the zero-crossing hysteresis tolerance (`SimCtx::zctol_off`).
-    pub(super) zctol_off: SimOff,
-    /// `SimData` byte offset of `zeroCrossingsPre` (`SimLayout::zc_pre_off`).
-    pub(super) zc_pre_off: SimOff,
-    /// `SimData` byte offset of the `$_clkfire` flags (`SimLayout::clock_fire_off`).
-    pub(super) clock_fire_off: SimOff,
-    /// Number of `delay(...)` expression buffers (`delayedExps.maxDelayedIndex + 1`).
-    pub(super) n_delays: u32,
-    /// Number of `spatialDistribution(...)` operators (`spatialInfo.maxIndex + 1`).
-    pub(super) n_spatial: u32,
-    /// `+profiling`'s clock plan (`SimCtx::prof`).
-    pub(super) prof: Option<Arc<ProfPlan>>,
     /// `SimCtx::jacobian`.
     pub(super) jacobian: bool,
 }
@@ -114,28 +68,6 @@ pub(super) struct ResultList {
 }
 
 impl ResultList {
-    /// Every entry its own element, except those sized at runtime.
-    pub(super) fn expand(&mut self) {
-        let arrays = core::mem::take(&mut self.arrays);
-        let sz_dims = core::mem::take(&mut self.sz_dims);
-        let (fixed, kept): (Vec<_>, Vec<_>) = arrays.into_iter().zip(sz_dims).partition(|(_, d)| d.is_empty());
-        let fixed: Vec<VarArray> = fixed.into_iter().map(|(a, _)| a).collect();
-        let vars = core::mem::take(&mut self.vars);
-        let mut grown = vec![0u32; vars.len() + 1];
-        for a in &fixed {
-            grown[a.var as usize + 1] = a.dims.iter().product::<u32>().saturating_sub(1);
-        }
-        for i in 1..grown.len() {
-            grown[i] += grown[i - 1];
-        }
-        self.vars = expand_var_arrays(vars, &fixed);
-        for (mut a, d) in kept {
-            a.var += grown[a.var as usize];
-            self.arrays.push(a);
-            self.sz_dims.push(d);
-        }
-    }
-
     /// The entry of a runtime-sized array at `slot`.
     pub(super) fn push_dyn(&mut self, dv: &DynVar, slot: SimSlot, filter_extra: u8) -> Result<()> {
         let ones = vec![1; dv.dims.len()];
@@ -200,7 +132,7 @@ impl ResultList {
         brackets: bool,
     ) -> Result<()> {
         match pos {
-            RunPos::Rest(_) if *compact => {}
+            RunPos::Rest if *compact => {}
             RunPos::First(run) => {
                 *compact = match v()? {
                     None => true,
@@ -239,7 +171,7 @@ pub(super) fn array_name_template(first: &str, rank: usize, brackets: bool) -> O
 enum RunPos<'a> {
     Alone,
     First(&'a ArrayRun),
-    Rest(&'a ArrayRun),
+    Rest,
 }
 
 impl RunPos<'_> {
@@ -341,45 +273,6 @@ fn is_result_output(sv: &SimCodeVar::SimVar) -> bool {
     filter_bits(sv) == 0
 }
 
-/// Resolve `simulate(..., variableFilter=)` — C's `initializeOutputFilter`, which
-/// filters every name that does not match `^(<filter>)$`. C matches per run; the
-/// runtimes have no regex engine, so it is settled here into
-/// [`var_filter::FILTERED`], protected variables included (`-emit_protected`
-/// can reach them). It walks the variable and *alias* arrays only, so a plain
-/// parameter is never filtered.
-pub(super) fn apply_variable_filter(results: &mut ResultList, filter: &str) {
-    if filter == ".*" || filter.is_empty() {
-        return;
-    }
-    results.expand();
-    filter_vars(&mut results.vars, filter);
-}
-
-/// [`apply_variable_filter`] on a resizable model's variables, known for a run only.
-pub(crate) fn apply_resized_variable_filter(meta: &mut SimMeta) {
-    if let Some(filter) = meta
-        .resize
-        .as_ref()
-        .map(|r| r.var_filter.clone())
-        .filter(|f| !f.is_empty() && f != ".*")
-    {
-        filter_vars(&mut meta.vars, &filter);
-    }
-}
-
-fn filter_vars(result_vars: &mut [ResultVar], filter: &str) {
-    let Ok(re) = openmodelica_util::System::Regex::new(&format!("^({filter})$")) else {
-        eprintln!("Failed to compile regular expression: {filter}. Defaulting to outputting all variables.");
-        return;
-    };
-    for v in result_vars.iter_mut() {
-        let is_param = matches!(v.kind, ResultKind::Param { .. }) && v.filter & var_filter::ALIAS == 0;
-        if !matches!(v.kind, ResultKind::Time) && !is_param && !re.is_match(&v.name) {
-            v.filter |= var_filter::FILTERED;
-        }
-    }
-}
-
 /// The Modelica type of a variable, through subtype and array wrappers.
 fn var_ty(ty: &DAE::Type) -> VarTy {
     match ty {
@@ -415,53 +308,6 @@ fn enumeration_type(ty: &DAE::Type) -> Option<openmodelica_sim_meta::Enumeration
         DAE::Type::T_ARRAY { ty, .. } => enumeration_type(ty),
         _ => None,
     }
-}
-
-/// Map a display name ([`cref_display`], so a derivative already reads `der(x)`)
-/// to the name it carries in the result file, or `None` to drop it. `$`-prefixed
-/// names are backend-internal auxiliaries (`$cse*`, `$whenCondition*`, …) and are
-/// not output.
-/// C's `time_unvarying`: a variable a literal parameter equation assigns is
-/// computed once at initialization, so the `.mat` stores it with the parameters
-/// (`CodegenC.functionUpdateBoundParameters`, `Expression.isSimpleLiteralValue`).
-pub(super) fn mark_unvarying(
-    results: &mut ResultList,
-    param_eqs: &[metamodelica::Ref<SimCode::SimEqSystem>],
-) -> Result<()> {
-    let mut literal: HashSet<String> = HashSet::default();
-    for eq in param_eqs {
-        if let SimCode::SimEqSystem::SES_SIMPLE_ASSIGN { cref, exp, .. } = &**eq
-            && matches!(
-                &**exp,
-                DAE::Exp::ICONST { .. }
-                    | DAE::Exp::RCONST { .. }
-                    | DAE::Exp::BCONST { .. }
-                    | DAE::Exp::ENUM_LITERAL { .. }
-            )
-        {
-            literal.insert(cref_display(cref)?);
-        }
-    }
-    if literal.is_empty() {
-        return Ok(());
-    }
-    let names_element = |a: &VarArray| {
-        let name = &results.vars[a.var as usize].name;
-        let (head, tail) = name.split_at(a.at as usize);
-        literal
-            .iter()
-            .any(|l| l.len() > name.len() && l.starts_with(head) && l.ends_with(tail))
-    };
-    if results.arrays.iter().any(names_element) {
-        results.expand();
-    }
-    for v in results.vars.iter_mut() {
-        if matches!(v.kind, ResultKind::Column { .. }) && v.filter & var_filter::ALIAS == 0 && literal.contains(&v.name)
-        {
-            v.unvarying = true;
-        }
-    }
-    Ok(())
 }
 
 /// Evaluate a constant variable's binding to a scalar, for the `*ConstVars`
@@ -667,30 +513,6 @@ fn sim_var_elements(sv: &SimCodeVar::SimVar, dims: &[u32]) -> Vec<metamodelica::
             metamodelica::Ref::new(e)
         })
         .collect()
-}
-
-/// A whole-array Jacobian variable (`--simCodeScalarize=false`) as its elements,
-/// numbered from its own index as C lays them out in `tmpVars`/`resultVars`; any
-/// other variable, or one sized at runtime, as itself.
-pub(super) fn jac_var_elements(
-    sv: &metamodelica::Ref<SimCodeVar::SimVar>,
-) -> Vec<metamodelica::Ref<SimCodeVar::SimVar>> {
-    let whole = matches!(&*sv.type_, DAE::Type::T_ARRAY { .. })
-        && run_base(&sv.name).is_some()
-        && !openmodelica_util::Flags::getConfigBool(openmodelica_util::Flags::SIM_CODE_SCALARIZE.clone())
-            .unwrap_or(true);
-    let dims: Option<Vec<u32>> = lst(&sv.numArrayElement).map(|d| d.trim().parse().ok()).collect();
-    match dims {
-        Some(dims) if whole && !dims.is_empty() => sim_var_elements(sv, &dims)
-            .into_iter()
-            .zip(sv.index..)
-            .map(|(mut e, index)| {
-                metamodelica::Ref::make_mut(&mut e).index = index;
-                e
-            })
-            .collect(),
-        _ => vec![sv.clone()],
-    }
 }
 
 /// The key the elements of an array variable named `cr` extend with their
@@ -976,58 +798,6 @@ fn reindex_aliasvar(av: &SimCodeVar::AliasVariable, idx: &[i32]) -> SimCodeVar::
     }
 }
 
-/// Append the `$Sensitivities.<par>.<state>` result variables — the layout's
-/// sensitivity block, in its order — and return the `SimData` offsets of the
-/// parameters they differentiate against (C's `sensitivityParList`, resolved
-/// through the `paramVars` order the real-parameter region follows).
-pub(super) fn push_sensitivity_vars(
-    sens_vars: &[&SimCodeVar::SimVar],
-    n_sens_par: usize,
-    vars: &SimCodeVar::SimVars,
-    layout: &SimLayout,
-    result_vars: &mut Vec<ResultVar>,
-) -> Result<Vec<u32>> {
-    if sens_vars.is_empty() {
-        return Ok(Vec::new());
-    }
-    let params: HashMap<String, SimOff> = lst(&vars.paramVars)
-        .enumerate()
-        .map(|(k, sv)| {
-            Ok((
-                cref_display(&sv.name)?,
-                layout.rparam_off + SimOff::from((k as u32) * 8),
-            ))
-        })
-        .collect::<Result<_>>()?;
-    let mut offs = Vec::with_capacity(n_sens_par);
-    for sv in &sens_vars[..n_sens_par] {
-        let name = cref_display(&sv.name)?;
-        let off = *params
-            .get(&name)
-            .ok_or("CodegenWasmJit: a sensitivity parameter is not a real parameter of the model")?;
-        offs.push(plain_off(off)?);
-    }
-    for (i, sv) in sens_vars[n_sens_par..].iter().enumerate() {
-        result_vars.push(ResultVar {
-            name: cref_display(&sv.name)?,
-            comment: sv.comment.to_string(),
-            kind: ResultKind::Column {
-                col: layout.sens_col0() + i as u32,
-                negate: Neg::None,
-            },
-            unit: sv.unit.to_string(),
-            display_unit: sv.displayUnit.to_string(),
-            relative_quantity: sv.relativeQuantity,
-            ty: var_ty(&sv.type_),
-            discrete: sv.isDiscrete,
-            filter: filter_bits(sv),
-            unvarying: false,
-            enumeration: None,
-        });
-    }
-    Ok(offs)
-}
-
 /// Build the cref->slot map and the result-variable list from the model's
 /// `SimVars`. The slot offsets follow [`SimLayout`]; the result order matches
 /// the C runtime (time, states, state derivatives, real algebraics, then
@@ -1082,38 +852,15 @@ pub(super) fn build_var_map(
         const_acc: HashMap::default(),
         extobj_dtors: Arc::default(),
         array_acc: HashMap::default(),
-        terminate_off: layout.terminate_off,
         terminal_off: layout.terminal_off,
         initial_off: layout.initial_off,
-        term_info_off: layout.term_info_off,
-        nls_fail_off: layout.nls_fail_off,
-        nls_jobs: Arc::new(HashMap::default()),
         generic_calls: Arc::new(HashMap::default()),
         checked_divisors: Arc::default(),
         n_samples: 0,
         sample_active_off: layout.sample_active_off,
-        relations_off: layout.relations_off,
-        rel_fresh_off: layout.rel_fresh_off,
-        stored_rel_off: layout.stored_rel_off,
-        relations_pre_off: layout.relations_pre_off,
-        rel_settled_off: layout.rel_settled_off,
-        rel_outside_off: layout.rel_outside_off,
-        mark_rel_outside_off: layout.mark_rel_outside_off,
         n_relations: layout.n_rel as u32,
-        mathevents_off: layout.mathevents_off,
-        n_mathevents: layout.n_math as u32,
         lambda_off: layout.lambda_off,
         skip_start_off: layout.skip_start_off,
-        homotopy_method: layout.homotopy_method.code(),
-        old_real: layout
-            .has_old_real
-            .then_some((layout.real_off, layout.rparam_off, layout.old_real_off)),
-        zctol_off: layout.zctol_off,
-        zc_pre_off: layout.zc_pre_off,
-        clock_fire_off: layout.clock_fire_off,
-        n_delays: 0,
-        n_spatial: 0,
-        prof: None,
         jacobian: false,
     };
     let mut results = ResultList::default();
@@ -1202,7 +949,7 @@ pub(super) fn build_var_map(
      -> RunPos {
         if covered > 0 {
             covered -= 1;
-            return current.map_or(RunPos::Alone, RunPos::Rest);
+            return current.map_or(RunPos::Alone, |_| RunPos::Rest);
         }
         match runs.get(&run_key(elems[0])).filter(|r| r.len <= elems.len()) {
             Some(run) => {
@@ -1529,7 +1276,7 @@ pub(super) fn build_var_map(
         let mut pos = RunPos::Alone;
         if covered > 0 {
             covered -= 1;
-            pos = current.map_or(RunPos::Alone, RunPos::Rest);
+            pos = current.map_or(RunPos::Alone, |_| RunPos::Rest);
         } else if let Some(run) = runs.get(&run_key(av)).filter(|r| i + r.len <= aliases.len()) {
             if register_alias_run(&mut map, layout, run, &tkey, slot, start_neg) {
                 covered = run.len - 1;
@@ -1719,25 +1466,6 @@ fn register_dyn(map: &mut SimVarMap, dv: &DynVar, slot: SimSlot, start_off: Opti
     add_groups(map, &key, dims, slot, (slot.pre != 0).then_some(slot.pre))
 }
 
-/// Register a Real variable of a runtime-sized system's Jacobian at `off`.
-pub(super) fn register_jac_var(map: &mut SimVarMap, key: &str, off: SimOff, dims: &[Sz]) -> Result<()> {
-    let slot = SimSlot {
-        off,
-        wty: WTy::F64,
-        negate: Neg::None,
-        heap: false,
-        pre: 0,
-    };
-    if dims.is_empty() {
-        Arc::make_mut(&mut map.vars).slots.insert(key.to_string(), slot);
-        return Ok(());
-    }
-    Arc::make_mut(&mut map.vars)
-        .slots
-        .insert_dyn_array(key.to_string(), slot, dims.to_vec());
-    add_groups(map, key, dims.to_vec(), slot, None)
-}
-
 /// Register an [`ArrayRun`] whole: its element slots start at `off`.
 fn register_run(
     map: &mut SimVarMap,
@@ -1823,7 +1551,6 @@ fn add_groups(map: &mut SimVarMap, base: &str, dims: Vec<Sz>, first: SimSlot, pr
                 heap,
                 dims,
                 total: total.clone(),
-                key_pieces,
             };
             Arc::make_mut(&mut map.array_groups).insert(key, group);
         } else {
@@ -1997,6 +1724,18 @@ fn const_int_subscripts(subs: &List<metamodelica::Ref<DAE::Subscript>>) -> Resul
 /// which is enough to select one element by a run-time subscript.
 pub(super) fn finalize_array_groups(map: &mut SimVarMap) -> Result<()> {
     let acc = std::mem::take(&mut map.array_acc);
+    let (groups, scatter) = array_groups_of(acc)?;
+    Arc::make_mut(&mut map.array_groups).extend(groups);
+    Arc::make_mut(&mut map.scatter_groups).extend(scatter);
+    finalize_const_groups(map)
+}
+
+/// The groups of [`finalize_array_groups`] of the elements `acc`.
+#[allow(clippy::type_complexity)]
+pub(super) fn array_groups_of(
+    acc: HashMap<String, Vec<AccElem>>,
+) -> Result<(HashMap<String, ArrayGroup>, HashMap<String, ScatterGroup>)> {
+    let (mut groups, mut scatter) = (HashMap::default(), HashMap::default());
     for (base, elems) in acc {
         let Some(first) = elems.first() else { continue };
         let rank = first.subs.len();
@@ -2056,7 +1795,7 @@ pub(super) fn finalize_array_groups(map: &mut SimVarMap) -> Result<()> {
             .enumerate()
             .all(|(lin, &(off, neg))| neg == Neg::None && off == base_off + SimOff::from(lin as u32 * stride));
         if !contiguous {
-            Arc::make_mut(&mut map.scatter_groups).insert(
+            scatter.insert(
                 base,
                 ScatterGroup {
                     wty,
@@ -2067,9 +1806,8 @@ pub(super) fn finalize_array_groups(map: &mut SimVarMap) -> Result<()> {
             );
             continue;
         }
-        let key_pieces = first.pieces.clone();
         let dims = dims.iter().map(|&d| Sz::lit(d as i64)).collect();
-        Arc::make_mut(&mut map.array_groups).insert(
+        groups.insert(
             base,
             ArrayGroup {
                 base_off,
@@ -2077,18 +1815,17 @@ pub(super) fn finalize_array_groups(map: &mut SimVarMap) -> Result<()> {
                 heap,
                 dims,
                 total: Sz::lit(total as i64),
-                key_pieces,
             },
         );
     }
-    finalize_const_groups(map)
+    Ok((groups, scatter))
 }
 
-/// [`finalize_array_groups`] for constants, which own no slots: the group is the
-/// row-major list of its elements' literals.
+/// [`finalize_array_groups`] for constants, which own no slots: the arrays whose
+/// every element is a constant of one type.
 fn finalize_const_groups(map: &mut SimVarMap) -> Result<()> {
     let acc = std::mem::take(&mut map.const_acc);
-    for (base, mut elems) in acc {
+    for (base, elems) in acc {
         let Some(rank) = elems.first().map(|(s, _, _)| s.len()) else {
             continue;
         };
@@ -2112,13 +1849,7 @@ fn finalize_const_groups(map: &mut SimVarMap) -> Result<()> {
         if elems.iter().any(|(_, _, w)| *w != wty) {
             continue;
         }
-        elems.sort_by_key(|(subs, _, _)| {
-            subs.iter()
-                .enumerate()
-                .fold(0u32, |lin, (axis, &ix)| lin * dims[axis] + (ix as u32 - 1))
-        });
-        let values = elems.into_iter().map(|(_, e, _)| e).collect();
-        Arc::make_mut(&mut map.const_groups).insert(base, ConstGroup { wty, dims, values });
+        Arc::make_mut(&mut map.const_groups).insert(base);
     }
     Ok(())
 }

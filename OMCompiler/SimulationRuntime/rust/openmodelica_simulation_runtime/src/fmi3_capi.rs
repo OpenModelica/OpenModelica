@@ -25,6 +25,10 @@ impl HasNative for Component {
 
 type Comp<'a> = Entered<'a, Component>;
 
+#[cfg(feature = "fmi-wit")]
+#[path = "fmi3_wit.rs"]
+mod wit;
+
 fn checked(c: Comp<'_>, check: Result<(), String>) -> Option<Comp<'_>> {
     match check {
         Ok(()) => Some(c),
@@ -647,6 +651,18 @@ pub unsafe extern "C" fn omc_fmi3SetFMUState(c: *mut c_void, state: *mut c_void)
     };
     let r = code(c.n.inst.set_fmu_state(bytes.to_vec()));
     c.m.restored(r, mode);
+    r
+}
+
+/// fmi3SetFMUState under an importer whose state machine decides the mode:
+/// the one it left its error state for, or 0.
+#[cfg(feature = "fmi-wit")]
+unsafe fn set_fmu_state_as(c: *mut c_void, bytes: &[u8], mode: u32) -> c_int {
+    let Some(mut c) = in_state(c, "fmi3SetFMUState", st::FMU_STATE) else {
+        return ERROR;
+    };
+    let r = code(c.n.inst.set_fmu_state(bytes.to_vec()));
+    c.m.adopt(r, mode);
     r
 }
 

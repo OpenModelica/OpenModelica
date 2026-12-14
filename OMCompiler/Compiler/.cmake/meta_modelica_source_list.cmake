@@ -82,7 +82,6 @@ set(OMC_MM_ALWAYS_SOURCES
     ${OMC_GENERATED_MO_DIR}/Template/CodegenCFunctions.mo
     ${CMAKE_CURRENT_SOURCE_DIR}/Template/CodegenWasmJit.mo
     ${OMC_GENERATED_MO_DIR}/Template/CodegenUtil.mo
-    ${OMC_GENERATED_MO_DIR}/Template/DAEDumpTpl.mo
     ${OMC_GENERATED_MO_DIR}/Template/SCodeDumpTpl.mo
     ${CMAKE_CURRENT_SOURCE_DIR}/Template/TplAbsyn.mo
     ${OMC_GENERATED_MO_DIR}/susan_codegen/TplCodegen.mo
@@ -392,9 +391,6 @@ set(OMC_MM_BACKEND_SOURCES
     ${OMC_GENERATED_MO_DIR}/Template/CodegenFMUCppHpcom.mo
     ${OMC_GENERATED_MO_DIR}/Template/CodegenUtilSimulation.mo
     ${CMAKE_CURRENT_SOURCE_DIR}/Template/CodegenWasmJitFunctions.mo
-    ${OMC_GENERATED_MO_DIR}/Template/GraphvizDump.mo
-    ${OMC_GENERATED_MO_DIR}/Template/GraphMLDumpTpl.mo
-    ${OMC_GENERATED_MO_DIR}/Template/SimCodeDump.mo
 
     ${CMAKE_CURRENT_SOURCE_DIR}/Util/Autoconf.mo
     ${CMAKE_CURRENT_SOURCE_DIR}/Util/AvlTreeString.mo

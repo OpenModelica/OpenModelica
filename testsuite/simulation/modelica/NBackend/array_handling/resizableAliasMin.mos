@@ -3,7 +3,8 @@
 // status: correct
 // suite: cSources
 //
-// Merged min of resizable 3-D alias arrays, a reduction over matrix elements.
+// Merged min of resizable 3-D alias arrays, and a reduction over matrix
+// elements of resizable size.
 
 loadString("
 model resizableAliasMin
@@ -31,12 +32,13 @@ model resizableAliasMin
   parameter Integer k = 4;
   C c[n, m, k](each u = time + 1);
   D d[n, m](each k = k);
+  parameter Real z = sum({fill(i, m, k) for i in 1:n});
   Real x(start = 1, fixed = true);
 equation
   for i in 1:n, j in 1:m, l in 1:k loop
     connect(d[i, j].b[l], c[i, j, l].a);
   end for;
-  der(x) = -c[n, m, k].a.p * x;
+  der(x) = -c[n, m, k].a.p * x * 2 * z / (n * (n + 1) * m * k);
 end resizableAliasMin;
 "); getErrorString();
 
@@ -59,5 +61,5 @@ val(x, 0.1);
 // end SimulationResult;
 // ""
 // true
-// 0.9379975574669711
+// 0.9379995884603837
 // endResult

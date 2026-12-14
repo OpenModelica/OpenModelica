@@ -89,7 +89,7 @@ FMUExportDialog::FMUExportDialog(LibraryTreeItem *pLibraryTreeItem, QWidget *pPa
   setMinimumWidth(520);
   FMIPage *pFMIPage = OptionsDialog::instance()->getFMIPage();
   mTargetLanguage = OptionsDialog::instance()->getSimulationPage()->getTargetLanguageComboBox()->currentText();
-  mWasmTarget = mTargetLanguage == "wasm" || mTargetLanguage == "wasm-jit";
+  mWasmTarget = mTargetLanguage == "wasm-jit";
   QPushButton *pRecommendButton = new QPushButton(tr("Recommend Settings..."));
   pRecommendButton->setAutoDefault(false);
   pRecommendButton->setToolTip(tr("Answer questions about how the FMU is used and get the settings below"));

@@ -4,19 +4,20 @@
 //! [`setup`] is `MoveData.c`/`DerStructure.c`/`InitialGuess.c`, [`eval`] is
 //! `eval_all/`, and this module is `optimizer_main.c` plus the shared data.
 //!
-//! Host-only, because Ipopt's only open linear solver (MUMPS) is Fortran and has
-//! no wasm build — an in-wasm runtime reports what a C runtime built without
-//! `OMC_HAVE_IPOPT` reports.
+//! Ipopt itself is native only, because its only open linear solver (MUMPS) is
+//! Fortran and has no wasm build. The runtime a native omc runs in wasm gets it
+//! from omc ([`host`]); any other in-wasm runtime reports what a C runtime built
+//! without `OMC_HAVE_IPOPT` reports.
 //!
 //! **Precision.** The C code carries the time grid, the scaling factors and the
 //! Hessian accumulation in `long double` (x87 80-bit). wasm has no such type and
 //! neither does Rust, so those are `f64` here; the difference is in the last few
 //! bits of quantities that are then used to converge an NLP to `tol`.
 
-// Ipopt is linked only into a native (`std`) build; `build.rs` never sets the cfg
-// for wasm32.
 #[cfg(all(ipopt, feature = "std"))]
 mod eval;
+#[cfg(all(feature = "std", not(target_arch = "wasm32")))]
+pub mod host;
 #[cfg(all(ipopt, feature = "std"))]
 pub mod ipopt;
 #[cfg(all(ipopt, feature = "std"))]
@@ -30,7 +31,12 @@ mod setup;
 pub const UNAVAILABLE: &str = "Ipopt is needed but not available.";
 
 /// Whether this build can run `method="optimization"`.
-pub const AVAILABLE: bool = cfg!(all(ipopt, feature = "std"));
+pub fn available() -> bool {
+    #[cfg(all(ipopt, feature = "std"))]
+    return ipopt::linked();
+    #[cfg(not(all(ipopt, feature = "std")))]
+    false
+}
 
 /// What C's generated goal functions throw for a model translated without Optimica.
 pub const NOT_COMPILED: &str = "The model was not compiled with -g=Optimica and the corresponding goal \

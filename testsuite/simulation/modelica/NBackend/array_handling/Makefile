@@ -1,6 +1,7 @@
 TEST = ../../../../rtest -v
 
 TESTFILES = \
+resizableDummyBoxes.mos \
 sumArrayConstructor.mos \
 sumElementSolve.mos \
 emptyArrayReduction.mos \
@@ -16,6 +17,11 @@ sparsityMatrixResidual.mos \
 forNestedElseIf.mos \
 forSliceRowMajor.mos \
 sliceRangeSparsity.mos \
+sparsityForArrayBody.mos \
+fillArrayConstructor.mos \
+mergedPipeSparsity.mos \
+mergedJunctionSparsity.mos \
+sparsityLiteralKeys.mos \
 sparsityScalarTemplates.mos \
 sparsityNegatedAlias.mos \
 raggedComponentArrays.mos \
@@ -64,6 +70,7 @@ resizableStartSize.mos \
 resizableCvodeSparse.mos \
 resizablePartialLoops.mos \
 resizableArrayJacobian.mos \
+mergedStreamNominal.mos \
 resizableMergedJacobian.mos \
 resizableLoopBlocks.mos \
 resizableTearStart.mos \
@@ -90,6 +97,7 @@ resizableLoopIdentity.mos \
 resizableFill.mos \
 resizableStreams.mos \
 resizableEvaluate.mos \
+resizableNestedBinding.mos \
 resizableEvaluateAlias.mos \
 resizableStreamMixing.mos \
 resizableWholeSubscript.mos \

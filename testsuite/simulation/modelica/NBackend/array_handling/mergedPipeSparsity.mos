@@ -1,0 +1,83 @@
+// name: mergedPipeSparsity
+// keywords: NewBackend mergeComponents jacobian sparsity
+// status: correct
+// cflags: --newBackend -d=mergeComponents
+// suite: cSources
+// teardown_command: rm -f mergedPipeSparsity mergedPipeSparsity_* mergedPipeSparsity.log mergedPipeSparsity.c mergedPipeSparsity.o mergedPipeSparsity.makefile mergedPipeSparsity.libs mergedPipeSparsity.Net_merged_table.json
+//
+// The pipes are merged into an array. The flows at the pipe ends are solved by
+// the linear system at the junction, so the derivatives of the pressures only
+// depend on the pressures of the neighboring volumes: 52 non-zeros (4 colors),
+// as with the scalar pipes.
+
+loadString("
+package mergedPipeSparsity
+  connector Port
+    Real p;
+    flow Real q;
+  end Port;
+
+  model Pipe
+    parameter Integer N = 4;
+    parameter Real k = 1;
+    parameter Real r = 0.1;
+    parameter Real p0 = 1;
+    Port inlet, outlet;
+    Real p[N](each start = p0, each fixed = true);
+    Real q[N + 1];
+  equation
+    for i in 1:N loop
+      der(p[i]) = k*(q[i] - q[i + 1]);
+    end for;
+    for i in 2:N loop
+      r*q[i] = p[i - 1] - p[i];
+    end for;
+    r*q[1] = 2*(inlet.p - p[1]);
+    r*q[N + 1] = 2*(p[N] - outlet.p);
+    inlet.q = q[1];
+    outlet.q = -q[N + 1];
+  end Pipe;
+
+  model Source
+    parameter Real p = 1.2;
+    Port port;
+  equation
+    port.p = p;
+  end Source;
+
+  model Sink
+    parameter Real q = 0.1;
+    Port port;
+  equation
+    port.q = q*(1 + time);
+  end Sink;
+
+  model Net
+    Source src;
+    Pipe pipe1(k = 1, r = 0.1, p0 = 1.1), pipe2(k = 1, r = 0.1, p0 = 1), pipe3(k = 2, r = 0.1, p0 = 1), pipe4(k = 1, r = 0.2, p0 = 1);
+    Sink sink1(q = 0.1), sink2(q = 0.05);
+  equation
+    connect(src.port, pipe1.inlet);
+    connect(pipe1.outlet, pipe2.inlet);
+    connect(pipe1.outlet, pipe3.inlet);
+    connect(pipe2.outlet, pipe4.inlet);
+    connect(pipe3.outlet, pipe4.inlet);
+    connect(pipe2.outlet, sink2.port);
+    connect(pipe4.outlet, sink1.port);
+  end Net;
+end mergedPipeSparsity;
+"); getErrorString();
+
+buildModel(mergedPipeSparsity.Net, stopTime = 1, fileNamePrefix = "mergedPipeSparsity"); getErrorString();
+system("./mergedPipeSparsity -lv=LOG_SIMULATION", "mergedPipeSparsity.log");
+system("grep -q 'NNZ: 52 ' mergedPipeSparsity.log");
+val(src.port.q, 1, "mergedPipeSparsity_res.mat");
+// Result:
+// true
+// ""
+// {"mergedPipeSparsity", "mergedPipeSparsity_init.bin"}
+// ""
+// 0
+// 0
+// -0.3547362881841387
+// endResult

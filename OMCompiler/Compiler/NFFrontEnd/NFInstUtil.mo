@@ -67,6 +67,12 @@ protected
   import MetaModelica.Dangerous.listReverseInPlace;
   import SCodeDump;
   import ExecStat.execStat;
+  import ErrorExt;
+  import Inst = NFInst;
+  import NFInstContext;
+  import List;
+  import Lookup = NFLookup;
+  import Util;
 
 public
   function dumpFlatModelDebug
@@ -345,6 +351,7 @@ public
   end expandSlicedCrefsFunction;
 
   type MergeNameMap = UnorderedMap<String, Absyn.ComponentRef>;
+  type MergedBinding = tuple<Absyn.Exp, SCode.Each>;
 
   function makeMergeNameMap
     output MergeNameMap nameMap = UnorderedMap.new<Absyn.ComponentRef>(stringHashDjb2, stringEq);
@@ -366,7 +373,7 @@ public
     end if;
 
     elem := InstNode.definition(node);
-    elem := mergeScalars2(elem, classPath, isRootClass, nameMap);
+    elem := mergeScalars2(elem, node, classPath, isRootClass, nameMap);
     node := InstNode.setDefinition(elem, node);
     execStat(getInstanceName());
   end mergeScalars;
@@ -374,6 +381,7 @@ public
   function mergeScalars2
     "Helper function to mergeScalars, does the actual merging."
     input output SCode.Element cls;
+    input InstNode scope;
     input Absyn.Path classPath;
     input Boolean isRootClass;
     input MergeNameMap nameMap;
@@ -385,7 +393,7 @@ public
       case SCode.Element.CLASS(classDef = cdef as SCode.ClassDef.PARTS())
         algorithm
           // Merge components.
-          elems := mergeScalars3(cdef.elementLst, nameMap);
+          elems := mergeScalars3(cdef.elementLst, scope, nameMap);
           elems := list(mergeScalarsElement(e, nameMap) for e in elems);
           cdef.elementLst := elems;
           // Replace references to merged components with their new names.
@@ -411,6 +419,7 @@ public
      new list with components merged, as well as a map of the merged components'
      old names to their new names."
     input list<SCode.Element> elements;
+    input InstNode scope;
     input MergeNameMap nameMap;
     output list<SCode.Element> outElements;
   protected
@@ -427,9 +436,19 @@ public
       // The name of the merged component will be $LastIdentInTypeOfComponent +
       // an index to ensure the name is unique.
       prefix := "$" + AbsynUtil.pathLastIdent(SCodeUtil.getElementTypePath(listHead(el)));
-      merged_e := mergeComponents(el, prefix + String(i), nameMap);
-      i := i + 1;
-      outElements := merged_e :: outElements;
+
+      ErrorExt.setCheckpoint(getInstanceName());
+      try
+        merged_e := mergeComponents(el, prefix + String(i), scope, nameMap);
+        ErrorExt.delCheckpoint(getInstanceName());
+        i := i + 1;
+        outElements := merged_e :: outElements;
+      else
+        ErrorExt.rollBack(getInstanceName());
+        for e in el loop
+          outElements := e :: outElements;
+        end for;
+      end try;
     end for;
 
     outElements := listReverseInPlace(outElements);
@@ -582,7 +601,11 @@ public
     output Boolean mergeable;
   algorithm
     mergeable := match mod
-      case SCode.MOD(eachPrefix = SCode.Each.NOT_EACH())
+      // each is only supported for bindings, see mergeBinding
+      case SCode.MOD(eachPrefix = SCode.Each.EACH())
+        then isSome(mod.binding) and listEmpty(mod.subModLst);
+
+      case SCode.MOD()
         algorithm
           for m in mod.subModLst loop
             if not isMergeableMod(m.mod) then
@@ -594,6 +617,7 @@ public
           true;
 
       case SCode.NOMOD() then true;
+      case SCode.REDECL() then true;
       else false;
     end match;
   end isMergeableMod;
@@ -691,6 +715,10 @@ public
         then
           stringAppendList(strl);
 
+      // only identical redeclarations can be merged
+      case SCode.Mod.REDECL()
+        then "redeclare " + SCodeDump.unparseElementStr(mod.element);
+
       else "";
     end match;
   end getModSignature;
@@ -699,6 +727,7 @@ public
     "Merges a list of components into a single component."
     input list<SCode.Element> components;
     input String prefix;
+    input InstNode scope;
     input MergeNameMap nameMap;
     output SCode.Element mergedComponent;
   protected
@@ -722,7 +751,7 @@ public
 
     // Merge the modifiers into a single modifier.
     mods := list(SCodeUtil.componentMod(c) for c in components);
-    mod := mergeMods(mods);
+    mod := mergeMods(mods, ty, prefix, scope, SCodeUtil.elementInfo(listHead(components)));
 
     mergedComponent := SCode.Element.COMPONENT(
       prefix,
@@ -748,11 +777,16 @@ public
     "Merges a list of modifiers into one modifier. All modifiers are assumed to
      be equal with exception for binding expressions."
     input list<SCode.Mod> mods;
+    input Absyn.TypeSpec ty "The type of the merged components.";
+    input String mergedName;
+    input InstNode scope;
+    input SourceInfo info;
     output SCode.Mod mod;
   protected
     list<Absyn.Path> names;
     list<list<Absyn.Exp>> bindings;
-    UnorderedMap<Absyn.Path, Absyn.Exp> binding_map;
+    list<Absyn.Exp> b;
+    UnorderedMap<Absyn.Path, MergedBinding> binding_map;
   algorithm
     if listEmpty(mods) then
       mod := SCode.Mod.NOMOD();
@@ -770,14 +804,138 @@ public
     end for;
 
     // Make a name => binding map.
-    binding_map := UnorderedMap.fromLists<Absyn.Exp>(names,
-      listReverse(Absyn.Exp.ARRAY(b) for b in bindings),
-      AbsynUtil.pathHash, AbsynUtil.pathEqual);
+    binding_map := UnorderedMap.new<MergedBinding>(AbsynUtil.pathHash, AbsynUtil.pathEqual);
+    bindings := listReverse(bindings);
+    for name in names loop
+      b :: bindings := bindings;
+      UnorderedMap.add(name, mergeBinding(b, name, lookupMod(name, mod), ty, mergedName, scope, info), binding_map);
+    end for;
 
     // Use one the modifiers as a template and replace the bindings in it with
     // the merged bindings, in order to preserve 'each' and 'final'.
     mod := mergeMods2(mod, binding_map);
   end mergeMods;
+
+  function mergeBinding
+    "Merges the bindings of one modified element into an array. Equal bindings
+     of a direct element of the merged components get each instead, which
+     keeps e.g. their sizes equal. A binding with each stays as it is if all
+     bindings are equal, otherwise each binding is filled over the dimensions
+     of the elements the each applies to."
+    input list<Absyn.Exp> bindings;
+    input Absyn.Path name;
+    input SCode.Mod mod;
+    input Absyn.TypeSpec ty;
+    input String mergedName;
+    input InstNode scope;
+    input SourceInfo info;
+    output MergedBinding binding;
+  protected
+    String cref_name;
+    Absyn.ComponentRef cref;
+    Integer dim_count;
+  algorithm
+    binding := match mod
+      case SCode.MOD()
+        guard (isDirectElement(name) or SCodeUtil.eachBool(mod.eachPrefix)) and
+              List.allEqual(bindings, AbsynUtil.expEqual)
+        then (listHead(bindings), SCode.Each.EACH());
+
+      case SCode.MOD(eachPrefix = SCode.Each.EACH())
+        algorithm
+          // Only q(each start = s) is supported, i.e. the each applies to the
+          // dimensions of q which is a direct element of the merged components.
+          Absyn.Path.QUALIFIED(name = cref_name, path = Absyn.Path.IDENT()) := name;
+          cref := Absyn.ComponentRef.CREF_QUAL(mergedName, {}, Absyn.ComponentRef.CREF_IDENT(cref_name, {}));
+          dim_count := elementDimCount(ty, cref_name, scope, info);
+        then
+          (Absyn.Exp.ARRAY(if dim_count == 0 then bindings else
+             list(AbsynUtil.makeFillCall(e, cref, 2, dim_count + 1) for e in bindings)), SCode.Each.NOT_EACH());
+
+      else (Absyn.Exp.ARRAY(bindings), SCode.Each.NOT_EACH());
+    end match;
+  end mergeBinding;
+
+  function isDirectElement
+    "true for a path that names an element of the merged components, false
+     for nested elements and the binding of the components themselves."
+    input Absyn.Path name;
+    output Boolean b;
+  algorithm
+    b := match name
+      case Absyn.Path.IDENT() then name.name <> "$";
+      else false;
+    end match;
+  end isDirectElement;
+
+  function elementDimCount
+    "Returns the number of dimensions of the element with the given name in
+     the class given by the type, including the dimensions of its type."
+    input Absyn.TypeSpec ty;
+    input String name;
+    input InstNode scope;
+    input SourceInfo info;
+    output Integer count;
+  protected
+    Absyn.Path path;
+    InstNode cls, comp_scope;
+    list<Absyn.Subscript> dims;
+    Option<Absyn.ArrayDim> ty_dims;
+  algorithm
+    Absyn.TPATH(path = path) := ty;
+    cls := Lookup.lookupClassName(path, scope, NFInstContext.NO_CONTEXT, info);
+    cls := Inst.expand(cls, NFInstContext.NO_CONTEXT);
+    (SCode.COMPONENT(attributes = SCode.ATTR(arrayDims = dims),
+      typeSpec = Absyn.TPATH(path = path, arrayDim = ty_dims)), comp_scope) := componentDefinition(name, cls);
+    cls := Lookup.lookupClassName(path, comp_scope, NFInstContext.NO_CONTEXT, info);
+    cls := Inst.expand(cls, NFInstContext.NO_CONTEXT);
+    count := listLength(dims) + listLength(Util.getOptionOrDefault(ty_dims, {})) + classDimCount(cls);
+  end elementDimCount;
+
+  function componentDefinition
+    "Returns the definition of a local or inherited component in an expanded
+     class, and the class that declares it."
+    input String name;
+    input InstNode clsNode;
+    output SCode.Element definition;
+    output InstNode scope = clsNode;
+  protected
+    array<InstNode> comps, exts;
+  algorithm
+    ClassTree.EXPANDED_TREE(components = comps, exts = exts) := Class.classTree(InstNode.getClass(clsNode));
+
+    for c in comps loop
+      if InstNode.isComponent(c) and InstNode.name(c) == name then
+        definition := InstNode.definition(c);
+        return;
+      end if;
+    end for;
+
+    for e in exts loop
+      try
+        (definition, scope) := componentDefinition(name, e);
+        return;
+      else
+      end try;
+    end for;
+
+    fail();
+  end componentDefinition;
+
+  function classDimCount
+    "Returns the number of dimensions of an expanded class, e.g. 3 for
+     type T = Real[2, 2] and type T2 = T[3]."
+    input InstNode node;
+    output Integer count;
+  protected
+    Class cls = InstNode.getClass(node);
+  algorithm
+    count := Class.dimensionCount(cls);
+    count := match cls
+      case Class.EXPANDED_DERIVED() then count + classDimCount(cls.baseClass);
+      else count;
+    end match;
+  end classDimCount;
 
   function getModNames
     "Returns a list of the modified names in a modifier, e.g.:
@@ -819,10 +977,11 @@ public
     "Helper function to mergeMods, replaces bindings in the given modifier with
      the merged bindings."
     input output SCode.Mod mod;
-    input UnorderedMap<Absyn.Path, Absyn.Exp> bindingMap;
+    input UnorderedMap<Absyn.Path, MergedBinding> bindingMap;
     input list<String> name = {};
   protected
     Absyn.Exp new_binding;
+    SCode.Each each_prefix;
     list<SCode.SubMod> submods = {};
   algorithm
     () := match mod
@@ -831,8 +990,9 @@ public
           // If the modifier has a binding expression, look up the new binding
           // in the map and replace it.
           if isSome(mod.binding) then
-            new_binding := UnorderedMap.getOrFail(makeModPath(name), bindingMap);
+            (new_binding, each_prefix) := UnorderedMap.getOrFail(makeModPath(name), bindingMap);
             mod.binding := SOME(new_binding);
+            mod.eachPrefix := each_prefix;
           end if;
 
           // Recursively do the same to the submodifiers.

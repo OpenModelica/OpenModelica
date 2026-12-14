@@ -6755,6 +6755,10 @@ Use Download... to fetch one, or point Server Executable at a server you already
         <translation>文档</translation>
     </message>
     <message>
+        <source>Target Language &lt;b&gt;%1&lt;/b&gt; is not supported for FMU Export. Only &lt;b&gt;C&lt;/b&gt;, &lt;b&gt;Cpp&lt;/b&gt; and &lt;b&gt;wasm-jit&lt;/b&gt; are supported</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
         <source>Translating model %1 as FMU</source>
         <translation>正在将模型 %1 转换为 FMU</translation>
     </message>
@@ -7212,10 +7216,6 @@ Use Download... to fetch one, or point Server Executable at a server you already
     </message>
     <message>
         <source>All files must be in the same directory.</source>
-        <translation type="unfinished"></translation>
-    </message>
-    <message>
-        <source>Target Language &lt;b&gt;%1&lt;/b&gt; is not supported for FMU Export. Only &lt;b&gt;C&lt;/b&gt;, &lt;b&gt;Cpp&lt;/b&gt;, &lt;b&gt;wasm&lt;/b&gt; and &lt;b&gt;wasm-jit&lt;/b&gt; are supported</source>
         <translation type="unfinished"></translation>
     </message>
     <message>

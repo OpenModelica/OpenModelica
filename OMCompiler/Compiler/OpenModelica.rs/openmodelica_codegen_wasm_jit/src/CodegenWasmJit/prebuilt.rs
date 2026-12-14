@@ -17,35 +17,6 @@ use serde_json::Value;
 
 pub(crate) const PREBUILT_ABI: i64 = openmodelica_wasm_jit::dylink::PREBUILT_ABI as i64;
 pub(crate) use openmodelica_wasm_jit::dylink::{BUNDLE_MANIFEST as MANIFEST, GENERATION_PREFIX, generation_of};
-const BUNDLE_DIR: &str = "Resources/Library/wasm32-wasip1";
-
-/// The `ModelicaUtilities.h` functions both simulation hosts serve a library as
-/// host imports.
-pub(crate) const HOST_UTILITIES: [&str; 13] = [
-    "ModelicaMessage",
-    "ModelicaWarning",
-    "ModelicaError",
-    "ModelicaFormatMessage",
-    "ModelicaFormatWarning",
-    "ModelicaFormatError",
-    "ModelicaVFormatMessage",
-    "ModelicaVFormatWarning",
-    "ModelicaVFormatError",
-    "ModelicaAllocateString",
-    "ModelicaAllocateStringWithErrorReturn",
-    "ModelicaDuplicateString",
-    "ModelicaDuplicateStringWithErrorReturn",
-];
-
-fn path_string(p: &openmodelica_ast::Absyn::Path) -> String {
-    use openmodelica_ast::Absyn::Path as P;
-    match p {
-        P::IDENT { name } => name.to_string(),
-        P::QUALIFIED { name, path } => format!("{name}.{}", path_string(path)),
-        P::FULLYQUALIFIED { path } => path_string(path),
-    }
-}
-
 fn read_manifest(path: &str) -> Option<Value> {
     serde_json::from_slice(&openmodelica_wasi::fs::read(path).ok()?).ok()
 }
@@ -93,20 +64,6 @@ pub(crate) fn bundle_generation<'a>(
     }
 }
 
-/// The bundle of generation `generation` installed beside the library `file` belongs to,
-/// as (bundle directory, manifest).
-fn manifest_for(file: &str, generation: u64) -> Option<(String, Value)> {
-    let mut dir = std::path::Path::new(file).parent();
-    while let Some(d) = dir {
-        let bundle = format!("{}/{BUNDLE_DIR}/{GENERATION_PREFIX}{generation}", d.display());
-        if let Some(manifest) = read_manifest(&format!("{bundle}/{MANIFEST}")) {
-            return Some((bundle, manifest));
-        }
-        dir = d.parent();
-    }
-    None
-}
-
 /// What a manifest in `dir` names `Library="name"` as: a system library the
 /// bundle shares with others, and the `NAME=value` environment it needs. Both
 /// are relative to `dir`.
@@ -126,75 +83,65 @@ pub(crate) fn library_alias(dir: &str, name: &str) -> Option<(String, Vec<String
     Some((format!("{dir}{module}"), env))
 }
 
-/// The prebuilt modules of generation `generation` holding the `Include` sources of `fns`
-/// that `missing` still needs, or that override ModelicaExternalC's `usertab`
-/// (`hook`). A mismatched module is caught when its wrapper is bound.
-pub(crate) fn prebuilt_include_libraries(
-    fns: &[&SimCodeFunction::Function::Function],
-    missing: &[ExtCallSig],
-    hook: bool,
-    generation: Option<u64>,
-    notes: &mut Vec<String>,
+/// The `Include` modules the package manager prebuilt into the bundles of
+/// generation `generation` among `lib_dirs` for the external functions of
+/// `sim_code` that define any of `wanted`: the wrappers a unit compiled here
+/// would have, for when it cannot be. The manifest names the module of each
+/// function; another module may define the same C name differently.
+pub(crate) fn prebuilt_include_modules<'a>(
+    sim_code: &SimCode::SimCode,
+    lib_dirs: impl IntoIterator<Item = &'a str>,
+    generation: u64,
+    wanted: &HashSet<&String>,
 ) -> Vec<ExtLibrary> {
-    let Some(generation) = generation else {
-        return Vec::new();
-    };
-    let missing: HashMap<&str, &ExtCallSig> = missing.iter().map(|s| (s.name.as_str(), s)).collect();
+    use openmodelica_wasm_jit::model::{EXT_ADDR_PREFIX, EXT_CALL_PREFIX, EXT_REC_PREFIX};
     let mut out: Vec<ExtLibrary> = Vec::new();
-    for f in fns {
-        let SimCodeFunction::Function::Function::EXTERNAL_FUNCTION {
-            name, includes, info, ..
-        } = f
-        else {
+    if wanted.is_empty() {
+        return out;
+    }
+    let bundles: Vec<(String, Value)> = lib_dirs
+        .into_iter()
+        .filter(|d| d.trim_end_matches('/').ends_with("wasm32-wasip1"))
+        .filter_map(|d| {
+            let bundle = format!("{}/{GENERATION_PREFIX}{generation}/", d.trim_end_matches('/'));
+            let manifest = read_manifest(&format!("{bundle}{MANIFEST}"))?;
+            Some((bundle, manifest))
+        })
+        .collect();
+    for f in lst(&sim_code.modelInfo.functions) {
+        let SimCodeFunction::Function::Function::EXTERNAL_FUNCTION { extName, includes, .. } = &**f else {
             continue;
         };
-        let Ok(sig) = external_import_sig(f) else { continue };
-        let usertab = hook && includes.iter().any(|s| s.contains("usertab"));
-        if includes.is_empty() || (!missing.contains_key(sig.name.as_str()) && !usertab) {
+        let defines = |prefix: &str| wanted.contains(&format!("{prefix}{extName}"));
+        if includes.is_empty()
+            || ![EXT_CALL_PREFIX, EXT_REC_PREFIX, EXT_ADDR_PREFIX, ""]
+                .into_iter()
+                .any(defines)
+        {
             continue;
         }
-        let path = path_string(name);
-        let Some((bundle, manifest)) = manifest_for(&info.fileName, generation) else {
-            notes.push(format!(
-                "no prebuilt wasm modules are installed for the library of `{path}`"
-            ));
-            continue;
-        };
+        let path = crate::CodegenWasmJitFunctions::function_path(f);
         let sources = includes.iter().map(|s| s.as_str()).collect::<Vec<_>>().join("\n");
         // A function declared inside a model is named after the component there.
-        let entry = manifest.get("functions").and_then(|m| {
-            m.get(&path).or_else(|| {
-                m.as_object()?.values().find(|e| {
-                    e.get("name").and_then(Value::as_str) == Some(sig.name.as_str())
+        let module = bundles.iter().find_map(|(bundle, manifest)| {
+            let functions = manifest.get("functions")?;
+            let entry = functions.get(&path).or_else(|| {
+                functions.as_object()?.values().find(|e| {
+                    e.get("name").and_then(Value::as_str) == Some(extName.as_str())
                         && e.get("includes").and_then(Value::as_str) == Some(sources.as_str())
                 })
-            })
+            })?;
+            Some(format!("{bundle}{}", entry.get("module")?.as_str()?))
         });
-        let Some(entry) = entry else {
-            let why = manifest
-                .get("failed")
-                .and_then(|m| m.get(&path))
-                .and_then(Value::as_str);
-            notes.push(match why {
-                Some(why) => format!("`{path}` has no prebuilt wasm module: {why}"),
-                None => format!("`{path}` has no prebuilt wasm module in {bundle}"),
-            });
+        let Some(file) = module.filter(|m| !out.iter().any(|l| &l.name == m)) else {
             continue;
         };
-        let Some(module) = entry.get("module").and_then(Value::as_str) else {
-            continue;
-        };
-        let file = format!("{bundle}/{module}");
-        if out.iter().any(|l| l.name == file) {
-            continue;
-        }
-        match openmodelica_wasi::fs::read(&file) {
-            Ok(bytes) => out.push(ExtLibrary {
+        if let Ok(bytes) = openmodelica_wasi::fs::read(&file) {
+            out.push(ExtLibrary {
                 name: file,
                 bytes,
                 fixed: true,
-            }),
-            Err(_) => notes.push(format!("the prebuilt wasm module {file} for `{path}` is missing")),
+            });
         }
     }
     out

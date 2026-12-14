@@ -66,7 +66,6 @@ protected import ClassInf;
 protected import ComponentReference;
 protected import ComponentReferenceBasics;
 protected import DAEDump;
-protected import DAEDumpTpl;
 protected import Debug;
 protected import ElementSource;
 protected import Error;
@@ -2729,7 +2728,7 @@ algorithm
           (dfunc, functions) := differentiatePartialFunction(func, keep, inDiffwrtCref, inInputData, inDiffType, functions, maxIter);
 
           if Flags.isSet(Flags.DEBUG_DIFFERENTIATION_VERBOSE) then
-            funstring := Tpl.tplString(DAEDumpTpl.dumpFunction, dfunc);
+            funstring := DAEDump.dumpFunctionStr(dfunc);
             print("### Differentiate function: \n" + funstring + "\n\n");
           end if;
 
@@ -3070,7 +3069,7 @@ algorithm
     case func algorithm
       // debug
       if Flags.isSet(Flags.DEBUG_DIFFERENTIATION_VERBOSE) then
-        funstring := Tpl.tplString(DAEDumpTpl.dumpFunction, func);
+        funstring := DAEDump.dumpFunctionStr(func);
         print("### Differentiate differentiateFunctionCallPartial: \n" + funstring + "\n\n");
       end if;
 

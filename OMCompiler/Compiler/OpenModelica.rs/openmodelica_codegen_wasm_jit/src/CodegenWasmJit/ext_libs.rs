@@ -15,6 +15,9 @@ pub(crate) struct ExtLibraries {
     pub native_system: Vec<String>,
     /// The platform LAPACK/BLAS, searched after the process image.
     pub fallback: Vec<String>,
+    /// System libraries a wasm build stands in for, by soname: the `Include`
+    /// unit links them, as it serves the functions natively.
+    pub system_for_include: Vec<String>,
     /// The static archives and object files among them, likewise in link order.
     pub archives: Vec<String>,
     /// `#include` lines for the C sources a `Library` named, which the C target
@@ -122,6 +125,7 @@ pub(crate) fn resolve_ext_libraries(
                         out.native.push(soname.clone());
                         out.native_system.push(soname);
                     }
+                    Some(NativeLib::System(soname)) => out.system_for_include.push(soname),
                     _ => (),
                 }
             }
@@ -219,40 +223,6 @@ pub(crate) fn native_externals_allowed() -> bool {
     cfg!(not(target_arch = "wasm32")) && !matches!(std::env::var("OMC_WASM_NATIVE_EXTERNALS").as_deref(), Ok("0"))
 }
 
-fn no_compiler_note() -> String {
-    "the implementation comes from an `Include` annotation with C source, which has to be \
-     compiled — the browser omc has no compiler. Provide it as a `Library` built with \
-     `clang --target=wasm32-wasip1 -fPIC -shared -Wl,--export-all`"
-        .to_string()
-}
-
-/// Compile the model's `Include` annotations into a wasm library: C *source* has no
-/// `Library` to load. Native only; the browser omc has no compiler. A failure is a
-/// note, not an error: only a symbol nothing defines is fatal.
-#[cfg(not(target_arch = "wasm32"))]
-pub(crate) fn compile_include_library(
-    prefix: &str,
-    includes: &[String],
-    include_dirs: &[String],
-    cflags: &str,
-    missing: &[ExtCallSig],
-    notes: &mut Vec<String>,
-) -> Result<Option<ExtLibrary>> {
-    if includes.is_empty() {
-        return Ok(None);
-    }
-    if !native_externals_allowed() {
-        notes.push(no_compiler_note());
-        return Ok(None);
-    }
-    let wrappers = openmodelica_wasm_jit::model::ext_wrappers(missing);
-    match compile_include_tu(prefix, includes, include_dirs, cflags, &wrappers, notes)? {
-        // Keep why they did not compile: it explains a symbol still missing.
-        None if !wrappers.is_empty() => compile_include_tu(prefix, includes, include_dirs, cflags, "", notes),
-        r => Ok(r),
-    }
-}
-
 #[cfg(not(target_arch = "wasm32"))]
 fn compile_include_tu(
     prefix: &str,
@@ -328,19 +298,11 @@ fn compile_include_tu(
 }
 
 #[cfg(target_arch = "wasm32")]
-pub(crate) fn compile_include_library(
-    _prefix: &str,
-    includes: &[String],
-    _include_dirs: &[String],
-    _cflags: &str,
-    _missing: &[ExtCallSig],
-    notes: &mut Vec<String>,
-) -> Result<Option<ExtLibrary>> {
-    if includes.is_empty() {
-        return Ok(None);
-    }
-    notes.push(no_compiler_note());
-    Ok(None)
+fn no_compiler_note() -> String {
+    "the implementation comes from an `Include` annotation with C source, which has to be \
+     compiled — the browser omc has no compiler. Provide it as a `Library` built with \
+     `clang --target=wasm32-wasip1 -fPIC -shared -Wl,--export-all`"
+        .to_string()
 }
 
 /// Where `installWasmToolchain` puts a generation's sysroot.
@@ -402,92 +364,6 @@ fn wasm_builtins(sysroot: &std::path::Path) -> Option<std::path::PathBuf> {
     ]
     .into_iter()
     .find(|p| p.exists())
-}
-
-/// Whether the `Include` sources must become a wasm library even with nothing
-/// missing from the `ext` imports: ModelicaExternalC calls C's overridable
-/// `usertab` hook from inside the wasm, so no `ext` import names it and only the
-/// sources say whether the model overrides the erroring default.
-pub(crate) fn include_overrides_builtin(sources: &[String]) -> bool {
-    sources.iter().any(|s| s.contains("usertab"))
-}
-
-/// The `external "C"` functions neither `libs` nor the libraries every run can
-/// load (libc, ModelicaExternalC, LAPACK) export — what an `Include` still has to
-/// provide.
-pub(crate) fn missing_ext_symbols(ext_imports: &[ExtCallSig], libs: &[ExtLibrary]) -> Vec<ExtCallSig> {
-    let mut defined: HashSet<&str> = HashSet::default();
-    for bytes in libs.iter().map(|l| &l.bytes[..]).chain([LIBC_PIC()]) {
-        defined.extend(wasm_exports(bytes));
-    }
-    // The libraries omc ships as files answer for themselves, through the index.
-    ext_imports
-        .iter()
-        .filter(|s| {
-            !defined.contains(s.name.as_str())
-                && openmodelica_wasm_jit::dylink::libraries_for([s.name.as_str()]).is_empty()
-        })
-        .cloned()
-        .collect()
-}
-
-/// What a dylink library needs from outside: the functions it calls (`env`) and
-/// the ones whose address it takes (`GOT.func`).
-pub(super) fn dylink_needs(bytes: &[u8]) -> Vec<String> {
-    use wasmparser::{Imports, TypeRef};
-    let mut out = Vec::new();
-    let mut add = |module: &str, name: &str, is_func: bool| {
-        if (module == "env" && is_func) || module == "GOT.func" {
-            out.push(name.to_string());
-        }
-    };
-    for payload in wasmparser::Parser::new(0).parse_all(bytes).flatten() {
-        let wasmparser::Payload::ImportSection(reader) = payload else {
-            continue;
-        };
-        for group in reader.into_iter().flatten() {
-            match group {
-                Imports::Single(_, imp) => add(imp.module, imp.name, matches!(imp.ty, TypeRef::Func(_))),
-                Imports::Compact1 { module, items } => {
-                    for it in items.into_iter().flatten() {
-                        add(module, it.name, matches!(it.ty, TypeRef::Func(_)));
-                    }
-                }
-                Imports::Compact2 { module, names, ty } => {
-                    for n in names.into_iter().flatten() {
-                        add(module, n, matches!(ty, TypeRef::Func(_)));
-                    }
-                }
-            }
-        }
-    }
-    out.sort();
-    out.dedup();
-    out
-}
-
-/// Which of `needs` nothing in the wasm world defines; `--allow-undefined` lets a
-/// library link without them. `carried` are the shipped libraries loaded beside it.
-pub(super) fn unresolved_dylink_needs(
-    needs: &[String],
-    lib: &ExtLibrary,
-    others: &[ExtLibrary],
-    carried: &[&str],
-) -> Vec<String> {
-    let mut defined: HashSet<&str> = HashSet::default();
-    for bytes in others
-        .iter()
-        .map(|l| &l.bytes[..])
-        .chain(carried.iter().filter_map(|f| openmodelica_wasm_jit::ext_library(f)))
-        .chain([&lib.bytes[..], LIBC_PIC(), openmodelica_wasm_jit::RUNTIME_WASM()])
-    {
-        defined.extend(wasm_exports(bytes));
-    }
-    needs
-        .iter()
-        .filter(|n| !defined.contains(n.as_str()))
-        .cloned()
-        .collect()
 }
 
 /// The `-L` directories of a linker flag string (`-Ldir`, `-L"dir"`, `-L dir`).
@@ -599,6 +475,11 @@ fn find_native_library(spec: &str, dirs: &[String]) -> Option<NativeLib> {
             return found(p);
         }
     }
+    // The C library's own parts are in omc already, and their `lib<name>.so` is a
+    // development link that a machine without the headers does not have.
+    if matches!(name, "c" | "m" | "pthread" | "rt" | "dl") {
+        return None;
+    }
     (spec != name).then(|| NativeLib::System(format!("{prefix}{name}{suffix}")))
 }
 
@@ -637,19 +518,484 @@ fn find_wasm_library(spec: &str, dirs: &[String], env: &mut Vec<String>) -> Opti
     find_ext_library(name, dirs, env)
 }
 
-/// Whether a library omc ships defines an `external "C"` the model's own libraries
-/// leave open ([`SimModel::ext_builtin`]). They carry the MSL C set, which no
-/// installed `.wasm` names, so they are matched by symbol (through the index)
-/// rather than by `Library` name.
-///
-/// They do not join `ext_libs`: those are the model's *own*, and the FMU link and
-/// the simulation host add these themselves.
-pub(super) fn builtin_wasm_needed(ext_imports: &[ExtCallSig], libs: &[ExtLibrary]) -> bool {
-    let mut open: HashSet<&str> = ext_imports.iter().map(|s| s.name.as_str()).collect();
-    for l in libs {
-        for n in wasm_exports(&l.bytes) {
-            open.remove(n);
+/// The names of the functions `module` exports, or needs from elsewhere: imports
+/// from `env`, and the functions it takes the address of (`GOT.func`) without
+/// defining them.
+fn wasm_func_names(module: &[u8], exports: bool) -> Vec<String> {
+    let (mut names, mut addressed, mut own) = (Vec::new(), Vec::new(), HashSet::default());
+    for payload in wasmparser::Parser::new(0).parse_all(module).flatten() {
+        match payload {
+            // Both sections come before the code.
+            wasmparser::Payload::CodeSectionStart { .. } => break,
+            wasmparser::Payload::ImportSection(reader) if !exports => {
+                for imp in reader.into_imports().flatten() {
+                    match imp.ty {
+                        wasmparser::TypeRef::Func(_) if imp.module == "env" => names.push(imp.name.to_string()),
+                        wasmparser::TypeRef::Global(_) if imp.module == "GOT.func" => {
+                            addressed.push(imp.name.to_string())
+                        }
+                        _ => {}
+                    }
+                }
+            }
+            wasmparser::Payload::ExportSection(reader) => {
+                for e in reader.into_iter().flatten() {
+                    if e.kind == wasmparser::ExternalKind::Func {
+                        match exports {
+                            true => names.push(e.name.to_string()),
+                            false => {
+                                own.insert(e.name.to_string());
+                            }
+                        }
+                    }
+                }
+            }
+            _ => {}
         }
     }
-    !openmodelica_wasm_jit::dylink::carried_libraries(open, libs.iter().map(|l| &l.bytes[..])).is_empty()
+    let imported: HashSet<String> = names.iter().cloned().collect();
+    names.extend(
+        addressed
+            .into_iter()
+            .filter(|n| !own.contains(n) && !imported.contains(n)),
+    );
+    names
+}
+
+/// The functions of the wasm runtime module.
+fn runtime_functions() -> &'static HashSet<String> {
+    static NAMES: std::sync::OnceLock<HashSet<String>> = std::sync::OnceLock::new();
+    NAMES.get_or_init(|| {
+        wasm_func_names(openmodelica_wasm_jit::C_RUNTIME_WASIP1(), true)
+            .into_iter()
+            .collect()
+    })
+}
+
+/// Where a library of a model on the wasm runtime module comes from.
+#[derive(Clone, Copy, PartialEq)]
+pub(crate) enum CLibrary {
+    /// A file a `Library` annotation names.
+    File,
+    /// The model's `Include` code, in `<fileNamePrefix>_includes.wasm`.
+    Include,
+    /// One of the libraries omc carries.
+    Carried,
+    Usertab,
+    /// The stub serving the externals no wasm library defines from native code,
+    /// in `<fileNamePrefix>_natives.wasm`.
+    Native,
+}
+
+impl CLibrary {
+    const TAGS: [(CLibrary, &str); 5] = [
+        (CLibrary::File, "file"),
+        (CLibrary::Include, "include"),
+        (CLibrary::Carried, "carried"),
+        (CLibrary::Usertab, "usertab"),
+        (CLibrary::Native, "native"),
+    ];
+
+    pub(crate) fn tag(self) -> &'static str {
+        Self::TAGS.iter().find(|(k, _)| *k == self).map_or("", |(_, t)| t)
+    }
+
+    pub(crate) fn of_tag(tag: &str) -> Option<CLibrary> {
+        Self::TAGS.iter().find(|(_, t)| *t == tag).map(|(k, _)| *k)
+    }
+
+    /// The library `name` of this kind, read again.
+    pub(crate) fn load(self, name: &str) -> Option<ExtLibrary> {
+        let (bytes, fixed) = match self {
+            CLibrary::File => (openmodelica_wasi::fs::read(name).ok()?, true),
+            CLibrary::Include | CLibrary::Native => (openmodelica_wasi::fs::read(name).ok()?, false),
+            CLibrary::Carried => (openmodelica_wasm_jit::ext_library(name)?.to_vec(), true),
+            CLibrary::Usertab => (Some(USERTAB_DYLINK()).filter(|b| !b.is_empty())?.to_vec(), true),
+        };
+        Some(ExtLibrary {
+            name: name.to_string(),
+            bytes,
+            fixed,
+        })
+    }
+}
+
+/// The libraries loaded before a model that runs on the wasm runtime module, for
+/// the functions it calls that the runtime does not have: its `Include` code
+/// (`unit`), the wasm builds its `Library` annotations name and the ones omc
+/// carries. Also the `NAME=value` environment they need.
+pub(crate) fn c_model_libraries(
+    sim_code: &SimCode::SimCode,
+    model: &[u8],
+    unit: Option<String>,
+) -> Result<(Vec<(CLibrary, ExtLibrary)>, Vec<String>)> {
+    let runtime = runtime_functions();
+    let needed: Vec<String> = wasm_func_names(model, false)
+        .into_iter()
+        .filter(|n| !runtime.contains(n))
+        .collect();
+    if needed.is_empty() && unit.is_none() {
+        return Ok((Vec::new(), Vec::new()));
+    }
+    let mp = &sim_code.makefileParams;
+    let mut notes = Vec::new();
+    let fortran = lst(&sim_code.modelInfo.functions).any(|f| {
+        matches!(&**f, SimCodeFunction::Function::Function::EXTERNAL_FUNCTION { language, .. } if language.as_str() == "FORTRAN 77")
+    });
+    let mut ext = resolve_ext_libraries(mp, fortran, &mut notes)?;
+    let mut libs: Vec<(CLibrary, ExtLibrary)> = std::mem::take(&mut ext.wasm)
+        .into_iter()
+        .map(|l| (CLibrary::File, l))
+        .collect();
+    let mut sources: Vec<String> = unit
+        .map(|u| {
+            u.strip_prefix(openmodelica_wasm_jit::model::INCLUDE_PREAMBLE)
+                .unwrap_or(&u)
+                .to_string()
+        })
+        .into_iter()
+        .collect();
+    sources.extend(ext.sources.iter().cloned());
+    let mut prebuilt = Vec::new();
+    if !sources.is_empty() {
+        let dirs: Vec<String> = lst(&mp.includes).map(|s| s.to_string()).collect();
+        let prefix = sim_code.fileNamePrefix.to_string();
+        #[cfg(not(target_arch = "wasm32"))]
+        if let Some(l) = compile_include_tu(&prefix, &sources, &dirs, &mp.cflags, "", &mut notes)? {
+            libs.push((CLibrary::Include, l));
+        }
+        #[cfg(target_arch = "wasm32")]
+        {
+            let _ = (prefix, dirs);
+            notes.push(no_compiler_note());
+        }
+        if !libs.iter().any(|(k, _)| *k == CLibrary::Include)
+            && let Some(g) = ext.generation
+        {
+            let defined: HashSet<String> = libs.iter().flat_map(|l| wasm_func_names(&l.1.bytes, true)).collect();
+            let wanted: HashSet<&String> = needed.iter().filter(|n| !defined.contains(*n)).collect();
+            for l in super::prebuilt_include_modules(sim_code, lst(&mp.libPaths).map(|d| d.as_str()), g, &wanted) {
+                prebuilt.push(l.name.clone());
+                libs.push((CLibrary::File, l));
+            }
+        }
+    }
+    // What a library of the model's own defines, as the MSL's bundle does.
+    let defined: HashSet<String> = libs.iter().flat_map(|l| wasm_func_names(&l.1.bytes, true)).collect();
+    let carried = openmodelica_wasm_jit::dylink::carried_libraries(
+        needed.iter().filter(|n| !defined.contains(*n)),
+        libs.iter().map(|l| &l.1.bytes[..]),
+    );
+    for file in carried {
+        if let Some(l) = CLibrary::Carried.load(file) {
+            libs.push((CLibrary::Carried, l));
+        }
+    }
+    if let Some(l) = CLibrary::Usertab.load("usertab") {
+        libs.push((CLibrary::Usertab, l));
+    }
+    // `Include` code calling what only a platform library defines is served from
+    // native code as a whole, also when the package manager built it for wasm.
+    let defined: HashSet<String> = libs.iter().flat_map(|l| wasm_func_names(&l.1.bytes, true)).collect();
+    let is_include = |(k, l): &(CLibrary, ExtLibrary)| *k == CLibrary::Include || prebuilt.contains(&l.name);
+    let mut unresolved: Vec<String> = libs
+        .iter()
+        .filter(|l| is_include(l))
+        .flat_map(|(_, l)| wasm_func_names(&l.bytes, false))
+        .filter(|n| !runtime.contains(n) && !defined.contains(n))
+        .collect();
+    unresolved.sort();
+    unresolved.dedup();
+    if !unresolved.is_empty() && native_externals_allowed() {
+        notes.push(format!(
+            "the `Include` C sources compiled for wasm but need `{}`, which no wasm library \
+             defines; serving them from native code instead",
+            unresolved.join("`, `")
+        ));
+        libs.retain(|l| !is_include(l));
+    }
+    let defined: HashSet<String> = libs.iter().flat_map(|l| wasm_func_names(&l.1.bytes, true)).collect();
+    let missing: Vec<&String> = needed.iter().filter(|n| !defined.contains(*n)).collect();
+    #[cfg(not(target_arch = "wasm32"))]
+    if !missing.is_empty() && native_externals_allowed() {
+        let missing: Vec<String> = missing.iter().map(|s| s.to_string()).collect();
+        if let Some(stub) = native_externals(sim_code, &missing, &ext, &mut notes)? {
+            // The stub's `usertab` stands in for the dummy.
+            libs.retain(|(k, _)| *k != CLibrary::Usertab);
+            libs.push((CLibrary::Native, stub));
+            return Ok((libs, ext.env));
+        }
+    }
+    if !missing.is_empty() {
+        let mut text = format!(
+            "--simCodeTarget=wasm-jit: no wasm library defines the external functions `{}`",
+            missing.iter().map(|s| s.as_str()).collect::<Vec<_>>().join("`, `")
+        );
+        for n in notes {
+            text.push_str("\n  ");
+            text.push_str(&n);
+        }
+        record_error(text);
+        return Err("CodegenWasmJit: external functions not in wasm");
+    }
+    Ok((libs, ext.env))
+}
+
+/// The custom section of the native stub that holds its marshalling table.
+pub(crate) const NATIVES_SECTION: &str = "omc.natives";
+
+/// Serve `missing` from native code: the `Include` sources and the `Library`
+/// objects and archives built into a host library, called through a stub
+/// module. `None` when one of them is no external function of the model.
+#[cfg(not(target_arch = "wasm32"))]
+fn native_externals(
+    sim_code: &SimCode::SimCode,
+    missing: &[String],
+    ext: &ExtLibraries,
+    notes: &mut Vec<String>,
+) -> Result<Option<ExtLibrary>> {
+    use openmodelica_wasm_jit::model::{EXT_CALL_PREFIX, EXT_REC_PREFIX, ExtArchives, ExtIncludes};
+    let mut by_name: HashMap<String, ExtCallSig> = HashMap::default();
+    for f in lst(&sim_code.modelInfo.functions) {
+        if let Ok(sig) = crate::CodegenWasmJitFunctions::external_import_sig(f) {
+            by_name.insert(sig.name.clone(), sig);
+        }
+    }
+    let mut sigs: Vec<ExtCallSig> = Vec::new();
+    let mut entries: Vec<(String, usize)> = Vec::new();
+    for sym in missing {
+        let base = sym
+            .strip_prefix(EXT_CALL_PREFIX)
+            .or_else(|| sym.strip_prefix(EXT_REC_PREFIX))
+            .unwrap_or(sym);
+        let Some(sig) = by_name.get(base) else {
+            return Ok(None);
+        };
+        let index = match sigs.iter().position(|s| s.name == sig.name) {
+            Some(i) => i,
+            None => {
+                sigs.push(sig.clone());
+                sigs.len() - 1
+            }
+        };
+        entries.push((sym.clone(), index));
+    }
+    let mp = &sim_code.makefileParams;
+    let prefix = sim_code.fileNamePrefix.to_string();
+    let symbols: Vec<String> = sigs.iter().map(|s| s.name.clone()).collect();
+    let sources: Vec<String> = lst(&sim_code.externalFunctionIncludes)
+        .map(|s| s.to_string())
+        .chain(ext.sources.iter().cloned())
+        .collect();
+    // Opened from wherever the run is.
+    let absolute = |l: &String| match l.contains(['/', '\\']) {
+        true => std::fs::canonicalize(l).map_or_else(|_| l.clone(), |p| p.to_string_lossy().into_owned()),
+        false => l.clone(),
+    };
+    let mut paths: Vec<String> = ext
+        .native
+        .iter()
+        .chain(&ext.fallback)
+        .filter(|l| !ext.native_system.contains(l))
+        .map(absolute)
+        .collect();
+    let built = if !sources.is_empty() {
+        let structs = crate::CodegenWasmJitFunctions::external_struct_sources(&sim_code.recordDecls, &sigs)?;
+        let includes = ExtIncludes {
+            sources: std::iter::once(structs.prelude)
+                .chain(sources)
+                .chain(std::iter::once(structs.wrappers))
+                .filter(|s| !s.is_empty())
+                .collect(),
+            include_dirs: lst(&mp.includes).map(|s| s.to_string()).collect(),
+            libs: ext.native.iter().chain(&ext.fallback).cloned().collect(),
+            system_libs: ext.system_for_include.clone(),
+            archives: ext.archives.clone(),
+            symbols,
+            ccompiler: mp.ccompiler.to_string(),
+            cflags: mp.cflags.to_string(),
+            dllext: mp.dllext.to_string(),
+            prefix: prefix.clone(),
+            record_wrapped: structs.wrapped,
+        };
+        includes.compile(&sigs).map(|b| {
+            notes.extend(b.note);
+            Some(b.path)
+        })
+    } else if !ext.archives.is_empty() {
+        ExtArchives {
+            archives: ext.archives.clone(),
+            symbols,
+            ccompiler: mp.ccompiler.to_string(),
+            dllext: mp.dllext.to_string(),
+            prefix: prefix.clone(),
+        }
+        .link()
+        .map(Some)
+    } else {
+        Ok(None)
+    };
+    match built {
+        Ok(path) => paths.extend(path.as_ref().map(absolute)),
+        Err(e) => {
+            notes.push(e);
+            return Ok(None);
+        }
+    }
+    let table = native_externals_table(&sigs, &paths, &ext.native_system);
+    let stub = native_stub(&entries, &sigs, &table)?;
+    let name = format!("{prefix}_natives.wasm");
+    write_output(&name, &stub).map_err(|_| "CodegenWasmJit: write failed")?;
+    Ok(Some(ExtLibrary {
+        name,
+        bytes: stub,
+        fixed: false,
+    }))
+}
+
+/// The side module the model reaches its native externals through. Each export
+/// stores its arguments in a frame of 8-byte slots, calls
+/// `omc_native_call(index, frame, table, table_len)` and loads the return value
+/// from the slot after them. A non-zero result is the message of the error the
+/// call raised, raised again here with `ModelicaError`. The table follows the
+/// frame in memory, and is in [`NATIVES_SECTION`] too for a host that reads the
+/// module. MSL's `usertab` is one more export, called with
+/// `marshal::USERTAB`, so a native `Include` can define it.
+#[cfg(not(target_arch = "wasm32"))]
+fn native_stub(entries: &[(String, usize)], sigs: &[ExtCallSig], table: &str) -> Result<Vec<u8>> {
+    use openmodelica_wasm_jit::sig::{ExtLang, WTy};
+    use we::Instruction as I;
+    let val = |t: &openmodelica_wasm_jit::sig::SigTy| match t.wty() {
+        WTy::I32 => we::ValType::I32,
+        WTy::F64 => we::ValType::F64,
+    };
+    let mem = |offset: u32, wty: WTy| we::MemArg {
+        offset: offset as u64,
+        align: if wty == WTy::F64 { 3 } else { 2 },
+        target: we::MemArgTarget::Memory(0),
+        ordering: None,
+    };
+    let mut types = we::TypeSection::new();
+    types.ty().function([we::ValType::I32; 4], [we::ValType::I32]);
+    types.ty().function([we::ValType::I32], []);
+    let fn_sigs: Vec<_> = sigs
+        .iter()
+        .map(|s| match s.lang {
+            ExtLang::Fortran77 => s.wasm_sig_f77_shared(),
+            ExtLang::C => s.wasm_sig_c_shared(),
+        })
+        .collect();
+    let usertab = !entries.iter().any(|(sym, _)| sym == "usertab");
+    let mut slots = if usertab { 6 } else { 1 };
+    for fs in &fn_sigs {
+        types
+            .ty()
+            .function(fs.params.iter().map(val), fs.results.iter().map(val));
+        slots = slots.max(fs.params.len() as u32 + 1);
+    }
+    let usertab_ty = 2 + fn_sigs.len() as u32;
+    types.ty().function([we::ValType::I32; 5], [we::ValType::I32]);
+    let mut imports = we::ImportSection::new();
+    imports.import(
+        "env",
+        "memory",
+        we::MemoryType {
+            minimum: 0,
+            maximum: None,
+            memory64: false,
+            shared: false,
+            page_size_log2: None,
+        },
+    );
+    imports.import(
+        "env",
+        "__memory_base",
+        we::GlobalType {
+            val_type: we::ValType::I32,
+            mutable: false,
+            shared: false,
+        },
+    );
+    imports.import("env", "omc_native_call", we::EntityType::Function(0));
+    imports.import("env", "ModelicaError", we::EntityType::Function(1));
+    let mut functions = we::FunctionSection::new();
+    let mut exports = we::ExportSection::new();
+    let mut code = we::CodeSection::new();
+    let usertab_sig = (vec![WTy::I32; 5], vec![WTy::I32]);
+    let stubs = entries
+        .iter()
+        .map(|(sym, index)| {
+            let fs = &fn_sigs[*index];
+            let wty = |t: &openmodelica_wasm_jit::sig::SigTy| t.wty();
+            (
+                sym.as_str(),
+                *index as u32 + 2,
+                *index as i32,
+                (
+                    fs.params.iter().map(wty).collect::<Vec<_>>(),
+                    fs.results.iter().map(wty).collect::<Vec<_>>(),
+                ),
+            )
+        })
+        .chain(usertab.then(|| {
+            (
+                "usertab",
+                usertab_ty,
+                openmodelica_wasm_jit::marshal::USERTAB as i32,
+                usertab_sig,
+            )
+        }));
+    for (k, (sym, ty, index, (params, results))) in stubs.enumerate() {
+        let func = k as u32 + 2;
+        functions.function(ty);
+        exports.export(sym, we::ExportKind::Func, func);
+        let msg = params.len() as u32;
+        let mut f = we::Function::new([(1, we::ValType::I32)]);
+        for (p, t) in params.iter().enumerate() {
+            f.instruction(&I::GlobalGet(0));
+            f.instruction(&I::LocalGet(p as u32));
+            f.instruction(&match t {
+                WTy::F64 => I::F64Store(mem(8 * p as u32, WTy::F64)),
+                WTy::I32 => I::I32Store(mem(8 * p as u32, WTy::I32)),
+            });
+        }
+        f.instruction(&I::I32Const(index));
+        f.instruction(&I::GlobalGet(0));
+        f.instruction(&I::GlobalGet(0));
+        f.instruction(&I::I32Const(8 * slots as i32));
+        f.instruction(&I::I32Add);
+        f.instruction(&I::I32Const(table.len() as i32));
+        f.instruction(&I::Call(0));
+        f.instruction(&I::LocalTee(msg));
+        f.instruction(&I::If(we::BlockType::Empty));
+        f.instruction(&I::LocalGet(msg));
+        f.instruction(&I::Call(1));
+        f.instruction(&I::End);
+        if let Some(r) = results.first() {
+            let at = 8 * params.len() as u32;
+            f.instruction(&I::GlobalGet(0));
+            f.instruction(&match r {
+                WTy::F64 => I::F64Load(mem(at, WTy::F64)),
+                WTy::I32 => I::I32Load(mem(at, WTy::I32)),
+            });
+        }
+        f.instruction(&I::End);
+        code.function(&f);
+    }
+    let mut data = we::DataSection::new();
+    let mut bytes = vec![0u8; 8 * slots as usize];
+    bytes.extend_from_slice(table.as_bytes());
+    data.active(0, &we::ConstExpr::global_get(0), bytes);
+    let mut m = we::Module::new();
+    m.section(&types)
+        .section(&imports)
+        .section(&functions)
+        .section(&exports)
+        .section(&code)
+        .section(&data)
+        .section(&we::CustomSection {
+            name: NATIVES_SECTION.into(),
+            data: table.as_bytes().into(),
+        });
+    Ok(add_dylink0_sized(&m.finish(), 8 * slots + table.len() as u32, 3, 0))
 }

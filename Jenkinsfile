@@ -581,7 +581,7 @@ pipeline {
           }
         }
 
-        // The Rust omc with the wasm-jit target: no C compiler or linker per
+        // The Rust omc with the cranelift target: no C code to compile per
         // model, which is where the ~1000 runs went. The rust image because that
         // is the glibc the unstashed omc was built against.
         stage('14 testsuite-compliance') {
@@ -599,7 +599,7 @@ pipeline {
           }
           environment {
             LIBRARIES = "/cache/omlibrary"
-            COMPLIANCEEXTRAFLAGS = "--simCodeTarget=wasm-jit"
+            COMPLIANCEEXTRAFLAGS = "--simCodeTarget=cranelift"
             COMPLIANCEEXTRAREPORTFLAGS = "--expectedFailures=.CI/compliance.failures --flakyTests=.CI/compliance.flaky"
             COMPLIANCEPREFIX = "compliance"
           }

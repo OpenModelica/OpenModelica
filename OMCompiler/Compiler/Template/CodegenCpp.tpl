@@ -2663,7 +2663,7 @@ case SPARSITY_ROW(equation_iterators = iters, dependencies = deps, solved_crefs 
   let flatIdx = <<<%(iters |> it => forIteratorBodyCpp(it, context, &preExp, &varDecls, simCode, &extraFuncs, &extraFuncsDecl, extraFuncsNamespace, stateDerVectorName, useFlatArrayNotation) ;separator="")%>0<%(iters |> it => ")" ;separator="")%>>>
   let body = (scs |> sc => sparsitySolvedCrefCpp(sc, deps, listEmpty(iters), flatIdx, jacHT, context, &varDecls, simCode, &extraFuncs, &extraFuncsDecl, extraFuncsNamespace, stateDerVectorName, useFlatArrayNotation) ;separator="\n")
   <<
-  /* <%System.stringReplace(System.stringReplace(CodegenUtil.crefStrNoUnderscore(equation_name), "/*", ""), "*/", "")%> */
+  /* <%System.stringReplace(System.stringReplace(crefStrNoUnderscore(equation_name), "/*", ""), "*/", "")%> */
   <%preExp%>
   <%forIter%>
     <%body%>
@@ -2712,8 +2712,8 @@ template sparsitySolvedCrefCpp(ComponentRef sc, list<tuple<ComponentRef, Depende
           <%tails%>
         }
         >>
-      else 'return false; /* unsupported subscripts of <%CodegenUtil.crefStrNoUnderscore(sc)%> */'
-  else 'return false; /* <%CodegenUtil.crefStrNoUnderscore(sc)%> not found */'
+      else 'return false; /* unsupported subscripts of <%crefStrNoUnderscore(sc)%> */'
+  else 'return false; /* <%crefStrNoUnderscore(sc)%> not found */'
 end sparsitySolvedCrefCpp;
 
 template sparsityColumnCpp(ComponentRef seed, Dependency dep, Boolean rep, String regular, HashTableCrefSimVar.HashTable jacHT, Context context, Text &varDecls,
@@ -2737,7 +2737,7 @@ template sparsityColumnCpp(ComponentRef seed, Dependency dep, Boolean rep, Strin
         case SOME(ev as SIMVAR(__)) then
           sparsityEntryCpp(jacobianVarOffsetCpp(ev, jacHT, context, &varDecls, simCode, &extraFuncs, &extraFuncsDecl, extraFuncsNamespace, stateDerVectorName, useFlatArrayNotation))
         else sparsityColumnElementsCpp(seed, off, context, &varDecls, simCode, &extraFuncs, &extraFuncsDecl, extraFuncsNamespace, stateDerVectorName, useFlatArrayNotation)
-  else 'return false; /* <%CodegenUtil.crefStrNoUnderscore(seed)%> not found */'
+  else 'return false; /* <%crefStrNoUnderscore(seed)%> not found */'
 end sparsityColumnCpp;
 
 template regularDependencyCpp(ComponentRef seed, Dependency dep)
@@ -2767,7 +2767,7 @@ template sparsityColumnElementsCpp(ComponentRef seed, String off, Context contex
       <%tails%>
     }
     >>
-  else 'return false; /* unsupported subscripts of <%CodegenUtil.crefStrNoUnderscore(seed)%> */'
+  else 'return false; /* unsupported subscripts of <%crefStrNoUnderscore(seed)%> */'
 end sparsityColumnElementsCpp;
 
 template sparsityEntryCpp(String col)

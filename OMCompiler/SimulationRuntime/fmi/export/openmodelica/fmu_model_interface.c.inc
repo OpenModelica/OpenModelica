@@ -616,7 +616,7 @@ fmiXBoolean isCategoryLogged(ModelInstance *comp, int categoryIndex)
 
 static void omc_assert_fmi_common(threadData_t *threadData, fmiXStatus status, int categoryIndex, FILE_INFO info, const char *msg, va_list args)
 {
-  ModelInstance* c = threadData ? (ModelInstance*) threadData->localRoots[LOCAL_ROOT_FMI_DATA] : NULL;
+  ModelInstance* c = threadData ? (ModelInstance*) threadData->fmiComponent : NULL;
   char str[2048];
   if (c && !isCategoryLogged(c, categoryIndex)) {
     return;
@@ -703,7 +703,7 @@ static void (*messageFunctionNext)(int type, int stream, FILE_INFO info, int ind
 static void messageFunctionFMI(int type, int stream, FILE_INFO info, int indentNext, char *msg, int subline, const int *indexes)
 {
   threadData_t *threadData = (threadData_t*)pthread_getspecific(mmc_thread_data_key);
-  ModelInstance* c = threadData ? (ModelInstance*) threadData->localRoots[LOCAL_ROOT_FMI_DATA] : NULL;
+  ModelInstance* c = threadData ? (ModelInstance*) threadData->fmiComponent : NULL;
   if (c && c->fmuData && c->fmuData->simulationInfo && c->fmuData->simulationInfo->noThrowAsserts &&
       stream == OMC_LOG_ASSERT && type == OMC_LOG_TYPE_INFO && !c->_held_assert[0]) {
     if (info.lineStart) {
@@ -720,7 +720,7 @@ static void messageFunctionFMI(int type, int stream, FILE_INFO info, int indentN
 static void omc_terminate_fmi(FILE_INFO info, const char *msg, ...)
 {
   threadData_t *threadData = (threadData_t*)pthread_getspecific(mmc_thread_data_key);
-  ModelInstance* c = threadData ? (ModelInstance*) threadData->localRoots[LOCAL_ROOT_FMI_DATA] : NULL;
+  ModelInstance* c = threadData ? (ModelInstance*) threadData->fmiComponent : NULL;
   const char *str;
   va_list ap;
   va_start(ap, msg);
@@ -1477,7 +1477,7 @@ ModelInstance* FMIX(Instantiate)(fmiXString instanceName, OMC_FmuType fmuType, f
 
   comp->threadData = threadData;
   comp->fmuData = fmudata;
-  threadData->localRoots[LOCAL_ROOT_FMI_DATA] = comp;
+  threadData->fmiComponent = comp;
 
   // set all categories to on or off. SetDebugLogging should be called to choose specific categories.
   for (i = 0; i < NUMBER_OF_CATEGORIES; i++) {

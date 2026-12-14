@@ -89,6 +89,28 @@ pub fn parse(module: &[u8]) -> Option<Dylink> {
     None
 }
 
+/// The payload of the custom section `wanted`.
+pub fn custom_section<'a>(module: &'a [u8], wanted: &str) -> Option<&'a [u8]> {
+    if module.len() < 8 || &module[..4] != b"\0asm" {
+        return None;
+    }
+    let mut pos = 8;
+    while pos < module.len() {
+        let id = *module.get(pos)?;
+        pos += 1;
+        let size = uleb(module, &mut pos)? as usize;
+        let end = pos.checked_add(size)?;
+        if id == 0 {
+            let mut p = pos;
+            if name(module, &mut p)? == wanted {
+                return module.get(p..end);
+            }
+        }
+        pos = end;
+    }
+    None
+}
+
 fn parse_dylink0(body: &[u8]) -> Option<Dylink> {
     let mut out = Dylink::default();
     let mut pos = 0usize;
@@ -195,11 +217,6 @@ mod tests {
 //
 // Both hosts marshal by these rules, and an FMU export lays records out the same.
 
-/// The C struct a callee declares, in the wasm32 ABI (4-byte pointers).
-pub fn c_record_layout(fields: &[(arcstr::ArcStr, crate::sig::SigTy)]) -> crate::sig::CRecordLayout {
-    crate::sig::c_record_layout(fields, 4)
-}
-
 /// How the wasm C ABI passes a value.
 pub enum Abi {
     /// No members: no argument, no result.
@@ -222,41 +239,6 @@ pub fn abi_of(t: &crate::sig::SigTy) -> Abi {
         },
         other => Abi::Scalar(other.clone()),
     }
-}
-
-/// The member a single-member struct collapses to, as `(offset from the record
-/// object's base, type)`. Descends nested single-member records.
-pub fn record_leaf(fields: &[(arcstr::ArcStr, crate::sig::SigTy)]) -> (u32, crate::sig::SigTy) {
-    use crate::sig::SigTy;
-    let layout = crate::sig::record_layout(fields);
-    let off = layout.data_off + layout.field_off.first().copied().unwrap_or(0);
-    match fields.first().map(|(_, t)| t) {
-        Some(SigTy::Record { fields: inner, .. }) if inner.len() == 1 => {
-            // The member is itself a record *object*, so its own base is stored here.
-            let (inner_off, ty) = record_leaf(inner);
-            (off + inner_off, ty)
-        }
-        Some(t) => (off, t.clone()),
-        None => (off, SigTy::Int),
-    }
-}
-
-/// Whether the import can bind straight to the library's export: every argument
-/// and the result already have the representation C expects, so nothing has to be
-/// converted. `Ptr` qualifies — an external object is an opaque handle only the
-/// library dereferences.
-pub fn is_direct_call(sig: &crate::sig::ExtCallSig) -> bool {
-    use crate::sig::SigTy;
-    fn scalar(t: &SigTy) -> bool {
-        matches!(t, SigTy::Int | SigTy::Real | SigTy::Bool | SigTy::Ptr)
-    }
-    sig.lang == crate::sig::ExtLang::C
-        && sig
-            .args
-            .iter()
-            .enumerate()
-            .all(|(j, (t, is_out))| !*is_out && !sig.passes_by_ref(j, t) && scalar(t))
-        && sig.ret.as_ref().is_none_or(scalar)
 }
 
 // ── choosing the libraries a model needs ────────────────────────────────────
@@ -292,14 +274,6 @@ pub const PREBUILT_ABI: i32 = 2;
 
 pub fn generation_of(name: &str) -> Option<u64> {
     name.strip_prefix(GENERATION_PREFIX)?.parse().ok()
-}
-
-/// The module a bundle's manifest aliases `name` to: a `Library` name, or a
-/// NEEDED one (`libc++.so`).
-pub fn bundle_alias(bundle: &std::path::Path, name: &str) -> Option<std::path::PathBuf> {
-    let text = openmodelica_wasi::fs::read(&bundle.join(BUNDLE_MANIFEST).display().to_string()).ok()?;
-    let manifest: serde_json::Value = serde_json::from_slice(&text).ok()?;
-    Some(bundle.join(manifest.get("libraries")?.get(name)?.get("module")?.as_str()?))
 }
 
 /// [`libraries_for`] `symbols`, and the libraries omc carries that `libs` (a
@@ -341,4 +315,30 @@ fn push_with_needed(file: &'static str, out: &mut Vec<&'static str>) {
     // Everything the recursion added belongs in front of this one.
     let me = out.remove(at);
     out.push(me);
+}
+
+/// Whether the import can bind straight to the library's export: every argument
+/// and the result already have the representation C expects, so nothing has to be
+/// converted. `Ptr` qualifies — an external object is an opaque handle only the
+/// library dereferences.
+pub fn is_direct_call(sig: &crate::sig::ExtCallSig) -> bool {
+    use crate::sig::SigTy;
+    fn scalar(t: &SigTy) -> bool {
+        matches!(t, SigTy::Int | SigTy::Real | SigTy::Bool | SigTy::Ptr)
+    }
+    sig.lang == crate::sig::ExtLang::C
+        && sig
+            .args
+            .iter()
+            .enumerate()
+            .all(|(j, (t, is_out))| !*is_out && !sig.passes_by_ref(j, t) && scalar(t))
+        && sig.ret.as_ref().is_none_or(scalar)
+}
+
+/// The module a bundle's manifest aliases `name` to: a `Library` name, or a
+/// NEEDED one (`libc++.so`).
+pub fn bundle_alias(bundle: &std::path::Path, name: &str) -> Option<std::path::PathBuf> {
+    let text = openmodelica_wasi::fs::read(&bundle.join(BUNDLE_MANIFEST).display().to_string()).ok()?;
+    let manifest: serde_json::Value = serde_json::from_slice(&text).ok()?;
+    Some(bundle.join(manifest.get("libraries")?.get(name)?.get("module")?.as_str()?))
 }

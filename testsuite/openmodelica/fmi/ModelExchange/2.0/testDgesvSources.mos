@@ -2,6 +2,7 @@
 // keywords: FMI 2.0 export
 // status: correct
 // teardown_command: rm -rf FMUWithMatrixSolve.fmu FMUWithMatrixSolve.log FMUWithMatrixSolve_info.json
+// suite: smoke
 
 loadModel(Modelica);
 getErrorString();

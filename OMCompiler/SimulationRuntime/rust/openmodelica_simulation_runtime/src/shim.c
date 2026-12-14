@@ -495,4 +495,3 @@ void *omr_uri_to_filename(void *threadData, void *uri) {
   TD_INT(threadData, omr_td_off_error_stage) = saved_stage;
   return res;
 }
-

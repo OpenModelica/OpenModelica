@@ -895,7 +895,21 @@ mod dense_lu {
         };
     }
 }
-#[cfg(not(feature = "system-lapack"))]
+#[cfg(all(feature = "host-lapack", not(feature = "system-lapack")))]
+mod dense_lu {
+    #[link(wasm_import_module = "omc_lapack")]
+    unsafe extern "C" {
+        fn dgetrf(n: i32, a: *mut f64, ipiv: *mut i32) -> i32;
+        fn dgetrs(n: i32, a: *const f64, ipiv: *const i32, b: *mut f64);
+    }
+    pub fn getrf(n: usize, lu: &mut [f64], ipiv: &mut [i32]) -> i32 {
+        unsafe { dgetrf(n as i32, lu.as_mut_ptr(), ipiv.as_mut_ptr()) }
+    }
+    pub fn getrs(n: usize, lu: &[f64], ipiv: &[i32], b: &mut [f64]) {
+        unsafe { dgetrs(n as i32, lu.as_ptr(), ipiv.as_ptr(), b.as_mut_ptr()) }
+    }
+}
+#[cfg(not(any(feature = "system-lapack", feature = "host-lapack")))]
 mod dense_lu {
     pub fn getrf(n: usize, lu: &mut [f64], ipiv: &mut [i32]) -> i32 {
         openmodelica_lapack::dgetrf(n, n, lu, n, ipiv)

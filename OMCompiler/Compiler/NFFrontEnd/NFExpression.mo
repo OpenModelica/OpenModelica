@@ -1493,7 +1493,7 @@ public
     arr_ty := Type.ARRAY(Type.arrayElementType(ty), dims);
     outExp := ARRAY(arr_ty, listArray({}), true);
     // Lift the empty array with the dimensions preceeding the zero dimension.
-    outExp := liftArrayList(non_empty_dims, outExp);
+    outExp := liftArrayList(listReverseInPlace(non_empty_dims), outExp);
   end makeEmptyArray;
 
   function makeIntegerArray
@@ -2081,6 +2081,7 @@ public
     outExp := match call
       local
         Expression arg;
+        list<Expression> dims;
         Type ty;
 
       case Call.TYPED_CALL(arguments = {arg})
@@ -2093,6 +2094,12 @@ public
 
       case Call.TYPED_ARRAY_CONSTRUCTOR()
         then applySubscriptArrayConstructor(subscript, call, restSubscripts);
+
+      // fill(e, n, ...)[i] = fill(e, ...)
+      case Call.TYPED_CALL(arguments = arg :: _ :: dims)
+        guard Call.isNamed(call, "fill") and Subscript.isIndex(subscript)
+        then applySubscripts(restSubscripts, if listEmpty(dims) then arg else
+          CALL(Call.TYPED_CALL(call.fn, Type.unliftArray(call.ty), call.var, call.purity, arg :: dims, call.attributes)), applyToScope);
 
       else makeSubscriptedExp(subscript :: restSubscripts, exp);
     end match;

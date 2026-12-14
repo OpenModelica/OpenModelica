@@ -62,7 +62,8 @@ static int rml_execution_failed(void)
   return 1;
 }
 
-int omc_model_main(int argc, char **argv, void (*setupDataStruc)(DATA*, threadData_t*), int daeMode, int measureTime)
+int omc_model_main(int argc, char **argv, void (*setupDataStruc)(DATA*, threadData_t*), int daeMode, int measureTime,
+                   void (*parmodInit)(DATA*, threadData_t*, size_t), void (*parmodDone)(void))
 {
   /*
     Set the error functions to be used for simulation.
@@ -97,6 +98,10 @@ int omc_model_main(int argc, char **argv, void (*setupDataStruc)(DATA*, threadDa
       if (omc_flag[FLAG_MOO_OPTIMIZATION]) {
         res = _main_OptimizationRuntime(argc, argv, &data, threadData);
       } else {
+        if (parmodInit) {
+          int numThreads = omc_flag[FLAG_PARMODNUMTHREADS] ? atoi(omc_flagValue[FLAG_PARMODNUMTHREADS]) : 0;
+          parmodInit(&data, threadData, numThreads);
+        }
         res = _main_SimulationRuntime(argc, argv, &data, threadData);
       }
     }
@@ -112,6 +117,9 @@ int omc_model_main(int argc, char **argv, void (*setupDataStruc)(DATA*, threadDa
     OMC_CATCH_TOP(return rml_execution_failed());
   }
 
+  if (parmodDone) {
+    parmodDone();
+  }
   fflush(NULL);
   return res;
 }

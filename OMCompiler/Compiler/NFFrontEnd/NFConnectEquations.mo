@@ -277,7 +277,7 @@ protected
 algorithm
   c1 := listHead(elements);
 
-  if Connector.variability(c1) > Variability.PARAMETER then
+  if Connector.variability(c1) >= Variability.DISCRETE then
     equations := list(makeEqualityEquation(c1.name, c1.source, c2.name, c2.source)
       for c2 in listRest(elements));
     // collect inputs and outputs that are inside in connections if --exposeLocalIOs > 0
@@ -1464,10 +1464,21 @@ function lookupVarAttr
 protected
   Variable var;
   Binding binding;
+  Expression exp;
+  list<Subscript> subs;
 algorithm
   var := lookupVar(varName, variables);
   binding := Variable.lookupTypeAttribute(attrName, var);
   attrValue := Binding.typedExp(binding);
+
+  // an element of an array variable (e.g. of merged components) gets the element of an array attribute
+  if isSome(attrValue) and not ComponentRef.isEqual(varName, var.name) then
+    SOME(exp) := attrValue;
+    subs := ComponentRef.subscriptsAllFlat(varName);
+    if not listEmpty(subs) and listLength(subs) <= Type.dimensionCount(Expression.typeOf(exp)) then
+      attrValue := SOME(SimplifyExp.simplify(Expression.applySubscripts(subs, exp)));
+    end if;
+  end if;
 end lookupVarAttr;
 
 function lookupAttrInVar
