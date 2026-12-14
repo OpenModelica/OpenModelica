@@ -227,7 +227,7 @@ end FigureCurve3;
 template figureCrefName(DAE.ComponentRef cref)
  "A cref formatted exactly like a variable name in modelDescription.xml."
 ::=
-  Util.escapeModelicaStringToXmlString(System.stringReplace(crefStrNoUnderscore(cref),"$", "_D_"))
+  Util.escapeModelicaStringToXmlString(System.stringReplace(CodegenUtil.crefStrNoUnderscore(cref),"$", "_D_"))
 end figureCrefName;
 
 template figureStrAttr(String name, String value)
@@ -344,7 +344,7 @@ template TerminalMember3(FmiTerminalMember member)
 ::=
 match member
 case FMI_TERMINAL_MEMBER(__) then
-  let varName = Util.escapeModelicaStringToXmlString(System.stringReplace(crefStrNoUnderscore(variable),"$", "_D_"))
+  let varName = Util.escapeModelicaStringToXmlString(System.stringReplace(CodegenUtil.crefStrNoUnderscore(variable),"$", "_D_"))
   '<TerminalMemberVariable variableName="<%varName%>" memberName="<%Util.escapeModelicaStringToXmlString(memberName)%>" variableKind="<%variableKind%>"/>'
 end TerminalMember3;
 
@@ -539,7 +539,7 @@ template DaeResidualVariable3(SimVar simVar, String daeModeVR)
 ::=
 match simVar
 case SIMVAR(__) then
-  let nm = Util.escapeModelicaStringToXmlString(System.stringReplace(crefStrNoUnderscore(name),"$", "_D_"))
+  let nm = Util.escapeModelicaStringToXmlString(System.stringReplace(CodegenUtil.crefStrNoUnderscore(name),"$", "_D_"))
   '<Float64 name="<%nm%>" valueReference="<%intAdd(stringInt(daeModeVR), intAdd(1, index))%>" causality="local" variability="continuous" initial="calculated" description="DAE-mode residual <%index%>"/>'
 end DaeResidualVariable3;
 
@@ -712,7 +712,7 @@ template AliasElement3(SimVar aliasVar)
 ::=
 match aliasVar
 case SIMVAR(__) then
-  let nm = Util.escapeModelicaStringToXmlString(System.stringReplace(crefStrNoUnderscore(Util.getOption(exportVar)),"$", "_D_"))
+  let nm = Util.escapeModelicaStringToXmlString(System.stringReplace(CodegenUtil.crefStrNoUnderscore(Util.getOption(exportVar)),"$", "_D_"))
   let desc = if comment then ' description="<%Util.escapeModelicaStringToXmlString(comment)%>"'
   '    <Alias name="<%nm%>"<%desc%>/>'
 end AliasElement3;
@@ -794,7 +794,7 @@ template VariableCommonAttributes3(SimVar simVar, SimCode simCode)
 ::=
 match simVar
 case SIMVAR(__) then
-  let name = Util.escapeModelicaStringToXmlString(System.stringReplace(crefStrNoUnderscore(Util.getOption(exportVar)),"$", "_D_"))
+  let name = Util.escapeModelicaStringToXmlString(System.stringReplace(CodegenUtil.crefStrNoUnderscore(Util.getOption(exportVar)),"$", "_D_"))
   let valueReference = SimCodeCodegenUtil.getFMI3ValueReference(simVar, simCode)
   let description = if comment then 'description="<%Util.escapeModelicaStringToXmlString(comment)%>" '
   let variability_ = getVariability2(variability)
@@ -813,7 +813,7 @@ template BinaryVariableAttributes3(SimVar simVar, SimCode simCode)
 ::=
 match simVar
 case SIMVAR(__) then
-  let nm = Util.escapeModelicaStringToXmlString(System.stringReplace(crefStrNoUnderscore(name),"$", "_D_"))
+  let nm = Util.escapeModelicaStringToXmlString(System.stringReplace(CodegenUtil.crefStrNoUnderscore(name),"$", "_D_"))
   let valueReference = SimCodeCodegenUtil.getFMI3ValueReference(simVar, simCode)
   let description = if comment then 'description="<%Util.escapeModelicaStringToXmlString(comment)%>" '
   <<

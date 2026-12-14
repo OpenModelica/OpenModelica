@@ -1136,16 +1136,16 @@ let &sub = buffer ""
  match simVar
   case SIMVAR(arrayCref=SOME(c),aliasvar=NOALIAS()) then
     <<
-    /* <%crefStrNoUnderscore(c)%> */
+    /* <%CodegenUtil.crefStrNoUnderscore(c)%> */
     // #define <%cref(c, &sub)%> data->simulationInfo->daeModeData-><%arrayName%>[<%index%>]
 
-    /* <%crefStrNoUnderscore(name)%> */
+    /* <%CodegenUtil.crefStrNoUnderscore(name)%> */
     // #define <%cref(name, &sub)%> data->simulationInfo->daeModeData-><%arrayName%>[<%index%>]
 
     >>
   case SIMVAR(aliasvar=NOALIAS()) then
     <<
-    /* <%crefStrNoUnderscore(name)%> */
+    /* <%CodegenUtil.crefStrNoUnderscore(name)%> */
     // #define <%cref(name, &sub)%> data->simulationInfo->daeModeData-><%arrayName%>[<%index%>]
 
     >>
@@ -1683,7 +1683,7 @@ template functionUpdateStructuralParameters(list<SimVar> intParamVars, list<SimV
   if hasStructuralUpdate(intParamVars, inputVars) then
   let body = (intParamVars |> v as SIMVAR(initialValue = SOME(e)) =>
     if isStructuralParameter(v) then
-      '<%structuralParameterStart(v)%> = <%structuralParameterExp(e)%>; /* <%crefStrNoUnderscore(v.name)%> */'
+      '<%structuralParameterStart(v)%> = <%structuralParameterExp(e)%>; /* <%CodegenUtil.crefStrNoUnderscore(v.name)%> */'
     ;separator="\n")
   let inputs = if hasSymbolicDims(inputVars) then
     'data->modelData->nInputVars = <%structuralParameterExp(numScalarElemsBeforeExp(inputVars, listLength(inputVars)))%>;'
@@ -1836,17 +1836,17 @@ let &sub = buffer ""
  match simVar
   case SIMVAR(arrayCref=SOME(c),aliasvar=NOALIAS()) then
     <<
-    /* <%crefStrNoUnderscore(c)%> */
+    /* <%CodegenUtil.crefStrNoUnderscore(c)%> */
     #define <%cref(c, &sub)%> data->simulationInfo-><%arrayName%>[<%index%>]
 
-    /* <%crefStrNoUnderscore(name)%> */
+    /* <%CodegenUtil.crefStrNoUnderscore(name)%> */
     #define <%cref(name, &sub)%> data->simulationInfo-><%arrayName%>[<%index%>]
     #define _<%cref(name, &sub)%>(i) <%cref(name, &sub)%>
 
     >>
   case SIMVAR(aliasvar=NOALIAS()) then
     <<
-    /* <%crefStrNoUnderscore(name)%> */
+    /* <%CodegenUtil.crefStrNoUnderscore(name)%> */
     #define <%cref(name, &sub)%> data->simulationInfo-><%arrayName%>[<%index%>]
     #define _<%cref(name, &sub)%>(i) <%cref(name, &sub)%>
 
@@ -1861,12 +1861,12 @@ let &sub = buffer ""
   match simVar
   case SIMVAR(arrayCref=SOME(c),aliasvar=NOALIAS()) then
     <<
-    /* <%crefStrNoUnderscore(c)%> */
+    /* <%CodegenUtil.crefStrNoUnderscore(c)%> */
     #define _<%cref(c, &sub)%>(i) data->localData[i]-><%arrayName%>[<%index%>]
     #define <%cref(c, &sub)%> _<%cref(c, &sub)%>(0)
     #define <%cref(crefPrefixPre(c), &sub)%> data->simulationInfo-><%arrayName%>Pre[<%index%>]
 
-    /* <%crefStrNoUnderscore(name)%> */
+    /* <%CodegenUtil.crefStrNoUnderscore(name)%> */
     #define _<%cref(name, &sub)%>(i) data->localData[i]-><%arrayName%>[<%index%>]
     #define <%cref(name, &sub)%> _<%cref(name, &sub)%>(0)
     #define <%cref(crefPrefixPre(name), &sub)%> data->simulationInfo-><%arrayName%>Pre[<%index%>]
@@ -1874,7 +1874,7 @@ let &sub = buffer ""
     >>
   case SIMVAR(aliasvar=NOALIAS()) then
     <<
-    /* <%crefStrNoUnderscore(name)%> */
+    /* <%CodegenUtil.crefStrNoUnderscore(name)%> */
     #define _<%cref(name, &sub)%>(i) data->localData[i]-><%arrayName%>[<%index%>]
     #define <%cref(name, &sub)%> _<%cref(name, &sub)%>(0)
     #define <%cref(crefPrefixPre(name), &sub)%> data->simulationInfo-><%arrayName%>Pre[<%index%>]
@@ -2007,7 +2007,7 @@ let &sub = buffer ""
         case v as SIMVAR(aliasvar=NOALIAS(), type_=T_ARRAY()) then
           if isSymbolicArrayVar(v) then inputNamesResizable(v, offset) else
           (arrayElementSubscripts(v) |> subscript hasindex k =>
-            'names[<%intAdd(numScalarElemsBefore(inputVars, i0), k)%>] = (char *) "<%Util.escapeModelicaStringToCString(crefStrNoUnderscore(name))%>[<%subscript%>]";'
+            'names[<%intAdd(numScalarElemsBefore(inputVars, i0), k)%>] = (char *) "<%Util.escapeModelicaStringToCString(CodegenUtil.crefStrNoUnderscore(name))%>[<%subscript%>]";'
           ;separator="\n")
         case SIMVAR(aliasvar=NOALIAS()) then
         'names[<%offset%>] = (char *) <%inputData(simVar)%>[<%index%>].info.name;'
@@ -2050,7 +2050,7 @@ template inputNamesResizable(SimVar var, Text offset)
       for (k = 0; k < n; k++) {
         rest = k;
         for (j = <%ndims%> - 1; j >= 0; j--) { idx[j] = (long) (rest % (size_t) dims[j]) + 1; rest /= (size_t) dims[j]; }
-        pos = snprintf(buf, sizeof(buf), "%s[", "<%Util.escapeModelicaStringToCString(crefStrNoUnderscore(name))%>");
+        pos = snprintf(buf, sizeof(buf), "%s[", "<%Util.escapeModelicaStringToCString(CodegenUtil.crefStrNoUnderscore(name))%>");
         for (j = 0; j < <%ndims%> && pos < (int) sizeof(buf); j++) pos += snprintf(buf + pos, sizeof(buf) - pos, j ? ",%ld" : "%ld", idx[j]);
         if (pos < (int) sizeof(buf)) snprintf(buf + pos, sizeof(buf) - pos, "]");
         names[<%offset%> + k] = strdup(buf);
@@ -3146,7 +3146,7 @@ template linearSystemSetIterVars(list<SimVar> vars, Text &sub)
   (simVarIndexRuns(vars) |> (pos, idx, len, kind, firstVar) =>
     match firstVar case var as SIMVAR() then
       if intEq(kind, 1) then if intGt(len, 1) then
-        'memcpy(&data->localData[0]->realVars[<%idx%>], xloc + <%pos%>, <%len%> * sizeof(double)); /* <%crefCComment(var, crefStrNoUnderscore(var.name))%> ... */'
+        'memcpy(&data->localData[0]->realVars[<%idx%>], xloc + <%pos%>, <%len%> * sizeof(double)); /* <%crefCComment(var, CodegenUtil.crefStrNoUnderscore(var.name))%> ... */'
       else '<%cref(var.name, &sub)%> = xloc[<%pos%>];'
       else '<%cref(var.name, &sub)%> = xloc[<%pos%>];'
   ;separator="\n")
@@ -3551,7 +3551,7 @@ template generateStaticInitialData(list<ComponentRef> crefs, String indexName, S
 ::=
   let systemType = 'NONLINEAR_SYSTEM_DATA'
   let bodyStaticData = (crefs |> cr hasindex i0 =>
-    let cComment = '/* static nls data for <%crefStrNoUnderscore(cr)%> */'
+    let cComment = '/* static nls data for <%CodegenUtil.crefStrNoUnderscore(cr)%> */'
     if nlsResizableCref(cr) then
       match cref2simvar(crefRemovePrePrefix(cr), getSimCode())
         case v as SIMVAR(type_=T_REAL(__))
@@ -6005,7 +6005,7 @@ template getVarNameC(list<SimVar> simVars, String arrayName)
 ::=
   simVars |> var hasindex arrindex fromindex 1 => (match var
     case SIMVAR(__) then
-      <<"  Real '<%arrayName%>_<%Util.escapeModelicaStringToCString(escapeSingleQuoteIdent(crefStrNoUnderscore(name)))%>' = <%arrayName%>[<%arrindex%>];\n">>
+      <<"  Real '<%arrayName%>_<%Util.escapeModelicaStringToCString(escapeSingleQuoteIdent(CodegenUtil.crefStrNoUnderscore(name)))%>' = <%arrayName%>[<%arrindex%>];\n">>
     end match) ;separator="\n"
 end getVarNameC;
 
@@ -6014,7 +6014,7 @@ template getVarNameMatlab(list<SimVar> simVars, String arrayName) "template getV
 ::=
   simVars |> var hasindex arrindex fromindex 1 => (match var
     case SIMVAR(__) then
-      <<'<%crefStrMatlabSafe(name)%>'>>
+      <<'<%CodegenUtil.crefStrMatlabSafe(name)%>'>>
     end match) ;separator=","
 end getVarNameMatlab;
 
@@ -6023,7 +6023,7 @@ template getVarNamePython(list<SimVar> simVars, String arrayName) "template getV
 ::=
   simVars |> var hasindex arrindex fromindex 0 => (match var
     case SIMVAR(__) then
-      <<'<%crefStrMatlabSafe(name)%>'>>
+      <<'<%CodegenUtil.crefStrMatlabSafe(name)%>'>>
     end match) ;separator=","
 end getVarNamePython;
 
@@ -6032,7 +6032,7 @@ template getVarNameJulia(list<SimVar> simVars, String arrayName) "template getVa
 ::=
   simVars |> var hasindex arrindex fromindex 0 => (match var
     case SIMVAR(__) then
-      <<\"<%crefStrMatlabSafe(name)%>\">>
+      <<\"<%CodegenUtil.crefStrMatlabSafe(name)%>\">>
     end match) ;separator=","
 end getVarNameJulia;
 
@@ -6335,7 +6335,7 @@ case JACOBIAN_CONTEXT(jacHT=SOME(jacHT)) then
     match SimCodeCodegenUtil.scalarSparsityRow(row, jacHT)
     case SOME((rows as _ :: _, cols as _ :: _)) then
       <<
-      { /* <%System.stringReplace(System.stringReplace(crefStrNoUnderscore(eqn_name), "/*", ""), "*/", "")%> fill */
+      { /* <%System.stringReplace(System.stringReplace(CodegenUtil.crefStrNoUnderscore(eqn_name), "/*", ""), "*/", "")%> fill */
         static const unsigned int _sr[] = {<%(rows |> r => r ;separator=", ")%>};
         static const unsigned int _sc[] = {<%(cols |> c => c ;separator=", ")%>};
         unsigned int _r, _c;
@@ -6357,10 +6357,10 @@ match row
     let bodyCode = (solved_crefs |> sc hasindex k =>
       resizableFillDepsForRow(row, nCols, k, sc, context, &preExp, &varDecls, &varFrees, &auxFunction, &sub)
     ;separator="\n")
-    let scNames = (solved_crefs |> sc => System.stringReplace(System.stringReplace(crefStrNoUnderscore(sc), "/*", ""), "*/", "") ;separator=", ")
+    let scNames = (solved_crefs |> sc => System.stringReplace(System.stringReplace(CodegenUtil.crefStrNoUnderscore(sc), "/*", ""), "*/", "") ;separator=", ")
     if bodyCode then
       <<
-      /* <%crefStrNoUnderscore(equation_name)%> [<%scNames%>] fill */
+      /* <%CodegenUtil.crefStrNoUnderscore(equation_name)%> [<%scNames%>] fill */
       <%forIter%>
         <%bodyCode%>
       <%forTail%>
@@ -6632,7 +6632,7 @@ template resizableColFillRegular(ComponentRef seed, String nCols, String rowExpr
     case v as SIMVAR() then
       if intLt(v.index, 0) then ''
       else
-      let seedComment = '/* <%System.stringReplace(System.stringReplace(crefStrNoUnderscore(seed), "/*", ""), "*/", "")%> */'
+      let seedComment = '/* <%System.stringReplace(System.stringReplace(CodegenUtil.crefStrNoUnderscore(seed), "/*", ""), "*/", "")%> */'
       <<
       <%seedComment%>
       addSparsePair(&_sp_pairs, <%jacobianVarOffset(v, context)%> + _wr<%k%>, <%rowExpr%>);
@@ -6644,7 +6644,7 @@ end resizableColFillRegular;
 template resizableColFill(ComponentRef seed, String nCols, String rowExpr, Context context, Text &preExp, Text &varDecls, Text &varFrees, Text &auxFunction)
 "Elements of a partially covered array have their own seed index, use it if the seed is stored exactly."
 ::=
-  let seedComment = '/* <%System.stringReplace(System.stringReplace(crefStrNoUnderscore(seed), "/*", ""), "*/", "")%> */'
+  let seedComment = '/* <%System.stringReplace(System.stringReplace(CodegenUtil.crefStrNoUnderscore(seed), "/*", ""), "*/", "")%> */'
   match context
   case JACOBIAN_CONTEXT(jacHT=SOME(jacHT)) then
     match crefSubs(seed)
@@ -6663,7 +6663,7 @@ end resizableColFill;
 template resizableColFillBase(ComponentRef seed, String nCols, String rowExpr, Context context, Text &preExp, Text &varDecls, Text &varFrees, Text &auxFunction)
 "Add one entry: addSparsePair(col, row)."
 ::=
-  let seedComment = '/* <%System.stringReplace(System.stringReplace(crefStrNoUnderscore(seed), "/*", ""), "*/", "")%> */'
+  let seedComment = '/* <%System.stringReplace(System.stringReplace(CodegenUtil.crefStrNoUnderscore(seed), "/*", ""), "*/", "")%> */'
   match context
   case JACOBIAN_CONTEXT(jacHT=SOME(jacHT)) then
     match simVarFromHT(crefStripSubs(seed), jacHT)
@@ -6750,7 +6750,7 @@ template resizableColFillBase(ComponentRef seed, String nCols, String rowExpr, C
         case WHOLEDIM() :: WHOLEDIM() :: WHOLEDIM() :: _ then
           // 3 or more whole dims (e.g. element[:, :, :].T): all elements of the variable
           match allWholeSubs(crefSubs(seed))
-          case "" then error(sourceInfo(), 'unsupported mix of whole and other subscripts in seed <%crefStrNoUnderscore(seed)%>')
+          case "" then error(sourceInfo(), 'unsupported mix of whole and other subscripts in seed <%CodegenUtil.crefStrNoUnderscore(seed)%>')
           else
             let total = wholeDimsSize(crefDims(seed), context, &preExp, &varDecls, &varFrees, &auxFunction)
             <<
@@ -8175,7 +8175,7 @@ template whenOperators(list<WhenOperator> whenOps, Context context, Text &varDec
       <<
       <%preExp%>
       <%lhs%>
-      infoStreamPrint(OMC_LOG_EVENTS, 0, "reinit <%crefStrNoUnderscore(stateVar)%> = <%crefToPrintfArg(stateVar)%>", <%cref(stateVar, &sub)%>);
+      infoStreamPrint(OMC_LOG_EVENTS, 0, "reinit <%CodegenUtil.crefStrNoUnderscore(stateVar)%> = <%crefToPrintfArg(stateVar)%>", <%cref(stateVar, &sub)%>);
       data->simulationInfo->needToIterate = 1;
       >>
     case TERMINATE(__) then

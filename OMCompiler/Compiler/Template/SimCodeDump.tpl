@@ -44,7 +44,7 @@ template dumpVarsShort(list<SimVar> vars)
 ::=
   let varsString = (vars |> v as SIMVAR(__) hasindex index0 =>
   <<
-  <%index0%>: <%Util.escapeModelicaStringToXmlString(crefStrNoUnderscore(v.name))%>
+  <%index0%>: <%Util.escapeModelicaStringToXmlString(CodegenUtil.crefStrNoUnderscore(v.name))%>
   >>
   ;separator="\n";empty)
   <<
