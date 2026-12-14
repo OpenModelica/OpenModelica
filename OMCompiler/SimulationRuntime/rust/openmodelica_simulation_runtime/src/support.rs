@@ -1449,6 +1449,7 @@ pub fn linear_systems_from_init_file(data: *mut DATA, threadData: *mut threadDat
         sys.initialAnalyticalJacobian = f.initialAnalyticalJacobian;
         sys.strictTearingFunctionCall = f.strictTearingFunctionCall;
         sys.checkConstraints = f.checkConstraints;
+        sys.updateSize = f.updateSize;
         set[p] = true;
     }
     drop(s);
@@ -1466,14 +1467,20 @@ pub fn initialize_static_ls_data(
     let Some(sys) = find_system(&s.linear_systems, ls.equationIndex, |l| l.equation_index) else {
         throw_no_static_data(s, threadData, ls.equationIndex);
     };
-    for &[pos, idx, element, len, kind] in &sys.runs {
+    let mut i = 0;
+    for &[_, idx, element, len, kind] in &sys.runs {
         let k = if kind == 2 {
             VAR_KIND_PARAMETER
         } else {
             VAR_KIND_VARIABLE
         };
-        for j in 0..len.max(0) as usize {
-            let i = pos as usize + j;
+        // -1: a whole resizable array, its size at runtime
+        let len = if len >= 0 {
+            len as usize
+        } else {
+            real_scalar_index(si, k, idx as usize + 1, 0) - real_scalar_index(si, k, idx as usize, 0)
+        };
+        for j in 0..len {
             let (nominal, min, max) = match kind {
                 0 => (1.0, -f64::MAX, f64::MAX),
                 _ => {
@@ -1490,6 +1497,7 @@ pub fn initialize_static_ls_data(
                 *ls.min.add(i) = min;
                 *ls.max.add(i) = max;
             }
+            i += 1;
         }
     }
 }

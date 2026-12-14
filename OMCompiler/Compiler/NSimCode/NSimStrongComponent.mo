@@ -1043,9 +1043,14 @@ public
             if listEmpty(slice.indices) and Type.isArray(var.ty) and
                List.any(Type.arrayDims(var.ty), hasRuntimeSize) then
               // a whole resizable array: its elements are only known at runtime,
-              // the system is sized at runtime (no linear solver, see below)
+              // the system is sized at runtime
               crefs := var.name :: crefs;
-              allLinVarsFound := false;
+              osimvar := UnorderedMap.get(var.name, simcode_map);
+              if isSome(osimvar) and kind <> NBPartition.Kind.JAC then
+                linVars := Util.getOption(osimvar) :: linVars;
+              else
+                allLinVarsFound := false;
+              end if;
               resizable_size := resizable_size + BVariable.size(Slice.getT(slice), true) - 1;
             elseif Type.isArray(var.ty) then
               // the slice indices refer to the resized sizes of resizable dimensions
@@ -1117,7 +1122,7 @@ public
               jacobian      = jacobian,
               sources       = list(blockSource(b) for b in listReverse(eqns)),
               indexSystem   = simCodeIndices.linearSystemIndex,
-              size          = listLength(crefs),
+              size          = listLength(crefs) + resizable_size,
               partOfJac     = kind == NBPartition.Kind.JAC
             );
             simCodeIndices.linearSystemIndex := simCodeIndices.linearSystemIndex + 1;

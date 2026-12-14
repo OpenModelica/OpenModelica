@@ -1300,12 +1300,14 @@ void initializeStaticLSData(DATA* data, threadData_t* threadData, LINEAR_SYSTEM_
   const SYSTEM_STATIC_DATA *sys = systemStaticData(threadData, s ? s->linearSystems : NULL,
                                                    s ? s->nLinearSystems : 0, (int) linearSystemData->equationIndex);
   unsigned int r;
-  int k;
+  int k, len, i = 0;
   for (r = 0; r < sys->count; r++) {
     const int *run = &sys->values[5 * r];
     const enum var_kind kind = run[4] == 2 ? VAR_KIND_PARAMETER : VAR_KIND_VARIABLE;
-    for (k = 0; k < run[3]; k++) {
-      const int i = run[0] + k;
+    /* -1: a whole resizable array, its size at runtime */
+    len = run[3] >= 0 ? run[3]
+        : (int) (realScalarIndex(data->simulationInfo, kind, run[1] + 1, 0) - realScalarIndex(data->simulationInfo, kind, run[1], 0));
+    for (k = 0; k < len; k++, i++) {
       if (run[4] == 0) {
         linearSystemData->positiveNominal[i] = 1.0;
         linearSystemData->min[i] = -DBL_MAX;
@@ -1353,6 +1355,7 @@ void linearSystemsFromInitFile(DATA *data, threadData_t *threadData)
     sys->initialAnalyticalJacobian = f->initialAnalyticalJacobian;
     sys->strictTearingFunctionCall = f->strictTearingFunctionCall;
     sys->checkConstraints = f->checkConstraints;
+    sys->updateSize = f->updateSize;
     set[r->position] = 1;
   }
   checkPositions(threadData, "linear", set, n);

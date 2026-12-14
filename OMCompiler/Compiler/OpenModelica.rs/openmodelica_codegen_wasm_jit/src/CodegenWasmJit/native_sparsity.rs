@@ -525,14 +525,15 @@ fn emit_dims(
     }
 }
 
-/// `updateSizeNLS<index>`: the number of doubles of the iteration variables.
-pub(super) fn nls_size_job(state: &State, index: i32, crefs: &[metamodelica::Ref<DAE::ComponentRef>]) -> Result<Work> {
+/// `updateSizeNLS<index>` or `updateSizeLS<index>` (`name`): the number of
+/// doubles of the iteration variables.
+pub(super) fn size_job(state: &State, name: String, crefs: &[metamodelica::Ref<DAE::ComponentRef>]) -> Result<Work> {
     let mut ctx = FnCtx::new_native_params(state.sim.clone(), 2);
     let n = crate::CodegenWasmJitFunctions::c_systems::emit_iter_count(&mut ctx, crefs)?;
     ctx.emit(I::LocalGet(n));
     let (locals, ops) = ctx.finish_native();
     Ok(Work::Function(Job {
-        name: format!("updateSizeNLS{index}"),
+        name,
         params: vec![VTy::Ptr; 2],
         result: Some(VTy::I32),
         locals,

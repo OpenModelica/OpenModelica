@@ -81,6 +81,9 @@ int initializeLinearSystems(DATA *data, threadData_t *threadData)
 
   for(i=0; i<data->modelData->nLinearSystems; ++i)
   {
+    if (linsys[i].updateSize) {
+      linsys[i].size = linsys[i].updateSize(data, threadData);
+    }
     size = linsys[i].size;
     nnz = linsys[i].nnz;
     linsys[i].totalTime = 0;
@@ -88,6 +91,7 @@ int initializeLinearSystems(DATA *data, threadData_t *threadData)
 
     /* allocate system data */
     linsys[i].b = (double*) malloc(size*sizeof(double));
+    linsys[i].x = linsys[i].updateSize ? (double*) malloc(size*sizeof(double)) : NULL;
 
     /* check if analytical jacobian is created */
     if (1 == linsys[i].method)
@@ -120,10 +124,11 @@ int initializeLinearSystems(DATA *data, threadData_t *threadData)
       linsys[i].useSparseSolver = 1;
     } else if (omc_flag[FLAG_LS]) {
       linsys[i].useSparseSolver = 0;
-    } else if (omc_flag[FLAG_LSS_MAX_DENSITY] || omc_flag[FLAG_LSS_MIN_SIZE]) {
+    } else if (linsys[i].updateSize || omc_flag[FLAG_LSS_MAX_DENSITY] || omc_flag[FLAG_LSS_MIN_SIZE]) {
+      /* a system sized at runtime has its pattern only now */
       double density = nnz / ((double) size * (double) size);
       linsys[i].useSparseSolver = density < linearSparseSolverMaxDensity || size > linearSparseSolverMinSize;
-      if (linsys[i].useSparseSolver) {
+      if (linsys[i].useSparseSolver && (omc_flag[FLAG_LSS_MAX_DENSITY] || omc_flag[FLAG_LSS_MIN_SIZE])) {
         infoStreamPrint(OMC_LOG_STDOUT, 0,
                         "Using sparse solver for linear system %d (%d),\n"
                         "because density of %.3f is under threshold of %.3f or size of %d exceeds threshold of %d.",
@@ -289,6 +294,7 @@ int freeLinearSystems(DATA *data, threadData_t *threadData)
     free(linsys[i].max); linsys[i].max = NULL;
 
     free(linsys[i].b); linsys[i].b = NULL;
+    free(linsys[i].x); linsys[i].x = NULL;
 
     /* ToDo Implement unique function to free a JACOBIAN */
     if (1 == linsys[i].method) {
