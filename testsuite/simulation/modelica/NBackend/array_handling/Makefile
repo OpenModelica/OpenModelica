@@ -70,6 +70,7 @@ resizableStartSize.mos \
 resizableCvodeSparse.mos \
 resizablePartialLoops.mos \
 resizableArrayJacobian.mos \
+mergedStreamNominal.mos \
 resizableMergedJacobian.mos \
 resizableLoopBlocks.mos \
 resizableTearStart.mos \
