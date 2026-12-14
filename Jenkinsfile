@@ -274,6 +274,7 @@ pipeline {
                    "--mount type=volume,source=om-thirdparty-downloads,target=/cache/thirdparty " +
                    "--mount type=volume,source=rust-sccache,target=/cache/sccache " +
                    "--mount type=volume,source=omlibrary-cache,target=/cache/omlibrary " +
+                   common.xwinKitArgs() +
                    "-v /var/lib/jenkins/MacOSX.sdk:/mnt/MacOSX.sdk:ro " +
                    "-v /var/lib/jenkins/gitcache:/var/lib/jenkins/gitcache"
               customWorkspace 'ws/OpenModelica'
@@ -448,6 +449,7 @@ pipeline {
                    "--mount type=volume,source=om-thirdparty-downloads,target=/cache/thirdparty " +
                    "--mount type=volume,source=rust-sccache,target=/cache/sccache " +
                    common.emscriptenCacheArgs() +
+                   common.xwinKitArgs() +
                    "-v /var/lib/jenkins/MacOSX.sdk:/mnt/MacOSX.sdk:ro " +
                    "-v /var/lib/jenkins/gitcache:/var/lib/jenkins/gitcache"
               customWorkspace 'ws/OpenModelica'
@@ -476,6 +478,7 @@ pipeline {
                    "--mount type=volume,source=om-thirdparty-downloads,target=/cache/thirdparty " +
                    "--mount type=volume,source=rust-sccache,target=/cache/sccache " +
                    common.emscriptenCacheArgs() +
+                   common.xwinKitArgs() +
                    "-v /var/lib/jenkins/MacOSX.sdk:/mnt/MacOSX.sdk:ro " +
                    "-v /var/lib/jenkins/Qt:/opt/Qt:ro " +
                    "-v /var/lib/jenkins/gitcache:/var/lib/jenkins/gitcache"
@@ -729,6 +732,7 @@ pipeline {
               label 'linux'
               args "--mount type=volume,source=rust-cargo-registry,target=/opt/rust/cargo/registry " +
                    "--mount type=volume,source=om-thirdparty-downloads,target=/cache/thirdparty " +
+                   common.xwinKitArgs() +
                    "-v /var/lib/jenkins/MacOSX.sdk:/mnt/MacOSX.sdk:ro " +
                    "-v /var/lib/jenkins/Qt:/opt/Qt:ro " +
                    "-v /var/lib/jenkins/gitcache:/var/lib/jenkins/gitcache"

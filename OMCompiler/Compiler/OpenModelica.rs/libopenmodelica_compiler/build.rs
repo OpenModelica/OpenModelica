@@ -8,4 +8,10 @@ fn main() {
     if std::env::var("CARGO_CFG_TARGET_OS").as_deref() == Ok("macos") {
         println!("cargo:rustc-cdylib-link-arg=-Wl,-install_name,@rpath/libOpenModelicaCompiler.dylib");
     }
+    // Where libLLVM is, from cmake/OMCLLVM.cmake.
+    println!("cargo:rerun-if-env-changed=OMC_LLVM_RPATH");
+    if let Some(rpath) = std::env::var_os("OMC_LLVM_RPATH").filter(|_| std::env::var_os("CARGO_FEATURE_LLVM").is_some())
+    {
+        println!("cargo:rustc-cdylib-link-arg=-Wl,-rpath,{}", rpath.to_string_lossy());
+    }
 }

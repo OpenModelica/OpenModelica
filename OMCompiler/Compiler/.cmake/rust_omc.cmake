@@ -922,6 +922,16 @@ endif()
 # build script drops them here for CMake to install.
 set(RUST_FMU_LOADERS_DIR ${CMAKE_CURRENT_BINARY_DIR}/fmu-loaders)
 list(APPEND CARGO_ENV "OMC_FMU_LOADERS_OUT=${RUST_FMU_LOADERS_DIR}")
+# cmake/OMCLLVM.cmake
+if(OM_LLVM_LIBNAME)
+  list(APPEND CARGO_ENV "OMC_LLVM_LIBDIR=${OM_LLVM_LIBDIR}" "OMC_LLVM_LIBNAME=${OM_LLVM_LIBNAME}")
+  if(OM_LLVM_RPATH)
+    list(APPEND CARGO_ENV "OMC_LLVM_RPATH=${OM_LLVM_RPATH}")
+  endif()
+endif()
+if(OM_LLD)
+  list(APPEND CARGO_ENV "OMC_LLD=${OM_LLD}")
+endif()
 
 if(RUST_OMC_ENABLE_SUNDIALS)
   list(APPEND CARGO_ENV "OMC_SUNDIALS_WASM_DIR=${RUST_SUNDIALS_WASM_DIR}")
@@ -1422,6 +1432,9 @@ function(omc_rust_setup_codegen)
   if(RUST_OMC_ENABLE_SUNDIALS)
     list(APPEND _rust_omc_features openmodelica_codegen_wasm_jit/sundials)
   endif()
+  if(OM_LLVM_LIBNAME)
+    list(APPEND _rust_omc_features llvm)
+  endif()
   # Cross builds keep the system allocator: mimalloc compiles C sources.
   if(RUST_OMC_TARGET STREQUAL "")
     set(_rust_omc_allocator_default "mimalloc")
@@ -1450,10 +1463,16 @@ function(omc_rust_setup_codegen)
   if(RUST_OMC_TARGET_WINDOWS)
     list(APPEND _rust_omc_cdylib ${_rust_omc_cdylib}.lib)
   endif()
+  # The cdylib finds libLLVM next to it (RUNPATH $ORIGIN), also in the build tree.
+  set(_rust_omc_copy_llvm "")
+  if(OM_LLVM_ROOT)
+    set(_rust_omc_copy_llvm COMMAND ${CMAKE_COMMAND} -E copy_if_different ${OM_LLVM_DYLIB} ${RUST_TARGET_DIR}/${RUST_OMC_ARTIFACT_SUBDIR}/)
+  endif()
   add_custom_target(rust_libopenmodelica ALL
     WORKING_DIRECTORY ${RUST_OMC_DIR}
     ${OMC_JOB_SERVER_AWARE}
     COMMAND ${CARGO_BUILD_ARTIFACT} ${RUST_OMC_PROFILE_FLAG} ${RUST_OMC_TIMINGS_FLAG} ${RUST_OMC_CDYLIB_FEATURES} -p libopenmodelica_compiler
+    ${_rust_omc_copy_llvm}
     # Declares THIS target as the producer of the cdylib and, on Windows, its
     # import library (consumed via the IMPORTED OpenModelicaCompiler target).
     # Enough for Ninja, which tracks byproducts globally; the cross-directory

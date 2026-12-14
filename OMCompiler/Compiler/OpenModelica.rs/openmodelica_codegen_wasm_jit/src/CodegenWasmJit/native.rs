@@ -37,8 +37,8 @@ thread_local! {
     static COMPILED_HERE: std::cell::Cell<std::time::Duration> = const { std::cell::Cell::new(std::time::Duration::ZERO) };
     /// The module of a model compiled for wasm-jit.
     static WASM: std::cell::RefCell<Option<super::wasm_obj::WasmModule>> = const { std::cell::RefCell::new(None) };
-    /// [`Target::C`]: C source files in place of object files.
-    static C_SOURCE: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+    /// The backend of [`Target::Native`], [`Target::Llvm`] or [`Target::C`].
+    static NATIVE_TARGET: std::cell::Cell<Target> = const { std::cell::Cell::new(Target::Wasm) };
 }
 
 /// The time the last [`compile`] spent compiling on the thread that lowers, once.
@@ -55,6 +55,9 @@ pub(super) enum Target {
     /// C source files for `--simCodeTarget=C.new`.
     #[cfg(all(feature = "native", not(target_arch = "wasm32")))]
     C,
+    /// Object files for `--simCodeTarget=llvm`.
+    #[cfg(all(feature = "native", not(target_arch = "wasm32")))]
+    Llvm,
     /// One wasm module for wasm-jit.
     Wasm,
 }
@@ -67,6 +70,8 @@ impl Target {
             Target::Native => "cranelift",
             #[cfg(all(feature = "native", not(target_arch = "wasm32")))]
             Target::C => "C.new",
+            #[cfg(all(feature = "native", not(target_arch = "wasm32")))]
+            Target::Llvm => "llvm",
             Target::Wasm => "wasm-jit",
         }
     }
@@ -104,10 +109,10 @@ fn compile_target(
     use crate::CodegenWasmJitFunctions::c_layout;
     match target {
         #[cfg(all(feature = "native", not(target_arch = "wasm32")))]
-        Target::Native | Target::C => {
-            let old = C_SOURCE.replace(target == Target::C);
+        Target::Native | Target::C | Target::Llvm => {
+            let old = NATIVE_TARGET.replace(target);
             let made = compile_for(sim_code, prefix, guid, linearization);
-            C_SOURCE.set(old);
+            NATIVE_TARGET.set(old);
             made
         }
         Target::Wasm => {
@@ -1143,7 +1148,7 @@ pub(super) fn decline_key(why: &str) -> String {
 
 /// The extension of an object file, which the linker of the C compiler takes.
 #[cfg(all(feature = "native", not(target_arch = "wasm32")))]
-const OBJECT_EXT: &str = if cfg!(windows) { ".obj" } else { ".o" };
+pub(super) const OBJECT_EXT: &str = if cfg!(windows) { ".obj" } else { ".o" };
 
 /// Functions sent to a worker at a time, at most.
 const BATCH: usize = 64;
@@ -1678,7 +1683,7 @@ fn run_workers_with(
         produce(&mut |j| w.compile(j));
         return Ok(w.made);
     }
-    let c = C_SOURCE.get();
+    let c = NATIVE_TARGET.get();
     if threads == 1 {
         let mut w = Worker::new(prefix, format!("{file}0"), c)?;
         produce(&mut |j| w.compile(j));
@@ -1758,6 +1763,8 @@ enum Backend {
     Native(clif::NativeModule),
     #[cfg(all(feature = "native", not(target_arch = "wasm32")))]
     C(c_src::CModule),
+    #[cfg(all(feature = "llvm", not(target_arch = "wasm32")))]
+    Llvm(llvm::LlvmModule),
     /// The module in [`WASM`].
     Wasm,
 }
@@ -1769,6 +1776,8 @@ impl Backend {
             Backend::Native(m) => m.define(functions),
             #[cfg(all(feature = "native", not(target_arch = "wasm32")))]
             Backend::C(m) => m.define(functions),
+            #[cfg(all(feature = "llvm", not(target_arch = "wasm32")))]
+            Backend::Llvm(m) => m.define(functions),
             Backend::Wasm => WASM.with_borrow_mut(|m| m.as_mut().ok_or(NO_MODULE)?.define(functions)),
         }
     }
@@ -1779,6 +1788,8 @@ impl Backend {
             Backend::Native(m) => m.define_struct(name, size, fields, writable),
             #[cfg(all(feature = "native", not(target_arch = "wasm32")))]
             Backend::C(m) => m.define_struct(name, size, fields, writable),
+            #[cfg(all(feature = "llvm", not(target_arch = "wasm32")))]
+            Backend::Llvm(m) => m.define_struct(name, size, fields, writable),
             Backend::Wasm => {
                 WASM.with_borrow_mut(|m| m.as_mut().ok_or(NO_MODULE)?.define_struct(name, size, fields, writable))
             }
@@ -1808,12 +1819,16 @@ struct Worker {
 }
 
 impl Worker {
-    /// A worker for the object file `file`, or for its C source with `c`.
+    /// A worker for the object file `file`, or for its C source.
     #[cfg(all(feature = "native", not(target_arch = "wasm32")))]
-    fn new(prefix: &str, stem: String, c: bool) -> Result<Self> {
-        let (module, ext) = match c {
-            true => (Backend::C(c_src::CModule::new()), ".c"),
-            false => (Backend::Native(clif::NativeModule::new(prefix)?), OBJECT_EXT),
+    fn new(prefix: &str, stem: String, target: Target) -> Result<Self> {
+        let (module, ext) = match target {
+            Target::C => (Backend::C(c_src::CModule::new()), ".c"),
+            #[cfg(feature = "llvm")]
+            Target::Llvm => (Backend::Llvm(llvm::LlvmModule::new(prefix)?), OBJECT_EXT),
+            #[cfg(not(feature = "llvm"))]
+            Target::Llvm => return Err("CodegenNative: this omc build has no LLVM"),
+            _ => (Backend::Native(clif::NativeModule::new(prefix)?), OBJECT_EXT),
         };
         Ok(Worker {
             module,
@@ -1823,7 +1838,7 @@ impl Worker {
     }
 
     #[cfg(not(all(feature = "native", not(target_arch = "wasm32"))))]
-    fn new(_prefix: &str, _stem: String, _c: bool) -> Result<Self> {
+    fn new(_prefix: &str, _stem: String, _target: Target) -> Result<Self> {
         Err("this omc build has neither cranelift nor C.new")
     }
 
@@ -1897,6 +1912,8 @@ impl Worker {
             match self.module {
                 Backend::Native(m) => m.write(&self.file)?,
                 Backend::C(m) => m.write(&self.file)?,
+                #[cfg(feature = "llvm")]
+                Backend::Llvm(m) => m.write(&self.file)?,
                 Backend::Wasm => {}
             }
             self.made.objects.push(self.file);

@@ -26,7 +26,8 @@
  */
 
 /* What object files of the MSVC build refer to in the MSVC C runtime, for a
- * MinGW linker that links them without it (toolchain.txt, --target=clang). */
+ * linker that links them without it: MinGW (toolchain.txt, --target=clang)
+ * and omc's lld link of a model DLL. */
 
 #include <intrin.h>
 
@@ -41,6 +42,27 @@ void __security_check_cookie(unsigned __int64 cookie)
 }
 
 #if defined(__clang__) && defined(_M_X64)
-/* Same contract as ___chkstk_ms of libgcc and compiler-rt. */
-__asm__(".globl __chkstk\n__chkstk:\n\tjmp ___chkstk_ms\n");
+/* Touches each page of the RAX bytes below the stack pointer of the caller, in
+ * order, so that the guard page grows the stack. Keeps all registers, as
+ * ___chkstk_ms of libgcc and compiler-rt; omc's lld link has neither. */
+__asm__(".att_syntax\n"
+        ".globl __chkstk\n"
+        "__chkstk:\n"
+        "\tpushq %rcx\n"
+        "\tpushq %rax\n"
+        "\tcmpq $0x1000, %rax\n"
+        "\tleaq 24(%rsp), %rcx\n"
+        "\tjb .Lomc_chkstk_done\n"
+        ".Lomc_chkstk_loop:\n"
+        "\tsubq $0x1000, %rcx\n"
+        "\ttestq %rcx, (%rcx)\n"
+        "\tsubq $0x1000, %rax\n"
+        "\tcmpq $0x1000, %rax\n"
+        "\tja .Lomc_chkstk_loop\n"
+        ".Lomc_chkstk_done:\n"
+        "\tsubq %rax, %rcx\n"
+        "\ttestq %rcx, (%rcx)\n"
+        "\tpopq %rax\n"
+        "\tpopq %rcx\n"
+        "\tret\n");
 #endif

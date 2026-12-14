@@ -133,19 +133,29 @@ algorithm
 end fmuCsSolvers;
 
 function nativeEquations
-  " Compile the model to object files for --simCodeTarget=cranelift, or to
-    C source files for C.new. A part that cannot be compiled is an error.
+  " Compile the model to object files for --simCodeTarget=cranelift or llvm,
+    or to C source files for C.new. A part that cannot be compiled is an error.
     The result names the files to build: objects, and C sources to compile
     (the Include code also for cranelift). Implemented in Rust. "
   input SimCode.SimCode simCode;
   input String guid;
   input String linearization "The C code of simulationFile_lnz.";
-  input Boolean cSource;
+  input String target "The value of --simCodeTarget.";
   output list<String> objects;
 algorithm
   Error.addInternalError("CodegenWasmJit.nativeEquations: native code is only implemented in the Rust omc build", sourceInfo());
   fail();
 end nativeEquations;
+
+function linkModel
+  " Link the objects of the last nativeEquations with the lld of the
+    installation. Returns 0 when linked, 1 when the makefile must build the
+    model, 2 when lld failed (logFile has its messages). Implemented in Rust. "
+  input String fileNamePrefix;
+  input String workingDir;
+  input String logFile;
+  output Integer status = 1;
+end linkModel;
 
 function nativeCompileTick
   " Ticks the build model clock as if it had started when the last

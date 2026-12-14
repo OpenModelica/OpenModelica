@@ -32,7 +32,7 @@ fn ty(v: VTy) -> Type {
 
 /// How a parameter of a body reaches it.
 #[derive(Clone)]
-enum ParamPass {
+pub(super) enum ParamPass {
     Scalar,
     /// A struct in registers: its eightbytes, `(type, offset, bytes)`.
     Regs(Vec<(Type, u32, u32)>),
@@ -47,18 +47,18 @@ enum ParamPass {
 }
 
 #[derive(Clone)]
-enum ResultPass {
+pub(super) enum ResultPass {
     None,
     Scalar(Type),
     Regs(Vec<(Type, u32, u32)>),
     Sret,
 }
 
-struct Abi {
+pub(super) struct Abi {
     params: Vec<AbiParam>,
     returns: Vec<AbiParam>,
-    pass: Vec<ParamPass>,
-    result: ResultPass,
+    pub(super) pass: Vec<ParamPass>,
+    pub(super) result: ResultPass,
 }
 
 /// The eightbytes of a struct of at most 16 bytes, in the class of their
@@ -81,7 +81,7 @@ fn eightbytes(agg: &CAgg) -> Option<Vec<(Type, u32, u32)>> {
 }
 
 /// The machine signature of a C function with these parameters and result.
-fn c_abi(params: &[VTy], result: Option<VTy>, agg: Option<&CAggSig>) -> Result<Abi> {
+pub(super) fn c_abi(params: &[VTy], result: Option<VTy>, agg: Option<&CAggSig>) -> Result<Abi> {
     let mut abi = Abi {
         params: Vec::new(),
         returns: Vec::new(),
@@ -539,7 +539,7 @@ fn straight_locals(params: usize, locals: usize, ops: &[Op]) -> Vec<bool> {
 
 /// The locals that a read can reach before any write. Only these need the
 /// zero that a wasm local starts with.
-fn read_before_write(params: usize, locals: usize, ops: &[Op]) -> Vec<bool> {
+pub(super) fn read_before_write(params: usize, locals: usize, ops: &[Op]) -> Vec<bool> {
     use we::Instruction as I;
     /// The locals written on every path, as bits; `None` in unreachable code.
     type Set = Option<Vec<u64>>;

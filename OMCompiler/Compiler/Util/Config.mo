@@ -313,7 +313,7 @@ end getTearingHeuristic;
 public function simCodeTarget "Default is set by +simCodeTarget=C.
   \"C+Rust\" generates the same sources as \"C\" and differs only in what the
   makefile links and defines, so every code generator sees \"C\". So do
-  \"cranelift\" and \"C.new\", which compile the model of the C target from
+  \"cranelift\", \"llvm\" and \"C.new\", which compile the model of the C target from
   the lowering of wasm-jit."
   output String target;
 algorithm
@@ -323,13 +323,13 @@ algorithm
   end if;
 end simCodeTarget;
 
-public function simCodeLowered "+simCodeTarget=cranelift or C.new: the model of
+public function simCodeLowered "+simCodeTarget=cranelift, llvm or C.new: the model of
   the C target from the lowering of wasm-jit instead of the C templates."
   output Boolean lowered;
 protected
   String target = Flags.getConfigString(Flags.SIMCODE_TARGET);
 algorithm
-  lowered := target == "cranelift" or target == "C.new";
+  lowered := target == "cranelift" or target == "llvm" or target == "C.new";
 end simCodeLowered;
 
 public function targetTriple

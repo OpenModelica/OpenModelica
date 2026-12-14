@@ -572,7 +572,7 @@ algorithm
         lowered := Config.simCodeLowered();
         objects := {};
         if lowered then
-          objects := CodegenWasmJit.nativeEquations(simCode, guid, linearModelCode(simCode), Flags.getConfigString(Flags.SIMCODE_TARGET) == "C.new");
+          objects := CodegenWasmJit.nativeEquations(simCode, guid, linearModelCode(simCode), Flags.getConfigString(Flags.SIMCODE_TARGET));
           writeExternalFunctionsFile(simCode);
           for str in objects loop
             generatedObjects := AvlSetString.add(generatedObjects, str + "\n");

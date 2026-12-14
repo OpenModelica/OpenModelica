@@ -44,12 +44,14 @@ else()
 endif()
 set(OM_DOWNLOADS_DIR "${_om_downloads_default}" CACHE PATH
     "Cache for everything the configure step downloads.")
+option(OM_DEP_KITS_DOWNLOAD_ALL "Download the prebuilt dependencies (OM_LLVM_KIT) of all platforms into OM_DOWNLOADS_DIR." OFF)
 include(cmake/omc_cargo_vendor.cmake)
 
 ## Source hygiene targets (bom-error, utf8-error, tab-error, spellcheck, ...).
 include(cmake/omc_source_checks.cmake)
 
 include(cmake/OMCOpenBLAS.cmake)
+include(cmake/OMCLLVM.cmake)
 
 # Building for MSVC (natively or with the xwin toolchain): fetch PThreads4W and OpenBLAS.
 # Before OMCPThreads.cmake, which find_package(pthreads CONFIG REQUIRED).
@@ -286,12 +288,15 @@ else()
 endif()
 message(STATUS "CMAKE_INSTALL_INCLUDEDIR: ${CMAKE_INSTALL_INCLUDEDIR}")
 
-# windows-deps.cmake and OMCOpenBLAS.cmake deferred these until the install dirs were final.
+# windows-deps.cmake, OMCOpenBLAS.cmake and OMCLLVM.cmake deferred these until the install dirs were final.
 if(COMMAND om_windows_deps_install)
   om_windows_deps_install()
 endif()
 if(COMMAND om_openblas_install)
   om_openblas_install()
+endif()
+if(COMMAND om_llvm_install)
+  om_llvm_install()
 endif()
 
 # On macOS we want BUNDLEs (.app) to go to an 'Applications/' directory instead of a 'bin/' directory
