@@ -1,0 +1,30 @@
+// name: emptyJacobianDAG
+// keywords: symbolic jacobian DAG MSVC
+// status: correct
+// suite: cSources
+//
+// The Jacobian of a linear ODE has no column equations. Its evaluation DAG
+// must not have an empty initializer, which C before C23 and MSVC do not allow.
+
+loadString("
+model emptyJacobianDAG
+  Real x(start = 1, fixed = true);
+equation
+  der(x) = -x;
+end emptyJacobianDAG;
+"); getErrorString();
+
+translateModel(emptyJacobianDAG); getErrorString();
+regexBool(readFile("emptyJacobianDAG_12jac.c"), "eqMap\\[\\] = \\{\\}");
+regexBool(readFile("emptyJacobianDAG_12jac.c"), "eqMap\\[\\] = \\{0\\};");
+regexBool(readFile("emptyJacobianDAG_12jac.c"), "buildEvalDAG_Jac\\(jacobian, data->modelData, 0, eqMap\\);");
+
+// Result:
+// true
+// ""
+// true
+// ""
+// false
+// true
+// true
+// endResult

@@ -4891,11 +4891,12 @@ end equationNamesHPCOM_Thread_;
 
 template functionXXX_DAG(list<SimEqSystem> eqs, String name, String modelNamePrefix)
 ::=
+  let ixs = (eqs |> eq => equationIndexGeneral(eq); separator=", ")
   <<
   void <%symbolName(modelNamePrefix, name)%>_DAG(DATA* data, threadData_t* threadData)
   {
-    const size_t eqMap[] = {<%eqs |> eq => equationIndexGeneral(eq); separator=", "%>};
-    buildEvalDAG_<%name%>(data->modelData, sizeof(eqMap)/sizeof(size_t), eqMap);
+    const size_t eqMap[] = {<%if ixs then ixs else '0'%>};
+    buildEvalDAG_<%name%>(data->modelData, <%listLength(eqs)%>, eqMap);
   }
   >>
 end functionXXX_DAG;
@@ -7081,11 +7082,12 @@ end functionJac;
 
 template functionJac_DAG(list<SimEqSystem> eqs, String name, String modelNamePrefix)
 ::=
+  let ixs = (eqs |> eq => equationIndexGeneral(eq); separator=", ")
   <<
   void <%symbolName(modelNamePrefix, "Jac")%><%name%>_DAG(DATA* data, threadData_t* threadData, JACOBIAN* jacobian)
   {
-    const size_t eqMap[] = {<%eqs |> eq => equationIndexGeneral(eq); separator=", "%>};
-    buildEvalDAG_Jac(jacobian, data->modelData, sizeof(eqMap)/sizeof(size_t), eqMap);
+    const size_t eqMap[] = {<%if ixs then ixs else '0'%>};
+    buildEvalDAG_Jac(jacobian, data->modelData, <%listLength(eqs)%>, eqMap);
   }
   >>
 end functionJac_DAG;
