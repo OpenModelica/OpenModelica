@@ -793,7 +793,7 @@ QString GUIMessages::getMessage(int type)
     case ERROR_OPENING_FILE:
       return tr("Error opening the file <b>%1</b>. %2");
     case UNABLE_TO_LOAD_MODEL:
-      return tr("Error has occurred while loading the model : \n%1.");
+      return tr("Error has occurred while loading the model :\n%1.");
     case DELETE_AND_LOAD:
       return tr("Delete the existing class(es) before loading the file/library <b>%1</b>.");
     case REDEFINING_EXISTING_CLASSES:
