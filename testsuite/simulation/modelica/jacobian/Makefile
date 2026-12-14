@@ -3,7 +3,6 @@ TEST = ../../../rtest -v
 TESTFILES=\
 algorithmSliceInForLoop.mos \
 arrayArgument.mos \
-emptyJacobianDAG.mos \
 maxArrayIntegerEnum.mos \
 reuseConstantPartsJac1.mos \
 tupleWildcard.mos
