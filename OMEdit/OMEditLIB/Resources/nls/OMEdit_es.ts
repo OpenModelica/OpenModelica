@@ -4049,16 +4049,16 @@ You can choose between waiting longer or abort debugging.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <source>Error has occurred while loading the model :
-%1.</source>
-        <translation type="unfinished"></translation>
-    </message>
-    <message>
         <source>Are you sure you want to reload &lt;b&gt;%1&lt;/b&gt;? Any unsaved changes will be lost.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
         <source>The operations were not generated. Check Generate Operations in &lt;b&gt;%1-&gt;Debugger-&gt;Transformational Debugger&lt;/b&gt; OR you must set the -d=infoXmlOperations flag via &lt;b&gt;Simulation Setup-&gt;Translation Flags-&gt;Additional Translation Flags&lt;/b&gt; and simulate again.</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Error has occurred while loading the model :
+%1.</source>
         <translation type="unfinished"></translation>
     </message>
 </context>

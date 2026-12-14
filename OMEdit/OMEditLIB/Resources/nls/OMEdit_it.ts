@@ -4072,18 +4072,17 @@ You can choose between waiting longer or abort debugging.</source>
         <translation>Non è possibile rilasciare una voce su se stessa.</translation>
     </message>
     <message>
-        <source>Error has occurred while loading the model :
-%1.</source>
-        <translation>Si è verificato un errore durante il caricamento del modello:
-%1.</translation>
-    </message>
-    <message>
         <source>Are you sure you want to reload &lt;b&gt;%1&lt;/b&gt;? Any unsaved changes will be lost.</source>
         <translation>Sei sicuro di voler ricaricare &lt;b&gt;%1&lt;/b&gt;? Le modifiche non salvate andranno perse.</translation>
     </message>
     <message>
         <source>The operations were not generated. Check Generate Operations in &lt;b&gt;%1-&gt;Debugger-&gt;Transformational Debugger&lt;/b&gt; OR you must set the -d=infoXmlOperations flag via &lt;b&gt;Simulation Setup-&gt;Translation Flags-&gt;Additional Translation Flags&lt;/b&gt; and simulate again.</source>
         <translation>Le operazioni non sono state generate. Selezionare Genera operazioni in &lt;b&gt;%1-&gt;Debugger-&gt;Debugger trasformazionale&lt;/b&gt; OPPURE impostare il flag -d=infoXmlOperations tramite &lt;b&gt;Impostazioni di simulazione-&gt;Flag di traduzione-&gt;Flag di traduzione aggiuntivi&lt;/b&gt; e simulare di nuovo.</translation>
+    </message>
+    <message>
+        <source>Error has occurred while loading the model :
+%1.</source>
+        <translation type="unfinished"></translation>
     </message>
 </context>
 <context>
