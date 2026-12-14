@@ -429,6 +429,7 @@ end SparsityRow;
     record SPARSITY
       list<SparsityRow> rows;
       Boolean resizable;
+      list<list<SparsityRow>> loops;
     end SPARSITY;
 
     record EMPTY
@@ -1926,6 +1927,16 @@ package SimCodeCodegenUtil
     input SimCode.SimGenericCall call;
     output String str;
   end simGenericCallString;
+
+  function crefStrNoUnderscore
+    input DAE.ComponentRef cr;
+    output String str;
+  end crefStrNoUnderscore;
+
+  function crefStrMatlabSafe
+    input DAE.ComponentRef cr;
+    output String str;
+  end crefStrMatlabSafe;
 end SimCodeCodegenUtil;
 
 package SimCodeFunctionUtil
@@ -3912,6 +3923,11 @@ package ComponentReferenceBasics
     output list<DAE.Subscript> subs;
   end crefSubs;
 
+  function crefLiteralFlatOffset
+    input DAE.ComponentRef cref;
+    output Integer offset;
+  end crefLiteralFlatOffset;
+
   function crefStripLastSubs
     input DAE.ComponentRef inComponentRef;
     output DAE.ComponentRef outComponentRef;
@@ -4240,9 +4256,9 @@ package Config
     output Boolean rust;
   end simCodeRustRuntime;
 
-  function simCodeCranelift
-    output Boolean cranelift;
-  end simCodeCranelift;
+  function simCodeLowered
+    output Boolean lowered;
+  end simCodeLowered;
 
   function simulationCodeTarget
   "@author: adrpo

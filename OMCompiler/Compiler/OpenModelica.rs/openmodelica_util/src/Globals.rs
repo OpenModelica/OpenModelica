@@ -44,7 +44,7 @@ use openmodelica_util_datatypes_basic::DoubleEnded;
 use std::cell::RefCell;
 use std::sync::Arc;
 
-// ── Thread-local roots (index 0–8, C: threadData->localRoots) ────────────────
+// ── Thread-local roots (index 0–8) ────────────────────────────────────────────
 
 thread_local! {
     /// Index 0 — Whether to force instantiation of functions only.

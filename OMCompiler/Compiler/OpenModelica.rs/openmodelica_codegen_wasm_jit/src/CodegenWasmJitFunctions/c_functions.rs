@@ -70,6 +70,12 @@ pub(super) fn variable(
             locals.insert(name.to_string(), (slot, t.clone()));
             Ok(vec![slot])
         }
+        None if let Some((elem, _)) = c_arrays::struct_record_array(t) => {
+            let slot = alloc(VTy::Ptr);
+            arrays.push(c_arrays::record_array_slot(slot, t, elem)?);
+            locals.insert(name.to_string(), (slot, t.clone()));
+            Ok(vec![slot])
+        }
         None => {
             note_type(t);
             Err(NOT_LOWERED)
@@ -82,8 +88,6 @@ pub(super) fn variable(
 fn compile_native_constructor(
     name: &Absyn::Path,
     fun_args: &List<metamodelica::Ref<SimCodeFunction::Variable::Variable>>,
-    by_name: &HashMap<String, FnInfo>,
-    literals: &mut Literals,
 ) -> Result<NativeFunction> {
     use we::Instruction as I;
     let path = AbsynUtil::pathString(metamodelica::Ref::new(name.clone()), arcstr::literal!("."), true, false)?;
@@ -101,7 +105,8 @@ fn compile_native_constructor(
         .into_iter()
         .map(|v| var_name_ty(v))
         .collect::<Result<Vec<_>>>()?;
-    if !ins.iter().all(|(_, t)| c_runtime::c_value(t) && *t != SigTy::Ptr) {
+    let input = |t: &SigTy| c_runtime::c_value(t) || c_arrays::struct_record_array(t).is_some();
+    if !ins.iter().all(|(_, t)| input(t) && *t != SigTy::Ptr) {
         return Err(NOT_LOWERED);
     }
     let mut c_name = String::from("omc_");
@@ -109,15 +114,7 @@ fn compile_native_constructor(
     let in_tys: Vec<SigTy> = ins.iter().map(|(_, t)| t.clone()).collect();
     let sig = c_runtime::c_signature(c_name.clone(), &in_tys, &[record]);
     let n_params = sig.params.len() as u32;
-    let mut ctx = native_ctx(
-        HashMap::default(),
-        Vec::new(),
-        n_params,
-        by_name,
-        literals,
-        HashMap::default(),
-        1,
-    );
+    let mut ctx = native_ctx(HashMap::default(), Vec::new(), n_params, HashMap::default(), 1);
     for off in (0..layout.size).step_by(4) {
         ctx.emit(I::LocalGet(0));
         ctx.emit(I::I32Const(0));
@@ -150,9 +147,12 @@ fn compile_native_constructor(
                 }
             }
             _ => {
-                let size = c_records::layout(t).map_or(c_arrays::BASE_ARRAY_SIZE, |l| l.size);
+                let size = c_records::layout(t).map_or(c_arrays::base_array_size(), |l| l.size);
                 c_records::copy_bytes(&mut ctx, input, dst, size);
-                match c_arrays::value_array(t).is_some() || c_arrays::record_array(t).is_some() {
+                match c_arrays::value_array(t).is_some()
+                    || c_arrays::record_array(t).is_some()
+                    || c_arrays::struct_record_array(t).is_some()
+                {
                     true => {
                         ctx.emit(I::LocalGet(dst));
                         ctx.emit(c_arrays::call("omc_array_retain", &[c_arrays::A::P], None));
@@ -176,8 +176,6 @@ fn compile_native_constructor(
 pub(crate) fn compile_native_function(
     f: &SimCodeFunction::Function::Function,
     functions: &Arc<HashMap<String, c_runtime::CFunction>>,
-    by_name: &HashMap<String, FnInfo>,
-    literals: &mut Literals,
 ) -> Result<NativeFunction> {
     use we::Instruction as I;
     let (name, outVars, functionArguments, variableDeclarations, body) = match f {
@@ -190,7 +188,7 @@ pub(crate) fn compile_native_function(
             ..
         } => (name, outVars, functionArguments, variableDeclarations, body),
         SimCodeFunction::Function::Function::RECORD_CONSTRUCTOR { name, funArgs, .. } => {
-            return compile_native_constructor(name, funArgs, by_name, literals);
+            return compile_native_constructor(name, funArgs);
         }
         _ => return Err("CodegenNative: only a function with an algorithm is lowered"),
     };
@@ -263,7 +261,7 @@ pub(crate) fn compile_native_function(
         .filter(|(i, t)| *i >= n_params && *t == SigTy::Str)
         .map(|(i, _)| *i)
         .collect();
-    let mut ctx = native_ctx(locals, extra_locals, n_params, by_name, literals, flat, thread_data);
+    let mut ctx = native_ctx(locals, extra_locals, n_params, flat, thread_data);
     ctx.assert_fn = Some((function_path(f), assert_inputs(functionArguments)));
     // A record input passes by value: its fields into the locals.
     for (p, t, vars) in &struct_ins {
@@ -285,7 +283,6 @@ pub(crate) fn compile_native_function(
     if !written_vars(body, written.get_or_insert_default()) {
         written = None;
     }
-    let mut array_allocs = Vec::new();
     let mut done = Vec::new();
     for v in &**variableDeclarations {
         let (n, t) = var_name_ty(v)?;
@@ -296,7 +293,7 @@ pub(crate) fn compile_native_function(
                 let borrow = written.as_ref().is_some_and(|w| !w.contains(n.as_str())) && !output;
                 c_arrays::init_var(&mut ctx, v, slot, borrow, !output)?;
             }
-            Some((slot, _)) if c_arrays::record_array(&t).is_some() => {
+            Some((slot, _)) if c_arrays::record_array(&t).is_some() || c_arrays::struct_record_array(&t).is_some() => {
                 let slot = *slot;
                 c_arrays::init_record_array(&mut ctx, v, slot)?;
             }
@@ -304,7 +301,7 @@ pub(crate) fn compile_native_function(
                 let slot = *slot;
                 c_records::init_var(&mut ctx, v, slot)?;
             }
-            _ => init_var(&mut ctx, v, &mut array_allocs, &mut done, body)?,
+            _ => init_var(&mut ctx, v, &mut done, body)?,
         }
     }
     compile_stmts(&mut ctx, body)?;
@@ -363,37 +360,27 @@ pub(crate) fn compile_native_function(
 }
 
 /// The context of a function body of `_functions.c` before its `_return:` block.
-pub(super) fn native_ctx<'a>(
+pub(super) fn native_ctx(
     locals: HashMap<String, (u32, SigTy)>,
     extra_locals: Vec<VTy>,
     n_params: u32,
-    by_name: &'a HashMap<String, FnInfo>,
-    literals: &'a mut Literals,
     flat: HashMap<String, FlatVar>,
     thread_data: u32,
-) -> FnCtx<'a> {
+) -> FnCtx {
     FnCtx {
         locals,
         extra_locals,
         n_params,
-        outputs: Vec::new(),
-        by_name,
-        literals,
         instrs: Vec::new(),
         ctrl_depth: 0,
+        checks: Default::default(),
         loops: Vec::new(),
-        borrowed_locals: Vec::new(),
-        null_locals: Vec::new(),
-        elem_ptr_tmp: None,
         src_loc: None,
         eq: 0,
         sim: None,
         assert_fn: None,
         dt_local_cons: false,
-        dt_fallback: None,
         flat,
-        flat_outs: Vec::new(),
-        flat_results: false,
         size_locals: Default::default(),
         thread_data,
         native_fn: None,

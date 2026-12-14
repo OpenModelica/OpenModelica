@@ -7,6 +7,10 @@
 //!
 //! Fields the Rust runtime never reads keep their C name and width; pointers to
 //! types we do not follow are `*mut c_void`.
+//!
+//! The C side declares each pointer, `size_t` and `long` member with `OMC_W`
+//! (util/omc_abi.h): 8 bytes, aligned to 8, on every target. `build.rs` adds
+//! that padding to the structs here; this file declares only the members.
 
 #![allow(non_camel_case_types, non_snake_case, dead_code)]
 
@@ -67,6 +71,7 @@ impl FILE_INFO {
             lineEnd: 0,
             colEnd: 0,
             readonly: 0,
+            ..unsafe { core::mem::zeroed() }
         }
     }
 }
@@ -349,6 +354,17 @@ pub struct RESIDUAL_USERDATA {
     pub data: *mut DATA,
     pub threadData: *mut threadData_t,
     pub solverData: *mut c_void,
+}
+
+impl RESIDUAL_USERDATA {
+    pub fn new(data: *mut DATA, threadData: *mut threadData_t) -> Self {
+        RESIDUAL_USERDATA {
+            data,
+            threadData,
+            solverData: core::ptr::null_mut(),
+            ..unsafe { core::mem::zeroed() }
+        }
+    }
 }
 
 pub type residual_func_ptr = Option<unsafe extern "C" fn(*mut RESIDUAL_USERDATA, *const f64, *mut f64, *const c_int)>;
@@ -912,31 +928,18 @@ pub struct DATA {
     pub real_time_sync: real_time_sync_t,
 }
 
-/// `MAX_LOCAL_ROOTS` (gc/omc_gc.h).
-pub const MAX_LOCAL_ROOTS: usize = 20;
-/// `LOCAL_ROOT_SIMULATION_DATA` == `LOCAL_ROOT_ERROR_MO`.
-pub const LOCAL_ROOT_SIMULATION_DATA: usize = 9;
-
 /// `threadData_s` (gc/omc_gc.h). `threadData_t` is only ever handled as a pointer
 /// that came from the generated `main`.
 #[repr(C)]
 pub struct threadData_t {
     pub mmc_jumper: *mut c_void,
     pub mmc_stack_overflow_jumper: *mut c_void,
-    pub mmc_thread_work_exit: *mut c_void,
-    pub localRoots: [*mut c_void; MAX_LOCAL_ROOTS],
+    pub simulationData: *mut c_void,
+    pub fmiComponent: *mut c_void,
+    pub uriLookup: *mut c_void,
     pub globalJumpBuffer: *mut c_void,
     pub simulationJumpBuffer: *mut c_void,
     pub currentErrorStage: c_int,
-    pub parent: *mut threadData_t,
-    /// `OM_HAVE_PTHREADS`.
-    #[cfg(unix)]
-    pub parentMutex: libc::pthread_mutex_t,
-    pub plotClassPointer: *mut c_void,
-    pub plotCB: *mut c_void,
-    pub loadModelClassPointer: *mut c_void,
-    pub loadModelCB: *mut c_void,
-    pub lastEquationSolved: c_int,
     pub stackBottom: *mut c_void,
     pub errorState: c_int,
     pub externalJumpBuffer: *mut c_void,
@@ -1120,6 +1123,7 @@ pub struct omc_alloc_interface_t {
 
 unsafe extern "C" {
     pub static omc_alloc_interface: omc_alloc_interface_t;
+    pub static omc_alloc_interface_rc: omc_alloc_interface_t;
 }
 
 /// `enum _FLAG` (util/simulation_options.h), indexing `omc_flag`/`omc_flagValue`.
@@ -1141,6 +1145,7 @@ pub const FLAG_OUTPUT_FORMAT: usize = 107;
 pub const FLAG_OUTPUT_PATH: usize = 108;
 pub const FLAG_OVERRIDE: usize = 109;
 pub const FLAG_OVERRIDE_FILE: usize = 110;
+pub const FLAG_PARMODNUMTHREADS: usize = 151;
 pub const FLAG_R: usize = 112;
 pub const FLAG_S: usize = 133;
 pub const FLAG_VARIABLE_FILTER: usize = 149;

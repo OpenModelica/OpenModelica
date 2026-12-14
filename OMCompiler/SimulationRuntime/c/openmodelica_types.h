@@ -31,6 +31,7 @@
 #define OPENMODELICA_TYPES_H_
 
 #include <limits.h>
+#include "util/omc_abi.h"
 
 #if defined(__cplusplus)
 extern "C" {
@@ -137,8 +138,8 @@ struct record_description {
 struct base_array_s
 {
   int ndims;
-  _index_t *dim_size;
-  void *data;
+  OMC_W(_index_t *dim_size);
+  OMC_W(void *data);
   modelica_boolean flexible;
   /* Whether `data` is this array's to free; zero for base_array_create(),
      which borrows the caller's. Occupies padding, so sizeof is unchanged. */

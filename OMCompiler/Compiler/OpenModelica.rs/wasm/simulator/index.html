@@ -400,8 +400,6 @@ function call(worker, cmd, args) {
     worker.postMessage({ id, cmd, ...(args || {}) });
   });
 }
-// `?driver=host|inwasm` overrides the simulation driver, for A/B'ing the two.
-const DRIVER_MODE = { host: 0, inwasm: 1 }[new URLSearchParams(location.search).get('driver')] ?? null;
 
 // `?class=Lib.Sub.Model&package=Lib&version=1.2.3&action=simulate|check&embed=1`
 // — what the generated library documentation links to. The package is what
@@ -454,7 +452,6 @@ function makeWorker(tag) {
   // A worker cannot spawn the FMU compiler itself; connect it to the shared one
   // before `init`, so the platform list is known by then.
   attachFmuAot(w);
-  if (DRIVER_MODE !== null) w.postMessage({ cmd: 'setDriver', mode: DRIVER_MODE });
   return w;
 }
 // The library is downloaded after the first run and loaded when the page is
@@ -716,7 +713,6 @@ async function run(kind) {                       // 'full' | 'resim'
     resultReady = true; syncResultDownload();
     await fetchAnim(builtWorker);      // 3D scene, if the model enabled -d=visxml
     const figNote = (modelFigures && modelFigures.length && viewMode !== 'all') ? ' · figures' : '';
-    const drv = DRIVER_MODE !== null ? ` (${DRIVER_MODE ? 'in-wasm' : 'host'} driver)` : '';
     const t = snap.timing;
     const phases = (t && t.chunks)
       ? ` (start ${Math.round(t.startMs)} + integrate ${Math.round(t.advanceMs)} ms, ${t.chunks} chunks)` : '';
@@ -727,8 +723,8 @@ async function run(kind) {                       // 'full' | 'resim'
       ? ` · ${i.steps} steps, ${i.resEvals} ODE, ${i.jacEvals} jac, ${i.stateEvents} events` : '';
     const daeNote = builtDae ? ' · DAE mode' : '';
     const msNote = t
-      ? ` · ${t.buildMs ? `build ${Math.round(t.buildMs)} ms + ` : ''}sim ${Math.round(t.simMs)} ms${phases}${drv}${work}`
-      : (runMs ? ` · ${Math.round(runMs)} ms${drv}` : '');
+      ? ` · ${t.buildMs ? `build ${Math.round(t.buildMs)} ms + ` : ''}sim ${Math.round(t.simMs)} ms${phases}${work}`
+      : (runMs ? ` · ${Math.round(runMs)} ms` : '');
     setStatus(`${snap.info.model} — ${snap.info.rows} points, t ∈ [${snap.info.start}, ${snap.info.stop}]${figNote}${daeNote}${msNote}`);
     log('done', snap.info.model, snap.info.rows, 'points');
   } catch (e) {
@@ -1426,7 +1422,6 @@ window.addEventListener('message', (event) => {
   }
     await loadConfig();                             // examples + title, before the first run
 
-    if (DRIVER_MODE !== null) log('sim driver forced to', DRIVER_MODE ? 'in-wasm' : 'host', '(?driver=)');
     worker = makeWorker('omc');
     const v = await call(worker, 'init', { flags: INIT_FLAGS });
     if (!v || !v.ok) return setStatus('omc_init() failed — see the devtools console.', 'err');

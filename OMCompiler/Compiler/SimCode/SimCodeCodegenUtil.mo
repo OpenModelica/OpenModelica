@@ -1073,8 +1073,9 @@ algorithm
     if not listEmpty(ComponentReferenceBasics.crefSubs(sc)) or not BaseHashTable.hasKey(sc, ht) then
       return;
     end if;
-    pos := constantJacobianIndex(BaseHashTable.get(sc, ht), ht);
-    if isNone(pos) then
+    var := BaseHashTable.get(sc, ht);
+    pos := constantJacobianIndex(var, ht);
+    if isNone(pos) or isJacobianTmpVar(var) then
       return;
     end if;
     rows := Util.getOption(pos) :: rows;
@@ -1088,7 +1089,7 @@ algorithm
       var := BaseHashTable.get(cref, ht);
       if var.index >= 0 then
         pos := constantJacobianIndex(var, ht);
-        if isNone(pos) then
+        if isNone(pos) or isJacobianTmpVar(var) then
           return;
         end if;
         cols := Util.getOption(pos) :: cols;
@@ -1616,11 +1617,22 @@ algorithm
         UnorderedSet.add(ComponentReference.crefStripSubs(cr), crefs);
       end for;
     end for;
-    vars := list(BaseHashTable.get(cr, ht) for cr in UnorderedSet.toList(crefs));
+    // the rows of the equations of algebraic loops are virtual, see resolveLoopPairs
+    vars := list(v for v guard not isJacobianTmpVar(v) in list(BaseHashTable.get(cr, ht) for cr in UnorderedSet.toList(crefs)));
   else
     vars := {};
   end try;
 end jacobianResultVars;
+
+protected function isJacobianTmpVar
+  input SimCodeVar.SimVar var;
+  output Boolean b;
+algorithm
+  b := match var.varKind
+    case BackendDAE.JAC_TMP_VAR() then true;
+    else false;
+  end match;
+end isJacobianTmpVar;
 
 public function hasSymbolicDims
   "true if an array SimVar has a dimension that is no integer literal, e.g. the
@@ -2255,8 +2267,8 @@ end fmiLsDaeVersion;
 public function getFMI3DaeModeValueReference
   "fmi-ls-dae: the value reference of the structural parameter that switches a
    --daeMode FMU into DAE mode, the first one past the event indicators. The
-   residuals follow it (fmi3DaeResiduals); the wasm emitter
-   (CodegenWasmJit.build_fmi_vrs) assigns the same numbers."
+   residuals follow it (fmi3DaeResiduals); the Rust runtime's fmi_vrs.rs
+   assigns the same numbers."
   input SimCode.SimCode simCode;
   output String vr;
 algorithm
@@ -4425,6 +4437,33 @@ algorithm
   end if;
   ranges := n :: listReverse(ranges);
 end comparedRanges;
+
+public function crefStrNoUnderscore
+  "The name of a variable in the generated code and files: a.b[1], der(a.b).
+   Implemented in
+   OpenModelica.rs/openmodelica_codegen_util/src/SimCodeCodegenUtil.handwritten.rs."
+  input DAE.ComponentRef cr;
+  output String str;
+  external "C" str = SimCodeCodegenUtil_crefStrNoUnderscore(cr);
+end crefStrNoUnderscore;
+
+public function crefStrMatlabSafe
+  "The name of a variable in the Matlab, Julia and Python linear models:
+   a_b(1), der_a_b. Implemented in
+   OpenModelica.rs/openmodelica_codegen_util/src/SimCodeCodegenUtil.handwritten.rs."
+  input DAE.ComponentRef cr;
+  output String str;
+  external "C" str = SimCodeCodegenUtil_crefStrMatlabSafe(cr);
+end crefStrMatlabSafe;
+
+public function dumpVarsShort
+  "Lists the variables as index: name, with crefStrNoUnderscore names.
+   Implemented in
+   OpenModelica.rs/openmodelica_codegen_util/src/SimCodeCodegenUtil.handwritten.rs."
+  input list<SimCodeVar.SimVar> vars;
+  output String str;
+  external "C" str = SimCodeCodegenUtil_dumpVarsShort(vars);
+end dumpVarsShort;
 
 annotation(__OpenModelica_Interface="codegen_util");
 end SimCodeCodegenUtil;

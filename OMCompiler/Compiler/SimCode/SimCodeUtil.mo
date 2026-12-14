@@ -62,7 +62,6 @@ import SCodeUtil;
 import SimCode;
 import SimCodeFunction;
 import SimCodeVar;
-import Tpl;
 import Types;
 import Unit = NFUnit;
 import Values;
@@ -118,7 +117,6 @@ import Matching;
 import MetaModelica.Dangerous;
 import Mutable;
 import PriorityQueue;
-import SimCodeDump;
 import SimCodeFunctionUtil;
 import SimCodeUtilShared;
 import StringUtil;
@@ -1921,7 +1919,7 @@ algorithm
          not BackendDAEUtil.isInitializationDAE(shared)
       then SOME(BackendVariable.listVar1(BackendVariable.equationSystemsVarsLst(inSysts))) else NONE());
     zcVars := BackendDAEUtil.zeroCrossingVarIndices(inSysts, inAllZeroCrossings);
-    if Config.simCodeTarget() == "C" or Config.simCodeTarget() == "wasm-jit" or Config.simCodeTarget() == "wasm" then
+    if Config.simCodeTarget() == "C" or Config.simCodeTarget() == "wasm-jit" then
       SimCode.SPATIAL_DISTRIBUTION_INFO(spatialDistributions=spatialDistributions) := extractSpatialDistributionInfo(BackendDAE.DAE(inSysts, shared));
       for sd in spatialDistributions loop
         spatialInputs := sd.in0 :: sd.in1 :: sd.pos :: sd.dir :: spatialInputs;
@@ -4532,9 +4530,9 @@ algorithm
         indexVars := rewriteIndex(indexVars, 0);
         if Flags.isSet(Flags.JAC_DUMP2) then
           print("\n---+++ seedVars variables +++---\n");
-          print(Tpl.tplString(SimCodeDump.dumpVarsShort, seedVars));
+          print(SimCodeCodegenUtil.dumpVarsShort(seedVars));
           print("\n---+++ indexVars variables +++---\n");
-          print(Tpl.tplString(SimCodeDump.dumpVarsShort, indexVars));
+          print(SimCodeCodegenUtil.dumpVarsShort(indexVars));
         end if;
         //sort sparse pattern
         varsSeedIndex := listAppend(seedVars, indexVars);
@@ -4580,7 +4578,7 @@ algorithm
 
         if Flags.isSet(Flags.JAC_DUMP2) then
           print("\n---+++ all column variables +++---\n");
-          print(Tpl.tplString(SimCodeDump.dumpVarsShort, columnVars));
+          print(SimCodeCodegenUtil.dumpVarsShort(columnVars));
           print("analytical Jacobians -> create all SimCode vars for Matrix " + name + " time: " + realString(clock()) + "\n");
         end if;
 
@@ -4590,9 +4588,9 @@ algorithm
         indexVars := rewriteIndex(listReverse(indexVars), 0);
         if Flags.isSet(Flags.JAC_DUMP2) then
           print("\n---+++ seedVars variables +++---\n");
-          print(Tpl.tplString(SimCodeDump.dumpVarsShort, seedVars));
+          print(SimCodeCodegenUtil.dumpVarsShort(seedVars));
           print("\n---+++ indexVars variables +++---\n");
-          print(Tpl.tplString(SimCodeDump.dumpVarsShort, indexVars));
+          print(SimCodeCodegenUtil.dumpVarsShort(indexVars));
         end if;
         //sort sparse pattern
         varsSeedIndex := listAppend(seedVars, indexVars);
@@ -4852,7 +4850,7 @@ algorithm
         if Flags.isSet(Flags.JAC_DUMP2) then
           print("diffCrefs: " + ComponentReferenceBasics.printComponentRefListStr(diffCompRefs) + "\n");
           print("\n---+++  seedVars +++---\n");
-          print(Tpl.tplString(SimCodeDump.dumpVarsShort, seedVars));
+          print(SimCodeCodegenUtil.dumpVarsShort(seedVars));
         end if;
 
         indexVars := getSimVars2Crefs(diffedCompRefs, inSimVarHT);
@@ -4861,7 +4859,7 @@ algorithm
         if Flags.isSet(Flags.JAC_DUMP2) then
           print("diffedCrefs: " + ComponentReferenceBasics.printComponentRefListStr(diffedCompRefs) + "\n");
           print("\n---+++  indexVars +++---\n");
-          print(Tpl.tplString(SimCodeDump.dumpVarsShort, indexVars));
+          print(SimCodeCodegenUtil.dumpVarsShort(indexVars));
           print("\n---+++  sparse pattern vars +++---\n");
           dumpSparsePattern(sparsepattern);
           print("\n---+++  sparse pattern transpose +++---\n");
@@ -4929,14 +4927,14 @@ algorithm
         columnVars := createAllDiffedSimVars(alldiffedVars, x, vars, 0, listLength(otherColumnVars), name, otherColumnVars);
         if Flags.isSet(Flags.JAC_DUMP2) then
           print("\n---+++ second columnVars +++---\n");
-          print(Tpl.tplString(SimCodeDump.dumpVarsShort, columnVars));
+          print(SimCodeCodegenUtil.dumpVarsShort(columnVars));
           print("analytical Jacobians -> create column variables for matrix " + name + " time: " + realString(clock()) + "\n");
         end if;
 
         if Flags.isSet(Flags.JAC_DUMP2) then
           print("analytical Jacobians -> create all SimCode vars for Matrix " + name + " time: " + realString(clock()) + "\n");
           print("\n---+++  columnVars +++---\n");
-          print(Tpl.tplString(SimCodeDump.dumpVarsShort, columnVars));
+          print(SimCodeCodegenUtil.dumpVarsShort(columnVars));
         end if;
 
         seedVars := getSimVars2Crefs(diffCompRefs, inSimVarHT);
@@ -4945,7 +4943,7 @@ algorithm
         if Flags.isSet(Flags.JAC_DUMP2) then
           print("diffCrefs: " + ComponentReferenceBasics.printComponentRefListStr(diffCompRefs) + "\n");
           print("\n---+++  seedVars +++---\n");
-          print(Tpl.tplString(SimCodeDump.dumpVarsShort, seedVars));
+          print(SimCodeCodegenUtil.dumpVarsShort(seedVars));
         end if;
 
         indexVars := getSimVars2Crefs(diffedCompRefs, inSimVarHT);
@@ -4954,7 +4952,7 @@ algorithm
         if Flags.isSet(Flags.JAC_DUMP2) then
           print("diffedCrefs: " + ComponentReferenceBasics.printComponentRefListStr(diffedCompRefs) + "\n");
           print("\n---+++  indexVars +++---\n");
-          print(Tpl.tplString(SimCodeDump.dumpVarsShort, indexVars));
+          print(SimCodeCodegenUtil.dumpVarsShort(indexVars));
 
           print("\n---+++  sparse pattern vars +++---\n");
           dumpSparsePattern(sparsepattern);
@@ -7081,7 +7079,7 @@ protected
   DAE.ElementSource source;
   String target = Config.simCodeTarget();
 algorithm
-  if not (Flags.isSet(Flags.PARAMETER_DIVISORS) and (target == "C" or target == "wasm-jit" or target == "wasm")) then
+  if not (Flags.isSet(Flags.PARAMETER_DIVISORS) and (target == "C" or target == "wasm-jit")) then
     return;
   end if;
 
@@ -13534,8 +13532,18 @@ algorithm
                   "    list(APPEND RUNTIME_DEPENDS ${" + lib + "})" + "\n" +
                   "  endif()\n" +
                   "endif()\n";
+    // MSVC: the OpenBLAS of OpenModelica, which the FMU carries.
     elseif lib == "lapack" then
-      cmakeCode := cmakeCode + "find_package(LAPACK REQUIRED)\n" +
+      cmakeCode := cmakeCode + "if(MSVC)\n" +
+                  "  find_library(OM_OPENBLAS_LIBRARY NAMES libopenblas.lib\n" +
+                  "               PATHS ${EXTERNAL_LIBDIRECTORIES} NO_DEFAULT_PATH NO_CMAKE_FIND_ROOT_PATH REQUIRED)\n" +
+                  "  find_file(OM_OPENBLAS_DLL NAMES libopenblas.dll\n" +
+                  "            PATHS ${EXTERNAL_LIBDIRECTORIES} NO_DEFAULT_PATH NO_CMAKE_FIND_ROOT_PATH REQUIRED)\n" +
+                  "  set(LAPACK_LIBRARIES ${OM_OPENBLAS_LIBRARY})\n" +
+                  "  list(APPEND RUNTIME_DEPENDS ${OM_OPENBLAS_DLL})\n" +
+                  "else()\n" +
+                  "  find_package(LAPACK REQUIRED)\n" +
+                  "endif()\n" +
                   "message(STATUS \"Linking ${LAPACK_LIBRARIES}\")\n" +
                   "target_link_libraries(${FMU_NAME_HASH} PRIVATE ${LAPACK_LIBRARIES})\n";
     else

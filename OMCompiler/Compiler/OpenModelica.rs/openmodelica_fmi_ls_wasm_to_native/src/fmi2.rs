@@ -354,13 +354,14 @@ macro_rules! nullary {
             let Some(inst) = checked(c, stringify!($cfn), $me, $cs) else {
                 return ERROR;
             };
-            let r = on_instance!(Some(inst), |store, g, h, st| match g.$wfn(&mut *store, h) {
-                Ok(s) => st(s),
-                Err(_) => {
+            // As C's `longjmp` catch: an error of the FMU, or a trap.
+            let r = on_instance!(Some(inst), |store, g, h, st| {
+                let r = g.$wfn(&mut *store, h).map_or(ERROR, st);
+                if r == ERROR {
                     let msg = format!("{}: terminated by an assertion.", stringify!($cfn));
                     store.data_mut().log_fmi2_call(ERROR, &msg);
-                    ERROR
                 }
+                r
             });
             after(c, r, $after)
         }

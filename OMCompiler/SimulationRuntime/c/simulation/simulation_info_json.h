@@ -42,6 +42,7 @@ EQUATION_INFO modelInfoGetEquation(MODEL_DATA_XML* xml, size_t ix);
 const char* modelInfoGetEquationVar(MODEL_DATA_XML* xml, size_t ix, long i);
 EQUATION_INFO modelInfoGetEquationIndexByProfileBlock(MODEL_DATA_XML* xml, size_t ix);
 EQUATION_INFO modelInfoGetDummyEquation(MODEL_DATA_XML* xml);
+void omc_model_info_file(MODEL_DATA* md, const char* name);
 
 #ifdef __cplusplus
 }

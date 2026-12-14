@@ -25,6 +25,13 @@ set(CMAKE_INSTALL_BINDIR ${CMAKE_INSTALL_LIBDIR})
 # CPP headers are installed in include/omc/cpp for now.
 set(CMAKE_INSTALL_INCLUDEDIR ${CMAKE_INSTALL_INCLUDEDIR}/cpp)
 
+# The libraries one level below the lib directory find OpenBLAS there.
+if(APPLE)
+  list(APPEND CMAKE_INSTALL_RPATH "@loader_path/..")
+else()
+  list(APPEND CMAKE_INSTALL_RPATH "$ORIGIN/..")
+endif()
+
 set(CMAKE_INSTALL_DEFAULT_COMPONENT_NAME simrtcpp)
 
 # Coverage instrumentation (-DOM_ENABLE_COVERAGE=ON), applied directory-wide so

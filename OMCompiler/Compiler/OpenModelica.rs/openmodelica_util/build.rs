@@ -34,6 +34,13 @@ fn main() {
     }
 
     build.compile("omrs_runtime_error_shim");
+
+    // libzmq calls the security descriptor functions of advapi32.
+    if std::env::var_os("CARGO_FEATURE_ZEROMQ").is_some()
+        && std::env::var("CARGO_CFG_TARGET_OS").as_deref() == Ok("windows")
+    {
+        println!("cargo:rustc-link-lib=advapi32");
+    }
 }
 
 /// `$OUT_DIR/simulation_flags.rs`: the flag tables of the C simulation runtime,

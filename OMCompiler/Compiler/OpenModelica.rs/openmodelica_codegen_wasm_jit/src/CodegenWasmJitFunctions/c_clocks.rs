@@ -1,7 +1,5 @@
 //! The clocks of `simulationFile_syn` (CodegenC.tpl) in a C model.
 
-use core::mem::size_of;
-
 use super::c_data::abi::{BASECLOCK_DATA, CLOCK_STATS, DATA, MODEL_DATA, RATIONAL, SIMULATION_INFO, SUBCLOCK_DATA};
 use super::*;
 use crate::CodegenWasmJit::lst;
@@ -10,10 +8,12 @@ use openmodelica_simcode_types::SimCode;
 use we::Instruction as I;
 
 /// C's `long`.
-pub(crate) const LONG: VTy = match size_of::<core::ffi::c_long>() {
-    8 => VTy::Ptr,
-    _ => VTy::I32,
-};
+pub(crate) fn long_vty() -> VTy {
+    match crate::CodegenWasmJitFunctions::c_layout::long_size() {
+        8 => VTy::Ptr,
+        _ => VTy::I32,
+    }
+}
 
 fn base_size() -> u32 {
     c_size::<BASECLOCK_DATA>() as u32
@@ -24,7 +24,7 @@ fn sub_size() -> u32 {
 }
 
 fn store_long(ctx: &mut FnCtx, off: u32) {
-    ctx.emit(match LONG {
+    ctx.emit(match long_vty() {
         VTy::Ptr => Op::PtrStore(off),
         _ => I::I32Store(mem_arg(off, 2)).into(),
     });
@@ -103,14 +103,14 @@ pub(crate) fn emit_init_synchronous(ctx: &mut FnCtx, partitions: &[&SimCode::Clo
     ctx.emit(I::LocalGet(0));
     ctx.emit(Op::PtrLoad(c_offset!(DATA, modelData) as u32));
     let n_base_clocks = c_offset!(MODEL_DATA, nBaseClocks) as u32;
-    ctx.emit(match LONG {
+    ctx.emit(match long_vty() {
         VTy::Ptr => Op::PtrLoad(n_base_clocks),
         _ => I::I32Load(mem_arg(n_base_clocks, 2)).into(),
     });
     ctx.emit(Op::CLong(partitions.len() as i32));
-    ctx.emit(Op::CCall(Arc::new(CFn::runtime(
+    ctx.emit(Op::CCall(Arc::new(CFn::runtime_owned(
         "omc_assert_base_clocks",
-        &[VTy::Ptr, LONG, LONG],
+        &[VTy::Ptr, long_vty(), long_vty()],
         None,
     ))));
     ctx.emit(I::LocalGet(0));

@@ -87,6 +87,9 @@ pub enum Value {
     Str(String),
     Bytes(Vec<u8>),
     Handle(u32),
+    /// An array the callee reads and writes in place: its elements' address in
+    /// the host's view of the guest memory.
+    Addr(u64),
 }
 
 fn parse_ty(code: &str) -> Result<Ty, String> {
@@ -110,6 +113,9 @@ fn parse_one(s: &str) -> Result<(Ty, &str), String> {
         Some(b'[') => match parse_one(rest)? {
             (Ty::Scalar(e) | Ty::Array(e), rest) => (Ty::Array(e), rest),
             (Ty::Record(m) | Ty::RecordArray(m), rest) => (Ty::RecordArray(m), rest),
+            // The `const char**` of MLS 3.7, section 12.9.1.1: an array of
+            // one-member structs, the count ahead of it the same way.
+            (Ty::Str, rest) => (Ty::RecordArray(alloc::vec![Ty::Str]), rest),
             _ => return Err(bad()),
         },
         Some(b'{') => {
@@ -185,7 +191,12 @@ fn arg_slot(sig: &Sig, frame: u32, j: usize) -> u32 {
     frame + 8 * (j as u32 + u32::from(has_sret(sig)))
 }
 
-fn read_cstr(g: &dyn Guest, mut p: u32) -> Vec<u8> {
+/// The index the stub calls `omc_native_call` with for MSL's `usertab(tableName,
+/// nipo, dim, colWise, table)`, which it exports in place of the dummy. The frame
+/// holds the five arguments, then the result.
+pub const USERTAB: u32 = u32::MAX;
+
+pub fn read_cstr(g: &dyn Guest, mut p: u32) -> Vec<u8> {
     let mut out = Vec::new();
     loop {
         let chunk = g.read(p, 64);
@@ -377,6 +388,12 @@ pub trait Guest {
     fn array_dims(&self, handle: u32) -> Vec<u32>;
     fn alloc(&mut self, len: u32) -> u32;
     fn free(&mut self, addr: u32);
+    /// Where the host sees guest address `addr`, for a guest whose arrays are
+    /// passed in place rather than copied: then an array argument is the address
+    /// of its elements, not a handle.
+    fn host_addr(&self, _addr: u32) -> Option<u64> {
+        None
+    }
 }
 
 /// Whether the callee writes this argument through a scalar cell the caller
@@ -452,7 +469,13 @@ pub fn gather(sig: &Sig, frame: u32, g: &dyn Guest) -> Result<Vec<Value>, String
                 };
                 Value::Str(String::from_utf8_lossy(&bytes).into_owned())
             }
-            Ty::Array(elem) => Value::Bytes(read_array(g, g.load_i32(slot) as u32, *elem, sig.fortran)),
+            Ty::Array(elem) => {
+                let h = g.load_i32(slot) as u32;
+                match g.host_addr(h) {
+                    Some(a) => Value::Addr(a),
+                    None => Value::Bytes(read_array(g, h, *elem, sig.fortran)),
+                }
+            }
             // The slot holds the address of the kernel's scratch struct.
             Ty::Record(members) => Value::Bytes(gather_records(g, members, g.load_i32(slot) as u32, 1)),
             Ty::RecordArray(members) => {
@@ -553,6 +576,7 @@ pub fn scatter(
         }
         let slot = arg_slot(sig, frame, j);
         let (what, len, at) = match &a.ty {
+            Ty::Array(_) if g.host_addr(g.load_i32(slot) as u32).is_some() => continue,
             Ty::Array(elem) => {
                 let h = g.load_i32(slot) as u32;
                 ("array", g.array_total(h) * Ty::elem_size(*elem), g.array_data(h))

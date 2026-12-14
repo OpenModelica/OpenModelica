@@ -55,7 +55,7 @@ cache volumes. Inside the container run:
 .devcontainer/build-deps-ubuntu-26-rust/build-rust-clang.sh
 ```
 
-which performs the same configure and the same `install`, `rust_wasm_runtime`
+which performs the same configure and the same `install`, `rust_wasm_artifacts`
 and `testsuite-depends` builds as `common.buildRustOMC()` in
 [../.CI/common.groovy][common-groovy]. Pass `--clean` to also run the
 `git clean -ffdx` that the CI agent does first — that deletes every untracked
