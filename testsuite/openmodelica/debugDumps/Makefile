@@ -9,6 +9,7 @@ symjacdump.mos \
 tearingdump.mos \
 libraryCoverageFlags.mos \
 dumpSparsePatternLin.mos \
+graphvizDump.mos \
 
 
 FAILINGTESTFILES = \

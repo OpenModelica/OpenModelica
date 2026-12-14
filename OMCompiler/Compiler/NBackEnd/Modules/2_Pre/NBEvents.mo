@@ -1133,7 +1133,7 @@ public
     end create;
 
     function isWasmTarget
-      output Boolean b = Config.simCodeTarget() == "wasm-jit" or Config.simCodeTarget() == "wasm";
+      output Boolean b = Config.simCodeTarget() == "wasm-jit";
     end isWasmTarget;
 
     function iterationOffset

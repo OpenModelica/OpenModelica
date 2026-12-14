@@ -35,6 +35,7 @@
 #ifndef OMC_GC_H_
 #define OMC_GC_H_
 #include "../omc_dll.h"
+#include "../util/omc_abi.h"
 
 #if defined(__cplusplus)
 extern "C" {
@@ -56,16 +57,16 @@ extern "C" {
 #endif
 
 typedef struct {
-  void (*init)(void);
-  void* (*malloc)(size_t);
-  void* (*malloc_atomic)(size_t);
-  char* (*malloc_string)(size_t);
-  char* (*malloc_strdup)(const char*);
-  int (*collect_a_little)(void);
-  void* (*malloc_uncollectable)(size_t);
-  void (*free_uncollectable)(void*);
-  void* (*malloc_string_persist)(size_t);
-  void (*free_string_persist)(void*);
+  OMC_W(void (*init)(void));
+  OMC_W(void* (*malloc)(size_t));
+  OMC_W(void* (*malloc_atomic)(size_t));
+  OMC_W(char* (*malloc_string)(size_t));
+  OMC_W(char* (*malloc_strdup)(const char*));
+  OMC_W(int (*collect_a_little)(void));
+  OMC_W(void* (*malloc_uncollectable)(size_t));
+  OMC_W(void (*free_uncollectable)(void*));
+  OMC_W(void* (*malloc_string_persist)(size_t));
+  OMC_W(void (*free_string_persist)(void*));
 } omc_alloc_interface_t;
 
 DLLDataDirection extern omc_alloc_interface_t omc_alloc_interface;
@@ -87,42 +88,14 @@ typedef enum {
   ERROR_MAX
 } errorStage;
 
-typedef void (*PlotCallback)(void*, int externalWindow, const char* filename, const char* title, const char* grid, const char* plotType, const char* logX,
-    const char* logY, const char* xLabel, const char* yLabel, const char* x1, const char* x2, const char* y1, const char* y2,
-    const char* curveWidth, const char* curveStyle, const char* legendPosition, const char* footer, const char* autoScale,
-    const char* variables);
-
-typedef void (*LoadModelCallback)(void*, const char* modelname);
-
 /* Thread-specific data passed around in most functions.
  * It is also possible to fetch it using pthread_getspecific (mostly for external functions that were not passed the pointer) */
-enum {
-  LOCAL_ROOT_USER_DEFINED_0,
-  LOCAL_ROOT_USER_DEFINED_1,
-  LOCAL_ROOT_USER_DEFINED_2,
-  LOCAL_ROOT_USER_DEFINED_3,
-  LOCAL_ROOT_USER_DEFINED_4,
-  LOCAL_ROOT_USER_DEFINED_5,
-  LOCAL_ROOT_USER_DEFINED_6,
-  LOCAL_ROOT_USER_DEFINED_7,
-  LOCAL_ROOT_USER_DEFINED_8,
-  /* getGlobalRoot cannot access the following special local roots (only custom code can) */
-  LOCAL_ROOT_ERROR_MO,
-  LOCAL_ROOT_PRINT_MO,
-  LOCAL_ROOT_SYSTEM_MO,
-  LOCAL_ROOT_STACK_OVERFLOW,
-  LOCAL_ROOT_URI_LOOKUP,
-  MAX_LOCAL_ROOTS
-};
-#define LOCAL_ROOT_SIMULATION_DATA LOCAL_ROOT_ERROR_MO
-#define LOCAL_ROOT_FMI_DATA LOCAL_ROOT_PRINT_MO
-#define MAX_LOCAL_ROOTS 20
-
 typedef struct threadData_s {
-  jmp_buf *mmc_jumper;
-  jmp_buf *mmc_stack_overflow_jumper;
-  jmp_buf *mmc_thread_work_exit;
-  void *localRoots[MAX_LOCAL_ROOTS];
+  OMC_W(jmp_buf *mmc_jumper);
+  OMC_W(jmp_buf *mmc_stack_overflow_jumper);
+  OMC_W(void *simulationData); /* DATA *, for functions that only get threadData */
+  OMC_W(void *fmiComponent);   /* ModelInstance * of an FMU */
+  OMC_W(void *uriLookup);      /* OpenModelica_updateUriMapping */
 /*
  * simulationJumpBufer:
  *  Jump-buffer to handle simulation error
@@ -132,23 +105,14 @@ typedef struct threadData_s {
  *   define which simulation jump buffer
  *   is currently used.
  */
-  jmp_buf *globalJumpBuffer;
-  jmp_buf *simulationJumpBuffer;
+  OMC_W(jmp_buf *globalJumpBuffer);
+  OMC_W(jmp_buf *simulationJumpBuffer);
   errorStage currentErrorStage;
-  struct threadData_s *parent;
-#if defined(OM_HAVE_PTHREADS)
-  pthread_mutex_t parentMutex; /* Prevent children from all manipulating the parent at the same time */
-#endif
-  void *plotClassPointer;
-  PlotCallback plotCB;
-  void *loadModelClassPointer;
-  LoadModelCallback loadModelCB;
-  int lastEquationSolved;
-  void *stackBottom; /* Actually offset 64 kB from bottom, just to never reach the bottom */
+  OMC_W(void *stackBottom); /* Actually offset 64 kB from bottom, just to never reach the bottom */
   int errorState; /* A raised error, waiting to be returned; see OMC_ERROR_RAISE */
   /* Set only while an external function runs: its ModelicaError must land at
      the wrapper, not the solver. */
-  jmp_buf *externalJumpBuffer;
+  OMC_W(jmp_buf *externalJumpBuffer);
 } threadData_t;
 
 typedef threadData_t OpenModelica_threadData_ThreadData;
@@ -160,8 +124,8 @@ typedef threadData_t OpenModelica_threadData_ThreadData;
 /* A block: generated code emits this without a terminating semicolon. */
 #define OMC_THROW_INTERNAL() {longjmp(*threadData->mmc_jumper,1);}
 #define OMC_INIT(X) pthread_once(&mmc_init_once, mmc_init)
-#define OMC_TRY_TOP() { threadData_t threadDataOnStack = {0}, *oldThreadData = (threadData_t*)pthread_getspecific(mmc_thread_data_key), *threadData = &threadDataOnStack; pthread_setspecific(mmc_thread_data_key,threadData); pthread_mutex_init(&threadData->parentMutex,NULL); mmc_init_stackoverflow_fast(threadData, oldThreadData); OMC_TRY_INTERNAL(mmc_jumper) threadData->mmc_stack_overflow_jumper = threadData->mmc_jumper;
-#define OMC_TRY_TOP_INTERNAL() { threadData_t *oldThreadData = (threadData_t*)pthread_getspecific(mmc_thread_data_key); pthread_setspecific(mmc_thread_data_key,threadData); pthread_mutex_init(&threadData->parentMutex,NULL); mmc_init_stackoverflow_fast(threadData, oldThreadData); OMC_TRY_INTERNAL(mmc_jumper) threadData->mmc_stack_overflow_jumper = threadData->mmc_jumper;
+#define OMC_TRY_TOP() { threadData_t threadDataOnStack = {0}, *oldThreadData = (threadData_t*)pthread_getspecific(mmc_thread_data_key), *threadData = &threadDataOnStack; pthread_setspecific(mmc_thread_data_key,threadData); mmc_init_stackoverflow_fast(threadData, oldThreadData); OMC_TRY_INTERNAL(mmc_jumper) threadData->mmc_stack_overflow_jumper = threadData->mmc_jumper;
+#define OMC_TRY_TOP_INTERNAL() { threadData_t *oldThreadData = (threadData_t*)pthread_getspecific(mmc_thread_data_key); pthread_setspecific(mmc_thread_data_key,threadData); mmc_init_stackoverflow_fast(threadData, oldThreadData); OMC_TRY_INTERNAL(mmc_jumper) threadData->mmc_stack_overflow_jumper = threadData->mmc_jumper;
 #define OMC_RESTORE_INTERNAL(X) threadData->X = old_jumper;
 #define OMC_SO() mmc_check_stackoverflow(threadData)
 

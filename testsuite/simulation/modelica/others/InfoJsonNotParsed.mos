@@ -4,10 +4,11 @@
 // suite: cSources
 // teardown_command: rm -rf InfoJsonNotParsed InfoJsonNotParsed.exe InfoJsonNotParsed_* InfoJsonNotParsed.c InfoJsonNotParsed.h InfoJsonNotParsed.o InfoJsonNotParsed.makefile InfoJsonNotParsed.log InfoJsonNotParsed.libs
 //
-// An _info.json that the runtime cannot parse gives a warning; the simulation
-// runs without the equation information.
-// -lv LOG_NLS makes the runtime read the _info.json. The test changes the file
-// beside the simulation executable, which a wasm target does not write.
+// The simulation runs with an _info.json that cannot be parsed: the C runtime
+// warns and continues without the equation information, and the Rust runtime
+// reads the equations from _init.bin (tests of openmodelica_init_file).
+// -lv LOG_NLS makes the runtime read them. The test changes the file beside
+// the simulation executable, which a wasm target does not write.
 
 loadString("
 model InfoJsonNotParsed
@@ -29,7 +30,6 @@ echo(true);
 getErrorString();
 broken <> json;
 rc;
-system("grep -q \"warning | Failed to parse InfoJsonNotParsed_info.json\" InfoJsonNotParsed.log");
 system("grep -q \"The simulation finished successfully\" InfoJsonNotParsed.log");
 readSimulationResultSize("InfoJsonNotParsed_res.mat") > 0;
 
@@ -39,7 +39,6 @@ readSimulationResultSize("InfoJsonNotParsed_res.mat") > 0;
 // true
 // ""
 // true
-// 0
 // 0
 // 0
 // true

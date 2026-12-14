@@ -771,7 +771,7 @@ pub extern "C" fn setZCtol(relative_tol: c_double) {
     );
 }
 
-/// `<Model>_info.json` is read lazily (`src/info_json.rs`), so there is nothing
+/// The equations of `<Model>_init.bin` are read lazily (`src/equation_info.rs`), so there is nothing
 /// to open here.
 #[unsafe(no_mangle)]
 pub extern "C" fn modelInfoInit(_xml: *mut MODEL_DATA_XML) {}
@@ -792,7 +792,7 @@ pub extern "C" fn OpenModelica_fmuLoadResource(
     path: modelica_string,
 ) -> modelica_string {
     unsafe {
-        let data = (*threadData).localRoots[LOCAL_ROOT_SIMULATION_DATA] as *mut DATA;
+        let data = (*threadData).simulationData as *mut DATA;
         OpenModelica_uriToFilename_impl(threadData, path, (*(*data).modelData).resourcesDir)
     }
 }

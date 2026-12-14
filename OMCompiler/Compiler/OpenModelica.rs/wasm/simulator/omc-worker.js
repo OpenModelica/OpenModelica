@@ -5,7 +5,7 @@
 //   page → { id, cmd, ... }         worker → { type:'reply', id, ok, result|error }
 // plus unsolicited { type:'status', id, text } for download progress.
 import init, {
-  omc_set_env, omc_init, omc_eval, omc_simulate, omc_set_inwasm_driver,
+  omc_set_env, omc_init, omc_eval, omc_simulate,
   omc_enable_cancel_poll, omc_enable_fmu_aot, omc_fmu_platforms,
   omc_sim_start, omc_sim_advance, omc_sim_free, omc_sim_solver_options, omc_sim_log,
   omc_fmu_cs_solvers, omc_fmi_guide,
@@ -51,8 +51,6 @@ function turn() {
 }
 let lease = null;   // { release } of the command that has the turn
 
-// `?driver=` override (0 host, 1 in-wasm), applied once the module is up.
-let driverMode = null;
 let inited = false;
 // Whether an FMU can be exported for a native platform here (see fmu-aot.js).
 let fmuAot = false;
@@ -322,8 +320,6 @@ self.onmessage = async (ev) => {
   // Shares the page's cancel control block (a SharedArrayBuffer). May arrive before
   // `init`; the poll is wired once the module is up.
   if (cmd === 'setCancelBuffer') { cancelFlag = new Int32Array(a.buf); return; }
-  // May arrive before `init`: the export is unreachable until the module is up.
-  if (cmd === 'setDriver') { driverMode = a.mode; if (inited) omc_set_inwasm_driver(a.mode); return; }
   // The page's port to the shared FMU compiler, posted before `init`.
   if (cmd === 'fmuAotPort') { installFmuAot(a.port); fmuAot = true; return; }
   const status = (text) => self.postMessage({ type: 'status', id, text });
@@ -351,7 +347,6 @@ self.onmessage = async (ev) => {
         installWasmBlobs();
         omc_enable_wasm_blobs();
         if (fmuAot) omc_enable_fmu_aot();
-        if (driverMode !== null) omc_set_inwasm_driver(driverMode);
         // Emit the MultiBody visualization scene (<model>_visual.xml) for every
         // simulation, so any model with animatable shapes shows a 3D view by
         // default. copyClass'd library examples carry no annotation of their own,

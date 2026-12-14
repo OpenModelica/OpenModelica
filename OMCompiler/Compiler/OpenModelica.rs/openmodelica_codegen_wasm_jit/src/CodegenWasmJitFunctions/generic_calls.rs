@@ -389,7 +389,7 @@ pub(crate) fn emit_index_list_loop(
 /// A constant `Integer[:]` table as a module-wide object; leaves its element-data
 /// address in a fresh local.
 fn emit_const_int_table(ctx: &mut FnCtx, values: &[i32]) -> Result<u32> {
-    if ctx.c_mode() {
+    {
         let table = ctx.alloc_temp(VTy::Ptr);
         ctx.emit(Op::CConst(
             values.iter().flat_map(|v| v.to_ne_bytes()).collect::<Vec<u8>>().into(),
@@ -397,29 +397,6 @@ fn emit_const_int_table(ctx: &mut FnCtx, values: &[i32]) -> Result<u32> {
         ctx.emit(we::Instruction::LocalSet(table));
         return Ok(table);
     }
-    let array: List<metamodelica::Ref<DAE::Exp>> = values
-        .iter()
-        .map(|&v| metamodelica::Ref::new(DAE::Exp::ICONST { integer: v }))
-        .collect();
-    let ty = metamodelica::Ref::new(DAE::Type::T_ARRAY {
-        ty: metamodelica::Ref::new(DAE::Type::T_INTEGER {
-            varLst: metamodelica::nil(),
-        }),
-        dims: metamodelica::list![metamodelica::Ref::new(DAE::Dimension::DIM_INTEGER {
-            integer: values.len() as i32
-        })],
-    });
-    let exp = DAE::Exp::ARRAY {
-        ty,
-        scalar: true,
-        array,
-    };
-    let g = shared_lits::intern_const(&exp);
-    let ptr = ctx.alloc_temp(WTy::I32);
-    ctx.emit(we::Instruction::GlobalGet(g));
-    ctx.emit(we::Instruction::Call(rt_index("rt_array_data")?));
-    ctx.emit(we::Instruction::LocalSet(ptr));
-    Ok(ptr)
 }
 
 fn int_list(values: &List<i32>) -> Vec<i32> {
@@ -474,6 +451,40 @@ impl LoopPosition {
 type LoopBody<'a> = dyn FnMut(&mut FnCtx, &[LoopPosition]) -> Result<()> + 'a;
 
 /// C's `forIterator`: nested loops over `iters`, outermost first.
+/// C's `forIteratorBody` chain in the body of [`emit_loops`]: the zero-based
+/// position of the iteration, the first iterator the fastest, in a new local.
+pub(crate) fn emit_flat_position(
+    ctx: &mut FnCtx,
+    iters: &[&BackendDAE::SimIterator],
+    positions: &[LoopPosition],
+) -> Result<u32> {
+    use we::Instruction as I;
+    let tmp = ctx.alloc_temp(WTy::I32);
+    ctx.emit(I::I32Const(0));
+    ctx.emit(I::LocalSet(tmp));
+    for (iter, position) in iters.iter().zip(positions).rev() {
+        position.emit(ctx);
+        emit_iter_size(ctx, iter)?;
+        ctx.emit(I::LocalGet(tmp));
+        ctx.emit(I::I32Mul);
+        ctx.emit(I::I32Add);
+        ctx.emit(I::LocalSet(tmp));
+    }
+    Ok(tmp)
+}
+
+/// The number of iterations of `iter`.
+pub(crate) fn emit_iter_size(ctx: &mut FnCtx, iter: &BackendDAE::SimIterator) -> Result<()> {
+    match iter {
+        BackendDAE::SimIterator::SIM_ITERATOR_RANGE { size, .. } => {
+            let w = compile_exp(ctx, size)?;
+            coerce(ctx, w, WTy::I32);
+        }
+        BackendDAE::SimIterator::SIM_ITERATOR_LIST { size, .. } => ctx.emit(we::Instruction::I32Const(*size)),
+    }
+    Ok(())
+}
+
 pub(crate) fn emit_loops(ctx: &mut FnCtx, iters: &[&BackendDAE::SimIterator], body: &mut LoopBody) -> Result<()> {
     emit_loops_at(ctx, iters, &mut Vec::new(), body)
 }

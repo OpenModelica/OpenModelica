@@ -247,8 +247,8 @@ The native libraries are handled per target, so no MSVC-ABI build of a system
 library is needed:
 
 - In the crates: LAPACK is `openmodelica_lapack` on every target; libcurl is
-  built from source (`static-curl`, with schannel for TLS); libzmq is dropped
-  (interactive `=zmq` mode unavailable). libffi (for compile-time
+  built from source (`static-curl`, with schannel for TLS); libzmq is built
+  from source by the `zmq` crate. libffi (for compile-time
   `external "C"` evaluation) *is* built: a workspace `[patch.crates-io]`
   pointing libffi-sys at the `cargo-xwin-assembler` branch of
   `github.com/sjoelund/libffi-rs` makes it assemble libffi's GNU-syntax
@@ -332,7 +332,7 @@ build can therefore produce it for the others:
 ```bash
 cmake -S . -B build-stage1 -DRUST_OMC_CI=ON \
       -DRUST_OMC_WASM_ARTIFACTS_OUT=/somewhere/wasm
-cmake --build build-stage1 --target rust_codegen rust_wasm_runtime rust_wasm_artifacts
+cmake --build build-stage1 --target rust_codegen rust_wasm_artifacts
 
 cmake -S . -B build-win -DRUST_OMC_CI=ON \
       -DCMAKE_TOOLCHAIN_FILE=OMCompiler/Compiler/OpenModelica.rs/.cmake/xwin-toolchain.cmake \
@@ -346,7 +346,7 @@ The second build runs no `clang --target=wasm32` at all: the PIC wasi-libc
 sysroot, the SUNDIALS/KLU/Lis/PRIMME and HDF5 archives and the preview1 adapter
 come from the directory, and the crates' build scripts take each blob from
 `<dir>/blobs` (`OMC_WASM_PREBUILT_IN`) rather than compiling it. Trusted, not
-checked, like `RUST_OMC_WASM_RUNTIME`. This is what
+checked. This is what
 `.CI/Jenkinsfile.rust-nightly` stage 1 hands to its per-platform stages.
 
 ## Web bundle only (make all builds just the wasm)
@@ -417,4 +417,4 @@ one target, e.g. `cargo build` when a real cross gcc is installed.
 
 `-DRUST_OMC_FMU_LOADERS=<dir>` takes every platform found in `<dir>` from there
 instead of cross-building it again — a multi-stage CI points its wasm stage at the
-native stage's `fmu-loaders/`. Trusted, not checked, like `RUST_OMC_WASM_RUNTIME`.
+native stage's `fmu-loaders/`. Trusted, not checked.

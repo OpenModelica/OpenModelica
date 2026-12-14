@@ -1522,7 +1522,6 @@ def emit_conn_eq_func(comp: ComponentInfo, fr: FdummyResidual,
             L.append(f'  {residual_var} = {flow_expr};')
         else:
             L.append(f'  {residual_var} = 0.0;')
-        L.append(f'  threadData->lastEquationSolved = {fr.eq_func_num};')
         L.append('}')
         return '\n'.join(L)
 
@@ -1540,7 +1539,6 @@ def emit_conn_eq_func(comp: ComponentInfo, fr: FdummyResidual,
         L.append(f'  /* sum of connector flows = 0 */')
         L.append(f'  {residual_var} =')
         L.append('      ' + '\n    + '.join(terms) + ';')
-        L.append(f'  threadData->lastEquationSolved = {fr.eq_func_num};')
         L.append('}')
     else:  # potential equality
         owner   = spec.owner
@@ -1561,7 +1559,6 @@ def emit_conn_eq_func(comp: ComponentInfo, fr: FdummyResidual,
             L.append(f'  /* WARNING unresolved potential: '
                      f'my={my_p} owner={owner_p} */')
             L.append(f'  {residual_var} = 0.0;')
-        L.append(f'  threadData->lastEquationSolved = {fr.eq_func_num};')
         L.append('}')
 
     return '\n'.join(L)
@@ -2042,7 +2039,7 @@ def generate_jacobian_c(gj: GlobalJacobian, comps) -> str:
         ' */',
         '#include "combined_jacobian.h"',
         '#include "simulation/solver/dae_mode.h"',
-        '#include "gc/omc_gc.h"   /* LOCAL_ROOT_SIMULATION_DATA */',
+        '#include "gc/omc_gc.h"',
         '#include <string.h>',
         '#include <math.h>',
         '',
@@ -2157,7 +2154,7 @@ def generate_jacobian_c(gj: GlobalJacobian, comps) -> str:
         '    if (comp_nres[b] == 0) continue;   /* e.g. constant signal sources */',
         '    /* the runtime reads the active model from threadData; all components',
         '       share one threadData, so point it at this component first. */',
-        '    threadData->localRoots[LOCAL_ROOT_SIMULATION_DATA] = d;',
+        '    threadData->simulationData = d;',
         '    dae = d->simulationInfo->daeModeData;',
         '    dae->evaluateDAEResiduals(d, threadData, evalMode);',
         '    /* the generated code returned early on a runtime error; clear the',

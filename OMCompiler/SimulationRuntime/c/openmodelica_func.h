@@ -52,15 +52,15 @@ extern "C" {
 
 struct OpenModelicaGeneratedFunctionCallbacks {
   /* Defined in perform_simulation.c and omp_perform_simulation.c */
-  int (*performSimulation)(DATA* data, threadData_t*, void* solverInfo);
-  void (*updateContinuousSystem)(DATA *data, threadData_t*);
+  OMC_W(int (*performSimulation)(DATA* data, threadData_t*, void* solverInfo));
+  OMC_W(void (*updateContinuousSystem)(DATA *data, threadData_t*));
   /* Function for calling external object deconstructors */
-  void (*callExternalObjectDestructors)(DATA *_data, threadData_t*);
+  OMC_W(void (*callExternalObjectDestructors)(DATA *_data, threadData_t*));
 
   /* The functions of the nonlinear and linear systems, by position; the
    * runtime takes the other fields from the init file. */
-  const struct NONLINEAR_SYSTEM_FUNCTIONS *nonlinearSystemFunctions;
-  const struct LINEAR_SYSTEM_FUNCTIONS *linearSystemFunctions;
+  OMC_W(const struct NONLINEAR_SYSTEM_FUNCTIONS *nonlinearSystemFunctions);
+  OMC_W(const struct LINEAR_SYSTEM_FUNCTIONS *linearSystemFunctions);
 
   /*! \fn initialNonLinearSystem
   *
@@ -68,7 +68,7 @@ struct OpenModelicaGeneratedFunctionCallbacks {
   *
   *  \param [ref] [data]
   */
-  void (*initialMixedSystem)(int nMixedSystems, MIXED_SYSTEM_DATA *data);
+  OMC_W(void (*initialMixedSystem)(int nMixedSystems, MIXED_SYSTEM_DATA *data));
 
   /*! \fn initialNonLinearSystem
   *
@@ -76,7 +76,7 @@ struct OpenModelicaGeneratedFunctionCallbacks {
   *
   *  \param [ref] [data]
   */
-  void (*initializeStateSets)(int nStateSets, STATE_SET_DATA* statesetData, DATA *data);
+  OMC_W(void (*initializeStateSets)(int nStateSets, STATE_SET_DATA* statesetData, DATA *data));
 
   /*! \fn initializeDAEmodeData
   *
@@ -84,51 +84,51 @@ struct OpenModelicaGeneratedFunctionCallbacks {
   *
   *  \param [ref] [data]
   */
-  int (*initializeDAEmodeData)(DATA *data, DAEMODE_DATA* daeModeData);
+  OMC_W(int (*initializeDAEmodeData)(DATA *data, DAEMODE_DATA* daeModeData));
 
   /* get dependency graph for functionODE */
-  void (*getDAG_ODE)(DATA*, threadData_t*);
+  OMC_W(void (*getDAG_ODE)(DATA*, threadData_t*));
 
   /* functionODE contains those equations that are needed
   * to calculate the dynamic part of the system */
-  int (*functionODE)(DATA *data, threadData_t*);
+  OMC_W(int (*functionODE)(DATA *data, threadData_t*));
 
   /* functionAlgebraics contains all continuous equations that
   * are not part of the dynamic part of the system */
-  int (*functionAlgebraics)(DATA *data, threadData_t*);
+  OMC_W(int (*functionAlgebraics)(DATA *data, threadData_t*));
 
   /* function for calculating all equation sorting order
     uses in EventHandle  */
-  int (*functionDAE)(DATA *data, threadData_t*);
+  OMC_W(int (*functionDAE)(DATA *data, threadData_t*));
 
   /* function that evaluates all localKnownVars  */
-  int (*functionLocalKnownVars)(DATA *data, threadData_t*);
+  OMC_W(int (*functionLocalKnownVars)(DATA *data, threadData_t*));
 
   /* functions for input and output */
-  int (*input_function)(DATA*, threadData_t*);
-  int (*input_function_init)(DATA*, threadData_t*);
-  int (*input_function_updateStartValues)(DATA*, threadData_t*);
+  OMC_W(int (*input_function)(DATA*, threadData_t*));
+  OMC_W(int (*input_function_init)(DATA*, threadData_t*));
+  OMC_W(int (*input_function_updateStartValues)(DATA*, threadData_t*));
   /* functions for setting dataReconciliation inputs */
-  int (*data_function)(DATA*, threadData_t*);
+  OMC_W(int (*data_function)(DATA*, threadData_t*));
 
-  int (*output_function)(DATA*, threadData_t*);
+  OMC_W(int (*output_function)(DATA*, threadData_t*));
 
   /* functions for setc data_reconciliation */
-  int (*setc_function)(DATA*, threadData_t*);
+  OMC_W(int (*setc_function)(DATA*, threadData_t*));
 
   /* functions for setB data_reconciliation_Boundary Condition */
-  int (*setb_function)(DATA*, threadData_t*);
+  OMC_W(int (*setb_function)(DATA*, threadData_t*));
 
   /* function for storing value histories of delayed expressions
   * called from functionDAE_output()
   */
-  int (*function_storeDelayed)(DATA *data, threadData_t*);
+  OMC_W(int (*function_storeDelayed)(DATA *data, threadData_t*));
 
   /* Functions for storing and initializing spatial distribution
   * operator.
   */
-  int (*function_storeSpatialDistribution)(DATA *data, threadData_t*);
-  int (*function_initSpatialDistribution)(DATA *data, threadData_t*);
+  OMC_W(int (*function_storeSpatialDistribution)(DATA *data, threadData_t*));
+  OMC_W(int (*function_initSpatialDistribution)(DATA *data, threadData_t*));
 
   /*! \fn updateBoundVariableAttributes
   *
@@ -137,7 +137,7 @@ struct OpenModelicaGeneratedFunctionCallbacks {
   *  \param [ref] [data]
   */
 
-  int (*updateBoundVariableAttributes)(DATA *data, threadData_t*);
+  OMC_W(int (*updateBoundVariableAttributes)(DATA *data, threadData_t*));
 
   /*! \fn functionInitialEquations
   *
@@ -145,7 +145,7 @@ struct OpenModelicaGeneratedFunctionCallbacks {
   *
   *  \param [ref] [data]
   */
-  int (*functionInitialEquations)(DATA *data, threadData_t*);
+  OMC_W(int (*functionInitialEquations)(DATA *data, threadData_t*));
 
   /*! \var useHomotopy
   *
@@ -163,7 +163,7 @@ struct OpenModelicaGeneratedFunctionCallbacks {
   *
   *  \param [ref] [data]
   */
-  int (*functionInitialEquations_lambda0)(DATA *data, threadData_t*);
+  OMC_W(int (*functionInitialEquations_lambda0)(DATA *data, threadData_t*));
 
   /*! \fn functionRemovedInitialEquations
   *
@@ -173,7 +173,7 @@ struct OpenModelicaGeneratedFunctionCallbacks {
   *
   *  \param [ref] [data]
   */
-  int (*functionRemovedInitialEquations)(DATA *data, threadData_t*);
+  OMC_W(int (*functionRemovedInitialEquations)(DATA *data, threadData_t*));
 
   /*! \fn updateBoundParameters
   *
@@ -182,17 +182,17 @@ struct OpenModelicaGeneratedFunctionCallbacks {
   *
   *  \param [ref] [data]
   */
-  int (*updateBoundParameters)(DATA *data, threadData_t*);
+  OMC_W(int (*updateBoundParameters)(DATA *data, threadData_t*));
 
   /*! \fn updateTunableParameters
   *
   *  Evaluates the parameter equations k with eqMask[k] set, in the order of
   *  resources/<prefix>_paramdeps.bin of an FMU.
   */
-  int (*updateTunableParameters)(DATA *data, threadData_t*, const unsigned char *eqMask);
+  OMC_W(int (*updateTunableParameters)(DATA *data, threadData_t*, const unsigned char *eqMask));
 
   /* function for checking for asserts and terminate */
-  int (*checkForAsserts)(DATA *data, threadData_t*);
+  OMC_W(int (*checkForAsserts)(DATA *data, threadData_t*));
 
   /*! \fn function_ZeroCrossingsEquations
   *
@@ -200,7 +200,7 @@ struct OpenModelicaGeneratedFunctionCallbacks {
   *
   *  \param [ref] [data]
   */
-  int (*function_ZeroCrossingsEquations)(DATA *data, threadData_t*);
+  OMC_W(int (*function_ZeroCrossingsEquations)(DATA *data, threadData_t*));
 
   /*! \fn function_ZeroCrossings
   *
@@ -209,7 +209,7 @@ struct OpenModelicaGeneratedFunctionCallbacks {
   *  \param [ref] [data]
   *  \param [ref] [gout]
   */
-  int (*function_ZeroCrossings)(DATA *data, threadData_t*, double* gout);
+  OMC_W(int (*function_ZeroCrossings)(DATA *data, threadData_t*, double* gout));
 
   /*! \fn function_updateRelations
   *
@@ -219,7 +219,7 @@ struct OpenModelicaGeneratedFunctionCallbacks {
   *  \param [in]  [evalZeroCross] flag for evaluating Relation with hysteresis
   *                              function or without
   */
-  int (*function_updateRelations)(DATA *data, threadData_t*, int evalZeroCross);
+  OMC_W(int (*function_updateRelations)(DATA *data, threadData_t*, int evalZeroCross));
 
   /*! \fn function_initSample
   *
@@ -227,7 +227,7 @@ struct OpenModelicaGeneratedFunctionCallbacks {
   *
   *  \param [ref] [data]
   */
-  void (*function_initSample)(DATA *data, threadData_t*);
+  OMC_W(void (*function_initSample)(DATA *data, threadData_t*));
 
   /* function for calculation Jacobian */
   /*#ifdef D_OMC_JACOBIAN*/
@@ -245,45 +245,45 @@ struct OpenModelicaGeneratedFunctionCallbacks {
   * Return-value 0: jac is present
   * Return-value 1: jac is not present
   */
-  initialAnalyticalJacobian_func_ptr initialAnalyticJacobianA;
-  initialAnalyticalJacobian_func_ptr initialAnalyticJacobianADJ;
-  initialAnalyticalJacobian_func_ptr initialAnalyticJacobianB;
-  initialAnalyticalJacobian_func_ptr initialAnalyticJacobianC;
-  initialAnalyticalJacobian_func_ptr initialAnalyticJacobianD;
-  initialAnalyticalJacobian_func_ptr initialAnalyticJacobianF;
-  initialAnalyticalJacobian_func_ptr initialAnalyticJacobianH;
+  OMC_W(initialAnalyticalJacobian_func_ptr initialAnalyticJacobianA);
+  OMC_W(initialAnalyticalJacobian_func_ptr initialAnalyticJacobianADJ);
+  OMC_W(initialAnalyticalJacobian_func_ptr initialAnalyticJacobianB);
+  OMC_W(initialAnalyticalJacobian_func_ptr initialAnalyticJacobianC);
+  OMC_W(initialAnalyticalJacobian_func_ptr initialAnalyticJacobianD);
+  OMC_W(initialAnalyticalJacobian_func_ptr initialAnalyticJacobianF);
+  OMC_W(initialAnalyticalJacobian_func_ptr initialAnalyticJacobianH);
 
   /*
   * These functions calculate specific jacobian column.
   */
-  jacobianColumn_func_ptr functionJacA_column;
-  jacobianColumn_func_ptr functionJacADJ_column;
-  jacobianColumn_func_ptr functionJacB_column;
-  jacobianColumn_func_ptr functionJacC_column;
-  jacobianColumn_func_ptr functionJacD_column;
-  jacobianColumn_func_ptr functionJacF_column;
-  jacobianColumn_func_ptr functionJacH_column;
+  OMC_W(jacobianColumn_func_ptr functionJacA_column);
+  OMC_W(jacobianColumn_func_ptr functionJacADJ_column);
+  OMC_W(jacobianColumn_func_ptr functionJacB_column);
+  OMC_W(jacobianColumn_func_ptr functionJacC_column);
+  OMC_W(jacobianColumn_func_ptr functionJacD_column);
+  OMC_W(jacobianColumn_func_ptr functionJacF_column);
+  OMC_W(jacobianColumn_func_ptr functionJacH_column);
   /*#endif*/
 
   /* get dependency graph for JacA */
-  void (*getDAG_JacA)(DATA*, threadData_t*, JACOBIAN*);
+  OMC_W(void (*getDAG_JacA)(DATA*, threadData_t*, JACOBIAN*));
 
-  const char *(*linear_model_frame)(void); /* printf format-string with holes for 6 strings */
-  const char *(*linear_model_datarecovery_frame)(void); /* printf format-string with holes for 9 strings */
+  OMC_W(const char *(*linear_model_frame)(void)); /* printf format-string with holes for 6 strings */
+  OMC_W(const char *(*linear_model_datarecovery_frame)(void)); /* printf format-string with holes for 9 strings */
 
   /*
   * This function is used only for optimization purpose
   * and calculates the mayer term. In case it's not present
   * a dummy function is added which return -1.
   */
-  int (*mayer)(DATA* data, modelica_real** res, short *);
+  OMC_W(int (*mayer)(DATA* data, modelica_real** res, short *));
 
   /*
   * This function is used only for optimization purpose
   * and calculates the lagrange term. In case it's not present
   * a dummy function is added which return -1.
   */
-  int (*lagrange)(DATA* data, modelica_real** res, short *, short *);
+  OMC_W(int (*lagrange)(DATA* data, modelica_real** res, short *, short *));
 
   /*
   * This function fills a buffer with all set control variable indices.
@@ -292,22 +292,22 @@ struct OpenModelicaGeneratedFunctionCallbacks {
    * `loop_input_indices[k]` is the real-variable index whose value an
    * `OPT_LOOP_INPUT` takes when the initial guess comes from a file, -1 for an
    * ordinary input. Both arrays hold `modelData->nInputVars` entries. */
-  int (*getInputVarIndicesInOptimization)(DATA* data, int* input_var_indices, int* loop_input_indices);
+  OMC_W(int (*getInputVarIndicesInOptimization)(DATA* data, int* input_var_indices, int* loop_input_indices));
 
   /*
   * This function is used only for optimization purpose
   * and pick up the bounds of inputs. In case it's not present
   * a dummy function is added which return -1.
   */
-  int (*pickUpBoundsForInputsInOptimization)(DATA* data, modelica_real* min, modelica_real* max, modelica_real*nominal,
-                                            modelica_boolean *useNominal, char ** name, modelica_real * start, modelica_real * startTimeOpt);
+  OMC_W(int (*pickUpBoundsForInputsInOptimization)(DATA* data, modelica_real* min, modelica_real* max, modelica_real*nominal,
+                                            modelica_boolean *useNominal, char ** name, modelica_real * start, modelica_real * startTimeOpt));
 
   /*
   * This function is used only for optimization purpose
   * and set simulationInfo->inputVars. In case it's not present
   * a dummy function is added which return -1.
   */
-  int (*setInputData)(DATA* data);
+  OMC_W(int (*setInputData)(DATA* data));
 
 
   /*
@@ -316,51 +316,51 @@ struct OpenModelicaGeneratedFunctionCallbacks {
   * parameters, which the caller reads the values of. In case it's not present a
   * dummy function is added which returns -1. The array is malloc'd by the callee.
   */
-  int (*getTimeGrid)(DATA *data, modelica_integer * nsi, modelica_integer**idx);
+  OMC_W(int (*getTimeGrid)(DATA *data, modelica_integer * nsi, modelica_integer**idx));
 
 
   /*
   * initialize clocks and subclocks info in modelData
   */
-  void (*function_initSynchronous)(DATA * data, threadData_t *threadData);
+  OMC_W(void (*function_initSynchronous)(DATA * data, threadData_t *threadData));
 
   /*
   * Update base-clock interval.
   */
-  void (*function_updateSynchronous)(DATA *data, threadData_t *threadData, long base_idx);
+  OMC_W(void (*function_updateSynchronous)(DATA *data, threadData_t *threadData, long base_idx));
 
   /*
   * Sub-partition's equations
   */
-  int (*function_equationsSynchronous)(DATA *data, threadData_t *threadData, long base_idx, long sub_idx);
+  OMC_W(int (*function_equationsSynchronous)(DATA *data, threadData_t *threadData, long base_idx, long sub_idx));
 
   /*
   * return input names
   */
-  int (*inputNames)(DATA* modelData, char ** names);
+  OMC_W(int (*inputNames)(DATA* modelData, char ** names));
 
   /*
   * return variables of interest related with dataReconciliation
   */
-  int (*dataReconciliationInputNames)(DATA* modelData, char ** names);
+  OMC_W(int (*dataReconciliationInputNames)(DATA* modelData, char ** names));
 
  /*
   * return unmeasured variables of interest related with dataReconciliation state estimation problem
   */
-  int (*dataReconciliationUnmeasuredVariables)(DATA* modelData, char ** names);
+  OMC_W(int (*dataReconciliationUnmeasuredVariables)(DATA* modelData, char ** names));
 
   /*
   * FMU continuous partial derivative functions
   */
-  initialAnalyticalJacobian_func_ptr initialPartialFMIDER;
-  jacobianColumn_func_ptr functionJacFMIDER_column;
+  OMC_W(initialAnalyticalJacobian_func_ptr initialPartialFMIDER);
+  OMC_W(jacobianColumn_func_ptr functionJacFMIDER_column);
   const int INDEX_JAC_FMIDER;
 
   /*
   * FMU partial derivative functions for initilization DAE
   */
-  initialAnalyticalJacobian_func_ptr initialPartialFMIDERINIT;
-  jacobianColumn_func_ptr functionJacFMIDERINIT_column;
+  OMC_W(initialAnalyticalJacobian_func_ptr initialPartialFMIDERINIT);
+  OMC_W(jacobianColumn_func_ptr functionJacFMIDERINIT_column);
   const int INDEX_JAC_FMIDERINIT;
 
 
@@ -381,10 +381,10 @@ struct OpenModelicaGeneratedFunctionCallbacks {
   * entry is the value reference it aliases, a negative one means it is the
   * negation of value reference -(entry+1). NULL when the type has no aliases.
   */
-  const int *fmiRealAliasIndexes;
-  const int *fmiIntegerAliasIndexes;
-  const int *fmiBooleanAliasIndexes;
-  const int *fmiStringAliasIndexes;
+  OMC_W(const int *fmiRealAliasIndexes);
+  OMC_W(const int *fmiIntegerAliasIndexes);
+  OMC_W(const int *fmiBooleanAliasIndexes);
+  OMC_W(const int *fmiStringAliasIndexes);
 
   /*
   * The size parameters of derived dimensions of resizable arrays (N-1), computed
@@ -392,13 +392,13 @@ struct OpenModelicaGeneratedFunctionCallbacks {
   * Called after the start values are read and before the sizes of the arrays are
   * computed (calculateAllScalarLength). NULL when the model has none.
   */
-  void (*updateStructuralParameters)(DATA* data, threadData_t* threadData);
+  OMC_W(void (*updateStructuralParameters)(DATA* data, threadData_t* threadData));
 
   /*
   * The earliest time after the current one at which a relation `time >= e` or
   * `time < e`, with e only changing at events, switches; DBL_MAX if none.
   */
-  double (*function_nextTimeEvent)(DATA* data, threadData_t* threadData);
+  OMC_W(double (*function_nextTimeEvent)(DATA* data, threadData_t* threadData));
 };
 
 

@@ -1326,11 +1326,80 @@ public
       local
         Tearing strict;
       case ALGEBRAIC_LOOP(strict = strict) then listAppend(
-        list(BVariable.getVarName(Slice.getT(var)) for var in strict.iteration_vars),
+        List.flatten(list(sliceCrefs(var) for var in strict.iteration_vars)),
         List.flatten(list(getSolvedCrefs(c) for c in strict.innerEquations)));
+      case c as RESIZABLE_COMPONENT() then pointCrefs(c.var_cref, c.eqn);
+      case c as GENERIC_COMPONENT()   then pointCrefs(c.var_cref, c.eqn);
       else getVariableCrefs(comp);
     end match;
   end getSolvedCrefs;
+
+  function pointCrefs
+    "the elements a for-equation solves in single iterations (a slice of some iterations or
+    a range of one), the cref with iterators otherwise"
+    input ComponentRef cref;
+    input Slice<EquationPointer> eqn_slice;
+    output list<ComponentRef> crefs = {};
+  protected
+    Pointer<Equation> eqn = Slice.getT(eqn_slice);
+    Iterator iter = Equation.getForIterator(Pointer.access(eqn));
+    Integer size;
+    list<Integer> indices = eqn_slice.indices;
+    Option<UnorderedMap<ComponentRef, Expression>> values;
+  algorithm
+    if Iterator.isEmpty(iter) or Equation.size(eqn, true) <> Iterator.size(iter, true) then
+      crefs := {cref};
+      return;
+    end if;
+    size := Iterator.size(iter, true);
+    if listEmpty(indices) and size == 1 then
+      indices := {0};
+    end if;
+    if listEmpty(indices) or (listLength(indices) >= size and size > 1) then
+      crefs := {cref};
+      return;
+    end if;
+    for idx in List.unique(indices) loop
+      values := Resizable.pointValues(iter, idx);
+      if isNone(values) then
+        crefs := {cref};
+        return;
+      end if;
+      crefs := Resizable.bindCref(cref, Util.getOption(values)) :: crefs;
+    end for;
+  end pointCrefs;
+
+  function sliceCrefs
+    "the elements of a partial slice of an array variable, the variable name otherwise.
+    Positions in resizable dimensions are counted from the nearer end (x[N - 1]), the
+    name is kept if one is ambiguous."
+    input Slice<VariablePointer> var_slice;
+    output list<ComponentRef> crefs = {};
+  protected
+    Pointer<Variable> var_ptr = Slice.getT(var_slice);
+    ComponentRef name = BVariable.getVarName(var_ptr);
+    list<Dimension> dims = Type.arrayDims(Variable.typeOf(Pointer.access(var_ptr)));
+    list<Integer> sizes = list(Dimension.size(d, true) for d in dims);
+    list<Subscript> subs;
+    Option<Expression> bound;
+  algorithm
+    if listEmpty(var_slice.indices) or listEmpty(sizes) or listLength(var_slice.indices) >= product(s for s in sizes) then
+      crefs := {name};
+      return;
+    end if;
+    for i in List.unique(var_slice.indices) loop
+      subs := {};
+      for tpl in List.zip3(listReverse(Slice.indexToLocation(i, sizes)), sizes, dims) loop
+        bound := Resizable.rangeBound(Util.tuple31(tpl), Util.tuple32(tpl), Expression.INTEGER(1), Dimension.sizeExp(Util.tuple33(tpl)));
+        if isNone(bound) then
+          crefs := {name};
+          return;
+        end if;
+        subs := Subscript.INDEX(Util.getOption(bound)) :: subs;
+      end for;
+      crefs := ComponentRef.mergeSubscripts(listReverse(subs), name, true, true) :: crefs;
+    end for;
+  end sliceCrefs;
 
   function getVarCref
     input StrongComponent comp;
@@ -1365,6 +1434,18 @@ public
       then fail();
     end match;
   end getEquations;
+
+  function getResidualSlices
+    "the slices of the residual equations of an algebraic loop, empty for other components"
+    input StrongComponent comp;
+    output list<Slice<EquationPointer>> slices;
+  algorithm
+    slices := match comp
+      case ALGEBRAIC_LOOP() then comp.strict.residual_eqns;
+      case ALIAS()          then getResidualSlices(comp.original);
+      else {};
+    end match;
+  end getResidualSlices;
 
   function getSolveStatus
     input StrongComponent comp;

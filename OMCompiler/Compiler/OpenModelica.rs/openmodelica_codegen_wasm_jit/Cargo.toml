@@ -43,6 +43,7 @@ wasm-encoder = { workspace = true, features = ["wasmparser"] }
 # (no external wasm-merge). wasmparser reads the model for the reencode. Pinned to
 # the same 0.252 wasm-tools release as wasm-encoder to avoid type skew.
 wit-component = "0.263"
+wit-parser = "0.263"
 wasmparser = "0.263"
 # The FMU archive, zipped in memory the same way in the browser and natively.
 openmodelica_zip.workspace = true

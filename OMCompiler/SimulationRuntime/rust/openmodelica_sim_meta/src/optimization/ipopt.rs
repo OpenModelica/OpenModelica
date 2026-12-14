@@ -3,6 +3,7 @@
 //! `ipnumber` is `double` and `ipindex` is `int` for the in-tree build
 //! (`IPOPT_SINGLE=OFF`, `IPOPT_INT64=OFF`); the callbacks return C `bool`, which
 //! is Rust's `bool`. Only the entry points `optimizer_main.c` calls are declared.
+//! In wasm32 they are imports, which the host may leave unserved: see [`linked`].
 
 use core::ffi::{c_char, c_int, c_void};
 
@@ -51,7 +52,10 @@ pub type EvalH = unsafe extern "C" fn(
     *mut c_void,
 ) -> bool;
 
+#[cfg_attr(target_arch = "wasm32", link(wasm_import_module = "omc_ipopt"))]
 unsafe extern "C" {
+    #[cfg(target_arch = "wasm32")]
+    fn omc_ipopt_available() -> c_int;
     #[allow(clippy::too_many_arguments)]
     fn CreateIpoptProblem(
         n: Index,
@@ -83,6 +87,14 @@ unsafe extern "C" {
         mult_x_u: *mut Number,
         user_data: *mut c_void,
     ) -> c_int;
+}
+
+/// Whether the entry points do anything.
+pub fn linked() -> bool {
+    #[cfg(target_arch = "wasm32")]
+    return unsafe { omc_ipopt_available() != 0 };
+    #[cfg(not(target_arch = "wasm32"))]
+    true
 }
 
 /// `ApplicationReturnStatus`, as far as `runOptimizer` distinguishes them.

@@ -32,22 +32,6 @@ impl Drop for PartGuard {
     }
 }
 
-/// [`PartGuard`] for `CURRENT_FN`, which the equation functions have no
-/// `SimCodeFunction` to take a name from.
-pub(crate) struct FnNameGuard(String);
-
-impl FnNameGuard {
-    pub(crate) fn new(name: &str) -> Self {
-        FnNameGuard(CURRENT_FN.with(|f| f.replace(name.to_owned())))
-    }
-}
-
-impl Drop for FnNameGuard {
-    fn drop(&mut self) {
-        CURRENT_FN.with(|f| *f.borrow_mut() = std::mem::take(&mut self.0));
-    }
-}
-
 /// Record a message naming the unresolved variable (the `Result` error is a
 /// `&'static str`; `translateModel` surfaces the recorded message).
 pub(super) fn unknown_variable(name: &str) -> &'static str {

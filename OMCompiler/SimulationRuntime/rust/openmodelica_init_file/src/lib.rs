@@ -28,7 +28,10 @@ const NONLINEAR_SYSTEMS: usize = 19;
 const LINEAR_SYSTEMS: usize = 20;
 const ZERO_CROSSINGS: usize = 21;
 const RELATIONS: usize = 22;
-const NUM_SECTION_IDS: usize = 23;
+const EQUATIONS: usize = 23;
+const EQUATION_REFS: usize = 24;
+const FUNCTIONS: usize = 25;
+const NUM_SECTION_IDS: usize = 26;
 
 pub const CLASS_TYPES: [&str; 15] = [
     "rSta", "rDer", "rAlg", "rPar", "rAli", "iAlg", "iPar", "iAli", "bAlg", "bPar", "bAli", "sAlg", "sPar", "sAli",
@@ -47,6 +50,13 @@ pub const EXTERNAL_OBJECT: u8 = 5;
 
 const REAL_SENSITIVITY: u8 = 14;
 
+/// The section of an [`Equation`], as `_info.json` names them.
+pub const EQ_SECTION_INITIAL: u8 = 1;
+pub const EQ_SECTION_INITIAL_LAMBDA0: u8 = 2;
+pub const EQ_SECTION_REGULAR: u8 = 4;
+/// The tags of an [`Equation`] that is a system of equations.
+pub const EQ_TAG_SYSTEM: u8 = 5;
+pub const EQ_TAG_TORN_SYSTEM: u8 = 6;
 pub const NO_ALIAS: u8 = 0;
 pub const ALIAS: u8 = 1;
 pub const NEGATED_ALIAS: u8 = 2;
@@ -279,6 +289,23 @@ pub struct InitFile {
     pub relations: Vec<String>,
 }
 
+/// An equation of the model by its index: what `_info.json` gives the runtime.
+#[derive(Clone, Debug, Default)]
+pub struct Equation {
+    pub section: u8,
+    pub tag: u8,
+    pub defines: Vec<String>,
+    pub uses: Vec<String>,
+}
+
+/// The equations by index and the function names, which only messages, logs and
+/// `+profiling` read, so [`InitFile::parse`] leaves them for [`equations`].
+#[derive(Clone, Debug, Default)]
+pub struct Equations {
+    pub equations: Vec<Equation>,
+    pub functions: Vec<String>,
+}
+
 #[derive(Clone, Copy, Default)]
 struct Section<'a> {
     data: &'a [u8],
@@ -295,6 +322,87 @@ impl Section<'_> {
             _ => Err(format!("index {k} out of range")),
         }
     }
+}
+
+fn sections(d: &[u8]) -> Result<[Section<'_>; NUM_SECTION_IDS], String> {
+    if d.len() < 8 || &d[..4] != b"OMCI" {
+        return Err("not an init.bin file".into());
+    }
+    let version = u16_at(d, 4) as u32;
+    if version != VERSION {
+        return Err(format!("unsupported version {version}, expected {VERSION}"));
+    }
+    let num_sections = u16_at(d, 6) as usize;
+    if 8 + 12 * num_sections > d.len() {
+        return Err("truncated section table".into());
+    }
+    let mut sec = [Section::default(); NUM_SECTION_IDS];
+    for i in 0..num_sections {
+        let e = 8 + 12 * i;
+        let (id, width, offset, size) = (
+            u16_at(d, e) as usize,
+            u16_at(d, e + 2) as usize,
+            u32_at(d, e + 4) as usize,
+            u32_at(d, e + 8) as usize,
+        );
+        let data = d
+            .get(offset..offset.checked_add(size).ok_or("section out of range")?)
+            .ok_or_else(|| format!("section {id} out of range"))?;
+        if id < NUM_SECTION_IDS {
+            sec[id] = Section { data, width };
+        }
+    }
+    Ok(sec)
+}
+
+/// The EQUATIONS, EQUATION_REFS and FUNCTIONS sections of an init.bin file. A
+/// file without them has none.
+pub fn equations(d: &[u8]) -> Result<Equations, String> {
+    let sec = sections(d)?;
+    let strings = sec[STRINGS].data;
+    let n = sec[KINDS].data.len() / 4;
+    let names: Vec<&[u8]> = sec[NAMES].data.split(|&b| b == 0).take(n).collect();
+    let refs = sec[EQUATION_REFS].data;
+    // Twice a variable's position in KINDS, or twice a string's offset plus one.
+    let name = |r: u32| -> Result<String, String> {
+        if r & 1 != 0 {
+            return string(strings, r >> 1);
+        }
+        names
+            .get((r >> 1) as usize)
+            .map(|b| String::from_utf8_lossy(b).into_owned())
+            .ok_or_else(|| format!("variable {r} out of range"))
+    };
+    let names_at = |start: usize, count: usize| -> Result<Vec<String>, String> {
+        (start..start + count)
+            .map(|k| {
+                refs.get(4 * k..4 * k + 4)
+                    .ok_or_else(|| "equation reference out of range".to_string())
+                    .and_then(|b| name(u32_at(b, 0)))
+            })
+            .collect()
+    };
+    let mut equations: Vec<Equation> = Vec::new();
+    for r in sec[EQUATIONS].data.chunks_exact(20) {
+        let index = u32_at(r, 0) as usize;
+        let kind = u32_at(r, 4);
+        let (start, defines, uses) = (u32_at(r, 8) as usize, u32_at(r, 12) as usize, u32_at(r, 16) as usize);
+        if index >= equations.len() {
+            equations.resize(index + 1, Equation::default());
+        }
+        equations[index] = Equation {
+            section: kind as u8,
+            tag: (kind >> 8) as u8,
+            defines: names_at(start, defines)?,
+            uses: names_at(start + defines, uses)?,
+        };
+    }
+    let functions = sec[FUNCTIONS]
+        .data
+        .chunks_exact(4)
+        .map(|r| string(strings, u32_at(r, 0)))
+        .collect::<Result<Vec<_>, String>>()?;
+    Ok(Equations { equations, functions })
 }
 
 fn u16_at(d: &[u8], o: usize) -> u16 {
@@ -355,33 +463,7 @@ impl InitFile {
     }
 
     pub fn parse(d: &[u8]) -> Result<InitFile, String> {
-        if d.len() < 8 || &d[..4] != b"OMCI" {
-            return Err("not an init.bin file".into());
-        }
-        let version = u16_at(d, 4) as u32;
-        if version != VERSION {
-            return Err(format!("unsupported version {version}, expected {VERSION}"));
-        }
-        let num_sections = u16_at(d, 6) as usize;
-        if 8 + 12 * num_sections > d.len() {
-            return Err("truncated section table".into());
-        }
-        let mut sec = [Section::default(); NUM_SECTION_IDS];
-        for i in 0..num_sections {
-            let e = 8 + 12 * i;
-            let (id, width, offset, size) = (
-                u16_at(d, e) as usize,
-                u16_at(d, e + 2) as usize,
-                u32_at(d, e + 4) as usize,
-                u32_at(d, e + 8) as usize,
-            );
-            let data = d
-                .get(offset..offset.checked_add(size).ok_or("section out of range")?)
-                .ok_or_else(|| format!("section {id} out of range"))?;
-            if id < NUM_SECTION_IDS {
-                sec[id] = Section { data, width };
-            }
-        }
+        let sec = sections(d)?;
         let strings = sec[STRINGS].data;
         let s = |o: u32| string(strings, o);
 
@@ -681,6 +763,12 @@ impl InitFile {
             zero_crossings,
             relations,
         })
+    }
+
+    /// [`Equations`] of the file at `path`.
+    pub fn read_equations(path: &str) -> Result<Equations, String> {
+        let bytes = std::fs::read(path).map_err(|e| format!("cannot read {path}: {e}"))?;
+        equations(&bytes).map_err(|e| format!("{path}: {e}"))
     }
 
     /// One line per variable, for tests and debugging. Attributes that are not
@@ -1002,7 +1090,62 @@ fn values_text(values: &[Value]) -> String {
 
 #[cfg(test)]
 mod tests {
-    use super::json_real;
+    use super::*;
+
+    /// An init.bin with these sections, each of width 4.
+    fn file(sections: &[(usize, Vec<u8>)]) -> Vec<u8> {
+        let mut d = b"OMCI".to_vec();
+        d.extend((VERSION as u16).to_le_bytes());
+        d.extend((sections.len() as u16).to_le_bytes());
+        let mut offset = 8 + 12 * sections.len();
+        for (id, data) in sections {
+            d.extend((*id as u16).to_le_bytes());
+            d.extend(4u16.to_le_bytes());
+            d.extend((offset as u32).to_le_bytes());
+            d.extend((data.len() as u32).to_le_bytes());
+            offset += data.len();
+        }
+        for (_, data) in sections {
+            d.extend(data);
+        }
+        d
+    }
+
+    fn words(w: &[u32]) -> Vec<u8> {
+        w.iter().flat_map(|w| w.to_le_bytes()).collect()
+    }
+
+    /// Variables x and y, function f, and equation 1 that defines and uses the
+    /// variables `refs` names.
+    fn model(refs: &[u32]) -> Vec<u8> {
+        file(&[
+            (STRINGS, b"f\0".to_vec()),
+            (KINDS, words(&[0, 0])),
+            (NAMES, b"x\0y\0".to_vec()),
+            (EQUATIONS, words(&[1, EQ_SECTION_REGULAR as u32, 0, 1, 1])),
+            (EQUATION_REFS, words(refs)),
+            (FUNCTIONS, words(&[0])),
+        ])
+    }
+
+    #[test]
+    fn equations_by_index() {
+        let e = equations(&model(&[2, 0])).unwrap();
+        assert_eq!(e.equations.len(), 2);
+        assert_eq!(e.equations[1].section, EQ_SECTION_REGULAR);
+        assert_eq!(e.equations[1].defines, ["y"]);
+        assert_eq!(e.equations[1].uses, ["x"]);
+        assert_eq!(e.functions, ["f"]);
+    }
+
+    /// The runtime then warns and continues without the equations
+    /// (`equation_info.rs`), as C does for an `_info.json` it cannot parse.
+    #[test]
+    fn broken_equations_are_an_error() {
+        assert!(equations(&model(&[2])).unwrap_err().contains("out of range"));
+        assert!(equations(&model(&[2, 10])).unwrap_err().contains("out of range"));
+        assert!(InitFile::read_equations("/nonexistent/M_init.bin").is_err());
+    }
 
     #[test]
     fn real_as_c_prints_it() {

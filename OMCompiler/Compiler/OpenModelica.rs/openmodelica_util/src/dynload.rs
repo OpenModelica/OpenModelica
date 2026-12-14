@@ -429,7 +429,9 @@ pub fn external_symbol(name: &str) -> Option<usize> {
     dl::sym(me, name)
 }
 
-fn ensure_sim_libs() {
+/// Load the C runtime libraries and the bundled `ffi/` libraries `RTLD_GLOBAL`:
+/// a platform library of a model resolves `ModelicaError` and its friends there.
+pub fn ensure_sim_libs() {
     ensure_runtime_solibs();
     ensure_ffi_solibs();
     ensure_sim_error_interception();

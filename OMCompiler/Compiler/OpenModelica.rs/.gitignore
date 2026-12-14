@@ -72,7 +72,6 @@ openmodelica_backend_opt/src/Tearing.rs
 openmodelica_backend_pipeline/src/BackendDAEPipeline.rs
 openmodelica_backend_pipeline/src/DAEMode.rs
 openmodelica_backend_pipeline/src/DataReconciliation.rs
-openmodelica_backend_pipeline/src/GraphvizDump.rs
 openmodelica_backend_pipeline/src/HpcOmSimCodeMain.rs
 openmodelica_backend_pipeline/src/Initialization.rs
 openmodelica_backend_pipeline/src/MathematicaDump.rs
@@ -109,7 +108,6 @@ openmodelica_codegen_fmu/src/CodegenFMUCommon.rs
 openmodelica_codegen_fmu/src/CodegenFMUModelDescription.rs
 openmodelica_codegen_fmu_c/src/CodegenFMU.rs
 openmodelica_codegen_graphml/src/GraphML.rs
-openmodelica_codegen_graphml/src/GraphMLDumpTpl.rs
 openmodelica_codegen_util/src/CodegenUtil.rs
 openmodelica_codegen_util/src/HpcOmCodegenUtil.rs
 openmodelica_codegen_util/src/MidCode.rs
@@ -184,7 +182,6 @@ openmodelica_frontend_dump/src/AvlTreePathFunction.rs
 openmodelica_frontend_dump/src/BackendInterface.rs
 openmodelica_frontend_dump/src/ClassInfUtil.rs
 openmodelica_frontend_dump/src/ComponentReferenceBasics.rs
-openmodelica_frontend_dump/src/DAEDumpTpl.rs
 openmodelica_frontend_dump/src/DAEDumpTypes.rs
 openmodelica_frontend_dump/src/Dump.rs
 openmodelica_frontend_dump/src/ElementSource.rs
@@ -340,7 +337,6 @@ openmodelica_simcode/src/HashTableSimCodeEqCache.rs
 openmodelica_simcode/src/ParamDeps.rs
 openmodelica_simcode/src/ReduceDAE.rs
 openmodelica_simcode/src/SerializeModelInfo.rs
-openmodelica_simcode/src/SimCodeDump.rs
 openmodelica_simcode/src/SimCodeUtil.rs
 openmodelica_simcode/src/VisualXML.rs
 openmodelica_simcode_types/src/AvlTreeCRToInt.rs

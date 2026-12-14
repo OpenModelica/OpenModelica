@@ -85,7 +85,6 @@ import interface SimCodeBackendTV;
 
 import CodegenUtil.*;
 import CodegenUtilSimulation.*;
-import DAEDumpTpl;
 
 template mainFile(SimCode simCode)
 ::=
@@ -395,7 +394,7 @@ template statement(DAE.Statement stmt)
       <%statementLst |> stmt => statement(stmt) ; separator="\n"%>
     }<%elseStatement(else_)%>
     >>
-  else error(sourceInfo(), 'Unsupported statement: <%DAEDumpTpl.dumpStatement(stmt)%>')
+  else error(sourceInfo(), 'Unsupported statement: <%DAEDump.ppStmtStr(stmt, 0)%>')
 end statement;
 
 template elseStatement(Else else_)

@@ -295,6 +295,19 @@ public
     end match;
   end isComponent;
 
+  function stripFirst
+    "removes the outermost part, a.b.c -> b.c"
+    input output ComponentRef cref;
+  algorithm
+    cref := match cref
+      case CREF(restCref = EMPTY()) then EMPTY();
+      case CREF() algorithm
+        cref.restCref := stripFirst(cref.restCref);
+      then cref;
+      else cref;
+    end match;
+  end stripFirst;
+
   function stripGeneratedInnerScope
     "A generated inner component is placed in the top scope, so the scope it
      was looked up through, e.g. fixed in fixed.world, is not part of its prefix."

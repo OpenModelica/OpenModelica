@@ -7,7 +7,7 @@
 use core::ffi::{c_char, c_int, c_long};
 
 use openmodelica_sim_meta::driver::{self, AssertHold, Result, SimEngine};
-use openmodelica_sim_meta::omclog;
+use openmodelica_sim_meta::{omclog, rtclock};
 
 use crate::abi::*;
 use crate::data::RtData;
@@ -115,6 +115,11 @@ pub struct CEngine {
     pub keep_params: bool,
     /// gbode's `evalSelectionFast` over `modelData->dag`.
     eval_sel: Option<crate::support::EvalSelection>,
+    /// Where the driver's relation mode and open region live, which every model
+    /// call reads; null for one the region map converts.
+    words: Option<(*const i32, *const i32)>,
+    /// The log generation and held-assert quiet the assert stream was set for.
+    assert_stream: Option<(u32, bool)>,
 }
 
 impl CEngine {
@@ -124,7 +129,32 @@ impl CEngine {
             stage: error_stage::SIMULATION,
             keep_params: false,
             eval_sel: None,
+            words: None,
+            assert_stream: None,
         }
+    }
+
+    /// The i32 at flat address `addr`, through `ptr` when it has one.
+    fn word(&self, ptr: *const i32, addr: u32) -> i32 {
+        if !ptr.is_null() {
+            return unsafe { ptr.read_unaligned() };
+        }
+        let mut b = [0u8; 4];
+        let _ = self.rt.read(addr, &mut b);
+        i32::from_ne_bytes(b)
+    }
+
+    #[inline]
+    fn words(&mut self) -> (*const i32, *const i32) {
+        if let Some(w) = self.words {
+            return w;
+        }
+        let ptr = |rt: &RtData, addr: u32| rt.host_ptr(addr, 4).map_or(core::ptr::null(), |p| p as *const i32);
+        let w = (
+            ptr(&self.rt, self.rt.layout.rel_fresh_off),
+            ptr(&self.rt, self.err_off()),
+        );
+        *self.words.insert(w)
     }
 
     /// The `modelica_string` behind a string slot (`str_off`/`sparam_off` region).
@@ -153,10 +183,9 @@ impl CEngine {
     }
 
     /// The region the driver currently has open.
-    fn driver_stage(&self) -> i32 {
-        let mut b = [0u8; 4];
-        let _ = self.rt.read(self.err_off(), &mut b);
-        i32::from_ne_bytes(b)
+    fn driver_stage(&mut self) -> i32 {
+        let (_, stage) = self.words();
+        self.word(stage, self.err_off())
     }
 
     /// Raise the pair's `hit` word: a model error the open region absorbed, which
@@ -185,12 +214,9 @@ impl CEngine {
     /// on), its open region as `threadData->currentErrorStage`, and its assert
     /// window as `noThrowAsserts`.
     fn publish(&mut self) {
-        let mode = {
-            let mut b = [0u8; 4];
-            let _ = self.rt.read(self.rt.layout.rel_fresh_off, &mut b);
-            i32::from_ne_bytes(b)
-        };
-        let ds = self.driver_stage() as u32;
+        let (mode, stage) = self.words();
+        let mode = self.word(mode, self.rt.layout.rel_fresh_off);
+        let ds = self.word(stage, self.err_off()) as u32;
         self.stage = match ds {
             openmodelica_nls::ERROR_INTEGRATOR => error_stage::INTEGRATOR,
             openmodelica_nls::ERROR_NONLINEARSOLVER => error_stage::NONLINEARSOLVER,
@@ -198,10 +224,13 @@ impl CEngine {
             _ => error_stage::SIMULATION,
         };
         let si = self.rt.info();
-        si.noThrowAsserts = (driver::assert_hold() != AssertHold::Throw) as modelica_boolean;
-        crate::support::set_c_assert_stream(
-            omclog::active(omclog::ASSERT) && !(si.noThrowAsserts != 0 && driver::assert_quiet()),
-        );
+        let held = driver::assert_hold() != AssertHold::Throw;
+        si.noThrowAsserts = held as modelica_boolean;
+        let key = (omclog::generation(), held && driver::assert_quiet());
+        if self.assert_stream != Some(key) {
+            self.assert_stream = Some(key);
+            crate::support::set_c_assert_stream(omclog::active(omclog::ASSERT) && !key.1);
+        }
         // 0 held, 1 event, 2 initialization -- C reaches the held branch through
         // `discreteCall == 0 || solveContinuous`, and the fresh one through neither.
         si.discreteCall = if mode == 0 { 0 } else { 1 };
@@ -215,8 +244,16 @@ impl CEngine {
     /// callback the model left null is nothing to do — C's own runtime skips the
     /// optional ones the same way.
     fn call_cb(&mut self, f: Option<unsafe extern "C" fn(*mut DATA, *mut threadData_t) -> c_int>) -> Result<()> {
-        let Some(f) = f else { return Ok(()) };
+        if f.is_none() {
+            return Ok(());
+        }
         self.publish();
+        self.call_published(f)
+    }
+
+    /// [`CEngine::call_cb`] after a [`CEngine::publish`] that still stands.
+    fn call_published(&mut self, f: Option<unsafe extern "C" fn(*mut DATA, *mut threadData_t) -> c_int>) -> Result<()> {
+        let Some(f) = f else { return Ok(()) };
         let rc = unsafe { omr_protected_call(f, self.rt.data, self.rt.thread_data, self.stage) };
         self.absorb(rc)
     }
@@ -255,6 +292,31 @@ impl CEngine {
         }
         self.store_pre_strings();
     }
+
+    fn zero_crossings(&mut self, gout: u32) -> Result<()> {
+        if self.rt.callbacks().function_ZeroCrossings.is_none() {
+            return Ok(());
+        }
+        self.publish();
+        self.zero_crossings_published(gout)
+    }
+
+    fn zero_crossings_published(&mut self, gout: u32) -> Result<()> {
+        let Some(f) = self.rt.callbacks().function_ZeroCrossings else {
+            return Ok(());
+        };
+        // `gout` addresses the flat crossing-value region; C writes straight into
+        // `zeroCrossings` / the probe buffer behind it.
+        let gout = self.gout_ptr(gout)?;
+        let rc = unsafe { omr_protected_call_zc(f, self.rt.data, self.rt.thread_data, gout, self.stage) };
+        self.absorb(rc)
+    }
+
+    /// No clock to tick and no `--parmodauto` plan: what [`SimEngine::call1`] adds
+    /// around the call is not needed.
+    fn plain_calls(ode: bool) -> bool {
+        !rtclock::enabled() && !(ode && openmodelica_sim_meta::parmod::active())
+    }
 }
 
 impl SimEngine for CEngine {
@@ -264,6 +326,10 @@ impl SimEngine for CEngine {
 
     fn write_bytes(&mut self, addr: u32, buf: &[u8]) -> Result<()> {
         self.rt.write(addr, buf)
+    }
+
+    fn direct_map(&self) -> Option<&driver::DirectMap> {
+        self.rt.direct_map()
     }
 
     fn copy_bytes(&mut self, from: u32, to: u32, len: usize) -> Result<()> {
@@ -382,22 +448,81 @@ impl SimEngine for CEngine {
         true
     }
 
+    fn call_step(&mut self, f: driver::StepFn, sim_data: u32) -> Result<()> {
+        use driver::StepFn;
+        if !Self::plain_calls(f == StepFn::Ode) {
+            return self.call1(f.name(), sim_data);
+        }
+        let cb = self.rt.callbacks();
+        match f {
+            StepFn::Ode => {
+                self.spatial_history(driver::SpatialHistory::Clear);
+                self.call_cb(cb.functionODE)
+            }
+            StepFn::ZcEquations => {
+                self.spatial_history(driver::SpatialHistory::Clear);
+                self.call_cb(cb.function_ZeroCrossingsEquations)
+            }
+            StepFn::Algebraics => {
+                self.call_cb(cb.functionAlgebraics)?;
+                self.store_pre_values();
+                Ok(())
+            }
+            StepFn::CheckAsserts => self.call_cb(cb.checkForAsserts),
+        }
+    }
+
+    fn call_continuous(&mut self, sim_data: u32) -> Result<()> {
+        if !Self::plain_calls(true) {
+            self.call1("functionODE", sim_data)?;
+            return self.call1("functionAlgebraics", sim_data);
+        }
+        let cb = self.rt.callbacks();
+        self.spatial_history(driver::SpatialHistory::Clear);
+        self.publish();
+        self.call_published(cb.functionODE)?;
+        self.call_published(cb.functionAlgebraics)?;
+        self.store_pre_values();
+        Ok(())
+    }
+
+    fn call_roots(&mut self, sim_data: u32, gout: u32) -> Result<()> {
+        if !Self::plain_calls(false) {
+            self.call1("functionZeroCrossingsEquations", sim_data)?;
+            return self.call2(driver::MODEL_FN_ZC, sim_data, gout);
+        }
+        let cb = self.rt.callbacks();
+        self.spatial_history(driver::SpatialHistory::Clear);
+        self.publish();
+        self.call_published(cb.function_ZeroCrossingsEquations)?;
+        self.zero_crossings_published(gout)
+    }
+
+    fn seed_pre_values(&mut self) -> bool {
+        self.store_pre_values();
+        true
+    }
+
+    fn call_zc(&mut self, sim_data: u32, gout: u32) -> Result<()> {
+        if !Self::plain_calls(false) {
+            return self.call2(driver::MODEL_FN_ZC, sim_data, gout);
+        }
+        self.zero_crossings(gout)
+    }
+
     fn call1_raw(&mut self, name: &str, _arg: u32) -> Result<()> {
         let cb = self.rt.callbacks();
         match name {
-            "functionODE" => {
-                self.rt.info().callStatistics.functionODE += 1;
-                self.call_cb(cb.functionODE)
-            }
+            "functionODE" => self.call_cb(cb.functionODE),
+            "functionZeroCrossingsEquations" => self.call_cb(cb.function_ZeroCrossingsEquations),
+            "functionCheckAsserts" => self.call_cb(cb.checkForAsserts),
             "functionAlgebraics" => {
-                self.rt.info().callStatistics.functionAlgebraics += 1;
                 self.call_cb(cb.functionAlgebraics)?;
                 self.store_pre_values();
                 Ok(())
             }
             // What the FMI getters evaluate: C's `updateIfNeeded` after `functionODE`.
             "functionOutputs" => {
-                self.rt.info().callStatistics.functionAlgebraics += 1;
                 self.call_cb(cb.functionAlgebraics)?;
                 self.call_cb(cb.output_function)?;
                 self.store_pre_values();
@@ -443,7 +568,6 @@ impl SimEngine for CEngine {
                 self.sync_attributes();
                 r
             }
-            "functionCheckAsserts" => self.call_cb(cb.checkForAsserts),
             "functionStoreDelayed" => self.call_cb(cb.function_storeDelayed),
             "functionStoreSpatialDistribution" => self.call_cb(cb.function_storeSpatialDistribution),
             // C allocates in `initializeDataStruc` and the model's function only
@@ -452,10 +576,6 @@ impl SimEngine for CEngine {
             "functionInitSpatialDistribution" => {
                 crate::spatial::init(self.rt.data, self.rt.model().nSpatialDistributions as usize);
                 self.call_cb(cb.function_initSpatialDistribution)
-            }
-            "functionZeroCrossingsEquations" => {
-                self.rt.info().callStatistics.functionZeroCrossingsEquations += 1;
-                self.call_cb(cb.function_ZeroCrossingsEquations)
             }
             "callExternalObjectDestructors" => {
                 if let Some(f) = cb.callExternalObjectDestructors {
@@ -473,6 +593,7 @@ impl SimEngine for CEngine {
                 self.publish();
                 crate::sync::init_clocks(self.rt.data, self.rt.thread_data);
                 crate::data::build_regions(&mut self.rt);
+                self.words = None;
                 Ok(())
             }
             "initSample" => {
@@ -618,18 +739,7 @@ impl SimEngine for CEngine {
 
     fn call2_raw(&mut self, name: &str, _a: u32, b: u32) -> Result<()> {
         match name {
-            driver::MODEL_FN_ZC => {
-                let Some(f) = self.rt.callbacks().function_ZeroCrossings else {
-                    return Ok(());
-                };
-                self.rt.info().callStatistics.functionZeroCrossings += 1;
-                self.publish();
-                // `b` addresses the flat crossing-value region; C writes straight
-                // into `zeroCrossings` / the probe buffer behind it.
-                let gout = self.gout_ptr(b)?;
-                let rc = unsafe { omr_protected_call_zc(f, self.rt.data, self.rt.thread_data, gout, self.stage) };
-                self.absorb(rc)
-            }
+            driver::MODEL_FN_ZC => self.zero_crossings(b),
             // C's `evaluateDAEResiduals`, the one entry point `--daeMode` adds; `b`
             // is the evaluation stage.
             driver::MODEL_FN_DAE => {
@@ -881,7 +991,7 @@ impl CEngine {
     /// The native address behind a flat crossing-value buffer, which C's
     /// `function_ZeroCrossings` writes through a `double*`.
     fn gout_ptr(&mut self, addr: u32) -> Result<*mut f64> {
-        let l = self.rt.layout;
+        let l = &self.rt.layout;
         let si = self.rt.info();
         if addr == l.zc_off {
             Ok(si.zeroCrossings)

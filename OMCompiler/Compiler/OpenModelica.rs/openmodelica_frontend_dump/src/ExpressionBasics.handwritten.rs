@@ -1,4 +1,5 @@
 // mmtorust-replaces: dumpExpStr dumpCrefStr dumpSubscriptStr
+// mmtorust-exports: ExpPrinter
 
 use super::*;
 use crate::{ClassInfUtil, TypesDump};
@@ -6,24 +7,57 @@ use metamodelica::Ref;
 use openmodelica_ast::Absyn;
 use openmodelica_tpl::Tpl;
 use openmodelica_util::{Config, Flags, System};
-use std::fmt::Write;
 
 pub fn dumpExpStr(exp: Ref<DAE::Exp>, stringDelimiter: ArcStr) -> Result<ArcStr> {
-    let mut d = Dumper::new()?;
-    d.exp(&exp, &stringDelimiter)?;
-    Ok(d.out.into())
+    let mut out = String::new();
+    ExpPrinter::new()?.dumper(&mut out).exp(&exp, &stringDelimiter)?;
+    Ok(out.into())
 }
 
 pub fn dumpCrefStr(cref: Ref<DAE::ComponentRef>) -> Result<ArcStr> {
-    let mut d = Dumper::new()?;
-    d.cref(&cref)?;
-    Ok(d.out.into())
+    let mut out = String::new();
+    ExpPrinter::new()?.dumper(&mut out).cref(&cref)?;
+    Ok(out.into())
 }
 
 pub fn dumpSubscriptStr(subscript: Ref<DAE::Subscript>) -> Result<ArcStr> {
-    let mut d = Dumper::new()?;
-    d.subscript(&subscript)?;
-    Ok(d.out.into())
+    let mut out = String::new();
+    ExpPrinter::new()?.dumper(&mut out).subscript(&subscript)?;
+    Ok(out.into())
+}
+
+/// Prints expressions into the text of a larger printer, such as
+/// DAEDump.handwritten.rs. The flags are read once.
+#[derive(Clone, Copy)]
+pub struct ExpPrinter {
+    typeinfo: bool,
+    modelica_output: bool,
+}
+
+impl ExpPrinter {
+    pub fn new() -> Result<Self> {
+        Ok(Self {
+            typeinfo: Config::typeinfo()?,
+            modelica_output: Flags::getConfigBool(Flags::MODELICA_OUTPUT.clone())?,
+        })
+    }
+
+    /// Writes `exp` with string literals in double quotes.
+    pub fn exp(self, out: &mut String, exp: &Ref<DAE::Exp>) -> Result<()> {
+        self.dumper(out).exp(exp, QUOTE)
+    }
+
+    pub fn path(self, out: &mut String, path: &Absyn::Path) {
+        self.dumper(out).path(path)
+    }
+
+    fn dumper(self, out: &mut String) -> Dumper<'_> {
+        Dumper {
+            out,
+            typeinfo: self.typeinfo,
+            modelica_output: self.modelica_output,
+        }
+    }
 }
 
 const QUOTE: &str = "\"";
@@ -33,27 +67,19 @@ fn error<T>(msg: &'static str) -> Result<T> {
     Err(msg)
 }
 
-struct Dumper {
-    out: String,
+struct Dumper<'a> {
+    out: &'a mut String,
     typeinfo: bool,
     modelica_output: bool,
 }
 
-impl Dumper {
-    fn new() -> Result<Self> {
-        Ok(Self {
-            out: String::new(),
-            typeinfo: Config::typeinfo()?,
-            modelica_output: Flags::getConfigBool(Flags::MODELICA_OUTPUT.clone())?,
-        })
-    }
-
+impl Dumper<'_> {
     fn push(&mut self, s: &str) {
         self.out.push_str(s);
     }
 
     fn int(&mut self, i: i32) {
-        let _ = write!(self.out, "{i}");
+        self.push(itoa::Buffer::new().format(i));
     }
 
     fn unparse_type(&mut self, ty: &Ref<DAE::Type>) -> Result<()> {
@@ -112,7 +138,7 @@ impl Dumper {
             E::RCONST { real } => self.push(&realString(*real)),
             E::SCONST { string } => {
                 self.push(delim);
-                self.push(&System::escapedString(string.clone(), false));
+                System::escape_into(self.out, string, false);
                 self.push(delim);
             }
             E::BCONST { bool } => self.push(if *bool { "true" } else { "false" }),
