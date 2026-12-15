@@ -2159,7 +2159,7 @@ protected
   algorithm
     for tpl in fixed_lst loop
       (cref,fval) := tpl;
-      if Expression.isTrue(fval) then
+      if Util.applyOptionOrDefault(Expression.uniformArrayElement(fval), Expression.isTrue, false) then
         osval := fixedStartValue(cref, start_map);
         if isSome(osval) then
           count_fixed := count_fixed + 1;

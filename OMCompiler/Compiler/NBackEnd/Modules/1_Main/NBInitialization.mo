@@ -950,7 +950,7 @@ public
       if not listEmpty(var_slice.indices) then
         // the indices of resizable arrays only hold for the analysis sizes, the iterators are innermost first
         var_sizes := list(Dimension.size(d, true) for d in Type.arrayDims(Variable.typeOf(Pointer.access(var_ptr))));
-        sliced_eqn := match Resizable.restrictedFors(Util.getOption(start_eq), list(reversedIndex(i, var_sizes) for i in var_slice.indices), idx, NBEquation.START_STR)
+        sliced_eqn := match Resizable.restrictedFors(Util.getOption(start_eq), list(reversedIndex(i, var_sizes) for i in var_slice.indices), idx, NBEquation.START_STR, false)
           case SOME(sliced_eqn) then sliced_eqn;
           else algorithm
             (sliced_eqn, _) := Equation.slice(Util.getOption(start_eq), var_slice.indices);
@@ -1017,7 +1017,7 @@ public
           start_exp := exp;
         else
           (var_ptr, name, start_var, start_cref, subscripts, _, iterator) := createIteratedStartCref(var_ptr, name, 0);
-          start_exp := Expression.applySubscripts(subscripts, exp, true);
+          start_exp := Expression.applySubscripts(listReverse(subscripts), exp, true);
         end if;
       then (start_exp, iterator);
     end match;
