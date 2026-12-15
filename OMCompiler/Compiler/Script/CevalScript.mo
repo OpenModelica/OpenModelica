@@ -74,6 +74,7 @@ import CevalFunction;
 import CevalScriptBackend;
 import ClassInf;
 import ClassLoader;
+import CodegenWasmJit;
 import CodegenWasmJitFunctions;
 import Config;
 import DAEUtil;
@@ -128,7 +129,7 @@ protected
   String fileDLL = workDir + fileprefix + Autoconf.dllExt,
          fileEXE = workDir + fileprefix + Autoconf.exeExt,
          fileLOG = workDir + fileprefix + ".log";
-  Integer numParallel;
+  Integer numParallel, linked = 1;
   Boolean isWindows = Autoconf.os == "Windows_NT";
   list<String> makeVarsNoBinding;
 algorithm
@@ -182,8 +183,16 @@ algorithm
       fileprefix + "_records.o\n" + fileprefix + "_res.mat\n");
   end if;
 
-  // call the system command to compile the model!
-  if System.systemCall(s_call,if isWindows then "" else fileLOG) <> 0 then
+  // The objects of a lowered model link with the lld of the installation.
+  if Config.simCodeLowered() then
+    linked := CodegenWasmJit.linkModel(fileprefix, workingDir, fileLOG);
+  end if;
+  if linked == 1 then
+    if System.systemCall(s_call, if isWindows then "" else fileLOG) <> 0 then
+      linked := 2;
+    end if;
+  end if;
+  if linked == 2 then
     // We failed, print error
     if System.regularFileExists(fileLOG) then
       Error.addMessage(Error.SIMULATOR_BUILD_ERROR, {System.readFile(fileLOG)});

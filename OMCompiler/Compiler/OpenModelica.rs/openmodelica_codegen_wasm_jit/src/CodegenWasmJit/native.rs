@@ -37,8 +37,8 @@ thread_local! {
     static COMPILED_HERE: std::cell::Cell<std::time::Duration> = const { std::cell::Cell::new(std::time::Duration::ZERO) };
     /// The module of a model compiled for wasm-jit.
     static WASM: std::cell::RefCell<Option<super::wasm_obj::WasmModule>> = const { std::cell::RefCell::new(None) };
-    /// [`Target::C`]: C source files in place of object files.
-    static C_SOURCE: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+    /// The backend of [`Target::Native`], [`Target::Llvm`] or [`Target::C`].
+    static NATIVE_TARGET: std::cell::Cell<Target> = const { std::cell::Cell::new(Target::Wasm) };
 }
 
 /// The time the last [`compile`] spent compiling on the thread that lowers, once.
@@ -55,6 +55,9 @@ pub(super) enum Target {
     /// C source files for `--simCodeTarget=C.new`.
     #[cfg(all(feature = "native", not(target_arch = "wasm32")))]
     C,
+    /// Object files for `--simCodeTarget=llvm`.
+    #[cfg(all(feature = "native", not(target_arch = "wasm32")))]
+    Llvm,
     /// One wasm module for wasm-jit.
     Wasm,
 }
@@ -67,6 +70,8 @@ impl Target {
             Target::Native => "cranelift",
             #[cfg(all(feature = "native", not(target_arch = "wasm32")))]
             Target::C => "C.new",
+            #[cfg(all(feature = "native", not(target_arch = "wasm32")))]
+            Target::Llvm => "llvm",
             Target::Wasm => "wasm-jit",
         }
     }
@@ -104,10 +109,10 @@ fn compile_target(
     use crate::CodegenWasmJitFunctions::c_layout;
     match target {
         #[cfg(all(feature = "native", not(target_arch = "wasm32")))]
-        Target::Native | Target::C => {
-            let old = C_SOURCE.replace(target == Target::C);
+        Target::Native | Target::C | Target::Llvm => {
+            let old = NATIVE_TARGET.replace(target);
             let made = compile_for(sim_code, prefix, guid, linearization);
-            C_SOURCE.set(old);
+            NATIVE_TARGET.set(old);
             made
         }
         Target::Wasm => {
@@ -1143,7 +1148,7 @@ pub(super) fn decline_key(why: &str) -> String {
 
 /// The extension of an object file, which the linker of the C compiler takes.
 #[cfg(all(feature = "native", not(target_arch = "wasm32")))]
-const OBJECT_EXT: &str = if cfg!(windows) { ".obj" } else { ".o" };
+pub(super) const OBJECT_EXT: &str = if cfg!(windows) { ".obj" } else { ".o" };
 
 /// Functions sent to a worker at a time, at most.
 const BATCH: usize = 64;
@@ -1678,7 +1683,7 @@ fn run_workers_with(
         produce(&mut |j| w.compile(j));
         return Ok(w.made);
     }
-    let c = C_SOURCE.get();
+    let c = NATIVE_TARGET.get();
     if threads == 1 {
         let mut w = Worker::new(prefix, format!("{file}0"), c)?;
         produce(&mut |j| w.compile(j));
@@ -1758,6 +1763,8 @@ enum Backend {
     Native(clif::NativeModule),
     #[cfg(all(feature = "native", not(target_arch = "wasm32")))]
     C(c_src::CModule),
+    #[cfg(all(feature = "llvm", not(target_arch = "wasm32")))]
+    Llvm(llvm::LlvmModule),
     /// The module in [`WASM`].
     Wasm,
 }
@@ -1769,6 +1776,8 @@ impl Backend {
             Backend::Native(m) => m.define(functions),
             #[cfg(all(feature = "native", not(target_arch = "wasm32")))]
             Backend::C(m) => m.define(functions),
+            #[cfg(all(feature = "llvm", not(target_arch = "wasm32")))]
+            Backend::Llvm(m) => m.define(functions),
             Backend::Wasm => WASM.with_borrow_mut(|m| m.as_mut().ok_or(NO_MODULE)?.define(functions)),
         }
     }
@@ -1779,6 +1788,8 @@ impl Backend {
             Backend::Native(m) => m.define_struct(name, size, fields, writable),
             #[cfg(all(feature = "native", not(target_arch = "wasm32")))]
             Backend::C(m) => m.define_struct(name, size, fields, writable),
+            #[cfg(all(feature = "llvm", not(target_arch = "wasm32")))]
+            Backend::Llvm(m) => m.define_struct(name, size, fields, writable),
             Backend::Wasm => {
                 WASM.with_borrow_mut(|m| m.as_mut().ok_or(NO_MODULE)?.define_struct(name, size, fields, writable))
             }
@@ -1808,12 +1819,16 @@ struct Worker {
 }
 
 impl Worker {
-    /// A worker for the object file `file`, or for its C source with `c`.
+    /// A worker for the object file `file`, or for its C source.
     #[cfg(all(feature = "native", not(target_arch = "wasm32")))]
-    fn new(prefix: &str, stem: String, c: bool) -> Result<Self> {
-        let (module, ext) = match c {
-            true => (Backend::C(c_src::CModule::new()), ".c"),
-            false => (Backend::Native(clif::NativeModule::new(prefix)?), OBJECT_EXT),
+    fn new(prefix: &str, stem: String, target: Target) -> Result<Self> {
+        let (module, ext) = match target {
+            Target::C => (Backend::C(c_src::CModule::new()), ".c"),
+            #[cfg(feature = "llvm")]
+            Target::Llvm => (Backend::Llvm(llvm::LlvmModule::new(prefix)?), OBJECT_EXT),
+            #[cfg(not(feature = "llvm"))]
+            Target::Llvm => return Err("CodegenNative: this omc build has no LLVM"),
+            _ => (Backend::Native(clif::NativeModule::new(prefix)?), OBJECT_EXT),
         };
         Ok(Worker {
             module,
@@ -1823,7 +1838,7 @@ impl Worker {
     }
 
     #[cfg(not(all(feature = "native", not(target_arch = "wasm32"))))]
-    fn new(_prefix: &str, _stem: String, _c: bool) -> Result<Self> {
+    fn new(_prefix: &str, _stem: String, _target: Target) -> Result<Self> {
         Err("this omc build has neither cranelift nor C.new")
     }
 
@@ -1897,6 +1912,8 @@ impl Worker {
             match self.module {
                 Backend::Native(m) => m.write(&self.file)?,
                 Backend::C(m) => m.write(&self.file)?,
+                #[cfg(feature = "llvm")]
+                Backend::Llvm(m) => m.write(&self.file)?,
                 Backend::Wasm => {}
             }
             self.made.objects.push(self.file);
@@ -1908,8 +1925,9 @@ impl Worker {
 
 /// A C model indexes its arrays with `SimVar.index`: the layout must put every
 /// variable at that position.
-/// The sparsity of each nonlinear system with iteration variables of runtime
-/// size, as `NLS<index>`: its columns in the order of the iteration variables.
+/// The sparsity of each algebraic loop with iteration variables of runtime
+/// size, by the name of its Jacobian and for a nonlinear system also as
+/// `NLS<index>`: its columns in the order of the iteration variables.
 fn nls_sym_patterns(
     sim_code: &SimCode::SimCode,
     sizes: &mut SizeParams,
@@ -1919,6 +1937,21 @@ fn nls_sym_patterns(
     if super::native_glue::nonlinear_systems(&sim_code.modelInfo.nonLinearSystems, &mut systems).is_none() {
         return;
     }
+    let mut loops: Vec<(
+        &metamodelica::Ref<SimCode::JacobianMatrix>,
+        Vec<&metamodelica::Ref<DAE::ComponentRef>>,
+        Option<i32>,
+    )> = Vec::new();
+    for nls in systems {
+        if let Some(jm) = nls.jacobianMatrix.as_ref() {
+            loops.push((jm, lst(&nls.crefs).collect(), Some(nls.index)));
+        }
+    }
+    for ls in super::native_glue::linear_systems(&sim_code.modelInfo.linearSystems) {
+        if let Some(jm) = ls.jacobianMatrix.as_ref() {
+            loops.push((jm, lst(&ls.vars).map(|v| &v.name).collect(), None));
+        }
+    }
     let mut types: HashMap<String, metamodelica::Ref<DAE::Type>> = HashMap::default();
     for list in all_var_lists(&sim_code.modelInfo.vars) {
         for sv in lst(list) {
@@ -1927,11 +1960,9 @@ fn nls_sym_patterns(
             }
         }
     }
-    for nls in systems {
-        let Some(jm) = nls.jacobianMatrix.as_ref() else {
-            continue;
-        };
-        let unknowns: Option<Vec<(String, Vec<Sz>)>> = lst(&nls.crefs)
+    for (jm, crefs, nls) in loops {
+        let unknowns: Option<Vec<(String, Vec<Sz>)>> = crefs
+            .into_iter()
             .map(|cr| {
                 let key = sim_cref_key(cr).ok()?;
                 let dims = sizes.dims(types.get(&key)?).ok()?;
@@ -1942,8 +1973,10 @@ fn nls_sym_patterns(
             continue;
         };
         if let Some(p) = super::sparsity::sym_nls_jac(jm, unknowns, sizes) {
-            out.insert(jm.matrixName.to_string(), p.pattern.clone());
-            out.insert(format!("NLS{}", nls.index), p.pattern);
+            if let Some(index) = nls {
+                out.insert(format!("NLS{index}"), p.pattern.clone());
+            }
+            out.insert(jm.matrixName.to_string(), p.pattern);
         }
     }
 }
@@ -1963,16 +1996,14 @@ fn jacobian_positions(
     if super::native_glue::nonlinear_systems(&sim_code.modelInfo.nonLinearSystems, &mut systems).is_some() {
         matrices.extend(systems.iter().filter_map(|nls| nls.jacobianMatrix.as_ref()));
     }
+    matrices.extend(
+        super::native_glue::linear_systems(&sim_code.modelInfo.linearSystems)
+            .into_iter()
+            .filter_map(|ls| ls.jacobianMatrix.as_ref()),
+    );
     for jm in matrices {
         let Some(table) = jm.crefsHT.as_ref() else { continue };
-        let mut total = Some(Sz::lit(0));
-        for sv in lst(&jm.columns).flat_map(|c| lst(&c.columnVars)) {
-            total = match (total, sizes.dims(&sv.type_)) {
-                (Some(t), Ok(dims)) => Some(t + dims.into_iter().fold(Sz::lit(1), |a, d| a * d)),
-                _ => None,
-            };
-        }
-        if let Some(total) = total.filter(|t| !t.is_const()) {
+        if let Some(total) = super::sparsity::jac_tmp_size(jm, sizes).filter(|t| !t.is_const()) {
             tmp.insert(jm.matrixName.to_string(), total);
         }
         let listed = super::nls_jac::jac_listed_vars(jm);

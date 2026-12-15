@@ -75,6 +75,7 @@ susan = ["dep:openmodelica_susan"]
 # `engine-wasmer` switches the native build to wasmer (benchmarking) and is
 # required for a wasm build. See openmodelica_codegen_wasm_jit.
 engine-wasmer = ["openmodelica_codegen_wasm_jit/engine-wasmer"]
+llvm = ["openmodelica_codegen_wasm_jit/llvm"]
 
 # Enable the native ZeroMQ interactive server (Main.rs uses ZeroMQ.rs). The
 # `zeromq` feature builds libzmq from source, which has no wasm target, so it

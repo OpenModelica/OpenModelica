@@ -3247,6 +3247,20 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "4744e383959f0db86ede514b809b1c53251889093803c05267acc7d4e7030d70"
 
 [[package]]
+name = "llvm-sys"
+version = "231.0.5"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "334503245091f9d3c476ff9728561e5d50f08e1086432a73b79cb1cc2c5cf5fc"
+dependencies = [
+ "anyhow",
+ "cc",
+ "lazy_static",
+ "libc",
+ "regex-lite",
+ "semver",
+]
+
+[[package]]
 name = "lock_api"
 version = "0.4.14"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -4606,7 +4620,9 @@ dependencies = [
  "cranelift-object",
  "foldhash 0.2.0",
  "libc",
+ "llvm-sys",
  "metamodelica",
+ "object",
  "openmodelica_ast",
  "openmodelica_backend_types",
  "openmodelica_codegen_util",
@@ -6189,6 +6205,12 @@ dependencies = [
  "memchr",
  "regex-syntax",
 ]
+
+[[package]]
+name = "regex-lite"
+version = "0.1.9"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "cab834c73d247e67f4fae452806d17d3c7501756d98c8808d7c9c7aa7d18f973"
 
 [[package]]
 name = "regex-syntax"

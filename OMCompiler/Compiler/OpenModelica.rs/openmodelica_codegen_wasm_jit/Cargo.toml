@@ -86,7 +86,12 @@ native = [
   "dep:cranelift-native",
   "dep:cranelift-object",
   "dep:libc",
+  "dep:object",
 ]
+# `--simCodeTarget=llvm`: the objects of `native` compiled by LLVM, linked to
+# the shared libLLVM that cmake/OMCLLVM.cmake gives build.rs, also when
+# cross-compiling: no llvm-config runs.
+llvm = ["native", "dep:llvm-sys"]
 # SUNDIALS/KLU sparse solver for the wasm-jit runtimes (FMI/web).
 # CMake sets this via --features when RUST_OMC_ENABLE_SUNDIALS is ON; the
 # runtime's build.rs then links the precompiled wasm32-wasip1 archives.
@@ -115,6 +120,9 @@ cranelift-module = { version = "0.137.1", optional = true }
 cranelift-native = { version = "0.137.1", optional = true }
 cranelift-object = { version = "0.137.1", optional = true }
 libc = { workspace = true, optional = true }
+# The exports of the C runtime DLLs, for the import libraries of link.rs.
+object = { version = "0.40", default-features = false, features = ["read_core", "pe", "std"], optional = true }
+llvm-sys = { version = "231", optional = true, features = ["no-llvm-linking", "disable-alltargets-init"] }
 
 [target.'cfg(target_arch = "wasm32")'.dependencies]
 # `wasm-types-polyfill` is required: the JS `WebAssembly` API does not expose a

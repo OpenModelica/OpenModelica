@@ -467,6 +467,7 @@ pub struct LINEAR_SYSTEM_FUNCTIONS {
     pub residualFunc: residual_func_ptr,
     pub strictTearingFunctionCall: Option<unsafe extern "C" fn(*mut DATA, *mut threadData_t) -> c_int>,
     pub checkConstraints: Option<unsafe extern "C" fn(*mut DATA, *mut threadData_t) -> c_int>,
+    pub updateSize: Option<unsafe extern "C" fn(*mut DATA, *mut threadData_t) -> c_int>,
 }
 
 #[repr(C)]
@@ -480,6 +481,7 @@ pub struct LINEAR_SYSTEM_DATA {
     pub residualFunc: residual_func_ptr,
     pub strictTearingFunctionCall: Option<unsafe extern "C" fn(*mut DATA, *mut threadData_t) -> c_int>,
     pub checkConstraints: Option<unsafe extern "C" fn(*mut DATA, *mut threadData_t) -> c_int>,
+    pub updateSize: Option<unsafe extern "C" fn(*mut DATA, *mut threadData_t) -> c_int>,
     pub min: *mut modelica_real,
     pub max: *mut modelica_real,
     pub positiveNominal: *mut modelica_real,
@@ -493,6 +495,7 @@ pub struct LINEAR_SYSTEM_DATA {
     pub solverData: [*mut c_void; 2],
     pub A: *mut modelica_real,
     pub b: *mut modelica_real,
+    pub x: *mut modelica_real,
     pub parentJacobian: *mut JACOBIAN,
     pub jacobian: *mut JACOBIAN,
     pub solved: modelica_boolean,

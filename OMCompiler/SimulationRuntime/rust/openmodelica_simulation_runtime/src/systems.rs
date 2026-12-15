@@ -69,7 +69,14 @@ pub fn free_linear_systems(data: *mut DATA) {
     }
     for i in 0..md.nLinearSystems.max(0) as usize {
         let ls = unsafe { &mut *si.linearSystemData.add(i) };
-        for p in [&mut ls.b, &mut ls.positiveNominal, &mut ls.min, &mut ls.max, &mut ls.A] {
+        for p in [
+            &mut ls.b,
+            &mut ls.x,
+            &mut ls.positiveNominal,
+            &mut ls.min,
+            &mut ls.max,
+            &mut ls.A,
+        ] {
             unsafe { libc::free(core::mem::replace(p, core::ptr::null_mut()) as *mut c_void) };
         }
         let scratch = core::mem::replace(&mut ls.solverData[0], core::ptr::null_mut());
@@ -95,11 +102,18 @@ pub fn initialize_linear_systems(data: *mut DATA, thread_data: *mut threadData_t
     }
     for i in 0..md.nLinearSystems as usize {
         let ls = unsafe { &mut *si.linearSystemData.add(i) };
+        if let Some(f) = ls.updateSize {
+            ls.size = unsafe { f(data, thread_data) } as _;
+        }
         let size = ls.size.max(0) as usize;
         ls.totalTime = 0.0;
         ls.failed = 0;
         ls.logActive = 1;
         ls.b = calloc(size.max(1));
+        ls.x = match ls.updateSize {
+            Some(_) => calloc(size.max(1)),
+            None => core::ptr::null_mut(),
+        };
         ls.positiveNominal = calloc(size.max(1));
         ls.min = calloc(size.max(1));
         ls.max = calloc(size.max(1));
@@ -155,6 +169,11 @@ pub fn initialize_linear_systems(data: *mut DATA, thread_data: *mut threadData_t
                 );
             }
             sparse as modelica_boolean
+        } else if ls.updateSize.is_some() {
+            // a system sized at runtime has its pattern only now
+            let t = openmodelica_solvers::solverflags::sparse_thresholds();
+            openmodelica_solvers::simflags::SparseThresholds::sparse(size, nnz, t.lss_max_density, t.lss_min_size)
+                as modelica_boolean
         } else {
             (ls.matrixFormat == OMC_MATRIX_SPARSE) as modelica_boolean
         };

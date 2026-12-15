@@ -88,6 +88,19 @@ mod imp {
         })
     });
 
+    /// The port file that clients (OMPython, OMMatlab, ...) look for:
+    /// `openmodelica.port<suffix>` on Windows, else
+    /// `openmodelica.<USER or "nobody">.port<suffix>`.
+    pub(super) fn port_file_path(fileSuffix: &str) -> String {
+        let temp_path = Settings::getTempDirectoryPath();
+        if cfg!(windows) {
+            format!("{temp_path}/openmodelica.port{fileSuffix}")
+        } else {
+            let user = std::env::var("USER").unwrap_or_else(|_| "nobody".to_string());
+            format!("{temp_path}/openmodelica.{user}.port{fileSuffix}")
+        }
+    }
+
     /// `ZeroMQ_initialize`.
     pub fn initialize(fileSuffix: ArcStr, listenToAll: bool, port: i32) -> Option<i32> {
         let context = zmq::Context::new();
@@ -116,11 +129,7 @@ mod imp {
             Err(_) => return Some(0),
         };
 
-        // Build the port-file path:
-        //   <tempPath>/openmodelica.<USER or "nobody">.port<suffix>
-        let temp_path = Settings::getTempDirectoryPath();
-        let user = std::env::var("USER").unwrap_or_else(|_| "nobody".to_string());
-        let file_path = format!("{temp_path}/openmodelica.{user}.port{fileSuffix}");
+        let file_path = port_file_path(&fileSuffix);
 
         if std::fs::write(&file_path, &endpoint).is_err() {
             // C aborts via assertion if the file cannot be opened; we treat it
@@ -228,6 +237,15 @@ pub use imp::{close, handleRequest, initialize, sendReply};
 mod tests {
     use super::*;
 
+    #[test]
+    fn port_file_name() {
+        let path = imp::port_file_path(".x");
+        let name = path.rsplit('/').next().unwrap();
+        assert!(name.starts_with("openmodelica.") && name.ends_with(".port.x"), "{name}");
+        #[cfg(windows)]
+        assert_eq!(name, "openmodelica.port.x");
+    }
+
     /// Full round-trip: start the server, connect a REQ client to the endpoint
     /// recorded in the port file, and exercise handleRequest/sendReply/close.
     #[test]
@@ -238,9 +256,7 @@ mod tests {
 
         // The endpoint was written to the port file; read it back the same way
         // a client (OMEdit) would.
-        let temp = crate::Settings::getTempDirectoryPath();
-        let user = std::env::var("USER").unwrap_or_else(|_| "nobody".to_string());
-        let port_file = format!("{temp}/openmodelica.{user}.port.test");
+        let port_file = imp::port_file_path(".test");
         let endpoint = std::fs::read_to_string(&port_file).expect("port file missing");
         assert!(endpoint.starts_with("tcp://127.0.0.1:"), "bad endpoint {endpoint:?}");
 

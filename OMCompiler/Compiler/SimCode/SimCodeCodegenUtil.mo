@@ -1328,6 +1328,11 @@ public function isWholeResizableArray
   output Boolean b = not ComponentReference.crefHaveSubs(cr) and isSymbolicArrayVar(var);
 end isWholeResizableArray;
 
+public function simVarNames
+  input list<SimCodeVar.SimVar> vars;
+  output list<DAE.ComponentRef> crefs = list(v.name for v in vars);
+end simVarNames;
+
 public function nlsStaticVariables
   "The iteration variables of a nonlinear system as the runtime finds their
    nominal, min and max: a kind, the index of the array variable and the
@@ -1847,24 +1852,80 @@ algorithm
   end if;
 end fmi3StartOrDefault;
 
-public function getFMIScalarVRs
-  "Comma separated list of the scalar value references occupied by a (possibly
-   array) FMI variable: base, base+1, ..., base+getNumElems-1. For a scalar this
-   is just its value reference. Used for the STATES/STATESDERIVATIVES macros."
-  input SimCodeVar.SimVar var;
+public function fmuStateValueReferences
+  "The scalar value references of the states, or of their derivatives, without
+   the dummy state. An array variable has one per element."
   input SimCode.SimCode simCode;
-  output String out;
+  input Boolean derivatives;
+  output list<Integer> vrs = {};
 protected
-  Integer base, n;
-  list<String> refs = {};
+  Integer base;
+  list<SimCodeVar.SimVar> vars;
 algorithm
-  base := lookupVR(var.name, simCode);
-  n := SimCodeUtilShared.getNumElems(var);
-  for i in 0:n-1 loop
-    refs := String(base + i) :: refs;
+  vars := if derivatives then simCode.modelInfo.vars.derivativeVars else simCode.modelInfo.vars.stateVars;
+  for v in vars loop
+    if ComponentReferenceBasics.crefLastIdent(v.name) <> "$dummy" then
+      base := lookupVR(v.name, simCode);
+      for i in 0:SimCodeUtilShared.getNumElems(v) - 1 loop
+        vrs := base + i :: vrs;
+      end for;
+    end if;
   end for;
-  out := stringDelimitList(listReverse(refs), ", ");
-end getFMIScalarVRs;
+  vrs := listReverse(vrs);
+end fmuStateValueReferences;
+
+public function fmuRealVariableNumbers
+  "The (value reference, position in vars) pairs of the Real variables of vars,
+   sorted by value reference."
+  input list<SimCodeVar.SimVar> vars;
+  input SimCode.SimCode simCode;
+  output list<tuple<Integer, Integer>> vrIndexes = {};
+protected
+  Integer index = 0;
+algorithm
+  for v in vars loop
+    if Types.isScalarReal(v.type_) then
+      vrIndexes := (lookupVR(v.name, simCode), index) :: vrIndexes;
+    end if;
+    index := index + 1;
+  end for;
+  vrIndexes := List.sort(vrIndexes, valueReferenceGreater);
+end fmuRealVariableNumbers;
+
+public function fmuOutputDerivatives
+  "The (value reference, value reference of the derivative) pairs of the Real
+   outputs that have a derivative, sorted by value reference."
+  input SimCode.SimCode simCode;
+  input String fmuType;
+  output list<tuple<Integer, Integer>> vrs = {};
+protected
+  Integer derVr;
+algorithm
+  for v in simCode.modelInfo.vars.outputVars loop
+    if Types.isScalarReal(v.type_) then
+      derVr := lookupVRForRealOutputDerivative(v.name, simCode, fmuType);
+      if derVr >= 0 then
+        vrs := (lookupVR(v.name, simCode), derVr) :: vrs;
+      end if;
+    end if;
+  end for;
+  vrs := List.sort(vrs, valueReferenceGreater);
+end fmuOutputDerivatives;
+
+public function fmuInitialUnknowns
+  "sortedValueReferences of the unknowns, or of the knowns, of the initial
+   unknowns of the model structure."
+  input SimCode.SimCode simCode;
+  input Boolean knowns;
+  output list<tuple<Integer, Integer>> vrIndexes;
+algorithm
+  vrIndexes := match simCode.modelStructure
+    local SimCode.FmiInitialUnknowns iu;
+    case SOME(SimCode.FMIMODELSTRUCTURE(fmiInitialUnknowns = iu as SimCode.FMIINITIALUNKNOWNS()))
+      then sortedValueReferences(if knowns then iu.sortedknownCrefs else iu.sortedUnknownCrefs, simCode);
+    else {};
+  end match;
+end fmuInitialUnknowns;
 
 public function getScalarElements
   "Get scalar elements of an array in row major order. This is
@@ -2435,7 +2496,8 @@ public function linearSystemRuns
   "The iteration variables of a linear system as runs (position in the list,
    array index, element, length, kind), see simVarIndexRuns. In code that is
    not scalarized each variable is a run of its own, the defaults for one
-   whose position is not constant."
+   whose position is not constant. A whole resizable array has the length -1:
+   all its elements at runtime."
   input list<SimCodeVar.SimVar> vars;
   input SimCode.SimCode simCode;
   output list<tuple<Integer, Integer, Integer, Integer, Integer>> runs = {};
@@ -2451,8 +2513,12 @@ algorithm
     return;
   end if;
   for var in vars loop
-    (kind, index, element) := iterationVariable(var.name, simCode);
-    runs := (if kind == 1 or kind == 2 then (pos, index, element, 1, kind) else (pos, 0, 0, 1, 0)) :: runs;
+    if isWholeResizableArray(var.name, var) then
+      runs := (pos, var.index, 0, -1, if isParamVarKind(var.varKind) then 2 else 1) :: runs;
+    else
+      (kind, index, element) := iterationVariable(var.name, simCode);
+      runs := (if kind == 1 or kind == 2 then (pos, index, element, 1, kind) else (pos, 0, 0, 1, 0)) :: runs;
+    end if;
     pos := pos + 1;
   end for;
   runs := listReverse(runs);
@@ -3545,13 +3611,12 @@ algorithm
   end for;
 end fmi3CollapseUnknowns;
 
-public function fmi3ArrayDefines
-  "The FMI 3.0 array variables as (value reference, number of elements) tables
-   for fmu3_model_interface.c, sorted by value reference."
+public function fmi3Arrays
+  "The (value reference, number of elements) pairs of the FMI 3.0 array
+   variables, sorted by value reference."
   input SimCode.SimCode simCode;
-  output String defines;
+  output list<tuple<Integer, Integer>> arrays = {};
 protected
-  list<tuple<Integer, Integer>> arrays = {};
   SimCode.HashTableCrefToSimVar ht;
   SimCodeVar.SimVar v;
 algorithm
@@ -3568,10 +3633,7 @@ algorithm
       then ();
     else ();
   end match;
-  defines := "#define FMI3_NUMBER_OF_ARRAYS " + intString(listLength(arrays)) + "\n"
-    + "#define FMI3_ARRAY_VRS { " + stringDelimitList(list(intString(Util.tuple21(a)) for a in arrays), ", ") + " }\n"
-    + "#define FMI3_ARRAY_LENGTHS { " + stringDelimitList(list(intString(Util.tuple22(a)) for a in arrays), ", ") + " }";
-end fmi3ArrayDefines;
+end fmi3Arrays;
 
 public function isFMI3NestableAlias
   "True if a SimVar can be represented as an FMI 3.0 <Alias> child element of its

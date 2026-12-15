@@ -979,9 +979,17 @@ pub(crate) fn emit_ls_equation(
     use we::Instruction as I;
     ctx.eq = index;
     let jacobian = ctx.sim()?.c_context == super::c_data::CContext::Jacobian;
+    // a system sized at runtime solves in its buffer `x`, from the values now
+    let dynamic = has_dyn_iter(ctx, vars)?;
     profile_all(ctx, true, index)?;
     let aux = ctx.alloc_temp(VTy::Ptr);
-    ctx.emit(Op::CScratch(8 * vars.len().max(1) as u32));
+    if dynamic {
+        let ls = emit_ls_data(ctx, system);
+        ctx.emit(I::LocalGet(ls));
+        ctx.emit(Op::PtrLoad(c_offset!(LINEAR_SYSTEM_DATA, x) as u32));
+    } else {
+        ctx.emit(Op::CScratch(8 * vars.len().max(1) as u32));
+    }
     ctx.emit(I::LocalSet(aux));
     // `aux_x` starts from the values of the step before; a Jacobian has only
     // the values now.
@@ -992,6 +1000,7 @@ pub(crate) fn emit_ls_equation(
     }
     match parts {
         _ if jacobian => {}
+        _ if dynamic => emit_iter_copy(ctx, vars, aux, true)?,
         Some(p) => call_ls_parts(ctx, &p.start, aux),
         None => emit_ls_start(ctx, vars, aux, 0)?,
     }
@@ -1021,6 +1030,7 @@ pub(crate) fn emit_ls_equation(
     emit_error_check(ctx);
     ctx.emit(I::End);
     match parts {
+        _ if dynamic => emit_iter_copy(ctx, vars, aux, false)?,
         Some(p) => call_ls_parts(ctx, &p.solution, aux),
         None => emit_ls_solution(ctx, vars, aux, 0)?,
     }

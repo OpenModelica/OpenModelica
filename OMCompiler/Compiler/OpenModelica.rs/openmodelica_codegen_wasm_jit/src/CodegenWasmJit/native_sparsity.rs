@@ -6,7 +6,7 @@ use super::native::{Job, State, Work};
 use super::*;
 use crate::CodegenWasmJitFunctions::c_layout::{c_offset, c_size, ptr_size};
 use crate::CodegenWasmJitFunctions::{CFn, Op, VTy, mem_arg};
-use openmodelica_sim_meta::sym_sparsity::{Affine, SymPattern, SymRef, SymSub, SymVar};
+use openmodelica_sim_meta::sym_sparsity::{Affine, SymPattern, SymRef, SymRow, SymSub, SymVar};
 use we::Instruction as I;
 
 /// A call of the C function `name`.
@@ -150,10 +150,119 @@ impl Bound {
 }
 
 /// `addSparsePair(pairs, c, r)` for the entries of `pat`, `r < n` and `c < n`.
+/// With algebraic loops, as C's `initialResizableAnalyticJacobian`: the entries
+/// of the virtual variables from `n` on, replaced by `resolveLoopPairs`.
 fn emit_pairs(ctx: &mut FnCtx, pat: &SymPattern, pairs: u32, n: u32) -> Result<()> {
+    if pat.loops.is_empty() {
+        for row in &pat.rows {
+            emit_row(ctx, pat, row, pairs, n)?;
+        }
+        return Ok(());
+    }
+    let (n_virt, bound, k) = (
+        local_of(ctx, &pat.n_virt)?,
+        ctx.alloc_temp(WTy::I32),
+        ctx.alloc_temp(WTy::I32),
+    );
+    ctx.emit(I::LocalGet(n));
+    ctx.emit(I::LocalGet(n_virt));
+    ctx.emit(I::I32Add);
+    ctx.emit(I::LocalSet(bound));
+    // `vloop`: the loop of each virtual variable, -1 for none.
+    let vloop = ctx.alloc_temp(VTy::Ptr);
+    ctx.emit(Op::CSize(1));
+    ctx.emit(Op::CSize(0));
+    ctx.emit(I::LocalGet(n_virt));
+    ctx.emit(I::I32Const(1));
+    ctx.emit(I::LocalGet(n_virt));
+    ctx.emit(I::I32Const(1));
+    ctx.emit(I::I32GtS);
+    ctx.emit(I::Select);
+    ctx.emit(Op::PtrIndex(4));
+    ctx.emit(Op::CCall(Arc::new(CFn::runtime(
+        "calloc",
+        &[VTy::Ptr, VTy::Ptr],
+        Some(VTy::Ptr),
+    ))));
+    ctx.emit(I::LocalSet(vloop));
+    let mark = |ctx: &mut FnCtx, from: u32, end: u32, loop_: i32| {
+        ctx.emit(I::LocalGet(from));
+        ctx.emit(I::LocalSet(k));
+        emit_loop(ctx, k, end, |ctx| {
+            ctx.emit(I::LocalGet(vloop));
+            ctx.emit(I::LocalGet(k));
+            ctx.emit(Op::PtrIndex(4));
+            ctx.emit(I::I32Const(loop_));
+            ctx.emit(I::I32Store(mem_arg(0, 2)));
+            Ok(())
+        })
+    };
+    let zero = ctx.alloc_temp(WTy::I32);
+    ctx.emit(I::I32Const(0));
+    ctx.emit(I::LocalSet(zero));
+    mark(ctx, zero, n_virt, -1)?;
+    for (index, members) in pat.loops.iter().enumerate() {
+        let mut elements = false;
+        for row in members {
+            match (row.iters.is_empty(), row.solved.as_slice()) {
+                (true, [sc]) if sc.subs.is_empty() => {
+                    // A whole variable of the loop.
+                    let var = pat
+                        .rows_vars
+                        .get(sc.var as usize)
+                        .ok_or("CodegenNative: a loop names an unknown variable (internal error)")?;
+                    let (from, end) = (local_of(ctx, &var.base)?, ctx.alloc_temp(WTy::I32));
+                    ctx.emit(I::LocalGet(from));
+                    ctx.emit(I::LocalGet(n));
+                    ctx.emit(I::I32Sub);
+                    ctx.emit(I::LocalTee(from));
+                    ctx.emit_size(&var.dims.iter().fold(Sz::lit(1), |a, d| a * d.clone()))?;
+                    ctx.emit(I::I32Add);
+                    ctx.emit(I::LocalSet(end));
+                    mark(ctx, from, end, index as i32)?;
+                }
+                _ => {
+                    emit_row(ctx, pat, row, pairs, bound)?;
+                    elements = true;
+                }
+            }
+        }
+        if elements {
+            ctx.emit(I::LocalGet(pairs));
+            ctx.emit(I::LocalGet(n));
+            ctx.emit(I::LocalGet(n_virt));
+            ctx.emit(I::LocalGet(vloop));
+            ctx.emit(I::I32Const(index as i32));
+            ctx.emit(c_call(
+                "markLoopPairs",
+                &[VTy::Ptr, VTy::I32, VTy::I32, VTy::Ptr, VTy::I32],
+                None,
+            ));
+        }
+    }
+    for row in &pat.rows {
+        emit_row(ctx, pat, row, pairs, bound)?;
+    }
+    ctx.emit(I::LocalGet(pairs));
+    for v in [n, n, n, n_virt] {
+        ctx.emit(I::LocalGet(v));
+    }
+    ctx.emit(I::LocalGet(vloop));
+    ctx.emit(c_call(
+        "resolveLoopPairs",
+        &[VTy::Ptr, VTy::I32, VTy::I32, VTy::I32, VTy::I32, VTy::Ptr],
+        None,
+    ));
+    ctx.emit(I::LocalGet(vloop));
+    ctx.emit(Op::CCall(Arc::new(CFn::runtime("free", &[VTy::Ptr], None))));
+    Ok(())
+}
+
+/// The entries of one row of `pat`, `r < n` and `c < n`.
+fn emit_row(ctx: &mut FnCtx, pat: &SymPattern, row: &SymRow, pairs: u32, n: u32) -> Result<()> {
     let flat = ctx.alloc_temp(WTy::I32);
     let total = ctx.alloc_temp(WTy::I32);
-    for row in &pat.rows {
+    {
         let sizes: Vec<u32> = row
             .iters
             .iter()
@@ -416,14 +525,15 @@ fn emit_dims(
     }
 }
 
-/// `updateSizeNLS<index>`: the number of doubles of the iteration variables.
-pub(super) fn nls_size_job(state: &State, index: i32, crefs: &[metamodelica::Ref<DAE::ComponentRef>]) -> Result<Work> {
+/// `updateSizeNLS<index>` or `updateSizeLS<index>` (`name`): the number of
+/// doubles of the iteration variables.
+pub(super) fn size_job(state: &State, name: String, crefs: &[metamodelica::Ref<DAE::ComponentRef>]) -> Result<Work> {
     let mut ctx = FnCtx::new_native_params(state.sim.clone(), 2);
     let n = crate::CodegenWasmJitFunctions::c_systems::emit_iter_count(&mut ctx, crefs)?;
     ctx.emit(I::LocalGet(n));
     let (locals, ops) = ctx.finish_native();
     Ok(Work::Function(Job {
-        name: format!("updateSizeNLS{index}"),
+        name,
         params: vec![VTy::Ptr; 2],
         result: Some(VTy::I32),
         locals,

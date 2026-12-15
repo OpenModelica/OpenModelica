@@ -1072,12 +1072,12 @@ template simulationFile_lnz(SimCode simCode)
     <%
     if stringEq(Flags.getConfigString(LINEARIZATION_DUMP_LANGUAGE),"none") then
       <<
-      const char *<%symbolName(modelNamePrefix(simCode),"linear_model_frame")%>()
+      const char *<%symbolName(modelNamePrefix(simCode),"linear_model_frame")%>(void)
       {
         errorStreamPrint(OMC_LOG_STDOUT, 0, "Linearization disabled. Use compiler flag `--linearizationDumpLanguage` to change target language.");
         return "";
       }
-      const char *<%symbolName(modelNamePrefix(simCode),"linear_model_datarecovery_frame")%>()
+      const char *<%symbolName(modelNamePrefix(simCode),"linear_model_datarecovery_frame")%>(void)
       {
         errorStreamPrint(OMC_LOG_STDOUT, 0, "Linearization disabled. Use compiler flag `--linearizationDumpLanguage` to change target language.");
         return "";
@@ -1085,12 +1085,12 @@ template simulationFile_lnz(SimCode simCode)
       >>
     else if intLt(Flags.getConfigInt(MAX_SIZE_LINEARIZATION), intAdd(intAdd(intAdd(ns,ni),no),na)) then
       <<
-      const char *<%symbolName(modelNamePrefix(simCode),"linear_model_frame")%>()
+      const char *<%symbolName(modelNamePrefix(simCode),"linear_model_frame")%>(void)
       {
         errorStreamPrint(OMC_LOG_STDOUT, 0, "System too big. Use compiler flag `--maxSizeLinearization` to change threshold.");
         return "";
       }
-      const char *<%symbolName(modelNamePrefix(simCode),"linear_model_datarecovery_frame")%>()
+      const char *<%symbolName(modelNamePrefix(simCode),"linear_model_datarecovery_frame")%>(void)
       {
         errorStreamPrint(OMC_LOG_STDOUT, 0, "System too big. Use compiler flag `--maxSizeLinearization` to change threshold.");
         return "";
@@ -1098,12 +1098,12 @@ template simulationFile_lnz(SimCode simCode)
       >>
     else if Flags.getConfigBool(Flags.DAE_MODE) then
       <<
-      const char *<%symbolName(modelNamePrefix(simCode),"linear_model_frame")%>()
+      const char *<%symbolName(modelNamePrefix(simCode),"linear_model_frame")%>(void)
       {
         errorStreamPrint(OMC_LOG_STDOUT, 0, "Linearization not available with `--daeMode`.");
         return "";
       }
-      const char *<%symbolName(modelNamePrefix(simCode),"linear_model_datarecovery_frame")%>()
+      const char *<%symbolName(modelNamePrefix(simCode),"linear_model_datarecovery_frame")%>(void)
       {
         errorStreamPrint(OMC_LOG_STDOUT, 0, "Linearization not available with `--daeMode`.");
         return "";
@@ -1419,7 +1419,7 @@ template simulationFile(SimCode simCode, String guid, String isModelExchangeFMU)
 
     <%functionInitializeDataStruc(modelInfo, fileNamePrefix, guid, modelNamePrefixStr, isModelExchangeFMU)%>
 
-    static int rml_execution_failed()
+    static int rml_execution_failed(void)
     {
       fflush(NULL);
       fprintf(stderr, "Execution failed!\n");
@@ -2437,7 +2437,7 @@ template linearSystemFunctions(LinearSystem system, Integer indexStrict, String 
           [<%ls.indexLinearSystem%>] = {
             .residualFunc = residualFunc<%ls.index%>,
             .analyticalJacobianColumn = <%symbolName(modelNamePrefix,"functionJac")%><%name%>_column,
-            .initialAnalyticalJacobian = <%symbolName(modelNamePrefix,"initialAnalyticJacobian")%><%name%>,<%strict%>
+            .initialAnalyticalJacobian = <%symbolName(modelNamePrefix,"initialAnalyticJacobian")%><%name%>,<%strict%><%if nlsResizable(simVarNames(ls.vars)) then '<%\n%>.updateSize = updateSizeLS<%ls.index%>,'%>
           },
           >>
         else
@@ -2463,8 +2463,8 @@ template functionSetupLinearSystems(list<SimEqSystem> linearSystems, String mode
           let &varFreesRes = buffer ""
           let &auxFunction = buffer ""
           let &tmp = buffer ""
-          let &notResizable = buffer ""
-          let xlocs = linearSystemSetIterVars(ls.vars, &sub)
+          let resizable = nlsResizable(simVarNames(ls.vars))
+          let xlocs = if resizable then nlsSetIterVars(simVarNames(ls.vars), "xloc") else linearSystemSetIterVars(ls.vars, &sub)
           let jacobianName = match ls.vars case SIMVAR(matrixName=SOME(name))::_ then name else ""
           let prebody = (match ls.partOfJac
             case true then
@@ -2476,7 +2476,7 @@ template functionSetupLinearSystems(list<SimEqSystem> linearSystems, String mode
                 functionExtraResidualsPreBody(eq2, &tmp, modelNamePrefix)
               ;separator="\n")
             end match)
-          let body = systemResiduals(ls.residual, notResizable, &varDeclsRes, &varFreesRes, &auxFunction)
+          let body = systemResiduals(ls.residual, resizable, &varDeclsRes, &varFreesRes, &auxFunction)
           let eqnbody =
           <<
           <% if profileSome() then 'SIM_PROF_ADD_NCALL_EQ(modelInfoGetEquation(&data->modelData->modelDataXml,<%ls.index%>).profileBlockIndex,1);' %>
@@ -2487,6 +2487,14 @@ template functionSetupLinearSystems(list<SimEqSystem> linearSystems, String mode
           <<
           <%auxFunction%>
           <%tmp%>
+          <%if resizable then
+          <<
+          /* the size of the system for the actual sizes of the resizable arrays */
+          int updateSizeLS<%ls.index%>(DATA *data, threadData_t *threadData)
+          {
+            return <%(simVarNames(ls.vars) |> cr => nlsCount(cr) ;separator=" + ")%>;
+          }
+          >>%>
 
           void residualFunc<%ls.index%>(RESIDUAL_USERDATA* userData, const double* xloc, double* res, const int* iflag)
           {
@@ -4310,7 +4318,7 @@ template functionXXX_systems_HPCOM(list<list<SimEqSystem>> eqs, String name, Tex
            /* no <%name%> systems */
            >>
        <<
-       void terminateHpcOmThreads()
+       void terminateHpcOmThreads(void)
        {
 
        }
@@ -4345,7 +4353,7 @@ template functionXXX_system_HPCOM(list<SimEqSystem> derivativEquations, String n
   match hpcOmSchedulesOpt
     case SOME((hpcOmSchedule as EMPTYSCHEDULE(__),_,_)) then
       <<
-      void terminateHpcOmThreads()
+      void terminateHpcOmThreads(void)
       {
       }
 
@@ -4354,7 +4362,7 @@ template functionXXX_system_HPCOM(list<SimEqSystem> derivativEquations, String n
     case SOME((hpcOmSchedule as TASKDEPSCHEDULE(__),_,_)) then
       let taskEqs = functionXXX_system0_HPCOM_TaskDep(hpcOmSchedule.tasks, derivativEquations, type, name, modelNamePrefixStr); separator="\n"
       <<
-      void terminateHpcOmThreads()
+      void terminateHpcOmThreads(void)
       {
       }
 
@@ -4367,7 +4375,7 @@ template functionXXX_system_HPCOM(list<SimEqSystem> derivativEquations, String n
     case SOME((hpcOmSchedule as LEVELSCHEDULE(__),_,_)) then
       let odeEqs = hpcOmSchedule.tasksOfLevels |> tasks => functionXXX_system0_HPCOM_Level(derivativEquations,name,tasks,type,modelNamePrefixStr); separator="\n"
       <<
-      void terminateHpcOmThreads()
+      void terminateHpcOmThreads(void)
       {
       }
 
@@ -4395,7 +4403,7 @@ template functionXXX_system_HPCOM(list<SimEqSystem> derivativEquations, String n
         case ("openmp") then
           let taskEqs = functionXXX_system0_HPCOM_Thread(derivativEquations,name,hpcOmSchedule.threadTasks, type, modelNamePrefixStr); separator="\n"
           <<
-          void terminateHpcOmThreads()
+          void terminateHpcOmThreads(void)
           {
           }
 
@@ -4444,7 +4452,7 @@ template functionXXX_system_HPCOM(list<SimEqSystem> derivativEquations, String n
           <%threadLocks%>
           <%threadLocks1%>
 
-          void terminateHpcOmThreads()
+          void terminateHpcOmThreads(void)
           {
             finished = 1;
 
@@ -4505,7 +4513,7 @@ template functionXXX_system_HPCOM(list<SimEqSystem> derivativEquations, String n
           <%threadLocks%>
           <%threadLocks1%>
 
-          void terminateHpcOmThreads()
+          void terminateHpcOmThreads(void)
           {
             finished = 1;
 
@@ -4891,11 +4899,12 @@ end equationNamesHPCOM_Thread_;
 
 template functionXXX_DAG(list<SimEqSystem> eqs, String name, String modelNamePrefix)
 ::=
+  let ixs = (eqs |> eq => equationIndexGeneral(eq); separator=", ")
   <<
   void <%symbolName(modelNamePrefix, name)%>_DAG(DATA* data, threadData_t* threadData)
   {
-    const size_t eqMap[] = {<%eqs |> eq => equationIndexGeneral(eq); separator=", "%>};
-    buildEvalDAG_<%name%>(data->modelData, sizeof(eqMap)/sizeof(size_t), eqMap);
+    const size_t eqMap[] = {<%if ixs then ixs else '0'%>};
+    buildEvalDAG_<%name%>(data->modelData, <%listLength(eqs)%>, eqMap);
   }
   >>
 end functionXXX_DAG;
@@ -5792,7 +5801,7 @@ template functionlinearmodel(ModelInfo modelInfo, String modelNamePrefix) "templ
     let varNameZ = getVarNameC(vars.algVars, "z")
     //string def_proctedpart("\n  Real x[<%varInfo.numStateVars%>](start=x0);\n  Real u[<%varInfo.numInVars%>](start=u0);\n  output Real y[<%varInfo.numOutVars%>];\n");
     <<
-    const char *<%symbolName(modelNamePrefix,"linear_model_frame")%>()
+    const char *<%symbolName(modelNamePrefix,"linear_model_frame")%>(void)
     {
       return "model linearized_model \"<%modelNamePrefix%>\"\n"
       "  parameter Integer n = <%varInfo.numStateVars%> \"number of states\";\n"
@@ -5819,7 +5828,7 @@ template functionlinearmodel(ModelInfo modelInfo, String modelNamePrefix) "templ
       "  y = C * x + D * u;\n"
       "end linearized_model;\n";
     }
-    const char *<%symbolName(modelNamePrefix,"linear_model_datarecovery_frame")%>()
+    const char *<%symbolName(modelNamePrefix,"linear_model_datarecovery_frame")%>(void)
     {
       return "model linearized_model \"<%modelNamePrefix%>\"\n"
       "  parameter Integer n = <%varInfo.numStateVars%> \"number of states\";\n"
@@ -5868,7 +5877,7 @@ template functionlinearmodelMatlab(ModelInfo modelInfo, String modelNamePrefix) 
     let matrixD = genMatrixMatlab("D", "p", "m", varInfo.numOutVars, varInfo.numInVars)
     //string def_proctedpart("\n  Real x[<%varInfo.numStateVars%>](start=x0);\n  Real u[<%varInfo.numInVars%>](start=u0);\n  output Real y[<%varInfo.numOutVars%>];\n");
     <<
-    const char *<%symbolName(modelNamePrefix,"linear_model_frame")%>()
+    const char *<%symbolName(modelNamePrefix,"linear_model_frame")%>(void)
     {
       return "function [A, B, C, D, stateVars, inputVars, outputVars] = linearized_model()\n"
       "%% <%modelNamePrefix%>\n"
@@ -5891,7 +5900,7 @@ template functionlinearmodelMatlab(ModelInfo modelInfo, String modelNamePrefix) 
       "  Ts = %g; %% stop time\n\n"
       "end";
     }
-    const char *<%symbolName(modelNamePrefix,"linear_model_datarecovery_frame")%>()
+    const char *<%symbolName(modelNamePrefix,"linear_model_datarecovery_frame")%>(void)
     {
       errorStreamPrint(OMC_LOG_STDOUT, 0, "Linearization with data recovery not implemented for Matlab.");
       return "";
@@ -5913,7 +5922,7 @@ template functionlinearmodelJulia(ModelInfo modelInfo, String modelNamePrefix) "
     let matrixDz = genMatrixJulia("Dz", "nz", "m", varInfo.numAlgVars, varInfo.numInVars)
     //string def_proctedpart("\n  Real x[<%varInfo.numStateVars%>](start=x0);\n  Real u[<%varInfo.numInVars%>](start=u0);\n  output Real y[<%varInfo.numOutVars%>];\n");
     <<
-    const char *<%symbolName(modelNamePrefix,"linear_model_frame")%>()
+    const char *<%symbolName(modelNamePrefix,"linear_model_frame")%>(void)
     {
       return "function linearized_model()\n"
       "  # <%modelNamePrefix%> #\n"
@@ -5936,7 +5945,7 @@ template functionlinearmodelJulia(ModelInfo modelInfo, String modelNamePrefix) "
       "  return (n, m, p, x0, u0, A, B, C, D, stateVars, inputVars, outputVars)\n"
       "end";
     }
-    const char *<%symbolName(modelNamePrefix,"linear_model_datarecovery_frame")%>()
+    const char *<%symbolName(modelNamePrefix,"linear_model_datarecovery_frame")%>(void)
     {
       errorStreamPrint(OMC_LOG_STDOUT, 0, "Linearization with data recovery not implemented for Julia.");
       return "";
@@ -5958,7 +5967,7 @@ template functionlinearmodelPython(ModelInfo modelInfo, String modelNamePrefix) 
     let matrixDz = genMatrixPython("Dz", "nz", "m", varInfo.numAlgVars, varInfo.numInVars)
     //string def_proctedpart("\n  Real x[<%varInfo.numStateVars%>](start=x0);\n  Real u[<%varInfo.numInVars%>](start=u0);\n  output Real y[<%varInfo.numOutVars%>];\n");
     <<
-    const char *<%symbolName(modelNamePrefix,"linear_model_frame")%>()
+    const char *<%symbolName(modelNamePrefix,"linear_model_frame")%>(void)
     {
       return "def linearized_model():\n"
       "    # <%modelNamePrefix%>\n"
@@ -5981,7 +5990,7 @@ template functionlinearmodelPython(ModelInfo modelInfo, String modelNamePrefix) 
       "\n"
       "    return (n, m, p, x0, u0, A, B, C, D, stateVars, inputVars, outputVars)\n";
     }
-    const char *<%symbolName(modelNamePrefix,"linear_model_datarecovery_frame")%>()
+    const char *<%symbolName(modelNamePrefix,"linear_model_datarecovery_frame")%>(void)
     {
       errorStreamPrint(OMC_LOG_STDOUT, 0, "Linearization with data recovery not implemented for Python.");
       return "";
@@ -7081,11 +7090,12 @@ end functionJac;
 
 template functionJac_DAG(list<SimEqSystem> eqs, String name, String modelNamePrefix)
 ::=
+  let ixs = (eqs |> eq => equationIndexGeneral(eq); separator=", ")
   <<
   void <%symbolName(modelNamePrefix, "Jac")%><%name%>_DAG(DATA* data, threadData_t* threadData, JACOBIAN* jacobian)
   {
-    const size_t eqMap[] = {<%eqs |> eq => equationIndexGeneral(eq); separator=", "%>};
-    buildEvalDAG_Jac(jacobian, data->modelData, sizeof(eqMap)/sizeof(size_t), eqMap);
+    const size_t eqMap[] = {<%if ixs then ixs else '0'%>};
+    buildEvalDAG_Jac(jacobian, data->modelData, <%listLength(eqs)%>, eqMap);
   }
   >>
 end functionJac_DAG;
@@ -7983,17 +7993,24 @@ case e as SES_LINEAR(lSystem=ls as LINEARSYSTEM(__), alternativeTearing = at) th
   let returnval = match at case at as SOME(__) then 'return 1;' case at as NONE() then ''
   let returnval2 = match at case at as SOME(__) then 'return 0;' case at as NONE() then ''
   let auxFunctions = ""
+  let resizable = nlsResizable(simVarNames(ls.vars))
   <<
   /* Linear equation system */
   int retValue;
-  double aux_x[<%listLength(ls.vars)%>] = { <%ls.vars |> SIMVAR(__) hasindex i0 => '<%contextCrefOld(name, context, auxFunctions, 1)%>' ;separator=","%> };
+  <%if resizable then
+  <<
+  double *aux_x = data->simulationInfo->linearSystemData[<%ls.indexLinearSystem%>].x;
+  <%nlsGetIterVars(simVarNames(ls.vars), "aux_x")%>
+  >>
+  else
+  'double aux_x[<%listLength(ls.vars)%>] = { <%ls.vars |> SIMVAR(__) hasindex i0 => '<%contextCrefOld(name, context, auxFunctions, 1)%>' ;separator=","%> };'%>
   infoStreamPrint(OMC_LOG_DT, 0, "Solving linear system <%ls.index%> (STRICT TEARING SET if tearing enabled) at time = %18.10e", data->localData[0]->timeValue);
   <% if profileSome() then 'SIM_PROF_TICK_EQ(modelInfoGetEquation(&data->modelData->modelDataXml,<%ls.index%>).profileBlockIndex);' %>
   <% if ls.partOfJac then
      'data->simulationInfo->linearSystemData[<%ls.indexLinearSystem%>].parentJacobian = jacobian;'
   %>
 
-  retValue = <%if intEq(listLength(ls.vars), 1) then "solve_linear_system_small" else "solve_linear_system"%>(data, threadData, <%ls.indexLinearSystem%>, &aux_x[0]);
+  retValue = <%if resizable then "solve_linear_system" else if intEq(listLength(ls.vars), 1) then "solve_linear_system_small" else "solve_linear_system"%>(data, threadData, <%ls.indexLinearSystem%>, &aux_x[0]);
 
   /* check if solution process was successful */
   if (retValue > 0){
@@ -8003,7 +8020,8 @@ case e as SES_LINEAR(lSystem=ls as LINEARSYSTEM(__), alternativeTearing = at) th
     <%returnval2%>
   }
   /* write solution */
-  <%ls.vars |> SIMVAR(__) hasindex i0 => '<%contextCrefNoPrevExp(name, context, auxFunctions)%> = aux_x[<%i0%>];' ;separator="\n"%>
+  <%if resizable then nlsSetIterVars(simVarNames(ls.vars), "aux_x") else
+  (ls.vars |> SIMVAR(__) hasindex i0 => '<%contextCrefNoPrevExp(name, context, auxFunctions)%> = aux_x[<%i0%>];' ;separator="\n")%>
   <% if profileSome() then 'SIM_PROF_ACC_EQ(modelInfoGetEquation(&data->modelData->modelDataXml,<%ls.index%>).profileBlockIndex);' %>
 
   <%returnval%>

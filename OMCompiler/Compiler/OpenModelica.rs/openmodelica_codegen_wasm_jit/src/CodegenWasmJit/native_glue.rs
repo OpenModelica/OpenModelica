@@ -1092,7 +1092,7 @@ enum Frame {
 
 /// The function `name` of the C code `c` of `simulationFile_lnz`.
 fn linear_model_frame(c: &str, name: &str) -> Option<Frame> {
-    let head = format!("const char *{name}()");
+    let head = format!("const char *{name}(void)");
     let mut rest = c[c.find(&head)? + head.len()..]
         .trim_start()
         .strip_prefix('{')?
@@ -1655,6 +1655,30 @@ pub(super) fn nonlinear_systems<'a>(
     Some(())
 }
 
+/// The linear systems of `eqs`, both sets of a dynamically torn one.
+pub(super) fn linear_systems(
+    eqs: &List<metamodelica::Ref<SimCode::SimEqSystem>>,
+) -> Vec<&metamodelica::Ref<SimCode::LinearSystem>> {
+    use SimCode::SimEqSystem as E;
+    let mut out = Vec::new();
+    for eq in lst(eqs) {
+        let system = match &**eq {
+            E::SES_MIXED { cont, .. } => &**cont,
+            other => other,
+        };
+        if let E::SES_LINEAR {
+            lSystem,
+            alternativeTearing,
+            ..
+        } = system
+        {
+            out.push(lSystem);
+            out.extend(alternativeTearing.as_ref());
+        }
+    }
+    out
+}
+
 /// `found(strict, casual)` for each dynamically torn nonlinear system in `eqs`.
 fn torn_nonlinear(eqs: &List<metamodelica::Ref<SimCode::SimEqSystem>>, found: &mut impl FnMut(i32, i32)) {
     use SimCode::SimEqSystem as E;
@@ -1774,19 +1798,18 @@ fn nonlinear_functions(
         let jacobian = nls.jacobianMatrix.as_ref();
         let resizable = jacobian.filter(|jm| matches!(&jm.sparsityMatrix, SimCode::Sparsity::SPARSITY { .. }));
         let crefs: Vec<metamodelica::Ref<DAE::ComponentRef>> = lst(&nls.crefs).cloned().collect();
-        let dynamic = crefs.iter().any(|cr| {
-            sim_cref_key(cr)
-                .ok()
-                .and_then(|k| state.sim.array_groups.get(&k))
-                .is_some_and(|g| g.dims.iter().any(|d| !d.is_const()))
-        });
+        let dynamic = has_dynamic_array(state, &crefs);
         let in_file = SimCodeCodegenUtil::nlsStaticDataInInitFile(&nls.crefs, &state.sim_code).ok()?;
         if dynamic {
             let pattern = state.sym_patterns.get(&format!("NLS{index}"));
             work.push(noted(super::native_sparsity::nls_static_job(
                 state, index, &crefs, pattern,
             ))?);
-            work.push(noted(super::native_sparsity::nls_size_job(state, index, &crefs))?);
+            work.push(noted(super::native_sparsity::size_job(
+                state,
+                format!("updateSizeNLS{index}"),
+                &crefs,
+            ))?);
         } else if !in_file {
             note_decline(|| format!("nonlinear system {index}: an iteration variable is not in the init file"));
             return None;
@@ -1942,6 +1965,16 @@ impl FunctionTable {
     }
 }
 
+/// Whether an iteration variable is an array of runtime size.
+fn has_dynamic_array(state: &State, crefs: &[metamodelica::Ref<DAE::ComponentRef>]) -> bool {
+    crefs.iter().any(|cr| {
+        sim_cref_key(cr)
+            .ok()
+            .and_then(|k| state.sim.array_groups.get(&k))
+            .is_some_and(|g| g.dims.iter().any(|d| !d.is_const()))
+    })
+}
+
 /// The functions of `simulationFile_lsy` that are not the residual or the
 /// matrix functions: the table `linearSystemFunctions`. `None` when a system or
 /// one of its inner equations is not lowered.
@@ -2027,6 +2060,12 @@ fn linear_functions(
                         Some(VTy::I32),
                     );
                 }
+            }
+            let vars: Vec<metamodelica::Ref<DAE::ComponentRef>> = lst(&ls.vars).map(|v| v.name.clone()).collect();
+            if has_dynamic_array(state, &vars) {
+                let name = format!("updateSizeLS{index}");
+                set(c_offset!(F, updateSize), name.clone(), ptrs(2), Some(VTy::I32));
+                work.push(noted(super::native_sparsity::size_job(state, name, &vars))?);
             }
         }
     }
@@ -3835,33 +3874,36 @@ fn model_functions(
         _ => 0,
     };
     let wasm = crate::CodegenWasmJitFunctions::c_layout::is_wasm32();
-    let (name, callee) = match wasm {
-        true => ("omc_session_main", "omc_model_session_start"),
-        false => ("main", "omc_model_main"),
+    let (names, callee): (&[&str], _) = match wasm {
+        true => (&["omc_session_main"], "omc_model_session_start"),
+        // omcDllMain: the entry of the shared library that link.rs makes.
+        false => (&["main", "omcDllMain"], "omc_model_main"),
     };
-    let mut b = Body::new(&[VTy::I32, VTy::Ptr]);
-    b.op(I::LocalGet(0));
-    b.op(I::LocalGet(1));
-    b.op(function_address(model("setupDataStruc"), ptrs(2), None));
-    b.op(I::I32Const(sim_code.daeModeData.is_some() as i32));
-    b.op(I::I32Const(measure));
-    match parmod {
-        true => {
-            b.op(function_address(model("parmodInit"), ptrs(3), None));
-            b.op(function_address(model("parmodDone"), Vec::new(), None));
+    for name in names {
+        let mut b = Body::new(&[VTy::I32, VTy::Ptr]);
+        b.op(I::LocalGet(0));
+        b.op(I::LocalGet(1));
+        b.op(function_address(model("setupDataStruc"), ptrs(2), None));
+        b.op(I::I32Const(sim_code.daeModeData.is_some() as i32));
+        b.op(I::I32Const(measure));
+        match parmod {
+            true => {
+                b.op(function_address(model("parmodInit"), ptrs(3), None));
+                b.op(function_address(model("parmodDone"), Vec::new(), None));
+            }
+            false => {
+                b.op(Op::CSize(0));
+                b.op(Op::CSize(0));
+            }
         }
-        false => {
-            b.op(Op::CSize(0));
-            b.op(Op::CSize(0));
-        }
+        b.call(
+            callee,
+            &[VTy::I32, VTy::Ptr, VTy::Ptr, VTy::I32, VTy::I32, VTy::Ptr, VTy::Ptr],
+            int,
+        );
+        super::native::export(name);
+        work.push(b.job(name.to_string(), int));
     }
-    b.call(
-        callee,
-        &[VTy::I32, VTy::Ptr, VTy::Ptr, VTy::I32, VTy::I32, VTy::Ptr, VTy::Ptr],
-        int,
-    );
-    super::native::export(name);
-    work.push(b.job(name.to_string(), int));
     if wasm {
         work.extend(fmu_glue(sim_code, prefix)?);
     }
@@ -3872,20 +3914,8 @@ fn model_functions(
 /// (`CodegenFMU.fmumodel_identifierFile`), so the same module is an FMU's model.
 fn fmu_glue(sim_code: &SimCode::SimCode, prefix: &str) -> Option<Vec<Work>> {
     use openmodelica_codegen_util::SimCodeCodegenUtil;
-    let defines = SimCodeCodegenUtil::fmi3ArrayDefines(&metamodelica::Ref::new(sim_code.clone())).ok()?;
-    let list = |key: &str| -> Vec<i32> {
-        defines
-            .lines()
-            .find_map(|l| l.strip_prefix(&format!("#define {key} {{")))
-            .map(|l| {
-                l.trim_end_matches('}')
-                    .split(',')
-                    .filter_map(|x| x.trim().parse().ok())
-                    .collect()
-            })
-            .unwrap_or_default()
-    };
-    let (vrs, lens) = (list("FMI3_ARRAY_VRS"), list("FMI3_ARRAY_LENGTHS"));
+    let arrays = SimCodeCodegenUtil::fmi3Arrays(&metamodelica::Ref::new(sim_code.clone())).ok()?;
+    let (vrs, lens): (Vec<i32>, Vec<i32>) = lst(&arrays).copied().unzip();
     let words = |v: &[i32]| {
         (
             4 * v.len().max(1),

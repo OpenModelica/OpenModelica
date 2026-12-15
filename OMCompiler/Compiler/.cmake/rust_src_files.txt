@@ -168,6 +168,8 @@ openmodelica_codegen_wasm_jit/src/CodegenWasmJit/prebuilt.rs
 openmodelica_codegen_wasm_jit/src/CodegenWasmJit/flags.rs
 openmodelica_codegen_wasm_jit/src/CodegenWasmJit/host_hooks.rs
 openmodelica_codegen_wasm_jit/src/CodegenWasmJit/jacobians.rs
+openmodelica_codegen_wasm_jit/src/CodegenWasmJit/link.rs
+openmodelica_codegen_wasm_jit/src/CodegenWasmJit/llvm.rs
 openmodelica_codegen_wasm_jit/src/CodegenWasmJit/lower_eq.rs
 openmodelica_codegen_wasm_jit/src/CodegenWasmJit/meta.rs
 openmodelica_codegen_wasm_jit/src/CodegenWasmJit/model.rs
