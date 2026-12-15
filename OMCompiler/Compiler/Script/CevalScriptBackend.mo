@@ -757,10 +757,8 @@ algorithm
   if interval > 0.0 then
     options := setSimulationOptionsInterval(options, interval);
   else
-    /*fix issue 12070, set proper default value of stepSize when Interval annotation is not provided
-      stepSize = (StopTime-StartTime)/500
-    */
-    options.stepSize := DAE.RCONST((Expression.toReal(options.stopTime) - Expression.toReal(options.startTime)) / 500);
+    options.stepSize := DAE.RCONST((Expression.toReal(options.stopTime) - Expression.toReal(options.startTime)) /
+      intReal(max(Expression.expInt(options.numberOfIntervals), 1)));
   end if;
 end populateSimulationOptions;
 
@@ -1920,7 +1918,7 @@ algorithm
       Absyn.Class absynClass;
       Absyn.Exp aexp, aexp2, aexp3;
       Option<DAE.DAElist> odae;
-      Values.Value v,cvar,cvar2,v1,v2,v3;
+      Values.Value v,cvar,cvar2,v1,v2;
       Absyn.ComponentRef cr, cr2;
       Integer size,i,n,curveStyle,numberOfIntervals,x,y;
       Access access;
@@ -2303,23 +2301,19 @@ algorithm
 
     case ("getSimulationOptions",{Values.CODE(Absyn.C_TYPENAME(classpath)),Values.REAL(startTime),Values.REAL(stopTime),Values.REAL(tolerance),Values.INTEGER(numberOfIntervals),Values.REAL(interval)})
       algorithm
-        // ignore the name of the model
-        ErrorExt.setCheckpoint("getSimulationOptions");
-        simOpt := InteractiveTypes.SIMULATION_OPTIONS(DAE.RCONST(startTime),DAE.RCONST(stopTime),DAE.ICONST(numberOfIntervals),DAE.RCONST(0.0),DAE.RCONST(tolerance),DAE.SCONST(""),DAE.SCONST(""),DAE.SCONST(""),DAE.SCONST(""),DAE.SCONST(""),DAE.SCONST(""),DAE.SCONST(""));
-        ErrorExt.rollBack("getSimulationOptions");
-        _ :: v1 :: v2 :: Values.INTEGER(numberOfIntervals) :: v3 :: _ :=
-          simulationArguments(classpath, {}, "getSimulationOptions", SOME(simOpt));
-        startTime := ValuesUtil.valueReal(v1);
-        stopTime := ValuesUtil.valueReal(v2);
-        tolerance := ValuesUtil.valueReal(v3);
         if numberOfIntervals == 0 and interval > 0.0 then
           numberOfIntervals := integer(ceil((stopTime - startTime)/interval));
         else
-          // What simulate() runs (SimCodeMain.createSimulationSettings): an
-          // Interval annotation longer than the experiment is one step to stopTime.
-          numberOfIntervals := max(numberOfIntervals, 1);
-          interval := (stopTime-startTime) / numberOfIntervals;
+          interval := (stopTime - startTime) / max(numberOfIntervals, 1);
         end if;
+        simOpt := InteractiveTypes.SIMULATION_OPTIONS(DAE.RCONST(startTime),DAE.RCONST(stopTime),DAE.ICONST(numberOfIntervals),DAE.RCONST(interval),DAE.RCONST(tolerance),DAE.SCONST(""),DAE.SCONST(""),DAE.SCONST(""),DAE.SCONST(""),DAE.SCONST(""),DAE.SCONST(""),DAE.SCONST(""));
+        simOpt := buildSimulationOptionsFromModelExperimentAnnotation(classpath, "", SOME(simOpt));
+        startTime := Expression.toReal(simOpt.startTime);
+        stopTime := Expression.toReal(simOpt.stopTime);
+        tolerance := Expression.toReal(simOpt.tolerance);
+        // An Interval longer than the experiment is kept; simulate() then runs one step to stopTime.
+        numberOfIntervals := max(Expression.expInt(simOpt.numberOfIntervals), 1);
+        interval := Expression.toReal(simOpt.stepSize);
       then
         Values.TUPLE({Values.REAL(startTime), Values.REAL(stopTime), Values.REAL(tolerance), Values.INTEGER(numberOfIntervals), Values.REAL(interval)});
 
