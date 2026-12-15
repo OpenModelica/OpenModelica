@@ -583,6 +583,7 @@ FuncBuiltinDerInvalid1.mo \
 FuncBuiltinDerInvalid2.mo \
 FuncBuiltinDiagonal.mo \
 FuncBuiltinDiv.mo \
+FuncBuiltinDiv2.mo \
 FuncBuiltinEdge.mo \
 FuncBuiltinEdge2.mo \
 FuncBuiltinFill.mo \
