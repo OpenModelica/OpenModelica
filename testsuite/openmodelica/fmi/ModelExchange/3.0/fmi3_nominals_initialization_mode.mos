@@ -1,0 +1,41 @@
+// name:     fmi3_nominals_initialization_mode
+// keywords: FMI 3.0 export model exchange nominal initialization
+// status:   correct
+// teardown_command: rm -rf fmi3_nominals_initialization_mode.fmu fmi3_nominals_initialization_mode.fmutmp/ fmi3_nominals_initialization_mode.log fmi3_nominals_initialization_mode_out.txt
+//
+// fmi3GetNominalsOfContinuousStates is allowed in Initialization Mode. A nominal
+// that is bound to a parameter, here x(nominal = p) with p set to 200, has its
+// value there already, and not only after fmi3ExitInitializationMode.
+
+loadString("
+model fmi3_nominals_initialization_mode
+  parameter Real p = 100;
+  parameter Real q = 2 * p;
+  Real x(start = 1, fixed = true, nominal = p);
+  Real y(start = 1, fixed = true, nominal = q);
+  Real z(start = 1, fixed = true, nominal = 5);
+equation
+  der(x) = -x;
+  der(y) = -y;
+  der(z) = -z;
+end fmi3_nominals_initialization_mode;
+"); getErrorString();
+
+buildModelFMU(fmi3_nominals_initialization_mode, version = "3.0", fmuType = "me"); getErrorString();
+system("\"" + (if getEnvironmentVar("FMPY_TOOL") == "" then "python3" else getEnvironmentVar("FMPY_TOOL")) + "\" fmi3_nominals_initialization_mode.py fmi3_nominals_initialization_mode.fmu fmi3_nominals_initialization_mode_out.txt > fmi3_nominals_initialization_mode.log 2>&1"); getErrorString();
+readFile("fmi3_nominals_initialization_mode_out.txt"); getErrorString();
+
+// Result:
+// true
+// ""
+// "fmi3_nominals_initialization_mode.fmu"
+// "Notification: Building FMU for platform 'static' (1/1).
+// Notification: Finished FMU for platform 'static' (1/1).
+// "
+// 0
+// ""
+// "Initialization Mode: 200, 400, 5
+// Event Mode: 200, 400, 5
+// "
+// ""
+// endResult
