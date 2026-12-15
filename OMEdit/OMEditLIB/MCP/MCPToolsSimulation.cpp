@@ -119,7 +119,7 @@ static QImage getPlotImage(OMPlot::PlotWindow *pPlotWindow) {
  */
 static QString waitAndCheckCompilation(SimulationOutputWidget *output)
 {
-    if (output->isWasmJit()) {
+    if (output->isWasmJit() || output->getSimulationOptions().isLinkedByOmc()) {
         return QString();
     }
 #if QT_CONFIG(process)
