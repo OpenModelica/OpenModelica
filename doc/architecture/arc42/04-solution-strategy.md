@@ -63,8 +63,11 @@
 **Starting point.** The flip is done ([#18480][i18480]): the Rust that
 `mmtorust` generated from the MetaModelica sources is the source code of
 `omc`, and the `.mo` sources of the compiler are deleted. Before the flip,
-bootstrapping, the old frontend, FMI 1.0 and MetaModelica language support
-were removed, and the scripting API moved to the new frontend. OpenModelica
+bootstrapping and the C build of `omc` ([#18485][i18485]), the old frontend
+([#18487][i18487]), FMI 1.0 ([#6143][i6143]) and MetaModelica language
+support with the MetaModelica runtime and Boehm GC ([#18488][i18488]) were
+removed, and the scripting API moved to the new frontend
+([#18486][i18486]). OpenModelica
 1.28 is released; `maintenance/v1.28` keeps the MetaModelica sources and the C
 `omc`. How the project got there is in the [migration plan][migration-plan].
 
@@ -89,7 +92,7 @@ flowchart LR
 | M1  | Clean Rust          | Lint burn-down (all crates to level L1), `mmtorust` removed, frontend and backend crates renamed                                                                                                                                                                                                                                                             | [#18489][i18489], [#18490][i18490], [ADR-7](09-architecture-decisions.md#adr-7-crate-structure-and-names)                                                                                                                                                                                                                   | about 6 weeks after the flip   | In progress |
 | M2  | Compiler interfaces | The IRs between the stages are explicit crates. The new backend reads a flat model, not the frontend internals. A compiler context replaces the global state. Typed diagnostics. Extension points for backend modules, matching and tearing. The crates of the IRs and the stages reach level L2 or L3.                                                      | [ADR-4](09-architecture-decisions.md#adr-4-interface-between-frontend-and-backend), [ADR-2](09-architecture-decisions.md#adr-2-compiler-context-instead-of-global-state), [ADR-3](09-architecture-decisions.md#adr-3-errors-and-diagnostics), [ADR-6](09-architecture-decisions.md#adr-6-how-building-blocks-are-exchanged) | starts now, mostly after 2.0.0 | Proposed    |
 | M3  | Backend interface   | One interface for all backends: a backend reads the flat IR and writes the SimCode IR, and the scripting API selects it by an option. The new backend and the old backend (with `NFConvertDAE` inside it) are both behind this interface. Work on the new backend goes on behind it without interruption. The code generators depend on the SimCode IR only. | [ADR-5](09-architecture-decisions.md#adr-5-interface-between-backend-and-code-generators), [ADR-6](09-architecture-decisions.md#adr-6-how-building-blocks-are-exchanged)                                                                                                                                                    | after M2                       | Proposed    |
-| M4  | New code generation | One code generation replaces the Susan templates. It reads the SimCode IR. How it is written (Rust or something else), how much code it generates, and whether it is JIT only, is open. The dumps and printers become print functions of the IR crates. Susan, the `tpl` crate and the `*TV.mo` files are removed.                                           | [ADR-11](09-architecture-decisions.md#adr-11-replacing-susan)                                                                                                                                                                                                                                                               | after M3                       | Proposed    |
+| M4  | New code generation | One code generation replaces the Susan templates. It reads the SimCode IR. How it is written (Rust or something else), how much code it generates, and whether it is JIT only, is open. The dumps and printers become print functions of the IR crates. Susan, the `tpl` crate and the `*TV.mo` files are removed.                                           | [ADR-11](09-architecture-decisions.md#adr-11-replacing-susan), [#18759][i18759], [#18725][i18725]                                                                                                                                                                                                                           | after M3                       | In progress |
 | M5  | Runtime in Rust     | Runtime algorithms as Rust crates, one at a time, used directly by the Rust runtime; it replaces the C runtime as the default. Nonlinear solvers and GBODE first.                                                                                                                                                                                            | [ADR-9](09-architecture-decisions.md#adr-9-runtime-migration-strategy), [ADR-10](09-architecture-decisions.md#adr-10-where-runtime-algorithms-live)                                                                                                                                                                         | after M2                       | Experiments |
 
 The move to idiomatic Rust is not a milestone of its own. It goes on during
@@ -98,6 +101,14 @@ all milestones, crate by crate through the levels L0 to L4 of the
 crates to L1. M2 to M4 raise the crates they touch, because a redesigned
 module is written at the target level. The level of each crate is in the
 [building block view](05-building-block-view.md#level-2-omc-today).
+
+Work for M4 started before M2 and M3. Most printers are hand-written Rust
+now, and the shared lowering of `wasm-jit` also writes native code
+(`cranelift`, `llvm`) and C (`C.new`), as a candidate to replace
+`CodegenC.tpl` ([#18759][i18759]); see
+[Code Generation](08-cross-cutting-concepts.md#code-generation). This work
+reads the old `SimCode` as it is, so it does not decide
+[ADR-5](09-architecture-decisions.md#adr-5-interface-between-backend-and-code-generators).
 
 The new backend is also not a milestone of this architecture. It is
 developed during all milestones, and the milestones must not stop that work.
@@ -117,8 +128,15 @@ already has ports of some C algorithms, see
 [Building Block View](05-building-block-view.md#simulation-runtimes).
 
 [migration-plan]: https://github.com/sjoelund/OpenModelica/blob/4581d872919e14a6a9388557018aa0d05b4638cf/OMCompiler/Compiler/OpenModelica.rs/doc/rust-migration-plan.md
+[i6143]: https://github.com/OpenModelica/OpenModelica/issues/6143
 [i18480]: https://github.com/OpenModelica/OpenModelica/issues/18480
+[i18485]: https://github.com/OpenModelica/OpenModelica/issues/18485
+[i18486]: https://github.com/OpenModelica/OpenModelica/issues/18486
+[i18487]: https://github.com/OpenModelica/OpenModelica/issues/18487
+[i18488]: https://github.com/OpenModelica/OpenModelica/issues/18488
 [i18489]: https://github.com/OpenModelica/OpenModelica/issues/18489
 [i18490]: https://github.com/OpenModelica/OpenModelica/issues/18490
+[i18725]: https://github.com/OpenModelica/OpenModelica/issues/18725
+[i18759]: https://github.com/OpenModelica/OpenModelica/issues/18759
 [oms-nls]: https://github.com/OpenModelica/OMNonlinearSolvers
 [gbode]: https://github.com/AMIT-HSBI/GBODE

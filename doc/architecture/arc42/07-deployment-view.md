@@ -39,10 +39,13 @@ flowchart TB
 `omc` finds its libraries and runtime relative to its own location, so an
 installation can be moved as a whole.
 
-On Windows, the installer includes a C compiler today; with the MSVC build
-([migration plan, D11](https://github.com/sjoelund/OpenModelica/blob/4581d872919e14a6a9388557018aa0d05b4638cf/OMCompiler/Compiler/OpenModelica.rs/doc/rust-migration-plan.md#4-decisions-to-make-before-the-branch)) this can
-change. On Linux and macOS it is the system compiler. `wasm-jit` needs no C
-compiler.
+`omc` is built with MSVC on Windows
+([migration plan, D11](https://github.com/sjoelund/OpenModelica/blob/4581d872919e14a6a9388557018aa0d05b4638cf/OMCompiler/Compiler/OpenModelica.rs/doc/rust-migration-plan.md#4-decisions-to-make-before-the-branch)).
+The default C compiler for the generated code is Clang, or `cl` for
+`--target=msvc`; on Linux and macOS it is the system compiler. `wasm-jit`
+needs no C compiler. `cranelift` and `llvm` need one only for the code of
+`Include` annotations; `llvm` uses the shared `libLLVM` and `lld` that are
+installed next to `libOpenModelicaCompiler`.
 
 ## Web
 
@@ -66,6 +69,7 @@ binaries.
 | --------------- | ---------------------------------------------------------------------------------------------------------------------------------------------- |
 | CMake and cargo | CMake builds 3rdParty, the C/C++ runtimes and the clients, and calls cargo for the Rust `omc`. There is no bootstrapping and no transpilation. |
 | Jenkins         | Testsuite for `C`, `C+Rust` and `wasm-jit`; Windows and macOS with labels                                                                      |
+| Native builds   | Linux, macOS, and Windows with Visual Studio and MSVC                                                                                          |
 | Cross builds    | Windows (MSVC, with `cargo-xwin`) and macOS (with `cargo-zigbuild`) from Linux                                                                 |
 
 Target ([ADR-12](09-architecture-decisions.md#adr-12-build-with-cargo)): `omc` is a normal Rust

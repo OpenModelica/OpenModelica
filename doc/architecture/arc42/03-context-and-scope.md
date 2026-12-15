@@ -28,6 +28,7 @@ flowchart LR
   cc[C/C++ compiler]
   fmitools[Other FMI tools]
   omsim[OMSimulator]
+  julia[OMBackend.jl]
 
   modeller --> omedit
   scripter --> omshell
@@ -44,6 +45,7 @@ flowchart LR
   omc -- FMU --> fmitools
   fmitools -- FMU --> omc
   omc -- FMU --> omsim
+  omc -- flat model --> julia
   integrator --> fmitools
 ```
 
@@ -56,6 +58,7 @@ flowchart LR
 | C/C++ compiler                               | -                                                      | Generated C/C++ code, build files                                    |
 | Other FMI tools, OMSimulator                 | FMUs to import                                         | FMUs                                                                 |
 | Dynawo (EDF)                                 | -                                                      | Generated C code, which Dynawo uses directly                         |
+| OMBackend.jl (through OMCompiler.jl)         | -                                                      | The flat model, which a backend in Julia translates and simulates    |
 | Web browser                                  | Models and scripts in the playground                   | Results, plots, wasm FMUs                                            |
 
 ## Technical Context
@@ -66,16 +69,16 @@ flowchart LR
 | `libOpenModelicaCompiler` (shared library) | OMEdit, OMShell, OMNotebook, OMPlot | C ABI; the Qt binding `OpenModelicaScriptingAPIQt` is generated from the scripting API declarations            |
 | ZeroMQ (`--interactive=zmq`)               | OMPython, OMJulia, OMMatlab         | Scripting API expressions as strings; results as Modelica values                                               |
 | TCP (`--interactive=tcp`)                  | Clients that connect over TCP       | As ZeroMQ                                                                                                      |
-| `libOMCDLL` (`omcCAPI`)                    | C programs that embed `omc`         | C API                                                                                                          |
+| `libOMCDLL` (crate `omc_capi`)             | C programs that embed `omc`         | C API (`OMC.h`)                                                                                                |
 | WebAssembly                                | Browser (playground)                | `omc` compiled to wasm32; simulation with `wasm-jit` in the same process                                       |
 | File system                                | All                                 | Libraries in `$HOME/.openmodelica/libraries`, generated code, executables, results (`.mat`, `.csv`, ...), FMUs |
 | HTTP                                       | Package manager                     | Package index and library archives                                                                             |
 | Generated code and runtime                 | Simulation executable, FMU          | C ABI between the generated code and the runtime (`openmodelica_func.h`, `simulation_data.h`)                  |
+| Init file `<model>_init.bin`               | Runtimes, FMUs                      | Binary model data from `omc` (sizes, variables, sparsity patterns, systems), see `util/omc_init_bin.h`         |
 
 The scripting API is the main interface for all clients. It is declared in the
 package `OpenModelica.Scripting` in
-the builtin declaration files `ModelicaBuiltin.mo`
-and `NFModelicaBuiltin.mo`,
+the builtin declaration file `NFModelicaBuiltin.mo`,
 and implemented in
 `CevalScriptBackend` (crate `openmodelica_backend_main`).
 2.0.0 restructures it, with JSON output where it helps

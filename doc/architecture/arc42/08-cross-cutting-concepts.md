@@ -140,7 +140,7 @@ Today:
 | Backend                  | `--newBackend` selects NB or OB in `SimCodeMain`                                                                                                                | Two code paths; a third backend needs changes in `SimCodeMain` and the scripting API             |
 | Old backend modules      | `--preOptModules`, `--postOptModules` and similar flags give the list of modules                                                                                | Each module must be added to `allPreOptimizationModules` (and similar lists) in `BackendDAEUtil` |
 | New backend modules      | A fixed list of modules (`Module.wrapper`) in `NBackendDAE.main`; some modules select their implementation with a flag (`Tearing.getModule`, `--tearingMethod`) | A new module or a new order is an edit of `NBackendDAE.mo`                                       |
-| Code generators          | `--simCodeTarget` selects the templates in `SimCodeMain`                                                                                                        | A new target is an edit of `SimCodeMain` and of the build                                        |
+| Code generators          | `--simCodeTarget` selects the templates or the shared lowering in `SimCodeMain`                                                                                 | A new target is an edit of `SimCodeMain` and of the build                                        |
 | Runtime solvers          | Simulation flags (`-s`, `-nls`, `-ls`) select the solver in the C runtime                                                                                       | A new solver is an edit of the C runtime's dispatch code                                         |
 | Optional building blocks | Data reconciliation, dynamic optimization, uncertainty extraction and others are switched on by flags inside the stages                                         | Their code is spread over the stages that they extend                                            |
 
@@ -199,27 +199,38 @@ one module at a time, see
 
 The former MetaModelica `Integer` is `i32` (the C `omc` of 1.28 had 63 bits),
 and overflow wraps ([migration plan, D4](https://github.com/sjoelund/OpenModelica/blob/4581d872919e14a6a9388557018aa0d05b4638cf/OMCompiler/Compiler/OpenModelica.rs/doc/rust-migration-plan.md#4-decisions-to-make-before-the-branch)).
-Modelica `Integer` values in the simulated model are not affected; their size
-is defined by the generated code and the runtime.
+A Modelica `Integer` in the simulated model also has 32 bits, in the C
+runtime, the Rust runtime and `wasm-jit`, so that all targets give the same
+results ([#18568](https://github.com/OpenModelica/OpenModelica/pull/18568)).
 
 ## Code Generation
 
-The code generators are Susan templates (`Template/*.tpl`). Susan reads the
-types of `SimCode` and the functions it may call from the template interface
-files (`Template/*TV.mo`). Susan writes Rust: `build.rs` compiles the
-templates, and the output is not committed
+The C, C++, FMU and embedded C code generators are Susan templates
+(`Template/*.tpl`). Susan reads the types of `SimCode` and the functions it
+may call from the template interface files (`Template/*TV.mo`). Susan writes
+Rust: `build.rs` compiles the templates, and the output is not committed
 ([migration plan, D5](https://github.com/sjoelund/OpenModelica/blob/4581d872919e14a6a9388557018aa0d05b4638cf/OMCompiler/Compiler/OpenModelica.rs/doc/rust-migration-plan.md#4-decisions-to-make-before-the-branch)).
-The `wasm-jit` generator is hand-written Rust and shows how a generator
-without Susan looks.
+
+The shared lowering in `openmodelica_codegen_wasm_jit` is hand-written Rust.
+It lowers `SimCode` to one set of operations on the C data types of the
+runtime, and translates them to wasm (`wasm-jit`), to object files with
+Cranelift (`cranelift`) or LLVM (`llvm`), or to C (`C.new`). It is a
+candidate to replace `CodegenC.tpl`
+([#18759](https://github.com/OpenModelica/OpenModelica/issues/18759)).
+
+Most printers are hand-written Rust (`*.handwritten.rs`): `Absyn` as
+Modelica text, the flat model, DAE expressions, variable names, the GraphML
+and Graphviz dumps and the visualization XML. `SCodeDumpTpl` is the last
+printer that is a template.
 
 Target (M4, [ADR-11](09-architecture-decisions.md#adr-11-replacing-susan)):
 no Susan, and probably one code generation instead of many generators. It
 reads the SimCode IR and is selected at an
 [extension point](#extension-points). Open: whether it is written in Rust or
 with another technique, how much code it generates, and whether it generates
-source code at all or only code for a JIT. The dumps and printers that are
-templates today become print functions of the IR crates. Susan, the `tpl`
-crate and the template interface files (`*TV.mo`) are removed.
+source code at all or only code for a JIT. The printers become print
+functions of the IR crates. Susan, the `tpl` crate and the template interface
+files (`*TV.mo`) are removed.
 
 ## Testing
 

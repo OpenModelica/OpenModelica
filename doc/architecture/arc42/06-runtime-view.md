@@ -46,15 +46,20 @@ Points to note:
   them with `getErrorString()`.
 * With `--simCodeTarget=C+Rust` the same C code is linked with
   `libSimulationRuntimeRust` instead of the C runtime.
+* With `--simCodeTarget=cranelift` or `llvm`, the shared lowering
+  (`openmodelica_codegen_wasm_jit`) writes object files, no template runs,
+  and `omc` links the objects with `lld`, without `make` and a C compiler. With `C.new` it writes C files from the same lowering, which the
+  C compiler builds. All three use the C runtime.
 
 ## Simulate with wasm-jit
 
-With `--simCodeTarget=wasm-jit`, the code generator `openmodelica_codegen_wasm_jit`
-writes a wasm module instead of C code. `omc` compiles and runs it in its own
-process with wasmtime (wasmer in the browser). The simulation driver
-(`openmodelica_sim_meta::driver`) runs inside the wasm module, over
-`openmodelica_solvers`. No C compiler is needed, so this path also works in
-the browser.
+With `--simCodeTarget=wasm-jit`, the shared lowering
+(`openmodelica_codegen_wasm_jit`) writes the model as a wasm module instead
+of C code. It uses the C data types, as `cranelift` does. The runtime is one
+precompiled wasm module: the C runtime files, the Rust runtime, the solvers
+and libc, compiled to wasm32. `omc` links the two and runs them in its own
+process with wasmtime (wasmer in the browser). No C compiler is needed, so
+this path also works in the browser.
 
 ## Edit a Model in OMEdit
 
@@ -77,7 +82,9 @@ The response time of step 2 for classes in large libraries is a 2.0.0 topic
 `buildModelFMU(M, version = "2.0")` follows the path of `simulate` up to
 `SimCode`. Then the FMU templates (`CodegenFMU*.tpl`) write the model
 description and the C sources, the C compiler builds the binaries, and the
-result is packed into the FMU archive. The FMU contains the parts of the C
+result is packed into the FMU archive. The FMI interface of the C runtime is
+the same for all models; the generated `<model>_FMU.c` only gives it the
+tables of the model, and `resources/` has a part of `<model>_init.bin`. The FMU contains the parts of the C
 runtime that it needs, as sources, as binaries, or both.
 
 ## Target: Translate a Model

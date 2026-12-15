@@ -58,7 +58,8 @@ there becomes the pattern for the other algorithms, see
 | Exchange models       | Export and import FMUs (FMI 2.0 and 3.0)                                                                    |
 | Script                | Run `.mos` scripts and serve the scripting API to clients                                                   |
 | Run in the browser    | Translate and simulate in a web browser (WebAssembly, `wasm-jit`)                                           |
-| Other targets         | C++ runtime, embedded C, XML, dynamic optimization, data reconciliation, and more                           |
+| Native code           | Compile the model code in `omc` to object files, without a C compiler (`cranelift`, `llvm`)                 |
+| Other targets         | C++ runtime, embedded C, dynamic optimization, data reconciliation, and more                                |
 
 ## Quality Goals
 

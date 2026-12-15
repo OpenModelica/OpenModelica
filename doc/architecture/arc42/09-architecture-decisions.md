@@ -87,8 +87,10 @@ moved to the context does not read the global state any more.
 
 **Consequences:** Many signatures change. This is a mechanical change that
 the Rust compiler checks, and it is best done together with
-[ADR-3](#adr-3-errors-and-diagnostics) and the removal of the `FCore.Cache`
-and `FGraph.Graph` parameters of the scripting API.
+[ADR-3](#adr-3-errors-and-diagnostics). The `FCore.Cache` and `FGraph.Graph`
+parameters of the scripting API are already removed
+([#18625](https://github.com/OpenModelica/OpenModelica/pull/18625),
+[#18663](https://github.com/OpenModelica/OpenModelica/pull/18663)).
 
 ## ADR-3: Errors and Diagnostics
 
@@ -118,13 +120,13 @@ still give the messages to the client in order (`getErrorString()`,
 **Context:** See interface I4 in the
 [Building Block View](05-building-block-view.md#interfaces-between-the-compiler-parts).
 The new backend reads the `FlatModel` of the new frontend, but it also uses
-44 NF packages directly. The flat model is not self-contained:
+43 NF packages directly. The flat model is not self-contained:
 
 * `ComponentRef` points to an `InstNode` of the instance tree (a weak
   handle). The backend can reach any part of the
   instance tree through it.
 * `NFVariable` has a field `backendinfo` of the package `NFBackendExtension`
-  (about 1,800 lines), which holds backend data in a frontend type.
+  (about 1,900 lines), which holds backend data in a frontend type.
 * `Expression`, `Type`, `Function` and `Call` are the frontend's types. The
   backend creates new expressions and simplifies them with frontend code
   (`NFSimplifyExp`).
@@ -348,18 +350,20 @@ or an adapter to it; changes of the interface are agreed with HSBI.
 probably only one code generation is kept. How it is written, and what it
 generates, is open.
 
-**Context:** The code generators and several printers are Susan templates:
-32 files, about 61,000 lines (`Template/*.tpl`), from which `build.rs`
-generates about 280,000 lines of Rust. Susan is a language that only
+**Context:** The code generators are Susan templates: 18 files, about
+42,000 lines (`Template/*.tpl`), from which `build.rs` generates Rust. Susan is a language that only
 OpenModelica uses, with its own parser and its own interface files
 (`Template/*TV.mo`, the last `.mo` files of the compiler besides the builtin
 declarations). The templates read almost any field of `SimCode` and call into
-the DAE toolbox (interface I5). Besides the code generators (C, C++, FMU,
-XML, embedded targets), Susan also writes dumps and printers
-(`AbsynDumpTpl`, `DAEDumpTpl`, `ExpressionDumpTpl`, `SCodeDumpTpl`,
-`Unparsing`, `GraphMLDumpTpl`, ...). The `wasm-jit` generator is already
-hand-written Rust and generates no source code: `omc` compiles the model to
-wasm and runs it.
+the DAE toolbox (interface I5). Of the dumps and printers, only
+`SCodeDumpTpl` is still a template; the others are hand-written Rust now.
+The shared lowering of `wasm-jit` is hand-written Rust. It lowers `SimCode`
+to one set of operations and translates them to wasm, to object files
+(`cranelift`, `llvm`) or to C (`C.new`). C, `cranelift` and the C runtime use
+the same data types, and `wasm-jit` moves to them too
+([#18725](https://github.com/OpenModelica/OpenModelica/issues/18725)).
+[#18759](https://github.com/OpenModelica/OpenModelica/issues/18759) proposes
+to replace `CodegenC.tpl` with `C.new`.
 
 **Questions:**
 
@@ -379,8 +383,9 @@ wasm and runs it.
      language, and one printer writes it. The output is always well-formed,
      and the generator can be tested on the tree.
 3. **Which targets stay?** Today there are C, C++, FMU (FMI 2.0 and 3.0),
-   XML, embedded C and `wasm-jit`. The expectation is one code generation;
-   the other targets are retired or become a mode of it.
+   embedded C (`ExperimentalEmbeddedC`, `ESP32`), `wasm-jit`, `cranelift`,
+   `llvm` and `C.new`. The expectation is one code generation; the other
+   targets are retired or become a mode of it.
 
 **Points to consider:**
 
@@ -388,6 +393,11 @@ wasm and runs it.
   [ADR-9](#adr-9-runtime-migration-strategy)): the runtime decides what it
   needs from the generated code.
 * JIT only must still allow FMU export. Source-code FMUs need source code.
+* The shared lowering answers question 1 with "source code and JIT from one
+  lowering", and question 2 with hand-written Rust that builds operations,
+  with one translation per output. It does not answer question 3 or
+  [ADR-5](#adr-5-interface-between-backend-and-code-generators): it reads
+  the old `SimCode`.
 * The generated C code is an interface for Dynawo (EDF) until the new
   backend makes this unnecessary ([R‑19](11-risks-and-technical-debts.md)).
   The C++ runtime users (ABB) need their features in the new code
