@@ -55,6 +55,7 @@ resizableConnectIf.mos \
 arrayConnectOutside.mos \
 mixedDependencyFrames.mos \
 arrayConnectRooted.mos \
+arrayConstructorStep.mos \
 entwinedOrder.mos \
 entwinedScalarAnchors.mos \
 entwinedOrderResizable.mos \
