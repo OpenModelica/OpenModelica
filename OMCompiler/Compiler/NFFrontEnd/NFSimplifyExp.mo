@@ -287,6 +287,7 @@ algorithm
     end match;
 
     case "delay"            then simplifyDelay(args, call);
+    case "div"              then simplifyDiv(args, call);
     case "der"              then simplifyDer(listHead(args), call);
     case "fill"             then simplifyFill(listHead(args), listRest(args), call, expand);
     case "homotopy"         then simplifyHomotopy(args, call);
@@ -306,6 +307,21 @@ algorithm
     else Expression.CALL(call);
   end match;
 end simplifyBuiltinCall;
+
+function simplifyDiv
+  "div(x, 1) = x and div(x, -1) = -x for Integer x"
+  input list<Expression> args;
+  input Call call;
+  output Expression exp;
+protected
+  Expression x, y;
+algorithm
+  exp := match args
+    case {x, y} guard Type.isInteger(Expression.typeOf(x)) and Expression.isOne(y) then x;
+    case {x, y} guard Type.isInteger(Expression.typeOf(x)) and Expression.isMinusOne(y) then simplify(Expression.negate(x));
+    else Expression.CALL(call);
+  end match;
+end simplifyDiv;
 
 function simplifyCat
   input list<Expression> args;
@@ -1319,6 +1335,10 @@ function simplifyBinarySub
   input Operator op;
   input Expression exp2;
   output Expression outExp;
+
+  import NFOperator.Op;
+protected
+  Expression c, e;
 algorithm
   if Expression.isZero(exp1) then
     // 0 - e = -e
@@ -1341,7 +1361,13 @@ algorithm
     // e1 - (-e2) = e1 + e2
     outExp := simplifyBinaryAdd(exp1, Operator.invert(op), Expression.negate(exp2));
   else
-    outExp := Expression.BINARY(exp1, op, exp2);
+    outExp := match exp2
+      // c1 - (c2 - e) = (c1 - c2) + e
+      case Expression.BINARY(exp1 = c, operator = Operator.OPERATOR(op = Op.SUB), exp2 = e)
+        guard Expression.isLiteral(exp1) and Expression.isLiteral(c)
+        then simplifyBinaryAdd(simplifyBinaryOp(exp1, op, c), Operator.invert(op), e);
+      else Expression.BINARY(exp1, op, exp2);
+    end match;
   end if;
 end simplifyBinarySub;
 
