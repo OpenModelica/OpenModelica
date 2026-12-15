@@ -619,7 +619,7 @@ algorithm
         lowered := Config.simCodeLowered();
         objects := {};
         if lowered then
-          objects := CodegenWasmJit.nativeEquations(simCode, guid, linearModelCode(simCode), Flags.getConfigString(Flags.SIMCODE_TARGET) == "C.new");
+          objects := CodegenWasmJit.nativeEquations(simCode, guid, linearModelCode(simCode), Flags.getConfigString(Flags.SIMCODE_TARGET));
           writeExternalFunctionsFile(simCode);
           for str in objects loop
             generatedObjects := AvlSetString.add(generatedObjects, str + "\n");
@@ -1336,9 +1336,6 @@ algorithm
         // and then then they are installed to include/omc/c/fmi-export for some reason. The source, install, and source fmu location
         // for these files should be made consistent. For now to avoid modifing things a lot they are left as they are and copied here.
         if FMUVersion == "3.0" then
-          // FMI 3.0 export. fmu3_model_interface.c is built on top of the FMI 2.0
-          // ModelInstance and the generated per-base-type get/set helpers, so the
-          // FMI 2.0 header (but not the FMI 2.0 interface .c) is required as well.
           if not rustFmi then
             copyFiles(RuntimeSources.fmi3_sources, source=install_include_omc_c_dir, destination=fmu_tmp_sources_dir);
           end if;
@@ -1374,8 +1371,9 @@ algorithm
         end if;
 
         // For FMI 3.0 also copy the FMI 3.0 reference headers into the FMU sources.
+        // fmu_model_interface.h uses the FMI 3.0 types also for FMI 2.0.
+        copyFiles({"fmi/fmi3Functions.h","fmi/fmi3FunctionTypes.h","fmi/fmi3PlatformTypes.h"}, source=install_include_omc_c_dir, destination=fmu_tmp_sources_dir);
         if FMUVersion == "3.0" then
-          copyFiles({"fmi/fmi3Functions.h","fmi/fmi3FunctionTypes.h","fmi/fmi3PlatformTypes.h"}, source=install_include_omc_c_dir, destination=fmu_tmp_sources_dir);
           // fmi-ls-dae: create extra/org.fmi-standard.fmi-ls-dae/ for a --daeMode
           // Model Exchange model; the CodegenFMU3 template writes the manifest into it.
           if isSome(simCode.daeModeData) and FMI.isFMIMEType(FMUType) then
@@ -1545,7 +1543,7 @@ algorithm
           end for;
           if withFMI2 then
             modelDefinesHeaderStr := System.stringReplace(System.readFile(fmu_tmp_sources_dir + "fmi-export/fmu2_model_interface.c"), "\r\n", "\n");
-            modelDefinesHeaderStr := System.stringReplace(modelDefinesHeaderStr, "fmu2_dummy_model_defines.h", "../" + simCode.fileNamePrefix + "_FMU2.h");
+            modelDefinesHeaderStr := System.stringReplace(modelDefinesHeaderStr, "fmu2_dummy_model_defines.h", "../" + simCode.fileNamePrefix + "_FMU.h");
             System.writeFile(fmu_tmp_sources_dir + "fmi-export/fmu2_model_interface.c", modelDefinesHeaderStr);
           end if;
         end if;

@@ -1436,10 +1436,10 @@ package SimCodeCodegenUtil
     output SimCode.SimCode view;
   end fmi3ArrayView;
 
-  function fmi3ArrayDefines
+  function fmi3Arrays
     input SimCode.SimCode simCode;
-    output String defines;
-  end fmi3ArrayDefines;
+    output list<tuple<Integer, Integer>> arrays;
+  end fmi3Arrays;
 
   function fmi3JacobianVariables
     input SimCode.SimCode simCode;
@@ -1572,6 +1572,11 @@ package SimCodeCodegenUtil
     output Boolean b;
   end isWholeResizableArray;
 
+  function simVarNames
+    input list<SimCodeVar.SimVar> vars;
+    output list<DAE.ComponentRef> crefs;
+  end simVarNames;
+
   function residualOffsetExp
     input list<SimCode.SimEqSystem> eqs;
     input Integer n;
@@ -1600,11 +1605,29 @@ package SimCodeCodegenUtil
     output list<String> subscripts;
   end arrayElementSubscripts;
 
-  function getFMIScalarVRs
-    input SimCodeVar.SimVar var;
+  function fmuStateValueReferences
     input SimCode.SimCode simCode;
-    output String out;
-  end getFMIScalarVRs;
+    input Boolean derivatives;
+    output list<Integer> vrs;
+  end fmuStateValueReferences;
+
+  function fmuRealVariableNumbers
+    input list<SimCodeVar.SimVar> vars;
+    input SimCode.SimCode simCode;
+    output list<tuple<Integer, Integer>> vrIndexes;
+  end fmuRealVariableNumbers;
+
+  function fmuOutputDerivatives
+    input SimCode.SimCode simCode;
+    input String fmuType;
+    output list<tuple<Integer, Integer>> vrs;
+  end fmuOutputDerivatives;
+
+  function fmuInitialUnknowns
+    input SimCode.SimCode simCode;
+    input Boolean knowns;
+    output list<tuple<Integer, Integer>> vrIndexes;
+  end fmuInitialUnknowns;
 
   function getFMI3ArrayStart
     input SimCodeVar.SimVar var;
@@ -1884,12 +1907,6 @@ package SimCodeCodegenUtil
     input SimCode.SimCode simCode;
     output Integer vr;
   end lookupVR;
-
-  function sortedValueReferences
-    input list<tuple<Integer, DAE.ComponentRef>> crefs;
-    input SimCode.SimCode simCode;
-    output list<tuple<Integer, Integer>> vrIndexes;
-  end sortedValueReferences;
 
   function isFMUSimCode
     input SimCode.SimCode simCode;

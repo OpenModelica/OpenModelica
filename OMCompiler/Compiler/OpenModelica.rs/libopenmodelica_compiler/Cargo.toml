@@ -117,3 +117,5 @@ jemalloc = ["dep:tikv-jemallocator", "openmodelica_gendoc/jemalloc"]
 # Forward the wasm-jit engine choice (default wasmtime; see
 # openmodelica_codegen_wasm_jit).
 engine-wasmer = ["openmodelica_backend_main/engine-wasmer"]
+# --simCodeTarget=llvm (CMake: OM_LLVM_ROOT).
+llvm = ["openmodelica_backend_main/llvm"]

@@ -2440,7 +2440,7 @@ template linearSystemFunctions(LinearSystem system, Integer indexStrict, String 
           [<%ls.indexLinearSystem%>] = {
             .residualFunc = residualFunc<%ls.index%>,
             .analyticalJacobianColumn = <%symbolName(modelNamePrefix,"functionJac")%><%name%>_column,
-            .initialAnalyticalJacobian = <%symbolName(modelNamePrefix,"initialAnalyticJacobian")%><%name%>,<%strict%>
+            .initialAnalyticalJacobian = <%symbolName(modelNamePrefix,"initialAnalyticJacobian")%><%name%>,<%strict%><%if nlsResizable(simVarNames(ls.vars)) then '<%\n%>.updateSize = updateSizeLS<%ls.index%>,'%>
           },
           >>
         else
@@ -2466,8 +2466,8 @@ template functionSetupLinearSystems(list<SimEqSystem> linearSystems, String mode
           let &varFreesRes = buffer ""
           let &auxFunction = buffer ""
           let &tmp = buffer ""
-          let &notResizable = buffer ""
-          let xlocs = linearSystemSetIterVars(ls.vars, &sub)
+          let resizable = nlsResizable(simVarNames(ls.vars))
+          let xlocs = if resizable then nlsSetIterVars(simVarNames(ls.vars), "xloc") else linearSystemSetIterVars(ls.vars, &sub)
           let jacobianName = match ls.vars case SIMVAR(matrixName=SOME(name))::_ then name else ""
           let prebody = (match ls.partOfJac
             case true then
@@ -2479,7 +2479,7 @@ template functionSetupLinearSystems(list<SimEqSystem> linearSystems, String mode
                 functionExtraResidualsPreBody(eq2, &tmp, modelNamePrefix)
               ;separator="\n")
             end match)
-          let body = systemResiduals(ls.residual, notResizable, &varDeclsRes, &varFreesRes, &auxFunction)
+          let body = systemResiduals(ls.residual, resizable, &varDeclsRes, &varFreesRes, &auxFunction)
           let eqnbody =
           <<
           <% if profileSome() then 'SIM_PROF_ADD_NCALL_EQ(modelInfoGetEquation(&data->modelData->modelDataXml,<%ls.index%>).profileBlockIndex,1);' %>
@@ -2490,6 +2490,14 @@ template functionSetupLinearSystems(list<SimEqSystem> linearSystems, String mode
           <<
           <%auxFunction%>
           <%tmp%>
+          <%if resizable then
+          <<
+          /* the size of the system for the actual sizes of the resizable arrays */
+          int updateSizeLS<%ls.index%>(DATA *data, threadData_t *threadData)
+          {
+            return <%(simVarNames(ls.vars) |> cr => nlsCount(cr) ;separator=" + ")%>;
+          }
+          >>%>
 
           void residualFunc<%ls.index%>(RESIDUAL_USERDATA* userData, const double* xloc, double* res, const int* iflag)
           {
@@ -7988,17 +7996,24 @@ case e as SES_LINEAR(lSystem=ls as LINEARSYSTEM(__), alternativeTearing = at) th
   let returnval = match at case at as SOME(__) then 'return 1;' case at as NONE() then ''
   let returnval2 = match at case at as SOME(__) then 'return 0;' case at as NONE() then ''
   let auxFunctions = ""
+  let resizable = nlsResizable(simVarNames(ls.vars))
   <<
   /* Linear equation system */
   int retValue;
-  double aux_x[<%listLength(ls.vars)%>] = { <%ls.vars |> SIMVAR(__) hasindex i0 => '<%contextCrefOld(name, context, auxFunctions, 1)%>' ;separator=","%> };
+  <%if resizable then
+  <<
+  double *aux_x = data->simulationInfo->linearSystemData[<%ls.indexLinearSystem%>].x;
+  <%nlsGetIterVars(simVarNames(ls.vars), "aux_x")%>
+  >>
+  else
+  'double aux_x[<%listLength(ls.vars)%>] = { <%ls.vars |> SIMVAR(__) hasindex i0 => '<%contextCrefOld(name, context, auxFunctions, 1)%>' ;separator=","%> };'%>
   infoStreamPrint(OMC_LOG_DT, 0, "Solving linear system <%ls.index%> (STRICT TEARING SET if tearing enabled) at time = %18.10e", data->localData[0]->timeValue);
   <% if profileSome() then 'SIM_PROF_TICK_EQ(modelInfoGetEquation(&data->modelData->modelDataXml,<%ls.index%>).profileBlockIndex);' %>
   <% if ls.partOfJac then
      'data->simulationInfo->linearSystemData[<%ls.indexLinearSystem%>].parentJacobian = jacobian;'
   %>
 
-  retValue = <%if intEq(listLength(ls.vars), 1) then "solve_linear_system_small" else "solve_linear_system"%>(data, threadData, <%ls.indexLinearSystem%>, &aux_x[0]);
+  retValue = <%if resizable then "solve_linear_system" else if intEq(listLength(ls.vars), 1) then "solve_linear_system_small" else "solve_linear_system"%>(data, threadData, <%ls.indexLinearSystem%>, &aux_x[0]);
 
   /* check if solution process was successful */
   if (retValue > 0){
@@ -8008,7 +8023,8 @@ case e as SES_LINEAR(lSystem=ls as LINEARSYSTEM(__), alternativeTearing = at) th
     <%returnval2%>
   }
   /* write solution */
-  <%ls.vars |> SIMVAR(__) hasindex i0 => '<%contextCrefNoPrevExp(name, context, auxFunctions)%> = aux_x[<%i0%>];' ;separator="\n"%>
+  <%if resizable then nlsSetIterVars(simVarNames(ls.vars), "aux_x") else
+  (ls.vars |> SIMVAR(__) hasindex i0 => '<%contextCrefNoPrevExp(name, context, auxFunctions)%> = aux_x[<%i0%>];' ;separator="\n")%>
   <% if profileSome() then 'SIM_PROF_ACC_EQ(modelInfoGetEquation(&data->modelData->modelDataXml,<%ls.index%>).profileBlockIndex);' %>
 
   <%returnval%>

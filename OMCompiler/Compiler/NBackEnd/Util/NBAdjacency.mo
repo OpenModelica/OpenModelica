@@ -1561,7 +1561,7 @@ public
           //    if it is EITHER inner or result, map all deps with tmp
           //    if it is an inner equation save the mapping to tmp name -> deps
           //    if it is a result equation save the mapping to final name -> deps
-          for tpl in sparsityLoopComps(comps, seed_set, pder_set, isAdjoint) loop
+          for tpl in sparsityLoopComps(comps, seed_set, pder_set, isAdjoint, vars) loop
             (comp, virtual_members) := tpl;
             is_virtual := isSome(virtual_members);
             eqns      := StrongComponent.getEquations(comp);
@@ -1992,6 +1992,7 @@ public
       input UnorderedSet<ComponentRef> seed_set;
       input UnorderedSet<ComponentRef> pder_set;
       input Boolean isAdjoint;
+      input Option<VariablePointers> vars;
       output list<tuple<StrongComponent, Option<LoopMembers>>> result = {};
       type Comps = list<StrongComponent>;
     protected
@@ -2015,7 +2016,7 @@ public
            function sparsityFilterSet(set = iteration_arrays)) then
           continue;
         end if;
-        members := if isAdjoint then NONE() else sparsityVirtualMembers(comp, solvers, seed_set, pder_set);
+        members := if isAdjoint then NONE() else sparsityVirtualMembers(comp, solvers, seed_set, pder_set, vars);
         if isSome(members) then
           inner_comps := sparsityInnerComps(comp);
           result := list(t for t guard not List.any(inner_comps, function sparsityCompRefEq(c1 = Util.tuple21(t))) in result);
@@ -2035,6 +2036,7 @@ public
       input UnorderedMap<ComponentRef, list<StrongComponent>> solvers;
       input UnorderedSet<ComponentRef> seed_set;
       input UnorderedSet<ComponentRef> pder_set;
+      input Option<VariablePointers> vars "the differentiated variables, members without derivative (e.g. discrete) are skipped";
       output Option<LoopMembers> members = NONE();
     protected
       LoopMembers result = {}, parts = {};
@@ -2085,8 +2087,21 @@ public
           end if;
         end if;
       end for;
-      members := SOME(listAppend(listReverse(result), listReverse(parts)));
+      result := listAppend(listReverse(result), listReverse(parts));
+      if isSome(vars) then
+        result := list(m for m guard sparsityIsDifferentiated(Util.tuple22(m), Util.getOption(vars)) in result);
+      end if;
+      if not listEmpty(result) then
+        members := SOME(result);
+      end if;
     end sparsityVirtualMembers;
+
+    function sparsityIsDifferentiated
+      input ComponentRef cref;
+      input VariablePointers vars;
+      output Boolean b = VariablePointers.containsCref(cref, vars)
+        or VariablePointers.containsCref(ComponentRef.stripSubscriptsAll(cref), vars);
+    end sparsityIsDifferentiated;
 
     function sparsityAddMember
       "adds the elements an inner component of an algebraic loop solves, false if they can not be given"

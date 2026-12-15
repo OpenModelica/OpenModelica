@@ -402,6 +402,13 @@ List cheapReleaseProfile() {
           'CARGO_PROFILE_RELEASE_CODEGEN_UNITS=16']
 }
 
+// The xwin kit (MSVC CRT and Windows SDK) of apt-build's dep-kits.sh, which
+// the maintenance job copies to the agents, over the one of the image:
+// cargo-xwin writes its wrappers next to xwin/ in XWIN_CACHE_DIR.
+String xwinKitArgs() {
+  return '-v /var/lib/jenkins/build-deps/xwin/14.44.17.14-10.0.26100/xwin:/opt/cargo-xwin/xwin:ro '
+}
+
 // The wasm blobs of the openmodelica_wasm_jit build script (runtimes, FMI
 // adapters, FMU loaders), kept in the sccache bucket between builds. The
 // nightly builds them from scratch.
@@ -414,7 +421,7 @@ List wasmBlobCache() {
 // RUST_OMC_THREADS=4 parallelises the rustc front-end on the (near-serial)
 // generated-crate chain. Linking uses mold (RUST_OMC_MOLD defaults ON); the
 // image ships a current mold. OM_OPENBLAS_ROOT: the single-threaded OpenBLAS
-// of the nightly, which the image has.
+// of the nightly, which the image has. OM_LLVM_KIT: the LLVM of the nightly.
 void configureRustOMC(List extraFlags = []) {
   sh """
     cmake -S . -B build_cmake \
@@ -431,6 +438,7 @@ void configureRustOMC(List extraFlags = []) {
       -DRUST_OMC_WORK_DIR=${rustWorkDir()} \
       -DOM_DOWNLOADS_DIR=/cache/thirdparty \
       -DOM_OPENBLAS_ROOT=/opt/openblas/x86_64-unknown-linux-gnu \
+      -DOM_LLVM_KIT=ON \
       ${extraFlags.join(' ')}
   """
 }
@@ -773,6 +781,9 @@ Map nightlyTarget(String name) {
                 "-DQT_HOST_PATH=${qtLinuxPrefix()}"]
   // OM_OPENBLAS_ROOT: the single-threaded OpenBLAS that the build-deps image
   // has for the target (cmake/OMCOpenBLAS.cmake). macOS has Accelerate.
+  // OM_LLVM_KIT: our LLVM 23 for the target, installed with omc
+  // (cmake/OMCLLVM.cmake).
+  String llvmKit = '-DOM_LLVM_KIT=ON'
   Map all = [
     'win64': [
       triple: 'x86_64-pc-windows-msvc',
@@ -780,7 +791,7 @@ Map nightlyTarget(String name) {
       // PThreads4W is fetched and built by windows-deps.cmake, which the
       // top-level CMakeLists includes when cross-compiling to Windows.
       configure: noFortran + ['-DOM_OPENBLAS_ROOT=/opt/openblas/x86_64-pc-windows-msvc',
-                              '-DENABLE_CPACK=OFF', '-DZMQ_BUILD_TESTS=OFF'],
+                              '-DENABLE_CPACK=OFF', '-DZMQ_BUILD_TESTS=OFF', llvmKit],
       qt: ["-DCMAKE_PREFIX_PATH=${qtDir('msvc2022_64')}",
            "-DQT_HOST_PATH=${qtLinuxPrefix()}"],
       sccache: true,
@@ -792,7 +803,7 @@ Map nightlyTarget(String name) {
       // ColPack's SMPGC includes omp.h unconditionally and zig ships no OpenMP.
       configure: noFortran + ['-DDARWIN_ARCH=x86_64',
                               "-DDARWIN_SDK=${fmuMacosSdk()}",
-                              '-DOM_OMC_ENABLE_COLPACK=OFF'],
+                              '-DOM_OMC_ENABLE_COLPACK=OFF', llvmKit],
       qt: qtMac,
       // `zig cc` reaches the compiler through a generated shell wrapper, which
       // sccache does not recognise as a compiler.
@@ -804,7 +815,7 @@ Map nightlyTarget(String name) {
       toolchain: "${rs}/darwin-toolchain.cmake",
       configure: noFortran + ['-DDARWIN_ARCH=arm64',
                               "-DDARWIN_SDK=${fmuMacosSdk()}",
-                              '-DOM_OMC_ENABLE_COLPACK=OFF'],
+                              '-DOM_OMC_ENABLE_COLPACK=OFF', llvmKit],
       qt: qtMac,
       sccache: false,
       cdylib: 'libOpenModelicaCompiler.dylib',
@@ -816,7 +827,7 @@ Map nightlyTarget(String name) {
     'linux64': [
       triple: '',
       toolchain: '',
-      configure: ['-DOM_OPENBLAS_ROOT=/opt/openblas/x86_64-unknown-linux-gnu'],
+      configure: ['-DOM_OPENBLAS_ROOT=/opt/openblas/x86_64-unknown-linux-gnu', llvmKit],
       qt: ["-DCMAKE_PREFIX_PATH=${qtLinuxPrefix()}",
            '-DOM_OMEDIT_ANIMATION_QUICK3D=ON'],
       sccache: true,
@@ -835,7 +846,7 @@ Map nightlyTarget(String name) {
     'linux-aarch64': [
       triple: 'aarch64-unknown-linux-gnu',
       toolchain: "${rs}/linux-cross-toolchain.cmake",
-      configure: ['-DOM_OPENBLAS_ROOT=/opt/openblas/aarch64-unknown-linux-gnu'],
+      configure: ['-DOM_OPENBLAS_ROOT=/opt/openblas/aarch64-unknown-linux-gnu', llvmKit],
       qt: [],
       sccache: true,
       cdylib: 'libOpenModelicaCompiler.so',
@@ -1056,12 +1067,33 @@ void buildRustNightlyOMC(String name) {
     rm -rf nightly-cdylib && mkdir -p nightly-cdylib
     cp -a ${cdylib} nightly-cdylib/
     cp -a ${cdylib}.lib nightly-cdylib/ 2>/dev/null || true
+    cp -a \$(dirname ${cdylib})/libLLVM.so.* nightly-cdylib/ 2>/dev/null || true
   """
   stash name: "nightly-cdylib-${name}", includes: 'nightly-cdylib/**'
   stash name: "nightly-omc-${name}", includes: "${nightlyInstallDir(name)}/**"
+  String fmuLibs = "nightly-fmu-libs/${name}"
+  sh "rm -rf ${fmuLibs} && .CI/scripts/fmu-libs.py collect ${nightlyInstallDir(name)} ${fmuLibs} '${t.triple}'"
+  stash name: "nightly-fmu-libs-${name}", includes: "${fmuLibs}/**"
   if (t.triple.contains('windows')) {
     sh "mkdir -p ${nightlySignDir()} && .CI/scripts/windows-installer.sh --uninstaller ${nightlySignDir()}/Uninstall.exe"
     stashNightlyUnsigned("omc-${name}", nightlyInstallDir(name))
+  }
+}
+
+// The FMU libraries of the other targets (buildRustNightlyOMC), so that each
+// distribution exports FMUs for all of them.
+void addNightlyFmuLibs(String tree) {
+  List dirs = []
+  for (name in ['win64', 'mac-x86_64', 'mac-aarch64', 'linux64', 'linux-aarch64']) {
+    try {
+      unstash "nightly-fmu-libs-${name}"
+      dirs << "nightly-fmu-libs/${name}"
+    } catch (e) {
+      echo "No FMU libraries of ${name}: ${e}"
+    }
+  }
+  if (dirs) {
+    sh ".CI/scripts/fmu-libs.py add ${tree} ${dirs.join(' ')}"
   }
 }
 
@@ -1213,6 +1245,7 @@ void packageRustNightlyWindows(List omcStashes, List guiStashes) {
     unstash s
   }
   applyNightlySignatures([nightlyInstallDir('win64')], 'omc-win64')
+  addNightlyFmuLibs(nightlyInstallDir('win64'))
   String linux = restoreNightlyWslRuntime()
   if (linux) {
     sh "python3 .CI/installer/add-wsl-runtime.py ${nightlyInstallDir('win64')} ${linux}"
@@ -1245,6 +1278,7 @@ void buildRustNightlyWindowsInstaller(List omcStashes, List guiStashes) {
   if (guiStashes) {
     applyNightlySignatures([nightlyInstallDir('win64')], 'gui-win64')
   }
+  addNightlyFmuLibs(nightlyInstallDir('win64'))
   addNightlyUsersGuide(nightlyInstallDir('win64'))
   String linux = restoreNightlyWslRuntime()
   List installers = nightlyWindowsInstallers()
@@ -1396,6 +1430,7 @@ void packageRustNightlyLinux(String name, List omcStashes) {
     unstash s
   }
   applyNightlySignatures([nightlyInstallDir(name)], 'shared')
+  addNightlyFmuLibs(nightlyInstallDir(name))
   String pkgs = nightlyLinuxPackagesDir(name)
   sh "rm -rf ${pkgs}"
   // No Qt prefix: the CLI tree has no GUI clients, but it still needs its own
@@ -1550,6 +1585,7 @@ void packageRustNightlyMacUniversal(List omcStashes, List guiStashes) {
   applyNightlySignatures(trees, 'shared')
   String cli = 'install/mac-universal-cli'
   macUniversalTree(cli)
+  addNightlyFmuLibs(cli)
   stashRustNightlyZip('mac-universal', 'mac/binaries', zipRustNightly(cli, 'OpenModelica-CLI', 'macos-universal'))
   if (!guiStashes) {
     return
@@ -1560,6 +1596,7 @@ void packageRustNightlyMacUniversal(List omcStashes, List guiStashes) {
   applyNightlySignatures(trees, 'shared')
   String out = 'install/mac-universal'
   macUniversalTree(out)
+  addNightlyFmuLibs(out)
   addNightlyUsersGuide(out)
   sh "rm -rf install/mac-apps && .CI/scripts/mac-app-bundle.sh ${out} install/mac-apps ${qtMacPrefix()}"
   String dmg = "OpenModelica-${nightlyTag()}-macos-universal.dmg"
@@ -1637,13 +1674,14 @@ void addNightlyUsersGuide(String tree) {
 // Stage 5, the source tarball (.CI/scripts/source-tarball.sh): it builds without
 // network access. A configure of the native build with the GUI clients, into an
 // empty OM_DOWNLOADS_DIR, fetches what such a build downloads; nothing is built.
+// The LLVM kits of all platforms go in too.
 void packageRustNightlySource() {
   standardSetup()
   String downloads = 'source-downloads'
   sh """
     rm -rf ${downloads}
     cmake -S . -B build_cmake -DCMAKE_BUILD_TYPE=Release -DOM_USE_CCACHE=OFF \
-      -DOM_ENABLE_GUI_CLIENTS=ON \
+      -DOM_ENABLE_GUI_CLIENTS=ON -DOM_LLVM_KIT=ON -DOM_DEP_KITS_DOWNLOAD_ALL=ON \
       -DCMAKE_PREFIX_PATH=${qtLinuxPrefix()} -DOM_DOWNLOADS_DIR=\$PWD/${downloads}
     rm -rf build_cmake
   """

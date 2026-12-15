@@ -13,7 +13,22 @@ mod abi_pad;
 /// Types whose layout the target description gives.
 const OPAQUE: &[&str] = &["rtclock_t"];
 
+/// The shared libLLVM of `--simCodeTarget=llvm`.
+fn link_llvm() {
+    println!("cargo:rerun-if-env-changed=OMC_LLVM_LIBDIR");
+    println!("cargo:rerun-if-env-changed=OMC_LLVM_LIBNAME");
+    if std::env::var_os("CARGO_FEATURE_LLVM").is_none() {
+        return;
+    }
+    let dir = std::env::var("OMC_LLVM_LIBDIR").expect("the llvm feature needs OMC_LLVM_LIBDIR (cmake/OMCLLVM.cmake)");
+    let name =
+        std::env::var("OMC_LLVM_LIBNAME").expect("the llvm feature needs OMC_LLVM_LIBNAME (cmake/OMCLLVM.cmake)");
+    println!("cargo:rustc-link-search=native={dir}");
+    println!("cargo:rustc-link-lib=dylib={name}");
+}
+
 fn main() {
+    link_llvm();
     println!("cargo:rerun-if-changed={ABI}");
     println!("cargo:rerun-if-changed={ABI_PAD}");
     let src = std::fs::read_to_string(ABI).unwrap_or_else(|e| panic!("cannot read {ABI}: {e}"));

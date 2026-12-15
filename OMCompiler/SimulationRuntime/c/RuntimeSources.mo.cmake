@@ -16,15 +16,18 @@ encapsulated package RuntimeSources
 
   constant list<String> simrt_c_headers={@SOURCE_FMU_COMMON_HEADERS@};
 
-  // fmu_model_interface.c.inc is the model interface that FMI 2.0 and 3.0 share.
-  constant list<String> fmi2_headers={"fmi-export/fmu2_model_interface.h",
-                                      "fmi-export/fmu2_rust_interface.c.inc",
-                                      "fmi-export/fmu_model_interface.c.inc"};
-  constant list<String> fmi2_sources={"fmi-export/fmu2_model_interface.c"};
+  // fmu_model_interface.c is the model interface that FMI 2.0 and 3.0 share.
+  constant list<String> fmi2_headers={"fmi-export/fmu_model_interface.h",
+                                      "fmi-export/fmu_model.h",
+                                      "fmi-export/fmu2_rust_interface.c.inc"};
+  constant list<String> fmi2_sources={"fmi-export/fmu2_model_interface.c",
+                                      "fmi-export/fmu_model_interface.c"};
   constant list<String> fmi3_headers={"fmi-export/fmu3_model_interface.h",
-                                      "fmi-export/fmu3_rust_interface.c.inc",
-                                      "fmi-export/fmu_model_interface.c.inc"};
-  constant list<String> fmi3_sources={"fmi-export/fmu3_model_interface.c"};
+                                      "fmi-export/fmu_model_interface.h",
+                                      "fmi-export/fmu_model.h",
+                                      "fmi-export/fmu3_rust_interface.c.inc"};
+  constant list<String> fmi3_sources={"fmi-export/fmu3_model_interface.c",
+                                      "fmi-export/fmu_model_interface.c"};
 
   constant list<String> defaultFileSuffixes={".c",
                                              "_functions.c",

@@ -92,6 +92,8 @@ resizableInputs.mos \
 resizableJacobianOffsets.mos \
 resizableInPlaceArrayOps.mos \
 resizableAlgebraicLoops.mos \
+resizableLinearSystem.mos \
+resizableLoopJacobian.mos \
 resizableUnexpandedLoops.mos \
 resizableLoopIdentity.mos \
 resizableFill.mos \

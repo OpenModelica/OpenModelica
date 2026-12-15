@@ -1,0 +1,43 @@
+// name: resizableLoopJacobian
+// keywords: NewBackend resizable jacobian sparsity algebraic loop
+// status: correct
+// cflags: --newBackend --resizableArrays
+// teardown_command: rm -f resizableLoopJacobian_*
+//
+// The ODE Jacobian of a resizable model with an algebraic loop over whole arrays:
+// its sparsity pattern resolves the variables of the loop at runtime.
+
+loadString("
+model resizableLoopJacobian
+  parameter Integer N = 5;
+  Real T[N](each start = 1, each fixed = true), w[N](each start = 1, each fixed = true), u[N];
+equation
+  for i in 1:N loop
+    der(T[i]) = -u[i] + sin(time);
+    der(w[i]) = -i*w[i];
+  end for;
+  -3*u[1] + u[2] + T[1] + 0.01*u[1]^3 = 0;
+  for i in 2:N-1 loop
+    u[i-1] - 3*u[i] + u[i+1] + T[i] = 0;
+  end for;
+  u[N-1] - 3*u[N] + T[N] = 0;
+end resizableLoopJacobian;
+"); getErrorString();
+
+simulate(resizableLoopJacobian, stopTime = 1, simflags = "-override=N=7"); getErrorString();
+val(u[1], 1); val(u[7], 1); val(w[7], 1);
+// Result:
+// true
+// ""
+// record SimulationResult
+//     resultFile = "resizableLoopJacobian_res.mat",
+//     simulationOptions = "startTime = 0.0, stopTime = 1.0, numberOfIntervals = 500, tolerance = 1e-6, method = 'auto', fileNamePrefix = 'resizableLoopJacobian', options = '', outputFormat = 'mat', variableFilter = '.*', cflags = '', simflags = '-override=N=7'",
+//     messages = "LOG_SUCCESS       | info    | The initialization finished successfully without homotopy method.
+// LOG_SUCCESS       | info    | The simulation finished successfully.
+// "
+// end SimulationResult;
+// ""
+// 0.5345257514172823
+// 0.5341357101471664
+// 9.132728090902426e-4
+// endResult
