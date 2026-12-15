@@ -273,13 +273,11 @@ case SIMCODE(__) then
   #define FMI3_TIME_VR           (NUMBER_OF_REALS + NUMBER_OF_INTEGERS + NUMBER_OF_BOOLEANS + NUMBER_OF_STRINGS + NUMBER_OF_EXTERNALOBJECTS + NUMBER_OF_CLOCKS)
   #define FMI3_EVENT_INDICATOR_VR_START (FMI3_TIME_VR + 1)
   <%if Flags.getConfigBool(Flags.NEW_BACKEND) then '#define FMI3_DIRECTIONAL_NB_MAP'%>
-  <%SimCodeCodegenUtil.fmi3ArrayDefines(simCode)%>
   >>
   else
   <<
   #define FMI2_FUNCTION_PREFIX <%modelNamePrefix(simCode)%>_
   #include "fmi2Functions.h"
-  #include "fmi-export/fmu2_model_interface.h"
   // The value reference of time, which modelDescription.xml lists only when the
   // model has no other variable. The same as FMI3_TIME_VR.
   #define FMI2_TIME_VR (NUMBER_OF_REALS + NUMBER_OF_INTEGERS + NUMBER_OF_BOOLEANS + NUMBER_OF_STRINGS + NUMBER_OF_EXTERNALOBJECTS + NUMBER_OF_CLOCKS)
@@ -287,6 +285,7 @@ case SIMCODE(__) then
   %>
 
   #include "fmi-export/fmu_model.h"
+  #include "fmi-export/fmu_model_interface.h"
 
   void eventUpdate(ModelInstance* comp, fmi2EventInfo* eventInfo);
   fmi2Real getReal(ModelInstance* comp, const fmi2ValueReference vr);
@@ -363,6 +362,8 @@ case SIMCODE(__) then
   #endif
 
   <%fmuModel(simCode, guid, FMUVersion, FMUType)%>
+
+  <%mapInputAndOutputs(simCode)%>
 
   >>
 end fmumodel_identifierFile;
@@ -582,7 +583,7 @@ match simCode
 case SIMCODE(modelStructure=SOME(FMIMODELSTRUCTURE(fmiInitialUnknowns=FMIINITIALUNKNOWNS(sortedUnknownCrefs=sortedUnknownCrefs)))) then
     <<
     /* function maps initialUnknowns UnknownVars ValueReferences to an internal partial derivatives index */
-    <%mapValueReferenceToIndex("mapInitialUnknownsdependentIndex", SimCodeCodegenUtil.sortedValueReferences(sortedUnknownCrefs, simCode))%>
+    <%mapValueReferenceToIndex("mapInitialUnknownsdependentIndex", SimCodeCodegenUtil.fmuInitialUnknowns(simCode, false))%>
     >>
 else
     <<
@@ -601,7 +602,7 @@ match simCode
 case SIMCODE(modelStructure=SOME(FMIMODELSTRUCTURE(fmiInitialUnknowns=FMIINITIALUNKNOWNS(sortedknownCrefs=sortedknownCrefs)))) then
     <<
     /* function maps initialUnknowns knownVars ValueReferences to an internal partial derivatives index */
-    <%mapValueReferenceToIndex("mapInitialUnknownsIndependentIndex", SimCodeCodegenUtil.sortedValueReferences(sortedknownCrefs, simCode))%>
+    <%mapValueReferenceToIndex("mapInitialUnknownsIndependentIndex", SimCodeCodegenUtil.fmuInitialUnknowns(simCode, true))%>
     >>
 else
     <<

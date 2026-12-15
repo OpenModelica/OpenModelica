@@ -90,6 +90,15 @@ static ModelInstance *fmu3InnerComp(fmi3Instance instance)
   return inst ? (ModelInstance *)inst->comp : NULL;
 }
 
+/* Time or a parameter: knowns that the dependencies do not list, so the
+ * partial derivatives with respect to them are zero (FMI 3.0, ModelStructure).
+ */
+static fmi3Boolean isKnownWithoutColumn(const MODEL_DATA *modelData, fmi3ValueReference vr)
+{
+  if (vr == FMI3_TIME_VR) return fmi3True;
+  return vr >= modelData->nVariablesReal && vr < modelData->nVariablesReal + modelData->nParametersReal;
+}
+
 /* Scheduled Execution runs on the Model Exchange code path: after initialization
    its instance stays in model_state_me_event_mode, which there stands for Clock
    Activation Mode. Sets the error state and returns true for a call that only
@@ -840,7 +849,7 @@ fmi3Status fmi3DeserializeFMUState(fmi3Instance instance, const fmi3Byte seriali
  * Partial derivatives
  * ------------------------------------------------------------------------- */
 
-fmi3Status omcGetDirectionalDerivative(ModelInstance* c,
+fmiXStatus omcGetDirectionalDerivative(fmiXComponent c,
     const fmi3ValueReference vUnknown_ref[], size_t nUnknown,
     const fmi3ValueReference vKnown_ref[] , size_t nKnown,
     const fmi3Float64 dvKnown[], fmi3Float64 dvUnknown[])
@@ -879,7 +888,7 @@ fmi3Status omcGetDirectionalDerivative(ModelInstance* c,
   independent = comp->fmiDerJac->sizeCols;
   dependent = comp->fmiDerJac->sizeRows;
 
-  FILTERED_LOG(comp, fmi3OK, LOG_FMI3_CALL, "omcGetDirectionalDerivative")
+  FILTERED_LOG(comp, fmi3OK, LOG_FMIX_CALL, "omcGetDirectionalDerivative")
 
   if (updateIfNeeded(comp, "omcGetDirectionalDerivative") != fmi3OK)
     return fmi3Error;
@@ -992,7 +1001,7 @@ fmi3Status omcGetAdjointDerivative(ModelInstance* c,
   independent = comp->fmiDerJacAdj->sizeRows;
   dependent = comp->fmiDerJacAdj->sizeCols;
 
-  FILTERED_LOG(comp, fmi3OK, LOG_FMI3_CALL, "omcGetAdjointDerivative")
+  FILTERED_LOG(comp, fmi3OK, LOG_FMIX_CALL, "omcGetAdjointDerivative")
 
   if (updateIfNeeded(comp, "omcGetAdjointDerivative") != fmi3OK)
     return fmi3Error;

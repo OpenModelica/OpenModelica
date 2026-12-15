@@ -1823,12 +1823,11 @@ ModelInstance* FMIX(Instantiate)(int fmiVersion, fmiXString instanceName, OMC_Fm
     }
   }
 
-#if OMC_FMI_VERSION == 3
   /* allocate memory for the adjoint (vector-Jacobian product) Jacobian used by
    * fmi3GetAdjointDerivative; only present when the new backend generated it. */
   comp->_has_jacobian_adjoint = 0;
   comp->fmiDerJacAdj = NULL;
-  if (comp->fmuData->callback->initialPartialFMIDERADJ != NULL)
+  if (comp->fmiVersion == 3 && comp->fmuData->callback->initialPartialFMIDERADJ != NULL)
   {
     comp->fmiDerJacAdj = (JACOBIAN*) calloc(1, sizeof(JACOBIAN));
     if (! comp->fmuData->callback->initialPartialFMIDERADJ(comp->fmuData, comp->threadData, comp->fmiDerJacAdj))
@@ -1836,7 +1835,6 @@ ModelInstance* FMIX(Instantiate)(int fmiVersion, fmiXString instanceName, OMC_Fm
       comp->_has_jacobian_adjoint = 1;
     }
   }
-#endif
 
   // int cols = comp->fmiDerJac->sizeCols;
   // int rows = comp->fmiDerJac->sizeRows;
@@ -1940,7 +1938,6 @@ void FMIX(FreeInstance)(fmiXComponent c)
   }
 
 
-#if OMC_FMI_VERSION == 3
   /* Free adjoint jacobian data */
   if (comp->_has_jacobian_adjoint == 1) {
     free(comp->fmiDerJacAdj->seedVarsAdj); comp->fmiDerJacAdj->seedVarsAdj = NULL;
@@ -1950,7 +1947,6 @@ void FMIX(FreeInstance)(fmiXComponent c)
     freeSparsePattern(comp->fmiDerJacAdj->sparsePatternT); comp->fmiDerJacAdj->sparsePatternT = NULL;
     free(comp->fmiDerJacAdj); comp->fmiDerJacAdj=NULL;
   }
-#endif
 
   free(comp->states); comp->states = NULL;
   free(comp->states_der); comp->states_der = NULL;
