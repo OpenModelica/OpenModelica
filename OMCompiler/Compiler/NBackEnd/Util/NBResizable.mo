@@ -190,18 +190,22 @@ public
     Integer shift_value, v2;
     EvalOrder eval;
     Boolean stop;
+    Integer n;
   algorithm
     order := match eqn
       case Equation.FOR_EQUATION() algorithm
         for body in eqn.body loop
-          Equation.map(body, function collectVars(func = function BVariable.equalName(var_ptr2 = var_ptr), collector = var_occurences));
+          Equation.map(body, function collectVars(func = function isVarOrRecordOf(var_ptr = var_ptr), collector = var_occurences));
           occ_lst := UnorderedSet.toList(var_occurences);
           (iterators, _)  := Iterator.getFrames(Equation.getForIterator(eqn));
           order := UnorderedMap.fromLists(iterators, list(EvalOrder.INDEPENDENT for i in iterators), ComponentRef.hash, ComponentRef.isEqual);
-          if not List.hasOneElement(occ_lst) then
+          if listLength(occ_lst) > 1 then
             subs  := list(ComponentRef.subscriptsAllWithWholeFlat(cref) for cref in occ_lst);
-            subs  := List.transposeList(subs);
             subs_to_solve := ComponentRef.subscriptsAllWithWholeFlat(cref_to_solve);
+            // a record has the outer subscripts of its fields
+            n := min(listLength(l) for l in subs_to_solve :: subs);
+            subs  := List.transposeList(list(List.firstN(l, n) for l in subs));
+            subs_to_solve := List.firstN(subs_to_solve, n);
             stop := false;
             for dim in List.zip(subs, subs_to_solve) loop
               (local_subs, sub_to_solve) := dim;
@@ -1566,6 +1570,20 @@ protected
   algorithm
     UnorderedSet.add(subExp, local_occ);
   end addOccurence;
+
+  function isVarOrRecordOf
+    "true if candidate is var_ptr or a record that contains it"
+    input Pointer<Variable> candidate;
+    input Pointer<Variable> var_ptr;
+    output Boolean b = BVariable.equalName(candidate, var_ptr);
+  protected
+    Option<Pointer<Variable>> parent = BVariable.getParent(var_ptr);
+  algorithm
+    while not b and isSome(parent) loop
+      b := BVariable.equalName(candidate, Util.getOption(parent));
+      parent := BVariable.getParent(Util.getOption(parent));
+    end while;
+  end isVarOrRecordOf;
 
   function collectVars
     input output Expression exp;
