@@ -104,6 +104,7 @@ resizableEvaluate.mos \
 resizableNestedBinding.mos \
 resizableEvaluateAlias.mos \
 resizableStreamMixing.mos \
+componentArrayFixedStart.mos \
 resizableWholeSubscript.mos \
 resizableArrayBinding.mos \
 resizableArrayAlias.mos \

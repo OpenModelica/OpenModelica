@@ -1,0 +1,81 @@
+// name: componentArrayFixedStart
+// keywords: NewBackend array initialization fixed alias slice
+// status: correct
+// cflags: --newBackend
+// teardown_command: rm -f componentArrayFixedStart.M*
+//
+// Initialization of an array of networks: the fixed node pressures are aliases
+// of the pipe pressures, and index reduction makes slices of the pipe pressures
+// dummy states. The start equations have to fix the correct elements.
+
+loadString("
+package componentArrayFixedStart
+  connector Port
+    Real p;
+    flow Real q;
+  end Port;
+
+  model Pipe
+    parameter Integer N = 3;
+    parameter Real pstart = 1;
+    Port inlet, outlet;
+    Real p[N](start = fill(pstart, N), each stateSelect = StateSelect.prefer);
+    Real q[N + 1];
+  equation
+    inlet.p = p[1];
+    outlet.p = p[N];
+    inlet.q = q[1];
+    outlet.q = -q[N + 1];
+    for i in 1:N loop
+      der(p[i]) = q[i] - q[i + 1];
+    end for;
+    for i in 1:N - 1 loop
+      q[i + 1] = p[i] - p[i + 1];
+    end for;
+  end Pipe;
+
+  model Node
+    Port port;
+    Real p;
+  equation
+    p = port.p;
+    port.q = 0;
+  end Node;
+
+  model Net
+    parameter Real pz = 5;
+    Pipe pipe, pipe2;
+    Node node(p(start = pz, fixed = true));
+    Real pMeas = node.p;
+  equation
+    connect(node.port, pipe.outlet);
+    connect(node.port, pipe2.inlet);
+  end Net;
+
+  model M
+    Net nets[2](pz = {5, 7});
+  end M;
+end componentArrayFixedStart;
+"); getErrorString();
+
+simulate(componentArrayFixedStart.M, stopTime = 0.1); getErrorString();
+val(nets[1].pMeas, 0.0);
+val(nets[2].pMeas, 0.0);
+val(nets[2].pipe.p[1], 0.0);
+val(nets[2].pipe.p[3], 0.1);
+// Result:
+// true
+// ""
+// record SimulationResult
+//     resultFile = "componentArrayFixedStart.M_res.mat",
+//     simulationOptions = "startTime = 0.0, stopTime = 0.1, numberOfIntervals = 500, tolerance = 1e-6, method = 'auto', fileNamePrefix = 'componentArrayFixedStart.M', options = '', outputFormat = 'mat', variableFilter = '.*', cflags = '', simflags = ''",
+//     messages = "LOG_SUCCESS       | info    | The initialization finished successfully without homotopy method.
+// LOG_SUCCESS       | info    | The simulation finished successfully.
+// "
+// end SimulationResult;
+// ""
+// 5.0
+// 7.0
+// 1.0
+// 6.455328485750767
+// endResult

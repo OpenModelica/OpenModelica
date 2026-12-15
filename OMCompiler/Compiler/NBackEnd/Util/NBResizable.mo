@@ -1140,13 +1140,15 @@ protected
 
 public
   function restrictedFors
-    "the iterations of a resizable for-equation with a scalar body in indices (at the
+    "the iterations of a for-equation with a scalar body in indices (at the
      analysis sizes) as for-equations over symbolic sub-ranges, one per box.
-     NONE() if it is no such equation or a box can not be restricted."
+     NONE() if it is no such equation, a box can not be restricted or the
+     equation is not resizable and onlyResizable is true."
     input Pointer<Equation> eqn_ptr;
     input list<Integer> indices;
     input Pointer<Integer> eq_index;
     input String str "name prefix of the new equations";
+    input Boolean onlyResizable = true;
     output Option<list<Pointer<Equation>>> eqns = NONE();
   protected
     Equation eqn = Pointer.access(eqn_ptr);
@@ -1155,7 +1157,7 @@ public
     Pointer<Equation> new_ptr;
   algorithm
     () := match eqn
-      case Equation.FOR_EQUATION() guard Iterator.isResizable(eqn.iter) and
+      case Equation.FOR_EQUATION() guard (not onlyResizable or Iterator.isResizable(eqn.iter)) and
           Equation.size(eqn_ptr, true) == Iterator.size(eqn.iter, true) algorithm
         iters := list(restrictIterator(eqn.iter, part) for part in boxes(indices, Iterator.sizes(eqn.iter, true)));
         if not List.any(iters, isNone) then
