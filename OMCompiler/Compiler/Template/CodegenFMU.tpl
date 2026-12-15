@@ -114,10 +114,6 @@ case sc as SIMCODE(modelInfo=modelInfo as MODELINFO(__)) then
   let()= textFile(fmumodel_identifierHeaderFile(simCode,guid,FMUVersion,FMUType), '<%fileNamePrefixTmpDir%>_FMU.h')
   let()= textFile(fmumodel_identifierFile(simCode,guid,FMUVersion,FMUType,'<%fileNamePrefix%>_FMU.h'), '<%fileNamePrefixTmpDir%>_FMU.c')
   let _ = if Flags.getConfigBool(Flags.FMU_WITH_FMI2) then
-    let _ = if not Config.simCodeRustRuntime() then
-      let()= textFile(fmumodel_identifierHeaderFile(simCode,guid,"2.0",FMUType), '<%fileNamePrefixTmpDir%>_FMU2.h')
-      let()= textFile(fmumodel_identifierFile(simCode,guid,"2.0",FMUType,'<%fileNamePrefix%>_FMU2.h'), '<%fileNamePrefixTmpDir%>_FMU2.c')
-      ""
     let()= textFile(fmuModelDescriptionFile(simCode, guid, "2.0", FMUType, sourceFiles), '<%fileNamePrefixHash%>.fmutmp/modelDescription.fmi2.xml')
     ""
 
@@ -246,88 +242,29 @@ template fmumodel_identifierHeaderFile(SimCode simCode, String guid, String FMUV
 ::=
 match simCode
 case SIMCODE(__) then
-  let setupDataStruc = if Flags.getConfigBool(Flags.DAE_MODE) then "omc_fmu_setupDataStruc" else symbolName(modelNamePrefix(simCode),"setupDataStruc")
   <<
   #ifndef <%modelNamePrefix(simCode)%>_FMU_H
   #define <%modelNamePrefix(simCode)%>_FMU_H
 
   #include "simulation_data.h"
 
-  // define class name and unique id
   #define MODEL_IDENTIFIER <%modelNamePrefix(simCode)%>
-  #define MODEL_GUID "{<%guid%>}"
-
-  <%ModelDefineData(simCode, modelInfo)%>
 
   #ifdef __cplusplus
   extern "C" {
   #endif
 
   extern void <%symbolName(modelNamePrefix(simCode),"setupDataStruc")%>(DATA *data, threadData_t *threadData);
-  <%if Flags.getConfigBool(Flags.DAE_MODE) then 'extern void omc_fmu_setupDataStruc(DATA *data, threadData_t *threadData);'%>
-  <%if isFMIVersion30(FMUVersion) then
-    <<
-    #define fmu3_model_interface_setupDataStruc <%setupDataStruc%>
-    #include "fmi-export/fmu3_model_interface.h"
-    >>
-  else
-    <<
-    #define fmu2_model_interface_setupDataStruc <%setupDataStruc%>
-    #include "fmi-export/fmu2_model_interface.h"
-    >>
-  %>
 
-  <%if isFMIVersion30(FMUVersion) then
-  <<
-  // FMI 3.0 export. fmu3_model_interface.c shares the model interface with
-  // FMI 2.0 (fmu_model_interface.c.inc), but not the FMI 2.0 files. The generated
-  // per-base-type get/set helper functions below (getReal/setReal/...) are
-  // shared model code. FMI 3.0 requires globally unique value references, so the
-  // per-base-type value references are shifted by the offsets below to recover
-  // the per-type index used by the engine. fmi2Functions.h is included only for
-  // the FMI 2.0 scalar/utility types used by the engine and the generated helpers.
   #define FMI2_FUNCTION_PREFIX <%modelNamePrefix(simCode)%>_
   #include "fmi2Functions.h"
+  <%if isFMIVersion30(FMUVersion) then
+  <<
   #define FMI3_FUNCTION_PREFIX <%modelNamePrefix(simCode)%>_
   #include "fmi3Functions.h"
-
-  #define FMI3_REAL_VR_OFFSET    0
-  #define FMI3_INTEGER_VR_OFFSET (NUMBER_OF_REALS)
-  #define FMI3_BOOLEAN_VR_OFFSET (NUMBER_OF_REALS + NUMBER_OF_INTEGERS)
-  #define FMI3_STRING_VR_OFFSET  (NUMBER_OF_REALS + NUMBER_OF_INTEGERS + NUMBER_OF_BOOLEANS)
-  // external objects are exported as FMI 3.0 Binary, then the model clocks, after the string block
-  #define FMI3_BINARY_VR_OFFSET  (NUMBER_OF_REALS + NUMBER_OF_INTEGERS + NUMBER_OF_BOOLEANS + NUMBER_OF_STRINGS)
-  #define FMI3_CLOCK_VR_OFFSET   (NUMBER_OF_REALS + NUMBER_OF_INTEGERS + NUMBER_OF_BOOLEANS + NUMBER_OF_STRINGS + NUMBER_OF_EXTERNALOBJECTS)
-  #define FMI3_TIME_VR           (NUMBER_OF_REALS + NUMBER_OF_INTEGERS + NUMBER_OF_BOOLEANS + NUMBER_OF_STRINGS + NUMBER_OF_EXTERNALOBJECTS + NUMBER_OF_CLOCKS)
-  #define FMI3_EVENT_INDICATOR_VR_START (FMI3_TIME_VR + 1)
-  <%SimCodeCodegenUtil.fmi3ArrayDefines(simCode)%>
-  >>
-  else
-  <<
-  #define FMI2_FUNCTION_PREFIX <%modelNamePrefix(simCode)%>_
-  #include "fmi2Functions.h"
-  #include "fmi-export/fmu2_model_interface.h"
-  // The value reference of time, which modelDescription.xml lists only when the
-  // model has no other variable. The same as FMI3_TIME_VR.
-  #define FMI2_TIME_VR (NUMBER_OF_REALS + NUMBER_OF_INTEGERS + NUMBER_OF_BOOLEANS + NUMBER_OF_STRINGS + NUMBER_OF_EXTERNALOBJECTS + NUMBER_OF_CLOCKS)
   >>
   %>
-
-  void eventUpdate(ModelInstance* comp, fmi2EventInfo* eventInfo);
-  fmi2Real getReal(ModelInstance* comp, const fmi2ValueReference vr);
-  fmi2Status setReal(ModelInstance* comp, const fmi2ValueReference vr, const fmi2Real value);
-  fmi2Integer getInteger(ModelInstance* comp, const fmi2ValueReference vr);
-  fmi2Status setInteger(ModelInstance* comp, const fmi2ValueReference vr, const fmi2Integer value);
-  fmi2Boolean getBoolean(ModelInstance* comp, const fmi2ValueReference vr);
-  fmi2Status setBoolean(ModelInstance* comp, const fmi2ValueReference vr, const fmi2Boolean value);
-  fmi2String getString(ModelInstance* comp, const fmi2ValueReference vr);
-  fmi2Status setString(ModelInstance* comp, const fmi2ValueReference vr, fmi2String value);
-  fmi2Status setExternalFunction(ModelInstance* c, const fmi2ValueReference vr, const void* value);
-  fmi2ValueReference mapInputReference2InputNumber(const fmi2ValueReference vr);
-  fmi2ValueReference mapOutputReference2OutputNumber(const fmi2ValueReference vr);
-  fmi2ValueReference mapOutputReference2RealOutputDerivatives(const fmi2ValueReference vr);
-  fmi2ValueReference mapInitialUnknownsdependentIndex(const fmi2ValueReference vr);
-  fmi2ValueReference mapInitialUnknownsIndependentIndex(const fmi2ValueReference vr);
+  #include "fmi-export/fmu_model.h"
 
   #ifdef __cplusplus
   }
@@ -357,22 +294,11 @@ case SIMCODE(__) then
   #include "simulation/solver/events.h"
 
   const size_t omc_fmu_threadDataSize = sizeof(threadData_t);
-  <%if isFMIVersion30(FMUVersion) then
-  <<
-  const int omc_fmu3_nArrays = FMI3_NUMBER_OF_ARRAYS;
-  #if FMI3_NUMBER_OF_ARRAYS > 0
-  const unsigned int omc_fmu3_arrayVrs[] = FMI3_ARRAY_VRS;
-  const unsigned int omc_fmu3_arrayLengths[] = FMI3_ARRAY_LENGTHS;
-  #else
-  const unsigned int omc_fmu3_arrayVrs[1] = {0};
-  const unsigned int omc_fmu3_arrayLengths[1] = {0};
-  #endif
-  >>
-  else
+  <%if isFMIVersion30(FMUVersion) then fmu3Arrays(SimCodeCodegenUtil.fmi3Arrays(simCode)) else
   <<
   const int omc_fmu3_nArrays = 0;
-  const unsigned int omc_fmu3_arrayVrs[1] = {0};
-  const unsigned int omc_fmu3_arrayLengths[1] = {0};
+  const unsigned int omc_fmu3_arrayVrs[] = {0};
+  const unsigned int omc_fmu3_arrayLengths[] = {0};
   >>
   %>
   void omc_fmu_setupDataStruc(DATA *data, threadData_t *threadData) {
@@ -389,66 +315,113 @@ case SIMCODE(__) then
   #include "fmi-export/fmu<%if isFMIVersion30(FMUVersion) then "3" else "2"%>_rust_interface.c.inc"
   <%if Flags.getConfigBool(Flags.FMU_WITH_FMI2) then
   <<
-  #include "fmi2Functions.h"
   #include "fmi-export/fmu2_rust_interface.c.inc"
   >>
   %>
   #endif
 
-  // implementation of the Model Exchange functions
-  <%eventUpdateFunction2(simCode)%>
-  <%getRealFunction2(simCode, modelInfo)%>
-  <%setRealFunction2(simCode, modelInfo)%>
-  <%getIntegerFunction2(simCode, modelInfo)%>
-  <%setIntegerFunction2(simCode, modelInfo)%>
-  <%getBooleanFunction2(simCode, modelInfo)%>
-  <%setBooleanFunction2(simCode, modelInfo)%>
-  <%getStringFunction2(simCode, modelInfo)%>
-  <%setStringFunction2(simCode, modelInfo)%>
-  <%setExternalFunction2(modelInfo)%>
-  <%mapInputAndOutputs(simCode)%>
-  <%mapRealOutputDerivatives(simCode, FMUType)%>
-  <%mapInitialUnknownsdependentCrefs(simCode)%>
-  <%mapInitialUnknownsIndependentCrefs(simCode)%>
+  <%fmuModel(simCode, guid, FMUVersion, FMUType)%>
 
   >>
 end fmumodel_identifierFile;
 
-template ModelDefineData(SimCode simCode, ModelInfo modelInfo)
- "Generates global data in simulation file."
+template fmuModel(SimCode simCode, String guid, String FMUVersion, String FMUType)
+ "The omc_fmu_model of fmu_model.h."
 ::=
-match modelInfo
-case MODELINFO(varInfo=VARINFO(__), vars=SIMVARS(stateVars = listStates), nClocks=numberOfClocks) then
-// Per-scalar sizes (sum getNumElems): equals the per-variable varInfo counts for
-// scalarized variables, but counts each element for non-scalarized arrays.
-// (numScalarElems is inlined because a Susan `let` binds a Text, not an Integer.)
-let numberOfReals = intAdd(intMul(SimCodeCodegenUtil.numScalarElems(vars.stateVars),2),intAdd(SimCodeCodegenUtil.numScalarElems(vars.discreteAlgVars), intAdd(SimCodeCodegenUtil.numScalarElems(vars.algVars),intAdd(SimCodeCodegenUtil.numScalarElems(vars.paramVars),SimCodeCodegenUtil.numScalarElems(vars.aliasVars)))))
-let numberOfIntegers = intAdd(SimCodeCodegenUtil.numScalarElems(vars.intAlgVars),intAdd(SimCodeCodegenUtil.numScalarElems(vars.intParamVars),SimCodeCodegenUtil.numScalarElems(vars.intAliasVars)))
-let numberOfStrings = intAdd(SimCodeCodegenUtil.numScalarElems(vars.stringAlgVars),intAdd(SimCodeCodegenUtil.numScalarElems(vars.stringParamVars),SimCodeCodegenUtil.numScalarElems(vars.stringAliasVars)))
-let numberOfBooleans = intAdd(SimCodeCodegenUtil.numScalarElems(vars.boolAlgVars),intAdd(SimCodeCodegenUtil.numScalarElems(vars.boolParamVars),SimCodeCodegenUtil.numScalarElems(vars.boolAliasVars)))
-let numberOfRealInputs = varInfo.numRealInputVars
+match simCode
+case SIMCODE(modelInfo=MODELINFO(vars=vars as SIMVARS(__), varInfo=varInfo as VARINFO(__), functions=functions, nClocks=nClocks)) then
+  let numberOfReals = intAdd(intMul(SimCodeCodegenUtil.numScalarElems(vars.stateVars),2),intAdd(SimCodeCodegenUtil.numScalarElems(vars.discreteAlgVars), intAdd(SimCodeCodegenUtil.numScalarElems(vars.algVars),intAdd(SimCodeCodegenUtil.numScalarElems(vars.paramVars),SimCodeCodegenUtil.numScalarElems(vars.aliasVars)))))
+  let numberOfIntegers = intAdd(SimCodeCodegenUtil.numScalarElems(vars.intAlgVars),intAdd(SimCodeCodegenUtil.numScalarElems(vars.intParamVars),SimCodeCodegenUtil.numScalarElems(vars.intAliasVars)))
+  let numberOfStrings = intAdd(SimCodeCodegenUtil.numScalarElems(vars.stringAlgVars),intAdd(SimCodeCodegenUtil.numScalarElems(vars.stringParamVars),SimCodeCodegenUtil.numScalarElems(vars.stringAliasVars)))
+  let numberOfBooleans = intAdd(SimCodeCodegenUtil.numScalarElems(vars.boolAlgVars),intAdd(SimCodeCodegenUtil.numScalarElems(vars.boolParamVars),SimCodeCodegenUtil.numScalarElems(vars.boolAliasVars)))
   <<
-  // define model size
-  #define NUMBER_OF_STATES <%if intEq(SimCodeCodegenUtil.numScalarElems(vars.stateVars),1) then statesnumwithDummy(listStates) else  SimCodeCodegenUtil.numScalarElems(vars.stateVars)%>
-  #define NUMBER_OF_EVENT_INDICATORS <%varInfo.numZeroCrossings%>
-  #define NUMBER_OF_REALS <%numberOfReals%>
-  #define NUMBER_OF_REAL_INPUTS <%numberOfRealInputs%>
-  #define NUMBER_OF_INTEGERS <%numberOfIntegers%>
-  #define NUMBER_OF_STRINGS <%numberOfStrings%>
-  #define NUMBER_OF_BOOLEANS <%numberOfBooleans%>
-  #define NUMBER_OF_EXTERNALOBJECTS <%listLength(vars.extObjVars)%>
-  #define NUMBER_OF_CLOCKS <%numberOfClocks%>
-  #define NUMBER_OF_EXTERNALFUNCTIONS <%countDynamicExternalFunctions(functions)%>
+  static const unsigned int omc_fmu_vrStates[] = {<%fmuIntegers(SimCodeCodegenUtil.fmuStateValueReferences(simCode, false))%>};
+  static const unsigned int omc_fmu_vrStatesDerivatives[] = {<%fmuIntegers(SimCodeCodegenUtil.fmuStateValueReferences(simCode, true))%>};
+  <%fmuVrMapArrays("omc_fmu_realInputs", SimCodeCodegenUtil.fmuRealVariableNumbers(vars.inputVars, simCode))%>
+  <%fmuVrMapArrays("omc_fmu_realOutputs", SimCodeCodegenUtil.fmuRealVariableNumbers(vars.outputVars, simCode))%>
+  <%fmuVrMapArrays("omc_fmu_outputDerivatives", SimCodeCodegenUtil.fmuOutputDerivatives(simCode, FMUType))%>
+  <%fmuVrMapArrays("omc_fmu_initialUnknowns", SimCodeCodegenUtil.fmuInitialUnknowns(simCode, false))%>
+  <%fmuVrMapArrays("omc_fmu_initialKnowns", SimCodeCodegenUtil.fmuInitialUnknowns(simCode, true))%>
+  <%if isFMIVersion30(FMUVersion) then fmuVrMapArrays("omc_fmu_arrays", SimCodeCodegenUtil.fmi3Arrays(simCode))%>
+  <%if intGt(countDynamicExternalFunctions(functions), 0) then setExternalFunction(functions)%>
 
-  // define initial state vector as vector of value references (arrays expanded to
-  // their scalar element value references)
-  #define STATES { <%vars.stateVars |> simvar as SIMVAR(__) => if stringEq(CodegenUtil.crefStr(name),"$dummy") then '' else SimCodeCodegenUtil.getFMIScalarVRs(simvar, simCode)  ;separator=", "%> }
-  #define STATESDERIVATIVES { <%vars.derivativeVars |> simvar as SIMVAR(__) => if stringEq(CodegenUtil.crefStr(name),"der($dummy)") then '' else SimCodeCodegenUtil.getFMIScalarVRs(simvar, simCode)  ;separator=", "%> }
+  const OMC_FMU_MODEL omc_fmu_model = {
+    "{<%guid%>}",
+    <%listLength(SimCodeCodegenUtil.fmuStateValueReferences(simCode, false))%>, /* states */
+    <%varInfo.numZeroCrossings%>, /* event indicators */
+    <%numberOfReals%>, /* Reals */
+    <%varInfo.numRealInputVars%>, /* Real inputs */
+    <%numberOfIntegers%>, /* Integers */
+    <%numberOfBooleans%>, /* Booleans */
+    <%numberOfStrings%>, /* Strings */
+    <%listLength(vars.extObjVars)%>, /* external objects */
+    <%nClocks%>, /* clocks */
+    <%countDynamicExternalFunctions(functions)%>, /* external functions */
+    omc_fmu_vrStates,
+    omc_fmu_vrStatesDerivatives,
+    <%fmuVrMapInit("omc_fmu_realInputs", SimCodeCodegenUtil.fmuRealVariableNumbers(vars.inputVars, simCode))%>,
+    <%fmuVrMapInit("omc_fmu_realOutputs", SimCodeCodegenUtil.fmuRealVariableNumbers(vars.outputVars, simCode))%>,
+    <%fmuVrMapInit("omc_fmu_outputDerivatives", SimCodeCodegenUtil.fmuOutputDerivatives(simCode, FMUType))%>,
+    <%fmuVrMapInit("omc_fmu_initialUnknowns", SimCodeCodegenUtil.fmuInitialUnknowns(simCode, false))%>,
+    <%fmuVrMapInit("omc_fmu_initialKnowns", SimCodeCodegenUtil.fmuInitialUnknowns(simCode, true))%>,
+    <%if isFMIVersion30(FMUVersion) then fmuVrMapInit("omc_fmu_arrays", SimCodeCodegenUtil.fmi3Arrays(simCode)) else "{0, NULL, NULL}"%>,
+    <%if intGt(countDynamicExternalFunctions(functions), 0) then "omc_fmu_setExternalFunction" else "NULL"%>
+  };
+  >>
+end fmuModel;
 
+template fmu3Arrays(list<tuple<Integer, Integer>> arrays)
+ "The FMI 3.0 array variables for the C+Rust runtime."
+::=
+  <<
+  const int omc_fmu3_nArrays = <%listLength(arrays)%>;
+  const unsigned int omc_fmu3_arrayVrs[] = {<%if arrays then (arrays |> (vr, n) => vr ;separator=", ") else "0"%>};
+  const unsigned int omc_fmu3_arrayLengths[] = {<%if arrays then (arrays |> (vr, n) => n ;separator=", ") else "0"%>};
+  >>
+end fmu3Arrays;
+
+template fmuIntegers(list<Integer> values)
+ "The elements of a C array, which has at least one."
+::=
+  if values then (values |> v => v ;separator=", ";align=20;alignSeparator=",\n") else "0"
+end fmuIntegers;
+
+template fmuVrMapArrays(String name, list<tuple<Integer, Integer>> vrIndexes)
+ "The tables of an OMC_FMU_VR_MAP."
+::=
+  if vrIndexes then
+  <<
+  static const unsigned int <%name%>_vrs[] = {
+    <%vrIndexes |> (vr, ix) => vr ;separator=",";align=20;alignSeparator=",\n"%>
+  };
+  static const int <%name%>_values[] = {
+    <%vrIndexes |> (vr, ix) => ix ;separator=",";align=20;alignSeparator=",\n"%>
+  };
+  >>
+end fmuVrMapArrays;
+
+template fmuVrMapInit(String name, list<tuple<Integer, Integer>> vrIndexes)
+ "An OMC_FMU_VR_MAP."
+::=
+  if vrIndexes then '{<%listLength(vrIndexes)%>, <%name%>_vrs, <%name%>_values}' else '{0, NULL, NULL}'
+end fmuVrMapInit;
+
+template setExternalFunction(list<SimCodeFunction.Function> functions)
+ "The setExternalFunction of omc_fmu_model."
+::=
+  <<
   <%System.tmpTickReset(0)%>
   <%(functions |> fn => defineExternalFunction(fn) ; separator="\n")%>
+  static int omc_fmu_setExternalFunction(unsigned int vr, const void* value) {
+    switch (vr) {
+      <%setExternalFunctionsSwitch(functions)%>
+      default:
+        return 1;
+    }
+    return 0;
+  }
   >>
-end ModelDefineData;
+end setExternalFunction;
 
 template defineExternalFunction(SimCodeFunction.Function fn)
  "Generates external function definitions."
@@ -460,297 +433,6 @@ template defineExternalFunction(SimCodeFunction.Function fn)
       #define $P<%fname%> <%System.tmpTick()%>
       >>
 end defineExternalFunction;
-
-template eventUpdateFunction2(SimCode simCode)
- "Generates event update function for c file."
-::=
-match simCode
-case SIMCODE(__) then
-  <<
-  // Used to set the next time event, if any.
-  void eventUpdate(ModelInstance* comp, fmi2EventInfo* eventInfo) {
-  }
-
-  >>
-end eventUpdateFunction2;
-
-template getRealFunction2(SimCode simCode, ModelInfo modelInfo)
- "Generates getReal function for c file."
-::=
-match modelInfo
-case MODELINFO(vars=SIMVARS(__),varInfo=VARINFO(numAlgAliasVars=numAlgAliasVars, numParams=numParams, numStateVars=numStateVars, numAlgVars= numAlgVars, numDiscreteReal=numDiscreteReal)) then
-  // per-scalar block boundaries (sum getNumElems), so non-scalarized array
-  // variables index the correct contiguous realVars range. (numScalarElems is
-  // inlined because a Susan `let` binds a Text, not an Integer.)
-  let ixFirstParam = intAdd(intMul(2,SimCodeCodegenUtil.numScalarElems(vars.stateVars)),intAdd(SimCodeCodegenUtil.numScalarElems(vars.algVars),SimCodeCodegenUtil.numScalarElems(vars.discreteAlgVars)))
-  let ixFirstAlias = intAdd(SimCodeCodegenUtil.numScalarElems(vars.paramVars), intAdd(intMul(2,SimCodeCodegenUtil.numScalarElems(vars.stateVars)),intAdd(SimCodeCodegenUtil.numScalarElems(vars.algVars),SimCodeCodegenUtil.numScalarElems(vars.discreteAlgVars))))
-  let ixEnd = intAdd(numAlgAliasVars,intAdd(SimCodeCodegenUtil.numScalarElems(vars.paramVars), intAdd(intMul(2,SimCodeCodegenUtil.numScalarElems(vars.stateVars)),intAdd(SimCodeCodegenUtil.numScalarElems(vars.algVars),SimCodeCodegenUtil.numScalarElems(vars.discreteAlgVars)))))
-  <<
-  fmi2Real getReal(ModelInstance* comp, const fmi2ValueReference vr) {
-    if (vr < <%ixFirstParam%>) {
-      return comp->fmuData->localData[0]->realVars[vr];
-    }
-    if (vr < <%ixFirstAlias%>) {
-      return comp->fmuData->simulationInfo->realParameter[vr-<%ixFirstParam%>];
-    }
-    <%if numAlgAliasVars then
-    <<
-    if (vr < <%ixEnd%>) {
-      int ix = comp->fmuData->callback->fmiRealAliasIndexes[vr-<%ixFirstAlias%>];
-      return ix>=0 ? getReal(comp, ix) : -getReal(comp, -(ix+1));
-    }
-    >>
-    %>
-    return NAN;
-  }
-
-  >>
-end getRealFunction2;
-
-template setRealFunction2(SimCode simCode, ModelInfo modelInfo)
- "Generates setReal function for c file."
-::=
-match modelInfo
-case MODELINFO(vars=SIMVARS(__),varInfo=VARINFO(numAlgAliasVars=numAlgAliasVars, numParams=numParams, numStateVars=numStateVars, numAlgVars= numAlgVars, numDiscreteReal=numDiscreteReal)) then
-  // per-scalar block boundaries (sum getNumElems) for non-scalarized arrays.
-  let ixFirstParam = intAdd(intMul(2,SimCodeCodegenUtil.numScalarElems(vars.stateVars)),intAdd(SimCodeCodegenUtil.numScalarElems(vars.algVars),SimCodeCodegenUtil.numScalarElems(vars.discreteAlgVars)))
-  let ixFirstAlias = intAdd(SimCodeCodegenUtil.numScalarElems(vars.paramVars), intAdd(intMul(2,SimCodeCodegenUtil.numScalarElems(vars.stateVars)),intAdd(SimCodeCodegenUtil.numScalarElems(vars.algVars),SimCodeCodegenUtil.numScalarElems(vars.discreteAlgVars))))
-  let ixEnd = intAdd(numAlgAliasVars,intAdd(SimCodeCodegenUtil.numScalarElems(vars.paramVars), intAdd(intMul(2,SimCodeCodegenUtil.numScalarElems(vars.stateVars)),intAdd(SimCodeCodegenUtil.numScalarElems(vars.algVars),SimCodeCodegenUtil.numScalarElems(vars.discreteAlgVars)))))
-  <<
-  fmi2Status setReal(ModelInstance* comp, const fmi2ValueReference vr, const fmi2Real value) {
-    // set start value attribute for all variable that has start value, till initialization mode
-    if (vr < <%ixFirstParam%> && (comp->state == model_state_instantiated || comp->state == model_state_initialization_mode)) {
-      put_real_element(value, 0, &comp->fmuData->modelData->realVarsData[vr].attribute.start);
-    }
-    if (vr < <%ixFirstParam%>) {
-      comp->fmuData->localData[0]->realVars[vr] = value;
-      return fmi2OK;
-    }
-    if (vr < <%ixFirstAlias%>) {
-      comp->fmuData->simulationInfo->realParameter[vr-<%ixFirstParam%>] = value;
-      return fmi2OK;
-    }
-    <%if numAlgAliasVars then
-    <<
-    if (vr < <%ixEnd%>) {
-      int ix = comp->fmuData->callback->fmiRealAliasIndexes[vr-<%ixFirstAlias%>];
-      return ix >= 0 ? setReal(comp, ix, value) : setReal(comp, -(ix+1), -value);
-    }
-    >>
-    %>
-    return fmi2Error;
-  }
-
-  >>
-end setRealFunction2;
-
-template getIntegerFunction2(SimCode simCode, ModelInfo modelInfo)
- "Generates setInteger function for c file."
-::=
-match modelInfo
-case MODELINFO(vars=SIMVARS(__),varInfo=VARINFO(numIntAliasVars=numAliasVars, numIntParams=numParams, numIntAlgVars=numAlgVars)) then
-  let ixFirstParam = numAlgVars
-  let ixFirstAlias = intAdd(numParams, numAlgVars)
-  let ixEnd = intAdd(numAliasVars,intAdd(numParams, numAlgVars))
-  <<
-  fmi2Integer getInteger(ModelInstance* comp, const fmi2ValueReference vr) {
-    if (vr < <%ixFirstParam%>) {
-      return comp->fmuData->localData[0]->integerVars[vr];
-    }
-    if (vr < <%ixFirstAlias%>) {
-      return comp->fmuData->simulationInfo->integerParameter[vr-<%ixFirstParam%>];
-    }
-    <% if numAliasVars then
-    <<
-    if (vr < <%ixEnd%>) {
-      int ix = comp->fmuData->callback->fmiIntegerAliasIndexes[vr-<%ixFirstAlias%>];
-      return ix>=0 ? getInteger(comp, ix) : -getInteger(comp, -(ix+1));
-    }
-    >>
-    %>
-    return 0;
-  }
-
-  >>
-end getIntegerFunction2;
-
-template setIntegerFunction2(SimCode simCode, ModelInfo modelInfo)
- "Generates getInteger function for c file."
-::=
-match modelInfo
-case MODELINFO(vars=SIMVARS(__),varInfo=VARINFO(numIntAliasVars=numAliasVars, numIntParams=numParams, numIntAlgVars=numAlgVars)) then
-  let ixFirstParam = numAlgVars
-  let ixFirstAlias = intAdd(numParams, numAlgVars)
-  let ixEnd = intAdd(numAliasVars,intAdd(numParams, numAlgVars))
-  <<
-  fmi2Status setInteger(ModelInstance* comp, const fmi2ValueReference vr, const fmi2Integer value) {
-    // set start value attribute for all variable that has start value, till initialization mode
-    if (vr < <%ixFirstParam%> && (comp->state == model_state_instantiated || comp->state == model_state_initialization_mode)) {
-      put_integer_element(value, 0, &comp->fmuData->modelData->integerVarsData[vr].attribute.start);
-    }
-    if (vr < <%ixFirstParam%>) {
-      comp->fmuData->localData[0]->integerVars[vr] = value;
-      return fmi2OK;
-    }
-    if (vr < <%ixFirstAlias%>) {
-      comp->fmuData->simulationInfo->integerParameter[vr-<%ixFirstParam%>] = value;
-      return fmi2OK;
-    }
-    <% if numAliasVars then
-    <<
-    if (vr < <%ixEnd%>) {
-      int ix = comp->fmuData->callback->fmiIntegerAliasIndexes[vr-<%ixFirstAlias%>];
-      return ix >= 0 ? setInteger(comp, ix, value) : setInteger(comp, -(ix+1), -value);
-    }
-    >>
-    %>
-    return fmi2Error;
-  }
-  >>
-end setIntegerFunction2;
-
-template getBooleanFunction2(SimCode simCode, ModelInfo modelInfo)
- "Generates getBoolean function for c file."
-::=
-match modelInfo
-case MODELINFO(varInfo=VARINFO(numBoolAliasVars=numAliasVars, numBoolParams=numParams, numBoolAlgVars=numAlgVars)) then
-  let ixFirstParam = numAlgVars
-  let ixFirstAlias = intAdd(numParams, numAlgVars)
-  let ixEnd = intAdd(numAliasVars,intAdd(numParams, numAlgVars))
-  <<
-  fmi2Boolean getBoolean(ModelInstance* comp, const fmi2ValueReference vr) {
-    if (vr < <%ixFirstParam%>) {
-      return comp->fmuData->localData[0]->booleanVars[vr];
-    }
-    if (vr < <%ixFirstAlias%>) {
-      return comp->fmuData->simulationInfo->booleanParameter[vr-<%ixFirstParam%>];
-    }
-    <% if numAliasVars then
-    <<
-    if (vr < <%ixEnd%>) {
-      int ix = comp->fmuData->callback->fmiBooleanAliasIndexes[vr-<%ixFirstAlias%>];
-      return ix>=0 ? getBoolean(comp, ix) : !getBoolean(comp, -(ix+1));
-    }
-    >>
-    %>
-    return fmi2False;
-  }
-
-  >>
-end getBooleanFunction2;
-
-template setBooleanFunction2(SimCode simCode, ModelInfo modelInfo)
- "Generates setBoolean function for c file."
-::=
-match modelInfo
-case MODELINFO(varInfo=VARINFO(numBoolAliasVars=numAliasVars, numBoolParams=numParams, numBoolAlgVars=numAlgVars)) then
-  let ixFirstParam = numAlgVars
-  let ixFirstAlias = intAdd(numParams, numAlgVars)
-  let ixEnd = intAdd(numAliasVars,intAdd(numParams, numAlgVars))
-  <<
-  fmi2Status setBoolean(ModelInstance* comp, const fmi2ValueReference vr, const fmi2Boolean value) {
-    if (vr < <%ixFirstParam%>) {
-      comp->fmuData->localData[0]->booleanVars[vr] = value;
-      return fmi2OK;
-    }
-    if (vr < <%ixFirstAlias%>) {
-      comp->fmuData->simulationInfo->booleanParameter[vr-<%ixFirstParam%>] = value;
-      return fmi2OK;
-    }
-    <% if numAliasVars then
-    <<
-    if (vr < <%ixEnd%>) {
-      int ix = comp->fmuData->callback->fmiBooleanAliasIndexes[vr-<%ixFirstAlias%>];
-      return ix >= 0 ? setBoolean(comp, ix, value) : setBoolean(comp, -(ix+1), !value);
-    }
-    >>
-    %>
-    return fmi2Error;
-  }
-
-  >>
-end setBooleanFunction2;
-
-template getStringFunction2(SimCode simCode, ModelInfo modelInfo)
- "Generates getString function for c file."
-::=
-match modelInfo
-case MODELINFO(varInfo=VARINFO(numStringAliasVars=numAliasVars, numStringParamVars=numParams, numStringAlgVars=numAlgVars)) then
-  let ixFirstParam = numAlgVars
-  let ixFirstAlias = intAdd(numParams, numAlgVars)
-  let ixEnd = intAdd(numAliasVars,intAdd(numParams, numAlgVars))
-  <<
-  fmi2String getString(ModelInstance* comp, const fmi2ValueReference vr) {
-    if (vr < <%ixFirstParam%>) {
-      return omc_string_data(comp->fmuData->localData[0]->stringVars[vr]);
-    }
-    if (vr < <%ixFirstAlias%>) {
-      return omc_string_data(comp->fmuData->simulationInfo->stringParameter[vr-<%ixFirstParam%>]);
-    }
-    <% if numAliasVars then
-    <<
-    if (vr < <%ixEnd%>) {
-      int ix = comp->fmuData->callback->fmiStringAliasIndexes[vr-<%ixFirstAlias%>];
-      return getString(comp, ix >= 0 ? ix : -(ix+1));
-    }
-    >>
-    %>
-    return "";
-  }
-
-  >>
-end getStringFunction2;
-
-template setStringFunction2(SimCode simCode, ModelInfo modelInfo)
- "Generates setString function for c file."
-::=
-match modelInfo
-case MODELINFO(varInfo=VARINFO(numStringAliasVars=numAliasVars, numStringParamVars=numParams, numStringAlgVars=numAlgVars)) then
-  let ixFirstParam = numAlgVars
-  let ixFirstAlias = intAdd(numParams, numAlgVars)
-  let ixEnd = intAdd(numAliasVars,intAdd(numParams, numAlgVars))
-  <<
-  fmi2Status setString(ModelInstance* comp, const fmi2ValueReference vr, fmi2String value) {
-    if (vr < <%ixFirstParam%>) {
-      omc_string_move(&comp->fmuData->localData[0]->stringVars[vr], omc_string_new(value));
-      return fmi2OK;
-    }
-    if (vr < <%ixFirstAlias%>) {
-      omc_string_move(&comp->fmuData->simulationInfo->stringParameter[vr-<%ixFirstParam%>], omc_string_new(value));
-      return fmi2OK;
-    }
-    <% if numAliasVars then
-    <<
-    if (vr < <%ixEnd%>) {
-      int ix = comp->fmuData->callback->fmiStringAliasIndexes[vr-<%ixFirstAlias%>];
-      return setString(comp, ix >= 0 ? ix : -(ix+1), value);
-    }
-    >>
-    %>
-    return fmi2Error;
-  }
-
-  >>
-end setStringFunction2;
-
-template setExternalFunction2(ModelInfo modelInfo)
- "Generates setExternal function for c file."
-::=
-match modelInfo
-case MODELINFO(vars=SIMVARS(__)) then
-  let externalFuncs = setExternalFunctionsSwitch(functions)
-  <<
-  fmi2Status setExternalFunction(ModelInstance* c, const fmi2ValueReference vr, const void* value){
-    switch (vr) {
-      <%externalFuncs%>
-      default:
-        return fmi2Error;
-    }
-    return fmi2OK;
-  }
-
-  >>
-end setExternalFunction2;
 
 template setExternalFunctionsSwitch(list<SimCodeFunction.Function> functions)
  "Generates external function definitions."
@@ -768,124 +450,6 @@ template setExternalFunctionSwitch(SimCodeFunction.Function fn)
       case $P<%fname%> : ptr_<%fname%>=(ptrT_<%fname%>)value; break;
       >>
 end setExternalFunctionSwitch;
-
-template mapInputAndOutputs(SimCode simCode)
-""
-::=
-match simCode
-case SIMCODE(modelInfo=MODELINFO(vars=SIMVARS(inputVars=inputVars, outputVars=outputVars))) then
-    <<
-    /* function maps input references to a input index used in partialDerivatives */
-    fmi2ValueReference mapInputReference2InputNumber(const fmi2ValueReference vr) {
-        switch (vr) {
-          <%inputVars |> var hasindex index0 =>  match var case SIMVAR(name=name, type_=T_REAL()) then
-          'case <%lookupVR(name, simCode)%>: return <%index0%>; break;' ;separator="\n"%>
-          default:
-            return -1;
-        }
-    }
-    /* function maps output references to a input index used in partialDerivatives */
-    fmi2ValueReference mapOutputReference2OutputNumber(const fmi2ValueReference vr) {
-        switch (vr) {
-          <%outputVars |> var hasindex index0 =>  match var case SIMVAR(name=name, type_=T_REAL()) then
-          'case <%lookupVR(name, simCode)%>: return <%index0%>; break;' ;separator="\n"%>
-          default:
-            return -1;
-        }
-    }
-    >>
-end match
-end mapInputAndOutputs;
-
-template mapRealOutputDerivatives(SimCode simCode, String FMUType)
-""
-::=
-match simCode
-case SIMCODE(modelInfo=MODELINFO(vars=SIMVARS(outputVars=outputVars))) then
-    <<
-    /* function maps output references to an internal output Real derivatives */
-    fmi2ValueReference mapOutputReference2RealOutputDerivatives(const fmi2ValueReference vr) {
-        switch (vr) {
-          <%outputVars |> var =>  match var case SIMVAR(name=name, type_=T_REAL()) then
-          'case <%lookupVR(name, simCode)%>: return <%lookupVRForRealOutputDerivative(name, simCode, FMUType)%>; break;' ;separator="\n"%>
-          default:
-            return -1;
-        }
-    }
-    >>
-end match
-end mapRealOutputDerivatives;
-
-template mapInitialUnknownsdependentCrefs(SimCode simCode)
-""
-::=
-match simCode
-case SIMCODE(modelStructure=SOME(FMIMODELSTRUCTURE(fmiInitialUnknowns=FMIINITIALUNKNOWNS(sortedUnknownCrefs=sortedUnknownCrefs)))) then
-    <<
-    /* function maps initialUnknowns UnknownVars ValueReferences to an internal partial derivatives index */
-    <%mapValueReferenceToIndex("mapInitialUnknownsdependentIndex", SimCodeCodegenUtil.sortedValueReferences(sortedUnknownCrefs, simCode))%>
-    >>
-else
-    <<
-    /* no model structure / initial unknowns available */
-    fmi2ValueReference mapInitialUnknownsdependentIndex(const fmi2ValueReference vr) {
-        return -1;
-    }
-    >>
-end match
-end mapInitialUnknownsdependentCrefs;
-
-template mapInitialUnknownsIndependentCrefs(SimCode simCode)
-""
-::=
-match simCode
-case SIMCODE(modelStructure=SOME(FMIMODELSTRUCTURE(fmiInitialUnknowns=FMIINITIALUNKNOWNS(sortedknownCrefs=sortedknownCrefs)))) then
-    <<
-    /* function maps initialUnknowns knownVars ValueReferences to an internal partial derivatives index */
-    <%mapValueReferenceToIndex("mapInitialUnknownsIndependentIndex", SimCodeCodegenUtil.sortedValueReferences(sortedknownCrefs, simCode))%>
-    >>
-else
-    <<
-    /* no model structure / initial unknowns available */
-    fmi2ValueReference mapInitialUnknownsIndependentIndex(const fmi2ValueReference vr) {
-        return -1;
-    }
-    >>
-end match
-end mapInitialUnknownsIndependentCrefs;
-
-template mapValueReferenceToIndex(String name, list<tuple<Integer, Integer>> vrIndexes)
- "A binary search in the value references, which are sorted."
-::=
-  let n = listLength(vrIndexes)
-  if vrIndexes then
-  <<
-  fmi2ValueReference <%name%>(const fmi2ValueReference vr) {
-    static const fmi2ValueReference vrs[<%n%>] = {
-      <%vrIndexes |> (vr, ix) => vr ;separator=",";align=20;alignSeparator=",\n"%>
-    };
-    static const fmi2ValueReference indexes[<%n%>] = {
-      <%vrIndexes |> (vr, ix) => ix ;separator=",";align=20;alignSeparator=",\n"%>
-    };
-    size_t lo = 0, hi = <%n%>;
-    while (lo < hi) {
-      size_t mid = lo + (hi - lo) / 2;
-      if (vrs[mid] < vr) {
-        lo = mid + 1;
-      } else {
-        hi = mid;
-      }
-    }
-    return lo < <%n%> && vrs[lo] == vr ? indexes[lo] : (fmi2ValueReference)-1;
-  }
-  >>
-  else
-  <<
-  fmi2ValueReference <%name%>(const fmi2ValueReference vr) {
-    return -1;
-  }
-  >>
-end mapValueReferenceToIndex;
 
 template settingsfile(SimCode simCode, String solverDefines)
 "Generates content of omc_simulation_settings.h"

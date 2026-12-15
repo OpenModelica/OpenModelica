@@ -3914,20 +3914,8 @@ fn model_functions(
 /// (`CodegenFMU.fmumodel_identifierFile`), so the same module is an FMU's model.
 fn fmu_glue(sim_code: &SimCode::SimCode, prefix: &str) -> Option<Vec<Work>> {
     use openmodelica_codegen_util::SimCodeCodegenUtil;
-    let defines = SimCodeCodegenUtil::fmi3ArrayDefines(&metamodelica::Ref::new(sim_code.clone())).ok()?;
-    let list = |key: &str| -> Vec<i32> {
-        defines
-            .lines()
-            .find_map(|l| l.strip_prefix(&format!("#define {key} {{")))
-            .map(|l| {
-                l.trim_end_matches('}')
-                    .split(',')
-                    .filter_map(|x| x.trim().parse().ok())
-                    .collect()
-            })
-            .unwrap_or_default()
-    };
-    let (vrs, lens) = (list("FMI3_ARRAY_VRS"), list("FMI3_ARRAY_LENGTHS"));
+    let arrays = SimCodeCodegenUtil::fmi3Arrays(&metamodelica::Ref::new(sim_code.clone())).ok()?;
+    let (vrs, lens): (Vec<i32>, Vec<i32>) = lst(&arrays).copied().unzip();
     let words = |v: &[i32]| {
         (
             4 * v.len().max(1),

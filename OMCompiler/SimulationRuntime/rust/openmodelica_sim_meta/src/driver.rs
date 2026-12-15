@@ -6096,7 +6096,7 @@ fn validate_solver_method(method: &str) -> Result<&str> {
     Ok(method)
 }
 
-/// The Co-Simulation method. As C's `fmu_model_interface.c.inc`, a --daeMode FMU
+/// The Co-Simulation method. As C's `fmu_model_interface.c`, a --daeMode FMU
 /// integrates with IDA whatever its `s` says.
 fn resolve_solver_method(method: &str, dae_mode: bool) -> Result<&str> {
     validate_solver_method(if dae_mode {

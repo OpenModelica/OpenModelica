@@ -28,7 +28,7 @@
 /*
  * FMI 3.0 model interface for OpenModelica generated FMUs: the FMI 3.0 C API
  * on top of the model interface that it shares with FMI 2.0
- * (fmu_model_interface.c.inc).
+ * (fmu_model_interface.c).
  */
 
 #include <stdio.h>
@@ -76,87 +76,9 @@
 /* gets replaced by SimCodeMain.mo with the model specific ../<model>_FMU.h */
 #include "fmu3_dummy_model_defines.h"
 
-
 /*
 DLLExport pthread_key_t fmu3_thread_data_key;
 */
-
-// array of value references of states
-#if NUMBER_OF_STATES > 0
-fmi3ValueReference vrStates[NUMBER_OF_STATES] = STATES;
-fmi3ValueReference vrStatesDerivatives[NUMBER_OF_STATES] = STATESDERIVATIVES;
-#endif
-
-// ---------------------------------------------------------------------------
-// FMI 3.0 logging helpers
-// ---------------------------------------------------------------------------
-/* Format a printf-style message and forward it to a raw fmi3LogMessageCallback
-   (used before a ModelInstance exists, e.g. during instantiation). */
-void omc_fmi3_logCallback(fmi3LogMessageCallback logMessage, fmi3InstanceEnvironment instanceEnvironment,
-    fmi3Status status, const char* category, const char* message, ...)
-{
-  char buffer[2048];
-  va_list args;
-  if (!logMessage) {
-    return;
-  }
-  va_start(args, message);
-  vsnprintf(buffer, sizeof(buffer), message, args);
-  va_end(args);
-  logMessage(instanceEnvironment, status, category, buffer);
-}
-
-/* Format a printf-style message and forward it to the instance log callback.
-   The FMI 3.0 logger expects a pre-formatted message (no varargs), so the
-   formatting that the FMI 2.0 logger used to do is done here. */
-void omc_fmi3_logMessage(ModelInstance* comp, fmi3Status status, int categoryIndex, const char* message, ...)
-{
-  char buffer[2048];
-  va_list args;
-  if (!comp || !comp->logMessage) {
-    return;
-  }
-  va_start(args, message);
-  vsnprintf(buffer, sizeof(buffer), message, args);
-  va_end(args);
-  comp->logMessage(comp->instanceEnvironment, status, logCategoriesNames[categoryIndex], buffer);
-}
-
-#define OMC_FMI_VERSION 3
-typedef fmi3Status fmiXStatus;
-typedef ModelInstance* fmiXComponent;
-typedef fmi3Float64 fmiXReal;
-typedef fmi3Int32 fmiXInteger;
-typedef fmi3Boolean fmiXBoolean;
-typedef fmi3String fmiXString;
-typedef fmi3Byte fmiXByte;
-typedef fmi3ValueReference fmiXValueReference;
-typedef fmi3FMUState fmiXFMUstate;
-typedef EventInfo fmiXEventInfo;
-#define fmiXOK fmi3OK
-#define fmiXWarning fmi3Warning
-#define fmiXDiscard fmi3Discard
-#define fmiXError fmi3Error
-#define fmiXFatal fmi3Fatal
-#define fmiXTrue fmi3True
-#define fmiXFalse fmi3False
-#define FMIX(name) omc##name
-#define FMIX_STR "fmi3"
-#define FMIX_ME OMC_ME
-#define FMIX_CS OMC_CS
-#define FMIX_LOG(comp, status, categoryIndex, message, ...) omc_fmi3_logMessage(comp, status, categoryIndex, message, ##__VA_ARGS__)
-#define LOG_FMIX_CALL LOG_FMI3_CALL
-#define FMIX_SETUP_DATA_STRUC fmu3_model_interface_setupDataStruc
-
-#include "fmu_model_interface.c.inc"
-
-/* =====================================================================
- * FMI 3.0 public API (layered on the engine above).
- * ===================================================================== */
-
-#ifndef FMU3_LOG_BUFFER_SIZE
-#define FMU3_LOG_BUFFER_SIZE 2048
-#endif
 
 /* ---------------------------------------------------------------------------
  * Helpers
@@ -245,8 +167,8 @@ static fmi3Instance fmu3InstantiateCommon(int interfaceType, fmi3String instance
   }
 
   /* The FMI 3.0 instantiationToken corresponds to the FMI 2.0 GUID. */
-  inst->comp = omcInstantiate(instanceName, fmuType, instantiationToken, resourceUri,
-      instanceEnvironment, logMessage, visible, loggingOn);
+  inst->comp = omcInstantiate(3, instanceName, fmuType, instantiationToken, resourceUri,
+      NULL, logMessage, instanceEnvironment, visible, loggingOn);
   if (resourceUriBuf) {
     free(resourceUriBuf);
   }
@@ -389,27 +311,12 @@ fmi3Status fmi3Reset(fmi3Instance instance)
  * and the synthetic event indicator variables occupy
  * [FMI3_EVENT_INDICATOR_VR_START, FMI3_EVENT_INDICATOR_VR_START + NUMBER_OF_EVENT_INDICATORS).
  * ------------------------------------------------------------------------- */
-#ifndef FMI3_NUMBER_OF_ARRAYS
-#define FMI3_NUMBER_OF_ARRAYS 0
-#endif
-
-/* The values a value reference stands for: an array variable's element count
- * (FMI3_ARRAY_VRS / FMI3_ARRAY_LENGTHS, sorted by value reference), else 1. */
+/* The values a value reference stands for: an array variable's element count,
+ * else 1. */
 static size_t fmi3ArrayLength(fmi3ValueReference vr)
 {
-#if FMI3_NUMBER_OF_ARRAYS > 0
-  static const fmi3ValueReference vrs[FMI3_NUMBER_OF_ARRAYS] = FMI3_ARRAY_VRS;
-  static const size_t lens[FMI3_NUMBER_OF_ARRAYS] = FMI3_ARRAY_LENGTHS;
-  size_t lo = 0, hi = FMI3_NUMBER_OF_ARRAYS;
-  while (lo < hi) {
-    size_t mid = lo + (hi - lo) / 2;
-    if (vrs[mid] < vr) lo = mid + 1; else hi = mid;
-  }
-  if (lo < FMI3_NUMBER_OF_ARRAYS && vrs[lo] == vr) return lens[lo];
-#else
-  (void)vr;
-#endif
-  return 1;
+  int n = mapValueReference(&omc_fmu_model.arrays, vr);
+  return n < 0 ? 1 : (size_t)n;
 }
 
 /* fmi-ls-dae: the structural parameter that switches DAE mode, then one
@@ -467,7 +374,7 @@ fmi3Status fmi3GetFloat64(fmi3Instance instance, const fmi3ValueReference valueR
   if (!comp) {
     return fmi3Error;
   }
-  if (invalidState(comp, "fmi3GetFloat64", GET_ME_STATES, GET_CS_STATES)) return fmi3Error;
+  if (invalidState(comp, "fmi3GetFloat64", GET_ME_STATES(comp), GET_CS_STATES(comp))) return fmi3Error;
   if (fmi3NumValues(valueReferences, nValueReferences) != nValues) return fmi3Error;
   for (i = 0; i < nValueReferences; i++) {
     fmi3ValueReference vr = valueReferences[i];
@@ -480,23 +387,23 @@ fmi3Status fmi3GetFloat64(fmi3Instance instance, const fmi3ValueReference valueR
         fmi3Status s = getDAEResidual(comp, evr, &values[k]);
         if (s > fmi3Warning) return s;
       } else if (evr >= (fmi3ValueReference)FMI3_EVENT_INDICATOR_VR_START) {
-#if NUMBER_OF_EVENT_INDICATORS > 0
         /* Not omcGetEventIndicators, which is Model Exchange only: these are
            ordinary variables here, whatever the interface. */
-        fmi3Float64 ei[NUMBER_OF_EVENT_INDICATORS];
+        fmi3Float64 *ei;
         fmi3Status s;
-        if (evr - (fmi3ValueReference)FMI3_EVENT_INDICATOR_VR_START >= NUMBER_OF_EVENT_INDICATORS) return fmi3Error;
+        fmi3ValueReference ix = evr - (fmi3ValueReference)FMI3_EVENT_INDICATOR_VR_START;
+        if (ix >= (fmi3ValueReference)NUMBER_OF_EVENT_INDICATORS) return fmi3Error;
         /* Instantiated: the stored value, as nothing is evaluated before initialization. */
         if (comp->state == model_state_instantiated) {
-          values[k] = (fmi3Float64)comp->fmuData->simulationInfo->zeroCrossings[evr - (fmi3ValueReference)FMI3_EVENT_INDICATOR_VR_START];
+          values[k] = (fmi3Float64)comp->fmuData->simulationInfo->zeroCrossings[ix];
           continue;
         }
+        ei = (fmi3Float64*)malloc(NUMBER_OF_EVENT_INDICATORS * sizeof(fmi3Float64));
+        if (!ei) return fmi3Error;
         s = internalGetEventIndicators((ModelInstance*)comp, "fmi3GetFloat64", ei, NUMBER_OF_EVENT_INDICATORS);
+        values[k] = (fmi3Float64)ei[ix];
+        free(ei);
         if (s > fmi3Warning) return (fmi3Status)s;
-        values[k] = (fmi3Float64)ei[evr - (fmi3ValueReference)FMI3_EVENT_INDICATOR_VR_START];
-#else
-        return fmi3Error;
-#endif
       } else {
         fmi3ValueReference lvr = (fmi3ValueReference)(evr - FMI3_REAL_VR_OFFSET);
         fmi3Float64 value;
@@ -515,7 +422,7 @@ fmi3Status fmi3GetInt32(fmi3Instance instance, const fmi3ValueReference valueRef
   ModelInstance* c = fmu3InnerComp(instance);
   size_t i, j, k = 0;
   if (!c) return fmi3Error;
-  if (invalidState(c, "fmi3GetInt32", GET_ME_STATES, GET_CS_STATES)) return fmi3Error;
+  if (invalidState(c, "fmi3GetInt32", GET_ME_STATES(c), GET_CS_STATES(c))) return fmi3Error;
   if (fmi3NumValues(valueReferences, nValueReferences) != nValues) return fmi3Error;
   for (i = 0; i < nValueReferences; i++) {
     size_t cnt = fmi3ArrayLength(valueReferences[i]);
@@ -536,13 +443,13 @@ fmi3Status fmi3GetBoolean(fmi3Instance instance, const fmi3ValueReference valueR
   ModelInstance* c = fmu3InnerComp(instance);
   size_t i, j, k = 0;
   if (!c) return fmi3Error;
-  if (invalidState(c, "fmi3GetBoolean", GET_ME_STATES, GET_CS_STATES)) return fmi3Error;
+  if (invalidState(c, "fmi3GetBoolean", GET_ME_STATES(c), GET_CS_STATES(c))) return fmi3Error;
   if (fmi3NumValues(valueReferences, nValueReferences) != nValues) return fmi3Error;
   for (i = 0; i < nValueReferences; i++) {
     size_t cnt = fmi3ArrayLength(valueReferences[i]);
     for (j = 0; j < cnt; j++, k++) {
       fmi3ValueReference lvr = (fmi3ValueReference)((valueReferences[i] + j) - FMI3_BOOLEAN_VR_OFFSET);
-      fmi3Boolean value;
+      fmiXBoolean value;
       if (isDAEModeVR(valueReferences[i] + j)) {
         values[k] = c->daeMode;
         continue;
@@ -561,7 +468,7 @@ fmi3Status fmi3GetString(fmi3Instance instance, const fmi3ValueReference valueRe
   ModelInstance* c = fmu3InnerComp(instance);
   size_t i, j, k = 0;
   if (!c) return fmi3Error;
-  if (invalidState(c, "fmi3GetString", GET_ME_STATES, GET_CS_STATES)) return fmi3Error;
+  if (invalidState(c, "fmi3GetString", GET_ME_STATES(c), GET_CS_STATES(c))) return fmi3Error;
   if (fmi3NumValues(valueReferences, nValueReferences) != nValues) return fmi3Error;
   for (i = 0; i < nValueReferences; i++) {
     size_t cnt = fmi3ArrayLength(valueReferences[i]);
@@ -636,7 +543,7 @@ fmi3Status fmi3SetBoolean(fmi3Instance instance, const fmi3ValueReference valueR
     size_t cnt = fmi3ArrayLength(valueReferences[i]);
     for (j = 0; j < cnt; j++, k++) {
       fmi3ValueReference lvr = (fmi3ValueReference)((valueReferences[i] + j) - FMI3_BOOLEAN_VR_OFFSET);
-      fmi3Boolean value = values[k] ? fmi3True : fmi3False;
+      fmiXBoolean value = values[k] ? fmiXTrue : fmiXFalse;
       if (isDAEModeVR(valueReferences[i] + j)) {
         if (c->state != model_state_configuration_mode) {
           FILTERED_LOG(c, fmi3Error, LOG_STATUSERROR, "fmi3SetBoolean: fmi-ls-dae: the DAE-mode parameter can only be set in Configuration Mode.")
@@ -683,7 +590,7 @@ fmi3Status NAME(fmi3Instance instance, const fmi3ValueReference valueReferences[
   ModelInstance* c = fmu3InnerComp(instance);                                                  \
   (void)valueReferences; (void)values; (void)nValues;                                          \
   if (!c) return fmi3Error;                                                                    \
-  if (invalidState(c, #NAME, GET_ME_STATES, GET_CS_STATES)) return fmi3Error;                  \
+  if (invalidState(c, #NAME, GET_ME_STATES(c), GET_CS_STATES(c))) return fmi3Error;                  \
   return nValueReferences == 0 ? fmi3OK : fmi3Error;                                           \
 }
 #define FMU3_UNSUPPORTED_SET(NAME, CTYPE, ME_STATES, CS_STATES)                                \
@@ -722,7 +629,7 @@ fmi3Status fmi3GetInt64(fmi3Instance instance, const fmi3ValueReference valueRef
   ModelInstance* c = fmu3InnerComp(instance);
   size_t i, j, k = 0;
   if (!c) return fmi3Error;
-  if (invalidState(c, "fmi3GetInt64", GET_ME_STATES, GET_CS_STATES)) return fmi3Error;
+  if (invalidState(c, "fmi3GetInt64", GET_ME_STATES(c), GET_CS_STATES(c))) return fmi3Error;
   if (fmi3NumValues(valueReferences, nValueReferences) != nValues) return fmi3Error;
   for (i = 0; i < nValueReferences; i++) {
     size_t cnt = fmi3ArrayLength(valueReferences[i]);
@@ -768,7 +675,7 @@ fmi3Status fmi3GetBinary(fmi3Instance instance, const fmi3ValueReference valueRe
   ModelInstance* c = fmu3InnerComp(instance);
   size_t i;
   if (!c) return fmi3Error;
-  if (invalidState(c, "fmi3GetBinary", GET_ME_STATES, GET_CS_STATES)) return fmi3Error;
+  if (invalidState(c, "fmi3GetBinary", GET_ME_STATES(c), GET_CS_STATES(c))) return fmi3Error;
   if (nValueReferences > 0 && (nullPointer(c, "fmi3GetBinary", "vr[]", valueReferences) ||
       nullPointer(c, "fmi3GetBinary", "valueSizes[]", valueSizes) ||
       nullPointer(c, "fmi3GetBinary", "values[]", values)))
@@ -783,7 +690,7 @@ fmi3Status fmi3GetBinary(fmi3Instance instance, const fmi3ValueReference valueRe
     }
     valueSizes[i] = sizeof(void*);
     values[i]     = (fmi3Binary)&c->fmuData->simulationInfo->extObjs[lvr];
-    FILTERED_LOG(c, fmi3OK, LOG_FMI3_CALL, "fmi3GetBinary: #b%u# (%zu bytes)", valueReferences[i], valueSizes[i])
+    FILTERED_LOG(c, fmi3OK, LOG_FMIX_CALL, "fmi3GetBinary: #b%u# (%zu bytes)", valueReferences[i], valueSizes[i])
   }
   return fmi3OK;
 }
@@ -812,7 +719,7 @@ fmi3Status fmi3SetBinary(fmi3Instance instance, const fmi3ValueReference valueRe
       return fmi3Error;
     }
     memcpy(&c->fmuData->simulationInfo->extObjs[lvr], values[i], sizeof(void*));
-    FILTERED_LOG(c, fmi3OK, LOG_FMI3_CALL, "fmi3SetBinary: #b%u# (%zu bytes)", valueReferences[i], valueSizes[i])
+    FILTERED_LOG(c, fmi3OK, LOG_FMIX_CALL, "fmi3SetBinary: #b%u# (%zu bytes)", valueReferences[i], valueSizes[i])
   }
   return fmi3OK;
 }
@@ -848,7 +755,7 @@ fmi3Status fmi3GetClock(fmi3Instance instance, const fmi3ValueReference valueRef
     d = bc->stats.lastActivationTime - t;
     if (d < 0) d = -d;
     values[i] = (bc->stats.count > 0 && d <= 1e-10) ? fmi3ClockActive : fmi3ClockInactive;
-    FILTERED_LOG(c, fmi3OK, LOG_FMI3_CALL, "fmi3GetClock: #c%u# = %d", valueReferences[i], (int)values[i])
+    FILTERED_LOG(c, fmi3OK, LOG_FMIX_CALL, "fmi3GetClock: #c%u# = %d", valueReferences[i], (int)values[i])
   }
   return fmi3OK;
 }
@@ -919,14 +826,14 @@ fmi3Status fmi3SerializeFMUState(fmi3Instance instance, fmi3FMUState FMUState, f
 {
   ModelInstance* c = fmu3InnerComp(instance);
   if (!c) return fmi3Error;
-  return omcSerializeFMUstate(c, FMUState, serializedState, size);
+  return omcSerializeFMUstate(c, FMUState, (fmiXByte*)serializedState, size);
 }
 
 fmi3Status fmi3DeserializeFMUState(fmi3Instance instance, const fmi3Byte serializedState[], size_t size, fmi3FMUState* FMUState)
 {
   ModelInstance* c = fmu3InnerComp(instance);
   if (!c) return fmi3Error;
-  return omcDeSerializeFMUstate(c, serializedState, size, FMUState);
+  return omcDeSerializeFMUstate(c, (const fmiXByte*)serializedState, size, FMUState);
 }
 
 /* ---------------------------------------------------------------------------
@@ -1003,7 +910,7 @@ fmi3Status fmi3EnterConfigurationMode(fmi3Instance instance)
   }
   if (invalidState(comp, "fmi3EnterConfigurationMode", model_state_instantiated, model_state_instantiated))
     return fmi3Error;
-  FILTERED_LOG(comp, fmi3OK, LOG_FMI3_CALL, "fmi3EnterConfigurationMode")
+  FILTERED_LOG(comp, fmi3OK, LOG_FMIX_CALL, "fmi3EnterConfigurationMode")
   comp->state = model_state_configuration_mode;
   return fmi3OK;
 }
@@ -1013,7 +920,7 @@ fmi3Status fmi3ExitConfigurationMode(fmi3Instance instance)
   ModelInstance *comp = fmu3InnerComp(instance);
   if (invalidState(comp, "fmi3ExitConfigurationMode", model_state_configuration_mode, model_state_configuration_mode))
     return fmi3Error;
-  FILTERED_LOG(comp, fmi3OK, LOG_FMI3_CALL, "fmi3ExitConfigurationMode")
+  FILTERED_LOG(comp, fmi3OK, LOG_FMIX_CALL, "fmi3ExitConfigurationMode")
   comp->state = model_state_instantiated;
   return fmi3OK;
 }
@@ -1182,8 +1089,8 @@ fmi3Status fmi3CompletedIntegratorStep(fmi3Instance instance, fmi3Boolean noSetF
     fmi3Boolean* enterEventMode, fmi3Boolean* terminateSimulation)
 {
   ModelInstance* c = fmu3InnerComp(instance);
-  fmi3Boolean enterEventMode2 = fmi3False;
-  fmi3Boolean terminate2 = fmi3False;
+  fmiXBoolean enterEventMode2 = fmiXFalse;
+  fmiXBoolean terminate2 = fmiXFalse;
   fmi3Status status;
   if (fmu3InScheduledExecution(instance, "fmi3CompletedIntegratorStep")) return fmi3Error;
   status = omcCompletedIntegratorStep(c, noSetFMUStatePriorToCurrentPoint, &enterEventMode2, &terminate2);
@@ -1294,9 +1201,9 @@ fmi3Status fmi3DoStep(fmi3Instance instance, fmi3Float64 currentCommunicationPoi
 #else
   ModelInstance3 *inst = (ModelInstance3 *)instance;
   ModelInstance* c = fmu3InnerComp(instance);
-  fmi3Boolean eventEncountered = fmi3False;
-  fmi3Boolean terminate2 = fmi3False;
-  fmi3Boolean early2 = fmi3False;
+  fmiXBoolean eventEncountered = fmiXFalse;
+  fmiXBoolean terminate2 = fmiXFalse;
+  fmiXBoolean early2 = fmiXFalse;
   fmi3Float64 lastTime = currentCommunicationPoint + communicationStepSize;
   fmi3Status status;
   if (!inst) return fmi3Error;
@@ -1345,7 +1252,7 @@ fmi3Status fmi3ActivateModelPartition(fmi3Instance instance, fmi3ValueReference 
     return fmi3Error;
   }
 
-  FILTERED_LOG(comp, fmi3OK, LOG_FMI3_CALL, "fmi3ActivateModelPartition: #c%u# at t=%g", clockReference, activationTime)
+  FILTERED_LOG(comp, fmi3OK, LOG_FMIX_CALL, "fmi3ActivateModelPartition: #c%u# at t=%g", clockReference, activationTime)
 
   /* Flush any pending continuous/algebraic evaluation first (manages its own
      thread data). This must happen before the clocked partition runs: otherwise
@@ -1416,6 +1323,6 @@ fmi3Status fmi3ActivateModelPartition(fmi3Instance instance, fmi3ValueReference 
     }
     return fmi3OK;
   }
-  FILTERED_LOG(comp, fmi3Error, LOG_FMI3_CALL, "fmi3ActivateModelPartition: terminated by an assertion.")
+  FILTERED_LOG(comp, fmi3Error, LOG_FMIX_CALL, "fmi3ActivateModelPartition: terminated by an assertion.")
   return fmi3Error;
 }
