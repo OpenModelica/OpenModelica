@@ -441,11 +441,9 @@ protected
                 //2. if new equation is alias equation
                 // check isAlias / isSimple
                 alias_records := aliasRecords(eqData.simulation); // or aliasRecords(partition.equations)
-                if findSimpleComponent(comp, Pointer.access(eqData.uniqueIndex), map, solved_map, alias_records) then // delete =true
-                  print("isAlias\n");
+                if findSimpleComponent(comp, Pointer.access(eqData.uniqueIndex), map, solved_map, alias_records) then // delete = true
                   //2.1 add to replacements
                   UnorderedMap.add(BVariable.getVarName(comp.var), Util.getOption(Equation.getRHS(Pointer.access(comp.eqn))), replacements);
-                  print("repl after add: "+UnorderedMap.toString(replacements, ComponentRef.toString, Expression.toString,"\n"));
                   //2.2 check if valid, else mark comp for removal
                   // check if valid replacement
                   for keyValueTpl in UnorderedMap.toList(replacements) loop
@@ -2364,7 +2362,6 @@ protected
       then replacements;
 
       else algorithm
-        print("createReplacementRules else part\n");
         // there is no constant binding -> all others will be replaced by one variable
         (alias_vars, collector) := chooseVariableToKeep(list(BVariable.getVarPointer(cr, sourceInfo()) for cr in simple_variables), var_to_keep);
         vars := VariablePointers.fromList(alias_vars);
@@ -2429,7 +2426,6 @@ protected
       then replacements;
 
       else algorithm
-        print("resolveSetPost else part\n");
         // there is no constant binding -> all others will be replaced by one variable
         (alias_vars, collector) := chooseVariableToKeep(list(BVariable.getVarPointer(cr, sourceInfo()) for cr in simple_variables), var_to_keep);
 
