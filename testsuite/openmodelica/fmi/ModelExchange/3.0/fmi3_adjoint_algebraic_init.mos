@@ -1,0 +1,12 @@
+// name: fmi3_adjoint_algebraic_init
+// keywords: FMI 3.0 adjoint initialization algebraic loops
+// status: correct
+
+// The Rust FMI runtime does not implement adjoint derivatives; test target C.
+system("\"" + (if getEnvironmentVar("FMPY_TOOL") == "" then "python3" else getEnvironmentVar("FMPY_TOOL")) + "\" fmi3_adjoint_algebraic_init.py \"" + getInstallationDirectoryPath() + "/bin/omc\""); getErrorString();
+
+// Result:
+// PASS: FMI 3 initialization-only symbolic adjoints
+// 0
+// ""
+// endResult

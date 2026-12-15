@@ -4225,7 +4225,7 @@ match cr
     fullname
 
   else
-    error(sourceInfo(), 'functionContextCref got a cref it does not know how to handle <%crefStrNoUnderscore(cr)%>')
+    error(sourceInfo(), 'functionContextCref got a cref it does not know how to handle <%CodegenUtil.crefStrNoUnderscore(cr)%>')
 end match
 end functionContextCref;
 
@@ -4265,7 +4265,7 @@ match cr
     fullname
 
   else
-    error(sourceInfo(), 'crefNonSimVar got a cref it does not know how to handle <%crefStrNoUnderscore(cr)%>')
+    error(sourceInfo(), 'crefNonSimVar got a cref it does not know how to handle <%CodegenUtil.crefStrNoUnderscore(cr)%>')
 end match
 end functionContextCrefFirstIdentNoUnderscore;
 
@@ -4409,9 +4409,10 @@ template jacCrefs(ComponentRef cr, Context context, Integer ix, Text &sub)
 ::=
  match context
    case JACOBIAN_CONTEXT(name=jacName, jacHT=SOME(jacHT)) then
-     let resultField = if stringEq(jacName, "ADJ") then "resultVarsAdj" else "resultVars"
-     let tmpField = if stringEq(jacName, "ADJ") then "tmpVarsAdj" else "tmpVars"
-     let seedField = if stringEq(jacName, "ADJ") then "seedVarsAdj" else "seedVars"
+    let isAdjoint = match jacName case "FMIDERINITADJ" then true case "FMIDERADJ" then true case "ADJ" then true case _ then false
+     let resultField = if isAdjoint then "resultVarsAdj" else "resultVars"
+     let tmpField = if isAdjoint then "tmpVarsAdj" else "tmpVars"
+     let seedField = if isAdjoint then "seedVarsAdj" else "seedVars"
      match simVarFromHT(cr, jacHT)
      case v as SIMVAR(varKind=BackendDAE.JAC_VAR()) then
        if stringEq(sub, "") then 'jacobian-><%resultField%>[<%jacobianVarIndex(v, context)%>]<%crefCCommentWithVariability(v)%>'
@@ -4440,7 +4441,7 @@ template jacCrefs(ComponentRef cr, Context context, Integer ix, Text &sub)
          case v as SIMVAR(varKind=BackendDAE.SEED_VAR()) then
            if stringEq(sub, "") then 'jacobian-><%seedField%>[<%jacobianVarIndex(v, context)%>]<%crefCCommentWithVariability(v)%>'
            else '(&(jacobian-><%seedField%>[<%jacobianVarIndex(v, context)%>]))<%&sub%><%crefCCommentWithVariability(v)%>'
-         else crefOldSub(cr, ix, &sub)
+         else crefOldSubContext(cr, ix, context, &sub)
 end jacCrefs;
 
 template contextCrefIsPre(ComponentRef cr, Context context, Text &auxFunction, Boolean isPre)
@@ -4482,13 +4483,18 @@ end crefOld;
 template crefOldSub(ComponentRef cr, Integer ix, Text &sub)
  "crefOld for a cref whose subscripts the caller already peeled off into &sub."
 ::=
+  crefOldSubContext(cr, ix, contextOther, &sub)
+end crefOldSub;
+
+template crefOldSubContext(ComponentRef cr, Integer ix, Context context, Text &sub)
+::=
   match cr
   case CREF_IDENT(ident = "xloc") then CodegenUtil.crefStr(cr)
   case CREF_IDENT(ident = "time") then 'data->localData[<%ix%>]->timeValue'
   case CREF_IDENT(ident = "__HOM_LAMBDA") then "data->simulationInfo->lambda"
   case WILD(__) then ''
-  else crefToCStr(cr, ix, false, false, &sub)
-end crefOldSub;
+  else crefToCStrContext(cr, ix, false, false, context, &sub)
+end crefOldSubContext;
 
 /* public */ template crefPre(ComponentRef cr)
  "Generates C equivalent name for component reference.
@@ -4521,14 +4527,29 @@ end crefNonSimVar;
 template crefToCStr(ComponentRef cr, Integer ix, Boolean isPre, Boolean isStart, Text &sub)
  "Helper function to cref."
 ::=
+  crefToCStrContext(cr, ix, isPre, isStart, contextOther, &sub)
+end crefToCStr;
+
+template parentJacobianField(Context context, SimVar v, String forwardField, String adjointField)
+::=
+  match v
+  case SIMVAR(matrixName=SOME(name)) then if SimCodeCodegenUtil.isAdjointJacobian(name) then adjointField else forwardField
+  else match context
+    case JACOBIAN_CONTEXT(name=jacName) then
+      if boolOr(stringEq(jacName, "FMIDERINITADJ"), boolOr(stringEq(jacName, "FMIDERADJ"), stringEq(jacName, "ADJ"))) then adjointField else forwardField
+    else forwardField
+end parentJacobianField;
+
+template crefToCStrContext(ComponentRef cr, Integer ix, Boolean isPre, Boolean isStart, Context context, Text &sub)
+::=
   match cr
   case CREF_IDENT(ident = "time") then "data->localData[0]->timeValue"
   case CREF_IDENT(ident = "$DAE_CJ") then "jacobian->dae_cj"
   case CREF_QUAL(ident = "$PRE", subscriptLst = {}) then
-    (if isPre then error(sourceInfo(), 'Got $PRE for something that is already pre: <%crefStrNoUnderscore(cr)%>')
-    else crefToCStr(componentRef, ix, true, isStart, &sub))
+    (if isPre then error(sourceInfo(), 'Got $PRE for something that is already pre: <%CodegenUtil.crefStrNoUnderscore(cr)%>')
+    else crefToCStrContext(componentRef, ix, true, isStart, context, &sub))
   case CREF_QUAL(ident = "$START") then
-    crefToCStr(componentRef, ix, isPre, true, &sub)
+    crefToCStrContext(componentRef, ix, isPre, true, context, &sub)
   else if boolAnd(boolAnd(Flags.getConfigBool(Flags.NEW_BACKEND), boolNot(Flags.getConfigBool(Flags.SIM_CODE_SCALARIZE))),
                   boolAnd(boolAnd(crefIsScalarWithAllConstSubs(cr), stringEq(&sub, "")),
                           boolAnd(boolNot(listEmpty(crefSubs(crefArrayGetFirstCref(cr)))),
@@ -4539,19 +4560,22 @@ template crefToCStr(ComponentRef cr, Integer ix, Boolean isPre, Boolean isStart,
     let &varFrees = buffer ""
     let &auxFunction = buffer ""
     let &elemSub = buffer '<%indexSubs(crefDims(cr), crefSubs(crefArrayGetFirstCref(cr)), contextOther, &preExp, &varDecls, &varFrees, &auxFunction)%>'
-    crefToCStr(crefStripSubs(cr), ix, isPre, isStart, &elemSub)
+    crefToCStrContext(crefStripSubs(cr), ix, isPre, isStart, context, &elemSub)
   else match cref2simvar(cr, getSimCode())
-    case SIMVAR(aliasvar = ALIAS(varName = varName)) then crefToCStr(varName, ix, isPre, isStart, &sub)
-    case SIMVAR(aliasvar = NEGATEDALIAS(varName = varName), type_=T_BOOL()) then '!(<%crefToCStr(varName, ix, isPre, isStart, &sub)%>)'
-    case SIMVAR(aliasvar = NEGATEDALIAS(varName = varName)) then '-(<%crefToCStr(varName, ix, isPre, isStart, &sub)%>)'
+    case SIMVAR(aliasvar = ALIAS(varName = varName)) then crefToCStrContext(varName, ix, isPre, isStart, context, &sub)
+    case SIMVAR(aliasvar = NEGATEDALIAS(varName = varName), type_=T_BOOL()) then '!(<%crefToCStrContext(varName, ix, isPre, isStart, context, &sub)%>)'
+    case SIMVAR(aliasvar = NEGATEDALIAS(varName = varName)) then '-(<%crefToCStrContext(varName, ix, isPre, isStart, context, &sub)%>)'
     case v as SIMVAR(varKind = JAC_VAR()) then
-      let field = match v.matrixName case SOME("ADJ") then "resultVarsAdj" else "resultVars"
+      let isAdjoint = match context case JACOBIAN_CONTEXT(name=jacName) then match jacName case "FMIDERADJ" then true case "ADJ" then true else false else match v.matrixName case SOME(name) then SimCodeCodegenUtil.isAdjointJacobian(name) else false
+      let field = if isAdjoint then "resultVarsAdj" else "resultVars"
       '(<%if stringEq(sub, "") then "" else "&"%>parentJacobian-><%field%>[<%index%>])<%&sub%><%crefCCommentWithVariability(v)%>'
     case v as SIMVAR(varKind = JAC_TMP_VAR()) then
-      let field = match v.matrixName case SOME("ADJ") then "tmpVarsAdj" else "tmpVars"
+      let isAdjoint = match context case JACOBIAN_CONTEXT(name=jacName) then match jacName case "FMIDERADJ" then true case "ADJ" then true else false else match v.matrixName case SOME(name) then SimCodeCodegenUtil.isAdjointJacobian(name) else false
+      let field = if isAdjoint then "tmpVarsAdj" else "tmpVars"
       '(<%if stringEq(sub, "") then "" else "&"%>parentJacobian-><%field%>[<%index%>])<%&sub%><%crefCCommentWithVariability(v)%>'
     case v as SIMVAR(varKind = SEED_VAR()) then
-      let field = match v.matrixName case SOME("ADJ") then "seedVarsAdj" else "seedVars"
+      let isAdjoint = match context case JACOBIAN_CONTEXT(name=jacName) then match jacName case "FMIDERADJ" then true case "ADJ" then true else false else match v.matrixName case SOME(name) then SimCodeCodegenUtil.isAdjointJacobian(name) else false
+      let field = if isAdjoint then "seedVarsAdj" else "seedVars"
       '(<%if stringEq(sub, "") then "" else "&"%>parentJacobian-><%field%>[<%index%>])<%&sub%><%crefCCommentWithVariability(v)%>'
     case v as SIMVAR(varKind = DAE_RESIDUAL_VAR()) then '(data->simulationInfo->daeModeData->residualVars[<%index%>])<%&sub%><%crefCCommentWithVariability(v)%>'
     case v as SIMVAR(varKind = DAE_AUX_VAR()) then '(data->simulationInfo->daeModeData->auxiliaryVars[<%index%>])<%&sub%><%crefCCommentWithVariability(v)%>'
@@ -4559,10 +4583,10 @@ template crefToCStr(ComponentRef cr, Integer ix, Boolean isPre, Boolean isStart,
       (let s = (if isPre then crefNonSimVar(crefPrefixPre(cr)) else crefNonSimVar(cr))
       if intEq(ix,0) then s
       else '_<%s%>(<%ix%>)')
-    case SIMVAR(index = -1) then error(sourceInfo(), 'crefToCStr got index=-1 for <%variabilityString(varKind)%> <%crefStrNoUnderscore(name)%>')
+    case SIMVAR(index = -1) then error(sourceInfo(), 'crefToCStr got index=-1 for <%variabilityString(varKind)%> <%CodegenUtil.crefStrNoUnderscore(name)%>')
     case v as SIMVAR(__) then varArrayNameValues(v, ix, isPre, isStart, &sub)
     else "CREF_NOT_IDENT_OR_QUAL"
-end crefToCStr;
+end crefToCStrContext;
 
 template crefToIndex(ComponentRef cr)
  "Helper function to cref."
@@ -5323,7 +5347,7 @@ template daeExpCrefLhsSimContext(Exp ecr, Context context, Text &preExp,
   case ecr as CREF(componentRef = cr, ty = t as T_COMPLEX(complexClassType = record_state, varLst = var_lst)) then
     // let vars = var_lst |> v => (", &" + daeExp(makeCrefRecordExp(cr,v), context, &preExp, &varDecls, &auxFunction))
     // '<%mem_simvars%>'
-    error(sourceInfo(), 'daeExpCrefLhsSimContext got record <%crefStrNoUnderscore(cr)%>. This does not make sense. Assigning to records is handled in a different way in the code generator, and reaching here is probably an error...') // '<%ret_var%>.c1'
+    error(sourceInfo(), 'daeExpCrefLhsSimContext got record <%CodegenUtil.crefStrNoUnderscore(cr)%>. This does not make sense. Assigning to records is handled in a different way in the code generator, and reaching here is probably an error...') // '<%ret_var%>.c1'
 
   case ecr as CREF(componentRef=cr, ty=T_ARRAY(ty=aty, dims=dims)) then
     let type = expTypeShort(aty)
@@ -7643,7 +7667,7 @@ template crefVarInfo(ComponentRef cr)
     if intLt(index,0) then
       error(sourceInfo(), 'crefVarInfo got negative index=<%index%> for <%CodegenUtil.crefStr(name)%>')
     else
-      'data->modelData-><%varArrayName(var)%>Data[<%index%>] /* <%crefCComment(var, crefStrNoUnderscore(name))%> */ .info'
+      'data->modelData-><%varArrayName(var)%>Data[<%index%>] /* <%crefCComment(var, CodegenUtil.crefStrNoUnderscore(name))%> */ .info'
 end crefVarInfo;
 
 template crefVarDimension(ComponentRef cr)
@@ -7654,7 +7678,7 @@ template crefVarDimension(ComponentRef cr)
     if intLt(index,0) then
       error(sourceInfo(), 'crefVarDimension got negative index=<%index%> for <%CodegenUtil.crefStr(name)%>')
     else
-      'data->modelData-><%varArrayName(var)%>Data[<%index%>] /* <%crefCComment(var, crefStrNoUnderscore(name))%> */ .dimension'
+      'data->modelData-><%varArrayName(var)%>Data[<%index%>] /* <%crefCComment(var, CodegenUtil.crefStrNoUnderscore(name))%> */ .dimension'
 end crefVarDimension;
 
 template lsVarKind(SimVar var)
@@ -7669,7 +7693,7 @@ template crefIndexWithComment(ComponentRef cr)
 ::=
   match cref2simvar(crefRemovePrePrefix(cr), getSimCode())
     case SIMVAR(index=-1) then crefIndexWithComment(crefRemovePrePrefix(name))
-    case var as SIMVAR(__) then '<%index%> /* <%crefCComment(var, crefStrNoUnderscore(name))%> */'
+    case var as SIMVAR(__) then '<%index%> /* <%crefCComment(var, CodegenUtil.crefStrNoUnderscore(name))%> */'
 end crefIndexWithComment;
 
 template varAttributes(SimVar var, Text &sub)
@@ -7687,7 +7711,7 @@ template crefAttributes(ComponentRef cr)
   case var as SIMVAR(index=-1, varKind=JAC_VAR()) then "dummyREAL_ATTRIBUTE"
   case var as SIMVAR(__) then
     if intLt(index,0) then error(sourceInfo(), 'varAttributes got negative index=<%index%> for <%CodegenUtil.crefStr(name)%>') else
-    'data->modelData-><%varArrayName(var)%>Data[<%index%>] /* <%crefCComment(var, crefStrNoUnderscore(name))%> */ .attribute'
+    'data->modelData-><%varArrayName(var)%>Data[<%index%>] /* <%crefCComment(var, CodegenUtil.crefStrNoUnderscore(name))%> */ .attribute'
 end crefAttributes;
 
 template typeCastContext(Context context, Type ty)
