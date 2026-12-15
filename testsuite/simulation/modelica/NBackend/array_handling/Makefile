@@ -52,6 +52,7 @@ resizableCoveredSparsity.mos \
 resizableSparsityArrayEqn.mos \
 resizableSparsityInner.mos \
 resizableFixedSizeSparsity.mos \
+loopBlocksComponentArray.mos \
 resizablePartialBodyFor.mos \
 resizableConnectChain.mos \
 resizableConnectIf.mos \

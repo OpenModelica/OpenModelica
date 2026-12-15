@@ -948,8 +948,8 @@ protected
         // valid for every size
         strict.iteration_vars := list(wholeVarSlice(v) for v in strict.iteration_vars);
         strict.residual_eqns := list(wholeEqnSlice(e) for e in strict.residual_eqns);
+        strict.residual_eqns := List.flatten(list(restrictedForSlice(e, eq_index) for e in strict.residual_eqns));
         if Flags.getConfigBool(Flags.RESIZABLE_ARRAYS) then
-          strict.residual_eqns := List.flatten(list(restrictedForSlice(e, eq_index) for e in strict.residual_eqns));
           strict.residual_eqns := List.flatten(list(bodyElementFors(e, eq_index) for e in strict.residual_eqns));
         end if;
 
@@ -990,9 +990,9 @@ protected
   end wholeVarSlice;
 
   function restrictedForSlice
-    "a slice of a for-equation with a scalar body over a resizable range that
-     consists of boxes of iterations as whole for-equations over the symbolic
-     sub-ranges"
+    "a slice of a for-equation with a scalar body that consists of boxes of
+     iterations as whole for-equations over the sub-ranges. Without a resizable
+     range only for one box of several iterations, else scalar rows are better."
     input Slice<EquationPointer> slice;
     input Pointer<Integer> eq_index;
     output list<Slice<EquationPointer>> slices = {slice};
@@ -1006,9 +1006,9 @@ protected
       return;
     end if;
     () := match eqn
-      case Equation.FOR_EQUATION() guard Iterator.isResizable(eqn.iter) and
-          Equation.size(Slice.getT(slice), true) == Iterator.size(eqn.iter, true) algorithm
-        iters := restrictedIterators(eqn.iter, slice.indices);
+      case Equation.FOR_EQUATION() guard Equation.size(Slice.getT(slice), true) == Iterator.size(eqn.iter, true) algorithm
+        iters := if Iterator.isResizable(eqn.iter) then restrictedIterators(eqn.iter, slice.indices)
+          else list(i for i guard isSome(i) and Iterator.size(Util.getOption(i)) > 1 in {Resizable.restrictIterator(eqn.iter, slice.indices)});
         if not listEmpty(iters) then
           slices := {};
           for iter in iters loop
