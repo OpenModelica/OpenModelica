@@ -2675,6 +2675,37 @@ public
     type LoopMap = list<LoopDimMap>;
 
     function sparsityLoopBlocks
+      "sparsityLoopBlocksKeep with all frame dimensions, else with fewer leading ones, e.g. the
+      blocks of an array of networks are the networks, with the elements of each one coupled."
+      input StrongComponent comp;
+      input list<ComponentRef> var_crefs;
+      input array<UnorderedMap<ComponentRef, Dependency>> dependencies;
+      input UnorderedMap<ComponentRef, Integer> index_map;
+      input UnorderedSet<ComponentRef> seed_set;
+      input UnorderedMap<ComponentRef, list<ComponentRef>> inner_map;
+      input UnorderedMap<ComponentRef, list<ComponentRef>> inner_keys;
+      input Templates template_map;
+      input UnorderedMap<ComponentRef, SliceAliases> slice_map;
+      input UnorderedMap<ComponentRef, list<ComponentRef>> seed_elements;
+      output Boolean success;
+      output Iterator block_iter;
+      output list<ComponentRef> block_keys;
+      output UnorderedMap<ComponentRef, Dependency> block_seeds;
+    protected
+      Integer n;
+    algorithm
+      (success, block_iter, block_keys, block_seeds, n) := sparsityLoopBlocksKeep(comp, var_crefs, dependencies, index_map,
+        seed_set, inner_map, inner_keys, template_map, slice_map, seed_elements, 0);
+      for keep in n - 1:-1:1 loop
+        if success then
+          return;
+        end if;
+        (success, block_iter, block_keys, block_seeds) := sparsityLoopBlocksKeep(comp, var_crefs, dependencies, index_map,
+          seed_set, inner_map, inner_keys, template_map, slice_map, seed_elements, keep);
+      end for;
+    end sparsityLoopBlocks;
+
+    function sparsityLoopBlocksKeep
       "An algebraic loop of for-equations is a set of independent blocks if every loop variable
       occurs with the same shift relative to the block (the frame of the residual): each frame
       dimension of an equation is a shifted block dimension (j_p = i_k + d) or fixed (j_p = 1), such
@@ -2693,10 +2724,13 @@ public
       input Templates template_map;
       input UnorderedMap<ComponentRef, SliceAliases> slice_map;
       input UnorderedMap<ComponentRef, list<ComponentRef>> seed_elements;
+      input Integer keep "the leading block dimensions that tell the blocks apart, the others are
+        whole in a block (shifts do not matter); 0 for all";
       output Boolean success = false;
       output Iterator block_iter = Iterator.EMPTY() "the frame of the blocks";
       output list<ComponentRef> block_keys = {} "the loop variables in the block frame";
       output UnorderedMap<ComponentRef, Dependency> block_seeds = UnorderedMap.new<Dependency>(ComponentRef.hash, ComponentRef.isEqual);
+      output Integer n = 0 "the block dimensions";
     protected
       list<Pointer<Equation>> eqns;
       UnorderedSet<ComponentRef> loop_vars = UnorderedSet.new(ComponentRef.hash, ComponentRef.isEqual);
@@ -2707,7 +2741,11 @@ public
       UnorderedMap<ComponentRef, ComponentRef> keys = UnorderedMap.new<ComponentRef>(ComponentRef.hash, ComponentRef.isEqual);
       list<ComponentRef> block_iters, frame, occs, others, seeds = {}, deps;
       ComponentRef eqn_name, stripped;
-      Integer eqn_index, n;
+      Integer eqn_index, kept;
+      array<Option<LoopDimMap>> ds;
+      Boolean found;
+      list<Expression> frame_ranges;
+      list<Option<Iterator>> frame_maps;
       Iterator iter;
       Boolean changed, ok;
       Dependency dep;
@@ -2745,6 +2783,7 @@ public
       (_, block_iters, _, _) := listHead(infos);
       block_iter := UnorderedMap.getSafe(Util.tuple41(listHead(infos)), eqn_iters, sourceInfo());
       n := listLength(block_iters);
+      kept := if keep > 0 and keep < n then keep else n;
       UnorderedMap.add(Util.tuple41(listHead(infos)), list((k, Expression.INTEGER(0)) for k in 1:n), shifts);
 
       // propagate the shifts of the equations and the index maps of the loop variables
@@ -2755,28 +2794,37 @@ public
           (eqn_name, frame, occs, _) := info;
           od := UnorderedMap.get(eqn_name, shifts);
           if isNone(od) then
+            ds := arrayCreate(listLength(frame), NONE());
+            found := false;
             for c in occs loop
               if UnorderedMap.contains(ComponentRef.stripSubscriptsAll(c), maps) then
-                (ok, d) := sparsityLoopShift(c, frame, UnorderedMap.getSafe(ComponentRef.stripSubscriptsAll(c), maps, sourceInfo()));
+                ok := sparsityLoopShift(c, frame, UnorderedMap.getSafe(ComponentRef.stripSubscriptsAll(c), maps, sourceInfo()), kept, kept < n, ds);
                 if not ok then return; end if;
-                UnorderedMap.add(eqn_name, d, shifts);
-                od := SOME(d);
-                changed := true;
-                break;
+                found := true;
               end if;
             end for;
+            if found then
+              // a dimension no occurrence fixes is free in the block
+              if Array.any(ds, isNone) and kept == n then return; end if;
+              d := list(Util.getOptionOrDefault(o, (n, Expression.INTEGER(0))) for o in ds);
+              UnorderedMap.add(eqn_name, d, shifts);
+              od := SOME(d);
+              changed := true;
+            end if;
           end if;
           if isSome(od) then
             SOME(d) := od;
             for c in occs loop
-              (ok, m) := sparsityLoopMap(c, frame, d);
+              (ok, m) := sparsityLoopMap(c, frame, d, kept);
               if not ok then return; end if;
               stripped := ComponentRef.stripSubscriptsAll(c);
               if UnorderedMap.contains(stripped, maps) then
-                if not sparsityLoopMapEqual(m, UnorderedMap.getSafe(stripped, maps, sourceInfo())) then return; end if;
+                (ok, m) := sparsityLoopMapMerge(m, UnorderedMap.getSafe(stripped, maps, sourceInfo()), kept);
+                if not ok then return; end if;
+                UnorderedMap.add(stripped, m, maps);
               else
                 UnorderedMap.add(stripped, m, maps);
-                UnorderedMap.add(stripped, sparsityLoopToBlock(c, frame, d, block_iters), keys);
+                UnorderedMap.add(stripped, sparsityLoopToBlock(c, frame, d, block_iters, kept), keys);
                 changed := true;
               end if;
             end for;
@@ -2800,7 +2848,7 @@ public
           deps := List.flatten(list(sparsityExpandForeignIterators(x, own_iters, seed_elements) for x in deps));
           for x in deps loop
             if sparsityInSet(x, seed_set) or UnorderedSet.contains(x, seed_set) then
-              stripped := sparsityLoopToBlock(x, frame, d, block_iters);
+              stripped := sparsityLoopToBlock(x, frame, d, block_iters, kept);
               seeds := stripped :: seeds;
               UnorderedMap.add(stripped, dep, block_seeds);
             end if;
@@ -2808,6 +2856,10 @@ public
         end for;
       end for;
       seeds := UnorderedSet.unique_list(seeds, ComponentRef.hash, ComponentRef.isEqual);
+      if kept < n then
+        (block_iters, frame_ranges, frame_maps) := Iterator.getFrames(block_iter);
+        block_iter := Iterator.fromFrames(List.firstN(List.zip3(block_iters, frame_ranges, frame_maps), kept));
+      end if;
 
       for v in UnorderedSet.toList(loop_vars) loop
         sparsityAddInner(v, list(if sparsityCrefHasIterator(c) then ComponentRef.stripSubscriptsAll(c) else c for c in seeds), inner_map, inner_keys);
@@ -2819,7 +2871,7 @@ public
           + " depend on " + List.toString(seeds, ComponentRef.toString) + "\n");
       end if;
       success := true;
-    end sparsityLoopBlocks;
+    end sparsityLoopBlocksKeep;
 
     function sparsityInSet
       input ComponentRef cref;
@@ -2860,6 +2912,7 @@ public
       input ComponentRef cref;
       input list<ComponentRef> frame;
       input LoopMap d;
+      input Integer keep "block dimensions after it have no offsets";
       output Boolean ok = true;
       output list<LoopDimMap> map = {};
     protected
@@ -2876,6 +2929,9 @@ public
           // j_p + o with j_p = i_k + c or j_p = c
           dim := (Util.tuple21(listGet(d, Util.tuple21(dim))), sparsitySimplify(Expression.MULTARY(
             {Util.tuple22(dim), Util.tuple22(listGet(d, Util.tuple21(dim)))}, {}, Operator.makeAdd(Type.INTEGER()))));
+          if Util.tuple21(dim) > keep then
+            dim := (Util.tuple21(dim), Expression.INTEGER(0));
+          end if;
         end if;
         map := dim :: map;
       end for;
@@ -2887,10 +2943,11 @@ public
       input ComponentRef cref;
       input list<ComponentRef> frame;
       input list<LoopDimMap> map;
+      input Integer keep "block dimensions after it have no offsets";
+      input Boolean wholeDims "true if some block dimensions are whole in a block";
+      input array<Option<LoopDimMap>> ds "the transform of the frame dimensions, updated";
       output Boolean ok = true;
-      output LoopMap d = {};
     protected
-      array<Option<LoopDimMap>> ds = arrayCreate(listLength(frame), NONE());
       LoopDimMap target, entry;
       list<Subscript> subs = ComponentRef.subscriptsAllFlat(cref);
       Boolean b;
@@ -2908,29 +2965,54 @@ public
           ok := false;
           return;
         end if;
-        if Util.tuple21(dim) > 0 then
+        if Util.tuple21(dim) > 0 and wholeDims and Util.tuple21(target) == 0 then
+          // the fixed index may be of a whole dimension, the dimension stays open
+          ok := true;
+        elseif Util.tuple21(dim) > 0 then
           // j_p + o = i_k + c (or the fixed index c): j_p = i_k + c - o (or c - o)
-          shift := sparsitySimplify(Expression.BINARY(Util.tuple22(target), Operator.makeSub(Type.INTEGER()), Util.tuple22(dim)));
+          shift := if Util.tuple21(target) > keep then Expression.INTEGER(0)
+            else sparsitySimplify(Expression.BINARY(Util.tuple22(target), Operator.makeSub(Type.INTEGER()), Util.tuple22(dim)));
           entry := (Util.tuple21(target), shift);
-          if isSome(ds[Util.tuple21(dim)]) then
+          if isSome(ds[Util.tuple21(dim)]) and not (Util.tuple21(target) > keep and Util.tuple21(Util.getOption(ds[Util.tuple21(dim)])) > keep) then
             if not sparsityLoopMapEqual({Util.getOption(ds[Util.tuple21(dim)])}, {entry}) then
               ok := false;
               return;
             end if;
           end if;
           arrayUpdate(ds, Util.tuple21(dim), SOME(entry));
-        elseif not sparsityLoopMapEqual({dim}, {target}) then
-          // a fixed subscript has to address the same fixed index
+        elseif Util.tuple21(target) <= keep and not sparsityLoopMapEqual({dim}, {target}) then
+          // a fixed subscript has to address the same fixed index, unless the dimension is whole in a block
           ok := false;
           return;
         end if;
       end for;
-      if Array.any(ds, isNone) then
-        ok := false;
-        return;
-      end if;
-      d := list(Util.getOption(o) for o in ds);
     end sparsityLoopShift;
+
+    function sparsityLoopMapMerge
+      "the index maps of two occurrences of a variable merged, entries of dimensions
+       after keep are whole in a block and also match a fixed index"
+      input list<LoopDimMap> m1;
+      input list<LoopDimMap> m2;
+      input Integer keep;
+      output Boolean ok = listLength(m1) == listLength(m2);
+      output list<LoopDimMap> m = {};
+    protected
+      LoopDimMap e1, e2;
+    algorithm
+      if not ok then return; end if;
+      for tpl in List.zip(m1, m2) loop
+        (e1, e2) := tpl;
+        if sparsityLoopMapEqual({e1}, {e2}) or (Util.tuple21(e1) > keep and (Util.tuple21(e2) == 0 or Util.tuple21(e2) > keep)) then
+          m := e1 :: m;
+        elseif Util.tuple21(e2) > keep and Util.tuple21(e1) == 0 then
+          m := e2 :: m;
+        else
+          ok := false;
+          return;
+        end if;
+      end for;
+      m := listReverse(m);
+    end sparsityLoopMapMerge;
 
     function sparsityLoopMapEqual
       input list<LoopDimMap> m1;
@@ -2954,6 +3036,7 @@ public
       input list<ComponentRef> frame;
       input LoopMap d;
       input list<ComponentRef> block_iters;
+      input Integer keep "subscripts with the block iterators after it are whole";
       output ComponentRef res;
     protected
       UnorderedMap<ComponentRef, Expression> bindings = UnorderedMap.new<Expression>(ComponentRef.hash, ComponentRef.isEqual);
@@ -2965,7 +3048,20 @@ public
           else Util.tuple22(Util.tuple22(tpl)), bindings);
       end for;
       res := ComponentRef.mapExp(ComponentRef.mapExp(cref, function sparsityBind(bindings = bindings)), sparsitySimplify);
+      if keep < listLength(block_iters) then
+        res := ComponentRef.mapSubscripts(res, function sparsityWholeIfContains(iters = List.stripN(block_iters, keep)), true);
+      end if;
     end sparsityLoopToBlock;
+
+    function sparsityWholeIfContains
+      "the whole dimension if the subscript contains one of the iterators"
+      input output Subscript sub;
+      input list<ComponentRef> iters;
+    algorithm
+      if not Subscript.isWhole(sub) and List.any(iters, function Expression.containsCref(exp = Subscript.toExp(sub))) then
+        sub := Subscript.WHOLE();
+      end if;
+    end sparsityWholeIfContains;
 
     function sparsityLoopResolve
       "the dependencies of a cref that is no loop variable, like for the other equations"
