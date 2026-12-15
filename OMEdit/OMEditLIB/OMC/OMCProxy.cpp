@@ -3376,6 +3376,21 @@ bool OMCProxy::translateModel(QString className, QString simualtionParameters)
 }
 
 /*!
+ * \brief OMCProxy::buildModel
+ * Translates the model and builds the simulation executable.
+ * \param className
+ * \param simulationParameters
+ * \return true if the executable was built.
+ */
+bool OMCProxy::buildModel(QString className, QString simulationParameters)
+{
+  sendCommand("buildModel(" + className + "," + simulationParameters + ")");
+  const QStringList res = StringHandler::unparseStrings(getResult());
+  printMessagesStringInternal();
+  return !res.isEmpty() && !res.first().isEmpty();
+}
+
+/*!
  * \brief OMCProxy::readSimulationResultSize
  * Reads the simulation result size.
  * \param fileName

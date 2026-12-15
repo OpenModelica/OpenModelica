@@ -289,6 +289,12 @@ public:
   QString getFileName() const {return mFileName;}
   void setTargetLanguage(const QString &targetLanguage) {mTargetLanguage = targetLanguage;}
   QString getTargetLanguage() const {return mTargetLanguage;}
+  // omc links the objects of these targets itself, without a C compiler.
+  bool isLinkedByOmc() const {return mTargetLanguage == QLatin1String("cranelift") || mTargetLanguage == QLatin1String("llvm");}
+  bool isNativeExecutable() const {
+    return isLinkedByOmc() || mTargetLanguage == QLatin1String("C") || mTargetLanguage == QLatin1String("Cpp")
+        || mTargetLanguage == QLatin1String("C+Rust") || mTargetLanguage == QLatin1String("C.new");
+  }
 private:
   QString mClassName;
   QString mStartTime;

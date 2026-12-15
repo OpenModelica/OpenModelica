@@ -233,6 +233,7 @@ public:
   bool deleteInitialState(QString className, QString state);
   bool updateInitialState(QString className, QString state, QString annotation);
   bool translateModel(QString className, QString simualtionParameters);
+  bool buildModel(QString className, QString simulationParameters);
   int readSimulationResultSize(QString fileName);
   QStringList readSimulationResultVars(QString fileName);
   bool closeSimulationResultFile();

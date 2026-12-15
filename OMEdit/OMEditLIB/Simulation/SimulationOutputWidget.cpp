@@ -670,6 +670,16 @@ void SimulationOutputWidget::embeddedServerInitialized()
  */
 void SimulationOutputWidget::compileModel()
 {
+  if (mSimulationOptions.isLinkedByOmc()) {
+    // buildModel has linked the model; its log has the link command and output.
+    QFile logFile(QString("%1/%2.log").arg(mSimulationOptions.getWorkingDirectory(), mSimulationOptions.getOutputFileName()));
+    if (logFile.open(QIODevice::ReadOnly)) {
+      writeCompilationOutput(QString::fromUtf8(logFile.readAll()), Style::messagesCommandColor());
+    }
+    compilationProcessFinishedHelper(0, QProcess::NormalExit);
+    runPostCompilation();
+    return;
+  }
   mpCompilationProcess = new QProcess;
   mpCompilationProcess->setWorkingDirectory(mSimulationOptions.getWorkingDirectory());
   connect(mpCompilationProcess, &QProcess::started, this, &SimulationOutputWidget::compilationProcessStarted);
