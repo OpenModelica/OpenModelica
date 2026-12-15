@@ -23,6 +23,7 @@ mergedPipeSparsity.mos \
 mergedJunctionSparsity.mos \
 sparsityLiteralKeys.mos \
 sparsityScalarTemplates.mos \
+sparsityWholeMiddle.mos \
 sparsityNegatedAlias.mos \
 raggedComponentArrays.mos \
 scalarDivArray.mos \
