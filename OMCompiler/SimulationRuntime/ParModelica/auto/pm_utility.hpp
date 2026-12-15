@@ -93,6 +93,14 @@ bool sets_intersect(const SetType& set1, const SetType& set2) {
     return false;
 }
 
+/*! Appends what `map` holds for `key`, if anything, to `found`. */
+template <typename MapType, typename VectorType>
+void append_found(const MapType& map, const typename MapType::key_type& key, VectorType& found) {
+    typename MapType::const_iterator iter = map.find(key);
+    if (iter != map.end())
+        found.insert(found.end(), iter->second.begin(), iter->second.end());
+}
+
 /*! Adds the records and arrays the variable `name` is a part of to `wholes`:
     `r` and `r.a` for `r.a[1]`, `der(x)` for `der(x[1])`. */
 template <typename SetType>

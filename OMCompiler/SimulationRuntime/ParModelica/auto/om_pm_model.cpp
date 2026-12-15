@@ -37,11 +37,14 @@
 
 #include "om_pm_model.hpp"
 
+#include <algorithm>
 #include <atomic>
 #include <csetjmp>
 #include <cstdlib>
 #include <cstring>
 #include <fstream>
+#include <unordered_map>
+#include <vector>
 // #include <pugixml.hpp>
 
 #include "json.hpp"
@@ -427,6 +430,17 @@ void OMModel::load_from_json(TaskSystemT& task_system, const std::string& eq_to_
 
     f_s >> jmodel_info;
 
+    // The tasks that define a variable, and the ones that define a part of it
+    // (a record or an array): what Equation::depends_on tests, looked up by
+    // name instead of comparing every pair of tasks. A task is named by its
+    // position in node_ids here.
+    typedef TaskSystemT::ClusterIdType                  ClusterIdType;
+    std::unordered_map<std::string, std::vector<long>> definers;
+    std::unordered_map<std::string, std::vector<long>> part_definers;
+    std::vector<ClusterIdType>                         node_ids;
+    std::vector<long>                                  parents;
+    std::vector<ClusterIdType>                         parent_ids;
+
     long node_count = 0;
     for (auto& eq : jmodel_info[eq_to_read]) {
 
@@ -451,8 +465,30 @@ void OMModel::load_from_json(TaskSystemT& task_system, const std::string& eq_to_
         load_equation(current_node, eq);
         current_node.update_wholes();
 
+        parents.clear();
+        for (const std::string& use : current_node.rhs) {
+            utility::append_found(definers, use, parents);
+            utility::append_found(part_definers, use, parents);
+        }
+        for (const std::string& use : current_node.rhs_wholes) {
+            utility::append_found(definers, use, parents);
+        }
+        std::sort(parents.begin(), parents.end());
+        parents.erase(std::unique(parents.begin(), parents.end()), parents.end());
+        parent_ids.clear();
+        for (long parent : parents) {
+            parent_ids.push_back(node_ids[parent]);
+        }
+
+        for (const std::string& def : current_node.lhs) {
+            definers[def].push_back(node_count);
+        }
+        for (const std::string& def : current_node.lhs_wholes) {
+            part_definers[def].push_back(node_count);
+        }
+
         ++node_count;
-        task_system.add_node(current_node);
+        node_ids.push_back(task_system.add_node(current_node, parent_ids));
     }
 
     std::cout << "Number of tasks      = " << node_count << std::endl;
