@@ -2498,6 +2498,9 @@ public
         then uniformArrayElement(body);
       case CALL() guard Call.isNamed(exp.call, "fill")
         then uniformArrayElement(listHead(Call.arguments(exp.call)));
+      case ARRAY() guard arrayLength(exp.elements) > 0 and
+                         Array.all(exp.elements, function isEqual(exp2 = arrayGet(exp.elements, 1)))
+        then uniformArrayElement(arrayGet(exp.elements, 1));
       case _ guard not Type.isArray(typeOf(exp)) then SOME(exp);
       else NONE();
     end match;
