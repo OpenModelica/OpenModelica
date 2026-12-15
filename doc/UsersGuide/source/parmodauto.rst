@@ -40,7 +40,8 @@ JSON export/import. They are passed to the generated executable (e.g. via
   -parmodClustering=NAME               select the clustering strategy
                                        (default, fixed_width_min_height,
                                        merge_across_levels, none)
-  -parmodClustersPerLevel=INT          max clusters per level for the default clustering
+  -parmodClustersPerLevel=INT          clusters per level for the default clustering
+                                       (default: the number of threads)
 
   -parmodExportTaskGraph=FILE          export the final task graph + clustering as JSON
   -parmodDumpStages=PREFIX             export one JSON snapshot before and after every
@@ -52,8 +53,10 @@ The clustering strategies are:
 
 ``default``
   Merge a task with its only parent and its siblings up to a cost limit, then
-  merge the clusters of every level into a limited number of clusters of about
-  the same measured cost.
+  merge the clusters of every level into one cluster for each thread. A
+  cluster is a run of equations that follow each other in the model, cut so
+  that the clusters of a level have about the same measured cost. A level that
+  costs very little gets fewer clusters.
 
 ``fixed_width_min_height``
   Put the tasks of every level into as many lanes as there are threads and

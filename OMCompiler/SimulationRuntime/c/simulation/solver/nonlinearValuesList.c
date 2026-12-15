@@ -74,6 +74,8 @@ VALUES_LIST* allocValueList(unsigned int numberOfList, unsigned int valueSize)
 
   for(i=0; i<numberOfList; i++) {
     valueList[i].valueList = allocList(valueListAlloc, valueListFree, valueListCopy);
+    /* All values of a list have the same size. */
+    listReuseNodes(valueList[i].valueList);
   }
 
   return valueList;

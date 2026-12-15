@@ -271,11 +271,6 @@ impl TaskSystem {
     fn cost_key(&self, v: usize) -> (f64, usize) {
         (self.cluster(v).cost, self.out_degree(v))
     }
-    fn less(&self, a: usize, b: usize) -> bool {
-        let (ca, da) = self.cost_key(a);
-        let (cb, db) = self.cost_key(b);
-        if ca == cb { da < db } else { ca < cb }
-    }
     /// `std::sort(rbegin, rend, cccbi)`: decreasing cost.
     fn sort_decreasing(&self, ids: &mut [usize]) {
         ids.sort_by(|&a, &b| {
@@ -285,15 +280,6 @@ impl TaskSystem {
                 .unwrap_or(core::cmp::Ordering::Equal)
                 .then(db.cmp(&da))
         });
-    }
-    fn min_element(&self, ids: &[usize]) -> usize {
-        let mut best = ids[0];
-        for &v in &ids[1..] {
-            if self.less(v, best) {
-                best = v;
-            }
-        }
-        best
     }
 
     /// `TaskCluster::profile_execute`: time every task, the cluster's cost is their sum.
@@ -439,24 +425,71 @@ fn cluster_merge_common(s: &mut TaskSystem) {
     s.levels_valid = false;
 }
 
-fn cluster_merge_level_for_bins(s: &mut TaskSystem, cfg: &Config) {
-    let mut cluster_cap = 8usize;
-    if cfg.clusters_per_level > 0 {
-        cluster_cap = cfg.clusters_per_level as usize;
+/// The cost below which a level gets fewer clusters than threads: a cluster has
+/// to be worth giving to another thread. In ms, as the costs of the clusters.
+const MIN_CLUSTER_COST: f64 = 0.01;
+
+/// The clusters of one level, in the order of the sequential evaluation, cut into
+/// `bins` runs of about the same cost: for each run the clusters it holds. Without
+/// costs every cluster counts the same. The equations of one component are
+/// neighbours in that order and read and write neighbouring variables, so a run
+/// keeps them together; picking the clusters by cost spread every component over
+/// all bins.
+fn consecutive_bins(costs: &[f64], bins: usize) -> Vec<Vec<usize>> {
+    let level_cost: f64 = costs.iter().map(|c| c.max(0.0)).sum();
+    let by_cost = level_cost > 0.0;
+    let total = if by_cost { level_cost } else { costs.len() as f64 };
+    let mut runs: Vec<Vec<usize>> = Vec::new();
+    let mut so_far = 0.0;
+    for (i, cost) in costs.iter().enumerate() {
+        // The clusters that are left must be enough to give each bin that is
+        // left at least one.
+        let clusters_left = costs.len() - i;
+        let bins_left = bins - runs.len();
+        let share_reached = so_far >= total * runs.len() as f64 / bins as f64;
+        if runs.is_empty() || (bins_left > 0 && (share_reached || clusters_left <= bins_left)) {
+            runs.push(Vec::new());
+        }
+        runs.last_mut().unwrap().push(i);
+        so_far += if by_cost { cost.max(0.0) } else { 1.0 };
     }
-    let nr_of_clusters = (s.max_num_threads * 2).min(cluster_cap).max(1);
+    runs
+}
+
+fn cluster_merge_level_for_bins(s: &mut TaskSystem, cfg: &Config) {
+    // One cluster for each thread on a level: with more of them a thread gets a
+    // second one while the others wait for the level to end.
+    let configured = cfg.clusters_per_level > 0;
+    let nr_of_clusters = if configured {
+        cfg.clusters_per_level as usize
+    } else {
+        s.max_num_threads
+    }
+    .max(1);
     s.ensure_levels();
     for l in 1..s.levels.len() {
-        if s.levels[l].len() <= nr_of_clusters {
+        let mut level = core::mem::take(&mut s.levels[l]);
+        level.sort_by_key(|&v| s.cluster(v).tasks.iter().map(|t| t.task_id).min().unwrap_or(u32::MAX));
+        let costs: Vec<f64> = level.iter().map(|&v| s.cluster(v).cost).collect();
+        let level_cost: f64 = costs.iter().map(|c| c.max(0.0)).sum();
+        let mut level_clusters = nr_of_clusters;
+        if level_cost > 0.0 && !configured {
+            level_clusters = level_clusters.min((level_cost / MIN_CLUSTER_COST) as usize).max(1);
+        }
+        if level.len() <= level_clusters {
+            s.levels[l] = level;
             continue;
         }
-        let mut level = core::mem::take(&mut s.levels[l]);
-        s.sort_decreasing(&mut level);
-        let (accepted, rest) = level.split_at(nr_of_clusters);
-        let accepted = accepted.to_vec();
-        for &v in rest {
-            let smallest = s.min_element(&accepted);
-            s.concat(smallest, v);
+        let mut accepted = Vec::new();
+        for run in consecutive_bins(&costs, level_clusters) {
+            let bin = level[run[0]];
+            for &i in &run[1..] {
+                s.concat(bin, level[i]);
+            }
+            // The order of the sequential evaluation is a valid order for the
+            // tasks of a cluster as well.
+            s.cluster_mut(bin).tasks.sort_by_key(|t| t.task_id);
+            accepted.push(bin);
         }
         s.levels[l] = accepted;
     }
@@ -1451,6 +1484,24 @@ struct Node {
     rhs: BTreeSet<String>,
 }
 
+/// The records and arrays the variable `name` is a part of: `r` and `r.a` for
+/// `r.a[1]`, `der(x)` for `der(x[1])`.
+fn enclosing_variables(name: &str) -> impl Iterator<Item = String> + '_ {
+    let der = name.strip_prefix("der(").and_then(|v| v.strip_suffix(')'));
+    let var = der.unwrap_or(name);
+    var.match_indices(['.', '[']).map(move |(pos, _)| match der {
+        Some(_) => format!("der({})", &var[..pos]),
+        None => var[..pos].to_string(),
+    })
+}
+
+/// `Equation::depends_on`: `n` reads something `p` defines. A record or an array
+/// can be defined as a whole and read by part (`r := f(x)` and `y = r.a`), or the
+/// other way around.
+fn depends_on(n: &Node, n_rhs_wholes: &BTreeSet<String>, p: &Node, p_lhs_wholes: &BTreeSet<String>) -> bool {
+    !n.rhs.is_disjoint(&p.lhs) || !n_rhs_wholes.is_disjoint(&p.lhs) || !n.rhs.is_disjoint(p_lhs_wholes)
+}
+
 fn eq_fatal(index: i32, what: &str) -> &'static str {
     leak_error(format!("{index} : {what}"))
 }
@@ -1586,20 +1637,29 @@ pub fn load_ode_json(path: &str) -> Result<ParmodInfo> {
         load_equation(&mut n, eq)?;
         nodes.push(n);
     }
-    let tasks = nodes
+    Ok(ParmodInfo {
+        tasks: task_dependencies(&nodes),
+    })
+}
+
+/// `TaskSystem_v2::add_node`: an edge from every earlier task defining something
+/// this one reads.
+fn task_dependencies(nodes: &[Node]) -> Vec<ParmodTask> {
+    let wholes =
+        |names: &BTreeSet<String>| -> BTreeSet<String> { names.iter().flat_map(|v| enclosing_variables(v)).collect() };
+    let lhs_wholes: Vec<_> = nodes.iter().map(|n| wholes(&n.lhs)).collect();
+    let rhs_wholes: Vec<_> = nodes.iter().map(|n| wholes(&n.rhs)).collect();
+    nodes
         .iter()
         .enumerate()
         .map(|(j, n)| ParmodTask {
             eq_index: n.index,
-            parents: nodes[..j]
-                .iter()
-                .enumerate()
-                .filter(|(_, p)| n.rhs.iter().any(|u| p.lhs.contains(u)))
-                .map(|(i, _)| i as u32)
+            parents: (0..j)
+                .filter(|&i| depends_on(n, &rhs_wholes[j], &nodes[i], &lhs_wholes[i]))
+                .map(|i| i as u32)
                 .collect(),
         })
-        .collect();
-    Ok(ParmodInfo { tasks })
+        .collect()
 }
 
 // ───────────────────────────── schedulers ─────────────────────────────
@@ -2089,6 +2149,47 @@ mod tests {
                 },
             ],
         }
+    }
+
+    fn node(index: i32, lhs: &[&str], rhs: &[&str]) -> Node {
+        Node {
+            index,
+            lhs: lhs.iter().map(|s| s.to_string()).collect(),
+            rhs: rhs.iter().map(|s| s.to_string()).collect(),
+        }
+    }
+
+    #[test]
+    fn a_level_is_cut_into_runs_of_consecutive_clusters() {
+        // Equal costs: equal runs.
+        assert_eq!(consecutive_bins(&[1.0; 6], 2), [vec![0, 1, 2], vec![3, 4, 5]]);
+        // The cut is where the cost so far reaches the share of the bins before it.
+        assert_eq!(
+            consecutive_bins(&[4.0, 1.0, 1.0, 1.0, 1.0], 2),
+            [vec![0], vec![1, 2, 3, 4]]
+        );
+        // An expensive cluster at the end still leaves a cluster for every bin.
+        assert_eq!(
+            consecutive_bins(&[1.0, 1.0, 1.0, 9.0], 3),
+            [vec![0, 1], vec![2], vec![3]]
+        );
+        // Without costs every cluster counts the same.
+        assert_eq!(consecutive_bins(&[0.0; 5], 2), [vec![0, 1, 2], vec![3, 4]]);
+    }
+
+    #[test]
+    fn a_part_depends_on_its_whole() {
+        let nodes = [
+            node(1, &["r"], &["p", "h"]),
+            node(2, &["rho"], &["r.rho"]),
+            node(3, &["a[1]"], &["x"]),
+            node(4, &["a[2]"], &["a[1]"]),
+            node(5, &["y"], &["a"]),
+            node(6, &["der(z)"], &["x"]),
+            node(7, &["w"], &["der(z[2])", "rho2"]),
+        ];
+        let parents: Vec<Vec<u32>> = task_dependencies(&nodes).into_iter().map(|t| t.parents).collect();
+        assert_eq!(parents, [vec![], vec![0], vec![], vec![2], vec![2, 3], vec![], vec![5]]);
     }
 
     #[test]

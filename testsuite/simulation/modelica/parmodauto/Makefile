@@ -1,7 +1,11 @@
 TEST = ../../../rtest -v
 
 TESTFILES = \
+ConsecutiveBins.mos \
+ErrorInTask.mos \
+ResidualErrorInTask.mos \
 TaskGraphDependencies.mos \
+RecordDependencies.mos \
 MergeAcrossLevels.mos \
 Modelica.Electrical.Analog.Examples.CauerLowPassSC.mos \
 Modelica.Fluid.Examples.BranchingDynamicPipes.mos

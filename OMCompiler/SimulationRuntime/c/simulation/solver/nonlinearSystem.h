@@ -48,7 +48,7 @@ typedef void* NLS_SOLVER_DATA;
 
 typedef struct NLS_USERDATA {
   DATA *data;
-  threadData_t *threadData;
+  threadData_t *threadData;             /* Of the thread that solves the system: set by each solve */
 
   int sysNumber;                        /* System index, for print messages only */
   NONLINEAR_SYSTEM_DATA* nlsData;       /* Pointer to nonlinear system data */

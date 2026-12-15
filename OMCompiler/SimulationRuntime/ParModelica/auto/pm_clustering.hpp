@@ -37,6 +37,7 @@
 #include "pm_runtime_config.hpp"
 #include <algorithm>
 #include <cstdlib>
+#include <limits>
 #include <vector>
 #include <map>
 #include <set>
@@ -360,30 +361,31 @@ struct cluster_merge_level_for_bins {
 
         typedef typename TaskSystemType::GraphType     GraphType;
         typedef typename TaskSystemType::ClusterLevels ClusterLevels;
-        // typedef typename TaskSystemType::ClusterType ClusterType;
-        // typedef typename TaskSystemType::ClusterIdType ClusterIdType;
+        typedef typename TaskSystemType::ClusterType   ClusterType;
+        typedef typename TaskSystemType::ClusterIdType ClusterIdType;
 
         typedef typename ClusterLevels::value_type SameLevelClusterIdsType;
 
         ClusterLevels& clusters_by_level = task_system.clusters_by_level;
         GraphType&     sys_graph = task_system.sys_graph;
 
-        /*! Decouple the per-level cluster count from the raw core count.
-            Using max_num_threads*2 means a many-core machine fragments every
-            level into many tiny clusters, so TBB's per-node scheduling overhead
-            dominates the (small) per-cluster work and the parallel run ends up
-            slower than serial. We cap the number of clusters per level at a
-            fixed, tunable bound so clusters stay coarse regardless of core
-            count; the TBB flow graph still load-balances them across all
-            threads. Override with the parmodClustersPerLevel flag (or the
-            PARMOD_CLUSTERS_PER_LEVEL env var), resolved by parmod_config(). */
-        unsigned cluster_cap = 8;
-        int      configured_cap = parmod_config().clusters_per_level;
-        if (configured_cap > 0)
-            cluster_cap = (unsigned)configured_cap;
-        unsigned nr_of_clusters = std::min((unsigned)(task_system.max_num_threads * 2), cluster_cap);
+        /*! One cluster for each thread on a level. With more clusters than
+            threads a thread gets a second one while the others wait for the
+            level to end: 8 clusters took as long on 5 and 6 threads as on 4.
+            The parmodClustersPerLevel flag (or the PARMOD_CLUSTERS_PER_LEVEL
+            environment variable) sets another number. */
+        unsigned  nr_of_clusters = (unsigned)task_system.max_num_threads;
+        const int configured = parmod_config().clusters_per_level;
+        if (configured > 0)
+            nr_of_clusters = (unsigned)configured;
         if (nr_of_clusters < 1)
             nr_of_clusters = 1;
+
+        /*! A cluster has to be worth giving to another thread: a level that
+            costs less than this for each cluster gets fewer of them, so that
+            many threads do not cut a cheap level into pieces that cost less
+            than handing them out. In ms, as the costs of the clusters. */
+        const double min_cluster_cost = 0.01;
 
         if (task_system.levels_valid == false)
             task_system.update_node_levels();
@@ -395,46 +397,65 @@ struct cluster_merge_level_for_bins {
         for (; level_iter != clusters_by_level.end(); ++level_iter, ++level_number) {
             SameLevelClusterIdsType& current_level = *level_iter;
 
-            if (current_level.size() <= nr_of_clusters)
+            /*! Keep the equations that follow each other in the model together.
+                Their order is the order of the sequential evaluation, in which
+                the equations of one component are neighbours: they read and write
+                neighbouring variables. A bin is a run of consecutive clusters, cut
+                where the cost so far reaches its share of the level. Picking the
+                clusters by cost instead spread every component over all bins, so
+                the bins wrote to the same cache lines and none of them had its
+                data together. */
+            std::vector<std::pair<long, ClusterIdType>> ordered;
+            ordered.reserve(current_level.size());
+            double level_cost = 0;
+            for (const ClusterIdType& clust_id : current_level) {
+                long first_task = std::numeric_limits<long>::max();
+                for (const auto& task : sys_graph[clust_id])
+                    first_task = std::min(first_task, task.task_id);
+                ordered.push_back(std::make_pair(first_task, clust_id));
+                level_cost += std::max(sys_graph[clust_id].cost, 0.0);
+            }
+            std::sort(ordered.begin(), ordered.end());
+
+            /*! Without costs every cluster counts the same. */
+            const bool   by_cost = level_cost > 0;
+            const double total = by_cost ? level_cost : (double)ordered.size();
+
+            unsigned level_clusters = nr_of_clusters;
+            if (by_cost && configured <= 0)
+                level_clusters = std::max(1u, std::min(level_clusters, (unsigned)(level_cost / min_cluster_cost)));
+            if (ordered.size() <= level_clusters)
                 continue;
 
-            /*!Sort the level by cost so that we can pick the nodes that fits the gap easily*/
-            // sort in decreasing order
-            cluster_cost_comparator_by_id<GraphType> cccbi(sys_graph);
-            std::sort(current_level.rbegin(), current_level.rend(), cccbi);
-
-            // std::cout << "current level {";
-            // for(auto& c: current_level)
-            // std::cout << sys_graph[c].cost << ",";
-            // std::cout << "}" << std::endl;
-
-            typename SameLevelClusterIdsType::iterator smallest_clust_iter, clustid_iter, end_of_accepted;
-
-            // Accept the first n clusters as merged tasks
-            end_of_accepted = current_level.begin();
-            std::advance(end_of_accepted, nr_of_clusters);
-            // std::cout << "will start at: " << std::distance(current_level.begin(), end_of_accepted) << ": "<<
-            // sys_graph[*end_of_accepted].cost << std::endl;
-
-            // iterate through the rest and merge with the smallest currently
-            clustid_iter = end_of_accepted;
-            while (clustid_iter != current_level.end()) {
-                // std::cout << "current level {";
-                // for(auto& c: current_level)
-                // std::cout << sys_graph[c].cost << ",";
-                // std::cout << "}" << std::endl;
-
-                smallest_clust_iter = std::min_element(current_level.begin(), end_of_accepted, cccbi);
-                // std::cout << "smallest is " << std::distance(current_level.begin(), smallest_clust_iter) << ": "<<
-                // sys_graph[*smallest_clust_iter].cost << std::endl;
-                task_system.concat_same_level_clusters(*smallest_clust_iter, *clustid_iter);
-                clustid_iter = current_level.erase(clustid_iter);
+            std::vector<ClusterIdType> bins;
+            double                     so_far = 0;
+            for (size_t i = 0; i < ordered.size(); ++i) {
+                const ClusterIdType& clust_id = ordered[i].second;
+                const double         weight = by_cost ? std::max(sys_graph[clust_id].cost, 0.0) : 1.0;
+                /*! The clusters that are left must be enough to give each bin
+                    that is left at least one. */
+                const size_t clusters_left = ordered.size() - i;
+                const size_t bins_left = level_clusters - bins.size();
+                const bool   share_reached = so_far >= total * bins.size() / level_clusters;
+                if (bins.empty() || (bins_left > 0 && (share_reached || clusters_left <= bins_left))) {
+                    bins.push_back(clust_id);
+                }
+                else {
+                    task_system.concat_same_level_clusters(bins.back(), clust_id);
+                }
+                so_far += weight;
             }
 
-            // std::cout << "current level {";
-            // for(auto& c: current_level)
-            // std::cout << sys_graph[c].cost << ",";
-            // std::cout << "}" << std::endl;
+            current_level.clear();
+            for (const ClusterIdType& bin : bins) {
+                /*! The order of the sequential evaluation is a valid order for
+                    the tasks of a cluster as well. */
+                std::stable_sort(sys_graph[bin].begin(), sys_graph[bin].end(),
+                                 [](const typename ClusterType::TaskType& lhs, const typename ClusterType::TaskType& rhs) {
+                                     return lhs.task_id < rhs.task_id;
+                                 });
+                current_level.push_back(bin);
+            }
         }
 
         task_system.levels_valid = false;
