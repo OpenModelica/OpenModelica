@@ -1393,6 +1393,8 @@ public constant ErrorTypes.Message EXTERNAL_STRUCT_TAG_CONFLICT = ErrorTypes.MES
   "Records %s and %s have the same C struct tag %s, but their members are different.");
 public constant ErrorTypes.Message EXTERNAL_RECORD_NO_INCLUDE = ErrorTypes.MESSAGE(7045, ErrorTypes.TRANSLATION(), ErrorTypes.WARNING(),
   "The C struct of record %s is assumed to have the components of the record in the same order. This is deprecated: give the record an Include annotation that defines the struct.");
+public constant ErrorTypes.Message TOTAL_MODEL_EXTERNAL_ANNOTATIONS_REMOVED = ErrorTypes.MESSAGE(7047, ErrorTypes.SCRIPTING(), ErrorTypes.WARNING(),
+  "The annotations of external functions, e.g. %s, are removed. The saved model can fail to link. Use keepAnnotations = AnnotationFilter.Simulation to keep them.");
 
 constant SourceInfo dummyInfo = SOURCEINFO("",false,0,0,0,0,0.0);
 

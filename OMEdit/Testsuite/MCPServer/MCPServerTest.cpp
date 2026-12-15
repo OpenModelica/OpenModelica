@@ -237,6 +237,22 @@ void MCPServerTest::getClassLocation()
   }
 }
 
+void MCPServerTest::getTotalModelKeepAnnotations()
+{
+  QVERIFY(MainWindow::instance()->getOMCProxy()->loadString("model TotalAnn\n  Real x annotation(Evaluate = true, __Acme_secret = 1);\nend TotalAnn;\n", "TotalAnn.mo"));
+
+  QString result = text(callTool("getTotalModel", {{"className", "TotalAnn"}}));
+  QVERIFY2(result.contains("annotation(Evaluate = true, __Acme_secret = 1)"), qPrintable(result));
+
+  result = text(callTool("getTotalModel", {{"className", "TotalAnn"}, {"keepAnnotations", "Simulation"}}));
+  QVERIFY2(result.contains("annotation(Evaluate = true)"), qPrintable(result));
+
+  result = text(callTool("getTotalModel", {{"className", "TotalAnn"}, {"keepAnnotations", "None"}}));
+  QVERIFY2(result.contains("Real x;"), qPrintable(result));
+
+  QVERIFY(callTool("getTotalModel", {{"className", "TotalAnn"}, {"keepAnnotations", "Some"}}).value("isError").toBool());
+}
+
 void MCPServerTest::refuseUnappliedTextChanges()
 {
   LibraryTreeItem *pLibraryTreeItem = findLibraryTreeItem("OneFile.M");

@@ -925,10 +925,13 @@ if (method == "tools/call") {
     if (!m_proxy->existClass(className)) {
       return makeMCPError(id, QString("Class not found: %1").arg(className));
     }
-    bool stripAnnotations = arguments.value("stripAnnotations").toBool(false);
+    QString keepAnnotations = arguments.value("keepAnnotations").toString("All");
+    if (!QStringList({"All", "Simulation", "None"}).contains(keepAnnotations)) {
+      return makeMCPError(id, QString("keepAnnotations must be All, Simulation or None, not %1.").arg(keepAnnotations));
+    }
     bool stripComments = arguments.value("stripComments").toBool(false);
     bool obfuscate = arguments.value("obfuscate").toBool(false);
-    QString code = m_proxy->getTotalModel(className, stripAnnotations, stripComments, obfuscate);
+    QString code = m_proxy->getTotalModel(className, keepAnnotations, stripComments, obfuscate);
     return makeMCPToolResponse(id, makeContent(code));
   }
   if (toolName == "setSourceCode") {

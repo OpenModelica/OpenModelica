@@ -40,7 +40,6 @@ encapsulated package Obfuscate
   import FBuiltin;
   import SCode;
   import SCodeUtil;
-  import StringUtil;
   import UnorderedMap;
   import Util;
 
@@ -508,6 +507,7 @@ encapsulated package Obfuscate
     input output Option<SCode.Annotation> ann;
     input Env env;
   algorithm
+    ann := SCodeUtil.filterAnnotation(ann, SCodeUtil.AnnotationFilter.SIMULATION);
     ann := Util.applyOption(ann, function obfuscateAnnotation(env = env));
   end obfuscateAnnotationOpt;
 
@@ -527,8 +527,7 @@ encapsulated package Obfuscate
     () := match mod
       case SCode.Mod.MOD()
         algorithm
-          mod.subModLst := list(obfuscateAnnotationSubMod(s, env, obfuscateName)
-            for s guard isAllowedAnnotation(s) in mod.subModLst);
+          mod.subModLst := list(obfuscateAnnotationSubMod(s, env, obfuscateName) for s in mod.subModLst);
 
           if obfuscateBinding then
             mod.binding := obfuscateExpOpt(mod.binding, env);
@@ -539,31 +538,6 @@ encapsulated package Obfuscate
       else ();
     end match;
   end obfuscateAnnotationMod;
-
-  function isAllowedAnnotation
-    input SCode.SubMod mod;
-    output Boolean allowed;
-  algorithm
-    allowed := match mod.ident
-      case "Icon" then false;
-      case "Diagram" then false;
-      case "Dialog" then false;
-      case "IconMap" then false;
-      case "DiagramMap" then false;
-      case "Placement" then false;
-      case "Text" then false;
-      case "Line" then false;
-      case "defaultComponentName" then false;
-      case "defaultComponentPrefixes" then false;
-      case "missingInnerMessage" then false;
-      case "obsolete" then false;
-      case "unassignedMessage" then false;
-      case "Protection" then false;
-      case "Authorization" then false;
-      else StringUtil.startsWith(mod.ident, "__OpenModelica") or
-           not StringUtil.startsWith(mod.ident, "__");
-    end match;
-  end isAllowedAnnotation;
 
   function obfuscateAnnotationSubMod
     input output SCode.SubMod mod;
