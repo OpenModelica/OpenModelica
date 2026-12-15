@@ -34,6 +34,7 @@ algorithmForSubscript.mos \
 eachScalarProduct.mos \
 ifBranchSizes.mos \
 recordActualStream.mos \
+recordBindingIterators.mos \
 arrayZeroDivisionInitial.mos \
 arrayPreValues.mos \
 jacobianElementSeed.mos \
