@@ -861,15 +861,17 @@ public
       output Subscript sub;
     protected
       Expression step, sub_exp;
+      Boolean shift;
     algorithm
       sub := match range
 
         // (iterator-start)/step + 1
         case Expression.RANGE() algorithm
           step := Util.getOptionOrDefault(range.step, Expression.INTEGER(1));
+          shift := not (Expression.isOne(range.start) and Expression.isOne(step));
           sub_exp := Expression.fromCref(iter_name);
           // i - start
-          if not Expression.isOne(range.start) then
+          if shift then
             sub_exp := Expression.MULTARY(
               arguments = {sub_exp},
               inv_arguments = {range.start},
@@ -885,7 +887,7 @@ public
           end if;
 
           // (...) + 1
-          if not Expression.isOne(range.start) then
+          if shift then
             sub_exp := Expression.MULTARY(
               arguments = {sub_exp, Expression.INTEGER(1)},
               inv_arguments = {},
