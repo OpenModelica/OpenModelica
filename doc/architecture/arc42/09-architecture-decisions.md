@@ -21,10 +21,10 @@ recommendation exists, not yet decided), **Open** (options only),
 | [ADR-5](#adr-5-interface-between-backend-and-code-generators) | What crosses the boundary between backend and code generators?        | Proposed: old `SimCode` until M4               |
 | [ADR-6](#adr-6-how-building-blocks-are-exchanged)             | How are building blocks exchanged and added?                          | Open                                           |
 | [ADR-7](#adr-7-crate-structure-and-names)                     | Crate structure and names after the flip                              | Open                                           |
-| [ADR-8](#adr-8-order-of-the-redesign)                         | Order of interfaces, backend interface and code generators?           | Partly decided: code generation first          |
+| [ADR-8](#adr-8-order-of-the-redesign)                         | Order of interfaces, backend interface and code generators?           | Open                                           |
 | [ADR-9](#adr-9-runtime-migration-strategy)                    | How does the runtime move to Rust?                                    | Proposed: one algorithm at a time              |
 | [ADR-10](#adr-10-where-runtime-algorithms-live)               | Where do the Rust runtime algorithms live?                            | Open; GBODE stays a separate repository (HSBI) |
-| [ADR-11](#adr-11-replacing-susan)                             | How is Susan replaced, what is generated, which targets stay?         | Partly decided: shared lowering, first (M1)    |
+| [ADR-11](#adr-11-replacing-susan)                             | How is Susan replaced, what is generated, which targets stay?         | Open                                           |
 | [ADR-12](#adr-12-build-with-cargo)                            | How does `omc` become a normal cargo build?                           | Open                                           |
 
 ## ADR-1: Path to Idiomatic Rust
@@ -159,7 +159,7 @@ in each option.
 
 ## ADR-5: Interface Between Backend and Code Generators
 
-**Status:** Proposed: option 1, because the new code generation comes first
+**Status:** Proposed: option 1, if the new code generation comes first
 ([ADR-8](#adr-8-order-of-the-redesign)).
 
 **Context:** See interface I5. The code generators read the old `SimCode`
@@ -237,8 +237,10 @@ bottlenecks of the build.
 
 ## ADR-8: Order of the Redesign
 
-**Status:** Partly decided (2026-12-15): the new code generation (M1) comes
-first and does not wait for the flip. The order of M3 and M4 is open.
+**Status:** Open. The meeting of 2026-12-15 proposed the new code generation
+(M1) first, without waiting for the flip; the milestones in the
+[solution strategy](04-solution-strategy.md#architecture-milestones) show
+this order.
 
 **Context:** Four large changes are planned: new code generation (M1),
 explicit interfaces and a compiler context (M3), a backend interface (M4),
@@ -248,13 +250,16 @@ backend goes on during all of them and must not be blocked. Removing the old
 backend is not one of these changes: it follows when the new backend is
 done.
 
-**Options for M3 and M4:**
+**Options:**
 
-1. M3, then M4 (interfaces first). The backend interface is designed on a
-   clean flat IR.
-2. M3 and M4 together. The flat IR and the SimCode IR are designed at the
-   same time.
-3. In parallel, by different people, with the interface work limited to the
+1. M1 first, then M3 and M4. The code generation work goes on now; M4 later
+   changes one code generation instead of many templates.
+2. M3, then M4, then M1 (interfaces first). The backend interface is
+   designed on a clean flat IR, and the new code generation reads the
+   SimCode IR from the start.
+3. M4 and M1 together. The SimCode IR is designed once, for the backend
+   interface and for the new code generation.
+4. In parallel, by different people, with the interface work limited to the
    new backend.
 
 **Points to consider:** The old backend must be adapted to the backend
@@ -355,10 +360,8 @@ or an adapter to it; changes of the interface are agreed with HSBI.
 
 ## ADR-11: Replacing Susan
 
-**Status:** Partly decided (2026-12-15): Susan is removed first (milestone
-M1), without waiting for the flip. The shared lowering is the one code
-generation, and `CodegenC.tpl` is removed. Open: the default output, and the
-C++ and embedded targets.
+**Status:** Open. The goal is that Susan is removed (milestone M1). The
+meeting of 2026-12-15 proposed the direction below.
 
 **Context:** The code generators are Susan templates: 18 files, about
 42,000 lines (`Template/*.tpl`), from which `build.rs` generates Rust. Susan
@@ -375,7 +378,7 @@ to one set of operations and translates them to wasm, to object files
 the same data types, and `wasm-jit` moves to them too
 ([#18725](https://github.com/OpenModelica/OpenModelica/issues/18725)).
 
-**Decided:**
+**Proposed direction:**
 
 * What is generated: object files for the target (Cranelift, LLVM), wasm,
   and C source where source code is needed (`C.new`, for example for

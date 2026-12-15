@@ -244,8 +244,8 @@ Rust: `build.rs` compiles the templates, and the output is not committed
 The shared lowering in `openmodelica_codegen_wasm_jit` is hand-written Rust.
 It lowers `SimCode` to one set of operations on the C data types of the
 runtime, and translates them to wasm (`wasm-jit`), to object files with
-Cranelift (`cranelift`) or LLVM (`llvm`), or to C (`C.new`). It replaces
-`CodegenC.tpl`
+Cranelift (`cranelift`) or LLVM (`llvm`), or to C (`C.new`). It is proposed
+to replace `CodegenC.tpl`
 ([#18759](https://github.com/OpenModelica/OpenModelica/issues/18759)), see
 [Code Generation](04-solution-strategy.md#code-generation) in the solution
 strategy.

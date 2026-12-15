@@ -72,8 +72,7 @@ removed, and the scripting API moved to the new frontend
 `omc`. How the project got there is in the [migration plan][migration-plan].
 
 The milestones below start from there; M1 does not wait for the flip and is
-already in progress. They are a proposal. That the new code generation comes
-first is decided (2026-12-15); the order of the others is open
+already in progress. They are a proposal, and their order is open
 ([ADR-8](09-architecture-decisions.md#adr-8-order-of-the-redesign)).
 The releases of OpenModelica are not milestones of the architecture: a
 release ships the state of `master` at that time. This holds for 2.0.0
