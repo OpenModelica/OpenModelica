@@ -1934,7 +1934,8 @@ fn emit_static_data(ctx: &mut FnCtx, cref: &DAE::ComponentRef) -> Result<StaticD
         found => {
             let array = super::sim_keys::array_ref_of(cref)?.and_then(|(base, subs)| {
                 let group = ctx.sim().ok()?.array_groups.get(&base).cloned()?;
-                (group.dims.len() == subs.len() && c.keys.contains_key(&base)).then_some((base, subs, group))
+                (group.dims.len() == subs.len() && (c.keys.is_empty() || c.keys.contains_key(&base)))
+                    .then_some((base, subs, group))
             });
             match array {
                 None => found.inspect_err(|_| {
@@ -1949,6 +1950,12 @@ fn emit_static_data(ctx: &mut FnCtx, cref: &DAE::ComponentRef) -> Result<StaticD
                     let l = ctx.alloc_temp(WTy::I32);
                     super::sim_access::emit_sim_flat_index(ctx, &group.dims, &subs)?;
                     ctx.emit(we::Instruction::LocalSet(l));
+                    // Without resizable arrays the start values of all elements are in
+                    // the static data of the first one, as in C.
+                    if c.keys.is_empty() {
+                        let (region, rel) = c.resolve(plain_off(group.base_off)?)?;
+                        return static_data_at(ctx, group.wty, region, None, rel, Some(l));
+                    }
                     elem_at = Some(l);
                     base
                 }
