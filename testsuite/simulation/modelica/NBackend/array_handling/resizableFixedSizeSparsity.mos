@@ -1,0 +1,51 @@
+// name: resizableFixedSizeSparsity
+// keywords: NewBackend resizable jacobian sparsity
+// status: correct
+// cflags: --newBackend --resizableArrays
+// suite: cSources
+// teardown_command: rm -f resizableFixedSizeSparsity_solver.txt
+//
+// The arrays have constant sizes and are not resizable. The rows of the
+// algebraic loop of the state derivatives depend on their own elements, not on
+// the whole arrays: the sparsity pattern is the same as without the flag.
+
+loadString("
+model Pipe
+  constant Integer N = 4;
+  parameter Real pstart = 1;
+  Real p[N](each start = pstart, each stateSelect = StateSelect.prefer);
+  Real n[N](each stateSelect = StateSelect.never);
+  Real q[N + 1];
+equation
+  for i in 1:N loop
+    n[i] = p[i] * (1 + 0.1 * p[i]);
+    der(n[i]) = q[i] - q[i + 1];
+  end for;
+  for i in 2:N loop
+    q[i] = p[i - 1] - p[i];
+  end for;
+end Pipe;
+
+model resizableFixedSizeSparsity
+  Pipe a, b(pstart = 0.9);
+equation
+  a.q[1] = 1 - 0.5 * a.p[1];
+  a.p[a.N] = b.p[1];
+  a.q[a.N + 1] = b.q[1];
+  b.q[b.N + 1] = 0.5 * b.p[b.N];
+end resizableFixedSizeSparsity;
+"); getErrorString();
+
+buildModel(resizableFixedSizeSparsity); getErrorString();
+system("./resizableFixedSizeSparsity -lv=LOG_SOLVER", "resizableFixedSizeSparsity_solver.txt");
+system("grep -q '| 19 non-zero elements' resizableFixedSizeSparsity_solver.txt");
+val(b.p[4], 1.0, "resizableFixedSizeSparsity_res.mat");
+// Result:
+// true
+// ""
+// {"resizableFixedSizeSparsity", "resizableFixedSizeSparsity_init.bin"}
+// ""
+// 0
+// 0
+// 0.6667781331556691
+// endResult

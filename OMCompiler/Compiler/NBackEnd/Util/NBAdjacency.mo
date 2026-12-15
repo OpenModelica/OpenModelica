@@ -1688,7 +1688,7 @@ public
                       (tpl_handled, template_deps, conditionals, uncovered) := sparsityTemplateDeps(dep_cref, template_map, eqn_iter, inner_map, inner_keys);
                       if tpl_handled then
                         template_deps := listAppend(template_deps, List.flatten(list(sparsityExpandForeignIterators(c, no_iters, seed_elements) for c in uncovered)));
-                        inner_deps := if Flags.getConfigBool(Flags.RESIZABLE_ARRAYS) then UnorderedSet.unique_list(listAppend(inner_deps, template_deps), ComponentRef.hash, ComponentRef.isEqual) else template_deps;
+                        inner_deps := if sparsityIsResizable(dep_cref) then UnorderedSet.unique_list(listAppend(inner_deps, template_deps), ComponentRef.hash, ComponentRef.isEqual) else template_deps;
                         cond_deps := listAppend(list((Util.tuple21(c), (Util.tuple22(c), dep, repeated)) for c in conditionals), cond_deps);
                       else
                         inner_set := UnorderedSet.fromList(inner_deps, ComponentRef.hash, ComponentRef.isEqual);
@@ -1929,11 +1929,11 @@ public
 
                 // filter inner dependencies for relevant seeds and add
                 inner_deps := List.filterOnTrue(List.flatten(list(sparsityExpandSlice(c, diff_map) for c in inner_deps)), function sparsityFilterSet(set = seed_set));
-                // with resizable arrays the variables of an algebraic loop depend on whole arrays,
-                // the iterators of its equations do not correspond to the ones of other equations
+                // the variables of an algebraic loop depend on whole resizable arrays, the iterators
+                // of its equations do not correspond to the ones of other equations
                 // (dependencies without iterators, e.g. x[2, N], stay exact)
                 if Flags.getConfigBool(Flags.RESIZABLE_ARRAYS) and StrongComponent.isAlgebraicLoop(comp) then
-                  inner_deps := UnorderedSet.unique_list(list(if sparsityCrefHasIterator(c) then ComponentRef.stripSubscriptsAll(c) else c
+                  inner_deps := UnorderedSet.unique_list(list(if sparsityCrefHasIterator(c) and sparsityIsResizable(c) then ComponentRef.stripSubscriptsAll(c) else c
                     for c in inner_deps), ComponentRef.hash, ComponentRef.isEqual);
                 end if;
                 if loop_union then
@@ -2373,19 +2373,29 @@ public
 
     function sparsityLoopSolved
       "the elements an algebraic loop solves of the given variables, other elements can be solved
-      elsewhere. The variables themselves for other components and with resizable arrays (their
+      elsewhere. The variables themselves for other components and for resizable arrays (their
       literal positions are only those at the analysis sizes)."
       input StrongComponent comp;
       input list<ComponentRef> crefs;
       output list<ComponentRef> solved;
+    protected
+      list<ComponentRef> resizable, fixed;
     algorithm
-      if StrongComponent.isAlgebraicLoop(comp) and not Flags.getConfigBool(Flags.RESIZABLE_ARRAYS) then
-        solved := list(c for c guard List.contains(crefs, ComponentRef.stripSubscriptsAll(c), ComponentRef.isEqual)
-          in StrongComponent.getSolvedCrefs(comp));
+      if StrongComponent.isAlgebraicLoop(comp) then
+        (resizable, fixed) := List.splitOnTrue(crefs, sparsityIsResizable);
+        solved := listAppend(resizable, list(c for c guard List.contains(fixed, ComponentRef.stripSubscriptsAll(c), ComponentRef.isEqual)
+          in StrongComponent.getSolvedCrefs(comp)));
       else
         solved := crefs;
       end if;
     end sparsityLoopSolved;
+
+    function sparsityIsResizable
+      "true if the variable of the cref has a resizable dimension"
+      input ComponentRef cref;
+      output Boolean b = Flags.getConfigBool(Flags.RESIZABLE_ARRAYS) and
+        Type.isResizable(ComponentRef.getSubscriptedType(ComponentRef.stripSubscriptsAll(cref)));
+    end sparsityIsResizable;
 
     function sparsityAddIterationArrays
       "adds the whole iteration variables of an algebraic loop"
