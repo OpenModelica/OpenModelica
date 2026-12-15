@@ -27,14 +27,14 @@ flowchart TB
   cc --> work
 ```
 
-| Element                     | Contents                                                                                                   |
-| --------------------------- | ---------------------------------------------------------------------------------------------------------- |
-| `bin/omc`                   | A thin launcher. In the Rust build, the compiler is in `libOpenModelicaCompiler`, which OMEdit also loads. |
-| `lib/<triple>/omc`          | Static and shared libraries of the simulation runtimes and their third-party libraries                     |
-| `include/omc`               | Headers for the generated code: C and C++ runtime, FMI, SUNDIALS, and others                               |
-| `share/omc`                 | Runtime sources for source-code FMUs, scripts                                                              |
-| `~/.openmodelica/libraries` | Modelica libraries installed by the package manager                                                        |
-| Working directory           | Generated code, the simulation executable and its result files                                             |
+| Element                     | Contents                                                                                                                                                                                                      |
+| --------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `bin/omc`                   | A thin launcher. In the Rust build, the compiler is in `libOpenModelicaCompiler`, which OMEdit also loads.                                                                                                    |
+| `lib/<triple>/omc`          | Static and shared libraries of the simulation runtimes and their third-party libraries, for the host triple. The nightly builds also have the FMU libraries of the other nightly platforms ([#18842][p18842]) |
+| `include/omc`               | Headers for the generated code: C and C++ runtime, FMI, SUNDIALS, and others                                                                                                                                  |
+| `share/omc`                 | Runtime sources for source-code FMUs, scripts                                                                                                                                                                 |
+| `~/.openmodelica/libraries` | Modelica libraries installed by the package manager                                                                                                                                                           |
+| Working directory           | Generated code, the simulation executable and its result files                                                                                                                                                |
 
 `omc` finds its libraries and runtime relative to its own location, so an
 installation can be moved as a whole.
@@ -46,6 +46,30 @@ The default C compiler for the generated code is Clang, or `cl` for
 needs no C compiler. `cranelift` and `llvm` need one only for the code of
 `Include` annotations; `llvm` uses the shared `libLLVM` and `lld` that are
 installed next to `libOpenModelicaCompiler`.
+
+The Windows installer cannot include MSVC (license). Target: the default
+target needs no C compiler (probably `cranelift`,
+[ADR-11](09-architecture-decisions.md#adr-11-replacing-susan)), and a C
+toolchain is an optional install that OMEdit can use when the user has it.
+
+## Cross-compilation
+
+Today, an installation has the runtime libraries of its own triple. An FMU
+for another platform is built in a Docker image (the `platforms` argument of
+`buildModelFMU`, for example with `ghcr.io/openmodelica/crossbuild`), or it
+carries its source code and the importer builds it.
+
+Target: multiarch. One installation makes executables and FMUs for all
+supported triples (Linux, macOS and Windows on x86_64 and arm64):
+
+* `cranelift` and `llvm` compile the model for any target in `omc`, and
+  `lld` links it. No C compiler of the target is needed.
+* `lib/<triple>/omc` has the prebuilt runtime libraries of each target
+  triple, as the nightly builds already have for FMUs.
+* Users cross-compile FMUs without Docker and without source-code FMUs, also
+  for Windows from Linux or WSL and the reverse.
+* The code of `Include` annotations and external libraries is the hard part:
+  it needs a C compiler for the target, or prebuilt libraries per triple.
 
 ## Web
 
@@ -69,7 +93,7 @@ binaries.
 | --------------- | ---------------------------------------------------------------------------------------------------------------------------------------------- |
 | CMake and cargo | CMake builds 3rdParty, the C/C++ runtimes and the clients, and calls cargo for the Rust `omc`. There is no bootstrapping and no transpilation. |
 | Jenkins         | Testsuite for `C`, `C+Rust` and `wasm-jit`; Windows and macOS with labels                                                                      |
-| Native builds   | Linux, macOS, and Windows with Visual Studio and MSVC                                                                                          |
+| Native builds   | Linux, macOS, and Windows with Visual Studio and MSVC. Target: also Windows on arm64 (GitHub has runners for it)                               |
 | Cross builds    | Windows (MSVC, with `cargo-xwin`) and macOS (with `cargo-zigbuild`) from Linux                                                                 |
 
 Target ([ADR-12](09-architecture-decisions.md#adr-12-build-with-cargo)): `omc` is a normal Rust
@@ -80,3 +104,5 @@ example the Qt clients).
 
 See [README.cmake.md](../../../README.cmake.md) and the README in
 [OMCompiler/Compiler](../../../OMCompiler/Compiler).
+
+[p18842]: https://github.com/OpenModelica/OpenModelica/pull/18842

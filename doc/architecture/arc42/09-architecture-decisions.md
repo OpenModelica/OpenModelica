@@ -18,13 +18,13 @@ recommendation exists, not yet decided), **Open** (options only),
 | [ADR-2](#adr-2-compiler-context-instead-of-global-state)      | Compiler context instead of global state?                             | Proposed: yes                                  |
 | [ADR-3](#adr-3-errors-and-diagnostics)                        | How do stages report errors and messages?                             | Open                                           |
 | [ADR-4](#adr-4-interface-between-frontend-and-backend)        | What crosses the boundary between frontend and backend?               | Open                                           |
-| [ADR-5](#adr-5-interface-between-backend-and-code-generators) | What crosses the boundary between backend and code generators?        | Open                                           |
+| [ADR-5](#adr-5-interface-between-backend-and-code-generators) | What crosses the boundary between backend and code generators?        | Proposed: old `SimCode` until M4               |
 | [ADR-6](#adr-6-how-building-blocks-are-exchanged)             | How are building blocks exchanged and added?                          | Open                                           |
 | [ADR-7](#adr-7-crate-structure-and-names)                     | Crate structure and names after the flip                              | Open                                           |
-| [ADR-8](#adr-8-order-of-the-redesign)                         | Order of interfaces, backend interface and code generators?           | Open                                           |
+| [ADR-8](#adr-8-order-of-the-redesign)                         | Order of interfaces, backend interface and code generators?           | Partly decided: code generation first          |
 | [ADR-9](#adr-9-runtime-migration-strategy)                    | How does the runtime move to Rust?                                    | Proposed: one algorithm at a time              |
 | [ADR-10](#adr-10-where-runtime-algorithms-live)               | Where do the Rust runtime algorithms live?                            | Open; GBODE stays a separate repository (HSBI) |
-| [ADR-11](#adr-11-replacing-susan)                             | How is Susan replaced, what is generated, which targets stay?         | Open                                           |
+| [ADR-11](#adr-11-replacing-susan)                             | How is Susan replaced, what is generated, which targets stay?         | Partly decided: shared lowering, first (M1)    |
 | [ADR-12](#adr-12-build-with-cargo)                            | How does `omc` become a normal cargo build?                           | Open                                           |
 
 ## ADR-1: Path to Idiomatic Rust
@@ -159,7 +159,8 @@ in each option.
 
 ## ADR-5: Interface Between Backend and Code Generators
 
-**Status:** Open.
+**Status:** Proposed: option 1, because the new code generation comes first
+([ADR-8](#adr-8-order-of-the-redesign)).
 
 **Context:** See interface I5. The code generators read the old `SimCode`
 record, which contains DAE expressions and `BackendDAE` types. The new backend
@@ -170,15 +171,16 @@ old backend.
 **Options:**
 
 1. Keep the old `SimCode` as the interface until the new code generation
-   (M4) replaces the templates, then define a new one.
+   (M1) replaces the templates, then define a new one (M4).
 2. Define a new `SimCode` on the new types after the old backend is removed,
    and adapt the templates and their `*TV.mo` interfaces.
 3. Give each code generator its own, smaller input type, built from one
    common `SimCode` by a function in the generator crate.
 
 **Points to consider:** The templates use most fields of `SimCode`, so a
-change of `SimCode` means a change of many templates. Option 3 makes clear
-what each generator uses.
+change of `SimCode` means a change of many templates. After M1, a change of
+`SimCode` only changes the lowering. Option 3 makes clear what each
+generator uses.
 
 ## ADR-6: How Building Blocks Are Exchanged
 
@@ -235,21 +237,23 @@ bottlenecks of the build.
 
 ## ADR-8: Order of the Redesign
 
-**Status:** Open.
+**Status:** Partly decided (2026-12-15): the new code generation (M1) comes
+first and does not wait for the flip. The order of M3 and M4 is open.
 
-**Context:** After M1, three large changes are possible: explicit interfaces
-and a compiler context (M2), a backend interface (M3), new code generation
-(M4). They affect each other: M3 and M4 both change `SimCode`. The work
-on the new backend goes on during all of them and must not be blocked.
-Removing the old backend is not one of these changes: it follows when the new
-backend is done.
+**Context:** Four large changes are planned: new code generation (M1),
+explicit interfaces and a compiler context (M3), a backend interface (M4),
+and the runtime (M5). M1 and M4 both change `SimCode`; with M1 first, M4
+changes one code generation instead of many templates. The work on the new
+backend goes on during all of them and must not be blocked. Removing the old
+backend is not one of these changes: it follows when the new backend is
+done.
 
-**Options:**
+**Options for M3 and M4:**
 
-1. M2, then M3, then M4 (interfaces first). The backend interface is designed
-   on a clean flat IR.
-2. M3 and M4 together. The SimCode IR is designed once, for the backend
-   interface and for the new code generation.
+1. M3, then M4 (interfaces first). The backend interface is designed on a
+   clean flat IR.
+2. M3 and M4 together. The flat IR and the SimCode IR are designed at the
+   same time.
 3. In parallel, by different people, with the interface work limited to the
    new backend.
 
@@ -267,11 +271,11 @@ and [GBODE](https://github.com/AMIT-HSBI/GBODE).
 
 **Context:** The C runtime is used by every simulation and every exported FMU
 with the C target. The C++ runtime (`--simCodeTarget=Cpp`) has its own users;
-many employees of ABB depend on it. EDF's tool Dynawo works directly on the
-generated C code. The Rust runtime exists for `C+Rust` and `wasm-jit` and
-implements the C ABI of the generated code. After 2.0.0 the C and C++
-runtimes need not stay, but removing one of them is a breaking change and
-needs a major release (3.0).
+many employees of ABB depend on it. The Rust runtime exists for `C+Rust`
+and `wasm-jit` and implements the C ABI of the generated code. The goal is
+one Rust runtime that replaces the C and the C++ runtime, also in FMUs.
+After 2.0.0 the C and C++ runtimes need not stay, and their removal does
+not wait for a major release.
 
 **Options:**
 
@@ -298,19 +302,24 @@ version on the same models (the testsuite runs the targets `C` and
 API is needed only where a C host uses the algorithm. A new algorithm
 replaces the old one without a flag that keeps both: CI and OMLT on the pull
 request show that it works before the merge, and small problems are fixed
-fast after it. Option 4 can follow with the new code generation (M4).
+fast after it. Option 4 can follow, because the new code generation (M1) is
+one lowering that can change together with the runtime.
 
 **Consequences:** The C runtime gets no new algorithms; it stays as it is
-until it is removed (3.0). An algorithm has a C API only when a C host needs
+until it is removed. An algorithm has a C API only when a C host needs
 it, for example the C++ runtime or a tool outside OpenModelica. The ABI of
 the generated code (`openmodelica_func.h`, `simulation_data.h`) must be
 documented, because two runtimes implement it.
 
 Before the C++ runtime can go, the features that its users depend on must be
 known and covered by the Rust runtime. Which features these are is an open
-task, to be done with ABB. Before the generated C code can change freely,
-Dynawo must no longer depend on it; with EDF, the expectation is that the new
-backend, when it is done, makes this possible.
+task, to be done with ABB. RTE's Dynawo depends on the generated C code of
+older releases; RTE gets what it needs in `maintenance/v1.28`, so the
+generated code on `master` can change.
+
+FMI is not the interface between the generated code and the runtime: a
+`get` and `set` call per value costs too much in the inner loops. The FMI
+export and import share as much code with the runtime as possible.
 
 ## ADR-10: Where Runtime Algorithms Live
 
@@ -346,70 +355,66 @@ or an adapter to it; changes of the interface are agreed with HSBI.
 
 ## ADR-11: Replacing Susan
 
-**Status:** Open. The goal is decided: Susan is removed (milestone M4), and
-probably only one code generation is kept. How it is written, and what it
-generates, is open.
+**Status:** Partly decided (2026-12-15): Susan is removed first (milestone
+M1), without waiting for the flip. The shared lowering is the one code
+generation, and `CodegenC.tpl` is removed. Open: the default output, and the
+C++ and embedded targets.
 
 **Context:** The code generators are Susan templates: 18 files, about
-42,000 lines (`Template/*.tpl`), from which `build.rs` generates Rust. Susan is a language that only
-OpenModelica uses, with its own parser and its own interface files
-(`Template/*TV.mo`, the last `.mo` files of the compiler besides the builtin
-declarations). The templates read almost any field of `SimCode` and call into
-the DAE toolbox (interface I5). Of the dumps and printers, only
-`SCodeDumpTpl` is still a template; the others are hand-written Rust now.
+42,000 lines (`Template/*.tpl`), from which `build.rs` generates Rust. Susan
+is a language that only OpenModelica uses, with its own parser and its own
+interface files (`Template/*TV.mo`, the last `.mo` files of the compiler
+besides the builtin declarations). The templates read almost any field of
+`SimCode` and call into the DAE toolbox (interface I5). Of the dumps and
+printers, only `SCodeDumpTpl` is still a template; the others are
+hand-written Rust now.
+
 The shared lowering of `wasm-jit` is hand-written Rust. It lowers `SimCode`
 to one set of operations and translates them to wasm, to object files
 (`cranelift`, `llvm`) or to C (`C.new`). C, `cranelift` and the C runtime use
 the same data types, and `wasm-jit` moves to them too
 ([#18725](https://github.com/OpenModelica/OpenModelica/issues/18725)).
-[#18759](https://github.com/OpenModelica/OpenModelica/issues/18759) proposes
-to replace `CodegenC.tpl` with `C.new`.
 
-**Questions:**
+**Decided:**
 
-1. **What is generated?**
-   * Source code (C or Rust) that a compiler builds, as today.
-   * Code for a JIT only, as `wasm-jit` does, with no source code and no C
-     compiler on the user's machine.
-   * Less code: the runtime reads more of the model as data (equations,
-     sparsity patterns, Jacobians) and the generated code only evaluates
-     the expressions.
-2. **How is the generator written?**
-   * Hand-written Rust that writes text, with a small shared writer for
-     indentation, blocks and line directives.
-   * A template engine (Rust or other), with templates as text files close
-     to the code they produce.
-   * A code model: the generator builds a syntax tree of the target
-     language, and one printer writes it. The output is always well-formed,
-     and the generator can be tested on the tree.
-3. **Which targets stay?** Today there are C, C++, FMU (FMI 2.0 and 3.0),
-   embedded C (`ExperimentalEmbeddedC`, `ESP32`), `wasm-jit`, `cranelift`,
-   `llvm` and `C.new`. The expectation is one code generation; the other
-   targets are retired or become a mode of it.
+* What is generated: object files for the target (Cranelift, LLVM), wasm,
+  and C source where source code is needed (`C.new`, for example for
+  source-code FMUs), all from one lowering.
+* How it is written: hand-written Rust that builds operations, with one
+  small translation per output.
+* `CodegenC.tpl` is removed, not kept next to `C.new`
+  ([#18759](https://github.com/OpenModelica/OpenModelica/issues/18759)).
+  FMU export uses the lowering.
+* What RTE needs from the old C code generation is done in
+  `maintenance/v1.28`; `master` does not keep the generated C code stable
+  for Dynawo.
+
+**Open questions:**
+
+1. **Which output is the default?** Probably `cranelift` on all platforms:
+   it compiles fast and needs no C compiler. OpenModelica cannot ship MSVC
+   in its Windows installer (license), so on Windows the alternative is a C
+   toolchain that each user installs. A C toolchain stays an optional
+   install that OMEdit uses when it is there, for `C.new` and for the code
+   of `Include` annotations. `llvm` gives faster simulation code for users
+   who want it.
+2. **What happens to the other templates?** The C++ templates
+   (`CodegenCpp*.tpl`) serve the C++ runtime, which the Rust runtime is to
+   replace (M5); the embedded templates (`ExperimentalEmbeddedC`, `ESP32`)
+   have few users. Each is ported to the lowering, or removed with its
+   target, after agreement with its users (for the C++ runtime: ABB).
 
 **Points to consider:**
 
-* The answers depend on each other and on the runtime migration (M5,
-  [ADR-9](#adr-9-runtime-migration-strategy)): the runtime decides what it
-  needs from the generated code.
-* JIT only must still allow FMU export. Source-code FMUs need source code.
-* The shared lowering answers question 1 with "source code and JIT from one
-  lowering", and question 2 with hand-written Rust that builds operations,
-  with one translation per output. It does not answer question 3 or
-  [ADR-5](#adr-5-interface-between-backend-and-code-generators): it reads
-  the old `SimCode`.
-* The generated C code is an interface for Dynawo (EDF) until the new
-  backend makes this unnecessary ([R‑19](11-risks-and-technical-debts.md)).
-  The C++ runtime users (ABB) need their features in the new code
-  generation.
-* Targets are retired only after agreement with their users, target by
-  target.
-* The new code generation reads the SimCode IR
-  ([ADR-5](#adr-5-interface-between-backend-and-code-generators)) and is an
-  extension point ([ADR-6](#adr-6-how-building-blocks-are-exchanged)), so
-  that research can add a target.
-* The dumps and printers become `Display` implementations or print functions
-  in the IR crates, not code generators.
+* The runtime migration (M5, [ADR-9](#adr-9-runtime-migration-strategy))
+  decides what the runtime needs from the generated code.
+* M1 reads the old `SimCode`. After M4 the lowering reads the SimCode IR
+  ([ADR-5](#adr-5-interface-between-backend-and-code-generators)), and an
+  output is an extension point
+  ([ADR-6](#adr-6-how-building-blocks-are-exchanged)), so that research can
+  add one.
+* The printers become `Display` implementations or print functions in the
+  IR crates, not code generators.
 * When the last template is gone, Susan, the `tpl` crate and the `*TV.mo`
   files are removed.
 
@@ -439,7 +444,7 @@ build`, `cargo test` and rust-analyzer work on a clean checkout.
    or find them on the system. CMake stays only for the Qt clients and the
    C++ runtime.
 3. **Cargo only.** Possible when the C and C++ runtimes are replaced by the
-   Rust runtime (3.0) and the clients are built separately.
+   Rust runtime (M5) and the clients are built separately.
 
 **Points to consider:**
 

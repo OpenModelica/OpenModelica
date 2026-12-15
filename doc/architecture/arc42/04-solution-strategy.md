@@ -71,52 +71,84 @@ removed, and the scripting API moved to the new frontend
 1.28 is released; `maintenance/v1.28` keeps the MetaModelica sources and the C
 `omc`. How the project got there is in the [migration plan][migration-plan].
 
-The milestones below start from there. They are a proposal, and their order
-is open ([ADR-8](09-architecture-decisions.md#adr-8-order-of-the-redesign)).
+The milestones below start from there; M1 does not wait for the flip and is
+already in progress. They are a proposal. That the new code generation comes
+first is decided (2026-12-15); the order of the others is open
+([ADR-8](09-architecture-decisions.md#adr-8-order-of-the-redesign)).
 The releases of OpenModelica are not milestones of the architecture: a
 release ships the state of `master` at that time. This holds for 2.0.0
-(planned for 2027-06-30) and for a later 3.0, which is needed to remove the C
-and C++ runtimes.
+(planned for 2027-06-30) and for all later releases. OpenModelica does not
+collect breaking changes for major releases, so no milestone waits for one.
 
 ```mermaid
 flowchart LR
-  S([Flip done,<br/>1.28 released]) --> M1[M1 Clean Rust]
-  M1 --> M2[M2 Compiler interfaces]
-  M2 --> M3[M3 Backend interface]
-  M3 --> M4[M4 New code generation,<br/>no Susan]
-  S --> M5[M5 Runtime in Rust]
+  M1[M1 New code generation,<br/>no Susan]
+  S([Flip done,<br/>1.28 released]) --> M2[M2 Clean Rust]
+  M2 --> M3[M3 Compiler interfaces]
+  M3 --> M4[M4 Backend interface]
+  S --> M5[M5 One Rust runtime]
+  M1 -.-> M4
 ```
 
-| ID  | Milestone           | Content                                                                                                                                                                                                                                                                                                                                                      | Issues and decisions                                                                                                                                                                                                                                                                                                        | Date (preliminary)             | Status      |
-| --- | ------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------ | ----------- |
-| M1  | Clean Rust          | Lint burn-down (all crates to level L1), `mmtorust` removed, frontend and backend crates renamed                                                                                                                                                                                                                                                             | [#18489][i18489], [#18490][i18490], [ADR-7](09-architecture-decisions.md#adr-7-crate-structure-and-names)                                                                                                                                                                                                                   | about 6 weeks after the flip   | In progress |
-| M2  | Compiler interfaces | The IRs between the stages are explicit crates. The new backend reads a flat model, not the frontend internals. A compiler context replaces the global state. Typed diagnostics. Extension points for backend modules, matching and tearing. The crates of the IRs and the stages reach level L2 or L3.                                                      | [ADR-4](09-architecture-decisions.md#adr-4-interface-between-frontend-and-backend), [ADR-2](09-architecture-decisions.md#adr-2-compiler-context-instead-of-global-state), [ADR-3](09-architecture-decisions.md#adr-3-errors-and-diagnostics), [ADR-6](09-architecture-decisions.md#adr-6-how-building-blocks-are-exchanged) | starts now, mostly after 2.0.0 | Proposed    |
-| M3  | Backend interface   | One interface for all backends: a backend reads the flat IR and writes the SimCode IR, and the scripting API selects it by an option. The new backend and the old backend (with `NFConvertDAE` inside it) are both behind this interface. Work on the new backend goes on behind it without interruption. The code generators depend on the SimCode IR only. | [ADR-5](09-architecture-decisions.md#adr-5-interface-between-backend-and-code-generators), [ADR-6](09-architecture-decisions.md#adr-6-how-building-blocks-are-exchanged)                                                                                                                                                    | after M2                       | Proposed    |
-| M4  | New code generation | One code generation replaces the Susan templates. It reads the SimCode IR. How it is written (Rust or something else), how much code it generates, and whether it is JIT only, is open. The dumps and printers become print functions of the IR crates. Susan, the `tpl` crate and the `*TV.mo` files are removed.                                           | [ADR-11](09-architecture-decisions.md#adr-11-replacing-susan), [#18759][i18759], [#18725][i18725]                                                                                                                                                                                                                           | after M3                       | In progress |
-| M5  | Runtime in Rust     | Runtime algorithms as Rust crates, one at a time, used directly by the Rust runtime; it replaces the C runtime as the default. Nonlinear solvers and GBODE first.                                                                                                                                                                                            | [ADR-9](09-architecture-decisions.md#adr-9-runtime-migration-strategy), [ADR-10](09-architecture-decisions.md#adr-10-where-runtime-algorithms-live)                                                                                                                                                                         | after M2                       | Experiments |
+| ID  | Milestone           | Content                                                                                                                                                                                                                                                                                                                                                                                                                                                                                       | Issues and decisions                                                                                                                                                                                                                                                                                                        | Date (preliminary)               | Status      |
+| --- | ------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------- | ----------- |
+| M1  | New code generation | The shared lowering (`cranelift`, `llvm`, `C.new`, `wasm-jit`) replaces the Susan templates. `CodegenC.tpl` is removed, not kept next to `C.new`. FMU export uses the lowering. For the C++ and embedded templates, it is open if they are ported or removed with their targets ([ADR-11](09-architecture-decisions.md#adr-11-replacing-susan)). The printers become print functions of the IR crates. Susan, the `tpl` crate and the `*TV.mo` files are removed. M1 reads the old `SimCode`. | [ADR-11](09-architecture-decisions.md#adr-11-replacing-susan), [#18759][i18759], [#18725][i18725]                                                                                                                                                                                                                           | now, before the flip if possible | In progress |
+| M2  | Clean Rust          | Lint burn-down (all crates to level L1), `mmtorust` removed, frontend and backend crates renamed                                                                                                                                                                                                                                                                                                                                                                                              | [#18489][i18489], [#18490][i18490], [ADR-7](09-architecture-decisions.md#adr-7-crate-structure-and-names)                                                                                                                                                                                                                   | about 6 weeks after the flip     | In progress |
+| M3  | Compiler interfaces | The IRs between the stages are explicit crates. The new backend reads a flat model, not the frontend internals. A compiler context replaces the global state. Typed options and diagnostics. Extension points for backend modules, matching and tearing. The crates of the IRs and the stages reach level L2 or L3.                                                                                                                                                                           | [ADR-4](09-architecture-decisions.md#adr-4-interface-between-frontend-and-backend), [ADR-2](09-architecture-decisions.md#adr-2-compiler-context-instead-of-global-state), [ADR-3](09-architecture-decisions.md#adr-3-errors-and-diagnostics), [ADR-6](09-architecture-decisions.md#adr-6-how-building-blocks-are-exchanged) | starts now, mostly after 2.0.0   | Proposed    |
+| M4  | Backend interface   | One interface for all backends: a backend reads the flat IR and writes the SimCode IR, and the scripting API selects it by an option. The new backend and the old backend (with `NFConvertDAE` inside it) are both behind this interface. Work on the new backend goes on behind it without interruption. The code generation of M1 moves to the SimCode IR.                                                                                                                                  | [ADR-5](09-architecture-decisions.md#adr-5-interface-between-backend-and-code-generators), [ADR-6](09-architecture-decisions.md#adr-6-how-building-blocks-are-exchanged)                                                                                                                                                    | after M3                         | Proposed    |
+| M5  | One Rust runtime    | Runtime algorithms as Rust crates, one at a time, used directly by the Rust runtime. One Rust runtime replaces the C and the C++ runtime, also in FMUs. Nonlinear solvers and GBODE first.                                                                                                                                                                                                                                                                                                    | [ADR-9](09-architecture-decisions.md#adr-9-runtime-migration-strategy), [ADR-10](09-architecture-decisions.md#adr-10-where-runtime-algorithms-live)                                                                                                                                                                         | after M3                         | Experiments |
 
 The move to idiomatic Rust is not a milestone of its own. It goes on during
 all milestones, crate by crate through the levels L0 to L4 of the
-[cross-cutting concepts](08-cross-cutting-concepts.md#levels). M1 brings all
-crates to L1. M2 to M4 raise the crates they touch, because a redesigned
-module is written at the target level. The level of each crate is in the
-[building block view](05-building-block-view.md#level-2-omc-today).
+[cross-cutting concepts](08-cross-cutting-concepts.md#levels). M2 brings all
+crates to L1. M1, M3 and M4 raise the crates they touch, because a
+redesigned module is written at the target level. The level of each crate is
+in the [building block view](05-building-block-view.md#level-2-omc-today).
 
-Work for M4 started before M2 and M3. Most printers are hand-written Rust
-now, and the shared lowering of `wasm-jit` also writes native code
-(`cranelift`, `llvm`) and C (`C.new`), as a candidate to replace
-`CodegenC.tpl` ([#18759][i18759]); see
-[Code Generation](08-cross-cutting-concepts.md#code-generation). This work
-reads the old `SimCode` as it is, so it does not decide
-[ADR-5](09-architecture-decisions.md#adr-5-interface-between-backend-and-code-generators).
+M1 has started: most printers are hand-written Rust now, and the shared
+lowering of `wasm-jit` also writes native code (`cranelift`, `llvm`) and C
+(`C.new`) ([#18759][i18759]); see [Code Generation](#code-generation). M1
+reads the old `SimCode` as it is. The SimCode IR of M4
+([ADR-5](09-architecture-decisions.md#adr-5-interface-between-backend-and-code-generators))
+changes one code generation instead of many templates (dashed line).
 
 The new backend is also not a milestone of this architecture. It is
 developed during all milestones, and the milestones must not stop that work.
-M2 and M3 give it a defined place: from M3 on, it is one backend behind the
+M3 and M4 give it a defined place: from M4 on, it is one backend behind the
 backend interface. When it passes the testsuite and the libraries, it becomes
 the default, and the old backend, `NFConvertDAE` and the DAE toolbox are
 removed. That date depends on the maturity of the new backend, not on the
 architecture work, and no milestone waits for it.
+
+## Code Generation
+
+One lowering, several outputs. The shared lowering turns `SimCode` into one
+set of operations on the C data types of the runtime. A small back end per
+output translates these operations:
+
+| Output    | `--simCodeTarget` | Use                                                                                              |
+| --------- | ----------------- | ------------------------------------------------------------------------------------------------ |
+| Cranelift | `cranelift`       | Fast compilation in `omc`, no C compiler. The probable default on all platforms                  |
+| LLVM      | `llvm`            | Optimized object files, compiled in `omc` with the shared `libLLVM` that is installed with `omc` |
+| C source  | `C.new`           | Source code for a C compiler, for source-code FMUs and for users who need C                      |
+| wasm      | `wasm-jit`        | Simulation in the browser and in `omc`                                                           |
+
+Because Cranelift and LLVM compile the model in `omc` for any target, the
+same installation can make executables and FMUs for other platforms (see
+[Deployment View](07-deployment-view.md#cross-compilation)). A C compiler is
+needed only for `C.new` and for the code of `Include` annotations. On
+Windows, OpenModelica cannot ship MSVC in its installer (license), so a
+default without a C compiler matters most there. The default target is open
+([ADR-11](09-architecture-decisions.md#adr-11-replacing-susan)).
+
+## Runtime
+
+One runtime: the Rust runtime replaces the C and the C++ runtime (M5), for
+executables, `wasm-jit` and FMUs. The FMI export and import share as much
+code as possible with it. FMI is not the interface between the generated
+code and the runtime: a `get` and `set` call per value costs too much in the
+inner loops of a simulation. See
+[Runtime Target](05-building-block-view.md#runtime-target).
 
 Before M5, two experiments outside of this repository
 ([OMNonlinearSolvers][oms-nls], [GBODE][gbode]) establish the pattern for

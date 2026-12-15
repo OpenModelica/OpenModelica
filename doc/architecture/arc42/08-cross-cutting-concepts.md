@@ -48,7 +48,7 @@ and the path ([ADR-1](09-architecture-decisions.md#adr-1-path-to-idiomatic-rust)
 | `ArcStr` for every string                                                           | `String` and `&str`; shared strings only where profiles show a need                                                       | Per module, level L3                                                                                       |
 | Generic bounds `<T: Clone + 'static + MMTrace>`                                     | The bounds that the function needs                                                                                        | Follows from L3                                                                                            |
 | A `uniontype` with one record: a `struct` plus `type RECORDNAME = Struct`           | A plain `struct`                                                                                                          | Per module                                                                                                 |
-| Susan templates (`.tpl`), the `tpl` crate, `*TV.mo`                                 | One new code generation ([ADR-11](09-architecture-decisions.md#adr-11-replacing-susan)); print functions in the IR crates | M4                                                                                                         |
+| Susan templates (`.tpl`), the `tpl` crate, `*TV.mo`                                 | One new code generation ([ADR-11](09-architecture-decisions.md#adr-11-replacing-susan)); print functions in the IR crates | M1                                                                                                         |
 | Workspace allow-list for lints                                                      | No allow-list, except for lints that the project rejects                                                                  | Mechanical, one lint per pull request                                                                      |
 
 ### Levels
@@ -79,10 +79,10 @@ moves up one level at a time. A level needs all levels below it.
   requests need at most a rebase.
 * **The rest goes module by module.** Data structures, errors and global state
   change together with the module that uses them, in pull requests that a
-  person can review. A good time is when a module is redesigned (M2 to M4) or
+  person can review. A good time is when a module is redesigned (M1, M3, M4) or
   when a feature touches it, as a separate pull request before the feature.
 * **IRs first.** An IR is used by many modules. Its move to owned data (L3)
-  is planned with the interface work (M2): the new IR type is introduced
+  is planned with the interface work (M3): the new IR type is introduced
   next to the old one with conversion functions, the consumers move one by
   one, and the old type is removed at the end.
 * **Measure.** A change of data structures in a hot path is measured with
@@ -104,9 +104,26 @@ runtime ([#10951](https://github.com/OpenModelica/OpenModelica/issues/10951),
 [#12711](https://github.com/OpenModelica/OpenModelica/issues/12711),
 [#14385](https://github.com/OpenModelica/OpenModelica/issues/14385)).
 
-Target: flags are parsed once into typed option structs, one per stage, that
-are part of the compiler context. A stage reads its own options and nothing
-else. The 2.0.0 clean-up of the flags is the first step.
+The settings of an exported FMU are a JSON file in the FMU (`--fmiFlags`,
+`<model>_flags.json`) that users do not see. Some options can be set in a
+model with annotations (`__OpenModelica_commandLineOptions`,
+`__OpenModelica_simulationFlags`), but not all.
+
+Target:
+
+* Flags are parsed once into typed option structs, one per stage, that are
+  part of the compiler context. A stage reads its own options and nothing
+  else. The 2.0.0 clean-up of the flags is the first step.
+* Optimization levels (`-O0` to `-O3`) select sets of optimization options,
+  as in a C compiler. A target selects its default level: for example,
+  `--simCodeTarget=llvm` turns on a set of default optimizations.
+* Presets: named sets of compiler and simulation options for common uses.
+* The settings of an FMU are parameters of the FMU that a user can see and
+  change, not a hidden JSON file.
+* Options and simulation flags can be written and read (serialized), so that
+  a tool, a test or a client can store a set of options and load it again.
+* Each option can be given in a Modelica model as an annotation. OMEdit
+  reads and checks these annotations, and shows them in its dialogs.
 
 ## Global State and the Compiler Context
 
@@ -179,6 +196,19 @@ and writes diagnostics (with source location and severity) to the context.
 algorithms already use enums for their results and errors
 ([OMNonlinearSolvers DESIGN.md][oms-nls-design]).
 
+## Scripting API Results
+
+Today, most scripting API functions return a value (a string, a Boolean, a
+record) and put their messages into the global error buffer. A client calls
+`getErrorString()` after each call and parses the text. Some functions give
+JSON ([#15219](https://github.com/OpenModelica/OpenModelica/issues/15219)).
+
+Target: a scripting API function gives a structured result: the value, or a
+typed error, together with the messages of this call (severity, source
+location). Clients do not parse message text and do not need
+`getErrorString()`. This uses the diagnostics of the compiler context
+([ADR-3](09-architecture-decisions.md#adr-3-errors-and-diagnostics)).
+
 ## Data Structures
 
 Today, most of the code uses the MetaModelica data model, from the
@@ -214,23 +244,25 @@ Rust: `build.rs` compiles the templates, and the output is not committed
 The shared lowering in `openmodelica_codegen_wasm_jit` is hand-written Rust.
 It lowers `SimCode` to one set of operations on the C data types of the
 runtime, and translates them to wasm (`wasm-jit`), to object files with
-Cranelift (`cranelift`) or LLVM (`llvm`), or to C (`C.new`). It is a
-candidate to replace `CodegenC.tpl`
-([#18759](https://github.com/OpenModelica/OpenModelica/issues/18759)).
+Cranelift (`cranelift`) or LLVM (`llvm`), or to C (`C.new`). It replaces
+`CodegenC.tpl`
+([#18759](https://github.com/OpenModelica/OpenModelica/issues/18759)), see
+[Code Generation](04-solution-strategy.md#code-generation) in the solution
+strategy.
 
 Most printers are hand-written Rust (`*.handwritten.rs`): `Absyn` as
 Modelica text, the flat model, DAE expressions, variable names, the GraphML
 and Graphviz dumps and the visualization XML. `SCodeDumpTpl` is the last
 printer that is a template.
 
-Target (M4, [ADR-11](09-architecture-decisions.md#adr-11-replacing-susan)):
-no Susan, and probably one code generation instead of many generators. It
-reads the SimCode IR and is selected at an
-[extension point](#extension-points). Open: whether it is written in Rust or
-with another technique, how much code it generates, and whether it generates
-source code at all or only code for a JIT. The printers become print
-functions of the IR crates. Susan, the `tpl` crate and the template interface
-files (`*TV.mo`) are removed.
+Target (M1, [ADR-11](09-architecture-decisions.md#adr-11-replacing-susan)):
+no Susan, and one code generation, the shared lowering, instead of many
+generators. `CodegenC.tpl` is removed, and FMU export uses the lowering. The
+printers become print functions of the IR crates. Susan, the `tpl` crate and
+the template interface files (`*TV.mo`) are removed. Open: the default
+output, and what happens to the C++ and embedded templates. After M4, the
+lowering reads the SimCode IR, and an output is selected at an
+[extension point](#extension-points).
 
 ## Testing
 
@@ -240,7 +272,7 @@ files (`*TV.mo`) are removed.
   all refactorings.
 * **Unit tests**: `cargo test -p <crate>` in the source tree. Most crates
   have none yet, because their code came from MetaModelica. With explicit IRs
-  (M2), a stage can be tested with an IR as input.
+  (M3), a stage can be tested with an IR as input.
 * **Library coverage**: OMLT runs the open-source libraries and measures
   the phases and their times.
 * **Runtime algorithms**: unit and integration tests in their crates, and

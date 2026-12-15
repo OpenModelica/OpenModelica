@@ -109,7 +109,7 @@ is a proposal; the decisions are in the [ADRs](09-architecture-decisions.md).
 | --- | -------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | I1  | Parser → frontend          | `Absyn.Program`, then `SCode.Program` from `AbsynToSCode`                                                                                                                                                                                                                                                                                 | Clean. `Absyn` still has MetaModelica constructs (`uniontype`, `list<>`, ...) that the builtin declaration files use ([#18489][i18489]).                                                                                                                                   | Keep. A syntax crate with `Absyn` and `SCode` only.                                                                                                                                |
 | I2  | Frontend entry             | `NFInst.instClassInProgram(classPath, program, annotationProgram, ...) → (FlatModel, FunctionTree, String)`                                                                                                                                                                                                                               | Options come from global flags, messages go to a global buffer, the third output is a dump string.                                                                                                                                                                         | `instantiate(&Context, &Program, &Path) → Result<FlatModel, Diagnostics>`                                                                                                          |
-| I3  | Frontend → old backend     | `NFConvertDAE.convert` turns the `FlatModel` into `DAE.DAElist`                                                                                                                                                                                                                                                                           | A second representation of the same model. It keeps the DAE toolbox alive.                                                                                                                                                                                                 | Inside the old backend, behind the backend interface (M3). Removed with the old backend.                                                                                           |
+| I3  | Frontend → old backend     | `NFConvertDAE.convert` turns the `FlatModel` into `DAE.DAElist`                                                                                                                                                                                                                                                                           | A second representation of the same model. It keeps the DAE toolbox alive.                                                                                                                                                                                                 | Inside the old backend, behind the backend interface (M4). Removed with the old backend.                                                                                           |
 | I4  | Frontend → new backend     | `NBackendDAE.lower(FlatModel, FunctionTree, ...)`                                                                                                                                                                                                                                                                                         | The flat model is not a closed IR. The new backend imports 43 of the 86 NF packages. A `ComponentRef` points to an `InstNode` of the instance tree. `NFVariable` has a `backendinfo` field of the package `NFBackendExtension`, which is backend data inside the frontend. | A flat-model IR crate that both depend on; the backend does not depend on the frontend crate ([ADR-4](09-architecture-decisions.md#adr-4-interface-between-frontend-and-backend)). |
 | I5  | Backend → code generators  | The old `SimCode` record (`simcode_types`), with DAE expressions and `BackendDAE` types. The new backend builds `NSimCode` and converts it with `NSimCode.SimCode.convert`. The templates and the shared lowering both read it.                                                                                                           | Two `SimCode`s and a conversion. The code generators depend on the DAE toolbox (`frontend_base`). The templates read any field of `SimCode`, so a change of `SimCode` can break a generator that nobody tests.                                                             | One `SimCode` on the new types, in its own crate ([ADR-5](09-architecture-decisions.md#adr-5-interface-between-backend-and-code-generators)).                                      |
 | I6  | Generated code → runtime   | C ABI: `openmodelica_func.h`, `simulation_data.h` (`DATA`, `MODEL_DATA`, callbacks), with the same struct layout on all targets (`util/omc_abi.h`). The model data that does not change is in `<model>_init.bin` (`util/omc_init_bin.h`). `wasm-jit` uses the same C data types; its metadata is the `openmodelica_sim_meta` wire format. | Documented only by the headers and the templates. The Rust runtime implements the same ABI for `C+Rust` and `wasm-jit`, with a Rust mirror of the structs (`abi.rs`).                                                                                                      | A documented, versioned ABI ([ADR-9](09-architecture-decisions.md#adr-9-runtime-migration-strategy)).                                                                              |
@@ -120,7 +120,7 @@ is a proposal; the decisions are in the [ADRs](09-architecture-decisions.md).
 
 ## Level 2: omc Target
 
-A proposal for the structure after M3. The names are placeholders until
+A proposal for the structure after M4. The names are placeholders until
 [ADR-7](09-architecture-decisions.md#adr-7-crate-structure-and-names) and
 [#18490][i18490] are decided.
 
@@ -135,7 +135,8 @@ flowchart LR
   flat[(flat IR)]
   backend[backends:<br/>new, old, research]
   sim[(SimCode IR)]
-  gen[code generation]
+  gen[code generation:<br/>lowering]
+  out[outputs:<br/>Cranelift, LLVM, C, wasm]
   api[scripting API]
 
   syntax --> frontend
@@ -143,6 +144,7 @@ flowchart LR
   flat --> backend
   backend --> sim
   sim --> gen
+  gen --> out
   api --> syntax
   api --> frontend
   api --> backend
@@ -167,6 +169,10 @@ Rules for the target structure:
   [extension points](08-cross-cutting-concepts.md#extension-points).
 * The scripting API is the only block that knows all stages. It holds the
   session state (loaded classes, settings) and creates the compiler context.
+* There is one code generation: the shared lowering, with one small output
+  per kind of code (see
+  [Code Generation](04-solution-strategy.md#code-generation)). There are no
+  Susan templates, and no C++ code generator for a C++ runtime.
 
 With this structure, a developer can test a backend module with a flat model
 from a file, without the frontend, and a code generator with a `SimCode`
@@ -236,9 +242,7 @@ flowchart TB
 
   algos --> trait
   algos -.-> capi
-  rsrt[Rust runtime] --> trait
-  wasmjit[wasm-jit] --> trait
-  fmu[FMUs] --> trait
+  rsrt[Rust runtime:<br/>executables, wasm-jit, FMUs] --> trait
   chost[C hosts, if needed] -.-> capi
 ```
 
@@ -250,12 +254,16 @@ flowchart TB
   request show that it works.
 * A generic C API without OpenModelica types is added only where a C host
   needs the algorithm (dashed lines).
-* When the Rust runtime covers what the users of the C runtime need, it
+* In the end there is one runtime: the Rust runtime replaces the C and the
+  C++ runtime. When it covers what the users of the C runtime need, it
   becomes the default. The C runtime gets no new algorithms.
 * The C++ runtime has its own users (for example at ABB). The Rust runtime
-  replaces it only when it covers what these users need.
-* Removing the C or the C++ runtime is a breaking change for a major release
-  (3.0).
+  replaces it when it covers what these users need. Neither removal waits
+  for a major release.
+* FMUs use the same runtime, and the FMI export and import share as much
+  code as possible with it. The generated code reaches the runtime through
+  the model interface, not through the FMI functions: a `get` and `set` call
+  per value costs too much in the inner loops.
 
 [i18481]: https://github.com/OpenModelica/OpenModelica/issues/18481
 [p18625]: https://github.com/OpenModelica/OpenModelica/pull/18625

@@ -89,7 +89,7 @@ runtime that it needs, as sources, as binaries, or both.
 
 ## Target: Translate a Model
 
-After M2, the same scenario with explicit interfaces:
+After M3, the same scenario with explicit interfaces:
 
 ```mermaid
 sequenceDiagram

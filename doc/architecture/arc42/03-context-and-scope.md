@@ -57,7 +57,7 @@ flowchart LR
 | Package index                                | Library versions and their dependencies                | -                                                                    |
 | C/C++ compiler                               | -                                                      | Generated C/C++ code, build files                                    |
 | Other FMI tools, OMSimulator                 | FMUs to import                                         | FMUs                                                                 |
-| Dynawo (EDF)                                 | -                                                      | Generated C code, which Dynawo uses directly                         |
+| Dynawo (RTE)                                 | -                                                      | Generated C code of OpenModelica 1.x, which Dynawo uses directly     |
 | OMBackend.jl (through OMCompiler.jl)         | -                                                      | The flat model, which a backend in Julia translates and simulates    |
 | Web browser                                  | Models and scripts in the playground                   | Results, plots, wasm FMUs                                            |
 
@@ -83,4 +83,6 @@ and implemented in
 `CevalScriptBackend` (crate `openmodelica_backend_main`).
 2.0.0 restructures it, with JSON output where it helps
 ([discussion #18453](https://github.com/OpenModelica/OpenModelica/discussions/18453),
-[#15219](https://github.com/OpenModelica/OpenModelica/issues/15219)).
+[#15219](https://github.com/OpenModelica/OpenModelica/issues/15219)). Target:
+structured results and errors for each call, see
+[Scripting API Results](08-cross-cutting-concepts.md#scripting-api-results).
