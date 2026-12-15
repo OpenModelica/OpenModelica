@@ -54,6 +54,7 @@ resizableSparsityInner.mos \
 resizablePartialBodyFor.mos \
 resizableConnectChain.mos \
 resizableConnectIf.mos \
+resizableConnectElementIf.mos \
 arrayConnectOutside.mos \
 mixedDependencyFrames.mos \
 arrayConnectRooted.mos \
@@ -106,6 +107,7 @@ resizableNestedBinding.mos \
 resizableEvaluateAlias.mos \
 resizableStreamMixing.mos \
 componentArrayFixedStart.mos \
+resizableStreamSensor.mos \
 resizableWholeSubscript.mos \
 resizableArrayBinding.mos \
 resizableArrayAlias.mos \

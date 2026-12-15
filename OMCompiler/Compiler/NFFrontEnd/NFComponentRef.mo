@@ -527,6 +527,21 @@ public
     end match;
   end first;
 
+  function isInComponentArray
+    "true if a cref is a component of an array of components, e.g. s.N or s.c.N
+     for s[M]"
+    input ComponentRef cref;
+    output Boolean b = false;
+  protected
+    ComponentRef r;
+  algorithm
+    r := rest(cref);
+    while not (b or isEmpty(r)) loop
+      b := Type.isArray(nodeType(stripSubscripts(r)));
+      r := rest(r);
+    end while;
+  end isInComponentArray;
+
   function rest
     input ComponentRef cref;
     output ComponentRef restCref;

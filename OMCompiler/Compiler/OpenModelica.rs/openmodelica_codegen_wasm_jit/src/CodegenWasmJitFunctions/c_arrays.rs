@@ -2626,6 +2626,9 @@ fn leading_indices(cref: &DAE::ComponentRef) -> Option<(String, Vec<metamodelica
 /// value of each element, `<t>VarsData[first + k].attribute.start.data[0]`.
 fn static_start_array(ctx: &mut FnCtx, cref: &DAE::ComponentRef) -> Result<Option<u32>> {
     use we::Instruction as I;
+    if !ctx.sim()?.c_data.keys.is_empty() {
+        return dyn_start_array(ctx, cref);
+    }
     let Some((leaf_ty, _)) = cref_leaf(cref) else {
         return Ok(None);
     };
@@ -2692,8 +2695,9 @@ fn static_start_array(ctx: &mut FnCtx, cref: &DAE::ComponentRef) -> Result<Optio
     Ok(Some(dst))
 }
 
-/// `$START.x` of a model array of runtime size: an array of its size with the
-/// values of its start attribute, repeated as C repeats them.
+/// `$START.x` of a model array of runtime size, or of any size in a model with
+/// resizable arrays: an array of its size with the values of its start
+/// attribute, repeated as C repeats them.
 fn dyn_start_array(ctx: &mut FnCtx, cref: &DAE::ComponentRef) -> Result<Option<u32>> {
     use we::Instruction as I;
     let Some((leaf_ty, _)) = cref_leaf(cref) else {
@@ -2702,7 +2706,7 @@ fn dyn_start_array(ctx: &mut FnCtx, cref: &DAE::ComponentRef) -> Result<Option<u
     let Some(group) = ctx.sim()?.array_groups.get(&sim_cref_key(cref)?).cloned() else {
         return Ok(None);
     };
-    if group.dims.iter().all(|d| d.is_const()) || group.heap {
+    if (group.dims.iter().all(|d| d.is_const()) && ctx.sim()?.c_data.keys.is_empty()) || group.heap {
         return Ok(None);
     }
     let elem = sig_ty_quiet(array_elem_type(leaf_ty))?;
