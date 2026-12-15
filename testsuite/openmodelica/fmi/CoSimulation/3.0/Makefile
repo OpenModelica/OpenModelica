@@ -26,6 +26,7 @@ fmi3_wasm_flags_restored.mos \
 fmi3_wasm_solver_libraries.mos \
 fmi3_wasm_solver_me.mos \
 fmi3_wasm_terminate_init.mos \
+fmi3_wasm_translate_simulate.mos \
 fmi_cs_daemode.mos \
 fmi_cs_output_no_der.mos \
 fmi_tunable_divisor.mos \

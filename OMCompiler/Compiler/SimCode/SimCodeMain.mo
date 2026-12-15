@@ -1095,7 +1095,12 @@ algorithm
       algorithm
         // Keep the translation either way: the export that follows a
         // translateModelFMU, or a second one of this model, starts from it.
-        if not translateOnly then
+        if translateOnly then
+          // The model that omc_sim_start and resimulateExecutable run.
+          guid := System.getUUIDStr();
+          SerializeInitBin.write(simCode, guid, equationsOf = SOME(simCode));
+          CodegenWasmJit.translateModel(simCode, guid, linearModelCode(simCode));
+        else
           emitWasmFMU(simCode, FMUVersion, FMUType, program);
         end if;
         keepFmuTranslation(simCode, FMUVersion, FMUType, simCode.modelInfo.name);
