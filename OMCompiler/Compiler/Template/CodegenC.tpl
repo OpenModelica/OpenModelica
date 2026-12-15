@@ -6912,6 +6912,15 @@ template resizableColFillBase(ComponentRef seed, String nCols, String rowExpr, C
               }
             }
             >>
+          else if indexWholeSubs(crefSubs(seed), false) then
+            // whole dimensions at any position, e.g. filter[1].transferFunction[:].x[1]
+            let &idxPre = buffer ""
+            let pairs = indexWholePairs(crefDims(seed), crefSubs(seed), '0', 0, jacobianVarOffset(v, context), rowExpr, nCols, v.index, context, &idxPre, &varDecls, &varFrees, &auxFunction)
+            <<
+            <%seedComment%>
+            <%idxPre%>
+            <%pairs%>
+            >>
           else if intGt(crefLiteralFlatOffset(seed), -1) then
             <<
             <%seedComment%>
@@ -6934,6 +6943,44 @@ template resizableColFillBase(ComponentRef seed, String nCols, String rowExpr, C
     else '/* resizableColFill: seed not found in jacHT */'
   else ''
 end resizableColFillBase;
+
+template indexWholeSubs(list<Subscript> subs, Boolean hasWhole)
+ "non empty if all subscripts are indices or whole dimensions, at least one whole"
+::=
+  match subs
+  case {} then (if hasWhole then 'true')
+  case WHOLEDIM() :: rest then indexWholeSubs(rest, true)
+  case INDEX() :: rest then indexWholeSubs(rest, hasWhole)
+  else ''
+end indexWholeSubs;
+
+template indexWholePairs(list<Dimension> dims, list<Subscript> subs, String offset, Integer level, String base, String rowExpr, String nCols, Integer varIndex, Context context, Text &preExp, Text &varDecls, Text &varFrees, Text &auxFunction)
+ "addSparsePair for all elements of index and whole subscripts, row major from the outermost dimension"
+::=
+  match subs
+  case {} then
+    let col = tempDecl("modelica_integer", &varDecls, &varFrees)
+    <<
+    <%col%> = (modelica_integer)(<%base%>) + (<%offset%>);
+    if (<%col%> >= 0 && <%col%> < (modelica_integer)(<%nCols%>)) { addSparsePair(&_sp_pairs, <%col%>, <%rowExpr%>); }
+    >>
+  case WHOLEDIM() :: rest then
+    let sz = dimension(listHead(dims), context, &preExp, &varDecls, &varFrees, &auxFunction)
+    let w = '_wi<%varIndex%>_<%level%>'
+    <<
+    {
+      modelica_integer <%w%>;
+      for (<%w%> = 0; <%w%> < (modelica_integer)(<%sz%>); <%w%>++) {
+        <%indexWholePairs(List.restOrEmpty(dims), rest, '(<%offset%>) * (modelica_integer)(<%sz%>) + <%w%>', intAdd(level, 1), base, rowExpr, nCols, varIndex, context, &preExp, &varDecls, &varFrees, &auxFunction)%>
+      }
+    }
+    >>
+  case INDEX(exp=idxExp) :: rest then
+    let sz = dimension(listHead(dims), context, &preExp, &varDecls, &varFrees, &auxFunction)
+    let idx = daeSubscriptExp(idxExp, context, &preExp, &varDecls, &varFrees, &auxFunction)
+    indexWholePairs(List.restOrEmpty(dims), rest, '(<%offset%>) * (modelica_integer)(<%sz%>) + ((<%idx%>) - 1)', level, base, rowExpr, nCols, varIndex, context, &preExp, &varDecls, &varFrees, &auxFunction)
+  else error(sourceInfo(), 'indexWholePairs: unexpected subscript')
+end indexWholePairs;
 
 template indexSubsInBounds(list<Dimension> dims, list<DAE.Subscript> subs, Context context, Text &preExp, Text &varDecls, Text &varFrees, Text &auxFunction)
 "C condition: every index subscript is within its dimension"
