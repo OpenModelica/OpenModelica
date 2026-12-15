@@ -2091,6 +2091,12 @@ fn static_keys(vars: &SimCodeVar::SimVars, dyns: &DynVars) -> Result<HashMap<Str
             let elem = (count[&sv.index] > 1).then_some(*k);
             *k += 1;
             keys.insert(sim_cref_key(&sv.name)?, (region, entry, elem));
+            // the whole array, e.g. for its start values
+            if elem.is_some()
+                && let Some((base, _)) = crate::CodegenWasmJitFunctions::array_ref_of(&sv.name)?
+            {
+                keys.entry(base).or_insert((region, entry, None));
+            }
         }
         for dv in dyns {
             let entry = u32::try_from(dv.sv.index).map_err(|_| "CodegenNative: variable without an index")?;
