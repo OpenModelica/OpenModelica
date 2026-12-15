@@ -1067,6 +1067,7 @@ void buildRustNightlyOMC(String name) {
     rm -rf nightly-cdylib && mkdir -p nightly-cdylib
     cp -a ${cdylib} nightly-cdylib/
     cp -a ${cdylib}.lib nightly-cdylib/ 2>/dev/null || true
+    cp -a \$(dirname ${cdylib})/libLLVM.so.* nightly-cdylib/ 2>/dev/null || true
   """
   stash name: "nightly-cdylib-${name}", includes: 'nightly-cdylib/**'
   stash name: "nightly-omc-${name}", includes: "${nightlyInstallDir(name)}/**"
