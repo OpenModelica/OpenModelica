@@ -220,7 +220,9 @@ impl WasmArtifact {
     /// precompiled.
     pub unsafe fn from_cwasm_file(path: &Path, resources: Option<&Path>) -> Result<WasmArtifact> {
         let engine = engine()?;
+        // wine cannot map the file (VirtualProtect: access denied).
         let component = unsafe { Component::deserialize_file(&engine, path) }
+            .or_else(|_| unsafe { Component::deserialize(&engine, std::fs::read(path)?) })
             .map_err(|e| trap("deserializing the precompiled artifact", e))?;
         Ok(WasmArtifact {
             engine,

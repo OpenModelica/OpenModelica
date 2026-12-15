@@ -237,7 +237,12 @@ fn aot_module(engine: &wasmtime::Engine, tag: &str, blob: &[u8]) -> std::result:
         [aot_installed_path(tag, key), path.exists().then(|| path.clone())]
             .into_iter()
             .flatten()
-            .find_map(|p| unsafe { wasmtime::Module::deserialize_file(engine, &p) }.ok())
+            .find_map(|p| {
+                // wine cannot map the file (VirtualProtect: access denied).
+                unsafe { wasmtime::Module::deserialize_file(engine, &p) }
+                    .or_else(|_| unsafe { wasmtime::Module::deserialize(engine, std::fs::read(&p)?) })
+                    .ok()
+            })
     };
     if let Some(m) = cached() {
         return Ok(m);
