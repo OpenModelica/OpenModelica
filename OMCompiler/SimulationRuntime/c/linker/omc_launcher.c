@@ -82,6 +82,7 @@ int wmain(int argc, wchar_t **wargv)
 #include <dlfcn.h>
 #include <limits.h>
 #include <stdint.h>
+#include <string.h>
 #include <unistd.h>
 
 #if defined(__APPLE__)
@@ -110,7 +111,9 @@ int main(int argc, char **argv)
   }
   snprintf(path, sizeof path, "%s%s", exe, OMC_LIB_EXT);
   void *lib = dlopen(path, RTLD_NOW | RTLD_GLOBAL);
-  omc_entry entry = lib ? (omc_entry)dlsym(lib, "omcDllMain") : NULL;
+  void *sym = lib ? dlsym(lib, "omcDllMain") : NULL;
+  omc_entry entry;
+  memcpy(&entry, &sym, sizeof entry);
   if (!entry) {
     fprintf(stderr, "%s\n", dlerror());
     return 1;
