@@ -400,8 +400,17 @@ public
     Differentiate.DifferentiationArguments diffArgs;
     Expression derivative;
     UnorderedSet<ComponentRef> names = UnorderedSet.fromList(list(ComponentRef.stripSubscriptsAll(c) for c in crefs), ComponentRef.hash, ComponentRef.isEqual);
+    UnorderedSet<ComponentRef> dependent = UnorderedSet.copy(names) "names and the records that contain them";
     list<ComponentRef> occurrences;
+    ComponentRef prefix;
   algorithm
+    for name in UnorderedSet.toList(names) loop
+      prefix := ComponentRef.rest(name);
+      while ComponentRef.isCref(prefix) loop
+        UnorderedSet.add(prefix, dependent);
+        prefix := ComponentRef.rest(prefix);
+      end while;
+    end for;
     if isSome(residual_opt) then
       SOME(residual) := residual_opt;
       // differentiate w.r.t. the crefs as they occur (e.g. x[$i1, :] in a for equation), the elements would give zero
@@ -413,7 +422,7 @@ public
         for cref in occurrences loop
           diffArgs := Differentiate.DifferentiationArguments.simpleCref(cref, funcMap);
           (derivative, diffArgs) := Differentiate.differentiateExpressionDump(residual, diffArgs, getInstanceName());
-          if Expression.fold(derivative, function containsNamedCref(names = names), false) then
+          if Expression.fold(derivative, function containsNamedCref(names = dependent), false) then
             linear := false;
           end if;
         end for;

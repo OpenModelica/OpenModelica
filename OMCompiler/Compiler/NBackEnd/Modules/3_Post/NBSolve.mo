@@ -1191,7 +1191,7 @@ public
           status := if Type.isArray(ComponentRef.getSubscriptedType(fixed_cref, true)) and not Expression.containsCref(residual, fixed_cref)
             and not listEmpty(Equation.collectCrefs(eqn, function Slice.getSliceCandidates(name = ComponentRef.stripSubscriptsAll(fixed_cref))))
             then Status.IMPLICIT else Status.UNSOLVABLE;
-        elseif not Expression.containsCref(derivative, fixed_cref) then
+        elseif not (Expression.containsCref(derivative, fixed_cref) or containsRecordOf(derivative, fixed_cref)) then
           // If eqn is linear in cref:
           eqn := solveLinear(eqn, residual, derivative, diffArgs, fixed_cref);
           // If the derivative is negative, invert possible inequality sign
@@ -1461,6 +1461,20 @@ protected
     end match;
   end replaceUndelayed;
 
+  function containsRecordOf
+    "true if exp contains a record that has cref as a field"
+    input Expression exp;
+    input ComponentRef cref;
+    output Boolean b = false;
+  protected
+    ComponentRef prefix = cref;
+  algorithm
+    while not b and ComponentRef.isCref(prefix) loop
+      prefix := ComponentRef.rest(prefix);
+      b := ComponentRef.isCref(prefix) and Expression.containsCref(exp, prefix);
+    end while;
+  end containsRecordOf;
+
   function solveUnique
     "author: linuslangenkamp
     solves a generic equation in terms of a cref that is contained only once
@@ -1491,7 +1505,8 @@ protected
           exp_with := rhs;
           exp_without := lhs;
         elseif not is_in_lhs and not is_in_rhs then
-          status := Status.UNSOLVABLE;
+          // a field of a record that occurs as a whole, e.g. f(r) for r.x, can only be solved implicitly
+          status := if containsRecordOf(lhs, cref) or containsRecordOf(rhs, cref) then Status.IMPLICIT else Status.UNSOLVABLE;
         end if;
       then (exp_with, exp_without);
 
