@@ -1435,8 +1435,8 @@ function(omc_rust_setup_codegen)
   if(OM_LLVM_LIBNAME)
     list(APPEND _rust_omc_features llvm)
   endif()
-  # Cross builds keep the system allocator: mimalloc compiles C sources.
-  if(RUST_OMC_TARGET STREQUAL "")
+  # The Windows heap serializes multi-threaded allocation, e.g. wasmtime compiles.
+  if(RUST_OMC_TARGET STREQUAL "" OR RUST_OMC_TARGET MATCHES "-windows-msvc$")
     set(_rust_omc_allocator_default "mimalloc")
   else()
     set(_rust_omc_allocator_default "system")
