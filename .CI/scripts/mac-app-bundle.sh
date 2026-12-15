@@ -80,6 +80,9 @@ done
 for lib in "$out"/Contents/Resources/lib/*/omc/libOMCDLL.dylib; do
   [ -e "$lib" ] && mv "$lib" "$out/Contents/Frameworks/"
 done
+for lib in "$out"/Contents/Resources/lib/libLLVM.*.dylib; do
+  [ -e "$lib" ] && mv "$lib" "$out/Contents/Frameworks/"
+done
 if [ "$found" -eq 0 ]; then
   echo "ERROR: no libOpenModelicaCompiler.dylib under $tree/lib/*/omc" >&2
   exit 1
@@ -252,6 +255,15 @@ if [ -n "${install_name_tool:-}" ]; then
     "$install_name_tool" -add_rpath "@loader_path/$up/Frameworks" \
       "$out/Contents/$rel" 2>/dev/null || true
   done
+fi
+
+# libLLVM is in Frameworks. The compiler finds it next to itself, and lld, which
+# LLVM links for the layout of its own kit, through Frameworks.
+if [ -n "${install_name_tool:-}" ]; then
+  "$install_name_tool" -add_rpath @loader_path \
+    "$out/Contents/Frameworks/libOpenModelicaCompiler.dylib" 2>/dev/null || true
+  [ -f "$out/Contents/MacOS/lld" ] &&
+    "$install_name_tool" -add_rpath @loader_path/../Frameworks "$out/Contents/MacOS/lld" 2>/dev/null || true
 fi
 
 deploy

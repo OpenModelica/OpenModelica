@@ -43,7 +43,7 @@ if(OM_LLVM_ROOT)
     file(GLOB OM_LLVM_DYLIB "${OM_LLVM_ROOT}/lib/libLLVM.[0-9]*.dylib")
     set(_om_llvm_lib ${OM_LLVM_DYLIB})
     set(_om_lld "${OM_LLVM_ROOT}/bin/lld")
-    set(OM_LLVM_RPATH "@loader_path/..")
+    set(OM_LLVM_RPATH "@loader_path/../..")
   else()
     file(GLOB OM_LLVM_DYLIB "${OM_LLVM_ROOT}/lib/libLLVM.so.*")
     set(_om_llvm_lib "${OM_LLVM_ROOT}/lib/libLLVM.so")
@@ -96,7 +96,8 @@ endif()
 # `lld -flavor gnu|darwin|link`.
 #  - Windows: both next to omc.exe, where DLLs are found.
 #  - macOS: libLLVM in lib/, where lld's rpath @loader_path/../lib finds it;
-#    libOpenModelicaCompiler.dylib has the rpath @loader_path/.. for it.
+#    libOpenModelicaCompiler.dylib in lib/<triple>/omc has the rpath
+#    @loader_path/../.. for it.
 #  - Linux: libLLVM next to libOpenModelicaCompiler.so (RUNPATH $ORIGIN); the
 #    install changes lld's RUNPATH from LLVM's layout to OM's.
 function(om_llvm_install)
