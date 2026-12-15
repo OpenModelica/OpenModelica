@@ -781,10 +781,12 @@ public
           UnorderedMap.tryAdd(full_dims, list(Util.tuple31(f) for f in frames), dims_map);
         then (call.exp, iter);
 
-        // do not iterate call arguments
+        // do not iterate call arguments or record fields
         case Expression.CALL() algorithm
           checkIndexable(exp, indexable);
         then (exp, iter);
+
+        case Expression.RECORD() then (exp, iter);
 
         // only consider if expressions if all sub-expressions contain an array constructor
         case Expression.IF() guard(extractFromCallIfException(exp)) algorithm
