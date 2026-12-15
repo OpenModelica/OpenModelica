@@ -229,6 +229,10 @@ endif()
 if(OM_OMC_ENABLE_C_RUNTIME)
   add_executable(omc_launcher linker/omc_launcher.c)
   target_link_libraries(omc_launcher PRIVATE ${CMAKE_DL_LIBS})
+  if(MINGW)
+    # The entry point is wmain.
+    target_link_options(omc_launcher PRIVATE -municode)
+  endif()
   install(TARGETS omc_launcher RUNTIME DESTINATION ${CMAKE_INSTALL_LIBDIR})
 endif()
 
