@@ -1820,7 +1820,7 @@ package SimCodeCodegenUtil
   function contiguousSliceDims
     input list<DAE.Subscript> subs;
     input list<DAE.Dimension> dims;
-    output list<Integer> sliceDims;
+    output list<DAE.Exp> sliceDims;
   end contiguousSliceDims;
 
   function stackArrayLength
