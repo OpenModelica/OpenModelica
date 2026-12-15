@@ -294,6 +294,29 @@ class TaskSystem_v2 {
         return new_task;
     }
 
+    /*! add_node for a task whose parents are known: the clusters of the earlier
+        nodes it depends on, in the order they were added and each one once. Testing the
+        new node against every earlier one, as add_node does, needs a time that
+        grows with the square of the number of tasks. */
+    ClusterIdType add_node(const TaskType& task, const std::vector<ClusterIdType>& parents) {
+        ClusterIdType new_clust_id = add_vertex(sys_graph);
+
+        TaskType& new_task = sys_graph[new_clust_id].add_task(task);
+        new_task.task_id = node_count;
+        ++node_count;
+
+        for (const ClusterIdType& parent_id : parents) {
+            add_edge(parent_id, new_clust_id, sys_graph);
+        }
+
+        if (parents.empty()) {
+            add_edge(root_node_id, new_clust_id, sys_graph);
+        }
+
+        total_cost += new_task.cost;
+        return new_clust_id;
+    }
+
   public:
     void concat_same_level_clusters(const ClusterIdType& dest_id, const ClusterIdType& src_id) {
 
