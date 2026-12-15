@@ -25,85 +25,202 @@
  *
  */
 
-#include <math.h>
-
-#include "fmu2_model_interface.h"
-#include "../simulation/arrayIndex.h"
-#include "../simulation/solver/initialization/initialization.h"
-#include "../simulation/solver/stateset.h"
-#include "../simulation/solver/model_help.h"
-#ifdef OMC_FMI_CO_SIMULATION
-#include "../simulation/solver/cvode_solver.h"
-#endif
-#ifdef OMC_FMI_DAE_MODE
-#include "../simulation/solver/dae_mode.h"
-#endif
-#ifdef OMC_FMI_HAVE_IDA
-#include "../simulation/solver/ida_solver.h"
-#endif
-#if !defined(OMC_NUM_NONLINEAR_SYSTEMS) || OMC_NUM_NONLINEAR_SYSTEMS>0
-#include "../simulation/solver/nonlinearSystem.h"
-#endif
-#if !defined(OMC_NUM_LINEAR_SYSTEMS) || OMC_NUM_LINEAR_SYSTEMS>0
-#include "../simulation/solver/linearSystem.h"
-#endif
-#if !defined(OMC_NUM_MIXED_SYSTEMS) || OMC_NUM_MIXED_SYSTEMS>0
-#include "../simulation/solver/mixedSystem.h"
-#endif
-#include "../simulation/solver/delay.h"
-#include "../simulation/solver/spatialDistribution.h"
-#include "../simulation/solver/discrete_changes.h"
-#include "../simulation/solver/epsilon.h"
-#include "../simulation/solver/events.h"
-#include "../simulation/simulation_info_json.h"
-#include "../simulation/simulation_input.h"
-#include "../simulation/solver/synchronous.h"
-#include "../simulation/options.h"
-#include "../util/simulation_options.h"
-#include "../util/omc_error.h"
-
-#include <math.h>
+/*
+ * The FMI 2.0 C API on the model interface that it shares with FMI 3.0
+ * (fmu_model_interface.c).
+ */
 
 #include "fmu2_dummy_model_defines.h" // get's replaced in SimCodeMain.mo
+#include "fmi2Functions.h"
+#include "fmu_model_interface.h"
 
-/*
-DLLExport pthread_key_t fmu2_thread_data_key;
-*/
+fmi2Component fmi2Instantiate(fmi2String instanceName, fmi2Type fmuType, fmi2String fmuGUID, fmi2String fmuResourceLocation,
+    const fmi2CallbackFunctions* functions, fmi2Boolean visible, fmi2Boolean loggingOn)
+{
+  if (!functions || !functions->logger) {
+    return NULL;
+  }
+  return omcInstantiate(2, instanceName, (OMC_FmuType)fmuType, fmuGUID, fmuResourceLocation, functions->logger, NULL,
+                        functions->componentEnvironment, visible, loggingOn);
+}
 
-// array of value references of states
-#if NUMBER_OF_STATES > 0
-fmi2ValueReference vrStates[NUMBER_OF_STATES] = STATES;
-fmi2ValueReference vrStatesDerivatives[NUMBER_OF_STATES] = STATESDERIVATIVES;
-#endif
+fmi2Status fmi2SetDebugLogging(fmi2Component c, fmi2Boolean loggingOn, size_t nCategories, const fmi2String categories[])
+{
+  return (fmi2Status)omcSetDebugLogging((ModelInstance*)c, loggingOn, nCategories, categories);
+}
 
-#define OMC_FMI_VERSION 2
-typedef fmi2Status fmiXStatus;
-typedef fmi2Component fmiXComponent;
-typedef fmi2Real fmiXReal;
-typedef fmi2Integer fmiXInteger;
-typedef fmi2Boolean fmiXBoolean;
-typedef fmi2String fmiXString;
-typedef fmi2Byte fmiXByte;
-typedef fmi2ValueReference fmiXValueReference;
-typedef fmi2FMUstate fmiXFMUstate;
-typedef fmi2EventInfo fmiXEventInfo;
-#define fmiXOK fmi2OK
-#define fmiXWarning fmi2Warning
-#define fmiXDiscard fmi2Discard
-#define fmiXError fmi2Error
-#define fmiXFatal fmi2Fatal
-#define fmiXTrue fmi2True
-#define fmiXFalse fmi2False
-#define FMIX(name) fmi2##name
-#define FMIX_STR "fmi2"
-#define FMIX_ME fmi2ModelExchange
-#define FMIX_CS fmi2CoSimulation
-#define FMIX_LOG(comp, status, categoryIndex, message, ...) \
-  (comp)->logger((comp)->componentEnvironment, (comp)->instanceName, status, logCategoriesNames[categoryIndex], message, ##__VA_ARGS__)
-#define LOG_FMIX_CALL LOG_FMI2_CALL
-#define FMIX_SETUP_DATA_STRUC fmu2_model_interface_setupDataStruc
+void fmi2FreeInstance(fmi2Component c)
+{
+  omcFreeInstance((ModelInstance*)c);
+}
 
-#include "fmu_model_interface.c.inc"
+fmi2Status fmi2SetupExperiment(fmi2Component c, fmi2Boolean toleranceDefined, fmi2Real tolerance, fmi2Real startTime, fmi2Boolean stopTimeDefined, fmi2Real stopTime)
+{
+  return (fmi2Status)omcSetupExperiment((ModelInstance*)c, toleranceDefined, tolerance, startTime, stopTimeDefined, stopTime);
+}
+
+fmi2Status fmi2EnterInitializationMode(fmi2Component c)
+{
+  return (fmi2Status)omcEnterInitializationMode((ModelInstance*)c);
+}
+
+fmi2Status fmi2ExitInitializationMode(fmi2Component c)
+{
+  return (fmi2Status)omcExitInitializationMode((ModelInstance*)c);
+}
+
+fmi2Status fmi2Terminate(fmi2Component c)
+{
+  return (fmi2Status)omcTerminate((ModelInstance*)c);
+}
+
+fmi2Status fmi2Reset(fmi2Component c)
+{
+  return (fmi2Status)omcReset((ModelInstance*)c);
+}
+
+fmi2Status fmi2GetReal(fmi2Component c, const fmi2ValueReference vr[], size_t nvr, fmi2Real value[])
+{
+  return (fmi2Status)omcGetReal((ModelInstance*)c, vr, nvr, value);
+}
+
+fmi2Status fmi2GetInteger(fmi2Component c, const fmi2ValueReference vr[], size_t nvr, fmi2Integer value[])
+{
+  return (fmi2Status)omcGetInteger((ModelInstance*)c, vr, nvr, value);
+}
+
+fmi2Status fmi2GetBoolean(fmi2Component c, const fmi2ValueReference vr[], size_t nvr, fmi2Boolean value[])
+{
+  return (fmi2Status)omcGetBoolean((ModelInstance*)c, vr, nvr, value);
+}
+
+fmi2Status fmi2GetString(fmi2Component c, const fmi2ValueReference vr[], size_t nvr, fmi2String value[])
+{
+  return (fmi2Status)omcGetString((ModelInstance*)c, vr, nvr, value);
+}
+
+fmi2Status fmi2SetReal(fmi2Component c, const fmi2ValueReference vr[], size_t nvr, const fmi2Real value[])
+{
+  return (fmi2Status)omcSetReal((ModelInstance*)c, vr, nvr, value);
+}
+
+fmi2Status fmi2SetInteger(fmi2Component c, const fmi2ValueReference vr[], size_t nvr, const fmi2Integer value[])
+{
+  return (fmi2Status)omcSetInteger((ModelInstance*)c, vr, nvr, value);
+}
+
+fmi2Status fmi2SetBoolean(fmi2Component c, const fmi2ValueReference vr[], size_t nvr, const fmi2Boolean value[])
+{
+  return (fmi2Status)omcSetBoolean((ModelInstance*)c, vr, nvr, value);
+}
+
+fmi2Status fmi2SetString(fmi2Component c, const fmi2ValueReference vr[], size_t nvr, const fmi2String value[])
+{
+  return (fmi2Status)omcSetString((ModelInstance*)c, vr, nvr, value);
+}
+
+fmi2Status fmi2FreeFMUstate(fmi2Component c, fmi2FMUstate* FMUstate)
+{
+  return (fmi2Status)omcFreeFMUstate((ModelInstance*)c, FMUstate);
+}
+
+fmi2Status fmi2GetFMUstate(fmi2Component c, fmi2FMUstate* FMUstate)
+{
+  return (fmi2Status)omcGetFMUstate((ModelInstance*)c, FMUstate);
+}
+
+fmi2Status fmi2SetFMUstate(fmi2Component c, fmi2FMUstate FMUstate)
+{
+  return (fmi2Status)omcSetFMUstate((ModelInstance*)c, FMUstate);
+}
+
+fmi2Status fmi2SerializedFMUstateSize(fmi2Component c, fmi2FMUstate FMUstate, size_t *size)
+{
+  return (fmi2Status)omcSerializedFMUstateSize((ModelInstance*)c, FMUstate, size);
+}
+
+fmi2Status fmi2SerializeFMUstate(fmi2Component c, fmi2FMUstate FMUstate, fmi2Byte serializedState[], size_t size)
+{
+  return (fmi2Status)omcSerializeFMUstate((ModelInstance*)c, FMUstate, serializedState, size);
+}
+
+fmi2Status fmi2DeSerializeFMUstate(fmi2Component c, const fmi2Byte serializedState[], size_t size, fmi2FMUstate* FMUstate)
+{
+  return (fmi2Status)omcDeSerializeFMUstate((ModelInstance*)c, serializedState, size, FMUstate);
+}
+
+fmi2Status fmi2GetDirectionalDerivative(fmi2Component c, const fmi2ValueReference vUnknown_ref[], size_t nUnknown, const fmi2ValueReference vKnown_ref[], size_t nKnown, const fmi2Real dvKnown[], fmi2Real dvUnknown[])
+{
+  return (fmi2Status)omcGetDirectionalDerivative((ModelInstance*)c, vUnknown_ref, nUnknown, vKnown_ref, nKnown, dvKnown, dvUnknown);
+}
+
+fmi2Status fmi2EnterEventMode(fmi2Component c)
+{
+  return (fmi2Status)omcEnterEventMode((ModelInstance*)c);
+}
+
+fmi2Status fmi2NewDiscreteStates(fmi2Component c, fmi2EventInfo* eventInfo)
+{
+  EventInfo info = {0};
+  fmi2Status status = (fmi2Status)omcNewDiscreteStates((ModelInstance*)c, &info);
+  eventInfo->newDiscreteStatesNeeded = info.newDiscreteStatesNeeded;
+  eventInfo->terminateSimulation = info.terminateSimulation;
+  eventInfo->nominalsOfContinuousStatesChanged = info.nominalsOfContinuousStatesChanged;
+  eventInfo->valuesOfContinuousStatesChanged = info.valuesOfContinuousStatesChanged;
+  eventInfo->nextEventTimeDefined = info.nextEventTimeDefined;
+  eventInfo->nextEventTime = info.nextEventTime;
+  return status;
+}
+
+fmi2Status fmi2EnterContinuousTimeMode(fmi2Component c)
+{
+  return (fmi2Status)omcEnterContinuousTimeMode((ModelInstance*)c);
+}
+
+fmi2Status fmi2CompletedIntegratorStep(fmi2Component c, fmi2Boolean noSetFMUStatePriorToCurrentPoint, fmi2Boolean* enterEventMode, fmi2Boolean* terminateSimulation)
+{
+  return (fmi2Status)omcCompletedIntegratorStep((ModelInstance*)c, noSetFMUStatePriorToCurrentPoint, enterEventMode, terminateSimulation);
+}
+
+fmi2Status fmi2SetTime(fmi2Component c, fmi2Real t)
+{
+  return (fmi2Status)omcSetTime((ModelInstance*)c, t);
+}
+
+fmi2Status fmi2SetContinuousStates(fmi2Component c, const fmi2Real x[], size_t nx)
+{
+  return (fmi2Status)omcSetContinuousStates((ModelInstance*)c, x, nx);
+}
+
+fmi2Status fmi2GetDerivatives(fmi2Component c, fmi2Real derivatives[], size_t nx)
+{
+  return (fmi2Status)omcGetDerivatives((ModelInstance*)c, derivatives, nx);
+}
+
+fmi2Status fmi2GetEventIndicators(fmi2Component c, fmi2Real eventIndicators[], size_t nx)
+{
+  return (fmi2Status)omcGetEventIndicators((ModelInstance*)c, eventIndicators, nx);
+}
+
+fmi2Status fmi2GetContinuousStates(fmi2Component c, fmi2Real x[], size_t nx)
+{
+  return (fmi2Status)omcGetContinuousStates((ModelInstance*)c, x, nx);
+}
+
+fmi2Status fmi2GetNominalsOfContinuousStates(fmi2Component c, fmi2Real x_nominal[], size_t nx)
+{
+  return (fmi2Status)omcGetNominalsOfContinuousStates((ModelInstance*)c, x_nominal, nx);
+}
+
+fmi2Status fmi2SetRealInputDerivatives(fmi2Component c, const fmi2ValueReference vr[], size_t nvr, const fmi2Integer order[], const fmi2Real value[])
+{
+  return (fmi2Status)omcSetRealInputDerivatives((ModelInstance*)c, vr, nvr, order, value);
+}
+
+fmi2Status fmi2GetRealOutputDerivatives(fmi2Component c, const fmi2ValueReference vr[], size_t nvr, const fmi2Integer order[], fmi2Real value[])
+{
+  return (fmi2Status)omcGetRealOutputDerivatives((ModelInstance*)c, vr, nvr, order, value);
+}
 
 const char* fmi2GetTypesPlatform()
 {
@@ -222,7 +339,7 @@ fmi2Status fmi2SetExternalFunction(fmi2Component c, fmi2ValueReference vr[], siz
   for (i=0; i<nvr; i++) {
     if (vrOutOfRange(comp, "fmi2SetExternalFunction", vr[i], NUMBER_OF_EXTERNALFUNCTIONS))
       return fmi2Error;
-    if (setExternalFunction(comp, vr[i],value[i]) != fmi2OK) // to be implemented by the includer of this file
+    if (omc_fmu_model.setExternalFunction(vr[i], value[i]))
       return fmi2Error;
   }
   return fmi2OK;

@@ -25,20 +25,6 @@
  *
  */
 
-#ifndef FMU2_DUMMY_MODEL_DEFINES_H
-#define FMU2_DUMMY_MODEL_DEFINES_H
-
-#define MODEL_GUID "DUMMY-GUID"
-
-#define NUMBER_OF_REALS 1
-#define NUMBER_OF_STATES 1
-#define NUMBER_OF_INTEGERS 1
-#define NUMBER_OF_BOOLEANS 1
-#define NUMBER_OF_STRINGS 1
-#define NUMBER_OF_EVENT_INDICATORS 1
-#define NUMBER_OF_EXTERNALFUNCTIONS 1
-
-#define STATES { 0 }
-#define STATESDERIVATIVES { 1 }
-
-#endif /* FMU2_DUMMY_MODEL_DEFINES_H */
+/* SimCodeMain.mo puts ../<model>_FMU.h in the place of this file when the FMU
+ * is built from its sources: it sets FMI2_FUNCTION_PREFIX. The interface
+ * reads the model from omc_fmu_model (fmu_model.h). */

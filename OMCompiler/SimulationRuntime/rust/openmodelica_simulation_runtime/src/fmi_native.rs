@@ -410,7 +410,7 @@ fn cs_method(data: *mut DATA) -> String {
 type Built = (Instance<CEngine>, *mut DATA, *mut threadData_t);
 
 /// FMI 3.0 exports a scalarized array as one variable: its first element's value
-/// reference, followed by the rest (`CodegenFMU`'s `FMI3_ARRAY_VRS`).
+/// reference, followed by the rest (`SimCodeCodegenUtil.fmi3Arrays`).
 fn fmi3_arrays(table: &mut [openmodelica_sim_meta::FmiVr]) {
     let n = unsafe { omc_fmu3_nArrays }.max(0) as usize;
     let (vrs, lens) = unsafe {
