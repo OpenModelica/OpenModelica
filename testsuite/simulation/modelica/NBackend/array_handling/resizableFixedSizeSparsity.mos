@@ -8,7 +8,9 @@
 // The arrays have constant sizes and are not resizable. The rows of the
 // algebraic loop of the state derivatives depend on their own elements, not on
 // the whole arrays: the sparsity pattern is the same as without the flag.
+// The C runtime prints the number of non-zero elements.
 
+setCommandLineOptions("--simCodeTarget=C"); getErrorString();
 loadString("
 model Pipe
   constant Integer N = 4;
@@ -41,6 +43,8 @@ system("./resizableFixedSizeSparsity -lv=LOG_SOLVER", "resizableFixedSizeSparsit
 system("grep -q '| 19 non-zero elements' resizableFixedSizeSparsity_solver.txt");
 val(b.p[4], 1.0, "resizableFixedSizeSparsity_res.mat");
 // Result:
+// true
+// ""
 // true
 // ""
 // {"resizableFixedSizeSparsity", "resizableFixedSizeSparsity_init.bin"}
