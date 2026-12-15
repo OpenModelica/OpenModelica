@@ -402,6 +402,7 @@ protected
         UnorderedSet<ComponentRef> alias_records;
         list<AliasSet> sets;
         Pointer<Pointer<Variable>> var_to_keep;
+        UnorderedMap<ComponentRef, ExceptionKind> exceptionMap;
 
       case (SOME(comps), EqData.EQ_DATA_SIM()) algorithm
         // -----------------------------------
@@ -429,10 +430,11 @@ protected
 
 
         // empty replacements UnorderedMap new
+        exceptionMap := exceptions(eqData.equations);
         replacements := UnorderedMap.new<Expression>(ComponentRef.hash, ComponentRef.isEqual);
         for i in 1:arrayLength(comps) loop
           comp := comps[i];
-          _ := match comp
+          comps[i] := match comp
 
             case comp as StrongComponent.SINGLE_COMPONENT()
               algorithm
@@ -444,18 +446,12 @@ protected
                 if findSimpleComponent(comp, Pointer.access(eqData.uniqueIndex), map, solved_map, alias_records) then // delete = true
                   //2.1 add to replacements
                   UnorderedMap.add(BVariable.getVarName(comp.var), Util.getOption(Equation.getRHS(Pointer.access(comp.eqn))), replacements);
-                  //2.2 check if valid, else mark comp for removal
-                  // check if valid replacement
-                  for keyValueTpl in UnorderedMap.toList(replacements) loop
-                    (cref, exp) := keyValueTpl;
-                    var := BVariable.getVarPointer(cref, sourceInfo());
-                    if isValidReplacement(cref, exp, exceptions(eqData.equations)) then
-                      // replacement is valid -> mark comp for removal
-                      comps_to_remove[i] := true;
-                    end if;
-                  end for;
+                  //2.2 check if valid
+                  if isValidReplacement(BVariable.getVarName(comp.var), Util.getOption(Equation.getRHS(Pointer.access(comp.eqn))), exceptionMap) then
+                    // replacement is valid -> mark comp for removal
+                    comps_to_remove[i] := true;
+                  end if;
                 end if;
-                comps[i] := comp;
             then comp;
             else comp;
           end match;
@@ -478,13 +474,14 @@ protected
                 if comps_to_remove[i] then
                   alias_eqs := comp.eqn :: alias_eqs;
                 else
-                  new_comps := comp :: new_comps;
-                  // 2. replace pre and implicit dependencies (ToDo: needs to be well defined)
-                end if;
+                // 2. replace pre and implicit dependencies (ToDo: needs to be well defined)
                 // 3. resolve replacements with new var_to_keep
-                comps[i] := comp;
+                  (comp, replacements) := Replacements.applySimpleStrongComponent(comp, replacements);
+                  new_comps := comp :: new_comps;
+                end if;
             then comp;
             else algorithm
+              (comp, replacements) := Replacements.applySimpleStrongComponent(comp, replacements);
               new_comps := comp :: new_comps;
             then comp;
           end match;
@@ -1067,6 +1064,11 @@ protected
 
       // [POST] the same goes for pre() and previous() variables after causalization
       case Expression.CREF() guard(BVariable.isPrevious(BVariable.getVarPointer(exp.cref, sourceInfo()))) algorithm
+        UnorderedMap.add(exp.cref, ExceptionKind.NO_ALIAS, acc);
+      then ();
+
+      // [POST] the same goes for discrete states after causalization
+      case Expression.CREF() guard(BVariable.isDiscreteState(BVariable.getVarPointer(exp.cref, sourceInfo()))) algorithm
         UnorderedMap.add(exp.cref, ExceptionKind.NO_ALIAS, acc);
       then ();
 
