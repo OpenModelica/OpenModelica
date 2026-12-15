@@ -11579,16 +11579,16 @@ template defineSimVarArray(SimVar simVar)
  match simVar
   case SIMVAR(arrayCref=SOME(c),aliasvar=NOALIAS()) then
     <<
-    /* <%CodegenUtil.crefStrNoUnderscore(c)%> */
+    /* <%crefStrNoUnderscore(c)%> */
     #define <%CodegenCppCommon.crefStr(c)%> __daeResidual<%index%>]
 
-    /* <%CodegenUtil.crefStrNoUnderscore(name)%> */
+    /* <%crefStrNoUnderscore(name)%> */
     #define <%CodegenCppCommon.crefStr(name)%> __daeResidual[<%index%>]
 
     >>
   case SIMVAR(aliasvar=NOALIAS()) then
     <<
-    /* <%CodegenUtil.crefStrNoUnderscore(name)%> */
+    /* <%crefStrNoUnderscore(name)%> */
     #define <%CodegenCppCommon.crefStr(name)%> __daeResidual[<%index%>]
 
     >>

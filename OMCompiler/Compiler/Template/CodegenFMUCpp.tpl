@@ -475,7 +475,7 @@ template accessVar(SimCode simCode, String direction, SimVar simVar, Integer off
 ::=
 match simVar
   case SIMVAR(__) then
-  let descName = System.stringReplace(CodegenUtil.crefStrNoUnderscore(name), "$", "_D_")
+  let descName = System.stringReplace(crefStrNoUnderscore(name), "$", "_D_")
   let description = if comment then '/* <%descName%> "<%comment%>" */' else '/* <%descName%> */'
   let cppName = getCppName(simCode, simVar)
   let cppSign = getCppSign(simCode, simVar)

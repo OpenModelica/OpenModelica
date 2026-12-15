@@ -200,10 +200,10 @@ template scalarVariableAttributeXML(SimVar simVar, SimCode simCode, String index
       let hr = match hideResult case SOME(bval) then '<%bval%>'
       let aliasVariable = match aliasvar
         case ALIAS(varName = n)
-        case NEGATEDALIAS(varName = n) then ' aliasVariable="<%System.stringReplace(Util.escapeModelicaStringToXmlString(CodegenUtil.crefStrNoUnderscore(n)),"$", "_D_")%>"'
+        case NEGATEDALIAS(varName = n) then ' aliasVariable="<%System.stringReplace(Util.escapeModelicaStringToXmlString(crefStrNoUnderscore(n)),"$", "_D_")%>"'
       let additionalAttributes = if generateFMUModelDescription then '' else 'isProtected="<%isProtected%>" hideResult="<%hr%>" isDiscrete="<%isDiscrete%>" isValueChangeable="<%isValueChangeable%>"<%aliasVariable%>'
       <<
-      name="<%System.stringReplace(Util.escapeModelicaStringToXmlString(CodegenUtil.crefStrNoUnderscore(name)),"$", "_D_")%>" valueReference="<%valueReference%>" <%description%> variability="<%variability%>" causality="<%causalityAtt%>" alias="<%alias%>" <%additionalAttributes%>
+      name="<%System.stringReplace(Util.escapeModelicaStringToXmlString(crefStrNoUnderscore(name)),"$", "_D_")%>" valueReference="<%valueReference%>" <%description%> variability="<%variability%>" causality="<%causalityAtt%>" alias="<%alias%>" <%additionalAttributes%>
       >>
 end scalarVariableAttributeXML;
 
