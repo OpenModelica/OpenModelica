@@ -984,10 +984,6 @@ impl SimEngine for CEngine {
         }
     }
 
-    fn set_rhs_final(&mut self, final_eval: bool) {
-        unsafe { crate::support::RHSFinalFlag = final_eval as c_int };
-    }
-
     fn last_suppressed_error(&mut self) -> Option<String> {
         let p = unsafe { omc_last_suppressed_error() };
         (!p.is_null()).then(|| unsafe { core::ffi::CStr::from_ptr(p) }.to_string_lossy().into_owned())

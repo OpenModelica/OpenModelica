@@ -1,7 +1,7 @@
 //! The port of `optimization/eval_all/`: the five Ipopt callbacks.
 //!
 //! Each recovers the [`OptData`] from Ipopt's user-data pointer, the same way the
-//! DASSL residual recovers its context. They report `true` even after a model
+//! integrator callbacks recover their context. They report `true` even after a model
 //! error, as the C ones do; the error is surfaced once `IpoptSolve` returns.
 
 use alloc::format;

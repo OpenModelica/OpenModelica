@@ -277,7 +277,7 @@ typedef struct JACOBIAN
 
 /* EXTERNAL_INPUT
  *
- * extern input for dassl and optimization
+ * extern input for simulation and optimization
  *
  */
 typedef struct EXTERNAL_INPUT

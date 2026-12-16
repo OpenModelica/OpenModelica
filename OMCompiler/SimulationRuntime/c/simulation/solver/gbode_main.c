@@ -1465,11 +1465,11 @@ int gbode_main(DATA *data, threadData_t *threadData, SOLVER_INFO *solverInfo)
     }
   }
 
-  /* As DASSL, CVODE and IDA: a step too short to take after a restart, e.g. onto
+  /* As CVODE and IDA: a step too short to take after a restart, e.g. onto
      the time event of `time > 0` at nextafter(0), is extrapolated linearly. */
   if (restarted &&
-      ((solverInfo->currentStepSize < DASSL_STEP_EPS) ||
-       (solverInfo->currentStepSize < DASSL_STEP_EPS*(stopTime - data->simulationInfo->startTime))))
+      ((solverInfo->currentStepSize < SOLVER_STEP_EPS) ||
+       (solverInfo->currentStepSize < SOLVER_STEP_EPS*(stopTime - data->simulationInfo->startTime))))
   {
     for (i = 0; i < nStates; i++) {
       sData->realVars[i] += fODE[i] * solverInfo->currentStepSize;

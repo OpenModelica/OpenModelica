@@ -12,7 +12,7 @@ AnnotationNamedModifiers:=getAnnotationNamedModifiers(ModelicaDataReconciliation
 
 simFlags:="-reconcile ";
 for i in 1:size(AnnotationNamedModifiers, 1) loop
-  simFlags:=simFlags+ " -"+AnnotationNamedModifiers[i]+"="+getAnnotationModifierValue(ModelicaDataReconciliationSimpleTests.Models.Splitter.Splitter5b, "__OpenModelica_simulationFlags", AnnotationNamedModifiers[i]);
+  simFlags:=simFlags+ " -"+AnnotationNamedModifiers[i]+"="+(if AnnotationNamedModifiers[i] == "s" then "ida" else getAnnotationModifierValue(ModelicaDataReconciliationSimpleTests.Models.Splitter.Splitter5b, "__OpenModelica_simulationFlags", AnnotationNamedModifiers[i]));
 end for;
 print("simFlags: "+simFlags);
 
@@ -31,7 +31,7 @@ getErrorString();
 // {"lv", "eps", "s", "sx"}
 // "-reconcile "
 //
-// simFlags: -reconcile  -lv=LOG_JAC -eps=0.023 -s=dassl -sx=modelica://ModelicaDataReconciliationSimpleTests/Resources/NewDataReconciliationSimpleTests.Splitter5b_Inputs.csv
+// simFlags: -reconcile  -lv=LOG_JAC -eps=0.023 -s=ida -sx=modelica://ModelicaDataReconciliationSimpleTests/Resources/NewDataReconciliationSimpleTests.Splitter5b_Inputs.csv
 //
 // ModelInfo: ModelicaDataReconciliationSimpleTests.Models.Splitter.Splitter5b
 // ==========================================================================
@@ -766,9 +766,8 @@ getErrorString();
 //
 // record SimulationResult
 //     resultFile = "ModelicaDataReconciliationSimpleTests.Models.Splitter.Splitter5b_res.mat",
-//     simulationOptions = "startTime = 0.0, stopTime = 1.0, numberOfIntervals = 500, tolerance = 1e-6, method = 'auto', fileNamePrefix = 'ModelicaDataReconciliationSimpleTests.Models.Splitter.Splitter5b', options = '', outputFormat = 'mat', variableFilter = '.*', cflags = '', simflags = '-reconcile  -lv=LOG_JAC -eps=0.023 -s=dassl -sx=modelica://ModelicaDataReconciliationSimpleTests/Resources/NewDataReconciliationSimpleTests.Splitter5b_Inputs.csv'",
-//     messages = "LOG_STDOUT        | warning | Integration method dassl is deprecated and will be removed in OpenModelica 2.0.0. Use ida instead.
-// LOG_SUCCESS       | info    | The initialization finished successfully without homotopy method.
+//     simulationOptions = "startTime = 0.0, stopTime = 1.0, numberOfIntervals = 500, tolerance = 1e-6, method = 'auto', fileNamePrefix = 'ModelicaDataReconciliationSimpleTests.Models.Splitter.Splitter5b', options = '', outputFormat = 'mat', variableFilter = '.*', cflags = '', simflags = '-reconcile  -lv=LOG_JAC -eps=0.023 -s=ida -sx=modelica://ModelicaDataReconciliationSimpleTests/Resources/NewDataReconciliationSimpleTests.Splitter5b_Inputs.csv'",
+//     messages = "LOG_SUCCESS       | info    | The initialization finished successfully without homotopy method.
 // LOG_SUCCESS       | info    | The simulation finished successfully.
 // LOG_STDOUT        | info    | DataReconciliation Starting!
 // LOG_STDOUT        | info    | ModelicaDataReconciliationSimpleTests.Models.Splitter.Splitter5b

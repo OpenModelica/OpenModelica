@@ -14,12 +14,10 @@ use alloc::vec::Vec;
 pub type Stream = u8;
 
 /// C's `OMC_LOG_STREAM_NAME`, in the order the `-lv` parser and the mask index by.
-pub const STREAM_NAME: [&str; 57] = [
+pub const STREAM_NAME: [&str; 55] = [
     "LOG_UNKNOWN",
     "LOG_STDOUT",
     "LOG_ASSERT",
-    "LOG_DASSL",
-    "LOG_DASSL_STATES",
     "LOG_DEBUG",
     "LOG_DELAY",
     "LOG_DIVISION",
@@ -79,53 +77,52 @@ pub const N_STREAMS: usize = STREAM_NAME.len();
 pub const UNKNOWN: Stream = 0;
 pub const STDOUT: Stream = 1;
 pub const ASSERT: Stream = 2;
-pub const DASSL: Stream = 3;
-pub const DEBUG: Stream = 5;
-pub const DELAY: Stream = 6;
-pub const DIVISION: Stream = 7;
-pub const DSS: Stream = 8;
-pub const DSS_JAC: Stream = 9;
-pub const DT: Stream = 10;
-pub const DT_CONS: Stream = 11;
-pub const EVENTS: Stream = 12;
-pub const EVENTS_V: Stream = 13;
-pub const INIT: Stream = 19;
-pub const INIT_HOMOTOPY: Stream = 20;
-pub const INIT_V: Stream = 21;
-pub const IPOPT: Stream = 22;
-pub const IPOPT_FULL: Stream = 23;
-pub const IPOPT_JAC: Stream = 24;
-pub const IPOPT_HESSE: Stream = 25;
-pub const IPOPT_ERROR: Stream = 26;
-pub const JAC: Stream = 27;
-pub const LS: Stream = 28;
-pub const LS_V: Stream = 29;
-pub const MIXED: Stream = 30;
-pub const NLS: Stream = 32;
-pub const NLS_V: Stream = 33;
-pub const NLS_HOMOTOPY: Stream = 34;
-pub const NLS_JAC: Stream = 35;
-pub const NLS_JAC_SUMS: Stream = 37;
-pub const NLS_NEWTON_DIAGNOSTICS: Stream = 38;
-pub const NLS_DERIVATIVE_TEST: Stream = 39;
-pub const NLS_SVD: Stream = 40;
-pub const NLS_SVD_V: Stream = 41;
-pub const NLS_RES: Stream = 42;
-pub const GBODE: Stream = 14;
-pub const GBODE_V: Stream = 15;
-pub const GBODE_NLS: Stream = 16;
-pub const NLS_EXTRAPOLATE: Stream = 43;
-pub const RT: Stream = 45;
-pub const SIMULATION: Stream = 46;
-pub const SOLVER: Stream = 47;
-pub const SOLVER_V: Stream = 48;
-pub const SOTI: Stream = 50;
-pub const SPATIALDISTR: Stream = 51;
-pub const STATS: Stream = 52;
-pub const STATS_V: Stream = 53;
-pub const SUCCESS: Stream = 54;
-pub const SYNCHRONOUS: Stream = 55;
-pub const ZEROCROSSINGS: Stream = 56;
+pub const DEBUG: Stream = 3;
+pub const DELAY: Stream = 4;
+pub const DIVISION: Stream = 5;
+pub const DSS: Stream = 6;
+pub const DSS_JAC: Stream = 7;
+pub const DT: Stream = 8;
+pub const DT_CONS: Stream = 9;
+pub const EVENTS: Stream = 10;
+pub const EVENTS_V: Stream = 11;
+pub const INIT: Stream = 17;
+pub const INIT_HOMOTOPY: Stream = 18;
+pub const INIT_V: Stream = 19;
+pub const IPOPT: Stream = 20;
+pub const IPOPT_FULL: Stream = 21;
+pub const IPOPT_JAC: Stream = 22;
+pub const IPOPT_HESSE: Stream = 23;
+pub const IPOPT_ERROR: Stream = 24;
+pub const JAC: Stream = 25;
+pub const LS: Stream = 26;
+pub const LS_V: Stream = 27;
+pub const MIXED: Stream = 28;
+pub const NLS: Stream = 30;
+pub const NLS_V: Stream = 31;
+pub const NLS_HOMOTOPY: Stream = 32;
+pub const NLS_JAC: Stream = 33;
+pub const NLS_JAC_SUMS: Stream = 35;
+pub const NLS_NEWTON_DIAGNOSTICS: Stream = 36;
+pub const NLS_DERIVATIVE_TEST: Stream = 37;
+pub const NLS_SVD: Stream = 38;
+pub const NLS_SVD_V: Stream = 39;
+pub const NLS_RES: Stream = 40;
+pub const GBODE: Stream = 12;
+pub const GBODE_V: Stream = 13;
+pub const GBODE_NLS: Stream = 14;
+pub const NLS_EXTRAPOLATE: Stream = 41;
+pub const RT: Stream = 43;
+pub const SIMULATION: Stream = 44;
+pub const SOLVER: Stream = 45;
+pub const SOLVER_V: Stream = 46;
+pub const SOTI: Stream = 48;
+pub const SPATIALDISTR: Stream = 49;
+pub const STATS: Stream = 50;
+pub const STATS_V: Stream = 51;
+pub const SUCCESS: Stream = 52;
+pub const SYNCHRONOUS: Stream = 53;
+pub const ZEROCROSSINGS: Stream = 54;
 
 /// C's `OMC_LOG_TYPE_*` / `OMC_LOG_TYPE_DESC`.
 pub type LogType = u8;

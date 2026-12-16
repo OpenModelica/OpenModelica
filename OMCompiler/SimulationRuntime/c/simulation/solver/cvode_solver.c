@@ -46,7 +46,6 @@
 #include "../../util/omc_error.h"
 #include "../../gc/omc_gc.h"
 
-#include "dassl.h"
 #include "epsilon.h"
 #include "../jacobian_util.h"
 #include "sundials_util.h"
@@ -185,7 +184,7 @@ int cvodeRightHandSideODEFunction(sunrealtype time, N_Vector y, N_Vector ydot, v
   if (!success)
   {
     retVal = 1; /* Recoverable error, reduce step size and retry */
-    /* At the start point fall back to the derivatives DASSL and IDA start from:
+    /* At the start point fall back to the derivatives IDA starts from:
      * the model can be singular at exactly that point. */
     if (cvodeData->fStart != NULL && time == cvodeData->startTime
         && memcmp(N_VGetArrayPointer(y), cvodeData->yStart, cvodeData->N * sizeof(double)) == 0)
@@ -199,10 +198,10 @@ int cvodeRightHandSideODEFunction(sunrealtype time, N_Vector y, N_Vector ydot, v
       CVodeGetNumSteps(cvodeData->cvode_mem, &steps);
       CVodeGetNumStepSolveFails(cvodeData->cvode_mem, &stepFails);
       /* Failing again at the same time after CVODE reduced the step, without a
-       * step in between: a shorter step no longer moves the point, as with
-       * DASKR's minimum step size. Within one step attempt the Newton solver
-       * retries at the same time with a new Jacobian, and a stop time can
-       * make a later step end at the same time again; neither counts. */
+       * step in between: a shorter step no longer moves the point. Within one
+       * step attempt the Newton solver retries at the same time with a new
+       * Jacobian, and a stop time can make a later step end at the same time
+       * again; neither counts. */
       if (steps == cvodeData->rhsFailSteps && stepFails > cvodeData->rhsFailStepFails
           && fabs(time - cvodeData->rhsFailTime) <= 4.0 * DBL_EPSILON * fabs(time))
       {
@@ -554,7 +553,7 @@ void cvodeGetConfig(CVODE_CONFIG *config, threadData_t *threadData)
   if (omc_flag[FLAG_INITIAL_STEP_SIZE])
   {
     config->initStepSize = atof(omc_flagValue[FLAG_INITIAL_STEP_SIZE]);
-    assertStreamPrint(threadData, config->initStepSize >= DASSL_STEP_EPS, "Selected initial step size %e is too small.", config->initStepSize);
+    assertStreamPrint(threadData, config->initStepSize >= SOLVER_STEP_EPS, "Selected initial step size %e is too small.", config->initStepSize);
   }
   else
   {
@@ -983,7 +982,7 @@ void cvode_save_statistics(void *cvode_mem, SOLVERSTATS *solverStats, threadData
 }
 
 /**
- * @brief DASSL's and IDA's first step, min(0.001*tdist, 0.5/||der||) in the
+ * @brief IDA's first step, min(0.001*tdist, 0.5/||der||) in the
  * weighted RMS norm.
  *
  * CVODE's own estimate differences f over the step, which after an event
@@ -1066,8 +1065,8 @@ int cvode_solver_step(DATA *data, threadData_t *threadData, SOLVER_INFO *solverI
     cvodeData->isInitialized = TRUE;
   }
 
-  if ((solverInfo->currentStepSize < DASSL_STEP_EPS) ||
-      (solverInfo->currentStepSize < DASSL_STEP_EPS*(simulationInfo->stopTime - simulationInfo->startTime)))
+  if ((solverInfo->currentStepSize < SOLVER_STEP_EPS) ||
+      (solverInfo->currentStepSize < SOLVER_STEP_EPS*(simulationInfo->stopTime - simulationInfo->startTime)))
   {
     infoStreamPrint(OMC_LOG_SOLVER, 0, "Desired step too small try next one");
     infoStreamPrint(OMC_LOG_SOLVER, 0, "Interpolate linear");

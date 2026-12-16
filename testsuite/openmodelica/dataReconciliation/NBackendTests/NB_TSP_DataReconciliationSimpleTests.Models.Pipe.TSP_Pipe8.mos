@@ -20,7 +20,7 @@ AnnotationNamedModifiers:=getAnnotationNamedModifiers(TSP_DataReconciliationSimp
 
 simFlags:="-reconcile ";
 for i in 1:size(AnnotationNamedModifiers, 1) loop
-  simFlags:=simFlags+ " -"+AnnotationNamedModifiers[i]+"="+getAnnotationModifierValue(TSP_DataReconciliationSimpleTests.Models.Pipe.TSP_Pipe8, "__OpenModelica_simulationFlags", AnnotationNamedModifiers[i]);
+  simFlags:=simFlags+ " -"+AnnotationNamedModifiers[i]+"="+(if AnnotationNamedModifiers[i] == "s" then "ida" else getAnnotationModifierValue(TSP_DataReconciliationSimpleTests.Models.Pipe.TSP_Pipe8, "__OpenModelica_simulationFlags", AnnotationNamedModifiers[i]));
 end for;
 print("simFlags: "+simFlags);
 
@@ -42,7 +42,7 @@ getErrorString();
 // {"lv", "eps", "s", "sx"}
 // "-reconcile "
 //
-// simFlags: -reconcile  -lv=LOG_JAC -eps=0.023 -s=dassl -sx=modelica://TSP_DataReconciliationSimpleTests/Resources/NewDataReconciliationSimpleTests.TSP_Pipe8_Inputs.csv
+// simFlags: -reconcile  -lv=LOG_JAC -eps=0.023 -s=ida -sx=modelica://TSP_DataReconciliationSimpleTests/Resources/NewDataReconciliationSimpleTests.TSP_Pipe8_Inputs.csv
 //
 // ModelInfo: TSP_DataReconciliationSimpleTests.Models.Pipe.TSP_Pipe8
 // ==========================================================================

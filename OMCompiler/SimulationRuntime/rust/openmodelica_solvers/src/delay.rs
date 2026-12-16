@@ -34,8 +34,8 @@ fn throw_stream(s: &str) {
 /// C `DBL_EPSILON`.
 const DBL_EPSILON: f64 = f64::EPSILON;
 
-/// C's `DASSL_STEP_EPS` (`simulation/solver/epsilon.h`).
-const DASSL_STEP_EPS: f64 = 1e-13;
+/// C's `SOLVER_STEP_EPS` (`simulation/solver/epsilon.h`).
+const SOLVER_STEP_EPS: f64 = 1e-13;
 
 /// C `printRingBuffer` with `printDelayBuffer`, minus the element addresses.
 fn print_buffer(stream: omclog::Stream, buf: &VecDeque<Row>) {
@@ -212,7 +212,7 @@ impl DelayState {
                 format_g(delay_time, 6),
             );
         }
-        // C's `assertStreamPrint` guards, `DASSL_STEP_EPS` being 1e-13. Each one
+        // C's `assertStreamPrint` guards, `SOLVER_STEP_EPS` being 1e-13. Each one
         // throws in C, so at most one is reported and the caller's value stands in
         // for the interpolation the jump skipped.
         if delay_time < 0.0 {
@@ -222,7 +222,7 @@ impl DelayState {
             ));
             return value;
         }
-        if delay_time < DASSL_STEP_EPS {
+        if delay_time < SOLVER_STEP_EPS {
             throw_stream(
                 "delayImpl: delayTime is zero or too small.\nOpenModelica doesn't support delay operator with zero delay time.",
             );

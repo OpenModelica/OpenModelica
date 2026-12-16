@@ -738,7 +738,7 @@ void continueSimulationData(DATA *data)
  *
  *  Copy RingBuffer simulation data from DATA to a new ring buffer.
  *
- *  This function is used to initialize the ring buffer of dassl after events.
+ *  This function copies the ring buffer, e.g. to restore it after events.
  *
  *  \param [in] [data]
  *  \param [out] [destData]

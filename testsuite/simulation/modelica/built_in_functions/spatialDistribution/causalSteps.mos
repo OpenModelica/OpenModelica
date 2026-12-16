@@ -21,7 +21,7 @@ if setCommandLineOptions("--newBackend=false --daeMode=false --simCodeTarget=" +
     pulse := scenario == 3;
     prefix := if pulse then "SpatialCoarseEvents" else "SpatialDistributionCausal";
     flags := if pulse then " -initialStepSize=1" else " -initialStepSize=3" + (if scenario == 2 then " -noRootFinding" else "");
-    solvers := {"dassl", "cvode", "ida"};
+    solvers := {"cvode", "ida"};
     if runtime == "C" then
       solvers := cat(1, solvers, {"gbode -gbm=esdirk4", "gbode -gbm=radauIIA3"});
     end if;

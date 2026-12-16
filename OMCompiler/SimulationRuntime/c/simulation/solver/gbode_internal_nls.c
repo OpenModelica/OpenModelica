@@ -227,15 +227,13 @@ static void gbInternal_evalNumericalJacobian(DATA *data,
 
   for (unsigned int color = 0; color < sparsity->maxColors; color++)
   {
-    // careful perturbation of the variables (a la DASSL interface)
+    // careful perturbation of the variables
     for (unsigned int col = 0; col < size; col++)
     {
       unsigned int big_col = state_map ? state_map[col] : col;
 
       if (sparsity->colorCols[col] - 1 == color)
       {
-        // we follow the procedure of the DASSL interface for the selection of perturbation h_i
-
         // h * f(x)_i
         double delta_hhh = delta_h * der_x_ref[big_col];
 

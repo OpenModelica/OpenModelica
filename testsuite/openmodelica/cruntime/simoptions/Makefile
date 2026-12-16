@@ -7,10 +7,9 @@ lssMinSize.mos \
 nlssMaxDensity.mos \
 nlssMinSize.mos \
 testIDAnoEquidistantTimeEvent.mos \
-testOutputIntervalDASSL.mos \
-testOutputIntervalDASSLsteps.mos \
-testOutputIntervalDASSLstepsnoEquidistant.mos \
 testOutputIntervalEuler.mos \
+testOutputIntervalIDA.mos \
+testOutputIntervalIDAsteps.mos \
 testOutputIntervalIDAstepsnoEquidistant.mos \
 testOutputIntervalRK.mos \
 testSinglePrecision.mos
@@ -18,7 +17,6 @@ testSinglePrecision.mos
 # test that currently fail. Move up when fixed.
 # Run make testfailing
 FAILINGTESTFILES = \
-testDASSLnoEquidistant.mos \
 
 
 # Dependency files that are not .mo .mos or Makefile

@@ -1367,14 +1367,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "daskr"
-version = "0.1.0"
-dependencies = [
- "cc",
- "libm",
-]
-
-[[package]]
 name = "data-url"
 version = "0.3.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -5153,7 +5145,6 @@ dependencies = [
 name = "openmodelica_sim_meta"
 version = "0.1.0"
 dependencies = [
- "daskr",
  "libc",
  "libm",
  "openmodelica_arrow_writer",
@@ -5257,7 +5248,6 @@ dependencies = [
 name = "openmodelica_solvers"
 version = "0.1.0"
 dependencies = [
- "daskr",
  "libm",
  "openmodelica_wasi",
  "rsparse",
@@ -5363,7 +5353,6 @@ name = "openmodelica_wasm_jit"
 version = "0.1.0"
 dependencies = [
  "arcstr",
- "daskr",
  "foldhash 0.2.0",
  "js-sys",
  "libc",

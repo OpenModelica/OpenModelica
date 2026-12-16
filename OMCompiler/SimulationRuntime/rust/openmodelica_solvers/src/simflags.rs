@@ -19,9 +19,8 @@ use alloc::vec::Vec;
 /// `-s`
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Solver {
-    /// Chosen from the model: IDA in DAE mode, otherwise DASSL.
+    /// Chosen from the model: IDA in DAE mode, otherwise CVODE.
     Auto,
-    Dassl,
     Ida,
     Cvode,
     Gbode,
@@ -329,10 +328,9 @@ pub struct SimFlags {
     pub no_equidistant_grid: bool,
     /// `-noEquidistantOutputFrequency=n`: with the above, emit every n-th step.
     pub no_equidistant_freq: Option<u32>,
-    /// `-noEquidistantOutputTime=t`: with the above, emit once `time > k*t`. C's
-    /// dassl also caps its step at `t` (`RWORK(2)`, `INFO(7)`).
+    /// `-noEquidistantOutputTime=t`: with the above, emit once `time > k*t`.
     pub no_equidistant_time: Option<f64>,
-    /// `-maxStepSize=h`: DASKR's `INFO(7)` / `RWORK(2)`.
+    /// `-maxStepSize=h`.
     pub max_step_size: Option<f64>,
     /// `-maxStepRetries=n`: how often a failed step is retried in a row.
     pub max_step_retries: Option<u32>,
@@ -1696,8 +1694,6 @@ impl Offer {
 /// `-s`.
 const SOLVERS: &[Value<Solver>] = &[
     ("auto", Solver::Auto, Offer::Always),
-    ("dassl", Solver::Dassl, Offer::Always),
-    ("dasslrt", Solver::Dassl, Offer::Never),
     ("euler", Solver::Euler, Offer::Always),
     ("rungekutta", Solver::GbodeShorthand, Offer::Never),
     ("heun", Solver::GbodeShorthand, Offer::Never),
@@ -1985,8 +1981,8 @@ mod tests {
             ("-lss=lis", "-lss=lis"),
             ("-nls=kinsol", "-nls=kinsol"),
             ("-nls=experimental-kinsol", "-nls=experimental-kinsol"),
-            ("-s=ida", "dassl"),
-            ("-s=cvode", "dassl"),
+            ("-s=ida", "euler"),
+            ("-s=cvode", "euler"),
             ("-s=gbode", "--simCodeTarget=C instead"),
             ("-s=rungekutta", "--simCodeTarget=C instead"),
             ("-s=irksco", "--simCodeTarget=C instead"),
@@ -2053,7 +2049,6 @@ mod tests {
             "-nls=homotopy",
             "-lss=rsparse",
             "-s=euler",
-            "-s=dassl",
         ] {
             let f = parse(&argv(&[arg])).expect("parses");
             assert!(check(&f, NOTHING).is_ok(), "{arg}");
@@ -2261,7 +2256,7 @@ mod tests {
             "-stopTime=1.5",
             "-stepSize=0.002",
             "-tolerance=1e-06",
-            "-s=dassl",
+            "-s=ida",
             "-outputFormat=mat",
             "-variableFilter=.*",
             "-r=/tmp/M_res.mat",

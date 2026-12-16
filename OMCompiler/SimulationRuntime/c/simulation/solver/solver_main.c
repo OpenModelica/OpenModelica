@@ -37,7 +37,6 @@
 #include "nonlinearSystem.h"
 #include "newtonIteration.h"
 #include "cvode_solver.h"
-#include "dassl.h"
 #include "ida_solver.h"
 #include "delay.h"
 #include "events.h"
@@ -90,14 +89,6 @@ int solver_main_step(DATA* data, threadData_t *threadData, SOLVER_INFO* solverIn
     if(omc_flag[FLAG_SOLVER_STEPS])
       data->simulationInfo->solverSteps = solverInfo->solverStats.nStepsTaken + solverInfo->solverStatsTmp.nStepsTaken;
     return retVal;
-
-#if !defined(OMC_MINIMAL_RUNTIME)
-  case S_DASSL:
-    retVal = dassl_step(data, threadData, solverInfo);
-    if(omc_flag[FLAG_SOLVER_STEPS])
-      data->simulationInfo->solverSteps = solverInfo->solverStats.nStepsTaken + solverInfo->solverStatsTmp.nStepsTaken;
-    return retVal;
-#endif
 
 #ifdef OMC_HAVE_IPOPT
   case S_OPTIMIZATION:
@@ -169,16 +160,6 @@ int initializeSolverData(DATA* data, threadData_t *threadData, SOLVER_INFO* solv
     }
     break;
   }
-#if !defined(OMC_MINIMAL_RUNTIME)
-  case S_DASSL:
-  {
-    /* Initial DASSL solver */
-    DASSL_DATA* dasslData = (DASSL_DATA*) malloc(sizeof(DASSL_DATA));
-    retValue = dassl_initial(data, threadData, solverInfo, dasslData);
-    solverInfo->solverData = dasslData;
-    break;
-  }
-#endif
 #ifdef OMC_HAVE_IPOPT
   case S_OPTIMIZATION:
   {
@@ -234,11 +215,6 @@ int updateSolverNominals(DATA* data, threadData_t *threadData, SOLVER_INFO* solv
   case S_GBODE:
     gbode_setVarAttributes(data, solverInfo->solverData);
     break;
-#if !defined(OMC_MINIMAL_RUNTIME)
-  case S_DASSL:
-    dassl_setNominals(data, solverInfo->solverData);
-    break;
-#endif
   case S_IDA:
     return ida_solver_setNominals(data, threadData, solverInfo->solverData);
   case S_CVODE:
@@ -270,12 +246,6 @@ int freeSolverData(DATA* data, SOLVER_INFO* solverInfo)
     gbode_freeData(data, solverInfo->solverData);
     solverInfo->solverData = NULL;
     break;
-#if !defined(OMC_MINIMAL_RUNTIME)
-  case S_DASSL:
-    /* De-Initial DASSL solver */
-    dassl_deinitial(data, solverInfo->solverData);
-    break;
-#endif
 #ifdef OMC_HAVE_IPOPT
   case S_OPTIMIZATION:
     /* free  work arrays */
@@ -658,7 +628,7 @@ int solver_main(DATA* data, threadData_t *threadData, const char* init_initMetho
       /* overwrite the whole ring-buffer with initialized values */
       overwriteOldSimulationData(data);
 
-      /* store all values for non-dassl event search */
+      /* store all values for the event search */
       storeOldValues(data);
 
       infoStreamPrint(OMC_LOG_SOLVER, 0, "Start numerical solver from %g to %g", simInfo->startTime, simInfo->stopTime);

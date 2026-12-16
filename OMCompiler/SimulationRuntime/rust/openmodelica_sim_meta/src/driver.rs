@@ -2,19 +2,21 @@
 //!
 //! The two JIT backends (`sim_runtime_wasmtime`, `sim_runtime_wasmer`) differ
 //! only in how they compile a module, call an exported function, and read/write
-//! linear memory. Everything above that — the forward-Euler and DASSL loops, the
+//! linear memory. Everything above that — the integrator loops, the
 //! in-wasm `simulate` driver, result-row capture, `terminate()` polling, and the
 //! post-run parameter read — is identical, so it lives here once, expressed
 //! against the object-safe [`SimEngine`] trait. Each backend provides a thin
 //! `SimEngine` impl (memory access + function calls) plus its own module
 //! compilation and external-"C" import wiring, then hands an engine to [`drive`].
 
+// Without SUNDIALS only euler runs, and the integrator callbacks go unused.
+#![cfg_attr(not(sundials), allow(dead_code))]
+
 use alloc::boxed::Box;
 use alloc::format;
 use alloc::string::{String, ToString};
 use alloc::vec;
 use alloc::vec::Vec;
-use openmodelica_solvers::dassl;
 use openmodelica_solvers::fmath;
 
 use crate::omclog;
@@ -438,7 +440,7 @@ pub use crate::spatial::History as SpatialHistory;
 
 /// The per-run capabilities a backend must expose: read/write the instance's
 /// linear memory and call its exported functions. Object-safe so the drivers can
-/// take `&mut dyn SimEngine` (and the DASSL residual callback a `*mut dyn`).
+/// take `&mut dyn SimEngine` (and the integrator callbacks a `*mut dyn`).
 pub trait SimEngine {
     fn spatial_history(&mut self, _action: SpatialHistory) -> bool {
         false
@@ -729,9 +731,6 @@ pub trait SimEngine {
         None
     }
     fn clear_suppressed_error(&mut self) {}
-    /// C's `RHSFinalFlag` (`dassl.c`): 0 while DASKR evaluates the residual, 1
-    /// while the accepted step's outputs are evaluated, for `external "C"` to read.
-    fn set_rhs_final(&mut self, _final_eval: bool) {}
     /// Assign a runtime String holding `bytes` to the String-handle slot at `addr`,
     /// releasing what was there. Only an `-override` of a String parameter needs it.
     fn set_string(&mut self, _addr: u32, _bytes: &[u8]) -> Result<()> {
@@ -1403,14 +1402,14 @@ pub enum Advance {
     Cancelled,
 }
 
-/// A resumable simulation driver. All cross-row state (DASKR work arrays, `y`/`yp`,
+/// A resumable simulation driver. All cross-row state (integrator memory, `y`/`yp`,
 /// pivots, row index) lives in the driver, so an `advance` resumes the exact same
 /// continuation — `.mat` output is identical to running the whole loop at once.
 pub trait Driver {
-    /// Advance until `budget_ms` of wall-clock elapses (checked before each DASKR
-    /// call and each output row, so a stuck/stiff interval yields too) or the run
-    /// finishes; `+inf` runs to completion. `e` is `'static` because the DASSL
-    /// residual callback stashes a raw pointer to it in a thread-local.
+    /// Advance until `budget_ms` of wall-clock elapses (checked before each
+    /// integrator call and each output row, so a stuck/stiff interval yields too)
+    /// or the run finishes; `+inf` runs to completion. `e` is `'static` because
+    /// the integrator callbacks keep a raw pointer to it.
     fn advance(&mut self, e: &mut (dyn SimEngine + 'static), model: &SimModel, budget_ms: f64) -> Result<Advance>;
     /// C's `performSimulation` catch: undo the step `advance` threw in and retake it at
     /// half the size. `false` ⇒ the throw ends the run.
@@ -2022,8 +2021,7 @@ pub(crate) fn write_time(e: &mut dyn SimEngine, sim_data: u32, t: f64) -> Result
 }
 
 /// Raise the throw C's `equationNonlinear` makes when the last equation call left
-/// the `nls_fail` flag up. The step's catch retries it; a DASSL residual has
-/// already answered `IRES = -1` and never reaches here.
+/// the `nls_fail` flag up. The step's catch retries it.
 pub(crate) fn check_nls(e: &dyn SimEngine, sim_data: u32, layout: &SimLayout) -> Result<()> {
     let failed = read_i32(e, sim_data + layout.nls_fail_off)?;
     if failed != 0 {
@@ -2730,14 +2728,6 @@ mod steady_report {
 /// Format `%f`-style (C's `%f`: 6 fractional digits), for the assertion time value.
 pub(crate) fn format_f(v: f64) -> String {
     format!("{v:.6}")
-}
-
-/// C's `perform_simulation` line after `simulationStep`, closing its `LOG_SOLVER` block.
-fn log_solver_finished(t: f64) {
-    if omclog::active(omclog::SOLVER) {
-        omclog::info!(omclog::SOLVER, false, "finished solver step {}", format_g(t, 6));
-        omclog::close(omclog::SOLVER);
-    }
 }
 
 fn format_g15(v: f64) -> String {
@@ -6000,15 +5990,14 @@ pub fn set_zc_tolerance(e: &mut dyn SimEngine, sim_data: u32, layout: &SimLayout
 }
 
 /// Build the resumable driver (init + row 0 + the zero-crossing band); shared by
-/// [`drive`] and the session. `method` empty = DASSL.
+/// [`drive`] and the session. `method` empty = `auto`.
 /// `-s=` wins over the method compiled into the model's metadata. `cvode`/`ida`
 /// without `cfg(sundials)` never reach here — `simflags::check` rejects them at
-/// startup rather than let them silently run as DASSL.
+/// startup.
 pub(crate) fn effective_method<'a>(method: &'a str) -> &'a str {
     match crate::simflags::with_flags(|f| f.solver) {
         Some(crate::simflags::Solver::Auto) => "auto",
         Some(crate::simflags::Solver::Euler) => "euler",
-        Some(crate::simflags::Solver::Dassl) => "dassl",
         Some(crate::simflags::Solver::Cvode) => "cvode",
         Some(crate::simflags::Solver::Ida) => "ida",
         Some(crate::simflags::Solver::Gbode) => "gbode",
@@ -6019,33 +6008,9 @@ pub(crate) fn effective_method<'a>(method: &'a str) -> &'a str {
     }
 }
 
-/// The `-s` values C serves from `dassl.c`.
-/// C's `realVarsData[i].info.name` for the states: the first `n` real result columns.
-fn state_names(model: &SimModel, n: usize) -> Vec<String> {
-    (0..n)
-        .map(|i| {
-            model
-                .vars
-                .iter()
-                .find(|v| {
-                    matches!(v.kind, ResultKind::Column { col, .. } if col as usize == i + 1)
-                        && v.filter & crate::var_filter::ALIAS == 0
-                })
-                .map(|v| v.name.clone())
-                .unwrap_or_default()
-        })
-        .collect()
-}
-
-fn is_dassl(method: &str) -> bool {
-    matches!(method, "dassl" | "dasslrt" | "dassljac" | "")
-}
-
-/// Whether this build's `SolverCore` can serve `method`. `dassljac` is dassl
-/// with a symbolic Jacobian and `""` the dassl default.
+/// Whether this build's `SolverCore` can serve `method`.
 fn check_method(method: &str) -> bool {
-    is_dassl(method)
-        || method == "euler"
+    method == "euler"
         || (matches!(method, "cvode" | "ida") && cfg!(sundials))
         // `optimize()`; `drive` handles it before the integrators, and reports
         // C's "Ipopt is needed but not available." when it was not linked.
@@ -6057,7 +6022,7 @@ fn check_method(method: &str) -> bool {
 fn read_solver_method(method: &str) -> Result<&str> {
     match effective_method(method) {
         "" => Ok("auto"),
-        m if crate::simflags::is_solver_name(m) || is_dassl(m) => Ok(m),
+        m if crate::simflags::is_solver_name(m) => Ok(m),
         _ => Err(UNSUPPORTED_METHOD),
     }
 }
@@ -6074,7 +6039,7 @@ fn choose_solver_method(method: &str, dae_mode: bool, no_states: bool) -> &str {
             } else if crate::simflags::cvode_linked() {
                 ("cvode", ", the default ODE solver.")
             } else {
-                ("dassl", ", the default ODE solver without SUNDIALS.")
+                ("euler", ", because this runtime has no SUNDIALS.")
             };
             omclog::info!(omclog::SOLVER, false, "-s=auto chooses solver method {chosen}{reason}");
             chosen
@@ -6114,13 +6079,6 @@ fn resolve_sim_solver_method<'a>(method: &'a str, layout: &SimLayout) -> Result<
         false => layout.n_states < 1,
     };
     let method = read_solver_method(method)?;
-    if is_dassl(method) {
-        omclog::warning!(
-            omclog::STDOUT,
-            false,
-            "Integration method dassl is deprecated and will be removed in OpenModelica 2.0.0. Use ida instead."
-        );
-    }
     let method = choose_solver_method(method, layout.compiled_dae_mode, no_states);
     if no_states && (layout.compiled_dae_mode || method != "optimization") {
         if method != "euler" {
@@ -6190,7 +6148,7 @@ pub fn make_driver(
 fn solver_setup(e: &mut dyn SimEngine, model: &SimModel, sim_data: u32) -> Result<()> {
     let layout = &model.layout;
     arm_alarm();
-    // `dassl_initial`'s flag warnings, before initialization as in C.
+    // `ida_solver_initial`'s flag warning, before initialization as in C.
     let (freq, out_time) = crate::simflags::with_flags(|f| (f.no_equidistant_freq, f.no_equidistant_time));
     if freq.is_some() && out_time.is_some() && no_equidistant_grid() {
         omclog::warning(
@@ -6234,20 +6192,21 @@ fn make_driver_resolved(
 
     // C configures the solver before `initializeModel`, so the method it settles on
     // is announced here; the drivers resolve the same thing again, silently.
-    let jac_a_avail = match env_var("OMC_WASM_NO_ANALYTIC_JAC").is_some() {
-        true => None,
-        false => model.jac_a.as_ref(),
-    };
     #[cfg(sundials)]
     if method == "ida" {
+        let jac_a_avail = match env_var("OMC_WASM_NO_ANALYTIC_JAC").is_some() {
+            true => None,
+            false => model.jac_a.as_ref(),
+        };
         let ls = ida_linear_solver(layout);
         if ls == crate::sundials::IdaLs::Klu && ida_matrix_pattern(model, ls).is_none() {
             return Err(IDA_NO_SPARSE_PATTERN);
         }
         ida_jacobian_method(jac_a_avail, ls, true);
     }
-    if is_dassl(method) {
-        set_jacobian_method(jac_a_avail, true);
+    #[cfg(sundials)]
+    if method == "cvode" {
+        set_jacobian_method(cvode_jac_a(model), true);
     }
     // DAE mode always takes the `SolverCore` path: the consistent-restart its
     // discrete update needs lives there.
@@ -6261,13 +6220,12 @@ fn make_driver_resolved(
             "ida" => "ida",
             "gbode" => "gbode",
             "euler" => "euler-events",
-            _ => "dassl-events",
+            _ => return Err(UNSUPPORTED_METHOD),
         };
         return Ok((Box::new(EventsDriver::new(e, model, sim_data, method, gbode)?), label));
     }
     match method {
-        "dassl" | "dasslrt" | "dassljac" | "" => Ok((Box::new(DasslDriver::new(e, model, sim_data)?), "dassl")),
-        // Uniform host-driven Euler so it is resumable/cancellable like DASSL.
+        // Uniform host-driven Euler so it is resumable/cancellable like the others.
         "euler" => Ok((Box::new(EulerDriver::new(e, model, sim_data)?), "euler-host")),
         #[cfg(sundials)]
         "cvode" => Ok((Box::new(CvodeDriver::new(e, model, sim_data)?), "cvode")),
@@ -6296,9 +6254,9 @@ fn dae_mode_needs_ida() -> &'static str {
 /// Listing what `make_driver` accepts; `simflags::check` rejects the rest earlier,
 /// so this is only reached by a `method=` the model was compiled with.
 const UNSUPPORTED_METHOD: &str = if cfg!(sundials) {
-    "unsupported integration method (supported: `dassl`, `cvode`, `ida`, `euler`)"
+    "unsupported integration method (supported: `cvode`, `ida`, `euler`)"
 } else {
-    "unsupported integration method (supported: `dassl`, `euler`)"
+    "unsupported integration method (supported: `euler`)"
 };
 
 /// Free external objects (so repeated runs don't leak) and read back parameter
@@ -6884,7 +6842,7 @@ impl Driver for EulerDriver {
                 return Ok(Advance::Done);
             }
             // Re-select states before the Euler update; a switch reinits the states,
-            // so refresh the derivatives it uses (see `DasslDriver`).
+            // so refresh the derivatives it uses.
             if self.dss.reselect(e, sim_data, model)? {
                 e.call_step(StepFn::Ode, sim_data)?;
             }
@@ -6942,20 +6900,17 @@ impl Driver for EulerDriver {
 }
 
 // ===========================================================================
-// DASSL (daskr) driver
+// Integrator callback context
 // ===========================================================================
 //
 // The model is an explicit ODE `der(y) = f(t, y)` (the wasm `functionODE`
-// computes `f` into the derivative slots given `time` + state slots). DASSL
-// solves the equivalent DAE residual `G(t, y, y') = y' - f(t, y) = 0` with its
-// numerical Jacobian, choosing internal steps adaptively and interpolating back
-// to each output point. `daskr`'s `RES` callback is a bare `unsafe fn` (Fortran
-// calling convention) that cannot capture, so the wasm context is passed through
-// a thread-local raw pointer set for the duration of the integration
-// (single-threaded; `RES` only runs nested inside `ddaskr`).
+// computes `f` into the derivative slots given `time` + state slots). The
+// integrators' callbacks reach the wasm model through a [`ResCtx`]: SUNDIALS
+// passes it as `user_data`, the other solvers find it in `RES_CTX`.
 
-/// Context the `RES` callback needs to evaluate `f(t, y)` through wasm. `engine`
-/// is a type-erased pointer to the backend (valid only while `ddaskr` runs).
+/// Context the integrator callbacks need to evaluate `f(t, y)` through wasm.
+/// `engine` is a type-erased pointer to the backend (valid only while the
+/// integrator runs).
 struct ResCtx {
     engine: *mut dyn SimEngine,
     /// CVODE: the time of the last failed right-hand side, NaN before.
@@ -6978,19 +6933,18 @@ struct ResCtx {
     /// Number of zero-crossings (root functions).
     n_zc: usize,
     /// A wasm trap / memory error captured inside the callback, surfaced after
-    /// `ddaskr` returns (the C-style callback cannot return a `Result`).
+    /// the integrator returns (the C-style callback cannot return a `Result`).
     err: Option<&'static str>,
-    /// What `dassl_jac` / `ida_jac` / `cvode_jac` assemble from; null ⇒ the analytic path is off
+    /// What `ida_jac` / `cvode_jac` assemble from; null ⇒ the analytic path is off
     /// and the integrator differences its own.
     jac: *const JacAInfo,
-    /// C's `dasslData->dasslJacobian` / `idaData->jacobianMethod`.
+    /// C's `idaData->jacobianMethod`.
     jac_method: JacobianMethod,
-    /// Scratch reused across `dassl_jac` colors (sized by the unknown count):
-    /// perturbed residual, saved states, reciprocal steps, and the der read buffer.
+    /// Scratch reused across the Jacobian's colors (sized by the unknown count):
+    /// perturbed residual, saved states and reciprocal steps.
     jac_gp: Vec<f64>,
     jac_ysave: Vec<f64>,
     jac_del: Vec<f64>,
-    jac_ders: Vec<u8>,
     /// DAE mode: the saved `y'` the Jacobian perturbs alongside `y`.
     jac_ypsave: Vec<f64>,
     /// Jacobian evaluations (colors summed over all Jacobian assemblies).
@@ -7004,8 +6958,6 @@ struct ResCtx {
     nominal_factor: f64,
     /// Relative tolerance; with `nominals` it gives the first step's floor.
     tol: f64,
-    /// For `LOG_JAC`; null when the driver keeps none.
-    state_names: *const Vec<String>,
     /// The layout [`EngineOde`]'s `accept` evaluates and stores over; null where
     /// no fixed-step solver brackets events.
     layout: *const SimLayout,
@@ -7059,7 +7011,7 @@ struct IdaCtx {
 }
 
 /// Where CVODE starts and the derivative initialization left there, which is what
-/// DASSL and IDA start from. It stands in for `f(t0, y0)` when the model fails or
+/// IDA starts from. It stands in for `f(t0, y0)` when the model fails or
 /// is not finite at exactly that point (a torque `P/w` at `w = 0`).
 #[cfg(sundials)]
 struct OdeStart {
@@ -7093,183 +7045,16 @@ fn probe_holding_asserts(e: &mut dyn SimEngine, probe: impl FnOnce(&mut dyn SimE
     probed
 }
 
-/// DASKR root (constraint) function: fills `rval[i]` with `g_i(t, y)`, the value
-/// whose sign change is a state event. Writes the candidate `t`/`y` into SimData,
-/// evaluates the continuous equations (`functionODE`) so any algebraics a
-/// crossing depends on are current, then the emitted `functionZeroCrossings`, and
-/// reads the results back. A trap is stashed in `ResCtx::err`. A model error
-/// aborts the call, as C's `longjmp` out of the root function does
-/// ([`Solved::RootThrew`]).
-unsafe fn dassl_rt(
-    _neq: *mut i32,
-    t: *mut f64,
-    y: *mut f64,
-    _yprime: *mut f64,
-    _nrt: *mut i32,
-    rval: *mut f64,
-    _rpar: *mut f64,
-    _ipar: *mut i32,
-) -> i32 {
-    let ctx = RES_CTX.load(Ordering::Relaxed);
-    if ctx.is_null() {
-        return 1;
-    }
-    let ctx = unsafe { &mut *ctx };
-    if ctx.err.is_some() {
-        return 1;
-    }
-    let e = unsafe { &mut *ctx.engine };
-    let _clock = rtclock::Handover::new(rtclock::SOLVER, rtclock::EVENT);
-    let hit_before = stage_hit(e, ctx.err_stage_addr);
-    let run = (|| -> Result<()> {
-        // A root probe may sit at an awkward candidate state where a nonlinear
-        // system can't converge; keep that transient failure from leaking into the
-        // next checked evaluation by clearing the flag around this probe.
-        write_i32(e, ctx.sim_data + ctx.nls_fail_off, 0)?;
-        write_time(e, ctx.sim_data, unsafe { *t })?;
-        let y_bytes = unsafe { core::slice::from_raw_parts(y as *const u8, ctx.n_states * 8) };
-        mem_write(e, ctx.states_base, y_bytes)?;
-        set_context(e, ctx.ctx_addr, CONTEXT_EVENTS);
-        probe_holding_asserts(e, |e| e.call_roots(ctx.sim_data, ctx.sim_data + ctx.zc_probe_off))?;
-        set_context(e, ctx.ctx_addr, CONTEXT_ALGEBRAIC);
-        let rval_bytes = unsafe { core::slice::from_raw_parts_mut(rval as *mut u8, ctx.n_zc * 8) };
-        mem_read(e, ctx.sim_data + ctx.zc_probe_off, rval_bytes)?;
-        Ok(())
-    })();
-    match run {
-        Err(err) => {
-            ctx.err = Some(err);
-            1
-        }
-        Ok(()) => (!hit_before && stage_hit(e, ctx.err_stage_addr)) as i32,
-    }
-}
-
-// Single global (the DASSL residual callback is a bare fn that can't capture);
+// Single global (a callback without user data cannot capture);
 // sims are serialized per process, and the in-wasm runtime is single-threaded.
 static RES_CTX: core::sync::atomic::AtomicPtr<ResCtx> = core::sync::atomic::AtomicPtr::new(core::ptr::null_mut());
 
 /// Clears the thread-local `RES_CTX` on drop so a stale pointer never leaks into
-/// a later run on the same thread (even if `ddaskr` bails early).
+/// a later run on the same thread (even if the integrator bails early).
 struct ResCtxGuard;
 impl Drop for ResCtxGuard {
     fn drop(&mut self) {
         RES_CTX.store(core::ptr::null_mut(), Ordering::Relaxed);
-    }
-}
-
-/// C's `dasslStuck` (`dassl.c`).
-#[derive(Default)]
-struct TinySteps(u32);
-
-const DASSL_STUCK_STEPS: u32 = 1000;
-
-impl TinySteps {
-    /// Reaches the engine through `RES_CTX`, so only while that is installed.
-    fn stuck(&mut self, h: f64, t: f64) -> bool {
-        let tiny = 1000.0 * f64::EPSILON * t.abs().max(1.0);
-        if h >= tiny {
-            self.0 = 0;
-            return false;
-        }
-        self.0 += 1;
-        let ctx = RES_CTX.load(Ordering::Relaxed);
-        let engine = (!ctx.is_null()).then(|| unsafe { &mut *(*ctx).engine });
-        if self.0 == 1 {
-            if let Some(e) = engine {
-                e.clear_suppressed_error();
-            }
-            return false;
-        }
-        if self.0 < DASSL_STUCK_STEPS {
-            return false;
-        }
-        omclog::error!(
-            omclog::STDOUT,
-            true,
-            "The integrator is stuck at time {}: its last {DASSL_STUCK_STEPS} steps were each shorter than {}, too short to move time forward. The model is probably singular or discontinuous here.",
-            format_g(t, 15),
-            format_g(tiny, 6),
-        );
-        if let Some(msg) = engine.and_then(|e| e.last_suppressed_error()).filter(|m| !m.is_empty()) {
-            omclog::info!(
-                omclog::STDOUT,
-                false,
-                "The last error a nonlinear solver recovered from: {msg}"
-            );
-        }
-        omclog::close(omclog::STDOUT);
-        true
-    }
-}
-
-/// DASSL residual `G(t, y, y') = y' - f(t, y)`. Writes `t` and the candidate
-/// states `y` into `SimData`, calls the wasm `functionODE` to get `f` into the
-/// derivative slots, then `delta := y' - f`. A wasm trap sets `IRES = -2`
-/// (unrecoverable). A *non-converging nonlinear system* inside `functionODE`
-/// (which raises the `nls_fail` flag instead of trapping) sets `IRES = -1`, the
-/// recoverable signal that makes DASKR back off to a smaller step and retry from
-/// the restored guess — mirroring the C runtime.
-unsafe fn dassl_res(
-    t: *mut f64,
-    y: *mut f64,
-    yprime: *mut f64,
-    _cj: *mut f64,
-    delta: *mut f64,
-    ires: *mut i32,
-    _rpar: *mut f64,
-    _ipar: *mut i32,
-) {
-    let ctx = RES_CTX.load(Ordering::Relaxed);
-    if ctx.is_null() {
-        unsafe { *ires = -2 };
-        return;
-    }
-    let ctx = unsafe { &mut *ctx };
-    // A failed Jacobian has no status return; leave DASKR so the step can be retried.
-    if ctx.err.is_some() {
-        unsafe { *ires = -2 };
-        return;
-    }
-    let e = unsafe { &mut *ctx.engine };
-    let n = ctx.n_states;
-    let _clock = rtclock::Handover::new(rtclock::SOLVER, rtclock::RESIDUALS);
-    let save = set_error_stage(e, ctx.err_stage_addr, ERROR_INTEGRATOR);
-    let run = (|| -> Result<()> {
-        write_i32(e, ctx.sim_data + ctx.nls_fail_off, 0)?; // clear before the solve
-        write_time(e, ctx.sim_data, unsafe { *t })?;
-        let y_bytes = unsafe { core::slice::from_raw_parts(y as *const u8, n * 8) };
-        mem_write(e, ctx.states_base, y_bytes)?;
-        set_context(e, ctx.ctx_addr, CONTEXT_ODE);
-        e.call_step(StepFn::Ode, ctx.sim_data)?;
-        set_context(e, ctx.ctx_addr, CONTEXT_ALGEBRAIC);
-        // delta := yprime - f
-        let delta_bytes = unsafe { core::slice::from_raw_parts_mut(delta as *mut u8, n * 8) };
-        mem_read(e, ctx.ders_base, delta_bytes)?;
-        for i in 0..n {
-            unsafe { *delta.add(i) = *yprime.add(i) - *delta.add(i) };
-        }
-        Ok(())
-    })();
-    let model_error = took_error_stage(e, ctx.err_stage_addr, save);
-    ctx.nfe += 1;
-    match run {
-        Err(err) if residual_model_throw(e, err, unsafe { *t }) => unsafe { *ires = -1 },
-        Err(err) => {
-            ctx.err = Some(err);
-            unsafe { *ires = -2 };
-        }
-        Ok(()) => {
-            // A model error, or a nonlinear system that did not converge: both
-            // recoverable — ask DASKR to retry at a smaller step (the guess was
-            // restored by the codegen).
-            if read_i32(e, ctx.sim_data + ctx.nls_fail_off).unwrap_or(0) != 0 {
-                report_nls_failure_at(e, ctx.sim_data, ctx.nls_fail_off);
-                unsafe { *ires = -1 };
-            } else if model_error {
-                unsafe { *ires = -1 };
-            }
-        }
     }
 }
 
@@ -7363,11 +7148,6 @@ fn jac_method_symbolic(m: JacobianMethod) -> bool {
     )
 }
 
-/// Whether the method evaluates once per colour rather than once per column.
-fn jac_method_colored(m: JacobianMethod) -> bool {
-    matches!(m, JacobianMethod::ColoredNumJac | JacobianMethod::ColoredSymJac)
-}
-
 /// One symbolic assembly of `∂f/∂y`: C's
 /// `genericColoredSymbolicJacobianEvaluation` (`jacobianSymbolical.c`) when
 /// `colored`, else `jacA_sym`'s column-at-a-time loop, which reads every row and
@@ -7444,149 +7224,6 @@ pub fn eval_sym_jacobian(
     run
 }
 
-/// DASSL direct-method Jacobian (`INFO(5)=1`, dense `mtype 1`): fill the iteration
-/// matrix `∂G/∂y + cj·∂G/∂y'` (G = y' − f) by a colored numerical FD, one
-/// `functionODE` per color, mirroring the C runtime's `jacA_numColored`.
-///
-/// Argument order follows the `dmatd` call site (`jacd(t,y,yprime,delta,wm,…)`),
-/// not the misleadingly-named `JacFn` params: `base` is the current residual, `pd`
-/// the dense column-major matrix daskr zeroed for us to fill.
-unsafe fn dassl_jac(
-    t: *mut f64,
-    y: *mut f64,
-    yprime: *mut f64,
-    base: *mut f64,
-    pd: *mut f64,
-    cj: *mut f64,
-    h: *mut f64,
-    wt: *mut f64,
-    _rpar: *mut f64,
-    _ipar: *mut i32,
-) {
-    let ctx = RES_CTX.load(Ordering::Relaxed);
-    if ctx.is_null() {
-        return;
-    }
-    let ctx = unsafe { &mut *ctx };
-    if ctx.jac.is_null() {
-        return;
-    }
-    let jac = unsafe { &*ctx.jac };
-    let e = unsafe { &mut *ctx.engine };
-    let n = ctx.n_states;
-    let cj = unsafe { *cj };
-    let h = unsafe { *h };
-    ctx.jac_ders.resize(n * 8, 0);
-    let _clock = rtclock::Handover::new(rtclock::SOLVER, rtclock::JACOBIAN);
-    // One assembly, however many colours it takes, as C's DASSL counts it.
-    ctx.nje += 1;
-    let save = set_error_stage(e, ctx.err_stage_addr, ERROR_INTEGRATOR);
-    let colored = jac_method_colored(ctx.jac_method);
-    // C's `jacA_num` / `jacA_sym`: one column at a time, every row of it.
-    let per_column: Vec<Vec<u32>> = match colored {
-        true => Vec::new(),
-        false => (0..n as u32).map(|c| vec![c]).collect(),
-    };
-    let all_rows: Vec<u32> = match colored {
-        true => Vec::new(),
-        false => (0..n as u32).collect(),
-    };
-    let run = (|| -> Result<()> {
-        write_time(e, ctx.sim_data, unsafe { *t })?;
-        if jac_method_symbolic(ctx.jac_method) {
-            // C's `jacA_symColored` / `jacA_sym`. This residual is G = y' − f, the
-            // negative of C's F = f − y', so ∂f/∂y enters negated (and the `cj·I`
-            // below is added where C subtracts it).
-            let method = ctx.jac_method;
-            eval_ode_jacobian(
-                e,
-                ctx.sim_data,
-                jac,
-                ctx.ctx_addr,
-                method,
-                colored,
-                &mut |row, col, _, v| {
-                    unsafe { *pd.add(col * n + row) = 0.0 - v };
-                },
-            )?;
-        } else {
-            set_context(e, ctx.ctx_addr, CONTEXT_JACOBIAN);
-            let delta_x = delta_x_solver();
-            let groups: &[Vec<u32>] = if colored { &jac.colors } else { &per_column };
-            for group in groups {
-                // Perturb every column in this colour; record del and the base value.
-                for &col in group {
-                    let ci = col as usize;
-                    let yi = unsafe { *y.add(ci) };
-                    let hyp = h * unsafe { *yprime.add(ci) };
-                    let nom = unsafe { *ctx.nominals.add(ci) };
-                    let ewt_inv = (1.0 / unsafe { *wt.add(ci) }).abs();
-                    let mut del = fd_step_ewt(delta_x, yi, hyp, ewt_inv, ctx.nominal_factor * nom);
-                    del = yi + del - yi; // floating-point rounding, as in the C runtime
-                    if del == 0.0 {
-                        del = delta_x;
-                    }
-                    ctx.jac_ysave[ci] = yi;
-                    ctx.jac_del[ci] = 1.0 / del;
-                    unsafe { *y.add(ci) = yi + del };
-                }
-                // One residual evaluation at the perturbed point. No `IRES` here: a
-                // model error leaves this colour's columns as they stand, as IDA's does.
-                write_i32(e, ctx.sim_data + ctx.nls_fail_off, 0)?;
-                let y_bytes = unsafe { core::slice::from_raw_parts(y as *const u8, n * 8) };
-                mem_write(e, ctx.states_base, y_bytes)?;
-                let evaluated = match e.call_step(StepFn::Ode, ctx.sim_data) {
-                    Ok(()) => !e.spatial_history(SpatialHistory::Needed),
-                    Err(err) if residual_model_throw(e, err, unsafe { *t }) => false,
-                    Err(err) => return Err(err),
-                };
-                if evaluated {
-                    mem_read(e, ctx.ders_base, &mut ctx.jac_ders)?;
-                    for row in 0..n {
-                        let f = f64::from_le_bytes(ctx.jac_ders[row * 8..row * 8 + 8].try_into().unwrap());
-                        ctx.jac_gp[row] = unsafe { *yprime.add(row) } - f;
-                    }
-                    // Scatter the finite difference into the affected rows.
-                    for &col in group {
-                        let ci = col as usize;
-                        let inv = ctx.jac_del[ci];
-                        let rows: &[u32] = if colored { &jac.rows_by_col[ci] } else { &all_rows };
-                        for &row in rows {
-                            let ri = row as usize;
-                            let d = ctx.jac_gp[ri] - unsafe { *base.add(ri) };
-                            unsafe { *pd.add(ci * n + ri) = d * inv };
-                        }
-                    }
-                }
-                for &col in group {
-                    let ci = col as usize;
-                    unsafe { *y.add(ci) = ctx.jac_ysave[ci] };
-                }
-                if e.spatial_history(SpatialHistory::Needed) {
-                    return Err(ASSERT_ERR);
-                }
-            }
-            set_context(e, ctx.ctx_addr, CONTEXT_ALGEBRAIC);
-            // Restore the base states in SimData.
-            let y_bytes = unsafe { core::slice::from_raw_parts(y as *const u8, n * 8) };
-            mem_write(e, ctx.states_base, y_bytes)?;
-        }
-        // cj·∂G/∂y' = cj·I — the diagonal the ∂G/∂y assembly above does not carry.
-        for col in 0..n {
-            unsafe { *pd.add(col * n + col) += cj };
-        }
-        if jac_method_symbolic(ctx.jac_method) && omclog::active(omclog::JAC) {
-            dassl_log_jacobian(ctx, e, unsafe { *t }, y, yprime, base, pd, cj, h, wt)?;
-        }
-        Ok(())
-    })();
-    set_context(e, ctx.ctx_addr, CONTEXT_ALGEBRAIC);
-    took_error_stage(e, ctx.err_stage_addr, save);
-    if let Err(err) = run {
-        ctx.err = Some(err);
-    }
-}
-
 /// C's `numericalDifferentiationDeltaXsolver`, `-deltaXSolver`.
 fn delta_x_solver() -> f64 {
     crate::simflags::with_flags(crate::simflags::delta_x_solver)
@@ -7602,122 +7239,6 @@ fn fd_step_ewt(delta_x: f64, yi: f64, hyp: f64, ewt_inv: f64, nominal: f64) -> f
     let scale = yi.abs().max(hyp.abs());
     let step = if scale > ewt_inv { scale } else { ewt_inv.max(nominal) };
     signed(delta_x * step, hyp)
-}
-
-/// C's `LOG_JAC` block: `printJacobianMatrix`, then the largest differences against
-/// `jacA_num`. C's matrix is `∂F/∂y − cj·I` with `F = f − y'`; `pd` is its negative.
-#[allow(clippy::too_many_arguments)]
-unsafe fn dassl_log_jacobian(
-    ctx: &mut ResCtx,
-    e: &mut dyn SimEngine,
-    t: f64,
-    y: *mut f64,
-    yprime: *mut f64,
-    base: *mut f64,
-    pd: *mut f64,
-    cj: f64,
-    h: f64,
-    wt: *mut f64,
-) -> Result<()> {
-    let n = ctx.n_states;
-    let names: Vec<String> = match ctx.state_names.is_null() {
-        true => (0..n).map(|i| format!("{i}")).collect(),
-        false => unsafe { (*ctx.state_names).clone() },
-    };
-    let name = |i: usize| names.get(i).map(String::as_str).unwrap_or("");
-    let value = |col: usize, row: usize| -(unsafe { *pd.add(col * n + row) });
-    omclog::info!(
-        omclog::JAC,
-        true,
-        "DASSL-Solver: analytical Jacobian pd (column-major) at time={}",
-        format_g(t, 6),
-    );
-    for col in 0..n {
-        for row in 0..n {
-            omclog::info!(
-                omclog::JAC,
-                false,
-                "J(row={row}:'{}', col={col}:'{}') = {} [flat={}]",
-                name(row),
-                name(col),
-                format_g(value(col, row), 16),
-                col * n + row,
-            );
-        }
-    }
-    omclog::close(omclog::JAC);
-    let mut numerical = vec![0.0f64; n * n];
-    set_context(e, ctx.ctx_addr, CONTEXT_JACOBIAN);
-    let delta_x = delta_x_solver();
-    for col in (0..n).rev() {
-        let yi = unsafe { *y.add(col) };
-        let hyp = h * unsafe { *yprime.add(col) };
-        let ewt_inv = (1.0 / unsafe { *wt.add(col) }).abs();
-        let nom = unsafe { *ctx.nominals.add(col) };
-        let mut del = fd_step_ewt(delta_x, yi, hyp, ewt_inv, ctx.nominal_factor * nom);
-        del = yi + del - yi;
-        let inv = 1.0 / del;
-        unsafe { *y.add(col) = yi + del };
-        write_i32(e, ctx.sim_data + ctx.nls_fail_off, 0)?;
-        let y_bytes = unsafe { core::slice::from_raw_parts(y as *const u8, n * 8) };
-        mem_write(e, ctx.states_base, y_bytes)?;
-        e.call_step(StepFn::Ode, ctx.sim_data)?;
-        mem_read(e, ctx.ders_base, &mut ctx.jac_ders)?;
-        for row in 0..n {
-            let f = f64::from_le_bytes(ctx.jac_ders[row * 8..row * 8 + 8].try_into().unwrap());
-            // `base` is G = y' − f.
-            let f_new = f - unsafe { *yprime.add(row) };
-            let f_old = -unsafe { *base.add(row) };
-            numerical[col * n + row] = (f_new - f_old) * inv;
-        }
-        unsafe { *y.add(col) = yi };
-    }
-    set_context(e, ctx.ctx_addr, CONTEXT_ALGEBRAIC);
-    let y_bytes = unsafe { core::slice::from_raw_parts(y as *const u8, n * 8) };
-    mem_write(e, ctx.states_base, y_bytes)?;
-    for k in 0..n {
-        numerical[k * n + k] -= cj;
-    }
-    let (mut max_abs, mut max_rel) = (0.0f64, 0.0f64);
-    let (mut abs_at, mut rel_at) = ((0usize, 0usize), (0usize, 0usize));
-    for col in 0..n {
-        for row in 0..n {
-            let num = numerical[col * n + row];
-            let abs_diff = (value(col, row) - num).abs();
-            let rel_diff = abs_diff / num.abs().max(1e-15);
-            if abs_diff > max_abs {
-                max_abs = abs_diff;
-                abs_at = (row, col);
-            }
-            if rel_diff > max_rel {
-                max_rel = rel_diff;
-                rel_at = (row, col);
-            }
-        }
-    }
-    omclog::info(omclog::JAC, true, "Jacobian verification: analytical vs. numerical");
-    omclog::info!(
-        omclog::JAC,
-        false,
-        "Max absolute difference: {} at (row={}:'{}', col={}:'{}')",
-        format_g(max_abs, 6),
-        abs_at.0,
-        name(abs_at.0),
-        abs_at.1,
-        name(abs_at.1),
-    );
-    omclog::info!(
-        omclog::JAC,
-        false,
-        "Max relative difference: {} at (row={}:'{}', col={}:'{}')",
-        format_g(max_rel, 6),
-        rel_at.0,
-        name(rel_at.0),
-        rel_at.1,
-        name(rel_at.1),
-    );
-    omclog::close(omclog::JAC);
-    Ok(())
 }
 
 /// The ODE Jacobian through the method [`set_jacobian_method`] chose: C's
@@ -7859,8 +7380,8 @@ fn eval_directions(
     run
 }
 
-/// C's `-noEquidistantTimeGrid` (`dassl.c`'s `dasslSteps`): DASKR's own steps are
-/// the output points, not an interpolated equidistant grid.
+/// C's `-noEquidistantTimeGrid`: the integrator's own steps are the output
+/// points, not an interpolated equidistant grid.
 fn no_equidistant_grid() -> bool {
     crate::simflags::with_flags(|f| f.no_equidistant_grid)
 }
@@ -7889,7 +7410,7 @@ fn emit_post_event_row(model: &SimModel, time: f64) -> bool {
     grid == time || fmath::fabs(grid - time) / (fmath::fabs(grid) + fmath::fabs(time)) < 1e-15
 }
 
-/// `dassl.c`'s `dasslStepsFreq` / `dasslStepsTime`: every n-th step, or the first
+/// `ida_solver.c`'s `stepsFreq` / `stepsTime`: every n-th step, or the first
 /// step past each multiple of `t`. Neither set = every step.
 #[derive(Default)]
 struct StepEmit {
@@ -7931,66 +7452,6 @@ impl StepEmit {
     }
 }
 
-/// C's `-lv=LOG_DASSL`, printed by `dassl.c` around every `DDASKR` call.
-fn log_dassl() -> bool {
-    omclog::active(omclog::DASSL)
-}
-
-fn log_dassl_step(t: f64) {
-    omclog::info!(omclog::DASSL, false, "new step at time = {}", format_g(t, 15));
-}
-
-/// The `dassl call statistics:` block, from the work-array indices `dassl.c` reads.
-/// A restart zeroes the counters, as in C.
-/// C's `continue_DASSL`: name the negative `IDID` DASKR stopped on, then
-/// `can't continue`. `-10` is the one [`dassl_res`]'s `IRES = -1` leads to.
-fn report_dassl_failure(idid: i32, t: f64) -> &'static str {
-    let msg = match idid {
-        -1 => "DDASKR has done too much work with small steps.",
-        -2 => "The error tolerances are too stringent",
-        -6 => "DDASSL had repeated error test failures on the last attempted step.",
-        -7 => "The corrector could not converge.",
-        -8 => "The matrix of partial derivatives is singular.",
-        -9 => "The corrector could not converge. There were repeated error test failures in this step.",
-        -10 => "A Modelica assert prevents the integrator to continue. For more information use -lv LOG_SOLVER",
-        -11 => "IRES equal to -2 was encountered and control is being returned to the calling program.",
-        -12 => "DDASSL failed to compute the initial YPRIME.",
-        -33 => "The code has encountered trouble from which it cannot recover.",
-        _ => "",
-    };
-    if !msg.is_empty() {
-        omclog::warning(omclog::STDOUT, false, msg);
-    }
-    omclog::warning!(omclog::STDOUT, false, "can't continue. time = {t:.6}");
-    solver_fail_store::set(t);
-    SOLVER_FAILED_ERR
-}
-
-fn log_dassl_stats(idid: i32, t: f64, rwork: &[f64], iwork: &[i32]) {
-    let g = |v: f64| format_g(v, 4);
-    let r = |k: usize| rwork.get(k).copied().unwrap_or(0.0);
-    let i = |k: usize| iwork.get(k).copied().unwrap_or(0);
-    omclog::info(omclog::DASSL, true, "dassl call statistics: ");
-    for l in [
-        format!("value of idid: {idid}"),
-        format!("current time value: {}", g(t)),
-        format!("current integration time value: {}", g(r(3))),
-        format!("step size H to be attempted on next step: {}", g(r(2))),
-        format!("step size used on last successful step: {}", g(r(6))),
-        format!("the order of the method used on the last step: {}", i(7)),
-        format!("the order of the method to be attempted on the next step: {}", i(8)),
-        format!("number of steps taken so far: {}", i(10)),
-        format!("number of calls of functionODE() : {}", i(11)),
-        format!("number of calculation of jacobian : {}", i(12)),
-        format!("total number of convergence test failures: {}", i(14)),
-        format!("total number of error test failures: {}", i(13)),
-    ] {
-        omclog::info(omclog::DASSL, false, &l);
-    }
-    omclog::close(omclog::DASSL);
-    omclog::info(omclog::DASSL, false, "Finished DASSL step.");
-}
-
 /// C's `realVarsData[i].attribute.positiveNominal` for the states, which scales a
 /// solver's absolute tolerance and is what `fmi3GetNominalsOfContinuousStates`
 /// answers. Before `functionUpdateBoundVariableAttributes` has written them,
@@ -8008,7 +7469,7 @@ pub fn state_nominals(e: &dyn SimEngine, sim_data: u32, layout: &SimLayout) -> R
 
 /// [`state_nominals`], with the algebraic unknowns' nominals after them in DAE
 /// mode (C's `getAlgebraicDAEVarNominals`), one per extra component of IDA's `y`.
-/// Length ≥ 1 so daskr never sees an empty array.
+/// Length ≥ 1, so no solver sees an empty array.
 fn read_state_nominals(e: &dyn SimEngine, sim_data: u32, layout: &SimLayout) -> Result<Vec<f64>> {
     let mut nominals = state_nominals(e, sim_data, layout)?;
     for k in 0..layout.n_dae_alg {
@@ -8035,610 +7496,28 @@ fn read_state_mins(e: &dyn SimEngine, sim_data: u32, layout: &SimLayout) -> Resu
         .collect()
 }
 
-/// Per-state DASSL tolerances as in `dassl.c`: rtol `tol`, atol `tol·nominal[i]`.
-fn dassl_tolerances(tol: f64, nominals: &[f64]) -> (Vec<f64>, Vec<f64>) {
-    (vec![tol; nominals.len()], nominals.iter().map(|n| tol * n).collect())
+/// Per-state absolute tolerances: `tol·nominal[i]`.
+fn abs_tolerances(tol: f64, nominals: &[f64]) -> Vec<f64> {
+    nominals.iter().map(|n| tol * n).collect()
 }
 
 fn nominal_factor() -> f64 {
     crate::simflags::with_flags(|f| f.jacobian_nominal_factor).unwrap_or(1.0)
 }
 
-/// Resumable DASSL (daskr) driver, event-free path. Owns the DASKR work arrays
-/// and `y`/`yp` across chunks so an `advance` resumes the exact same
-/// continuation — the trajectory is identical to running the whole loop at once.
-struct DasslDriver {
-    sim_data: u32,
-    n_states: usize,
-    states_base: u32,
-    ders_base: u32,
-    /// Next output row to produce (row 0 was emitted in `new`).
-    row: u32,
-    y: Vec<f64>,
-    yp: Vec<f64>,
-    info: [i32; 24],
-    rtol: Vec<f64>,
-    atol: Vec<f64>,
-    nominals: Vec<f64>,
-    /// Relative tolerance, for the numerical Jacobian's first step.
-    tol: f64,
-    rwork: Vec<f64>,
-    iwork: Vec<i32>,
-    rpar: [f64; 1],
-    ipar: [i32; 1],
-    jroot: [i32; 1],
-    idid: i32,
-    t: f64,
-    /// `RES` (functionODE) eval count, accumulated across chunks.
-    nfe: u64,
-    dss: StateSelection,
-    rows: Vec<f64>,
-    /// Target of an interval left in progress at a mid-solve yield; `None` at a
-    /// row boundary. Resumed on the next `advance`.
-    pending_tout: Option<f64>,
-    /// DASKR continuations spent on the in-progress interval (persisted so the
-    /// cap bounds one interval across yields).
-    work_retries: u32,
-    tiny_steps: TinySteps,
-    /// [`dassl::restart_first_step`]s since DASKR last succeeded.
-    first_step_restarts: u32,
-    /// `-noEquidistantOutput{Frequency,Time}` over the integrator's own steps.
-    step_emit: StepEmit,
-    /// C's degenerate first `-noEquidistantTimeGrid` iteration has been emitted.
-    no_grid_primed: bool,
-    /// `terminate()` fired at the initial point; the first `advance` reports it.
-    pending_terminate: bool,
-    finished: bool,
-    /// The "A" Jacobian's sparsity, coloring and symbolic columns; `None` ⇒ daskr's
-    /// own numerical Jacobian.
-    jac_a: Option<JacAInfo>,
-    /// C's `dasslData->dasslJacobian`.
-    jac_method: JacobianMethod,
-    /// The states' names, in `y` order (`LOG_JAC`).
-    state_names: Vec<String>,
-    /// Jacobian evaluation count, accumulated across chunks (for the bench line).
-    nje: u64,
-    past: DaskrCounters,
-    retry: StepRetry,
-}
-
-/// DASKR zeroes its IWORK counters on a fresh start, so the run totals are folded
-/// in here before each restart.
-#[derive(Clone, Copy, Default)]
-struct DaskrCounters {
-    steps: u64,
-    err_test_fails: u64,
-    conv_test_fails: u64,
-}
-
-impl DaskrCounters {
-    fn fold(&mut self, iwork: &[i32]) {
-        self.steps += iwork.get(10).copied().unwrap_or(0).max(0) as u64;
-        self.err_test_fails += iwork.get(13).copied().unwrap_or(0).max(0) as u64;
-        self.conv_test_fails += iwork.get(14).copied().unwrap_or(0).max(0) as u64;
-    }
-}
-
-impl DasslDriver {
-    fn new(e: &mut (dyn SimEngine + 'static), model: &SimModel, sim_data: u32) -> Result<Self> {
-        // DASKR reports its own failures on stdout, as C's executable does — into
-        // the run's captured output, not omc's console.
-        daskr::auxiliary::xsetf(1);
-        e.set_rhs_final(false); // C's `dassl_initial`
-        let layout = &model.layout;
-        // Init (with homotopy fallback). No state events on this path, so relations
-        // stay fresh (mode 2); `rt_solve_nls` still holds them internally.
-        let dss = run_initialization_model(e, sim_data, model)?;
-
-        let n_states = layout.n_states as usize;
-        let states_base = sim_data + layout.real_off;
-        let ders_base = states_base + layout.n_states * 8;
-        let n_rows = model.n_output_rows();
-        let start = model.start_time;
-
-        let mut rows = rows_buffer(n_rows, row_width(&model.layout));
-        // Row 0 at the start time. For an explicit ODE the consistent initial
-        // derivative is exactly f(t0, y0), which `functionODE` (called by
-        // `emit_initial_row`) leaves in the derivative slots — so INFO(11)=0.
-        emit_initial_row(e, &mut rows, sim_data, layout, start)?;
-        let pending_terminate = terminated(e, sim_data, layout)?; // terminate() at the initial point
-
-        let (mut y, mut yp) = (Vec::new(), Vec::new());
-        if n_states > 0 && !pending_terminate {
-            y = (0..n_states)
-                .map(|i| read_f64(e, states_base + (i as u32) * 8))
-                .collect::<Result<_>>()?;
-            yp = (0..n_states)
-                .map(|i| read_f64(e, ders_base + (i as u32) * 8))
-                .collect::<Result<_>>()?;
-        }
-        // C's `storeOldValues` in `solver_main`.
-        let mut retry = StepRetry::default();
-        retry.store(e, sim_data, layout)?;
-
-        // --- DASKR work arrays / options (dense, numerical Jacobian). ---
-        let neq = n_states as i32;
-        let nrt = 0i32;
-        let tol = if model.tolerance > 0.0 { model.tolerance } else { 1e-6 };
-        let lrw = (60 + 9 * neq + neq * neq + 3 * nrt + 64) as usize;
-        let liw = (40 + neq + 64) as usize;
-        // INFO(5)=1 selects daskr's dense user-Jacobian path.
-        let jac_a = if env_var("OMC_WASM_NO_ANALYTIC_JAC").is_some() {
-            None
-        } else {
-            model.jac_a.clone()
-        };
-        let jac_method = set_jacobian_method(jac_a.as_ref(), false);
-        let mut info = [0i32; 24];
-        if jac_method != JacobianMethod::InternalNumJac {
-            info[4] = 1; // INFO(5)=1: a user Jacobian routine
-        }
-        // Per-state tolerances scaled by nominal, matching the C runtime
-        // (`dassl.c`: INFO(2)=1, atol[i]=tol·nominal_i).
-        let nominals = read_state_nominals(e, sim_data, layout)?;
-        let (rtol, atol) = dassl_tolerances(tol, &nominals);
-        if n_states > 0 {
-            info[1] = 1; // INFO(2)=1: per-state (vector) rtol/atol
-        }
-        // C's `dassl_initial` sets INFO(3)=1 for every run, not just for
-        // `-noEquidistantTimeGrid`: DASKR then returns after each internal step, so its
-        // per-call quota of 500 steps (IDID=-1, reported on stdout by `xerrwd`) cannot
-        // be spent on a stiff interval.
-        if n_states > 0 {
-            info[2] = 1;
-        }
-        let mut rwork = vec![0.0f64; lrw];
-        let mut iwork = vec![0i32; liw];
-        dassl::limits(&mut info, &mut rwork, &mut iwork);
-        Ok(DasslDriver {
-            sim_data,
-            n_states,
-            states_base,
-            ders_base,
-            row: 1,
-            y,
-            yp,
-            // dense direct method, per-state nominal-scaled tolerances,
-            // per-step returns, no IC calc; INFO(5) set above when the
-            // analytic Jacobian is available.
-            info,
-            rtol,
-            atol,
-            nominals,
-            tol,
-            rwork,
-            iwork,
-            rpar: [0.0f64],
-            ipar: [0i32],
-            jroot: [0i32],
-            idid: 0,
-            t: start,
-            nfe: 0,
-            dss,
-            rows,
-            pending_tout: None,
-            step_emit: StepEmit::new(),
-            no_grid_primed: false,
-            work_retries: 0,
-            tiny_steps: TinySteps::default(),
-            first_step_restarts: 0,
-            pending_terminate,
-            finished: false,
-            jac_a,
-            jac_method,
-            state_names: state_names(model, n_states),
-            nje: 0,
-            past: DaskrCounters::default(),
-            retry,
-        })
-    }
-
-    /// Restart DASKR (INFO(1)=0), banking the IWORK run totals first.
-    fn restart(&mut self) {
-        self.past.fold(&self.iwork);
-        self.info[0] = 0;
-    }
-}
-
-impl Driver for DasslDriver {
-    fn advance(&mut self, e: &mut (dyn SimEngine + 'static), model: &SimModel, budget_ms: f64) -> Result<Advance> {
-        use daskr::solver;
-        if self.finished {
-            return Ok(Advance::Done);
-        }
-        let layout = &model.layout;
-        let sim_data = self.sim_data;
-        if self.pending_terminate {
-            self.pending_terminate = false;
-            self.finished = true;
-            return Ok(Advance::Terminated);
-        }
-        let n_rows = model.n_output_rows();
-        let n_steps = n_rows - 1;
-        let start = model.start_time;
-        let stop = model.stop_time;
-        let grid = |row: u32| grid_time(row, start, stop, n_steps);
-        let deadline = deadline_from(budget_ms);
-        // `-noEquidistantTimeGrid`: one interval spans the run, rows come from the
-        // IDID=1 returns below.
-        let no_grid = no_equidistant_grid() && self.n_states > 0 && stop > start;
-        let n_rows = if no_grid { 2 } else { n_rows };
-        // C's first iteration here is a zero-length step (`lastdesiredStep` starts an
-        // output interval ahead) and emits a second row at the start time.
-        if no_grid && !self.no_grid_primed {
-            self.no_grid_primed = true;
-            // The step size is zero, so C's `dassl_step` takes its "desired step
-            // size too small" branch instead of calling DASKR: a zero-length Euler
-            // step, which leaves the states alone, and one `functionODE`.
-            eval_ode(e, sim_data, layout)?;
-            emit_row(e, &mut self.rows, sim_data, layout, self.t, stop)?;
-        }
-
-        // No integration — just evaluate outputs on the grid — with no states or an
-        // empty time span (`stopTime <= startTime`; a zero-width `ddaskr` step errors).
-        if self.n_states == 0 || stop <= start {
-            let mut did_step = false;
-            while self.row < n_rows {
-                if did_step && past_deadline(deadline) {
-                    return Ok(Advance::Running);
-                }
-                check_alarm()?;
-                if cancel_requested() {
-                    return Ok(Advance::Cancelled);
-                }
-                did_step = true;
-                rotate_old_real(e, sim_data, layout)?;
-                let time = self.pending_tout.take().unwrap_or_else(|| {
-                    self.retry.clamp(
-                        if self.row == n_steps { stop } else { grid(self.row) },
-                        model.step_size(),
-                    )
-                });
-                logging_window(e, self.t, time);
-                self.retry.open(e, &mut self.rows);
-                open_assert_window();
-                let emitted = emit_row(e, &mut self.rows, sim_data, layout, time, model.stop_time);
-                close_assert_window(e, sim_data).and(emitted)?;
-                store_operators(e, sim_data, layout)?;
-                self.retry.close(e)?;
-                self.t = time;
-                self.retry.store(e, sim_data, layout)?;
-                if terminated(e, sim_data, layout)? {
-                    self.finished = true;
-                    return Ok(Advance::Terminated);
-                }
-                self.row += u32::from(!self.retry.holds()); // a shortened step leaves its output point ahead
-            }
-            self.finished = true;
-            return Ok(Advance::Done);
-        }
-
-        let n_states = self.n_states;
-        let states_base = self.states_base;
-        let ders_base = self.ders_base;
-        let neq = n_states as i32;
-        let nrt = 0i32;
-        let lrw = self.rwork.len();
-        let liw = self.iwork.len();
-
-        // Install the residual context for the duration of this chunk. `engine` is a
-        // raw pointer to `*e`, live only across the `ddaskr` calls below (`e` is not
-        // used directly meanwhile); the guard clears the thread-local on any exit.
-        // `nfe` carries over between chunks.
-        let jac_ptr = self.jac_a.as_ref().map_or(core::ptr::null(), |j| j as *const JacAInfo);
-        let jacfn: solver::JacFn = match self.jac_method {
-            JacobianMethod::InternalNumJac => solver::dummy_jacd,
-            _ => dassl_jac,
-        };
-        let mut ctx = ResCtx {
-            engine: &mut *e as *mut dyn SimEngine,
-            rhs_fail_t: f64::NAN,
-            rhs_fail_counts: (0, 0),
-            sim_data,
-            states_base,
-            ders_base,
-            n_states,
-            nls_fail_off: layout.nls_fail_off,
-            nfe: self.nfe,
-            zc_probe_off: 0,
-            zc_off: 0,
-            n_zc: 0,
-            err: None,
-            jac: jac_ptr,
-            jac_method: self.jac_method,
-            jac_gp: vec![0.0; n_states],
-            jac_ysave: vec![0.0; n_states],
-            jac_del: vec![0.0; n_states],
-            jac_ders: Vec::new(),
-            jac_ypsave: Vec::new(),
-            nje: self.nje,
-            ctx_addr: e.context_addr(),
-            err_stage_addr: e.error_stage_addr(),
-            nominals: self.nominals.as_ptr(),
-            nominal_factor: nominal_factor(),
-            tol: self.tol,
-            state_names: &self.state_names,
-            layout: core::ptr::null(),
-            accepted_at: core::cell::Cell::new(f64::NAN),
-            accept_on: false,
-            #[cfg(sundials)]
-            ida: IdaCtx::default(),
-        };
-        let _guard = ResCtxGuard;
-        RES_CTX.store(&mut ctx as *mut ResCtx, Ordering::Relaxed);
-
-        // Yield when the budget is spent, checked before each `ddaskr` call (so a
-        // stuck interval spinning the work-quota loop yields too). `did_step` forces
-        // ≥1 solver call per advance, so any budget (even 0) makes progress.
-        let mut did_step = false;
-        let outcome = loop {
-            if self.row >= n_rows {
-                break Advance::Done;
-            }
-            if did_step && past_deadline(deadline) {
-                break Advance::Running;
-            }
-            check_alarm()?;
-            if cancel_requested() {
-                break Advance::Cancelled;
-            }
-            did_step = true;
-            rotate_old_real(e, sim_data, layout)?;
-            self.retry.open(e, &mut self.rows);
-            // IDID=-1: DASKR hit its per-call work quota before TOUT — resume with
-            // INFO(1)=1, up to a cap. INFO(3)=1 keeps a call to one step, so this is
-            // C's guard rather than a path a stiff interval takes.
-            // `pending_tout`/`work_retries` persist an interval unfinished at a yield.
-            let fresh = self.pending_tout.is_none();
-            let mut tout = self.pending_tout.unwrap_or_else(|| {
-                self.retry.clamp(
-                    if no_grid || self.row == n_steps {
-                        stop
-                    } else {
-                        grid(self.row)
-                    },
-                    model.step_size(),
-                )
-            });
-            logging_window(e, self.t, tout);
-            // Zero-length final interval (stop == start): daskr rejects TOUT == T,
-            // so emit the held state directly instead of stepping.
-            if tout <= self.t {
-                for i in 0..n_states {
-                    write_f64(e, states_base + (i as u32) * 8, self.y[i])?;
-                }
-                emit_row(e, &mut self.rows, sim_data, layout, tout, model.stop_time)?;
-                self.retry.close(e)?;
-                self.retry.store(e, sim_data, layout)?;
-                self.row += 1;
-                continue;
-            }
-            // C's `perform_simulation` `LOG_SOLVER` block around `simulationStep`.
-            if fresh && omclog::active(omclog::SOLVER) {
-                omclog::info!(
-                    omclog::SOLVER,
-                    true,
-                    "call solver from {} to {} (stepSize: {})",
-                    format_g(self.t, 6),
-                    format_g(tout, 6),
-                    format_g15(tout - self.t),
-                );
-            }
-            let logging = log_dassl();
-            if logging {
-                log_dassl_step(self.t);
-            }
-            e.set_rhs_final(false); // C's `dassl_step`: clear for DASKR's own evaluations
-            unsafe {
-                solver::ddaskr(
-                    dassl_res,
-                    neq,
-                    &mut self.t,
-                    self.y.as_mut_ptr(),
-                    self.yp.as_mut_ptr(),
-                    &mut tout,
-                    self.info.as_mut_ptr(),
-                    self.rtol.as_mut_ptr(),
-                    self.atol.as_mut_ptr(),
-                    &mut self.idid,
-                    self.rwork.as_mut_ptr(),
-                    lrw as i32,
-                    self.iwork.as_mut_ptr(),
-                    liw as i32,
-                    self.rpar.as_mut_ptr(),
-                    self.ipar.as_mut_ptr(),
-                    jacfn,
-                    solver::dummy_jack,
-                    solver::dummy_psol,
-                    solver::dummy_rt,
-                    nrt,
-                    self.jroot.as_mut_ptr(),
-                );
-            }
-            e.set_rhs_final(true); // ... and set for the output evaluation
-            dassl::reset_initial_step(&mut self.info);
-            publish_steps(|| {
-                let mut total = self.past;
-                total.fold(&self.iwork);
-                total.steps
-            });
-            // C's `dassl_step` logs the statistics once its `while (idid == 1)` loop is done.
-            if logging && self.idid != -1 && self.idid != 1 {
-                log_dassl_stats(self.idid, self.t, &self.rwork, &self.iwork);
-            }
-            if self.idid >= 0 && self.idid != 1 {
-                log_solver_finished(self.t);
-            }
-            self.nfe = ctx.nfe;
-            self.nje = ctx.nje;
-            // Surface a wasm error captured in the callback, then DASSL failures.
-            if let Some(err) = ctx.err.take() {
-                return Err(err);
-            }
-            if self.idid == -1 && self.work_retries < openmodelica_solvers::SOLVER_WORK_RETRIES {
-                omclog::warning!(
-                    omclog::SOLVER,
-                    false,
-                    "##DASSL## has done too much work with small steps at time = {}. Continuing to solve anyway.",
-                    format_g(self.t, 15),
-                );
-                self.info[0] = 1;
-                self.work_retries += 1;
-                self.pending_tout = Some(tout);
-                self.retry.close(e)?;
-                continue;
-            }
-            if self.idid >= 0 {
-                self.first_step_restarts = 0;
-            } else if dassl::restart_first_step(
-                self.idid,
-                &mut self.info,
-                &self.rwork,
-                &self.iwork,
-                &mut self.first_step_restarts,
-            ) {
-                self.pending_tout = Some(tout);
-                self.retry.close(e)?;
-                continue;
-            }
-            if self.idid < 0 {
-                // See `SolverCore::solve`: the tail evaluates where DASKR stopped.
-                for i in 0..n_states {
-                    write_f64(e, states_base + (i as u32) * 8, self.y[i])?;
-                }
-                let err = report_dassl_failure(self.idid, self.t);
-                log_solver_finished(self.t);
-                return Err(err);
-            }
-            if self.tiny_steps.stuck(self.rwork[6], self.t) {
-                for i in 0..n_states {
-                    write_f64(e, states_base + (i as u32) * 8, self.y[i])?;
-                }
-                solver_fail_store::set(self.t);
-                log_solver_finished(self.t);
-                return Err(SOLVER_FAILED_ERR);
-            }
-            // IDID=1: one internal step with TOUT still ahead. C's `dassl_step` loops
-            // on that until the interval is covered, and breaks out per step only for
-            // `-noEquidistantTimeGrid`, where a step is an output point of its own.
-            if self.idid == 1 {
-                self.pending_tout = Some(tout);
-                self.work_retries = 0;
-                if !no_equidistant_grid() {
-                    self.retry.close(e)?;
-                    continue;
-                }
-                if self.step_emit.take(self.t) {
-                    for i in 0..n_states {
-                        write_f64(e, states_base + (i as u32) * 8, self.y[i])?;
-                    }
-                    open_assert_window();
-                    let emitted = emit_row(e, &mut self.rows, sim_data, layout, self.t, model.stop_time);
-                    close_assert_window(e, sim_data).and(emitted)?;
-                    store_operators(e, sim_data, layout)?;
-                    if terminated(e, sim_data, layout)? {
-                        break Advance::Terminated;
-                    }
-                }
-                self.retry.close(e)?;
-                self.retry.store(e, sim_data, layout)?;
-                continue;
-            }
-            // Interval complete: reset the resume state, write the interpolated state
-            // back, and emit the row.
-            self.pending_tout = None;
-            self.work_retries = 0;
-            for i in 0..n_states {
-                write_f64(e, states_base + (i as u32) * 8, self.y[i])?;
-            }
-            open_assert_window();
-            let emitted = emit_row(e, &mut self.rows, sim_data, layout, tout, model.stop_time);
-            close_assert_window(e, sim_data).and(emitted)?;
-            store_operators(e, sim_data, layout)?;
-            self.retry.close(e)?;
-            self.retry.store(e, sim_data, layout)?;
-            if terminated(e, sim_data, layout)? {
-                break Advance::Terminated; // terminate() fired: keep this row, stop
-            }
-            // Re-read y/yp and restart DASKR (INFO(1)=0). No `functionODE` in
-            // between: C's `dassl_step` takes YPRIME from the ring buffer, so it
-            // restarts on the derivatives of the *previous* selection.
-            if self.dss.reselect(e, sim_data, model)? {
-                for i in 0..n_states {
-                    self.y[i] = read_f64(e, states_base + (i as u32) * 8)?;
-                    self.yp[i] = read_f64(e, ders_base + (i as u32) * 8)?;
-                }
-                self.restart();
-            }
-            self.row += u32::from(!self.retry.holds()); // a shortened step leaves its output point ahead
-        };
-        self.nfe = ctx.nfe;
-        if matches!(outcome, Advance::Done | Advance::Terminated) {
-            self.finished = true;
-        }
-        Ok(outcome)
-    }
-
-    fn retry_step(&mut self, e: &mut (dyn SimEngine + 'static), model: &SimModel) -> Result<bool> {
-        let layout = &model.layout;
-        let Some(t) = self.retry.undo(e, self.sim_data, layout, true)? else {
-            return Ok(false);
-        };
-        self.rows.truncate(self.retry.rows_mark);
-        self.t = t;
-        // The step is retaken over the step size limit `undo` left behind.
-        self.pending_tout = None;
-        self.work_retries = 0;
-        // C's `dassl_step` takes both from what `restoreOldValues` just put back.
-        for i in 0..self.n_states {
-            self.y[i] = read_f64(e, self.states_base + (i as u32) * 8)?;
-            self.yp[i] = read_f64(e, self.ders_base + (i as u32) * 8)?;
-        }
-        self.restart(); // C's `didEventStep`: DASKR restarts on the retried step
-        Ok(true)
-    }
-
-    fn take_rows(&mut self) -> Vec<f64> {
-        core::mem::take(&mut self.rows)
-    }
-
-    fn fill_stats(&mut self, _model: &SimModel, stats: &mut SolveStats) {
-        // DASKR IWORK counters (1-based): IWORK(11)=NST steps, IWORK(13)=NJE Jacobian
-        // evals, IWORK(14)=NETF error-test failures, IWORK(15)=NCFN convergence fails.
-        let mut total = DaskrCounters {
-            steps: self.past.steps,
-            err_test_fails: self.past.err_test_fails,
-            conv_test_fails: self.past.conv_test_fails,
-        };
-        total.fold(&self.iwork);
-        stats.steps = total.steps;
-        stats.res_evals = self.nfe;
-        stats.jac_evals = if self.jac_a.is_some() {
-            self.nje
-        } else {
-            self.iwork.get(12).copied().unwrap_or(0).max(0) as u64
-        };
-        stats.err_test_fails = total.err_test_fails;
-        stats.conv_test_fails = total.conv_test_fails;
-    }
-}
-
 // ===========================================================================
-// DASSL driver with event handling (time events + state events)
+// Driver with event handling (time events + state events)
 // ===========================================================================
 //
-// A near-copy of `run_dassl` that clamps the integration to each `sample` firing
-// time and uses DASKR root-finding on the zero-crossing functions for state
-// events: between events DASSL integrates as usual; at a sample time or a located
-// crossing the discrete update runs (edge-detected when-bodies) and the
-// integrator restarts. Kept separate from `run_dassl` so the fullRobot-validated
-// event-free path is untouched. A discrete update that reinitialises a continuous
-// state re-reads y and recomputes yp before restarting; state events on algebraic
+// Clamps the integration to each `sample` firing time and lets the integrator
+// root-find on the zero-crossing functions for state events: at a sample time or
+// a located crossing the discrete update runs (edge-detected when-bodies) and the
+// integrator restarts. A discrete update that reinitialises a continuous state
+// re-reads y and recomputes yp before restarting; state events on algebraic
 // variables that need the full discrete solve are only approximately handled.
 
 /// The integrator [`SolverCore`] drives, with the work state only it needs.
 enum Solver {
-    Daskr(DaskrState),
     /// Built on first use: the initial `y` is only read into the core after the
     /// core exists, and a model with no states never integrates at all.
     #[cfg(sundials)]
@@ -8654,36 +7533,11 @@ enum Solver {
     Fixed(crate::fixedstep::FixedStep),
 }
 
-/// DASKR's work arrays and options.
-struct DaskrState {
-    info: [i32; 24],
-    rtol: Vec<f64>,
-    atol: Vec<f64>,
-    rwork: Vec<f64>,
-    iwork: Vec<i32>,
-    rpar: [f64; 1],
-    ipar: [i32; 1],
-    jroot: Vec<i32>,
-    nrt: i32,
-    idid: i32,
-    past: DaskrCounters,
-    /// The in-progress target's DASKR continuation count (IDID=-1 work quota).
-    ev_retries: i32,
-    tiny_steps: TinySteps,
-    /// [`dassl::restart_first_step`]s since DASKR last succeeded.
-    first_step_restarts: u32,
-    /// The "A" Jacobian's sparsity, coloring and symbolic columns; `None` ⇒ daskr's
-    /// own numerical Jacobian.
-    jac_a: Option<JacAInfo>,
-    /// C's `dasslData->dasslJacobian`.
-    jac_method: JacobianMethod,
-}
-
 /// What one call into the integrator did.
 enum Progress {
     Reached,
-    /// One internal step taken, the target not yet reached. DASKR returns that for
-    /// every step (INFO(3)=1); `-noEquidistantTimeGrid` makes it an output point.
+    /// One internal step taken, the target not yet reached;
+    /// `-noEquidistantTimeGrid` makes it an output point.
     Stepped,
     Root,
     /// The per-call work quota ran out before the target; call again to continue.
@@ -8691,169 +7545,6 @@ enum Progress {
     /// The root function raised a model error; see [`Solved::RootThrew`].
     RootThrew,
     Failed(&'static str),
-}
-
-impl DaskrState {
-    fn new(model: &SimModel, n_states: usize, nrt: i32, rtol: Vec<f64>, atol: Vec<f64>) -> Self {
-        let neq = n_states as i32;
-        let lrw = (60 + 9 * neq + neq * neq + 3 * nrt + 64) as usize;
-        let liw = (40 + neq + 64) as usize;
-        let jac_a = if env_var("OMC_WASM_NO_ANALYTIC_JAC").is_some() {
-            None
-        } else {
-            model.jac_a.clone()
-        };
-        let jac_method = set_jacobian_method(jac_a.as_ref(), false);
-        let mut info = [0i32; 24];
-        if jac_method != JacobianMethod::InternalNumJac {
-            info[4] = 1; // INFO(5)=1: a dense user Jacobian routine
-        }
-        if n_states > 0 {
-            info[1] = 1; // INFO(2)=1: per-state (vector) rtol/atol
-        }
-        // C's `dassl_initial`: INFO(3)=1 unconditionally, see `DasslDriver::new`.
-        if n_states > 0 {
-            info[2] = 1;
-        }
-        let mut rwork = vec![0.0f64; lrw];
-        let mut iwork = vec![0i32; liw];
-        dassl::limits(&mut info, &mut rwork, &mut iwork);
-        DaskrState {
-            info,
-            rtol,
-            atol,
-            rwork,
-            iwork,
-            rpar: [0.0f64],
-            ipar: [0i32],
-            jroot: vec![0i32; (nrt as usize).max(1)],
-            nrt,
-            idid: 0,
-            past: DaskrCounters::default(),
-            ev_retries: 0,
-            tiny_steps: TinySteps::default(),
-            first_step_restarts: 0,
-            jac_a,
-            jac_method,
-        }
-    }
-
-    fn step(&mut self, t: &mut f64, y: &mut [f64], yp: &mut [f64], target: f64, tstop: f64, horizon: f64) -> Progress {
-        use daskr::solver;
-        let neq = y.len() as i32;
-        // DDASKR sizes a first step from the distance to TOUT. A relation's time
-        // event is no output point: size it as if TOUT were `horizon`.
-        if self.info[0] == 0 && self.info[7] == 0 && horizon > target && horizon.is_finite() && !y.is_empty() {
-            let sum: f64 = y
-                .iter()
-                .zip(yp.iter())
-                .zip(self.rtol.iter().zip(self.atol.iter()))
-                .map(|((yi, ypi), (r, a))| (ypi / (r * yi.abs() + a)).powi(2))
-                .sum();
-            let ypnorm = (sum / y.len() as f64).sqrt();
-            let mut h0 = 0.001 * (horizon - *t);
-            if ypnorm > 0.5 / h0 {
-                h0 = 0.5 / ypnorm;
-            }
-            self.info[7] = 1;
-            self.rwork[2] = h0;
-        }
-        // C's `dassl_step`: never step past the next time event.
-        if tstop.is_finite() && (self.info[0] == 0 || tstop >= self.rwork[3]) {
-            self.info[3] = 1;
-            self.rwork[0] = tstop.max(target);
-        } else {
-            self.info[3] = 0;
-        }
-        let (lrw, liw) = (self.rwork.len(), self.iwork.len());
-        let rt_fn: solver::RtFn = if self.nrt > 0 { dassl_rt } else { solver::dummy_rt };
-        let jacfn: solver::JacFn = match self.jac_method {
-            JacobianMethod::InternalNumJac => solver::dummy_jacd,
-            _ => dassl_jac,
-        };
-        let logging = log_dassl();
-        loop {
-            let mut tt = target;
-            let t_start = *t;
-            if logging {
-                log_dassl_step(*t);
-            }
-            rtclock::tick(rtclock::SOLVER);
-            unsafe {
-                solver::ddaskr(
-                    dassl_res,
-                    neq,
-                    t,
-                    y.as_mut_ptr(),
-                    yp.as_mut_ptr(),
-                    &mut tt,
-                    self.info.as_mut_ptr(),
-                    self.rtol.as_mut_ptr(),
-                    self.atol.as_mut_ptr(),
-                    &mut self.idid,
-                    self.rwork.as_mut_ptr(),
-                    lrw as i32,
-                    self.iwork.as_mut_ptr(),
-                    liw as i32,
-                    self.rpar.as_mut_ptr(),
-                    self.ipar.as_mut_ptr(),
-                    jacfn,
-                    solver::dummy_jack,
-                    solver::dummy_psol,
-                    rt_fn,
-                    self.nrt,
-                    self.jroot.as_mut_ptr(),
-                );
-            }
-            rtclock::accumulate(rtclock::SOLVER);
-            dassl::reset_initial_step(&mut self.info);
-            // A step landing on TSTOP returns there even past TOUT; called again from
-            // the old T, DDASKR interpolates back to TOUT.
-            if self.idid == 2 && *t > target {
-                *t = t_start;
-                continue;
-            }
-            if self.idid >= 0 {
-                self.first_step_restarts = 0;
-            } else if dassl::restart_first_step(
-                self.idid,
-                &mut self.info,
-                &self.rwork,
-                &self.iwork,
-                &mut self.first_step_restarts,
-            ) {
-                continue;
-            }
-            break;
-        }
-        if logging && self.idid != -1 {
-            log_dassl_stats(self.idid, *t, &self.rwork, &self.iwork);
-        }
-        // IDID=-1: the work quota expended before TOUT — resume with INFO(1)=1, as
-        // C does. INFO(3)=1 ends a call after one step, so the quota is out of reach.
-        if self.idid == -1 && self.ev_retries < 10_000 {
-            self.info[0] = 1;
-            self.ev_retries += 1;
-            return Progress::WorkQuota;
-        }
-        self.ev_retries = 0; // this target's integration is done (or failing)
-        if self.idid == solver::IDID_RT_ABORT {
-            return Progress::RootThrew;
-        }
-        if self.idid < 0 {
-            return Progress::Failed(report_dassl_failure(self.idid, *t));
-        }
-        if self.tiny_steps.stuck(self.rwork[6], *t) {
-            solver_fail_store::set(*t);
-            return Progress::Failed(SOLVER_FAILED_ERR);
-        }
-        // IDID=5: stopped at a zero-crossing root; IDID=1: intermediate-output step.
-        match self.idid {
-            5 => Progress::Root,
-            1 => Progress::Stepped,
-            _ => Progress::Reached,
-        }
-    }
 }
 
 #[cfg(sundials)]
@@ -8877,7 +7568,7 @@ struct CvodeState {
 #[cfg(sundials)]
 type CvodeConfig = (CvodeLmm, CvodeIter);
 
-/// DASSL's and IDA's first step, `min(0.001·|tout - t|, 0.5/‖y'‖)` in the weighted
+/// IDA's first step, `min(0.001·|tout - t|, 0.5/‖y'‖)` in the weighted
 /// RMS norm. CVODE's own estimate differences `f` over the step, which after an event
 /// straddles the discontinuity and comes out tiny: an ideal diode on the edge of
 /// conducting then switches back within it, restart after restart.
@@ -8930,7 +7621,7 @@ impl CvodeSetup {
     fn new(model: &SimModel) -> CvodeSetup {
         let jac_a = cvode_jac_a(model).cloned();
         let jac_method = cvode_jacobian_method(jac_a.as_ref());
-        let pattern = jac_method.and(jac_a.as_ref()).map(|j| IdaPattern::new(j, true));
+        let pattern = jac_method.and(jac_a.as_ref()).map(|j| IdaPattern::new(j, false));
         CvodeSetup {
             config: crate::simflags::with_flags(|f| crate::simflags::cvode_config(&f)),
             jac_a,
@@ -8951,7 +7642,7 @@ impl CvodeSetup {
         let jac = self
             .pattern
             .as_ref()
-            .map(|p| (p.nnz(), cvode_jac as crate::sundials::CvodeJacFn));
+            .map(|p| (p.nnz() + y.len(), cvode_jac as crate::sundials::CvodeJacFn));
         crate::sundials::Cvode::new(t, y, rtol, atol, n_roots, cvode_rhs, root, self.config, jac)
             .ok_or("##CVODE## Initialization of CVODE solver failed!")
     }
@@ -9263,7 +7954,7 @@ impl IdaState {
 /// samples due on the way. `EventsDriver` drives it to each output row and
 /// `CsDriver` to each communication point, so the two cannot drift. Only
 /// [`solve_toward`] knows which integrator is underneath, so the event, sample and
-/// chattering handling is shared by DASSL and CVODE.
+/// chattering handling is shared by all of them.
 ///
 /// [`integrate_to`]: SolverCore::integrate_to
 /// [`solve_toward`]: SolverCore::solve_toward
@@ -9310,11 +8001,8 @@ struct SolverCore {
     /// beyond the output point and interpolates back, so `target` alone is not
     /// the ceiling.
     sample_limit: f64,
-    /// The next time event, which DASSL, CVODE and IDA stop at as C's do.
+    /// The next time event, which CVODE and IDA stop at as C's do.
     time_event: f64,
-    /// Where DASSL sizes its first step towards: the output point when only a
-    /// relation's time event shortened the target.
-    step_horizon: f64,
     /// The model's ODE Jacobian sparsity+coloring, for the solvers that difference
     /// it themselves rather than through a `ResCtx` the integrator owns.
     jac_a: Option<JacAInfo>,
@@ -9371,7 +8059,7 @@ impl openmodelica_solvers::Ode for EngineOde<'_> {
         Ok(())
     }
 
-    /// Like the driver's DASKR root callback and C's `bisection_gb`/`findRoot`:
+    /// Like the CVODE and IDA root callbacks and C's `bisection_gb`/`findRoot`:
     /// `function_ZeroCrossingsEquations`, then the crossings. A nonlinear system
     /// that fails at this probe must not leak into the next checked evaluation, so
     /// the flag is cleared around it.
@@ -9634,8 +8322,8 @@ fn reached_eps(t: f64, span: f64) -> f64 {
     t.abs().max(floor) * 1e-10
 }
 
-/// C's `DASSL_STEP_EPS` (`simulation/solver/epsilon.h`).
-const DASSL_STEP_EPS: f64 = 1e-13;
+/// C's `SOLVER_STEP_EPS` (`simulation/solver/epsilon.h`).
+const SOLVER_STEP_EPS: f64 = 1e-13;
 
 /// C's `SAMPLE_EPS` (`simulation/solver/epsilon.h`).
 pub const SAMPLE_EPS: f64 = 1e-14;
@@ -9652,9 +8340,9 @@ fn sample_pull_eps(model: &SimModel) -> f64 {
     SAMPLE_EPS.min(1e-9 * (model.stop_time - model.start_time).abs())
 }
 
-/// `dassl.c`'s floor on a step worth handing to DASKR.
+/// C's floor on a step worth handing to the integrator (`ida_solver_step`).
 fn small_step_eps(span: f64) -> f64 {
-    DASSL_STEP_EPS.max(DASSL_STEP_EPS * span)
+    SOLVER_STEP_EPS.max(SOLVER_STEP_EPS * span)
 }
 
 /// How far one [`SolverCore::solve_toward`] got.
@@ -9664,9 +8352,9 @@ enum Solved {
     Stepped,
     /// A root function changed sign; `SolverCore::t` is where.
     Root,
-    /// The root function raised a model error. C's `dassl_step` catches that
-    /// `longjmp` with `retVal` still 0, so `simulationUpdate` evaluates the probe
-    /// point `SimData` was left at, and only its throw reaches the step's retry.
+    /// The root function raised a model error. `simulationUpdate` evaluates the
+    /// probe point `SimData` was left at, and only its throw reaches the step's
+    /// retry.
     RootThrew(&'static str),
     Yielded,
     Cancelled,
@@ -9697,9 +8385,8 @@ enum Step {
     },
 }
 
-/// Resumable driver with event handling (time + state events). Like
-/// [`DasslDriver`] but clamps integration to each `sample` time and root-finds the
-/// zero-crossings. `mid_row`/`grid_covered` persist a partial output row so a yield
+/// Resumable driver with event handling (time + state events). Clamps
+/// integration to each `sample` time and root-finds the zero-crossings. `mid_row`/`grid_covered` persist a partial output row so a yield
 /// mid-interval (or a stuck stiff/chattering one) resumes exactly.
 struct EventsDriver {
     core: SolverCore,
@@ -9745,14 +8432,14 @@ impl SolverCore {
         let n_states = layout.n_states as usize;
         let states_base = sim_data + layout.real_off;
         let ders_base = states_base + layout.n_states * 8;
-        let nrt = layout.n_zc as i32;
         let tol = if model.tolerance > 0.0 { model.tolerance } else { 1e-6 };
-        // Per-state nominal-scaled tolerances (see `dassl_tolerances`); CVODE and
-        // IDA take the same ones, as `cvode_solver_initial`/`ida_solver_initial` do.
         let nominals = read_state_nominals(e, sim_data, layout)?;
         let maxs = read_state_maxs(e, sim_data, layout)?;
         let mins = read_state_mins(e, sim_data, layout)?;
-        let (rtol, atol) = dassl_tolerances(tol, &nominals);
+        // Per-state nominal-scaled tolerances, as `cvode_solver_initial` and
+        // `ida_solver_initial` take them.
+        #[cfg(sundials)]
+        let (nrt, atol) = (layout.n_zc as i32, abs_tolerances(tol, &nominals));
         let solver = if method == "euler" {
             Solver::Fixed(crate::fixedstep::FixedStep::new(n_states, layout.n_zc as usize))
         } else if let Some(mut g) = gbode {
@@ -9783,10 +8470,10 @@ impl SolverCore {
                     restarted: false,
                     setup: IdaSetup::new(model)?,
                 }),
-                _ => Solver::Daskr(DaskrState::new(model, n_states, nrt, rtol, atol)),
+                _ => return Err(UNSUPPORTED_METHOD),
             }
             #[cfg(not(sundials))]
-            Solver::Daskr(DaskrState::new(model, n_states, nrt, rtol, atol))
+            return Err(UNSUPPORTED_METHOD);
         };
         Ok(SolverCore {
             sim_data,
@@ -9817,7 +8504,6 @@ impl SolverCore {
             step_emit: StepEmit::new(),
             sample_limit: f64::INFINITY,
             time_event: f64::INFINITY,
-            step_horizon: f64::INFINITY,
             jac_a: model.jac_a.clone(),
             settle_relations: true,
         })
@@ -9938,9 +8624,9 @@ impl SolverCore {
         self.nominals = read_state_nominals(e, self.sim_data, layout)?;
         self.maxs = read_state_maxs(e, self.sim_data, layout)?;
         self.mins = read_state_mins(e, self.sim_data, layout)?;
-        let (_, atol) = dassl_tolerances(self.tol, &self.nominals);
         #[cfg(sundials)]
         {
+            let atol = abs_tolerances(self.tol, &self.nominals);
             let t = self.t;
             if let Solver::Ida(s) = &mut self.solver {
                 if let Some(ida) = s.ida.as_mut()
@@ -10038,13 +8724,6 @@ impl SolverCore {
     /// step count is only the last segment's.
     fn restart(&mut self) -> Result<()> {
         match &mut self.solver {
-            Solver::Daskr(d) => {
-                // C's `dasslAvoidEventRestart`: `-noRestart` keeps the BDF history.
-                if !crate::simflags::with_flags(|f| f.no_restart) {
-                    d.past.fold(&d.iwork);
-                    d.info[0] = 0; // INFO(1)=0
-                }
-            }
             #[cfg(sundials)]
             Solver::Cvode(c) => {
                 if let Some(cv) = c.cv.as_mut() {
@@ -10086,7 +8765,7 @@ impl SolverCore {
     }
 
     /// Latch `(y, yp)` from `SimData` — after initialization, or after anything
-    /// that moved a state behind DASKR's back. In DAE mode the algebraic unknowns
+    /// that moved a state behind the integrator's back. In DAE mode the algebraic unknowns
     /// follow the states in `y` (C's `getAlgebraicDAEVars`); only the states' `y'`
     /// moves, as C's `statesDer` keeps what the last `IDAGetConsistentIC` left there.
     fn read_states(&mut self, e: &mut dyn SimEngine) -> Result<()> {
@@ -10143,7 +8822,6 @@ impl SolverCore {
             n_zc: layout.n_zc as usize,
             err: None,
             jac: match &self.solver {
-                Solver::Daskr(d) => d.jac_a.as_ref().map_or(core::ptr::null(), |j| j as *const JacAInfo),
                 #[cfg(sundials)]
                 Solver::Cvode(c) => c.setup.jac(),
                 #[cfg(sundials)]
@@ -10158,18 +8836,16 @@ impl SolverCore {
                 Solver::Fixed(_) => core::ptr::null(),
             },
             jac_method: match &self.solver {
-                Solver::Daskr(d) => d.jac_method,
                 #[cfg(sundials)]
                 Solver::Ida(s) => s.setup.jac_method,
                 #[cfg(sundials)]
                 Solver::Cvode(c) => c.setup.jac_method(),
-                // None of these reach `dassl_jac`/`ida_jac`.
+                // None of these reach `ida_jac`/`cvode_jac`.
                 Solver::Gbode(_) | Solver::Fixed(_) => JacobianMethod::InternalNumJac,
             },
             jac_gp: vec![0.0; self.n_unknowns],
             jac_ysave: vec![0.0; self.n_unknowns],
             jac_del: vec![0.0; self.n_unknowns],
-            jac_ders: Vec::new(),
             jac_ypsave: vec![0.0; self.n_unknowns],
             nje: self.nje,
             ctx_addr: e.context_addr(),
@@ -10177,7 +8853,6 @@ impl SolverCore {
             nominals: self.nominals.as_ptr(),
             nominal_factor: nominal_factor(),
             tol: self.tol,
-            state_names: core::ptr::null(),
             layout: layout as *const SimLayout,
             accepted_at: core::cell::Cell::new(f64::NAN),
             accept_on: false,
@@ -10205,13 +8880,13 @@ impl SolverCore {
                 return Ok(Solved::Cancelled);
             }
             let outside_window = suspend_assert_window();
+            #[cfg(sundials)]
             let tstop = if spatial {
                 target.min(self.time_event)
             } else {
                 self.time_event
             };
             let again = match &mut self.solver {
-                Solver::Daskr(d) => d.step(&mut self.t, &mut self.y, &mut self.yp, target, tstop, self.step_horizon),
                 #[cfg(sundials)]
                 Solver::Cvode(c) => c.step(&mut self.t, &mut self.y, &self.yp, target, tstop, ctx as *mut ResCtx)?,
                 #[cfg(sundials)]
@@ -10289,7 +8964,7 @@ impl SolverCore {
                 Progress::RootThrew => unreachable!(),
                 // An internal step below the target: only `-noEquidistantTimeGrid`
                 // makes it an output point, so otherwise integrate on, as C's
-                // `dassl_step` loop does while IDID == 1.
+                // `ida_solver_step` loop does.
                 Progress::Stepped if !no_equidistant_grid() => {
                     if spatial && self.solver_root_finding() {
                         let e = unsafe { &mut *ctx.engine };
@@ -10324,23 +8999,6 @@ impl SolverCore {
     /// the segments a restart discarded are included).
     fn fill_stats(&self, stats: &mut SolveStats) {
         match &self.solver {
-            Solver::Daskr(d) => {
-                let mut total = DaskrCounters {
-                    steps: d.past.steps,
-                    err_test_fails: d.past.err_test_fails,
-                    conv_test_fails: d.past.conv_test_fails,
-                };
-                total.fold(&d.iwork);
-                stats.steps = total.steps;
-                stats.res_evals = self.nfe;
-                stats.jac_evals = if d.jac_a.is_some() {
-                    self.nje
-                } else {
-                    d.iwork.get(12).copied().unwrap_or(0).max(0) as u64
-                };
-                stats.err_test_fails = total.err_test_fails;
-                stats.conv_test_fails = total.conv_test_fails;
-            }
             #[cfg(sundials)]
             Solver::Cvode(c) => {
                 if let Some(cv) = c.cv.as_ref() {
@@ -10377,7 +9035,6 @@ impl SolverCore {
     /// C's `SOLVER_METHOD_NAME` for the integrator this core runs.
     fn method_label(&self) -> &'static str {
         match &self.solver {
-            Solver::Daskr(_) => "dassl",
             #[cfg(sundials)]
             Solver::Cvode(_) => "cvode",
             #[cfg(sundials)]
@@ -10391,7 +9048,6 @@ impl SolverCore {
     /// `-noEquidistantTimeGrid` needs. CVODE here does not.
     fn reports_steps(&self) -> bool {
         match &self.solver {
-            Solver::Daskr(_) => true,
             #[cfg(sundials)]
             Solver::Cvode(_) => false,
             #[cfg(sundials)]
@@ -10420,7 +9076,6 @@ impl SolverCore {
     /// bisecting.
     fn event_left(&self) -> Option<(f64, Vec<f64>)> {
         let (t, y) = match &self.solver {
-            Solver::Daskr(_) => return None,
             #[cfg(sundials)]
             Solver::Cvode(_) => return None,
             #[cfg(sundials)]
@@ -10433,9 +9088,10 @@ impl SolverCore {
 
     /// Every crossing whose indicator flipped at the located root — C's `eventLst`.
     fn roots_nonzero(&self) -> Vec<usize> {
-        let pos = |r: &[i32]| r.iter().enumerate().filter(|(_, v)| **v != 0).map(|(i, _)| i).collect();
+        #[cfg(sundials)]
+        let pos =
+            |r: &[i32]| -> Vec<usize> { r.iter().enumerate().filter(|(_, v)| **v != 0).map(|(i, _)| i).collect() };
         match &self.solver {
-            Solver::Daskr(d) => pos(&d.jroot),
             #[cfg(sundials)]
             Solver::Cvode(c) => c.cv.as_ref().map(|cv| pos(cv.roots())).unwrap_or_default(),
             #[cfg(sundials)]
@@ -10490,7 +9146,7 @@ impl SolverCore {
             return Ok(true);
         }
         // No `functionODE`: `event_update` left the derivative slots consistent, and
-        // C restarts DASKR on the `YPRIME` in its ring buffer.
+        // C restarts the integrator from its ring buffer.
         self.read_states(e)?;
         self.event_restart(e, ctx)?;
         Ok(false)
@@ -10587,7 +9243,7 @@ impl SolverCore {
                 return Ok(Step::Cancelled);
             }
             rotate_old_real(e, sim_data, layout)?;
-            // Mode 0: hold relations across the DASKR solve so its residual/Jacobian
+            // Mode 0: hold relations across the integrator's solve so its residual/Jacobian
             // probes are smooth (C's `solveContinuous`); events/outputs refresh them.
             write_i32(e, sim_data + layout.rel_fresh_off, 0)?;
             samp.refresh(e, sim_data, self.t)?;
@@ -10604,13 +9260,8 @@ impl SolverCore {
             }
             self.sample_limit = te.min(tc);
             self.time_event = te;
-            self.step_horizon = if target == te && samp.next_is_relation() {
-                tout
-            } else {
-                target
-            };
             // Integrate from the current t toward `target` (the caller's time or the
-            // next scheduled sample). DASKR may stop early at a zero-crossing root.
+            // next scheduled sample). The integrator may stop early at a zero-crossing root.
             if target - self.t > step_eps {
                 // C's `perform_simulation` `LOG_SOLVER` block around `simulationStep`.
                 if omclog::active(omclog::SOLVER) {
@@ -10777,8 +9428,8 @@ impl SolverCore {
                     if terminated(e, sim_data, layout)? {
                         return Ok(Step::Terminated);
                     }
-                    // Re-read states (a reinit may have jumped one) and restart DASKR
-                    // at troot (INFO(1)=0); see `handle_zc_flips` for the `functionODE`.
+                    // Re-read states (a reinit may have jumped one) and restart the
+                    // integrator at troot; see `handle_zc_flips` for the `functionODE`.
                     self.read_states(e)?;
                     self.event_restart(e, ctx)?;
                     if tout - troot < GRID_SKIP_EPS {
@@ -10787,8 +9438,8 @@ impl SolverCore {
                     continue;
                 }
             } else if target > self.t {
-                // `dassl.c`'s "Desired step size too small": one Euler step instead,
-                // which `ida_solver.c` takes over the DAE-mode algebraic unknowns too.
+                // `ida_solver.c`'s "Desired step too small": one Euler step instead,
+                // over the DAE-mode algebraic unknowns too.
                 let h = target - self.t;
                 for (y, yp) in self.y.iter_mut().zip(&self.yp) {
                     *y += yp * h;
@@ -11079,7 +9730,6 @@ impl CsDriver {
         t: f64,
         sync: Option<crate::sync::Sync>,
     ) -> Result<Self> {
-        daskr::auxiliary::xsetf(0);
         let layout = &model.layout;
         let method = resolve_solver_method(model.cs_method(), layout.dae_mode())?;
         store_relations(e, sim_data, layout)?;
@@ -11407,8 +10057,7 @@ impl CsDriver {
             }
             Step::Reached { .. } => {}
         }
-        // Refresh the outputs at the communication point, and re-select states there
-        // (see `DasslDriver`).
+        // Refresh the outputs at the communication point, and re-select states there.
         write_i32(e, sim_data + layout.rel_fresh_off, 0)?;
         write_time(e, sim_data, t_target)?;
         match layout.compiled_dae_mode {
@@ -11619,7 +10268,6 @@ impl EventsDriver {
         method: &str,
         mut gbode: Option<alloc::boxed::Box<crate::gbode::Gbode>>,
     ) -> Result<Self> {
-        daskr::auxiliary::xsetf(1); // see `DasslDriver::new`
         let layout = &model.layout;
         // Init (with homotopy fallback). Relation mode 2 and `initSample` are handled
         // inside run_initialization; seed the hysteresis direction from the relations.
@@ -11732,7 +10380,8 @@ impl Driver for EventsDriver {
         // spans the run; `Samples` still bounds each solve.
         let no_grid = no_equidistant_grid() && self.core.n_unknowns > 0 && stop > start && self.core.reports_steps();
         let n_rows = if no_grid { 2 } else { n_rows };
-        // See `DasslDriver`: C's degenerate first iteration in this mode.
+        // C's first iteration here is a zero-length step (`lastdesiredStep` starts an
+        // output interval ahead) and emits a second row at the start time.
         if no_grid && !self.no_grid_primed {
             self.no_grid_primed = true;
             emit_row(e, &mut self.rows, sim_data, layout, self.core.t, stop)?;
@@ -12096,7 +10745,7 @@ impl Driver for EventsDriver {
             } else {
                 close_assert_window(e, sim_data)?;
             }
-            // Re-select states at the accepted output point (see `DasslDriver`).
+            // Re-select states at the accepted output point.
             if self.dss.reselect(e, sim_data, model)? {
                 e.call_step(StepFn::Ode, sim_data)?;
                 self.core.read_states(e)?;
@@ -12157,10 +10806,10 @@ impl Driver for EventsDriver {
 // over KLU and the model's ODE Jacobian (CVODE's own dense difference quotient
 // without one), per-state nominal-scaled tolerances, and CVODE's root finding on
 // the zero-crossings. Only linked when the archives are (`cfg(sundials)`);
-// `simflags::check` rejects `-s=cvode` otherwise rather than let it run as DASSL.
+// `simflags::check` rejects `-s=cvode` otherwise.
 //
-// The callbacks reach wasm through the same [`ResCtx`] the DASSL ones use, but
-// receive it as CVODE's `user_data` rather than through the `RES_CTX` global.
+// The callbacks reach wasm through a [`ResCtx`], received as CVODE's
+// `user_data` rather than through the `RES_CTX` global.
 
 /// Whether CVODE reduced the step after the failure counted in `then`
 /// (`(steps, failed step attempts)`) without taking a step since.
@@ -12171,10 +10820,9 @@ fn repeated_rhs_failure(now: (i64, i64), then: (i64, i64)) -> bool {
 
 /// `CVRhsFn`: `ydot := f(t, y)` by [`cvode_eval`]. A wasm trap is unrecoverable
 /// (-1); a model error or a non-converging nonlinear system is recoverable (+1),
-/// which makes CVODE retry from a smaller step, as `dassl_res` does, unless it
-/// fails again at the same time after CVODE reduced the step, without a step in
-/// between: a shorter step no longer moves the point, as with DASKR's minimum
-/// step size. Within one step attempt the Newton solver retries at the same time
+/// which makes CVODE retry from a smaller step, unless it fails again at the
+/// same time after CVODE reduced the step, without a step in between: a shorter
+/// step no longer moves the point. Within one step attempt the Newton solver retries at the same time
 /// with a new Jacobian, and a stop time can make a later step end at the same
 /// time again; neither counts.
 #[cfg(sundials)]
@@ -12284,6 +10932,19 @@ unsafe extern "C" fn cvode_jac(
     _t2: crate::sundials::NVector,
     _t3: crate::sundials::NVector,
 ) -> core::ffi::c_int {
+    let rc = unsafe { cvode_jac_eval(t, y, fy, j, user_data) };
+    crate::sundials::log_sparse_matrix(j, "CVODE-Solver: Matrix A", omclog::JAC);
+    rc
+}
+
+#[cfg(sundials)]
+unsafe fn cvode_jac_eval(
+    t: f64,
+    y: crate::sundials::NVector,
+    fy: crate::sundials::NVector,
+    j: crate::sundials::SunMatrix,
+    user_data: *mut core::ffi::c_void,
+) -> core::ffi::c_int {
     let ctx = unsafe { &mut *(user_data as *mut ResCtx) };
     if ctx.jac.is_null() || ctx.ida.pattern.is_null() {
         return -1;
@@ -12372,7 +11033,7 @@ unsafe extern "C" fn cvode_jac(
 }
 
 /// `gout[i] := g_i(t, y)`, the zero-crossing values whose sign changes are state
-/// events. The body of [`dassl_rt`], shared by the CVODE and IDA root callbacks.
+/// events. Shared by the CVODE and IDA root callbacks.
 #[cfg(sundials)]
 unsafe fn eval_roots(ctx: &mut ResCtx, t: f64, y: *const f64, yp: *const f64, gout: *mut f64) -> Result<()> {
     let e = unsafe { &mut *ctx.engine };
@@ -12466,7 +11127,7 @@ impl CvodeDriver {
 
         let tol = if model.tolerance > 0.0 { model.tolerance } else { 1e-6 };
         let nominals = read_state_nominals(e, sim_data, layout)?;
-        let (_, atol) = dassl_tolerances(tol, &nominals);
+        let atol = abs_tolerances(tol, &nominals);
         let setup = CvodeSetup::new(model);
         let cv = if y.is_empty() {
             None
@@ -12589,7 +11250,6 @@ impl Driver for CvodeDriver {
             jac_gp: Vec::new(),
             jac_ysave: vec![0.0; n_states],
             jac_del: vec![0.0; n_states],
-            jac_ders: Vec::new(),
             jac_ypsave: Vec::new(),
             nje: 0,
             ctx_addr: e.context_addr(),
@@ -12597,7 +11257,6 @@ impl Driver for CvodeDriver {
             nominals: self.nominals.as_ptr(),
             nominal_factor: nominal_factor(),
             tol: self.tol,
-            state_names: core::ptr::null(),
             layout: core::ptr::null(),
             accepted_at: core::cell::Cell::new(f64::NAN),
             accept_on: false,
@@ -12688,7 +11347,7 @@ impl Driver for CvodeDriver {
                 break Advance::Terminated;
             }
             // A state-set switch changes the meaning of the state vector, so
-            // re-read it and restart CVODE (see `DasslDriver`).
+            // re-read it and restart CVODE.
             if self.dss.reselect(e, sim_data, model)? {
                 e.call_step(StepFn::Ode, sim_data)?;
                 for i in 0..n_states {
@@ -12756,8 +11415,8 @@ fn fill_sundials_stats(stats: &mut SolveStats, c: crate::sundials::Counters) {
 // `F(t, y, y') = f(t, y) - y'`, differentiated by a colored numerical FD into
 // KLU's sparse iteration matrix (C's default `-idaLS=klu`), with per-state
 // nominal-scaled tolerances and IDA's root finding on the zero-crossings. The
-// callbacks reach wasm through the same `ResCtx` the DASSL ones use, received as
-// IDA's `user_data`.
+// callbacks reach wasm through the same `ResCtx` as CVODE's, received as IDA's
+// `user_data`.
 
 /// The CSC layout IDA's sparse Jacobian is filled in: the model's sparsity, widened
 /// by the diagonal for an ODE model, which `J = ∂F/∂y - cj·I` needs whether or not
@@ -12963,6 +11622,9 @@ impl IdaSetup {
             max_conv_fails: f.ida_max_conv_fails,
             nonlin_conv_coef: f.ida_nonlin_conv_coef,
             init_step: f.initial_step_size,
+            max_step: f
+                .no_equidistant_time
+                .filter(|_| f.no_equidistant_grid && f.no_equidistant_freq.is_none()),
         });
         let sens_offs = match crate::simflags::with_flags(|f| f.ida_sensitivity) {
             true => model.sens_params.clone(),
@@ -13447,7 +12109,7 @@ impl IdaDriver {
 
         let tol = if model.tolerance > 0.0 { model.tolerance } else { 1e-6 };
         let nominals = read_state_nominals(e, sim_data, layout)?;
-        let (_, atol) = dassl_tolerances(tol, &nominals);
+        let atol = abs_tolerances(tol, &nominals);
         let ida = if y.is_empty() {
             None
         } else {
@@ -13573,7 +12235,6 @@ impl Driver for IdaDriver {
             jac_gp: Vec::new(),
             jac_ysave: vec![0.0; n_states],
             jac_del: vec![0.0; n_states],
-            jac_ders: Vec::new(),
             jac_ypsave: Vec::new(),
             nje: 0,
             ctx_addr: e.context_addr(),
@@ -13581,7 +12242,6 @@ impl Driver for IdaDriver {
             nominals: self.nominals.as_ptr(),
             nominal_factor: nominal_factor(),
             tol: self.tol,
-            state_names: core::ptr::null(),
             layout: core::ptr::null(),
             accepted_at: core::cell::Cell::new(f64::NAN),
             accept_on: false,
@@ -13627,6 +12287,9 @@ impl Driver for IdaDriver {
                 self.retry.store(e, sim_data, layout)?;
                 self.row += 1;
                 continue;
+            }
+            if no_grid {
+                ida.set_stop_time(tout);
             }
             let stop_reason = {
                 let _clock = rtclock::Span::new(rtclock::SOLVER);
@@ -13698,7 +12361,7 @@ impl Driver for IdaDriver {
             if terminated(e, sim_data, layout)? {
                 break Advance::Terminated;
             }
-            // Restart IDA on the reinitialised states (see `DasslDriver`).
+            // Restart IDA on the reinitialised states.
             if self.dss.reselect(e, sim_data, model)? {
                 for i in 0..n_states {
                     ida.y_mut()[i] = read_f64(e, states_base + (i as u32) * 8)?;
@@ -13750,12 +12413,12 @@ impl Driver for IdaDriver {
 
 // ───────────────────── optimization: the initial guess's stepper ─────────────────────
 
-/// C's `smallIntSolverStep` (`optimization/DataManagement/InitialGuess.c`): DASSL
+/// C's `smallIntSolverStep` (`optimization/DataManagement/InitialGuess.c`): IDA
 /// stepped to a given time with no event handling and no output rows.
 ///
 /// The optimizer's initial guess is a plain simulation over the collocation grid,
-/// so it reuses the integrator the DASSL driver uses without the event/row
-/// machinery around it. Lives here because [`SolverCore`] and its residual context
+/// so it reuses the drivers' integrator without the event/row machinery around
+/// it. Lives here because [`SolverCore`] and its residual context
 /// are private to this module.
 #[cfg(ipopt)]
 pub(crate) struct GuessStepper {
@@ -13767,8 +12430,7 @@ impl GuessStepper {
     /// The model is already initialized (the optimizer's caller did that), so this
     /// only sizes the integrator and latches the current point as `y`/`y'`.
     pub(crate) fn new(e: &mut (dyn SimEngine + 'static), model: &SimModel, sim_data: u32, t0: f64) -> Result<Self> {
-        daskr::auxiliary::xsetf(0); // DASKR's own printing would corrupt the log
-        let mut core = SolverCore::new(e, model, sim_data, t0, "dassl", None)?;
+        let mut core = SolverCore::new(e, model, sim_data, t0, "ida", None)?;
         core.settle_relations = false;
         core.read_states(e)?;
         Ok(GuessStepper { core })
@@ -13784,8 +12446,7 @@ impl GuessStepper {
     pub(crate) fn step_to(&mut self, e: &mut (dyn SimEngine + 'static), model: &SimModel, tstop: f64) -> Result<()> {
         let layout = &model.layout;
         // C's `smallIntSolverStep` steps the integrator only when there is a state to
-        // integrate: with none it jumps straight to `tstop` and re-evaluates. DASKR
-        // with `NEQ = 0` would `STOP` inside its Fortran, taking omc down with it.
+        // integrate: with none it jumps straight to `tstop` and re-evaluates.
         if layout.n_states == 0 {
             self.core.t = tstop;
             write_time(e, self.core.sim_data, tstop)?;
@@ -13822,7 +12483,7 @@ impl GuessStepper {
             }
         }
         self.core.write_states(e)?;
-        // C's `dassl_step` publishes the accepted time before
+        // C's `ida_solver_step` publishes the accepted time before
         // `updateContinuousSystem`, which re-reads the input there.
         write_time(e, self.core.sim_data, self.core.t)?;
         eval_continuous(e, self.core.sim_data, layout)

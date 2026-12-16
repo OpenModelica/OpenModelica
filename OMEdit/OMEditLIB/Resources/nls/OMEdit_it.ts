@@ -2356,16 +2356,6 @@ Selezionare i modelli per cui scartare i flag di traduzione locali e applicare i
         <translation type="unfinished">Eulero esplicito</translation>
     </message>
     <message>
-        <source>DASSL</source>
-        <extracomment>setting csSolver, option dassl</extracomment>
-        <translation type="unfinished"></translation>
-    </message>
-    <message>
-        <source>WebAssembly FMUs only.</source>
-        <extracomment>setting csSolver, option dassl, support</extracomment>
-        <translation type="unfinished"></translation>
-    </message>
-    <message>
         <source>IDA</source>
         <extracomment>setting csSolver, option ida</extracomment>
         <translation type="unfinished"></translation>
@@ -3424,6 +3414,10 @@ Selezionare i modelli per cui scartare i flag di traduzione locali e applicare i
         <translation>Elenco di piattaforme aggiuntive separate da virgola</translation>
     </message>
     <message>
+        <source>Default (the model&apos;s method)</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
         <source>Explicit Euler</source>
         <translation>Eulero esplicito</translation>
     </message>
@@ -3482,10 +3476,6 @@ A source-code only FMU is generated if no platform is selected.</source>
     <message>
         <source>%1 (native)</source>
         <translation type="unfinished"></translation>
-    </message>
-    <message>
-        <source>Default (the model&apos;s method, else DASSL)</source>
-        <translation>Predefinito (il metodo del modello, altrimenti DASSL)</translation>
     </message>
 </context>
 <context>
@@ -9129,10 +9119,6 @@ Impostare il valore a 0 per non avere alcun ritardo.</translation>
         <translation>Ricerca degli zeri</translation>
     </message>
     <message>
-        <source>Activates the internal root finding procedure of methods: dassl, ida and cvode.</source>
-        <translation type="unfinished"></translation>
-    </message>
-    <message>
         <source>Restart After Event</source>
         <translation>Riavvio dopo un evento</translation>
     </message>
@@ -9163,6 +9149,14 @@ Impostare il valore a 0 per non avere alcun ritardo.</translation>
     <message>
         <source>Interval:</source>
         <translation>Intervallo:</translation>
+    </message>
+    <message>
+        <source>Activates the internal root finding procedure of methods: ida and cvode.</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Activates the restart of the integration method after an event is performed, used by the method ida</source>
+        <translation type="unfinished"></translation>
     </message>
     <message>
         <source>C/C++ Compiler Flags (Optional):</source>
@@ -9235,10 +9229,6 @@ Può causare un elevato overhead, ma nessun valore viene perso.</translation>
     <message>
         <source>Specifies the embedded server port.</source>
         <translation>Specifica la porta del server integrato.</translation>
-    </message>
-    <message>
-        <source>Activates the restart of the integration method after an event is performed, used by the methods: dassl, ida</source>
-        <translation>Attiva il riavvio del metodo di integrazione dopo un evento, usato dai metodi: dassl, ida</translation>
     </message>
     <message>
         <source>Initialization Method (Optional):</source>

@@ -14,7 +14,7 @@ use crate::{Layout, OptInfo, OptJac, TIME_OFF};
 
 /// The model handle the optimizer and its Ipopt callbacks evaluate through. Holds
 /// the engine as a raw pointer because the callbacks reach it through Ipopt's
-/// user-data pointer, exactly as the DASSL residual reaches its `ResCtx`.
+/// user-data pointer, exactly as the integrator callbacks reach their `ResCtx`.
 pub struct Model {
     pub engine: *mut (dyn SimEngine + 'static),
     pub sim_data: u32,

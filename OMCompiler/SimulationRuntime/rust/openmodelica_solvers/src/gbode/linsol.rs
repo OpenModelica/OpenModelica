@@ -78,7 +78,7 @@ pub(super) fn factor(a: &[f64], n: usize) -> Result<GbLu> {
     let mut lu = a[..n * n].to_vec();
     let mut ipvt = vec![0i32; n];
     let mut info = 0i32;
-    daskr::linpack::dgefa(&mut lu, n as i32, n as i32, &mut ipvt, &mut info);
+    super::linpack::dgefa(&mut lu, n as i32, n as i32, &mut ipvt, &mut info);
     if info != 0 {
         return Err("##GBODE## singular Newton matrix");
     }
@@ -115,7 +115,7 @@ impl GbLu {
         }
         let mut ipvt = vec![0i32; n];
         let mut info = 0i32;
-        daskr::linpack::dgefa(&mut lu, n as i32, n as i32, &mut ipvt, &mut info);
+        super::linpack::dgefa(&mut lu, n as i32, n as i32, &mut ipvt, &mut info);
         (info == 0).then_some(GbLu::Dense { lu, ipvt, n })
     }
 
@@ -123,7 +123,7 @@ impl GbLu {
     pub(super) fn solve(&mut self, b: &mut [f64]) {
         match self {
             GbLu::Dense { lu, ipvt, n } => {
-                daskr::linpack::dgesl(lu, *n as i32, *n as i32, ipvt, b, 0);
+                super::linpack::dgesl(lu, *n as i32, *n as i32, ipvt, b, 0);
             }
             #[cfg(feature = "sparse")]
             GbLu::Sparse { s, nm, x, n } => {

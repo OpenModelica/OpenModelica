@@ -1,7 +1,7 @@
-//! `-s=cvode` and `-s=ida` for anything that can be an [`Ode`], the way
-//! [`crate::dassl`] drives DASKR: IDA gets the ODE as the residual
-//! `y' - f(t, y)`, and the zero-crossings are both integrators' own root
-//! functions, so an event is located by SUNDIALS rather than bisected after it.
+//! `-s=cvode` and `-s=ida` for anything that can be an [`Ode`]: IDA gets the
+//! ODE as the residual `y' - f(t, y)`, and the zero-crossings are both
+//! integrators' own root functions, so an event is located by SUNDIALS rather
+//! than bisected after it.
 //!
 //! Neither can be built before the first step, which is where the initial point
 //! is known; the model is reached from the callbacks through a `user_data`
@@ -328,7 +328,7 @@ fn fail(c: &mut Ctx, r: Result<()>) -> c_int {
     }
 }
 
-/// C's `dasslTolerances`: the per-state nominal scales the absolute tolerance.
+/// C's `cvode_solver_setNominals`: the per-state nominal scales the absolute tolerance.
 fn abs_tolerances(tolerance: f64, n: usize, nominals: &[f64]) -> Vec<f64> {
     (0..n)
         .map(|i| tolerance * nominals.get(i).copied().unwrap_or(1.0))

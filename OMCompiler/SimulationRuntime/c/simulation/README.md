@@ -29,9 +29,6 @@ Also, the linear solver method `LAPACK` is actually `DGESV` from LAPACK.
     Main solver routine to integrate ODE/DAE system using one of the following
     solvers:
 
-    - DASSL: [solver/dassl.c](./solver/dassl.c)<br/>
-      Integration of DASSL ODE/DAE solver.
-
     - IDA: [solver/ida_solver.c](./solver/ida_solver.c)<br/>
       Integration of SUNDIALS IDA ODE/DAE solver.
 

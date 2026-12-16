@@ -549,7 +549,7 @@ int startNonInteractiveSimulation(int argc, char**argv, DATA* data, threadData_t
     numericalDifferentiationDeltaXlinearize = sqrt(DBL_EPSILON*2e1);
   }
 
-  /* set delta x for integration methods dassl, ida */
+  /* set delta x for numerical differentiation in the integrators */
   if(omc_flag[FLAG_DELTA_X_SOLVER]) {
     numericalDifferentiationDeltaXsolver = atof(omc_flagValue[FLAG_DELTA_X_SOLVER]);
     infoStreamPrint(OMC_LOG_SOLVER, 0, "Set delta x for numerical differentiation of the integrator to %f", numericalDifferentiationDeltaXsolver);
@@ -848,7 +848,6 @@ static enum SOLVER_METHOD resolveAutoSolver(DATA* data, enum SOLVER_METHOD solve
  * This function is used for interactive and non-interactive simulation
  * Parameter method:
  * "" & "auto" choose a solver, see resolveAutoSolver
- * "dassl" calls a DASSL Solver
  * "euler" calls an Euler solver
  * "rungekutta" and other shorthands call GBODE, see resolveGbodeShorthand
  */
@@ -869,9 +868,6 @@ static int callSolver(DATA* simData, threadData_t *threadData, string init_initM
   simData->real_time_sync.scaling = getFlagReal(FLAG_RT, 0.0);
 
   solverID = readSolverMethod(simData->simulationInfo->solverMethod, threadData);
-  if (solverID == S_DASSL) {
-    warningStreamPrint(OMC_LOG_STDOUT, 0, "Integration method dassl is deprecated and will be removed in OpenModelica 2.0.0. Use ida instead.");
-  }
   solverID = resolveAutoSolver(simData, solverID);
   solverID = resolveGbodeShorthand(solverID);
 

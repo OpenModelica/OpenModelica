@@ -4314,10 +4314,9 @@ protected function fmuMethodToSimulationFlag
 
    Only a method the FMU can integrate with: C's `FMI2CS_initializeSolverData`
    takes `euler`/`cvode` and rejects the rest at instantiation (so a model's own
-   `dassl` default must not become `s:dassl`); a wasm FMU serves the whole
-   wasm-jit driver set. An unaccepted method is left out, and the FMU falls back
-   to what it defaults to without one: CVODE for C, the model's own method (else
-   DASKR) for wasm."
+   `ida` must not become `s:ida`); a wasm FMU serves the whole wasm-jit driver
+   set. An unaccepted method is left out, and the FMU falls back to what it
+   defaults to without one: CVODE for C, the model's own method for wasm."
   input String method;
   input Boolean isWasmFMU;
 protected

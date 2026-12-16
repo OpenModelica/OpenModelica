@@ -139,8 +139,7 @@ impl Session {
             let free = instance
                 .get_typed_func::<u32, ()>(&mut store, "free")
                 .map_err(err("the wasm runtime module"))?;
-            let rhs_flag = data.get("RHSFinalFlag").copied();
-            let call = natives::host_call(&mut store, &table, malloc.clone(), free, rhs_flag)?;
+            let call = natives::host_call(&mut store, &table, malloc.clone(), free)?;
             funcs.insert("omc_native_call".to_string(), call);
         }
         let mut all = libs;
@@ -543,18 +542,15 @@ pub(crate) mod natives {
         table: &str,
         malloc: TypedFunc<u32, u32>,
         free: TypedFunc<u32, ()>,
-        rhs_flag: Option<u32>,
     ) -> Result<Func, String> {
         let table: Table = marshal::parse(table)?;
-        // First: with the C runtime they need loaded `RHSFinalFlag`-wide, and its
-        // `ModelicaError` raising what `Natives::call` catches.
-        let (handles, _) = openmodelica_util::dynload::load_external_libraries(&table.libs);
+        // First: with the C runtime they need loaded, and its `ModelicaError`
+        // raising what `Natives::call` catches.
+        let _ = openmodelica_util::dynload::load_external_libraries(&table.libs);
         openmodelica_util::dynload::install_modelica_message_interception(
             openmodelica_modelica_utilities::modelica_message_hook,
             openmodelica_modelica_utilities::modelica_warning_hook,
         );
-        // A library that had to define its own `RHSFinalFlag` reads that copy.
-        openmodelica_util::dynload::register_rhs_final_flag(&handles);
         let natives = Arc::new(Mutex::new(Natives::open(&table, std::path::Path::new("/"))?));
         let scratch: Arc<Mutex<Vec<u32>>> = Arc::default();
         Ok(Func::wrap(
@@ -587,9 +583,6 @@ pub(crate) mod natives {
                 let Some(sig) = table.fns.get(index as usize) else {
                     return 0;
                 };
-                if let Some(at) = rhs_flag {
-                    openmodelica_util::dynload::set_rhs_final_flag(g.load_i32(at) != 0);
-                }
                 let args = match marshal::gather(sig, frame, &g) {
                     Ok(a) => a,
                     Err(e) => return failed(&mut g, e),

@@ -23,7 +23,7 @@ There is also `--simCodeTarget=wasm-jit` which can be used with `simulate()`
 to skip code generation and create a WASM-file that is loaded into memory to
 run the simulation.
 The simulation target has only 1 dense linear solver, a Newton non-linear
-solver (numerical Jacobian), Euler, and dassl.
+solver (numerical Jacobian), Euler, CVODE and IDA.
 The web target only supports the `wasm-jit` target (and does not compile the other
 code generators into the image).
 

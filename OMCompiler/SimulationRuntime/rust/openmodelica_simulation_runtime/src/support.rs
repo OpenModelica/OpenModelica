@@ -49,10 +49,6 @@ pub static mut TermMsg: *mut c_char = ptr::null_mut();
 #[unsafe(no_mangle)]
 pub static mut TermInfo: FILE_INFO = FILE_INFO::dummy();
 
-/// `dassl.c`: 0 while the integrator evaluates the residual, 1 for the evaluation
-/// whose results are kept. An external C function may read it.
-#[unsafe(no_mangle)]
-pub static mut RHSFinalFlag: c_int = 0;
 /// `dae_mode.h`: which stage of a step an equation belongs to.
 #[unsafe(no_mangle)]
 pub static EVAL_DYNAMIC: c_int = 1;

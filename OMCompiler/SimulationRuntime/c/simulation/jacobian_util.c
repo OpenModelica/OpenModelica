@@ -1662,7 +1662,7 @@ JACOBIAN_METHOD setJacobianMethod(threadData_t* threadData, JACOBIAN* jacobian)
  *   COLOREDSYMJACADJ       -> adjoint Jacobian ADJ     (row evaluation, CSR)
  *   BICOLOREDSYMJAC        -> forward Jacobian A       (bidirectional, forward + linked adjoint)
  *
- * is implemented, so that DASSL, IDA and GBODE cannot diverge. Methods that are not
+ * is implemented, so that IDA and GBODE cannot diverge. Methods that are not
  * backed by the generated code fall back to a method that is, with a warning.
  *
  * The forward Jacobian A is only initialized if it is actually going to be used. The

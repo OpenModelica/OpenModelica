@@ -347,8 +347,8 @@ fn emit_nls_solution(ctx: &mut FnCtx, system: u32, crefs: &[metamodelica::Ref<DA
     Ok(())
 }
 
-const OMC_LOG_DT: i32 = 10;
-const OMC_LOG_DT_CONS: i32 = 11;
+const OMC_LOG_DT: i32 = 8;
+const OMC_LOG_DT_CONS: i32 = 9;
 
 /// `omc_info_string(stream, text)`, C's `debugString`.
 fn emit_info_string(ctx: &mut FnCtx, stream: i32, text: String) {

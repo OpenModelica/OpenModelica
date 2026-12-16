@@ -9,7 +9,7 @@
 //! | `-s` | what runs |
 //! | --- | --- |
 //! | absent, or an ordinary solver | the model this session exported, simulated as usual |
-//! | `fmi3:me[:solver]` | Model Exchange, this process integrating (DASKR by default; with `-daeMode`, IDA over the FMU's fmi-ls-dae residuals) |
+//! | `fmi3:me[:solver]` | Model Exchange, this process integrating (CVODE by default; with `-daeMode`, IDA over the FMU's fmi-ls-dae residuals) |
 //! | `fmi3:cs` | Co-Simulation, the artifact integrating itself |
 //!
 //! The FMU is an fmi-ls-wasm component, which any FMI tool can also open. An
@@ -124,8 +124,6 @@ fn parse_face(v: &str) -> std::result::Result<Face, String> {
         "me" => {
             let s = match solver {
                 "" => None,
-                // DASKR is the BDF integrator behind `-s=dassl`; both names reach it.
-                "daskr" | "dassl" => Some(Solver::Dassl),
                 name => Some(Solver::parse(name).ok_or_else(|| unknown("solver", name))?),
             };
             Ok(Face::ModelExchange(s))
@@ -434,10 +432,11 @@ pub fn run(path: &Path, face: Face, result_file: &str, simflags: &str) -> (std::
                     None => {
                         if let Some(s) = flags.solver {
                             log.push_str(&format!(
-                                "LOG_STDOUT        | info    | the Model Exchange master has no {s:?}; integrating with DASKR\n"
+                                "LOG_STDOUT        | info    | the Model Exchange master has no {s:?}; integrating with {}\n",
+                                Solver::default().as_str()
                             ));
                         }
-                        Solver::Dassl
+                        Solver::default()
                     }
                 },
                 (None, true) | (Some(Solver::Ida), true) => Solver::Ida,
@@ -464,7 +463,7 @@ pub fn run(path: &Path, face: Face, result_file: &str, simflags: &str) -> (std::
 fn master_solver(s: openmodelica_sim_meta::simflags::Solver) -> Option<Solver> {
     use openmodelica_sim_meta::simflags::Solver as S;
     Some(match s {
-        S::Auto | S::Dassl => Solver::Dassl,
+        S::Auto => Solver::default(),
         S::Ida => Solver::Ida,
         S::Cvode => Solver::Cvode,
         S::Gbode => Solver::Gbode,

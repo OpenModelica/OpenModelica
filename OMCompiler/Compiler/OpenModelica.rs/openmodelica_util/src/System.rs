@@ -1396,7 +1396,7 @@ pub fn escapedString(unescapedString: ArcStr, unescapeNewline: bool) -> ArcStr {
     // quote, the backslash, and the \a \b \f \v control characters always;
     // \r and \n only when `unescapeNewline` is set. Notably single quotes and
     // tabs are NOT escaped — escaping them (as an earlier port did) corrupts
-    // round-tripped strings such as simulate()'s `method = 'dassl'`.
+    // round-tripped strings such as simulate()'s `method = 'ida'`.
     let mut out = String::with_capacity(unescapedString.len());
     escape_into(&mut out, &unescapedString, unescapeNewline);
     ArcStr::from(out)

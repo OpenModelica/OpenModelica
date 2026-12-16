@@ -103,7 +103,6 @@ members = [
   "openmodelica_ext_native",
   "openmodelica_fmi_state_machine",
   "openmodelica_fmi3_wasm",
-  "../../SimulationRuntime/rust/daskr",
   "../../SimulationRuntime/rust/minpack",
   "../../SimulationRuntime/rust/openmodelica_mat_reader",
   "../../SimulationRuntime/rust/openmodelica_mat_writer",

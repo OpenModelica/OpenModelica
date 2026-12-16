@@ -828,7 +828,7 @@ it.
   intervals or steps for which the simulation results will be computed.
   More intervals will give higher time resolution, but occupy more space
   and take longer to compute. The default number of intervals is 500. It
-  is possible to choose solving method, default is “auto”, “cvode”, “dassl”,
+  is possible to choose solving method, default is “auto”, “cvode”,
   “ida”, gbode and “euler” are also available. Output format “mat” is default. “plt”
   and “mat” (MATLAB) are the only ones that work with the val() command,
   “csv” (comma separated values) and “empty” (no output) are also

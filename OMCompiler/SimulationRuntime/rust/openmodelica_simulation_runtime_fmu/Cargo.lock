@@ -13,14 +13,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "daskr"
-version = "0.1.0"
-dependencies = [
- "cc",
- "libm",
-]
-
-[[package]]
 name = "find-msvc-tools"
 version = "0.1.15"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -95,7 +87,6 @@ dependencies = [
 name = "openmodelica_sim_meta"
 version = "0.1.0"
 dependencies = [
- "daskr",
  "libc",
  "libm",
  "openmodelica_arrow_writer",
@@ -133,7 +124,6 @@ dependencies = [
 name = "openmodelica_solvers"
 version = "0.1.0"
 dependencies = [
- "daskr",
  "libm",
  "rsparse",
 ]

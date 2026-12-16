@@ -228,7 +228,7 @@ pub static FLAG_DETAILED_DESC: CStrTable<160> = CStrTable([
     c"  Value specifies the initialization method.\x0a  Following options are available: 'symbolic' (default) and 'none'.".as_ptr(),
     c"  Value [Real] specifies a time for the initialization of the model.".as_ptr(),
     c"  Value specifies the number of steps for homotopy method (required: -iim=symbolic).\x0a  The value is an Integer with default value 3.".as_ptr(),
-    c"  Value specifies an initial step size, used by the methods: dassl, ida, gbode".as_ptr(),
+    c"  Value specifies an initial step size, used by the methods: ida, gbode".as_ptr(),
     c"  Value specifies an csv-file with inputs for the simulation/optimization of the model".as_ptr(),
     c"  Value specifies an file with states start values for the optimization of the model.".as_ptr(),
     c"  Value specifies a path for reading the input files i.e., model_init.bin and model_info.json".as_ptr(),
@@ -253,8 +253,8 @@ pub static FLAG_DETAILED_DESC: CStrTable<160> = CStrTable([
     c"  Value is a comma-separated list of equation indices (available in the transformational debugger) for which solver logs are shown (by default logs for all systems are shown)".as_ptr(),
     c"  Value specifies the maximum number of bisection iterations for state event\x0a  detection or zero for default behavior".as_ptr(),
     c"  Value specifies the maximum number of event iterations.\x0a  The value is an Integer with default value 20.".as_ptr(),
-    c"  Value specifies maximum integration order, used by the methods: dassl, ida.".as_ptr(),
-    c"  Value specifies maximum absolute step size, used by the methods: dassl, ida, gbode.".as_ptr(),
+    c"  Value specifies maximum integration order, used by the method ida.".as_ptr(),
+    c"  Value specifies maximum absolute step size, used by the methods: ida, gbode.".as_ptr(),
     c"  Value specifies how often a step is retried in a row, when evaluating the model at the end of the step failed,\x0a  e.g. because of an assert or a non-linear system that could not be solved.\x0a  Each retry halves the step size, which grows back to the output interval with the following steps.\x0a  The value is a non-negative Integer with default value 20 for models without states and 1 otherwise.".as_ptr(),
     c"  Value specifies the minimum step size for retrying a failed step, see -maxStepRetries.\x0a  The simulation is terminated instead of retrying a step with a smaller step size.\x0a  The value is a positive Real with default value 1e-12.".as_ptr(),
     c"  Value specifies the output format of the measure time functionality:\x0a\x0a  * svg\x0a  * jpg\x0a  * ps\x0a  * gif\x0a  * ...".as_ptr(),
@@ -276,12 +276,12 @@ pub static FLAG_DETAILED_DESC: CStrTable<160> = CStrTable([
     c"  Value specifies the absolute tolerance for the Jacobian derivative test.".as_ptr(),
     c"  Value specifies the relative tolerance for the Jacobian derivative test.".as_ptr(),
     c"  Do not emit any results to the result file.".as_ptr(),
-    c"  Output the internal steps given by dassl/ida instead of interpolating results\x0a  into an equidistant time grid as given by stepSize or numberOfIntervals.".as_ptr(),
+    c"  Output the internal steps given by the integrator instead of interpolating results\x0a  into an equidistant time grid as given by stepSize or numberOfIntervals.".as_ptr(),
     c"  Integer value n controls the output frequency in noEquidistantTimeGrid mode\x0a  and outputs every n-th time step".as_ptr(),
     c"  Real value timeValue controls the output time point in noEquidistantOutputTime\x0a  mode and outputs every time>=k*timeValue, where k is an integer".as_ptr(),
     c"  Do not emit event points to the result file.".as_ptr(),
-    c"  Disables the restart of the integration method after an event is performed, used by the methods: dassl, ida".as_ptr(),
-    c"  Disables the internal root finding procedure of methods: dassl and ida.".as_ptr(),
+    c"  Disables the restart of the integration method after an event is performed, used by the method ida".as_ptr(),
+    c"  Disables the internal root finding procedure of method ida.".as_ptr(),
     c"  Disables scaling for the variables and the residuals in the algebraic nonlinear solver KINSOL.".as_ptr(),
     c"  Flag to not suppress algebraic variables in the local error test of the ida solver in daeMode.\x0a  In general, the use of this option is discouraged when solving DAE systems of index 1,\x0a  whereas it is generally encouraged for systems of index 2 or more.".as_ptr(),
     c"  Value specifies the number of iterations from the dynamic optimization, which\x0a  will be debugged, creating .csv and .py files.".as_ptr(),
@@ -335,7 +335,7 @@ pub static FLAG_DETAILED_DESC: CStrTable<160> = CStrTable([
     c"  Value specifies the number of threads for simulation using parmodauto. If not specified (or is 0) it will use the systems max number of threads. Note that this option is ignored if the model is not compiled with --parmodauto".as_ptr(),
     c"  Selects the parmodauto scheduler: 'flow' (default) or 'level'. Switchable at run time without recompiling the simulator.".as_ptr(),
     c"  Selects the parmodauto clustering strategy: 'default' (merge-based), 'fixed_width_min_height', 'merge_across_levels', or 'none'.".as_ptr(),
-    c"  Sets the maximum number of clusters per level used by the default clustering.".as_ptr(),
+    c"  Sets the number of clusters per level used by the default clustering. The default is one cluster for each thread.".as_ptr(),
     c"  Exports the parmodauto task graph (tasks, dependencies) and the resulting clustering to the given json file, keyed by equation index.".as_ptr(),
     c"  Imports a clustering (groups of equation indices) from the given json file instead of computing one. The simulation aborts if the clustering is invalid (forms a cycle or references unknown equations).".as_ptr(),
     c"  Exports the parmodauto task graph and clustering before and after each clustering optimization to a series of json files named <prefix>.NN.<stage>.json, so the effect of each optimization can be inspected.".as_ptr(),
@@ -344,10 +344,9 @@ pub static FLAG_DETAILED_DESC: CStrTable<160> = CStrTable([
 ]);
 
 #[unsafe(no_mangle)]
-pub static SOLVER_METHOD_NAME: CStrTable<15> = CStrTable([
+pub static SOLVER_METHOD_NAME: CStrTable<14> = CStrTable([
     c"unknown".as_ptr(),
     c"auto".as_ptr(),
-    c"dassl".as_ptr(),
     c"ida".as_ptr(),
     c"cvode".as_ptr(),
     c"gbode".as_ptr(),
@@ -363,10 +362,9 @@ pub static SOLVER_METHOD_NAME: CStrTable<15> = CStrTable([
 ]);
 
 #[unsafe(no_mangle)]
-pub static SOLVER_METHOD_DESC: CStrTable<15> = CStrTable([
+pub static SOLVER_METHOD_DESC: CStrTable<14> = CStrTable([
     c"unknown".as_ptr(),
     c"auto (default) - chooses the method from the model: euler for a model without states, ida for a model compiled with --daeMode, otherwise cvode".as_ptr(),
-    c"dassl - deprecated, use ida - BDF method - implicit (dense solver), variable step size control, adaptive order 1-5, event location".as_ptr(),
     c"ida - SUNDIALS IDA solver - BDF method - implicit (sparse/dense solver, default sparse) variable step size control, adaptive order 1-5, event location - additional simulation flags: -idaMaxErrorTestFails -idaMaxNonLinIters -idaMaxConvFails -idaNonLinConvCoef -idaLS -idaScaling -idaSensitivity".as_ptr(),
     c"cvode - SUNDIALS CVODE solver - BDF or Adams-Moulton solver - implicit (sparse/dense solver, default sparse), variable step-size control, adaptive order 1-12, event location - additional simulation flags -cvodeLinearMultistepMethod -cvodeNonlinearSolverIteration".as_ptr(),
     c"gbode - generic Runge-Kutta ODE solver - implicit (sparse solver)/explicit, fixed/variable step size control, order 1-14, event location, optional bi-rate integration - additional simulation flags -gbm -gbctrl -gbratio - additional advanced flags -gbctrl_filter -gbctrl_fhr -gberr -gbint -gbnls -gbfm -gbfctrl -gbferr -gbfint -gbfnls".as_ptr(),
@@ -406,7 +404,7 @@ pub static JACOBIAN_METHOD_NAME: CStrTable<8> = CStrTable([
 #[unsafe(no_mangle)]
 pub static JACOBIAN_METHOD_DESC: CStrTable<8> = CStrTable([
     c"unknown".as_ptr(),
-    c"Colored numerical Jacobian, which is default for dassl and ida. Needs omc compiler flag --generateDynamicJacobian=numeric. With option -idaLS=klu a sparse matrix is used.".as_ptr(),
+    c"Colored numerical Jacobian, which is default for ida. Needs omc compiler flag --generateDynamicJacobian=numeric. With option -idaLS=klu a sparse matrix is used.".as_ptr(),
     c"Dense solver internal numerical Jacobian.".as_ptr(),
     c"Colored symbolical Jacobian. Needs omc compiler flag --generateDynamicJacobian=symbolic. With option -idaLS=klu a sparse matrix is used.".as_ptr(),
     c"Colored symbolical adjoint Jacobian. Needs omc compiler flags --newBackend and --generateDynamicJacobian=symbolicadjoint.".as_ptr(),
@@ -458,12 +456,10 @@ pub static NLS_DESC: CStrTable<7> = CStrTable([
 ]);
 
 #[unsafe(no_mangle)]
-pub static OMC_LOG_STREAM_NAME: CStrTable<57> = CStrTable([
+pub static OMC_LOG_STREAM_NAME: CStrTable<55> = CStrTable([
     c"LOG_UNKNOWN".as_ptr(),
     c"LOG_STDOUT".as_ptr(),
     c"LOG_ASSERT".as_ptr(),
-    c"LOG_DASSL".as_ptr(),
-    c"LOG_DASSL_STATES".as_ptr(),
     c"LOG_DEBUG".as_ptr(),
     c"LOG_DELAY".as_ptr(),
     c"LOG_DIVISION".as_ptr(),
@@ -519,12 +515,10 @@ pub static OMC_LOG_STREAM_NAME: CStrTable<57> = CStrTable([
 ]);
 
 #[unsafe(no_mangle)]
-pub static OMC_LOG_STREAM_DESC: CStrTable<57> = CStrTable([
+pub static OMC_LOG_STREAM_DESC: CStrTable<55> = CStrTable([
     c"unknown".as_ptr(),
     c"this stream is always active, can be disabled with -lv=-LOG_STDOUT".as_ptr(),
     c"this stream is always active, can be disabled with -lv=-LOG_ASSERT".as_ptr(),
-    c"additional information about dassl solver".as_ptr(),
-    c"outputs the states at every dassl call".as_ptr(),
     c"additional debug information".as_ptr(),
     c"debug information for delay operator".as_ptr(),
     c"Log division by zero".as_ptr(),

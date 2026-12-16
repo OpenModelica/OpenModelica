@@ -1,7 +1,7 @@
 // Dynamic state selection under wasm-jit: MultiBody FreeBody selects 3 of the 4
 // body quaternion components as states (a `$STATESET`). Without seeding the `A`
 // selection matrix before initialisation the selected-state equations are
-// singular (orientation stays at identity, DASSL fails IDID=-10). Values match
+// singular (orientation stays at identity, the integrator fails). Values match
 // /usr/bin/omc (the C target) to solver tolerance.
 setCommandLineOptions("--simCodeTarget=wasm-jit"); getErrorString();
 loadModel(Modelica); getErrorString();

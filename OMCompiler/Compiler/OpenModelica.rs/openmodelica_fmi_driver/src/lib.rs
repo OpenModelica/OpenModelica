@@ -94,13 +94,8 @@ pub type Result<T> = std::result::Result<T, Error>;
 
 /// How a Model Exchange run integrates. Co-Simulation ignores this — the FMU
 /// brings its own solver.
-#[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Solver {
-    /// DASKR's BDF integrator with its own root finding, which is what a
-    /// compiled OpenModelica model runs under by default, and what a stiff
-    /// model wants.
-    #[default]
-    Dassl,
     /// SUNDIALS CVODE, in the BDF/Newton configuration `cvode_solver.c` builds.
     Cvode,
     /// SUNDIALS IDA, given the ODE as the residual `y' - f(t, y)`.
@@ -110,18 +105,24 @@ pub enum Solver {
     Euler,
 }
 
+impl Default for Solver {
+    /// CVODE where SUNDIALS was linked in, else gbode.
+    fn default() -> Solver {
+        Solver::all()[0]
+    }
+}
+
 impl Solver {
     /// Every solver this build can run, in the order to offer them: CVODE and
     /// IDA only where SUNDIALS was linked in.
     pub fn all() -> &'static [Solver] {
-        const SUNDIALS: &[Solver] = &[Solver::Dassl, Solver::Cvode, Solver::Ida, Solver::Gbode, Solver::Euler];
-        const PLAIN: &[Solver] = &[Solver::Dassl, Solver::Gbode, Solver::Euler];
+        const SUNDIALS: &[Solver] = &[Solver::Cvode, Solver::Ida, Solver::Gbode, Solver::Euler];
+        const PLAIN: &[Solver] = &[Solver::Gbode, Solver::Euler];
         if cfg!(sundials) { SUNDIALS } else { PLAIN }
     }
 
     pub fn as_str(self) -> &'static str {
         match self {
-            Solver::Dassl => "dassl",
             Solver::Cvode => "cvode",
             Solver::Ida => "ida",
             Solver::Gbode => "gbode",
@@ -132,8 +133,7 @@ impl Solver {
     /// What a chooser puts next to the name.
     pub fn description(self) -> &'static str {
         match self {
-            Solver::Dassl => "BDF with root finding, the default for a model too",
-            Solver::Cvode => "SUNDIALS BDF, Newton over a dense Jacobian",
+            Solver::Cvode => "SUNDIALS BDF, Newton over a dense Jacobian, the default for a model too",
             Solver::Ida => "SUNDIALS BDF over the residual y' - f(t, y)",
             Solver::Gbode => "Runge-Kutta, under the -gb* flags",
             Solver::Euler => "fixed step",

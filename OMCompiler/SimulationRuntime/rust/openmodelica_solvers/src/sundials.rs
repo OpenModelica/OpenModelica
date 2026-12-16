@@ -135,6 +135,10 @@ unsafe extern "C" {
     fn SUNSparseMatrix_Data(a: SunMatrix) -> *mut f64;
     fn SUNSparseMatrix_IndexPointers(a: SunMatrix) -> *mut SunIndex;
     fn SUNSparseMatrix_IndexValues(a: SunMatrix) -> *mut SunIndex;
+    fn SUNSparseMatrix_Rows(a: SunMatrix) -> SunIndex;
+    fn SUNSparseMatrix_Columns(a: SunMatrix) -> SunIndex;
+    fn SUNSparseMatrix_NNZ(a: SunMatrix) -> SunIndex;
+    fn SUNSparseMatrix_NP(a: SunMatrix) -> SunIndex;
     fn SUNLinSol_KLU(y: NVector, a: SunMatrix, ctx: SunContext) -> SunLinearSolver;
 
     fn SUNLinSol_SPGMR(y: NVector, pretype: c_int, maxl: c_int, ctx: SunContext) -> SunLinearSolver;
@@ -222,7 +226,7 @@ pub struct Counters {
 
 impl Cvode {
     /// Allocate and configure CVODE for `y0.len()` states with `n_roots`
-    /// zero-crossings. `jac` is the nonzero count and the callback filling a CSC
+    /// zero-crossings. `jac` is the nonzero capacity and the callback filling a CSC
     /// `∂f/∂y` for KLU; without it CVODE differences a dense one itself. The
     /// callbacks' `user_data` is bound separately, by [`set_user_data`]. `None` if
     /// any SUNDIALS allocation or setup call fails.
@@ -529,6 +533,7 @@ unsafe extern "C" {
     fn IDASetMaxConvFails(mem: *mut c_void, maxncf: c_int) -> c_int;
     fn IDASetNonlinConvCoef(mem: *mut c_void, epcon: f64) -> c_int;
     fn IDASetInitStep(mem: *mut c_void, hin: f64) -> c_int;
+    fn IDASetMaxStep(mem: *mut c_void, hmax: f64) -> c_int;
     fn IDASetStopTime(mem: *mut c_void, tstop: f64) -> c_int;
     fn IDAClearStopTime(mem: *mut c_void) -> c_int;
     fn IDASolve(mem: *mut c_void, tout: f64, tret: *mut f64, yret: NVector, ypret: NVector, itask: c_int) -> c_int;
@@ -600,6 +605,7 @@ pub struct IdaOptions {
     pub max_conv_fails: Option<c_int>,
     pub nonlin_conv_coef: Option<f64>,
     pub init_step: Option<f64>,
+    pub max_step: Option<f64>,
 }
 
 /// IDA state for one model: BDF over the residual `F(t, y, y')`, per-state
@@ -743,6 +749,7 @@ impl Ida {
                 && o.nonlin_conv_coef
                     .is_none_or(|v| set(IDASetNonlinConvCoef(self.mem, v)))
                 && o.init_step.is_none_or(|v| set(IDASetInitStep(self.mem, v)))
+                && o.max_step.is_none_or(|v| set(IDASetMaxStep(self.mem, v)))
         }
     }
 
@@ -1125,6 +1132,54 @@ pub fn cvode_steps_and_solve_fails(mem: *mut c_void) -> (i64, i64) {
 /// A dense `SUNMatrix`'s column-major data, `n*n` in length.
 pub fn dense_data(a: SunMatrix) -> *mut f64 {
     unsafe { SUNDenseMatrix_Data(a) }
+}
+
+/// C's `sundialsPrintSparseMatrix` for a CSC `SUNMatrix`.
+pub fn log_sparse_matrix(a: SunMatrix, name: &str, stream: crate::omclog::Stream) {
+    if !crate::omclog::active(stream) {
+        return;
+    }
+    let (data, ptrs, vals, np) = unsafe {
+        let np = SUNSparseMatrix_NP(a) as usize;
+        let ptrs = core::slice::from_raw_parts(SUNSparseMatrix_IndexPointers(a), np + 1);
+        let len = ptrs[np] as usize;
+        let data = core::slice::from_raw_parts(SUNSparseMatrix_Data(a), len);
+        let vals = core::slice::from_raw_parts(SUNSparseMatrix_IndexValues(a), len);
+        (data, ptrs, vals, np)
+    };
+    let (columns, rows, nnz) = unsafe {
+        (
+            SUNSparseMatrix_Columns(a),
+            SUNSparseMatrix_Rows(a),
+            SUNSparseMatrix_NNZ(a),
+        )
+    };
+    let join = |items: Vec<alloc::string::String>| items.join(", ");
+    crate::omclog::info!(stream, true, "##SUNDIALS## Sparse Matrix {name}");
+    crate::omclog::info!(
+        stream,
+        false,
+        "Columns: N={columns}, Rows: M={rows}, CSC matrix, NNZ: {nnz}, NP: {np}"
+    );
+    crate::omclog::info!(
+        stream,
+        false,
+        "data = {{{}}}",
+        join(data.iter().map(|v| crate::omclog::g(*v, 10, 6)).collect())
+    );
+    crate::omclog::info!(
+        stream,
+        false,
+        "indexvals = {{{}}}",
+        join(vals.iter().map(|v| alloc::format!("{v}")).collect())
+    );
+    crate::omclog::info!(
+        stream,
+        false,
+        "indexptrs = {{{}}}",
+        join(ptrs.iter().map(|v| alloc::format!("{v}")).collect())
+    );
+    crate::omclog::close(stream);
 }
 
 /// The three arrays of a CSC `SUNMatrix`, for a Jacobian callback to fill.

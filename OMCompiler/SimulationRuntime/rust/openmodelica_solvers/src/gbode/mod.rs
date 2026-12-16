@@ -16,6 +16,7 @@
 mod conf;
 mod ctrl;
 mod interp;
+mod linpack;
 mod linsol;
 mod math;
 mod multirate;

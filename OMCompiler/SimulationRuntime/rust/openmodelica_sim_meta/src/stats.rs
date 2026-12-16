@@ -12,7 +12,7 @@ use crate::omclog::{self, STATS, STATS_V};
 use crate::rtclock;
 
 /// C's `SOLVER_METHOD_NAME` names the integrator, not the driver running it:
-/// `dassl-events` is `dassl`.
+/// `cvode-events` is `cvode`.
 pub fn solver_method_name(label: &str) -> &str {
     label.split('-').next().unwrap_or(label)
 }

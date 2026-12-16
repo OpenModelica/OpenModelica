@@ -77,8 +77,6 @@ const char *OMC_LOG_STREAM_NAME[OMC_SIM_LOG_MAX] = {
   "LOG_STDOUT",
   "LOG_ASSERT",
 
-  "LOG_DASSL",
-  "LOG_DASSL_STATES",
   "LOG_DEBUG",
   "LOG_DELAY",
   "LOG_DIVISION",
@@ -138,8 +136,6 @@ const char *OMC_LOG_STREAM_DESC[OMC_SIM_LOG_MAX] = {
   "this stream is always active, can be disabled with -lv=-LOG_STDOUT",         /* OMC_LOG_STDOUT */
   "this stream is always active, can be disabled with -lv=-LOG_ASSERT",         /* OMC_LOG_ASSERT */
 
-  "additional information about dassl solver",                                  /* OMC_LOG_DASSL */
-  "outputs the states at every dassl call",                                     /* OMC_LOG_DASSL_STATES */
   "additional debug information",                                               /* OMC_LOG_DEBUG */
   "debug information for delay operator",                                       /* OMC_LOG_DELAY */
   "Log division by zero",                                                       /* OMC_LOG_DIVISION */

@@ -28,7 +28,6 @@
 #include "solver_main.h"
 #include "events.h"
 #include "epsilon.h"
-#include "dassl.h"
 #include "spatialDistribution.h"
 
 #include "../simulation_runtime.h"
@@ -426,7 +425,7 @@ static void retrySimulationStep(DATA* data, threadData_t *threadData, SOLVER_INF
   /* reduce step size by a half and try again */
   solverInfo->laststep = solverInfo->currentTime - solverInfo->laststep;
 
-  /* restore old values and try another step with smaller step-size by dassl*/
+  /* restore old values and try another step with a smaller step size */
   restoreOldValues(data);
   solverInfo->currentTime = data->localData[0]->timeValue;
   overwriteOldSimulationData(data);
@@ -451,7 +450,7 @@ static double outputPointTime(SIMULATION_INFO* simInfo, unsigned int stepNo)
 
 static void saveIntegratorStats(SOLVER_INFO* solverInfo)
 {
-  if (!(omc_flag[FLAG_NO_RESTART] && (solverInfo->solverMethod==S_DASSL || solverInfo->solverMethod==S_GBODE)) && solverInfo->didEventStep)
+  if (!(omc_flag[FLAG_NO_RESTART] && solverInfo->solverMethod==S_GBODE) && solverInfo->didEventStep)
   {
     addSolverStats(&(solverInfo->solverStats), &(solverInfo->solverStatsTmp));
     /* euler accumulates into solverStatsTmp

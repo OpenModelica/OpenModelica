@@ -8,14 +8,6 @@
 .gitignore
 Cargo.lock
 Cargo.toml
-daskr/Cargo.toml
-daskr/build.rs
-daskr/src/auxiliary.rs
-daskr/src/lib.rs
-daskr/src/linpack.rs
-daskr/src/solver.rs
-daskr/tests/cref.rs
-daskr/tests/solver_cref.rs
 minpack/Cargo.toml
 minpack/LICENSE
 minpack/src/lib.rs
@@ -174,7 +166,6 @@ openmodelica_solvers/build.rs
 openmodelica_solvers/src/atomic64.rs
 openmodelica_solvers/src/clock.rs
 openmodelica_solvers/src/counters.rs
-openmodelica_solvers/src/dassl.rs
 openmodelica_solvers/src/delay.rs
 openmodelica_solvers/src/events.rs
 openmodelica_solvers/src/fixedstep.rs
@@ -184,6 +175,7 @@ openmodelica_solvers/src/gbode/ctrl.rs
 openmodelica_solvers/src/gbode/err.rs
 openmodelica_solvers/src/gbode/events.rs
 openmodelica_solvers/src/gbode/interp.rs
+openmodelica_solvers/src/gbode/linpack.rs
 openmodelica_solvers/src/gbode/linsol.rs
 openmodelica_solvers/src/gbode/math.rs
 openmodelica_solvers/src/gbode/mod.rs
