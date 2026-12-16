@@ -7,6 +7,8 @@
 
 use std::cell::RefCell;
 
+use arcstr::ArcStr;
+
 thread_local! {
     // Index 38 — nfTopScope
     //
@@ -26,4 +28,13 @@ thread_local! {
         openmodelica_util_datatypes_basic::Pointer::Pointer<
             metamodelica::Ref<crate::NFVariable::NFVariable>>>> =
         RefCell::new(metamodelica::nil());
+
+    // Index 47 — nfScriptVariables
+    //
+    // The variables of a script, by name. Created on first use by
+    // NFScriptVariables.variables.
+    pub static nfScriptVariables: RefCell<Option<metamodelica::Ref<
+        openmodelica_util::UnorderedMap::UnorderedMap<ArcStr,
+            metamodelica::Ref<crate::NFScriptVariables::ScriptValue>>>>> =
+        const { RefCell::new(None) };
 }

@@ -84,6 +84,7 @@ pub fn initialize() -> () {
     // openmodelica_frontend::Globals::{rewriteRulesIndex, inlineHashTable,
     //   instNFInstCacheIndex, instNFNodeCacheIndex, instNFLookupCacheIndex}
     // openmodelica_backend::Globals::{interactiveCache}
+    // openmodelica_nf_frontend::Globals::nfScriptVariables
     // Thread-local storage guarantees a fresh default on each new thread.
     ()
 }

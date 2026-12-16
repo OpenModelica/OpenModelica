@@ -1,0 +1,183 @@
+// name: ScriptVariables
+// keywords: scripting, variables, #18854
+// status: incorrect
+// suite: nfScripting
+//
+// Reads of and assignments to script variables: elements, rows and fields,
+// iterators that hide variables, and names that are not script variables.
+// A failing assignment ends the script, so the one that fails comes last.
+
+loadString("
+type E = enumeration(a, b, c);
+record R
+  Real x;
+  Integer n[2];
+end R;
+function makeR
+  output R r = R(1.5, {2, 3});
+end makeR;
+function readK
+  output Real y;
+algorithm
+  y := k;
+end readK;
+", "ScriptVariables.mo"); getErrorString();
+
+m := {{1.0, 2.0, 3.0}, {4.0, 5.0, 6.0}};
+i := 2;
+m[2, i]; getErrorString();
+m[1]; getErrorString();
+m[:, 3]; getErrorString();
+{m[2, i] for i in 1:3}; getErrorString();
+size(m, 2); getErrorString();
+s := 0.0;
+for i in 1:size(m, 2) loop
+  s := s + m[1, i] * m[2, i];
+end for;
+s; i; getErrorString();
+m[3, 1]; getErrorString();
+typeOf(m); getErrorString();
+
+v := {1.0, 2.0, 3.0};
+w := v;
+v[2] := 5; getErrorString();
+v[2:3] := {7.0, 8.0}; getErrorString();
+v; w; getErrorString();
+
+r := makeR(); getErrorString();
+r.n[2]; getErrorString();
+r.x + 1; getErrorString();
+
+e := {E.a, E.c}; getErrorString();
+e[2]; getErrorString();
+
+z := fill(0, 0); getErrorString();
+typeOf(z); getErrorString();
+cat(1, z, {7}); getErrorString();
+
+str := "a\"b\n"; getErrorString();
+str + "c"; getErrorString();
+
+k := 3; getErrorString();
+readK(); getErrorString();
+
+Modelica := 2; getErrorString();
+Modelica + 1; getErrorString();
+getClassNames(); getErrorString();
+listVariables(); getErrorString();
+
+// The old frontend evaluates MetaModelica scripts, with the same variables.
+setCommandLineOptions("-g=MetaModelica"); getErrorString();
+m[2, 3]; r.x; typeOf(z); getErrorString();
+v[1] := 9.0; getErrorString();
+o := SOME(1); getErrorString();
+setCommandLineOptions("-g=Modelica"); getErrorString();
+v; e[2]; typeOf(o); getErrorString();
+listVariables(); getErrorString();
+clearVariables(); getErrorString();
+listVariables(); getErrorString();
+v := {1.0, 2.0};
+v[1] := "a";
+// Result:
+// true
+// ""
+// {{1.0, 2.0, 3.0}, {4.0, 5.0, 6.0}}
+// 2
+// 5.0
+// ""
+// {1.0, 2.0, 3.0}
+// ""
+// {3.0, 6.0}
+// ""
+// {4.0, 5.0, 6.0}
+// ""
+// 3
+// ""
+// 0.0
+//
+// 32.0
+// 2
+// ""
+//
+// "[openmodelica/interactive-API/ScriptVariables.mos:38:1-38:8:writable] Error: Subscript '3' for dimension 1 (size = 2) of m is out of bounds.
+// "
+// "Real[2, 3]"
+// ""
+// {1.0, 2.0, 3.0}
+// {1.0, 2.0, 3.0}
+// 5
+// ""
+// {7.0, 8.0}
+// ""
+// {1.0, 7.0, 8.0}
+// {1.0, 2.0, 3.0}
+// ""
+// record R
+//     x = 1.5,
+//     n = {2, 3}
+// end R;
+// ""
+// 3
+// ""
+// 2.5
+// ""
+// {E.a, E.c}
+// ""
+// E.c
+// ""
+// {}
+// ""
+// "Integer[0]"
+// ""
+// {7}
+// ""
+// "a\"b
+// "
+// ""
+// "a\"b
+// c"
+// ""
+// 3
+// ""
+//
+// "[ScriptVariables.mo:13:3-13:9:writable] Error: Variable k not found in scope readK.
+// "
+// 2
+// ""
+// 3
+// ""
+// {E, R, makeR, readK}
+// ""
+// {Modelica, k, str, z, e, r, w, v, s, i, m}
+// ""
+// true
+// ""
+// 6.0
+// 1.5
+// "Integer[0]"
+// ""
+// 9.0
+// ""
+// SOME(1)
+// ""
+// true
+// ""
+// {9.0, 7.0, 8.0}
+// E.c
+// "Option<#Integer>"
+// ""
+// {o, Modelica, k, str, z, e, r, w, v, s, i, m}
+// ""
+// true
+// ""
+// {}
+// ""
+// {1.0, 2.0}
+// Error processing file: ScriptVariables.mos
+// [openmodelica/interactive-API/ScriptVariables.mos:80:1-80:12:writable] Error: Type mismatch in assignment in v[1] := "a" of Real := String
+//
+// # Error encountered! Exiting...
+// # Please check the error message and the flags.
+//
+// Execution failed!
+// endResult

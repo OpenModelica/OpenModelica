@@ -122,6 +122,8 @@ import Structural = NFStructural;
 import UnorderedMap;
 import CheckModel = NFCheckModel;
 import EvalFunction = NFEvalFunction;
+import NFScriptVariables;
+import NFScriptVariables.ScriptValue;
 import MetaModelica.Dangerous.listReverseInPlace;
 
 public
@@ -3687,39 +3689,125 @@ end instCref;
 
 function instScriptCref
   "In a script, a name can be a script variable, which stands for its value.
-   Script variables shadow the top scope, e.g. a variable named size, but not
-   the names inside functions or iterators."
+   Script variables shadow the top scope, e.g. a variable named size, but
+   iterators shadow them and functions do not see them."
   input Absyn.ComponentRef absynCref;
   input InstNode scope;
   input InstContext.Type context;
   input SourceInfo info;
   output Expression crefExp;
 protected
-  Option<Absyn.Exp> value = NONE();
-  InstNode found_scope;
-  Boolean in_top;
+  ScriptValue value;
+  list<Absyn.Subscript> absyn_subs;
+  list<Subscript> subs;
 algorithm
   try
-    (_, found_scope, _) := Lookup.lookupCref(absynCref, scope, context);
-    in_top := InstNode.isTopScope(found_scope);
+    (value, absyn_subs) := lookupScriptVariable(absynCref, scope);
   else
-    in_top := true;
+    crefExp := instCref(absynCref, scope, context, info);
+    return;
   end try;
 
-  if in_top then
-    try
-      value := SOME(BackendInterface.lookupScriptVariable(absynCref));
-    else
-    end try;
-  end if;
-
   crefExp := match value
-    local
-      Absyn.Exp exp;
-    case SOME(exp) then instExp(exp, scope, context, info);
-    else instCref(absynCref, scope, context, info);
+    case ScriptValue.LITERAL() then value.exp;
+    case ScriptValue.VALUE()
+      then instExp(BackendInterface.scriptValueExp(value.value, value.ty), scope, context, info);
+    else instExp(BackendInterface.scriptValueExp(NFScriptVariables.toValue(value), DAE.T_UNKNOWN_DEFAULT),
+      scope, context, info);
   end match;
+
+  if not listEmpty(absyn_subs) then
+    subs := list(instSubscript(Subscript.RAW_SUBSCRIPT(s), scope, context, info) for s in absyn_subs);
+
+    // Indexing the array here, rather than once it is typed and evaluated,
+    // makes reading an element independent of the array's size.
+    if Expression.isArray(crefExp) and List.all(subs, isIntegerIndex) then
+      NFScriptVariables.checkBounds(subs, crefExp,
+        Dump.printComponentRefStr(AbsynUtil.crefStripLastSubs(absynCref)), info);
+      crefExp := Expression.applySubscripts(subs, crefExp);
+    else
+      crefExp := Expression.SUBSCRIPTED_EXP(crefExp, subs, Type.UNKNOWN(), false);
+    end if;
+  end if;
 end instScriptCref;
+
+function lookupScriptVariable
+  "The value of the script variable, or of the field of one, that a name
+   refers to, and the subscripts on its last part. Fails if the name is not
+   such a variable."
+  input Absyn.ComponentRef cref;
+  input InstNode scope;
+  output ScriptValue value;
+  output list<Absyn.Subscript> subs;
+protected
+  String name;
+algorithm
+  (name, subs) := match cref
+    local
+      String n;
+      list<Absyn.Subscript> s;
+    case Absyn.CREF_IDENT(name = n, subscripts = s) then (n, s);
+    case Absyn.CREF_QUAL(name = n, subscripts = {}) then (n, {});
+  end match;
+
+  true := isScriptVariableScope(name, scope);
+  value := NFScriptVariables.get(name);
+
+  () := match cref
+    case Absyn.CREF_QUAL()
+      algorithm
+        (value, subs) := scriptFieldValue(cref.componentRef, value);
+      then
+        ();
+
+    else ();
+  end match;
+end lookupScriptVariable;
+
+function isScriptVariableScope
+  "Whether a script variable with the given name can be seen in the scope: the
+   top scope, or iterator scopes in it without an iterator of that name."
+  input String name;
+  input InstNode scope;
+  output Boolean res = false;
+protected
+  InstNode s = scope;
+  list<InstNode> locals;
+algorithm
+  while InstNode.isImplicit(s) loop
+    InstNode.IMPLICIT_SCOPE(locals = locals) := s;
+
+    if List.any(locals, function InstNode.isNamed(name = name)) then
+      return;
+    end if;
+
+    s := InstNode.parent(s);
+  end while;
+
+  res := InstNode.isTopScope(s);
+end isScriptVariableScope;
+
+function scriptFieldValue
+  input Absyn.ComponentRef cref "The name after the record.";
+  input output ScriptValue value;
+        output list<Absyn.Subscript> subs;
+algorithm
+  (value, subs) := match cref
+    case Absyn.CREF_IDENT() then (NFScriptVariables.field(value, cref.name), cref.subscripts);
+    case Absyn.CREF_QUAL(subscripts = {})
+      then scriptFieldValue(cref.componentRef, NFScriptVariables.field(value, cref.name));
+  end match;
+end scriptFieldValue;
+
+function isIntegerIndex
+  input Subscript sub;
+  output Boolean res;
+algorithm
+  res := match sub
+    case Subscript.INDEX(index = Expression.INTEGER()) then true;
+    else false;
+  end match;
+end isIntegerIndex;
 
 function instCrefComponent
   input ComponentRef cref;

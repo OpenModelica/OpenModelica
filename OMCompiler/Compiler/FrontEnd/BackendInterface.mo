@@ -39,6 +39,7 @@ encapsulated package BackendInterface
   description: Interface functions used to separate frontend and backend."
 
 public import Absyn;
+public import DAE;
 public import Values;
 
 protected
@@ -54,7 +55,7 @@ uniontype BackendInterfaceFunctions
     partialAppendLibrary appendLibrary;
     partialInitInstHashTable initInstHashTable;
     partialEvalScriptingFunction evalScriptingFunction;
-    partialLookupScriptVariable lookupScriptVariable;
+    partialScriptValueExp scriptValueExp;
   end BACKEND_INTERFACE_FUNCTIONS;
 end BackendInterfaceFunctions;
 
@@ -75,7 +76,7 @@ public function initializeWithoutBackend
 algorithm
   initializeBackendInterface(BACKEND_INTERFACE_FUNCTIONS(
     noBackendRewriteRules, keepExpression, noBackendLibrary, doNothing, noScriptingFunctions,
-    noScriptVariables));
+    noScriptValueExp));
 end initializeWithoutBackend;
 
 protected function noBackendRewriteRules
@@ -108,12 +109,13 @@ algorithm
   fail();
 end noScriptingFunctions;
 
-protected function noScriptVariables
-  input Absyn.ComponentRef cref;
+protected function noScriptValueExp
+  input Values.Value value;
+  input DAE.Type ty;
   output Absyn.Exp exp;
 algorithm
   fail();
-end noScriptVariables;
+end noScriptValueExp;
 
 public
 
@@ -181,19 +183,21 @@ algorithm
   result := func(name, args, info);
 end evalScriptingFunction;
 
-function lookupScriptVariable
-  "The value of a script variable, or of a field or element of one, as an
-   expression. Fails if the name is not a script variable."
-  input Absyn.ComponentRef cref;
+function scriptValueExp
+  "A value of a script variable as an expression, for a value that
+   NFScriptVariables does not keep as a literal. The type is that of the
+   variable, which gives the element type of an empty array."
+  input Values.Value value;
+  input DAE.Type ty;
   output Absyn.Exp exp;
 protected
   BackendInterfaceFunctions functions;
-  partialLookupScriptVariable func;
+  partialScriptValueExp func;
 algorithm
   functions := getGlobalRoot(Global.backendInterface);
-  func := functions.lookupScriptVariable;
-  exp := func(cref);
-end lookupScriptVariable;
+  func := functions.scriptValueExp;
+  exp := func(value, ty);
+end scriptValueExp;
 
 partial function partialNoRewriteRulesFrontEnd
   output Boolean noRules;
@@ -215,10 +219,11 @@ end partialAppendLibrary;
 partial function partialInitInstHashTable
 end partialInitInstHashTable;
 
-partial function partialLookupScriptVariable
-  input Absyn.ComponentRef cref;
+partial function partialScriptValueExp
+  input Values.Value value;
+  input DAE.Type ty;
   output Absyn.Exp exp;
-end partialLookupScriptVariable;
+end partialScriptValueExp;
 
 partial function partialEvalScriptingFunction
   input String name;

@@ -183,6 +183,7 @@ ReverseLookup3.mos \
 RunScript.mos \
 saveShort.mos \
 ScriptTypeNameIterators.mos \
+ScriptVariables.mos \
 saveTotalModel.mos \
 saveTotalModel2.mos \
 saveTotalModel3.mos \
