@@ -3044,7 +3044,6 @@ static fmiXBoolean isKnownWithoutColumn(const MODEL_DATA *modelData, fmiXValueRe
   return vr >= modelData->nVariablesReal && vr < modelData->nVariablesReal + modelData->nParametersReal;
 }
 
-#if OMC_FMI_VERSION == 2
 fmiXStatus FMIX(GetDirectionalDerivative)(fmiXComponent c,
     const fmiXValueReference vUnknown_ref[], size_t nUnknown,
     const fmiXValueReference vKnown_ref[] , size_t nKnown,
@@ -3129,7 +3128,6 @@ fmiXStatus FMIX(GetDirectionalDerivative)(fmiXComponent c,
   /***************************************/
   return fmiXOK;
 }
-#endif
 
 
 /***************************************************

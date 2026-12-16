@@ -849,7 +849,7 @@ fmi3Status fmi3DeserializeFMUState(fmi3Instance instance, const fmi3Byte seriali
  * Partial derivatives
  * ------------------------------------------------------------------------- */
 
-fmiXStatus omcGetDirectionalDerivative(fmiXComponent c,
+static fmi3Status fmu3GetDirectionalDerivative(fmiXComponent c,
     const fmi3ValueReference vUnknown_ref[], size_t nUnknown,
     const fmi3ValueReference vKnown_ref[] , size_t nKnown,
     const fmi3Float64 dvKnown[], fmi3Float64 dvUnknown[])
@@ -1112,7 +1112,7 @@ fmi3Status fmi3GetDirectionalDerivative(fmi3Instance instance, const fmi3ValueRe
     for (j = 0; j < count; j++)
       k[nSeed++] = (fmi3ValueReference)(knowns[i] - FMI3_REAL_VR_OFFSET + j);
   }
-  status = omcGetDirectionalDerivative(c, u, nSensitivity, k, nSeed, seed, sensitivity);
+  status = fmu3GetDirectionalDerivative(c, u, nSensitivity, k, nSeed, seed, sensitivity);
   free(u);
   free(k);
   return status;
