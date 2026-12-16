@@ -1,0 +1,46 @@
+// name: sparsityFillErrorCheck
+// keywords: NewBackend, jacobian, sparsity, codegen
+// status: correct
+// The sparsity fill code of the linear system evaluates the subscripts of
+// mod(k + 1, 3) at runtime. Their division check jumps to the _return label of
+// the fill function.
+
+loadString("
+model sparsityFillErrorCheck
+  parameter Real L = 0.1, R = 10;
+  Real il[3](each start = 0);
+  Real id[3];
+  Real vn[3];
+  Real vs[3] = {sin(time + k*2.0943951) for k in 0:2};
+equation
+  for k in 1:3 loop
+    L*der(il[k]) = vs[k] - vn[k];
+    R*id[k] = vn[k] - vn[mod(k, 3) + 1];
+  end for;
+  for k in 1:2 loop
+    il[k] = id[k] - id[mod(k + 1, 3) + 1];
+  end for;
+  il[1] + il[2] + il[3] = 0;
+end sparsityFillErrorCheck;
+"); getErrorString();
+
+setCommandLineOptions("--newBackend"); getErrorString();
+simulate(sparsityFillErrorCheck); getErrorString();
+val(il[1], 1);
+val(id[1], 1);
+// Result:
+// true
+// ""
+// true
+// ""
+// record SimulationResult
+//     resultFile = "sparsityFillErrorCheck_res.mat",
+//     simulationOptions = "startTime = 0.0, stopTime = 1.0, numberOfIntervals = 500, tolerance = 1e-6, method = 'auto', fileNamePrefix = 'sparsityFillErrorCheck', options = '', outputFormat = 'mat', variableFilter = '.*', cflags = '', simflags = ''",
+//     messages = "LOG_SUCCESS       | info    | The initialization finished successfully without homotopy method.
+// LOG_SUCCESS       | info    | The simulation finished successfully.
+// "
+// end SimulationResult;
+// ""
+// 0.24735597447021246
+// 0.07474427064270377
+// endResult

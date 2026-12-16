@@ -3401,7 +3401,9 @@ match sparsity
       <%fillCode%>
       inSysData->sparsePattern = sparsePatternFromPairs(&_sp_pairs, <%nCols%>);
       <%jacobianOffsetFrees(context)%>
+      _return: OMC_LABEL_UNUSED ;
       <%varFrees%>
+      if (OMC_ERROR_RAISED()) return;
 
       /* Compute coloring at runtime from the actual pattern (see initialResizableAnalyticJacobians).
        * nRows = inSysData->size (NLS equation count); nCols = number of seed directions. */
@@ -6304,7 +6306,9 @@ match sparsity
       <%loopResolve%>
       jacobian->sparsePattern = sparsePatternFromPairs(&_sp_pairs, <%patternCols%>);
       <%jacobianOffsetFrees(context)%>
+      _return: OMC_LABEL_UNUSED ;
       <%varFrees%>
+      if (OMC_ERROR_RAISED()) return 1;
 
       /* Compute coloring at runtime from the actual sparse pattern.
        * The WHOLEDIM-based C loops over-approximate array equations as dense

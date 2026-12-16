@@ -22,6 +22,7 @@ fillArrayConstructor.mos \
 mergedPipeSparsity.mos \
 mergedJunctionSparsity.mos \
 sparsityLiteralKeys.mos \
+sparsityFillErrorCheck.mos \
 sparsityScalarTemplates.mos \
 sparsityWholeMiddle.mos \
 sparsityNegatedAlias.mos \
