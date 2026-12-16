@@ -1,7 +1,7 @@
 //! The FMI 3.0 state machine the Rust runtime's FMUs serve their interfaces with,
 //! over the host's [`FmiHost`]/[`SimEngine`].
 //!
-//! Value references are `CodegenFMU3`'s (the same ones in the FMU's
+//! Value references are `FMUExport`'s (the same ones in the FMU's
 //! `modelDescription.xml`).
 
 #![no_std]
@@ -43,7 +43,7 @@ mod stdio {
     }
 }
 
-/// C's `logCategoriesNames`, which is also what `CodegenFMU3` declares in
+/// C's `logCategoriesNames`, which is also what `FMUExport` declares in
 /// `modelDescription.xml`. `logFmi3Call` is unused: the adapter logs no call trace.
 const CATEGORIES: [&str; 11] = [
     "logEvents",
@@ -280,7 +280,7 @@ pub trait FmiHost: SimEngine {
 // ── SimEngine over the merged module's shared linear memory ──────────────────
 
 // ── Value references ─────────────────────────────────────────────────────────
-/// vr -> `SimData` slot, agreeing with the `modelDescription.xml` `CodegenFMU3`
+/// vr -> `SimData` slot, agreeing with the `modelDescription.xml` `FMUExport`
 /// generated for this FMU. The blob carries the table sorted; instantiation
 /// expands it into a direct index, the value references being dense.
 struct Vrs {

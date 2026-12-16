@@ -179,6 +179,25 @@ fn registry() -> &'static BTreeMap<&'static str, Fallibility> {
         // ── DAEDump.mo: DAEDump.handwritten.rs ─────────────────────────────
         m.insert("DAEDump_dumpDAEStr", Fallible);
 
+        // ── FMUExport.mo: FMUExport.handwritten.rs ─────────────────────────
+        m.insert("FMUExport_modelDescription", Fallible);
+        m.insert("FMUExport_translateModelDescription", Fallible);
+        m.insert("FMUExport_lsDaeManifest", Fallible);
+        m.insert("FMUExport_terminalsAndIcons", Fallible);
+        m.insert("FMUExport_simulationFlagsJson", Fallible);
+        m.insert("FMUExport_defFile", Fallible);
+        m.insert("FMUExport_typeDefinitions", Fallible);
+        m.insert("FMUExport_modelDescriptionAttributes", Fallible);
+        m.insert("FMUExport_numberOfEventIndicators", Fallible);
+
+        // ── FMUExportC.mo: FMUExportC.handwritten.rs ───────────────────────
+        m.insert("FMUExportC_translateModel", Fallible);
+        m.insert("FMUExportC_settingsFile", Fallible);
+
+        // ── FMUImport.mo: FMUImport.handwritten.rs ─────────────────────────
+        m.insert("FMUImport_importFMUModelica", Fallible);
+        m.insert("FMUImport_importFMUModelDescription", Fallible);
+
         // ── TotalModelResourcesExt.mo ──────────────────────────────────────
         m.insert("TotalModelResourcesExt_copyUsedFiles", Infallible); // reports copy failures
 

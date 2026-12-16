@@ -9,6 +9,7 @@
 // mmtorust-drops: tryWrapString blockFile iterSeparatorFile iterSeparatorAlignWrapFile
 // mmtorust-drops: iterAlignWrapFile tryWrapFile getTextOpaqueFile stringFile
 // mmtorust-drops: newlineFile textFileTell handleTok
+// mmtorust-exports: TextWriter push_xml push_int
 //
 // The text engine of Tpl.mo. A text is a (buffer, length) view of an
 // append-only token vector: appending to the handle that owns the tip pushes
@@ -1161,4 +1162,299 @@ fn newlineFile(file: &File::File, st: &mut FileState) -> Result<()> {
     st.nchars = st.aind;
     st.isstart = true;
     Ok(())
+}
+
+/// Writes text into a String with the layout rules of Tpl, for templates
+/// ported to Rust: the indentation is written before the first text of a
+/// line, `soft_nl` does nothing at the start of a text, and an iteration
+/// leaves out the items that write nothing.
+#[derive(Default)]
+pub struct TextWriter {
+    pub out: String,
+    ind: usize,
+    start: bool,
+    mark: usize,
+}
+
+impl TextWriter {
+    pub fn new() -> Self {
+        Self::with_capacity(0)
+    }
+
+    pub fn with_capacity(n: usize) -> Self {
+        Self {
+            out: String::with_capacity(n),
+            ind: 0,
+            start: true,
+            mark: 0,
+        }
+    }
+
+    /// A writer for a text that is written later with `append`, at the
+    /// indentation of `self` and at the start of a line if `start`.
+    pub fn sub(&self, start: bool) -> Self {
+        Self {
+            out: String::new(),
+            ind: self.ind,
+            start,
+            mark: 0,
+        }
+    }
+
+    pub fn append(&mut self, sub: &TextWriter) {
+        if !sub.out.is_empty() {
+            self.out.push_str(&sub.out);
+            self.start = sub.start;
+        }
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.out.is_empty()
+    }
+
+    /// The position to go back to with `restore`, to drop a text that turns
+    /// out to be empty.
+    pub fn save(&self) -> (usize, bool) {
+        (self.out.len(), self.start)
+    }
+
+    pub fn restore(&mut self, (len, start): (usize, bool)) {
+        self.out.truncate(len);
+        self.start = start;
+    }
+
+    /// Writes the indentation if a line starts here.
+    #[inline]
+    pub fn begin(&mut self) {
+        if self.start {
+            self.spaces(self.ind);
+            self.start = false;
+        }
+    }
+
+    fn spaces(&mut self, mut n: usize) {
+        const SPACES: &str = "                                ";
+        while n > SPACES.len() {
+            self.out.push_str(SPACES);
+            n -= SPACES.len();
+        }
+        self.out.push_str(&SPACES[..n]);
+    }
+
+    /// Template text. Each line is indented, also an empty one.
+    pub fn lit(&mut self, s: &str) {
+        let mut rest = s;
+        while let Some(p) = rest.find('\n') {
+            if self.start {
+                self.spaces(self.ind);
+            }
+            self.out.push_str(&rest[..=p]);
+            self.start = true;
+            rest = &rest[p + 1..];
+        }
+        if !rest.is_empty() {
+            self.begin();
+            self.out.push_str(rest);
+        }
+    }
+
+    /// Tpl.writeStr: the lines are indented, the empty lines are not.
+    pub fn s(&mut self, s: &str) {
+        if !s.as_bytes().contains(&b'\n') {
+            if !s.is_empty() {
+                self.begin();
+                self.out.push_str(s);
+            }
+            return;
+        }
+        let mut rest = s;
+        while !rest.is_empty() {
+            if let Some(r) = rest.strip_prefix('\n').or_else(|| rest.strip_prefix("\r\n")) {
+                self.nl();
+                rest = r;
+                continue;
+            }
+            match rest.find('\n') {
+                None => {
+                    self.begin();
+                    self.out.push_str(rest);
+                    rest = "";
+                }
+                Some(p) => {
+                    let end = if rest.as_bytes()[p - 1] == b'\r' { p - 1 } else { p };
+                    self.begin();
+                    self.out.push_str(&rest[..end]);
+                    self.nl();
+                    rest = &rest[p + 1..];
+                }
+            }
+        }
+    }
+
+    pub fn int(&mut self, i: impl Into<i64>) {
+        self.begin();
+        push_int(&mut self.out, i.into());
+    }
+
+    pub fn real(&mut self, r: metamodelica::Real) {
+        self.begin();
+        self.out.push_str(&metamodelica::realString(r));
+    }
+
+    pub fn bool(&mut self, b: bool) {
+        self.begin();
+        self.out.push_str(if b { "true" } else { "false" });
+    }
+
+    /// Util.escapeModelicaStringToXmlString.
+    pub fn xml(&mut self, s: &str) {
+        if !s.is_empty() {
+            self.begin();
+            push_xml(&mut self.out, s);
+        }
+    }
+
+    pub fn nl(&mut self) {
+        self.out.push('\n');
+        self.start = true;
+    }
+
+    pub fn soft_nl(&mut self) {
+        if !self.start && self.out.len() > self.mark {
+            self.nl();
+        }
+    }
+
+    /// A text of its own, like a template call: `soft_nl` does nothing
+    /// before its first text.
+    pub fn text<R>(&mut self, f: impl FnOnce(&mut Self) -> R) -> R {
+        let mark = std::mem::replace(&mut self.mark, self.out.len());
+        let r = f(self);
+        self.mark = mark;
+        r
+    }
+
+    /// A text indented by `w`. In the middle of a line, `w` spaces are
+    /// written before it if it is not empty.
+    pub fn indent<R>(&mut self, w: usize, f: impl FnOnce(&mut Self) -> R) -> R {
+        let pos = self.out.len();
+        let mid = !self.start;
+        if mid {
+            self.spaces(w);
+        }
+        let mark = std::mem::replace(&mut self.mark, self.out.len());
+        self.ind += w;
+        let r = f(self);
+        self.ind -= w;
+        if mid && self.out.len() == self.mark {
+            self.out.truncate(pos);
+        }
+        self.mark = mark;
+        r
+    }
+
+    /// An iteration with a separator, "\n" for a new line.
+    pub fn iter<T>(&mut self, items: impl IntoIterator<Item = T>, sep: &str, mut f: impl FnMut(&mut Self, T)) {
+        let _ = self.try_iter_align(items, sep, 0, "", |w, item| {
+            f(w, item);
+            Ok(())
+        });
+    }
+
+    pub fn lines<T>(&mut self, items: impl IntoIterator<Item = T>, f: impl FnMut(&mut Self, T)) {
+        self.iter(items, "\n", f);
+    }
+
+    pub fn try_iter<T>(
+        &mut self,
+        items: impl IntoIterator<Item = T>,
+        sep: &str,
+        f: impl FnMut(&mut Self, T) -> Result<()>,
+    ) -> Result<()> {
+        self.try_iter_align(items, sep, 0, "", f)
+    }
+
+    pub fn try_lines<T>(
+        &mut self,
+        items: impl IntoIterator<Item = T>,
+        f: impl FnMut(&mut Self, T) -> Result<()>,
+    ) -> Result<()> {
+        self.try_iter_align(items, "\n", 0, "", f)
+    }
+
+    /// An iteration where each `align`th separator is `align_sep`.
+    pub fn try_iter_align<T>(
+        &mut self,
+        items: impl IntoIterator<Item = T>,
+        sep: &str,
+        align: usize,
+        align_sep: &str,
+        mut f: impl FnMut(&mut Self, T) -> Result<()>,
+    ) -> Result<()> {
+        let mark = self.mark;
+        let mut kept = 0;
+        for item in items {
+            let (len, start) = (self.out.len(), self.start);
+            if kept > 0 {
+                match if align > 0 && kept % align == 0 { align_sep } else { sep } {
+                    "\n" => self.nl(),
+                    "" => self.begin(),
+                    s => self.lit(s),
+                }
+            }
+            self.mark = self.out.len();
+            let res = f(self, item);
+            if self.out.len() == self.mark {
+                self.out.truncate(len);
+                self.start = start;
+            } else {
+                kept += 1;
+            }
+            if res.is_err() {
+                self.mark = mark;
+                return res;
+            }
+        }
+        self.mark = mark;
+        Ok(())
+    }
+}
+
+/// Util.escapeModelicaStringToXmlString.
+pub fn push_xml(out: &mut String, s: &str) {
+    let mut start = 0;
+    for (i, b) in s.bytes().enumerate() {
+        let entity = match b {
+            b'&' => "&amp;",
+            b'"' => "&quot;",
+            b'<' => "&lt;",
+            b'>' => "&gt;",
+            b'\n' => "&#10;",
+            b'\r' => "&#13;",
+            _ => continue,
+        };
+        out.push_str(&s[start..i]);
+        out.push_str(entity);
+        start = i + 1;
+    }
+    out.push_str(&s[start..]);
+}
+
+pub fn push_int(out: &mut String, i: i64) {
+    let mut buf = [0u8; 20];
+    let mut n = buf.len();
+    let mut u = i.unsigned_abs();
+    loop {
+        n -= 1;
+        buf[n] = b'0' + (u % 10) as u8;
+        u /= 10;
+        if u == 0 {
+            break;
+        }
+    }
+    if i < 0 {
+        n -= 1;
+        buf[n] = b'-';
+    }
+    out.push_str(std::str::from_utf8(&buf[n..]).unwrap());
 }

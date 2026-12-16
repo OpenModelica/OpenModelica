@@ -10164,7 +10164,7 @@ algorithm
       algorithm
         BackendVariable.getVar(cr, globalKnownVars);
       then SimCodeVar.INPUT();
-    // move to SimCodeVar from CodegenFMUCommon.tpl inorder to calculate the initial attributes from fmi export
+    // move to SimCodeVar from FMUExport inorder to calculate the initial attributes from fmi export
     case (BackendDAE.VAR(varKind = BackendDAE.PARAM()), _, true) then SimCodeVar.PARAMETER(); //causality = parameter
     case (BackendDAE.VAR(varKind = BackendDAE.PARAM()), _, false) then SimCodeVar.CALCULATED_PARAMETER(); // causality = calculatedParameter
     else SimCodeVar.LOCAL();
@@ -12841,7 +12841,7 @@ end addFMI3Figures;
 
 public function getFMI3Figures
   "The model's Documentation(figures=...) annotation, resolved against the exported
-   SimVars, for CodegenFMU3 to emit as the OpenModelica <Figures> vendor annotation.
+   SimVars, for FMUExport to emit as the OpenModelica <Figures> vendor annotation.
    Curves that do not reference an exported variable (and plots/figures thereby left
    empty) are dropped; an empty result writes no annotation. C and wasm FMU export."
   input SimCode.SimCode simCode;

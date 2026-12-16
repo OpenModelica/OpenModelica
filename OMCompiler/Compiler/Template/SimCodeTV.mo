@@ -1338,11 +1338,6 @@ package SimCodeCodegenUtil
     output list<SimCode.ClockedPartition> clockedPartitions;
   end getClockedPartitions;
 
-  function countDynamicExternalFunctions
-    input list<SimCodeFunction.Function> inFncLst;
-    output Integer outDynLoadFuncs;
-  end countDynamicExternalFunctions;
-
   function eqInfo
     input SimCode.SimEqSystem eq;
     output builtin.SourceInfo info;
@@ -1353,17 +1348,6 @@ package SimCodeCodegenUtil
     output list<list<Integer>> outIndexes;
   end dimsToAllIndexes;
 
-  function getEnumerationTypes
-    input SimCodeVar.SimVars inVars;
-    output list<SimCodeVar.SimVar> outVars;
-  end getEnumerationTypes;
-
-  function getStateSimVarIndexFromIndex
-    input list<SimCodeVar.SimVar> inStateVars;
-    input Integer inIndex;
-    output Integer outVariableIndex;
-  end getStateSimVarIndexFromIndex;
-
   function getScalarElements
     input SimCodeVar.SimVar var;
     output list<SimCodeVar.SimVar> elts;
@@ -1373,11 +1357,6 @@ package SimCodeCodegenUtil
     input SimCodeVar.SimVar inVar;
     output Integer outVariableIndex;
   end getVariableIndex;
-
-  function getVariableFMIIndex
-    input SimCodeVar.SimVar inVar;
-    output Integer outIndex;
-  end getVariableFMIIndex;
 
   function getMaxSimEqSystemIndex
     input SimCode.SimCode simCode;
@@ -1390,62 +1369,6 @@ package SimCodeCodegenUtil
     input Boolean inElimNegAliases;
     output String outValueReference;
   end getValueReference;
-
-  function getFMI3ValueReference
-    input SimCodeVar.SimVar inSimVar;
-    input SimCode.SimCode inSimCode;
-    output String outValueReference;
-  end getFMI3ValueReference;
-
-  function fmi3UnknownDependencyAttributes
-    input SimCode.SimCode simCode;
-    input SimCode.FmiUnknown unknown;
-    output String attributes;
-  end fmi3UnknownDependencyAttributes;
-
-  function getFMI3ValueReferenceFromFMIIndex
-    input SimCode.SimCode inSimCode;
-    input Integer inFMIIndex;
-    output String outValueReference;
-  end getFMI3ValueReferenceFromFMIIndex;
-
-  function fmiDependenciesString
-    input list<Integer> dependencies;
-    output String str;
-  end fmiDependenciesString;
-
-  function fmiDependenciesKindString
-    input list<String> kinds;
-    output String str;
-  end fmiDependenciesKindString;
-
-  function fmi3ArrayView
-    input SimCode.SimCode simCode;
-    output SimCode.SimCode view;
-  end fmi3ArrayView;
-
-  function fmi3Arrays
-    input SimCode.SimCode simCode;
-    output list<tuple<Integer, Integer>> arrays;
-  end fmi3Arrays;
-
-  function cacheFMI3ValueReferences
-    input SimCode.SimCode simCode;
-    output String dummy;
-  end cacheFMI3ValueReferences;
-
-  function clearFMI3ValueReferences
-    output String dummy;
-  end clearFMI3ValueReferences;
-
-  function cacheFMI3VariableAliases
-    input SimCode.SimCode simCode;
-    output String dummy;
-  end cacheFMI3VariableAliases;
-
-  function clearFMI3VariableAliases
-    output String dummy;
-  end clearFMI3VariableAliases;
 
   function numScalarElems
     input list<SimCodeVar.SimVar> vars;
@@ -1586,96 +1509,6 @@ package SimCodeCodegenUtil
     output list<String> subscripts;
   end arrayElementSubscripts;
 
-  function fmuStateValueReferences
-    input SimCode.SimCode simCode;
-    input Boolean derivatives;
-    output list<Integer> vrs;
-  end fmuStateValueReferences;
-
-  function fmuRealVariableNumbers
-    input list<SimCodeVar.SimVar> vars;
-    input SimCode.SimCode simCode;
-    output list<tuple<Integer, Integer>> vrIndexes;
-  end fmuRealVariableNumbers;
-
-  function fmuOutputDerivatives
-    input SimCode.SimCode simCode;
-    input String fmuType;
-    output list<tuple<Integer, Integer>> vrs;
-  end fmuOutputDerivatives;
-
-  function fmuInitialUnknowns
-    input SimCode.SimCode simCode;
-    input Boolean knowns;
-    output list<tuple<Integer, Integer>> vrIndexes;
-  end fmuInitialUnknowns;
-
-  function getFMI3ArrayStart
-    input SimCodeVar.SimVar var;
-    output String out;
-  end getFMI3ArrayStart;
-
-  function getFMI3StateInitialStr
-    input SimCodeVar.SimVar var;
-    output String str;
-  end getFMI3StateInitialStr;
-
-  function getFMI3StateStart
-    input SimCodeVar.SimVar var;
-    output String out;
-  end getFMI3StateStart;
-
-  function fmuExternalLibraries
-    input list<String> libs;
-    output list<String> names;
-  end fmuExternalLibraries;
-
-  function getFMI3Terminals
-    input SimCode.SimCode simCode;
-    input Boolean scalarize;
-    output list<SimCode.FmiTerminal> terminals;
-  end getFMI3Terminals;
-
-  function getFMI3VisualizationResource
-    input SimCode.SimCode simCode;
-    output String resource;
-  end getFMI3VisualizationResource;
-
-  function isFMI3NestableAlias
-    input SimCodeVar.SimVar simVar;
-    output Boolean nestable;
-  end isFMI3NestableAlias;
-
-  function getFMI3VariableAliases
-    input SimCode.SimCode simCode;
-    input SimCodeVar.SimVar canonical;
-    output list<SimCodeVar.SimVar> aliases;
-  end getFMI3VariableAliases;
-
-  function getFMI3Clocks
-    input SimCode.SimCode simCode;
-    output list<SimCode.FmiClock> clocks;
-  end getFMI3Clocks;
-
-  function getFMI3TimeValueReference
-    input SimCode.SimCode inSimCode;
-    output String outValueReference;
-  end getFMI3TimeValueReference;
-
-  function getFMI3DaeModeValueReference
-    input SimCode.SimCode simCode;
-    output String vr;
-  end getFMI3DaeModeValueReference;
-
-  function fmi3DaeResiduals
-    input SimCode.SimCode simCode;
-    output list<tuple<String, String>> residuals;
-  end fmi3DaeResiduals;
-
-  function fmiLsDaeVersion
-    output String version;
-  end fmiLsDaeVersion;
-
   function getVarIndexListByMapping
     input HashTableCrIListArray.HashTable iVarToArrayIndexMapping;
     input DAE.ComponentRef iVarName;
@@ -1712,12 +1545,6 @@ package SimCodeCodegenUtil
     input list<SimCode.SubPartition> inSubPartitions;
     output list<SimCode.SimEqSystem> outEqs;
   end getClockedEquations;
-
-  function getClockIndex
-    input SimCodeVar.SimVar simVar;
-    input SimCode.SimCode simCode;
-    output Option<Integer> clockIndex;
-  end getClockIndex;
 
   function getSimEqSysForIndex
     input Integer idx;
@@ -1885,12 +1712,6 @@ package SimCodeCodegenUtil
     output Integer vr;
   end lookupVRForRealOutputDerivative;
 
-  function maxOutputDerivativeOrder
-    input SimCode.SimCode simCode;
-    input String fmuType;
-    output Integer order;
-  end maxOutputDerivativeOrder;
-
   function unbalancedEqSystemPartition
     input list<SimCode.SimEqSystem> inList;
     input Integer maxLength;
@@ -1912,11 +1733,6 @@ package SimCodeCodegenUtil
     input Boolean hasIter;
     output DAE.Exp outExp;
   end stripAsubIfNoIter;
-
-  function getFmiInitialAttributeStr
-    input SimCodeVar.SimVar simVar;
-    output String out_string;
-  end getFmiInitialAttributeStr;
 
   function getExpNominal
     input DAE.Exp exp;
@@ -2040,6 +1856,39 @@ package SimCodeFunctionUtil
   end functionBodyContext;
 
 end SimCodeFunctionUtil;
+
+package FMUExport
+  function modelDescription
+    input SimCode.SimCode simCode;
+    input String guid;
+    input String FMUVersion;
+    input String FMUType;
+    input list<String> sourceFiles;
+    output String text;
+  end modelDescription;
+
+  function defFile
+    input SimCode.SimCode simCode;
+    input String FMUVersion;
+    output String text;
+  end defFile;
+
+  function typeDefinitions
+    input SimCode.SimCode simCode;
+    output String text;
+  end typeDefinitions;
+
+  function modelDescriptionAttributes
+    input SimCode.SimCode simCode;
+    input String guid;
+    output String text;
+  end modelDescriptionAttributes;
+
+  function numberOfEventIndicators
+    input SimCode.SimCode simCode;
+    output Integer n;
+  end numberOfEventIndicators;
+end FMUExport;
 
 package BackendDAE
 
@@ -3790,11 +3639,6 @@ package Util
     output Type_a out;
   end getOption;
 
-  function hashFileNamePrefix
-    input String inFileNamePrefix;
-    output String hashStr;
-  end hashFileNamePrefix;
-
 end Util;
 
 package List
@@ -4260,10 +4104,6 @@ package Config
    usage: omc [--target=clang|msvc|wsl], default to 'clang'."
     output String outCodeTarget;
   end simulationCodeTarget;
-
-  function targetIsMinGWForMSVC
-    output Boolean b;
-  end targetIsMinGWForMSVC;
 
   function profileHtml
     output Boolean outBoolean;

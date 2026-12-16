@@ -39,8 +39,6 @@ import interface SimCodeTV;
 import interface SimCodeBackendTV;
 import CodegenUtil.*;
 import CodegenCppCommon;
-import CodegenFMUCommon;
-import CodegenFMU2;
 
 template modelInitXMLFile(SimCode simCode, String numRealVars, String numIntVars, String numBoolVars, String numStringVars, String FMUVersion, String FMUType, String FMUGuid, Boolean generateFMUModelDescription, String generatorComments, Text& complexStartExpressions, Text stateDerVectorName)
  "Generate a xml file that contains informations for initialization or for the FMU-structure"
@@ -52,8 +50,8 @@ template modelInitXMLFile(SimCode simCode, String numRealVars, String numIntVars
       //let jacobianMatrices = jacobianMatricesXML(simCode.jacobianMatrices)
       let descriptionTag = if generateFMUModelDescription then "fmiModelDescription" else "ModelDescription"
       let fmiDescriptionAttributes = if generateFMUModelDescription then fmiDescriptionAttributes(simCode, FMUVersion, FMUType, FMUGuid) else 'modelName="<%dotPath(modelInfo.name)%>" generationTool="OpenModelica Compiler <%getVersionNr()%>"'
-      let fmiTypeDefinitions = if generateFMUModelDescription then CodegenFMUCommon.fmiTypeDefinitions(simCode)
-      let fmiDefaultExperiment = if generateFMUModelDescription then CodegenFMUCommon.DefaultExperiment(simulationSettingsOpt) else defaultExperiment(simulationSettingsOpt)
+      let fmiTypeDefinitions = if generateFMUModelDescription then FMUExport.typeDefinitions(simCode)
+      let fmiDefaultExperiment = if generateFMUModelDescription then fmuDefaultExperiment(simulationSettingsOpt) else defaultExperiment(simulationSettingsOpt)
       <<
       <?xml version="1.0" encoding="UTF-8"?>
       <!--Generated with the modifications: <%generatorComments%> -->
@@ -87,9 +85,16 @@ template defaultExperiment(Option<SimulationSettings> simulationSettingsOpt)
       '<DefaultExperiment startTime="<%s.startTime%>" stopTime="<%s.stopTime%>" stepSize="<%s.stepSize%>" tolerance="<%s.tolerance%>" solver="<%Util.escapeModelicaStringToXmlString(s.method)%>" outputFormat="<%Util.escapeModelicaStringToXmlString(s.outputFormat)%>" variableFilter="<%Util.escapeModelicaStringToXmlString(s.variableFilter)%>"/>'
 end defaultExperiment;
 
+template fmuDefaultExperiment(Option<SimulationSettings> simulationSettingsOpt)
+::=
+  match simulationSettingsOpt
+    case SOME(s as SIMULATION_SETTINGS(__)) then
+      '<DefaultExperiment startTime="<%s.startTime%>" stopTime="<%s.stopTime%>" tolerance="<%s.tolerance%>" stepSize="<%s.stepSize%>"/>'
+end fmuDefaultExperiment;
+
 template fmiDescriptionAttributes(SimCode simCode, String FMUVersion, String FMUType, String FMUGuid)
 ::=
-  if isFMIVersion20(FMUVersion) then CodegenFMU2.fmiModelDescriptionAttributes(simCode,FMUGuid)
+  if isFMIVersion20(FMUVersion) then FMUExport.modelDescriptionAttributes(simCode,FMUGuid)
   else fmiModelDescriptionAttributes(simCode,FMUGuid)
 end fmiDescriptionAttributes;
 
@@ -105,10 +110,10 @@ template fmiModelDescriptionAttributes(SimCode simCode, String guid)
       let author = ''
       let version= ''
       let generationTool= 'OpenModelica Compiler <%getVersionNr()%>'
-      let generationDateAndTime = CodegenFMUCommon.xsdateTime(Util.getCurrentDateTime())
+      let generationDateAndTime = xsdateTime(Util.getCurrentDateTime())
       let variableNamingConvention = 'structured'
       let numberOfContinuousStates = vi.numStateVars
-      let numberOfEventIndicators = CodegenFMUCommon.getNumberOfEventIndicators(simCode)
+      let numberOfEventIndicators = FMUExport.numberOfEventIndicators(simCode)
       <<
       fmiVersion="<%fmiVersion%>"
       modelName="<%modelName%>"
@@ -121,6 +126,13 @@ template fmiModelDescriptionAttributes(SimCode simCode, String guid)
       numberOfEventIndicators="<%numberOfEventIndicators%>"
       >>
 end fmiModelDescriptionAttributes;
+
+template xsdateTime(DateTime dt)
+ "YYYY-MM-DDThh:mm:ssZ"
+::=
+  match dt
+  case DATETIME(__) then '<%year%>-<%twodigit(mon)%>-<%twodigit(mday)%>T<%twodigit(hour)%>:<%twodigit(min)%>:<%twodigit(sec)%>Z'
+end xsdateTime;
 
 template modelVariablesXML(SimCode simCode, ModelInfo modelInfo, HashTableCrIListArray.HashTable varToArrayIndexMapping, String indexForUndefinedReferencesReal,
                            String indexForUndefinedReferencesInt, String indexForUndefinedReferencesBool, String indexForUndefinedReferencesString,
@@ -160,7 +172,7 @@ template scalarVariableXML(SimCode simCode, SimVar simVar, HashTableCrIListArray
 ::=
   match simVar
     case SIMVAR(type_ = T_ARRAY(), arrayCref = SOME(__)) then
-      let variableCode = if generateFMUModelDescription then CodegenFMUCommon.ScalarVariableType(simVar) else
+      let variableCode = if generateFMUModelDescription then fmuScalarVariableType(simVar) else
                                                              ScalarVariableType(simCode, name, aliasvar, unit, displayUnit, minValue, maxValue, initialValue, nominalValue, isFixed, type_, complexStartExpressions, stateDerVectorName)
       <<
       <ArrayVariable <%scalarVariableAttributeXML(simVar, simCode, indexForUndefinedReferences, generateFMUModelDescription)%>>
@@ -178,7 +190,7 @@ template scalarVariableXML(SimCode simCode, SimVar simVar, HashTableCrIListArray
         scalarVariableXML(simCode, var, varToArrayIndexMapping, indexForUndefinedReferences, generateFMUModelDescription, complexStartExpressionsForScalarsUnused, stateDerVectorName)
         ;separator="\n"%>'
     case SIMVAR(__) then
-      let variableCode = if generateFMUModelDescription then CodegenFMUCommon.ScalarVariableType(simVar) else
+      let variableCode = if generateFMUModelDescription then fmuScalarVariableType(simVar) else
                                                              ScalarVariableType(simCode, name, aliasvar, unit, displayUnit, minValue, maxValue, initialValue, nominalValue, isFixed, type_, complexStartExpressions, stateDerVectorName)
       <<
       <ScalarVariable <%scalarVariableAttributeXML(simVar, simCode, indexForUndefinedReferences, generateFMUModelDescription)%>>
@@ -187,6 +199,44 @@ template scalarVariableXML(SimCode simCode, SimVar simVar, HashTableCrIListArray
       >>
 end scalarVariableXML;
 
+template fmuScalarVariableType(SimVar simvar)
+::=
+match simvar
+case SIMVAR(__) then
+  match type_
+    case T_INTEGER(__) then '<Integer<%fmuStartString(simvar)%>/>'
+    case T_REAL(__) then '<Real<%fmuStartString(simvar)%>/>'
+    case T_BOOL(__) then '<Boolean<%fmuStartString(simvar)%>/>'
+    case T_STRING(__) then '<String<%fmuStartString(simvar)%>/>'
+    case T_ENUMERATION(__) then '<Enumeration declaredType="<%AbsynUtil.pathString(path, ".", false, false)%>"<%fmuStartString(simvar)%>/>'
+    else 'UNKOWN_TYPE'
+end fmuScalarVariableType;
+
+template fmuStartString(SimVar simvar)
+::=
+match simvar
+case SIMVAR(initialValue = initialValue, causality = causality, type_ = type_) then
+  match initialValue
+    case SOME(e as ICONST(__)) then ' start="<%initValXml(e, "")%>"'
+    case SOME(e as RCONST(__)) then ' start="<%initValXml(e, "")%>"'
+    case SOME(e as SCONST(__)) then ' start="<%initValXml(e, "")%>"'
+    case SOME(e as BCONST(__)) then ' start="<%initValXml(e, "")%>"'
+    case SOME(e as ENUM_LITERAL(__)) then ' start="<%initValXml(e, "")%>"'
+    else
+      match causality
+        case SOME(INPUT(__)) then ' start="<%initDefaultValXml(type_)%>"'
+        else ''
+end fmuStartString;
+
+template fmuCausality(Option<Causality> c)
+::=
+match c
+  case SOME(NONECAUS(__)) then "none"
+  case SOME(OUTPUT(__)) then "output"
+  case SOME(INPUT(__)) then "input"
+  else "internal"
+end fmuCausality;
+
 template scalarVariableAttributeXML(SimVar simVar, SimCode simCode, String indexForUndefinedReferences, Boolean generateFMUModelDescription)
  "Generates code for ScalarVariable Attribute file for FMU target."
 ::=
@@ -194,7 +244,7 @@ template scalarVariableAttributeXML(SimVar simVar, SimCode simCode, String index
     case SIMVAR(source = SOURCE(info = info)) then
       let valueReference = SimCodeCodegenUtil.getValueReference(simVar, simCode, true)
       let alias = getAliasAttribute(aliasvar)
-      let causalityAtt = if generateFMUModelDescription then CodegenFMUCommon.getCausality(causality) else initCausality(causality)
+      let causalityAtt = if generateFMUModelDescription then fmuCausality(causality) else initCausality(causality)
       let variability = getVariablity(varKind)
       let description = if comment then 'description="<%Util.escapeModelicaStringToXmlString(comment)%>"'
       let hr = match hideResult case SOME(bval) then '<%bval%>'

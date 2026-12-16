@@ -33,30 +33,31 @@
  *
  */
 
-// The modelDescription.xml of an FMU, dispatched on the FMI version.
+encapsulated package FMUExportC
+" file:        FMUExportC.mo
+  package:     FMUExportC
+  description: The C sources of an FMU. Implemented in
+               OpenModelica.rs/openmodelica_codegen_fmu_c/src/FMUExportC.handwritten.rs."
 
-package CodegenFMUModelDescription
+public import SimCode;
 
-import interface SimCodeTV;
-import interface SimCodeBackendTV;
-import CodegenFMU2;
-import CodegenFMU3;
+public function translateModel
+  "Writes the C sources, modelDescription.xml and the other files of the FMU."
+  input SimCode.SimCode simCode;
+  input String guid;
+  input String FMUVersion;
+  input String FMUType;
+  input list<String> sourceFiles;
+  external "C" FMUExportC_translateModel(simCode, guid, FMUVersion, FMUType, sourceFiles);
+end translateModel;
 
-template fmuModelDescriptionFile(SimCode simCode, String guid, String FMUVersion, String FMUType, list<String> sourceFiles)
- "Generates code for ModelDescription file for FMU target."
-::=
-match simCode
-case SIMCODE(__) then
-  <<
-  <?xml version="1.0" encoding="UTF-8"?>
-  <%
-  if isFMIVersion30(FMUVersion) then CodegenFMU3.fmiModelDescription(simCode, guid, FMUType, sourceFiles)
-  else CodegenFMU2.fmiModelDescription(simCode, guid, FMUType, sourceFiles)
-  %>
-  >>
-end fmuModelDescriptionFile;
+public function settingsFile
+  "Writes omc_simulation_settings.h of the FMU sources."
+  input SimCode.SimCode simCode;
+  input String solverDefines;
+  input String fileName;
+  external "C" FMUExportC_settingsFile(simCode, solverDefines, fileName);
+end settingsFile;
 
-annotation(__OpenModelica_Interface="codegen_fmu");
-end CodegenFMUModelDescription;
-
-// vim: filetype=susan sw=2 sts=2
+annotation(__OpenModelica_Interface="codegen_fmu_c");
+end FMUExportC;

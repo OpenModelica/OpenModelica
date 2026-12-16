@@ -3917,7 +3917,7 @@ fn model_functions(
 }
 
 /// What `<Model>_FMU.c` gives the FMU runtime of the C+Rust runtime
-/// (`CodegenFMU.fmumodel_identifierFile`), so the same module is an FMU's model.
+/// (`FMUExportC.translateModel`), so the same module is an FMU's model.
 fn fmu_glue(sim_code: &SimCode::SimCode, prefix: &str) -> Option<Vec<Work>> {
     use openmodelica_codegen_util::SimCodeCodegenUtil;
     let arrays = SimCodeCodegenUtil::fmi3Arrays(&metamodelica::Ref::new(sim_code.clone())).ok()?;
@@ -3968,7 +3968,7 @@ pub(super) fn set_fmu_type(fmu_type: &str) {
     FMU_TYPE.set(fmu_type.to_string());
 }
 
-/// `omc_fmu_model` of `fmi-export/fmu_model.h` (`CodegenFMU.fmuModel`).
+/// `omc_fmu_model` of `fmi-export/fmu_model.h` (`FMUExportC.translateModel`).
 fn fmu_model(sim_code: &SimCode::SimCode, guid: &str) -> Option<Work> {
     use openmodelica_codegen_util::SimCodeCodegenUtil as U;
     let sc = metamodelica::Ref::new(sim_code.clone());

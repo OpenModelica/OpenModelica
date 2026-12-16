@@ -135,7 +135,7 @@ end translateModel;
 
 /* public */ template simulationHeaderFile(SimCode simCode)
   "Generates code for main C file for simulation target.
-   used in Compiler/Template/CodegenFMU.tpl"
+   used by FMUExportC"
 ::=
   let modelNamePrefixStr = modelNamePrefix(simCode)
   match simCode
@@ -7798,7 +7798,7 @@ end equationIfEquationAssign;
 
 /* public */ template simulationLiteralsFile(String filePrefix, list<Exp> literals)
   "Generates the content of the C file for literals in the simulation case.
-  used in Compiler/Template/CodegenFMU.tpl"
+  used by FMUExportC"
 ::=
   <<
   #ifdef __cplusplus
@@ -7819,7 +7819,7 @@ end simulationLiteralsFile;
 
 /* public */ template simulationFunctionsFile(String filePrefix, list<SimCodeFunction.Function> functions, list<SimGenericCall> genericCalls)
  "Generates the content of the C file for functions in the simulation case.
-  used in Compiler/Template/CodegenFMU.tpl"
+  used by FMUExportC"
 ::=
   let()= textFile( "[\n" + (functions |> fn => match fn case fn as EXTERNAL_FUNCTION(__) then '"<%fn.extName%>"'; separator=",\n") + "\n]", '<%filePrefix%>_external_functions.json')
   <<
@@ -7876,7 +7876,7 @@ end simulationParModelicaKernelsFile;
 
 /* public */ template simulationFunctionsHeaderFile(String filePrefix, list<SimCodeFunction.Function> functions, list<RecordDeclaration> recordDecls, list<SimGenericCall> genericCalls)
  "Generates the content of the C file for functions in the simulation case.
-  used in Compiler/Template/CodegenFMU.tpl"
+  used by FMUExportC"
 ::=
   let &staticPrototypes = buffer ""
   <<

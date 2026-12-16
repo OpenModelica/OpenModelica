@@ -287,7 +287,7 @@ algorithm
 end getDefaultFmiInitialAttribute;
 
 public function getFmiInitialAttributeStr
-  "This function is called from CodegenFMUCommon.tpl. It compares a variable's initial_ fmi attriute
+  "This function is called from FMUExport. It compares a variable's initial_ fmi attriute
   with the default expected (based on teh variability and causality of the variable). If it turns out
   to be the same as the default then it will return an empty string so that the value is not
   printed to the modelDescription.xml file. However, if the flag DUMP_FORCE_FMI_ATTRIBUTES is set,
@@ -993,17 +993,6 @@ algorithm
   for eq in jacobianEquations loop idxOut := intMax(idxOut, simEqSystemIndex(eq)); end for;
 end getMaxSimEqSystemIndex;
 
-public function getStateSimVarIndexFromIndex
-  input list<SimCodeVar.SimVar> inStateVars;
-  input Integer inIndex;
-  output Integer outVariableIndex;
-protected
-  SimCodeVar.SimVar stateVar;
-algorithm
-  stateVar := listGet(inStateVars, inIndex + 1 - (if (Config.simCodeTarget()=="Cpp" ) then 0 else listLength(inStateVars)) /* SimVar indexes start from zero */);
-  outVariableIndex := getVariableIndex(stateVar);
-end getStateSimVarIndexFromIndex;
-
 public function getNumScalars
   "Get number of elements when rolling out all arrays of a variable list.
    author: rfranke"
@@ -1022,7 +1011,7 @@ end numericInputVars;
 public function numScalarElems
   "Total number of scalar elements over a list of SimVars (rolling out arrays).
    Equals listLength for scalarized variables. Public wrapper around getNumScalars
-   used by the FMU templates to compute per-scalar NUMBER_OF_* sizes for
+   used by the FMU export to compute per-scalar NUMBER_OF_* sizes for
    non-scalarized arrays."
   input list<SimCodeVar.SimVar> vars;
   output Integer n;
@@ -1975,7 +1964,7 @@ algorithm
       // add subscripts to array element
       subs := listReverse(subs);
       elt.name := ComponentReference.crefSetLastSubs(elt.name, subs);
-      // copy the array subscripts to exportVar as it is used export vars in modeldescription.xml in CodegenFMUCommon.tpl
+      // copy the array subscripts to exportVar as it is used export vars in modeldescription.xml in FMUExport
       elt.exportVar := SOME(ComponentReference.crefSetLastSubs(Util.getOption(elt.exportVar), subs));
       // add subscripts to previousName
       () := match elt
@@ -3852,7 +3841,7 @@ public function getFMI3Terminals
    has a connector-typed qualifier (identType = T_COMPLEX / T_SUBTYPE_BASIC with
    ClassInf.CONNECTOR) is a member of that connector instance. Members are grouped
    by their connector instance (the terminal), preserving the variable order. Used
-   by CodegenFMU3 to emit terminalsAndIcons.xml."
+   by FMUExport to emit terminalsAndIcons.xml."
   input SimCode.SimCode simCode;
   input Boolean scalarize "a member per array element, as in FMI 2.0 ModelVariables";
   output list<SimCode.FmiTerminal> terminals = {};
@@ -3872,7 +3861,7 @@ algorithm
   // Gather the variables that also end up in modelDescription.xml. The alias var
   // lists are included on purpose: a connector member can itself be an alias
   // (e.g. flange_a.phi == flange_b.phi == the state phi). Such a member is a real
-  // <Terminal> member and is emitted in modelDescription.xml (CodegenFMU3 writes
+  // <Terminal> member and is emitted in modelDescription.xml (FMUExport writes
   // the alias var lists into ModelVariables), so its canonical variable (`phi`) is
   // NOT the connector member and dropping the alias would lose the member entirely.
   // connectorMemberOf filters to connector members, so non-connector aliases are
@@ -4019,7 +4008,7 @@ algorithm
 end isTerminalMemberCausality;
 
 public function getFMI3VisualizationResource
-  "The <name>_visual.xml resource -d=visxml exported, or \"\" if none. CodegenFMU3
+  "The <name>_visual.xml resource -d=visxml exported, or \"\" if none. FMUExport
    emits it as the OpenModelica <Visualization> vendor annotation."
   input SimCode.SimCode simCode;
   output String resource = "";

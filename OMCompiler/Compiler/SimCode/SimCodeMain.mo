@@ -69,11 +69,9 @@ import BackendVariable;
 import ClockIndexes;
 import CevalScriptBackend;
 import CodegenC;
-import CodegenFMU;
-import CodegenFMU2;
-import CodegenFMU3;
-import CodegenFMUCommon;
 import CodegenFMUCpp;
+import FMUExport;
+import FMUExportC;
 import CodegenCpp;
 import CodegenWasmJit;
 import Config;
@@ -841,7 +839,7 @@ algorithm
       String path;
     case SOME(SimCode.FMI_SIMULATION_FLAGS_FILE(path=path)) then System.readFile(path);
     case SOME(flags as SimCode.FMI_SIMULATION_FLAGS()) then
-      Tpl.textString(CodegenFMUCommon.fmuSimulationFlagsFile(Tpl.emptyTxt, flags));
+      FMUExport.simulationFlagsJson(flags);
     else "";
   end match;
 end wasmFMUSimulationFlagsJson;
@@ -879,20 +877,14 @@ algorithm
     Error.addInternalError("Failed to remove directory: " + fmutmp, sourceInfo());
     fail();
   end if;
-  // The same templates the C target uses, so the XML is byte-identical to it. No
-  // sourceFiles: a wasm FMU carries no C. The XML declaration comes from
-  // fmuModelDescriptionFile, which the C target reaches these through.
+  // The same modelDescription.xml as the C target. No sourceFiles: a wasm FMU
+  // carries no C.
   System.realtimeTick(ClockIndexes.RT_CLOCK_FMU_TEMPLATES);
-  if FMI.isFMIVersion20(FMUVersion) then
-    modelDescriptionStr := "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n" + Tpl.textString(
-      CodegenFMU2.fmiModelDescription(Tpl.emptyTxt, simCode, guid, FMUType, {}));
-  else
-    modelDescriptionStr := "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n" + Tpl.textString(
-      CodegenFMU3.fmiModelDescription(Tpl.emptyTxt, simCode, guid, FMUType, {}));
+  modelDescriptionStr := FMUExport.modelDescription(simCode, guid, FMUVersion, FMUType, {});
+  if not FMI.isFMIVersion20(FMUVersion) then
     ExecStat.execStat("FMU modelDescription.xml");
     if isSome(simCode.daeModeData) and FMI.isFMIMEType(FMUType) then
-      lsDaeManifestStr := "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n" + Tpl.textString(
-        CodegenFMU3.fmiLsDaeManifest(Tpl.emptyTxt, simCode));
+      lsDaeManifestStr := FMUExport.lsDaeManifest(simCode);
       Error.addMessage(Error.FMU_EXPORT_FMI_LS_DAE_DRAFT,
         {SimCodeCodegenUtil.FMI_LS_DAE_VERSION, SimCodeUtil.FMI_LS_DAE_DRAFT_DATE, SimCodeUtil.FMI_LS_DAE_DRAFT_COMMIT});
       ExecStat.execStat("FMU fmi-ls-manifest.xml");
@@ -906,7 +898,7 @@ algorithm
     if not listEmpty(terminals) then
       Util.createDirectoryTree(terminalsDir);
       System.writeFile(terminalsDir + "terminalsAndIcons.xml",
-                       Tpl.textString(CodegenFMU3.fmiTerminalsAndIcons(Tpl.emptyTxt, terminals)));
+                       FMUExport.terminalsAndIcons(terminals));
     end if;
     CevalScriptBackend.generateFMI3GraphicalRepresentation(simCode.modelInfo.name, fmutmp, simCode.fileNamePrefix, modelPng = FMI.isFMIVersion20(FMUVersion));
     if not System.directoryExists(terminalsDir) then
@@ -1092,6 +1084,7 @@ algorithm
       Boolean rustRuntime, rustFmi, coSimulation;
       Boolean withFMI2 = Flags.getConfigBool(Flags.FMU_WITH_FMI2);
       SimCode.VarInfo varInfo;
+      Integer nErr;
     case (SimCode.SIMCODE(),"wasm-jit")
       algorithm
         // Keep the translation either way: the export that follows a
@@ -1120,7 +1113,7 @@ algorithm
             {SimCodeCodegenUtil.FMI_LS_DAE_VERSION, SimCodeUtil.FMI_LS_DAE_DRAFT_DATE, SimCodeUtil.FMI_LS_DAE_DRAFT_COMMIT});
         end if;
         guid := System.getUUIDStr();
-        Tpl.tplNoret(function CodegenFMU.translateModelDescription(in_a_guid=guid, in_a_FMUVersion=FMUVersion, in_a_FMUType=FMUType, in_a_sourceFiles={}), simCode);
+        FMUExport.translateModelDescription(simCode, guid, FMUVersion, FMUType, {});
         if not stringEmpty(Flags.getConfigString(Flags.FMU_NATIVE_PLATFORMS)) then
           CodegenWasmJit.nativeFmu(simCode, guid, linearModelCode(simCode), FMUType, fmutmp);
           ExecStat.execStat("FMU binaries of " + Flags.getConfigString(Flags.FMU_NATIVE_PLATFORMS));
@@ -1271,7 +1264,7 @@ algorithm
         copyFiles(fmi2HeaderFiles, source=install_include_omc_c_dir, destination=fmu_tmp_sources_dir);
 
         // FMI 3.0 Terminals, also in FMI 2.0.4: create the terminalsAndIcons/
-        // directory (the CodegenFMU3 template writes terminalsAndIcons.xml into it)
+        // directory (FMUExport writes terminalsAndIcons.xml into it)
         // when the model has connector-derived terminals.
         if not listEmpty(SimCodeCodegenUtil.getFMI3Terminals(simCode, FMUVersion == "2.0")) then
           Util.createDirectoryTree(fmutmp + "/terminalsAndIcons/");
@@ -1282,7 +1275,7 @@ algorithm
         copyFiles({"fmi/fmi3Functions.h","fmi/fmi3FunctionTypes.h","fmi/fmi3PlatformTypes.h"}, source=install_include_omc_c_dir, destination=fmu_tmp_sources_dir);
         if FMUVersion == "3.0" then
           // fmi-ls-dae: create extra/org.fmi-standard.fmi-ls-dae/ for a --daeMode
-          // Model Exchange model; the CodegenFMU3 template writes the manifest into it.
+          // Model Exchange model; FMUExport writes the manifest into it.
           if isSome(simCode.daeModeData) and FMI.isFMIMEType(FMUType) then
             Util.createDirectoryTree(fmutmp + "/extra/org.fmi-standard.fmi-ls-dae/");
             Error.addMessage(Error.FMU_EXPORT_FMI_LS_DAE_DRAFT,
@@ -1334,14 +1327,16 @@ algorithm
         end if;
 
         guid := System.getUUIDStr();
-        Tpl.tplNoret(function CodegenFMU.translateModel(in_a_guid=guid, in_a_FMUVersion=FMUVersion, in_a_FMUType=FMUType, in_a_sourceFiles=model_desc_src_files), simCode);
+        nErr := Error.getNumErrorMessages();
+        FMUExportC.translateModel(simCode, guid, FMUVersion, FMUType, model_desc_src_files);
+        Tpl.failIfTrue(Error.getNumErrorMessages() > nErr);
         finishFMUDirectory(simCode, program, fmutmp, FMUVersion);
 
         // Add the _part*.c files to the list of source files. We do not know how many of them there are until
-        // we have called CodegenFMU.translateModel. Which means the list of source files passed to
-        // CodegenFMU.translateModel above does not include them. Which means they are not listed in the
+        // we have called FMUExportC.translateModel. Which means the list of source files passed to
+        // FMUExportC.translateModel above does not include them. Which means they are not listed in the
         // modelDescription.xml file. The way to fix that is to separate the generation of modelDescrition.xml
-        // from CodegenFMU.translateModel. However, modelDescrition.xml wants to use the same GUID as the model code.
+        // from FMUExportC.translateModel. However, modelDescrition.xml wants to use the same GUID as the model code.
         // Which means the transateModel call should make its created GUID available outside of it. We can not simply
         // return the GUID from it (?) so there needs to be some more restructure needed. However, modelDescrition.xml
         // at the moment does does not list all the extra files anyway. So for now we leave it like this and make sure
@@ -1444,10 +1439,7 @@ algorithm
           end if;
         end if;
 
-        Tpl.closeFile(Tpl.tplCallWithFailError(
-          function CodegenFMU.settingsfile(in_a_solverDefines=fmu_solver_defines),
-          simCode,
-          txt=Tpl.redirectToFile(Tpl.emptyTxt, fmutmp+"/sources/omc_simulation_settings.h")));
+        FMUExportC.settingsFile(simCode, fmu_solver_defines, fmutmp + "/sources/omc_simulation_settings.h");
       then ();
     case (_,"Cpp")
       algorithm
