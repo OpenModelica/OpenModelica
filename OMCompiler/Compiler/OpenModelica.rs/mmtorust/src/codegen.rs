@@ -16170,8 +16170,8 @@ fn global_root_var_path(grc: &GlobalRootConst, ctx: &GenCtx) -> String {
         "instNFNodeCacheIndex" | "nfDiagramIconCache" => Some("openmodelica_nf_api"),
         // openmodelica_nf_frontend — the NF top scope root holds an
         // NFInstNode.InstNode and is written by NFInst.makeTopNode, both in
-        // that crate.
-        "nfTopScope" | "nbCreatedVars" => Some("openmodelica_nf_frontend"),
+        // that crate. nfScriptVariables holds NFScriptVariables values.
+        "nfTopScope" | "nbCreatedVars" | "nfScriptVariables" => Some("openmodelica_nf_frontend"),
         // openmodelica_frontend_dump — backendInterface root holds the
         // function table populated by the frontend_dump-side interface
         // (see FrontEnd/BackendInterface.mo and its `__OpenModelica_Interface`).

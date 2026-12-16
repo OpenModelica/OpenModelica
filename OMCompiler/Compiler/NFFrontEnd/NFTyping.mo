@@ -2465,6 +2465,14 @@ protected
   Integer array_len, idx;
   InstContext.Type next_context;
 algorithm
+  // A literal that already has a type, e.g. the value of a script variable,
+  // need not be typed again.
+  if isLiteral and Type.isArray(ty) and Type.isKnown(Type.arrayElementType(ty)) then
+    arrayExp := Expression.makeArray(ty, elements, true);
+    arrayType := ty;
+    return;
+  end if;
+
   next_context := InstContext.set(context, NFInstContext.SUBEXPRESSION);
   array_len := arrayLength(elements);
 
