@@ -279,7 +279,6 @@ algorithm
   (out_eq, eqs, elems, newInstNo) := match in_eq
     local
       Absyn.Exp exp1, exp2, nexp1, nexp2;
-      Absyn.EquationItem eqi;
       list<Absyn.EquationItem> leq1, leq2, nleq1, nleq2;
       list<tuple<Absyn.Exp, list<Absyn.EquationItem>>> tup1;
       Absyn.ComponentRef cr1, cr2, domain;
@@ -334,11 +333,6 @@ algorithm
     case Absyn.EQ_NORETCALL(cr1, farg)
     then
       (Absyn.EQ_NORETCALL(cr1, farg), oldEqs, oldElems, instNo);
-    case Absyn.EQ_FAILURE(eqi)
-      algorithm
-        //neqi = parseEquation(eqi);
-      then
-        (Absyn.EQ_FAILURE(eqi), oldEqs, oldElems, instNo);
   end match;
 end parseEquation;
 

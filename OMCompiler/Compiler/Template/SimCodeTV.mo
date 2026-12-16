@@ -3614,12 +3614,6 @@ protected package SCode
       Option<Comment> comment;
       builtin.SourceInfo info;
     end ALG_THROW;
-
-    record ALG_FAILURE
-      list<Statement> stmts;
-      Option<Comment> comment;
-      builtin.SourceInfo info;
-    end ALG_FAILURE;
     //-------------------------------
 
   end Statement;

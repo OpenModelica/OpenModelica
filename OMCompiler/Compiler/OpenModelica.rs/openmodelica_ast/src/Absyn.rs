@@ -1307,9 +1307,8 @@ pub enum Equation {
         /// functionArgs; fcalls without return value
         functionArgs: metamodelica::Ref<FunctionArgs>,
     },
-    EQ_FAILURE {
-        equ: metamodelica::Ref<EquationItem>,
-    },
+    #[cfg(feature = "metamodelica_sources")]
+    EQ_FAILURE { equ: metamodelica::Ref<EquationItem> },
 }
 impl metamodelica::gc::MMTrace for Equation {
     fn mm_accept(&self, __mmv: &mut dyn metamodelica::gc::MMVisitor) -> Result<(), ()> {
@@ -1372,6 +1371,7 @@ impl metamodelica::gc::MMTrace for Equation {
                 metamodelica::gc::MMTrace::mm_accept(functionArgs, __mmv)?;
                 Ok(())
             }
+            #[cfg(feature = "metamodelica_sources")]
             Equation::EQ_FAILURE { equ } => {
                 metamodelica::gc::MMTrace::mm_accept(equ, __mmv)?;
                 Ok(())
@@ -1381,12 +1381,15 @@ impl metamodelica::gc::MMTrace for Equation {
 }
 impl Default for Equation {
     fn default() -> Self {
-        Self::EQ_FAILURE {
-            equ: Default::default(),
+        Self::EQ_EQUALS {
+            leftSide: Default::default(),
+            rightSide: Default::default(),
         }
     }
 }
-pub use self::Equation::{EQ_CONNECT, EQ_EQUALS, EQ_FAILURE, EQ_FOR, EQ_IF, EQ_NORETCALL, EQ_PDE, EQ_WHEN_E};
+#[cfg(feature = "metamodelica_sources")]
+pub use self::Equation::EQ_FAILURE;
+pub use self::Equation::{EQ_CONNECT, EQ_EQUALS, EQ_FOR, EQ_IF, EQ_NORETCALL, EQ_PDE, EQ_WHEN_E};
 
 /// The Algorithm type describes one algorithm statement in an
 /// algorithm section.  It does not describe a whole algorithm.  The
@@ -1459,6 +1462,7 @@ pub enum Algorithm {
     ALG_RETURN,
     ALG_BREAK,
     // MetaModelica extensions
+    #[cfg(feature = "metamodelica_sources")]
     ALG_FAILURE {
         equ: metamodelica::List<metamodelica::Ref<AlgorithmItem>>,
         // TODO: This is only 1 AlgorithmItem in the parser
@@ -1524,6 +1528,7 @@ impl metamodelica::gc::MMTrace for Algorithm {
             }
             Algorithm::ALG_RETURN => Ok(()),
             Algorithm::ALG_BREAK => Ok(()),
+            #[cfg(feature = "metamodelica_sources")]
             Algorithm::ALG_FAILURE { equ } => {
                 metamodelica::gc::MMTrace::mm_accept(equ, __mmv)?;
                 Ok(())
@@ -1568,9 +1573,11 @@ impl Default for Algorithm {
         Self::ALG_RETURN
     }
 }
+#[cfg(feature = "metamodelica_sources")]
+pub use self::Algorithm::ALG_FAILURE;
 pub use self::Algorithm::{
-    ALG_ASSIGN, ALG_BREAK, ALG_CONTINUE, ALG_FAILURE, ALG_FOR, ALG_IF, ALG_NORETCALL, ALG_PARFOR, ALG_RETURN, ALG_TRY,
-    ALG_WHEN_A, ALG_WHILE,
+    ALG_ASSIGN, ALG_BREAK, ALG_CONTINUE, ALG_FOR, ALG_IF, ALG_NORETCALL, ALG_PARFOR, ALG_RETURN, ALG_TRY, ALG_WHEN_A,
+    ALG_WHILE,
 };
 
 pub static emptyMod: std::sync::LazyLock<metamodelica::Ref<Modification>> = std::sync::LazyLock::new(|| {
@@ -2197,6 +2204,7 @@ pub enum Exp {
         rest: metamodelica::Ref<Exp>,
     },
     /// matchcontinue expression
+    #[cfg(feature = "metamodelica_sources")]
     MATCHEXP {
         /// match or matchcontinue
         matchTy: MatchType,
@@ -2206,8 +2214,6 @@ pub enum Exp {
         localDecls: metamodelica::List<metamodelica::Ref<ElementItem>>,
         /// case list + else in the end
         cases: metamodelica::List<metamodelica::Ref<Case>>,
-        /// TODO: Remove this as it was removed from the grammar
-        comment: Option<ArcStr>,
     },
     // The following are only used internally in the compiler
     /// Part of MetaModelica extension
@@ -2351,18 +2357,17 @@ impl metamodelica::gc::MMTrace for Exp {
                 metamodelica::gc::MMTrace::mm_accept(rest, __mmv)?;
                 Ok(())
             }
+            #[cfg(feature = "metamodelica_sources")]
             Exp::MATCHEXP {
                 matchTy,
                 inputExp,
                 localDecls,
                 cases,
-                comment,
             } => {
                 metamodelica::gc::MMTrace::mm_accept(matchTy, __mmv)?;
                 metamodelica::gc::MMTrace::mm_accept(inputExp, __mmv)?;
                 metamodelica::gc::MMTrace::mm_accept(localDecls, __mmv)?;
                 metamodelica::gc::MMTrace::mm_accept(cases, __mmv)?;
-                metamodelica::gc::MMTrace::mm_accept(comment, __mmv)?;
                 Ok(())
             }
             Exp::LIST { exps } => {
@@ -2421,10 +2426,11 @@ impl Default for Exp {
         Self::END
     }
 }
+#[cfg(feature = "metamodelica_sources")]
+pub use self::Exp::MATCHEXP;
 pub use self::Exp::{
     ARRAY, AS, BINARY, BOOL, BREAK, CALL, CODE, CONS, CREF, DOT, END, EXPRESSIONCOMMENT, IFEXP, INTEGER, LBINARY, LIST,
-    LUNARY, MATCHEXP, MATRIX, PARTEVALFUNCTION, RANGE, REAL, RELATION, STRING, SUBSCRIPTED_EXP, TUPLE, UNARY,
-    UNITFUL_LITERAL,
+    LUNARY, MATRIX, PARTEVALFUNCTION, RANGE, REAL, RELATION, STRING, SUBSCRIPTED_EXP, TUPLE, UNARY, UNITFUL_LITERAL,
 };
 
 /// case in match or matchcontinue
@@ -2439,6 +2445,7 @@ pub use self::Exp::{
     metamodelica::serial::MMSerial,
     metamodelica::MMReflect,
 )]
+#[cfg(feature = "metamodelica_sources")]
 pub enum Case {
     CASE {
         /// patterns to be matched
@@ -2446,7 +2453,7 @@ pub enum Case {
         patternGuard: Option<metamodelica::Ref<Exp>>,
         /// file information of the pattern
         patternInfo: Info,
-        /// TODO: Remove this as it was removed from the grammar
+        /// local declarations
         localDecls: metamodelica::List<metamodelica::Ref<ElementItem>>,
         /// equation or algorithm section
         classPart: metamodelica::Ref<ClassPart>,
@@ -2454,14 +2461,12 @@ pub enum Case {
         result: metamodelica::Ref<Exp>,
         /// file information of the result-exp
         resultInfo: Info,
-        /// TODO: Remove this as it was removed from the grammar
-        comment: Option<ArcStr>,
         /// file information of the whole case
         info: Info,
     },
     /// else in match or matchcontinue
     ELSE {
-        /// TODO: Remove this as it was removed from the grammar
+        /// local declarations
         localDecls: metamodelica::List<metamodelica::Ref<ElementItem>>,
         /// equation or algorithm section
         classPart: metamodelica::Ref<ClassPart>,
@@ -2469,12 +2474,11 @@ pub enum Case {
         result: metamodelica::Ref<Exp>,
         /// file information of the result-exp
         resultInfo: Info,
-        /// TODO: Remove this as it was removed from the grammar
-        comment: Option<ArcStr>,
         /// file information of the whole case
         info: Info,
     },
 }
+#[cfg(feature = "metamodelica_sources")]
 impl metamodelica::gc::MMTrace for Case {
     fn mm_accept(&self, __mmv: &mut dyn metamodelica::gc::MMVisitor) -> Result<(), ()> {
         match self {
@@ -2486,7 +2490,6 @@ impl metamodelica::gc::MMTrace for Case {
                 classPart,
                 result,
                 resultInfo,
-                comment,
                 info,
             } => {
                 metamodelica::gc::MMTrace::mm_accept(pattern, __mmv)?;
@@ -2496,7 +2499,6 @@ impl metamodelica::gc::MMTrace for Case {
                 metamodelica::gc::MMTrace::mm_accept(classPart, __mmv)?;
                 metamodelica::gc::MMTrace::mm_accept(result, __mmv)?;
                 metamodelica::gc::MMTrace::mm_accept(resultInfo, __mmv)?;
-                metamodelica::gc::MMTrace::mm_accept(comment, __mmv)?;
                 metamodelica::gc::MMTrace::mm_accept(info, __mmv)?;
                 Ok(())
             }
@@ -2505,20 +2507,19 @@ impl metamodelica::gc::MMTrace for Case {
                 classPart,
                 result,
                 resultInfo,
-                comment,
                 info,
             } => {
                 metamodelica::gc::MMTrace::mm_accept(localDecls, __mmv)?;
                 metamodelica::gc::MMTrace::mm_accept(classPart, __mmv)?;
                 metamodelica::gc::MMTrace::mm_accept(result, __mmv)?;
                 metamodelica::gc::MMTrace::mm_accept(resultInfo, __mmv)?;
-                metamodelica::gc::MMTrace::mm_accept(comment, __mmv)?;
                 metamodelica::gc::MMTrace::mm_accept(info, __mmv)?;
                 Ok(())
             }
         }
     }
 }
+#[cfg(feature = "metamodelica_sources")]
 impl Default for Case {
     fn default() -> Self {
         Self::ELSE {
@@ -2526,11 +2527,11 @@ impl Default for Case {
             classPart: Default::default(),
             result: Default::default(),
             resultInfo: Default::default(),
-            comment: Default::default(),
             info: Default::default(),
         }
     }
 }
+#[cfg(feature = "metamodelica_sources")]
 pub use self::Case::{CASE, ELSE};
 
 #[derive(
@@ -2545,10 +2546,12 @@ pub use self::Case::{CASE, ELSE};
     metamodelica::serial::MMSerial,
     metamodelica::MMReflect,
 )]
+#[cfg(feature = "metamodelica_sources")]
 pub enum MatchType {
     MATCH,
     MATCHCONTINUE,
 }
+#[cfg(feature = "metamodelica_sources")]
 impl metamodelica::gc::MMTrace for MatchType {
     fn mm_accept(&self, __mmv: &mut dyn metamodelica::gc::MMVisitor) -> Result<(), ()> {
         match self {
@@ -2557,11 +2560,13 @@ impl metamodelica::gc::MMTrace for MatchType {
         }
     }
 }
+#[cfg(feature = "metamodelica_sources")]
 impl Default for MatchType {
     fn default() -> Self {
         Self::MATCH
     }
 }
+#[cfg(feature = "metamodelica_sources")]
 pub use self::MatchType::{MATCH, MATCHCONTINUE};
 
 /// The Code uniontype is used for Meta-programming. It originates from the $Code quoting mechanism. See paper in Modelica2003 conference

@@ -3353,11 +3353,6 @@ public
         diff_stmt.body := List.flatten(branch_stmts);
       then {diff_stmt};
 
-      case diff_stmt as Statement.FAILURE() algorithm
-        (branch_stmts, diffArguments) := List.mapFold(diff_stmt.body, function differentiateStatement(diffInfo = diffInfo), diffArguments);
-        diff_stmt.body := List.flatten(branch_stmts);
-      then {diff_stmt};
-
       case diff_stmt as Statement.IF() algorithm
         for branch in diff_stmt.branches loop
           (exp, branch_stmts_flat) := branch;

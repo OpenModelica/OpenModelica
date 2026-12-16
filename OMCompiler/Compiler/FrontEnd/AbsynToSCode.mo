@@ -805,12 +805,6 @@ algorithm
       then
         SCode.ALG_NORETCALL(e1, comment, info);
 
-    case Absyn.ALG_FAILURE()
-      algorithm
-        body := translateClassdefAlgorithmitems(alg.equ);
-      then
-        SCode.ALG_FAILURE(body, comment, info);
-
     case Absyn.ALG_TRY()
       algorithm
         body := translateClassdefAlgorithmitems(alg.body);

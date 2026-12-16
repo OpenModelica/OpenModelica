@@ -1,8 +1,8 @@
 // name: listSCode
-// keywords: list, SCode, parfor, indomain, failure
+// keywords: list, SCode, parfor, indomain
 // status: correct
 //
-// Prints SCode of ParModelica, MetaModelica and PDEModelica constructs,
+// Prints SCode of ParModelica and PDEModelica constructs,
 // and parses the printed package again.
 //
 
@@ -30,7 +30,6 @@ package P
     parfor i in 1:n loop
       s := s + i;
     end parfor;
-    failure(s := 1);
   end loops;
 end P;
 "); getErrorString();
@@ -76,7 +75,6 @@ list(PDE, exportKind=ExportKind.SCode); getErrorString();
 //     parfor i in 1:n loop
 //       s := s + i;
 //     end parfor;
-//     failure(s := 1);
 //   end loops;
 // end P"
 // ""

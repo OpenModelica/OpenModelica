@@ -1003,18 +1003,12 @@ impl AbsynWriter {
     }
 
     fn eq_item(&mut self, item: &Absyn::EquationItem) -> R {
-        self.eq_item_no_semicolon(item)?;
-        if let Absyn::EquationItem::EQUATIONITEM { .. } = item {
-            self.text(";");
-        }
-        Ok(())
-    }
-
-    fn eq_item_no_semicolon(&mut self, item: &Absyn::EquationItem) -> R {
         match item {
             Absyn::EquationItem::EQUATIONITEM { equation_, comment, .. } => {
                 self.equation(equation_)?;
-                self.comment_opt(comment)
+                self.comment_opt(comment)?;
+                self.text(";");
+                Ok(())
             }
             Absyn::EquationItem::EQUATIONITEMCOMMENT { comment } => self.abs0(|w| {
                 w.s(comment.trim());
@@ -1117,11 +1111,8 @@ impl AbsynWriter {
                 self.function_args(functionArgs)?;
                 self.text(")");
             }
-            Q::EQ_FAILURE { equ } => {
-                self.text("failure(");
-                self.eq_item_no_semicolon(equ)?;
-                self.text(")");
-            }
+            #[allow(unreachable_patterns)]
+            _ => {}
         }
         Ok(())
     }
@@ -1131,20 +1122,14 @@ impl AbsynWriter {
     }
 
     fn alg_item(&mut self, item: &Absyn::AlgorithmItem) -> R {
-        self.alg_item_no_semicolon(item)?;
-        if let Absyn::AlgorithmItem::ALGORITHMITEM { .. } = item {
-            self.text(";");
-        }
-        Ok(())
-    }
-
-    fn alg_item_no_semicolon(&mut self, item: &Absyn::AlgorithmItem) -> R {
         match item {
             Absyn::AlgorithmItem::ALGORITHMITEM {
                 algorithm_, comment, ..
             } => {
                 self.algorithm(algorithm_)?;
-                self.comment_opt(comment)
+                self.comment_opt(comment)?;
+                self.text(";");
+                Ok(())
             }
             Absyn::AlgorithmItem::ALGORITHMITEMCOMMENT { comment } => self.abs0(|w| {
                 w.s(comment.trim());
@@ -1234,15 +1219,6 @@ impl AbsynWriter {
             A::ALG_RETURN => self.text("return"),
             A::ALG_BREAK => self.text("break"),
             A::ALG_CONTINUE => self.text("continue"),
-            A::ALG_FAILURE { equ } => {
-                self.text("failure(");
-                if equ.is_empty() {
-                    self.text("...");
-                } else {
-                    self.iter(equ, Sep::Str("; "), |w, a, _| w.alg_item_no_semicolon(a))?;
-                }
-                self.text(")");
-            }
             A::ALG_TRY { body, elseBody } => {
                 self.line("try\n");
                 self.indent(2, |w| {
@@ -1258,6 +1234,8 @@ impl AbsynWriter {
                 })?;
                 self.text("end try;");
             }
+            #[allow(unreachable_patterns)]
+            _ => {}
         }
         Ok(())
     }
@@ -1410,13 +1388,6 @@ impl AbsynWriter {
                 self.text(" :: ");
                 self.exp(rest)?;
             }
-            E::MATCHEXP {
-                matchTy,
-                inputExp,
-                localDecls,
-                cases,
-                comment,
-            } => self.match_exp(matchTy, inputExp, localDecls, cases, comment)?,
             E::LIST { exps } => {
                 self.text("{");
                 self.exps(exps)?;
@@ -1457,6 +1428,8 @@ impl AbsynWriter {
                 self.s(unit);
                 self.text("'");
             }
+            #[allow(unreachable_patterns)]
+            _ => {}
         }
         Ok(())
     }
@@ -1514,102 +1487,6 @@ impl AbsynWriter {
             }
             Ok(())
         })
-    }
-
-    fn match_exp(
-        &mut self,
-        ty: &Absyn::MatchType,
-        input: &Absyn::Exp,
-        locals: &List<Ref<Absyn::ElementItem>>,
-        cases: &List<Ref<Absyn::Case>>,
-        comment: &Option<ArcStr>,
-    ) -> R {
-        let ty = match ty {
-            Absyn::MatchType::MATCH => "match",
-            Absyn::MatchType::MATCHCONTINUE => "matchcontinue",
-        };
-        self.text(ty);
-        self.text(" ");
-        self.exp(input)?;
-        self.soft_nl();
-        if !locals.is_empty() {
-            self.line("  local\n");
-            self.indent(4, |w| {
-                w.iter(locals, Sep::Nl, |w, d, _| w.element_item(d, ""))?;
-                w.soft_nl();
-                w.nl();
-                Ok(())
-            })?;
-        }
-        self.soft_nl();
-        self.indent(2, |w| {
-            w.iter(cases, Sep::Blank, |w, c, _| w.match_case(c))?;
-            w.string_comment(comment);
-            w.soft_nl();
-            Ok(())
-        })?;
-        self.text("end ");
-        self.text(ty);
-        Ok(())
-    }
-
-    fn match_case(&mut self, c: &Absyn::Case) -> R {
-        let (class_part, result) = match c {
-            Absyn::Case::CASE {
-                pattern,
-                patternGuard,
-                classPart,
-                result,
-                comment,
-                ..
-            } => {
-                self.text("case ");
-                self.exp(pattern)?;
-                self.text(" ");
-                if let Some(g) = patternGuard {
-                    self.text("guard ");
-                    self.exp(g)?;
-                    self.text(" ");
-                }
-                self.string_comment(comment);
-                (classPart, result)
-            }
-            Absyn::Case::ELSE {
-                classPart,
-                result,
-                comment,
-                ..
-            } => {
-                self.text("else ");
-                self.string_comment(comment);
-                (classPart, result)
-            }
-        };
-        let body = match &**class_part {
-            Absyn::ClassPart::EQUATIONS { contents } if !contents.is_empty() => {
-                self.line("\n");
-                self.line("  equation\n");
-                self.indent(4, |w| w.eq_items(contents))?;
-                true
-            }
-            Absyn::ClassPart::ALGORITHMS { contents } if !contents.is_empty() => {
-                self.line("\n");
-                self.line("  algorithm\n");
-                self.indent(4, |w| w.alg_items(contents))?;
-                true
-            }
-            _ => false,
-        };
-        if body {
-            self.line("\n");
-            self.line("  then\n");
-            self.indent(4, |w| w.exp(result))?;
-        } else {
-            self.text("then ");
-            self.exp(result)?;
-        }
-        self.text(";");
-        Ok(())
     }
 
     fn code(&mut self, c: &Absyn::CodeNode) -> R {

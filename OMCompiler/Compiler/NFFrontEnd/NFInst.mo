@@ -4524,12 +4524,6 @@ algorithm
       then
         Statement.BREAK(makeSource(scodeStmt.comment, scodeStmt.info));
 
-    case SCode.Statement.ALG_FAILURE()
-      algorithm
-        stmtl := instStatements(scodeStmt.stmts, scope, context);
-      then
-        Statement.FAILURE(stmtl, makeSource(scodeStmt.comment, scodeStmt.info));
-
     else
       algorithm
         Error.terminate(getInstanceName() + " got unknown statement", sourceInfo());
