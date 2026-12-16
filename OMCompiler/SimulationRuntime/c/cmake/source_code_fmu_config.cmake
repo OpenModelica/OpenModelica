@@ -543,15 +543,31 @@ list(JOIN SOURCE_FMU_ZLIB_FILES_LIST_QUOTED ",\n                                
 add_library(SimulationRuntimeFMI STATIC)
 add_library(omc::simrt::simrtfmi ALIAS SimulationRuntimeFMI)
 
-# Every runtime source an FMU compiles, except fmi-export/, ModelicaExternalC/
-# and the SUNDIALS and CVODE files: buildModelFMU links this archive instead of
-# compiling them for each FMU it builds on this platform.
+# Every runtime source an FMU compiles but ModelicaExternalC/, which has its own
+# libraries: buildModelFMU links this archive instead of compiling them for each
+# FMU it builds on this platform.
 target_sources(SimulationRuntimeFMI PRIVATE ${SOURCE_FMU_COMMON_FILES_LIST}
                                             ${SOURCE_FMU_LS_FILES_LIST}
                                             ${SOURCE_FMU_NLS_FILES_LIST}
                                             ${SOURCE_FMU_MIXED_FILES_LIST}
                                             ${3RD_CMINPACK_FMU_FILES}
                                             ${3RD_DGESV_FILES})
+
+# The FMI 2.0 and 3.0 C API of a shared-library FMU. A link pulls it in with
+# -u fmi2Instantiate or -u fmi3InstantiateModelExchange.
+set(FMI_INTERFACE_DIR ${CMAKE_CURRENT_SOURCE_DIR}/../fmi/export/openmodelica)
+set(FMI_INTERFACE_SOURCES ${FMI_INTERFACE_DIR}/fmu_model_interface.c
+                          ${FMI_INTERFACE_DIR}/fmu2_model_interface.c
+                          ${FMI_INTERFACE_DIR}/fmu3_model_interface.c
+                          ${SOURCE_FMU_SUNDIALS_FILES_LIST}
+                          ${SOURCE_FMU_CVODE_RUNTIME_FILES_LIST}
+                          ${SOURCE_FMU_IDA_RUNTIME_FILES_LIST}
+                          ${SOURCE_FMU_DAE_MODE_RUNTIME_FILES_LIST})
+target_sources(SimulationRuntimeFMI PRIVATE ${FMI_INTERFACE_SOURCES})
+set_source_files_properties(${FMI_INTERFACE_SOURCES} PROPERTIES
+  COMPILE_DEFINITIONS "OMC_FMI_CO_SIMULATION=1;OMC_FMI_DAE_MODE=1;OMC_FMI_HAVE_IDA=1;FMI2_OVERRIDE_FUNCTION_PREFIX;FMI3_OVERRIDE_FUNCTION_PREFIX"
+  # They include ../simulation/... as from include/omc/c/fmi-export.
+  INCLUDE_DIRECTORIES "${CMAKE_CURRENT_SOURCE_DIR}/util;${CMAKE_CURRENT_SOURCE_DIR}/../fmi/export/fmi")
 
 target_compile_definitions(SimulationRuntimeFMI PRIVATE OMC_MINIMAL_RUNTIME=1;OMC_FMI_RUNTIME=1;CMINPACK_NO_DLL;WITH_SUITESPARSE)
 
@@ -569,14 +585,24 @@ target_include_directories(SimulationRuntimeFMI PUBLIC ${CMAKE_CURRENT_SOURCE_DI
 target_include_directories(SimulationRuntimeFMI PRIVATE ${OMCompiler_3rdParty_SOURCE_DIR}/dgesv/include)
 
 target_link_libraries(SimulationRuntimeFMI PUBLIC OMCPThreads::OMCPThreads)
+target_link_libraries(SimulationRuntimeFMI PRIVATE omc::config)
 # For their headers: an FMU links these libraries itself.
 target_link_libraries(SimulationRuntimeFMI PRIVATE omc::3rd::sundials::kinsol
+                                                   omc::3rd::sundials::cvode
+                                                   omc::3rd::sundials::idas
                                                    omc::3rd::sundials::sunlinsolklu
                                                    omc::3rd::sundials::sunlinsollapackdense
                                                    omc::3rd::suitesparse::klu
                                                    omc::3rd::lis)
 
 install(TARGETS SimulationRuntimeFMI)
+
+# For an FMU DLL that omc links without the MSVC C runtime and PThreads4W.
+if(MSVC)
+  add_library(SimulationRuntimeFMICompat STATIC util/omc_mingw_compat.c util/omc_fmu_win32_compat.c)
+  target_compile_options(SimulationRuntimeFMICompat PRIVATE /GS- /Zl)
+  install(TARGETS SimulationRuntimeFMICompat)
+endif()
 
 
 # ######################################################################################################################

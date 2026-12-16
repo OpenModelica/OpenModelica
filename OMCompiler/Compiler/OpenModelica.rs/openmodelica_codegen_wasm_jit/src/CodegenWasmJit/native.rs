@@ -584,7 +584,7 @@ impl Missing {
 }
 
 /// The name of the model of `sim_code`.
-fn model_name(sim_code: &SimCode::SimCode) -> String {
+pub(super) fn model_name(sim_code: &SimCode::SimCode) -> String {
     openmodelica_frontend_dump::AbsynUtil::pathString(
         sim_code.modelInfo.name.clone(),
         arcstr::literal!("."),
@@ -1148,6 +1148,7 @@ pub(super) fn decline_key(why: &str) -> String {
 
 /// The extension of an object file, which the linker of the C compiler takes.
 #[cfg(all(feature = "native", not(target_arch = "wasm32")))]
+/// The extension of an object file of the host.
 pub(super) const OBJECT_EXT: &str = if cfg!(windows) { ".obj" } else { ".o" };
 
 /// Functions sent to a worker at a time, at most.
@@ -1684,6 +1685,10 @@ fn run_workers_with(
         return Ok(w.made);
     }
     let c = NATIVE_TARGET.get();
+    let (layouts, machine) = (
+        crate::CodegenWasmJitFunctions::c_layout::current(),
+        super::machine::current(),
+    );
     if threads == 1 {
         let mut w = Worker::new(prefix, format!("{file}0"), c)?;
         produce(&mut |j| w.compile(j));
@@ -1699,11 +1704,16 @@ fn run_workers_with(
                 let (tx, rx) = std::sync::mpsc::sync_channel::<Vec<Work>>(2);
                 senders.push(tx);
                 handles.push(s.spawn(move || {
-                    let mut w = Worker::new(prefix, format!("{file}{k}"), c)?;
-                    for batch in rx {
-                        batch.into_iter().for_each(|j| w.compile(j));
-                    }
-                    w.finish()
+                    use crate::CodegenWasmJitFunctions::c_layout::with_target;
+                    with_target(layouts, || {
+                        super::machine::with_machine(machine, || {
+                            let mut w = Worker::new(prefix, format!("{file}{k}"), c)?;
+                            for batch in rx {
+                                batch.into_iter().for_each(|j| w.compile(j));
+                            }
+                            w.finish()
+                        })
+                    })
                 }));
             }
             let mut batch = Vec::with_capacity(BATCH);
@@ -1825,10 +1835,16 @@ impl Worker {
         let (module, ext) = match target {
             Target::C => (Backend::C(c_src::CModule::new()), ".c"),
             #[cfg(feature = "llvm")]
-            Target::Llvm => (Backend::Llvm(llvm::LlvmModule::new(prefix)?), OBJECT_EXT),
+            Target::Llvm => (
+                Backend::Llvm(llvm::LlvmModule::new(prefix)?),
+                super::machine::current().object_ext(),
+            ),
             #[cfg(not(feature = "llvm"))]
             Target::Llvm => return Err("CodegenNative: this omc build has no LLVM"),
-            _ => (Backend::Native(clif::NativeModule::new(prefix)?), OBJECT_EXT),
+            _ => (
+                Backend::Native(clif::NativeModule::new(prefix)?),
+                super::machine::current().object_ext(),
+            ),
         };
         Ok(Worker {
             module,

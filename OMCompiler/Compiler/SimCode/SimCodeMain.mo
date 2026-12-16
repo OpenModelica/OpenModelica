@@ -1046,6 +1046,113 @@ algorithm
   setGlobalRoot(Global.optionSimCode, NONE());
 end emitWasmFMU;
 
+protected function stageFMUResources
+  "Creates the directory of an FMU, <hash>.fmutmp, with its resources/: the
+   resources of the model, _flags.json, the visualization, _init.bin,
+   _paramdeps.bin and _info.json."
+  input SimCode.SimCode simCode;
+  input SimCode.SimCode infoSimCode;
+  output String fmutmp;
+  output String fileNamePrefixHash;
+protected
+  String resourcesDir, dirname, newpath, newdir, fileName;
+algorithm
+  fileNamePrefixHash := Util.hashFileNamePrefix(simCode.fileNamePrefix);
+  fmutmp := fileNamePrefixHash + ".fmutmp";
+  if System.directoryExists(fmutmp) then
+    if not System.removeDirectory(fmutmp) then
+      Error.addInternalError("Failed to remove directory: " + fmutmp, sourceInfo());
+      fail();
+    end if;
+  end if;
+  resourcesDir := fmutmp + "/resources/";
+  Util.createDirectoryTree(resourcesDir);
+  for path in simCode.modelInfo.resourcePaths loop
+    dirname := System.dirname(path);
+    newpath := path;
+    // on windows, remove ":" from the path!
+    if Autoconf.os == "Windows_NT" then
+      dirname := System.stringReplace(dirname, ":", "");
+      newpath := System.stringReplace(newpath, ":", "");
+    end if;
+    newdir := resourcesDir + dirname;
+    newpath := resourcesDir + newpath;
+    if System.regularFileExists(newpath) or System.directoryExists(newpath) then
+      /* Already copied. Maybe one resource loaded a library and this one only a file in the directory */
+      continue;
+    end if;
+    Util.createDirectoryTree(newdir);
+    // copy the file or directory
+    if not System.copyPath(path, newpath) then
+      Error.addInternalError("Failed to copy path " + path + " to " + resourcesDir + dirname, sourceInfo());
+    end if;
+  end for;
+
+  // Add optional _flags.json to resources
+  () := match simCode.fmiSimulationFlags
+    local
+      String pathToFlagsJson;
+    case SOME(SimCode.FMI_SIMULATION_FLAGS_FILE(path=pathToFlagsJson))
+      algorithm
+      if not System.copyFile(pathToFlagsJson, resourcesDir + simCode.fileNamePrefix + "_flags.json") then
+        Error.addInternalError("Failed to copy " + pathToFlagsJson + " to " + resourcesDir + simCode.fileNamePrefix + "_flags.json", sourceInfo());
+      end if;
+      then();
+    else
+      then();
+    end match;
+
+  // -d=visxml scene as a resource, referenced by the <Visualization>
+  // annotation, plus the CAD files it references (a portable FMU cannot rely
+  // on the importer having the libraries the modelica:// URIs point at).
+  if Flags.isSet(Flags.VISUAL_XML) and System.regularFileExists(simCode.fileNamePrefix + "_visual.xml") then
+    if not System.copyFile(simCode.fileNamePrefix + "_visual.xml", resourcesDir + simCode.fileNamePrefix + "_visual.xml") then
+      Error.addInternalError("Failed to copy " + simCode.fileNamePrefix + "_visual.xml to " + resourcesDir, sourceInfo());
+    end if;
+    for cad in visualizationCadFiles(simCode.fileNamePrefix + "_visual.xml") loop
+      if System.regularFileExists(cad) and
+         not System.copyFile(cad, resourcesDir + System.basename(cad)) then
+        Error.addInternalError("Failed to copy CAD file " + cad + " to " + resourcesDir, sourceInfo());
+      end if;
+    end for;
+  end if;
+
+  SerializeInitBin.write(simCode, "", fmu = true, fileName = resourcesDir + simCode.fileNamePrefix + "_init.bin",
+                         equationsOf = if Config.simCodeRustRuntime() then SOME(infoSimCode) else NONE());
+  SerializeFmuInit.writeParamDeps(simCode.paramDeps, resourcesDir + simCode.fileNamePrefix + "_paramdeps.bin");
+
+  SerializeModelInfo.serialize(infoSimCode, Flags.isSet(Flags.INFO_XML_OPERATIONS));
+  // Add _info.json file to resources/ directory if neither --fmiFilter=blackBox nor --fmiFilter=protected are used
+  if Flags.getConfigEnum(Flags.FMI_FILTER) <> Flags.FMI_BLACKBOX and Flags.getConfigEnum(Flags.FMI_FILTER) <> Flags.FMI_PROTECTED then
+    fileName := simCode.fileNamePrefix + "_info.json";
+    if not System.rename(fileName, resourcesDir + fileName) then
+      Error.addInternalError("Failed to move " + simCode.fileNamePrefix + "_info.json file", sourceInfo());
+    end if;
+  end if;
+end stageFMUResources;
+
+protected function finishFMUDirectory
+  "Adds the icons of terminalsAndIcons/ and documentation/ to the directory of
+   an FMU, and puts the FMI 2.0 modelDescription.xml of --fmuWithFMI2 in place."
+  input SimCode.SimCode simCode;
+  input Absyn.Program program;
+  input String fmutmp;
+  input String FMUVersion;
+algorithm
+  // FMI 3.0 graphical user annotations (issue #15686 task 9), also in FMI
+  // 2.0.4: the template wrote terminalsAndIcons.xml, this adds the icons
+  // beside it. Before the documentation, which shows the icon it produced.
+  CevalScriptBackend.generateFMI3GraphicalRepresentation(simCode.modelInfo.name, fmutmp, simCode.fileNamePrefix, modelPng = FMUVersion == "2.0");
+  if writeFMUDocumentation(program, simCode, fmutmp) then
+    ExecStat.execStat("FMU documentation");
+  end if;
+  if Flags.getConfigBool(Flags.FMU_WITH_FMI2) and not (System.rename(fmutmp + "/modelDescription.xml", fmutmp + "/modelDescription.fmi3.xml")
+                       and System.rename(fmutmp + "/modelDescription.fmi2.xml", fmutmp + "/modelDescription.xml")) then
+    Error.addInternalError("Failed to put the FMI 2.0 modelDescription.xml in place", sourceInfo());
+    fail();
+  end if;
+end finishFMUDirectory;
+
 protected function callTargetTemplatesFMU
 "Generate target code by passing the SimCode data structure to templates."
   input SimCode.SimCode inSimCode;
@@ -1074,7 +1181,6 @@ algorithm
       String fmutmp;
       String guid;
       list<SimCode.FmiTerminal> terminals;
-      Boolean needSundials = false;
       String fileprefix, fileNamePrefixHash;
       String install_include_omc_dir, install_include_omc_c_dir, install_share_buildproject_dir, install_fmu_sources_dir, fmu_tmp_sources_dir;
       String cmakelistsStr;
@@ -1106,83 +1212,31 @@ algorithm
         keepFmuTranslation(simCode, FMUVersion, FMUType, simCode.modelInfo.name);
       then ();
 
+    // --simCodeTarget=cranelift or llvm: the binaries of the platforms, and no C.
+    case (SimCode.SIMCODE(),"C") guard Config.simCodeLowered()
+      algorithm
+        (fmutmp, _) := stageFMUResources(simCode, infoSimCode);
+        if not listEmpty(SimCodeCodegenUtil.getFMI3Terminals(simCode, FMUVersion == "2.0")) then
+          Util.createDirectoryTree(fmutmp + "/terminalsAndIcons/");
+        end if;
+        if FMUVersion == "3.0" and isSome(simCode.daeModeData) and FMI.isFMIMEType(FMUType) then
+          Util.createDirectoryTree(fmutmp + "/extra/org.fmi-standard.fmi-ls-dae/");
+          Error.addMessage(Error.FMU_EXPORT_FMI_LS_DAE_DRAFT,
+            {SimCodeCodegenUtil.FMI_LS_DAE_VERSION, SimCodeUtil.FMI_LS_DAE_DRAFT_DATE, SimCodeUtil.FMI_LS_DAE_DRAFT_COMMIT});
+        end if;
+        guid := System.getUUIDStr();
+        Tpl.tplNoret(function CodegenFMU.translateModelDescription(in_a_guid=guid, in_a_FMUVersion=FMUVersion, in_a_FMUType=FMUType, in_a_sourceFiles={}), simCode);
+        if not stringEmpty(Flags.getConfigString(Flags.FMU_NATIVE_PLATFORMS)) then
+          CodegenWasmJit.nativeFmu(simCode, guid, linearModelCode(simCode), FMUType, fmutmp);
+          ExecStat.execStat("FMU binaries of " + Flags.getConfigString(Flags.FMU_NATIVE_PLATFORMS));
+        end if;
+        finishFMUDirectory(simCode, program, fmutmp, FMUVersion);
+      then ();
+
     case (SimCode.SIMCODE(),"C")
       algorithm
-        fileNamePrefixHash := Util.hashFileNamePrefix(simCode.fileNamePrefix);
-        fmutmp := fileNamePrefixHash + ".fmutmp";
-        if System.directoryExists(fmutmp) then
-          if not System.removeDirectory(fmutmp) then
-            Error.addInternalError("Failed to remove directory: " + fmutmp, sourceInfo());
-            fail();
-          end if;
-        end if;
+        (fmutmp, fileNamePrefixHash) := stageFMUResources(simCode, infoSimCode);
         Util.createDirectoryTree(fmutmp + "/sources/include/");
-        resourcesDir := fmutmp + "/resources/";
-        Util.createDirectoryTree(resourcesDir);
-        for path in simCode.modelInfo.resourcePaths loop
-          dirname := System.dirname(path);
-          newpath := path;
-          // on windows, remove ":" from the path!
-          if Autoconf.os == "Windows_NT" then
-            dirname := System.stringReplace(dirname, ":", "");
-            newpath := System.stringReplace(newpath, ":", "");
-          end if;
-          newdir := resourcesDir + dirname;
-          newpath := resourcesDir + newpath;
-          if System.regularFileExists(newpath) or System.directoryExists(newpath) then
-            /* Already copied. Maybe one resource loaded a library and this one only a file in the directory */
-            continue;
-          end if;
-          Util.createDirectoryTree(newdir);
-          // copy the file or directory
-          if not System.copyPath(path, newpath) then
-            Error.addInternalError("Failed to copy path " + path + " to " + resourcesDir + dirname, sourceInfo());
-          end if;
-        end for;
-
-        // Add optional _flags.json to resources
-        () := match simCode.fmiSimulationFlags
-          local
-            String pathToFlagsJson;
-          case SOME(SimCode.FMI_SIMULATION_FLAGS_FILE(path=pathToFlagsJson))
-            algorithm
-            needSundials := true;
-            if not System.copyFile(pathToFlagsJson, resourcesDir + simCode.fileNamePrefix + "_flags.json") then
-              Error.addInternalError("Failed to copy " + pathToFlagsJson + " to " + resourcesDir + simCode.fileNamePrefix + "_flags.json", sourceInfo());
-            end if;
-            then();
-          else
-            then();
-          end match;
-
-        // -d=visxml scene as a resource, referenced by the <Visualization>
-        // annotation, plus the CAD files it references (a portable FMU cannot rely
-        // on the importer having the libraries the modelica:// URIs point at).
-        if Flags.isSet(Flags.VISUAL_XML) and System.regularFileExists(simCode.fileNamePrefix + "_visual.xml") then
-          if not System.copyFile(simCode.fileNamePrefix + "_visual.xml", resourcesDir + simCode.fileNamePrefix + "_visual.xml") then
-            Error.addInternalError("Failed to copy " + simCode.fileNamePrefix + "_visual.xml to " + resourcesDir, sourceInfo());
-          end if;
-          for cad in visualizationCadFiles(simCode.fileNamePrefix + "_visual.xml") loop
-            if System.regularFileExists(cad) and
-               not System.copyFile(cad, resourcesDir + System.basename(cad)) then
-              Error.addInternalError("Failed to copy CAD file " + cad + " to " + resourcesDir, sourceInfo());
-            end if;
-          end for;
-        end if;
-
-        SerializeInitBin.write(simCode, "", fmu = true, fileName = resourcesDir + simCode.fileNamePrefix + "_init.bin",
-                               equationsOf = if Config.simCodeRustRuntime() then SOME(infoSimCode) else NONE());
-        SerializeFmuInit.writeParamDeps(simCode.paramDeps, resourcesDir + simCode.fileNamePrefix + "_paramdeps.bin");
-
-        SerializeModelInfo.serialize(infoSimCode, Flags.isSet(Flags.INFO_XML_OPERATIONS));
-        // Add _info.json file to resources/ directory if neither --fmiFilter=blackBox nor --fmiFilter=protected are used
-        if Flags.getConfigEnum(Flags.FMI_FILTER) <> Flags.FMI_BLACKBOX and Flags.getConfigEnum(Flags.FMI_FILTER) <> Flags.FMI_PROTECTED then
-          fileName := simCode.fileNamePrefix + "_info.json";
-          if not System.rename(fileName, resourcesDir + fileName) then
-            Error.addInternalError("Failed to move " + simCode.fileNamePrefix + "_info.json file", sourceInfo());
-          end if;
-        end if;
-
         SimCodeCodegenUtil.resetFunctionIndex();
         varInfo := simCode.modelInfo.varInfo;
 
@@ -1384,20 +1438,9 @@ algorithm
                                     });
         end if;
 
-        Tpl.tplNoret(function CodegenFMU.translateModel(in_a_FMUVersion=FMUVersion, in_a_FMUType=FMUType, in_a_sourceFiles=model_desc_src_files), simCode);
-
-        // FMI 3.0 graphical user annotations (issue #15686 task 9), also in FMI
-        // 2.0.4: the template above wrote terminalsAndIcons.xml, this adds the
-        // icons beside it. Before the documentation, which shows the icon it produced.
-        CevalScriptBackend.generateFMI3GraphicalRepresentation(simCode.modelInfo.name, fmutmp, simCode.fileNamePrefix, modelPng = FMUVersion == "2.0");
-        if writeFMUDocumentation(program, simCode, fmutmp) then
-          ExecStat.execStat("FMU documentation");
-        end if;
-        if withFMI2 and not (System.rename(fmutmp + "/modelDescription.xml", fmutmp + "/modelDescription.fmi3.xml")
-                             and System.rename(fmutmp + "/modelDescription.fmi2.xml", fmutmp + "/modelDescription.xml")) then
-          Error.addInternalError("Failed to put the FMI 2.0 modelDescription.xml in place", sourceInfo());
-          fail();
-        end if;
+        guid := System.getUUIDStr();
+        Tpl.tplNoret(function CodegenFMU.translateModel(in_a_guid=guid, in_a_FMUVersion=FMUVersion, in_a_FMUType=FMUType, in_a_sourceFiles=model_desc_src_files), simCode);
+        finishFMUDirectory(simCode, program, fmutmp, FMUVersion);
 
         // Add the _part*.c files to the list of source files. We do not know how many of them there are until
         // we have called CodegenFMU.translateModel. Which means the list of source files passed to

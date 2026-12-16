@@ -89,11 +89,16 @@ mod c_src;
 #[path = "CodegenWasmJit/clif.rs"]
 mod clif;
 #[cfg(all(feature = "native", not(target_arch = "wasm32")))]
+#[path = "CodegenWasmJit/fmu_link.rs"]
+mod fmu_link;
+#[cfg(all(feature = "native", not(target_arch = "wasm32")))]
 #[path = "CodegenWasmJit/link.rs"]
 mod link;
 #[cfg(all(feature = "llvm", not(target_arch = "wasm32")))]
 #[path = "CodegenWasmJit/llvm.rs"]
 mod llvm;
+#[path = "CodegenWasmJit/machine.rs"]
+mod machine;
 #[path = "CodegenWasmJit/native.rs"]
 mod native;
 #[path = "CodegenWasmJit/native_glue.rs"]

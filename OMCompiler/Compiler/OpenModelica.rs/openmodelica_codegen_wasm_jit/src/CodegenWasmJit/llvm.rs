@@ -113,19 +113,22 @@ impl LlvmModule {
             LLVMInitializeAArch64AsmPrinter();
         });
         unsafe {
-            let triple = LLVMGetDefaultTargetTriple();
+            let machine = super::machine::current();
+            let default = LLVMGetDefaultTargetTriple();
+            let cross = machine.triple.map(cstring);
+            let triple: *const c_char = cross.as_ref().map_or(default.cast_const(), |t| t.as_ptr());
             let mut target = null_mut();
             let mut err = null_mut();
             if LLVMGetTargetFromTriple(triple, &mut target, &mut err) != 0 {
                 message(err);
-                LLVMDisposeMessage(triple);
-                return Err("CodegenNative: host not supported by LLVM");
+                LLVMDisposeMessage(default);
+                return Err("CodegenNative: target not supported by LLVM");
             }
             let host = message(LLVMGetHostCPUName());
             let cpu = match std::env::var("OMC_LLVM_CPU") {
-                Ok(c) if c == "native" => host.clone(),
-                Ok(c) => c,
-                Err(_) => "generic".into(),
+                Ok(c) if c == "native" && cross.is_none() => host.clone(),
+                Ok(c) if c != "native" => c,
+                _ => "generic".into(),
             };
             let features = match cpu == host {
                 true => cstring(&message(LLVMGetHostCPUFeatures())),
@@ -138,7 +141,7 @@ impl LlvmModule {
                 2 => LLVMCodeGenOptLevel::LLVMCodeGenLevelDefault,
                 _ => LLVMCodeGenOptLevel::LLVMCodeGenLevelAggressive,
             };
-            let reloc = match cfg!(windows) {
+            let reloc = match machine.os == super::machine::Os::Windows {
                 true => LLVMRelocMode::LLVMRelocDefault,
                 false => LLVMRelocMode::LLVMRelocPIC,
             };
@@ -158,7 +161,7 @@ impl LlvmModule {
             let layout = LLVMCreateTargetDataLayout(tm);
             LLVMSetModuleDataLayout(module, layout);
             LLVMDisposeTargetData(layout);
-            LLVMDisposeMessage(triple);
+            LLVMDisposeMessage(default);
             let t = Types {
                 void: LLVMVoidTypeInContext(ctx),
                 i8: LLVMInt8TypeInContext(ctx),
@@ -210,22 +213,23 @@ impl LlvmModule {
         }
     }
 
-    fn byval(&self, size: u32) -> LLVMAttributeRef {
+    /// `byval` or `sret` of a struct of `size` bytes.
+    fn struct_attr(&self, (kind, size): (&CStr, u32)) -> LLVMAttributeRef {
         unsafe {
             let ty = LLVMArrayType2(self.t.i64, u64::from(size.div_ceil(8)));
-            let kind = LLVMGetEnumAttributeKindForName(c"byval".as_ptr(), 5);
+            let kind = LLVMGetEnumAttributeKindForName(kind.as_ptr(), kind.count_bytes());
             LLVMCreateTypeAttribute(self.ctx, kind, ty)
         }
     }
 
     /// The machine signature of a C function, and the parameters (0-based)
-    /// that are structs copied to the stack.
+    /// that are structs copied to the stack (`byval`) or the result in x8 (`sret`).
     fn c_sig(
         &self,
         params: &[VTy],
         result: Option<VTy>,
         agg: Option<&crate::CodegenWasmJitFunctions::CAggSig>,
-    ) -> Result<(LLVMTypeRef, Vec<(usize, u32)>, super::clif::Abi)> {
+    ) -> Result<(LLVMTypeRef, Vec<(usize, (&'static CStr, u32))>, super::clif::Abi)> {
         let abi = c_abi(params, result, agg)?;
         let mut types = Vec::new();
         let mut byval = Vec::new();
@@ -238,7 +242,12 @@ impl LlvmModule {
                         .and_then(|a| a.params.get(i).cloned().flatten())
                         .ok_or(INTERNAL)?
                         .size;
-                    byval.push((types.len(), size));
+                    byval.push((types.len(), (c"byval", size)));
+                    types.push(self.t.ptr);
+                }
+                ParamPass::Sret if matches!(abi.result, ResultPass::SretX8) => {
+                    let size = agg.and_then(|a| a.result.as_ref()).ok_or(INTERNAL)?.size;
+                    byval.push((types.len(), (c"sret", size)));
                     types.push(self.t.ptr);
                 }
                 ParamPass::Sret | ParamPass::Pointer(_) => types.push(self.t.ptr),
@@ -246,7 +255,7 @@ impl LlvmModule {
             }
         }
         let ret = match &abi.result {
-            ResultPass::None => self.t.void,
+            ResultPass::None | ResultPass::SretX8 => self.t.void,
             ResultPass::Scalar(_) => self.vty(result.ok_or(INTERNAL)?),
             ResultPass::Sret => self.t.ptr,
             ResultPass::Regs(ebs) => self.struct_type(ebs),
@@ -361,8 +370,8 @@ impl LlvmModule {
             }
             let nounwind = LLVMGetEnumAttributeKindForName(c"nounwind".as_ptr(), 8);
             LLVMAddAttributeAtIndex(func, u32::MAX, LLVMCreateEnumAttribute(self.ctx, nounwind, 0));
-            for (i, size) in &byval {
-                LLVMAddAttributeAtIndex(func, *i as u32 + 1, self.byval(*size));
+            for (i, attr) in &byval {
+                LLVMAddAttributeAtIndex(func, *i as u32 + 1, self.struct_attr(*attr));
             }
             func
         };
@@ -1027,7 +1036,7 @@ impl Translator<'_> {
                 return self.push(g);
             }
             Op::CSymbol(name) => {
-                let dll = cfg!(windows);
+                let dll = super::machine::current().runtime_dll;
                 let g = self.m.global(name);
                 if dll {
                     unsafe { LLVMSetDLLStorageClass(g, LLVMDLLStorageClass::LLVMDLLImportStorageClass) };
@@ -1298,7 +1307,7 @@ impl Translator<'_> {
         let b = self.b();
         unsafe {
             match self.ret.clone() {
-                ResultPass::None => {
+                ResultPass::None | ResultPass::SretX8 => {
                     LLVMBuildRetVoid(b);
                 }
                 ResultPass::Scalar(_) => {
@@ -1377,16 +1386,16 @@ impl Translator<'_> {
         }
         let b = self.b();
         let call = unsafe { LLVMBuildCall2(b, ty, callee, args.as_mut_ptr(), args.len() as c_uint, NONAME) };
-        for (i, size) in &byval {
+        for (i, attr) in &byval {
             unsafe {
-                LLVMAddCallSiteAttribute(call, *i as u32 + 1, self.m.byval(*size));
+                LLVMAddCallSiteAttribute(call, *i as u32 + 1, self.m.struct_attr(*attr));
                 if LLVMCountBasicBlocks(callee) == 0 {
-                    LLVMAddAttributeAtIndex(callee, *i as u32 + 1, self.m.byval(*size));
+                    LLVMAddAttributeAtIndex(callee, *i as u32 + 1, self.m.struct_attr(*attr));
                 }
             }
         }
         match &abi.result {
-            ResultPass::None | ResultPass::Sret => {}
+            ResultPass::None | ResultPass::Sret | ResultPass::SretX8 => {}
             ResultPass::Scalar(_) => self.stack.push(call),
             ResultPass::Regs(ebs) => {
                 let addr = dest.ok_or(INTERNAL)?;

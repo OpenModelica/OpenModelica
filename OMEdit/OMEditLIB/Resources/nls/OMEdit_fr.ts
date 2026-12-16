@@ -2687,12 +2687,12 @@ Sélectionnez les modèles pour lesquels vous souhaitez supprimer l&apos;indicat
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <source>Cross-compiled with Docker</source>
+        <source>Cross-compiled for another platform</source>
         <extracomment>setting platforms, option cross</extracomment>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <source>Replace the host triple by the one of the target.</source>
+        <source>Name the platform of the target, e.g. aarch64-linux. With the C target, a cross compiler of the PATH compiles it.</source>
         <extracomment>setting platforms, option cross, how to select it</extracomment>
         <translation type="unfinished"></translation>
     </message>
@@ -3422,14 +3422,6 @@ Sélectionnez les modèles pour lesquels vous souhaitez supprimer l&apos;indicat
         <translation>Plateformes</translation>
     </message>
     <message>
-        <source>Note: The list of platforms is created by searching for programs in the PATH matching pattern &quot;*-*-*-*cc&quot;.
-In order to run docker platforms add docker to PATH.
-A source-code only FMU is generated if no platform is selected.</source>
-        <translation>Remarque&#xa0;: La liste des plates-formes est créée en recherchant des programmes dans le modèle de correspondance PATH &quot;*-*-*-*cc&quot;.
-Afin d&apos;exécuter des plates-formes Docker, ajoutez docker au PATH.
-Une FMU de code source uniquement est générée si aucune plate-forme n’est sélectionnée.</translation>
-    </message>
-    <message>
         <source>Comma separated list of additional platforms</source>
         <translation>Liste de plates-formes supplémentaires séparées par des virgules</translation>
     </message>
@@ -3481,6 +3473,16 @@ With no platform selected, the FMU is exported as FMI 3.0 (fmi-ls-wasm).</source
         <translation type="unfinished"></translation>
     </message>
     <message>
+        <source>Note: The simulation code targets cranelift and llvm build the FMU for every platform without a C compiler.
+The C target builds the platforms other than the native one with a cross compiler of the PATH, e.g. aarch64-linux-gnu-gcc.
+A source-code only FMU is generated if no platform is selected.</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>%1 (native)</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
         <source>Default (the model&apos;s method, else DASSL)</source>
         <translation type="unfinished"></translation>
     </message>
@@ -3524,7 +3526,31 @@ With no platform selected, the FMU is exported as FMI 3.0 (fmi-ls-wasm).</source
         <translation type="unfinished"></translation>
     </message>
     <message>
+        <source>Only the target language C uses a C cross compiler.</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>This installation has no FMU libraries for %1.</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>No C cross compiler %1-gcc is in the PATH. The target languages cranelift and llvm need none.</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>%1 (compiles the C runtime: slower)</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>This installation has no prebuilt C runtime for %1.</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
         <source>The FMU always contains the WebAssembly binary. A selected platform adds a native binary.</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>%1 (native)</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
@@ -6428,6 +6454,10 @@ Use Download... to fetch one, or point Server Executable at a server you already
         <translation>Tracé</translation>
     </message>
     <message>
+        <source>Target Language &lt;b&gt;%1&lt;/b&gt; is not supported for FMU Export. Only &lt;b&gt;C&lt;/b&gt;, &lt;b&gt;Cpp&lt;/b&gt;, &lt;b&gt;cranelift&lt;/b&gt;, &lt;b&gt;llvm&lt;/b&gt; and &lt;b&gt;wasm-jit&lt;/b&gt; are supported</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
         <source>Failed to load OMSens plugin. %1</source>
         <translation>Échec du chargement du plug-in OMSens. %1</translation>
     </message>
@@ -6769,10 +6799,6 @@ Use Download... to fetch one, or point Server Executable at a server you already
     </message>
     <message>
         <source>Documentation</source>
-        <translation type="unfinished"></translation>
-    </message>
-    <message>
-        <source>Target Language &lt;b&gt;%1&lt;/b&gt; is not supported for FMU Export. Only &lt;b&gt;C&lt;/b&gt;, &lt;b&gt;Cpp&lt;/b&gt; and &lt;b&gt;wasm-jit&lt;/b&gt; are supported</source>
         <translation type="unfinished"></translation>
     </message>
     <message>

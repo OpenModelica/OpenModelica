@@ -3702,6 +3702,7 @@ algorithm
       String dockerLogFile, fmuTarFile;
       String cmake_toolchain;
       list<String> locations;
+      String crossCC, crossSystem, crossProcessor, crossLibDir;
     case {"dynamic"}
       algorithm
         buildDir := "build_cmake_dynamic";
@@ -3725,6 +3726,28 @@ algorithm
                      CMAKE_BUILD_TYPE + " " + CC + " " + simrtLib + " " + cflags +
                      " ..";
         cmd := toolchainEnv + "cd " + dquote + fmuSourceDir + dquote + " && " +
+               "mkdir " + buildDir + " && cd " + buildDir + " && " +
+               cmakeCall + " && " +
+               Autoconf.cmake + " --build . --parallel " + getProcsStr() + " --target install && " +
+               "cd .. && " + rmrf + buildDir;
+        if 0 <> System.systemCallRestrictedEnv(cmd, outFile=logfile) then
+          Error.addMessage(Error.SIMULATOR_BUILD_ERROR, {"cmd: " + cmd + "\n" + System.readFile(logfile)});
+          fail();
+        end if;
+        then();
+    case {crossTriple} guard isCrossPlatform(crossTriple)
+      algorithm
+        (crossCC, crossSystem, crossProcessor, crossLibDir) := fmuCrossCompiler(crossTriple);
+        buildDir := "build_cmake_" + System.stringReplace(crossTriple, "/", "-");
+        cmakeCall := Autoconf.cmake + " " + CMAKE_GENERATOR + CMAKE_BUILD_TYPE +
+                     " -DCMAKE_SYSTEM_NAME=" + crossSystem + " -DCMAKE_SYSTEM_PROCESSOR=" + crossProcessor +
+                     " -DCMAKE_C_COMPILER=" + dquote + crossCC + dquote;
+        if System.regularFileExists(crossLibDir + "/libSimulationRuntimeFMI.a") then
+          cmakeCall := cmakeCall + " -DSIMULATION_RUNTIME_FMI_LIBRARY=" + dquote + crossLibDir + "/libSimulationRuntimeFMI.a" + dquote +
+                       " -DSOLVER_LIBRARY_DIRECTORY=" + dquote + crossLibDir + dquote;
+        end if;
+        cmakeCall := cmakeCall + " ..";
+        cmd := "cd " + dquote + fmuSourceDir + dquote + " && " +
                "mkdir " + buildDir + " && cd " + buildDir + " && " +
                cmakeCall + " && " +
                Autoconf.cmake + " --build . --parallel " + getProcsStr() + " --target install && " +
@@ -3916,6 +3939,72 @@ algorithm
     else false;
   end match;
 end isDockerPlatform;
+
+protected function isCrossPlatform
+  "A platform of the C target that a cross compiler of PATH builds: not the
+   platform omc runs on and not a docker one."
+  input String platform;
+  output Boolean isCross;
+protected
+  String tuple;
+algorithm
+  if platform == "static" or platform == "dynamic" or isDockerPlatform(platform) then
+    isCross := false;
+  else
+    tuple := CodegenWasmJit.fmuPlatform(platform);
+    isCross := stringEmpty(tuple) or tuple <> CodegenWasmJit.fmuPlatform("static");
+  end if;
+end isCrossPlatform;
+
+protected function hostPlatformAsStatic
+  "The platform omc runs on, named by its tuple, is built as static."
+  input String platform;
+  output String outPlatform = if platform == "dynamic" or isDockerPlatform(platform) or isCrossPlatform(platform) then platform else "static";
+end hostPlatformAsStatic;
+
+protected function fmuCrossCompiler
+  "The C cross compiler in PATH for an FMU platform of the C target, with the
+   CMAKE_SYSTEM_NAME and CMAKE_SYSTEM_PROCESSOR of the platform, and the
+   directory of the prebuilt libraries of the platform. An error if there is none."
+  input String platform;
+  output String compiler = "";
+  output String systemName;
+  output String processor;
+  output String libDir;
+protected
+  String triple, file;
+  list<String> dirs;
+algorithm
+  triple := match CodegenWasmJit.fmuPlatform(platform)
+    case "x86_64-linux" then "x86_64-linux-gnu";
+    case "aarch64-linux" then "aarch64-linux-gnu";
+    case "x86_64-windows" then "x86_64-w64-mingw32";
+    case "aarch64-windows" then "aarch64-w64-mingw32";
+    case "x86_64-darwin" then "x86_64-apple-darwin";
+    case "aarch64-darwin" then "aarch64-apple-darwin";
+    else platform;
+  end match;
+  processor := listHead(Util.stringSplitAtChar(triple, "-"));
+  libDir := Settings.getInstallationDirectoryPath() + "/lib/" + triple + "/omc";
+  systemName := if System.stringFind(triple, "linux") >= 0 then "Linux"
+                elseif System.stringFind(triple, "mingw") >= 0 or System.stringFind(triple, "windows") >= 0 then "Windows"
+                elseif System.stringFind(triple, "darwin") >= 0 then "Darwin"
+                else "";
+  dirs := Util.stringSplitAtChar(Util.makeValueOrDefault(System.readEnv, "PATH", ""), if Autoconf.os == "Windows_NT" then ";" else ":");
+  for name in {triple + "-cc", triple + "-gcc", triple + "-clang"} loop
+    for dir in dirs loop
+      file := dir + "/" + name + Autoconf.exeExt;
+      if stringEmpty(compiler) and not stringEmpty(dir) and System.regularFileExists(file) then
+        compiler := file;
+      end if;
+    end for;
+  end for;
+  if stringEmpty(compiler) or stringEmpty(systemName) then
+    Error.addCompilerError("No C cross compiler for the FMU platform " + platform + " is in PATH (" + triple + "-cc, -gcc or -clang). " +
+                           "--simCodeTarget=cranelift or --simCodeTarget=llvm builds the FMU for this platform without a C compiler.");
+    fail();
+  end if;
+end fmuCrossCompiler;
 
 protected function translateModelFMU
   "translates modelica model as FMU, generates only c code and does not build"
@@ -4464,6 +4553,7 @@ protected
   // tooling can load, so it gets this machine's platform too.
   list<String> nativePlatforms = if wasmRequested then List.select(platforms, isNotWasmPlatform) else {"native"};
   Boolean withFMI2 = false;
+  list<String> cmakePlatforms = platforms "what CMake builds";
 algorithm
   // Internal, for OpenModelicaLibraryTesting only: an FMI 3.0 binary that also
   // serves FMI 2.0, in an FMU laid out for FMI 2.0. modelDescription.fmi3.xml is
@@ -4534,6 +4624,27 @@ algorithm
   elseif wasmTarget then
     // A browser omc has no C code generator and says so from there.
     FlagsUtil.setConfigString(Flags.SIMCODE_TARGET, "C");
+  end if;
+  if not isWasmFMU and Config.simCodeLowered() then
+    // The translation compiles and links the platforms, and generates no C.
+    if listEmpty(platforms) or List.any(platforms, isDockerPlatform) then
+      Error.addCompilerError("--simCodeTarget=" + Flags.getConfigString(Flags.SIMCODE_TARGET) +
+        " builds the binaries of the FMU platforms without C code. A source-code FMU or a docker platform needs --simCodeTarget=C.");
+      outValue := Values.STRING("");
+      return;
+    end if;
+    FlagsUtil.setConfigString(Flags.FMU_NATIVE_PLATFORMS, stringDelimitList(platforms, ","));
+    cmakePlatforms := {};
+  elseif not isWasmFMU and Config.simCodeTarget() == "C" then
+    cmakePlatforms := list(hostPlatformAsStatic(p) for p in platforms);
+    try
+      for p in List.filterOnTrue(cmakePlatforms, isCrossPlatform) loop
+        (_, _, _, _) := fmuCrossCompiler(p);
+      end for;
+    else
+      outValue := Values.STRING("");
+      return;
+    end try;
   end if;
   FlagsUtil.setConfigBool(Flags.BUILDING_FMU, true);
   FlagsUtil.setConfigString(Flags.FMI_VERSION, FMUVersion);
@@ -4614,8 +4725,10 @@ algorithm
     end if;
     return;
   end if;
-  CevalScript.compileModel(filenameprefix+"_FMU" , libs);
-  ExecStat.execStat("buildModelFMU: Generate the FMI files");
+  if not Config.simCodeLowered() then
+    CevalScript.compileModel(filenameprefix+"_FMU" , libs);
+    ExecStat.execStat("buildModelFMU: Generate the FMI files");
+  end if;
 
   // A docker build compiles the FMU from sources/, which --fmiSources=false only
   // strips when packing, so the Rust half has to be there too.
@@ -4628,9 +4741,9 @@ algorithm
   // Compiling for several platforms takes minutes per platform, so report which one is
   // being built. Error.checkCancel() hands the thread to the host UI between platforms,
   // which is what keeps OMEdit responsive and lets Cancel through.
-  platformCount := listLength(platforms);
+  platformCount := listLength(cmakePlatforms);
   platformIndex := 0;
-  for platform in platforms loop
+  for platform in cmakePlatforms loop
     platformIndex := platformIndex + 1;
     platformName := listGet(Util.stringSplitAtChar(platform, " "), 1);
     Error.checkCancel();
@@ -4651,7 +4764,8 @@ algorithm
   Error.checkCancel();
 
   // check for '--fmiSources=false' or '--fmiFilter=blackBox' and remove the sources directory before packing the fmu
-  if Flags.getConfigEnum(Flags.FMI_SOURCES) == Flags.FMI_SOURCES_NONE or Flags.getConfigEnum(Flags.FMI_FILTER) == Flags.FMI_BLACKBOX then
+  if (Flags.getConfigEnum(Flags.FMI_SOURCES) == Flags.FMI_SOURCES_NONE or Flags.getConfigEnum(Flags.FMI_FILTER) == Flags.FMI_BLACKBOX)
+     and System.directoryExists(fmutmp + "/sources/") then
     if not System.removeDirectory(fmutmp + "/sources/") then
       Error.addInternalError("Failed to remove directory: " + fmutmp, sourceInfo());
     end if;
