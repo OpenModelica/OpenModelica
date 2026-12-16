@@ -4785,7 +4785,6 @@ dependencies = [
  "openmodelica_frontend_dump",
  "openmodelica_frontend_inst",
  "openmodelica_frontend_types",
- "openmodelica_tpl",
  "openmodelica_util",
  "openmodelica_util_datatypes_basic",
 ]
@@ -4802,7 +4801,6 @@ dependencies = [
  "metamodelica",
  "openmodelica_ast",
  "openmodelica_frontend_types",
- "openmodelica_tpl",
  "openmodelica_util",
  "openmodelica_util_datatypes_basic",
 ]

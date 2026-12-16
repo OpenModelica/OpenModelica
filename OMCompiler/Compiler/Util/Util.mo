@@ -585,28 +585,6 @@ public function make3Tuple<T1, T2, T3>
   annotation(__OpenModelica_EarlyInline = true);
 end make3Tuple;
 
-public type StatefulBoolean = array<Boolean> "A single boolean value that can be updated (a destructive operation). NOTE: Use Mutable<Boolean> instead. This implementation is kept since Susan cannot use that type.";
-
-public function makeStatefulBoolean
-"Create a boolean with state (that is, it is mutable)"
-  input Boolean b;
-  output StatefulBoolean sb = arrayCreate(1, b);
-end makeStatefulBoolean;
-
-public function getStatefulBoolean
-"Create a boolean with state (that is, it is mutable)"
-  input StatefulBoolean sb;
-  output Boolean b = sb[1];
-end getStatefulBoolean;
-
-public function setStatefulBoolean
-"Update the state of a mutable boolean"
-  input StatefulBoolean sb;
-  input Boolean b;
-algorithm
-  arrayUpdate(sb,1,b);
-end setStatefulBoolean;
-
 public function optionEqual<T1, T2>
   "Takes two options and a function to compare the type."
   input Option<T1> inOption1;

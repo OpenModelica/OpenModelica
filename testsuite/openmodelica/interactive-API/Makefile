@@ -150,6 +150,7 @@ ListAnnotation.mos \
 ListExpressions.mos \
 ListImport.mos \
 ListMultilineComment.mos \
+listSCode.mos \
 loadClassContentString1.mos \
 loadClassContentString2.mos \
 LoadFile1.mos \

@@ -139,13 +139,15 @@ fn registry() -> &'static BTreeMap<&'static str, Fallibility> {
         m.insert("Dump_printExpStr", Fallible);
         m.insert("Dump_printCodeStr", Fallible);
         m.insert("Dump_unparseTypeSpec", Fallible);
-        m.insert("Dump_dumpExp", Fallible);
-        m.insert("Dump_dumpLhsExp", Fallible);
-        m.insert("Dump_dumpCref", Fallible);
-        m.insert("Dump_dumpPath", Fallible);
-        m.insert("Dump_dumpPathNoQual", Fallible);
-        m.insert("Dump_dumpTypeSpec", Fallible);
-        m.insert("Dump_dumpSubscripts", Fallible);
+
+        // ── SCodeDump.mo: SCodeDump.handwritten.rs ─────────────────────────
+        m.insert("SCodeDump_programStr", Fallible);
+        m.insert("SCodeDump_equationStr", Fallible);
+        m.insert("SCodeDump_printModStr", Fallible);
+        m.insert("SCodeDump_printCommentStr", Fallible);
+        m.insert("SCodeDump_printAnnotationStr", Fallible);
+        m.insert("SCodeDump_restrictionStringPP", Fallible);
+        m.insert("SCodeDump_unparseElementStr", Fallible);
 
         // ── FFI.mo ─────────────────────────────────────────────────────────
         m.insert("FFI_callFunction", Fallible); // arg packing + dlsym lookup may throw

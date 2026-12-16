@@ -4,7 +4,6 @@ version = "0.1.0"
 edition = "2024"
 
 [dependencies]
-openmodelica_tpl.workspace = true
 openmodelica_error.workspace = true
 metamodelica.workspace = true
 openmodelica_ast.workspace = true

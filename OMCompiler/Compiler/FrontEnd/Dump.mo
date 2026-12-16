@@ -51,7 +51,6 @@ encapsulated package Dump
 import Absyn;
 import File;
 import File.Escape;
-import Tpl;
 
 // protected imports
 protected
@@ -774,56 +773,6 @@ public function unparseTypeSpec
   output String outString;
   external "C" outString = Dump_unparseTypeSpec(inTypeSpec);
 end unparseTypeSpec;
-
-// For Susan templates; paths use "__" with --modelicaOutput.
-public function dumpExp
-  input Tpl.Text in_txt;
-  input Absyn.Exp a;
-  output Tpl.Text out_txt;
-  external "C" out_txt = Dump_dumpExp(in_txt, a);
-end dumpExp;
-
-public function dumpLhsExp
-  input Tpl.Text in_txt;
-  input Absyn.Exp a;
-  output Tpl.Text out_txt;
-  external "C" out_txt = Dump_dumpLhsExp(in_txt, a);
-end dumpLhsExp;
-
-public function dumpCref
-  input Tpl.Text in_txt;
-  input Absyn.ComponentRef a;
-  output Tpl.Text out_txt;
-  external "C" out_txt = Dump_dumpCref(in_txt, a);
-end dumpCref;
-
-public function dumpPath
-  input Tpl.Text in_txt;
-  input Absyn.Path a;
-  output Tpl.Text out_txt;
-  external "C" out_txt = Dump_dumpPath(in_txt, a);
-end dumpPath;
-
-public function dumpPathNoQual "Without the leading dot of a fully qualified path."
-  input Tpl.Text in_txt;
-  input Absyn.Path a;
-  output Tpl.Text out_txt;
-  external "C" out_txt = Dump_dumpPathNoQual(in_txt, a);
-end dumpPathNoQual;
-
-public function dumpTypeSpec
-  input Tpl.Text in_txt;
-  input Absyn.TypeSpec a;
-  output Tpl.Text out_txt;
-  external "C" out_txt = Dump_dumpTypeSpec(in_txt, a);
-end dumpTypeSpec;
-
-public function dumpSubscripts
-  input Tpl.Text in_txt;
-  input list<Absyn.Subscript> a;
-  output Tpl.Text out_txt;
-  external "C" out_txt = Dump_dumpSubscripts(in_txt, a);
-end dumpSubscripts;
 
 public function stdout "
   Prints the text sent to the print buffer (Print.mo) to stdout (i.e.

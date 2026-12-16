@@ -2,8 +2,7 @@
 // mmtorust-replaces: unparseElementArgStr unparseAnnotation unparseComponentCondition
 // mmtorust-replaces: unparseModificationStr unparseEquationStr unparseEquationItemStr
 // mmtorust-replaces: unparseAlgorithmStr printExpStr printCodeStr unparseTypeSpec
-// mmtorust-replaces: dumpExp dumpLhsExp dumpCref dumpPath dumpPathNoQual dumpTypeSpec
-// mmtorust-replaces: dumpSubscripts
+// mmtorust-exports: AbsynWriter Sep
 //
 // Prints Absyn as Modelica source with the layout rules of Tpl: a line is
 // indented when it gets its first text, "\r\n" in strings becomes "\n", and
@@ -13,143 +12,96 @@ use super::*;
 use arcstr::ArcStr;
 use metamodelica::{List, Ref, Result};
 use openmodelica_ast::Absyn;
-use openmodelica_tpl::Tpl;
-use openmodelica_util::Flags;
 
 pub fn unparseProgramStr(program: Absyn::Program, options: DumpOptions) -> Result<ArcStr> {
-    let mut w = W::new(false);
+    let mut w = AbsynWriter::new(false);
     w.program(&program, &options.fileName)?;
     Ok(w.out.into())
 }
 
 pub fn unparseClassStr(cls: Ref<Absyn::Class>) -> Result<ArcStr> {
-    let mut w = W::new(false);
+    let mut w = AbsynWriter::new(false);
     w.class_element(&cls, "", "", "", "", "")?;
     Ok(w.out.into())
 }
 
 pub fn unparseWithin(within: Absyn::Within) -> Result<ArcStr> {
-    let mut w = W::new(false);
+    let mut w = AbsynWriter::new(false);
     w.within(&within);
     Ok(w.out.into())
 }
 
 pub fn unparseRestrictionStr(restriction: Absyn::Restriction) -> Result<ArcStr> {
-    let mut w = W::new(false);
+    let mut w = AbsynWriter::new(false);
     w.restriction(&restriction);
     Ok(w.out.into())
 }
 
 pub fn unparseElementArgStr(arg: Ref<Absyn::ElementArg>) -> Result<ArcStr> {
-    let mut w = W::new(false);
+    let mut w = AbsynWriter::new(false);
     w.elem_arg(&arg)?;
     Ok(w.out.into())
 }
 
 pub fn unparseAnnotation(ann: Ref<Absyn::Annotation>) -> Result<ArcStr> {
-    let mut w = W::new(false);
+    let mut w = AbsynWriter::new(false);
     w.annotation(&ann)?;
     Ok(w.out.into())
 }
 
 pub fn unparseComponentCondition(cond: Option<Ref<Absyn::Exp>>) -> Result<ArcStr> {
-    let mut w = W::new(false);
+    let mut w = AbsynWriter::new(false);
     w.condition(&cond)?;
     Ok(w.out.into())
 }
 
 pub fn unparseModificationStr(modification: Ref<Absyn::Modification>) -> Result<ArcStr> {
-    let mut w = W::new(false);
+    let mut w = AbsynWriter::new(false);
     w.modification(&modification)?;
     Ok(w.out.into())
 }
 
 pub fn unparseEquationStr(eq: Ref<Absyn::Equation>) -> Result<ArcStr> {
-    let mut w = W::new(false);
+    let mut w = AbsynWriter::new(false);
     w.equation(&eq)?;
     Ok(w.out.into())
 }
 
 pub fn unparseEquationItemStr(eq: Ref<Absyn::EquationItem>) -> Result<ArcStr> {
-    let mut w = W::new(false);
+    let mut w = AbsynWriter::new(false);
     w.eq_item(&eq)?;
     Ok(w.out.into())
 }
 
 pub fn unparseAlgorithmStr(alg: Ref<Absyn::AlgorithmItem>) -> Result<ArcStr> {
-    let mut w = W::new(false);
+    let mut w = AbsynWriter::new(false);
     w.alg_item(&alg)?;
     Ok(w.out.into())
 }
 
 pub fn printExpStr(exp: Ref<Absyn::Exp>) -> Result<ArcStr> {
-    let mut w = W::new(false);
+    let mut w = AbsynWriter::new(false);
     w.exp(&exp)?;
     Ok(w.out.into())
 }
 
 pub fn printCodeStr(code: Ref<Absyn::CodeNode>) -> Result<ArcStr> {
-    let mut w = W::new(false);
+    let mut w = AbsynWriter::new(false);
     w.code(&code)?;
     Ok(w.out.into())
 }
 
 pub fn unparseTypeSpec(ts: Ref<Absyn::TypeSpec>) -> Result<ArcStr> {
-    let mut w = W::new(false);
+    let mut w = AbsynWriter::new(false);
     w.typespec(&ts)?;
     Ok(w.out.into())
-}
-
-pub fn dumpExp(txt: Tpl::Text, exp: &Ref<Absyn::Exp>) -> Result<Tpl::Text> {
-    let mut w = W::for_text()?;
-    w.exp(exp)?;
-    w.into_text(txt)
-}
-
-pub fn dumpLhsExp(txt: Tpl::Text, exp: &Ref<Absyn::Exp>) -> Result<Tpl::Text> {
-    let mut w = W::for_text()?;
-    w.lhs(exp)?;
-    w.into_text(txt)
-}
-
-pub fn dumpCref(txt: Tpl::Text, cref: &Ref<Absyn::ComponentRef>) -> Result<Tpl::Text> {
-    let mut w = W::for_text()?;
-    w.cref(cref)?;
-    w.into_text(txt)
-}
-
-pub fn dumpPath(txt: Tpl::Text, path: &Ref<Absyn::Path>) -> Result<Tpl::Text> {
-    let mut w = W::for_text()?;
-    w.path(path);
-    w.into_text(txt)
-}
-
-pub fn dumpPathNoQual(txt: Tpl::Text, path: &Ref<Absyn::Path>) -> Result<Tpl::Text> {
-    let mut w = W::for_text()?;
-    w.path(match &**path {
-        Absyn::Path::FULLYQUALIFIED { path } => path,
-        _ => path,
-    });
-    w.into_text(txt)
-}
-
-pub fn dumpTypeSpec(txt: Tpl::Text, ts: &Ref<Absyn::TypeSpec>) -> Result<Tpl::Text> {
-    let mut w = W::for_text()?;
-    w.typespec(ts)?;
-    w.into_text(txt)
-}
-
-pub fn dumpSubscripts(txt: Tpl::Text, subs: &List<Ref<Absyn::Subscript>>) -> Result<Tpl::Text> {
-    let mut w = W::for_text()?;
-    w.subs(subs)?;
-    w.into_text(txt)
 }
 
 const SPACES: &str = "                                                                ";
 
 /// A separator token of a Susan iteration.
 #[derive(Clone, Copy)]
-enum Sep {
+pub enum Sep {
     Str(&'static str),
     Nl,
     Line(&'static str),
@@ -162,55 +114,30 @@ enum ArgSep {
     CommaNl,
 }
 
-struct W {
-    out: String,
-    aind: usize,
+pub struct AbsynWriter {
+    pub(crate) out: String,
+    pub(crate) aind: usize,
     /// At the start of a line: the next text is indented first.
-    start: bool,
+    pub(crate) start: bool,
     /// Where the text that `soft_nl` looks at begins.
-    buf: usize,
-    /// Byte ranges written with absIndent=0, kept for `into_text`.
-    abs: Option<Vec<(usize, usize)>>,
+    pub(crate) buf: usize,
+    /// The indentation of text written with absIndent=0.
+    pub(crate) abs_base: usize,
     modelica_output: bool,
 }
 
 type R = Result<()>;
 
-impl W {
-    fn new(modelica_output: bool) -> W {
-        W {
+impl AbsynWriter {
+    pub(crate) fn new(modelica_output: bool) -> AbsynWriter {
+        AbsynWriter {
             out: String::new(),
             aind: 0,
             start: true,
             buf: 0,
-            abs: None,
+            abs_base: 0,
             modelica_output,
         }
-    }
-
-    fn for_text() -> Result<W> {
-        let mut w = W::new(Flags::getConfigBool(Flags::MODELICA_OUTPUT.clone())?);
-        w.abs = Some(Vec::new());
-        Ok(w)
-    }
-
-    /// The output as Tpl text; ranges written with absIndent=0 keep it, so
-    /// that the caller's indentation does not apply to them.
-    fn into_text(self, mut txt: Tpl::Text) -> Result<Tpl::Text> {
-        let mut pos = 0;
-        for (a, b) in self.abs.unwrap_or_default() {
-            if a > pos {
-                txt = Tpl::writeStr(txt, ArcStr::from(&self.out[pos..a]))?;
-            }
-            txt = Tpl::pushBlock(txt, Ref::new(Tpl::BlockType::BT_ABS_INDENT { width: 0 }))?;
-            txt = Tpl::writeStr(txt, ArcStr::from(&self.out[a..b]))?;
-            txt = Tpl::popBlock(txt)?;
-            pos = b;
-        }
-        if pos < self.out.len() {
-            txt = Tpl::writeStr(txt, ArcStr::from(&self.out[pos..]))?;
-        }
-        Ok(txt)
     }
 
     fn spaces(&mut self, mut n: usize) {
@@ -223,7 +150,7 @@ impl W {
 
     /// A string token, also an empty one: at the start of a line it writes
     /// the indentation.
-    fn text(&mut self, s: &str) {
+    pub(crate) fn text(&mut self, s: &str) {
         if self.start {
             self.spaces(self.aind);
             self.start = false;
@@ -231,19 +158,19 @@ impl W {
         self.out.push_str(s);
     }
 
-    fn lit(&mut self, s: &str) {
+    pub(crate) fn lit(&mut self, s: &str) {
         if !s.is_empty() {
             self.text(s);
         }
     }
 
-    fn nl(&mut self) {
+    pub(crate) fn nl(&mut self) {
         self.out.push('\n');
         self.start = true;
     }
 
     /// A line token or string list item; `s` ends with a new-line.
-    fn line(&mut self, s: &str) {
+    pub(crate) fn line(&mut self, s: &str) {
         if self.start {
             self.spaces(self.aind);
         }
@@ -252,7 +179,7 @@ impl W {
     }
 
     /// Tpl.writeStr: each line of `s` is indented; "\r\n" becomes "\n".
-    fn s(&mut self, s: &str) {
+    pub(crate) fn s(&mut self, s: &str) {
         let Some(p) = s.find('\n') else {
             self.lit(s);
             return;
@@ -293,24 +220,24 @@ impl W {
 
     /// Tpl.softNewLine: a new-line unless the current text is empty or ends
     /// with one.
-    fn soft_nl(&mut self) {
+    pub(crate) fn soft_nl(&mut self) {
         if self.out.len() > self.buf && !self.start {
             self.nl();
         }
     }
 
-    fn snap(&self) -> (usize, bool) {
+    pub(crate) fn snap(&self) -> (usize, bool) {
         (self.out.len(), self.start)
     }
 
-    fn restore(&mut self, (len, start): (usize, bool)) {
+    pub(crate) fn restore(&mut self, (len, start): (usize, bool)) {
         self.out.truncate(len);
         self.start = start;
     }
 
     /// A block indented by `w`. One that starts inside a line writes its
     /// indentation at once, if it writes anything.
-    fn indent(&mut self, w: usize, f: impl FnOnce(&mut Self) -> R) -> R {
+    pub(crate) fn indent(&mut self, w: usize, f: impl FnOnce(&mut Self) -> R) -> R {
         let (aind, buf, mark, mid) = (self.aind, self.buf, self.out.len(), !self.start);
         if mid {
             self.spaces(w);
@@ -327,19 +254,12 @@ impl W {
     }
 
     fn abs0(&mut self, f: impl FnOnce(&mut Self) -> R) -> R {
-        let (aind, buf, a, at_start) = (self.aind, self.buf, self.out.len(), self.start);
-        self.aind = 0;
-        self.buf = a;
+        let (aind, buf) = (self.aind, self.buf);
+        self.aind = self.abs_base;
+        self.buf = self.out.len();
         let r = f(self);
         self.aind = aind;
         self.buf = buf;
-        let b = self.out.len();
-        if let Some(v) = &mut self.abs
-            && b > a
-            && (at_start || self.out[a..b].contains('\n'))
-        {
-            v.push((a, b));
-        }
         r
     }
 
@@ -357,7 +277,7 @@ impl W {
 
     /// A Susan iteration: an item that writes nothing is left out together
     /// with its separator. `f` gets the number of items written before.
-    fn iter<'a, T: Clone + 'a>(
+    pub(crate) fn iter<'a, T: Clone + 'a>(
         &mut self,
         items: &'a List<T>,
         sep: Sep,
@@ -450,10 +370,10 @@ impl W {
             Rs::R_FUNCTION { functionRestriction } => {
                 use Absyn::FunctionRestriction as F;
                 self.lit(match functionRestriction {
-                    F::FR_NORMAL_FUNCTION { purity } => purity_str(purity),
+                    F::FR_NORMAL_FUNCTION { purity } => Self::purity_str(purity),
                     F::FR_OPERATOR_FUNCTION => "operator ",
                     F::FR_PARALLEL_FUNCTION => "parallel ",
-                    F::FR_KERNEL_FUNCTION => "kernel ",
+                    F::FR_KERNEL_FUNCTION => "parkernel ",
                 });
                 "function"
             }
@@ -747,7 +667,14 @@ impl W {
                 if !classdef || in_file(info, file) {
                     let (redecl, repl) = redeclare_strs(redeclareKeywords.as_ref());
                     let fin = if *finalPrefix { "final " } else { "" };
-                    self.element_spec(specification, fin, redecl, repl, inner_outer_str(innerOuter), file)?;
+                    self.element_spec(
+                        specification,
+                        fin,
+                        redecl,
+                        repl,
+                        Self::inner_outer_str(innerOuter),
+                        file,
+                    )?;
                     if let Some(cc) = constrainClass {
                         self.constrain_class(cc)?;
                     }
@@ -857,7 +784,7 @@ impl W {
         }
     }
 
-    fn import(&mut self, imp: &Absyn::Import) {
+    pub(crate) fn import(&mut self, imp: &Absyn::Import) {
         use Absyn::Import as I;
         match imp {
             I::NAMED_IMPORT { name, path } => {
@@ -934,7 +861,7 @@ impl W {
         })
     }
 
-    fn condition(&mut self, cond: &Option<Ref<Absyn::Exp>>) -> R {
+    pub(crate) fn condition(&mut self, cond: &Option<Ref<Absyn::Exp>>) -> R {
         match cond {
             Some(e) => self.indent(1, |w| {
                 w.text("if ");
@@ -1076,12 +1003,18 @@ impl W {
     }
 
     fn eq_item(&mut self, item: &Absyn::EquationItem) -> R {
+        self.eq_item_no_semicolon(item)?;
+        if let Absyn::EquationItem::EQUATIONITEM { .. } = item {
+            self.text(";");
+        }
+        Ok(())
+    }
+
+    fn eq_item_no_semicolon(&mut self, item: &Absyn::EquationItem) -> R {
         match item {
             Absyn::EquationItem::EQUATIONITEM { equation_, comment, .. } => {
                 self.equation(equation_)?;
-                self.comment_opt(comment)?;
-                self.text(";");
-                Ok(())
+                self.comment_opt(comment)
             }
             Absyn::EquationItem::EQUATIONITEMCOMMENT { comment } => self.abs0(|w| {
                 w.s(comment.trim());
@@ -1186,7 +1119,7 @@ impl W {
             }
             Q::EQ_FAILURE { equ } => {
                 self.text("failure(");
-                self.eq_item(equ)?;
+                self.eq_item_no_semicolon(equ)?;
                 self.text(")");
             }
         }
@@ -1198,14 +1131,20 @@ impl W {
     }
 
     fn alg_item(&mut self, item: &Absyn::AlgorithmItem) -> R {
+        self.alg_item_no_semicolon(item)?;
+        if let Absyn::AlgorithmItem::ALGORITHMITEM { .. } = item {
+            self.text(";");
+        }
+        Ok(())
+    }
+
+    fn alg_item_no_semicolon(&mut self, item: &Absyn::AlgorithmItem) -> R {
         match item {
             Absyn::AlgorithmItem::ALGORITHMITEM {
                 algorithm_, comment, ..
             } => {
                 self.algorithm(algorithm_)?;
-                self.comment_opt(comment)?;
-                self.text(";");
-                Ok(())
+                self.comment_opt(comment)
             }
             Absyn::AlgorithmItem::ALGORITHMITEMCOMMENT { comment } => self.abs0(|w| {
                 w.s(comment.trim());
@@ -1300,7 +1239,7 @@ impl W {
                 if equ.is_empty() {
                     self.text("...");
                 } else {
-                    self.alg_items(equ)?;
+                    self.iter(equ, Sep::Str("; "), |w, a, _| w.alg_item_no_semicolon(a))?;
                 }
                 self.text(")");
             }
@@ -1325,7 +1264,7 @@ impl W {
 
     // ── expressions ─────────────────────────────────────────────────────────
 
-    fn lhs(&mut self, e: &Absyn::Exp) -> R {
+    pub(crate) fn lhs(&mut self, e: &Absyn::Exp) -> R {
         if let Absyn::Exp::IFEXP { .. } = e {
             self.text("(");
             self.exp(e)?;
@@ -1336,7 +1275,7 @@ impl W {
         }
     }
 
-    fn exp(&mut self, e: &Absyn::Exp) -> R {
+    pub(crate) fn exp(&mut self, e: &Absyn::Exp) -> R {
         use Absyn::Exp as E;
         match e {
             E::INTEGER { value } => self.int(*value),
@@ -1715,7 +1654,7 @@ impl W {
         Ok(())
     }
 
-    fn cref(&mut self, mut c: &Absyn::ComponentRef) -> R {
+    pub(crate) fn cref(&mut self, mut c: &Absyn::ComponentRef) -> R {
         use Absyn::ComponentRef as C;
         loop {
             match c {
@@ -1746,7 +1685,7 @@ impl W {
         }
     }
 
-    fn path(&mut self, mut p: &Absyn::Path) {
+    pub(crate) fn path(&mut self, mut p: &Absyn::Path) {
         loop {
             match p {
                 Absyn::Path::FULLYQUALIFIED { path } => {
@@ -1766,7 +1705,7 @@ impl W {
         }
     }
 
-    fn typespec(&mut self, ts: &Absyn::TypeSpec) -> R {
+    pub(crate) fn typespec(&mut self, ts: &Absyn::TypeSpec) -> R {
         let dims = match ts {
             Absyn::TypeSpec::TPATH { path, arrayDim } => {
                 self.path(path);
@@ -1790,7 +1729,7 @@ impl W {
         }
     }
 
-    fn subs(&mut self, subs: &List<Ref<Absyn::Subscript>>) -> R {
+    pub(crate) fn subs(&mut self, subs: &List<Ref<Absyn::Subscript>>) -> R {
         if subs.is_empty() {
             return Ok(());
         }
@@ -1804,6 +1743,23 @@ impl W {
         })?;
         self.text("]");
         Ok(())
+    }
+
+    pub(crate) fn inner_outer_str(io: &Absyn::InnerOuter) -> &'static str {
+        match io {
+            Absyn::InnerOuter::INNER => "inner ",
+            Absyn::InnerOuter::OUTER => "outer ",
+            Absyn::InnerOuter::INNER_OUTER => "inner outer ",
+            Absyn::InnerOuter::NOT_INNER_OUTER => "",
+        }
+    }
+
+    pub(crate) fn purity_str(p: &Absyn::FunctionPurity) -> &'static str {
+        match p {
+            Absyn::FunctionPurity::PURE => "pure ",
+            Absyn::FunctionPurity::IMPURE => "impure ",
+            Absyn::FunctionPurity::NO_PURITY => "",
+        }
     }
 }
 
@@ -1837,23 +1793,6 @@ fn redeclare_strs(r: Option<&Absyn::RedeclareKeywords>) -> (&'static str, &'stat
         Some(Absyn::RedeclareKeywords::REPLACEABLE) => ("", "replaceable "),
         Some(Absyn::RedeclareKeywords::REDECLARE_REPLACEABLE) => ("redeclare ", "replaceable "),
         None => ("", ""),
-    }
-}
-
-fn inner_outer_str(io: &Absyn::InnerOuter) -> &'static str {
-    match io {
-        Absyn::InnerOuter::INNER => "inner ",
-        Absyn::InnerOuter::OUTER => "outer ",
-        Absyn::InnerOuter::INNER_OUTER => "inner outer ",
-        Absyn::InnerOuter::NOT_INNER_OUTER => "",
-    }
-}
-
-fn purity_str(p: &Absyn::FunctionPurity) -> &'static str {
-    match p {
-        Absyn::FunctionPurity::PURE => "pure ",
-        Absyn::FunctionPurity::IMPURE => "impure ",
-        Absyn::FunctionPurity::NO_PURITY => "",
     }
 }
 

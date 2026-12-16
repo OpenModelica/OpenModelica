@@ -1,0 +1,97 @@
+// name: listSCode
+// keywords: list, SCode, parfor, indomain, failure
+// status: correct
+//
+// Prints SCode of ParModelica, MetaModelica and PDEModelica constructs,
+// and parses the printed package again.
+//
+
+setCommandLineOptions("-g=ParModelica"); getErrorString();
+loadString("
+package P
+  parallel function pf
+    input Real x;
+    output Real y;
+  algorithm
+    y := 2 * x;
+  end pf;
+
+  parkernel function kf
+    input Real x[:];
+    output Real y;
+  algorithm
+    y := x[1];
+  end kf;
+
+  function loops
+    input Integer n;
+    output Integer s = 0;
+  algorithm
+    parfor i in 1:n loop
+      s := s + i;
+    end parfor;
+    failure(s := 1);
+  end loops;
+end P;
+"); getErrorString();
+s := list(P, exportKind=ExportKind.SCode); getErrorString();
+loadString(s + ";"); getErrorString();
+s == list(P, exportKind=ExportKind.SCode);
+
+setCommandLineOptions("-g=PDEModelica"); getErrorString();
+loadString("
+model PDE
+  parameter DomainLineSegment1D omega(N = 5);
+  field Real u(domain = omega);
+equation
+  pder(u, time) + pder(u, x) = 0 indomain omega.interior;
+end PDE;
+"); getErrorString();
+list(PDE, exportKind=ExportKind.SCode); getErrorString();
+
+// Result:
+// true
+// ""
+// true
+// ""
+// "package P
+//   parallel function pf
+//     input Real x;
+//     output Real y;
+//   algorithm
+//     y := 2*x;
+//   end pf;
+//
+//   parkernel function kf
+//     input Real x[:];
+//     output Real y;
+//   algorithm
+//     y := x[1];
+//   end kf;
+//
+//   function loops
+//     input Integer n;
+//     output Integer s = 0;
+//   algorithm
+//     parfor i in 1:n loop
+//       s := s + i;
+//     end parfor;
+//     failure(s := 1);
+//   end loops;
+// end P"
+// ""
+// true
+// ""
+// true
+// true
+// ""
+// true
+// ""
+// "model PDE
+//   parameter DomainLineSegment1D omega(N = 5);
+//   field Real u(domain = omega);
+// equation
+//   pder(u, time) + pder(u, x) = 0 indomain omega.interior;
+// end PDE"
+// ""
+// endResult

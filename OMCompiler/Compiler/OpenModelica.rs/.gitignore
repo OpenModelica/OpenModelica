@@ -194,7 +194,6 @@ openmodelica_frontend_dump/src/HashTableCrIListArray.rs
 openmodelica_frontend_dump/src/HashTableCrILst.rs
 openmodelica_frontend_dump/src/InstBasics.rs
 openmodelica_frontend_dump/src/SCodeDump.rs
-openmodelica_frontend_dump/src/SCodeDumpTpl.rs
 openmodelica_frontend_dump/src/SCodeUtil.rs
 openmodelica_frontend_dump/src/TypesDump.rs
 openmodelica_frontend_dump/src/ValuesDump.rs

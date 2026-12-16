@@ -45,10 +45,6 @@ public import Absyn;
 public import AbsynUtil;
 public import SCode;
 
-protected import Dump;
-protected import List;
-protected import SCodeDumpTpl;
-protected import Tpl;
 
 
 public uniontype SCodeDumpOptions
@@ -86,16 +82,14 @@ public function programStr
   input SCode.Program inProgram;
   input SCodeDumpOptions options = defaultOptions;
   output String outString;
-algorithm
-  outString := Tpl.tplString2(SCodeDumpTpl.dumpProgram, inProgram, options);
+  external "C" outString = SCodeDump_programStr(inProgram, options);
 end programStr;
 
 public function equationStr
   input SCode.Equation inEquation;
   input SCodeDumpOptions options = defaultOptions;
   output String outString;
-algorithm
-  outString := Tpl.tplString2(SCodeDumpTpl.dumpEquation, inEquation, options);
+  external "C" outString = SCodeDump_equationStr(inEquation, options);
 end equationStr;
 
 public function printModStr
@@ -103,8 +97,7 @@ public function printModStr
   input SCode.Mod inMod;
   input SCodeDumpOptions options = defaultOptions;
   output String outString;
-algorithm
-  outString := Tpl.tplString2(SCodeDumpTpl.dumpModifier, inMod, options);
+  external "C" outString = SCodeDump_printModStr(inMod, options);
 end printModStr;
 
 public function printCommentStr
@@ -112,13 +105,7 @@ public function printCommentStr
   input SCode.Comment inComment;
   input SCodeDumpOptions options = defaultOptions;
   output String outString;
-algorithm
-  outString := match inComment
-    local Option<String> comment;
-    case SCode.COMMENT(comment = comment)
-      then Tpl.tplString2(SCodeDumpTpl.dumpCommentStr, comment, options);
-    else "";
-  end match;
+  external "C" outString = SCodeDump_printCommentStr(inComment, options);
 end printCommentStr;
 
 public function printAnnotationStr
@@ -126,13 +113,7 @@ public function printAnnotationStr
   input SCode.Comment inComment;
   input SCodeDumpOptions options = defaultOptions;
   output String outString;
-algorithm
-  outString := match inComment
-    local Option<SCode.Annotation> annotation_;
-    case SCode.COMMENT(annotation_ = annotation_)
-      then Tpl.tplString2(SCodeDumpTpl.dumpAnnotationOpt, annotation_, options);
-    else "";
-  end match;
+  external "C" outString = SCodeDump_printAnnotationStr(inComment, options);
 end printAnnotationStr;
 
 public function restrString
@@ -182,19 +163,15 @@ public function restrictionStringPP
   "Translates a SCode.Restriction to a String."
   input SCode.Restriction inRestriction;
   output String outString;
-algorithm
-  outString := Tpl.tplString(SCodeDumpTpl.dumpRestriction, inRestriction);
+  external "C" outString = SCodeDump_restrictionStringPP(inRestriction);
 end restrictionStringPP;
-
-protected constant String noEachStr = "";
 
 public function unparseElementStr
 "Print SCode.Element to a string."
   input SCode.Element inElement;
   input SCodeDumpOptions options = defaultOptions;
   output String outString;
-algorithm
-  outString := Tpl.tplString3(SCodeDumpTpl.dumpElement, inElement, noEachStr, options);
+  external "C" outString = SCodeDump_unparseElementStr(inElement, options);
 end unparseElementStr;
 
 public function variabilityString
@@ -265,28 +242,6 @@ algorithm
     case SCode.NOT_FINAL() then "";
   end match;
 end finalStr;
-
-public function filterElements
-  input list<SCode.Element> elements;
-  input SCodeDumpOptions options;
-  output list<SCode.Element> outElements;
-algorithm
-  outElements := List.select1(elements,filterElement,options);
-end filterElements;
-
-protected function filterElement
-  input SCode.Element element;
-  input SCodeDumpOptions options;
-  output Boolean b;
-algorithm
-  b := match (element,options)
-    case (SCode.IMPORT(visibility=SCode.PROTECTED()),OPTIONS(stripProtectedImports=true)) then false;
-    case (SCode.CLASS(prefixes=SCode.PREFIXES(visibility=SCode.PROTECTED())),OPTIONS(stripProtectedClasses=true)) then false;
-    case (SCode.COMPONENT(prefixes=SCode.PREFIXES(visibility=SCode.PROTECTED())),OPTIONS(stripProtectedComponents=true)) then false;
-    case (SCode.CLASS(restriction=SCode.R_METARECORD(moved = true)),OPTIONS(stripMetaRecords=true)) then false;
-    else true;
-  end match;
-end filterElement;
 
 annotation(__OpenModelica_Interface="frontend_dump");
 end SCodeDump;
