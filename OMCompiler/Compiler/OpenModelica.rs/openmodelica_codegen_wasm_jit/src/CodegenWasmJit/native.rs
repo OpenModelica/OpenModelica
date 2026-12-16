@@ -46,6 +46,11 @@ pub(super) fn take_compiled_here() -> std::time::Duration {
     COMPILED_HERE.take()
 }
 
+/// [`take_compiled_here`] without taking it.
+pub(super) fn compiled_here() -> std::time::Duration {
+    COMPILED_HERE.get()
+}
+
 /// What the code is compiled to.
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub(super) enum Target {

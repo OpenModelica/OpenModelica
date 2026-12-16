@@ -228,7 +228,7 @@ fn native_fmu_binaries(
         _ => &["fmi3"],
     };
     let dir_version = if with_fmi2 { "2.0" } else { version.as_str() };
-    let target = match Flags::getConfigString(Flags::SIMCODE_TARGET.clone())?.as_str() {
+    let target = match openmodelica_util::Config::simCodeTargetName()?.as_str() {
         "llvm" => native::Target::Llvm,
         _ => native::Target::Native,
     };
@@ -339,6 +339,17 @@ pub fn nativeCompileTick() -> Result<metamodelica::Real> {
         u64::try_from(busy.as_nanos()).unwrap_or(u64::MAX),
     )?;
     Ok(metamodelica::OrderedFloat(busy.as_secs_f64()))
+}
+
+/// `CodegenWasmJit.nativeCompileAccumulate`: accumulate the seconds of the last
+/// `nativeEquations` compile on this thread on `clockIndex`.
+pub fn nativeCompileAccumulate(clockIndex: i32) -> Result<metamodelica::Real> {
+    #[cfg(all(feature = "native", not(target_arch = "wasm32")))]
+    let busy = native::compiled_here();
+    #[cfg(not(all(feature = "native", not(target_arch = "wasm32"))))]
+    let busy = std::time::Duration::ZERO;
+    openmodelica_util::System::realtimeTickBefore(clockIndex, u64::try_from(busy.as_nanos()).unwrap_or(u64::MAX))?;
+    openmodelica_util::System::realtimeAccumulate(clockIndex)
 }
 
 /// `CodegenWasmJit.linkModel`: 0 when the model is linked with the lld of the

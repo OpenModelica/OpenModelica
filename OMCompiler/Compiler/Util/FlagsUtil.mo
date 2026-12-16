@@ -1008,7 +1008,7 @@ algorithm
       list<Integer> ilst;
       String et, at;
       list<tuple<String, Integer>> enums;
-      list<String> flags;
+      list<String> flags, strs;
       Flags.ValidOptions options;
 
     // No value, but a boolean flag => enable the flag.
@@ -1052,8 +1052,21 @@ algorithm
       guard not stringEmpty(inValue)
       then Flags.STRING_FLAG(inValue);
 
+    // A multiple-string value with valid options specified.
+    case (_, Flags.STRING_LIST_FLAG(), SOME(options as Flags.STRING_OPTION()))
+      algorithm
+        flags := getValidStringOptions(options);
+        strs := splitCSV(inValue);
+        false := listEmpty(strs);
+        for str in strs loop
+          true := listMember(str, flags);
+        end for;
+      then Flags.STRING_LIST_FLAG(strs);
+
     // A multiple-string value.
-    case (_, Flags.STRING_LIST_FLAG(), _) then Flags.STRING_LIST_FLAG(splitCSV(inValue));
+    case (_, Flags.STRING_LIST_FLAG(), _)
+      guard not isSomeStringOption(validOptions)
+      then Flags.STRING_LIST_FLAG(splitCSV(inValue));
 
     // No value, and an enumeration that spells one of its values "true": the flag
     // used to be a boolean one, so keep --flag meaning --flag=true.
@@ -1977,6 +1990,16 @@ public function configFlagName
 algorithm
   Flags.CONFIG_FLAG(name = name) := inFlag;
 end configFlagName;
+
+protected function isSomeStringOption
+  input Option<Flags.ValidOptions> options;
+  output Boolean b;
+algorithm
+  b := match options
+    case SOME(Flags.STRING_OPTION()) then true;
+    else false;
+  end match;
+end isSomeStringOption;
 
 protected function getValidStringOptions
   input Flags.ValidOptions inOptions;

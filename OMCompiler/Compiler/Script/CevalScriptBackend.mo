@@ -4102,7 +4102,7 @@ algorithm
   // The wasm FMU export uses the wasm-jit code generator, as buildModelFMU does;
   // the flag change is reverted by translateModelFMU's saveFlags wrapper.
   if isWasmFMU then
-    FlagsUtil.setConfigString(Flags.SIMCODE_TARGET, "wasm-jit");
+    FlagsUtil.setConfigStringList(Flags.SIMCODE_TARGET, {"wasm-jit"});
     FlagsUtil.setConfigString(Flags.FMU_NATIVE_PLATFORMS, stringDelimitList(List.select(platforms, isNotWasmPlatform), ","));
   end if;
   FlagsUtil.setConfigBool(Flags.BUILDING_FMU, true);
@@ -4584,17 +4584,17 @@ algorithm
   // The wasm FMU export uses the wasm-jit code generator; the flag change is
   // reverted by buildModelFMU's saveFlags wrapper.
   if isWasmFMU then
-    FlagsUtil.setConfigString(Flags.SIMCODE_TARGET, "wasm-jit");
+    FlagsUtil.setConfigStringList(Flags.SIMCODE_TARGET, {"wasm-jit"});
     // Every other entry names a native platform the FMU should also serve.
     FlagsUtil.setConfigString(Flags.FMU_NATIVE_PLATFORMS, stringDelimitList(nativePlatforms, ","));
   elseif wasmTarget then
     // A browser omc has no C code generator and says so from there.
-    FlagsUtil.setConfigString(Flags.SIMCODE_TARGET, "C");
+    FlagsUtil.setConfigStringList(Flags.SIMCODE_TARGET, {"C"});
   end if;
   if not isWasmFMU and Config.simCodeLowered() then
     // The translation compiles and links the platforms, and generates no C.
     if listEmpty(platforms) or List.any(platforms, isDockerPlatform) then
-      Error.addCompilerError("--simCodeTarget=" + Flags.getConfigString(Flags.SIMCODE_TARGET) +
+      Error.addCompilerError("--simCodeTarget=" + Config.simCodeTargetName() +
         " builds the binaries of the FMU platforms without C code. A source-code FMU or a docker platform needs --simCodeTarget=C.");
       outValue := Values.STRING("");
       return;
@@ -9941,6 +9941,16 @@ algorithm
       compileDir := System.pwd() + Autoconf.pathDelimiter;
       simflags := match List.last(vals) case Values.STRING(str) then str; else ""; end match;
       resultValues := zeroBuildPhaseResultValues;
+      // As buildModel: the JIT compile of the model is timeCompile.
+      if Config.simCodeTarget() == "wasm-jit" then
+        System.realtimeTick(ClockIndexes.RT_CLOCK_BUILD_MODEL);
+        try
+          CodegenWasmJit.finishCompile(executable);
+        else
+          b := false;
+        end try;
+        resultValues := ("timeCompile", Values.REAL(System.realtimeTock(ClockIndexes.RT_CLOCK_BUILD_MODEL))) :: listRest(resultValues);
+      end if;
     else
       (b,compileDir,executable,_,outputFormat_str,_,simflags,resultValues,vals,_) := buildModel(vals,msg);
     end if;

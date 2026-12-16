@@ -191,6 +191,16 @@ algorithm
   fail();
 end nativeCompileTick;
 
+function nativeCompileAccumulate
+  " Accumulates the time the last nativeEquations spent compiling on this
+    thread (with -n=1) on the clock, and returns it. Implemented in Rust. "
+  input Integer clockIndex;
+  output Real seconds;
+algorithm
+  Error.addInternalError("CodegenWasmJit.nativeCompileAccumulate: native code is only implemented in the Rust omc build", sourceInfo());
+  fail();
+end nativeCompileAccumulate;
+
 function fmuAcceptsFlag
   " Whether a wasm FMU can honour the simulation flag `-name=value` (an empty
     value for a flag that takes none). One it cannot is dropped rather than baked

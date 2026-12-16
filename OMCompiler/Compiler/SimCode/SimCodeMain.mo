@@ -261,7 +261,7 @@ algorithm
   end if;
 
   System.realtimeTick(ClockIndexes.RT_CLOCK_TEMPLATES);
-  callTargetTemplates(simCode, Config.simCodeTarget());
+  callTargetTemplatesAll(simCode);
   timeTemplates := System.realtimeTock(ClockIndexes.RT_CLOCK_TEMPLATES);
   ExecStat.execStat("Templates");
   return;
@@ -359,7 +359,7 @@ algorithm
         callTargetTemplatesFMU(oldSimCode, Config.simCodeTarget(), FMI.getFMIVersionString(), fmuType, SymbolTable.getAbsyn(), kind.translateOnly);
       then ();
       else algorithm
-        callTargetTemplates(oldSimCode, Config.simCodeTarget());
+        callTargetTemplatesAll(oldSimCode);
       then ();
     end match;
     timeTemplates := System.realtimeTock(ClockIndexes.RT_CLOCK_TEMPLATES);
@@ -418,6 +418,82 @@ algorithm
   else
   end try;
 end runTpl;
+
+protected function callTargetTemplatesAll
+  "Generates the code of each --simCodeTarget. A further target writes the files
+   <fileNamePrefix>_<target>; when it fails, its error is reported and the
+   translation continues. The main target comes last, so that its native
+   compile is the one nativeCompileTick reads."
+  input SimCode.SimCode simCode;
+protected
+  list<String> targets = Config.simCodeTargets(), seen = {};
+  SimCode.SimCode extra;
+  Integer k = 1;
+algorithm
+  if listLength(targets) > 1 then
+    if listLength(targets) > ClockIndexes.MAX_TARGET_CLOCKS then
+      Error.addCompilerError("--simCodeTarget lists more than " + intString(ClockIndexes.MAX_TARGET_CLOCKS) + " targets.");
+      fail();
+    end if;
+    for target in targets loop
+      if target == "None" or target == "Cpp" then
+        Error.addCompilerError("--simCodeTarget=" + target + " cannot be one of several targets.");
+        fail();
+      elseif listMember(target, seen) then
+        Error.addCompilerError("--simCodeTarget lists " + target + " twice.");
+        fail();
+      end if;
+      seen := target :: seen;
+    end for;
+    for target in listRest(targets) loop
+      k := k + 1;
+      extra := simCode;
+      extra.fileNamePrefix := extraTargetPrefix(simCode.fileNamePrefix, target);
+      if System.regularFileExists(extra.fileNamePrefix + ".makefile") then
+        System.removeFile(extra.fileNamePrefix + ".makefile");
+      end if;
+      FlagsUtil.setConfigStringList(Flags.SIMCODE_TARGET, {target});
+      try
+        callTargetTemplatesTimed(extra, k);
+      else
+      end try;
+      FlagsUtil.setConfigStringList(Flags.SIMCODE_TARGET, targets);
+      ExecStat.execStat("Templates " + target);
+    end for;
+  end if;
+  callTargetTemplatesTimed(simCode, 1);
+end callTargetTemplatesAll;
+
+protected function callTargetTemplatesTimed
+  "callTargetTemplates of the k-th --simCodeTarget, on its clocks."
+  input SimCode.SimCode simCode;
+  input Integer k;
+protected
+  Integer templatesClock = ClockIndexes.RT_CLOCK_TARGET_TEMPLATES + k - 1;
+  Integer compileClock = ClockIndexes.RT_CLOCK_TARGET_COMPILE + k - 1;
+algorithm
+  System.realtimeTick(templatesClock);
+  try
+    callTargetTemplates(simCode, Config.simCodeTarget());
+  else
+    System.realtimeAccumulate(templatesClock);
+    fail();
+  end try;
+  System.realtimeAccumulate(templatesClock);
+  System.realtimeTick(compileClock);
+  if Config.simCodeLowered() then
+    CodegenWasmJit.nativeCompileAccumulate(compileClock);
+  else
+    System.realtimeAccumulate(compileClock);
+  end if;
+end callTargetTemplatesTimed;
+
+protected function extraTargetPrefix
+  "The fileNamePrefix of a --simCodeTarget after the first."
+  input String fileNamePrefix;
+  input String target;
+  output String prefix = fileNamePrefix + "_" + System.makeC89Identifier(target);
+end extraTargetPrefix;
 
 // TODO: use another switch ... later make it first class option like -target or so
 protected function callTargetTemplates "
@@ -522,7 +598,7 @@ algorithm
         lowered := Config.simCodeLowered();
         objects := {};
         if lowered then
-          objects := CodegenWasmJit.nativeEquations(simCode, guid, linearModelCode(simCode), Flags.getConfigString(Flags.SIMCODE_TARGET));
+          objects := CodegenWasmJit.nativeEquations(simCode, guid, linearModelCode(simCode), Config.simCodeTargetName());
           writeExternalFunctionsFile(simCode);
           for str in objects loop
             generatedObjects := AvlSetString.add(generatedObjects, str + "\n");
@@ -1623,6 +1699,10 @@ algorithm
               ClockIndexes.RT_CLOCK_SIMCODE,ClockIndexes.RT_CLOCK_TEMPLATES,
               ClockIndexes.RT_CLOCK_BUILD_MODEL,ClockIndexes.RT_CLOCK_FMU_BACKEND,
               ClockIndexes.RT_CLOCK_FMU_SIMCODE,ClockIndexes.RT_CLOCK_FMU_TEMPLATES},System.realtimeClear);
+  for i in 0:ClockIndexes.MAX_TARGET_CLOCKS-1 loop
+    System.realtimeClear(ClockIndexes.RT_CLOCK_TARGET_TEMPLATES + i);
+    System.realtimeClear(ClockIndexes.RT_CLOCK_TARGET_COMPILE + i);
+  end for;
   FlagsUtil.setConfigBool(Flags.BUILDING_MODEL, true);
 
   outLibs := {};
@@ -2460,7 +2540,7 @@ algorithm
     if isFMU then
       callTargetTemplatesFMU(simCode, Config.simCodeTarget(), FMUVersion, FMUType, p, translateOnly);
     else
-      callTargetTemplates(simCode, Config.simCodeTarget());
+      callTargetTemplatesAll(simCode);
     end if;
     timeTemplates := System.realtimeTock(ClockIndexes.RT_CLOCK_TEMPLATES);
     ExecStat.execStat("Templates");
