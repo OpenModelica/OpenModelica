@@ -26,6 +26,7 @@ mod fmi;
 mod fmi2_capi;
 #[cfg(feature = "fmi")]
 mod fmi3_capi;
+mod fmi_der;
 #[cfg(feature = "fmi")]
 mod fmi_host;
 #[cfg(feature = "fmi")]

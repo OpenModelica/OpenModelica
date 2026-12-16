@@ -810,6 +810,53 @@ impl<E: FmiHost + 'static> MeState<E> {
         Ok(&self.jacobian_cache)
     }
 
+    /// `fmi*GetDirectionalDerivative` as C's FMU evaluates it: one column of
+    /// `FMIDERINIT` in Initialization Mode, of `FMIDER` after it. Time and the
+    /// parameters have no column in `FMIDER`, so a seed on them adds nothing.
+    /// `None` when the FMU has no such matrix.
+    fn fmi_directional(&mut self, unknowns: &[u32], knowns: &[u32], seed: &[f64]) -> Option<Result<Vec<f64>, Status>> {
+        let init = self.mode == Mode::Init;
+        let jac = match init {
+            true => self.meta.fmi_der_init.as_ref()?,
+            false => self.meta.fmi_der.as_ref()?,
+        };
+        let index = |map: &[(u32, u32)], vr: u32| map.binary_search_by_key(&vr, |&(v, _)| v).ok().map(|k| map[k].1);
+        let (layout, vrs) = (&self.layout, &self.vrs);
+        let without_column = |vr: u32| {
+            !init
+                && vrs
+                    .resolve(vr)
+                    .is_some_and(|v| v.off == TIME_OFF || (layout.rparam_off..layout.int_off).contains(&v.off))
+        };
+        let (e, sim_data) = (&mut self.engine, self.sim_data);
+        let run = (|| -> Result<Vec<f64>, Status> {
+            let rows = unknowns
+                .iter()
+                .map(|&vr| index(&jac.unknowns, vr).ok_or(Status::Error))
+                .collect::<Result<Vec<u32>, Status>>()?;
+            for &off in &jac.seed_offs {
+                driver::write_f64(e, sim_data + off, 0.0).map_err(|_| Status::Error)?;
+            }
+            for (&vr, &s) in knowns.iter().zip(seed) {
+                match index(&jac.knowns, vr) {
+                    Some(col) => {
+                        driver::write_f64(e, sim_data + jac.seed_offs[col as usize], s).map_err(|_| Status::Error)?
+                    }
+                    None if without_column(vr) => {}
+                    None => return Err(Status::Error),
+                }
+            }
+            if !jac.const_fn.is_empty() {
+                e.call1(&jac.const_fn, sim_data).map_err(|_| Status::Error)?;
+            }
+            e.call1(&jac.column_fn, sim_data).map_err(|_| Status::Error)?;
+            rows.iter()
+                .map(|&row| driver::read_f64(e, sim_data + jac.result_offs[row as usize]).map_err(|_| Status::Error))
+                .collect()
+        })();
+        Some(run)
+    }
+
     /// C's `updateIfNeeded`. In Initialization Mode the update is the initial
     /// solve, with the sets made so far as start values.
     fn update_if_needed(&mut self) -> Result<(), Status> {
@@ -2059,6 +2106,9 @@ macro_rules! shared_instance_methods {
         }
         let mut st = self.st.borrow_mut();
         st.update_if_needed()?;
+        if let Some(out) = st.fmi_directional(&unknowns, &knowns, &seed) {
+            return out;
+        }
         let n = st.layout.n_states as usize;
         let rows: Vec<usize> = unknowns.iter().filter_map(|vr| st.derivative_index(*vr)).collect();
         let cols: Vec<usize> = knowns.iter().filter_map(|vr| st.state_index(*vr)).collect();

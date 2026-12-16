@@ -578,6 +578,8 @@ pub fn build(data: *mut DATA, thread_data: *mut threadData_t, xml: &InitXml, lay
         state_sets: crate::stateset::describe(data, layout),
         fmi_vrs: Vec::new(),
         fmi_dae_enable_vr: 0,
+        fmi_der: None,
+        fmi_der_init: None,
         zc_desc,
         zc_eqs,
         rel_desc,
