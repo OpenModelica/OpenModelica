@@ -73,7 +73,7 @@ fn registry() -> &'static BTreeMap<&'static str, Fallibility> {
         m.insert("ASSC_freeMatrix", Infallible);
         m.insert("ASSC_printMatrix", Infallible);
         m.insert("ASSC_getMatrix", Infallible);
-        m.insert("ASSC_bareiss", Infallible);
+        m.insert("ASSC_bareiss", Fallible); // integer overflow
         m.insert("ASSC_getNumberOfOperations", Infallible);
         m.insert("ASSC_getOperations", Fallible); // no operation log or size mismatch
 
