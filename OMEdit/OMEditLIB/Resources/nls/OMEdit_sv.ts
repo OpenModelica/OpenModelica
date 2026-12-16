@@ -9402,6 +9402,18 @@ Kan ge stor extra belastning men inga värden går förlorade.</translation>
         <translation>Kompilering</translation>
     </message>
     <message>
+        <source>Phase</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Time [s]</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Times</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
         <source>Post compiling %1.</source>
         <translation>Efterkompilerar %1.</translation>
     </message>
@@ -9504,6 +9516,26 @@ Kan ge stor extra belastning men inga värden går förlorade.</translation>
     <message>
         <source>Simulation of %1 cancelled.</source>
         <translation>Simuleringen av %1 avbröts.</translation>
+    </message>
+    <message>
+        <source>Frontend</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Backend</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>SimCode</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Templates</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Total</source>
+        <translation type="unfinished"></translation>
     </message>
     <message>
         <source>Cancelling simulation of %1…</source>

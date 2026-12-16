@@ -3369,25 +3369,32 @@ bool OMCProxy::updateInitialState(QString className, QString state, QString anno
  */
 bool OMCProxy::translateModel(QString className, QString simualtionParameters)
 {
+  // Each clock reads the time since its phase started; the phases run in this order.
+  const QStringList clocks{"FRONTEND", "BACKEND", "SIMCODE", "TEMPLATES", "BUILD_MODEL"};
+  const QString clock("OpenModelica.Scripting.Internal.Time.%1(OpenModelica.Scripting.Internal.Time.RT_CLOCK_%2)");
+  QStringList tocks;
+  for (const QString &name : clocks) {
+    sendCommand(clock.arg("timerClear", name));
+    tocks << clock.arg("timerTock", name);
+  }
   sendCommand("translateModel(" + className + "," + simualtionParameters + ")");
   bool res = StringHandler::unparseBool(getResult());
+  sendCommand("{" + tocks.join(",") + "}");
+  QList<double> t;
+  for (const QString &value : StringHandler::removeFirstLastCurlBrackets(getResult()).split(',')) {
+    t << value.trimmed().toDouble();
+  }
+  mTranslationTimes = TranslationTimes();
+  if (t.size() == clocks.size()) {
+    auto own = [&t](int i) {return t[i] < 0 || t[i + 1] < 0 ? t[i] : t[i] - t[i + 1];};
+    mTranslationTimes.frontend = own(0);
+    mTranslationTimes.backend = own(1);
+    mTranslationTimes.simCode = own(2);
+    mTranslationTimes.templates = t[3] < 0 ? t[3] : t[3] - qMax(t[4], 0.0);
+    mTranslationTimes.compile = t[4];
+  }
   printMessagesStringInternal();
   return res;
-}
-
-/*!
- * \brief OMCProxy::buildModel
- * Translates the model and builds the simulation executable.
- * \param className
- * \param simulationParameters
- * \return true if the executable was built.
- */
-bool OMCProxy::buildModel(QString className, QString simulationParameters)
-{
-  sendCommand("buildModel(" + className + "," + simulationParameters + ")");
-  const QStringList res = StringHandler::unparseStrings(getResult());
-  printMessagesStringInternal();
-  return !res.isEmpty() && !res.first().isEmpty();
 }
 
 /*!

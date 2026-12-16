@@ -1072,12 +1072,11 @@ void SimulationDialog::applySimulationOptions(SimulationOptions simulationOption
 
 /*!
  * \brief SimulationDialog::translateModel
- * Sends the translateModel command to OMC, or buildModel if build is true.
+ * Sends the translateModel command to OMC.
  * \param simulationParameters
- * \param build
  * \return
  */
-bool SimulationDialog::translateModel(QString simulationParameters, bool build)
+bool SimulationDialog::translateModel(QString simulationParameters)
 {
   // clear flags before setting the new ones
   MainWindow::instance()->getOMCProxy()->clearCommandLineOptions();
@@ -1139,8 +1138,7 @@ bool SimulationDialog::translateModel(QString simulationParameters, bool build)
   bool result;
   {
     OMCLongOperation longOperation;
-    OMCProxy *pOMCProxy = MainWindow::instance()->getOMCProxy();
-    result = build ? pOMCProxy->buildModel(mClassName, simulationParameters) : pOMCProxy->translateModel(mClassName, simulationParameters);
+    result = MainWindow::instance()->getOMCProxy()->translateModel(mClassName, simulationParameters);
   }
   // reset simulation settings
   OptionsDialog::instance()->saveSimulationSettings();
@@ -1751,7 +1749,11 @@ void SimulationDialog::performSimulation(const SimulationOptions &simulationOpti
   MainWindow::instance()->getStatusBar()->showMessage(tr("Translating %1.").arg(mClassName));
   MainWindow::instance()->getProgressBar()->setRange(0, 0);
   MainWindow::instance()->showProgressBar();
-  bool isTranslationSuccessful = mIsReSimulate ? true : translateModel(simulationParameters, simulationOptions.isLinkedByOmc());
+  bool isTranslationSuccessful = mIsReSimulate ? true : translateModel(simulationParameters);
+  SimulationOptions translatedSimulationOptions(simulationOptions);
+  if (!mIsReSimulate) {
+    translatedSimulationOptions.setTranslationTimes(MainWindow::instance()->getOMCProxy()->getTranslationTimes());
+  }
   MainWindow::instance()->getOMCProxy()->changeDirectory(OptionsDialog::instance()->getGeneralSettingsPage()->getWorkingDirectory());
   // hide the progress bar
   MainWindow::instance()->hideProgressBar();
@@ -1764,9 +1766,9 @@ void SimulationDialog::performSimulation(const SimulationOptions &simulationOpti
     QString targetLanguage = pSimulationPage->getTargetLanguageComboBox()->currentText();
     // check if we can compile using the target language
     if (simulationOptions.isNativeExecutable()) {
-      createAndShowSimulationOutputWidget(simulationOptions);
+      createAndShowSimulationOutputWidget(translatedSimulationOptions);
     } else if (targetLanguage.compare("wasm-jit") == 0) {
-      runWasmJitSimulation(simulationOptions, simulationParameters);
+      runWasmJitSimulation(translatedSimulationOptions, simulationParameters);
       return;
     } else {
       QString msg = tr("Generated code for the target language <b>%1</b> at %2.").arg(targetLanguage).arg(simulationOptions.getWorkingDirectory());

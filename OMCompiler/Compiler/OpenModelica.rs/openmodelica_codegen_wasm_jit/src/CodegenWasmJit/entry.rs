@@ -167,7 +167,7 @@ pub fn nativeEquations(
         if !simCode.modelInfo.directory.is_empty() {
             libs.insert(0, format!("-L{}", simCode.modelInfo.directory));
         }
-        link::remember(link::Inputs {
+        link::write_rsp(&link::Inputs {
             prefix: simCode.fileNamePrefix.to_string(),
             files: native.objects.clone(),
             libs,

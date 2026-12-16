@@ -289,10 +289,12 @@ public:
   QString getFileName() const {return mFileName;}
   void setTargetLanguage(const QString &targetLanguage) {mTargetLanguage = targetLanguage;}
   QString getTargetLanguage() const {return mTargetLanguage;}
-  // omc links the objects of these targets itself, without a C compiler.
-  bool isLinkedByOmc() const {return mTargetLanguage == QLatin1String("cranelift") || mTargetLanguage == QLatin1String("llvm");}
+  void setTranslationTimes(const TranslationTimes &translationTimes) {mTranslationTimes = translationTimes;}
+  TranslationTimes getTranslationTimes() const {return mTranslationTimes;}
+  // translateModel writes the lld arguments of these targets to <model>.lld.rsp, unless the model has C sources.
+  bool isLinkedWithLld() const {return mTargetLanguage == QLatin1String("cranelift") || mTargetLanguage == QLatin1String("llvm");}
   bool isNativeExecutable() const {
-    return isLinkedByOmc() || mTargetLanguage == QLatin1String("C") || mTargetLanguage == QLatin1String("Cpp")
+    return isLinkedWithLld() || mTargetLanguage == QLatin1String("C") || mTargetLanguage == QLatin1String("Cpp")
         || mTargetLanguage == QLatin1String("C+Rust") || mTargetLanguage == QLatin1String("C.new");
   }
 private:
@@ -372,6 +374,7 @@ private:
   QString mWorkingDirectory;
   QString mFileName;
   QString mTargetLanguage;
+  TranslationTimes mTranslationTimes;
 };
 
 #endif // SIMULATIONOPTIONS_H
