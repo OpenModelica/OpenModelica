@@ -118,6 +118,10 @@ public
 
             //remove/replace when equations and clocked equations and remove clocked functions
             initialEqs := EquationPointers.map(initialEqs, function removeWhenEquation(iter = Iterator.EMPTY(), cref_map = cref_map));
+            if not UnorderedMap.isEmpty(cref_map) then
+              initialEqs := EquationPointers.map(initialEqs, function removePreAssignments(
+                replaced = UnorderedSet.fromList(list(ComponentRef.stripSubscriptsAll(c) for c in UnorderedMap.keyList(cref_map)), ComponentRef.hash, ComponentRef.isEqual)));
+            end if;
             (equations, initialEqs) := createWhenReplacementEquations(cref_map, equations, initialEqs, eqData.uniqueIndex);
 
             // collect algorithm outputs and do not create start equations for them
@@ -1337,7 +1341,6 @@ public
         list<ComponentRef> lhs_crefs;
         Algorithm alg;
         UnorderedSet<ComponentRef> kept;
-        UnorderedSet<ComponentRef> removed;
 
       // reduce the body of for equations
       case Equation.FOR_EQUATION() algorithm
@@ -1387,25 +1390,14 @@ public
           eqn.size := sum(ComponentRef.size(out, true) for out in eqn.alg.outputs);
           kept := UnorderedSet.fromList(eqn.alg.outputs, ComponentRef.hash, ComponentRef.isEqual);
           lhs_crefs := list(cref for cref guard(not UnorderedSet.contains(cref, kept)) in lhs_crefs);
-          if not listEmpty(lhs_crefs) then
-            // cref = pre.cref replaces the pre.cref := cref statements of these outputs, otherwise
-            // both would only determine each other (OpenIPSL Deadband2)
-            removed := UnorderedSet.fromList(lhs_crefs, ComponentRef.hash, ComponentRef.isEqual);
-            stmts := list(stmt for stmt guard(not isPreOfAssignment(stmt, removed)) in stmts);
-            if listEmpty(stmts) then
-              eqn.size := 0;
-            else
-              alg.statements := stmts;
-              eqn.alg := Equation.setAlgorithmInputsOutputs(alg);
-              eqn.size := sum(ComponentRef.size(out, true) for out in eqn.alg.outputs);
-            end if;
-          end if;
-          new_eqn := if listEmpty(stmts) then Equation.DUMMY_EQUATION() else eqn;
+          new_eqn := eqn;
         else
           new_eqn := Equation.DUMMY_EQUATION();
         end if;
         // outputs only assigned in removed when-statements keep their pre value (MLS 11.1.2): cref = pre.cref
-        for cref in lhs_crefs loop UnorderedMap.add(cref, iter, cref_map); end for;
+        for cref in List.flatten(list(BVariable.getRecordChildrenCrefOrSelf(c) for c in lhs_crefs)) loop
+          UnorderedMap.add(cref, iter, cref_map);
+        end for;
       then new_eqn;
 
       else eqn;
@@ -1526,6 +1518,31 @@ public
       else {stmt};
     end match;
   end removeConditionEquation;
+
+  function removePreAssignments
+    "Removes pre.cref := cref statements for crefs that keep their pre value (cref = pre.cref),
+    otherwise both only determine each other."
+    input output Equation eqn;
+    input UnorderedSet<ComponentRef> replaced;
+  protected
+    list<Statement> stmts;
+  algorithm
+    eqn := match eqn
+      local
+        Algorithm alg;
+      case Equation.ALGORITHM(alg = alg) guard(List.any(alg.statements, function isPreOfAssignment(crefs = replaced))) algorithm
+        stmts := list(stmt for stmt guard(not isPreOfAssignment(stmt, replaced)) in alg.statements);
+        if listEmpty(stmts) then
+          eqn := Equation.DUMMY_EQUATION();
+        else
+          alg.statements := stmts;
+          eqn.alg := Equation.setAlgorithmInputsOutputs(alg);
+          eqn.size := sum(ComponentRef.size(out, true) for out in eqn.alg.outputs);
+        end if;
+      then eqn;
+      else eqn;
+    end match;
+  end removePreAssignments;
 
   function isPreOfAssignment
     "true for statements pre.cref := cref where cref is in the set."

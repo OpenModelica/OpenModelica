@@ -1388,7 +1388,7 @@ public
       input Integer size "the size without resizing";
       output Integer s;
     algorithm
-      s := if listEmpty(alg.outputs) then size else sum(ComponentRef.size(out, false, true) for out in alg.outputs);
+      s := if listEmpty(alg.outputs) then size else sum(ComponentRef.size(out, true, true) for out in alg.outputs);
     end algorithmSize;
 
     function sizes
@@ -3644,7 +3644,7 @@ public
       if isAlgorithm then
         alg   := Algorithm.ALGORITHM(Equation.toStatement(e), {}, {}, NONE(), NFInstNode.NO_SCOPE, source);
         alg   := Equation.setAlgorithmInputsOutputs(alg);
-        size  := sum(ComponentRef.size(out, false) for out in alg.outputs);
+        size  := sum(ComponentRef.size(out, true) for out in alg.outputs);
         eqn   := Pointer.create(Equation.ALGORITHM(size, alg, alg.source, DAE.EXPAND(), attr));
       else
         eqn   := Pointer.create(e);
