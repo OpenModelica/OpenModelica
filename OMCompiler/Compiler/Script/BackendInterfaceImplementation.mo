@@ -49,6 +49,7 @@ import BackendCevalInterface;
 import CevalScript;
 import NFApi;
 import NFInteractive;
+import NFScriptVariables;
 import SymbolTable;
 
 public function initializeBackendInterface
@@ -56,7 +57,7 @@ algorithm
   BackendInterface.initializeBackendInterface(BackendInterface.BACKEND_INTERFACE_FUNCTIONS(
     appendLibrary,
     evalScriptingFunction,
-    NFInteractive.lookupVariable));
+    NFInteractive.valueExp));
   BackendCevalInterface.initializeBackendInterface(BackendCevalInterface.BACKEND_INTERFACE_FUNCTIONS(
     cevalCallFunction));
 end initializeBackendInterface;
@@ -85,6 +86,7 @@ algorithm
   // statement is done, see NFInteractive.evaluate.
   if name == "clear" then
     SymbolTable.reset();
+    NFScriptVariables.clear();
     NFApi.clearCache(releaseNodes = false);
     result := Values.BOOL(true);
     return;

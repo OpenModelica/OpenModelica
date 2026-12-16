@@ -167,7 +167,6 @@ algorithm
       GlobalScript.Statements stmts;
       Absyn.Program prog, prog2, ast;
       String result;
-      list<InteractiveTypes.Variable> vars;
       SymbolTable table;
 
     // Interactively evaluate an algorithm statement or expression.
@@ -181,8 +180,7 @@ algorithm
       algorithm
         table := SymbolTable.get();
         ast := table.ast;
-        vars := table.vars;
-        prog2 := Interactive.addScope(prog, vars);
+        prog2 := Interactive.addScope(prog);
         prog2 := ProgramUtil.updateProgram(prog2, ast);
         if Flags.isSet(Flags.DUMP) then
           Debug.trace("\n--------------- Parsed program ---------------\n");
