@@ -121,7 +121,13 @@ cranelift-native = { version = "0.137.1", optional = true }
 cranelift-object = { version = "0.137.1", optional = true }
 libc = { workspace = true, optional = true }
 # The exports of the C runtime DLLs, for the import libraries of link.rs.
-object = { version = "0.40", default-features = false, features = ["read_core", "pe", "std"], optional = true }
+object = { version = "0.40", default-features = false, features = [
+  "read_core",
+  "pe",
+  "std",
+  "write_core",
+  "elf",
+], optional = true }
 llvm-sys = { version = "231", optional = true, features = ["no-llvm-linking", "disable-alltargets-init"] }
 
 [target.'cfg(target_arch = "wasm32")'.dependencies]

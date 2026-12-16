@@ -171,6 +171,7 @@ openmodelica_codegen_wasm_jit/src/CodegenWasmJit/jacobians.rs
 openmodelica_codegen_wasm_jit/src/CodegenWasmJit/link.rs
 openmodelica_codegen_wasm_jit/src/CodegenWasmJit/llvm.rs
 openmodelica_codegen_wasm_jit/src/CodegenWasmJit/lower_eq.rs
+openmodelica_codegen_wasm_jit/src/CodegenWasmJit/machine.rs
 openmodelica_codegen_wasm_jit/src/CodegenWasmJit/meta.rs
 openmodelica_codegen_wasm_jit/src/CodegenWasmJit/model.rs
 openmodelica_codegen_wasm_jit/src/CodegenWasmJit/native.rs
@@ -181,6 +182,7 @@ openmodelica_codegen_wasm_jit/src/CodegenWasmJit/c_fmu.rs
 openmodelica_codegen_wasm_jit/src/CodegenWasmJit/wasm_obj.rs
 openmodelica_codegen_wasm_jit/src/CodegenWasmJit/peephole.rs
 openmodelica_codegen_wasm_jit/src/CodegenWasmJit/scalar_arrays.rs
+openmodelica_codegen_wasm_jit/src/CodegenWasmJit/fmu_link.rs
 openmodelica_codegen_wasm_jit/src/CodegenWasmJit/native_fmu.rs
 openmodelica_codegen_wasm_jit/src/CodegenWasmJit/nls.rs
 openmodelica_codegen_wasm_jit/src/CodegenWasmJit/nls_jac.rs

@@ -31,7 +31,6 @@ openmodelica_codegen_wasm_jit/src/CodegenWasmJit/datarecon.rs
 openmodelica_codegen_wasm_jit/src/CodegenWasmJit/dylink_fmi.rs
 openmodelica_codegen_wasm_jit/src/CodegenWasmJit/eq_fns.rs
 openmodelica_codegen_wasm_jit/src/CodegenWasmJit/fmu.rs
-openmodelica_codegen_wasm_jit/src/CodegenWasmJit/fmu_link.rs
 openmodelica_codegen_wasm_jit/src/CodegenWasmJit/linearize.rs
 openmodelica_codegen_wasm_jit/src/CodegenWasmJit/link_tests.rs
 openmodelica_codegen_wasm_jit/src/CodegenWasmJit/native_ext.rs

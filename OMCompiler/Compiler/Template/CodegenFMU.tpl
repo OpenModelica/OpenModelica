@@ -92,13 +92,12 @@ import CodegenFMU2;
 import CodegenFMU3;
 
 
-template translateModel(SimCode simCode, String FMUVersion, String FMUType, list<String> sourceFiles)
+template translateModel(SimCode simCode, String guid, String FMUVersion, String FMUType, list<String> sourceFiles)
  "Generates C code and Makefile for compiling a FMU of a
   Modelica model."
 ::=
 match simCode
 case sc as SIMCODE(modelInfo=modelInfo as MODELINFO(__)) then
-  let guid = getUUIDStr()
   let target  = simulationCodeTarget()
   let fileNamePrefixHash = Util.hashFileNamePrefix(fileNamePrefix)
   let fileNamePrefixTmpDir = '<%fileNamePrefixHash%>.fmutmp/sources/<%fileNamePrefix%>'
@@ -113,17 +112,26 @@ case sc as SIMCODE(modelInfo=modelInfo as MODELINFO(__)) then
 
   let()= textFile(fmumodel_identifierHeaderFile(simCode,guid,FMUVersion,FMUType), '<%fileNamePrefixTmpDir%>_FMU.h')
   let()= textFile(fmumodel_identifierFile(simCode,guid,FMUVersion,FMUType,'<%fileNamePrefix%>_FMU.h'), '<%fileNamePrefixTmpDir%>_FMU.c')
+  let _ = translateModelDescription(simCode, guid, FMUVersion, FMUType, sourceFiles)
+
+  // Generate sources/buildDescription.xml (FMI 3.0 source-FMU build instructions)
+  let _ = if stringEq(FMUVersion, "3.0") then CodegenFMU3.fmiBuildDescriptionFile(simCode, sourceFiles, fileNamePrefixHash)
+
+  let()= textFile(fmudeffile(simCode,FMUVersion), '<%fileNamePrefixHash%>.fmutmp/sources/<%fileNamePrefix%>.def')
+  let()= textFile(fmuSourceMakefile(simCode,FMUVersion,fileNamePrefixHash), '<%fileNamePrefix%>_FMU.makefile')
+  "" // Return empty result since result written to files directly
+end translateModel;
+
+template translateModelDescription(SimCode simCode, String guid, String FMUVersion, String FMUType, list<String> sourceFiles)
+ "Writes the files of an FMU other than its sources and binaries: modelDescription.xml,
+  terminalsAndIcons.xml, the fmi-ls-dae manifest and <fmiPrefix>_flags.json."
+::=
+match simCode
+case sc as SIMCODE(__) then
+  let fileNamePrefixHash = Util.hashFileNamePrefix(fileNamePrefix)
   let _ = if Flags.getConfigBool(Flags.FMU_WITH_FMI2) then
     let()= textFile(fmuModelDescriptionFile(simCode, guid, "2.0", FMUType, sourceFiles), '<%fileNamePrefixHash%>.fmutmp/modelDescription.fmi2.xml')
     ""
-
-  /* Doesn't seem to work properly
-  let &fmuModelDescription = buffer ""
-  let &fmuModelDescription += redirectToFile('<%fileNamePrefix%>.fmutmp/modelDescription.xml')
-  let &fmuModelDescription += fmuModelDescriptionFile(simCode,guid,FMUVersion,FMUType)
-  let &fmuModelDescription += closeFile()
-  */
-
   let()= textFile(fmuModelDescriptionFile(simCode, guid, FMUVersion, FMUType, sourceFiles), '<%fileNamePrefixHash%>.fmutmp/modelDescription.xml')
 
   // Generate optional extra/org.fmi-standard.fmi-ls-dae/fmi-ls-manifest.xml (--daeMode ME)
@@ -131,9 +139,6 @@ case sc as SIMCODE(modelInfo=modelInfo as MODELINFO(__)) then
 
   // Generate optional terminalsAndIcons/terminalsAndIcons.xml (FMI 3.0 Terminals, also in FMI 2.0.4)
   let _ = CodegenFMU3.fmiTerminalsAndIconsFile(simCode, fileNamePrefixHash, isFMIVersion20(FMUVersion))
-
-  // Generate sources/buildDescription.xml (FMI 3.0 source-FMU build instructions)
-  let _ = if stringEq(FMUVersion, "3.0") then CodegenFMU3.fmiBuildDescriptionFile(simCode, sourceFiles, fileNamePrefixHash)
 
   // Generate optional <fmiPrefix>_flags.json
   let _ = match sc.fmiSimulationFlags
@@ -143,11 +148,8 @@ case sc as SIMCODE(modelInfo=modelInfo as MODELINFO(__)) then
     else
       ""
     end match
-
-  let()= textFile(fmudeffile(simCode,FMUVersion), '<%fileNamePrefixHash%>.fmutmp/sources/<%fileNamePrefix%>.def')
-  let()= textFile(fmuSourceMakefile(simCode,FMUVersion,fileNamePrefixHash), '<%fileNamePrefix%>_FMU.makefile')
-  "" // Return empty result since result written to files directly
-end translateModel;
+  ""
+end translateModelDescription;
 
 /* public */ template generateSimulationFiles(SimCode simCode, String guid, String modelNamePrefix, String fmuVersion)
  "Generates code in different C files for the simulation target.

@@ -52,6 +52,8 @@ pub(super) enum ResultPass {
     Scalar(Type),
     Regs(Vec<(Type, u32, u32)>),
     Sret,
+    /// AArch64: the address of the result is in x8 and is not returned.
+    SretX8,
 }
 
 pub(super) struct Abi {
@@ -95,11 +97,13 @@ pub(super) fn c_abi(params: &[VTy], result: Option<VTy>, agg: Option<&CAggSig>) 
         abi.result = result.map_or(ResultPass::None, |r| ResultPass::Scalar(ty(r)));
         return Ok(abi);
     };
-    if cfg!(all(target_arch = "x86_64", windows)) {
+    use super::machine::{Arch, Os};
+    let machine = super::machine::current();
+    if machine.arch == Arch::X86_64 && machine.os == Os::Windows {
         return Ok(win64_abi(params, result, agg, abi));
     }
-    if !cfg!(target_arch = "x86_64") {
-        return Err("CodegenNative: a struct passed by value is lowered only for x86-64");
+    if machine.arch == Arch::Aarch64 {
+        return aarch64_abi(params, result, agg, abi);
     }
     let (mut ints, mut sses) = (6usize, 8usize);
     let mut first = 0;
@@ -163,6 +167,83 @@ pub(super) fn c_abi(params: &[VTy], result: Option<VTy>, agg: Option<&CAggSig>) 
                 }
             }
         }
+    }
+    Ok(abi)
+}
+
+/// AAPCS64 (also Apple arm64): a struct of one to four doubles (an HFA) goes in
+/// floating-point registers, another struct of at most 16 bytes in integer
+/// registers, a larger one by the address of a copy that the caller makes, and
+/// a larger result in memory at the address in x8.
+fn aarch64_abi(params: &[VTy], result: Option<VTy>, agg: &CAggSig, mut abi: Abi) -> Result<Abi> {
+    let regs = |s: &CAgg| -> Option<Vec<(Type, u32, u32)>> {
+        let hfa = !s.fields.is_empty() && s.fields.len() <= 4 && s.fields.iter().all(|(_, t)| *t == VTy::F64);
+        if hfa {
+            return Some(s.fields.iter().map(|(o, _)| (types::F64, *o, 8)).collect());
+        }
+        (s.size <= 16).then(|| {
+            (0..s.size)
+                .step_by(8)
+                .map(|lo| (types::I64, lo, (s.size - lo).min(8)))
+                .collect()
+        })
+    };
+    let mut first = 0;
+    match &agg.result {
+        Some(r) => {
+            first = 1;
+            match regs(r) {
+                Some(ebs) => {
+                    abi.returns = ebs.iter().map(|(t, ..)| AbiParam::new(*t)).collect();
+                    abi.pass.push(ParamPass::Hidden(r.size.next_multiple_of(8)));
+                    abi.result = ResultPass::Regs(ebs);
+                }
+                None => {
+                    abi.params
+                        .push(AbiParam::special(types::I64, ir::ArgumentPurpose::StructReturn));
+                    abi.pass.push(ParamPass::Sret);
+                    abi.result = ResultPass::SretX8;
+                }
+            }
+        }
+        None => {
+            abi.returns = result.iter().map(|r| AbiParam::new(ty(*r))).collect();
+            abi.result = result.map_or(ResultPass::None, |r| ResultPass::Scalar(ty(r)));
+        }
+    }
+    let (mut ints, mut fps) = (8usize, 8usize);
+    for (i, p) in params.iter().enumerate().skip(first) {
+        let pass = match agg.params.get(i).and_then(|s| s.as_ref()) {
+            None => ParamPass::Scalar,
+            Some(s) => match regs(s) {
+                Some(ebs) => ParamPass::Regs(ebs),
+                None => ParamPass::Pointer(s.size),
+            },
+        };
+        match &pass {
+            ParamPass::Regs(ebs) => {
+                let n_fp = ebs.iter().filter(|(t, ..)| *t == types::F64).count();
+                // A struct that does not fit goes on the stack, which is not lowered.
+                if n_fp > fps || ebs.len() - n_fp > ints {
+                    return Err("CodegenNative: a struct passed on the stack is not lowered for AArch64");
+                }
+                fps -= n_fp;
+                ints -= ebs.len() - n_fp;
+                abi.params.extend(ebs.iter().map(|(t, ..)| AbiParam::new(*t)));
+            }
+            ParamPass::Scalar if *p == VTy::F64 => {
+                fps = fps.saturating_sub(1);
+                abi.params.push(AbiParam::new(ty(*p)));
+            }
+            _ => {
+                ints = ints.saturating_sub(1);
+                abi.params.push(AbiParam::new(match pass {
+                    ParamPass::Scalar => ty(*p),
+                    _ => types::I64,
+                }));
+            }
+        }
+        abi.pass.push(pass);
     }
     Ok(abi)
 }
@@ -239,19 +320,29 @@ struct Frame {
 impl NativeModule {
     pub(crate) fn new(name: &str) -> Result<Self> {
         let mut flags = settings::builder();
+        let machine = super::machine::current();
         // COFF has no GOT: a Windows image is relocated by its base relocations.
-        let pic = if cfg!(windows) { "false" } else { "true" };
+        let pic = if machine.os == super::machine::Os::Windows {
+            "false"
+        } else {
+            "true"
+        };
         // `define` verifies each function once before it is compiled.
         for (k, v) in [("opt_level", "speed"), ("is_pic", pic), ("enable_verifier", "false")] {
             flags
                 .set(k, v)
                 .map_err(|_| "CodegenNative: Cranelift setting rejected")?;
         }
-        // The baseline instruction set of the host architecture, as a C compiler
+        // The baseline instruction set of the architecture, as a C compiler
         // uses without `-march`.
-        let isa = cranelift_native::builder_with_options(false)?
+        let builder = match machine.triple {
+            Some(triple) => cranelift_codegen::isa::lookup_by_name(triple)
+                .map_err(|_| "CodegenNative: target not supported by Cranelift")?,
+            None => cranelift_native::builder_with_options(false)?,
+        };
+        let isa = builder
             .finish(settings::Flags::new(flags))
-            .map_err(|_| "CodegenNative: host not supported by Cranelift")?;
+            .map_err(|_| "CodegenNative: target not supported by Cranelift")?;
         let builder = ObjectBuilder::new(isa, name, cranelift_module::default_libcall_names())
             .map_err(|_| "CodegenNative: object format not supported")?;
         let module = ObjectModule::new(builder);
@@ -1225,7 +1316,7 @@ impl Translator<'_> {
     /// writable data, or of a constant of the model. On Windows the runtime's
     /// data is in its DLL, at the address in `__imp_<name>`.
     fn symbol(&mut self, name: &str, runtime: bool) -> Result<()> {
-        let dll = runtime && cfg!(windows);
+        let dll = runtime && super::machine::current().runtime_dll;
         let symbol = match dll {
             true => format!("__imp_{name}"),
             false => name.to_string(),
@@ -1264,6 +1355,9 @@ impl Translator<'_> {
             ResultPass::Sret => {
                 let v = self.b.use_var(self.vars[0].0);
                 self.b.ins().return_(&[v]);
+            }
+            ResultPass::SretX8 => {
+                self.b.ins().return_(&[]);
             }
             ResultPass::Regs(ebs) => {
                 let addr = self.b.use_var(self.vars[0].0);
@@ -1324,7 +1418,7 @@ impl Translator<'_> {
         let inst = self.b.ins().call(fref, &args);
         let results = self.b.inst_results(inst).to_vec();
         match &abi.result {
-            ResultPass::None | ResultPass::Sret => {}
+            ResultPass::None | ResultPass::Sret | ResultPass::SretX8 => {}
             ResultPass::Scalar(_) => self.stack.push(*results.first().ok_or(INTERNAL)?),
             ResultPass::Regs(ebs) => {
                 let addr = dest.ok_or(INTERNAL)?;

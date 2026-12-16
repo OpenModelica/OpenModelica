@@ -902,6 +902,52 @@ QString Utilities::generateHash(const QString &input)
 }
 
 /*!
+ * \brief Utilities::fmuPlatforms
+ * The platforms of the nightly builds, for which cranelift and llvm link an FMU.
+ */
+const QList<Utilities::FmuPlatform>& Utilities::fmuPlatforms()
+{
+  static const QList<FmuPlatform> platforms = {
+    {"x86_64-linux", "x86_64-linux-gnu", "x86_64-linux-gnu"},
+    {"aarch64-linux", "aarch64-linux-gnu", "aarch64-linux-gnu"},
+    {"x86_64-windows", "x86_64-w64-mingw32", "x86_64-windows-msvc"},
+    {"x86_64-darwin", "x86_64-apple-darwin", "x86_64-apple-darwin"},
+    {"aarch64-darwin", "aarch64-apple-darwin", "aarch64-apple-darwin"},
+  };
+  return platforms;
+}
+
+/*!
+ * \brief Utilities::nativeFmuPlatform
+ * Returns the FMI 3.0 platform tuple of the platform OMEdit runs on, e.g. x86_64-linux.
+ */
+QString Utilities::nativeFmuPlatform()
+{
+#if defined(__aarch64__) || defined(_M_ARM64)
+  const QString architecture = "aarch64";
+#else
+  const QString architecture = "x86_64";
+#endif
+#if defined(_WIN32)
+  return architecture + "-windows";
+#elif defined(__APPLE__)
+  return architecture + "-darwin";
+#else
+  return architecture + "-linux";
+#endif
+}
+
+/*!
+ * \brief Utilities::isNativeFmuPlatform
+ * Whether a platform tuple or a target triple, e.g. x86_64-linux-gnu, is the one OMEdit runs on.
+ */
+bool Utilities::isNativeFmuPlatform(const QString &platform)
+{
+  const QStringList native = nativeFmuPlatform().split('-');
+  return platform.startsWith(native.first() + "-") && platform.contains(native.last());
+}
+
+/*!
  * \brief Utilities::getApplicationSettings
  * Returns the application settings object.
  * \return

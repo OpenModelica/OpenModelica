@@ -240,6 +240,10 @@ pub(crate) struct Profiling {
 }
 
 pub(crate) fn profiling() -> Profiling {
+    // The timers of an FMU's minimal runtime are empty inline functions.
+    if crate::CodegenWasmJitFunctions::c_layout::is_fmi() {
+        return Profiling::default();
+    }
     let level = openmodelica_util::Flags::getConfigString(openmodelica_util::Flags::PROFILING_LEVEL.clone())
         .map(|l| l.to_string())
         .unwrap_or_default();

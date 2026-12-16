@@ -2681,12 +2681,12 @@ Select the models for which you want to discard the local translation flag and a
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <source>Cross-compiled with Docker</source>
+        <source>Cross-compiled for another platform</source>
         <extracomment>setting platforms, option cross</extracomment>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <source>Replace the host triple by the one of the target.</source>
+        <source>Name the platform of the target, e.g. aarch64-linux. With the C target, a cross compiler of the PATH compiles it.</source>
         <extracomment>setting platforms, option cross, how to select it</extracomment>
         <translation type="unfinished"></translation>
     </message>
@@ -3415,14 +3415,6 @@ Select the models for which you want to discard the local translation flag and a
         <translation>平台</translation>
     </message>
     <message>
-        <source>Note: The list of platforms is created by searching for programs in the PATH matching pattern &quot;*-*-*-*cc&quot;.
-In order to run docker platforms add docker to PATH.
-A source-code only FMU is generated if no platform is selected.</source>
-        <translation>注意：平台列表是通过搜索路径中的程序创建的。格式匹配 &quot;*-*-*-*cc&quot; 。
-为了运行 docker 平台，请将 docker 添加到 PATH。
-如果未选择平台，则会生成仅包含源代码的 FMU。</translation>
-    </message>
-    <message>
         <source>Comma separated list of additional platforms</source>
         <translation>附加平台列表（逗号分隔）</translation>
     </message>
@@ -3474,6 +3466,16 @@ With no platform selected, the FMU is exported as FMI 3.0 (fmi-ls-wasm).</source
         <translation type="unfinished"></translation>
     </message>
     <message>
+        <source>Note: The simulation code targets cranelift and llvm build the FMU for every platform without a C compiler.
+The C target builds the platforms other than the native one with a cross compiler of the PATH, e.g. aarch64-linux-gnu-gcc.
+A source-code only FMU is generated if no platform is selected.</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>%1 (native)</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
         <source>Default (the model&apos;s method, else DASSL)</source>
         <translation type="unfinished"></translation>
     </message>
@@ -3517,7 +3519,31 @@ With no platform selected, the FMU is exported as FMI 3.0 (fmi-ls-wasm).</source
         <translation type="unfinished"></translation>
     </message>
     <message>
+        <source>Only the target language C uses a C cross compiler.</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>This installation has no FMU libraries for %1.</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>No C cross compiler %1-gcc is in the PATH. The target languages cranelift and llvm need none.</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>%1 (compiles the C runtime: slower)</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>This installation has no prebuilt C runtime for %1.</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
         <source>The FMU always contains the WebAssembly binary. A selected platform adds a native binary.</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>%1 (native)</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
@@ -6399,6 +6425,10 @@ Use Download... to fetch one, or point Server Executable at a server you already
         <translation>绘图</translation>
     </message>
     <message>
+        <source>Target Language &lt;b&gt;%1&lt;/b&gt; is not supported for FMU Export. Only &lt;b&gt;C&lt;/b&gt;, &lt;b&gt;Cpp&lt;/b&gt;, &lt;b&gt;cranelift&lt;/b&gt;, &lt;b&gt;llvm&lt;/b&gt; and &lt;b&gt;wasm-jit&lt;/b&gt; are supported</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
         <source>Failed to load OMSens plugin. %1</source>
         <translation>加载 OMSens 插件失败。%1</translation>
     </message>
@@ -6753,10 +6783,6 @@ Use Download... to fetch one, or point Server Executable at a server you already
     <message>
         <source>Documentation</source>
         <translation>文档</translation>
-    </message>
-    <message>
-        <source>Target Language &lt;b&gt;%1&lt;/b&gt; is not supported for FMU Export. Only &lt;b&gt;C&lt;/b&gt;, &lt;b&gt;Cpp&lt;/b&gt; and &lt;b&gt;wasm-jit&lt;/b&gt; are supported</source>
-        <translation type="unfinished"></translation>
     </message>
     <message>
         <source>Translating model %1 as FMU</source>

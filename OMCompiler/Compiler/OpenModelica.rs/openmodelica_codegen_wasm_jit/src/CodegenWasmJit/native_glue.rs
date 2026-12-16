@@ -75,6 +75,9 @@ impl Body {
     /// `if (measure_time_flag) function(timer);`, without the test when
     /// profiling.
     fn timer(&mut self, function: &'static str, timer: i32, result: Option<VTy>) {
+        if crate::CodegenWasmJitFunctions::c_layout::is_fmi() {
+            return;
+        }
         let profiling = crate::CodegenWasmJitFunctions::c_runtime::profiling().functions;
         if !profiling {
             self.op(Op::CSymbol("measure_time_flag"));
@@ -3625,8 +3628,8 @@ fn model_functions(
         entries.push((initial, model(&format!("initialAnalyticJacobian{name}")), ptrs(3), int));
         entries.push((column, model(&format!("functionJac{name}_column")), ptrs(4), int));
     }
-    // The C+Rust runtime of wasm-jit has its own simulation loop.
-    if crate::CodegenWasmJitFunctions::c_layout::is_wasm32() {
+    // The C+Rust runtime of wasm-jit has its own simulation loop, an FMU none.
+    if crate::CodegenWasmJitFunctions::c_layout::is_wasm32() || crate::CodegenWasmJitFunctions::c_layout::is_fmi() {
         entries.retain(|(_, name, ..)| name != "omc_performSimulation" && name != "omc_updateContinuousSystem");
     }
     let mut fields: Vec<(usize, Field)> = entries
@@ -3824,7 +3827,7 @@ fn model_functions(
     }
     // The FMU runtime sets `resourcesDir` before the setup, and the wasm module
     // is also an FMU's model. C's `omc_model_main` leaves it unset.
-    if !crate::CodegenWasmJitFunctions::c_layout::is_wasm32() {
+    if !crate::CodegenWasmJitFunctions::c_layout::is_wasm32() && !crate::CodegenWasmJitFunctions::c_layout::is_fmi() {
         let null = b.local(VTy::Ptr);
         b.op(I::LocalGet(model_data));
         b.op(I::LocalGet(null));
@@ -3862,6 +3865,11 @@ fn model_functions(
         store_integer(&mut b, model_data, field, size, value);
     }
     work.push(b.job(model("setupDataStruc"), None));
+    if crate::CodegenWasmJitFunctions::c_layout::is_fmi() {
+        work.extend(fmu_glue(sim_code, prefix)?);
+        work.push(fmu_model(sim_code, guid)?);
+        return Some(work);
+    }
 
     // int main(int argc, char **argv); in wasm the run its host continues in
     // steps instead (`omc_model_session_start`).
@@ -3950,6 +3958,107 @@ fn fmu_glue(sim_code: &SimCode::SimCode, prefix: &str) -> Option<Vec<Work>> {
     super::native::export("omc_fmu_setupDataStruc");
     work.push(b.job("omc_fmu_setupDataStruc".to_string(), None));
     Some(work)
+}
+
+thread_local! {
+    /// `me`, `cs` or `me_cs`: the kind of the FMU that the model is compiled for.
+    static FMU_TYPE: std::cell::RefCell<String> = const { std::cell::RefCell::new(String::new()) };
+}
+
+#[cfg(all(feature = "native", not(target_arch = "wasm32")))]
+pub(super) fn set_fmu_type(fmu_type: &str) {
+    FMU_TYPE.set(fmu_type.to_string());
+}
+
+/// `omc_fmu_model` of `fmi-export/fmu_model.h` (`CodegenFMU.fmuModel`).
+fn fmu_model(sim_code: &SimCode::SimCode, guid: &str) -> Option<Work> {
+    use openmodelica_codegen_util::SimCodeCodegenUtil as U;
+    let sc = metamodelica::Ref::new(sim_code.clone());
+    let mi = &sim_code.modelInfo;
+    let vars = &mi.vars;
+    if U::countDynamicExternalFunctions(&mi.functions) > 0 {
+        record_error(format!(
+            "CodegenNative: {} has external functions that the importer sets, which a native FMU does not have yet",
+            super::native::model_name(sim_code)
+        ));
+        return None;
+    }
+    let n = |l: &metamodelica::List<metamodelica::Ref<SimCodeVar::SimVar>>| U::numScalarElems(l).ok();
+    let reals = 2 * n(&vars.stateVars)?
+        + n(&vars.discreteAlgVars)?
+        + n(&vars.algVars)?
+        + n(&vars.paramVars)?
+        + n(&vars.aliasVars)?;
+    let integers = n(&vars.intAlgVars)? + n(&vars.intParamVars)? + n(&vars.intAliasVars)?;
+    let booleans = n(&vars.boolAlgVars)? + n(&vars.boolParamVars)? + n(&vars.boolAliasVars)?;
+    let strings = n(&vars.stringAlgVars)? + n(&vars.stringParamVars)? + n(&vars.stringAliasVars)?;
+    let words = |v: &[i32]| -> Vec<u8> {
+        match v.is_empty() {
+            true => vec![0; 4],
+            false => v.iter().flat_map(|x| x.to_le_bytes()).collect(),
+        }
+    };
+    let states: Vec<i32> = lst(&U::fmuStateValueReferences(&sc, false).ok()?).copied().collect();
+    let derivatives: Vec<i32> = lst(&U::fmuStateValueReferences(&sc, true).ok()?).copied().collect();
+    let fmu_type = FMU_TYPE.with_borrow(Clone::clone);
+    let fmi3 = fmi_version_is_3()?;
+    let maps: [Vec<(i32, i32)>; 6] = [
+        lst(&U::fmuRealVariableNumbers(&vars.inputVars, &sc).ok()?)
+            .copied()
+            .collect(),
+        lst(&U::fmuRealVariableNumbers(&vars.outputVars, &sc).ok()?)
+            .copied()
+            .collect(),
+        lst(&U::fmuOutputDerivatives(&sc, &ArcStr::from(fmu_type.as_str())).ok()?)
+            .copied()
+            .collect(),
+        lst(&U::fmuInitialUnknowns(&sc, false).ok()?).copied().collect(),
+        lst(&U::fmuInitialUnknowns(&sc, true).ok()?).copied().collect(),
+        match fmi3 {
+            true => lst(&U::fmi3Arrays(&sc).ok()?).copied().collect(),
+            false => Vec::new(),
+        },
+    ];
+    let mut guid_bytes = format!("{{{guid}}}").into_bytes();
+    guid_bytes.push(0);
+    let mut fields = vec![(0, Field::Bytes(guid_bytes, 1))];
+    for (k, count) in [
+        states.len() as i32,
+        mi.varInfo.numZeroCrossings,
+        reals,
+        mi.varInfo.numRealInputVars,
+        integers,
+        booleans,
+        strings,
+        metamodelica::listLength(vars.extObjVars.clone()) as i32,
+        mi.nClocks,
+        0,
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        fields.push((8 + 4 * k, Field::I32(count)));
+    }
+    fields.push((48, Field::Bytes(words(&states), 4)));
+    fields.push((56, Field::Bytes(words(&derivatives), 4)));
+    // OMC_FMU_VR_MAP: int size; const unsigned int *vrs; const int *values.
+    for (k, map) in maps.iter().enumerate() {
+        let at = 64 + 24 * k;
+        if map.is_empty() {
+            continue;
+        }
+        let (vrs, values): (Vec<i32>, Vec<i32>) = map.iter().copied().unzip();
+        fields.push((at, Field::I32(map.len() as i32)));
+        fields.push((at + 8, Field::Bytes(words(&vrs), 4)));
+        fields.push((at + 16, Field::Bytes(words(&values), 4)));
+    }
+    super::native::export("omc_fmu_model");
+    Some(Work::Struct("omc_fmu_model".into(), 216, fields, false))
+}
+
+fn fmi_version_is_3() -> Option<bool> {
+    let version = openmodelica_util::Flags::getConfigString(openmodelica_util::Flags::FMI_VERSION.clone()).ok()?;
+    Some(version.as_str() != "2.0")
 }
 
 /// `--parmodauto`: the `functionODE_systems` table of the ODE equation

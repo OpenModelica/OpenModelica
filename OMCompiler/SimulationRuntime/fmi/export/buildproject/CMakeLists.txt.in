@@ -203,15 +203,22 @@ endif()
 if(NOT ${NEED_IDA})
   list(REMOVE_ITEM FMU_RUNTIME_SOURCES ${CMAKE_CURRENT_SOURCE_DIR}/simulation/solver/ida_solver.c)
 endif()
-# The archive holds the rest of the runtime, built with OM_HAVE_PTHREADS and
-# for the platform omc runs on.
+# The archive holds the rest of the runtime, built with OM_HAVE_PTHREADS for
+# the platform of the FMU.
 set(OM_LINK_SIMULATION_RUNTIME_FMI OFF)
 if(SIMULATION_RUNTIME_FMI_LIBRARY AND EXISTS "${SIMULATION_RUNTIME_FMI_LIBRARY}"
-   AND NOT OMC_RUST_SIMULATION_RUNTIME AND NOT CMAKE_CROSSCOMPILING AND OM_HAVE_PTHREADS
+   AND NOT OMC_RUST_SIMULATION_RUNTIME AND OM_HAVE_PTHREADS
    AND NOT CMAKE_BUILD_TYPE STREQUAL "Debug")
   set(OM_LINK_SIMULATION_RUNTIME_FMI ON)
-  list(FILTER FMU_RUNTIME_SOURCES INCLUDE REGEX
-       "/(fmi-export|ModelicaExternalC)/|/simulation/solver/(cvode_solver|ida_solver|dae_mode|sundials_error|sundials_util)\\.c$")
+  if(BUILD_SHARED_LIBS)
+    # The archive has the FMI interface too: only the model is compiled.
+    set(OM_LINK_FMI_INTERFACE ON)
+    set(NEED_IDA ON)
+    list(FILTER FMU_RUNTIME_SOURCES INCLUDE REGEX "/ModelicaExternalC/")
+  else()
+    list(FILTER FMU_RUNTIME_SOURCES INCLUDE REGEX
+         "/(fmi-export|ModelicaExternalC)/|/simulation/solver/(cvode_solver|ida_solver|dae_mode|sundials_error|sundials_util)\\.c$")
+  endif()
   message(STATUS "C simulation runtime: ${SIMULATION_RUNTIME_FMI_LIBRARY}")
 endif()
 file(GLOB FMU_GENERATED_MODEL_SOURCES ${CMAKE_CURRENT_SOURCE_DIR}/*.c)
@@ -268,6 +275,9 @@ elseif(FMU_TARGET_ARCH STREQUAL "arm" AND FMU_TARGET_SYSTEM_NAME STREQUAL "linux
   # build's "linux32". Use the community convention of the full GNU target
   # triple instead, matching what the old Autoconf --host=<triple> build used.
   set(FMU_TARGET_PLATFORM "arm-linux-gnueabihf")
+elseif(CMAKE_CROSSCOMPILING AND FMU_TARGET_ARCH STREQUAL "aarch64" AND NOT FMU_TARGET_SYSTEM_NAME STREQUAL "win")
+  # As omc names it, so that it does not replace the x86_64 binary.
+  set(FMU_TARGET_PLATFORM "aarch64-${FMU_TARGET_SYSTEM_NAME}")
 elseif(${CMAKE_SIZEOF_VOID_P} EQUAL 8)
   set(FMU_TARGET_PLATFORM "${FMU_TARGET_SYSTEM_NAME}64")
 else()
@@ -302,6 +312,24 @@ add_library(${FMU_NAME_HASH}
 
 if(OM_LINK_SIMULATION_RUNTIME_FMI)
   target_link_libraries(${FMU_NAME_HASH} PRIVATE "${SIMULATION_RUNTIME_FMI_LIBRARY}")
+endif()
+if(OM_LINK_FMI_INTERFACE)
+  set(_om_fmi_entries "")
+  if(EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/isfmi3")
+    list(APPEND _om_fmi_entries fmi3InstantiateModelExchange)
+  endif()
+  if(NOT EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/isfmi3" OR OM_FMU_WITH_FMI2)
+    list(APPEND _om_fmi_entries fmi2Instantiate)
+  endif()
+  foreach(_om_entry IN LISTS _om_fmi_entries)
+    if(MSVC)
+      target_link_options(${FMU_NAME_HASH} PRIVATE "/INCLUDE:${_om_entry}")
+    elseif(APPLE)
+      target_link_options(${FMU_NAME_HASH} PRIVATE "LINKER:-u,_${_om_entry}")
+    else()
+      target_link_options(${FMU_NAME_HASH} PRIVATE "LINKER:-u,${_om_entry}")
+    endif()
+  endforeach()
 endif()
 
 if(${COMPILE_MODELICA_EXTERNAL_C} AND NOT OM_FMU_MODELICA_EXTERNAL_C_LIBRARIES)

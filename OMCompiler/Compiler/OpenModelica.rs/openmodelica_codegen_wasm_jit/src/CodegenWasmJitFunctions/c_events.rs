@@ -20,6 +20,9 @@ fn set_context(ctx: &mut FnCtx, context: CContext) {
 /// profiling.
 fn emit_timer(ctx: &mut FnCtx, function: &'static str, result: Option<VTy>) {
     use we::Instruction as I;
+    if crate::CodegenWasmJitFunctions::c_layout::is_fmi() {
+        return;
+    }
     let profiling = c_runtime::profiling().functions;
     if !profiling {
         ctx.emit(Op::CSymbol("measure_time_flag"));
