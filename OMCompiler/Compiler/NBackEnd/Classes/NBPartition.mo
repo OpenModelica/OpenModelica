@@ -453,6 +453,22 @@ public
       end match;
     end isODEorDAE;
 
+    function getDAEAlgebraics
+      "the algebraic unknowns of the DAE residuals: all unknowns except the state
+      derivatives, the discrete variables and the variables solved by inner equations."
+      input Partition part;
+      output list<Pointer<Variable>> algebraics;
+    algorithm
+      algebraics := match part.daeUnknowns
+        local
+          VariablePointers daeUnknowns;
+        case SOME(daeUnknowns) then list(var for var guard(not BVariable.isStateDerivative(var)
+          and BVariable.isContinuous(var, false) and not BVariable.isRecord(var)
+          and not VariablePointers.contains(var, part.unknowns)) in VariablePointers.toList(daeUnknowns));
+        else {};
+      end match;
+    end getDAEAlgebraics;
+
     function isClocked
       input Partition part;
       output Boolean b;

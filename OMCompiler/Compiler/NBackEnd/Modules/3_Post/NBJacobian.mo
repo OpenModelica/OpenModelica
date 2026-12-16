@@ -515,6 +515,9 @@ protected
 
       derivative_vars := list(var for var guard(BVariable.isStateDerivative(var)) in VariablePointers.toList(unknowns));
       state_vars := list(Util.getOption(BVariable.getVarState(var)) for var in derivative_vars);
+      if jacType == JacobianType.DAE then
+        state_vars := listAppend(state_vars, Partition.Partition.getDAEAlgebraics(part));
+      end if;
       seedCandidates := VariablePointers.fromList(state_vars, partialCandidates.scalarized);
 
       jacobian := func(name, jacType, seedCandidates, partialCandidates, part.equations, part.strongComponents, part.adjacencyMatrix, funcMap, Partition.kindIsInitial(kind));
