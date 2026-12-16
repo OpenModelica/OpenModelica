@@ -145,7 +145,7 @@ constant list<Flags.DebugFlag> allDebugFlags = {
   Flags.LS_ANALYTIC_JACOBIAN,
   Flags.NLS_ANALYTIC_JACOBIAN,
   Flags.INLINE_SOLVER,
-  Flags.HPCOM,
+  Flags.DUMP_RESIZABLE,
   Flags.INITIALIZATION,
   Flags.INLINE_FUNCTIONS,
   Flags.DUMP_SCC_GRAPHML,
@@ -154,7 +154,7 @@ constant list<Flags.DebugFlag> allDebugFlags = {
   Flags.DUMP_DISCRETEVARS_INFO,
   Flags.ADDITIONAL_GRAPHVIZ_DUMP,
   Flags.INFO_XML_OPERATIONS,
-  Flags.HPCOM_DUMP,
+  Flags.DUMP_EVENTS,
   Flags.RESOLVE_LOOPS_DUMP,
   Flags.DISABLE_WINDOWS_PATH_CHECK_WARNING,
   Flags.DISABLE_RECORD_CONSTRUCTOR_OUTPUT,
@@ -163,7 +163,7 @@ constant list<Flags.DebugFlag> allDebugFlags = {
   Flags.PRINT_STRUCTURAL,
   Flags.ITERATION_VARS,
   Flags.ALLOW_RECORD_TOO_MANY_FIELDS,
-  Flags.HPCOM_MEMORY_OPT,
+  Flags.VECTORIZE_BINDINGS,
   Flags.DUMP_SYNCHRONOUS,
   Flags.STRIP_PREFIX,
   Flags.DO_SCODE_DEP,
@@ -197,7 +197,7 @@ constant list<Flags.DebugFlag> allDebugFlags = {
   Flags.DEBUG_DIFFERENTIATION_VERBOSE,
   Flags.FMU_EXPERIMENTAL,
   Flags.DUMP_DGESV,
-  Flags.MULTIRATE_PARTITION,
+  Flags.DUMP_SLICE,
   Flags.DUMP_EXCLUDED_EXP,
   Flags.DEBUG_ALGLOOP_JACOBIAN,
   Flags.DISABLE_JACSCC,
@@ -250,11 +250,7 @@ constant list<Flags.DebugFlag> allDebugFlags = {
   Flags.DUMP_SIMPLIFY,
   Flags.DUMP_BACKEND_CLOCKS,
   Flags.DUMP_SET_BASED_GRAPHS,
-  Flags.MERGE_COMPONENTS,
-  Flags.DUMP_SLICE,
-  Flags.VECTORIZE_BINDINGS,
-  Flags.DUMP_EVENTS,
-  Flags.DUMP_RESIZABLE
+  Flags.MERGE_COMPONENTS
 };
 
 protected
@@ -306,8 +302,8 @@ constant list<Flags.ConfigFlag> allConfigFlags = {
   Flags.SCALARIZE_MINMAX,
   Flags.STRICT,
   Flags.SCALARIZE_BINDINGS,
-  Flags.HPCOM_SCHEDULER,
-  Flags.HPCOM_CODE,
+  Flags.WARN_NON_STANDARD_MODELICA,
+  Flags.INSTALL_MISSING_PACKAGES,
   Flags.MAX_ARRAY_EXPANSION,
   Flags.REPLACE_HOMOTOPY,
   Flags.GENERATE_DYNAMIC_JACOBIAN,
@@ -327,7 +323,7 @@ constant list<Flags.ConfigFlag> allConfigFlags = {
   Flags.RTEARING,
   Flags.FLOW_THRESHOLD,
   Flags.MATRIX_FORMAT,
-  Flags.PARTLINTORN,
+  Flags.FMU_WITH_FMI2,
   Flags.INIT_OPT_MODULES,
   Flags.MAX_MIXED_DETERMINED_INDEX,
   Flags.USE_LOCAL_DIRECTION,
@@ -434,10 +430,7 @@ constant list<Flags.ConfigFlag> allConfigFlags = {
   Flags.TPL_OUTPUT_DIR,
   Flags.FMU_DIRECTORY,
   Flags.FMI_TUNABLE_PARAMETERS,
-  Flags.TUNABLE_PARAMETERS,
-  Flags.FMU_WITH_FMI2,
-  Flags.INSTALL_MISSING_PACKAGES,
-  Flags.WARN_NON_STANDARD_MODELICA
+  Flags.TUNABLE_PARAMETERS
 };
 
 public function new

@@ -109,7 +109,6 @@ import Graph;
 import HashSet;
 import HashTableCrefSimVar;
 import HashTableSimCodeEqCache;
-import HpcOmSimCode;
 import Inline;
 import InlineArrayEquations;
 import List;
@@ -746,7 +745,6 @@ algorithm
       fileNamePrefix              = filenamePrefix,
       fullPathPrefix              = fullPathPrefix,
       fmuTargetName               = fmuTargetName,
-      hpcomData                   = HpcOmSimCode.emptyHpcomData,
       valueReferences             = if isFMU then getValueReferenceMapping(modelInfo) else AvlTreeCRToInt.EMPTY(),
       varToArrayIndexMapping      = varToArrayIndexMapping,
       varToIndexMapping           = varToIndexMapping,
@@ -755,7 +753,6 @@ algorithm
       backendMapping              = SOME(backendMapping),
       modelStructure              = modelStructure,
       fmiSimulationFlags          = fmiSimulationFlags,
-      partitionData               = SimCode.emptyPartitionData,
       daeModeData                 = NONE(),
       scalarized                  = true,
       fmiFigures                  = {},
@@ -1912,10 +1909,9 @@ protected
   list<Integer> offsets = eqOffsets;
 algorithm
   try
-    // IDA perturbs the parameters to get the sensitivities; the HPCOM task graph keeps all blocks in the ODE system.
+    // IDA perturbs the parameters to get the sensitivities.
     arg := (shared, createAlgebraicEquations,
       if Flags.isSet(Flags.TIME_INVARIANT_BLOCKS) and not Flags.getConfigBool(Flags.CALCULATE_SENSITIVITIES) and
-         not (Flags.isSet(Flags.HPCOM) or Flags.isSet(Flags.MULTIRATE_PARTITION)) and
          not BackendDAEUtil.isInitializationDAE(shared)
       then SOME(BackendVariable.listVar1(BackendVariable.equationSystemsVarsLst(inSysts))) else NONE());
     zcVars := BackendDAEUtil.zeroCrossingVarIndices(inSysts, inAllZeroCrossings);

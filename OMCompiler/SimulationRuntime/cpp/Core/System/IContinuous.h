@@ -142,13 +142,6 @@ public:
     /// (resizable arrays of the new backend). false if the position is the value reference.
     virtual bool getVariableLayout(char type, int ref, int& pos, std::vector<int>& dims) const { return false; }
 
-    //in case of solver-based activation of system equations
-    virtual void setNumPartitions(int numPartitions) = 0;
-    virtual int getNumPartitions() = 0;
-    virtual void setPartitionActivation(bool* partitions) = 0;
-    virtual void getPartitionActivation(bool* partitions) = 0;
-    virtual int getActivator(int state) = 0;
-
 
 };
 /** @} */ // end of coreSystem

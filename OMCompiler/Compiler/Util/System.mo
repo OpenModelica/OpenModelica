@@ -222,12 +222,6 @@ public function getCXXCompiler
   external "C" outString=System_getCXXCompiler();
 end getCXXCompiler;
 
-public function getOMPCCompiler
-  output String outString;
-
-  external "C" outString=System_getOMPCCompiler();
-end getOMPCCompiler;
-
 public function setLinker
   input String inString;
 

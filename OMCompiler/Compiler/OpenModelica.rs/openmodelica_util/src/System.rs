@@ -351,7 +351,6 @@ pub fn splitOnNewline(r#str: ArcStr, includeDelimiter: bool) -> Result<List<ArcS
 // `setCompiler`/`setCFlags`/… scripting API).
 const DEFAULT_CC: &str = "clang";
 const DEFAULT_CXX: &str = if cfg!(windows) { "clang++" } else { "clang++ -std=c++17" };
-const DEFAULT_OMPCC: &str = "clang -fopenmp";
 // Unix: "<RUNTIMECC> -shared". Windows (omc_config.h):
 // DEFAULT_LD" -shared -Xlinker --export-all-symbols" with DEFAULT_LD=clang++.
 const DEFAULT_LINKER: &str = if cfg!(windows) {
@@ -434,9 +433,6 @@ pub fn getCXXCompiler() -> ArcStr {
     } else {
         ArcStr::from(DEFAULT_CXX)
     }
-}
-pub fn getOMPCCompiler() -> ArcStr {
-    ArcStr::from(DEFAULT_OMPCC)
 }
 pub fn setLinker(inString: ArcStr) {
     with(|s| s.linker = inString.to_string());

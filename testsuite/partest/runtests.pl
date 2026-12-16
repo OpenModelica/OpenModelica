@@ -82,14 +82,13 @@ my $osname = $^O;
 # a '// suite: <name>' line in its header. A test runs only if all of the suites
 # it belongs to are enabled. 'disabled' is such a tag: a test carrying it is not
 # part of the testsuite at all, see %suite_enabled.
-my @category_suites = qw(default cpp cppmsl tearing hpcom);
+my @category_suites = qw(default cpp cppmsl tearing);
 my @tag_suites = qw(cSources fmuCSources wasm hdf5 arrow nativeSharedLib realTime smoke gbode encryption disabled);
 my %suite_enabled = (
   default      => 1,  # Everything not claimed by another category.
   cpp          => 1,  # */cppruntime/*
   cppmsl       => 0,  # simulation/libraries/msl41_cpp; slow, so opt-in.
   tearing      => 1,  # */tearing/*
-  hpcom        => 1,  # */hpcom/*
   cSources     => 1,  # Inspects the generated C files and the init file beside them,
                       # which only the C target writes, or exports an FMI 1.0 FMU,
                       # which is a C FMU for every target.
@@ -156,7 +155,6 @@ sub dir_suite {
 
   return "cppmsl"  if $dir =~ m"/simulation/libraries/msl41_cpp\b";
   return "cpp"     if $dir =~ m"/cppruntime\b";
-  return "hpcom"   if $dir =~ m"/hpcom\b";
   return "tearing" if $dir =~ m"/tearing\b";
   return "default";
 }
@@ -219,10 +217,10 @@ for(@ARGV){
   }
   if(/^-f$/) {
     $fast = 1;
-    set_suites("-cpp,-cppmsl,-tearing,-hpcom");
+    set_suites("-cpp,-cppmsl,-tearing");
   }
   elsif(/^-cppruntime$/) {
-    set_suites("-default,-cpp,-tearing,-hpcom,+cppmsl");
+    set_suites("-default,-cpp,-tearing,+cppmsl");
   }
   elsif(/^-nocpp$/) {
     set_suites("-cpp,-cppmsl");

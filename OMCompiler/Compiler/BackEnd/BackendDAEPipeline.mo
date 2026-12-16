@@ -40,7 +40,6 @@ public import BackendDAE;
 public import BackendDAEFunc;
 
 protected import Absyn;
-protected import AdjacencyMatrix;
 protected import Array;
 protected import AvlTreePathFunction;
 protected import BackendDAEEXT;
@@ -69,8 +68,6 @@ protected import FindZeroCrossings;
 protected import Flags;
 protected import FlagsUtil;
 protected import Global;
-protected import HpcOmEqSystems;
-protected import HpcOmTaskGraph;
 protected import IndexReduction;
 protected import Initialization;
 protected import InlineArrayEquations;
@@ -94,7 +91,7 @@ author: Waurich TUD 09/2015"
   input BackendDAE.BackendDAE daeIn;
   output BackendDAE.BackendDAE daeOut;
 protected
-  Integer size, nVars, nEqs;
+  Integer nVars, nEqs;
   array<Integer> ass1,ass2, varVisited;
   list<Integer> outputVarIndxs, stateIndxs, stateTasks, stateTasks1 , outputTasks, predecessors, tasks;
   list<BackendDAE.StrongComponent> comps, compsNew, addComps;
@@ -111,10 +108,8 @@ protected
   list<BackendDAE.Equation> eqLst, eqLstNew;
   list<BackendDAE.Var> varLst, varLstNew, states;
   list<DAE.ComponentRef> crefs;
-  HpcOmTaskGraph.TaskGraph taskGraph, taskGraphT;
-  HpcOmTaskGraph.TaskGraphMeta taskGraphData;
-  array<tuple<Integer,Integer,Integer>> varCompMapping;
-  array<tuple<Integer,Integer,Integer>> eqCompMapping;
+  array<list<Integer>> compDeps;
+  array<Integer> varComp;
 
   array<list<Integer>> mapEqnIncRow;
   array<Integer> mapIncRowEqn;
@@ -138,12 +133,7 @@ algorithm
     BackendDAE.EQSYSTEM(orderedVars = vars, orderedEqs=eqs, matching=matching) := syst;
     BackendDAE.MATCHING(ass1=ass1, ass2=ass2, comps=comps) := matching;
 
-    // get taskgraph and transposed taskgraph for simulation eqsystem
-    (taskGraph,taskGraphData) := HpcOmTaskGraph.getEmptyTaskGraph(0,0,0);
-    (taskGraph,taskGraphData,_) := HpcOmTaskGraph.createTaskGraph0(syst,shared,false,(taskGraph,taskGraphData,1));
-    HpcOmTaskGraph.TASKGRAPHMETA(varCompMapping=varCompMapping, eqCompMapping=eqCompMapping) := taskGraphData;
-    size := arrayLength(taskGraph);
-    taskGraphT := AdjacencyMatrix.transposeAdjacencyMatrix(taskGraph,size);
+    (compDeps, varComp) := componentDependencies(syst, shared);
 
     //get output variables
     BackendDAE.EQSYSTEM(orderedVars = vars) := syst;
@@ -155,11 +145,11 @@ algorithm
       //THIS SYSTEM CONTAINS OUTPUT VARIABLES
       //-------------------------------------
       outputVarIndxs := BackendVariable.getVarIndexFromVars(varLst,vars);
-      outputTasks := List.map(List.map1(outputVarIndxs,Array.getIndexFirst,varCompMapping),Util.tuple31);
+      outputTasks := list(varComp[i] for i in outputVarIndxs);
       if debug then print("outputTasks "+stringDelimitList(List.map(outputTasks,intString),", ")+"\n"); end if;
 
       //get all necessary components to calculate the outputs
-      predecessors := HpcOmTaskGraph.getAllSuccessors(outputTasks,taskGraphT);
+      predecessors := allDependencies(outputTasks,compDeps);
       predecessors := List.sort(predecessors,intGt);
       compsNew := List.map1(listAppend(outputTasks,predecessors),List.getIndexFirst,comps);
       if debug then print("predecessors of outputs "+stringDelimitList(List.map(predecessors,intString),", ")+"\n"); end if;
@@ -182,10 +172,10 @@ algorithm
           if debug then print("states "+stringDelimitList(List.map(states,BackendDump.varString),"\n ")+"\n"); end if;
           List.map2_0(stateIndxs,Array.updateIndexFirst,1,varVisited);
           //add the new tasks which are necessary for the states
-          stateTasks1 := List.map(List.map1(stateIndxs,Array.getIndexFirst,varCompMapping),Util.tuple31);
+          stateTasks1 := list(varComp[i] for i in stateIndxs);
           stateTasks := List.append_reverse(stateTasks1,stateTasks);
           //get their predecessor tasks, the corresponding comps and add their equations
-          predecessors := HpcOmTaskGraph.getAllSuccessors(stateTasks1,taskGraphT);
+          predecessors := allDependencies(stateTasks1,compDeps);
           addComps := List.map1(listAppend(stateTasks1,predecessors),List.getIndexFirst,comps);
           eqLstNew := listAppend(BackendDAEUtil.getStrongComponentEquations(addComps,eqs,vars), eqLstNew);
         end if;
@@ -193,7 +183,7 @@ algorithm
       stateTasks := Dangerous.listReverseInPlace(stateTasks);
 
       //get all necessary components to calculate the outputs and the state derivatives
-      predecessors := HpcOmTaskGraph.getAllSuccessors(listAppend(outputTasks,stateTasks),taskGraphT);
+      predecessors := allDependencies(listAppend(outputTasks,stateTasks),compDeps);
       tasks := List.sort(listAppend(predecessors,listAppend(outputTasks,stateTasks)),intGt);
       if debug then print("predecessors of outputs and states "+stringDelimitList(List.map(tasks,intString),", ")+"\n"); end if;
       compsNew := List.map1(tasks,List.getIndexFirst,comps);
@@ -269,6 +259,77 @@ algorithm
   shared.aliasVars := BackendVariable.emptyVars();
   daeOut := BackendDAE.DAE(systsNew,shared);
 end evaluateOutputsOnly;
+
+protected function componentDependencies
+  "Returns for each strong component the components that solve the variables
+   it uses, and for each variable the component that solves it."
+  input BackendDAE.EqSystem syst;
+  input BackendDAE.Shared shared;
+  output array<list<Integer>> compDeps;
+  output array<Integer> varComp;
+protected
+  BackendDAE.StrongComponents comps;
+  BackendDAE.AdjacencyMatrix m;
+  list<Integer> var_idxs, eq_idxs, deps;
+  Integer comp_idx = 1, dep;
+algorithm
+  comps := BackendDAEUtil.getCompsOfMatching(syst.matching);
+  (_, m, _) := BackendDAEUtil.getAdjacencyMatrix(syst, BackendDAE.NORMAL(), SOME(shared.functionTree), BackendDAEUtil.isInitializationDAE(shared));
+  varComp := arrayCreate(BackendVariable.varsSize(syst.orderedVars), 0);
+  for comp in comps loop
+    (_, var_idxs, _, _) := BackendDAEUtil.getStrongComponentVarsAndEquations(comp, syst.orderedVars, syst.orderedEqs);
+    for v in var_idxs loop
+      varComp[v] := comp_idx;
+    end for;
+    comp_idx := comp_idx + 1;
+  end for;
+
+  compDeps := arrayCreate(listLength(comps), {});
+  comp_idx := 1;
+  for comp in comps loop
+    (_, _, _, eq_idxs) := BackendDAEUtil.getStrongComponentVarsAndEquations(comp, syst.orderedVars, syst.orderedEqs);
+    deps := {};
+    for e in eq_idxs loop
+      // Negative entries are states, which are known.
+      for v in m[e] loop
+        if v > 0 then
+          dep := varComp[v];
+          if dep > 0 and dep <> comp_idx then
+            deps := dep :: deps;
+          end if;
+        end if;
+      end for;
+    end for;
+    compDeps[comp_idx] := deps;
+    comp_idx := comp_idx + 1;
+  end for;
+end componentDependencies;
+
+protected function allDependencies
+  "Returns the components that the given components depend on, directly or
+   indirectly, without the given components."
+  input list<Integer> comps;
+  input array<list<Integer>> compDeps;
+  output list<Integer> deps = {};
+protected
+  array<Boolean> visited = arrayCreate(arrayLength(compDeps), false);
+  list<Integer> stack = comps;
+  Integer comp;
+algorithm
+  for c in comps loop
+    visited[c] := true;
+  end for;
+  while not listEmpty(stack) loop
+    comp :: stack := stack;
+    for dep in compDeps[comp] loop
+      if not visited[dep] then
+        visited[dep] := true;
+        deps := dep :: deps;
+        stack := dep :: stack;
+      end if;
+    end for;
+  end while;
+end allDependencies;
 
 protected function stateVarIsNotVisited"checks if the indexed entry in the array is less than 0"
   input Integer idx;
@@ -551,7 +612,6 @@ public function allPostOptimizationModules
     (Tearing.tearingSystem, "tearingSystem"),
     (BackendDAEOptimize.simplifyLoops, "simplifyLoops"),
     (Tearing.recursiveTearing, "recursiveTearing"),
-    (HpcOmEqSystems.partitionLinearTornSystem, "partlintornsystem"),
     (BackendDAEOptimize.countOperations, "countOperations"),
     (SymbolicJacobian.inputDerivativesUsed, "inputDerivativesUsed"),
     (DynamicOptimization.removeLoops, "extendDynamicOptimization"),
@@ -710,10 +770,6 @@ algorithm
 
     if Flags.getConfigInt(Flags.RTEARING) > 0 then
       enabledModules := "recursiveTearing"::enabledModules;
-    end if;
-
-    if Flags.getConfigInt(Flags.PARTLINTORN) > 0 then
-      enabledModules := "partlintornsystem"::enabledModules;
     end if;
 
     if Flags.getConfigString(Flags.REMOVE_SIMPLE_EQUATIONS) == "none" or

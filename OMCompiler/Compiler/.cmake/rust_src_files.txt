@@ -379,8 +379,6 @@ openmodelica_frontend_dump/src/unittests/path_string_tests.rs
 openmodelica_frontend_dump/src/unittests/unparse_str_tests.rs
 openmodelica_frontend_inst/Cargo.toml
 openmodelica_frontend_types/Cargo.toml
-openmodelica_hpcom/Cargo.toml
-openmodelica_hpcom/src/HpcOmBenchmarkExt.rs
 openmodelica_lapack/Cargo.lock
 openmodelica_lapack/Cargo.toml
 openmodelica_lapack/LICENSE-FAER
@@ -695,7 +693,6 @@ openmodelica_util/src/SemanticVersion.rs
 openmodelica_util/src/Settings.rs
 openmodelica_util/src/StackOverflow.rs
 openmodelica_util/src/System.rs
-openmodelica_util/src/TaskGraphResults.rs
 openmodelica_util/src/TotalModelResourcesExt.rs
 openmodelica_util/src/Vector.rs
 openmodelica_util/src/ZeroMQ.rs

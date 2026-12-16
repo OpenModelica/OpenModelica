@@ -17,8 +17,7 @@ libc.workspace = true
 # Backs System::regex and System::Regex on every target, translating the POSIX
 # syntax first. Shared with the two simulation runtimes' `variableFilter`.
 openmodelica_regex = { path = "../../../SimulationRuntime/rust/openmodelica_regex" }
-# GraphML reader in the hand-written TaskGraphResults.rs; also the
-# modelDescription.xml parser in the hand-written FMIExt.rs.
+# The modelDescription.xml parser in the hand-written FMIExt.rs.
 roxmltree.workspace = true
 # JSON.parse/parseFile in the hand-written JSONExt.rs.
 serde.workspace = true

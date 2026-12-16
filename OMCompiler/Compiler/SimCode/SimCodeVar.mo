@@ -36,7 +36,7 @@
 encapsulated package SimCodeVar
 " file:        SimCodeVar.mo
   package:     SimCodeVar
-  description: Package to store simcode variables. Moved out of SimCodeUtil to break circular dependency with HpcOmSimCode.
+  description: Package to store simcode variables.
 "
 
 // public imports

@@ -6,7 +6,6 @@ ThermoSysPro_simulation.log \
 flatteningPlanarMechanics.log \
 TestMedia.log \
 cppruntime.log \
-cppruntimeHpcom.log \
 cppruntimeFMU2.log \
 cppruntimeFMU3.log \
 cppruntimeOutputFormat.log \
@@ -14,7 +13,6 @@ cppruntimeStaticLinking.log \
 cppruntimeGenDebugSymbols.log \
 cppruntimeHardcodedStartValues.log \
 cppruntimeOMEdit.log \
-taskGraph.log \
 debugDumps.log \
 dumpCruntime.log \
 optimization.log \
@@ -490,9 +488,6 @@ simulationtearing.log: omc-diff
 cppruntime.log: omc-diff
 	$(MAKE) -j1 -C openmodelica/cppruntime -f Makefile test  > $@
 	@echo $@ done
-cppruntimeHpcom.log: omc-diff
-	$(MAKE) -j1 -C openmodelica/cppruntime/hpcom -f Makefile test  > $@
-	@echo $@ done
 cppruntimeOMEdit.log: omc-diff
 	$(MAKE) -j1 -C openmodelica/cppruntime/omedit -f Makefile test  > $@
 	@echo $@ done
@@ -597,9 +592,6 @@ parameters.log: omc-diff
 	@echo $@ done
 parmodauto.log: omc-diff
 	$(MAKE) -C simulation/modelica/parmodauto -f Makefile test > $@
-	@echo $@ done
-taskGraph.log: omc-diff
-	$(MAKE) -C simulation/modelica/hpcom -f Makefile test > $@
 	@echo $@ done
 debugDumps.log: omc-diff
 	$(MAKE) -j1 -C openmodelica/debugDumps -f Makefile test  > $@
@@ -709,7 +701,6 @@ clean_g_2 :
 	$(MAKE) -C flattening/modelica/msl -f Makefile clean
 	$(MAKE) -C flattening/modelica/records -f Makefile clean
 	$(MAKE) -C openmodelica/cppruntime -f Makefile clean
-	$(MAKE) -C openmodelica/cppruntime/hpcom -f Makefile clean
 	$(MAKE) -C openmodelica/cppruntime/omedit -f Makefile clean
 	$(MAKE) -C openmodelica/cppruntime/fmu/modelExchange/2.0 -f Makefile clean
 	$(MAKE) -C openmodelica/cppruntime/fmu/modelExchange/3.0 -f Makefile clean

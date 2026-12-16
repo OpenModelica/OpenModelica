@@ -38,13 +38,9 @@ endif()
 set(host_short ${OM_LIBRARY_ARCH})
 
 get_filename_component(RUNTIMECC ${CMAKE_C_COMPILER} NAME)
-get_filename_component(CC ${CMAKE_C_COMPILER} NAME)
 get_filename_component(CXX ${CMAKE_CXX_COMPILER} NAME)
 
 find_package(OpenMP)
-if(OpenMP_FOUND)
-  set(OMPCFLAGS "-fopenmp")
-endif()
 
 if(LAPACK_FOUND)
   set(HAVE_LAPACK "#define HAVE_LAPACK")

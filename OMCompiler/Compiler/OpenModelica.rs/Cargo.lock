@@ -4260,7 +4260,6 @@ dependencies = [
  "openmodelica_frontend_dump",
  "openmodelica_frontend_inst",
  "openmodelica_frontend_types",
- "openmodelica_hpcom",
  "openmodelica_loader",
  "openmodelica_nbackend",
  "openmodelica_nf_api",
@@ -4320,7 +4319,6 @@ dependencies = [
  "openmodelica_frontend_base",
  "openmodelica_frontend_dump",
  "openmodelica_frontend_types",
- "openmodelica_hpcom",
  "openmodelica_program_util",
  "openmodelica_simcode",
  "openmodelica_simcode_types",
@@ -4859,32 +4857,6 @@ name = "openmodelica_hdf5_result"
 version = "0.1.0"
 dependencies = [
  "hdf5-metno-sys",
-]
-
-[[package]]
-name = "openmodelica_hpcom"
-version = "0.1.0"
-dependencies = [
- "arcstr",
- "const-str",
- "loop_unwrap",
- "match_deref",
- "metamodelica",
- "openmodelica_ast",
- "openmodelica_backend",
- "openmodelica_backend_types",
- "openmodelica_backend_util",
- "openmodelica_codegen_graphml",
- "openmodelica_codegen_util",
- "openmodelica_frontend_base",
- "openmodelica_frontend_dump",
- "openmodelica_frontend_types",
- "openmodelica_simcode_types",
- "openmodelica_simcode_util",
- "openmodelica_util",
- "openmodelica_util_datatypes_basic",
- "roxmltree 0.21.2",
- "serde_json",
 ]
 
 [[package]]

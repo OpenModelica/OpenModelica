@@ -3131,8 +3131,6 @@ fn model_functions(
     use openmodelica_util::{Config, Flags};
     let mi = &sim_code.modelInfo;
     let info = &mi.varInfo;
-    // `-d=hpcom` schedules the same equations across threads; they run in order
-    // here.
     let parmod = Flags::getConfigBool(Flags::PARMODAUTO.clone()).ok()?;
     let why = if parmod && lst(&sim_code.odeEquations).count() > 1 {
         Some("parallel simulation of more than one ODE list")

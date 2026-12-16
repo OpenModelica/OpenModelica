@@ -104,7 +104,6 @@ protected
   // Old SimCode imports
   import HashTableCrIListArray;
   import HashTableCrILst;
-  import HpcOmSimCode;
   import OldSimCode = SimCode;
   import OldSimCodeFunction = SimCodeFunction;
   import OldSimCodeFunctionUtil = SimCodeFunctionUtil;
@@ -232,7 +231,6 @@ public
       Option<OldSimCode.SimulationSettings> simulationSettingsOpt; // replace this with new struct
       String fileNamePrefix;//, fullPathPrefix "Used in FMI where files are generated in a special directory";
       //String fmuTargetName;
-      //HpcOmSimCode.HpcOmData hpcomData;
       //AvlTreeCRToInt.Tree valueReferences "Used in FMI";
       //maps each variable to an array of storage indices (with this information, arrays must not be unrolled) and a list for the array-dimensions
       //if the variable is not part of an array (if it is a scalar value), then the array has size 1
@@ -245,7 +243,6 @@ public
       //Option<BackendMapping> backendMapping;
       //FMI 2.0 data for model structure
       //Option<FmiModelStructure> modelStructure;
-      //PartitionData partitionData;
       EventInfo eventInfo;
       Option<DaeModeData> daeModeData                   "Simulation system in case of DAEMode";
     end SIM_CODE;
@@ -671,7 +668,6 @@ public
         fileNamePrefix                = simCode.fileNamePrefix,
         fullPathPrefix                = "", // FMI stuff
         fmuTargetName                 = "", // FMI stuff
-        hpcomData                     = HpcOmSimCode.emptyHpcomData,
         valueReferences               = AvlTreeCRToInt.EMPTY(), // change to this with fmu: if isFMU then getValueReferenceMapping(modelInfo) else AvlTreeCRToInt.EMPTY(),
         varToArrayIndexMapping        = varToArrayIndexMapping,
         varToIndexMapping             = varToIndexMapping,
@@ -680,7 +676,6 @@ public
         backendMapping                = NONE(), // This needs to be added?
         modelStructure                = NONE(), // FMI stuff
         fmiSimulationFlags            = NONE(), // FMI stuff
-        partitionData                 = OldSimCode.PARTITIONDATA(-1,{},{},{}),
         daeModeData                   = if isSome(simCode.daeModeData) then SOME(DaeModeData.convert(Util.getOption(simCode.daeModeData))) else NONE(),
         scalarized                    = Flags.getConfigBool(Flags.SIM_CODE_SCALARIZE),
         fmiFigures                    = {},

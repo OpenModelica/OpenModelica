@@ -69,16 +69,12 @@ import BackendVariable;
 import ClockIndexes;
 import CevalScriptBackend;
 import CodegenC;
-import CodegenEmbeddedC;
-import CodegenESP32;
 import CodegenFMU;
 import CodegenFMU2;
 import CodegenFMU3;
 import CodegenFMUCommon;
 import CodegenFMUCpp;
-import CodegenFMUCppHpcom;
 import CodegenCpp;
-import CodegenCppHpcom;
 import CodegenWasmJit;
 import Config;
 import DAEMode;
@@ -98,8 +94,6 @@ import HashTable;
 import HashTableCrefSimVar;
 import HashTableCrIListArray;
 import HashTableCrILst;
-import HpcOmSimCodeMain;
-import HpcOmTaskGraph;
 import NFConvertDAE;
 import NFInstContext;
 import RuntimeSources;
@@ -252,7 +246,6 @@ algorithm
   try
   StackOverflow.clearStacktraceMessages();
   if Flags.isSet(Flags.GRAPHML) then
-    HpcOmTaskGraph.dumpTaskGraph(inBackendDAE, filenamePrefix);
     BackendDump.dumpBackendDAEBipartiteGraph(inBackendDAE, "BipartiteGraph_CompleteDAE_"+filenamePrefix);
   end if;
   System.realtimeTick(ClockIndexes.RT_CLOCK_SIMCODE);
@@ -284,8 +277,7 @@ algorithm
   fail();
 end generateModelCode;
 
-protected function createSimCode "
-  SimCode generator switch - if the NUMPROC-Flag is set, the simcode will be extended with parallel informations."
+protected function createSimCode
   input BackendDAE.BackendDAE inBackendDAE;
   input BackendDAE.BackendDAE inInitDAE;
   input Option<BackendDAE.BackendDAE> inInitDAE_lambda0;
@@ -309,46 +301,7 @@ protected function createSimCode "
   input BackendDAE.SymbolicJacobians inFMIDer = {};
   output SimCode.SimCode simCode;
 algorithm
-  // FIXME This matchcontinue is extremely horrible! Please remove it
-  simCode := matchcontinue args
-    local
-      Integer numProc;
-      SimCode.SimCode tmpSimCode;
-
-    case _ algorithm
-      // MULTI_RATE PARTITIONINIG
-      true := Flags.isSet(Flags.MULTIRATE_PARTITION);
-    then HpcOmSimCodeMain.createSimCode(inBackendDAE, inInitDAE, inInitDAE_lambda0, inRemovedInitialEquationLst, inClassName, filenamePrefix, inString11, functions, externalFunctionIncludes, includeDirs, libs,libPaths, program, simSettingsOpt, recordDecls, literals, args);
-
-    case _ algorithm
-      true := Flags.isSet(Flags.HPCOM);
-
-      // either generate code for profiling or for parallel simulation
-      //bcall(not stringEq("none",Flags.getConfigString(Flags.PROFILING_LEVEL)),print,"Deactivate profiling if you want to simulate in parallel.\n");
-      //_ = bcallret2((not stringEq("none",Flags.getConfigString(Flags.PROFILING_LEVEL))) and (not stringEq("all_perf",Flags.getConfigString(Flags.PROFILING_LEVEL))),FlagsUtil.set,Flags.HPCOM,false,true);
-      //true = stringEq("none",Flags.getConfigString(Flags.PROFILING_LEVEL)) or stringEq("all_perf",Flags.getConfigString(Flags.PROFILING_LEVEL));
-
-      numProc := Flags.getConfigInt(Flags.NUM_PROC);
-      true := numProc == 0;
-      print("hpcom computes the ideal number of processors. If you want to set the number manually, use the flag +n=_\n");
-    then HpcOmSimCodeMain.createSimCode(inBackendDAE, inInitDAE, inInitDAE_lambda0, inRemovedInitialEquationLst, inClassName, filenamePrefix, inString11, functions, externalFunctionIncludes, includeDirs, libs,libPaths,program, simSettingsOpt, recordDecls, literals, args);
-
-    case _ algorithm
-      true := Flags.isSet(Flags.HPCOM);
-
-      // either generate code for profiling or for parallel simulation
-      //bcall((not stringEq("none",Flags.getConfigString(Flags.PROFILING_LEVEL))) and (not stringEq("all_perf",Flags.getConfigString(Flags.PROFILING_LEVEL))),print,"Deactivate profiling if you want to simulate in parallel.\n");
-      //_ = bcallret2(not stringEq("none",Flags.getConfigString(Flags.PROFILING_LEVEL)),FlagsUtil.set,Flags.HPCOM,false,true);
-      //true = stringEq("none",Flags.getConfigString(Flags.PROFILING_LEVEL)) or stringEq("all_perf",Flags.getConfigString(Flags.PROFILING_LEVEL));
-
-      numProc := Flags.getConfigInt(Flags.NUM_PROC);
-      true := (numProc > 0);
-    then HpcOmSimCodeMain.createSimCode(inBackendDAE, inInitDAE, inInitDAE_lambda0, inRemovedInitialEquationLst, inClassName, filenamePrefix, inString11, functions, externalFunctionIncludes, includeDirs, libs, libPaths,program,simSettingsOpt, recordDecls, literals, args);
-
-    else algorithm
-      (tmpSimCode, _) := SimCodeUtil.createSimCode(inBackendDAE, inInitDAE, inInitDAE_lambda0, inRemovedInitialEquationLst, inClassName, filenamePrefix, inString11, functions, externalFunctionIncludes, includeDirs, libs,libPaths,program, simSettingsOpt, recordDecls, literals, args, SymbolicJacobian.createFMIModelDerivativesForInitialization, isFMU=isFMU, FMUVersion=FMUVersion, fmuTargetName=fmuTargetName, inFMIDer=inFMIDer);
-    then tmpSimCode;
-  end matchcontinue;
+  simCode := SimCodeUtil.createSimCode(inBackendDAE, inInitDAE, inInitDAE_lambda0, inRemovedInitialEquationLst, inClassName, filenamePrefix, inString11, functions, externalFunctionIncludes, includeDirs, libs,libPaths,program, simSettingsOpt, recordDecls, literals, args, SymbolicJacobian.createFMIModelDerivativesForInitialization, isFMU=isFMU, FMUVersion=FMUVersion, fmuTargetName=fmuTargetName, inFMIDer=inFMIDer);
 end createSimCode;
 
 function generateModelCodeNewBackend
@@ -553,7 +506,6 @@ algorithm
       Integer numThreads, n;
       list<tuple<Boolean,list<String>>> res = {};
       list<String> strs, tmp, matches, objects;
-      String esp32Dir;
       Boolean lowered;
 
     case "Cpp"
@@ -669,59 +621,6 @@ algorithm
         Tpl.closeFile(Tpl.tplCallWithFailError3(function CodegenC.simulationMakefile(in_a_nativeObjects=objects),Config.simulationCodeTarget(),simCode,strs,txt=Tpl.redirectToFile(Tpl.emptyTxt, simCode.fileNamePrefix+".makefile")));
       then ();
 
-    case "ExperimentalEmbeddedC"
-      algorithm
-        System.realtimeTick(ClockIndexes.RT_PROFILER0);
-        codegenFuncs := {};
-        for f in {
-          (CodegenEmbeddedC.mainFile, "_main.c")
-        } loop
-          (func,str) := f;
-          codegenFuncs := (function runTplWriteFile(func=function func(a_simCode=simCode), file=simCode.fileNamePrefix + str)) :: codegenFuncs;
-        end for;
-
-        // Test the parallel code generator in the test suite. Should give decent results given that the task is disk-intensive.
-        numThreads := max(1, if Testsuite.isRunning() then min(2, System.numProcessors()) else Config.noProc());
-        if (not Flags.isSet(Flags.PARALLEL_CODEGEN)) or numThreads==1 then
-          res := list(func() for func in codegenFuncs);
-        else
-          res := System.launchParallelTasks(numThreads, codegenFuncs, runCodegenFunc);
-        end if;
-        strs := {};
-        for tpl in res loop
-          (true,tmp) := tpl;
-          strs := List.append_reverse(tmp, strs);
-        end for;
-        strs := listReverse(strs);
-        // write the makefile last!
-      then ();
-
-    case "ESP32"
-      algorithm
-        System.realtimeTick(ClockIndexes.RT_PROFILER0);
-        // The generated project is an ESP-IDF one, which has to be laid out as
-        // a project directory holding a main component.
-        esp32Dir := simCode.fileNamePrefix + "_esp32";
-        if not Util.createDirectoryTree(esp32Dir + "/main") then
-          Error.addInternalError("Failed to create directory " + esp32Dir + "/main", sourceInfo());
-          fail();
-        end if;
-        runTplWriteFile(func = function CodegenESP32.projectCMakeFile(a_simCode=simCode),
-                        file = esp32Dir + "/CMakeLists.txt");
-        runTplWriteFile(func = function CodegenESP32.componentCMakeFile(a_simCode=simCode),
-                        file = esp32Dir + "/main/CMakeLists.txt");
-        runTplWriteFile(func = function CodegenESP32.sdkconfigFile(a_simCode=simCode),
-                        file = esp32Dir + "/sdkconfig.defaults");
-        runTplWriteFile(func = function CodegenESP32.modelHeaderFile(a_simCode=simCode),
-                        file = esp32Dir + "/main/" + simCode.fileNamePrefix + "_model.h");
-        runTplWriteFile(func = function CodegenESP32.modelSourceFile(a_simCode=simCode),
-                        file = esp32Dir + "/main/" + simCode.fileNamePrefix + "_model.c");
-        runTplWriteFile(func = function CodegenESP32.appMainFile(a_simCode=simCode),
-                        file = esp32Dir + "/main/main.c");
-        runTplWriteFile(func = function CodegenESP32.readmeFile(a_simCode=simCode),
-                        file = esp32Dir + "/README.md");
-      then ();
-
     case "wasm-jit" algorithm
       guid := System.getUUIDStr();
       _ := SerializeInitBin.writeReturnBool(simCode, guid, equationsOf = SOME(infoSimCode));
@@ -787,11 +686,7 @@ end writeExternalFunctionsFile;
 protected function callTargetTemplatesCPP
   input SimCode.SimCode iSimCode;
 algorithm
-  if(Flags.isSet(Flags.HPCOM)) then
-    Tpl.tplNoret(CodegenCppHpcom.translateModel, iSimCode);
-  else
-    Tpl.tplNoret(CodegenCpp.translateModel, iSimCode);
-  end if;
+  Tpl.tplNoret(CodegenCpp.translateModel, iSimCode);
 end callTargetTemplatesCPP;
 
 protected function visualizationCadFiles
@@ -1556,15 +1451,11 @@ algorithm
       then ();
     case (_,"Cpp")
       algorithm
-        if(Flags.isSet(Flags.HPCOM)) then
-          Tpl.tplNoret3(CodegenFMUCppHpcom.translateModel, simCode, FMUVersion, FMUType);
-        else
-          Tpl.tplNoret(function CodegenFMUCpp.translateModel(in_a_FMUVersion=FMUVersion, in_a_FMUType=FMUType, in_a_sourceFiles={}), simCode);
-          // dump modelInstance.json so the FMU makefile can filter out the
-          // requested extra annotations (see flag --fmiExtraAnnotations)
-          if Flags.getConfigString(Flags.FMI_EXTRA_ANNOTATIONS) <> "" then
-            System.writeFile(simCode.fileNamePrefix + "_modelInstance.json", ValuesUtil.extractValueString(NFApi.getModelInstance(simCode.modelInfo.name, simCode.modelInfo.name, "", true)));
-          end if;
+        Tpl.tplNoret(function CodegenFMUCpp.translateModel(in_a_FMUVersion=FMUVersion, in_a_FMUType=FMUType, in_a_sourceFiles={}), simCode);
+        // dump modelInstance.json so the FMU makefile can filter out the
+        // requested extra annotations (see flag --fmiExtraAnnotations)
+        if Flags.getConfigString(Flags.FMI_EXTRA_ANNOTATIONS) <> "" then
+          System.writeFile(simCode.fileNamePrefix + "_modelInstance.json", ValuesUtil.extractValueString(NFApi.getModelInstance(simCode.modelInfo.name, simCode.modelInfo.name, "", true)));
         end if;
       then ();
     else
@@ -2542,7 +2433,6 @@ algorithm
       fileNamePrefix              = filenamePrefix,
       fullPathPrefix              = fullPathPrefix,
       fmuTargetName               = fmuTargetName,
-      hpcomData                   = HpcOmSimCode.emptyHpcomData,
       valueReferences             = if isFMU then SimCodeUtil.getValueReferenceMapping(modelInfo) else AvlTreeCRToInt.EMPTY(),
       varToArrayIndexMapping      = varToArrayIndexMapping,
       varToIndexMapping           = varToIndexMapping,
@@ -2551,7 +2441,6 @@ algorithm
       backendMapping              = NONE(),
       modelStructure              = modelStructure,
       fmiSimulationFlags          = fmiSimulationFlags,
-      partitionData               = SimCode.emptyPartitionData,
       daeModeData                 = daeModeData,
       scalarized                  = true,
       fmiFigures                  = {},
