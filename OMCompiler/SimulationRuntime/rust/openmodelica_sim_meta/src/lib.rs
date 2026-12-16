@@ -1552,6 +1552,23 @@ pub struct OptJac {
     pub const_fn: String,
 }
 
+/// A Jacobian that `fmi*GetDirectionalDerivative` evaluates for one seed vector:
+/// C's `FMIDER` after Initialization Mode and `FMIDERINIT` in it.
+#[derive(Clone, PartialEq, Debug, Default)]
+pub struct FmiJac {
+    /// Seed slots in column order, all cleared before an evaluation.
+    pub seed_offs: Vec<u32>,
+    /// Result slots in row order.
+    pub result_offs: Vec<u32>,
+    /// The column of each known and the row of each unknown, sorted by value
+    /// reference (C's `OMC_FMU_VR_MAP`s).
+    pub knowns: Vec<(u32, u32)>,
+    pub unknowns: Vec<(u32, u32)>,
+    pub column_fn: String,
+    /// Empty when there are no constant equations.
+    pub const_fn: String,
+}
+
 /// C's `$OMC$objectMayerTerm`: the real-variable index holding the term's value
 /// and the Jacobian rows its derivative lands in (C's `index_Dres` / `index_DresB`
 /// / `index_DresC`, its `derIndex`). A row is `None` when the backend did not
@@ -1718,6 +1735,9 @@ pub struct SimMeta {
     /// fmi-ls-dae's `EnableDAEParameter` structural parameter, the value reference that
     /// switches a `--daeMode` FMU into DAE mode; 0 for an FMU without one.
     pub fmi_dae_enable_vr: u32,
+    /// The directional derivatives of an FMU after and in Initialization Mode.
+    pub fmi_der: Option<FmiJac>,
+    pub fmi_der_init: Option<FmiJac>,
     /// Per-zero-crossing description (Modelica source of the relation, e.g.
     /// `x > 0.0`), 1:1 with the layout's zero-crossings — the driver names the
     /// culprit crossing in the chattering message. Empty ⇒ descriptions absent.
@@ -2237,7 +2257,7 @@ impl SimMeta {
 // the crate dependency-free and trivially buildable for every target.
 
 const MAGIC: &[u8; 4] = b"OMSM";
-const VERSION: u32 = 32;
+const VERSION: u32 = 33;
 
 fn put_u32(o: &mut Vec<u8>, v: u32) {
     o.extend_from_slice(&v.to_le_bytes());
@@ -2480,6 +2500,25 @@ pub fn encode(m: &SimMeta) -> Vec<u8> {
         put_u32(&mut o, v.len);
     }
     put_u32(&mut o, m.fmi_dae_enable_vr);
+    for j in [&m.fmi_der, &m.fmi_der_init] {
+        match j {
+            None => o.push(0),
+            Some(j) => {
+                o.push(1);
+                put_u32s(&mut o, &j.seed_offs);
+                put_u32s(&mut o, &j.result_offs);
+                for map in [&j.knowns, &j.unknowns] {
+                    put_u32(&mut o, map.len() as u32);
+                    for &(vr, ix) in map {
+                        put_u32(&mut o, vr);
+                        put_u32(&mut o, ix);
+                    }
+                }
+                put_str(&mut o, &j.column_fn);
+                put_str(&mut o, &j.const_fn);
+            }
+        }
+    }
     put_u32(&mut o, m.zc_desc.len() as u32);
     for d in &m.zc_desc {
         put_str(&mut o, d);
@@ -3070,6 +3109,29 @@ pub fn decode(bytes: &[u8]) -> Result<SimMeta, &'static str> {
         });
     }
     let fmi_dae_enable_vr = r.u32()?;
+    let mut fmi_jac = || -> Result<Option<FmiJac>, &'static str> {
+        if r.u8()? == 0 {
+            return Ok(None);
+        }
+        let seed_offs = r.u32s()?;
+        let result_offs = r.u32s()?;
+        let mut map = || -> Result<Vec<(u32, u32)>, &'static str> {
+            let n = r.u32()? as usize;
+            (0..n).map(|_| Ok((r.u32()?, r.u32()?))).collect()
+        };
+        let knowns = map()?;
+        let unknowns = map()?;
+        Ok(Some(FmiJac {
+            seed_offs,
+            result_offs,
+            knowns,
+            unknowns,
+            column_fn: r.string()?,
+            const_fn: r.string()?,
+        }))
+    };
+    let fmi_der = fmi_jac()?;
+    let fmi_der_init = fmi_jac()?;
     let ndesc = r.u32()? as usize;
     let mut zc_desc = Vec::with_capacity(ndesc);
     for _ in 0..ndesc {
@@ -3488,6 +3550,8 @@ pub fn decode(bytes: &[u8]) -> Result<SimMeta, &'static str> {
         state_sets,
         fmi_vrs,
         fmi_dae_enable_vr,
+        fmi_der,
+        fmi_der_init,
         zc_desc,
         zc_eqs,
         rel_desc,
@@ -3723,6 +3787,15 @@ mod tests {
                 },
             ],
             fmi_dae_enable_vr: 9,
+            fmi_der: Some(FmiJac {
+                seed_offs: vec![300, 308],
+                result_offs: vec![316],
+                knowns: vec![(0, 0), (4, 1)],
+                unknowns: vec![(5, 0)],
+                column_fn: "functionJacFMIDER_column".to_string(),
+                const_fn: String::new(),
+            }),
+            fmi_der_init: None,
             zc_desc: vec!["x > 0.0".to_string(), "y < 1.0".to_string()],
             zc_eqs: vec![vec![5, 7], vec![]],
             rel_desc: vec!["x > 0.0".to_string(), "y < 1.0".to_string()],

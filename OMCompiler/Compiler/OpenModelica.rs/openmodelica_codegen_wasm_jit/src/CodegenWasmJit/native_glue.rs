@@ -3626,6 +3626,28 @@ fn model_functions(
         entries.push((initial, model(&format!("initialAnalyticJacobian{name}")), ptrs(3), int));
         entries.push((column, model(&format!("functionJac{name}_column")), ptrs(4), int));
     }
+    let structure = sim_code.modelStructure.as_ref();
+    let fmi_der = structure.is_some_and(|s| s.continuousPartialDerivatives.is_some());
+    let fmi_der_init = structure.is_some_and(|s| s.initialPartialDerivatives.is_some());
+    for (name, present, initial, column) in [
+        (
+            "FMIDER",
+            fmi_der,
+            c_offset!(C, initialPartialFMIDER),
+            c_offset!(C, functionJacFMIDER_column),
+        ),
+        (
+            "FMIDERINIT",
+            fmi_der_init,
+            c_offset!(C, initialPartialFMIDERINIT),
+            c_offset!(C, functionJacFMIDERINIT_column),
+        ),
+    ] {
+        if present {
+            entries.push((initial, model(&format!("initialAnalyticJacobian{name}")), ptrs(3), int));
+            entries.push((column, model(&format!("functionJac{name}_column")), ptrs(4), int));
+        }
+    }
     // The C+Rust runtime of wasm-jit has its own simulation loop, an FMU none.
     if crate::CodegenWasmJitFunctions::c_layout::is_wasm32() || crate::CodegenWasmJitFunctions::c_layout::is_fmi() {
         entries.retain(|(_, name, ..)| name != "omc_performSimulation" && name != "omc_updateContinuousSystem");
@@ -3683,8 +3705,18 @@ fn model_functions(
         (c_offset!(C, INDEX_JAC_D), jacobian("D")? as i32),
         (c_offset!(C, INDEX_JAC_F), jacobian("F")? as i32),
         (c_offset!(C, INDEX_JAC_H), jacobian("H")? as i32),
-        (c_offset!(C, INDEX_JAC_FMIDER), -1),
-        (c_offset!(C, INDEX_JAC_FMIDERINIT), -1),
+        (
+            c_offset!(C, INDEX_JAC_FMIDER),
+            if fmi_der { jacobian("FMIDER")? as i32 } else { -1 },
+        ),
+        (
+            c_offset!(C, INDEX_JAC_FMIDERINIT),
+            if fmi_der_init {
+                jacobian("FMIDERINIT")? as i32
+            } else {
+                -1
+            },
+        ),
     ] {
         fields.push((field, Field::I32(value)));
     }
@@ -3912,6 +3944,7 @@ fn model_functions(
     }
     if wasm {
         work.extend(fmu_glue(sim_code, prefix)?);
+        work.push(fmu_model(sim_code, guid)?);
     }
     Some(work)
 }
@@ -3968,13 +4001,24 @@ pub(super) fn set_fmu_type(fmu_type: &str) {
     FMU_TYPE.set(fmu_type.to_string());
 }
 
-/// `omc_fmu_model` of `fmi-export/fmu_model.h` (`FMUExportC.translateModel`).
+/// `omc_fmu_model` of `fmi-export/fmu_model.h` (`FMUExportC.translateModel`), all
+/// zero for a model that is not an FMU's.
 fn fmu_model(sim_code: &SimCode::SimCode, guid: &str) -> Option<Work> {
     use openmodelica_codegen_util::SimCodeCodegenUtil as U;
+    // The guid, ten ints, the two state tables, six OMC_FMU_VR_MAPs and setExternalFunction.
+    let p = ptr_size() as usize;
+    let tables = (p + 40).next_multiple_of(p);
+    let map_size = 4usize.next_multiple_of(p) + 2 * p;
+    let maps = tables + 2 * p;
+    let size = maps + 6 * map_size + p;
+    super::native::export("omc_fmu_model");
     let sc = metamodelica::Ref::new(sim_code.clone());
+    if !U::isFMUSimCode(&sc) {
+        return Some(Work::Struct("omc_fmu_model".into(), size, Vec::new(), false));
+    }
     let mi = &sim_code.modelInfo;
     let vars = &mi.vars;
-    if U::countDynamicExternalFunctions(&mi.functions) > 0 {
+    if crate::CodegenWasmJitFunctions::c_layout::is_fmi() && U::countDynamicExternalFunctions(&mi.functions) > 0 {
         record_error(format!(
             "CodegenNative: {} has external functions that the importer sets, which a native FMU does not have yet",
             super::native::model_name(sim_code)
@@ -4000,7 +4044,7 @@ fn fmu_model(sim_code: &SimCode::SimCode, guid: &str) -> Option<Work> {
     let derivatives: Vec<i32> = lst(&U::fmuStateValueReferences(&sc, true).ok()?).copied().collect();
     let fmu_type = FMU_TYPE.with_borrow(Clone::clone);
     let fmi3 = fmi_version_is_3()?;
-    let maps: [Vec<(i32, i32)>; 6] = [
+    let vr_maps: [Vec<(i32, i32)>; 6] = [
         lst(&U::fmuRealVariableNumbers(&vars.inputVars, &sc).ok()?)
             .copied()
             .collect(),
@@ -4035,23 +4079,22 @@ fn fmu_model(sim_code: &SimCode::SimCode, guid: &str) -> Option<Work> {
     .into_iter()
     .enumerate()
     {
-        fields.push((8 + 4 * k, Field::I32(count)));
+        fields.push((p + 4 * k, Field::I32(count)));
     }
-    fields.push((48, Field::Bytes(words(&states), 4)));
-    fields.push((56, Field::Bytes(words(&derivatives), 4)));
+    fields.push((tables, Field::Bytes(words(&states), 4)));
+    fields.push((tables + p, Field::Bytes(words(&derivatives), 4)));
     // OMC_FMU_VR_MAP: int size; const unsigned int *vrs; const int *values.
-    for (k, map) in maps.iter().enumerate() {
-        let at = 64 + 24 * k;
+    for (k, map) in vr_maps.iter().enumerate() {
+        let at = maps + map_size * k;
         if map.is_empty() {
             continue;
         }
         let (vrs, values): (Vec<i32>, Vec<i32>) = map.iter().copied().unzip();
         fields.push((at, Field::I32(map.len() as i32)));
-        fields.push((at + 8, Field::Bytes(words(&vrs), 4)));
-        fields.push((at + 16, Field::Bytes(words(&values), 4)));
+        fields.push((at + map_size - 2 * p, Field::Bytes(words(&vrs), 4)));
+        fields.push((at + map_size - p, Field::Bytes(words(&values), 4)));
     }
-    super::native::export("omc_fmu_model");
-    Some(Work::Struct("omc_fmu_model".into(), 216, fields, false))
+    Some(Work::Struct("omc_fmu_model".into(), size, fields, false))
 }
 
 fn fmi_version_is_3() -> Option<bool> {

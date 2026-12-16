@@ -1,0 +1,56 @@
+// name: fmi_directional_derivatives_init
+// keywords: FMI 2.0 export directional derivatives initialization
+// status: correct
+// teardown_command: rm -rf fmi_directional_derivatives_init.fmu fmi_directional_derivatives_init.fmutmp/ fmi_directional_derivatives_init_info.json fmi_directional_derivatives_init_FMU.libs fmi_directional_derivatives_init_FMU.makefile fmi_directional_derivatives_init_FMU.log fmi_directional_derivatives_init_external_functions.json fmi_directional_derivatives_init.txt
+//
+// fmi2GetDirectionalDerivative in Initialization Mode, where the unknowns are
+// the InitialUnknowns, and after it. A seed on a parameter has no effect after
+// Initialization Mode.
+
+setCommandLineOptions("-d=-disableDirectionalDerivatives"); getErrorString();
+
+loadString("
+model fmi_directional_derivatives_init
+  parameter Real p = 3;
+  input Real u1(start = 1);
+  input Real u2(start = 2);
+  output Real y;
+  Real x;
+initial equation
+  x = u1*u2 + (u1 + u2)/2;
+equation
+  der(x) = x*u1^2;
+  y = 2*x + p*u1*u2;
+end fmi_directional_derivatives_init;
+"); getErrorString();
+
+buildModelFMU(fmi_directional_derivatives_init, version="2.0", fmuType="me"); getErrorString();
+system("\"" + (if getEnvironmentVar("FMPY_TOOL") == "" then "python3" else getEnvironmentVar("FMPY_TOOL")) + "\" fmi_directional_derivatives_init.py fmi_directional_derivatives_init fmi_directional_derivatives_init.txt"); getErrorString();
+readFile("fmi_directional_derivatives_init.txt"); getErrorString();
+
+// Result:
+// true
+// ""
+// true
+// ""
+// "fmi_directional_derivatives_init.fmu"
+// "Notification: Building FMU for platform 'static' (1/1).
+// Notification: Finished FMU for platform 'static' (1/1).
+// "
+// 0
+// ""
+// "Initialization Mode
+// x, der(x), y / u1: [2.5, 9.5, 11.0]
+// x, der(x), y / u2: [1.5, 1.5, 6.0]
+// y / u1, u2: [17.0]
+// y / p: [2.0]
+// y / x: error
+// after Initialization Mode
+// der(x), y / u1: [7.0, 6.0]
+// der(x), y / u2: [0.0, 3.0]
+// der(x), y / x: [1.0, 2.0]
+// y / p: [0.0]
+// x / u1: error
+// "
+// ""
+// endResult

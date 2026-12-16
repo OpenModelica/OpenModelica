@@ -62,6 +62,8 @@ pub struct Extra {
     pub opt_jac: [u32; 3],
     /// JAC_A's adjoint: seeds, results, then temporaries.
     pub jac_adj: u32,
+    /// The seeds then results of `FMIDER` and `FMIDERINIT`.
+    pub fmi_der: [u32; 2],
     /// One past the last of them.
     pub end: u32,
 }
@@ -86,6 +88,7 @@ pub fn extra(layout: &Layout, md: &MODEL_DATA) -> Extra {
         recon_jac_h: take(jac_h * 8),
         opt_jac: opt.map(|w| take(w * 8)),
         jac_adj: take(JAC_ADJ_WORDS.load(core::sync::atomic::Ordering::Relaxed) * 8),
+        fmi_der: crate::fmi_der::words().map(|w| take(w * 8)),
         end: 0,
     };
     Extra { end: at, ..e }
@@ -140,6 +143,13 @@ pub struct RtData {
     /// of `owned`, 0 for a backing that converts.
     plain: Vec<usize>,
     map: Option<openmodelica_sim_meta::driver::DirectMap>,
+    pub fmi_der: crate::fmi_der::Jacs,
+}
+
+impl Drop for RtData {
+    fn drop(&mut self) {
+        crate::fmi_der::free_all(&mut self.fmi_der);
+    }
 }
 
 // The runtime is single-threaded; the pointers are the run's own C structures.
@@ -753,7 +763,6 @@ pub fn initialize_data_struc(data: *mut DATA, thread_data: *mut threadData_t) {
     openmodelica_sim_meta::simflags::with_flags(|f| crate::systems::apply_solver_flags(si, f));
 }
 
-#[cfg(feature = "fmi")]
 fn free<T>(p: &mut *mut T) {
     unsafe { libc::free(core::mem::replace(p, core::ptr::null_mut()) as *mut c_void) };
 }
@@ -855,10 +864,9 @@ fn release_var_attributes(md: &mut MODEL_DATA) {
     each(md.stringAlias, md.nAliasStringArray, alias);
 }
 
-#[cfg(feature = "fmi")]
 /// C's `freeJacobian`, for what `initJacobian` and the model's `initialAnalyticJacobian*`
 /// allocated.
-fn free_jacobian(j: &mut JACOBIAN) {
+pub(crate) fn free_jacobian(j: &mut JACOBIAN) {
     free(&mut j.seedVars);
     free(&mut j.tmpVars);
     free(&mut j.resultVars);
@@ -1051,6 +1059,7 @@ pub fn build_rt(data: *mut DATA, thread_data: *mut threadData_t) -> RtData {
     crate::sync::init_clocks(data, thread_data);
     crate::sync::mark_fresh(data);
     crate::optimization::initialize(data, thread_data);
+    let fmi_der = crate::fmi_der::initialize(data, thread_data);
 
     let layout = layout_for(data, md, si, cb);
     let prof_off = extra(&layout, md).end.next_multiple_of(8);
@@ -1064,6 +1073,7 @@ pub fn build_rt(data: *mut DATA, thread_data: *mut threadData_t) -> RtData {
         slots: Vec::new(),
         plain: Vec::new(),
         map: None,
+        fmi_der,
     };
     build_regions(&mut rt);
     rt
@@ -1307,6 +1317,9 @@ pub fn build_regions(rt: &mut RtData) {
         &mut si.currentContext as *mut c_int as *mut c_void,
     );
     let x = extra(&l, md);
+    for (off, bytes, base) in crate::fmi_der::regions(&rt.fmi_der, x.fmi_der) {
+        direct(off, bytes, base);
+    }
     direct(
         x.input_vars,
         md.nInputVars.max(0) as u32 * 8,
