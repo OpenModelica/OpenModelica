@@ -3352,33 +3352,39 @@ public
       end match;
     end scalarizeElement;
 
-    function forArrayBodyRowResidual
-      "the scalar residual of a single row (zero based index) of a for equation with a single (scalar or array) body"
+    function forArrayBodyRowResiduals
+      "the scalar residuals of the rows (zero based indices) of a for equation with a single (scalar or array) body"
       input Equation eqn;
-      input Integer idx;
-      output Expression residual;
+      input list<Integer> indices;
+      output list<Expression> residuals = {};
     protected
       Iterator iter;
       Equation body;
       list<Integer> sizes, location;
-      Integer n_body;
-      UnorderedMap<ComponentRef, Expression> replacements = UnorderedMap.new<Expression>(ComponentRef.hash, ComponentRef.isEqual);
+      Integer n_body, n_frames;
+      Expression body_residual, residual;
+      UnorderedMap<ComponentRef, Expression> replacements;
     algorithm
       FOR_EQUATION(iter = iter, body = {body}) := eqn;
       sizes     := list(Dimension.size(dim) for dim in Type.arrayDims(Equation.getType(eqn)));
       n_body    := listLength(Type.arrayDims(Equation.getType(body)));
-      // the rows are row major w.r.t. the body dimensions followed by the iterator frames
-      location  := listReverse(Slice.indexToLocation(idx, sizes));
-      Iterator.createLocationReplacements(iter, listArray(List.lastN(location, listLength(location) - n_body)), replacements);
+      n_frames  := listLength(sizes) - n_body;
       // if-equation bodies become an if-expression of the branch residuals
-      residual  := match body
+      body_residual := match body
         case IF_EQUATION() then IfEquationBody.getResidualExp(body.body);
         else Equation.getResidualExp(body);
       end match;
-      residual  := Expression.map(residual, function Replacements.applySimpleExp(replacements = replacements));
-      residual  := scalarizeElement(residual, list(Subscript.INDEX(Expression.INTEGER(l + 1)) for l in List.firstN(location, n_body)));
-      residual  := SimplifyExp.simplifyDump(residual, true, getInstanceName());
-    end forArrayBodyRowResidual;
+      for idx in indices loop
+        // the rows are row major w.r.t. the body dimensions followed by the iterator frames
+        location  := listReverse(Slice.indexToLocation(idx, sizes));
+        replacements := UnorderedMap.new<Expression>(ComponentRef.hash, ComponentRef.isEqual);
+        Iterator.createLocationReplacements(iter, listArray(List.lastN(location, n_frames)), replacements);
+        residual  := Expression.map(body_residual, function Replacements.applySimpleExp(replacements = replacements));
+        residual  := scalarizeElement(residual, list(Subscript.INDEX(Expression.INTEGER(l + 1)) for l in List.firstN(location, n_body)));
+        residuals := SimplifyExp.simplifyDump(residual, true, getInstanceName()) :: residuals;
+      end for;
+      residuals := listReverse(residuals);
+    end forArrayBodyRowResiduals;
 
     function singleSlice
       input Pointer<Equation> eqn_ptr                             "equation to slice";

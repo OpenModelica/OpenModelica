@@ -330,6 +330,7 @@ public
     Pointer<Variable> row_var;
     Variable row_var_data;
     Expression row_residual;
+    list<Expression> row_residuals = {};
     Equation row_eqn;
     Boolean is_for;
   algorithm
@@ -348,9 +349,12 @@ public
       attr      := Equation.getAttributes(e);
       attr.residual := true;
       slices := {};
+      if is_for then
+        row_residuals := Equation.forArrayBodyRowResiduals(e, indices);
+      end if;
       for i in indices loop
         if is_for then
-          row_residual := Equation.forArrayBodyRowResidual(e, i);
+          row_residual :: row_residuals := row_residuals;
           elem_ty      := Type.arrayElementType(Expression.typeOf(row_residual));
         else
           subs         := Slice.indexToSubscripts(i, Equation.sizes(eqn_ptr));
@@ -1133,7 +1137,7 @@ protected
   function bodyElementLocations
     "the body elements of the rows of a for-equation with an array body, empty if
      one of them misses an iteration. the rows are numbered as in
-     Equation.forArrayBodyRowResidual, at the analysis sizes of resizable arrays."
+     Equation.forArrayBodyRowResiduals, at the analysis sizes of resizable arrays."
     input Equation eqn;
     input Integer n_body;
     input list<Integer> indices;
