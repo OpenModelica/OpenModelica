@@ -162,9 +162,6 @@ typedef struct {
 
   fmiXReal* states;
   fmiXReal* states_der;
-  fmiXReal* states_t0;
-  fmiXReal* event_indicators;
-  fmiXReal* event_indicators_prev;
   fmiXReal* input_real_derivative;
   fmiXReal* input_real_start;       /* CS: the Real inputs at the start of the step */
 
@@ -181,7 +178,8 @@ typedef struct {
   fmiXBoolean daeMode;              /* the importer sets der(x) and the algebraic variables */
   int daeSolved;                    /* ODE mode: der(x) and the algebraic variables solved at this point */
   struct NONLINEAR_SYSTEM_DATA* daeNLS; /* ODE mode: F = 0 in der(x) and z, see initDAEModeExplicitNLS */
-  struct OpenModelicaGeneratedFunctionCallbacks* daeCallbacks;
+
+  struct OpenModelicaGeneratedFunctionCallbacks* callbacks;
 } ModelInstance;
 
 typedef ModelInstance* fmiXComponent;

@@ -4,6 +4,7 @@ TESTFILES = \
 fmi3_cs_01.mos \
 fmi3_cs_start_event_error.mos \
 fmi3_cs_assert_solver_retry.mos \
+fmi3_cs_chattering.mos \
 fmi3_cs_cvode.mos \
 fmi3_cs_state_event.mos \
 fmi3_cs_event_mode_reinit.mos \
@@ -54,6 +55,7 @@ fmi_tunable_divisor.py \
 fmi_tunable_parameters.py \
 fmi_tunable_parameters_loop.py \
 fmi_tunable_parameters_state.py \
+fmi3_cs_chattering.py \
 Makefile \
 
 CLEAN = `ls | grep -w -v -f deps.tmp`
