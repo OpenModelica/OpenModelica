@@ -107,6 +107,8 @@ import List;
 import Lookup;
 import Mod;
 import NFApi;
+import NFInteractive;
+import NFScriptVariables;
 import PackageManagement;
 import Parser;
 import Print;
@@ -950,7 +952,11 @@ algorithm
 
     case ("typeOf",{Values.CODE(Absyn.C_VARIABLENAME(Absyn.CREF_IDENT(name = name)))})
       algorithm
-        ty := Interactive.getTypeOfVariable(name, SymbolTable.getVars());
+        try
+          ty := NFInteractive.variableType(name);
+        else
+          ty := Interactive.getTypeOfVariable(name, SymbolTable.getVars());
+        end try;
       then
         Values.STRING(TypesDump.unparseType(ty));
 
@@ -1011,6 +1017,7 @@ algorithm
     case ("clear",{})
       algorithm
         SymbolTable.reset();
+        NFScriptVariables.clear();
         NFApi.clearCache();
       then
         Values.BOOL(true);
@@ -1025,6 +1032,7 @@ algorithm
     case ("clearVariables",{})
       algorithm
         SymbolTable.setVars({});
+        NFScriptVariables.clear();
       then
         Values.BOOL(true);
 
@@ -1039,7 +1047,10 @@ algorithm
         ValuesMake.makeArray(List.map(strs,ValuesMake.makeString));
 
     case ("listVariables",{})
-      then ValuesMake.makeArray(getVariableNames(SymbolTable.getVars(),{}));
+      then ValuesMake.makeArray(listAppend(
+        list(Values.CODE(Absyn.C_VARIABLENAME(Absyn.CREF_IDENT(n, {})))
+          for n guard n <> "$echo" in NFScriptVariables.names()),
+        getVariableNames(SymbolTable.getVars(), {})));
 
     case ("setTempDirectoryPath",{Values.STRING(cmd)})
       algorithm

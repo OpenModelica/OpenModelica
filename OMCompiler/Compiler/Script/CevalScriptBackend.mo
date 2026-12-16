@@ -112,6 +112,7 @@ import NFFlatModel;
 import NFFlatten;
 import NFInst;
 import NFRestriction;
+import NFScriptVariables;
 import NFSCodeEnv;
 import NFSCodeFlatten;
 import NFSCodeLookup;
@@ -285,8 +286,12 @@ protected function currentSimulationResult
   output String outFileName = fileName;
 algorithm
   if fileName == "<default>" then
-    InteractiveTypes.IVAR(value = Values.STRING(outFileName)) :=
-      List.getMemberOnTrue("currentSimulationResult", SymbolTable.getVars(), isVariableNamed);
+    try
+      Values.STRING(outFileName) := NFScriptVariables.toValue(NFScriptVariables.get("currentSimulationResult"));
+    else
+      InteractiveTypes.IVAR(value = Values.STRING(outFileName)) :=
+        List.getMemberOnTrue("currentSimulationResult", SymbolTable.getVars(), isVariableNamed);
+    end try;
   end if;
 end currentSimulationResult;
 
@@ -860,6 +865,7 @@ algorithm
       Boolean dumpExtractionSteps;
       list<Boolean> blst;
       SymbolTable forkedSymbolTable;
+      Option<UnorderedMap<String, NFScriptVariables.ScriptValue>> forked_vars;
       SimCode.SimulationSettings simSettings;
 
     case ("runScriptParallel",{Values.ARRAY(valueLst=vals),Values.INTEGER(i),Values.BOOL(true)})
@@ -870,9 +876,11 @@ algorithm
          * be stored in the parent.
          */
         forkedSymbolTable := SymbolTable.get();
+        forked_vars := NFScriptVariables.save();
         blst := System.launchParallelTasks(i, List.map1(strs, Util.makeTuple, forkedSymbolTable), Interactive.evaluateFork);
         v := ValuesMake.makeArray(List.map(blst, ValuesMake.makeBoolean));
         SymbolTable.update(forkedSymbolTable);
+        NFScriptVariables.restore(forked_vars);
       then
         v;
 
@@ -1604,9 +1612,8 @@ algorithm
                ("timeTotal", Values.REAL(timeTotal)) ::
                ("timeSimulation", Values.REAL(timeSimulation)) ::
               resultValues);
-            SymbolTable.addVar(
-              DAE.CREF_IDENT("currentSimulationResult", DAE.T_STRING_DEFAULT, {}),
-              Values.STRING(result_file), FGraph.empty());
+            NFScriptVariables.set("currentSimulationResult",
+              NFScriptVariables.fromValue(Values.STRING(result_file), DAE.T_STRING_DEFAULT));
           else
             res := "Succeeding building the linearized executable, but failed to run the linearize command: " + sim_call + "\n" + System.readFile(logFile);
             simValue := createSimulationResultFailure(res, simOptionsAsString(vals));
@@ -6745,9 +6752,8 @@ algorithm
            ("timeTotal", Values.REAL(timeTotal)) ::
            ("timeSimulation", Values.REAL(timeSimulation)) ::
           resultValues);
-        SymbolTable.addVar(
-          DAE.CREF_IDENT("currentSimulationResult", DAE.T_STRING_DEFAULT, {}),
-          Values.STRING(result_file), FGraph.empty());
+        NFScriptVariables.set("currentSimulationResult",
+          NFScriptVariables.fromValue(Values.STRING(result_file), DAE.T_STRING_DEFAULT));
       then
         (inCache,simValue);
     else

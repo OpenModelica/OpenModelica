@@ -38,9 +38,8 @@ encapsulated package NFInteractive
   package:     NFInteractive
   description: Evaluates script statements with the new frontend (-d=nfScripting).
 
-  Script variables stay in SymbolTable, where the scripting API reads them. A
-  name the new frontend does not find otherwise is looked up there through
-  BackendInterface.lookupScriptVariable and stands for its value."
+  Script variables are kept in NFScriptVariables, where the new frontend reads
+  them, see NFInst.instScriptCref."
 
 public
 import Absyn;
@@ -49,14 +48,14 @@ import GlobalScript;
 protected
 import AbsynUtil;
 import BackendInterface;
+import CevalFunction;
 import DAE;
 import Error;
 import ErrorTypes;
 import Expression;
+import FCore;
 import FGraph;
 import Global;
-import InteractiveTypes;
-import List;
 import MutableWeak;
 import NFCall;
 import NFCeval;
@@ -66,6 +65,9 @@ import NFInst;
 import NFInstanceAPI;
 import NFInstContext;
 import NFInstNode.InstNode;
+import NFScriptVariables;
+import NFScriptVariables.ScriptValue;
+import NFSubscript;
 import NFType;
 import NFTyping;
 import SymbolTable;
@@ -78,6 +80,19 @@ import ValuesDump;
 import ValuesUtil;
 
 constant NFInstContext.Type CONTEXT = NFInstContext.SCRIPTING;
+
+uniontype EvalResult
+  record EXP
+    NFExpression exp "The evaluated expression.";
+  end EXP;
+
+  record API_VALUE
+    "The value a scripting API function returned, which its declared output
+     type does not always describe."
+    Values.Value value;
+    DAE.Type ty "The type of the call, for an empty array.";
+  end API_VALUE;
+end EvalResult;
 
 public
 function evaluate
@@ -106,7 +121,7 @@ algorithm
     case GlobalScript.IEXP()
       algorithm
         try
-          result := ValuesDump.valStringInteractive(evaluateExp(statement.exp, statement.info));
+          result := ValuesDump.valStringInteractive(resultValue(evaluateExp(statement.exp, statement.info)));
         else
           result := "";
         end try;
@@ -114,7 +129,7 @@ algorithm
         result;
 
     case GlobalScript.IALG(algItem = Absyn.ALGORITHMITEM(algorithm_ = alg, info = info))
-      then evaluateAlgorithm(alg, info);
+      then evaluateAlgorithm(alg, info, printResult = true);
 
     else "";
   end match;
@@ -129,21 +144,14 @@ algorithm
   end if;
 end releaseClearedScope;
 
-function lookupVariable
-  "The value of a script variable, or of a field of one, as an expression;
-   subscripts on the last part of the name are kept. Fails if the name is not
-   a script variable."
-  input Absyn.ComponentRef cref;
+function valueExp
+  "A value of a script variable as an expression, for a value that
+   NFScriptVariables does not keep as a literal. The type is that of the
+   variable, which gives the element type of an empty array."
+  input Values.Value value;
+  input DAE.Type ty;
   output Absyn.Exp exp;
-protected
-  list<Absyn.Subscript> subs;
-  Values.Value value;
-  DAE.Type ty;
 algorithm
-  false := AbsynUtil.crefHasSubscripts(AbsynUtil.crefStripLastSubs(cref));
-  (value, ty) := variableValue(
-    AbsynUtil.pathToStringList(AbsynUtil.crefToPathIgnoreSubs(cref)), SymbolTable.getVars());
-
   try
     exp := emptyArrayExp(value, ty);
   else
@@ -151,12 +159,29 @@ algorithm
     // Absyn holds strings as written, with escape sequences.
     (exp, _) := AbsynUtil.traverseExp(exp, escapeString, 0);
   end try;
-  subs := AbsynUtil.crefLastSubs(cref);
+end valueExp;
 
-  if not listEmpty(subs) then
-    exp := Absyn.SUBSCRIPTED_EXP(exp, subs);
-  end if;
-end lookupVariable;
+function variableType
+  "The type of a script variable, as typeOf prints it."
+  input String name;
+  output DAE.Type ty;
+protected
+  ScriptValue value;
+algorithm
+  value := NFScriptVariables.get(name);
+
+  ty := match value
+    case ScriptValue.LITERAL()
+      guard NFType.hasZeroDimension(NFExpression.typeOf(value.exp))
+      then NFType.toDAE(NFExpression.typeOf(value.exp));
+
+    case ScriptValue.VALUE()
+      guard isEmptyArray(value.value) and not Types.isUnknownType(value.ty)
+      then value.ty;
+
+    else Types.typeOfValue(NFScriptVariables.toValue(value));
+  end match;
+end variableType;
 
 protected
 function escapeString
@@ -169,30 +194,15 @@ algorithm
   end match;
 end escapeString;
 
-function variableValue
-  input list<String> names;
-  input list<InteractiveTypes.Variable> vars;
-  output Values.Value value;
-  output DAE.Type ty "The type of a variable, unknown for a field of one.";
-protected
-  String name;
-  list<String> rest;
-  list<String> fields;
-  list<Values.Value> values;
+function isEmptyArray
+  input Values.Value value;
+  output Boolean res;
 algorithm
-  name :: rest := names;
-  InteractiveTypes.IVAR(value = value, type_ = ty) :=
-    List.getMemberOnTrue(name, vars, isVariableNamed);
-
-  if not listEmpty(rest) then
-    ty := DAE.T_UNKNOWN_DEFAULT;
-  end if;
-
-  for field in rest loop
-    Values.RECORD(orderd = values, comp = fields) := value;
-    value := listGet(values, List.position(field, fields));
-  end for;
-end variableValue;
+  res := match value
+    case Values.ARRAY() then listMember(0, value.dimLst);
+    else false;
+  end match;
+end isEmptyArray;
 
 function emptyArrayExp
   "An empty array value has no elements to tell its element type, so it is
@@ -216,103 +226,132 @@ algorithm
     Absyn.FUNCTIONARGS(elt :: list(Absyn.INTEGER(d) for d in dims), {}), {});
 end emptyArrayExp;
 
-function isVariableNamed
-  input String name;
-  input InteractiveTypes.Variable var;
-  output Boolean res;
-algorithm
-  res := match var
-    case InteractiveTypes.IVAR() then stringEq(name, var.varIdent);
-  end match;
-end isVariableNamed;
-
 function evaluateExp
   input Absyn.Exp absynExp;
   input SourceInfo info;
-  output Values.Value value;
-algorithm
-  (value, _) := evaluateExpAndType(absynExp, info);
-end evaluateExp;
-
-function evaluateExpAndType
-  "A call to a scripting API function returns the API's value as it is, since
-   many of them return values their declared output type does not describe."
-  input Absyn.Exp absynExp;
-  input SourceInfo info;
   input Boolean firstOutput = false "Only the first output of a call with several outputs.";
-  output Values.Value value;
-  output DAE.Type emptyArrayType = DAE.T_UNKNOWN_DEFAULT "The type of an empty array value.";
+  output EvalResult result;
 protected
   InstNode top;
   NFExpression exp;
   NFType ty;
   NFCeval.EvalTarget target = NFCeval.EvalTarget.new(info, CONTEXT);
+  Values.Value value;
 algorithm
   (_, top) := NFInstanceAPI.mkTop(SymbolTable.getAbsyn(), SOME(SymbolTable.getSCode()), "<interactive>");
   exp := NFInst.instExp(absynExp, top, CONTEXT, info);
   (exp, ty) := NFTyping.typeExp(exp, CONTEXT, info);
 
-  value := match exp
+  result := match exp
     local
       Function fn;
       list<NFExpression> args;
+      Values.Value v;
+      NFExpression e;
 
     case NFExpression.CALL(call = NFCall.TYPED_CALL(fn = fn, arguments = args))
       guard Function.isBuiltin(fn) and Function.isScripting(fn)
-      then BackendInterface.evalScriptingFunction(
-        AbsynUtil.pathFirstIdent(Function.nameConsiderBuiltin(fn)),
-        list(NFExpression.toDAEValue(NFCeval.evalExp(arg, target)) for arg in args), info);
+      algorithm
+        value := BackendInterface.evalScriptingFunction(
+          AbsynUtil.pathFirstIdent(Function.nameConsiderBuiltin(fn)),
+          list(NFExpression.toDAEValue(NFCeval.evalExp(arg, target)) for arg in args), info);
 
-    else NFExpression.toDAEValue(NFCeval.evalExp(exp, target));
+        if firstOutput and NFType.isTuple(ty) then
+          value := match value
+            case Values.TUPLE(valueLst = v :: _) then v;
+            else value;
+          end match;
+          ty := NFType.firstTupleType(ty);
+        end if;
+      then
+        API_VALUE(value, if isEmptyArray(value) then NFType.toDAE(ty) else DAE.T_UNKNOWN_DEFAULT);
+
+    else
+      algorithm
+        exp := NFCeval.evalExp(exp, target);
+
+        if firstOutput and NFType.isTuple(ty) then
+          exp := match exp
+            case NFExpression.TUPLE(elements = e :: _) then e;
+            else exp;
+          end match;
+        end if;
+      then
+        EXP(exp);
   end match;
+end evaluateExp;
 
-  if firstOutput and NFType.isTuple(ty) then
-    value := match value
-      local
-        Values.Value v;
-      case Values.TUPLE(valueLst = v :: _) then v;
-      else value;
-    end match;
-    ty := NFType.firstTupleType(ty);
-  end if;
-
-  emptyArrayType := match value
-    case Values.ARRAY() guard listMember(0, value.dimLst) then NFType.toDAE(ty);
-    else emptyArrayType;
+function resultValue
+  input EvalResult result;
+  output Values.Value value;
+algorithm
+  value := match result
+    case EXP() then NFExpression.toDAEValue(result.exp);
+    case API_VALUE() then result.value;
   end match;
-end evaluateExpAndType;
+end resultValue;
+
+function resultScriptValue
+  input EvalResult result;
+  output ScriptValue value;
+algorithm
+  value := match result
+    case EXP() then NFScriptVariables.fromExp(result.exp);
+    case API_VALUE() then NFScriptVariables.fromValue(result.value, result.ty);
+  end match;
+end resultScriptValue;
+
+function resultExp
+  "The result as an expression. Fails for an API value that is not a literal."
+  input EvalResult result;
+  output NFExpression exp;
+protected
+  NFExpression e;
+algorithm
+  exp := match result
+    case EXP() then result.exp;
+    case API_VALUE()
+      algorithm
+        ScriptValue.LITERAL(exp = e) := NFScriptVariables.fromValue(result.value, result.ty);
+      then
+        e;
+  end match;
+end resultExp;
 
 function evaluateAlgorithm
   input Absyn.Algorithm alg;
   input SourceInfo info;
+  input Boolean printResult = false;
   output String result = "";
 protected
-  Values.Value value;
-  DAE.Type ty;
-  list<Values.Value> values;
-  Absyn.ComponentRef cref;
+  EvalResult res;
+  list<EvalResult> results;
   list<Absyn.Exp> lhs;
+  Absyn.ComponentRef cref;
 algorithm
   () := match alg
     case Absyn.ALG_ASSIGN(assignComponent = Absyn.CREF(cref as Absyn.CREF_IDENT()))
       algorithm
-        (value, ty) := evaluateExpAndType(alg.value, info, firstOutput = true);
-        assignVariable(cref, value, info, ty);
-        result := ValuesDump.valStringInteractive(value);
+        res := evaluateExp(alg.value, info, firstOutput = true);
+        assignVariable(cref, res, info);
+
+        if printResult then
+          result := ValuesDump.valStringInteractive(resultValue(res));
+        end if;
       then
         ();
 
     case Absyn.ALG_ASSIGN(assignComponent = Absyn.TUPLE(expressions = lhs))
       algorithm
-        Values.TUPLE(valueLst = values) := evaluateExp(alg.value, info);
+        results := tupleResults(evaluateExp(alg.value, info));
 
         for e in lhs loop
-          value :: values := values;
+          res :: results := results;
 
           () := match e
             case Absyn.CREF(Absyn.CREF_IDENT())
               algorithm
-                assignVariable(e.componentRef, value, info);
+                assignVariable(e.componentRef, res, info);
               then
                 ();
 
@@ -349,6 +388,21 @@ algorithm
         ();
   end match;
 end evaluateAlgorithm;
+
+function tupleResults
+  input EvalResult result;
+  output list<EvalResult> results;
+algorithm
+  results := match result
+    local
+      list<NFExpression> expl;
+      list<Values.Value> values;
+
+    case EXP(exp = NFExpression.TUPLE(elements = expl)) then list(EXP(e) for e in expl);
+    case API_VALUE(value = Values.TUPLE(valueLst = values))
+      then list(API_VALUE(v, DAE.T_UNKNOWN_DEFAULT) for v in values);
+  end match;
+end tupleResults;
 
 function evaluateIf
   input list<tuple<Absyn.Exp, list<Absyn.AlgorithmItem>>> branches;
@@ -387,14 +441,18 @@ function evaluateCondition
   input ErrorTypes.Message errorMessage;
   output Boolean res;
 protected
+  EvalResult result;
   Values.Value value;
+  Boolean b;
 algorithm
-  value := evaluateExp(condition, info);
+  result := evaluateExp(condition, info);
 
-  res := match value
-    case Values.BOOL() then value.boolean;
+  res := match result
+    case EXP(exp = NFExpression.BOOLEAN(value = b)) then b;
+    case API_VALUE(value = Values.BOOL(boolean = b)) then b;
     else
       algorithm
+        value := resultValue(result);
         Error.addSourceMessage(errorMessage, {ValuesDump.valString(value),
           TypesDump.unparseTypeNoAttr(Types.typeOfValue(value))}, info);
       then
@@ -403,32 +461,57 @@ algorithm
 end evaluateCondition;
 
 function evaluateFor
-  "Evaluates a for loop; a range is stepped through without building it."
+  "Evaluates a for loop; a range is stepped through without building it. The
+   iterator hides a variable with the same name until the loop ends."
   input Absyn.ForIterator iterator;
   input list<Absyn.AlgorithmItem> body;
   input SourceInfo info;
 protected
   String name;
   Absyn.Exp range;
-  Values.Value value, step, stop;
-  list<Values.Value> values;
+  Option<ScriptValue> hidden;
 algorithm
   Absyn.ITERATOR(name = name, range = SOME(range)) := iterator;
 
+  try
+    hidden := SOME(NFScriptVariables.get(name));
+  else
+    hidden := NONE();
+  end try;
+
+  try
+    evaluateRange(name, range, body, info);
+  else
+    restoreVariable(name, hidden);
+    fail();
+  end try;
+
+  restoreVariable(name, hidden);
+end evaluateFor;
+
+function evaluateRange
+  input String name;
+  input Absyn.Exp range;
+  input list<Absyn.AlgorithmItem> body;
+  input SourceInfo info;
+protected
+  Values.Value value, step, stop;
+  EvalResult result;
+algorithm
   () := match range
     case Absyn.RANGE()
       algorithm
-        value := evaluateExp(range.start, info);
+        value := resultValue(evaluateExp(range.start, info));
         step := match range.step
           local
             Absyn.Exp e;
-          case SOME(e) then evaluateExp(e, info);
+          case SOME(e) then resultValue(evaluateExp(e, info));
           else Values.INTEGER(1);
         end match;
-        stop := evaluateExp(range.stop, info);
+        stop := resultValue(evaluateExp(range.stop, info));
 
         while ValuesUtil.safeLessEq(value, stop) loop
-          evaluateIteration(name, value, body);
+          evaluateIteration(name, NFScriptVariables.fromValue(value, DAE.T_UNKNOWN_DEFAULT), body);
           value := ValuesUtil.safeIntRealOp(value, step, Values.ADDOP());
         end while;
       then
@@ -436,76 +519,134 @@ algorithm
 
     else
       algorithm
-        value := evaluateExp(range, info);
-        values := match value
-          case Values.ARRAY(valueLst = values) then values;
+        result := evaluateExp(range, info);
+
+        () := match result
+          local
+            array<NFExpression> elements;
+            list<Values.Value> values;
+
+          case EXP(exp = NFExpression.ARRAY(elements = elements))
+            algorithm
+              for e in elements loop
+                evaluateIteration(name, NFScriptVariables.fromExp(e), body);
+              end for;
+            then
+              ();
+
+          case API_VALUE(value = Values.ARRAY(valueLst = values))
+            algorithm
+              for v in values loop
+                evaluateIteration(name, NFScriptVariables.fromValue(v, DAE.T_UNKNOWN_DEFAULT), body);
+              end for;
+            then
+              ();
+
           else
             algorithm
-              Error.addSourceMessage(Error.NOT_ARRAY_TYPE_IN_FOR_STATEMENT, {ValuesDump.valString(value)}, info);
+              Error.addSourceMessage(Error.NOT_ARRAY_TYPE_IN_FOR_STATEMENT,
+                {ValuesDump.valString(resultValue(result))}, info);
             then
               fail();
         end match;
-
-        for v in values loop
-          evaluateIteration(name, v, body);
-        end for;
       then
         ();
   end match;
-end evaluateFor;
+end evaluateRange;
 
 function evaluateIteration
   input String name;
-  input Values.Value value;
+  input ScriptValue value;
   input list<Absyn.AlgorithmItem> body;
 algorithm
-  SymbolTable.appendVar(name, value, Types.typeOfValue(value));
-
-  try
-    evaluateAlgorithmItems(body);
-  else
-    SymbolTable.deleteVarFirstEntry(name);
-    fail();
-  end try;
-
-  SymbolTable.deleteVarFirstEntry(name);
+  NFScriptVariables.set(name, value);
+  evaluateAlgorithmItems(body);
 end evaluateIteration;
+
+function restoreVariable
+  input String name;
+  input Option<ScriptValue> value;
+algorithm
+  if isSome(value) then
+    NFScriptVariables.set(name, Util.getOption(value));
+  else
+    NFScriptVariables.remove(name);
+  end if;
+end restoreVariable;
 
 function assignVariable
   input Absyn.ComponentRef cref;
-  input Values.Value value;
+  input EvalResult result;
   input SourceInfo info;
-  input DAE.Type emptyArrayType = DAE.T_UNKNOWN_DEFAULT;
 protected
   String name;
-  list<Absyn.Subscript> subs;
+  list<Absyn.Subscript> absyn_subs;
+  list<NFSubscript> subs;
+  Values.Value value;
   DAE.Type ty;
 algorithm
-  Absyn.CREF_IDENT(name = name, subscripts = subs) := cref;
-  ty := if listEmpty(subs) and not Types.isUnknownType(emptyArrayType) then emptyArrayType else Types.typeOfValue(value);
-  SymbolTable.addVar(DAE.CREF_IDENT(name, ty,
-    list(evaluateSubscript(s, info) for s in subs)), value, FGraph.empty());
+  Absyn.CREF_IDENT(name = name, subscripts = absyn_subs) := cref;
+
+  if listEmpty(absyn_subs) then
+    NFScriptVariables.set(name, resultScriptValue(result));
+    return;
+  end if;
+
+  subs := list(evaluateSubscript(s, info) for s in absyn_subs);
+
+  if not NFScriptVariables.contains(name) then
+    Error.addMessage(Error.SLICE_ASSIGN_NON_ARRAY, {name});
+    fail();
+  end if;
+
+  () := match NFScriptVariables.get(name)
+    case ScriptValue.LITERAL(exp = NFExpression.ARRAY())
+      algorithm
+        NFScriptVariables.assignElement(name, subs, resultExp(result), info);
+      then
+        ();
+
+    // An array of records, for example.
+    case ScriptValue.VALUE(value = value as Values.ARRAY(), ty = ty)
+      algorithm
+        (_, value) := CevalFunction.assignVector(resultValue(result), value,
+          list(daeSubscript(s) for s in subs), FCore.emptyCache(), FGraph.empty());
+        NFScriptVariables.set(name, ScriptValue.VALUE(value, ty));
+      then
+        ();
+  end match;
 end assignVariable;
 
 function evaluateSubscript
   input Absyn.Subscript sub;
   input SourceInfo info;
-  output DAE.Subscript dsub;
+  output NFSubscript outSub;
 protected
-  Values.Value value;
+  NFExpression exp;
 algorithm
-  dsub := match sub
-    case Absyn.NOSUB() then DAE.WHOLEDIM();
+  outSub := match sub
+    case Absyn.NOSUB() then NFSubscript.WHOLE();
     case Absyn.SUBSCRIPT()
       algorithm
-        value := evaluateExp(sub.subscript, info);
+        exp := resultExp(evaluateExp(sub.subscript, info));
       then
-        match value
-          case Values.INTEGER() then DAE.INDEX(DAE.ICONST(value.integer));
-          case Values.ARRAY() then DAE.SLICE(ValuesUtil.valueExp(value));
+        match exp
+          case NFExpression.INTEGER() then NFSubscript.INDEX(exp);
+          case NFExpression.ARRAY() then NFSubscript.SLICE(exp);
         end match;
   end match;
 end evaluateSubscript;
+
+function daeSubscript
+  input NFSubscript sub;
+  output DAE.Subscript dsub;
+algorithm
+  dsub := match sub
+    case NFSubscript.INDEX() then DAE.INDEX(DAE.ICONST(NFExpression.toInteger(sub.index)));
+    case NFSubscript.SLICE() then DAE.SLICE(ValuesUtil.valueExp(NFExpression.toDAEValue(sub.slice)));
+    else DAE.WHOLEDIM();
+  end match;
+end daeSubscript;
 
 annotation(__OpenModelica_Interface="backend_main");
 end NFInteractive;

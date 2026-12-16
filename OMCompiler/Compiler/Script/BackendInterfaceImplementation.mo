@@ -50,6 +50,7 @@ import CevalScript;
 import FGraph;
 import NFApi;
 import NFInteractive;
+import NFScriptVariables;
 import RewriteRules;
 import StaticScript;
 import SymbolTable;
@@ -63,7 +64,7 @@ algorithm
     appendLibrary,
     InstHashTable.init,
     evalScriptingFunction,
-    NFInteractive.lookupVariable));
+    NFInteractive.valueExp));
   BackendCevalInterface.initializeBackendInterface(BackendCevalInterface.BACKEND_INTERFACE_FUNCTIONS(
     cevalInteractiveFunctions,
     cevalCallFunction,
@@ -127,6 +128,7 @@ algorithm
   // statement is done, see NFInteractive.evaluate.
   if name == "clear" then
     SymbolTable.reset();
+    NFScriptVariables.clear();
     NFApi.clearCache(releaseNodes = false);
     result := Values.BOOL(true);
     return;

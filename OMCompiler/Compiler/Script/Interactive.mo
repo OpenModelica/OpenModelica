@@ -96,6 +96,7 @@ import MetaUtil;
 import Mod;
 import NFApi;
 import NFInteractive;
+import NFScriptVariables;
 import Parser;
 import Print;
 import Refactor;
@@ -218,6 +219,7 @@ algorithm
     case (mosfile,st)
       algorithm
         SymbolTable.reset();
+        NFScriptVariables.clear();
         SymbolTable.setAbsyn(st.ast);
         SymbolTable.setSCode(st.explodedAst);
         setGlobalRoot(Global.instOnlyForcedFunctions,  NONE()); // thread-local root that has to be set!
@@ -286,6 +288,44 @@ algorithm
   outBoolean := 0 <> Settings.getEcho();
 end getEcho;
 
+protected function moveVariablesToNF
+  "The new frontend's script loop keeps the variables in NFScriptVariables,
+   the old one in SymbolTable. A script can change from one loop to the
+   other, e.g. with setCommandLineOptions(\"-g=MetaModelica\")."
+protected
+  list<InteractiveTypes.Variable> vars = SymbolTable.getVars();
+algorithm
+  if listEmpty(vars) then
+    return;
+  end if;
+
+  for v in listReverse(vars) loop
+    if not NFScriptVariables.contains(v.varIdent) then
+      NFScriptVariables.set(v.varIdent, NFScriptVariables.fromValue(v.value, v.type_));
+    end if;
+  end for;
+
+  SymbolTable.setVars({});
+end moveVariablesToNF;
+
+protected function moveVariablesToSymbolTable
+  "See moveVariablesToNF."
+protected
+  list<String> names = NFScriptVariables.names();
+  list<InteractiveTypes.Variable> vars;
+algorithm
+  if listEmpty(names) then
+    return;
+  end if;
+
+  vars := listAppend(
+    list(InteractiveTypes.IVAR(n, NFScriptVariables.toValue(NFScriptVariables.get(n)),
+      NFInteractive.variableType(n)) for n in names),
+    list(v for v guard not NFScriptVariables.contains(v.varIdent) in SymbolTable.getVars()));
+  SymbolTable.setVars(vars);
+  NFScriptVariables.clear();
+end moveVariablesToSymbolTable;
+
 protected function evaluate2
 "Helper function to evaluate."
   input GlobalScript.Statement inStatement;
@@ -300,11 +340,15 @@ algorithm
     outString := match inStatement
       case _ guard Flags.isSet(Flags.NF_SCRIPTING) and Flags.isSet(Flags.SCODE_INST) and
                    not Config.acceptMetaModelicaGrammar()
-        then NFInteractive.evaluate(inStatement);
+        algorithm
+          moveVariablesToNF();
+        then
+          NFInteractive.evaluate(inStatement);
 
       // Evaluate algorithm statements in evaluateAlgStmt()
       case GlobalScript.IALG(algItem = algitem as Absyn.ALGORITHMITEM())
         algorithm
+          moveVariablesToSymbolTable();
           InstHashTable.init();
         then
           evaluateAlgItem(algitem);
@@ -312,6 +356,7 @@ algorithm
       // Evaluate expressions in evaluate_exprToStr()
       case GlobalScript.IEXP(exp = exp, info = info)
         algorithm
+          moveVariablesToSymbolTable();
           InstHashTable.init();
         then
           evaluateExprToStr(exp, info);
@@ -3972,24 +4017,35 @@ algorithm
 
     case (Absyn.PROGRAM(classes = cls,within_ = Absyn.TOP()),vars)
       algorithm
-        Values.CODE(Absyn.C_TYPENAME(path)) := getVariableValue("scope", vars);
+        Values.CODE(Absyn.C_TYPENAME(path)) := scopeValue(vars);
       then
         Absyn.PROGRAM(cls,Absyn.WITHIN(path));
 
     case (Absyn.PROGRAM(classes = cls,within_ = w),vars)
       algorithm
-        failure(getVariableValue("scope", vars));
+        failure(scopeValue(vars));
       then
         Absyn.PROGRAM(cls,w);
     case (Absyn.PROGRAM(classes = cls,within_ = Absyn.WITHIN(path = path2)),vars)
       algorithm
-        Values.CODE(Absyn.C_TYPENAME(path)) := getVariableValue("scope", vars) "This should probably be forbidden." ;
+        Values.CODE(Absyn.C_TYPENAME(path)) := scopeValue(vars) "This should probably be forbidden." ;
         newpath := AbsynUtil.joinPaths(path, path2);
       then
         Absyn.PROGRAM(cls,Absyn.WITHIN(newpath));
     else inProgram;
   end matchcontinue;
 end addScope;
+
+protected function scopeValue
+  input list<InteractiveTypes.Variable> vars;
+  output Values.Value value;
+algorithm
+  try
+    value := NFScriptVariables.toValue(NFScriptVariables.get("scope"));
+  else
+    value := getVariableValue("scope", vars);
+  end try;
+end scopeValue;
 
 protected function getVariableValue
 "Return the value of an interactive variable
