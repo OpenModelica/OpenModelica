@@ -655,22 +655,41 @@ static int fmuDAEModeEventUpdate(DATA *data, threadData_t *threadData)
   solveDAEModeUnknowns(comp);
   return evaluateDAEResiduals_wrapperEventUpdate(data, threadData);
 }
+#endif
+
+/* The simulation's updateContinuousSystem, for simulationUpdate and findRoot;
+ * the importer sets the inputs. */
+static void fmuUpdateContinuousSystem(DATA *data, threadData_t *threadData)
+{
+  ModelInstance *comp = (ModelInstance*) threadData->fmiComponent;
+  data->callback->functionODE(data, threadData);
+  evalDAEModeContinuous(comp);
+  if (OMC_ERROR_RAISED()) return;
+  data->callback->functionAlgebraics(data, threadData);
+  if (OMC_ERROR_RAISED()) return;
+  data->callback->output_function(data, threadData);
+  data->callback->setc_function(data, threadData);
+  data->callback->setb_function(data, threadData);
+  data->callback->function_storeDelayed(data, threadData);
+  storePreValues(data);
+}
 
 /* The instance gets its own callbacks: IDA sets functionDAE in Co-Simulation. */
-static void setupDAEModeCallbacks(ModelInstance *comp)
+static void setupCallbacks(ModelInstance *comp)
 {
-  if (!lsDAE(comp)) {
-    return;
+  if (!comp->callbacks) {
+    comp->callbacks = malloc(sizeof(*comp->callbacks));
   }
-  if (!comp->daeCallbacks) {
-    comp->daeCallbacks = malloc(sizeof(*comp->daeCallbacks));
+  memcpy(comp->callbacks, comp->fmuData->callback, sizeof(*comp->callbacks));
+  comp->callbacks->updateContinuousSystem = fmuUpdateContinuousSystem;
+#ifdef OMC_FMI_LS_DAE
+  if (lsDAE(comp)) {
+    comp->callbacks->functionDAE = fmuDAEModeEventUpdate;
+    comp->callbacks->function_ZeroCrossingsEquations = evaluateDAEResiduals_wrapperZeroCrossingsEquations;
   }
-  memcpy(comp->daeCallbacks, comp->fmuData->callback, sizeof(*comp->daeCallbacks));
-  comp->daeCallbacks->functionDAE = fmuDAEModeEventUpdate;
-  comp->daeCallbacks->function_ZeroCrossingsEquations = evaluateDAEResiduals_wrapperZeroCrossingsEquations;
-  comp->fmuData->callback = comp->daeCallbacks;
-}
 #endif
+  comp->fmuData->callback = comp->callbacks;
+}
 
 // ---------------------------------------------------------------------------
 // Private helpers used below to validate function arguments
@@ -1740,9 +1759,7 @@ ModelInstance* FMIX(Instantiate)(int fmiVersion, fmiXString instanceName, OMC_Fm
     return NULL;
   }
 #undef INSTANTIATE_ERROR
-#ifdef OMC_FMI_LS_DAE
-  setupDAEModeCallbacks(comp);
-#endif
+  setupCallbacks(comp);
   /*
    * load the simulation settings before initializing the DataStruct for fmus
    * fix issue #11855, always take the startTime provided in modeldescription.xml
@@ -1838,9 +1855,6 @@ ModelInstance* FMIX(Instantiate)(int fmiVersion, fmiXString instanceName, OMC_Fm
 
   comp->states = newReals(NUMBER_OF_STATES);
   comp->states_der = newReals(NUMBER_OF_STATES);
-  comp->states_t0 = newReals(NUMBER_OF_STATES);
-  comp->event_indicators = newReals(NUMBER_OF_EVENT_INDICATORS);
-  comp->event_indicators_prev = newReals(NUMBER_OF_EVENT_INDICATORS);
   comp->input_real_derivative = newReals(NUMBER_OF_REAL_INPUTS);
   comp->input_real_start = newReals(NUMBER_OF_REAL_INPUTS);
 
@@ -1925,9 +1939,6 @@ void FMIX(FreeInstance)(fmiXComponent c)
 
   free(comp->states); comp->states = NULL;
   free(comp->states_der); comp->states_der = NULL;
-  free(comp->states_t0); comp->states_t0 = NULL;
-  free(comp->event_indicators); comp->event_indicators = NULL;
-  free(comp->event_indicators_prev); comp->event_indicators_prev = NULL;
   free(comp->input_real_derivative); comp->input_real_derivative = NULL;
   free(comp->input_real_start); comp->input_real_start = NULL;
   free(comp->slotDirty);
@@ -1935,8 +1946,8 @@ void FMIX(FreeInstance)(fmiXComponent c)
   free(comp->eqMask);
 #ifdef OMC_FMI_LS_DAE
   freeDAEModeExplicitNLS(comp->daeNLS);
-  free(comp->daeCallbacks);
 #endif
+  free(comp->callbacks);
   omc_fmu_paramdeps_free(comp->paramDeps);
 
   free(comp->fmuData->modelData->resourcesDir);
@@ -2147,9 +2158,7 @@ fmiXStatus FMIX(Reset)(fmiXComponent c)
   omc_useStream[OMC_LOG_STDOUT] = 1;
   omc_useStream[OMC_LOG_ASSERT] = 1;
   omc_fmu_setupDataStruc(comp->fmuData, comp->threadData);
-#ifdef OMC_FMI_LS_DAE
-  setupDAEModeCallbacks(comp);
-#endif
+  setupCallbacks(comp);
   init = omc_fmu_init_load(comp->fmuData->modelData);
   if (omc_fmu_init_error(init)) {
     FILTERED_LOG(comp, fmiXError, LOG_STATUSERROR, FMIX_STR(comp, "Reset: %s"), omc_fmu_init_error(init))
@@ -3578,7 +3587,7 @@ fmiXStatus doStepInternal(ModelInstance* c, fmiXReal currentCommunicationPoint,
   ModelInstance *comp = (ModelInstance *)c;
   threadData_t *threadData = comp->threadData;
   jmp_buf *old_jmp = threadData->mmc_jumper;
-  int i, zc_event = 0, time_event = 0;
+  int i;
   int flag;
   int done = 0;
   fmiXBoolean ev = fmiXFalse;   /* event encountered and deferred to the master */
@@ -3587,15 +3596,10 @@ fmiXStatus doStepInternal(ModelInstance* c, fmiXReal currentCommunicationPoint,
   fmiXStatus status = fmiXOK;
   fmiXReal* states = comp->states;
   fmiXReal* states_der = comp->states_der;
-  fmiXReal* event_indicators = comp->event_indicators;
-  fmiXReal* event_indicators_prev = comp->event_indicators_prev;
-  fmiXReal* states_t0 = comp->states_t0;
   fmiXReal* realInputDerivatives = comp->input_real_start;
   const OMC_FMU_VR_MAP *inputs = &omc_fmu_model.realInputs;
   fmiXReal t = comp->fmuData->localData[0]->timeValue;
-  fmiXReal t0;
   fmiXReal tNext, tEnd;
-  fmiXBoolean enterEventMode = fmiXFalse, terminateSimulation = fmiXFalse;
 
   EventInfo eventInfo;
 
@@ -3656,23 +3660,19 @@ fmiXStatus doStepInternal(ModelInstance* c, fmiXReal currentCommunicationPoint,
     }
   }
 
-  /* Integration loop */
+  /* Integration loop: a solver step and simulationUpdate, as in the simulation */
   while (status == fmiXOK && comp->fmuData->localData[0]->timeValue < tEnd)
   {
-    /* fprintf(stderr, "DoStep %g -> %g State: %s\n", comp->fmuData->localData[0]->timeValue, tNext, stateToString(comp)); */
-
-    /* Both describe this sub-step only. Left set, a time event or zero
-       crossing in an earlier sub-step would make every later one end in a
-       spurious event iteration (and, in Event Mode, report an event that
-       is not there). */
-    zc_event = 0;
-    time_event = 0;
+    DATA *data = comp->fmuData;
+    SOLVER_INFO *solverInfo = comp->solverInfo;
+    fire_timer_t syncRet;
+    int eventType;
 
     // set the real Inputs with output_derivative values
     for (i = 0; i < inputs->size; i++)
     {
       int mappedIndex = inputs->values[i];
-      double dt = comp->fmuData->localData[0]->timeValue - t;
+      double dt = data->localData[0]->timeValue - t;
       double new_input_value = realInputDerivatives[mappedIndex] + comp->input_real_derivative[mappedIndex] * dt;
       if (setReal(comp, inputs->vrs[i], new_input_value) != fmiXOK)
       {
@@ -3689,70 +3689,50 @@ fmiXStatus doStepInternal(ModelInstance* c, fmiXReal currentCommunicationPoint,
       if (status != fmiXOK) goto doStep_cleanup;
     }
 
-    if (NUMBER_OF_EVENT_INDICATORS > 0) {
-      status = internalGetEventIndicators(c, FMIX_STR(comp, "DoStep"), event_indicators_prev, NUMBER_OF_EVENT_INDICATORS);
-      if (status != fmiXOK) goto doStep_cleanup;
-    }
+    solverInfo->currentTime = data->localData[0]->timeValue;
+    solverInfo->currentStepSize = tEnd - solverInfo->currentTime;
+    checkForSynchronous(data, solverInfo);
+    checkForSampleEvent(data, solverInfo);
+    tNext = solverInfo->currentTime + solverInfo->currentStepSize;
+    storeOldValues(data);
 
-    /* adjust for time events */
-    if (eventInfo.nextEventTimeDefined && (eventInfo.nextEventTime <= tEnd))
-    {
-      tNext = eventInfo.nextEventTime;
-      time_event = 1;
-    }
-    else
-    {
-      tNext = tEnd;
-    }
-
-    /* integrate */
-    if (NUMBER_OF_STATES > 0) {
-      memcpy(states_t0, states, NUMBER_OF_STATES * sizeof(fmiXReal));
-    }
-    t0 = comp->fmuData->localData[0]->timeValue;
-    switch(comp->solverInfo->solverMethod)
+    switch(solverInfo->solverMethod)
     {
       case S_EULER:
         for (i = 0; i < NUMBER_OF_STATES; i++)
         {
-          states[i] = states[i] + (tNext - comp->fmuData->localData[0]->timeValue) * states_der[i];
+          states[i] = states[i] + (tNext - data->localData[0]->timeValue) * states_der[i];
         }
         break;
       case S_CVODE:
-        comp->solverInfo->currentTime = comp->fmuData->localData[0]->timeValue;
-        comp->solverInfo->currentStepSize = tNext - comp->solverInfo->currentTime;
-        flag = cvode_solver_step(comp->fmuData, comp->threadData, comp->solverInfo);
-        memcpy(states, comp->fmuData->localData[0]->realVars, NUMBER_OF_STATES * sizeof(fmiXReal));
+        flag = cvode_solver_step(data, threadData, solverInfo);
+        memcpy(states, data->localData[0]->realVars, NUMBER_OF_STATES * sizeof(fmiXReal));
         if (flag != 0)
         {
-          FILTERED_LOG(comp, fmiXFatal, LOG_STATUSFATAL, FMIX_STR(comp, "DoStep: CVODE integrator step failed with flag %d at time %.15g."), flag, comp->solverInfo->currentTime)
+          FILTERED_LOG(comp, fmiXFatal, LOG_STATUSFATAL, FMIX_STR(comp, "DoStep: CVODE integrator step failed with flag %d at time %.15g."), flag, solverInfo->currentTime)
           status = fmiXFatal;
           goto doStep_cleanup;
         }
         /* CVODE stopped at a root of the event indicators */
-        if (comp->solverInfo->currentTime < tNext)
+        if (solverInfo->currentTime < tNext)
         {
-          tNext = comp->solverInfo->currentTime;
-          time_event = 0;
+          tNext = solverInfo->currentTime;
         }
         break;
       case S_IDA:
 #ifdef OMC_FMI_HAVE_IDA
-        comp->solverInfo->currentTime = comp->fmuData->localData[0]->timeValue;
-        comp->solverInfo->currentStepSize = tNext - comp->solverInfo->currentTime;
-        flag = ida_solver_step(comp->fmuData, comp->threadData, comp->solverInfo);
-        memcpy(states, comp->fmuData->localData[0]->realVars, NUMBER_OF_STATES * sizeof(fmiXReal));
+        flag = ida_solver_step(data, threadData, solverInfo);
+        memcpy(states, data->localData[0]->realVars, NUMBER_OF_STATES * sizeof(fmiXReal));
         if (flag != 0)
         {
-          FILTERED_LOG(comp, fmiXFatal, LOG_STATUSFATAL, FMIX_STR(comp, "DoStep: IDA integrator step failed with flag %d at time %.15g."), flag, comp->solverInfo->currentTime)
+          FILTERED_LOG(comp, fmiXFatal, LOG_STATUSFATAL, FMIX_STR(comp, "DoStep: IDA integrator step failed with flag %d at time %.15g."), flag, solverInfo->currentTime)
           status = fmiXFatal;
           goto doStep_cleanup;
         }
         /* IDA stopped at a root of the event indicators */
-        if (comp->solverInfo->currentTime < tNext)
+        if (solverInfo->currentTime < tNext)
         {
-          tNext = comp->solverInfo->currentTime;
-          time_event = 0;
+          tNext = solverInfo->currentTime;
         }
 #else
         FILTERED_LOG(comp, fmiXFatal, LOG_STATUSFATAL, FMIX_STR(comp, "DoStep: FMU not compiled with SUNDIALS IDA but solver IDA selected."))
@@ -3761,41 +3741,21 @@ fmiXStatus doStepInternal(ModelInstance* c, fmiXReal currentCommunicationPoint,
 #endif /* OMC_FMI_HAVE_IDA */
         break;
       default:
-        FILTERED_LOG(comp, fmiXFatal, LOG_STATUSFATAL, FMIX_STR(comp, "DoStep: Unknown solver method %d."), comp->solverInfo->solverMethod)
+        FILTERED_LOG(comp, fmiXFatal, LOG_STATUSFATAL, FMIX_STR(comp, "DoStep: Unknown solver method %d."), solverInfo->solverMethod)
         status = fmiXFatal;
         goto doStep_cleanup;
     }
 
-    /* A solver without root finding: findRoot locates a crossing inside the
-       sub-step, as in the simulation. */
-    if (NUMBER_OF_STATES > 0 && NUMBER_OF_EVENT_INDICATORS > 0 && !comp->solverInfo->solverRootFinding)
-    {
-      DATA *data = comp->fmuData;
-      data->localData[0]->timeValue = tNext;
-      status = internalSetContinuousStates(c, states, NUMBER_OF_STATES);
-      if (status != fmiXOK) goto doStep_cleanup;
-      status = internalGetEventIndicators(c, FMIX_STR(comp, "DoStep"), event_indicators, NUMBER_OF_EVENT_INDICATORS);
-      if (status != fmiXOK) goto doStep_cleanup;
-      memcpy(data->simulationInfo->zeroCrossingsPre, event_indicators_prev, NUMBER_OF_EVENT_INDICATORS * sizeof(fmiXReal));
-      if (checkForStateEvent(data, comp->solverInfo->eventLst))
-      {
-        tNext = findRoot(data, comp->threadData, comp->solverInfo->eventLst, t0, states_t0, tNext, states);
-        memcpy(states, data->localData[0]->realVars, NUMBER_OF_STATES * sizeof(fmiXReal));
-        listClear(comp->solverInfo->eventLst);
-        time_event = 0;
-      }
-    }
-
     // update time
-    comp->fmuData->localData[0]->timeValue = tNext;
-    comp->_need_update = 1;
+    data->localData[0]->timeValue = tNext;
+    solverInfo->currentTime = tNext;
     DAE_MODE_CHANGED(comp);
 
     // set the real Inputs with output_derivative values
     for (i = 0; i < inputs->size; i++)
     {
       int mappedIndex = inputs->values[i];
-      double dt = comp->fmuData->localData[0]->timeValue - t;
+      double dt = data->localData[0]->timeValue - t;
       double new_input_value = realInputDerivatives[mappedIndex] + comp->input_real_derivative[mappedIndex] * dt;
       if (setReal(comp, inputs->vrs[i], new_input_value) != fmiXOK)
       {
@@ -3810,92 +3770,33 @@ fmiXStatus doStepInternal(ModelInstance* c, fmiXReal currentCommunicationPoint,
       if (status != fmiXOK) goto doStep_cleanup;
     }
 
-    /* signal completed integrator step */
-    status = internal_CompletedIntegratorStep(c, FMIX_STR(comp, "DoStep"), fmiXTrue, &enterEventMode, &terminateSimulation);
-    if (terminateSimulation) {
+    syncRet = simulationUpdateStart(data, threadData, solverInfo, &eventType);
+    if (OMC_ERROR_RAISED()) goto doStep_cleanup;
+
+    if ((eventType > 0 || syncRet == TIMER_FIRED_EVENT) && eventModeUsed &&
+        (earlyReturnAllowed || data->localData[0]->timeValue >= tEnd))
+    {
+      /* FMI 3.0 Co-Simulation with Event Mode: the importer handles the event
+         in Event Mode. An event inside the step is only left to it if it
+         allows an early return. */
+      listClear(solverInfo->eventLst);
+      data->simulationInfo->sampleActivated = 0;
+      data->simulationInfo->noThrowAsserts = 0;
+      data->simulationInfo->needToReThrow = 0;
+      comp->_held_assert[0] = '\0';
+      ev = fmiXTrue;
+      FILTERED_LOG(comp, fmiXOK, LOG_EVENTS, FMIX_STR(comp, "DoStep: event encountered at %g, deferring to the master"), data->localData[0]->timeValue)
+      break;
+    }
+
+    simulationUpdateEvents(data, threadData, solverInfo, syncRet, eventType);
+    data->simulationInfo->needToReThrow = 0;
+    comp->_held_assert[0] = '\0';
+    comp->_need_update = 1;
+    if (comp->_terminate_simulation_requested) {
+      comp->_terminate_simulation_requested = 0;
       term = fmiXTrue;
-      done = 1;
-      goto doStep_cleanup;
-    }
-    if (status != fmiXOK) goto doStep_cleanup;
-
-    /* check for events */
-    if (NUMBER_OF_EVENT_INDICATORS > 0) {
-      status = internalGetEventIndicators(c, FMIX_STR(comp, "DoStep"), event_indicators, NUMBER_OF_EVENT_INDICATORS);
-      if (status != fmiXOK) goto doStep_cleanup;
-    }
-
-    for (i = 0; i < NUMBER_OF_EVENT_INDICATORS; i++)
-    {
-      if (event_indicators[i]*event_indicators_prev[i] < 0)
-      {
-        zc_event = 1;
-        break;
-      }
-    }
-
-    comp->solverInfo->didEventStep = 0;
-
-    if (enterEventMode || zc_event || time_event)
-    {
-      /* fprintf(stderr, "enterEventMode = %d, zc_event = %d, time_event = %d\n", enterEventMode, zc_event, time_event); */
-
-      if (eventModeUsed &&
-          (earlyReturnAllowed || comp->fmuData->localData[0]->timeValue >= tEnd))
-      {
-        /* FMI 3.0 Co-Simulation with Event Mode: do not resolve the event here.
-           Stop the step at the event and let the master handle it via
-           fmi3EnterEventMode / fmi3UpdateDiscreteStates / fmi3EnterStepMode. The
-           continuous states have already been advanced to and stored at this
-           point, so the deferred event update operates on a consistent state.
-           An event landing exactly at the communication point is reported
-           without an early return; an event strictly inside the step is only
-           deferred when the master allows early return, otherwise it is handled
-           internally below. */
-        ev = fmiXTrue;
-        FILTERED_LOG(comp, fmiXOK, LOG_EVENTS, FMIX_STR(comp, "DoStep: event encountered at %g, deferring to the master"), comp->fmuData->localData[0]->timeValue)
-        break;
-      }
-
-      // Reset eventInfo
-      eventInfo.newDiscreteStatesNeeded           = fmiXFalse;
-      eventInfo.terminateSimulation               = fmiXFalse;
-      eventInfo.nominalsOfContinuousStatesChanged = fmiXFalse;
-      eventInfo.valuesOfContinuousStatesChanged   = fmiXTrue;
-      eventInfo.nextEventTimeDefined              = fmiXFalse;
-      eventInfo.nextEventTime                     = 0.0;
-      status = internalEventIteration(c, &eventInfo);
-      if (eventInfo.terminateSimulation) {
-        term = fmiXTrue;
-        done = 1;
-        goto doStep_cleanup;
-      }
-      if (status != fmiXOK) goto doStep_cleanup;
-
-      if (eventInfo.valuesOfContinuousStatesChanged && NUMBER_OF_STATES > 0)
-      {
-        status = internalGetContinuousStates(c, states, NUMBER_OF_STATES);
-        if (status != fmiXOK) goto doStep_cleanup;
-      }
-
-      if (eventInfo.nominalsOfContinuousStatesChanged && NUMBER_OF_STATES > 0)
-      {
-        status = internalGetNominalsOfContinuousStates(c, states, NUMBER_OF_STATES);
-        if (status != fmiXOK) goto doStep_cleanup;
-      }
-
-      if (NUMBER_OF_EVENT_INDICATORS > 0) {
-        status = internalGetEventIndicators(c, FMIX_STR(comp, "DoStep"), event_indicators_prev, NUMBER_OF_EVENT_INDICATORS);
-        if (status != fmiXOK) goto doStep_cleanup;
-      }
-
-      comp->solverInfo->didEventStep = 1;
-
-      if (eventInfo.terminateSimulation)
-      {
-        term = fmiXTrue;
-        break;
-      }
+      break;
     }
   }
 
@@ -3917,6 +3818,10 @@ doStep_cleanup:
 
   if (!done && status == fmiXOK)
   {
+    if (comp->_held_assert[0]) {
+      FILTERED_LOG(comp, fmiXError, LOG_STATUSERROR, "%s", comp->_held_assert)
+      comp->_held_assert[0] = '\0';
+    }
     FILTERED_LOG(comp, fmiXError, LOG_FMIX_CALL, FMIX_STR(comp, "DoStep: terminated by an assertion."))
     status = fmiXError;
   }

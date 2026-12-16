@@ -29,8 +29,6 @@
 
 #include <stdlib.h>
 
-extern "C" {
-
 static void sim_result_doNothing(simulation_result* self, DATA *data, threadData_t *threadData)
 {
   /* Do nothing */
@@ -61,6 +59,4 @@ void deinitializeResultData(DATA *data, threadData_t *threadData)
   sim_result.emit = sim_result_doNothing;
   sim_result.writeParameterData = sim_result_doNothing;
   sim_result.free = sim_result_doNothing;
-}
-
 }
