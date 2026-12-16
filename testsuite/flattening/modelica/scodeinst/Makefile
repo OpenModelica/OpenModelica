@@ -159,6 +159,7 @@ CevalExp1.mo \
 CevalFill1.mo \
 CevalFloor1.mo \
 CevalFunc1.mo \
+CevalFuncAlias1.mo \
 CevalFuncArray1.mo \
 CevalFuncArray2.mo \
 CevalFuncArray3.mo \

@@ -851,8 +851,9 @@ function evaluateAssignment
   input InstContext.Type context;
   output FlowControl ctrl = FlowControl.NEXT;
 algorithm
-  assignVariable(lhsExp,
-    Ceval.evalExp(rhsExp, evalTargetFromSource(source, STATEMENT_CONTEXT, context)));
+  // assignArrayElement changes arrays in place, so a variable gets its own copy.
+  assignVariable(lhsExp, Expression.clone(
+    Ceval.evalExp(rhsExp, evalTargetFromSource(source, STATEMENT_CONTEXT, context))));
 end evaluateAssignment;
 
 public
