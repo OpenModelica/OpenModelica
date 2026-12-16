@@ -13751,7 +13751,7 @@ fn emit_parteval<'a>(
         param_ty_strs.join(", ")
     );
     // Partial application of a gated target crate's function (e.g.
-    // `move |t, s| CodegenFMU::translateModel(t, s, …)`): guard the closure
+    // `move |t, s| CodegenFMUCpp::translateModel(t, s, …)`): guard the closure
     // value so it bails/panics when the target is dropped. A PartEval is a
     // function value bound into a capture and called later, so use the
     // same-typed stub-closure form (see [`GenCtx::gate_fn_value`]); a diverging

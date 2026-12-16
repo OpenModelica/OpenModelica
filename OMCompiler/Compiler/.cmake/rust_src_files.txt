@@ -146,7 +146,10 @@ openmodelica_codegen_cpp/Cargo.toml
 openmodelica_codegen_cpp_common/Cargo.toml
 openmodelica_codegen_cpp_ext/Cargo.toml
 openmodelica_codegen_fmu/Cargo.toml
+openmodelica_codegen_fmu/src/FMUExport.handwritten.rs
+openmodelica_codegen_fmu/src/FMUImport.handwritten.rs
 openmodelica_codegen_fmu_c/Cargo.toml
+openmodelica_codegen_fmu_c/src/FMUExportC.handwritten.rs
 openmodelica_codegen_graphml/Cargo.toml
 openmodelica_codegen_graphml/src/GraphML.handwritten.rs
 openmodelica_codegen_util/Cargo.toml

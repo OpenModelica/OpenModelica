@@ -114,7 +114,7 @@ function emitFmu
   input String documentationDir "directory shipped as documentation/ (index.html and the images it references); empty for none";
   input String terminalsDir "directory shipped as terminalsAndIcons/ (the XML and the rendered icons); empty for none";
   input String modelIcon "file shipped as model.png, the FMI 2.0 icon; empty for none";
-  input String simulationFlagsJson "--fmiFlags as CodegenFMU renders it, empty when there are none";
+  input String simulationFlagsJson "--fmiFlags as FMUExport renders it, empty when there are none";
   input String resourcesDir "directory shipped as resources/";
   input String linearization "CodegenC.simulationFile_lnz";
 algorithm

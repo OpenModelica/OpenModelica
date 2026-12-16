@@ -90,7 +90,7 @@ end commonHeader;
 
 /* public */ template externalFunctionIncludes(list<String> includes)
  "Generates external includes part in function files.
-  used in Compiler/Template/CodegenFMU.tpl.
+  used by FMUExportC.
   Include openmodelica.h, because some Modelica libraries test if some tool depedent variable is set, e.g. TILMedia."
 ::=
   if includes then
@@ -3574,7 +3574,7 @@ end elseExpr;
 
 /* public */ template recordsFile(String filePrefix, list<RecordDeclaration> recordDecls, Boolean isSimulation)
  "Generates the content of the C file for functions in the simulation case.
-  used in Compiler/Template/CodegenFMU.tpl"
+  used by FMUExportC"
 ::=
   let recDeclsFile = if isSimulation then '<%filePrefix%>_functions.h' else '<%filePrefix%>.h'
   <<
@@ -4461,7 +4461,7 @@ end contextIteratorName;
 
 /* public */ template cref(ComponentRef cr, Text &sub)
  "Generates C equivalent name for component reference.
-  used in Compiler/Template/CodegenFMU.tpl"
+  used by FMUExportC"
 ::=
   match cr
   case CREF_IDENT(ident = "xloc") then CodegenUtil.crefStr(cr)
@@ -4473,7 +4473,7 @@ end cref;
 
 /* public */ template crefOld(ComponentRef cr, Integer ix)
  "Generates C equivalent name for component reference.
-  used in Compiler/Template/CodegenFMU.tpl"
+  used by FMUExportC"
 ::=
 let &sub = buffer ""
   crefOldSub(cr, ix, &sub)
@@ -4492,7 +4492,7 @@ end crefOldSub;
 
 /* public */ template crefPre(ComponentRef cr)
  "Generates C equivalent name for component reference.
-  used in Compiler/Template/CodegenFMU.tpl"
+  used by FMUExportC"
 ::=
 let &sub = buffer ""
   match cr

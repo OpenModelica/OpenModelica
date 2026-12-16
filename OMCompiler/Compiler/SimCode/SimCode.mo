@@ -790,7 +790,7 @@ end ParamDepEq;
 public constant ParamDeps emptyParamDeps = PARAM_DEPS(false, {}, {});
 
 /* The Documentation(figures=...) annotation resolved against the exported
-   variables; emitted by CodegenFMU3 as the OpenModelica <Figures> vendor
+   variables; emitted by FMUExport as the OpenModelica <Figures> vendor
    annotation. See SimCodeUtil.getFMI3Figures. */
 public uniontype FmiFigure
   record FMI_FIGURE

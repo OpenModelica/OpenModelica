@@ -1,7 +1,9 @@
 // mmtorust-replaces: crefStrNoUnderscore crefStrMatlabSafe dumpVarsShort
+// mmtorust-exports: push_fmi_name
 
 use super::*;
 use metamodelica::Ref;
+use openmodelica_tpl::Tpl::{push_int, push_xml};
 
 pub fn crefStrNoUnderscore(cr: Ref<DAE::ComponentRef>) -> Result<ArcStr> {
     let mut names = Names::new(false, false);
@@ -30,6 +32,26 @@ pub fn dumpVarsShort(vars: metamodelica::List<Ref<SimCodeVar::SimVar>>) -> Resul
     }
     names.out.push('\n');
     Ok(names.out.into())
+}
+
+/// The name of a variable in modelDescription.xml: crefStrNoUnderscore with
+/// "_D_" for "$", XML-escaped.
+pub fn push_fmi_name(out: &mut String, cr: &DAE::ComponentRef) -> Result<()> {
+    let start = out.len();
+    let mut names = Names {
+        out: std::mem::take(out),
+        matlab_safe: false,
+        xml: true,
+    };
+    let res = names.cref(cr);
+    *out = names.out;
+    res?;
+    if out.as_bytes()[start..].contains(&b'$') {
+        let name = out[start..].replace('$', "_D_");
+        out.truncate(start);
+        out.push_str(&name);
+    }
+    Ok(())
 }
 
 /// crefStrNoUnderscore, or crefStrMatlabSafe if `matlab_safe`. `xml` applies
@@ -158,42 +180,4 @@ impl Names {
             }
         }
     }
-}
-
-fn push_xml(out: &mut String, s: &str) {
-    let mut start = 0;
-    for (i, b) in s.bytes().enumerate() {
-        let entity = match b {
-            b'&' => "&amp;",
-            b'"' => "&quot;",
-            b'<' => "&lt;",
-            b'>' => "&gt;",
-            b'\n' => "&#10;",
-            b'\r' => "&#13;",
-            _ => continue,
-        };
-        out.push_str(&s[start..i]);
-        out.push_str(entity);
-        start = i + 1;
-    }
-    out.push_str(&s[start..]);
-}
-
-fn push_int(out: &mut String, i: i64) {
-    let mut buf = [0u8; 20];
-    let mut n = buf.len();
-    let mut u = i.unsigned_abs();
-    loop {
-        n -= 1;
-        buf[n] = b'0' + (u % 10) as u8;
-        u /= 10;
-        if u == 0 {
-            break;
-        }
-    }
-    if i < 0 {
-        n -= 1;
-        buf[n] = b'-';
-    }
-    out.push_str(std::str::from_utf8(&buf[n..]).unwrap());
 }
