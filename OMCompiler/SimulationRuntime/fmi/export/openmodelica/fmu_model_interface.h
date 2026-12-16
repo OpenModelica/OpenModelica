@@ -240,13 +240,14 @@ void omc_fmi3_logMessage(ModelInstance* comp, fmi3Status status, int categoryInd
 void omc_fmi3_logCallback(fmi3LogMessageCallback logMessage, fmi3InstanceEnvironment instanceEnvironment,
     fmi3Status status, const char* category, const char* message, ...);
 
-/* A message that is always sent. FMI 2.0 formats it in the logger. */
-#define FMIX_LOG(comp, status, categoryIndex, message, ...) do { \
+/* A message that is always sent. FMI 2.0 formats it in the logger.
+   The format is part of ...: C17 forbids an empty ... */
+#define FMIX_LOG(comp, status, categoryIndex, ...) do { \
     if ((comp)->fmiVersion == 2) { \
       (comp)->logger((comp)->componentEnvironment, (comp)->instanceName, (fmi2Status)(status), \
-          logCategoryName(comp, categoryIndex), message, ##__VA_ARGS__); \
+          logCategoryName(comp, categoryIndex), __VA_ARGS__); \
     } else { \
-      omc_fmi3_logMessage(comp, (fmi3Status)(status), categoryIndex, message, ##__VA_ARGS__); \
+      omc_fmi3_logMessage(comp, (fmi3Status)(status), categoryIndex, __VA_ARGS__); \
     } \
   } while (0)
 
@@ -258,11 +259,11 @@ void omc_fmi3_logCallback(fmi3LogMessageCallback logMessage, fmi3InstanceEnviron
  * @param instance        FMU instance.
  * @param status          fmiXStatus.
  * @param categoryIndex   Category name index, see logCategoryName.
- * @param message         Pointer to null-terminated format string to log.
- * @param ...             Arguments specifying data to log.
+ * @param ...             Pointer to null-terminated format string to log,
+ *                        followed by the arguments specifying data to log.
  */
-#define FILTERED_LOG(instance, status, categoryIndex, message, ...) if (isCategoryLogged(instance, categoryIndex)) { \
-    FMIX_LOG(instance, status, categoryIndex, message, ##__VA_ARGS__); }
+#define FILTERED_LOG(instance, status, categoryIndex, ...) if (isCategoryLogged(instance, categoryIndex)) { \
+    FMIX_LOG(instance, status, categoryIndex, __VA_ARGS__); }
 
 /* The interface. The FMI 2.0 and 3.0 C APIs check the arguments of their own
  * version and call these. */
