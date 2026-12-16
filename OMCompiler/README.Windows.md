@@ -224,9 +224,12 @@ C:\OpenModelica-dev\bin\omc.exe --help
 C:\OpenModelica-dev\bin\OMEdit.exe
 ```
 
-To simulate a model, omc compiles the generated C code with a C compiler for Windows:
-Visual Studio (`--target=msvc`), MinGW (`--target=clang`) or WSL (`--target=wsl`).
-`--simCodeTarget=wasm-jit` needs no C compiler. See
+To simulate a model with the default code generator, omc compiles the generated C
+code with a C compiler for Windows: Visual Studio (`--target=msvc`), MinGW
+(`--target=clang`) or WSL (`--target=wsl`). The code generators
+`--simCodeTarget=cranelift`, `llvm` and `wasm-jit` need no C compiler. See
+[Code Generators and C Compilers](../doc/UsersGuide/source/introduction.rst#code-generators-and-c-compilers)
+and
 [C Compilers on Windows](../doc/UsersGuide/source/introduction.rst#c-compilers-on-windows)
 in the User's Guide.
 

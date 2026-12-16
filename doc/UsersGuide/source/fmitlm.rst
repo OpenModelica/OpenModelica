@@ -340,14 +340,33 @@ For example to re-compile the FMU with cmake and runtime dependencies use:
 Platforms
 ~~~~~~~~~
 
-The ``platforms`` setting specifies for what target system the FMU is compiled:
+The ``platforms`` setting specifies for what target system the FMU is compiled.
+
+With the code generators ``cranelift`` and ``llvm``
+(:ref:`--simCodeTarget <omcflag-simCodeTarget>`, see :ref:`code-generators`), omc builds the
+binaries of the FMU itself, without a C compiler and without Docker. The FMU has no source code.
+The platforms are:
+
+* ``native``: the exporting system.
+
+* ``x86_64-linux``, ``aarch64-linux``, ``x86_64-windows``, ``x86_64-darwin`` and
+  ``aarch64-darwin``. The installation must have the FMU libraries of the platform, as the nightly
+  builds have. A model that uses an external C library, other than those of the Modelica Standard
+  Library, can be exported only for the exporting system.
+
+.. code-block:: modelica
+
+  setCommandLineOptions("--simCodeTarget=llvm");
+  buildModelFMU(BouncingBall, platforms={"x86_64-linux", "x86_64-windows", "aarch64-darwin"});
+
+With the code generator ``C``, the platforms are:
 
 * Empty: Create a Source-Code-only FMU.
 
 * ``native``:  Create a FMU compiled for the exporting system.
 
-* ``<cpu>-<vendor>-<os>`` host triple: OpenModelica searches for programs in PATH matching
-  pattern ``<cpu>-<vendor>-<os>cc`` to compile.
+* ``<cpu>-<vendor>-<os>`` host triple: OpenModelica searches for the programs
+  ``<cpu>-<vendor>-<os>-cc``, ``-gcc`` and ``-clang`` in PATH to compile.
   E.g. ``x86_64-linux-gnu`` for a 64 bit Linux OS or ``i686-w64-mingw32`` for a 32 bit
   Windows OS using MINGW.
 

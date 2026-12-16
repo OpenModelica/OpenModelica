@@ -99,23 +99,21 @@ The output of `backenddaeinfo` can be expanded by using additional compiler debu
 Code generation
 ---------------
 
-From the low level intermediate representation from the backend code will be generated.
-The default code generation target is C and offers the largest model coverage.
-An alternative is the C++ (`Cpp`) which can produce significant faster executables in some
-cases.
+From the low level intermediate representation of the backend, omc generates code and makes a
+simulation executable from it. The compiler flag :ref:`--simCodeTarget<omcflag-simCodeTarget>`
+selects the code generator. The default is C. Some code generators write C or C++ code, which a
+C compiler toolchain compiles; others make machine code or WebAssembly in omc and need no C
+compiler.
 
-The target language can be changed with compiler flag
-:ref:`--simCodeTarget<omcflag-simCodeTarget>`.
-
-Depending on the target the compiler will write code and compile everything into a single
-simulation executable.
+:ref:`code-generators-and-c-compilers` lists the code generators and the C compiler toolchains.
 
 .. _simulation-runtimes :
 
 Simulation Runtimes
 -------------------
 
-The generated code is linked with the appropriate runtime.
+The generated code is linked with the simulation runtime of the code generator: the C runtime,
+the Rust runtime or the C++ runtime (see :ref:`code-generators`).
 
 .. _c-runtime :
 

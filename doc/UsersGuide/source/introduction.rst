@@ -942,41 +942,178 @@ The installer can be run without user interaction with the options:
 - :code:`/DEFAULT=0` do not make the installed version the default one.
 - :code:`/D=<directory>` the installation directory; it has to be the last option and is not quoted.
 
+.. _code-generators-and-c-compilers :
+
+Code Generators and C Compilers
+-------------------------------
+
+To simulate a model, omc generates code for it and makes a simulation executable from that code.
+Two flags of omc control this:
+
+- :ref:`--simCodeTarget <omcflag-simCodeTarget>` selects the code generator. In OMEdit, it is
+  *Target Language* in *Tools > Options > Simulation* (see :ref:`omedit-options-simulation`).
+- :ref:`--target <omcflag-target>` selects the C compiler toolchain. Only the code generators that
+  need a C compiler use it. In OMEdit, it is *Target Build*.
+
+In a script, set them before the simulation:
+
+.. code-block:: modelica
+
+  setCommandLineOptions("--simCodeTarget=cranelift");
+
+.. _code-generators :
+
+Code Generators
+~~~~~~~~~~~~~~~
+
+.. list-table::
+   :header-rows: 1
+   :widths: 14 36 22 14 14
+
+   * - :code:`--simCodeTarget`
+     - Use it for
+     - omc generates
+     - Simulation runtime
+     - Needs a C compiler
+   * - :code:`C` (the default)
+     - Code that is compiled on another platform, mostly source code FMUs
+     - C code
+     - C
+     - Yes
+   * - :code:`cranelift`
+     - Fast code generation: the shortest time from a changed model to its result
+     - Machine code, with Cranelift
+     - C
+     - No
+   * - :code:`llvm`
+     - Fast code: the shortest simulation time. For code that runs many times, e.g. in an FMU or
+       in a parameter sweep
+     - Machine code, with LLVM
+     - C
+     - No
+   * - :code:`wasm-jit`
+     - A simulation in a sandbox, and :ref:`OpenModelica in the web browser <webbrowser>`
+     - WebAssembly, which omc compiles and runs
+     - Rust
+     - No
+   * - :code:`C+Rust`
+     - The Rust simulation runtime without WebAssembly
+     - The same C code as :code:`C`
+     - Rust
+     - Yes
+   * - :code:`C.new`
+     - The code of :code:`cranelift` and :code:`llvm` as C code
+     - C code
+     - C
+     - Yes
+   * - :code:`Cpp`
+     - The C++ simulation runtime
+     - C++ code
+     - C++
+     - Yes, a C++ compiler
+
+:code:`cranelift`, :code:`llvm` and :code:`wasm-jit` make the executable code in omc. A simulation
+with them needs no C compiler and no make. :code:`cranelift` and :code:`llvm` link the model with
+the linker lld, which is a part of OpenModelica.
+
+External C code is the exception:
+
+- A model that calls an external function with an :code:`Include` annotation needs a C compiler
+  with every code generator. omc compiles the C code of the annotation with it.
+- With :code:`wasm-jit`, a model that calls an external function from a static library also needs
+  a C compiler.
+
+The external functions of the Modelica Standard Library need no C compiler: they are a part of the
+simulation runtime.
+
+To export an FMU (:code:`buildModelFMU`, or *File > Export > FMU* in OMEdit):
+
+- :code:`cranelift` and :code:`llvm` build the binaries of the FMU without a C compiler, also for
+  other platforms than the one that omc runs on (see :ref:`fmitlm-export-options`). The FMU has no
+  source code.
+- :code:`wasm-jit` needs no C compiler.
+- :code:`C`, :code:`C+Rust` and :code:`Cpp` build the FMU with the C compiler toolchain, and
+  :code:`C` and :code:`C+Rust` also use CMake. A source code FMU needs :code:`C`.
+
+The value :code:`None` generates no code.
+
+.. _c-compiler-toolchains :
+
+C Compiler Toolchains
+~~~~~~~~~~~~~~~~~~~~~
+
+The code generators that need a C compiler build the model with make and the C compiler of the
+toolchain that :code:`--target` selects:
+
+.. list-table::
+   :header-rows: 1
+
+   * - :code:`--target`
+     - Linux and macOS
+     - Windows
+   * - :code:`clang`
+     - clang and make (the default)
+     - clang and make of MinGW (MSYS2 or llvm-mingw)
+   * - :code:`msvc`
+     - Not available
+     - Visual Studio (the default)
+   * - :code:`wsl`
+     - Not available
+     - clang and make in the Windows Subsystem for Linux. The simulation also runs there.
+
+FMU export also needs CMake.
+
+- Linux: the :code:`.deb` and :code:`.rpm` packages of OpenModelica install clang and make.
+  For another installation, install them with the package manager of the distribution, together
+  with cmake for FMU export. In Ubuntu:
+
+  .. code-block:: bash
+
+    sudo apt install clang make cmake
+
+- macOS: install the Xcode command-line tools, which have clang and make:
+
+  .. code-block:: bash
+
+    xcode-select --install
+
+- Windows: see :ref:`windows-c-compilers`.
+
+The C compiler is :code:`clang`, and :code:`cl` with :code:`--target=msvc`. To use another one, set
+it with :code:`setCompiler`, or with *C Compiler* in OMEdit. For the code generator :code:`Cpp`,
+:code:`setCXXCompiler` or *CXX Compiler* sets the C++ compiler.
+
 .. _windows-c-compilers :
 
 C Compilers on Windows
 ----------------------
 
-To simulate a model, omc generates C code and compiles it with a C compiler. On Windows, there are
-several ways to compile it, and the target :code:`wasm-jit` needs no C compiler at all. Select the
-compiler with the flag :ref:`--target <omcflag-target>` of omc, e.g.
-:code:`setCommandLineOptions("--target=clang")` in a script, or in OMEdit with *Target Build* in
-*Tools > Options > Simulation* (see :ref:`omedit-options-simulation`). When the selected compiler is
-not installed, the simulation stops with a message that lists the ways this installation of
-OpenModelica can build the model.
-
-An FMU (:code:`buildModelFMU`, or *File > Export > FMU* in OMEdit) is built with CMake and the
-compiler of the selected target. With :code:`--target=wsl`, it is built in WSL and has binaries for
-Linux.
+OpenModelica for Windows has no C compiler. The code generators :code:`cranelift`, :code:`llvm` and
+:code:`wasm-jit` simulate and export FMUs without one, see :ref:`code-generators`. The other code
+generators need one of the toolchains below. Select it with the flag
+:ref:`--target <omcflag-target>` of omc, e.g. :code:`setCommandLineOptions("--target=clang")` in a
+script, or in OMEdit with *Target Build* in *Tools > Options > Simulation* (see
+:ref:`omedit-options-simulation`). When the selected toolchain is not installed, the simulation
+stops with a message that lists the ways this installation of OpenModelica can build the model.
 
 .. list-table::
    :header-rows: 1
 
    * - omc flag
-     - OMEdit
+     - OMEdit *Target Build*
      - Needs
    * - :code:`--target=msvc` (the default)
-     - Target Build *Visual Studio (msvc)*
+     - *Visual Studio (msvc)*
      - :ref:`Visual Studio or the Build Tools for Visual Studio <windows-c-compiler-msvc>`
    * - :code:`--target=clang`
-     - Target Build *MinGW (MSYS2, llvm-mingw)*
+     - *MinGW (MSYS2, llvm-mingw)*
      - :ref:`MSYS2 or llvm-mingw <windows-c-compiler-clang>`
    * - :code:`--target=wsl`
-     - Target Build *WSL (Linux)*
+     - *WSL (Linux)*
      - :ref:`WSL and the Linux runtime for WSL <windows-c-compiler-wsl>`
-   * - :code:`--simCodeTarget=wasm-jit`
-     - Target Language *wasm-jit*
-     - :ref:`Nothing <windows-c-compiler-wasm-jit>`
+
+With the code generator :code:`C`, an FMU is built with CMake and the compiler of the selected
+toolchain. With :code:`--target=wsl`, it is built in WSL and has binaries for Linux.
 
 .. _windows-c-compiler-msvc :
 
@@ -1062,16 +1199,6 @@ Linux runtime of OpenModelica. This needs:
 
 The external C libraries of Modelica libraries must have Linux binaries
 (:code:`Resources/Library/linux64`).
-
-.. _windows-c-compiler-wasm-jit :
-
-wasm-jit (no C compiler)
-~~~~~~~~~~~~~~~~~~~~~~~~
-
-The target :code:`--simCodeTarget=wasm-jit` (*Target Language* in OMEdit) compiles the model to
-WebAssembly inside omc and simulates it there, without a C compiler. *Target Build* has no effect.
-This is also the target of :ref:`OpenModelica in the web browser <webbrowser>`. A model with an
-external function that wasm-jit cannot call needs one of the C compilers above.
 
 Running the compiler from command line
 --------------------------------------
