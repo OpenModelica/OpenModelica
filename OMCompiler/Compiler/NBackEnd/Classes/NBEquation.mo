@@ -3228,6 +3228,37 @@ public
       end match;
     end slice;
 
+    function sliceComplement
+      "the rows (zero based) of a for or array equation that are not in indices,
+      as new named equations"
+      input Pointer<Equation> eqn_ptr;
+      input list<Integer> indices;
+      input Pointer<Integer> idx;
+      output list<Pointer<Equation>> kept = {};
+    protected
+      UnorderedSet<Integer> removed = UnorderedSet.fromList(indices, Util.id, intEq);
+      list<Integer> remaining;
+      Integer row_idx = 0;
+    algorithm
+      if isForEquation(eqn_ptr) then
+        remaining := list(i for i guard(not UnorderedSet.contains(i, removed)) in 0:size(eqn_ptr) - 1);
+        if not listEmpty(remaining) then
+          (kept, _) := slice(eqn_ptr, remaining);
+          for eqn in kept loop
+            createName(eqn, idx, SIMULATION_STR);
+          end for;
+        end if;
+      elseif isArrayEquation(eqn_ptr) then
+        for row in IfEquationBody.scalarRows(eqn_ptr) loop
+          if not UnorderedSet.contains(row_idx, removed) then
+            createName(row, idx, SIMULATION_STR);
+            kept := row :: kept;
+          end if;
+          row_idx := row_idx + 1;
+        end for;
+      end if;
+    end sliceComplement;
+
     function sliceFor
       input Equation body;
       input Iterator iter;
