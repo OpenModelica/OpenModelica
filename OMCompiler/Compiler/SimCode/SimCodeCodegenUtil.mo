@@ -2395,14 +2395,6 @@ algorithm
   residuals := listReverse(residuals);
 end fmi3DaeResiduals;
 
-public function getSimEqSystemsByIndexLst
-  input list<Integer> idcs;
-  input list<SimCode.SimEqSystem> allSes;
-  output list<SimCode.SimEqSystem> sesOut;
-algorithm
-  sesOut := List.map1(idcs,getSimEqSysForIndex,allSes);
-end getSimEqSystemsByIndexLst;
-
 public function getInputIndex
   input SimCodeVar.SimVar var;
   output Integer inputIndex;

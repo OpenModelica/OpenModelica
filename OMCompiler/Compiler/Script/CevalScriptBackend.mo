@@ -120,7 +120,6 @@ import SimulationResults;
 import StringUtil;
 import SymbolTable;
 import System;
-import TaskGraphResults;
 import TotalModelDebug;
 import TotalModelResources;
 import Tpl;
@@ -2364,34 +2363,6 @@ algorithm
 
     case ("diffSimulationResultsHtml",_)
       then Values.STRING("");
-
-    case ("checkTaskGraph",{Values.STRING(filename),Values.STRING(filename_1)})
-      algorithm
-        pwd := System.pwd();
-        pd := Autoconf.pathDelimiter;
-        filename := if StringUtil.startsWith(filename, "/") then filename else stringAppendList({pwd,pd,filename});
-        filename_1 := if StringUtil.startsWith(filename_1, "/") then filename_1 else stringAppendList({pwd,pd,filename_1});
-        strings := TaskGraphResults.checkTaskGraph(filename, filename_1);
-        cvars := List.map(strings,ValuesMake.makeString);
-      then
-        ValuesMake.makeArray(cvars);
-
-    case ("checkTaskGraph",_)
-      then Values.STRING("Error in checkTaskGraph");
-
-    case ("checkCodeGraph",{Values.STRING(filename),Values.STRING(filename_1)})
-      algorithm
-        pwd := System.pwd();
-        pd := Autoconf.pathDelimiter;
-        filename := if StringUtil.startsWith(filename, "/") then filename else stringAppendList({pwd,pd,filename});
-        filename_1 := if StringUtil.startsWith(filename_1, "/") then filename_1 else stringAppendList({pwd,pd,filename_1});
-        strings := TaskGraphResults.checkCodeGraph(filename, filename_1);
-        cvars := List.map(strings,ValuesMake.makeString);
-      then
-        ValuesMake.makeArray(cvars);
-
-    case ("checkCodeGraph",_)
-      then Values.STRING("Error in checkCodeGraph");
 
     //plotAll(model)
     case ("plotAll",

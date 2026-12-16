@@ -71,3 +71,6 @@ openmodelica_codegen_wasm_jit/src/CodegenWasmJit/state_sets.rs
 openmodelica_codegen_wasm_jit/src/CodegenWasmJitFunctions/math_builtins.rs
 openmodelica_codegen_wasm_jit/src/CodegenWasmJitFunctions/module.rs
 openmodelica_codegen_wasm_jit/src/CodegenWasmJitFunctions/shared_lits.rs
+openmodelica_hpcom/Cargo.toml
+openmodelica_hpcom/src/HpcOmBenchmarkExt.rs
+openmodelica_util/src/TaskGraphResults.rs

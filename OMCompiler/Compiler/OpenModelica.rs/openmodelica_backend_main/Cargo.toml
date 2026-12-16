@@ -12,7 +12,6 @@ openmodelica_ast.workspace = true
 openmodelica_backend.workspace = true
 openmodelica_backend_opt.workspace = true
 openmodelica_backend_pipeline.workspace = true
-openmodelica_hpcom.workspace = true
 openmodelica_simcode.workspace = true
 openmodelica_backend_tools.workspace = true
 openmodelica_backend_types.workspace = true

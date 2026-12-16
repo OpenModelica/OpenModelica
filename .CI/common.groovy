@@ -1792,13 +1792,12 @@ void partestRust(String simCodeTarget, partition, partitionmodulo) {
   sh 'build/bin/omc-diff -v1.4'
   boolean isWasmTarget = ['wasm-jit', 'wasm'].contains(simCodeTarget)
   String simCodeTargetArg = simCodeTarget ? " -simCodeTarget=${simCodeTarget}" : ''
-  // cpp/hpcom: tests of the C++ runtime and of the parallel C code; the C and
-  // C+Rust shards run them.
+  // cpp: tests of the C++ runtime; the C and C+Rust shards run them.
   // wasm: off everywhere else - these tests select the wasm-jit/wasm target
   // themselves, which only this build has.
   // hdf5: the CMake build this stage uses links the system HDF5, so MAT v7.3
   // works. gbode: disabled in the Rust simulation runtime.
-  String suites = '-cpp,-hpcom,+wasm,+hdf5,-gbode'
+  String suites = '-cpp,+wasm,+hdf5,-gbode'
   // cSources/fmuCSources inspect generated C, which a wasm target does not write.
   // nativeSharedLib links a native shared library, which a wasm target cannot load.
   // realTime passes -rt, which only a simulation executable accepts.

@@ -513,26 +513,15 @@ end SparsityRow;
       String fileNamePrefix;
       String fullPathPrefix; // Used for FMI where code is not generated in the same directory
       String fmuTargetName;
-      HpcOmSimCode.HpcOmData hpcomData;
       HashTableCrIListArray.HashTable varToArrayIndexMapping;
       Option<FmiModelStructure> modelStructure;
       Option<FmiSimulationFlags> fmiSimulationFlags;
-      PartitionData partitionData;
       Option<DaeModeData> daeModeData;
       Boolean scalarized;
       list<FmiFigure> fmiFigures;
       ParamDeps paramDeps;
     end SIMCODE;
   end SimCode;
-
-  uniontype PartitionData
-    record PARTITIONDATA
-      Integer numPartitions;
-      list<list<Integer>> partitions; // which equations are assigned to the partitions
-      list<list<Integer>> activatorsForPartitions; // which activators can activate each partition
-      list<Integer> stateToActivators; // which states belong to which activator
-    end PARTITIONDATA;
-  end PartitionData;
 
   uniontype ClockedPartition
     record CLOCKED_PARTITION
@@ -1735,12 +1724,6 @@ package SimCodeCodegenUtil
     input list<SimCode.SimEqSystem> allSimEqs;
     output SimCode.SimEqSystem outSimEq;
   end getSimEqSysForIndex;
-
-  function getSimEqSystemsByIndexLst
-    input list<Integer> idcs;
-    input list<SimCode.SimEqSystem> allSes;
-    output list<SimCode.SimEqSystem> sesOut;
-  end getSimEqSystemsByIndexLst;
 
   function addFunctionIndex
     input String prefix;
@@ -4336,8 +4319,6 @@ package Flags
   uniontype DebugFlag end DebugFlag;
   uniontype ConfigFlag end ConfigFlag;
 
-  constant DebugFlag HPCOM;
-  constant DebugFlag HPCOM_MEMORY_OPT;
   constant DebugFlag GEN_DEBUG_SYMBOLS;
   constant DebugFlag WRITE_TO_BUFFER;
   constant DebugFlag MODEL_INFO_JSON;
@@ -4349,12 +4330,10 @@ package Flags
   constant DebugFlag NF_SCALARIZE;
   constant ConfigFlag PARMODAUTO;
   constant ConfigFlag NUM_PROC;
-  constant ConfigFlag HPCOM_CODE;
   constant ConfigFlag PROFILING_LEVEL;
   constant ConfigFlag CPP_FLAGS;
   constant ConfigFlag MATRIX_FORMAT;
   constant DebugFlag FMU_EXPERIMENTAL;
-  constant DebugFlag MULTIRATE_PARTITION;
   constant ConfigFlag DAE_MODE;
   constant ConfigFlag FMU_WITH_FMI2;
   constant ConfigFlag EQUATIONS_PER_FILE;

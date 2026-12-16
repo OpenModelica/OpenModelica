@@ -185,12 +185,6 @@ static inline void* mmc_check_out_of_memory(void *ptr)
 #define GC_malloc_atomic_ignore_off_page  OMC_STATIC_ALLOC_IFACE.malloc_atomic
 #endif
 
-/* Generated HPCOM code starts its ODE threads with these. */
-#if defined(OM_HAVE_PTHREADS)
-#define omc_pthread_create pthread_create
-#define omc_pthread_join   pthread_join
-#endif
-
 #include "../openmodelica_types.h"
 
 /* global roots size */

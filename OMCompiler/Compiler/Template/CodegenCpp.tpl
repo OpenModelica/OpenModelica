@@ -2088,25 +2088,11 @@ case SIMCODE(modelInfo = MODELINFO(__)) then
     >>
 end simulationCppFile;
 
-template partitionInfoInit(Integer numPartitions, Integer numStates, list<Integer> stateActivators)
-::=
-  let stateActs = (stateActivators |> act hasindex i0 => '_stateActivator[<%i0%>] = <%intSub(act,1)%>;' ;separator="\n")
-  <<
-  //partitioning of the system, all partitions are active at t0
-  _dimPartitions = <%numPartitions%>;
-  _partitionActivation = new bool[_dimPartitions]();
-  memset(_partitionActivation,true,_dimPartitions*sizeof(bool));
-  _stateActivator = new int[<%numStates%>]();
-  <%stateActs%>
-  >>
-end partitionInfoInit;
-
 template generateSimulationCppConstructorContent(SimCode simCode, Context context, Text& extraFuncs, Text& extraFuncsDecl, Text extraFuncsNamespace, Text stateDerVectorName /*=__zDot*/, Boolean useFlatArrayNotation)
 ::=
 match simCode
-  case SIMCODE(modelInfo = MODELINFO(varInfo = vi as VARINFO(__)), partitionData=PARTITIONDATA(__)) then
+  case SIMCODE(modelInfo = MODELINFO(varInfo = vi as VARINFO(__))) then
     let className = lastIdentOfPath(modelInfo.name)
-    let partitionInit = if Flags.isSet(Flags.MULTIRATE_PARTITION) then partitionInfoInit(partitionData.numPartitions, vi.numStateVars, partitionData.stateToActivators) else ""
       <<
       initConstVals();
       initStateVars();
@@ -2167,8 +2153,6 @@ match simCode
             #endif //MEASURETIME_MODELFUNCTIONS
             >>
         %>
-
-        <%partitionInit%>
 
         //Initialize the state vector
         SystemDefaultImplementation::initialize();
@@ -5487,10 +5471,6 @@ match modelInfo
       virtual bool getVariableLayout(char type, int ref, int& pos, std::vector<int>& dims) const;
       >>%>
 
-      int _dimPartitions;
-      bool* _partitionActivation;
-      int* _stateActivator;
-
       <%memberVariableDefinitions%>
       /*auxiliary DAE variables*/
       <%auxiliaryVarDecls%>
@@ -5742,29 +5722,6 @@ template DefaultImplementationCode(SimCode simCode, Text& extraFuncs, Text& extr
          SystemDefaultImplementation::setStringStartValue(var, val);
        }
 
-       void <%lastIdentOfPath(modelInfo.name)%>::setNumPartitions(int numPartitions)
-       {
-         _dimPartitions = numPartitions;
-       }
-
-       int <%lastIdentOfPath(modelInfo.name)%>::getNumPartitions()
-       {
-         return _dimPartitions;
-       }
-       void <%lastIdentOfPath(modelInfo.name)%>::setPartitionActivation(bool* partitions)
-       {
-         _partitionActivation = partitions;
-       }
-
-       void <%lastIdentOfPath(modelInfo.name)%>::getPartitionActivation(bool* partitions)
-       {
-         partitions = _partitionActivation;
-       }
-
-       int <%lastIdentOfPath(modelInfo.name)%>::getActivator(int state)
-       {
-         return (int)_stateActivator[state];
-       }
       // Provide the right hand side
       void <%lastIdentOfPath(modelInfo.name)%>::getRHS(double* f)
       {
@@ -6061,12 +6018,6 @@ case SIMCODE(modelInfo = MODELINFO(vars = vars as SIMVARS(__))) then
     virtual void setBoolStartValue(bool& var,bool val);
     virtual void setIntStartValue(int& var,int val);
     virtual void setStringStartValue(string& var,string val);
-
-    virtual void setNumPartitions(int numPartitions);
-    virtual int getNumPartitions();
-    virtual void setPartitionActivation(bool* partitions);
-    virtual void getPartitionActivation(bool* partitions);
-    virtual int getActivator(int state);
 
     //Resets all time events
 
@@ -7560,7 +7511,7 @@ end clockIntervalsInit;
 template dimension1(SimCode simCode ,Text& extraFuncs,Text& extraFuncsDecl,Text extraFuncsNamespace)
 ::=
   match simCode
-    case SIMCODE(modelInfo = MODELINFO(varInfo = vi as VARINFO(__)),daeModeData=SOME(DAEMODEDATA(algebraicVars=algebraicVars, residualVars=residualVars)), partitionData = PARTITIONDATA(__))
+    case SIMCODE(modelInfo = MODELINFO(varInfo = vi as VARINFO(__)),daeModeData=SOME(DAEMODEDATA(algebraicVars=algebraicVars, residualVars=residualVars)))
       then
         let numRealVars = numRealvars(modelInfo)
         let numIntVars = numIntvars(modelInfo)
@@ -7574,9 +7525,8 @@ template dimension1(SimCode simCode ,Text& extraFuncs,Text& extraFuncsDecl,Text 
         _dimInteger = <%numIntVars%>;
         _dimString = <%numStringVars%>;
         _dimReal = <%numRealVars%>;
-        _dimPartitions = <%partitionData.numPartitions%>;
         >>
-   case SIMCODE(modelInfo = MODELINFO(varInfo = vi as VARINFO(__)),daeModeData=NONE(), partitionData = PARTITIONDATA(__))
+   case SIMCODE(modelInfo = MODELINFO(varInfo = vi as VARINFO(__)),daeModeData=NONE())
       then
         let numRealVars = numRealvars(modelInfo)
         let numIntVars = numIntvars(modelInfo)
@@ -7589,7 +7539,6 @@ template dimension1(SimCode simCode ,Text& extraFuncs,Text& extraFuncsDecl,Text 
         _dimInteger = <%numIntVars%>;
         _dimString = <%numStringVars%>;
         _dimReal = <%numRealVars%>;
-        _dimPartitions = <%partitionData.numPartitions%>;
         >>
 end dimension1;
 
@@ -7664,7 +7613,7 @@ template equationString(SimEqSystem eq, Context context, Text &varDecls, SimCode
                 }
                 IContinuous::UPDATETYPE calltype = _callType;
                 _callType = IContinuous::CONTINUOUS;
-                  <%if boolOr(Flags.isSet(HPCOM),boolNot(getConfigBool(SINGLE_INSTANCE_AGLSOLVER)))
+                  <%if boolNot(getConfigBool(SINGLE_INSTANCE_AGLSOLVER))
                   then '_algLoopLinearSolver<%ls.index%>->solve();'
                   else
                   '_algLoopLinearSolver->solve(_algLoop<%ls.index%>,true);'
@@ -7682,7 +7631,7 @@ template equationString(SimEqSystem eq, Context context, Text &varDecls, SimCode
               bool restart<%ls.index%> = true;
 
               unsigned int iterations<%ls.index%> = 0;
-              <%if boolOr(Flags.isSet(HPCOM),boolNot(getConfigBool(SINGLE_INSTANCE_AGLSOLVER)))
+              <%if boolNot(getConfigBool(SINGLE_INSTANCE_AGLSOLVER))
                   then
                   'double* algloop<%ls.index%>Vars = _algLoopLinearSolver<%ls.index%>->getVariableWorkArray();
                    bool* conditions0<%ls.index%> = _algLoopLinearSolver<%ls.index%>->getConditionsWorkArray();
@@ -7707,7 +7656,7 @@ template equationString(SimEqSystem eq, Context context, Text &varDecls, SimCode
                          getConditions(conditions0<%ls.index%>);
                          _callType = IContinuous::CONTINUOUS;
 
-                          <%if boolOr(Flags.isSet(HPCOM),boolNot(getConfigBool(SINGLE_INSTANCE_AGLSOLVER)))
+                          <%if boolNot(getConfigBool(SINGLE_INSTANCE_AGLSOLVER))
                            then '_algLoopLinearSolver<%ls.index%>->solve();'
                           else
                            '_algLoopLinearSolver->solve(_algLoop<%ls.index%>,(iterations<%ls.index%>==1));'
@@ -7722,7 +7671,7 @@ template equationString(SimEqSystem eq, Context context, Text &varDecls, SimCode
                        }
                     }
                     else
-                        <%if boolOr(Flags.isSet(HPCOM),boolNot(getConfigBool(SINGLE_INSTANCE_AGLSOLVER)))
+                        <%if boolNot(getConfigBool(SINGLE_INSTANCE_AGLSOLVER))
                         then '_algLoopLinearSolver<%ls.index%>->solve();'
                         else
                         '_algLoopLinearSolver->solve(_algLoop<%ls.index%>,true);'
@@ -7740,7 +7689,7 @@ template equationString(SimEqSystem eq, Context context, Text &varDecls, SimCode
                           IContinuous::UPDATETYPE calltype = _callType;
                          _callType = IContinuous::DISCRETE;
                            _algLoop<%ls.index%>->setReal(algloop<%ls.index%>Vars );
-                           <%if boolOr(Flags.isSet(HPCOM),boolNot(getConfigBool(SINGLE_INSTANCE_AGLSOLVER)))
+                           <%if boolNot(getConfigBool(SINGLE_INSTANCE_AGLSOLVER))
                           then '_algLoopLinearSolver<%ls.index%>->solve();'
                            else
                            '_algLoopLinearSolver->solve(_algLoop<%ls.index%>);'
@@ -7774,7 +7723,7 @@ template equationString(SimEqSystem eq, Context context, Text &varDecls, SimCode
                 IContinuous::UPDATETYPE calltype = _callType;
                 _callType = IContinuous::CONTINUOUS;
 
-                 <%if boolOr(Flags.isSet(HPCOM),boolNot(getConfigBool(SINGLE_INSTANCE_AGLSOLVER)))
+                 <%if boolNot(getConfigBool(SINGLE_INSTANCE_AGLSOLVER))
                 then '_algLoopNonLinearSolver<%nls.index%>->solve();'
                 else
                 '_algLoopNonLinearSolver->solve(_algLoop<%nls.index%>,true);'
@@ -7793,7 +7742,7 @@ template equationString(SimEqSystem eq, Context context, Text &varDecls, SimCode
               bool restart<%nls.index%> = true;
 
               unsigned int iterations<%nls.index%> = 0;
-              <%if boolOr(Flags.isSet(HPCOM),boolNot(getConfigBool(SINGLE_INSTANCE_AGLSOLVER)))
+              <%if boolNot(getConfigBool(SINGLE_INSTANCE_AGLSOLVER))
                   then
                   'double* algloop<%nls.index%>Vars = _algLoopLinearSolver<%nls.index%>->getVariableWorkArray();
                    bool* conditions0<%nls.index%> = _algLoopLinearSolver<%nls.index%>->getConditionsWorkArray();
@@ -7815,7 +7764,7 @@ template equationString(SimEqSystem eq, Context context, Text &varDecls, SimCode
                          getConditions(conditions0<%nls.index%>);
                          _callType = IContinuous::CONTINUOUS;
 
-                         <%if boolOr(Flags.isSet(HPCOM),boolNot(getConfigBool(SINGLE_INSTANCE_AGLSOLVER)))
+                         <%if boolNot(getConfigBool(SINGLE_INSTANCE_AGLSOLVER))
                          then '_algLoopNonLinearSolver<%nls.index%>->solve();'
                          else
                          '_algLoopNonLinearSolver->solve(_algLoop<%nls.index%>,(iterations<%nls.index%>==1));'
@@ -7831,7 +7780,7 @@ template equationString(SimEqSystem eq, Context context, Text &varDecls, SimCode
                        }
                     }
                     else
-                      <%if boolOr(Flags.isSet(HPCOM),boolNot(getConfigBool(SINGLE_INSTANCE_AGLSOLVER)))
+                      <%if boolNot(getConfigBool(SINGLE_INSTANCE_AGLSOLVER))
                      then '_algLoopNonLinearSolver<%nls.index%>->solve();'
                      else
                      '_algLoopNonLinearSolver->solve(_algLoop<%nls.index%>,true);'
@@ -7849,7 +7798,7 @@ template equationString(SimEqSystem eq, Context context, Text &varDecls, SimCode
                           IContinuous::UPDATETYPE calltype = _callType;
                          _callType = IContinuous::DISCRETE;
                            _algLoop<%nls.index%>->setReal(algloop<%nls.index%>Vars );
-                           <%if boolOr(Flags.isSet(HPCOM),boolNot(getConfigBool(SINGLE_INSTANCE_AGLSOLVER)))
+                           <%if boolNot(getConfigBool(SINGLE_INSTANCE_AGLSOLVER))
                             then '_algLoopNonLinearSolver<%nls.index%>->solve();'
                            else
                              '_algLoopNonLinearSolver->solve(_algLoop<%nls.index%>);'
@@ -8253,7 +8202,7 @@ template generateStepCompleted3(SimEqSystem eq, Context context, Text &varDecls,
 
 template generateAlgloopSolvers(ModelInfo modelInfo,list<SimEqSystem> allEquationsPlusWhen,SimCode simCode ,Text& extraFuncs,Text& extraFuncsDecl,Text extraFuncsNamespace)
 ::=
-  match (boolOr(Flags.isSet(HPCOM),boolNot(getConfigBool(SINGLE_INSTANCE_AGLSOLVER))))
+  match (boolNot(getConfigBool(SINGLE_INSTANCE_AGLSOLVER)))
   case true then
     let &varDecls = buffer "" /*BUFD*/
     let algloopsolver = (allEquationsPlusWhen |> eqs => (eqs |> eq =>
@@ -8288,7 +8237,7 @@ end generateAlgloopSolvers;
 
 
 template generateAlgloopSolvers2(SimEqSystem eq, Context context, Text &varDecls, SimCode simCode ,Text& extraFuncs,Text& extraFuncsDecl,Text extraFuncsNamespace)
- "Generates algloopsolver variables for parallel code e.g for hpcom code generation"
+ "Generates algloopsolver variables for parallel code"
 ::=
   match eq
    case SES_LINEAR(lSystem = ls as LINEARSYSTEM(__))
@@ -8412,7 +8361,7 @@ let jacAlgloopsolver = (jacobianMatrices |> (mat, _, _, _, _, _, _) hasindex ind
 
 template generateAlgloopsolverVariables( ModelInfo modelInfo,SimCode simCode ,Text& extraFuncs,Text& extraFuncsDecl,Text extraFuncsNamespace)
 ::=
-  match (boolOr(Flags.isSet(HPCOM),boolNot(getConfigBool(SINGLE_INSTANCE_AGLSOLVER))))
+  match (boolNot(getConfigBool(SINGLE_INSTANCE_AGLSOLVER)))
   case true then
      generateAlgloopsolverVariables2(simCode , extraFuncs, extraFuncsDecl, extraFuncsNamespace)
   case false then
@@ -8456,7 +8405,7 @@ end generateAlgloopsolverVariables2;
 
 template generateAlgloopsolverVariables3(ModelInfo modelInfo,list<SimEqSystem> allEquationsPlusWhen,SimCode simCode ,Text& extraFuncs,Text& extraFuncsDecl,Text extraFuncsNamespace)
 ::=
-  match (boolOr(Flags.isSet(HPCOM),boolNot(getConfigBool(SINGLE_INSTANCE_AGLSOLVER))))
+  match (boolNot(getConfigBool(SINGLE_INSTANCE_AGLSOLVER)))
   case true then
     let &varDecls = buffer "" /*BUFD*/
     let algloopsolver = (allEquationsPlusWhen |> eqs => (eqs |> eq =>
@@ -8489,7 +8438,7 @@ template generateAlgloopsolverVariables3(ModelInfo modelInfo,list<SimEqSystem> a
 end generateAlgloopsolverVariables3;
 
 template generateAlgloopsolverVariables4(SimEqSystem eq, Context context, Text &varDecls, SimCode simCode ,Text& extraFuncs,Text& extraFuncsDecl,Text extraFuncsNamespace)
- "Generates algloopsolver variables for parallel code e.g for hpcom code generation"
+ "Generates algloopsolver variables for parallel code"
 ::=
   match eq
    case SES_LINEAR(lSystem = ls as LINEARSYSTEM(__))
@@ -9322,7 +9271,7 @@ template equationLinearOrNonLinear(SimEqSystem eq, Context context,Text &varDecl
                }
                IContinuous::UPDATETYPE calltype = _callType;
                _callType = IContinuous::CONTINUOUS;
-                <%if boolOr(Flags.isSet(HPCOM),boolNot(getConfigBool(SINGLE_INSTANCE_AGLSOLVER)))
+                <%if boolNot(getConfigBool(SINGLE_INSTANCE_AGLSOLVER))
                   then
                       '_algLoopLinearSolver<%ls.index%>->solve();'
                   else
@@ -9340,7 +9289,7 @@ template equationLinearOrNonLinear(SimEqSystem eq, Context context,Text &varDecl
           <<
           bool restart<%ls.index%> = true;
           unsigned int iterations<%ls.index%> = 0;
-          <%if boolOr(Flags.isSet(HPCOM),boolNot(getConfigBool(SINGLE_INSTANCE_AGLSOLVER)))
+          <%if boolNot(getConfigBool(SINGLE_INSTANCE_AGLSOLVER))
                   then
                   'double* algloop<%ls.index%>Vars = _algLoopLinearSolver<%ls.index%>->getVariableWorkArray();
                    bool* conditions0<%ls.index%> = _algLoopLinearSolver<%ls.index%>->getConditionsWorkArray();
@@ -9363,7 +9312,7 @@ template equationLinearOrNonLinear(SimEqSystem eq, Context context,Text &varDecl
                       getConditions(conditions0<%ls.index%>);
                       _callType = IContinuous::CONTINUOUS;
 
-                       <%if boolOr(Flags.isSet(HPCOM),boolNot(getConfigBool(SINGLE_INSTANCE_AGLSOLVER)))
+                       <%if boolNot(getConfigBool(SINGLE_INSTANCE_AGLSOLVER))
                       then
                       '_algLoopLinearSolver<%ls.index%>->solve();'
                       else
@@ -9380,7 +9329,7 @@ template equationLinearOrNonLinear(SimEqSystem eq, Context context,Text &varDecl
                   }
               }
               else
-                  <%if boolOr(Flags.isSet(HPCOM),boolNot(getConfigBool(SINGLE_INSTANCE_AGLSOLVER)))
+                  <%if boolNot(getConfigBool(SINGLE_INSTANCE_AGLSOLVER))
                   then
                     '_algLoopLinearSolver<%ls.index%>->solve();'
                   else
@@ -9399,7 +9348,7 @@ template equationLinearOrNonLinear(SimEqSystem eq, Context context,Text &varDecl
               {  //workaround: try to solve algoop discrete (evaluate all zero crossing conditions) since we do not have the information which zercrossing contains a algloop var
                   _callType = IContinuous::DISCRETE;
                   _algLoop<%ls.index%>->setReal(algloop<%ls.index%>Vars );
-                   <%if boolOr(Flags.isSet(HPCOM),boolNot(getConfigBool(SINGLE_INSTANCE_AGLSOLVER)))
+                   <%if boolNot(getConfigBool(SINGLE_INSTANCE_AGLSOLVER))
                    then
                     '_algLoopLinearSolver<%ls.index%>->solve();'
                     else
@@ -9431,7 +9380,7 @@ template equationLinearOrNonLinear(SimEqSystem eq, Context context,Text &varDecl
                IContinuous::UPDATETYPE calltype = _callType;
                _callType = IContinuous::CONTINUOUS;
 
-                 <%if boolOr(Flags.isSet(HPCOM),boolNot(getConfigBool(SINGLE_INSTANCE_AGLSOLVER)))
+                 <%if boolNot(getConfigBool(SINGLE_INSTANCE_AGLSOLVER))
                    then
                     '_algLoopNonLinearSolver<%nls.index%>->solve();'
                     else
@@ -9450,7 +9399,7 @@ template equationLinearOrNonLinear(SimEqSystem eq, Context context,Text &varDecl
           <<
           bool restart<%nls.index%> = true;
           unsigned int iterations<%nls.index%> = 0;
-          <%if boolOr(Flags.isSet(HPCOM),boolNot(getConfigBool(SINGLE_INSTANCE_AGLSOLVER)))
+          <%if boolNot(getConfigBool(SINGLE_INSTANCE_AGLSOLVER))
                   then
                   'double* algloop<%nls.index%>Vars = _algLoopNonLinearSolver<%nls.index%>->getVariableWorkArray();
                    bool* conditions0<%nls.index%> = _algLoopNonLinearSolver<%nls.index%>->getConditionsWorkArray();
@@ -9473,7 +9422,7 @@ template equationLinearOrNonLinear(SimEqSystem eq, Context context,Text &varDecl
                       getConditions(conditions0<%nls.index%>);
                       _callType = IContinuous::CONTINUOUS;
 
-                       <%if boolOr(Flags.isSet(HPCOM),boolNot(getConfigBool(SINGLE_INSTANCE_AGLSOLVER)))
+                       <%if boolNot(getConfigBool(SINGLE_INSTANCE_AGLSOLVER))
                        then
                         '_algLoopNonLinearSolver<%nls.index%>->solve();'
                        else
@@ -9490,7 +9439,7 @@ template equationLinearOrNonLinear(SimEqSystem eq, Context context,Text &varDecl
                   }
               }
               else
-               <%if boolOr(Flags.isSet(HPCOM),boolNot(getConfigBool(SINGLE_INSTANCE_AGLSOLVER)))
+               <%if boolNot(getConfigBool(SINGLE_INSTANCE_AGLSOLVER))
               then
                 '_algLoopNonLinearSolver<%nls.index%>->solve();'
               else
@@ -9510,7 +9459,7 @@ template equationLinearOrNonLinear(SimEqSystem eq, Context context,Text &varDecl
                   _callType = IContinuous::DISCRETE;
                   _algLoop<%nls.index%>->setReal(algloop<%nls.index%>Vars );
 
-                  <%if boolOr(Flags.isSet(HPCOM),boolNot(getConfigBool(SINGLE_INSTANCE_AGLSOLVER)))
+                  <%if boolNot(getConfigBool(SINGLE_INSTANCE_AGLSOLVER))
                   then
                    '_algLoopNonLinearSolver<%nls.index%>->solve();'
                   else
@@ -10309,17 +10258,13 @@ end createEvaluateConditions;
 template createEvaluate(list<list<SimEqSystem>> odeEquations, SimCode simCode ,Text& extraFuncs,Text& extraFuncsDecl,Text extraFuncsNamespace, Context context, Boolean createMeasureTime)
 ::=
   match simCode
-  case SIMCODE(partitionData = PARTITIONDATA(partitions = partitions, activatorsForPartitions=activatorsForPartitions)) then
-//case MODELINFO(vars = vars as SIMVARS(__))
+  case SIMCODE(__) then
   let className = lastIdentOfPathFromSimCode(simCode , &extraFuncs , &extraFuncsDecl,  extraFuncsNamespace)
   let &varDecls = buffer "" /*BUFD*/
 
-  let equation_ode_func_calls = if not Flags.isSet(Flags.MULTIRATE_PARTITION) then (List.partition(List.flatten(odeEquations), 100) |> eqs hasindex i0 =>
+  let equation_ode_func_calls = (List.partition(List.flatten(odeEquations), 100) |> eqs hasindex i0 =>
                                  createEvaluateWithSplit(i0, context, eqs, "evaluateODE", "evaluate",className, simCode, &extraFuncs, &extraFuncsDecl, extraFuncsNamespace)
                                  ;separator="\n")
-                else ( List.intRange(partitionData.numPartitions) |> partIdx =>
-                createEvaluatePartitions(partIdx, context, List.flatten(odeEquations), listGet(partitions, partIdx),
-                listGet(activatorsForPartitions,partIdx), className,simCode, &extraFuncs, &extraFuncsDecl, extraFuncsNamespace) ;separator="\n")
   <<
   void <%className%>::evaluateODE(const UPDATETYPE command)
   {
@@ -10331,29 +10276,6 @@ template createEvaluate(list<list<SimEqSystem>> odeEquations, SimCode simCode ,T
   }
   >>
 end createEvaluate;
-
-template createEvaluatePartitions(Integer partIdx, Context context, list<SimEqSystem> odeEquations, list<Integer> partition, list<Integer> activators, String className, SimCode simCode, Text& extraFuncs,Text& extraFuncsDecl,Text extraFuncsNamespace)
-::=
-  let condition = partitionCondition(activators)
-  let equation_func_calls = (SimCodeCodegenUtil.getSimEqSystemsByIndexLst(partition,odeEquations) |> eq  =>
-                    equation_function_call(eq, context, simCode, "evaluate")
-                    ;separator="\n")
-<<
-// Partition <%partIdx%>
-if (<%condition%>)
-{
-    <%equation_func_calls%>
-}
->>
-end createEvaluatePartitions;
-
-template partitionCondition(list<Integer> partitions)
-::=
-let bVec = (partitions |> part =>  "_partitionActivation[" + intSub(part,1) + "]" ;separator=" || ")
-<<
-<%bVec%>
->>
-end partitionCondition;
 
 template createEvaluateZeroFuncs( list<SimEqSystem> equationsForZeroCrossings, SimCode simCode ,Text& extraFuncs,Text& extraFuncsDecl,Text extraFuncsNamespace, Context context)
 ::=
@@ -11535,17 +11457,13 @@ template evaluateDAEResiduals(list<list<SimEqSystem>> resEquations, SimCode simC
   "Generates function in simulation file."
 ::=
   match simCode
-  case SIMCODE(partitionData = PARTITIONDATA(partitions = partitions, activatorsForPartitions=activatorsForPartitions)) then
-//case MODELINFO(vars = vars as SIMVARS(__))
+  case SIMCODE(__) then
   let className = '<%lastIdentOfPathFromSimCode(simCode , &extraFuncs , &extraFuncsDecl,  extraFuncsNamespace)%>Mixed'
   let &varDecls = buffer ""
 
-  let equation_dae_func_calls = if not Flags.isSet(Flags.MULTIRATE_PARTITION) then (List.partition(List.flatten(resEquations), 100) |> eqs hasindex i0 =>
+  let equation_dae_func_calls = (List.partition(List.flatten(resEquations), 100) |> eqs hasindex i0 =>
                                  createEvaluateWithSplit(i0, context, eqs, "evaluateDAE", "evaluateDAE", className, simCode, &extraFuncs, &extraFuncsDecl, extraFuncsNamespace)
                                  ;separator="\n")
-                else ( List.intRange(partitionData.numPartitions) |> partIdx =>
-                createEvaluatePartitions(partIdx, context, List.flatten(resEquations), listGet(partitions, partIdx),
-                listGet(activatorsForPartitions,partIdx), className, simCode, &extraFuncs, &extraFuncsDecl, extraFuncsNamespace) ;separator="\n")
   <<
   void <%className%>::evaluateDAE(const UPDATETYPE command )
   {

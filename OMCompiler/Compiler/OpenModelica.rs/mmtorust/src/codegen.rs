@@ -188,17 +188,6 @@ pub(crate) const HANDWRITTEN_TOP_PACKAGES: &[&str] = &[
     // `openmodelica_util/src/Lapack.rs`, whose Fortran-ABI declarations bind
     // `openmodelica_lapack`.
     "Lapack",
-    // All bodies are `external "C"` (hardcoded op/comm cost estimates plus
-    // readers for the `*_prof.xml` / `*_prof.json` profiling files written by
-    // the simulation runtime); hand-written in
-    // `openmodelica_hpcom/src/HpcOmBenchmarkExt.rs` using `roxmltree` /
-    // `serde_json`.
-    "HpcOmBenchmarkExt",
-    // All bodies are `external "C"` (structural comparison of hpcom task
-    // graphs in GraphML form, plus the TG_NODE/TG_DEPENDENCY comment-graph
-    // reader); hand-written in `openmodelica_util/src/TaskGraphResults.rs`
-    // using `roxmltree`.
-    "TaskGraphResults",
     // An `external "C"` body (the file operations of saving the resources of
     // a total model); hand-written in
     // `openmodelica_util/src/TotalModelResourcesExt.rs`.
@@ -15490,12 +15479,11 @@ fn emit_builtin_call<'a>(
                 // `parent`) — and Rust's call-argument evaluation order
                 // guarantees every read finishes before the helper acquires
                 // the mutable borrow; and (b) bounds-check failure must be a
-                // *catchable failure* (`Err`), not a panic — e.g.
-                // HpcOmMemory.getEqSCVarMapping0 runs `arrayUpdate` inside a
-                // matchcontinue whose next case handles the out-of-range
-                // index. The builtin is classified Fallible accordingly
-                // (fallibility.rs), so an inlined panicking index would
-                // silently diverge from the analysis.
+                // *catchable failure* (`Err`), not a panic — e.g. an
+                // `arrayUpdate` inside a matchcontinue whose next case
+                // handles the out-of-range index. The builtin is classified
+                // Fallible accordingly (fallibility.rs), so an inlined
+                // panicking index would silently diverge from the analysis.
                 Ok(ctx.q(&format!("metamodelica::arrayUpdate({arg1}, {arg2}, {arg3})")))
             }
         },

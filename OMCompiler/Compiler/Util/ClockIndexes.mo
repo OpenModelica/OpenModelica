@@ -60,7 +60,6 @@ public constant Integer RT_PROFILER1=20;
 public constant Integer RT_PROFILER2=21;
 public constant Integer RT_CLOCK_EXECSTAT_JACOBIANS=22;
 public constant Integer RT_CLOCK_USER_RESERVED = 23;
-public constant Integer RT_CLOCK_EXECSTAT_HPCOM_MODULES = 24;
 public constant Integer RT_CLOCK_SHOW_STATEMENT = 25;
 
 /* Work only an FMU export does, accumulated inside the phase clock of the same
@@ -96,7 +95,6 @@ algorithm
     case RT_PROFILER2                         then "PR2";
     case RT_CLOCK_EXECSTAT_JACOBIANS          then "JAC";
     case RT_CLOCK_USER_RESERVED               then "RES";
-    case RT_CLOCK_EXECSTAT_HPCOM_MODULES      then "HPC";
     case RT_CLOCK_SHOW_STATEMENT              then "STM";
     case RT_CLOCK_FMU_BACKEND                 then "FMB";
     case RT_CLOCK_FMU_SIMCODE                 then "FMS";

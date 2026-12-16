@@ -346,8 +346,8 @@ constant DebugFlag NLS_ANALYTIC_JACOBIAN = DEBUG_FLAG(82, "NLSanalyticJacobian",
   "Enables analytical jacobian for non-linear strong components without user-defined function calls, for that see forceNLSanalyticJacobian");
 constant DebugFlag INLINE_SOLVER = DEBUG_FLAG(83, "inlineSolver", EXTERNAL(), false,
   "Generates code for inline solver.");
-constant DebugFlag HPCOM = DEBUG_FLAG(84, "hpcom", EXTERNAL(), false,
-  "Enables parallel calculation based on task-graphs.");
+constant DebugFlag DUMP_RESIZABLE = DEBUG_FLAG(84, "dumpResizable", EXTERNAL(), false,
+  "Dumps information about resizable paremeter handling.");
 constant DebugFlag INITIALIZATION = DEBUG_FLAG(85, "initialization", EXTERNAL(), false,
   "Shows additional information from the initialization process.");
 constant DebugFlag INLINE_FUNCTIONS = DEBUG_FLAG(86, "inlineFunctions", EXTERNAL(), true,
@@ -364,8 +364,8 @@ constant DebugFlag ADDITIONAL_GRAPHVIZ_DUMP = DEBUG_FLAG(91, "graphvizDump", EXT
   "Activates additional graphviz dumps (as .dot files). It can be used in addition to one of the following flags: {dumpdaelow|dumpinitialsystems|dumpindxdae}.");
 constant DebugFlag INFO_XML_OPERATIONS = DEBUG_FLAG(92, "infoXmlOperations", EXTERNAL(), false,
   "Enables output of the operations in the _info.xml file when translating models.");
-constant DebugFlag HPCOM_DUMP = DEBUG_FLAG(93, "hpcomDump", EXTERNAL(), false,
-  "Dumps additional information on the parallel execution with hpcom.");
+constant DebugFlag DUMP_EVENTS = DEBUG_FLAG(93, "dumpEvents", EXTERNAL(), false,
+  "Dumps information about the detected event functions.");
 constant DebugFlag RESOLVE_LOOPS_DUMP = DEBUG_FLAG(94, "resolveLoopsDump", EXTERNAL(), false,
   "Debug Output for ResolveLoops Module.");
 constant DebugFlag DISABLE_WINDOWS_PATH_CHECK_WARNING = DEBUG_FLAG(95, "disableWindowsPathCheckWarning", EXTERNAL(), false,
@@ -382,8 +382,8 @@ constant DebugFlag ITERATION_VARS = DEBUG_FLAG(100, "iterationVars", EXTERNAL(),
   "Shows a list of all iteration variables.");
 constant DebugFlag ALLOW_RECORD_TOO_MANY_FIELDS = DEBUG_FLAG(101, "acceptTooManyFields", EXTERNAL(), false,
   "Accepts passing records with more fields than expected to a function. This is not allowed, but is used in Fluid.Dissipation. See https://trac.modelica.org/Modelica/ticket/1245 for details.");
-constant DebugFlag HPCOM_MEMORY_OPT = DEBUG_FLAG(102, "hpcomMemoryOpt", EXTERNAL(), false,
-  "Optimize the memory structure regarding the selected scheduler");
+constant DebugFlag VECTORIZE_BINDINGS = DEBUG_FLAG(102, "vectorizeBindings", EXTERNAL(), false,
+  "Turns on vectorization of bindings when scalarization is turned off.");
 constant DebugFlag DUMP_SYNCHRONOUS = DEBUG_FLAG(103, "dumpSynchronous", EXTERNAL(), false,
   "Dumps information of the clock partitioning.");
 constant DebugFlag STRIP_PREFIX = DEBUG_FLAG(104, "stripPrefix", EXTERNAL(), true,
@@ -450,8 +450,8 @@ constant DebugFlag FMU_EXPERIMENTAL = DEBUG_FLAG(134, "fmuExperimental", EXTERNA
   "Adds features to the FMI export that are considered experimental as of now: fmi2GetSpecificDerivatives, canGetSetFMUState, canSerializeFMUstate");
 constant DebugFlag DUMP_DGESV = DEBUG_FLAG(135, "dumpdgesv", EXTERNAL(), false,
   "Enables dumping of the information whether DGESV is used to solve linear systems.");
-constant DebugFlag MULTIRATE_PARTITION = DEBUG_FLAG(136, "multirate", EXTERNAL(), false,
-  "The solver can switch partitions in the system.");
+constant DebugFlag DUMP_SLICE = DEBUG_FLAG(136, "dumpSlice", EXTERNAL(), false,
+  "Dumps information about the slicing process (pseudo-array causalization).");
 constant DebugFlag DUMP_EXCLUDED_EXP = DEBUG_FLAG(137, "dumpExcludedSymJacExps", EXTERNAL(), false,
   "This flags dumps all expression that are excluded from differentiation of a symbolic Jacobian.");
 constant DebugFlag DEBUG_ALGLOOP_JACOBIAN = DEBUG_FLAG(138, "debugAlgebraicLoopsJacobian", EXTERNAL(), false,
@@ -558,14 +558,6 @@ constant DebugFlag DUMP_SET_BASED_GRAPHS = DEBUG_FLAG(188, "dumpSetBasedGraphs",
   "Dumps information about set based graphs for efficient array handling (only new frontend and new backend).");
 constant DebugFlag MERGE_COMPONENTS = DEBUG_FLAG(189, "mergeComponents", EXTERNAL(), false,
   "Enables automatic merging of components into arrays.");
-constant DebugFlag DUMP_SLICE = DEBUG_FLAG(190, "dumpSlice", EXTERNAL(), false,
-  "Dumps information about the slicing process (pseudo-array causalization).");
-constant DebugFlag VECTORIZE_BINDINGS = DEBUG_FLAG(191, "vectorizeBindings", EXTERNAL(), false,
-  "Turns on vectorization of bindings when scalarization is turned off.");
-constant DebugFlag DUMP_EVENTS = DEBUG_FLAG(192, "dumpEvents", EXTERNAL(), false,
-  "Dumps information about the detected event functions.");
-constant DebugFlag DUMP_RESIZABLE = DEBUG_FLAG(193, "dumpResizable", EXTERNAL(), false,
-  "Dumps information about resizable paremeter handling.");
 
 public
 // CONFIGURATION FLAGS
@@ -738,7 +730,6 @@ constant ConfigFlag POST_OPT_MODULES = CONFIG_FLAG(16, "postOptModules",
     ("inlineArrayEqn", "This module expands all array equations to scalar equations."),
     ("inputDerivativesUsed", "Checks if derivatives of inputs are need to calculate the model."),
     ("lateInlineFunction", "Perform function inlining for function with annotation LateInline=true."),
-    ("partlintornsystem","partitions linear torn systems."),
     ("recursiveTearing", "inline and repeat tearing"),
     ("reduceDynamicOptimization", "Removes equations which are not needed for the calculations of cost and constraints. This module requires --postOptModules+=reduceDynamicOptimization."),
     ("relaxSystem", "relaxation from gausian elemination"),
@@ -763,7 +754,7 @@ constant ConfigFlag POST_OPT_MODULES = CONFIG_FLAG(16, "postOptModules",
   "Sets the post optimization modules to use in the back end. See --help=optmodules for more info.");
 constant ConfigFlag SIMCODE_TARGET = CONFIG_FLAG(17, "simCodeTarget",
   NONE(), EXTERNAL(), STRING_FLAG("C"),
-  SOME(STRING_OPTION({"None", "C", "C+Rust", "C.new", "cranelift", "llvm", "Cpp", "ExperimentalEmbeddedC", "ESP32", "wasm-jit"})),
+  SOME(STRING_OPTION({"None", "C", "C+Rust", "C.new", "cranelift", "llvm", "Cpp", "wasm-jit"})),
   "Sets the target language for the code generation.");
 constant ConfigFlag ORDER_CONNECTIONS = CONFIG_FLAG(18, "orderConnections",
   NONE(), EXTERNAL(), BOOL_FLAG(true), NONE(),
@@ -865,12 +856,12 @@ constant ConfigFlag STRICT = CONFIG_FLAG(43, "strict",
 constant ConfigFlag SCALARIZE_BINDINGS = CONFIG_FLAG(44, "scalarizeBindings",
   NONE(), EXTERNAL(), BOOL_FLAG(false), NONE(),
   "Always scalarizes bindings if set.");
-constant ConfigFlag HPCOM_SCHEDULER = CONFIG_FLAG(45, "hpcomScheduler",
-  NONE(), EXTERNAL(), STRING_FLAG("level"), NONE(),
-  "Sets the scheduler for task graph scheduling (list | listr | level | levelfix | ext | metis | mcp | taskdep | tds | bls | rand | none). Default: level.");
-constant ConfigFlag HPCOM_CODE = CONFIG_FLAG(46, "hpcomCode",
-  NONE(), EXTERNAL(), STRING_FLAG("openmp"), NONE(),
-  "Sets the code-type produced by hpcom (openmp | pthreads | pthreads_spin | tbb | mpi). Default: openmp.");
+constant ConfigFlag WARN_NON_STANDARD_MODELICA = CONFIG_FLAG(45, "warnNonStandardModelica",
+  NONE(), EXTERNAL(), BOOL_FLAG(false), NONE(),
+  "Reports the non-standard Modelica that --allowNonStandardModelica allows as warnings instead of errors.");
+constant ConfigFlag INSTALL_MISSING_PACKAGES = CONFIG_FLAG(46, "installMissingPackages",
+  NONE(), EXTERNAL(), BOOL_FLAG(false), NONE(),
+  "Installs the libraries to load that are not installed, using the package manager.");
 constant ConfigFlag MAX_ARRAY_EXPANSION = CONFIG_FLAG(47, "maxArrayExpansion",
   NONE(), EXTERNAL(), INT_FLAG(256), NONE(),
   "Sets the maximum array size that the new backend expands into elements (default 256).");
@@ -976,9 +967,9 @@ constant ConfigFlag FLOW_THRESHOLD = CONFIG_FLAG(64, "flowThreshold",
 constant ConfigFlag MATRIX_FORMAT = CONFIG_FLAG(65, "matrixFormat",
   NONE(), EXTERNAL(), STRING_FLAG("dense"), NONE(),
   "Sets the matrix format type in cpp runtime which should be used (dense | sparse ). Default: dense.");
-constant ConfigFlag PARTLINTORN = CONFIG_FLAG(66, "partlintorn",
-  NONE(), EXTERNAL(), INT_FLAG(0), NONE(),
-  "Sets the limit for partitionin of linear torn systems.");
+constant ConfigFlag FMU_WITH_FMI2 = CONFIG_FLAG(66,
+  "", NONE(), INTERNAL(), BOOL_FLAG(false), NONE(),
+  "buildModelFMU(version=\"2.0+3.0\"): the FMI 3.0 FMU also serves FMI 2.0, for OpenModelicaLibraryTesting only.");
 constant ConfigFlag INIT_OPT_MODULES = CONFIG_FLAG(67, "initOptModules",
   NONE(), EXTERNAL(), STRING_LIST_FLAG({
     "simplifyComplexFunction",
@@ -1458,16 +1449,6 @@ constant ConfigFlag FMI_TUNABLE_PARAMETERS = CONFIG_FLAG(172, "fmiTunableParamet
 constant ConfigFlag TUNABLE_PARAMETERS = CONFIG_FLAG(173, "tunableParameters",
   NONE(), EXTERNAL(), BOOL_FLAG(false), NONE(),
   "Lets the embedded server (-embeddedServer) of a simulation change tunable parameters.");
-
-constant ConfigFlag FMU_WITH_FMI2 = CONFIG_FLAG(174,
-  "", NONE(), INTERNAL(), BOOL_FLAG(false), NONE(),
-  "buildModelFMU(version=\"2.0+3.0\"): the FMI 3.0 FMU also serves FMI 2.0, for OpenModelicaLibraryTesting only.");
-constant ConfigFlag INSTALL_MISSING_PACKAGES = CONFIG_FLAG(175, "installMissingPackages",
-  NONE(), EXTERNAL(), BOOL_FLAG(false), NONE(),
-  "Installs the libraries to load that are not installed, using the package manager.");
-constant ConfigFlag WARN_NON_STANDARD_MODELICA = CONFIG_FLAG(176, "warnNonStandardModelica",
-  NONE(), EXTERNAL(), BOOL_FLAG(false), NONE(),
-  "Reports the non-standard Modelica that --allowNonStandardModelica allows as warnings instead of errors.");
 
 function getFlags
   "Loads the flags with getGlobalRoot. Assumes flags have been loaded."

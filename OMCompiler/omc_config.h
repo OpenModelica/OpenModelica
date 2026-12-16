@@ -94,12 +94,10 @@
 #if defined(__clang__)
   #define DEFAULT_CC "clang"
   #define DEFAULT_CXX "clang++"
-  #define DEFAULT_OMPCC "clang -fopenmp"
   #define DEFAULT_LD "clang++"
 #else /* assume gcc */
   #define DEFAULT_CC "gcc"
   #define DEFAULT_CXX "g++"
-  #define DEFAULT_OMPCC "gcc -fopenmp"
   #define DEFAULT_LD "g++"
 #endif
 

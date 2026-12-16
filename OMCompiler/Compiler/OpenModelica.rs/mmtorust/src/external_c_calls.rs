@@ -187,16 +187,6 @@ fn registry() -> &'static BTreeMap<&'static str, Fallibility> {
         m.insert("Memory_setMaxHeapSize", Infallible);
         m.insert("Memory_getProfStats", Infallible);
 
-        // ── HpcOmBenchmarkExt.mo / HpcOmSchedulerExt.mo ────────────────────
-        // Reading the profiling files can fail. Conservative: Fallible.
-        m.insert("HpcOmBenchmarkExt_readCalcTimesFromJson", Fallible);
-        m.insert("HpcOmBenchmarkExt_readCalcTimesFromXml", Fallible);
-        m.insert("HpcOmBenchmarkExt_requiredTimeForComm", Fallible);
-        m.insert("HpcOmBenchmarkExt_requiredTimeForOp", Fallible);
-        m.insert("HpcOmSchedulerExt_readScheduleFromGraphMl", Fallible);
-        m.insert("HpcOmSchedulerExt_scheduleMetis", Fallible);
-        m.insert("HpcOmSchedulerExt_schedulehMetis", Fallible);
-
         // ── IOStreamExt.mo ─────────────────────────────────────────────────
         // All File/Buffer ops are NYI stubs that fail; appendReversedList
         // is the only fully-implemented one.
@@ -469,7 +459,6 @@ fn registry() -> &'static BTreeMap<&'static str, Fallibility> {
         m.insert("System_getLDFlags", Infallible);
         m.insert("System_getLinker", Infallible);
         m.insert("System_getMemorySize", Infallible);
-        m.insert("System_getOMPCCompiler", Infallible);
         m.insert("System_getSimulationHelpTextSphinx", Infallible);
         m.insert("System_getTerminalWidth", Infallible);
         m.insert("System_getUUIDStr", Infallible);
@@ -528,10 +517,6 @@ fn registry() -> &'static BTreeMap<&'static str, Fallibility> {
         m.insert("System_uriToClassAndPath", Fallible); // malformed URI throws
         m.insert("System_userIsRoot", Infallible);
         m.insert("System_writeFile", Fallible);
-
-        // ── TaskGraphResults.mo ────────────────────────────────────────────
-        m.insert("TaskGraphResults_checkCodeGraph", Fallible);
-        m.insert("TaskGraphResults_checkTaskGraph", Fallible);
 
         // ── UnitParserExt.mo ───────────────────────────────────────────────
         m.insert("UnitParserExtImpl__addBase", Infallible);

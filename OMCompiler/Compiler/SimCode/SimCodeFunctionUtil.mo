@@ -2861,15 +2861,14 @@ public function createMakefileParams
 protected
   String omhome, ccompiler, cxxcompiler, linker, exeext, dllext, cflags, ldflags, rtlibs, platform, compileDir;
 algorithm
-  ccompiler := if Flags.isSet(Flags.HPCOM) then System.getOMPCCompiler() else System.getCCompiler();
+  ccompiler := System.getCCompiler();
   cxxcompiler := System.getCXXCompiler();
   linker := System.getLinker();
   exeext := Autoconf.exeExt;
   dllext := Autoconf.dllExt;
   omhome := Settings.getInstallationDirectoryPath();
   omhome := System.trim(omhome, "\""); // Remove any quotation marks from omhome.
-  cflags := System.getCFlags() + " " +
-            (if Flags.isSet(Flags.HPCOM) then "-fopenmp" else "");
+  cflags := System.getCFlags();
   ldflags := System.getLDFlags();
   // The Rust simulation runtime serves ParModelica/auto's own interface, so
   // linking the C++ one beside it would define PM_Model_create and friends twice.
