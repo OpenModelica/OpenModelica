@@ -39,7 +39,8 @@
 /*
  * The data the CRML bindings work on (MODRIO D2.1.1 3.4):
  *  - CrmlExternals: what the requirement model needs, read from the CRML compiler's --externals-json file;
- *  - ArchitectureModel: the optional architecture model, read from the neutral architecture.json format;
+ *  - ArchitectureModel: the optional architecture model, read from the neutral architecture.json format
+ *    or from SysML v2 text (SysMLArchitectureReader.h);
  *  - ModelIndex: the behaviour model instances and the observers, read from omc's getModelInstance JSON;
  *  - VerificationConfiguration: the four binding kinds, saved as <Name>.crmlbind.json.
  * None of these classes depends on the GUI, so they can be tested without OMEdit's main window.
@@ -289,7 +290,7 @@ struct VerificationConfiguration {
   QString mName;
   QString mDescription;
   QString mRequirementFile;   // the CRML file
-  QString mArchitectureFile;  // architecture.json, optional
+  QString mArchitectureFile;  // architecture.json or SysML v2 text (.sysml), optional
   QString mBehaviourModel;    // Modelica class name
   QStringList mObserverLibraries; // Modelica packages that hold the observers
   QList<SetBinding> mSetBindings;

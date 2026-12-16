@@ -58,6 +58,7 @@ private slots:
   void initTestCase();
   void discovery();
   void discoveryFromAllocations();
+  void sysmlArchitecture();
   void resolution();
   void missingObserver();
   void ambiguousInstances();

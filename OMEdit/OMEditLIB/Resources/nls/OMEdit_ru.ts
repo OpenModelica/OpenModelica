@@ -10357,7 +10357,7 @@ Variability: %4</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <source>Optional architecture.json; without it the sets bind to behaviour instances</source>
+        <source>Optional architecture.json or SysML v2 file (.sysml); without it the sets bind to behaviour instances</source>
         <translation type="unfinished"></translation>
     </message>
     <message>

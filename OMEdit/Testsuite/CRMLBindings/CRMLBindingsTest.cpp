@@ -42,11 +42,13 @@
 #include "OMC/OMCProxy.h"
 #include "CRML/Bindings/BindingEngine.h"
 #include "CRML/Bindings/ModelIndexBuilder.h"
+#include "CRML/Bindings/SysMLArchitectureReader.h"
 #include "CRML/Bindings/VerificationGenerator.h"
 #include "CRML/Bindings/VerificationConfigurationEditor.h"
 #include "Options/OptionsDialog.h"
 #include "Util/DirectoryOrFileSelector.h"
 
+#include <QFile>
 #include <QLineEdit>
 #include <QListWidget>
 #include <QPushButton>
@@ -166,6 +168,64 @@ void CRMLBindingsTest::discoveryFromAllocations()
   QCOMPARE(pPump1->mTargets.size(), 2);
   QCOMPARE(pPump1->mTargets.at(1).mInstance, QString("m1"));
   QCOMPARE(pPump1->mTargets.at(1).mRole, QString("inOperation"));
+}
+
+/*! The SysML v2 text of the architecture gives the same model as the architecture.json. */
+void CRMLBindingsTest::sysmlArchitecture()
+{
+  QString error;
+  ArchitectureModel architecture;
+  QVERIFY2(readArchitectureFile(QFINDTESTDATA("CoolingSystem_A1.sysml"), architecture, &error), qPrintable(error));
+  QCOMPARE(architecture.mName, mArchitecture.mName);
+  QCOMPARE(architecture.mSourceKind, QString("sysmlv2"));
+  QCOMPARE(architecture.mTypes.size(), 2);
+  QCOMPARE(architecture.mTypes.at(1).mName, QString("CoolingSystem"));
+  QVERIFY(architecture.mTypes.at(1).mAttributes.isEmpty());
+  const ArchitectureType &type = architecture.mTypes.first();
+  const ArchitectureType &expectedType = mArchitecture.mTypes.first();
+  QCOMPARE(type.mName, expectedType.mName);
+  QCOMPARE(type.mAttributes.size(), expectedType.mAttributes.size());
+  for (int i = 0; i < type.mAttributes.size(); ++i) {
+    QCOMPARE(type.mAttributes.at(i).mName, expectedType.mAttributes.at(i).mName);
+    QCOMPARE(type.mAttributes.at(i).mType, expectedType.mAttributes.at(i).mType);
+    QCOMPARE(type.mAttributes.at(i).mDims, expectedType.mAttributes.at(i).mDims);
+    QCOMPARE(type.mAttributes.at(i).mExternal, expectedType.mAttributes.at(i).mExternal);
+  }
+  QCOMPARE(architecture.mElements.size(), mArchitecture.mElements.size());
+  for (int i = 0; i < architecture.mElements.size(); ++i) {
+    QCOMPARE(architecture.mElements.at(i).mName, mArchitecture.mElements.at(i).mName);
+    QCOMPARE(architecture.mElements.at(i).mType, mArchitecture.mElements.at(i).mType);
+    QCOMPARE(architecture.mElements.at(i).mValues.toVariantMap(), mArchitecture.mElements.at(i).mValues.toVariantMap());
+  }
+  // the bindings found from it are those found from the architecture.json
+  QCOMPARE(discoveredConfiguration(architecture).toJson(), discoveredConfiguration(mArchitecture).toJson());
+
+  ArchitectureModel broken;
+  QVERIFY(!readSysMLArchitecture("package P {\n  part def A {\n", broken, &error));
+  QVERIFY2(error.contains("line 2"), qPrintable(error));
+
+  // an architecture model of the CRML repository, when it is there
+  const QString repository = qEnvironmentVariable("CRML_REPOSITORY");
+  const QString ics = repository + "/resources/use_cases/cooling_system/ics_arch_A1.sysml";
+  if (!repository.isEmpty() && QFile::exists(ics)) {
+    ArchitectureModel icsArchitecture;
+    QVERIFY2(readArchitectureFile(ics, icsArchitecture, &error), qPrintable(error));
+    QCOMPARE(icsArchitecture.mName, QString("ics_a1"));
+    QCOMPARE(icsArchitecture.mSourceKind, QString("handwritten"));
+    QCOMPARE(icsArchitecture.elementsOfType("PumpA"), QStringList({"pump1", "pump2", "pump3"}));
+    QCOMPARE(icsArchitecture.findAttribute("PumpA", "NPSH_req")->mDims, QStringList({":", "2"}));
+    QVERIFY(icsArchitecture.findAttribute("PumpA", "NPSH_req")->mExternal);
+    QCOMPARE(icsArchitecture.findElement("pump2")->mValues.value("id").toString(), QString("PO2"));
+    QCOMPARE(icsArchitecture.findElement("pump2")->mValues.value("NPSH_req").toArray().at(1).toArray().at(1).toDouble(), 1.2e5);
+    // it binds the pumps of the requirement model as the architecture.json does
+    VerificationConfiguration configuration = discoveredConfiguration(icsArchitecture);
+    QCOMPARE(configuration.mSetBindings.size(), 1);
+    QCOMPARE(configuration.mSetBindings.first().mTargets.first().mName, QString("PumpA"));
+    QCOMPARE(configuration.mInstanceBindings.size(), 3);
+    Resolution resolution = BindingEngine(configuration, mExternals, icsArchitecture, mIndex).resolve();
+    QCOMPARE(errorCodes(resolution), QStringList());
+    QCOMPARE(resolution.mSets.first().mElements, QStringList({"pump1", "pump2", "pump3"}));
+  }
 }
 
 void CRMLBindingsTest::resolution()

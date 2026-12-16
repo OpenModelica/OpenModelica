@@ -35,6 +35,7 @@
 
 #include "VerificationConfigurationEditor.h"
 #include "ModelIndexBuilder.h"
+#include "SysMLArchitectureReader.h"
 #include "MainWindow.h"
 #include "CRML/CRMLTranslatorOutputWidget.h"
 #include "Modeling/LibraryTreeWidget.h"
@@ -198,7 +199,7 @@ QWidget *VerificationConfigurationEditor::createModelsTab()
   connect(pBrowseRequirementButton, SIGNAL(clicked()), SLOT(browseRequirement()));
   mpArchitectureTextBox = new QLineEdit;
   mpArchitectureTextBox->setObjectName("ArchitectureTextBox");
-  mpArchitectureTextBox->setPlaceholderText(tr("Optional architecture.json; without it the sets bind to behaviour instances"));
+  mpArchitectureTextBox->setPlaceholderText(tr("Optional architecture.json or SysML v2 file (.sysml); without it the sets bind to behaviour instances"));
   QPushButton *pBrowseArchitectureButton = new QPushButton(Helper::browse);
   connect(pBrowseArchitectureButton, SIGNAL(clicked()), SLOT(browseArchitecture()));
   mpBehaviourTextBox = new QLineEdit;
@@ -446,7 +447,7 @@ void VerificationConfigurationEditor::browseRequirement()
 
 void VerificationConfigurationEditor::browseArchitecture()
 {
-  QString fileName = StringHandler::getOpenFileName(this, QString("%1 - %2").arg(Helper::applicationName, Helper::chooseFile), nullptr, "Architecture Files (*.json)", nullptr);
+  QString fileName = StringHandler::getOpenFileName(this, QString("%1 - %2").arg(Helper::applicationName, Helper::chooseFile), nullptr, "Architecture Files (*.json *.sysml)", nullptr);
   if (!fileName.isEmpty()) {
     mpArchitectureTextBox->setText(fileName);
   }
@@ -543,8 +544,7 @@ void VerificationConfigurationEditor::loadModels()
   if (ok) {
     mArchitecture = ArchitectureModel();
     if (!mConfiguration.mArchitectureFile.isEmpty()) {
-      QJsonObject json;
-      ok = readJsonFile(mConfiguration.mArchitectureFile, json, &error) && mArchitecture.fromJson(json, &error);
+      ok = readArchitectureFile(mConfiguration.mArchitectureFile, mArchitecture, &error);
     }
   }
   if (ok) {

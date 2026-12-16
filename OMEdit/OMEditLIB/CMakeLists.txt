@@ -140,6 +140,7 @@ set(OMEDITLIB_SOURCES LSP/LSPClient.cpp
                       CRML/CRMLTranslatorOutputWidget.cpp
                       CRML/Bindings/BindingModel.cpp
                       CRML/Bindings/BindingEngine.cpp
+                      CRML/Bindings/SysMLArchitectureReader.cpp
                       CRML/Bindings/VerificationGenerator.cpp
                       CRML/Bindings/ModelIndexBuilder.cpp
                       CRML/Bindings/VerificationConfigurationEditor.cpp
@@ -309,6 +310,7 @@ set(OMEDITLIB_HEADERS LSP/LSPClient.h
                       CRML/CRMLTranslatorOutputWidget.h
                       CRML/Bindings/BindingModel.h
                       CRML/Bindings/BindingEngine.h
+                      CRML/Bindings/SysMLArchitectureReader.h
                       CRML/Bindings/VerificationGenerator.h
                       CRML/Bindings/ModelIndexBuilder.h
                       CRML/Bindings/VerificationConfigurationEditor.h
