@@ -1482,6 +1482,11 @@ constant Integer RT_CLOCK_USER_RESERVED = 19;
 constant Integer RT_CLOCK_FMU_BACKEND = 27;
 constant Integer RT_CLOCK_FMU_SIMCODE = 28;
 constant Integer RT_CLOCK_FMU_TEMPLATES = 31;
+/* Accumulated: the k-th --simCodeTarget of the last translation. TEMPLATES+k-1 is
+   the time of its code generation, COMPILE+k-1 the part of it that compiled
+   native code; COMPILE+k-1 is -1 when its code generation failed. */
+constant Integer RT_CLOCK_TARGET_TEMPLATES = 40;
+constant Integer RT_CLOCK_TARGET_COMPILE = 50;
 
 function readableTime
   "Returns the time in seconds formatted as a string with four significant digits."

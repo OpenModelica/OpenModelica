@@ -68,6 +68,13 @@ public constant Integer RT_CLOCK_FMU_BACKEND = 27;
 public constant Integer RT_CLOCK_FMU_SIMCODE = 28;
 public constant Integer RT_CLOCK_FMU_TEMPLATES = 31;
 
+/* The k-th --simCodeTarget accumulates the time of its code generation on
+   RT_CLOCK_TARGET_TEMPLATES+k-1, and the part of it that compiled native code
+   on RT_CLOCK_TARGET_COMPILE+k-1. For at most MAX_TARGET_CLOCKS targets. */
+public constant Integer RT_CLOCK_TARGET_TEMPLATES = 40;
+public constant Integer RT_CLOCK_TARGET_COMPILE = 50;
+public constant Integer MAX_TARGET_CLOCKS = 10;
+
 public constant Integer RT_CLOCK_NEW_BACKEND_MODULE = 29;
 public constant Integer RT_CLOCK_NEW_BACKEND_INITIALIZATION = 30;
 
