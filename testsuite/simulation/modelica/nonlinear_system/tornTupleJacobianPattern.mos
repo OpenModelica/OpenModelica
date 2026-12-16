@@ -1,0 +1,93 @@
+// name: tornTupleJacobianPattern
+// keywords: kinsol, sparsity pattern, tearing, tuple
+// status: correct
+// teardown_command: rm -f TornTupleJacobianPattern.*
+//
+// KINSOL needs the sparsity pattern of the torn system. Its residuals must be
+// in the order of the generated residual function, also for the residuals of
+// tuple and array equations.
+
+loadString("
+package TornTupleJacobianPattern
+  function state
+    input Real p;
+    output Real a, b, c;
+  algorithm
+    a := sin(p);
+    b := p*p;
+    c := exp(p);
+    annotation(Inline = false);
+  end state;
+
+  function vector
+    input Real p;
+    output Real s[3];
+  algorithm
+    (s[1], s[2], s[3]) := state(p);
+    annotation(Inline = false);
+  end vector;
+
+  function mixed
+    input Real p;
+    output Real a;
+    output Real bc[2];
+    output Real d;
+  algorithm
+    (a, bc[1], bc[2]) := state(p);
+    d := cos(p);
+    annotation(Inline = false);
+  end mixed;
+
+  partial model Base
+    Real a annotation(__OpenModelica_tearingSelect = TearingSelect.always);
+    Real b annotation(__OpenModelica_tearingSelect = TearingSelect.always);
+    Real c annotation(__OpenModelica_tearingSelect = TearingSelect.always);
+    Real p annotation(__OpenModelica_tearingSelect = TearingSelect.always);
+  equation
+    p = 0.1*(a + b + c);
+  end Base;
+
+  model Tuple
+    extends Base;
+  equation
+    (a, b, c) = state(p);
+  end Tuple;
+
+  model Array
+    extends Base;
+  equation
+    {a, b, c} = vector(p);
+  end Array;
+
+  model TupleArray
+    Real a annotation(__OpenModelica_tearingSelect = TearingSelect.always);
+    Real bc[2] annotation(__OpenModelica_tearingSelect = TearingSelect.always);
+    Real p annotation(__OpenModelica_tearingSelect = TearingSelect.always);
+  equation
+    (a, bc) = mixed(p);
+    p = 0.1*(a + bc[1] + bc[2]);
+  end TupleArray;
+end TornTupleJacobianPattern;
+"); getErrorString();
+setCommandLineOptions("--tearingMethod=cellier --forceTearing=true"); getErrorString();
+
+echo(false);
+for m in {"Tuple", "Array", "TupleArray"} loop
+  res := simulate(stringTypeName("TornTupleJacobianPattern." + m), stopTime = 0, fileNamePrefix = "TornTupleJacobianPattern." + m, simflags = "-nls=kinsol");
+  print(m + ": p = " + String(val(p, 0, res.resultFile)) + "\n");
+  messages := getErrorString();
+end for;
+echo(true);
+getErrorString();
+
+// Result:
+// true
+// ""
+// true
+// ""
+// Tuple: p = 0.128077
+// Array: p = 0.128077
+// TupleArray: p = 0.128077
+// true
+// ""
+// endResult
