@@ -145,13 +145,6 @@ package builtin
     output list<TypeVar> lst;
   end arrayList;
 
-  function arrayGet
-    replaceable type TypeVar subtypeof Any;
-    input array<TypeVar> arr;
-    input Integer index;
-    output TypeVar value;
-  end arrayGet;
-
   function arrayLength
     replaceable type TypeVar subtypeof Any;
     input array<TypeVar> arr;
@@ -163,11 +156,6 @@ package builtin
     input String s2;
     output Boolean b;
   end stringEq;
-
-  function stringInt
-    input String s1;
-    output Integer i;
-  end stringInt;
 
   function listAppend
     replaceable type TypeVar subtypeof Any;
@@ -1327,48 +1315,10 @@ package SimCodeCodegenUtil
     output String format;
   end nonlinearSystemMatrixFormat;
 
-  function absoluteClockIdxForBaseClock
-    input Integer baseClockIdx;
-    input list<SimCode.ClockedPartition> allBaseClockPartitions;
-    output Integer absBaseClockIdx;
-  end absoluteClockIdxForBaseClock;
-
-  function getClockedPartitions
-    input SimCode.SimCode simcode;
-    output list<SimCode.ClockedPartition> clockedPartitions;
-  end getClockedPartitions;
-
   function eqInfo
     input SimCode.SimEqSystem eq;
     output builtin.SourceInfo info;
   end eqInfo;
-
-  function dimsToAllIndexes
-    input DAE.Dimensions inDims;
-    output list<list<Integer>> outIndexes;
-  end dimsToAllIndexes;
-
-  function getScalarElements
-    input SimCodeVar.SimVar var;
-    output list<SimCodeVar.SimVar> elts;
-  end getScalarElements;
-
-  function getVariableIndex
-    input SimCodeVar.SimVar inVar;
-    output Integer outVariableIndex;
-  end getVariableIndex;
-
-  function getMaxSimEqSystemIndex
-    input SimCode.SimCode simCode;
-    output Integer idxOut;
-  end getMaxSimEqSystemIndex;
-
-  function getValueReference
-    input SimCodeVar.SimVar inSimVar;
-    input SimCode.SimCode inSimCode;
-    input Boolean inElimNegAliases;
-    output String outValueReference;
-  end getValueReference;
 
   function numScalarElems
     input list<SimCodeVar.SimVar> vars;
@@ -1391,37 +1341,6 @@ package SimCodeCodegenUtil
     input SimCodeVar.SimVar var;
     output Boolean b;
   end isStructuralParameter;
-
-  function isWholeArrayCref
-    input DAE.ComponentRef cref;
-    output Boolean b;
-  end isWholeArrayCref;
-
-  function isResizableSimVar
-    input SimCodeVar.SimVar var;
-    output Boolean b;
-  end isResizableSimVar;
-
-  function hasResizableVars
-    input SimCode.ModelInfo modelInfo;
-    output Boolean b;
-  end hasResizableVars;
-
-  function resizableFixedSize
-    input SimCode.ModelInfo modelInfo;
-    input Integer varType;
-    output Integer n;
-  end resizableFixedSize;
-
-  function resizableFixedStates
-    input SimCode.ModelInfo modelInfo;
-    output Integer n;
-  end resizableFixedStates;
-
-  function simVarDims
-    input SimCodeVar.SimVar var;
-    output list<DAE.Dimension> dims;
-  end simVarDims;
 
   function jacobianResultVars
     input SimCode.Sparsity sparsity;
@@ -1509,48 +1428,10 @@ package SimCodeCodegenUtil
     output list<String> subscripts;
   end arrayElementSubscripts;
 
-  function getVarIndexListByMapping
-    input HashTableCrIListArray.HashTable iVarToArrayIndexMapping;
-    input DAE.ComponentRef iVarName;
-    input Boolean iColumnMajor;
-    input String iIndexForUndefinedReferences;
-    output list<String> oVarIndexList;
-  end getVarIndexListByMapping;
-
-  function getVarIndexHeadByMapping
-    input HashTableCrIListArray.HashTable iVarToArrayIndexMapping;
-    input DAE.ComponentRef iVarName;
-    input Boolean iColumnMajor;
-    input String iIndexForUndefinedReferences;
-    output String oVarIndex;
-  end getVarIndexHeadByMapping;
-
-  function providesDirectionalDerivative
-    input SimCode.SimCode inSimCode;
-    output Boolean b;
-  end providesDirectionalDerivative;
-
-  function isVarIndexListConsecutive
-    input HashTableCrIListArray.HashTable iVarToArrayIndexMapping;
-    input DAE.ComponentRef iVarName;
-    output Boolean oIsConsecutive;
-  end isVarIndexListConsecutive;
-
   function getSubPartitions
     input list<SimCode.ClockedPartition> inPartitions;
     output list<SimCode.SubPartition> outSubPartitions;
   end getSubPartitions;
-
-  function getClockedEquations
-    input list<SimCode.SubPartition> inSubPartitions;
-    output list<SimCode.SimEqSystem> outEqs;
-  end getClockedEquations;
-
-  function getSimEqSysForIndex
-    input Integer idx;
-    input list<SimCode.SimEqSystem> allSimEqs;
-    output SimCode.SimEqSystem outSimEq;
-  end getSimEqSysForIndex;
 
   function addFunctionIndex
     input String prefix;
@@ -1688,12 +1569,6 @@ package SimCodeCodegenUtil
     output list<SimCode.SimEqSystem> eqs;
   end sortSimpleAssignmentBasedOnLhs;
 
-  function getNumContinuousEquations
-    input list<SimCode.SimEqSystem> eqs;
-    input Integer numStates;
-    output Integer n;
-  end getNumContinuousEquations;
-
   function lookupVR
     input DAE.ComponentRef cr;
     input SimCode.SimCode simCode;
@@ -1782,11 +1657,6 @@ package SimCodeFunctionUtil
     output Boolean isProtected;
   end isProtected;
 
-  function protectedVars
-    input list<SimCodeVar.SimVar> InSimVars;
-    output list<SimCodeVar.SimVar> OutSimVars;
-  end protectedVars;
-
   function makeCrefRecordExp
     input DAE.ComponentRef inCRefRecord;
     input DAE.Var inVar;
@@ -1833,11 +1703,6 @@ package SimCodeFunctionUtil
     output Boolean b;
   end isTrivialRecord;
 
-  function twodigit
-    input Integer i;
-    output String s;
-  end twodigit;
-
   function getCurrentCrefPrefix
     input SimCodeFunction.Context context;
     output String cref_pref;
@@ -1856,39 +1721,6 @@ package SimCodeFunctionUtil
   end functionBodyContext;
 
 end SimCodeFunctionUtil;
-
-package FMUExport
-  function modelDescription
-    input SimCode.SimCode simCode;
-    input String guid;
-    input String FMUVersion;
-    input String FMUType;
-    input list<String> sourceFiles;
-    output String text;
-  end modelDescription;
-
-  function defFile
-    input SimCode.SimCode simCode;
-    input String FMUVersion;
-    output String text;
-  end defFile;
-
-  function typeDefinitions
-    input SimCode.SimCode simCode;
-    output String text;
-  end typeDefinitions;
-
-  function modelDescriptionAttributes
-    input SimCode.SimCode simCode;
-    input String guid;
-    output String text;
-  end modelDescriptionAttributes;
-
-  function numberOfEventIndicators
-    input SimCode.SimCode simCode;
-    output Integer n;
-  end numberOfEventIndicators;
-end FMUExport;
 
 package BackendDAE
 
@@ -2129,10 +1961,6 @@ package System
     output Integer maxIndex;
   end tmpTickMaximum;
 
-  function getUUIDStr
-    output String uuidStr;
-  end getUUIDStr;
-
   function unescapedStringLength "Return the length of a C string literal"
     input String s;
     output Integer result;
@@ -2154,17 +1982,6 @@ package System
     output String outStr;
   end dirname;
 
-  function openModelicaPlatform
-    output String platform;
-  end openModelicaPlatform;
-
-  function gccDumpMachine
-    output String machine;
-  end gccDumpMachine;
-
-  function gccVersion
-    output String version;
-  end gccVersion;
 end System;
 
 package Autoconf
@@ -2253,14 +2070,6 @@ protected package Absyn
 end Absyn;
 
 protected package AbsynUtil
-
-  function pathString
-    input Absyn.Path path;
-    input String delimiter;
-    input Boolean usefq;
-    input Boolean reverse;
-    output String outString;
-  end pathString;
 
 end AbsynUtil;
 
@@ -3618,26 +3427,10 @@ package Util
     output String xmlString;
   end escapeModelicaStringToXmlString;
 
-  function getCurrentDateTime
-    output DateTime dt;
-  end getCurrentDateTime;
-
-   function mulStringDelimit2Int
-    input String lst;
-    input String delim;
-    output Integer i;
-  end mulStringDelimit2Int;
-
   function isCIdentifier
     input String str;
     output Boolean b;
   end isCIdentifier;
-
-  function getOption
-    replaceable type Type_a subtypeof Any;
-    input Option<Type_a> inOption;
-    output Type_a out;
-  end getOption;
 
 end Util;
 
@@ -3679,13 +3472,6 @@ package List
     output list<Type_a> outTypeALst;
     replaceable type Type_a subtypeof Any;
   end union;
-
-  function lastN
-    input list<Type_a> inTypeALst1;
-     input Integer inN;
-    output list<Type_a> outTypeALst;
-    replaceable type Type_a subtypeof Any;
-  end lastN;
 
   function zip
     replaceable type Type_b subtypeof Any;
@@ -3858,11 +3644,6 @@ package ComponentReference
     output DAE.ComponentRef outCrefIdent;
   end makeUntypedCrefIdent;
 
-  function crefToPathIgnoreSubs
-    input DAE.ComponentRef inComponentRef;
-    output Absyn.Path outPath;
-  end crefToPathIgnoreSubs;
-
   function isStartCref
     input DAE.ComponentRef cr;
     output Boolean b;
@@ -3998,31 +3779,10 @@ package Expression
     output DAE.Dimensions outDims;
   end expDimensions;
 
-  function dimensionsList
-    input DAE.Dimensions inDims;
-    output list<Integer> outValues;
-  end dimensionsList;
-
   function hasZeroDimension
     input DAE.Dimensions inDims;
     output Boolean hasZeroDimension;
   end hasZeroDimension;
-
-  function getClockInterval
-    input DAE.ClockKind inClk;
-    output DAE.Exp outIntvl;
-  end getClockInterval;
-
-  function dimensionSizeExpHandleUnkown
-  "Converts (extracts) a dimension to an expression.
-  This function will change unknown dims to DAE.ICONST(-1).
-  we use it to handle unknown dims in code generation. unknown dims
-  are okay if the variable is a function input (it's just holds the slot
-  and will not be generated). Otherwise it's an error
-  since it shouldn't have reached there."
-    input DAE.Dimension dim;
-    output DAE.Exp exp;
-  end dimensionSizeExpHandleUnkown;
 
   function hasUnknownDims
     input list<DAE.Dimension> dims;
@@ -4043,10 +3803,6 @@ package Expression
 end Expression;
 
 protected package ExpressionDump
-  function binopSymbol
-    input DAE.Operator inOperator;
-    output String outString;
-  end binopSymbol;
 end ExpressionDump;
 
 package ExpressionBasics
@@ -4097,13 +3853,6 @@ package Config
   function simCodeLowered
     output Boolean lowered;
   end simCodeLowered;
-
-  function simulationCodeTarget
-  "@author: adrpo
-   returns: 'clang', 'msvc' or 'wsl'
-   usage: omc [--target=clang|msvc|wsl], default to 'clang'."
-    output String outCodeTarget;
-  end simulationCodeTarget;
 
   function profileHtml
     output Boolean outBoolean;
@@ -4215,11 +3964,6 @@ package Flags
     output String outValue;
   end getConfigString;
 
-  function getConfigStringList
-    input ConfigFlag inFlag;
-    output list<String> outValue;
-  end getConfigStringList;
-
 end Flags;
 package FlagsUtil
   function set
@@ -4288,10 +4032,6 @@ package TypesDump
 end TypesDump;
 
 package Types
-  function arrayElementType
-    input DAE.Type inType;
-    output DAE.Type outType;
-  end arrayElementType;
   function getDimensionSizes
     input DAE.Type inType;
     output list<Integer> outIntegerLst;
@@ -4305,10 +4045,6 @@ package Types
     input DAE.Type ty;
     output Boolean b;
   end isArrayWithUnknownDimension;
-  function unboxedType
-    input DAE.Type boxedType;
-    output DAE.Type ty;
-  end unboxedType;
 end Types;
 
 package HashTableCrIListArray

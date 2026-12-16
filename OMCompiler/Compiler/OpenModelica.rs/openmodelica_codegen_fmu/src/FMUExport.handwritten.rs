@@ -1,5 +1,5 @@
 // mmtorust-replaces: modelDescription translateModelDescription lsDaeManifest terminalsAndIcons
-// mmtorust-replaces: simulationFlagsJson defFile typeDefinitions modelDescriptionAttributes
+// mmtorust-replaces: simulationFlagsJson defFile
 // mmtorust-replaces: numberOfEventIndicators
 // mmtorust-exports: buildDescription write_file model_name_prefix
 
@@ -97,18 +97,6 @@ pub fn defFile(simCode: Ref<SimCode::SimCode>, FMUVersion: ArcStr) -> Result<Arc
             w.lit("_fmiGetSpecificDerivatives @45");
         }
     });
-    Ok(w.out.into())
-}
-
-pub fn typeDefinitions(simCode: Ref<SimCode::SimCode>) -> Result<ArcStr> {
-    let mut w = TextWriter::new();
-    Md::new(&simCode)?.type_definitions2(&mut w)?;
-    Ok(w.out.into())
-}
-
-pub fn modelDescriptionAttributes(simCode: Ref<SimCode::SimCode>, guid: ArcStr) -> Result<ArcStr> {
-    let mut w = TextWriter::new();
-    attributes(&mut w, &simCode, &guid, false)?;
     Ok(w.out.into())
 }
 

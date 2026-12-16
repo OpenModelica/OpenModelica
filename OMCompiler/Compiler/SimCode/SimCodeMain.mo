@@ -69,10 +69,9 @@ import BackendVariable;
 import ClockIndexes;
 import CevalScriptBackend;
 import CodegenC;
-import CodegenFMUCpp;
+import CppCodegen;
 import FMUExport;
 import FMUExportC;
-import CodegenCpp;
 import CodegenWasmJit;
 import Config;
 import DAEMode;
@@ -684,7 +683,7 @@ end writeExternalFunctionsFile;
 protected function callTargetTemplatesCPP
   input SimCode.SimCode iSimCode;
 algorithm
-  Tpl.tplNoret(CodegenCpp.translateModel, iSimCode);
+  CppCodegen.translateModel(iSimCode);
 end callTargetTemplatesCPP;
 
 protected function visualizationCadFiles
@@ -1443,7 +1442,7 @@ algorithm
       then ();
     case (_,"Cpp")
       algorithm
-        Tpl.tplNoret(function CodegenFMUCpp.translateModel(in_a_FMUVersion=FMUVersion, in_a_FMUType=FMUType, in_a_sourceFiles={}), simCode);
+        CppCodegen.translateModelFMU(simCode, FMUVersion, FMUType, {});
         // dump modelInstance.json so the FMU makefile can filter out the
         // requested extra annotations (see flag --fmiExtraAnnotations)
         if Flags.getConfigString(Flags.FMI_EXTRA_ANNOTATIONS) <> "" then

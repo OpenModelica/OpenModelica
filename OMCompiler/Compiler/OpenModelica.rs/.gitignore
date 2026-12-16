@@ -94,10 +94,7 @@ openmodelica_codegen/src/CodegenMidToC.rs
 openmodelica_codegen/src/CodegenUtilSimulation.rs
 openmodelica_codegen_c/src/CodegenC.rs
 openmodelica_codegen_cfunctions/src/CodegenCFunctions.rs
-openmodelica_codegen_cpp/src/CodegenCpp.rs
-openmodelica_codegen_cpp_common/src/CodegenCppCommon.rs
-openmodelica_codegen_cpp_common/src/CodegenCppInit.rs
-openmodelica_codegen_cpp_ext/src/CodegenFMUCpp.rs
+openmodelica_codegen_cpp/src/CppCodegen.rs
 openmodelica_codegen_fmu/src/FMUExport.rs
 openmodelica_codegen_fmu/src/FMUImport.rs
 openmodelica_codegen_fmu_c/src/FMUExportC.rs
@@ -398,8 +395,6 @@ openmodelica_codegen/src/lib.rs
 openmodelica_codegen_c/src/lib.rs
 openmodelica_codegen_cfunctions/src/lib.rs
 openmodelica_codegen_cpp/src/lib.rs
-openmodelica_codegen_cpp_common/src/lib.rs
-openmodelica_codegen_cpp_ext/src/lib.rs
 openmodelica_codegen_fmu/src/lib.rs
 openmodelica_codegen_fmu_c/src/lib.rs
 openmodelica_codegen_graphml/src/lib.rs

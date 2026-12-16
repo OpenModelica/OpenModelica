@@ -93,21 +93,6 @@ public function defFile
   external "C" text = FMUExport_defFile(simCode, FMUVersion);
 end defFile;
 
-public function typeDefinitions
-  "The TypeDefinitions element of an FMI 2.0 modelDescription.xml."
-  input SimCode.SimCode simCode;
-  output String text;
-  external "C" text = FMUExport_typeDefinitions(simCode);
-end typeDefinitions;
-
-public function modelDescriptionAttributes
-  "The attributes of the fmiModelDescription element of FMI 2.0."
-  input SimCode.SimCode simCode;
-  input String guid;
-  output String text;
-  external "C" text = FMUExport_modelDescriptionAttributes(simCode, guid);
-end modelDescriptionAttributes;
-
 public function numberOfEventIndicators
   input SimCode.SimCode simCode;
   output Integer n;

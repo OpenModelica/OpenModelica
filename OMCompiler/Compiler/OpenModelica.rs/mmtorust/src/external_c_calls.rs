@@ -186,13 +186,15 @@ fn registry() -> &'static BTreeMap<&'static str, Fallibility> {
         m.insert("FMUExport_terminalsAndIcons", Fallible);
         m.insert("FMUExport_simulationFlagsJson", Fallible);
         m.insert("FMUExport_defFile", Fallible);
-        m.insert("FMUExport_typeDefinitions", Fallible);
-        m.insert("FMUExport_modelDescriptionAttributes", Fallible);
         m.insert("FMUExport_numberOfEventIndicators", Fallible);
 
         // ── FMUExportC.mo: FMUExportC.handwritten.rs ───────────────────────
         m.insert("FMUExportC_translateModel", Fallible);
         m.insert("FMUExportC_settingsFile", Fallible);
+
+        // ── CppCodegen.mo: CppCodegen.handwritten.rs ───────────────────────
+        m.insert("CppCodegen_translateModel", Fallible);
+        m.insert("CppCodegen_translateModelFMU", Fallible);
 
         // ── FMUImport.mo: FMUImport.handwritten.rs ─────────────────────────
         m.insert("FMUImport_importFMUModelica", Fallible);
