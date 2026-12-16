@@ -2605,12 +2605,6 @@ algorithm
       then
         Statement.WHILE(e1, body, stmt.source);
 
-    case Statement.FAILURE()
-      algorithm
-        body := flattenStatements(stmt.body, prefix);
-      then
-        Statement.FAILURE(body, stmt.source);
-
     else stmt;
   end match;
 end flattenStatement;

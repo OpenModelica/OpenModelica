@@ -976,14 +976,6 @@ impl W {
     }
 
     fn sc_statement(&mut self, stmt: &SCode::Statement, o: &O) -> R {
-        if self.sc_statement_no_semicolon(stmt, o)? {
-            self.text(";");
-        }
-        Ok(())
-    }
-
-    /// Returns whether anything was written.
-    fn sc_statement_no_semicolon(&mut self, stmt: &SCode::Statement, o: &O) -> Result<bool> {
         use SCode::Statement as S;
         let comment = match stmt {
             S::ALG_ASSIGN {
@@ -1064,7 +1056,7 @@ impl W {
             S::ALG_WHEN_A { branches, comment, .. } => {
                 let mut it = branches.into_iter();
                 let Some((cond, body)) = it.next() else {
-                    return Ok(false);
+                    return Ok(());
                 };
                 self.text("when ");
                 self.exp(cond)?;
@@ -1110,19 +1102,6 @@ impl W {
                 self.text("continue");
                 Some(comment)
             }
-            S::ALG_FAILURE { stmts, comment, .. } => {
-                self.text("failure(");
-                if stmts.is_empty() {
-                    self.text("...");
-                } else {
-                    self.iter(stmts, Sep::Str("; "), |w, s, _| {
-                        w.sc_statement_no_semicolon(s, o)?;
-                        Ok(())
-                    })?;
-                }
-                self.text(")");
-                Some(comment)
-            }
             S::ALG_TRY {
                 body,
                 elseBody,
@@ -1140,6 +1119,7 @@ impl W {
         if let Some(c) = comment {
             self.sc_comment(c, o)?;
         }
-        Ok(true)
+        self.text(";");
+        Ok(())
     }
 }

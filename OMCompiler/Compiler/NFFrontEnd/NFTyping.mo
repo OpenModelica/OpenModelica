@@ -3659,12 +3659,6 @@ algorithm
       then
         Statement.WHILE(e1, sts1, st.source);
 
-    case Statement.FAILURE()
-      algorithm
-        sts1 := list(typeStatement(bst, context) for bst in st.body);
-      then
-        Statement.FAILURE(sts1, st.source);
-
     else st;
   end match;
 end typeStatement;

@@ -2957,12 +2957,9 @@ fn equation_item(input: &mut TokenInput) -> ModalResult<EquationItem> {
         Some(TK::If) => if_equation_e(input)?,
         Some(TK::For) | Some(TK::Parfor) => for_equation_e(input)?,
         Some(TK::When) => when_equation_e(input)?,
+        #[cfg(feature = "metamodelica_sources")]
         Some(TK::Failure) => failure_equation(input)?,
         Some(TK::Connect) => connect_equation(input)?,
-        // Only `equality(`: a bare `equality` is an ordinary identifier.
-        Some(TK::Equality) if matches!(input.get(1).map(|tok| &tok.kind), Some(TK::LParen)) => {
-            equality_equation(input)?
-        }
         _ => equality_or_noretcall_equation(input)?,
     };
     let comment = comment(input)?;
@@ -3199,6 +3196,7 @@ fn when_equation_e(input: &mut TokenInput) -> ModalResult<Equation> {
     })
 }
 
+#[cfg(feature = "metamodelica_sources")]
 fn failure_equation(input: &mut TokenInput) -> ModalResult<Equation> {
     skip_tok(input)?; // Failure
     t(TK::LParen).parse_next(input)?;
@@ -3206,66 +3204,6 @@ fn failure_equation(input: &mut TokenInput) -> ModalResult<Equation> {
     t(TK::RParen).parse_next(input)?;
     Ok(Equation::EQ_FAILURE {
         equ: metamodelica::Ref::new(body),
-    })
-}
-
-/// `equality(e1 = e2)` — MetaModelica's primitive equality equation
-/// (`EQUALITY LPAR expression EQUALS expression RPAR` in the ANTLR grammar),
-/// represented like there: a no-return call to `equality` with the two
-/// operands as positional arguments.
-fn equality_equation(input: &mut TokenInput) -> ModalResult<Equation> {
-    skip_tok(input)?; // Equality
-    t(TK::LParen).parse_next(input)?;
-    let lhs = cut_err(expression)
-        .context(StrContext::Label("left operand of equality()"))
-        .parse_next(input)?;
-    cut_err(t(TK::Equal))
-        .context(StrContext::Label("'=' in equality equation"))
-        .parse_next(input)?;
-    let rhs = cut_err(expression)
-        .context(StrContext::Label("right operand of equality()"))
-        .parse_next(input)?;
-    cut_err(t(TK::RParen))
-        .context(StrContext::Label("')' closing equality()"))
-        .parse_next(input)?;
-    Ok(Equation::EQ_NORETCALL {
-        functionName: metamodelica::Ref::new(ComponentRef::CREF_IDENT {
-            name: literal!("equality"),
-            subscripts: nil(),
-        }),
-        functionArgs: metamodelica::Ref::new(FunctionArgs::FUNCTIONARGS {
-            args: cons(metamodelica::Ref::new(lhs), cons(metamodelica::Ref::new(rhs), nil())),
-            argNames: nil(),
-        }),
-    })
-}
-
-/// `equality(e1 := e2)` — the algorithm-section form of [`equality_equation`]
-/// (`EQUALITY LPAR expression ASSIGN expression RPAR`).
-fn equality_algorithm(input: &mut TokenInput) -> ModalResult<Algorithm> {
-    skip_tok(input)?; // Equality
-    t(TK::LParen).parse_next(input)?;
-    let lhs = cut_err(expression)
-        .context(StrContext::Label("left operand of equality()"))
-        .parse_next(input)?;
-    cut_err(t(TK::Assign))
-        .context(StrContext::Label("':=' in equality statement"))
-        .parse_next(input)?;
-    let rhs = cut_err(expression)
-        .context(StrContext::Label("right operand of equality()"))
-        .parse_next(input)?;
-    cut_err(t(TK::RParen))
-        .context(StrContext::Label("')' closing equality()"))
-        .parse_next(input)?;
-    Ok(Algorithm::ALG_NORETCALL {
-        functionCall: metamodelica::Ref::new(ComponentRef::CREF_IDENT {
-            name: literal!("equality"),
-            subscripts: nil(),
-        }),
-        functionArgs: metamodelica::Ref::new(FunctionArgs::FUNCTIONARGS {
-            args: cons(metamodelica::Ref::new(lhs), cons(metamodelica::Ref::new(rhs), nil())),
-            argNames: nil(),
-        }),
     })
 }
 
@@ -3323,6 +3261,7 @@ fn algorithm_item(input: &mut TokenInput) -> ModalResult<AlgorithmItem> {
         Some(TK::While) => while_algorithm(input)?,
         Some(TK::When) => when_algorithm(input)?,
         Some(TK::Try) => try_algorithm(input)?,
+        #[cfg(feature = "metamodelica_sources")]
         Some(TK::Failure) => failure_algorithm(input)?,
         Some(TK::Return) => {
             skip_tok(input)?;
@@ -3335,10 +3274,6 @@ fn algorithm_item(input: &mut TokenInput) -> ModalResult<AlgorithmItem> {
         Some(TK::Continue) => {
             skip_tok(input)?;
             Algorithm::ALG_CONTINUE {}
-        }
-        // Only `equality(`: a bare `equality` is an ordinary identifier.
-        Some(TK::Equality) if matches!(input.get(1).map(|tok| &tok.kind), Some(TK::LParen)) => {
-            equality_algorithm(input)?
         }
         _ => assign_clause_a(input)?,
     };
@@ -3692,6 +3627,7 @@ fn try_algorithm(input: &mut TokenInput) -> ModalResult<Algorithm> {
     })
 }
 
+#[cfg(feature = "metamodelica_sources")]
 fn failure_algorithm(input: &mut TokenInput) -> ModalResult<Algorithm> {
     skip_tok(input)?; // Failure
     t(TK::LParen).parse_next(input)?;
@@ -3826,6 +3762,7 @@ fn element_modification_or_replaceable(input: &mut TokenInput) -> ModalResult<El
 // Match expression helpers
 // ---------------------------------------------------------------------------
 
+#[cfg(feature = "metamodelica_sources")]
 fn match_case_body(input: &mut TokenInput) -> ModalResult<Absyn::ClassPart> {
     match peek_kind(input) {
         /*
@@ -3861,6 +3798,7 @@ fn match_case_body(input: &mut TokenInput) -> ModalResult<Absyn::ClassPart> {
     }
 }
 
+#[cfg(feature = "metamodelica_sources")]
 fn local_clause(input: &mut TokenInput) -> ModalResult<List<metamodelica::Ref<Absyn::ElementItem>>> {
     if !matches!(peek_kind(input), Some(TK::Local)) {
         return Ok(metamodelica::nil());
@@ -3884,6 +3822,7 @@ fn local_clause(input: &mut TokenInput) -> ModalResult<List<metamodelica::Ref<Ab
     Ok(result.reverse())
 }
 
+#[cfg(feature = "metamodelica_sources")]
 fn match_onecase(input: &mut TokenInput) -> ModalResult<Absyn::Case> {
     let case_start = *input;
     match next_tok(input)? {
@@ -3900,7 +3839,6 @@ fn match_onecase(input: &mut TokenInput) -> ModalResult<Absyn::Case> {
     } else {
         None
     };
-    let comment = None; // string_comment(input)?;
     let localDecls = local_clause(input)?;
     let classPart = match_case_body(input)?;
     // `onecase` consumes the trailing `;` before its action runs, so both
@@ -3919,11 +3857,11 @@ fn match_onecase(input: &mut TokenInput) -> ModalResult<Absyn::Case> {
         classPart: metamodelica::Ref::new(classPart),
         result: metamodelica::Ref::new(result),
         resultInfo: parser_info(&then_start, input),
-        comment,
         info: parser_info(&case_start, input),
     })
 }
 
+#[cfg(feature = "metamodelica_sources")]
 fn match_cases(input: &mut TokenInput) -> ModalResult<List<Absyn::Case>> {
     let mut cases: List<Absyn::Case> = metamodelica::nil();
     loop {
@@ -3936,7 +3874,6 @@ fn match_cases(input: &mut TokenInput) -> ModalResult<List<Absyn::Case>> {
                 cut_err(t(TK::Else))
                     .context(StrContext::Label("else"))
                     .parse_next(input)?;
-                let comment = None; // string_comment(input)?;
                 let localDecls = local_clause(input)?;
                 // `cases2` (Modelica.g) anchors the result info at the
                 // `then` keyword when one is present and at the `else`
@@ -3968,7 +3905,6 @@ fn match_cases(input: &mut TokenInput) -> ModalResult<List<Absyn::Case>> {
                         classPart: metamodelica::Ref::new(classPart),
                         result: metamodelica::Ref::new(result),
                         resultInfo: parser_info(&result_start, input),
-                        comment,
                         info: parser_info(&else_start, input),
                     },
                     cases,
@@ -3981,6 +3917,7 @@ fn match_cases(input: &mut TokenInput) -> ModalResult<List<Absyn::Case>> {
     Ok(cases.reverse())
 }
 
+#[cfg(feature = "metamodelica_sources")]
 fn match_expression(input: &mut TokenInput) -> ModalResult<Absyn::Exp> {
     let matchTy = match next_tok(input)? {
         TK::Match => Absyn::MatchType::MATCH {},
@@ -3988,7 +3925,6 @@ fn match_expression(input: &mut TokenInput) -> ModalResult<Absyn::Exp> {
         _ => return Err(ErrMode::Backtrack(ContextError::default())),
     };
     let inputExp = expression(input)?;
-    let comment = None; // string_comment(input)?;
     let localDecls = local_clause(input)?;
     let cases = cut_err(match_cases)
         .context(StrContext::Label(match matchTy {
@@ -4009,7 +3945,6 @@ fn match_expression(input: &mut TokenInput) -> ModalResult<Absyn::Exp> {
         inputExp: metamodelica::Ref::new(inputExp),
         localDecls,
         cases: to_rc_list(cases),
-        comment,
     })
 }
 
@@ -4111,6 +4046,7 @@ fn expression_inner(input: &mut TokenInput) -> ModalResult<Absyn::Exp> {
         .unwrap_or_else(metamodelica_enabled);
     match peek_kind(input) {
         Some(TK::If) => return if_expression(input),
+        #[cfg(feature = "metamodelica_sources")]
         Some(TK::Match) | Some(TK::Matchcontinue) => return match_expression(input),
         Some(TK::Function) => {
             let start = *input;
@@ -5658,6 +5594,7 @@ mod tests {
     }
 
     #[test]
+    #[cfg(feature = "metamodelica_sources")]
     fn parse_absyn() {
         let code = std::fs::read_to_string("tests/data/Absyn.mo").expect("Absyn.mo not found");
         if let Err(e) = parse(&code, "Absyn.mo", "Absyn.mo", Grammar::MetaModelica, false, 0.0) {
@@ -5836,6 +5773,7 @@ end P;\n\
     }
 
     #[test]
+    #[cfg(feature = "metamodelica_sources")]
     fn match_local_comments_are_kept() {
         // ANTLR3 `local_clause` returns its `element_list` with the comments.
         let code = "\
@@ -6023,6 +5961,7 @@ end P;\n\
     }
 
     #[test]
+    #[cfg(feature = "metamodelica_sources")]
     fn parse_codegen_c() {
         let code = std::fs::read_to_string("tests/data/CodegenC.mo").expect("CodegenC.mo not found");
         if let Err(e) = parse(&code, "CodegenC.mo", "CodegenC.mo", Grammar::MetaModelica, false, 0.0) {
