@@ -5,14 +5,14 @@
 
 setCommandLineOptions("--newBackend --simCodeTarget=C -d=-disableDirectionalDerivatives"); getErrorString();
 loadFile("DirectionalParameters.mo"); getErrorString();
-buildModelFMU(DirectionalParameters, version="3.0", fmuType="me"); getErrorString();
-system("\"" + (if getEnvironmentVar("FMPY_TOOL") == "" then "python3" else getEnvironmentVar("FMPY_TOOL")) + "\" ../../check_fmi3_directional_derivatives_fmpy.py DirectionalParameters.fmu default-parameters"); getErrorString();
+fmu := buildModelFMU(DirectionalParameters, version="3.0", fmuType="me"); getErrorString();
+if fmu <> "" then system("\"" + (if getEnvironmentVar("FMPY_TOOL") == "" then "python3" else getEnvironmentVar("FMPY_TOOL")) + "\" ../../check_fmi3_directional_derivatives_fmpy.py DirectionalParameters.fmu default-parameters") else 1; getErrorString();
 setCommandLineOptions("-d=fmiDirectionalParameters,fmiAdjointParameters --simCodeScalarize=false"); getErrorString();
-buildModelFMU(DirectionalParameters, version="3.0", fmuType="me"); getErrorString();
-system("\"" + (if getEnvironmentVar("FMPY_TOOL") == "" then "python3" else getEnvironmentVar("FMPY_TOOL")) + "\" ../../check_fmi3_directional_derivatives_fmpy.py DirectionalParameters.fmu parameters"); getErrorString();
+fmu := buildModelFMU(DirectionalParameters, version="3.0", fmuType="me"); getErrorString();
+if fmu <> "" then system("\"" + (if getEnvironmentVar("FMPY_TOOL") == "" then "python3" else getEnvironmentVar("FMPY_TOOL")) + "\" ../../check_fmi3_directional_derivatives_fmpy.py DirectionalParameters.fmu parameters") else 1; getErrorString();
 setCommandLineOptions("-d=fmiDirectionalParameters,fmiAdjointParameters --simCodeScalarize=true"); getErrorString();
-buildModelFMU(DirectionalParameters, version="3.0", fmuType="me"); getErrorString();
-system("\"" + (if getEnvironmentVar("FMPY_TOOL") == "" then "python3" else getEnvironmentVar("FMPY_TOOL")) + "\" ../../check_fmi3_directional_derivatives_fmpy.py DirectionalParameters.fmu parameters"); getErrorString();
+fmu := buildModelFMU(DirectionalParameters, version="3.0", fmuType="me"); getErrorString();
+if fmu <> "" then system("\"" + (if getEnvironmentVar("FMPY_TOOL") == "" then "python3" else getEnvironmentVar("FMPY_TOOL")) + "\" ../../check_fmi3_directional_derivatives_fmpy.py DirectionalParameters.fmu parameters") else 1; getErrorString();
 
 // Result:
 // true
