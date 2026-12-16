@@ -31,7 +31,7 @@ set(OM_LLVM_LIBDIR "")
 set(OM_LLVM_LIBNAME "")
 # The runtime search path of libOpenModelicaCompiler for libLLVM.
 set(OM_LLVM_RPATH "")
-# The lld that omc runs when it is not installed in bin/.
+# The lld that bin/lld links to without OM_LLVM_ROOT.
 set(OM_LLD "")
 
 if(OM_LLVM_ROOT)
@@ -88,11 +88,7 @@ if(_om_llvm_lib)
   string(REGEX REPLACE "^lib" "" OM_LLVM_LIBNAME "${OM_LLVM_LIBNAME}")
 endif()
 
-if(NOT OM_LLVM_ROOT)
-  return()
-endif()
-
-# Called once CMAKE_INSTALL_LIBDIR is final. omc runs lld as
+# Called once CMAKE_INSTALL_LIBDIR is final. omc and OMEdit run bin/lld as
 # `lld -flavor gnu|darwin|link`.
 #  - Windows: both next to omc.exe, where DLLs are found.
 #  - macOS: libLLVM in lib/, where lld's rpath @loader_path/../lib finds it;
@@ -101,6 +97,14 @@ endif()
 #  - Linux: libLLVM next to libOpenModelicaCompiler.so (RUNPATH $ORIGIN); the
 #    install changes lld's RUNPATH from LLVM's layout to OM's.
 function(om_llvm_install)
+  if(NOT OM_LLVM_ROOT)
+    if(OM_LLD)
+      set(bindir "\$ENV{DESTDIR}\${CMAKE_INSTALL_PREFIX}/${CMAKE_INSTALL_BINDIR}")
+      install(CODE "file(MAKE_DIRECTORY \"${bindir}\")
+                    file(CREATE_LINK \"${OM_LLD}\" \"${bindir}/lld${CMAKE_EXECUTABLE_SUFFIX}\" COPY_ON_ERROR SYMBOLIC)" COMPONENT omc)
+    endif()
+    return()
+  endif()
   install(PROGRAMS "${_om_lld}" DESTINATION "${CMAKE_INSTALL_BINDIR}" COMPONENT omc)
   if(WIN32)
     install(FILES "${OM_LLVM_DYLIB}" DESTINATION "${CMAKE_INSTALL_BINDIR}" COMPONENT omc)

@@ -194,7 +194,7 @@ private:
   bool validate();
   void initializeFields(bool isReSimulate, SimulationOptions simulationOptions);
   void applySimulationOptions(SimulationOptions simulationOptions);
-  bool translateModel(QString simulationParameters, bool build);
+  bool translateModel(QString simulationParameters);
   SimulationOptions createSimulationOptions();
   void createAndShowSimulationOutputWidget(const SimulationOptions &simulationOptions);
   void showSimulationOutputWidget(SimulationOutputWidget *pSimulationOutputWidget);

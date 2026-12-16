@@ -180,7 +180,7 @@ algorithm
   if Testsuite.isRunning() then
     System.appendFile(Testsuite.getTempFilesFile(),
       fileEXE + "\n" + fileDLL + "\n" + fileLOG + "\n" + fileprefix + ".o\n" + fileprefix + ".libs\n" +
-      fileprefix + "_records.o\n" + fileprefix + "_res.mat\n");
+      fileprefix + "_records.o\n" + fileprefix + "_res.mat\n" + fileprefix + ".lld.rsp\n");
   end if;
 
   // The objects of a lowered model link with the lld of the installation.

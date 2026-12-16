@@ -1,6 +1,7 @@
 *_info.json
 *.bin
 *.fail_log
+*.lld.rsp
 *.log
 *.o
 *.so

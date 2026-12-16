@@ -9401,6 +9401,18 @@ Può causare un elevato overhead, ma nessun valore viene perso.</translation>
         <translation>Compilazione</translation>
     </message>
     <message>
+        <source>Phase</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Time [s]</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Times</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
         <source>Post compiling %1.</source>
         <translation>Post-compilazione di %1.</translation>
     </message>
@@ -9503,6 +9515,26 @@ Può causare un elevato overhead, ma nessun valore viene perso.</translation>
     <message>
         <source>Simulation of %1 cancelled.</source>
         <translation>Simulazione di %1 annullata.</translation>
+    </message>
+    <message>
+        <source>Frontend</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Backend</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>SimCode</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Templates</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Total</source>
+        <translation type="unfinished"></translation>
     </message>
     <message>
         <source>Cancelling simulation of %1…</source>

@@ -5,8 +5,10 @@
 //! needs no start files. On Linux and macOS it needs no C library at link time;
 //! on Windows lld makes the import libraries of the C runtime from the DLLs that
 //! omc has loaded. A model with C sources is left to the makefile.
+//!
+//! The translation writes the arguments of lld to `<model>.lld.rsp`; omc and
+//! OMEdit run `<omhome>/bin/lld -flavor <flavor> @<model>.lld.rsp`.
 
-use std::cell::RefCell;
 use std::path::{Path, PathBuf};
 
 /// What the makefile of a model links.
@@ -19,13 +21,27 @@ pub(super) struct Inputs {
     pub(super) runtime: String,
 }
 
-thread_local! {
-    /// The inputs of the model of the last `nativeEquations`.
-    static INPUTS: RefCell<Option<Inputs>> = const { RefCell::new(None) };
+fn rsp_file(prefix: &str) -> String {
+    format!("{prefix}.lld.rsp")
 }
 
-pub(super) fn remember(inputs: Inputs) {
-    INPUTS.with_borrow_mut(|i| *i = Some(inputs));
+/// Write `<prefix>.lld.rsp` in the current directory, or remove an old one
+/// when lld cannot link the model.
+pub(super) fn write_rsp(inputs: &Inputs) {
+    let file = rsp_file(&inputs.prefix);
+    let text = inputs
+        .files
+        .iter()
+        .all(|f| f.ends_with(super::native::OBJECT_EXT))
+        .then(|| {
+            let host = Host::new()?;
+            Some(rsp_text(host.install.os, &host.args(inputs)?))
+        })
+        .flatten();
+    let _ = match text {
+        Some(text) => std::fs::write(&file, text),
+        None => std::fs::remove_file(&file),
+    };
 }
 
 /// What [`link_model`] did.
@@ -38,21 +54,20 @@ pub(super) enum Linked {
     Failed = 2,
 }
 
-/// Link `<work_dir>/<prefix>` from the inputs of the last `nativeEquations`
-/// for `prefix`.
+/// Link `<work_dir>/<prefix>` from `<prefix>.lld.rsp`.
 pub(super) fn link_model(prefix: &str, work_dir: &str, log: &str) -> Linked {
-    let args = INPUTS.with_borrow(|i| {
-        let i = i
-            .as_ref()
-            .filter(|i| i.prefix == prefix && i.files.iter().all(|f| f.ends_with(super::native::OBJECT_EXT)))?;
-        Host::new()?.args(i)
-    });
-    let Some(args) = args else {
+    let dir = if work_dir.is_empty() { "." } else { work_dir };
+    let rsp = rsp_file(prefix);
+    let Some(install) = Install::find().filter(|_| Path::new(dir).join(&rsp).exists()) else {
         return Linked::NotHere;
     };
-    let dir = if work_dir.is_empty() { "." } else { work_dir };
-    let out = std::process::Command::new(&args.lld)
-        .args(&args.args)
+    let args = [
+        "-flavor".to_string(),
+        install.os.flavor().to_string(),
+        format!("@{rsp}"),
+    ];
+    let out = std::process::Command::new(&install.lld)
+        .args(&args)
         .current_dir(dir)
         .output();
     let (ok, text) = match out {
@@ -61,28 +76,22 @@ pub(super) fn link_model(prefix: &str, work_dir: &str, log: &str) -> Linked {
             t.push_str(&String::from_utf8_lossy(&o.stderr));
             (o.status.success(), t)
         }
-        Err(e) => (false, format!("{}: {e}\n", args.lld)),
+        Err(e) => (false, format!("{}: {e}\n", install.lld)),
     };
-    let header = format!("{} {}\n", args.lld, args.args.join(" "));
+    let header = format!("{} {}\n", install.lld, args.join(" "));
     let _ = std::fs::write(log, header + &text);
     if !ok {
         return Linked::Failed;
     }
     let exe = Path::new(dir).join(format!("{prefix}{}", std::env::consts::EXE_SUFFIX));
     let _ = std::fs::remove_file(&exe);
-    match std::fs::copy(&args.launcher, &exe) {
+    match std::fs::copy(&install.launcher, &exe) {
         Ok(_) => Linked::Done,
         Err(e) => {
-            let _ = std::fs::write(log, format!("{}: {e}\n", args.launcher));
+            let _ = std::fs::write(log, format!("{}: {e}\n", install.launcher));
             Linked::Failed
         }
     }
-}
-
-struct Args {
-    lld: String,
-    args: Vec<String>,
-    launcher: String,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -92,22 +101,28 @@ enum Os {
     Windows,
 }
 
-/// The files of the installation and of the system that a link uses.
-struct Host {
-    os: Os,
-    /// `std::env::consts::ARCH`
-    arch: &'static str,
-    home: String,
-    lib_dir: String,
-    lld: String,
-    launcher: String,
-    /// Linux: the directories of the C library. Windows: the import libraries
-    /// of the C runtime.
-    system: Vec<String>,
+impl Os {
+    fn flavor(self) -> &'static str {
+        match self {
+            Os::Linux => "gnu",
+            Os::MacOs => "darwin",
+            Os::Windows => "link",
+        }
+    }
 }
 
-impl Host {
-    fn new() -> Option<Host> {
+/// The files of the installation that a link runs.
+struct Install {
+    os: Os,
+    home: String,
+    lib_dir: String,
+    /// `<home>/bin/lld`, installed by cmake/OMCLLVM.cmake.
+    lld: String,
+    launcher: String,
+}
+
+impl Install {
+    fn find() -> Option<Install> {
         let os = match () {
             _ if cfg!(target_os = "linux") => Os::Linux,
             _ if cfg!(target_os = "macos") => Os::MacOs,
@@ -120,41 +135,44 @@ impl Host {
             .to_string();
         let lib_dir = format!("{home}/lib/{}/omc", openmodelica_util::Autoconf::triple);
         let launcher = format!("{lib_dir}/omc_launcher{exe}");
-        if !Path::new(&launcher).exists() {
-            return None;
-        }
-        // The lld installed with omc (cmake/OMCLLVM.cmake), else the one that
-        // the build found.
-        let installed = format!("{home}/bin/lld{exe}");
-        let lld = [Some(installed.as_str()), option_env!("OMC_LLD")]
-            .into_iter()
-            .flatten()
-            .find(|p| Path::new(p).exists())?
-            .to_string();
-        let arch = std::env::consts::ARCH;
-        let system = match os {
-            Os::Linux => c_library_dirs(),
-            Os::MacOs => Vec::new(),
-            Os::Windows => import_libs(&lld, &c_runtime_dlls()?, machine(arch))?,
-        };
-        Some(Host {
+        let lld = format!("{home}/bin/lld{exe}");
+        (Path::new(&launcher).exists() && Path::new(&lld).exists()).then_some(Install {
             os,
-            arch,
             home,
             lib_dir,
             lld,
             launcher,
-            system,
         })
     }
+}
 
-    fn args(&self, inputs: &Inputs) -> Option<Args> {
-        let Host { home, lib_dir, .. } = self;
+/// The files of the installation and of the system that a link uses.
+struct Host {
+    install: Install,
+    /// `std::env::consts::ARCH`
+    arch: &'static str,
+    /// Linux: the directories of the C library. Windows: the import libraries
+    /// of the C runtime.
+    system: Vec<String>,
+}
+
+impl Host {
+    fn new() -> Option<Host> {
+        let install = Install::find()?;
+        let arch = std::env::consts::ARCH;
+        let system = match install.os {
+            Os::Linux => c_library_dirs(),
+            Os::MacOs => Vec::new(),
+            Os::Windows => import_libs(&install.lld, &c_runtime_dlls()?, machine(arch))?,
+        };
+        Some(Host { install, arch, system })
+    }
+
+    fn args(&self, inputs: &Inputs) -> Option<Vec<String>> {
+        let Install { os, home, lib_dir, .. } = &self.install;
         let p = &inputs.prefix;
-        let mut args: Vec<String> = match self.os {
+        let mut args: Vec<String> = match os {
             Os::Linux => [
-                "-flavor",
-                "gnu",
                 "-shared",
                 "--eh-frame-hdr",
                 "-z",
@@ -170,8 +188,6 @@ impl Host {
             // process, which the launcher has loaded it into. macOS 13, as the
             // rest of omc's build: chained fixups need no dyld_stub_binder.
             Os::MacOs => [
-                "-flavor",
-                "darwin",
                 "-dylib",
                 "-arch",
                 if self.arch == "aarch64" { "arm64" } else { self.arch },
@@ -189,8 +205,6 @@ impl Host {
             // No entry point: the model needs no initialisation of the C
             // runtime.
             Os::Windows => [
-                "-flavor",
-                "link",
                 "/nologo",
                 "/dll",
                 "/noentry",
@@ -203,17 +217,17 @@ impl Host {
             .to_vec(),
         };
         args.extend(inputs.files.iter().cloned());
-        match self.os {
+        match os {
             Os::Windows => args.extend([format!("/libpath:{lib_dir}"), format!("/libpath:{home}/lib")]),
             _ => args.extend([format!("-L{lib_dir}"), format!("-L{home}/lib")]),
         }
-        args.extend(library_flags(self.os, &inputs.libs)?);
+        args.extend(library_flags(*os, &inputs.libs)?);
         for flag in inputs.runtime.split_whitespace() {
             if let Some(lib) = self.runtime_library(flag) {
                 args.push(lib);
             }
         }
-        match self.os {
+        match os {
             Os::Linux => {
                 args.extend(self.system.iter().map(|d| format!("-L{d}")));
                 args.extend(["-L/usr/local/lib", "-L/usr/lib", "-L/lib"].map(str::to_string));
@@ -228,24 +242,20 @@ impl Host {
                 args.extend(self.system.iter().cloned());
             }
         }
-        if self.os != Os::Windows {
+        if *os != Os::Windows {
             for dir in [lib_dir, &format!("{home}/lib")] {
                 args.extend(["-rpath".into(), dir.clone()]);
             }
         }
-        Some(Args {
-            lld: self.lld.clone(),
-            args,
-            launcher: self.launcher.clone(),
-        })
+        Some(args)
     }
 
     /// A library of the runtime flags that is in the installation; the others
     /// belong to the C library or to a compiler driver.
     fn runtime_library(&self, flag: &str) -> Option<String> {
-        let lib_dir = &self.lib_dir;
+        let lib_dir = &self.install.lib_dir;
         let exists = |file: String| Path::new(&format!("{lib_dir}/{file}")).exists();
-        match (self.os, flag.strip_prefix("-l")) {
+        match (self.install.os, flag.strip_prefix("-l")) {
             (Os::Linux, Some(name)) if exists(format!("lib{name}.so")) => Some(flag.into()),
             (Os::MacOs, Some(name)) if exists(format!("lib{name}.dylib")) => Some(flag.into()),
             (Os::Windows, Some(name)) if exists(format!("{name}.lib")) => Some(format!("{name}.lib")),
@@ -286,6 +296,54 @@ fn library_flags(os: Os, libs: &[String]) -> Option<Vec<String>> {
         }
     }
     Some(out)
+}
+
+/// One argument per line, quoted as lld reads a response file: by the rules
+/// of the Windows command line on Windows, else of the GNU tools.
+fn rsp_text(os: Os, args: &[String]) -> String {
+    let mut text = String::new();
+    for arg in args {
+        match os {
+            Os::Windows => quote_windows(arg, &mut text),
+            _ => {
+                for c in arg.chars() {
+                    if c.is_whitespace() || matches!(c, '\\' | '\'' | '"') {
+                        text.push('\\');
+                    }
+                    text.push(c);
+                }
+            }
+        }
+        text.push('\n');
+    }
+    text
+}
+
+fn quote_windows(arg: &str, out: &mut String) {
+    if !arg.is_empty() && !arg.contains(|c: char| c.is_whitespace() || c == '"') {
+        out.push_str(arg);
+        return;
+    }
+    out.push('"');
+    let mut backslashes = 0;
+    for c in arg.chars() {
+        match c {
+            '\\' => backslashes += 1,
+            '"' => {
+                out.extend(std::iter::repeat_n('\\', 2 * backslashes + 1));
+                backslashes = 0;
+            }
+            _ => {
+                out.extend(std::iter::repeat_n('\\', backslashes));
+                backslashes = 0;
+            }
+        }
+        if c != '\\' {
+            out.push(c);
+        }
+    }
+    out.extend(std::iter::repeat_n('\\', 2 * backslashes));
+    out.push('"');
 }
 
 /// The `/machine:` of lld-link.
@@ -412,12 +470,14 @@ mod tests {
 
     fn host(os: Os) -> Host {
         Host {
-            os,
+            install: Install {
+                os,
+                home: "/om".into(),
+                lib_dir: "/om/lib/t/omc".into(),
+                lld: "/om/bin/lld".into(),
+                launcher: "/om/lib/t/omc/omc_launcher".into(),
+            },
             arch: "x86_64",
-            home: "/om".into(),
-            lib_dir: "/om/lib/t/omc".into(),
-            lld: "/om/bin/lld".into(),
-            launcher: "/om/lib/t/omc/omc_launcher".into(),
             system: vec!["/c".into()],
         }
     }
@@ -442,13 +502,23 @@ mod tests {
     #[test]
     fn output_per_os() {
         for (os, out) in [(Os::Linux, "M.so"), (Os::MacOs, "M.dylib"), (Os::Windows, "/out:M.dll")] {
-            let args = host(os).args(&inputs()).unwrap().args;
+            let args = host(os).args(&inputs()).unwrap();
             assert!(args.iter().any(|a| a == out), "{os:?}: {args:?}");
         }
-        let windows = host(Os::Windows).args(&inputs()).unwrap().args;
+        let windows = host(Os::Windows).args(&inputs()).unwrap();
         assert!(windows.contains(&"/export:omcDllMain".to_string()));
         assert!(windows.contains(&"/c".to_string()));
-        let mac = host(Os::MacOs).args(&inputs()).unwrap().args;
+        let mac = host(Os::MacOs).args(&inputs()).unwrap();
         assert!(mac.windows(2).any(|w| w == ["-undefined", "dynamic_lookup"]));
+    }
+
+    #[test]
+    fn rsp_quoting() {
+        let args = ["a b".to_string(), r"C:\My Dir\".into(), r#"q"x"#.into(), "plain".into()];
+        assert_eq!(rsp_text(Os::Linux, &args), "a\\ b\nC:\\\\My\\ Dir\\\\\nq\\\"x\nplain\n");
+        assert_eq!(
+            rsp_text(Os::Windows, &args),
+            "\"a b\"\n\"C:\\My Dir\\\\\"\n\"q\\\"x\"\nplain\n"
+        );
     }
 }
