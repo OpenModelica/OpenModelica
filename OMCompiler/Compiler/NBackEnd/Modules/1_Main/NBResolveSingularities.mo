@@ -437,10 +437,11 @@ public
     input Pointer<Integer> eq_index;
     output Option<list<Pointer<Equation>>> kept = NONE();
   protected
+    UnorderedSet<Integer> removed = UnorderedSet.fromList(indices, Util.id, intEq);
     list<Integer> remaining;
   algorithm
     if Equation.isForEquation(eqn_ptr) then
-      remaining := list(i for i guard not List.contains(indices, i, intEq) in 0:Equation.size(eqn_ptr, true) - 1);
+      remaining := list(i for i guard not UnorderedSet.contains(i, removed) in 0:Equation.size(eqn_ptr, true) - 1);
       kept := Resizable.restrictedFors(eqn_ptr, remaining, eq_index, NBEquation.SIMULATION_STR);
     end if;
   end keptResizableIterations;
@@ -452,8 +453,6 @@ public
     list<Slice<EquationPointer>> unmatched_eqns;
     list<Pointer<Variable>> start_vars, failed_vars = {};
     list<Pointer<Equation>> sliced_eqns, start_eqns, kept_eqns;
-    list<Integer> remaining;
-    Integer row_idx;
     Pointer<Variable> var_ptr;
     Pointer<list<Pointer<Variable>>> ptr_start_vars = Pointer.create({});
     Pointer<list<Pointer<Equation>>> ptr_start_eqns = Pointer.create({});
@@ -486,25 +485,12 @@ public
         // only some indices of a for equation can be redundant, keep the other ones
         kept_eqns := {};
         for eqn_slice in unmatched_eqns loop
-          if not listEmpty(eqn_slice.indices) and Equation.isForEquation(Slice.getT(eqn_slice)) then
+          if not listEmpty(eqn_slice.indices) then
             sliced_eqns := match keptResizableIterations(Slice.getT(eqn_slice), eqn_slice.indices, EqData.getUniqueIndex(eqData))
               case SOME(sliced_eqns) then sliced_eqns;
-              else algorithm
-                remaining := list(i for i guard(not List.contains(eqn_slice.indices, i, intEq)) in 0:(Equation.size(Slice.getT(eqn_slice)) - 1));
-                (sliced_eqns, _) := Equation.slice(Slice.getT(eqn_slice), remaining);
-              then sliced_eqns;
+              else Equation.sliceComplement(Slice.getT(eqn_slice), eqn_slice.indices, EqData.getUniqueIndex(eqData));
             end match;
             kept_eqns := listAppend(sliced_eqns, kept_eqns);
-          elseif not listEmpty(eqn_slice.indices) and Equation.isArrayEquation(Slice.getT(eqn_slice)) then
-            // keep the other rows of an array equation as scalar equations
-            row_idx := 0;
-            for row in IfEquationBody.scalarRows(Slice.getT(eqn_slice)) loop
-              if not List.contains(eqn_slice.indices, row_idx, intEq) then
-                Equation.createName(row, EqData.getUniqueIndex(eqData), NBEquation.SIMULATION_STR);
-                kept_eqns := row :: kept_eqns;
-              end if;
-              row_idx := row_idx + 1;
-            end for;
           end if;
         end for;
         // also update adjacency matrices
