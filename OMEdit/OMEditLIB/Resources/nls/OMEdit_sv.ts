@@ -4072,18 +4072,17 @@ Du kan välja mellan att vänta längre och att avbryta debuggningen.</numerusfo
         <translation>Stöd för CRML är inte aktiverat. Aktivera det i &lt;b&gt;%1-&gt;Allmänt-&gt;Aktivera stöd för CRML&lt;/b&gt; och starta om OMEdit.</translation>
     </message>
     <message>
-        <source>Error has occurred while loading the model : 
-%1.</source>
-        <translation>Ett fel inträffade när modellen lästes in:
-%1.</translation>
-    </message>
-    <message>
         <source>Are you sure you want to reload &lt;b&gt;%1&lt;/b&gt;? Any unsaved changes will be lost.</source>
         <translation>Är du säker på att du vill ladda om &lt;b&gt;%1&lt;/b&gt;? Alla osparade ändringar går förlorade.</translation>
     </message>
     <message>
         <source>The operations were not generated. Check Generate Operations in &lt;b&gt;%1-&gt;Debugger-&gt;Transformational Debugger&lt;/b&gt; OR you must set the -d=infoXmlOperations flag via &lt;b&gt;Simulation Setup-&gt;Translation Flags-&gt;Additional Translation Flags&lt;/b&gt; and simulate again.</source>
         <translation>Operationerna genererades inte. Markera Generera operationer i &lt;b&gt;%1-&gt;Debugger-&gt;Transformationsdebugger&lt;/b&gt; ELLER ange flaggan -d=infoXmlOperations via &lt;b&gt;Simuleringsinställningar-&gt;Översättningsflaggor-&gt;Ytterligare översättningsflaggor&lt;/b&gt; och simulera igen.</translation>
+    </message>
+    <message>
+        <source>Error has occurred while loading the model :
+%1.</source>
+        <translation type="unfinished"></translation>
     </message>
 </context>
 <context>

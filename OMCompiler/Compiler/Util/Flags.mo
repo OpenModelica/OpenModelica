@@ -566,7 +566,10 @@ constant DebugFlag DUMP_EVENTS = DEBUG_FLAG(192, "dumpEvents", EXTERNAL(), false
   "Dumps information about the detected event functions.");
 constant DebugFlag DUMP_RESIZABLE = DEBUG_FLAG(193, "dumpResizable", EXTERNAL(), false,
   "Dumps information about resizable paremeter handling.");
-
+constant DebugFlag FMI_ADJOINT_PARAMETERS = DEBUG_FLAG(194, "fmiAdjointParameters", EXTERNAL(), false,
+  "Includes retained Real parameters among the independent variables of FMI 3.0 adjoint derivatives in the new backend. Evaluated and structural parameters are not included.");
+constant DebugFlag FMI_DIRECTIONAL_PARAMETERS = DEBUG_FLAG(195, "fmiDirectionalParameters", EXTERNAL(), false,
+  "Includes retained Real parameters among the independent variables of FMI 3.0 directional derivatives in the new backend. Evaluated and structural parameters are not included.");
 public
 // CONFIGURATION FLAGS
 constant ConfigFlag DEBUG = CONFIG_FLAG(1, "debug",

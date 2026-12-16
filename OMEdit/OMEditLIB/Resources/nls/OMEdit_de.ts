@@ -4072,18 +4072,17 @@ Weiter warten oder das Debuggen abbrechen?</numerusform>
         <translation>Ein Element kann nicht auf sich selbst gezogen werden.</translation>
     </message>
     <message>
-        <source>Error has occurred while loading the model : 
-%1.</source>
-        <translation>Beim Laden des Modells ist ein Fehler aufgetreten:
-%1.</translation>
-    </message>
-    <message>
         <source>Are you sure you want to reload &lt;b&gt;%1&lt;/b&gt;? Any unsaved changes will be lost.</source>
         <translation>&lt;b&gt;%1&lt;/b&gt; wirklich neu laden? Alle nicht gespeicherten Änderungen gehen verloren.</translation>
     </message>
     <message>
         <source>The operations were not generated. Check Generate Operations in &lt;b&gt;%1-&gt;Debugger-&gt;Transformational Debugger&lt;/b&gt; OR you must set the -d=infoXmlOperations flag via &lt;b&gt;Simulation Setup-&gt;Translation Flags-&gt;Additional Translation Flags&lt;/b&gt; and simulate again.</source>
         <translation>Die Operationen wurden nicht erzeugt. Dazu „Operationen erzeugen“ in &lt;b&gt;%1-&gt;Debugger-&gt;Transformations-Debugger&lt;/b&gt; aktivieren ODER das Flag -d=infoXmlOperations über &lt;b&gt;Simulationseinstellungen-&gt;Übersetzungsflags-&gt;Zusätzliche Übersetzungsflags&lt;/b&gt; setzen und erneut simulieren.</translation>
+    </message>
+    <message>
+        <source>Error has occurred while loading the model :
+%1.</source>
+        <translation type="unfinished"></translation>
     </message>
 </context>
 <context>

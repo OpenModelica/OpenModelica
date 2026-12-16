@@ -262,9 +262,50 @@ case SIMCODE(__) then
   <<
   #define FMI3_FUNCTION_PREFIX <%modelNamePrefix(simCode)%>_
   #include "fmi3Functions.h"
+
+  #define FMI3_REAL_VR_OFFSET    0
+  #define FMI3_INTEGER_VR_OFFSET (NUMBER_OF_REALS)
+  #define FMI3_BOOLEAN_VR_OFFSET (NUMBER_OF_REALS + NUMBER_OF_INTEGERS)
+  #define FMI3_STRING_VR_OFFSET  (NUMBER_OF_REALS + NUMBER_OF_INTEGERS + NUMBER_OF_BOOLEANS)
+  // external objects are exported as FMI 3.0 Binary, then the model clocks, after the string block
+  #define FMI3_BINARY_VR_OFFSET  (NUMBER_OF_REALS + NUMBER_OF_INTEGERS + NUMBER_OF_BOOLEANS + NUMBER_OF_STRINGS)
+  #define FMI3_CLOCK_VR_OFFSET   (NUMBER_OF_REALS + NUMBER_OF_INTEGERS + NUMBER_OF_BOOLEANS + NUMBER_OF_STRINGS + NUMBER_OF_EXTERNALOBJECTS)
+  #define FMI3_TIME_VR           (NUMBER_OF_REALS + NUMBER_OF_INTEGERS + NUMBER_OF_BOOLEANS + NUMBER_OF_STRINGS + NUMBER_OF_EXTERNALOBJECTS + NUMBER_OF_CLOCKS)
+  #define FMI3_EVENT_INDICATOR_VR_START (FMI3_TIME_VR + 1)
+  <%if Flags.getConfigBool(Flags.NEW_BACKEND) then '#define FMI3_DIRECTIONAL_NB_MAP'%>
+  >>
+  else
+  <<
+  #define FMI2_FUNCTION_PREFIX <%modelNamePrefix(simCode)%>_
+  #include "fmi2Functions.h"
+  // The value reference of time, which modelDescription.xml lists only when the
+  // model has no other variable. The same as FMI3_TIME_VR.
+  #define FMI2_TIME_VR (NUMBER_OF_REALS + NUMBER_OF_INTEGERS + NUMBER_OF_BOOLEANS + NUMBER_OF_STRINGS + NUMBER_OF_EXTERNALOBJECTS + NUMBER_OF_CLOCKS)
   >>
   %>
+
   #include "fmi-export/fmu_model.h"
+  #include "fmi-export/fmu_model_interface.h"
+
+  void eventUpdate(ModelInstance* comp, fmi2EventInfo* eventInfo);
+  fmi2Real getReal(ModelInstance* comp, const fmi2ValueReference vr);
+  fmi2Status setReal(ModelInstance* comp, const fmi2ValueReference vr, const fmi2Real value);
+  fmi2Integer getInteger(ModelInstance* comp, const fmi2ValueReference vr);
+  fmi2Status setInteger(ModelInstance* comp, const fmi2ValueReference vr, const fmi2Integer value);
+  fmi2Boolean getBoolean(ModelInstance* comp, const fmi2ValueReference vr);
+  fmi2Status setBoolean(ModelInstance* comp, const fmi2ValueReference vr, const fmi2Boolean value);
+  fmi2String getString(ModelInstance* comp, const fmi2ValueReference vr);
+  fmi2Status setString(ModelInstance* comp, const fmi2ValueReference vr, fmi2String value);
+  fmi2Status setExternalFunction(ModelInstance* c, const fmi2ValueReference vr, const void* value);
+  fmi2ValueReference mapInputReference2InputNumber(const fmi2ValueReference vr);
+  fmi2ValueReference mapOutputReference2OutputNumber(const fmi2ValueReference vr);
+  int mapAdjointReference2KnownNumber(const fmi2ValueReference vr);
+  int mapAdjointReference2UnknownNumber(const fmi2ValueReference vr);
+  int mapDirectionalReference2KnownNumber(const fmi2ValueReference vr);
+  int mapDirectionalReference2UnknownNumber(const fmi2ValueReference vr);
+  fmi2ValueReference mapOutputReference2RealOutputDerivatives(const fmi2ValueReference vr);
+  fmi2ValueReference mapInitialUnknownsdependentIndex(const fmi2ValueReference vr);
+  fmi2ValueReference mapInitialUnknownsIndependentIndex(const fmi2ValueReference vr);
 
   #ifdef __cplusplus
   }
@@ -321,6 +362,8 @@ case SIMCODE(__) then
   #endif
 
   <%fmuModel(simCode, guid, FMUVersion, FMUType)%>
+
+  <%mapInputAndOutputs(simCode)%>
 
   >>
 end fmumodel_identifierFile;
@@ -451,6 +494,158 @@ template setExternalFunctionSwitch(SimCodeFunction.Function fn)
       >>
 end setExternalFunctionSwitch;
 
+template mapInputAndOutputs(SimCode simCode)
+""
+::=
+match simCode
+case SIMCODE(modelInfo=MODELINFO(vars=SIMVARS(inputVars=inputVars, outputVars=outputVars))) then
+    <<
+    /* function maps input references to a input index used in partialDerivatives */
+    fmi2ValueReference mapInputReference2InputNumber(const fmi2ValueReference vr) {
+        switch (vr) {
+          <%inputVars |> var hasindex index0 =>  match var case SIMVAR(name=name, type_=T_REAL()) then
+          'case <%lookupVR(name, simCode)%>: return <%index0%>; break;' ;separator="\n"%>
+          default:
+            return -1;
+        }
+    }
+    /* function maps output references to a input index used in partialDerivatives */
+    fmi2ValueReference mapOutputReference2OutputNumber(const fmi2ValueReference vr) {
+        switch (vr) {
+          <%outputVars |> var hasindex index0 =>  match var case SIMVAR(name=name, type_=T_REAL()) then
+          'case <%lookupVR(name, simCode)%>: return <%index0%>; break;' ;separator="\n"%>
+          default:
+            return -1;
+        }
+    }
+    <%if Flags.getConfigBool(Flags.NEW_BACKEND) then <<
+    /* Forward axes use actual generated indices, including optional parameters. */
+    int mapDirectionalReference2KnownNumber(const fmi2ValueReference vr) {
+      switch (vr) {
+        <%SimCodeCodegenUtil.fmi3JacobianVariables(simCode, true, "FMIDER") |> SIMVAR(name=name, index=index) =>
+        'case <%lookupVR(name, simCode)%>: return <%index%>;' ;separator="\n"%>
+        default: return -1;
+      }
+    }
+    int mapDirectionalReference2UnknownNumber(const fmi2ValueReference vr) {
+      switch (vr) {
+        <%SimCodeCodegenUtil.fmi3JacobianVariables(simCode, false, "FMIDER") |> SIMVAR(name=name, index=index) =>
+        'case <%lookupVR(name, simCode)%>: return <%index%>;' ;separator="\n"%>
+        default: return -1;
+      }
+    }
+    >>%>
+    /* The adjoint result axis includes exactly the generated independent variables. */
+    int mapAdjointReference2KnownNumber(const fmi2ValueReference vr) {
+        switch (vr) {
+          <%SimCodeCodegenUtil.fmi3JacobianVariables(simCode, false, "FMIDERADJ") |> SIMVAR(name=name, index=index) =>
+          'case <%lookupVR(name, simCode)%>: return <%index%>;' ;separator="\n"%>
+          default:
+            return -1;
+        }
+    }
+    /* The adjoint seed axis need not match the exported output order. */
+    int mapAdjointReference2UnknownNumber(const fmi2ValueReference vr) {
+      switch (vr) {
+        <%SimCodeCodegenUtil.fmi3JacobianVariables(simCode, true, "FMIDERADJ") |> SIMVAR(name=name, index=index) =>
+        'case <%lookupVR(name, simCode)%>: return <%index%>;' ;separator="\n"%>
+        default:
+        return -1;
+      }
+    }
+    >>
+end match
+end mapInputAndOutputs;
+
+template mapRealOutputDerivatives(SimCode simCode, String FMUType)
+""
+::=
+match simCode
+case SIMCODE(modelInfo=MODELINFO(vars=SIMVARS(outputVars=outputVars))) then
+    <<
+    /* function maps output references to an internal output Real derivatives */
+    fmi2ValueReference mapOutputReference2RealOutputDerivatives(const fmi2ValueReference vr) {
+        switch (vr) {
+          <%outputVars |> var =>  match var case SIMVAR(name=name, type_=T_REAL()) then
+          'case <%lookupVR(name, simCode)%>: return <%lookupVRForRealOutputDerivative(name, simCode, FMUType)%>; break;' ;separator="\n"%>
+          default:
+            return -1;
+        }
+    }
+    >>
+end match
+end mapRealOutputDerivatives;
+
+template mapInitialUnknownsdependentCrefs(SimCode simCode)
+""
+::=
+match simCode
+case SIMCODE(modelStructure=SOME(FMIMODELSTRUCTURE(fmiInitialUnknowns=FMIINITIALUNKNOWNS(sortedUnknownCrefs=sortedUnknownCrefs)))) then
+    <<
+    /* function maps initialUnknowns UnknownVars ValueReferences to an internal partial derivatives index */
+    <%mapValueReferenceToIndex("mapInitialUnknownsdependentIndex", SimCodeCodegenUtil.fmuInitialUnknowns(simCode, false))%>
+    >>
+else
+    <<
+    /* no model structure / initial unknowns available */
+    fmi2ValueReference mapInitialUnknownsdependentIndex(const fmi2ValueReference vr) {
+        return -1;
+    }
+    >>
+end match
+end mapInitialUnknownsdependentCrefs;
+
+template mapInitialUnknownsIndependentCrefs(SimCode simCode)
+""
+::=
+match simCode
+case SIMCODE(modelStructure=SOME(FMIMODELSTRUCTURE(fmiInitialUnknowns=FMIINITIALUNKNOWNS(sortedknownCrefs=sortedknownCrefs)))) then
+    <<
+    /* function maps initialUnknowns knownVars ValueReferences to an internal partial derivatives index */
+    <%mapValueReferenceToIndex("mapInitialUnknownsIndependentIndex", SimCodeCodegenUtil.fmuInitialUnknowns(simCode, true))%>
+    >>
+else
+    <<
+    /* no model structure / initial unknowns available */
+    fmi2ValueReference mapInitialUnknownsIndependentIndex(const fmi2ValueReference vr) {
+        return -1;
+    }
+    >>
+end match
+end mapInitialUnknownsIndependentCrefs;
+
+template mapValueReferenceToIndex(String name, list<tuple<Integer, Integer>> vrIndexes)
+ "A binary search in the value references, which are sorted."
+::=
+  let n = listLength(vrIndexes)
+  if vrIndexes then
+  <<
+  fmi2ValueReference <%name%>(const fmi2ValueReference vr) {
+    static const fmi2ValueReference vrs[<%n%>] = {
+      <%vrIndexes |> (vr, ix) => vr ;separator=",";align=20;alignSeparator=",\n"%>
+    };
+    static const fmi2ValueReference indexes[<%n%>] = {
+      <%vrIndexes |> (vr, ix) => ix ;separator=",";align=20;alignSeparator=",\n"%>
+    };
+    size_t lo = 0, hi = <%n%>;
+    while (lo < hi) {
+      size_t mid = lo + (hi - lo) / 2;
+      if (vrs[mid] < vr) {
+        lo = mid + 1;
+      } else {
+        hi = mid;
+      }
+    }
+    return lo < <%n%> && vrs[lo] == vr ? indexes[lo] : (fmi2ValueReference)-1;
+  }
+  >>
+  else
+  <<
+  fmi2ValueReference <%name%>(const fmi2ValueReference vr) {
+    return -1;
+  }
+  >>
+end mapValueReferenceToIndex;
 template settingsfile(SimCode simCode, String solverDefines)
 "Generates content of omc_simulation_settings.h"
 ::=

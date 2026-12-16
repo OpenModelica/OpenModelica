@@ -1012,6 +1012,7 @@ end SparsityRow;
       FmiDerivatives fmiDerivatives;
       Option<JacobianMatrix> continuousPartialDerivatives;
       Option<JacobianMatrix> initialPartialDerivatives;
+      Option<JacobianMatrix> adjointPartialDerivatives;
       FmiDiscreteStates fmiDiscreteStates;
       FmiInitialUnknowns fmiInitialUnknowns;
       list<FmiArray> fmiArrays;
@@ -1440,6 +1441,13 @@ package SimCodeCodegenUtil
     output list<tuple<Integer, Integer>> arrays;
   end fmi3Arrays;
 
+  function fmi3JacobianVariables
+    input SimCode.SimCode simCode;
+    input Boolean seedVars;
+    input String matrixName;
+    output list<SimCodeVar.SimVar> knowns;
+  end fmi3JacobianVariables;
+
   function cacheFMI3ValueReferences
     input SimCode.SimCode simCode;
     output String dummy;
@@ -1708,6 +1716,11 @@ package SimCodeCodegenUtil
     output Boolean b;
   end providesDirectionalDerivative;
 
+  function providesAdjointDerivative
+    input SimCode.SimCode inSimCode;
+    output Boolean b;
+  end providesAdjointDerivative;
+
   function isVarIndexListConsecutive
     input HashTableCrIListArray.HashTable iVarToArrayIndexMapping;
     input DAE.ComponentRef iVarName;
@@ -1804,6 +1817,11 @@ package SimCodeCodegenUtil
     input DAE.ComponentRef cr;
     output Boolean b;
   end isJacobianColumnCref;
+
+  function isAdjointJacobian
+    input String matrixName;
+    output Boolean isAdjoint;
+  end isAdjointJacobian;
 
   function isContiguousArrayCref
     input DAE.ComponentRef inCref;
