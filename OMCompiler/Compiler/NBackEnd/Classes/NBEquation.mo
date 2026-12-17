@@ -83,6 +83,7 @@ public
   import Inline = NBInline;
   import Replacements = NBReplacements;
   import StrongComponent = NBStrongComponent;
+  import Adjacency = NBAdjacency;
   import Solve = NBSolve;
   import BVariable = NBVariable;
   import NBVariable.{VariablePointer, VariablePointers};
@@ -2491,6 +2492,7 @@ public
       input Option<ComponentRef> residualCref_opt = NONE();
       input Boolean new = false               "set to true if the resulting pointer should be a new one";
       input Boolean allowFail = false;
+      input Option<UnorderedSet<ComponentRef>> loopVars = NONE() "multiply out denominators with these variables";
     protected
       Equation eqn = Pointer.access(eqn_ptr);
       EquationAttributes attr;
@@ -2527,9 +2529,12 @@ public
           eqn.body := IfEquationBody.createResidual(eqn.body, residualCref, new, allowFail);
         then (IfEquationBody.inline(eqn.body, eqn), false);
         case FOR_EQUATION() algorithm
-          eqn.body := list(Pointer.access(createResidual(Pointer.create(body_eqn), SOME(residualCref), new, allowFail)) for body_eqn in eqn.body);
+          eqn.body := list(Pointer.access(createResidual(Pointer.create(body_eqn), SOME(residualCref), new, allowFail, loopVars)) for body_eqn in eqn.body);
         then (eqn, false);
         else algorithm
+          if isSome(loopVars) then
+            eqn := multiplyOutDenominators(eqn, Util.getOption(loopVars));
+          end if;
           // update RHS and LHS
           lhs := Expression.fromCref(residualCref);
           try
@@ -2554,6 +2559,54 @@ public
       // update pointer or create new
       if new then eqn_ptr := Pointer.create(eqn); else Pointer.update(eqn_ptr, eqn); end if;
     end createResidual;
+
+    function multiplyOutDenominators
+      "N1/D1 = N2/D2 -> N1*D2 = N2*D1 for the denominators that contain the variables.
+      Newton cannot solve c + k/x if the root has the other sign than the start value."
+      input output Equation eqn;
+      input UnorderedSet<ComponentRef> vars;
+    protected
+      Expression n1, n2;
+      list<Expression> d1, d2;
+    algorithm
+      () := match eqn
+        case SCALAR_EQUATION() guard Type.isReal(eqn.ty) algorithm
+          (n1, d1) := splitDenominators(eqn.lhs, vars);
+          (n2, d2) := splitDenominators(eqn.rhs, vars);
+          if not (listEmpty(d1) and listEmpty(d2)) then
+            eqn.lhs := SimplifyExp.simplify(Expression.MULTARY(n1 :: d2, {}, Operator.makeMul(eqn.ty)));
+            eqn.rhs := SimplifyExp.simplify(Expression.MULTARY(n2 :: d1, {}, Operator.makeMul(eqn.ty)));
+          end if;
+        then ();
+        else ();
+      end match;
+    end multiplyOutDenominators;
+
+    function splitDenominators
+      "splits the divisors of a scalar product that contain the variables"
+      input Expression exp;
+      input UnorderedSet<ComponentRef> vars;
+      output Expression num;
+      output list<Expression> den;
+    protected
+      list<Expression> keep;
+    algorithm
+      (num, den) := match exp
+        case Expression.BINARY() guard Operator.getMathClassification(exp.operator) == NFOperator.MathClassification.DIVISION
+          and Adjacency.Matrix.containsLoopCref(exp.exp2, vars)
+          then (exp.exp1, {exp.exp2});
+        case Expression.MULTARY() guard Operator.getMathClassification(exp.operator) == NFOperator.MathClassification.MULTIPLICATION algorithm
+          (den, keep) := List.splitOnTrue(exp.inv_arguments, function Adjacency.Matrix.containsLoopCref(set = vars));
+          if not listEmpty(den) then
+            exp.inv_arguments := keep;
+            num := if listEmpty(exp.arguments) and listEmpty(keep) then Expression.makeOne(exp.operator.ty) else exp;
+          else
+            num := exp;
+          end if;
+        then (num, den);
+        else (exp, {});
+      end match;
+    end splitDenominators;
 
     function getResidualExp
       input Equation eqn;
