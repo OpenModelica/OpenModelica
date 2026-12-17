@@ -221,6 +221,10 @@ if(NOT DEFINED OMQWT_LIBRARY_TYPE)
 endif()
 add_library(omqwt ${OMQWT_LIBRARY_TYPE} ${QWT_HEADERS} ${QWT_SOURCES})
 
+if(OM_UNITY_BUILD)
+  set_target_properties(omqwt PROPERTIES UNITY_BUILD ON)
+endif()
+
 if(WIN32)
   # define QWT_DLL so the headers add the dll export/import specifiers .
   target_compile_definitions(omqwt PUBLIC QWT_DLL)

@@ -12,6 +12,11 @@ else()
 endif()
 
 add_executable(OMEdit WIN32 main.cpp rc_omedit.rc ${app_icon_macos})
+
+if(OM_UNITY_BUILD)
+  set_target_properties(OMEdit PROPERTIES UNITY_BUILD ON)
+endif()
+
 target_link_libraries(OMEdit PRIVATE OMEditLib)
 
 if(MSVC)
