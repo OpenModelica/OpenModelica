@@ -1705,13 +1705,12 @@ protected function lowerKnownVarkind
   input DAE.VarVisibility visibility;
   output BackendDAE.VarKind outVarKind;
 algorithm
-  outVarKind := matchcontinue varKind
+  outVarKind := match varKind
 
     case DAE.PARAM() then BackendDAE.PARAM();
     case DAE.CONST() then BackendDAE.CONST();
     case DAE.VARIABLE()
-      algorithm
-        true := topLevelInput(componentRef, varDirection, connectorType, visibility);
+      guard topLevelInput(componentRef, varDirection, connectorType, visibility)
       then
         BackendDAE.VARIABLE();
     // adrpo: topLevelInput might fail!
@@ -1723,7 +1722,7 @@ algorithm
         Error.addInternalError("function lowerKnownVarkind failed", sourceInfo());
       then
         fail();
-  end matchcontinue;
+  end match;
 end lowerKnownVarkind;
 
 protected function topLevelInput "author: PA
