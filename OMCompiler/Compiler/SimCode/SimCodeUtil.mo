@@ -1139,7 +1139,7 @@ algorithm
                          simCode.algorithmAndEquationAsserts, simCode.jacobianEquations,
                          simCode.equationsForZeroCrossings, simCode.startValueEquations, simCode.nominalValueEquations,
                          simCode.minValueEquations, simCode.maxValueEquations},
-                        listAppend(simCode.odeEquations, simCode.algebraicEquations)) loop
+                        listAppend(simCode.odeEquations, listAppend(simCode.algebraicEquations, daeEquations(simCode)))) loop
     for eq in eqs loop
       () := match eq
         case SimCode.SES_ALIAS() algorithm UnorderedSet.add(eq.aliasOf, targets); then ();
@@ -1148,6 +1148,18 @@ algorithm
     end for;
   end for;
 end aliasTargets;
+
+protected function daeEquations
+  input SimCode.SimCode simCode;
+  output list<list<SimCode.SimEqSystem>> eqs;
+algorithm
+  eqs := match simCode.daeModeData
+    local
+      SimCode.DaeModeData data;
+    case SOME(data) then data.daeEquations;
+    else {};
+  end match;
+end daeEquations;
 
 protected function startAndPreRefs
   "The crefs $START.x that the initialization sets, and $START.x and $PRE.x
