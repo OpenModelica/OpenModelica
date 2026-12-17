@@ -59,7 +59,7 @@ protected
   import ExpandExp = NFExpandExp;
   import Differentiate = NBDifferentiate;
   import NBDifferentiate.{DifferentiationType, DifferentiationArguments};
-  import NBEquation.{Equation, EquationAttributes, EquationKind, EquationPointer, EquationPointers, Iterator};
+  import NBEquation.{EqData, Equation, EquationAttributes, EquationKind, EquationPointer, EquationPointers, Iterator};
   import Replacements = NBReplacements;
   import Solve = NBSolve;
   import NBSolve.Status;
@@ -646,12 +646,12 @@ public
     algorithm
       try
         rows := match eqn
-          case Equation.SCALAR_EQUATION() then {Equation.getResidualExp(eqn)};
+          case Equation.SCALAR_EQUATION() then {Equation.getResidualExp(eqn, dump = false)};
           case Equation.ARRAY_EQUATION() guard(not Equation.isResizable(eqn_ptr)) algorithm
-            (res, expanded) := ExpandExp.expand(Equation.getResidualExp(eqn));
+            (res, expanded) := ExpandExp.expand(Equation.getResidualExp(eqn, dump = false));
           then if expanded then selectRows(Expression.arrayScalarElements(res), indices, Equation.size(eqn_ptr)) else {};
           case Equation.FOR_EQUATION() guard(Equation.isSingleBodyFor(eqn) and not Iterator.isResizable(eqn.iter))
-          then Equation.forArrayBodyRowResiduals(eqn, indices);
+          then Equation.forArrayBodyRowResiduals(eqn, indices, false);
           else {};
         end match;
         rows := list(SimplifyExp.simplify(Expression.map(Util.tuple21(ExpandExp.expand(row)), Solve.expandReduction)) for row in rows);
@@ -977,9 +977,7 @@ public
     algorithm
       str := "[ASSC] zero row from the equations:\n"
         + stringDelimitList(list("\t" + intString(Util.tuple22(tpl)) + " * (" + IntegerRows.rowString(int_rows, Util.tuple21(tpl)) + ")"
-            for tpl in zero_row.combination), "\n") + "\n"
-        + "[ASSC] the equation: " + IntegerRows.rowString(int_rows, zero_row.row) + "\n"
-        + "[ASSC] is replaced by: " + Expression.toString(zero_row.residual) + " = 0\n";
+            for tpl in zero_row.combination), "\n") + "\n";
     end toString;
   end ZeroRow;
 
@@ -1173,34 +1171,98 @@ public
     end match;
   end zeroCref;
 
-  function dumpCyclicCores
-    input EquationPointers equations;
+  type RowReplacements = list<tuple<Integer, Expression>> "(zero based row, residual)";
+
+  function resolveCyclicCores
+    "ASSC on the acausal system: each zero row of a cyclic core replaces one of its
+    rows. Scalar equations are replaced in place, rows of for and array equations are
+    split off."
+    input output EquationPointers equations;
     input VariablePointers unknowns;
+    input output EqData eqData;
     input Adjacency.Matrix adj "matching adjacency of equations and unknowns";
+    output Boolean changed = false;
   protected
     IntegerRows int_rows;
     list<CyclicCore> cores;
-    Integer i = 1;
+    Boolean dump = Flags.isSet(Flags.DUMP_ASSC);
+    list<ZeroRow> zero_rows;
+    UnorderedMap<Integer, Integer> row_count;
+    UnorderedMap<Pointer<Equation>, RowReplacements> splits = UnorderedMap.new<RowReplacements>(Equation.hash, Equation.equalName);
+    list<Pointer<Equation>> removed = {}, added = {};
+    Pointer<Equation> eqn_ptr;
+    Integer i = 1, row;
   algorithm
     (int_rows, cores) := integerCores(equations, unknowns, adj);
-    print("[ASSC] " + intString(listLength(cores)) + " cyclic cores in the integer graph ("
-      + intString(int_rows.size) + " rows, " + intString(UnorderedMap.size(int_rows.names)) + " unknowns)\n");
+    if listEmpty(cores) and not dump then
+      return;
+    end if;
+    if dump then
+      print("[ASSC] " + intString(listLength(cores)) + " cyclic cores in the integer graph ("
+        + intString(int_rows.size) + " rows, " + intString(UnorderedMap.size(int_rows.names)) + " unknowns)\n");
+    end if;
     for core in cores loop
-      print(CyclicCore.toString(core, int_rows, i));
-      if listLength(core.rows) > Flags.getConfigInt(Flags.MAX_SIZE_ASSC) then
-        print("[ASSC] skipped: more rows than --maxSizeASSC\n");
-      else
-        try
-          for zero_row in zeroRows(core, int_rows) loop
-            print(ZeroRow.toString(zero_row, int_rows));
-          end for;
-        else
-          print("[ASSC] skipped: integer overflow\n");
-        end try;
+      if dump then
+        print(CyclicCore.toString(core, int_rows, i));
       end if;
       i := i + 1;
+      if listLength(core.rows) > Flags.getConfigInt(Flags.MAX_SIZE_ASSC) then
+        if dump then print("[ASSC] skipped: more rows than --maxSizeASSC\n"); end if;
+        continue;
+      end if;
+      try
+        zero_rows := zeroRows(core, int_rows);
+      else
+        if dump then print("[ASSC] skipped: integer overflow\n"); end if;
+        continue;
+      end try;
+
+      // a row can only be replaced if no other zero row of the core needs it
+      row_count := UnorderedMap.new<Integer>(Util.id, intEq);
+      for zero_row in zero_rows loop
+        for tpl in zero_row.combination loop
+          UnorderedMap.addUpdate(Util.tuple21(tpl), function countRow(), row_count);
+        end for;
+      end for;
+
+      for zero_row in zero_rows loop
+        if dump then
+          print(ZeroRow.toString(zero_row, int_rows));
+        end if;
+        row := chooseRow(zero_row, int_rows, row_count);
+        if row < 0 then
+          if dump then print("[ASSC] skipped: no row of the combination can be replaced\n"); end if;
+          continue;
+        end if;
+        eqn_ptr := IntegerRows.rowEquation(int_rows, row);
+        changed := true;
+        if dump then
+          print("[ASSC] the equation: " + IntegerRows.rowString(int_rows, row) + "\n"
+            + "[ASSC] is " + (if isScalarEquation(eqn_ptr) then "" else "split off and ")
+            + "replaced by: " + Expression.toString(zero_row.residual) + " = 0\n");
+        end if;
+        if isScalarEquation(eqn_ptr) then
+          Pointer.update(eqn_ptr, Equation.makeAssignmentUpdate(Pointer.access(eqn_ptr), zero_row.residual,
+            Expression.REAL(0.0), Iterator.EMPTY(), Equation.getAttributes(Pointer.access(eqn_ptr))));
+        else
+          UnorderedMap.addUpdate(eqn_ptr, function addSplit(split = (IntegerRows.localIndex(int_rows, row), zero_row.residual)), splits);
+        end if;
+      end for;
     end for;
-  end dumpCyclicCores;
+
+    for tpl in UnorderedMap.toList(splits) loop
+      (eqn_ptr, _) := tpl;
+      removed := eqn_ptr :: removed;
+      added := listAppend(splitRows(eqn_ptr, Util.tuple22(tpl), EqData.getUniqueIndex(eqData)), added);
+    end for;
+    if not listEmpty(removed) then
+      equations := EquationPointers.removeList(removed, equations);
+      eqData := EqData.removeList(removed, eqData);
+      equations := EquationPointers.addList(added, equations);
+      eqData := EqData.addTypedList(eqData, added, EqData.EqType.CONTINUOUS, false);
+      equations := EquationPointers.compress(equations);
+    end if;
+  end resolveCyclicCores;
 
   function integerCores
     "The structural 2-core of the adjacency (peel without rule 2) contains all integer
@@ -1238,6 +1300,74 @@ public
       cores := cyclicCores(int_rows, IntMatrix.rows(mT));
     end if;
   end integerCores;
+
+  function chooseRow
+    "The row that became zero was never a pivot, so no other zero row needs it. A row
+    of a for or array equation has to be split off; take a scalar row of the
+    combination instead if no other zero row needs it. -1 if no row can be replaced."
+    input ZeroRow zero_row;
+    input IntegerRows int_rows;
+    input UnorderedMap<Integer, Integer> row_count;
+    output Integer row = zero_row.row;
+  protected
+    Integer r;
+  algorithm
+    if not isScalarEquation(IntegerRows.rowEquation(int_rows, row)) then
+      for tpl in zero_row.combination loop
+        r := Util.tuple21(tpl);
+        if isScalarEquation(IntegerRows.rowEquation(int_rows, r)) and UnorderedMap.getSafe(r, row_count, sourceInfo()) == 1 then
+          row := r;
+          return;
+        end if;
+      end for;
+      if not isSplittable(IntegerRows.rowEquation(int_rows, row)) then
+        row := -1;
+      end if;
+    end if;
+  end chooseRow;
+
+  function isSplittable
+    "rows can be split off array equations and for equations with a scalar or a fixed size array body"
+    input Pointer<Equation> eqn_ptr;
+    output Boolean b = Equation.isArrayEquation(eqn_ptr) or (Equation.isForEquation(eqn_ptr)
+      and (not Equation.isArrayBodyFor(Pointer.access(eqn_ptr)) or Equation.isFixedArrayBodyFor(Pointer.access(eqn_ptr))));
+  end isSplittable;
+
+  function splitRows
+    "the other rows of a for or array equation and the replaced rows as new equations"
+    input Pointer<Equation> eqn_ptr;
+    input RowReplacements replaced;
+    input Pointer<Integer> idx;
+    output list<Pointer<Equation>> eqns;
+  protected
+    EquationAttributes attr = Equation.getAttributes(Pointer.access(eqn_ptr));
+  algorithm
+    eqns := Equation.sliceComplement(eqn_ptr, list(Util.tuple21(tpl) for tpl in replaced), idx);
+    for tpl in replaced loop
+      eqns := Equation.makeAssignment(Util.tuple22(tpl), Expression.REAL(0.0), idx, NBEquation.SIMULATION_STR, Iterator.EMPTY(), attr) :: eqns;
+    end for;
+  end splitRows;
+
+  function isScalarEquation
+    input Pointer<Equation> eqn_ptr;
+    output Boolean b;
+  algorithm
+    b := match Pointer.access(eqn_ptr)
+      case Equation.SCALAR_EQUATION() then true;
+      else false;
+    end match;
+  end isScalarEquation;
+
+  function countRow
+    input Option<Integer> count;
+    output Integer new_count = Util.getOptionOrDefault(count, 0) + 1;
+  end countRow;
+
+  function addSplit
+    input Option<RowReplacements> splits;
+    input tuple<Integer, Expression> split;
+    output RowReplacements new_splits = split :: Util.getOptionOrDefault(splits, {});
+  end addSplit;
 
 protected
   type CrefLst = list<ComponentRef>;

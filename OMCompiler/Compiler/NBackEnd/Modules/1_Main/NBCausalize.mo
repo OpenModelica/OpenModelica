@@ -263,6 +263,7 @@ protected
     Matching matching;
     list<StrongComponent> comps;
     list<Partition> new_twins = {};
+    Boolean changed;
   algorithm
     (variables, equations, full, matching, comps) := match kind
       local
@@ -336,8 +337,13 @@ protected
         // create solvable adjacency matrix for matching
         adj_matching := Adjacency.Matrix.fullToFinal(full, variables.map, equations.map, equations, NBAdjacency.MatrixStrictness.MATCHING);
 
-        if Flags.isSet(Flags.DUMP_ASSC) and (kind == NBPartition.Kind.ODE or kind == NBPartition.Kind.DAE) then
-          ASSC.dumpCyclicCores(equations, variables, adj_matching);
+        // make analytical singularities of linear integer cycles structural
+        if not Flags.getConfigBool(Flags.NO_ASSC) and (kind == NBPartition.Kind.ODE or kind == NBPartition.Kind.DAE) then
+          (equations, eqData, changed) := ASSC.resolveCyclicCores(equations, variables, eqData, adj_matching);
+          if changed then
+            full := Adjacency.Matrix.createFull(variables, equations, kind);
+            adj_matching := Adjacency.Matrix.fullToFinal(full, variables.map, equations.map, equations, NBAdjacency.MatrixStrictness.MATCHING);
+          end if;
         end if;
 
         // perform matching
