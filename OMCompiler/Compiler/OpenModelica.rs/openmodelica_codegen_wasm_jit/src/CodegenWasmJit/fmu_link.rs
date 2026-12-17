@@ -1,7 +1,8 @@
 //! Links the binary of an FMU of `--simCodeTarget=cranelift` or `llvm` for one
 //! platform with the lld of the installation: the objects of the model, the FMI
 //! interface and the runtime libraries of that platform in `lib/<libdir>/omc`.
-//! It needs no C compiler and no SDK. Linux and macOS resolve the C library
+//! It needs no SDK, and a C compiler only for the code of `Include`
+//! annotations, see [`compile_c`]. Linux and macOS resolve the C library
 //! when the FMU is loaded; Windows imports it from the DLLs that
 //! `share/omc/runtime/c/windows/*.def` describe.
 
@@ -274,6 +275,58 @@ pub(super) fn link(fmu: &Fmu, host: bool) -> Result<(), String> {
         ));
     }
     Ok(())
+}
+
+/// Compiles `source`, C code of the model, to an object for `platform`: with
+/// `host_cc`, the C compiler and `cflags` of the model, for the platform omc
+/// runs on, else with the cross compiler of the platform in PATH.
+pub(super) fn compile_c(
+    platform: &'static Platform,
+    os: Os,
+    host_cc: Option<&str>,
+    cflags: &str,
+    include_dirs: &[String],
+    source: &str,
+) -> Result<String, String> {
+    use openmodelica_wasm_jit::model::{command_line, omc_c_include_dirs, split_cflags};
+    let cc = match host_cc {
+        Some(cc) => cc.to_string(),
+        None => super::native_fmu::cross_compiler(platform).ok_or_else(|| {
+            let l = platform.libdir;
+            format!("no C compiler for it is in PATH ({l}-cc, {l}-gcc or {l}-clang)")
+        })?,
+    };
+    let stem = Path::new(source)
+        .file_stem()
+        .map(|s| s.to_string_lossy().into_owned())
+        .unwrap_or_default();
+    let out = scratch_dir()?.join(format!("{stem}.{}.o", platform.fmi));
+    let mut cmd = std::process::Command::new(&cc);
+    cmd.arg("-c")
+        .arg(format!("-O{}", super::machine::opt_level()))
+        .arg("-fwrapv");
+    if os != Os::Windows {
+        cmd.arg("-fPIC");
+    }
+    if host_cc.is_some() {
+        cmd.args(split_cflags(cflags));
+    }
+    for dir in omc_c_include_dirs() {
+        cmd.arg("-I").arg(dir);
+    }
+    for inc in include_dirs {
+        cmd.arg(inc.trim_matches('"'));
+    }
+    cmd.arg("-o").arg(&out).arg(source);
+    let run = cmd.output().map_err(|e| format!("{cc}: {e}"))?;
+    if !run.status.success() {
+        return Err(format!(
+            "{}\n{}",
+            command_line(&cmd),
+            String::from_utf8_lossy(&run.stderr)
+        ));
+    }
+    Ok(out.to_string_lossy().into_owned())
 }
 
 /// A function that pulls the object of the FMI C API `api` out of the archive.

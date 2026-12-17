@@ -40,7 +40,7 @@ pub(crate) enum Cpu {
     Baseline,
 }
 
-fn opt_level() -> u8 {
+pub(super) fn opt_level() -> u8 {
     openmodelica_util::Config::optimizationLevel().map_or(2, |l| l.clamp(0, 3) as u8)
 }
 

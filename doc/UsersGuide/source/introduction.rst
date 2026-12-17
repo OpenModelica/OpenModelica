@@ -1030,7 +1030,11 @@ To export an FMU (:code:`buildModelFMU`, or *File > Export > FMU* in OMEdit):
 
 - :code:`cranelift` and :code:`llvm` build the binaries of the FMU without a C compiler, also for
   other platforms than the one that omc runs on (see :ref:`fmitlm-export-options`). The FMU has no
-  source code.
+  source code. The C code of :code:`Include` annotations is compiled with the C compiler of the
+  model for the platform that omc runs on. For another platform, it is compiled with the cross
+  compiler of the platform in PATH: :code:`x86_64-linux-gnu`, :code:`aarch64-linux-gnu`,
+  :code:`x86_64-windows-msvc`, :code:`aarch64-windows-msvc`, :code:`x86_64-apple-darwin` or
+  :code:`aarch64-apple-darwin`, followed by :code:`-cc`, :code:`-gcc` or :code:`-clang`.
 - :code:`wasm-jit` needs no C compiler.
 - :code:`C`, :code:`C+Rust` and :code:`Cpp` build the FMU with the C compiler toolchain, and
   :code:`C` and :code:`C+Rust` also use CMake. A source code FMU needs :code:`C`.

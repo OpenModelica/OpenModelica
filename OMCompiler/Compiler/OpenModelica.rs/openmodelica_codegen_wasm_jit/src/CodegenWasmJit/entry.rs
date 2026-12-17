@@ -250,6 +250,7 @@ fn native_fmu_binaries(
     let prefix = openmodelica_util::System::makeC89Identifier(sim_code.fileNamePrefix.clone());
     let mp = &sim_code.makefileParams;
     let libs: Vec<String> = lst(&mp.libs).map(|l| l.to_string()).collect();
+    let include_dirs: Vec<String> = lst(&mp.includes).map(|l| l.to_string()).collect();
     super::native_glue::set_fmu_type(fmu_type);
     let mut built = Vec::new();
     for p in platforms {
@@ -272,19 +273,33 @@ fn native_fmu_binaries(
             })
         })?;
         let remove = || compiled.objects.iter().for_each(|o| drop(std::fs::remove_file(o)));
-        if compiled.include_unit.is_some() || compiled.objects.iter().any(|o| o.ends_with(".c")) {
-            remove();
-            compiler_error(format!(
-                "The model has C code (Include annotations), which a --simCodeTarget={} FMU cannot compile without a C compiler.",
-                target_flag(target)
-            ));
-            return Err("CodegenNative: C code in the model");
+        let is_host = host.is_some_and(|h| std::ptr::eq(h, p));
+        let mut objects = compiled.objects.clone();
+        for object in objects.iter_mut().filter(|o| o.ends_with(".c")) {
+            match super::fmu_link::compile_c(
+                p,
+                machine.os,
+                is_host.then_some(mp.ccompiler.as_str()),
+                &mp.cflags,
+                &include_dirs,
+                object,
+            ) {
+                Ok(compiled_c) => *object = compiled_c,
+                Err(e) => {
+                    remove();
+                    compiler_error(format!(
+                        "The model has C code (Include annotations). Compiling it for the FMU platform {} failed: {e}",
+                        p.fmi
+                    ));
+                    return Err("CodegenNative: C code in the model");
+                }
+            }
         }
         let fmu = super::fmu_link::Fmu {
             platform: p,
             machine,
             model_id: &prefix,
-            objects: &compiled.objects,
+            objects: &objects,
             libs: &libs,
             apis,
             out: std::path::Path::new(fmu_dir)
@@ -292,7 +307,7 @@ fn native_fmu_binaries(
                 .join(native_fmu::fmi_dir(p, dir_version))
                 .join(native_fmu::loader_file_name(p, &prefix)),
         };
-        let linked = super::fmu_link::link(&fmu, host.is_some_and(|h| std::ptr::eq(h, p)));
+        let linked = super::fmu_link::link(&fmu, is_host);
         remove();
         if let Err(e) = linked {
             compiler_error(format!("Linking the FMU for {} failed: {e}", p.fmi));
