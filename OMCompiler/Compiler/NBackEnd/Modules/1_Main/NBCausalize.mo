@@ -330,14 +330,15 @@ protected
         variables := VariablePointers.compress(partition.unknowns);
         equations := EquationPointers.compress(partition.equations);
 
-        // perform ASSC on the system
-        //ASSC.main(equations, variables);
-
         // create full matrix
         full := Adjacency.Matrix.createFull(variables, equations, kind);
 
         // create solvable adjacency matrix for matching
         adj_matching := Adjacency.Matrix.fullToFinal(full, variables.map, equations.map, equations, NBAdjacency.MatrixStrictness.MATCHING);
+
+        if Flags.isSet(Flags.DUMP_ASSC) and (kind == NBPartition.Kind.ODE or kind == NBPartition.Kind.DAE) then
+          ASSC.dumpCyclicCores(equations, variables, adj_matching);
+        end if;
 
         // perform matching
         (matching, adj_matching, full, variables, equations, varData, eqData) := Matching.singular(NBMatching.EMPTY_MATCHING, adj_matching, full, variables, equations, funcMap, varData, eqData, kind, false);

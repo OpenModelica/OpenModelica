@@ -54,6 +54,9 @@ protected
   import Type = NFType;
 
   // Backend imports
+  import Adjacency = NBAdjacency;
+  import NBAdjacency.{IntMatrix, Mapping};
+  import ExpandExp = NFExpandExp;
   import Differentiate = NBDifferentiate;
   import NBDifferentiate.{DifferentiationType, DifferentiationArguments};
   import NBEquation.{Equation, EquationAttributes, EquationKind, EquationPointer, EquationPointers, Iterator};
@@ -64,6 +67,7 @@ protected
   import NBVariable.{VariablePointers, VariablePointer, VarData};
 
   // Util imports
+  import ErrorExt;
   import UnorderedMap;
   import UnorderedSet;
 
@@ -225,22 +229,12 @@ public
     output array<Integer> op_modes, op_val1, op_val2, op_val3, op_val4;
     output array<Expression> lhs_array;
   protected
-    array<Integer> nop;
     Integer mode;
   algorithm
-    nop := arrayCreate(1,-1);
-    num_op := getNumberOfOperations(nop);
+    (num_op, op_modes, op_val1, op_val2, op_val3, op_val4) := getRecordedOperations();
     if Flags.isSet(Flags.DUMP_ASSC) then
       print("Number of operations: "+intString(num_op)+"\n");
     end if;
-    // allocate operation storage
-    op_modes := arrayCreate(num_op,-1);
-    op_val1 := arrayCreate(num_op,-1);
-    op_val2 := arrayCreate(num_op,-1);
-    op_val3 := arrayCreate(num_op,-1);
-    op_val4 := arrayCreate(num_op,-1);
-    // retrieve all recorded Bareiss operations from the runtime
-    getOperations(op_modes, op_val1, op_val2, op_val3, op_val4);
     if Flags.isSet(Flags.DUMP_ASSC) then
       print("All operations:\n");
       print(Array.toString(op_modes, intString)+"\n");
@@ -309,6 +303,22 @@ public
       print("final lhs_array: "+Array.toString(lhs_array, Expression.toString)+"\n\n");
     end if;
   end applyRecordedOperations;
+
+  function getRecordedOperations
+    "the operations recorded by the last Bareiss elimination"
+    output Integer num_op;
+    output array<Integer> op_modes, op_val1, op_val2, op_val3, op_val4;
+  protected
+    array<Integer> nop = arrayCreate(1, -1);
+  algorithm
+    num_op := getNumberOfOperations(nop);
+    op_modes := arrayCreate(num_op, -1);
+    op_val1 := arrayCreate(num_op, -1);
+    op_val2 := arrayCreate(num_op, -1);
+    op_val3 := arrayCreate(num_op, -1);
+    op_val4 := arrayCreate(num_op, -1);
+    getOperations(op_modes, op_val1, op_val2, op_val3, op_val4);
+  end getRecordedOperations;
 
   function checkSingularity
     "Detects singular matrices by checking for zero rows."
@@ -565,6 +575,669 @@ public
     input array<Integer> op_val4;
     external "C" ASSC_getOperations(op_modes, op_val1, op_val2, op_val3, op_val4);
   end getOperations;
+
+  uniontype IntegerRows
+    "The scalar rows of the structural 2-core with the coefficients of their unknowns.
+    Rows and columns are the scalar indices of the adjacency mapping."
+    record INTEGER_ROWS
+      IntMatrix m                   "row -> columns, payload: integer coefficient, 0 if not integer";
+      array<Expression> residuals   "scalar residual of each row of m";
+      array<Boolean> opaque         "row has unknowns that are not scalarized";
+      UnorderedMap<Integer, ComponentRef> names "column -> scalar unknown";
+      Integer size                  "number of rows of m";
+      Mapping mapping;
+      EquationPointers equations;
+    end INTEGER_ROWS;
+
+    function create
+      "The rows (scalar indices) of the equations and their unknowns of cols, the
+      others are known. Equations that are not scalarized here (resizable, algorithms,
+      if, when, ...) have no rows. That can only hide cycles, never add one."
+      input EquationPointers equations;
+      input UnorderedMap<ComponentRef, Integer> var_map;
+      input Mapping mapping;
+      input array<Boolean> rows;
+      input array<Boolean> cols;
+      output IntegerRows int_rows;
+    protected
+      Integer n_rows = arrayLength(mapping.eqn_StA), r = 1, row, start, len, size = 0;
+      IntMatrix.Builder b = IntMatrix.newBuilder(0, true);
+      array<Expression> residuals = arrayCreate(n_rows, Expression.EMPTY(Type.REAL()));
+      array<Boolean> opaque = arrayCreate(n_rows, false);
+      UnorderedMap<Integer, ComponentRef> names = UnorderedMap.new<ComponentRef>(Util.id, intEq);
+      list<Integer> indices;
+      list<tuple<Integer, Integer>> edges;
+    algorithm
+      // rows that cannot be expanded or differentiated have no edges, not an error
+      ErrorExt.setCheckpoint(getInstanceName());
+      while r <= n_rows loop
+        if not rows[r] then
+          r := r + 1;
+          continue;
+        end if;
+        (start, len) := mapping.eqn_AtS[mapping.eqn_StA[r]];
+        indices := list(i - start for i guard rows[i] in r:start + len - 1);
+        for res in scalarRows(EquationPointers.getEqnAt(equations, mapping.eqn_StA[r]), indices) loop
+          row :: indices := indices;
+          row := start + row;
+          residuals[row] := res;
+          (edges, opaque[row]) := rowEdges(res, var_map, mapping, cols, names);
+          for edge in edges loop
+            IntMatrix.builderAddAux(b, row, Util.tuple21(edge), Util.tuple22(edge));
+          end for;
+          size := size + 1;
+        end for;
+        r := start + len;
+      end while;
+      ErrorExt.rollBack(getInstanceName());
+      int_rows := INTEGER_ROWS(IntMatrix.fromBuilder(b, n_rows), residuals, opaque, names, size, mapping, equations);
+    end create;
+
+    function scalarRows
+      "the scalar residuals of the given rows (zero based, sorted) of an equation with
+      fixed size, empty if it cannot be scalarized"
+      input Pointer<Equation> eqn_ptr;
+      input list<Integer> indices;
+      output list<Expression> rows;
+    protected
+      Equation eqn = Pointer.access(eqn_ptr);
+      Expression res;
+      Boolean expanded;
+    algorithm
+      try
+        rows := match eqn
+          case Equation.SCALAR_EQUATION() then {Equation.getResidualExp(eqn)};
+          case Equation.ARRAY_EQUATION() guard(not Equation.isResizable(eqn_ptr)) algorithm
+            (res, expanded) := ExpandExp.expand(Equation.getResidualExp(eqn));
+          then if expanded then selectRows(Expression.arrayScalarElements(res), indices, Equation.size(eqn_ptr)) else {};
+          case Equation.FOR_EQUATION() guard(Equation.isSingleBodyFor(eqn) and not Iterator.isResizable(eqn.iter))
+          then Equation.forArrayBodyRowResiduals(eqn, indices);
+          else {};
+        end match;
+        rows := list(SimplifyExp.simplify(Expression.map(Util.tuple21(ExpandExp.expand(row)), Solve.expandReduction)) for row in rows);
+      else
+        rows := {};
+      end try;
+    end scalarRows;
+
+    function selectRows
+      "the elements at the given zero based indices, empty if the size does not match"
+      input list<Expression> elements;
+      input list<Integer> indices;
+      input Integer size;
+      output list<Expression> rows = {};
+    protected
+      array<Expression> arr = listArray(elements);
+    algorithm
+      if arrayLength(arr) == size then
+        rows := list(arr[i + 1] for i in indices);
+      end if;
+    end selectRows;
+
+    function rowEdges
+      "The columns of the unknowns of a row with their integer coefficients, 0 if not integer.
+      The rows come from the structural 2-core, where no unknown becomes known, so a row
+      with one non-integer coefficient takes no part and the others are not computed."
+      input Expression row;
+      input UnorderedMap<ComponentRef, Integer> var_map;
+      input Mapping mapping;
+      input array<Boolean> cols;
+      input UnorderedMap<Integer, ComponentRef> names;
+      output list<tuple<Integer, Integer>> edges;
+      output Boolean opaque = false;
+    protected
+      UnorderedMap<Integer, Integer> row_map = UnorderedMap.new<Integer>(Util.id, intEq);
+      DifferentiationArguments args = DifferentiationArguments.default(DifferentiationType.SIMPLE);
+      Option<Expression> diff;
+      Type ty;
+      Integer col, coeff;
+      Boolean integer = true;
+    algorithm
+      for cref in UnorderedSet.toList(Expression.extractCrefs(row)) loop
+        if UnorderedMap.contains(ComponentRef.stripSubscriptsAll(cref), var_map) then
+          ty := ComponentRef.getSubscriptedType(cref);
+          if Type.isScalarBuiltin(ty) then
+            col := column(cref, var_map, mapping, cols);
+            if col > 0 then
+              coeff := 0;
+              if integer then
+                (args, diff) := Adjacency.Solvability.coefficient(row, cref, args);
+                coeff := match diff
+                  local
+                    Expression exp;
+                  case SOME(exp) then Util.getOptionOrDefault(integerValue(exp), 0);
+                  else 0;
+                end match;
+                integer := coeff <> 0;
+              end if;
+              addEdge(col, coeff, row_map);
+              UnorderedMap.tryAdd(col, cref, names);
+            end if;
+          elseif Type.isArray(ty) and not Type.isResizable(ty) and Type.isScalarBuiltin(Type.arrayElementType(ty)) then
+            for elem in ComponentRef.scalarize(cref, false) loop
+              col := column(elem, var_map, mapping, cols);
+              if col > 0 then
+                integer := false;
+                addEdge(col, 0, row_map);
+                UnorderedMap.tryAdd(col, elem, names);
+              end if;
+            end for;
+          else
+            opaque := true;
+          end if;
+        end if;
+      end for;
+      edges := UnorderedMap.toList(row_map);
+    end rowEdges;
+
+    function column
+      "the scalar index of an unknown if it is set in cols, otherwise -1"
+      input ComponentRef cref;
+      input UnorderedMap<ComponentRef, Integer> var_map;
+      input Mapping mapping;
+      input array<Boolean> cols;
+      output Integer col = -1;
+    protected
+      ComponentRef stripped = ComponentRef.stripSubscriptsAll(cref);
+      list<Integer> scal_indices;
+    algorithm
+      try
+        scal_indices := Mapping.getVarScalIndices(UnorderedMap.getSafe(stripped, var_map, sourceInfo()), mapping,
+          ComponentRef.subscriptsAllWithWholeFlat(cref), Type.arrayDims(ComponentRef.getSubscriptedType(stripped, true)));
+        if List.hasOneElement(scal_indices) and cols[listHead(scal_indices)] then
+          col := listHead(scal_indices);
+        end if;
+      else
+      end try;
+    end column;
+
+    function addEdge
+      "an unknown that occurs twice in a row, e.g. as x[1] and in x, has no known coefficient"
+      input Integer col;
+      input Integer coeff;
+      input UnorderedMap<Integer, Integer> row_map;
+    algorithm
+      if UnorderedMap.contains(col, row_map) then
+        UnorderedMap.add(col, 0, row_map);
+      else
+        UnorderedMap.add(col, coeff, row_map);
+      end if;
+    end addEdge;
+
+    function integerValue
+      "nonzero integer literals and integral real literals, small enough for 32 bit"
+      input Expression exp;
+      output Option<Integer> value;
+    algorithm
+      value := match exp
+        case Expression.INTEGER() guard(exp.value <> 0 and abs(exp.value) < 1073741824) then SOME(exp.value);
+        case Expression.REAL() guard(exp.value <> 0.0 and abs(exp.value) < 1073741824.0
+          and exp.value == intReal(realInt(exp.value))) then SOME(realInt(exp.value));
+        else NONE();
+      end match;
+    end integerValue;
+
+    function rowEquation
+      input IntegerRows int_rows;
+      input Integer row;
+      output Pointer<Equation> eqn_ptr = EquationPointers.getEqnAt(int_rows.equations, int_rows.mapping.eqn_StA[row]);
+    end rowEquation;
+
+    function localIndex
+      "the zero based row of the equation"
+      input IntegerRows int_rows;
+      input Integer row;
+      output Integer index = row - Util.tuple21(int_rows.mapping.eqn_AtS[int_rows.mapping.eqn_StA[row]]);
+    end localIndex;
+
+    function rowString
+      input IntegerRows int_rows;
+      input Integer row;
+      output String str;
+    algorithm
+      str := Expression.toString(int_rows.residuals[row]) + " = 0 (row " + intString(localIndex(int_rows, row) + 1)
+        + " of " + ComponentRef.toString(Equation.getEqnName(rowEquation(int_rows, row))) + ")";
+    end rowString;
+  end IntegerRows;
+
+  uniontype CyclicCore
+    "a connected part of the 2-core of the integer graph"
+    record CYCLIC_CORE
+      list<Integer> rows;
+      list<Integer> cols;
+    end CYCLIC_CORE;
+
+    function toString
+      input CyclicCore core;
+      input IntegerRows int_rows;
+      input Integer index;
+      output String str;
+    algorithm
+      str := "[ASSC] cyclic core " + intString(index) + " (" + intString(listLength(core.rows)) + " rows, "
+        + intString(listLength(core.cols)) + " unknowns)\n"
+        + stringDelimitList(list("\t" + IntegerRows.rowString(int_rows, r) for r in core.rows), "\n") + "\n"
+        + "\tunknowns: " + stringDelimitList(list(ComponentRef.toString(UnorderedMap.getSafe(c, int_rows.names, sourceInfo())) for c in core.cols), ", ") + "\n";
+    end toString;
+  end CyclicCore;
+
+  function cyclicCores
+    "The parts of the integer rows that can contain a zero row:
+    1. a row with exactly one unknown left determines it, the unknown becomes known
+       (forced in every matching, also for nonlinear rows).
+    2. only rows whose unknowns left all have integer coefficients take part.
+    3. an unknown in at most one of these rows cannot cancel, it is removed with its row.
+    The connected parts of what is left (the 2-core) are the cyclic cores. Rule 3 makes
+    nothing known, so rule 1 is applied first to its fixed point."
+    input IntegerRows int_rows;
+    input Integer n_cols;
+    output list<CyclicCore> cores = peel(int_rows.m, true, int_rows.opaque, n_cols);
+  end cyclicCores;
+
+  function peel
+    "the 2-core by the rules of cyclicCores, an edge (col, 0) is not integer"
+    input IntMatrix m "row -> columns";
+    input Boolean coefficients "the payload of m are the coefficients, otherwise all are integer";
+    input array<Boolean> opaque;
+    input Integer n_cols;
+    output list<CyclicCore> cores = {};
+  protected
+    Integer n_rows = IntMatrix.rows(m), col, coeff;
+    array<list<tuple<Integer, Integer>>> edges = arrayCreate(n_rows, {});
+    array<list<Integer>> col_rows = arrayCreate(n_cols, {});
+    array<Integer> n_active = arrayCreate(n_rows, 0), degree = arrayCreate(n_cols, 0);
+    array<Boolean> known = arrayCreate(n_cols, false), done = arrayCreate(n_rows, false);
+    array<Boolean> eligible = arrayCreate(n_rows, false), removed = arrayCreate(n_cols, false);
+    array<Boolean> row_visited = arrayCreate(n_rows, false), col_visited = arrayCreate(n_cols, false);
+    list<Integer> queue = {}, rows, cols;
+    Integer r, c;
+    Boolean is_row;
+    list<tuple<Integer, Boolean>> stack;
+  algorithm
+    for r in 1:n_rows loop
+      edges[r] := if coefficients then IntMatrix.toPayloadList(m, r) else list((c, 1) for c in IntMatrix.toList(m, r));
+      for edge in edges[r] loop
+        (col, _) := edge;
+        col_rows[col] := r :: col_rows[col];
+      end for;
+      n_active[r] := listLength(edges[r]);
+      if n_active[r] == 1 and not opaque[r] then
+        queue := r :: queue;
+      end if;
+    end for;
+
+    // 1. rows with one unknown left determine it
+    while not listEmpty(queue) loop
+      r :: queue := queue;
+      if not done[r] and n_active[r] == 1 then
+        done[r] := true;
+        for edge in edges[r] loop
+          (col, _) := edge;
+          if not known[col] then
+            known[col] := true;
+            for r2 in col_rows[col] loop
+              n_active[r2] := n_active[r2] - 1;
+              if n_active[r2] == 1 and not done[r2] and not opaque[r2] then
+                queue := r2 :: queue;
+              end if;
+            end for;
+          end if;
+        end for;
+      end if;
+    end while;
+
+    // 2. rows with integer coefficients for all unknowns left
+    for r in 1:n_rows loop
+      eligible[r] := not (done[r] or opaque[r]) and n_active[r] >= 2
+        and List.all(edges[r], function isIntegerOrKnown(known = known));
+      if eligible[r] then
+        for edge in edges[r] loop
+          (col, _) := edge;
+          if not known[col] then
+            degree[col] := degree[col] + 1;
+          end if;
+        end for;
+      end if;
+    end for;
+
+    // 3. unknowns that cannot cancel
+    queue := list(c for c guard(not known[c] and degree[c] <= 1) in 1:n_cols);
+    while not listEmpty(queue) loop
+      c :: queue := queue;
+      if not removed[c] then
+        removed[c] := true;
+        for r in col_rows[c] loop
+          if eligible[r] then
+            eligible[r] := false;
+            for edge in edges[r] loop
+              (col, _) := edge;
+              if not (known[col] or removed[col]) then
+                degree[col] := degree[col] - 1;
+                if degree[col] <= 1 then
+                  queue := col :: queue;
+                end if;
+              end if;
+            end for;
+          end if;
+        end for;
+      end if;
+    end while;
+
+    // connected parts of the 2-core
+    for s in 1:n_rows loop
+      if eligible[s] and not row_visited[s] then
+        row_visited[s] := true;
+        stack := {(s, true)};
+        rows := {};
+        cols := {};
+        while not listEmpty(stack) loop
+          (r, is_row) :: stack := stack;
+          if is_row then
+            rows := r :: rows;
+            for edge in edges[r] loop
+              (col, _) := edge;
+              if not (known[col] or col_visited[col]) then
+                col_visited[col] := true;
+                stack := (col, false) :: stack;
+              end if;
+            end for;
+          else
+            cols := r :: cols;
+            for r2 in col_rows[r] loop
+              if eligible[r2] and not row_visited[r2] then
+                row_visited[r2] := true;
+                stack := (r2, true) :: stack;
+              end if;
+            end for;
+          end if;
+        end while;
+        cores := CYCLIC_CORE(List.sort(rows, intGt), List.sort(cols, intGt)) :: cores;
+      end if;
+    end for;
+    cores := listReverse(cores);
+  end peel;
+
+  function isIntegerOrKnown
+    input tuple<Integer, Integer> edge;
+    input array<Boolean> known;
+    output Boolean b = Util.tuple22(edge) <> 0 or known[Util.tuple21(edge)];
+  end isIntegerOrKnown;
+
+  uniontype ZeroRow
+    "a combination of rows that has no unknown of its cyclic core left"
+    record ZERO_ROW
+      Integer row                                 "the row that became zero";
+      list<tuple<Integer, Integer>> combination   "(row, factor)";
+      Expression residual                         "the combination, only knowns left";
+    end ZERO_ROW;
+
+    function toString
+      input ZeroRow zero_row;
+      input IntegerRows int_rows;
+      output String str;
+    algorithm
+      str := "[ASSC] zero row from the equations:\n"
+        + stringDelimitList(list("\t" + intString(Util.tuple22(tpl)) + " * (" + IntegerRows.rowString(int_rows, Util.tuple21(tpl)) + ")"
+            for tpl in zero_row.combination), "\n") + "\n"
+        + "[ASSC] the equation: " + IntegerRows.rowString(int_rows, zero_row.row) + "\n"
+        + "[ASSC] is replaced by: " + Expression.toString(zero_row.residual) + " = 0\n";
+    end toString;
+  end ZeroRow;
+
+  constant Integer COMB_LIMIT = 536870911 "2^29 - 1, sums of two values stay below 2^30 (32 bit omc)";
+
+  function zeroRows
+    "The zero rows of a cyclic core by the Bareiss elimination of its integer rows.
+    Fails on an integer overflow."
+    input CyclicCore core;
+    input IntegerRows int_rows;
+    output list<ZeroRow> zero_rows = {};
+  protected
+    array<Integer> rows = listArray(core.rows), perm;
+    Integer n_rows = arrayLength(rows), n_cols = listLength(core.cols), nz = 0, num_op, col, coeff;
+    UnorderedMap<Integer, Integer> col_index = UnorderedMap.new<Integer>(Util.id, intEq);
+    array<list<Integer>> indices, values;
+    list<tuple<Integer, Integer>> row_entries;
+    array<Integer> op_modes, op_val1, op_val2, op_val3, op_val4;
+    array<array<Integer>> comb;
+    array<Integer> factors;
+    list<tuple<Integer, Integer>> combination;
+  algorithm
+    for c in core.cols loop
+      UnorderedMap.add(c, UnorderedMap.size(col_index) + 1, col_index);
+    end for;
+    indices := arrayCreate(n_rows, {});
+    values := arrayCreate(n_rows, {});
+    for i in 1:n_rows loop
+      row_entries := {};
+      for edge in IntMatrix.toPayloadList(int_rows.m, rows[i]) loop
+        (col, coeff) := edge;
+        if UnorderedMap.contains(col, col_index) then
+          row_entries := (UnorderedMap.getSafe(col, col_index, sourceInfo()), coeff) :: row_entries;
+        end if;
+      end for;
+      row_entries := List.sort(row_entries, Util.compareTupleIntGt);
+      indices[i] := list(Util.tuple21(e) for e in row_entries);
+      values[i] := list(Util.tuple22(e) for e in row_entries);
+      nz := nz + listLength(row_entries);
+    end for;
+
+    setMatrix(n_cols, n_rows, nz, indices, values);
+    try
+      bareiss();
+    else
+      freeMatrix();
+      fail();
+    end try;
+    indices := arrayCreate(n_rows, {});
+    values := arrayCreate(n_rows, {});
+    getMatrix(indices, values);
+    (num_op, op_modes, op_val1, op_val2, op_val3, op_val4) := getRecordedOperations();
+    freeMatrix();
+
+    if not Array.any(indices, listEmpty) then
+      return;
+    end if;
+    (comb, perm) := replayCombinations(n_rows, num_op, op_modes, op_val1, op_val2, op_val3, op_val4);
+    for i in 1:n_rows loop
+      if listEmpty(indices[i]) then
+        combination := {};
+        factors := comb[i];
+        for k in n_rows:-1:1 loop
+          if factors[k] <> 0 then
+            combination := (rows[k], factors[k]) :: combination;
+          end if;
+        end for;
+        zero_rows := ZERO_ROW(rows[perm[i]], combination, zeroRowResidual(combination, core, int_rows)) :: zero_rows;
+      end if;
+    end for;
+    zero_rows := listReverse(zero_rows);
+  end zeroRows;
+
+  function replayCombinations
+    "Applies the recorded operations to the identity: comb[i] holds factors of the original
+    rows that are proportional to logical row i, perm[i] its original row. A GCD division
+    can make factors fractions, so each row keeps a denominator; the zero rows only need
+    the proportional factors."
+    input Integer n_rows;
+    input Integer num_op;
+    input array<Integer> op_modes, op_val1, op_val2, op_val3, op_val4;
+    output array<array<Integer>> comb = arrayCreate(n_rows, arrayCreate(0, 0));
+    output array<Integer> perm = arrayCreate(n_rows, 0);
+  protected
+    array<Integer> denom = arrayCreate(n_rows, 1);
+    array<Integer> tmp, pivot;
+    Integer k, i, pv, uv, d, p;
+  algorithm
+    for r in 1:n_rows loop
+      tmp := arrayCreate(n_rows, 0);
+      tmp[r] := 1;
+      comb[r] := tmp;
+      perm[r] := r;
+    end for;
+    for op in 1:num_op loop
+      if op_modes[op] == 0 then
+        // row_i := pv * row_i - uv * row_k with row = comb / denom
+        (k, pv, i, uv) := (op_val1[op] + 1, op_val2[op], op_val3[op] + 1, op_val4[op]);
+        (tmp, pivot) := (comb[i], comb[k]);
+        for j in 1:n_rows loop
+          tmp[j] := checkedSub(checkedMul(checkedMul(pv, tmp[j]), denom[k]), checkedMul(checkedMul(uv, pivot[j]), denom[i]));
+        end for;
+        denom[i] := checkedMul(denom[i], denom[k]);
+        reduceCombination(comb[i], denom, i);
+      elseif op_modes[op] == 1 then
+        (k, i) := (op_val1[op] + 1, op_val2[op] + 1);
+        tmp := comb[k];
+        comb[k] := comb[i];
+        comb[i] := tmp;
+        (d, p) := (denom[k], perm[k]);
+        denom[k] := denom[i];
+        perm[k] := perm[i];
+        denom[i] := d;
+        perm[i] := p;
+      elseif op_modes[op] == 2 then
+        i := op_val1[op] + 1;
+        denom[i] := checkedMul(denom[i], op_val2[op]);
+        reduceCombination(comb[i], denom, i);
+      end if;
+    end for;
+  end replayCombinations;
+
+  function reduceCombination
+    "divides the factors and the denominator of a row by their gcd"
+    input array<Integer> factors;
+    input array<Integer> denom;
+    input Integer i;
+  protected
+    Integer g = abs(denom[i]);
+  algorithm
+    for v in factors loop
+      g := Util.gcd(g, abs(v));
+    end for;
+    if g > 1 then
+      for j in 1:arrayLength(factors) loop
+        factors[j] := intDiv(factors[j], g);
+      end for;
+      denom[i] := intDiv(denom[i], g);
+    end if;
+  end reduceCombination;
+
+  function checkedMul
+    input Integer a;
+    input Integer b;
+    output Integer c;
+  algorithm
+    if a <> 0 and b <> 0 and abs(a) > intDiv(COMB_LIMIT, abs(b)) then
+      fail();
+    end if;
+    c := a * b;
+  end checkedMul;
+
+  function checkedSub
+    input Integer a;
+    input Integer b;
+    output Integer c = a - b;
+  algorithm
+    if abs(c) > COMB_LIMIT then
+      fail();
+    end if;
+  end checkedSub;
+
+  function zeroRowResidual
+    "the combination of the rows with the unknowns of the core replaced by zero"
+    input list<tuple<Integer, Integer>> combination;
+    input CyclicCore core;
+    input IntegerRows int_rows;
+    output Expression residual = Expression.REAL(0.0);
+  protected
+    UnorderedSet<ComponentRef> crefs = UnorderedSet.fromList(list(UnorderedMap.getSafe(c, int_rows.names, sourceInfo()) for c in core.cols), ComponentRef.hash, ComponentRef.isEqual);
+    Integer row, factor;
+  algorithm
+    for tpl in combination loop
+      (row, factor) := tpl;
+      residual := Expression.BINARY(residual, Operator.makeAdd(Type.REAL()), match factor
+        case 1 then int_rows.residuals[row];
+        case -1 then Expression.negate(int_rows.residuals[row]);
+        else Expression.BINARY(Expression.REAL(intReal(factor)), Operator.makeMul(Type.REAL()), int_rows.residuals[row]);
+      end match);
+    end for;
+    residual := SimplifyExp.simplify(Expression.map(residual, function zeroCref(crefs = crefs)));
+  end zeroRowResidual;
+
+  function zeroCref
+    input output Expression exp;
+    input UnorderedSet<ComponentRef> crefs;
+  algorithm
+    exp := match exp
+      case Expression.CREF() guard(UnorderedSet.contains(exp.cref, crefs)) then Expression.REAL(0.0);
+      else exp;
+    end match;
+  end zeroCref;
+
+  function dumpCyclicCores
+    input EquationPointers equations;
+    input VariablePointers unknowns;
+    input Adjacency.Matrix adj "matching adjacency of equations and unknowns";
+  protected
+    IntegerRows int_rows;
+    list<CyclicCore> cores;
+    Integer i = 1;
+  algorithm
+    (int_rows, cores) := integerCores(equations, unknowns, adj);
+    print("[ASSC] " + intString(listLength(cores)) + " cyclic cores in the integer graph ("
+      + intString(int_rows.size) + " rows, " + intString(UnorderedMap.size(int_rows.names)) + " unknowns)\n");
+    for core in cores loop
+      print(CyclicCore.toString(core, int_rows, i));
+      if listLength(core.rows) > Flags.getConfigInt(Flags.MAX_SIZE_ASSC) then
+        print("[ASSC] skipped: more rows than --maxSizeASSC\n");
+      else
+        try
+          for zero_row in zeroRows(core, int_rows) loop
+            print(ZeroRow.toString(zero_row, int_rows));
+          end for;
+        else
+          print("[ASSC] skipped: integer overflow\n");
+        end try;
+      end if;
+      i := i + 1;
+    end for;
+  end dumpCyclicCores;
+
+  function integerCores
+    "The structural 2-core of the adjacency (peel without rule 2) contains all integer
+    cyclic cores, as rule 2 only removes edges. Coefficients are only computed for its
+    rows; unknowns outside of it are known."
+    input EquationPointers equations;
+    input VariablePointers unknowns;
+    input Adjacency.Matrix adj;
+    output IntegerRows int_rows;
+    output list<CyclicCore> cores = {};
+  protected
+    IntMatrix m, mT;
+    Mapping mapping;
+    list<CyclicCore> structural;
+    array<Boolean> rows, cols;
+  algorithm
+    (m, mT, mapping) := match adj
+      case Adjacency.Matrix.FINAL() then (adj.m, adj.mT, adj.mapping);
+      else (IntMatrix.new(0), IntMatrix.new(0), Mapping.empty());
+    end match;
+    structural := peel(m, false, arrayCreate(IntMatrix.rows(m), false), IntMatrix.rows(mT));
+
+    rows := arrayCreate(IntMatrix.rows(m), false);
+    cols := arrayCreate(IntMatrix.rows(mT), false);
+    for core in structural loop
+      for c in core.cols loop
+        cols[c] := true;
+      end for;
+      for r in core.rows loop
+        rows[r] := true;
+      end for;
+    end for;
+    int_rows := IntegerRows.create(equations, unknowns.map, mapping, rows, cols);
+    if not listEmpty(structural) then
+      cores := cyclicCores(int_rows, IntMatrix.rows(mT));
+    end if;
+  end integerCores;
 
 protected
   type CrefLst = list<ComponentRef>;
