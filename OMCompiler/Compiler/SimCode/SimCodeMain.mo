@@ -261,7 +261,7 @@ algorithm
   end if;
 
   System.realtimeTick(ClockIndexes.RT_CLOCK_TEMPLATES);
-  callTargetTemplatesAll(simCode);
+  callTargetTemplatesAll(simCode, p, inBackendDAE.shared.functionTree);
   timeTemplates := System.realtimeTock(ClockIndexes.RT_CLOCK_TEMPLATES);
   ExecStat.execStat("Templates");
   return;
@@ -359,7 +359,7 @@ algorithm
         callTargetTemplatesFMU(oldSimCode, Config.simCodeTarget(), FMI.getFMIVersionString(), fmuType, SymbolTable.getAbsyn(), kind.translateOnly);
       then ();
       else algorithm
-        callTargetTemplatesAll(oldSimCode);
+        callTargetTemplatesAll(oldSimCode, SymbolTable.getAbsyn(), oldFunctionTree);
       then ();
     end match;
     timeTemplates := System.realtimeTock(ClockIndexes.RT_CLOCK_TEMPLATES);
@@ -425,10 +425,13 @@ protected function callTargetTemplatesAll
    translation continues. The main target comes last, so that its native
    compile is the one nativeCompileTick reads."
   input SimCode.SimCode simCode;
+  input Absyn.Program program;
+  input AvlTreePathFunction.Tree functionTree;
 protected
   list<String> targets = Config.simCodeTargets(), seen = {};
   SimCode.SimCode extra;
   Integer k = 1;
+  Boolean mainIsWasm = SimCodeFunctionUtil.isWasmSimCodeTarget();
 algorithm
   if listLength(targets) > 1 then
     if listLength(targets) > ClockIndexes.MAX_TARGET_CLOCKS then
@@ -454,6 +457,9 @@ algorithm
       end if;
       FlagsUtil.setConfigStringList(Flags.SIMCODE_TARGET, {target});
       try
+        System.realtimeTick(ClockIndexes.RT_CLOCK_TARGET_TEMPLATES + k - 1);
+        extra.makefileParams := targetMakefileParams(simCode.makefileParams, mainIsWasm, program, functionTree);
+        System.realtimeAccumulate(ClockIndexes.RT_CLOCK_TARGET_TEMPLATES + k - 1);
         callTargetTemplatesTimed(extra, k);
       else
       end try;
@@ -463,6 +469,23 @@ algorithm
   end if;
   callTargetTemplatesTimed(simCode, 1);
 end callTargetTemplatesAll;
+
+protected function targetMakefileParams
+  "The makefileParams of a further --simCodeTarget. A wasm target looks for
+   other forms of the external libraries than a native one."
+  input SimCodeFunction.MakefileParams mainParams;
+  input Boolean mainIsWasm;
+  input Absyn.Program program;
+  input AvlTreePathFunction.Tree functionTree;
+  output SimCodeFunction.MakefileParams params;
+protected
+  list<String> libs = mainParams.libs, libPaths = mainParams.libPaths;
+algorithm
+  if SimCodeFunctionUtil.isWasmSimCodeTarget() <> mainIsWasm then
+    (libs, libPaths) := SimCodeFunctionUtil.externalLibraries(program, DAEUtil.getFunctionList(functionTree));
+  end if;
+  params := SimCodeFunctionUtil.createMakefileParams(mainParams.includes, libs, libPaths, false);
+end targetMakefileParams;
 
 protected function callTargetTemplatesTimed
   "callTargetTemplates of the k-th --simCodeTarget, on its clocks."
@@ -2540,7 +2563,7 @@ algorithm
     if isFMU then
       callTargetTemplatesFMU(simCode, Config.simCodeTarget(), FMUVersion, FMUType, p, translateOnly);
     else
-      callTargetTemplatesAll(simCode);
+      callTargetTemplatesAll(simCode, p, inBackendDAE.shared.functionTree);
     end if;
     timeTemplates := System.realtimeTock(ClockIndexes.RT_CLOCK_TEMPLATES);
     ExecStat.execStat("Templates");
