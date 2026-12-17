@@ -1,0 +1,41 @@
+// name: daeModeLiteralAlias
+// keywords: NewBackend, daeMode
+// status: correct
+//
+// The DAE residual function calls the initial equations y.re := 0 and
+// y.im := 0 as aliases. They must not become start values that remove
+// their functions.
+
+loadString("
+package DaeModeLiteralAlias
+  record R
+    Real re;
+    Real im;
+  end R;
+  model M
+    parameter Boolean on = false annotation(Evaluate = true);
+    Real x(start = 1, fixed = true);
+    R y;
+  equation
+    y = if on then R(time, 1) else R(0, 0);
+    der(x) = -x + y.re + y.im;
+  end M;
+end DaeModeLiteralAlias;
+"); getErrorString();
+setCommandLineOptions("--newBackend --daeMode"); getErrorString();
+echo(false);
+res := simulate(DaeModeLiteralAlias.M);
+echo(true);
+getErrorString();
+regexBool(res.messages, "The simulation finished successfully");
+val(x, 1);
+// Result:
+// true
+// ""
+// true
+// ""
+// true
+// ""
+// true
+// 0.3678794515335972
+// endResult

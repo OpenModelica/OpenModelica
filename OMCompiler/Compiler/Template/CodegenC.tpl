@@ -1176,7 +1176,7 @@ template simulationFile_dae(SimCode simCode)
       let initDAEmode =
         match sparsityPattern
         case SOME(JAC_MATRIX(sparsityMatrix=sparsityMatrix as SPARSITY(), matrixName=matrixName, seedVars=seedVars, crefsHT=crefsHT)) then
-          '<%initializeDAEmodeDataResizable(listLength(residualVars), algebraicVars, listLength(auxiliaryVars), sparsityMatrix, numScalarElemsExp(seedVars), listLength(residualVars), createJacContext(matrixName, crefsHT), modelNamePrefixStr)%>'
+          '<%initializeDAEmodeDataResizable(numScalarElemsExp(residualVars), algebraicVars, listLength(auxiliaryVars), sparsityMatrix, numScalarElemsExp(seedVars), createJacContext(matrixName, crefsHT), modelNamePrefixStr)%>'
         case SOME(JAC_MATRIX(sparsity=sparse, coloredCols=colorList, maxColorCols=maxColor)) then
           '<%initializeDAEmodeData(listLength(residualVars), algebraicVars, listLength(auxiliaryVars), sparse, colorList, maxColor, modelNamePrefixStr)%>'
         case NONE() then
@@ -4647,18 +4647,28 @@ template initializeDAEmodeData(Integer nResVars, list<SimVar> algVars, Integer n
   >>
 end initializeDAEmodeData;
 
-template initializeDAEmodeDataResizable(Integer nResVars, list<SimVar> algVars, Integer nAuxVars, Sparsity sparsityMatrix, String nCols, Integer nRows, Context context, String modelNamePrefix)
+template initializeDAEmodeDataResizable(String nResVars, list<SimVar> algVars, Integer nAuxVars, Sparsity sparsityMatrix, String nCols, Context context, String modelNamePrefix)
   "Generates initialization function for daeMode using NBackEnd resizable sparsity pattern."
 ::=
 match sparsityMatrix
   case SPARSITY() then
-    let nAlgVars = listLength(algVars)
-    let algIndexes = genVarIndexes(algVars, "algIndexes")
     let &preExpC = buffer ""
     let &varDeclsC = buffer ""
     let &varFreesC = buffer ""
     let &auxFunctionC = buffer ""
     let &subC = buffer ""
+    let nAlgVars = if Flags.getConfigBool(Flags.SIM_CODE_SCALARIZE) then listLength(algVars) else numScalarElemsExp(algVars)
+    let algIndexes = if Flags.getConfigBool(Flags.SIM_CODE_SCALARIZE) then genVarIndexes(algVars, "algIndexes")
+    let algIndexesFill = if Flags.getConfigBool(Flags.SIM_CODE_SCALARIZE) then 'memcpy(daeModeData->algIndexes, algIndexes, <%nAlgVars%>*sizeof(int));' else
+      let fill = (algVars |> v =>
+        'for (_i = 0; _i < <%numScalarElemsVarExp(v, &preExpC, &varDeclsC, &varFreesC, &auxFunctionC)%>; _i++) daeModeData->algIndexes[_k++] = <%realScalarIndex(v)%> + _i;'
+        ;separator="\n")
+      <<
+      {
+        size_t _k = 0, _i;
+        <%fill%>
+      }
+      >>
     let fillCode = (rows |> row => resizableSparsityRowFill(row, nCols, context, &preExpC, &varDeclsC, &varFreesC, &auxFunctionC, &subC) ;separator="\n")
     let &varDeclsC += 'unsigned int local_row_base = 0;<%\n%>'
     <<
@@ -4686,14 +4696,14 @@ match sparsityMatrix
 
       /* prepare algebraic indexes */
       daeModeData->algIndexes = (int*) malloc(sizeof(int)*<%nAlgVars%>);
-      memcpy(daeModeData->algIndexes, algIndexes, <%nAlgVars%>*sizeof(int));
+      <%algIndexesFill%>
 
       /* initialize sparse pattern */
       <%fillCode%>
       daeModeData->sparsePattern = sparsePatternFromPairs(&_sp_pairs, <%nCols%>);
       <%jacobianOffsetFrees(context)%>
 
-      computeColumnColoring(daeModeData->sparsePattern, <%nRows%>, <%nCols%>);
+      computeColumnColoring(daeModeData->sparsePattern, <%nResVars%>, <%nCols%>);
       sortSparseColumns(daeModeData->sparsePattern, <%nCols%>);
 
       _return: OMC_LABEL_UNUSED ;
@@ -8076,6 +8086,8 @@ template simEqAttrIsDiscreteKind(SimEqSystem eq)
   case SES_WHEN(__)
   case SES_FOR_LOOP(__)
     then eqAttributeIsDiscreteKind(eqAttr)
+  // the DAE residuals only alias continuous inner equations
+  case SES_ALIAS(__) then '0'
   else ''
 end simEqAttrIsDiscreteKind;
 
@@ -8113,6 +8125,7 @@ template simEqAttrEval(SimEqSystem eq)
   case SES_WHEN(__)
   case SES_FOR_LOOP(__)
     then eqAttributesEval(eqAttr)
+  case SES_ALIAS(__) then 'evalStages = 0+1+2+8;'
   else ''
 end simEqAttrEval;
 

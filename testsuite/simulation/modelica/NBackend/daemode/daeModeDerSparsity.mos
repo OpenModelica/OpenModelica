@@ -1,0 +1,31 @@
+// name: daeModeDerSparsity
+// keywords: NewBackend, daeMode, sparsity
+// status: correct
+//
+// The residual of der(phi) = w does not contain phi, only der(phi). The DAE
+// Jacobian needs the entry in the column of phi.
+
+loadString("
+model DaeModeDerSparsity
+  Real phi(start = 1, fixed = true);
+  Real w(start = 0, fixed = true);
+equation
+  der(phi) = w;
+  der(w) = -1e6*phi - 100*w;
+end DaeModeDerSparsity;
+"); getErrorString();
+setCommandLineOptions("--newBackend --daeMode"); getErrorString();
+echo(false);
+res := simulate(DaeModeDerSparsity, stopTime = 1, tolerance = 1e-8);
+echo(true);
+getErrorString();
+regexBool(res.messages, "The simulation finished successfully");
+// Result:
+// true
+// ""
+// true
+// ""
+// true
+// ""
+// true
+// endResult

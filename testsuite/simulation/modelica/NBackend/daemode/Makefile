@@ -2,6 +2,9 @@ TEST = ../../../../rtest -v
 
 TESTFILES = \
 TestDaeModeNB.mos \
+daeModeAlgebraics.mos \
+daeModeLiteralAlias.mos \
+daeModeDerSparsity.mos \
 
 # test that currently fail. Move up when fixed.
 # Run make failingtest

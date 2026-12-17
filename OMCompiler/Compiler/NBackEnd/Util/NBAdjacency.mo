@@ -1262,6 +1262,50 @@ public
       end if;
     end createFull;
 
+    function replaceDependencies
+      "replaces the dependencies on the keys of replacements by dependencies on their values"
+      input output Matrix full;
+      input UnorderedMap<ComponentRef, ComponentRef> replacements;
+    protected
+      UnorderedMap<ComponentRef, Dependency> deps;
+      ComponentRef cref;
+      Dependency dep;
+    algorithm
+      () := match full
+        case FULL() algorithm
+          for i in 1:arrayLength(full.dependencies) loop
+            deps := UnorderedMap.new<Dependency>(ComponentRef.hash, ComponentRef.isEqual);
+            for tpl in UnorderedMap.toList(full.dependencies[i]) loop
+              (cref, dep) := tpl;
+              cref := replaceCref(cref, replacements);
+              UnorderedMap.add(cref, Dependency.join(dep, UnorderedMap.get(cref, deps)), deps);
+            end for;
+            arrayUpdate(full.dependencies, i, deps);
+            arrayUpdate(full.occurrences, i, UnorderedSet.fromList(list(replaceCref(c, replacements)
+              for c in UnorderedSet.toList(full.occurrences[i])), ComponentRef.hash, ComponentRef.isEqual));
+            arrayUpdate(full.repetitions, i, UnorderedSet.fromList(list(replaceCref(c, replacements)
+              for c in UnorderedSet.toList(full.repetitions[i])), ComponentRef.hash, ComponentRef.isEqual));
+          end for;
+        then ();
+        else ();
+      end match;
+    end replaceDependencies;
+
+    function replaceCref
+      input output ComponentRef cref;
+      input UnorderedMap<ComponentRef, ComponentRef> replacements;
+    algorithm
+      cref := match UnorderedMap.get(cref, replacements)
+        local
+          ComponentRef r;
+        case SOME(r) then r;
+        else match UnorderedMap.get(ComponentRef.stripSubscriptsAll(cref), replacements)
+          case SOME(r) then ComponentRef.copySubscripts(cref, r);
+          else cref;
+        end match;
+      end match;
+    end replaceCref;
+
     function subFull
       "creates the full matrix of a subset of equations and variables from an
       existing one, sharing its per-equation maps. eqn_indices are the indices
@@ -5609,6 +5653,28 @@ public
       array<list<Integer>> skips;
       list<Dependency.Kind> kinds;
     end DEPENDENCY;
+
+    function join
+      "the dependency of a variable that occurs as dep and as opt_dep, a dimension is
+      a reduction if it is one in either"
+      input output Dependency dep;
+      input Option<Dependency> opt_dep;
+    algorithm
+      dep := match opt_dep
+        local
+          Dependency dep2;
+        case SOME(dep2) guard listLength(dep.kinds) == listLength(dep2.kinds) algorithm
+          dep.kinds := List.threadMap(dep.kinds, dep2.kinds, function joinKind());
+        then dep;
+        else dep;
+      end match;
+    end join;
+
+    function joinKind
+      input Kind kind1;
+      input Kind kind2;
+      output Kind kind = if kind1 == Kind.REDUCTION or kind2 == Kind.REDUCTION then Kind.REDUCTION else Kind.REGULAR;
+    end joinKind;
 
     function toString
       input Dependency dep;

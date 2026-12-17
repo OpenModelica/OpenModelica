@@ -871,27 +871,59 @@ fn state_sets(sim_code: &SimCode::SimCode, prefix: &str, state: &State) -> Optio
 }
 
 /// `contextDAEmode`: the residual and auxiliary variables of DAE mode are in
-/// `daeModeData`.
+/// `daeModeData`. An array variable starts at its index.
 pub(super) fn dae_slots(
     dae: &SimCode::DaeModeData,
-) -> Result<Arc<HashMap<String, crate::CodegenWasmJitFunctions::SimSlot>>> {
+) -> Result<(
+    Arc<HashMap<String, crate::CodegenWasmJitFunctions::SimSlot>>,
+    HashMap<String, crate::CodegenWasmJitFunctions::ArrayGroup>,
+)> {
     use crate::CodegenWasmJitFunctions::c_data::{DAE_AUX_OFF, DAE_RESIDUAL_OFF};
-    use crate::CodegenWasmJitFunctions::{Neg, SimSlot, WTy};
+    use crate::CodegenWasmJitFunctions::{ArrayGroup, Neg, SimSlot, WTy};
     let mut slots = HashMap::default();
+    let mut groups = HashMap::default();
     for (list, region) in [(&dae.residualVars, DAE_RESIDUAL_OFF), (&dae.auxiliaryVars, DAE_AUX_OFF)] {
         for sv in lst(list) {
             let index = u32::try_from(sv.index).map_err(|_| "CodegenNative: DAE mode variable without an index")?;
-            let slot = SimSlot {
-                off: SimOff::from(region + 8 * index),
+            let slot = |k: u32| SimSlot {
+                off: SimOff::from(region + 8 * (index + k)),
                 wty: WTy::F64,
                 negate: Neg::None,
                 heap: false,
                 pre: 0,
             };
-            slots.insert(sim_cref_key(&sv.name)?, slot);
+            let key = sim_cref_key(&sv.name)?;
+            let dims = dae_var_dims(sv)?;
+            if dims.is_empty() {
+                slots.insert(key, slot(0));
+                continue;
+            }
+            for (k, idx) in super::var_map::row_major_indices(&dims).into_iter().enumerate() {
+                let element = super::var_map::cref_with_indices(&sv.name, &idx);
+                slots.insert(sim_cref_key(&element)?, slot(k as u32));
+            }
+            let n: u32 = dims.iter().product();
+            groups.insert(
+                key,
+                ArrayGroup {
+                    base_off: slot(0).off,
+                    wty: WTy::F64,
+                    heap: false,
+                    dims: dims.iter().map(|&d| Sz::lit(d as i64)).collect(),
+                    total: Sz::lit(n as i64),
+                },
+            );
         }
     }
-    Ok(Arc::new(slots))
+    Ok((Arc::new(slots), groups))
+}
+
+/// The dimensions of a variable of DAE mode, empty for a scalar.
+fn dae_var_dims(sv: &SimCodeVar::SimVar) -> Result<Vec<u32>> {
+    if scalarized() && !matches!(&*sv.type_, DAE::Type::T_ARRAY { .. }) {
+        return Ok(Vec::new());
+    }
+    super::var_map::array_dims_of(&sv.numArrayElement)
 }
 
 /// The functions of `simulationFile_dae` in DAE mode: the equations of the
@@ -1005,19 +1037,36 @@ fn dae_functions(dae: &SimCode::DaeModeData, prefix: &str, state: &State, done: 
     };
     let resizable = matches!(&jm.sparsityMatrix, SimCode::Sparsity::SPARSITY { .. });
     let mut b = Body::new(&[VTy::Ptr; 2]);
-    let n_res = lst(&dae.residualVars).count() as i32;
-    let n_aux = lst(&dae.auxiliaryVars).count() as i32;
+    let count = |list: &List<metamodelica::Ref<SimCodeVar::SimVar>>| {
+        lst(list)
+            .map(|v| super::nls_jac::sim_var_scalar_count(v))
+            .sum::<Option<usize>>()
+    };
+    let n_res = count(&dae.residualVars)? as i32;
+    let n_aux = count(&dae.auxiliaryVars)? as i32;
     // `crefToIndex`: the position of each algebraic unknown in realVars.
     let c = state.sim.c_data.clone();
     let mut alg = Vec::new();
     for v in lst(&dae.algebraicVars) {
-        let slot = state.sim.vars.get(&sim_cref_key(&v.name).ok()?)?;
-        let (region, rel) = c.resolve(plain_off(slot.off).ok()?).ok()?;
-        if region != crate::CodegenWasmJitFunctions::c_data::CRegion::RealVars || slot.negate != Neg::None {
-            crate::CodegenWasmJitFunctions::note_decline(|| "DAE mode algebraic unknown outside realVars".to_string());
-            return None;
+        let dims = dae_var_dims(v).ok()?;
+        let elements = match dims.is_empty() {
+            true => vec![v.name.clone()],
+            false => super::var_map::row_major_indices(&dims)
+                .iter()
+                .map(|idx| super::var_map::cref_with_indices(&v.name, idx))
+                .collect(),
+        };
+        for element in elements {
+            let slot = state.sim.vars.get(&sim_cref_key(&element).ok()?)?;
+            let (region, rel) = c.resolve(plain_off(slot.off).ok()?).ok()?;
+            if region != crate::CodegenWasmJitFunctions::c_data::CRegion::RealVars || slot.negate != Neg::None {
+                crate::CodegenWasmJitFunctions::note_decline(|| {
+                    "DAE mode algebraic unknown outside realVars".to_string()
+                });
+                return None;
+            }
+            alg.push((rel / 8) as i32);
         }
-        alg.push((rel / 8) as i32);
     }
     let long = |b: &mut Body, field: usize, value: i32| {
         b.op(I::LocalGet(1));
