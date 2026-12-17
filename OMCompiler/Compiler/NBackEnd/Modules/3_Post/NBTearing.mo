@@ -944,9 +944,11 @@ protected
     Boolean partial_vars;
     list<list<Slice<EquationPointer>>> acc;
     UnorderedSet<VariablePointer> dummy_set = UnorderedSet.new(BVariable.hash, BVariable.equalName);
+    UnorderedSet<ComponentRef> loop_vars;
   algorithm
     comp := match comp
       case StrongComponent.ALGEBRAIC_LOOP(strict = strict) algorithm
+        loop_vars := UnorderedSet.fromList(list(BVariable.getVarName(v) for v in getVariables(strict)), ComponentRef.hash, ComponentRef.isEqual);
         // slices with all elements are whole slices: with resizable arrays the
         // elements are only known for the analysis sizes, a whole slice stays
         // valid for every size
@@ -964,7 +966,7 @@ protected
         // for equations are also split into rows if an iteration variable is only partially part of the loop,
         // otherwise the jacobian can not differentiate them w.r.t. single elements of that variable.
         partial_vars := List.any(strict.iteration_vars, isPartialVarSlice);
-        strict.residual_eqns  := list(Slice.apply(eqn, function Equation.createResidual(residualCref_opt = NONE(), new = true, allowFail = false))
+        strict.residual_eqns  := list(Slice.apply(eqn, function Equation.createResidual(residualCref_opt = NONE(), new = true, allowFail = false, loopVars = SOME(loop_vars)))
           for eqn in List.flatten(list(if isPartialArraySlice(eqn) or isArrayBodyFor(eqn) or (partial_vars and Equation.isSingleBodyFor(Pointer.access(Slice.getT(eqn))))
             then scalarSlices(eqn) else {eqn} for eqn in List.flatten(acc))));
         comp.strict := strict;
