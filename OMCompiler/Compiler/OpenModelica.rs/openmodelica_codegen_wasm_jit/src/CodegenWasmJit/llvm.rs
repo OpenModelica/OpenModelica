@@ -4,7 +4,8 @@
 //! Locals and block results live in stack slots of the entry block, which
 //! SROA turns into SSA values. `OMC_LLVM_OPT` (0-3, default 2) sets the
 //! optimization level, `OMC_LLVM_PASSES` replaces the pass pipeline,
-//! `OMC_LLVM_CPU` the CPU (default: the architecture's baseline) and
+//! `OMC_LLVM_CPU` the CPU (default: the architecture's baseline),
+//! `OMC_LLVM_OPTIONS` passes LLVM command line options and
 //! `OMC_LLVM_DUMP` writes the optimized IR next to each object file.
 
 use std::ffi::{CStr, CString, c_char, c_uint};
@@ -111,6 +112,18 @@ impl LlvmModule {
             LLVMInitializeAArch64Target();
             LLVMInitializeAArch64TargetMC();
             LLVMInitializeAArch64AsmPrinter();
+            // The machine scheduler is quadratic in the memory operations of a
+            // region: keep the regions of long equation runs small.
+            let options = std::env::var("OMC_LLVM_OPTIONS").unwrap_or_default();
+            let huge = (!options.contains("-dag-maps-huge-region")).then_some("-dag-maps-huge-region=64");
+            let args: Vec<CString> = ["omc"]
+                .into_iter()
+                .chain(huge)
+                .chain(options.split_whitespace())
+                .map(cstring)
+                .collect();
+            let argv: Vec<*const c_char> = args.iter().map(|a| a.as_ptr()).collect();
+            llvm_sys::support::LLVMParseCommandLineOptions(argv.len() as i32, argv.as_ptr(), NONAME);
         });
         unsafe {
             let machine = super::machine::current();
