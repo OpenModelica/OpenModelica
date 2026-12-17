@@ -1,0 +1,35 @@
+// name: infoJsonDaeMode
+// keywords: NewBackend, daeMode
+// status: correct
+// The residual equations of the DAE mode are numbered before the nominal
+// equations, the _info.json still lists all equations in the order of
+// their indices. -lv LOG_SOLVER makes the C runtime read the _info.json.
+
+loadString("
+model InfoJsonDaeMode
+  parameter Real p = 2;
+  Real x(start = 1, fixed = true, nominal = p);
+  Real y(nominal = 2*p);
+equation
+  der(x) = -y;
+  y = 2*x;
+end InfoJsonDaeMode;
+"); getErrorString();
+
+setCommandLineOptions("--newBackend --daeMode"); getErrorString();
+echo(false);
+res := simulate(InfoJsonDaeMode, simflags="-lv LOG_SOLVER");
+echo(true);
+regexBool(res.messages, "Failed to parse"); getErrorString();
+res.resultFile; getErrorString();
+// Result:
+// true
+// ""
+// true
+// ""
+// true
+// false
+// ""
+// "InfoJsonDaeMode_res.mat"
+// ""
+// endResult
