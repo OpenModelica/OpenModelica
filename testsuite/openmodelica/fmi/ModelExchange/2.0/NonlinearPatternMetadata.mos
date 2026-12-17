@@ -1,0 +1,56 @@
+// name: NonlinearPatternMetadata
+// keywords: FMI 2.0 source export nonlinear dependency metadata homotopy
+// suite: fmuCSources
+// status: correct
+// depends: checkNonlinearPatternMetadata.py
+// teardown_command: rm -rf ScalarLocal.fmu ScalarLocal.fmutmp ScalarLocal_info.json ScalarLocal_FMU.libs ScalarLocal_FMU.log ScalarLocal_FMU.makefile ScalarLocal_external_functions.json Asym3.fmu Asym3.fmutmp Asym3_info.json Asym3_FMU.libs Asym3_FMU.log Asym3_FMU.makefile Asym3_external_functions.json NonlinearPatternMetadata.log
+// Check generated metadata, without executing the initializers or building an FMU binary.
+// A rectangular continuation pattern also detects a mismatched array copy length.
+
+loadString("
+package ScalarPattern
+  model Scalar
+    parameter Real target=8;
+    Real x(start=0, fixed=false);
+  equation
+    0=homotopy(actual=x^3+x-target, simplified=x-target/2);
+  end Scalar;
+end ScalarPattern;
+"); getErrorString();
+setCommandLineOptions("--fmuCMakeBuild=true --fmiSources=true --homotopyApproach=adaptiveLocal --tearingMethod=noTearing"); getErrorString();
+buildModelFMU(ScalarPattern.Scalar,version="2.0",fmuType="me",fileNamePrefix="ScalarLocal",platforms=fill("",0)); getErrorString();
+
+loadString("
+package Patterns
+  model Asym3
+    Real x(start=0.8), y(start=0.9), z(start=1.1);
+  equation
+    0=x^3 + y^2 + z - 3;
+    0=x + y^3 + z - 3;
+    0=x + y + z^3 - 3;
+  end Asym3;
+end Patterns;
+"); getErrorString();
+setCommandLineOptions("--fmuCMakeBuild=true --fmiSources=true --tearingMethod=noTearing"); getErrorString();
+buildModelFMU(Patterns.Asym3,version="2.0",fmuType="me",fileNamePrefix="Asym3",platforms=fill("",0)); getErrorString();
+
+system("\"" + (if getEnvironmentVar("FMPY_TOOL") == "" then "python3" else getEnvironmentVar("FMPY_TOOL")) + "\" checkNonlinearPatternMetadata.py . corrected > NonlinearPatternMetadata.log 2>&1 || { cat NonlinearPatternMetadata.log; exit 1; }"); getErrorString();
+
+// Result:
+// true
+// ""
+// true
+// "Warning: The flag '--tearingMethod=noTearing' is deprecated. Please use '--tearingMethod=minimalTearing' instead.
+// "
+// "ScalarLocal.fmu"
+// ""
+// true
+// ""
+// true
+// "Warning: The flag '--tearingMethod=noTearing' is deprecated. Please use '--tearingMethod=minimalTearing' instead.
+// "
+// "Asym3.fmu"
+// ""
+// 0
+// ""
+// endResult

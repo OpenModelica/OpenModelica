@@ -817,7 +817,7 @@ algorithm
     pushNonlinear(jac.nonlinear, jac.nonlinearT, c);
   end if;
   for v in {internString(name, c), listLength(pattern), nnz, color, start,
-            listLength(jac.nonlinearT), listLength(jac.nonlinear), lengthEntries(jac.nonlinear), nonlinearStart} loop
+            listLength(jac.nonlinear), listLength(jac.nonlinearT), lengthEntries(jac.nonlinear), nonlinearStart} loop
     Vector.push(c.jacobians, v);
   end for;
   written := true;
@@ -849,41 +849,17 @@ algorithm
 end pushEntries;
 
 function pushNonlinear
-  "indexVar, indexEqn, columns and rows as generateStaticNonlinearData fills
-   them: both index vectors from the counts of nonlinearT, the columns from
-   nonlinearT, the rows from nonlinear; each as long as the runtime copies."
+  "indexVar and columns grouped by variable; indexEqn and rows grouped by
+   equation. Offsets are running sums, as in generateStaticNonlinearData."
   input list<tuple<Integer, list<Integer>>> nonlinear;
   input list<tuple<Integer, list<Integer>>> nonlinearT;
   input Columns c;
-protected
-  Integer start = Vector.size(c.indices), numVars = listLength(nonlinearT);
-  list<Integer> starts;
 algorithm
+  pushCounts(nonlinear, c);
   pushCounts(nonlinearT, c);
-  starts := list(Vector.getNoBounds(c.indices, start + k) for k in 1:numVars + 1);
-  pushPadded(starts, listLength(nonlinear) + 1, c);
-  pushPadded(List.flatten(list(Util.tuple22(element) for element in nonlinearT)), lengthEntries(nonlinear), c);
   pushEntries(nonlinear, c);
+  pushEntries(nonlinearT, c);
 end pushNonlinear;
-
-function pushPadded
-  "The first n values, with zeros after the end of the list."
-  input list<Integer> values;
-  input Integer n;
-  input Columns c;
-protected
-  list<Integer> rest = values;
-  Integer v;
-algorithm
-  for k in 1:n loop
-    if listEmpty(rest) then
-      Vector.push(c.indices, 0);
-    else
-      v :: rest := rest;
-      Vector.push(c.indices, v);
-    end if;
-  end for;
-end pushPadded;
 
 function lengthEntries
   input list<tuple<Integer, list<Integer>>> pattern;

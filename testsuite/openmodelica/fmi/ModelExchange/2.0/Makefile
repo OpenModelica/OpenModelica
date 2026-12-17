@@ -10,6 +10,7 @@ FmuFileNamePrefixDash.mos \
 Fmi2ImportIndependent.mos \
 Fmi2NoVariables.mos \
 FmuSparseSolvers.mos \
+NonlinearPatternMetadata.mos \
 FmuLinkLibraries.mos \
 FmuUserCFlags.mos \
 FmuUserTab.mos \
