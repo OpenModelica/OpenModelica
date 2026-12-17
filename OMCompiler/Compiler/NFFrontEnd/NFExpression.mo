@@ -6108,6 +6108,7 @@ public
       case REAL() then REAL(-exp.value);
       case CAST() then CAST(exp.ty, negate(exp.exp));
       case UNARY() then exp.exp;
+      case BINARY() guard Operator.isAntiCommutative(exp.operator) then BINARY(exp.exp2, Operator.reverse(exp.operator), exp.exp1);
       else UNARY(Operator.makeUMinus(typeOf(exp)), exp);
     end match;
   end negate;

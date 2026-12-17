@@ -40,7 +40,7 @@ val(pu.port.flowrate, 1.0);
 // equation
 //   pu.port.pressure = pi.port.pressure;
 //   pi.port.flowrate + pu.port.flowrate = 0.0;
-//   pu.port.flowrate = -(time - pu.port.pressure);
+//   pu.port.flowrate = pu.port.pressure - time;
 //   pi.port.pressure = pi.port.flowrate * pi.a;
 // end LinearSysEq;
 // "
