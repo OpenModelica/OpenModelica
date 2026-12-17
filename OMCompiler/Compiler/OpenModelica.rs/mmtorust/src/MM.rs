@@ -392,8 +392,6 @@ fn interface_to_crate(interface: &str) -> Option<String> {
         "codegen_fmu" => Some("openmodelica_codegen_fmu".to_owned()),
         "codegen_fmu_c" => Some("openmodelica_codegen_fmu_c".to_owned()),
         "codegen_cpp" => Some("openmodelica_codegen_cpp".to_owned()),
-        "codegen_cpp_common" => Some("openmodelica_codegen_cpp_common".to_owned()),
-        "codegen_cpp_ext" => Some("openmodelica_codegen_cpp_ext".to_owned()),
         "backend_main" => Some("openmodelica_backend_main".to_owned()),
         "codegen_wasm_jit" => Some("openmodelica_codegen_wasm_jit".to_owned()),
         "omgraphics" => Some("openmodelica_omgraphics".to_owned()),

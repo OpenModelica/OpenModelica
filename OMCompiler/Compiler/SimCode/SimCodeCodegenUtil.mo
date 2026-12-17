@@ -638,12 +638,8 @@ public function getVarIndexHeadByMapping "author: phannebohm
   input Boolean iColumnMajor;
   input String iIndexForUndefinedReferences;
   output String oVarIndex;
-protected
-  list<String> varIndexList;
 algorithm
-  // TODO make this more efficient by not generating the whole varIndexList
-  (varIndexList,_) := getVarIndexInfosByMapping(iVarToArrayIndexMapping, iVarName, iColumnMajor, iIndexForUndefinedReferences);
-  oVarIndex := listHead(varIndexList);
+  oVarIndex := getVarIndexAtByMapping(iVarToArrayIndexMapping, iVarName, iColumnMajor, iIndexForUndefinedReferences, false);
 end getVarIndexHeadByMapping;
 
 public function getVarIndexByMapping "author: marcusw
@@ -654,8 +650,59 @@ public function getVarIndexByMapping "author: marcusw
   input String iIndexForUndefinedReferences;
   output String oConcreteVarIndex; //the scalar index of the variable (this value is always part of oVarIndexList)
 algorithm
-  (_,oConcreteVarIndex) := getVarIndexInfosByMapping(iVarToArrayIndexMapping, iVarName, iColumnMajor, iIndexForUndefinedReferences);
+  oConcreteVarIndex := getVarIndexAtByMapping(iVarToArrayIndexMapping, iVarName, iColumnMajor, iIndexForUndefinedReferences, true);
 end getVarIndexByMapping;
+
+protected function getVarIndexAtByMapping
+  "The concrete index or the first index of getVarIndexInfosByMapping,
+   without the indices of the whole array."
+  input HashTableCrIListArray.HashTable iVarToArrayIndexMapping;
+  input DAE.ComponentRef iVarName;
+  input Boolean iColumnMajor;
+  input String iIndexForUndefinedReferences;
+  input Boolean iConcrete;
+  output String oVarIndex = iIndexForUndefinedReferences;
+protected
+  DAE.ComponentRef varName;
+  list<DAE.Subscript> arraySubscripts;
+  list<Integer> arrayDimensions;
+  array<Integer> varIndices;
+  Integer arraySize, pos, idx;
+  Boolean isContiguous, toColumnMajor;
+algorithm
+  arraySubscripts := ComponentReference.crefLastSubs(iVarName);
+  varName := ComponentReferenceBasics.crefStripLastSubs(iVarName);
+  if BaseHashTable.hasKey(varName, iVarToArrayIndexMapping) then
+    (arrayDimensions, varIndices) := BaseHashTable.get(varName, iVarToArrayIndexMapping);
+    isContiguous := arrayLength(varIndices) == 1;
+    arraySize := if isContiguous then List.fold(arrayDimensions, intMul, 1) else arrayLength(varIndices);
+    pos := SimCodeUtilShared.getScalarElementIndex(arraySubscripts, arrayDimensions);
+    toColumnMajor := iColumnMajor and listLength(arrayDimensions) > 1;
+    if toColumnMajor then
+      pos := convertIndexToColumnMajor(pos, arrayDimensions);
+      if isVarIndexListConsecutive(iVarToArrayIndexMapping, iVarName) then
+        pos := convertIndexToColumnMajor(pos, arrayDimensions);
+      end if;
+    end if;
+    true := pos >= 1 and pos <= arraySize;
+    if not iConcrete then
+      pos := 1;
+    end if;
+    idx := if toColumnMajor then convertIndexToColumnMajor(pos, listReverse(arrayDimensions)) else pos;
+    if isContiguous then
+      idx := arrayGet(varIndices, 1) + idx - 1;
+    else
+      idx := arrayGet(varIndices, idx);
+    end if;
+    if idx < 0 then
+      oVarIndex := intString(-idx - 1);
+    elseif idx > 0 then
+      oVarIndex := intString(idx - 1);
+    end if;
+  else
+    Error.addMessage(Error.INTERNAL_ERROR, {"GetVarIndexListByMapping: No Element for " + ComponentReferenceBasics.printComponentRefStr(varName) + " found!"});
+  end if;
+end getVarIndexAtByMapping;
 
 public function providesDirectionalDerivative
   input SimCode.SimCode inSimCode;

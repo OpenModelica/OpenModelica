@@ -4248,7 +4248,6 @@ dependencies = [
  "openmodelica_codegen_c",
  "openmodelica_codegen_cfunctions",
  "openmodelica_codegen_cpp",
- "openmodelica_codegen_cpp_ext",
  "openmodelica_codegen_fmu",
  "openmodelica_codegen_fmu_c",
  "openmodelica_codegen_util",
@@ -4461,30 +4460,6 @@ dependencies = [
  "metamodelica",
  "openmodelica_ast",
  "openmodelica_backend_types",
- "openmodelica_codegen",
- "openmodelica_codegen_cpp_common",
- "openmodelica_codegen_util",
- "openmodelica_frontend_base",
- "openmodelica_frontend_dump",
- "openmodelica_frontend_types",
- "openmodelica_simcode_types",
- "openmodelica_simcode_util",
- "openmodelica_tpl",
- "openmodelica_util",
- "openmodelica_util_datatypes_basic",
-]
-
-[[package]]
-name = "openmodelica_codegen_cpp_common"
-version = "0.1.0"
-dependencies = [
- "arcstr",
- "const-str",
- "loop_unwrap",
- "match_deref",
- "metamodelica",
- "openmodelica_ast",
- "openmodelica_backend_types",
  "openmodelica_codegen_fmu",
  "openmodelica_codegen_util",
  "openmodelica_frontend_base",
@@ -4492,30 +4467,6 @@ dependencies = [
  "openmodelica_frontend_types",
  "openmodelica_simcode_types",
  "openmodelica_simcode_util",
- "openmodelica_tpl",
- "openmodelica_util",
- "openmodelica_util_datatypes_basic",
-]
-
-[[package]]
-name = "openmodelica_codegen_cpp_ext"
-version = "0.1.0"
-dependencies = [
- "arcstr",
- "const-str",
- "loop_unwrap",
- "match_deref",
- "metamodelica",
- "openmodelica_ast",
- "openmodelica_backend_types",
- "openmodelica_codegen_cpp",
- "openmodelica_codegen_cpp_common",
- "openmodelica_codegen_fmu",
- "openmodelica_codegen_util",
- "openmodelica_frontend_base",
- "openmodelica_frontend_dump",
- "openmodelica_frontend_types",
- "openmodelica_simcode_types",
  "openmodelica_tpl",
  "openmodelica_util",
  "openmodelica_util_datatypes_basic",

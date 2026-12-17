@@ -1174,6 +1174,9 @@ pub struct TextWriter {
     ind: usize,
     start: bool,
     mark: usize,
+    /// For a `buffer`: the start of each line that has begun, so that `put`
+    /// can indent the line where the buffer is written.
+    begun: Option<Vec<usize>>,
 }
 
 impl TextWriter {
@@ -1187,7 +1190,48 @@ impl TextWriter {
             ind: 0,
             start: true,
             mark: 0,
+            begun: None,
         }
+    }
+
+    /// A text that is written later with `put`, like a Tpl buffer or `let`:
+    /// its lines get the indentation of the place where it is written.
+    pub fn buffer() -> Self {
+        Self {
+            begun: Some(Vec::new()),
+            ..Self::new()
+        }
+    }
+
+    /// Writes a `buffer` (Tpl.writeText).
+    pub fn put(&mut self, b: &TextWriter) {
+        let s = b.out.as_str();
+        let begun = b.begun.as_deref().unwrap_or(&[]);
+        let mut next = 0;
+        let mut pos = 0;
+        loop {
+            while next < begun.len() && begun[next] < pos {
+                next += 1;
+            }
+            let end = s[pos..].find('\n').map(|i| pos + i);
+            let line_end = end.unwrap_or(s.len());
+            if (next < begun.len() && begun[next] == pos) || line_end > pos {
+                self.begin();
+                self.out.push_str(&s[pos..line_end]);
+            }
+            match end {
+                Some(e) => {
+                    self.nl();
+                    pos = e + 1;
+                }
+                None => break,
+            }
+        }
+    }
+
+    /// The text of a `buffer` alone, as it would be written at column 0.
+    pub fn into_string(self) -> String {
+        self.out
     }
 
     /// A writer for a text that is written later with `append`, at the
@@ -1198,6 +1242,7 @@ impl TextWriter {
             ind: self.ind,
             start,
             mark: 0,
+            begun: None,
         }
     }
 
@@ -1212,6 +1257,11 @@ impl TextWriter {
         self.out.is_empty()
     }
 
+    /// Whether a line began at `pos`, which writes nothing at column 0.
+    fn begun_at(&self, pos: usize) -> bool {
+        self.begun.as_ref().is_some_and(|b| b.last() == Some(&pos))
+    }
+
     /// The position to go back to with `restore`, to drop a text that turns
     /// out to be empty.
     pub fn save(&self) -> (usize, bool) {
@@ -1221,15 +1271,27 @@ impl TextWriter {
     pub fn restore(&mut self, (len, start): (usize, bool)) {
         self.out.truncate(len);
         self.start = start;
+        if let Some(b) = &mut self.begun {
+            while b.last().is_some_and(|&p| p > len || (p == len && start)) {
+                b.pop();
+            }
+        }
     }
 
     /// Writes the indentation if a line starts here.
     #[inline]
     pub fn begin(&mut self) {
         if self.start {
-            self.spaces(self.ind);
+            self.line_start();
             self.start = false;
         }
+    }
+
+    fn line_start(&mut self) {
+        if let Some(b) = &mut self.begun {
+            b.push(self.out.len());
+        }
+        self.spaces(self.ind);
     }
 
     fn spaces(&mut self, mut n: usize) {
@@ -1246,7 +1308,7 @@ impl TextWriter {
         let mut rest = s;
         while let Some(p) = rest.find('\n') {
             if self.start {
-                self.spaces(self.ind);
+                self.line_start();
             }
             self.out.push_str(&rest[..=p]);
             self.start = true;
@@ -1382,6 +1444,39 @@ impl TextWriter {
         self.try_iter_align(items, "\n", 0, "", f)
     }
 
+    /// An iteration with the `empty` option: an item that writes nothing is
+    /// kept, as an empty string after its separator.
+    pub fn try_iter_empty<T>(
+        &mut self,
+        items: impl IntoIterator<Item = T>,
+        sep: &str,
+        mut f: impl FnMut(&mut Self, T) -> Result<()>,
+    ) -> Result<()> {
+        let mark = self.mark;
+        let mut first = true;
+        for item in items {
+            if !first {
+                match sep {
+                    "\n" => self.nl(),
+                    "" => self.begin(),
+                    s => self.lit(s),
+                }
+            }
+            first = false;
+            self.mark = self.out.len();
+            let res = f(self, item);
+            if self.out.len() == self.mark {
+                self.begin();
+            }
+            if res.is_err() {
+                self.mark = mark;
+                return res;
+            }
+        }
+        self.mark = mark;
+        Ok(())
+    }
+
     /// An iteration where each `align`th separator is `align_sep`.
     pub fn try_iter_align<T>(
         &mut self,
@@ -1395,18 +1490,21 @@ impl TextWriter {
         let mut kept = 0;
         for item in items {
             let (len, start) = (self.out.len(), self.start);
+            let mut sep_begun = false;
             if kept > 0 {
                 match if align > 0 && kept % align == 0 { align_sep } else { sep } {
                     "\n" => self.nl(),
-                    "" => self.begin(),
+                    "" => {
+                        sep_begun = self.start;
+                        self.begin();
+                    }
                     s => self.lit(s),
                 }
             }
             self.mark = self.out.len();
             let res = f(self, item);
-            if self.out.len() == self.mark {
-                self.out.truncate(len);
-                self.start = start;
+            if self.out.len() == self.mark && (sep_begun || !self.begun_at(self.mark)) {
+                self.restore((len, start));
             } else {
                 kept += 1;
             }

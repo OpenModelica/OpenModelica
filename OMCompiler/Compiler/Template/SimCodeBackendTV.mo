@@ -44,16 +44,4 @@ package BackendVariable
 
 end BackendVariable;
 
-package FMI
-  function isFMIVersion20 "Checks if the FMI version is 2.0."
-    input String inFMUVersion;
-    output Boolean success;
-  end isFMIVersion20;
-
-  function isFMIVersion30 "Checks if the FMI version is 3.0."
-    input String inFMUVersion;
-    output Boolean success;
-  end isFMIVersion30;
-end FMI;
-
 end SimCodeBackendTV;

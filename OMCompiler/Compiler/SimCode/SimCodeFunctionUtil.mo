@@ -45,7 +45,6 @@ import Global;
 import ProgramUtil;
 import HashTableStringToPath;
 import SimCodeFunction;
-import SimCodeVar;
 
 protected
 
@@ -178,21 +177,6 @@ public function incrementInt
 algorithm
   outInt := inInt + increment;
 end incrementInt;
-
-public function protectedVars
-    input list<SimCodeVar.SimVar> InSimVars;
-    output list<SimCodeVar.SimVar> OutSimVars;
-   algorithm
-   OutSimVars:= List.filterOnTrue(InSimVars,isNotProtected);
-end protectedVars;
-
-protected function isNotProtected
-  input SimCodeVar.SimVar simVar;
-  output Boolean isProtected;
-algorithm
-  SimCodeVar.SIMVAR(isProtected=isProtected) := simVar;
-  isProtected := not isProtected;
-end isNotProtected;
 
 
 public function makeCrefRecordExp
@@ -2946,23 +2930,6 @@ algorithm
     else false;
   end match;
 end isParallelFunctionContext;
-
-function twodigit
-  input Integer i;
-  output String outS;
-algorithm
-  outS :=
-  match i
-    local String s;
-    case _ guard i < 10
-      algorithm
-        s := intString(i);
-        s := stringAppend("0", s);
-      then
-        s;
-    else intString(i);
-  end match;
-end twodigit;
 
 
 /* This functions are used to get/append cref prefixes in function contexts.The cref prefix is appended

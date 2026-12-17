@@ -1354,11 +1354,11 @@ impl GenCtx {
     /// the dependency becomes optional; see [`Self::gate_value`].
     ///
     /// Only triggers when the *current* crate is itself not one of the gated
-    /// target crates: references among the gated crates (e.g. the C++ FMU
-    /// codegen calling the base C++ codegen) are compiled as a unit, so they
-    /// never need gating. `rust_path` is an already-resolved Rust path such as
-    /// `CodegenCpp::translateModel` (head is the MM package name, looked up in
-    /// `crate_map`) or a fully-qualified `openmodelica_codegen_cpp::…` form.
+    /// target crates: references among the gated crates (e.g. the FMU C
+    /// export calling the C codegen) are compiled as a unit, so they never
+    /// need gating. `rust_path` is an already-resolved Rust path such as
+    /// `CodegenC::translateModel` (head is the MM package name, looked up in
+    /// `crate_map`) or a fully-qualified `openmodelica_codegen_c::…` form.
     fn gated_feature_for_path(&self, rust_path: &str) -> Option<&'static str> {
         if self.current_crate.as_deref().map_or(false, crate_is_gated) {
             return None;
@@ -1455,14 +1455,14 @@ impl GenCtx {
 }
 
 /// Cargo feature guarding an optional code-generation target crate, or `None`
-/// for crates that are always built. All `openmodelica_codegen_cpp*` crates share
-/// `cpp`; the modelDescription.xml templates are `codegen_fmu` and the FMU C
+/// for crates that are always built. `openmodelica_codegen_cpp` is `cpp`; the
+/// modelDescription.xml templates are `codegen_fmu` and the FMU C
 /// export `codegen_fmu_c`, so the web omc can emit an FMU without the C code
 /// generator. Kept in sync with the `[features]` tables of
 /// `openmodelica_backend_main` and the `interface_to_crate` mapping in `MM.rs`.
 fn feature_for_crate(crate_name: &str) -> Option<&'static str> {
     Some(match crate_name {
-        "openmodelica_codegen_cpp" | "openmodelica_codegen_cpp_common" | "openmodelica_codegen_cpp_ext" => "cpp",
+        "openmodelica_codegen_cpp" => "cpp",
         "openmodelica_codegen_c" => "codegen_c",
         "openmodelica_codegen_fmu" => "codegen_fmu",
         "openmodelica_codegen_fmu_c" => "codegen_fmu_c",
@@ -13751,7 +13751,7 @@ fn emit_parteval<'a>(
         param_ty_strs.join(", ")
     );
     // Partial application of a gated target crate's function (e.g.
-    // `move |t, s| CodegenFMUCpp::translateModel(t, s, …)`): guard the closure
+    // `move |t, s| CodegenC::translateModel(t, s, …)`): guard the closure
     // value so it bails/panics when the target is dropped. A PartEval is a
     // function value bound into a capture and called later, so use the
     // same-typed stub-closure form (see [`GenCtx::gate_fn_value`]); a diverging
