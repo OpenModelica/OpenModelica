@@ -105,6 +105,18 @@ pub fn host_platform() -> Option<&'static Platform> {
     PLATFORMS.iter().find(|p| p.fmi == want)
 }
 
+/// The C cross compiler for `p` in PATH: `<libdir>-cc`, `-gcc` or `-clang`.
+pub fn cross_compiler(p: &Platform) -> Option<String> {
+    let path = std::env::var_os("PATH")?;
+    ["cc", "gcc", "clang"].iter().find_map(|tool| {
+        let name = format!("{}-{tool}{}", p.libdir, std::env::consts::EXE_SUFFIX);
+        std::env::split_paths(&path)
+            .map(|dir| dir.join(&name))
+            .find(|file| file.is_file())
+            .map(|file| file.to_string_lossy().into_owned())
+    })
+}
+
 pub fn lookup(name: &str) -> Option<&'static Platform> {
     let name = name.trim();
     if name.eq_ignore_ascii_case("native") {

@@ -345,6 +345,7 @@ The ``platforms`` setting specifies for what target system the FMU is compiled.
 With the code generators ``cranelift`` and ``llvm``
 (:ref:`--simCodeTarget <omcflag-simCodeTarget>`, see :ref:`code-generators`), omc builds the
 binaries of the FMU itself, without a C compiler and without Docker. The FMU has no source code.
+Only the C code of ``Include`` annotations needs a C compiler, see :ref:`code-generators`.
 The platforms are:
 
 * ``native``: the exporting system.
