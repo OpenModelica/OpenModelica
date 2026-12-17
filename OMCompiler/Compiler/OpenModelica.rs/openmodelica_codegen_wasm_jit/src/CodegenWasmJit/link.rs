@@ -287,13 +287,20 @@ fn library_flags(os: Os, libs: &[String]) -> Option<Vec<String>> {
         }
         let absolute = Path::new(&lib).is_absolute();
         match os {
-            Os::Windows => match (lib.strip_prefix("-l"), lib.strip_prefix("-L")) {
-                (Some(name), _) => out.push(format!("{name}.lib")),
-                (_, Some(dir)) => out.push(format!("/libpath:{dir}")),
-                _ if absolute => out.push(lib),
-                _ if lib.is_empty() => {}
-                _ => return None,
-            },
+            // The msvc target, also the default of an MSVC omc, writes /LIBPATH:dir and name.lib.
+            Os::Windows => {
+                let libpath = lib
+                    .get(..9)
+                    .filter(|p| p.eq_ignore_ascii_case("/libpath:"))
+                    .map(|_| &lib[9..]);
+                match (lib.strip_prefix("-l"), lib.strip_prefix("-L").or(libpath)) {
+                    (Some(name), _) => out.push(format!("{name}.lib")),
+                    (_, Some(dir)) => out.push(format!("/libpath:{dir}")),
+                    _ if absolute || lib.ends_with(".lib") => out.push(lib),
+                    _ if lib.is_empty() => {}
+                    _ => return None,
+                }
+            }
             _ => {
                 if let Some(wl) = lib.strip_prefix("-Wl,") {
                     out.extend(wl.split(',').map(str::to_string));
@@ -506,6 +513,11 @@ mod tests {
         let libs = inputs().libs;
         assert_eq!(library_flags(Os::Linux, &libs).unwrap(), ["-L/ext", "-lfoo"]);
         assert_eq!(library_flags(Os::Windows, &libs).unwrap(), ["/libpath:/ext", "foo.lib"]);
+        let msvc = [r#"/LIBPATH:"C:\ext dir""#.into(), "foo.lib".into()];
+        assert_eq!(
+            library_flags(Os::Windows, &msvc).unwrap(),
+            [r"/libpath:C:\ext dir", "foo.lib"]
+        );
         assert!(library_flags(Os::Linux, &["-framework".into()]).is_none());
     }
 
