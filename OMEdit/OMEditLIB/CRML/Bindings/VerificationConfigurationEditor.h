@@ -99,6 +99,7 @@ private:
   bool translateRequirement(QString *pError);
   bool ensureModelsLoaded();
   QString outputDirectory() const;
+  void bringToFront();
 private slots:
   void browseRequirement();
   void browseArchitecture();

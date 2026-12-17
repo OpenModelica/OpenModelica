@@ -46,6 +46,7 @@
 #include "Util/Helper.h"
 #include "Util/Utilities.h"
 
+#include <QTimer>
 #include <QApplication>
 #include <QDialogButtonBox>
 #include <QDir>
@@ -669,6 +670,8 @@ void VerificationConfigurationEditor::simulate()
     return;
   }
   mSimulationOptions = pSimulationOutputWidget->getSimulationOptions();
+  // the simulation switches to the Plotting perspective, which activates the main window
+  bringToFront();
   if (pSimulationOutputWidget->isWasmJit() && !pSimulationOutputWidget->isWasmJitSimulationRunning()) {
     // the wasm-jit target runs the model in the simulate call above
     simulationFinished();
@@ -709,10 +712,24 @@ void VerificationConfigurationEditor::simulationFinished()
     mpTabWidget->setCurrentWidget(mpResultsTable);
   }
   mpPlotButton->setEnabled(ok);
+  bringToFront();
   if (!ok) {
     QMessageBox::critical(this, QString("%1 - %2").arg(Helper::applicationName, Helper::error),
                           tr("The simulation of %1 failed. See its output in the Messages Browser.").arg(mVerificationModel));
   }
+}
+
+/*!
+ * \brief VerificationConfigurationEditor::bringToFront
+ * Puts the editor above the main window again, once the pending events are handled. In the web version
+ * a window that is activated is stacked above the dialogs it owns, which leaves the editor out of reach.
+ */
+void VerificationConfigurationEditor::bringToFront()
+{
+  QTimer::singleShot(0, this, [this]() {
+    raise();
+    activateWindow();
+  });
 }
 
 /*!
