@@ -1554,9 +1554,12 @@ fn add_groups(map: &mut SimVarMap, base: &str, dims: Vec<Sz>, first: SimSlot, pr
             };
             Arc::make_mut(&mut map.array_groups).insert(key, group);
         } else {
-            let n = total
-                .as_const()
-                .ok_or("CodegenWasmJit: negated alias of a resizable array")? as u32;
+            // A negated alias of runtime size has no group: an access with a
+            // subscript only known at runtime fails as one of an unknown variable.
+            let Some(n) = total.as_const() else {
+                return Ok(());
+            };
+            let n = n as u32;
             let dims = dims.iter().map(|d| d.as_const().unwrap_or(0) as u32).collect();
             let elems = (0..n).map(|k| (off + SimOff::from(k * stride), first.negate)).collect();
             Arc::make_mut(&mut map.scatter_groups).insert(key, ScatterGroup { wty, heap, dims, elems });

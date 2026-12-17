@@ -84,6 +84,7 @@ resizableTearStart.mos \
 resizableCalcSizeParam.mos \
 resizableEmptyRange.mos \
 resizableReverseRange.mos \
+resizableReversedIndex.mos \
 resizableEmptyInitSlice.mos \
 resizableStateCandidates.mos \
 resizableEmptyJacobianVars.mos \

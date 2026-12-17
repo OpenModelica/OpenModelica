@@ -2081,11 +2081,15 @@ fn static_data_at(
     })
 }
 
-/// The address of `attribute.start`, an array, in the static data of the slot
-/// `off`, in a new local; `None` for an element of a variable that is not
-/// scalarized.
-pub(crate) fn emit_slot_start_attr(ctx: &mut FnCtx, off: SimOff, wty: WTy) -> Result<Option<u32>> {
-    let sd = emit_static_data_of_slot(ctx, off, wty)?;
+/// The address of `attribute.start`, an array, in the static data of the
+/// variable `key` at slot `off`, in a new local; `None` for an element of a
+/// variable that is not scalarized.
+pub(crate) fn emit_slot_start_attr(ctx: &mut FnCtx, key: &str, off: SimOff, wty: WTy) -> Result<Option<u32>> {
+    let located = ctx.sim()?.c_data.keys.get(key).copied();
+    let sd = match located {
+        Some((region, entry, elem)) => static_data_at(ctx, wty, region, Some((entry, elem)), 0, None)?,
+        None => emit_static_data_of_slot(ctx, off, wty)?,
+    };
     if sd.elem.is_some() {
         ctx.emit(we::Instruction::Drop);
         return Ok(None);
