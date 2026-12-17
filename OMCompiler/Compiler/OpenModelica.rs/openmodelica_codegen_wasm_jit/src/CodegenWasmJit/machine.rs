@@ -26,6 +26,18 @@ pub(crate) struct Machine {
     pub(crate) runtime_dll: bool,
     /// `-O`, 0 to 3.
     pub(crate) opt: u8,
+    pub(crate) cpu: Cpu,
+}
+
+/// The CPU that code is generated for.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub(crate) enum Cpu {
+    /// The one omc runs on, for a simulation executable.
+    Native,
+    /// `OM_TARGET_CPU` of the OpenModelica build, for an FMU.
+    Named(&'static str),
+    /// The architecture's baseline.
+    Baseline,
 }
 
 fn opt_level() -> u8 {
@@ -48,6 +60,7 @@ impl Machine {
             triple: None,
             runtime_dll: cfg!(windows),
             opt: opt_level(),
+            cpu: Cpu::Native,
         }
     }
 
@@ -65,12 +78,21 @@ impl Machine {
             _ if triple.contains("-windows") => Os::Windows,
             _ => return None,
         };
+        let build_arch = match arch {
+            Arch::X86_64 => cfg!(target_arch = "x86_64"),
+            Arch::Aarch64 => cfg!(target_arch = "aarch64"),
+        };
+        let cpu = match option_env!("OMC_TARGET_CPU").filter(|c| !c.is_empty()) {
+            Some(c) if build_arch => Cpu::Named(c),
+            _ => Cpu::Baseline,
+        };
         Some(Machine {
             arch,
             os,
             triple: Some(triple),
             runtime_dll: false,
             opt: opt_level(),
+            cpu,
         })
     }
 

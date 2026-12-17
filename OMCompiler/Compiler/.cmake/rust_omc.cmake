@@ -922,6 +922,10 @@ endif()
 # build script drops them here for CMake to install.
 set(RUST_FMU_LOADERS_DIR ${CMAKE_CURRENT_BINARY_DIR}/fmu-loaders)
 list(APPEND CARGO_ENV "OMC_FMU_LOADERS_OUT=${RUST_FMU_LOADERS_DIR}")
+# The CPU of the native FMUs (cmake/omc_target_cpu.cmake).
+if(OM_TARGET_CPU)
+  list(APPEND CARGO_ENV "OMC_TARGET_CPU=${OM_TARGET_CPU}")
+endif()
 # cmake/OMCLLVM.cmake
 if(OM_LLVM_LIBNAME)
   list(APPEND CARGO_ENV "OMC_LLVM_LIBDIR=${OM_LLVM_LIBDIR}" "OMC_LLVM_LIBNAME=${OM_LLVM_LIBNAME}")
