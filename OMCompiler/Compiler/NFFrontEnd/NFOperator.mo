@@ -141,6 +141,27 @@ public
     end match;
   end invert;
 
+  function reverse
+    "reverses the operator, i.e. swapping order of array and scalar"
+    input output Operator operator;
+  algorithm
+    operator.op := match operator.op
+      case Op.ADD_SCALAR_ARRAY   then Op.ADD_ARRAY_SCALAR;
+      case Op.ADD_ARRAY_SCALAR   then Op.ADD_SCALAR_ARRAY;
+      case Op.SUB_SCALAR_ARRAY   then Op.SUB_ARRAY_SCALAR;
+      case Op.SUB_ARRAY_SCALAR   then Op.SUB_SCALAR_ARRAY;
+      case Op.MUL_SCALAR_ARRAY   then Op.MUL_ARRAY_SCALAR;
+      case Op.MUL_ARRAY_SCALAR   then Op.MUL_SCALAR_ARRAY;
+      case Op.MUL_VECTOR_MATRIX  then Op.MUL_MATRIX_VECTOR;
+      case Op.MUL_MATRIX_VECTOR  then Op.MUL_VECTOR_MATRIX;
+      case Op.DIV_SCALAR_ARRAY   then Op.DIV_ARRAY_SCALAR;
+      case Op.DIV_ARRAY_SCALAR   then Op.DIV_SCALAR_ARRAY;
+      case Op.POW_SCALAR_ARRAY   then Op.POW_ARRAY_SCALAR;
+      case Op.POW_ARRAY_SCALAR   then Op.POW_SCALAR_ARRAY;
+      else operator.op;
+    end match;
+  end reverse;
+
   function negate
     "the logical negation of a relational operator, e.g. < to >= and == to <>"
     input output Operator operator;
@@ -1129,6 +1150,20 @@ public
                                 else false;
     end match;
   end isCommutative;
+
+  function isAntiCommutative
+    "returns true for operators that are anti-commutative"
+    input Operator operator;
+    output Boolean b;
+  algorithm
+    b := match operator.op
+      case Op.SUB               then true;
+      case Op.SUB_EW            then true;
+      case Op.SUB_SCALAR_ARRAY  then true;
+      case Op.SUB_ARRAY_SCALAR  then true;
+                                else false;
+    end match;
+  end isAntiCommutative;
 
   function isSoftCommutative
     "returns true for operators that are not commutative but have an easy rule for swapping arguments"

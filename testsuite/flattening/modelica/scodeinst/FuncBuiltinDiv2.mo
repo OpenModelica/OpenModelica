@@ -18,7 +18,7 @@ end FuncBuiltinDiv2;
 // class FuncBuiltinDiv2
 //   parameter Integer n = 3;
 //   Integer i1 = n + 1;
-//   Integer i2 = -(n - 1);
+//   Integer i2 = 1 - n;
 //   Integer i3 = max(n, 0);
 //   Real r1 = div(time, 1.0);
 // end FuncBuiltinDiv2;

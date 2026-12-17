@@ -1307,6 +1307,10 @@ function simplifyBinaryAdd
   input Operator op;
   input Expression exp2;
   output Expression outExp;
+
+  import NFOperator.Op;
+protected
+  Expression c, e;
 algorithm
   if Expression.isZero(exp1) then
     // 0 + e = e
@@ -1326,7 +1330,13 @@ algorithm
     // e1 + (-e2) = e1 - e2
     outExp := simplifyBinarySub(exp1, Operator.invert(op), Expression.negate(exp2));
   else
-    outExp := Expression.BINARY(exp1, op, exp2);
+    outExp := match exp1
+      // (e - c1) + c2 = e + (c2 - c1)
+      case Expression.BINARY(exp1 = e, operator = Operator.OPERATOR(op = Op.SUB), exp2 = c)
+        guard Expression.isLiteral(c) and Expression.isLiteral(exp2)
+        then simplifyBinaryAdd(e, op, Ceval.evalBinaryOp(exp2, Operator.invert(op), c));
+      else Expression.BINARY(exp1, op, exp2);
+    end match;
   end if;
 end simplifyBinaryAdd;
 
