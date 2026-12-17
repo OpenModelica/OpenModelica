@@ -25,6 +25,7 @@ cellierZeroElementSubscript.mos \
 cellierEntwined.mos \
 cellierParameterCoefficient.mos \
 loopResidualDenominator.mos \
+loopResidualDenominatorSum.mos \
 linearSystemResidualIndex.mos \
 minimalTearingDiscrete.mos \
 recordEquationRhs.mos \

@@ -1,0 +1,35 @@
+// name: loopResidualDenominatorSum
+// keywords: NewBackend
+// status: correct
+// Only loop variable denominators are multiplied out. x - 0.25*(x + y) = 0
+// has the additional root x = y = 0 and Newton goes there from x = 0.5.
+
+loadString("
+  model loopResidualDenominatorSum
+    Real x(start = 0.5);
+    Real y(start = 0.75);
+  equation
+    x/(x + y) = 0.25;
+    y = x^2 + x;
+  end loopResidualDenominatorSum;
+"); getErrorString();
+
+setCommandLineOptions("--newBackend");
+simulate(loopResidualDenominatorSum, stopTime = 0.1); getErrorString();
+val(x, 0.1);
+val(y, 0.1);
+// Result:
+// true
+// ""
+// true
+// record SimulationResult
+//     resultFile = "loopResidualDenominatorSum_res.mat",
+//     simulationOptions = "startTime = 0.0, stopTime = 0.1, numberOfIntervals = 500, tolerance = 1e-6, method = 'auto', fileNamePrefix = 'loopResidualDenominatorSum', options = '', outputFormat = 'mat', variableFilter = '.*', cflags = '', simflags = ''",
+//     messages = "LOG_SUCCESS       | info    | The initialization finished successfully without homotopy method.
+// LOG_SUCCESS       | info    | The simulation finished successfully.
+// "
+// end SimulationResult;
+// ""
+// 2.0000000000000004
+// 6.000000000000002
+// endResult
