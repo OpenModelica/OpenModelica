@@ -32,7 +32,7 @@
  * rest of the runtime, because C FMUs are built from C sources. The Rust
  * runtime reads the file with the crate openmodelica_init_file.
  *
- * Format, version 3. All numbers are little-endian.
+ * Format, version 4. All numbers are little-endian.
  *
  *   Header: "OMCI", u16 version, u16 number of sections, then per section
  *   {u16 id, u16 width, u32 offset, u32 size}. Each section starts at a
@@ -98,10 +98,10 @@
  *                     whose sparsity pattern and coloring omc computed. At
  *                     start in INDICES: numColumns + 1 starts of the columns
  *                     in the row indices, nnz row indices, the color (from 1)
- *                     of each column. At nonlinearStart, if numberOfEqns > 0,
- *                     the nonlinear pattern: numberOfVars + 1 indexVar,
- *                     numberOfEqns + 1 indexEqn, numberOfNonlinear columns
- *                     and numberOfNonlinear rows.
+ *                     of each column. At nonlinearStart, if numberOfVars > 0,
+ *                     the nonlinear pattern by variable: numberOfVars + 1
+ *                     starts indexVar and numberOfNonlinear equation indices
+ *                     columns. The reader computes indexEqn and rows.
  *  18 INDICES         u32: what the other sections point into.
  *  19 NONLINEAR_SYSTEMS  {u32 equationIndex, u32 position, string jacobian,
  *                     u32 size, u32 flags, i32 jacobianIndex, u32
@@ -155,7 +155,7 @@
 extern "C" {
 #endif
 
-#define OMC_INIT_BIN_VERSION 3
+#define OMC_INIT_BIN_VERSION 4
 
 enum omc_init_bin_class_type {
   OMC_INIT_BIN_REAL_STATE, OMC_INIT_BIN_REAL_DERIVATIVE, OMC_INIT_BIN_REAL_ALGEBRAIC,
