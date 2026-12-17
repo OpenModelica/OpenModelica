@@ -1609,9 +1609,9 @@ fmiXStatus FMIX(SetDebugLogging)(fmiXComponent c, fmiXBoolean loggingOn, size_t 
  * its instanceEnvironment. */
 ModelInstance* FMIX(Instantiate)(int fmiVersion, fmiXString instanceName, OMC_FmuType fmuType, fmiXString fmuGUID, fmiXString fmuResourceLocation,
     fmi2CallbackLogger logger, fmi3LogMessageCallback logMessage, void* environment, fmiXBoolean visible, fmiXBoolean loggingOn)
-#define INSTANTIATE_ERROR(message, ...) do { \
-    if (fmiVersion == 2) logger(environment, instanceName, fmi2Error, "error", "fmi2Instantiate: " message, ##__VA_ARGS__); \
-    else omc_fmi3_logCallback(logMessage, environment, fmi3Error, "logStatusError", "fmi3Instantiate: " message, ##__VA_ARGS__); \
+#define INSTANTIATE_ERROR(...) do { \
+    if (fmiVersion == 2) logger(environment, instanceName, fmi2Error, "error", "fmi2Instantiate: " __VA_ARGS__); \
+    else omc_fmi3_logCallback(logMessage, environment, fmi3Error, "logStatusError", "fmi3Instantiate: " __VA_ARGS__); \
   } while (0)
 {
   /*
