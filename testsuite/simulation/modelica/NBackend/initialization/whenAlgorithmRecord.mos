@@ -1,0 +1,62 @@
+// name: whenAlgorithmRecord
+// keywords: NewBackend, initialization, algorithm, when, record
+// status: correct
+// suite: cSources
+// teardown_command: rm -f whenAlgorithmRecord_res.mat
+//
+// The record y is only assigned in when-statements, its fields are discrete
+// states. The when-condition pre(fault) is in another algorithm than the
+// assignments of fault (PowerGrids BusFault).
+
+loadString("
+model whenAlgorithmRecord
+  record R
+    Real re;
+    Real im;
+  end R;
+  parameter Real r = 0.05;
+  Real x(start = 1, fixed = true);
+  discrete R y(re(start = 0, fixed = true), im(start = 0, fixed = true));
+  Boolean fault(start = false, fixed = true);
+algorithm
+  when time >= 0.5 then
+    fault := true;
+  end when;
+  when time >= 0.7 then
+    fault := false;
+  end when;
+algorithm
+  when pre(fault) then
+    y := R(1/r, 2);
+  end when;
+  when not pre(fault) then
+    y := R(0, 0);
+  end when;
+equation
+  der(x) = -x + y.re + y.im;
+end whenAlgorithmRecord;
+"); getErrorString();
+setCommandLineOptions("--newBackend"); getErrorString();
+simulate(whenAlgorithmRecord, stopTime = 1); getErrorString();
+val(y.re, 0.4, "whenAlgorithmRecord_res.mat");
+val(y.re, 0.6, "whenAlgorithmRecord_res.mat");
+val(y.im, 0.6, "whenAlgorithmRecord_res.mat");
+val(y.re, 0.9, "whenAlgorithmRecord_res.mat");
+// Result:
+// true
+// ""
+// true
+// ""
+// record SimulationResult
+//     resultFile = "whenAlgorithmRecord_res.mat",
+//     simulationOptions = "startTime = 0.0, stopTime = 1.0, numberOfIntervals = 500, tolerance = 1e-6, method = 'auto', fileNamePrefix = 'whenAlgorithmRecord', options = '', outputFormat = 'mat', variableFilter = '.*', cflags = '', simflags = ''",
+//     messages = "LOG_SUCCESS       | info    | The initialization finished successfully without homotopy method.
+// LOG_SUCCESS       | info    | The simulation finished successfully.
+// "
+// end SimulationResult;
+// ""
+// 0.0
+// 20.0
+// 2.0
+// 0.0
+// endResult
