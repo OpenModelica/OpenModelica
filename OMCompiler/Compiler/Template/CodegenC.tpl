@@ -3464,13 +3464,13 @@ template generateStaticNonlinearData(String indexName, String systemType, SimCod
   case {} then
     generateStaticEmptyNonlinearData(indexName, systemType)
   case _ then
-    let number_vars = listLength(nonlinearpatternT)
-    let number_eqns = listLength(nonlinearpattern)
+    let number_vars = listLength(nonlinearpattern)
+    let number_eqns = listLength(nonlinearpatternT)
     let number_nonlinear = lengthListElements(unzipSecond(nonlinearpattern))
-    let index_var = genSPCRSPtr(listLength(nonlinearpatternT), nonlinearpatternT, "index_var")
+    let index_var = genSPCRSPtr(listLength(nonlinearpattern), nonlinearpattern, "index_var")
     let index_eqn = genSPCRSPtr(listLength(nonlinearpatternT), nonlinearpatternT, "index_eqn")
-    let columns = genSPCRSRows(lengthListElements(unzipSecond(nonlinearpatternT)), nonlinearpatternT, "columns")
-    let rows = genSPCRSRows(lengthListElements(unzipSecond(nonlinearpattern)), nonlinearpattern, "rows")
+    let columns = genSPCRSRows(lengthListElements(unzipSecond(nonlinearpattern)), nonlinearpattern, "columns")
+    let rows = genSPCRSRows(lengthListElements(unzipSecond(nonlinearpatternT)), nonlinearpatternT, "rows")
     <<
     OMC_DISABLE_OPT
     void initializeNonlinearPattern<%indexName%>(<%systemType%>* inSysData)

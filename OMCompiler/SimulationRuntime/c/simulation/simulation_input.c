@@ -966,7 +966,7 @@ void readStaticModelData(MODEL_DATA* modelData, const omc_init_bin* bin)
       d->pattern = allocSparsePattern(j->numColumns, j->nnz, j->numColors);
       omc_init_bin_sparsity(j, d->pattern->leadindex, d->pattern->index, d->pattern->colorCols);
     }
-    if (j->numberOfEqns) {
+    if (j->numberOfVars) {
       d->nonlinearPattern = allocNonlinearPattern(j->numberOfVars, j->numberOfEqns, j->numberOfNonlinear);
       omc_init_bin_nonlinear(j, d->nonlinearPattern->indexVar, d->nonlinearPattern->indexEqn,
                              d->nonlinearPattern->columns, d->nonlinearPattern->rows);
