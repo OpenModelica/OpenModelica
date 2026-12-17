@@ -21,7 +21,7 @@ AnnotationNamedModifiers:=getAnnotationNamedModifiers(TSP_DataReconciliationSimp
 
 simFlags:="-reconcile ";
 for i in 1:size(AnnotationNamedModifiers, 1) loop
-  simFlags:=simFlags+ " -"+AnnotationNamedModifiers[i]+"="+getAnnotationModifierValue(TSP_DataReconciliationSimpleTests.Models.FourFlows.TSP_FourFlows5, "__OpenModelica_simulationFlags", AnnotationNamedModifiers[i]);
+  simFlags:=simFlags+ " -"+AnnotationNamedModifiers[i]+"="+(if AnnotationNamedModifiers[i] == "s" then "ida" else getAnnotationModifierValue(TSP_DataReconciliationSimpleTests.Models.FourFlows.TSP_FourFlows5, "__OpenModelica_simulationFlags", AnnotationNamedModifiers[i]));
 end for;
 print("simFlags: "+simFlags);
 
@@ -41,7 +41,7 @@ getErrorString();
 // {"lv", "eps", "s", "sx"}
 // "-reconcile "
 //
-// simFlags: -reconcile  -lv=LOG_JAC -eps=0.023 -s=dassl -sx=modelica://TSP_DataReconciliationSimpleTests/Resources/NewDataReconciliationSimpleTests.TSP_FourFlows5_Inputs.csv
+// simFlags: -reconcile  -lv=LOG_JAC -eps=0.023 -s=ida -sx=modelica://TSP_DataReconciliationSimpleTests/Resources/NewDataReconciliationSimpleTests.TSP_FourFlows5_Inputs.csv
 //
 // ModelInfo: TSP_DataReconciliationSimpleTests.Models.FourFlows.TSP_FourFlows5
 // ==========================================================================
@@ -4310,7 +4310,7 @@ getErrorString();
 //
 // record SimulationResult
 //     resultFile = "",
-//     simulationOptions = "startTime = 0.0, stopTime = 1.0, numberOfIntervals = 500, tolerance = 1e-6, method = 'auto', fileNamePrefix = 'TSP_DataReconciliationSimpleTests.Models.FourFlows.TSP_FourFlows5', options = '', outputFormat = 'mat', variableFilter = '.*', cflags = '', simflags = '-reconcile  -lv=LOG_JAC -eps=0.023 -s=dassl -sx=modelica://TSP_DataReconciliationSimpleTests/Resources/NewDataReconciliationSimpleTests.TSP_FourFlows5_Inputs.csv'",
+//     simulationOptions = "startTime = 0.0, stopTime = 1.0, numberOfIntervals = 500, tolerance = 1e-6, method = 'auto', fileNamePrefix = 'TSP_DataReconciliationSimpleTests.Models.FourFlows.TSP_FourFlows5', options = '', outputFormat = 'mat', variableFilter = '.*', cflags = '', simflags = '-reconcile  -lv=LOG_JAC -eps=0.023 -s=ida -sx=modelica://TSP_DataReconciliationSimpleTests/Resources/NewDataReconciliationSimpleTests.TSP_FourFlows5_Inputs.csv'",
 //     messages = "Failed to build model: TSP_DataReconciliationSimpleTests.Models.FourFlows.TSP_FourFlows5"
 // end SimulationResult;
 // "[TSP_DataReconciliationSimpleTests 4.0.0-master/Components/BoundaryConditions/Sink.mo:17:3-18:84:writable] Warning: Connector C is not balanced: The number of potential variables (4) is not equal to the number of flow variables (0).

@@ -39,10 +39,9 @@ static const double SAMPLE_EPS = 1e-14;
 static const double SYNC_EPS = 1e-14;
 
 /*
- * used in dassl.c for function dasrt_step
- * to prevent dassl errors, because of too small step size.
+ * the integrators do not take a step shorter than this
  */
-static const double DASSL_STEP_EPS = 1e-13;
+static const double SOLVER_STEP_EPS = 1e-13;
 
 /*
  * used in solver_main.c for function initializeSolverData
@@ -50,7 +49,7 @@ static const double DASSL_STEP_EPS = 1e-13;
  */
 static const double MINIMAL_STEP_SIZE = 1e-12;
 /*
- * used in cvode_solver.c, ida_solver.c and dassl.c: how often one step
+ * used in cvode_solver.c and ida_solver.c: how often one step
  * continues after the solver's work quota for one call ran out
  */
 static const int SOLVER_WORK_RETRIES = 10;

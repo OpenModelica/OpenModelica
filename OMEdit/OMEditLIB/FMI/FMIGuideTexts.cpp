@@ -265,10 +265,6 @@ Q_DECL_UNUSED static const char *const fmiGuideTexts[] = {
   QT_TRANSLATE_NOOP("FMIGuide", "Implicit, variable step and order (BDF), with root finding for state events."),
   //: setting csSolver, option euler
   QT_TRANSLATE_NOOP("FMIGuide", "Explicit Euler"),
-  //: setting csSolver, option dassl
-  QT_TRANSLATE_NOOP("FMIGuide", "DASSL"),
-  //: setting csSolver, option dassl, support
-  QT_TRANSLATE_NOOP("FMIGuide", "WebAssembly FMUs only."),
   //: setting csSolver, option ida
   QT_TRANSLATE_NOOP("FMIGuide", "IDA"),
   //: setting csSolver, option ida, help

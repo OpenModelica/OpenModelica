@@ -148,7 +148,7 @@ A client says what it can export and which settings it has controls for:
 
 ```json
 { "name": "the Simulator",
-  "offers": { "fmiVersion": ["3.0"], "csSolver": ["dassl", "euler", "ida", "cvode"] },
+  "offers": { "fmiVersion": ["3.0"], "csSolver": ["euler", "ida", "cvode"] },
   "applies": ["fmiType", "daeMode", "csSolver"] }
 ```
 

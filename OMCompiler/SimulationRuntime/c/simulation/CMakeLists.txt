@@ -21,7 +21,6 @@ set(OMC_SIMRT_SIMULATION_SOURCES
   "socket.cpp"
   "solver/cvode_solver.c"
   "solver/dae_mode.c"
-  "solver/dassl.c"
   "solver/delay.c"
   "solver/embedded_server.c"
   "solver/events.c"
@@ -90,7 +89,6 @@ set(OMC_SIMRT_SIMULATION_HEADERS
   "socket.h"
   "solver/cvode_solver.h"
   "solver/dae_mode.h"
-  "solver/dassl.h"
   "solver/delay.h"
   "solver/embedded_server.h"
   "solver/epsilon.h"
@@ -189,7 +187,6 @@ target_link_libraries(OpenModelicaRuntimeCSimulation
     omc::3rd::suitesparse::colamd
     omc::3rd::suitesparse::config
     omc::3rd::cminpack
-    omc::3rd::cdaskr
     omc::3rd::lis
     ${LAPACK_LIBRARIES}
 )

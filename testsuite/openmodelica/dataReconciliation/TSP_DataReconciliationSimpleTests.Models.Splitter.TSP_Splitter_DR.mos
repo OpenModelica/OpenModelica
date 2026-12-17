@@ -12,7 +12,7 @@ AnnotationNamedModifiers:=getAnnotationNamedModifiers(TSP_DataReconciliationSimp
 
 simFlags:="-reconcile ";
 for i in 1:size(AnnotationNamedModifiers, 1) loop
-  simFlags:=simFlags+ " -"+AnnotationNamedModifiers[i]+"="+getAnnotationModifierValue(TSP_DataReconciliationSimpleTests.Models.Splitter.TSP_Splitter_DR, "__OpenModelica_simulationFlags", AnnotationNamedModifiers[i]);
+  simFlags:=simFlags+ " -"+AnnotationNamedModifiers[i]+"="+(if AnnotationNamedModifiers[i] == "s" then "ida" else getAnnotationModifierValue(TSP_DataReconciliationSimpleTests.Models.Splitter.TSP_Splitter_DR, "__OpenModelica_simulationFlags", AnnotationNamedModifiers[i]));
 end for;
 print("simFlags: "+simFlags);
 
@@ -31,7 +31,7 @@ getErrorString();
 // {"lv", "eps", "s", "sx"}
 // "-reconcile "
 //
-// simFlags: -reconcile  -lv=LOG_JAC -eps=0.023 -s=dassl -sx=modelica://TSP_DataReconciliationSimpleTests/Resources/NewDataReconciliationSimpleTests.TSP_Splitter_DR_Inputs.csv
+// simFlags: -reconcile  -lv=LOG_JAC -eps=0.023 -s=ida -sx=modelica://TSP_DataReconciliationSimpleTests/Resources/NewDataReconciliationSimpleTests.TSP_Splitter_DR_Inputs.csv
 //
 // ModelInfo: TSP_DataReconciliationSimpleTests.Models.Splitter.TSP_Splitter_DR
 // ==========================================================================
@@ -1659,9 +1659,8 @@ getErrorString();
 //
 // record SimulationResult
 //     resultFile = "TSP_DataReconciliationSimpleTests.Models.Splitter.TSP_Splitter_DR_res.mat",
-//     simulationOptions = "startTime = 0.0, stopTime = 1.0, numberOfIntervals = 500, tolerance = 1e-6, method = 'auto', fileNamePrefix = 'TSP_DataReconciliationSimpleTests.Models.Splitter.TSP_Splitter_DR', options = '', outputFormat = 'mat', variableFilter = '.*', cflags = '', simflags = '-reconcile  -lv=LOG_JAC -eps=0.023 -s=dassl -sx=modelica://TSP_DataReconciliationSimpleTests/Resources/NewDataReconciliationSimpleTests.TSP_Splitter_DR_Inputs.csv'",
-//     messages = "LOG_STDOUT        | warning | Integration method dassl is deprecated and will be removed in OpenModelica 2.0.0. Use ida instead.
-// LOG_ASSERT        | warning | [ThermoSysPro 4.2.0/WaterSteam/Connectors.mo:6:5-6:85:writable]
+//     simulationOptions = "startTime = 0.0, stopTime = 1.0, numberOfIntervals = 500, tolerance = 1e-6, method = 'auto', fileNamePrefix = 'TSP_DataReconciliationSimpleTests.Models.Splitter.TSP_Splitter_DR', options = '', outputFormat = 'mat', variableFilter = '.*', cflags = '', simflags = '-reconcile  -lv=LOG_JAC -eps=0.023 -s=ida -sx=modelica://TSP_DataReconciliationSimpleTests/Resources/NewDataReconciliationSimpleTests.TSP_Splitter_DR_Inputs.csv'",
+//     messages = "LOG_ASSERT        | warning | [ThermoSysPro 4.2.0/WaterSteam/Connectors.mo:6:5-6:85:writable]
 // |                 | |       | The following assertion has been violated at time 0.000000
 // |                 | |       | ((splitter.pipe1.C1.P >= 0.0), splitter.pipe1.C1.P=-1.23553e+06) --> \"Variable violating min constraint: 0.0 <= splitter.pipe1.C1.P, has value: -1.23553e+06\"
 // LOG_SUCCESS       | info    | The initialization finished successfully without homotopy method.

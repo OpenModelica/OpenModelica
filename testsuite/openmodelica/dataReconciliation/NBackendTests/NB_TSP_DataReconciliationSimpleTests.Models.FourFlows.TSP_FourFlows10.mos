@@ -19,7 +19,7 @@ AnnotationNamedModifiers:=getAnnotationNamedModifiers(TSP_DataReconciliationSimp
 
 simFlags:="-reconcile ";
 for i in 1:size(AnnotationNamedModifiers, 1) loop
-  simFlags:=simFlags+ " -"+AnnotationNamedModifiers[i]+"="+getAnnotationModifierValue(TSP_DataReconciliationSimpleTests.Models.FourFlows.TSP_FourFlows10, "__OpenModelica_simulationFlags", AnnotationNamedModifiers[i]);
+  simFlags:=simFlags+ " -"+AnnotationNamedModifiers[i]+"="+(if AnnotationNamedModifiers[i] == "s" then "ida" else getAnnotationModifierValue(TSP_DataReconciliationSimpleTests.Models.FourFlows.TSP_FourFlows10, "__OpenModelica_simulationFlags", AnnotationNamedModifiers[i]));
 end for;
 print("simFlags: "+simFlags);
 
@@ -41,7 +41,7 @@ getErrorString();
 // {"lv", "eps", "s", "sx"}
 // "-reconcile "
 //
-// simFlags: -reconcile  -lv=LOG_JAC -eps=0.023 -s=dassl -sx=modelica://TSP_DataReconciliationSimpleTests/Resources/NewDataReconciliationSimpleTests.TSP_FourFlows10_Inputs.csv
+// simFlags: -reconcile  -lv=LOG_JAC -eps=0.023 -s=ida -sx=modelica://TSP_DataReconciliationSimpleTests/Resources/NewDataReconciliationSimpleTests.TSP_FourFlows10_Inputs.csv
 //
 // ModelInfo: TSP_DataReconciliationSimpleTests.Models.FourFlows.TSP_FourFlows10
 // ==========================================================================
@@ -2217,9 +2217,8 @@ getErrorString();
 //
 // record SimulationResult
 //     resultFile = "",
-//     simulationOptions = "startTime = 0.0, stopTime = 1.0, numberOfIntervals = 500, tolerance = 1e-6, method = 'auto', fileNamePrefix = 'TSP_DataReconciliationSimpleTests.Models.FourFlows.TSP_FourFlows10', options = '', outputFormat = 'mat', variableFilter = '.*', cflags = '', simflags = '-reconcile  -lv=LOG_JAC -eps=0.023 -s=dassl -sx=modelica://TSP_DataReconciliationSimpleTests/Resources/NewDataReconciliationSimpleTests.TSP_FourFlows10_Inputs.csv'",
+//     simulationOptions = "startTime = 0.0, stopTime = 1.0, numberOfIntervals = 500, tolerance = 1e-6, method = 'auto', fileNamePrefix = 'TSP_DataReconciliationSimpleTests.Models.FourFlows.TSP_FourFlows10', options = '', outputFormat = 'mat', variableFilter = '.*', cflags = '', simflags = '-reconcile  -lv=LOG_JAC -eps=0.023 -s=ida -sx=modelica://TSP_DataReconciliationSimpleTests/Resources/NewDataReconciliationSimpleTests.TSP_FourFlows10_Inputs.csv'",
 //     messages = "Simulation execution failed for model: TSP_DataReconciliationSimpleTests.Models.FourFlows.TSP_FourFlows10
-// LOG_STDOUT        | warning | Integration method dassl is deprecated and will be removed in OpenModelica 2.0.0. Use ida instead.
 // LOG_ASSERT        | debug   | division by zero at time 0, (a=0.9781210000000001) / (b=0), where divisor b expression is: singularPressureLoss4.deltaP
 // LOG_ASSERT        | info    | simulation terminated by an assertion at initialization
 // LOG_STDOUT        | info    | DataReconciliation Starting!

@@ -2357,16 +2357,6 @@ Sélectionnez les modèles pour lesquels vous souhaitez supprimer l&apos;indicat
         <translation type="unfinished">Euler Explicite</translation>
     </message>
     <message>
-        <source>DASSL</source>
-        <extracomment>setting csSolver, option dassl</extracomment>
-        <translation type="unfinished"></translation>
-    </message>
-    <message>
-        <source>WebAssembly FMUs only.</source>
-        <extracomment>setting csSolver, option dassl, support</extracomment>
-        <translation type="unfinished"></translation>
-    </message>
-    <message>
         <source>IDA</source>
         <extracomment>setting csSolver, option ida</extracomment>
         <translation type="unfinished"></translation>
@@ -3426,6 +3416,10 @@ Sélectionnez les modèles pour lesquels vous souhaitez supprimer l&apos;indicat
         <translation>Liste de plates-formes supplémentaires séparées par des virgules</translation>
     </message>
     <message>
+        <source>Default (the model&apos;s method)</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
         <source>Explicit Euler</source>
         <translation>Euler Explicite</translation>
     </message>
@@ -3480,10 +3474,6 @@ A source-code only FMU is generated if no platform is selected.</source>
     </message>
     <message>
         <source>%1 (native)</source>
-        <translation type="unfinished"></translation>
-    </message>
-    <message>
-        <source>Default (the model&apos;s method, else DASSL)</source>
         <translation type="unfinished"></translation>
     </message>
 </context>
@@ -9088,10 +9078,6 @@ Définissez la valeur sur 0 si vous ne souhaitez aucun délai.</translation>
         <translation>Recherche de Zéros</translation>
     </message>
     <message>
-        <source>Activates the internal root finding procedure of methods: dassl, ida and cvode.</source>
-        <translation type="unfinished"></translation>
-    </message>
-    <message>
         <source>Restart After Event</source>
         <translation>Redémarrage Après Evènement</translation>
     </message>
@@ -9121,6 +9107,14 @@ Définissez la valeur sur 0 si vous ne souhaitez aucun délai.</translation>
     </message>
     <message>
         <source>Interval:</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Activates the internal root finding procedure of methods: ida and cvode.</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Activates the restart of the integration method after an event is performed, used by the method ida</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
@@ -9192,10 +9186,6 @@ Can cause high overhead but values will not be missed.</source>
     </message>
     <message>
         <source>Specifies the embedded server port.</source>
-        <translation type="unfinished"></translation>
-    </message>
-    <message>
-        <source>Activates the restart of the integration method after an event is performed, used by the methods: dassl, ida</source>
         <translation type="unfinished"></translation>
     </message>
     <message>

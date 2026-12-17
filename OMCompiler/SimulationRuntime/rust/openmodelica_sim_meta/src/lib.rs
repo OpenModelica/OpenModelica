@@ -1693,7 +1693,7 @@ pub struct SimMeta {
     pub start_time: f64,
     pub stop_time: f64,
     pub n_intervals: u32,
-    /// Integration method (`"dassl"`, `"euler"`, …; empty = the dassl default).
+    /// Integration method (`"cvode"`, `"euler"`, …; empty = `auto`).
     pub method: String,
     /// What a Co-Simulation `do-step` integrates with (C's
     /// `FMI2CS_initializeSolverData`: `-s` from `_flags.json`, else cvode if
@@ -3625,7 +3625,7 @@ mod tests {
             start_time: 0.0,
             stop_time: 1.0,
             n_intervals: 500,
-            method: "dassl".to_string(),
+            method: "cvode".to_string(),
             cs_method: "euler".to_string(),
             fmi_solver_flags: "-nls=kinsol -lss=klu".to_string(),
             param_deps: vec![1, 2, 3],
@@ -4121,7 +4121,7 @@ mod tests {
         m.layout.has_spatial_distribution = true;
         m.clocks.clear();
         m.parmod = None;
-        for (method, available) in [("dassl", true), ("cvode", CVODE), ("ida", IDA)] {
+        for (method, available) in [("cvode", CVODE), ("ida", IDA)] {
             if !available {
                 continue;
             }

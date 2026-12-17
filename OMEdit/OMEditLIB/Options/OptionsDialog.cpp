@@ -6364,7 +6364,7 @@ FMIPage::FMIPage(OptionsDialog *pOptionsDialog)
   // Solver for co-simulation
   mpSolverForCoSimulationComboBox = new ComboBox;
 #if defined(__EMSCRIPTEN__)
-  mpSolverForCoSimulationComboBox->addItem(tr("Default (the model's method, else DASSL)"), "");
+  mpSolverForCoSimulationComboBox->addItem(tr("Default (the model's method)"), "");
   foreach (QString solver, omcWorkerFmuCsSolvers()) {
     mpSolverForCoSimulationComboBox->addItem(solver, solver);
   }

@@ -2351,16 +2351,6 @@ Select the models for which you want to discard the local translation flag and a
         <translation type="unfinished">显式欧拉法</translation>
     </message>
     <message>
-        <source>DASSL</source>
-        <extracomment>setting csSolver, option dassl</extracomment>
-        <translation type="unfinished"></translation>
-    </message>
-    <message>
-        <source>WebAssembly FMUs only.</source>
-        <extracomment>setting csSolver, option dassl, support</extracomment>
-        <translation type="unfinished"></translation>
-    </message>
-    <message>
         <source>IDA</source>
         <extracomment>setting csSolver, option ida</extracomment>
         <translation type="unfinished"></translation>
@@ -3419,6 +3409,10 @@ Select the models for which you want to discard the local translation flag and a
         <translation>附加平台列表（逗号分隔）</translation>
     </message>
     <message>
+        <source>Default (the model&apos;s method)</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
         <source>Explicit Euler</source>
         <translation>显式欧拉法</translation>
     </message>
@@ -3473,10 +3467,6 @@ A source-code only FMU is generated if no platform is selected.</source>
     </message>
     <message>
         <source>%1 (native)</source>
-        <translation type="unfinished"></translation>
-    </message>
-    <message>
-        <source>Default (the model&apos;s method, else DASSL)</source>
         <translation type="unfinished"></translation>
     </message>
 </context>
@@ -9064,6 +9054,10 @@ Set the value to 0 if you don&apos;t want any delay.</source>
         <translation>间隔：</translation>
     </message>
     <message>
+        <source>Activates the internal root finding procedure of methods: ida and cvode.</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
         <source>C/C++ Compiler Flags (Optional):</source>
         <translation>C/C++ 编译器选项（可选）：</translation>
     </message>
@@ -9125,10 +9119,6 @@ Can cause high overhead but values will not be missed.</source>
     <message>
         <source>Specifies the embedded server port.</source>
         <translation>只读嵌入式服务器端口。</translation>
-    </message>
-    <message>
-        <source>Activates the restart of the integration method after an event is performed, used by the methods: dassl, ida</source>
-        <translation>在执行事件后激活积分方法的重新启动使用：dassl、ida</translation>
     </message>
     <message>
         <source>Initialization Method (Optional):</source>
@@ -9239,12 +9229,12 @@ Can cause high overhead but values will not be missed.</source>
         <translation>根查找</translation>
     </message>
     <message>
-        <source>Activates the internal root finding procedure of methods: dassl, ida and cvode.</source>
-        <translation type="unfinished"></translation>
-    </message>
-    <message>
         <source>Restart After Event</source>
         <translation>结束后重启</translation>
+    </message>
+    <message>
+        <source>Activates the restart of the integration method after an event is performed, used by the method ida</source>
+        <translation type="unfinished"></translation>
     </message>
     <message>
         <source>Initial Step Size:</source>

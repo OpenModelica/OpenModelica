@@ -36,7 +36,7 @@
 #include "simulation/arrayIndex.h"
 #include "simulation/options.h"
 #include "simulation/results/simulation_result.h"
-#include "simulation/solver/dassl.h"
+#include "simulation/solver/ida_solver.h"
 #include "simulation/solver/external_input.h"
 #include "simulation/solver/initialization/initialization.h"
 #include "simulation/solver/model_help.h"
@@ -85,7 +85,7 @@ void initial_guess_optimizer(OptData *optData, SOLVER_INFO* solverInfo){
 
 
 /*!
- *  create initial guess dasslColorSymJac
+ *  create initial guess by simulation
  *  author: Vitalij Ruge
  **/
 static short initial_guess_ipopt_sim(OptData *optData, SOLVER_INFO* solverInfo, const short o)
@@ -112,19 +112,20 @@ static short initial_guess_ipopt_sim(OptData *optData, SOLVER_INFO* solverInfo, 
      externalInputallocate(data);
   }
 
-   /* Initial DASSL solver */
-   DASSL_DATA* dasslData = (DASSL_DATA*) malloc(sizeof(DASSL_DATA));
+   IDA_SOLVER* idaData = data->modelData->nStates > 0 ? (IDA_SOLVER*) malloc(sizeof(IDA_SOLVER)) : NULL;
    tol = data->simulationInfo->tolerance;
    data->simulationInfo->tolerance = fmin(fmax(tol,1e-8),1e-3);
 
-   infoStreamPrint(OMC_LOG_SOLVER, 0, "Initial Guess: Initializing DASSL");
+   infoStreamPrint(OMC_LOG_SOLVER, 0, "Initial Guess: Initializing IDA");
    /* Borrowed for the duration of the guess; sInfo owns the name it came with. */
    solverMethod = sInfo->solverMethod;
-   sInfo->solverMethod = "dassl";
-   solverInfo->solverMethod = S_DASSL;
-   dassl_initial(data, threadData, solverInfo, dasslData);
+   sInfo->solverMethod = "ida";
+   solverInfo->solverMethod = S_IDA;
+   if (idaData) {
+     ida_solver_initial(data, threadData, solverInfo, idaData);
+   }
    solverInfo->solverMethod = S_OPTIMIZATION;
-   solverInfo->solverData = dasslData;
+   solverInfo->solverData = idaData;
 
    u0 = optData->bounds.u0;
    v = optData->v;
@@ -219,7 +220,10 @@ static short initial_guess_ipopt_sim(OptData *optData, SOLVER_INFO* solverInfo, 
     printf("\n========================================================\n");
   }
 
-  dassl_deinitial(data, solverInfo->solverData);
+  if (idaData) {
+    ida_solver_deinitial(idaData);
+    free(idaData);
+  }
   solverInfo->solverData = (void*)optData;
   sInfo->solverMethod = solverMethod;
   data->simulationInfo->tolerance = tol;
@@ -361,7 +365,7 @@ static inline void smallIntSolverStep(DATA* data, threadData_t *threadData, SOLV
         break;
       }
       solverInfo->currentStepSize = a*(tstop - solverInfo->currentTime);
-      err = dassl_step(data, threadData, solverInfo);
+      err = ida_solver_step(data, threadData, solverInfo);
       a *= 0.5;
       if(++iter >  10){
         printf("\n");

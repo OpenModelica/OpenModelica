@@ -695,15 +695,15 @@ General
 
   -  *Jacobian* - the jacobian method to use.
 
-  -  CVODE/DASSL/IDA Options
+  -  CVODE/IDA Options
 
     -  *Root Finding* - Activates the internal root finding procedure of the solver.
 
-    -  *Restart After Event* - Activates the restart of dassl or ida after an event is performed.
+    -  *Restart After Event* - Activates the restart of ida after an event is performed.
 
     -  *Initial Step Size*
 
-    -  *Maximum Step Size* - Used by dassl, ida and gbode.
+    -  *Maximum Step Size* - Used by ida and gbode.
 
     -  *Maximum Integration Order*
 
@@ -768,10 +768,6 @@ Simulation Flags
      with -lv=-LOG_STDOUT
 
   -  *LOG_ASSERT* - This stream is always active, can be disabled with -lv=-LOG_ASSERT
-
-  -  *LOG_DASSL* - additional information about dassl solver.
-
-  -  *LOG_DASSL_STATES* - outputs the states at every dassl call.
 
   -  *LOG_DEBUG* - additional debug information.
 
@@ -885,7 +881,7 @@ Output
 
 -  *Protected Variables if not encrypted* - adds the protected variables in result file.
 
--  *Equidistant Time Grid -* output the internal steps given by dassl or ida instead of
+-  *Equidistant Time Grid -* output the internal steps given by the integrator instead of
    interpolating results into an equidistant time grid as given by stepSize or
    numberOfIntervals.
 

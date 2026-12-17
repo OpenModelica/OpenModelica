@@ -22,7 +22,6 @@ use crate::common::{Inputs, event_iteration, initialize};
 use crate::record::Recorder;
 use crate::{Deadline, Error, Options, Result, Solver};
 use openmodelica_fmi::{ModelDescription, VarType};
-use openmodelica_solvers::dassl::{Dassl, DasslStep};
 use openmodelica_solvers::events::StepEnd;
 use openmodelica_solvers::fixedstep::FixedStep;
 use openmodelica_solvers::gbode::{GbStep, Gbode};
@@ -622,7 +621,6 @@ fn greedy_colors(rows_by_col: &[Vec<u32>]) -> Vec<Vec<u32>> {
 /// own step-size control and root search; the fixed-step ones step the output
 /// grid and bisect afterwards.
 enum Integrator {
-    Dassl(Box<Dassl>),
     Gbode(Box<Gbode>),
     Fixed(FixedStep),
     #[cfg(sundials)]
@@ -646,6 +644,8 @@ impl Integrator {
         directional: bool,
         n_alg: Option<usize>,
     ) -> Result<Integrator> {
+        #[cfg(not(sundials))]
+        let _ = nominals;
         if let Some(n_alg) = n_alg.filter(|n| nx + n > 0) {
             if solver != Solver::Ida {
                 return Err(Error::Unsupported(format!(
@@ -665,7 +665,6 @@ impl Integrator {
         // stepping from event to event, which the fixed-step one already does.
         let solver = if nx == 0 { Solver::Euler } else { solver };
         Ok(match solver {
-            Solver::Dassl => Integrator::Dassl(Box::new(Dassl::new(nx, nz, tolerance, nominals))),
             Solver::Gbode => {
                 let gb = Gbode::new(nx, tolerance, nz, jac_colors, directional, false, &mut |_| None)
                     .map_err(|e| Error::Unsupported(format!("this solver configuration: {e}")))?;
@@ -690,13 +689,6 @@ impl Integrator {
     fn set_experiment(&mut self, opts: &Options<'_>) {
         if let Integrator::Gbode(gb) = self {
             gb.set_experiment(opts.start_time, opts.stop_time, opts.step_size);
-        }
-    }
-
-    /// The derivatives DASKR sizes its first step against.
-    fn set_derivatives(&mut self, yp: &[f64]) {
-        if let Integrator::Dassl(d) = self {
-            d.set_derivatives(yp);
         }
     }
 
@@ -738,10 +730,6 @@ impl Integrator {
         yp: &mut [f64],
     ) -> openmodelica_solvers::Result<Option<f64>> {
         match self {
-            Integrator::Dassl(d) => match d.step(ode, target.min(limit), t, y)? {
-                DasslStep::Root(te) => Ok(Some(te)),
-                DasslStep::Reached | DasslStep::Stepped => Ok(None),
-            },
             Integrator::Gbode(gb) => match gb.step(ode, target, limit, t, y)? {
                 GbStep::Root(te) => Ok(Some(te)),
                 GbStep::Reached | GbStep::Stepped => Ok(None),
@@ -768,18 +756,9 @@ impl Integrator {
         }
     }
 
-    /// Which indicator the last root was found on, where the integrator says.
-    fn root_index(&self) -> Option<u32> {
-        match self {
-            Integrator::Dassl(d) => Some(d.root_index() as u32),
-            _ => None,
-        }
-    }
-
     /// The step history is invalid after an event changed the states.
     fn restart(&mut self) {
         match self {
-            Integrator::Dassl(d) => d.restart(),
             Integrator::Gbode(gb) => gb.restart(),
             Integrator::Fixed(_) => {}
             #[cfg(sundials)]
@@ -794,7 +773,6 @@ impl Integrator {
     /// Iteration matrices assembled, for the solvers that assemble one.
     fn jacobians(&self) -> u64 {
         match self {
-            Integrator::Dassl(d) => d.jacobians,
             Integrator::Gbode(gb) => gb.stats().calls_jacobian,
             Integrator::Fixed(_) => 0,
             #[cfg(sundials)]
@@ -808,7 +786,6 @@ impl Integrator {
 
     fn steps(&self) -> u64 {
         match self {
-            Integrator::Dassl(d) => d.steps,
             Integrator::Gbode(gb) => gb.stats().steps,
             Integrator::Fixed(fs) => fs.steps,
             #[cfg(sundials)]
@@ -944,7 +921,6 @@ pub fn simulate(inst: &mut dyn Fmi3ModelExchange, md: &ModelDescription, opts: &
         ode.commit_point(t, &x, &xp)?;
     } else if nx > 0 {
         ode.inst.get_continuous_state_derivatives(&mut xp[..nx])?;
-        integrator.set_derivatives(&xp[..nx]);
     }
     {
         let common: &mut dyn Fmi3 = ode.inst;
@@ -982,8 +958,7 @@ pub fn simulate(inst: &mut dyn Fmi3ModelExchange, md: &ModelDescription, opts: &
             x_old.copy_from_slice(&x);
             xp_old.copy_from_slice(&xp);
             ode.discarded = false;
-            // DASKR refuses a `tout` it is standing on, so a time event already
-            // due is handled where it stands.
+            // A time event already due is handled where it stands.
             let due = next_event <= t + grid_epsilon(opts);
             let stepped = (|| -> Result<(Option<f64>, Option<u32>, bool, bool)> {
                 if due {
@@ -993,7 +968,7 @@ pub fn simulate(inst: &mut dyn Fmi3ModelExchange, md: &ModelDescription, opts: &
                     .step(&mut ode, end, limit, &mut t, &mut x, &mut xp)
                     .map_err(|e| ode.failure.take().unwrap_or(Error::Solver(e)))?;
                 let mut event_at = root;
-                let mut indicator = root.and(integrator.root_index());
+                let mut indicator = None;
                 if event_at.is_none() && nz > 0 {
                     indicators(&mut ode, t, &x, &xp, &mut zc_now)?;
                     if let Some(k) = zc_now
@@ -1113,7 +1088,6 @@ pub fn simulate(inst: &mut dyn Fmi3ModelExchange, md: &ModelDescription, opts: &
                 rec.sample(common, t)?;
             } else if nx > 0 {
                 ode.inst.get_continuous_state_derivatives(&mut xp[..nx])?;
-                integrator.set_derivatives(&xp[..nx]);
             }
             // C's `saveZeroCrossingsAfterEvent`: the update's own jump is no crossing.
             if nz > 0 {

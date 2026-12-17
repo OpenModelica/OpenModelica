@@ -233,14 +233,6 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "460fbee9c2c2f33933d720630a6a0bac33ba7053db5344fac858d4b8952d77d5"
 
 [[package]]
-name = "daskr"
-version = "0.1.0"
-dependencies = [
- "cc",
- "libm",
-]
-
-[[package]]
 name = "defer"
 version = "0.2.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -886,7 +878,6 @@ dependencies = [
 name = "openmodelica_sim_meta"
 version = "0.1.0"
 dependencies = [
- "daskr",
  "libc",
  "libm",
  "openmodelica_arrow_writer",
@@ -931,7 +922,6 @@ dependencies = [
 name = "openmodelica_solvers"
 version = "0.1.0"
 dependencies = [
- "daskr",
  "libm",
  "rsparse",
 ]

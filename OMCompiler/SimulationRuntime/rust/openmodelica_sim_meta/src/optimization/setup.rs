@@ -367,7 +367,7 @@ fn pick_up_bounds(data: &mut OptData) {
         let x0 = data.v0.get(i).copied().unwrap_or(0.0);
         data.bounds.vnom[i] = check_nominal(min, max, nominal, set, x0);
         // C writes the heuristic nominal back into the model's attribute, so the
-        // initial guess's DASSL tolerances are scaled by it.
+        // initial guess's IDA tolerances are scaled by it.
         let nom = data.bounds.vnom[i];
         data.model.write_f64_at(attrs.opt_nom_off + (i as u32) * 8, nom);
         data.model
@@ -1014,13 +1014,13 @@ fn initial_guess_cflag(data: &mut OptData, cflag: &str) -> i32 {
 }
 
 /// C's `initial_guess_ipopt_sim`: simulate the model over the collocation grid with
-/// DASSL and take each point's variables as the guess.
+/// IDA and take each point's variables as the guess.
 fn initial_guess_sim(data: &mut OptData, o: i32) -> Result<i32> {
     let (nx, nu, np, nsi, n_real) = (data.dim.nx, data.dim.nu, data.dim.np, data.dim.nsi, data.dim.n_real);
     // C clamps the tolerance for the guess: `min(max(tol,1e-8),1e-3)`.
     let tol = data.tol;
     let guess_tol = tol.max(1e-8).min(1e-3);
-    omclog::info(omclog::SOLVER, false, "Initial Guess: Initializing DASSL");
+    omclog::info(omclog::SOLVER, false, "Initial Guess: Initializing IDA");
 
     // C's `externalInputallocate`: with `-csvInput` the guess's inputs come from the
     // file, so `u0` is only used when there is none.
@@ -1438,7 +1438,7 @@ pub(crate) fn diff_syn_colored_f(data: &mut OptData) {
 }
 
 impl OptData {
-    /// The metadata the guess's DASSL run reads: this model with the guess's
+    /// The metadata the guess's IDA run reads: this model with the guess's
     /// clamped tolerance.
     fn guess_meta(&self, tol: f64) -> SimMeta {
         let mut m = self.meta.clone();
@@ -1458,7 +1458,7 @@ impl OptData {
 
     /// One result row from `SimData` as it stands, at time `t`. C's `res2file` and
     /// its pre-simulation both emit an already-evaluated point (the collocation
-    /// point's variables, or `updateContinuousSystem` after a DASSL step), so
+    /// point's variables, or `updateContinuousSystem` after an IDA step), so
     /// nothing is re-evaluated here.
     fn emit_row(&mut self, t: f64) -> Result<()> {
         let (sim_data, layout) = (self.model.sim_data, self.model.layout);

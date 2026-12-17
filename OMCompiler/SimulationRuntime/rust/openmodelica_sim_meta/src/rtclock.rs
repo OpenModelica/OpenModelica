@@ -237,7 +237,7 @@ pub fn read_stat_slots<E>(stats: &mut crate::SolveStats, mut stat: impl FnMut(u3
 
 /// Move a region's time from `from` to `to` for the duration of a callback the
 /// enclosing clock must not be charged for — C's `rt_accumulate(SOLVER)` +
-/// `rt_tick(EVENT)` pairs around the DASKR callbacks.
+/// `rt_tick(EVENT)` pairs around the integrator callbacks.
 pub struct Handover(usize, usize);
 
 impl Handover {

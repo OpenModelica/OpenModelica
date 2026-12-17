@@ -54,16 +54,6 @@ impl ExtArchives {
 
     #[cfg(not(target_arch = "wasm32"))]
     fn link_uncached(&self) -> std::result::Result<String, String> {
-        match self.link_attempt(false) {
-            // A non-PIC member cannot reach an *imported* symbol from `.text`, so a
-            // runtime global it reads has to be defined in the library itself.
-            Err(e) => self.link_attempt(true).map_err(|_| e),
-            ok => ok,
-        }
-    }
-
-    #[cfg(not(target_arch = "wasm32"))]
-    fn link_attempt(&self, runtime_globals: bool) -> std::result::Result<String, String> {
         use std::process::Command;
         let dir = std::env::temp_dir().join(format!("om-extc-{}", std::process::id()));
         std::fs::create_dir_all(&dir).map_err(|e| format!("cannot create {}: {e}", dir.display()))?;
@@ -74,20 +64,6 @@ impl ExtArchives {
             cmd.arg(format!("-Wl,-u,{sym}"));
         }
         cmd.args(&self.archives);
-        if runtime_globals {
-            let tu = dir.join(format!("{}_globals.c", self.prefix));
-            // `protected` binds the reference at link time — a non-PIC `.text`
-            // takes no dynamic relocation — yet keeps the symbol exported, so
-            // `dynload::register_rhs_final_flag` can find this copy.
-            let vis = if cfg!(windows) {
-                ""
-            } else {
-                " __attribute__((visibility(\"protected\")))"
-            };
-            std::fs::write(&tu, format!("int RHSFinalFlag{vis};\n"))
-                .map_err(|e| format!("cannot write {}: {e}", tu.display()))?;
-            cmd.arg("-fPIC").arg(&tu);
-        }
         let output = cmd.output().map_err(|e| {
             format!(
                 "`{}` could not be run to link the static libraries: {e}",

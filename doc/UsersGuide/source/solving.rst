@@ -44,9 +44,6 @@ their characteristic:
 | `IDA`_   | BDF     | imp. | stiff      | sparse / | adaptive | adaptive  |
 |          |         |      |            | dense    | 1-5      |           |
 +----------+---------+------+------------+----------+----------+-----------+
-| `DASSL`_ | BDF     | imp. | stiff      | sparse / | adaptive | adaptive  |
-|          |         |      |            | dense    | 1-5      |           |
-+----------+---------+------+------------+----------+----------+-----------+
 | `GBODE`_ | RK      | exp. | non-stiff  | sparse / | 1-14     | adaptive  |
 |          |         |      |            | dense    |          |           |
 +----------+---------+------+------------+----------+----------+-----------+
@@ -73,17 +70,11 @@ CVODE solves initial value problems for ordinary differential equation (ODE)
 systems with variable-order, variable-step multistep methods.
 
 CVODE is the solver that ``auto`` chooses for most models. It uses the same BDF methods as
-:ref:`dassl` and :ref:`IDA <sundials_ida>`, but it integrates the ODE
+:ref:`IDA <sundials_ida>`, but it integrates the ODE
 representation that OpenModelica generates directly, without the overhead of a
 DAE formulation. With its sparse linear solver, the time to solve the linear
 systems does not increase with the cube of the number of states, as it does
-for a dense solver. Thus, CVODE is much faster than DASSL for large models.
-
-CVODE and DASSL use different strategies to select the step size and the
-order of the method. At the same tolerance, the results of the two solvers
-are therefore not identical. To get the results of earlier OpenModelica
-versions, select DASSL with ``method="dassl"`` in :ref:`simulate` or with
-``__OpenModelica_simulationFlags(s="dassl")``.
+for a dense solver.
 
 In OpenModelica, CVODE uses a combination of Backward Differentiation
 Formulas (varying order 1 to 5) as linear multi-step method and a modified
@@ -103,7 +94,7 @@ numerical or symbolic method, selected with the
 uses its internal dense linear solver and a dense difference quotient
 approximation of the Jacobian.
 
-The following simulation flags of :ref:`dassl` are also valid for CVODE:
+The following simulation flags are also valid for CVODE:
 :ref:`jacobian <simflag-jacobian>`,
 :ref:`noRootFinding <simflag-norootfinding>`,
 :ref:`initialStepSize <simflag-initialstepsize>`,
@@ -123,38 +114,6 @@ implementation is based on DASPK with an extended linear solver interface, which
 includes an interface to the high performance sparse non-lineaer solver KINSOL
 :cite:`Hindmarsh:2005` and linear solver KLU :cite:`Davis:2010`.
 
-The simulation flags of :ref:`dassl` are also valid for the IDA
-solver and furthermore it has the following IDA specific flags:
-:ref:`idaLS <simflag-idaLS>`,
-:ref:`idaMaxNonLinIters <simflag-idaMaxNonLinIters>`,
-:ref:`idaMaxConvFails <simflag-idaMaxConvFails>`,
-:ref:`idaNonLinConvCoef <simflag-idaNonLinConvCoef>`,
-:ref:`idaMaxErrorTestFails <simflag-idaMaxErrorTestFails>`.
-
-
-.. _dassl :
-
-DASSL
-~~~~~
-
-DASSL was the solver that ``auto`` chose for most models up to version 1.27. It
-is an implicit, higher order, multi-step solver with a step-size control and
-with these properties it is quite stable for a wide range of models. Furthermore
-it has a mature source code, which was originally developed in the eighties an
-initial description may be found in :cite:`PetzoldDASSL:1982`.
-
-DASSL is deprecated and will be removed in OpenModelica 2.0.0. Use
-:ref:`IDA <sundials_ida>` instead, which uses the same BDF methods.
-
-This solver is based on backward differentiation formula (BDF), which is
-a family of implicit methods for numerical integration. The used implementation
-is called DASPK2.0 (see [#f1]_) and it is translated automatically to C
-by f2c (see [#f2]_).
-
-Internal non-linear and linear equation systems are solved using dense methods.
-If the target model is known to have a sparse structure one of the sparse
-solvers might be a better alternative.
-
 The following simulation flags can be used to adjust the behavior of the
 solver for specific simulation problems:
 :ref:`jacobian <simflag-jacobian>`,
@@ -164,6 +123,12 @@ solver for specific simulation problems:
 :ref:`maxStepSize <simflag-maxstepsize>`,
 :ref:`maxIntegrationOrder <simflag-maxintegrationorder>`,
 :ref:`noEquidistantTimeGrid <simflag-noequidistanttimegrid>`.
+IDA also has the following specific flags:
+:ref:`idaLS <simflag-idaLS>`,
+:ref:`idaMaxNonLinIters <simflag-idaMaxNonLinIters>`,
+:ref:`idaMaxConvFails <simflag-idaMaxConvFails>`,
+:ref:`idaNonLinConvCoef <simflag-idaNonLinConvCoef>`,
+:ref:`idaMaxErrorTestFails <simflag-idaMaxErrorTestFails>`.
 
 GBODE
 ~~~~~
@@ -671,6 +636,4 @@ References
   :filter: docname in docnames
 
 .. rubric:: Footnotes
-.. [#f1] `DASPK Webpage <https://cse.cs.ucsb.edu/software>`__
-.. [#f2] `Cdaskr source <https://github.com/wibraun/Cdaskr>`__
 .. [#f3] `Modelica Association, Modelica® - A Unified Object-Oriented Language for Systems Modeling Language Specification - Version 3.4, 2017 - Section 3.7.2.4 <https://specification.modelica.org/maint/3.4/Ch3.html#homotopy>`__

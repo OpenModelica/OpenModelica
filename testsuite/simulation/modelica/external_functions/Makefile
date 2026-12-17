@@ -12,7 +12,6 @@ ExternalProtectedArg.mos \
 ExternalRecordStruct.mos \
 ExternalRecordStructErrors.mos \
 ExternalRecordStructMLS36.mos \
-ExternalRHSFlag.mos \
 ExternalStringArray.mos \
 ExternalUncaughtException.mos \
 extObj_ticket3446.mos \
@@ -58,7 +57,6 @@ ExternalFunc2.h \
 ExternalNlsRecovery-f.c \
 ExternalRecordStruct.c \
 ExternalRecordStructMLS36.c \
-ExternalRHSFlag.c \
 ExternalUncaughtException.c \
 ExtObj.c \
 ExtObj.h \

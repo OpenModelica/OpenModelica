@@ -428,7 +428,7 @@ impl GbNls {
         for group in &pat.colors {
             for &col in group {
                 let c = col as usize;
-                // C's step, a la the DASSL interface:
+                // C's step:
                 // h_i = delta_h * max(|x_i|, 1e-3, |delta_h*f_i|, atol*nom + rtol*|x_i|).
                 let delta_hhh = delta_h * self.fbase[c];
                 let raw_weight = tol * nominals[c] + tol * abs(y[c]);

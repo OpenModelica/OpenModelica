@@ -40,6 +40,8 @@ target_link_libraries(OpenModelicaRuntimeCOptimization
     omc::simrt::runtime::headers
     omc::3rd::ipopt
     omc::3rd::ryu
+    omc::3rd::sundials::idas
+    omc::3rd::sundials::sunlinsolklu
 )
 
 target_compile_definitions(OpenModelicaRuntimeCOptimization PUBLIC OMC_HAVE_IPOPT)

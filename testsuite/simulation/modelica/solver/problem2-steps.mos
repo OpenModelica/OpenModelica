@@ -1,4 +1,4 @@
-// name: problem2-dasslsteps
+// name: problem2-steps
 // status: correct
 // teardown_command: rm -f testSolver.problem2* output.log
 

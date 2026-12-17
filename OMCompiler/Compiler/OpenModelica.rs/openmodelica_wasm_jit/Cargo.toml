@@ -21,13 +21,11 @@ openmodelica_wasi.workspace = true
 openmodelica_wasi_libc.workspace = true
 # The on-demand blob index (blobs::ondemand_library_for).
 serde_json.workspace = true
-# Native DAE solver for the DASSL driver; only with the engine (jit).
-daskr = { path = "../../../SimulationRuntime/rust/daskr", optional = true }
 
 [features]
 # Host-side wasm execution engine. Default on (native wasmtime).
 default = ["jit"]
-jit = ["dep:wasmtime", "dep:daskr"]
+jit = ["dep:wasmtime"]
 # Select wasmer instead of wasmtime (native benchmarking; mandatory on wasm32).
 engine-wasmer = ["jit", "dep:wasmer"]
 

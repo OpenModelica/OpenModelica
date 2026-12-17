@@ -11,7 +11,7 @@ server is involved — the FMU is unpacked, compiled and run inside the page.
 The masters are OpenModelica's own, in Rust: `openmodelica_fmi_driver`, built for
 `wasm32-wasip1` as `openmodelica_fmi_web.wasm`. Model Exchange integrates with
 the same solvers a compiled Modelica model runs under (`openmodelica_solvers`:
-DASSL, gbode, the fixed-step ones, and CVODE/IDA where the module was linked
+gbode, the fixed-step ones, and CVODE/IDA where the module was linked
 against SUNDIALS), so an FMU is stepped, error-controlled and root-searched
 exactly like a model; Co-Simulation drives `fmi3DoStep` and takes the FMU up on
 early return, handling each event at the time the FMU stopped at rather than at

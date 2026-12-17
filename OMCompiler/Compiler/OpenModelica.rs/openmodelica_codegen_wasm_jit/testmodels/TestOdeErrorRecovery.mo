@@ -1,5 +1,5 @@
 model TestOdeErrorRecovery
-  "A model error at a DASSL trial point: recoverable, as C's IRES = -1"
+  "A model error at an integrator trial point: recoverable, as in C"
   function bad
     input Real u;
     output Real y;

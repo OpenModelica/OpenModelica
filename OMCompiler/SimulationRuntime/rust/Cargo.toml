@@ -39,7 +39,6 @@ openmodelica_result_web = { path = "openmodelica_result_web" }
 
 [workspace]
 exclude = [
-  "daskr",
   "minpack",
   "openmodelica_mat_reader",
   "openmodelica_mat_writer",

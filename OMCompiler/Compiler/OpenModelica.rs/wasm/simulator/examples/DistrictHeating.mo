@@ -104,7 +104,7 @@ building.</p>
 
 <p>Solving the network for the derivatives, as ODE mode must, couples
 <i>every</i> building to every other one: eliminating the pressures makes the
-Jacobian of the resulting ODE dense, and DASSL builds it one column per state,
+Jacobian of the resulting ODE dense, and CVODE builds it one column per state,
 each column paying for a full solve of the network. DAE mode hands the residuals
 to IDA unsolved, so the Jacobian keeps the sparsity of the grid — a building
 only ever touches its four neighbours — and a coloured sparse Jacobian costs a

@@ -50,7 +50,6 @@
 
 #include "../arrayIndex.h"
 #include "dae_mode.h"
-#include "dassl.h"
 #include "epsilon.h"
 #include "external_input.h"
 #include "simulation/jacobian_util.h"
@@ -122,12 +121,18 @@ int ida_solver_setNominals(DATA* data, threadData_t *threadData, IDA_SOLVER* ida
   int flag;
   long int i;
   double* abstol = N_VGetArrayPointer_Serial(idaData->absoluteTolerance);
+  char name[2048];
 
   infoStreamPrint(OMC_LOG_SOLVER, 1, "The relative tolerance is %g. Following absolute tolerances are used for the states: ", data->simulationInfo->tolerance);
   for(i=0; i < data->modelData->nStates; ++i) {
     const modelica_real nominal = getPositiveNominalFromScalarIdx(data->simulationInfo, data->modelData, VAR_KIND_STATE, i);
     idaData->nominal[i] = nominal;
-    infoStreamPrint(OMC_LOG_SOLVER_V, 0, "%ld. %s -> %g", i+1, data->modelData->realVarsData[data->simulationInfo->realVarsReverseIndex[i].array_idx].info.name, idaData->nominal[i]);
+    if (OMC_ACTIVE_STREAM(OMC_LOG_SOLVER_V)) {
+      const array_index_t *ix = &data->simulationInfo->realVarsReverseIndex[i];
+      const STATIC_REAL_DATA *var = &data->modelData->realVarsData[ix->array_idx];
+      printArrayElementName(name, sizeof(name), var->info.name, &var->dimension, ix->dim_idx, FALSE);
+      infoStreamPrint(OMC_LOG_SOLVER_V, 0, "%ld. %s -> %g", i+1, name, nominal * data->simulationInfo->tolerance);
+    }
   }
 
   /* daeMode: set nominal values for algebraic variables */
@@ -356,7 +361,7 @@ int ida_solver_initial(DATA* data, threadData_t *threadData,
   }
 
   /* Choose and initialize the ODE Jacobian. The mapping from the `-jacobian` flag to
-   * the forward / adjoint / bidirectional Jacobian is shared with DASSL and GBODE. */
+   * the forward / adjoint / bidirectional Jacobian is shared with GBODE. */
   idaData->jacobianMethod = getRequestedJacobianMethod(threadData);
   JACOBIAN* jacobian = initSymbolicOdeJacobian(data, threadData, &idaData->jacobianMethod, FALSE);
   /* IDA always needs a column oriented pattern. */
@@ -539,7 +544,7 @@ int ida_solver_initial(DATA* data, threadData_t *threadData,
   if (omc_flag[FLAG_INITIAL_STEP_SIZE]) {
     double initialStepSize = atof(omc_flagValue[FLAG_INITIAL_STEP_SIZE]);
 
-    assertStreamPrint(threadData, initialStepSize >= DASSL_STEP_EPS, "Selected initial step size %e is too small.", initialStepSize);
+    assertStreamPrint(threadData, initialStepSize >= SOLVER_STEP_EPS, "Selected initial step size %e is too small.", initialStepSize);
 
     flag = IDASetInitStep(idaData->ida_mem, initialStepSize);
     checkReturnFlag_SUNDIALS(flag, SUNDIALS_IDA_FLAG, "IDASetInitStep");
@@ -861,8 +866,8 @@ int ida_solver_step(DATA* data, threadData_t *threadData, SOLVER_INFO* solverInf
   /* Check that tout is not less than timeValue otherwise the solver
    * will come in trouble.
    * If that is the case we skip the current step. */
-  if ((solverInfo->currentStepSize < DASSL_STEP_EPS) ||
-      (solverInfo->currentStepSize < DASSL_STEP_EPS*(data->simulationInfo->stopTime - data->simulationInfo->startTime)))
+  if ((solverInfo->currentStepSize < SOLVER_STEP_EPS) ||
+      (solverInfo->currentStepSize < SOLVER_STEP_EPS*(data->simulationInfo->stopTime - data->simulationInfo->startTime)))
   {
     infoStreamPrint(OMC_LOG_SOLVER, 0, "Desired step too small try next one");
     infoStreamPrint(OMC_LOG_SOLVER, 0, "Interpolate linear");
@@ -1249,7 +1254,7 @@ static int residualFunctionIDA(double time, N_Vector yy, N_Vector yp, N_Vector r
     idaScaleData(idaData);
   }
 
-  printVector(OMC_LOG_DASSL_STATES, "delta", delta, idaData->N, time);
+  printVector(OMC_LOG_SOLVER_V, "delta", delta, idaData->N, time);
   if (OMC_ERROR_RAISED()) { OMC_ERROR_CLEAR(); } else { success = 1; }
   OMC_CATCH_INTERNAL(simulationJumpBuffer)
 

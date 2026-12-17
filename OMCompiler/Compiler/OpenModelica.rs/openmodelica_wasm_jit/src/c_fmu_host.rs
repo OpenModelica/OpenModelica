@@ -167,8 +167,7 @@ impl FmuHost {
                 .ok_or("libc.so has no free")?
                 .typed::<u32, ()>(&store)
                 .map_err(err("free"))?;
-            let rhs_flag = loaded.data("RHSFinalFlag");
-            let call = crate::c_host::natives::host_call(&mut store, table, malloc.clone(), free, rhs_flag)?;
+            let call = crate::c_host::natives::host_call(&mut store, table, malloc.clone(), free)?;
             let _ = native_call.set(call);
         }
         Ok(FmuHost {

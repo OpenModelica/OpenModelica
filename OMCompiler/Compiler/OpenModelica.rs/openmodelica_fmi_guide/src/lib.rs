@@ -126,11 +126,11 @@ mod tests {
 
     #[test]
     fn a_host_gets_only_what_it_offers() {
-        let host = json!({ "name": "the Simulator", "offers": { "fmiVersion": ["3.0"], "csSolver": ["dassl", "euler"] },
+        let host = json!({ "name": "the Simulator", "offers": { "fmiVersion": ["3.0"], "csSolver": ["euler"] },
                            "applies": ["fmiType", "csSolver"] });
         let reply = ask(json!({ "op": "advise", "host": host }));
         assert_eq!(pick(&reply, "today", "fmiVersion"), "3.0");
-        assert_eq!(pick(&reply, "today", "csSolver"), "dassl");
+        assert_eq!(pick(&reply, "today", "csSolver"), "euler");
         assert!(!reply["asked"].as_array().unwrap().contains(&json!("ip")));
 
         let reply = ask(json!({ "op": "advise", "host": host, "answers": { "importerVersions": ["2.0"] } }));

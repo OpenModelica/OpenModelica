@@ -300,7 +300,7 @@ set(_simrt_fmu_sources ${CMAKE_INSTALL_DATAROOTDIR}/omc/sources/rust)
 install(FILES ${CMAKE_CURRENT_SOURCE_DIR}/Cargo.toml ${CMAKE_CURRENT_SOURCE_DIR}/Cargo.lock
         DESTINATION ${_simrt_fmu_sources}/SimulationRuntime/rust
         COMPONENT fmu)
-foreach(_simrt_fmu_crate src daskr minpack openmodelica_arrow_writer openmodelica_mat_reader
+foreach(_simrt_fmu_crate src minpack openmodelica_arrow_writer openmodelica_mat_reader
                          openmodelica_mat_writer openmodelica_nls openmodelica_plt_writer
                          openmodelica_regex openmodelica_sim_meta openmodelica_simulation_runtime
                          openmodelica_solvers)

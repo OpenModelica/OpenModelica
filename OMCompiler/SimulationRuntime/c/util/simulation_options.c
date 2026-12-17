@@ -250,7 +250,7 @@ const char *FLAG_DESC[FLAG_MAX+1] = {
   /* FLAG_IPOPT_JAC */                    "deprecated and ignored",
   /* FLAG_IPOPT_MAX_ITER */               "value specifies the max number of iteration for ipopt",
   /* FLAG_IPOPT_WARM_START */             "value specifies lvl for a warm start in ipopt: 1,2,3,...",
-  /* FLAG_JACOBIAN */                     "select the calculation method of the Jacobian used only by ida and dassl solver.",
+  /* FLAG_JACOBIAN */                     "select the calculation method of the Jacobian used only by the ida solver.",
   /* FLAG_JACOBIAN_NOMINAL_FACTOR */      "[double (default 1.0)] scales the nominal value the numerical Jacobian differences over below a variable's absolute tolerance.",
   /* FLAG_L */                            "value specifies a time where the linearization of the model should be performed",
   /* FLAG_L_DATA_RECOVERY */              "emit data recovery matrices with model linearization",
@@ -289,12 +289,12 @@ const char *FLAG_DESC[FLAG_MAX+1] = {
   /* FLAG_NLS_JAC_TEST_ATOL */            "[double] value specifies the absolute tolerance for the Jacobian derivative test.",
   /* FLAG_NLS_JAC_TEST_RTOL */            "[double] value specifies the relative tolerance for the Jacobian derivative test.",
   /* FLAG_NOEMIT */                       "do not emit any results to the result file",
-  /* FLAG_NOEQUIDISTANT_GRID */           "stores results not in equidistant time grid as given by stepSize or numberOfIntervals, instead the variable step size of dassl or ida integrator.",
+  /* FLAG_NOEQUIDISTANT_GRID */           "stores results not in equidistant time grid as given by stepSize or numberOfIntervals, instead the variable step size of the integrator.",
   /* FLAG_NOEQUIDISTANT_OUT_FREQ*/        "value controls the output frequency in noEquidistantTimeGrid mode",
   /* FLAG_NOEQUIDISTANT_OUT_TIME*/        "value controls the output time point in noEquidistantOutputTime mode",
   /* FLAG_NOEVENTEMIT */                  "do not emit event points to the result file",
-  /* FLAG_NO_RESTART */                   "disables the restart of the integration method after an event is performed, used by the methods: dassl, ida, gbode",
-  /* FLAG_NO_ROOTFINDING */               "disables the internal root finding procedure of methods: dassl and ida.",
+  /* FLAG_NO_RESTART */                   "disables the restart of the integration method after an event is performed, used by the methods: ida, gbode",
+  /* FLAG_NO_ROOTFINDING */               "disables the internal root finding procedure of method ida.",
   /* FLAG_NO_SCALING */                   "disables scaling for the variables and the residuals in the algebraic nonlinear solver KINSOL.",
   /* FLAG_NO_SUPPRESS_ALG */              "flag to not suppress algebraic variables in the local error test of ida solver in daeMode",
   /* FLAG_OPTDEBUGEJAC */                 "value specifies the number of iter from the dyn. optimization, which will be debug, creating *csv and *py file",
@@ -477,7 +477,7 @@ const char *FLAG_DETAILED_DESC[FLAG_MAX+1] = {
   "  Value specifies the number of steps for homotopy method (required: -iim=symbolic).\n"
   "  The value is an Integer with default value 3.",
   /* FLAG_INITIAL_STEP_SIZE */
-  "  Value specifies an initial step size, used by the methods: dassl, ida, gbode",
+  "  Value specifies an initial step size, used by the methods: ida, gbode",
   /* FLAG_INPUT_CSV */
   "  Value specifies an csv-file with inputs for the simulation/optimization of the model",
   /* FLAG_INPUT_FILE_STATES */
@@ -552,9 +552,9 @@ const char *FLAG_DETAILED_DESC[FLAG_MAX+1] = {
   "  Value specifies the maximum number of event iterations.\n"
   "  The value is an Integer with default value 20.",
   /* FLAG_MAX_ORDER */
-  "  Value specifies maximum integration order, used by the methods: dassl, ida.",
+  "  Value specifies maximum integration order, used by the method ida.",
   /* FLAG_MAX_STEP_SIZE */
-  "  Value specifies maximum absolute step size, used by the methods: dassl, ida, gbode.",
+  "  Value specifies maximum absolute step size, used by the methods: ida, gbode.",
   /* FLAG_MAX_STEP_RETRIES */
   "  Value specifies how often a step is retried in a row, when evaluating the model at the end of the step failed,\n"
   "  e.g. because of an assert or a non-linear system that could not be solved.\n"
@@ -621,7 +621,7 @@ const char *FLAG_DETAILED_DESC[FLAG_MAX+1] = {
   /* FLAG_NOEMIT */
   "  Do not emit any results to the result file.",
   /* FLAG_NOEQUIDISTANT_GRID */
-  "  Output the internal steps given by dassl/ida instead of interpolating results\n"
+  "  Output the internal steps given by the integrator instead of interpolating results\n"
   "  into an equidistant time grid as given by stepSize or numberOfIntervals.",
   /* FLAG_NOEQUIDISTANT_OUT_FREQ*/
   "  Integer value n controls the output frequency in noEquidistantTimeGrid mode\n"
@@ -632,9 +632,9 @@ const char *FLAG_DETAILED_DESC[FLAG_MAX+1] = {
   /* FLAG_NOEVENTEMIT */
   "  Do not emit event points to the result file.",
   /* FLAG_NO_RESTART */
-  "  Disables the restart of the integration method after an event is performed, used by the methods: dassl, ida",
+  "  Disables the restart of the integration method after an event is performed, used by the method ida",
   /* FLAG_NO_ROOTFINDING */
-  "  Disables the internal root finding procedure of methods: dassl and ida.",
+  "  Disables the internal root finding procedure of method ida.",
   /* FLAG_NO_SCALING */
   "  Disables scaling for the variables and the residuals in the algebraic nonlinear solver KINSOL.",
   /* FLAG_NO_SUPPRESS_ALG */
@@ -1362,7 +1362,6 @@ const char *GB_ERROR_METHOD_DESC[GB_ERROR_MAX] = {
 const char *SOLVER_METHOD_NAME[S_MAX] = {
   /* S_UNKNOWN = 0 */   "unknown",
   /* S_AUTO */          "auto",
-  /* S_DASSL */         "dassl",
   /* S_IDA */           "ida",
   /* S_CVODE */         "cvode",
   /* S_GBODE */         "gbode",
@@ -1380,7 +1379,6 @@ const char *SOLVER_METHOD_NAME[S_MAX] = {
 const char *SOLVER_METHOD_DESC[S_MAX] = {
   /* S_UNKNOWN = 0 */   "unknown",
   /* S_AUTO */          "auto (default) - chooses the method from the model: euler for a model without states, ida for a model compiled with --daeMode, otherwise cvode",
-  /* S_DASSL */         "dassl - deprecated, use ida - BDF method - implicit (dense solver), variable step size control, adaptive order 1-5, event location",
   /* S_IDA */           "ida - SUNDIALS IDA solver - BDF method - implicit (sparse/dense solver, default sparse) variable step size control, adaptive order 1-5, event location - additional simulation flags: -idaMaxErrorTestFails -idaMaxNonLinIters -idaMaxConvFails -idaNonLinConvCoef -idaLS -idaScaling -idaSensitivity",
   /* S_CVODE */         "cvode - SUNDIALS CVODE solver - BDF or Adams-Moulton solver - implicit (sparse/dense solver, default sparse), variable step-size control, adaptive order 1-12, event location - additional simulation flags -cvodeLinearMultistepMethod -cvodeNonlinearSolverIteration",
   /* S_GBODE */         "gbode - generic Runge-Kutta ODE solver - implicit (sparse solver)/explicit, fixed/variable step size control, order 1-14, event location, optional bi-rate integration - additional simulation flags -gbm -gbctrl -gbratio - additional advanced flags -gbctrl_filter -gbctrl_fhr -gberr -gbint -gbnls -gbfm -gbfctrl -gbferr -gbfint -gbfnls",
@@ -1499,7 +1497,7 @@ const char *JACOBIAN_METHOD_NAME[JAC_MAX] = {
 const char *JACOBIAN_METHOD_DESC[JAC_MAX] = {
   "unknown",
 
-  "Colored numerical Jacobian, which is default for dassl and ida. Needs omc compiler flag --generateDynamicJacobian=numeric. With option -idaLS=klu a sparse matrix is used.",
+  "Colored numerical Jacobian, which is default for ida. Needs omc compiler flag --generateDynamicJacobian=numeric. With option -idaLS=klu a sparse matrix is used.",
   "Dense solver internal numerical Jacobian.",
   "Colored symbolical Jacobian. Needs omc compiler flag --generateDynamicJacobian=symbolic. With option -idaLS=klu a sparse matrix is used.",
   "Colored symbolical adjoint Jacobian. Needs omc compiler flags --newBackend and --generateDynamicJacobian=symbolicadjoint.",

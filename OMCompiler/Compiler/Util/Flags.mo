@@ -878,7 +878,7 @@ constant ConfigFlag GENERATE_DYNAMIC_JACOBIAN = CONFIG_FLAG(49, "generateDynamic
   SOME(STRING_DESC_OPTION({
     ("none", ("Does not generate Jacobian. For use with explicit solvers.")),
     ("numeric", ("Generates sparsity pattern for numeric Jacobian.")),
-    ("symbolic", ("Generates symbolic Jacobian. Used by dassl or ida solver with simulation flag '-jacobian'.")),
+    ("symbolic", ("Generates symbolic Jacobian. Used by the ida solver with simulation flag '-jacobian'.")),
     ("symbolicadjoint", ("Generates adjoint Jacobian symbolically.")),
     ("bidirectional", ("Generates bidirectional Jacobian using star bicoloring (ColPack). Combines forward and adjoint modes."))
     })),

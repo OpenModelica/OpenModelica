@@ -34,7 +34,7 @@
  */
 
 // State-event (zero-crossing) test: the `when h <= 0` fires at the exact impact
-// located by DASKR root-finding, and reinit reflects off the floor. Matches
+// located by the integrator's root finding, and reinit reflects off the floor. Matches
 // /usr/bin/omc across bounces to integrator tolerance.
 model BouncingBall
   Real h(start = 1);
