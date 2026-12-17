@@ -26,7 +26,7 @@ pub(super) fn jac_listed_vars(jm: &SimCode::JacobianMatrix) -> Vec<metamodelica:
 }
 
 /// C's `getNumElems`.
-fn sim_var_scalar_count(sv: &SimCodeVar::SimVar) -> Option<usize> {
+pub(super) fn sim_var_scalar_count(sv: &SimCodeVar::SimVar) -> Option<usize> {
     if !matches!(&*sv.type_, DAE::Type::T_ARRAY { .. }) {
         return Some(1);
     }

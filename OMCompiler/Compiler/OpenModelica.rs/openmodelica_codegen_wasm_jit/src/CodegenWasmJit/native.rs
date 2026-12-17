@@ -253,10 +253,14 @@ fn compile_for(
         ..sim_ctx(&var_map, Arc::new(c_data))
     };
     let sim = match &sim_code.daeModeData {
-        Some(dae) => SimCtx {
-            vars: sim.vars.with_overlay(super::native_glue::dae_slots(dae)?),
-            ..sim
-        },
+        Some(dae) => {
+            let (slots, groups) = super::native_glue::dae_slots(dae)?;
+            SimCtx {
+                vars: sim.vars.with_overlay(slots),
+                array_groups: sim.array_groups.with_overlay(groups),
+                ..sim
+            }
+        }
         None => sim,
     };
 
