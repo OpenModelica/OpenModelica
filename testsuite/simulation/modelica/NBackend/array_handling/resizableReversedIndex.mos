@@ -1,0 +1,42 @@
+// name: resizableReversedIndex
+// keywords: NewBackend resizable sparsity reversed index
+// status: correct
+// cflags: --newBackend --resizableArrays
+// teardown_command: rm -f resizableReversedIndex resizableReversedIndex_* resizableReversedIndex.c resizableReversedIndex.o resizableReversedIndex.makefile resizableReversedIndex.log resizableReversedIndex.wasm
+//
+// y[N - i + 1] is x[N - i + 1] for i > 1 and y[N] for i = 1: the
+// Jacobian's sparsity has a subscript that depends on a condition.
+
+loadString("
+model resizableReversedIndex
+  parameter Integer N = 4;
+  Real x[N - 1](each start = 1, each fixed = true), y[N];
+equation
+  y[N] = 2;
+  for i in 1:N - 1 loop
+    y[i] = x[i];
+  end for;
+  for i in 1:N - 1 loop
+    der(x[N - i]) = y[N - i + 1] - y[N - i];
+  end for;
+end resizableReversedIndex;
+"); getErrorString();
+
+simulate(resizableReversedIndex, stopTime = 1, numberOfIntervals = 2, simflags = "-override=N=6"); getErrorString();
+val(x[1], 1, "resizableReversedIndex_res.mat");
+val(x[5], 1, "resizableReversedIndex_res.mat");
+
+// Result:
+// true
+// ""
+// record SimulationResult
+//     resultFile = "resizableReversedIndex_res.mat",
+//     simulationOptions = "startTime = 0.0, stopTime = 1.0, numberOfIntervals = 2, tolerance = 1e-6, method = 'auto', fileNamePrefix = 'resizableReversedIndex', options = '', outputFormat = 'mat', variableFilter = '.*', cflags = '', simflags = '-override=N=6'",
+//     messages = "LOG_SUCCESS       | info    | The initialization finished successfully without homotopy method.
+// LOG_SUCCESS       | info    | The simulation finished successfully.
+// "
+// end SimulationResult;
+// ""
+// 1.003658983784395
+// 1.6321228215595558
+// endResult

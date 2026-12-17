@@ -221,16 +221,13 @@ fn compile_for(
         c_data.keys = static_keys(&vars, &dyn_vars)?;
         for (key, param) in params.keys.iter().zip(&params.params) {
             let derived = (!param.start.is_const()).then(|| param.start.clone());
-            let off = var_map
-                .vars
-                .get(key)
-                .map(|slot| slot.off)
-                .ok_or("CodegenNative: a size parameter is not a variable")?;
-            let off = crate::CodegenWasmJitFunctions::sizes::plain_off(off)
-                .map_err(|_| "CodegenNative: a size parameter after a resizable Integer parameter")?;
-            let (region, off) = c_data.resolve(off)?;
-            c_data.size_params.push((region, off, derived));
+            let entry = match c_data.keys.get(key) {
+                Some(&(CRegion::IntegerParameter, entry, None)) => entry,
+                _ => return Err("CodegenNative: a size parameter is not an Integer parameter"),
+            };
+            c_data.size_params.push((entry, derived));
         }
+        size_params_acyclic(&c_data.size_params)?;
     }
     c_data.functions = Arc::new(
         lst(&mi.functions)
@@ -865,6 +862,31 @@ fn with_closures(mut jobs: Vec<Job>) -> Vec<Job> {
             }),
     );
     jobs
+}
+
+/// A derived size parameter is computed from the others: never from itself.
+fn size_params_acyclic(params: &[(u32, Option<Sz>)]) -> Result<()> {
+    let deps = |j: usize| {
+        let mut ps = Vec::new();
+        if let Some(e) = &params[j].1 {
+            e.params(&mut ps);
+        }
+        ps
+    };
+    for i in 0..params.len() {
+        let mut seen = HashSet::default();
+        let mut stack = deps(i);
+        while let Some(p) = stack.pop() {
+            let p = p as usize;
+            if p == i {
+                return Err("CodegenNative: a size parameter that depends on itself");
+            }
+            if p < params.len() && seen.insert(p) {
+                stack.extend(deps(p));
+            }
+        }
+    }
+    Ok(())
 }
 
 /// The model [`compile`] lowers, for the glue.

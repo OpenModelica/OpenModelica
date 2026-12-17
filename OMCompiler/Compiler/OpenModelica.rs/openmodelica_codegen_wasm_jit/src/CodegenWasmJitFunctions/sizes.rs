@@ -328,15 +328,22 @@ impl FnCtx {
                 match atom {
                     Atom::Param(i) => {
                         let cd = self.sim()?.c_data.clone();
-                        let (region, off, derived) = cd
+                        let (entry, derived) = cd
                             .size_params
                             .get(*i as usize)
                             .ok_or("CodegenNative: unknown size parameter (internal error)")?;
                         match derived {
                             Some(e) => self.sz_ops(e, out)?,
                             None => {
-                                let base = self.c_base_local(*region)?;
-                                out.extend([I::LocalGet(base).into(), I::I32Load(mem_arg(*off, 2)).into()]);
+                                use c_data::abi::STATIC_INTEGER_DATA;
+                                let base = self.c_base_local(c_data::CRegion::IntegerParameterData)?;
+                                let start = entry * c_layout::c_size::<STATIC_INTEGER_DATA>() as u32
+                                    + c_layout::c_offset!(STATIC_INTEGER_DATA, attribute.start.data) as u32;
+                                out.extend([
+                                    I::LocalGet(base).into(),
+                                    Op::PtrLoad(start),
+                                    I::I32Load(mem_arg(0, 2)).into(),
+                                ]);
                             }
                         }
                     }

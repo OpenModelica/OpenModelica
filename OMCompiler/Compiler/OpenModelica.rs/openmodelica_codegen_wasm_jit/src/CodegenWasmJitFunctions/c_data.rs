@@ -36,6 +36,9 @@ pub(crate) enum CRegion {
     RelationsOutside,
     Samples,
     MathEventsPre,
+    /// `modelData->integerParameterData`, the static data of the Integer
+    /// parameters.
+    IntegerParameterData,
     /// `jacobian->seedVars`, `tmpVars` and `resultVars` of an equation of a
     /// Jacobian, whose third parameter is `jacobian`.
     JacSeed,
@@ -125,6 +128,10 @@ impl CRegion {
             CRegion::RelationsOutside => info(c_offset!(SIMULATION_INFO, relationsOutside)),
             CRegion::Samples => info(c_offset!(SIMULATION_INFO, samples)),
             CRegion::MathEventsPre => info(c_offset!(SIMULATION_INFO, mathEventsValuePre)),
+            CRegion::IntegerParameterData => vec![
+                c_offset!(DATA, modelData),
+                c_offset!(abi::MODEL_DATA, integerParameterData),
+            ],
             CRegion::JacSeed | CRegion::ParentJacSeed => vec![c_offset!(abi::JACOBIAN, seedVars)],
             CRegion::JacTmp | CRegion::ParentJacTmp => vec![c_offset!(abi::JACOBIAN, tmpVars)],
             CRegion::JacResult | CRegion::ParentJacResult => vec![c_offset!(abi::JACOBIAN, resultVars)],
@@ -242,10 +249,11 @@ pub(crate) struct CData {
     /// Without scalarization: the entry of the static data of the variable at
     /// a position of a region, and the element of an array.
     pub(crate) entries: super::HashMap<(CRegion, u32), (u32, Option<u32>)>,
-    /// With resizable arrays, by the index in `Atom::Param`: where each size
-    /// parameter is, and for a derived one its expression, as C computes the
+    /// With resizable arrays, by the index in `Atom::Param`: the entry of
+    /// each size parameter in the static data, whose start value C sizes the
+    /// arrays with, and for a derived one its expression, as C computes the
     /// derived sizes from the others (`-override` changes only those).
-    pub(crate) size_params: Vec<(CRegion, u32, Option<openmodelica_sim_meta::Sz>)>,
+    pub(crate) size_params: Vec<(u32, Option<openmodelica_sim_meta::Sz>)>,
     /// With resizable arrays, whose positions are only known at runtime: the
     /// region, static data entry and element of each variable by its key.
     pub(crate) keys: super::HashMap<String, (CRegion, u32, Option<u32>)>,

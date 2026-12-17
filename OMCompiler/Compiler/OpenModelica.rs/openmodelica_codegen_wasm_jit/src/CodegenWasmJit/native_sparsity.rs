@@ -406,6 +406,34 @@ fn emit_affine(ctx: &mut FnCtx, a: &Affine, vals: &[u32]) -> Result<()> {
     Ok(())
 }
 
+fn emit_index(ctx: &mut FnCtx, s: &SymSub, vals: &[u32]) -> Result<()> {
+    use openmodelica_sim_meta::sym_sparsity::RelOp;
+    match s {
+        SymSub::Index(a) => emit_affine(ctx, a, vals),
+        SymSub::IndexIf { cond, then, els } => {
+            emit_index(ctx, then, vals)?;
+            emit_index(ctx, els, vals)?;
+            ctx.emit(I::I32Const(1));
+            for r in cond {
+                emit_affine(ctx, &r.lhs, vals)?;
+                emit_affine(ctx, &r.rhs, vals)?;
+                ctx.emit(match r.op {
+                    RelOp::Lt => I::I32LtS,
+                    RelOp::Le => I::I32LeS,
+                    RelOp::Gt => I::I32GtS,
+                    RelOp::Ge => I::I32GeS,
+                    RelOp::Eq => I::I32Eq,
+                    RelOp::Ne => I::I32Ne,
+                });
+                ctx.emit(I::I32And);
+            }
+            ctx.emit(I::Select);
+            Ok(())
+        }
+        _ => Err("CodegenNative: a subscript that is not an index (internal error)"),
+    }
+}
+
 /// The variable of `r` with its subscripts evaluated.
 fn bind(ctx: &mut FnCtx, r: &SymRef, vars: &[SymVar], vals: &[u32]) -> Result<Bound> {
     let var = vars
@@ -417,9 +445,9 @@ fn bind(ctx: &mut FnCtx, r: &SymRef, vars: &[SymVar], vals: &[u32]) -> Result<Bo
         let dim = local_of(ctx, d)?;
         let pos = match r.subs.get(k).unwrap_or(&SymSub::All) {
             SymSub::All => Pos::All,
-            SymSub::Index(a) => {
+            s @ (SymSub::Index(_) | SymSub::IndexIf { .. }) => {
                 let p = ctx.alloc_temp(WTy::I32);
-                emit_affine(ctx, a, vals)?;
+                emit_index(ctx, s, vals)?;
                 ctx.emit(I::I32Const(1));
                 ctx.emit(I::I32Sub);
                 ctx.emit(I::LocalSet(p));
