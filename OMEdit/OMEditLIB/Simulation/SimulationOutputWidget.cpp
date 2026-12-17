@@ -691,9 +691,10 @@ void SimulationOutputWidget::compileModel()
   const QString lldResponseFile = mSimulationOptions.getOutputFileName() + ".lld.rsp";
   const bool linkWithLld = mSimulationOptions.isLinkedWithLld()
                            && QFile::exists(QString("%1/%2").arg(mSimulationOptions.getWorkingDirectory(), lldResponseFile));
+  const QString libDir = QString("%1/lib/%2/omc").arg(Helper::OpenModelicaHome, HOST_SHORT);
   if (linkWithLld) {
     // The executable is a launcher that loads the shared library lld writes.
-    QFile launcher(QString("%1/lib/%2/omc/omc_launcher%3").arg(Helper::OpenModelicaHome, HOST_SHORT, exeSuffix));
+    QFile launcher(QString("%1/omc_launcher%2").arg(libDir, exeSuffix));
     const QString executable = QString("%1/%2%3").arg(mSimulationOptions.getWorkingDirectory(), mSimulationOptions.getOutputFileName(), exeSuffix);
     QFile::remove(executable);
     if (!launcher.copy(executable)) {
@@ -710,7 +711,11 @@ void SimulationOutputWidget::compileModel()
   connect(mpCompilationProcess, &QProcess::errorOccurred, this, &SimulationOutputWidget::compilationProcessError);
   connect(mpCompilationProcess, QOverload<int, QProcess::ExitStatus>::of(&QProcess::finished), this, &SimulationOutputWidget::compilationProcessFinished);
   if (linkWithLld) {
-    const QString lld = QString("%1/bin/lld%2").arg(Helper::OpenModelicaHome, exeSuffix);
+#if defined(_WIN32)
+    const QString lld = QString("%1/bin/lld.exe").arg(Helper::OpenModelicaHome);
+#else
+    const QString lld = QString("%1/lld").arg(libDir);
+#endif
     const QStringList args{"-flavor", lldFlavor, "@" + lldResponseFile};
     writeCompilationOutput(QString("%1 %2\n").arg(lld, args.join(" ")), Style::messagesCommandColor());
     mpCompilationProcess->start(lld, args);

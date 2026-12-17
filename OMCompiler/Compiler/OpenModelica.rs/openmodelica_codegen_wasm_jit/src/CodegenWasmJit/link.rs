@@ -7,9 +7,20 @@
 //! omc has loaded. A model with C sources is left to the makefile.
 //!
 //! The translation writes the arguments of lld to `<model>.lld.rsp`; omc and
-//! OMEdit run `<omhome>/bin/lld -flavor <flavor> @<model>.lld.rsp`.
+//! OMEdit run `<lld> -flavor <flavor> @<model>.lld.rsp` with the lld of
+//! [`installed_lld`].
 
 use std::path::{Path, PathBuf};
+
+/// The lld that cmake/OMCLLVM.cmake installs: next to the DLLs in `bin` on
+/// Windows, else next to `omc_launcher`, out of the way of a system lld.
+pub(super) fn installed_lld(home: &str) -> String {
+    if cfg!(windows) {
+        format!("{home}/bin/lld.exe")
+    } else {
+        format!("{home}/lib/{}/omc/lld", openmodelica_util::Autoconf::triple)
+    }
+}
 
 /// What the makefile of a model links.
 pub(super) struct Inputs {
@@ -116,7 +127,6 @@ struct Install {
     os: Os,
     home: String,
     lib_dir: String,
-    /// `<home>/bin/lld`, installed by cmake/OMCLLVM.cmake.
     lld: String,
     launcher: String,
 }
@@ -135,7 +145,7 @@ impl Install {
             .to_string();
         let lib_dir = format!("{home}/lib/{}/omc", openmodelica_util::Autoconf::triple);
         let launcher = format!("{lib_dir}/omc_launcher{exe}");
-        let lld = format!("{home}/bin/lld{exe}");
+        let lld = installed_lld(&home);
         (Path::new(&launcher).exists() && Path::new(&lld).exists()).then_some(Install {
             os,
             home,
@@ -474,7 +484,7 @@ mod tests {
                 os,
                 home: "/om".into(),
                 lib_dir: "/om/lib/t/omc".into(),
-                lld: "/om/bin/lld".into(),
+                lld: "/om/lib/t/omc/lld".into(),
                 launcher: "/om/lib/t/omc/omc_launcher".into(),
             },
             arch: "x86_64",

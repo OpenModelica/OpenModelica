@@ -31,7 +31,7 @@ set(OM_LLVM_LIBDIR "")
 set(OM_LLVM_LIBNAME "")
 # The runtime search path of libOpenModelicaCompiler for libLLVM.
 set(OM_LLVM_RPATH "")
-# The lld that bin/lld links to without OM_LLVM_ROOT.
+# The lld of the system that the install links to without OM_LLVM_ROOT.
 set(OM_LLD "")
 
 if(OM_LLVM_ROOT)
@@ -43,7 +43,7 @@ if(OM_LLVM_ROOT)
     file(GLOB OM_LLVM_DYLIB "${OM_LLVM_ROOT}/lib/libLLVM.[0-9]*.dylib")
     set(_om_llvm_lib ${OM_LLVM_DYLIB})
     set(_om_lld "${OM_LLVM_ROOT}/bin/lld")
-    set(OM_LLVM_RPATH "@loader_path/../..")
+    set(OM_LLVM_RPATH "@loader_path")
   else()
     file(GLOB OM_LLVM_DYLIB "${OM_LLVM_ROOT}/lib/libLLVM.so.*")
     set(_om_llvm_lib "${OM_LLVM_ROOT}/lib/libLLVM.so")
@@ -88,32 +88,35 @@ if(_om_llvm_lib)
   string(REGEX REPLACE "^lib" "" OM_LLVM_LIBNAME "${OM_LLVM_LIBNAME}")
 endif()
 
-# Called once CMAKE_INSTALL_LIBDIR is final. omc and OMEdit run bin/lld as
-# `lld -flavor gnu|darwin|link`.
-#  - Windows: both next to omc.exe, where DLLs are found.
-#  - macOS: libLLVM in lib/, where lld's rpath @loader_path/../lib finds it;
-#    libOpenModelicaCompiler.dylib in lib/<triple>/omc has the rpath
-#    @loader_path/../.. for it.
-#  - Linux: libLLVM next to libOpenModelicaCompiler.so (RUNPATH $ORIGIN); the
-#    install changes lld's RUNPATH from LLVM's layout to OM's.
+# Called once CMAKE_INSTALL_LIBDIR is final. omc and OMEdit run lld as
+# `lld -flavor gnu|darwin|link`. lld is not put in bin, where a /usr prefix
+# has the lld of the system, except on Windows, where it must be next to the
+# libLLVM DLL that omc.exe also loads. Elsewhere, lld and libLLVM are next to
+# libOpenModelicaCompiler in lib/<triple>/omc, and the install changes lld's
+# rpath from LLVM's layout to OM's.
 function(om_llvm_install)
+  if(WIN32)
+    set(dir "${CMAKE_INSTALL_BINDIR}")
+  else()
+    set(dir "${CMAKE_INSTALL_LIBDIR}")
+  endif()
+  set(lld "\$ENV{DESTDIR}\${CMAKE_INSTALL_PREFIX}/${dir}/lld${CMAKE_EXECUTABLE_SUFFIX}")
   if(NOT OM_LLVM_ROOT)
     if(OM_LLD)
-      set(bindir "\$ENV{DESTDIR}\${CMAKE_INSTALL_PREFIX}/${CMAKE_INSTALL_BINDIR}")
-      install(CODE "file(MAKE_DIRECTORY \"${bindir}\")
-                    file(CREATE_LINK \"${OM_LLD}\" \"${bindir}/lld${CMAKE_EXECUTABLE_SUFFIX}\" COPY_ON_ERROR SYMBOLIC)" COMPONENT omc)
+      install(CODE "file(MAKE_DIRECTORY \"\$ENV{DESTDIR}\${CMAKE_INSTALL_PREFIX}/${dir}\")
+                    file(CREATE_LINK \"${OM_LLD}\" \"${lld}\" COPY_ON_ERROR SYMBOLIC)" COMPONENT omc)
     endif()
     return()
   endif()
-  install(PROGRAMS "${_om_lld}" DESTINATION "${CMAKE_INSTALL_BINDIR}" COMPONENT omc)
-  if(WIN32)
-    install(FILES "${OM_LLVM_DYLIB}" DESTINATION "${CMAKE_INSTALL_BINDIR}" COMPONENT omc)
-  elseif(APPLE)
-    install(FILES "${OM_LLVM_DYLIB}" DESTINATION lib COMPONENT omc)
-  else()
-    install(FILES "${OM_LLVM_DYLIB}" DESTINATION "${CMAKE_INSTALL_LIBDIR}" COMPONENT omc)
-    file(RELATIVE_PATH rel "/${CMAKE_INSTALL_BINDIR}" "/${CMAKE_INSTALL_LIBDIR}")
-    install(CODE "file(RPATH_SET FILE \"\$ENV{DESTDIR}\${CMAKE_INSTALL_PREFIX}/${CMAKE_INSTALL_BINDIR}/lld\"
-                           NEW_RPATH \"\$ORIGIN/${rel}\")" COMPONENT omc)
+  install(PROGRAMS "${_om_lld}" DESTINATION "${dir}" COMPONENT omc)
+  install(FILES "${OM_LLVM_DYLIB}" DESTINATION "${dir}" COMPONENT omc)
+  if(APPLE)
+    install(CODE "execute_process(COMMAND \"${CMAKE_INSTALL_NAME_TOOL}\" -rpath @loader_path/../lib @loader_path \"${lld}\"
+                                  RESULT_VARIABLE rc)
+                  if(rc)
+                    message(FATAL_ERROR \"Failed to change the rpath of ${lld}\")
+                  endif()" COMPONENT omc)
+  elseif(NOT WIN32)
+    install(CODE "file(RPATH_SET FILE \"${lld}\" NEW_RPATH \"\$ORIGIN\")" COMPONENT omc)
   endif()
 endfunction()
