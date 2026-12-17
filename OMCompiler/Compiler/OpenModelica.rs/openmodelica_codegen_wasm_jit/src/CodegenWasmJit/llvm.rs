@@ -2,8 +2,8 @@
 //! `--simCodeTarget=llvm`: the same input and C ABI as [`super::clif`].
 //!
 //! Locals and block results live in stack slots of the entry block, which
-//! SROA turns into SSA values. `OMC_LLVM_OPT` (0-3, default 2) sets the
-//! optimization level, `OMC_LLVM_PASSES` replaces the pass pipeline,
+//! SROA turns into SSA values. `-O` sets the optimization level,
+//! `OMC_LLVM_PASSES` replaces the pass pipeline,
 //! `OMC_LLVM_CPU` the CPU (default: the architecture's baseline),
 //! `OMC_LLVM_OPTIONS` passes LLVM command line options and
 //! `OMC_LLVM_DUMP` writes the optimized IR next to each object file.
@@ -33,14 +33,6 @@ const INTERNAL: &str = "CodegenNative: malformed function body (internal error)"
 const NONAME: *const c_char = c"".as_ptr();
 
 static INIT: Once = Once::new();
-
-fn env_opt() -> u32 {
-    std::env::var("OMC_LLVM_OPT")
-        .ok()
-        .and_then(|v| v.parse().ok())
-        .unwrap_or(2)
-        .min(3)
-}
 
 fn cstring(s: &str) -> CString {
     CString::new(s.replace('\0', "")).unwrap_or_default()
@@ -76,6 +68,7 @@ pub(crate) struct LlvmModule {
     /// `Op::CStatic` data by number.
     statics: HashMap<u32, LLVMValueRef>,
     intrinsics: HashMap<&'static str, (LLVMValueRef, LLVMTypeRef)>,
+    opt: u8,
 }
 
 impl Drop for LlvmModule {
@@ -148,7 +141,7 @@ impl LlvmModule {
                 false => CString::default(),
             };
             let cpu = cstring(&cpu);
-            let level = match env_opt() {
+            let level = match machine.opt {
                 0 => LLVMCodeGenOptLevel::LLVMCodeGenLevelNone,
                 1 => LLVMCodeGenOptLevel::LLVMCodeGenLevelLess,
                 2 => LLVMCodeGenOptLevel::LLVMCodeGenLevelDefault,
@@ -192,6 +185,7 @@ impl LlvmModule {
                 data: HashMap::default(),
                 statics: HashMap::default(),
                 intrinsics: HashMap::default(),
+                opt: machine.opt,
             })
         }
     }
@@ -476,7 +470,7 @@ impl LlvmModule {
     /// Optimizes the module and writes the object file `path`.
     pub(crate) fn write(self, path: &str) -> Result<()> {
         unsafe {
-            let passes = std::env::var("OMC_LLVM_PASSES").unwrap_or_else(|_| format!("default<O{}>", env_opt()));
+            let passes = std::env::var("OMC_LLVM_PASSES").unwrap_or_else(|_| format!("default<O{}>", self.opt));
             let opts = LLVMCreatePassBuilderOptions();
             let err = LLVMRunPasses(self.module, cstring(&passes).as_ptr(), self.tm, opts);
             LLVMDisposePassBuilderOptions(opts);

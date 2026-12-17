@@ -341,6 +341,10 @@ algorithm
   lowered := target == "cranelift" or target == "llvm" or target == "C.new";
 end simCodeLowered;
 
+public function optimizationLevel "-O"
+  output Integer level = Flags.getConfigEnum(Flags.OPTIMIZATION_LEVEL);
+end optimizationLevel;
+
 public function targetTriple
   "The lib/<triple>/omc holding the runtime --target builds against. --target=clang
    uses the runtime of omc's own build: a MinGW compiler for the UCRT also links

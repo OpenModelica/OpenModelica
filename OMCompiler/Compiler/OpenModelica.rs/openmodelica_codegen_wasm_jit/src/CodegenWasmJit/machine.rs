@@ -24,6 +24,12 @@ pub(crate) struct Machine {
     pub(crate) triple: Option<&'static str>,
     /// The data of the C runtime is in a DLL, at the address in `__imp_<name>`.
     pub(crate) runtime_dll: bool,
+    /// `-O`, 0 to 3.
+    pub(crate) opt: u8,
+}
+
+fn opt_level() -> u8 {
+    openmodelica_util::Config::optimizationLevel().map_or(2, |l| l.clamp(0, 3) as u8)
 }
 
 impl Machine {
@@ -41,6 +47,7 @@ impl Machine {
             },
             triple: None,
             runtime_dll: cfg!(windows),
+            opt: opt_level(),
         }
     }
 
@@ -63,6 +70,7 @@ impl Machine {
             os,
             triple: Some(triple),
             runtime_dll: false,
+            opt: opt_level(),
         })
     }
 

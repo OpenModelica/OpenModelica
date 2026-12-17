@@ -328,7 +328,8 @@ impl NativeModule {
             "true"
         };
         // `define` verifies each function once before it is compiled.
-        for (k, v) in [("opt_level", "speed"), ("is_pic", pic), ("enable_verifier", "false")] {
+        let opt = if machine.opt == 0 { "none" } else { "speed" };
+        for (k, v) in [("opt_level", opt), ("is_pic", pic), ("enable_verifier", "false")] {
             flags
                 .set(k, v)
                 .map_err(|_| "CodegenNative: Cranelift setting rejected")?;
