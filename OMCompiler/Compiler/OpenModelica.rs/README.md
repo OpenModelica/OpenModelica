@@ -258,9 +258,7 @@ library is needed:
 - For the C/C++ half: `.cmake/windows-deps.cmake`, which the top-level
   `CMakeLists.txt` includes when cross-compiling to Windows (toggle with
   `OM_WINDOWS_FETCH_DEPS`), fetches the prebuilt MSVC release of OpenBLAS at
-  configure time. It also builds PThreads4W (its vcpkg port is nmake-only and
-  cannot cross from Linux, so it is cloned from its CMake fork, built with the
-  toolchain, and wrapped in a generated `pthreadsConfig.cmake`).
+  configure time.
 - Fortran is off (`-DOM_OMC_ENABLE_FORTRAN=OFF`, and with it
   `OM_OMC_ENABLE_MOO` and `OM_OMC_ENABLE_OPTIMIZATION`): flang can compile
   Fortran to windows-msvc objects but cannot yet link them (no

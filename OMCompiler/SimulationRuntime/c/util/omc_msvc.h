@@ -197,6 +197,19 @@ char *realpath(const char *path, char resolved_path[PATH_MAX]);
 
 #endif
 
+/* The pthread keys of the runtime, on Win32 (omc_msvc.c). pthread_once_t is
+ * an INIT_ONCE. */
+#if defined(OM_HAVE_PTHREADS) && (defined(_MSC_VER) || defined(OMC_UCRT_RUNTIME))
+typedef void *pthread_key_t;
+typedef struct { void *ptr; } pthread_once_t;
+#define PTHREAD_ONCE_INIT {0}
+
+int pthread_once(pthread_once_t *once, void (*routine)(void));
+int pthread_key_create(pthread_key_t *key, void (*destructor)(void *));
+void *pthread_getspecific(pthread_key_t key);
+int pthread_setspecific(pthread_key_t key, const void *value);
+#endif
+
 #ifdef __cplusplus
 }
 #endif

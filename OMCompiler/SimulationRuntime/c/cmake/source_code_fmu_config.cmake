@@ -597,7 +597,7 @@ target_link_libraries(SimulationRuntimeFMI PRIVATE omc::3rd::sundials::kinsol
 
 install(TARGETS SimulationRuntimeFMI)
 
-# For an FMU DLL that omc links without the MSVC C runtime and PThreads4W.
+# For an FMU DLL that omc links without the MSVC C runtime.
 if(MSVC)
   add_library(SimulationRuntimeFMICompat STATIC util/omc_mingw_compat.c util/omc_fmu_win32_compat.c)
   target_compile_options(SimulationRuntimeFMICompat PRIVATE /GS- /Zl)

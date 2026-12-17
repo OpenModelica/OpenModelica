@@ -31,7 +31,9 @@
 #include "../openmodelica.h"
 
 #if defined(OM_HAVE_PTHREADS)
+#if !defined(_MSC_VER) && !defined(OMC_UCRT_RUNTIME)
 #include <pthread.h>
+#endif
 DLLDirection extern pthread_key_t mmc_thread_data_key;
 DLLDirection extern pthread_once_t mmc_init_once;
 #else

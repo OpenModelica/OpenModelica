@@ -53,13 +53,9 @@ include(cmake/omc_source_checks.cmake)
 include(cmake/OMCOpenBLAS.cmake)
 include(cmake/OMCLLVM.cmake)
 
-# Building for MSVC (natively or with the xwin toolchain): fetch PThreads4W and OpenBLAS.
-# Before OMCPThreads.cmake, which find_package(pthreads CONFIG REQUIRED).
+# Building for MSVC (natively or with the xwin toolchain): fetch OpenBLAS.
 include(${CMAKE_CURRENT_SOURCE_DIR}/OMCompiler/Compiler/OpenModelica.rs/.cmake/windows-deps.cmake)
 
-# Include the small thread library setup we have. This provides the library
-# OMCPThreads::OMCPThreads which gives us a PThreads library on Windows as
-# well as linux. See the file for more info.
 include(cmake/OMCPThreads.cmake)
 
 if (MINGW)
