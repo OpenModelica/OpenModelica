@@ -40,9 +40,13 @@
 #ifndef MAINWINDOW_H
 #define MAINWINDOW_H
 
-#undef smooth
-
 #include "omc_rust_embedding.h"
+/* omc_rust_embedding.h includes simulation_options.h, whose smooth(P,EXP)
+ * macro would hijack Qt's QQuickItem::smooth in translation units that
+ * include Qt headers afterwards (in particular batched unity units).
+ * Nothing in OMEdit uses the macro, so undefine it right away.
+ */
+#undef smooth
 
 #include "Util/StringHandler.h"
 

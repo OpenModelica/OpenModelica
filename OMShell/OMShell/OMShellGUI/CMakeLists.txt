@@ -35,6 +35,10 @@ qt_add_translation(OMSHELL_TRANSLATIONS ${OMSHELL_TS_FILES})
 
 add_executable(OMShell WIN32 ${OMSHELLL_SOURCES} ${OMSHELLL_HEADERS} ${OMSHELL_TRANSLATIONS} ${app_icon_macos})
 
+if(OM_UNITY_BUILD)
+  set_target_properties(OMShell PROPERTIES UNITY_BUILD ON)
+endif()
+
 # Update the .ts files (see OM_UPDATE_TRANSLATIONS). The ui_OtherDlg.h next to the sources is a checked-in
 # uic output with the strings of the font size dialog (context Dialog), so all headers are scanned.
 file(GLOB OMSHELL_LUPDATE_SOURCES CONFIGURE_DEPENDS
