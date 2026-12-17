@@ -3854,6 +3854,10 @@ package Config
     output Boolean lowered;
   end simCodeLowered;
 
+  function optimizationLevel
+    output Integer level;
+  end optimizationLevel;
+
   function profileHtml
     output Boolean outBoolean;
   end profileHtml;

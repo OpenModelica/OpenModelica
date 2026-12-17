@@ -1449,6 +1449,10 @@ constant ConfigFlag FMI_TUNABLE_PARAMETERS = CONFIG_FLAG(172, "fmiTunableParamet
 constant ConfigFlag TUNABLE_PARAMETERS = CONFIG_FLAG(173, "tunableParameters",
   NONE(), EXTERNAL(), BOOL_FLAG(false), NONE(),
   "Lets the embedded server (-embeddedServer) of a simulation change tunable parameters.");
+constant ConfigFlag OPTIMIZATION_LEVEL = CONFIG_FLAG(174, "optimizationLevel",
+  SOME("O"), EXTERNAL(), ENUM_FLAG(2, {("0", 0), ("1", 1), ("2", 2), ("3", 3)}),
+  SOME(STRING_OPTION({"0", "1", "2", "3"})),
+  "Optimization level (0-3) of the compiled simulation code. wasm-jit ignores it.");
 
 function getFlags
   "Loads the flags with getGlobalRoot. Assumes flags have been loaded."

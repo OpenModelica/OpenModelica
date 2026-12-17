@@ -430,7 +430,8 @@ constant list<Flags.ConfigFlag> allConfigFlags = {
   Flags.TPL_OUTPUT_DIR,
   Flags.FMU_DIRECTORY,
   Flags.FMI_TUNABLE_PARAMETERS,
-  Flags.TUNABLE_PARAMETERS
+  Flags.TUNABLE_PARAMETERS,
+  Flags.OPTIMIZATION_LEVEL
 };
 
 public function new
@@ -709,6 +710,9 @@ algorithm
       if stringGetStringChar(inArg, 3) == "=" then
         // Short flag with argument, i.e. -h=debug.
         restArgs := parseFlag(substring(inArg, 2, len), inFlags, restArgs, ignoreUnknown, flagtype);
+      elseif Util.isIntegerString(substring(inArg, 3, len)) then
+        // Short flag with a number attached, i.e. -O2.
+        restArgs := parseFlag(substring(inArg, 2, 2) + "=" + substring(inArg, 3, len), inFlags, restArgs, ignoreUnknown, flagtype);
       else
         // Long flag used with -, i.e. -help, which is not allowed.
         parseFlag(inArg, Flags.NO_FLAGS(), restArgs, ignoreUnknown);
