@@ -154,6 +154,7 @@ pub(super) fn link(fmu: &Fmu, host: bool) -> Result<(), String> {
                     "--hash-style=gnu",
                     "--build-id",
                     "--gc-sections",
+                    "--strip-all",
                 ]
                 .map(str::to_string),
             );
@@ -236,6 +237,7 @@ pub(super) fn link(fmu: &Fmu, host: bool) -> Result<(), String> {
                     "/nodefaultlib",
                     "/noimplib",
                     "/opt:ref",
+                    "/Brepro",
                 ]
                 .map(str::to_string),
             );

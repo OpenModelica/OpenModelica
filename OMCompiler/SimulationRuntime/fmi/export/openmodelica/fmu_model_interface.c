@@ -411,7 +411,7 @@ void parseFlags(SOLVER_INFO *solverInfo, const char *str)
  * @param comp          FMU component.
  * @return int          Return 0 on success and -1 when an error occurred.
  */
-int fmuInitializeSolverData(ModelInstance* comp)
+static int fmuInitializeSolverData(ModelInstance* comp)
 {
   /* Variables */
   DATA* data;
@@ -540,7 +540,7 @@ int fmuInitializeSolverData(ModelInstance* comp)
  * @param comp          FMU component.
  * @return int          Return 0 on success and -1 else.
  */
-int fmuDeInitializeSolverData(ModelInstance* comp)
+static int fmuDeInitializeSolverData(ModelInstance* comp)
 {
   /* Variables */
   DATA* data;
@@ -1633,12 +1633,10 @@ ModelInstance* FMIX(Instantiate)(int fmiVersion, fmiXString instanceName, OMC_Fm
     INSTANTIATE_ERROR("Wrong GUID %s. Expected %s.", fmuGUID, MODEL_GUID);
     return NULL;
   }
-#ifndef OMC_FMI_CO_SIMULATION
-  if (fmuType == OMC_CS) {
+  if (fmuType == OMC_CS && !omc_fmu_model.coSimulation) {
     INSTANTIATE_ERROR("The FMU has no Co-Simulation interface.");
     return NULL;
   }
-#endif
   comp = (ModelInstance *)calloc(1, sizeof(ModelInstance));
   if (!comp) {
     INSTANTIATE_ERROR("Out of memory.");
@@ -1861,11 +1859,9 @@ ModelInstance* FMIX(Instantiate)(int fmiVersion, fmiXString instanceName, OMC_Fm
   comp->_need_update = 1;
   DAE_MODE_CHANGED(comp);
 
-#ifdef OMC_FMI_CO_SIMULATION
   if (isCoSimulation(comp)) {
-    fmuInitializeSolverData(comp);
+    omc_fmu_model.coSimulation->initializeSolver(comp);
   }
-#endif
 
   FILTERED_LOG(comp, fmiXOK, LOG_FMIX_CALL, FMIX_STR(comp, "Instantiate: GUID=%s"), fmuGUID)
   return comp;
@@ -1882,13 +1878,11 @@ void FMIX(FreeInstance)(fmiXComponent c)
     return;
   FILTERED_LOG(comp, fmiXOK, LOG_FMIX_CALL, FMIX_STR(comp, "FreeInstance..."))
 
-#ifdef OMC_FMI_CO_SIMULATION
   /* Free CS simulator (CVODE & co) first, while the model data it references
    * (e.g. the states array wrapped by the solver's N_Vector y) is still alive. */
   if (comp->solverInfo) {
-    fmuDeInitializeSolverData(comp);
+    omc_fmu_model.coSimulation->freeSolver(comp);
   }
-#endif
 
   setThreadData(comp);
   /* call external objects destructors */
@@ -2042,10 +2036,10 @@ fmiXStatus FMIX(ExitInitializationMode)(fmiXComponent c)
     }
   }
 
-#ifdef OMC_FMI_CO_SIMULATION
   /* The nominals and the tolerance are known now. */
-  fmuSetSolverNominals(comp);
-#endif
+  if (comp->solverInfo) {
+    omc_fmu_model.coSimulation->setSolverNominals(comp);
+  }
 
   /* use defined stopTime, if stopTimeDefined is given to calculate the sample events beforehand.
    * TODO: when stopTime is not defined we use an arbitrary constant 100.0, maybe issue a warning
@@ -2124,14 +2118,12 @@ fmiXStatus FMIX(Reset)(fmiXComponent c)
   FILTERED_LOG(comp, fmiXOK, LOG_FMIX_CALL, FMIX_STR(comp, "Reset"))
 
   setThreadData(comp);
-#ifdef OMC_FMI_CO_SIMULATION
   /* Free CS simulator (CVODE & co) first, while the model data it references
    * (e.g. the states array wrapped by the solver's N_Vector y) is still alive,
    * see #16319/#14074/#8615. */
   if (comp->solverInfo) {
-    fmuDeInitializeSolverData(comp);
+    omc_fmu_model.coSimulation->freeSolver(comp);
   }
-#endif
 
   /* Free modelData */
   if (!(comp->state & model_state_terminated)) {
@@ -2216,11 +2208,9 @@ fmiXStatus FMIX(Reset)(fmiXComponent c)
   initializeStateSetJacobians(comp->fmuData, comp->threadData);
 #endif
 
-#ifdef OMC_FMI_CO_SIMULATION
   if (isCoSimulation(comp)) {
-    fmuInitializeSolverData(comp);
+    omc_fmu_model.coSimulation->initializeSolver(comp);
   }
-#endif
 
   comp->_need_update = 1;
   DAE_MODE_CHANGED(comp);
@@ -2721,15 +2711,13 @@ fmiXStatus FMIX(SetFMUstate)(fmiXComponent c, fmiXFMUstate FMUstate)
     goto cleanup;
   }
 
-#ifdef OMC_FMI_CO_SIMULATION
   /* The next step restarts the solver from the restored states, as after an event. */
   if (status == fmiXOK && isCoSimulation(comp) && comp->solverInfo) {
     comp->solverInfo->currentTime = comp->fmuData->localData[0]->timeValue;
     comp->solverInfo->didEventStep = 1;
     listClear(comp->solverInfo->eventLst);
-    fmuSetSolverNominals(comp);
+    omc_fmu_model.coSimulation->setSolverNominals(comp);
   }
-#endif
 
 cleanup:
   free(keep);
@@ -3578,7 +3566,7 @@ fmiXStatus FMIX(GetRealOutputDerivatives)(fmiXComponent c, const fmiXValueRefere
  * @param lastSuccessfulTime                 Output, may be NULL. Simulation time actually reached by this step.
  * @return fmiXStatus                        Returns fmiXOK if the step (or partial step up to a deferred event) completed successfully, fmiXError/fmiXFatal otherwise.
  */
-fmiXStatus doStepInternal(ModelInstance* c, fmiXReal currentCommunicationPoint,
+static fmiXStatus doStepInternal(ModelInstance* c, fmiXReal currentCommunicationPoint,
     fmiXReal communicationStepSize, fmiXBoolean noSetFMUStatePriorToCurrentPoint,
     fmiXBoolean eventModeUsed, fmiXBoolean earlyReturnAllowed,
     fmiXBoolean* eventEncountered, fmiXBoolean* terminateSimulationOut,
@@ -3839,4 +3827,11 @@ doStep_cleanup:
 
   return status;
 }
+
+const OMC_FMU_CO_SIMULATION omc_fmu_co_simulation = {
+  fmuInitializeSolverData,
+  fmuDeInitializeSolverData,
+  fmuSetSolverNominals,
+  doStepInternal
+};
 #endif /* OMC_FMI_CO_SIMULATION */

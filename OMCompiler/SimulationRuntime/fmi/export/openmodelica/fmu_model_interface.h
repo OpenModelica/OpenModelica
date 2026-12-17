@@ -316,11 +316,17 @@ fmiXStatus updateIfNeeded(ModelInstance *comp, const char *func);
 fmiXStatus internalEventUpdate(fmiXComponent c, EventInfo* eventInfo);
 fmiXStatus internalGetEventIndicators(fmiXComponent c, const char *func, fmiXReal eventIndicators[], size_t nx);
 fmiXStatus internalGetDAEResidual(ModelInstance *comp, long i, fmiXReal *value);
-fmiXStatus doStepInternal(ModelInstance* c, fmiXReal currentCommunicationPoint,
-    fmiXReal communicationStepSize, fmiXBoolean noSetFMUStatePriorToCurrentPoint,
-    fmiXBoolean eventModeUsed, fmiXBoolean earlyReturnAllowed,
-    fmiXBoolean* eventEncountered, fmiXBoolean* terminateSimulationOut,
-    fmiXBoolean* earlyReturn, fmiXReal* lastSuccessfulTime);
+
+struct OMC_FMU_CO_SIMULATION {
+  int (*initializeSolver)(ModelInstance* comp);
+  int (*freeSolver)(ModelInstance* comp);
+  void (*setSolverNominals)(ModelInstance* comp);
+  fmiXStatus (*doStep)(ModelInstance* c, fmiXReal currentCommunicationPoint,
+      fmiXReal communicationStepSize, fmiXBoolean noSetFMUStatePriorToCurrentPoint,
+      fmiXBoolean eventModeUsed, fmiXBoolean earlyReturnAllowed,
+      fmiXBoolean* eventEncountered, fmiXBoolean* terminateSimulationOut,
+      fmiXBoolean* earlyReturn, fmiXReal* lastSuccessfulTime);
+};
 
 /* reset alignment policy to the one set before reading this file */
 #if defined _MSC_VER || defined __GNUC__
