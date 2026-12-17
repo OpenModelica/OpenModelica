@@ -3834,8 +3834,8 @@ void MainWindow::showCRMLVerificationConfigurationEditor(const QString &crmlFile
  * \brief MainWindow::openCRMLBindingsExample
  * Opens the CRML bindings example that is staged next to the page, in share/crml-bindings.
  * Its example.json names the CRMLtoModelica library, the Modelica files, the requirement
- * model, the architecture model, the behaviour model and the observer libraries. The files
- * are copied to the working directory, where omc reads them.
+ * model, the architecture model, the behaviour model and the observer libraries, and may
+ * list more files. The files are copied to the working directory, where omc reads them.
  */
 void MainWindow::openCRMLBindingsExample()
 {
@@ -3858,6 +3858,10 @@ void MainWindow::openCRMLBindingsExample()
   }
   QStringList files = models;
   files << library << requirement << architecture;
+  // other files of the example, e.g. a second architecture model
+  for (const QJsonValue &file : example.value("files").toArray()) {
+    files.append(file.toString());
+  }
   files.removeAll(QString());
   for (const QString &file : std::as_const(files)) {
     QFile in(QString("%1/%2").arg(source, file));
