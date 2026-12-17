@@ -135,7 +135,10 @@
 
 #include "revision.h"
 
+/* The FMI runtime library sets it on the command line as well. */
+#ifndef WITH_SUITESPARSE
 #define WITH_SUITESPARSE
+#endif
 
 /* On Windows (with OMDev) assume we have lapack*/
 #define HAVE_LAPACK
