@@ -345,6 +345,41 @@ static int getFlagInt(enum _FLAG flag, int res)
   return (int) val;
 }
 
+extern "C++" {
+#ifndef _MSC_VER
+template <typename Var, typename Alias>
+static void filterByName(regex_t *re, Var *vars, mmc_sint_t nVars, Alias *aliases, mmc_sint_t nAliases)
+{
+  for (mmc_sint_t i = 0; i < nVars; i++) {
+    if (!vars[i].filterOutput) {
+      vars[i].filterOutput = regexec(re, vars[i].info.name, 0, NULL, 0) != 0;
+    }
+  }
+  for (mmc_sint_t i = 0; i < nAliases; i++) {
+    if (!aliases[i].filterOutput && aliases[i].aliasType != ALIAS_TYPE_TIME) {
+      aliases[i].filterOutput = regexec(re, aliases[i].info.name, 0, NULL, 0) != 0;
+    }
+  }
+}
+#endif
+
+/* A kept alias needs its target in the result file, also a protected one. */
+template <typename Var, typename Alias>
+static void keepAliasTargets(Var *vars, Var *parameters, const Alias *aliases, mmc_sint_t nAliases, int keepParameters)
+{
+  for (mmc_sint_t i = 0; i < nAliases; i++) {
+    if (aliases[i].filterOutput) {
+      continue;
+    }
+    if (aliases[i].aliasType == ALIAS_TYPE_VARIABLE) {
+      vars[aliases[i].nameID].filterOutput = 0;
+    } else if (aliases[i].aliasType == ALIAS_TYPE_PARAMETER && keepParameters) {
+      parameters[aliases[i].nameID].filterOutput = 0;
+    }
+  }
+}
+}
+
 /**
  * @brief Mark variables that should be filterd from result file.
  *
@@ -357,111 +392,29 @@ static int getFlagInt(enum _FLAG flag, int res)
  */
 void initializeOutputFilter(MODEL_DATA *modelData, const char *variableFilter, int resultFormatHasCheapAliasesAndParameters)
 {
+  MODEL_DATA *m = modelData;
 #ifndef _MSC_VER
-  regex_t myregex;
-  int flags = REG_EXTENDED;
-  int rc;
-  string tmp = ("^(" + string(variableFilter) + ")$");
-  const char *filter = tmp.c_str(); // C++ strings are horrible to work with...
-
-  if(0 == strcmp(filter, ".*")) { // This matches all variables, so we don't need to do anything
-    return;
-  }
-
-  rc = regcomp(&myregex, filter, flags);
-  if(rc) {
-    char err_buf[2048] = {0};
-    regerror(rc, &myregex, err_buf, 2048);
-    std::cerr << "Failed to compile regular expression: " << filter << " with error: " << err_buf << ". Defaulting to outputting all variables." << std::endl;
-    return;
-  }
-
-  for(mmc_sint_t i=0; i<modelData->nVariablesRealArray; i++) {
-    if(!modelData->realVarsData[i].filterOutput) {
-      modelData->realVarsData[i].filterOutput = regexec(&myregex, modelData->realVarsData[i].info.name, 0, NULL, 0) != 0;
+  if (0 != strcmp(variableFilter, ".*")) {
+    regex_t myregex;
+    string filter = "^(" + string(variableFilter) + ")$";
+    int rc = regcomp(&myregex, filter.c_str(), REG_EXTENDED);
+    if (rc) {
+      char err_buf[2048] = {0};
+      regerror(rc, &myregex, err_buf, 2048);
+      std::cerr << "Failed to compile regular expression: " << filter << " with error: " << err_buf << ". Defaulting to outputting all variables." << std::endl;
+    } else {
+      filterByName(&myregex, m->realVarsData, m->nVariablesRealArray, m->realAlias, m->nAliasRealArray);
+      filterByName(&myregex, m->integerVarsData, m->nVariablesIntegerArray, m->integerAlias, m->nAliasIntegerArray);
+      filterByName(&myregex, m->booleanVarsData, m->nVariablesBooleanArray, m->booleanAlias, m->nAliasBooleanArray);
+      filterByName(&myregex, m->stringVarsData, m->nVariablesStringArray, m->stringAlias, m->nAliasStringArray);
+      regfree(&myregex);
     }
   }
-  for(mmc_sint_t i=0; i<modelData->nAliasRealArray; i++) {
-    if(!modelData->realAlias[i].filterOutput) {
-      if(modelData->realAlias[i].aliasType == ALIAS_TYPE_VARIABLE) {
-        modelData->realAlias[i].filterOutput = regexec(&myregex, modelData->realAlias[i].info.name, 0, NULL, 0) != 0;
-        if (0 == modelData->realAlias[i].filterOutput) {
-          modelData->realVarsData[modelData->realAlias[i].nameID].filterOutput = 0;
-        }
-      } else if(modelData->realAlias[i].aliasType == ALIAS_TYPE_PARAMETER) {
-        modelData->realAlias[i].filterOutput = regexec(&myregex, modelData->realAlias[i].info.name, 0, NULL, 0) != 0;
-        if (0 == modelData->realAlias[i].filterOutput && resultFormatHasCheapAliasesAndParameters) {
-          modelData->realParameterData[modelData->realAlias[i].nameID].filterOutput = 0;
-        }
-      }
-    }
-  }
-
-  for (mmc_sint_t i=0; i<modelData->nVariablesIntegerArray; i++) {
-    if(!modelData->integerVarsData[i].filterOutput) {
-      modelData->integerVarsData[i].filterOutput = regexec(&myregex, modelData->integerVarsData[i].info.name, 0, NULL, 0) != 0;
-    }
-  }
-  for (mmc_sint_t i=0; i<modelData->nAliasIntegerArray; i++) {
-    if(!modelData->integerAlias[i].filterOutput) {
-      if(modelData->integerAlias[i].aliasType == ALIAS_TYPE_VARIABLE) {
-        modelData->integerAlias[i].filterOutput = regexec(&myregex, modelData->integerAlias[i].info.name, 0, NULL, 0) != 0;
-        if (0 == modelData->integerAlias[i].filterOutput) {
-          modelData->integerVarsData[modelData->integerAlias[i].nameID].filterOutput = 0;
-        }
-      } else if(modelData->integerAlias[i].aliasType == ALIAS_TYPE_PARAMETER) {
-        modelData->integerAlias[i].filterOutput = regexec(&myregex, modelData->integerAlias[i].info.name, 0, NULL, 0) != 0;
-        if (0 == modelData->integerAlias[i].filterOutput && resultFormatHasCheapAliasesAndParameters) {
-          modelData->integerParameterData[modelData->integerAlias[i].nameID].filterOutput = 0;
-        }
-      }
-    }
-  }
-
-  for (mmc_sint_t i=0; i<modelData->nVariablesBooleanArray; i++) {
-    if(!modelData->booleanVarsData[i].filterOutput) {
-      modelData->booleanVarsData[i].filterOutput = regexec(&myregex, modelData->booleanVarsData[i].info.name, 0, NULL, 0) != 0;
-    }
-  }
-  for (mmc_sint_t i=0; i<modelData->nAliasBooleanArray; i++) {
-    if(!modelData->booleanAlias[i].filterOutput) {
-      if(modelData->booleanAlias[i].aliasType == ALIAS_TYPE_VARIABLE) {
-        modelData->booleanAlias[i].filterOutput = regexec(&myregex, modelData->booleanAlias[i].info.name, 0, NULL, 0) != 0;
-        if (0 == modelData->booleanAlias[i].filterOutput) {
-          modelData->booleanVarsData[modelData->booleanAlias[i].nameID].filterOutput = 0;
-        }
-      } else if(modelData->booleanAlias[i].aliasType == ALIAS_TYPE_PARAMETER) {
-        modelData->booleanAlias[i].filterOutput = regexec(&myregex, modelData->booleanAlias[i].info.name, 0, NULL, 0) != 0;
-        if (0 == modelData->booleanAlias[i].filterOutput && resultFormatHasCheapAliasesAndParameters) {
-          modelData->booleanParameterData[modelData->booleanAlias[i].nameID].filterOutput = 0;
-        }
-      }
-    }
-  }
-
-  for (mmc_sint_t i=0; i<modelData->nVariablesStringArray; i++) {
-    if(!modelData->stringVarsData[i].filterOutput) {
-      modelData->stringVarsData[i].filterOutput = regexec(&myregex, modelData->stringVarsData[i].info.name, 0, NULL, 0) != 0;
-    }
-  }
-  for (mmc_sint_t i=0; i<modelData->nAliasStringArray; i++) {
-    if(!modelData->stringAlias[i].filterOutput) {
-      if(modelData->stringAlias[i].aliasType == ALIAS_TYPE_VARIABLE) {
-        modelData->stringAlias[i].filterOutput = regexec(&myregex, modelData->stringAlias[i].info.name, 0, NULL, 0) != 0;
-        if (0 == modelData->stringAlias[i].filterOutput) {
-          modelData->stringVarsData[modelData->stringAlias[i].nameID].filterOutput = 0;
-        }
-      } else if(modelData->stringAlias[i].aliasType == ALIAS_TYPE_PARAMETER) {
-        modelData->stringAlias[i].filterOutput = regexec(&myregex, modelData->stringAlias[i].info.name, 0, NULL, 0) != 0;
-        if (0 == modelData->stringAlias[i].filterOutput && resultFormatHasCheapAliasesAndParameters) {
-          modelData->stringParameterData[modelData->stringAlias[i].nameID].filterOutput = 0;
-        }
-      }
-    }
-  }
-  regfree(&myregex);
 #endif
-  return;
+  keepAliasTargets(m->realVarsData, m->realParameterData, m->realAlias, m->nAliasRealArray, resultFormatHasCheapAliasesAndParameters);
+  keepAliasTargets(m->integerVarsData, m->integerParameterData, m->integerAlias, m->nAliasIntegerArray, resultFormatHasCheapAliasesAndParameters);
+  keepAliasTargets(m->booleanVarsData, m->booleanParameterData, m->booleanAlias, m->nAliasBooleanArray, resultFormatHasCheapAliasesAndParameters);
+  keepAliasTargets(m->stringVarsData, m->stringParameterData, m->stringAlias, m->nAliasStringArray, resultFormatHasCheapAliasesAndParameters);
 }
 
 /**
