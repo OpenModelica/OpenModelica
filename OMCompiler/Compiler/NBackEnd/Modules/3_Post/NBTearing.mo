@@ -451,9 +451,9 @@ public
   algorithm
     funcs := match flag
       case "minimalTearing" then {function initialize(varFunc = BVariable.isDiscontinuous, eqnFunc = Equation.isDiscontinuous), minimal, finalize};
-      case "cellier"        then {function initialize(varFunc = BVariable.isDiscontinuous, eqnFunc = Equation.isDiscontinuous), minimal, cellier, finalize};
+      case "cellier"        then {function initialize(varFunc = BVariable.isDiscontinuous, eqnFunc = Equation.isDiscontinuous), minimalDiscrete, cellier, finalize};
       case "omcTearing"     then {function initialize(varFunc = BVariable.isDiscontinuous, eqnFunc = Equation.isDiscontinuous), minimal, finalize}; // TODO set `minimal = false` when it's actually doing something
-      case "guruTearing"    then {function initialize(varFunc = BVariable.isDiscontinuous, eqnFunc = Equation.isDiscontinuous), minimal, guru, finalize};
+      case "guruTearing"    then {function initialize(varFunc = BVariable.isDiscontinuous, eqnFunc = Equation.isDiscontinuous), minimalDiscrete, guru, finalize};
       /* ... New tearing modules have to be added here */
       else fail();
     end match;
@@ -1224,11 +1224,28 @@ protected
   end wholeEqnSlice;
 
   function minimal extends Module.tearingInterface;
-    // only extracts discrete variables to be solved as inner equations
+    // only extracts discrete variables and function aliases to be solved as inner equations
+  algorithm
+    (comp, full) := minimalWork(comp, full, variables, equations, kind, true);
+  end minimal;
+
+  function minimalDiscrete extends Module.tearingInterface;
+    // only extracts discrete variables, cellier and guru select the inner function aliases themselves
+  algorithm
+    (comp, full) := minimalWork(comp, full, variables, equations, kind, false);
+  end minimalDiscrete;
+
+  function minimalWork
+    input output StrongComponent comp;
+    input output Adjacency.Matrix full;
+    input VariablePointers variables;
+    input EquationPointers equations;
+    input Partition.Kind kind;
+    input Boolean functionAliases;
   protected
     Tearing strict, innerStrict;
-    list<Pointer<Variable>> vars_lst, cont_vars, disc_vars, implied_vars, alg_implied;
-    list<Pointer<Equation>> eqns_lst, cont_eqns, disc_eqns, alg_eqns;
+    list<Pointer<Variable>> vars_lst, cont_vars, disc_vars, implied_vars, alg_implied, aux_vars;
+    list<Pointer<Equation>> eqns_lst, cont_eqns, disc_eqns, alg_eqns, aux_eqns;
     Integer num_vars, num_eqns;
     list<Slice<VariablePointer>> iteration_vars = {};
     Adjacency.Matrix adj, sub;
@@ -1273,12 +1290,22 @@ protected
         disc_vars := UnorderedSet.unique_list(listAppend(disc_vars, implied_vars), BVariable.hash, BVariable.equalName);
         cont_vars := UnorderedSet.difference_list(cont_vars, implied_vars, BVariable.hash, BVariable.equalName);
 
+        comp.mixed := comp.mixed or not (listEmpty(disc_eqns) and listEmpty(alg_eqns) and listEmpty(rec_comps));
+
+        // function aliases have no good start values and are solved explicitly by their auxiliary equations
+        if functionAliases then
+          (aux_vars, aux_eqns, cont_vars, cont_eqns) := splitFunctionAliases(cont_vars, cont_eqns, strict);
+        else
+          (aux_vars, aux_eqns) := ({}, {});
+        end if;
+        disc_vars := listAppend(disc_vars, aux_vars);
+        disc_eqns := listAppend(disc_eqns, aux_eqns);
+
         num_vars := sum(BVariable.size(var) for var in disc_vars);
         num_eqns := sum(Equation.size(eqn) for eqn in disc_eqns) + sum(Equation.size(eqn) for eqn in alg_eqns);
 
-        // do nothing if there are no discrete or algorithm equations
+        // do nothing if there are no discrete, algorithm or auxiliary equations
         if not (listEmpty(disc_eqns) and listEmpty(alg_eqns) and listEmpty(rec_comps)) then
-          comp.mixed := true;
           inner_comps := {};
 
           // algorithm equations: create MULTI_COMPONENTs directly with ALL outputs as inner variables
@@ -1341,7 +1368,56 @@ protected
       then comp;
       else comp;
     end match;
-  end minimal;
+  end minimalWork;
+
+  function splitFunctionAliases
+    "splits the function alias variables that are solved by their auxiliary equations
+    (an assignment to the variable) from the other variables and equations."
+    output list<Pointer<Variable>> aux_vars = {};
+    output list<Pointer<Equation>> aux_eqns = {};
+    input output list<Pointer<Variable>> vars;
+    input output list<Pointer<Equation>> eqns;
+    input Tearing strict "only whole variables and equations of the loop are split";
+  protected
+    UnorderedSet<ComponentRef> candidates = UnorderedSet.new(ComponentRef.hash, ComponentRef.isEqual);
+    UnorderedSet<ComponentRef> partial_eqns = UnorderedSet.new(ComponentRef.hash, ComponentRef.isEqual);
+    UnorderedSet<ComponentRef> solved = UnorderedSet.new(ComponentRef.hash, ComponentRef.isEqual);
+    list<Pointer<Equation>> rest = {};
+    ComponentRef name;
+  algorithm
+    for var in strict.iteration_vars loop
+      if listEmpty(var.indices) and BVariable.isFunctionAliasOrElement(Slice.getT(var)) then
+        UnorderedSet.add(BVariable.getVarName(Slice.getT(var)), candidates);
+      end if;
+    end for;
+    if UnorderedSet.isEmpty(candidates) then
+      return;
+    end if;
+    for eqn in strict.residual_eqns loop
+      if not listEmpty(eqn.indices) then
+        UnorderedSet.add(Equation.getEqnName(Slice.getT(eqn)), partial_eqns);
+      end if;
+    end for;
+    for eqn in eqns loop
+      name := match Equation.getLHS(Pointer.access(eqn))
+        local
+          ComponentRef cref;
+        case SOME(Expression.CREF(cref = cref)) then ComponentRef.stripSubscriptsAll(cref);
+        else ComponentRef.EMPTY();
+      end match;
+      if UnorderedSet.contains(name, candidates) and not UnorderedSet.contains(name, solved)
+         and not UnorderedSet.contains(Equation.getEqnName(eqn), partial_eqns)
+         and Equation.size(eqn) == BVariable.size(BVariable.getVarPointer(name, sourceInfo())) then
+        UnorderedSet.add(name, solved);
+        aux_eqns := eqn :: aux_eqns;
+      else
+        rest := eqn :: rest;
+      end if;
+    end for;
+    eqns := listReverse(rest);
+    aux_vars := list(var for var guard(UnorderedSet.contains(BVariable.getVarName(var), solved)) in vars);
+    vars := list(var for var guard(not UnorderedSet.contains(BVariable.getVarName(var), solved)) in vars);
+  end splitFunctionAliases;
 
   function sortBlocks
     "sorts the blocks such that each one comes after the blocks that solve its inputs.
