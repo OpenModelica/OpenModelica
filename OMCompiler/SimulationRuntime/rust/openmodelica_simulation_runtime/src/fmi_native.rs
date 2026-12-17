@@ -54,6 +54,7 @@ struct OMC_FMU_MODEL {
     initialKnowns: OMC_FMU_VR_MAP,
     arrays: OMC_FMU_VR_MAP,
     setExternalFunction: *const c_void,
+    coSimulation: *const c_void,
 }
 
 unsafe extern "C" {

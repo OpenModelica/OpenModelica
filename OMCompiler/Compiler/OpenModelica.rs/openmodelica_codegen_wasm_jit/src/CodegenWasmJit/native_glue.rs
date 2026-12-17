@@ -4054,12 +4054,13 @@ pub(super) fn set_fmu_type(fmu_type: &str) {
 /// zero for a model that is not an FMU's.
 fn fmu_model(sim_code: &SimCode::SimCode, guid: &str) -> Option<Work> {
     use openmodelica_codegen_util::SimCodeCodegenUtil as U;
-    // The guid, ten ints, the two state tables, six OMC_FMU_VR_MAPs and setExternalFunction.
+    // The guid, ten ints, the two state tables, six OMC_FMU_VR_MAPs, setExternalFunction
+    // and coSimulation.
     let p = ptr_size() as usize;
     let tables = (p + 40).next_multiple_of(p);
     let map_size = 4usize.next_multiple_of(p) + 2 * p;
     let maps = tables + 2 * p;
-    let size = maps + 6 * map_size + p;
+    let size = maps + 6 * map_size + 2 * p;
     super::native::export("omc_fmu_model");
     let sc = metamodelica::Ref::new(sim_code.clone());
     if !U::isFMUSimCode(&sc) {
@@ -4142,6 +4143,11 @@ fn fmu_model(sim_code: &SimCode::SimCode, guid: &str) -> Option<Work> {
         fields.push((at, Field::I32(map.len() as i32)));
         fields.push((at + map_size - 2 * p, Field::Bytes(words(&vrs), 4)));
         fields.push((at + map_size - p, Field::Bytes(words(&values), 4)));
+    }
+    if openmodelica_util::FMI::isFMICSType(&ArcStr::from(fmu_type.as_str()))
+        && !openmodelica_util::Config::simCodeRustRuntime().ok()?
+    {
+        fields.push((maps + 6 * map_size + p, Field::Symbol("omc_fmu_co_simulation".into())));
     }
     Some(Work::Struct("omc_fmu_model".into(), size, fields, false))
 }

@@ -34,6 +34,10 @@
 extern "C" {
 #endif
 
+/* The Co-Simulation solver of fmu_model_interface.c. */
+typedef struct OMC_FMU_CO_SIMULATION OMC_FMU_CO_SIMULATION;
+extern const OMC_FMU_CO_SIMULATION omc_fmu_co_simulation;
+
 /* Value references, sorted, and the number each one maps to. */
 typedef struct {
   int size;
@@ -65,6 +69,9 @@ typedef struct {
   OMC_FMU_VR_MAP arrays;            /* FMI 3.0: the number of elements */
   /* NULL if the model has no external functions that the importer sets. */
   int (*setExternalFunction)(unsigned int vr, const void *value);
+  /* &omc_fmu_co_simulation, or NULL for an FMU without Co-Simulation: its
+     link then leaves out the integrators. */
+  const OMC_FMU_CO_SIMULATION *coSimulation;
 } OMC_FMU_MODEL;
 
 extern const OMC_FMU_MODEL omc_fmu_model;

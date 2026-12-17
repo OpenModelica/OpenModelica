@@ -9,7 +9,7 @@ use openmodelica_codegen_fmu::FMUExport;
 use openmodelica_codegen_util::SimCodeCodegenUtil as U;
 use openmodelica_simcode_types::{SimCode, SimCodeFunction};
 use openmodelica_tpl::Tpl::{self, TextWriter};
-use openmodelica_util::{FMI, Flags, System, Util};
+use openmodelica_util::{Config, FMI, Flags, System, Util};
 use std::format;
 
 pub fn translateModel(
@@ -286,6 +286,7 @@ fn model_tables(
         set_external_function(w, functions);
     }
     w.soft_nl();
+    let co_simulation = FMI::isFMICSType(fmu_type) && !Config::simCodeRustRuntime()?;
     w.lit("\nconst OMC_FMU_MODEL omc_fmu_model = {\n");
     w.indent(2, |w| {
         w.lit("\"{");
@@ -321,6 +322,13 @@ fn model_tables(
         w.lit(",\n");
         w.lit(if external > 0 {
             "omc_fmu_setExternalFunction"
+        } else {
+            "NULL"
+        });
+        w.lit(",\n");
+        // libSimulationRuntimeRust has its own Co-Simulation solvers.
+        w.lit(if co_simulation {
+            "&omc_fmu_co_simulation"
         } else {
             "NULL"
         });
