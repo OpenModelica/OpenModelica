@@ -2197,7 +2197,8 @@ public
   end size;
 
   function sizes
-    "Note: does not take subscripts into account"
+    "Note: does not take subscripts into account.
+    withComplex only adds the size of the last part, a.b of a record a has the size of b."
     input ComponentRef cref;
     input Boolean withComplex;
     input Boolean resize = false;
@@ -2210,7 +2211,7 @@ public
       case CREF() algorithm
         local_lst := sizes_local(cref, withComplex, resize);
         s_lst := listAppend(local_lst, s_lst);
-      then sizes(cref.restCref, withComplex, resize, s_lst);
+      then sizes(cref.restCref, false, resize, s_lst);
       case WILD() then {0};
     end match;
   end sizes;
