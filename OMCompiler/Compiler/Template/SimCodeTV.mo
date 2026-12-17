@@ -1252,6 +1252,7 @@ package SimCodeFunction
     record SIMULATION_CONTEXT
       Boolean genDiscrete;
       Boolean whenBody;
+      list<DAE.Exp> checkedDivisors;
     end SIMULATION_CONTEXT;
     record FUNCTION_CONTEXT
       String cref_prefix;
@@ -1462,8 +1463,19 @@ package SimCodeCodegenUtil
   function isCheckedDivisor
     input DAE.Type ty;
     input DAE.Exp exp;
+    input SimCodeFunction.Context context;
     output Boolean checked;
   end isCheckedDivisor;
+
+  function loopInvariantDivisors
+    input SimCode.SimGenericCall call;
+    output list<DAE.Exp> divisors;
+  end loopInvariantDivisors;
+
+  function checkedDivisorsContext
+    input list<DAE.Exp> divisors;
+    output SimCodeFunction.Context context;
+  end checkedDivisorsContext;
 
   function timeEventTrigger
     input DAE.Exp rel;
@@ -1495,6 +1507,12 @@ package SimCodeCodegenUtil
     input DAE.ComponentRef cr;
     output Boolean b;
   end isJacobianColumnCref;
+
+  function getGenericCall
+    input list<SimCode.SimGenericCall> calls;
+    input Integer index;
+    output Option<SimCode.SimGenericCall> call;
+  end getGenericCall;
 
   function isContiguousArrayCref
     input DAE.ComponentRef inCref;

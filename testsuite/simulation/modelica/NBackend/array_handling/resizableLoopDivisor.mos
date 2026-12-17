@@ -1,0 +1,61 @@
+// name: resizableLoopDivisor
+// keywords: NewBackend resizable division
+// status: correct
+// cflags: --newBackend --resizableArrays --simCodeScalarize=false
+// suite: cSources
+//
+// The loop of der(x[i]) = -x[i] / (c + time) checks once that c + time is
+// not zero and then divides without a check. If it is zero, the loop with
+// the check runs and reports the division by zero.
+
+loadString("
+model resizableLoopDivisor
+  parameter Integer N = 10;
+  parameter Real c = 1;
+  Real x[N](each start = 1, each fixed = true);
+equation
+  der(x) = -x / (c + time);
+end resizableLoopDivisor;
+"); getErrorString();
+
+res := simulate(resizableLoopDivisor, stopTime = 1); getErrorString();
+system("grep -q ') != 0.0) {' resizableLoopDivisor*.c");
+// x[i](t) = 1 / (1 + t)
+abs(val(x[10], 1, res.resultFile) - 0.5) < 1e-4;
+res := simulate(resizableLoopDivisor, stopTime = 1, simflags = "-override=c=0", resimulateExecutable = "resizableLoopDivisor"); getErrorString();
+regexBool(res.messages, "division by zero at time 0");
+// Result:
+// true
+// ""
+// record SimulationResult
+//     resultFile = "resizableLoopDivisor_res.mat",
+//     simulationOptions = "startTime = 0.0, stopTime = 1.0, numberOfIntervals = 500, tolerance = 1e-6, method = 'auto', fileNamePrefix = 'resizableLoopDivisor', options = '', outputFormat = 'mat', variableFilter = '.*', cflags = '', simflags = ''",
+//     messages = "LOG_SUCCESS       | info    | The initialization finished successfully without homotopy method.
+// LOG_SUCCESS       | info    | The simulation finished successfully.
+// "
+// end SimulationResult;
+// ""
+// 0
+// true
+// record SimulationResult
+//     resultFile = "",
+//     simulationOptions = "startTime = 0.0, stopTime = 1.0, numberOfIntervals = 500, tolerance = 1e-6, method = 'auto', fileNamePrefix = 'resizableLoopDivisor', options = '', outputFormat = 'mat', variableFilter = '.*', cflags = '', simflags = '-override=c=0'",
+//     messages = "Simulation execution failed for model: resizableLoopDivisor
+// LOG_STDOUT        | warning | You are overriding c with a small value or zero.
+// |                 | |       | This could lead to numerically dirty solutions or divisions by zero if not tearingStrictness=veryStrict.
+// LOG_ASSERT        | debug   | division by zero at time 0, (a=1) / (b=0), where divisor b expression is: c + time
+// LOG_ASSERT        | debug   | division by zero at time 0, (a=1) / (b=0), where divisor b expression is: c + time
+// LOG_ASSERT        | debug   | division by zero at time 0, (a=1) / (b=0), where divisor b expression is: c + time
+// LOG_ASSERT        | debug   | division by zero at time 0, (a=1) / (b=0), where divisor b expression is: c + time
+// LOG_ASSERT        | debug   | division by zero at time 0, (a=1) / (b=0), where divisor b expression is: c + time
+// LOG_ASSERT        | debug   | division by zero at time 0, (a=1) / (b=0), where divisor b expression is: c + time
+// LOG_ASSERT        | debug   | division by zero at time 0, (a=1) / (b=0), where divisor b expression is: c + time
+// LOG_ASSERT        | debug   | division by zero at time 0, (a=1) / (b=0), where divisor b expression is: c + time
+// LOG_ASSERT        | debug   | division by zero at time 0, (a=1) / (b=0), where divisor b expression is: c + time
+// LOG_ASSERT        | debug   | division by zero at time 0, (a=1) / (b=0), where divisor b expression is: c + time
+// LOG_ASSERT        | info    | simulation terminated by an assertion at initialization
+// "
+// end SimulationResult;
+// ""
+// true
+// endResult
