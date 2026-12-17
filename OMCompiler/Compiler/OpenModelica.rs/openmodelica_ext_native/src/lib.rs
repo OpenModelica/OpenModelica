@@ -1,19 +1,12 @@
-//! The host side of `om:ext/native`: the FMU's platform libraries, `dlopen`ed
-//! from its resources, called through libffi with the arguments the marshalling
-//! crate copied over.
-//!
-//! What the export writes and this reads: `resources/native_externals.txt`
-//! (see [`marshal::parse`]) and the libraries it names, beside the loader in
-//! `binaries/<platform>/`.
-#![cfg_attr(feature = "utilities", feature(c_variadic))]
+//! The native `external "C"` functions of a wasm-jit simulation: the platform
+//! libraries of the model, `dlopen`ed and called through libffi with the
+//! arguments the marshalling crate copied over. The table (see
+//! [`marshal::parse`]) is in the natives stub of the model.
 
 use std::path::Path;
 
 use marshal::{Arg, Scalar, Sig, Table, Ty, Value};
 pub use openmodelica_ext_native_marshal as marshal;
-
-#[cfg(all(feature = "utilities", unix))]
-pub mod utilities;
 
 #[cfg(unix)]
 use std::ffi::{CStr, CString, c_void};
@@ -41,9 +34,6 @@ pub fn host_platform_fmi2() -> Option<&'static str> {
         other => other,
     })
 }
-
-/// The table file under an FMU's `resources/`.
-pub const TABLE_FILE: &str = "native_externals.txt";
 
 /// The FMU's `binaries/<platform>/` for this machine, where the libraries are
 /// beside the loader and the `.cwasm` (FMI: everything a platform's binary needs
@@ -300,8 +290,6 @@ mod unix {
     impl Natives {
         /// Load the libraries `table` names from `lib_dir` and resolve its functions.
         pub fn open(table: &Table, lib_dir: &Path) -> Result<Natives, String> {
-            #[cfg(feature = "utilities")]
-            utilities::publish();
             let mut handles: Vec<*mut c_void> = Vec::new();
             // A library may need one loaded after it; keep trying until a pass loads none.
             // A shipped library is opened from the FMU, a system one (`extlib`) by the
@@ -390,7 +378,6 @@ mod unix {
             let f = unsafe { std::mem::transmute::<usize, F>(addr) };
             let name = CString::new(table_name).map_err(|_| "a table name has an interior NUL")?;
             let (mut dim, mut col_wise, mut table) = ([0 as libc::c_int; 2], 0 as libc::c_int, std::ptr::null_mut());
-            error::begin();
             let outcome = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| unsafe {
                 f(
                     name.as_ptr() as *mut _,
@@ -515,7 +502,6 @@ mod unix {
             let mut rvalue = vec![0u64; f.ret_bytes.div_ceil(8).max(1)];
             let target = unsafe { std::mem::transmute::<usize, unsafe extern "C-unwind" fn()>(f.addr) };
             let cif = f.cif.as_raw_ptr() as *mut c_void;
-            error::begin();
             let outcome = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| unsafe {
                 ffi_call(
                     cif,
@@ -525,8 +511,6 @@ mod unix {
                 );
             }));
             let failure = error::end();
-            #[cfg(feature = "utilities")]
-            let _release = utilities::ReleaseStrings;
             if outcome.is_err() {
                 return Err(failure.unwrap_or_else(|| format!("external \"C\" `{}` failed", sig.name)));
             }
@@ -612,14 +596,12 @@ mod unix {
 }
 
 /// A `ModelicaError` inside the call reaches [`Natives::call`] as a panic
-/// unwinding through the C frames. With `utilities` this crate raises it;
-/// otherwise the host's own does, and [`error::set_message_source`] says where
-/// it left the text.
+/// unwinding through the C frames. The host's own `ModelicaError` raises it,
+/// and [`error::set_message_source`] says where it left the text.
 pub mod error {
     use std::cell::RefCell;
 
     thread_local! {
-        static MESSAGE: RefCell<Option<String>> = const { RefCell::new(None) };
         static SOURCE: RefCell<Option<fn() -> Option<String>>> = const { RefCell::new(None) };
     }
 
@@ -628,22 +610,10 @@ pub mod error {
         SOURCE.with(|s| *s.borrow_mut() = Some(f));
     }
 
-    pub(crate) fn begin() {
-        MESSAGE.with(|m| *m.borrow_mut() = None);
-    }
-
     pub(crate) fn end() -> Option<String> {
-        MESSAGE
-            .with(|m| m.borrow_mut().take())
-            .or_else(|| SOURCE.with(|s| s.borrow().and_then(|f| f())))
+        SOURCE.with(|s| s.borrow().and_then(|f| f()))
     }
 
-    /// Record `msg` and unwind out of the external call.
-    pub fn raise(msg: String) -> ! {
-        MESSAGE.with(|m| *m.borrow_mut() = Some(msg));
-        std::panic::resume_unwind(Box::new(ModelicaError))
-    }
-
-    /// The panic payload; carries nothing, the message is in `MESSAGE`.
+    /// The panic payload; carries nothing, the message is at the host's source.
     pub struct ModelicaError;
 }

@@ -11,7 +11,7 @@ thread_local! {
 }
 
 thread_local! {
-    /// The shared-memory externals a host serves (`om:ext/native`); their stub
+    /// The shared-memory externals the host serves from native code; their stub
     /// marshals from runtime handles, so a String or array passes as the handle.
     static NATIVE_EXTERNALS: std::cell::RefCell<HashSet<String>> = std::cell::RefCell::new(HashSet::default());
 }

@@ -49,14 +49,6 @@ mod bindings {
              world: "co-simulation-fmu",
         });
     }
-    /// The OpenModelica extension an me_cs component imports beside the FMI
-    /// callbacks: `external "C"` served from the FMU's platform libraries.
-    pub mod ext {
-        wasmtime::component::bindgen!({
-             path: "../openmodelica_fmi3_wasm/wit",
-             world: "openmodelica-extension-host",
-        });
-    }
 }
 
 use bindings::cs::exports::fmi::fmi3::co_simulation::GuestCoSimulationInstance;
@@ -127,51 +119,6 @@ struct Host {
     intermediate_update: IntermediateUpdateCb,
     wasi: wasmtime_wasi::WasiCtx,
     table: wasmtime::component::ResourceTable,
-    /// `resources/`, where the host-served externals' table is.
-    resources: PathBuf,
-    natives: Option<Result<openmodelica_ext_native::Natives, String>>,
-}
-
-impl bindings::ext::om::ext::native::Host for Host {
-    fn call(
-        &mut self,
-        index: u32,
-        args: Vec<bindings::ext::om::ext::native::Value>,
-    ) -> Result<Vec<bindings::ext::om::ext::native::Value>, String> {
-        use bindings::ext::om::ext::native::Value as W;
-        use openmodelica_ext_native::marshal::Value as V;
-        if self.natives.is_none() {
-            let table = std::fs::read_to_string(self.resources.join(openmodelica_ext_native::TABLE_FILE))
-                .map_err(|e| format!("cannot read {}: {e}", openmodelica_ext_native::TABLE_FILE))
-                .and_then(|t| openmodelica_ext_native::marshal::parse(&t));
-            // The libraries are unpacked beside this library, as FMI has it.
-            let dir = platform_dir(&self.resources);
-            self.natives = Some(table.and_then(|t| openmodelica_ext_native::Natives::open(&t, &dir)));
-        }
-        let natives = self.natives.as_mut().unwrap().as_mut().map_err(|e| e.clone())?;
-        let args: Vec<V> = args
-            .into_iter()
-            .map(|v| match v {
-                W::Int(i) => V::Int(i),
-                W::Real(r) => V::Real(r),
-                W::Str(s) => V::Str(s),
-                W::Bytes(b) => V::Bytes(b),
-                W::Handle(h) => V::Handle(h),
-            })
-            .collect();
-        natives
-            .call(index, &args)?
-            .into_iter()
-            .map(|v| match v {
-                V::Int(i) => Ok(W::Int(i)),
-                V::Real(r) => Ok(W::Real(r)),
-                V::Str(s) => Ok(W::Str(s)),
-                V::Bytes(b) => Ok(W::Bytes(b)),
-                V::Handle(h) => Ok(W::Handle(h)),
-                V::Addr(_) => Err("om:ext: a native result cannot be an address".to_string()),
-            })
-            .collect()
-    }
 }
 
 // The C API requires one thread at a time per instance.
@@ -546,8 +493,8 @@ fn component_source(res: &Path) -> Option<PathBuf> {
     model_file(res, "wasm").or_else(|| model_file(&res.parent()?.join("binaries/wasm32-wasip2"), "wasm"))
 }
 
-/// `binaries/<platform>/`, where this library was unpacked with the `.cwasm` and
-/// the native libraries beside it; by the FMU's layout when that cannot be asked.
+/// `binaries/<platform>/`, where this library was unpacked with the `.cwasm`
+/// beside it; by the FMU's layout when that cannot be asked.
 fn platform_dir(res: &Path) -> PathBuf {
     openmodelica_ext_native::this_library_dir()
         .or_else(|| res.parent().and_then(openmodelica_ext_native::binaries_dir))
@@ -599,8 +546,6 @@ fn new_store(
             intermediate_update: iu,
             wasi: builder.build(),
             table: wasmtime::component::ResourceTable::new(),
-            resources: PathBuf::from(res),
-            natives: None,
         },
     ))
 }
@@ -639,7 +584,6 @@ pub(crate) fn instantiate_me(
         &mut linker,
         |s| s,
     )?;
-    bindings::ext::om::ext::native::add_to_linker::<Host, wasmtime::component::HasSelf<Host>>(&mut linker, |s| s)?;
     let mut store = new_store(&engine, res, env, log, None)?;
     let world = bindings::me::ModelExchangeFmu::instantiate(&mut store, &component, &linker)?;
     let handle = world
@@ -678,7 +622,6 @@ pub(crate) fn instantiate_cs(
     let mut linker: Linker<Host> = Linker::new(&engine);
     wasmtime_wasi::p2::add_to_linker_sync(&mut linker)?;
     bindings::cs::CoSimulationFmu::add_to_linker::<Host, wasmtime::component::HasSelf<Host>>(&mut linker, |s| s)?;
-    bindings::ext::om::ext::native::add_to_linker::<Host, wasmtime::component::HasSelf<Host>>(&mut linker, |s| s)?;
     let mut store = new_store(&engine, res, env, log, iu)?;
     let world = bindings::cs::CoSimulationFmu::instantiate(&mut store, &component, &linker)?;
     let handle = world

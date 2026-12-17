@@ -4603,7 +4603,6 @@ dependencies = [
  "wasmparser 0.263.0",
  "wasmtime",
  "wit-component 0.263.0",
- "wit-parser 0.263.0",
 ]
 
 [[package]]
@@ -4674,7 +4673,6 @@ version = "0.1.0"
 dependencies = [
  "libloading 0.9.0",
  "openmodelica_arrow_writer",
- "openmodelica_ext_native",
  "openmodelica_fmi",
  "openmodelica_mat_writer",
  "openmodelica_solvers",
@@ -5185,7 +5183,6 @@ version = "0.1.0"
 dependencies = [
  "cc",
  "libc",
- "openmodelica_ext_native_marshal",
  "openmodelica_fmi3_wasm",
  "openmodelica_fmi_state_machine",
  "openmodelica_init_file",

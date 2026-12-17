@@ -88,10 +88,9 @@ pub(super) fn drop_redundant_initialize(lib: &[u8]) -> Vec<u8> {
     }
 }
 
-/// `resources/native_externals.txt`: the platform libraries to load and the
-/// functions to serve from them, in the form `openmodelica_ext_native_marshal`
-/// parses. `libs` are file names under `binaries/<platform>/`; `system` are the
-/// sonames the FMU does not ship, which its loader opens through the platform's.
+/// The natives table: the platform libraries to load and the functions to serve
+/// from them, in the form `openmodelica_ext_native_marshal` parses. `libs` are
+/// paths; `system` are sonames, which the platform's loader searches for.
 #[cfg(not(target_arch = "wasm32"))]
 pub(super) fn native_externals_table(sigs: &[ExtCallSig], libs: &[String], system: &[String]) -> String {
     use openmodelica_wasm_jit::sig::ExtLang;
