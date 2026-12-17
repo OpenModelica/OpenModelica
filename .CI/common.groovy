@@ -788,8 +788,6 @@ Map nightlyTarget(String name) {
     'win64': [
       triple: 'x86_64-pc-windows-msvc',
       toolchain: "${rs}/xwin-toolchain.cmake",
-      // PThreads4W is fetched and built by windows-deps.cmake, which the
-      // top-level CMakeLists includes when cross-compiling to Windows.
       configure: noFortran + ['-DOM_OPENBLAS_ROOT=/opt/openblas/x86_64-pc-windows-msvc',
                               '-DENABLE_CPACK=OFF', '-DZMQ_BUILD_TESTS=OFF', llvmKit],
       qt: ["-DCMAKE_PREFIX_PATH=${qtDir('msvc2022_64')}",

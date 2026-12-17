@@ -165,9 +165,6 @@ if(TARGET OpenModelicaRuntimeC)
   get_target_property(_simrt_rtc_type OpenModelicaRuntimeC TYPE)
   if(_simrt_rtc_type STREQUAL "STATIC_LIBRARY")
     set(_simrt_rtc_link "$<TARGET_LINKER_FILE:OpenModelicaRuntimeC>")
-    if(TARGET PThreads4W::PThreads4W)
-      string(APPEND _simrt_rtc_link "|$<TARGET_LINKER_FILE:PThreads4W::PThreads4W>")
-    endif()
     # Re-exporting the archive below pulls in members nothing referenced before,
     # and with them utility.c's regex, realString.c's ryu and the registry calls.
     foreach(_simrt_rtc_dep omcregex ryu)

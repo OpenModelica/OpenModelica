@@ -62,7 +62,7 @@ target_include_directories(OpenModelicaRuntimeCInterface
     ${CMAKE_CURRENT_SOURCE_DIR}/gc
 )
 
-# The headers need pthreads: threadData_t holds a pthread_mutex_t.
+# The macros of omc_gc.h keep threadData in a pthread key.
 target_link_libraries(OpenModelicaRuntimeCInterface
   INTERFACE
     OMCPThreads::OMCPThreads

@@ -42,7 +42,7 @@ extern "C" {
 #endif
 
 #include <stdlib.h>
-#if defined(OM_HAVE_PTHREADS)
+#if defined(OM_HAVE_PTHREADS) && !defined(_MSC_VER) && !defined(OMC_UCRT_RUNTIME)
 #include <pthread.h>
 #endif
 #include <setjmp.h>

@@ -132,7 +132,7 @@ const win_ldflags_zip: &str = "-lz -lsz ";
 // branch of runtime/rt_ldflags_generated_code.cmake, which overrides these
 // through OMC_RT_LDFLAGS_* whenever the C runtime was built alongside.
 const msvc_is_target: bool = cfg!(all(windows, target_env = "msvc"));
-const msvc_ldflags_basic: &str = "libopenblas.lib pthreadVC3.lib";
+const msvc_ldflags_basic: &str = "libopenblas.lib";
 
 const win_ldflags_runtime_fmu: &str = const_str::concat!(
     win_linkType,
@@ -214,7 +214,7 @@ pub const ldflags_runtime_fmu: &str = match option_env!("OMC_RT_LDFLAGS_GENERATE
     Some(s) => s,
     None => {
         if msvc_is_target {
-            "libopenblas.lib pthreadVC3.lib"
+            msvc_ldflags_basic
         } else if cfg!(windows) {
             win_ldflags_runtime_fmu
         } else if cfg!(target_os = "macos") {
