@@ -75,6 +75,7 @@ protected
   import NBVariable.{VariablePointer, VariablePointers};
 
   // Util imports
+  import Flags;
   import Pointer;
   import Slice = NBSlice;
   import StringUtil;
@@ -830,6 +831,14 @@ public
     list<StrongComponent> new_residuals;
     DAEType dae_type;
   algorithm
+    // like the old backend, equations that do not solve state derivatives are solved explicitly
+    // before the residuals, e.g. atan2 is not continuous for the DAE solver
+    if Flags.getConfigBool(Flags.CAUSALIZE_DAE_MODE) and not isAlgebraicLoop(comp) and not isDiscrete(comp)
+       and not List.any(getVariables(comp), BVariable.isStateDerivative) then
+      inners := comp :: inners;
+      return;
+    end if;
+
     (new_residuals, dae_type) := match comp
       // single equation fully solved for single variable (not neccessarily scalar)
       case SINGLE_COMPONENT() algorithm
