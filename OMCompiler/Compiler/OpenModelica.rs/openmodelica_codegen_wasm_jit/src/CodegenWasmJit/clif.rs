@@ -334,13 +334,15 @@ impl NativeModule {
                 .set(k, v)
                 .map_err(|_| "CodegenNative: Cranelift setting rejected")?;
         }
-        // The baseline instruction set of the architecture, as a C compiler
-        // uses without `-march`.
-        let builder = match machine.triple {
+        let mut builder = match machine.triple {
             Some(triple) => cranelift_codegen::isa::lookup_by_name(triple)
                 .map_err(|_| "CodegenNative: target not supported by Cranelift")?,
-            None => cranelift_native::builder_with_options(false)?,
+            None => cranelift_native::builder_with_options(machine.cpu == super::machine::Cpu::Native)?,
         };
+        // A CPU Cranelift has no preset for gets the baseline.
+        if let super::machine::Cpu::Named(cpu) = machine.cpu {
+            let _ = builder.enable(cpu);
+        }
         let isa = builder
             .finish(settings::Flags::new(flags))
             .map_err(|_| "CodegenNative: target not supported by Cranelift")?;

@@ -4,7 +4,7 @@
 //! Locals and block results live in stack slots of the entry block, which
 //! SROA turns into SSA values. `-O` sets the optimization level,
 //! `OMC_LLVM_PASSES` replaces the pass pipeline,
-//! `OMC_LLVM_CPU` the CPU (default: the architecture's baseline),
+//! `OMC_LLVM_CPU` the CPU (default: [`super::machine::Cpu`]),
 //! `OMC_LLVM_OPTIONS` passes LLVM command line options and
 //! `OMC_LLVM_DUMP` writes the optimized IR next to each object file.
 
@@ -131,9 +131,10 @@ impl LlvmModule {
                 return Err("CodegenNative: target not supported by LLVM");
             }
             let host = message(LLVMGetHostCPUName());
-            let cpu = match std::env::var("OMC_LLVM_CPU") {
-                Ok(c) if c == "native" && cross.is_none() => host.clone(),
-                Ok(c) if c != "native" => c,
+            let cpu = match (std::env::var("OMC_LLVM_CPU"), machine.cpu) {
+                (Ok(c), _) if c != "native" => c,
+                (Ok(_), _) | (_, super::machine::Cpu::Native) if cross.is_none() => host.clone(),
+                (_, super::machine::Cpu::Named(c)) => c.into(),
                 _ => "generic".into(),
             };
             let features = match cpu == host {
