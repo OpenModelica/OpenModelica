@@ -1,5 +1,5 @@
 //! Hooks the embedding installs (web API): `SimStatus`, cancel, clock,
-//! FMU AOT/loader sources, and the no-engine stubs of the session API.
+//! FMU AOT/loader/lld sources, and the no-engine stubs of the session API.
 
 use super::*;
 
@@ -51,6 +51,16 @@ pub fn set_fmu_aot(compile: fn(&[u8], &str) -> core::result::Result<Vec<u8>, Str
 #[cfg(target_arch = "wasm32")]
 pub fn set_fmu_loaders(fetch: fn(&str) -> Option<Vec<u8>>, platforms: Vec<String>) {
     native_fmu::set_loader_source(fetch, platforms);
+}
+
+/// Install the host's lld and the files of the installation, so that a browser
+/// omc links the FMUs of `--simCodeTarget=cranelift`.
+#[cfg(all(feature = "native", target_arch = "wasm32"))]
+pub use super::fmu_link::LldHost;
+
+#[cfg(all(feature = "native", target_arch = "wasm32"))]
+pub fn set_fmu_lld(host: LldHost) {
+    super::fmu_link::set_lld(host);
 }
 
 /// The host's source for the side modules a browser omc does not embed.

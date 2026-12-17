@@ -337,7 +337,10 @@ impl NativeModule {
         let mut builder = match machine.triple {
             Some(triple) => cranelift_codegen::isa::lookup_by_name(triple)
                 .map_err(|_| "CodegenNative: target not supported by Cranelift")?,
+            #[cfg(not(target_arch = "wasm32"))]
             None => cranelift_native::builder_with_options(machine.cpu == super::machine::Cpu::Native)?,
+            #[cfg(target_arch = "wasm32")]
+            None => return Err("CodegenNative: the omc in the browser compiles only for an FMU platform"),
         };
         // A CPU Cranelift has no preset for gets the baseline.
         if let super::machine::Cpu::Named(cpu) = machine.cpu {
@@ -474,12 +477,12 @@ impl NativeModule {
 
     /// Writes the object file `path`.
     pub(crate) fn write(self, path: &str) -> Result<()> {
-        let file = std::fs::File::create(path).map_err(|_| "CodegenNative: cannot write the object file")?;
-        self.module
+        let bytes = self
+            .module
             .finish()
-            .object
-            .write_stream(std::io::BufWriter::new(file))
-            .map_err(|_| "CodegenNative: failed to write the object file")
+            .emit()
+            .map_err(|_| "CodegenNative: failed to write the object file")?;
+        openmodelica_wasi::fs::write(path, &bytes).map_err(|_| "CodegenNative: cannot write the object file")
     }
 
     fn translate(&mut self, f: &Def, abi: &Abi) -> Result<()> {

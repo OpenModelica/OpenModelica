@@ -1891,6 +1891,49 @@ function(omc_rust_fmu_aot_module)
   add_dependencies(rust_fmu_aot rust_wasm)
 endfunction()
 
+# The linker of the FMUs of --simCodeTarget=cranelift for the browser
+# (wasm/fmu-lld-worker.js): lld built for wasm32-wasip1 as web/fmu-lld/lld.wasm,
+# from RUST_OMC_FMU_LLD or the lld-wasm32-wasip1 kit of apt-build's dep-kits.sh,
+# and the FMU runtime libraries of each platform as web/fmu-libs/, from the
+# installations or fmu-libs trees (.CI/scripts/fmu-libs.py) in RUST_OMC_FMU_LIBS.
+# The nightly adds the libraries to the installed bundle in the playground stage
+# instead, from the target stages of the same run. Reads omc_rust_setup_wasm's
+# _web_dir.
+set(RUST_OMC_FMU_LLD "" CACHE FILEPATH
+    "lld built for wasm32-wasip1, for the FMUs that the web omc links.")
+option(RUST_OMC_FMU_LLD_KIT
+       "Download lld for wasm32-wasip1 from build.openmodelica.org as RUST_OMC_FMU_LLD." OFF)
+set(RUST_OMC_FMU_LIBS "" CACHE STRING
+    "OpenModelica installations with the FMU runtime libraries of the platforms, for the web omc.")
+function(omc_rust_fmu_lld_files)
+  set(lld "${RUST_OMC_FMU_LLD}")
+  if(NOT lld AND RUST_OMC_FMU_LLD_KIT)
+    omc_dep_kit(lld 23.1.7 kit
+      wasm32-wasip1 3d380e362105821cbf3a62d2e7c4a1a07a198f8bdd73c57caecf0cf0f99c5845)
+    set(lld "${kit}/lld.wasm")
+  endif()
+  set(commands "")
+  if(lld)
+    list(APPEND commands
+      COMMAND ${CMAKE_COMMAND} -E make_directory ${_web_dir}/fmu-lld
+      COMMAND ${CMAKE_COMMAND} -E copy ${lld} ${_web_dir}/fmu-lld/lld.wasm)
+  endif()
+  if(RUST_OMC_FMU_LIBS)
+    string(REPLACE ";" "|" libs "${RUST_OMC_FMU_LIBS}")
+    list(APPEND commands
+      COMMAND ${CMAKE_COMMAND} "-DSRC=${libs}" -DDST=${_web_dir}/fmu-libs
+              -DDEFS=${CMAKE_CURRENT_SOURCE_DIR}/../SimulationRuntime/c/linker/windows
+              -P ${CMAKE_CURRENT_SOURCE_DIR}/.cmake/stage_fmu_libs.cmake)
+  endif()
+  if(NOT commands)
+    return()
+  endif()
+  add_custom_target(rust_fmu_lld ALL ${commands}
+    COMMENT "Rust: FMU linker -> ${_web_dir}/fmu-lld, ${_web_dir}/fmu-libs"
+    VERBATIM)
+  add_dependencies(rust_fmu_lld rust_wasm)
+endfunction()
+
 # `omplot` (openmodelica_result_cli) for wasm32-wasip1, staged as
 # web/omplot/omplot.wasm next to its Node runner omplot-cli.js: the OMPlot
 # module's readers, comparison and writers, runnable from a shell.
@@ -2449,6 +2492,8 @@ function(omc_rust_setup_wasm)
         ${RUST_OMC_DIR}/wasm/ui.js
         ${RUST_OMC_DIR}/wasm/fmu-aot.js
         ${RUST_OMC_DIR}/wasm/fmu-aot-worker.js
+        ${RUST_OMC_DIR}/wasm/fmu-lld.js
+        ${RUST_OMC_DIR}/wasm/fmu-lld-worker.js
         ${RUST_OMC_DIR}/wasm/wasm-blobs.js
         ${RUST_OMC_DIR}/wasm/wasm-stack.js
         ${RUST_OMC_DIR}/wasm/omc-store.js
@@ -2507,6 +2552,8 @@ function(omc_rust_setup_wasm)
                 ${RUST_OMC_DIR}/wasm/ui.js
                 ${RUST_OMC_DIR}/wasm/fmu-aot.js
                 ${RUST_OMC_DIR}/wasm/fmu-aot-worker.js
+                ${RUST_OMC_DIR}/wasm/fmu-lld.js
+                ${RUST_OMC_DIR}/wasm/fmu-lld-worker.js
                 ${RUST_OMC_DIR}/wasm/wasm-blobs.js
                 ${RUST_OMC_DIR}/wasm/wasm-stack.js
                 ${RUST_OMC_DIR}/wasm/omc-store.js
@@ -2677,6 +2724,7 @@ function(omc_rust_setup_wasm)
   # built only for the browser host.
   if(_host STREQUAL "web")
     omc_rust_fmu_aot_module()
+    omc_rust_fmu_lld_files()
     omc_rust_fmi_driver_module()
     omc_rust_omplot_cli_module()
   endif()

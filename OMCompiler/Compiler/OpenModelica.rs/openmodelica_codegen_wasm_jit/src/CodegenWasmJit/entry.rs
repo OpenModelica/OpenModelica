@@ -196,20 +196,20 @@ pub fn nativeFmu(
     fmuType: ArcStr,
     fmuDir: ArcStr,
 ) -> Result<List<ArcStr>> {
-    #[cfg(all(feature = "native", not(target_arch = "wasm32")))]
+    #[cfg(feature = "native")]
     {
         let built = native_fmu_binaries(&simCode, &guid, &linearization, &fmuType, &fmuDir);
         super::fmu_link::clean_up();
         Ok(built?.into_iter().map(ArcStr::from).collect())
     }
-    #[cfg(not(all(feature = "native", not(target_arch = "wasm32"))))]
+    #[cfg(not(feature = "native"))]
     {
         let _ = (simCode, guid, linearization, fmuType, fmuDir);
         Err("CodegenNative: not in this build")
     }
 }
 
-#[cfg(all(feature = "native", not(target_arch = "wasm32")))]
+#[cfg(feature = "native")]
 fn native_fmu_binaries(
     sim_code: &metamodelica::Ref<SimCode::SimCode>,
     guid: &str,
@@ -273,7 +273,12 @@ fn native_fmu_binaries(
                 })
             })
         })?;
-        let remove = || compiled.objects.iter().for_each(|o| drop(std::fs::remove_file(o)));
+        let remove = || {
+            compiled
+                .objects
+                .iter()
+                .for_each(|o| drop(openmodelica_wasi::fs::remove_file(o)))
+        };
         let is_host = host.is_some_and(|h| std::ptr::eq(h, p));
         let mut objects = compiled.objects.clone();
         for object in objects.iter_mut().filter(|o| o.ends_with(".c")) {
@@ -319,12 +324,12 @@ fn native_fmu_binaries(
     Ok(built)
 }
 
-#[cfg(all(feature = "native", not(target_arch = "wasm32")))]
+#[cfg(feature = "native")]
 fn compiler_error(message: String) {
     let _ = openmodelica_util::Error::addCompilerError(ArcStr::from(message));
 }
 
-#[cfg(all(feature = "native", not(target_arch = "wasm32")))]
+#[cfg(feature = "native")]
 fn target_flag(target: native::Target) -> &'static str {
     match target {
         native::Target::Llvm => "llvm",
@@ -346,9 +351,9 @@ pub fn fmuPlatform(name: ArcStr) -> ArcStr {
 /// had started when the last `nativeEquations` began to compile on this thread
 /// (with `-n=1`); the seconds of that compile.
 pub fn nativeCompileTick() -> Result<metamodelica::Real> {
-    #[cfg(all(feature = "native", not(target_arch = "wasm32")))]
+    #[cfg(feature = "native")]
     let busy = native::take_compiled_here();
-    #[cfg(not(all(feature = "native", not(target_arch = "wasm32"))))]
+    #[cfg(not(feature = "native"))]
     let busy = std::time::Duration::ZERO;
     openmodelica_util::System::realtimeTickBefore(
         openmodelica_util::ClockIndexes::RT_CLOCK_BUILD_MODEL,
@@ -360,9 +365,9 @@ pub fn nativeCompileTick() -> Result<metamodelica::Real> {
 /// `CodegenWasmJit.nativeCompileAccumulate`: accumulate the seconds of the last
 /// `nativeEquations` compile on this thread on `clockIndex`.
 pub fn nativeCompileAccumulate(clockIndex: i32) -> Result<metamodelica::Real> {
-    #[cfg(all(feature = "native", not(target_arch = "wasm32")))]
+    #[cfg(feature = "native")]
     let busy = native::compiled_here();
-    #[cfg(not(all(feature = "native", not(target_arch = "wasm32"))))]
+    #[cfg(not(feature = "native"))]
     let busy = std::time::Duration::ZERO;
     openmodelica_util::System::realtimeTickBefore(clockIndex, u64::try_from(busy.as_nanos()).unwrap_or(u64::MAX))?;
     openmodelica_util::System::realtimeAccumulate(clockIndex)

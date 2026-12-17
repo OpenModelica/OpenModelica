@@ -572,6 +572,7 @@ void configureWeb(List inputs, String extra) {
                          '-DRUST_OMC_WASM_MODE=web-release',
                          '-DRUST_OMC_WEB_QT=OFF',
                          '-DRUST_OMC_TIMINGS=ON',
+                         '-DRUST_OMC_FMU_LLD_KIT=ON',
                          '-DOM_USE_CCACHE=OFF',
                          '-DOM_DOWNLOADS_DIR=/cache/thirdparty',
                          '-DCMAKE_INSTALL_PREFIX=install_web']
@@ -1081,6 +1082,13 @@ void buildRustNightlyOMC(String name) {
 // The FMU libraries of the other targets (buildRustNightlyOMC), so that each
 // distribution exports FMUs for all of them.
 void addNightlyFmuLibs(String tree) {
+  List dirs = unstashNightlyFmuLibs()
+  if (dirs) {
+    sh ".CI/scripts/fmu-libs.py add ${tree} ${dirs.join(' ')}"
+  }
+}
+
+List unstashNightlyFmuLibs() {
   List dirs = []
   for (name in ['win64', 'mac-x86_64', 'mac-aarch64', 'linux64', 'linux-aarch64']) {
     try {
@@ -1090,9 +1098,7 @@ void addNightlyFmuLibs(String tree) {
       echo "No FMU libraries of ${name}: ${e}"
     }
   }
-  if (dirs) {
-    sh ".CI/scripts/fmu-libs.py add ${tree} ${dirs.join(' ')}"
-  }
+  return dirs
 }
 
 // Stage 3: the Qt GUI clients for one target, linked against the cdylib the omc
@@ -1218,6 +1224,13 @@ void uploadRustNightlyWeb(List stashes) {
   }
   String web = 'install_web/share/omc/web'
   applyNightlySignatures(["${web}/fmu-loaders"], 'shared/lib')
+  // The runtime libraries of the FMUs of --simCodeTarget=cranelift that the
+  // playground links, from the target stages of this run.
+  List fmuLibs = unstashNightlyFmuLibs()
+  if (fmuLibs) {
+    sh "cmake '-DSRC=${fmuLibs.join('|')}' -DDST=${web}/fmu-libs " +
+       '-DDEFS=OMCompiler/SimulationRuntime/c/linker/windows -P OMCompiler/Compiler/.cmake/stage_fmu_libs.cmake'
+  }
   if (!isPublishedBranch()) {
     echo "${env.BRANCH_NAME} is not published: not uploading the playground"
     return

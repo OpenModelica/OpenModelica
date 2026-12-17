@@ -137,6 +137,24 @@ llvm-sys = { version = "231", optional = true, features = ["no-llvm-linking", "d
 # with `ExportError::IncompatibleType`. It ships in wasmer's `js-default` but not
 # bare `js`, so request it explicitly.
 wasmer = { workspace = true, features = ["js", "wasm-types-polyfill"], optional = true }
+# `native` for the FMU platforms, without `timing` (`Instant::now()` panics on
+# wasm32-unknown-unknown) and without `host-arch`.
+cranelift-codegen = { version = "0.137.1", optional = true, default-features = false, features = [
+  "std",
+  "unwind",
+  "x86",
+  "arm64",
+] }
+cranelift-frontend = { version = "0.137.1", optional = true, default-features = false, features = ["std"] }
+cranelift-module = { version = "0.137.1", optional = true, default-features = false, features = ["std"] }
+cranelift-object = { version = "0.137.1", optional = true }
+object = { version = "0.40", default-features = false, features = [
+  "read_core",
+  "pe",
+  "std",
+  "write_core",
+  "elf",
+], optional = true }
 
 # `cfg(omc_fmi_runtime)` is from the C ABI mirror of the simulation runtime,
 # which `CodegenWasmJitFunctions/c_data.rs` includes.

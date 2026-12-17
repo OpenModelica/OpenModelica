@@ -55,13 +55,13 @@ pub(super) fn compiled_here() -> std::time::Duration {
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub(super) enum Target {
     /// Object files for `--simCodeTarget=cranelift`.
-    #[cfg(all(feature = "native", not(target_arch = "wasm32")))]
+    #[cfg(feature = "native")]
     Native,
     /// C source files for `--simCodeTarget=C.new`.
-    #[cfg(all(feature = "native", not(target_arch = "wasm32")))]
+    #[cfg(feature = "native")]
     C,
     /// Object files for `--simCodeTarget=llvm`.
-    #[cfg(all(feature = "native", not(target_arch = "wasm32")))]
+    #[cfg(feature = "native")]
     Llvm,
     /// One wasm module for wasm-jit.
     Wasm,
@@ -71,11 +71,11 @@ impl Target {
     /// The value of `--simCodeTarget`.
     fn flag(self) -> &'static str {
         match self {
-            #[cfg(all(feature = "native", not(target_arch = "wasm32")))]
+            #[cfg(feature = "native")]
             Target::Native => "cranelift",
-            #[cfg(all(feature = "native", not(target_arch = "wasm32")))]
+            #[cfg(feature = "native")]
             Target::C => "C.new",
-            #[cfg(all(feature = "native", not(target_arch = "wasm32")))]
+            #[cfg(feature = "native")]
             Target::Llvm => "llvm",
             Target::Wasm => "wasm-jit",
         }
@@ -113,7 +113,7 @@ fn compile_target(
 ) -> Result<Native> {
     use crate::CodegenWasmJitFunctions::c_layout;
     match target {
-        #[cfg(all(feature = "native", not(target_arch = "wasm32")))]
+        #[cfg(feature = "native")]
         Target::Native | Target::C | Target::Llvm => {
             let old = NATIVE_TARGET.replace(target);
             let made = compile_for(sim_code, prefix, guid, linearization);
@@ -267,7 +267,11 @@ fn compile_for(
         file_prefix: sim_code.fileNamePrefix.to_string(),
         sim,
         eqs: HashMap::default(),
-        threads: openmodelica_util::Config::noProc()?.max(1) as usize,
+        // The omc of the browser has no threads.
+        threads: match cfg!(target_arch = "wasm32") {
+            true => 1,
+            false => openmodelica_util::Config::noProc()?.max(1) as usize,
+        },
         _sizes: sizes,
         sym_patterns,
         jac_dyn,
@@ -503,7 +507,8 @@ fn compile_for(
         Some(text) if WASM.with_borrow(Option::is_some) => native.include_unit = Some(text),
         Some(text) => {
             let file = format!("{}_includes.c", state.file_prefix);
-            std::fs::write(&file, text).map_err(|_| "CodegenNative: cannot write the unit of the Include code")?;
+            openmodelica_wasi::fs::write(&file, text.as_bytes())
+                .map_err(|_| "CodegenNative: cannot write the unit of the Include code")?;
             native.objects.push(file);
         }
         None => {}
@@ -1708,7 +1713,7 @@ fn run_workers_with(
     if WASM.with_borrow(Option::is_some) {
         let mut w = Worker {
             module: Backend::Wasm,
-            #[cfg(all(feature = "native", not(target_arch = "wasm32")))]
+            #[cfg(feature = "native")]
             file: String::new(),
             made: Compiled::default(),
         };
@@ -1800,9 +1805,9 @@ fn c_string(text: String) -> Field {
 
 /// Translates functions into one object file.
 enum Backend {
-    #[cfg(all(feature = "native", not(target_arch = "wasm32")))]
+    #[cfg(feature = "native")]
     Native(clif::NativeModule),
-    #[cfg(all(feature = "native", not(target_arch = "wasm32")))]
+    #[cfg(feature = "native")]
     C(c_src::CModule),
     #[cfg(all(feature = "llvm", not(target_arch = "wasm32")))]
     Llvm(llvm::LlvmModule),
@@ -1813,9 +1818,9 @@ enum Backend {
 impl Backend {
     fn define(&mut self, functions: &[Def]) -> Result<()> {
         match self {
-            #[cfg(all(feature = "native", not(target_arch = "wasm32")))]
+            #[cfg(feature = "native")]
             Backend::Native(m) => m.define(functions),
-            #[cfg(all(feature = "native", not(target_arch = "wasm32")))]
+            #[cfg(feature = "native")]
             Backend::C(m) => m.define(functions),
             #[cfg(all(feature = "llvm", not(target_arch = "wasm32")))]
             Backend::Llvm(m) => m.define(functions),
@@ -1825,9 +1830,9 @@ impl Backend {
 
     fn define_struct(&mut self, name: &str, size: usize, fields: &[(usize, Field)], writable: bool) -> Result<()> {
         match self {
-            #[cfg(all(feature = "native", not(target_arch = "wasm32")))]
+            #[cfg(feature = "native")]
             Backend::Native(m) => m.define_struct(name, size, fields, writable),
-            #[cfg(all(feature = "native", not(target_arch = "wasm32")))]
+            #[cfg(feature = "native")]
             Backend::C(m) => m.define_struct(name, size, fields, writable),
             #[cfg(all(feature = "llvm", not(target_arch = "wasm32")))]
             Backend::Llvm(m) => m.define_struct(name, size, fields, writable),
@@ -1854,14 +1859,14 @@ pub(super) fn export(name: &str) {
 
 struct Worker {
     module: Backend,
-    #[cfg(all(feature = "native", not(target_arch = "wasm32")))]
+    #[cfg(feature = "native")]
     file: String,
     made: Compiled,
 }
 
 impl Worker {
     /// A worker for the object file `file`, or for its C source.
-    #[cfg(all(feature = "native", not(target_arch = "wasm32")))]
+    #[cfg(feature = "native")]
     fn new(prefix: &str, stem: String, target: Target) -> Result<Self> {
         let (module, ext) = match target {
             Target::C => (Backend::C(c_src::CModule::new()), ".c"),
@@ -1884,7 +1889,7 @@ impl Worker {
         })
     }
 
-    #[cfg(not(all(feature = "native", not(target_arch = "wasm32"))))]
+    #[cfg(not(feature = "native"))]
     fn new(_prefix: &str, _stem: String, _target: Target) -> Result<Self> {
         Err("this omc build has neither cranelift nor C.new")
     }
@@ -1954,7 +1959,7 @@ impl Worker {
 
     fn finish(mut self) -> Result<Compiled> {
         let t = openmodelica_wasi::Instant::now();
-        #[cfg(all(feature = "native", not(target_arch = "wasm32")))]
+        #[cfg(feature = "native")]
         if self.made.defined != 0 {
             match self.module {
                 Backend::Native(m) => m.write(&self.file)?,

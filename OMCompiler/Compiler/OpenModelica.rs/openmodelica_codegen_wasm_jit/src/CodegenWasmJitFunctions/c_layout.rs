@@ -167,7 +167,7 @@ impl Layouts {
 static HOST_LAYOUTS: LazyLock<Layouts> = LazyLock::new(|| Layouts::new(&HOST));
 pub(crate) static WASM32_LAYOUTS: LazyLock<Layouts> = LazyLock::new(|| Layouts::new(&WASM32_WASIP1));
 /// The FMU runtime of a 64-bit target with an 8-byte `long`.
-#[cfg(all(feature = "native", not(target_arch = "wasm32")))]
+#[cfg(feature = "native")]
 pub(crate) static FMU_LP64_LAYOUTS: LazyLock<Layouts> = LazyLock::new(|| {
     Layouts::new(&Target {
         ptr: 8,
@@ -176,7 +176,7 @@ pub(crate) static FMU_LP64_LAYOUTS: LazyLock<Layouts> = LazyLock::new(|| {
     })
 });
 /// The FMU runtime of 64-bit Windows.
-#[cfg(all(feature = "native", not(target_arch = "wasm32")))]
+#[cfg(feature = "native")]
 pub(crate) static FMU_LLP64_LAYOUTS: LazyLock<Layouts> = LazyLock::new(|| {
     Layouts::new(&Target {
         ptr: 8,

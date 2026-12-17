@@ -4046,7 +4046,7 @@ thread_local! {
 }
 
 /// `f` with the model compiled for an FMU of `fmu_type`.
-#[cfg(all(feature = "native", not(target_arch = "wasm32")))]
+#[cfg(feature = "native")]
 pub(super) fn with_fmu_type<R>(fmu_type: &str, f: impl FnOnce() -> R) -> R {
     struct Restore(String);
     impl Drop for Restore {

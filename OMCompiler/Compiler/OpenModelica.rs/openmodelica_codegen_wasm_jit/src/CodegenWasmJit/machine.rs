@@ -34,7 +34,7 @@ pub(crate) struct Machine {
 pub(crate) enum Cpu {
     /// The one omc runs on, for a simulation executable.
     Native,
-    /// `OM_TARGET_CPU` of the OpenModelica build, for an FMU.
+    /// A CPU by name, for an FMU.
     Named(&'static str),
     /// The architecture's baseline.
     Baseline,
@@ -65,7 +65,7 @@ impl Machine {
     }
 
     /// The machine of `triple`, which links the C runtime statically.
-    #[cfg(all(feature = "native", not(target_arch = "wasm32")))]
+    #[cfg(feature = "native")]
     pub(crate) fn of_triple(triple: &'static str) -> Option<Machine> {
         let arch = match triple.split('-').next()? {
             "x86_64" => Arch::X86_64,
@@ -84,6 +84,8 @@ impl Machine {
         };
         let cpu = match option_env!("OMC_TARGET_CPU").filter(|c| !c.is_empty()) {
             Some(c) if build_arch => Cpu::Named(c),
+            // The CPU of the x86-64 runtime libraries of the other platforms.
+            _ if !build_arch && matches!(arch, Arch::X86_64) => Cpu::Named("x86-64-v2"),
             _ => Cpu::Baseline,
         };
         Some(Machine {
@@ -96,7 +98,7 @@ impl Machine {
         })
     }
 
-    #[cfg(all(feature = "native", not(target_arch = "wasm32")))]
+    #[cfg(feature = "native")]
     pub(crate) fn object_ext(self) -> &'static str {
         if self.os == Os::Windows { ".obj" } else { ".o" }
     }
