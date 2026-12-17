@@ -59,18 +59,15 @@ pub(super) struct Fmu<'a> {
 }
 
 pub(super) fn link(fmu: &Fmu, host: bool) -> Result<(), String> {
-    let exe = std::env::consts::EXE_SUFFIX;
     let home = openmodelica_util::Settings::getInstallationDirectoryPath()
         .map_err(|_| "no installation directory".to_string())?
         .to_string();
-    let lld = [
-        Some(format!("{home}/bin/lld{exe}")),
-        option_env!("OMC_LLD").map(str::to_string),
-    ]
-    .into_iter()
-    .flatten()
-    .find(|p| Path::new(p).exists())
-    .ok_or_else(|| format!("{home}/bin/lld{exe} is missing"))?;
+    let installed = super::link::installed_lld(&home);
+    let lld = [Some(installed.clone()), option_env!("OMC_LLD").map(str::to_string)]
+        .into_iter()
+        .flatten()
+        .find(|p| Path::new(p).exists())
+        .ok_or_else(|| format!("{installed} is missing"))?;
     let mut dirs = vec![format!("{home}/lib/{}/omc", fmu.platform.libdir)];
     if fmu.machine.os == Os::MacOs {
         dirs.push(format!("{home}/lib/universal-apple-darwin/omc"));
