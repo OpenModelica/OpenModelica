@@ -597,6 +597,24 @@ public
       end for;
     end toList;
 
+    function toPayloadList
+      "the entries of the row with their payload"
+      input IntMatrix m;
+      input Integer row;
+      output list<tuple<Integer, Integer>> lst = {};
+    protected
+      array<Integer> data = Vector.rawArray(m.data);
+      array<Integer> aux = Vector.rawArray(m.aux);
+      array<Integer> pstart = Vector.rawArray(m.pstart);
+      array<Integer> plen = Vector.rawArray(m.plen);
+    algorithm
+      for p in m.first[row] + m.pieces[row] - 1:-1:m.first[row] loop
+        for k in pstart[p] + plen[p] - 1:-1:pstart[p] loop
+          lst := (data[k], aux[k]) :: lst;
+        end for;
+      end for;
+    end toPayloadList;
+
     function setRow
       "replaces a row by appending its new entries to the buffer. the payload,
       if any, is not maintained"
@@ -5075,8 +5093,8 @@ public
           Solve.Status status;
           Solvability sol;
           UnorderedSet<ComponentRef> linear_set, param_set, var_set;
-          Boolean eqnIsDiscrete, eqnIsIf, eqnHasNoResidual, diffOk;
-          Option<Expression> residual_opt;
+          Boolean eqnIsDiscrete, eqnIsIf, eqnHasNoResidual;
+          Option<Expression> residual_opt, coeff;
 
         case FULL() algorithm
           for eqn_idx in UnorderedMap.valueArray(e) loop
@@ -5114,18 +5132,9 @@ public
                     // TODO more thorough analysis
                     sol := Solvability.IMPLICIT();
                   else
-                    // get the residual expression, differentiate and simplify it
-                    diffArgs.diffCref := var;
-                    try
-                      (exp, diffArgs) := Differentiate.differentiateExpressionDump(residual, diffArgs, getInstanceName());
-                      exp             := SimplifyExp.simplifyDump(exp, true, getInstanceName());
-                      diffOk          := true;
-                    else
-                      // not everything can be differentiated, e.g. functions with function inputs
-                      exp             := residual;
-                      diffOk          := false;
-                    end try;
-                    if not diffOk then
+                    (diffArgs, coeff) := Solvability.coefficient(residual, var, diffArgs, getInstanceName());
+                    exp := Util.getOptionOrDefault(coeff, residual);
+                    if isNone(coeff) then
                       sol := Solvability.IMPLICIT();
                     elseif Expression.isZero(exp) then
                       sol := Solvability.UNSOLVABLE();
@@ -6064,6 +6073,32 @@ public
         if Expression.isLiteral(coeff) then break; end if;
       end for;
     end evaluateCoefficient;
+
+    function coefficient
+      "the simplified derivative of a residual for the cref, NONE() if it cannot be
+      differentiated, e.g. functions with function inputs. Dumps with the name if given."
+      input Expression residual;
+      input ComponentRef cref;
+      input output DifferentiationArguments diffArgs;
+      output Option<Expression> coeff;
+      input String name = "";
+    protected
+      Expression exp;
+    algorithm
+      diffArgs.diffCref := cref;
+      try
+        if stringEmpty(name) then
+          (exp, diffArgs) := Differentiate.differentiateExpression(residual, diffArgs);
+          exp := SimplifyExp.simplify(exp, true);
+        else
+          (exp, diffArgs) := Differentiate.differentiateExpressionDump(residual, diffArgs, name);
+          exp := SimplifyExp.simplifyDump(exp, true, name);
+        end if;
+        coeff := SOME(exp);
+      else
+        coeff := NONE();
+      end try;
+    end coefficient;
 
     function parameterBinding
       input output Expression exp;

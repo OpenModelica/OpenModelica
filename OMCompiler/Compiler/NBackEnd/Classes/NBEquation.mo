@@ -2611,6 +2611,7 @@ public
     function getResidualExp
       input Equation eqn;
       input Boolean throwOnFail = true;
+      input Boolean dump = true "dump the simplification with -d=dumpSimplify";
       output Expression exp;
     algorithm
       exp := match eqn
@@ -2646,7 +2647,7 @@ public
 
         // returns innermost residual!
         // Ambiguous for entwined for loops!
-        case FOR_EQUATION(body = {_}) then getResidualExp(listHead(eqn.body), throwOnFail);
+        case FOR_EQUATION(body = {_}) then getResidualExp(listHead(eqn.body), throwOnFail, dump);
 
         else algorithm
           if throwOnFail then
@@ -2654,7 +2655,7 @@ public
           end if;
         then fail();
       end match;
-      exp := SimplifyExp.simplifyDump(exp, true, getInstanceName());
+      exp := if dump then SimplifyExp.simplifyDump(exp, true, getInstanceName()) else SimplifyExp.simplify(exp, true);
     end getResidualExp;
 
     function tryGetResidualExp
@@ -3293,7 +3294,9 @@ public
       list<Integer> remaining;
       Integer row_idx = 0;
     algorithm
-      if isForEquation(eqn_ptr) then
+      if isFixedArrayBodyFor(Pointer.access(eqn_ptr)) then
+        kept := sliceComplementArrayBody(eqn_ptr, indices, idx);
+      elseif isForEquation(eqn_ptr) then
         remaining := list(i for i guard(not UnorderedSet.contains(i, removed)) in 0:size(eqn_ptr) - 1);
         if not listEmpty(remaining) then
           (kept, _) := slice(eqn_ptr, remaining);
@@ -3311,6 +3314,41 @@ public
         end for;
       end if;
     end sliceComplement;
+
+    function sliceComplementArrayBody
+      "sliceComplement of a for equation with an array body: each row of the body is a
+      for equation with a scalar body, see forBodyRow."
+      input Pointer<Equation> eqn_ptr;
+      input list<Integer> indices;
+      input Pointer<Integer> idx;
+      output list<Pointer<Equation>> kept = {};
+    protected
+      Equation body;
+      Iterator iter;
+      DAE.ElementSource source;
+      EquationAttributes attr;
+      Pointer<Equation> body_ptr, row_ptr;
+      Integer iter_size, row;
+      array<list<Integer>> row_indices;
+    algorithm
+      FOR_EQUATION(iter = iter, body = {body}, source = source, attr = attr) := Pointer.access(eqn_ptr);
+      body_ptr := Pointer.create(body);
+      iter_size := Iterator.size(iter);
+      row_indices := arrayCreate(size(body_ptr), {});
+      for i in indices loop
+        row := intDiv(i, iter_size);
+        arrayUpdate(row_indices, row + 1, i - row * iter_size :: row_indices[row + 1]);
+      end for;
+      for r in 1:arrayLength(row_indices) loop
+        row_ptr := Pointer.create(FOR_EQUATION(iter_size, iter, {arrayRow(body_ptr, r - 1)}, source, attr));
+        if listEmpty(row_indices[r]) then
+          createName(row_ptr, idx, SIMULATION_STR);
+          kept := row_ptr :: kept;
+        else
+          kept := listAppend(sliceComplement(row_ptr, row_indices[r], idx), kept);
+        end if;
+      end for;
+    end sliceComplementArrayBody;
 
     function sliceFor
       input Equation body;
@@ -3395,6 +3433,19 @@ public
       end match;
     end isArrayBodyFor;
 
+    function isFixedArrayBodyFor
+      "a for equation whose body is an array equation of fixed size"
+      input Equation eqn;
+      output Boolean b;
+    algorithm
+      b := match eqn
+        local
+          Equation body;
+        case FOR_EQUATION(body = {body as ARRAY_EQUATION()}) then not Type.isResizable(body.ty);
+        else false;
+      end match;
+    end isFixedArrayBodyFor;
+
     function isSingleBodyFor
       "a for equation with a single (scalar or array) body equation"
       input Equation eqn;
@@ -3440,6 +3491,7 @@ public
       "the scalar residuals of the rows (zero based indices) of a for equation with a single (scalar or array) body"
       input Equation eqn;
       input list<Integer> indices;
+      input Boolean dump = true "dump the simplification with -d=dumpSimplify";
       output list<Expression> residuals = {};
     protected
       Iterator iter;
@@ -3455,8 +3507,8 @@ public
       n_frames  := listLength(sizes) - n_body;
       // if-equation bodies become an if-expression of the branch residuals
       body_residual := match body
-        case IF_EQUATION() then IfEquationBody.getResidualExp(body.body);
-        else Equation.getResidualExp(body);
+        case IF_EQUATION() then IfEquationBody.getResidualExp(body.body, dump);
+        else Equation.getResidualExp(body, dump = dump);
       end match;
       for idx in indices loop
         // the rows are row major w.r.t. the body dimensions followed by the iterator frames
@@ -3465,7 +3517,8 @@ public
         Iterator.createLocationReplacements(iter, listArray(List.lastN(location, n_frames)), replacements);
         residual  := Expression.map(body_residual, function Replacements.applySimpleExp(replacements = replacements));
         residual  := scalarizeElement(residual, list(Subscript.INDEX(Expression.INTEGER(l + 1)) for l in List.firstN(location, n_body)));
-        residuals := SimplifyExp.simplifyDump(residual, true, getInstanceName()) :: residuals;
+        residual  := if dump then SimplifyExp.simplifyDump(residual, true, getInstanceName()) else SimplifyExp.simplify(residual, true);
+        residuals := residual :: residuals;
       end for;
       residuals := listReverse(residuals);
     end forArrayBodyRowResiduals;
@@ -3968,6 +4021,7 @@ public
     function getResidualExp
       "if-expression of the branch residuals, needs a single equation per branch"
       input IfEquationBody body;
+      input Boolean dump = true "dump the simplification with -d=dumpSimplify";
       output Expression exp;
     protected
       Pointer<Equation> eqn_ptr;
@@ -3977,11 +4031,11 @@ public
           exp := match Pointer.access(eqn_ptr)
             local
               IfEquationBody nested;
-            case IF_EQUATION(body = nested) then getResidualExp(nested);
-            else Equation.getResidualExp(Pointer.access(eqn_ptr));
+            case IF_EQUATION(body = nested) then getResidualExp(nested, dump);
+            else Equation.getResidualExp(Pointer.access(eqn_ptr), dump = dump);
           end match;
           if isSome(body.else_if) then
-            exp := Expression.IF(Expression.typeOf(exp), body.condition, exp, getResidualExp(Util.getOption(body.else_if)));
+            exp := Expression.IF(Expression.typeOf(exp), body.condition, exp, getResidualExp(Util.getOption(body.else_if), dump));
           end if;
         then exp;
         else algorithm
