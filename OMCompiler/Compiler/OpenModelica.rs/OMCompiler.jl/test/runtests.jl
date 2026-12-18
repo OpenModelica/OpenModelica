@@ -53,6 +53,28 @@ const ROUTE_CASES::Vector{Pair{String, RouteCase}} = [
                              end M;
                            end Square;""",
                         (0.0, 1.0), [("x", 1 / 3)]),
+  #= a function's protected record with modifiers: its fields' bindings (r.a = p, r.b = 2), der(x) = -2 x =#
+  "RecordLocal" => RouteCase("""package RecordLocal
+                                  record R
+                                    Real a;
+                                    Real b;
+                                  end R;
+                                  function f
+                                    input Real p;
+                                    output Real y;
+                                  protected
+                                    R r(a = p, b = 2);
+                                  algorithm
+                                    y := r.a * r.b;
+                                    annotation(Inline = false);
+                                  end f;
+                                  model M
+                                    Real x(start = 1, fixed = true);
+                                  equation
+                                    der(x) = -f(x);
+                                  end M;
+                                end RecordLocal;""",
+                             (0.0, 1.0), [("x", exp(-2.0))]),
 ]
 
 #= Forms omc's flat model has and OMFrontend.jl's has not, or has in another shape: the lowering brings them to
