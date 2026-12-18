@@ -834,32 +834,31 @@ public
   end cyclicCores;
 
   function peel
-    "the 2-core by the rules of cyclicCores, an edge (col, 0) is not integer"
+    "the 2-core by the rules of cyclicCores, an edge (col, 0) is not integer.
+    Works on the pieces of m and its transpose: rows can share sections."
     input IntMatrix m "row -> columns";
     input Boolean coefficients "the payload of m are the coefficients, otherwise all are integer";
     input array<Boolean> opaque;
     input Integer n_cols;
     output list<CyclicCore> cores = {};
   protected
-    Integer n_rows = IntMatrix.rows(m), col, coeff;
-    array<list<tuple<Integer, Integer>>> edges = arrayCreate(n_rows, {});
-    array<list<Integer>> col_rows = arrayCreate(n_cols, {});
+    Integer n_rows = IntMatrix.rows(m), col;
+    IntMatrix mT = IntMatrix.transpose(m, n_cols);
+    array<Integer> data = IntMatrix.entries(m), aux = IntMatrix.payload(m);
+    array<Integer> pstart = IntMatrix.pieceStarts(m), plen = IntMatrix.pieceLengths(m);
+    array<Integer> dataT = IntMatrix.entries(mT);
+    array<Integer> pstartT = IntMatrix.pieceStarts(mT), plenT = IntMatrix.pieceLengths(mT);
     array<Integer> n_active = arrayCreate(n_rows, 0), degree = arrayCreate(n_cols, 0);
     array<Boolean> known = arrayCreate(n_cols, false), done = arrayCreate(n_rows, false);
     array<Boolean> eligible = arrayCreate(n_rows, false), removed = arrayCreate(n_cols, false);
     array<Boolean> row_visited = arrayCreate(n_rows, false), col_visited = arrayCreate(n_cols, false);
     list<Integer> queue = {}, rows, cols;
-    Integer r, c;
+    Integer r, c, r2;
     Boolean is_row;
     list<tuple<Integer, Boolean>> stack;
   algorithm
     for r in 1:n_rows loop
-      edges[r] := if coefficients then IntMatrix.toPayloadList(m, r) else list((c, 1) for c in IntMatrix.toList(m, r));
-      for edge in edges[r] loop
-        (col, _) := edge;
-        col_rows[col] := r :: col_rows[col];
-      end for;
-      n_active[r] := listLength(edges[r]);
+      n_active[r] := IntMatrix.rowLength(m, r);
       if n_active[r] == 1 and not opaque[r] then
         queue := r :: queue;
       end if;
@@ -870,31 +869,46 @@ public
       r :: queue := queue;
       if not done[r] and n_active[r] == 1 then
         done[r] := true;
-        for edge in edges[r] loop
-          (col, _) := edge;
-          if not known[col] then
-            known[col] := true;
-            for r2 in col_rows[col] loop
-              n_active[r2] := n_active[r2] - 1;
-              if n_active[r2] == 1 and not done[r2] and not opaque[r2] then
-                queue := r2 :: queue;
-              end if;
-            end for;
-          end if;
+        for p in m.first[r]:m.first[r] + m.pieces[r] - 1 loop
+          for k in pstart[p]:pstart[p] + plen[p] - 1 loop
+            col := data[k];
+            if not known[col] then
+              known[col] := true;
+              for pT in mT.first[col]:mT.first[col] + mT.pieces[col] - 1 loop
+                for kT in pstartT[pT]:pstartT[pT] + plenT[pT] - 1 loop
+                  r2 := dataT[kT];
+                  n_active[r2] := n_active[r2] - 1;
+                  if n_active[r2] == 1 and not done[r2] and not opaque[r2] then
+                    queue := r2 :: queue;
+                  end if;
+                end for;
+              end for;
+            end if;
+          end for;
         end for;
       end if;
     end while;
 
     // 2. rows with integer coefficients for all unknowns left
     for r in 1:n_rows loop
-      eligible[r] := not (done[r] or opaque[r]) and n_active[r] >= 2
-        and List.all(edges[r], function isIntegerOrKnown(known = known));
+      eligible[r] := not (done[r] or opaque[r]) and n_active[r] >= 2;
+      if eligible[r] and coefficients then
+        for p in m.first[r]:m.first[r] + m.pieces[r] - 1 loop
+          for k in pstart[p]:pstart[p] + plen[p] - 1 loop
+            if aux[k] == 0 and not known[data[k]] then
+              eligible[r] := false;
+            end if;
+          end for;
+        end for;
+      end if;
       if eligible[r] then
-        for edge in edges[r] loop
-          (col, _) := edge;
-          if not known[col] then
-            degree[col] := degree[col] + 1;
-          end if;
+        for p in m.first[r]:m.first[r] + m.pieces[r] - 1 loop
+          for k in pstart[p]:pstart[p] + plen[p] - 1 loop
+            col := data[k];
+            if not known[col] then
+              degree[col] := degree[col] + 1;
+            end if;
+          end for;
         end for;
       end if;
     end for;
@@ -905,19 +919,24 @@ public
       c :: queue := queue;
       if not removed[c] then
         removed[c] := true;
-        for r in col_rows[c] loop
-          if eligible[r] then
-            eligible[r] := false;
-            for edge in edges[r] loop
-              (col, _) := edge;
-              if not (known[col] or removed[col]) then
-                degree[col] := degree[col] - 1;
-                if degree[col] <= 1 then
-                  queue := col :: queue;
-                end if;
-              end if;
-            end for;
-          end if;
+        for pT in mT.first[c]:mT.first[c] + mT.pieces[c] - 1 loop
+          for kT in pstartT[pT]:pstartT[pT] + plenT[pT] - 1 loop
+            r := dataT[kT];
+            if eligible[r] then
+              eligible[r] := false;
+              for p in m.first[r]:m.first[r] + m.pieces[r] - 1 loop
+                for k in pstart[p]:pstart[p] + plen[p] - 1 loop
+                  col := data[k];
+                  if not (known[col] or removed[col]) then
+                    degree[col] := degree[col] - 1;
+                    if degree[col] <= 1 then
+                      queue := col :: queue;
+                    end if;
+                  end if;
+                end for;
+              end for;
+            end if;
+          end for;
         end for;
       end if;
     end while;
@@ -933,20 +952,25 @@ public
           (r, is_row) :: stack := stack;
           if is_row then
             rows := r :: rows;
-            for edge in edges[r] loop
-              (col, _) := edge;
-              if not (known[col] or col_visited[col]) then
-                col_visited[col] := true;
-                stack := (col, false) :: stack;
-              end if;
+            for p in m.first[r]:m.first[r] + m.pieces[r] - 1 loop
+              for k in pstart[p]:pstart[p] + plen[p] - 1 loop
+                col := data[k];
+                if not (known[col] or col_visited[col]) then
+                  col_visited[col] := true;
+                  stack := (col, false) :: stack;
+                end if;
+              end for;
             end for;
           else
             cols := r :: cols;
-            for r2 in col_rows[r] loop
-              if eligible[r2] and not row_visited[r2] then
-                row_visited[r2] := true;
-                stack := (r2, true) :: stack;
-              end if;
+            for pT in mT.first[r]:mT.first[r] + mT.pieces[r] - 1 loop
+              for kT in pstartT[pT]:pstartT[pT] + plenT[pT] - 1 loop
+                r2 := dataT[kT];
+                if eligible[r2] and not row_visited[r2] then
+                  row_visited[r2] := true;
+                  stack := (r2, true) :: stack;
+                end if;
+              end for;
             end for;
           end if;
         end while;
@@ -955,12 +979,6 @@ public
     end for;
     cores := listReverse(cores);
   end peel;
-
-  function isIntegerOrKnown
-    input tuple<Integer, Integer> edge;
-    input array<Boolean> known;
-    output Boolean b = Util.tuple22(edge) <> 0 or known[Util.tuple21(edge)];
-  end isIntegerOrKnown;
 
   uniontype ZeroRow
     "a combination of rows that has no unknown of its cyclic core left"
