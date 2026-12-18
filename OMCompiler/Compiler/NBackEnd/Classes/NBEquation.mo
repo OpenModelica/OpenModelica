@@ -2561,8 +2561,9 @@ public
     end createResidual;
 
     function multiplyOutDenominators
-      "N1/D1 = N2/D2 -> N1*D2 = N2*D1 for the denominators that contain the variables.
-      Newton cannot solve c + k/x if the root has the other sign than the start value."
+      "N1/D1 = N2/D2 -> N1*D2 = N2*D1 for the denominators that are one of the variables.
+      Newton cannot solve c + k/x if the root has the other sign than the start value.
+      Other denominators are kept: N - c*D has the additional roots N = D = 0."
       input output Equation eqn;
       input UnorderedSet<ComponentRef> vars;
     protected
@@ -2583,7 +2584,7 @@ public
     end multiplyOutDenominators;
 
     function splitDenominators
-      "splits the divisors of a scalar product that contain the variables"
+      "splits the divisors of a scalar product that are one of the variables"
       input Expression exp;
       input UnorderedSet<ComponentRef> vars;
       output Expression num;
@@ -2593,10 +2594,10 @@ public
     algorithm
       (num, den) := match exp
         case Expression.BINARY() guard Operator.getMathClassification(exp.operator) == NFOperator.MathClassification.DIVISION
-          and Adjacency.Matrix.containsLoopCref(exp.exp2, vars)
+          and isLoopVariable(exp.exp2, vars)
           then (exp.exp1, {exp.exp2});
         case Expression.MULTARY() guard Operator.getMathClassification(exp.operator) == NFOperator.MathClassification.MULTIPLICATION algorithm
-          (den, keep) := List.splitOnTrue(exp.inv_arguments, function Adjacency.Matrix.containsLoopCref(set = vars));
+          (den, keep) := List.splitOnTrue(exp.inv_arguments, function isLoopVariable(vars = vars));
           if not listEmpty(den) then
             exp.inv_arguments := keep;
             num := if listEmpty(exp.arguments) and listEmpty(keep) then Expression.makeOne(exp.operator.ty) else exp;
@@ -2607,6 +2608,12 @@ public
         else (exp, {});
       end match;
     end splitDenominators;
+
+    function isLoopVariable
+      input Expression exp;
+      input UnorderedSet<ComponentRef> vars;
+      output Boolean b = Adjacency.Matrix.isLoopCref(exp, false, vars);
+    end isLoopVariable;
 
     function getResidualExp
       input Equation eqn;
