@@ -9,6 +9,7 @@ whenAlgorithmArray.mos \
 whenAlgorithmPre.mos \
 whenAlgorithmPreCondition.mos \
 whenAlgorithmRecord.mos \
+algorithmRecordFieldSize.mos \
 experimental_initialSimplified.mos \
 initialSimplifiedBranchSizes.mos \
 discreteCallArgument.mos \
