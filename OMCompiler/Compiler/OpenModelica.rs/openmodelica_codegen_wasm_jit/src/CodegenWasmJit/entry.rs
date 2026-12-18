@@ -251,7 +251,6 @@ fn native_fmu_binaries(
     let mp = &sim_code.makefileParams;
     let libs: Vec<String> = lst(&mp.libs).map(|l| l.to_string()).collect();
     let include_dirs: Vec<String> = lst(&mp.includes).map(|l| l.to_string()).collect();
-    super::native_glue::set_fmu_type(fmu_type);
     let mut built = Vec::new();
     for p in platforms {
         let Some(machine) = super::machine::Machine::of_triple(p.triple) else {
@@ -267,9 +266,11 @@ fn native_fmu_binaries(
             super::machine::Os::Windows => &*c_layout::FMU_LLP64_LAYOUTS,
             _ => &*c_layout::FMU_LP64_LAYOUTS,
         };
-        let compiled = c_layout::with_target(layouts, || {
-            super::machine::with_machine(machine, || {
-                native::compile(sim_code, &prefix, guid, linearization, target)
+        let compiled = super::native_glue::with_fmu_type(fmu_type, || {
+            c_layout::with_target(layouts, || {
+                super::machine::with_machine(machine, || {
+                    native::compile(sim_code, &prefix, guid, linearization, target)
+                })
             })
         })?;
         let remove = || compiled.objects.iter().for_each(|o| drop(std::fs::remove_file(o)));

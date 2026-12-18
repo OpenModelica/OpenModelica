@@ -4045,9 +4045,17 @@ thread_local! {
     static FMU_TYPE: std::cell::RefCell<String> = const { std::cell::RefCell::new(String::new()) };
 }
 
+/// `f` with the model compiled for an FMU of `fmu_type`.
 #[cfg(all(feature = "native", not(target_arch = "wasm32")))]
-pub(super) fn set_fmu_type(fmu_type: &str) {
-    FMU_TYPE.set(fmu_type.to_string());
+pub(super) fn with_fmu_type<R>(fmu_type: &str, f: impl FnOnce() -> R) -> R {
+    struct Restore(String);
+    impl Drop for Restore {
+        fn drop(&mut self) {
+            FMU_TYPE.set(std::mem::take(&mut self.0));
+        }
+    }
+    let _restore = Restore(FMU_TYPE.replace(fmu_type.to_string()));
+    f()
 }
 
 /// `omc_fmu_model` of `fmi-export/fmu_model.h` (`FMUExportC.translateModel`), all
