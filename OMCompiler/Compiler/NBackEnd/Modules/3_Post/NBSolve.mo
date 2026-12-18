@@ -1778,12 +1778,7 @@ protected
       case Expression.BINARY() algorithm
         (crefFoundInRecursion, inverseInstructions, status) := solveUniqueFindInstructionsMultary(substExp,
                                Expression.MULTARY({exp.exp1, exp.exp2}, {}, exp.operator), cref, crefFound, inverseInstructions);
-        if status == Status.IMPLICIT then
-          return;
-        end if;
-        if crefFoundInRecursion then
-          crefFound := true;
-        end if;
+        crefFound := crefFound or (crefFoundInRecursion and status <> Status.IMPLICIT);
         then ();
       else algorithm
         Error.addMessage(Error.INTERNAL_ERROR, {getInstanceName() + " can only be called for Expression.BINARY with commutative operator."});
@@ -1805,12 +1800,7 @@ protected
     () := match exp
       case Expression.CAST() algorithm
         (crefFoundInRecursion, inverseInstructions, status) := solveUniqueFindInstructions(exp.exp, cref, crefFound, inverseInstructions);
-        if status == Status.IMPLICIT then
-          return;
-        end if;
-        if crefFoundInRecursion then
-          crefFound := true;
-        end if;
+        crefFound := crefFound or (crefFoundInRecursion and status <> Status.IMPLICIT);
         then ();
       else algorithm
         Error.addMessage(Error.INTERNAL_ERROR, {getInstanceName() + " can only be called for Expression.CAST."});
@@ -1833,17 +1823,17 @@ protected
     () := match exp
       case Expression.UNARY() algorithm
         (crefFoundInRecursion, inverseInstructions, status) := solveUniqueFindInstructions(exp.exp, cref, crefFound, inverseInstructions);
-            if status == Status.IMPLICIT then
-              return;
-            end if;
-            if crefFoundInRecursion then
-              // case for -(f(cref)) -> -($SUBST_CREF)
-              crefFound := true;
-              inverseInstructions := Expression.UNARY(Operator.makeUMinus(ty), substExp) :: inverseInstructions;
-            end if;
-            then ();
+        if status == Status.IMPLICIT then
+          return;
+        end if;
+        if crefFoundInRecursion then
+          // case for -(f(cref)) -> -($SUBST_CREF)
+          crefFound := true;
+          inverseInstructions := Expression.UNARY(Operator.makeUMinus(ty), substExp) :: inverseInstructions;
+        end if;
+        then ();
       else algorithm
-        Error.addMessage(Error.INTERNAL_ERROR, {getInstanceName() + " can only be called for Expression.BINARY with commutative operator."});
+        Error.addMessage(Error.INTERNAL_ERROR, {getInstanceName() + " can only be called for Expression.UNARY with operator UMINUS."});
         then fail();
     end match;
   end solveUniqueFindInstructionsUnaryUminus;

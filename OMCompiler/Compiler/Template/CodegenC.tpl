@@ -2182,19 +2182,11 @@ template functionInitSample(list<BackendDAE.TimeEvent> timeEvents, String modelN
         case SAMPLE_TIME_EVENT(__) then
           let &preExp = buffer ""
           let &sub = buffer ""
-          let forHead = match iter
-            case SOME(iter_) then (iter_ |> it =>
-              forIterator(it, contextZeroCross, &preExp, &varDecls, &varFrees, &auxFunction, &sub)
-              ;separator="\n";empty)
-            else ""
+          let forHead = forIteratorsHead(iter, contextZeroCross, &preExp, &varDecls, &varFrees, &auxFunction, &sub)
           let forBody = match iter
-            case SOME(iter_) then <<int tmp = <%(iter_ |> it =>
-              forIteratorBody(it, contextZeroCross, &preExp, &varDecls, &varFrees, &auxFunction, &sub)
-              ;separator = "")%>0<%(iter_ |> it => ")";separator = "")%>;>>
+            case SOME(iter_) then 'int tmp = <%forIteratorsFlatIndex(iter_, contextZeroCross, &preExp, &varDecls, &varFrees, &auxFunction, &sub)%>;'
             else ""
-          let forTail = match iter
-            case SOME(iter_) then (iter_ |> it => "}";separator="\n";empty)
-            else ""
+          let forTail = forIteratorsTail(iter)
           // iterated samples are stored at base + flattened iteration offset, independent of the loop order
           let baseIndex = '<%index%>'
           let sampleIndex = match iter
@@ -4839,31 +4831,14 @@ template zeroCrossingTpl(Integer index1, Exp relation, Option<list<SimIterator>>
 ::=
   let &preExp = buffer ""
   let &sub = buffer ""
-  let forHead = match iter
-    case SOME(iter_) then (iter_ |> it =>
-      forIterator(it, contextZeroCross, &preExp, &varDecls, &varFrees, &auxFunction, &sub)
-      ;separator="\n";empty)
-    else ""
+  let forHead = forIteratorsHead(iter, contextZeroCross, &preExp, &varDecls, &varFrees, &auxFunction, &sub)
   let forBody = match iter
-    case SOME(iter_) then <<int tmp = <%(iter_ |> it =>
-      forIteratorBody(it, contextZeroCross, &preExp, &varDecls, &varFrees, &auxFunction, &sub)
-      ;separator = "")%>0<%(iter_ |> it => ")";separator = "")%>;>>
+    case SOME(iter_) then 'int tmp = <%forIteratorsFlatIndex(iter_, contextZeroCross, &preExp, &varDecls, &varFrees, &auxFunction, &sub)%>;'
     else ""
   let tmp_ = match iter case SOME(iter_) then "+tmp" else ""
-  let forTail = match iter
-    case SOME(iter_) then (iter_ |> it => "}";separator="\n";empty)
-    else ""
-  // A RELATION's optionExpisASUB (see NBEvents.mo's asubTuple) records the for-loop
-  // iterator a state-event condition was originally wrapped in, so CodegenCFunctions.tpl
-  // can offset storedRelations[] per iteration. That iterator is only a genuine, in-scope
-  // C variable here when THIS zero-crossing still has its own regenerated for-loop (iter
-  // = SOME, via forHead above, using the very same iterator). When SimCode has already
-  // fully unrolled this zero-crossing into an independent scalar occurrence (iter = NONE)
-  // -- its own rel.index is then already correct on its own -- the stored iterator cref
-  // has no corresponding loop variable to reference at all, and daeExp falls back to
-  // printing the cref's bare (often source-level, e.g. "i") name, which doesn't compile
-  // (see PNlib.Test2.mos and friends). Strip it in that case; rel.index alone matches the
-  // pre-existing (working) behavior for a scalar occurrence.
+  let forTail = forIteratorsTail(iter)
+  // The iterator in the optionExpisASUB of a RELATION (NBEvents.asubTuple) is only a C variable
+  // if this zero crossing has its own for-loop; an unrolled one has the correct rel.index already.
   let zcValue = zeroCrossingValue(index1, SimCodeCodegenUtil.stripAsubIfNoIter(relation, isSome(iter)), &preExp, &varDecls, &varFrees, &auxFunction)
 
   match zcValue
@@ -5013,20 +4988,12 @@ template relationTpl(Integer index1, Exp relation, Option<list<SimIterator>> ite
 ::=
   let &preExp = buffer ""
   let &sub = buffer ""
-  let forHead = match iter
-    case SOME(iter_) then (iter_ |> it =>
-      forIterator(it, contextZeroCross, &preExp, &varDecls, &varFrees, &auxFunction, &sub)
-      ;separator="\n";empty)
-    else ""
+  let forHead = forIteratorsHead(iter, contextZeroCross, &preExp, &varDecls, &varFrees, &auxFunction, &sub)
   let forBody = match iter
-    case SOME(iter_) then <<int tmp = <%(iter_ |> it =>
-      forIteratorBody(it, contextZeroCross, &preExp, &varDecls, &varFrees, &auxFunction, &sub)
-      ;separator = "")%>0<%(iter_ |> it => ")";separator = "")%>;>>
+    case SOME(iter_) then 'int tmp = <%forIteratorsFlatIndex(iter_, contextZeroCross, &preExp, &varDecls, &varFrees, &auxFunction, &sub)%>;'
     else ""
   let tmp_ = match iter case SOME(iter_) then "+tmp" else ""
-  let forTail = match iter
-    case SOME(iter_) then (iter_ |> it => "}";separator="\n";empty)
-    else ""
+  let forTail = forIteratorsTail(iter)
   // See zeroCrossingTpl above for why this strip is needed.
   match SimCodeCodegenUtil.stripAsubIfNoIter(relation, isSome(iter))
   case exp as RELATION(__) then
@@ -5867,7 +5834,7 @@ match row
               // simple_der_for.mos). flatIdx here is sc's OWN subscript expression
               // (e.g. i1-1 for x[i1], or (1+i1)-1 for x[1+i1]), matching how columns are
               // already correctly computed from v.index + offset.
-              let flatIdx = <<<%(iters |> it => forIteratorBody(it, context, &preExp, &varDecls, &varFrees, &auxFunction, &sub) ;separator="")%>0<%(iters |> it => ")" ;separator="")%>>>
+              let flatIdx = forIteratorsFlatIndex(iters, context, &preExp, &varDecls, &varFrees, &auxFunction, &sub)
               <<
               {
                 unsigned int _wr<%k%> = (unsigned int)(<%flatIdx%>);
@@ -5939,7 +5906,7 @@ match row
                 // LSGreenH2Production.Plant windTurbine NLS); compute sc's own
                 // flattened row directly from its iterators instead, exactly like
                 // the single-WHOLEDIM-with-iterators case.
-                let flatIdx = <<<%(iters |> it => forIteratorBody(it, context, &preExp, &varDecls, &varFrees, &auxFunction, &sub) ;separator="")%>0<%(iters |> it => ")" ;separator="")%>>>
+                let flatIdx = forIteratorsFlatIndex(iters, context, &preExp, &varDecls, &varFrees, &auxFunction, &sub)
                 <<
                 {
                   unsigned int _wr<%k%> = (unsigned int)(<%flatIdx%>);
@@ -5992,7 +5959,7 @@ match row
                 else
                 // See the WHOLEDIM()::{WHOLEDIM()} case above for why this guard is
                 // needed and what flatIdx computes.
-                let flatIdx = <<<%(iters |> it => forIteratorBody(it, context, &preExp, &varDecls, &varFrees, &auxFunction, &sub) ;separator="")%>0<%(iters |> it => ")" ;separator="")%>>>
+                let flatIdx = forIteratorsFlatIndex(iters, context, &preExp, &varDecls, &varFrees, &auxFunction, &sub)
                 <<
                 {
                   unsigned int _wr<%k%> = (unsigned int)(<%flatIdx%>);
@@ -8549,6 +8516,28 @@ template forIterator(SimIterator iter, Context context, Text &preExp, Text &varD
     <%if subIterDecls then subIterDecls%>
     >>
 end forIterator;
+
+template forIteratorsHead(Option<list<SimIterator>> iter, Context context, Text &preExp, Text &varDecls, Text &varFrees, Text &auxFunction, Text &sub)
+ "The heads of nested for-loops, empty without iterators."
+::=
+  match iter
+  case SOME(iters) then (iters |> it => forIterator(it, context, &preExp, &varDecls, &varFrees, &auxFunction, &sub) ;separator="\n";empty)
+  else ""
+end forIteratorsHead;
+
+template forIteratorsTail(Option<list<SimIterator>> iter)
+ "The closing braces of nested for-loops, empty without iterators."
+::=
+  match iter
+  case SOME(iters) then (iters |> it => "}" ;separator="\n";empty)
+  else ""
+end forIteratorsTail;
+
+template forIteratorsFlatIndex(list<SimIterator> iters, Context context, Text &preExp, Text &varDecls, Text &varFrees, Text &auxFunction, Text &sub)
+ "The flattened index of the current iteration of nested for-loops."
+::=
+  <<<%(iters |> it => forIteratorBody(it, context, &preExp, &varDecls, &varFrees, &auxFunction, &sub) ;separator="")%>0<%(iters |> it => ")" ;separator="")%>>>
+end forIteratorsFlatIndex;
 
 template forIteratorBody(SimIterator iter, Context context, Text &preExp, Text &varDecls, Text &varFrees, Text &auxFunction, Text &sub)
 ::= match iter
