@@ -14,6 +14,7 @@ initialSimplifiedBranchSizes.mos \
 discreteCallArgument.mos \
 functionOutputStart.mos \
 whenTupleInit.mos \
+unfixedParameterStart.mos \
 functionOutputStartAlias.mos \
 functionAliasStartLoop.mos \
 primaryParameterFor.mos \
