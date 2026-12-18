@@ -411,7 +411,7 @@ impl CModule {
             out.push('\n');
         }
         out.push_str(&self.body);
-        std::fs::write(path, out).map_err(|_| "CodegenNative: cannot write the C file")
+        openmodelica_wasi::fs::write(path, out.as_bytes()).map_err(|_| "CodegenNative: cannot write the C file")
     }
 }
 

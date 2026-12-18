@@ -375,6 +375,16 @@ isolation headers (`wasm/coi_server.py`) or the platform list stays empty.
 The FMI simulator page uses the same compiler to add native binaries to an FMU
 someone else produced.
 
+The browser omc also exports the FMUs of `--simCodeTarget=cranelift`: it
+compiles the model for each platform and links it with `fmu-lld/lld.wasm`, lld
+built for `wasm32-wasip1`, which `wasm/fmu-lld-worker.js` runs in a worker. The
+linker comes from `-DRUST_OMC_FMU_LLD=<lld.wasm>`, or `-DRUST_OMC_FMU_LLD_KIT=ON`
+downloads the `lld-wasm32-wasip1` kit of build-deps. The runtime libraries of
+the platforms go into `fmu-libs/`, from the OpenModelica installations in
+`-DRUST_OMC_FMU_LIBS=<dir>;<dir>` (a nightly has them for every platform); lld
+fetches each one when it opens it. Without both, the simulator page offers no
+Cranelift export.
+
 The OMPlot page (`wasm/omplot`) plots and compares result files without omc:
 `openmodelica_result_web` wraps `openmodelica_result_files` — the readers and
 the `diffSimulationResults` tube comparison shared with `openmodelica_script_util`.

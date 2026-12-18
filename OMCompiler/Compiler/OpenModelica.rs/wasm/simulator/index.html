@@ -252,9 +252,15 @@
         <label class="chk"><input type="checkbox" id="daeModeFmu" /> Export the residual form <code>--daeMode</code></label>
       </div>
       <p class="modal-hint" id="daeFmuHint" hidden>Co-Simulation embeds IDA over the residuals; Model Exchange adds the draft of the <code>fmi-ls-dae</code> layered standard beside the ordinary ODE interface, which an importer opts into by setting <code>_D_daeMode</code> in Configuration Mode.</p>
-      <label>Also run natively on</label>
+      <label for="fmuCodegen">Code</label>
+      <select id="fmuCodegen">
+        <option value="wasm">wasm component</option>
+        <option value="cranelift">Cranelift, native only</option>
+      </select>
+      <label id="fmuPlatformsLabel">Also run natively on</label>
       <div class="chk-group" id="fmuPlatforms"></div>
-      <p class="modal-hint">FMI 3.0 wasm component, built around the module this model was compiled to — the export links an adapter onto it rather than translating again. Co-Simulation embeds the solver; Model Exchange leaves integration to the importer. A native platform adds a machine-code build of the same component, so importers that cannot run WebAssembly load the FMU too.</p>
+      <p class="modal-hint" id="fmuWasmHint">FMI 3.0 wasm component, built around the module this model was compiled to — the export links an adapter onto it rather than translating again. Co-Simulation embeds the solver; Model Exchange leaves integration to the importer. A native platform adds a machine-code build of the same component, so importers that cannot run WebAssembly load the FMU too.</p>
+      <p class="modal-hint" id="fmuCraneliftHint" hidden>FMI 3.0 FMU with a shared library for each platform: the model compiled by Cranelift and linked with the C runtime, as <code>--simCodeTarget=cranelift</code> exports it. The export translates the model again. Co-Simulation embeds CVODE or explicit Euler.</p>
       <p class="modal-hint" id="csOnlyHint" hidden>Co-Simulation on its own is translated separately, so that export takes as long as a compile: it needs the output derivatives <code>fmi3GetOutputDerivatives</code> answers from, which only a pure Co-Simulation translation carries.</p>
     </div>
     <div class="modal-foot">
@@ -270,6 +276,7 @@ import { AnimView } from '../anim/anim-view.js';
 import { COLORS, createCharts, escapeHtml, unitHTML, unitLabel } from '../plot.js';
 import { toDisplay, fromDisplay, scale, relative } from '../units.js';
 import { attachFmuAot } from '../fmu-aot.js';
+import { attachFmuLld } from '../fmu-lld.js';
 import { bindModal, downloadBlob } from '../ui.js';
 import { setErrorText } from '../wasm-stack.js';
 // The omc compiler runs in Web Workers (omc-worker.js), not on this thread, so
@@ -452,6 +459,7 @@ function makeWorker(tag) {
   // A worker cannot spawn the FMU compiler itself; connect it to the shared one
   // before `init`, so the platform list is known by then.
   attachFmuAot(w);
+  attachFmuLld(w);
   return w;
 }
 // The library is downloaded after the first run and loaded when the page is
@@ -609,8 +617,12 @@ const PLATFORM_NAMES = {
   'x86_64-windows': 'Windows x86-64', 'aarch64-windows': 'Windows ARM64',
   'x86_64-darwin': 'macOS x86-64', 'aarch64-darwin': 'macOS ARM64',
 };
+// The platforms of each kind of native code: `wasm` from fmuPlatforms, `cranelift`
+// from the platforms whose runtime libraries are in the bundle (see fmu-lld.js).
+const nativePlatforms = { wasm: [], cranelift: [] };
 function fillPlatforms(values) {
   const group = el('fmuPlatforms');
+  const checked = new Set([...group.querySelectorAll('input:checked')].map((c) => c.value));
   if (!values || !values.length) {
     group.replaceChildren(Object.assign(document.createElement('span'), {
       className: 'modal-hint',
@@ -619,7 +631,8 @@ function fillPlatforms(values) {
     return;
   }
   group.replaceChildren(...values.map((p) => {
-    const box = Object.assign(document.createElement('input'), { type: 'checkbox', value: p });
+    const box = Object.assign(document.createElement('input'), { type: 'checkbox', value: p, checked: checked.has(p) });
+    box.addEventListener('change', syncExportDialog);
     const label = Object.assign(document.createElement('label'), { className: 'chk' });
     label.append(box, ' ' + (PLATFORM_NAMES[p] || p));
     return label;
@@ -1252,7 +1265,7 @@ runBtn.addEventListener('click', () => { if (running) cancelRun(); else run('ful
 
 const exportBtn = el('exportFmu');
 let exporting = false;
-async function exportFmu({ fmuType, method, platforms, daeMode }) {
+async function exportFmu({ fmuType, method, platforms, codegen, daeMode }) {
   if (running || exporting) return;
   const text = srcEl.value;
   if (touchesModelica(text)) return fail('Refusing to modify the Modelica library — rename the class or remove any "within Modelica" clause.');
@@ -1277,7 +1290,7 @@ async function exportFmu({ fmuType, method, platforms, daeMode }) {
       if (!lm.ok) return fail(lm.error);
       name = lm.name;
     }
-    const r = await call(worker, 'exportFmu', { name, fmuType, method, platforms, daeMode });
+    const r = await call(worker, 'exportFmu', { name, fmuType, method, platforms, codegen, daeMode });
     if (r.cancelled) { setStatus('Export cancelled.'); return; }
     if (!r.ok) return fail(r.error);
     downloadBlob(r.filename, r.bytes);
@@ -1288,6 +1301,20 @@ async function exportFmu({ fmuType, method, platforms, daeMode }) {
 
 // FMU export dialog: pick interface(s) and (for CS) the embedded solver.
 const exportBackdrop = el('exportBackdrop'), fmiMe = el('fmiMe'), fmiCs = el('fmiCs'), csSolver = el('csSolver');
+const fmuCodegen = el('fmuCodegen');
+// The solvers that the C runtime of a Cranelift FMU embeds.
+const C_CS_SOLVERS = ['cvode', 'euler'];
+function syncCodegen() {
+  const cranelift = fmuCodegen.value === 'cranelift';
+  fillPlatforms(nativePlatforms[fmuCodegen.value]);
+  el('fmuPlatformsLabel').textContent = cranelift ? 'Platforms' : 'Also run natively on';
+  el('fmuWasmHint').hidden = cranelift;
+  el('fmuCraneliftHint').hidden = !cranelift;
+  for (const o of csSolver.options) o.disabled = cranelift && !C_CS_SOLVERS.includes(o.value);
+  if (csSolver.selectedOptions[0]?.disabled) csSolver.value = C_CS_SOLVERS[0];
+  syncExportDialog();
+}
+fmuCodegen.addEventListener('change', syncCodegen);
 function syncExportDialog() {
   // Only a pure Co-Simulation export needs its own translation; every other
   // combination is served by the one the model was compiled with.
@@ -1295,7 +1322,8 @@ function syncExportDialog() {
   // DAE mode commits the embedded solver to IDA too — nothing else steps residuals.
   if (daeEl.checked && [...csSolver.options].some((o) => o.value === 'ida')) csSolver.value = 'ida';
   csSolver.disabled = !fmiCs.checked || daeEl.checked;
-  el('exportGo').disabled = !(fmiMe.checked || fmiCs.checked);
+  const platformChecked = !!el('fmuPlatforms').querySelector('input:checked');
+  el('exportGo').disabled = !(fmiMe.checked || fmiCs.checked) || (fmuCodegen.value === 'cranelift' && !platformChecked);
 }
 const exportDialog = bindModal(exportBackdrop, {
   onOpen: () => { if (exportBtn.disabled) return false; syncExportDialog(); },
@@ -1308,9 +1336,10 @@ el('exportGo').addEventListener('click', () => {
   const fmuType = fmiMe.checked && fmiCs.checked ? 'me_cs' : (fmiCs.checked ? 'cs' : 'me');
   const method = fmiCs.checked ? csSolver.value : undefined;
   const platforms = [...el('fmuPlatforms').querySelectorAll('input:checked')].map((c) => c.value);
-  if (el('fmuSaveDefault').checked) saveFmuDefaults({ fmuType, method: csSolver.value, platforms });
+  const codegen = fmuCodegen.value;
+  if (el('fmuSaveDefault').checked) saveFmuDefaults({ fmuType, method: csSolver.value, platforms, codegen });
   exportDialog.close();
-  exportFmu({ fmuType, method, platforms, daeMode: daeEl.checked });
+  exportFmu({ fmuType, method, platforms, codegen, daeMode: daeEl.checked });
 });
 
 // "Save as default" keeps the choices of the dialog in the browser. DAE mode is
@@ -1327,6 +1356,8 @@ function restoreFmuDefaults() {
   fmiMe.checked = d.fmuType !== 'cs';
   fmiCs.checked = d.fmuType !== 'me';
   if ([...csSolver.options].some((o) => o.value === d.method)) csSolver.value = d.method;
+  if ([...fmuCodegen.options].some((o) => o.value === d.codegen && !o.disabled)) fmuCodegen.value = d.codegen;
+  syncCodegen();
   for (const box of el('fmuPlatforms').querySelectorAll('input')) box.checked = (d.platforms || []).includes(box.value);
 }
 
@@ -1427,7 +1458,10 @@ window.addEventListener('message', (event) => {
     if (!v || !v.ok) return setStatus('omc_init() failed — see the devtools console.', 'err');
     fillSolverMenus(v.solverOptions);
     fillCsSolvers(v.fmuCsSolvers);
-    fillPlatforms(v.fmuPlatforms);
+    nativePlatforms.wasm = v.fmuPlatforms || [];
+    nativePlatforms.cranelift = v.fmuLldPlatforms || [];
+    fmuCodegen.querySelector('option[value="cranelift"]').disabled = !nativePlatforms.cranelift.length;
+    syncCodegen();
     restoreFmuDefaults();
     runBtn.disabled = false;
     el('exportFmu').disabled = false;

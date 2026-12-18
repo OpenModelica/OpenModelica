@@ -54,7 +54,7 @@ export function compileForPlatform(component, triple) {
 
 const LOADERS = new URL('./fmu-loaders/', import.meta.url).href;
 
-function readSync(url, type) {
+export function readSync(url, type) {
   const xhr = new XMLHttpRequest();
   xhr.open('GET', url, false);
   if (type) xhr.responseType = type;
@@ -111,7 +111,7 @@ function park(ctl) {
 
 // The bytes the compiler staged for us: its length first, then a shared buffer of
 // exactly that size for it to copy into (we are parked, so it cannot hand us one).
-function take(port, ctl) {
+export function take(port, ctl) {
   park(ctl);
   const state = Atomics.load(ctl, 0);
   const buf = new SharedArrayBuffer(Atomics.load(ctl, 1));

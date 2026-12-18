@@ -8,6 +8,8 @@
 
 use std::path::{Path, PathBuf};
 
+use openmodelica_wasi::fs;
+
 use super::machine::{Arch, Machine, Os};
 use super::native_fmu::Platform;
 
@@ -63,16 +65,8 @@ pub(super) fn link(fmu: &Fmu, host: bool) -> Result<(), String> {
     let home = openmodelica_util::Settings::getInstallationDirectoryPath()
         .map_err(|_| "no installation directory".to_string())?
         .to_string();
-    let installed = super::link::installed_lld(&home);
-    let lld = [Some(installed.clone()), option_env!("OMC_LLD").map(str::to_string)]
-        .into_iter()
-        .flatten()
-        .find(|p| Path::new(p).exists())
-        .ok_or_else(|| format!("{installed} is missing"))?;
-    let mut dirs = vec![format!("{home}/lib/{}/omc", fmu.platform.libdir)];
-    if fmu.machine.os == Os::MacOs {
-        dirs.push(format!("{home}/lib/universal-apple-darwin/omc"));
-    }
+    let lld = find_lld(&home)?;
+    let mut dirs = runtime_dirs(&home, fmu.platform, fmu.machine.os);
     if host {
         dirs.push(format!("{home}/lib/{}/omc", openmodelica_util::Autoconf::triple));
         dirs.extend(
@@ -81,18 +75,7 @@ pub(super) fn link(fmu: &Fmu, host: bool) -> Result<(), String> {
                 .filter_map(|f| Some(f.trim().replace('"', "").strip_prefix("-L")?.to_string())),
         );
     }
-    let find = |name: &str| -> Option<String> {
-        dirs.iter()
-            .flat_map(|d| {
-                [
-                    format!("lib{name}.a"),
-                    format!("{name}.lib"),
-                    format!("{name}_static.lib"),
-                ]
-                .map(|f| format!("{d}/{f}"))
-            })
-            .find(|f| Path::new(f).is_file())
-    };
+    let find = |name: &str| find_library(&dirs, name);
     let missing = |name: &str| {
         format!(
             "the {name} library for {} is not in {}; install the OpenModelica build that has the FMU libraries of every platform",
@@ -100,12 +83,7 @@ pub(super) fn link(fmu: &Fmu, host: bool) -> Result<(), String> {
         )
     };
     let mut libs = Vec::new();
-    let compat: &[&str] = if fmu.machine.os == Os::Windows {
-        &["SimulationRuntimeFMICompat"]
-    } else {
-        &[]
-    };
-    for name in RUNTIME.iter().chain(compat) {
+    for name in runtime(fmu.machine.os) {
         libs.push(find(name).ok_or_else(|| missing(name))?);
     }
     for flag in fmu.libs {
@@ -134,13 +112,14 @@ pub(super) fn link(fmu: &Fmu, host: bool) -> Result<(), String> {
     }
     let tmp = scratch_dir()?;
     let mut args: Vec<String> = Vec::new();
-    let out = fmu.out.to_string_lossy().to_string();
+    let out = absolute(&fmu.out.to_string_lossy());
+    let objects: Vec<String> = fmu.objects.iter().map(|o| absolute(o)).collect();
     let file_name = format!("{}{}", fmu.model_id, fmu.platform.ext);
     match fmu.machine.os {
         Os::Linux => {
             let script = tmp.join(format!("{}.ver", fmu.model_id));
             let globals: String = fmu.apis.iter().map(|a| format!("{a}*; ")).collect();
-            std::fs::write(&script, format!("{{ global: {globals}local: *; }};\n")).map_err(|e| e.to_string())?;
+            write(&script, format!("{{ global: {globals}local: *; }};\n").as_bytes())?;
             args.extend(
                 [
                     "-flavor",
@@ -163,7 +142,7 @@ pub(super) fn link(fmu: &Fmu, host: bool) -> Result<(), String> {
             for api in fmu.apis {
                 args.extend(["-u".into(), entry(api).to_string()]);
             }
-            args.extend(fmu.objects.iter().cloned());
+            args.extend(objects.iter().cloned());
             args.push("--start-group".into());
             args.extend(libs);
             // The functions of a 128-bit long double that a C compiler takes
@@ -177,14 +156,14 @@ pub(super) fn link(fmu: &Fmu, host: bool) -> Result<(), String> {
                 [format!("libclang_rt.builtins-{arch}.a"), "libgcc.a".to_string()]
                     .iter()
                     .map(|f| format!("{}/{f}", dirs[0]))
-                    .find(|f| Path::new(f).is_file()),
+                    .find(|f| available(f)),
             );
             args.push("--end-group".into());
             args.extend(c_library_stubs(&lld, fmu.machine.arch)?);
         }
         Os::MacOs => {
             let tbd = tmp.join("libSystem.tbd");
-            std::fs::write(&tbd, LIB_SYSTEM_TBD).map_err(|e| e.to_string())?;
+            write(&tbd, LIB_SYSTEM_TBD.as_bytes())?;
             args.extend(
                 [
                     "-flavor",
@@ -217,7 +196,7 @@ pub(super) fn link(fmu: &Fmu, host: bool) -> Result<(), String> {
                 args.extend(["-exported_symbol".into(), format!("_{api}*")]);
                 args.extend(["-u".into(), format!("_{}", entry(api))]);
             }
-            args.extend(fmu.objects.iter().cloned());
+            args.extend(objects.iter().cloned());
             args.extend(libs);
             args.push(tbd.to_string_lossy().to_string());
         }
@@ -246,7 +225,7 @@ pub(super) fn link(fmu: &Fmu, host: bool) -> Result<(), String> {
             for api in fmu.apis {
                 args.push(format!("/include:{}", entry(api)));
             }
-            args.extend(fmu.objects.iter().cloned());
+            args.extend(objects.iter().cloned());
             args.extend(libs.into_iter().map(|l| match l.strip_prefix("-l") {
                 Some(name) => format!("{name}.lib"),
                 None => l,
@@ -256,32 +235,309 @@ pub(super) fn link(fmu: &Fmu, host: bool) -> Result<(), String> {
             args.extend(windows_oldnames(&home)?);
         }
     }
-    if let Some(dir) = fmu.out.parent() {
-        std::fs::create_dir_all(dir).map_err(|e| format!("{}: {e}", dir.display()))?;
+    if let Some(dir) = Path::new(&out).parent() {
+        fs::create_dir_all(&dir.to_string_lossy()).map_err(|e| format!("{}: {e}", dir.display()))?;
     }
     let rsp = tmp.join(format!("{}.{}.rsp", fmu.model_id, fmu.platform.fmi));
     let (flavor, rest) = args.split_at(2);
-    std::fs::write(&rsp, rest.iter().map(|a| quote(a)).collect::<Vec<_>>().join("\n")).map_err(|e| e.to_string())?;
-    let run = std::process::Command::new(&lld)
-        .args(flavor)
-        .arg(format!("@{}", rsp.display()))
-        .output()
-        .map_err(|e| format!("{lld}: {e}"))?;
-    if !run.status.success() {
+    write(
+        &rsp,
+        rest.iter().map(|a| quote(a)).collect::<Vec<_>>().join("\n").as_bytes(),
+    )?;
+    let mut call = flavor.to_vec();
+    call.push(format!("@{}", rsp.display()));
+    let run = run_lld(&lld, &call)?;
+    if !run.ok {
         return Err(format!(
-            "{lld} {} @{}:\n{}{}",
+            "{lld} {} @{}:\n{}",
             flavor.join(" "),
             rsp.display(),
-            String::from_utf8_lossy(&run.stdout),
-            String::from_utf8_lossy(&run.stderr)
+            run.output
         ));
     }
     Ok(())
 }
 
+/// The FMU platforms that this omc links: those with lld and all the runtime
+/// libraries in the installation.
+pub(super) fn platforms() -> Vec<&'static str> {
+    let Ok(home) = openmodelica_util::Settings::getInstallationDirectoryPath() else {
+        return Vec::new();
+    };
+    if find_lld(&home).is_err() {
+        return Vec::new();
+    }
+    super::native_fmu::PLATFORMS
+        .iter()
+        .filter(|p| {
+            Machine::of_triple(p.triple).is_some_and(|m| {
+                let dirs = runtime_dirs(&home, p, m.os);
+                runtime(m.os).all(|name| find_library(&dirs, name).is_some())
+            })
+        })
+        .map(|p| p.fmi)
+        .collect()
+}
+
+fn runtime(os: Os) -> impl Iterator<Item = &'static &'static str> {
+    let compat: &[&str] = match os {
+        Os::Windows => &["SimulationRuntimeFMICompat"],
+        _ => &[],
+    };
+    RUNTIME.iter().chain(compat)
+}
+
+fn runtime_dirs(home: &str, platform: &Platform, os: Os) -> Vec<String> {
+    let mut dirs = vec![format!("{home}/lib/{}/omc", platform.libdir)];
+    if os == Os::MacOs {
+        dirs.push(format!("{home}/lib/universal-apple-darwin/omc"));
+    }
+    dirs
+}
+
+fn find_library(dirs: &[String], name: &str) -> Option<String> {
+    dirs.iter()
+        .flat_map(|d| {
+            [
+                format!("lib{name}.a"),
+                format!("{name}.lib"),
+                format!("{name}_static.lib"),
+            ]
+            .map(|f| format!("{d}/{f}"))
+        })
+        .find(|f| available(f))
+}
+
+/// `path` relative to the working directory of omc, which a WASI lld does not share.
+fn absolute(path: &str) -> String {
+    match Path::new(path).is_absolute() {
+        true => path.to_string(),
+        false => match fs::cwd() {
+            Ok(cwd) => format!("{}/{path}", cwd.trim_end_matches('/')),
+            Err(_) => path.to_string(),
+        },
+    }
+}
+
+fn write(path: &Path, bytes: &[u8]) -> Result<(), String> {
+    fs::write(&path.to_string_lossy(), bytes).map_err(|e| format!("{}: {e}", path.display()))
+}
+
+/// What lld printed, and whether it succeeded.
+struct Run {
+    ok: bool,
+    output: String,
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+fn find_lld(home: &str) -> Result<String, String> {
+    let installed = super::link::installed_lld(home);
+    [Some(installed.clone()), option_env!("OMC_LLD").map(str::to_string)]
+        .into_iter()
+        .flatten()
+        .find(|p| Path::new(p).exists())
+        .ok_or_else(|| format!("{installed} is missing"))
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+fn run_lld(lld: &str, args: &[String]) -> Result<Run, String> {
+    let run = std::process::Command::new(lld)
+        .args(args)
+        .output()
+        .map_err(|e| format!("{lld}: {e}"))?;
+    Ok(Run {
+        ok: run.status.success(),
+        output: format!(
+            "{}{}",
+            String::from_utf8_lossy(&run.stdout),
+            String::from_utf8_lossy(&run.stderr)
+        ),
+    })
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+fn read_home_file(path: &str) -> std::io::Result<Vec<u8>> {
+    fs::read(path)
+}
+
+/// The lld of the page, in a worker, and the files of the installation, which
+/// the store of a browser omc does not have. Paths of `home_file` and `has` are
+/// relative to the installation directory.
+#[cfg(target_arch = "wasm32")]
+#[derive(Clone, Copy)]
+pub struct LldHost {
+    /// The arguments, the installation directory, and the files of the store
+    /// that the arguments name ([`pack`]) in; `[ok]` + [`pack`] of what lld
+    /// printed and of the files it wrote, out.
+    pub run: fn(&[String], &str, &[u8]) -> std::result::Result<Vec<u8>, String>,
+    pub home_file: fn(&str) -> Option<Vec<u8>>,
+    pub has: fn(&str) -> bool,
+}
+
+#[cfg(target_arch = "wasm32")]
+thread_local! {
+    static LLD: std::cell::Cell<Option<LldHost>> = const { std::cell::Cell::new(None) };
+}
+
+#[cfg(target_arch = "wasm32")]
+pub fn set_lld(host: LldHost) {
+    LLD.set(Some(host));
+}
+
+#[cfg(target_arch = "wasm32")]
+fn find_lld(_home: &str) -> Result<String, String> {
+    match LLD.get() {
+        Some(_) => Ok("lld".to_string()),
+        None => Err("this omc has no linker".to_string()),
+    }
+}
+
+#[cfg(target_arch = "wasm32")]
+fn home_relative(path: &str) -> Option<String> {
+    let home = openmodelica_util::Settings::getInstallationDirectoryPath().ok()?;
+    Some(
+        path.strip_prefix(home.trim_end_matches('/'))?
+            .trim_start_matches('/')
+            .to_string(),
+    )
+}
+
+/// Whether the store or the installation has the file `path`.
+#[cfg(target_arch = "wasm32")]
+fn available(path: &str) -> bool {
+    fs::is_file(path)
+        || LLD
+            .get()
+            .zip(home_relative(path))
+            .is_some_and(|(host, rel)| (host.has)(&rel))
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+fn available(path: &str) -> bool {
+    fs::is_file(path)
+}
+
+#[cfg(target_arch = "wasm32")]
+fn run_lld(_lld: &str, args: &[String]) -> Result<Run, String> {
+    let host = LLD.get().ok_or("this omc has no linker")?;
+    let home = openmodelica_util::Settings::getInstallationDirectoryPath()
+        .map_err(|_| "no installation directory".to_string())?;
+    let mut inputs: Vec<(String, Vec<u8>)> = Vec::new();
+    let mut pending = args.to_vec();
+    while let Some(arg) = pending.pop() {
+        for path in named_files(&arg) {
+            if inputs.iter().any(|(p, _)| *p == path) {
+                continue;
+            }
+            let Ok(bytes) = fs::read(&path) else { continue };
+            if arg.strip_prefix('@') == Some(path.as_str()) {
+                let text = String::from_utf8_lossy(&bytes);
+                pending.extend(text.lines().map(|l| l.trim_matches('"').to_string()));
+            }
+            inputs.push((path, bytes));
+        }
+    }
+    let result = (host.run)(args, &home, &pack(&inputs))?;
+    let (&ok, rest) = result.split_first().ok_or("lld: no result")?;
+    let mut files = unpack(rest)?.into_iter();
+    let output = files
+        .next()
+        .map(|(_, text)| String::from_utf8_lossy(&text).into_owned())
+        .unwrap_or_default();
+    for (path, bytes) in files {
+        if let Some(dir) = Path::new(&path).parent() {
+            let _ = fs::create_dir_all(&dir.to_string_lossy());
+        }
+        fs::write(&path, &bytes).map_err(|e| format!("{path}: {e}"))?;
+    }
+    Ok(Run { ok: ok != 0, output })
+}
+
+/// The paths an argument of lld may name: itself, or what follows `@`, `=` or
+/// the `:` of a `/option:`.
+#[cfg(target_arch = "wasm32")]
+fn named_files(arg: &str) -> Vec<String> {
+    let mut paths = vec![arg.to_string()];
+    if let Some(p) = arg.strip_prefix('@') {
+        paths.push(p.to_string());
+    }
+    if let Some((_, p)) = arg.split_once('=') {
+        paths.push(p.to_string());
+    }
+    if arg.starts_with('/')
+        && let Some((_, p)) = arg.split_once(':')
+    {
+        paths.push(p.to_string());
+    }
+    paths.retain(|p| fs::is_file(p));
+    paths
+}
+
+/// `u32` count, then for each file a `u32` length and the path, a `u32` length
+/// and the bytes; little-endian.
+#[cfg(target_arch = "wasm32")]
+fn pack(files: &[(String, Vec<u8>)]) -> Vec<u8> {
+    let mut out = (files.len() as u32).to_le_bytes().to_vec();
+    for (path, bytes) in files {
+        out.extend((path.len() as u32).to_le_bytes());
+        out.extend(path.as_bytes());
+        out.extend((bytes.len() as u32).to_le_bytes());
+        out.extend(bytes);
+    }
+    out
+}
+
+#[cfg(target_arch = "wasm32")]
+fn unpack(mut b: &[u8]) -> Result<Vec<(String, Vec<u8>)>, String> {
+    fn take<'a>(b: &mut &'a [u8], n: usize) -> Result<&'a [u8], String> {
+        if b.len() < n {
+            return Err("lld: truncated result".to_string());
+        }
+        let (head, rest) = b.split_at(n);
+        *b = rest;
+        Ok(head)
+    }
+    let word = |b: &mut &[u8]| -> Result<usize, String> {
+        Ok(u32::from_le_bytes(take(b, 4)?.try_into().unwrap_or_default()) as usize)
+    };
+    let n = word(&mut b)?;
+    let mut files = Vec::with_capacity(n);
+    for _ in 0..n {
+        let len = word(&mut b)?;
+        let path = String::from_utf8_lossy(take(&mut b, len)?).into_owned();
+        let len = word(&mut b)?;
+        files.push((path, take(&mut b, len)?.to_vec()));
+    }
+    Ok(files)
+}
+
+#[cfg(target_arch = "wasm32")]
+fn read_home_file(path: &str) -> std::io::Result<Vec<u8>> {
+    fs::read(path).or_else(|e| {
+        let host = LLD.get().ok_or(e)?;
+        home_relative(path)
+            .and_then(|rel| (host.home_file)(&rel))
+            .ok_or_else(|| std::io::Error::new(std::io::ErrorKind::NotFound, path.to_string()))
+    })
+}
+
+/// The omc of the browser has no C compiler.
+#[cfg(target_arch = "wasm32")]
+pub(super) fn compile_c(
+    _platform: &'static Platform,
+    _os: Os,
+    _host_cc: Option<&str>,
+    _cflags: &str,
+    _include_dirs: &[String],
+    _source: &str,
+) -> Result<String, String> {
+    Err("the omc in the browser has no C compiler".to_string())
+}
+
 /// Compiles `source`, C code of the model, to an object for `platform`: with
 /// `host_cc`, the C compiler and `cflags` of the model, for the platform omc
 /// runs on, else with the cross compiler of the platform in PATH.
+#[cfg(not(target_arch = "wasm32"))]
 pub(super) fn compile_c(
     platform: &'static Platform,
     os: Os,
@@ -348,9 +604,19 @@ fn quote(arg: &str) -> String {
 
 /// A directory of this process for the files of the links.
 fn scratch_dir() -> Result<PathBuf, String> {
-    let dir = std::env::temp_dir().join(format!("omc-fmu-link-{}", std::process::id()));
-    std::fs::create_dir_all(&dir).map_err(|e| format!("{}: {e}", dir.display()))?;
+    let dir = scratch_root();
+    fs::create_dir_all(&dir.to_string_lossy()).map_err(|e| format!("{}: {e}", dir.display()))?;
     Ok(dir)
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+fn scratch_root() -> PathBuf {
+    std::env::temp_dir().join(format!("omc-fmu-link-{}", std::process::id()))
+}
+
+#[cfg(target_arch = "wasm32")]
+fn scratch_root() -> PathBuf {
+    PathBuf::from("/tmp/omc-fmu-link")
 }
 
 /// libSystem with no symbols: the FMU depends on it, and `dynamic_lookup`
@@ -368,7 +634,7 @@ current-version: 1351
 fn c_library_stubs(lld: &str, arch: Arch) -> Result<Vec<String>, String> {
     use object::write::Object;
     let dir = scratch_dir()?.join(format!("{arch:?}"));
-    std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
+    fs::create_dir_all(&dir.to_string_lossy()).map_err(|e| e.to_string())?;
     let empty = dir.join("empty.o");
     let format = match arch {
         Arch::X86_64 => object::Architecture::X86_64,
@@ -377,19 +643,22 @@ fn c_library_stubs(lld: &str, arch: Arch) -> Result<Vec<String>, String> {
     let bytes = Object::new(object::BinaryFormat::Elf, format, object::Endianness::Little)
         .write()
         .map_err(|e| e.to_string())?;
-    std::fs::write(&empty, bytes).map_err(|e| e.to_string())?;
+    write(&empty, &bytes)?;
     let mut stubs = Vec::new();
     for soname in ["libm.so.6", "libpthread.so.0", "libdl.so.2", "libc.so.6"] {
         let stub = dir.join(soname);
-        if !stub.exists() {
-            let run = std::process::Command::new(lld)
-                .args(["-flavor", "gnu", "-shared", "-soname", soname, "-o"])
-                .arg(&stub)
-                .arg(&empty)
-                .output()
-                .map_err(|e| format!("{lld}: {e}"))?;
-            if !run.status.success() {
-                return Err(String::from_utf8_lossy(&run.stderr).to_string());
+        if !fs::is_file(&stub.to_string_lossy()) {
+            let args = ["-flavor", "gnu", "-shared", "-soname", soname, "-o"]
+                .map(str::to_string)
+                .into_iter()
+                .chain([
+                    stub.to_string_lossy().into_owned(),
+                    empty.to_string_lossy().into_owned(),
+                ])
+                .collect::<Vec<_>>();
+            let run = run_lld(lld, &args)?;
+            if !run.ok {
+                return Err(run.output);
             }
         }
         stubs.push(stub.to_string_lossy().to_string());
@@ -401,21 +670,24 @@ fn c_library_stubs(lld: &str, arch: Arch) -> Result<Vec<String>, String> {
 /// module-definition files.
 fn windows_import_libs(lld: &str, home: &str, machine: &str) -> Result<Vec<String>, String> {
     let dir = scratch_dir()?.join(machine);
-    std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
+    fs::create_dir_all(&dir.to_string_lossy()).map_err(|e| e.to_string())?;
     let mut libs = Vec::new();
     for dll in WINDOWS_DLLS {
         let def = format!("{home}/share/omc/runtime/c/windows/{dll}.def");
         let lib = dir.join(format!("{dll}.lib"));
-        if !lib.exists() {
-            let run = std::process::Command::new(lld)
-                .args(["-flavor", "link", "/lib", "/nologo"])
-                .arg(format!("/machine:{machine}"))
-                .arg(format!("/def:{def}"))
-                .arg(format!("/out:{}", lib.display()))
-                .output()
-                .map_err(|e| format!("{lld}: {e}"))?;
-            if !run.status.success() {
-                return Err(format!("{def}: {}", String::from_utf8_lossy(&run.stderr)));
+        if !fs::is_file(&lib.to_string_lossy()) {
+            let args = [
+                "-flavor".to_string(),
+                "link".to_string(),
+                "/lib".to_string(),
+                "/nologo".to_string(),
+                format!("/machine:{machine}"),
+                format!("/def:{def}"),
+                format!("/out:{}", lib.display()),
+            ];
+            let run = run_lld(lld, &args)?;
+            if !run.ok {
+                return Err(format!("{def}: {}", run.output));
             }
         }
         libs.push(lib.to_string_lossy().to_string());
@@ -426,7 +698,8 @@ fn windows_import_libs(lld: &str, home: &str, machine: &str) -> Result<Vec<Strin
 /// The aliases of oldnames.lib, e.g. of `mkdir` for `_mkdir`, as lld options.
 fn windows_oldnames(home: &str) -> Result<Vec<String>, String> {
     let file = format!("{home}/share/omc/runtime/c/windows/oldnames.txt");
-    let text = std::fs::read_to_string(&file).map_err(|e| format!("{file}: {e}"))?;
+    let text = read_home_file(&file).map_err(|e| format!("{file}: {e}"))?;
+    let text = String::from_utf8_lossy(&text);
     Ok(text
         .lines()
         .filter_map(|l| l.split_once(' '))
@@ -441,5 +714,5 @@ fn windows_oldnames(home: &str) -> Result<Vec<String>, String> {
 
 /// Removes the files of the links of this process.
 pub(super) fn clean_up() {
-    let _ = std::fs::remove_dir_all(std::env::temp_dir().join(format!("omc-fmu-link-{}", std::process::id())));
+    let _ = fs::remove_dir_all(&scratch_root().to_string_lossy());
 }

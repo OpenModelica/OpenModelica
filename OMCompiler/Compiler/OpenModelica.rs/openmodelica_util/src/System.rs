@@ -985,14 +985,19 @@ pub fn removeDirectory(inString: ArcStr) -> bool {
 #[cfg(target_arch = "wasm32")]
 fn wasm_remove_path(path: &str) -> bool {
     if let Some((pre, post)) = path.split_once('*') {
+        let pre = match pre.is_empty() || pre.ends_with('/') {
+            true => format!("{}/", openmodelica_wasi::normalize(pre).trim_end_matches('/')),
+            false => openmodelica_wasi::normalize(pre),
+        };
         for f in openmodelica_wasi::list() {
-            if f.len() >= pre.len() + post.len() && f.starts_with(pre) && f.ends_with(post) {
+            if f.len() >= pre.len() + post.len() && f.starts_with(&pre) && f.ends_with(post) {
                 openmodelica_wasi::remove(&f);
             }
         }
         return true;
     }
-    openmodelica_wasi::remove(path);
+    let path = openmodelica_wasi::normalize(path);
+    openmodelica_wasi::remove(&path);
     let prefix = format!("{}/", path.trim_end_matches('/'));
     for f in openmodelica_wasi::list() {
         if f.starts_with(&prefix) {

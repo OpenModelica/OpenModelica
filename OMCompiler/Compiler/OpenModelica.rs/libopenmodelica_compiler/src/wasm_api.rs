@@ -43,6 +43,14 @@ extern "C" {
     fn omc_fmu_loader_js(platform: &str) -> Option<Vec<u8>>;
     #[wasm_bindgen(js_namespace = globalThis, js_name = __omcWasmBlob)]
     fn omc_wasm_blob_js(file: &str) -> Option<Vec<u8>>;
+    // The lld of the page, in its own worker, and the files of the installation.
+    // Only called after `omc_enable_fmu_lld`.
+    #[wasm_bindgen(js_namespace = globalThis, js_name = __omcLld, catch)]
+    fn omc_lld_js(args: &str, home: &str, files: &[u8]) -> Result<Vec<u8>, JsValue>;
+    #[wasm_bindgen(js_namespace = globalThis, js_name = __omcHomeFile)]
+    fn omc_home_file_js(path: &str) -> Option<Vec<u8>>;
+    #[wasm_bindgen(js_namespace = globalThis, js_name = __omcHomeHas)]
+    fn omc_home_has_js(path: &str) -> bool;
     #[wasm_bindgen(js_namespace = globalThis, js_name = __omcStoreRead)]
     fn omc_store_read_js(seg: u32, off: f64, buf: &mut [u8]) -> bool;
 }
@@ -82,6 +90,24 @@ fn aot_preload() {
 
 fn aot_compile(component: &[u8], triple: &str) -> Result<Vec<u8>, String> {
     omc_aot_compile_js(component, triple).map_err(|e| e.as_string().unwrap_or_else(|| format!("{e:?}")))
+}
+
+fn lld_run(args: &[String], home: &str, files: &[u8]) -> Result<Vec<u8>, String> {
+    omc_lld_js(&args.join("\0"), home, files).map_err(|e| e.as_string().unwrap_or_else(|| format!("{e:?}")))
+}
+
+/// Let `buildModelFMU` link the FMUs of `--simCodeTarget=cranelift` with the
+/// lld of the page, and with the runtime libraries of the platforms from the
+/// bundle. The host must define the globals first — see `wasm/fmu-lld.js`.
+#[wasm_bindgen]
+pub fn omc_enable_fmu_lld() {
+    openmodelica_codegen_wasm_jit::CodegenWasmJit::set_fmu_lld(
+        openmodelica_codegen_wasm_jit::CodegenWasmJit::LldHost {
+            run: lld_run,
+            home_file: omc_home_file_js,
+            has: omc_home_has_js,
+        },
+    );
 }
 
 /// Let a model's externals reach a library this omc does not embed, through
@@ -740,6 +766,17 @@ pub fn omc_fmi_guide(request: &str) -> String {
 pub fn omc_fmu_platforms() -> JsValue {
     let arr = js_sys::Array::new();
     for v in openmodelica_codegen_wasm_jit::CodegenWasmJit::fmu_platforms() {
+        arr.push(&JsValue::from_str(&v));
+    }
+    arr.into()
+}
+
+/// The native platforms of a `--simCodeTarget=cranelift` FMU. Needs
+/// [`omc_enable_fmu_lld`].
+#[wasm_bindgen]
+pub fn omc_fmu_lld_platforms() -> JsValue {
+    let arr = js_sys::Array::new();
+    for v in openmodelica_codegen_wasm_jit::CodegenWasmJit::fmu_lld_platforms() {
         arr.push(&JsValue::from_str(&v));
     }
     arr.into()
