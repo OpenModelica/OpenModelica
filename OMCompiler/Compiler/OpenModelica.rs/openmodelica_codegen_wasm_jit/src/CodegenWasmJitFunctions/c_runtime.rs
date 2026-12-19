@@ -1869,6 +1869,8 @@ struct StaticData {
     wty: WTy,
     /// `real`, `integer` or `boolean`.
     short: &'static str,
+    /// The offset of the entry in the array.
+    element: u32,
     info: u32,
     name: u32,
     start: u32,
@@ -2069,6 +2071,7 @@ fn static_data_at(
     Ok(StaticData {
         wty,
         short,
+        element,
         info: element + info as u32,
         name: element + name as u32,
         start: element + start as u32,
@@ -2422,12 +2425,12 @@ pub(crate) fn emit_input_bounds(
             ctx.emit(I::F64Store(mem_arg(at, 3)));
         }
         ctx.emit(I::LocalGet(4));
-        emit_static_data(ctx, cref)?;
-        ctx.emit(I::I32Load8U(mem_arg(
-            c_offset!(STATIC_REAL_DATA, attribute.useNominal) as u32,
-            0,
+        let sd = emit_static_data(ctx, cref)?;
+        ctx.emit(I::I32Load(mem_arg(
+            sd.element + c_offset!(STATIC_REAL_DATA, attribute.useNominal) as u32,
+            2,
         )));
-        ctx.emit(I::I32Store8(mem_arg(i as u32, 0)));
+        ctx.emit(I::I32Store(mem_arg(4 * i as u32, 2)));
         ctx.emit(I::LocalGet(5));
         let sd = emit_static_data(ctx, cref)?;
         ctx.emit(Op::PtrLoad(sd.name));

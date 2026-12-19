@@ -51,6 +51,7 @@ unsafe fn message(m: *mut c_char) -> String {
 struct Types {
     void: LLVMTypeRef,
     i8: LLVMTypeRef,
+    i16: LLVMTypeRef,
     i32: LLVMTypeRef,
     i64: LLVMTypeRef,
     f64: LLVMTypeRef,
@@ -172,6 +173,7 @@ impl LlvmModule {
             let t = Types {
                 void: LLVMVoidTypeInContext(ctx),
                 i8: LLVMInt8TypeInContext(ctx),
+                i16: LLVMInt16TypeInContext(ctx),
                 i32: LLVMInt32TypeInContext(ctx),
                 i64: LLVMInt64TypeInContext(ctx),
                 f64: LLVMDoubleTypeInContext(ctx),
@@ -848,6 +850,8 @@ impl Translator<'_> {
         let m = &self.m.t;
         if t == m.i8 {
             1
+        } else if t == m.i16 {
+            2
         } else if t == m.i32 {
             4
         } else {
@@ -1202,6 +1206,14 @@ impl Translator<'_> {
                 }
                 I::F64Store(m) => self.store(f64t, Self::offset(m)?)?,
                 I::I32Store(m) => self.store(i32t, Self::offset(m)?)?,
+                I::I32Store16(m) => {
+                    let off = Self::offset(m)?;
+                    let v = self.pop_ty(i32t)?;
+                    let v = LLVMBuildTrunc(b, v, self.m.t.i16, NONAME);
+                    let a = self.address()?;
+                    let a = self.gep_with(b, a, off);
+                    self.store_with(b, v, a);
+                }
                 I::Block(bt) => {
                     let frame = self.new_frame(bt)?;
                     self.frames.push(frame);

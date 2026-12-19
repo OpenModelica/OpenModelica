@@ -1239,6 +1239,12 @@ impl Translator<'_> {
             }
             I::F64Store(m) => self.store(types::F64, Self::offset(m)?)?,
             I::I32Store(m) => self.store(types::I32, Self::offset(m)?)?,
+            I::I32Store16(m) => {
+                let off = Self::offset(m)?;
+                let v = self.pop_ty(types::I32)?;
+                let a = self.address()?;
+                self.b.ins().istore16(ir::MemFlagsData::trusted(), v, a, off);
+            }
             I::Block(bt) => {
                 let frame = self.new_frame(bt)?;
                 self.frames.push(frame);
