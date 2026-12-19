@@ -137,6 +137,51 @@ void Transformation::parseTransformationString(QString value, qreal width, qreal
   }
 }
 
+/* Maps a placement (origin and extent), given in the coordinate system of the base class, to the coordinate system of
+ * the derived class according to the IconMap/DiagramMap of the extends clause.
+ * The origin is a point so it is mapped. The extent is relative to the origin so it is only scaled, mapping it too would
+ * apply the offset of the mapping twice. The scale is signed so that a mirrored target extent mirrors the placement.
+ */
+static void applyIconDiagramMapToPlacement(ModelInstance::Extend *pExtend, bool icon, const ExtentAnnotation &fallbackSourceExtent,
+                                           PointAnnotation &originAnnotation, ExtentAnnotation &extentAnnotation)
+{
+  if (!pExtend || !pExtend->getIconDiagramMapHasExtent(icon) || extentAnnotation.size() < 2) {
+    return;
+  }
+  const ExtentAnnotation sourceExtent = pExtend->getBaseClassCoordinateSystemExtent(icon, fallbackSourceExtent);
+  const QVector<QPointF> targetExtent = pExtend->getIconDiagramMapTargetExtent(icon, fallbackSourceExtent);
+  if (sourceExtent.size() < 2 || targetExtent.size() < 2) {
+    return;
+  }
+
+  const qreal x1 = sourceExtent.at(0).x();
+  const qreal y1 = sourceExtent.at(0).y();
+  const qreal x2 = sourceExtent.at(1).x();
+  const qreal y2 = sourceExtent.at(1).y();
+
+  const qreal x3 = targetExtent.at(0).x();
+  const qreal y3 = targetExtent.at(0).y();
+  const qreal x4 = targetExtent.at(1).x();
+  const qreal y4 = targetExtent.at(1).y();
+
+  if (qFuzzyIsNull(x2 - x1) || qFuzzyIsNull(y2 - y1)) {
+    return;
+  }
+
+  const qreal scaleX = (x4 - x3) / (x2 - x1);
+  const qreal scaleY = (y4 - y3) / (y2 - y1);
+
+  QPointF origin;
+  origin.setX(Utilities::mapToCoordinateSystem(originAnnotation.x(), x1, x2, x3, x4));
+  origin.setY(Utilities::mapToCoordinateSystem(originAnnotation.y(), y1, y2, y3, y4));
+  originAnnotation = origin;
+
+  QVector<QPointF> extent;
+  extent.append(QPointF(extentAnnotation.at(0).x() * scaleX, extentAnnotation.at(0).y() * scaleY));
+  extent.append(QPointF(extentAnnotation.at(1).x() * scaleX, extentAnnotation.at(1).y() * scaleY));
+  extentAnnotation = extent;
+}
+
 void Transformation::parseTransformation(const ModelInstance::PlacementAnnotation &placementAnnotation, const ModelInstance::CoordinateSystem &coordinateSystem)
 {
   /*
@@ -172,39 +217,9 @@ void Transformation::parseTransformation(const ModelInstance::PlacementAnnotatio
   mExtentDiagram.evaluate(mpComponent ? mpComponent->getGraphicsView()->getModelWidget()->getModelInstance() : placementAnnotation.getParentModel());
   mRotateAngleDiagram = transformation.getRotation();
   mRotateAngleDiagram.evaluate(mpComponent ? mpComponent->getGraphicsView()->getModelWidget()->getModelInstance() : placementAnnotation.getParentModel());
-  // map values from element coordinate system to DiagramMap extent
-  if (pExtend && pExtend->getIconDiagramMapHasExtent(false)) {
-    ExtentAnnotation extendsCoOrdinateExtents = pExtend->getIconDiagramMapExtent(false);
-    if (elementCoordinateSystemExtent.size() > 1 && extendsCoOrdinateExtents.size() > 1) {
-      const qreal x1 = elementCoordinateSystemExtent.at(0).x();
-      const qreal y1 = elementCoordinateSystemExtent.at(0).y();
-      const qreal x2 = elementCoordinateSystemExtent.at(1).x();
-      const qreal y2 = elementCoordinateSystemExtent.at(1).y();
-
-      const qreal x3 = extendsCoOrdinateExtents.at(0).x();
-      const qreal y3 = extendsCoOrdinateExtents.at(0).y();
-      const qreal x4 = extendsCoOrdinateExtents.at(1).x();
-      const qreal y4 = extendsCoOrdinateExtents.at(1).y();
-
-      QPointF origin;
-      origin.setX(Utilities::mapToCoordinateSystem(mOriginDiagram.x(), x1, x2, x3, x4));
-      origin.setY(Utilities::mapToCoordinateSystem(mOriginDiagram.y(), y1, y2, y3, y4));
-      mOriginDiagram = origin;
-
-      QVector<QPointF> extent;
-      QPointF point;
-      point.setX(Utilities::mapToCoordinateSystem(mExtentDiagram.at(0).x(), x1, x2, x3, x4));
-      point.setY(Utilities::mapToCoordinateSystem(mExtentDiagram.at(0).y(), y1, y2, y3, y4));
-      extent.append(point);
-      point.setX(Utilities::mapToCoordinateSystem(mExtentDiagram.at(1).x(), x1, x2, x3, x4));
-      point.setY(Utilities::mapToCoordinateSystem(mExtentDiagram.at(1).y(), y1, y2, y3, y4));
-      extent.append(point);
-      mExtentDiagram = extent;
-
-      mExtentCenterDiagram.setX(Utilities::mapToCoordinateSystem(mExtentCenterDiagram.x(), x1, x2, x3, x4));
-      mExtentCenterDiagram.setY(Utilities::mapToCoordinateSystem(mExtentCenterDiagram.y(), y1, y2, y3, y4));
-    }
-  }
+  // map values from the base class coordinate system to DiagramMap extent. mExtentCenterDiagram is a point in the local
+  // coordinate system of the element and not in the coordinate system of the base class, so it is not mapped.
+  applyIconDiagramMapToPlacement(pExtend, false, elementCoordinateSystemExtent, mOriginDiagram, mExtentDiagram);
   // icon transformation
   mVisibleIcon = placementAnnotation.getIconVisible();
   mVisibleIcon.evaluate(mpComponent ? mpComponent->getGraphicsView()->getModelWidget()->getModelInstance() : placementAnnotation.getParentModel());
@@ -215,39 +230,8 @@ void Transformation::parseTransformation(const ModelInstance::PlacementAnnotatio
   mExtentIcon.evaluate(mpComponent ? mpComponent->getGraphicsView()->getModelWidget()->getModelInstance() : placementAnnotation.getParentModel());
   mRotateAngleIcon = iconTransformation.getRotation();
   mRotateAngleIcon.evaluate(mpComponent ? mpComponent->getGraphicsView()->getModelWidget()->getModelInstance() : placementAnnotation.getParentModel());
-  // map values from element coordinate system to IconMap extent.
-  if (pExtend && pExtend->getIconDiagramMapHasExtent(true)) {
-    ExtentAnnotation extendsCoOrdinateExtents = pExtend->getIconDiagramMapExtent(true);
-    if (elementCoordinateSystemExtent.size() > 1 && extendsCoOrdinateExtents.size() > 1) {
-      const qreal x1 = elementCoordinateSystemExtent.at(0).x();
-      const qreal y1 = elementCoordinateSystemExtent.at(0).y();
-      const qreal x2 = elementCoordinateSystemExtent.at(1).x();
-      const qreal y2 = elementCoordinateSystemExtent.at(1).y();
-
-      const qreal x3 = extendsCoOrdinateExtents.at(0).x();
-      const qreal y3 = extendsCoOrdinateExtents.at(0).y();
-      const qreal x4 = extendsCoOrdinateExtents.at(1).x();
-      const qreal y4 = extendsCoOrdinateExtents.at(1).y();
-
-      QPointF origin;
-      origin.setX(Utilities::mapToCoordinateSystem(mOriginIcon.x(), x1, x2, x3, x4));
-      origin.setY(Utilities::mapToCoordinateSystem(mOriginIcon.y(), y1, y2, y3, y4));
-      mOriginIcon = origin;
-
-      QVector<QPointF> extent;
-      QPointF point;
-      point.setX(Utilities::mapToCoordinateSystem(mExtentIcon.at(0).x(), x1, x2, x3, x4));
-      point.setY(Utilities::mapToCoordinateSystem(mExtentIcon.at(0).y(), y1, y2, y3, y4));
-      extent.append(point);
-      point.setX(Utilities::mapToCoordinateSystem(mExtentIcon.at(1).x(), x1, x2, x3, x4));
-      point.setY(Utilities::mapToCoordinateSystem(mExtentIcon.at(1).y(), y1, y2, y3, y4));
-      extent.append(point);
-      mExtentIcon = extent;
-
-      mExtentCenterIcon.setX(Utilities::mapToCoordinateSystem(mExtentCenterIcon.x(), x1, x2, x3, x4));
-      mExtentCenterIcon.setY(Utilities::mapToCoordinateSystem(mExtentCenterIcon.y(), y1, y2, y3, y4));
-    }
-  }
+  // map values from the base class coordinate system to IconMap extent (mExtentCenterIcon is not mapped, see above)
+  applyIconDiagramMapToPlacement(pExtend, true, elementCoordinateSystemExtent, mOriginIcon, mExtentIcon);
 }
 
 void Transformation::updateTransformation(const Transformation &transformation)
