@@ -11,6 +11,7 @@
         <file>Resources/icons/align_zero.svg</file>
         <file>Resources/icons/stack_curves.svg</file>
         <file>Resources/icons/save.svg</file>
+        <file>Resources/icons/copy.svg</file>
         <file>Resources/icons/print.svg</file>
         <file>Resources/icons/options.svg</file>
     </qresource>

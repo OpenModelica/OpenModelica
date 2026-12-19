@@ -91,6 +91,8 @@ private:
   QComboBox* mpGridComboBox;
   QToolButton* mpAutoScaleButton;
   QToolButton* mpSetupButton;
+  QToolButton* mpSaveButton = nullptr;
+  bool mSaveButtonShowsCopy = true; /* true, so that the first updateSaveButton(false) sets up the Save button */
   QToolButton* mpStartSimulationToolButton;
   QToolButton* mpPauseSimulationToolButton;
   QLabel* mpSimulationSpeedLabel;
@@ -243,6 +245,11 @@ private:
   int readPLTDataset(QTextStream &textStream, QString variable, int N, double *valsOut);
   void readPLTArray(QTextStream &textStream, QString variable, double alpha, int intervalSize, int it, QList<double> &arrLstOut);
   void setInteractiveControls(bool enabled);
+  QPixmap renderPlotToPixmap();
+  void updateSaveButton(bool shift);
+protected:
+  bool eventFilter(QObject *pObject, QEvent *pEvent) override;
+private:
   bool alignYAxisZero();
   void updateStack(bool stack);
 signals:
@@ -250,12 +257,14 @@ signals:
   void prefixUnitsChanged();
 private slots:
   void fitInView();
+  void saveOrCopyToClipboard();
 public slots:
   void updateCurves();
   void updateYAxis(QPair<double, double> minMaxValues);
   void enableZoomMode(bool on);
   void enablePanMode(bool on);
   void exportDocument();
+  void copyToClipboard();
   void printPlot();
   void setGrid(int index);
   void setLogX(bool on);
