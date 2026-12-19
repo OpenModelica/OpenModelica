@@ -34,9 +34,12 @@
 */
 
 
+#include <algorithm>
 #include <cmath>
+#include <memory>
+#include <utility>
+#include <vector>
 
-#include <tbb/parallel_for.h>
 #include <tbb/tick_count.h>
 
 // #include <sys/types.h>
@@ -44,60 +47,11 @@
 
 #include "pm_clustering.hpp"
 #include "pm_clustering_json.hpp"
+#include "pm_level_pool.hpp"
 #include "pm_runtime_config.hpp"
 #include "pm_scheduler_base.hpp"
 
 namespace openmodelica { namespace parmodelica {
-
-template <typename TaskType>
-struct TBBConcurrentStepExecutor {
-
-    typedef TaskSystem_v2<TaskType> TaskSystemType;
-
-    typedef typename TaskSystemType::GraphType     GraphType;
-    typedef typename TaskSystemType::ClusterType   ClusterType;
-    typedef typename TaskSystemType::ClusterIdType ClusterIdType;
-
-    typedef typename TaskSystemType::ClusterLevels     ClusterLevels;
-    typedef typename ClusterLevels::value_type         SameLevelClusterIdsType;
-    typedef typename SameLevelClusterIdsType::iterator ClusteIdIter;
-
-  private:
-    GraphType&       sys_graph;
-
-  public:
-    TBBConcurrentStepExecutor(GraphType& g) : sys_graph(g) {}
-
-    void operator()(tbb::blocked_range<ClusteIdIter>& range) const {
-
-        // pid_t id;
-        // /* Register thread to bohem GC if it is not registered already*/
-        // if(!GC_thread_is_registered()) {
-        // id = syscall(SYS_gettid);
-        // fprintf(stderr,"Found unregisterd thread =  %d \n", id);
-
-        // struct GC_stack_base sb;
-        // memset (&sb, 0, sizeof(sb));
-        // GC_get_stack_base(&sb);
-        // GC_register_my_thread (&sb);
-        // // std::cerr << "New Theread registerd = " << GC_thread_is_registered() << std::endl;
-        // }
-        // else {
-        // id = syscall(SYS_gettid);
-        // if(!knownthreads.count(id)) {
-        // fprintf(stderr,"parmod registerd thread =  %d \n", id);
-        // knownthreads.insert(id);
-        // }
-        // }
-
-        for (ClusteIdIter clustid_iter = range.begin(); clustid_iter != range.end(); ++clustid_iter) {
-            ClusterIdType& curr_clust_id = *clustid_iter;
-            ClusterType&   curr_clust = sys_graph[curr_clust_id];
-
-            curr_clust.execute();
-        }
-    }
-};
 
 template <typename TaskType,
           typename clustetring1 = cluster_merge_common, /* for now default here*/
@@ -120,7 +74,6 @@ class StepLevels : public TaskGraphScheduler, utility::noncopyable {
 
     const TaskSystemType& task_system_org;
     TaskSystemType        task_system;
-    TBBConcurrentStepExecutor<TaskType> step_executor;
 
 
     bool profiled;
@@ -143,11 +96,43 @@ class StepLevels : public TaskGraphScheduler, utility::noncopyable {
 
     std::vector<double> parallel_eval_costs;
 
+    /* The clusters of each level in the order of their first task. With this
+       order a thread of the pool has the same part of the model in each level. */
+    std::unique_ptr<LevelPool<ClusterType> > pool;
+    std::vector<std::vector<ClusterType*> >  pool_levels;
+    bool                                     pool_levels_valid = false;
+
+    void build_pool_levels() {
+        GraphType& sys_graph = task_system.sys_graph;
+        pool_levels.clear();
+        typename ClusterLevels::iterator level_iter = task_system.clusters_by_level.begin();
+        /*! Skip the first level. Which contains only the root node */
+        ++level_iter;
+        for (; level_iter != task_system.clusters_by_level.end(); ++level_iter) {
+            std::vector<std::pair<long, ClusterType*> > clusters;
+            for (ClusterIdType id : *level_iter) {
+                ClusterType& cluster = sys_graph[id];
+                if (cluster.begin() == cluster.end())
+                    continue;
+                long first = cluster.begin()->task_id;
+                for (const TaskType& task : cluster)
+                    first = std::min<long>(first, task.task_id);
+                clusters.push_back(std::make_pair(first, &cluster));
+            }
+            std::sort(clusters.begin(), clusters.end());
+            std::vector<ClusterType*> level;
+            for (const std::pair<long, ClusterType*>& c : clusters)
+                level.push_back(c.second);
+            if (!level.empty())
+                pool_levels.push_back(level);
+        }
+        pool_levels_valid = true;
+    }
+
     StepLevels(TaskSystemType& ts, size_t mnt)
         : max_num_threads(mnt)
         , task_system_org(ts)
-        , task_system("invalid", mnt) // implement a constrctor with no parameters and remove this
-        , step_executor(task_system.sys_graph) {
+        , task_system("invalid", mnt) { // implement a constrctor with no parameters and remove this
         // GC_allow_register_threads();
         // GC_use_threads_discovery();
 
@@ -239,6 +224,7 @@ class StepLevels : public TaskGraphScheduler, utility::noncopyable {
             stages.snapshot(clustetring5::name());
 
         schedule_available = true;
+        pool_levels_valid = false;
         task_system.levels_valid = false;
         task_system.update_node_levels();
 
@@ -265,29 +251,12 @@ class StepLevels : public TaskGraphScheduler, utility::noncopyable {
         execution_timer.start_timer();
         step_timer.start_timer();
 
-        typename ClusterLevels::iterator level_iter = task_system.clusters_by_level.begin();
-        /*! Skip the first level. Which contains only the root node */
-        ++level_iter;
-        int level_number = 1;
-        for (; level_iter != task_system.clusters_by_level.end(); ++level_iter, ++level_number) {
-            SameLevelClusterIdsType& current_level = *level_iter;
-
-            // if(current_level.level_cost > 0.009) {
-            tbb::parallel_for(tbb::blocked_range<typename SameLevelClusterIdsType::iterator>(current_level.begin(),
-                                                                                             current_level.end()),
-                              step_executor);
-            // }
-            // else {
-            // typename SameLevelClusterIdsType::iterator clustid_iter = current_level.begin();
-            // for( ;clustid_iter != current_level.end(); ++clustid_iter) {
-            // ClusterIdType& curr_clust_id = *clustid_iter;
-            // ClusterType& curr_clust = sys_graph[curr_clust_id];
-
-            // curr_clust.execute();
-
-            // }
-            // }
-        }
+        if (!pool)
+            pool.reset(new LevelPool<ClusterType>(max_num_threads));
+        if (!pool_levels_valid)
+            build_pool_levels();
+        for (const std::vector<ClusterType*>& level : pool_levels)
+            pool->run(level.data(), level.size());
 
         execution_timer.stop_timer();
         step_timer.stop_timer();
