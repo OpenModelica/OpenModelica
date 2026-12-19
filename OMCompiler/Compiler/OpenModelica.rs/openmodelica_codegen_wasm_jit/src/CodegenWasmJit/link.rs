@@ -260,14 +260,20 @@ impl Host {
         Some(args)
     }
 
-    /// A library of the runtime flags that is in the installation; the others
-    /// belong to the C library or to a compiler driver.
+    /// A library of the runtime flags that is in the installation, or an
+    /// archive given by its path (the coverage runtime); the others belong to
+    /// the C library or to a compiler driver.
     fn runtime_library(&self, flag: &str) -> Option<String> {
         let lib_dir = &self.install.lib_dir;
         let exists = |file: String| Path::new(&format!("{lib_dir}/{file}")).exists();
         match (self.install.os, flag.strip_prefix("-l")) {
-            (Os::Linux, Some(name)) if exists(format!("lib{name}.so")) => Some(flag.into()),
-            (Os::MacOs, Some(name)) if exists(format!("lib{name}.dylib")) => Some(flag.into()),
+            (_, None) if Path::new(flag).is_absolute() && Path::new(flag).is_file() => Some(flag.into()),
+            (Os::Linux, Some(name)) if exists(format!("lib{name}.so")) || exists(format!("lib{name}.a")) => {
+                Some(flag.into())
+            }
+            (Os::MacOs, Some(name)) if exists(format!("lib{name}.dylib")) || exists(format!("lib{name}.a")) => {
+                Some(flag.into())
+            }
             (Os::Windows, Some(name)) if exists(format!("{name}.lib")) => Some(format!("{name}.lib")),
             (Os::Windows, None) if flag.ends_with(".lib") && exists(flag.into()) => Some(flag.into()),
             _ => None,
@@ -532,6 +538,21 @@ mod tests {
         assert!(windows.contains(&"/c".to_string()));
         let mac = host(Os::MacOs).args(&inputs()).unwrap();
         assert!(mac.windows(2).any(|w| w == ["-undefined", "dynamic_lookup"]));
+    }
+
+    #[test]
+    fn static_runtime_library() {
+        let dir = std::env::temp_dir().join(format!("omc-link-test-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(dir.join("libzlib.a"), "").unwrap();
+        let mut linux = host(Os::Linux);
+        linux.install.lib_dir = dir.to_string_lossy().into_owned();
+        assert_eq!(linux.runtime_library("-lzlib").as_deref(), Some("-lzlib"));
+        assert_eq!(linux.runtime_library("-lmissing"), None);
+        assert_eq!(linux.runtime_library("--coverage"), None);
+        let archive = dir.join("libzlib.a").to_string_lossy().into_owned();
+        assert_eq!(linux.runtime_library(&archive), Some(archive.clone()));
+        std::fs::remove_dir_all(&dir).unwrap();
     }
 
     #[test]

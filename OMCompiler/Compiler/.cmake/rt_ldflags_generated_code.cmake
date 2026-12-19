@@ -53,7 +53,8 @@ endif()
 # needs the gcov runtime too. Linking a *shared* instrumented runtime is fine
 # on its own (libgcov is already inside it), but a static one would otherwise
 # fail with undefined references to __gcov_*/llvm_gcda_*. Harmless where it is
-# not needed.
+# not needed. The lld of --simCodeTarget=cranelift does not take --coverage and
+# links OM_COVERAGE_LINK_LIBRARIES instead.
 if(OM_ENABLE_COVERAGE)
   foreach(_flags RT_LDFLAGS_GENERATED_CODE
                  RT_LDFLAGS_GENERATED_CODE_SIM
@@ -61,4 +62,5 @@ if(OM_ENABLE_COVERAGE)
                  RT_LDFLAGS_GENERATED_CODE_SOURCE_FMU)
     string(APPEND ${_flags} " --coverage ")
   endforeach()
+  string(APPEND RT_LDFLAGS_GENERATED_CODE_SIM "${OM_COVERAGE_LINK_LIBRARIES} ")
 endif()
