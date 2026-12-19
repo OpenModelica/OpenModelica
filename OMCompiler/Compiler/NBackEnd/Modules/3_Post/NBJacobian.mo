@@ -940,19 +940,7 @@ protected
     output Differentiate.DifferentiationArguments diffArguments;
   algorithm
     // Prepare args to collect adjoints into the incoming map
-    diffArguments := Differentiate.DIFFERENTIATION_ARGUMENTS(
-      diffCref        = ComponentRef.EMPTY(),
-      new_vars        = {},
-      diff_map        = SOME(diff_map),
-      state_order     = NONE(),
-      iterators       = {},
-      diffType        = NBDifferentiate.DifferentiationType.JACOBIAN,
-      funcMap         = funcMapIn,
-      scalarized      = scalarized,
-      adjoint_map     = SOME(adjoint_map_in),
-      current_grad    = seed,
-      collectAdjoints = true
-    );
+    diffArguments := Differentiate.DifferentiationArguments.adjoint(diff_map, funcMapIn, scalarized, adjoint_map_in, seed);
 
     // Run reverse-mode on the residual expression.
     (_, diffArguments) := NBDifferentiate.differentiateExpression(residual, diffArguments);
@@ -1118,7 +1106,6 @@ protected
     output list<Pointer<Variable>> newTmpVars = {};
   protected
     StrongComponent c_noalias;
-    UnorderedMap<ComponentRef, AdjointTermList> fresh_adjoint_map;
     Differentiate.DifferentiationArguments diffArgs;
     Equation eq;
     list<Statement> adjStmts;
@@ -1280,21 +1267,7 @@ protected
       case StrongComponent.SINGLE_COMPONENT() algorithm
         eq := Pointer.access(c_noalias.eqn);
 
-        // Build fresh adjoint_map
-        fresh_adjoint_map := UnorderedMap.new<AdjointTermList>(ComponentRef.hash, ComponentRef.isEqual, 16);
-        diffArgs := Differentiate.DIFFERENTIATION_ARGUMENTS(
-          diffCref        = ComponentRef.EMPTY(),
-          new_vars        = {},
-          diff_map        = SOME(diff_map),
-          state_order     = NONE(),
-          iterators       = {},
-          diffType        = DifferentiationType.JACOBIAN,
-          funcMap         = funcMap,
-          scalarized      = scalarized,
-          adjoint_map     = SOME(fresh_adjoint_map),
-          current_grad    = Expression.EMPTY(Type.REAL()),
-          collectAdjoints = true
-        );
+        diffArgs := Differentiate.DifferentiationArguments.adjoint(diff_map, funcMap, scalarized);
 
         (diffArgs, adjStmts) := Differentiate.differentiateEquationAdjoint(eq, diffArgs);
 
@@ -1343,21 +1316,7 @@ protected
             then Pointer.access(Slice.getT(c_noalias.eqn));
           end match;
 
-        // Build fresh adjoint_map
-        fresh_adjoint_map := UnorderedMap.new<AdjointTermList>(ComponentRef.hash, ComponentRef.isEqual, 16);
-        diffArgs := Differentiate.DIFFERENTIATION_ARGUMENTS(
-          diffCref        = ComponentRef.EMPTY(),
-          new_vars        = {},
-          diff_map        = SOME(diff_map),
-          state_order     = NONE(),
-          iterators       = {},
-          diffType        = DifferentiationType.JACOBIAN,
-          funcMap         = funcMap,
-          scalarized      = scalarized,
-          adjoint_map     = SOME(fresh_adjoint_map),
-          current_grad    = Expression.EMPTY(Type.REAL()),
-          collectAdjoints = true
-        );
+        diffArgs := Differentiate.DifferentiationArguments.adjoint(diff_map, funcMap, scalarized);
 
         (diffArgs, adjStmts) := Differentiate.differentiateEquationAdjoint(eq, diffArgs);
 
@@ -1440,28 +1399,13 @@ protected
     input String contextName;
     output list<StrongComponent> adjointComps = {};
   protected
-    UnorderedMap<ComponentRef, AdjointTermList> fresh_adjoint_map;
     Differentiate.DifferentiationArguments diffArgs;
     list<Statement> adjStmts;
     Pointer<Equation> eqPtr;
     list<Slice<VariablePointer>> adjVarSlices;
     ComponentRef adjVarCref;
   algorithm
-    // Build fresh adjoint_map and diff arguments
-    fresh_adjoint_map := UnorderedMap.new<AdjointTermList>(ComponentRef.hash, ComponentRef.isEqual, 16);
-    diffArgs := Differentiate.DIFFERENTIATION_ARGUMENTS(
-      diffCref        = ComponentRef.EMPTY(),
-      new_vars        = {},
-      diff_map        = SOME(diff_map),
-      state_order     = NONE(),
-      iterators       = {},
-      diffType        = DifferentiationType.JACOBIAN,
-      funcMap         = funcMap,
-      scalarized      = scalarized,
-      adjoint_map     = SOME(fresh_adjoint_map),
-      current_grad    = Expression.EMPTY(Type.REAL()),
-      collectAdjoints = true
-    );
+    diffArgs := Differentiate.DifferentiationArguments.adjoint(diff_map, funcMap, scalarized);
 
     // differentiateEquationAdjoint handles FOR_EQUATION (wraps with reversed iterators)
     (diffArgs, adjStmts) := Differentiate.differentiateEquationAdjoint(eq, diffArgs);

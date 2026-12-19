@@ -98,6 +98,8 @@ public
   // ================================
   type DifferentiationType = enumeration(TIME, SIMPLE, FUNCTION, JACOBIAN);
 
+  type AdjointTermList = list<Expression>;
+
   uniontype DifferentiationArguments
     record DIFFERENTIATION_ARGUMENTS
       ComponentRef diffCref                                     "The input will be differentiated w.r.t. this cref (only SIMPLE).";
@@ -148,6 +150,27 @@ public
         collectAdjoints = false
       );
     end simpleCref;
+
+    function adjoint "Reverse mode Jacobian, collects the adjoints in adjoint_map"
+      input UnorderedMap<ComponentRef, ComponentRef> diff_map;
+      input UnorderedMap<Path, Function> funcMap;
+      input Boolean scalarized;
+      input UnorderedMap<ComponentRef, AdjointTermList> adjoint_map = UnorderedMap.new<AdjointTermList>(ComponentRef.hash, ComponentRef.isEqual, 16);
+      input Expression current_grad = Expression.EMPTY(Type.REAL());
+      output DifferentiationArguments diffArgs = DIFFERENTIATION_ARGUMENTS(
+        diffCref    = ComponentRef.EMPTY(),
+        new_vars    = {},
+        diff_map    = SOME(diff_map),
+        state_order = NONE(),
+        iterators   = {},
+        diffType    = DifferentiationType.JACOBIAN,
+        funcMap     = funcMap,
+        scalarized  = scalarized,
+        adjoint_map = SOME(adjoint_map),
+        current_grad = current_grad,
+        collectAdjoints = true
+      );
+    end adjoint;
 
     function toString
       input DifferentiationArguments diffArgs;
@@ -453,9 +476,6 @@ public
     (diffArguments, adjointStatements) := match eq
 
       local
-        Expression lhs;
-        ComponentRef lhsCref, seedCref;
-        UnorderedMap<ComponentRef, ComponentRef> dm;
         list<Statement> stmts;
 
         // For-equation locals
@@ -464,11 +484,6 @@ public
         // If-equation locals
         list<tuple<Expression, list<Statement>>> ifBranches;
         Option<list<tuple<Expression, list<Statement>>>> elseIfBranches;
-
-        // Array equation locals
-        ComponentRef lhs_base;
-        ComponentRef seed_base;
-        Expression seed_subscripted;
 
         // For-equation iterator locals
         list<ComponentRef> iterNames;
@@ -482,79 +497,9 @@ public
         ComponentRef iter_name;
         array<Expression> iter_elems;
 
-      // ===================== SCALAR_EQUATION (Assignment) =====================
-      case Equation.SCALAR_EQUATION() algorithm
-        SOME(dm) := diffArguments.diff_map;
-        lhsCref := Expression.toCref(eq.lhs);
-
-        // Check if LHS variable is in the diff_map; if so, get seed cref and differentiate RHS, else skip
-        if (not ComponentRef.isEmpty(lhsCref)) and UnorderedMap.contains(ComponentRef.stripSubscriptsAll(lhsCref), dm) then
-          seedCref := UnorderedMap.getOrFail(ComponentRef.stripSubscriptsAll(lhsCref), dm);
-          if not diffArguments.scalarized then
-            // Strip subscripts from base seed before copying: diff_map[base] may store a
-            // subscripted element seed (partial-slice NLS). Stripping lets copySubscripts
-            // place the origin subscripts onto an unsubscripted template without conflict.
-            seedCref := ComponentRef.copySubscripts(lhsCref, ComponentRef.stripSubscriptsAll(seedCref));
-          end if;
-
-          // Set seed in diffArguments and differentiate RHS
-          diffArguments.current_grad := Expression.fromCref(seedCref);
-          diffArguments.collectAdjoints := true;
-          (_, diffArguments) := differentiateExpression(eq.rhs, diffArguments);
-
-          // After differentiating RHS, emit accumulation statements from adjoint_map
-          (diffArguments, stmts) := makeAdjointAccumulationStatements(diffArguments);
-          // unneccesary reverse: stmts := listReverse(stmts);
-        else
-          stmts := {};
-        end if;
-      then (diffArguments, stmts);
-
-      // ===================== ARRAY_EQUATION (Assignment) =====================
-      case Equation.ARRAY_EQUATION() algorithm
-        SOME(dm) := diffArguments.diff_map;
-        lhs_base := Expression.toCref(eq.lhs);
-
-        if (not ComponentRef.isEmpty(lhs_base)) and UnorderedMap.contains(ComponentRef.stripSubscriptsAll(lhs_base), dm) then
-          seed_base := UnorderedMap.getOrFail(ComponentRef.stripSubscriptsAll(lhs_base), dm);
-          // Strip subscripts from base seed before applying: diff_map[base] may store
-          // a subscripted element seed (partial-slice NLS). applySubscripts then
-          // merges the lhs subscripts onto an unsubscripted template correctly.
-          seed_subscripted := Expression.applySubscripts(
-                ComponentRef.subscriptsAllFlat(lhs_base),
-                Expression.fromCref(ComponentRef.stripSubscriptsAll(seed_base)),
-                true);
-          diffArguments.current_grad := seed_subscripted;
-          diffArguments.collectAdjoints := true;
-          (_, diffArguments) := differentiateExpression(eq.rhs, diffArguments);
-          (diffArguments, stmts) := makeAdjointAccumulationStatements(diffArguments);
-        else
-          stmts := {};
-        end if;
-      then (diffArguments, stmts);
-
-      // ===================== RECORD_EQUATION (same as Scalar) =====================
-      case Equation.RECORD_EQUATION() algorithm
-        SOME(dm) := diffArguments.diff_map;
-        lhsCref := Expression.toCref(eq.lhs);
-
-        if (not ComponentRef.isEmpty(lhsCref)) and UnorderedMap.contains(ComponentRef.stripSubscriptsAll(lhsCref), dm) then
-          seedCref := UnorderedMap.getOrFail(ComponentRef.stripSubscriptsAll(lhsCref), dm);
-          if not diffArguments.scalarized then
-            // Strip subscripts from base seed before copying (same reason as SCALAR_EQUATION).
-            seedCref := ComponentRef.copySubscripts(lhsCref, ComponentRef.stripSubscriptsAll(seedCref));
-          end if;
-
-          diffArguments.current_grad := Expression.fromCref(seedCref);
-          diffArguments.collectAdjoints := true;
-          (_, diffArguments) := differentiateExpression(eq.rhs, diffArguments);
-
-          (diffArguments, stmts) := makeAdjointAccumulationStatements(diffArguments);
-          // stmts := listReverse(stmts);
-        else
-          stmts := {};
-        end if;
-      then (diffArguments, stmts);
+      case Equation.SCALAR_EQUATION() then differentiateAssignmentAdjoint(eq.lhs, eq.rhs, false, diffArguments);
+      case Equation.ARRAY_EQUATION()  then differentiateAssignmentAdjoint(eq.lhs, eq.rhs, true, diffArguments);
+      case Equation.RECORD_EQUATION() then differentiateAssignmentAdjoint(eq.lhs, eq.rhs, false, diffArguments);
 
       // ===================== IF_EQUATION =====================
       case Equation.IF_EQUATION() algorithm
@@ -610,6 +555,38 @@ public
       then fail();
     end match;
   end differentiateEquationAdjoint;
+
+  function differentiateAssignmentAdjoint
+    "Adjoint of lhs = rhs: the seed of lhs is propagated through rhs and accumulated."
+    input Expression lhs;
+    input Expression rhs;
+    input Boolean isArray;
+    input output DifferentiationArguments diffArguments;
+    output list<Statement> stmts = {};
+  protected
+    UnorderedMap<ComponentRef, ComponentRef> dm;
+    ComponentRef lhsCref, seedCref;
+  algorithm
+    SOME(dm) := diffArguments.diff_map;
+    lhsCref := Expression.toCref(lhs);
+    if ComponentRef.isEmpty(lhsCref) or not UnorderedMap.contains(ComponentRef.stripSubscriptsAll(lhsCref), dm) then
+      return;
+    end if;
+    // diff_map[base] may store a subscripted element seed (partial-slice NLS),
+    // the subscripts of lhs go onto the unsubscripted seed
+    seedCref := UnorderedMap.getOrFail(ComponentRef.stripSubscriptsAll(lhsCref), dm);
+    if isArray then
+      diffArguments.current_grad := Expression.applySubscripts(ComponentRef.subscriptsAllFlat(lhsCref),
+        Expression.fromCref(ComponentRef.stripSubscriptsAll(seedCref)), true);
+    elseif not diffArguments.scalarized then
+      diffArguments.current_grad := Expression.fromCref(ComponentRef.copySubscripts(lhsCref, ComponentRef.stripSubscriptsAll(seedCref)));
+    else
+      diffArguments.current_grad := Expression.fromCref(seedCref);
+    end if;
+    diffArguments.collectAdjoints := true;
+    (_, diffArguments) := differentiateExpression(rhs, diffArguments);
+    (diffArguments, stmts) := makeAdjointAccumulationStatements(diffArguments);
+  end differentiateAssignmentAdjoint;
 
   function differentiateStatementAdjoint
     "Adjoint-mode statement differentiation.
