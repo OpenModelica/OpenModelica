@@ -2266,7 +2266,7 @@ NLS_SOLVER_STATUS solveHomotopy(DATA *data, threadData_t *threadData, NONLINEAR_
       /* evaluate with discontinuities */
       if(data->simulationInfo->discreteCall)
       {
-        data->simulationInfo->solveContinuous = 0;
+        *omc_solveContinuous(data, threadData) = 0;
       }
       /* evaluate with discontinuities */
       OMC_TRY_INTERNAL(simulationJumpBuffer)
@@ -2298,13 +2298,13 @@ NLS_SOLVER_STATUS solveHomotopy(DATA *data, threadData_t *threadData, NONLINEAR_
         vecCopy(homotopyData->n, homotopyData->x0, homotopyData->x);
         vecCopy(homotopyData->n, homotopyData->x, nlsData->nlsx);
         /* reset continous flag */
-        data->simulationInfo->solveContinuous = 0;
+        *omc_solveContinuous(data, threadData) = 0;
         assert = 0;
       } else {
         /* keep the relations at x0, also for the Jacobian, like Newton's method does */
         if (mixedSystem)
           memcpy(relationsPreBackup, data->simulationInfo->relations, sizeof(modelica_boolean)*data->modelData->nRelations);
-        data->simulationInfo->solveContinuous = 1;
+        *omc_solveContinuous(data, threadData) = 1;
         homotopyData->fJac_f(homotopyData, homotopyData->x0, homotopyData->fJac);
         vecCopy(homotopyData->n, homotopyData->f1, homotopyData->fJac + homotopyData->n*homotopyData->n);
         vecCopy(homotopyData->n*homotopyData->m, homotopyData->fJac, homotopyData->fJacx0);
@@ -2350,7 +2350,7 @@ NLS_SOLVER_STATUS solveHomotopy(DATA *data, threadData_t *threadData, NONLINEAR_
       }
     }
     if (success != NLS_SOLVED) {
-      data->simulationInfo->solveContinuous = 1;
+      *omc_solveContinuous(data, threadData) = 1;
       vecCopy(homotopyData->n, homotopyData->x0, homotopyData->x);
       vecCopy(homotopyData->n, homotopyData->f1, homotopyData->fx0);
     }
@@ -2399,7 +2399,7 @@ NLS_SOLVER_STATUS solveHomotopy(DATA *data, threadData_t *threadData, NONLINEAR_
       {
         debugVectorBool(OMC_LOG_NLS_V,"Relations Pre vector", data->simulationInfo->relationsPre, data->modelData->nRelations);
         debugVectorBool(OMC_LOG_NLS_V,"Relations Backup vector", relationsPreBackup, data->modelData->nRelations);
-        data->simulationInfo->solveContinuous = 0;
+        *omc_solveContinuous(data, threadData) = 0;
 
         if (homotopyData->casualTearingSet){
           constraintViolated = homotopyData->f_con(homotopyData, homotopyData->x, homotopyData->f1);
@@ -2438,7 +2438,7 @@ NLS_SOLVER_STATUS solveHomotopy(DATA *data, threadData_t *threadData, NONLINEAR_
         /* take the solution */
         vecCopy(homotopyData->n, homotopyData->x, nlsData->nlsx);
         /* reset continous flag */
-        data->simulationInfo->solveContinuous = 0;
+        *omc_solveContinuous(data, threadData) = 0;
         break;
       }
     }

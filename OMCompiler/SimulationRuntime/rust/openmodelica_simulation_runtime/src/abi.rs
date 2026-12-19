@@ -746,6 +746,13 @@ pub struct SPATIAL_DISTRIBUTION_DATA {
 }
 
 #[repr(C)]
+pub struct SOLVE_FLAGS {
+    pub solveContinuous: modelica_boolean,
+    pub noThrowDivZero: modelica_boolean,
+    pub padding: [c_char; 64 - 2 * core::mem::size_of::<modelica_boolean>()],
+}
+
+#[repr(C)]
 pub struct SIMULATION_INFO {
     pub startTime: modelica_real,
     pub stopTime: modelica_real,
@@ -894,6 +901,8 @@ pub struct SIMULATION_INFO {
 
     pub chatteringInfo: CHATTERING_INFO,
     pub callStatistics: CALL_STATISTICS,
+
+    pub workerSolveFlags: *mut SOLVE_FLAGS,
 }
 
 #[repr(C)]
@@ -946,6 +955,7 @@ pub struct threadData_t {
     pub stackBottom: *mut c_void,
     pub errorState: c_int,
     pub externalJumpBuffer: *mut c_void,
+    pub solveFlagsIndex: c_int,
 }
 
 pub type sim_fn = Option<unsafe extern "C" fn(*mut DATA, *mut threadData_t) -> c_int>;

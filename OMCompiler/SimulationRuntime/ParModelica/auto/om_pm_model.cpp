@@ -43,6 +43,7 @@
 #include <cstdlib>
 #include <cstring>
 #include <fstream>
+#include <thread>
 #include <unordered_map>
 #include <vector>
 // #include <pugixml.hpp>
@@ -104,6 +105,17 @@ errorStage        evaluation_error_stage = ERROR_UNKOWN;
 std::atomic<bool> evaluation_failed(false);
 std::atomic<bool> evaluation_raised(false);
 
+/* The solve flags of the thread that asked for the evaluation, as they were
+   when it started. Every cluster starts from them. */
+modelica_boolean evaluation_solve_continuous = 0;
+modelica_boolean evaluation_no_throw_div_zero = 0;
+
+/* workerSolveFlags: slot 0 is for the thread that asked for the evaluation,
+   while it runs. */
+const int        evaluating_thread_flags = 1;
+int              worker_flags_count = 0;
+std::atomic<int> next_worker_flags(evaluating_thread_flags + 1);
+
 /*! The threadData of the calling thread. The thread that asked for the
     evaluation has the simulation's, every other one gets its own: the jump
     buffers and the error state belong to one thread, and a threadData that all
@@ -123,6 +135,10 @@ threadData_t* thread_data_of_this_thread(threadData_t* main_thread_data) {
     own->simulationData = main_thread_data->simulationData;
     own->fmiComponent = main_thread_data->fmiComponent;
     own->uriLookup = main_thread_data->uriLookup;
+    /* TBB can start more threads than are asked for: the ones that find no slot
+       share the flags of SIMULATION_INFO. */
+    const int flags = next_worker_flags.fetch_add(1);
+    own->solveFlagsIndex = flags <= worker_flags_count ? flags : 0;
 #if defined(OM_HAVE_PTHREADS)
     pthread_setspecific(mmc_thread_data_key, own);
 #endif
@@ -151,6 +167,8 @@ void Equation::execute_tasks(Equation* tasks, size_t count) {
     td->globalJumpBuffer = &here;
     td->mmc_jumper = &here;
     td->currentErrorStage = evaluation_error_stage;
+    *omc_solveContinuous(tasks[0].data, td) = evaluation_solve_continuous;
+    *omc_noThrowDivZero(tasks[0].data, td) = evaluation_no_throw_div_zero;
 
     if (setjmp(here) == 0) {
         for (size_t i = 0; i < count && td->errorState == 0; ++i) {
@@ -174,7 +192,19 @@ void Equation::execute_tasks(Equation* tasks, size_t count) {
     }
 }
 
-void Equation::begin_evaluation(DATA* data, threadData_t* threadData) {
+void Equation::begin_evaluation(DATA* data, threadData_t* threadData, size_t max_num_threads) {
+    SIMULATION_INFO* info = data->simulationInfo;
+    if (!info->workerSolveFlags) {
+        worker_flags_count = 2 * std::max<size_t>(max_num_threads, std::thread::hardware_concurrency());
+        info->workerSolveFlags = static_cast<SOLVE_FLAGS*>(calloc(worker_flags_count, sizeof(SOLVE_FLAGS)));
+    }
+    evaluation_solve_continuous = info->solveContinuous;
+    evaluation_no_throw_div_zero = info->noThrowDivZero;
+    /* Its own solves must not write to what the other threads read. */
+    threadData->solveFlagsIndex = evaluating_thread_flags;
+    *omc_solveContinuous(data, threadData) = evaluation_solve_continuous;
+    *omc_noThrowDivZero(data, threadData) = evaluation_no_throw_div_zero;
+
     /* The information about the equations is read when the first message
        needs it. That would be in a task, and in several tasks at once. */
     static bool equation_info_read = false;
@@ -186,6 +216,7 @@ void Equation::begin_evaluation(DATA* data, threadData_t* threadData) {
 }
 
 void Equation::end_evaluation(threadData_t* threadData) {
+    threadData->solveFlagsIndex = 0;
     if (evaluation_raised.load(std::memory_order_relaxed)) {
         evaluation_raised.store(false, std::memory_order_relaxed);
         threadData->errorState = 1;

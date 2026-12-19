@@ -979,7 +979,7 @@ int updateInnerEquation(RESIDUAL_USERDATA* resUserData, int sysNumber, int discr
   /* solve non continuous at discrete points*/
   if(discrete)
   {
-    data->simulationInfo->solveContinuous = 0;
+    *omc_solveContinuous(data, threadData) = 0;
   }
 
   /* try */
@@ -1007,7 +1007,7 @@ int updateInnerEquation(RESIDUAL_USERDATA* resUserData, int sysNumber, int discr
 
   if(discrete)
   {
-    data->simulationInfo->solveContinuous = 1;
+    *omc_solveContinuous(data, threadData) = 1;
   }
 
   return success;
@@ -1209,8 +1209,8 @@ int solve_nonlinear_system(DATA *data, threadData_t *threadData, int sysNumber)
   kinsol = (nonlinsys->nlsMethod == NLS_KINSOL) || (nonlinsys->nlsMethod == NLS_KINSOL_B);
 
   /* enable to avoid division by zero */
-  data->simulationInfo->noThrowDivZero = 1;
-  data->simulationInfo->solveContinuous = 1;
+  *omc_noThrowDivZero(data, threadData) = 1;
+  *omc_solveContinuous(data, threadData) = 1;
 
   /* performance measurement */
   rt_ext_tp_tick(&nonlinsys->totalTimeClock);
@@ -1427,8 +1427,8 @@ int solve_nonlinear_system(DATA *data, threadData_t *threadData, int sysNumber)
 
 
   /* enable to avoid division by zero */
-  data->simulationInfo->noThrowDivZero = 0;
-  data->simulationInfo->solveContinuous = 0;
+  *omc_noThrowDivZero(data, threadData) = 0;
+  *omc_solveContinuous(data, threadData) = 0;
 
   /* performance measurement and statistics */
   nonlinsys->totalTime += rt_ext_tp_tock(&(nonlinsys->totalTimeClock));
@@ -1447,7 +1447,10 @@ int solve_nonlinear_system(DATA *data, threadData_t *threadData, int sysNumber)
     );
   }
   res = check_nonlinear_solution(data, 1, sysNumber);
-  data->simulationInfo->lambda = originalLambda;
+  /* Tasks of a parallel evaluation all read lambda: do not take its cache line for nothing. */
+  if (data->simulationInfo->lambda != originalLambda) {
+    data->simulationInfo->lambda = originalLambda;
+  }
 
   if (!nonlinsys->logActive) {
     reactivateLogging();

@@ -954,6 +954,7 @@ pub fn free_data_struc(data: *mut DATA, thread_data: *mut threadData_t) {
         free(&mut si.analyticJacobians);
     }
     free(&mut si.extObjs);
+    free(&mut si.workerSolveFlags);
     free(&mut si.chatteringInfo.lastTimes);
 
     for p in [

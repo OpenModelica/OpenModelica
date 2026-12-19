@@ -83,7 +83,7 @@ public:
         thread that evaluates by end_evaluation. */
     static void execute_tasks(Equation* tasks, size_t count);
     /*! To be called by the evaluating thread around a parallel evaluation. */
-    static void begin_evaluation(DATA* data, threadData_t* threadData);
+    static void begin_evaluation(DATA* data, threadData_t* threadData, size_t max_num_threads);
     static void end_evaluation(threadData_t* threadData);
 
     friend class OMModel;

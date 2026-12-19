@@ -204,7 +204,7 @@ modelica_boolean GreaterEqZC(double a, double b, double a_nominal, double b_nomi
  */
 static inline void relation(DATA* data, modelica_boolean* res, double exp1, double exp2, int index, modelica_boolean(*op_w)(double, double))
 {
-  if(data->simulationInfo->initial || !(data->simulationInfo->discreteCall == 0 || data->simulationInfo->solveContinuous) )
+  if(data->simulationInfo->initial || !(data->simulationInfo->discreteCall == 0 || omc_solveContinuousOfThread(data)) )
   {
     *res = op_w(exp1,exp2);
     data->simulationInfo->relations[index] = *res;
@@ -241,7 +241,7 @@ static inline void relationhysteresis(DATA* data, modelica_boolean* res, double 
     *res = op_w(exp1,exp2);
     data->simulationInfo->relations[index] = *res;
   }
-  else if(data->simulationInfo->discreteCall == 0 || data->simulationInfo->solveContinuous)
+  else if(data->simulationInfo->discreteCall == 0 || omc_solveContinuousOfThread(data))
   {
     *res = data->simulationInfo->relationsPre[index];
   }
