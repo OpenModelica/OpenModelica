@@ -2817,6 +2817,8 @@ public
       case UNBOX() then toFlatString(exp.exp, format);
       case BOX() then toFlatString(exp.exp, format);
 
+      // a tuple let converts the outputs of a call, which Modelica does implicitly
+      case LET(body = TUPLE()) then toFlatString(exp.binding, format);
       case LET() then toFlatString(replaceIterator(exp.body, exp.node, exp.binding), format);
       case SUBSCRIPTED_EXP() then "(" + toFlatString(exp.exp, format) + ")" + Subscript.toFlatStringList(exp.subscripts, format, escapeQuotes = false);
       case TUPLE_ELEMENT() then toFlatString(exp.tupleExp, format);

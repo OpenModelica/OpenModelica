@@ -780,6 +780,9 @@ protected
         end if;
       then new_exp;
 
+      // let t = ($FUN1, $FUN2) in (t[1], Real(t[2])) => ($FUN1, Real($FUN2))
+      case Expression.LET(binding = Expression.TUPLE()) then SimplifyExp.simplifyLet(exp);
+
       // do nothing if not function call or inlineable
       else exp;
     end match;

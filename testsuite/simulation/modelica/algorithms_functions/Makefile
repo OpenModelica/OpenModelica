@@ -56,6 +56,7 @@ SimplePeriodicSampler.mos \
 SumSeriesWhile.mos \
 TestCrossFunction.mos \
 ticket-3477.mos \
+TupleAssignCast.mos \
 TupleReturn.mos \
 val.mos \
 whenDiscreteForLoop.mos \

@@ -59,6 +59,7 @@ import ErrorExt;
 import Flags;
 import Debug;
 import Array;
+import List;
 import MetaModelica.Dangerous.{listReverseInPlace, arrayGetNoBoundsChecking};
 import UnorderedMap;
 
@@ -824,7 +825,16 @@ algorithm
   Expression.LET(node, binding, body) := letExp;
   binding := simplify(binding);
 
-  if Expression.isLiteral(binding) or Expression.isCref(binding) then
+  if isCrefTuple(binding) then
+    exp := match body
+      case Expression.TUPLE()
+        algorithm
+          body.elements := list(simplify(Expression.replaceIterator(e, node, binding)) for e in body.elements);
+        then
+          body;
+      else simplify(Expression.replaceIterator(body, node, binding));
+    end match;
+  elseif Expression.isLiteral(binding) or Expression.isCref(binding) then
     exp := simplify(Expression.replaceIterator(body, node, binding));
   else
     body := simplify(body);
@@ -844,6 +854,16 @@ algorithm
     end match;
   end if;
 end simplifyLet;
+
+function isCrefTuple
+  input Expression exp;
+  output Boolean res;
+algorithm
+  res := match exp
+    case Expression.TUPLE() then List.all(exp.elements, Expression.isCref);
+    else false;
+  end match;
+end isCrefTuple;
 
 function liftLets
   "Removes the let expressions around an operand. op(let v = e in b) is

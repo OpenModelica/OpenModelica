@@ -395,6 +395,7 @@ impl Gen<'_> {
                 wr!(w; lhs, " = ", exp, ";");
             }
             E::TUPLE { PR } => {
+                let right = super::exp::tuple_let_call(right);
                 let mut pre = W::buffer();
                 let mut crefs = String::new();
                 push_sep(&mut crefs, PR.iter(), ", ", |s, e| {

@@ -950,8 +950,9 @@ algorithm
       local
         String name;
         DAE.Exp binding, body;
+      // a tuple let converts the outputs of the call, which needs the let
       case DAE.LET(name = name, binding = binding as DAE.CALL(), body = body)
-        guard not (isSkipCase(binding, functionTree) or Expression.hasLetCref(binding))
+        guard not (Expression.isTupleCall(outExp) or isSkipCase(binding, functionTree) or Expression.hasLetCref(binding))
         then (Expression.substituteLet(name, binding, body), true);
       else (outExp, false);
     end match;

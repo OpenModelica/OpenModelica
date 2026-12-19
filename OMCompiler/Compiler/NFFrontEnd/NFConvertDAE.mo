@@ -1000,7 +1000,7 @@ function convertAssignment
   input Statement stmt;
   output DAE.Statement daeStmt;
 protected
-  Expression lhs, rhs;
+  Expression lhs, rhs, elem;
   DAE.ElementSource src;
   Type ty;
   DAE.Type dty;
@@ -1021,7 +1021,11 @@ algorithm
         algorithm
           dty := Type.toDAE(ty);
           dlhs := Expression.toDAE(lhs);
-          drhs := DAE.Exp.TSUB(Expression.toDAE(rhs), 1, dty);
+          drhs := match rhs
+            case Expression.LET(body = Expression.TUPLE(elements = elem :: _))
+              then Expression.toDAE(Expression.replaceIterator(elem, rhs.node, rhs.binding));
+            else DAE.Exp.TSUB(Expression.toDAE(rhs), 1, dty);
+          end match;
 
           if Type.isArray(ty) then
             daeStmt := DAE.Statement.STMT_ASSIGN_ARR(dty, dlhs, drhs, src);

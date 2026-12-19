@@ -7654,19 +7654,8 @@ template whenOperators(list<WhenOperator> whenOps, Context context, Text &varDec
   let body = (whenOps |> whenOp =>
     match whenOp
     case ASSIGN(left = lhs as DAE.CREF(componentRef=left)) then whenAssign(lhs, typeof(right), right, context, &varDecls, &varFrees, &auxFunction)
-    case ASSIGN(left = lhs as DAE.TUPLE(PR = expLst as firstexp::_), right = DAE.CALL(attr=CALL_ATTR(ty=T_TUPLE(types=ntys)))) then
-    let &preExp = buffer ""
-    let &postExp = buffer ""
-    let lhsCrefs = (listRest(expLst) |> e => " ," + tupleReturnVariableUpdates(e, context, varDecls, varFrees, preExp, postExp, &auxFunction))
-    // The tuple expressions might take fewer variables than the number of outputs. No worries.
-    let lhsCrefs2 = lhsCrefs + List.fill(", NULL", intMax(0,intSub(listLength(ntys),listLength(expLst))))
-    let call = daeExpCallTuple(right, lhsCrefs2, context, &preExp, &varDecls, &varFrees, &auxFunction)
-    let callassign = algStmtAssignWithRhsExpStr(firstexp, call, context, &preExp, &postExp, &varDecls, &varFrees, &auxFunction)
-      <<
-      <%preExp%>
-      <%callassign%>
-      <%postExp%>
-      >>
+    case ASSIGN(left = DAE.TUPLE(PR = expLst)) then
+      tupleAssign(expLst, right, context, &varDecls, &varFrees, &auxFunction)
     case REINIT(__) then
       let &sub = buffer ""
       let &preExp = buffer ""
