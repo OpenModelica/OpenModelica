@@ -46,6 +46,7 @@ typedef struct threadData_s threadData_t;
 #define MMC_INIT(...)       ((void) 0)
 #define MMC_TRY_TOP()       { threadData_t threadDataOnStack = {}; threadData_t *threadData = &threadDataOnStack; (void) threadData; {
 #define MMC_CATCH_TOP(...)  } if (0) { __VA_ARGS__; } }
+static inline int omc_launch(int argc, char **argv, int (*entry)(int, char **)) { return entry(argc, argv); }
 #endif
 
 #endif

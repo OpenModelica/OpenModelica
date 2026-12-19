@@ -228,6 +228,14 @@ void  omc_Main_setWindowsPaths(threadData_t *threadData, void *inOMHome);
 long  stringHashDjb2(void *boxed);
 const char *SettingsImpl__getInstallationDirectoryPath(void);
 
+/* The main() of a GUI client: runs entry on a thread with the stack of omc and
+ * exits with its status. On the web, omc runs in a Web Worker instead. */
+#if defined(__EMSCRIPTEN__)
+static inline int omc_launch(int argc, char **argv, int (*entry)(int, char **)) { return entry(argc, argv); }
+#else
+int omc_launch(int argc, char **argv, int (*entry)(int, char **));
+#endif
+
 /* ───────────── in-memory model-instance JSON walker (issue #15219) ─────────
  * Implemented in Rust (openmodelica_backend_main::ModelInstanceReference).
  * `ModelInstanceReference_get`/`_release` are declared by OMEdit itself; here we
