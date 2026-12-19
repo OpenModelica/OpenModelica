@@ -107,7 +107,7 @@ pipeline {
   triggers {
     // Nightly on master and the maintenance branches when they have new commits;
     // every other branch builds only when asked.
-    pollSCM(env.BRANCH_NAME == 'master' || env.BRANCH_NAME.startsWith('maintenance/') ? 'H H(1-4) * * *' : '')
+    pollSCM(env.BRANCH_NAME == 'master' || env.BRANCH_NAME.startsWith('maintenance/') ? 'H H(22-23) * * *' : '')
   }
   parameters {
     booleanParam(name: 'BUILD_WINDOWS', defaultValue: true, description: 'Build the Windows x86-64 distribution')
