@@ -90,7 +90,7 @@ QString unparse(QString value)
 }
 #endif
 
-int main(int argc, char *argv[])
+static int omshellMain(int argc, char *argv[])
 {
   MMC_INIT();
   MMC_TRY_TOP()
@@ -144,4 +144,9 @@ int main(int argc, char *argv[])
   return app.exec();
 
   MMC_CATCH_TOP();
+}
+
+int main(int argc, char *argv[])
+{
+  return omc_launch(argc, argv, omshellMain);
 }

@@ -1778,6 +1778,12 @@ function(omc_rust_setup_omedit)
     set_target_properties(OpenModelicaCompiler PROPERTIES IMPORTED_IMPLIB "${_cdylib}.lib")
     set_property(TARGET OpenModelicaCompiler APPEND PROPERTY INTERFACE_COMPILE_DEFINITIONS IMPORT_INTO=1)
   endif()
+  # On macOS, omc_launch runs main on the main thread: give it the 64 MiB
+  # stack of omc (the maximum there). ld64 takes -stack_size for executables only.
+  if(APPLE)
+    set_property(TARGET OpenModelicaCompiler APPEND PROPERTY INTERFACE_LINK_OPTIONS
+      "$<$<STREQUAL:$<TARGET_PROPERTY:TYPE>,EXECUTABLE>:-Wl,-stack_size,0x4000000>")
+  endif()
   # Deps the clients need that the cdylib does not carry:
   #   * fmilib, libzmq — 3rd-party libs.
   #   * omc::config — the omc_config.h / omc_config.unix.h include dirs; the GUI

@@ -68,7 +68,7 @@
 
 using namespace IAEX;
 
-int main(int argc, char *argv[])
+static int omnotebookMain(int argc, char *argv[])
 {
 
 #ifdef Q_OS_MAC
@@ -102,3 +102,7 @@ int main(int argc, char *argv[])
   MMC_CATCH_TOP();
 }
 
+int main(int argc, char *argv[])
+{
+  return omc_launch(argc, argv, omnotebookMain);
+}

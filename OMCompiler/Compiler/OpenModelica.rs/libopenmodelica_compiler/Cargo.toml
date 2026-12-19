@@ -48,6 +48,8 @@ openmodelica_wasm_jit.workspace = true
 # The panic payloads `julia_api` (native only) names in its messages.
 openmodelica_error.workspace = true
 openmodelica_ext_native = { path = "../openmodelica_ext_native" }
+# The launcher of `omc`, which `omc_launch` gives the GUI clients.
+openmodelica = { path = "../openmodelica" }
 
 # The library-documentation generator behind the `omgendoc` launcher. Its
 # memory budget reads glibc's malloc statistics, hence Linux only.

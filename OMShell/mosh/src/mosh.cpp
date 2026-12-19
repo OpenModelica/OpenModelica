@@ -71,7 +71,7 @@ int maxhistoryfileentries = 3000;
 
 /* Main function, handles options: -noserv -corba
    and calls appropriate function. */
-int main(int argc, char* argv[])
+static int moshMain(int argc, char *argv[])
 {
   MMC_INIT();
 #if defined(__MINGW32__) || defined(_MSC_VER)
@@ -148,4 +148,9 @@ void doOMCCommunication(const std::string *scriptname)
   // write history file
   write_history(historyfile);
   history_truncate_file(historyfile, maxhistoryfileentries);
+}
+
+int main(int argc, char *argv[])
+{
+  return omc_launch(argc, argv, moshMain);
 }

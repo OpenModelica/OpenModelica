@@ -106,6 +106,20 @@ pub extern "C" fn System_openModelicaPlatform() -> *const c_char {
     .as_ptr()
 }
 
+/// Runs the `main` of a GUI client as `omc` runs its own: on a thread with the
+/// stack of omc, see [`openmodelica::launch`]. AppKit needs the main thread,
+/// so on macOS `main` runs there, and the clients link with `-stack_size`.
+///
+/// # Safety
+/// `argv` must hold `argc` valid C strings that live until the process exits.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn omc_launch(argc: c_int, argv: *const *const c_char, main: openmodelica::Entry) -> c_int {
+    if cfg!(target_os = "macos") {
+        return unsafe { main(argc, argv) };
+    }
+    unsafe { openmodelica::launch_with(main, argc, argv) }
+}
+
 /// Initialise the compiler, forwarding the boxed argument list (a cons list of
 /// flag strings such as `+locale=sv_SE`) to the Rust init. Returns the
 /// thread-data pointer unchanged (OMEdit ignores the result).
