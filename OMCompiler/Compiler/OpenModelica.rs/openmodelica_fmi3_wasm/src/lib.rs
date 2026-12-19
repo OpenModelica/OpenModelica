@@ -173,10 +173,18 @@ pub fn log_solver_assert(nonlinear: bool, msg: &str) {
 /// C's `FILTERED_LOG` / `isCategoryLogged`. FMI 3.0 forbids a call of
 /// `logMessage` for a category that is not enabled, also for an error.
 fn fmi_log(status: Status, cat: u32, msg: &str) {
-    let cats = logger().cats;
-    if cats & (1 << cat) != 0 || cats & (1 << CAT_ALL) != 0 {
+    if logger().cats & (1 << cat) != 0 {
         log_raw(status, cat, msg);
     }
+}
+
+/// Whether the category named `name` is enabled; `logFmi2Call` is `logFmi3Call`.
+pub fn category_enabled(name: &str) -> bool {
+    let name = if name == "logFmi2Call" { "logFmi3Call" } else { name };
+    CATEGORIES
+        .iter()
+        .position(|n| *n == name)
+        .is_some_and(|i| logger().cats & (1 << i) != 0)
 }
 
 /// The runtime's and driver's log lines. C's `messageText` prints every type with
@@ -1417,39 +1425,33 @@ macro_rules! shared_instance_methods {
     (pub) => { shared_instance_methods!(@vis pub); };
     (@vis $($vis:tt)?) => {
 
-    /// C's `omcSetDebugLogging`: every category off, then the named ones follow
-    /// `logging_on`; an unknown name is reported unfiltered, as in C. A category
-    /// named like a runtime stream (`LOG_EVENTS`; the export declares them all)
-    /// switches that stream instead.
+    /// C's `omcSetDebugLogging` (FMI 3.0 2.3.1): the named categories, or all
+    /// of them without names, follow `logging_on`; `logAll` names all of them.
+    /// A category named like a runtime stream (`LOG_EVENTS`; the wasm export
+    /// declares them all) switches that stream instead, only when named.
     $($vis)? fn set_debug_logging(&self, logging_on: bool, categories: Vec<String>) -> Status {
-        let mut cats = 0u32;
+        let mut cats = if categories.is_empty() { !0u32 } else { 0 };
         let mut unknown: Vec<String> = Vec::new();
         let mut streams: Vec<String> = Vec::new();
-        let mut fmi_categories = false;
         for c in categories {
             match CATEGORIES.iter().position(|n| *n == c) {
-                Some(i) => {
-                    fmi_categories = true;
-                    if logging_on {
-                        cats |= 1 << i;
-                    }
-                }
+                Some(i) if i as u32 == CAT_ALL => cats = !0,
+                Some(i) => cats |= 1 << i,
                 None if omclog::STREAM_NAME.contains(&c.as_str()) => streams.push(c),
                 None => unknown.push(c),
             }
         }
-        if fmi_categories || streams.is_empty() {
-            logger().cats = cats;
-        }
+        let l = logger();
+        l.cats = if logging_on { l.cats | cats } else { l.cats & !cats };
         if let Ok(m) = omclog::mask_from_streams(&streams) {
             let m = m & !omclog::ALWAYS_ON;
             let cur = omclog::mask();
             omclog::set_mask(if logging_on { cur | m } else { cur & !m });
         }
         for c in unknown {
-            log_raw(
+            fmi_log(
                 Status::Warning,
-                CAT_ERROR,
+                CAT_WARNING,
                 &alloc::format!("logging category '{c}' is not supported by model"),
             );
         }

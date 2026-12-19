@@ -33,7 +33,7 @@ fn checked(c: Comp<'_>, check: Result<(), String>) -> Option<Comp<'_>> {
     match check {
         Ok(()) => Some(c),
         Err(msg) => {
-            c.n.logger.log(ERROR, "logStatusError", &msg);
+            c.n.log(ERROR, "logStatusError", &msg);
             None
         }
     }
@@ -607,7 +607,7 @@ pub unsafe extern "C" fn omc_fmi3SetBinary(
 }
 
 fn bad_binary(c: &Component, call: &str, vr: u32) -> c_int {
-    c.n.logger.log(
+    c.n.log(
         ERROR,
         "logStatusError",
         &format!("{call}: illegal value reference {vr}."),
@@ -723,7 +723,7 @@ pub unsafe extern "C" fn omc_fmi3DeserializeFMUState(
     };
     if !Machine::split(bytes).is_some_and(|(_, rest)| c.n.inst.fmu_state_fits(rest)) {
         let msg = format!("fmi3DeserializeFMUState: The serialized state does not match size = {size} or this model.");
-        c.n.logger.log(ERROR, "logStatusError", &msg);
+        c.n.log(ERROR, "logStatusError", &msg);
         return ERROR;
     }
     unsafe { *state = Box::into_raw(Box::new(bytes.to_vec())) as *mut c_void };

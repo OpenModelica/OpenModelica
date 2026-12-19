@@ -323,9 +323,16 @@ impl Native {
             }
             Err(msg) => {
                 old_state.swap();
-                self.logger.log(ERROR, "logStatusError", &format!("{call}: {msg}"));
+                self.log(ERROR, "logStatusError", &format!("{call}: {msg}"));
                 ERROR
             }
+        }
+    }
+
+    /// C's `FILTERED_LOG`: the importer's logger, if `category` is enabled.
+    pub(crate) fn log(&self, status: c_int, category: &str, message: &str) {
+        if openmodelica_fmi3_wasm::category_enabled(category) {
+            self.logger.log(status, category, message);
         }
     }
 
