@@ -1339,6 +1339,7 @@ function isJacobianResultVar
           der_cref := ComponentRef.append(state_cref, ComponentRef.fromNode(derNode, ComponentRef.scalarType(state_cref)));
           // make the actual derivative variable and make cref and the variable cyclic
           var := fromCref(ComponentRef.stripSubscriptsAll(der_cref), Variable.attributes(Pointer.access(state)));
+          var.visibility := Variable.visibility(Pointer.access(state));
           var.backendinfo := BackendInfo.setVarKind(var.backendinfo, VariableKind.STATE_DER(PointerWeak.downgrade(state), NONE()));
           (var_ptr, der_cref) := makeVarPtr(var, der_cref);
           if not scalarized then

@@ -205,13 +205,13 @@ public
           Option<Expression> max;
           Option<Expression> start;
           Option<Expression> nominal;
-          Boolean isFixed, isDiscrete, isProtected, isValueChangeable;
+          Boolean isFixed, isDiscrete, isValueChangeable;
           Causality causality;
           SimVar result;
 
         case Variable.VARIABLE() algorithm
           comment := parseComment(var.comment);
-          (varKind, unit, displayUnit, min, max, start, nominal, isFixed, isDiscrete, isProtected)
+          (varKind, unit, displayUnit, min, max, start, nominal, isFixed, isDiscrete)
           := parseAttributes(var.backendinfo);
           // for parameters the binding supersedes the start value if it exists and is constant
           // ToDo: also for other cases? (constant, struct param ...)
@@ -245,7 +245,7 @@ public
             // dimension sizes (row-major); empty for scalars. Used for FMI array variables.
             numArrayElement     = list(layoutSizeExp(dim) for dim in Type.arrayDims(var.ty)),
             isValueChangeable   = isValueChangeable,
-            isProtected         = isProtected,
+            isProtected         = Variable.isProtected(var),
             hideResult          = var.backendinfo.annotations.hideResult,
             isEncrypted         = NFVariable.isEncrypted(var),
             inputIndex          = NONE(),
@@ -725,7 +725,6 @@ public
       output Option<Expression> nominal = NONE();
       output Boolean isFixed = false;
       output Boolean isDiscrete;
-      output Boolean isProtected;
     algorithm
       () := match backendInfo
         local
@@ -751,7 +750,6 @@ public
               case VariableKind.START()           then true;
                                                   else false;
             end match;
-            isProtected := Util.getOptionOrDefault(varAttr.isProtected, false);
         then ();
 
         case BackendInfo.BACKEND_INFO(varKind = varKind, attributes = varAttr as VariableAttributes.VAR_ATTR_INT())
@@ -761,7 +759,6 @@ public
             start   := Util.applyOption(varAttr.start, Binding.getTypedExp);
             isFixed := Util.applyOptionOrDefault(Util.applyOption(varAttr.fixed, Binding.getTypedExp), Expression.isAllTrue, false);
             isDiscrete := true;
-            isProtected := Util.getOptionOrDefault(varAttr.isProtected, false);
         then ();
 
         case BackendInfo.BACKEND_INFO(varKind = varKind, attributes = varAttr as VariableAttributes.VAR_ATTR_BOOL())
@@ -769,13 +766,11 @@ public
             start   := Util.applyOption(varAttr.start, Binding.getTypedExp);
             isFixed := Util.applyOptionOrDefault(Util.applyOption(varAttr.fixed, Binding.getTypedExp), Expression.isAllTrue, false);
             isDiscrete := true;
-            isProtected := Util.getOptionOrDefault(varAttr.isProtected, false);
         then ();
 
         case BackendInfo.BACKEND_INFO(varKind = varKind, attributes = varAttr as VariableAttributes.VAR_ATTR_CLOCK())
           algorithm
             isDiscrete := true;
-            isProtected := Util.getOptionOrDefault(varAttr.isProtected, false);
         then ();
 
         case BackendInfo.BACKEND_INFO(varKind = varKind, attributes = varAttr as VariableAttributes.VAR_ATTR_STRING())
@@ -783,7 +778,6 @@ public
             start   := Util.applyOption(varAttr.start, Binding.getTypedExp);
             isFixed := Util.applyOptionOrDefault(Util.applyOption(varAttr.fixed, Binding.getTypedExp), Expression.isAllTrue, false);
             isDiscrete := true;
-            isProtected := Util.getOptionOrDefault(varAttr.isProtected, false);
         then ();
 
         case BackendInfo.BACKEND_INFO(varKind = varKind, attributes = varAttr as VariableAttributes.VAR_ATTR_ENUMERATION())
@@ -793,7 +787,6 @@ public
             start   := Util.applyOption(varAttr.start, Binding.getTypedExp);
             isFixed := Util.applyOptionOrDefault(Util.applyOption(varAttr.fixed, Binding.getTypedExp), Expression.isAllTrue, false);
             isDiscrete := true;
-            isProtected := Util.getOptionOrDefault(varAttr.isProtected, false);
         then ();
 
         else algorithm
