@@ -134,7 +134,6 @@ typedef struct {
   fmi2ComponentEnvironment componentEnvironment;
   fmi3LogMessageCallback logMessage; /* FMI 3.0 */
   fmi3InstanceEnvironment instanceEnvironment;
-  fmiXBoolean loggingOn;
   fmiXBoolean logCategories[NUMBER_OF_CATEGORIES];
   ModelState state;
   EventInfo eventInfo;

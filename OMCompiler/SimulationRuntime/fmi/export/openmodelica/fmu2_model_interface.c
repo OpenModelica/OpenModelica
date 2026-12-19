@@ -332,7 +332,7 @@ fmi2Status fmi2SetExternalFunction(fmi2Component c, fmi2ValueReference vr[], siz
     return fmi2Error;
   if (nvr>0 && nullPointer(comp, "fmi2SetExternalFunction", "value[]", value))
     return fmi2Error;
-  if (comp->loggingOn) comp->logger(comp->componentEnvironment, comp->instanceName, fmi2OK, "log", "fmi2SetExternalFunction");
+  FILTERED_LOG(comp, fmi2OK, LOG_FMIX_CALL, "fmi2SetExternalFunction")
   // no check whether setting the value is allowed in the current state
   for (i=0; i<nvr; i++) {
     if (vrOutOfRange(comp, "fmi2SetExternalFunction", vr[i], NUMBER_OF_EXTERNALFUNCTIONS))

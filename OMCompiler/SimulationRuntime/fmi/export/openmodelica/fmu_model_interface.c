@@ -828,10 +828,18 @@ fmiXStatus unsupportedFunction(ModelInstance *comp, const char *func)
  */
 fmiXBoolean isCategoryLogged(ModelInstance *comp, int categoryIndex)
 {
-  if (categoryIndex < NUMBER_OF_CATEGORIES && (comp->logCategories[categoryIndex] || comp->logCategories[LOG_ALL])) {
+  if (categoryIndex < NUMBER_OF_CATEGORIES && comp->logCategories[categoryIndex]) {
     return fmiXTrue;
   }
   return fmiXFalse;
+}
+
+static void setLogCategories(ModelInstance *comp, fmiXBoolean loggingOn)
+{
+  int i;
+  for (i = 0; i < NUMBER_OF_CATEGORIES; i++) {
+    comp->logCategories[i] = loggingOn;
+  }
 }
 
 static void omc_assert_fmi_common(threadData_t *threadData, fmiXStatus status, int categoryIndex, FILE_INFO info, const char *msg, va_list args)
@@ -1582,21 +1590,19 @@ fmiXStatus FMIX(SetDebugLogging)(fmiXComponent c, fmiXBoolean loggingOn, size_t 
   if (invalidState(comp, FMIX_STR(comp, "SetDebugLogging"), CONFIGURATION_MODE_STATE|model_state_instantiated|model_state_initialization_mode|model_state_me_event_mode|model_state_me_continuous_time_mode|model_state_terminated|model_state_error, CONFIGURATION_MODE_STATE|model_state_instantiated|model_state_initialization_mode|model_state_cs_step_complete|CS_EVENT_MODE_STATE|model_state_cs_step_in_progress|model_state_cs_step_failed|model_state_cs_step_canceled|model_state_terminated|model_state_error))
     return fmiXError;
 
-  comp->loggingOn = loggingOn;
-  for (j = 0; j < NUMBER_OF_CATEGORIES; j++) {
-    comp->logCategories[j] = fmiXFalse;
+  /* FMI 2.0.5 2.1.5 and FMI 3.0 2.3.1: set the named categories, or all of
+   * them without names, and keep the others. logAll names all of them. */
+  if (nCategories == 0) {
+    setLogCategories(comp, loggingOn);
   }
   for (i = 0; i < nCategories; i++) {
-    fmiXBoolean categoryFound = fmiXFalse;
-    for (j = 0; j < NUMBER_OF_CATEGORIES; j++) {
-      if (strcmp(logCategoryName(comp, j), categories[i]) == 0) {
-        comp->logCategories[j] = loggingOn;
-        categoryFound = fmiXTrue;
-        break;
-      }
-    }
-    if (!categoryFound) {
-      FMIX_LOG(comp, fmiXWarning, LOG_STATUSERROR,
+    for (j = 0; j < NUMBER_OF_CATEGORIES && strcmp(logCategoryName(comp, j), categories[i]) != 0; j++);
+    if (j == LOG_ALL) {
+      setLogCategories(comp, loggingOn);
+    } else if (j < NUMBER_OF_CATEGORIES) {
+      comp->logCategories[j] = loggingOn;
+    } else {
+      FILTERED_LOG(comp, fmiXWarning, LOG_STATUSWARNING,
           "logging category '%s' is not supported by model", categories[i]);
     }
   }
@@ -1655,7 +1661,6 @@ ModelInstance* FMIX(Instantiate)(int fmiVersion, fmiXString instanceName, OMC_Fm
   MODEL_DATA* modelData = NULL;
   SIMULATION_INFO* simInfo = NULL;
   threadData_t *threadData = NULL;
-  int i;
 
   comp->state = model_state_start_end;
   comp->instanceName = (fmiXString)calloc(1 + strlen(instanceName), sizeof(char));
@@ -1690,10 +1695,7 @@ ModelInstance* FMIX(Instantiate)(int fmiVersion, fmiXString instanceName, OMC_Fm
   comp->fmuData = fmudata;
   threadData->fmiComponent = comp;
 
-  // set all categories to on or off. SetDebugLogging should be called to choose specific categories.
-  for (i = 0; i < NUMBER_OF_CATEGORIES; i++) {
-    comp->logCategories[i] = loggingOn;
-  }
+  setLogCategories(comp, loggingOn);
 
   setThreadData(comp);
   omc_assert = omc_assert_fmi;
@@ -1709,7 +1711,6 @@ ModelInstance* FMIX(Instantiate)(int fmiVersion, fmiXString instanceName, OMC_Fm
   strcpy((char*)comp->instanceName, (const char*)instanceName);
   comp->type = fmuType;
   strcpy((char*)comp->GUID, (const char*)fmuGUID);
-  comp->loggingOn = loggingOn;
   comp->state = model_state_instantiated;
 
   /* Add the resourcesDir */

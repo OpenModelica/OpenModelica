@@ -89,13 +89,7 @@ type IntermediateUpdateCb = Option<extern "C" fn(*mut c_void, f64, bool, bool, b
 /// between the two APIs (see [`fmi2::LogCb`]).
 pub(crate) enum Log {
     Fmi3(LogCb),
-    /// `call_log` is C's `logCategories[LOG_FMI2CALL]`, the one category this
-    /// layer logs on itself; the rest belong to the component.
-    Fmi2 {
-        cb: fmi2::LogCb,
-        name: CString,
-        call_log: bool,
-    },
+    Fmi2 { cb: fmi2::LogCb, name: CString },
 }
 
 impl Log {
@@ -116,6 +110,10 @@ impl Log {
 struct Host {
     env: *mut c_void,
     log: Log,
+    /// The component's `logStatusError` and `logFmi2Call`, the categories this
+    /// layer logs on itself.
+    error_log: bool,
+    call_log: bool,
     intermediate_update: IntermediateUpdateCb,
     wasi: wasmtime_wasi::WasiCtx,
     table: wasmtime::component::ResourceTable,
@@ -141,8 +139,19 @@ impl Host {
     /// C's `FILTERED_LOG(comp, …, LOG_FMI2_CALL, …)`, whose `fmu2_model_interface.c`
     /// this layer is. A no-op for FMI 3.0: the component logs its own call trace.
     pub(crate) fn log_fmi2_call(&mut self, status: i32, message: &str) {
-        if matches!(self.log, Log::Fmi2 { call_log: true, .. }) {
+        if self.call_log && matches!(self.log, Log::Fmi2 { .. }) {
             self.log(status, "logFmi2Call", message);
+        }
+    }
+
+    /// C's `omcSetDebugLogging` for [`Host::error_log`] and [`Host::call_log`].
+    pub(crate) fn set_debug_logging(&mut self, logging_on: bool, categories: &[String]) {
+        let named = |n: &str| categories.is_empty() || categories.iter().any(|c| c == n || c == "logAll");
+        if named("logStatusError") {
+            self.error_log = logging_on;
+        }
+        if named("logFmi2Call") {
+            self.call_log = logging_on;
         }
     }
 }
@@ -279,7 +288,10 @@ impl Instance {
         match check {
             Ok(()) => true,
             Err(msg) => {
-                self.store.data_mut().log(ERROR, "logStatusError", &msg);
+                let host = self.store.data_mut();
+                if host.error_log {
+                    host.log(ERROR, "logStatusError", &msg);
+                }
                 false
             }
         }
@@ -527,6 +539,7 @@ fn new_store(
     res: &str,
     env: *mut c_void,
     log: Log,
+    logging_on: bool,
     iu: IntermediateUpdateCb,
 ) -> wasmtime::Result<Store<Host>> {
     let mut builder = wasmtime_wasi::WasiCtxBuilder::new();
@@ -543,6 +556,8 @@ fn new_store(
         Host {
             env,
             log,
+            error_log: logging_on,
+            call_log: logging_on,
             intermediate_update: iu,
             wasi: builder.build(),
             table: wasmtime::component::ResourceTable::new(),
@@ -584,7 +599,7 @@ pub(crate) fn instantiate_me(
         &mut linker,
         |s| s,
     )?;
-    let mut store = new_store(&engine, res, env, log, None)?;
+    let mut store = new_store(&engine, res, env, log, logging_on, None)?;
     let world = bindings::me::ModelExchangeFmu::instantiate(&mut store, &component, &linker)?;
     let handle = world
         .fmi_fmi3_model_exchange()
@@ -622,7 +637,7 @@ pub(crate) fn instantiate_cs(
     let mut linker: Linker<Host> = Linker::new(&engine);
     wasmtime_wasi::p2::add_to_linker_sync(&mut linker)?;
     bindings::cs::CoSimulationFmu::add_to_linker::<Host, wasmtime::component::HasSelf<Host>>(&mut linker, |s| s)?;
-    let mut store = new_store(&engine, res, env, log, iu)?;
+    let mut store = new_store(&engine, res, env, log, logging_on, iu)?;
     let world = bindings::cs::CoSimulationFmu::instantiate(&mut store, &component, &linker)?;
     let handle = world
         .fmi_fmi3_co_simulation()
@@ -883,6 +898,7 @@ pub unsafe extern "C" fn fmi3SetDebugLogging(
     } else {
         (0..n_categories).map(|i| unsafe { cstr(*categories.add(i)) }).collect()
     };
+    inst.store.data_mut().set_debug_logging(logging_on, &cats);
     on_instance!(
         Some(inst),
         |store, g, h, st| match g.call_set_debug_logging(store, h, logging_on, &cats) {
