@@ -93,6 +93,7 @@ my %suite_enabled = (
                       # which only the C target writes, or exports an FMI 1.0 FMU,
                       # which is a C FMU for every target.
   fmuCSources  => 1,  # Inspects sources/ inside an FMU, which only the C export has.
+                      # The tests set --simCodeTarget=C in their cflags.
   wasm         => 0,  # Selects the wasm-jit/wasm target itself, so it runs in the
                       # wasm-jit lane only.
   hdf5         => 0,  # Needs ModelicaMatIO built with HAVE_HDF5, i.e. MAT v7.3.

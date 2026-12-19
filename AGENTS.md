@@ -170,13 +170,14 @@ cd testsuite/flattening/modelica/scodeinst
 
 ### Simulation targets
 
-A change must pass the testsuite with three values of `--simCodeTarget`:
+A change must pass the testsuite with these values of `--simCodeTarget`:
 
-| Target     | Runtime                                    |
-| ---------- | ------------------------------------------ |
-| `C`        | `SimulationRuntime/c/` (the default)       |
-| `C+Rust`   | `SimulationRuntime/rust/`, linked natively |
-| `wasm-jit` | `SimulationRuntime/rust/`, JIT-compiled    |
+| Target      | Runtime                                    |
+| ----------- | ------------------------------------------ |
+| `C`         | `SimulationRuntime/c/` (the default)       |
+| `cranelift` | `SimulationRuntime/c/`, no generated C     |
+| `C+Rust`    | `SimulationRuntime/rust/`, linked natively |
+| `wasm-jit`  | `SimulationRuntime/rust/`, JIT-compiled    |
 
 ```sh
 cd testsuite/partest
@@ -192,7 +193,7 @@ target, say so and leave it to CI.
 ### CI
 
 Jenkins runs the full testsuite on every PR at
-<https://test.openmodelica.org/jenkins/>, once per simulation target (`C`,
+<https://test.openmodelica.org/jenkins/>, once per simulation target (`cranelift`,
 `C+Rust` and `wasm-jit`). When a test fails there, read its log rather than
 guessing; the failure is often platform or library specific.
 Windows and macOS builds are only run when the PR has the

@@ -2,6 +2,7 @@
 // keywords: fmu export cvode co-simulation
 // suite: fmuCSources
 // status: correct
+// cflags: --simCodeTarget=C
 // teardown_command: rm -rf CvodeDefault.fmu CvodeDefault_* CvodeDefault-tmp CvodeDefaultNls.fmu CvodeDefaultNls_* CvodeDefaultNls-tmp reCompile.log
 //
 // A Co-Simulation FMU integrates with CVODE without an s flag: without

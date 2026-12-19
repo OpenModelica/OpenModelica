@@ -2124,16 +2124,19 @@ void checks() {
   sh label: 'Find unused imports', script: 'cd OMCompiler/Compiler && .cmake/find-unused-import.sh */*.mo'
 }
 
-// The suites the --simCodeTarget=C testsuite shards run. The CMake build links
-// the system HDF5 (MAT v7.3). Partitioning is computed over these; see
-// -partition-suites in testsuite/partest/runtests.pl.
+// The CMake build links the system HDF5 (MAT v7.3). Partitioning is computed
+// over the suites of a shard; see -partition-suites in testsuite/partest/runtests.pl.
 String sharedTestSuites() {
   return '+hdf5'
 }
 
-// The C+Rust shards run --simCodeTarget=C+Rust, which does not change the C++
-// runtime, so its tests run in the C shards only. fmuCSources expects the
-// sources of a C FMU. The Rust runtime has gbode disabled.
+// cranelift writes no C files: the C+Rust shards run cSources.
+String craneliftTestSuites() {
+  return "${sharedTestSuites()},-cSources"
+}
+
+// The tests of cpp and fmuCSources select their target, so they run in the
+// cranelift shards only. The Rust runtime has gbode disabled.
 String rustRuntimeTestSuites() {
   return "${sharedTestSuites()},-cpp,-fmuCSources,-gbode"
 }
@@ -2163,7 +2166,7 @@ void partestStashed(stashName, partition, partitionmodulo, String simCodeTarget 
 // GCOV_PREFIX redirects them under the workspace instead, and
 // coverageReportStage() merges them back onto the original *.gcno tree
 // afterwards. See section 9 of README.cmake.md.
-void ctestStashed(stashName, partition, partitionmodulo) {
+void ctestStashed(stashName, partition, partitionmodulo, String simCodeTarget, String suites) {
   standardSetup()
   unstash stashName
   makeLibsAndCache()
@@ -2171,12 +2174,15 @@ void ctestStashed(stashName, partition, partitionmodulo) {
   sh 'build/bin/omc-diff -v1.4'
 
   def ws = sh(script: 'pwd', returnStdout: true).trim()
-  withEnv(["GCOV_PREFIX=${ws}/gcda-out"]) {
+  // As runtests.pl -simCodeTarget does.
+  withEnv(["GCOV_PREFIX=${ws}/gcda-out",
+           "OPENMODELICA_TEST_SIMCODETARGET=${simCodeTarget}",
+           "RTEST_OMCFLAGS=--simCodeTarget=${simCodeTarget}"]) {
     sh """
     cmake -DTESTSUITE_DIR=${ws}/testsuite -DOUTPUT_DIR=${ws}/build-testsuite-ctest \\
-          -DTESTSUITE_SUITES=${sharedTestSuites()} \\
+          -DTESTSUITE_SUITES=${suites} \\
           -DTESTSUITE_PARTITION=${partition}/${partitionmodulo} \\
-          -DTESTSUITE_PARTITION_SUITES=${sharedTestSuites()} \\
+          -DTESTSUITE_PARTITION_SUITES=${suites} \\
           -P testsuite/CTest/Partest/GenerateCTestFile.cmake
     """
     // hdf5: the CMake build links the system HDF5, which gives it MAT v7.3.
@@ -2205,7 +2211,7 @@ void ctestStashed(stashName, partition, partitionmodulo) {
 }
 
 // Writes one report of the coverage counters (*.gcda) the shardCount testsuite
-// C shards produced (ctestStashed), on the *.gcno tree of the instrumented
+// cranelift shards produced (ctestStashed), on the *.gcno tree of the instrumented
 // build (buildRustCoverageOMC). Each shard directory gets a copy of the *.gcno
 // tree and goes into OM_COVERAGE_SEARCH_PATHS, and gcovr adds up the counters.
 // gcov-tool cannot merge them: it reads only the .gcda version of its own GCC,
