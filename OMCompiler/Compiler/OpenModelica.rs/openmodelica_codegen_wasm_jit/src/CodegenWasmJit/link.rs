@@ -161,7 +161,7 @@ struct Host {
     install: Install,
     /// `std::env::consts::ARCH`
     arch: &'static str,
-    /// Linux: the directories of the C library. Windows: the import libraries
+    /// Linux: the directories of the system libraries. Windows: the import libraries
     /// of the C runtime.
     system: Vec<String>,
 }
@@ -171,7 +171,7 @@ impl Host {
         let install = Install::find()?;
         let arch = std::env::consts::ARCH;
         let system = match install.os {
-            Os::Linux => c_library_dirs(),
+            Os::Linux => linux_library_dirs(),
             Os::MacOs => Vec::new(),
             Os::Windows => import_libs(&install.lld, &c_runtime_dlls()?, machine(arch))?,
         };
@@ -238,10 +238,7 @@ impl Host {
             }
         }
         match os {
-            Os::Linux => {
-                args.extend(self.system.iter().map(|d| format!("-L{d}")));
-                args.extend(["-L/usr/local/lib", "-L/usr/lib", "-L/lib"].map(str::to_string));
-            }
+            Os::Linux => args.extend(self.system.iter().map(|d| format!("-L{d}"))),
             Os::MacOs => args.push("-L/usr/local/lib".into()),
             Os::Windows => {
                 // _fltused, the stack cookie and __chkstk of the static C
@@ -374,8 +371,15 @@ fn machine(arch: &str) -> &'static str {
     if arch == "aarch64" { "arm64" } else { "x64" }
 }
 
-/// The directory of the C library, where a C compiler driver also looks for
-/// the libraries of external functions.
+/// Where a C compiler driver on Linux looks for the libraries of external
+/// functions: the directory of the C library, and the standard directories.
+pub(super) fn linux_library_dirs() -> Vec<String> {
+    let mut dirs = c_library_dirs();
+    dirs.extend(["/usr/local/lib", "/usr/lib", "/lib"].map(str::to_string));
+    dirs
+}
+
+/// The directory of the C library.
 #[cfg(target_os = "linux")]
 fn c_library_dirs() -> Vec<String> {
     let mut info: libc::Dl_info = unsafe { std::mem::zeroed() };

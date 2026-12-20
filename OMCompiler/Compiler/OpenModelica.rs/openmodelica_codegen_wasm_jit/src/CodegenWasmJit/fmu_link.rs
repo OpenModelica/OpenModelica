@@ -143,6 +143,16 @@ pub(super) fn link(fmu: &Fmu, host: bool) -> Result<(), String> {
                 args.extend(["-u".into(), entry(api).to_string()]);
             }
             args.extend(objects.iter().cloned());
+            // As a C compiler driver: the directories of the model, then those of the system.
+            #[cfg(not(target_arch = "wasm32"))]
+            if host {
+                args.extend(
+                    dirs.iter()
+                        .cloned()
+                        .chain(super::link::linux_library_dirs())
+                        .map(|d| format!("-L{d}")),
+                );
+            }
             args.push("--start-group".into());
             args.extend(libs);
             // The functions of a 128-bit long double that a C compiler takes
