@@ -30,6 +30,8 @@ pub(super) struct Inputs {
     pub(super) libs: Vec<String>,
     /// The flags of the runtime libraries.
     pub(super) runtime: String,
+    /// The runtime libraries include C++ ones (`--parmodauto`).
+    pub(super) cxx: bool,
 }
 
 fn rsp_file(prefix: &str) -> String {
@@ -238,6 +240,14 @@ impl Host {
             if let Some(lib) = self.runtime_library(flag) {
                 args.push(lib);
             }
+        }
+        // The C++ library that a compiler driver adds. Windows: the makefile
+        // links the model.
+        match (os, inputs.cxx) {
+            (_, false) => {}
+            (Os::Linux, true) => args.extend(["-l:libstdc++.so.6".into(), "-l:libgcc_s.so.1".into()]),
+            (Os::MacOs, true) => args.push("-lc++".into()),
+            (Os::Windows, true) => return None,
         }
         match os {
             Os::Linux => args.extend(self.system.iter().map(|d| format!("-L{d}"))),
@@ -517,6 +527,7 @@ mod tests {
             files: vec!["M_eqs0.o".into()],
             libs: vec!["-L/ext".into(), "-lfoo".into(), "-lm".into()],
             runtime: "-lSimulationRuntimeC -lm".into(),
+            cxx: false,
         }
     }
 
@@ -551,6 +562,21 @@ mod tests {
         let args = host(Os::Linux).args(&inputs()).unwrap();
         let at = |a: &str| args.iter().position(|x| x == a).unwrap();
         assert!(at("-L/ext") < at("-L/om/lib/t/omc"), "{args:?}");
+    }
+
+    #[test]
+    fn cxx_library() {
+        let cxx = Inputs { cxx: true, ..inputs() };
+        let linux = host(Os::Linux).args(&cxx).unwrap();
+        assert!(linux.iter().any(|a| a == "-l:libstdc++.so.6"), "{linux:?}");
+        assert!(
+            host(Os::Linux)
+                .args(&inputs())
+                .unwrap()
+                .iter()
+                .all(|a| !a.contains("stdc++"))
+        );
+        assert!(host(Os::Windows).args(&cxx).is_none());
     }
 
     #[test]
