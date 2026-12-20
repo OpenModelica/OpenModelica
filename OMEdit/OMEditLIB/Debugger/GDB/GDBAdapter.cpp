@@ -863,10 +863,6 @@ void GDBAdapter::processGDBMIResponse(QString response)
     }
     clearParserErrorsList();
   }
-  for (auto &e: getLexerErrorsList()) {
-    qCritical() << e.c_str();
-  }
-  clearLexerErrorsList();
 }
 
 /*!

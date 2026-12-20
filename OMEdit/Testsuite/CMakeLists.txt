@@ -184,6 +184,9 @@ set(OMEDIT_TEST_FINALEACHTOOLBUTTON_SOURCES FinalEachToolButton/FinalEachToolBut
                                            FinalEachToolButton/FinalEachToolButtonTest.h)
 add_omedit_test(FinalEachToolButton "${OMEDIT_TEST_FINALEACHTOOLBUTTON_SOURCES}")
 
+set(OMEDIT_TEST_GDBMIPARSER_SOURCES GDBMIParser/GDBMIParserTest.cpp)
+add_omedit_test(GDBMIParser "${OMEDIT_TEST_GDBMIPARSER_SOURCES}")
+
 set(OMEDIT_TEST_GITLINECHANGES_SOURCES GitLineChanges/GitLineChangesTest.cpp
                                        GitLineChanges/GitLineChangesTest.h)
 add_omedit_test(GitLineChanges "${OMEDIT_TEST_GITLINECHANGES_SOURCES}")
