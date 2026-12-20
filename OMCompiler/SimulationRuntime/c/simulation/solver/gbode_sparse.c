@@ -45,7 +45,7 @@
  */
 static void colorSparsePattern(SPARSE_PATTERN *pattern, int sizeRows, int sizeCols, int nStages, unsigned int *work)
 {
-  assertStreamPrint(NULL, sizeRows >= 0 && sizeCols >= 0 && nStages > 0 && sizeCols % nStages == 0,
+  assertStreamReturn(NULL, sizeRows >= 0 && sizeCols >= 0 && nStages > 0 && sizeCols % nStages == 0, ,
                     "Invalid GBODE sparse coloring dimensions %d x %d with %d stages.", sizeRows, sizeCols, nStages);
   if (sizeCols == 0)
   {
@@ -251,7 +251,7 @@ void gbodeMapSparsePattern(const SPARSE_PATTERN *source, const SPARSE_PATTERN *t
       }
     }
 
-    assertStreamPrint(NULL, targetDiagonal[col] >= 0 && sourceNz == sourceEnd, "GBODE sparse pattern mapping failed in column %d.", col);
+    assertStreamReturn(NULL, targetDiagonal[col] >= 0 && sourceNz == sourceEnd, , "GBODE sparse pattern mapping failed in column %d.", col);
   }
 }
 
@@ -266,7 +266,7 @@ static SPARSE_PATTERN* initializeSparsePattern_IRK(DATA* data);
 
 void initializeSparsePattern_GBODE(DATA* data, DATA_GBODE* gbData)
 {
-  assertStreamPrint(NULL, !gbData->isExplicit,
+  assertStreamReturn(NULL, !gbData->isExplicit, ,
                     "Cannot initialize GBODE sparsity for an explicit method.");
   if (gbData->type == GM_TYPE_IMPLICIT && gbData->nlsSolverMethod != GB_NLS_INTERNAL)
   {
@@ -280,7 +280,7 @@ void initializeSparsePattern_GBODE(DATA* data, DATA_GBODE* gbData)
 
 void initializeSparsePattern_GBODEF(DATA* data, DATA_GBODEF* gbfData)
 {
-  assertStreamPrint(NULL, !gbfData->isExplicit,
+  assertStreamReturn(NULL, !gbfData->isExplicit, ,
                     "Cannot initialize GBODEF sparsity for an explicit method.");
   JACOBIAN *jacobian = &data->simulationInfo->analyticJacobians[data->callback->INDEX_JAC_A];
   const modelica_boolean useInternal = gbfData->nlsSolverMethod == GB_NLS_INTERNAL;

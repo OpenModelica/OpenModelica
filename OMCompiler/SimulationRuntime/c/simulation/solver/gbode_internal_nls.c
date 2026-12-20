@@ -479,7 +479,7 @@ static int jacobian_cmplx_assemble(DATA *data,
 
 static void gbInternal_KLU_initialize(KLUInternals *klu, int n_real, int n_cmplx)
 {
-  assertStreamPrint(NULL, n_real >= 0 && n_cmplx >= 0, "Invalid number of KLU systems: %d real and %d complex.", n_real, n_cmplx);
+  assertStreamReturn(NULL, n_real >= 0 && n_cmplx >= 0, , "Invalid number of KLU systems: %d real and %d complex.", n_real, n_cmplx);
   klu_defaults(&klu->common);
   klu->symbolic = NULL;
   klu->n_real = n_real;
@@ -513,7 +513,8 @@ static int gbInternal_KLU_analyze(KLUInternals *klu, int size, int *Ap, int *Ai)
   klu->symbolic = klu_analyze(size, Ap, Ai, &klu->common);
   if (klu->common.status < 0)
   {
-    throwStreamPrint(NULL, "Error in gbInternal_KLU_analyze. Symbolic analysis with KLU failed.");
+    raiseStreamPrint(NULL, "Error in gbInternal_KLU_analyze. Symbolic analysis with KLU failed.");
+    return -1;
   }
   return klu->common.status;
 }
@@ -542,7 +543,7 @@ static void gbInternal_KLU_free(KLUInternals *klu)
 /** @brief Perform or update real-valued KLU numeric factorization. */
 static int gbInternal_dKLU_factorize(KLUInternals *klu, int system, int *Ap, int *Ai, double *values)
 {
-  assertStreamPrint(NULL, system >= 0 && system < klu->n_real, "Invalid real KLU system index %d.", system);
+  assertStreamReturn(NULL, system >= 0 && system < klu->n_real, -1, "Invalid real KLU system index %d.", system);
   klu_numeric **numeric = &klu->num_real[system];
   if (*numeric)
   {
@@ -558,14 +559,14 @@ static int gbInternal_dKLU_factorize(KLUInternals *klu, int system, int *Ap, int
 /** @brief Solve a real linear system using KLU. */
 static int gbInternal_dKLU_solve(KLUInternals *klu, int system, int size, double *rhs)
 {
-  assertStreamPrint(NULL, system >= 0 && system < klu->n_real, "Invalid real KLU system index %d.", system);
+  assertStreamReturn(NULL, system >= 0 && system < klu->n_real, -1, "Invalid real KLU system index %d.", system);
   return klu_solve(klu->symbolic, klu->num_real[system], size, 1, rhs, &klu->common);
 }
 
 /** @brief Perform or update complex-valued KLU numeric factorization (values packed as struct {double real, double imag}). */
 static int gbInternal_zKLU_factorize(KLUInternals *klu, int system, int *Ap, int *Ai, double *values)
 {
-  assertStreamPrint(NULL, system >= 0 && system < klu->n_cmplx, "Invalid complex KLU system index %d.", system);
+  assertStreamReturn(NULL, system >= 0 && system < klu->n_cmplx, -1, "Invalid complex KLU system index %d.", system);
   klu_numeric **numeric = &klu->num_cmplx[system];
   if (*numeric)
   {
@@ -581,7 +582,7 @@ static int gbInternal_zKLU_factorize(KLUInternals *klu, int system, int *Ap, int
 /** @brief Solve a complex linear system using KLU (values packed as struct {double real, double imag}). */
 static int gbInternal_zKLU_solve(KLUInternals *klu, int system, int size, double *rhs)
 {
-  assertStreamPrint(NULL, system >= 0 && system < klu->n_cmplx, "Invalid complex KLU system index %d.", system);
+  assertStreamReturn(NULL, system >= 0 && system < klu->n_cmplx, -1, "Invalid complex KLU system index %d.", system);
   return klu_z_solve(klu->symbolic, klu->num_cmplx[system], size, 1, rhs, &klu->common);
 }
 
@@ -1429,7 +1430,7 @@ void *gbInternalNlsAllocate(int size,
 
   SPARSE_PATTERN *odePattern = isFast ? gbfData->sparsePattern_ODE : getJacobianCscPattern(jacobian_ODE);
   SPARSE_PATTERN *nlsPattern = isFast ? gbfData->sparsePattern_NLS : gbData->sparsePattern_NLS;
-  assertStreamPrint(NULL, odePattern != NULL && nlsPattern != NULL, "GBODE internal NLS requires sparse patterns.");
+  assertStreamReturn(NULL, odePattern != NULL && nlsPattern != NULL, NULL, "GBODE internal NLS requires sparse patterns.");
   nls_nnz_estimate = nlsPattern->nnz;
 
   if (!nls->multirate)
@@ -1470,7 +1471,8 @@ void *gbInternalNlsAllocate(int size,
 
     if (eta_damping > 1.0 || eta_damping < 0.0)
     {
-      throwStreamPrint(NULL, "Invalid value %1.6e for flag '-gbnls_internal_damping'. Value must be less or equal to 1 and greater or equal to 0.", eta_damping);
+      raiseStreamPrint(NULL, "Invalid value %1.6e for flag '-gbnls_internal_damping'. Value must be less or equal to 1 and greater or equal to 0.", eta_damping);
+      return NULL;
     }
     else
     {
@@ -1488,7 +1490,8 @@ void *gbInternalNlsAllocate(int size,
     double keep_flag_value = atof(omc_flagValue[FLAG_SR_NLS_INTERNAL_JACKEEP]);
     if (keep_flag_value >= 1.0)
     {
-      throwStreamPrint(NULL, "Invalid value %1.6e for flag '-gbnls_internal_jackeep'. Value must be strictly less than 1.", keep_flag_value);
+      raiseStreamPrint(NULL, "Invalid value %1.6e for flag '-gbnls_internal_jackeep'. Value must be strictly less than 1.", keep_flag_value);
+      return NULL;
     }
     else
     {
