@@ -1021,8 +1021,11 @@ impl Translator<'_> {
             Op::Wasm(i) => i,
             Op::PtrLoad(off) => return self.load(types::I64, *off as i32),
             Op::PtrStore(off) => return self.store(types::I64, *off as i32),
-            Op::CCall(f) => return self.c_call(f),
-            Op::CCallPtr(f) | Op::CFnAddr(f) if f.agg.is_some() => return Err(UNSUPPORTED),
+            Op::CCall(f) => return self.c_call(f, None),
+            Op::CCallPtr(f) if f.agg.is_some() => {
+                let callee = self.pop_ty(types::I64)?;
+                return self.c_call(f, Some(callee));
+            }
             Op::CCallPtr(f) => {
                 let callee = self.pop_ty(types::I64)?;
                 let mut sig = self.module.make_signature();
@@ -1056,8 +1059,16 @@ impl Translator<'_> {
                 return Ok(());
             }
             Op::CFnAddr(f) => {
-                let params: Vec<Type> = f.params.iter().map(|p| ty(*p)).collect();
-                let fref = self.import(&f.name, &params, f.result.map(ty))?;
+                let fref = match f.agg.as_deref() {
+                    Some(agg) => {
+                        let abi = c_abi(&f.params, f.result, Some(agg))?;
+                        self.import_sig(&f.name, abi.params, abi.returns)?
+                    }
+                    None => {
+                        let params: Vec<Type> = f.params.iter().map(|p| ty(*p)).collect();
+                        self.import(&f.name, &params, f.result.map(ty))?
+                    }
+                };
                 let v = self.b.ins().func_addr(types::I64, fref);
                 self.stack.push(v);
                 return Ok(());
@@ -1392,13 +1403,13 @@ impl Translator<'_> {
             .collect()
     }
 
-    fn c_call(&mut self, f: &CFn) -> Result<()> {
+    /// A call of `f`, or of `callee`, a pointer to a function of the type of `f`.
+    fn c_call(&mut self, f: &CFn, callee: Option<Value>) -> Result<()> {
         let Some(agg) = f.agg.as_deref() else {
             let params: Vec<Type> = f.params.iter().map(|p| ty(*p)).collect();
             return self.call_import(&f.name, &params, f.result.map(ty));
         };
         let abi = c_abi(&f.params, f.result, Some(agg))?;
-        let fref = self.import_sig(&f.name, abi.params.clone(), abi.returns.clone())?;
         let mut ops = Vec::with_capacity(f.params.len());
         for p in f.params.iter().rev() {
             ops.push(self.pop_ty(ty(*p))?);
@@ -1427,7 +1438,19 @@ impl Translator<'_> {
                 }
             }
         }
-        let inst = self.b.ins().call(fref, &args);
+        let inst = match callee {
+            Some(callee) => {
+                let mut sig = self.module.make_signature();
+                sig.params = abi.params.clone();
+                sig.returns = abi.returns.clone();
+                let sig = self.b.import_signature(sig);
+                self.b.ins().call_indirect(sig, callee, &args)
+            }
+            None => {
+                let fref = self.import_sig(&f.name, abi.params.clone(), abi.returns.clone())?;
+                self.b.ins().call(fref, &args)
+            }
+        };
         let results = self.b.inst_results(inst).to_vec();
         match &abi.result {
             ResultPass::None | ResultPass::Sret | ResultPass::SretX8 => {}

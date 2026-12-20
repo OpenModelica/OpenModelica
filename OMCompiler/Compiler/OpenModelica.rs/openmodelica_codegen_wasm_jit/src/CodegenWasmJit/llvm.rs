@@ -1024,8 +1024,11 @@ impl Translator<'_> {
             Op::Wasm(i) => i,
             Op::PtrLoad(off) => return self.load(ptrt, i64::from(*off)),
             Op::PtrStore(off) => return self.store(ptrt, i64::from(*off)),
-            Op::CCall(f) => return self.c_call(f),
-            Op::CCallPtr(f) | Op::CFnAddr(f) if f.agg.is_some() => return Err(UNSUPPORTED),
+            Op::CCall(f) => return self.c_call(f, None),
+            Op::CCallPtr(f) if f.agg.is_some() => {
+                let callee = self.pop_ty(ptrt)?;
+                return self.c_call(f, Some(callee));
+            }
             Op::CCallPtr(f) => {
                 let callee = self.pop_ty(ptrt)?;
                 let ty = self.m.plain_fn_type(f);
@@ -1061,7 +1064,10 @@ impl Translator<'_> {
             }
             Op::CSize(value) => return self.push(self.i64c(i64::from(*value))),
             Op::CFnAddr(f) => {
-                let ty = self.m.plain_fn_type(f);
+                let ty = match f.agg.as_deref() {
+                    Some(agg) => self.m.c_sig(&f.params, f.result, Some(agg))?.0,
+                    None => self.m.plain_fn_type(f),
+                };
                 let v = self.m.function(&f.name, ty);
                 return self.push(v);
             }
@@ -1372,14 +1378,15 @@ impl Translator<'_> {
             .collect()
     }
 
-    fn c_call(&mut self, f: &CFn) -> Result<()> {
+    /// A call of `f`, or of `pointer`, a pointer to a function of the type of `f`.
+    fn c_call(&mut self, f: &CFn, pointer: Option<LLVMValueRef>) -> Result<()> {
         let Some(agg) = f.agg.as_deref() else {
             let ty = self.m.plain_fn_type(f);
             let callee = self.m.function(&f.name, ty);
             return self.call_args(ty, callee, &f.params, f.result);
         };
         let (ty, byval, abi) = self.m.c_sig(&f.params, f.result, Some(agg))?;
-        let callee = self.m.function(&f.name, ty);
+        let callee = pointer.unwrap_or_else(|| self.m.function(&f.name, ty));
         let mut ops = Vec::with_capacity(f.params.len());
         for p in f.params.iter().rev() {
             let want = self.m.vty(*p);
@@ -1409,7 +1416,7 @@ impl Translator<'_> {
         for (i, attr) in &byval {
             unsafe {
                 LLVMAddCallSiteAttribute(call, *i as u32 + 1, self.m.struct_attr(*attr));
-                if LLVMCountBasicBlocks(callee) == 0 {
+                if pointer.is_none() && LLVMCountBasicBlocks(callee) == 0 {
                     LLVMAddAttributeAtIndex(callee, *i as u32 + 1, self.m.struct_attr(*attr));
                 }
             }
