@@ -580,7 +580,11 @@ void modelInfoInit(MODEL_DATA_XML* xml)
   /* The parser throws on the first thing it does not expect. */
   volatile int parsed = 0;
   threadData_t *threadData = (threadData_t*) pthread_getspecific(mmc_thread_data_key);
-  if (threadData) {
+  if (!xml->infoXMLData) {
+    if (threadData) {
+      omc_error_take(threadData);
+    }
+  } else if (threadData) {
     OMC_TRY_INTERNAL(mmc_jumper)
     readInfoJson(xml->infoXMLData, xml);
     parsed = 1;

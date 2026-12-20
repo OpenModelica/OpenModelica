@@ -45,17 +45,21 @@ omc_mmap_read_unix omc_mmap_open_read_unix(const char *fileName)
   omc_mmap_read_unix res = {0};
   int fd = open(fileName, O_RDONLY);
   if (fd < 0) {
-    throwStreamPrint(NULL, "Failed to open file %s for reading: %s\n", fileName, strerror(errno));
+    raiseStreamPrint(NULL, "Failed to open file %s for reading: %s\n", fileName, strerror(errno));
+    return res;
   }
   if (fstat(fd, &s) < 0) {
     close(fd);
-    throwStreamPrint(NULL, "fstat %s failed: %s\n", fileName, strerror(errno));
+    raiseStreamPrint(NULL, "fstat %s failed: %s\n", fileName, strerror(errno));
+    return res;
   }
   res.size = s.st_size;
   res.data = (const char*) mmap(0, res.size, PROT_READ, MAP_SHARED, fd, 0);
   close(fd);
   if (res.data == MAP_FAILED) {
-    throwStreamPrint(NULL, "mmap(file=\"%s\",fd=%d,size=%ld kB) failed: %s\n", fileName, fd, (long) s.st_size, strerror(errno));
+    raiseStreamPrint(NULL, "mmap(file=\"%s\",fd=%d,size=%ld kB) failed: %s\n", fileName, fd, (long) s.st_size, strerror(errno));
+    res.data = NULL;
+    res.size = 0;
   }
   return res;
 }
@@ -65,13 +69,15 @@ omc_mmap_write_unix omc_mmap_open_write_unix(const char *fileName, size_t size)
   omc_mmap_write_unix res = {0};
   int fd = open(fileName, O_RDWR | O_CREAT, S_IRUSR | S_IWUSR | S_IRGRP | S_IROTH);
   if (fd < 0) {
-    throwStreamPrint(NULL, "Failed to open file %s for reading: %s\n", fileName, strerror(errno));
+    raiseStreamPrint(NULL, "Failed to open file %s for reading: %s\n", fileName, strerror(errno));
+    return res;
   }
   if (size == 0) {
     struct stat s;
     if (fstat(fd, &s) < 0) {
       close(fd);
-      throwStreamPrint(NULL, "fstat %s failed: %s\n", fileName, strerror(errno));
+      raiseStreamPrint(NULL, "fstat %s failed: %s\n", fileName, strerror(errno));
+      return res;
     }
     res.size = s.st_size;
   } else {
@@ -81,7 +87,9 @@ omc_mmap_write_unix omc_mmap_open_write_unix(const char *fileName, size_t size)
   res.data = res.size == 0 ? NULL : (char*) mmap(0, res.size, PROT_WRITE, MAP_SHARED, fd, 0);
   close(fd);
   if (res.data == MAP_FAILED) {
-    throwStreamPrint(NULL, "mmap(file=\"%s\",fd=%d,size=%ld kB) failed: %s\n", fileName, fd, (long) res.size, strerror(errno));
+    raiseStreamPrint(NULL, "mmap(file=\"%s\",fd=%d,size=%ld kB) failed: %s\n", fileName, fd, (long) res.size, strerror(errno));
+    res.data = NULL;
+    res.size = 0;
   }
   return res;
 }
@@ -113,8 +121,10 @@ static FILE* omc_mmap_common(const char *fileName, const char *mode, size_t *siz
 {
   FILE *file = omc_fopen(fileName, mode);
   size_t fileSize;
+  *data = NULL;
   if (!file) {
-    throwStreamPrint(NULL, "Failed to open file %s for reading: %s\n", fileName, strerror(errno));
+    raiseStreamPrint(NULL, "Failed to open file %s for reading: %s\n", fileName, strerror(errno));
+    return NULL;
   }
 
   fseek(file, 0, SEEK_END);
@@ -133,7 +143,8 @@ static FILE* omc_mmap_common(const char *fileName, const char *mode, size_t *siz
   }
   if (!*data) {
     omc_fclose(file);
-    throwStreamPrint(NULL, "Memory allocation failed for file %s\n", fileName);
+    raiseStreamPrint(NULL, "Memory allocation failed for file %s\n", fileName);
+    return NULL;
   }
 
   size_t bytesToRead = (*size > fileSize ? fileSize : *size);
@@ -146,8 +157,12 @@ static FILE* omc_mmap_common(const char *fileName, const char *mode, size_t *siz
 omc_mmap_read_inmemory omc_mmap_open_read_inmemory(const char *fileName)
 {
   omc_mmap_read_inmemory res = {0};
+  FILE *file;
   res.size = 0;
-  fclose(omc_mmap_common(fileName, "rb", &res.size, (char**)&res.data));
+  file = omc_mmap_common(fileName, "rb", &res.size, (char**)&res.data);
+  if (file) {
+    fclose(file);
+  }
   return res;
 }
 
@@ -166,10 +181,14 @@ void omc_mmap_close_read_inmemory(omc_mmap_read_inmemory map)
 
 void omc_mmap_close_write_inmemory(omc_mmap_write_inmemory map)
 {
+  if (!map.file) {
+    return;
+  }
   rewind(map.file);
   if (1 != fwrite(map.data, map.size, 1, map.file)) {
     free(map.data);
-    throwStreamPrint(NULL, "Failed to write back to file");
+    raiseStreamPrint(NULL, "Failed to write back to file");
+    return;
   }
   free((void*)map.data);
 }

@@ -38,15 +38,17 @@
  * and/or denominator can grow quickly during computations. Therefore overflow
  * is checked during critical steps in the calculations below.
  */
+#define RAT_ERROR ((RATIONAL){0, 1})
+
 #if defined __has_builtin
 #if __has_builtin(__builtin_add_overflow)
 #define RAT_INT_ADD(a, b, c, op) \
-  assertStreamPrint(NULL, !__builtin_add_overflow((a), (b), &(c)), \
+  assertStreamReturn(NULL, !__builtin_add_overflow((a), (b), &(c)), RAT_ERROR, \
     "RATIONAL overflow. Unable to store result of " \
     "("RAT_FMT"/"RAT_FMT") %c ("RAT_FMT"/"RAT_FMT")", \
     r1.num, r1.den, op, r2.num, r2.den)
 #define RAT_INT_MUL(a, b, c, op) \
-  assertStreamPrint(NULL, !__builtin_mul_overflow((a), (b), &(c)), \
+  assertStreamReturn(NULL, !__builtin_mul_overflow((a), (b), &(c)), RAT_ERROR, \
     "RATIONAL overflow. Unable to store result of " \
     "("RAT_FMT"/"RAT_FMT") %c ("RAT_FMT"/"RAT_FMT")", \
     r1.num, r1.den, op, r2.num, r2.den)
@@ -109,11 +111,11 @@ static void simplifyRat(rat_int_t *a, rat_int_t *b)
  */
 RATIONAL makeRATIONAL(rat_int_t numerator, rat_int_t denominator)
 {
-  assertStreamPrint(NULL, denominator != 0, "RATIONAL zero denominator.");
+  assertStreamReturn(NULL, denominator != 0, RAT_ERROR, "RATIONAL zero denominator.");
   simplifyRat(&numerator, &denominator);
   if(denominator < 0) {
-    assertStreamPrint(NULL, numerator != RAT_INT_MIN, "RATIONAL numerator overflow.");
-    assertStreamPrint(NULL, denominator != RAT_INT_MIN, "RATIONAL denominator overflow.");
+    assertStreamReturn(NULL, numerator != RAT_INT_MIN, RAT_ERROR, "RATIONAL numerator overflow.");
+    assertStreamReturn(NULL, denominator != RAT_INT_MIN, RAT_ERROR, "RATIONAL denominator overflow.");
     return (RATIONAL){-numerator, -denominator};
   }
   return (RATIONAL){numerator, denominator};
@@ -154,7 +156,7 @@ RATIONAL addRat(RATIONAL r1, RATIONAL r2)
  */
 RATIONAL negRat(RATIONAL r)
 {
-  assertStreamPrint(NULL, r.num != RAT_INT_MIN,
+  assertStreamReturn(NULL, r.num != RAT_INT_MIN, RAT_ERROR,
     "RATIONAL overflow. Unable to store result of -("RAT_FMT"/"RAT_FMT")",
     r.num, r.den);
   return (RATIONAL){-r.num, r.den};
@@ -205,9 +207,9 @@ RATIONAL mulRat(RATIONAL r1, RATIONAL r2)
  */
 RATIONAL invRat(RATIONAL r)
 {
-  assertStreamPrint(NULL, r.num != 0, "RATIONAL division by zero.");
+  assertStreamReturn(NULL, r.num != 0, RAT_ERROR, "RATIONAL division by zero.");
   if(r.num < 0) {
-    assertStreamPrint(NULL, r.num != RAT_INT_MIN,
+    assertStreamReturn(NULL, r.num != RAT_INT_MIN, RAT_ERROR,
       "RATIONAL overflow. Unable to store result of ("RAT_FMT"/"RAT_FMT")^(-1)",
       r.num, r.den);
     return (RATIONAL){-r.den, -r.num};
