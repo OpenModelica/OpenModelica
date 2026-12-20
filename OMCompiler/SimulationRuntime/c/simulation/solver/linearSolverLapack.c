@@ -50,7 +50,7 @@ int allocateLapackData(int size, void** voiddata)
   DATA_LAPACK* data = (DATA_LAPACK*) calloc(1, sizeof(DATA_LAPACK));
 
   data->ipiv = (int*) calloc(size, sizeof(int));
-  assertStreamPrint(NULL, 0 != data->ipiv, "Could not allocate data for linear solver lapack.");
+  assertStreamReturn(NULL, 0 != data->ipiv, -1, "Could not allocate data for linear solver lapack.");
   data->nrhs = 1;
   data->info = 0;
   data->work = _omc_allocateVectorData(size);
@@ -163,11 +163,7 @@ int solveLapack(DATA *data, threadData_t *threadData, int sysNumber, double* aux
   } else {
     if (!reuseMatrixJac) {
       /* calculate jacobian -> matrix A*/
-      if(systemData->jacobianIndex != -1) {
-        getAnalyticalJacobianLapack(data, threadData, systemData, solverData->A->data);
-      } else {
-        assertStreamPrint(threadData, 1, "jacobian function pointer is invalid" );
-      }
+      getAnalyticalJacobianLapack(data, threadData, systemData, solverData->A->data);
     }
     /* calculate vector b (rhs) */
     _omc_copyVector(solverData->work, solverData->x);
