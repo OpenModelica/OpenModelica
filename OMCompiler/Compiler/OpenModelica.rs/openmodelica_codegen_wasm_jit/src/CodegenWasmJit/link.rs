@@ -227,11 +227,13 @@ impl Host {
             .to_vec(),
         };
         args.extend(inputs.files.iter().cloned());
+        // As the C makefile: the directories of the model first, so that the
+        // shared libraries in omc/ffi come before the static ones of FMUs.
+        args.extend(library_flags(*os, &inputs.libs)?);
         match os {
             Os::Windows => args.extend([format!("/libpath:{lib_dir}"), format!("/libpath:{home}/lib")]),
             _ => args.extend([format!("-L{lib_dir}"), format!("-L{home}/lib")]),
         }
-        args.extend(library_flags(*os, &inputs.libs)?);
         for flag in inputs.runtime.split_whitespace() {
             if let Some(lib) = self.runtime_library(flag) {
                 args.push(lib);
@@ -542,6 +544,13 @@ mod tests {
         assert!(windows.contains(&"/c".to_string()));
         let mac = host(Os::MacOs).args(&inputs()).unwrap();
         assert!(mac.windows(2).any(|w| w == ["-undefined", "dynamic_lookup"]));
+    }
+
+    #[test]
+    fn model_library_dirs_first() {
+        let args = host(Os::Linux).args(&inputs()).unwrap();
+        let at = |a: &str| args.iter().position(|x| x == a).unwrap();
+        assert!(at("-L/ext") < at("-L/om/lib/t/omc"), "{args:?}");
     }
 
     #[test]
