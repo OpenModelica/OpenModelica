@@ -153,7 +153,7 @@ typedef struct DATA_HOMOTOPY
 DATA_HOMOTOPY* allocateHomotopyData(size_t size, NLS_USERDATA* userData)
 {
   DATA_HOMOTOPY* homotopyData = (DATA_HOMOTOPY*) malloc(sizeof(DATA_HOMOTOPY));
-  assertStreamPrint(NULL, NULL != homotopyData, "allocationHomotopyData() failed!");
+  assertStreamReturn(NULL, NULL != homotopyData, NULL, "allocationHomotopyData() failed!");
 
   /* fJac/fJacx0/debug_fJac receive evalJacobian's dense output, which is
    * strided by the analytic Jacobian's OWN sizeCols -- this can exceed the
@@ -1298,7 +1298,8 @@ int linearSolverWrapper(DATA *data, int n, double* x, double* A, int* indRow, in
       }
       break;
     default:
-      throwStreamPrint(0, "Non-Linear solver try to run with a unknown linear solver (%d).", method);
+      raiseStreamPrint(0, "Non-Linear solver try to run with a unknown linear solver (%d).", method);
+      return -1;
   }
 
   /* Debugging error of linear system */

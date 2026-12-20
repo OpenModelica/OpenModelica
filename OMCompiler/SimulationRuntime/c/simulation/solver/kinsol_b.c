@@ -348,20 +348,24 @@ static void initKinsolMemory(B_NLS_KINSOL_DATA *kinsolData) {
       kinsolData->linearSolverMethod == NLS_LS_TOTALPIVOT) {
     kinsolData->linSol = SUNLinSol_Dense(kinsolData->y, kinsolData->J, kinsolData->sunctx);
     if (kinsolData->linSol == NULL) {
-      throwStreamPrint(NULL, "experimental-kinsol: In function SUNLinSol_Dense: Input incompatible.");
+      raiseStreamPrint(NULL, "experimental-kinsol: In function SUNLinSol_Dense: Input incompatible.");
+      return;
     }
   } else if (kinsolData->linearSolverMethod == NLS_LS_LAPACK) {
     kinsolData->linSol = SUNLinSol_LapackDense(kinsolData->y, kinsolData->J, kinsolData->sunctx);
     if (kinsolData->linSol == NULL) {
-      throwStreamPrint(NULL, "experimental-kinsol: In function SUNLinSol_LapackDense: Input incompatible.");
+      raiseStreamPrint(NULL, "experimental-kinsol: In function SUNLinSol_LapackDense: Input incompatible.");
+      return;
     }
   } else if (kinsolData->linearSolverMethod == NLS_LS_KLU) {
     kinsolData->linSol = SUNLinSol_KLU(kinsolData->y, kinsolData->J, kinsolData->sunctx);
     if (kinsolData->linSol == NULL) {
-      throwStreamPrint(NULL, "experimental-kinsol: In function SUNLinSol_KLU: Input incompatible.");
+      raiseStreamPrint(NULL, "experimental-kinsol: In function SUNLinSol_KLU: Input incompatible.");
+      return;
     }
   } else {
-    throwStreamPrint(NULL, "experimental-kinsol: Unknown linear solver method.");
+    raiseStreamPrint(NULL, "experimental-kinsol: Unknown linear solver method.");
+    return;
   }
   /* Log used solver */
   infoStreamPrint(OMC_LOG_NLS, 0, "experimental-kinsol: Using linear solver method %s", NLS_LS_METHOD_NAME[kinsolData->linearSolverMethod]);
@@ -380,7 +384,8 @@ static void initKinsolMemory(B_NLS_KINSOL_DATA *kinsolData) {
     } else if (sparsePattern != NULL) {
       flag = KINSetJacFn(kinsolData->kinsolMemory, B_nlsSparseJac); /* Use numeric Jacobian with sparsity pattern */
     } else {
-      throwStreamPrint(NULL, "experimental-kinsol: In function initKinsolMemory: Sparse linear solver KLU needs sparse Jacobian, but no sparsity pattern is available. Use a dense non-linear solver instead of KINSOL.");
+      raiseStreamPrint(NULL, "experimental-kinsol: In function initKinsolMemory: Sparse linear solver KLU needs sparse Jacobian, but no sparsity pattern is available. Use a dense non-linear solver instead of KINSOL.");
+      return;
     }
     if (checkReturnFlag_SUNDIALS(flag, SUNDIALS_KINLS_FLAG, "KINSetJacFn")) {
       return;
@@ -412,13 +417,15 @@ B_NLS_KINSOL_DATA* B_nlsKinsolAllocate(int size, NLS_USERDATA* userData, modelic
   kinsolData->userData = userData;
 
   if (SUNContext_Create(SUN_COMM_NULL, &kinsolData->sunctx) != SUN_SUCCESS) {
-    throwStreamPrint(NULL, "experimental-kinsol: In function SUNContext_Create: An error occurred.");
+    raiseStreamPrint(NULL, "experimental-kinsol: In function SUNContext_Create: An error occurred.");
+    return NULL;
   }
   sundialsSilenceLogger(kinsolData->sunctx);
 
   /* Set error handler */
   if (SUNContext_PushErrHandler(kinsolData->sunctx, B_kinsolErrorHandlerFunction, kinsolData) != SUN_SUCCESS) {
-    throwStreamPrint(NULL, "experimental-kinsol: In function SUNContext_PushErrHandler: An error occurred.");
+    raiseStreamPrint(NULL, "experimental-kinsol: In function SUNContext_PushErrHandler: An error occurred.");
+    return NULL;
   }
 
   kinsolData->fnormtol = newtonFTol;  /* function tolerance */
@@ -866,9 +873,9 @@ static int B_nlsSparseSymJac(N_Vector vecX, N_Vector vecFX, SUNMatrix Jac,
   NONLINEAR_SYSTEM_DATA* nlsData = kinsolUserData->nlsData;
   B_NLS_KINSOL_DATA* kinsolData = (B_NLS_KINSOL_DATA *)nlsData->solverData;
   JACOBIAN* jacobian = kinsolUserData->analyticJacobian;
-  assertStreamPrint(threadData, NULL != jacobian, "jacobian is NULL");
+  assertStreamReturn(threadData, NULL != jacobian, -1, "jacobian is NULL");
   const SPARSE_PATTERN* sp = jacobian->sparsePattern;
-  assertStreamPrint(threadData, NULL != sp, "sp is NULL");
+  assertStreamReturn(threadData, NULL != sp, -1, "sp is NULL");
   long int column, nz;
 
   if (SUNMatGetID(Jac) != SUNMATRIX_SPARSE || SM_SPARSETYPE_S(Jac) == SUN_CSR_MAT) {
@@ -1430,17 +1437,14 @@ static modelica_boolean nlsKinsolErrorHandler(int errorCode, DATA *data,
 
   switch (errorCode) {
   case KIN_MEM_NULL:
-    throwStreamPrint(NULL, "experimental-kinsol: Memory NULL ERROR %d\n", errorCode);
+    raiseStreamPrint(NULL, "experimental-kinsol: Memory NULL ERROR %d\n", errorCode);
     return FALSE;
-    break;
   case KIN_ILL_INPUT:
-    throwStreamPrint(NULL, "experimental-kinsol: Ill input ERROR %d\n", errorCode);
+    raiseStreamPrint(NULL, "experimental-kinsol: Ill input ERROR %d\n", errorCode);
     return FALSE;
-    break;
   case KIN_NO_MALLOC:
-    throwStreamPrint(NULL, "experimental-kinsol: Memory issue ERROR %d\n", errorCode);
+    raiseStreamPrint(NULL, "experimental-kinsol: Memory issue ERROR %d\n", errorCode);
     return FALSE;
-    break;
   /* Just retry with new initial guess */
   case KIN_MXNEWT_5X_EXCEEDED:
     warningStreamPrint(
@@ -1594,7 +1598,8 @@ static void B_save_initial_guess_system(DATA *data, threadData_t *threadData, NO
   char *comma = strchr(buf, ',');
   if (!comma)
   {
-    throwStreamPrint(threadData, "Error: Invalid format for --saveInitialGuess_system flag - Expected: '--saveInitialGuess_system=/path/to/file.mat,nls_index')");
+    raiseStreamPrint(threadData, "Error: Invalid format for --saveInitialGuess_system flag - Expected: '--saveInitialGuess_system=/path/to/file.mat,nls_index')");
+    return;
   }
   *comma = '\0';
 
@@ -1602,7 +1607,8 @@ static void B_save_initial_guess_system(DATA *data, threadData_t *threadData, NO
   int nls_idx = atoi(comma + 1);
   if (nls_idx < 0 && strcmp(comma + 1, "0") != 0)
   {
-    throwStreamPrint(threadData, "Error: Invalid format for --saveInitialGuess_system flag - Expected: '--saveInitialGuess_system=/path/to/file.mat,nls_index')");
+    raiseStreamPrint(threadData, "Error: Invalid format for --saveInitialGuess_system flag - Expected: '--saveInitialGuess_system=/path/to/file.mat,nls_index')");
+    return;
   }
 
   B_NLS_KINSOL_DATA *kinsolData = (B_NLS_KINSOL_DATA *) nlsData->solverData;
@@ -1615,7 +1621,8 @@ static void B_save_initial_guess_system(DATA *data, threadData_t *threadData, NO
     B_nlsKinsolResiduals(kinsolData->initialGuess, kinsolData->fTmp, kinsolData->userData);
 
 #if defined(OMC_FMI_RUNTIME)
-    throwStreamPrint(threadData, "An FMU cannot write the initial guess of non-linear system %d to a file.", nls_idx);
+    raiseStreamPrint(threadData, "An FMU cannot write the initial guess of non-linear system %d to a file.", nls_idx);
+    return;
 #else
     /* write out current localData[0] to .mat file */
     simulation_result file_result;
@@ -1635,9 +1642,10 @@ static void B_save_initial_guess_system(DATA *data, threadData_t *threadData, NO
     data->simulationInfo->outputFormat = outputFormat;
 
     /* exit as we do not want to compute any of the following variables; the
-     * throw unwinds into the solver, which keeps its message to OMC_LOG_NLS */
+     * raised error fails the solve, which keeps its message to OMC_LOG_NLS */
     infoStreamPrint(OMC_LOG_STDOUT, 0, "Success: Initial guess has been written to disk (path = %s). The program will terminate now.", path);
-    throwStreamPrint(threadData, "Initial guess for non-linear system %d written to disk.", nls_idx);
+    raiseStreamPrint(threadData, "Initial guess for non-linear system %d written to disk.", nls_idx);
+    return;
 #endif
   }
   else
@@ -1652,7 +1660,8 @@ static void B_check_stop_at_system(threadData_t *threadData, NONLINEAR_SYSTEM_DA
   int nls_idx = atoi(omc_flagValue[FLAG_STOP_AT_SYSTEM]);
   if (nls_idx == nlsData->equationIndex)
   {
-    throwStreamPrint(threadData, "Success: Finished solving specified NLS system with index %d. The program will terminate now.\n", nls_idx);
+    raiseStreamPrint(threadData, "Success: Finished solving specified NLS system with index %d. The program will terminate now.\n", nls_idx);
+    return;
   }
 }
 
@@ -1733,6 +1742,10 @@ NLS_SOLVER_STATUS B_nlsKinsolSolve(DATA* data, threadData_t* threadData, NONLINE
 
     if (omc_flag[FLAG_SAVE_INITIAL_GUESS_SYSTEM]) {
       B_save_initial_guess_system(data, threadData, nlsData);
+      if (OMC_ERROR_RAISED()) {
+        messageClose(OMC_LOG_NLS_V);
+        return NLS_FAILED;
+      }
     }
 
     flag = KINSol(
@@ -1799,6 +1812,9 @@ NLS_SOLVER_STATUS B_nlsKinsolSolve(DATA* data, threadData_t* threadData, NONLINE
 
   if (omc_flag[FLAG_STOP_AT_SYSTEM]) {
     B_check_stop_at_system(threadData, nlsData);
+    if (OMC_ERROR_RAISED()) {
+      return NLS_FAILED;
+    }
   }
 
   return kinsolData->solved;

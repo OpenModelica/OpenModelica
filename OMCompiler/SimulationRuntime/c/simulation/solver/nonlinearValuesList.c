@@ -324,7 +324,7 @@ void getValues(LIST* valuesList, double time, double* extrapolatedValues, double
   }
 
   /* if the list is empty old never gets set */
-  assertStreamPrint(NULL, NULL != old, "getValues failed, no elements!");
+  assertStreamReturn(NULL, NULL != old, , "getValues failed, no elements!");
 
   if(it == NULL)
   {
@@ -432,9 +432,9 @@ double extrapolateValues(const double time, const double old1, const double time
 void* valueListAlloc(const void* data) {
   const VALUE* valueElem = (VALUE*) data;
   VALUE* newElem = malloc(sizeof(VALUE));
-  assertStreamPrint(NULL, newElem != NULL, "valueListAlloc: Out of memory");
+  assertStreamReturn(NULL, newElem != NULL, NULL, "valueListAlloc: Out of memory");
   newElem->values = malloc(valueElem->size*sizeof(double));
-  assertStreamPrint(NULL, newElem->values != NULL, "valueListAlloc: Out of memory");
+  assertStreamReturn(NULL, newElem->values != NULL, NULL, "valueListAlloc: Out of memory");
   return (void*) newElem;
 }
 

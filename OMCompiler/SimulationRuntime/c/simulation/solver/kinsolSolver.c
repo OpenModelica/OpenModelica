@@ -163,20 +163,24 @@ void initKinsolMemory(NLS_KINSOL_DATA *kinsolData) {
       kinsolData->linearSolverMethod == NLS_LS_TOTALPIVOT) {
     kinsolData->linSol = SUNLinSol_Dense(kinsolData->y, kinsolData->J, kinsolData->sunctx);
     if (kinsolData->linSol == NULL) {
-      throwStreamPrint(NULL, "KINSOL: In function SUNLinSol_Dense: Input incompatible.");
+      raiseStreamPrint(NULL, "KINSOL: In function SUNLinSol_Dense: Input incompatible.");
+      return;
     }
   } else if (kinsolData->linearSolverMethod == NLS_LS_LAPACK) {
     kinsolData->linSol = SUNLinSol_LapackDense(kinsolData->y, kinsolData->J, kinsolData->sunctx);
     if (kinsolData->linSol == NULL) {
-      throwStreamPrint(NULL, "KINSOL: In function SUNLinSol_LapackDense: Input incompatible.");
+      raiseStreamPrint(NULL, "KINSOL: In function SUNLinSol_LapackDense: Input incompatible.");
+      return;
     }
   } else if (kinsolData->linearSolverMethod == NLS_LS_KLU) {
     kinsolData->linSol = SUNLinSol_KLU(kinsolData->y, kinsolData->J, kinsolData->sunctx);
     if (kinsolData->linSol == NULL) {
-      throwStreamPrint(NULL, "KINSOL: In function SUNLinSol_KLU: Input incompatible.");
+      raiseStreamPrint(NULL, "KINSOL: In function SUNLinSol_KLU: Input incompatible.");
+      return;
     }
   } else {
-    throwStreamPrint(NULL, "KINSOL: Unknown linear solver method.");
+    raiseStreamPrint(NULL, "KINSOL: Unknown linear solver method.");
+    return;
   }
   /* Log used solver */
   infoStreamPrint(OMC_LOG_NLS, 0, "KINSOL: Using linear solver method %s", NLS_LS_METHOD_NAME[kinsolData->linearSolverMethod]);
@@ -195,7 +199,8 @@ void initKinsolMemory(NLS_KINSOL_DATA *kinsolData) {
     } else if (sparsePattern != NULL) {
       flag = KINSetJacFn(kinsolData->kinsolMemory, nlsSparseJac); /* Use numeric Jacobian with sparsity pattern */
     } else {
-      throwStreamPrint(NULL, "KINSOL: In function initKinsolMemory: Sparse linear solver KLU needs sparse Jacobian, but no sparsity pattern is available. Use a dense non-linear solver instead of KINSOL.");
+      raiseStreamPrint(NULL, "KINSOL: In function initKinsolMemory: Sparse linear solver KLU needs sparse Jacobian, but no sparsity pattern is available. Use a dense non-linear solver instead of KINSOL.");
+      return;
     }
     if (checkReturnFlag_SUNDIALS(flag, SUNDIALS_KINLS_FLAG, "KINSetJacFn")) {
       return;
@@ -275,13 +280,15 @@ NLS_KINSOL_DATA* nlsKinsolAllocate(int size, NLS_USERDATA* userData, modelica_bo
   kinsolData->userData = userData;
 
   if (SUNContext_Create(SUN_COMM_NULL, &kinsolData->sunctx) != SUN_SUCCESS) {
-    throwStreamPrint(NULL, "KINSOL: In function SUNContext_Create: An error occurred.");
+    raiseStreamPrint(NULL, "KINSOL: In function SUNContext_Create: An error occurred.");
+    return NULL;
   }
   sundialsSilenceLogger(kinsolData->sunctx);
 
   /* Set error handler */
   if (SUNContext_PushErrHandler(kinsolData->sunctx, kinsolErrorHandlerFunction, kinsolData) != SUN_SUCCESS) {
-    throwStreamPrint(NULL, "KINSOL: In function SUNContext_PushErrHandler: An error occurred.");
+    raiseStreamPrint(NULL, "KINSOL: In function SUNContext_PushErrHandler: An error occurred.");
+    return NULL;
   }
 
   kinsolData->fnormtol = newtonFTol;  /* function tolerance */
@@ -698,9 +705,9 @@ int nlsSparseSymJac(N_Vector vecX, N_Vector vecFX, SUNMatrix Jac,
   NONLINEAR_SYSTEM_DATA* nlsData = kinsolUserData->nlsData;
   NLS_KINSOL_DATA* kinsolData = (NLS_KINSOL_DATA *)nlsData->solverData;
   JACOBIAN* jacobian = kinsolUserData->analyticJacobian;
-  assertStreamPrint(threadData, NULL != jacobian, "jacobian is NULL");
+  assertStreamReturn(threadData, NULL != jacobian, -1, "jacobian is NULL");
   const SPARSE_PATTERN* sp = jacobian->sparsePattern;
-  assertStreamPrint(threadData, NULL != sp, "sp is NULL");
+  assertStreamReturn(threadData, NULL != sp, -1, "sp is NULL");
   double *xScaling = NV_DATA_S(kinsolData->xScale);
   long int column, nz;
 
@@ -1240,17 +1247,14 @@ static modelica_boolean nlsKinsolErrorHandler(int errorCode, DATA *data,
 
   switch (errorCode) {
   case KIN_MEM_NULL:
-    throwStreamPrint(NULL, "KINSOL: Memory NULL ERROR %d\n", errorCode);
+    raiseStreamPrint(NULL, "KINSOL: Memory NULL ERROR %d\n", errorCode);
     return FALSE;
-    break;
   case KIN_ILL_INPUT:
-    throwStreamPrint(NULL, "KINSOL: Ill input ERROR %d\n", errorCode);
+    raiseStreamPrint(NULL, "KINSOL: Ill input ERROR %d\n", errorCode);
     return FALSE;
-    break;
   case KIN_NO_MALLOC:
-    throwStreamPrint(NULL, "KINSOL: Memory issue ERROR %d\n", errorCode);
+    raiseStreamPrint(NULL, "KINSOL: Memory issue ERROR %d\n", errorCode);
     return FALSE;
-    break;
   /* Just retry with new initial guess */
   case KIN_MXNEWT_5X_EXCEEDED:
     warningStreamPrint(

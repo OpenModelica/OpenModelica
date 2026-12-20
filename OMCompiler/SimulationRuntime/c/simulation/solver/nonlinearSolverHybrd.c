@@ -62,7 +62,7 @@ static void wrapper_fvec_hybrj(const integer *n_p, const double* x, double* f, d
 DATA_HYBRD* allocateHybrdData(size_t size, NLS_USERDATA* userData)
 {
   DATA_HYBRD* hybrdData = (DATA_HYBRD*) malloc(sizeof(DATA_HYBRD));
-  assertStreamPrint(NULL, hybrdData != NULL, "allocationHybrdData() failed!");
+  assertStreamReturn(NULL, hybrdData != NULL, NULL, "allocationHybrdData() failed!");
 
   /* fjac/fjacobian receive evalJacobian's dense output (strided by the
    * analytic Jacobian's own sizeCols) and getAnalyticalJacobian's memcpy uses
@@ -402,8 +402,8 @@ static void wrapper_fvec_hybrj(const integer *n_p, const double* x, double* f, d
     break;
 
   default:
-    throwStreamPrint(NULL, "Well, this is embarrasing. The non-linear solver should never call this case.%d", (int)*iflag);
-    break;
+    raiseStreamPrint(NULL, "Well, this is embarrasing. The non-linear solver should never call this case.%d", (int)*iflag);
+    return;
   }
 }
 
