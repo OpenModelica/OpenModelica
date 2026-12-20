@@ -138,62 +138,7 @@ class ClusterDynamicScheduler : public TaskGraphScheduler {
             ~2*max_num_threads balanced clusters. */
         profile_execute();
 
-        if (task_system.levels_valid == false)
-            task_system.update_node_levels();
-
-        const ParmodConfig& cfg = parmod_config();
-
-        /*! Optionally export the fine-grained task graph (before clustering). */
-        nlohmann::json graph_dump;
-        if (cfg.export_taskgraph)
-            collect_task_graph_json(task_system, graph_dump);
-
-        /*! Optionally export a before/after snapshot of the clustering for each
-            optimization (parmodDumpStages), so the user can see how the
-            clustering was applied step by step. The "initial" snapshot is the
-            unclustered task graph (one cluster per equation). */
-        ClusteringStageDumper<TaskSystemType> stages(task_system, cfg.dump_stages);
-        stages.snapshot("initial");
-
-        /*! Select the clustering strategy from the runtime config (parmodClustering
-            flag, PARMOD_CLUSTERING env var fallback). With parmodImportClustering an
-            external clustering is applied instead of computing one. "default" is the
-            merge-based clustering; "fixed_width_min_height" clusters each level into a
-            fixed number of lanes (= CPU cores) and minimizes the graph height;
-            "merge_across_levels" merges dependent clusters of any level until each
-            communicates less than it computes; "none" leaves one flow node per
-            equation. */
-        if (cfg.import_clustering) {
-            import_clustering_json(task_system, cfg.import_clustering);
-            stages.snapshot("imported");
-        }
-        else if (cfg.clustering == cluster_fixed_width_min_height::name() ||
-                 cfg.clustering == "fixed_width_min_height") {
-            cluster_fixed_width_min_height::apply(task_system);
-            stages.snapshot(cluster_fixed_width_min_height::name());
-        }
-        else if (cfg.clustering == cluster_merge_across_levels::name() || cfg.clustering == "merge_across_levels") {
-            cluster_merge_across_levels::apply(task_system);
-            stages.snapshot(cluster_merge_across_levels::name());
-        }
-        else if (cfg.clustering == "none") {
-            /*! no clustering. */
-        }
-        else {
-            cluster_merge_common::apply(task_system);
-            stages.snapshot(cluster_merge_common::name());
-            cluster_merge_level_for_bins::apply(task_system);
-            stages.snapshot(cluster_merge_level_for_bins::name());
-        }
-
-        task_system.levels_valid = false;
-        task_system.update_node_levels();
-
-        /*! Optionally export the resulting clustering alongside the task graph. */
-        if (cfg.export_taskgraph) {
-            collect_clusters_json(task_system, graph_dump);
-            write_json_file(cfg.export_taskgraph, graph_dump);
-        }
+        apply_configured_clustering(task_system);
 
         construct_flow_graph();
         clustering_timer.stop_timer();

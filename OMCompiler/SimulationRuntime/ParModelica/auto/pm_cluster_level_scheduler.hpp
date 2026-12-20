@@ -53,12 +53,7 @@
 
 namespace openmodelica { namespace parmodelica {
 
-template <typename TaskType,
-          typename clustetring1 = cluster_merge_common, /* for now default here*/
-          typename clustetring2 = cluster_merge_level_for_bins,            /* for now default here*/
-          typename clustetring3 = cluster_none,
-          typename clustetring4 = cluster_none,
-          typename clustetring5 = cluster_none>
+template <typename TaskType>
 class StepLevels : public TaskGraphScheduler, utility::noncopyable {
   public:
     typedef TaskSystem_v2<TaskType>                TaskSystemType;
@@ -189,44 +184,10 @@ class StepLevels : public TaskGraphScheduler, utility::noncopyable {
 
         clustering_timer.start_timer();
 
-        if (task_system.levels_valid == false)
-            task_system.update_node_levels();
-
-        /*! Optionally export a before/after snapshot of the clustering for each
-            optimization (parmodDumpStages), so the user can see how the clustering
-            was applied. cluster_none passes are no-ops and are not snapshotted. */
-        ClusteringStageDumper<TaskSystemType> stages(task_system, parmod_config().dump_stages);
-        stages.snapshot("initial");
-
-        clustetring1::apply(task_system);
-        clustetring1::dump_graph(task_system);
-        if (clustetring1::name() != cluster_none::name())
-            stages.snapshot(clustetring1::name());
-
-        clustetring2::apply(task_system);
-        clustetring2::dump_graph(task_system);
-        if (clustetring2::name() != cluster_none::name())
-            stages.snapshot(clustetring2::name());
-
-        clustetring3::apply(task_system);
-        clustetring3::dump_graph(task_system);
-        if (clustetring3::name() != cluster_none::name())
-            stages.snapshot(clustetring3::name());
-
-        clustetring4::apply(task_system);
-        clustetring4::dump_graph(task_system);
-        if (clustetring4::name() != cluster_none::name())
-            stages.snapshot(clustetring4::name());
-
-        clustetring5::apply(task_system);
-        clustetring5::dump_graph(task_system);
-        if (clustetring5::name() != cluster_none::name())
-            stages.snapshot(clustetring5::name());
+        apply_configured_clustering(task_system);
 
         schedule_available = true;
         pool_levels_valid = false;
-        task_system.levels_valid = false;
-        task_system.update_node_levels();
 
         estimate_speedup();
         clustering_timer.stop_timer();
@@ -355,7 +316,7 @@ class StepLevels : public TaskGraphScheduler, utility::noncopyable {
 // >;
 
 template <typename TaskType>
-struct LevelScheduler : StepLevels<TaskType, cluster_merge_common, cluster_merge_level_for_bins> {};
+struct LevelScheduler : StepLevels<TaskType> {};
 
 }} // namespace openmodelica::parmodelica
 

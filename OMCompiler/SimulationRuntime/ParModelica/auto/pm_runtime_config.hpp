@@ -45,7 +45,7 @@
 namespace openmodelica { namespace parmodelica {
 
 struct ParmodConfig {
-    std::string scheduler;         /*!< "flow" (default) or "level". */
+    std::string scheduler;         /*!< "level" (default) or "flow". */
     std::string clustering;        /*!< "default", "fixed_width_min_height", "merge_across_levels" or "none". */
     int         clusters_per_level; /*!< <= 0 means "use the clustering's own default". */
     const char* export_taskgraph;    /*!< output json path, or NULL. */

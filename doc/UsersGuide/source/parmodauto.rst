@@ -36,7 +36,7 @@ JSON export/import. They are passed to the generated executable (e.g. via
 
 .. code-block:: none
 
-  -parmodScheduler=flow|level          select the scheduler (default: flow)
+  -parmodScheduler=level|flow          select the scheduler (default: level)
   -parmodClustering=NAME               select the clustering strategy
                                        (default, fixed_width_min_height,
                                        merge_across_levels, none)

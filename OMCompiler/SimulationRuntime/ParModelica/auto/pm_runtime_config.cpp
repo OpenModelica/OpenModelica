@@ -45,9 +45,9 @@ const ParmodConfig& parmod_config() {
     if (initialized)
         return cfg;
 
-    /* scheduler: flag, default "flow". */
+    /* scheduler: flag, default "level". */
     const char* scheduler = flag_value_or_null(FLAG_PARMOD_SCHEDULER);
-    cfg.scheduler = scheduler ? scheduler : "flow";
+    cfg.scheduler = scheduler ? scheduler : "level";
 
     /* clustering: flag, else PARMOD_CLUSTERING env var, else "default". */
     const char* clustering = flag_value_or_null(FLAG_PARMOD_CLUSTERING);
