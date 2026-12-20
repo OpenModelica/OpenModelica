@@ -280,6 +280,9 @@ extern void throwStreamPrintWithEquationIndexes(threadData_t *threadData, FILE_I
    own _return:, so no frame is skipped. */
 extern void raiseStreamPrint(threadData_t *threadData, const char *format, ...) __attribute__ ((format (printf, 2, 3)));
 extern void raiseStreamPrintWithEquationIndexes(threadData_t *threadData, FILE_INFO info, const int *indexes, const char *format, ...) __attribute__ ((format (printf, 4, 5)));
+/* assertStreamPrint that raises: the function returns `value` (nothing in a void function). */
+#define assertStreamReturn(threadData, cond, value, ...) \
+  do { if (!(cond)) { raiseStreamPrint((threadData), __VA_ARGS__); return value; } } while (0)
 /* The last model error a nonlinear solver swallowed without printing it. */
 extern void omc_note_suppressed_error(threadData_t *threadData, const char *format, va_list args);
 extern const char* omc_last_suppressed_error(void);

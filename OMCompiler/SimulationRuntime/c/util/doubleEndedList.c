@@ -138,10 +138,10 @@ DOUBLE_ENDED_LIST_NODE* createNodeDoubleEndedList(const void* data, unsigned int
 
   /* Allocate memory */
   newNode = (DOUBLE_ENDED_LIST_NODE*) malloc(sizeof(DOUBLE_ENDED_LIST_NODE));
-  assertStreamPrint(NULL, 0 != newNode, "createNodeDoubleEndedList: Out of memory");
+  assertStreamReturn(NULL, 0 != newNode, NULL, "createNodeDoubleEndedList: Out of memory");
 
   newNode->data = (void*) malloc(itemSize);
-  assertStreamPrint(NULL, 0 != newNode, "createNodeDoubleEndedList: Out of memory");
+  assertStreamReturn(NULL, 0 != newNode, NULL, "createNodeDoubleEndedList: Out of memory");
 
   /* Set node data */
   memcpy(newNode->data, data, itemSize);
@@ -161,7 +161,7 @@ DOUBLE_ENDED_LIST_NODE* createNodeDoubleEndedList(const void* data, unsigned int
  */
 void pushFrontDoubleEndedList(DOUBLE_ENDED_LIST* list, const void* data) {
   /* Error checking */
-  assertStreamPrint(NULL, 0 != list, "pushFrontDoubleEndedList: invalid list-pointer");
+  assertStreamReturn(NULL, 0 != list, , "pushFrontDoubleEndedList: invalid list-pointer");
 
   /* Create new node */
   DOUBLE_ENDED_LIST_NODE* newFirstNode = createNodeDoubleEndedList(data, list->itemSize);
@@ -188,7 +188,7 @@ void pushFrontDoubleEndedList(DOUBLE_ENDED_LIST* list, const void* data) {
  */
 void pushBackDoubleEndedList(DOUBLE_ENDED_LIST* list, const void* data) {
   /* Error checking */
-  assertStreamPrint(NULL, 0 != list, "pushBackDoubleEndedList: invalid list-pointer");
+  assertStreamReturn(NULL, 0 != list, , "pushBackDoubleEndedList: invalid list-pointer");
 
   /* Create new node */
   DOUBLE_ENDED_LIST_NODE* newLastNode = createNodeDoubleEndedList(data, list->itemSize);
@@ -216,8 +216,8 @@ void pushBackDoubleEndedList(DOUBLE_ENDED_LIST* list, const void* data) {
  */
 void insertDoubleEndedList(DOUBLE_ENDED_LIST *list, DOUBLE_ENDED_LIST_NODE* prevNode, const void *data) {
   /* Error checking */
-  assertStreamPrint(NULL, 0 != list, "insertDoubleEndedList: invalid list-pointer");
-  assertStreamPrint(NULL, 0 != prevNode, "insertDoubleEndedList: invalid previous-node-pointer");
+  assertStreamReturn(NULL, 0 != list, , "insertDoubleEndedList: invalid list-pointer");
+  assertStreamReturn(NULL, 0 != prevNode, , "insertDoubleEndedList: invalid previous-node-pointer");
 
   /* Create new node */
   DOUBLE_ENDED_LIST_NODE* newNode = createNodeDoubleEndedList(data, list->itemSize);
@@ -345,8 +345,8 @@ void clearDoubleEndedList(DOUBLE_ENDED_LIST *list) {
 void clearBeforeNodeDoubleEndedList(DOUBLE_ENDED_LIST *list, DOUBLE_ENDED_LIST_NODE* newFrontNode) {
   DOUBLE_ENDED_LIST_NODE *delNode;
 
-  assertStreamPrint(NULL, 0 != list, "clearBeforeNodeDoubleEndedList: invalid list-pointer");
-  assertStreamPrint(NULL, 0 != list->length, "clearBeforeNodeDoubleEndedList: empty list");
+  assertStreamReturn(NULL, 0 != list, , "clearBeforeNodeDoubleEndedList: invalid list-pointer");
+  assertStreamReturn(NULL, 0 != list->length, , "clearBeforeNodeDoubleEndedList: empty list");
 
   delNode = newFrontNode->prev;
   while(delNode) {
@@ -373,8 +373,8 @@ void clearBeforeNodeDoubleEndedList(DOUBLE_ENDED_LIST *list, DOUBLE_ENDED_LIST_N
 void clearAfterNodeDoubleEndedList(DOUBLE_ENDED_LIST *list, DOUBLE_ENDED_LIST_NODE* newEndNode) {
   DOUBLE_ENDED_LIST_NODE *delNode;
 
-  assertStreamPrint(NULL, 0 != list, "clearAfterNodeDoubleEndedList: invalid list-pointer");
-  assertStreamPrint(NULL, 0 != list->length, "clearAfterNodeDoubleEndedList: empty list");
+  assertStreamReturn(NULL, 0 != list, , "clearAfterNodeDoubleEndedList: invalid list-pointer");
+  assertStreamReturn(NULL, 0 != list->length, , "clearAfterNodeDoubleEndedList: empty list");
 
   delNode = newEndNode->next;
   while(delNode) {
@@ -455,8 +455,8 @@ DOUBLE_ENDED_LIST_NODE* getNextNodeDoubleEndedList(DOUBLE_ENDED_LIST_NODE *curre
  * @return void*      Pointer to data of first list element.
  */
 void* firstDataDoubleEndedList(DOUBLE_ENDED_LIST *list) {
-  assertStreamPrint(NULL, 0 != list, "firstDataDoubleEndedList: invalid list-pointer");
-  assertStreamPrint(NULL, 0 != list->first, "firstDataDoubleEndedList: empty list");
+  assertStreamReturn(NULL, 0 != list, NULL, "firstDataDoubleEndedList: invalid list-pointer");
+  assertStreamReturn(NULL, 0 != list->first, NULL, "firstDataDoubleEndedList: empty list");
   return list->first->data;
 }
 
@@ -468,8 +468,8 @@ void* firstDataDoubleEndedList(DOUBLE_ENDED_LIST *list) {
  * @return void*      Pointer to data of last list element.
  */
 void* lastDataDoubleEndedList(DOUBLE_ENDED_LIST *list) {
-  assertStreamPrint(NULL, 0 != list, "lastDataDoubleEndedList: invalid list-pointer");
-  assertStreamPrint(NULL, 0 != list->last, "lastDataDoubleEndedList: empty list");
+  assertStreamReturn(NULL, 0 != list, NULL, "lastDataDoubleEndedList: invalid list-pointer");
+  assertStreamReturn(NULL, 0 != list->last, NULL, "lastDataDoubleEndedList: empty list");
   return list->last->data;
 }
 
@@ -481,7 +481,7 @@ void* lastDataDoubleEndedList(DOUBLE_ENDED_LIST *list) {
  * @return void*      Pointer to data of node.
  */
 void* dataDoubleEndedList(DOUBLE_ENDED_LIST_NODE *node) {
-  assertStreamPrint(NULL, 0 != node, "dataDoubleEndedList: invalid node-pointer");
+  assertStreamReturn(NULL, 0 != node, NULL, "dataDoubleEndedList: invalid node-pointer");
   return node->data;
 }
 
@@ -500,7 +500,7 @@ void* dataDoubleEndedList(DOUBLE_ENDED_LIST_NODE *node) {
  * @return int    Length of list.
  */
 int doubleEndedListLen(DOUBLE_ENDED_LIST *list) {
-  assertStreamPrint(NULL, 0 != list, "doubleEndedListLen: invalid list-pointer");
+  assertStreamReturn(NULL, 0 != list, 0, "doubleEndedListLen: invalid list-pointer");
   return list->length;
 }
 
