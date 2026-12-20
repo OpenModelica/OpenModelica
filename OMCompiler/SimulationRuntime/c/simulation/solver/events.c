@@ -239,7 +239,8 @@ void handleEvents(DATA* data, threadData_t *threadData, LIST* eventLst, double *
         chattering->messageEmitted = 1;
         if (omc_flag[FLAG_ABORT_SLOW])
         {
-          throwStreamPrintWithEquationIndexes(threadData, omc_dummyFileInfo, eq_indexes, "Aborting simulation due to chattering being detected and the simulation flags requesting we do not continue further.");
+          raiseStreamPrintWithEquationIndexes(threadData, omc_dummyFileInfo, eq_indexes, "Aborting simulation due to chattering being detected and the simulation flags requesting we do not continue further.");
+          return;
         }
       }
     }
@@ -505,8 +506,7 @@ static fire_timer_t simulationUpdateFailed(DATA* data, threadData_t *threadData,
   if (foundEvent || timerWasActivated) {
     if (spatialDistributionNeedsHistory(data, FALSE))
       errorStreamPrint(OMC_LOG_STDOUT, 0, "spatialDistribution transport history exhausted during an event at time %.15g", data->localData[0]->timeValue);
-    OMC_ERROR_CLEAR();
-    longjmp(threadData->globalJumpBuffer ? *threadData->globalJumpBuffer : *threadData->mmc_jumper, 1);
+    OMC_ERROR_RAISE_FATAL();
   }
   return NO_TIMER_FIRED;
 }
@@ -592,7 +592,10 @@ fire_timer_t simulationUpdateEvents(DATA* data, threadData_t *threadData, SOLVER
 
 
     /***** check state selection *****/
-    if (stateSelection(data, threadData, 1, 1))
+    int newStates = stateSelection(data, threadData, 1, 1);
+    /* The step is retried. */
+    if (OMC_ERROR_RAISED()) return NO_TIMER_FIRED;
+    if (newStates)
     {
       /* if new set is calculated reinit the solver */
       solverInfo->didEventStep = 1;
@@ -627,7 +630,7 @@ fire_timer_t simulationUpdateEvents(DATA* data, threadData_t *threadData, SOLVER
   data->simulationInfo->noThrowAsserts = 0 /* false */;
   if (data->simulationInfo->needToReThrow && !foundEvent) {
     errorStreamPrint(OMC_LOG_ASSERT, 0, "No event found, but assert was triggered. Throwing now!");
-    omc_throw(threadData);
+    OMC_ERROR_RAISE_FATAL();
   } else if (data->simulationInfo->needToReThrow) {
     infoStreamPrint(OMC_LOG_ASSERT, 0, "Found event, previous asserts are ignored.");
   }

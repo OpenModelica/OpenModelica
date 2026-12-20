@@ -138,6 +138,9 @@ typedef threadData_t OpenModelica_threadData_ThreadData;
 #define OMC_ERROR_RAISED()  (threadData->errorState != 0)
 #endif
 #define OMC_ERROR_CLEAR()   ((void) (threadData->errorState = 0))
+/* A raised error that ends the simulation: the step is not retried. */
+#define OMC_ERROR_RAISE_FATAL() ((void) (threadData->errorState = 2))
+#define OMC_ERROR_FATAL()   (threadData->errorState == 2)
 /* Needs a _return: label in scope. */
 #define OMC_ERROR_CHECK()   do { if (OMC_ERROR_RAISED()) { goto _return; } } while (0)
 /* The runtime's own call sites, which have nothing to release. Never inside an

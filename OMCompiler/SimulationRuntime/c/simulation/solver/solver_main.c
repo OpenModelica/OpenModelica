@@ -670,8 +670,10 @@ int solver_main(DATA* data, threadData_t *threadData, const char* init_initMetho
       infoStreamPrint(OMC_LOG_SOLVER, 0, "Start numerical solver from %g to %g", simInfo->startTime, simInfo->stopTime);
       retVal = data->callback->performSimulation(data, threadData, &solverInfo);
       omc_alloc_interface.collect_a_little();
-      /* terminate the simulation */
-      finishSimulation(data, threadData, &solverInfo, outputVariablesAtEnd);
+      /* terminate the simulation, unless an error ended it */
+      if (!OMC_ERROR_FATAL()) {
+        finishSimulation(data, threadData, &solverInfo, outputVariablesAtEnd);
+      }
       omc_alloc_interface.collect_a_little();
     }
   }

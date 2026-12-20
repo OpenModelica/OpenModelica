@@ -1223,6 +1223,7 @@ fmiXStatus internalEventUpdate(fmiXComponent c, EventInfo* eventInfo)
       /* if new set is calculated reinit the solver */
       eventInfo->valuesOfContinuousStatesChanged = fmiXTrue;
     }
+    if (OMC_ERROR_RAISED()) goto event_update_cleanup;
 #endif
 
     /* store pre-values after events are handled, this will override pre values
@@ -1246,6 +1247,7 @@ fmiXStatus internalEventUpdate(fmiXComponent c, EventInfo* eventInfo)
     comp->_held_assert_logged |= comp->fmuData->simulationInfo->needToReThrow;
     holdAsserts(comp, 1);
     updateDiscreteSystem(comp->fmuData, threadData);
+    if (OMC_ERROR_RAISED()) goto event_update_cleanup;
     /* The event iteration moved something, so this really is an event: the FMU has
      * no checkEvents() of its own, and by the time updateDiscreteSystem returns the
      * pre-values it settled make the checks below see nothing. */
@@ -1333,7 +1335,8 @@ fmiXStatus internalEventUpdate(fmiXComponent c, EventInfo* eventInfo)
           FILTERED_LOG(comp, fmiXError, LOG_STATUSERROR, "%s", comp->_held_assert)
           comp->_held_assert[0] = '\0';
         }
-        omc_throw(threadData);
+        OMC_ERROR_RAISE();
+        goto event_update_cleanup;
       }
     }
 
@@ -3211,6 +3214,7 @@ fmiXStatus internal_CompletedIntegratorStep(fmiXComponent c, const char *func, f
       *enterEventMode = fmiXTrue;
       FILTERED_LOG(comp, fmiXOK, LOG_FMIX_CALL, "%s: Need to iterate state values changed!", func)
     }
+    if (OMC_ERROR_RAISED()) goto completed_step_cleanup;
 #endif
     /* TODO: fix the extrapolation in non-linear system
      *       then we can stop to save all variables in
@@ -3785,6 +3789,7 @@ static fmiXStatus doStepInternal(ModelInstance* c, fmiXReal currentCommunication
     }
 
     simulationUpdateEvents(data, threadData, solverInfo, syncRet, eventType);
+    if (OMC_ERROR_RAISED()) goto doStep_cleanup;
     data->simulationInfo->needToReThrow = 0;
     comp->_held_assert[0] = '\0';
     comp->_need_update = 1;
