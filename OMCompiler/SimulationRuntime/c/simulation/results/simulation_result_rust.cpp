@@ -278,7 +278,8 @@ void rust_result_init(simulation_result *self, DATA *data, threadData_t *threadD
       break;
     }
     default:
-      throwStreamPrint(threadData, "rust_result_init: Unknown alias type for real alias.");
+      raiseStreamPrint(threadData, "rust_result_init: Unknown alias type for real alias.");
+      return;
     }
   }
   for (int i = 0; i < mData->nAliasIntegerArray; i++) {
@@ -298,7 +299,8 @@ void rust_result_init(simulation_result *self, DATA *data, threadData_t *threadD
                  &mData->integerParameterData[a->nameID].dimension, FALSE, FALSE, mData->integerParameterData[a->nameID].enumeration);
       break;
     default:
-      throwStreamPrint(threadData, "rust_result_init: Unknown alias type for integer alias.");
+      raiseStreamPrint(threadData, "rust_result_init: Unknown alias type for integer alias.");
+      return;
     }
   }
   for (int i = 0; i < mData->nAliasBooleanArray; i++) {
@@ -317,7 +319,8 @@ void rust_result_init(simulation_result *self, DATA *data, threadData_t *threadD
                  &mData->booleanParameterData[a->nameID].dimension, FALSE);
       break;
     default:
-      throwStreamPrint(threadData, "rust_result_init: Unknown alias type for boolean alias.");
+      raiseStreamPrint(threadData, "rust_result_init: Unknown alias type for boolean alias.");
+      return;
     }
   }
   for (int i = 0; i < mData->nAliasStringArray; i++) {
@@ -335,7 +338,8 @@ void rust_result_init(simulation_result *self, DATA *data, threadData_t *threadD
                  &mData->stringParameterData[a->nameID].dimension, FALSE);
       break;
     default:
-      throwStreamPrint(threadData, "rust_result_init: Unknown alias type for string alias.");
+      raiseStreamPrint(threadData, "rust_result_init: Unknown alias type for string alias.");
+      return;
     }
   }
   for (size_t i = firstAlias; i < d->signals.size(); i++) d->signals[i].alias = 1;
@@ -445,7 +449,8 @@ static void openWriter(rust_result_data *d, simulation_result *self, DATA *data,
   if (!d->writer) {
     std::string msg = error ? error : "unknown error";
     omc_result_free_string(error);
-    throwStreamPrint(threadData, "Error opening result file %s: %s", self->filename, msg.c_str());
+    raiseStreamPrint(threadData, "Error opening result file %s: %s", self->filename, msg.c_str());
+    return;
   }
 }
 

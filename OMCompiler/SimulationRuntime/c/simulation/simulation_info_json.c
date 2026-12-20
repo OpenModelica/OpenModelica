@@ -42,6 +42,9 @@
  */
 static inline const char* skipSpace(const char* str)
 {
+  if (!str) {
+    return NULL;
+  }
   do {
     switch (*str) {
     case '\0': return str;
@@ -70,28 +73,35 @@ static const char* skipValue(const char* str, const char* fileName);
 static inline const char* skipObjectRest(const char* str, int first, const char* fileName)
 {
   str=skipSpace(str);
+  if (!str) {
+    return NULL;
+  }
   while (*str != '}') {
     if (!first) {
       if (*str != ',') {
         warningStreamPrint(OMC_LOG_STDOUT, 1, "Failed to parse %s", fileName);
         warningStreamPrint(OMC_LOG_STDOUT, 0, "JSON object expected ',' or '}', got: %.20s\n", str);
         messageCloseWarning(OMC_LOG_STDOUT);
-        omc_throw_function(NULL);
+        return NULL;
       }
       str++;
     } else {
       first = 0;
     }
-    str = skipValue(str, fileName);
-    str = skipSpace(str);
+    str = skipSpace(skipValue(str, fileName));
+    if (!str) {
+      return NULL;
+    }
     if (*str++ != ':') {
       warningStreamPrint(OMC_LOG_STDOUT, 1, "Failed to parse %s", fileName);
       warningStreamPrint(OMC_LOG_STDOUT, 0, "JSON object expected ':', got: %.20s\n", str);
       messageCloseWarning(OMC_LOG_STDOUT);
-      omc_throw_function(NULL);
+      return NULL;
     }
-    str = skipValue(str, fileName);
-    str = skipSpace(str);
+    str = skipSpace(skipValue(str, fileName));
+    if (!str) {
+      return NULL;
+    }
   }
   return str+1;
 }
@@ -106,6 +116,9 @@ static inline const char* skipObjectRest(const char* str, int first, const char*
 static const char* skipValue(const char* str, const char* fileName)
 {
   str = skipSpace(str);
+  if (!str) {
+    return NULL;
+  }
   switch (*str) {
   case '{':
   {
@@ -121,11 +134,13 @@ static const char* skipValue(const char* str, const char* fileName)
         warningStreamPrint(OMC_LOG_STDOUT, 1, "Failed to parse %s", fileName);
         warningStreamPrint(OMC_LOG_STDOUT, 0, "JSON array expected ',' or ']', got: %.20s\n", str);
         messageCloseWarning(OMC_LOG_STDOUT);
-        omc_throw_function(NULL);
+        return NULL;
       }
       first = 0;
-      str = skipValue(str, fileName);
-      str = skipSpace(str);
+      str = skipSpace(skipValue(str, fileName));
+      if (!str) {
+        return NULL;
+      }
     }
     return str+1;
   }
@@ -137,13 +152,13 @@ static const char* skipValue(const char* str, const char* fileName)
         warningStreamPrint(OMC_LOG_STDOUT, 1, "Failed to parse %s", fileName);
         warningStreamPrint(OMC_LOG_STDOUT, 0, "Found end of file, expected end of string");
         messageCloseWarning(OMC_LOG_STDOUT);
-        omc_throw_function(NULL);
+        return NULL;
       case '\\':
         if (*(str+1) == '\0') {
           warningStreamPrint(OMC_LOG_STDOUT, 1, "Failed to parse %s", fileName);
           warningStreamPrint(OMC_LOG_STDOUT, 0, "Found end of file, expected end of string");
           messageCloseWarning(OMC_LOG_STDOUT);
-          omc_throw_function(NULL);
+          return NULL;
         }
         str+=2;
         break;
@@ -156,7 +171,7 @@ static const char* skipValue(const char* str, const char* fileName)
     warningStreamPrint(OMC_LOG_STDOUT, 1, "Failed to parse %s", fileName);
     warningStreamPrint(OMC_LOG_STDOUT, 0, "Reached state that should be impossible to reach.");
     messageCloseWarning(OMC_LOG_STDOUT);
-    omc_throw_function(NULL);
+    return NULL;
   case '-':
   case '0':
   case '1':
@@ -175,7 +190,7 @@ static const char* skipValue(const char* str, const char* fileName)
       warningStreamPrint(OMC_LOG_STDOUT, 1, "Failed to parse %s", fileName);
       warningStreamPrint(OMC_LOG_STDOUT, 0, "Not a number, got %.20s\n", str);
       messageCloseWarning(OMC_LOG_STDOUT);
-      omc_throw_function(NULL);
+      return NULL;
     }
     return endptr;
   }
@@ -183,7 +198,7 @@ static const char* skipValue(const char* str, const char* fileName)
     warningStreamPrint(OMC_LOG_STDOUT, 1, "Failed to parse %s", fileName);
     warningStreamPrint(OMC_LOG_STDOUT, 0, "JSON value expected, got: %.20s\n", str);
     messageCloseWarning(OMC_LOG_STDOUT);
-    omc_throw_function(NULL);
+    return NULL;
   }
 }
 
@@ -201,11 +216,14 @@ static inline const char* assertStringValue(const char *str, const char *value, 
 {
   int len = strlen(value);
   str = skipSpace(str);
+  if (!str) {
+    return NULL;
+  }
   if ('\"' != *str || strncmp(str+1,value,len) || str[len+1] != '\"') {
     warningStreamPrint(OMC_LOG_STDOUT, 1, "Failed to parse %s", fileName);
     warningStreamPrint(OMC_LOG_STDOUT, 0, "JSON string value %s expected, got: %.20s\n", value, str);
     messageCloseWarning(OMC_LOG_STDOUT);
-    omc_throw_function(NULL);
+    return NULL;
   }
   return str + len + 2;
 }
@@ -221,11 +239,14 @@ static inline const char* assertStringValue(const char *str, const char *value, 
 static inline const char* assertChar(const char *str, char c, const char *fileName)
 {
   str = skipSpace(str);
+  if (!str) {
+    return NULL;
+  }
   if (c != *str) {
     warningStreamPrint(OMC_LOG_STDOUT, 1, "Failed to parse %s", fileName);
     warningStreamPrint(OMC_LOG_STDOUT, 0,"Expected '%c', got: %.20s\n", c, str);
     messageCloseWarning(OMC_LOG_STDOUT);
-    omc_throw_function(NULL);
+    return NULL;
   }
   return str + 1;
 }
@@ -243,18 +264,21 @@ static inline const char* assertNumber(const char *str, double expected, const c
   char *endptr = NULL;
   double d;
   str = skipSpace(str);
+  if (!str) {
+    return NULL;
+  }
   d = om_strtod(str, &endptr);
   if (str == endptr) {
     warningStreamPrint(OMC_LOG_STDOUT, 1, "Failed to parse %s", fileName);
     warningStreamPrint(OMC_LOG_STDOUT, 0, "Expected number, got: %.20s\n", str);
     messageCloseWarning(OMC_LOG_STDOUT);
-    omc_throw_function(NULL);
+    return NULL;
   }
   if (d != expected) {
     warningStreamPrint(OMC_LOG_STDOUT, 1, "Failed to parse %s", fileName);
     warningStreamPrint(OMC_LOG_STDOUT, 0, "Got number %f, expected: %f\n", d, expected);
     messageCloseWarning(OMC_LOG_STDOUT);
-    omc_throw_function(NULL);
+    return NULL;
   }
   return endptr;
 }
@@ -273,7 +297,7 @@ static inline const char *skipNameIfExist(const char *str, const char *name, con
 {
   const char *s = str;
   size_t len;
-  if (*s != ',') return str;
+  if (!s || *s != ',') return str;
   ++s;
   len = strlen(name);
   if (*s != '\"' || strncmp(s+1,name,len)) return str;
@@ -318,6 +342,7 @@ static const char* readFieldStringArrayIfExist(const char *str, const char *name
   *numValues = 0;
   *values = NULL;
 
+  if (!str) return NULL;
   const char *s = skipNameIfExist(str, name, fileName);
   if (s == str) return str;
 
@@ -329,13 +354,13 @@ static const char* readFieldStringArrayIfExist(const char *str, const char *name
   const char *str2 = skipSpace(str);
   int n = 0;
   while (1) {
-    str = skipValue(str, fileName);
+    str = skipSpace(skipValue(str, fileName));
+    if (!str) return NULL;
     ++n;
-    str = skipSpace(str);
     if (*str != ',') break;
     ++str;
   };
-  assertChar(str, ']', fileName);
+  if (!assertChar(str, ']', fileName)) return NULL;
   *numValues = n;
   *values = calloc(n, sizeof(const char*));
   str = str2;
@@ -345,11 +370,13 @@ static const char* readFieldStringArrayIfExist(const char *str, const char *name
     char *tmp;
     int len = 0;
     str = assertChar(str, '\"', fileName);
+    if (!str) return NULL;
     while (*str != '\"' && *str) {
       ++len;
       ++str;
     }
     str = assertChar(str, '\"', fileName);
+    if (!str) return NULL;
     tmp = malloc(len+1);
     strncpy(tmp, str3+1, len);
     tmp[len] = '\0';
@@ -380,6 +407,9 @@ static const char* readEquation(const char *str, EQUATION_INFO *xml, int i, cons
   str = skipSpace(str);
   xml->id = i;
   str = skipFieldIfExist(str, "parent", fileName);
+  if (!str) {
+    return NULL;
+  }
   if (0 == strncmp(",\"section\":\"initial-lambda0\"", str, 28)) {
     xml->section = EQUATION_SECTION_INIT_LAMBDA0;
     str += 28;
@@ -424,11 +454,14 @@ static const char* readEquations(const char *str, MODEL_DATA_XML *xml)
   str=assertChar(str,'[', xml->fileName);
   str = readEquation(str, xml->equationInfo, 0, xml->fileName);
   for (i=1; i<xml->nEquations; i++) {
+    if (!str) {
+      return NULL;
+    }
     if (*str != ',') {
       warningStreamPrint(OMC_LOG_STDOUT, 1, "Failed to parse %s", xml->fileName);
       warningStreamPrint(OMC_LOG_STDOUT, 0, "Expected %ld equations, but only found %i equations.",  xml->nEquations, i-1);
       messageCloseWarning(OMC_LOG_STDOUT);
-      omc_throw_function(NULL);
+      return NULL;
     } else {
       str = str + 1;
     }
@@ -455,6 +488,9 @@ static const char* readFunction(const char *str, FUNCTION_INFO *xml, int i, cons
   str=skipSpace(str);
   str2=assertChar(str,'"', fileName);
   str=skipValue(str, fileName);
+  if (!str || !str2) {
+    return NULL;
+  }
   xml->id = i;
   len = str-str2;
   name = malloc(len);
@@ -477,11 +513,14 @@ static const char* readFunctions(const char *str, MODEL_DATA_XML *xml)
   for (i=0; i<xml->nFunctions; i++) {
     str = readFunction(str, xml->functionNames+i, i, xml->fileName);
     str=assertChar(str,xml->nFunctions==i+1 ? ']' : ',', xml->fileName);
+    if (!str) {
+      return NULL;
+    }
   }
   return str;
 }
 
-static void readInfoJson(const char *str, MODEL_DATA_XML *xml)
+static int readInfoJson(const char *str, MODEL_DATA_XML *xml)
 {
   str=assertChar(str,'{', xml->fileName);
   str=assertStringValue(str,"format", xml->fileName);
@@ -507,7 +546,7 @@ static void readInfoJson(const char *str, MODEL_DATA_XML *xml)
   str=assertStringValue(str,"functions", xml->fileName);
   str=assertChar(str,':', xml->fileName);
   str=readFunctions(str,xml);
-  assertChar(str,'}', xml->fileName);
+  return NULL != assertChar(str,'}', xml->fileName);
 }
 
 /**
@@ -550,7 +589,8 @@ void modelInfoInit(MODEL_DATA_XML* xml)
     const char *filename;
     if (omc_flag[FLAG_INPUT_PATH]) { /* read the input path from the command line (if any) */
       if (0 > GC_asprintf(&filename, "%s/%s", omc_flagValue[FLAG_INPUT_PATH], xml->fileName)) {
-        throwStreamPrint(NULL, "simulation_info_json.c: Error: can not allocate memory.");
+        raiseStreamPrint(NULL, "simulation_info_json.c: Error: can not allocate memory.");
+        return;
       }
       mmap_reader = omc_mmap_open_read(filename);
       omc_rc_release((void*) filename);
@@ -577,27 +617,16 @@ void modelInfoInit(MODEL_DATA_XML* xml)
   // fprintf(stderr, "Loaded the JSON file in %fms...\n", rt_tock(0) * 1000.0);
   // fprintf(stderr, "Parse the JSON %s\n", xml->infoXMLData);
   // fprintf(stderr, "Parse the JSON %ld...\n", (long) xml->infoXMLData);
-  /* The parser throws on the first thing it does not expect. */
-  volatile int parsed = 0;
-  threadData_t *threadData = (threadData_t*) pthread_getspecific(mmc_thread_data_key);
-  if (!xml->infoXMLData) {
-    if (threadData) {
-      omc_error_take(threadData);
-    }
-  } else if (threadData) {
-    OMC_TRY_INTERNAL(mmc_jumper)
-    readInfoJson(xml->infoXMLData, xml);
-    parsed = 1;
-    OMC_CATCH_INTERNAL(mmc_jumper)
-  } else {
-    readInfoJson(xml->infoXMLData, xml);
-    parsed = 1;
-  }
+  int parsed = xml->infoXMLData && readInfoJson(xml->infoXMLData, xml);
   // fprintf(stderr, "Parsed the JSON in %fms...\n", rt_tock(0) * 1000.0);
 #if !defined(OMC_NO_FILESYSTEM)
   omc_mmap_close_read(mmap_reader);
 #endif
   if (!parsed) {
+    threadData_t *threadData = (threadData_t*) pthread_getspecific(mmc_thread_data_key);
+    if (threadData) {
+      omc_error_take(threadData);
+    }
     warningStreamPrint(OMC_LOG_STDOUT, 0, "The simulation continues without the equation information of %s: messages do not name the variables of an equation system and profiling data is not available.", xml->fileName);
     /* Without a file name every lookup gives the dummy info. */
     modelInfoDeinit(xml);
@@ -743,7 +772,8 @@ EQUATION_INFO modelInfoGetEquationIndexByProfileBlock(MODEL_DATA_XML* xml, size_
   }
   if(ix > xml->nProfileBlocks)
   {
-    throwStreamPrint(NULL, "Requested equation with profiler index %ld, but we only have %ld such blocks", (long int)ix, xml->nProfileBlocks);
+    raiseStreamPrint(NULL, "Requested equation with profiler index %ld, but we only have %ld such blocks", (long int)ix, xml->nProfileBlocks);
+    return modelInfoGetDummyEquation(xml);
   }
   for(i=0; i<xml->nEquations; i++)
   {
@@ -752,7 +782,8 @@ EQUATION_INFO modelInfoGetEquationIndexByProfileBlock(MODEL_DATA_XML* xml, size_
       return xml->equationInfo[i];
     }
   }
-  throwStreamPrint(NULL, "Requested equation with profiler index %ld, but could not find it!", (long int)ix);
+  raiseStreamPrint(NULL, "Requested equation with profiler index %ld, but could not find it!", (long int)ix);
+  return modelInfoGetDummyEquation(xml);
 }
 
 /* modelDataXml.fileName as the generated populateModelInfo sets it: name in the

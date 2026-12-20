@@ -182,7 +182,8 @@ void setGlobalVerboseLevel(int argc, char**argv)
         for(i=firstOMCErrorStream; i<OMC_SIM_LOG_MAX; ++i)
           warningStreamPrint(OMC_LOG_STDOUT, 0, "%-18s [%s]", OMC_LOG_STREAM_NAME[i], OMC_LOG_STREAM_DESC[i]);
         messageCloseWarning(OMC_LOG_STDOUT);
-        throwStreamPrint(NULL,"unrecognized option -lv %s", flags->c_str());
+        raiseStreamPrint(NULL,"unrecognized option -lv %s", flags->c_str());
+        return;
       }
     }while(pos != string::npos);
   }
@@ -271,13 +272,15 @@ void setGlobalLoggingTime(SIMULATION_INFO *simulationInfo)
   loggingStopTime = om_strtod(secondPart, &endptr);
   if (*endptr)
   {
-    throwStreamPrint(NULL, "Simulation flag %s expects two real numbers, separated by a commas. Got: %s", FLAG_NAME[FLAG_LV_TIME], flagStr);
+    raiseStreamPrint(NULL, "Simulation flag %s expects two real numbers, separated by a commas. Got: %s", FLAG_NAME[FLAG_LV_TIME], flagStr);
+    return;
   }
 
   /* Check flag input */
   if (loggingStartTime > loggingStopTime)
   {
-    throwStreamPrint(NULL, "Simulation flag %s expects first number to be smaller then second number. Got: %s", FLAG_NAME[FLAG_LV_TIME], flagStr);
+    raiseStreamPrint(NULL, "Simulation flag %s expects first number to be smaller then second number. Got: %s", FLAG_NAME[FLAG_LV_TIME], flagStr);
+    return;
   }
 
   /* Save logging time */
@@ -312,7 +315,8 @@ static void readFlag(int *flag, int max, const char *value, const char *flagName
     }
   }
   messageCloseWarning(OMC_LOG_STDOUT);
-  throwStreamPrint(NULL,"see last warning");
+  raiseStreamPrint(NULL,"see last warning");
+  return;
 }
 
 static double getFlagReal(enum _FLAG flag, double res)
@@ -324,7 +328,8 @@ static double getFlagReal(enum _FLAG flag, double res)
   }
   res = om_strtod(flagStr, &endptr);
   if (*endptr) {
-    throwStreamPrint(NULL, "Simulation flag %s expects a real number, got: %s", FLAG_NAME[flag], flagStr);
+    raiseStreamPrint(NULL, "Simulation flag %s expects a real number, got: %s", FLAG_NAME[flag], flagStr);
+    return NAN;
   }
   return res;
 }
@@ -340,7 +345,8 @@ static int getFlagInt(enum _FLAG flag, int res)
   errno = 0;
   val = strtol(flagStr, &endptr, 10);
   if (*endptr || errno || val < INT_MIN || val > INT_MAX) {
-    throwStreamPrint(NULL, "Simulation flag %s expects an integer, got: %s", FLAG_NAME[flag], flagStr);
+    raiseStreamPrint(NULL, "Simulation flag %s expects an integer, got: %s", FLAG_NAME[flag], flagStr);
+    return -1;
   }
   return (int) val;
 }
@@ -440,7 +446,8 @@ int startNonInteractiveSimulation(int argc, char**argv, DATA* data, threadData_t
     char *endptr;
     mmc_sint_t alarmVal = strtol(omc_flagValue[FLAG_ALARM],&endptr,10);
     if (errno || *endptr != 0) {
-      throwStreamPrint(threadData, "-alarm takes an integer argument (got '%s')", omc_flagValue[FLAG_ALARM]);
+      raiseStreamPrint(threadData, "-alarm takes an integer argument (got '%s')", omc_flagValue[FLAG_ALARM]);
+      return -1;
     }
     alarm(alarmVal);
   }
@@ -525,7 +532,8 @@ int startNonInteractiveSimulation(int argc, char**argv, DATA* data, threadData_t
     data->modelData->resultFileName = GC_strdup(result_file);
   } else if (omc_flag[FLAG_OUTPUT_PATH]) { /* read the output path from the command line (if any) */
     if (0 > GC_asprintf(&result_file, "%s/%s_res.%s", omc_flagValue[FLAG_OUTPUT_PATH], data->modelData->modelFilePrefix, data->simulationInfo->outputFormat)) {
-      throwStreamPrint(NULL, "simulation_runtime.c: Error: can not allocate memory.");
+      raiseStreamPrint(NULL, "simulation_runtime.c: Error: can not allocate memory.");
+      return -1;
     }
     data->modelData->resultFileName = GC_strdup(result_file);
     omc_rc_release((void*) result_file);
@@ -552,12 +560,14 @@ int startNonInteractiveSimulation(int argc, char**argv, DATA* data, threadData_t
 
       if (omc_file_exists(omc_flagValue[FLAG_IIF])) {
         if (0 > GC_asprintf(&tmp_filename, "%s", omc_flagValue[FLAG_IIF] )) {
-          throwStreamPrint(NULL, "simulation_runtime.cpp: Error: can not allocate memory.");
+          raiseStreamPrint(NULL, "simulation_runtime.cpp: Error: can not allocate memory.");
+          return -1;
         }
       }
       else {
         if (0 > GC_asprintf(&tmp_filename, "%s/%s", omc_flagValue[FLAG_INPUT_PATH], omc_flagValue[FLAG_IIF])) {
-          throwStreamPrint(NULL, "simulation_runtime.cpp: Error: can not allocate memory.");
+          raiseStreamPrint(NULL, "simulation_runtime.cpp: Error: can not allocate memory.");
+          return -1;
         }
       }
       init_file = tmp_filename;
@@ -567,7 +577,8 @@ int startNonInteractiveSimulation(int argc, char**argv, DATA* data, threadData_t
       init_file = omc_flagValue[FLAG_IIF];
     }
     if (!omc_file_exists(init_file.c_str())) {
-      throwStreamPrint(NULL, "Initialization file \"%s\" doesn't exist.", init_file.c_str());
+      raiseStreamPrint(NULL, "Initialization file \"%s\" doesn't exist.", init_file.c_str());
+      return -1;
     }
   }
   if(omc_flag[FLAG_IIT]) {
@@ -705,6 +716,7 @@ int initializeResultData(DATA* simData, threadData_t *threadData, int cpuTime)
   }
   initializeOutputFilter(simData->modelData, simData->simulationInfo->variableFilter, resultFormatHasCheapAliasesAndParameters);
   sim_result.init(&sim_result, simData, threadData);
+  OMC_ERROR_CHECK_RETURN(1);
   infoStreamPrint(OMC_LOG_SOLVER, 0, "Allocated simulation result data storage for method '%s' and file='%s'", (char*) simData->simulationInfo->outputFormat, sim_result.filename);
   return 0;
 }
@@ -769,7 +781,8 @@ static enum SOLVER_METHOD readSolverMethod(const char* method, threadData_t *thr
   for (int i = 1; i < S_MAX; ++i) {
     warningStreamPrint(OMC_LOG_STDOUT, 0, "%-18s [%s]", SOLVER_METHOD_NAME[i], SOLVER_METHOD_DESC[i]);
   }
-  throwStreamPrint(threadData, "see last warning");
+  raiseStreamPrint(threadData, "see last warning");
+  return S_UNKNOWN;
 }
 
 /**
@@ -825,24 +838,29 @@ static int callSolver(DATA* simData, threadData_t *threadData, string init_initM
   if (solverID == S_DASSL) {
     warningStreamPrint(OMC_LOG_STDOUT, 0, "Integration method dassl is deprecated and will be removed in OpenModelica 2.0.0. Use ida instead.");
   }
-  solverID = resolveAutoSolver(simData, solverID);
-  solverID = resolveGbodeShorthand(solverID);
+  if (solverID != S_UNKNOWN) {
+    solverID = resolveAutoSolver(simData, solverID);
+    solverID = resolveGbodeShorthand(solverID);
 
-  if (noStatesPresent(simData) && (compiledInDAEMode || solverID != S_OPTIMIZATION)) {
-    if (solverID != S_EULER) {
-      infoStreamPrint(OMC_LOG_SOLVER, 0, "The model has no states, solver method %s is replaced by euler.", SOLVER_METHOD_NAME[solverID]);
-      solverID = S_EULER;
+    if (noStatesPresent(simData) && (compiledInDAEMode || solverID != S_OPTIMIZATION)) {
+      if (solverID != S_EULER) {
+        infoStreamPrint(OMC_LOG_SOLVER, 0, "The model has no states, solver method %s is replaced by euler.", SOLVER_METHOD_NAME[solverID]);
+        solverID = S_EULER;
+      }
+      if (compiledInDAEMode) {
+        simData->callback->functionDAE = evaluateDAEResiduals_wrapperEventUpdate;
+        simData->callback->function_ZeroCrossingsEquations = evaluateDAEResiduals_wrapperZeroCrossingsEquations;
+      }
+    } else if (compiledInDAEMode && solverID != S_IDA) {
+      raiseStreamPrint(threadData, "The model was compiled with --daeMode, which works only with -s=ida or -s=auto.");
+      solverID = S_UNKNOWN;
     }
-    if (compiledInDAEMode) {
-      simData->callback->functionDAE = evaluateDAEResiduals_wrapperEventUpdate;
-      simData->callback->function_ZeroCrossingsEquations = evaluateDAEResiduals_wrapperZeroCrossingsEquations;
-    }
-  } else if (compiledInDAEMode && solverID != S_IDA) {
-    throwStreamPrint(threadData, "The model was compiled with --daeMode, which works only with -s=ida or -s=auto.");
   }
 
-  infoStreamPrint(OMC_LOG_SOLVER, 0, "recognized solver: %s", SOLVER_METHOD_NAME[solverID]);
-  retVal = solver_main(simData, threadData, init_initMethod.c_str(), init_file.c_str(), init_time, solverID, outVars, argv_0);
+  if (solverID != S_UNKNOWN && !OMC_ERROR_RAISED()) {
+    infoStreamPrint(OMC_LOG_SOLVER, 0, "recognized solver: %s", SOLVER_METHOD_NAME[solverID]);
+    retVal = solver_main(simData, threadData, init_initMethod.c_str(), init_file.c_str(), init_time, solverID, outVars, argv_0);
+  }
 
   OMC_CATCH_INTERNAL(mmc_jumper)
   OMC_CATCH_INTERNAL(globalJumpBuffer)
@@ -885,7 +903,7 @@ static void setLVSystems(DATA *data, threadData_t *threadData)
 
     /* initialize isSystemActive with FALSE */
     isSystemActive = (modelica_boolean*) calloc(N+1, sizeof(modelica_boolean));
-    assertStreamPrint(threadData, NULL != isSystemActive, "setLVSystems: Out of memory.");
+    assertStreamReturn(threadData, NULL != isSystemActive, , "setLVSystems: Out of memory.");
 
     /* set isSystemActive[i] to true for all i in lv_system */
     p = omc_flagValue[FLAG_LV_SYSTEM];
@@ -893,13 +911,15 @@ static void setLVSystems(DATA *data, threadData_t *threadData)
       errno = 0;
       i = strtol(p, &endptr, 10);
       if (errno == ERANGE) {
-        throwStreamPrint(threadData,
+        raiseStreamPrint(threadData,
           "setLVSystems: %s takes equation indices (got '%s')",
           endptr, omc_flagValue[FLAG_LV_SYSTEM]);
+        return;
       }
       if (i > N) {
-        throwStreamPrint(threadData,
+        raiseStreamPrint(threadData,
           "setLVSystems: %d is not a valid equation index", i);
+        return;
       }
       isSystemActive[i] = TRUE;
       p = endptr;
@@ -921,8 +941,9 @@ static void setLVSystems(DATA *data, threadData_t *threadData)
 
     for (i = 0; i <= N; ++i){
       if (isSystemActive[i]) {
-        throwStreamPrint(threadData,
+        raiseStreamPrint(threadData,
           "setLVSystems: %d is not a valid equation index.", i);
+        return;
       }
     }
     /* done */
@@ -1086,6 +1107,7 @@ int initRuntimeAndSimulation(int argc, char**argv, DATA *data, threadData_t *thr
 
   setGlobalVerboseLevel(argc, argv);
   setGlobalLoggingTime(data->simulationInfo);
+  OMC_ERROR_CHECK_RETURN(1);
   if(omc_flag[FLAG_LV_MAX_WARN]) {
     data->simulationInfo->maxWarnDisplays = atoi(omc_flagValue[FLAG_LV_MAX_WARN]);
     infoStreamPrint(OMC_LOG_STDOUT, 0, "Display limit for repeating warnings changed to %lu.", data->simulationInfo->maxWarnDisplays);
@@ -1095,11 +1117,12 @@ int initRuntimeAndSimulation(int argc, char**argv, DATA *data, threadData_t *thr
 
   if (omc_flag[FLAG_LIST_VARIABLES]) {
     list_variables(data->modelData, threadData);
-    EXIT(0);
+    EXIT(OMC_ERROR_RAISED() ? 1 : 0);
   }
 
   rt_tick(SIM_TIMER_INIT_XML);
   read_input(data->modelData, data->simulationInfo, FALSE, threadData);
+  OMC_ERROR_CHECK_RETURN(1);
   /* derived sizes of resizable arrays from the start values, then the sizes
    * again with them (read_input computed them already without) */
   if (data->callback->updateStructuralParameters) {
@@ -1123,6 +1146,7 @@ int initRuntimeAndSimulation(int argc, char**argv, DATA *data, threadData_t *thr
   readFlag((int*)&data->simulationInfo->newtonStrategy, NEWTON_MAX, omc_flagValue[FLAG_NEWTON_STRATEGY], "-newton", NEWTONSTRATEGY_NAME, NEWTONSTRATEGY_DESC);
   data->simulationInfo->nlsCsvInfomation = omc_flag[FLAG_NLS_INFO];
   readFlag((int*)&data->simulationInfo->nlsLinearSolver, NLS_LS_MAX, omc_flagValue[FLAG_NLS_LS], "-nlsLS", NLS_LS_METHOD_NAME, NLS_LS_METHOD_DESC);
+  OMC_ERROR_CHECK_RETURN(1);
 
   if(omc_flag[FLAG_HOMOTOPY_ADAPT_BEND]) {
     homAdaptBend = atof(omc_flagValue[FLAG_HOMOTOPY_ADAPT_BEND]);
@@ -1200,6 +1224,7 @@ int initRuntimeAndSimulation(int argc, char**argv, DATA *data, threadData_t *thr
     nonlinearSparseSolverMinSize = getFlagInt(FLAG_NLSS_MIN_SIZE, nonlinearSparseSolverMinSize);
     infoStreamPrint(OMC_LOG_STDOUT, 0, "Minimum system size for using non-linear sparse solver changed to %d", nonlinearSparseSolverMinSize);
   }
+  OMC_ERROR_CHECK_RETURN(1);
   if(omc_flag[FLAG_NEWTON_XTOL]) {
     newtonXTol = atof(omc_flagValue[FLAG_NEWTON_XTOL]);
     infoStreamPrint(OMC_LOG_STDOUT, 0, "Tolerance for updating solution vector in Newton solver changed to %g", newtonXTol);
@@ -1228,10 +1253,11 @@ int initRuntimeAndSimulation(int argc, char**argv, DATA *data, threadData_t *thr
       errno = 0;
       i = strtol(p, &endptr, 10);
       if (errno == ERANGE) {
-        throwStreamPrint(threadData,
+        raiseStreamPrint(threadData,
           "newtonJacUpdates: takes non-negative integers (got '%s')", omc_flagValue[FLAG_NEWTON_JAC_UPDATES]);
+        return -1;
       }
-      assertStreamPrint(threadData, i >= 0, "jac update must be non-negative, got %d", i);
+      assertStreamReturn(threadData, i >= 0, -1, "jac update must be non-negative, got %d", i);
       maxJacUpdate[j++] = i;
       p = endptr;
     } while(*(p++) == ',' && i < 4);
@@ -1249,6 +1275,7 @@ int initRuntimeAndSimulation(int argc, char**argv, DATA *data, threadData_t *thr
 
   /* set log activation from equationIndex and lv_system */
   setLVSystems(data, threadData);
+  OMC_ERROR_CHECK_RETURN(1);
 
   /* Resizable systems and Jacobians are sized by structural parameters, which
    * initializeModel only assigns later. */

@@ -614,6 +614,9 @@ int solver_main(DATA* data, threadData_t *threadData, const char* init_initMetho
 
 #if !defined(OMC_MINIMAL_RUNTIME)
   dllHandle = embedded_server_load_functions(omc_flagValue[FLAG_EMBEDDED_SERVER]);
+  if (OMC_ERROR_RAISED()) {
+    retVal = -1;
+  }
   omc_real_time_sync_init(threadData, data);
   int port = 4841;
   /* If an embedded server is specified */

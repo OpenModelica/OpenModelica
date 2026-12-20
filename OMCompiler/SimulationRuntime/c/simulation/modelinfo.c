@@ -68,7 +68,8 @@ static void convertProfileData(const char *outputPath, const char *prefix, int n
 {
   const char* fullFileName;
   if (0 > GC_asprintf(&fullFileName, "%s%s", outputPath, prefix)) {
-    throwStreamPrint(NULL, "modelinfo.c: Error: can not allocate memory.");
+    raiseStreamPrint(NULL, "modelinfo.c: Error: can not allocate memory.");
+    return;
   }
   size_t len = strlen(fullFileName);
   char *inBinaryInt = (char*)malloc(sizeof(char)*(len + 14));
@@ -359,7 +360,8 @@ int printModelInfo(DATA *data, threadData_t *threadData, const char *outputPath,
   static char buf[256];
   const char* fullFileName;
   if (0 > GC_asprintf(&fullFileName, "%s%s", outputPath, filename)) {
-    throwStreamPrint(NULL, "modelinfo.c: Error: can not allocate memory.");
+    raiseStreamPrint(NULL, "modelinfo.c: Error: can not allocate memory.");
+    return -1;
   }
   FILE *fout = omc_fopen(fullFileName, "w");
   omc_rc_release((void*) fullFileName);
@@ -369,7 +371,8 @@ int printModelInfo(DATA *data, threadData_t *threadData, const char *outputPath,
 #if defined(__MINGW32__) || defined(_MSC_VER) || defined(NO_PIPE)
   const char* fullPlotFile;
   if (0 > GC_asprintf(&fullPlotFile, "%s%s", outputPath, plotfile)) {
-    throwStreamPrint(NULL, "modelinfo.c: Error: can not allocate memory.");
+    raiseStreamPrint(NULL, "modelinfo.c: Error: can not allocate memory.");
+    return -1;
   }
   plotCommands = omc_fopen(fullPlotFile, "w");
   omc_rc_release((void*) fullPlotFile);
@@ -380,7 +383,7 @@ int printModelInfo(DATA *data, threadData_t *threadData, const char *outputPath,
     warningStreamPrint(OMC_LOG_DIVISION, 0, "Plots of profiling data were disabled: %s\n", strerror(errno));
   }
 
-  assertStreamPrint(threadData, 0 != fout, "Failed to open %s%s: %s\n", outputPath, filename, strerror(errno));
+  assertStreamReturn(threadData, 0 != fout, -1, "Failed to open %s%s: %s\n", outputPath, filename, strerror(errno));
 
   if(plotCommands) {
     fputs("set terminal svg\n", plotCommands);
@@ -552,7 +555,7 @@ int printModelInfo(DATA *data, threadData_t *threadData, const char *outputPath,
   return 0;
 }
 
-#define ERROR_WRITE() throwStreamPrint(NULL, "Failed to write to opened file")
+#define ERROR_WRITE() do { raiseStreamPrint(NULL, "Failed to write to opened file"); return; } while (0)
 
 void escapeJSON(FILE *file, const char *data)
 {
@@ -610,7 +613,8 @@ int printModelInfoJSON(DATA *data, threadData_t *threadData, const char *outputP
   char buf[256];
   const char* fullFileName;
   if (0 > GC_asprintf(&fullFileName, "%s%s", outputPath, filename)) {
-    throwStreamPrint(NULL, "modelinfo.c: Error: can not allocate memory.");
+    raiseStreamPrint(NULL, "modelinfo.c: Error: can not allocate memory.");
+    return -1;
   }
   FILE *fout = omc_fopen(fullFileName, "wb");
   omc_rc_release((void*) fullFileName);
@@ -618,18 +622,21 @@ int printModelInfoJSON(DATA *data, threadData_t *threadData, const char *outputP
   long i;
   double totalTimeEqs = 0;
   if (!fout) {
-    throwStreamPrint(NULL, "Failed to open file %s%s for writing", outputPath, filename);
+    raiseStreamPrint(NULL, "Failed to open file %s%s for writing", outputPath, filename);
+    return -1;
   }
   convertProfileData(outputPath, data->modelData->modelFilePrefix, data->modelData->modelDataXml.nFunctions+data->modelData->modelDataXml.nProfileBlocks);
   if(time(&t) < 0)
   {
     fclose(fout);
-    throwStreamPrint(0, "time() failed: %s", strerror(errno));
+    raiseStreamPrint(0, "time() failed: %s", strerror(errno));
+    return -1;
   }
   if(!strftime(buf, 250, "%Y-%m-%d %H:%M:%S", localtime(&t)))
   {
     fclose(fout);
-    throwStreamPrint(0, "strftime() failed");
+    raiseStreamPrint(0, "strftime() failed");
+    return -1;
   }
   for (i=data->modelData->modelDataXml.nFunctions; i<data->modelData->modelDataXml.nFunctions + data->modelData->modelDataXml.nProfileBlocks; i++) {
     if (modelInfoGetEquation(&data->modelData->modelDataXml,i).parent == 0) {
