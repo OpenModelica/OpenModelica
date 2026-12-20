@@ -1,0 +1,98 @@
+// name: zeroRecordCallDerivative
+// keywords: NewBackend
+// status: correct
+//
+// A call with a record result whose arguments do not depend on the seed
+// has a zero derivative. The Jacobian of the loop must not call props_der.
+
+loadString("
+package ZeroRecordCallDerivative
+  record Props
+    Real rho;
+    Real drhodp;
+    Real drhodh;
+    Integer region;
+  end Props;
+  function props
+    input Real p;
+    input Real h;
+    output Props aux;
+  algorithm
+    aux.region := if h > 0 then 1 else 2;
+    aux.rho := 5 + 1e-5*p - 1e-7*h + 1e-13*p*h;
+    aux.drhodp := 1e-5 + 1e-13*h;
+    aux.drhodh := -1e-7 + 1e-13*p;
+    annotation(Inline = false, derivative = props_der);
+  end props;
+  function props_der
+    input Real p;
+    input Real h;
+    input Real p_der;
+    input Real h_der;
+    output Props aux_der;
+  algorithm
+    assert(false, \"props_der must not be called\");
+    aux_der := Props(0, 0, 0, 0);
+    annotation(Inline = false);
+  end props_der;
+  function rho_der
+    input Real p;
+    input Real h;
+    input Props aux;
+    input Real p_der;
+    input Real h_der;
+    output Real rho_der;
+  algorithm
+    rho_der := aux.drhodp*p_der + aux.drhodh*h_der;
+    annotation(Inline = false);
+  end rho_der;
+  function rho_props
+    input Real p;
+    input Real h;
+    input Props aux;
+    output Real rho;
+  algorithm
+    rho := aux.rho;
+    annotation(derivative(noDerivative = aux) = rho_der, Inline = false, LateInline = true);
+  end rho_props;
+  function rho_ph
+    input Real p;
+    input Real h;
+    output Real rho;
+  algorithm
+    rho := rho_props(p, h, props(p, h));
+    annotation(Inline = true);
+  end rho_ph;
+  model M
+    parameter Real V = 1;
+    Real M;
+    Real E;
+    Real w_out = 1e-5*(p - 1e5);
+    Real p(start = 1.1e5, fixed = true, stateSelect = StateSelect.prefer);
+    Real h(start = 3e6, fixed = true, stateSelect = StateSelect.prefer);
+  equation
+    M = V*rho_ph(p, h);
+    E = M*h - p*V;
+    der(M) = 1 - w_out;
+    der(E) = 3.1e6 - w_out*h;
+  end M;
+end ZeroRecordCallDerivative;
+"); getErrorString();
+setCommandLineOptions("--newBackend"); getErrorString();
+echo(false);
+simulate(ZeroRecordCallDerivative.M, stopTime = 1);
+echo(true);
+getErrorString();
+val(p, 1);
+val(h, 1);
+
+// Result:
+// true
+// ""
+// true
+// ""
+// true
+// ""
+// 166025.95294432703
+// 3.0233265077226902e6
+// endResult

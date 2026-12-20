@@ -1809,10 +1809,10 @@ public
           // differentiate type arguments and append to original ones
           (arguments, diffArguments) := List.mapFold(arguments, differentiateExpression, diffArguments);
           if diffArguments.diffType <> DifferentiationType.FUNCTION and not skippedVarying and List.all(arguments, isZeroDerivative)
-             and not Type.isTuple(Expression.typeOf(exp)) and not Type.isComplex(Type.arrayElementType(Expression.typeOf(exp)))
+             and not Type.isTuple(Expression.typeOf(exp))
              and (not Type.isArray(Expression.typeOf(exp)) or Type.hasKnownSize(Expression.typeOf(exp))) then
             // no argument depends on the differentiation variable (keeps the arguments out of the derivative)
-            ret := Expression.makeZero(Expression.typeOf(exp));
+            ret := makeZero(Expression.typeOf(exp));
           else
             arguments := listAppend(call.arguments, arguments);
             ret := Expression.CALL(Call.makeTypedCall(der_func, arguments, call.var, call.purity));
