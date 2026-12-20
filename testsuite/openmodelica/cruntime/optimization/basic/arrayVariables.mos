@@ -34,9 +34,7 @@ simulate(arrayVariables, method="optimization", numberOfIntervals=5); getErrorSt
 //     messages = "Simulation execution failed for model: arrayVariables
 // LOG_SUCCESS       | info    | The initialization finished successfully without homotopy method.
 // LOG_ASSERT        | debug   | Optimization does not support array variables, but x is an array. Use --simCodeScalarize=true.
-// LOG_STDOUT        | warning | Integrator attempt to handle a problem with a called assert.
-// LOG_ASSERT        | debug   | Optimization does not support array variables, but x is an array. Use --simCodeScalarize=true.
-// LOG_STDOUT        | info    | model terminate | Simulation terminated by an assert at time: 0
+// LOG_STDOUT        | info    | model terminate | optimization failed.
 // "
 // end SimulationResult;
 // ""

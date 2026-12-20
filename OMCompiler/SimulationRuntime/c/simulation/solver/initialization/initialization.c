@@ -273,7 +273,8 @@ void log_homotopy_lambda_vars(DATA *data, threadData_t *threadData, const char* 
   }
   if (pFile == NULL)
   {
-    throwStreamPrint(threadData, "Could not write to `%s`.", fileName);
+    raiseStreamPrint(threadData, "Could not write to `%s`.", fileName);
+    return;
   }
 
   /* Write to file */
@@ -462,7 +463,8 @@ static int symbolic_initialization(DATA *data, threadData_t *threadData)
     if (!success)
     {
       errorStreamPrint(OMC_LOG_ASSERT, 0, "Failed to solve the initialization problem with global homotopy with equidistant step size.");
-      throwStreamPrint(threadData, "Unable to solve initialization problem.");
+      raiseStreamPrint(threadData, "Unable to solve initialization problem.");
+      return -1;
     }
 
     data->simulationInfo->homotopySteps += init_lambda_steps;
@@ -715,7 +717,7 @@ int importStartValues(DATA *data, threadData_t *threadData, const char *pInitFil
   if(!reader) {
     snprintf(errorMsg, sizeof(errorMsg), "%s", pError ? pError : "unknown error");
     omc_result_free_string(pError);
-    throwStreamPrint(threadData, "unable to read input-file <%s> [%s]", pInitFile, errorMsg);
+    raiseStreamPrint(threadData, "unable to read input-file <%s> [%s]", pInitFile, errorMsg);
     return 1;
   }
 
@@ -878,7 +880,8 @@ int initialization(DATA *data, threadData_t *threadData, const char* pInitMethod
       for (i=1; i<IIM_MAX; ++i) {
         warningStreamPrint(OMC_LOG_STDOUT, 0, "| %-15s [%s]", INIT_METHOD_NAME[i], INIT_METHOD_DESC[i]);
       }
-      throwStreamPrint(threadData, "see last warning");
+      raiseStreamPrint(threadData, "see last warning");
+      return -1;
     }
   }
 
@@ -914,7 +917,8 @@ int initialization(DATA *data, threadData_t *threadData, const char* pInitMethod
     retVal = symbolic_initialization(data, threadData);
     OMC_ERROR_CHECK_RETURN(retVal);
   } else {
-    throwStreamPrint(threadData, "unsupported option -iim");
+    raiseStreamPrint(threadData, "unsupported option -iim");
+    return -1;
   }
 
   /* External object sanity check

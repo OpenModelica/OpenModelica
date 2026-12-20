@@ -43,7 +43,7 @@ pub const NOT_COMPILED: &str = "The model was not compiled with -g=Optimica and 
                                 function. The optimization solver cannot be used.";
 
 #[cfg(all(ipopt, feature = "std"))]
-pub use run::run_optimizer;
+pub use run::{OPTIMIZATION_FAILED, run_optimizer};
 
 #[cfg(all(ipopt, feature = "std"))]
 mod run {

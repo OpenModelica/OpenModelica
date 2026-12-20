@@ -156,7 +156,7 @@ static size_t read_tokens(const char* str, put_token_t put, base_array_t* array,
   size_t count = 0;
 
   char* copy = omc_strdup(str);
-  assertStreamPrint(NULL, copy != NULL, "Out of memory!");
+  assertStreamReturn(NULL, copy != NULL, 0, "Out of memory!");
   char* rest = copy;
 
   char *token = strtok_r(rest, delimeter, &rest);
@@ -514,7 +514,8 @@ static void read_variable(const omc_init_bin *bin, const omc_init_bin_variable *
       break;
     }
     default:
-      throwStreamPrint(NULL, "simulation_input.c: variable %s has an unsupported type.", v->name);
+      raiseStreamPrint(NULL, "simulation_input.c: variable %s has an unsupported type.", v->name);
+      return;
   }
   infoStreamPrint(OMC_LOG_DEBUG, 0, "read variable %s from the init file", info->name);
 }
@@ -531,7 +532,8 @@ static void read_variable(const omc_init_bin *bin, const omc_init_bin_variable *
 static inline modelica_real read_value_real(const char *s)
 {
   if (*s == '\0') {
-    throwStreamPrint(NULL, "read_value_real: Nothing to read!");
+    raiseStreamPrint(NULL, "read_value_real: Nothing to read!");
+    return NAN;
   }
 
   if (0 == strcmp(s, "true")) {
@@ -604,7 +606,8 @@ static void unquoteOverrideValue(char *value)
     }
   }
   if (*end != '"' || end[1] != '\0') {
-    throwStreamPrint(NULL, "Invalid string value in override flag: %s", value);
+    raiseStreamPrint(NULL, "Invalid string value in override flag: %s", value);
+    return;
   }
   for (from = value + 1; from < end; from++) {
     if (*from == '\\') {
@@ -672,7 +675,8 @@ static void addOverrides(hash_string_string **overrides, char *str, const char *
       *end++ = '\0';
     }
     if (!value) {
-      throwStreamPrint(NULL, "Invalid format for value of override flag: %s", flag);
+      raiseStreamPrint(NULL, "Invalid format for value of override flag: %s", flag);
+      return;
     }
     *value++ = '\0';
     if (*value == '"') {
@@ -717,7 +721,8 @@ static hash_string_string* parseOverrides(const char *override, const char *over
     infoStreamPrint(OMC_LOG_SOLVER, 0, "read override values from file: %s", overrideFile);
     infile = omc_fopen(overrideFile, "rb");
     if (!infile) {
-      throwStreamPrint(NULL, "simulation_input.c: could not open the file given to -overrideFile=%s", overrideFile);
+      raiseStreamPrint(NULL, "simulation_input.c: could not open the file given to -overrideFile=%s", overrideFile);
+      return NULL;
     }
     fseek(infile, 0L, SEEK_END);
     n = ftell(infile);
@@ -726,7 +731,8 @@ static hash_string_string* parseOverrides(const char *override, const char *over
     errno = 0;
     if (n > 0 && 1 != omc_fread(line, n, 1, infile, 0)) {
       free(line);
-      throwStreamPrint(NULL, "simulation_input.c: could not read overrideFile %s: %s", overrideFile, strerror(errno));
+      raiseStreamPrint(NULL, "simulation_input.c: could not read overrideFile %s: %s", overrideFile, strerror(errno));
+      return NULL;
     }
     line[n] = '\0';
     fclose(infile);
@@ -1116,7 +1122,8 @@ static void read_alias(const omc_init_bin *bin, const omc_init_bin_variable *v, 
       alias->aliasType = ALIAS_TYPE_PARAMETER;
       break;
     default:
-      throwStreamPrint(NULL, "Alias variable %s not found.", v->aliasVariable);
+      raiseStreamPrint(NULL, "Alias variable %s not found.", v->aliasVariable);
+      return;
   }
 }
 
@@ -1148,14 +1155,16 @@ static void load_init_bin(omc_init_bin *bin, MODEL_DATA *modelData, threadData_t
     char msg[sizeof(bin->error)];
     memcpy(msg, bin->error, sizeof(msg));
     omc_init_bin_free(bin);
-    throwStreamPrint(threadData, "Failed to read the init file: %s", msg);
+    raiseStreamPrint(threadData, "Failed to read the init file: %s", msg);
+    return;
   }
   if (strcmp(modelData->modelGUID, bin->model.guid)) {
     char guid[128];
     snprintf(guid, sizeof(guid), "%s", bin->model.guid);
     omc_init_bin_free(bin);
-    throwStreamPrint(threadData, "GUID: %s from input data file: %s does not match the GUID compiled in the model: %s",
+    raiseStreamPrint(threadData, "GUID: %s from input data file: %s does not match the GUID compiled in the model: %s",
         guid, filename, modelData->modelGUID);
+    return;
   }
 }
 
@@ -1181,6 +1190,9 @@ void read_input_defaults(MODEL_DATA* modelData, SIMULATION_INFO* simulationInfo,
   omc_init_bin bin;
   size_t i, k;
   load_init_bin(&bin, modelData, threadData);
+  if (OMC_ERROR_RAISED()) {
+    return;
+  }
   read_experiment(simulationInfo, &bin.experiment, !isFMU);
   simulationInfo->OPENMODELICAHOME = GC_strdup(bin.model.omhome);
   for (i = 0; i < bin.numVariables; i++) {
@@ -1232,6 +1244,9 @@ void read_input(MODEL_DATA* modelData, SIMULATION_INFO* simulationInfo, modelica
   size_t i, j;
 
   load_init_bin(&bin, modelData, threadData);
+  if (OMC_ERROR_RAISED()) {
+    return;
+  }
 
   readModelSizes(modelData, &bin.model);
 
@@ -1547,6 +1562,9 @@ void list_variables(MODEL_DATA* modelData, threadData_t* threadData)
   FILE *out = stdout;
 
   load_init_bin(&bin, modelData, threadData);
+  if (OMC_ERROR_RAISED()) {
+    return;
+  }
   if (omc_flagValue[FLAG_OVERRIDE] || omc_flagValue[FLAG_OVERRIDE_FILE]) {
     overrides = parseOverrides(omc_flagValue[FLAG_OVERRIDE], omc_flagValue[FLAG_OVERRIDE_FILE], 0);
   }
