@@ -140,7 +140,9 @@ int ida_solver_setNominals(DATA* data, threadData_t *threadData, IDA_SOLVER* ida
   }
   messageClose(OMC_LOG_SOLVER);
   flag = IDASVtolerances(idaData->ida_mem, data->simulationInfo->tolerance, idaData->absoluteTolerance);
-  checkReturnFlag_SUNDIALS(flag, SUNDIALS_IDA_FLAG, "IDASVtolerances");
+  if (checkReturnFlag_SUNDIALS(flag, SUNDIALS_IDA_FLAG, "IDASVtolerances")) {
+    return -1;
+  }
 
   if (idaData->yScale != NULL) {
     for(i=0; i < idaData->N; ++i) {
@@ -235,7 +237,9 @@ int ida_solver_initial(DATA* data, threadData_t *threadData,
 
   flag = IDAInit(idaData->ida_mem, idaData->residualFunction,
                  data->simulationInfo->startTime, idaData->y, idaData->yp);
-  checkReturnFlag_SUNDIALS(flag, SUNDIALS_IDA_FLAG, "IDAInit");
+  if (checkReturnFlag_SUNDIALS(flag, SUNDIALS_IDA_FLAG, "IDAInit")) {
+    return -1;
+  }
 
   /* Allocate memory for jacobians calculation */
   idaData->ysave = (double*) malloc(idaData->N*sizeof(double));
@@ -252,7 +256,9 @@ int ida_solver_initial(DATA* data, threadData_t *threadData,
   idaData->userData->data = data;
   idaData->userData->threadData = threadData;
   flag = IDASetUserData(idaData->ida_mem, idaData);
-  checkReturnFlag_SUNDIALS(flag, SUNDIALS_IDA_FLAG, "IDASetUserData");
+  if (checkReturnFlag_SUNDIALS(flag, SUNDIALS_IDA_FLAG, "IDASetUserData")) {
+    return -1;
+  }
 
   idaData->jacNominalFactor = omc_flag[FLAG_JACOBIAN_NOMINAL_FACTOR]
       ? atof(omc_flagValue[FLAG_JACOBIAN_NOMINAL_FACTOR]) : 1.0;
@@ -283,7 +289,9 @@ int ida_solver_initial(DATA* data, threadData_t *threadData,
   if (!omc_flag[FLAG_NO_ROOTFINDING]) {
     solverInfo->solverRootFinding = 1;
     flag = IDARootInit(idaData->ida_mem, data->modelData->nZeroCrossings, rootsFunctionIDA);
-    checkReturnFlag_SUNDIALS(flag, SUNDIALS_IDA_FLAG, "IDARootInit");
+    if (checkReturnFlag_SUNDIALS(flag, SUNDIALS_IDA_FLAG, "IDARootInit")) {
+      return -1;
+    }
   }
   else {
     solverInfo->solverRootFinding = 0;
@@ -295,7 +303,9 @@ int ida_solver_initial(DATA* data, threadData_t *threadData,
     maxOrder = atoi(omc_flagValue[FLAG_MAX_ORDER]);
 
     flag = IDASetMaxOrd(idaData->ida_mem, maxOrder);
-    checkReturnFlag_SUNDIALS(flag, SUNDIALS_IDA_FLAG, "IDASetMaxOrd");
+    if (checkReturnFlag_SUNDIALS(flag, SUNDIALS_IDA_FLAG, "IDASetMaxOrd")) {
+      return -1;
+    }
   } else {
     maxOrder = 5; /* Default max order for IDA */
   }
@@ -317,7 +327,9 @@ int ida_solver_initial(DATA* data, threadData_t *threadData,
     } else if (omc_flag[FLAG_NOEQUIDISTANT_OUT_TIME]) {
       idaData->stepsTime = atof(omc_flagValue[FLAG_NOEQUIDISTANT_OUT_TIME]);
       flag = IDASetMaxStep(idaData->ida_mem, idaData->stepsTime);
-      checkReturnFlag_SUNDIALS(flag, SUNDIALS_IDA_FLAG, "IDASetMaxStep");
+      if (checkReturnFlag_SUNDIALS(flag, SUNDIALS_IDA_FLAG, "IDASetMaxStep")) {
+        return -1;
+      }
       infoStreamPrint(OMC_LOG_SOLVER, 0, "maximum step size %g", idaData->stepsTime);
     } else {
       idaData->stepsFreq = 1;
@@ -437,7 +449,9 @@ int ida_solver_initial(DATA* data, threadData_t *threadData,
   }
 
   flag = IDASetLinearSolver(idaData->ida_mem, idaData->linSol, idaData->J);
-  checkReturnFlag_SUNDIALS(flag, SUNDIALS_IDALS_FLAG, "IDASetLinearSolver");
+  if (checkReturnFlag_SUNDIALS(flag, SUNDIALS_IDALS_FLAG, "IDASetLinearSolver")) {
+    return -1;
+  }
   infoStreamPrint(OMC_LOG_SOLVER, 0, "IDA linear solver method selected %s", IDA_LS_METHOD_DESC[idaData->linearSolverMethod]);
 
   /* Set Jacobian function */
@@ -455,7 +469,9 @@ int ida_solver_initial(DATA* data, threadData_t *threadData,
     case COLOREDNUMJAC:
       flag = IDASetJacFn(idaData->ida_mem, callSparseJacobian);
 
-      checkReturnFlag_SUNDIALS(flag, SUNDIALS_IDALS_FLAG, "IDASetJacFn");
+      if (checkReturnFlag_SUNDIALS(flag, SUNDIALS_IDALS_FLAG, "IDASetJacFn")) {
+        return -1;
+      }
       if (omc_flag[FLAG_IDA_SCALING]) {
         idaData->scaleMatrix = SUNSparseMatrix(idaData->N, idaData->N, idaData->NNZ + idaData->N, SUN_CSC_MAT, idaData->sunctx);
       }
@@ -476,7 +492,9 @@ int ida_solver_initial(DATA* data, threadData_t *threadData,
     case BICOLOREDSYMJAC:
     case COLOREDNUMJAC:
       flag = IDASetJacFn(idaData->ida_mem, callDenseJacobian);
-      checkReturnFlag_SUNDIALS(flag, SUNDIALS_IDALS_FLAG, "IDASetJacFn");
+      if (checkReturnFlag_SUNDIALS(flag, SUNDIALS_IDALS_FLAG, "IDASetJacFn")) {
+        return -1;
+      }
       break;
     case INTERNALNUMJAC:
       /* TODO: Set a preconditioner if possible */
@@ -493,7 +511,9 @@ int ida_solver_initial(DATA* data, threadData_t *threadData,
   {
     int maxErrorTestFails = atoi(omc_flagValue[FLAG_IDA_MAXERRORTESTFAIL]);
     flag = IDASetMaxErrTestFails(idaData->ida_mem, maxErrorTestFails);
-    checkReturnFlag_SUNDIALS(flag, SUNDIALS_IDA_FLAG, "IDASetMaxErrTestFails");
+    if (checkReturnFlag_SUNDIALS(flag, SUNDIALS_IDA_FLAG, "IDASetMaxErrTestFails")) {
+      return -1;
+    }
   }
 
   /* set maximum number of nonlinear solver iterations at one step */
@@ -501,7 +521,9 @@ int ida_solver_initial(DATA* data, threadData_t *threadData,
   {
     int maxNonlinIters = atoi(omc_flagValue[FLAG_IDA_MAXNONLINITERS]);
     flag = IDASetMaxNonlinIters(idaData->ida_mem, maxNonlinIters);
-    checkReturnFlag_SUNDIALS(flag, SUNDIALS_IDA_FLAG, "IDASetMaxNonlinIters");
+    if (checkReturnFlag_SUNDIALS(flag, SUNDIALS_IDA_FLAG, "IDASetMaxNonlinIters")) {
+      return -1;
+    }
   }
 
   /* maximum number of nonlinear solver convergence failures at one step */
@@ -509,7 +531,9 @@ int ida_solver_initial(DATA* data, threadData_t *threadData,
   {
     int maxConvFails = atoi(omc_flagValue[FLAG_IDA_MAXCONVFAILS]);
     flag = IDASetMaxConvFails(idaData->ida_mem, maxConvFails);
-    checkReturnFlag_SUNDIALS(flag, SUNDIALS_IDA_FLAG, "IDASetMaxConvFails");
+    if (checkReturnFlag_SUNDIALS(flag, SUNDIALS_IDA_FLAG, "IDASetMaxConvFails")) {
+      return -1;
+    }
   }
 
   /* safety factor in the nonlinear convergence test */
@@ -517,14 +541,18 @@ int ida_solver_initial(DATA* data, threadData_t *threadData,
   {
     double nonlinConvCoef = atof(omc_flagValue[FLAG_IDA_NONLINCONVCOEF]);
     flag = IDASetNonlinConvCoef(idaData->ida_mem, nonlinConvCoef);
-    checkReturnFlag_SUNDIALS(flag, SUNDIALS_IDA_FLAG, "IDASetNonlinConvCoef");
+    if (checkReturnFlag_SUNDIALS(flag, SUNDIALS_IDA_FLAG, "IDASetNonlinConvCoef")) {
+      return -1;
+    }
   }
 
   /* configure algebraic variables as such */
   if (idaData->daeMode) {
     if (omc_flag[FLAG_NO_SUPPRESS_ALG]) {
       flag = IDASetSuppressAlg(idaData->ida_mem, 1 /* TRUE */);
-      checkReturnFlag_SUNDIALS(flag, SUNDIALS_IDA_FLAG, "IDASetSuppressAlg");
+      if (checkReturnFlag_SUNDIALS(flag, SUNDIALS_IDA_FLAG, "IDASetSuppressAlg")) {
+        return -1;
+      }
     }
     idaData->id = N_VNew_Serial(idaData->N, idaData->sunctx);
     for (i=0; i<idaData->N; ++i) {
@@ -532,7 +560,9 @@ int ida_solver_initial(DATA* data, threadData_t *threadData,
     }
 
     flag = IDASetId(idaData->ida_mem, idaData->id);
-    checkReturnFlag_SUNDIALS(flag, SUNDIALS_IDA_FLAG, "IDASetId");
+    if (checkReturnFlag_SUNDIALS(flag, SUNDIALS_IDA_FLAG, "IDASetId")) {
+      return -1;
+    }
   }
 
   /* define initial step size */
@@ -542,7 +572,9 @@ int ida_solver_initial(DATA* data, threadData_t *threadData,
     assertStreamPrint(threadData, initialStepSize >= DASSL_STEP_EPS, "Selected initial step size %e is too small.", initialStepSize);
 
     flag = IDASetInitStep(idaData->ida_mem, initialStepSize);
-    checkReturnFlag_SUNDIALS(flag, SUNDIALS_IDA_FLAG, "IDASetInitStep");
+    if (checkReturnFlag_SUNDIALS(flag, SUNDIALS_IDA_FLAG, "IDASetInitStep")) {
+      return -1;
+    }
     infoStreamPrint(OMC_LOG_SOLVER, 0, "initial step size: %g", initialStepSize);
   } else {
     infoStreamPrint(OMC_LOG_SOLVER, 0, "initial step size is set automatically.");
@@ -562,18 +594,28 @@ int ida_solver_initial(DATA* data, threadData_t *threadData,
     }
 
     flag = IDASensInit(idaData->ida_mem, idaData->Ns, IDA_SIMULTANEOUS, NULL, idaData->yS, idaData->ySp);
-    checkReturnFlag_SUNDIALS(flag, SUNDIALS_IDA_FLAG, "IDASensInit");
+    if (checkReturnFlag_SUNDIALS(flag, SUNDIALS_IDA_FLAG, "IDASensInit")) {
+      return -1;
+    }
 
     flag = IDASetSensParams(idaData->ida_mem, data->simulationInfo->realParameter, NULL, data->simulationInfo->sensitivityParList);
-    checkReturnFlag_SUNDIALS(flag, SUNDIALS_IDA_FLAG, "IDASetSensParams");
+    if (checkReturnFlag_SUNDIALS(flag, SUNDIALS_IDA_FLAG, "IDASetSensParams")) {
+      return -1;
+    }
     flag = IDASetSensDQMethod(idaData->ida_mem, IDA_FORWARD, 0);
-    checkReturnFlag_SUNDIALS(flag, SUNDIALS_IDA_FLAG, "IDASetSensDQMethod");
+    if (checkReturnFlag_SUNDIALS(flag, SUNDIALS_IDA_FLAG, "IDASetSensDQMethod")) {
+      return -1;
+    }
 
     flag = IDASensEEtolerances(idaData->ida_mem);
-    checkReturnFlag_SUNDIALS(flag, SUNDIALS_IDA_FLAG, "IDASensEEtolerances");
+    if (checkReturnFlag_SUNDIALS(flag, SUNDIALS_IDA_FLAG, "IDASensEEtolerances")) {
+      return -1;
+    }
 /*
     flag = IDASetSensErrCon(idaData->ida_mem, TRUE);
-    checkReturnFlag_SUNDIALS(flag, SUNDIALS_IDA_FLAG, "IDASetSensErrCon");
+    if (checkReturnFlag_SUNDIALS(flag, SUNDIALS_IDA_FLAG, "IDASetSensErrCon")) {
+      return -1;
+    }
 */
     /* allocate result workspace */
     idaData->ySResult = N_VNewVectorArray(idaData->Ns, idaData->sunctx);
@@ -702,7 +744,9 @@ int ida_event_update(DATA* data, threadData_t *threadData)
                     data->localData[0]->timeValue,
                     idaData->y,
                     idaData->yp);
-  checkReturnFlag_SUNDIALS(flag, SUNDIALS_IDA_FLAG, "IDAReInit");
+  if (checkReturnFlag_SUNDIALS(flag, SUNDIALS_IDA_FLAG, "IDAReInit")) {
+    return -1;
+  }
 
   /* get initial step to provide a direction of the solution */
   flag = IDAGetActualInitStep(idaData->ida_mem, &init_h);
@@ -711,7 +755,9 @@ int ida_event_update(DATA* data, threadData_t *threadData)
   if (init_h < DBL_EPSILON){
     init_h = DBL_EPSILON;
     flag = IDASetInitStep(idaData->ida_mem, init_h);
-    checkReturnFlag_SUNDIALS(flag, SUNDIALS_IDA_FLAG, "IDASetInitStep");
+    if (checkReturnFlag_SUNDIALS(flag, SUNDIALS_IDA_FLAG, "IDASetInitStep")) {
+      return -1;
+    }
     infoStreamPrint(OMC_LOG_SOLVER, 0, "##IDA## corrected step-size at %.15g", init_h);
   }
 
@@ -825,7 +871,9 @@ int ida_solver_step(DATA* data, threadData_t *threadData, SOLVER_INFO* solverInf
         solverInfo->currentTime,
         idaData->y,
         idaData->yp);
-    checkReturnFlag_SUNDIALS(flag, SUNDIALS_IDA_FLAG, "IDAReInit");
+    if (checkReturnFlag_SUNDIALS(flag, SUNDIALS_IDA_FLAG, "IDAReInit")) {
+      return -1;
+    }
 
     /* calculate matrix for residual scaling */
     if (omc_flag[FLAG_IDA_SCALING])
@@ -846,7 +894,9 @@ int ida_solver_step(DATA* data, threadData_t *threadData, SOLVER_INFO* solverInf
         }
       }
       flag = IDASensReInit(idaData->ida_mem, IDA_SIMULTANEOUS, idaData->yS, idaData->ySp);
-      checkReturnFlag_SUNDIALS(flag, SUNDIALS_IDA_FLAG, "IDASensReInit");
+      if (checkReturnFlag_SUNDIALS(flag, SUNDIALS_IDA_FLAG, "IDASensReInit")) {
+        return -1;
+      }
     }
     idaData->setInitialSolution = 1;
   }

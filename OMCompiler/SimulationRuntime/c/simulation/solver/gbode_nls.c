@@ -484,13 +484,21 @@ void set_kinsol_parameters(void* kin_mem, int numIter, int jacUpdate, int maxJac
     int flag;
 
     flag = KINSetNumMaxIters(kin_mem, numIter);
-    checkReturnFlag_SUNDIALS(flag, SUNDIALS_KIN_FLAG, "KINSetNumMaxIters");
+    if (checkReturnFlag_SUNDIALS(flag, SUNDIALS_KIN_FLAG, "KINSetNumMaxIters")) {
+      return;
+    }
     flag = KINSetNoInitSetup(kin_mem, jacUpdate);
-    checkReturnFlag_SUNDIALS(flag, SUNDIALS_KIN_FLAG, "KINSetNoInitSetup");
+    if (checkReturnFlag_SUNDIALS(flag, SUNDIALS_KIN_FLAG, "KINSetNoInitSetup")) {
+      return;
+    }
     flag = KINSetMaxSetupCalls(kin_mem, maxJacUpdate);
-    checkReturnFlag_SUNDIALS(flag, SUNDIALS_KIN_FLAG, "KINSetMaxSetupCalls");
+    if (checkReturnFlag_SUNDIALS(flag, SUNDIALS_KIN_FLAG, "KINSetMaxSetupCalls")) {
+      return;
+    }
     flag = KINSetFuncNormTol(kin_mem, tolerance);
-    checkReturnFlag_SUNDIALS(flag, SUNDIALS_KIN_FLAG, "KINSetFuncNormTol");
+    if (checkReturnFlag_SUNDIALS(flag, SUNDIALS_KIN_FLAG, "KINSetFuncNormTol")) {
+      return;
+    }
 }
 
 /**
