@@ -71,7 +71,7 @@ enum GB_METHOD getGB_method(enum _FLAG flag)
 {
   enum GB_METHOD method;
   const char* flag_value;
-  assertStreamPrint(NULL, flag==FLAG_SR || flag==FLAG_MR, "Illegal input to getGB_method. Expected FLAG_SR or FLAG_MR ");
+  assertStreamReturn(NULL, flag==FLAG_SR || flag==FLAG_MR, GB_UNKNOWN, "Illegal input to getGB_method. Expected FLAG_SR or FLAG_MR ");
 
   // Get method from flag
   if (omc_flag[flag]) {
@@ -160,7 +160,7 @@ enum GB_NLS_METHOD getGB_NLS_method(enum _FLAG flag)
 {
   enum GB_NLS_METHOD method;
   const char* flag_value;
-  assertStreamPrint(NULL, flag==FLAG_SR_NLS || flag==FLAG_MR_NLS, "Illegal input to getGB_NLS_method. Expected FLAG_SR_NLS or FLAG_MR_NLS ");
+  assertStreamReturn(NULL, flag==FLAG_SR_NLS || flag==FLAG_MR_NLS, GB_NLS_UNKNOWN, "Illegal input to getGB_NLS_method. Expected FLAG_SR_NLS or FLAG_MR_NLS ");
 
   // Get method from flag
   if (omc_flag[flag]) {
@@ -198,7 +198,7 @@ enum GB_CTRL_METHOD getControllerMethod(enum _FLAG flag)
 {
   enum GB_CTRL_METHOD method;
   const char *flag_value;
-  assertStreamPrint(NULL, flag==FLAG_SR_CTRL || flag==FLAG_MR_CTRL, "Illegal input to getControllerMethod. Expected FLAG_SR_CTRL or FLAG_MR_CTRL ");
+  assertStreamReturn(NULL, flag==FLAG_SR_CTRL || flag==FLAG_MR_CTRL, GB_CTRL_UNKNOWN, "Illegal input to getControllerMethod. Expected FLAG_SR_CTRL or FLAG_MR_CTRL ");
 
   if (omc_flag[flag]) {
     flag_value = omc_flagValue[flag];
@@ -236,7 +236,7 @@ enum GB_INTERPOL_METHOD getInterpolationMethod(enum _FLAG flag)
 {
   enum GB_INTERPOL_METHOD method;
   const char *flag_value;
-  assertStreamPrint(NULL, flag==FLAG_SR_INT || flag==FLAG_MR_INT, "Illegal input to getInterpolationMethod. Expected FLAG_SR_INT or FLAG_MR_INT ");
+  assertStreamReturn(NULL, flag==FLAG_SR_INT || flag==FLAG_MR_INT, GB_INTERPOL_UNKNOWN, "Illegal input to getInterpolationMethod. Expected FLAG_SR_INT or FLAG_MR_INT ");
 
   if (omc_flag[flag]) {
     flag_value = omc_flagValue[flag];
@@ -286,7 +286,8 @@ double getGBCtrlFilterValue(void)
   if (omc_flag[FLAG_SR_CTRL_FILTER]) {
     filter = atof(omc_flagValue[FLAG_SR_CTRL_FILTER]);
     if (filter < 0 || filter > 1) {
-      throwStreamPrint(NULL, "Flag -gbctrl_filter has to be between 0.0 and 1.0, but %s was given.", omc_flagValue[FLAG_SR_CTRL_FILTER]);
+      raiseStreamPrint(NULL, "Flag -gbctrl_filter has to be between 0.0 and 1.0, but %s was given.", omc_flagValue[FLAG_SR_CTRL_FILTER]);
+      return NAN;
     }
   }
 
@@ -309,7 +310,8 @@ double getGBRatio(void)
   if (omc_flag[FLAG_MR_PAR]) {
     percentage = atof(omc_flagValue[FLAG_MR_PAR]);
     if (percentage < 0 || percentage > 1) {
-      throwStreamPrint(NULL, "Flag -gbratio has to be between 0.0 and 1.0, but %s was given.", omc_flagValue[FLAG_MR_PAR]);
+      raiseStreamPrint(NULL, "Flag -gbratio has to be between 0.0 and 1.0, but %s was given.", omc_flagValue[FLAG_MR_PAR]);
+      return NAN;
     }
   }
 
@@ -330,7 +332,7 @@ enum GB_ERROR_METHOD getGBErr(enum _FLAG flag)
 {
   enum GB_ERROR_METHOD method;
   const char *flag_value;
-  assertStreamPrint(NULL, flag == FLAG_SR_ERR || flag == FLAG_MR_ERR, "Illegal input to getGBErr. Expected FLAG_SR_ERR or FLAG_MR_ERR ");
+  assertStreamReturn(NULL, flag == FLAG_SR_ERR || flag == FLAG_MR_ERR, GB_ERROR_UNKNOWN, "Illegal input to getGBErr. Expected FLAG_SR_ERR or FLAG_MR_ERR ");
 
   if (omc_flag[flag]) {
     flag_value = omc_flagValue[flag];
@@ -340,7 +342,7 @@ enum GB_ERROR_METHOD getGBErr(enum _FLAG flag)
       }
     }
     dumpOptions(FLAG_NAME[flag], flag_value, GB_ERROR_METHOD_NAME + GB_ERROR_DEFAULT, GB_ERROR_MAX - GB_ERROR_DEFAULT);
-    omc_throw(NULL);
+    return GB_ERROR_UNKNOWN;
   }
 
   return GB_ERROR_DEFAULT;
