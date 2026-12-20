@@ -148,6 +148,9 @@ threadData_t* thread_data_of_this_thread(threadData_t* main_thread_data) {
 } // namespace
 
 void Equation::execute_tasks(Equation* tasks, size_t count) {
+    if (count == 0) {
+        return;
+    }
     /* As the sequential evaluation, which ends at the first error. */
     if (evaluation_failed.load(std::memory_order_relaxed) || evaluation_raised.load(std::memory_order_relaxed)) {
         return;
