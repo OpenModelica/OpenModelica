@@ -712,6 +712,7 @@ int cvode_solver_initial(DATA *data, threadData_t *threadData, SOLVER_INFO *solv
    * dense with CVODE's internal difference quotient without one. */
   cvodeData->y_linSol = N_VNew_Serial(cvodeData->N, cvodeData->sunctx);
   cvodeData->config.jacobianMethod = getRequestedJacobianMethod(threadData);
+  OMC_ERROR_CHECK_RETURN(-1);
   cscPattern = getJacobianCscPattern(initSymbolicOdeJacobian(data, threadData, &cvodeData->config.jacobianMethod, FALSE));
   if (cvodeData->config.jacobianMethod == SYMJAC)
   {
