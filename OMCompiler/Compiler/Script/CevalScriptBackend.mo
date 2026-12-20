@@ -4416,10 +4416,10 @@ end fmuSimulationFlagValue;
 
 protected function reportFMUPlatformsBuilt
   "The platform progress the C export reports around each platform's compile.
-   A wasm FMU is already linked by the time `translateModel` returns, so the pair
-   is reported once the .fmu is there — which is where the C export's own
-   messages land relative to the translation's, so the log reads the same either
-   way."
+   A wasm FMU, and the binaries of a lowered target, are already linked by the
+   time `translateModel` returns, so the pair is reported after it — which is
+   where the C export's own messages land relative to the translation's, so the
+   log reads the same either way."
   input list<String> platforms;
 protected
   Integer platformIndex = 0, platformCount = listLength(platforms);
@@ -4691,7 +4691,9 @@ algorithm
     end if;
     return;
   end if;
-  if not Config.simCodeLowered() then
+  if Config.simCodeLowered() then
+    reportFMUPlatformsBuilt(platforms);
+  else
     CevalScript.compileModel(filenameprefix+"_FMU" , libs);
     ExecStat.execStat("buildModelFMU: Generate the FMI files");
   end if;
