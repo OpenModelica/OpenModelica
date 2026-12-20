@@ -77,21 +77,29 @@ static void nlsKinsolConfigSetup(NLS_KINSOL_DATA *kinsolData) {
   /* configuration */
   flag = KINSetFuncNormTol(kinsolData->kinsolMemory,
                            kinsolData->fnormtol); /* Set function-norm stopping tolerance */
-  checkReturnFlag_SUNDIALS(flag, SUNDIALS_KIN_FLAG, "KINSetFuncNormTol");
+  if (checkReturnFlag_SUNDIALS(flag, SUNDIALS_KIN_FLAG, "KINSetFuncNormTol")) {
+    return;
+  }
   kinsolData->resetTol = FALSE;
 
   flag = KINSetScaledStepTol(kinsolData->kinsolMemory,
                              kinsolData->scsteptol); /* Set scaled-step stopping tolerance */
-  checkReturnFlag_SUNDIALS(flag, SUNDIALS_KIN_FLAG, "KINSetScaledStepTol");
+  if (checkReturnFlag_SUNDIALS(flag, SUNDIALS_KIN_FLAG, "KINSetScaledStepTol")) {
+    return;
+  }
 
   flag = KINSetNumMaxIters(kinsolData->kinsolMemory,
                            100 * kinsolData->size); /* Set max. number of nonlinear iterations */
-  checkReturnFlag_SUNDIALS(flag, SUNDIALS_KIN_FLAG, "KINSetNumMaxIters");
+  if (checkReturnFlag_SUNDIALS(flag, SUNDIALS_KIN_FLAG, "KINSetNumMaxIters")) {
+    return;
+  }
 
   kinsolData->kinsolStrategy = KIN_LINESEARCH; /* Newton with globalization strategy to solve nonlinear systems */
 
   flag = KINSetNoInitSetup(kinsolData->kinsolMemory, SUNFALSE); /* TODO: This is the default value. Is there a point in calling this function? */
-  checkReturnFlag_SUNDIALS(flag, SUNDIALS_KIN_FLAG, "KINSetNoInitSetup");
+  if (checkReturnFlag_SUNDIALS(flag, SUNDIALS_KIN_FLAG, "KINSetNoInitSetup")) {
+    return;
+  }
 
   kinsolData->retries = 0;
   kinsolData->countResCalls = 0;
@@ -125,12 +133,16 @@ void initKinsolMemory(NLS_KINSOL_DATA *kinsolData) {
   }
 
   flag = KINSetUserData(kinsolData->kinsolMemory, (void*)kinsolData->userData);
-  checkReturnFlag_SUNDIALS(flag, SUNDIALS_KIN_FLAG, "KINSetUserData");
+  if (checkReturnFlag_SUNDIALS(flag, SUNDIALS_KIN_FLAG, "KINSetUserData")) {
+    return;
+  }
 
   /* Initialize KINSOL object */
   flag = KINInit(kinsolData->kinsolMemory, nlsKinsolResiduals,
                  kinsolData->initialGuess);
-  checkReturnFlag_SUNDIALS(flag, SUNDIALS_KIN_FLAG, "KINInit");
+  if (checkReturnFlag_SUNDIALS(flag, SUNDIALS_KIN_FLAG, "KINInit")) {
+    return;
+  }
 
   /* Create matrix object */
   if (kinsolData->linearSolverMethod == NLS_LS_DEFAULT ||
@@ -172,7 +184,9 @@ void initKinsolMemory(NLS_KINSOL_DATA *kinsolData) {
   /* Set linear solver */
   flag = KINSetLinearSolver(kinsolData->kinsolMemory, kinsolData->linSol,
                             kinsolData->J);
-  checkReturnFlag_SUNDIALS(flag, SUNDIALS_KINLS_FLAG, "KINSetLinearSolver");
+  if (checkReturnFlag_SUNDIALS(flag, SUNDIALS_KINLS_FLAG, "KINSetLinearSolver")) {
+    return;
+  }
 
   /* Set Jacobian for non-linear solver */
   if (kinsolData->linearSolverMethod == NLS_LS_KLU) {
@@ -183,7 +197,9 @@ void initKinsolMemory(NLS_KINSOL_DATA *kinsolData) {
     } else {
       throwStreamPrint(NULL, "KINSOL: In function initKinsolMemory: Sparse linear solver KLU needs sparse Jacobian, but no sparsity pattern is available. Use a dense non-linear solver instead of KINSOL.");
     }
-    checkReturnFlag_SUNDIALS(flag, SUNDIALS_KINLS_FLAG, "KINSetJacFn");
+    if (checkReturnFlag_SUNDIALS(flag, SUNDIALS_KINLS_FLAG, "KINSetJacFn")) {
+      return;
+    }
   }
 
   /* Configuration */
@@ -956,7 +972,9 @@ static void nlsKinsolSetMaxNewtonStep(NLS_KINSOL_DATA *kinsolData,
 
   /* Set maximum step size */
   flag = KINSetMaxNewtonStep(kinsolData->kinsolMemory, kinsolData->mxnstepin);
-  checkReturnFlag_SUNDIALS(flag, SUNDIALS_KIN_FLAG, "KINSetMaxNewtonStep");
+  if (checkReturnFlag_SUNDIALS(flag, SUNDIALS_KIN_FLAG, "KINSetMaxNewtonStep")) {
+    return;
+  }
 }
 
 /**
@@ -1216,7 +1234,9 @@ static modelica_boolean nlsKinsolErrorHandler(int errorCode, DATA *data,
   long outL;
 
   flag = KINSetNoInitSetup(kinsolData->kinsolMemory, SUNFALSE);
-  checkReturnFlag_SUNDIALS(flag, SUNDIALS_KIN_FLAG, "KINSetNoInitSetup");
+  if (checkReturnFlag_SUNDIALS(flag, SUNDIALS_KIN_FLAG, "KINSetNoInitSetup")) {
+    return FALSE;
+  }
 
   switch (errorCode) {
   case KIN_MEM_NULL:
@@ -1259,7 +1279,9 @@ static modelica_boolean nlsKinsolErrorHandler(int errorCode, DATA *data,
       /* Complete symbolic and numeric factorizations */
       sunFlag = SUNLinSol_KLUReInit(kinsolData->linSol, kinsolData->J,
                                     kinsolData->nnz, SUNKLU_REINIT_PARTIAL);
-      checkReturnFlag_SUNDIALS(sunFlag, SUNDIALS_SUNLS_FLAG, "SUNLinSol_KLUReInit");
+      if (checkReturnFlag_SUNDIALS(sunFlag, SUNDIALS_SUNLS_FLAG, "SUNLinSol_KLUReInit")) {
+        return FALSE;
+      }
       return TRUE;
     }
     break;
@@ -1281,7 +1303,9 @@ static modelica_boolean nlsKinsolErrorHandler(int errorCode, DATA *data,
      * analytic Jacobian it is numeric already */
     if (kinsolData->linearSolverMethod == NLS_LS_KLU && nlsData->analyticalJacobianColumn != NULL) {
       flag = KINSetJacFn(kinsolData->kinsolMemory, nlsSparseJac);
-      checkReturnFlag_SUNDIALS(flag, SUNDIALS_KINLS_FLAG, "KINSetJacFn");
+      if (checkReturnFlag_SUNDIALS(flag, SUNDIALS_KINLS_FLAG, "KINSetJacFn")) {
+        return FALSE;
+      }
       if (flag < 0) {
         return FALSE;
       }
@@ -1388,7 +1412,9 @@ static void nlsKinsolSetConstraints(NLS_KINSOL_DATA *kinsolData, NONLINEAR_SYSTE
     }
   }
   flag = KINSetConstraints(kinsolData->kinsolMemory, kinsolData->constraints);
-  checkReturnFlag_SUNDIALS(flag, SUNDIALS_KIN_FLAG, "KINSetConstraints");
+  if (checkReturnFlag_SUNDIALS(flag, SUNDIALS_KIN_FLAG, "KINSetConstraints")) {
+    return;
+  }
 }
 
 /**
