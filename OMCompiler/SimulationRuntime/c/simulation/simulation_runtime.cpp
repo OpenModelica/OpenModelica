@@ -1258,6 +1258,7 @@ int initRuntimeAndSimulation(int argc, char**argv, DATA *data, threadData_t *thr
   initializeMixedSystems(data, threadData);
   initializeLinearSystems(data, threadData);
   initializeNonlinearSystems(data, threadData);
+  OMC_ERROR_CHECK_RETURN(1);
 
   sim_noemit = omc_flag[FLAG_NOEMIT];
 

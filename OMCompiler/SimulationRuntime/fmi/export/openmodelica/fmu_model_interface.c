@@ -1813,6 +1813,9 @@ ModelInstance* FMIX(Instantiate)(int fmiVersion, fmiXString instanceName, OMC_Fm
   /* allocate memory for state selection */
   initializeStateSetJacobians(comp->fmuData, comp->threadData);
 #endif
+  if (OMC_ERROR_RAISED()) {
+    return NULL;
+  }
 
   /* allocate memory for Jacobian */
   comp->_has_jacobian = 0;
@@ -2208,6 +2211,9 @@ fmiXStatus FMIX(Reset)(fmiXComponent c)
   /* allocate memory for state selection */
   initializeStateSetJacobians(comp->fmuData, comp->threadData);
 #endif
+  if (comp->threadData->errorState) {
+    return fmiXError;
+  }
 
   if (isCoSimulation(comp)) {
     omc_fmu_model.coSimulation->initializeSolver(comp);

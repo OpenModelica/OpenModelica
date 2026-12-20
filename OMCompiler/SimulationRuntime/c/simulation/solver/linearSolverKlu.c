@@ -56,7 +56,7 @@ static void printMatrixCSR(int* Ap, int* Ai, double* Ax, int n);
 int allocateKluData(int n_row, int n_col, int nz, void** voiddata)
 {
   DATA_KLU* data = (DATA_KLU*) malloc(sizeof(DATA_KLU));
-  assertStreamPrint(NULL, 0 != data, "Could not allocate data for linear solver Klu.");
+  assertStreamReturn(NULL, 0 != data, -1, "Could not allocate data for linear solver Klu.");
 
   data->symbolic = NULL;
   data->numeric = NULL;
@@ -196,11 +196,7 @@ int solveKlu(DATA *data, threadData_t *threadData, int sysNumber, double* aux_x)
     if (!reuseMatrixJac){
       solverData->Ap[0] = 0;
       /* calculate jacobian -> matrix A*/
-      if(systemData->jacobianIndex != -1){
-        getAnalyticalJacobian(data, threadData, systemData);
-      } else {
-        assertStreamPrint(threadData, 1, "jacobian function pointer is invalid" );
-      }
+      getAnalyticalJacobian(data, threadData, systemData);
       solverData->Ap[solverData->n_row] = solverData->nnz;
     }
 
