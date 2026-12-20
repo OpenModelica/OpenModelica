@@ -749,7 +749,7 @@ pub struct SPATIAL_DISTRIBUTION_DATA {
 pub struct SOLVE_FLAGS {
     pub solveContinuous: modelica_boolean,
     pub noThrowDivZero: modelica_boolean,
-    pub padding: [c_char; 64 - 2 * core::mem::size_of::<modelica_boolean>()],
+    pub padding: [c_char; 56],
 }
 
 #[repr(C)]
