@@ -95,7 +95,8 @@ void initializeStateSetJacobians(DATA *data, threadData_t *threadData)
 
     if(set->initialAnalyticalJacobian(data, threadData, jacobian))
     {
-      throwStreamPrint(threadData, "can not initialze Jacobians for dynamic state selection");
+      raiseStreamPrint(threadData, "can not initialze Jacobians for dynamic state selection");
+      return;
     }
   }
   initializeStateSetPivoting(data);

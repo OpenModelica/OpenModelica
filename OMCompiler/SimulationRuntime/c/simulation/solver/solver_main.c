@@ -127,7 +127,8 @@ int solver_main_step(DATA* data, threadData_t *threadData, SOLVER_INFO* solverIn
       data->simulationInfo->solverSteps = solverInfo->solverStats.nStepsTaken + solverInfo->solverStatsTmp.nStepsTaken;
     return retVal;
   default:
-    throwStreamPrint(threadData, "Unhandled case in solver_main_step.");
+    raiseStreamPrint(threadData, "Unhandled case in solver_main_step.");
+    return -1;
   }
   return 1;
 }
@@ -165,7 +166,8 @@ int initializeSolverData(DATA* data, threadData_t *threadData, SOLVER_INFO* solv
   case S_GBODE:
   {
     if (gbode_allocateData(data, threadData, solverInfo) != 0) {
-      throwStreamPrint(threadData, "Failed to allocate memory for generic multigrid solver.");
+      raiseStreamPrint(threadData, "Failed to allocate memory for generic multigrid solver.");
+      return -1;
     }
     break;
   }
@@ -202,7 +204,7 @@ int initializeSolverData(DATA* data, threadData_t *threadData, SOLVER_INFO* solv
     CVODE_SOLVER* cvodeData = NULL;
     infoStreamPrint(OMC_LOG_SOLVER, 0, "Initializing CVODE ODE Solver");
     cvodeData = (CVODE_SOLVER*) calloc(1, sizeof(CVODE_SOLVER));
-    assertStreamPrint(threadData, cvodeData != NULL, "Out of memory");
+    assertStreamReturn(threadData, cvodeData != NULL, -1, "Out of memory");
     retValue = cvode_solver_initial(data, threadData, solverInfo, cvodeData);
     solverInfo->solverData = cvodeData;
     break;
@@ -291,7 +293,8 @@ int freeSolverData(DATA* data, SOLVER_INFO* solverInfo)
     cvode_solver_deinitial(solverInfo->solverData);
     break;
   default:
-    throwStreamPrint(NULL, "Unknown solver %u encountered. Possibly leaking memory!", solverInfo->solverMethod);
+    raiseStreamPrint(NULL, "Unknown solver %u encountered. Possibly leaking memory!", solverInfo->solverMethod);
+    return -1;
   }
 
   return retValue;
