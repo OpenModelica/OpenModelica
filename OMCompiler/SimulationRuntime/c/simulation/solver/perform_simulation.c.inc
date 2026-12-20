@@ -381,7 +381,7 @@ int prefixedName_performSimulation(DATA* data, threadData_t *threadData, SOLVER_
   int maxStepRetries = data->modelData->nStates < 1 ? MAX_STEP_RETRIES : 1;
   double minRetryStepSize = MINIMAL_STEP_SIZE;
 
-  unsigned int __currStepNo = 0;
+  volatile unsigned int __currStepNo = 0;
 
   SIMULATION_INFO *simInfo = data->simulationInfo;
   solverInfo->currentTime = simInfo->startTime;
@@ -425,7 +425,7 @@ int prefixedName_performSimulation(DATA* data, threadData_t *threadData, SOLVER_
     infoStreamPrint(OMC_LOG_STDOUT, 0, "Simulation call terminate() at initialization (time %f)\nMessage : %s", data->localData[0]->timeValue, TermMsg);
     data->simulationInfo->stopTime = solverInfo->currentTime;
   } else {
-    fire_timer_t syncStep = NO_TIMER_FIRED;
+    volatile fire_timer_t syncStep = NO_TIMER_FIRED;
 
     /***** Start main simulation loop *****/
     while(solverInfo->currentTime < simInfo->stopTime || !simInfo->useStopTime)
