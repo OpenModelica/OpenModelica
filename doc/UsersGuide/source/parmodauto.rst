@@ -49,6 +49,10 @@ JSON export/import. They are passed to the generated executable (e.g. via
                                        PREFIX.01.<opt>.json, ...)
   -parmodImportClustering=FILE         use the clustering from FILE instead of computing one
 
+The level scheduler does a sequential evaluation to measure the tasks before
+it clusters them, and again when the time of the parallel evaluations changes
+much. ``-lv=LOG_PARMOD`` logs each of these evaluations.
+
 The clustering strategies are:
 
 ``default``

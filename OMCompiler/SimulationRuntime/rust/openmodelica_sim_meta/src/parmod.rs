@@ -1948,13 +1948,15 @@ impl LevelScheduler {
         self.sequential_evaluations += 1;
         let step_cost = now_ms_host() - t0;
         self.execution_time += step_cost;
-        stdout(&format!(
-            "S : {} : {} : {} : {}\n",
+        omclog::info!(
+            omclog::PARMOD,
+            false,
+            "evaluation {} is sequential, to measure the tasks: {} ms (parallel average {} ms, {} ms at the last clustering)",
             self.total_evaluations,
             g(step_cost),
             g(self.par_current_avg),
             g(self.par_avg_at_last_sch)
-        ));
+        );
         Ok(())
     }
 

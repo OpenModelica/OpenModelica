@@ -118,6 +118,7 @@ const char *OMC_LOG_STREAM_NAME[OMC_SIM_LOG_MAX] = {
   "LOG_NLS_SVD_V",
   "LOG_NLS_RES",
   "LOG_NLS_EXTRAPOLATE",
+  "LOG_PARMOD",
   "LOG_RES_INIT",
   "LOG_RT",
   "LOG_SIMULATION",
@@ -179,6 +180,7 @@ const char *OMC_LOG_STREAM_DESC[OMC_SIM_LOG_MAX] = {
   "perform a SVD analysis in KINSOL nonlinear systems (verbose)",               /* OMC_LOG_NLS_SVD_V */
   "outputs every evaluation of the residual function",                          /* OMC_LOG_NLS_RES */
   "outputs debug information about extrapolate process",                        /* OMC_LOG_NLS_EXTRAPOLATE */
+  "logging of the parmodauto schedulers",                                       /* OMC_LOG_PARMOD */
   "outputs residuals of the initialization",                                    /* OMC_LOG_RES_INIT */
   "additional information regarding real-time processes",                       /* OMC_LOG_RT */
   "additional information about simulation process",                            /* OMC_LOG_SIMULATION */

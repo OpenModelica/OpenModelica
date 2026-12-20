@@ -50,6 +50,7 @@
 #include "pm_level_pool.hpp"
 #include "pm_runtime_config.hpp"
 #include "pm_scheduler_base.hpp"
+#include "util/omc_error.h"
 
 namespace openmodelica { namespace parmodelica {
 
@@ -268,9 +269,10 @@ class StepLevels : public TaskGraphScheduler, utility::noncopyable {
 
         double step_cost = step_timer.get_elapsed_time();
         // utility::log("") << "Profiled on step :" << this->total_evaluations << " cost: " << step_cost << std::endl;
-        std::cout << "S"
-                  << " : " << this->total_evaluations << " : " << step_cost << " : " << par_current_avg << " : "
-                  << par_avg_at_last_sch << std::endl;
+        infoStreamPrint(OMC_LOG_PARMOD, 0,
+                        "evaluation %d is sequential, to measure the tasks: %g ms (parallel average %g ms, %g ms at the "
+                        "last clustering)",
+                        this->total_evaluations, step_cost, par_current_avg, par_avg_at_last_sch);
         step_timer.reset_timer();
 
         // task_system.dump_graphml("profiled_" + std::to_string(this->total_evaluations));

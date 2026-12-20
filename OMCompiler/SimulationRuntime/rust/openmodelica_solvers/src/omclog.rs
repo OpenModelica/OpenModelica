@@ -14,7 +14,7 @@ use alloc::vec::Vec;
 pub type Stream = u8;
 
 /// C's `OMC_LOG_STREAM_NAME`, in the order the `-lv` parser and the mask index by.
-pub const STREAM_NAME: [&str; 57] = [
+pub const STREAM_NAME: [&str; 58] = [
     "LOG_UNKNOWN",
     "LOG_STDOUT",
     "LOG_ASSERT",
@@ -59,6 +59,7 @@ pub const STREAM_NAME: [&str; 57] = [
     "LOG_NLS_SVD_V",
     "LOG_NLS_RES",
     "LOG_NLS_EXTRAPOLATE",
+    "LOG_PARMOD",
     "LOG_RES_INIT",
     "LOG_RT",
     "LOG_SIMULATION",
@@ -115,17 +116,18 @@ pub const GBODE: Stream = 14;
 pub const GBODE_V: Stream = 15;
 pub const GBODE_NLS: Stream = 16;
 pub const NLS_EXTRAPOLATE: Stream = 43;
-pub const RT: Stream = 45;
-pub const SIMULATION: Stream = 46;
-pub const SOLVER: Stream = 47;
-pub const SOLVER_V: Stream = 48;
-pub const SOTI: Stream = 50;
-pub const SPATIALDISTR: Stream = 51;
-pub const STATS: Stream = 52;
-pub const STATS_V: Stream = 53;
-pub const SUCCESS: Stream = 54;
-pub const SYNCHRONOUS: Stream = 55;
-pub const ZEROCROSSINGS: Stream = 56;
+pub const PARMOD: Stream = 44;
+pub const RT: Stream = 46;
+pub const SIMULATION: Stream = 47;
+pub const SOLVER: Stream = 48;
+pub const SOLVER_V: Stream = 49;
+pub const SOTI: Stream = 51;
+pub const SPATIALDISTR: Stream = 52;
+pub const STATS: Stream = 53;
+pub const STATS_V: Stream = 54;
+pub const SUCCESS: Stream = 55;
+pub const SYNCHRONOUS: Stream = 56;
+pub const ZEROCROSSINGS: Stream = 57;
 
 /// C's `OMC_LOG_TYPE_*` / `OMC_LOG_TYPE_DESC`.
 pub type LogType = u8;
