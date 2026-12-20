@@ -1,0 +1,61 @@
+// name: tupleDiscreteOutputInLoop
+// keywords: tuple, nonlinear system, discrete
+// status: correct
+// teardown_command: rm -f TupleDiscreteOutputInLoop*
+//
+// The tuple equation is solved for a and for the discrete outputs n and pos.
+// Only a is an iteration variable; n and pos are given by the call.
+// See issue #2599.
+
+loadString("
+model TupleDiscreteOutputInLoop
+  function f
+    input Real a;
+    output Real y;
+    output Integer n;
+    output Boolean pos;
+  algorithm
+    y := sin(a);
+    n := integer(2*a);
+    pos := a > 0.3;
+    annotation(GenerateEvents = true, Inline = false);
+  end f;
+  Real x(start = 0, fixed = true);
+  Real a;
+  Integer n;
+  Boolean pos;
+  Real z;
+equation
+  der(x) = 0.5;
+  (x, n, pos) = f(a);
+  z = if pos then n + a else a;
+end TupleDiscreteOutputInLoop;
+"); getErrorString();
+simulate(TupleDiscreteOutputInLoop, stopTime = 1); getErrorString();
+val(a, 0.5);
+val(n, 0.5);
+val(pos, 0.5);
+val(a, 1);
+val(n, 1);
+val(pos, 1);
+val(z, 1);
+
+// Result:
+// true
+// ""
+// record SimulationResult
+//     resultFile = "TupleDiscreteOutputInLoop_res.mat",
+//     simulationOptions = "startTime = 0.0, stopTime = 1.0, numberOfIntervals = 500, tolerance = 1e-6, method = 'auto', fileNamePrefix = 'TupleDiscreteOutputInLoop', options = '', outputFormat = 'mat', variableFilter = '.*', cflags = '', simflags = ''",
+//     messages = "LOG_SUCCESS       | info    | The initialization finished successfully without homotopy method.
+// LOG_SUCCESS       | info    | The simulation finished successfully.
+// "
+// end SimulationResult;
+// ""
+// 0.25268025514207865
+// 0.0
+// 0.0
+// 0.5235987755982987
+// 1.0
+// 1.0
+// 1.5235987755982987
+// endResult

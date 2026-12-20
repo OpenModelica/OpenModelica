@@ -6048,10 +6048,6 @@ algorithm
     case BackendDAE.COMPLEX_EQUATION(left=e1, right=e2, source=source, attr=eqAttr) algorithm
       crefs := List.map(inVars, BackendVariable.varCref);
 
-      // Check that all crefs are of Type Real
-      // otherwise we can't solve that with one Non-linear equation
-      true := List.mapMapBoolAnd(crefs, ComponentReference.crefLastType, Types.isRealOrSubTypeReal);
-
       // Simplify
       (e1, _) := ExpressionSimplify.simplify(e1);
       e1 := Expression.replaceDerOpInExp(e1);
@@ -6060,6 +6056,9 @@ algorithm
 
       // Create nonlinear equation system from complex function
       (resEqs, uniqueEqIndex, tempvars, crefs) := createNonlinearResidualEquationsSingleComplex(e1, e2, source, eqAttr, iuniqueEqIndex, itempvars, crefs);
+      // Outputs solved by the call are assigned in the residual function;
+      // only the remaining iteration variables must be Real.
+      true := List.mapMapBoolAnd(crefs, ComponentReference.crefLastType, Types.isRealOrSubTypeReal);
       resEqs := fixNonlinearResidualIndices(resEqs);
       (_, homotopySupport) := BackendEquation.traverseExpsOfEquation(inEquation, BackendDAEUtil.containsHomotopyCall, false);
     then ({SimCode.SES_NONLINEAR(SimCode.NONLINEARSYSTEM(uniqueEqIndex, resEqs, crefs, 0, listLength(inVars)+listLength(tempvars)-listLength(itempvars), NONE(), homotopySupport, isMixedSystem({inEquation}, inVars), false, clockIndex), NONE(), eqAttr)}, uniqueEqIndex+1, tempvars);
