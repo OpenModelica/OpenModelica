@@ -72,6 +72,11 @@ int allocateKluData(int n_row, int n_col, int nz, void** voiddata)
 
   data->numberSolving = 0;
   klu_defaults(&(data->common));
+  /* A linear system is one strong component: BTF would only add its maximum
+   * transversal, which can take O(n*nnz). Without BTF the diagonal can have
+   * zeros, which AMD cannot order but COLAMD can. */
+  data->common.btf = 0;
+  data->common.ordering = 1;
 
   *voiddata = (void*)data;
 
