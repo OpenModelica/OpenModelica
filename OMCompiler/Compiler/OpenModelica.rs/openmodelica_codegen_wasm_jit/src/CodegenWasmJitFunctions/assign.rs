@@ -172,6 +172,14 @@ pub(super) fn compile_tuple_assign(
     lhs: &List<metamodelica::Ref<DAE::Exp>>,
     call: &DAE::Exp,
 ) -> Result<()> {
+    let mut call = call;
+    let mut let_elems = None;
+    if let DAE::Exp::LET { name, binding, body } = call
+        && let DAE::Exp::TUPLE { PR } = &**body
+    {
+        let_elems = Some((name.as_str(), (&**PR).into_iter().collect::<Vec<_>>()));
+        call = binding;
+    }
     let DAE::Exp::CALL { path, expLst, attr } = call else {
         return Err("CodegenWasmJit: tuple assignment rhs is not a function call");
     };
@@ -184,7 +192,14 @@ pub(super) fn compile_tuple_assign(
         if outs.len() < lhs_v.len() {
             return Err("CodegenWasmJit: tuple assignment names more targets than the call returns");
         }
-        for ((lhs_exp, vals), r) in lhs_v.iter().zip(&outs).zip(&f.results) {
+        for (i, ((lhs_exp, vals), r)) in lhs_v.iter().zip(&outs).zip(&f.results).enumerate() {
+            if let Some((local, conv)) = tuple_let_conversion(&let_elems, i, lhs_exp)? {
+                let [vt] = vals[..] else {
+                    return crate::CodegenWasmJitFunctions::unsupported("a conversion of a record output");
+                };
+                assign_converted_output(ctx, lhs_exp, &local, &conv, vt, r)?;
+                continue;
+            }
             if c_records::assign_output(ctx, lhs_exp, r, vals)? {
                 continue;
             }
@@ -253,9 +268,66 @@ pub(super) fn compile_tuple_assign(
         }
     }
     for (i, lhs_exp) in lhs_v.iter().enumerate() {
-        store_fresh_into_tuple_target(ctx, lhs_exp, &results[i], temps[i])?;
+        match tuple_let_conversion(&let_elems, i, lhs_exp)? {
+            Some((local, conv)) => assign_converted_output(ctx, lhs_exp, &local, &conv, temps[i], &results[i])?,
+            None => store_fresh_into_tuple_target(ctx, lhs_exp, &results[i], temps[i])?,
+        }
     }
     Ok(())
+}
+
+type TupleLetElems<'a> = Option<(&'a str, Vec<&'a metamodelica::Ref<DAE::Exp>>)>;
+
+/// Element `i` of a tuple let, `let t = f(…) in (t[1], Real(t[2]))`, with
+/// `t[i]` replaced by a local `t$i`; `None` if the let does not convert
+/// output `i` or the target is `_`.
+fn tuple_let_conversion(let_elems: &TupleLetElems, i: usize, lhs: &DAE::Exp) -> Result<Option<(String, DAE::Exp)>> {
+    let Some((name, elems)) = let_elems else {
+        return Ok(None);
+    };
+    let Some(elem) = elems.get(i) else {
+        return Ok(None);
+    };
+    let wild = matches!(lhs, DAE::Exp::CREF { componentRef, .. } if matches!(&**componentRef, DAE::ComponentRef::WILD));
+    if wild || matches!(&***elem, DAE::Exp::TSUB { .. }) {
+        return Ok(None);
+    }
+    let local = format!("{name}${}", i + 1);
+    let conv = with_output_local(elem, &local)?;
+    Ok(Some((local, conv)))
+}
+
+fn with_output_local(exp: &DAE::Exp, local: &str) -> Result<DAE::Exp> {
+    match exp {
+        DAE::Exp::TSUB { ty, .. } => Ok(DAE::Exp::CREF {
+            componentRef: metamodelica::Ref::new(DAE::ComponentRef::CREF_IDENT {
+                ident: arcstr::ArcStr::from(local),
+                identType: ty.clone(),
+                subscriptLst: metamodelica::nil(),
+            }),
+            ty: ty.clone(),
+        }),
+        DAE::Exp::CAST { ty, exp } => Ok(DAE::Exp::CAST {
+            ty: ty.clone(),
+            exp: metamodelica::Ref::new(with_output_local(exp, local)?),
+        }),
+        _ => crate::CodegenWasmJitFunctions::unsupported("this conversion of a function output"),
+    }
+}
+
+/// Assign the output in `vt`, converted by `conv`, which names it `local`.
+fn assign_converted_output(
+    ctx: &mut FnCtx,
+    lhs: &DAE::Exp,
+    local: &str,
+    conv: &DAE::Exp,
+    vt: u32,
+    sty: &SigTy,
+) -> Result<()> {
+    let prev = ctx.locals.insert(local.to_string(), (vt, sty.clone()));
+    let res = compile_assign(ctx, lhs, conv);
+    restore_local(ctx, local, prev);
+    res
 }
 
 /// Leave only result `want` of a call on the stack (first result deepest),

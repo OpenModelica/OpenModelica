@@ -53,6 +53,7 @@ import Subscript = NFSubscript;
 
 protected
 import Error;
+import Global;
 import List;
 import Operator = NFOperator;
 import Type = NFType;
@@ -60,6 +61,7 @@ import Class = NFClass;
 import NFClassTree.ClassTree;
 import Prefixes = NFPrefixes;
 import Restriction = NFRestriction;
+import System;
 import ComplexType = NFComplexType;
 import NFOperator.Op;
 import NFFunction.Function;
@@ -2393,6 +2395,9 @@ algorithm
 end matchDimensions;
 
 function matchTupleTypes
+  "Matches each element of a tuple with the expected type. A conversion of an
+   element of a call is done in a let expression, since the call must be
+   evaluated one time: (x, y) := let t = f() in (t[1], Real(t[2]))."
   input Type tupleType1;
   input Type tupleType2;
   input output Expression expression;
@@ -2401,7 +2406,9 @@ function matchTupleTypes
         output MatchKind matchKind = MatchKind.EXACT;
 protected
   list<Type> tyl1, tyl2;
-  Type ty1;
+  list<Expression> elems;
+  Boolean cast;
+  InstNode node;
 algorithm
   Type.TUPLE(types = tyl1) := tupleType1;
   Type.TUPLE(types = tyl2) := tupleType2;
@@ -2411,21 +2418,60 @@ algorithm
     return;
   end if;
 
-  for ty2 in tyl2 loop
-    ty1 :: tyl1 := tyl1;
+  (_, matchKind, cast) := matchTupleElements(tyl1, tyl2, expression, options);
 
-    // Skip matching if the rhs is _.
-    if Type.isUnknown(ty2) then
-      continue;
-    end if;
-
-    (_, _, matchKind) := matchTypes(ty1, ty2, expression, options);
-
-    if matchKind <> MatchKind.EXACT then
-      break;
-    end if;
-  end for;
+  if cast and not isIncompatibleMatch(matchKind) then
+    node := InstNode.newIterator("$let" + String(System.tmpTickIndex(Global.iteratorIndex)), tupleType1, Absyn.dummyInfo);
+    (elems, _, _) := matchTupleElements(tyl1, tyl2,
+      Expression.fromCref(ComponentRef.makeIterator(node, tupleType1)), options);
+    compatibleType := Type.TUPLE(list(Expression.typeOf(e) for e in elems), NONE());
+    expression := Expression.LET(node, expression, Expression.TUPLE(compatibleType, elems));
+  end if;
 end matchTupleTypes;
+
+function matchTupleElements
+  "Matches the elements of a tuple with the expected types, and returns the
+   elements that the expected tuple has, converted if needed."
+  input list<Type> actualTypes;
+  input list<Type> expectedTypes;
+  input Expression tupleExp;
+  input MatchOptions options;
+  output list<Expression> elems = {};
+  output MatchKind matchKind = MatchKind.EXACT;
+  output Boolean cast = false;
+protected
+  list<Type> actual = actualTypes;
+  Type actual_ty;
+  Integer index = 1;
+  Expression e;
+  MatchKind mk;
+algorithm
+  for expected_ty in expectedTypes loop
+    actual_ty :: actual := actual;
+    e := Expression.tupleElement(tupleExp, index);
+
+    // Skip matching if the lhs is _.
+    if not Type.isUnknown(expected_ty) then
+      (e, _, mk) := matchTypes(actual_ty, expected_ty, e, options);
+
+      if isIncompatibleMatch(mk) then
+        matchKind := mk;
+        return;
+      elseif isCastMatch(mk) then
+        cast := true;
+      end if;
+
+      if isExactMatch(matchKind) then
+        matchKind := mk;
+      end if;
+    end if;
+
+    elems := e :: elems;
+    index := index + 1;
+  end for;
+
+  elems := listReverseInPlace(elems);
+end matchTupleElements;
 
 function matchBoxedExpressions
   input output Expression exp1;

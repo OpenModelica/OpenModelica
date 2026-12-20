@@ -2194,6 +2194,7 @@ impl Gen<'_> {
         let DAE::Statement::STMT_TUPLE_ASSIGN { expExpLst, exp, .. } = stmt else {
             return unsupported("algStmtTupleAssign failed".into());
         };
+        let exp = tuple_let_call(exp);
         if !matches!(&**exp, E::CALL { .. }) {
             return unsupported("algStmtTupleAssign failed".into());
         }
@@ -2474,4 +2475,13 @@ pub(crate) fn assert_common_var(w: &mut W, cond: &str, msg: &str, ctx: &Context)
         }
     }
     w.lit("}");
+}
+
+/// The call of a tuple let, let t = f() in (t[1], Real(t[2])): C++ converts
+/// each output when it is assigned.
+pub fn tuple_let_call(exp: &Ref<E>) -> &Ref<E> {
+    match &**exp {
+        E::LET { binding, body, .. } if matches!(&**body, E::TUPLE { .. }) => binding,
+        _ => exp,
+    }
 }

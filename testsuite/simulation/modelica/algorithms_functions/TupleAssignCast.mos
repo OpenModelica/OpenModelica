@@ -1,0 +1,106 @@
+// name: TupleAssignCast
+// keywords: tuple assignment conversion
+// status: correct
+// teardown_command: rm -rf TupleAssignCast_*
+//
+// Integer outputs of a tuple call that are assigned to Real variables.
+//
+
+loadString("model TupleAssignCast
+  function f
+    input Real t;
+    output Integer i = 1 + integer(t);
+    output Integer a[2] = {2, 3} * integer(t + 1);
+    output Integer j = 4;
+  end f;
+
+  function g
+    input Real t;
+    output Real x;
+    output Real y[2];
+  algorithm
+    (x, y) := f(t);
+  end g;
+
+  Real x1, y1[2], x2, y2[2], y3[2], z3;
+  discrete Real w1(fixed = true), w2[2](each fixed = true);
+equation
+  (x1, y1) = f(time);
+  when sample(0, 0.5) then
+    (w1, w2) = f(time);
+  end when;
+algorithm
+  (x2, y2) := g(time);
+  (, y3, z3) := f(time);
+end TupleAssignCast;"); getErrorString();
+
+instantiateModel(TupleAssignCast); getErrorString();
+simulate(TupleAssignCast, stopTime = 1.5); getErrorString();
+val(x1, 1.5); val(y1[1], 1.5); val(y1[2], 1.5);
+val(x2, 1.5); val(y2[1], 1.5); val(y2[2], 1.5);
+val(y3[1], 1.5); val(y3[2], 1.5); val(z3, 1.5);
+val(w1, 1.2); val(w2[1], 1.2); val(w2[2], 1.2);
+
+// Result:
+// true
+// ""
+// "function TupleAssignCast.f
+//   input Real t;
+//   output Integer i = 1 + integer(t);
+//   output Integer[2] a = {2 * integer(t + 1.0), 3 * integer(t + 1.0)};
+//   output Integer j = 4;
+// end TupleAssignCast.f;
+//
+// function TupleAssignCast.g
+//   input Real t;
+//   output Real x;
+//   output Real[2] y;
+// algorithm
+//   (x, y) := let $let2 = TupleAssignCast.f(t) in (/*Real*/($let2[1]), /*Real[2]*/($let2[2]));
+// end TupleAssignCast.g;
+//
+// class TupleAssignCast
+//   Real x1;
+//   Real y1[1];
+//   Real y1[2];
+//   Real x2;
+//   Real y2[1];
+//   Real y2[2];
+//   Real y3[1];
+//   Real y3[2];
+//   Real z3;
+//   discrete Real w1(fixed = true);
+//   discrete Real w2[1](fixed = true);
+//   discrete Real w2[2](fixed = true);
+// equation
+//   (x1, y1) = let $let0 = TupleAssignCast.f(time) in (/*Real*/($let0[1]), /*Real[2]*/($let0[2]));
+//   when sample(0.0, 0.5) then
+//     (w1, w2) = let $let1 = TupleAssignCast.f(time) in (/*Real*/($let1[1]), /*Real[2]*/($let1[2]));
+//   end when;
+// algorithm
+//   (x2, y2) := TupleAssignCast.g(time);
+//   (_, y3, z3) := let $let3 = TupleAssignCast.f(time) in ($let3[1], /*Real[2]*/($let3[2]), /*Real*/($let3[3]));
+// end TupleAssignCast;
+// "
+// ""
+// record SimulationResult
+//     resultFile = "TupleAssignCast_res.mat",
+//     simulationOptions = "startTime = 0.0, stopTime = 1.5, numberOfIntervals = 500, tolerance = 1e-6, method = 'auto', fileNamePrefix = 'TupleAssignCast', options = '', outputFormat = 'mat', variableFilter = '.*', cflags = '', simflags = ''",
+//     messages = "LOG_SUCCESS       | info    | The initialization finished successfully without homotopy method.
+// LOG_SUCCESS       | info    | The simulation finished successfully.
+// "
+// end SimulationResult;
+// ""
+// 2.0
+// 4.0
+// 6.0
+// 2.0
+// 4.0
+// 6.0
+// 4.0
+// 6.0
+// 4.0
+// 2.0
+// 4.0
+// 6.0
+// endResult

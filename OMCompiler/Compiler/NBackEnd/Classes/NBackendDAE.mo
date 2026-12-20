@@ -2343,6 +2343,10 @@ protected
         exp.call := call;
       then exp;
 
+      case Expression.LET() algorithm
+        exp.node := lowerInstNode(exp.node, variables, complete);
+      then exp;
+
       else exp;
     end match;
 
