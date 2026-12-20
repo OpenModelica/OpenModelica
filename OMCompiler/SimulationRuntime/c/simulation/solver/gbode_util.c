@@ -879,6 +879,7 @@ SLOW_STATE_CACHE *slowStateCache_alloc(int n_stages, int n_states, double *c)
 
 void slowStateCache_free(SLOW_STATE_CACHE *cache)
 {
+  if (cache == NULL) return;
   free(cache->states);
   free(cache->work);
   free(cache->valid);
