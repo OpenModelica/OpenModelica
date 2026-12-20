@@ -389,10 +389,8 @@ double rt_ext_tp_tock_realtime(rtclock_t* tick_tp) {
 
 int64_t rt_ext_tp_sync_nanosec(rtclock_t* tick_tp, uint64_t nsec)
 {
-  int64_t res = 0;
   raiseStreamPrint(NULL, "%s not implemented for OSX", __func__);
   return -1;
-  return res;
 }
 
 #else

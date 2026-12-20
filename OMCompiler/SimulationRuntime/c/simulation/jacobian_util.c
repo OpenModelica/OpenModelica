@@ -1604,7 +1604,6 @@ static JACOBIAN_METHOD getFallbackJacobianMethod(threadData_t* threadData, JACOB
   default:
     raiseStreamPrint(threadData, "Unhandled case in setJacobianMethod");
     return JAC_UNKNOWN;
-    return JAC_UNKNOWN;
   }
 }
 

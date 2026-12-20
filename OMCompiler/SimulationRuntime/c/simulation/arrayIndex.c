@@ -287,7 +287,6 @@ size_t calculateLength(DIMENSION_INFO *dimensionInfo,
     default:
       raiseStreamPrint(NULL, "calculateLength: Illegal dimension attribute type case!");
       return 0;
-      break;
     }
   }
 
