@@ -207,20 +207,20 @@ int dassl_initial(DATA* data, threadData_t *threadData,
   dasslData->liw = 40 + N;
   dasslData->lrw = 60 + ((maxOrder + 4) * N) + (N * N)  + (3*data->modelData->nZeroCrossings);
   dasslData->rwork = (double*) calloc(dasslData->lrw, sizeof(double));
-  assertStreamPrint(threadData, 0 != dasslData->rwork,"out of memory");
+  assertStreamReturn(threadData, 0 != dasslData->rwork, -1,"out of memory");
   dasslData->iwork = (int*)  calloc(dasslData->liw, sizeof(int));
-  assertStreamPrint(threadData, 0 != dasslData->iwork,"out of memory");
+  assertStreamReturn(threadData, 0 != dasslData->iwork, -1,"out of memory");
   dasslData->ng = (int) data->modelData->nZeroCrossings;
   dasslData->jroot = (int*)  calloc(data->modelData->nZeroCrossings, sizeof(int));
   dasslData->rpar = (double**) malloc(3*sizeof(double*));
   dasslData->ipar = (int*) malloc(sizeof(int));
   dasslData->ipar[0] = OMC_ACTIVE_STREAM(OMC_LOG_JAC);
-  assertStreamPrint(threadData, 0 != dasslData->ipar,"out of memory");
+  assertStreamReturn(threadData, 0 != dasslData->ipar, -1,"out of memory");
   dasslData->atol = (double*) malloc(N*sizeof(double));
   dasslData->rtol = (double*) malloc(N*sizeof(double));
   dasslData->nominal = (double*) malloc(N*sizeof(double));
   dasslData->info = (int*) calloc(infoLength, sizeof(int));
-  assertStreamPrint(threadData, 0 != dasslData->info,"out of memory");
+  assertStreamReturn(threadData, 0 != dasslData->info, -1,"out of memory");
 
   dasslData->idid = 0;
   dasslData->tinySteps = 0;
@@ -255,7 +255,7 @@ int dassl_initial(DATA* data, threadData_t *threadData,
   {
     double maxStepSize = atof(omc_flagValue[FLAG_MAX_STEP_SIZE]);
 
-    assertStreamPrint(threadData, maxStepSize >= DASSL_STEP_EPS, "Selected maximum step size %e is too small.", maxStepSize);
+    assertStreamReturn(threadData, maxStepSize >= DASSL_STEP_EPS, -1, "Selected maximum step size %e is too small.", maxStepSize);
 
     dasslData->rwork[1] = maxStepSize;
     dasslData->info[6] = 1;
@@ -272,7 +272,7 @@ int dassl_initial(DATA* data, threadData_t *threadData,
   {
     double initialStepSize = atof(omc_flagValue[FLAG_INITIAL_STEP_SIZE]);
 
-    assertStreamPrint(threadData, initialStepSize >= DASSL_STEP_EPS, "Selected initial step size %e is too small.", initialStepSize);
+    assertStreamReturn(threadData, initialStepSize >= DASSL_STEP_EPS, -1, "Selected initial step size %e is too small.", initialStepSize);
 
     dasslData->rwork[2] = initialStepSize;
     dasslData->info[7] = 1;
@@ -289,7 +289,7 @@ int dassl_initial(DATA* data, threadData_t *threadData,
   {
     int maxOrder = atoi(omc_flagValue[FLAG_MAX_ORDER]);
 
-    assertStreamPrint(threadData, maxOrder >= 1 && maxOrder <= 5, "Selected maximum order %d is out of range (1-5).", maxOrder);
+    assertStreamReturn(threadData, maxOrder >= 1 && maxOrder <= 5, -1, "Selected maximum order %d is out of range (1-5).", maxOrder);
 
     dasslData->iwork[2] = maxOrder;
     dasslData->info[8] = 1;
@@ -372,7 +372,8 @@ int dassl_initial(DATA* data, threadData_t *threadData,
       dasslData->info[4] = 0;
       break;
     default:
-      throwStreamPrint(threadData,"unrecognized jacobian calculation method %s", (const char*)omc_flagValue[FLAG_JACOBIAN]);
+      raiseStreamPrint(threadData,"unrecognized jacobian calculation method %s", (const char*)omc_flagValue[FLAG_JACOBIAN]);
+      return -1;
       break;
   }
   infoStreamPrint(OMC_LOG_SOLVER, 0, "jacobian is calculated by %s", JACOBIAN_METHOD_DESC[dasslData->dasslJacobian]);
@@ -510,8 +511,6 @@ int dassl_step(DATA* data, threadData_t *threadData, SOLVER_INFO* solverInfo)
 
   /* try */
   OMC_TRY_INTERNAL(simulationJumpBuffer)
-
-  assertStreamPrint(threadData, 0 != dasslData->rpar, "could not passed to DDASKR");
 
   /* If an event is triggered and processed restart dassl. */
   if(!dasslData->dasslAvoidEventRestart && (solverInfo->didEventStep || 0 == dasslData->idid))
@@ -1208,7 +1207,8 @@ static int callJacobian(double *t, double *y, double *yprime, double *deltaD,
   /* Compute J = (∂F)/(∂y) */
   if(dasslData->jacobianFunction(t, y, yprime, deltaD, pd, cj, h, wt, rpar, ipar))
   {
-    throwStreamPrint(threadData, "Error, can not get Matrix A ");
+    raiseStreamPrint(threadData, "Error, can not get Matrix A ");
+    return -1;
     return 1;
   }
 

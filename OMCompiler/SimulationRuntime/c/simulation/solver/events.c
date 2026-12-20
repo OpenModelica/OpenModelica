@@ -473,7 +473,7 @@ void saveZeroCrossingsAfterEvent(DATA *data, threadData_t *threadData)
  */
 void* eventListAlloc(const void* data) {
   void* newElem = malloc(sizeof(long));
-  assertStreamPrint(NULL, newElem != NULL, "eventListAlloc: Out of memory");
+  assertStreamReturn(NULL, newElem != NULL, NULL, "eventListAlloc: Out of memory");
   return newElem;
 }
 
