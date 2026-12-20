@@ -338,6 +338,7 @@ int dassl_initial(DATA* data, threadData_t *threadData,
   /* Choose and initialize the ODE Jacobian. The mapping from the `-jacobian` flag to
    * the forward / adjoint / bidirectional Jacobian is shared with IDA and GBODE. */
   dasslData->dasslJacobian = getRequestedJacobianMethod(threadData);
+  OMC_ERROR_CHECK_RETURN(-1);
   JACOBIAN* jacobian = initSymbolicOdeJacobian(data, threadData, &dasslData->dasslJacobian, FALSE);
 
   /* default use a user sub-routine for JAC */

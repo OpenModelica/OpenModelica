@@ -268,6 +268,7 @@ int gbodef_allocateData(DATA *data, threadData_t *threadData, SOLVER_INFO *solve
     jacobian = &(data->simulationInfo->analyticJacobians[data->callback->INDEX_JAC_A]);
     if (gbData->isExplicit) {
       JACOBIAN_METHOD jacobianMethod = getGbodeJacobianMethod(threadData, gbfData->nlsSolverMethod);
+      OMC_ERROR_CHECK_RETURN(-1);
       /* GBODE always needs the forward Jacobian A for its evaluation DAG and the
        * multi-rate path so set requireForwardJacobian=TRUE. */
       jacobian = initSymbolicOdeJacobian(data, threadData, &jacobianMethod, TRUE);
@@ -523,6 +524,7 @@ int gbode_allocateData(DATA *data, threadData_t *threadData, SOLVER_INFO *solver
   /* initialize analytic Jacobian, if available and needed */
   if (!gbData->isExplicit) {
     JACOBIAN_METHOD jacobianMethod = getGbodeJacobianMethod(threadData, gbData->nlsSolverMethod);
+    OMC_ERROR_CHECK_RETURN(-1);
     /* GBODE always needs the forward Jacobian A for its evaluation DAG and the
      * multi-rate path, see gbInternal_evalJacobian() and initRK_NLS_DATA_MR(). */
     jacobian = initSymbolicOdeJacobian(data, threadData, &jacobianMethod, TRUE);
@@ -619,7 +621,9 @@ int gbode_allocateData(DATA *data, threadData_t *threadData, SOLVER_INFO *solver
   gbData->err_int = 0;            // needed, if GB_INTERPOL_HERMITE_ERRCTRL or GB_DENSE_OUTPUT_ERRCTRL is used
 
   if (gbData->multi_rate) {
-    gbodef_allocateData(data, threadData, solverInfo, gbData);
+    if (gbodef_allocateData(data, threadData, solverInfo, gbData) != 0) {
+      return -1;
+    }
     gbData->tableau->isKRightAvailable = FALSE;
   } else {
     gbData->gbfData = NULL;

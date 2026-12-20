@@ -358,6 +358,7 @@ int ida_solver_initial(DATA* data, threadData_t *threadData,
   /* Choose and initialize the ODE Jacobian. The mapping from the `-jacobian` flag to
    * the forward / adjoint / bidirectional Jacobian is shared with DASSL and GBODE. */
   idaData->jacobianMethod = getRequestedJacobianMethod(threadData);
+  OMC_ERROR_CHECK_RETURN(-1);
   JACOBIAN* jacobian = initSymbolicOdeJacobian(data, threadData, &idaData->jacobianMethod, FALSE);
   /* IDA always needs a column oriented pattern. */
   const SPARSE_PATTERN* cscPattern = getJacobianCscPattern(jacobian);
