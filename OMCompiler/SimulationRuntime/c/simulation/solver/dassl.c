@@ -375,7 +375,6 @@ int dassl_initial(DATA* data, threadData_t *threadData,
     default:
       raiseStreamPrint(threadData,"unrecognized jacobian calculation method %s", (const char*)omc_flagValue[FLAG_JACOBIAN]);
       return -1;
-      break;
   }
   infoStreamPrint(OMC_LOG_SOLVER, 0, "jacobian is calculated by %s", JACOBIAN_METHOD_DESC[dasslData->dasslJacobian]);
 
@@ -1209,7 +1208,6 @@ static int callJacobian(double *t, double *y, double *yprime, double *deltaD,
   if(dasslData->jacobianFunction(t, y, yprime, deltaD, pd, cj, h, wt, rpar, ipar))
   {
     raiseStreamPrint(threadData, "Error, can not get Matrix A ");
-    return -1;
     return 1;
   }
 
