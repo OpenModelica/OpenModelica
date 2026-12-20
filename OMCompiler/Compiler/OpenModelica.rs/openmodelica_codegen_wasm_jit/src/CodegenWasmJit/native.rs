@@ -39,6 +39,8 @@ thread_local! {
     static WASM: std::cell::RefCell<Option<super::wasm_obj::WasmModule>> = const { std::cell::RefCell::new(None) };
     /// The backend of [`Target::Native`], [`Target::Llvm`] or [`Target::C`].
     static NATIVE_TARGET: std::cell::Cell<Target> = const { std::cell::Cell::new(Target::Wasm) };
+    /// The files the last [`compile`] could not write.
+    static UNWRITTEN: std::cell::RefCell<Vec<String>> = const { std::cell::RefCell::new(Vec::new()) };
 }
 
 /// The time the last [`compile`] spent compiling on the thread that lowers, once.
@@ -92,12 +94,18 @@ pub(super) fn compile(
     target: Target,
 ) -> Result<Native> {
     let id: ArcStr = "CodegenNative".into();
+    UNWRITTEN.take();
     openmodelica_error::ErrorExt::setCheckpoint(id.clone());
     let done = compile_target(sim_code, prefix, guid, linearization, target);
     openmodelica_error::ErrorExt::rollBack(id);
+    let unwritten = UNWRITTEN.take();
     let missing = match done {
         Ok(native) if native.missing.is_empty() => return Ok(native),
         Ok(native) => native.missing,
+        Err(_) if !unwritten.is_empty() => unwritten
+            .iter()
+            .map(|f| Missing::part(&format!("cannot write {f}")))
+            .collect(),
         Err(e) => vec![Missing::part(&decline_key(e))],
     };
     report_missing(target.flag(), &model_name(sim_code), &missing);
@@ -1661,8 +1669,21 @@ struct Compiled {
     /// Time spent in Cranelift and writing the objects.
     busy: std::time::Duration,
     objects: Vec<String>,
+    /// The object files that could not be written.
+    unwritten: Vec<String>,
     /// How many [`Work`]s compiled.
     defined: usize,
+}
+
+impl Compiled {
+    /// Fails if a file could not be written, and keeps its name for [`compile`].
+    fn written(self) -> Result<Compiled> {
+        if self.unwritten.is_empty() {
+            return Ok(self);
+        }
+        UNWRITTEN.with_borrow_mut(|u| u.extend(self.unwritten));
+        Err("CodegenNative: cannot write the compiled code")
+    }
 }
 
 pub(super) enum Work {
@@ -1728,7 +1749,7 @@ fn run_workers_with(
     if threads == 1 {
         let mut w = Worker::new(prefix, format!("{file}0"), c)?;
         produce(&mut |j| w.compile(j));
-        let made = w.finish()?;
+        let made = w.finish()?.written()?;
         COMPILED_HERE.set(COMPILED_HERE.get() + made.busy);
         return Ok(made);
     }
@@ -1787,13 +1808,14 @@ fn run_workers_with(
         all.done.extend(c.done);
         all.failed.extend(c.failed);
         all.objects.extend(c.objects);
+        all.unwritten.extend(c.unwritten);
         all.defined += c.defined;
         all.busy += c.busy;
         for (why, n) in c.declined {
             *all.declined.entry(why).or_default() += n;
         }
     }
-    Ok(all)
+    all.written()
 }
 
 /// A C string as a field of a [`Work::Struct`].
@@ -1961,14 +1983,17 @@ impl Worker {
         let t = openmodelica_wasi::Instant::now();
         #[cfg(feature = "native")]
         if self.made.defined != 0 {
-            match self.module {
-                Backend::Native(m) => m.write(&self.file)?,
-                Backend::C(m) => m.write(&self.file)?,
+            let written = match self.module {
+                Backend::Native(m) => m.write(&self.file),
+                Backend::C(m) => m.write(&self.file),
                 #[cfg(feature = "llvm")]
-                Backend::Llvm(m) => m.write(&self.file)?,
-                Backend::Wasm => {}
+                Backend::Llvm(m) => m.write(&self.file),
+                Backend::Wasm => Ok(()),
+            };
+            match written {
+                Ok(()) => self.made.objects.push(self.file),
+                Err(_) => self.made.unwritten.push(self.file),
             }
-            self.made.objects.push(self.file);
         }
         self.made.busy += t.elapsed();
         Ok(self.made)
