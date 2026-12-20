@@ -3532,14 +3532,10 @@ end valueReferenceGreater;
 
 public function isFMUSimCode
   "True when this SimCode was built for an FMU export, so `valueReferences` --
-   what lookupVR and the FMI alias tables index -- is filled."
+   what lookupVR and the FMI alias tables index -- is filled. It is empty for a
+   model without variables."
   input SimCode.SimCode simCode;
-  output Boolean isFMU;
-algorithm
-  isFMU := match simCode.valueReferences
-    case AvlTreeCRToInt.EMPTY() then false;
-    else true;
-  end match;
+  output Boolean isFMU = not stringEmpty(simCode.fmuTargetName);
 end isFMUSimCode;
 
 public function lookupVRForRealOutputDerivative
