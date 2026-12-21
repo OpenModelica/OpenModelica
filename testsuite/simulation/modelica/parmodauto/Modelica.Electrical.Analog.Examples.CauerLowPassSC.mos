@@ -8,7 +8,7 @@
 // same model, instead of paying the MSL-load + model-compile cost once per
 // flag in a separate .mos file:
 //   (default)                                        plain --parmodauto
-//   -parmodScheduler=level                           select the level scheduler
+//   -parmodScheduler=flow                            select the flow scheduler
 //   -parmodClustering=fixed_width_min_height         select a clustering strategy
 //   -parmodExportTaskGraph / -parmodImportClustering   JSON task-graph export + import
 //   -parmodDumpStages                                per-optimization before/after snapshots
@@ -32,8 +32,8 @@ resDefault := simulate(Modelica.Electrical.Analog.Examples.CauerLowPassSC);
 (defaultOk, defaultDiffVars) := OpenModelica.Scripting.diffSimulationResults(actualFile=resFile, expectedFile=expectedRes,
                diffPrefix="Modelica.Electrical.Analog.Examples.CauerLowPassSC_diff", vars=varsToCompare);
 
-// --- scheduler: -parmodScheduler=level ------------------------------------
-resScheduler := simulate(Modelica.Electrical.Analog.Examples.CauerLowPassSC, simflags="-parmodScheduler=level");
+// --- scheduler: -parmodScheduler=flow -------------------------------------
+resScheduler := simulate(Modelica.Electrical.Analog.Examples.CauerLowPassSC, simflags="-parmodScheduler=flow");
 (schedulerOk, schedulerDiffVars) := OpenModelica.Scripting.diffSimulationResults(actualFile=resFile, expectedFile=expectedRes,
                  diffPrefix="Modelica.Electrical.Analog.Examples.CauerLowPassSC_parmodScheduler_diff", vars=varsToCompare);
 

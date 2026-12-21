@@ -29,21 +29,32 @@ getErrorString();
 echo(false);
 
 setCommandLineOptions("--parmodauto --simCodeTarget=C");
-res := simulate(ErrorInTask, stopTime=1, simflags="-parmodNumThreads=4 -parmodClustering=none");
+res := simulate(ErrorInTask, stopTime=1, simflags="-parmodNumThreads=4 -parmodClustering=none -parmodScheduler=flow");
 failed := res.resultFile == "";
 integratorFailed := regexBool(res.messages, "Integrator failed. [|] Simulation terminated at time 0.5864");
 err := getErrorString();
+// The level scheduler (the default) runs the tasks on its own threads.
+resLevel := simulate(ErrorInTask, stopTime=1, simflags="-parmodNumThreads=4");
+failedLevel := resLevel.resultFile == "";
+integratorFailedLevel := regexBool(resLevel.messages, "Integrator failed. [|] Simulation terminated at time 0.5864");
+errLevel := getErrorString();
 
 echo(true);
 
 failed;
 integratorFailed;
 err;
+failedLevel;
+integratorFailedLevel;
+errLevel;
 
 // Result:
 // true
 // ""
 // true
+// true
+// true
+// ""
 // true
 // true
 // ""
