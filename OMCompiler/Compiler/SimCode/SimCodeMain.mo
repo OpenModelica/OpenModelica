@@ -435,6 +435,9 @@ algorithm
         // sources directory; mirror the old backend (see createSimCode).
         oldSimCode.fmuTargetName := fmuTarget;
         oldSimCode.fullPathPrefix := Util.hashFileNamePrefix(fileNamePrefix) + ".fmutmp/sources/";
+        if FMI.isFMIVersion20() and oldSimCode.scalarized then
+          oldSimCode := SimCodeUtil.prepareFMI2SimCode(oldSimCode);
+        end if;
         // cref -> value reference map used by the FMU model interface templates (lookupVR).
         oldSimCode.valueReferences := SimCodeUtil.getValueReferenceMapping(oldSimCode.modelInfo);
         // Use the same converted matrix for the C callbacks and FMI capability
@@ -1709,6 +1712,48 @@ public function translateModel "
   Called from other places in the compiler."
   output Boolean success;
   input TranslateModelKind kind;
+  input Absyn.Path className;
+  input String inFileNamePrefix;
+  input Boolean runBackend;
+  input Boolean useDAEMode;
+  input Boolean runSilent;
+  input Option<SimCode.SimulationSettings> inSimSettingsOpt;
+  input Absyn.FunctionArgs args=Absyn.emptyFunctionArgs;
+  output list<String> outLibs;
+  output String outFileDir;
+  output list<tuple<String, Values.Value>> resultValues;
+protected
+  Boolean scalarize = Flags.getConfigBool(Flags.SIM_CODE_SCALARIZE);
+  Boolean scalarizeFMI2;
+algorithm
+  scalarizeFMI2 := Flags.getConfigBool(Flags.NEW_BACKEND) and
+    (Config.simCodeTarget() == "C" or Config.simCodeTarget() == "wasm-jit") and
+    (match kind case TranslateModelKind.FMU() then FMI.isFMIVersion20(); else false; end match);
+  try
+    if scalarizeFMI2 then
+      if Flags.getConfigBool(Flags.RESIZABLE_ARRAYS) then
+        Error.addCompilerError("New Backend FMI 2.0 export requires scalarized code and does not support --resizableArrays.");
+        fail();
+      end if;
+      // FMI 2.0 exports scalar values; the adapter indexes scalar runtime slots.
+      FlagsUtil.setConfigBool(Flags.SIM_CODE_SCALARIZE, true);
+    end if;
+    (success, outLibs, outFileDir, resultValues) := translateModelWork(kind, className,
+      inFileNamePrefix, runBackend, useDAEMode, runSilent, inSimSettingsOpt, args);
+  else
+    if scalarizeFMI2 then
+      FlagsUtil.setConfigBool(Flags.SIM_CODE_SCALARIZE, scalarize);
+    end if;
+    fail();
+  end try;
+  if scalarizeFMI2 then
+    FlagsUtil.setConfigBool(Flags.SIM_CODE_SCALARIZE, scalarize);
+  end if;
+end translateModel;
+
+protected function translateModelWork
+  output Boolean success;
+  input TranslateModelKind kind;
   input Absyn.Path className "path for the model";
   input String inFileNamePrefix;
   input Boolean runBackend "if true, run the backend as well. This will run SimCode and Codegen as well.";
@@ -1876,7 +1921,7 @@ algorithm
   end if;
 
   success := true;
-end translateModel;
+end translateModelWork;
 
 protected function fmuOverheadTime
   "Seconds accumulated on one of the RT_CLOCK_FMU_* clocks, 0 if it never ran."

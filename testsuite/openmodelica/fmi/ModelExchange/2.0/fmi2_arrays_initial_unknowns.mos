@@ -1,12 +1,12 @@
 // name: fmi2_arrays_initial_unknowns.mos
 // keywords: FMI 2.0 export array InitialUnknowns NewBackend
 // status: correct
-// teardown_command: rm -rf fmi2_arrays_initial_unknowns.fmu fmi2_arrays_initial_unknowns.xml fmi2_arrays_initial_unknowns_tmp.xml fmi2_arrays_initial_unknowns.fmutmp/ fmi2_arrays_initial_unknowns.log fmi2_arrays_initial_unknowns_info.json index.html
+// teardown_command: rm -rf fmi2_arrays_initial_unknowns.fmu fmi2_arrays_initial_unknowns.xml fmi2_arrays_initial_unknowns_tmp.xml fmi2_arrays_initial_unknowns.fmutmp/ fmi2_arrays_initial_unknowns.log fmi2_arrays_initial_unknowns_info.json fmi2_variable_indices_mixed.fmu fmi2_variable_indices_mixed.fmutmp/ fmi2_variable_indices_mixed.log fmi2_variable_indices_mixed_info.json index.html
 //
 // FMI 2.0 requires the <InitialUnknowns> element of <ModelStructure> to list
 // all variables that are unknowns during initialization. Regression test for
-// the new backend (non-scalarized) FMU export, which previously emitted an
-// empty <InitialUnknowns>. The fixed-start state x is initial="exact" (a known)
+// the new backend FMU export with scalarization disabled by the user. FMI 2.0
+// normalizes the scalar runtime layout. The fixed-start state x is initial="exact" (a known)
 // and must be excluded; the output y and the state derivative der(x) are
 // calculated and must be listed.
 
