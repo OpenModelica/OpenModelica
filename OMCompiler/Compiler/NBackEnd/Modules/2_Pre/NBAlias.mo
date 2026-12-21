@@ -1655,9 +1655,7 @@ protected
 
       // time, parameter or constant found (nothing happens)
       case Expression.CREF()
-        guard((BVariable.isParamOrConst(BVariable.getVarPointer(exp.cref, sourceInfo())) and not hasVariableSubscript(exp.cref))
-          or ComponentRef.isTime(exp.cref)
-          or Variable.isTopLevelInput(BVariable.getVar(exp.cref, sourceInfo())))
+        guard((BVariable.isParamOrConst(BVariable.getVarPointer(exp.cref, sourceInfo())) and not hasVariableSubscript(exp.cref)) or ComponentRef.isTime(exp.cref))
       then tpl;
 
       // fail for top level inputs
