@@ -199,13 +199,13 @@ static char* fileUriPath(threadData_t *threadData, char *rest, const char *origU
       rest = authority + n;
     } else {
       omc_assert(threadData, omc_dummyFileInfo, "File URI using hostnames is not supported: %s", origUri);
-      OMC_THROW();
+      return NULL;
     }
   }
   OpenModelica_decode_uri_inplace(rest);
   if (0 == *rest) {
     omc_assert(threadData, omc_dummyFileInfo, "File URI has no path: %s", origUri);
-    OMC_THROW();
+    return NULL;
   }
 #if defined(__MINGW32__) || defined(_MSC_VER)
   if (rest[0] == '/' && hasDriveLetter(rest + 1)) {
@@ -357,7 +357,7 @@ extern modelica_string OpenModelica_uriToFilename_impl(threadData_t *threadData,
 
   if (omc_string_len(uri_om) <= 0) {
     omc_assert(threadData, omc_dummyFileInfo, "Malformed URI (got an empty string)");
-    OMC_THROW();
+    return omc_string_empty;
   }
 
   char* uri = (char*)omc_alloc_interface.malloc_atomic(sizeof(char) * (omc_string_len(uri_om)+1));
@@ -374,12 +374,12 @@ extern modelica_string OpenModelica_uriToFilename_impl(threadData_t *threadData,
     getIdent(uri, buf, &uri);
     if (0 == slashes || 0 == *buf) {
       omc_assert(threadData, omc_dummyFileInfo, "Malformed URI (couldn't get a class name): %s", omc_string_data(uri_om));
-      OMC_THROW();
+      return omc_string_empty;
     }
     dir = lookupDirectoryFromName(buf, threadData->uriLookup);
     if (dir==NULL || omc_string_len(dir)==0) {
       omc_assert(threadData, omc_dummyFileInfo, "Failed to lookup URI (is the package loaded?) %s", omc_string_data(uri_om));
-      OMC_THROW();
+      return omc_string_empty;
     }
     if (resourcesDir) {
       if (omc_string_len(dir)+2+strlen(resourcesDir) >= PATH_MAX) {
@@ -406,13 +406,13 @@ extern modelica_string OpenModelica_uriToFilename_impl(threadData_t *threadData,
       if (0 == *buf) {
         if (*uri == '.') {
           omc_assert(threadData, omc_dummyFileInfo, "Malformed URI (double dot in class name): %s", omc_string_data(uri_om));
-          OMC_THROW();
+          return omc_string_empty;
         }
         break; /* / or end of string */
       }
       if (omc_string_len(dir)+strlen(buf)+1 >= PATH_MAX) {
         omc_assert(threadData, omc_dummyFileInfo, "Failed to resolve URI; path longer than PATH_MAX(%d): %s", PATH_MAX, omc_string_data(uri_om));
-        OMC_THROW();
+        return omc_string_empty;
       }
       /* Move the found ident last in the path */
       memmove(buf+omc_string_len(dir)+1, buf, strlen(buf)+1);
@@ -438,11 +438,15 @@ extern modelica_string OpenModelica_uriToFilename_impl(threadData_t *threadData,
     return uriToFilenameRegularPaths(dir, omc_string_data(dir), buf, omc_string_data(uri_om), NULL);
   }
   if (0==strncasecmp(uri, "file:", 5)) {
-    return uriToFilenameRegularPaths(NULL, fileUriPath(threadData, uri+5, omc_string_data(uri_om)), buf, omc_string_data(uri_om), resourcesDir);
+    char *path = fileUriPath(threadData, uri+5, omc_string_data(uri_om));
+    if (!path) {
+      return omc_string_empty;
+    }
+    return uriToFilenameRegularPaths(NULL, path, buf, omc_string_data(uri_om), resourcesDir);
   }
   if (strstr(uri, "://")) {
     omc_assert(threadData, omc_dummyFileInfo, "Unknown URI schema: %s", omc_string_data(uri_om));
-    OMC_THROW();
+    return omc_string_empty;
   }
 
   return uriToFilenameRegularPaths(uri_om, uri, buf, omc_string_data(uri_om), resourcesDir);

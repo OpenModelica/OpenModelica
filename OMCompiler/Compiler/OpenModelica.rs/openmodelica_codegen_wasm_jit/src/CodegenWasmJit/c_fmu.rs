@@ -95,12 +95,6 @@ pub(super) fn link_component(model: &CModel) -> Result<Vec<u8>> {
     }
     l.library("libSimulationRuntimeRust.so", runtime, false)
         .map_err(link_err)?;
-    l.library(
-        "om_ext_native.so",
-        &natives_bridge(natives_table(model).is_some())?,
-        false,
-    )
-    .map_err(link_err)?;
     l.library("model", &model.wasm, false).map_err(link_err)?;
     l.library("libc.so", LIBC_PIC(), false).map_err(link_err)?;
     l.encoder()
@@ -109,122 +103,11 @@ pub(super) fn link_component(model: &CModel) -> Result<Vec<u8>> {
     l.encode().map_err(link_err)
 }
 
-/// The marshalling table of the model's native externals stub, if it has one.
-fn natives_table(model: &CModel) -> Option<String> {
-    model.libs.iter().find_map(|l| {
-        openmodelica_wasm_jit::dylink::custom_section(&l.bytes, super::ext_libs::NATIVES_SECTION)
-            .map(|t| String::from_utf8_lossy(t).into_owned())
-    })
-}
-
-/// What the FMU runtime calls `om:ext/native` through: the import itself when the
-/// model has native externals, else a trap, so only such an FMU imports it.
-fn natives_bridge(serves: bool) -> Result<Vec<u8>> {
-    const RAW: &str = "omc_ext_native_call_raw";
-    let mut types = we::TypeSection::new();
-    types.ty().function([we::ValType::I32; 4], []);
-    let mut m = we::Module::new();
-    m.section(&types);
-    if serves {
-        let mut imports = we::ImportSection::new();
-        imports.import("om:ext/native@0.1.0", "call", we::EntityType::Function(0));
-        let mut exports = we::ExportSection::new();
-        exports.export(RAW, we::ExportKind::Func, 0);
-        m.section(&imports).section(&exports);
-    } else {
-        let mut functions = we::FunctionSection::new();
-        functions.function(0);
-        let mut exports = we::ExportSection::new();
-        exports.export(RAW, we::ExportKind::Func, 0);
-        let mut code = we::CodeSection::new();
-        let mut f = we::Function::new([]);
-        f.instruction(&we::Instruction::Unreachable);
-        f.instruction(&we::Instruction::End);
-        code.function(&f);
-        m.section(&functions).section(&exports).section(&code);
-    }
-    let mut bytes = add_dylink0_sized(&m.finish(), 0, 0, 0);
-    if serves {
-        let mut resolve = wit_parser::Resolve::default();
-        let world = resolve
-            .push_str(
-                "om-ext.wit",
-                include_str!("../../../openmodelica_fmi3_wasm/wit/deps/om-ext/native.wit"),
-            )
-            .and_then(|_| {
-                resolve.push_str(
-                    "bridge.wit",
-                    "package om:bridge; world bridge { import om:ext/native@0.1.0; }",
-                )
-            })
-            .and_then(|pkg| resolve.select_world(&[pkg], Some("bridge")))
-            .map_err(link_err)?;
-        wit_component::embed_component_metadata(
-            &mut bytes,
-            &resolve,
-            world,
-            wit_component::StringEncoding::UTF8,
-            false,
-        )
-        .map_err(link_err)?;
-    }
-    Ok(bytes)
-}
-
-/// The FMU's copy of the natives table, its libraries named by file name, and the
-/// libraries for this machine's platform.
-fn natives_entries(table: &str, version: &str) -> Result<Vec<(String, Vec<u8>)>> {
-    let dir = native_fmu::fmi_dir(natives_platform()?, version);
-    let (shipped, mut entries) = native_libraries(table, &format!("binaries/{dir}"))?;
-    entries.push((NATIVE_TABLE.to_string(), shipped.into_bytes()));
-    Ok(entries)
-}
-
-/// This machine's platform, whose native code the FMU's external functions run.
-fn natives_platform() -> Result<&'static native_fmu::Platform> {
-    native_fmu::host_platform().ok_or_else(|| {
-        record_error("CodegenWasmJit: this platform cannot serve native external functions from an FMU".to_string());
-        "CodegenWasmJit: no native platform for the FMU's external functions"
-    })
-}
-
-/// The natives table with its libraries named by file name, and the libraries
-/// as entries under `dir`.
-fn native_libraries(table: &str, dir: &str) -> Result<(String, Vec<(String, Vec<u8>)>)> {
-    let mut entries = Vec::new();
-    let mut shipped = String::new();
-    for line in table.lines() {
-        match line.strip_prefix("lib ") {
-            Some(path) => {
-                let file = std::path::Path::new(path)
-                    .file_name()
-                    .map(|f| f.to_string_lossy().into_owned())
-                    .unwrap_or_else(|| path.to_string());
-                let bytes = std::fs::read(path).map_err(|e| {
-                    record_error(format!("CodegenWasmJit: cannot read {path}: {e}"));
-                    "CodegenWasmJit: cannot read a native external library"
-                })?;
-                entries.push((format!("{dir}/{file}"), bytes));
-                shipped.push_str(&format!("lib {file}\n"));
-            }
-            None => {
-                shipped.push_str(line);
-                shipped.push('\n');
-            }
-        }
-    }
-    Ok((shipped, entries))
-}
-
 /// Where an unzipped export keeps what an OpenModelica importer links itself:
-/// the model module, its own libraries in `lib/`, and the native code of its
-/// external functions in a directory per platform. The FMU needs it to run, so
+/// the model module and its own libraries in `lib/`. The FMU needs it to run, so
 /// it goes under `resources/` (FMI 3.0.1, section 2.5.1.5); any tool may delete
 /// what is in `extra/` (section 2.5.1.6).
 pub(super) const LINKED_DIR: &str = "resources/org.openmodelica.wasm-jit";
-
-/// `openmodelica_ext_native::TABLE_FILE` in the FMU.
-const NATIVE_TABLE: &str = "resources/native_externals.txt";
 
 /// `CodegenWasmJit.emitFmu`.
 #[allow(clippy::too_many_arguments)]
@@ -280,7 +163,7 @@ fn emit(
     }
     let errs_before = openmodelica_util::Error::getNumErrorMessages();
     let outcome = (|| -> Result<()> {
-        let model = super::c_model::compile(sim_code, guid, linearization)?;
+        let model = super::ext_libs::for_wasm_fmu(|| super::c_model::compile(sim_code, guid, linearization))?;
         export_phase("FMU model module");
         let bare = fmu_directory();
         let version = fmi_version();
@@ -335,10 +218,6 @@ fn emit(
                     .map_or_else(|| lib.name.clone(), |f| f.to_string_lossy().into_owned());
                 entries.push((format!("{LINKED_DIR}/lib/{file}"), lib.bytes.clone()));
             }
-            if let Some(table) = natives_table(&model) {
-                let dir = format!("{LINKED_DIR}/{}", natives_platform()?.fmi);
-                entries.extend(native_libraries(&table, &dir)?.1);
-            }
         } else if version == "2.0" {
             if requested_native_platforms().is_empty() {
                 record_error(format!(
@@ -353,19 +232,6 @@ fn emit(
                 "resources/fmi2vr.json".to_string(),
                 fmi2_vr_offsets(sim_code)?.into_bytes(),
             ));
-            if let Some(table) = natives_table(&model) {
-                entries.extend(natives_entries(&table, &version)?);
-            }
-            entries.push((format!("resources/{model_id}.wasm"), component));
-        } else if let Some(table) = natives_table(&model) {
-            // It imports `om:ext/native`, which no fmi-ls-wasm host defines.
-            let _ = openmodelica_util::Error::addCompilerNotification(ArcStr::from(format!(
-                "This FMU calls `external \"C\"` functions of a platform library, so its wasm binary \
-                 imports `om:ext/native`, which fmi-ls-wasm does not define. It is at \
-                 `resources/{model_id}.wasm` rather than `binaries/wasm32-wasip2/`, and runs only \
-                 in an OpenModelica host or through one of the FMU's native platform binaries."
-            )));
-            entries.extend(natives_entries(&table, &version)?);
             entries.push((format!("resources/{model_id}.wasm"), component));
         } else {
             entries.push((format!("binaries/wasm32-wasip2/{model_id}.wasm"), component));

@@ -398,9 +398,9 @@ Q_DECL_UNUSED static const char *const fmiGuideTexts[] = {
   //: setting platforms, option dynamic
   QT_TRANSLATE_NOOP("FMIGuide", "This platform, dynamically linked"),
   //: setting platforms, option cross
-  QT_TRANSLATE_NOOP("FMIGuide", "Cross-compiled with Docker"),
+  QT_TRANSLATE_NOOP("FMIGuide", "Cross-compiled for another platform"),
   //: setting platforms, option cross, how to select it
-  QT_TRANSLATE_NOOP("FMIGuide", "Replace the host triple by the one of the target."),
+  QT_TRANSLATE_NOOP("FMIGuide", "Name the platform of the target, e.g. aarch64-linux. With the C target, a cross compiler of the PATH compiles it."),
   //: setting platforms, option source
   QT_TRANSLATE_NOOP("FMIGuide", "No binaries, source code only"),
   //: setting platforms, option source, how to select it

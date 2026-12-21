@@ -82,18 +82,23 @@ mod c_fmu;
 #[path = "CodegenWasmJit/c_model.rs"]
 mod c_model;
 pub use c_fmu::emitFmu;
-#[cfg(all(feature = "native", not(target_arch = "wasm32")))]
+#[cfg(feature = "native")]
 #[path = "CodegenWasmJit/c_src.rs"]
 mod c_src;
-#[cfg(all(feature = "native", not(target_arch = "wasm32")))]
+#[cfg(feature = "native")]
 #[path = "CodegenWasmJit/clif.rs"]
 mod clif;
+#[cfg(feature = "native")]
+#[path = "CodegenWasmJit/fmu_link.rs"]
+mod fmu_link;
 #[cfg(all(feature = "native", not(target_arch = "wasm32")))]
 #[path = "CodegenWasmJit/link.rs"]
 mod link;
 #[cfg(all(feature = "llvm", not(target_arch = "wasm32")))]
 #[path = "CodegenWasmJit/llvm.rs"]
 mod llvm;
+#[path = "CodegenWasmJit/machine.rs"]
+mod machine;
 #[path = "CodegenWasmJit/native.rs"]
 mod native;
 #[path = "CodegenWasmJit/native_glue.rs"]

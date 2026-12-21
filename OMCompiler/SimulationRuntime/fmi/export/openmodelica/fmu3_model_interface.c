@@ -900,12 +900,8 @@ static fmi3Status fmu3GetDirectionalDerivative(fmiXComponent c,
   }
 
   /***************************************/
-  /* This code assumes that the FMU variables are always sorted,
-     states first and then derivatives.
-     This is true for the actual OMC FMUs.
-     The input values references are mapped with mapInputReference2InputNumber
-     and mapOutputReference2OutputNumber functions
-  */
+  /* The old backend orders states before derivatives and maps inputs/outputs
+     separately. The new backend uses the generated Jacobian axis indices. */
   /* eval constant part of jacobian */
   /* TODO: Evaluate only once for one evaluation of jacobian */
   if (comp->fmiDerJac->constColEqns != NULL) {
@@ -917,19 +913,19 @@ static fmi3Status fmu3GetDirectionalDerivative(fmiXComponent c,
     comp->fmiDerJac->seedVars[i]=0;
   }
   for (i=0;i<nKnown; i++) {
-// if we use the new backend
-#ifdef FMI3_DIRECTIONAL_NB_MAP
-    int idx = mapDirectionalReference2KnownNumber(vKnown_ref[i]);
-#else
-    int idx = vKnown_ref[i];
-    /* if idx is > nStates it's an input so we need a mapping */
-    if (idx >= modelData->nStates){
-      idx = mapInputReference2InputNumber(vKnown_ref[i]);
-      if (idx < 0 && isKnownWithoutColumn(modelData, vKnown_ref[i]))
-        continue;
-      idx = idx < 0 ? independent : modelData->nStates + idx;
+    int idx;
+    if (omc_fmu_model.fmi3DirectionalUsesJacobianMap) {
+      idx = mapValueReference(&omc_fmu_model.directionalKnowns, vKnown_ref[i]);
+    } else {
+      idx = vKnown_ref[i];
+      /* if idx is > nStates it's an input so we need a mapping */
+      if (idx >= modelData->nStates){
+        idx = mapValueReference(&omc_fmu_model.realInputs, vKnown_ref[i]);
+        if (idx < 0 && isKnownWithoutColumn(modelData, vKnown_ref[i]))
+          continue;
+        idx = idx < 0 ? independent : modelData->nStates + idx;
+      }
     }
-#endif
     if (vrOutOfRange(comp, "omcGetDirectionalDerivative input index", idx, independent))
       return fmi3Error;
     /* Put the supplied value in the seeds */
@@ -943,26 +939,27 @@ static fmi3Status fmu3GetDirectionalDerivative(fmiXComponent c,
 
   /* Write the results to dvUnknown array */
   for (i=0;i<nUnknown; i++) {
-#ifdef FMI3_DIRECTIONAL_NB_MAP
-    /* State outputs have identity rows, not differentiated defining equations. */
-    if (vUnknown_ref[i] < modelData->nStates &&
-        (int)mapOutputReference2OutputNumber(vUnknown_ref[i]) >= 0) {
-      int idx = mapDirectionalReference2KnownNumber(vUnknown_ref[i]);
-      if (vrOutOfRange(comp, "omcGetDirectionalDerivative state output index", idx, independent))
-        return fmi3Error;
-      dvUnknown[i] = comp->fmiDerJac->seedVars[idx];
-      continue;
+    int idx;
+    if (omc_fmu_model.fmi3DirectionalUsesJacobianMap) {
+      /* State outputs have identity rows, not differentiated defining equations. */
+      if (vUnknown_ref[i] < modelData->nStates &&
+          mapValueReference(&omc_fmu_model.realOutputs, vUnknown_ref[i]) >= 0) {
+        idx = mapValueReference(&omc_fmu_model.directionalKnowns, vUnknown_ref[i]);
+        if (vrOutOfRange(comp, "omcGetDirectionalDerivative state output index", idx, independent))
+          return fmi3Error;
+        dvUnknown[i] = comp->fmiDerJac->seedVars[idx];
+        continue;
+      }
+      idx = mapValueReference(&omc_fmu_model.directionalUnknowns, vUnknown_ref[i]);
+    } else {
+      /* derivatives are behind the states */
+      idx = vUnknown_ref[i] - modelData->nStates;
+      /* if idx is > nStates it's an output so we need a mapping */
+      if (idx >= modelData->nStates){
+        idx = mapValueReference(&omc_fmu_model.realOutputs, vUnknown_ref[i]);
+        idx = idx < 0 ? dependent : modelData->nStates + idx;
+      }
     }
-    int idx = mapDirectionalReference2UnknownNumber(vUnknown_ref[i]);
-#else
-    /* derivatives are behind the states */
-    int idx = vUnknown_ref[i] - modelData->nStates;
-    /* if idx is > nStates it's an output so we need a mapping */
-    if (idx >= modelData->nStates){
-      idx = mapOutputReference2OutputNumber(vUnknown_ref[i]);
-      idx = idx < 0 ? dependent : modelData->nStates + idx;
-    }
-#endif
     if (vrOutOfRange(comp, "omcGetDirectionalDerivative output index", idx, dependent))
       return fmi3Error;
     dvUnknown[i] = comp->fmiDerJac->resultVars[idx];
@@ -1041,12 +1038,12 @@ fmi3Status omcGetAdjointDerivative(ModelInstance* c,
   for (i=0;i<nUnknown; i++) {
     int idx;
     if (vUnknown_ref[i] < modelData->nStates &&
-        (int)mapOutputReference2OutputNumber(vUnknown_ref[i]) >= 0) {
+        mapValueReference(&omc_fmu_model.realOutputs, vUnknown_ref[i]) >= 0) {
       /* An output which is itself a state has no defining equation to
        * differentiate. Its identity contribution is added below. */
       continue;
     }
-    idx = mapAdjointReference2UnknownNumber(vUnknown_ref[i]);
+    idx = mapValueReference(&omc_fmu_model.adjointUnknowns, vUnknown_ref[i]);
     if (vrOutOfRange(comp, "omcGetAdjointDerivative seed index", idx, independent))
       return fmi3Error;
     /* Put the supplied value in the seeds */
@@ -1065,7 +1062,7 @@ fmi3Status omcGetAdjointDerivative(ModelInstance* c,
   /* Write results over exactly the knowns included in the generated Jacobian.
    * Do not offset a failed input lookup: -1 + nStates can be a valid state. */
   for (i=0;i<nKnown; i++) {
-    int idx = mapAdjointReference2KnownNumber(vKnown_ref[i]);
+    int idx = mapValueReference(&omc_fmu_model.adjointKnowns, vKnown_ref[i]);
     if (vrOutOfRange(comp, "omcGetAdjointDerivative sensitivity index", idx, dependent))
       return fmi3Error;
     dvKnownSensitivity[i] = comp->fmiDerJacAdj->resultVarsAdj[idx];
@@ -1476,11 +1473,6 @@ fmi3Status fmi3DoStep(fmi3Instance instance, fmi3Float64 currentCommunicationPoi
     fmi3Boolean* eventHandlingNeeded, fmi3Boolean* terminateSimulation, fmi3Boolean* earlyReturn,
     fmi3Float64* lastSuccessfulTime)
 {
-#ifndef OMC_FMI_CO_SIMULATION
-  ModelInstance* comp = fmu3InnerComp(instance);
-  if (!comp) return fmi3Error;
-  return unsupportedFunction(comp, "fmi3DoStep");
-#else
   ModelInstance3 *inst = (ModelInstance3 *)instance;
   ModelInstance* c = fmu3InnerComp(instance);
   fmiXBoolean eventEncountered = fmiXFalse;
@@ -1489,7 +1481,8 @@ fmi3Status fmi3DoStep(fmi3Instance instance, fmi3Float64 currentCommunicationPoi
   fmi3Float64 lastTime = currentCommunicationPoint + communicationStepSize;
   fmi3Status status;
   if (!inst) return fmi3Error;
-  status = doStepInternal(c, (fmi3Float64)currentCommunicationPoint,
+  if (!omc_fmu_model.coSimulation) return unsupportedFunction(c, "fmi3DoStep");
+  status = omc_fmu_model.coSimulation->doStep(c, (fmi3Float64)currentCommunicationPoint,
       (fmi3Float64)communicationStepSize, noSetFMUStatePriorToCurrentPoint,
       inst->eventModeUsed ? fmi3True : fmi3False,
       inst->earlyReturnAllowed ? fmi3True : fmi3False,
@@ -1499,7 +1492,6 @@ fmi3Status fmi3DoStep(fmi3Instance instance, fmi3Float64 currentCommunicationPoi
   if (earlyReturn)          *earlyReturn = early2 ? fmi3True : fmi3False;
   if (lastSuccessfulTime)   *lastSuccessfulTime = (fmi3Float64)lastTime;
   return (fmi3Status)status;
-#endif
 }
 
 /* ---------------------------------------------------------------------------

@@ -216,11 +216,32 @@ pub(crate) fn resolve_ext_libraries(
     Ok(out)
 }
 
+thread_local! {
+    static FOR_WASM_FMU: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+}
+
+const WASM_FMU_HINT: &str = if cfg!(target_arch = "wasm32") {
+    "A wasm FMU contains only WebAssembly."
+} else {
+    "A wasm FMU contains only WebAssembly. --simCodeTarget=cranelift exports an FMU with native code."
+};
+
+/// Runs `f` with native externals refused: a wasm FMU has no native code.
+pub(crate) fn for_wasm_fmu<T>(f: impl FnOnce() -> T) -> T {
+    let before = FOR_WASM_FMU.replace(true);
+    let r = f();
+    FOR_WASM_FMU.set(before);
+    r
+}
+
 /// Whether `external "C"` may be served from anything but a prebuilt wasm library:
 /// platform libraries, archives and compiled `Include` sources. Never in the browser
-/// omc; `OMC_WASM_NATIVE_EXTERNALS=0` makes a native omc refuse them the same way.
+/// omc and never in a wasm FMU; `OMC_WASM_NATIVE_EXTERNALS=0` makes a native omc
+/// refuse them the same way.
 pub(crate) fn native_externals_allowed() -> bool {
-    cfg!(not(target_arch = "wasm32")) && !matches!(std::env::var("OMC_WASM_NATIVE_EXTERNALS").as_deref(), Ok("0"))
+    cfg!(not(target_arch = "wasm32"))
+        && !FOR_WASM_FMU.get()
+        && !matches!(std::env::var("OMC_WASM_NATIVE_EXTERNALS").as_deref(), Ok("0"))
 }
 
 #[cfg(not(target_arch = "wasm32"))]
@@ -713,6 +734,12 @@ pub(crate) fn c_model_libraries(
             unresolved.join("`, `")
         ));
         libs.retain(|l| !is_include(l));
+    } else if !unresolved.is_empty() && FOR_WASM_FMU.get() {
+        record_error(format!(
+            "--simCodeTarget=wasm-jit: the `Include` C sources need `{}`, which no wasm library defines\n  {WASM_FMU_HINT}",
+            unresolved.join("`, `")
+        ));
+        return Err("CodegenWasmJit: external functions not in wasm");
     }
     let defined: HashSet<String> = libs.iter().flat_map(|l| wasm_func_names(&l.1.bytes, true)).collect();
     let missing: Vec<&String> = needed.iter().filter(|n| !defined.contains(*n)).collect();
@@ -735,6 +762,10 @@ pub(crate) fn c_model_libraries(
             text.push_str("\n  ");
             text.push_str(&n);
         }
+        if FOR_WASM_FMU.get() {
+            text.push_str("\n  ");
+            text.push_str(WASM_FMU_HINT);
+        }
         record_error(text);
         return Err("CodegenWasmJit: external functions not in wasm");
     }
@@ -742,6 +773,7 @@ pub(crate) fn c_model_libraries(
 }
 
 /// The custom section of the native stub that holds its marshalling table.
+#[cfg(not(target_arch = "wasm32"))]
 pub(crate) const NATIVES_SECTION: &str = "omc.natives";
 
 /// Serve `missing` from native code: the `Include` sources and the `Library`

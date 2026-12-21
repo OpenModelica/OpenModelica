@@ -145,7 +145,7 @@ constant list<Flags.DebugFlag> allDebugFlags = {
   Flags.LS_ANALYTIC_JACOBIAN,
   Flags.NLS_ANALYTIC_JACOBIAN,
   Flags.INLINE_SOLVER,
-  Flags.HPCOM,
+  Flags.DUMP_RESIZABLE,
   Flags.INITIALIZATION,
   Flags.INLINE_FUNCTIONS,
   Flags.DUMP_SCC_GRAPHML,
@@ -154,7 +154,7 @@ constant list<Flags.DebugFlag> allDebugFlags = {
   Flags.DUMP_DISCRETEVARS_INFO,
   Flags.ADDITIONAL_GRAPHVIZ_DUMP,
   Flags.INFO_XML_OPERATIONS,
-  Flags.HPCOM_DUMP,
+  Flags.DUMP_EVENTS,
   Flags.RESOLVE_LOOPS_DUMP,
   Flags.DISABLE_WINDOWS_PATH_CHECK_WARNING,
   Flags.DISABLE_RECORD_CONSTRUCTOR_OUTPUT,
@@ -163,7 +163,7 @@ constant list<Flags.DebugFlag> allDebugFlags = {
   Flags.PRINT_STRUCTURAL,
   Flags.ITERATION_VARS,
   Flags.ALLOW_RECORD_TOO_MANY_FIELDS,
-  Flags.HPCOM_MEMORY_OPT,
+  Flags.VECTORIZE_BINDINGS,
   Flags.DUMP_SYNCHRONOUS,
   Flags.STRIP_PREFIX,
   Flags.DO_SCODE_DEP,
@@ -197,7 +197,7 @@ constant list<Flags.DebugFlag> allDebugFlags = {
   Flags.DEBUG_DIFFERENTIATION_VERBOSE,
   Flags.FMU_EXPERIMENTAL,
   Flags.DUMP_DGESV,
-  Flags.MULTIRATE_PARTITION,
+  Flags.DUMP_SLICE,
   Flags.DUMP_EXCLUDED_EXP,
   Flags.DEBUG_ALGLOOP_JACOBIAN,
   Flags.DISABLE_JACSCC,
@@ -308,8 +308,8 @@ constant list<Flags.ConfigFlag> allConfigFlags = {
   Flags.SCALARIZE_MINMAX,
   Flags.STRICT,
   Flags.SCALARIZE_BINDINGS,
-  Flags.HPCOM_SCHEDULER,
-  Flags.HPCOM_CODE,
+  Flags.WARN_NON_STANDARD_MODELICA,
+  Flags.INSTALL_MISSING_PACKAGES,
   Flags.MAX_ARRAY_EXPANSION,
   Flags.REPLACE_HOMOTOPY,
   Flags.GENERATE_DYNAMIC_JACOBIAN,
@@ -329,7 +329,7 @@ constant list<Flags.ConfigFlag> allConfigFlags = {
   Flags.RTEARING,
   Flags.FLOW_THRESHOLD,
   Flags.MATRIX_FORMAT,
-  Flags.PARTLINTORN,
+  Flags.FMU_WITH_FMI2,
   Flags.INIT_OPT_MODULES,
   Flags.MAX_MIXED_DETERMINED_INDEX,
   Flags.USE_LOCAL_DIRECTION,
@@ -437,9 +437,7 @@ constant list<Flags.ConfigFlag> allConfigFlags = {
   Flags.FMU_DIRECTORY,
   Flags.FMI_TUNABLE_PARAMETERS,
   Flags.TUNABLE_PARAMETERS,
-  Flags.FMU_WITH_FMI2,
-  Flags.INSTALL_MISSING_PACKAGES,
-  Flags.WARN_NON_STANDARD_MODELICA
+  Flags.OPTIMIZATION_LEVEL
 };
 
 public function new
@@ -718,6 +716,9 @@ algorithm
       if stringGetStringChar(inArg, 3) == "=" then
         // Short flag with argument, i.e. -h=debug.
         restArgs := parseFlag(substring(inArg, 2, len), inFlags, restArgs, ignoreUnknown, flagtype);
+      elseif Util.isIntegerString(substring(inArg, 3, len)) then
+        // Short flag with a number attached, i.e. -O2.
+        restArgs := parseFlag(substring(inArg, 2, 2) + "=" + substring(inArg, 3, len), inFlags, restArgs, ignoreUnknown, flagtype);
       else
         // Long flag used with -, i.e. -help, which is not allowed.
         parseFlag(inArg, Flags.NO_FLAGS(), restArgs, ignoreUnknown);
@@ -1017,7 +1018,7 @@ algorithm
       list<Integer> ilst;
       String et, at;
       list<tuple<String, Integer>> enums;
-      list<String> flags;
+      list<String> flags, strs;
       Flags.ValidOptions options;
 
     // No value, but a boolean flag => enable the flag.
@@ -1061,8 +1062,21 @@ algorithm
       guard not stringEmpty(inValue)
       then Flags.STRING_FLAG(inValue);
 
+    // A multiple-string value with valid options specified.
+    case (_, Flags.STRING_LIST_FLAG(), SOME(options as Flags.STRING_OPTION()))
+      algorithm
+        flags := getValidStringOptions(options);
+        strs := splitCSV(inValue);
+        false := listEmpty(strs);
+        for str in strs loop
+          true := listMember(str, flags);
+        end for;
+      then Flags.STRING_LIST_FLAG(strs);
+
     // A multiple-string value.
-    case (_, Flags.STRING_LIST_FLAG(), _) then Flags.STRING_LIST_FLAG(splitCSV(inValue));
+    case (_, Flags.STRING_LIST_FLAG(), _)
+      guard not isSomeStringOption(validOptions)
+      then Flags.STRING_LIST_FLAG(splitCSV(inValue));
 
     // No value, and an enumeration that spells one of its values "true": the flag
     // used to be a boolean one, so keep --flag meaning --flag=true.
@@ -1986,6 +2000,16 @@ public function configFlagName
 algorithm
   Flags.CONFIG_FLAG(name = name) := inFlag;
 end configFlagName;
+
+protected function isSomeStringOption
+  input Option<Flags.ValidOptions> options;
+  output Boolean b;
+algorithm
+  b := match options
+    case SOME(Flags.STRING_OPTION()) then true;
+    else false;
+  end match;
+end isSomeStringOption;
 
 protected function getValidStringOptions
   input Flags.ValidOptions inOptions;

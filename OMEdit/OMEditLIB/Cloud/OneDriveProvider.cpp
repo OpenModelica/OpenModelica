@@ -44,7 +44,7 @@
 #include <QNetworkRequest>
 #include <QUrlQuery>
 
-namespace {
+namespace onedrive {
 
 const char *const kGraphBase = "https://graph.microsoft.com/v1.0";
 const char *const kAppFolderName = "OpenModelica";
@@ -94,7 +94,7 @@ QUrl itemUrl(const QString &itemId, const QString &suffix = QString())
   return url;
 }
 
-} // namespace
+} // namespace onedrive
 
 OneDriveProvider::OneDriveProvider(OAuth2Client *pOAuth2Client, QNetworkAccessManager *pNetworkAccessManager,
                                    QObject *pParent)
@@ -104,7 +104,7 @@ OneDriveProvider::OneDriveProvider(OAuth2Client *pOAuth2Client, QNetworkAccessMa
 
 CloudReply *OneDriveProvider::userInfo()
 {
-  QUrl url(QStringLiteral("%1/me").arg(QLatin1String(kGraphBase)));
+  QUrl url(QStringLiteral("%1/me").arg(QLatin1String(onedrive::kGraphBase)));
   return send(QNetworkRequest(url), "GET", QByteArray(), [](CloudReply *pReply, const QByteArray &payload) {
     const QJsonObject object = QJsonDocument::fromJson(payload).object();
     RemoteItem account;
@@ -121,7 +121,7 @@ CloudReply *OneDriveProvider::appRootFolder()
     CloudReply *pReply = CloudReply::pending(this);
     RemoteItem item;
     item.id = mAppRootId;
-    item.name = QLatin1String(kAppFolderName);
+    item.name = QLatin1String(onedrive::kAppFolderName);
     item.isFolder = true;
     pReply->setItem(item);
     pReply->finish(CloudError());
@@ -129,9 +129,9 @@ CloudReply *OneDriveProvider::appRootFolder()
   }
 
   CloudReply *pOuter = CloudReply::pending(this);
-  QUrl url(QStringLiteral("%1/me/drive/root:/%2").arg(QLatin1String(kGraphBase), QLatin1String(kAppFolderName)));
+  QUrl url(QStringLiteral("%1/me/drive/root:/%2").arg(QLatin1String(onedrive::kGraphBase), QLatin1String(onedrive::kAppFolderName)));
   CloudReply *pLookup = send(QNetworkRequest(url), "GET", QByteArray(), [](CloudReply *pReply, const QByteArray &payload) {
-    pReply->setItem(itemFromJson(QJsonDocument::fromJson(payload).object()));
+    pReply->setItem(onedrive::itemFromJson(QJsonDocument::fromJson(payload).object()));
   });
   connect(pLookup, &CloudReply::finished, pOuter, [this, pOuter, pLookup]() {
     if (!pLookup->error().isError()) {
@@ -145,7 +145,7 @@ CloudReply *OneDriveProvider::appRootFolder()
       return;
     }
     // First run for this account.
-    CloudReply *pCreate = createFolder(QStringLiteral("root"), QLatin1String(kAppFolderName));
+    CloudReply *pCreate = createFolder(QStringLiteral("root"), QLatin1String(onedrive::kAppFolderName));
     connect(pCreate, &CloudReply::finished, pOuter, [this, pOuter, pCreate]() {
       if (!pCreate->error().isError()) {
         mAppRootId = pCreate->item().id;
@@ -160,9 +160,9 @@ CloudReply *OneDriveProvider::appRootFolder()
 CloudReply *OneDriveProvider::listFolder(const QString &folderId)
 {
   CloudReply *pReply = CloudReply::pending(this);
-  QUrl url(QStringLiteral("%1/me/drive/items/%2/children").arg(QLatin1String(kGraphBase), folderId));
+  QUrl url(QStringLiteral("%1/me/drive/items/%2/children").arg(QLatin1String(onedrive::kGraphBase), folderId));
   QUrlQuery query;
-  query.addQueryItem(QStringLiteral("$select"), QLatin1String(kItemSelect));
+  query.addQueryItem(QStringLiteral("$select"), QLatin1String(onedrive::kItemSelect));
   url.setQuery(query);
   listPage(pReply, url, QList<RemoteItem>());
   return pReply;
@@ -175,7 +175,7 @@ void OneDriveProvider::listPage(CloudReply *pReply, const QUrl &url, const QList
     QList<RemoteItem> items;
     const QJsonArray values = object.value(QStringLiteral("value")).toArray();
     for (const QJsonValue &value : values) {
-      items << itemFromJson(value.toObject());
+      items << onedrive::itemFromJson(value.toObject());
     }
     pInner->setItems(items);
     // Graph hands back a full URL for the next page rather than a token.
@@ -200,12 +200,12 @@ void OneDriveProvider::listPage(CloudReply *pReply, const QUrl &url, const QList
 
 CloudReply *OneDriveProvider::metadata(const QString &itemId)
 {
-  QUrl url = itemUrl(itemId);
+  QUrl url = onedrive::itemUrl(itemId);
   QUrlQuery query;
-  query.addQueryItem(QStringLiteral("$select"), QLatin1String(kItemSelect));
+  query.addQueryItem(QStringLiteral("$select"), QLatin1String(onedrive::kItemSelect));
   url.setQuery(query);
   return send(QNetworkRequest(url), "GET", QByteArray(), [](CloudReply *pReply, const QByteArray &payload) {
-    pReply->setItem(itemFromJson(QJsonDocument::fromJson(payload).object()));
+    pReply->setItem(onedrive::itemFromJson(QJsonDocument::fromJson(payload).object()));
   });
 }
 
@@ -218,10 +218,10 @@ CloudReply *OneDriveProvider::metadata(const QString &itemId)
 CloudReply *OneDriveProvider::download(const QString &fileId)
 {
   CloudReply *pReply = CloudReply::pending(this);
-  CloudReply *pLookup = send(QNetworkRequest(itemUrl(fileId)), "GET", QByteArray(),
+  CloudReply *pLookup = send(QNetworkRequest(onedrive::itemUrl(fileId)), "GET", QByteArray(),
                              [](CloudReply *pInner, const QByteArray &payload) {
     const QJsonObject object = QJsonDocument::fromJson(payload).object();
-    pInner->setItem(itemFromJson(object));
+    pInner->setItem(onedrive::itemFromJson(object));
     pInner->setData(object.value(QStringLiteral("@microsoft.graph.downloadUrl")).toString().toUtf8());
   });
   connect(pLookup, &CloudReply::finished, pReply, [this, pReply, pLookup, fileId]() {
@@ -276,7 +276,7 @@ void OneDriveProvider::fetchUnauthenticated(CloudReply *pReply, const QUrl &url,
 
 void OneDriveProvider::downloadContent(CloudReply *pReply, const QString &fileId)
 {
-  QNetworkRequest request(itemUrl(fileId, QStringLiteral("/content")));
+  QNetworkRequest request(onedrive::itemUrl(fileId, QStringLiteral("/content")));
 #if !defined(__EMSCRIPTEN__)
   // Qt replays the Authorization header onto the redirect; fetch drops it itself,
   // and cannot be stopped at one anyway.
@@ -308,25 +308,25 @@ CloudReply *OneDriveProvider::createFolder(const QString &parentId, const QStrin
   folder.insert(QStringLiteral("@microsoft.graph.conflictBehavior"), QStringLiteral("fail"));
 
   const QUrl url = parentId == QLatin1String("root")
-                       ? QUrl(QStringLiteral("%1/me/drive/root/children").arg(QLatin1String(kGraphBase)))
-                       : itemUrl(parentId, QStringLiteral("/children"));
-  return send(jsonRequest(url), "POST", QJsonDocument(folder).toJson(QJsonDocument::Compact),
+                       ? QUrl(QStringLiteral("%1/me/drive/root/children").arg(QLatin1String(onedrive::kGraphBase)))
+                       : onedrive::itemUrl(parentId, QStringLiteral("/children"));
+  return send(onedrive::jsonRequest(url), "POST", QJsonDocument(folder).toJson(QJsonDocument::Compact),
               [](CloudReply *pReply, const QByteArray &payload) {
-    pReply->setItem(itemFromJson(QJsonDocument::fromJson(payload).object()));
+    pReply->setItem(onedrive::itemFromJson(QJsonDocument::fromJson(payload).object()));
   });
 }
 
 CloudReply *OneDriveProvider::uploadNew(const QString &parentId, const QString &name, const QByteArray &contents)
 {
   CloudReply *pReply = CloudReply::pending(this);
-  if (contents.size() < kUploadSessionThreshold) {
+  if (contents.size() < onedrive::kUploadSessionThreshold) {
     const QUrl url(QStringLiteral("%1/me/drive/items/%2:/%3:/content")
-                       .arg(QLatin1String(kGraphBase), parentId, encodePathSegment(name)));
+                       .arg(QLatin1String(onedrive::kGraphBase), parentId, onedrive::encodePathSegment(name)));
     uploadSmall(pReply, url, contents, QString());
     return pReply;
   }
   const QUrl sessionUrl(QStringLiteral("%1/me/drive/items/%2:/%3:/createUploadSession")
-                            .arg(QLatin1String(kGraphBase), parentId, encodePathSegment(name)));
+                            .arg(QLatin1String(onedrive::kGraphBase), parentId, onedrive::encodePathSegment(name)));
   uploadLarge(pReply, sessionUrl, contents);
   return pReply;
 }
@@ -335,13 +335,13 @@ CloudReply *OneDriveProvider::uploadUpdate(const QString &fileId, const QByteArr
                                            const QString &expectedRevision)
 {
   CloudReply *pReply = CloudReply::pending(this);
-  if (contents.size() < kUploadSessionThreshold) {
-    uploadSmall(pReply, itemUrl(fileId, QStringLiteral("/content")), contents, expectedRevision);
+  if (contents.size() < onedrive::kUploadSessionThreshold) {
+    uploadSmall(pReply, onedrive::itemUrl(fileId, QStringLiteral("/content")), contents, expectedRevision);
     return pReply;
   }
   // An upload session takes no If-Match, so the guard is a conditional metadata
   // read first. Unlike Drive this is the exception rather than the rule.
-  const QUrl sessionUrl = itemUrl(fileId, QStringLiteral("/createUploadSession"));
+  const QUrl sessionUrl = onedrive::itemUrl(fileId, QStringLiteral("/createUploadSession"));
   if (expectedRevision.isEmpty()) {
     uploadLarge(pReply, sessionUrl, contents);
     return pReply;
@@ -373,7 +373,7 @@ void OneDriveProvider::uploadSmall(CloudReply *pReply, const QUrl &url, const QB
     request.setRawHeader("If-Match", expectedRevision.toUtf8());
   }
   CloudReply *pUpload = send(request, "PUT", contents, [](CloudReply *pInner, const QByteArray &payload) {
-    pInner->setItem(itemFromJson(QJsonDocument::fromJson(payload).object()));
+    pInner->setItem(onedrive::itemFromJson(QJsonDocument::fromJson(payload).object()));
   });
   connect(pUpload, &CloudReply::progress, pReply, &CloudReply::progress);
   connect(pUpload, &CloudReply::finished, pReply, [pReply, pUpload]() {
@@ -389,7 +389,7 @@ void OneDriveProvider::uploadLarge(CloudReply *pReply, const QUrl &sessionUrl, c
   QJsonObject body;
   body.insert(QStringLiteral("item"), item);
 
-  CloudReply *pSession = send(jsonRequest(sessionUrl), "POST", QJsonDocument(body).toJson(QJsonDocument::Compact),
+  CloudReply *pSession = send(onedrive::jsonRequest(sessionUrl), "POST", QJsonDocument(body).toJson(QJsonDocument::Compact),
                               [](CloudReply *pInner, const QByteArray &payload) {
     pInner->setData(QJsonDocument::fromJson(payload).object().value(QStringLiteral("uploadUrl")).toString().toUtf8());
   });
@@ -421,7 +421,7 @@ void OneDriveProvider::uploadLarge(CloudReply *pReply, const QUrl &sessionUrl, c
         pReply->finish(classifyError(status, payload, pPut->errorString()));
         return;
       }
-      pReply->setItem(itemFromJson(QJsonDocument::fromJson(payload).object()));
+      pReply->setItem(onedrive::itemFromJson(QJsonDocument::fromJson(payload).object()));
       pReply->finish(CloudError());
     });
   });
@@ -430,7 +430,7 @@ void OneDriveProvider::uploadLarge(CloudReply *pReply, const QUrl &sessionUrl, c
 CloudReply *OneDriveProvider::trashItem(const QString &itemId, const QString &expectedRevision)
 {
   // DELETE on Graph is the recycle bin, not a permanent removal.
-  QNetworkRequest request(itemUrl(itemId));
+  QNetworkRequest request(onedrive::itemUrl(itemId));
   if (!expectedRevision.isEmpty()) {
     request.setRawHeader("If-Match", expectedRevision.toUtf8());
   }
@@ -441,7 +441,7 @@ CloudReply *OneDriveProvider::currentDeltaToken(const QString &rootId)
 {
   CloudReply *pReply = CloudReply::pending(this);
   // token=latest answers with just the token for "now", skipping the listing.
-  QUrl url = itemUrl(rootId, QStringLiteral("/delta"));
+  QUrl url = onedrive::itemUrl(rootId, QStringLiteral("/delta"));
   QUrlQuery query;
   query.addQueryItem(QStringLiteral("token"), QStringLiteral("latest"));
   url.setQuery(query);
@@ -452,7 +452,7 @@ CloudReply *OneDriveProvider::currentDeltaToken(const QString &rootId)
 CloudReply *OneDriveProvider::changes(const QString &rootId, const QString &deltaToken)
 {
   CloudReply *pReply = CloudReply::pending(this);
-  QUrl url = itemUrl(rootId, QStringLiteral("/delta"));
+  QUrl url = onedrive::itemUrl(rootId, QStringLiteral("/delta"));
   QUrlQuery query;
   query.addQueryItem(QStringLiteral("token"), deltaToken);
   url.setQuery(query);
@@ -473,7 +473,7 @@ void OneDriveProvider::deltaPage(CloudReply *pReply, const QUrl &url, const QLis
       if (entry.contains(QStringLiteral("deleted"))) {
         removedIds << entry.value(QStringLiteral("id")).toString();
       } else {
-        items << itemFromJson(entry);
+        items << onedrive::itemFromJson(entry);
       }
     }
     pInner->setItems(items);

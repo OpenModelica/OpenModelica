@@ -43,7 +43,6 @@
 
 #define DEFAULT_CC "@RUNTIMECC@"
 #define DEFAULT_CXX "@CXX@"
-#define DEFAULT_OMPCC "@CC@ @OMPCFLAGS@"
 
 #if defined(__sparc__)
   #define DEFAULT_LINKER "@RUNTIMECC@ -G"

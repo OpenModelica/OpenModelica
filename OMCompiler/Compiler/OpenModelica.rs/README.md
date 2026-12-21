@@ -258,9 +258,7 @@ library is needed:
 - For the C/C++ half: `.cmake/windows-deps.cmake`, which the top-level
   `CMakeLists.txt` includes when cross-compiling to Windows (toggle with
   `OM_WINDOWS_FETCH_DEPS`), fetches the prebuilt MSVC release of OpenBLAS at
-  configure time. It also builds PThreads4W (its vcpkg port is nmake-only and
-  cannot cross from Linux, so it is cloned from its CMake fork, built with the
-  toolchain, and wrapped in a generated `pthreadsConfig.cmake`).
+  configure time.
 - Fortran is off (`-DOM_OMC_ENABLE_FORTRAN=OFF`, and with it
   `OM_OMC_ENABLE_MOO` and `OM_OMC_ENABLE_OPTIMIZATION`): flang can compile
   Fortran to windows-msvc objects but cannot yet link them (no
@@ -376,6 +374,16 @@ answers over a `SharedArrayBuffer`, so serve the bundle with the cross-origin
 isolation headers (`wasm/coi_server.py`) or the platform list stays empty.
 The FMI simulator page uses the same compiler to add native binaries to an FMU
 someone else produced.
+
+The browser omc also exports the FMUs of `--simCodeTarget=cranelift`: it
+compiles the model for each platform and links it with `fmu-lld/lld.wasm`, lld
+built for `wasm32-wasip1`, which `wasm/fmu-lld-worker.js` runs in a worker. The
+linker comes from `-DRUST_OMC_FMU_LLD=<lld.wasm>`, or `-DRUST_OMC_FMU_LLD_KIT=ON`
+downloads the `lld-wasm32-wasip1` kit of build-deps. The runtime libraries of
+the platforms go into `fmu-libs/`, from the OpenModelica installations in
+`-DRUST_OMC_FMU_LIBS=<dir>;<dir>` (a nightly has them for every platform); lld
+fetches each one when it opens it. Without both, the simulator page offers no
+Cranelift export.
 
 The OMPlot page (`wasm/omplot`) plots and compares result files without omc:
 `openmodelica_result_web` wraps `openmodelica_result_files` — the readers and

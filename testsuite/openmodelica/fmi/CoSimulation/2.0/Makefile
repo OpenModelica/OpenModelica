@@ -29,6 +29,7 @@ FmuDiscreteInputEvent.mos \
 FmuThreadCalls.mos \
 FmuOutputWithoutDerivative.mos \
 FmuDirectionalDerivativeExternal.mos \
+FmuSetDebugLogging.mos \
 
 # test that currently fail. Move up when fixed.
 # Run make testfailing
@@ -46,6 +47,7 @@ FmuDiscreteInputEvent.py \
 FmuEquationAssertLog.py \
 FmuExitInitAssert.py \
 FmuNlsSameTime.py \
+FmuSetDebugLogging.py \
 FmuStartEventError.py \
 FmuStepPastStopTime.py \
 FmuThreadCalls.py \

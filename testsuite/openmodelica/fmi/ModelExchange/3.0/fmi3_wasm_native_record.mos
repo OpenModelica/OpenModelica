@@ -3,32 +3,22 @@
 // status: correct
 // suite: wasm
 // setup_command: $OMC_NATIVE_CC $OMC_NATIVE_CFLAGS -I"$OPENMODELICAHOME/include/omc/c" $OMC_NATIVE_EXTLIB_FLAGS -o fmi3_wasm_native_record-f$OMC_NATIVE_EXTLIB_EXT fmi3_wasm_native_record-f.c $OMC_NATIVE_EXTLIB_LIBS
-// teardown_command: rm -rf ExtNativeRecord.fmu ExtNativeRecord_res.mat plain_res.mat art_cs.mat d_cs* om-wasm-include-* fmi3_wasm_native_record-f.o ExtNativeRecord*.log plain*
+// teardown_command: rm -rf ExtNativeRecord.fmu ExtNativeRecord_res.mat plain_res.mat om-wasm-include-* fmi3_wasm_native_record-f.o ExtNativeRecord*.log plain*
 // depends: fmi3_wasm_native_record-f.c
 //
 // An `external "C"` whose implementation is a platform library the wasm side has
 // no build of - the `setup_command` builds it with the host toolchain alone. The
 // `Include` sources can only wrap it, so they compile for wasm with the real entry
-// point left undefined. The functions are served from the host instead, over a
-// table that has to carry the `_Out_` record among the arguments.
-//
-// The plain simulation runs first on purpose: it dlopens the natively built
-// `Include` library into this omc, and the export must still ship that file rather
-// than count the symbol as already resolved.
+// point left undefined. A simulation serves the functions from the host, over a
+// table that has to carry the `_Out_` record among the arguments. A wasm FMU
+// contains only WebAssembly, so its export is refused (#18929).
 
 setCommandLineOptions("--simCodeTarget=wasm-jit"); getErrorString();
 loadFile("fmi3_wasm_native_record.mo"); getErrorString();
 
 simulate(ExtNativeRecord, stopTime=1.0, numberOfIntervals=10, fileNamePrefix="plain"); getErrorString();
 
-setCommandLineOptions("--fmuDirectory=true"); getErrorString();
 buildModelFMU(ExtNativeRecord, fileNamePrefix="ExtNativeRecord", fmuType="me_cs", version="3.0", platforms={"wasm"}); getErrorString();
-
-// The Co-Simulation face runs inside the component, reaching the host for the
-// external and copying the record back out of it.
-simulate(ExtNativeRecord, stopTime=1.0, numberOfIntervals=10, simflags="-s fmi3:cs -r=art_cs.mat", resimulateExecutable="ExtNativeRecord.fmu"); getErrorString();
-
-diffSimulationResults("art_cs.mat", "plain_res.mat", "d_cs", 1e-9, 1e-9);
 
 // Result:
 // true
@@ -44,22 +34,9 @@ diffSimulationResults("art_cs.mat", "plain_res.mat", "d_cs", 1e-9, 1e-9);
 // end SimulationResult;
 // "[openmodelica/fmi/ModelExchange/3.0/fmi3_wasm_native_record.mo:2:3-6:12:writable] Warning: The C struct of record ExtNativeRecord.State is assumed to have the components of the record in the same order. This is deprecated: give the record an Include annotation that defines the struct.
 // "
-// true
 // ""
-// "ExtNativeRecord.fmu"
 // "[openmodelica/fmi/ModelExchange/3.0/fmi3_wasm_native_record.mo:2:3-6:12:writable] Warning: The C struct of record ExtNativeRecord.State is assumed to have the components of the record in the same order. This is deprecated: give the record an Include annotation that defines the struct.
-// Notification: Building FMU for platform 'wasm' (1/1).
-// Notification: Finished FMU for platform 'wasm' (1/1).
+// [openmodelica_codegen_wasm_jit/src/CodegenWasmJit/ext_libs.rs:0:0-0:0:writable] Error: Internal error --simCodeTarget=wasm-jit: the `Include` C sources need `om_state_err`, which no wasm library defines
+//   A wasm FMU contains only WebAssembly. --simCodeTarget=cranelift exports an FMU with native code.
 // "
-// record SimulationResult
-//     resultFile = "art_cs.mat",
-//     simulationOptions = "startTime = 0.0, stopTime = 1.0, numberOfIntervals = 10, tolerance = 1e-6, method = 'auto', fileNamePrefix = 'ExtNativeRecord', options = '', outputFormat = 'mat', variableFilter = '.*', cflags = '', simflags = '-s fmi3:cs -r=art_cs.mat'",
-//     messages = "LOG_STDOUT        | info    | wasm artifact loaded (model module linked against the cached FMU runtime)
-// LOG_STDOUT        | info    | CoSimulation instantiated
-// LOG_STDOUT        | info    | CoSimulation run: 500 communication steps, 0 events, 0 early returns, 501 samples
-// LOG_SUCCESS       | info    | The simulation finished successfully.
-// "
-// end SimulationResult;
-// ""
-// (true, {})
 // endResult

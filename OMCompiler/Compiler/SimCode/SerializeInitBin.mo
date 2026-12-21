@@ -68,7 +68,7 @@ import UnorderedSet;
 import Util;
 import Vector;
 
-constant Integer VERSION = 3;
+constant Integer VERSION = 4;
 constant Integer SECTION_STRINGS = 1;
 constant Integer SECTION_MODEL = 2;
 constant Integer SECTION_EXPERIMENT = 3;
@@ -767,8 +767,9 @@ end jacobians;
 function jacobian
   "A Jacobian: of the old backend its sparsity pattern and coloring from omc,
    for each column the start of its rows, the row indices and the color of
-   each column (from 1); and its nonlinear pattern as
-   generateStaticNonlinearData builds it. Nothing if it has neither."
+   each column (from 1); and its nonlinear pattern by variable: the start of
+   the equations of each variable and the equation indices. Nothing if it has
+   neither."
   input SimCode.JacobianMatrix jac;
   input String name;
   input Columns c;
@@ -814,10 +815,11 @@ algorithm
   end if;
   nonlinearStart := Vector.size(c.indices);
   if not listEmpty(jac.nonlinear) then
-    pushNonlinear(jac.nonlinear, jac.nonlinearT, c);
+    pushCounts(jac.nonlinear, c);
+    pushEntries(jac.nonlinear, c);
   end if;
   for v in {internString(name, c), listLength(pattern), nnz, color, start,
-            listLength(jac.nonlinearT), listLength(jac.nonlinear), lengthEntries(jac.nonlinear), nonlinearStart} loop
+            listLength(jac.nonlinear), listLength(jac.nonlinearT), lengthEntries(jac.nonlinear), nonlinearStart} loop
     Vector.push(c.jacobians, v);
   end for;
   written := true;
@@ -847,43 +849,6 @@ algorithm
     end for;
   end for;
 end pushEntries;
-
-function pushNonlinear
-  "indexVar, indexEqn, columns and rows as generateStaticNonlinearData fills
-   them: both index vectors from the counts of nonlinearT, the columns from
-   nonlinearT, the rows from nonlinear; each as long as the runtime copies."
-  input list<tuple<Integer, list<Integer>>> nonlinear;
-  input list<tuple<Integer, list<Integer>>> nonlinearT;
-  input Columns c;
-protected
-  Integer start = Vector.size(c.indices), numVars = listLength(nonlinearT);
-  list<Integer> starts;
-algorithm
-  pushCounts(nonlinearT, c);
-  starts := list(Vector.getNoBounds(c.indices, start + k) for k in 1:numVars + 1);
-  pushPadded(starts, listLength(nonlinear) + 1, c);
-  pushPadded(List.flatten(list(Util.tuple22(element) for element in nonlinearT)), lengthEntries(nonlinear), c);
-  pushEntries(nonlinear, c);
-end pushNonlinear;
-
-function pushPadded
-  "The first n values, with zeros after the end of the list."
-  input list<Integer> values;
-  input Integer n;
-  input Columns c;
-protected
-  list<Integer> rest = values;
-  Integer v;
-algorithm
-  for k in 1:n loop
-    if listEmpty(rest) then
-      Vector.push(c.indices, 0);
-    else
-      v :: rest := rest;
-      Vector.push(c.indices, v);
-    end if;
-  end for;
-end pushPadded;
 
 function lengthEntries
   input list<tuple<Integer, list<Integer>>> pattern;

@@ -12,7 +12,6 @@ openmodelica_ast.workspace = true
 openmodelica_backend.workspace = true
 openmodelica_backend_opt.workspace = true
 openmodelica_backend_pipeline.workspace = true
-openmodelica_hpcom.workspace = true
 openmodelica_simcode.workspace = true
 openmodelica_backend_tools.workspace = true
 openmodelica_backend_types.workspace = true
@@ -33,7 +32,6 @@ openmodelica_codegen_c = { workspace = true, optional = true }
 openmodelica_codegen_cfunctions.workspace = true
 openmodelica_codegen_wasm_jit.workspace = true
 openmodelica_codegen_cpp = { workspace = true, optional = true }
-openmodelica_codegen_cpp_ext = { workspace = true, optional = true }
 openmodelica_dump_extra.workspace = true
 openmodelica_frontend.workspace = true
 openmodelica_frontend_base.workspace = true
@@ -65,7 +63,7 @@ match_deref.workspace = true
 # the modelDescription.xml templates alone (what the wasm FMU export needs);
 # `codegen_fmu_c` is the FMU C export, which builds on `codegen_c`.
 default = ["cpp", "codegen_c", "codegen_fmu_c"]
-cpp = ["dep:openmodelica_codegen_cpp", "dep:openmodelica_codegen_cpp_ext"]
+cpp = ["dep:openmodelica_codegen_cpp"]
 codegen_c = ["dep:openmodelica_codegen_c"]
 codegen_fmu = ["dep:openmodelica_codegen_fmu"]
 codegen_fmu_c = ["dep:openmodelica_codegen_fmu_c", "codegen_fmu", "codegen_c"]

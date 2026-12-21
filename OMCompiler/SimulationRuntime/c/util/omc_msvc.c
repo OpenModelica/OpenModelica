@@ -532,6 +532,44 @@ char *realpath(const char *path, char resolved_path[PATH_MAX])
 
 #endif /* mingw and msvc */
 
+#if defined(_MSC_VER) && defined(OM_HAVE_PTHREADS)
+
+#include <errno.h>
+
+static BOOL CALLBACK omc_once_call(PINIT_ONCE once, PVOID routine, PVOID *context)
+{
+  ((void (*)(void))routine)();
+  return TRUE;
+}
+
+int pthread_once(pthread_once_t *once, void (*routine)(void))
+{
+  return InitOnceExecuteOnce((PINIT_ONCE)once, omc_once_call, (PVOID)routine, NULL) ? 0 : EINVAL;
+}
+
+/* Index + 1: a key of 0 is one that pthread_key_create has not set. */
+int pthread_key_create(pthread_key_t *key, void (*destructor)(void *))
+{
+  DWORD index = FlsAlloc((PFLS_CALLBACK_FUNCTION)destructor);
+  if (index == FLS_OUT_OF_INDEXES) {
+    return EAGAIN;
+  }
+  *key = (pthread_key_t)(ULONG_PTR)(index + 1);
+  return 0;
+}
+
+void *pthread_getspecific(pthread_key_t key)
+{
+  return FlsGetValue((DWORD)((ULONG_PTR)key - 1));
+}
+
+int pthread_setspecific(pthread_key_t key, const void *value)
+{
+  return FlsSetValue((DWORD)((ULONG_PTR)key - 1), (PVOID)value) ? 0 : EINVAL;
+}
+
+#endif
+
 #ifdef __cplusplus
 }
 #endif

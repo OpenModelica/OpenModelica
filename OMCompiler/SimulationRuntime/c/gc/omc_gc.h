@@ -42,7 +42,7 @@ extern "C" {
 #endif
 
 #include <stdlib.h>
-#if defined(OM_HAVE_PTHREADS)
+#if defined(OM_HAVE_PTHREADS) && !defined(_MSC_VER) && !defined(OMC_UCRT_RUNTIME)
 #include <pthread.h>
 #endif
 #include <setjmp.h>
@@ -183,12 +183,6 @@ static inline void* mmc_check_out_of_memory(void *ptr)
 #define GC_free                           omc_rc_release
 #define nofree                            OMC_STATIC_ALLOC_IFACE.free_string_persist
 #define GC_malloc_atomic_ignore_off_page  OMC_STATIC_ALLOC_IFACE.malloc_atomic
-#endif
-
-/* Generated HPCOM code starts its ODE threads with these. */
-#if defined(OM_HAVE_PTHREADS)
-#define omc_pthread_create pthread_create
-#define omc_pthread_join   pthread_join
 #endif
 
 #include "../openmodelica_types.h"

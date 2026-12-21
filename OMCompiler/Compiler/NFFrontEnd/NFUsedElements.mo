@@ -1969,12 +1969,6 @@ protected
         then
           ();
 
-      case SCode.ALG_FAILURE()
-        algorithm
-          walkStatements(stmt.stmts, scope, walk);
-        then
-          ();
-
       case SCode.ALG_TRY()
         algorithm
           walkStatements(stmt.body, scope, walk);

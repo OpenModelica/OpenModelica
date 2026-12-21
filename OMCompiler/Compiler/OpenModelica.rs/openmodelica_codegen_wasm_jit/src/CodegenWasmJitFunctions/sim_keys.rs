@@ -319,7 +319,7 @@ pub(crate) fn const_index_value(exp: &DAE::Exp) -> Option<i32> {
 /// `(base cref key, subscript index expressions)`. Unlike [`sim_cref_key`], those
 /// subscripts need not be constant; this backs the dynamic array-element path
 /// (e.g. a `for`-loop iterator index). `None` for a plain scalar or a slice.
-pub(super) fn array_ref_of(cr: &DAE::ComponentRef) -> Result<Option<(String, Vec<metamodelica::Ref<DAE::Exp>>)>> {
+pub(crate) fn array_ref_of(cr: &DAE::ComponentRef) -> Result<Option<(String, Vec<metamodelica::Ref<DAE::Exp>>)>> {
     use DAE::ComponentRef as C;
     let mut base = String::new();
     let mut exps = Vec::new();

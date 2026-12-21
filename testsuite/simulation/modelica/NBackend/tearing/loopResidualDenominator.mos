@@ -1,0 +1,39 @@
+// name: loopResidualDenominator
+// keywords: NewBackend, tearing
+// status: correct
+// teardown_command: rm -f LoopResidualDenominator LoopResidualDenominator_* LoopResidualDenominator.log LoopResidualDenominator.c LoopResidualDenominator.o LoopResidualDenominator.makefile LoopResidualDenominator.libs
+//
+// The loop residuals T3 - (L + a)/r and T6 - (L + b)/r are multiplied by r.
+// They are then linear, and Newton finds the solution with r < 0 from the start value r > 0.
+
+loadString("
+model LoopResidualDenominator
+  parameter Real a = 0.2, b = 0.07, T3 = 31.4, T6 = 35.1;
+  parameter Real r(fixed = false, start = 0.001);
+  parameter Real L(fixed = false, start = 0.1);
+initial equation
+  T3 = (L + a)/r;
+  T6 = (L + b)/r;
+end LoopResidualDenominator;
+"); getErrorString();
+
+setCommandLineOptions("--newBackend"); getErrorString();
+simulate(LoopResidualDenominator, stopTime = 0.1); getErrorString();
+val(r, 0.0);
+val(L, 0.0);
+// Result:
+// true
+// ""
+// true
+// ""
+// record SimulationResult
+//     resultFile = "LoopResidualDenominator_res.mat",
+//     simulationOptions = "startTime = 0.0, stopTime = 0.1, numberOfIntervals = 500, tolerance = 1e-6, method = 'auto', fileNamePrefix = 'LoopResidualDenominator', options = '', outputFormat = 'mat', variableFilter = '.*', cflags = '', simflags = ''",
+//     messages = "LOG_SUCCESS       | info    | The initialization finished successfully without homotopy method.
+// LOG_SUCCESS       | info    | The simulation finished successfully.
+// "
+// end SimulationResult;
+// ""
+// -0.0351351351351351
+// -1.3032432432432424
+// endResult

@@ -1191,7 +1191,7 @@ public
           status := if Type.isArray(ComponentRef.getSubscriptedType(fixed_cref, true)) and not Expression.containsCref(residual, fixed_cref)
             and not listEmpty(Equation.collectCrefs(eqn, function Slice.getSliceCandidates(name = ComponentRef.stripSubscriptsAll(fixed_cref))))
             then Status.IMPLICIT else Status.UNSOLVABLE;
-        elseif not Expression.containsCref(derivative, fixed_cref) then
+        elseif not (Expression.containsCref(derivative, fixed_cref) or containsRecordOf(derivative, fixed_cref)) then
           // If eqn is linear in cref:
           eqn := solveLinear(eqn, residual, derivative, diffArgs, fixed_cref);
           // If the derivative is negative, invert possible inequality sign
@@ -1461,6 +1461,20 @@ protected
     end match;
   end replaceUndelayed;
 
+  function containsRecordOf
+    "true if exp contains a record that has cref as a field"
+    input Expression exp;
+    input ComponentRef cref;
+    output Boolean b = false;
+  protected
+    ComponentRef prefix = cref;
+  algorithm
+    while not b and ComponentRef.isCref(prefix) loop
+      prefix := ComponentRef.rest(prefix);
+      b := ComponentRef.isCref(prefix) and Expression.containsCref(exp, prefix);
+    end while;
+  end containsRecordOf;
+
   function solveUnique
     "author: linuslangenkamp
     solves a generic equation in terms of a cref that is contained only once
@@ -1491,7 +1505,8 @@ protected
           exp_with := rhs;
           exp_without := lhs;
         elseif not is_in_lhs and not is_in_rhs then
-          status := Status.UNSOLVABLE;
+          // a field of a record that occurs as a whole, e.g. f(r) for r.x, can only be solved implicitly
+          status := if containsRecordOf(lhs, cref) or containsRecordOf(rhs, cref) then Status.IMPLICIT else Status.UNSOLVABLE;
         end if;
       then (exp_with, exp_without);
 
@@ -1763,12 +1778,7 @@ protected
       case Expression.BINARY() algorithm
         (crefFoundInRecursion, inverseInstructions, status) := solveUniqueFindInstructionsMultary(substExp,
                                Expression.MULTARY({exp.exp1, exp.exp2}, {}, exp.operator), cref, crefFound, inverseInstructions);
-        if status == Status.IMPLICIT then
-          return;
-        end if;
-        if crefFoundInRecursion then
-          crefFound := true;
-        end if;
+        crefFound := crefFound or (crefFoundInRecursion and status <> Status.IMPLICIT);
         then ();
       else algorithm
         Error.addMessage(Error.INTERNAL_ERROR, {getInstanceName() + " can only be called for Expression.BINARY with commutative operator."});
@@ -1790,12 +1800,7 @@ protected
     () := match exp
       case Expression.CAST() algorithm
         (crefFoundInRecursion, inverseInstructions, status) := solveUniqueFindInstructions(exp.exp, cref, crefFound, inverseInstructions);
-        if status == Status.IMPLICIT then
-          return;
-        end if;
-        if crefFoundInRecursion then
-          crefFound := true;
-        end if;
+        crefFound := crefFound or (crefFoundInRecursion and status <> Status.IMPLICIT);
         then ();
       else algorithm
         Error.addMessage(Error.INTERNAL_ERROR, {getInstanceName() + " can only be called for Expression.CAST."});
@@ -1818,17 +1823,17 @@ protected
     () := match exp
       case Expression.UNARY() algorithm
         (crefFoundInRecursion, inverseInstructions, status) := solveUniqueFindInstructions(exp.exp, cref, crefFound, inverseInstructions);
-            if status == Status.IMPLICIT then
-              return;
-            end if;
-            if crefFoundInRecursion then
-              // case for -(f(cref)) -> -($SUBST_CREF)
-              crefFound := true;
-              inverseInstructions := Expression.UNARY(Operator.makeUMinus(ty), substExp) :: inverseInstructions;
-            end if;
-            then ();
+        if status == Status.IMPLICIT then
+          return;
+        end if;
+        if crefFoundInRecursion then
+          // case for -(f(cref)) -> -($SUBST_CREF)
+          crefFound := true;
+          inverseInstructions := Expression.UNARY(Operator.makeUMinus(ty), substExp) :: inverseInstructions;
+        end if;
+        then ();
       else algorithm
-        Error.addMessage(Error.INTERNAL_ERROR, {getInstanceName() + " can only be called for Expression.BINARY with commutative operator."});
+        Error.addMessage(Error.INTERNAL_ERROR, {getInstanceName() + " can only be called for Expression.UNARY with operator UMINUS."});
         then fail();
     end match;
   end solveUniqueFindInstructionsUnaryUminus;
@@ -2389,8 +2394,7 @@ protected
 
     if solve_status < Status.IMPLICIT then
       (eqn, solve_status, implicit_index, _) := solveEquation(eqn, var_cref, funcMap, kind, implicit_index, slicing_map, varData, eqData);
-      // an unsolved equation keeps its rows
-      eqn_slice := Slice.SLICE(Pointer.create(eqn), if solve_status == Status.EXPLICIT then {} else eqn_slice.indices);
+      eqn_slice := Slice.SLICE(Pointer.create(eqn), eqn_slice.indices);
     elseif solve_status == Status.IMPLICIT then
       // var_cref is a parent array containing cref as a slice; expand array sums to enable explicit solving
       eqn := Equation.map(eqn, function expandArraySumExp(arrayCref = var_cref));

@@ -1891,6 +1891,19 @@ algorithm
   cont := not found;
 end hasLetCrefWork;
 
+public function isTupleCall
+  "True for a call, or a let that converts the outputs of a call:
+   let t = f() in (t[1], Real(t[2]))."
+  input DAE.Exp exp;
+  output Boolean b;
+algorithm
+  b := match exp
+    case DAE.CALL() then true;
+    case DAE.LET(binding = DAE.CALL(), body = DAE.TUPLE()) then true;
+    else false;
+  end match;
+end isTupleCall;
+
 public function substituteLet
   "Replaces the references to the name in the body with the binding."
   input String name;

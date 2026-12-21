@@ -12,6 +12,7 @@ partialMatrixResidual.mos \
 partialForArrayBodyLinear.mos \
 partialNestedFor.mos \
 minimalTearing_simple.mos \
+minimalTearingFunctionAlias.mos \
 loopSizeOne.mos \
 guruTearing1.mos \
 guruTearing2.mos \
@@ -23,6 +24,8 @@ cellierZeroElement.mos \
 cellierZeroElementSubscript.mos \
 cellierEntwined.mos \
 cellierParameterCoefficient.mos \
+loopResidualDenominator.mos \
+loopResidualDenominatorSum.mos \
 linearSystemResidualIndex.mos \
 minimalTearingDiscrete.mos \
 recordEquationRhs.mos \

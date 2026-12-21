@@ -1,8 +1,6 @@
-//! Marshalling for `external "C"` functions a wasm FMU reaches through the host
-//! (`om:ext/native`): the function table, and the copy between the stub's frame
-//! in wasm memory and the [`Value`]s that cross to the host. Shared by the two
-//! sides that hold the memory: the FMI adapter in the component, and an omc
-//! that linked the model itself.
+//! Marshalling for `external "C"` functions a wasm-jit simulation reaches through
+//! the host: the function table, and the copy between the stub's frame in wasm
+//! memory and the [`Value`]s that cross to the host.
 //!
 //! The frame is one 8-byte slot per C argument in declaration order, the return
 //! value in the slot after them ([`result_slot`]). A String or array argument is
@@ -65,7 +63,7 @@ pub struct Sig {
     pub ret: Option<Ty>,
 }
 
-/// `resources/native_externals.txt`: the libraries to load, then the functions.
+/// The natives table: the libraries to load, then the functions.
 #[derive(Clone, Debug, Default)]
 pub struct Table {
     /// Shipped inside the FMU, opened from its `binaries/<platform>/`.
@@ -76,7 +74,7 @@ pub struct Table {
     pub fns: Vec<Sig>,
 }
 
-/// A value crossing to or from the host; `om:ext/native`'s `value`. A record is
+/// A value crossing to or from the host. A record is
 /// `Bytes`: its struct in the wasm32 layout, a String member's pointer zero, then
 /// each String member's `u32` length and bytes in member order. An array of
 /// records is the `u32` element count, the structs, then the Strings likewise.

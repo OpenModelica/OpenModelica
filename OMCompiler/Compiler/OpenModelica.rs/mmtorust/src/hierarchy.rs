@@ -256,11 +256,10 @@ pub struct InstanceHierarchy<'a> {
     /// Propagation follows the same container rules as
     /// [`Self::types_containing_mutable`].
     pub types_containing_dyn_fn: BTreeSet<String>,
-    /// Qualified names of classes annotated `__OpenModelica_Retired = true`:
-    /// constructs the Rust port deliberately does not carry over. Their fields
-    /// are stripped before the hierarchy is built (see `MM::strip_retired`), so
-    /// they seed as unit variants; codegen lowers constructions to
-    /// `unreachable!()` and drops match arms that mention them.
+    /// Qualified names of classes annotated `__OpenModelica_Retired`: constructs
+    /// the compiler does not carry over (see `MM::strip_retired`). Codegen
+    /// lowers constructions to `unreachable!()` and drops match arms that
+    /// mention them.
     pub retired: BTreeSet<String>,
     /// Subset of [`Self::types_containing_dyn_fn`]: types whose *own*
     /// fields/variants directly reference a function type without going

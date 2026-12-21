@@ -76,9 +76,9 @@ static LIST_NODE *newNode(LIST *list, const void *data)
   else
   {
     node = (LIST_NODE*)malloc(sizeof(LIST_NODE));
-    assertStreamPrint(NULL, 0 != node, "out of memory");
+    assertStreamReturn(NULL, 0 != node, NULL, "out of memory");
     node->data = list->allocListNodeData(data);
-    assertStreamPrint(NULL, 0 != node->data, "out of memory");
+    assertStreamReturn(NULL, 0 != node->data, NULL, "out of memory");
   }
   list->copyListNodeData(node->data, data);
   return node;
@@ -102,7 +102,7 @@ static LIST_NODE *newNode(LIST *list, const void *data)
 LIST *allocList(allocListNodeDataFunc_t* allocListNodeData, freeListNodeDataFunc_t* freeListNodeData, copyListNodeDataFunc_t* copyListNodeData)
 {
   LIST *list = (LIST*)malloc(sizeof(LIST));
-  assertStreamPrint(NULL, 0 != list, "out of memory");
+  assertStreamReturn(NULL, 0 != list, NULL, "out of memory");
 
   list->first = NULL;
   list->last = NULL;
@@ -126,7 +126,7 @@ LIST *allocList(allocListNodeDataFunc_t* allocListNodeData, freeListNodeDataFunc
  */
 void listReuseNodes(LIST *list)
 {
-  assertStreamPrint(NULL, 0 != list, "invalid list-pointer");
+  assertStreamReturn(NULL, 0 != list, , "invalid list-pointer");
   list->reuseNodes = 1;
 }
 
@@ -175,7 +175,7 @@ void freeNode(LIST *list, LIST_NODE *node)
  */
 int listEmptyTest(LIST *list)
 {
-  assertStreamPrint(NULL, 0 != list, "invalid list-pointer");
+  assertStreamReturn(NULL, 0 != list, 1, "invalid list-pointer");
   if(list->first){
     return 0;
   }else{
@@ -192,9 +192,12 @@ int listEmptyTest(LIST *list)
 void listPushFront(LIST *list, const void *data)
 {
   LIST_NODE *tmpNode = NULL;
-  assertStreamPrint(NULL, 0 != list, "invalid list-pointer");
+  assertStreamReturn(NULL, 0 != list, , "invalid list-pointer");
 
   tmpNode = newNode(list, data);
+  if (!tmpNode) {
+    return;
+  }
   tmpNode->next = list->first;
   ++(list->length);
 
@@ -211,8 +214,8 @@ void listPushFront(LIST *list, const void *data)
  */
 void listPushFrontNodeNoCopy(LIST *list, LIST_NODE *node)
 {
-  assertStreamPrint(NULL, 0 != list, "invalid list-pointer");
-  assertStreamPrint(NULL, 0 != node, "invalid list-node");
+  assertStreamReturn(NULL, 0 != list, , "invalid list-pointer");
+  assertStreamReturn(NULL, 0 != node, , "invalid list-node");
 
   node->next = list->first;
   ++(list->length);
@@ -230,9 +233,12 @@ void listPushFrontNodeNoCopy(LIST *list, LIST_NODE *node)
 void listPushBack(LIST *list, const void *data)
 {
   LIST_NODE *tmpNode = NULL;
-  assertStreamPrint(NULL, 0 != list, "invalid list-pointer");
+  assertStreamReturn(NULL, 0 != list, , "invalid list-pointer");
 
   tmpNode = newNode(list, data);
+  if (!tmpNode) {
+    return;
+  }
   tmpNode->next = NULL;
   ++(list->length);
 
@@ -255,6 +261,9 @@ void listPushBack(LIST *list, const void *data)
 void listInsert(LIST *list, LIST_NODE* prevNode, const void *data)
 {
   LIST_NODE *tmpNode = newNode(list, data);
+  if (!tmpNode) {
+    return;
+  }
 
   tmpNode->next = prevNode->next;
   prevNode->next = tmpNode;
@@ -272,7 +281,7 @@ void listInsert(LIST *list, LIST_NODE* prevNode, const void *data)
  */
 int listLen(LIST *list)
 {
-  assertStreamPrint(NULL, 0 != list, "invalid list-pointer");
+  assertStreamReturn(NULL, 0 != list, 0, "invalid list-pointer");
   return list->length;
 }
 
@@ -284,8 +293,8 @@ int listLen(LIST *list)
  */
 void *listFirstData(LIST *list)
 {
-  assertStreamPrint(NULL, 0 != list, "invalid list-pointer");
-  assertStreamPrint(NULL, 0 != list->first, "empty list");
+  assertStreamReturn(NULL, 0 != list, NULL, "invalid list-pointer");
+  assertStreamReturn(NULL, 0 != list->first, NULL, "empty list");
   if(list->first){
     return list->first->data;
   }else{
@@ -301,8 +310,8 @@ void *listFirstData(LIST *list)
  */
 void *listLastData(LIST *list)
 {
-  assertStreamPrint(NULL, 0 != list, "invalid list-pointer");
-  assertStreamPrint(NULL, 0 != list->last, "empty list");
+  assertStreamReturn(NULL, 0 != list, NULL, "invalid list-pointer");
+  assertStreamReturn(NULL, 0 != list->last, NULL, "empty list");
   return list->last->data;
 }
 
@@ -314,8 +323,8 @@ void *listLastData(LIST *list)
  */
 LIST_NODE *listPopFrontNode(LIST *list)
 {
-  assertStreamPrint(NULL, 0 != list, "invalid list-pointer");
-  assertStreamPrint(NULL, 0 != list->first, "empty list");
+  assertStreamReturn(NULL, 0 != list, NULL, "invalid list-pointer");
+  assertStreamReturn(NULL, 0 != list->first, NULL, "empty list");
 
   LIST_NODE *node = list->first;
   list->first = node->next;
@@ -335,8 +344,8 @@ LIST_NODE *listPopFrontNode(LIST *list)
  */
 LIST_NODE *listPopNode(LIST *list, LIST_NODE *prevNode)
 {
-  assertStreamPrint(NULL, 0 != list, "invalid list-pointer");
-  assertStreamPrint(NULL, 0 != list->first, "empty list");
+  assertStreamReturn(NULL, 0 != list, NULL, "invalid list-pointer");
+  assertStreamReturn(NULL, 0 != list->first, NULL, "empty list");
 
   LIST_NODE *node = prevNode->next;
   LIST_NODE *afterNode = node->next;
@@ -352,7 +361,7 @@ LIST_NODE *listPopNode(LIST *list, LIST_NODE *prevNode)
  */
 void listRemoveFront(LIST *list)
 {
-  assertStreamPrint(NULL, 0 != list, "invalid list-pointer");
+  assertStreamReturn(NULL, 0 != list, , "invalid list-pointer");
   if(list->first)
   {
     LIST_NODE *tmpNode = list->first->next;
@@ -372,7 +381,7 @@ void listRemoveFront(LIST *list)
  */
 void listRemoveBack(LIST *list)
 {
-  assertStreamPrint(NULL, 0 != list, "invalid list-pointer");
+  assertStreamReturn(NULL, 0 != list, , "invalid list-pointer");
   if(list->last)
   {
     // case: one element
@@ -434,10 +443,10 @@ void listClear(LIST *list)
  * @param startNode   Node to remove after. startNode won't be removed.
  */
 void listClearAfterNode(LIST *list, LIST_NODE *startNode) {
-  assertStreamPrint(NULL, 0 != list, "invalid list-pointer");
-  assertStreamPrint(NULL, 0 != startNode, "invalid list-node");
+  assertStreamReturn(NULL, 0 != list, , "invalid list-pointer");
+  assertStreamReturn(NULL, 0 != startNode, , "invalid list-node");
 
-  assertStreamPrint(NULL, listIsIn(list, startNode), "listClearAfterNode: start node not in list!");
+  assertStreamReturn(NULL, listIsIn(list, startNode), , "listClearAfterNode: start node not in list!");
 
   LIST_NODE* delNode = startNode->next;
   while (delNode) {
@@ -458,7 +467,7 @@ void listClearAfterNode(LIST *list, LIST_NODE *startNode) {
  */
 LIST_NODE *listFirstNode(LIST *list)
 {
-  assertStreamPrint(NULL, 0 != list, "invalid list-pointer");
+  assertStreamReturn(NULL, 0 != list, NULL, "invalid list-pointer");
   return list->first;
 }
 
@@ -470,7 +479,7 @@ LIST_NODE *listFirstNode(LIST *list)
  */
 LIST_NODE *listNextNode(LIST_NODE *node)
 {
-  assertStreamPrint(NULL, 0 != node, "invalid list-node");
+  assertStreamReturn(NULL, 0 != node, NULL, "invalid list-node");
   return node->next;
 }
 
@@ -482,8 +491,8 @@ LIST_NODE *listNextNode(LIST_NODE *node)
  * @return modelica_boolean     True if node is in list, false otherwise.
  */
 modelica_boolean listIsIn(LIST *list, LIST_NODE *node) {
-  assertStreamPrint(NULL, 0 != list, "invalid list-pointer");
-  assertStreamPrint(NULL, 0 != node, "invalid list-node");
+  assertStreamReturn(NULL, 0 != list, 0, "invalid list-pointer");
+  assertStreamReturn(NULL, 0 != node, 0, "invalid list-node");
 
   modelica_boolean isIn = FALSE;
   LIST_NODE* tmpNode = list->first;
@@ -505,8 +514,8 @@ modelica_boolean listIsIn(LIST *list, LIST_NODE *node) {
  */
 void *listNodeData(LIST_NODE *node)
 {
-  assertStreamPrint(NULL, 0 != node, "invalid list-node");
-  assertStreamPrint(NULL, 0 != node->data, "invalid list-data");
+  assertStreamReturn(NULL, 0 != node, NULL, "invalid list-node");
+  assertStreamReturn(NULL, 0 != node->data, NULL, "invalid list-data");
   return node->data;
 }
 
@@ -521,9 +530,9 @@ void *listNodeData(LIST_NODE *node)
  */
 void updateNodeData(LIST *list, LIST_NODE *node, const void *data)
 {
-  assertStreamPrint(NULL, 0 != list, "invalid list-pointer");
-  assertStreamPrint(NULL, 0 != node, "invalid list-node");
-  assertStreamPrint(NULL, 0 != node->data, "invalid list-data");
+  assertStreamReturn(NULL, 0 != list, , "invalid list-pointer");
+  assertStreamReturn(NULL, 0 != node, , "invalid list-node");
+  assertStreamReturn(NULL, 0 != node->data, , "invalid list-data");
   list->copyListNodeData(node->data, data);
   return;
 }
@@ -545,7 +554,7 @@ void printList(LIST* list, int stream, void (*printDataFunc)(void*,int,void*))
 
     listElem = list->first;
     for (int i=0; i<list->length; i++) {
-      assertStreamPrint(NULL, listElem != NULL, "list element is NULL");
+      assertStreamReturn(NULL, listElem != NULL, , "list element is NULL");
       printDataFunc(listElem->data, stream, (void*) listElem->data);
       listElem = listElem->next;
     }

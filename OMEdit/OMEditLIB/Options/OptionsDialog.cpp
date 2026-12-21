@@ -57,6 +57,7 @@
 #include "Cloud/CloudAccount.h"
 #include "Cloud/CloudConfig.h"
 #include "Cloud/CloudMount.h"
+#include <algorithm>
 #include <limits>
 
 #include <QApplication>
@@ -1406,21 +1407,14 @@ void OptionsDialog::readFMISettings()
   // read platforms
   if (mpSettings->contains("FMIExport/Platforms")) {
     QStringList platforms = mpSettings->value("FMIExport/Platforms").toStringList();
-    // Docker platforms saved by an older OMEdit use an older cross compilation image.
-    static const QRegularExpression oldCrossbuildPlatform("^(\\S+) docker run (--pull=never )?(multiarch/crossbuild|ghcr\\.io/openmodelica/crossbuild(:\\S*)?)$");
+    // The docker platforms that an older OMEdit offered.
+    static const QRegularExpression crossbuildPlatform("^\\S+ docker run (--pull=never )?(multiarch/crossbuild|ghcr\\.io/openmodelica/crossbuild(:\\S*)?)$");
     for (QString &platform : platforms) {
       platform = platform.trimmed();
-      const QRegularExpressionMatch match = oldCrossbuildPlatform.match(platform);
-      if (match.hasMatch()) {
-        const QString currentPlatform = match.captured(1) + " docker run " + OptionsDefaults::FMI::crossbuildImage;
-        foreach (QCheckBox *pPlatformCheckBox, mpFMIPage->getPlatformsGroupBox()->findChildren<QCheckBox*>()) {
-          if (pPlatformCheckBox->property(Helper::fmuPlatformNamePropertyId).toString() == currentPlatform) {
-            platform = currentPlatform;
-            break;
-          }
-        }
-      }
     }
+    platforms.erase(std::remove_if(platforms.begin(), platforms.end(), [](const QString &platform) {
+      return crossbuildPlatform.match(platform).hasMatch();
+    }), platforms.end());
     platforms.removeDuplicates();
     int i = 0;
     while (QLayoutItem* pLayoutItem = mpFMIPage->getPlatformsGroupBox()->layout()->itemAt(i)) {
@@ -6324,27 +6318,18 @@ FMIPage::FMIPage(OptionsDialog *pOptionsDialog)
     pPlatformsLayout->addWidget(pCheckBox);
   }
 #else
-  Label *pPlatformNoteLabel = new Label(tr("Note: The list of platforms is created by searching for programs in the PATH matching pattern \"*-*-*-*cc\".\n"
-                                           "In order to run docker platforms add docker to PATH.\n"
+  Label *pPlatformNoteLabel = new Label(tr("Note: The simulation code targets cranelift and llvm build the FMU for every platform without a C compiler.\n"
+                                           "The C target builds the platforms other than the native one with a cross compiler of the PATH, e.g. aarch64-linux-gnu-gcc.\n"
                                            "A source-code only FMU is generated if no platform is selected."));
   pPlatformsLayout->addWidget(pPlatformNoteLabel);
-  QCheckBox *pNativePlatformCheckBox = new QCheckBox("Native");
-  pNativePlatformCheckBox->setChecked(true);
-  pNativePlatformCheckBox->setProperty(Helper::fmuPlatformNamePropertyId, "static");
-  pPlatformsLayout->addWidget(pNativePlatformCheckBox);
-  // docker platforms
-  const QString dockerImage = OptionsDefaults::FMI::crossbuildImage;
-  QStringList dockerPlarforms;
-  dockerPlarforms << ("x86_64-linux-gnu docker run " + dockerImage)
-                  << ("i686-linux-gnu docker run " + dockerImage)
-                  << ("aarch64-linux-gnu docker run " + dockerImage)
-                  << ("arm-linux-gnueabi docker run " + dockerImage)
-                  << ("arm-linux-gnueabihf docker run " + dockerImage)
-                  << ("x86_64-w64-mingw32 docker run " + dockerImage)
-                  << ("i686-w64-mingw32 docker run " + dockerImage);
-  foreach (QString dockerPlarform, dockerPlarforms) {
-    QCheckBox *pCheckBox = new QCheckBox(dockerPlarform);
-    pCheckBox->setProperty(Helper::fmuPlatformNamePropertyId, dockerPlarform);
+  QStringList listedTriples;
+  foreach (const Utilities::FmuPlatform &fmuPlatform, Utilities::fmuPlatforms()) {
+    const QString &platform = fmuPlatform.tuple;
+    listedTriples.append(fmuPlatform.crossTriple);
+    const bool native = platform == Utilities::nativeFmuPlatform();
+    QCheckBox *pCheckBox = new QCheckBox(native ? tr("%1 (native)").arg(platform) : platform);
+    pCheckBox->setChecked(native);
+    pCheckBox->setProperty(Helper::fmuPlatformNamePropertyId, native ? "static" : platform);
     pPlatformsLayout->addWidget(pCheckBox);
   }
 #if defined(_WIN32)
@@ -6361,6 +6346,9 @@ FMIPage::FMIPage(OptionsDialog *pOptionsDialog)
   }
   foreach (QString compiler, compilers) {
     QString platformName = compiler.left(compiler.lastIndexOf('-'));
+    if (listedTriples.contains(platformName)) {
+      continue;
+    }
     QCheckBox *pCheckBox = new QCheckBox(QString("%1 (auto-detected)").arg(platformName));
     pCheckBox->setProperty(Helper::fmuPlatformNamePropertyId, platformName);
     pPlatformsLayout->addWidget(pCheckBox);

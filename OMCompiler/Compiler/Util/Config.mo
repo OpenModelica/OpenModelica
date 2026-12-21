@@ -317,20 +317,33 @@ public function simCodeTarget "Default is set by +simCodeTarget=C.
   the lowering of wasm-jit."
   output String target;
 algorithm
-  target := Flags.getConfigString(Flags.SIMCODE_TARGET);
+  target := simCodeTargetName();
   if target == "C+Rust" or simCodeLowered() then
     target := "C";
   end if;
 end simCodeTarget;
 
+public function simCodeTargets "All values of --simCodeTarget, the main target first."
+  output list<String> targets = Flags.getConfigStringList(Flags.SIMCODE_TARGET);
+end simCodeTargets;
+
+public function simCodeTargetName "The first value of --simCodeTarget, the target that
+  simulate and buildModel build and run."
+  output String target = listHead(simCodeTargets());
+end simCodeTargetName;
+
 public function simCodeLowered "+simCodeTarget=cranelift, llvm or C.new: the model of
   the C target from the lowering of wasm-jit instead of the C templates."
   output Boolean lowered;
 protected
-  String target = Flags.getConfigString(Flags.SIMCODE_TARGET);
+  String target = simCodeTargetName();
 algorithm
   lowered := target == "cranelift" or target == "llvm" or target == "C.new";
 end simCodeLowered;
+
+public function optimizationLevel "-O"
+  output Integer level = Flags.getConfigEnum(Flags.OPTIMIZATION_LEVEL);
+end optimizationLevel;
 
 public function targetTriple
   "The lib/<triple>/omc holding the runtime --target builds against. --target=clang
@@ -390,7 +403,7 @@ end targetModelicaPlatform;
 public function simCodeRustRuntime "+simCodeTarget=C+Rust: link libSimulationRuntimeRust instead of libSimulationRuntimeC."
   output Boolean rust;
 algorithm
-  rust := Flags.getConfigString(Flags.SIMCODE_TARGET) == "C+Rust";
+  rust := simCodeTargetName() == "C+Rust";
 end simCodeRustRuntime;
 
 public function getLanguageStandard

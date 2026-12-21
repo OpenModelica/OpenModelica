@@ -60,14 +60,14 @@ struct RINGBUFFER
 RINGBUFFER *allocRingBuffer(int bufferSize, int itemSize)
 {
   RINGBUFFER *rb = (RINGBUFFER*)malloc(sizeof(RINGBUFFER));
-  assertStreamPrint(NULL, 0 != rb, "out of memory");
+  assertStreamReturn(NULL, 0 != rb, NULL, "out of memory");
 
   rb->firstElement = 0;
   rb->nElements = 0;
   rb->bufferSize = bufferSize > 0 ? bufferSize : 1;
   rb->itemSize = itemSize;
   rb->buffer = calloc(rb->bufferSize, rb->itemSize);
-  assertStreamPrint(NULL, 0 != rb->buffer, "out of memory");
+  assertStreamReturn(NULL, 0 != rb->buffer, NULL, "out of memory");
 
   return rb;
 }
@@ -94,9 +94,9 @@ void freeRingBuffer(RINGBUFFER *rb)
  */
 void *getRingData(RINGBUFFER *rb, int i)
 {
-  assertStreamPrint(NULL, rb->nElements > 0, "empty RingBuffer");
-  assertStreamPrint(NULL, i < rb->nElements, "index [%d] out of range [%d:%d]", i, -rb->nElements+1, rb->nElements-1);
-  assertStreamPrint(NULL, -rb->nElements < i, "index [%d] out of range [%d:%d]", i, -rb->nElements+1, rb->nElements-1);
+  assertStreamReturn(NULL, rb->nElements > 0, NULL, "empty RingBuffer");
+  assertStreamReturn(NULL, i < rb->nElements, NULL, "index [%d] out of range [%d:%d]", i, -rb->nElements+1, rb->nElements-1);
+  assertStreamReturn(NULL, -rb->nElements < i, NULL, "index [%d] out of range [%d:%d]", i, -rb->nElements+1, rb->nElements-1);
   return ((char*)rb->buffer)+(((rb->firstElement+i)%rb->bufferSize)*rb->itemSize);
 }
 
@@ -115,7 +115,7 @@ void expandRingBuffer(RINGBUFFER *rb)
 
   rb->bufferSize *= 2;
   rb->buffer = realloc(rb->buffer, rb->bufferSize*rb->itemSize);
-  assertStreamPrint(NULL, 0 != rb->buffer, "out of memory");
+  assertStreamReturn(NULL, 0 != rb->buffer, , "out of memory");
 
   /* The elements that wrapped around to the start continue after the old end */
   if (wrapped > 0) {
@@ -153,9 +153,9 @@ void appendRingData(RINGBUFFER *rb, void *value)
  */
 void dequeueNFirstRingDatas(RINGBUFFER *rb, int n)
 {
-  assertStreamPrint(NULL, rb->nElements > 0, "empty RingBuffer");
-  assertStreamPrint(NULL, n < rb->nElements, "index [%d] out of range [%d:%d]", n, 0, rb->nElements-1);
-  assertStreamPrint(NULL, n > 0, "Can't deque nothing or negative amount.");
+  assertStreamReturn(NULL, rb->nElements > 0, , "empty RingBuffer");
+  assertStreamReturn(NULL, n < rb->nElements, , "index [%d] out of range [%d:%d]", n, 0, rb->nElements-1);
+  assertStreamReturn(NULL, n > 0, , "Can't deque nothing or negative amount.");
 
   rb->firstElement = (rb->firstElement+n)%rb->bufferSize;
   rb->nElements -= n;
@@ -172,7 +172,7 @@ void dequeueNFirstRingDatas(RINGBUFFER *rb, int n)
  */
 void removeLastRingData(RINGBUFFER *rb, int n)
 {
-  assertStreamPrint(NULL, rb->nElements >= n, "empty RingBuffer");
+  assertStreamReturn(NULL, rb->nElements >= n, , "empty RingBuffer");
 
   rb->nElements -= n;
 }
@@ -196,9 +196,9 @@ int ringBufferLength(RINGBUFFER *rb)
  */
 void rotateRingBuffer(RINGBUFFER *rb, int n)
 {
-  assertStreamPrint(NULL, rb->nElements > 0, "empty RingBuffer");
-  assertStreamPrint(NULL, n < rb->nElements, "index [%d] out of range [%d:%d]", n, 0, rb->nElements-1);
-  assertStreamPrint(NULL, 0 <= n, "index [%d] out of range [%d:%d]", n, 0, rb->nElements-1);
+  assertStreamReturn(NULL, rb->nElements > 0, , "empty RingBuffer");
+  assertStreamReturn(NULL, n < rb->nElements, , "index [%d] out of range [%d:%d]", n, 0, rb->nElements-1);
+  assertStreamReturn(NULL, 0 <= n, , "index [%d] out of range [%d:%d]", n, 0, rb->nElements-1);
 
   rb->firstElement = (rb->firstElement+(n*(rb->bufferSize-1)))%rb->bufferSize;
 }
@@ -212,8 +212,8 @@ void rotateRingBuffer(RINGBUFFER *rb, int n)
  */
 void lookupRingBuffer(RINGBUFFER *rb, void **lookup)
 {
-  assertStreamPrint(NULL, rb->nElements > 0, "empty RingBuffer");
-  assertStreamPrint(NULL, lookup, "Target buffer is NULL");
+  assertStreamReturn(NULL, rb->nElements > 0, , "empty RingBuffer");
+  assertStreamReturn(NULL, lookup, , "Target buffer is NULL");
 
   for (int i = 0; i < rb->nElements; i++) {
     lookup[i] = ((char*)rb->buffer) + (((rb->firstElement+i)%rb->bufferSize)*rb->itemSize);

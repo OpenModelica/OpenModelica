@@ -2498,6 +2498,9 @@ public
         then uniformArrayElement(body);
       case CALL() guard Call.isNamed(exp.call, "fill")
         then uniformArrayElement(listHead(Call.arguments(exp.call)));
+      case ARRAY() guard arrayLength(exp.elements) > 0 and
+                         Array.all(exp.elements, function isEqual(exp2 = arrayGet(exp.elements, 1)))
+        then uniformArrayElement(arrayGet(exp.elements, 1));
       case _ guard not Type.isArray(typeOf(exp)) then SOME(exp);
       else NONE();
     end match;
@@ -2814,6 +2817,8 @@ public
       case UNBOX() then toFlatString(exp.exp, format);
       case BOX() then toFlatString(exp.exp, format);
 
+      // a tuple let converts the outputs of a call, which Modelica does implicitly
+      case LET(body = TUPLE()) then toFlatString(exp.binding, format);
       case LET() then toFlatString(replaceIterator(exp.body, exp.node, exp.binding), format);
       case SUBSCRIPTED_EXP() then "(" + toFlatString(exp.exp, format) + ")" + Subscript.toFlatStringList(exp.subscripts, format, escapeQuotes = false);
       case TUPLE_ELEMENT() then toFlatString(exp.tupleExp, format);
@@ -6105,6 +6110,7 @@ public
       case REAL() then REAL(-exp.value);
       case CAST() then CAST(exp.ty, negate(exp.exp));
       case UNARY() then exp.exp;
+      case BINARY() guard Operator.isAntiCommutative(exp.operator) then BINARY(exp.exp2, Operator.reverse(exp.operator), exp.exp1);
       else UNARY(Operator.makeUMinus(typeOf(exp)), exp);
     end match;
   end negate;

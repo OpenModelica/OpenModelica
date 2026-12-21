@@ -666,6 +666,21 @@ impl SimEngine for CEngine {
                 });
                 self.absorb(if ok { 0 } else { -1 })
             }
+            // The FMU's own Jacobians, seeded through the window the region map
+            // points at their arrays.
+            "functionJacFMIDER_column"
+            | "functionJacFMIDER_constantEqns"
+            | "functionJacFMIDERINIT_column"
+            | "functionJacFMIDERINIT_constantEqns" => {
+                let k = name.starts_with("functionJacFMIDERINIT") as usize;
+                let constant = name.ends_with("_constantEqns");
+                self.publish();
+                let (data, thread_data, jacs) = (self.rt.data, self.rt.thread_data, self.rt.fmi_der);
+                let ok = crate::support::protected(thread_data, self.stage, || {
+                    crate::fmi_der::eval(data, thread_data, &jacs, k, constant);
+                });
+                self.absorb(if ok { 0 } else { -1 })
+            }
             "functionStateSetJacobians" => {
                 self.publish();
                 crate::stateset::eval_jacobians(self.rt.data, self.rt.thread_data)

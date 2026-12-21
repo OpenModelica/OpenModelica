@@ -1750,6 +1750,10 @@ void SimulationDialog::performSimulation(const SimulationOptions &simulationOpti
   MainWindow::instance()->getProgressBar()->setRange(0, 0);
   MainWindow::instance()->showProgressBar();
   bool isTranslationSuccessful = mIsReSimulate ? true : translateModel(simulationParameters);
+  SimulationOptions translatedSimulationOptions(simulationOptions);
+  if (!mIsReSimulate) {
+    translatedSimulationOptions.setTranslationTimes(MainWindow::instance()->getOMCProxy()->getTranslationTimes());
+  }
   MainWindow::instance()->getOMCProxy()->changeDirectory(OptionsDialog::instance()->getGeneralSettingsPage()->getWorkingDirectory());
   // hide the progress bar
   MainWindow::instance()->hideProgressBar();
@@ -1761,10 +1765,10 @@ void SimulationDialog::performSimulation(const SimulationOptions &simulationOpti
     SimulationPage *pSimulationPage = OptionsDialog::instance()->getSimulationPage();
     QString targetLanguage = pSimulationPage->getTargetLanguageComboBox()->currentText();
     // check if we can compile using the target language
-    if ((targetLanguage.compare("C") == 0) || (targetLanguage.compare("Cpp") == 0)) {
-      createAndShowSimulationOutputWidget(simulationOptions);
+    if (simulationOptions.isNativeExecutable()) {
+      createAndShowSimulationOutputWidget(translatedSimulationOptions);
     } else if (targetLanguage.compare("wasm-jit") == 0) {
-      runWasmJitSimulation(simulationOptions, simulationParameters);
+      runWasmJitSimulation(translatedSimulationOptions, simulationParameters);
       return;
     } else {
       QString msg = tr("Generated code for the target language <b>%1</b> at %2.").arg(targetLanguage).arg(simulationOptions.getWorkingDirectory());

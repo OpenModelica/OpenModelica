@@ -134,7 +134,6 @@ typedef struct {
   fmi2ComponentEnvironment componentEnvironment;
   fmi3LogMessageCallback logMessage; /* FMI 3.0 */
   fmi3InstanceEnvironment instanceEnvironment;
-  fmiXBoolean loggingOn;
   fmiXBoolean logCategories[NUMBER_OF_CATEGORIES];
   ModelState state;
   EventInfo eventInfo;
@@ -168,9 +167,6 @@ typedef struct {
 
   fmiXReal* states;
   fmiXReal* states_der;
-  fmiXReal* states_t0;
-  fmiXReal* event_indicators;
-  fmiXReal* event_indicators_prev;
   fmiXReal* input_real_derivative;
   fmiXReal* input_real_start;       /* CS: the Real inputs at the start of the step */
 
@@ -187,7 +183,8 @@ typedef struct {
   fmiXBoolean daeMode;              /* the importer sets der(x) and the algebraic variables */
   int daeSolved;                    /* ODE mode: der(x) and the algebraic variables solved at this point */
   struct NONLINEAR_SYSTEM_DATA* daeNLS; /* ODE mode: F = 0 in der(x) and z, see initDAEModeExplicitNLS */
-  struct OpenModelicaGeneratedFunctionCallbacks* daeCallbacks;
+
+  struct OpenModelicaGeneratedFunctionCallbacks* callbacks;
 } ModelInstance;
 
 typedef ModelInstance* fmiXComponent;
@@ -248,13 +245,14 @@ void omc_fmi3_logMessage(ModelInstance* comp, fmi3Status status, int categoryInd
 void omc_fmi3_logCallback(fmi3LogMessageCallback logMessage, fmi3InstanceEnvironment instanceEnvironment,
     fmi3Status status, const char* category, const char* message, ...);
 
-/* A message that is always sent. FMI 2.0 formats it in the logger. */
-#define FMIX_LOG(comp, status, categoryIndex, message, ...) do { \
+/* A message that is always sent. FMI 2.0 formats it in the logger.
+   The format is part of ...: C17 forbids an empty ... */
+#define FMIX_LOG(comp, status, categoryIndex, ...) do { \
     if ((comp)->fmiVersion == 2) { \
       (comp)->logger((comp)->componentEnvironment, (comp)->instanceName, (fmi2Status)(status), \
-          logCategoryName(comp, categoryIndex), message, ##__VA_ARGS__); \
+          logCategoryName(comp, categoryIndex), __VA_ARGS__); \
     } else { \
-      omc_fmi3_logMessage(comp, (fmi3Status)(status), categoryIndex, message, ##__VA_ARGS__); \
+      omc_fmi3_logMessage(comp, (fmi3Status)(status), categoryIndex, __VA_ARGS__); \
     } \
   } while (0)
 
@@ -266,11 +264,11 @@ void omc_fmi3_logCallback(fmi3LogMessageCallback logMessage, fmi3InstanceEnviron
  * @param instance        FMU instance.
  * @param status          fmiXStatus.
  * @param categoryIndex   Category name index, see logCategoryName.
- * @param message         Pointer to null-terminated format string to log.
- * @param ...             Arguments specifying data to log.
+ * @param ...             Pointer to null-terminated format string to log,
+ *                        followed by the arguments specifying data to log.
  */
-#define FILTERED_LOG(instance, status, categoryIndex, message, ...) if (isCategoryLogged(instance, categoryIndex)) { \
-    FMIX_LOG(instance, status, categoryIndex, message, ##__VA_ARGS__); }
+#define FILTERED_LOG(instance, status, categoryIndex, ...) if (isCategoryLogged(instance, categoryIndex)) { \
+    FMIX_LOG(instance, status, categoryIndex, __VA_ARGS__); }
 
 /* The interface. The FMI 2.0 and 3.0 C APIs check the arguments of their own
  * version and call these. */
@@ -323,11 +321,17 @@ fmiXStatus updateIfNeeded(ModelInstance *comp, const char *func);
 fmiXStatus internalEventUpdate(fmiXComponent c, EventInfo* eventInfo);
 fmiXStatus internalGetEventIndicators(fmiXComponent c, const char *func, fmiXReal eventIndicators[], size_t nx);
 fmiXStatus internalGetDAEResidual(ModelInstance *comp, long i, fmiXReal *value);
-fmiXStatus doStepInternal(ModelInstance* c, fmiXReal currentCommunicationPoint,
-    fmiXReal communicationStepSize, fmiXBoolean noSetFMUStatePriorToCurrentPoint,
-    fmiXBoolean eventModeUsed, fmiXBoolean earlyReturnAllowed,
-    fmiXBoolean* eventEncountered, fmiXBoolean* terminateSimulationOut,
-    fmiXBoolean* earlyReturn, fmiXReal* lastSuccessfulTime);
+
+struct OMC_FMU_CO_SIMULATION {
+  int (*initializeSolver)(ModelInstance* comp);
+  int (*freeSolver)(ModelInstance* comp);
+  void (*setSolverNominals)(ModelInstance* comp);
+  fmiXStatus (*doStep)(ModelInstance* c, fmiXReal currentCommunicationPoint,
+      fmiXReal communicationStepSize, fmiXBoolean noSetFMUStatePriorToCurrentPoint,
+      fmiXBoolean eventModeUsed, fmiXBoolean earlyReturnAllowed,
+      fmiXBoolean* eventEncountered, fmiXBoolean* terminateSimulationOut,
+      fmiXBoolean* earlyReturn, fmiXReal* lastSuccessfulTime);
+};
 
 /* reset alignment policy to the one set before reading this file */
 #if defined _MSC_VER || defined __GNUC__

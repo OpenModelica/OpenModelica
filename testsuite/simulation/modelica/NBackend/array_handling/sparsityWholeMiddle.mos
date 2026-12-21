@@ -1,0 +1,54 @@
+// name: sparsityWholeMiddle
+// keywords: NewBackend
+// status: correct
+// cflags: --newBackend
+// A sparsity dependency with a whole dimension between index subscripts, f[1].g[:, 1].x.
+
+loadString("
+model sparsityWholeMiddle
+  block G
+    input Real u;
+    output Real y;
+    parameter Real x0 = 0;
+    Real x(start = x0, fixed = true);
+  equation
+    der(x) = u - x;
+    y = x - 0.5*u;
+  end G;
+  block F
+    input Real u;
+    parameter Integer n = 2;
+    G g[n, 1];
+  equation
+    g[1, 1].u = u;
+    for j in 1:n - 1 loop
+      g[j + 1, 1].u = g[j, 1].y;
+    end for;
+  end F;
+  F f[1];
+equation
+  f[1].u = sin(time);
+end sparsityWholeMiddle;
+"); getErrorString();
+
+setCommandLineOptions("--newBackend --generateDynamicJacobian=symbolic"); getErrorString();
+simulate(sparsityWholeMiddle, simflags = "-jacobian=coloredSymbolical"); getErrorString();
+val(f[1].g[1, 1].y, 1.0);
+val(f[1].g[2, 1].y, 1.0);
+
+// Result:
+// true
+// ""
+// true
+// ""
+// record SimulationResult
+//     resultFile = "sparsityWholeMiddle_res.mat",
+//     simulationOptions = "startTime = 0.0, stopTime = 1.0, numberOfIntervals = 500, tolerance = 1e-6, method = 'auto', fileNamePrefix = 'sparsityWholeMiddle', options = '', outputFormat = 'mat', variableFilter = '.*', cflags = '', simflags = '-jacobian=coloredSymbolical'",
+//     messages = "LOG_SUCCESS       | info    | The initialization finished successfully without homotopy method.
+// LOG_SUCCESS       | info    | The simulation finished successfully.
+// "
+// end SimulationResult;
+// ""
+// -0.08620982754440604
+// -0.026423167754397972
+// endResult

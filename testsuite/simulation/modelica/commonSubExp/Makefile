@@ -55,8 +55,7 @@ DEPENDENCIES = \
 *.mo \
 *.mos \
 Makefile \
-ReferenceFiles \
-cleanHpcOmTestsuite.py
+ReferenceFiles
 
 
 

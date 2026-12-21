@@ -1132,8 +1132,8 @@ pub fn builtin_function_ty(name: &str) -> Option<Ty> {
             vec!["T".to_owned()],
         )),
         // `arrayGet(array<A>, Integer) -> A`. Needed so a partial application
-        // `function arrayGet(arr = ...)` (common as a `List.map` mapper, e.g.
-        // HpcOmMemory) resolves its signature and lowers to a real closure
+        // `function arrayGet(arr = ...)` (common as a `List.map` mapper)
+        // resolves its signature and lowers to a real closure
         // rather than a `todo!()`. Formal names are the builtin's own.
         "arrayGet" => Some(f(
             vec![inp("arr", Ty::Array(Box::new(tv("A")))), inp("index", Ty::I32)],

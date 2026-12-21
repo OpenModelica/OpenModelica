@@ -1,0 +1,78 @@
+// name: asscZeroRow
+// keywords: NewBackend, index reduction, ASSC
+// status: correct
+// The two rows y1 + y2 = x and y1 + y2 = 2*x are structurally regular, but
+// their difference is 0 = x. ASSC replaces one row by x - 2*x = 0, so that
+// index reduction sees the constraint. In asscZeroRowFor the row is split off
+// the for-equation.
+
+loadString("
+model asscZeroRow
+  Real x(start = 1);
+  Real y1, y2;
+equation
+  y1 + y2 = x;
+  y1 + y2 = 2*x;
+  der(x) = y1 - y2;
+end asscZeroRow;
+
+model asscZeroRowFor
+  Real x(start = 1);
+  Real y[2];
+equation
+  for k in 1:2 loop
+    y[1] + y[2] = k*x;
+  end for;
+  der(x) = y[1] - y[2];
+end asscZeroRowFor;
+"); getErrorString();
+
+setCommandLineOptions("--newBackend -d=dumpASSC"); getErrorString();
+simulate(asscZeroRow); getErrorString();
+val(x, 1);
+simulate(asscZeroRowFor); getErrorString();
+val(x, 1);
+// Result:
+// true
+// ""
+// true
+// ""
+// [ASSC] 1 cyclic cores in the integer graph (2 rows, 2 unknowns)
+// [ASSC] cyclic core 1 (2 rows, 2 unknowns)
+// 	x - (y1 + y2) = 0 (row 1 of $RES_SIM_2)
+// 	2.0*x - (y1 + y2) = 0 (row 1 of $RES_SIM_1)
+// 	unknowns: y2, y1
+// [ASSC] zero row from the equations:
+// 	1 * (x - (y1 + y2) = 0 (row 1 of $RES_SIM_2))
+// 	-1 * (2.0*x - (y1 + y2) = 0 (row 1 of $RES_SIM_1))
+// [ASSC] the equation: 2.0*x - (y1 + y2) = 0 (row 1 of $RES_SIM_1)
+// [ASSC] is replaced by: x - 2.0*x = 0
+// record SimulationResult
+//     resultFile = "asscZeroRow_res.mat",
+//     simulationOptions = "startTime = 0.0, stopTime = 1.0, numberOfIntervals = 500, tolerance = 1e-6, method = 'auto', fileNamePrefix = 'asscZeroRow', options = '', outputFormat = 'mat', variableFilter = '.*', cflags = '', simflags = ''",
+//     messages = "LOG_SUCCESS       | info    | The initialization finished successfully without homotopy method.
+// LOG_SUCCESS       | info    | The simulation finished successfully.
+// "
+// end SimulationResult;
+// ""
+// 0.0
+// [ASSC] 1 cyclic cores in the integer graph (2 rows, 2 unknowns)
+// [ASSC] cyclic core 1 (2 rows, 2 unknowns)
+// 	x - (y[1] + y[2]) = 0 (row 1 of $RES_SIM_1)
+// 	2.0*x - (y[1] + y[2]) = 0 (row 2 of $RES_SIM_1)
+// 	unknowns: y[1], y[2]
+// [ASSC] zero row from the equations:
+// 	1 * (x - (y[1] + y[2]) = 0 (row 1 of $RES_SIM_1))
+// 	-1 * (2.0*x - (y[1] + y[2]) = 0 (row 2 of $RES_SIM_1))
+// [ASSC] the equation: 2.0*x - (y[1] + y[2]) = 0 (row 2 of $RES_SIM_1)
+// [ASSC] is split off and replaced by: x - 2.0*x = 0
+// record SimulationResult
+//     resultFile = "asscZeroRowFor_res.mat",
+//     simulationOptions = "startTime = 0.0, stopTime = 1.0, numberOfIntervals = 500, tolerance = 1e-6, method = 'auto', fileNamePrefix = 'asscZeroRowFor', options = '', outputFormat = 'mat', variableFilter = '.*', cflags = '', simflags = ''",
+//     messages = "LOG_SUCCESS       | info    | The initialization finished successfully without homotopy method.
+// LOG_SUCCESS       | info    | The simulation finished successfully.
+// "
+// end SimulationResult;
+// ""
+// 0.0
+// endResult

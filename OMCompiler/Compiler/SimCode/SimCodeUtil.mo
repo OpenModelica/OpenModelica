@@ -109,7 +109,6 @@ import Graph;
 import HashSet;
 import HashTableCrefSimVar;
 import HashTableSimCodeEqCache;
-import HpcOmSimCode;
 import Inline;
 import InlineArrayEquations;
 import List;
@@ -746,7 +745,6 @@ algorithm
       fileNamePrefix              = filenamePrefix,
       fullPathPrefix              = fullPathPrefix,
       fmuTargetName               = fmuTargetName,
-      hpcomData                   = HpcOmSimCode.emptyHpcomData,
       valueReferences             = if isFMU then getValueReferenceMapping(modelInfo) else AvlTreeCRToInt.EMPTY(),
       varToArrayIndexMapping      = varToArrayIndexMapping,
       varToIndexMapping           = varToIndexMapping,
@@ -755,7 +753,6 @@ algorithm
       backendMapping              = SOME(backendMapping),
       modelStructure              = modelStructure,
       fmiSimulationFlags          = fmiSimulationFlags,
-      partitionData               = SimCode.emptyPartitionData,
       daeModeData                 = NONE(),
       scalarized                  = true,
       fmiFigures                  = {},
@@ -1142,7 +1139,7 @@ algorithm
                          simCode.algorithmAndEquationAsserts, simCode.jacobianEquations,
                          simCode.equationsForZeroCrossings, simCode.startValueEquations, simCode.nominalValueEquations,
                          simCode.minValueEquations, simCode.maxValueEquations},
-                        listAppend(simCode.odeEquations, simCode.algebraicEquations)) loop
+                        listAppend(simCode.odeEquations, listAppend(simCode.algebraicEquations, daeEquations(simCode)))) loop
     for eq in eqs loop
       () := match eq
         case SimCode.SES_ALIAS() algorithm UnorderedSet.add(eq.aliasOf, targets); then ();
@@ -1151,6 +1148,18 @@ algorithm
     end for;
   end for;
 end aliasTargets;
+
+protected function daeEquations
+  input SimCode.SimCode simCode;
+  output list<list<SimCode.SimEqSystem>> eqs;
+algorithm
+  eqs := match simCode.daeModeData
+    local
+      SimCode.DaeModeData data;
+    case SOME(data) then data.daeEquations;
+    else {};
+  end match;
+end daeEquations;
 
 protected function startAndPreRefs
   "The crefs $START.x that the initialization sets, and $START.x and $PRE.x
@@ -1912,10 +1921,9 @@ protected
   list<Integer> offsets = eqOffsets;
 algorithm
   try
-    // IDA perturbs the parameters to get the sensitivities; the HPCOM task graph keeps all blocks in the ODE system.
+    // IDA perturbs the parameters to get the sensitivities.
     arg := (shared, createAlgebraicEquations,
       if Flags.isSet(Flags.TIME_INVARIANT_BLOCKS) and not Flags.getConfigBool(Flags.CALCULATE_SENSITIVITIES) and
-         not (Flags.isSet(Flags.HPCOM) or Flags.isSet(Flags.MULTIRATE_PARTITION)) and
          not BackendDAEUtil.isInitializationDAE(shared)
       then SOME(BackendVariable.listVar1(BackendVariable.equationSystemsVarsLst(inSysts))) else NONE());
     zcVars := BackendDAEUtil.zeroCrossingVarIndices(inSysts, inAllZeroCrossings);
@@ -6040,10 +6048,6 @@ algorithm
     case BackendDAE.COMPLEX_EQUATION(left=e1, right=e2, source=source, attr=eqAttr) algorithm
       crefs := List.map(inVars, BackendVariable.varCref);
 
-      // Check that all crefs are of Type Real
-      // otherwise we can't solve that with one Non-linear equation
-      true := List.mapMapBoolAnd(crefs, ComponentReference.crefLastType, Types.isRealOrSubTypeReal);
-
       // Simplify
       (e1, _) := ExpressionSimplify.simplify(e1);
       e1 := Expression.replaceDerOpInExp(e1);
@@ -6052,6 +6056,9 @@ algorithm
 
       // Create nonlinear equation system from complex function
       (resEqs, uniqueEqIndex, tempvars, crefs) := createNonlinearResidualEquationsSingleComplex(e1, e2, source, eqAttr, iuniqueEqIndex, itempvars, crefs);
+      // Outputs solved by the call are assigned in the residual function;
+      // only the remaining iteration variables must be Real.
+      true := List.mapMapBoolAnd(crefs, ComponentReference.crefLastType, Types.isRealOrSubTypeReal);
       resEqs := fixNonlinearResidualIndices(resEqs);
       (_, homotopySupport) := BackendEquation.traverseExpsOfEquation(inEquation, BackendDAEUtil.containsHomotopyCall, false);
     then ({SimCode.SES_NONLINEAR(SimCode.NONLINEARSYSTEM(uniqueEqIndex, resEqs, crefs, 0, listLength(inVars)+listLength(tempvars)-listLength(itempvars), NONE(), homotopySupport, isMixedSystem({inEquation}, inVars), false, clockIndex), NONE(), eqAttr)}, uniqueEqIndex+1, tempvars);
@@ -10168,7 +10175,7 @@ algorithm
       algorithm
         BackendVariable.getVar(cr, globalKnownVars);
       then SimCodeVar.INPUT();
-    // move to SimCodeVar from CodegenFMUCommon.tpl inorder to calculate the initial attributes from fmi export
+    // move to SimCodeVar from FMUExport inorder to calculate the initial attributes from fmi export
     case (BackendDAE.VAR(varKind = BackendDAE.PARAM()), _, true) then SimCodeVar.PARAMETER(); //causality = parameter
     case (BackendDAE.VAR(varKind = BackendDAE.PARAM()), _, false) then SimCodeVar.CALCULATED_PARAMETER(); // causality = calculatedParameter
     else SimCodeVar.LOCAL();
@@ -11999,7 +12006,8 @@ algorithm
   // generate Partial derivative for initDAE here, as we have the list of all depVars and inDepVars
   if not Flags.isSet(Flags.FMI20_DEPENDENCIES) and not stringEq(Config.simCodeTarget(), "Cpp") then
     fmiDerInitDepVars := getDependentAndIndepentVarsForJacobian(depCrefs, BackendVariable.listVar(orderedVars), crefSimVarHT);
-    fmiDerInitIndepVars := getDependentAndIndepentVarsForJacobian(indepCrefs, BackendVariable.listVar(orderedVars), crefSimVarHT);
+    fmiDerInitIndepVars := getDependentAndIndepentVarsForJacobian(indepCrefs,
+      BackendVariable.addVariables(tmpBDAE.shared.globalKnownVars, BackendVariable.listVar(orderedVars)), crefSimVarHT);
     if debug then
       BackendDump.dumpVarList(fmiDerInitDepVars, "fmiDerInit_unknownVars");
       BackendDump.dumpVarList(fmiDerInitIndepVars, "fmiDerInit_knownVars");
@@ -12090,7 +12098,6 @@ algorithm
         outVar := var :: outVar;
       end if;
     else
-      outVar := {};
     end try;
   end for;
 end getDependentAndIndepentVarsForJacobian;
@@ -12907,7 +12914,7 @@ end addFMI3Figures;
 
 public function getFMI3Figures
   "The model's Documentation(figures=...) annotation, resolved against the exported
-   SimVars, for CodegenFMU3 to emit as the OpenModelica <Figures> vendor annotation.
+   SimVars, for FMUExport to emit as the OpenModelica <Figures> vendor annotation.
    Curves that do not reference an exported variable (and plots/figures thereby left
    empty) are dropped; an empty result writes no annotation. C and wasm FMU export."
   input SimCode.SimCode simCode;

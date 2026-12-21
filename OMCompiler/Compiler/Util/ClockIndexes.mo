@@ -60,7 +60,6 @@ public constant Integer RT_PROFILER1=20;
 public constant Integer RT_PROFILER2=21;
 public constant Integer RT_CLOCK_EXECSTAT_JACOBIANS=22;
 public constant Integer RT_CLOCK_USER_RESERVED = 23;
-public constant Integer RT_CLOCK_EXECSTAT_HPCOM_MODULES = 24;
 public constant Integer RT_CLOCK_SHOW_STATEMENT = 25;
 
 /* Work only an FMU export does, accumulated inside the phase clock of the same
@@ -68,6 +67,13 @@ public constant Integer RT_CLOCK_SHOW_STATEMENT = 25;
 public constant Integer RT_CLOCK_FMU_BACKEND = 27;
 public constant Integer RT_CLOCK_FMU_SIMCODE = 28;
 public constant Integer RT_CLOCK_FMU_TEMPLATES = 31;
+
+/* The k-th --simCodeTarget accumulates the time of its code generation on
+   RT_CLOCK_TARGET_TEMPLATES+k-1, and the part of it that compiled native code
+   on RT_CLOCK_TARGET_COMPILE+k-1. For at most MAX_TARGET_CLOCKS targets. */
+public constant Integer RT_CLOCK_TARGET_TEMPLATES = 40;
+public constant Integer RT_CLOCK_TARGET_COMPILE = 50;
+public constant Integer MAX_TARGET_CLOCKS = 10;
 
 public constant Integer RT_CLOCK_NEW_BACKEND_MODULE = 29;
 public constant Integer RT_CLOCK_NEW_BACKEND_INITIALIZATION = 30;
@@ -96,7 +102,6 @@ algorithm
     case RT_PROFILER2                         then "PR2";
     case RT_CLOCK_EXECSTAT_JACOBIANS          then "JAC";
     case RT_CLOCK_USER_RESERVED               then "RES";
-    case RT_CLOCK_EXECSTAT_HPCOM_MODULES      then "HPC";
     case RT_CLOCK_SHOW_STATEMENT              then "STM";
     case RT_CLOCK_FMU_BACKEND                 then "FMB";
     case RT_CLOCK_FMU_SIMCODE                 then "FMS";

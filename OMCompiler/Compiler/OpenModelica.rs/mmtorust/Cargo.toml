@@ -5,6 +5,6 @@ edition = "2024"
 
 [dependencies]
 metamodelica.workspace = true
-openmodelica_ast.workspace = true
+openmodelica_ast = { workspace = true, features = ["metamodelica_sources"] }
 rayon.workspace = true
 anyhow.workspace = true

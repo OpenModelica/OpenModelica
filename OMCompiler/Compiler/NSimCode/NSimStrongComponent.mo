@@ -372,30 +372,34 @@ public
       input output list<Block> out_blcks;
       input output list<Block> new_blcks;
       input output SimCodeIndices indices;
+      input UnorderedSet<Integer> zc_indices "a new block is in it if the block it replaces is";
     protected
       Block blck, new_blck;
       list<Block> rest;
       list<Statement> stmts;
     algorithm
       (out_blcks, new_blcks, indices) := match blcks
-        case WHEN() :: rest then filterWhen(rest, out_blcks, new_blcks, indices);
+        case WHEN() :: rest then filterWhen(rest, out_blcks, new_blcks, indices, zc_indices);
         case (blck as ALGORITHM()) :: rest algorithm
           stmts := Statement.filterDiscrete(blck.stmts);
           if listEmpty(stmts) then
             // filtered everything out, skip entire block
-            (out_blcks, new_blcks, indices) := filterWhen(rest, out_blcks, new_blcks, indices);
+            (out_blcks, new_blcks, indices) := filterWhen(rest, out_blcks, new_blcks, indices, zc_indices);
           elseif List.compareLength(stmts, blck.stmts) <> 0 then
             // filtered part of it out, create new block
             new_blck := ALGORITHM(indices.equationIndex, stmts, blck.attr);
+            if UnorderedSet.contains(blck.index, zc_indices) then
+              UnorderedSet.add(indices.equationIndex, zc_indices);
+            end if;
             indices.equationIndex := indices.equationIndex + 1;
-            (out_blcks, new_blcks, indices) := filterWhen(rest, new_blck :: out_blcks, new_blck :: new_blcks, indices);
+            (out_blcks, new_blcks, indices) := filterWhen(rest, new_blck :: out_blcks, new_blck :: new_blcks, indices, zc_indices);
             //UnorderedMap.add(Equation.getEqnName(Pointer.create(eqn)), blck, equation_map);
           else
             // filtered nothing out, keep block as it is
-            (out_blcks, new_blcks, indices) := filterWhen(rest, blck :: out_blcks, new_blcks, indices);
+            (out_blcks, new_blcks, indices) := filterWhen(rest, blck :: out_blcks, new_blcks, indices, zc_indices);
           end if;
         then (out_blcks, new_blcks, indices);
-        case blck :: rest then filterWhen(rest, blck :: out_blcks, new_blcks, indices);
+        case blck :: rest then filterWhen(rest, blck :: out_blcks, new_blcks, indices, zc_indices);
         else (out_blcks, new_blcks, indices);
       end match;
     end filterWhen;
@@ -507,6 +511,7 @@ public
 
     function createDiscreteBlocks
       input list<Partition.Partition> partitions;
+      input UnorderedSet<ComponentRef> event_crefs "Partitioning.eventCrefs";
       input output list<list<Block>> blcks;
       input output list<Block> all_blcks;
       input output list<Block> event_dependencies;
@@ -515,17 +520,24 @@ public
       input UnorderedMap<ComponentRef, Block> equation_map;
     protected
       list<Block> tmp, new_blcks;
+      array<Block> blck_arr;
+      array<Boolean> needed;
+      UnorderedSet<Integer> zc_indices;
     algorithm
       for partition in partitions loop
         (tmp, simCodeIndices) := fromPartition(partition, simCodeIndices, simcode_map, equation_map);
         // add all
         all_blcks := listAppend(tmp, all_blcks);
+        // the blocks the zero crossings depend on, fromPartition makes one per component
+        needed := Partitioning.neededComponents(Util.getOption(partition.strongComponents), function Partitioning.isEventSeed(event_crefs = event_crefs));
+        blck_arr := listArray(tmp);
+        zc_indices := UnorderedSet.fromList(list(getIndex(blck_arr[i]) for i guard(needed[i]) in 1:arrayLength(needed)), Util.id, intEq);
         // filter all when equations and add to blcks (ode or algebraic)
-        (tmp, new_blcks, simCodeIndices) := filterWhen(listReverse(tmp), {}, {}, simCodeIndices);
+        (tmp, new_blcks, simCodeIndices) := filterWhen(listReverse(tmp), {}, {}, simCodeIndices, zc_indices);
         all_blcks := listAppend(new_blcks, all_blcks);
         blcks := tmp :: blcks;
-        // filter all other discrete equations and add to event_dependencies
-        tmp := list(blck for blck guard(not isDiscrete(blck)) in tmp);
+        // the continuous blocks the zero crossings depend on
+        tmp := list(blck for blck guard(not isDiscrete(blck) and UnorderedSet.contains(getIndex(blck), zc_indices)) in tmp);
         event_dependencies := listAppend(tmp, event_dependencies);
       end for;
       blcks := listReverse(blcks);

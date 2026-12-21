@@ -39,7 +39,6 @@ encapsulated package FMI
   description: This file contains FMI's import specific function, which are implemented in C."
 
 protected import Flags;
-protected import List;
 
 public uniontype Info
   record INFO
@@ -478,78 +477,6 @@ algorithm
     else false;
   end match;
 end isFMISEType;
-
-public function getEnumerationTypeFromTypes
-  input list<TypeDefinitions> inTypeDefinitionsList;
-  input String inBaseType;
-  output String outEnumerationType;
-algorithm
-  outEnumerationType := match (inTypeDefinitionsList, inBaseType)
-    local
-      list<TypeDefinitions> xs;
-      String name_;
-      String baseType;
-    case ((ENUMERATIONTYPE(name = name_) :: _), baseType) guard stringEqual(name_, baseType)
-      then
-        name_;
-    case ((_ :: xs), baseType)
-      algorithm
-        name_ := getEnumerationTypeFromTypes(xs, baseType);
-      then
-        name_;
-    case ({}, _) then "";
-  end match;
-end getEnumerationTypeFromTypes;
-
-public function filterModelVariables
-  input list<ModelVariables> inModelVariables;
-  input String tipe;
-  input String variableCausality;
-  output list<ModelVariables> outModelVariables;
-algorithm
-  outModelVariables := List.filter2OnTrue(inModelVariables, filterModelVariable, tipe, variableCausality);
-end filterModelVariables;
-
-protected function filterModelVariable
-  input ModelVariables modelVar;
-  input String tipe;
-  input String variableCausality;
-  output Boolean result;
-algorithm
-  result := match modelVar
-    local
-      String causality;
-    case REALVARIABLE(causality=causality)
-      guard tipe == "real" and causality == variableCausality
-        then true;
-    case INTEGERVARIABLE(causality=causality)
-      guard tipe == "integer" and causality == variableCausality
-        then true;
-    case BOOLEANVARIABLE(causality=causality)
-      guard tipe == "boolean" and causality == variableCausality
-        then true;
-    case STRINGVARIABLE(causality=causality)
-      guard tipe == "string" and causality == variableCausality
-        then true;
-    /* The FMI 3.0 records answer to the same type names, so that a caller asking
-       for the real inputs of an FMU does not have to know which FMI version it
-       came from. Binary and Clock have no Modelica type and no name here; they
-       are filtered out until the wrapper knows what to do with them. */
-    case FMI3REALVARIABLE(causality=causality)
-      guard tipe == "real" and causality == variableCausality
-        then true;
-    case FMI3INTEGERVARIABLE(causality=causality)
-      guard tipe == "integer" and causality == variableCausality
-        then true;
-    case FMI3BOOLEANVARIABLE(causality=causality)
-      guard tipe == "boolean" and causality == variableCausality
-        then true;
-    case FMI3STRINGVARIABLE(causality=causality)
-      guard tipe == "string" and causality == variableCausality
-        then true;
-    else then false;
-  end match;
-end filterModelVariable;
 
 annotation(__OpenModelica_Interface="util");
 end FMI;

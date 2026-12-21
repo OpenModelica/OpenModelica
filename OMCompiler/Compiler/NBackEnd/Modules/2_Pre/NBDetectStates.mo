@@ -595,7 +595,9 @@ protected
             // variables only this algorithm uses keep their value without being discrete states
             for cref in outputs loop
               if not BVariable.isAlgorithmLocalCref(cref) then
-                UnorderedSet.add(cref, assigned);
+                for child in BVariable.getRecordChildrenCrefOrSelf(cref) loop
+                  UnorderedSet.add(child, assigned);
+                end for;
               end if;
             end for;
           end for;

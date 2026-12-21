@@ -335,7 +335,7 @@ regexBool(msg, "Sparsity pattern for non-linear system 2 is not regular");
 //   --end for;
 //   --(68) 0 = plant.T[6] - plant.TIT
 //   --(69) 0 = sqrt(plant.TIT/plant.Tnom) - $FUN_1
-//   --(70) 0 = (plant.p[6]*plant.Kt)/$FUN_1 - plant.w
+//   --(70) 0 = plant.p[6]*plant.Kt - plant.w*$FUN_1
 //   --(71) 0 = plant.p[6] - plant.TIP
 //   --(72) 0 = plant.TIT*plant.cp*plant.w*(1.0 - (plant.TOP/plant.TIP)^((plant.gamma - 1.0)/plant.gamma)) - plant.P
 //   --(73) 0 = plant.Pnom*load - plant.P
@@ -623,7 +623,7 @@ regexBool(msg, "Sparsity pattern for non-linear system 2 is not regular");
 //   end for;
 //   (83) $pDER_ALG_NLS_JAC_1.$RES_BND_20 := $pDER_ALG_NLS_JAC_1.plant.T[6] - $SEED_ALG_NLS_JAC_1.plant.TIT
 //   (82) $pDER_ALG_NLS_JAC_1.$RES_AUX_24 := (0.5/(plant.TIT/plant.Tnom)^0.5)*(($SEED_ALG_NLS_JAC_1.plant.TIT*plant.Tnom)/plant.Tnom^2.0) - $SEED_ALG_NLS_JAC_1.$FUN_1
-//   (81) $pDER_ALG_NLS_JAC_1.$RES_SIM_7 := (($pDER_ALG_NLS_JAC_1.plant.p[6]*plant.Kt)*$FUN_1 - $SEED_ALG_NLS_JAC_1.$FUN_1*plant.p[6]*plant.Kt)/$FUN_1^2.0 - $SEED_ALG_NLS_JAC_1.plant.w
+//   (81) $pDER_ALG_NLS_JAC_1.$RES_SIM_7 := $pDER_ALG_NLS_JAC_1.plant.p[6]*plant.Kt - ($SEED_ALG_NLS_JAC_1.plant.w*$FUN_1 + plant.w*$SEED_ALG_NLS_JAC_1.$FUN_1)
 //   (80) $pDER_ALG_NLS_JAC_1.$RES_BND_22 := $pDER_ALG_NLS_JAC_1.plant.p[6] - $SEED_ALG_NLS_JAC_1.plant.TIP
 //   (79) $pDER_ALG_NLS_JAC_1.$RES_SIM_6 := ($SEED_ALG_NLS_JAC_1.plant.TIT*plant.cp*plant.w*(1.0 - (plant.TOP/plant.TIP)^((plant.gamma - 1.0)/plant.gamma)) + plant.TIT*plant.cp*$SEED_ALG_NLS_JAC_1.plant.w*(1.0 - (plant.TOP/plant.TIP)^((plant.gamma - 1.0)/plant.gamma)) + plant.TIT*plant.cp*plant.w*(((plant.gamma - 1.0)/plant.gamma)*(plant.TOP/plant.TIP)^((-1.0) + (plant.gamma - 1.0)/plant.gamma)*((plant.TOP*$SEED_ALG_NLS_JAC_1.plant.TIP)/plant.TIP^2.0))) - $SEED_ALG_NLS_JAC_1.plant.P
 //   (78) $pDER_ALG_NLS_JAC_1.$RES_SIM_5 := -$SEED_ALG_NLS_JAC_1.plant.P
@@ -645,7 +645,7 @@ regexBool(msg, "Sparsity pattern for non-linear system 2 is not regular");
 // $RES_SIM_10 ... {$pDER_ALG_NLS_JAC_1.$RES_SIM_10[:]} ... {($SEED_ALG_NLS_JAC_1.plant.Q[$i1], {}, false), ($SEED_ALG_NLS_JAC_1.$RZ_46[if 2 <= (7 - $i1) and 7 - $i1 <= 6 then 6 - $i1 else 0], {}, false), ($SEED_ALG_NLS_JAC_1.$RZ_46[if 2 <= (6 - $i1) and 6 - $i1 <= 6 then 5 - $i1 else 0], {}, false), ($SEED_ALG_NLS_JAC_1.plant.wfg, {}, false)}
 // $RES_BND_20 ... {$pDER_ALG_NLS_JAC_1.$RES_BND_20} ... {($SEED_ALG_NLS_JAC_1.plant.TIT, {}, false), ($SEED_ALG_NLS_JAC_1.$RZ_52[5], {}, false)}
 // $RES_AUX_24 ... {$pDER_ALG_NLS_JAC_1.$RES_AUX_24} ... {($SEED_ALG_NLS_JAC_1.$FUN_1, {}, false), ($SEED_ALG_NLS_JAC_1.plant.TIT, {}, true)}
-// $RES_SIM_7 ... {$pDER_ALG_NLS_JAC_1.$RES_SIM_7} ... {($SEED_ALG_NLS_JAC_1.plant.w, {}, false), ($SEED_ALG_NLS_JAC_1.$FUN_1, {}, false), ($SEED_ALG_NLS_JAC_1.$RZ_50[1], {}, false)}
+// $RES_SIM_7 ... {$pDER_ALG_NLS_JAC_1.$RES_SIM_7} ... {($SEED_ALG_NLS_JAC_1.$FUN_1, {}, false), ($SEED_ALG_NLS_JAC_1.plant.w, {}, false), ($SEED_ALG_NLS_JAC_1.$RZ_50[1], {}, false)}
 // $RES_BND_22 ... {$pDER_ALG_NLS_JAC_1.$RES_BND_22} ... {($SEED_ALG_NLS_JAC_1.plant.TIP, {}, false), ($SEED_ALG_NLS_JAC_1.$RZ_50[1], {}, false)}
 // $RES_SIM_6 ... {$pDER_ALG_NLS_JAC_1.$RES_SIM_6} ... {($SEED_ALG_NLS_JAC_1.plant.P, {}, false), ($SEED_ALG_NLS_JAC_1.plant.TIP, {}, false), ($SEED_ALG_NLS_JAC_1.plant.w, {}, false), ($SEED_ALG_NLS_JAC_1.plant.TIT, {}, false)}
 // $RES_SIM_5 ... {$pDER_ALG_NLS_JAC_1.$RES_SIM_5} ... {($SEED_ALG_NLS_JAC_1.plant.P, {}, false)}
@@ -728,7 +728,7 @@ regexBool(msg, "Sparsity pattern for non-linear system 2 is not regular");
 // 	67: plant.cp * plant.wfg * (plant.Tfg[6 - $i1] - plant.Tfg[7 - $i1]) - plant.Q[$i1] (FOR_RESIDUAL)
 // 	68: plant.T[6] - plant.TIT (RESIDUAL)
 // 	69: sqrt(plant.TIT / plant.Tnom) - $FUN_1 (RESIDUAL)
-// 	70: plant.p[6] * plant.Kt / $FUN_1 - plant.w (RESIDUAL)
+// 	70: plant.p[6] * plant.Kt - plant.w * $FUN_1 (RESIDUAL)
 // 	71: plant.p[6] - plant.TIP (RESIDUAL)
 // 	72: plant.TIT * plant.cp * plant.w * (1.0 - (plant.TOP / plant.TIP) ^ ((plant.gamma - 1.0) / plant.gamma)) - plant.P (RESIDUAL)
 // 	73: plant.Pnom * load - plant.P (RESIDUAL)
@@ -752,7 +752,7 @@ regexBool(msg, "Sparsity pattern for non-linear system 2 is not regular");
 //
 // 	83: $pDER_ALG_NLS_JAC_1.$RES_BND_20=$pDER_ALG_NLS_JAC_1.plant.T[6] - $SEED_ALG_NLS_JAC_1.plant.TIT [Real]
 // 	82: $pDER_ALG_NLS_JAC_1.$RES_AUX_24=0.5 / (plant.TIT / plant.Tnom) ^ 0.5 * $SEED_ALG_NLS_JAC_1.plant.TIT * plant.Tnom / plant.Tnom ^ 2.0 - $SEED_ALG_NLS_JAC_1.$FUN_1 [Real]
-// 	81: $pDER_ALG_NLS_JAC_1.$RES_SIM_7=($pDER_ALG_NLS_JAC_1.plant.p[6] * plant.Kt * $FUN_1 - $SEED_ALG_NLS_JAC_1.$FUN_1 * plant.p[6] * plant.Kt) / $FUN_1 ^ 2.0 - $SEED_ALG_NLS_JAC_1.plant.w [Real]
+// 	81: $pDER_ALG_NLS_JAC_1.$RES_SIM_7=$pDER_ALG_NLS_JAC_1.plant.p[6] * plant.Kt - ($SEED_ALG_NLS_JAC_1.plant.w * $FUN_1 + plant.w * $SEED_ALG_NLS_JAC_1.$FUN_1) [Real]
 // 	80: $pDER_ALG_NLS_JAC_1.$RES_BND_22=$pDER_ALG_NLS_JAC_1.plant.p[6] - $SEED_ALG_NLS_JAC_1.plant.TIP [Real]
 // 	79: $pDER_ALG_NLS_JAC_1.$RES_SIM_6=$SEED_ALG_NLS_JAC_1.plant.TIT * plant.cp * plant.w * (1.0 - (plant.TOP / plant.TIP) ^ ((plant.gamma - 1.0) / plant.gamma)) + plant.TIT * plant.cp * $SEED_ALG_NLS_JAC_1.plant.w * (1.0 - (plant.TOP / plant.TIP) ^ ((plant.gamma - 1.0) / plant.gamma)) + plant.TIT * plant.cp * plant.w * (plant.gamma - 1.0) / plant.gamma * (plant.TOP / plant.TIP) ^ (-1.0 + (plant.gamma - 1.0) / plant.gamma) * plant.TOP * $SEED_ALG_NLS_JAC_1.plant.TIP / plant.TIP ^ 2.0 - $SEED_ALG_NLS_JAC_1.plant.P [Real]
 // 	78: $pDER_ALG_NLS_JAC_1.$RES_SIM_5=-$SEED_ALG_NLS_JAC_1.plant.P [Real]
@@ -820,7 +820,7 @@ regexBool(msg, "Sparsity pattern for non-linear system 2 is not regular");
 // 	67: plant.cp * plant.wfg * (plant.Tfg[6 - $i1] - plant.Tfg[7 - $i1]) - plant.Q[$i1] (FOR_RESIDUAL)
 // 	68: plant.T[6] - plant.TIT (RESIDUAL)
 // 	69: sqrt(plant.TIT / plant.Tnom) - $FUN_1 (RESIDUAL)
-// 	70: plant.p[6] * plant.Kt / $FUN_1 - plant.w (RESIDUAL)
+// 	70: plant.p[6] * plant.Kt - plant.w * $FUN_1 (RESIDUAL)
 // 	71: plant.p[6] - plant.TIP (RESIDUAL)
 // 	72: plant.TIT * plant.cp * plant.w * (1.0 - (plant.TOP / plant.TIP) ^ ((plant.gamma - 1.0) / plant.gamma)) - plant.P (RESIDUAL)
 // 	73: plant.Pnom * load - plant.P (RESIDUAL)
@@ -844,7 +844,7 @@ regexBool(msg, "Sparsity pattern for non-linear system 2 is not regular");
 //
 // 	83: $pDER_ALG_NLS_JAC_1.$RES_BND_20=$pDER_ALG_NLS_JAC_1.plant.T[6] - $SEED_ALG_NLS_JAC_1.plant.TIT [Real]
 // 	82: $pDER_ALG_NLS_JAC_1.$RES_AUX_24=0.5 / (plant.TIT / plant.Tnom) ^ 0.5 * $SEED_ALG_NLS_JAC_1.plant.TIT * plant.Tnom / plant.Tnom ^ 2.0 - $SEED_ALG_NLS_JAC_1.$FUN_1 [Real]
-// 	81: $pDER_ALG_NLS_JAC_1.$RES_SIM_7=($pDER_ALG_NLS_JAC_1.plant.p[6] * plant.Kt * $FUN_1 - $SEED_ALG_NLS_JAC_1.$FUN_1 * plant.p[6] * plant.Kt) / $FUN_1 ^ 2.0 - $SEED_ALG_NLS_JAC_1.plant.w [Real]
+// 	81: $pDER_ALG_NLS_JAC_1.$RES_SIM_7=$pDER_ALG_NLS_JAC_1.plant.p[6] * plant.Kt - ($SEED_ALG_NLS_JAC_1.plant.w * $FUN_1 + plant.w * $SEED_ALG_NLS_JAC_1.$FUN_1) [Real]
 // 	80: $pDER_ALG_NLS_JAC_1.$RES_BND_22=$pDER_ALG_NLS_JAC_1.plant.p[6] - $SEED_ALG_NLS_JAC_1.plant.TIP [Real]
 // 	79: $pDER_ALG_NLS_JAC_1.$RES_SIM_6=$SEED_ALG_NLS_JAC_1.plant.TIT * plant.cp * plant.w * (1.0 - (plant.TOP / plant.TIP) ^ ((plant.gamma - 1.0) / plant.gamma)) + plant.TIT * plant.cp * $SEED_ALG_NLS_JAC_1.plant.w * (1.0 - (plant.TOP / plant.TIP) ^ ((plant.gamma - 1.0) / plant.gamma)) + plant.TIT * plant.cp * plant.w * (plant.gamma - 1.0) / plant.gamma * (plant.TOP / plant.TIP) ^ (-1.0 + (plant.gamma - 1.0) / plant.gamma) * plant.TOP * $SEED_ALG_NLS_JAC_1.plant.TIP / plant.TIP ^ 2.0 - $SEED_ALG_NLS_JAC_1.plant.P [Real]
 // 	78: $pDER_ALG_NLS_JAC_1.$RES_SIM_5=-$SEED_ALG_NLS_JAC_1.plant.P [Real]
@@ -1237,7 +1237,7 @@ regexBool(msg, "Sparsity pattern for non-linear system 2 is not regular");
 //
 // 	83: $pDER_ALG_NLS_JAC_1.$RES_BND_20=$pDER_ALG_NLS_JAC_1.plant.T[6] - $SEED_ALG_NLS_JAC_1.plant.TIT [Real]
 // 	82: $pDER_ALG_NLS_JAC_1.$RES_AUX_24=0.5 / (plant.TIT / plant.Tnom) ^ 0.5 * $SEED_ALG_NLS_JAC_1.plant.TIT * plant.Tnom / plant.Tnom ^ 2.0 - $SEED_ALG_NLS_JAC_1.$FUN_1 [Real]
-// 	81: $pDER_ALG_NLS_JAC_1.$RES_SIM_7=($pDER_ALG_NLS_JAC_1.plant.p[6] * plant.Kt * $FUN_1 - $SEED_ALG_NLS_JAC_1.$FUN_1 * plant.p[6] * plant.Kt) / $FUN_1 ^ 2.0 - $SEED_ALG_NLS_JAC_1.plant.w [Real]
+// 	81: $pDER_ALG_NLS_JAC_1.$RES_SIM_7=$pDER_ALG_NLS_JAC_1.plant.p[6] * plant.Kt - ($SEED_ALG_NLS_JAC_1.plant.w * $FUN_1 + plant.w * $SEED_ALG_NLS_JAC_1.$FUN_1) [Real]
 // 	80: $pDER_ALG_NLS_JAC_1.$RES_BND_22=$pDER_ALG_NLS_JAC_1.plant.p[6] - $SEED_ALG_NLS_JAC_1.plant.TIP [Real]
 // 	79: $pDER_ALG_NLS_JAC_1.$RES_SIM_6=$SEED_ALG_NLS_JAC_1.plant.TIT * plant.cp * plant.w * (1.0 - (plant.TOP / plant.TIP) ^ ((plant.gamma - 1.0) / plant.gamma)) + plant.TIT * plant.cp * $SEED_ALG_NLS_JAC_1.plant.w * (1.0 - (plant.TOP / plant.TIP) ^ ((plant.gamma - 1.0) / plant.gamma)) + plant.TIT * plant.cp * plant.w * (plant.gamma - 1.0) / plant.gamma * (plant.TOP / plant.TIP) ^ (-1.0 + (plant.gamma - 1.0) / plant.gamma) * plant.TOP * $SEED_ALG_NLS_JAC_1.plant.TIP / plant.TIP ^ 2.0 - $SEED_ALG_NLS_JAC_1.plant.P [Real]
 // 	78: $pDER_ALG_NLS_JAC_1.$RES_SIM_5=-$SEED_ALG_NLS_JAC_1.plant.P [Real]

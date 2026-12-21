@@ -166,6 +166,24 @@ impl Layouts {
 
 static HOST_LAYOUTS: LazyLock<Layouts> = LazyLock::new(|| Layouts::new(&HOST));
 pub(crate) static WASM32_LAYOUTS: LazyLock<Layouts> = LazyLock::new(|| Layouts::new(&WASM32_WASIP1));
+/// The FMU runtime of a 64-bit target with an 8-byte `long`.
+#[cfg(feature = "native")]
+pub(crate) static FMU_LP64_LAYOUTS: LazyLock<Layouts> = LazyLock::new(|| {
+    Layouts::new(&Target {
+        ptr: 8,
+        long: 8,
+        fmi: true,
+    })
+});
+/// The FMU runtime of 64-bit Windows.
+#[cfg(feature = "native")]
+pub(crate) static FMU_LLP64_LAYOUTS: LazyLock<Layouts> = LazyLock::new(|| {
+    Layouts::new(&Target {
+        ptr: 8,
+        long: 4,
+        fmi: true,
+    })
+});
 
 thread_local! {
     static CURRENT: Cell<&'static Layouts> = Cell::new(&HOST_LAYOUTS);
@@ -183,9 +201,19 @@ pub(crate) fn with_target<R>(layouts: &'static Layouts, f: impl FnOnce() -> R) -
     f()
 }
 
+/// The layouts of the target the code is generated for.
+pub(crate) fn current() -> &'static Layouts {
+    CURRENT.get()
+}
+
 /// Whether the code is for wasm32.
 pub(crate) fn is_wasm32() -> bool {
     std::ptr::eq(CURRENT.get(), &*WASM32_LAYOUTS)
+}
+
+/// Whether the code is for the minimal runtime of an FMU.
+pub(crate) fn is_fmi() -> bool {
+    CURRENT.get().1.fmi
 }
 
 /// `sizeof(void*)` of the target the code is generated for.

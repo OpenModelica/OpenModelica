@@ -62,7 +62,7 @@ target_include_directories(OpenModelicaRuntimeCInterface
     ${CMAKE_CURRENT_SOURCE_DIR}/gc
 )
 
-# The headers need pthreads: threadData_t holds a pthread_mutex_t.
+# The macros of omc_gc.h keep threadData in a pthread key.
 target_link_libraries(OpenModelicaRuntimeCInterface
   INTERFACE
     OMCPThreads::OMCPThreads
@@ -235,6 +235,11 @@ if(OM_OMC_ENABLE_C_RUNTIME)
   endif()
   install(TARGETS omc_launcher RUNTIME DESTINATION ${CMAKE_INSTALL_LIBDIR})
 endif()
+
+# The exports of the C runtime DLLs, from which omc makes the import libraries
+# of an FMU for Windows (linker/windows/make-defs.py).
+install(FILES linker/windows/ucrtbase.def linker/windows/vcruntime140.def linker/windows/kernel32.def linker/windows/oldnames.txt
+        DESTINATION ${CMAKE_INSTALL_DATAROOTDIR}/omc/runtime/c/windows)
 
 
 # ######################################################################################################################

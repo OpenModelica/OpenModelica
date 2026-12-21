@@ -42,17 +42,17 @@
 
 /* Internal function prototypes */
 #if !defined(OMC_FMI_RUNTIME) || defined(OMC_FMI_CO_SIMULATION)
-static void checkReturnFlag_CV(int flag, const char *functionName);
-static void checkReturnFlag_CVLS(int flag, const char *functionName);
+static int checkReturnFlag_CV(int flag, const char *functionName);
+static int checkReturnFlag_CVLS(int flag, const char *functionName);
 #endif
-static void checkReturnFlag_KIN(int flag, const char *functionName);
-static void checkReturnFlag_KINLS(int flag, const char *functionName);
+static int checkReturnFlag_KIN(int flag, const char *functionName);
+static int checkReturnFlag_KINLS(int flag, const char *functionName);
 #if !defined(OMC_FMI_RUNTIME) || defined(OMC_FMI_HAVE_IDA)
-static void checkReturnFlag_IDA(int flag, const char *functionName);
-static void checkReturnFlag_IDALS(int flag, const char *functionName);
+static int checkReturnFlag_IDA(int flag, const char *functionName);
+static int checkReturnFlag_IDALS(int flag, const char *functionName);
 #endif
-static void checkReturnFlag_SUNLS(SUNErrCode flag, const char *functionName);
-static void checkReturnFlag_SUNMatrix(SUNErrCode flag, const char *functionName);
+static int checkReturnFlag_SUNLS(SUNErrCode flag, const char *functionName);
+static int checkReturnFlag_SUNMatrix(SUNErrCode flag, const char *functionName);
 
 /**
  * @brief Checks given flag and reports potential error.
@@ -65,45 +65,40 @@ static void checkReturnFlag_SUNMatrix(SUNErrCode flag, const char *functionName)
  * @param type          Type of Sundials flag returned by routine specified by
  *                      functionName.
  * @param functionName  Name of Sundials function that returned the flag.
+ * @return int          0, or -1 after an error was raised.
  */
-void checkReturnFlag_SUNDIALS(int flag, sundialsFlagType type,
+int checkReturnFlag_SUNDIALS(int flag, sundialsFlagType type,
                               const char *functionName) {
   switch (type) {
   case SUNDIALS_UNKNOWN_FLAG:
     if (flag < 0) {
-      throwStreamPrint(NULL, "##SUNDIALS##: Some error with value %i occurred in function %s.", flag, functionName);
+      raiseStreamPrint(NULL, "##SUNDIALS##: Some error with value %i occurred in function %s.", flag, functionName);
+      return -1;
     }
-    break;
+    return 0;
 #if !defined(OMC_FMI_RUNTIME) || defined(OMC_FMI_CO_SIMULATION)
   case SUNDIALS_CV_FLAG:
-    checkReturnFlag_CV(flag, functionName);
-    break;
+    return checkReturnFlag_CV(flag, functionName);
   case SUNDIALS_CVLS_FLAG:
-    checkReturnFlag_CVLS(flag, functionName);
-    break;
+    return checkReturnFlag_CVLS(flag, functionName);
 #endif
 #if !defined(OMC_FMI_RUNTIME) || defined(OMC_FMI_HAVE_IDA)
   case SUNDIALS_IDA_FLAG:
-    checkReturnFlag_IDA(flag, functionName);
-    break;
+    return checkReturnFlag_IDA(flag, functionName);
   case SUNDIALS_IDALS_FLAG:
-    checkReturnFlag_IDALS(flag, functionName);
-    break;
+    return checkReturnFlag_IDALS(flag, functionName);
 #endif
   case SUNDIALS_KIN_FLAG:
-    checkReturnFlag_KIN(flag, functionName);
-    break;
+    return checkReturnFlag_KIN(flag, functionName);
   case SUNDIALS_KINLS_FLAG:
-    checkReturnFlag_KINLS(flag, functionName);
-    break;
+    return checkReturnFlag_KINLS(flag, functionName);
   case SUNDIALS_SUNLS_FLAG:
-    checkReturnFlag_SUNLS(flag, functionName);
-    break;
+    return checkReturnFlag_SUNLS(flag, functionName);
   case SUNDIALS_MATRIX_FLAG:
-    checkReturnFlag_SUNMatrix(flag, functionName);
-    break;
+    return checkReturnFlag_SUNMatrix(flag, functionName);
   default:
-    throwStreamPrint(NULL, "In function checkReturnFlag_SUNDIALS: Invalid sundialsFlagType %u.", type);
+    raiseStreamPrint(NULL, "In function checkReturnFlag_SUNDIALS: Invalid sundialsFlagType %u.", type);
+    return -1;
   }
 }
 
@@ -114,7 +109,7 @@ void checkReturnFlag_SUNDIALS(int flag, sundialsFlagType type,
  * @param flag          Return value of CVODE routine.
  * @param functionName  Name of CVODE function that returned the flag.
  */
-static void checkReturnFlag_CV(int flag, const char *functionName) {
+static int checkReturnFlag_CV(int flag, const char *functionName) {
 
   const char* flagName = CVodeGetReturnFlagName(flag);
 
@@ -127,95 +122,97 @@ static void checkReturnFlag_CV(int flag, const char *functionName) {
       warningStreamPrint(OMC_LOG_STDOUT, 0, "##CVODE## %s In function %s: Got some warning.", flagName, functionName);
       break;
     case CV_TOO_MUCH_WORK:
-      throwStreamPrint(NULL, "##CVODE## %s In function %s: The solver took maximum number of internal steps but could not reach tout.", flagName, functionName);
-      break;
+      raiseStreamPrint(NULL, "##CVODE## %s In function %s: The solver took maximum number of internal steps but could not reach tout.", flagName, functionName);
+      return -1;
     case CV_TOO_MUCH_ACC:
-      throwStreamPrint(NULL, "##CVODE## %s In function %s: The solver could not satisfy the accuracy demanded by the user for some internal step.", flagName, functionName);
-      break;
+      raiseStreamPrint(NULL, "##CVODE## %s In function %s: The solver could not satisfy the accuracy demanded by the user for some internal step.", flagName, functionName);
+      return -1;
     case CV_ERR_FAILURE:
-      throwStreamPrint(NULL, "##CVODE## %s In function %s: Error test failures occurred too many times during one internal time step or minimum step size was reached.", flagName, functionName);
-      break;
+      raiseStreamPrint(NULL, "##CVODE## %s In function %s: Error test failures occurred too many times during one internal time step or minimum step size was reached.", flagName, functionName);
+      return -1;
     case CV_CONV_FAILURE:
-      throwStreamPrint(NULL, "##CVODE## %s In function %s: Convergence test failures occurred too many times during one internal time step or minimum step size was reached.", flagName, functionName);
-      break;
+      raiseStreamPrint(NULL, "##CVODE## %s In function %s: Convergence test failures occurred too many times during one internal time step or minimum step size was reached.", flagName, functionName);
+      return -1;
     case CV_LINIT_FAIL:
-      throwStreamPrint(NULL, "##CVODE## %s In function %s: The linear solver’s initialization function failed.", flagName, functionName);
-      break;
+      raiseStreamPrint(NULL, "##CVODE## %s In function %s: The linear solver’s initialization function failed.", flagName, functionName);
+      return -1;
     case CV_LSETUP_FAIL:
-      throwStreamPrint(NULL, "##CVODE## %s In function %s: The linear solver’s setup function failed in an unrecoverable manner.", flagName, functionName);
-      break;
+      raiseStreamPrint(NULL, "##CVODE## %s In function %s: The linear solver’s setup function failed in an unrecoverable manner.", flagName, functionName);
+      return -1;
     case CV_LSOLVE_FAIL:
-      throwStreamPrint(NULL, "##CVODE## %s In function %s: The linear solver’s solve function failed in an unrecoverable manner.", flagName, functionName);
-      break;
+      raiseStreamPrint(NULL, "##CVODE## %s In function %s: The linear solver’s solve function failed in an unrecoverable manner.", flagName, functionName);
+      return -1;
     case CV_RHSFUNC_FAIL:
-      throwStreamPrint(NULL, "##CVODE## %s In function %s: The right-hand side function failed in an unrecoverable manner.", flagName, functionName);
-      break;
+      raiseStreamPrint(NULL, "##CVODE## %s In function %s: The right-hand side function failed in an unrecoverable manner.", flagName, functionName);
+      return -1;
     case CV_FIRST_RHSFUNC_ERR:
-      throwStreamPrint(NULL, "##CVODE## %s In function %s: The right-hand side function failed at the first call.", flagName, functionName);
-      break;
+      raiseStreamPrint(NULL, "##CVODE## %s In function %s: The right-hand side function failed at the first call.", flagName, functionName);
+      return -1;
     case CV_REPTD_RHSFUNC_ERR:
-      throwStreamPrint(NULL, "##CVODE## %s In function %s: The right-hand side function had repeated recoverable errors.", flagName, functionName);
-      break;
+      raiseStreamPrint(NULL, "##CVODE## %s In function %s: The right-hand side function had repeated recoverable errors.", flagName, functionName);
+      return -1;
     case CV_UNREC_RHSFUNC_ERR:
-      throwStreamPrint(NULL, "##CVODE## %s In function %s: The right-hand side function had a recoverable error, but no recovery is possible.", flagName, functionName);
-      break;
+      raiseStreamPrint(NULL, "##CVODE## %s In function %s: The right-hand side function had a recoverable error, but no recovery is possible.", flagName, functionName);
+      return -1;
     case CV_RTFUNC_FAIL:
-      throwStreamPrint(NULL, "##CVODE## %s In function %s: The rootfinding function failed in an unrecoverable manner.", flagName, functionName);
-      break;
+      raiseStreamPrint(NULL, "##CVODE## %s In function %s: The rootfinding function failed in an unrecoverable manner.", flagName, functionName);
+      return -1;
     case CV_NLS_INIT_FAIL:
-      throwStreamPrint(NULL, "##CVODE## %s In function %s: The nonlinear solver’s init routine failed.", flagName, functionName);
-      break;
+      raiseStreamPrint(NULL, "##CVODE## %s In function %s: The nonlinear solver’s init routine failed.", flagName, functionName);
+      return -1;
     case CV_NLS_SETUP_FAIL:
-      throwStreamPrint(NULL, "##CVODE## %s In function %s: The nonlinear solver’s setup routine failed.", flagName, functionName);
-      break;
+      raiseStreamPrint(NULL, "##CVODE## %s In function %s: The nonlinear solver’s setup routine failed.", flagName, functionName);
+      return -1;
     case CV_CONSTR_FAIL:
-      throwStreamPrint(NULL, "##CVODE## %s In function %s: The inequality constraints were violated and the solver was unable to recover.", flagName, functionName);
-      break;
+      raiseStreamPrint(NULL, "##CVODE## %s In function %s: The inequality constraints were violated and the solver was unable to recover.", flagName, functionName);
+      return -1;
     case CV_NLS_FAIL:
-      throwStreamPrint(NULL, "##CVODE## %s In function %s: The nonlinear solver failed in an unrecoverable manner.", flagName, functionName);
-      break;
+      raiseStreamPrint(NULL, "##CVODE## %s In function %s: The nonlinear solver failed in an unrecoverable manner.", flagName, functionName);
+      return -1;
     case CV_MEM_FAIL:
-      throwStreamPrint(NULL, "##CVODE## %s In function %s: A memory allocation failed.", flagName, functionName);
-      break;
+      raiseStreamPrint(NULL, "##CVODE## %s In function %s: A memory allocation failed.", flagName, functionName);
+      return -1;
     case CV_MEM_NULL:
-      throwStreamPrint(NULL, "##CVODE## %s In function %s: The cvode mem argument was NULL.", flagName, functionName);
-      break;
+      raiseStreamPrint(NULL, "##CVODE## %s In function %s: The cvode mem argument was NULL.", flagName, functionName);
+      return -1;
     case CV_ILL_INPUT:
-      throwStreamPrint(NULL, "##CVODE## %s In function %s: One of the function inputs is illegal.", flagName, functionName);
-      break;
+      raiseStreamPrint(NULL, "##CVODE## %s In function %s: One of the function inputs is illegal.", flagName, functionName);
+      return -1;
     case CV_NO_MALLOC:
-      throwStreamPrint(NULL, "##CVODE## %s In function %s: The cvode memory block was not allocated by a call to CVodeMalloc.", flagName, functionName);
-      break;
+      raiseStreamPrint(NULL, "##CVODE## %s In function %s: The cvode memory block was not allocated by a call to CVodeMalloc.", flagName, functionName);
+      return -1;
     case CV_BAD_K:
-      throwStreamPrint(NULL, "##CVODE## %s In function %s: The derivative order k is larger than the order used.", flagName, functionName);
-      break;
+      raiseStreamPrint(NULL, "##CVODE## %s In function %s: The derivative order k is larger than the order used.", flagName, functionName);
+      return -1;
     case CV_BAD_T:
-      throwStreamPrint(NULL, "##CVODE## %s In function %s: The time t is outside the last step taken.", flagName, functionName);
-      break;
+      raiseStreamPrint(NULL, "##CVODE## %s In function %s: The time t is outside the last step taken.", flagName, functionName);
+      return -1;
     case CV_BAD_DKY:
-      throwStreamPrint(NULL, "##CVODE## %s In function %s: The output derivative vector is NULL.", flagName, functionName);
-      break;
+      raiseStreamPrint(NULL, "##CVODE## %s In function %s: The output derivative vector is NULL.", flagName, functionName);
+      return -1;
     case CV_TOO_CLOSE:
-      throwStreamPrint(NULL, "##CVODE## %s In function %s: The output and initial times are too close to each other.", flagName, functionName);
-      break;
+      raiseStreamPrint(NULL, "##CVODE## %s In function %s: The output and initial times are too close to each other.", flagName, functionName);
+      return -1;
     case CV_VECTOROP_ERR:
-      throwStreamPrint(NULL, "##CVODE## %s In function %s: A vector operation failed.", flagName, functionName);
-      break;
+      raiseStreamPrint(NULL, "##CVODE## %s In function %s: A vector operation failed.", flagName, functionName);
+      return -1;
     case CV_PROJ_MEM_NULL:
-      throwStreamPrint(NULL, "##CVODE## %s In function %s:  The projection memory was NULL.", flagName, functionName);
-      break;
+      raiseStreamPrint(NULL, "##CVODE## %s In function %s:  The projection memory was NULL.", flagName, functionName);
+      return -1;
     case CV_PROJFUNC_FAIL:
-      throwStreamPrint(NULL, "##CVODE## %s In function %s: The projection function failed in an unrecoverable manner.", flagName, functionName);
-      break;
+      raiseStreamPrint(NULL, "##CVODE## %s In function %s: The projection function failed in an unrecoverable manner.", flagName, functionName);
+      return -1;
     case CV_REPTD_PROJFUNC_ERR:
-      throwStreamPrint(NULL, "##CVODE## %s In function %s: The projection function had repeated recoverable errors.", flagName, functionName);
-      break;
+      raiseStreamPrint(NULL, "##CVODE## %s In function %s: The projection function had repeated recoverable errors.", flagName, functionName);
+      return -1;
     case CV_UNRECOGNIZED_ERR:
     default:
-      throwStreamPrint(NULL,"##CVODE## In function %s: Error with flag %i.", functionName, flag);
+      raiseStreamPrint(NULL,"##CVODE## In function %s: Error with flag %i.", functionName, flag);
+      return -1;
   }
 
   free((char*)flagName); // We leak memory if an error is thrown, but doesn't matter in that case.
+  return 0;
 }
 
 /**
@@ -224,7 +221,7 @@ static void checkReturnFlag_CV(int flag, const char *functionName) {
  * @param flag          Return value of Cvode linear solver routine.
  * @param functionName  Name of CVODE function that returned the flag.
  */
-static void checkReturnFlag_CVLS(int flag, const char *functionName) {
+static int checkReturnFlag_CVLS(int flag, const char *functionName) {
 
   const char* flagName = CVodeGetLinReturnFlagName(flag);
 
@@ -232,35 +229,37 @@ static void checkReturnFlag_CVLS(int flag, const char *functionName) {
     case CVLS_SUCCESS:
       break;
     case CVLS_MEM_NULL:
-      throwStreamPrint(NULL, "##CVODE## %s In function %s: The cvode mem argument was NULL.", flagName, functionName);
-      break;
+      raiseStreamPrint(NULL, "##CVODE## %s In function %s: The cvode mem argument was NULL.", flagName, functionName);
+      return -1;
     case CVLS_LMEM_NULL:
-      throwStreamPrint(NULL, "##CVODE## %s In function %s: The cvls linear solver has not been initialized.", flagName, functionName);
-      break;
+      raiseStreamPrint(NULL, "##CVODE## %s In function %s: The cvls linear solver has not been initialized.", flagName, functionName);
+      return -1;
     case CVLS_ILL_INPUT:
-      throwStreamPrint(NULL, "##CVODE## %s In function %s: The cvls solver is not compatible with the current nvector module.", flagName, functionName);
-      break;
+      raiseStreamPrint(NULL, "##CVODE## %s In function %s: The cvls solver is not compatible with the current nvector module.", flagName, functionName);
+      return -1;
     case CVLS_MEM_FAIL:
-      throwStreamPrint(NULL, "##CVODE## %s In function %s: A memory allocation request failed.", flagName, functionName);
-      break;
+      raiseStreamPrint(NULL, "##CVODE## %s In function %s: A memory allocation request failed.", flagName, functionName);
+      return -1;
     case CVLS_PMEM_NULL:
-      throwStreamPrint(NULL, "##CVODE## %s In function %s: The preconditioner module has not been initialized.", flagName, functionName);
-      break;
+      raiseStreamPrint(NULL, "##CVODE## %s In function %s: The preconditioner module has not been initialized.", flagName, functionName);
+      return -1;
     case CVLS_JACFUNC_UNRECVR:
-      throwStreamPrint(NULL, "##CVODE## %s In function %s: The Jacobian function failed in an unrecoverable manner.", flagName, functionName);
-      break;
+      raiseStreamPrint(NULL, "##CVODE## %s In function %s: The Jacobian function failed in an unrecoverable manner.", flagName, functionName);
+      return -1;
     case CVLS_JACFUNC_RECVR:
-      throwStreamPrint(NULL, "##CVODE## %s In function %s: The Jacobian function had a recoverable error.", flagName, functionName);
-      break;
+      raiseStreamPrint(NULL, "##CVODE## %s In function %s: The Jacobian function had a recoverable error.", flagName, functionName);
+      return -1;
     case CVLS_SUNMAT_FAIL:
-      throwStreamPrint(NULL, "##CVODE## %s In function %s: An error occurred with the current sunmatrix module", flagName, functionName);
-      break;
+      raiseStreamPrint(NULL, "##CVODE## %s In function %s: An error occurred with the current sunmatrix module", flagName, functionName);
+      return -1;
     case CVLS_SUNLS_FAIL:
-      throwStreamPrint(NULL, "##CVODE## %s In function %s: An error occurred with the current sunlinsol module", flagName, functionName);
-      break;
+      raiseStreamPrint(NULL, "##CVODE## %s In function %s: An error occurred with the current sunlinsol module", flagName, functionName);
+      return -1;
     default:
-      throwStreamPrint(NULL,"##CVODE## In function %s: Error with flag %i.", functionName, flag);
+      raiseStreamPrint(NULL,"##CVODE## In function %s: Error with flag %i.", functionName, flag);
+      return -1;
   }
+  return 0;
 }
 
 #endif
@@ -320,7 +319,7 @@ void sundialsErrorHandlerFunction(int line, const char *func, const char *file,
  * @param flag          Return value of Kinsol routine.
  * @param functionName  Name of Kinsol function that returned the flag.
  */
-static void checkReturnFlag_KIN(int flag, const char *functionName) {
+static int checkReturnFlag_KIN(int flag, const char *functionName) {
 
   const char* flagName = KINGetReturnFlagName(flag);
 
@@ -334,89 +333,91 @@ static void checkReturnFlag_KIN(int flag, const char *functionName) {
                        "##KINSOL## %s In function %s: Got some warning.", flagName, functionName);
     break;
   case KIN_MEM_NULL:
-    throwStreamPrint(NULL, "##KINSOL## %s In function %s: Out of memory.", flagName, functionName);
-    break;
+    raiseStreamPrint(NULL, "##KINSOL## %s In function %s: Out of memory.", flagName, functionName);
+    return -1;
   case KIN_ILL_INPUT:
-    throwStreamPrint(NULL, "##KINSOL## %s In function %s: An input argument has an illegal value.", flagName, functionName);
-    break;
+    raiseStreamPrint(NULL, "##KINSOL## %s In function %s: An input argument has an illegal value.", flagName, functionName);
+    return -1;
   case KIN_NO_MALLOC:
-    throwStreamPrint(NULL, "##KINSOL## %s In function %s: Kinsol memory was not allocated by a call to KINCreate.", flagName, functionName);
-    break;
+    raiseStreamPrint(NULL, "##KINSOL## %s In function %s: Kinsol memory was not allocated by a call to KINCreate.", flagName, functionName);
+    return -1;
   case KIN_MEM_FAIL:
-    throwStreamPrint(NULL, "##KINSOL## %s In function %s: A memory allocation request has failed.", flagName, functionName);
-    break;
+    raiseStreamPrint(NULL, "##KINSOL## %s In function %s: A memory allocation request has failed.", flagName, functionName);
+    return -1;
   case KIN_LINESEARCH_NONCONV:
-    throwStreamPrint(NULL,
+    raiseStreamPrint(NULL,
                      "##KINSOL## %s In function %s: The line search algorithm was "
                      "unable to find an iterate sufficiently distinct from the "
                      "current iterate, or could not find an iterate satisfying "
                      "the sufficient decrease condition.", flagName,
                      functionName);
-    break;
+    return -1;
   case KIN_MAXITER_REACHED:
-    throwStreamPrint(NULL,
+    raiseStreamPrint(NULL,
                      "##KINSOL## %s In function %s: The maximum number of "
                      "nonlinear iterations has been reached.", flagName,
                      functionName);
-    break;
+    return -1;
   case KIN_MXNEWT_5X_EXCEEDED:
-    throwStreamPrint(NULL,
+    raiseStreamPrint(NULL,
                      "##KINSOL## %s In function %s: Error KIN_MXNEWT_5X_EXCEEDED.", flagName,
                      functionName);
-    break;
+    return -1;
   case KIN_LINESEARCH_BCFAIL:
-    throwStreamPrint(NULL,
+    raiseStreamPrint(NULL,
                      "##KINSOL## %s In function %s: Error KIN_LINESEARCH_BCFAIL.", flagName,
                      functionName);
-    break;
+    return -1;
   case KIN_LINSOLV_NO_RECOVERY:
-    throwStreamPrint(
+    raiseStreamPrint(
         NULL,
         "##KINSOL## %s In function %s: Error KIN_LINSOLV_NO_RECOVERY.", flagName,
         functionName);
-    break;
+    return -1;
   case KIN_LINIT_FAIL:
-    throwStreamPrint(NULL,
+    raiseStreamPrint(NULL,
                      "##KINSOL## %s In function %s: Error KIN_LINIT_FAIL.", flagName,
                      functionName);
-    break;
+    return -1;
   case KIN_LSETUP_FAIL:
-    throwStreamPrint(NULL,
+    raiseStreamPrint(NULL,
                      "##KINSOL## %s In function %s: Error KIN_LSETUP_FAIL.", flagName,
                      functionName);
-    break;
+    return -1;
   case KIN_LSOLVE_FAIL:
-    throwStreamPrint(NULL,
+    raiseStreamPrint(NULL,
                      "##KINSOL## %s In function %s: Error KIN_LSOLVE_FAIL.", flagName,
                      functionName);
-    break;
+    return -1;
   case KIN_SYSFUNC_FAIL:
-    throwStreamPrint(NULL,
+    raiseStreamPrint(NULL,
                      "##KINSOL## %s In function %s: Error KIN_SYSFUNC_FAIL.", flagName,
                      functionName);
-    break;
+    return -1;
   case KIN_FIRST_SYSFUNC_ERR:
-    throwStreamPrint(NULL,
+    raiseStreamPrint(NULL,
                      "##KINSOL## %s In function %s: Error KIN_FIRST_SYSFUNC_ERR.", flagName,
                      functionName);
-    break;
+    return -1;
   case KIN_REPTD_SYSFUNC_ERR:
-    throwStreamPrint(NULL,
+    raiseStreamPrint(NULL,
                      "##KINSOL## %s In function %s: Error KIN_REPTD_SYSFUNC_ERR.", flagName,
                      functionName);
-    break;
+    return -1;
   case KIN_VECTOROP_ERR:
-    throwStreamPrint(NULL,
+    raiseStreamPrint(NULL,
                      "##KINSOL## %s In function %s: Error KIN_VECTOROP_ERR.", flagName,
                      functionName);
-    break;
+    return -1;
   default:
-    throwStreamPrint(NULL,
+    raiseStreamPrint(NULL,
                      "##KINSOL## %s In function %s: Error with flag %i.", flagName,
                      functionName, flag);
+    return -1;
   }
 
   free((char*)flagName);
+  return 0;
 }
 
 /**
@@ -425,53 +426,55 @@ static void checkReturnFlag_KIN(int flag, const char *functionName) {
  * @param flag          Return value of Kinsol routine.
  * @param functionName  Name of Kinsol function that returned the flag.
  */
-static void checkReturnFlag_KINLS(int flag, const char *functionName) {
+static int checkReturnFlag_KINLS(int flag, const char *functionName) {
   switch (flag) {
   case KINLS_SUCCESS:
     break;
   case KINLS_MEM_NULL:
-    throwStreamPrint(NULL,
+    raiseStreamPrint(NULL,
                      "##KINLS## In function %s: The kin_mem pointer is NULL.",
                      functionName);
-    break;
+    return -1;
   case KINLS_ILL_INPUT:
-    throwStreamPrint(NULL,
+    raiseStreamPrint(NULL,
                      "##KINLS## In function %s: An input argument has an "
                      "illegal value or is incompatible.",
                      functionName);
-    break;
+    return -1;
   case KINLS_MEM_FAIL:
-    throwStreamPrint(
+    raiseStreamPrint(
         NULL,
         "##KINLS## In function %s: A memory allocation request failed.",
         functionName);
-    break;
+    return -1;
   case KINLS_PMEM_NULL:
-    throwStreamPrint(NULL,
+    raiseStreamPrint(NULL,
                      "##KINLS## In function %s: TODO: ADD ERROR MESSAGE.",
                      functionName);
-    break;
+    return -1;
   case KINLS_JACFUNC_ERR:
-    throwStreamPrint(NULL,
+    raiseStreamPrint(NULL,
                      "##KINLS## In function %s: TODO: ADD ERROR MESSAGE.",
                      functionName);
-    break;
+    return -1;
   case KINLS_SUNMAT_FAIL:
-    throwStreamPrint(NULL,
+    raiseStreamPrint(NULL,
                      "##KINLS## In function %s: TODO: ADD ERROR MESSAGE.",
                      functionName);
-    break;
+    return -1;
   case KINLS_SUNLS_FAIL:
-    throwStreamPrint(
+    raiseStreamPrint(
         NULL,
         "##KINLS## In function %s: A call to the LS object failed.",
         functionName);
-    break;
+    return -1;
   default:
-    throwStreamPrint(NULL,
+    raiseStreamPrint(NULL,
                      "##KINLS## In function %s: Error with flag %i.",
                      functionName, flag);
+    return -1;
   }
+  return 0;
 }
 
 #if !defined(OMC_FMI_RUNTIME) || defined(OMC_FMI_HAVE_IDA)
@@ -485,7 +488,7 @@ static void checkReturnFlag_KINLS(int flag, const char *functionName) {
  * @param flag          Return value of IDA routine.
  * @param functionName  Name of IDA function that returned the flag.
  */
-static void checkReturnFlag_IDA(int flag, const char *functionName) {
+static int checkReturnFlag_IDA(int flag, const char *functionName) {
   switch (flag) {
   case IDA_SUCCESS:       /* Successful function return. */
   case IDA_TSTOP_RETURN:  /* IDASolve succeeded by reaching the specified stopping point. */
@@ -497,222 +500,224 @@ static void checkReturnFlag_IDA(int flag, const char *functionName) {
                        functionName);
     break;
   case IDA_TOO_MUCH_WORK:
-    throwStreamPrint(NULL,
+    raiseStreamPrint(NULL,
                      "##IDA## In function %s: The solver took mxstep internal "
                      "steps but could not reach tout.",
                      functionName);
-    break;
+    return -1;
   case IDA_TOO_MUCH_ACC:
-    throwStreamPrint(NULL,
+    raiseStreamPrint(NULL,
                      "##IDA## In function %s: The solver could not satisfy the "
                      "accuracy demanded by the user for some internal step.",
                      functionName);
-    break;
+    return -1;
   case IDA_ERR_FAIL:
-    throwStreamPrint(
+    raiseStreamPrint(
         NULL,
         "##IDA## In function %s: Error test failures occurred too many times "
         "during one internal time step or minimum step size was reached.",
         functionName);
-    break;
+    return -1;
   case IDA_CONV_FAIL:
-    throwStreamPrint(
+    raiseStreamPrint(
         NULL,
         "##IDA## In function %s: Convergence test failures occurred too many "
         "times during one internal time step or minimum step size was reached.",
         functionName);
-    break;
+    return -1;
   case IDA_LINIT_FAIL:
-    throwStreamPrint(NULL,
+    raiseStreamPrint(NULL,
                      "##IDA## In function %s: The linear solver's "
                      "initialization function failed.",
                      functionName);
-    break;
+    return -1;
   case IDA_LSETUP_FAIL:
-    throwStreamPrint(NULL,
+    raiseStreamPrint(NULL,
                      "##IDA## In function %s: The linear solver's setup "
                      "function failed in an unrecoverable manner.",
                      functionName);
-    break;
+    return -1;
   case IDA_LSOLVE_FAIL:
-    throwStreamPrint(NULL,
+    raiseStreamPrint(NULL,
                      "##IDA## In function %s: The linear solver's solve "
                      "function failed in an unrecoverable manner.",
                      functionName);
-    break;
+    return -1;
   case IDA_RES_FAIL:
-    throwStreamPrint(NULL,
+    raiseStreamPrint(NULL,
                      "##IDA## In function %s: The user-provided residual "
                      "function failed in an unrecoverable manner.",
                      functionName);
-    break;
+    return -1;
   case IDA_REP_RES_ERR:
-    throwStreamPrint(NULL,
+    raiseStreamPrint(NULL,
                      "##IDA## In function %s: The user-provided residual "
                      "function repeatedly returned a recoverable error flag, "
                      "but the solver was unable to recover.",
                      functionName);
-    break;
+    return -1;
   case IDA_RTFUNC_FAIL:
-    throwStreamPrint(NULL,
+    raiseStreamPrint(NULL,
                      "##IDA## In function %s: The rootfinding function failed "
                      "in an unrecoverable manner.",
                      functionName);
-    break;
+    return -1;
   case IDA_CONSTR_FAIL:
-    throwStreamPrint(NULL,
+    raiseStreamPrint(NULL,
                      "##IDA## In function %s: The inequality constraints were "
                      "violated and the solver was unable to recover.",
                      functionName);
-    break;
+    return -1;
   case IDA_FIRST_RES_FAIL:
-    throwStreamPrint(NULL,
+    raiseStreamPrint(NULL,
                      "##IDA## In function %s: The user-provided residual "
                      "function failed recoverably on the first call.",
                      functionName);
-    break;
+    return -1;
   case IDA_LINESEARCH_FAIL:
-    throwStreamPrint(NULL,
+    raiseStreamPrint(NULL,
                      "##IDA## In function %s: The line search failed.",
                      functionName);
-    break;
+    return -1;
   case IDA_NO_RECOVERY:
-    throwStreamPrint(
+    raiseStreamPrint(
         NULL,
         "##IDA## In function %s: The residual function, linear solver setup "
         "function, or linear solver solve function had a recoverable failure, "
         "but IDACalcIC could not recover.",
         functionName);
-    break;
+    return -1;
   case IDA_NLS_INIT_FAIL:
-    throwStreamPrint(NULL,
+    raiseStreamPrint(NULL,
                      "##IDA## In function %s: The nonlinear solver's init routine failed.",
                      functionName);
-    break;
+    return -1;
   case IDA_NLS_SETUP_FAIL:
-    throwStreamPrint(NULL,
+    raiseStreamPrint(NULL,
                      "##IDA## In function %s: The nonlinear solver's setup routine failed.",
                      functionName);
-    break;
+    return -1;
   case IDA_NLS_FAIL:
-    throwStreamPrint(NULL,
+    raiseStreamPrint(NULL,
                      "##IDA## In function %s: IDA_NLS_FAIL.",
                      functionName);
-    break;
+    return -1;
   case IDA_MEM_NULL:
-    throwStreamPrint(NULL,
+    raiseStreamPrint(NULL,
                      "##IDA## In function %s: The ida_mem argument was NULL.",
                      functionName);
-    break;
+    return -1;
   case IDA_MEM_FAIL:
-    throwStreamPrint(NULL,
+    raiseStreamPrint(NULL,
                      "##IDA## In function %s: A memory allocation failed.",
                      functionName);
-    break;
+    return -1;
   case IDA_ILL_INPUT:
-    throwStreamPrint(NULL,
+    raiseStreamPrint(NULL,
                      "##IDA## In function %s: One of the function inputs is illegal.",
                      functionName);
-    break;
+    return -1;
   case IDA_NO_MALLOC:
-    throwStreamPrint(NULL,
+    raiseStreamPrint(NULL,
                      "##IDA## In function %s: The ida memory was not allocated by a call to IDAInit.",
                      functionName);
-    break;
+    return -1;
   case IDA_BAD_EWT:
-    throwStreamPrint(NULL,
+    raiseStreamPrint(NULL,
                      "##IDA## In function %s: Zero value of some error weight component.",
                      functionName);
-    break;
+    return -1;
   case IDA_BAD_K:
-    throwStreamPrint(NULL,
+    raiseStreamPrint(NULL,
                      "##IDA## In function %s: The k-th derivative is not available.",
                      functionName);
-    break;
+    return -1;
   case IDA_BAD_T:
-    throwStreamPrint(NULL,
+    raiseStreamPrint(NULL,
                      "##IDA## In function %s: The time t is outside the last step taken.",
                      functionName);
-    break;
+    return -1;
   case IDA_BAD_DKY:
-    throwStreamPrint(NULL,
+    raiseStreamPrint(NULL,
                      "##IDA## In function %s: The vector argument where derivative should be stored is NULL.",
                      functionName);
-    break;
+    return -1;
   case IDA_NO_QUAD:
-    throwStreamPrint(NULL,
+    raiseStreamPrint(NULL,
                      "##IDA## In function %s: Quadratures were not initialized.",
                      functionName);
-    break;
+    return -1;
   case IDA_QRHS_FAIL:
-    throwStreamPrint(NULL,
+    raiseStreamPrint(NULL,
                      "##IDA## In function %s: The user-provided right-hand side function for quadratures "
                      "failed in an unrecoverable manner.",
                      functionName);
-    break;
+    return -1;
   case IDA_FIRST_QRHS_ERR:
-    throwStreamPrint(NULL,
+    raiseStreamPrint(NULL,
                      "##IDA## In function %s: The user-provided right-hand side function for quadratures "
                      "failed in an unrecoverable manner on the first call.",
                      functionName);
-    break;
+    return -1;
   case IDA_REP_QRHS_ERR:
-    throwStreamPrint(NULL,
+    raiseStreamPrint(NULL,
                      "##IDA## In function %s: The user-provided right-hand side repeatedly returned "
                      "a recoverable error flag, but the solver was unable to recover.",
                      functionName);
-    break;
+    return -1;
   case IDA_NO_SENS:
-    throwStreamPrint(NULL,
+    raiseStreamPrint(NULL,
                      "##IDA## In function %s: Sensitivities were not initialized.",
                      functionName);
-    break;
+    return -1;
   case IDA_SRES_FAIL:
-    throwStreamPrint(NULL,
+    raiseStreamPrint(NULL,
                      "##IDA## In function %s: The user-provided sensitivity residual function failed "
                      "in an unrecoverable manner.",
                      functionName);
-    break;
+    return -1;
   case IDA_REP_SRES_ERR:
-    throwStreamPrint(NULL,
+    raiseStreamPrint(NULL,
                      "##IDA## In function %s: The user-provided sensitivity residual function repeatedly "
                      "returned a recoverable error flag, but the solver was unable to recover.",
                      functionName);
-    break;
+    return -1;
   case IDA_BAD_IS:
-    throwStreamPrint(NULL,
+    raiseStreamPrint(NULL,
                      "##IDA## In function %s: The sensitivity identifier is not valid.",
                      functionName);
-    break;
+    return -1;
   case IDA_NO_QUADSENS:
-    throwStreamPrint(NULL,
+    raiseStreamPrint(NULL,
                      "##IDA## In function %s: Sensitivity-dependent quadratures were not initialized.",
                      functionName);
-    break;
+    return -1;
   case IDA_QSRHS_FAIL:
-    throwStreamPrint(NULL,
+    raiseStreamPrint(NULL,
                      "##IDA## In function %s: The user-provided sensitivity-dependent quadrature "
                      "righthand side function failed in an unrecoverable manner.",
                      functionName);
-    break;
+    return -1;
   case IDA_FIRST_QSRHS_ERR:
-    throwStreamPrint(NULL,
+    raiseStreamPrint(NULL,
                      "##IDA## In function %s: The user-provided sensitivity-dependent quadrature "
                      "righthand side function failed in an unrecoverable manner on the first call.",
                      functionName);
-    break;
+    return -1;
   case IDA_REP_QSRHS_ERR:
-    throwStreamPrint(NULL,
+    raiseStreamPrint(NULL,
                      "##IDA## In function %s: The user-provided sensitivity-dependent quadrature "
                      "righthand side repeatedly returned a recoverable error flag, but the solver "
                      "was unable to recover.",
                      functionName);
-    break;
+    return -1;
   default:
-    throwStreamPrint(NULL,
+    raiseStreamPrint(NULL,
                      "##IDA## In function %s: Error with flag %i.",
                      functionName, flag);
+    return -1;
   }
+  return 0;
 }
 
 /**
@@ -721,66 +726,68 @@ static void checkReturnFlag_IDA(int flag, const char *functionName) {
  * @param flag          Return value of Kinsol routine.
  * @param functionName  Name of IDALS function that returned the flag.
  */
-static void checkReturnFlag_IDALS(int flag, const char *functionName) {
+static int checkReturnFlag_IDALS(int flag, const char *functionName) {
   switch (flag) {
   case IDALS_SUCCESS:
     break;
   case IDALS_MEM_NULL:
-    throwStreamPrint(NULL,
+    raiseStreamPrint(NULL,
                      "##IDALS## In function %s: The ida_mem argument was NULL.",
                      functionName);
-    break;
+    return -1;
   case IDALS_LMEM_NULL:
-    throwStreamPrint(NULL,
+    raiseStreamPrint(NULL,
                      "##IDALS## In function %s: The IDALS linear solver has "
                      "not been initialized.",
                      functionName);
-    break;
+    return -1;
   case IDALS_ILL_INPUT:
-    throwStreamPrint(NULL,
+    raiseStreamPrint(NULL,
                      "##IDALS## In function %s: The IDALS solver is not "
                      "compatible with the current NVECTOR module.",
                      functionName);
-    break;
+    return -1;
   case IDALS_MEM_FAIL:
-    throwStreamPrint(
+    raiseStreamPrint(
         NULL, "##IDALS## In function %s: A memory allocation request failed.",
         functionName);
-    break;
+    return -1;
   case IDALS_PMEM_NULL:
-    throwStreamPrint(NULL,
+    raiseStreamPrint(NULL,
                      "##IDALS## In function %s: The preconditioner module has "
                      "not been initialized.",
                      functionName);
-    break;
+    return -1;
   case IDALS_JACFUNC_UNRECVR:
-    throwStreamPrint(NULL,
+    raiseStreamPrint(NULL,
                      "##IDALS## In function %s: The Jacobian function failed "
                      "in an unrecoverable manner.",
                      functionName);
-    break;
+    return -1;
   case IDALS_JACFUNC_RECVR:
-    throwStreamPrint(NULL,
+    raiseStreamPrint(NULL,
                      "##IDALS## In function %s: The Jacobian function had a "
                      "recoverable error.",
                      functionName);
-    break;
+    return -1;
   case IDALS_SUNMAT_FAIL:
-    throwStreamPrint(NULL,
+    raiseStreamPrint(NULL,
                      "##IDALS## In function %s: An error occurred with the "
                      "current SUNMATRIX module.",
                      functionName);
-    break;
+    return -1;
   case IDALS_SUNLS_FAIL:
-    throwStreamPrint(NULL,
+    raiseStreamPrint(NULL,
                      "##IDALS## In function %s: An error occurred with the "
                      "current SUNLINSOL module.",
                      functionName);
-    break;
+    return -1;
   default:
-    throwStreamPrint(NULL, "##IDALS## In function %s: Error with flag %i.",
+    raiseStreamPrint(NULL, "##IDALS## In function %s: Error with flag %i.",
                      functionName, flag);
+    return -1;
   }
+  return 0;
 }
 #endif
 
@@ -790,12 +797,13 @@ static void checkReturnFlag_IDALS(int flag, const char *functionName) {
  * @param flag          Return value of SUNLS routine.
  * @param functionName  Name of SUNLS function that returned the flag.
  */
-static void checkReturnFlag_SUNLS(SUNErrCode flag, const char *functionName) {
+static int checkReturnFlag_SUNLS(SUNErrCode flag, const char *functionName) {
   if (flag == SUN_SUCCESS) {
-    return;
+    return 0;
   }
-  throwStreamPrint(NULL, "##SUNLS## In function %s: %s (SUNErrCode %i).",
+  raiseStreamPrint(NULL, "##SUNLS## In function %s: %s (SUNErrCode %i).",
                    functionName, SUNGetErrMsg(flag), flag);
+  return -1;
 }
 
 /**
@@ -806,12 +814,13 @@ static void checkReturnFlag_SUNLS(SUNErrCode flag, const char *functionName) {
  * @param flag          Return value of SUNMatrix routine.
  * @param functionName  Name of SUNMatrix function that returned the flag.
  */
-static void checkReturnFlag_SUNMatrix(SUNErrCode flag, const char *functionName) {
+static int checkReturnFlag_SUNMatrix(SUNErrCode flag, const char *functionName) {
   if (flag == SUN_SUCCESS) {
-    return;
+    return 0;
   }
-  throwStreamPrint(NULL, "##SUNMatrix## In function %s: %s (SUNErrCode %i).",
+  raiseStreamPrint(NULL, "##SUNMatrix## In function %s: %s (SUNErrCode %i).",
                    functionName, SUNGetErrMsg(flag), flag);
+  return -1;
 }
 
 /**
@@ -831,7 +840,7 @@ void sundialsPrintSparseMatrix(SUNMatrix A, const char* name, const int logLevel
   sunindextype* indexvals;
   sunindextype* indexptrs;
 
-  assertStreamPrint(NULL, NULL != SM_DATA_S(A), "matrix data is NULL pointer");
+  assertStreamReturn(NULL, NULL != SM_DATA_S(A), , "matrix data is NULL pointer");
 
   if (SM_SPARSETYPE_S(A) != SUN_CSC_MAT) {
     errorStreamPrint(OMC_LOG_STDOUT, 0,

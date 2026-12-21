@@ -75,7 +75,9 @@ private slots:
    * \brief reSimulate
    * Changes a parameter in the Variables Browser and re-simulates, twice, and checks
    * that the result has both changed values, given to the simulation with -overrideFile.
+   * Also for wasm-jit, which reads the variables from the init file of the model.
    */
+  void reSimulate_data();
   void reSimulate();
   void cleanupTestCase();
 private:

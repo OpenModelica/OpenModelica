@@ -129,11 +129,6 @@ public
     DAE.ElementSource source;
   end BREAK;
 
-  record FAILURE
-    list<Statement> body;
-    DAE.ElementSource source;
-  end FAILURE;
-
   function isDiscrete
     input Statement stmt;
     output Boolean b = false;
@@ -220,7 +215,6 @@ public
         and List.isEqualOnTrue(stmt1.body, stmt2.body, isEqual);
       case (RETURN(), RETURN()) then true;
       case (BREAK(), BREAK()) then true;
-      case (FAILURE(), FAILURE()) then List.isEqualOnTrue(stmt1.body, stmt2.body, isEqual);
       else false;
     end match;
   end isEqual;
@@ -313,7 +307,6 @@ public
       case WHILE() then stmt.source;
       case RETURN() then stmt.source;
       case BREAK() then stmt.source;
-      case FAILURE() then stmt.source;
     end match;
   end source;
 
@@ -333,7 +326,6 @@ public
       case WHILE()               algorithm stmt.source := source; then ();
       case RETURN()              algorithm stmt.source := source; then ();
       case BREAK()               algorithm stmt.source := source; then ();
-      case FAILURE()             algorithm stmt.source := source; then ();
     end match;
   end setSource;
 
@@ -380,14 +372,6 @@ public
           ();
 
       case WHILE()
-        algorithm
-          for e in stmt.body loop
-            apply(e, func);
-          end for;
-        then
-          ();
-
-      case FAILURE()
         algorithm
           for e in stmt.body loop
             apply(e, func);

@@ -776,7 +776,7 @@ fn sym_sub(
     use openmodelica_sim_meta::sym_sparsity::SymSub;
     Some(match s {
         DAE::Subscript::WHOLEDIM | DAE::Subscript::WHOLE_NONEXP { .. } => SymSub::All,
-        DAE::Subscript::INDEX { exp } => SymSub::Index(affine(exp, iters, sizes)?),
+        DAE::Subscript::INDEX { exp } => sym_index(exp, iters, sizes)?,
         DAE::Subscript::SLICE { exp } => match &**exp {
             DAE::Exp::RANGE { start, step, stop, .. } => SymSub::Slice {
                 start: affine(start, iters, sizes)?,
@@ -784,9 +784,69 @@ fn sym_sub(
                 stop: affine(stop, iters, sizes)?,
             },
             DAE::Exp::ARRAY { .. } => return None,
-            exp => SymSub::Index(affine(exp, iters, sizes)?),
+            exp => sym_index(exp, iters, sizes)?,
         },
     })
+}
+
+/// An index: affine in the iterators, or chosen by conditions that are.
+fn sym_index(
+    exp: &DAE::Exp,
+    iters: &[String],
+    sizes: &mut SizeParams,
+) -> Option<openmodelica_sim_meta::sym_sparsity::SymSub> {
+    use openmodelica_sim_meta::sym_sparsity::SymSub;
+    match exp {
+        DAE::Exp::IFEXP {
+            expCond,
+            expThen,
+            expElse,
+        } => Some(SymSub::IndexIf {
+            cond: sym_cond(expCond, iters, sizes)?,
+            then: Box::new(sym_index(expThen, iters, sizes)?),
+            els: Box::new(sym_index(expElse, iters, sizes)?),
+        }),
+        exp => Some(SymSub::Index(affine(exp, iters, sizes)?)),
+    }
+}
+
+fn sym_cond(
+    exp: &DAE::Exp,
+    iters: &[String],
+    sizes: &mut SizeParams,
+) -> Option<Vec<openmodelica_sim_meta::sym_sparsity::SymRel>> {
+    use DAE::Operator as O;
+    use openmodelica_sim_meta::sym_sparsity::{RelOp, SymRel};
+    match exp {
+        DAE::Exp::LBINARY {
+            exp1,
+            operator: O::AND { .. },
+            exp2,
+        } => {
+            let mut c = sym_cond(exp1, iters, sizes)?;
+            c.extend(sym_cond(exp2, iters, sizes)?);
+            Some(c)
+        }
+        DAE::Exp::RELATION {
+            exp1, operator, exp2, ..
+        } => {
+            let op = match operator {
+                O::LESS { .. } => RelOp::Lt,
+                O::LESSEQ { .. } => RelOp::Le,
+                O::GREATER { .. } => RelOp::Gt,
+                O::GREATEREQ { .. } => RelOp::Ge,
+                O::EQUAL { .. } => RelOp::Eq,
+                O::NEQUAL { .. } => RelOp::Ne,
+                _ => return None,
+            };
+            Some(vec![SymRel {
+                lhs: affine(exp1, iters, sizes)?,
+                op,
+                rhs: affine(exp2, iters, sizes)?,
+            }])
+        }
+        _ => None,
+    }
 }
 
 /// `exp` as a constant plus integer multiples of the loop iterators.

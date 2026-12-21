@@ -751,7 +751,7 @@ void copyRingBufferSimulationData(DATA *data, threadData_t *threadData, SIMULATI
 {
   long i;
 
-  assertStreamPrint(threadData, ringBufferLength(data->simulationData) == ringBufferLength(destRing), "copy ring buffer failed, because of different sizes.");
+  assertStreamReturn(threadData, ringBufferLength(data->simulationData) == ringBufferLength(destRing), , "copy ring buffer failed, because of different sizes.");
 
   for(i=0; i<ringBufferLength(data->simulationData); ++i)
   {
@@ -1183,31 +1183,31 @@ void allocModelDataVars(MODEL_DATA* modelData, modelica_boolean allocAlias, thre
 {
   // Variables
   modelData->realVarsData = (STATIC_REAL_DATA*) omc_alloc_interface.malloc_uncollectable(modelData->nVariablesRealArray * sizeof(STATIC_REAL_DATA));
-  assertStreamPrint(threadData, modelData->nVariablesRealArray == 0 || modelData->realVarsData != NULL, "Out of memory");
+  assertStreamReturn(threadData, modelData->nVariablesRealArray == 0 || modelData->realVarsData != NULL, , "Out of memory");
 
   modelData->integerVarsData = (STATIC_INTEGER_DATA*) omc_alloc_interface.malloc_uncollectable(modelData->nVariablesIntegerArray * sizeof(STATIC_INTEGER_DATA));
-  assertStreamPrint(threadData, modelData->nVariablesIntegerArray == 0 || modelData->integerVarsData != NULL, "Out of memory");
+  assertStreamReturn(threadData, modelData->nVariablesIntegerArray == 0 || modelData->integerVarsData != NULL, , "Out of memory");
 
   modelData->booleanVarsData = (STATIC_BOOLEAN_DATA*) omc_alloc_interface.malloc_uncollectable(modelData->nVariablesBooleanArray * sizeof(STATIC_BOOLEAN_DATA));
-  assertStreamPrint(threadData, modelData->nVariablesBooleanArray == 0 || modelData->booleanVarsData != NULL, "Out of memory");
+  assertStreamReturn(threadData, modelData->nVariablesBooleanArray == 0 || modelData->booleanVarsData != NULL, , "Out of memory");
 
 #if !defined(OMC_NVAR_STRING) || OMC_NVAR_STRING>0
   modelData->stringVarsData = (STATIC_STRING_DATA*) omc_alloc_interface.malloc_uncollectable(modelData->nVariablesStringArray * sizeof(STATIC_STRING_DATA));
-  assertStreamPrint(threadData, modelData->nVariablesStringArray == 0 || modelData->stringVarsData != NULL, "Out of memory");
+  assertStreamReturn(threadData, modelData->nVariablesStringArray == 0 || modelData->stringVarsData != NULL, , "Out of memory");
 #endif
 
   // Parameter
   modelData->realParameterData = (STATIC_REAL_DATA*) omc_alloc_interface.malloc_uncollectable(modelData->nParametersRealArray * sizeof(STATIC_REAL_DATA));
-  assertStreamPrint(threadData, modelData->nParametersRealArray == 0 || modelData->realParameterData != NULL, "Out of memory");
+  assertStreamReturn(threadData, modelData->nParametersRealArray == 0 || modelData->realParameterData != NULL, , "Out of memory");
 
   modelData->integerParameterData = (STATIC_INTEGER_DATA*) omc_alloc_interface.malloc_uncollectable(modelData->nParametersIntegerArray * sizeof(STATIC_INTEGER_DATA));
-  assertStreamPrint(threadData, modelData->nParametersIntegerArray == 0 || modelData->integerParameterData != NULL, "Out of memory");
+  assertStreamReturn(threadData, modelData->nParametersIntegerArray == 0 || modelData->integerParameterData != NULL, , "Out of memory");
 
   modelData->booleanParameterData = (STATIC_BOOLEAN_DATA*) omc_alloc_interface.malloc_uncollectable(modelData->nParametersBooleanArray * sizeof(STATIC_BOOLEAN_DATA));
-  assertStreamPrint(threadData, modelData->nParametersBooleanArray == 0 || modelData->booleanParameterData != NULL, "Out of memory");
+  assertStreamReturn(threadData, modelData->nParametersBooleanArray == 0 || modelData->booleanParameterData != NULL, , "Out of memory");
 
   modelData->stringParameterData = (STATIC_STRING_DATA*) omc_alloc_interface.malloc_uncollectable(modelData->nParametersStringArray * sizeof(STATIC_STRING_DATA));
-  assertStreamPrint(threadData, modelData->nParametersStringArray == 0 || modelData->stringParameterData != NULL, "Out of memory");
+  assertStreamReturn(threadData, modelData->nParametersStringArray == 0 || modelData->stringParameterData != NULL, , "Out of memory");
 
   // Enumeration types, which read_input fills
   for (long i = 0; i < modelData->nVariablesIntegerArray; i++) {
@@ -1222,22 +1222,22 @@ void allocModelDataVars(MODEL_DATA* modelData, modelica_boolean allocAlias, thre
 
   // Sensitivity
   modelData->realSensitivityData = (STATIC_REAL_DATA*) omc_alloc_interface.malloc_uncollectable(modelData->nSensitivityVars * sizeof(STATIC_REAL_DATA));
-  assertStreamPrint(threadData, modelData->nSensitivityVars == 0 || modelData->realSensitivityData != NULL, "Out of memory");
+  assertStreamReturn(threadData, modelData->nSensitivityVars == 0 || modelData->realSensitivityData != NULL, , "Out of memory");
 
   // Alias Variables
   // TODO: alias variables aren't used at all for FMUs.
   if (allocAlias) {
     modelData->realAlias = (DATA_REAL_ALIAS*) omc_alloc_interface.malloc_uncollectable(modelData->nAliasRealArray * sizeof(DATA_REAL_ALIAS));
-    assertStreamPrint(threadData, modelData->nAliasRealArray == 0 || modelData->realAlias != NULL, "Out of memory");
+    assertStreamReturn(threadData, modelData->nAliasRealArray == 0 || modelData->realAlias != NULL, , "Out of memory");
 
     modelData->integerAlias = (DATA_INTEGER_ALIAS*) omc_alloc_interface.malloc_uncollectable(modelData->nAliasIntegerArray * sizeof(DATA_INTEGER_ALIAS));
-    assertStreamPrint(threadData, modelData->nAliasIntegerArray == 0 || modelData->integerAlias != NULL, "Out of memory");
+    assertStreamReturn(threadData, modelData->nAliasIntegerArray == 0 || modelData->integerAlias != NULL, , "Out of memory");
 
     modelData->booleanAlias = (DATA_BOOLEAN_ALIAS*) omc_alloc_interface.malloc_uncollectable(modelData->nAliasBooleanArray * sizeof(DATA_BOOLEAN_ALIAS));
-    assertStreamPrint(threadData, modelData->nAliasBooleanArray == 0 || modelData->booleanAlias != NULL, "Out of memory");
+    assertStreamReturn(threadData, modelData->nAliasBooleanArray == 0 || modelData->booleanAlias != NULL, , "Out of memory");
 
     modelData->stringAlias = (DATA_STRING_ALIAS*) omc_alloc_interface.malloc_uncollectable(modelData->nAliasStringArray * sizeof(DATA_STRING_ALIAS));
-    assertStreamPrint(threadData, modelData->nAliasStringArray == 0 || modelData->stringAlias != NULL, "Out of memory");
+    assertStreamReturn(threadData, modelData->nAliasStringArray == 0 || modelData->stringAlias != NULL, , "Out of memory");
   }
   else {
     modelData->realAlias = NULL;
@@ -1548,7 +1548,8 @@ void initializeDataStruc(DATA *data, threadData_t *threadData)
   data->simulationData = 0;
   data->simulationData = allocRingBuffer(SIZERINGBUFFER, sizeof(SIMULATION_DATA));
   if (!data->simulationData) {
-    throwStreamPrint(threadData, "Your memory is not strong enough for our ringbuffer!");
+    raiseStreamPrint(threadData, "Your memory is not strong enough for our ringbuffer!");
+    return;
   }
 
   /* Index map for array variables */
@@ -1589,14 +1590,14 @@ void initializeDataStruc(DATA *data, threadData_t *threadData)
     tmpSimData.timeValue = data->simulationInfo->startTime;
     /* buffer for all variable values */
     tmpSimData.realVars = (modelica_real*) calloc(data->modelData->nVariablesReal, sizeof(modelica_real));
-    assertStreamPrint(threadData, 0 == data->modelData->nVariablesReal || 0 != tmpSimData.realVars, "out of memory");
+    assertStreamReturn(threadData, 0 == data->modelData->nVariablesReal || 0 != tmpSimData.realVars, , "out of memory");
     tmpSimData.integerVars = (modelica_integer*) calloc(data->modelData->nVariablesInteger, sizeof(modelica_integer));
-    assertStreamPrint(threadData, 0 == data->modelData->nVariablesInteger || 0 != tmpSimData.integerVars, "out of memory");
+    assertStreamReturn(threadData, 0 == data->modelData->nVariablesInteger || 0 != tmpSimData.integerVars, , "out of memory");
     tmpSimData.booleanVars = (modelica_boolean*) calloc(data->modelData->nVariablesBoolean, sizeof(modelica_boolean));
-    assertStreamPrint(threadData, 0 == data->modelData->nVariablesBoolean || 0 != tmpSimData.booleanVars, "out of memory");
+    assertStreamReturn(threadData, 0 == data->modelData->nVariablesBoolean || 0 != tmpSimData.booleanVars, , "out of memory");
 #if !defined(OMC_NVAR_STRING) || OMC_NVAR_STRING>0
     tmpSimData.stringVars = (modelica_string*) omc_alloc_interface.malloc_uncollectable(data->modelData->nVariablesString * sizeof(modelica_string));
-    assertStreamPrint(threadData, 0 == data->modelData->nVariablesString || 0 != tmpSimData.stringVars, "out of memory");
+    assertStreamReturn(threadData, 0 == data->modelData->nVariablesString || 0 != tmpSimData.stringVars, , "out of memory");
 #endif
     appendRingData(data->simulationData, &tmpSimData);
   }
@@ -1733,7 +1734,7 @@ void initializeDataStruc(DATA *data, threadData_t *threadData)
   data->simulationInfo->extObjs = NULL;
   data->simulationInfo->extObjs = (void**) calloc(data->modelData->nExtObjs, sizeof(void*));
 
-  assertStreamPrint(threadData, 0 == data->modelData->nExtObjs || 0 != data->simulationInfo->extObjs, "error allocating external objects");
+  assertStreamReturn(threadData, 0 == data->modelData->nExtObjs || 0 != data->simulationInfo->extObjs, , "error allocating external objects");
 
 #if !defined(OMC_MINIMAL_LOGGING)
   /* initial chattering info */
@@ -1774,7 +1775,7 @@ void initializeDataStruc(DATA *data, threadData_t *threadData)
   /* initial delay */
 #if !defined(OMC_NDELAY_EXPRESSIONS) || OMC_NDELAY_EXPRESSIONS>0
   data->simulationInfo->delayStructure = (RINGBUFFER**)malloc(data->modelData->nDelayExpressions * sizeof(RINGBUFFER*));
-  assertStreamPrint(threadData, 0 == data->modelData->nDelayExpressions || 0 != data->simulationInfo->delayStructure, "out of memory");
+  assertStreamReturn(threadData, 0 == data->modelData->nDelayExpressions || 0 != data->simulationInfo->delayStructure, , "out of memory");
 
   for(i=0; i<data->modelData->nDelayExpressions; i++)
   {
@@ -2116,7 +2117,7 @@ modelica_integer _event_div_integer(modelica_integer x1, modelica_integer x2, mo
   value1 = (modelica_integer)data->simulationInfo->mathEventsValuePre[index];
   value2 = (modelica_integer)data->simulationInfo->mathEventsValuePre[index+1];
 
-  assertStreamPrint(threadData, value2 != 0, "event_div_integer failed at time %f because x2 is zero!", data->localData[0]->timeValue);
+  assertStreamReturn(threadData, value2 != 0, 0, "event_div_integer failed at time %f because x2 is zero!", data->localData[0]->timeValue);
   return modelica_div_integer(value1, value2).quot;
 }
 
@@ -2161,7 +2162,7 @@ modelica_real _event_div_real(modelica_real x1, modelica_real x2, modelica_integ
  */
 void* syncTimerListAlloc(const void* data) {
   void* newElem = malloc(sizeof(SYNC_TIMER));
-  assertStreamPrint(NULL, newElem != NULL, "syncTimerListAlloc: Out of memory");
+  assertStreamReturn(NULL, newElem != NULL, NULL, "syncTimerListAlloc: Out of memory");
   return newElem;
 }
 

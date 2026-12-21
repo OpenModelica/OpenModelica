@@ -105,117 +105,6 @@ static void prefixedName_updateContinuousSystem(DATA *data, threadData_t *thread
   storePreValues(data);
 }
 
-static fire_timer_t simulationUpdate(DATA* data, threadData_t *threadData, SOLVER_INFO* solverInfo)
-{
-  int foundEvent = 0 /* false */;
-  int timerWasActivated = 0 /* false */;
-  fire_timer_t syncRet;
-  data->simulationInfo->noThrowAsserts = 1 /* true */;
-  data->simulationInfo->needToReThrow = 0 /* false */;
-
-  prefixedName_updateContinuousSystem(data, threadData);
-  /* Everything below would evaluate the model again, on the point that just
-     failed. */
-  if (OMC_ERROR_RAISED()) goto update_failed;
-
-  saveZeroCrossings(data, threadData);
-  if (OMC_ERROR_RAISED()) goto update_failed;
-
-  /***** Event handling *****/
-  if (measure_time_flag) rt_tick(SIM_TIMER_EVENT);
-
-  syncRet = handleTimers(data, threadData, solverInfo);
-  fire_timer_t syncRet1;
-
-  timerWasActivated = syncRet == TIMER_FIRED || syncRet == TIMER_FIRED_EVENT || timerWasActivated;
-  do
-  {
-    if (OMC_ERROR_RAISED()) goto update_failed;
-    int eventType = checkEvents(data, threadData, solverInfo->eventLst, !solverInfo->solverRootFinding, /*out*/ &solverInfo->currentTime);
-    if (OMC_ERROR_RAISED()) goto update_failed;
-    if(eventType > 0 || syncRet == TIMER_FIRED_EVENT) /* event */
-    {
-      if (storeSpatialDistributionStep(data, threadData)) goto update_failed;
-      foundEvent = 1;
-      threadData->currentErrorStage = ERROR_EVENTHANDLING;
-      infoStreamPrint(OMC_LOG_EVENTS, 1, "%s event at time=%.12g", eventType == 1 ? "time" : "state", solverInfo->currentTime);
-      /* prevent emit if noEventEmit flag is used */
-      if (!(omc_flag[FLAG_NOEVENTEMIT])) /* output left limit */ {
-        rt_accumulate(SIM_TIMER_EVENT);
-        sim_result.emit(&sim_result, data, threadData);
-        rt_tick(SIM_TIMER_EVENT);
-      }
-      handleEvents(data, threadData, solverInfo->eventLst, &(solverInfo->currentTime), solverInfo);
-      /* Nothing is left to retry from: an error raised here ends the run. */
-      if (OMC_ERROR_RAISED()) goto update_failed;
-      cleanUpOldValueListAfterEvent(data, solverInfo->currentTime);
-      messageClose(OMC_LOG_EVENTS);
-      threadData->currentErrorStage = ERROR_SIMULATION;
-      solverInfo->didEventStep = 1;
-      overwriteOldSimulationData(data);
-    }
-    else /* no event */
-    {
-      if (data->callback->function_storeSpatialDistribution(data, threadData)) goto update_failed;
-      solverInfo->laststep = solverInfo->currentTime;
-      solverInfo->didEventStep = 0;
-    }
-
-    if (measure_time_flag) { rt_accumulate(SIM_TIMER_EVENT); rt_tick(SIM_TIMER_EVENT); }
-    /***** End event handling *****/
-
-
-    /***** check state selection *****/
-    if (stateSelection(data, threadData, 1, 1))
-    {
-      /* if new set is calculated reinit the solver */
-      solverInfo->didEventStep = 1;
-      overwriteOldSimulationData(data);
-    }
-
-    /* Check for warning of variables out of range assert(min<x || x>xmax, ...)*/
-    data->callback->checkForAsserts(data, threadData);
-
-    storePreValues(data);
-    storeOldValues(data);
-
-    syncRet1 = handleTimers(data, threadData, solverInfo);
-    syncRet = syncRet1 == NO_TIMER_FIRED ? syncRet : syncRet1;
-  } while (syncRet1 != NO_TIMER_FIRED);
-
-  /* Update continous system because hold() needs to be re-evaluated */
-  if (timerWasActivated == 1)
-    prefixedName_updateContinuousSystem(data, threadData);
-
-  /* Store event histories after the timer updates. */
-  if (foundEvent==1)
-    data->callback->function_storeDelayed(data, threadData);
-  if ((foundEvent || timerWasActivated) && data->callback->function_storeSpatialDistribution(data, threadData)) goto update_failed;
-
-  /* Check if ignored assert throw was actually a valid throw */
-  data->simulationInfo->noThrowAsserts = 0 /* false */;
-  if (data->simulationInfo->needToReThrow && !foundEvent) {
-    errorStreamPrint(OMC_LOG_ASSERT, 0, "No event found, but assert was triggered. Throwing now!");
-    omc_throw(threadData);
-  } else if (data->simulationInfo->needToReThrow) {
-    infoStreamPrint(OMC_LOG_ASSERT, 0, "Found event, previous asserts are ignored.");
-  }
-
-  return syncRet;
-
-update_failed:
-  data->simulationInfo->noThrowAsserts = 0;
-  if (threadData->currentErrorStage == ERROR_EVENTHANDLING) messageClose(OMC_LOG_EVENTS);
-  threadData->currentErrorStage = ERROR_SIMULATION;
-  if (foundEvent || timerWasActivated) {
-    if (spatialDistributionNeedsHistory(data, FALSE))
-      errorStreamPrint(OMC_LOG_STDOUT, 0, "spatialDistribution transport history exhausted during an event at time %.15g", data->localData[0]->timeValue);
-    OMC_ERROR_CLEAR();
-    longjmp(threadData->globalJumpBuffer ? *threadData->globalJumpBuffer : *threadData->mmc_jumper, 1);
-  }
-  return NO_TIMER_FIRED;
-}
-
 static int simulationStep(DATA* data, threadData_t *threadData, SOLVER_INFO* solverInfo)
 {
   SIMULATION_INFO *simInfo = data->simulationInfo;
@@ -492,7 +381,7 @@ int prefixedName_performSimulation(DATA* data, threadData_t *threadData, SOLVER_
   int maxStepRetries = data->modelData->nStates < 1 ? MAX_STEP_RETRIES : 1;
   double minRetryStepSize = MINIMAL_STEP_SIZE;
 
-  unsigned int __currStepNo = 0;
+  volatile unsigned int __currStepNo = 0;
 
   SIMULATION_INFO *simInfo = data->simulationInfo;
   solverInfo->currentTime = simInfo->startTime;
@@ -536,7 +425,7 @@ int prefixedName_performSimulation(DATA* data, threadData_t *threadData, SOLVER_
     infoStreamPrint(OMC_LOG_STDOUT, 0, "Simulation call terminate() at initialization (time %f)\nMessage : %s", data->localData[0]->timeValue, TermMsg);
     data->simulationInfo->stopTime = solverInfo->currentTime;
   } else {
-    fire_timer_t syncStep = NO_TIMER_FIRED;
+    volatile fire_timer_t syncStep = NO_TIMER_FIRED;
 
     /***** Start main simulation loop *****/
     while(solverInfo->currentTime < simInfo->stopTime || !simInfo->useStopTime)

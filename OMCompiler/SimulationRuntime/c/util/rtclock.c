@@ -389,9 +389,8 @@ double rt_ext_tp_tock_realtime(rtclock_t* tick_tp) {
 
 int64_t rt_ext_tp_sync_nanosec(rtclock_t* tick_tp, uint64_t nsec)
 {
-  int64_t res = 0;
-  throwStreamPrint(NULL, "%s not implemented for OSX", __func__);
-  return res;
+  raiseStreamPrint(NULL, "%s not implemented for OSX", __func__);
+  return -1;
 }
 
 #else
@@ -649,7 +648,8 @@ int64_t rt_ext_tp_sync_nanosec(rtclock_t* tick_tp, uint64_t nsec)
   do {
     res_sleep = clock_nanosleep(CLOCK_MONOTONIC, TIMER_ABSTIME, &sleepTime, NULL);
     if (res_sleep != 0 && res != EINTR) {
-      throwStreamPrint(NULL, "rt_ext_tp_sync_nanosec: %s\n", strerror(res));
+      raiseStreamPrint(NULL, "rt_ext_tp_sync_nanosec: %s\n", strerror(res));
+      return -1;
     }
   } while (res_sleep==EINTR);
   return res;

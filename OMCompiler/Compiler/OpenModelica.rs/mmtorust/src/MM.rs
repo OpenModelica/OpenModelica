@@ -212,29 +212,7 @@ pub fn from_program(prog: &Absyn::Program) -> Result<Program, Error> {
 }
 
 fn extract_crate_name(body: &ClassDef) -> Option<String> {
-    let annotations = match body {
-        ClassDef::Parts { annotations, .. } | ClassDef::ClassExtends { annotations, .. } => annotations,
-        _ => return None,
-    };
-    for ann in annotations {
-        let Absyn::Annotation { elementArgs } = &**ann;
-        for arg in &**elementArgs {
-            if let Absyn::ElementArg::MODIFICATION {
-                path,
-                modification: Some(modification),
-                ..
-            } = arg.as_ref()
-                && let Absyn::Path::IDENT { name } = &**path
-                && &**name == "__OpenModelica_Interface"
-                && let Absyn::Modification { eqMod, .. } = &**modification
-                && let Absyn::EqMod::EQMOD { exp, .. } = &**eqMod
-                && let Absyn::Exp::STRING { value } = exp.as_ref()
-            {
-                return interface_to_crate(value);
-            }
-        }
-    }
-    None
+    class_string_annotation(body, "__OpenModelica_Interface").and_then(|value| interface_to_crate(&value))
 }
 
 /// True if `body` carries `annotation(<name> = true)`.
@@ -258,6 +236,34 @@ pub fn class_has_boolean_annotation(body: &ClassDef, name: &str) -> bool {
     })
 }
 
+/// The string value of `annotation(<name> = "...")` on `body`.
+pub fn class_string_annotation(body: &ClassDef, name: &str) -> Option<String> {
+    let annotations = match body {
+        ClassDef::Parts { annotations, .. } | ClassDef::ClassExtends { annotations, .. } => annotations,
+        _ => return None,
+    };
+    annotations.iter().find_map(|ann| {
+        let Absyn::Annotation { elementArgs } = &**ann;
+        (&**elementArgs).into_iter().find_map(|arg| match arg.as_ref() {
+            Absyn::ElementArg::MODIFICATION {
+                path,
+                modification: Some(m),
+                ..
+            } if matches!(&**path, Absyn::Path::IDENT { name: n } if &**n == name) => {
+                let Absyn::Modification { eqMod, .. } = &**m;
+                match &**eqMod {
+                    Absyn::EqMod::EQMOD { exp, .. } => match exp.as_ref() {
+                        Absyn::Exp::STRING { value } => Some(value.to_string()),
+                        _ => None,
+                    },
+                    _ => None,
+                }
+            }
+            _ => None,
+        })
+    })
+}
+
 /// Retired class qnames, published once per run by [`set_retired`].
 ///
 /// A process-wide `OnceLock` rather than a field on the codegen context: the
@@ -267,6 +273,15 @@ static RETIRED: std::sync::OnceLock<std::collections::BTreeSet<String>> = std::s
 
 pub fn set_retired(retired: std::collections::BTreeSet<String>) {
     let _ = RETIRED.set(retired);
+}
+
+/// Retired class qname -> the Cargo feature that keeps it.
+static RETIRED_FEATURES: std::sync::OnceLock<std::collections::BTreeMap<String, String>> = std::sync::OnceLock::new();
+
+/// `#[cfg(feature = "...")]` for a record or uniontype retired with a feature name.
+pub fn retired_cfg(qname: &str) -> Option<String> {
+    let feature = RETIRED_FEATURES.get()?.get(qname)?;
+    Some(format!("#[cfg(feature = \"{feature}\")]"))
 }
 
 /// True if `qname` (dotted, fully qualified) names a retired class.
@@ -292,19 +307,31 @@ pub const RETIRED_ANNOTATION: &str = "__OpenModelica_Retired";
 /// Drop the fields of every class annotated [`RETIRED_ANNOTATION`], returning
 /// their qualified names.
 ///
-/// The bootstrap C compiler still needs these constructs (it instantiates
-/// MetaModelica uniontypes while compiling the compiler sources), so they stay
-/// in the `.mo`. The Rust port sheds them: a fieldless record seeds as a unit
-/// variant, which keeps its field types out of the containment graph entirely.
-/// Codegen turns constructions into `unreachable!()` and drops match arms.
+/// A fieldless record seeds as a unit variant, which keeps its field types out
+/// of the containment graph entirely. Codegen turns constructions into
+/// `unreachable!()` and drops match arms.
+///
+/// With a string value, `__OpenModelica_Retired = "feature"`, the record or
+/// uniontype keeps its fields and is emitted only under that Cargo feature of
+/// its crate.
 pub fn strip_retired(classes: &mut [Class]) -> std::collections::BTreeSet<String> {
-    fn walk(c: &mut Class, prefix: &str, out: &mut std::collections::BTreeSet<String>) {
+    fn walk(
+        c: &mut Class,
+        prefix: &str,
+        out: &mut std::collections::BTreeSet<String>,
+        features: &mut std::collections::BTreeMap<String, String>,
+    ) {
         let qname = if prefix.is_empty() {
             c.name.clone()
         } else {
             format!("{prefix}.{}", c.name)
         };
-        if class_has_boolean_annotation(&c.body, RETIRED_ANNOTATION) {
+        if let Some(feature) = class_string_annotation(&c.body, RETIRED_ANNOTATION) {
+            if !matches!(c.restriction, Absyn::Restriction::R_UNIONTYPE) {
+                out.insert(qname.clone());
+            }
+            features.insert(qname.clone(), feature);
+        } else if class_has_boolean_annotation(&c.body, RETIRED_ANNOTATION) {
             out.insert(qname.clone());
             if let ClassDef::Parts { members, .. } = &mut c.body {
                 members.retain(|m| !matches!(m, ClassMember::Component(_)));
@@ -313,16 +340,18 @@ pub fn strip_retired(classes: &mut [Class]) -> std::collections::BTreeSet<String
         if let ClassDef::Parts { members, .. } | ClassDef::ClassExtends { members, .. } = &mut c.body {
             for m in members.iter_mut() {
                 if let ClassMember::ClassDef(cd) = m {
-                    walk(&mut cd.class_def, &qname, out);
+                    walk(&mut cd.class_def, &qname, out, features);
                 }
             }
         }
     }
 
     let mut out = std::collections::BTreeSet::new();
+    let mut features = std::collections::BTreeMap::new();
     for c in classes.iter_mut() {
-        walk(c, "", &mut out);
+        walk(c, "", &mut out, &mut features);
     }
+    let _ = RETIRED_FEATURES.set(features);
     out
 }
 
@@ -331,7 +360,6 @@ fn interface_to_crate(interface: &str) -> Option<String> {
         "backend" => Some("openmodelica_backend".to_owned()),
         "backend_opt" => Some("openmodelica_backend_opt".to_owned()),
         "backend_pipeline" => Some("openmodelica_backend_pipeline".to_owned()),
-        "hpcom" => Some("openmodelica_hpcom".to_owned()),
         "simcode" => Some("openmodelica_simcode".to_owned()),
         "backend_tools" => Some("openmodelica_backend_tools".to_owned()),
         "backend_types" => Some("openmodelica_backend_types".to_owned()),
@@ -364,8 +392,6 @@ fn interface_to_crate(interface: &str) -> Option<String> {
         "codegen_fmu" => Some("openmodelica_codegen_fmu".to_owned()),
         "codegen_fmu_c" => Some("openmodelica_codegen_fmu_c".to_owned()),
         "codegen_cpp" => Some("openmodelica_codegen_cpp".to_owned()),
-        "codegen_cpp_common" => Some("openmodelica_codegen_cpp_common".to_owned()),
-        "codegen_cpp_ext" => Some("openmodelica_codegen_cpp_ext".to_owned()),
         "backend_main" => Some("openmodelica_backend_main".to_owned()),
         "codegen_wasm_jit" => Some("openmodelica_codegen_wasm_jit".to_owned()),
         "omgraphics" => Some("openmodelica_omgraphics".to_owned()),

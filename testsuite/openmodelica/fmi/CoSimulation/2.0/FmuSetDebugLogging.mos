@@ -1,0 +1,58 @@
+// name:     FmuSetDebugLogging
+// keywords: FMI 2.0 3.0 export co-simulation SetDebugLogging logger
+// status:   correct
+// teardown_command: rm -rf FmuSetDebugLogging*.fmu FmuSetDebugLogging*.fmutmp/ FmuSetDebugLogging*.log FmuSetDebugLogging*_out.txt
+//
+// SetDebugLogging sets the named categories, or all of them without names,
+// and keeps the others (#18895). logAll names all categories.
+
+loadString("
+model FmuSetDebugLogging
+  Real x(start = 1, fixed = true);
+equation
+  der(x) = -x;
+end FmuSetDebugLogging;
+"); getErrorString();
+
+buildModelFMU(FmuSetDebugLogging, version = "2.0", fmuType = "cs", fileNamePrefix = "FmuSetDebugLogging2"); getErrorString();
+system("\"" + (if getEnvironmentVar("FMPY_TOOL") == "" then "python3" else getEnvironmentVar("FMPY_TOOL")) + "\" FmuSetDebugLogging.py FmuSetDebugLogging2.fmu FmuSetDebugLogging2_out.txt > FmuSetDebugLogging2.log 2>&1"); getErrorString();
+readFile("FmuSetDebugLogging2_out.txt"); getErrorString();
+
+buildModelFMU(FmuSetDebugLogging, version = "3.0", fmuType = "cs", fileNamePrefix = "FmuSetDebugLogging3"); getErrorString();
+system("\"" + (if getEnvironmentVar("FMPY_TOOL") == "" then "python3" else getEnvironmentVar("FMPY_TOOL")) + "\" FmuSetDebugLogging.py FmuSetDebugLogging3.fmu FmuSetDebugLogging3_out.txt > FmuSetDebugLogging3.log 2>&1"); getErrorString();
+readFile("FmuSetDebugLogging3_out.txt"); getErrorString();
+
+// Result:
+// true
+// ""
+// "FmuSetDebugLogging2.fmu"
+// "Notification: Building FMU for platform 'static' (1/1).
+// Notification: Finished FMU for platform 'static' (1/1).
+// "
+// 0
+// ""
+// "loggingOn=1 []                                                         warnings 1, errors 1
+// loggingOn=0 []                                                         warnings 0, errors 0
+// loggingOn=0 [(True, [])]                                               warnings 1, errors 1
+// loggingOn=0 [(True, ['logStatusWarning']), (True, ['logStatusError'])] warnings 1, errors 1
+// loggingOn=1 [(False, ['logStatusWarning'])]                            warnings 0, errors 1
+// loggingOn=1 [(False, []), (True, ['logStatusError'])]                  warnings 0, errors 1
+// loggingOn=0 [(True, ['logAll']), (False, ['logStatusError'])]          warnings 1, errors 0
+// "
+// ""
+// "FmuSetDebugLogging3.fmu"
+// "Notification: Building FMU for platform 'static' (1/1).
+// Notification: Finished FMU for platform 'static' (1/1).
+// "
+// 0
+// ""
+// "loggingOn=1 []                                                         warnings 1, errors 1
+// loggingOn=0 []                                                         warnings 0, errors 0
+// loggingOn=0 [(True, [])]                                               warnings 1, errors 1
+// loggingOn=0 [(True, ['logStatusWarning']), (True, ['logStatusError'])] warnings 1, errors 1
+// loggingOn=1 [(False, ['logStatusWarning'])]                            warnings 0, errors 1
+// loggingOn=1 [(False, []), (True, ['logStatusError'])]                  warnings 0, errors 1
+// loggingOn=0 [(True, ['logAll']), (False, ['logStatusError'])]          warnings 1, errors 0
+// "
+// ""
+// endResult

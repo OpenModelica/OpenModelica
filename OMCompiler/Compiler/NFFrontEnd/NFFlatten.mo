@@ -1993,7 +1993,7 @@ algorithm
           binding := Component.getBinding(InstNode.component(node));
           if Binding.isTyped(binding) then
             bexp := Binding.getTypedExp(flattenBinding(binding, prefix));
-            if isInComponentArray(exp.cref) then
+            if ComponentRef.isInComponentArray(exp.cref) then
               // a parameter of an array of components, e.g. s.N or s[$s1].N for s[M]
               bexp := Util.getOptionOrDefault(Expression.uniformArrayElement(bexp), bexp);
               if not Type.isArray(Expression.typeOf(bexp)) then
@@ -2012,17 +2012,6 @@ algorithm
     else ();
   end match;
 end resizableDimensionAlias;
-
-function isInComponentArray
-  "true if a cref is a component of an array of components, e.g. s.N for s[M]"
-  input ComponentRef cref;
-  output Boolean b;
-protected
-  ComponentRef rest;
-algorithm
-  rest := ComponentRef.rest(cref);
-  b := not ComponentRef.isEmpty(rest) and Type.isArray(ComponentRef.nodeType(ComponentRef.stripSubscripts(rest)));
-end isInComponentArray;
 
 function flattenSections
   input Sections sections;
@@ -2615,12 +2604,6 @@ algorithm
         body := flattenStatements(stmt.body, prefix);
       then
         Statement.WHILE(e1, body, stmt.source);
-
-    case Statement.FAILURE()
-      algorithm
-        body := flattenStatements(stmt.body, prefix);
-      then
-        Statement.FAILURE(body, stmt.source);
 
     else stmt;
   end match;

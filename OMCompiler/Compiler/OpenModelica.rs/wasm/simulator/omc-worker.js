@@ -6,7 +6,7 @@
 // plus unsolicited { type:'status', id, text } for download progress.
 import init, {
   omc_set_env, omc_init, omc_eval, omc_simulate,
-  omc_enable_cancel_poll, omc_enable_fmu_aot, omc_fmu_platforms,
+  omc_enable_cancel_poll, omc_enable_fmu_aot, omc_enable_fmu_lld, omc_fmu_platforms, omc_fmu_lld_platforms,
   omc_sim_start, omc_sim_advance, omc_sim_free, omc_sim_solver_options, omc_sim_log,
   omc_fmu_cs_solvers, omc_fmi_guide,
   omc_enable_wasm_blobs,
@@ -22,6 +22,8 @@ import { openStore } from '../omc-store.js';
 import { buildAnimData, attachCadMeshes } from '../anim/anim-core.js';
 // Compiles an exported FMU's component for a native platform, in its own worker.
 import { installFmuAot } from '../fmu-aot.js';
+// Links the FMUs of --simCodeTarget=cranelift, in its own worker.
+import { installFmuLld } from '../fmu-lld.js';
 import { installWasmBlobs } from '../wasm-blobs.js';
 import { describeError } from '../wasm-stack.js';
 
@@ -54,6 +56,7 @@ let lease = null;   // { release } of the command that has the turn
 let inited = false;
 // Whether an FMU can be exported for a native platform here (see fmu-aot.js).
 let fmuAot = false;
+let fmuLld = false;
 
 const esc = (s) => s.replace(/\\/g, '\\\\').replace(/"/g, '\\"').replace(/\n/g, '\\n').replace(/\t/g, '\\t');
 // omc prints a String result as a Modelica literal, so undo that: an empty result
@@ -322,6 +325,7 @@ self.onmessage = async (ev) => {
   if (cmd === 'setCancelBuffer') { cancelFlag = new Int32Array(a.buf); return; }
   // The page's port to the shared FMU compiler, posted before `init`.
   if (cmd === 'fmuAotPort') { installFmuAot(a.port); fmuAot = true; return; }
+  if (cmd === 'fmuLldPort') { installFmuLld(a.port); fmuLld = true; return; }
   const status = (text) => self.postMessage({ type: 'status', id, text });
   const wlog = (text) => self.postMessage({ type: 'log', id, text });
   _plog = wlog;
@@ -347,6 +351,7 @@ self.onmessage = async (ev) => {
         installWasmBlobs();
         omc_enable_wasm_blobs();
         if (fmuAot) omc_enable_fmu_aot();
+        if (fmuLld) omc_enable_fmu_lld();
         // Emit the MultiBody visualization scene (<model>_visual.xml) for every
         // simulation, so any model with animatable shapes shows a 3D view by
         // default. copyClass'd library examples carry no annotation of their own,
@@ -355,7 +360,8 @@ self.onmessage = async (ev) => {
         omc_eval('setCommandLineOptions("-d=visxml")');
         for (const flag of a.flags || []) omc_eval(`setCommandLineOptions("${esc(flag)}")`);
         reply({ ok: true, version: omc_eval('getVersion()'), solverOptions: omc_sim_solver_options(),
-                fmuCsSolvers: omc_fmu_cs_solvers(), fmuPlatforms: fmuAot ? omc_fmu_platforms() : [] });
+                fmuCsSolvers: omc_fmu_cs_solvers(), fmuPlatforms: fmuAot ? omc_fmu_platforms() : [],
+                fmuLldPlatforms: fmuLld ? omc_fmu_lld_platforms() : [] });
         break;
       }
       case 'warmup': {
@@ -533,16 +539,27 @@ self.onmessage = async (ev) => {
         // Each extra platform adds a machine-code build of the same component
         // plus the loader that serves the FMI 3.0 C API from it. Start fetching
         // the compiler now: 13 MB, and the model takes seconds to emit.
-        if ((a.platforms || []).length) globalThis.__omcAotPreload?.();
-        const platforms = ['wasm', ...(a.platforms || [])].map((p) => `"${p}"`).join(', ');
-        const res = (await evalWithDownloads(
-          `buildModelFMU(${a.name}, version="3.0", fmuType="${fmuType}", platforms={${platforms}}${method})`, status)).trim();
+        // A Cranelift FMU has no component: the model is translated again for
+        // the C runtime, and lld links it for each platform.
+        const cranelift = a.codegen === 'cranelift';
+        if ((a.platforms || []).length) (cranelift ? globalThis.__omcLldPreload : globalThis.__omcAotPreload)?.();
+        const platforms = [...(cranelift ? [] : ['wasm']), ...(a.platforms || [])].map((p) => `"${p}"`).join(', ');
+        const target = (omc_eval('getCommandLineOptions()').match(/"--simCodeTarget=([^"]*)"/) || [])[1] || 'wasm-jit';
+        if (cranelift) oeval('setCommandLineOptions("--simCodeTarget=cranelift")');
+        let res;
+        try {
+          res = (await evalWithDownloads(
+            `buildModelFMU(${a.name}, version="3.0", fmuType="${fmuType}", platforms={${platforms}}${method})`, status)).trim();
+        } finally {
+          if (cranelift) oeval(`setCommandLineOptions("--simCodeTarget=${target}")`);
+        }
         const path = unquote(res);
         if (!path || !path.endsWith('.fmu')) {
           const err = unquote(omc_eval('getErrorString()'));
           if (cancelFlag && Atomics.load(cancelFlag, 0)) { clearCancel(); return reply({ ok: false, cancelled: true }); }
           return reply({ ok: false, error: err.trim() || 'FMU export failed.' });
         }
+        logCompilerMessages('buildModelFMU ' + a.name);
         const bytes = wasiReadFile(path);
         if (!bytes || !bytes.length) return reply({ ok: false, error: 'FMU export produced no file at ' + path });
         // Copy out of wasm memory before transferring (wasiReadFile may view it).
@@ -578,10 +595,12 @@ self.onmessage = async (ev) => {
   } catch (e) {
     wlog('EXCEPTION in ' + cmd + ': ' + (e && e.message || e));
     self.postMessage({ type: 'reply', id, ok: false, error: describeError(e, '' + (e && e.message || e)) });
-  }
-  try {
-    if (store) await store.flush();
   } finally {
-    mine.release();
+    // Also after a `return reply(...)`.
+    try {
+      if (store) await store.flush();
+    } finally {
+      mine.release();
+    }
   }
 };

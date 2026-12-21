@@ -1,0 +1,63 @@
+// name: resizableConnectElementIf
+// keywords: NewBackend resizable connect if conditional
+// status: correct
+// cflags: --newBackend --resizableArrays
+// teardown_command: rm -f resizableConnectElementIf.M*
+//
+// Connects in if equations with conditions on parameters of the elements of
+// component arrays, also two levels below the array. The other equations of
+// the branches stay.
+
+loadString("
+package resizableConnectElementIf
+  connector RealInput = input Real;
+  connector RealOutput = output Real;
+
+  model Block
+    parameter Boolean use_reset = false annotation(Evaluate = true);
+    RealInput reset if use_reset;
+    Real x(start = 1, fixed = true);
+  protected
+    RealOutput local_reset;
+  equation
+    if use_reset then
+      connect(reset, local_reset);
+    else
+      local_reset = 0;
+    end if;
+    der(x) = -x + local_reset;
+  end Block;
+
+  model Group
+    parameter Boolean use = true;
+    Block b(use_reset = use);
+    RealOutput r = 2;
+  equation
+    connect(r, b.reset);
+  end Group;
+
+  model M
+    parameter Integer N = 3;
+    Block b[N];
+    Group g[2](use = {true, true});
+  end M;
+end resizableConnectElementIf;
+"); getErrorString();
+
+simulate(resizableConnectElementIf.M, stopTime = 1); getErrorString();
+val(b.x[2], 1.0);
+val(g.b.x[2], 1.0);
+// Result:
+// true
+// ""
+// record SimulationResult
+//     resultFile = "resizableConnectElementIf.M_res.mat",
+//     simulationOptions = "startTime = 0.0, stopTime = 1.0, numberOfIntervals = 500, tolerance = 1e-6, method = 'auto', fileNamePrefix = 'resizableConnectElementIf.M', options = '', outputFormat = 'mat', variableFilter = '.*', cflags = '', simflags = ''",
+//     messages = "LOG_SUCCESS       | info    | The initialization finished successfully without homotopy method.
+// LOG_SUCCESS       | info    | The simulation finished successfully.
+// "
+// end SimulationResult;
+// ""
+// 0.36788077878548214
+// 1.632119221214517
+// endResult

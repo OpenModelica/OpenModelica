@@ -12,6 +12,7 @@ nonlinear.mos \
 nonlinear_kinsol.mos \
 kinsolSignConstraint.mos \
 kinsolStatistics.mos \
+tornTupleJacobianPattern.mos \
 mixedSingleEquation.mos \
 nonlinearDelayTest.mos \
 nonlinearFailed.mos \
@@ -61,6 +62,7 @@ ScalingTest1.mos \
 inverseTest.mos \
 scalarKinsol.mos \
 timeInvariantLoops.mos \
+tupleDiscreteOutputInLoop.mos \
 tupleMatrixInLoop.mos \
 
 # test that currently fail. Move up when fixed.

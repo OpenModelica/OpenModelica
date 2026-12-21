@@ -23,8 +23,43 @@ pub(crate) type Fmi2LogCb =
     Option<unsafe extern "C" fn(*mut c_void, *const c_char, c_int, *const c_char, *const c_char, ...)>;
 pub(crate) type Fmi3LogCb = Option<unsafe extern "C" fn(*mut c_void, c_int, *const c_char, *const c_char)>;
 
+/// `OMC_FMU_VR_MAP` of `fmi-export/fmu_model.h`.
+#[repr(C)]
+struct OMC_FMU_VR_MAP {
+    size: c_int,
+    vrs: *const u32,
+    values: *const c_int,
+}
+
+/// `OMC_FMU_MODEL` of `fmi-export/fmu_model.h`.
+#[repr(C)]
+struct OMC_FMU_MODEL {
+    guid: *const c_char,
+    nStates: c_int,
+    nEventIndicators: c_int,
+    nReals: c_int,
+    nRealInputs: c_int,
+    nIntegers: c_int,
+    nBooleans: c_int,
+    nStrings: c_int,
+    nExternalObjects: c_int,
+    nClocks: c_int,
+    nExternalFunctions: c_int,
+    vrStates: *const u32,
+    vrStatesDerivatives: *const u32,
+    realInputs: OMC_FMU_VR_MAP,
+    realOutputs: OMC_FMU_VR_MAP,
+    outputDerivatives: OMC_FMU_VR_MAP,
+    initialUnknowns: OMC_FMU_VR_MAP,
+    initialKnowns: OMC_FMU_VR_MAP,
+    arrays: OMC_FMU_VR_MAP,
+    setExternalFunction: *const c_void,
+    coSimulation: *const c_void,
+}
+
 unsafe extern "C" {
     // The generated `<Model>_FMU.c`.
+    static omc_fmu_model: OMC_FMU_MODEL;
     static omc_fmu_threadDataSize: usize;
     static omc_fmu3_nArrays: c_int;
     static omc_fmu3_arrayVrs: [u32; 1];
@@ -288,9 +323,16 @@ impl Native {
             }
             Err(msg) => {
                 old_state.swap();
-                self.logger.log(ERROR, "logStatusError", &format!("{call}: {msg}"));
+                self.log(ERROR, "logStatusError", &format!("{call}: {msg}"));
                 ERROR
             }
+        }
+    }
+
+    /// C's `FILTERED_LOG`: the importer's logger, if `category` is enabled.
+    pub(crate) fn log(&self, status: c_int, category: &str, message: &str) {
+        if openmodelica_fmi3_wasm::category_enabled(category) {
+            self.logger.log(status, category, message);
         }
     }
 
@@ -409,6 +451,53 @@ fn cs_method(data: *mut DATA) -> String {
 
 type Built = (Instance<CEngine>, *mut DATA, *mut threadData_t);
 
+/// The pairs of `map`, each number moved by `base`.
+fn vr_map(map: &OMC_FMU_VR_MAP, base: u32) -> Vec<(u32, u32)> {
+    let n = map.size.max(0) as usize;
+    if n == 0 || map.vrs.is_null() || map.values.is_null() {
+        return Vec::new();
+    }
+    let (vrs, values) = unsafe {
+        (
+            core::slice::from_raw_parts(map.vrs, n),
+            core::slice::from_raw_parts(map.values, n),
+        )
+    };
+    vrs.iter()
+        .zip(values)
+        .filter(|&(_, &v)| v >= 0)
+        .map(|(&vr, &v)| (vr, base + v as u32))
+        .collect()
+}
+
+/// The matrices of `fmi*GetDirectionalDerivative`, indexed as in C's
+/// `fmu_model_interface.c`: `FMIDER`'s columns are the states then the Real
+/// inputs, its rows the state derivatives then the Real outputs.
+fn directional_derivatives(engine: &CEngine, meta: &mut openmodelica_sim_meta::SimMeta) {
+    let m = unsafe { &*core::ptr::addr_of!(omc_fmu_model) };
+    let n = m.nStates.max(0) as u32;
+    let states = |vrs: *const u32| -> Vec<(u32, u32)> {
+        match vrs.is_null() {
+            true => Vec::new(),
+            false => (0..n).map(|i| (unsafe { *vrs.add(i as usize) }, i)).collect(),
+        }
+    };
+    let rt = &engine.rt;
+    let offs = crate::data::extra(&rt.layout, rt.model()).fmi_der;
+    let mut knowns = states(m.vrStates);
+    knowns.extend(vr_map(&m.realInputs, n));
+    let mut unknowns = states(m.vrStatesDerivatives);
+    unknowns.extend(vr_map(&m.realOutputs, n));
+    meta.fmi_der = crate::fmi_der::describe(&rt.fmi_der, 0, offs[0], knowns, unknowns);
+    meta.fmi_der_init = crate::fmi_der::describe(
+        &rt.fmi_der,
+        1,
+        offs[1],
+        vr_map(&m.initialKnowns, 0),
+        vr_map(&m.initialUnknowns, 0),
+    );
+}
+
 /// FMI 3.0 exports a scalarized array as one variable: its first element's value
 /// reference, followed by the rest (`SimCodeCodegenUtil.fmi3Arrays`).
 fn fmi3_arrays(table: &mut [openmodelica_sim_meta::FmiVr]) {
@@ -513,6 +602,7 @@ fn setup(
         crate::fmi::initializeStateSetJacobians(data, td);
     }
     let (engine, mut meta) = crate::fmi::engine_and_meta(data, td);
+    directional_derivatives(&engine, &mut meta);
     // The FMU of buildModelFMU(version="2.0+3.0") also serves FMI 2.0, which has no arrays.
     if fmi3 {
         fmi3_arrays(&mut meta.fmi_vrs);

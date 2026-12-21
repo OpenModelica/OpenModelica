@@ -67,6 +67,18 @@ struct FMUDefaultExperiment {
   double tolerance = std::numeric_limits<double>::quiet_NaN();
 };
 
+/*!
+ * \brief The seconds of each phase of a translateModel; -1 for a phase that did not run.
+ */
+struct TranslationTimes {
+  double frontend = -1;
+  double backend = -1;
+  double simCode = -1;
+  double templates = -1;
+  // The native code of the cranelift and llvm targets.
+  double compile = -1;
+};
+
 typedef struct {
   QString mFromUnit;
   QString mToUnit;
@@ -109,6 +121,7 @@ private:
   QStringList mLibrariesBrowserAdditionCommandsList;
   QStringList mLibrariesBrowserDeletionCommandsList;
   bool mLoadModelError;
+  TranslationTimes mTranslationTimes;
 public:
   OMCProxy(threadData_t *threadData, QWidget *pParent = 0);
   ~OMCProxy();
@@ -233,6 +246,7 @@ public:
   bool deleteInitialState(QString className, QString state);
   bool updateInitialState(QString className, QString state, QString annotation);
   bool translateModel(QString className, QString simualtionParameters);
+  TranslationTimes getTranslationTimes() const {return mTranslationTimes;}
   int readSimulationResultSize(QString fileName);
   QStringList readSimulationResultVars(QString fileName);
   bool closeSimulationResultFile();

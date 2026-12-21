@@ -51,6 +51,10 @@ qt_add_translation(OMPLOT_TRANSLATIONS ${OMPLOT_TS_FILES})
 
 add_library(OMPlotLib SHARED ${OMPLOTLIB_SOURCES} ${OMPLOTLIB_HEADERS} ${OMPLOT_TRANSLATIONS})
 
+if(OM_UNITY_BUILD)
+  set_target_properties(OMPlotLib PROPERTIES UNITY_BUILD ON)
+endif()
+
 # Update the .ts files (see OM_UPDATE_TRANSLATIONS).
 set(OMPLOT_LUPDATE_SOURCES ${OMPLOTLIB_SOURCES} ${OMPLOTLIB_HEADERS} main.cpp)
 list(TRANSFORM OMPLOT_LUPDATE_SOURCES PREPEND "${CMAKE_CURRENT_SOURCE_DIR}/")
@@ -85,6 +89,11 @@ else()
 endif()
 
 add_executable(OMPlot WIN32 main.cpp rc_omplot.rc ${app_icon_macos})
+
+if(OM_UNITY_BUILD)
+  set_target_properties(OMPlot PROPERTIES UNITY_BUILD ON)
+endif()
+
 target_link_libraries(OMPlot PRIVATE OMPlotLib)
 
 install(TARGETS OMPlotLib)

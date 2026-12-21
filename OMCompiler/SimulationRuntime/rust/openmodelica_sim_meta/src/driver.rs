@@ -6485,13 +6485,16 @@ impl Drive {
                     solver_setup(e, model, sim_data)?;
                     run_initialization_model(e, sim_data, model).map_err(|err| enrich_trap_init(e, err, start))?;
                     open_result(e, model, sim_data)?;
-                    // What `runOptimizer` throws before it starts, which `solver_main`'s
-                    // catch retries once before the run ends.
-                    let setup_error = match &model.opt {
-                        None => Some(crate::optimization::NOT_COMPILED),
-                        Some(o) => o.setup_error.as_deref(),
-                    };
-                    if let Some(msg) = setup_error {
+                    // `runOptimizer` returns on this error: `performSimulation` ends the run.
+                    if let Some(msg) = model.opt.as_ref().and_then(|o| o.setup_error.as_deref()) {
+                        omclog::debug(omclog::ASSERT, false, msg);
+                        omclog::info(omclog::STDOUT, false, crate::optimization::OPTIMIZATION_FAILED);
+                        return Err(ASSERT_ERR);
+                    }
+                    // What the goal functions throw, which `solver_main`'s catch retries
+                    // once before the run ends.
+                    if model.opt.is_none() {
+                        let msg = crate::optimization::NOT_COMPILED;
                         omclog::debug(omclog::ASSERT, false, msg);
                         omclog::warning(
                             omclog::STDOUT,

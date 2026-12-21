@@ -502,6 +502,7 @@ uniontype Equation "Information on one (kind) of equation, different constructor
 
   record EQ_FAILURE
     EquationItem equ;
+    annotation(__OpenModelica_Retired = "metamodelica_sources");
   end EQ_FAILURE;
 
 end Equation;
@@ -558,6 +559,7 @@ uniontype Algorithm "The Algorithm type describes one algorithm statement in an
   // MetaModelica extensions
   record ALG_FAILURE
     list<AlgorithmItem> equ; // TODO: This is only 1 AlgorithmItem in the parser
+    annotation(__OpenModelica_Retired = "metamodelica_sources");
   end ALG_FAILURE;
 
   record ALG_TRY
@@ -815,7 +817,7 @@ uniontype Exp "The Exp uniontype is the container of a Modelica expression.
     Exp inputExp                 " match expression of         ";
     list<ElementItem> localDecls " local declarations          ";
     list<Case> cases             " case list + else in the end ";
-    Option<String> comment       "TODO: Remove this as it was removed from the grammar";
+    annotation(__OpenModelica_Retired = "metamodelica_sources");
   end MATCHEXP;
 
   // The following are only used internally in the compiler
@@ -854,28 +856,28 @@ uniontype Case "case in match or matchcontinue"
     Exp pattern " patterns to be matched ";
     Option<Exp> patternGuard;
     Info patternInfo "file information of the pattern";
-    list<ElementItem> localDecls "TODO: Remove this as it was removed from the grammar";
+    list<ElementItem> localDecls " local declarations ";
     ClassPart classPart " equation or algorithm section ";
     Exp result " result ";
     Info resultInfo "file information of the result-exp";
-    Option<String> comment "TODO: Remove this as it was removed from the grammar";
     Info info "file information of the whole case";
   end CASE;
 
   record ELSE "else in match or matchcontinue"
-    list<ElementItem> localDecls "TODO: Remove this as it was removed from the grammar";
+    list<ElementItem> localDecls " local declarations ";
     ClassPart classPart " equation or algorithm section ";
     Exp result " result ";
     Info resultInfo "file information of the result-exp";
-    Option<String> comment "TODO: Remove this as it was removed from the grammar";
     Info info "file information of the whole case";
   end ELSE;
+  annotation(__OpenModelica_Retired = "metamodelica_sources");
 end Case;
 
 
 uniontype MatchType
   record MATCH end MATCH;
   record MATCHCONTINUE end MATCHCONTINUE;
+  annotation(__OpenModelica_Retired = "metamodelica_sources");
 end MatchType;
 
 

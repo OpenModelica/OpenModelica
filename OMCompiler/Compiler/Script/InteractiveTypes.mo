@@ -40,9 +40,7 @@ encapsulated package InteractiveTypes
 
 "
 
-public import Absyn;
 public import DAE;
-public import Values;
 
 public
 uniontype SimulationOptions "these are the simulation/buildModel* options"
@@ -61,16 +59,6 @@ uniontype SimulationOptions "these are the simulation/buildModel* options"
     DAE.Exp simflags "Flags sent to the simulation executable (doesn't do anything for buildModel)";
   end SIMULATION_OPTIONS;
 end SimulationOptions;
-
-public
-uniontype Variable "- InteractiveTypes.Variable"
-  record IVAR
-    Absyn.Ident varIdent "The variable identifier" ;
-    Values.Value value "The value" ;
-    DAE.Type type_ "The type of the expression" ;
-  end IVAR;
-
-end Variable;
 
 annotation(__OpenModelica_Interface="frontend");
 end InteractiveTypes;

@@ -205,13 +205,13 @@ public
           Option<Expression> max;
           Option<Expression> start;
           Option<Expression> nominal;
-          Boolean isFixed, isDiscrete, isProtected, isValueChangeable;
+          Boolean isFixed, isDiscrete, isValueChangeable;
           Causality causality;
           SimVar result;
 
         case Variable.VARIABLE() algorithm
           comment := parseComment(var.comment);
-          (varKind, unit, displayUnit, min, max, start, nominal, isFixed, isDiscrete, isProtected)
+          (varKind, unit, displayUnit, min, max, start, nominal, isFixed, isDiscrete)
           := parseAttributes(var.backendinfo);
           // for parameters the binding supersedes the start value if it exists and is constant
           // ToDo: also for other cases? (constant, struct param ...)
@@ -245,7 +245,7 @@ public
             // dimension sizes (row-major); empty for scalars. Used for FMI array variables.
             numArrayElement     = list(layoutSizeExp(dim) for dim in Type.arrayDims(var.ty)),
             isValueChangeable   = isValueChangeable,
-            isProtected         = isProtected,
+            isProtected         = Variable.isProtected(var),
             hideResult          = var.backendinfo.annotations.hideResult,
             isEncrypted         = NFVariable.isEncrypted(var),
             inputIndex          = NONE(),
@@ -733,7 +733,6 @@ public
       output Option<Expression> nominal = NONE();
       output Boolean isFixed = false;
       output Boolean isDiscrete;
-      output Boolean isProtected;
     algorithm
       () := match backendInfo
         local
@@ -759,7 +758,6 @@ public
               case VariableKind.START()           then true;
                                                   else false;
             end match;
-            isProtected := Util.getOptionOrDefault(varAttr.isProtected, false);
         then ();
 
         case BackendInfo.BACKEND_INFO(varKind = varKind, attributes = varAttr as VariableAttributes.VAR_ATTR_INT())
@@ -769,7 +767,6 @@ public
             start   := Util.applyOption(varAttr.start, Binding.getTypedExp);
             isFixed := Util.applyOptionOrDefault(Util.applyOption(varAttr.fixed, Binding.getTypedExp), Expression.isAllTrue, false);
             isDiscrete := true;
-            isProtected := Util.getOptionOrDefault(varAttr.isProtected, false);
         then ();
 
         case BackendInfo.BACKEND_INFO(varKind = varKind, attributes = varAttr as VariableAttributes.VAR_ATTR_BOOL())
@@ -777,13 +774,11 @@ public
             start   := Util.applyOption(varAttr.start, Binding.getTypedExp);
             isFixed := Util.applyOptionOrDefault(Util.applyOption(varAttr.fixed, Binding.getTypedExp), Expression.isAllTrue, false);
             isDiscrete := true;
-            isProtected := Util.getOptionOrDefault(varAttr.isProtected, false);
         then ();
 
         case BackendInfo.BACKEND_INFO(varKind = varKind, attributes = varAttr as VariableAttributes.VAR_ATTR_CLOCK())
           algorithm
             isDiscrete := true;
-            isProtected := Util.getOptionOrDefault(varAttr.isProtected, false);
         then ();
 
         case BackendInfo.BACKEND_INFO(varKind = varKind, attributes = varAttr as VariableAttributes.VAR_ATTR_STRING())
@@ -791,7 +786,6 @@ public
             start   := Util.applyOption(varAttr.start, Binding.getTypedExp);
             isFixed := Util.applyOptionOrDefault(Util.applyOption(varAttr.fixed, Binding.getTypedExp), Expression.isAllTrue, false);
             isDiscrete := true;
-            isProtected := Util.getOptionOrDefault(varAttr.isProtected, false);
         then ();
 
         case BackendInfo.BACKEND_INFO(varKind = varKind, attributes = varAttr as VariableAttributes.VAR_ATTR_ENUMERATION())
@@ -801,7 +795,6 @@ public
             start   := Util.applyOption(varAttr.start, Binding.getTypedExp);
             isFixed := Util.applyOptionOrDefault(Util.applyOption(varAttr.fixed, Binding.getTypedExp), Expression.isAllTrue, false);
             isDiscrete := true;
-            isProtected := Util.getOptionOrDefault(varAttr.isProtected, false);
         then ();
 
         else algorithm
@@ -1539,13 +1532,13 @@ public
       output list<SimVar> part_vars = {};
     algorithm
       part_vars := match comp
-        case StrongComponent.SINGLE_COMPONENT()     then getVars(comp.var, simcode_map);
-        case StrongComponent.MULTI_COMPONENT()      then List.flatten(list(getVars(Slice.getT(v), simcode_map) for v in comp.vars));
-        case StrongComponent.SLICED_COMPONENT()     then getVars(Slice.getT(comp.var), simcode_map);
-        case StrongComponent.RESIZABLE_COMPONENT()  then getVars(Slice.getT(comp.var), simcode_map);
-        case StrongComponent.GENERIC_COMPONENT()    then getVars(BVariable.getVarPointer(comp.var_cref, sourceInfo()), simcode_map);
+        case StrongComponent.SINGLE_COMPONENT()     then getVar(comp.var, simcode_map);
+        case StrongComponent.MULTI_COMPONENT()      then List.flatten(list(getVar(Slice.getT(v), simcode_map) for v in comp.vars));
+        case StrongComponent.SLICED_COMPONENT()     then getVar(Slice.getT(comp.var), simcode_map);
+        case StrongComponent.RESIZABLE_COMPONENT()  then getVar(Slice.getT(comp.var), simcode_map);
+        case StrongComponent.GENERIC_COMPONENT()    then getVar(BVariable.getVarPointer(comp.var_cref, sourceInfo()), simcode_map);
         case StrongComponent.ENTWINED_COMPONENT()   then List.flatten(list(getStrongComponentVars(c, simcode_map) for c in comp.entwined_slices));
-        case StrongComponent.ALGEBRAIC_LOOP()       then List.flatten(list(getVars(Slice.getT(v), simcode_map) for v in comp.strict.iteration_vars));
+        case StrongComponent.ALGEBRAIC_LOOP()       then List.flatten(list(getVar(Slice.getT(v), simcode_map) for v in comp.strict.iteration_vars));
         case StrongComponent.ALIAS()                then getStrongComponentVars(comp.original, simcode_map);
         else algorithm
           Error.addMessage(Error.INTERNAL_ERROR,{getInstanceName() + " failed with unknown reason for\n" + StrongComponent.toString(comp)});
@@ -1566,8 +1559,15 @@ public
       n := sum(product(Expression.integerValueOrDefault(e, 1) for e in v.numArrayElement) for v in vars);
     end numScalarElems;
 
-  protected
     function getVars
+      "the SimVars of the variables, of their elements if the simulation code is scalarized"
+      input list<Pointer<Variable>> var_lst;
+      input UnorderedMap<ComponentRef, SimVar> simcode_map;
+      output list<SimVar> vars = List.flatten(list(getVar(var, simcode_map) for var in var_lst));
+    end getVars;
+
+  protected
+    function getVar
       input Pointer<Variable> var;
       input UnorderedMap<ComponentRef, SimVar> simcode_map;
       output list<SimVar> vars = {};
@@ -1577,7 +1577,7 @@ public
       else
         vars := {UnorderedMap.getSafe(BVariable.getVarName(var), simcode_map, sourceInfo())};
       end if;
-    end getVars;
+    end getVar;
 
   end SimVars;
 

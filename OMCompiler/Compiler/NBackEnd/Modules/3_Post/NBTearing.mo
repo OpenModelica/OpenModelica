@@ -330,6 +330,7 @@ public
     Pointer<Variable> row_var;
     Variable row_var_data;
     Expression row_residual;
+    list<Expression> row_residuals = {};
     Equation row_eqn;
     Boolean is_for;
   algorithm
@@ -348,9 +349,12 @@ public
       attr      := Equation.getAttributes(e);
       attr.residual := true;
       slices := {};
+      if is_for then
+        row_residuals := Equation.forArrayBodyRowResiduals(e, indices);
+      end if;
       for i in indices loop
         if is_for then
-          row_residual := Equation.forArrayBodyRowResidual(e, i);
+          row_residual :: row_residuals := row_residuals;
           elem_ty      := Type.arrayElementType(Expression.typeOf(row_residual));
         else
           subs         := Slice.indexToSubscripts(i, Equation.sizes(eqn_ptr));
@@ -400,8 +404,17 @@ public
     Differentiate.DifferentiationArguments diffArgs;
     Expression derivative;
     UnorderedSet<ComponentRef> names = UnorderedSet.fromList(list(ComponentRef.stripSubscriptsAll(c) for c in crefs), ComponentRef.hash, ComponentRef.isEqual);
+    UnorderedSet<ComponentRef> dependent = UnorderedSet.copy(names) "names and the records that contain them";
     list<ComponentRef> occurrences;
+    ComponentRef prefix;
   algorithm
+    for name in UnorderedSet.toList(names) loop
+      prefix := ComponentRef.rest(name);
+      while ComponentRef.isCref(prefix) loop
+        UnorderedSet.add(prefix, dependent);
+        prefix := ComponentRef.rest(prefix);
+      end while;
+    end for;
     if isSome(residual_opt) then
       SOME(residual) := residual_opt;
       // differentiate w.r.t. the crefs as they occur (e.g. x[$i1, :] in a for equation), the elements would give zero
@@ -413,7 +426,7 @@ public
         for cref in occurrences loop
           diffArgs := Differentiate.DifferentiationArguments.simpleCref(cref, funcMap);
           (derivative, diffArgs) := Differentiate.differentiateExpressionDump(residual, diffArgs, getInstanceName());
-          if Expression.fold(derivative, function containsNamedCref(names = names), false) then
+          if Expression.fold(derivative, function containsNamedCref(names = dependent), false) then
             linear := false;
           end if;
         end for;
@@ -438,9 +451,9 @@ public
   algorithm
     funcs := match flag
       case "minimalTearing" then {function initialize(varFunc = BVariable.isDiscontinuous, eqnFunc = Equation.isDiscontinuous), minimal, finalize};
-      case "cellier"        then {function initialize(varFunc = BVariable.isDiscontinuous, eqnFunc = Equation.isDiscontinuous), minimal, cellier, finalize};
+      case "cellier"        then {function initialize(varFunc = BVariable.isDiscontinuous, eqnFunc = Equation.isDiscontinuous), minimalDiscrete, cellier, finalize};
       case "omcTearing"     then {function initialize(varFunc = BVariable.isDiscontinuous, eqnFunc = Equation.isDiscontinuous), minimal, finalize}; // TODO set `minimal = false` when it's actually doing something
-      case "guruTearing"    then {function initialize(varFunc = BVariable.isDiscontinuous, eqnFunc = Equation.isDiscontinuous), minimal, guru, finalize};
+      case "guruTearing"    then {function initialize(varFunc = BVariable.isDiscontinuous, eqnFunc = Equation.isDiscontinuous), minimalDiscrete, guru, finalize};
       /* ... New tearing modules have to be added here */
       else fail();
     end match;
@@ -931,16 +944,18 @@ protected
     Boolean partial_vars;
     list<list<Slice<EquationPointer>>> acc;
     UnorderedSet<VariablePointer> dummy_set = UnorderedSet.new(BVariable.hash, BVariable.equalName);
+    UnorderedSet<ComponentRef> loop_vars;
   algorithm
     comp := match comp
       case StrongComponent.ALGEBRAIC_LOOP(strict = strict) algorithm
+        loop_vars := UnorderedSet.fromList(list(BVariable.getVarName(v) for v in getVariables(strict)), ComponentRef.hash, ComponentRef.isEqual);
         // slices with all elements are whole slices: with resizable arrays the
         // elements are only known for the analysis sizes, a whole slice stays
         // valid for every size
         strict.iteration_vars := list(wholeVarSlice(v) for v in strict.iteration_vars);
         strict.residual_eqns := list(wholeEqnSlice(e) for e in strict.residual_eqns);
+        strict.residual_eqns := List.flatten(list(restrictedForSlice(e, eq_index) for e in strict.residual_eqns));
         if Flags.getConfigBool(Flags.RESIZABLE_ARRAYS) then
-          strict.residual_eqns := List.flatten(list(restrictedForSlice(e, eq_index) for e in strict.residual_eqns));
           strict.residual_eqns := List.flatten(list(bodyElementFors(e, eq_index) for e in strict.residual_eqns));
         end if;
 
@@ -951,7 +966,7 @@ protected
         // for equations are also split into rows if an iteration variable is only partially part of the loop,
         // otherwise the jacobian can not differentiate them w.r.t. single elements of that variable.
         partial_vars := List.any(strict.iteration_vars, isPartialVarSlice);
-        strict.residual_eqns  := list(Slice.apply(eqn, function Equation.createResidual(residualCref_opt = NONE(), new = true, allowFail = false))
+        strict.residual_eqns  := list(Slice.apply(eqn, function Equation.createResidual(residualCref_opt = NONE(), new = true, allowFail = false, loopVars = SOME(loop_vars)))
           for eqn in List.flatten(list(if isPartialArraySlice(eqn) or isArrayBodyFor(eqn) or (partial_vars and Equation.isSingleBodyFor(Pointer.access(Slice.getT(eqn))))
             then scalarSlices(eqn) else {eqn} for eqn in List.flatten(acc))));
         comp.strict := strict;
@@ -981,9 +996,9 @@ protected
   end wholeVarSlice;
 
   function restrictedForSlice
-    "a slice of a for-equation with a scalar body over a resizable range that
-     consists of boxes of iterations as whole for-equations over the symbolic
-     sub-ranges"
+    "a slice of a for-equation with a scalar body that consists of boxes of
+     iterations as whole for-equations over the sub-ranges. Without a resizable
+     range only for one box of several iterations, else scalar rows are better."
     input Slice<EquationPointer> slice;
     input Pointer<Integer> eq_index;
     output list<Slice<EquationPointer>> slices = {slice};
@@ -997,9 +1012,9 @@ protected
       return;
     end if;
     () := match eqn
-      case Equation.FOR_EQUATION() guard Iterator.isResizable(eqn.iter) and
-          Equation.size(Slice.getT(slice), true) == Iterator.size(eqn.iter, true) algorithm
-        iters := restrictedIterators(eqn.iter, slice.indices);
+      case Equation.FOR_EQUATION() guard Equation.size(Slice.getT(slice), true) == Iterator.size(eqn.iter, true) algorithm
+        iters := if Iterator.isResizable(eqn.iter) then restrictedIterators(eqn.iter, slice.indices)
+          else list(i for i guard isSome(i) and Iterator.size(Util.getOption(i)) > 1 in {Resizable.restrictIterator(eqn.iter, slice.indices)});
         if not listEmpty(iters) then
           slices := {};
           for iter in iters loop
@@ -1124,7 +1139,7 @@ protected
   function bodyElementLocations
     "the body elements of the rows of a for-equation with an array body, empty if
      one of them misses an iteration. the rows are numbered as in
-     Equation.forArrayBodyRowResidual, at the analysis sizes of resizable arrays."
+     Equation.forArrayBodyRowResiduals, at the analysis sizes of resizable arrays."
     input Equation eqn;
     input Integer n_body;
     input list<Integer> indices;
@@ -1211,11 +1226,28 @@ protected
   end wholeEqnSlice;
 
   function minimal extends Module.tearingInterface;
-    // only extracts discrete variables to be solved as inner equations
+    // only extracts discrete variables and function aliases to be solved as inner equations
+  algorithm
+    (comp, full) := minimalWork(comp, full, variables, equations, kind, true);
+  end minimal;
+
+  function minimalDiscrete extends Module.tearingInterface;
+    // only extracts discrete variables, cellier and guru select the inner function aliases themselves
+  algorithm
+    (comp, full) := minimalWork(comp, full, variables, equations, kind, false);
+  end minimalDiscrete;
+
+  function minimalWork
+    input output StrongComponent comp;
+    input output Adjacency.Matrix full;
+    input VariablePointers variables;
+    input EquationPointers equations;
+    input Partition.Kind kind;
+    input Boolean functionAliases;
   protected
     Tearing strict, innerStrict;
-    list<Pointer<Variable>> vars_lst, cont_vars, disc_vars, implied_vars, alg_implied;
-    list<Pointer<Equation>> eqns_lst, cont_eqns, disc_eqns, alg_eqns;
+    list<Pointer<Variable>> vars_lst, cont_vars, disc_vars, implied_vars, alg_implied, aux_vars;
+    list<Pointer<Equation>> eqns_lst, cont_eqns, disc_eqns, alg_eqns, aux_eqns;
     Integer num_vars, num_eqns;
     list<Slice<VariablePointer>> iteration_vars = {};
     Adjacency.Matrix adj, sub;
@@ -1260,12 +1292,22 @@ protected
         disc_vars := UnorderedSet.unique_list(listAppend(disc_vars, implied_vars), BVariable.hash, BVariable.equalName);
         cont_vars := UnorderedSet.difference_list(cont_vars, implied_vars, BVariable.hash, BVariable.equalName);
 
+        comp.mixed := comp.mixed or not (listEmpty(disc_eqns) and listEmpty(alg_eqns) and listEmpty(rec_comps));
+
+        // function aliases have no good start values and are solved explicitly by their auxiliary equations
+        if functionAliases then
+          (aux_vars, aux_eqns, cont_vars, cont_eqns) := splitFunctionAliases(cont_vars, cont_eqns, strict);
+        else
+          (aux_vars, aux_eqns) := ({}, {});
+        end if;
+        disc_vars := listAppend(disc_vars, aux_vars);
+        disc_eqns := listAppend(disc_eqns, aux_eqns);
+
         num_vars := sum(BVariable.size(var) for var in disc_vars);
         num_eqns := sum(Equation.size(eqn) for eqn in disc_eqns) + sum(Equation.size(eqn) for eqn in alg_eqns);
 
-        // do nothing if there are no discrete or algorithm equations
+        // do nothing if there are no discrete, algorithm or auxiliary equations
         if not (listEmpty(disc_eqns) and listEmpty(alg_eqns) and listEmpty(rec_comps)) then
-          comp.mixed := true;
           inner_comps := {};
 
           // algorithm equations: create MULTI_COMPONENTs directly with ALL outputs as inner variables
@@ -1328,7 +1370,56 @@ protected
       then comp;
       else comp;
     end match;
-  end minimal;
+  end minimalWork;
+
+  function splitFunctionAliases
+    "splits the function alias variables that are solved by their auxiliary equations
+    (an assignment to the variable) from the other variables and equations."
+    output list<Pointer<Variable>> aux_vars = {};
+    output list<Pointer<Equation>> aux_eqns = {};
+    input output list<Pointer<Variable>> vars;
+    input output list<Pointer<Equation>> eqns;
+    input Tearing strict "only whole variables and equations of the loop are split";
+  protected
+    UnorderedSet<ComponentRef> candidates = UnorderedSet.new(ComponentRef.hash, ComponentRef.isEqual);
+    UnorderedSet<ComponentRef> partial_eqns = UnorderedSet.new(ComponentRef.hash, ComponentRef.isEqual);
+    UnorderedSet<ComponentRef> solved = UnorderedSet.new(ComponentRef.hash, ComponentRef.isEqual);
+    list<Pointer<Equation>> rest = {};
+    ComponentRef name;
+  algorithm
+    for var in strict.iteration_vars loop
+      if listEmpty(var.indices) and BVariable.isFunctionAliasOrElement(Slice.getT(var)) then
+        UnorderedSet.add(BVariable.getVarName(Slice.getT(var)), candidates);
+      end if;
+    end for;
+    if UnorderedSet.isEmpty(candidates) then
+      return;
+    end if;
+    for eqn in strict.residual_eqns loop
+      if not listEmpty(eqn.indices) then
+        UnorderedSet.add(Equation.getEqnName(Slice.getT(eqn)), partial_eqns);
+      end if;
+    end for;
+    for eqn in eqns loop
+      name := match Equation.getLHS(Pointer.access(eqn))
+        local
+          ComponentRef cref;
+        case SOME(Expression.CREF(cref = cref)) then ComponentRef.stripSubscriptsAll(cref);
+        else ComponentRef.EMPTY();
+      end match;
+      if UnorderedSet.contains(name, candidates) and not UnorderedSet.contains(name, solved)
+         and not UnorderedSet.contains(Equation.getEqnName(eqn), partial_eqns)
+         and Equation.size(eqn) == BVariable.size(BVariable.getVarPointer(name, sourceInfo())) then
+        UnorderedSet.add(name, solved);
+        aux_eqns := eqn :: aux_eqns;
+      else
+        rest := eqn :: rest;
+      end if;
+    end for;
+    eqns := listReverse(rest);
+    aux_vars := list(var for var guard(UnorderedSet.contains(BVariable.getVarName(var), solved)) in vars);
+    vars := list(var for var guard(not UnorderedSet.contains(BVariable.getVarName(var), solved)) in vars);
+  end splitFunctionAliases;
 
   function sortBlocks
     "sorts the blocks such that each one comes after the blocks that solve its inputs.

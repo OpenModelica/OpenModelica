@@ -143,10 +143,28 @@ openmodelica_codegen/Cargo.toml
 openmodelica_codegen_c/Cargo.toml
 openmodelica_codegen_cfunctions/Cargo.toml
 openmodelica_codegen_cpp/Cargo.toml
-openmodelica_codegen_cpp_common/Cargo.toml
-openmodelica_codegen_cpp_ext/Cargo.toml
+openmodelica_codegen_cpp/src/CppCodegen.handwritten.rs
+openmodelica_codegen_cpp/src/CppCodegen/algloop.rs
+openmodelica_codegen_cpp/src/CppCodegen/common.rs
+openmodelica_codegen_cpp/src/CppCodegen/dump.rs
+openmodelica_codegen_cpp/src/CppCodegen/eq.rs
+openmodelica_codegen_cpp/src/CppCodegen/exp.rs
+openmodelica_codegen_cpp/src/CppCodegen/files.rs
+openmodelica_codegen_cpp/src/CppCodegen/fmu.rs
+openmodelica_codegen_cpp/src/CppCodegen/functions.rs
+openmodelica_codegen_cpp/src/CppCodegen/init.rs
+openmodelica_codegen_cpp/src/CppCodegen/initcpp.rs
+openmodelica_codegen_cpp/src/CppCodegen/jacobian.rs
+openmodelica_codegen_cpp/src/CppCodegen/mixed.rs
+openmodelica_codegen_cpp/src/CppCodegen/model.rs
+openmodelica_codegen_cpp/src/CppCodegen/simulation.rs
+openmodelica_codegen_cpp/src/CppCodegen/stmt.rs
+openmodelica_codegen_cpp/src/CppCodegen/vars.rs
 openmodelica_codegen_fmu/Cargo.toml
+openmodelica_codegen_fmu/src/FMUExport.handwritten.rs
+openmodelica_codegen_fmu/src/FMUImport.handwritten.rs
 openmodelica_codegen_fmu_c/Cargo.toml
+openmodelica_codegen_fmu_c/src/FMUExportC.handwritten.rs
 openmodelica_codegen_graphml/Cargo.toml
 openmodelica_codegen_graphml/src/GraphML.handwritten.rs
 openmodelica_codegen_util/Cargo.toml
@@ -171,6 +189,7 @@ openmodelica_codegen_wasm_jit/src/CodegenWasmJit/jacobians.rs
 openmodelica_codegen_wasm_jit/src/CodegenWasmJit/link.rs
 openmodelica_codegen_wasm_jit/src/CodegenWasmJit/llvm.rs
 openmodelica_codegen_wasm_jit/src/CodegenWasmJit/lower_eq.rs
+openmodelica_codegen_wasm_jit/src/CodegenWasmJit/machine.rs
 openmodelica_codegen_wasm_jit/src/CodegenWasmJit/meta.rs
 openmodelica_codegen_wasm_jit/src/CodegenWasmJit/model.rs
 openmodelica_codegen_wasm_jit/src/CodegenWasmJit/native.rs
@@ -181,6 +200,7 @@ openmodelica_codegen_wasm_jit/src/CodegenWasmJit/c_fmu.rs
 openmodelica_codegen_wasm_jit/src/CodegenWasmJit/wasm_obj.rs
 openmodelica_codegen_wasm_jit/src/CodegenWasmJit/peephole.rs
 openmodelica_codegen_wasm_jit/src/CodegenWasmJit/scalar_arrays.rs
+openmodelica_codegen_wasm_jit/src/CodegenWasmJit/fmu_link.rs
 openmodelica_codegen_wasm_jit/src/CodegenWasmJit/native_fmu.rs
 openmodelica_codegen_wasm_jit/src/CodegenWasmJit/nls.rs
 openmodelica_codegen_wasm_jit/src/CodegenWasmJit/nls_jac.rs
@@ -283,7 +303,6 @@ openmodelica_error/src/ErrorTypes.rs
 openmodelica_error/src/lib.rs
 openmodelica_ext_native/Cargo.toml
 openmodelica_ext_native/src/lib.rs
-openmodelica_ext_native/src/utilities.rs
 openmodelica_ext_native_marshal/Cargo.toml
 openmodelica_ext_native_marshal/src/lib.rs
 openmodelica_fmi/Cargo.toml
@@ -301,7 +320,6 @@ openmodelica_fmi/tests/model_description.rs
 openmodelica_fmi3_wasm/Cargo.toml
 openmodelica_fmi3_wasm/src/lib.rs
 openmodelica_fmi3_wasm/src/param_deps.rs
-openmodelica_fmi3_wasm/wit/deps/om-ext/native.wit
 openmodelica_fmi3_wasm/wit/fmi3-callbacks.wit
 openmodelica_fmi3_wasm/wit/fmi3-co-simulation.wit
 openmodelica_fmi3_wasm/wit/fmi3-common.wit
@@ -368,6 +386,7 @@ openmodelica_frontend_dump/Cargo.toml
 openmodelica_frontend_dump/src/Dump.handwritten.rs
 openmodelica_frontend_dump/src/ExpressionBasics.handwritten.rs
 openmodelica_frontend_dump/src/Globals.rs
+openmodelica_frontend_dump/src/SCodeDump.handwritten.rs
 openmodelica_frontend_dump/src/unittests/component_reference_basics_tests.rs
 openmodelica_frontend_dump/src/unittests/dump_tests.rs
 openmodelica_frontend_dump/src/unittests/expression_basics_tests.rs
@@ -376,8 +395,6 @@ openmodelica_frontend_dump/src/unittests/path_string_tests.rs
 openmodelica_frontend_dump/src/unittests/unparse_str_tests.rs
 openmodelica_frontend_inst/Cargo.toml
 openmodelica_frontend_types/Cargo.toml
-openmodelica_hpcom/Cargo.toml
-openmodelica_hpcom/src/HpcOmBenchmarkExt.rs
 openmodelica_lapack/Cargo.lock
 openmodelica_lapack/Cargo.toml
 openmodelica_lapack/LICENSE-FAER
@@ -692,7 +709,6 @@ openmodelica_util/src/SemanticVersion.rs
 openmodelica_util/src/Settings.rs
 openmodelica_util/src/StackOverflow.rs
 openmodelica_util/src/System.rs
-openmodelica_util/src/TaskGraphResults.rs
 openmodelica_util/src/TotalModelResourcesExt.rs
 openmodelica_util/src/Vector.rs
 openmodelica_util/src/ZeroMQ.rs
@@ -785,6 +801,8 @@ wasm/fmi-simulator/session.js
 wasm/fmi-simulator/wasi.js
 wasm/fmu-aot-worker.js
 wasm/fmu-aot.js
+wasm/fmu-lld-worker.js
+wasm/fmu-lld.js
 wasm/fonts.css
 wasm/home/index.html
 wasm/icons/files.svg

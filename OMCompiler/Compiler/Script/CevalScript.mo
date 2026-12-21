@@ -90,12 +90,13 @@ import FlagsUtil;
 import Memory;
 import Global;
 import InstContext = NFInstContext;
-import InteractiveTypes;
 import InteractiveUtil;
 import List;
 import NFApi;
 import NFConvertDAE;
 import NFFlatten;
+import NFInteractive;
+import NFScriptVariables;
 import PackageManagement;
 import Parser;
 import Print;
@@ -180,7 +181,7 @@ algorithm
   if Testsuite.isRunning() then
     System.appendFile(Testsuite.getTempFilesFile(),
       fileEXE + "\n" + fileDLL + "\n" + fileLOG + "\n" + fileprefix + ".o\n" + fileprefix + ".libs\n" +
-      fileprefix + "_records.o\n" + fileprefix + "_res.mat\n");
+      fileprefix + "_records.o\n" + fileprefix + "_res.mat\n" + fileprefix + ".lld.rsp\n");
   end if;
 
   // The objects of a lowered model link with the lld of the installation.
@@ -819,7 +820,7 @@ algorithm
 
     case ("typeOf",{Values.CODE(Absyn.C_VARIABLENAME(Absyn.CREF_IDENT(name = name)))})
       algorithm
-        ty := Interactive.getTypeOfVariable(name, SymbolTable.getVars());
+        ty := NFInteractive.variableType(name);
       then
         Values.STRING(TypesDump.unparseType(ty));
 
@@ -838,6 +839,7 @@ algorithm
     case ("clear",{})
       algorithm
         SymbolTable.reset();
+        NFScriptVariables.clear();
         NFApi.clearCache();
       then
         Values.BOOL(true);
@@ -851,7 +853,7 @@ algorithm
 
     case ("clearVariables",{})
       algorithm
-        SymbolTable.setVars({});
+        NFScriptVariables.clear();
       then
         Values.BOOL(true);
 
@@ -866,7 +868,8 @@ algorithm
         ValuesMake.makeArray(List.map(strs,ValuesMake.makeString));
 
     case ("listVariables",{})
-      then ValuesMake.makeArray(getVariableNames(SymbolTable.getVars(),{}));
+      then ValuesMake.makeArray(list(Values.CODE(Absyn.C_VARIABLENAME(Absyn.CREF_IDENT(n, {})))
+        for n guard n <> "$echo" in NFScriptVariables.names()));
 
     case ("setTempDirectoryPath",{Values.STRING(cmd)})
       algorithm
@@ -1475,23 +1478,6 @@ algorithm
 
  end matchcontinue;
 end cevalInteractiveFunctions2Work;
-
-protected function getVariableNames
-  input list<InteractiveTypes.Variable> vars;
-  input list<Values.Value> acc;
-  output list<Values.Value> ovars;
-algorithm
-  ovars := match vars
-    local
-      list<InteractiveTypes.Variable> vs;
-      String p;
-    case {} then listReverse(acc);
-    case InteractiveTypes.IVAR(varIdent = "$echo") :: vs
-      then getVariableNames(vs,acc);
-    case InteractiveTypes.IVAR(varIdent = p) :: vs
-      then getVariableNames(vs,Values.CODE(Absyn.C_VARIABLENAME(Absyn.CREF_IDENT(p,{})))::acc);
-  end match;
-end getVariableNames;
 
 public function getPackageVersion
   input Absyn.Path path;

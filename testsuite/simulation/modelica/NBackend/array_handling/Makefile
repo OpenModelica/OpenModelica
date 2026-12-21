@@ -22,7 +22,9 @@ fillArrayConstructor.mos \
 mergedPipeSparsity.mos \
 mergedJunctionSparsity.mos \
 sparsityLiteralKeys.mos \
+sparsityFillErrorCheck.mos \
 sparsityScalarTemplates.mos \
+sparsityWholeMiddle.mos \
 sparsityNegatedAlias.mos \
 raggedComponentArrays.mos \
 scalarDivArray.mos \
@@ -34,6 +36,7 @@ algorithmForSubscript.mos \
 eachScalarProduct.mos \
 ifBranchSizes.mos \
 recordActualStream.mos \
+recordBindingIterators.mos \
 arrayZeroDivisionInitial.mos \
 arrayPreValues.mos \
 jacobianElementSeed.mos \
@@ -49,12 +52,16 @@ resizableSparsity.mos \
 resizableCoveredSparsity.mos \
 resizableSparsityArrayEqn.mos \
 resizableSparsityInner.mos \
+resizableFixedSizeSparsity.mos \
+loopBlocksComponentArray.mos \
 resizablePartialBodyFor.mos \
 resizableConnectChain.mos \
 resizableConnectIf.mos \
+resizableConnectElementIf.mos \
 arrayConnectOutside.mos \
 mixedDependencyFrames.mos \
 arrayConnectRooted.mos \
+arrayConstructorStep.mos \
 entwinedOrder.mos \
 entwinedScalarAnchors.mos \
 entwinedOrderResizable.mos \
@@ -77,6 +84,7 @@ resizableTearStart.mos \
 resizableCalcSizeParam.mos \
 resizableEmptyRange.mos \
 resizableReverseRange.mos \
+resizableReversedIndex.mos \
 resizableEmptyInitSlice.mos \
 resizableStateCandidates.mos \
 resizableEmptyJacobianVars.mos \
@@ -102,6 +110,8 @@ resizableEvaluate.mos \
 resizableNestedBinding.mos \
 resizableEvaluateAlias.mos \
 resizableStreamMixing.mos \
+componentArrayFixedStart.mos \
+resizableStreamSensor.mos \
 resizableWholeSubscript.mos \
 resizableArrayBinding.mos \
 resizableArrayAlias.mos \

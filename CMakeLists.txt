@@ -53,13 +53,9 @@ include(cmake/omc_source_checks.cmake)
 include(cmake/OMCOpenBLAS.cmake)
 include(cmake/OMCLLVM.cmake)
 
-# Building for MSVC (natively or with the xwin toolchain): fetch PThreads4W and OpenBLAS.
-# Before OMCPThreads.cmake, which find_package(pthreads CONFIG REQUIRED).
+# Building for MSVC (natively or with the xwin toolchain): fetch OpenBLAS.
 include(${CMAKE_CURRENT_SOURCE_DIR}/OMCompiler/Compiler/OpenModelica.rs/.cmake/windows-deps.cmake)
 
-# Include the small thread library setup we have. This provides the library
-# OMCPThreads::OMCPThreads which gives us a PThreads library on Windows as
-# well as linux. See the file for more info.
 include(cmake/OMCPThreads.cmake)
 
 if (MINGW)
@@ -174,6 +170,7 @@ cmake_dependent_option(OM_ENABLE_OMSENS_QT  "Enable OMSens_Qt gui client"  ON "N
 # Source locations are not stored (-locations none), a small code change must not touch
 # thousands of lines in the .ts files.
 omc_option(OM_UPDATE_TRANSLATIONS "Run Qt lupdate during the build to update the *.ts translation files of the GUI clients in the source tree." ON)
+omc_option(OM_UNITY_BUILD "Build the Qt GUI clients as unity builds." OFF)
 set(OM_LUPDATE_OPTIONS -locations none -no-obsolete CACHE STRING "Options passed to lupdate when OM_UPDATE_TRANSLATIONS is ON.")
 omc_add_to_report(OM_ENABLE_OMSHELL)
 omc_add_to_report(OM_ENABLE_OMNOTEBOOK)

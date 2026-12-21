@@ -1648,11 +1648,12 @@ void MainWindow::exportModelFMU(LibraryTreeItem *pLibraryTreeItem, const FMUDefa
 {
   // check for a targetLanguage that can produce an FMU
   QString targetLanguage = OptionsDialog::instance()->getSimulationPage()->getTargetLanguageComboBox()->currentText();
-  // The wasm-jit target exports inside omc (component + a loader per native platform),
-  // so buildModelFMU finishes the FMU and there is no compile step here.
-  const bool wasmTarget = targetLanguage.compare("wasm-jit") == 0;
-  if (!wasmTarget && targetLanguage.compare("C") != 0 && targetLanguage.compare("Cpp") != 0) {
-    MessagesWidget::instance()->addGUIMessage(MessageItem(MessageItem::Modelica, tr("Target Language <b>%1</b> is not supported for FMU Export. Only <b>C</b>, <b>Cpp</b> and <b>wasm-jit</b> are supported").arg(targetLanguage),
+  // wasm-jit, cranelift and llvm build the FMU inside omc, so buildModelFMU
+  // finishes it and there is no compile step here.
+  const bool omcBuildsFmu = targetLanguage.compare("wasm-jit") == 0 || targetLanguage.compare("cranelift") == 0
+                          || targetLanguage.compare("llvm") == 0;
+  if (!omcBuildsFmu && targetLanguage.compare("C") != 0 && targetLanguage.compare("Cpp") != 0) {
+    MessagesWidget::instance()->addGUIMessage(MessageItem(MessageItem::Modelica, tr("Target Language <b>%1</b> is not supported for FMU Export. Only <b>C</b>, <b>Cpp</b>, <b>cranelift</b>, <b>llvm</b> and <b>wasm-jit</b> are supported").arg(targetLanguage),
                                                                   Helper::scriptingKind, Helper::errorLevel));
     return;
   }
@@ -1778,7 +1779,7 @@ void MainWindow::exportModelFMU(LibraryTreeItem *pLibraryTreeItem, const FMUDefa
   QString fmuFileName;
   {
     OMCLongOperation longOperation;
-    if (wasmTarget) {
+    if (omcBuildsFmu) {
       fmuFileName = mpOMCProxy->buildModelFMU(pLibraryTreeItem->getNameStructure(), version, type, FMUName, platforms, includeResources, "<default>", experiment);
       isTranslationSuccessful = !fmuFileName.isEmpty();
     } else {
@@ -1791,7 +1792,7 @@ void MainWindow::exportModelFMU(LibraryTreeItem *pLibraryTreeItem, const FMUDefa
   mpStatusBar->clearMessage();
 
   if (isTranslationSuccessful) {
-    if (wasmTarget) {
+    if (omcBuildsFmu) {
       MessagesWidget::instance()->addGUIMessage(MessageItem(MessageItem::Modelica, tr("Exported <b>%1</b>.").arg(fmuFileName),
                                                             Helper::scriptingKind, Helper::notificationLevel));
 #if defined(__EMSCRIPTEN__)

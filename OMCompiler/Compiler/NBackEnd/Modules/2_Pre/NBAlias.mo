@@ -428,6 +428,30 @@ protected
     end match;
   end parameterSubscripts;
 
+  function startTargetSource
+    "For an alias of two real variables where exactly one has a start value:
+    target is the one without, source the one with the start value."
+    input ComponentRef cref1;
+    input ComponentRef cref2;
+    output ComponentRef target = cref1;
+    output ComponentRef source = cref2;
+    output Boolean valid = false;
+  protected
+    Pointer<Variable> var1 = BVariable.getVarPointer(cref1, sourceInfo());
+    Pointer<Variable> var2 = BVariable.getVarPointer(cref2, sourceInfo());
+  algorithm
+    if BVariable.isParamOrConst(var1) or BVariable.isParamOrConst(var2)
+      or not Type.isReal(Type.arrayElementType(Variable.typeOf(Pointer.access(var1))))
+      or not Type.isReal(Type.arrayElementType(Variable.typeOf(Pointer.access(var2)))) then
+      return;
+    end if;
+    (target, source, valid) := match (BVariable.getStartAttribute(var1), BVariable.getStartAttribute(var2))
+      case (NONE(), SOME(_)) then (cref1, cref2, true);
+      case (SOME(_), NONE()) then (cref2, cref1, true);
+      else (cref1, cref2, false);
+    end match;
+  end startTargetSource;
+
   function collectSliceAliasStarts
     input output Equation eqn;
     input UnorderedMap<ComponentRef, UnorderedMap<Integer, Expression>> starts;
@@ -435,7 +459,7 @@ protected
   protected
     constant Integer max_size = 100000;
     ComponentRef cref1, cref2, target, source;
-    Pointer<Variable> var1, var2;
+    Boolean valid;
     list<ComponentRef> names;
     list<Expression> ranges;
     list<Option<Iterator>> maps;
@@ -453,19 +477,10 @@ protected
   algorithm
     () := match eqn
       case Equation.FOR_EQUATION(body = {Equation.SCALAR_EQUATION(lhs = Expression.CREF(cref = cref1), rhs = Expression.CREF(cref = cref2))}) algorithm
-        var1 := BVariable.getVarPointer(cref1, sourceInfo());
-        var2 := BVariable.getVarPointer(cref2, sourceInfo());
-        if BVariable.isParamOrConst(var1) or BVariable.isParamOrConst(var2)
-          or not Type.isReal(Type.arrayElementType(Variable.typeOf(Pointer.access(var1))))
-          or not Type.isReal(Type.arrayElementType(Variable.typeOf(Pointer.access(var2)))) then
+        (target, source, valid) := startTargetSource(cref1, cref2);
+        if not valid then
           return;
         end if;
-        // exactly one of them has a start value
-        (target, source) := match (BVariable.getStartAttribute(var1), BVariable.getStartAttribute(var2))
-          case (NONE(), SOME(_)) then (cref1, cref2);
-          case (SOME(_), NONE()) then (cref2, cref1);
-          else algorithm return; then (cref1, cref2);
-        end match;
         SOME(start_exp) := BVariable.getStartAttribute(BVariable.getVarPointer(source, sourceInfo()));
         source_ty := Variable.typeOf(Pointer.access(BVariable.getVarPointer(source, sourceInfo())));
 
@@ -521,18 +536,10 @@ protected
 
       // an element of an array aliased to a scalar, e.g. a.h[1] = h_liq
       case Equation.SCALAR_EQUATION(lhs = Expression.CREF(cref = cref1), rhs = Expression.CREF(cref = cref2)) algorithm
-        var1 := BVariable.getVarPointer(cref1, sourceInfo());
-        var2 := BVariable.getVarPointer(cref2, sourceInfo());
-        if BVariable.isParamOrConst(var1) or BVariable.isParamOrConst(var2)
-          or not Type.isReal(Type.arrayElementType(Variable.typeOf(Pointer.access(var1))))
-          or not Type.isReal(Type.arrayElementType(Variable.typeOf(Pointer.access(var2)))) then
+        (target, source, valid) := startTargetSource(cref1, cref2);
+        if not valid then
           return;
         end if;
-        (target, source) := match (BVariable.getStartAttribute(var1), BVariable.getStartAttribute(var2))
-          case (NONE(), SOME(_)) then (cref1, cref2);
-          case (SOME(_), NONE()) then (cref2, cref1);
-          else algorithm return; then (cref1, cref2);
-        end match;
         // only elements of arrays, scalar aliases are removed
         if not Type.isArray(Variable.typeOf(Pointer.access(BVariable.getVarPointer(target, sourceInfo())))) then
           return;
@@ -1974,12 +1981,12 @@ protected
     UnorderedMap<ComponentRef, Expression> fixed_start_map;
   algorithm
   // function calls of different set functions in NBVariable.mo
-    new_min := getMaximum(attrcollector.min_val_map);
+    new_min := getTightestBound(attrcollector.min_val_map, true);
     if isSome(new_min) then
       Pointer.update(var_to_keep, BVariable.setMin(Pointer.access(var_to_keep), new_min, true));
       UnorderedMap.add(BVariable.getVarName(var_to_keep), Util.getOption(new_min), attrcollector.min_val_map); // update attribute collector
     end if;
-    new_max := getMinimum(attrcollector.max_val_map);
+    new_max := getTightestBound(attrcollector.max_val_map, false);
     if isSome(new_max) then
       Pointer.update(var_to_keep, BVariable.setMax(Pointer.access(var_to_keep), new_max, true));
       UnorderedMap.add(BVariable.getVarName(var_to_keep), Util.getOption(new_max), attrcollector.max_val_map); // update attribute collector
@@ -2060,51 +2067,29 @@ protected
     end for;
   end chooseVariableToKeep;
 
-  function getMaximum
-    "Gets the maximum value of an UnorderedMap."
+  function getTightestBound
+    "Gets the largest (max = true) or smallest value of an UnorderedMap."
     input UnorderedMap<ComponentRef,Expression> map;
-    output Option<Expression> max_exp;
+    input Boolean max;
+    output Option<Expression> bound;
   protected
     list<Expression> constants, rest, lst_values = UnorderedMap.valueList(map);
-    Real max_val;
+    list<Real> values;
   algorithm
     (constants, rest) := List.splitOnTrue(lst_values, Expression.isConstNumber);
     if not listEmpty(constants) then
-      max_val := List.maxElement(list(Expression.realValue(val) for val in constants), realLt);
-      rest := Expression.REAL(max_val) :: rest;
+      values := list(Expression.realValue(val) for val in constants);
+      rest := Expression.REAL(if max then List.maxElement(values, realLt) else List.minElement(values, realLt)) :: rest;
     end if;
     rest := List.uniqueOnTrue(rest, Expression.isEqual);
     if listEmpty(rest) then // constants and rest are empty
-      max_exp := NONE();
+      bound := NONE();
     elseif List.hasOneElement(rest) then // one constant or one rest
-      max_exp := SOME(listHead(rest));
+      bound := SOME(listHead(rest));
     else
-      max_exp := SOME(makeBoundCall(NFBuiltinFuncs.MAX_REAL, rest));
+      bound := SOME(makeBoundCall(if max then NFBuiltinFuncs.MAX_REAL else NFBuiltinFuncs.MIN_REAL, rest));
     end if;
-  end getMaximum;
-
-  function getMinimum
-    "Gets the minimum of an UnorderedMap."
-    input UnorderedMap<ComponentRef,Expression> map;
-    output Option<Expression> min_exp;
-  protected
-    list<Expression> constants, rest, lst_values = UnorderedMap.valueList(map);
-    Real min_val;
-  algorithm
-    (constants, rest) := List.splitOnTrue(lst_values, Expression.isConstNumber);
-    if not listEmpty(constants) then
-      min_val := List.minElement(list(Expression.realValue(val) for val in constants), realLt);
-      rest := Expression.REAL(min_val) :: rest;
-    end if;
-    rest := List.uniqueOnTrue(rest, Expression.isEqual);
-    if listEmpty(rest) then // constants and rest are empty
-      min_exp := NONE();
-    elseif List.hasOneElement(rest) then // one constant or one rest
-      min_exp := SOME(listHead(rest));
-    else
-      min_exp := SOME(makeBoundCall(NFBuiltinFuncs.MIN_REAL, rest));
-    end if;
-  end getMinimum;
+  end getTightestBound;
 
   function makeBoundCall
     "Calls the scalar min or max function, element-wise for array bounds."
@@ -2159,7 +2144,7 @@ protected
   algorithm
     for tpl in fixed_lst loop
       (cref,fval) := tpl;
-      if Expression.isTrue(fval) then
+      if Util.applyOptionOrDefault(Expression.uniformArrayElement(fval), Expression.isTrue, false) then
         osval := fixedStartValue(cref, start_map);
         if isSome(osval) then
           count_fixed := count_fixed + 1;

@@ -1141,16 +1141,7 @@ function isJacobianResultVar
     input Option<Expression> min_val;
     input Boolean overwrite = false;
   algorithm
-    var := match var
-      local
-        BackendExtension.BackendInfo backendinfo;
-        BackendExtension.VariableAttributes variableAttributes;
-      case NFVariable.VARIABLE(backendinfo = backendinfo as BackendExtension.BACKEND_INFO(attributes = variableAttributes)) algorithm
-
-        backendinfo.attributes := BackendExtension.VariableAttributes.setMin(variableAttributes, min_val, overwrite);
-        var.backendinfo := backendinfo;
-      then var;
-    end match;
+    var := setVariableAttributes(var, VariableAttributes.setMin(var.backendinfo.attributes, min_val, overwrite));
   end setMin;
 
   function setMax
@@ -1158,16 +1149,7 @@ function isJacobianResultVar
     input Option<Expression> max_val;
     input Boolean overwrite = false;
   algorithm
-    var := match var
-      local
-        BackendExtension.BackendInfo backendinfo;
-        BackendExtension.VariableAttributes variableAttributes;
-      case NFVariable.VARIABLE(backendinfo = backendinfo as BackendExtension.BACKEND_INFO(attributes = variableAttributes)) algorithm
-
-        backendinfo.attributes := BackendExtension.VariableAttributes.setMax(variableAttributes, max_val, overwrite);
-        var.backendinfo := backendinfo;
-      then var;
-    end match;
+    var := setVariableAttributes(var, VariableAttributes.setMax(var.backendinfo.attributes, max_val, overwrite));
   end setMax;
 
   function setStartAttribute
@@ -1175,16 +1157,7 @@ function isJacobianResultVar
     input Expression start_val;
     input Boolean overwrite = false;
   algorithm
-    var := match var
-      local
-        BackendExtension.BackendInfo backendinfo;
-        BackendExtension.VariableAttributes variableAttributes;
-      case NFVariable.VARIABLE(backendinfo = backendinfo as BackendExtension.BACKEND_INFO(attributes = variableAttributes)) algorithm
-
-        backendinfo.attributes := BackendExtension.VariableAttributes.setStartAttribute(variableAttributes, start_val, overwrite);
-        var.backendinfo := backendinfo;
-      then var;
-    end match;
+    var := setVariableAttributes(var, VariableAttributes.setStartAttribute(var.backendinfo.attributes, start_val, overwrite));
   end setStartAttribute;
 
   function setStateSelect
@@ -1192,16 +1165,7 @@ function isJacobianResultVar
     input BackendExtension.StateSelect stateSelect_val;
     input Boolean overwrite = false;
   algorithm
-    var := match var
-      local
-        BackendExtension.BackendInfo backendinfo;
-        BackendExtension.VariableAttributes variableAttributes;
-      case NFVariable.VARIABLE(backendinfo = backendinfo as BackendExtension.BACKEND_INFO(attributes = variableAttributes)) algorithm
-
-        backendinfo.attributes := BackendExtension.VariableAttributes.setStateSelect(variableAttributes, stateSelect_val, overwrite);
-        var.backendinfo := backendinfo;
-      then var;
-    end match;
+    var := setVariableAttributes(var, VariableAttributes.setStateSelect(var.backendinfo.attributes, stateSelect_val, overwrite));
   end setStateSelect;
 
   function setTearingSelect
@@ -1209,16 +1173,7 @@ function isJacobianResultVar
     input TearingSelect tearingSelect_val;
     input Boolean overwrite = false;
   algorithm
-    var := match var
-      local
-        BackendExtension.BackendInfo backendinfo;
-        BackendExtension.VariableAttributes variableAttributes;
-      case NFVariable.VARIABLE(backendinfo = backendinfo as BackendExtension.BACKEND_INFO(attributes = variableAttributes)) algorithm
-        backendinfo.attributes := BackendExtension.VariableAttributes.setTearingSelect(variableAttributes, tearingSelect_val, overwrite);
-        var.backendinfo := backendinfo;
-      then var;
-      else var;
-    end match;
+    var := setVariableAttributes(var, VariableAttributes.setTearingSelect(var.backendinfo.attributes, tearingSelect_val, overwrite));
   end setTearingSelect;
 
   function getTearingSelect
@@ -1384,6 +1339,7 @@ function isJacobianResultVar
           der_cref := ComponentRef.append(state_cref, ComponentRef.fromNode(derNode, ComponentRef.scalarType(state_cref)));
           // make the actual derivative variable and make cref and the variable cyclic
           var := fromCref(ComponentRef.stripSubscriptsAll(der_cref), Variable.attributes(Pointer.access(state)));
+          var.visibility := Variable.visibility(Pointer.access(state));
           var.backendinfo := BackendInfo.setVarKind(var.backendinfo, VariableKind.STATE_DER(PointerWeak.downgrade(state), NONE()));
           (var_ptr, der_cref) := makeVarPtr(var, der_cref);
           if not scalarized then

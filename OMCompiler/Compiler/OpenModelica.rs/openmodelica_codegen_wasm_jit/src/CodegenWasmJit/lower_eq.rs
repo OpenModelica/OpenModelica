@@ -125,10 +125,10 @@ pub(super) fn lower_equation_inner(
         }
         // An alias equation re-runs another equation (by index): inline it.
         E::SES_ALIAS { aliasOf, .. } => {
-            let target = eq_index
-                .get(aliasOf)
-                .ok_or_else(|| "SES_ALIAS references unknown equation index")?
-                .clone();
+            let Some(target) = eq_index.get(aliasOf).cloned() else {
+                crate::CodegenWasmJitFunctions::note_decline(|| format!("alias of equation {aliasOf}"));
+                return Err("SES_ALIAS references unknown equation index");
+            };
             lower_equation(ctx, &target, eq_index)
         }
         other => Err(eq_kind_name(other)),

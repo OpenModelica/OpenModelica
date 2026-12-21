@@ -83,6 +83,7 @@ public
   import Inline = NBInline;
   import Replacements = NBReplacements;
   import StrongComponent = NBStrongComponent;
+  import Adjacency = NBAdjacency;
   import Solve = NBSolve;
   import BVariable = NBVariable;
   import NBVariable.{VariablePointer, VariablePointers};
@@ -781,10 +782,12 @@ public
           UnorderedMap.tryAdd(full_dims, list(Util.tuple31(f) for f in frames), dims_map);
         then (call.exp, iter);
 
-        // do not iterate call arguments
+        // do not iterate call arguments or record fields
         case Expression.CALL() algorithm
           checkIndexable(exp, indexable);
         then (exp, iter);
+
+        case Expression.RECORD() then (exp, iter);
 
         // only consider if expressions if all sub-expressions contain an array constructor
         case Expression.IF() guard(extractFromCallIfException(exp)) algorithm
@@ -861,15 +864,17 @@ public
       output Subscript sub;
     protected
       Expression step, sub_exp;
+      Boolean shift;
     algorithm
       sub := match range
 
         // (iterator-start)/step + 1
         case Expression.RANGE() algorithm
           step := Util.getOptionOrDefault(range.step, Expression.INTEGER(1));
+          shift := not (Expression.isOne(range.start) and Expression.isOne(step));
           sub_exp := Expression.fromCref(iter_name);
           // i - start
-          if not Expression.isOne(range.start) then
+          if shift then
             sub_exp := Expression.MULTARY(
               arguments = {sub_exp},
               inv_arguments = {range.start},
@@ -885,7 +890,7 @@ public
           end if;
 
           // (...) + 1
-          if not Expression.isOne(range.start) then
+          if shift then
             sub_exp := Expression.MULTARY(
               arguments = {sub_exp, Expression.INTEGER(1)},
               inv_arguments = {},
@@ -1384,7 +1389,7 @@ public
       input Integer size "the size without resizing";
       output Integer s;
     algorithm
-      s := if listEmpty(alg.outputs) then size else sum(ComponentRef.size(out, false, true) for out in alg.outputs);
+      s := if listEmpty(alg.outputs) then size else sum(ComponentRef.size(out, true, true) for out in alg.outputs);
     end algorithmSize;
 
     function sizes
@@ -2487,6 +2492,7 @@ public
       input Option<ComponentRef> residualCref_opt = NONE();
       input Boolean new = false               "set to true if the resulting pointer should be a new one";
       input Boolean allowFail = false;
+      input Option<UnorderedSet<ComponentRef>> loopVars = NONE() "multiply out denominators with these variables";
     protected
       Equation eqn = Pointer.access(eqn_ptr);
       EquationAttributes attr;
@@ -2523,9 +2529,12 @@ public
           eqn.body := IfEquationBody.createResidual(eqn.body, residualCref, new, allowFail);
         then (IfEquationBody.inline(eqn.body, eqn), false);
         case FOR_EQUATION() algorithm
-          eqn.body := list(Pointer.access(createResidual(Pointer.create(body_eqn), SOME(residualCref), new, allowFail)) for body_eqn in eqn.body);
+          eqn.body := list(Pointer.access(createResidual(Pointer.create(body_eqn), SOME(residualCref), new, allowFail, loopVars)) for body_eqn in eqn.body);
         then (eqn, false);
         else algorithm
+          if isSome(loopVars) then
+            eqn := multiplyOutDenominators(eqn, Util.getOption(loopVars));
+          end if;
           // update RHS and LHS
           lhs := Expression.fromCref(residualCref);
           try
@@ -2551,9 +2560,65 @@ public
       if new then eqn_ptr := Pointer.create(eqn); else Pointer.update(eqn_ptr, eqn); end if;
     end createResidual;
 
+    function multiplyOutDenominators
+      "N1/D1 = N2/D2 -> N1*D2 = N2*D1 for the denominators that are one of the variables.
+      Newton cannot solve c + k/x if the root has the other sign than the start value.
+      Other denominators are kept: N - c*D has the additional roots N = D = 0."
+      input output Equation eqn;
+      input UnorderedSet<ComponentRef> vars;
+    protected
+      Expression n1, n2;
+      list<Expression> d1, d2;
+    algorithm
+      () := match eqn
+        case SCALAR_EQUATION() guard Type.isReal(eqn.ty) algorithm
+          (n1, d1) := splitDenominators(eqn.lhs, vars);
+          (n2, d2) := splitDenominators(eqn.rhs, vars);
+          if not (listEmpty(d1) and listEmpty(d2)) then
+            eqn.lhs := SimplifyExp.simplify(Expression.MULTARY(n1 :: d2, {}, Operator.makeMul(eqn.ty)));
+            eqn.rhs := SimplifyExp.simplify(Expression.MULTARY(n2 :: d1, {}, Operator.makeMul(eqn.ty)));
+          end if;
+        then ();
+        else ();
+      end match;
+    end multiplyOutDenominators;
+
+    function splitDenominators
+      "splits the divisors of a scalar product that are one of the variables"
+      input Expression exp;
+      input UnorderedSet<ComponentRef> vars;
+      output Expression num;
+      output list<Expression> den;
+    protected
+      list<Expression> keep;
+    algorithm
+      (num, den) := match exp
+        case Expression.BINARY() guard Operator.getMathClassification(exp.operator) == NFOperator.MathClassification.DIVISION
+          and isLoopVariable(exp.exp2, vars)
+          then (exp.exp1, {exp.exp2});
+        case Expression.MULTARY() guard Operator.getMathClassification(exp.operator) == NFOperator.MathClassification.MULTIPLICATION algorithm
+          (den, keep) := List.splitOnTrue(exp.inv_arguments, function isLoopVariable(vars = vars));
+          if not listEmpty(den) then
+            exp.inv_arguments := keep;
+            num := if listEmpty(exp.arguments) and listEmpty(keep) then Expression.makeOne(exp.operator.ty) else exp;
+          else
+            num := exp;
+          end if;
+        then (num, den);
+        else (exp, {});
+      end match;
+    end splitDenominators;
+
+    function isLoopVariable
+      input Expression exp;
+      input UnorderedSet<ComponentRef> vars;
+      output Boolean b = Adjacency.Matrix.isLoopCref(exp, false, vars);
+    end isLoopVariable;
+
     function getResidualExp
       input Equation eqn;
       input Boolean throwOnFail = true;
+      input Boolean dump = true "dump the simplification with -d=dumpSimplify";
       output Expression exp;
     algorithm
       exp := match eqn
@@ -2589,7 +2654,7 @@ public
 
         // returns innermost residual!
         // Ambiguous for entwined for loops!
-        case FOR_EQUATION(body = {_}) then getResidualExp(listHead(eqn.body), throwOnFail);
+        case FOR_EQUATION(body = {_}) then getResidualExp(listHead(eqn.body), throwOnFail, dump);
 
         else algorithm
           if throwOnFail then
@@ -2597,7 +2662,7 @@ public
           end if;
         then fail();
       end match;
-      exp := SimplifyExp.simplifyDump(exp, true, getInstanceName());
+      exp := if dump then SimplifyExp.simplifyDump(exp, true, getInstanceName()) else SimplifyExp.simplify(exp, true);
     end getResidualExp;
 
     function tryGetResidualExp
@@ -3224,6 +3289,74 @@ public
       end match;
     end slice;
 
+    function sliceComplement
+      "the rows (zero based) of a for or array equation that are not in indices,
+      as new named equations"
+      input Pointer<Equation> eqn_ptr;
+      input list<Integer> indices;
+      input Pointer<Integer> idx;
+      output list<Pointer<Equation>> kept = {};
+    protected
+      UnorderedSet<Integer> removed = UnorderedSet.fromList(indices, Util.id, intEq);
+      list<Integer> remaining;
+      Integer row_idx = 0;
+    algorithm
+      if isFixedArrayBodyFor(Pointer.access(eqn_ptr)) then
+        kept := sliceComplementArrayBody(eqn_ptr, indices, idx);
+      elseif isForEquation(eqn_ptr) then
+        remaining := list(i for i guard(not UnorderedSet.contains(i, removed)) in 0:size(eqn_ptr) - 1);
+        if not listEmpty(remaining) then
+          (kept, _) := slice(eqn_ptr, remaining);
+          for eqn in kept loop
+            createName(eqn, idx, SIMULATION_STR);
+          end for;
+        end if;
+      elseif isArrayEquation(eqn_ptr) then
+        for row in IfEquationBody.scalarRows(eqn_ptr) loop
+          if not UnorderedSet.contains(row_idx, removed) then
+            createName(row, idx, SIMULATION_STR);
+            kept := row :: kept;
+          end if;
+          row_idx := row_idx + 1;
+        end for;
+      end if;
+    end sliceComplement;
+
+    function sliceComplementArrayBody
+      "sliceComplement of a for equation with an array body: each row of the body is a
+      for equation with a scalar body, see forBodyRow."
+      input Pointer<Equation> eqn_ptr;
+      input list<Integer> indices;
+      input Pointer<Integer> idx;
+      output list<Pointer<Equation>> kept = {};
+    protected
+      Equation body;
+      Iterator iter;
+      DAE.ElementSource source;
+      EquationAttributes attr;
+      Pointer<Equation> body_ptr, row_ptr;
+      Integer iter_size, row;
+      array<list<Integer>> row_indices;
+    algorithm
+      FOR_EQUATION(iter = iter, body = {body}, source = source, attr = attr) := Pointer.access(eqn_ptr);
+      body_ptr := Pointer.create(body);
+      iter_size := Iterator.size(iter);
+      row_indices := arrayCreate(size(body_ptr), {});
+      for i in indices loop
+        row := intDiv(i, iter_size);
+        arrayUpdate(row_indices, row + 1, i - row * iter_size :: row_indices[row + 1]);
+      end for;
+      for r in 1:arrayLength(row_indices) loop
+        row_ptr := Pointer.create(FOR_EQUATION(iter_size, iter, {arrayRow(body_ptr, r - 1)}, source, attr));
+        if listEmpty(row_indices[r]) then
+          createName(row_ptr, idx, SIMULATION_STR);
+          kept := row_ptr :: kept;
+        else
+          kept := listAppend(sliceComplement(row_ptr, row_indices[r], idx), kept);
+        end if;
+      end for;
+    end sliceComplementArrayBody;
+
     function sliceFor
       input Equation body;
       input Iterator iter;
@@ -3307,6 +3440,19 @@ public
       end match;
     end isArrayBodyFor;
 
+    function isFixedArrayBodyFor
+      "a for equation whose body is an array equation of fixed size"
+      input Equation eqn;
+      output Boolean b;
+    algorithm
+      b := match eqn
+        local
+          Equation body;
+        case FOR_EQUATION(body = {body as ARRAY_EQUATION()}) then not Type.isResizable(body.ty);
+        else false;
+      end match;
+    end isFixedArrayBodyFor;
+
     function isSingleBodyFor
       "a for equation with a single (scalar or array) body equation"
       input Equation eqn;
@@ -3348,33 +3494,41 @@ public
       end match;
     end scalarizeElement;
 
-    function forArrayBodyRowResidual
-      "the scalar residual of a single row (zero based index) of a for equation with a single (scalar or array) body"
+    function forArrayBodyRowResiduals
+      "the scalar residuals of the rows (zero based indices) of a for equation with a single (scalar or array) body"
       input Equation eqn;
-      input Integer idx;
-      output Expression residual;
+      input list<Integer> indices;
+      input Boolean dump = true "dump the simplification with -d=dumpSimplify";
+      output list<Expression> residuals = {};
     protected
       Iterator iter;
       Equation body;
       list<Integer> sizes, location;
-      Integer n_body;
-      UnorderedMap<ComponentRef, Expression> replacements = UnorderedMap.new<Expression>(ComponentRef.hash, ComponentRef.isEqual);
+      Integer n_body, n_frames;
+      Expression body_residual, residual;
+      UnorderedMap<ComponentRef, Expression> replacements;
     algorithm
       FOR_EQUATION(iter = iter, body = {body}) := eqn;
       sizes     := list(Dimension.size(dim) for dim in Type.arrayDims(Equation.getType(eqn)));
       n_body    := listLength(Type.arrayDims(Equation.getType(body)));
-      // the rows are row major w.r.t. the body dimensions followed by the iterator frames
-      location  := listReverse(Slice.indexToLocation(idx, sizes));
-      Iterator.createLocationReplacements(iter, listArray(List.lastN(location, listLength(location) - n_body)), replacements);
+      n_frames  := listLength(sizes) - n_body;
       // if-equation bodies become an if-expression of the branch residuals
-      residual  := match body
-        case IF_EQUATION() then IfEquationBody.getResidualExp(body.body);
-        else Equation.getResidualExp(body);
+      body_residual := match body
+        case IF_EQUATION() then IfEquationBody.getResidualExp(body.body, dump);
+        else Equation.getResidualExp(body, dump = dump);
       end match;
-      residual  := Expression.map(residual, function Replacements.applySimpleExp(replacements = replacements));
-      residual  := scalarizeElement(residual, list(Subscript.INDEX(Expression.INTEGER(l + 1)) for l in List.firstN(location, n_body)));
-      residual  := SimplifyExp.simplifyDump(residual, true, getInstanceName());
-    end forArrayBodyRowResidual;
+      for idx in indices loop
+        // the rows are row major w.r.t. the body dimensions followed by the iterator frames
+        location  := listReverse(Slice.indexToLocation(idx, sizes));
+        replacements := UnorderedMap.new<Expression>(ComponentRef.hash, ComponentRef.isEqual);
+        Iterator.createLocationReplacements(iter, listArray(List.lastN(location, n_frames)), replacements);
+        residual  := Expression.map(body_residual, function Replacements.applySimpleExp(replacements = replacements));
+        residual  := scalarizeElement(residual, list(Subscript.INDEX(Expression.INTEGER(l + 1)) for l in List.firstN(location, n_body)));
+        residual  := if dump then SimplifyExp.simplifyDump(residual, true, getInstanceName()) else SimplifyExp.simplify(residual, true);
+        residuals := residual :: residuals;
+      end for;
+      residuals := listReverse(residuals);
+    end forArrayBodyRowResiduals;
 
     function singleSlice
       input Pointer<Equation> eqn_ptr                             "equation to slice";
@@ -3603,7 +3757,7 @@ public
       if isAlgorithm then
         alg   := Algorithm.ALGORITHM(Equation.toStatement(e), {}, {}, NONE(), NFInstNode.NO_SCOPE, source);
         alg   := Equation.setAlgorithmInputsOutputs(alg);
-        size  := sum(ComponentRef.size(out, false) for out in alg.outputs);
+        size  := sum(ComponentRef.size(out, true) for out in alg.outputs);
         eqn   := Pointer.create(Equation.ALGORITHM(size, alg, alg.source, DAE.EXPAND(), attr));
       else
         eqn   := Pointer.create(e);
@@ -3874,6 +4028,7 @@ public
     function getResidualExp
       "if-expression of the branch residuals, needs a single equation per branch"
       input IfEquationBody body;
+      input Boolean dump = true "dump the simplification with -d=dumpSimplify";
       output Expression exp;
     protected
       Pointer<Equation> eqn_ptr;
@@ -3883,11 +4038,11 @@ public
           exp := match Pointer.access(eqn_ptr)
             local
               IfEquationBody nested;
-            case IF_EQUATION(body = nested) then getResidualExp(nested);
-            else Equation.getResidualExp(Pointer.access(eqn_ptr));
+            case IF_EQUATION(body = nested) then getResidualExp(nested, dump);
+            else Equation.getResidualExp(Pointer.access(eqn_ptr), dump = dump);
           end match;
           if isSome(body.else_if) then
-            exp := Expression.IF(Expression.typeOf(exp), body.condition, exp, getResidualExp(Util.getOption(body.else_if)));
+            exp := Expression.IF(Expression.typeOf(exp), body.condition, exp, getResidualExp(Util.getOption(body.else_if), dump));
           end if;
         then exp;
         else algorithm

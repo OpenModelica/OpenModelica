@@ -3,8 +3,10 @@
 // status:   correct
 // teardown_command: rm -rf TSP_DataReconciliationSimpleTests.Models.FourFlows.TSP_FourFlows3 TSP_DataReconciliationSimpleTests.Models.FourFlows.TSP_FourFlows3_* Reconciled_TSP_DataReconciliationSimpleTests_Models_FourFlows_TSP_FourFlows3.mo TSP_DataReconciliationSimpleTests.Models.FourFlows.TSP_FourFlows3.html
 //
-// TODO: the simulation of the reconciled system fails at initialization:
-//   Solving linear system 7 failed at time=0.
+// TODO: SET_S is singular. With the known flows singularPressureLoss1.Q
+// and singularPressureLoss4.Q, the two mass balances only give the sum
+// of the other two flows and the constraint between the known flows.
+// ASSC finds this, and the build fails in balanceInitialization.
 // The extraction algorithm and its verification succeed.
 
 setCommandLineOptions("--newBackend");
@@ -1823,17 +1825,7 @@ getErrorString();
 // record SimulationResult
 //     resultFile = "",
 //     simulationOptions = "startTime = 0.0, stopTime = 1.0, numberOfIntervals = 500, tolerance = 1e-6, method = 'auto', fileNamePrefix = 'TSP_DataReconciliationSimpleTests.Models.FourFlows.TSP_FourFlows3', options = '', outputFormat = 'mat', variableFilter = '.*', cflags = '', simflags = '-reconcile  -lv=LOG_JAC -eps=0.023 -s=dassl -sx=modelica://TSP_DataReconciliationSimpleTests/Resources/NewDataReconciliationSimpleTests.TSP_FourFlows3_Inputs.csv'",
-//     messages = "Simulation execution failed for model: TSP_DataReconciliationSimpleTests.Models.FourFlows.TSP_FourFlows3
-// LOG_STDOUT        | warning | Integration method dassl is deprecated and will be removed in OpenModelica 2.0.0. Use ida instead.
-// LOG_STDOUT        | warning | The default linear solver fails, the fallback solver with total pivoting is started at time 0.000000. That might raise performance issues, for more information use -lv LOG_LS.
-// LOG_STDOUT        | warning | Error solving linear system of equations (no. 7) at time 0.000000.
-// LOG_STDOUT        | warning | Solving linear system 7 fails at time 0. For more information use -lv LOG_LS.
-// LOG_ASSERT        | debug   | Solving linear system 7 failed at time=0.
-// |                 | |       | For more information please use -lv LOG_LS.
-// LOG_ASSERT        | info    | simulation terminated by an assertion at initialization
-// LOG_STDOUT        | info    | DataReconciliation Starting!
-// LOG_STDOUT        | info    | TSP_DataReconciliationSimpleTests.Models.FourFlows.TSP_FourFlows3
-// "
+//     messages = "Failed to build model: TSP_DataReconciliationSimpleTests.Models.FourFlows.TSP_FourFlows3"
 // end SimulationResult;
 // "[TSP_DataReconciliationSimpleTests 4.0.0-master/Components/PressureLoss/SingularPressureLoss.mo:39:3-40:84:writable] Warning: Connector C1 is not balanced: The number of potential variables (4) is not equal to the number of flow variables (0).
 // [TSP_DataReconciliationSimpleTests 4.0.0-master/Components/PressureLoss/SingularPressureLoss.mo:41:3-42:82:writable] Warning: Connector C2 is not balanced: The number of potential variables (4) is not equal to the number of flow variables (0).
@@ -1861,6 +1853,13 @@ getErrorString();
 // [ThermoSysPro 4.2.0/Properties/WaterSteamSimple/prop4_Ph_der.mo:118:3-118:151:writable] Warning: 'du1satp_der' is used uninitialized and may cause unexpected behaviour. This is deprecated and will become an error in future releases.
 // [ThermoSysPro 4.2.0/Properties/WaterSteamSimple/prop4_Ph_der.mo:118:3-118:151:writable] Warning: 'du2satp_der' is used uninitialized and may cause unexpected behaviour. This is deprecated and will become an error in future releases.
 // [ThermoSysPro 4.2.0/Properties/Fluid/derDensity_derP_derh.mo:56:5-56:88:writable] Warning: 'T' is used uninitialized and may cause unexpected behaviour. This is deprecated and will become an error in future releases.
+// Error: Internal error NBResolveSingularities.balanceInitialization failed because following non-fixable variables could not be solved:
+// 	[DDER] (1) input Real $DER.singularPressureLoss1.Q (StateSelect = avoid)
+// 	[ALGB] (1) Real $RES_F_1
+//
+// Use -d=initialization for more debug output.
+// Use -d=bltdump for more verbose debug output.
+// Error: Internal error NBInitialization.main failed to apply modules!
 // "
 // ""
 // "Error: Error opening file: TSP_DataReconciliationSimpleTests.Models.FourFlows.TSP_FourFlows3_Outputs.csv: No such file or directory.

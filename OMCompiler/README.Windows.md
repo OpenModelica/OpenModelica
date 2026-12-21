@@ -131,8 +131,8 @@ rustup target add x86_64-pc-windows-msvc
   `clang`, `lld` and `llvm` of Ubuntu supply them.
 - cargo-xwin downloads the MSVC CRT and the Windows SDK from Microsoft. If you use them,
   you accept the Microsoft license for them (see the cargo-xwin README).
-- The configure step of CMake downloads or builds the libraries that the C/C++ parts need
-  on Windows (OpenBLAS, PThreads4W), see
+- The configure step of CMake downloads the library that the C/C++ parts need on
+  Windows (OpenBLAS), see
   [windows-deps.cmake](Compiler/OpenModelica.rs/.cmake/windows-deps.cmake). The downloads
   go into `OM_DOWNLOADS_DIR` (default `<build directory>/downloads`). Set it to a
   directory outside of the build directory to keep them when you remove the build
@@ -224,9 +224,12 @@ C:\OpenModelica-dev\bin\omc.exe --help
 C:\OpenModelica-dev\bin\OMEdit.exe
 ```
 
-To simulate a model, omc compiles the generated C code with a C compiler for Windows:
-Visual Studio (`--target=msvc`), MinGW (`--target=clang`) or WSL (`--target=wsl`).
-`--simCodeTarget=wasm-jit` needs no C compiler. See
+To simulate a model with the default code generator, omc compiles the generated C
+code with a C compiler for Windows: Visual Studio (`--target=msvc`), MinGW
+(`--target=clang`) or WSL (`--target=wsl`). The code generators
+`--simCodeTarget=cranelift`, `llvm` and `wasm-jit` need no C compiler. See
+[Code Generators and C Compilers](../doc/UsersGuide/source/introduction.rst#code-generators-and-c-compilers)
+and
 [C Compilers on Windows](../doc/UsersGuide/source/introduction.rst#c-compilers-on-windows)
 in the User's Guide.
 
@@ -288,8 +291,8 @@ without WSL. Compared with the cross build:
   `tar -xzf binaryen-version_133-x86_64-windows.tar.gz -C $env:LOCALAPPDATA\Programs`.
   The commands below use version 133.
 
-As for the cross build, the configure step downloads OpenBLAS, and downloads and builds
-PThreads4W (see [2.3](#23-cross-compilers-for-windows)).
+As for the cross build, the configure step downloads OpenBLAS (see
+[2.3](#23-cross-compilers-for-windows)).
 
 ### 7.2 Clone OpenModelica
 

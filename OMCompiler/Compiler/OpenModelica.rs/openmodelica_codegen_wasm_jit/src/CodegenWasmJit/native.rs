@@ -39,6 +39,8 @@ thread_local! {
     static WASM: std::cell::RefCell<Option<super::wasm_obj::WasmModule>> = const { std::cell::RefCell::new(None) };
     /// The backend of [`Target::Native`], [`Target::Llvm`] or [`Target::C`].
     static NATIVE_TARGET: std::cell::Cell<Target> = const { std::cell::Cell::new(Target::Wasm) };
+    /// The files the last [`compile`] could not write.
+    static UNWRITTEN: std::cell::RefCell<Vec<String>> = const { std::cell::RefCell::new(Vec::new()) };
 }
 
 /// The time the last [`compile`] spent compiling on the thread that lowers, once.
@@ -46,17 +48,22 @@ pub(super) fn take_compiled_here() -> std::time::Duration {
     COMPILED_HERE.take()
 }
 
+/// [`take_compiled_here`] without taking it.
+pub(super) fn compiled_here() -> std::time::Duration {
+    COMPILED_HERE.get()
+}
+
 /// What the code is compiled to.
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub(super) enum Target {
     /// Object files for `--simCodeTarget=cranelift`.
-    #[cfg(all(feature = "native", not(target_arch = "wasm32")))]
+    #[cfg(feature = "native")]
     Native,
     /// C source files for `--simCodeTarget=C.new`.
-    #[cfg(all(feature = "native", not(target_arch = "wasm32")))]
+    #[cfg(feature = "native")]
     C,
     /// Object files for `--simCodeTarget=llvm`.
-    #[cfg(all(feature = "native", not(target_arch = "wasm32")))]
+    #[cfg(feature = "native")]
     Llvm,
     /// One wasm module for wasm-jit.
     Wasm,
@@ -66,11 +73,11 @@ impl Target {
     /// The value of `--simCodeTarget`.
     fn flag(self) -> &'static str {
         match self {
-            #[cfg(all(feature = "native", not(target_arch = "wasm32")))]
+            #[cfg(feature = "native")]
             Target::Native => "cranelift",
-            #[cfg(all(feature = "native", not(target_arch = "wasm32")))]
+            #[cfg(feature = "native")]
             Target::C => "C.new",
-            #[cfg(all(feature = "native", not(target_arch = "wasm32")))]
+            #[cfg(feature = "native")]
             Target::Llvm => "llvm",
             Target::Wasm => "wasm-jit",
         }
@@ -87,12 +94,18 @@ pub(super) fn compile(
     target: Target,
 ) -> Result<Native> {
     let id: ArcStr = "CodegenNative".into();
+    UNWRITTEN.take();
     openmodelica_error::ErrorExt::setCheckpoint(id.clone());
     let done = compile_target(sim_code, prefix, guid, linearization, target);
     openmodelica_error::ErrorExt::rollBack(id);
+    let unwritten = UNWRITTEN.take();
     let missing = match done {
         Ok(native) if native.missing.is_empty() => return Ok(native),
         Ok(native) => native.missing,
+        Err(_) if !unwritten.is_empty() => unwritten
+            .iter()
+            .map(|f| Missing::part(&format!("cannot write {f}")))
+            .collect(),
         Err(e) => vec![Missing::part(&decline_key(e))],
     };
     report_missing(target.flag(), &model_name(sim_code), &missing);
@@ -108,7 +121,7 @@ fn compile_target(
 ) -> Result<Native> {
     use crate::CodegenWasmJitFunctions::c_layout;
     match target {
-        #[cfg(all(feature = "native", not(target_arch = "wasm32")))]
+        #[cfg(feature = "native")]
         Target::Native | Target::C | Target::Llvm => {
             let old = NATIVE_TARGET.replace(target);
             let made = compile_for(sim_code, prefix, guid, linearization);
@@ -216,16 +229,13 @@ fn compile_for(
         c_data.keys = static_keys(&vars, &dyn_vars)?;
         for (key, param) in params.keys.iter().zip(&params.params) {
             let derived = (!param.start.is_const()).then(|| param.start.clone());
-            let off = var_map
-                .vars
-                .get(key)
-                .map(|slot| slot.off)
-                .ok_or("CodegenNative: a size parameter is not a variable")?;
-            let off = crate::CodegenWasmJitFunctions::sizes::plain_off(off)
-                .map_err(|_| "CodegenNative: a size parameter after a resizable Integer parameter")?;
-            let (region, off) = c_data.resolve(off)?;
-            c_data.size_params.push((region, off, derived));
+            let entry = match c_data.keys.get(key) {
+                Some(&(CRegion::IntegerParameter, entry, None)) => entry,
+                _ => return Err("CodegenNative: a size parameter is not an Integer parameter"),
+            };
+            c_data.size_params.push((entry, derived));
         }
+        size_params_acyclic(&c_data.size_params)?;
     }
     c_data.functions = Arc::new(
         lst(&mi.functions)
@@ -248,10 +258,14 @@ fn compile_for(
         ..sim_ctx(&var_map, Arc::new(c_data))
     };
     let sim = match &sim_code.daeModeData {
-        Some(dae) => SimCtx {
-            vars: sim.vars.with_overlay(super::native_glue::dae_slots(dae)?),
-            ..sim
-        },
+        Some(dae) => {
+            let (slots, groups) = super::native_glue::dae_slots(dae)?;
+            SimCtx {
+                vars: sim.vars.with_overlay(slots),
+                array_groups: sim.array_groups.with_overlay(groups),
+                ..sim
+            }
+        }
         None => sim,
     };
 
@@ -261,7 +275,11 @@ fn compile_for(
         file_prefix: sim_code.fileNamePrefix.to_string(),
         sim,
         eqs: HashMap::default(),
-        threads: openmodelica_util::Config::noProc()?.max(1) as usize,
+        // The omc of the browser has no threads.
+        threads: match cfg!(target_arch = "wasm32") {
+            true => 1,
+            false => openmodelica_util::Config::noProc()?.max(1) as usize,
+        },
         _sizes: sizes,
         sym_patterns,
         jac_dyn,
@@ -497,7 +515,8 @@ fn compile_for(
         Some(text) if WASM.with_borrow(Option::is_some) => native.include_unit = Some(text),
         Some(text) => {
             let file = format!("{}_includes.c", state.file_prefix);
-            std::fs::write(&file, text).map_err(|_| "CodegenNative: cannot write the unit of the Include code")?;
+            openmodelica_wasi::fs::write(&file, text.as_bytes())
+                .map_err(|_| "CodegenNative: cannot write the unit of the Include code")?;
             native.objects.push(file);
         }
         None => {}
@@ -584,7 +603,7 @@ impl Missing {
 }
 
 /// The name of the model of `sim_code`.
-fn model_name(sim_code: &SimCode::SimCode) -> String {
+pub(super) fn model_name(sim_code: &SimCode::SimCode) -> String {
     openmodelica_frontend_dump::AbsynUtil::pathString(
         sim_code.modelInfo.name.clone(),
         arcstr::literal!("."),
@@ -860,6 +879,31 @@ fn with_closures(mut jobs: Vec<Job>) -> Vec<Job> {
             }),
     );
     jobs
+}
+
+/// A derived size parameter is computed from the others: never from itself.
+fn size_params_acyclic(params: &[(u32, Option<Sz>)]) -> Result<()> {
+    let deps = |j: usize| {
+        let mut ps = Vec::new();
+        if let Some(e) = &params[j].1 {
+            e.params(&mut ps);
+        }
+        ps
+    };
+    for i in 0..params.len() {
+        let mut seen = HashSet::default();
+        let mut stack = deps(i);
+        while let Some(p) = stack.pop() {
+            let p = p as usize;
+            if p == i {
+                return Err("CodegenNative: a size parameter that depends on itself");
+            }
+            if p < params.len() && seen.insert(p) {
+                stack.extend(deps(p));
+            }
+        }
+    }
+    Ok(())
 }
 
 /// The model [`compile`] lowers, for the glue.
@@ -1148,6 +1192,7 @@ pub(super) fn decline_key(why: &str) -> String {
 
 /// The extension of an object file, which the linker of the C compiler takes.
 #[cfg(all(feature = "native", not(target_arch = "wasm32")))]
+/// The extension of an object file of the host.
 pub(super) const OBJECT_EXT: &str = if cfg!(windows) { ".obj" } else { ".o" };
 
 /// Functions sent to a worker at a time, at most.
@@ -1624,8 +1669,21 @@ struct Compiled {
     /// Time spent in Cranelift and writing the objects.
     busy: std::time::Duration,
     objects: Vec<String>,
+    /// The object files that could not be written.
+    unwritten: Vec<String>,
     /// How many [`Work`]s compiled.
     defined: usize,
+}
+
+impl Compiled {
+    /// Fails if a file could not be written, and keeps its name for [`compile`].
+    fn written(self) -> Result<Compiled> {
+        if self.unwritten.is_empty() {
+            return Ok(self);
+        }
+        UNWRITTEN.with_borrow_mut(|u| u.extend(self.unwritten));
+        Err("CodegenNative: cannot write the compiled code")
+    }
 }
 
 pub(super) enum Work {
@@ -1676,7 +1734,7 @@ fn run_workers_with(
     if WASM.with_borrow(Option::is_some) {
         let mut w = Worker {
             module: Backend::Wasm,
-            #[cfg(all(feature = "native", not(target_arch = "wasm32")))]
+            #[cfg(feature = "native")]
             file: String::new(),
             made: Compiled::default(),
         };
@@ -1684,10 +1742,14 @@ fn run_workers_with(
         return Ok(w.made);
     }
     let c = NATIVE_TARGET.get();
+    let (layouts, machine) = (
+        crate::CodegenWasmJitFunctions::c_layout::current(),
+        super::machine::current(),
+    );
     if threads == 1 {
         let mut w = Worker::new(prefix, format!("{file}0"), c)?;
         produce(&mut |j| w.compile(j));
-        let made = w.finish()?;
+        let made = w.finish()?.written()?;
         COMPILED_HERE.set(COMPILED_HERE.get() + made.busy);
         return Ok(made);
     }
@@ -1699,11 +1761,16 @@ fn run_workers_with(
                 let (tx, rx) = std::sync::mpsc::sync_channel::<Vec<Work>>(2);
                 senders.push(tx);
                 handles.push(s.spawn(move || {
-                    let mut w = Worker::new(prefix, format!("{file}{k}"), c)?;
-                    for batch in rx {
-                        batch.into_iter().for_each(|j| w.compile(j));
-                    }
-                    w.finish()
+                    use crate::CodegenWasmJitFunctions::c_layout::with_target;
+                    with_target(layouts, || {
+                        super::machine::with_machine(machine, || {
+                            let mut w = Worker::new(prefix, format!("{file}{k}"), c)?;
+                            for batch in rx {
+                                batch.into_iter().for_each(|j| w.compile(j));
+                            }
+                            w.finish()
+                        })
+                    })
                 }));
             }
             let mut batch = Vec::with_capacity(BATCH);
@@ -1741,13 +1808,14 @@ fn run_workers_with(
         all.done.extend(c.done);
         all.failed.extend(c.failed);
         all.objects.extend(c.objects);
+        all.unwritten.extend(c.unwritten);
         all.defined += c.defined;
         all.busy += c.busy;
         for (why, n) in c.declined {
             *all.declined.entry(why).or_default() += n;
         }
     }
-    Ok(all)
+    all.written()
 }
 
 /// A C string as a field of a [`Work::Struct`].
@@ -1759,9 +1827,9 @@ fn c_string(text: String) -> Field {
 
 /// Translates functions into one object file.
 enum Backend {
-    #[cfg(all(feature = "native", not(target_arch = "wasm32")))]
+    #[cfg(feature = "native")]
     Native(clif::NativeModule),
-    #[cfg(all(feature = "native", not(target_arch = "wasm32")))]
+    #[cfg(feature = "native")]
     C(c_src::CModule),
     #[cfg(all(feature = "llvm", not(target_arch = "wasm32")))]
     Llvm(llvm::LlvmModule),
@@ -1772,9 +1840,9 @@ enum Backend {
 impl Backend {
     fn define(&mut self, functions: &[Def]) -> Result<()> {
         match self {
-            #[cfg(all(feature = "native", not(target_arch = "wasm32")))]
+            #[cfg(feature = "native")]
             Backend::Native(m) => m.define(functions),
-            #[cfg(all(feature = "native", not(target_arch = "wasm32")))]
+            #[cfg(feature = "native")]
             Backend::C(m) => m.define(functions),
             #[cfg(all(feature = "llvm", not(target_arch = "wasm32")))]
             Backend::Llvm(m) => m.define(functions),
@@ -1784,9 +1852,9 @@ impl Backend {
 
     fn define_struct(&mut self, name: &str, size: usize, fields: &[(usize, Field)], writable: bool) -> Result<()> {
         match self {
-            #[cfg(all(feature = "native", not(target_arch = "wasm32")))]
+            #[cfg(feature = "native")]
             Backend::Native(m) => m.define_struct(name, size, fields, writable),
-            #[cfg(all(feature = "native", not(target_arch = "wasm32")))]
+            #[cfg(feature = "native")]
             Backend::C(m) => m.define_struct(name, size, fields, writable),
             #[cfg(all(feature = "llvm", not(target_arch = "wasm32")))]
             Backend::Llvm(m) => m.define_struct(name, size, fields, writable),
@@ -1813,22 +1881,28 @@ pub(super) fn export(name: &str) {
 
 struct Worker {
     module: Backend,
-    #[cfg(all(feature = "native", not(target_arch = "wasm32")))]
+    #[cfg(feature = "native")]
     file: String,
     made: Compiled,
 }
 
 impl Worker {
     /// A worker for the object file `file`, or for its C source.
-    #[cfg(all(feature = "native", not(target_arch = "wasm32")))]
+    #[cfg(feature = "native")]
     fn new(prefix: &str, stem: String, target: Target) -> Result<Self> {
         let (module, ext) = match target {
             Target::C => (Backend::C(c_src::CModule::new()), ".c"),
             #[cfg(feature = "llvm")]
-            Target::Llvm => (Backend::Llvm(llvm::LlvmModule::new(prefix)?), OBJECT_EXT),
+            Target::Llvm => (
+                Backend::Llvm(llvm::LlvmModule::new(prefix)?),
+                super::machine::current().object_ext(),
+            ),
             #[cfg(not(feature = "llvm"))]
             Target::Llvm => return Err("CodegenNative: this omc build has no LLVM"),
-            _ => (Backend::Native(clif::NativeModule::new(prefix)?), OBJECT_EXT),
+            _ => (
+                Backend::Native(clif::NativeModule::new(prefix)?),
+                super::machine::current().object_ext(),
+            ),
         };
         Ok(Worker {
             module,
@@ -1837,7 +1911,7 @@ impl Worker {
         })
     }
 
-    #[cfg(not(all(feature = "native", not(target_arch = "wasm32"))))]
+    #[cfg(not(feature = "native"))]
     fn new(_prefix: &str, _stem: String, _target: Target) -> Result<Self> {
         Err("this omc build has neither cranelift nor C.new")
     }
@@ -1907,16 +1981,19 @@ impl Worker {
 
     fn finish(mut self) -> Result<Compiled> {
         let t = openmodelica_wasi::Instant::now();
-        #[cfg(all(feature = "native", not(target_arch = "wasm32")))]
+        #[cfg(feature = "native")]
         if self.made.defined != 0 {
-            match self.module {
-                Backend::Native(m) => m.write(&self.file)?,
-                Backend::C(m) => m.write(&self.file)?,
+            let written = match self.module {
+                Backend::Native(m) => m.write(&self.file),
+                Backend::C(m) => m.write(&self.file),
                 #[cfg(feature = "llvm")]
-                Backend::Llvm(m) => m.write(&self.file)?,
-                Backend::Wasm => {}
+                Backend::Llvm(m) => m.write(&self.file),
+                Backend::Wasm => Ok(()),
+            };
+            match written {
+                Ok(()) => self.made.objects.push(self.file),
+                Err(_) => self.made.unwritten.push(self.file),
             }
-            self.made.objects.push(self.file);
         }
         self.made.busy += t.elapsed();
         Ok(self.made)
@@ -2091,6 +2168,12 @@ fn static_keys(vars: &SimCodeVar::SimVars, dyns: &DynVars) -> Result<HashMap<Str
             let elem = (count[&sv.index] > 1).then_some(*k);
             *k += 1;
             keys.insert(sim_cref_key(&sv.name)?, (region, entry, elem));
+            // the whole array, e.g. for its start values
+            if elem.is_some()
+                && let Some((base, _)) = crate::CodegenWasmJitFunctions::array_ref_of(&sv.name)?
+            {
+                keys.entry(base).or_insert((region, entry, None));
+            }
         }
         for dv in dyns {
             let entry = u32::try_from(dv.sv.index).map_err(|_| "CodegenNative: variable without an index")?;

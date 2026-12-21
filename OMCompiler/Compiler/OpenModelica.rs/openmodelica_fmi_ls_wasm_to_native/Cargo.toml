@@ -38,8 +38,8 @@ wasmtime = { version = "50", default-features = false, features = [
 ] }
 # An FMU whose model has `external "C"` reaches libc, and libc imports WASI.
 wasmtime-wasi = { version = "50", default-features = false, features = ["p2"] }
-# `external "C"` functions the FMU ships as platform libraries (`om:ext/native`).
-openmodelica_ext_native = { path = "../openmodelica_ext_native", features = ["utilities"] }
+# Where this library and the FMU's binaries are.
+openmodelica_ext_native = { path = "../openmodelica_ext_native" }
 # The FMI call sequences, shared with the C API of a C+Rust FMU.
 openmodelica_fmi_state_machine = { path = "../openmodelica_fmi_state_machine" }
 
