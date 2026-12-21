@@ -949,8 +949,12 @@ int initialization(DATA *data, threadData_t *threadData, const char* pInitMethod
   /* do pivoting for dynamic state selection if selection changed try again;
    * before updateDiscreteSystem computes the other candidates from the selected ones */
 #if !defined(OMC_NO_STATESELECTION)
-  if(stateSelection(data, threadData, 0, 1) == 1) {
-    if(stateSelection(data, threadData, 1, 1) == 1) {
+  int changed = stateSelection(data, threadData, 0, 1);
+  OMC_ERROR_CHECK_RETURN(-1);
+  if (changed == 1) {
+    changed = stateSelection(data, threadData, 1, 1);
+    OMC_ERROR_CHECK_RETURN(-1);
+    if (changed == 1) {
       /* report a warning about strange start values */
       warningStreamPrint(OMC_LOG_STDOUT, 0, "Cannot initialize the dynamic state selection in an unique way. Use -lv LOG_DSS to see the switching state set.");
     }
@@ -960,6 +964,7 @@ int initialization(DATA *data, threadData_t *threadData, const char* pInitMethod
   overwriteOldSimulationData(data);       /* overwrite the whole ring-buffer with initialized values */
   storePreValues(data);                   /* save pre-values */
   updateDiscreteSystem(data, threadData); /* evaluate discrete variables (event iteration) */
+  OMC_ERROR_CHECK_RETURN(-1);
   saveZeroCrossings(data, threadData);
 
   data->simulationInfo->initial = 0;

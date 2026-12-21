@@ -133,7 +133,8 @@ static void fmtInit(DATA* data, MEASURE_TIME* mt)
     const char* fullFileName;
     if (omc_flag[FLAG_OUTPUT_PATH]) { /* read the output path from the command line (if any) */
       if (0 > GC_asprintf(&fullFileName, "%s/%s", omc_flagValue[FLAG_OUTPUT_PATH], data->modelData->modelFilePrefix)) {
-        throwStreamPrint(NULL, "perform_simulation.c: Error: can not allocate memory.");
+        raiseStreamPrint(NULL, "perform_simulation.c: Error: can not allocate memory.");
+        return;
       }
     } else {
       fullFileName = data->modelData->modelFilePrefix;
@@ -215,6 +216,7 @@ static void fmtEmitStep(DATA* data, threadData_t *threadData, MEASURE_TIME* mt, 
     solverInfo->didEventStep = 1;
     data->callback->input_function(data, threadData);
     updateDiscreteSystem(data, threadData);
+    if (OMC_ERROR_RAISED()) return;
     saveZeroCrossingsAfterEvent(data, threadData);
     overwriteOldSimulationData(data);
     storePreValues(data);
@@ -386,20 +388,28 @@ int prefixedName_performSimulation(DATA* data, threadData_t *threadData, SOLVER_
   SIMULATION_INFO *simInfo = data->simulationInfo;
   solverInfo->currentTime = simInfo->startTime;
 
-  MEASURE_TIME fmt;
-  fmtInit(data, &fmt);
-
   if (omc_flag[FLAG_MAX_STEP_RETRIES]) {
     maxStepRetries = atoi(omc_flagValue[FLAG_MAX_STEP_RETRIES]);
     if (maxStepRetries < 0) {
-      throwStreamPrint(threadData, "maximum number of step retries %d is not allowed", maxStepRetries);
+      raiseStreamPrint(threadData, "maximum number of step retries %d is not allowed", maxStepRetries);
+      OMC_ERROR_RAISE_FATAL();
+      return -1;
     }
   }
   if (omc_flag[FLAG_MIN_RETRY_STEP_SIZE]) {
     minRetryStepSize = atof(omc_flagValue[FLAG_MIN_RETRY_STEP_SIZE]);
     if (!(minRetryStepSize > 0)) {
-      throwStreamPrint(threadData, "minimum step size for retries %g is not allowed", minRetryStepSize);
+      raiseStreamPrint(threadData, "minimum step size for retries %g is not allowed", minRetryStepSize);
+      OMC_ERROR_RAISE_FATAL();
+      return -1;
     }
+  }
+
+  MEASURE_TIME fmt;
+  fmtInit(data, &fmt);
+  if (OMC_ERROR_RAISED()) {
+    OMC_ERROR_RAISE_FATAL();
+    return -1;
   }
 
   if (!compiledInDAEMode && OMC_ACTIVE_STREAM(OMC_LOG_SOLVER))
@@ -436,7 +446,12 @@ int prefixedName_performSimulation(DATA* data, threadData_t *threadData, SOLVER_
         if (spatialCheckpointSize > spatialCheckpointCapacity) {
           spatialCheckpointCapacity = 2 * spatialCheckpointSize;
           spatialCheckpoint = (double*) realloc(spatialCheckpoint, spatialCheckpointCapacity * sizeof(double));
-          assertStreamPrint(threadData, spatialCheckpoint != NULL, "Out of memory saving spatialDistribution history");
+          if (spatialCheckpoint == NULL) {
+            raiseStreamPrint(threadData, "Out of memory saving spatialDistribution history");
+            OMC_ERROR_RAISE_FATAL();
+            retValue = -1;
+            break;
+          }
         }
         spatialDistributionStateWords(data, spatialCheckpoint);
       }
@@ -476,8 +491,12 @@ int prefixedName_performSimulation(DATA* data, threadData_t *threadData, SOLVER_
             break;
           }
         }
-        else
-          throwStreamPrint(threadData, "No states in model. Flag -steadyState can only be used if states are present.");
+        else {
+          raiseStreamPrint(threadData, "No states in model. Flag -steadyState can only be used if states are present.");
+          OMC_ERROR_RAISE_FATAL();
+          retValue = -1;
+          break;
+        }
       }
 
       omc_alloc_interface.collect_a_little();
@@ -621,8 +640,12 @@ int prefixedName_performSimulation(DATA* data, threadData_t *threadData, SOLVER_
         }
         }
       }
-      if (OMC_ERROR_RAISED()) { OMC_ERROR_CLEAR(); } else { success = 1; }
+      if (!OMC_ERROR_RAISED()) { success = 1; } else if (!OMC_ERROR_FATAL()) { OMC_ERROR_CLEAR(); }
       OMC_CATCH_INTERNAL(simulationJumpBuffer)
+      if (OMC_ERROR_FATAL()) {
+        retValue = -1;
+        break;
+      }
       if (!success) { /* catch */
         modelica_boolean historyFailure = spatialDistributionNeedsHistory(data, FALSE);
         /* halve the step size until the step succeeds, there is no step size to
@@ -639,6 +662,11 @@ int prefixedName_performSimulation(DATA* data, threadData_t *threadData, SOLVER_
           skipOutputPoint = skipOutputPoint || (!stepShortened && !historyFailure);
           if (spatialCheckpoint) setSpatialDistributionStateWords(data, spatialCheckpoint, spatialCheckpointSize, TRUE);
           retrySimulationStep(data, threadData, solverInfo, ordinaryRetries, historyFailure);
+          if (OMC_ERROR_RAISED()) {
+            OMC_ERROR_RAISE_FATAL();
+            retValue = -1;
+            break;
+          }
           if (!historyFailure) ordinaryRetries++;
           retry++;
           infoStreamPrint(OMC_LOG_SOLVER, 0, "step failed, retry %d with step size %g", (int)retry, (double)retryStepSize);
