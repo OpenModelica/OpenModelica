@@ -738,8 +738,9 @@ public
     preOptModules := {
       (Bindings.main,      "Bindings"),
       (DataReconciliation.main, "Data Reconciliation"),
-      (function FunctionAlias.main(kind = kind), "FunctionAlias"),
+      (function FunctionAlias.main(kind = kind, afterInline = false), "FunctionAlias"),
       (function Inline.main(inline_types = inline_types, init = false), "Early Inline"),
+      (function FunctionAlias.main(kind = kind, afterInline = true), "FunctionAlias After Inline"),
       (function simplify(init = false), "Simplify"),
       (function Alias.main(kind = kind),  "Alias"),
       (removeStream,       "Remove Stream"),

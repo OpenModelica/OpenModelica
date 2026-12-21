@@ -1,0 +1,100 @@
+// name: inlinedFunctionAlias
+// keywords: NewBackend function alias inline record for-equation sparsity
+// status: correct
+// cflags: --newBackend
+// suite: cSources
+// teardown_command: rm -f InlinedFunctionAlias* inlinedFunctionAlias_solver.txt
+//
+// Inlining getA and getB gives two calls of base(x[i]). The function alias after inlining
+// replaces both with one auxiliary variable, so base is called once per element. The record
+// equation of the auxiliary variable is solved as a whole. Each state derivative depends only
+// on its own state, the C runtime prints the number of non-zero elements of the ODE Jacobian.
+
+loadString("
+package InlinedFunctionAlias
+  record R
+    Real a;
+    Real b;
+  end R;
+
+  function base
+    input Real x;
+    output R r;
+  algorithm
+    r := R(sin(x), 1 + x^2);
+    annotation(Inline = false);
+  end base;
+
+  function getA
+    input Real x;
+    output Real y;
+  algorithm
+    y := base(x).a;
+    annotation(Inline = true);
+  end getA;
+
+  function getB
+    input Real x;
+    output Real y;
+  algorithm
+    y := base(x).b;
+    annotation(Inline = true);
+  end getB;
+
+  model M
+    parameter Integer N = 4;
+    Real x[N](start = {1, 2, 3, 4});
+  equation
+    for i in 1:N loop
+      der(x[i]) = getA(x[i]) - x[i]/getB(x[i]);
+    end for;
+  end M;
+end InlinedFunctionAlias;
+"); getErrorString();
+
+setCommandLineOptions("--simCodeTarget=C -d=dumpCSE"); getErrorString();
+buildModel(InlinedFunctionAlias.M); getErrorString();
+setCommandLineOptions("-d=-dumpCSE"); getErrorString();
+system("./InlinedFunctionAlias.M -lv=LOG_SOLVER", "inlinedFunctionAlias_solver.txt");
+system("grep -q '| 4 non-zero elements' inlinedFunctionAlias_solver.txt");
+val(x[1], 1.0, "InlinedFunctionAlias.M_res.mat");
+val(x[4], 1.0, "InlinedFunctionAlias.M_res.mat");
+// Result:
+// true
+// ""
+// true
+// ""
+// Simulation Function Alias
+// ---------------------------
+//   $FUN_1[$i1] ... InlinedFunctionAlias.getA(x[$i1]) [$i1 in 1:4]
+//   $FUN_2[$i1] ... InlinedFunctionAlias.getB(x[$i1]) [$i1 in 1:4]
+//
+// Initial Function Alias
+// ------------------------
+//   <no alias>
+//
+// Clocked Function Alias
+// ------------------------
+//   <no alias>
+//
+// Inferred Clocked Function Alias
+// ---------------------------------
+//   <no alias>
+//
+// Inlined Function Alias
+// ------------------------
+//   $FUN_3[$i1] ... InlinedFunctionAlias.base(x[$i1]) [$i1 in 1:4]
+//
+// Sliced State Alias
+// --------------------
+//   <no alias>
+//
+// {"InlinedFunctionAlias.M", "InlinedFunctionAlias.M_init.bin"}
+// ""
+// true
+// ""
+// 0
+// 0
+// 1.4359346312139023
+// 3.304099908828719
+// endResult
