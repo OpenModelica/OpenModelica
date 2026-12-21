@@ -140,6 +140,9 @@ endif()
 # native omc artifacts and the simulation runtime. The wasm/web bundle uses none
 # of them (the cdylib is built --no-default-features), so skip them in wasm mode.
 if(NOT OM_OMC_WASM)
+  if(OM_OMC_ENABLE_OPTIMIZATION)
+    include(${CMAKE_SOURCE_DIR}/cmake/OMCMumps.cmake)
+  endif()
   omc_add_subdirectory(3rdParty)
   # The libraries install the headers they configure for the target next to the
   # others. Move them to OM_INSTALL_ARCH_INCLUDEDIR, after the rules above ran.
