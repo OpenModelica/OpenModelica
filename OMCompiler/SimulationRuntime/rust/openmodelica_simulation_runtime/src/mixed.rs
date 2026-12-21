@@ -241,7 +241,7 @@ fn solve_mixed_search(data: *mut DATA, thread_data: *mut threadData_t, sys_numbe
             } else {
                 if si.initial == 0 {
                     omclog::warning!(
-                        omclog::STDOUT,
+                        omclog::stdout_of(omclog::MIXED),
                         false,
                         "Error solving mixed equation system with index {} at time {}",
                         sys.equationIndex,

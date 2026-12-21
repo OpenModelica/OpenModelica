@@ -65,11 +65,16 @@ extern "C" {
 #define LOG_STATUSDISCARD               5
 #define LOG_STATUSERROR                 6
 #define LOG_STATUSFATAL                 7
-#define LOG_STATUSPENDING               8
-#define LOG_ALL                         9
+#define LOG_STATUSPENDING               8  /* FMI 2.0 only */
+#define LOG_ALL                         9  /* FMI 2.0 only */
 #define LOG_FMIX_CALL                   10 /* logFmi2Call or logFmi3Call */
+/* The runtime streams of the same name */
+#define LOG_STREAM_STDOUT               11
+#define LOG_STREAM_ASSERT               12
+#define LOG_STREAM_INIT                 13
+#define LOG_STREAM_SOLVER               14
 
-#define NUMBER_OF_CATEGORIES 11
+#define NUMBER_OF_CATEGORIES 15
 
 typedef enum {
   model_state_start_end               = 1<<0,  /* ME and CS */

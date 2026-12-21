@@ -1313,11 +1313,11 @@ fmi3Status fmi3ActivateModelPartition(fmi3Instance instance, fmi3ValueReference 
     /* FMI 3.0, 5.2: after fmi3Discard the importer starts no new model partition. */
     if (comp->_terminate_simulation_requested) {
       comp->_terminate_simulation_requested = 0;
-      FILTERED_LOG(comp, fmi3Discard, LOG_EVENTS, "fmi3ActivateModelPartition: terminate simulation requested by the model.")
+      FILTERED_LOG(comp, fmi3Discard, LOG_STATUSDISCARD, "fmi3ActivateModelPartition: terminate simulation requested by the model.")
       return fmi3Discard;
     }
     return fmi3OK;
   }
-  FILTERED_LOG(comp, fmi3Error, LOG_FMIX_CALL, "fmi3ActivateModelPartition: terminated by an assertion.")
+  FILTERED_LOG(comp, fmi3Error, LOG_STATUSERROR, "fmi3ActivateModelPartition: terminated by an assertion.")
   return fmi3Error;
 }

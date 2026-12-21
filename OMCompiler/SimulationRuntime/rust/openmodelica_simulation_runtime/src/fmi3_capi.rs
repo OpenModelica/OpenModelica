@@ -33,7 +33,7 @@ fn checked(c: Comp<'_>, check: Result<(), String>) -> Option<Comp<'_>> {
     match check {
         Ok(()) => Some(c),
         Err(msg) => {
-            c.n.log(ERROR, "logStatusError", &msg);
+            openmodelica_fmi3_wasm::log_status_error(&msg);
             None
         }
     }
@@ -566,7 +566,7 @@ pub unsafe extern "C" fn omc_fmi3GetBinary(
     }
     for (i, vr) in unsafe { vrs(vr, nvr) }.into_iter().enumerate() {
         let Some(slot) = c.n.ext_obj_slot(vr) else {
-            return bad_binary(&c, "fmi3GetBinary", vr);
+            return bad_binary("fmi3GetBinary", vr);
         };
         unsafe {
             *value_sizes.add(i) = core::mem::size_of::<*mut c_void>();
@@ -596,22 +596,18 @@ pub unsafe extern "C" fn omc_fmi3SetBinary(
     }
     for (i, vr) in unsafe { vrs(vr, nvr) }.into_iter().enumerate() {
         let Some(slot) = c.n.ext_obj_slot(vr) else {
-            return bad_binary(&c, "fmi3SetBinary", vr);
+            return bad_binary("fmi3SetBinary", vr);
         };
         if sizes[i] != core::mem::size_of::<*mut c_void>() || ptrs[i].is_null() {
-            return bad_binary(&c, "fmi3SetBinary", vr);
+            return bad_binary("fmi3SetBinary", vr);
         }
         unsafe { core::ptr::copy_nonoverlapping(ptrs[i], slot as *mut u8, sizes[i]) };
     }
     OK
 }
 
-fn bad_binary(c: &Component, call: &str, vr: u32) -> c_int {
-    c.n.log(
-        ERROR,
-        "logStatusError",
-        &format!("{call}: illegal value reference {vr}."),
-    );
+fn bad_binary(call: &str, vr: u32) -> c_int {
+    openmodelica_fmi3_wasm::log_status_error(&format!("{call}: illegal value reference {vr}."));
     ERROR
 }
 
@@ -723,7 +719,7 @@ pub unsafe extern "C" fn omc_fmi3DeserializeFMUState(
     };
     if !Machine::split(bytes).is_some_and(|(_, rest)| c.n.inst.fmu_state_fits(rest)) {
         let msg = format!("fmi3DeserializeFMUState: The serialized state does not match size = {size} or this model.");
-        c.n.log(ERROR, "logStatusError", &msg);
+        openmodelica_fmi3_wasm::log_status_error(&msg);
         return ERROR;
     }
     unsafe { *state = Box::into_raw(Box::new(bytes.to_vec())) as *mut c_void };

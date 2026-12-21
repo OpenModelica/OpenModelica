@@ -666,7 +666,7 @@ pub(super) fn kinsol_ladder(
     }
     if u3 > 0 {
         omclog::info(
-            omclog::STDOUT,
+            omclog::stdout_of(omclog::SOLVER),
             false,
             "GBODE: Solution of NLS failed, Try with less accuracy.",
         );

@@ -358,7 +358,7 @@ impl Gbode {
             if no_restart { "NO" } else { "YES" },
         );
         for msg in &jac_warnings {
-            omclog::warning(omclog::STDOUT, false, msg);
+            omclog::warning(omclog::stdout_of(omclog::SOLVER), false, msg);
         }
         omclog::info!(
             omclog::SOLVER,

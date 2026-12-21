@@ -10,7 +10,7 @@
 // it by absolute path, so grep the sub-run's log instead of comparing it.
 
 system(getInstallationDirectoryPath() + "/bin/omc fmi3_wasm_error_reason_sub.mos > reason.log 2>&1"); getErrorString();
-system("grep -c 'logStatusError.*boom from ModelicaError' reason.log > count.log"); getErrorString();
+system("grep -c '| error   | .*boom from ModelicaError' reason.log > count.log"); getErrorString();
 readFile("count.log");
 // Result:
 // 0

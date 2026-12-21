@@ -23,6 +23,7 @@ use std::sync::{Arc, LazyLock, Mutex};
 use std::time::Instant;
 
 use openmodelica_fmi::{Fmu, InterfaceKind};
+use openmodelica_fmi_driver::api::{Fmi3, Status};
 use openmodelica_fmi_driver::component::WasmArtifact;
 use openmodelica_fmi_driver::{Options, Solver, cs, me};
 use openmodelica_sim_meta::omclog;
@@ -503,10 +504,6 @@ fn run_fmi(
     if let Some(v) = flags.step_size.filter(|h| *h > 0.0) {
         opts.step_size = v;
     }
-    // The FMU's own `FILTERED_LOG` categories, which are not the `-lv` streams:
-    // `-lv=LOG_STATS` asks the *runtime* for a block, not the FMU for a trace of
-    // every event, so it alone leaves the FMI logger off.
-    opts.logging_on = flags.has_log("LOG_EVENTS") || flags.has_log("LOG_NLS") || flags.has_log("LOG_DSS");
     opts.log_streams = flags.log.clone();
     opts.alarm = flags.alarm;
     // A run wedged inside one call into wasm never reaches the master's deadline;
@@ -565,15 +562,19 @@ fn run_fmi(
     }
     let t = Instant::now();
     let name = instance_name(md);
+    let shown = openmodelica_fmi_driver::shown_log_categories(md, &opts);
     let (mut recorder, summary, elapsed) = match &loaded.form {
         Form::Component(a) => {
+            // loggingOn for what the instantiation logs; `initialize` then keeps
+            // the categories a simulation shows.
             let mut inst = match kind {
-                InterfaceKind::ModelExchange => a.model_exchange(&name, &md.instantiation_token, opts.logging_on),
-                _ => a.co_simulation(&name, &md.instantiation_token, opts.logging_on, opts.event_mode),
+                InterfaceKind::ModelExchange => a.model_exchange(&name, &md.instantiation_token, true),
+                _ => a.co_simulation(&name, &md.instantiation_token, true, opts.event_mode),
             }
             .map_err(|e| e.to_string())?;
+            push_fmu_log(log, inst.take_log(), &shown);
             instantiated(log, kind, t);
-            drive_logged(&mut inst, |i| i.output(), kind, md, &opts, log)?
+            drive_logged(&mut inst, |i| i.output(), kind, md, &opts, &shown, log)?
         }
         #[cfg(all(feature = "jit", not(feature = "engine-wasmer")))]
         Form::Linked(model) => {
@@ -602,12 +603,13 @@ fn run_fmi(
                 &root.to_string_lossy(),
                 &name,
                 &md.instantiation_token,
-                opts.logging_on,
+                true,
                 cs,
             )
             .map_err(|e| e.to_string())?;
+            push_fmu_log(log, inst.take_log(), &shown);
             instantiated(log, kind, t);
-            drive_logged(&mut inst, |i| i.output(), kind, md, &opts, log)?
+            drive_logged(&mut inst, |i| i.output(), kind, md, &opts, &shown, log)?
         }
     };
     log.push_str(&format!(
@@ -635,6 +637,7 @@ fn drive_logged<T>(
     kind: InterfaceKind,
     md: &openmodelica_fmi::ModelDescription,
     opts: &Options,
+    shown: &[&str],
     log: &mut String,
 ) -> std::result::Result<(openmodelica_fmi_driver::record::Recorder, String, f64), String>
 where
@@ -644,12 +647,31 @@ where
     let driven = drive(inst, kind, md, opts);
     let elapsed = ms(t);
     log.push_str(&output(inst));
-    for (_, category, message) in inst.take_log() {
-        log.push_str(&format!("LOG_STDOUT        | info    | {category}: {message}\n"));
-    }
+    push_fmu_log(log, inst.take_log(), shown);
     let (r, s, events) = driven?;
     log.push_str(&events);
     Ok((r, s, elapsed))
+}
+
+/// The FMU's warnings and errors, and its messages in the `shown` categories, as
+/// a simulation's log lines: in the stream of their category, or `LOG_STDOUT` for
+/// a status category. The instantiation logs in every category.
+fn push_fmu_log(log: &mut String, messages: Vec<(Status, String, String)>, shown: &[&str]) {
+    for (status, category, message) in messages {
+        if matches!(status, Status::Ok) && !shown.contains(&category.as_str()) {
+            continue;
+        }
+        let stream = omclog::FMI_CATEGORIES
+            .iter()
+            .find(|(_, cat)| *cat == category)
+            .map_or(omclog::STDOUT, |(stream, _)| *stream);
+        let ty = match status {
+            Status::Ok => omclog::INFO,
+            Status::Warning => omclog::WARNING,
+            _ => omclog::ERROR,
+        };
+        log.push_str(&omclog::fmi_stream_lines(stream, ty, &message));
+    }
 }
 
 /// Run one of the two FMI interfaces to the end, whichever backend serves it.

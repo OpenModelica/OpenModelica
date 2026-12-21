@@ -1632,7 +1632,7 @@ JACOBIAN_METHOD checkJacobianMethod(threadData_t* threadData, JACOBIAN* jacobian
   assertStreamReturn(threadData, jacobianMethod > JAC_UNKNOWN && jacobianMethod < JAC_MAX, JAC_UNKNOWN, "Unhandled case in setJacobianMethod");
 
   if (requestedJacobianMethod != jacobianMethod && requestedJacobianMethod != JAC_UNKNOWN) {
-    warningStreamPrint(OMC_LOG_STDOUT, 0, "Jacobian method %s is not available for this generated Jacobian, switching to %s.",
+    warningStreamPrint(OMC_LOG_STDOUT_OF(OMC_LOG_SOLVER), 0, "Jacobian method %s is not available for this generated Jacobian, switching to %s.",
                        JACOBIAN_METHOD_NAME[requestedJacobianMethod], JACOBIAN_METHOD_NAME[jacobianMethod]);
   }
 
@@ -1708,7 +1708,7 @@ JACOBIAN* initSymbolicOdeJacobian(DATA* data, threadData_t* threadData, JACOBIAN
         forwardStatus == 0 && adjointStatus == 0 && forwardJacobian->evalColumn && adjointJacobian->evalRow;
 
     if (!bidirectionalJacobianAvailable) {
-      warningStreamPrint(OMC_LOG_STDOUT, 0, "No bidirectional symbolic Jacobian was generated "
+      warningStreamPrint(OMC_LOG_STDOUT_OF(OMC_LOG_SOLVER), 0, "No bidirectional symbolic Jacobian was generated "
                                             "(compile with --generateDynamicJacobian=bidirectional). "
                                             "Switching to the forward symbolic Jacobian.");
       *jacobianMethod = COLOREDSYMJAC;
@@ -1733,7 +1733,7 @@ JACOBIAN* initSymbolicOdeJacobian(DATA* data, threadData_t* threadData, JACOBIAN
     if (adjointJacobianAvailable) {
       jacobian = adjointJacobian;
     } else {
-      warningStreamPrint(OMC_LOG_STDOUT, 0, "No adjoint symbolic Jacobian was generated "
+      warningStreamPrint(OMC_LOG_STDOUT_OF(OMC_LOG_SOLVER), 0, "No adjoint symbolic Jacobian was generated "
                                             "(compile with --generateDynamicJacobian=symbolicAdjoint or =bidirectional). "
                                             "Switching to the forward symbolic Jacobian.");
       if (!needForwardJacobian) {
