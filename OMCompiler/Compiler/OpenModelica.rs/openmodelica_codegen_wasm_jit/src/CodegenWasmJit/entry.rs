@@ -167,11 +167,19 @@ pub fn nativeEquations(
         if !simCode.modelInfo.directory.is_empty() {
             libs.insert(0, format!("-L{}", simCode.modelInfo.directory));
         }
+        // The libraries that the C target adds to the ldflags of the makefile.
+        use openmodelica_util::Flags;
+        let parmod = Flags::getConfigBool(Flags::PARMODAUTO.clone())?;
+        let mut runtime = mp.runtimelibs.to_string();
+        if parmod {
+            runtime.insert_str(0, openmodelica_util::Autoconf::parModelicaAutoLibs);
+        }
         link::write_rsp(&link::Inputs {
             prefix: simCode.fileNamePrefix.to_string(),
             files: native.objects.clone(),
             libs,
-            runtime: mp.runtimelibs.to_string(),
+            runtime,
+            cxx: parmod,
         });
         Ok(native.objects.into_iter().map(ArcStr::from).collect())
     }
