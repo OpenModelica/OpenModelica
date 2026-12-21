@@ -42,6 +42,8 @@ JSON export/import. They are passed to the generated executable (e.g. via
                                        merge_across_levels, none)
   -parmodClustersPerLevel=INT          clusters per level for the default clustering
                                        (default: the number of threads)
+  -parmodNumThreads=INT                number of threads (default: the number of
+                                       physical cores)
 
   -parmodExportTaskGraph=FILE          export the final task graph + clustering as JSON
   -parmodDumpStages=PREFIX             export one JSON snapshot before and after every

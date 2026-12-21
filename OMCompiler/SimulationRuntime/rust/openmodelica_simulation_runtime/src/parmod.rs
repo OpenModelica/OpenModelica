@@ -20,6 +20,81 @@ use openmodelica_solvers::atomic64::AtomicU64;
 
 use crate::abi::{DATA, SIMULATION_INFO, SOLVE_FLAGS, modelica_boolean, threadData_t};
 
+/// The number of physical cores of the machine, 0 if it is not known.
+#[cfg(target_os = "linux")]
+pub fn physical_cores() -> usize {
+    // The threads of one core have the same package and core id.
+    let mut cores = std::collections::BTreeSet::new();
+    for cpu in 0.. {
+        let dir = format!("/sys/devices/system/cpu/cpu{cpu}");
+        let id = |name: &str| -> Option<i64> {
+            std::fs::read_to_string(format!("{dir}/topology/{name}"))
+                .ok()?
+                .trim()
+                .parse()
+                .ok()
+        };
+        match (id("physical_package_id"), id("core_id")) {
+            (Some(package), Some(core)) => {
+                cores.insert((package, core));
+            }
+            // A CPU that is offline has no topology.
+            _ if std::path::Path::new(&dir).exists() => {}
+            _ => break,
+        }
+    }
+    cores.len()
+}
+
+#[cfg(target_os = "macos")]
+pub fn physical_cores() -> usize {
+    let mut cores: c_int = 0;
+    let mut size = core::mem::size_of::<c_int>();
+    let known = unsafe {
+        libc::sysctlbyname(
+            c"hw.physicalcpu".as_ptr(),
+            (&raw mut cores).cast(),
+            &raw mut size,
+            ptr::null_mut(),
+            0,
+        )
+    } == 0;
+    if known && cores > 0 { cores as usize } else { 0 }
+}
+
+#[cfg(windows)]
+pub fn physical_cores() -> usize {
+    unsafe extern "system" {
+        fn GetLogicalProcessorInformationEx(relationship: c_int, buffer: *mut u8, length: *mut u32) -> c_int;
+    }
+    const RELATION_PROCESSOR_CORE: c_int = 0;
+    let mut length = 0u32;
+    unsafe { GetLogicalProcessorInformationEx(RELATION_PROCESSOR_CORE, ptr::null_mut(), &raw mut length) };
+    let mut buffer = vec![0u8; length as usize];
+    if length == 0
+        || unsafe { GetLogicalProcessorInformationEx(RELATION_PROCESSOR_CORE, buffer.as_mut_ptr(), &raw mut length) }
+            == 0
+    {
+        return 0;
+    }
+    // Every record starts with `Relationship` and `Size`, 4 bytes each.
+    let (mut cores, mut offset) = (0, 0usize);
+    while offset + 8 <= length as usize {
+        let size = u32::from_ne_bytes(buffer[offset + 4..offset + 8].try_into().unwrap()) as usize;
+        if size == 0 {
+            break;
+        }
+        cores += 1;
+        offset += size;
+    }
+    cores
+}
+
+#[cfg(not(any(target_os = "linux", target_os = "macos", windows)))]
+pub fn physical_cores() -> usize {
+    0
+}
+
 /// `FunctionType` (`om_pm_interface.hpp`): one ODE equation.
 type TaskFn = unsafe extern "C" fn(*mut DATA, *mut threadData_t);
 
