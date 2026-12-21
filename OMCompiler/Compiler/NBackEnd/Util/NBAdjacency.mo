@@ -1627,7 +1627,7 @@ public
             (comp, virtual_members) := tpl;
             is_virtual := isSome(virtual_members);
             eqns      := StrongComponent.getEquations(comp);
-            var_crefs := StrongComponent.getVariableCrefs(comp);
+            var_crefs := sparsityForElements(comp, StrongComponent.getVariableCrefs(comp));
 
             // the variables of the loop are virtual columns, its equations virtual rows
             loop_vvars := UnorderedSet.new(ComponentRef.hash, ComponentRef.isEqual);
@@ -2447,6 +2447,53 @@ public
       input ComponentRef cref;
       output Boolean b = List.any(list(Expression.containsCref(Subscript.toExp(s), iter) for s guard(not Subscript.isWhole(s)) in ComponentRef.subscriptsAllFlat(cref)), Util.id);
     end sparsityCrefHasIteratorNamed;
+
+    function sparsityForElements
+      "the elements a for-equation of records or tuples solves, e.g. r.a[i] and r.b[i] for
+      r[i] = f(x[i]), so that they have the iterators of its dependencies"
+      input StrongComponent comp;
+      input output list<ComponentRef> crefs;
+    protected
+      list<ComponentRef> lhs;
+    algorithm
+      lhs := match StrongComponent.removeAlias(comp)
+        local
+          Slice<EquationPointer> eqn;
+        case StrongComponent.MULTI_COMPONENT(eqn = eqn) then match Pointer.access(Slice.getT(eqn))
+          local
+            Equation body;
+          case Equation.FOR_EQUATION(body = {body}) then match body
+            case Equation.RECORD_EQUATION() then UnorderedSet.toList(Expression.extractCrefs(body.lhs));
+            case Equation.ARRAY_EQUATION()  then UnorderedSet.toList(Expression.extractCrefs(body.lhs));
+            case Equation.SCALAR_EQUATION() then UnorderedSet.toList(Expression.extractCrefs(body.lhs));
+            else {};
+          end match;
+          else {};
+        end match;
+        else {};
+      end match;
+      if not listEmpty(lhs) then
+        crefs := list(sparsityForElement(c, lhs) for c in crefs);
+      end if;
+    end sparsityForElements;
+
+    function sparsityForElement
+      input output ComponentRef cref;
+      input list<ComponentRef> lhs;
+    protected
+      ComponentRef stripped;
+    algorithm
+      for c in lhs loop
+        stripped := ComponentRef.stripSubscriptsAll(c);
+        if ComponentRef.isEqual(stripped, cref) then
+          cref := c;
+          return;
+        elseif ComponentRef.isCref(ComponentRef.rest(cref)) and ComponentRef.isEqual(stripped, ComponentRef.rest(cref)) then
+          cref := ComponentRef.mergeSubscripts(ComponentRef.subscriptsAllFlat(c), cref);
+          return;
+        end if;
+      end for;
+    end sparsityForElement;
 
     function sparsityLoopSolved
       "the elements an algebraic loop solves of the given variables, other elements can be solved
@@ -3950,16 +3997,23 @@ public
       output Boolean b = false;
     protected
       list<ComponentRef> stripped = list(ComponentRef.stripSubscriptsAll(c) for c in var_crefs);
-      UnorderedSet<ComponentRef> elements = UnorderedSet.new(ComponentRef.hash, ComponentRef.isEqual);
-      ComponentRef d;
+      UnorderedMap<ComponentRef, ComponentRef> elements = UnorderedMap.new<ComponentRef>(ComponentRef.hash, ComponentRef.isEqual) "variable -> first element";
+      ComponentRef d, name;
+      Option<ComponentRef> first;
     algorithm
       for dep in deps loop
         d := UnorderedMap.getOrDefault(dep, origins, dep);
-        if List.contains(stripped, ComponentRef.stripSubscriptsAll(d), ComponentRef.isEqual) then
-          UnorderedSet.add(d, elements);
+        name := ComponentRef.stripSubscriptsAll(d);
+        if List.contains(stripped, name, ComponentRef.isEqual) then
+          first := UnorderedMap.get(name, elements);
+          if isNone(first) then
+            UnorderedMap.add(name, d, elements);
+          elseif not ComponentRef.isEqual(Util.getOption(first), d) then
+            b := true;
+            return;
+          end if;
         end if;
       end for;
-      b := UnorderedSet.size(elements) > 1;
     end sparsityIsRecurrence;
 
     function sparsityRowPositions
