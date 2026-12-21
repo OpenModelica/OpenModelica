@@ -4225,7 +4225,6 @@ dependencies = [
  "openmodelica_frontend_types",
  "openmodelica_loader",
  "openmodelica_simcode_types",
- "openmodelica_tpl",
  "openmodelica_util",
  "openmodelica_util_datatypes_basic",
 ]
@@ -4245,9 +4244,7 @@ dependencies = [
  "openmodelica_backend_pipeline",
  "openmodelica_backend_tools",
  "openmodelica_backend_types",
- "openmodelica_codegen",
  "openmodelica_codegen_c",
- "openmodelica_codegen_cfunctions",
  "openmodelica_codegen_cpp",
  "openmodelica_codegen_fmu",
  "openmodelica_codegen_fmu_c",
@@ -4270,8 +4267,6 @@ dependencies = [
  "openmodelica_simcode",
  "openmodelica_simcode_types",
  "openmodelica_simcode_util",
- "openmodelica_susan",
- "openmodelica_tpl",
  "openmodelica_util",
  "openmodelica_util_datatypes_basic",
 ]
@@ -4322,7 +4317,7 @@ dependencies = [
  "openmodelica_program_util",
  "openmodelica_simcode",
  "openmodelica_simcode_types",
- "openmodelica_tpl",
+ "openmodelica_text_writer",
  "openmodelica_util",
  "openmodelica_util_datatypes_basic",
 ]
@@ -4348,7 +4343,6 @@ dependencies = [
  "openmodelica_loader",
  "openmodelica_program_util",
  "openmodelica_simcode_types",
- "openmodelica_tpl",
  "openmodelica_util",
  "openmodelica_util_datatypes_basic",
 ]
@@ -4383,27 +4377,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "openmodelica_codegen"
-version = "0.1.0"
-dependencies = [
- "arcstr",
- "const-str",
- "loop_unwrap",
- "match_deref",
- "metamodelica",
- "openmodelica_ast",
- "openmodelica_backend_types",
- "openmodelica_codegen_util",
- "openmodelica_frontend_base",
- "openmodelica_frontend_dump",
- "openmodelica_frontend_types",
- "openmodelica_simcode_types",
- "openmodelica_tpl",
- "openmodelica_util",
- "openmodelica_util_datatypes_basic",
-]
-
-[[package]]
 name = "openmodelica_codegen_c"
 version = "0.1.0"
 dependencies = [
@@ -4414,38 +4387,13 @@ dependencies = [
  "metamodelica",
  "openmodelica_ast",
  "openmodelica_backend_types",
- "openmodelica_codegen",
- "openmodelica_codegen_cfunctions",
  "openmodelica_codegen_util",
  "openmodelica_frontend_base",
  "openmodelica_frontend_dump",
  "openmodelica_frontend_types",
  "openmodelica_simcode_types",
  "openmodelica_simcode_util",
- "openmodelica_tpl",
- "openmodelica_util",
- "openmodelica_util_datatypes_basic",
-]
-
-[[package]]
-name = "openmodelica_codegen_cfunctions"
-version = "0.1.0"
-dependencies = [
- "arcstr",
- "const-str",
- "loop_unwrap",
- "match_deref",
- "metamodelica",
- "openmodelica_ast",
- "openmodelica_backend_types",
- "openmodelica_codegen_util",
- "openmodelica_frontend",
- "openmodelica_frontend_base",
- "openmodelica_frontend_dump",
- "openmodelica_frontend_types",
- "openmodelica_simcode_types",
- "openmodelica_simcode_util",
- "openmodelica_tpl",
+ "openmodelica_text_writer",
  "openmodelica_util",
  "openmodelica_util_datatypes_basic",
 ]
@@ -4468,7 +4416,7 @@ dependencies = [
  "openmodelica_frontend_types",
  "openmodelica_simcode_types",
  "openmodelica_simcode_util",
- "openmodelica_tpl",
+ "openmodelica_text_writer",
  "openmodelica_util",
  "openmodelica_util_datatypes_basic",
 ]
@@ -4484,14 +4432,13 @@ dependencies = [
  "metamodelica",
  "openmodelica_ast",
  "openmodelica_backend_types",
- "openmodelica_codegen",
  "openmodelica_codegen_util",
  "openmodelica_frontend_base",
  "openmodelica_frontend_dump",
  "openmodelica_frontend_types",
  "openmodelica_simcode_types",
  "openmodelica_simcode_util",
- "openmodelica_tpl",
+ "openmodelica_text_writer",
  "openmodelica_util",
  "openmodelica_util_datatypes_basic",
 ]
@@ -4506,16 +4453,14 @@ dependencies = [
  "match_deref",
  "metamodelica",
  "openmodelica_ast",
- "openmodelica_codegen",
  "openmodelica_codegen_c",
- "openmodelica_codegen_cfunctions",
  "openmodelica_codegen_fmu",
  "openmodelica_codegen_util",
  "openmodelica_frontend_base",
  "openmodelica_frontend_dump",
  "openmodelica_frontend_types",
  "openmodelica_simcode_types",
- "openmodelica_tpl",
+ "openmodelica_text_writer",
  "openmodelica_util",
  "openmodelica_util_datatypes_basic",
 ]
@@ -4529,7 +4474,7 @@ dependencies = [
  "loop_unwrap",
  "match_deref",
  "metamodelica",
- "openmodelica_tpl",
+ "openmodelica_text_writer",
  "openmodelica_util_datatypes_basic",
 ]
 
@@ -4553,7 +4498,7 @@ dependencies = [
  "openmodelica_script_util",
  "openmodelica_simcode_types",
  "openmodelica_simcode_util",
- "openmodelica_tpl",
+ "openmodelica_text_writer",
  "openmodelica_util",
  "openmodelica_util_datatypes_basic",
 ]
@@ -4712,7 +4657,6 @@ dependencies = [
  "openmodelica_frontend_types",
  "openmodelica_loader",
  "openmodelica_script_util",
- "openmodelica_tpl",
  "openmodelica_util",
  "openmodelica_util_datatypes_basic",
 ]
@@ -5135,7 +5079,7 @@ dependencies = [
  "openmodelica_program_util",
  "openmodelica_simcode_types",
  "openmodelica_simcode_util",
- "openmodelica_tpl",
+ "openmodelica_text_writer",
  "openmodelica_util",
  "openmodelica_util_datatypes_basic",
 ]
@@ -5213,42 +5157,13 @@ dependencies = [
 ]
 
 [[package]]
-name = "openmodelica_susan"
+name = "openmodelica_text_writer"
 version = "0.1.0"
 dependencies = [
  "arcstr",
- "const-str",
- "loop_unwrap",
- "match_deref",
- "metamodelica",
- "openmodelica_error",
- "openmodelica_susan_index",
- "openmodelica_tpl",
- "openmodelica_util",
- "openmodelica_util_datatypes_basic",
- "serde_json",
-]
-
-[[package]]
-name = "openmodelica_susan_index"
-version = "0.1.0"
-dependencies = [
- "quote",
- "serde_json",
- "syn 3.0.10",
-]
-
-[[package]]
-name = "openmodelica_tpl"
-version = "0.1.0"
-dependencies = [
- "arcstr",
- "const-str",
- "loop_unwrap",
- "match_deref",
  "metamodelica",
  "openmodelica_util",
- "openmodelica_util_datatypes_basic",
+ "openmodelica_wasi",
 ]
 
 [[package]]

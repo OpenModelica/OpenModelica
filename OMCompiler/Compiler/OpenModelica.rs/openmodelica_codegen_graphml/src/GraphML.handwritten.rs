@@ -1,7 +1,6 @@
 // mmtorust-replaces: dumpGraph
 
 use super::*;
-use openmodelica_tpl::Tpl;
 
 pub fn dumpGraph(iGraphInfo: GraphInfo, iFileName: ArcStr) -> Result<()> {
     let mut attributes: Vec<&Attribute> = iGraphInfo.attributes.iter().collect();
@@ -46,7 +45,7 @@ pub fn dumpGraph(iGraphInfo: GraphInfo, iFileName: ArcStr) -> Result<()> {
         Ok(())
     })?;
     w.text("</graphml>");
-    Tpl::textFile(Tpl::stringText(w.out.into()), iFileName)
+    openmodelica_text_writer::write_file(&iFileName, w.out)
 }
 
 struct Dump<'a> {
@@ -316,8 +315,7 @@ fn font_style(style: &FontStyle) -> &'static str {
     }
 }
 
-/// Writes text with the layout of Tpl: indentation is written before the
-/// first text of a line.
+/// Writes text; the indentation is written before the first text of a line.
 struct W {
     out: String,
     ind: usize,
@@ -372,7 +370,7 @@ impl W {
         }
     }
 
-    /// Tpl.writeStr: each line of `s` is indented; "\r\n" becomes "\n".
+    /// Each line of `s` is indented; "\r\n" becomes "\n".
     fn s(&mut self, s: &str) {
         if !s.as_bytes().contains(&b'\n') {
             self.text(s);

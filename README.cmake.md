@@ -202,7 +202,7 @@ and the pinned nightly toolchain, not the stable one used for the Rust result fi
 `RUST_OMC_FAST_RELEASE=ON` builds the cargo release profile without LTO, with 16 codegen
 units and `opt-level` 1. The build is about twice as fast, but `omc` and the Rust
 simulation runtime run slower. Use it for development, not for packages. The build tools
-(mmtorust, susan) always use the release profile, and `omc` uses it with
+(mmtorust, ...) always use the release profile, and `omc` uses it with
 `RUST_OMC_PROFILE=release`.
 
 #### 4.1.3. OpenModelica/OMEdit Options

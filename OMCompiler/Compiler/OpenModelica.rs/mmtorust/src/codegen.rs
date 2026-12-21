@@ -1347,9 +1347,9 @@ impl GenCtx {
     }
 
     /// Cargo feature guarding references to an optional code-generation
-    /// *target* crate (C++/C/FMU/Susan). Such crates can be dropped from a
+    /// *target* crate (C++/C/FMU). Such crates can be dropped from a
     /// build that does not ship the corresponding runtime (no C++ runtime →
-    /// no `cpp`; the wasm build drops C/FMU/Susan as well). References to them
+    /// no `cpp`; the wasm build drops C/FMU as well). References to them
     /// from the always-built crates are wrapped in `#[cfg(feature = …)]` so
     /// the dependency becomes optional; see [`Self::gate_value`].
     ///
@@ -1357,7 +1357,7 @@ impl GenCtx {
     /// target crates: references among the gated crates (e.g. the FMU C
     /// export calling the C codegen) are compiled as a unit, so they never
     /// need gating. `rust_path` is an already-resolved Rust path such as
-    /// `CodegenC::translateModel` (head is the MM package name, looked up in
+    /// `CCodegen::writeDeclarations` (head is the MM package name, looked up in
     /// `crate_map`) or a fully-qualified `openmodelica_codegen_c::…` form.
     fn gated_feature_for_path(&self, rust_path: &str) -> Option<&'static str> {
         if self.current_crate.as_deref().map_or(false, crate_is_gated) {
@@ -1422,7 +1422,7 @@ impl GenCtx {
     /// `Arc<dyn Fn(..) -> Result<..>>` produced by referencing a gated crate's
     /// function (a bare fn-item, or a partial-application closure). Such a value
     /// is frequently bound to a local and called later (e.g. PartEval captures
-    /// `let __pe_b0 = <value>; … runTpl(__pe_b0.clone())`), so the disabled
+    /// `let __pe_b0 = <value>; … runTask(__pe_b0.clone())`), so the disabled
     /// branch must be a value of the *same* `Arc<dyn Fn>` type — bailing at
     /// construction (a `!`-typed block) would leave the binding's type
     /// unknowable (E0282). The stub closure bails/panics when *called* instead,
@@ -1456,7 +1456,7 @@ impl GenCtx {
 
 /// Cargo feature guarding an optional code-generation target crate, or `None`
 /// for crates that are always built. `openmodelica_codegen_cpp` is `cpp`; the
-/// modelDescription.xml templates are `codegen_fmu` and the FMU C
+/// modelDescription.xml writer is `codegen_fmu` and the FMU C
 /// export `codegen_fmu_c`, so the web omc can emit an FMU without the C code
 /// generator. Kept in sync with the `[features]` tables of
 /// `openmodelica_backend_main` and the `interface_to_crate` mapping in `MM.rs`.
@@ -1466,7 +1466,6 @@ fn feature_for_crate(crate_name: &str) -> Option<&'static str> {
         "openmodelica_codegen_c" => "codegen_c",
         "openmodelica_codegen_fmu" => "codegen_fmu",
         "openmodelica_codegen_fmu_c" => "codegen_fmu_c",
-        "openmodelica_susan" => "susan",
         _ => return None,
     })
 }
@@ -1852,7 +1851,7 @@ pub fn generate_all(hier: &InstanceHierarchy<'_>, output_dir: &str) -> std::io::
                 // `ErrorExt` declares only `external "C"` functions that
                 // implement OMC's per-thread error/warning message buffer.
                 // The generated `todo!()` stubs panic the moment any code
-                // path queries error counts (e.g. `Tpl::tplString*`), so we
+                // path queries error counts, so we
                 // hand-write the runtime in `openmodelica_util/src/ErrorExt.rs`
                 // and skip codegen for it here.
                 // `Print` is the per-thread print/error string buffer — every
@@ -1933,19 +1932,11 @@ pub fn generate_all(hier: &InstanceHierarchy<'_>, output_dir: &str) -> std::io::
             borrow_excluded.insert(q.clone());
         }
     }
-    let susan_pkgs = susan_packages(&hier.top_level);
-    let mut forced: crate::borrow_params::BorrowMasks = BTreeMap::new();
-    for (q, node) in &all_fns {
-        if q.split('.').next().is_some_and(|top| susan_pkgs.contains(top)) {
-            borrow_excluded.insert(q.clone());
-            forced.insert(q.clone(), susan_mask(node));
-        }
-    }
     let types = crate::borrow_params::Types {
         recursive: &hier.recursive_types,
         copy: &copy_type_qnames,
     };
-    let (masks, slots) = crate::borrow_params::analyze(&hier.top_level, &types, &borrow_excluded, &forced);
+    let (masks, slots) = crate::borrow_params::analyze(&hier.top_level, &types, &borrow_excluded);
     let n_params: usize = masks.values().map(|m| m.iter().filter(|b| **b).count()).sum();
     let n_slots: usize = slots.values().map(|m| m.iter().filter(|b| **b).count()).sum();
     println!(
@@ -1975,9 +1966,6 @@ pub fn generate_all(hier: &InstanceHierarchy<'_>, output_dir: &str) -> std::io::
                 None
             };
             let file_path = format!("{dir}/{name}.rs");
-            if susan_pkgs.contains(&**name) {
-                return Ok(());
-            }
             if trace_codegen {
                 eprintln!("[mmtorust] codegen start {file_path}");
             }
@@ -8122,8 +8110,7 @@ fn match_drop_columns(
                 // The binding must be arm-local: one that also names a
                 // function output or an enclosing-scope variable is written
                 // back by machinery that expects the pattern binding to
-                // exist. A case-local *is* fine — Susan declares its
-                // template variables that way, and the arm's `let` stands in
+                // exist. A case-local *is* fine — the arm's `let` stands in
                 // for the declaration — unless it carries an initializer,
                 // which is hoisted to a block around the whole match. And a
                 // guard runs before the arm body, so it cannot see the
@@ -11534,8 +11521,7 @@ fn emit_exp<'a>(
             // scrutinee type) or top-level value/function references that
             // typedexp already classified. Promoting a bare name would lift
             // a local pattern binding into a same-named imported function
-            // (e.g. `tell` bound by `case BT_FILE_TEXT(tell=tell)` getting
-            // resolved to `File.tell` because `Tpl.mo` imports `File`).
+            // (e.g. a binding `tell` getting resolved to `File.tell`).
             // Additionally skip when the first segment is a known local
             // binding even at length>1, in case a future change adds field
             // access on a pattern-bound record.
@@ -12196,7 +12182,7 @@ fn emit_exp<'a>(
                 emitted
             };
             // A reference to a function exported by a gated target crate
-            // (used as a value, e.g. `Arc::new(CodegenC::simulationFile_exo)`):
+            // (used as a value, e.g. `Arc::new(CCodegen::writeModelFile)`):
             // guard it so the crate can be dropped from the build. The feature
             // was captured above (before the `match` moved `var_str`). This is a
             // function *value*, so use `gate_fn_value` (a same-typed stub closure
@@ -12948,9 +12934,7 @@ fn emit_exp<'a>(
                 };
                 // A user-defined function shadows any same-named builtin. We
                 // must NOT fall through to `is_infallible_builtin` when the
-                // name resolves to a user function — e.g. `exp` in
-                // `Template.TplMain` is a recursive AST-printer, not the
-                // math exponential. Only consult the builtin table when the
+                // name resolves to a user function. Only consult the builtin table when the
                 // name didn't resolve to a user function in the hierarchy.
                 let infallible = match callee_qname.as_deref() {
                     Some(q) => ctx.is_known_infallible_user_fn(q, top_level),
@@ -12958,7 +12942,7 @@ fn emit_exp<'a>(
                 };
                 if infallible { call } else { ctx.q(&call) }
             };
-            // A direct call into a gated target crate (e.g. `TplMain::main(f)?`):
+            // A direct call into a gated target crate (e.g. `CCodegen::modelFiles()?`):
             // guard it so the crate is droppable. `func_str` is the resolved
             // callee path; its head is the target package. Const calls never
             // reference a target crate, so they pass through unwrapped.
@@ -13751,7 +13735,7 @@ fn emit_parteval<'a>(
         param_ty_strs.join(", ")
     );
     // Partial application of a gated target crate's function (e.g.
-    // `move |t, s| CodegenC::translateModel(t, s, …)`): guard the closure
+    // `move || CCodegen::writeModelFile(s, …)`): guard the closure
     // value so it bails/panics when the target is dropped. A PartEval is a
     // function value bound into a capture and called later, so use the
     // same-typed stub-closure form (see [`GenCtx::gate_fn_value`]); a diverging
@@ -16990,8 +16974,7 @@ fn emit_call_arg_with_formal<'a>(
 
 /// Like [`resolve_call_qname`] but only accepts qnames that point at a real
 /// function-typed node. Used when the bare call name collides with an in-scope
-/// non-function local (typically an output parameter — see
-/// `TplAbsyn.isAlwaysMatchedBool`, whose output `isAlwaysMatched` shadows the
+/// non-function local (typically an output parameter that shadows the
 /// sibling function of the same name). The plain `resolve_call_qname` returns
 /// the first hierarchy match, which for nested-children resolution (line ~5812
 /// in this file) is the output parameter itself — so we'd never escape the
@@ -17226,8 +17209,8 @@ fn resolve_call_qname<'a>(func: &str, ctx: &GenCtx, top_level: &'a BTreeMap<Stri
             return Some(resolved);
         }
         // For qualified calls whose head segment names a *nested* package or
-        // class of the current module (e.g. `CacheTree.add` from inside
-        // `TplParser`, where `CacheTree` is a nested package), walk outward
+        // class of the current module (e.g. `CacheTree.add`
+        // where `CacheTree` is a nested package), walk outward
         // from the current scope until we find a match. Without this, formals
         // and default values of inherited members of nested packages are
         // invisible at the call site (the default-injection path in emit_exp
@@ -19332,9 +19315,7 @@ fn emit_match<'a>(
                     // outer-arm local from inside a nested match arm (which seeds
                     // its own LocalEnv from ctx.fn_env_vars) would not find the
                     // name and would emit a shadowing `let` instead of a plain
-                    // reassignment. See Tpl.nextIter: txt2/haveToken declared in
-                    // the outer `match txt` locals and assigned inside an inner
-                    // `match listGet(...)` algorithm. Mirrors the MatchContinue
+                    // reassignment. Mirrors the MatchContinue
                     // path. Saved/restored alongside saved_fn_env_vars.
                     // Names bound by this arm's pattern; a case-local that is also a
                     // pattern variable must not be force-marked owned (see below).
@@ -27530,7 +27511,7 @@ fn emit_stmt<'a>(
                     // declaration (`ty_default_init_with_hier`) — is NOT left unset
                     // by an empty else fall-through: it keeps its pre-try value.
                     // E.g.
-                    // SimCodeMain.runTpl does `res := (false,{}); try … res := (true,…);
+                    // SimCodeMain.runTask does `res := (false,{}); try … res := (true,…);
                     // else end try;` and relies on the pre-try value surviving a
                     // template failure. Only a genuinely uninitialised output (a bare
                     // `let mut x;`) forces the failure path, because Rust would
@@ -28499,36 +28480,6 @@ fn ever_assigned_for_fn(node: &NameNode<'_>, stmts: &[typedexp::TypedStmt]) -> s
     }
     collect_assigned_vars_in_stmts(stmts, &mut ever_assigned);
     ever_assigned
-}
-
-/// The packages named in `MMTORUST_SUSAN_RUST` (comma separated) are written
-/// by Susan's Rust backend; mmtorust only compiles their callers, against
-/// Susan's calling convention.
-pub(crate) fn susan_packages(top_level: &BTreeMap<String, NameNode<'_>>) -> BTreeSet<String> {
-    let Ok(list) = std::env::var("MMTORUST_SUSAN_RUST") else {
-        return BTreeSet::new();
-    };
-    list.split(',')
-        .map(str::trim)
-        .filter(|p| top_level.contains_key(*p))
-        .map(String::from)
-        .collect()
-}
-
-/// Susan's convention: `Tpl.Text` by value, Integer/Real/Boolean by copy, the
-/// rest borrowed.
-pub(crate) fn susan_mask(node: &NameNode<'_>) -> Vec<bool> {
-    let Ty::Function { inputs, .. } = &node.ty else {
-        return vec![];
-    };
-    inputs
-        .iter()
-        .map(|i| match &i.ty {
-            Ty::I32 | Ty::F64 | Ty::Bool => false,
-            Ty::RustStruct(n) | Ty::RustEnum(n) | Ty::AliasTo(n) if n == "Tpl.Text" => false,
-            _ => true,
-        })
-        .collect()
 }
 
 pub(crate) fn collect_all_function_nodes<'a>(
@@ -31150,8 +31101,8 @@ format!("Arc<dyn ::std::ops::Fn({ins}) -> Result<{}> + 'static>", fmt_ty(output,
             // it into a Rust path so callers in other modules can name the type.
             // Inside its own module the doubled `Mod::Mod` is what callers in
             // other crates write today — we keep the path uniform rather than
-            // collapse the doubling, matching how user code (e.g. `Tpl.mo`)
-            // writes `File.File` to reference the type.
+            // collapse the doubling, matching how MetaModelica code writes
+            // `File.File` to reference the type.
             let dotted = qname.as_str();
             ctx.shorten(dotted)
         }
@@ -31202,7 +31153,7 @@ fn component_fields<'a>(c: &'a MM::Class, children: &'a BTreeMap<String, NameNod
 /// Same as [`component_fields`] but also returns each component's original
 /// AST `TypeSpec`. The TypeSpec lets the emitter recover the type *name as
 /// written* (e.g. `Key`, `Value`) rather than its fully resolved Rust type
-/// (e.g. `ArcStr`, `metamodelica::List<TplAbsyn::ASTDef>`). This is what
+/// (e.g. `ArcStr`, `metamodelica::List<DAE::Exp>`). This is what
 /// lets uniontype record fields reference sibling type aliases instead of
 /// inlining the resolved type — keeping the generated code stable across
 /// future redeclarations of the alias.

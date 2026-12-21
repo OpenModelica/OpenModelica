@@ -121,8 +121,7 @@ some directories feed several crates:
 | `NFFrontEnd/`               | `nf_frontend` (all `NF*` modules); `NFApi.mo` → `nf_api`                                                                                      |
 | `BackEnd/`                  | `backend` (BackendDAE*, Matching, IndexReduction, Differentiate, ...), `backend_opt` (BackendDAEOptimize, Tearing, RemoveSimpleEquations, ...), `backend_pipeline` (BackendDAEPipeline, SymbolicJacobian, Initialization, ...), `backend_types` (BackendDAE, ZeroCrossings), `backend_util`, `backend_tools` |
 | `NBackEnd/`, `NSimCode/`    | `nbackend`                                                                                                                                   |
-| `SimCode/`                  | `simcode_types` (SimCode, SimCodeVar, ...), `simcode_util`, `codegen_util`, `simcode` (SimCodeUtil), `backend_main` (SimCodeMain) |
-| `Template/*.tpl`            | the `codegen_*` crates; see below                                                                                                            |
+| `SimCode/`                  | `simcode_types` (SimCode, SimCodeVar, ...), `simcode_util`, `codegen_util`, `simcode` (SimCodeUtil), `backend_main` (SimCodeMain), `codegen_c`, `codegen_cpp`, `codegen_fmu`, `codegen_fmu_c` (see below) |
 | `Script/`                   | `backend_main` (CevalScript*, Interactive, ...), `backend_tools`, `script_util`, `program_util`, `frontend`                                  |
 | `Main/Main.mo`              | `backend_main`. The whole compiler is linked into `libopenmodelica_compiler` (`libOpenModelicaCompiler.so`, also loaded by OMEdit); the `omc` executable (`openmodelica` crate) is a thin launcher around it |
 | `Util/`                     | mostly `util` (Util, Flags, Error, System, Print, ...), `util_datatypes_basic` (List, Array, DoubleEnded), `ast_collections`, `openmodelica_error` (ErrorExt, ErrorTypes; also kept in git), plus a few in `frontend*`, `backend`, `script_util` |
@@ -132,15 +131,14 @@ some directories feed several crates:
 | `SimulationRuntime/c/meta/` | the MetaModelica runtime (lists, strings, arrays, builtin functions such as `listReverse`) is the hand-written `metamodelica` crate          |
 | `SimulationRuntime/c/`      | the Rust simulation runtime in `OMCompiler/SimulationRuntime/rust/` (solvers, result writers, ...)                                           |
 
-### Templates (Susan)
+### Code generators
 
-In the C build, `susan` turned `CodegenC.tpl` into `CodegenC.mo`, which omc
-then compiled. In the Rust build, `susan` writes Rust directly:
-`Template/CodegenC.tpl` becomes `openmodelica_codegen_c/src/CodegenC.rs`, and
-the crate again comes from the template's `__OpenModelica_Interface`
-(`codegen_c`, `codegen_cpp`, `codegen_fmu`, ...). mmtorust skips these
-packages. Template functions show up as `fn lm_61(...)` helpers and functions
-that thread `Tpl::Text` through `Tpl::writeTok(...)` calls.
+The C, C++ and FMU code generators are hand-written Rust. A package such as
+`SimCode/CCodegen.mo` declares the entry points as `external "C"` functions,
+and `openmodelica_codegen_c/src/CCodegen.handwritten.rs` and the modules in
+`src/CCodegen/` implement them. They write the code with the `TextWriter` of
+`openmodelica_text_writer`, which handles the indentation, and its macros
+`wr!`, `txt!` and `cat!`.
 
 ### Hand-written Rust
 
@@ -353,7 +351,7 @@ Also visible here:
 
 | Need                                                    | Mechanism                                                                                                                         |
 | ------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------- |
-| Implement a few items of a package in Rust              | `<Package>.handwritten.rs` next to the generated file, with `// mmtorust-replaces: a b` and `// mmtorust-drops: c` header lines (examples: `openmodelica_util/src/Flags.handwritten.rs`, `openmodelica_tpl/src/Tpl.handwritten.rs`) |
+| Implement a few items of a package in Rust              | `<Package>.handwritten.rs` next to the generated file, with `// mmtorust-replaces: a b` and `// mmtorust-drops: c` header lines (example: `openmodelica_util/src/Flags.handwritten.rs`) |
 | A construct the Rust port does not need                 | `annotation(__OpenModelica_Retired = true)` on the class                                                                          |
 | A new `external "C"` function                           | implement it in the hand-written module and register it in `external_c_calls.rs`                                                  |
 | A translation bug                                       | fix `mmtorust/src/codegen.rs` / `typedexp.rs`. Run `cmake --build <build> --target rust_codegen` to regenerate, and compare with `MMTORUST_RUSTFMT=off` if you want the raw output |

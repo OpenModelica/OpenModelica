@@ -100,7 +100,7 @@ an image instead of installing the dependencies (see
 
 Install the build dependencies for Linux as described in
 [README.Linux.md](README.Linux.md#1-build-dependencies). Some parts of the build run on
-Linux (mmtorust, susan and the WebAssembly parts). With these dependencies, you can also
+Linux (mmtorust and the WebAssembly parts). With these dependencies, you can also
 build OpenModelica for Linux (see [5](#5-openmodelica-for-linux-in-wsl)).
 
 ### 2.2 Rust

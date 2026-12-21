@@ -6,7 +6,6 @@ edition = "2024"
 [dependencies]
 openmodelica_loader = { path = "../openmodelica_loader", default-features = false }
 openmodelica_backend.workspace = true
-openmodelica_tpl.workspace = true
 metamodelica.workspace = true
 openmodelica_ast.workspace = true
 openmodelica_backend_types.workspace = true

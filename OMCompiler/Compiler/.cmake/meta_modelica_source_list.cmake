@@ -76,17 +76,6 @@ set(OMC_MM_ALWAYS_SOURCES
     ${CMAKE_CURRENT_SOURCE_DIR}/Script/SymbolTable.mo
     ${CMAKE_CURRENT_SOURCE_DIR}/Script/InteractiveUtil.mo
 
-# Only files needed for compiling MetaModelica
-# "Template";
-    ${OMC_GENERATED_MO_DIR}/Template/CodegenCFunctions.mo
-    ${CMAKE_CURRENT_SOURCE_DIR}/Template/CodegenWasmJit.mo
-    ${OMC_GENERATED_MO_DIR}/Template/CodegenUtil.mo
-    ${CMAKE_CURRENT_SOURCE_DIR}/Template/TplAbsyn.mo
-    ${OMC_GENERATED_MO_DIR}/susan_codegen/TplCodegen.mo
-    ${CMAKE_CURRENT_SOURCE_DIR}/Template/TplMain.mo
-    ${CMAKE_CURRENT_SOURCE_DIR}/Template/Tpl.mo
-    ${CMAKE_CURRENT_SOURCE_DIR}/Template/TplParser.mo
-
   # Only files needed for compiling MetaModelica
   # "Global";
     ${CMAKE_CURRENT_SOURCE_DIR}/Global/Global.mo
@@ -356,6 +345,9 @@ set(OMC_MM_BACKEND_SOURCES
 
     ${CMAKE_CURRENT_SOURCE_DIR}/SimCode/FMUExport.mo
     ${CMAKE_CURRENT_SOURCE_DIR}/SimCode/FMUExportC.mo
+    ${CMAKE_CURRENT_SOURCE_DIR}/SimCode/CCodegen.mo
+    ${CMAKE_CURRENT_SOURCE_DIR}/SimCode/CodegenWasmJit.mo
+    ${CMAKE_CURRENT_SOURCE_DIR}/SimCode/CodegenWasmJitFunctions.mo
     ${CMAKE_CURRENT_SOURCE_DIR}/SimCode/CppCodegen.mo
     ${CMAKE_CURRENT_SOURCE_DIR}/SimCode/ParamDeps.mo
     ${CMAKE_CURRENT_SOURCE_DIR}/SimCode/SerializeFmuInit.mo
@@ -368,10 +360,6 @@ set(OMC_MM_BACKEND_SOURCES
     ${CMAKE_CURRENT_SOURCE_DIR}/SimCode/SimCodeCodegenUtil.mo
     ${CMAKE_CURRENT_SOURCE_DIR}/SimCode/SimCodeUtilShared.mo
     ${CMAKE_CURRENT_SOURCE_DIR}/SimCode/ReduceDAE.mo
-
-    ${OMC_GENERATED_MO_DIR}/Template/CodegenC.mo
-    ${OMC_GENERATED_MO_DIR}/Template/CodegenUtilSimulation.mo
-    ${CMAKE_CURRENT_SOURCE_DIR}/Template/CodegenWasmJitFunctions.mo
 
     ${CMAKE_CURRENT_SOURCE_DIR}/Util/Autoconf.mo
     ${CMAKE_CURRENT_SOURCE_DIR}/Util/AvlTreeString.mo

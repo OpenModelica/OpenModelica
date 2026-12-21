@@ -5,7 +5,7 @@ edition = "2024"
 
 [dependencies]
 metamodelica.workspace = true
-openmodelica_tpl.workspace = true
+openmodelica_text_writer.workspace = true
 openmodelica_util_datatypes_basic.workspace = true
 const-str.workspace = true
 arcstr.workspace = true

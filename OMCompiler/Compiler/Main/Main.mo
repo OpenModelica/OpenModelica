@@ -73,7 +73,6 @@ import StackOverflow;
 import SymbolTable;
 import System;
 import Testsuite;
-import TplMain;
 import Util;
 import ZeroMQ;
 
@@ -298,18 +297,6 @@ algorithm
   true := stringEq(last, "mos");
 end isModelicaScriptFile;
 
-protected function isCodegenTemplateFile
-  "Succeeds if filname end with .tpl"
-  input String filename;
-protected
-  list<String> lst;
-  String last;
-algorithm
-  lst := System.strtok(filename, ".");
-  last :: _ := listReverse(lst);
-  true := stringEq(last, "tpl");
-end isCodegenTemplateFile;
-
 protected function showErrors
   input String errorString;
   input String errorMessages;
@@ -480,13 +467,6 @@ algorithm
         showErrors(Print.getErrorString(), ErrorExt.printMessagesStr(false));
         // evaluate statements and print the result to stdout directly
         Interactive.evaluateToStdOut(stmts, true);
-      then
-        ();
-
-    case {f} /* A template file .tpl (in the Susan language)*/
-      algorithm
-        isCodegenTemplateFile(f);
-        TplMain.main(f, Flags.getConfigString(Flags.TPL_OUTPUT_DIR));
       then
         ();
 

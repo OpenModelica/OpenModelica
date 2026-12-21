@@ -36,19 +36,11 @@
 encapsulated package SimCode
 " file:        SimCode.mo
   package:     SimCode
-  description: Code generation using Susan templates
+  description: The input of the code generators
 
 
   The entry points to this module are the translateModel function and the
   translateFunctions function.
-
-  Except for the entry points, the only other public functions are those that
-  can be imported and called from templates.
-
-  The number of imported functions should be kept as low as possible. Today
-  some of them are needed to generate target code from templates. More careful
-  design of data structures passed to templates should reduce the number of
-  imported functions needed.
 
   Many of the functions in this module were originally copied from the Codegen
   and SimCodegen modules.
@@ -143,7 +135,7 @@ constant JacobianMatrix emptyJacobian = JAC_MATRIX({}, {}, "", Sparsity.EMPTY(),
 
 
 uniontype SimCode
-  "Root data structure containing information required for templates to
+  "Root data structure containing the information required to
   generate simulation code for a Modelica model."
   record SIMCODE
     ModelInfo modelInfo;
@@ -189,9 +181,8 @@ uniontype SimCode
     //maps each variable to an array of storage indices (with this information, arrays must not be unrolled) and a list for the array-dimensions
     //if the variable is not part of an array (if it is a scalar value), then the array has size 1
     HashTableCrIListArray.HashTable varToArrayIndexMapping;
-    //*** a protected section *** not exported to SimCodeTV
     HashTableCrILst.HashTable varToIndexMapping;
-    HashTableCrefToSimVar crefToSimVarHT "hidden from typeview - used by cref2simvar() for cref -> SIMVAR lookup available in templates.";
+    HashTableCrefToSimVar crefToSimVarHT "used by cref2simvar() for cref -> SIMVAR lookup";
     HashTable.HashTable crefToClockIndexHT "map variables to clock indices";
     Option<BackendMapping> backendMapping;
     //FMI 2.0 data for model structure
@@ -755,7 +746,7 @@ end FmiTerminal;
 
 public uniontype FmiTerminalMember
   record FMI_TERMINAL_MEMBER
-    DAE.ComponentRef variable "exported variable cref; template formats it exactly as in modelDescription.xml (e.g. bus.a)";
+    DAE.ComponentRef variable "exported variable cref; written exactly as in modelDescription.xml (e.g. bus.a)";
     String memberName       "name within the terminal, e.g. a";
     String variableKind     "role of the member, derived from causality (input/output/...)";
   end FMI_TERMINAL_MEMBER;

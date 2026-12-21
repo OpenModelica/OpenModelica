@@ -7,7 +7,7 @@ use openmodelica_frontend_base::{Algorithm, ComponentReference};
 use openmodelica_frontend_dump::ElementSource;
 use openmodelica_frontend_types::{ClassInf, DAE};
 use openmodelica_simcode_types::SimCodeFunction::Context;
-use openmodelica_tpl::Tpl::TextWriter;
+use openmodelica_text_writer::{TextWriter, wr};
 use openmodelica_util::{Error, Flags, System};
 
 use DAE::Exp as E;

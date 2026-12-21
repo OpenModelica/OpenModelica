@@ -474,7 +474,7 @@ void buildRustOMC() {
   stash name: 'omc-rust',
         includes: 'build/**,' +
                   'testsuite/flattening/modelica/ffi/FFITest/Resources/Library/**'
-  // The mmtorust/susan-generated .rs, so the unit-tests-rust stage runs cargo test
+  // The mmtorust-generated .rs, so the unit-tests-rust stage runs cargo test
   // without re-running codegen. stash reaches only inside the workspace, so stage
   // them there first, relative to the working copy root.
   sh """
@@ -898,7 +898,7 @@ void buildRustNightlyShared() {
       -DRUST_OMC_WASM_ARTIFACTS_OUT=${d}/wasm
   """
   withSccache {
-    // rust_codegen is susan + mmtorust + the Qt scripting API sources;
+    // rust_codegen is mmtorust + the Qt scripting API sources;
     // rust_wasm_artifacts are the wasm blobs and the FMU loaders. The compiler itself is deliberately not built here: every byte of
     // it is target-specific, so each target stage builds its own.
     sh "cmake --build build_cmake --parallel ${numPhysicalCPU()} --target rust_codegen rust_wasm_artifacts"

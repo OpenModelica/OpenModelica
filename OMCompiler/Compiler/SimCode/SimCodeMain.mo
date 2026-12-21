@@ -36,7 +36,7 @@
 encapsulated package SimCodeMain
 " file:        SimCodeMain.mo
   package:     SimCodeMain
-  description: Code generation using Susan templates
+  description: Code generation
 
   The entry points to this module are the translateModel function and the
   translateFunctions function."
@@ -50,7 +50,6 @@ import BackendDAEUtil;
 import Ceval;
 import DAE;
 import UnorderedMap;
-import Tpl;
 import Values;
 import SimCode;
 import SimCodeFunction;
@@ -68,7 +67,7 @@ import NBackendDAE;
 import BackendVariable;
 import ClockIndexes;
 import CevalScriptBackend;
-import CodegenC;
+import CCodegen;
 import CppCodegen;
 import FMUExport;
 import FMUExportC;
@@ -374,49 +373,9 @@ algorithm
 end generateModelCodeNewBackend;
 
 protected
-partial function PartialRunTpl
+partial function CodegenTask
   output tuple<Boolean,list<String>> res;
-end PartialRunTpl;
-
-partial function FuncText
-  input Tpl.Text txt;
-  output Tpl.Text out_txt;
-end FuncText;
-
-function runTplWriteFile
-  extends PartialRunTpl;
-  input FuncText func;
-  input String file;
-protected
-  Integer nErr;
-algorithm
-  res := (false,{});
-  try
-    SimCodeCodegenUtil.resetFunctionIndex();
-    if Flags.isSet(Flags.GEN_DEBUG_SYMBOLS) then
-      Tpl.textFileConvertLines(Tpl.tplCallWithFailErrorNoArg(func), file);
-    else
-      nErr := Error.getNumErrorMessages();
-      Tpl.closeFile(Tpl.tplCallWithFailErrorNoArg(func,Tpl.redirectToFile(Tpl.emptyTxt, file)));
-      Tpl.failIfTrue(Error.getNumErrorMessages() > nErr);
-    end if;
-    res := (true,SimCodeUtil.getFunctionIndex());
-  else
-  end try;
-end runTplWriteFile;
-
-function runTpl
-  extends PartialRunTpl;
-  input FuncText func;
-algorithm
-  res := (false,{});
-  try
-    SimCodeCodegenUtil.resetFunctionIndex();
-    Tpl.tplCallWithFailErrorNoArg(func);
-    res := (true,SimCodeUtil.getFunctionIndex());
-  else
-  end try;
-end runTpl;
+end CodegenTask;
 
 protected function callTargetTemplatesAll
   "Generates the code of each --simCodeTarget. A further target writes the files
@@ -519,31 +478,29 @@ end extraTargetPrefix;
 
 // TODO: use another switch ... later make it first class option like -target or so
 protected function callTargetTemplates "
-  Generate target code by passing the SimCode data structure to templates."
+  Generate target code from the SimCode data structure."
   input SimCode.SimCode inSimCode;
   input String target;
 protected
   SimCode.SimCode simCode = if target == "C" or target == "wasm-jit" then SimCodeUtil.startValuesFromInitialEquations(inSimCode, fmu=false) else inSimCode;
   SimCode.SimCode infoSimCode "also has the initial equations that start values replace";
-  partial function Func
-    input Tpl.Text txt;
-    input SimCode.SimCode a_simCode;
-    output Tpl.Text out_txt;
-  end Func;
-  partial function FuncText
-    input Tpl.Text txt;
-    output Tpl.Text out_txt;
-  end FuncText;
-  partial function BoolFunc
-    input Tpl.Text txt;
-    input SimCode.SimCode a_simCode;
-    output Tpl.Text out_txt;
-  end BoolFunc;
-  Func func;
-  Tpl.Text txt;
+  function runTask
+    extends CodegenTask;
+    input Func func;
+    partial function Func
+    end Func;
+  algorithm
+    res := (false,{});
+    try
+      SimCodeCodegenUtil.resetFunctionIndex();
+      func();
+      res := (true,SimCodeUtil.getFunctionIndex());
+    else
+    end try;
+  end runTask;
 
   function runToStr
-    extends PartialRunTpl;
+    extends CodegenTask;
     input Func func;
     partial function Func
       output String str;
@@ -559,7 +516,7 @@ protected
   end runToStr;
 
   function runCodegenFunc
-    input PartialRunTpl func;
+    input CodegenTask func;
     output tuple<Boolean,list<String>> res;
   protected
     Boolean b;
@@ -598,10 +555,10 @@ algorithm
   () := match target
     local
       String str, guid;
-      list<PartialRunTpl> codegenFuncs;
+      list<CodegenTask> codegenFuncs;
       Integer numThreads, n;
       list<tuple<Boolean,list<String>>> res = {};
-      list<String> strs, tmp, matches, objects;
+      list<String> strs, tmp, matches, objects, files;
       Boolean lowered;
 
     case "Cpp"
@@ -637,45 +594,16 @@ algorithm
           System.removeFile(simCode.fileNamePrefix + "_paramdeps.bin");
         end if;
         if not lowered then
-          codegenFuncs := (function runTpl(func=function CodegenC.translateModel(in_a_simCode=simCode))) :: codegenFuncs;
-          for f in {
-            // external objects
-            (CodegenC.simulationFile_exo, "_01exo.c"),
-            // non-linear systems
-            (CodegenC.simulationFile_nls, "_02nls.c"),
-            (CodegenC.simulationFile_lsy, "_03lsy.c"),
-            (CodegenC.simulationFile_set, "_04set.c"),
-            (CodegenC.simulationFile_evt, "_05evt.c"),
-            (CodegenC.simulationFile_inz, "_06inz.c"),
-            (CodegenC.simulationFile_dly, "_07dly.c"),
-            (CodegenC.simulationFile_bnd, "_08bnd.c"),
-            (CodegenC.simulationFile_alg, "_09alg.c"),
-            (CodegenC.simulationFile_asr, "_10asr.c"),
-            (CodegenC.simulationFile_jac, "_12jac.c"),
-            (CodegenC.simulationFile_jac_header, "_12jac.h"),
-            (CodegenC.simulationFile_opt, "_13opt.c"),
-            (CodegenC.simulationFile_opt_header, "_13opt.h"),
-            (CodegenC.simulationFile_lnz, "_14lnz.c"),
-            (CodegenC.simulationFile_syn, "_15syn.c"),
-            (CodegenC.simulationFile_dae, "_16dae.c"),
-            (CodegenC.simulationFile_dae_header, "_16dae.h"),
-            (CodegenC.simulationFile_spd, "_18spd.c"),
-            (CodegenC.simulationHeaderFile, "_model.h")
-          } loop
-            (func,str) := f;
-            codegenFuncs := (function runTplWriteFile(func=function func(a_simCode=simCode), file=simCode.fileNamePrefix + str)) :: codegenFuncs;
+          codegenFuncs := (function runTask(func=function CCodegen.writeDeclarations(simCode=simCode))) :: codegenFuncs;
+          files := CCodegen.modelFiles();
+          for str in files loop
+            codegenFuncs := (function runTask(func=function CCodegen.writeModelFile(simCode=simCode, guid=guid, suffix=str))) :: codegenFuncs;
             (n,matches) := System.regex(str, "\\(.*\\)[.]c$", 2, false, false);
-            if n==2 then
+            if n==2 and str <> ".c" then
               _::str::_ := matches;
               generatedObjects := AvlSetString.add(generatedObjects, simCode.fileNamePrefix + str + ".o\n");
             end if;
           end for;
-          for str in {"_11mix.o\n","_functions.o\n"} loop
-            generatedObjects := AvlSetString.add(generatedObjects, simCode.fileNamePrefix + str);
-          end for;
-          codegenFuncs := (function runTpl(func=function CodegenC.simulationFile_mixAndHeader(a_simCode=simCode, a_modelNamePrefix=simCode.fileNamePrefix))) :: codegenFuncs;
-          codegenFuncs := (function runTplWriteFile(func=function CodegenC.simulationFile(in_a_simCode=simCode, in_a_guid=guid, in_a_isModelExchangeFMU=""), file=simCode.fileNamePrefix + ".c")) :: codegenFuncs;
-          codegenFuncs := (function runTplWriteFile(func=function CodegenC.simulationFunctionsFile(a_filePrefix=simCode.fileNamePrefix, a_functions=simCode.modelInfo.functions, a_genericCalls=simCode.generic_loop_calls), file=simCode.fileNamePrefix + "_functions.c")) :: codegenFuncs;
         end if;
         for str in {"_info.json\n","_init.bin\n"} loop
           generatedObjects := AvlSetString.add(generatedObjects, simCode.fileNamePrefix + str);
@@ -714,7 +642,7 @@ algorithm
           end if;
         end for;
         // write the makefile last!
-        Tpl.closeFile(Tpl.tplCallWithFailError3(function CodegenC.simulationMakefile(in_a_nativeObjects=objects),Config.simulationCodeTarget(),simCode,strs,txt=Tpl.redirectToFile(Tpl.emptyTxt, simCode.fileNamePrefix+".makefile")));
+        CCodegen.writeMakefile(simCode, Config.simulationCodeTarget(), strs, objects);
       then ();
 
     case "wasm-jit" algorithm
@@ -759,7 +687,7 @@ protected function linearModelCode
   input SimCode.SimCode simCode;
   output String code;
 algorithm
-  code := if Autoconf.isWasm then "" else Tpl.tplString(CodegenC.simulationFile_lnz, simCode);
+  code := if Autoconf.isWasm then "" else CCodegen.linearModelCode(simCode);
 end linearModelCode;
 
 protected function writeExternalFunctionsFile
@@ -1139,7 +1067,7 @@ algorithm
 end finishFMUDirectory;
 
 protected function callTargetTemplatesFMU
-"Generate target code by passing the SimCode data structure to templates."
+"Generate target code from the SimCode data structure."
   input SimCode.SimCode inSimCode;
   input String target;
   input String FMUVersion;
@@ -1427,7 +1355,9 @@ algorithm
         guid := System.getUUIDStr();
         nErr := Error.getNumErrorMessages();
         FMUExportC.translateModel(simCode, guid, FMUVersion, FMUType, model_desc_src_files);
-        Tpl.failIfTrue(Error.getNumErrorMessages() > nErr);
+        if Error.getNumErrorMessages() > nErr then
+          fail();
+        end if;
         finishFMUDirectory(simCode, program, fmutmp, FMUVersion);
 
         // Add the _part*.c files to the list of source files. We do not know how many of them there are until

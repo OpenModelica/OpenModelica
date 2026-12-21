@@ -12,7 +12,7 @@ use openmodelica_frontend_types::DAE;
 use openmodelica_simcode_types::SimCode::{ClockedPartition, SimEqSystem};
 use openmodelica_simcode_types::SimCodeFunction::Context;
 use openmodelica_simcode_types::SimCodeVar::{AliasVariable, SimVar};
-use openmodelica_tpl::Tpl::TextWriter;
+use openmodelica_text_writer::{TextWriter, wr};
 use openmodelica_util::Flags;
 
 type W = TextWriter;

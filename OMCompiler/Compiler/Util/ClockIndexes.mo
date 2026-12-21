@@ -38,7 +38,7 @@ encapsulated package ClockIndexes
   package:     ClockIndexes
   description: Clock indexes used by the real-time clocks in a separate
     package to ease customisation (different indexes depending on
-    back-end). Compiled as a utility package since Susan uses timers.
+    back-end).
 
 "
 

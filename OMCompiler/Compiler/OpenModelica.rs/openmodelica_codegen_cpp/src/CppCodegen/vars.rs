@@ -8,7 +8,7 @@ use openmodelica_backend_types::BackendDAE;
 use openmodelica_codegen_util::SimCodeCodegenUtil as U;
 use openmodelica_frontend_types::{ClassInf, DAE};
 use openmodelica_simcode_types::SimCodeVar::SimVar;
-use openmodelica_tpl::Tpl::TextWriter;
+use openmodelica_text_writer::{TextWriter, wr};
 use openmodelica_util::Util;
 use openmodelica_util_datatypes_basic::List as L;
 

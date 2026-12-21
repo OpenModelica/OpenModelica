@@ -6,7 +6,7 @@
 //!
 //! Real Fortran passes a hidden length after every `CHARACTER*(*)`, but OMC's C
 //! target declares them as a bare `char*` (`extTypeF77` in
-//! `CodegenCFunctions.tpl` yields `char`, and `extFunDefArgF77` adds no length),
+//! `CCodegen` yields `char`, and adds no length),
 //! relying on LAPACK reading only the first character through `LSAME`. These
 //! entry points match that: `*const c_char`, no length, first byte only. That
 //! also means they never need the string NUL-terminated.

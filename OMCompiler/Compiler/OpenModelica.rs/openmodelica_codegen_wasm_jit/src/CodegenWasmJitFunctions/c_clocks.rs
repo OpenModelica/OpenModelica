@@ -1,4 +1,4 @@
-//! The clocks of `simulationFile_syn` (CodegenC.tpl) in a C model.
+//! The clocks of `CCodegen/synchronous.rs` in a C model.
 
 use super::c_data::abi::{BASECLOCK_DATA, CLOCK_STATS, DATA, RATIONAL, SIMULATION_INFO, SUBCLOCK_DATA};
 use super::*;

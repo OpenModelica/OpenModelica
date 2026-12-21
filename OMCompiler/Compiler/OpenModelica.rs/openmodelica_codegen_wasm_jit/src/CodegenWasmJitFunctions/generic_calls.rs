@@ -1,6 +1,6 @@
 //! The new backend's non-scalarized array equations: a `SimGenericCall` body
 //! plus the iterators to run it over. C emits the body as `genericCall_<n>` and
-//! calls it from the loops (`CodegenC.tpl:equationGenericAssign`); here it is
+//! calls it from the loops (`equation_generic_assign` of `CCodegen`); here it is
 //! inlined, the way `SES_IFEQUATION` inlines its branches.
 
 use metamodelica::Result;
@@ -73,7 +73,7 @@ pub(crate) fn emit_entwined_assign(
 
 /// `SES_ENTWINED_ASSIGN` with a `direction`: `call_order` is one period `k` and
 /// each call runs its equation's body for `i = direction * k + offset` if `i` is
-/// within its bounds, like `CodegenC.tpl:equationEntwinedAssign`. A scalar call
+/// within its bounds, like `equation_entwined_assign` of `CCodegen`. A scalar call
 /// runs before or after the call of its period entry for one iteration value,
 /// relative to the start (`position >= 0`) or stop of that entry's range.
 pub(crate) fn emit_resizable_entwined_assign(

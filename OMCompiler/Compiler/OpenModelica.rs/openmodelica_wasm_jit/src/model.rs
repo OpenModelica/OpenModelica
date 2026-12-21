@@ -316,7 +316,7 @@ pub const EXT_CALL_PREFIX: &str = "omc_ext_call_";
 pub const EXT_REC_PREFIX: &str = "omc_ext_rec_";
 
 /// Prologue of a translation unit built from `Include` C sources. `size_t` is the
-/// specification's array-dimension type (CodegenC's `SIMEXTARGSIZE`), so the
+/// specification's array-dimension type (the C code's `SIMEXTARGSIZE`), so the
 /// sources cannot spell their own prototypes without it. Nothing else belongs
 /// here — a source needing more gets it from `--cflags` as `-include`. Not
 /// `openmodelica.h`: the C target adds it, but it reaches `setjmp.h`, which does

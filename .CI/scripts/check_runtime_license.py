@@ -31,7 +31,7 @@ Exception-list format (one entry per line):
 Supported file types and their expected comment style:
   C/C++   .c .h .h.in .cpp .cc .cxx .inc .inl .hpp .cl .g .qss /* block comment */
   Python  .py .pro .pri                                        # line comments
-  Modelica .mo .mos .tpl                                       /* block */ or // line comments
+  Modelica .mo .mos                                            /* block */ or // line comments
 """
 
 from __future__ import annotations
@@ -207,7 +207,7 @@ OSMC_PL_1_8_RUNTIME_LICENSE_TEXT_C = f"""
 
 C_STYLE_EXTS = frozenset({".c", ".h", ".h.in", ".cpp", ".cpp.in", ".cc", ".cxx", ".inc", ".inl", ".hpp", ".cl", ".g", ".qss"})
 PYTHON_EXTS = frozenset({".py", ".pro", ".pri"})
-MODELICA_EXTS = frozenset({".mo", ".mos", ".tpl"})
+MODELICA_EXTS = frozenset({".mo", ".mos"})
 
 SUPPORTED_EXTS = C_STYLE_EXTS | PYTHON_EXTS | MODELICA_EXTS
 
