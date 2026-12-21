@@ -2420,7 +2420,7 @@ void MainWindow::showMessageBrowser()
   // In case user has tabbed the dock widgets then make Message Browser active.
   QList<QDockWidget*> tabifiedDockWidgetsList = tabifiedDockWidgets(mpMessagesDockWidget);
   if (tabifiedDockWidgetsList.size() > 0) {
-    tabifyDockWidget(tabifiedDockWidgetsList.at(0), mpMessagesDockWidget);
+    mpMessagesDockWidget->raise();
   }
 }
 
@@ -2488,7 +2488,7 @@ void MainWindow::showSearchBrowser()
   // In case user has tabbed the dock widgets then make searchwidget active when ctrl+h is pressed.
   QList<QDockWidget*> tabifiedDockWidgetsList = tabifiedDockWidgets(mpSearchDockWidget);
   if (tabifiedDockWidgetsList.size() > 0) {
-    tabifyDockWidget(tabifiedDockWidgetsList.at(0), mpSearchDockWidget);
+    mpSearchDockWidget->raise();
   }
   mpSearchWidget->getSearchStringComboBox()->lineEdit()->selectAll();
   mpSearchWidget->getSearchStringComboBox()->lineEdit()->setFocus(Qt::ActiveWindowFocusReason);
@@ -5418,7 +5418,7 @@ void MainWindow::switchToModelingPerspective()
   // In case user has tabbed the dock widgets then make LibraryWidget active.
   QList<QDockWidget*> tabifiedDockWidgetsList = tabifiedDockWidgets(mpLibraryDockWidget);
   if (tabifiedDockWidgetsList.size() > 0) {
-    tabifyDockWidget(tabifiedDockWidgetsList.at(0), mpLibraryDockWidget);
+    mpLibraryDockWidget->raise();
   }
 #if !defined(__EMSCRIPTEN__)
   mpStackFramesDockWidget->hide();
@@ -5472,7 +5472,7 @@ void MainWindow::switchToPlottingPerspective()
   // In case user has tabbed the dock widgets then make VariablesWidget active.
   QList<QDockWidget*> tabifiedDockWidgetsList = tabifiedDockWidgets(mpVariablesDockWidget);
   if (tabifiedDockWidgetsList.size() > 0) {
-    tabifyDockWidget(tabifiedDockWidgetsList.at(0), mpVariablesDockWidget);
+    mpVariablesDockWidget->raise();
   }
 #if !defined(__EMSCRIPTEN__)
   mpStackFramesDockWidget->hide();
@@ -5500,7 +5500,7 @@ void MainWindow::switchToAlgorithmicDebuggingPerspective()
   // In case user has tabbed the dock widgets then make LibraryWidget active.
   QList<QDockWidget*> tabifiedDockWidgetsList = tabifiedDockWidgets(mpLibraryDockWidget);
   if (tabifiedDockWidgetsList.size() > 0) {
-    tabifyDockWidget(tabifiedDockWidgetsList.at(0), mpLibraryDockWidget);
+    mpLibraryDockWidget->raise();
   }
 #if !defined(__EMSCRIPTEN__)
   mpStackFramesDockWidget->show();
