@@ -745,12 +745,23 @@ pub struct SPATIAL_DISTRIBUTION_DATA {
     pub needsHistory: modelica_boolean,
 }
 
+/// `simulation_data.h`'s `OMC_CACHE_LINE_SIZE`.
+pub const OMC_CACHE_LINE_SIZE: usize = 64;
+
+/// The length of `SOLVE_FLAGS::padding`. A literal, because the build script of the
+/// wasm-jit code generator reads only a literal or a named literal constant as an
+/// array length; the assertion below keeps it in step with the C expression.
+pub const SOLVE_FLAGS_PADDING: usize = 56;
+
 #[repr(C)]
 pub struct SOLVE_FLAGS {
     pub solveContinuous: modelica_boolean,
     pub noThrowDivZero: modelica_boolean,
-    pub padding: [c_char; 56],
+    pub padding: [c_char; SOLVE_FLAGS_PADDING],
 }
+
+const _: () = assert!(SOLVE_FLAGS_PADDING == OMC_CACHE_LINE_SIZE - 2 * core::mem::size_of::<modelica_boolean>());
+const _: () = assert!(core::mem::size_of::<SOLVE_FLAGS>() == OMC_CACHE_LINE_SIZE);
 
 #[repr(C)]
 pub struct SIMULATION_INFO {

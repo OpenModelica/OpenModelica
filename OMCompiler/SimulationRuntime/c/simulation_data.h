@@ -905,13 +905,19 @@ typedef struct SPATIAL_DISTRIBUTION_DATA {
   modelica_boolean needsHistory;
 } SPATIAL_DISTRIBUTION_DATA;
 
+/* The size of a cache line the runtime assumes when it keeps the data of two threads apart. */
+#define OMC_CACHE_LINE_SIZE 64
+
 /* The solve flags of one worker thread. A solve writes them, so each has its own cache line. */
 typedef struct SOLVE_FLAGS
 {
   modelica_boolean solveContinuous;
   modelica_boolean noThrowDivZero;
-  char padding[64 - 2 * sizeof(modelica_boolean)];
+  char padding[OMC_CACHE_LINE_SIZE - 2 * sizeof(modelica_boolean)];
 } SOLVE_FLAGS;
+
+/* Fails to compile if SOLVE_FLAGS is not exactly one cache line (C and C++, no static_assert needed). */
+typedef char omc_solve_flags_is_one_cache_line[sizeof(SOLVE_FLAGS) == OMC_CACHE_LINE_SIZE ? 1 : -1];
 
 typedef struct SIMULATION_INFO
 {
