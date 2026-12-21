@@ -4524,6 +4524,7 @@ void freeTTransform(T_TRANSFORM *t_transform)
  */
 void freeButcherTableau(BUTCHER_TABLEAU* tableau)
 {
+  if (tableau == NULL) return;
   free(tableau->c);
   free(tableau->A);
   free(tableau->b);

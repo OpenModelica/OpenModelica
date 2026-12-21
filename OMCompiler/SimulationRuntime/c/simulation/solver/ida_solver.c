@@ -183,16 +183,17 @@ int ida_solver_initial(DATA* data, threadData_t *threadData,
   /* Instantiate IDA solver object */
   /* Create the SUNDIALS context every other SUNDIALS object is created with */
   flag = SUNContext_Create(SUN_COMM_NULL, &idaData->sunctx);
-  assertStreamPrint(threadData, flag == SUN_SUCCESS, "SUNDIALS_ERROR: SUNContext_Create failed.");
+  assertStreamReturn(threadData, flag == SUN_SUCCESS, -1, "SUNDIALS_ERROR: SUNContext_Create failed.");
   sundialsSilenceLogger(idaData->sunctx);
 
   /* Set error handler */
   flag = SUNContext_PushErrHandler(idaData->sunctx, sundialsErrorHandlerFunction, idaData);
-  assertStreamPrint(threadData, flag == SUN_SUCCESS, "SUNDIALS_ERROR: SUNContext_PushErrHandler failed.");
+  assertStreamReturn(threadData, flag == SUN_SUCCESS, -1, "SUNDIALS_ERROR: SUNContext_PushErrHandler failed.");
 
   idaData->ida_mem = IDACreate(idaData->sunctx);
   if (idaData->ida_mem == NULL) {
-    throwStreamPrint(threadData, "##IDA## Initialization of IDA solver failed!");
+    raiseStreamPrint(threadData, "##IDA## Initialization of IDA solver failed!");
+    return -1;
   }
 
   idaData->residualFunction = residualFunctionIDA;
@@ -361,7 +362,8 @@ int ida_solver_initial(DATA* data, threadData_t *threadData,
         }
         messageCloseWarning(OMC_LOG_SOLVER);
       }
-      throwStreamPrint(threadData,"unrecognized ida linear solver method %s", (const char*)omc_flagValue[FLAG_IDA_LS]);
+      raiseStreamPrint(threadData,"unrecognized ida linear solver method %s", (const char*)omc_flagValue[FLAG_IDA_LS]);
+      return -1;
     }
   } else {
     idaData->linearSolverMethod = IDA_LS_KLU;
@@ -386,7 +388,8 @@ int ida_solver_initial(DATA* data, threadData_t *threadData,
     idaData->jacobianMethod = COLOREDNUMJAC;
   }else if(idaData->jacobianMethod == INTERNALNUMJAC && idaData->linearSolverMethod == IDA_LS_KLU) {
     if ((!idaData->daeMode && jacobian->sparsePattern == NULL) || (idaData->daeMode && data->simulationInfo->daeModeData->sparsePattern == NULL)) {
-      throwStreamPrint(threadData, "##IDA## Internal Numerical Jacobians require a sparse pattern for the jacobian but no sparse pattern is generated.");
+      raiseStreamPrint(threadData, "##IDA## Internal Numerical Jacobians require a sparse pattern for the jacobian but no sparse pattern is generated.");
+      return -1;
     } else {
       warningStreamPrint(OMC_LOG_STDOUT, 0, "Internal Numerical Jacobians without coloring are currently not supported by IDA with KLU."
                                         " Colored numerical Jacobian will be used.");
@@ -406,7 +409,8 @@ int ida_solver_initial(DATA* data, threadData_t *threadData,
     idaData->J = NULL;
     idaData->linSol = SUNLinSol_SPGMR(idaData->y_linSol, SUN_PREC_NONE, idaData->N, idaData->sunctx);
     if (idaData->linSol == NULL) {
-      throwStreamPrint(threadData, "##IDA## In function SUNLinSol_SPGMR: Input incompatible.");
+      raiseStreamPrint(threadData, "##IDA## In function SUNLinSol_SPGMR: Input incompatible.");
+      return -1;
     }
     idaData->jacobianMethod = INTERNALNUMJAC;
     break;
@@ -414,7 +418,8 @@ int ida_solver_initial(DATA* data, threadData_t *threadData,
     idaData->J = NULL;
     idaData->linSol = SUNLinSol_SPBCGS(idaData->y_linSol, SUN_PREC_NONE, idaData->N, idaData->sunctx);
     if (idaData->linSol == NULL) {
-      throwStreamPrint(threadData, "##IDA## In function SUNLinSol_SPBCGS: Input incompatible.");
+      raiseStreamPrint(threadData, "##IDA## In function SUNLinSol_SPBCGS: Input incompatible.");
+      return -1;
     }
     idaData->jacobianMethod = INTERNALNUMJAC;
     break;
@@ -422,7 +427,8 @@ int ida_solver_initial(DATA* data, threadData_t *threadData,
     idaData->J = NULL;
     idaData->linSol = SUNLinSol_SPTFQMR(idaData->y_linSol, SUN_PREC_NONE, idaData->N, idaData->sunctx);
     if (idaData->linSol == NULL) {
-      throwStreamPrint(threadData, "##IDA## In function SUNLinSol_SPTFQMR: Input incompatible.");
+      raiseStreamPrint(threadData, "##IDA## In function SUNLinSol_SPTFQMR: Input incompatible.");
+      return -1;
     }
     idaData->jacobianMethod = INTERNALNUMJAC;
     break;
@@ -430,23 +436,26 @@ int ida_solver_initial(DATA* data, threadData_t *threadData,
     idaData->J = SUNDenseMatrix(idaData->N, idaData->N, idaData->sunctx);
     idaData->linSol = SUNLinSol_Dense(idaData->y_linSol, idaData->J, idaData->sunctx);
     if (idaData->linSol == NULL) {
-      throwStreamPrint(threadData, "##IDA## In function SUNLinSol_Dense: Input incompatible.");
+      raiseStreamPrint(threadData, "##IDA## In function SUNLinSol_Dense: Input incompatible.");
+      return -1;
     }
     break;
   case IDA_LS_KLU:
     /* Set KLU after initialized sparse pattern of the jacobian for nnz */
     if (idaData->NNZ < 0) {
-      throwStreamPrint(threadData, "##IDA## idaData->NNZ not set.");
+      raiseStreamPrint(threadData, "##IDA## idaData->NNZ not set.");
+      return -1;
     }
     idaData->J = SUNSparseMatrix(idaData->N, idaData->N, idaData->NNZ + idaData->N, SUN_CSC_MAT, idaData->sunctx);
     idaData->linSol = SUNLinSol_KLU(idaData->y_linSol, idaData->J, idaData->sunctx);
     if (idaData->linSol == NULL) {
-      throwStreamPrint(threadData, "##IDA## In function SUNLinSol_KLU: Input incompatible.");
+      raiseStreamPrint(threadData, "##IDA## In function SUNLinSol_KLU: Input incompatible.");
+      return -1;
     }
     break;
   default:
-    throwStreamPrint(threadData,"unrecognized linear solver method %s", (const char*)omc_flagValue[FLAG_IDA_LS]);
-    break;
+    raiseStreamPrint(threadData,"unrecognized linear solver method %s", (const char*)omc_flagValue[FLAG_IDA_LS]);
+    return -1;
   }
 
   flag = IDASetLinearSolver(idaData->ida_mem, idaData->linSol, idaData->J);
@@ -478,10 +487,10 @@ int ida_solver_initial(DATA* data, threadData_t *threadData,
       }
       break;
     default:
-      throwStreamPrint(threadData,"For the klu solver jacobian calculation method has to be one of %s, %s, %s or %s",
+      raiseStreamPrint(threadData,"For the klu solver jacobian calculation method has to be one of %s, %s, %s or %s",
                        JACOBIAN_METHOD_NAME[COLOREDSYMJAC], JACOBIAN_METHOD_NAME[COLOREDSYMJACADJ],
                        JACOBIAN_METHOD_NAME[BICOLOREDSYMJAC], JACOBIAN_METHOD_NAME[COLOREDNUMJAC]);
-      break;
+      return -1;
     }
   /* Use dense jacobian evaluation */
   } else {
@@ -499,10 +508,14 @@ int ida_solver_initial(DATA* data, threadData_t *threadData,
       break;
     case INTERNALNUMJAC:
       /* TODO: Set a preconditioner if possible */
+      if (omc_flag[FLAG_IDA_SCALING]) {
+        raiseStreamPrint(threadData, "##IDA## -idaScaling needs a Jacobian of OpenModelica, not -jacobian=%s.", JACOBIAN_METHOD_NAME[INTERNALNUMJAC]);
+        return -1;
+      }
       break;
     default:
-      throwStreamPrint(threadData,"unrecognized jacobian calculation method %s", (const char*)omc_flagValue[FLAG_JACOBIAN]);
-      break;
+      raiseStreamPrint(threadData,"unrecognized jacobian calculation method %s", (const char*)omc_flagValue[FLAG_JACOBIAN]);
+      return -1;
     }
   }
   infoStreamPrint(OMC_LOG_SOLVER, 0, "Jacobian is calculated by \"%s\"", JACOBIAN_METHOD_DESC[idaData->jacobianMethod]);
@@ -570,7 +583,7 @@ int ida_solver_initial(DATA* data, threadData_t *threadData,
   if (omc_flag[FLAG_INITIAL_STEP_SIZE]) {
     double initialStepSize = atof(omc_flagValue[FLAG_INITIAL_STEP_SIZE]);
 
-    assertStreamPrint(threadData, initialStepSize >= DASSL_STEP_EPS, "Selected initial step size %e is too small.", initialStepSize);
+    assertStreamReturn(threadData, initialStepSize >= DASSL_STEP_EPS, -1, "Selected initial step size %e is too small.", initialStepSize);
 
     flag = IDASetInitStep(idaData->ida_mem, initialStepSize);
     if (checkReturnFlag_SUNDIALS(flag, SUNDIALS_IDA_FLAG, "IDASetInitStep")) {
@@ -719,10 +732,6 @@ int ida_event_update(DATA* data, threadData_t *threadData)
   int flag;
   long nonLinIters;
   double init_h;
-
-  if (!compiledInDAEMode){
-    throwStreamPrint(threadData, "Function ida_event_update only callable in DAE mode");
-  }
 
   data->simulationInfo->needToIterate = 0 /* FALSE */;
 
@@ -1579,14 +1588,9 @@ static int callDenseJacobian(sunrealtype tt, sunrealtype cj, N_Vector yy,
   {
     retVal = jacColoredNumericalDense(tt, cj, yy, yp, rr, Jac, idaData);
   }
-  else if (idaData->jacobianMethod == COLOREDSYMJAC || idaData->jacobianMethod == SYMJAC
-           || idaData->jacobianMethod == COLOREDSYMJACADJ || idaData->jacobianMethod == BICOLOREDSYMJAC)
-  {
-    retVal = jacColoredSymbolicalDense(tt, cj, yy, yp, rr, Jac, idaData);
-  }
   else
   {
-    throwStreamPrint(threadData, "##IDA## Something went wrong while obtain Jacobian matrix.");
+    retVal = jacColoredSymbolicalDense(tt, cj, yy, yp, rr, Jac, idaData);
   }
 
   /* debug */
@@ -1848,10 +1852,6 @@ static int getScalingFactors(DATA* data, IDA_SOLVER* idaData, SUNMatrix inScaleM
     /*  choose the jacobian sparse vs. dense */
     if (idaData->linearSolverMethod == IDA_LS_KLU)
     {
-      if (idaData->NNZ < 0)
-      {
-        throwStreamPrint(NULL, "##IDA## idaData->NNZ not set.");
-      }
       if (idaData->scaleMatrix == NULL) {
         idaData->scaleMatrix = SUNSparseMatrix(idaData->N, idaData->N, idaData->NNZ + idaData->N, SUN_CSC_MAT, idaData->sunctx);
       }

@@ -211,6 +211,10 @@ int gbodef_allocateData(DATA *data, threadData_t *threadData, SOLVER_INFO *solve
   infoStreamPrint(OMC_LOG_SOLVER, 0, "Step control factor is set to %g", gbfData->tableau->fac);
 
   gbfData->ctrl_method = getControllerMethod(FLAG_MR_CTRL);
+  if (gbfData->ctrl_method == GB_CTRL_UNKNOWN) {
+    raiseStreamPrint(NULL, "Unknown step size control method.");
+    return -1;
+  }
   if (gbfData->ctrl_method == GB_CTRL_CNST) {
     warningStreamPrint(OMC_LOG_STDOUT, 0, "Constant step size not supported for inner integration. Using IController.");
     gbfData->ctrl_method = GB_CTRL_I;
@@ -447,6 +451,10 @@ int gbode_allocateData(DATA *data, threadData_t *threadData, SOLVER_INFO *solver
 
   // detect controller method
   gbData->ctrl_method = getControllerMethod(FLAG_SR_CTRL);
+  if (gbData->ctrl_method == GB_CTRL_UNKNOWN) {
+    raiseStreamPrint(NULL, "Unknown step size control method.");
+    return -1;
+  }
   gbData->currentErrorOrder = gbData->tableau->error_order;
   use_fhr = (modelica_boolean) omc_flag[FLAG_SR_CTRL_FHR];
   use_filter = getGBCtrlFilterValue();
