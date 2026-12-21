@@ -449,16 +449,10 @@ pub(super) fn record_fields(ty: &DAE::Type) -> Result<Option<Vec<RecField>>> {
     let mut out = Vec::with_capacity(declared.len());
     for (name, fty) in declared {
         let var = vars.iter().find(|v| v.name == name);
-        // A `[:,:]` field has its shape only at the use site, which is where C
-        // reads it (`var_lst |> v => constVarOrDaeExp(v, ...)`).
+        // A `[:,:]` or `[size(y, 1)]` field has its shape only at the use site,
+        // which is where C reads it (`var_lst |> v => constVarOrDaeExp(v, ...)`).
         let fty = match var {
-            Some(v)
-                if type_array_dims(&fty)
-                    .iter()
-                    .any(|d| matches!(&**d, DAE::Dimension::DIM_UNKNOWN)) =>
-            {
-                v.ty.clone()
-            }
+            Some(v) if use_site_dims(&fty, &v.ty) => v.ty.clone(),
             _ => fty,
         };
         out.push(RecField {
@@ -470,6 +464,16 @@ pub(super) fn record_fields(ty: &DAE::Type) -> Result<Option<Vec<RecField>>> {
         });
     }
     Ok(Some(out))
+}
+
+/// Whether a field declared with type `declared` takes the type `used` of its
+/// use site: always for an unknown dimension, and for another non-constant
+/// dimension if the use site has the same rank with constant dimensions.
+fn use_site_dims(declared: &DAE::Type, used: &DAE::Type) -> bool {
+    let (d, u) = (type_array_dims(declared), type_array_dims(used));
+    let constant = |x: &metamodelica::Ref<DAE::Dimension>| matches!(&**x, DAE::Dimension::DIM_INTEGER { .. });
+    d.iter().any(|x| matches!(&**x, DAE::Dimension::DIM_UNKNOWN))
+        || (!d.iter().all(constant) && d.len() == u.len() && u.iter().all(constant))
 }
 
 /// The field values of a record's default constructor, one owned value per field
