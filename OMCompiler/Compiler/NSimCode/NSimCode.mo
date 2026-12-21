@@ -81,6 +81,7 @@ protected
   import BackendDAE = NBackendDAE;
   import BackendUtil = NBBackendUtil;
   import NBPartitioning.ClockedInfo;
+  import Partitioning = NBPartitioning;
   import BEquation = NBEquation;
   import NBEquation.{Equation, EquationPointer, EquationPointers, EqData, Iterator};
   import NBEvents.EventInfo;
@@ -103,7 +104,6 @@ protected
   // Old SimCode imports
   import HashTableCrIListArray;
   import HashTableCrILst;
-  import HpcOmSimCode;
   import OldSimCode = SimCode;
   import OldSimCodeFunction = SimCodeFunction;
   import OldSimCodeFunctionUtil = SimCodeFunctionUtil;
@@ -231,7 +231,6 @@ public
       Option<OldSimCode.SimulationSettings> simulationSettingsOpt; // replace this with new struct
       String fileNamePrefix;//, fullPathPrefix "Used in FMI where files are generated in a special directory";
       //String fmuTargetName;
-      //HpcOmSimCode.HpcOmData hpcomData;
       //AvlTreeCRToInt.Tree valueReferences "Used in FMI";
       //maps each variable to an array of storage indices (with this information, arrays must not be unrolled) and a list for the array-dimensions
       //if the variable is not part of an array (if it is a scalar value), then the array has size 1
@@ -244,7 +243,6 @@ public
       //Option<BackendMapping> backendMapping;
       //FMI 2.0 data for model structure
       //Option<FmiModelStructure> modelStructure;
-      //PartitionData partitionData;
       EventInfo eventInfo;
       Option<DaeModeData> daeModeData                   "Simulation system in case of DAEMode";
     end SIM_CODE;
@@ -344,6 +342,7 @@ public
           list<SimGenericCall> generic_loop_calls;
           list<SimStrongComponent.Block> independent, allSim = {}, nominal, min, max, param, no_ret, event_clocks, algorithms;
           list<SimStrongComponent.Block> event_blocks = {}, jac_blocks;
+          UnorderedSet<ComponentRef> event_crefs;
           list<SimStrongComponent.Block> init, init_0, init_no_ret, start;
           list<list<SimStrongComponent.Block>> ode, algebraic;
           list<SimStrongComponent.Block> linearLoops, nonlinearLoops;
@@ -417,8 +416,9 @@ public
               daeModeData := NONE();
               (ode, allSim, simCodeIndices)                     := SimStrongComponent.Block.createBlocks(bdae.ode, allSim, simCodeIndices, simcode_map, equation_map);
               (algebraic, allSim, simCodeIndices)               := SimStrongComponent.Block.createBlocks(bdae.algebraic, allSim, simCodeIndices, simcode_map, equation_map);
-              (ode, allSim, event_blocks, simCodeIndices)       := SimStrongComponent.Block.createDiscreteBlocks(bdae.ode_event, ode, allSim, event_blocks, simCodeIndices, simcode_map, equation_map);
-              (algebraic, allSim, event_blocks, simCodeIndices) := SimStrongComponent.Block.createDiscreteBlocks(bdae.alg_event, algebraic, allSim, event_blocks, simCodeIndices, simcode_map, equation_map);
+              event_crefs                                       := Partitioning.eventCrefs(bdae.eventInfo, listAppend(bdae.ode_event, bdae.alg_event));
+              (ode, allSim, event_blocks, simCodeIndices)       := SimStrongComponent.Block.createDiscreteBlocks(bdae.ode_event, event_crefs, ode, allSim, event_blocks, simCodeIndices, simcode_map, equation_map);
+              (algebraic, allSim, event_blocks, simCodeIndices) := SimStrongComponent.Block.createDiscreteBlocks(bdae.alg_event, event_crefs, algebraic, allSim, event_blocks, simCodeIndices, simcode_map, equation_map);
             end if;
 
             // create clocked partitions
@@ -465,7 +465,8 @@ public
             (linearLoops, nonlinearLoops, jacobians, simCodeIndices) := collectAlgebraicLoops(init, init_0, ode, algebraic, daeModeData, simCodeIndices, simcode_map);
 
             if isSome(daeModeData) then
-              (jacA, jacAdjoint, simCodeIndices) := SimJacobian.createSimulationJacobian(Util.getOption(bdae.dae), simCodeIndices, simcode_map);
+              (jacA, jacAdjoint, simCodeIndices) := SimJacobian.createSimulationJacobian(Util.getOption(bdae.dae), simCodeIndices,
+                DaeModeData.addResidualVars(Util.getOption(daeModeData), UnorderedMap.copy(simcode_map)));
               // should jacAdjoint be added aswell? -> for now no
               daeModeData := DaeModeData.addJacobian(daeModeData, jacA);
             else
@@ -668,7 +669,6 @@ public
         fileNamePrefix                = simCode.fileNamePrefix,
         fullPathPrefix                = "", // FMI stuff
         fmuTargetName                 = "", // FMI stuff
-        hpcomData                     = HpcOmSimCode.emptyHpcomData,
         valueReferences               = AvlTreeCRToInt.EMPTY(), // change to this with fmu: if isFMU then getValueReferenceMapping(modelInfo) else AvlTreeCRToInt.EMPTY(),
         varToArrayIndexMapping        = varToArrayIndexMapping,
         varToIndexMapping             = varToIndexMapping,
@@ -677,7 +677,6 @@ public
         backendMapping                = NONE(), // This needs to be added?
         modelStructure                = NONE(), // FMI stuff
         fmiSimulationFlags            = NONE(), // FMI stuff
-        partitionData                 = OldSimCode.PARTITIONDATA(-1,{},{},{}),
         daeModeData                   = if isSome(simCode.daeModeData) then SOME(DaeModeData.convert(Util.getOption(simCode.daeModeData))) else NONE(),
         scalarized                    = Flags.getConfigBool(Flags.SIM_CODE_SCALARIZE),
         fmiFigures                    = {},
@@ -1155,11 +1154,39 @@ public
       input UnorderedMap<ComponentRef, SimStrongComponent.Block> equation_map;
     protected
       list<list<SimStrongComponent.Block>> blcks;
-      list<SimVar> residualVars;
+      list<SimVar> residualVars, algebraicVars = {}, renumbered = {};
+      Integer index = 0;
     algorithm
       (blcks, residualVars, simCodeIndices) := SimStrongComponent.Block.createDAEModeBlocks(systems, simCodeIndices, simcode_map, equation_map);
-      data := SOME(DAE_MODE_DATA(blcks, NONE(), residualVars, {}, {}, DaeModeConfig.ALL));
+      // residual i of the runtime is row i of the DAE Jacobian
+      for var in residualVars loop
+        var.index := index;
+        index := index + SimVar.size(var);
+        renumbered := var :: renumbered;
+      end for;
+      residualVars := listReverse(renumbered);
+      // in the order of the Jacobian columns after the states
+      for part in systems loop
+        algebraicVars := listAppend(SimVars.getVars(Partition.Partition.getDAEAlgebraics(part), simcode_map), algebraicVars);
+      end for;
+      algebraicVars := List.sort(algebraicVars, simVarIndexGreater);
+      data := SOME(DAE_MODE_DATA(blcks, NONE(), residualVars, algebraicVars, {}, DaeModeConfig.ALL));
     end create;
+
+    function addResidualVars
+      input DaeModeData data;
+      input output UnorderedMap<ComponentRef, SimVar> map;
+    algorithm
+      for var in data.residualVars loop
+        UnorderedMap.add(var.name, var, map);
+      end for;
+    end addResidualVars;
+
+    function simVarIndexGreater
+      input SimVar v1;
+      input SimVar v2;
+      output Boolean b = v1.index > v2.index;
+    end simVarIndexGreater;
 
     function addJacobian
       input output Option<DaeModeData> data;

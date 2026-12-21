@@ -90,7 +90,7 @@ pub fn cwd() -> String {
 /// repeated slashes collapse, and `.`/`..` segments fold. So a relative write
 /// (`<model>_visual.xml`) and an absolute read (`/<model>_visual.xml`) map to the
 /// same key, and `a//b/`, `a/b`, `a\b`, `/a/./b`, `/a/c/../b` all agree.
-fn normalize(path: &str) -> String {
+pub fn normalize(path: &str) -> String {
     let path = path.replace('\\', "/");
     // Relative paths are prefixed with the cwd; absolute paths stand alone.
     let base = if path.starts_with('/') {

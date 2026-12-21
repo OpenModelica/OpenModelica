@@ -33,7 +33,23 @@
 #include "util/omc_file.h"
 #include "util/omc_fmu_paramdeps.h"
 #include "open62541.h"
+#if defined(_WIN32)
+#include <windows.h>
+typedef SRWLOCK omc_opc_mutex;
+typedef CONDITION_VARIABLE omc_opc_cond;
+#define opc_lock(m) AcquireSRWLockExclusive(m)
+#define opc_unlock(m) ReleaseSRWLockExclusive(m)
+#define opc_wait(c, m) SleepConditionVariableSRW(c, m, INFINITE, 0)
+#define opc_signal(c) WakeConditionVariable(c)
+#else
 #include <pthread.h>
+typedef pthread_mutex_t omc_opc_mutex;
+typedef pthread_cond_t omc_opc_cond;
+#define opc_lock(m) pthread_mutex_lock(m)
+#define opc_unlock(m) pthread_mutex_unlock(m)
+#define opc_wait(c, m) pthread_cond_wait(c, m)
+#define opc_signal(c) pthread_cond_signal(c)
+#endif
 
 #define BAD_RESULT() fprintf(stderr, "%s:%d: Bad OPC result\n", __FILE__, __LINE__);
 
@@ -54,14 +70,18 @@ typedef struct {
   UA_Boolean step;
   UA_Boolean terminate;
   UA_Boolean oldUseStopTime;
-  pthread_mutex_t mutex_pause;
-  pthread_cond_t cond_pause;
+  omc_opc_mutex mutex_pause;
+  omc_opc_cond cond_pause;
   double time[2];
+#if defined(_WIN32)
+  HANDLE thread;
+#else
   pthread_t thread;
+#endif
   double *inputVarsBackup;
   int gotNewInput;
-  pthread_mutex_t write_values;
-  pthread_mutex_t mutex_values;
+  omc_opc_mutex write_values;
+  omc_opc_mutex mutex_values;
   int latestValues;
   UA_Double *realVals[2];
   UA_Int64 *intVals[2];
@@ -100,20 +120,27 @@ static void* threadWork(void *data)
   return (void*)0;
 }
 
+#if defined(_WIN32)
+static DWORD WINAPI threadMain(LPVOID data)
+{
+  return (DWORD)(ULONG_PTR)threadWork(data);
+}
+#endif
+
 static void waitForStep(omc_opc_ua_state *state)
 {
   int run;
   double scaling;
-  pthread_mutex_lock(&state->mutex_pause);
+  opc_lock(&state->mutex_pause);
   state->step = 0;
   run = state->run;
   while (!(state->run || state->step)) {
-    pthread_cond_wait(&state->cond_pause, &state->mutex_pause);
+    opc_wait(&state->cond_pause, &state->mutex_pause);
   }
-  pthread_mutex_unlock(&state->mutex_pause);
-  pthread_mutex_lock(&state->write_values);
+  opc_unlock(&state->mutex_pause);
+  opc_lock(&state->write_values);
   scaling = state->real_time_sync_scaling;
-  pthread_mutex_unlock(&state->write_values);
+  opc_unlock(&state->write_values);
   if (!run || state->data->real_time_sync.scaling != scaling) {
     /* We were not running or the scaling factor changed. Reset the real-time synchronization! */
     state->omc_real_time_sync_update(state->data, scaling);
@@ -166,27 +193,27 @@ writeBoolean(void *handle, const UA_NodeId nodeid, const UA_Variant *data, const
   if (UA_Variant_isScalar(data) && data->type == &UA_TYPES[UA_TYPES_BOOLEAN] && data->data) {
     UA_Boolean newVal = *(UA_Boolean*)data->data;
     UA_StatusCode statusCode = UA_STATUSCODE_GOOD;
-    pthread_mutex_lock(&state->write_values);
+    opc_lock(&state->write_values);
     if (nodeid.identifier.numeric==OMC_OPC_NODEID_STEP) {
-      pthread_mutex_lock(&state->mutex_pause);
+      opc_lock(&state->mutex_pause);
       state->step = newVal;
-      pthread_mutex_unlock(&state->mutex_pause);
-      pthread_cond_signal(&state->cond_pause);
+      opc_unlock(&state->mutex_pause);
+      opc_signal(&state->cond_pause);
     } else if (nodeid.identifier.numeric==OMC_OPC_NODEID_RUN) {
-      pthread_mutex_lock(&state->mutex_pause);
+      opc_lock(&state->mutex_pause);
       state->run = newVal;
-      pthread_mutex_unlock(&state->mutex_pause);
-      pthread_cond_signal(&state->cond_pause);
+      opc_unlock(&state->mutex_pause);
+      opc_signal(&state->cond_pause);
     } else if (nodeid.identifier.numeric==OMC_OPC_NODEID_ENABLE_STOP_TIME) {
       if (!(state->terminate)) {  /* prevent writes to useStopTime if terminate flag is set */
-        pthread_mutex_lock(&state->mutex_pause);
+        opc_lock(&state->mutex_pause);
         state->data->simulationInfo->useStopTime = newVal;
-        pthread_mutex_unlock(&state->mutex_pause);
+        opc_unlock(&state->mutex_pause);
       } else {
         statusCode = UA_STATUSCODE_BADREQUESTNOTALLOWED;
       }
     } else if (nodeid.identifier.numeric==OMC_OPC_NODEID_TERMINATE) {
-      pthread_mutex_lock(&state->mutex_pause);
+      opc_lock(&state->mutex_pause);
 
       if (newVal) {
         /* Store prev. useStopTime state in case terminate flag is reset in same step */
@@ -198,11 +225,11 @@ writeBoolean(void *handle, const UA_NodeId nodeid, const UA_Variant *data, const
 
       state->terminate = newVal;
 
-      pthread_mutex_unlock(&state->mutex_pause);
+      opc_unlock(&state->mutex_pause);
     } else {
       statusCode = UA_STATUSCODE_BADNODEIDUNKNOWN;
     }
-    pthread_mutex_unlock(&state->write_values);
+    opc_unlock(&state->write_values);
     return statusCode;
   }
   BAD_RESULT()
@@ -221,9 +248,9 @@ readReal(void *handle, const UA_NodeId nodeid, UA_Boolean sourceTimeStamp, const
   }
 
   if (nodeid.identifier.numeric==OMC_OPC_NODEID_TIME) {
-    pthread_mutex_lock(&state->mutex_values);
+    opc_lock(&state->mutex_values);
     val = state->time[state->latestValues];
-    pthread_mutex_unlock(&state->mutex_values);
+    opc_unlock(&state->mutex_values);
   } else if (nodeid.identifier.numeric==OMC_OPC_NODEID_REAL_TIME_SCALING_FACTOR) {
     val = state->real_time_sync_scaling;
   } else {
@@ -249,9 +276,9 @@ writeReal(void *handle, const UA_NodeId nodeid, const UA_Variant *data, const UA
     BAD_RESULT()
     return UA_STATUSCODE_BADTYPEMISMATCH;
   }
-  pthread_mutex_lock(&state->write_values);
+  opc_lock(&state->write_values);
   state->real_time_sync_scaling = *(UA_Double*)data->data;
-  pthread_mutex_unlock(&state->write_values);
+  opc_unlock(&state->write_values);
   return UA_STATUSCODE_GOOD;
 }
 
@@ -378,7 +405,7 @@ readVariable(void *handle, const UA_NodeId nodeid, UA_Boolean sourceTimeStamp, c
   if (index < 0) {
     return UA_STATUSCODE_BADNODEIDUNKNOWN;
   }
-  pthread_mutex_lock(&state->mutex_values);
+  opc_lock(&state->mutex_values);
   switch (kind) {
   case VARKIND_REAL: r = state->realVals[state->latestValues][index]; break;
   case VARKIND_INTEGER: i = state->intVals[state->latestValues][index]; break;
@@ -387,7 +414,7 @@ readVariable(void *handle, const UA_NodeId nodeid, UA_Boolean sourceTimeStamp, c
   case VARKIND_INTEGER_PARAMETER: i = state->intParams[index]; break;
   case VARKIND_BOOL_PARAMETER: b = state->boolParams[index]; break;
   }
-  pthread_mutex_unlock(&state->mutex_values);
+  opc_unlock(&state->mutex_values);
 
   if (dataType(kind) == &UA_TYPES[UA_TYPES_DOUBLE]) {
     r = negate ? -r : r;
@@ -427,15 +454,15 @@ writeVariable(void *handle, const UA_NodeId nodeid, const UA_Variant *data, cons
   default: val = negate ? !*(UA_Boolean*)data->data : *(UA_Boolean*)data->data; break;
   }
 
-  pthread_mutex_lock(&state->write_values);
+  opc_lock(&state->write_values);
   if (!isVariableKind(kind)) {
     double old;
     if (state->paramWritten[kind][index]) {
       old = state->newParams[kind][index];
     } else {
-      pthread_mutex_lock(&state->mutex_values);
+      opc_lock(&state->mutex_values);
       old = paramValue(state, kind, index);
-      pthread_mutex_unlock(&state->mutex_values);
+      opc_unlock(&state->mutex_values);
     }
     if (old != val) {
       state->newParams[kind][index] = val;
@@ -453,7 +480,7 @@ writeVariable(void *handle, const UA_NodeId nodeid, const UA_Variant *data, cons
     state->stateWasUpdatedFlag[index] = 1;
     state->updatedStates[index] = val;
   }
-  pthread_mutex_unlock(&state->write_values);
+  opc_unlock(&state->write_values);
   return UA_STATUSCODE_GOOD;
 }
 
@@ -659,9 +686,9 @@ static void updateParams(omc_opc_ua_state *state)
   } else {
     memset(state->slotDirty, 0, state->paramDeps->nSlots);
   }
-  pthread_mutex_lock(&state->mutex_values);
+  opc_lock(&state->mutex_values);
   storeParams(state);
-  pthread_mutex_unlock(&state->mutex_values);
+  opc_unlock(&state->mutex_values);
 }
 
 /* Reads <prefix>_paramdeps.bin, which omc writes with --tunableParameters */
@@ -719,10 +746,17 @@ void* omc_embedded_server_init(DATA *data, double t, double step, const char *ar
   state->time[1] = t;
   state->omc_real_time_sync_update = omc_real_time_sync_update;
 
+#if defined(_WIN32)
+  InitializeConditionVariable(&state->cond_pause);
+  InitializeSRWLock(&state->mutex_pause);
+  InitializeSRWLock(&state->write_values);
+  InitializeSRWLock(&state->mutex_values);
+#else
   pthread_cond_init(&state->cond_pause, NULL);
   pthread_mutex_init(&state->mutex_pause, NULL);
   pthread_mutex_init(&state->write_values, NULL);
   pthread_mutex_init(&state->mutex_values, NULL);
+#endif
 
   state->latestValues = 0;
 
@@ -775,7 +809,11 @@ void* omc_embedded_server_init(DATA *data, double t, double step, const char *ar
     UA_LOG_INFO(state->logger, UA_LOGCATEGORY_USERLAND, "Not all variables are available through OPC UA");
   }
 
+#if defined(_WIN32)
+  state->thread = CreateThread(NULL, 0, threadMain, state, 0, NULL);
+#else
   pthread_create(&state->thread, NULL, threadWork, state);
+#endif
 
   return state;
 }
@@ -783,22 +821,34 @@ void* omc_embedded_server_init(DATA *data, double t, double step, const char *ar
 void omc_embedded_server_deinit(void *state_vp)
 {
   omc_opc_ua_state *state = (omc_opc_ua_state*) state_vp;
-  void *res;
+  void *res = 0;
   int i;
 
   state->server_running = 0;
+#if defined(_WIN32)
+  DWORD code;
+  if (WaitForSingleObject(state->thread, INFINITE) != WAIT_OBJECT_0 || !GetExitCodeThread(state->thread, &code)) {
+    fprintf(stderr, "Failed to join OPC UA thread\n");
+  } else {
+    res = (void*)(ULONG_PTR)code;
+  }
+  CloseHandle(state->thread);
+#else
   if (pthread_join(state->thread, &res)) {
     fprintf(stderr, "Failed to join OPC UA thread\n");
   }
+#endif
   if (0 != res) {
     fprintf(stderr, "OPC UA server did not shut down cleanly\n");
   }
   UA_Server_delete(state->server);
   state->nl.deleteMembers(&state->nl);
+#if !defined(_WIN32)
   pthread_mutex_destroy(&state->mutex_pause);
   pthread_mutex_destroy(&state->write_values);
   pthread_mutex_destroy(&state->mutex_values);
   pthread_cond_destroy(&state->cond_pause);
+#endif
   free(state->inputVarsBackup);
   for (i = 0; i < 2; i++) {
     free(state->realVals[i]);
@@ -835,15 +885,15 @@ int omc_embedded_server_update(void *state_vp, double t, int *terminate)
   state->time[latestValues] = t;
   storeValues(state, latestValues);
 
-  pthread_mutex_lock(&state->mutex_values);
+  opc_lock(&state->mutex_values);
   state->latestValues = latestValues;
-  pthread_mutex_unlock(&state->mutex_values);
+  opc_unlock(&state->mutex_values);
 
 
   waitForStep(state);
 
 
-  pthread_mutex_lock(&state->write_values);
+  opc_lock(&state->write_values);
 
   if (state->gotNewInput) {
     res = 1; /* Trigger an event in the solver, restarting it */
@@ -869,7 +919,7 @@ int omc_embedded_server_update(void *state_vp, double t, int *terminate)
   if (state->terminate)
     *terminate = 1;
 
-  pthread_mutex_unlock(&state->write_values);
+  opc_unlock(&state->write_values);
 
   if (newParams) {
     res = 1;

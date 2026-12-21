@@ -944,7 +944,7 @@ public
                   UnorderedSet.add(cref, local_set);
                 end for;
                 eqn.alg  := Equation.setAlgorithmInputsOutputs(eqn.alg);
-                eqn.size := sum(ComponentRef.size(out, false) for out in eqn.alg.outputs);
+                eqn.size := sum(ComponentRef.size(out, true) for out in eqn.alg.outputs);
                 Pointer.update(eqn_ptr, eqn);
               end if;
             then ();
@@ -1719,7 +1719,7 @@ protected
             if isAlgorithm then
               alg       := Algorithm.ALGORITHM(Equation.toStatement(body_elem), {}, {}, NONE(), NFInstNode.NO_SCOPE, frontend_equation.source);
               alg       := Algorithm.setInputsOutputs(alg);
-              size      := sum(ComponentRef.size(out, false) for out in alg.outputs);
+              size      := sum(ComponentRef.size(out, true) for out in alg.outputs);
               body_elem := Equation.ALGORITHM(size, alg, alg.source, DAE.EXPAND(), Equation.getAttributes(body_elem));
             end if;
 
@@ -2290,7 +2290,7 @@ protected
     list<ComponentRef> outputs;
     EquationAttributes attr;
   algorithm
-    size := sum(ComponentRef.size(out, false) for out in alg.outputs);
+    size := sum(ComponentRef.size(out, true) for out in alg.outputs);
 
     if listEmpty(alg.outputs) then
       attr := EquationAttributes.default(EquationKind.EMPTY, init);
@@ -2344,6 +2344,10 @@ protected
       case Expression.CALL(call = call as Call.TYPED_REDUCTION()) algorithm
         call.iters := list(Util.applyTuple21(tpl, function lowerInstNode(variables = variables, complete = complete)) for tpl in call.iters);
         exp.call := call;
+      then exp;
+
+      case Expression.LET() algorithm
+        exp.node := lowerInstNode(exp.node, variables, complete);
       then exp;
 
       else exp;

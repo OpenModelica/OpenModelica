@@ -846,8 +846,9 @@ fn test_fold21() {
     let lst = list![1i32, 2];
     let (s1, s2) = L::fold21(
         &lst,
-        &|x, __b1: &_, acc1: i32, __b3: &_| {
+        &|x, __b1: &_, __b2: &_, __b3: &_| {
             let _arg: i32 = ::std::clone::Clone::clone(__b1);
+            let acc1: i32 = ::std::clone::Clone::clone(__b2);
             let acc2: i32 = ::std::clone::Clone::clone(__b3);
             Ok((acc1 + x, acc2 + x))
         },
@@ -1129,7 +1130,7 @@ fn test_list_is_longer() {
 #[test]
 fn test_map() {
     let lst = list![1i32, 2, 3];
-    let result = L::map(lst.clone(), &double).unwrap();
+    let result = L::map(lst.clone(), &|a0| double(::std::clone::Clone::clone(a0))).unwrap();
     assert_eq!(result, list![2i32, 4, 6]);
 }
 
@@ -1984,7 +1985,9 @@ fn test_sorted_duplicates() -> Result<()> {
 #[test]
 fn test_sorted_unique() -> Result<()> {
     let lst = list![1i32, 1, 2, 3, 3, 4];
-    let result = L::sortedUnique(lst.clone(), &|a0, a1| eq_i(::std::clone::Clone::clone(a0), a1))?;
+    let result = L::sortedUnique(lst.clone(), &|a0, a1| {
+        eq_i(::std::clone::Clone::clone(a0), ::std::clone::Clone::clone(a1))
+    })?;
     assert_eq!(result, list![1i32, 2, 3, 4]);
     Ok(())
 }
@@ -2567,7 +2570,7 @@ fn test_all_combinations() -> Result<()> {
 #[test]
 fn test_map_empty_list() {
     let lst: List<i32> = nil();
-    let result = L::map(lst.clone(), &double).unwrap();
+    let result = L::map(lst.clone(), &|a0| double(::std::clone::Clone::clone(a0))).unwrap();
     assert!(result.is_empty());
 }
 

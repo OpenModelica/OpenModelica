@@ -31,7 +31,6 @@ openmodelica_codegen_wasm_jit/src/CodegenWasmJit/datarecon.rs
 openmodelica_codegen_wasm_jit/src/CodegenWasmJit/dylink_fmi.rs
 openmodelica_codegen_wasm_jit/src/CodegenWasmJit/eq_fns.rs
 openmodelica_codegen_wasm_jit/src/CodegenWasmJit/fmu.rs
-openmodelica_codegen_wasm_jit/src/CodegenWasmJit/fmu_link.rs
 openmodelica_codegen_wasm_jit/src/CodegenWasmJit/linearize.rs
 openmodelica_codegen_wasm_jit/src/CodegenWasmJit/link_tests.rs
 openmodelica_codegen_wasm_jit/src/CodegenWasmJit/native_ext.rs
@@ -71,3 +70,8 @@ openmodelica_codegen_wasm_jit/src/CodegenWasmJit/state_sets.rs
 openmodelica_codegen_wasm_jit/src/CodegenWasmJitFunctions/math_builtins.rs
 openmodelica_codegen_wasm_jit/src/CodegenWasmJitFunctions/module.rs
 openmodelica_codegen_wasm_jit/src/CodegenWasmJitFunctions/shared_lits.rs
+openmodelica_hpcom/Cargo.toml
+openmodelica_hpcom/src/HpcOmBenchmarkExt.rs
+openmodelica_util/src/TaskGraphResults.rs
+openmodelica_ext_native/src/utilities.rs
+openmodelica_fmi3_wasm/wit/deps/om-ext/native.wit

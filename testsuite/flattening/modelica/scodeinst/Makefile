@@ -160,6 +160,7 @@ CevalExp1.mo \
 CevalFill1.mo \
 CevalFloor1.mo \
 CevalFunc1.mo \
+CevalFuncAlias1.mo \
 CevalFuncArray1.mo \
 CevalFuncArray2.mo \
 CevalFuncArray3.mo \
@@ -583,6 +584,7 @@ FuncBuiltinDerInvalid1.mo \
 FuncBuiltinDerInvalid2.mo \
 FuncBuiltinDiagonal.mo \
 FuncBuiltinDiv.mo \
+FuncBuiltinDiv2.mo \
 FuncBuiltinEdge.mo \
 FuncBuiltinEdge2.mo \
 FuncBuiltinFill.mo \
@@ -1244,6 +1246,7 @@ TupleInvalid1.mo \
 TupleInvalid2.mo \
 TupleInvalid3.mo \
 TupleInvalid4.mo \
+TupleInvalid5.mo \
 TupleOperation1.mo \
 TupleOperation2.mo \
 TupleOperation3.mo \

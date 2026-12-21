@@ -38,23 +38,11 @@ extern "C" {
 
 /* A counted block is [ rc : mmc_uint_t ][ object ... ]; the pointer handed out
  * is the object. rc == OMC_RC_IMMORTAL is never written and never freed.
- *
- * The counts are not atomic: only --hpcom shares a modelica_string between
- * threads. Define OMC_RC_ATOMIC for that, at a locked op per retain. */
+ * The counts are not atomic. */
 
-
-#if defined(OMC_RC_ATOMIC)
-#if !defined(__GNUC__) && !defined(__clang__)
-#error "OMC_RC_ATOMIC needs the GCC/Clang __atomic builtins"
-#endif
-#define OMC_RC_LOAD(rc)  __atomic_load_n((rc), __ATOMIC_RELAXED)
-#define OMC_RC_INC(rc)   ((void) __atomic_fetch_add((rc), 1, __ATOMIC_RELAXED))
-#define OMC_RC_DEC(rc)   (__atomic_sub_fetch((rc), 1, __ATOMIC_ACQ_REL))
-#else
 #define OMC_RC_LOAD(rc)  (*(rc))
 #define OMC_RC_INC(rc)   ((void) (*(rc))++)
 #define OMC_RC_DEC(rc)   (--(*(rc)))
-#endif
 
 /* rc = 1. malloc_atomic and malloc are the same block; nothing scans it. */
 void* omc_rc_alloc(size_t nbytes);

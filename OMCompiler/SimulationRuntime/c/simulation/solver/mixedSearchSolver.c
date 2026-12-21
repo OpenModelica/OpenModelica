@@ -60,7 +60,7 @@ int allocateMixedSearchData(int size, void** voiddata)
 {
   DATA_SEARCHMIXED_SOLVER* data = (DATA_SEARCHMIXED_SOLVER*) malloc(sizeof(DATA_SEARCHMIXED_SOLVER));
   *voiddata = (void*)data;
-  assertStreamPrint(NULL, 0 != data, "allocationHybrdData() failed!");
+  assertStreamReturn(NULL, 0 != data, -1, "allocationHybrdData() failed!");
 
   data->iterationVars = (modelica_boolean*) malloc(size*sizeof(modelica_boolean));
   data->iterationVars2 = (modelica_boolean*) malloc(size*sizeof(modelica_boolean));
@@ -68,7 +68,7 @@ int allocateMixedSearchData(int size, void** voiddata)
 
   data->stateofSearch = (modelica_boolean*) malloc(size*sizeof(modelica_boolean));
 
-  assertStreamPrint(NULL, 0 != *voiddata, "allocateMixedSearchData() voiddata failed!");
+  assertStreamReturn(NULL, 0 != *voiddata, -1, "allocateMixedSearchData() voiddata failed!");
   return 0;
 }
 

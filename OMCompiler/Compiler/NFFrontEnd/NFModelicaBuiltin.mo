@@ -1482,6 +1482,11 @@ constant Integer RT_CLOCK_USER_RESERVED = 19;
 constant Integer RT_CLOCK_FMU_BACKEND = 27;
 constant Integer RT_CLOCK_FMU_SIMCODE = 28;
 constant Integer RT_CLOCK_FMU_TEMPLATES = 31;
+/* Accumulated: the k-th --simCodeTarget of the last translation. TEMPLATES+k-1 is
+   the time of its code generation, COMPILE+k-1 the part of it that compiled
+   native code; COMPILE+k-1 is -1 when its code generation failed. */
+constant Integer RT_CLOCK_TARGET_TEMPLATES = 40;
+constant Integer RT_CLOCK_TARGET_COMPILE = 50;
 
 function readableTime
   "Returns the time in seconds formatted as a string with four significant digits."
@@ -3792,24 +3797,6 @@ annotation(Documentation(info="<html>
 <p>The output is the names of the variables for which files were generated.</p>
 </html>"),preferredView="text");
 end diffSimulationResultsHtml;
-
-impure function checkTaskGraph
-  "Checks if the given taskgraph has the same structure as the reference taskgraph and if all attributes are set correctly."
-  input String filename;
-  input String reffilename;
-  output String[:] result;
-external "builtin";
-annotation(preferredView="text");
-end checkTaskGraph;
-
-impure function checkCodeGraph
-  "Checks if the given taskgraph has the same structure as the graph described in the codefile."
-  input String graphfile;
-  input String codefile;
-  output String[:] result;
-external "builtin";
-annotation(preferredView="text");
-end checkCodeGraph;
 
 impure function val
   "Return the value of a variable at a given time in the simulation results"

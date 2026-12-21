@@ -141,6 +141,7 @@ openmodelica_simulation_runtime/src/fmi.rs
 openmodelica_simulation_runtime/src/fmi2_capi.rs
 openmodelica_simulation_runtime/src/fmi3_capi.rs
 openmodelica_simulation_runtime/src/fmi3_wit.rs
+openmodelica_simulation_runtime/src/fmi_der.rs
 openmodelica_simulation_runtime/src/fmi_host.rs
 openmodelica_simulation_runtime/src/fmi_native.rs
 openmodelica_simulation_runtime/src/fmi_vrs.rs

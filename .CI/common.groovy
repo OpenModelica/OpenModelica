@@ -572,6 +572,7 @@ void configureWeb(List inputs, String extra) {
                          '-DRUST_OMC_WASM_MODE=web-release',
                          '-DRUST_OMC_WEB_QT=OFF',
                          '-DRUST_OMC_TIMINGS=ON',
+                         '-DRUST_OMC_FMU_LLD_KIT=ON',
                          '-DOM_USE_CCACHE=OFF',
                          '-DOM_DOWNLOADS_DIR=/cache/thirdparty',
                          '-DCMAKE_INSTALL_PREFIX=install_web']
@@ -788,8 +789,6 @@ Map nightlyTarget(String name) {
     'win64': [
       triple: 'x86_64-pc-windows-msvc',
       toolchain: "${rs}/xwin-toolchain.cmake",
-      // PThreads4W is fetched and built by windows-deps.cmake, which the
-      // top-level CMakeLists includes when cross-compiling to Windows.
       configure: noFortran + ['-DOM_OPENBLAS_ROOT=/opt/openblas/x86_64-pc-windows-msvc',
                               '-DENABLE_CPACK=OFF', '-DZMQ_BUILD_TESTS=OFF', llvmKit],
       qt: ["-DCMAKE_PREFIX_PATH=${qtDir('msvc2022_64')}",
@@ -1083,6 +1082,13 @@ void buildRustNightlyOMC(String name) {
 // The FMU libraries of the other targets (buildRustNightlyOMC), so that each
 // distribution exports FMUs for all of them.
 void addNightlyFmuLibs(String tree) {
+  List dirs = unstashNightlyFmuLibs()
+  if (dirs) {
+    sh ".CI/scripts/fmu-libs.py add ${tree} ${dirs.join(' ')}"
+  }
+}
+
+List unstashNightlyFmuLibs() {
   List dirs = []
   for (name in ['win64', 'mac-x86_64', 'mac-aarch64', 'linux64', 'linux-aarch64']) {
     try {
@@ -1092,9 +1098,7 @@ void addNightlyFmuLibs(String tree) {
       echo "No FMU libraries of ${name}: ${e}"
     }
   }
-  if (dirs) {
-    sh ".CI/scripts/fmu-libs.py add ${tree} ${dirs.join(' ')}"
-  }
+  return dirs
 }
 
 // Stage 3: the Qt GUI clients for one target, linked against the cdylib the omc
@@ -1220,6 +1224,13 @@ void uploadRustNightlyWeb(List stashes) {
   }
   String web = 'install_web/share/omc/web'
   applyNightlySignatures(["${web}/fmu-loaders"], 'shared/lib')
+  // The runtime libraries of the FMUs of --simCodeTarget=cranelift that the
+  // playground links, from the target stages of this run.
+  List fmuLibs = unstashNightlyFmuLibs()
+  if (fmuLibs) {
+    sh "cmake '-DSRC=${fmuLibs.join('|')}' -DDST=${web}/fmu-libs " +
+       '-DDEFS=OMCompiler/SimulationRuntime/c/linker/windows -P OMCompiler/Compiler/.cmake/stage_fmu_libs.cmake'
+  }
   if (!isPublishedBranch()) {
     echo "${env.BRANCH_NAME} is not published: not uploading the playground"
     return
@@ -1792,13 +1803,12 @@ void partestRust(String simCodeTarget, partition, partitionmodulo) {
   sh 'build/bin/omc-diff -v1.4'
   boolean isWasmTarget = ['wasm-jit', 'wasm'].contains(simCodeTarget)
   String simCodeTargetArg = simCodeTarget ? " -simCodeTarget=${simCodeTarget}" : ''
-  // cpp/hpcom: tests of the C++ runtime and of the parallel C code; the C and
-  // C+Rust shards run them.
+  // cpp: tests of the C++ runtime; the C and C+Rust shards run them.
   // wasm: off everywhere else - these tests select the wasm-jit/wasm target
   // themselves, which only this build has.
   // hdf5: the CMake build this stage uses links the system HDF5, so MAT v7.3
   // works. gbode: disabled in the Rust simulation runtime.
-  String suites = '-cpp,-hpcom,+wasm,+hdf5,-gbode'
+  String suites = '-cpp,+wasm,+hdf5,-gbode'
   // cSources/fmuCSources inspect generated C, which a wasm target does not write.
   // nativeSharedLib links a native shared library, which a wasm target cannot load.
   // realTime passes -rt, which only a simulation executable accepts.

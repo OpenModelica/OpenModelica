@@ -69,16 +69,9 @@ import BackendVariable;
 import ClockIndexes;
 import CevalScriptBackend;
 import CodegenC;
-import CodegenEmbeddedC;
-import CodegenESP32;
-import CodegenFMU;
-import CodegenFMU2;
-import CodegenFMU3;
-import CodegenFMUCommon;
-import CodegenFMUCpp;
-import CodegenFMUCppHpcom;
-import CodegenCpp;
-import CodegenCppHpcom;
+import CppCodegen;
+import FMUExport;
+import FMUExportC;
 import CodegenWasmJit;
 import Config;
 import DAEMode;
@@ -98,8 +91,6 @@ import HashTable;
 import HashTableCrefSimVar;
 import HashTableCrIListArray;
 import HashTableCrILst;
-import HpcOmSimCodeMain;
-import HpcOmTaskGraph;
 import NFConvertDAE;
 import NFInstContext;
 import RuntimeSources;
@@ -252,7 +243,6 @@ algorithm
   try
   StackOverflow.clearStacktraceMessages();
   if Flags.isSet(Flags.GRAPHML) then
-    HpcOmTaskGraph.dumpTaskGraph(inBackendDAE, filenamePrefix);
     BackendDump.dumpBackendDAEBipartiteGraph(inBackendDAE, "BipartiteGraph_CompleteDAE_"+filenamePrefix);
   end if;
   System.realtimeTick(ClockIndexes.RT_CLOCK_SIMCODE);
@@ -270,7 +260,7 @@ algorithm
   end if;
 
   System.realtimeTick(ClockIndexes.RT_CLOCK_TEMPLATES);
-  callTargetTemplates(simCode, Config.simCodeTarget());
+  callTargetTemplatesAll(simCode, p, inBackendDAE.shared.functionTree);
   timeTemplates := System.realtimeTock(ClockIndexes.RT_CLOCK_TEMPLATES);
   ExecStat.execStat("Templates");
   return;
@@ -284,8 +274,7 @@ algorithm
   fail();
 end generateModelCode;
 
-protected function createSimCode "
-  SimCode generator switch - if the NUMPROC-Flag is set, the simcode will be extended with parallel informations."
+protected function createSimCode
   input BackendDAE.BackendDAE inBackendDAE;
   input BackendDAE.BackendDAE inInitDAE;
   input Option<BackendDAE.BackendDAE> inInitDAE_lambda0;
@@ -309,46 +298,7 @@ protected function createSimCode "
   input BackendDAE.SymbolicJacobians inFMIDer = {};
   output SimCode.SimCode simCode;
 algorithm
-  // FIXME This matchcontinue is extremely horrible! Please remove it
-  simCode := matchcontinue args
-    local
-      Integer numProc;
-      SimCode.SimCode tmpSimCode;
-
-    case _ algorithm
-      // MULTI_RATE PARTITIONINIG
-      true := Flags.isSet(Flags.MULTIRATE_PARTITION);
-    then HpcOmSimCodeMain.createSimCode(inBackendDAE, inInitDAE, inInitDAE_lambda0, inRemovedInitialEquationLst, inClassName, filenamePrefix, inString11, functions, externalFunctionIncludes, includeDirs, libs,libPaths, program, simSettingsOpt, recordDecls, literals, args);
-
-    case _ algorithm
-      true := Flags.isSet(Flags.HPCOM);
-
-      // either generate code for profiling or for parallel simulation
-      //bcall(not stringEq("none",Flags.getConfigString(Flags.PROFILING_LEVEL)),print,"Deactivate profiling if you want to simulate in parallel.\n");
-      //_ = bcallret2((not stringEq("none",Flags.getConfigString(Flags.PROFILING_LEVEL))) and (not stringEq("all_perf",Flags.getConfigString(Flags.PROFILING_LEVEL))),FlagsUtil.set,Flags.HPCOM,false,true);
-      //true = stringEq("none",Flags.getConfigString(Flags.PROFILING_LEVEL)) or stringEq("all_perf",Flags.getConfigString(Flags.PROFILING_LEVEL));
-
-      numProc := Flags.getConfigInt(Flags.NUM_PROC);
-      true := numProc == 0;
-      print("hpcom computes the ideal number of processors. If you want to set the number manually, use the flag +n=_\n");
-    then HpcOmSimCodeMain.createSimCode(inBackendDAE, inInitDAE, inInitDAE_lambda0, inRemovedInitialEquationLst, inClassName, filenamePrefix, inString11, functions, externalFunctionIncludes, includeDirs, libs,libPaths,program, simSettingsOpt, recordDecls, literals, args);
-
-    case _ algorithm
-      true := Flags.isSet(Flags.HPCOM);
-
-      // either generate code for profiling or for parallel simulation
-      //bcall((not stringEq("none",Flags.getConfigString(Flags.PROFILING_LEVEL))) and (not stringEq("all_perf",Flags.getConfigString(Flags.PROFILING_LEVEL))),print,"Deactivate profiling if you want to simulate in parallel.\n");
-      //_ = bcallret2(not stringEq("none",Flags.getConfigString(Flags.PROFILING_LEVEL)),FlagsUtil.set,Flags.HPCOM,false,true);
-      //true = stringEq("none",Flags.getConfigString(Flags.PROFILING_LEVEL)) or stringEq("all_perf",Flags.getConfigString(Flags.PROFILING_LEVEL));
-
-      numProc := Flags.getConfigInt(Flags.NUM_PROC);
-      true := (numProc > 0);
-    then HpcOmSimCodeMain.createSimCode(inBackendDAE, inInitDAE, inInitDAE_lambda0, inRemovedInitialEquationLst, inClassName, filenamePrefix, inString11, functions, externalFunctionIncludes, includeDirs, libs, libPaths,program,simSettingsOpt, recordDecls, literals, args);
-
-    else algorithm
-      (tmpSimCode, _) := SimCodeUtil.createSimCode(inBackendDAE, inInitDAE, inInitDAE_lambda0, inRemovedInitialEquationLst, inClassName, filenamePrefix, inString11, functions, externalFunctionIncludes, includeDirs, libs,libPaths,program, simSettingsOpt, recordDecls, literals, args, SymbolicJacobian.createFMIModelDerivativesForInitialization, isFMU=isFMU, FMUVersion=FMUVersion, fmuTargetName=fmuTargetName, inFMIDer=inFMIDer);
-    then tmpSimCode;
-  end matchcontinue;
+  simCode := SimCodeUtil.createSimCode(inBackendDAE, inInitDAE, inInitDAE_lambda0, inRemovedInitialEquationLst, inClassName, filenamePrefix, inString11, functions, externalFunctionIncludes, includeDirs, libs,libPaths,program, simSettingsOpt, recordDecls, literals, args, SymbolicJacobian.createFMIModelDerivativesForInitialization, isFMU=isFMU, FMUVersion=FMUVersion, fmuTargetName=fmuTargetName, inFMIDer=inFMIDer);
 end createSimCode;
 
 function generateModelCodeNewBackend
@@ -408,7 +358,7 @@ algorithm
         callTargetTemplatesFMU(oldSimCode, Config.simCodeTarget(), FMI.getFMIVersionString(), fmuType, SymbolTable.getAbsyn(), kind.translateOnly);
       then ();
       else algorithm
-        callTargetTemplates(oldSimCode, Config.simCodeTarget());
+        callTargetTemplatesAll(oldSimCode, SymbolTable.getAbsyn(), oldFunctionTree);
       then ();
     end match;
     timeTemplates := System.realtimeTock(ClockIndexes.RT_CLOCK_TEMPLATES);
@@ -467,6 +417,105 @@ algorithm
   else
   end try;
 end runTpl;
+
+protected function callTargetTemplatesAll
+  "Generates the code of each --simCodeTarget. A further target writes the files
+   <fileNamePrefix>_<target>; when it fails, its error is reported and the
+   translation continues. The main target comes last, so that its native
+   compile is the one nativeCompileTick reads."
+  input SimCode.SimCode simCode;
+  input Absyn.Program program;
+  input AvlTreePathFunction.Tree functionTree;
+protected
+  list<String> targets = Config.simCodeTargets(), seen = {};
+  SimCode.SimCode extra;
+  Integer k = 1;
+  Boolean mainIsWasm = SimCodeFunctionUtil.isWasmSimCodeTarget();
+algorithm
+  if listLength(targets) > 1 then
+    if listLength(targets) > ClockIndexes.MAX_TARGET_CLOCKS then
+      Error.addCompilerError("--simCodeTarget lists more than " + intString(ClockIndexes.MAX_TARGET_CLOCKS) + " targets.");
+      fail();
+    end if;
+    for target in targets loop
+      if target == "None" or target == "Cpp" then
+        Error.addCompilerError("--simCodeTarget=" + target + " cannot be one of several targets.");
+        fail();
+      elseif listMember(target, seen) then
+        Error.addCompilerError("--simCodeTarget lists " + target + " twice.");
+        fail();
+      end if;
+      seen := target :: seen;
+    end for;
+    for target in listRest(targets) loop
+      k := k + 1;
+      extra := simCode;
+      extra.fileNamePrefix := extraTargetPrefix(simCode.fileNamePrefix, target);
+      if System.regularFileExists(extra.fileNamePrefix + ".makefile") then
+        System.removeFile(extra.fileNamePrefix + ".makefile");
+      end if;
+      FlagsUtil.setConfigStringList(Flags.SIMCODE_TARGET, {target});
+      try
+        System.realtimeTick(ClockIndexes.RT_CLOCK_TARGET_TEMPLATES + k - 1);
+        extra.makefileParams := targetMakefileParams(simCode.makefileParams, mainIsWasm, program, functionTree);
+        System.realtimeAccumulate(ClockIndexes.RT_CLOCK_TARGET_TEMPLATES + k - 1);
+        callTargetTemplatesTimed(extra, k);
+      else
+      end try;
+      FlagsUtil.setConfigStringList(Flags.SIMCODE_TARGET, targets);
+      ExecStat.execStat("Templates " + target);
+    end for;
+  end if;
+  callTargetTemplatesTimed(simCode, 1);
+end callTargetTemplatesAll;
+
+protected function targetMakefileParams
+  "The makefileParams of a further --simCodeTarget. A wasm target looks for
+   other forms of the external libraries than a native one."
+  input SimCodeFunction.MakefileParams mainParams;
+  input Boolean mainIsWasm;
+  input Absyn.Program program;
+  input AvlTreePathFunction.Tree functionTree;
+  output SimCodeFunction.MakefileParams params;
+protected
+  list<String> libs = mainParams.libs, libPaths = mainParams.libPaths;
+algorithm
+  if SimCodeFunctionUtil.isWasmSimCodeTarget() <> mainIsWasm then
+    (libs, libPaths) := SimCodeFunctionUtil.externalLibraries(program, DAEUtil.getFunctionList(functionTree));
+  end if;
+  params := SimCodeFunctionUtil.createMakefileParams(mainParams.includes, libs, libPaths, false);
+end targetMakefileParams;
+
+protected function callTargetTemplatesTimed
+  "callTargetTemplates of the k-th --simCodeTarget, on its clocks."
+  input SimCode.SimCode simCode;
+  input Integer k;
+protected
+  Integer templatesClock = ClockIndexes.RT_CLOCK_TARGET_TEMPLATES + k - 1;
+  Integer compileClock = ClockIndexes.RT_CLOCK_TARGET_COMPILE + k - 1;
+algorithm
+  System.realtimeTick(templatesClock);
+  try
+    callTargetTemplates(simCode, Config.simCodeTarget());
+  else
+    System.realtimeAccumulate(templatesClock);
+    fail();
+  end try;
+  System.realtimeAccumulate(templatesClock);
+  System.realtimeTick(compileClock);
+  if Config.simCodeLowered() then
+    CodegenWasmJit.nativeCompileAccumulate(compileClock);
+  else
+    System.realtimeAccumulate(compileClock);
+  end if;
+end callTargetTemplatesTimed;
+
+protected function extraTargetPrefix
+  "The fileNamePrefix of a --simCodeTarget after the first."
+  input String fileNamePrefix;
+  input String target;
+  output String prefix = fileNamePrefix + "_" + System.makeC89Identifier(target);
+end extraTargetPrefix;
 
 // TODO: use another switch ... later make it first class option like -target or so
 protected function callTargetTemplates "
@@ -553,7 +602,6 @@ algorithm
       Integer numThreads, n;
       list<tuple<Boolean,list<String>>> res = {};
       list<String> strs, tmp, matches, objects;
-      String esp32Dir;
       Boolean lowered;
 
     case "Cpp"
@@ -572,7 +620,7 @@ algorithm
         lowered := Config.simCodeLowered();
         objects := {};
         if lowered then
-          objects := CodegenWasmJit.nativeEquations(simCode, guid, linearModelCode(simCode), Flags.getConfigString(Flags.SIMCODE_TARGET));
+          objects := CodegenWasmJit.nativeEquations(simCode, guid, linearModelCode(simCode), Config.simCodeTargetName());
           writeExternalFunctionsFile(simCode);
           for str in objects loop
             generatedObjects := AvlSetString.add(generatedObjects, str + "\n");
@@ -669,59 +717,6 @@ algorithm
         Tpl.closeFile(Tpl.tplCallWithFailError3(function CodegenC.simulationMakefile(in_a_nativeObjects=objects),Config.simulationCodeTarget(),simCode,strs,txt=Tpl.redirectToFile(Tpl.emptyTxt, simCode.fileNamePrefix+".makefile")));
       then ();
 
-    case "ExperimentalEmbeddedC"
-      algorithm
-        System.realtimeTick(ClockIndexes.RT_PROFILER0);
-        codegenFuncs := {};
-        for f in {
-          (CodegenEmbeddedC.mainFile, "_main.c")
-        } loop
-          (func,str) := f;
-          codegenFuncs := (function runTplWriteFile(func=function func(a_simCode=simCode), file=simCode.fileNamePrefix + str)) :: codegenFuncs;
-        end for;
-
-        // Test the parallel code generator in the test suite. Should give decent results given that the task is disk-intensive.
-        numThreads := max(1, if Testsuite.isRunning() then min(2, System.numProcessors()) else Config.noProc());
-        if (not Flags.isSet(Flags.PARALLEL_CODEGEN)) or numThreads==1 then
-          res := list(func() for func in codegenFuncs);
-        else
-          res := System.launchParallelTasks(numThreads, codegenFuncs, runCodegenFunc);
-        end if;
-        strs := {};
-        for tpl in res loop
-          (true,tmp) := tpl;
-          strs := List.append_reverse(tmp, strs);
-        end for;
-        strs := listReverse(strs);
-        // write the makefile last!
-      then ();
-
-    case "ESP32"
-      algorithm
-        System.realtimeTick(ClockIndexes.RT_PROFILER0);
-        // The generated project is an ESP-IDF one, which has to be laid out as
-        // a project directory holding a main component.
-        esp32Dir := simCode.fileNamePrefix + "_esp32";
-        if not Util.createDirectoryTree(esp32Dir + "/main") then
-          Error.addInternalError("Failed to create directory " + esp32Dir + "/main", sourceInfo());
-          fail();
-        end if;
-        runTplWriteFile(func = function CodegenESP32.projectCMakeFile(a_simCode=simCode),
-                        file = esp32Dir + "/CMakeLists.txt");
-        runTplWriteFile(func = function CodegenESP32.componentCMakeFile(a_simCode=simCode),
-                        file = esp32Dir + "/main/CMakeLists.txt");
-        runTplWriteFile(func = function CodegenESP32.sdkconfigFile(a_simCode=simCode),
-                        file = esp32Dir + "/sdkconfig.defaults");
-        runTplWriteFile(func = function CodegenESP32.modelHeaderFile(a_simCode=simCode),
-                        file = esp32Dir + "/main/" + simCode.fileNamePrefix + "_model.h");
-        runTplWriteFile(func = function CodegenESP32.modelSourceFile(a_simCode=simCode),
-                        file = esp32Dir + "/main/" + simCode.fileNamePrefix + "_model.c");
-        runTplWriteFile(func = function CodegenESP32.appMainFile(a_simCode=simCode),
-                        file = esp32Dir + "/main/main.c");
-        runTplWriteFile(func = function CodegenESP32.readmeFile(a_simCode=simCode),
-                        file = esp32Dir + "/README.md");
-      then ();
-
     case "wasm-jit" algorithm
       guid := System.getUUIDStr();
       _ := SerializeInitBin.writeReturnBool(simCode, guid, equationsOf = SOME(infoSimCode));
@@ -787,11 +782,7 @@ end writeExternalFunctionsFile;
 protected function callTargetTemplatesCPP
   input SimCode.SimCode iSimCode;
 algorithm
-  if(Flags.isSet(Flags.HPCOM)) then
-    Tpl.tplNoret(CodegenCppHpcom.translateModel, iSimCode);
-  else
-    Tpl.tplNoret(CodegenCpp.translateModel, iSimCode);
-  end if;
+  CppCodegen.translateModel(iSimCode);
 end callTargetTemplatesCPP;
 
 protected function visualizationCadFiles
@@ -946,7 +937,7 @@ algorithm
       String path;
     case SOME(SimCode.FMI_SIMULATION_FLAGS_FILE(path=path)) then System.readFile(path);
     case SOME(flags as SimCode.FMI_SIMULATION_FLAGS()) then
-      Tpl.textString(CodegenFMUCommon.fmuSimulationFlagsFile(Tpl.emptyTxt, flags));
+      FMUExport.simulationFlagsJson(flags);
     else "";
   end match;
 end wasmFMUSimulationFlagsJson;
@@ -984,20 +975,14 @@ algorithm
     Error.addInternalError("Failed to remove directory: " + fmutmp, sourceInfo());
     fail();
   end if;
-  // The same templates the C target uses, so the XML is byte-identical to it. No
-  // sourceFiles: a wasm FMU carries no C. The XML declaration comes from
-  // fmuModelDescriptionFile, which the C target reaches these through.
+  // The same modelDescription.xml as the C target. No sourceFiles: a wasm FMU
+  // carries no C.
   System.realtimeTick(ClockIndexes.RT_CLOCK_FMU_TEMPLATES);
-  if FMI.isFMIVersion20(FMUVersion) then
-    modelDescriptionStr := "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n" + Tpl.textString(
-      CodegenFMU2.fmiModelDescription(Tpl.emptyTxt, simCode, guid, FMUType, {}));
-  else
-    modelDescriptionStr := "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n" + Tpl.textString(
-      CodegenFMU3.fmiModelDescription(Tpl.emptyTxt, simCode, guid, FMUType, {}));
+  modelDescriptionStr := FMUExport.modelDescription(simCode, guid, FMUVersion, FMUType, {});
+  if not FMI.isFMIVersion20(FMUVersion) then
     ExecStat.execStat("FMU modelDescription.xml");
     if isSome(simCode.daeModeData) and FMI.isFMIMEType(FMUType) then
-      lsDaeManifestStr := "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n" + Tpl.textString(
-        CodegenFMU3.fmiLsDaeManifest(Tpl.emptyTxt, simCode));
+      lsDaeManifestStr := FMUExport.lsDaeManifest(simCode);
       Error.addMessage(Error.FMU_EXPORT_FMI_LS_DAE_DRAFT,
         {SimCodeCodegenUtil.FMI_LS_DAE_VERSION, SimCodeUtil.FMI_LS_DAE_DRAFT_DATE, SimCodeUtil.FMI_LS_DAE_DRAFT_COMMIT});
       ExecStat.execStat("FMU fmi-ls-manifest.xml");
@@ -1011,7 +996,7 @@ algorithm
     if not listEmpty(terminals) then
       Util.createDirectoryTree(terminalsDir);
       System.writeFile(terminalsDir + "terminalsAndIcons.xml",
-                       Tpl.textString(CodegenFMU3.fmiTerminalsAndIcons(Tpl.emptyTxt, terminals)));
+                       FMUExport.terminalsAndIcons(terminals));
     end if;
     CevalScriptBackend.generateFMI3GraphicalRepresentation(simCode.modelInfo.name, fmutmp, simCode.fileNamePrefix, modelPng = FMI.isFMIVersion20(FMUVersion));
     if not System.directoryExists(terminalsDir) then
@@ -1046,6 +1031,113 @@ algorithm
   setGlobalRoot(Global.optionSimCode, NONE());
 end emitWasmFMU;
 
+protected function stageFMUResources
+  "Creates the directory of an FMU, <hash>.fmutmp, with its resources/: the
+   resources of the model, _flags.json, the visualization, _init.bin,
+   _paramdeps.bin and _info.json."
+  input SimCode.SimCode simCode;
+  input SimCode.SimCode infoSimCode;
+  output String fmutmp;
+  output String fileNamePrefixHash;
+protected
+  String resourcesDir, dirname, newpath, newdir, fileName;
+algorithm
+  fileNamePrefixHash := Util.hashFileNamePrefix(simCode.fileNamePrefix);
+  fmutmp := fileNamePrefixHash + ".fmutmp";
+  if System.directoryExists(fmutmp) then
+    if not System.removeDirectory(fmutmp) then
+      Error.addInternalError("Failed to remove directory: " + fmutmp, sourceInfo());
+      fail();
+    end if;
+  end if;
+  resourcesDir := fmutmp + "/resources/";
+  Util.createDirectoryTree(resourcesDir);
+  for path in simCode.modelInfo.resourcePaths loop
+    dirname := System.dirname(path);
+    newpath := path;
+    // on windows, remove ":" from the path!
+    if Autoconf.os == "Windows_NT" then
+      dirname := System.stringReplace(dirname, ":", "");
+      newpath := System.stringReplace(newpath, ":", "");
+    end if;
+    newdir := resourcesDir + dirname;
+    newpath := resourcesDir + newpath;
+    if System.regularFileExists(newpath) or System.directoryExists(newpath) then
+      /* Already copied. Maybe one resource loaded a library and this one only a file in the directory */
+      continue;
+    end if;
+    Util.createDirectoryTree(newdir);
+    // copy the file or directory
+    if not System.copyPath(path, newpath) then
+      Error.addInternalError("Failed to copy path " + path + " to " + resourcesDir + dirname, sourceInfo());
+    end if;
+  end for;
+
+  // Add optional _flags.json to resources
+  () := match simCode.fmiSimulationFlags
+    local
+      String pathToFlagsJson;
+    case SOME(SimCode.FMI_SIMULATION_FLAGS_FILE(path=pathToFlagsJson))
+      algorithm
+      if not System.copyFile(pathToFlagsJson, resourcesDir + simCode.fileNamePrefix + "_flags.json") then
+        Error.addInternalError("Failed to copy " + pathToFlagsJson + " to " + resourcesDir + simCode.fileNamePrefix + "_flags.json", sourceInfo());
+      end if;
+      then();
+    else
+      then();
+    end match;
+
+  // -d=visxml scene as a resource, referenced by the <Visualization>
+  // annotation, plus the CAD files it references (a portable FMU cannot rely
+  // on the importer having the libraries the modelica:// URIs point at).
+  if Flags.isSet(Flags.VISUAL_XML) and System.regularFileExists(simCode.fileNamePrefix + "_visual.xml") then
+    if not System.copyFile(simCode.fileNamePrefix + "_visual.xml", resourcesDir + simCode.fileNamePrefix + "_visual.xml") then
+      Error.addInternalError("Failed to copy " + simCode.fileNamePrefix + "_visual.xml to " + resourcesDir, sourceInfo());
+    end if;
+    for cad in visualizationCadFiles(simCode.fileNamePrefix + "_visual.xml") loop
+      if System.regularFileExists(cad) and
+         not System.copyFile(cad, resourcesDir + System.basename(cad)) then
+        Error.addInternalError("Failed to copy CAD file " + cad + " to " + resourcesDir, sourceInfo());
+      end if;
+    end for;
+  end if;
+
+  SerializeInitBin.write(simCode, "", fmu = true, fileName = resourcesDir + simCode.fileNamePrefix + "_init.bin",
+                         equationsOf = if Config.simCodeRustRuntime() then SOME(infoSimCode) else NONE());
+  SerializeFmuInit.writeParamDeps(simCode.paramDeps, resourcesDir + simCode.fileNamePrefix + "_paramdeps.bin");
+
+  SerializeModelInfo.serialize(infoSimCode, Flags.isSet(Flags.INFO_XML_OPERATIONS));
+  // Add _info.json file to resources/ directory if neither --fmiFilter=blackBox nor --fmiFilter=protected are used
+  if Flags.getConfigEnum(Flags.FMI_FILTER) <> Flags.FMI_BLACKBOX and Flags.getConfigEnum(Flags.FMI_FILTER) <> Flags.FMI_PROTECTED then
+    fileName := simCode.fileNamePrefix + "_info.json";
+    if not System.rename(fileName, resourcesDir + fileName) then
+      Error.addInternalError("Failed to move " + simCode.fileNamePrefix + "_info.json file", sourceInfo());
+    end if;
+  end if;
+end stageFMUResources;
+
+protected function finishFMUDirectory
+  "Adds the icons of terminalsAndIcons/ and documentation/ to the directory of
+   an FMU, and puts the FMI 2.0 modelDescription.xml of --fmuWithFMI2 in place."
+  input SimCode.SimCode simCode;
+  input Absyn.Program program;
+  input String fmutmp;
+  input String FMUVersion;
+algorithm
+  // FMI 3.0 graphical user annotations (issue #15686 task 9), also in FMI
+  // 2.0.4: the template wrote terminalsAndIcons.xml, this adds the icons
+  // beside it. Before the documentation, which shows the icon it produced.
+  CevalScriptBackend.generateFMI3GraphicalRepresentation(simCode.modelInfo.name, fmutmp, simCode.fileNamePrefix, modelPng = FMUVersion == "2.0");
+  if writeFMUDocumentation(program, simCode, fmutmp) then
+    ExecStat.execStat("FMU documentation");
+  end if;
+  if Flags.getConfigBool(Flags.FMU_WITH_FMI2) and not (System.rename(fmutmp + "/modelDescription.xml", fmutmp + "/modelDescription.fmi3.xml")
+                       and System.rename(fmutmp + "/modelDescription.fmi2.xml", fmutmp + "/modelDescription.xml")) then
+    Error.addInternalError("Failed to put the FMI 2.0 modelDescription.xml in place", sourceInfo());
+    fail();
+  end if;
+end finishFMUDirectory;
+
 protected function callTargetTemplatesFMU
 "Generate target code by passing the SimCode data structure to templates."
   input SimCode.SimCode inSimCode;
@@ -1074,7 +1166,6 @@ algorithm
       String fmutmp;
       String guid;
       list<SimCode.FmiTerminal> terminals;
-      Boolean needSundials = false;
       String fileprefix, fileNamePrefixHash;
       String install_include_omc_dir, install_include_omc_c_dir, install_share_buildproject_dir, install_fmu_sources_dir, fmu_tmp_sources_dir;
       String cmakelistsStr;
@@ -1091,93 +1182,47 @@ algorithm
       Boolean rustRuntime, rustFmi, coSimulation;
       Boolean withFMI2 = Flags.getConfigBool(Flags.FMU_WITH_FMI2);
       SimCode.VarInfo varInfo;
+      Integer nErr;
     case (SimCode.SIMCODE(),"wasm-jit")
       algorithm
         // Keep the translation either way: the export that follows a
         // translateModelFMU, or a second one of this model, starts from it.
-        if not translateOnly then
+        if translateOnly then
+          // The model that omc_sim_start and resimulateExecutable run.
+          guid := System.getUUIDStr();
+          SerializeInitBin.write(simCode, guid, equationsOf = SOME(simCode));
+          CodegenWasmJit.translateModel(simCode, guid, linearModelCode(simCode));
+        else
           emitWasmFMU(simCode, FMUVersion, FMUType, program);
         end if;
         keepFmuTranslation(simCode, FMUVersion, FMUType, simCode.modelInfo.name);
       then ();
 
+    // --simCodeTarget=cranelift or llvm: the binaries of the platforms, and no C.
+    case (SimCode.SIMCODE(),"C") guard Config.simCodeLowered()
+      algorithm
+        (fmutmp, _) := stageFMUResources(simCode, infoSimCode);
+        if not listEmpty(SimCodeCodegenUtil.getFMI3Terminals(simCode, FMUVersion == "2.0")) then
+          Util.createDirectoryTree(fmutmp + "/terminalsAndIcons/");
+        end if;
+        if FMUVersion == "3.0" and isSome(simCode.daeModeData) and FMI.isFMIMEType(FMUType) then
+          Util.createDirectoryTree(fmutmp + "/extra/org.fmi-standard.fmi-ls-dae/");
+          Error.addMessage(Error.FMU_EXPORT_FMI_LS_DAE_DRAFT,
+            {SimCodeCodegenUtil.FMI_LS_DAE_VERSION, SimCodeUtil.FMI_LS_DAE_DRAFT_DATE, SimCodeUtil.FMI_LS_DAE_DRAFT_COMMIT});
+        end if;
+        guid := System.getUUIDStr();
+        FMUExport.translateModelDescription(simCode, guid, FMUVersion, FMUType, {});
+        if not stringEmpty(Flags.getConfigString(Flags.FMU_NATIVE_PLATFORMS)) then
+          CodegenWasmJit.nativeFmu(simCode, guid, linearModelCode(simCode), FMUType, fmutmp);
+          ExecStat.execStat("FMU binaries of " + Flags.getConfigString(Flags.FMU_NATIVE_PLATFORMS));
+        end if;
+        finishFMUDirectory(simCode, program, fmutmp, FMUVersion);
+      then ();
+
     case (SimCode.SIMCODE(),"C")
       algorithm
-        fileNamePrefixHash := Util.hashFileNamePrefix(simCode.fileNamePrefix);
-        fmutmp := fileNamePrefixHash + ".fmutmp";
-        if System.directoryExists(fmutmp) then
-          if not System.removeDirectory(fmutmp) then
-            Error.addInternalError("Failed to remove directory: " + fmutmp, sourceInfo());
-            fail();
-          end if;
-        end if;
+        (fmutmp, fileNamePrefixHash) := stageFMUResources(simCode, infoSimCode);
         Util.createDirectoryTree(fmutmp + "/sources/include/");
-        resourcesDir := fmutmp + "/resources/";
-        Util.createDirectoryTree(resourcesDir);
-        for path in simCode.modelInfo.resourcePaths loop
-          dirname := System.dirname(path);
-          newpath := path;
-          // on windows, remove ":" from the path!
-          if Autoconf.os == "Windows_NT" then
-            dirname := System.stringReplace(dirname, ":", "");
-            newpath := System.stringReplace(newpath, ":", "");
-          end if;
-          newdir := resourcesDir + dirname;
-          newpath := resourcesDir + newpath;
-          if System.regularFileExists(newpath) or System.directoryExists(newpath) then
-            /* Already copied. Maybe one resource loaded a library and this one only a file in the directory */
-            continue;
-          end if;
-          Util.createDirectoryTree(newdir);
-          // copy the file or directory
-          if not System.copyPath(path, newpath) then
-            Error.addInternalError("Failed to copy path " + path + " to " + resourcesDir + dirname, sourceInfo());
-          end if;
-        end for;
-
-        // Add optional _flags.json to resources
-        () := match simCode.fmiSimulationFlags
-          local
-            String pathToFlagsJson;
-          case SOME(SimCode.FMI_SIMULATION_FLAGS_FILE(path=pathToFlagsJson))
-            algorithm
-            needSundials := true;
-            if not System.copyFile(pathToFlagsJson, resourcesDir + simCode.fileNamePrefix + "_flags.json") then
-              Error.addInternalError("Failed to copy " + pathToFlagsJson + " to " + resourcesDir + simCode.fileNamePrefix + "_flags.json", sourceInfo());
-            end if;
-            then();
-          else
-            then();
-          end match;
-
-        // -d=visxml scene as a resource, referenced by the <Visualization>
-        // annotation, plus the CAD files it references (a portable FMU cannot rely
-        // on the importer having the libraries the modelica:// URIs point at).
-        if Flags.isSet(Flags.VISUAL_XML) and System.regularFileExists(simCode.fileNamePrefix + "_visual.xml") then
-          if not System.copyFile(simCode.fileNamePrefix + "_visual.xml", resourcesDir + simCode.fileNamePrefix + "_visual.xml") then
-            Error.addInternalError("Failed to copy " + simCode.fileNamePrefix + "_visual.xml to " + resourcesDir, sourceInfo());
-          end if;
-          for cad in visualizationCadFiles(simCode.fileNamePrefix + "_visual.xml") loop
-            if System.regularFileExists(cad) and
-               not System.copyFile(cad, resourcesDir + System.basename(cad)) then
-              Error.addInternalError("Failed to copy CAD file " + cad + " to " + resourcesDir, sourceInfo());
-            end if;
-          end for;
-        end if;
-
-        SerializeInitBin.write(simCode, "", fmu = true, fileName = resourcesDir + simCode.fileNamePrefix + "_init.bin",
-                               equationsOf = if Config.simCodeRustRuntime() then SOME(infoSimCode) else NONE());
-        SerializeFmuInit.writeParamDeps(simCode.paramDeps, resourcesDir + simCode.fileNamePrefix + "_paramdeps.bin");
-
-        SerializeModelInfo.serialize(infoSimCode, Flags.isSet(Flags.INFO_XML_OPERATIONS));
-        // Add _info.json file to resources/ directory if neither --fmiFilter=blackBox nor --fmiFilter=protected are used
-        if Flags.getConfigEnum(Flags.FMI_FILTER) <> Flags.FMI_BLACKBOX and Flags.getConfigEnum(Flags.FMI_FILTER) <> Flags.FMI_PROTECTED then
-          fileName := simCode.fileNamePrefix + "_info.json";
-          if not System.rename(fileName, resourcesDir + fileName) then
-            Error.addInternalError("Failed to move " + simCode.fileNamePrefix + "_info.json file", sourceInfo());
-          end if;
-        end if;
-
         SimCodeCodegenUtil.resetFunctionIndex();
         varInfo := simCode.modelInfo.varInfo;
 
@@ -1317,7 +1362,7 @@ algorithm
         copyFiles(fmi2HeaderFiles, source=install_include_omc_c_dir, destination=fmu_tmp_sources_dir);
 
         // FMI 3.0 Terminals, also in FMI 2.0.4: create the terminalsAndIcons/
-        // directory (the CodegenFMU3 template writes terminalsAndIcons.xml into it)
+        // directory (FMUExport writes terminalsAndIcons.xml into it)
         // when the model has connector-derived terminals.
         if not listEmpty(SimCodeCodegenUtil.getFMI3Terminals(simCode, FMUVersion == "2.0")) then
           Util.createDirectoryTree(fmutmp + "/terminalsAndIcons/");
@@ -1328,7 +1373,7 @@ algorithm
         copyFiles({"fmi/fmi3Functions.h","fmi/fmi3FunctionTypes.h","fmi/fmi3PlatformTypes.h"}, source=install_include_omc_c_dir, destination=fmu_tmp_sources_dir);
         if FMUVersion == "3.0" then
           // fmi-ls-dae: create extra/org.fmi-standard.fmi-ls-dae/ for a --daeMode
-          // Model Exchange model; the CodegenFMU3 template writes the manifest into it.
+          // Model Exchange model; FMUExport writes the manifest into it.
           if isSome(simCode.daeModeData) and FMI.isFMIMEType(FMUType) then
             Util.createDirectoryTree(fmutmp + "/extra/org.fmi-standard.fmi-ls-dae/");
             Error.addMessage(Error.FMU_EXPORT_FMI_LS_DAE_DRAFT,
@@ -1379,26 +1424,17 @@ algorithm
                                     });
         end if;
 
-        Tpl.tplNoret(function CodegenFMU.translateModel(in_a_FMUVersion=FMUVersion, in_a_FMUType=FMUType, in_a_sourceFiles=model_desc_src_files), simCode);
-
-        // FMI 3.0 graphical user annotations (issue #15686 task 9), also in FMI
-        // 2.0.4: the template above wrote terminalsAndIcons.xml, this adds the
-        // icons beside it. Before the documentation, which shows the icon it produced.
-        CevalScriptBackend.generateFMI3GraphicalRepresentation(simCode.modelInfo.name, fmutmp, simCode.fileNamePrefix, modelPng = FMUVersion == "2.0");
-        if writeFMUDocumentation(program, simCode, fmutmp) then
-          ExecStat.execStat("FMU documentation");
-        end if;
-        if withFMI2 and not (System.rename(fmutmp + "/modelDescription.xml", fmutmp + "/modelDescription.fmi3.xml")
-                             and System.rename(fmutmp + "/modelDescription.fmi2.xml", fmutmp + "/modelDescription.xml")) then
-          Error.addInternalError("Failed to put the FMI 2.0 modelDescription.xml in place", sourceInfo());
-          fail();
-        end if;
+        guid := System.getUUIDStr();
+        nErr := Error.getNumErrorMessages();
+        FMUExportC.translateModel(simCode, guid, FMUVersion, FMUType, model_desc_src_files);
+        Tpl.failIfTrue(Error.getNumErrorMessages() > nErr);
+        finishFMUDirectory(simCode, program, fmutmp, FMUVersion);
 
         // Add the _part*.c files to the list of source files. We do not know how many of them there are until
-        // we have called CodegenFMU.translateModel. Which means the list of source files passed to
-        // CodegenFMU.translateModel above does not include them. Which means they are not listed in the
+        // we have called FMUExportC.translateModel. Which means the list of source files passed to
+        // FMUExportC.translateModel above does not include them. Which means they are not listed in the
         // modelDescription.xml file. The way to fix that is to separate the generation of modelDescrition.xml
-        // from CodegenFMU.translateModel. However, modelDescrition.xml wants to use the same GUID as the model code.
+        // from FMUExportC.translateModel. However, modelDescrition.xml wants to use the same GUID as the model code.
         // Which means the transateModel call should make its created GUID available outside of it. We can not simply
         // return the GUID from it (?) so there needs to be some more restructure needed. However, modelDescrition.xml
         // at the moment does does not list all the extra files anyway. So for now we leave it like this and make sure
@@ -1501,22 +1537,15 @@ algorithm
           end if;
         end if;
 
-        Tpl.closeFile(Tpl.tplCallWithFailError(
-          function CodegenFMU.settingsfile(in_a_solverDefines=fmu_solver_defines),
-          simCode,
-          txt=Tpl.redirectToFile(Tpl.emptyTxt, fmutmp+"/sources/omc_simulation_settings.h")));
+        FMUExportC.settingsFile(simCode, fmu_solver_defines, fmutmp + "/sources/omc_simulation_settings.h");
       then ();
     case (_,"Cpp")
       algorithm
-        if(Flags.isSet(Flags.HPCOM)) then
-          Tpl.tplNoret3(CodegenFMUCppHpcom.translateModel, simCode, FMUVersion, FMUType);
-        else
-          Tpl.tplNoret(function CodegenFMUCpp.translateModel(in_a_FMUVersion=FMUVersion, in_a_FMUType=FMUType, in_a_sourceFiles={}), simCode);
-          // dump modelInstance.json so the FMU makefile can filter out the
-          // requested extra annotations (see flag --fmiExtraAnnotations)
-          if Flags.getConfigString(Flags.FMI_EXTRA_ANNOTATIONS) <> "" then
-            System.writeFile(simCode.fileNamePrefix + "_modelInstance.json", ValuesUtil.extractValueString(NFApi.getModelInstance(simCode.modelInfo.name, simCode.modelInfo.name, "", true)));
-          end if;
+        CppCodegen.translateModelFMU(simCode, FMUVersion, FMUType, {});
+        // dump modelInstance.json so the FMU makefile can filter out the
+        // requested extra annotations (see flag --fmiExtraAnnotations)
+        if Flags.getConfigString(Flags.FMI_EXTRA_ANNOTATIONS) <> "" then
+          System.writeFile(simCode.fileNamePrefix + "_modelInstance.json", ValuesUtil.extractValueString(NFApi.getModelInstance(simCode.modelInfo.name, simCode.modelInfo.name, "", true)));
         end if;
       then ();
     else
@@ -1692,6 +1721,10 @@ algorithm
               ClockIndexes.RT_CLOCK_SIMCODE,ClockIndexes.RT_CLOCK_TEMPLATES,
               ClockIndexes.RT_CLOCK_BUILD_MODEL,ClockIndexes.RT_CLOCK_FMU_BACKEND,
               ClockIndexes.RT_CLOCK_FMU_SIMCODE,ClockIndexes.RT_CLOCK_FMU_TEMPLATES},System.realtimeClear);
+  for i in 0:ClockIndexes.MAX_TARGET_CLOCKS-1 loop
+    System.realtimeClear(ClockIndexes.RT_CLOCK_TARGET_TEMPLATES + i);
+    System.realtimeClear(ClockIndexes.RT_CLOCK_TARGET_COMPILE + i);
+  end for;
   FlagsUtil.setConfigBool(Flags.BUILDING_MODEL, true);
 
   outLibs := {};
@@ -2494,7 +2527,6 @@ algorithm
       fileNamePrefix              = filenamePrefix,
       fullPathPrefix              = fullPathPrefix,
       fmuTargetName               = fmuTargetName,
-      hpcomData                   = HpcOmSimCode.emptyHpcomData,
       valueReferences             = if isFMU then SimCodeUtil.getValueReferenceMapping(modelInfo) else AvlTreeCRToInt.EMPTY(),
       varToArrayIndexMapping      = varToArrayIndexMapping,
       varToIndexMapping           = varToIndexMapping,
@@ -2503,7 +2535,6 @@ algorithm
       backendMapping              = NONE(),
       modelStructure              = modelStructure,
       fmiSimulationFlags          = fmiSimulationFlags,
-      partitionData               = SimCode.emptyPartitionData,
       daeModeData                 = daeModeData,
       scalarized                  = true,
       fmiFigures                  = {},
@@ -2531,7 +2562,7 @@ algorithm
     if isFMU then
       callTargetTemplatesFMU(simCode, Config.simCodeTarget(), FMUVersion, FMUType, p, translateOnly);
     else
-      callTargetTemplates(simCode, Config.simCodeTarget());
+      callTargetTemplatesAll(simCode, p, inBackendDAE.shared.functionTree);
     end if;
     timeTemplates := System.realtimeTock(ClockIndexes.RT_CLOCK_TEMPLATES);
     ExecStat.execStat("Templates");

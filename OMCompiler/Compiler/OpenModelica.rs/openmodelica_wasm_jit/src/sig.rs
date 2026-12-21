@@ -56,8 +56,8 @@ pub enum SigTy {
 }
 
 impl SigTy {
-    /// Append this type's text encoding to `out` (for an exported FMU's
-    /// `resources/native_externals.txt`). Scalars are a single
+    /// Append this type's text encoding to `out` (for the natives table).
+    /// Scalars are a single
     /// letter; a rank-`k` array is `k` `'['`s followed by its scalar element
     /// encoding (e.g. `"[R"` for `Real[:]`, `"[[I"` for `Integer[:,:]`). The
     /// `'['` prefix lets the reader consume one whole type without separators.

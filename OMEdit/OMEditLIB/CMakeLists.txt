@@ -375,6 +375,15 @@ set_source_files_properties(${OMC_SCRIPTING_API_QT_DIR}/OpenModelicaScriptingAPI
 
 add_library(OMEditLib STATIC ${OMEDITLIB_SOURCES} ${OMEDITLIB_HEADERS} ${OMEDITLIB_TRANSLATIONS})
 
+if(OM_UNITY_BUILD)
+  set_target_properties(OMEditLib PROPERTIES UNITY_BUILD ON)
+endif()
+
+# FlatModelica/Parser.cpp includes the ANTLR4 runtime, whose Lexer::emit
+# clashes with Qt's emit macro once batched with the Qt sources.
+set_source_files_properties(FlatModelica/Parser.cpp
+  PROPERTIES SKIP_UNITY_BUILD_INCLUSION ON)
+
 # Update the .ts files (see OM_UPDATE_TRANSLATIONS). lupdate scans the sources and headers listed
 # above, without the generated scripting API (absolute paths). OMPlot has its own translations.
 set(OMEDITLIB_LUPDATE_SOURCES)

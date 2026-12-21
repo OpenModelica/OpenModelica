@@ -126,6 +126,16 @@ set(FMILIB_FMI1_PLATFORM "${_fmi12_os}${_fmi12_bits}" CACHE STRING "FMI 1.0 plat
 set(FMILIB_FMI2_PLATFORM "${_fmi12_os}${_fmi12_bits}" CACHE STRING "FMI 2.0 platform tuple")
 set(FMILIB_FMI3_PLATFORM "${_fmi3_arch}-${_fmi3_os}" CACHE STRING "FMI 3.0 platform tuple")
 
+# An FMU links the static runtime libraries with --gc-sections (/OPT:REF): with a
+# section per function and data object, it leaves out what the model does not
+# reach. MSVC's /O2 has /Gy.
+if(MSVC)
+  add_compile_options($<$<COMPILE_LANGUAGE:C,CXX>:/Gw>)
+else()
+  add_compile_options($<$<COMPILE_LANGUAGE:C,CXX>:-ffunction-sections>
+                      $<$<COMPILE_LANGUAGE:C,CXX>:-fdata-sections>)
+endif()
+
 # The C/C++ 3rd-party libraries (fmilib, libzmq, lapack, …) are linked only by the
 # native omc artifacts and the simulation runtime. The wasm/web bundle uses none
 # of them (the cdylib is built --no-default-features), so skip them in wasm mode.

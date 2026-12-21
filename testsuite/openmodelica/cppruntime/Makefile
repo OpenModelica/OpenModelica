@@ -78,7 +78,6 @@ testTables.txt \
 testTables2.csv \
 testTables2.txt \
 testTables2D.txt \
-hpcom \
 fmu \
 staticLinking \
 genDebugSymbols \
@@ -91,7 +90,6 @@ peer \
 omedit
 
 CLEAN = `ls | grep -w -v -f deps.tmp`
-HPCOM_DIR = hpcom/
 FMI_1_0_DIR = fmu/modelExchange/1.0
 FMI_2_0_DIR = fmu/modelExchange/2.0
 STATIC_LINKING_DIR = staticLinking
@@ -108,7 +106,6 @@ test:
 	@echo
 	@echo OPENMODELICAHOME=" $(OPENMODELICAHOME) "
 	@$(TEST) $(TESTFILES)
-	@$(MAKE) -C $(HPCOM_DIR)
 	@$(MAKE) -C $(FMI_1_0_DIR)
 	@$(MAKE) -C $(FMI_2_0_DIR)
 	@$(MAKE) -C $(STATIC_LINKING_DIR)
@@ -122,7 +119,6 @@ test:
 clean :
 	@echo $(DEPENDENCIES) | sed 's/ /\\|/g' > deps.tmp
 	@rm -f $(CLEAN)
-	@$(MAKE) -C $(HPCOM_DIR) clean
 	@$(MAKE) -C $(FMI_1_0_DIR) clean
 	@$(MAKE) -C $(FMI_2_0_DIR) clean
 	@$(MAKE) -C $(STATIC_LINKING_DIR) clean

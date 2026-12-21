@@ -1383,9 +1383,11 @@ algorithm
       list<DAE.ComponentRef> crlst, crlst2;
       array<list<DAE.Exp>> expA;
 
-    case BackendDAE.EQUATION(exp=DAE.TUPLE(explst), scalar=e2, source=source, attr=attr) algorithm
-      (_, eqns) := List.fold3(explst,equationTupleToScalarResidualForm, e2, source, attr, (1, {}));
-    then eqns;
+    case BackendDAE.EQUATION(exp=DAE.TUPLE(explst), scalar=e2, source=source, attr=attr)
+    then tupleToScalarResidualForm(explst, e2, source, attr, funcTree);
+
+    case BackendDAE.COMPLEX_EQUATION(left=DAE.TUPLE(explst), right=e2, source=source, attr=attr)
+    then tupleToScalarResidualForm(explst, e2, source, attr, funcTree);
 
     case BackendDAE.EQUATION(exp=e1, scalar=e2, source=source, attr=attr) algorithm
       exp := Expression.createResidualExp(e1, e2);
@@ -1494,48 +1496,43 @@ algorithm
   end match;
 end equationToScalarResidualForm;
 
-protected function equationTupleToScalarResidualForm "
-  Tuple-expressions (function calls) that need to be converted to residual form
-  are scalarized in a stupid, straight-forward way."
-  input DAE.Exp cr;
-  input DAE.Exp exp;
-  input DAE.ElementSource inSource;
-  input BackendDAE.EquationAttributes inEqAttr;
-  input tuple<Integer, list<BackendDAE.Equation>> inTpl;
-  output tuple<Integer, list<BackendDAE.Equation>> outTpl;
+protected function tupleToScalarResidualForm
+  "Returns the residuals in the order of
+   SimCodeUtil.createNonlinearResidualEquationsComplex: tuple elements from
+   left to right, array elements in row-major order."
+  input list<DAE.Exp> lhs;
+  input DAE.Exp rhs;
+  input DAE.ElementSource source;
+  input BackendDAE.EquationAttributes attr;
+  input AvlTreePathFunction.Tree funcTree;
+  output list<BackendDAE.Equation> outEquations = {};
+protected
+  list<DAE.Exp> rhs_lst;
+  DAE.Exp rhs_exp;
+  DAE.Type ty;
+  BackendDAE.Equation eqn;
 algorithm
-  outTpl := match (cr, inTpl)
-    local
-      Integer i;
-      list<BackendDAE.Equation> eqs;
-      String str;
-      DAE.Exp e;
-
-    // wild-card does not produce a residual
-    case (DAE.CREF(componentRef=DAE.WILD()), (i, eqs))
-    then ((i+1, eqs));
-
-    // 0-length arrays do not produce a residual
-    case (DAE.ARRAY(array={}), (i, eqs))
-    then ((i+1, eqs));
-
-    // a scalar real
-    case (DAE.CREF(ty=DAE.T_REAL()), (i, eqs)) algorithm
-      eqs := BackendDAE.RESIDUAL_EQUATION(DAE.TSUB(exp, i, DAE.T_REAL_DEFAULT), inSource, inEqAttr)::eqs;
-    then ((i+1, eqs));
-
-    // create a sum for arrays...
-    case (DAE.CREF(ty=DAE.T_ARRAY(ty=DAE.T_REAL())), (i, eqs)) algorithm
-      e := Expression.makePureBuiltinCall("sum", {DAE.TSUB(exp, i, DAE.T_REAL_DEFAULT)}, DAE.T_REAL_DEFAULT);
-      eqs := BackendDAE.RESIDUAL_EQUATION(e, inSource, inEqAttr)::eqs;
-    then ((i+1, eqs));
-
-    case (_, (i, _)) algorithm
-      str := "BackendEquation.equationTupleToScalarResidualForm failed: " + intString(i) + ": " + ExpressionBasics.printExpStr(cr);
-      Error.addSourceMessage(Error.INTERNAL_ERROR, {str}, ElementSource.getElementSourceFileInfo(inSource));
-    then fail();
+  rhs_lst := match rhs
+    case DAE.TUPLE() then rhs.PR;
+    else list(DAE.TSUB(rhs, i, Expression.typeof(e)) threaded for e in lhs, i in 1:listLength(lhs));
   end match;
-end equationTupleToScalarResidualForm;
+
+  for e in lhs loop
+    rhs_exp :: rhs_lst := rhs_lst;
+    if not Expression.isWild(e) then
+      ty := Expression.typeof(e);
+      true := Types.isSimpleType(Types.arrayElementType(ty));
+      if Types.isArray(ty) then
+        eqn := BackendDAE.ARRAY_EQUATION(Types.getDimensionSizes(ty), e, rhs_exp, source, attr, NONE());
+      else
+        eqn := BackendDAE.EQUATION(e, rhs_exp, source, attr);
+      end if;
+      outEquations := List.append_reverse(equationToScalarResidualForm(eqn, funcTree), outEquations);
+    end if;
+  end for;
+
+  outEquations := listReverse(outEquations);
+end tupleToScalarResidualForm;
 
 public function equationToResidualForm "author: PA
   This function transforms an equation to its residual form.
@@ -1606,7 +1603,7 @@ algorithm
     case (eqn, (funcs, eqns))
       algorithm
         reqn := equationToScalarResidualForm(eqn, funcs);
-        eqns := listAppend(reqn,eqns);
+        eqns := List.append_reverse(reqn, eqns);
       then (eqn, (funcs, eqns));
 
     else

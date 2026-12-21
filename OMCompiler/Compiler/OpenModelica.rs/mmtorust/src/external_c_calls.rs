@@ -73,7 +73,7 @@ fn registry() -> &'static BTreeMap<&'static str, Fallibility> {
         m.insert("ASSC_freeMatrix", Infallible);
         m.insert("ASSC_printMatrix", Infallible);
         m.insert("ASSC_getMatrix", Infallible);
-        m.insert("ASSC_bareiss", Infallible);
+        m.insert("ASSC_bareiss", Fallible); // integer overflow
         m.insert("ASSC_getNumberOfOperations", Infallible);
         m.insert("ASSC_getOperations", Fallible); // no operation log or size mismatch
 
@@ -139,13 +139,15 @@ fn registry() -> &'static BTreeMap<&'static str, Fallibility> {
         m.insert("Dump_printExpStr", Fallible);
         m.insert("Dump_printCodeStr", Fallible);
         m.insert("Dump_unparseTypeSpec", Fallible);
-        m.insert("Dump_dumpExp", Fallible);
-        m.insert("Dump_dumpLhsExp", Fallible);
-        m.insert("Dump_dumpCref", Fallible);
-        m.insert("Dump_dumpPath", Fallible);
-        m.insert("Dump_dumpPathNoQual", Fallible);
-        m.insert("Dump_dumpTypeSpec", Fallible);
-        m.insert("Dump_dumpSubscripts", Fallible);
+
+        // ── SCodeDump.mo: SCodeDump.handwritten.rs ─────────────────────────
+        m.insert("SCodeDump_programStr", Fallible);
+        m.insert("SCodeDump_equationStr", Fallible);
+        m.insert("SCodeDump_printModStr", Fallible);
+        m.insert("SCodeDump_printCommentStr", Fallible);
+        m.insert("SCodeDump_printAnnotationStr", Fallible);
+        m.insert("SCodeDump_restrictionStringPP", Fallible);
+        m.insert("SCodeDump_unparseElementStr", Fallible);
 
         // ── FFI.mo ─────────────────────────────────────────────────────────
         m.insert("FFI_callFunction", Fallible); // arg packing + dlsym lookup may throw
@@ -177,6 +179,27 @@ fn registry() -> &'static BTreeMap<&'static str, Fallibility> {
         // ── DAEDump.mo: DAEDump.handwritten.rs ─────────────────────────────
         m.insert("DAEDump_dumpDAEStr", Fallible);
 
+        // ── FMUExport.mo: FMUExport.handwritten.rs ─────────────────────────
+        m.insert("FMUExport_modelDescription", Fallible);
+        m.insert("FMUExport_translateModelDescription", Fallible);
+        m.insert("FMUExport_lsDaeManifest", Fallible);
+        m.insert("FMUExport_terminalsAndIcons", Fallible);
+        m.insert("FMUExport_simulationFlagsJson", Fallible);
+        m.insert("FMUExport_defFile", Fallible);
+        m.insert("FMUExport_numberOfEventIndicators", Fallible);
+
+        // ── FMUExportC.mo: FMUExportC.handwritten.rs ───────────────────────
+        m.insert("FMUExportC_translateModel", Fallible);
+        m.insert("FMUExportC_settingsFile", Fallible);
+
+        // ── CppCodegen.mo: CppCodegen.handwritten.rs ───────────────────────
+        m.insert("CppCodegen_translateModel", Fallible);
+        m.insert("CppCodegen_translateModelFMU", Fallible);
+
+        // ── FMUImport.mo: FMUImport.handwritten.rs ─────────────────────────
+        m.insert("FMUImport_importFMUModelica", Fallible);
+        m.insert("FMUImport_importFMUModelDescription", Fallible);
+
         // ── TotalModelResourcesExt.mo ──────────────────────────────────────
         m.insert("TotalModelResourcesExt_copyUsedFiles", Infallible); // reports copy failures
 
@@ -184,16 +207,6 @@ fn registry() -> &'static BTreeMap<&'static str, Fallibility> {
         m.insert("Memory_collect", Infallible);
         m.insert("Memory_setMaxHeapSize", Infallible);
         m.insert("Memory_getProfStats", Infallible);
-
-        // ── HpcOmBenchmarkExt.mo / HpcOmSchedulerExt.mo ────────────────────
-        // Reading the profiling files can fail. Conservative: Fallible.
-        m.insert("HpcOmBenchmarkExt_readCalcTimesFromJson", Fallible);
-        m.insert("HpcOmBenchmarkExt_readCalcTimesFromXml", Fallible);
-        m.insert("HpcOmBenchmarkExt_requiredTimeForComm", Fallible);
-        m.insert("HpcOmBenchmarkExt_requiredTimeForOp", Fallible);
-        m.insert("HpcOmSchedulerExt_readScheduleFromGraphMl", Fallible);
-        m.insert("HpcOmSchedulerExt_scheduleMetis", Fallible);
-        m.insert("HpcOmSchedulerExt_schedulehMetis", Fallible);
 
         // ── IOStreamExt.mo ─────────────────────────────────────────────────
         // All File/Buffer ops are NYI stubs that fail; appendReversedList
@@ -467,7 +480,6 @@ fn registry() -> &'static BTreeMap<&'static str, Fallibility> {
         m.insert("System_getLDFlags", Infallible);
         m.insert("System_getLinker", Infallible);
         m.insert("System_getMemorySize", Infallible);
-        m.insert("System_getOMPCCompiler", Infallible);
         m.insert("System_getSimulationHelpTextSphinx", Infallible);
         m.insert("System_getTerminalWidth", Infallible);
         m.insert("System_getUUIDStr", Infallible);
@@ -526,10 +538,6 @@ fn registry() -> &'static BTreeMap<&'static str, Fallibility> {
         m.insert("System_uriToClassAndPath", Fallible); // malformed URI throws
         m.insert("System_userIsRoot", Infallible);
         m.insert("System_writeFile", Fallible);
-
-        // ── TaskGraphResults.mo ────────────────────────────────────────────
-        m.insert("TaskGraphResults_checkCodeGraph", Fallible);
-        m.insert("TaskGraphResults_checkTaskGraph", Fallible);
 
         // ── UnitParserExt.mo ───────────────────────────────────────────────
         m.insert("UnitParserExtImpl__addBase", Infallible);

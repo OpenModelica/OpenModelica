@@ -186,10 +186,14 @@ endfunction()
 # omc_dep_kit(<name> <version> <out_var> <kit> <sha256> [<kit> <sha256>...])
 # Downloads <name>-<version>-<kit>.tar.xz of the target from
 # build.openmodelica.org/build-deps into OM_DOWNLOADS_DIR, extracts it into the
-# build tree and sets <out_var> to its prefix. OM_DEP_KITS_DOWNLOAD_ALL
-# downloads the kits of the other targets too, for a source tarball.
+# build tree and sets <out_var> to its prefix. A wasm32-wasip1 kit is for every
+# target. OM_DEP_KITS_DOWNLOAD_ALL downloads the kits of the other targets too,
+# for a source tarball.
 function(omc_dep_kit name version out_var)
   omc_dep_kit_target(target)
+  if(ARGV3 STREQUAL "wasm32-wasip1")
+    set(target wasm32-wasip1)
+  endif()
   set(prefix "")
   list(LENGTH ARGN n)
   math(EXPR last "${n} - 2")

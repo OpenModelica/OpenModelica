@@ -246,17 +246,16 @@ const char* fmi2GetVersion()
  */
 fmi2Status fmi2DoStep(fmi2Component c, fmi2Real currentCommunicationPoint, fmi2Real communicationStepSize, fmi2Boolean noSetFMUStatePriorToCurrentPoint)
 {
-#ifndef OMC_FMI_CO_SIMULATION
-  return unsupportedFunction((ModelInstance *)c, "fmi2DoStep");
-#else
   ModelInstance *comp = (ModelInstance *)c;
   fmi2Boolean terminateSimulation = fmi2False;
   fmi2Status status;
 
+  if (!omc_fmu_model.coSimulation)
+    return unsupportedFunction(comp, "fmi2DoStep");
   if (invalidState(comp, "fmi2DoStep", 0, model_state_cs_step_complete))
     return fmi2Error;
 
-  status = doStepInternal(comp, currentCommunicationPoint, communicationStepSize, noSetFMUStatePriorToCurrentPoint,
+  status = omc_fmu_model.coSimulation->doStep(comp, currentCommunicationPoint, communicationStepSize, noSetFMUStatePriorToCurrentPoint,
                           fmi2False, fmi2False, NULL, &terminateSimulation, NULL, NULL);
 
   comp->lastSuccessfulTime = comp->fmuData->localData[0]->timeValue;
@@ -269,7 +268,6 @@ fmi2Status fmi2DoStep(fmi2Component c, fmi2Real currentCommunicationPoint, fmi2R
   }
 
   return status;
-#endif
 }
 
 fmi2Status fmi2CancelStep(fmi2Component c)
@@ -334,7 +332,7 @@ fmi2Status fmi2SetExternalFunction(fmi2Component c, fmi2ValueReference vr[], siz
     return fmi2Error;
   if (nvr>0 && nullPointer(comp, "fmi2SetExternalFunction", "value[]", value))
     return fmi2Error;
-  if (comp->loggingOn) comp->logger(comp->componentEnvironment, comp->instanceName, fmi2OK, "log", "fmi2SetExternalFunction");
+  FILTERED_LOG(comp, fmi2OK, LOG_FMIX_CALL, "fmi2SetExternalFunction")
   // no check whether setting the value is allowed in the current state
   for (i=0; i<nvr; i++) {
     if (vrOutOfRange(comp, "fmi2SetExternalFunction", vr[i], NUMBER_OF_EXTERNALFUNCTIONS))

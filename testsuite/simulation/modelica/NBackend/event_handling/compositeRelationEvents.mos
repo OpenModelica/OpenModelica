@@ -5,6 +5,8 @@
 // hysteresis. Before, the whole condition was one unknown relation and the
 // inner relations had no hysteresis, which caused chattering (DLR DistrictHeating
 // ControlledHeatingLoop).
+// The zero crossings read only states, so function_ZeroCrossingsEquations
+// evaluates no equations.
 
 loadString("
   model compositeRelationEvents
@@ -19,6 +21,7 @@ loadString("
 setCommandLineOptions("--newBackend");
 simulate(compositeRelationEvents, stopTime = 5); getErrorString();
 regexBool(readFile("compositeRelationEvents_05evt.c"), "UNKNOWN Relation");
+regexBool(readFile("compositeRelationEvents_05evt.c"), "eqChunk");
 val(v, 5);
 val(p, 5);
 
@@ -34,6 +37,7 @@ val(p, 5);
 // "
 // end SimulationResult;
 // ""
+// false
 // false
 // 0.4628084575124334
 // 566.8831941073565

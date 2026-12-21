@@ -6,7 +6,7 @@
 //! worker threads evaluates the sequential `functionODE` instead, the natural
 //! order being a valid schedule.
 
-use alloc::collections::BTreeSet;
+use alloc::collections::{BTreeMap, BTreeSet};
 use alloc::format;
 use alloc::string::{String, ToString};
 use alloc::vec;
@@ -563,7 +563,6 @@ fn cluster_fixed_width_min_height(s: &mut TaskSystem) {
     let lanes = k;
     let cid_of = |i: usize, lane: &[usize]| level[i] as usize * lanes + lane[i];
     let analyze = |lane: &[usize]| -> (f64, i64, i64) {
-        use alloc::collections::BTreeMap;
         let mut ccost: BTreeMap<usize, f64> = BTreeMap::new();
         for i in 0..n {
             *ccost.entry(cid_of(i, lane)).or_insert(0.0) += cost[i];
@@ -1495,13 +1494,6 @@ fn enclosing_variables(name: &str) -> impl Iterator<Item = String> + '_ {
     })
 }
 
-/// `Equation::depends_on`: `n` reads something `p` defines. A record or an array
-/// can be defined as a whole and read by part (`r := f(x)` and `y = r.a`), or the
-/// other way around.
-fn depends_on(n: &Node, n_rhs_wholes: &BTreeSet<String>, p: &Node, p_lhs_wholes: &BTreeSet<String>) -> bool {
-    !n.rhs.is_disjoint(&p.lhs) || !n_rhs_wholes.is_disjoint(&p.lhs) || !n.rhs.is_disjoint(p_lhs_wholes)
-}
-
 fn eq_fatal(index: i32, what: &str) -> &'static str {
     leak_error(format!("{index} : {what}"))
 }
@@ -1642,24 +1634,38 @@ pub fn load_ode_json(path: &str) -> Result<ParmodInfo> {
     })
 }
 
-/// `TaskSystem_v2::add_node`: an edge from every earlier task defining something
-/// this one reads.
+/// `OMModel::load_from_json`: an edge from every earlier task defining something
+/// this one reads. A record or an array can be defined as a whole and read by
+/// part (`r := f(x)` and `y = r.a`), or the other way around. The defining tasks
+/// are looked up by name: testing every pair of tasks takes a time that grows
+/// with the square of their number.
 fn task_dependencies(nodes: &[Node]) -> Vec<ParmodTask> {
-    let wholes =
-        |names: &BTreeSet<String>| -> BTreeSet<String> { names.iter().flat_map(|v| enclosing_variables(v)).collect() };
-    let lhs_wholes: Vec<_> = nodes.iter().map(|n| wholes(&n.lhs)).collect();
-    let rhs_wholes: Vec<_> = nodes.iter().map(|n| wholes(&n.rhs)).collect();
-    nodes
-        .iter()
-        .enumerate()
-        .map(|(j, n)| ParmodTask {
+    let mut definers: BTreeMap<&str, Vec<u32>> = BTreeMap::new();
+    let mut part_definers: BTreeMap<String, Vec<u32>> = BTreeMap::new();
+    let mut tasks = Vec::with_capacity(nodes.len());
+    for (j, n) in nodes.iter().enumerate() {
+        let mut parents: Vec<u32> = Vec::new();
+        for used in &n.rhs {
+            parents.extend(definers.get(used.as_str()).into_iter().flatten());
+            parents.extend(part_definers.get(used).into_iter().flatten());
+            for whole in enclosing_variables(used) {
+                parents.extend(definers.get(whole.as_str()).into_iter().flatten());
+            }
+        }
+        parents.sort_unstable();
+        parents.dedup();
+        tasks.push(ParmodTask {
             eq_index: n.index,
-            parents: (0..j)
-                .filter(|&i| depends_on(n, &rhs_wholes[j], &nodes[i], &lhs_wholes[i]))
-                .map(|i| i as u32)
-                .collect(),
-        })
-        .collect()
+            parents,
+        });
+        for defined in &n.lhs {
+            definers.entry(defined).or_default().push(j as u32);
+            for whole in enclosing_variables(defined) {
+                part_definers.entry(whole).or_default().push(j as u32);
+            }
+        }
+    }
+    tasks
 }
 
 // ───────────────────────────── schedulers ─────────────────────────────

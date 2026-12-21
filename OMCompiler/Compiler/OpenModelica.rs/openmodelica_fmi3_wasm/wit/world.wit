@@ -83,18 +83,6 @@ world om-fmu {
   export co-simulation;
 }
 
-/// An `om-fmu` whose model calls `external "C"` functions of a platform library
-/// also imports `om:ext/native` (see `deps/om-ext/native.wit`).
-world om-fmu-host {
-  include om-fmu;
-  import om:ext/native@0.1.0;
-}
-
-/// What a host adds to serve that import beside the FMI ones it already serves.
-world openmodelica-extension-host {
-  import om:ext/native@0.1.0;
-}
-
 // ── Scheduled Execution FMU ───────────────────────────────────────────────────
 
 // World implemented by a Scheduled Execution FMU component.

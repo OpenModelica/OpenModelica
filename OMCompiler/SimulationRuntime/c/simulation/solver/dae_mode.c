@@ -192,7 +192,7 @@ NONLINEAR_SYSTEM_DATA* initDAEModeExplicitNLS(DATA *data, threadData_t *threadDa
   }
 
   nlsData = (NONLINEAR_SYSTEM_DATA*) calloc(1, sizeof(NONLINEAR_SYSTEM_DATA));
-  assertStreamPrint(threadData, nlsData != NULL, "Out of memory");
+  assertStreamReturn(threadData, nlsData != NULL, NULL, "Out of memory");
   nlsData->size = n;
   nlsData->equationIndex = -1;
   nlsData->nlsx = (double*) calloc(n, sizeof(double));

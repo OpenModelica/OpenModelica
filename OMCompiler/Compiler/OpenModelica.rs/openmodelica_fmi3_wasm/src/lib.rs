@@ -1,7 +1,7 @@
 //! The FMI 3.0 state machine the Rust runtime's FMUs serve their interfaces with,
 //! over the host's [`FmiHost`]/[`SimEngine`].
 //!
-//! Value references are `CodegenFMU3`'s (the same ones in the FMU's
+//! Value references are `FMUExport`'s (the same ones in the FMU's
 //! `modelDescription.xml`).
 
 #![no_std]
@@ -43,7 +43,7 @@ mod stdio {
     }
 }
 
-/// C's `logCategoriesNames`, which is also what `CodegenFMU3` declares in
+/// C's `logCategoriesNames`, which is also what `FMUExport` declares in
 /// `modelDescription.xml`. `logFmi3Call` is unused: the adapter logs no call trace.
 const CATEGORIES: [&str; 11] = [
     "logEvents",
@@ -173,10 +173,18 @@ pub fn log_solver_assert(nonlinear: bool, msg: &str) {
 /// C's `FILTERED_LOG` / `isCategoryLogged`. FMI 3.0 forbids a call of
 /// `logMessage` for a category that is not enabled, also for an error.
 fn fmi_log(status: Status, cat: u32, msg: &str) {
-    let cats = logger().cats;
-    if cats & (1 << cat) != 0 || cats & (1 << CAT_ALL) != 0 {
+    if logger().cats & (1 << cat) != 0 {
         log_raw(status, cat, msg);
     }
+}
+
+/// Whether the category named `name` is enabled; `logFmi2Call` is `logFmi3Call`.
+pub fn category_enabled(name: &str) -> bool {
+    let name = if name == "logFmi2Call" { "logFmi3Call" } else { name };
+    CATEGORIES
+        .iter()
+        .position(|n| *n == name)
+        .is_some_and(|i| logger().cats & (1 << i) != 0)
 }
 
 /// The runtime's and driver's log lines. C's `messageText` prints every type with
@@ -280,7 +288,7 @@ pub trait FmiHost: SimEngine {
 // ── SimEngine over the merged module's shared linear memory ──────────────────
 
 // ── Value references ─────────────────────────────────────────────────────────
-/// vr -> `SimData` slot, agreeing with the `modelDescription.xml` `CodegenFMU3`
+/// vr -> `SimData` slot, agreeing with the `modelDescription.xml` `FMUExport`
 /// generated for this FMU. The blob carries the table sorted; instantiation
 /// expands it into a direct index, the value references being dense.
 struct Vrs {
@@ -808,6 +816,53 @@ impl<E: FmiHost + 'static> MeState<E> {
         .map_err(|_| Status::Error)?;
         self.jacobian_valid = true;
         Ok(&self.jacobian_cache)
+    }
+
+    /// `fmi*GetDirectionalDerivative` as C's FMU evaluates it: one column of
+    /// `FMIDERINIT` in Initialization Mode, of `FMIDER` after it. Time and the
+    /// parameters have no column in `FMIDER`, so a seed on them adds nothing.
+    /// `None` when the FMU has no such matrix.
+    fn fmi_directional(&mut self, unknowns: &[u32], knowns: &[u32], seed: &[f64]) -> Option<Result<Vec<f64>, Status>> {
+        let init = self.mode == Mode::Init;
+        let jac = match init {
+            true => self.meta.fmi_der_init.as_ref()?,
+            false => self.meta.fmi_der.as_ref()?,
+        };
+        let index = |map: &[(u32, u32)], vr: u32| map.binary_search_by_key(&vr, |&(v, _)| v).ok().map(|k| map[k].1);
+        let (layout, vrs) = (&self.layout, &self.vrs);
+        let without_column = |vr: u32| {
+            !init
+                && vrs
+                    .resolve(vr)
+                    .is_some_and(|v| v.off == TIME_OFF || (layout.rparam_off..layout.int_off).contains(&v.off))
+        };
+        let (e, sim_data) = (&mut self.engine, self.sim_data);
+        let run = (|| -> Result<Vec<f64>, Status> {
+            let rows = unknowns
+                .iter()
+                .map(|&vr| index(&jac.unknowns, vr).ok_or(Status::Error))
+                .collect::<Result<Vec<u32>, Status>>()?;
+            for &off in &jac.seed_offs {
+                driver::write_f64(e, sim_data + off, 0.0).map_err(|_| Status::Error)?;
+            }
+            for (&vr, &s) in knowns.iter().zip(seed) {
+                match index(&jac.knowns, vr) {
+                    Some(col) => {
+                        driver::write_f64(e, sim_data + jac.seed_offs[col as usize], s).map_err(|_| Status::Error)?
+                    }
+                    None if without_column(vr) => {}
+                    None => return Err(Status::Error),
+                }
+            }
+            if !jac.const_fn.is_empty() {
+                e.call1(&jac.const_fn, sim_data).map_err(|_| Status::Error)?;
+            }
+            e.call1(&jac.column_fn, sim_data).map_err(|_| Status::Error)?;
+            rows.iter()
+                .map(|&row| driver::read_f64(e, sim_data + jac.result_offs[row as usize]).map_err(|_| Status::Error))
+                .collect()
+        })();
+        Some(run)
     }
 
     /// C's `updateIfNeeded`. In Initialization Mode the update is the initial
@@ -1370,39 +1425,33 @@ macro_rules! shared_instance_methods {
     (pub) => { shared_instance_methods!(@vis pub); };
     (@vis $($vis:tt)?) => {
 
-    /// C's `omcSetDebugLogging`: every category off, then the named ones follow
-    /// `logging_on`; an unknown name is reported unfiltered, as in C. A category
-    /// named like a runtime stream (`LOG_EVENTS`; the export declares them all)
-    /// switches that stream instead.
+    /// C's `omcSetDebugLogging` (FMI 3.0 2.3.1): the named categories, or all
+    /// of them without names, follow `logging_on`; `logAll` names all of them.
+    /// A category named like a runtime stream (`LOG_EVENTS`; the wasm export
+    /// declares them all) switches that stream instead, only when named.
     $($vis)? fn set_debug_logging(&self, logging_on: bool, categories: Vec<String>) -> Status {
-        let mut cats = 0u32;
+        let mut cats = if categories.is_empty() { !0u32 } else { 0 };
         let mut unknown: Vec<String> = Vec::new();
         let mut streams: Vec<String> = Vec::new();
-        let mut fmi_categories = false;
         for c in categories {
             match CATEGORIES.iter().position(|n| *n == c) {
-                Some(i) => {
-                    fmi_categories = true;
-                    if logging_on {
-                        cats |= 1 << i;
-                    }
-                }
+                Some(i) if i as u32 == CAT_ALL => cats = !0,
+                Some(i) => cats |= 1 << i,
                 None if omclog::STREAM_NAME.contains(&c.as_str()) => streams.push(c),
                 None => unknown.push(c),
             }
         }
-        if fmi_categories || streams.is_empty() {
-            logger().cats = cats;
-        }
+        let l = logger();
+        l.cats = if logging_on { l.cats | cats } else { l.cats & !cats };
         if let Ok(m) = omclog::mask_from_streams(&streams) {
             let m = m & !omclog::ALWAYS_ON;
             let cur = omclog::mask();
             omclog::set_mask(if logging_on { cur | m } else { cur & !m });
         }
         for c in unknown {
-            log_raw(
+            fmi_log(
                 Status::Warning,
-                CAT_ERROR,
+                CAT_WARNING,
                 &alloc::format!("logging category '{c}' is not supported by model"),
             );
         }
@@ -2059,6 +2108,9 @@ macro_rules! shared_instance_methods {
         }
         let mut st = self.st.borrow_mut();
         st.update_if_needed()?;
+        if let Some(out) = st.fmi_directional(&unknowns, &knowns, &seed) {
+            return out;
+        }
         let n = st.layout.n_states as usize;
         let rows: Vec<usize> = unknowns.iter().filter_map(|vr| st.derivative_index(*vr)).collect();
         let cols: Vec<usize> = knowns.iter().filter_map(|vr| st.state_index(*vr)).collect();

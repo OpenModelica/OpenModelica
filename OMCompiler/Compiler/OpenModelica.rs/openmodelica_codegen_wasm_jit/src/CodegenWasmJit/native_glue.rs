@@ -75,6 +75,9 @@ impl Body {
     /// `if (measure_time_flag) function(timer);`, without the test when
     /// profiling.
     fn timer(&mut self, function: &'static str, timer: i32, result: Option<VTy>) {
+        if crate::CodegenWasmJitFunctions::c_layout::is_fmi() {
+            return;
+        }
         let profiling = crate::CodegenWasmJitFunctions::c_runtime::profiling().functions;
         if !profiling {
             self.op(Op::CSymbol("measure_time_flag"));
@@ -868,27 +871,59 @@ fn state_sets(sim_code: &SimCode::SimCode, prefix: &str, state: &State) -> Optio
 }
 
 /// `contextDAEmode`: the residual and auxiliary variables of DAE mode are in
-/// `daeModeData`.
+/// `daeModeData`. An array variable starts at its index.
 pub(super) fn dae_slots(
     dae: &SimCode::DaeModeData,
-) -> Result<Arc<HashMap<String, crate::CodegenWasmJitFunctions::SimSlot>>> {
+) -> Result<(
+    Arc<HashMap<String, crate::CodegenWasmJitFunctions::SimSlot>>,
+    HashMap<String, crate::CodegenWasmJitFunctions::ArrayGroup>,
+)> {
     use crate::CodegenWasmJitFunctions::c_data::{DAE_AUX_OFF, DAE_RESIDUAL_OFF};
-    use crate::CodegenWasmJitFunctions::{Neg, SimSlot, WTy};
+    use crate::CodegenWasmJitFunctions::{ArrayGroup, Neg, SimSlot, WTy};
     let mut slots = HashMap::default();
+    let mut groups = HashMap::default();
     for (list, region) in [(&dae.residualVars, DAE_RESIDUAL_OFF), (&dae.auxiliaryVars, DAE_AUX_OFF)] {
         for sv in lst(list) {
             let index = u32::try_from(sv.index).map_err(|_| "CodegenNative: DAE mode variable without an index")?;
-            let slot = SimSlot {
-                off: SimOff::from(region + 8 * index),
+            let slot = |k: u32| SimSlot {
+                off: SimOff::from(region + 8 * (index + k)),
                 wty: WTy::F64,
                 negate: Neg::None,
                 heap: false,
                 pre: 0,
             };
-            slots.insert(sim_cref_key(&sv.name)?, slot);
+            let key = sim_cref_key(&sv.name)?;
+            let dims = dae_var_dims(sv)?;
+            if dims.is_empty() {
+                slots.insert(key, slot(0));
+                continue;
+            }
+            for (k, idx) in super::var_map::row_major_indices(&dims).into_iter().enumerate() {
+                let element = super::var_map::cref_with_indices(&sv.name, &idx);
+                slots.insert(sim_cref_key(&element)?, slot(k as u32));
+            }
+            let n: u32 = dims.iter().product();
+            groups.insert(
+                key,
+                ArrayGroup {
+                    base_off: slot(0).off,
+                    wty: WTy::F64,
+                    heap: false,
+                    dims: dims.iter().map(|&d| Sz::lit(d as i64)).collect(),
+                    total: Sz::lit(n as i64),
+                },
+            );
         }
     }
-    Ok(Arc::new(slots))
+    Ok((Arc::new(slots), groups))
+}
+
+/// The dimensions of a variable of DAE mode, empty for a scalar.
+fn dae_var_dims(sv: &SimCodeVar::SimVar) -> Result<Vec<u32>> {
+    if scalarized() && !matches!(&*sv.type_, DAE::Type::T_ARRAY { .. }) {
+        return Ok(Vec::new());
+    }
+    super::var_map::array_dims_of(&sv.numArrayElement)
 }
 
 /// The functions of `simulationFile_dae` in DAE mode: the equations of the
@@ -1002,19 +1037,36 @@ fn dae_functions(dae: &SimCode::DaeModeData, prefix: &str, state: &State, done: 
     };
     let resizable = matches!(&jm.sparsityMatrix, SimCode::Sparsity::SPARSITY { .. });
     let mut b = Body::new(&[VTy::Ptr; 2]);
-    let n_res = lst(&dae.residualVars).count() as i32;
-    let n_aux = lst(&dae.auxiliaryVars).count() as i32;
+    let count = |list: &List<metamodelica::Ref<SimCodeVar::SimVar>>| {
+        lst(list)
+            .map(|v| super::nls_jac::sim_var_scalar_count(v))
+            .sum::<Option<usize>>()
+    };
+    let n_res = count(&dae.residualVars)? as i32;
+    let n_aux = count(&dae.auxiliaryVars)? as i32;
     // `crefToIndex`: the position of each algebraic unknown in realVars.
     let c = state.sim.c_data.clone();
     let mut alg = Vec::new();
     for v in lst(&dae.algebraicVars) {
-        let slot = state.sim.vars.get(&sim_cref_key(&v.name).ok()?)?;
-        let (region, rel) = c.resolve(plain_off(slot.off).ok()?).ok()?;
-        if region != crate::CodegenWasmJitFunctions::c_data::CRegion::RealVars || slot.negate != Neg::None {
-            crate::CodegenWasmJitFunctions::note_decline(|| "DAE mode algebraic unknown outside realVars".to_string());
-            return None;
+        let dims = dae_var_dims(v).ok()?;
+        let elements = match dims.is_empty() {
+            true => vec![v.name.clone()],
+            false => super::var_map::row_major_indices(&dims)
+                .iter()
+                .map(|idx| super::var_map::cref_with_indices(&v.name, idx))
+                .collect(),
+        };
+        for element in elements {
+            let slot = state.sim.vars.get(&sim_cref_key(&element).ok()?)?;
+            let (region, rel) = c.resolve(plain_off(slot.off).ok()?).ok()?;
+            if region != crate::CodegenWasmJitFunctions::c_data::CRegion::RealVars || slot.negate != Neg::None {
+                crate::CodegenWasmJitFunctions::note_decline(|| {
+                    "DAE mode algebraic unknown outside realVars".to_string()
+                });
+                return None;
+            }
+            alg.push((rel / 8) as i32);
         }
-        alg.push((rel / 8) as i32);
     }
     let long = |b: &mut Body, field: usize, value: i32| {
         b.op(I::LocalGet(1));
@@ -3128,8 +3180,6 @@ fn model_functions(
     use openmodelica_util::{Config, Flags};
     let mi = &sim_code.modelInfo;
     let info = &mi.varInfo;
-    // `-d=hpcom` schedules the same equations across threads; they run in order
-    // here.
     let parmod = Flags::getConfigBool(Flags::PARMODAUTO.clone()).ok()?;
     let why = if parmod && lst(&sim_code.odeEquations).count() > 1 {
         Some("parallel simulation of more than one ODE list")
@@ -3625,8 +3675,30 @@ fn model_functions(
         entries.push((initial, model(&format!("initialAnalyticJacobian{name}")), ptrs(3), int));
         entries.push((column, model(&format!("functionJac{name}_column")), ptrs(4), int));
     }
-    // The C+Rust runtime of wasm-jit has its own simulation loop.
-    if crate::CodegenWasmJitFunctions::c_layout::is_wasm32() {
+    let structure = sim_code.modelStructure.as_ref();
+    let fmi_der = structure.is_some_and(|s| s.continuousPartialDerivatives.is_some());
+    let fmi_der_init = structure.is_some_and(|s| s.initialPartialDerivatives.is_some());
+    for (name, present, initial, column) in [
+        (
+            "FMIDER",
+            fmi_der,
+            c_offset!(C, initialPartialFMIDER),
+            c_offset!(C, functionJacFMIDER_column),
+        ),
+        (
+            "FMIDERINIT",
+            fmi_der_init,
+            c_offset!(C, initialPartialFMIDERINIT),
+            c_offset!(C, functionJacFMIDERINIT_column),
+        ),
+    ] {
+        if present {
+            entries.push((initial, model(&format!("initialAnalyticJacobian{name}")), ptrs(3), int));
+            entries.push((column, model(&format!("functionJac{name}_column")), ptrs(4), int));
+        }
+    }
+    // The C+Rust runtime of wasm-jit has its own simulation loop, an FMU none.
+    if crate::CodegenWasmJitFunctions::c_layout::is_wasm32() || crate::CodegenWasmJitFunctions::c_layout::is_fmi() {
         entries.retain(|(_, name, ..)| name != "omc_performSimulation" && name != "omc_updateContinuousSystem");
     }
     let mut fields: Vec<(usize, Field)> = entries
@@ -3682,8 +3754,18 @@ fn model_functions(
         (c_offset!(C, INDEX_JAC_D), jacobian("D")? as i32),
         (c_offset!(C, INDEX_JAC_F), jacobian("F")? as i32),
         (c_offset!(C, INDEX_JAC_H), jacobian("H")? as i32),
-        (c_offset!(C, INDEX_JAC_FMIDER), -1),
-        (c_offset!(C, INDEX_JAC_FMIDERINIT), -1),
+        (
+            c_offset!(C, INDEX_JAC_FMIDER),
+            if fmi_der { jacobian("FMIDER")? as i32 } else { -1 },
+        ),
+        (
+            c_offset!(C, INDEX_JAC_FMIDERINIT),
+            if fmi_der_init {
+                jacobian("FMIDERINIT")? as i32
+            } else {
+                -1
+            },
+        ),
     ] {
         fields.push((field, Field::I32(value)));
     }
@@ -3824,7 +3906,7 @@ fn model_functions(
     }
     // The FMU runtime sets `resourcesDir` before the setup, and the wasm module
     // is also an FMU's model. C's `omc_model_main` leaves it unset.
-    if !crate::CodegenWasmJitFunctions::c_layout::is_wasm32() {
+    if !crate::CodegenWasmJitFunctions::c_layout::is_wasm32() && !crate::CodegenWasmJitFunctions::c_layout::is_fmi() {
         let null = b.local(VTy::Ptr);
         b.op(I::LocalGet(model_data));
         b.op(I::LocalGet(null));
@@ -3862,6 +3944,11 @@ fn model_functions(
         store_integer(&mut b, model_data, field, size, value);
     }
     work.push(b.job(model("setupDataStruc"), None));
+    if crate::CodegenWasmJitFunctions::c_layout::is_fmi() {
+        work.extend(fmu_glue(sim_code, prefix)?);
+        work.push(fmu_model(sim_code, guid)?);
+        return Some(work);
+    }
 
     // int main(int argc, char **argv); in wasm the run its host continues in
     // steps instead (`omc_model_session_start`).
@@ -3906,12 +3993,13 @@ fn model_functions(
     }
     if wasm {
         work.extend(fmu_glue(sim_code, prefix)?);
+        work.push(fmu_model(sim_code, guid)?);
     }
     Some(work)
 }
 
 /// What `<Model>_FMU.c` gives the FMU runtime of the C+Rust runtime
-/// (`CodegenFMU.fmumodel_identifierFile`), so the same module is an FMU's model.
+/// (`FMUExportC.translateModel`), so the same module is an FMU's model.
 fn fmu_glue(sim_code: &SimCode::SimCode, prefix: &str) -> Option<Vec<Work>> {
     use openmodelica_codegen_util::SimCodeCodegenUtil;
     let arrays = SimCodeCodegenUtil::fmi3Arrays(&metamodelica::Ref::new(sim_code.clone())).ok()?;
@@ -3950,6 +4038,131 @@ fn fmu_glue(sim_code: &SimCode::SimCode, prefix: &str) -> Option<Vec<Work>> {
     super::native::export("omc_fmu_setupDataStruc");
     work.push(b.job("omc_fmu_setupDataStruc".to_string(), None));
     Some(work)
+}
+
+thread_local! {
+    /// `me`, `cs` or `me_cs`: the kind of the FMU that the model is compiled for.
+    static FMU_TYPE: std::cell::RefCell<String> = const { std::cell::RefCell::new(String::new()) };
+}
+
+/// `f` with the model compiled for an FMU of `fmu_type`.
+#[cfg(feature = "native")]
+pub(super) fn with_fmu_type<R>(fmu_type: &str, f: impl FnOnce() -> R) -> R {
+    struct Restore(String);
+    impl Drop for Restore {
+        fn drop(&mut self) {
+            FMU_TYPE.set(std::mem::take(&mut self.0));
+        }
+    }
+    let _restore = Restore(FMU_TYPE.replace(fmu_type.to_string()));
+    f()
+}
+
+/// `omc_fmu_model` of `fmi-export/fmu_model.h` (`FMUExportC.translateModel`), all
+/// zero for a model that is not an FMU's.
+fn fmu_model(sim_code: &SimCode::SimCode, guid: &str) -> Option<Work> {
+    use openmodelica_codegen_util::SimCodeCodegenUtil as U;
+    // The guid, ten ints, the two state tables, six OMC_FMU_VR_MAPs, setExternalFunction
+    // and coSimulation.
+    let p = ptr_size() as usize;
+    let tables = (p + 40).next_multiple_of(p);
+    let map_size = 4usize.next_multiple_of(p) + 2 * p;
+    let maps = tables + 2 * p;
+    let size = maps + 6 * map_size + 2 * p;
+    super::native::export("omc_fmu_model");
+    let sc = metamodelica::Ref::new(sim_code.clone());
+    if !U::isFMUSimCode(&sc) {
+        return Some(Work::Struct("omc_fmu_model".into(), size, Vec::new(), false));
+    }
+    let mi = &sim_code.modelInfo;
+    let vars = &mi.vars;
+    if crate::CodegenWasmJitFunctions::c_layout::is_fmi() && U::countDynamicExternalFunctions(&mi.functions) > 0 {
+        record_error(format!(
+            "CodegenNative: {} has external functions that the importer sets, which a native FMU does not have yet",
+            super::native::model_name(sim_code)
+        ));
+        return None;
+    }
+    let n = |l: &metamodelica::List<metamodelica::Ref<SimCodeVar::SimVar>>| U::numScalarElems(l).ok();
+    let reals = 2 * n(&vars.stateVars)?
+        + n(&vars.discreteAlgVars)?
+        + n(&vars.algVars)?
+        + n(&vars.paramVars)?
+        + n(&vars.aliasVars)?;
+    let integers = n(&vars.intAlgVars)? + n(&vars.intParamVars)? + n(&vars.intAliasVars)?;
+    let booleans = n(&vars.boolAlgVars)? + n(&vars.boolParamVars)? + n(&vars.boolAliasVars)?;
+    let strings = n(&vars.stringAlgVars)? + n(&vars.stringParamVars)? + n(&vars.stringAliasVars)?;
+    let words = |v: &[i32]| -> Vec<u8> {
+        match v.is_empty() {
+            true => vec![0; 4],
+            false => v.iter().flat_map(|x| x.to_le_bytes()).collect(),
+        }
+    };
+    let states: Vec<i32> = lst(&U::fmuStateValueReferences(&sc, false).ok()?).copied().collect();
+    let derivatives: Vec<i32> = lst(&U::fmuStateValueReferences(&sc, true).ok()?).copied().collect();
+    let fmu_type = FMU_TYPE.with_borrow(Clone::clone);
+    let fmi3 = fmi_version_is_3()?;
+    let vr_maps: [Vec<(i32, i32)>; 6] = [
+        lst(&U::fmuRealVariableNumbers(&vars.inputVars, &sc).ok()?)
+            .copied()
+            .collect(),
+        lst(&U::fmuRealVariableNumbers(&vars.outputVars, &sc).ok()?)
+            .copied()
+            .collect(),
+        lst(&U::fmuOutputDerivatives(&sc, &ArcStr::from(fmu_type.as_str())).ok()?)
+            .copied()
+            .collect(),
+        lst(&U::fmuInitialUnknowns(&sc, false).ok()?).copied().collect(),
+        lst(&U::fmuInitialUnknowns(&sc, true).ok()?).copied().collect(),
+        match fmi3 {
+            true => lst(&U::fmi3Arrays(&sc).ok()?).copied().collect(),
+            false => Vec::new(),
+        },
+    ];
+    let mut guid_bytes = format!("{{{guid}}}").into_bytes();
+    guid_bytes.push(0);
+    let mut fields = vec![(0, Field::Bytes(guid_bytes, 1))];
+    for (k, count) in [
+        states.len() as i32,
+        mi.varInfo.numZeroCrossings,
+        reals,
+        mi.varInfo.numRealInputVars,
+        integers,
+        booleans,
+        strings,
+        metamodelica::listLength(vars.extObjVars.clone()) as i32,
+        mi.nClocks,
+        0,
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        fields.push((p + 4 * k, Field::I32(count)));
+    }
+    fields.push((tables, Field::Bytes(words(&states), 4)));
+    fields.push((tables + p, Field::Bytes(words(&derivatives), 4)));
+    // OMC_FMU_VR_MAP: int size; const unsigned int *vrs; const int *values.
+    for (k, map) in vr_maps.iter().enumerate() {
+        let at = maps + map_size * k;
+        if map.is_empty() {
+            continue;
+        }
+        let (vrs, values): (Vec<i32>, Vec<i32>) = map.iter().copied().unzip();
+        fields.push((at, Field::I32(map.len() as i32)));
+        fields.push((at + map_size - 2 * p, Field::Bytes(words(&vrs), 4)));
+        fields.push((at + map_size - p, Field::Bytes(words(&values), 4)));
+    }
+    if openmodelica_util::FMI::isFMICSType(&ArcStr::from(fmu_type.as_str()))
+        && !openmodelica_util::Config::simCodeRustRuntime().ok()?
+    {
+        fields.push((maps + 6 * map_size + p, Field::Symbol("omc_fmu_co_simulation".into())));
+    }
+    Some(Work::Struct("omc_fmu_model".into(), size, fields, false))
+}
+
+fn fmi_version_is_3() -> Option<bool> {
+    let version = openmodelica_util::Flags::getConfigString(openmodelica_util::Flags::FMI_VERSION.clone()).ok()?;
+    Some(version.as_str() != "2.0")
 }
 
 /// `--parmodauto`: the `functionODE_systems` table of the ODE equation

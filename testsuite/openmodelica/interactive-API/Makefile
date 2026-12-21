@@ -150,6 +150,7 @@ ListAnnotation.mos \
 ListExpressions.mos \
 ListImport.mos \
 ListMultilineComment.mos \
+listSCode.mos \
 loadClassContentString1.mos \
 loadClassContentString2.mos \
 LoadFile1.mos \
@@ -181,6 +182,7 @@ ReverseLookup3.mos \
 RunScript.mos \
 saveShort.mos \
 ScriptTypeNameIterators.mos \
+ScriptVariables.mos \
 saveTotalModel.mos \
 saveTotalModel2.mos \
 saveTotalModel3.mos \

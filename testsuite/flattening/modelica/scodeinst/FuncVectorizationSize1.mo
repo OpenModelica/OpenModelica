@@ -56,7 +56,7 @@ end FuncVectorizationSize1;
 //   output Real[size(v, 1), n] Y;
 //   output Real[4] y;
 // algorithm
-//   Y := array(array(abs(v[$i0,$i1 + 1]) for $i1 in 1:max(n + 1 - 2 + 1, 0)) for $i0 in 1:size(v, 1));
+//   Y := array(array(abs(v[$i0,$i1 + 1]) for $i1 in 1:max(n, 0)) for $i0 in 1:size(v, 1));
 //   y[1] := let $let3 = FuncVectorizationSize1.h(FuncVectorizationSize1.g(x, size(x, 1) + 1)) in max(abs($let3[$i2]) for $i2 in 1:size(x, 1) + 1);
 //   y[2] := let $let5 = FuncVectorizationSize1.p(x) in max(abs($let5[$i4]) for $i4 in 1:size($let5, 1));
 //   y[3] := /*Real*/(size(FuncVectorizationSize1.p(x), 1));

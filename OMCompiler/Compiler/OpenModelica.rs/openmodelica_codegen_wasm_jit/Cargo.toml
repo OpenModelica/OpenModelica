@@ -24,7 +24,7 @@ metamodelica.workspace = true
 openmodelica_ast.workspace = true
 openmodelica_simcode_types.workspace = true
 # SimCodeUtil::getFMI3ValueReference: the FMU export's value references must be
-# the ones CodegenFMU3 puts in modelDescription.xml.
+# the ones FMUExport puts in modelDescription.xml.
 openmodelica_codegen_util.workspace = true
 openmodelica_backend_types.workspace = true
 openmodelica_error.workspace = true
@@ -43,7 +43,6 @@ wasm-encoder = { workspace = true, features = ["wasmparser"] }
 # (no external wasm-merge). wasmparser reads the model for the reencode. Pinned to
 # the same 0.252 wasm-tools release as wasm-encoder to avoid type skew.
 wit-component = "0.263"
-wit-parser = "0.263"
 wasmparser = "0.263"
 # The FMU archive, zipped in memory the same way in the browser and natively.
 openmodelica_zip.workspace = true
@@ -121,7 +120,13 @@ cranelift-native = { version = "0.137.1", optional = true }
 cranelift-object = { version = "0.137.1", optional = true }
 libc = { workspace = true, optional = true }
 # The exports of the C runtime DLLs, for the import libraries of link.rs.
-object = { version = "0.40", default-features = false, features = ["read_core", "pe", "std"], optional = true }
+object = { version = "0.40", default-features = false, features = [
+  "read_core",
+  "pe",
+  "std",
+  "write_core",
+  "elf",
+], optional = true }
 llvm-sys = { version = "231", optional = true, features = ["no-llvm-linking", "disable-alltargets-init"] }
 
 [target.'cfg(target_arch = "wasm32")'.dependencies]
@@ -131,6 +136,24 @@ llvm-sys = { version = "231", optional = true, features = ["no-llvm-linking", "d
 # with `ExportError::IncompatibleType`. It ships in wasmer's `js-default` but not
 # bare `js`, so request it explicitly.
 wasmer = { workspace = true, features = ["js", "wasm-types-polyfill"], optional = true }
+# `native` for the FMU platforms, without `timing` (`Instant::now()` panics on
+# wasm32-unknown-unknown) and without `host-arch`.
+cranelift-codegen = { version = "0.137.1", optional = true, default-features = false, features = [
+  "std",
+  "unwind",
+  "x86",
+  "arm64",
+] }
+cranelift-frontend = { version = "0.137.1", optional = true, default-features = false, features = ["std"] }
+cranelift-module = { version = "0.137.1", optional = true, default-features = false, features = ["std"] }
+cranelift-object = { version = "0.137.1", optional = true }
+object = { version = "0.40", default-features = false, features = [
+  "read_core",
+  "pe",
+  "std",
+  "write_core",
+  "elf",
+], optional = true }
 
 # `cfg(omc_fmi_runtime)` is from the C ABI mirror of the simulation runtime,
 # which `CodegenWasmJitFunctions/c_data.rs` includes.

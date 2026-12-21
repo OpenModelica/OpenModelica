@@ -50,7 +50,7 @@ allocateLisData(int n_row, int n_col, int nz, void** voiddata)
 {
   DATA_LIS* data = (DATA_LIS*) malloc(sizeof(DATA_LIS));
   char buffer[128];
-  assertStreamPrint(NULL, 0 != data, "Could not allocate data for linear solver Lis.");
+  assertStreamReturn(NULL, 0 != data, -1, "Could not allocate data for linear solver Lis.");
 
   data->n_col = n_col;
   data->n_row = n_row;
@@ -231,11 +231,7 @@ int solveLis(DATA *data, threadData_t *threadData, int sysNumber, double* aux_x)
 
   } else {
     /* calculate jacobian -> matrix A*/
-    if(systemData->jacobianIndex != -1){
-      getAnalyticalJacobianLis(data, threadData, systemData);
-    } else {
-      assertStreamPrint(threadData, 1, "jacobian function pointer is invalid" );
-    }
+    getAnalyticalJacobianLis(data, threadData, systemData);
     lis_matrix_assemble(solverData->A);
 
     /* calculate vector b (rhs) */

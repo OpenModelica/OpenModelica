@@ -1,0 +1,42 @@
+// name: protectedAliasTarget
+// keywords: result file, protected, alias, variableFilter
+// status: correct
+// teardown_command: rm -rf AliasOfProtected*
+// suite: smoke
+//
+// A public alias of a protected variable is in the result file with the
+// values of its target, also when the target is filtered out.
+
+loadString("
+model AliasOfProtected
+  Real y;
+protected
+  Real x(start = 1, fixed = true);
+equation
+  der(x) = 2;
+  y = x;
+end AliasOfProtected;
+"); getErrorString();
+
+echo(false);
+r := simulate(AliasOfProtected, stopTime = 1);
+echo(true);
+getErrorString();
+val(y, {0.0, 0.5, 1.0});
+
+echo(false);
+r := simulate(AliasOfProtected, stopTime = 1, simflags = "-variableFilter=y");
+echo(true);
+getErrorString();
+val(y, {0.0, 0.5, 1.0});
+
+// Result:
+// true
+// ""
+// true
+// ""
+// {1.0, 2.0000000000000004, 2.9999999999999982}
+// true
+// ""
+// {1.0, 2.0000000000000004, 2.9999999999999982}
+// endResult

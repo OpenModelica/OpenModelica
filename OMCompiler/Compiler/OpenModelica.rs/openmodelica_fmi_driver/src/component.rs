@@ -23,7 +23,7 @@ mod bindings {
     //! The WIT is shared with the wasm-side adapter rather than copied.
     wasmtime::component::bindgen!({
         path: "../openmodelica_fmi3_wasm/wit",
-        world: "om-fmu-host",
+        world: "om-fmu",
     });
 }
 
@@ -78,9 +78,6 @@ pub struct Host {
     stdout: wasmtime_wasi::p2::pipe::MemoryOutputPipe,
     wasi: wasmtime_wasi::WasiCtx,
     table: wasmtime::component::ResourceTable,
-    /// The FMU's resources, where its host-served externals' table is.
-    resources: Option<std::path::PathBuf>,
-    natives: Option<std::result::Result<openmodelica_ext_native::Natives, String>>,
 }
 
 impl wasmtime_wasi::WasiView for Host {
@@ -90,59 +87,6 @@ impl wasmtime_wasi::WasiView for Host {
             table: &mut self.table,
         }
     }
-}
-
-impl bindings::om::ext::native::Host for Host {
-    fn call(
-        &mut self,
-        index: u32,
-        args: Vec<bindings::om::ext::native::Value>,
-    ) -> std::result::Result<Vec<bindings::om::ext::native::Value>, String> {
-        use bindings::om::ext::native::Value as W;
-        use openmodelica_ext_native::marshal::Value as V;
-        if self.natives.is_none() {
-            self.natives = Some(open_natives(self.resources.as_deref()));
-        }
-        let natives = self.natives.as_mut().unwrap().as_mut().map_err(|e| e.clone())?;
-        let args: Vec<V> = args
-            .into_iter()
-            .map(|v| match v {
-                W::Int(i) => V::Int(i),
-                W::Real(r) => V::Real(r),
-                W::Str(s) => V::Str(s),
-                W::Bytes(b) => V::Bytes(b),
-                W::Handle(h) => V::Handle(h),
-            })
-            .collect();
-        natives
-            .call(index, &args)?
-            .into_iter()
-            .map(|v| match v {
-                V::Int(i) => Ok(W::Int(i)),
-                V::Real(r) => Ok(W::Real(r)),
-                V::Str(s) => Ok(W::Str(s)),
-                V::Bytes(b) => Ok(W::Bytes(b)),
-                V::Handle(h) => Ok(W::Handle(h)),
-                V::Addr(_) => Err("om:ext: a native result cannot be an address".to_string()),
-            })
-            .collect()
-    }
-}
-
-/// The artifact's platform libraries, from its `binaries/<platform>/`.
-fn open_natives(resources: Option<&Path>) -> std::result::Result<openmodelica_ext_native::Natives, String> {
-    let Some(res) = resources else {
-        return Err("the artifact has host-served `external \"C\"` functions but no resources directory".to_string());
-    };
-    let text = std::fs::read_to_string(res.join(openmodelica_ext_native::TABLE_FILE))
-        .map_err(|e| format!("cannot read {}: {e}", openmodelica_ext_native::TABLE_FILE))?;
-    let table = openmodelica_ext_native::marshal::parse(&text)?;
-    let binaries = match res.parent().and_then(openmodelica_ext_native::binaries_dir) {
-        Some(d) => d,
-        None if table.libs.is_empty() => std::path::PathBuf::new(),
-        None => return Err("the artifact has no binaries/ directory for this platform".to_string()),
-    };
-    openmodelica_ext_native::Natives::open(&table, &binaries)
 }
 
 impl bindings::fmi::fmi3::types::Host for Host {}
@@ -220,7 +164,9 @@ impl WasmArtifact {
     /// precompiled.
     pub unsafe fn from_cwasm_file(path: &Path, resources: Option<&Path>) -> Result<WasmArtifact> {
         let engine = engine()?;
+        // wine cannot map the file (VirtualProtect: access denied).
         let component = unsafe { Component::deserialize_file(&engine, path) }
+            .or_else(|_| unsafe { Component::deserialize(&engine, std::fs::read(path)?) })
             .map_err(|e| trap("deserializing the precompiled artifact", e))?;
         Ok(WasmArtifact {
             engine,
@@ -281,8 +227,6 @@ impl WasmArtifact {
                 stdout,
                 wasi: builder.build(),
                 table: wasmtime::component::ResourceTable::new(),
-                resources: self.resources.lock().unwrap_or_else(|e| e.into_inner()).clone(),
-                natives: None,
             },
         ))
     }
@@ -290,15 +234,15 @@ impl WasmArtifact {
     fn linker(&self) -> Result<Linker<Host>> {
         let mut linker: Linker<Host> = Linker::new(&self.engine);
         wasmtime_wasi::p2::add_to_linker_sync(&mut linker).map_err(|e| trap("linking WASI", e))?;
-        bindings::OmFmuHost::add_to_linker::<Host, wasmtime::component::HasSelf<Host>>(&mut linker, |s| s)
+        bindings::OmFmu::add_to_linker::<Host, wasmtime::component::HasSelf<Host>>(&mut linker, |s| s)
             .map_err(|e| trap("linking the FMI callbacks", e))?;
         Ok(linker)
     }
 
-    fn instantiate(&self) -> Result<(Store<Host>, bindings::OmFmuHost)> {
+    fn instantiate(&self) -> Result<(Store<Host>, bindings::OmFmu)> {
         let linker = self.linker()?;
         let mut store = self.store()?;
-        let world = bindings::OmFmuHost::instantiate(&mut store, &self.component, &linker)
+        let world = bindings::OmFmu::instantiate(&mut store, &self.component, &linker)
             .map_err(|e| trap("instantiating the artifact", e))?;
         Ok((store, world))
     }
@@ -378,7 +322,7 @@ enum Kind {
 /// One instantiated FMI interface of an artifact.
 pub struct WasmInstance {
     store: Store<Host>,
-    world: bindings::OmFmuHost,
+    world: bindings::OmFmu,
     handle: ResourceAny,
     kind: Kind,
 }

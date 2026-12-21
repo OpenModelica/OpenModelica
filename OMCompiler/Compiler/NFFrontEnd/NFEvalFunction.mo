@@ -852,8 +852,9 @@ function evaluateAssignment
   input InstContext.Type context;
   output FlowControl ctrl = FlowControl.NEXT;
 algorithm
-  assignVariable(lhsExp,
-    Ceval.evalExp(rhsExp, evalTargetFromSource(source, STATEMENT_CONTEXT, context)));
+  // assignArrayElement changes arrays in place, so a variable gets its own copy.
+  assignVariable(lhsExp, Expression.clone(
+    Ceval.evalExp(rhsExp, evalTargetFromSource(source, STATEMENT_CONTEXT, context))));
 end evaluateAssignment;
 
 public
@@ -917,7 +918,10 @@ algorithm
   Mutable.update(variable, assignArrayElement(Mutable.access(variable), subs, value));
 end assignSubscriptedVariable;
 
+public
 function assignArrayElement
+  "Assigns to an element or a slice of an array, in place. The subscripts are
+   evaluated."
   input Expression arrayExp;
   input list<Subscript> subscripts;
   input Expression value;
@@ -993,6 +997,7 @@ algorithm
   end match;
 end assignArrayElement;
 
+protected
 function assignExp
   input Expression lhs;
   input Expression rhs;

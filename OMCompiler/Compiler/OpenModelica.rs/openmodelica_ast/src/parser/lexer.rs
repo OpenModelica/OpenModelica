@@ -161,7 +161,6 @@ pub enum TokenKind {
     As,
     Case,
     Continue,
-    Equality,
     Failure,
     Guard,
     Local,
@@ -440,7 +439,6 @@ pub fn keyword_as_str(kind: &TokenKind) -> Option<&'static str> {
         TokenKind::As => Some("as"),
         TokenKind::Case => Some("case"),
         TokenKind::Continue => Some("continue"),
-        TokenKind::Equality => Some("equality"),
         TokenKind::Failure => Some("failure"),
         TokenKind::Guard => Some("guard"),
         TokenKind::Local => Some("local"),
@@ -534,7 +532,7 @@ pub fn source_text(kind: &TokenKind) -> String {
 }
 
 /// The keywords of every grammar, then identifiers that share a static string.
-const WORDS: [&str; 231] = [
+const WORDS: [&str; 230] = [
     "_",
     "__",
     "algorithm",
@@ -560,7 +558,6 @@ const WORDS: [&str; 231] = [
     "encapsulated",
     "end",
     "enumeration",
-    "equality",
     "equation",
     "expandable",
     "extends",
@@ -767,7 +764,7 @@ const WORDS: [&str; 231] = [
     "pi",
     "time",
 ];
-const N_KEYWORDS: usize = 84;
+const N_KEYWORDS: usize = 83;
 static COMMON_IDENTS: [ArcStr; 147] = [
     literal!("extent"),
     literal!("points"),
@@ -1270,13 +1267,17 @@ impl<'s> Lexer<'s> {
 
             // ---- MetaModelica-only keywords ----
             "as" if meta => TokenKind::As,
+            #[cfg(feature = "metamodelica_sources")]
             "case" if meta => TokenKind::Case,
             "continue" if meta => TokenKind::Continue,
-            "equality" if meta => TokenKind::Equality,
+            #[cfg(feature = "metamodelica_sources")]
             "failure" if meta => TokenKind::Failure,
             "guard" if meta => TokenKind::Guard,
+            #[cfg(feature = "metamodelica_sources")]
             "local" if meta => TokenKind::Local,
+            #[cfg(feature = "metamodelica_sources")]
             "match" if meta => TokenKind::Match,
+            #[cfg(feature = "metamodelica_sources")]
             "matchcontinue" if meta => TokenKind::Matchcontinue,
             "subtypeof" if meta => TokenKind::Subtypeof,
             "threaded" if meta => TokenKind::Threaded,
@@ -1840,6 +1841,7 @@ mod tests {
     }
 
     #[test]
+    #[cfg(feature = "metamodelica_sources")]
     fn test_meta_keywords() {
         assert_eq!(
             kinds("match matchcontinue case"),

@@ -215,6 +215,7 @@ pub fn remove_file(path: &str) -> io::Result<()> {
 
 pub fn remove_dir_all(path: &str) -> io::Result<()> {
     if IN_MEMORY {
+        let path = crate::normalize(path);
         let prefix = format!("{}/", path.trim_end_matches('/'));
         for key in crate::list() {
             if key == path || key.starts_with(&prefix) {

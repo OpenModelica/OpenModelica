@@ -5,7 +5,7 @@
 
 use std::fmt::Write;
 
-pub const VERSION: u32 = 3;
+pub const VERSION: u32 = 4;
 const STRINGS: usize = 1;
 const MODEL: usize = 2;
 const EXPERIMENT: usize = 3;
@@ -233,6 +233,43 @@ pub struct NonlinearPattern {
     pub index_eqn: Vec<u32>,
     pub columns: Vec<u32>,
     pub rows: Vec<u32>,
+}
+
+impl NonlinearPattern {
+    /// The pattern from its starts by variable and equation indices, with the
+    /// transpose by equation, or None if they do not form a pattern of `eqns`
+    /// equations.
+    pub fn by_variable(index_var: Vec<u32>, columns: Vec<u32>, eqns: usize) -> Option<NonlinearPattern> {
+        let nnz = columns.len();
+        let valid = index_var.first() == Some(&0)
+            && index_var.windows(2).all(|w| w[0] <= w[1])
+            && index_var.last() == Some(&(nnz as u32))
+            && columns.iter().all(|&e| (e as usize) < eqns);
+        if !valid {
+            return None;
+        }
+        let mut index_eqn = vec![0u32; eqns + 1];
+        for &e in &columns {
+            index_eqn[e as usize + 1] += 1;
+        }
+        for e in 0..eqns {
+            index_eqn[e + 1] += index_eqn[e];
+        }
+        let mut next = index_eqn.clone();
+        let mut rows = vec![0u32; nnz];
+        for (v, w) in index_var.windows(2).enumerate() {
+            for &e in &columns[w[0] as usize..w[1] as usize] {
+                rows[next[e as usize] as usize] = v as u32;
+                next[e as usize] += 1;
+            }
+        }
+        Some(NonlinearPattern {
+            index_var,
+            index_eqn,
+            columns,
+            rows,
+        })
+    }
 }
 
 /// A nonlinear system whose static data the runtime takes from the file.
@@ -676,16 +713,14 @@ impl InitFile {
         for r in sec[JACOBIANS].data.chunks_exact(36) {
             let name = s(u32_at(r, 0))?;
             let (columns, nnz, start) = (u32_at(r, 4) as usize, u32_at(r, 8) as usize, u32_at(r, 16) as usize);
-            let (vars, eqns, nonlinear) = (u32_at(r, 20) as usize, u32_at(r, 24) as usize, u32_at(r, 28) as usize);
+            let (vars, eqns, entries) = (u32_at(r, 20) as usize, u32_at(r, 24) as usize, u32_at(r, 28) as usize);
             let at = u32_at(r, 32) as usize;
-            let nonlinear = match eqns {
+            let nonlinear = match vars {
                 0 => None,
-                _ => Some(NonlinearPattern {
-                    index_var: values(at, vars + 1)?,
-                    index_eqn: values(at + vars + 1, eqns + 1)?,
-                    columns: values(at + vars + eqns + 2, nonlinear)?,
-                    rows: values(at + vars + eqns + 2 + nonlinear, nonlinear)?,
-                }),
+                _ => Some(
+                    NonlinearPattern::by_variable(values(at, vars + 1)?, values(at + vars + 1, entries)?, eqns)
+                        .ok_or_else(|| format!("Jacobian {name}: invalid nonlinear pattern"))?,
+                ),
             };
             let (leadindex, index, color_cols) = match columns {
                 0 => Default::default(),
@@ -1145,6 +1180,21 @@ mod tests {
         assert!(equations(&model(&[2])).unwrap_err().contains("out of range"));
         assert!(equations(&model(&[2, 10])).unwrap_err().contains("out of range"));
         assert!(InitFile::read_equations("/nonexistent/M_init.bin").is_err());
+    }
+
+    #[test]
+    fn nonlinear_pattern_transpose() {
+        // Equation 0 depends on variable 1; equation 1 on 0 and 2; equation 2 on 2.
+        let p = NonlinearPattern::by_variable(vec![0, 1, 2, 4], vec![1, 0, 1, 2], 3).unwrap();
+        assert_eq!(p.index_eqn, [0, 1, 3, 4]);
+        assert_eq!(p.rows, [1, 0, 2, 2]);
+        // One equation in x and lambda; an equation without entries.
+        let p = NonlinearPattern::by_variable(vec![0, 1, 2], vec![0, 0], 2).unwrap();
+        assert_eq!(p.index_eqn, [0, 2, 2]);
+        assert_eq!(p.rows, [0, 1]);
+        assert!(NonlinearPattern::by_variable(vec![0, 2], vec![0, 1], 1).is_none());
+        assert!(NonlinearPattern::by_variable(vec![0, 2, 1], vec![0, 0], 1).is_none());
+        assert!(NonlinearPattern::by_variable(vec![0, 1], vec![0, 0], 1).is_none());
     }
 
     #[test]

@@ -2,6 +2,7 @@ TEST = ../../../../rtest -v
 
 TESTFILES = \
 arrowhead.mos \
+mixedLoopSparsity.mos \
 
 # test that currently fail. Move up when fixed.
 # Run make failingtest

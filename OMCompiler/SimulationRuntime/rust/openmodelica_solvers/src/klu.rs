@@ -161,10 +161,16 @@ mod real {
     }
 
     impl Factorization {
-        /// `klu_analyze`: the fill-reducing ordering of the pattern, once.
+        /// `klu_analyze`: the fill-reducing ordering of the pattern, once. As in
+        /// C's linear systems, COLAMD without BTF: the pattern is one strong
+        /// component, and BTF's maximum transversal can take O(n * nnz).
         pub fn analyze(n: usize, ap: &mut [i32], ai: &mut [i32]) -> Option<Factorization> {
             let mut f = Factorization {
-                common: Common::defaults()?,
+                common: Common {
+                    btf: 0,
+                    ordering: 1,
+                    ..Common::defaults()?
+                },
                 symbolic: core::ptr::null_mut(),
                 numeric: core::ptr::null_mut(),
                 n,

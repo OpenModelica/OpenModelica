@@ -59,6 +59,7 @@ import ErrorExt;
 import Flags;
 import Debug;
 import Array;
+import List;
 import MetaModelica.Dangerous.{listReverseInPlace, arrayGetNoBoundsChecking};
 import UnorderedMap;
 
@@ -287,6 +288,7 @@ algorithm
     end match;
 
     case "delay"            then simplifyDelay(args, call);
+    case "div"              then simplifyDiv(args, call);
     case "der"              then simplifyDer(listHead(args), call);
     case "fill"             then simplifyFill(listHead(args), listRest(args), call, expand);
     case "homotopy"         then simplifyHomotopy(args, call);
@@ -306,6 +308,21 @@ algorithm
     else Expression.CALL(call);
   end match;
 end simplifyBuiltinCall;
+
+function simplifyDiv
+  "div(x, 1) = x and div(x, -1) = -x for Integer x"
+  input list<Expression> args;
+  input Call call;
+  output Expression exp;
+protected
+  Expression x, y;
+algorithm
+  exp := match args
+    case {x, y} guard Type.isInteger(Expression.typeOf(x)) and Expression.isOne(y) then x;
+    case {x, y} guard Type.isInteger(Expression.typeOf(x)) and Expression.isMinusOne(y) then simplify(Expression.negate(x));
+    else Expression.CALL(call);
+  end match;
+end simplifyDiv;
 
 function simplifyCat
   input list<Expression> args;
@@ -808,7 +825,16 @@ algorithm
   Expression.LET(node, binding, body) := letExp;
   binding := simplify(binding);
 
-  if Expression.isLiteral(binding) or Expression.isCref(binding) then
+  if isCrefTuple(binding) then
+    exp := match body
+      case Expression.TUPLE()
+        algorithm
+          body.elements := list(simplify(Expression.replaceIterator(e, node, binding)) for e in body.elements);
+        then
+          body;
+      else simplify(Expression.replaceIterator(body, node, binding));
+    end match;
+  elseif Expression.isLiteral(binding) or Expression.isCref(binding) then
     exp := simplify(Expression.replaceIterator(body, node, binding));
   else
     body := simplify(body);
@@ -828,6 +854,16 @@ algorithm
     end match;
   end if;
 end simplifyLet;
+
+function isCrefTuple
+  input Expression exp;
+  output Boolean res;
+algorithm
+  res := match exp
+    case Expression.TUPLE() then List.all(exp.elements, Expression.isCref);
+    else false;
+  end match;
+end isCrefTuple;
 
 function liftLets
   "Removes the let expressions around an operand. op(let v = e in b) is
@@ -1291,6 +1327,10 @@ function simplifyBinaryAdd
   input Operator op;
   input Expression exp2;
   output Expression outExp;
+
+  import NFOperator.Op;
+protected
+  Expression c, e;
 algorithm
   if Expression.isZero(exp1) then
     // 0 + e = e
@@ -1310,7 +1350,13 @@ algorithm
     // e1 + (-e2) = e1 - e2
     outExp := simplifyBinarySub(exp1, Operator.invert(op), Expression.negate(exp2));
   else
-    outExp := Expression.BINARY(exp1, op, exp2);
+    outExp := match exp1
+      // (e - c1) + c2 = e + (c2 - c1)
+      case Expression.BINARY(exp1 = e, operator = Operator.OPERATOR(op = Op.SUB), exp2 = c)
+        guard Expression.isLiteral(c) and Expression.isLiteral(exp2)
+        then simplifyBinaryAdd(e, op, Ceval.evalBinaryOp(exp2, Operator.invert(op), c));
+      else Expression.BINARY(exp1, op, exp2);
+    end match;
   end if;
 end simplifyBinaryAdd;
 
@@ -1319,6 +1365,10 @@ function simplifyBinarySub
   input Operator op;
   input Expression exp2;
   output Expression outExp;
+
+  import NFOperator.Op;
+protected
+  Expression c, e;
 algorithm
   if Expression.isZero(exp1) then
     // 0 - e = -e
@@ -1341,7 +1391,17 @@ algorithm
     // e1 - (-e2) = e1 + e2
     outExp := simplifyBinaryAdd(exp1, Operator.invert(op), Expression.negate(exp2));
   else
-    outExp := Expression.BINARY(exp1, op, exp2);
+    outExp := match (exp1, exp2)
+      // (e + c1) - c2 = e + (c1 - c2)
+      case (Expression.BINARY(exp1 = e, operator = Operator.OPERATOR(op = Op.ADD), exp2 = c), _)
+        guard Expression.isLiteral(c) and Expression.isLiteral(exp2)
+        then simplifyBinaryAdd(e, Operator.invert(op), simplifyBinaryOp(c, op, exp2));
+      // c1 - (c2 - e) = (c1 - c2) + e
+      case (_, Expression.BINARY(exp1 = c, operator = Operator.OPERATOR(op = Op.SUB), exp2 = e))
+        guard Expression.isLiteral(exp1) and Expression.isLiteral(c)
+        then simplifyBinaryAdd(simplifyBinaryOp(exp1, op, c), Operator.invert(op), e);
+      else Expression.BINARY(exp1, op, exp2);
+    end match;
   end if;
 end simplifyBinarySub;
 

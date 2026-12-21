@@ -578,10 +578,7 @@ public
         UnorderedSet<ComponentRef> event_crefs;
 
       case BackendDAE.MAIN() algorithm
-        event_crefs := eventCrefs(bdae.eventInfo);
-        for part in bdae.ode loop
-          EquationPointers.mapExp(part.equations, function collectDelayCrefs(crefs = event_crefs));
-        end for;
+        event_crefs := eventCrefs(bdae.eventInfo, bdae.ode);
         for syst in List.flatten(list(splitAlgebraic(p, event_crefs) for p in bdae.ode)) loop
           Partition.Partition.categorize(syst, ode, alg, ode_evt, alg_evt, clocked);
         end for;
@@ -608,14 +605,8 @@ public
   protected
     array<StrongComponent> comps;
     Integer n;
-    UnorderedMap<ComponentRef, Slice.IntLst> solved = UnorderedMap.new<Slice.IntLst>(ComponentRef.hash, ComponentRef.isEqual);
-    UnorderedMap<ComponentRef, Slice.IntLst> solved_elements = UnorderedMap.new<Slice.IntLst>(ComponentRef.hash, ComponentRef.isEqual);
-    UnorderedSet<ComponentRef> deps, alg_vars, alg_eqns;
-    array<tuple<Integer, list<Integer>>> graph;
-    list<Integer> seeds = {}, solving;
+    UnorderedSet<ComponentRef> alg_vars, alg_eqns;
     array<Boolean> needed;
-    ComponentRef name;
-    Boolean has_der = false;
     Partition.Partition ode_part, alg_part;
   algorithm
     if Partition.Partition.isClocked(part) or isSome(part.daeUnknowns) or isNone(part.strongComponents) then
@@ -623,55 +614,11 @@ public
     end if;
     SOME(comps) := part.strongComponents;
     n := arrayLength(comps);
-
-    // the components that solve a variable, seeded by state derivatives, discrete and event variables
-    for i in 1:n loop
-      for cref in StrongComponent.getVariableCrefs(comps[i]) loop
-        if hasLiteralSubscripts(cref) then
-          UnorderedMap.add(cref, i :: UnorderedMap.getOrDefault(cref, solved_elements, {}), solved_elements);
-        end if;
-      end for;
-      for var in StrongComponent.getVariables(comps[i]) loop
-        name := ComponentRef.stripSubscriptsAll(BVariable.getVarName(var));
-        UnorderedMap.add(name, i :: UnorderedMap.getOrDefault(name, solved, {}), solved);
-        has_der := has_der or BVariable.isStateDerivative(var);
-        if BVariable.isStateDerivative(var) or BVariable.isDiscrete(var) or UnorderedSet.contains(name, event_crefs) then
-          seeds := i :: seeds;
-        end if;
-      end for;
-    end for;
-
-    // edges to the components a component depends on
-    graph := arrayCreate(n, (0, {}));
-    for i in 1:n loop
-      deps := UnorderedSet.new(ComponentRef.hash, ComponentRef.isEqual);
-      for eqn in componentEquations(comps[i]) loop
-        Equation.map(Pointer.access(eqn), function collectPartitioningCrefs(var_crefs = deps, strip = false), NONE(), Expression.fakeMap);
-      end for;
-      graph[i] := (i, List.flatten(list(solvingComponents(d, solved_elements, solved) for d in UnorderedSet.toList(deps))));
-    end for;
-
-    // the partitions get whole variables, all components solving elements of a needed variable are needed
-    needed := arrayCreate(n, false);
-    while not listEmpty(seeds) loop
-      for i in Graph.allReachableNodesInt((seeds, {}), graph, n + 1, n) loop
-        needed[i] := true;
-      end for;
-      seeds := {};
-      for i in 1:n loop
-        if needed[i] then
-          for var in StrongComponent.getVariables(comps[i]) loop
-            solving := UnorderedMap.getOrDefault(ComponentRef.stripSubscriptsAll(BVariable.getVarName(var)), solved, {});
-            for j in solving loop
-              if not needed[j] then
-                seeds := j :: seeds;
-              end if;
-            end for;
-          end for;
-        end if;
-      end for;
-    end while;
-    if not has_der or Array.all(needed, Util.id) then
+    if not Array.any(comps, solvesStateDerivative) then
+      return;
+    end if;
+    needed := neededComponents(comps, function isSplitSeed(event_crefs = event_crefs));
+    if Array.all(needed, Util.id) then
       return;
     end if;
 
@@ -699,6 +646,84 @@ public
     parts := {ode_part, alg_part};
   end splitAlgebraic;
 
+  function neededComponents
+    "the components the seed variables depend on. the partitions get whole variables,
+    all components solving elements of a needed variable are needed"
+    input array<StrongComponent> comps;
+    input BVariable.checkVar isSeed;
+    output array<Boolean> needed;
+  protected
+    Integer n = arrayLength(comps);
+    UnorderedMap<ComponentRef, Slice.IntLst> solved = UnorderedMap.new<Slice.IntLst>(ComponentRef.hash, ComponentRef.isEqual);
+    UnorderedMap<ComponentRef, Slice.IntLst> solved_elements = UnorderedMap.new<Slice.IntLst>(ComponentRef.hash, ComponentRef.isEqual);
+    UnorderedSet<ComponentRef> deps;
+    array<tuple<Integer, list<Integer>>> graph;
+    list<Integer> seeds = {}, solving;
+    ComponentRef name;
+  algorithm
+    for i in 1:n loop
+      for cref in StrongComponent.getVariableCrefs(comps[i]) loop
+        if hasLiteralSubscripts(cref) then
+          UnorderedMap.add(cref, i :: UnorderedMap.getOrDefault(cref, solved_elements, {}), solved_elements);
+        end if;
+      end for;
+      for var in StrongComponent.getVariables(comps[i]) loop
+        name := ComponentRef.stripSubscriptsAll(BVariable.getVarName(var));
+        UnorderedMap.add(name, i :: UnorderedMap.getOrDefault(name, solved, {}), solved);
+        if isSeed(var) then
+          seeds := i :: seeds;
+        end if;
+      end for;
+    end for;
+
+    // edges to the components a component depends on
+    graph := arrayCreate(n, (0, {}));
+    for i in 1:n loop
+      deps := UnorderedSet.new(ComponentRef.hash, ComponentRef.isEqual);
+      for eqn in componentEquations(comps[i]) loop
+        Equation.map(Pointer.access(eqn), function collectPartitioningCrefs(var_crefs = deps, strip = false, partners = false), NONE(), Expression.fakeMap);
+      end for;
+      graph[i] := (i, List.flatten(list(solvingComponents(d, solved_elements, solved) for d in UnorderedSet.toList(deps))));
+    end for;
+
+    needed := arrayCreate(n, false);
+    while not listEmpty(seeds) loop
+      for i in Graph.allReachableNodesInt((seeds, {}), graph, n + 1, n) loop
+        needed[i] := true;
+      end for;
+      seeds := {};
+      for i in 1:n loop
+        if needed[i] then
+          for var in StrongComponent.getVariables(comps[i]) loop
+            solving := UnorderedMap.getOrDefault(ComponentRef.stripSubscriptsAll(BVariable.getVarName(var)), solved, {});
+            for j in solving loop
+              if not needed[j] then
+                seeds := j :: seeds;
+              end if;
+            end for;
+          end for;
+        end if;
+      end for;
+    end while;
+  end neededComponents;
+
+  function isEventSeed extends BVariable.checkVar;
+    input UnorderedSet<ComponentRef> event_crefs;
+  algorithm
+    b := UnorderedSet.contains(ComponentRef.stripSubscriptsAll(BVariable.getVarName(var_ptr)), event_crefs);
+  end isEventSeed;
+
+  function isSplitSeed extends BVariable.checkVar;
+    input UnorderedSet<ComponentRef> event_crefs;
+  algorithm
+    b := BVariable.isStateDerivative(var_ptr) or BVariable.isDiscrete(var_ptr) or isEventSeed(var_ptr, event_crefs);
+  end isSplitSeed;
+
+  function solvesStateDerivative
+    input StrongComponent comp;
+    output Boolean b = List.any(StrongComponent.getVariables(comp), BVariable.isStateDerivative);
+  end solvesStateDerivative;
+
   function componentEquations
     "all equations of a strong component, also the inner equations of algebraic loops"
     input StrongComponent comp;
@@ -714,22 +739,26 @@ public
   function eventCrefs
     "the variables zero crossings and event conditions depend on"
     input Events.EventInfo eventInfo;
+    input list<Partition.Partition> partitions "the partitions with delay() calls";
     output UnorderedSet<ComponentRef> crefs = UnorderedSet.new(ComponentRef.hash, ComponentRef.isEqual);
   algorithm
+    for part in partitions loop
+      EquationPointers.mapExp(part.equations, function collectDelayCrefs(crefs = crefs));
+    end for;
     () := match eventInfo
       case Events.EventInfo.EVENT_INFO() algorithm
         for cond in listAppend(UnorderedMap.keyList(eventInfo.time_map), UnorderedMap.keyList(eventInfo.state_map)) loop
-          collectPartitioningCrefs(cond.exp, crefs);
+          collectPartitioningCrefs(cond.exp, crefs, partners = false);
         end for;
         for sev in UnorderedMap.valueList(eventInfo.state_map) loop
           UnorderedSet.add(BVariable.getVarName(sev.auxiliary), crefs);
         end for;
         for mev in eventInfo.math_lst loop
-          collectPartitioningCrefs(mev.exp, crefs);
+          collectPartitioningCrefs(mev.exp, crefs, partners = false);
         end for;
         for sd in eventInfo.spatial_lst loop
           for exp in {sd.in0, sd.in1, sd.pos, sd.dir} loop
-            collectPartitioningCrefs(exp, crefs);
+            collectPartitioningCrefs(exp, crefs, partners = false);
           end for;
         end for;
       then ();
@@ -747,7 +776,7 @@ public
         Call call;
       case Expression.CALL(call = call as Call.TYPED_CALL())
         guard(AbsynUtil.pathString(Function.nameConsiderBuiltin(call.fn)) == "delay") algorithm
-        collectPartitioningCrefs(exp, crefs);
+        collectPartitioningCrefs(exp, crefs, partners = false);
       then ();
       else ();
     end match;
@@ -1139,7 +1168,7 @@ protected
 
         // collect all crefs in equation
         var_crefs := UnorderedSet.new(ComponentRef.hash, ComponentRef.isEqual);
-        Equation.map(Pointer.access(eqn), function collectPartitioningCrefs(var_crefs = var_crefs, strip = true), NONE(), Expression.fakeMap);
+        Equation.map(Pointer.access(eqn), function collectPartitioningCrefs(var_crefs = var_crefs, strip = true, partners = true), NONE(), Expression.fakeMap);
 
         // find all indices of connected variables
         var_indices := list(VariablePointers.getVarIndex(variables, cref) for cref in UnorderedSet.toList(var_crefs));
@@ -1436,6 +1465,7 @@ protected
     input output Expression exp;
     input UnorderedSet<ComponentRef> var_crefs;
     input Boolean strip = true "false to keep the subscripts of the variables";
+    input Boolean partners = true "false to keep states and previous values instead of their partners";
   algorithm
     exp := match exp
       local
@@ -1466,8 +1496,8 @@ protected
                 Error.addMessage(Error.INTERNAL_ERROR,{getInstanceName() + " failed for: " + Expression.toString(exp) + "."});
               then fail();
             end match;
-          then Expression.mapShallow(arg, function collectPartitioningCrefs(var_crefs = var_crefs, strip = strip));
-          else Expression.mapShallow(exp, function collectPartitioningCrefs(var_crefs = var_crefs, strip = strip));
+          then Expression.mapShallow(arg, function collectPartitioningCrefs(var_crefs = var_crefs, strip = strip, partners = partners));
+          else Expression.mapShallow(exp, function collectPartitioningCrefs(var_crefs = var_crefs, strip = strip, partners = partners));
         end match;
       then newExp;
 
@@ -1486,19 +1516,23 @@ protected
           // check if cref has to be considered as a dependency
           stripped := if strip then ComponentRef.stripSubscriptsAll(child) else child;
           if not BVariable.checkCref(stripped, BVariable.isParamOrConst, sourceInfo()) then
-            addCrefToSet(stripped, var_crefs);
+            if partners then
+              addCrefToSet(stripped, var_crefs);
+            else
+              UnorderedSet.add(stripped, var_crefs);
+            end if;
           end if;
         end for;
 
         // variables in subscripts (e.g. idx in y = val[idx]) are dependencies as well
         for sub in ComponentRef.subscriptsAllFlat(exp.cref) loop
           if (Subscript.isIndex(sub) or (Subscript.isSliced(sub) and not Subscript.isWhole(sub))) and not Subscript.isLiteral(sub) then
-            collectPartitioningCrefs(Subscript.toExp(sub), var_crefs, strip);
+            collectPartitioningCrefs(Subscript.toExp(sub), var_crefs, strip, partners);
           end if;
         end for;
       then exp;
 
-      else Expression.mapShallow(exp, function collectPartitioningCrefs(var_crefs = var_crefs, strip = strip));
+      else Expression.mapShallow(exp, function collectPartitioningCrefs(var_crefs = var_crefs, strip = strip, partners = partners));
     end match;
   end collectPartitioningCrefs;
 

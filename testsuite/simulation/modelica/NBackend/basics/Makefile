@@ -32,6 +32,7 @@ ifBranchFunctionCalls.mos \
 iteratorNameClash.mos \
 generatedIteratorNameClash.mos \
 unusedForIterator.mos \
+protectedResult.mos \
 
 # test that currently fail. Move up when fixed.
 # Run make failingtest

@@ -411,7 +411,7 @@ impl CModule {
             out.push('\n');
         }
         out.push_str(&self.body);
-        std::fs::write(path, out).map_err(|_| "CodegenNative: cannot write the C file")
+        openmodelica_wasi::fs::write(path, out.as_bytes()).map_err(|_| "CodegenNative: cannot write the C file")
     }
 }
 
@@ -877,18 +877,10 @@ impl<'a> Translator<'a> {
             Op::PtrLoad(off) => return self.load("omc_c_ptr", Ct::Ptr, u64::from(*off)),
             Op::PtrStore(off) => return self.store("omc_c_ptr", Ct::Ptr, u64::from(*off)),
             Op::CCall(f) => return self.c_call(f, None),
-            Op::CCallPtr(f) | Op::CFnAddr(f) if f.agg.is_some() => return Err(UNSUPPORTED),
             Op::CCallPtr(f) => {
                 let callee = self.pop_as(Ct::Ptr)?;
-                let ps: Vec<&str> = f.params.iter().map(|p| Ct::of(*p).name()).collect();
-                let ps = if ps.is_empty() {
-                    "void".to_string()
-                } else {
-                    ps.join(", ")
-                };
-                let ret = f.result.map_or("void", |r| Ct::of(r).name());
-                let callee = format!("(({ret} (*)({ps}))(void *){callee})");
-                return self.c_call(f, Some(callee));
+                let ty = prototype(&mut self.m.types, "(*)", &f.params, f.result, f.agg.as_deref(), false);
+                return self.c_call(f, Some(format!("(({ty})(void *){callee})")));
             }
             Op::CStr(s) => {
                 let mut bytes = s.as_bytes().to_vec();

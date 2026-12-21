@@ -59,7 +59,6 @@ set(OMC_MM_ALWAYS_SOURCES
 
   # Only files needed for compiling MetaModelica
   # "SimCode";
-    ${CMAKE_CURRENT_SOURCE_DIR}/SimCode/HpcOmSimCode.mo
     ${CMAKE_CURRENT_SOURCE_DIR}/SimCode/SimCodeFunction.mo
     ${CMAKE_CURRENT_SOURCE_DIR}/SimCode/SimCodeFunctionUtil.mo
     ${CMAKE_CURRENT_SOURCE_DIR}/SimCode/SimCodeVar.mo
@@ -82,7 +81,6 @@ set(OMC_MM_ALWAYS_SOURCES
     ${OMC_GENERATED_MO_DIR}/Template/CodegenCFunctions.mo
     ${CMAKE_CURRENT_SOURCE_DIR}/Template/CodegenWasmJit.mo
     ${OMC_GENERATED_MO_DIR}/Template/CodegenUtil.mo
-    ${OMC_GENERATED_MO_DIR}/Template/SCodeDumpTpl.mo
     ${CMAKE_CURRENT_SOURCE_DIR}/Template/TplAbsyn.mo
     ${OMC_GENERATED_MO_DIR}/susan_codegen/TplCodegen.mo
     ${CMAKE_CURRENT_SOURCE_DIR}/Template/TplMain.mo
@@ -185,13 +183,6 @@ set(OMC_MM_BACKEND_SOURCES
     ${CMAKE_CURRENT_SOURCE_DIR}/BackEnd/EvaluateParameter.mo
     ${CMAKE_CURRENT_SOURCE_DIR}/BackEnd/ExpressionSolve.mo
     ${CMAKE_CURRENT_SOURCE_DIR}/BackEnd/FindZeroCrossings.mo
-    ${CMAKE_CURRENT_SOURCE_DIR}/BackEnd/HpcOmBenchmark.mo
-    ${CMAKE_CURRENT_SOURCE_DIR}/BackEnd/HpcOmBenchmarkExt.mo
-    ${CMAKE_CURRENT_SOURCE_DIR}/BackEnd/HpcOmEqSystems.mo
-    ${CMAKE_CURRENT_SOURCE_DIR}/BackEnd/HpcOmMemory.mo
-    ${CMAKE_CURRENT_SOURCE_DIR}/BackEnd/HpcOmScheduler.mo
-    ${CMAKE_CURRENT_SOURCE_DIR}/BackEnd/HpcOmSchedulerExt.mo
-    ${CMAKE_CURRENT_SOURCE_DIR}/BackEnd/HpcOmTaskGraph.mo
     ${CMAKE_CURRENT_SOURCE_DIR}/BackEnd/IndexReduction.mo
     ${CMAKE_CURRENT_SOURCE_DIR}/BackEnd/InlineArrayEquations.mo
     ${CMAKE_CURRENT_SOURCE_DIR}/BackEnd/Initialization.mo
@@ -317,6 +308,7 @@ set(OMC_MM_BACKEND_SOURCES
     ${CMAKE_CURRENT_SOURCE_DIR}/NFFrontEnd/NFRestriction.mo
     ${CMAKE_CURRENT_SOURCE_DIR}/NFFrontEnd/NFSBGraphUtil.mo
     ${CMAKE_CURRENT_SOURCE_DIR}/NFFrontEnd/NFScalarize.mo
+    ${CMAKE_CURRENT_SOURCE_DIR}/NFFrontEnd/NFScriptVariables.mo
     ${CMAKE_CURRENT_SOURCE_DIR}/NFFrontEnd/NFSections.mo
     ${CMAKE_CURRENT_SOURCE_DIR}/NFFrontEnd/NFStateMachineFlatten.mo
     ${CMAKE_CURRENT_SOURCE_DIR}/NFFrontEnd/NFSimplifyExp.mo
@@ -360,9 +352,11 @@ set(OMC_MM_BACKEND_SOURCES
     ${CMAKE_CURRENT_SOURCE_DIR}/Script/TotalModelDebug.mo
     ${CMAKE_CURRENT_SOURCE_DIR}/Script/TotalModelResources.mo
     ${CMAKE_CURRENT_SOURCE_DIR}/Script/ReverseLookup.mo
+    ${CMAKE_CURRENT_SOURCE_DIR}/Script/FMUImport.mo
 
-    ${CMAKE_CURRENT_SOURCE_DIR}/SimCode/HpcOmCodegenUtil.mo
-    ${CMAKE_CURRENT_SOURCE_DIR}/SimCode/HpcOmSimCodeMain.mo
+    ${CMAKE_CURRENT_SOURCE_DIR}/SimCode/FMUExport.mo
+    ${CMAKE_CURRENT_SOURCE_DIR}/SimCode/FMUExportC.mo
+    ${CMAKE_CURRENT_SOURCE_DIR}/SimCode/CppCodegen.mo
     ${CMAKE_CURRENT_SOURCE_DIR}/SimCode/ParamDeps.mo
     ${CMAKE_CURRENT_SOURCE_DIR}/SimCode/SerializeFmuInit.mo
     ${CMAKE_CURRENT_SOURCE_DIR}/SimCode/SerializeInitBin.mo
@@ -376,19 +370,6 @@ set(OMC_MM_BACKEND_SOURCES
     ${CMAKE_CURRENT_SOURCE_DIR}/SimCode/ReduceDAE.mo
 
     ${OMC_GENERATED_MO_DIR}/Template/CodegenC.mo
-    ${OMC_GENERATED_MO_DIR}/Template/CodegenEmbeddedC.mo
-    ${OMC_GENERATED_MO_DIR}/Template/CodegenESP32.mo
-    ${OMC_GENERATED_MO_DIR}/Template/CodegenCppCommon.mo
-    ${OMC_GENERATED_MO_DIR}/Template/CodegenCpp.mo
-    ${OMC_GENERATED_MO_DIR}/Template/CodegenCppHpcom.mo
-    ${OMC_GENERATED_MO_DIR}/Template/CodegenCppInit.mo
-    ${OMC_GENERATED_MO_DIR}/Template/CodegenFMU.mo
-    ${OMC_GENERATED_MO_DIR}/Template/CodegenFMU2.mo
-    ${OMC_GENERATED_MO_DIR}/Template/CodegenFMU3.mo
-    ${OMC_GENERATED_MO_DIR}/Template/CodegenFMUCommon.mo
-    ${OMC_GENERATED_MO_DIR}/Template/CodegenFMUModelDescription.mo
-    ${OMC_GENERATED_MO_DIR}/Template/CodegenFMUCpp.mo
-    ${OMC_GENERATED_MO_DIR}/Template/CodegenFMUCppHpcom.mo
     ${OMC_GENERATED_MO_DIR}/Template/CodegenUtilSimulation.mo
     ${CMAKE_CURRENT_SOURCE_DIR}/Template/CodegenWasmJitFunctions.mo
 
@@ -424,7 +405,6 @@ set(OMC_MM_BACKEND_SOURCES
     ${CMAKE_CURRENT_SOURCE_DIR}/Util/SBPWLinearMap.mo
     ${CMAKE_CURRENT_SOURCE_DIR}/Util/SBSet.mo
     ${CMAKE_CURRENT_SOURCE_DIR}/Util/SimulationResults.mo
-    ${CMAKE_CURRENT_SOURCE_DIR}/Util/TaskGraphResults.mo
     ${CMAKE_CURRENT_SOURCE_DIR}/Util/TotalModelResourcesExt.mo
     ${CMAKE_CURRENT_SOURCE_DIR}/Util/UnitConversion.mo
     ${CMAKE_CURRENT_SOURCE_DIR}/Util/UnorderedMap.mo

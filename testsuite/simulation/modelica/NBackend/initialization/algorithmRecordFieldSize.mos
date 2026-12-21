@@ -1,0 +1,42 @@
+// name: algorithmRecordFieldSize
+// keywords: NewBackend
+// status: correct
+// An initial algorithm that assigns the fields of a record has one row per
+// field. The size of the record c was counted for each field c.re, c.im,
+// the initialization was overdetermined (Dynawo).
+
+loadString("
+  record R
+    Real re;
+    Real im;
+  end R;
+
+  model algorithmRecordFieldSize
+    parameter R c0 = R(1, 2);
+    parameter R c(re(fixed = false), im(fixed = false));
+    Real x(start = 0, fixed = true);
+  initial algorithm
+    c.re := c0.re;
+    c.im := c0.im;
+  equation
+    der(x) = c.re + c.im;
+  end algorithmRecordFieldSize;
+"); getErrorString();
+
+setCommandLineOptions("--newBackend");
+simulate(algorithmRecordFieldSize); getErrorString();
+val(x, 1.0);
+// Result:
+// true
+// ""
+// true
+// record SimulationResult
+//     resultFile = "algorithmRecordFieldSize_res.mat",
+//     simulationOptions = "startTime = 0.0, stopTime = 1.0, numberOfIntervals = 500, tolerance = 1e-6, method = 'auto', fileNamePrefix = 'algorithmRecordFieldSize', options = '', outputFormat = 'mat', variableFilter = '.*', cflags = '', simflags = ''",
+//     messages = "LOG_SUCCESS       | info    | The initialization finished successfully without homotopy method.
+// LOG_SUCCESS       | info    | The simulation finished successfully.
+// "
+// end SimulationResult;
+// ""
+// 3.0000000000000018
+// endResult

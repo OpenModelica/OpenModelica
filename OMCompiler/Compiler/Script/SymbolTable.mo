@@ -41,16 +41,11 @@ encapsulated uniontype SymbolTable
 "
 
 import Absyn;
-import InteractiveTypes;
 import SCode;
-import Values;
 import Vector;
 
 protected
 import AvlTreeStringString;
-import Ceval;
-import CevalFunction;
-import DAE;
 import Error;
 import Global;
 import List;
@@ -65,7 +60,6 @@ public
 record SYMBOLTABLE
   Absyn.Program ast "ast ; The ast" ;
   Option<SCode.Program> explodedAst "the explodedAst is invalidated every time the program is updated";
-  list<InteractiveTypes.Variable> vars "List of variables with values" ;
   Vector<Absyn.Program> cachedAsts;
   Integer cacheIndex;
   tuple<Boolean,Boolean,Boolean,Boolean> connectorFlags
@@ -87,7 +81,6 @@ algorithm
   setGlobalRoot(Global.symbolTable, SYMBOLTABLE(
                  ast=Absyn.PROGRAM({},Absyn.TOP()),
                  explodedAst=NONE(),
-                 vars={},
                  cachedAsts=Vector.new<Program>(),
                  cacheIndex=0,
                  connectorFlags=(false,false,false,false),
@@ -446,75 +439,9 @@ algorithm
 end clearSCode;
 
 function clearProgram
-protected
-  SymbolTable table;
 algorithm
-  table := get();
   reset();
-  setVars(table.vars);
 end clearProgram;
-
-public function getVars
-  "Adds a list of variables to the interactive symboltable."
-  output list<InteractiveTypes.Variable> vars;
-protected
-  SymbolTable table;
-algorithm
-  table := get();
-  vars := table.vars;
-end getVars;
-
-public function setVars
-  "Adds a list of variables to the interactive symboltable."
-  input list<InteractiveTypes.Variable> vars;
-protected
-  SymbolTable table;
-algorithm
-  table := get();
-  table.vars := vars;
-  update(table);
-end setVars;
-
-public function addVar
-  "Adds a variable to the interactive symboltable."
-  input DAE.ComponentRef inCref;
-  input Values.Value inValue;
-protected
-  list<InteractiveTypes.Variable> vars;
-  SymbolTable table;
-algorithm
-  table := get();
-  vars := addVarToVarList(inCref, inValue, table.vars);
-  table.vars := addVarToVarList(inCref, inValue, vars);
-  update(table);
-end addVar;
-
-public function appendVar
-"Appends a variable to the interactive symbol table.
- Compared to addVarToSymboltable, this function does
- not search for the identifier, it adds the variable
- to the beginning of the list.
- Used in for example iterators in for statements."
-  input Absyn.Ident inIdent;
-  input Values.Value inValue;
-  input DAE.Type inType;
-protected
-  SymbolTable table;
-algorithm
-  table := get();
-  table.vars := InteractiveTypes.IVAR(inIdent, inValue, inType) :: table.vars;
-  update(table);
-end appendVar;
-
-public function deleteVarFirstEntry
-  input Absyn.Ident inIdent;
-protected
-  SymbolTable table;
-algorithm
-  table := get();
-  table.vars := List.deleteMemberOnTrue(inIdent, table.vars, isVarNamed);
-  update(table);
-end deleteVarFirstEntry;
 
 function storeAST
   output Integer id;
@@ -558,103 +485,6 @@ algorithm
 end restoreAST;
 
 protected
-
-function isVarNamed
-  input Absyn.Ident id;
-  input InteractiveTypes.Variable v;
-  output Boolean b;
-algorithm
-  b := v.varIdent == id;
-end isVarNamed;
-
-function addVarToVarList
-  "Assigns a value to a variable with a specific identifier."
-  input DAE.ComponentRef inCref;
-  input Values.Value inValue;
-  input list<InteractiveTypes.Variable> inVariables;
-  output list<InteractiveTypes.Variable> outVariables;
-protected
-  Boolean found;
-algorithm
-  (outVariables, found) :=
-    List.findMap(inVariables, function addVarToVarList2(inCref = inCref, inValue = inValue));
-  outVariables := addVarToVarList4(found, inCref, inValue, outVariables);
-end addVarToVarList;
-
-protected function addVarToVarList2
-  input InteractiveTypes.Variable inOldVariable;
-  input DAE.ComponentRef inCref;
-  input Values.Value inValue;
-  output InteractiveTypes.Variable outVariable;
-  output Boolean outFound;
-protected
-  Absyn.Ident id1, id2;
-algorithm
-  InteractiveTypes.IVAR(varIdent = id1) := inOldVariable;
-  DAE.CREF_IDENT(ident = id2) := inCref;
-  outFound := stringEq(id1, id2);
-  outVariable := addVarToVarList3(outFound, inOldVariable, inCref, inValue);
-end addVarToVarList2;
-
-protected function addVarToVarList3
-  input Boolean inFound;
-  input InteractiveTypes.Variable inOldVariable;
-  input DAE.ComponentRef inCref;
-  input Values.Value inValue;
-  output InteractiveTypes.Variable outVariable;
-algorithm
-  outVariable := match(inFound, inOldVariable, inCref)
-    local
-      Absyn.Ident id;
-      Values.Value val;
-      DAE.Type ty;
-      list<DAE.Subscript> subs;
-
-    // InteractiveTypes.Variable is not a match, keep the old one.
-    case (false, _, _) then inOldVariable;
-
-    // Assigning whole variable => return new variable.
-    case (true, _, DAE.CREF_IDENT(id, ty, {})) then InteractiveTypes.IVAR(id, inValue, ty);
-
-    // Assigning array slice => update the old variable's value.
-    case (true, InteractiveTypes.IVAR(id, val, ty), DAE.CREF_IDENT(subscriptLst = subs))
-      algorithm
-        val := CevalFunction.assignVector(inValue, val, subs, Ceval.noVariables());
-      then
-        InteractiveTypes.IVAR(id, val, ty);
-
-  end match;
-end addVarToVarList3;
-
-protected function addVarToVarList4
-  input Boolean inFound;
-  input DAE.ComponentRef inCref;
-  input Values.Value inValue;
-  input list<InteractiveTypes.Variable> inVariables;
-  output list<InteractiveTypes.Variable> outVariables;
-algorithm
-  outVariables := match(inFound, inCref)
-    local
-      Absyn.Ident id;
-      DAE.Type ty;
-
-    // InteractiveTypes.Variable was already updated in addVarToVar, do nothing.
-    case (true, _) then inVariables;
-
-    // InteractiveTypes.Variable is new, add it to the list of variables.
-    case (false, DAE.CREF_IDENT(id, ty, {}))
-      then InteractiveTypes.IVAR(id, inValue, ty) :: inVariables;
-
-    // Assigning to an array slice is only allowed for variables that have
-    // already been defined, i.e. that have a size. Print an error otherwise.
-    case (false, DAE.CREF_IDENT(ident = id, subscriptLst = _ :: _))
-      algorithm
-        Error.addMessage(Error.SLICE_ASSIGN_NON_ARRAY, {id});
-      then
-        fail();
-
-  end match;
-end addVarToVarList4;
 
 protected function updateUriMapping
   input list<Absyn.Class> classes;

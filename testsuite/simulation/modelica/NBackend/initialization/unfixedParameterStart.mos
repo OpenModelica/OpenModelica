@@ -1,0 +1,33 @@
+// name: unfixedParameterStart
+// keywords: NewBackend
+// status: correct
+// The start value of a parameter with fixed = false can be an expression.
+// It was ignored and Newton started at q = 0, where log(q) fails
+// (MSL Electrical.Analog.Examples.DemonstrateLightning).
+
+loadString("
+  model unfixedParameterStart
+    parameter Real p = 2;
+    parameter Real q(fixed = false, start = p);
+  initial equation
+    q^3 + log(q) = 8 + log(2.0);
+  end unfixedParameterStart;
+"); getErrorString();
+
+setCommandLineOptions("--newBackend");
+simulate(unfixedParameterStart, stopTime = 0.1); getErrorString();
+val(q, 0.1);
+// Result:
+// true
+// ""
+// true
+// record SimulationResult
+//     resultFile = "unfixedParameterStart_res.mat",
+//     simulationOptions = "startTime = 0.0, stopTime = 0.1, numberOfIntervals = 500, tolerance = 1e-6, method = 'auto', fileNamePrefix = 'unfixedParameterStart', options = '', outputFormat = 'mat', variableFilter = '.*', cflags = '', simflags = ''",
+//     messages = "LOG_SUCCESS       | info    | The initialization finished successfully without homotopy method.
+// LOG_SUCCESS       | info    | The simulation finished successfully.
+// "
+// end SimulationResult;
+// ""
+// 2.0
+// endResult

@@ -114,7 +114,7 @@ function emitFmu
   input String documentationDir "directory shipped as documentation/ (index.html and the images it references); empty for none";
   input String terminalsDir "directory shipped as terminalsAndIcons/ (the XML and the rendered icons); empty for none";
   input String modelIcon "file shipped as model.png, the FMI 2.0 icon; empty for none";
-  input String simulationFlagsJson "--fmiFlags as CodegenFMU renders it, empty when there are none";
+  input String simulationFlagsJson "--fmiFlags as FMUExport renders it, empty when there are none";
   input String resourcesDir "directory shipped as resources/";
   input String linearization "CodegenC.simulationFile_lnz";
 algorithm
@@ -147,6 +147,30 @@ algorithm
   fail();
 end nativeEquations;
 
+function nativeFmu
+  " The binaries of the FMU in fmuDir for the platforms of buildModelFMU
+    (--fmuNativePlatforms), compiled for each platform with
+    --simCodeTarget=cranelift or llvm and linked with lld. Returns the platforms
+    it built. Implemented in Rust. "
+  input SimCode.SimCode simCode;
+  input String guid;
+  input String linearization "The C code of simulationFile_lnz.";
+  input String fmuType;
+  input String fmuDir;
+  output list<String> platforms;
+algorithm
+  Error.addInternalError("CodegenWasmJit.nativeFmu: native code is only implemented in the Rust omc build", sourceInfo());
+  fail();
+end nativeFmu;
+
+function fmuPlatform
+  " The FMI 3.0 platform tuple of a platform name of buildModelFMU, e.g.
+    x86_64-linux for linux64; native, static and dynamic are the platform omc
+    runs on. Empty for other names. Implemented in Rust. "
+  input String name;
+  output String platform = "";
+end fmuPlatform;
+
 function linkModel
   " Link the objects of the last nativeEquations with the lld of the
     installation. Returns 0 when linked, 1 when the makefile must build the
@@ -166,6 +190,16 @@ algorithm
   Error.addInternalError("CodegenWasmJit.nativeCompileTick: native code is only implemented in the Rust omc build", sourceInfo());
   fail();
 end nativeCompileTick;
+
+function nativeCompileAccumulate
+  " Accumulates the time the last nativeEquations spent compiling on this
+    thread (with -n=1) on the clock, and returns it. Implemented in Rust. "
+  input Integer clockIndex;
+  output Real seconds;
+algorithm
+  Error.addInternalError("CodegenWasmJit.nativeCompileAccumulate: native code is only implemented in the Rust omc build", sourceInfo());
+  fail();
+end nativeCompileAccumulate;
 
 function fmuAcceptsFlag
   " Whether a wasm FMU can honour the simulation flag `-name=value` (an empty

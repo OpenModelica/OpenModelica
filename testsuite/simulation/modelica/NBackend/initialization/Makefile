@@ -8,11 +8,14 @@ attributeInitParameter.mos \
 whenAlgorithmArray.mos \
 whenAlgorithmPre.mos \
 whenAlgorithmPreCondition.mos \
+whenAlgorithmRecord.mos \
+algorithmRecordFieldSize.mos \
 experimental_initialSimplified.mos \
 initialSimplifiedBranchSizes.mos \
 discreteCallArgument.mos \
 functionOutputStart.mos \
 whenTupleInit.mos \
+unfixedParameterStart.mos \
 functionOutputStartAlias.mos \
 functionAliasStartLoop.mos \
 primaryParameterFor.mos \

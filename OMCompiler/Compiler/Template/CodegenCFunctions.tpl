@@ -90,7 +90,7 @@ end commonHeader;
 
 /* public */ template externalFunctionIncludes(list<String> includes)
  "Generates external includes part in function files.
-  used in Compiler/Template/CodegenFMU.tpl.
+  used by FMUExportC.
   Include openmodelica.h, because some Modelica libraries test if some tool depedent variable is set, e.g. TILMedia."
 ::=
   if includes then
@@ -3026,7 +3026,7 @@ template indexedAssign(DAE.Exp lhs, String exp, Context context,
       else if contiguousSlice(cr, expTypeShort(aty), context) then
         let type = expTypeShort(aty)
         let data = contiguousSliceData(cr, type, context, &preExp, &varDecls, &varFrees, &auxFunction)
-        'simple_array_copy_to(<%exp%>, <%data%>, <%contiguousSliceDims(crefSubs(cr), crefDims(cr)) |> d => d ;separator="*"%>, sizeof(modelica_<%type%>));'
+        'simple_array_copy_to(<%exp%>, <%data%>, <%contiguousSliceDims(crefSubs(cr), crefDims(cr)) |> d => contiguousSliceDim(d, context, &preExp, &varDecls, &varFrees, &auxFunction) ;separator="*"%>, sizeof(modelica_<%type%>));'
       else
         let ispec = daeExpCrefIndexSpec(crefSubs(cr), context, &preExp, &varDecls, &varFrees, &auxFunction)
         let type = expTypeShort(aty)
@@ -3047,26 +3047,87 @@ template algStmtTupleAssign(DAE.Statement stmt, Context context, Text &varDecls,
 match stmt
   case STMT_TUPLE_ASSIGN(expExpLst={_}) then
     error(sourceInfo(), "A tuple assignment of only one variable is a regular assignment")
+  case STMT_TUPLE_ASSIGN(__) then
+    tupleAssign(expExpLst, exp, context, &varDecls, &varFrees, &auxFunction)
+end algStmtTupleAssign;
 
-  case STMT_TUPLE_ASSIGN(expExpLst = firstexp::_, exp = CALL(attr=CALL_ATTR(ty=T_TUPLE(types=ntys)))) then
+template tupleAssign(list<Exp> lhs, Exp rhs, Context context, Text &varDecls, Text &varFrees, Text &auxFunction)
+ "(lhs1, lhs2, ...) := rhs, where rhs is a call or a tuple let."
+::=
+match rhs
+  case CALL(attr=CALL_ATTR(ty=T_TUPLE(types=ntys))) then
     let &preExp = buffer ""
     let &postExp = buffer ""
 
-    let lhsCrefs = (listRest(expExpLst) |> e => " ," + tupleReturnVariableUpdates(e, context, varDecls, varFrees, preExp, postExp, &auxFunction))
+    let lhsCrefs = (listRest(lhs) |> e => " ," + tupleReturnVariableUpdates(e, context, varDecls, varFrees, preExp, postExp, &auxFunction))
     // The tuple expressions might take fewer variables than the number of outputs. No worries.
-    let lhsCrefs2 = lhsCrefs + List.fill(", NULL", intMax(0,intSub(listLength(ntys),listLength(expExpLst))))
+    let lhsCrefs2 = lhsCrefs + List.fill(", NULL", intMax(0,intSub(listLength(ntys),listLength(lhs))))
 
-    let call = daeExpCallTuple(unboxFunctionReferenceCall(exp), lhsCrefs2, context, &preExp, &varDecls, &varFrees, &auxFunction)
-    let callassign = algStmtAssignWithRhsExpStr(firstexp, call, context, &preExp, &postExp, &varDecls, &varFrees, &auxFunction)
+    let call = daeExpCallTuple(unboxFunctionReferenceCall(rhs), lhsCrefs2, context, &preExp, &varDecls, &varFrees, &auxFunction)
+    let callassign = algStmtAssignWithRhsExpStr(listHead(lhs), call, context, &preExp, &postExp, &varDecls, &varFrees, &auxFunction)
     <<
     <%preExp%>
     <%callassign%>
     <%postExp%>
     >>
 
-  else error(sourceInfo(), 'algStmtTupleAssign failed')
+  case LET(binding = call as CALL(attr = CALL_ATTR(ty = T_TUPLE(types = ntys))), body = TUPLE(PR = elts)) then
+    let &preExp = buffer ""
+    let &postExp = buffer ""
+    let lhsOutputs = (List.restOrEmpty(lhs) |> e hasindex i1 fromindex 2 =>
+      ", " + tupleLetOutput(e, listGet(elts, i1), listGet(ntys, i1), context, &varDecls, &varFrees, &preExp, &postExp, &auxFunction))
+    let outputs = lhsOutputs + List.fill(", NULL", intMax(0, intSub(listLength(ntys), listLength(lhs))))
+    let callStr = daeExpCallTuple(unboxFunctionReferenceCall(call), outputs, context, &preExp, &varDecls, &varFrees, &auxFunction)
+    let &convPre = buffer ""
+    let conv = tupleLetConversion(listHead(elts), callStr, context, &convPre, &varDecls, &varFrees, &auxFunction)
+    let callassign = algStmtAssignWithRhsExpStr(listHead(lhs), conv, context, &convPre, &postExp, &varDecls, &varFrees, &auxFunction)
+    <<
+    <%preExp%>
+    <%convPre%>
+    <%callassign%>
+    <%postExp%>
+    >>
 
-end algStmtTupleAssign;
+  else error(sourceInfo(), 'tupleAssign failed: <%ExpressionBasics.dumpExpStr(rhs,"\"")%>')
+end tupleAssign;
+
+template tupleLetOutput(Exp lhs, Exp elt, Type outputType, Context context, Text &varDecls, Text &varFrees, Text &preExp, Text &postExp, Text &auxFunction)
+ "An output argument of the call in a tuple let. An output that the let
+  converts goes into a temporary, and the converted value into the target."
+::=
+  match elt
+  case TSUB(__) then
+    tupleReturnVariableUpdates(lhs, context, &varDecls, &varFrees, &preExp, &postExp, &auxFunction)
+  else
+    match lhs
+    case CREF(componentRef = WILD(__)) then 'NULL'
+    else
+      let ty = expTypeArrayIf(outputType)
+      let var = tempDecl(ty, &varDecls, &varFrees)
+      let &preExp += if isArrayType(outputType) then '<%rcReleaseBefore(ty, var)%><%var%>.dim_size = NULL;<%\n%>'
+      let &convPre = buffer ""
+      let &convPost = buffer ""
+      let conv = tupleLetConversion(elt, var, context, &convPre, &varDecls, &varFrees, &auxFunction)
+      let assign = algStmtAssignWithRhsExpStr(lhs, conv, context, &convPre, &convPost, &varDecls, &varFrees, &auxFunction)
+      let &postExp +=
+        <<
+        <%convPre%>
+        <%assign%>
+        <%convPost%>
+        >>
+      '&<%var%>'
+end tupleLetOutput;
+
+template tupleLetConversion(Exp exp, Text var, Context context, Text &preExp, Text &varDecls, Text &varFrees, Text &auxFunction)
+ "An element of the body of a tuple let, where var is the output of the call."
+::=
+  match exp
+  case TSUB(__) then var
+  case CAST(__) then
+    let expVar = tupleLetConversion(exp, var, context, &preExp, &varDecls, &varFrees, &auxFunction)
+    castExpStr(ty, exp, expVar, context, &preExp, &varDecls, &varFrees)
+  else error(sourceInfo(), 'Unsupported conversion of a function output: <%ExpressionBasics.dumpExpStr(exp,"\"")%>')
+end tupleLetConversion;
 
 template tupleReturnVariableUpdates(Exp inExp, Context context, Text &varDecls, Text &varFrees, Text &preExp, Text &varCopy, Text &auxFunction)
  "Generates code for updating variables  returned from fuctions that return tuples.
@@ -3574,7 +3635,7 @@ end elseExpr;
 
 /* public */ template recordsFile(String filePrefix, list<RecordDeclaration> recordDecls, Boolean isSimulation)
  "Generates the content of the C file for functions in the simulation case.
-  used in Compiler/Template/CodegenFMU.tpl"
+  used by FMUExportC"
 ::=
   let recDeclsFile = if isSimulation then '<%filePrefix%>_functions.h' else '<%filePrefix%>.h'
   <<
@@ -4461,7 +4522,7 @@ end contextIteratorName;
 
 /* public */ template cref(ComponentRef cr, Text &sub)
  "Generates C equivalent name for component reference.
-  used in Compiler/Template/CodegenFMU.tpl"
+  used by FMUExportC"
 ::=
   match cr
   case CREF_IDENT(ident = "xloc") then CodegenUtil.crefStr(cr)
@@ -4473,7 +4534,7 @@ end cref;
 
 /* public */ template crefOld(ComponentRef cr, Integer ix)
  "Generates C equivalent name for component reference.
-  used in Compiler/Template/CodegenFMU.tpl"
+  used by FMUExportC"
 ::=
 let &sub = buffer ""
   crefOldSub(cr, ix, &sub)
@@ -4492,7 +4553,7 @@ end crefOldSub;
 
 /* public */ template crefPre(ComponentRef cr)
  "Generates C equivalent name for component reference.
-  used in Compiler/Template/CodegenFMU.tpl"
+  used by FMUExportC"
 ::=
 let &sub = buffer ""
   match cr
@@ -4553,8 +4614,8 @@ template crefToCStr(ComponentRef cr, Integer ix, Boolean isPre, Boolean isStart,
     case v as SIMVAR(varKind = SEED_VAR()) then
       let field = match v.matrixName case SOME("ADJ") then "seedVarsAdj" else "seedVars"
       '(<%if stringEq(sub, "") then "" else "&"%>parentJacobian-><%field%>[<%index%>])<%&sub%><%crefCCommentWithVariability(v)%>'
-    case v as SIMVAR(varKind = DAE_RESIDUAL_VAR()) then '(data->simulationInfo->daeModeData->residualVars[<%index%>])<%&sub%><%crefCCommentWithVariability(v)%>'
-    case v as SIMVAR(varKind = DAE_AUX_VAR()) then '(data->simulationInfo->daeModeData->auxiliaryVars[<%index%>])<%&sub%><%crefCCommentWithVariability(v)%>'
+    case v as SIMVAR(varKind = DAE_RESIDUAL_VAR()) then '(<%if stringEq(sub, "") then "" else "&"%>data->simulationInfo->daeModeData->residualVars[<%index%>])<%&sub%><%crefCCommentWithVariability(v)%>'
+    case v as SIMVAR(varKind = DAE_AUX_VAR()) then '(<%if stringEq(sub, "") then "" else "&"%>data->simulationInfo->daeModeData->auxiliaryVars[<%index%>])<%&sub%><%crefCCommentWithVariability(v)%>'
     case SIMVAR(index = -2) then
       (let s = (if isPre then crefNonSimVar(crefPrefixPre(cr)) else crefNonSimVar(cr))
       if intEq(ix,0) then s
@@ -5160,7 +5221,8 @@ template daeExpCrefRhsSimContext(Exp ecr, Context context, Text &preExp,
     wrapperArray
     else if contiguousSlice(cr, type, context) then
       let data = contiguousSliceData(cr, type, context, &preExp, &varDecls, &varFrees, &auxFunction)
-      let &preExp += arrayView(type, wrapperArray, data, listLength(contiguousSliceDims(crefSubs(cr), crefDims(cr))), (contiguousSliceDims(crefSubs(cr), crefDims(cr)) |> d => '(_index_t)<%d%>' ;separator=", "), &varDecls)
+      let sliceDims = (contiguousSliceDims(crefSubs(cr), crefDims(cr)) |> d => '(_index_t)<%contiguousSliceDim(d, context, &preExp, &varDecls, &varFrees, &auxFunction)%>' ;separator=", ")
+      let &preExp += arrayView(type, wrapperArray, data, listLength(contiguousSliceDims(crefSubs(cr), crefDims(cr))), sliceDims, &varDecls)
       wrapperArray
     else
       let &sub = buffer ""
@@ -6912,6 +6974,12 @@ template daeExpCast(Exp exp, Context context, Text &preExp,
 match exp
 case CAST(__) then
   let expVar = daeExp(exp, context, &preExp, &varDecls, &varFrees, &auxFunction)
+  castExpStr(ty, exp, expVar, context, &preExp, &varDecls, &varFrees)
+end daeExpCast;
+
+template castExpStr(Type ty, Exp exp, Text expVar, Context context, Text &preExp, Text &varDecls, Text &varFrees)
+ "Converts expVar, the value of exp, to the type ty."
+::=
   match ty
   case T_INTEGER(__)
   case T_REAL(__)
@@ -6942,7 +7010,7 @@ case CAST(__) then
           */
   else
     '(<%expVar%>) /* could not cast, using the variable as it is */'
-end daeExpCast;
+end castExpStr;
 
 template daeExpTsub(Exp inExp, Context context, Text &preExp,
                     Text &varDecls, Text &varFrees, Text &auxFunction)
@@ -7505,6 +7573,13 @@ template contiguousSlice(ComponentRef cr, String type, Context context)
              boolAnd(boolNot(stringEq(type, "string")), isContiguousArrayCref(crefStripSubs(cr), context)))
   then "true"
 end contiguousSlice;
+
+template contiguousSliceDim(DAE.Exp d, Context context, Text &preExp, Text &varDecls, Text &varFrees, Text &auxFunction)
+::=
+  match d
+  case ICONST(__) then integer
+  else '(<%daeExp(d, context, &preExp, &varDecls, &varFrees, &auxFunction)%>)'
+end contiguousSliceDim;
 
 template contiguousSliceData(ComponentRef cr, String type, Context context, Text &preExp, Text &varDecls, Text &varFrees, Text &auxFunction)
 ::=

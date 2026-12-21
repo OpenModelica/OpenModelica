@@ -415,11 +415,7 @@ int solveTotalPivot(DATA *data, threadData_t *threadData, int sysNumber, double*
   } else {
 
     /* calculate jacobian -> first n columns of matrix Ab*/
-    if(systemData->jacobianIndex != -1){
-      getAnalyticalJacobianTotalPivot(data, threadData, systemData, solverData->Ab);
-    } else {
-      assertStreamPrint(threadData, 1, "jacobian function pointer is invalid" );
-    }
+    getAnalyticalJacobianTotalPivot(data, threadData, systemData, solverData->Ab);
     /* calculate vector b (rhs) -> -b is last column of matrix Ab */
     wrapper_fvec_totalpivot(aux_x, solverData->Ab + n*n, &resUserData, sysNumber);
   }

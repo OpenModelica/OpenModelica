@@ -1719,10 +1719,8 @@ protected
     output Boolean isConn;
   algorithm
     isConn := match eq
-      local
-        Equation e;
       case Equation.CONNECT() then true;
-      case Equation.FOR(body = e :: _) then isConnection(e);
+      case Equation.FOR() then List.any(eq.body, isConnection);
       case Equation.IF() then List.any(eq.branches, isConnectionBranch);
       else false;
     end match;
@@ -1733,12 +1731,71 @@ protected
     output Boolean isConn;
   algorithm
     isConn := match branch
-      local
-        Equation e;
-      case Equation.Branch.BRANCH(body = e :: _) then isConnection(e);
+      case Equation.Branch.BRANCH() then List.any(branch.body, isConnection);
       else false;
     end match;
   end isConnectionBranch;
+
+  function removeConnections
+    "the equations of a connection equation that are no connections, e.g.
+     local_set = 0 in the else branch of if use_set then connect(set, local_set)"
+    input Equation eq;
+    input Context ctx;
+    output list<Equation> res;
+  protected
+    list<Equation.Branch> branches = {};
+    list<Equation> body;
+    Expression cond;
+  algorithm
+    res := match eq
+      case Equation.CONNECT() then {};
+
+      case Equation.FOR()
+        algorithm
+          body := List.flatten(list(removeConnections(e, ctx) for e in eq.body));
+        then if listEmpty(body) then {} else {Equation.FOR(eq.iterator, eq.range, body, eq.scope, eq.source)};
+
+      case Equation.IF()
+        algorithm
+          for b in eq.branches loop
+            () := match b
+              case Equation.Branch.BRANCH()
+                algorithm
+                  cond := SimplifyExp.simplify(Expression.map(b.condition, function resolveBooleanParameter(ctx = ctx)));
+                  body := List.flatten(list(removeConnections(e, ctx) for e in b.body));
+                  if not Expression.isFalse(cond) then
+                    branches := Equation.Branch.BRANCH(cond, b.conditionVar, body) :: branches;
+                  end if;
+                then ();
+              else algorithm
+                branches := b :: branches;
+                cond := Expression.BOOLEAN(false);
+              then ();
+            end match;
+            if Expression.isTrue(cond) then
+              break;
+            end if;
+          end for;
+          branches := listReverseInPlace(branches);
+        then match branches
+          case {Equation.Branch.BRANCH(condition = Expression.BOOLEAN(value = true), body = body)} then body;
+          case _ guard List.all(branches, isEmptyBranch) then {};
+          else {Equation.IF(branches, eq.scope, eq.source)};
+        end match;
+
+      else {eq};
+    end match;
+  end removeConnections;
+
+  function isEmptyBranch
+    input Equation.Branch branch;
+    output Boolean b;
+  algorithm
+    b := match branch
+      case Equation.Branch.BRANCH() then listEmpty(branch.body);
+      else false;
+    end match;
+  end isEmptyBranch;
 
   function crefDims
     input ComponentRef cr;
@@ -1751,17 +1808,6 @@ protected
       c := ComponentRef.rest(c);
     end while;
   end crefDims;
-
-  function isInComponentArray
-    "true if a cref is a component of an array of components, e.g. s.N for s[M]"
-    input ComponentRef cref;
-    output Boolean b;
-  protected
-    ComponentRef rest;
-  algorithm
-    rest := ComponentRef.rest(cref);
-    b := not ComponentRef.isEmpty(rest) and Type.isArray(ComponentRef.nodeType(ComponentRef.stripSubscripts(rest)));
-  end isInComponentArray;
 
   function resolveAlias
     "a parameter of an array of components with the same value for all elements
@@ -1795,7 +1841,7 @@ protected
       end if;
     end if;
 
-    if isInComponentArray(cref) then
+    if ComponentRef.isInComponentArray(cref) then
       ovar := UnorderedMap.get(ComponentRef.toString(ComponentRef.stripSubscriptsAll(cref)), ctx.variables);
       if isSome(ovar) then
         SOME(var) := ovar;
@@ -1807,6 +1853,23 @@ protected
       end if;
     end if;
   end resolveAlias;
+
+  function resolveBooleanParameter
+    "a Boolean parameter with the same literal value for all elements of its
+     array of components (e.g. b[i].use_reset) is that value"
+    input Expression exp;
+    input Context ctx;
+    output Expression res = exp;
+  protected
+    Expression e;
+  algorithm
+    if Expression.isCref(exp) and Type.isBoolean(Expression.typeOf(exp)) then
+      res := match resolveAlias(Expression.toCref(exp), ctx)
+        case SOME(e) guard Expression.isBoolean(e) then e;
+        else exp;
+      end match;
+    end if;
+  end resolveBooleanParameter;
 
   function onlyResizableCrefs
     input Expression exp;
@@ -2276,6 +2339,9 @@ protected
           end for;
         then edges;
 
+      // the other equations of a branch, kept by removeConnections
+      case _ guard not isConnection(eq) then edges;
+
       else algorithm
         unsupported("the connection equation " + Equation.toString(eq), Equation.source(eq));
       then fail();
@@ -2332,6 +2398,7 @@ protected
     Iv iv;
     list<Iv> ivs;
   algorithm
+    cond := SimplifyExp.simplify(Expression.map(cond, function resolveBooleanParameter(ctx = ctx)));
     if Expression.isBoolean(cond) then
       res := if Expression.isTrue(cond) == holds then {box} else {};
       return;
@@ -2901,6 +2968,7 @@ protected
     input array<list<ConnVar>> flows;
     input array<list<ConnVar>> streams;
     input UnorderedMap<String, Expression> params;
+    input UnorderedMap<String, Variable> variables;
     input list<Aff> facts;
     input UnorderedSet<String> fixed "size parameters that keep their values";
     output list<Equation> equations = {};
@@ -2916,7 +2984,7 @@ protected
     for p in 1:n loop
       // sets of pieces that are always empty with the fixed sizes have no equations
       if not listEmpty(groups[p]) and not List.any(groups[p], function fixedEmpty(sets = sets, fixed = fixed, params = params)) then
-        equations := setEquations(groups[p], sets, vertices, potentials, flows, streams, params, facts, equations);
+        equations := setEquations(groups[p], sets, vertices, potentials, flows, streams, params, variables, facts, equations);
       end if;
     end for;
     equations := listReverseInPlace(equations);
@@ -2930,11 +2998,13 @@ protected
     input array<list<ConnVar>> flows;
     input array<list<ConnVar>> streams;
     input UnorderedMap<String, Expression> params;
+    input UnorderedMap<String, Variable> variables;
     input list<Aff> facts;
     input output list<Equation> equations;
   protected
     UnorderedMap<Integer, ClassNodes> cls "class -> (piece, dim, off)";
     Boolean stream_eqs "one inside and one outside connector: their stream variables are equal";
+    list<Integer> sreal "the members with stream variables, without inside connectors without flow";
     Integer n_outside;
     Connector conn;
     list<Integer> cls_order = {}, free = {}, real = {}, refs, nonempty;
@@ -3025,12 +3095,17 @@ protected
       return;
     end if;
 
-    // the reference member: no loops, else certainly non-empty with one loop
+    sreal := list(p for p guard not isNoFlowInside(Vector.get(sets.pieceVertex, p), vertices, flows, variables) in real);
+
+    // the reference member: no loops, else certainly non-empty with one loop;
+    // a member with stream variables first
     refs := list(p for p guard listEmpty(loopDims(UnorderedMap.getOrFail(p, idx))) in real);
     if listEmpty(refs) then
       refs := list(p for p guard boxEmpty(Vector.get(sets.pieceBox, p), facts) == NO and
         listLength(loopDims(UnorderedMap.getOrFail(p, idx))) == 1 in real);
     end if;
+    refs := listAppend(list(p for p guard List.contains(sreal, p, intEq) in refs),
+                       list(p for p guard not List.contains(sreal, p, intEq) in refs));
     if listEmpty(refs) then
       Error.addInternalError(getInstanceName() + ": --resizableArrays: no reference element in the connection set " +
         setString(nonempty, sets, vertices), sourceInfo());
@@ -3042,14 +3117,14 @@ protected
 
     // stream variables of outside connectors
     n_outside := 0;
-    for p in real loop
+    for p in sreal loop
       SOME(conn) := vertexConn(vertices, Vector.get(sets.pieceVertex, p));
       if Connector.isOutside(conn) then
         n_outside := n_outside + 1;
       end if;
     end for;
-    stream_eqs := n_outside == 1 and listLength(real) == 2;
-    if n_outside > 0 and listLength(real) > 1 and not stream_eqs and List.any(list(not listEmpty(streams[Vector.get(sets.pieceVertex, p)]) for p in real), Util.id) then
+    stream_eqs := n_outside == 1 and listLength(sreal) == 2 and List.contains(sreal, ref, intEq);
+    if n_outside > 0 and listLength(sreal) > 1 and not stream_eqs and List.any(list(not listEmpty(streams[Vector.get(sets.pieceVertex, p)]) for p in sreal), Util.id) then
       unsupported("stream variables in the connection set " + setString(nonempty, sets, vertices) +
         " (only one inside and one outside connector)", DAE.emptyElementSource);
     end if;
@@ -3077,7 +3152,7 @@ protected
       end if;
       pexps := list(Subscript.INDEX(idxValue(i, box, SOME(loop_iters), params)) for i in pidx);
       body := potentialEquations(potentials[v], potentials[Vector.get(sets.pieceVertex, ref)], pexps, rexps);
-      if stream_eqs then
+      if stream_eqs and List.contains(sreal, p, intEq) then
         body := listAppend(potentialEquations(streams[v], streams[Vector.get(sets.pieceVertex, ref)], pexps, rexps), body);
       end if;
       equations := List.append_reverse(wrapLoops(wrapLoops(body, ploops), loops), equations);
@@ -3088,6 +3163,48 @@ protected
     body := flowEquations(real, sets, vertices, flows, idx, elementwise, params);
     equations := List.append_reverse(wrapLoops(body, loops), equations);
   end setEquations;
+
+  function isNoFlowInside
+    "an inside connector whose flow variables can not be positive (min >= 0 or
+     bound to 0), like NFConnectEquations.isNoFlowInside: no member of the
+     stream equations"
+    input Integer v;
+    input Vector<Vertex> vertices;
+    input array<list<ConnVar>> flows;
+    input UnorderedMap<String, Variable> variables;
+    output Boolean noFlow;
+  protected
+    Connector conn;
+    Variable var;
+    Option<Expression> oe;
+  algorithm
+    noFlow := match vertexConn(vertices, v)
+      case SOME(conn) then Connector.isInside(conn) and not listEmpty(flows[v]);
+      else false;
+    end match;
+    for cv in flows[v] loop
+      if not noFlow then
+        break;
+      end if;
+      noFlow := match UnorderedMap.get(ComponentRef.toString(ComponentRef.stripSubscriptsAll(cv.cref)), variables)
+        case SOME(var)
+          algorithm
+            oe := Binding.typedExp(Variable.lookupTypeAttribute("min", var));
+            if isSome(oe) then
+              oe := Expression.uniformArrayElement(Util.getOption(oe));
+              noFlow := Util.applyOptionOrDefault(oe, Expression.isNonNegative, false);
+            else
+              oe := Binding.getExpOpt(var.binding);
+              if isSome(oe) then
+                oe := Expression.uniformArrayElement(Util.getOption(oe));
+              end if;
+              noFlow := Util.applyOptionOrDefault(oe, Expression.isZero, false);
+            end if;
+          then noFlow;
+        else false;
+      end match;
+    end for;
+  end isNoFlowInside;
 
   function prependNode
     input Option<list<tuple<Integer, Integer, Sym>>> old;
@@ -4378,6 +4495,7 @@ public
     input Sets sets;
     input Context ctx;
     input array<list<ConnVar>> streams;
+    input array<list<ConnVar>> flows;
     input list<Aff> facts;
     input UnorderedSet<String> fixed;
   protected
@@ -4393,7 +4511,7 @@ public
       UnorderedMap.add(r, p :: UnorderedMap.getOrDefault(r, groups, {}), groups);
     end for;
     flatModel := FlatModel.mapExp(flatModel, function Expression.map(func =
-      function evalInStream(sets = sets, ctx = ctx, streams = streams, facts = facts, groups = groups, fixed = fixed, variables = variables)));
+      function evalInStream(sets = sets, ctx = ctx, streams = streams, flows = flows, facts = facts, groups = groups, fixed = fixed, variables = variables)));
   end resolveStreams;
 
   function evalInStream
@@ -4401,6 +4519,7 @@ public
     input Sets sets;
     input Context ctx;
     input array<list<ConnVar>> streams;
+    input array<list<ConnVar>> flows;
     input list<Aff> facts;
     input UnorderedMap<Integer, Pieces> groups;
     input UnorderedSet<String> fixed;
@@ -4412,7 +4531,7 @@ public
       case Expression.CALL() guard Call.isNamed(exp.call, "inStream") algorithm
         {arg} := Call.arguments(exp.call);
       then match arg
-        case Expression.CREF() then inStreamExp(arg.cref, sets, ctx, streams, facts, groups, fixed, variables);
+        case Expression.CREF() then inStreamExp(arg.cref, sets, ctx, streams, flows, facts, groups, fixed, variables);
         else exp;
       end match;
       case Expression.CALL() guard Call.isNamed(exp.call, "actualStream") algorithm
@@ -4428,6 +4547,7 @@ public
     input Sets sets;
     input Context ctx;
     input array<list<ConnVar>> streams;
+    input array<list<ConnVar>> flows;
     input list<Aff> facts;
     input UnorderedMap<Integer, Pieces> groups;
     input UnorderedSet<String> fixed;
@@ -4477,7 +4597,7 @@ public
     for p in sets.vertexPieces[v] loop
       box := Vector.get(sets.pieceBox, p);
       if boxEmpty(box, facts) <> YES and not fixedEmpty(p, sets, fixed, ctx.params) then
-        val := pieceInStream(p, idx, cref, cv, sets, ctx, streams, facts, groups, fixed, variables);
+        val := pieceInStream(p, idx, cref, cv, sets, ctx, streams, flows, facts, groups, fixed, variables);
         ocond := pieceCondition(idx, box, vbox, ctx.params);
         branches := (Util.getOptionOrDefault(ocond, Expression.BOOLEAN(true)), val) :: branches;
       end if;
@@ -4539,6 +4659,7 @@ public
     input Sets sets;
     input Context ctx;
     input array<list<ConnVar>> streams;
+    input array<list<ConnVar>> flows;
     input list<Aff> facts;
     input UnorderedMap<Integer, Pieces> groups;
     input UnorderedSet<String> fixed;
@@ -4555,7 +4676,8 @@ public
     ComponentRef cr;
   algorithm
     members := UnorderedMap.getOrFail(pieceFind(sets, p), groups);
-    real := list(m for m guard isSome(vertexConn(ctx.vertices, Vector.get(sets.pieceVertex, m))) in members);
+    real := list(m for m guard isSome(vertexConn(ctx.vertices, Vector.get(sets.pieceVertex, m))) and
+      (m == p or not isNoFlowInside(Vector.get(sets.pieceVertex, m), ctx.vertices, flows, ctx.variables)) in members);
     (_, free) := setFreeClasses(members, sets, facts);
     if listLength(real) == 1 then
       exp := Expression.fromCref(cref);
@@ -4580,7 +4702,7 @@ public
       (exp, conn) := memberStream(listHead(list(m for m guard m <> p in real)), p, idx, cref, cv, sets, ctx, streams, facts);
       // one inside and one outside connector: inStream(c1.s) = inStream(c2.s)
       if Connector.isOutside(conn) then
-        exp := inStreamExp(Expression.toCref(exp), sets, ctx, streams, facts, groups, fixed, variables);
+        exp := inStreamExp(Expression.toCref(exp), sets, ctx, streams, flows, facts, groups, fixed, variables);
       end if;
       return;
     end if;
@@ -4709,6 +4831,7 @@ public
       end if;
     end while;
     edges := coalesceEdges(listReverseInPlace(edges));
+    eql := listAppend(eql, List.flatten(list(removeConnections(eq, ctx) for eq in conns)));
 
     (sets, facts) := connectionSets(ctx.vertices, edges);
     if Flags.isSet(Flags.DUMP_SET_BASED_GRAPHS) then
@@ -4717,8 +4840,8 @@ public
 
     (potentials, flows, streams) := connectorVariables(flatModel.variables, ctx.vertices, ctx.vertexIndex, ctx.elements);
     fixed := fixStructuralSizes(sets, ctx, flows, facts);
-    flatModel.equations := listAppend(eql, generateEquations(sets, ctx.vertices, potentials, flows, streams, ctx.params, facts, fixed));
-    flatModel := resolveStreams(flatModel, sets, ctx, streams, facts, fixed);
+    flatModel.equations := listAppend(eql, generateEquations(sets, ctx.vertices, potentials, flows, streams, ctx.params, ctx.variables, facts, fixed));
+    flatModel := resolveStreams(flatModel, sets, ctx, streams, flows, facts, fixed);
     flatModel := evaluateFixedSizes(flatModel, fixed);
     flatModel := applySizeAliases(flatModel, ctx);
   end resolve;

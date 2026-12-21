@@ -328,7 +328,8 @@ void gb_interpolation(enum GB_INTERPOL_METHOD interpolMethod, double ta, double*
     hermite_interpolation(ta, fa, dfa, tb, fb, dfb, t, f, nIdx, idx, nStates);
     break;
   default:
-    throwStreamPrint(NULL, "Not handled case in gb_interpolation. Unknown interpolation method %i.", interpolMethod);
+    raiseStreamPrint(NULL, "Not handled case in gb_interpolation. Unknown interpolation method %i.", interpolMethod);
+    return;
   }
 }
 
@@ -878,6 +879,7 @@ SLOW_STATE_CACHE *slowStateCache_alloc(int n_stages, int n_states, double *c)
 
 void slowStateCache_free(SLOW_STATE_CACHE *cache)
 {
+  if (cache == NULL) return;
   free(cache->states);
   free(cache->work);
   free(cache->valid);

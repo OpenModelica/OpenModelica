@@ -71,6 +71,7 @@ private:
   bool mDaeModeBefore;
   QString mTargetLanguage;
   bool mWasmTarget;
+  bool mLoweredTarget; // cranelift or llvm: binaries and no C sources
   QComboBox *mpVersionComboBox;
   QCheckBox *mpModelExchangeCheckBox;
   QCheckBox *mpCoSimulationCheckBox;

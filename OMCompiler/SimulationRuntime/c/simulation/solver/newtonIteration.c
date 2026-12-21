@@ -82,7 +82,7 @@ extern double enorm_(int *n, double *x);
 DATA_NEWTON* allocateNewtonData(int size, NLS_USERDATA* userData)
 {
   DATA_NEWTON* newtonData = (DATA_NEWTON*) malloc(sizeof(DATA_NEWTON));
-  assertStreamPrint(NULL, NULL != newtonData, "allocationNewtonData() failed. Out of memory.");
+  assertStreamReturn(NULL, NULL != newtonData, NULL, "allocationNewtonData() failed. Out of memory.");
 
   newtonData->resScaling = (double*) malloc(size*sizeof(double));
   newtonData->fvecScaled = (double*) malloc(size*sizeof(double));

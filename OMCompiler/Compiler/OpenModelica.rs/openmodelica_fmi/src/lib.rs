@@ -200,8 +200,8 @@ impl Fmu {
                 })
             })
             .collect();
-        // A component importing `om:ext/native` is kept out of `binaries/`, being no
-        // fmi-ls-wasm binary. It is still the FMU's wasm binary to us.
+        // The component of an FMI 2.0 FMU is no fmi-ls-wasm binary, so it is kept
+        // out of `binaries/`. It is still the FMU's wasm binary to us.
         let extended = format!("resources/{id}.wasm");
         if !out.iter().any(|b| b.kind == BinaryKind::Wasm) && self.names.iter().any(|n| *n == extended) {
             out.push(Binary {

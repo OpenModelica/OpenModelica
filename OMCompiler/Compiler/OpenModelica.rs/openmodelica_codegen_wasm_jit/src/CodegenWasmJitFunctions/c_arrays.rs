@@ -2626,6 +2626,9 @@ fn leading_indices(cref: &DAE::ComponentRef) -> Option<(String, Vec<metamodelica
 /// value of each element, `<t>VarsData[first + k].attribute.start.data[0]`.
 fn static_start_array(ctx: &mut FnCtx, cref: &DAE::ComponentRef) -> Result<Option<u32>> {
     use we::Instruction as I;
+    if !ctx.sim()?.c_data.keys.is_empty() {
+        return dyn_start_array(ctx, cref);
+    }
     let Some((leaf_ty, _)) = cref_leaf(cref) else {
         return Ok(None);
     };
@@ -2692,8 +2695,9 @@ fn static_start_array(ctx: &mut FnCtx, cref: &DAE::ComponentRef) -> Result<Optio
     Ok(Some(dst))
 }
 
-/// `$START.x` of a model array of runtime size: an array of its size with the
-/// values of its start attribute, repeated as C repeats them.
+/// `$START.x` of a model array of runtime size, or of any size in a model with
+/// resizable arrays: an array of its size with the values of its start
+/// attribute, repeated as C repeats them.
 fn dyn_start_array(ctx: &mut FnCtx, cref: &DAE::ComponentRef) -> Result<Option<u32>> {
     use we::Instruction as I;
     let Some((leaf_ty, _)) = cref_leaf(cref) else {
@@ -2702,7 +2706,7 @@ fn dyn_start_array(ctx: &mut FnCtx, cref: &DAE::ComponentRef) -> Result<Option<u
     let Some(group) = ctx.sim()?.array_groups.get(&sim_cref_key(cref)?).cloned() else {
         return Ok(None);
     };
-    if group.dims.iter().all(|d| d.is_const()) || group.heap {
+    if (group.dims.iter().all(|d| d.is_const()) && ctx.sim()?.c_data.keys.is_empty()) || group.heap {
         return Ok(None);
     }
     let elem = sig_ty_quiet(array_elem_type(leaf_ty))?;
@@ -3137,7 +3141,7 @@ fn slice_sim_assign(ctx: &mut FnCtx, cref: &DAE::ComponentRef, rhs: &DAE::Exp) -
 fn start_slice(
     ctx: &FnCtx,
     cref: &DAE::ComponentRef,
-) -> Result<Option<(ArrayGroup, Vec<metamodelica::Ref<DAE::Exp>>)>> {
+) -> Result<Option<(String, ArrayGroup, Vec<metamodelica::Ref<DAE::Exp>>)>> {
     let Some((base, subs)) = leading_indices(cref) else {
         return Ok(None);
     };
@@ -3145,17 +3149,17 @@ fn start_slice(
         return Ok(None);
     };
     let slice = !subs.is_empty() && subs.len() < group.dims.len();
-    Ok((!group.heap && group.wty == WTy::F64 && slice).then_some((group, subs)))
+    Ok((!group.heap && group.wty == WTy::F64 && slice).then_some((base, group, subs)))
 }
 
 /// `$START.x[i, :] := rhs` of a Real model array, into the start attribute of
 /// the first element, which holds the whole array, as C; false for another cref.
 pub(super) fn start_slice_assign(ctx: &mut FnCtx, cref: &DAE::ComponentRef, rhs: &DAE::Exp) -> Result<bool> {
     use we::Instruction as I;
-    let Some((group, subs)) = start_slice(ctx, cref)? else {
+    let Some((base, group, subs)) = start_slice(ctx, cref)? else {
         return Ok(false);
     };
-    let Some(attr) = c_runtime::emit_slot_start_attr(ctx, group.base_off, group.wty)? else {
+    let Some(attr) = c_runtime::emit_slot_start_attr(ctx, &base, group.base_off, group.wty)? else {
         return Ok(false);
     };
     ctx.emit(I::LocalGet(attr));
@@ -3173,7 +3177,9 @@ pub(super) fn start_slice_assign(ctx: &mut FnCtx, cref: &DAE::ComponentRef, rhs:
     ctx.emit(Op::PtrLoad(data_off()));
     super::sim_access::emit_sim_flat_index(ctx, &group.dims, &first)?;
     ctx.emit(Op::PtrIndex(8));
+    ctx.emit(Op::CSize(0));
     ctx.emit_size(&n)?;
+    ctx.emit(Op::PtrIndex(1));
     ctx.emit(Op::CSize(8));
     ctx.emit(call("simple_array_copy_to", &[A::Arr, A::P, A::P, A::P], None));
     Ok(true)

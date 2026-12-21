@@ -45,8 +45,8 @@ end FuncVectorizationSizeCheck1;
 //   protected Real[n] w1 = fv[1:n];
 //   protected Real[n] w2 = fv[2:n + 1];
 // algorithm
-//   Y := array(array(abs(v[$i0,1] - v[$i0,$i1 + 1]) for $i1 in 1:OpenModelica.Internal.checkedSize(max(n + 1 - 2 + 1, 0), n, "[flattening/modelica/scodeinst/FuncVectorizationSizeCheck1.mo:24:5-24:44] Dimension 2 of abs(v[:, fill(1, n)] - v[:, 2:n + 1])")) for $i0 in 1:size(v, 1));
-//   y[1] := max(abs(fv[1] - fv[$i2 + 1]) for $i2 in 1:OpenModelica.Internal.checkedSize(max(n + 1 - 2 + 1, 0), n, "[flattening/modelica/scodeinst/FuncVectorizationSizeCheck1.mo:25:5-25:48] Dimension 1 of abs(fv[fill(1, n)] - fv[2:n + 1])"));
+//   Y := array(array(abs(v[$i0,1] - v[$i0,$i1 + 1]) for $i1 in 1:OpenModelica.Internal.checkedSize(max(n, 0), n, "[flattening/modelica/scodeinst/FuncVectorizationSizeCheck1.mo:24:5-24:44] Dimension 2 of abs(v[:, fill(1, n)] - v[:, 2:n + 1])")) for $i0 in 1:size(v, 1));
+//   y[1] := max(abs(fv[1] - fv[$i2 + 1]) for $i2 in 1:OpenModelica.Internal.checkedSize(max(n, 0), n, "[flattening/modelica/scodeinst/FuncVectorizationSizeCheck1.mo:25:5-25:48] Dimension 1 of abs(fv[fill(1, n)] - fv[2:n + 1])"));
 //   y[2] := max(abs(a[$i3] - b[$i3]) for $i3 in 1:OpenModelica.Internal.checkedSize(size(a, 1), size(b, 1), "[flattening/modelica/scodeinst/FuncVectorizationSizeCheck1.mo:26:5-26:28] Dimension 1 of abs(a - b)"));
 //   y[3] := max(abs(w1[$i4] - w2[$i4]) for $i4 in 1:n);
 //   y[4] := max(abs(w1[$i5]) for $i5 in 1:n);

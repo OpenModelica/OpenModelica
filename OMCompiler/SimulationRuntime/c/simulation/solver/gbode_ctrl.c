@@ -148,7 +148,8 @@ double PIController(double* err_values, double* step_values, int err_order, enum
           beta2 = -0.2 / k;           // previous error (I)
           break;
       default:
-        throwStreamPrint(NULL, "Unknown step size control method.");
+        raiseStreamPrint(NULL, "Unknown step size control method.");
+        return 1.0;
   }
 
   return pow(1.0 / err_n, beta1) * pow(1.0 / err_n1, beta2);
@@ -193,7 +194,8 @@ double PIDController(double* err_values, double* step_values, int err_order, enu
           beta3 = 0.21 / k;  // second previous error (D)
           break;
       default:
-        throwStreamPrint(NULL, "Unknown step size control method.");
+        raiseStreamPrint(NULL, "Unknown step size control method.");
+        return 1.0;
   }
 
   return pow(1.0 / err_n,  beta1) * pow(1.0 / err_n1, beta2) * pow(1.0 / err_n2, beta3);
@@ -237,7 +239,8 @@ double PredictivePIController(double* err_values, double* step_values, int err_o
           ratio = -0.5;    // factor for ratio (h / h_n1)
           break;
       default:
-        throwStreamPrint(NULL, "Unknown step size control method.");
+        raiseStreamPrint(NULL, "Unknown step size control method.");
+        return 1.0;
   }
 
   double pi_pc = pow(1.0 / err_n,  beta1) * pow(1.0 / err_n1, beta2) * pow(h / h_n1, ratio);
@@ -299,7 +302,8 @@ double PredictivePIDController(double* err_values, double* step_values, int err_
           ratio2 = 0.0;
           break;
       default:
-        throwStreamPrint(NULL, "Unknown step size control method.");
+        raiseStreamPrint(NULL, "Unknown step size control method.");
+        return 1.0;
   }
 
   return pow(1.0 / err_n,  beta1) * pow(1.0 / err_n1, beta2) * pow(1.0 / err_n2, beta3) * pow(h / h_n1, ratio1) * pow(h_n1 / h_n2, ratio2) ;
@@ -380,7 +384,8 @@ double GenericController(double* err_values, double* step_values, int err_order,
           h_fac = PredictivePIDController(err_values, step_values, err_order, ctrl_method);
           break;
       default:
-        throwStreamPrint(NULL, "Unknown step size control method.");
+        raiseStreamPrint(NULL, "Unknown step size control method.");
+        return 1.0;
   }
 
   // Applies Fuehrer-style adaptive damping to the step size factor:

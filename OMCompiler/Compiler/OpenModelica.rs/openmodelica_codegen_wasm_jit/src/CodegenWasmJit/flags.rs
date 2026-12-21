@@ -105,6 +105,12 @@ pub fn fmu_platforms() -> Vec<String> {
     native_fmu::available()
 }
 
+/// The `platforms=` values `buildModelFMU` links for `--simCodeTarget=cranelift`.
+#[cfg(feature = "native")]
+pub fn fmu_lld_platforms() -> Vec<String> {
+    super::fmu_link::platforms().into_iter().map(str::to_string).collect()
+}
+
 /// Parse `simflags` as an argv and install the result for this run. omc hands the
 /// flags over as one string, which for every other target a shell splits into the
 /// executable's argv; `argv[0]` stands in for the program name a WASI command would

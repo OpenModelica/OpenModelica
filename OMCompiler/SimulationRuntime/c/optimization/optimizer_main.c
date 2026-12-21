@@ -45,8 +45,9 @@ int runOptimizer(DATA* data, threadData_t *threadData, SOLVER_INFO* solverInfo){
   /* The optimizer maps variables to optimization variables by scalar index. */
   arrayVariable = firstArrayVariable(data->modelData);
   if (arrayVariable != NULL) {
-    throwStreamPrint(threadData, "Optimization does not support array variables, but %s is an array. "
+    raiseStreamPrint(threadData, "Optimization does not support array variables, but %s is an array. "
                                  "Use --simCodeScalarize=true.", arrayVariable);
+    return -1;
   }
 
   solverInfo->solverData = &optData_;

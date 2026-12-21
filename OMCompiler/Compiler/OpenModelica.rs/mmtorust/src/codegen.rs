@@ -188,17 +188,6 @@ pub(crate) const HANDWRITTEN_TOP_PACKAGES: &[&str] = &[
     // `openmodelica_util/src/Lapack.rs`, whose Fortran-ABI declarations bind
     // `openmodelica_lapack`.
     "Lapack",
-    // All bodies are `external "C"` (hardcoded op/comm cost estimates plus
-    // readers for the `*_prof.xml` / `*_prof.json` profiling files written by
-    // the simulation runtime); hand-written in
-    // `openmodelica_hpcom/src/HpcOmBenchmarkExt.rs` using `roxmltree` /
-    // `serde_json`.
-    "HpcOmBenchmarkExt",
-    // All bodies are `external "C"` (structural comparison of hpcom task
-    // graphs in GraphML form, plus the TG_NODE/TG_DEPENDENCY comment-graph
-    // reader); hand-written in `openmodelica_util/src/TaskGraphResults.rs`
-    // using `roxmltree`.
-    "TaskGraphResults",
     // An `external "C"` body (the file operations of saving the resources of
     // a total model); hand-written in
     // `openmodelica_util/src/TotalModelResourcesExt.rs`.
@@ -1365,11 +1354,11 @@ impl GenCtx {
     /// the dependency becomes optional; see [`Self::gate_value`].
     ///
     /// Only triggers when the *current* crate is itself not one of the gated
-    /// target crates: references among the gated crates (e.g. the C++ FMU
-    /// codegen calling the base C++ codegen) are compiled as a unit, so they
-    /// never need gating. `rust_path` is an already-resolved Rust path such as
-    /// `CodegenCpp::translateModel` (head is the MM package name, looked up in
-    /// `crate_map`) or a fully-qualified `openmodelica_codegen_cpp::…` form.
+    /// target crates: references among the gated crates (e.g. the FMU C
+    /// export calling the C codegen) are compiled as a unit, so they never
+    /// need gating. `rust_path` is an already-resolved Rust path such as
+    /// `CodegenC::translateModel` (head is the MM package name, looked up in
+    /// `crate_map`) or a fully-qualified `openmodelica_codegen_c::…` form.
     fn gated_feature_for_path(&self, rust_path: &str) -> Option<&'static str> {
         if self.current_crate.as_deref().map_or(false, crate_is_gated) {
             return None;
@@ -1466,14 +1455,14 @@ impl GenCtx {
 }
 
 /// Cargo feature guarding an optional code-generation target crate, or `None`
-/// for crates that are always built. All `openmodelica_codegen_cpp*` crates share
-/// `cpp`; the modelDescription.xml templates are `codegen_fmu` and the FMU C
+/// for crates that are always built. `openmodelica_codegen_cpp` is `cpp`; the
+/// modelDescription.xml templates are `codegen_fmu` and the FMU C
 /// export `codegen_fmu_c`, so the web omc can emit an FMU without the C code
 /// generator. Kept in sync with the `[features]` tables of
 /// `openmodelica_backend_main` and the `interface_to_crate` mapping in `MM.rs`.
 fn feature_for_crate(crate_name: &str) -> Option<&'static str> {
     Some(match crate_name {
-        "openmodelica_codegen_cpp" | "openmodelica_codegen_cpp_common" | "openmodelica_codegen_cpp_ext" => "cpp",
+        "openmodelica_codegen_cpp" => "cpp",
         "openmodelica_codegen_c" => "codegen_c",
         "openmodelica_codegen_fmu" => "codegen_fmu",
         "openmodelica_codegen_fmu_c" => "codegen_fmu_c",
@@ -3751,6 +3740,41 @@ fn emit_uniontype<'a>(
     ctx: &mut GenCtx,
     top_level: &'a BTreeMap<String, NameNode<'a>>,
 ) {
+    let cfg = match &node.ty {
+        Ty::RustEnum(q) | Ty::AliasTo(q) => MM::retired_cfg(q),
+        _ => None,
+    };
+    let Some(cfg) = cfg else {
+        return emit_uniontype_items(out, name, node, c, indent, ctx, top_level);
+    };
+    let mut items = String::new();
+    emit_uniontype_items(&mut items, name, node, c, indent, ctx, top_level);
+    for line in items.split_inclusive('\n') {
+        let item = line
+            .strip_prefix(indent)
+            .filter(|l| !l.starts_with(char::is_whitespace));
+        if item.is_some_and(|l| {
+            [
+                "pub ", "pub(", "impl", "enum ", "fn ", "use ", "static ", "struct ", "mod ", "type ",
+            ]
+            .iter()
+            .any(|k| l.starts_with(k))
+        }) {
+            writeln!(out, "{indent}{cfg}").unwrap();
+        }
+        out.push_str(line);
+    }
+}
+
+fn emit_uniontype_items<'a>(
+    out: &mut String,
+    name: &str,
+    node: &NameNode<'_>,
+    c: &MM::Class,
+    indent: &str,
+    ctx: &mut GenCtx,
+    top_level: &'a BTreeMap<String, NameNode<'a>>,
+) {
     // Top-level unittypes (own file, name == top_name) are already a Rust module by
     // virtue of their file — don't add a redundant inner `pub mod`. Nested unittypes
     // that contain only records also don't need a mod: there are no functions or other
@@ -3781,11 +3805,12 @@ fn emit_uniontype<'a>(
                 format!("<{}>", type_vars.join(", "))
             };
             let mut emitted_variants: Vec<String> = Vec::new();
+            let mut cfg_variants: Vec<(String, String)> = Vec::new();
             // Fieldless variants of Arc-wrapped enums get an interned
             // singleton getter (see below after the enum body).
             let mut fieldless_variants: Vec<String> = Vec::new();
-            // `(variant, escaped field names)` for the MMTrace impl below.
-            let mut mm_variants: Vec<(String, Vec<String>)> = Vec::new();
+            // `(variant, escaped field names, cfg)` for the MMTrace impl below.
+            let mut mm_variants: Vec<(String, Vec<String>, String)> = Vec::new();
             emit_doc_comment(out, &inner, class_doc(c));
             writeln!(out, "{inner}{}", ctx.type_derives(qname)).unwrap();
             let vis = ctx.vis_for_qname(qname);
@@ -3798,14 +3823,20 @@ fn emit_uniontype<'a>(
                 let NodeKind::Class(rc) = &rec_node.kind else { continue };
                 emit_lexer_comments(out, &variant_indent, ut_comments.remove(rec_name.as_str()));
                 let (mut field_comments, field_trailing) = member_comments(rc);
+                let cfg = MM::retired_cfg(&format!("{qname}.{rec_name}"));
+                let cfg_line = cfg
+                    .as_ref()
+                    .map(|c| format!("{variant_indent}{c}\n"))
+                    .unwrap_or_default();
+                let cfg = cfg.unwrap_or_default();
                 match &rec_node.ty {
                     Ty::RustUnitVariant => {
                         emit_lexer_comments(out, &variant_indent, Some(field_trailing));
                         emit_doc_comment(out, &variant_indent, class_doc(rc));
-                        writeln!(out, "{inner}    {rec_name},").unwrap();
+                        writeln!(out, "{cfg_line}{inner}    {rec_name},").unwrap();
                         emitted_variants.push(rec_name.clone());
                         fieldless_variants.push(rec_name.clone());
-                        mm_variants.push((rec_name.clone(), Vec::new()));
+                        mm_variants.push((rec_name.clone(), Vec::new(), cfg.clone()));
                     }
                     Ty::RustStruct(_) => {
                         let fields = component_fields_with_spec(rc, &rec_node.children);
@@ -3813,10 +3844,11 @@ fn emit_uniontype<'a>(
                         mm_variants.push((
                             rec_name.clone(),
                             fields.iter().map(|(fname, _, _)| escape_ident(fname)).collect(),
+                            cfg.clone(),
                         ));
                         if fields.is_empty() {
                             emit_lexer_comments(out, &variant_indent, Some(field_trailing));
-                            writeln!(out, "{inner}    {rec_name},").unwrap();
+                            writeln!(out, "{cfg_line}{inner}    {rec_name},").unwrap();
                             fieldless_variants.push(rec_name.clone());
                         } else {
                             // Look up the enclosing-package scope so a field whose
@@ -3826,7 +3858,7 @@ fn emit_uniontype<'a>(
                             // failure (e.g. top-level package not in `top_level`)
                             // simply falls back to the resolved-type path.
                             let scope = current_scope_children(ctx, top_level);
-                            writeln!(out, "{inner}    {rec_name} {{").unwrap();
+                            writeln!(out, "{cfg_line}{inner}    {rec_name} {{").unwrap();
                             let field_indent = format!("{inner}        ");
                             for (fname, fty, fspec) in &fields {
                                 let ty_str = scope
@@ -3843,10 +3875,14 @@ fn emit_uniontype<'a>(
                     }
                     _ => {
                         emit_lexer_comments(out, &variant_indent, Some(field_trailing));
-                        writeln!(out, "{inner}    {rec_name}, // unresolved").unwrap();
+                        writeln!(out, "{cfg_line}{inner}    {rec_name}, // unresolved").unwrap();
                         emitted_variants.push(rec_name.clone());
-                        mm_variants.push((rec_name.clone(), Vec::new()));
+                        mm_variants.push((rec_name.clone(), Vec::new(), cfg.clone()));
                     }
+                }
+                if !cfg.is_empty() {
+                    emitted_variants.pop();
+                    cfg_variants.push((rec_name.clone(), cfg));
                 }
             }
             writeln!(out, "{inner}}}").unwrap();
@@ -3880,6 +3916,9 @@ fn emit_uniontype<'a>(
                 writeln!(out, "{inner}impl {ename} {{").unwrap();
                 for v in &fieldless_variants {
                     let vesc = escape_ident(v);
+                    if let Some(cfg) = MM::retired_cfg(&format!("{qname}.{v}")) {
+                        writeln!(out, "{inner}    {cfg}").unwrap();
+                    }
                     if is_sync {
                         writeln!(out, "{inner}    pub fn interned_{v}() -> metamodelica::Ref<{ename}> {{").unwrap();
                         writeln!(out, "{inner}        static INTERNED: std::sync::LazyLock<metamodelica::Ref<{ename}>> = std::sync::LazyLock::new(|| metamodelica::Ref::new({ename}::{vesc}));").unwrap();
@@ -3912,6 +3951,9 @@ fn emit_uniontype<'a>(
                 // spellings are never ambiguous; variant re-export uniqueness
                 // guarantees the free-fn names don't collide.)
                 for v in &fieldless_variants {
+                    if let Some(cfg) = MM::retired_cfg(&format!("{qname}.{v}")) {
+                        writeln!(out, "{inner}{cfg}").unwrap();
+                    }
                     writeln!(
                         out,
                         "{inner}pub fn interned_{v}() -> metamodelica::Ref<{ename}> {{ {ename}::interned_{v}() }}"
@@ -4023,6 +4065,9 @@ fn emit_uniontype<'a>(
             // variants of a `pub(crate)` enum with `pub use` is rejected (E0365).
             let vis = ctx.vis_for_qname(qname);
             writeln!(out, "{inner}{vis}use self::{ename}::{{{variant_list}}};").unwrap();
+            for (v, cfg) in &cfg_variants {
+                writeln!(out, "{inner}{cfg}\n{inner}{vis}use self::{ename}::{v};").unwrap();
+            }
         }
         Ty::AliasTo(_) => {
             // Single-record uniontype: emit one struct named after the uniontype.
@@ -4257,7 +4302,7 @@ fn emit_struct<'a>(
         } else {
             format!("<{}>", type_vars.join(", "))
         };
-        let variants = vec![(String::new(), mm_fields)];
+        let variants = vec![(String::new(), mm_fields, String::new())];
         emit_mm_trace_impl(
             out,
             indent,
@@ -4370,8 +4415,8 @@ fn emit_struct<'a>(
 /// this level, keeping the emission independent of the cycle-capability
 /// analysis).
 ///
-/// `variants` carries `(variant_name, escaped_field_names)` for an enum; a
-/// struct passes a single entry with an empty variant name. The visitor
+/// `variants` carries `(variant_name, escaped_field_names, cfg attribute)` for
+/// an enum; a struct passes a single entry with an empty variant name. The visitor
 /// binding and its type parameter use `__mmv` names so they can never
 /// collide with MM type variables (`V` is a common one) or field names.
 fn emit_mm_trace_impl(
@@ -4381,7 +4426,7 @@ fn emit_mm_trace_impl(
     type_vars: &[String],
     use_params: &str,
     is_enum: bool,
-    variants: &[(String, Vec<String>)],
+    variants: &[(String, Vec<String>, String)],
 ) {
     let impl_params = if type_vars.is_empty() {
         String::new()
@@ -4404,7 +4449,10 @@ fn emit_mm_trace_impl(
     .unwrap();
     if is_enum {
         writeln!(out, "{indent}        match self {{").unwrap();
-        for (vname, fields) in variants {
+        for (vname, fields, cfg) in variants {
+            if !cfg.is_empty() {
+                writeln!(out, "{indent}            {cfg}").unwrap();
+            }
             if fields.is_empty() {
                 writeln!(out, "{indent}            {ename}::{vname} => Ok(()),").unwrap();
             } else {
@@ -4427,7 +4475,7 @@ fn emit_mm_trace_impl(
         }
         writeln!(out, "{indent}        }}").unwrap();
     } else {
-        let fields = variants.first().map(|(_, f)| f.as_slice()).unwrap_or(&[]);
+        let fields = variants.first().map(|(_, f, _)| f.as_slice()).unwrap_or(&[]);
         for f in fields {
             writeln!(
                 out,
@@ -8920,13 +8968,11 @@ fn subst_exp(
             inputExp,
             localDecls,
             cases,
-            comment,
         } => metamodelica::Ref::new(E::MATCHEXP {
             matchTy: matchTy.clone(),
             inputExp: subst_exp(inputExp, map),
             localDecls: localDecls.clone(),
             cases: metamodelica::List::from_iter(cases.into_iter().map(|cse| subst_case(cse, map))),
-            comment: comment.clone(),
         }),
         // Leaves with no sub-expressions.
         E::INTEGER { .. }
@@ -9098,7 +9144,6 @@ fn subst_case(
             classPart,
             result,
             resultInfo,
-            comment,
             info,
         } => metamodelica::Ref::new(K::CASE {
             pattern: subst_exp(pattern, map),
@@ -9108,7 +9153,6 @@ fn subst_case(
             classPart: subst_classpart(classPart, map),
             result: subst_exp(result, map),
             resultInfo: resultInfo.clone(),
-            comment: comment.clone(),
             info: info.clone(),
         }),
         K::ELSE {
@@ -9116,14 +9160,12 @@ fn subst_case(
             classPart,
             result,
             resultInfo,
-            comment,
             info,
         } => metamodelica::Ref::new(K::ELSE {
             localDecls: localDecls.clone(),
             classPart: subst_classpart(classPart, map),
             result: subst_exp(result, map),
             resultInfo: resultInfo.clone(),
-            comment: comment.clone(),
             info: info.clone(),
         }),
     }
@@ -13709,7 +13751,7 @@ fn emit_parteval<'a>(
         param_ty_strs.join(", ")
     );
     // Partial application of a gated target crate's function (e.g.
-    // `move |t, s| CodegenFMU::translateModel(t, s, …)`): guard the closure
+    // `move |t, s| CodegenC::translateModel(t, s, …)`): guard the closure
     // value so it bails/panics when the target is dropped. A PartEval is a
     // function value bound into a capture and called later, so use the
     // same-typed stub-closure form (see [`GenCtx::gate_fn_value`]); a diverging
@@ -15490,12 +15532,11 @@ fn emit_builtin_call<'a>(
                 // `parent`) — and Rust's call-argument evaluation order
                 // guarantees every read finishes before the helper acquires
                 // the mutable borrow; and (b) bounds-check failure must be a
-                // *catchable failure* (`Err`), not a panic — e.g.
-                // HpcOmMemory.getEqSCVarMapping0 runs `arrayUpdate` inside a
-                // matchcontinue whose next case handles the out-of-range
-                // index. The builtin is classified Fallible accordingly
-                // (fallibility.rs), so an inlined panicking index would
-                // silently diverge from the analysis.
+                // *catchable failure* (`Err`), not a panic — e.g. an
+                // `arrayUpdate` inside a matchcontinue whose next case
+                // handles the out-of-range index. The builtin is classified
+                // Fallible accordingly (fallibility.rs), so an inlined
+                // panicking index would silently diverge from the analysis.
                 Ok(ctx.q(&format!("metamodelica::arrayUpdate({arg1}, {arg2}, {arg3})")))
             }
         },
@@ -16170,8 +16211,8 @@ fn global_root_var_path(grc: &GlobalRootConst, ctx: &GenCtx) -> String {
         "instNFNodeCacheIndex" | "nfDiagramIconCache" => Some("openmodelica_nf_api"),
         // openmodelica_nf_frontend — the NF top scope root holds an
         // NFInstNode.InstNode and is written by NFInst.makeTopNode, both in
-        // that crate.
-        "nfTopScope" | "nbCreatedVars" => Some("openmodelica_nf_frontend"),
+        // that crate. nfScriptVariables holds NFScriptVariables values.
+        "nfTopScope" | "nbCreatedVars" | "nfScriptVariables" => Some("openmodelica_nf_frontend"),
         // openmodelica_frontend_dump — backendInterface root holds the
         // function table populated by the frontend_dump-side interface
         // (see FrontEnd/BackendInterface.mo and its `__OpenModelica_Interface`).
@@ -29737,6 +29778,9 @@ fn pick_default_variant_for_enum<'a>(
     };
     let mut best: Option<(usize, String, Vec<(String, Ty)>)> = None;
     for rec_name in records_in_order(c) {
+        if self_qname.is_some_and(|q| MM::retired_cfg(&format!("{q}.{rec_name}")).is_some()) {
+            continue;
+        }
         let Some(rec_node) = node.children.get(&rec_name) else {
             continue;
         };

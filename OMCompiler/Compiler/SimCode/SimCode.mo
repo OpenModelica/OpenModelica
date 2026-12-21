@@ -63,7 +63,6 @@ import HashTable;
 import HashTableCrILst;
 import HashTableCrIListArray;
 import HashTableCrefSimVar;
-import HpcOmSimCode;
 import SimCodeFunction;
 import SimCodeVar;
 import UnorderedSet;
@@ -141,7 +140,6 @@ end JacobianMatrix;
 
 constant JacobianMatrix emptyJacobian = JAC_MATRIX({}, {}, "", Sparsity.EMPTY(),
   {}, {}, {}, {}, {}, {}, 0, -1, 0, {}, NONE(), false, false, -1, "");
-constant PartitionData emptyPartitionData = PARTITIONDATA(-1,{},{},{});
 
 
 uniontype SimCode
@@ -187,7 +185,6 @@ uniontype SimCode
     String fileNamePrefix "Prefix for all enerated C files. Usually the model name with dots replaced by underscores.";
     String fullPathPrefix "Used in FMI where files are generated in a special directory";
     String fmuTargetName "Name of FMU file <fmuTargetName>.fmu";
-    HpcOmSimCode.HpcOmData hpcomData;
     AvlTreeCRToInt.Tree valueReferences "Used in FMI";
     //maps each variable to an array of storage indices (with this information, arrays must not be unrolled) and a list for the array-dimensions
     //if the variable is not part of an array (if it is a scalar value), then the array has size 1
@@ -200,7 +197,6 @@ uniontype SimCode
     //FMI 2.0 data for model structure
     Option<FmiModelStructure> modelStructure;
     Option<FmiSimulationFlags> fmiSimulationFlags;
-    PartitionData partitionData;
     Option<DaeModeData> daeModeData;
     Boolean scalarized;
     list<FmiFigure> fmiFigures "set by SimCodeUtil.addFMI3Figures for an FMI 3.0 export";
@@ -242,15 +238,6 @@ uniontype BackendMapping
   record NO_MAPPING
   end NO_MAPPING;
 end BackendMapping;
-
-public uniontype PartitionData
-  record PARTITIONDATA
-    Integer numPartitions;
-    list<list<Integer>> partitions; // which equations are assigned to the partitions
-    list<list<Integer>> activatorsForPartitions; // which activators can activate each partition
-    list<Integer> stateToActivators; // which states belong to which activator, important if various states are gathered in one partition/activator
-  end PARTITIONDATA;
-end PartitionData;
 
 uniontype DelayedExpression
   "Delayed expressions type"
@@ -803,7 +790,7 @@ end ParamDepEq;
 public constant ParamDeps emptyParamDeps = PARAM_DEPS(false, {}, {});
 
 /* The Documentation(figures=...) annotation resolved against the exported
-   variables; emitted by CodegenFMU3 as the OpenModelica <Figures> vendor
+   variables; emitted by FMUExport as the OpenModelica <Figures> vendor
    annotation. See SimCodeUtil.getFMI3Figures. */
 public uniontype FmiFigure
   record FMI_FIGURE

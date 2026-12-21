@@ -72,7 +72,7 @@ typedef enum sundialsFlagType {
 } sundialsFlagType;
 
 /* Function prototypes */
-void checkReturnFlag_SUNDIALS(int flag, sundialsFlagType type,
+int checkReturnFlag_SUNDIALS(int flag, sundialsFlagType type,
                               const char *functionName);
 void sundialsSilenceLogger(SUNContext sunctx);
 

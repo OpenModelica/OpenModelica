@@ -63,7 +63,6 @@ import CevalScript;
 import CodegenWasmJit;
 import CodegenWasmJitFunctions;
 import ClockIndexes;
-import CodegenFMU;
 import Config;
 import Conversion;
 import DAEDump;
@@ -82,6 +81,7 @@ import FlagsUtil;
 import FlatModel = NFFlatModel;
 import FMI;
 import FMIExt;
+import FMUImport;
 import FunctionTree = NFFlatten.FunctionTree;
 import Memory;
 import GlobalScript;
@@ -98,6 +98,7 @@ import NFFlatten;
 import NFInst;
 import NFInstContext;
 import NFRestriction;
+import NFScriptVariables;
 import NFUsedElements;
 import Obfuscate;
 import OMGraphics;
@@ -119,10 +120,8 @@ import SimulationResults;
 import StringUtil;
 import SymbolTable;
 import System;
-import TaskGraphResults;
 import TotalModelDebug;
 import TotalModelResources;
-import Tpl;
 import Types;
 import Uncertainties;
 import UnitConversion;
@@ -240,16 +239,9 @@ protected function currentSimulationResult
   output String outFileName = fileName;
 algorithm
   if fileName == "<default>" then
-    InteractiveTypes.IVAR(value = Values.STRING(outFileName)) :=
-      List.getMemberOnTrue("currentSimulationResult", SymbolTable.getVars(), isVariableNamed);
+    Values.STRING(outFileName) := NFScriptVariables.toValue(NFScriptVariables.get("currentSimulationResult"));
   end if;
 end currentSimulationResult;
-
-protected function isVariableNamed
-  input String name;
-  input InteractiveTypes.Variable var;
-  output Boolean b = name == var.varIdent;
-end isVariableNamed;
 
 public function convertSimulationOptionsToSimCode "converts SimulationOptions to SimCode.SimulationSettings"
   input InteractiveTypes.SimulationOptions opts;
@@ -650,10 +642,8 @@ algorithm
   if interval > 0.0 then
     options := setSimulationOptionsInterval(options, interval);
   else
-    /*fix issue 12070, set proper default value of stepSize when Interval annotation is not provided
-      stepSize = (StopTime-StartTime)/500
-    */
-    options.stepSize := DAE.RCONST((Expression.toReal(options.stopTime) - Expression.toReal(options.startTime)) / 500);
+    options.stepSize := DAE.RCONST((Expression.toReal(options.stopTime) - Expression.toReal(options.startTime)) /
+      intReal(max(Expression.expInt(options.numberOfIntervals), 1)));
   end if;
 end populateSimulationOptions;
 
@@ -754,6 +744,7 @@ algorithm
       DAE.DAElist dae;
       list<Boolean> blst;
       SymbolTable forkedSymbolTable;
+      Option<UnorderedMap<String, NFScriptVariables.ScriptValue>> forked_vars;
       SimCode.SimulationSettings simSettings;
 
     case ("runScriptParallel",{Values.ARRAY(valueLst=vals),Values.INTEGER(i),Values.BOOL(true)})
@@ -764,9 +755,11 @@ algorithm
          * be stored in the parent.
          */
         forkedSymbolTable := SymbolTable.get();
+        forked_vars := NFScriptVariables.save();
         blst := System.launchParallelTasks(i, List.map1(strs, Util.makeTuple, forkedSymbolTable), Interactive.evaluateFork);
         v := ValuesMake.makeArray(List.map(blst, ValuesMake.makeBoolean));
         SymbolTable.update(forkedSymbolTable);
+        NFScriptVariables.restore(forked_vars);
       then
         v;
 
@@ -1482,9 +1475,8 @@ algorithm
                ("timeTotal", Values.REAL(timeTotal)) ::
                ("timeSimulation", Values.REAL(timeSimulation)) ::
               resultValues);
-            SymbolTable.addVar(
-              DAE.CREF_IDENT("currentSimulationResult", DAE.T_STRING_DEFAULT, {}),
-              Values.STRING(result_file));
+            NFScriptVariables.set("currentSimulationResult",
+              NFScriptVariables.fromValue(Values.STRING(result_file), DAE.T_STRING_DEFAULT));
           else
             res := "Succeeding building the linearized executable, but failed to run the linearize command: " + sim_call + "\n" + System.readFile(logFile);
             simValue := createSimulationResultFailure(res, simOptionsAsString(vals));
@@ -1636,7 +1628,7 @@ algorithm
         s1 := System.tolower(Autoconf.platform);
         name := AbsynUtil.pathString(classpath);
         name := if stringEq(name, "Default") or stringEq(name, "default") then "" else name;
-        str := Tpl.tplString2(CodegenFMU.importFMUModelica, FMI.FMIIMPORT(s1, filename, workdir, fmiLogLevel, b2, fmiContext, fmiInstance, fmiInfo, fmiTypeDefinitionsList, fmiExperimentAnnotation, fmiModelVariablesInstance, fmiModelVariablesList, inputConnectors, outputConnectors), name);
+        str := FMUImport.importFMUModelica(FMI.FMIIMPORT(s1, filename, workdir, fmiLogLevel, b2, fmiContext, fmiInstance, fmiInfo, fmiTypeDefinitionsList, fmiExperimentAnnotation, fmiModelVariablesInstance, fmiModelVariablesList, inputConnectors, outputConnectors), name);
         pd := Autoconf.pathDelimiter;
         str1 := FMI.getFMIModelIdentifier(fmiInfo);
         str2 := FMI.getFMIType(fmiInfo);
@@ -1677,7 +1669,7 @@ algorithm
         fmiTypeDefinitionsList := listReverse(quoteFMIEnumerationItems(td) for td in fmiTypeDefinitionsList);
         fmiModelVariablesList := listReverse(fmiModelVariablesList);
         s1 := System.tolower(Autoconf.platform);
-        str := Tpl.tplString(CodegenFMU.importFMUModelDescription, FMI.FMIIMPORT(s1, modeldescriptionfilename, workdir, fmiLogLevel, b2, fmiContext, fmiInstance, fmiInfo, fmiTypeDefinitionsList, fmiExperimentAnnotation, fmiModelVariablesInstance, fmiModelVariablesList, inputConnectors, outputConnectors));
+        str := FMUImport.importFMUModelDescription(FMI.FMIIMPORT(s1, modeldescriptionfilename, workdir, fmiLogLevel, b2, fmiContext, fmiInstance, fmiInfo, fmiTypeDefinitionsList, fmiExperimentAnnotation, fmiModelVariablesInstance, fmiModelVariablesList, inputConnectors, outputConnectors));
         pd := Autoconf.pathDelimiter;
         str1 := FMI.getFMIModelIdentifier(fmiInfo);
         str3 := FMI.getFMIVersion(fmiInfo);
@@ -1785,7 +1777,7 @@ algorithm
       Absyn.Class absynClass;
       Absyn.Exp aexp, aexp2, aexp3;
       Option<DAE.DAElist> odae;
-      Values.Value v,cvar,cvar2,v1,v2,v3;
+      Values.Value v,cvar,cvar2,v1,v2;
       Absyn.ComponentRef cr, cr2;
       Integer size,i,n,curveStyle,numberOfIntervals,x,y;
       Access access;
@@ -2148,23 +2140,19 @@ algorithm
 
     case ("getSimulationOptions",{Values.CODE(Absyn.C_TYPENAME(classpath)),Values.REAL(startTime),Values.REAL(stopTime),Values.REAL(tolerance),Values.INTEGER(numberOfIntervals),Values.REAL(interval)})
       algorithm
-        // ignore the name of the model
-        ErrorExt.setCheckpoint("getSimulationOptions");
-        simOpt := InteractiveTypes.SIMULATION_OPTIONS(DAE.RCONST(startTime),DAE.RCONST(stopTime),DAE.ICONST(numberOfIntervals),DAE.RCONST(0.0),DAE.RCONST(tolerance),DAE.SCONST(""),DAE.SCONST(""),DAE.SCONST(""),DAE.SCONST(""),DAE.SCONST(""),DAE.SCONST(""),DAE.SCONST(""));
-        ErrorExt.rollBack("getSimulationOptions");
-        _ :: v1 :: v2 :: Values.INTEGER(numberOfIntervals) :: v3 :: _ :=
-          simulationArguments(classpath, {}, "getSimulationOptions", SOME(simOpt));
-        startTime := ValuesUtil.valueReal(v1);
-        stopTime := ValuesUtil.valueReal(v2);
-        tolerance := ValuesUtil.valueReal(v3);
         if numberOfIntervals == 0 and interval > 0.0 then
           numberOfIntervals := integer(ceil((stopTime - startTime)/interval));
         else
-          // What simulate() runs (SimCodeMain.createSimulationSettings): an
-          // Interval annotation longer than the experiment is one step to stopTime.
-          numberOfIntervals := max(numberOfIntervals, 1);
-          interval := (stopTime-startTime) / numberOfIntervals;
+          interval := (stopTime - startTime) / max(numberOfIntervals, 1);
         end if;
+        simOpt := InteractiveTypes.SIMULATION_OPTIONS(DAE.RCONST(startTime),DAE.RCONST(stopTime),DAE.ICONST(numberOfIntervals),DAE.RCONST(interval),DAE.RCONST(tolerance),DAE.SCONST(""),DAE.SCONST(""),DAE.SCONST(""),DAE.SCONST(""),DAE.SCONST(""),DAE.SCONST(""),DAE.SCONST(""));
+        simOpt := buildSimulationOptionsFromModelExperimentAnnotation(classpath, "", SOME(simOpt));
+        startTime := Expression.toReal(simOpt.startTime);
+        stopTime := Expression.toReal(simOpt.stopTime);
+        tolerance := Expression.toReal(simOpt.tolerance);
+        // An Interval longer than the experiment is kept; simulate() then runs one step to stopTime.
+        numberOfIntervals := max(Expression.expInt(simOpt.numberOfIntervals), 1);
+        interval := Expression.toReal(simOpt.stepSize);
       then
         Values.TUPLE({Values.REAL(startTime), Values.REAL(stopTime), Values.REAL(tolerance), Values.INTEGER(numberOfIntervals), Values.REAL(interval)});
 
@@ -2374,34 +2362,6 @@ algorithm
 
     case ("diffSimulationResultsHtml",_)
       then Values.STRING("");
-
-    case ("checkTaskGraph",{Values.STRING(filename),Values.STRING(filename_1)})
-      algorithm
-        pwd := System.pwd();
-        pd := Autoconf.pathDelimiter;
-        filename := if StringUtil.startsWith(filename, "/") then filename else stringAppendList({pwd,pd,filename});
-        filename_1 := if StringUtil.startsWith(filename_1, "/") then filename_1 else stringAppendList({pwd,pd,filename_1});
-        strings := TaskGraphResults.checkTaskGraph(filename, filename_1);
-        cvars := List.map(strings,ValuesMake.makeString);
-      then
-        ValuesMake.makeArray(cvars);
-
-    case ("checkTaskGraph",_)
-      then Values.STRING("Error in checkTaskGraph");
-
-    case ("checkCodeGraph",{Values.STRING(filename),Values.STRING(filename_1)})
-      algorithm
-        pwd := System.pwd();
-        pd := Autoconf.pathDelimiter;
-        filename := if StringUtil.startsWith(filename, "/") then filename else stringAppendList({pwd,pd,filename});
-        filename_1 := if StringUtil.startsWith(filename_1, "/") then filename_1 else stringAppendList({pwd,pd,filename_1});
-        strings := TaskGraphResults.checkCodeGraph(filename, filename_1);
-        cvars := List.map(strings,ValuesMake.makeString);
-      then
-        ValuesMake.makeArray(cvars);
-
-    case ("checkCodeGraph",_)
-      then Values.STRING("Error in checkCodeGraph");
 
     //plotAll(model)
     case ("plotAll",
@@ -3708,6 +3668,7 @@ algorithm
       String dockerLogFile, fmuTarFile;
       String cmake_toolchain;
       list<String> locations;
+      String crossCC, crossSystem, crossProcessor, crossLibDir;
     case {"dynamic"}
       algorithm
         buildDir := "build_cmake_dynamic";
@@ -3731,6 +3692,28 @@ algorithm
                      CMAKE_BUILD_TYPE + " " + CC + " " + simrtLib + " " + cflags +
                      " ..";
         cmd := toolchainEnv + "cd " + dquote + fmuSourceDir + dquote + " && " +
+               "mkdir " + buildDir + " && cd " + buildDir + " && " +
+               cmakeCall + " && " +
+               Autoconf.cmake + " --build . --parallel " + getProcsStr() + " --target install && " +
+               "cd .. && " + rmrf + buildDir;
+        if 0 <> System.systemCallRestrictedEnv(cmd, outFile=logfile) then
+          Error.addMessage(Error.SIMULATOR_BUILD_ERROR, {"cmd: " + cmd + "\n" + System.readFile(logfile)});
+          fail();
+        end if;
+        then();
+    case {crossTriple} guard isCrossPlatform(crossTriple)
+      algorithm
+        (crossCC, crossSystem, crossProcessor, crossLibDir) := fmuCrossCompiler(crossTriple);
+        buildDir := "build_cmake_" + System.stringReplace(crossTriple, "/", "-");
+        cmakeCall := Autoconf.cmake + " " + CMAKE_GENERATOR + CMAKE_BUILD_TYPE +
+                     " -DCMAKE_SYSTEM_NAME=" + crossSystem + " -DCMAKE_SYSTEM_PROCESSOR=" + crossProcessor +
+                     " -DCMAKE_C_COMPILER=" + dquote + crossCC + dquote;
+        if System.regularFileExists(crossLibDir + "/libSimulationRuntimeFMI.a") then
+          cmakeCall := cmakeCall + " -DSIMULATION_RUNTIME_FMI_LIBRARY=" + dquote + crossLibDir + "/libSimulationRuntimeFMI.a" + dquote +
+                       " -DSOLVER_LIBRARY_DIRECTORY=" + dquote + crossLibDir + dquote;
+        end if;
+        cmakeCall := cmakeCall + " ..";
+        cmd := "cd " + dquote + fmuSourceDir + dquote + " && " +
                "mkdir " + buildDir + " && cd " + buildDir + " && " +
                cmakeCall + " && " +
                Autoconf.cmake + " --build . --parallel " + getProcsStr() + " --target install && " +
@@ -3923,6 +3906,72 @@ algorithm
   end match;
 end isDockerPlatform;
 
+protected function isCrossPlatform
+  "A platform of the C target that a cross compiler of PATH builds: not the
+   platform omc runs on and not a docker one."
+  input String platform;
+  output Boolean isCross;
+protected
+  String tuple;
+algorithm
+  if platform == "static" or platform == "dynamic" or isDockerPlatform(platform) then
+    isCross := false;
+  else
+    tuple := CodegenWasmJit.fmuPlatform(platform);
+    isCross := stringEmpty(tuple) or tuple <> CodegenWasmJit.fmuPlatform("static");
+  end if;
+end isCrossPlatform;
+
+protected function hostPlatformAsStatic
+  "The platform omc runs on, named by its tuple, is built as static."
+  input String platform;
+  output String outPlatform = if platform == "dynamic" or isDockerPlatform(platform) or isCrossPlatform(platform) then platform else "static";
+end hostPlatformAsStatic;
+
+protected function fmuCrossCompiler
+  "The C cross compiler in PATH for an FMU platform of the C target, with the
+   CMAKE_SYSTEM_NAME and CMAKE_SYSTEM_PROCESSOR of the platform, and the
+   directory of the prebuilt libraries of the platform. An error if there is none."
+  input String platform;
+  output String compiler = "";
+  output String systemName;
+  output String processor;
+  output String libDir;
+protected
+  String triple, file;
+  list<String> dirs;
+algorithm
+  triple := match CodegenWasmJit.fmuPlatform(platform)
+    case "x86_64-linux" then "x86_64-linux-gnu";
+    case "aarch64-linux" then "aarch64-linux-gnu";
+    case "x86_64-windows" then "x86_64-w64-mingw32";
+    case "aarch64-windows" then "aarch64-w64-mingw32";
+    case "x86_64-darwin" then "x86_64-apple-darwin";
+    case "aarch64-darwin" then "aarch64-apple-darwin";
+    else platform;
+  end match;
+  processor := listHead(Util.stringSplitAtChar(triple, "-"));
+  libDir := Settings.getInstallationDirectoryPath() + "/lib/" + triple + "/omc";
+  systemName := if System.stringFind(triple, "linux") >= 0 then "Linux"
+                elseif System.stringFind(triple, "mingw") >= 0 or System.stringFind(triple, "windows") >= 0 then "Windows"
+                elseif System.stringFind(triple, "darwin") >= 0 then "Darwin"
+                else "";
+  dirs := Util.stringSplitAtChar(Util.makeValueOrDefault(System.readEnv, "PATH", ""), if Autoconf.os == "Windows_NT" then ";" else ":");
+  for name in {triple + "-cc", triple + "-gcc", triple + "-clang"} loop
+    for dir in dirs loop
+      file := dir + "/" + name + Autoconf.exeExt;
+      if stringEmpty(compiler) and not stringEmpty(dir) and System.regularFileExists(file) then
+        compiler := file;
+      end if;
+    end for;
+  end for;
+  if stringEmpty(compiler) or stringEmpty(systemName) then
+    Error.addCompilerError("No C cross compiler for the FMU platform " + platform + " is in PATH (" + triple + "-cc, -gcc or -clang). " +
+                           "--simCodeTarget=cranelift or --simCodeTarget=llvm builds the FMU for this platform without a C compiler.");
+    fail();
+  end if;
+end fmuCrossCompiler;
+
 protected function translateModelFMU
   "translates modelica model as FMU, generates only c code and does not build"
   input Absyn.Path className "path for the model";
@@ -4053,7 +4102,7 @@ algorithm
   // The wasm FMU export uses the wasm-jit code generator, as buildModelFMU does;
   // the flag change is reverted by translateModelFMU's saveFlags wrapper.
   if isWasmFMU then
-    FlagsUtil.setConfigString(Flags.SIMCODE_TARGET, "wasm-jit");
+    FlagsUtil.setConfigStringList(Flags.SIMCODE_TARGET, {"wasm-jit"});
     FlagsUtil.setConfigString(Flags.FMU_NATIVE_PLATFORMS, stringDelimitList(List.select(platforms, isNotWasmPlatform), ","));
   end if;
   FlagsUtil.setConfigBool(Flags.BUILDING_FMU, true);
@@ -4367,10 +4416,10 @@ end fmuSimulationFlagValue;
 
 protected function reportFMUPlatformsBuilt
   "The platform progress the C export reports around each platform's compile.
-   A wasm FMU is already linked by the time `translateModel` returns, so the pair
-   is reported once the .fmu is there — which is where the C export's own
-   messages land relative to the translation's, so the log reads the same either
-   way."
+   A wasm FMU, and the binaries of a lowered target, are already linked by the
+   time `translateModel` returns, so the pair is reported after it — which is
+   where the C export's own messages land relative to the translation's, so the
+   log reads the same either way."
   input list<String> platforms;
 protected
   Integer platformIndex = 0, platformCount = listLength(platforms);
@@ -4470,6 +4519,7 @@ protected
   // tooling can load, so it gets this machine's platform too.
   list<String> nativePlatforms = if wasmRequested then List.select(platforms, isNotWasmPlatform) else {"native"};
   Boolean withFMI2 = false;
+  list<String> cmakePlatforms = platforms "what CMake builds";
 algorithm
   // Internal, for OpenModelicaLibraryTesting only: an FMI 3.0 binary that also
   // serves FMI 2.0, in an FMU laid out for FMI 2.0. modelDescription.fmi3.xml is
@@ -4534,12 +4584,33 @@ algorithm
   // The wasm FMU export uses the wasm-jit code generator; the flag change is
   // reverted by buildModelFMU's saveFlags wrapper.
   if isWasmFMU then
-    FlagsUtil.setConfigString(Flags.SIMCODE_TARGET, "wasm-jit");
+    FlagsUtil.setConfigStringList(Flags.SIMCODE_TARGET, {"wasm-jit"});
     // Every other entry names a native platform the FMU should also serve.
     FlagsUtil.setConfigString(Flags.FMU_NATIVE_PLATFORMS, stringDelimitList(nativePlatforms, ","));
   elseif wasmTarget then
     // A browser omc has no C code generator and says so from there.
-    FlagsUtil.setConfigString(Flags.SIMCODE_TARGET, "C");
+    FlagsUtil.setConfigStringList(Flags.SIMCODE_TARGET, {"C"});
+  end if;
+  if not isWasmFMU and Config.simCodeLowered() then
+    // The translation compiles and links the platforms, and generates no C.
+    if listEmpty(platforms) or List.any(platforms, isDockerPlatform) then
+      Error.addCompilerError("--simCodeTarget=" + Config.simCodeTargetName() +
+        " builds the binaries of the FMU platforms without C code. A source-code FMU or a docker platform needs --simCodeTarget=C.");
+      outValue := Values.STRING("");
+      return;
+    end if;
+    FlagsUtil.setConfigString(Flags.FMU_NATIVE_PLATFORMS, stringDelimitList(platforms, ","));
+    cmakePlatforms := {};
+  elseif not isWasmFMU and Config.simCodeTarget() == "C" then
+    cmakePlatforms := list(hostPlatformAsStatic(p) for p in platforms);
+    try
+      for p in List.filterOnTrue(cmakePlatforms, isCrossPlatform) loop
+        (_, _, _, _) := fmuCrossCompiler(p);
+      end for;
+    else
+      outValue := Values.STRING("");
+      return;
+    end try;
   end if;
   FlagsUtil.setConfigBool(Flags.BUILDING_FMU, true);
   FlagsUtil.setConfigString(Flags.FMI_VERSION, FMUVersion);
@@ -4620,8 +4691,12 @@ algorithm
     end if;
     return;
   end if;
-  CevalScript.compileModel(filenameprefix+"_FMU" , libs);
-  ExecStat.execStat("buildModelFMU: Generate the FMI files");
+  if Config.simCodeLowered() then
+    reportFMUPlatformsBuilt(platforms);
+  else
+    CevalScript.compileModel(filenameprefix+"_FMU" , libs);
+    ExecStat.execStat("buildModelFMU: Generate the FMI files");
+  end if;
 
   // A docker build compiles the FMU from sources/, which --fmiSources=false only
   // strips when packing, so the Rust half has to be there too.
@@ -4634,9 +4709,9 @@ algorithm
   // Compiling for several platforms takes minutes per platform, so report which one is
   // being built. Error.checkCancel() hands the thread to the host UI between platforms,
   // which is what keeps OMEdit responsive and lets Cancel through.
-  platformCount := listLength(platforms);
+  platformCount := listLength(cmakePlatforms);
   platformIndex := 0;
-  for platform in platforms loop
+  for platform in cmakePlatforms loop
     platformIndex := platformIndex + 1;
     platformName := listGet(Util.stringSplitAtChar(platform, " "), 1);
     Error.checkCancel();
@@ -4657,7 +4732,8 @@ algorithm
   Error.checkCancel();
 
   // check for '--fmiSources=false' or '--fmiFilter=blackBox' and remove the sources directory before packing the fmu
-  if Flags.getConfigEnum(Flags.FMI_SOURCES) == Flags.FMI_SOURCES_NONE or Flags.getConfigEnum(Flags.FMI_FILTER) == Flags.FMI_BLACKBOX then
+  if (Flags.getConfigEnum(Flags.FMI_SOURCES) == Flags.FMI_SOURCES_NONE or Flags.getConfigEnum(Flags.FMI_FILTER) == Flags.FMI_BLACKBOX)
+     and System.directoryExists(fmutmp + "/sources/") then
     if not System.removeDirectory(fmutmp + "/sources/") then
       Error.addInternalError("Failed to remove directory: " + fmutmp, sourceInfo());
     end if;
@@ -6435,9 +6511,8 @@ algorithm
            ("timeTotal", Values.REAL(timeTotal)) ::
            ("timeSimulation", Values.REAL(timeSimulation)) ::
           resultValues);
-        SymbolTable.addVar(
-          DAE.CREF_IDENT("currentSimulationResult", DAE.T_STRING_DEFAULT, {}),
-          Values.STRING(result_file));
+        NFScriptVariables.set("currentSimulationResult",
+          NFScriptVariables.fromValue(Values.STRING(result_file), DAE.T_STRING_DEFAULT));
       then
         simValue;
     else
@@ -9868,6 +9943,16 @@ algorithm
       compileDir := System.pwd() + Autoconf.pathDelimiter;
       simflags := match List.last(vals) case Values.STRING(str) then str; else ""; end match;
       resultValues := zeroBuildPhaseResultValues;
+      // As buildModel: the JIT compile of the model is timeCompile.
+      if Config.simCodeTarget() == "wasm-jit" then
+        System.realtimeTick(ClockIndexes.RT_CLOCK_BUILD_MODEL);
+        try
+          CodegenWasmJit.finishCompile(executable);
+        else
+          b := false;
+        end try;
+        resultValues := ("timeCompile", Values.REAL(System.realtimeTock(ClockIndexes.RT_CLOCK_BUILD_MODEL))) :: listRest(resultValues);
+      end if;
     else
       (b,compileDir,executable,_,outputFormat_str,_,simflags,resultValues,vals,_) := buildModel(vals,msg);
     end if;

@@ -176,9 +176,9 @@ static void freeErrorEstimatorData(GB_ERROR_ESTIMATOR *estimator)
  */
 void setButcherTableau(BUTCHER_TABLEAU* tableau, const double *c, const double *A, const double *b, const double *bt)
 {
-  assertStreamPrint(NULL, c != NULL, "setButcherTableau: c is NULL");
-  assertStreamPrint(NULL, A != NULL, "setButcherTableau: A is NULL");
-  assertStreamPrint(NULL, b != NULL, "setButcherTableau: b is NULL");
+  assertStreamReturn(NULL, c != NULL, , "setButcherTableau: c is NULL");
+  assertStreamReturn(NULL, A != NULL, , "setButcherTableau: A is NULL");
+  assertStreamReturn(NULL, b != NULL, , "setButcherTableau: b is NULL");
 
   const size_t n = sizeof(double) * tableau->nStages;
   const size_t nn = n * tableau->nStages;
@@ -335,7 +335,8 @@ void finalizeButcherTableauError(BUTCHER_TABLEAU *tableau, enum GB_NLS_METHOD nl
     case GB_ERROR_CONTRACTIVE:
       if (!internalNLS)
       {
-        throwStreamPrint(NULL, "Selected contractive defect error estimator is only available with -gbnls=internal.");
+        raiseStreamPrint(NULL, "Selected contractive defect error estimator is only available with -gbnls=internal.");
+        return;
       }
       selected = errorEstimatorIsSet(&tableau->error.contractive_defect) ? &tableau->error.contractive_defect : NULL;
       break;
@@ -343,18 +344,21 @@ void finalizeButcherTableauError(BUTCHER_TABLEAU *tableau, enum GB_NLS_METHOD nl
     case GB_ERROR_FILTER:
       if (!internalNLS)
       {
-        throwStreamPrint(NULL, "Selected contractive filter error estimator is only available with -gbnls=internal.");
+        raiseStreamPrint(NULL, "Selected contractive filter error estimator is only available with -gbnls=internal.");
+        return;
       }
       selected = errorEstimatorIsSet(&tableau->error.contractive_filter) ? &tableau->error.contractive_filter : NULL;
       break;
 
     default:
-      throwStreamPrint(NULL, "Unknown GBODE error estimator selection.");
+      raiseStreamPrint(NULL, "Unknown GBODE error estimator selection.");
+      return;
   }
 
   if (selected == NULL)
   {
-    throwStreamPrint(NULL, "Selected GBODE error estimator is not available for this Runge-Kutta method.");
+    raiseStreamPrint(NULL, "Selected GBODE error estimator is not available for this Runge-Kutta method.");
+    return;
   }
 
   if (selected->type == GB_ERROR_TWO_STEP)
@@ -363,7 +367,8 @@ void finalizeButcherTableauError(BUTCHER_TABLEAU *tableau, enum GB_NLS_METHOD nl
     two_step->fallback = bestNonTwoStepEstimator(tableau, internalNLS);
     if (two_step->fallback == NULL)
     {
-      throwStreamPrint(NULL, "Two-step error estimator requires an embedded, contractive defect, or contractive filter fallback.");
+      raiseStreamPrint(NULL, "Two-step error estimator requires an embedded, contractive defect, or contractive filter fallback.");
+      return;
     }
   }
 
@@ -4268,9 +4273,13 @@ BUTCHER_TABLEAU* initButcherTableau(enum GB_METHOD method, enum _FLAG flag)
   BUTCHER_TABLEAU* tableau = (BUTCHER_TABLEAU*) malloc(sizeof(BUTCHER_TABLEAU));
   enum GB_ERROR_METHOD errorMethod;
 
-  assertStreamPrint(NULL, flag==FLAG_SR_ERR || flag==FLAG_MR_ERR, "Illegal input 'flag' to initButcherTableau!");
+  assertStreamReturn(NULL, flag==FLAG_SR_ERR || flag==FLAG_MR_ERR, NULL, "Illegal input 'flag' to initButcherTableau!");
 
   errorMethod = getGBErr(flag);
+  if (errorMethod == GB_ERROR_UNKNOWN) {
+    free(tableau);
+    return NULL;
+  }
   tableau->error_method = errorMethod;
   tableau->richardson = (errorMethod == GB_ERROR_RICHARDSON);
   if (tableau->richardson) {
@@ -4471,7 +4480,8 @@ BUTCHER_TABLEAU* initButcherTableau(enum GB_METHOD method, enum _FLAG flag)
       getButcherTableau_GAUSS6(tableau);
       break;
     default:
-      throwStreamPrint(NULL, "Error: Unknown Runge Kutta method.");
+      raiseStreamPrint(NULL, "Error: Unknown Runge Kutta method.");
+      return NULL;
   }
 
   if (tableau->error_method == GB_ERROR_RICHARDSON && !tableau->richardson)
@@ -4514,6 +4524,7 @@ void freeTTransform(T_TRANSFORM *t_transform)
  */
 void freeButcherTableau(BUTCHER_TABLEAU* tableau)
 {
+  if (tableau == NULL) return;
   free(tableau->c);
   free(tableau->A);
   free(tableau->b);

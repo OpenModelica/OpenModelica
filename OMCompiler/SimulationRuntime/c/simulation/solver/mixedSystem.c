@@ -64,7 +64,8 @@ int initializeMixedSystems(DATA *data, threadData_t *threadData)
       allocateMixedSearchData(size, &system[i].solverData);
       break;
     default:
-      throwStreamPrint(threadData, "unrecognized mixed solver");
+      raiseStreamPrint(threadData, "unrecognized mixed solver");
+      return -1;
     }
   }
 
@@ -98,7 +99,8 @@ int freeMixedSystems(DATA *data, threadData_t *threadData)
       freeMixedSearchData(&system[i].solverData);
       break;
     default:
-      throwStreamPrint(threadData, "unrecognized mixed solver");
+      raiseStreamPrint(threadData, "unrecognized mixed solver");
+      return -1;
     }
 
     free(system[i].solverData);
@@ -131,7 +133,8 @@ int solve_mixed_system(DATA *data, threadData_t *threadData, int sysNumber)
     success = solveMixedSearch(data, sysNumber);
     break;
   default:
-    throwStreamPrint(threadData, "unrecognized mixed solver");
+    raiseStreamPrint(threadData, "unrecognized mixed solver");
+    return -1;
   }
   system[sysNumber].solved = success;
 

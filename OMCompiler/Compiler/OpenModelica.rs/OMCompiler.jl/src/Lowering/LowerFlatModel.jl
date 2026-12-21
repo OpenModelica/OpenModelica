@@ -748,10 +748,20 @@ end
 "A function variable's name; a record constructor's output `\$outR` as OMFrontend.jl names it, `outR`."
 functionVariableName(node::Node)::Symbol = Symbol(lstrip(nodeName(node), '$'))
 
+"""
+A function's variable: its name, type and binding, and for a record instance its fields' bindings (the instance's
+modifiers and the record's defaults: `SaturationProperties sat(psat = p, Tsat = 0)`, MSL R134a's getPhase_ph).
+"""
 function functionVariable(node::Node)::IR.FunctionVariable
   local comp = componentOf(node)
-  return IR.FunctionVariable(functionVariableName(node), lowerType(comp.ty), lowerBinding(comp.binding),
-                             Pair{Symbol, IR.Expression}[])
+  local fieldBindings = Pair{Symbol, IR.Expression}[]
+  if ctor(comp.ty) === :COMPLEX && ctor(comp.ty.complexTy) === :RECORD
+    for f in classComponents(classOf(comp.ty.cls))
+      local b = lowerBinding(componentOf(f).binding)
+      b === nothing || push!(fieldBindings, Symbol(nodeName(f)) => b)
+    end
+  end
+  return IR.FunctionVariable(functionVariableName(node), lowerType(comp.ty), lowerBinding(comp.binding), fieldBindings)
 end
 
 "The node a scope reference or a node handle refers to."

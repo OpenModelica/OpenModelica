@@ -922,15 +922,16 @@ endif()
 # build script drops them here for CMake to install.
 set(RUST_FMU_LOADERS_DIR ${CMAKE_CURRENT_BINARY_DIR}/fmu-loaders)
 list(APPEND CARGO_ENV "OMC_FMU_LOADERS_OUT=${RUST_FMU_LOADERS_DIR}")
+# The CPU of the native FMUs (cmake/omc_target_cpu.cmake).
+if(OM_TARGET_CPU)
+  list(APPEND CARGO_ENV "OMC_TARGET_CPU=${OM_TARGET_CPU}")
+endif()
 # cmake/OMCLLVM.cmake
 if(OM_LLVM_LIBNAME)
   list(APPEND CARGO_ENV "OMC_LLVM_LIBDIR=${OM_LLVM_LIBDIR}" "OMC_LLVM_LIBNAME=${OM_LLVM_LIBNAME}")
   if(OM_LLVM_RPATH)
     list(APPEND CARGO_ENV "OMC_LLVM_RPATH=${OM_LLVM_RPATH}")
   endif()
-endif()
-if(OM_LLD)
-  list(APPEND CARGO_ENV "OMC_LLD=${OM_LLD}")
 endif()
 
 if(RUST_OMC_ENABLE_SUNDIALS)
@@ -1435,8 +1436,8 @@ function(omc_rust_setup_codegen)
   if(OM_LLVM_LIBNAME)
     list(APPEND _rust_omc_features llvm)
   endif()
-  # Cross builds keep the system allocator: mimalloc compiles C sources.
-  if(RUST_OMC_TARGET STREQUAL "")
+  # The Windows heap serializes multi-threaded allocation, e.g. wasmtime compiles.
+  if(RUST_OMC_TARGET STREQUAL "" OR RUST_OMC_TARGET MATCHES "-windows-msvc$")
     set(_rust_omc_allocator_default "mimalloc")
   else()
     set(_rust_omc_allocator_default "system")
@@ -1777,6 +1778,12 @@ function(omc_rust_setup_omedit)
     set_target_properties(OpenModelicaCompiler PROPERTIES IMPORTED_IMPLIB "${_cdylib}.lib")
     set_property(TARGET OpenModelicaCompiler APPEND PROPERTY INTERFACE_COMPILE_DEFINITIONS IMPORT_INTO=1)
   endif()
+  # On macOS, omc_launch runs main on the main thread: give it the 64 MiB
+  # stack of omc (the maximum there). ld64 takes -stack_size for executables only.
+  if(APPLE)
+    set_property(TARGET OpenModelicaCompiler APPEND PROPERTY INTERFACE_LINK_OPTIONS
+      "$<$<STREQUAL:$<TARGET_PROPERTY:TYPE>,EXECUTABLE>:-Wl,-stack_size,0x4000000>")
+  endif()
   # Deps the clients need that the cdylib does not carry:
   #   * fmilib, libzmq — 3rd-party libs.
   #   * omc::config — the omc_config.h / omc_config.unix.h include dirs; the GUI
@@ -1888,6 +1895,49 @@ function(omc_rust_fmu_aot_module)
     VERBATIM)
   # rust_wasm recreates ${_web_dir}, so the copy has to follow it.
   add_dependencies(rust_fmu_aot rust_wasm)
+endfunction()
+
+# The linker of the FMUs of --simCodeTarget=cranelift for the browser
+# (wasm/fmu-lld-worker.js): lld built for wasm32-wasip1 as web/fmu-lld/lld.wasm,
+# from RUST_OMC_FMU_LLD or the lld-wasm32-wasip1 kit of apt-build's dep-kits.sh,
+# and the FMU runtime libraries of each platform as web/fmu-libs/, from the
+# installations or fmu-libs trees (.CI/scripts/fmu-libs.py) in RUST_OMC_FMU_LIBS.
+# The nightly adds the libraries to the installed bundle in the playground stage
+# instead, from the target stages of the same run. Reads omc_rust_setup_wasm's
+# _web_dir.
+set(RUST_OMC_FMU_LLD "" CACHE FILEPATH
+    "lld built for wasm32-wasip1, for the FMUs that the web omc links.")
+option(RUST_OMC_FMU_LLD_KIT
+       "Download lld for wasm32-wasip1 from build.openmodelica.org as RUST_OMC_FMU_LLD." OFF)
+set(RUST_OMC_FMU_LIBS "" CACHE STRING
+    "OpenModelica installations with the FMU runtime libraries of the platforms, for the web omc.")
+function(omc_rust_fmu_lld_files)
+  set(lld "${RUST_OMC_FMU_LLD}")
+  if(NOT lld AND RUST_OMC_FMU_LLD_KIT)
+    omc_dep_kit(lld 23.1.7 kit
+      wasm32-wasip1 3d380e362105821cbf3a62d2e7c4a1a07a198f8bdd73c57caecf0cf0f99c5845)
+    set(lld "${kit}/lld.wasm")
+  endif()
+  set(commands "")
+  if(lld)
+    list(APPEND commands
+      COMMAND ${CMAKE_COMMAND} -E make_directory ${_web_dir}/fmu-lld
+      COMMAND ${CMAKE_COMMAND} -E copy ${lld} ${_web_dir}/fmu-lld/lld.wasm)
+  endif()
+  if(RUST_OMC_FMU_LIBS)
+    string(REPLACE ";" "|" libs "${RUST_OMC_FMU_LIBS}")
+    list(APPEND commands
+      COMMAND ${CMAKE_COMMAND} "-DSRC=${libs}" -DDST=${_web_dir}/fmu-libs
+              -DDEFS=${CMAKE_CURRENT_SOURCE_DIR}/../SimulationRuntime/c/linker/windows
+              -P ${CMAKE_CURRENT_SOURCE_DIR}/.cmake/stage_fmu_libs.cmake)
+  endif()
+  if(NOT commands)
+    return()
+  endif()
+  add_custom_target(rust_fmu_lld ALL ${commands}
+    COMMENT "Rust: FMU linker -> ${_web_dir}/fmu-lld, ${_web_dir}/fmu-libs"
+    VERBATIM)
+  add_dependencies(rust_fmu_lld rust_wasm)
 endfunction()
 
 # `omplot` (openmodelica_result_cli) for wasm32-wasip1, staged as
@@ -2448,6 +2498,8 @@ function(omc_rust_setup_wasm)
         ${RUST_OMC_DIR}/wasm/ui.js
         ${RUST_OMC_DIR}/wasm/fmu-aot.js
         ${RUST_OMC_DIR}/wasm/fmu-aot-worker.js
+        ${RUST_OMC_DIR}/wasm/fmu-lld.js
+        ${RUST_OMC_DIR}/wasm/fmu-lld-worker.js
         ${RUST_OMC_DIR}/wasm/wasm-blobs.js
         ${RUST_OMC_DIR}/wasm/wasm-stack.js
         ${RUST_OMC_DIR}/wasm/omc-store.js
@@ -2506,6 +2558,8 @@ function(omc_rust_setup_wasm)
                 ${RUST_OMC_DIR}/wasm/ui.js
                 ${RUST_OMC_DIR}/wasm/fmu-aot.js
                 ${RUST_OMC_DIR}/wasm/fmu-aot-worker.js
+                ${RUST_OMC_DIR}/wasm/fmu-lld.js
+                ${RUST_OMC_DIR}/wasm/fmu-lld-worker.js
                 ${RUST_OMC_DIR}/wasm/wasm-blobs.js
                 ${RUST_OMC_DIR}/wasm/wasm-stack.js
                 ${RUST_OMC_DIR}/wasm/omc-store.js
@@ -2676,6 +2730,7 @@ function(omc_rust_setup_wasm)
   # built only for the browser host.
   if(_host STREQUAL "web")
     omc_rust_fmu_aot_module()
+    omc_rust_fmu_lld_files()
     omc_rust_fmi_driver_module()
     omc_rust_omplot_cli_module()
   endif()

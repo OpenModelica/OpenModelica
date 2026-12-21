@@ -1,5 +1,4 @@
 #include <stdio.h>
-#include <pthread.h>
 
 #include "util/omc_init.h"
 #include "util/real_array.h"

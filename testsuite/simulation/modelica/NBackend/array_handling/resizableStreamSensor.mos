@@ -1,0 +1,97 @@
+// name: resizableStreamSensor
+// keywords: NewBackend resizable connect stream inStream sensor
+// status: correct
+// cflags: --newBackend --resizableArrays
+// teardown_command: rm -f resizableStreamSensor.M*
+//
+// A stream connection set in an array of components with one outside and two
+// inside connectors. The sensor can not have positive flow (min = 0), it is
+// no member of the stream equations, as without --resizableArrays.
+
+loadString("
+package resizableStreamSensor
+  connector Port
+    Real p;
+    flow Real m_flow;
+    stream Real h;
+  end Port;
+
+  model Source
+    parameter Real h0 = 2;
+    Port port;
+  equation
+    port.m_flow = -1;
+    port.h = h0;
+  end Source;
+
+  model Sink
+    Port port;
+    Real h;
+  equation
+    port.p = 0;
+    port.h = 0;
+    h = inStream(port.h);
+  end Sink;
+
+  model Resistance
+    Port a, b;
+  equation
+    a.m_flow + b.m_flow = 0;
+    a.p - b.p = a.m_flow;
+    a.h = inStream(b.h);
+    b.h = inStream(a.h);
+  end Resistance;
+
+  model Sensor
+    Port port(m_flow(min = 0));
+    Real p;
+  equation
+    p = port.p;
+    port.m_flow = 0;
+    port.h = 0;
+  end Sensor;
+
+  model Valve
+    Port a, b;
+    Resistance r;
+    Sensor s;
+  equation
+    connect(a, r.a);
+    connect(r.b, b);
+    connect(s.port, b);
+  end Valve;
+
+  model Net
+    Source src;
+    Valve v;
+    Sink snk;
+  equation
+    connect(src.port, v.a);
+    connect(v.b, snk.port);
+  end Net;
+
+  model M
+    Net nets[2](src(h0 = {2, 3}));
+  end M;
+end resizableStreamSensor;
+"); getErrorString();
+
+simulate(resizableStreamSensor.M, stopTime = 1); getErrorString();
+val(nets.snk.h[1], 1.0);
+val(nets.snk.h[2], 1.0);
+val(nets.v.s.p[2], 1.0);
+// Result:
+// true
+// ""
+// record SimulationResult
+//     resultFile = "resizableStreamSensor.M_res.mat",
+//     simulationOptions = "startTime = 0.0, stopTime = 1.0, numberOfIntervals = 500, tolerance = 1e-6, method = 'auto', fileNamePrefix = 'resizableStreamSensor.M', options = '', outputFormat = 'mat', variableFilter = '.*', cflags = '', simflags = ''",
+//     messages = "LOG_SUCCESS       | info    | The initialization finished successfully without homotopy method.
+// LOG_SUCCESS       | info    | The simulation finished successfully.
+// "
+// end SimulationResult;
+// ""
+// 2.0
+// 3.0
+// 0.0
+// endResult

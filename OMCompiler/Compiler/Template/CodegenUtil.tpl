@@ -300,7 +300,7 @@ let() = Tpl.addSourceTemplateError(errMessage, srcInfo)
 >>
 end error;
 
-/* public */ template extFunctionName(String name, String language) "used in Compiler/Template/CodegenFMU.tpl"
+/* public */ template extFunctionName(String name, String language)
 ::=
   match language
   case "BUILTIN"

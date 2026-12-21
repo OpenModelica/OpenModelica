@@ -690,6 +690,11 @@ sub dofile
       return 0;
     }
 
+    # A test of the wasm suite selects the wasm target itself, also in the other lanes.
+    if (grep { $_ eq "wasm" } split(/[,\s]+/, $info{"suite"})) {
+      wasi_sysroot();
+    }
+
     if (!$setbaseline) {
       printf(" %s %-82s... ",
          $info{'status'} eq 'correct'?'+':'-', $info{'name'});

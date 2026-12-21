@@ -139,11 +139,10 @@ where
 pub fn t_ident(input: &mut &[LexToken]) -> ModalResult<ArcStr> {
     let s: ArcStr = match input.first() {
         // Mirrors the ANTLR `identifier` rule:
-        // `IDENT | DER | CODE | EQUALITY | INITIAL`.
+        // `IDENT | DER | CODE | INITIAL`.
         Some(LexToken { kind: TK::Der, .. }) => literal!("der"),
         Some(LexToken { kind: TK::Initial, .. }) => literal!("initial"),
         Some(LexToken { kind: TK::Code, .. }) => literal!("$Code"),
-        Some(LexToken { kind: TK::Equality, .. }) => literal!("equality"),
         Some(LexToken { kind: TK::Ident(s), .. }) => s.clone(),
         _ => return Err(ErrMode::Backtrack(ContextError::default())),
     };
@@ -152,7 +151,7 @@ pub fn t_ident(input: &mut &[LexToken]) -> ModalResult<ArcStr> {
 }
 
 /// Consume a name-path component: `IDENT | CODE` only (ANTLR `name_path2`).
-/// Unlike [`t_ident`] this does *not* accept `der`/`initial`/`equality`, which
+/// Unlike [`t_ident`] this does *not* accept `der`/`initial`, which
 /// the grammar admits as declaration names but not inside a qualified name or
 /// type reference (so `Real x(initial = 1)` is correctly a syntax error).
 #[inline]

@@ -39,6 +39,7 @@ def run(fmu, version, kind, lines):
     else:
         f.enterInitializationMode(startTime=0.0)
     f.exitInitializationMode()
+    lines.append("FMI %s %s: p=%r" % (version, kind, get_string("p")))
     show("init")
     if kind == "cs":
         f.doStep(currentCommunicationPoint=0.0, communicationStepSize=0.1)

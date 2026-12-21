@@ -44,7 +44,7 @@
 #include <QNetworkRequest>
 #include <QUrlQuery>
 
-namespace {
+namespace googledrive {
 
 const char *const kApiBase = "https://www.googleapis.com/drive/v3";
 const char *const kUploadBase = "https://www.googleapis.com/upload/drive/v3";
@@ -91,7 +91,7 @@ QNetworkRequest jsonRequest(const QUrl &url)
   return request;
 }
 
-} // namespace
+} // namespace googledrive
 
 GoogleDriveProvider::GoogleDriveProvider(OAuth2Client *pOAuth2Client, QNetworkAccessManager *pNetworkAccessManager,
                                          QObject *pParent)
@@ -127,7 +127,7 @@ CloudReply *GoogleDriveProvider::userInfo()
 {
   // Drive's about endpoint, not oauth2/v3/userinfo: that one needs the
   // openid/email/profile scopes, which drive.file exists to avoid asking for.
-  QUrl url(QStringLiteral("%1/about").arg(QLatin1String(kApiBase)));
+  QUrl url(QStringLiteral("%1/about").arg(QLatin1String(googledrive::kApiBase)));
   QUrlQuery query;
   query.addQueryItem(QStringLiteral("fields"), QStringLiteral("user(displayName,emailAddress,permissionId)"));
   url.setQuery(query);
@@ -150,7 +150,7 @@ CloudReply *GoogleDriveProvider::appRootFolder()
     CloudReply *pReply = CloudReply::pending(this);
     RemoteItem item;
     item.id = mAppRootId;
-    item.name = QLatin1String(kAppFolderName);
+    item.name = QLatin1String(googledrive::kAppFolderName);
     item.isFolder = true;
     pReply->setItem(item);
     pReply->finish(CloudError());
@@ -160,15 +160,15 @@ CloudReply *GoogleDriveProvider::appRootFolder()
   CloudReply *pOuter = CloudReply::pending(this);
   QUrlQuery query;
   query.addQueryItem(QStringLiteral("q"), QStringLiteral("name='%1' and mimeType='%2' and trashed=false and 'root' in parents")
-                                              .arg(QLatin1String(kAppFolderName), QLatin1String(kFolderMimeType)));
-  query.addQueryItem(QStringLiteral("fields"), QStringLiteral("files(%1)").arg(QLatin1String(kItemFields)));
-  QUrl url(QStringLiteral("%1/files").arg(QLatin1String(kApiBase)));
+                                              .arg(QLatin1String(googledrive::kAppFolderName), QLatin1String(googledrive::kFolderMimeType)));
+  query.addQueryItem(QStringLiteral("fields"), QStringLiteral("files(%1)").arg(QLatin1String(googledrive::kItemFields)));
+  QUrl url(QStringLiteral("%1/files").arg(QLatin1String(googledrive::kApiBase)));
   url.setQuery(query);
 
   CloudReply *pSearch = send(QNetworkRequest(url), "GET", QByteArray(), [](CloudReply *pReply, const QByteArray &payload) {
     const QJsonArray files = QJsonDocument::fromJson(payload).object().value(QStringLiteral("files")).toArray();
     if (!files.isEmpty()) {
-      pReply->setItem(itemFromJson(files.first().toObject()));
+      pReply->setItem(googledrive::itemFromJson(files.first().toObject()));
     }
   });
   connect(pSearch, &CloudReply::finished, pOuter, [this, pOuter, pSearch]() {
@@ -184,7 +184,7 @@ CloudReply *GoogleDriveProvider::appRootFolder()
     }
     // First run for this account: make the folder the application works in.
     cloudLog(QStringLiteral("no application folder yet; creating it"));
-    CloudReply *pCreate = createFolder(QStringLiteral("root"), QLatin1String(kAppFolderName));
+    CloudReply *pCreate = createFolder(QStringLiteral("root"), QLatin1String(googledrive::kAppFolderName));
     connect(pCreate, &CloudReply::finished, pOuter, [this, pOuter, pCreate]() {
       if (!pCreate->error().isError()) {
         mAppRootId = pCreate->item().id;
@@ -207,14 +207,14 @@ void GoogleDriveProvider::listPage(CloudReply *pReply, const QString &folderId, 
                                    const QList<RemoteItem> &sofar)
 {
   QUrlQuery query;
-  query.addQueryItem(QStringLiteral("q"), QStringLiteral("'%1' in parents and trashed=false").arg(quoteForQuery(folderId)));
-  query.addQueryItem(QStringLiteral("fields"), QStringLiteral("nextPageToken,files(%1)").arg(QLatin1String(kItemFields)));
+  query.addQueryItem(QStringLiteral("q"), QStringLiteral("'%1' in parents and trashed=false").arg(googledrive::quoteForQuery(folderId)));
+  query.addQueryItem(QStringLiteral("fields"), QStringLiteral("nextPageToken,files(%1)").arg(QLatin1String(googledrive::kItemFields)));
   query.addQueryItem(QStringLiteral("pageSize"), QStringLiteral("1000"));
   query.addQueryItem(QStringLiteral("spaces"), QStringLiteral("drive"));
   if (!pageToken.isEmpty()) {
     query.addQueryItem(QStringLiteral("pageToken"), pageToken);
   }
-  QUrl url(QStringLiteral("%1/files").arg(QLatin1String(kApiBase)));
+  QUrl url(QStringLiteral("%1/files").arg(QLatin1String(googledrive::kApiBase)));
   url.setQuery(query);
 
   CloudReply *pPage = send(QNetworkRequest(url), "GET", QByteArray(), [](CloudReply *pInner, const QByteArray &payload) {
@@ -222,7 +222,7 @@ void GoogleDriveProvider::listPage(CloudReply *pReply, const QString &folderId, 
     QList<RemoteItem> items;
     const QJsonArray files = object.value(QStringLiteral("files")).toArray();
     for (const QJsonValue &value : files) {
-      items << itemFromJson(value.toObject());
+      items << googledrive::itemFromJson(value.toObject());
     }
     pInner->setItems(items);
     pInner->setDeltaToken(object.value(QStringLiteral("nextPageToken")).toString());
@@ -246,18 +246,18 @@ void GoogleDriveProvider::listPage(CloudReply *pReply, const QString &folderId, 
 
 CloudReply *GoogleDriveProvider::metadata(const QString &itemId)
 {
-  QUrl url(QStringLiteral("%1/files/%2").arg(QLatin1String(kApiBase), itemId));
+  QUrl url(QStringLiteral("%1/files/%2").arg(QLatin1String(googledrive::kApiBase), itemId));
   QUrlQuery query;
-  query.addQueryItem(QStringLiteral("fields"), QLatin1String(kItemFields));
+  query.addQueryItem(QStringLiteral("fields"), QLatin1String(googledrive::kItemFields));
   url.setQuery(query);
   return send(QNetworkRequest(url), "GET", QByteArray(), [](CloudReply *pReply, const QByteArray &payload) {
-    pReply->setItem(itemFromJson(QJsonDocument::fromJson(payload).object()));
+    pReply->setItem(googledrive::itemFromJson(QJsonDocument::fromJson(payload).object()));
   });
 }
 
 CloudReply *GoogleDriveProvider::download(const QString &fileId)
 {
-  QUrl url(QStringLiteral("%1/files/%2").arg(QLatin1String(kApiBase), fileId));
+  QUrl url(QStringLiteral("%1/files/%2").arg(QLatin1String(googledrive::kApiBase), fileId));
   QUrlQuery query;
   query.addQueryItem(QStringLiteral("alt"), QStringLiteral("media"));
   url.setQuery(query);
@@ -270,22 +270,22 @@ CloudReply *GoogleDriveProvider::createFolder(const QString &parentId, const QSt
 {
   QJsonObject fileMetadata;
   fileMetadata.insert(QStringLiteral("name"), name);
-  fileMetadata.insert(QStringLiteral("mimeType"), QLatin1String(kFolderMimeType));
+  fileMetadata.insert(QStringLiteral("mimeType"), QLatin1String(googledrive::kFolderMimeType));
   fileMetadata.insert(QStringLiteral("parents"), QJsonArray() << parentId);
 
-  QUrl url(QStringLiteral("%1/files").arg(QLatin1String(kApiBase)));
+  QUrl url(QStringLiteral("%1/files").arg(QLatin1String(googledrive::kApiBase)));
   QUrlQuery query;
-  query.addQueryItem(QStringLiteral("fields"), QLatin1String(kItemFields));
+  query.addQueryItem(QStringLiteral("fields"), QLatin1String(googledrive::kItemFields));
   url.setQuery(query);
-  return send(jsonRequest(url), "POST", QJsonDocument(fileMetadata).toJson(QJsonDocument::Compact),
+  return send(googledrive::jsonRequest(url), "POST", QJsonDocument(fileMetadata).toJson(QJsonDocument::Compact),
               [](CloudReply *pReply, const QByteArray &payload) {
-    pReply->setItem(itemFromJson(QJsonDocument::fromJson(payload).object()));
+    pReply->setItem(googledrive::itemFromJson(QJsonDocument::fromJson(payload).object()));
   });
 }
 
 CloudReply *GoogleDriveProvider::uploadNew(const QString &parentId, const QString &name, const QByteArray &contents)
 {
-  if (contents.size() >= kResumableThreshold) {
+  if (contents.size() >= googledrive::kResumableThreshold) {
     CloudReply *pReply = CloudReply::pending(this);
     startResumableUpload(pReply, QString(), parentId, name, contents);
     return pReply;
@@ -304,16 +304,16 @@ CloudReply *GoogleDriveProvider::uploadNew(const QString &parentId, const QStrin
   body += contents;
   body += "\r\n--" + boundary + "--\r\n";
 
-  QUrl url(QStringLiteral("%1/files").arg(QLatin1String(kUploadBase)));
+  QUrl url(QStringLiteral("%1/files").arg(QLatin1String(googledrive::kUploadBase)));
   QUrlQuery query;
   query.addQueryItem(QStringLiteral("uploadType"), QStringLiteral("multipart"));
-  query.addQueryItem(QStringLiteral("fields"), QLatin1String(kItemFields));
+  query.addQueryItem(QStringLiteral("fields"), QLatin1String(googledrive::kItemFields));
   url.setQuery(query);
 
   QNetworkRequest request(url);
   request.setHeader(QNetworkRequest::ContentTypeHeader, QStringLiteral("multipart/related; boundary=%1").arg(QString::fromLatin1(boundary)));
   return send(request, "POST", body, [](CloudReply *pReply, const QByteArray &payload) {
-    pReply->setItem(itemFromJson(QJsonDocument::fromJson(payload).object()));
+    pReply->setItem(googledrive::itemFromJson(QJsonDocument::fromJson(payload).object()));
   });
 }
 
@@ -346,20 +346,20 @@ CloudReply *GoogleDriveProvider::uploadUpdate(const QString &fileId, const QByte
 
 void GoogleDriveProvider::putContents(CloudReply *pReply, const QString &fileId, const QByteArray &contents)
 {
-  if (contents.size() >= kResumableThreshold) {
+  if (contents.size() >= googledrive::kResumableThreshold) {
     startResumableUpload(pReply, fileId, QString(), QString(), contents);
     return;
   }
-  QUrl url(QStringLiteral("%1/files/%2").arg(QLatin1String(kUploadBase), fileId));
+  QUrl url(QStringLiteral("%1/files/%2").arg(QLatin1String(googledrive::kUploadBase), fileId));
   QUrlQuery query;
   query.addQueryItem(QStringLiteral("uploadType"), QStringLiteral("media"));
-  query.addQueryItem(QStringLiteral("fields"), QLatin1String(kItemFields));
+  query.addQueryItem(QStringLiteral("fields"), QLatin1String(googledrive::kItemFields));
   url.setQuery(query);
 
   QNetworkRequest request(url);
   request.setHeader(QNetworkRequest::ContentTypeHeader, QStringLiteral("application/octet-stream"));
   CloudReply *pUpload = send(request, "PATCH", contents, [](CloudReply *pInner, const QByteArray &payload) {
-    pInner->setItem(itemFromJson(QJsonDocument::fromJson(payload).object()));
+    pInner->setItem(googledrive::itemFromJson(QJsonDocument::fromJson(payload).object()));
   });
   connect(pUpload, &CloudReply::progress, pReply, &CloudReply::progress);
   connect(pUpload, &CloudReply::finished, pReply, [pReply, pUpload]() {
@@ -380,14 +380,14 @@ void GoogleDriveProvider::startResumableUpload(CloudReply *pReply, const QString
     fileMetadata.insert(QStringLiteral("name"), name);
     fileMetadata.insert(QStringLiteral("parents"), QJsonArray() << parentId);
   }
-  QUrl url(fileId.isEmpty() ? QStringLiteral("%1/files").arg(QLatin1String(kUploadBase))
-                            : QStringLiteral("%1/files/%2").arg(QLatin1String(kUploadBase), fileId));
+  QUrl url(fileId.isEmpty() ? QStringLiteral("%1/files").arg(QLatin1String(googledrive::kUploadBase))
+                            : QStringLiteral("%1/files/%2").arg(QLatin1String(googledrive::kUploadBase), fileId));
   QUrlQuery query;
   query.addQueryItem(QStringLiteral("uploadType"), QStringLiteral("resumable"));
-  query.addQueryItem(QStringLiteral("fields"), QLatin1String(kItemFields));
+  query.addQueryItem(QStringLiteral("fields"), QLatin1String(googledrive::kItemFields));
   url.setQuery(query);
 
-  QNetworkRequest request = jsonRequest(url);
+  QNetworkRequest request = googledrive::jsonRequest(url);
   request.setRawHeader("X-Upload-Content-Type", "application/octet-stream");
   request.setRawHeader("X-Upload-Content-Length", QByteArray::number(static_cast<qlonglong>(contents.size())));
 
@@ -424,7 +424,7 @@ void GoogleDriveProvider::startResumableUpload(CloudReply *pReply, const QString
           pReply->finish(classifyError(putStatus, payload, pPut->errorString()));
           return;
         }
-        pReply->setItem(itemFromJson(QJsonDocument::fromJson(payload).object()));
+        pReply->setItem(googledrive::itemFromJson(QJsonDocument::fromJson(payload).object()));
         pReply->finish(CloudError());
       });
     });
@@ -435,10 +435,10 @@ CloudReply *GoogleDriveProvider::trashItem(const QString &itemId, const QString 
 {
   QJsonObject patch;
   patch.insert(QStringLiteral("trashed"), true);
-  QUrl url(QStringLiteral("%1/files/%2").arg(QLatin1String(kApiBase), itemId));
+  QUrl url(QStringLiteral("%1/files/%2").arg(QLatin1String(googledrive::kApiBase), itemId));
 
   auto issueTrash = [this, url, patch](CloudReply *pOuter) {
-    CloudReply *pTrash = send(jsonRequest(url), "PATCH", QJsonDocument(patch).toJson(QJsonDocument::Compact), 0);
+    CloudReply *pTrash = send(googledrive::jsonRequest(url), "PATCH", QJsonDocument(patch).toJson(QJsonDocument::Compact), 0);
     connect(pTrash, &CloudReply::finished, pOuter, [pOuter, pTrash]() { pOuter->finish(pTrash->error()); });
   };
 
@@ -466,7 +466,7 @@ CloudReply *GoogleDriveProvider::trashItem(const QString &itemId, const QString 
 CloudReply *GoogleDriveProvider::currentDeltaToken(const QString &rootId)
 {
   Q_UNUSED(rootId)
-  QUrl url(QStringLiteral("%1/changes/startPageToken").arg(QLatin1String(kApiBase)));
+  QUrl url(QStringLiteral("%1/changes/startPageToken").arg(QLatin1String(googledrive::kApiBase)));
   return send(QNetworkRequest(url), "GET", QByteArray(), [](CloudReply *pReply, const QByteArray &payload) {
     pReply->setDeltaToken(QJsonDocument::fromJson(payload).object().value(QStringLiteral("startPageToken")).toString());
   });
@@ -491,8 +491,8 @@ void GoogleDriveProvider::changesPage(CloudReply *pReply, const QString &pageTok
   query.addQueryItem(QStringLiteral("spaces"), QStringLiteral("drive"));
   query.addQueryItem(QStringLiteral("fields"),
                      QStringLiteral("nextPageToken,newStartPageToken,changes(fileId,removed,file(%1))")
-                         .arg(QLatin1String(kItemFields)));
-  QUrl url(QStringLiteral("%1/changes").arg(QLatin1String(kApiBase)));
+                         .arg(QLatin1String(googledrive::kItemFields)));
+  QUrl url(QStringLiteral("%1/changes").arg(QLatin1String(googledrive::kApiBase)));
   url.setQuery(query);
 
   CloudReply *pPage = send(QNetworkRequest(url), "GET", QByteArray(), [](CloudReply *pInner, const QByteArray &payload) {
@@ -508,7 +508,7 @@ void GoogleDriveProvider::changesPage(CloudReply *pReply, const QString &pageTok
       if (change.value(QStringLiteral("removed")).toBool() || file.value(QStringLiteral("trashed")).toBool()) {
         removedIds << change.value(QStringLiteral("fileId")).toString();
       } else if (!file.isEmpty()) {
-        items << itemFromJson(file);
+        items << googledrive::itemFromJson(file);
       }
     }
     pInner->setItems(items);

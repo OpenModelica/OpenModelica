@@ -181,7 +181,6 @@ impl FnCtx {
             Some(l) => *l,
             None => {
                 self.c_base_local(region)?;
-                self.size_local(k, false);
                 let l = self.alloc_temp(VTy::Ptr);
                 self.size_locals.c_ptrs.insert((k, region), l);
                 l
@@ -288,7 +287,7 @@ impl FnCtx {
             .iter()
             .filter_map(|(&k, &(_, v))| v.map(|v| (k, v)))
             .collect();
-        if values.is_empty() {
+        if values.is_empty() && self.size_locals.c_ptrs.is_empty() {
             return Ok(Vec::new());
         }
         values.sort();
@@ -305,91 +304,130 @@ impl FnCtx {
         ptrs.sort_by_key(|(k, _, l)| (*k, *l));
         for (k, region, l) in ptrs {
             let base = self.c_base_local(region)?;
-            let v = self.size_local(k, false);
-            out.extend([
-                I::LocalGet(base).into(),
-                I::LocalGet(v).into(),
-                I::I32Add.into(),
-                I::LocalSet(l).into(),
-            ]);
+            let sz = entries
+                .get(k as usize)
+                .ok_or("CodegenNative: unknown size (internal error)")?;
+            out.push(I::LocalGet(base).into());
+            self.sz_ptr_ops(sz, &mut out)?;
+            out.push(I::LocalSet(l).into());
         }
         Ok(out)
     }
 
+    /// Add `v` bytes to the pointer on the stack. A monomial is an element
+    /// count, which fits an `i32`; its bytes past 2 GiB need not.
+    fn sz_ptr_ops(&mut self, v: &Sz, out: &mut Vec<Op>) -> Result<()> {
+        use we::Instruction as I;
+        let scale = |k: i64| {
+            u32::try_from(k.unsigned_abs()).map_err(|_| "CodegenNative: size coefficient out of range (internal error)")
+        };
+        let (c, terms) = v.parts();
+        for (atoms, k) in terms {
+            for (n, atom) in atoms.iter().enumerate() {
+                self.atom_ops(atom, out)?;
+                if n > 0 {
+                    out.push(I::I32Mul.into());
+                }
+            }
+            if *k < 0 {
+                out.extend([I::I32Const(-1), I::I32Mul].map(Op::from));
+            }
+            out.push(Op::PtrIndex(scale(*k)?));
+        }
+        if c != 0 {
+            out.extend([I::I32Const(c.signum() as i32).into(), Op::PtrIndex(scale(c)?)]);
+        }
+        Ok(())
+    }
+
     /// Push the value of `v` with the size parameters read from C.
     fn sz_ops(&mut self, v: &Sz, out: &mut Vec<Op>) -> Result<()> {
-        use openmodelica_sim_meta::sizes::Atom;
         use we::Instruction as I;
         let (c, terms) = v.parts();
         out.push(I::I32Const(c as i32).into());
         for (atoms, k) in terms {
             out.push(I::I32Const(*k as i32).into());
             for atom in atoms {
-                match atom {
-                    Atom::Param(i) => {
-                        let cd = self.sim()?.c_data.clone();
-                        let (region, off, derived) = cd
-                            .size_params
-                            .get(*i as usize)
-                            .ok_or("CodegenNative: unknown size parameter (internal error)")?;
-                        match derived {
-                            Some(e) => self.sz_ops(e, out)?,
-                            None => {
-                                let base = self.c_base_local(*region)?;
-                                out.extend([I::LocalGet(base).into(), I::I32Load(mem_arg(*off, 2)).into()]);
-                            }
-                        }
-                    }
-                    Atom::Align8(e) => {
-                        self.sz_ops(e, out)?;
-                        out.extend([I::I32Const(7), I::I32Add, I::I32Const(-8), I::I32And].map(Op::from));
-                    }
-                    // `Atom::eval`: a division by zero is 0.
-                    Atom::Div(a, b) => {
-                        let d = self.alloc_temp(WTy::I32);
-                        self.sz_ops(a, out)?;
-                        self.sz_ops(b, out)?;
-                        out.extend(
-                            [
-                                I::LocalTee(d),
-                                I::LocalGet(d),
-                                I::I32Eqz,
-                                I::I32Or,
-                                I::I32DivS,
-                                I::I32Const(0),
-                                I::LocalGet(d),
-                                I::Select,
-                            ]
-                            .map(Op::from),
-                        );
-                    }
-                    Atom::Max(a, b) | Atom::Min(a, b) => {
-                        let (x, y) = (self.alloc_temp(WTy::I32), self.alloc_temp(WTy::I32));
-                        self.sz_ops(a, out)?;
-                        out.push(I::LocalSet(x).into());
-                        self.sz_ops(b, out)?;
-                        out.push(I::LocalSet(y).into());
-                        let cmp = if matches!(atom, Atom::Max(..)) {
-                            I::I32GtS
-                        } else {
-                            I::I32LtS
-                        };
-                        out.extend(
-                            [
-                                I::LocalGet(x),
-                                I::LocalGet(y),
-                                I::LocalGet(x),
-                                I::LocalGet(y),
-                                cmp,
-                                I::Select,
-                            ]
-                            .map(Op::from),
-                        );
-                    }
-                }
+                self.atom_ops(atom, out)?;
                 out.push(I::I32Mul.into());
             }
             out.push(I::I32Add.into());
+        }
+        Ok(())
+    }
+
+    /// Push the `i32` value of `atom` with the size parameters read from C.
+    fn atom_ops(&mut self, atom: &openmodelica_sim_meta::sizes::Atom, out: &mut Vec<Op>) -> Result<()> {
+        use openmodelica_sim_meta::sizes::Atom;
+        use we::Instruction as I;
+        match atom {
+            Atom::Param(i) => {
+                let cd = self.sim()?.c_data.clone();
+                let (entry, derived) = cd
+                    .size_params
+                    .get(*i as usize)
+                    .ok_or("CodegenNative: unknown size parameter (internal error)")?;
+                match derived {
+                    Some(e) => self.sz_ops(e, out)?,
+                    None => {
+                        use c_data::abi::STATIC_INTEGER_DATA;
+                        let base = self.c_base_local(c_data::CRegion::IntegerParameterData)?;
+                        let start = entry * c_layout::c_size::<STATIC_INTEGER_DATA>() as u32
+                            + c_layout::c_offset!(STATIC_INTEGER_DATA, attribute.start.data) as u32;
+                        out.extend([
+                            I::LocalGet(base).into(),
+                            Op::PtrLoad(start),
+                            I::I32Load(mem_arg(0, 2)).into(),
+                        ]);
+                    }
+                }
+            }
+            Atom::Align8(e) => {
+                self.sz_ops(e, out)?;
+                out.extend([I::I32Const(7), I::I32Add, I::I32Const(-8), I::I32And].map(Op::from));
+            }
+            // `Atom::eval`: a division by zero is 0.
+            Atom::Div(a, b) => {
+                let d = self.alloc_temp(WTy::I32);
+                self.sz_ops(a, out)?;
+                self.sz_ops(b, out)?;
+                out.extend(
+                    [
+                        I::LocalTee(d),
+                        I::LocalGet(d),
+                        I::I32Eqz,
+                        I::I32Or,
+                        I::I32DivS,
+                        I::I32Const(0),
+                        I::LocalGet(d),
+                        I::Select,
+                    ]
+                    .map(Op::from),
+                );
+            }
+            Atom::Max(a, b) | Atom::Min(a, b) => {
+                let (x, y) = (self.alloc_temp(WTy::I32), self.alloc_temp(WTy::I32));
+                self.sz_ops(a, out)?;
+                out.push(I::LocalSet(x).into());
+                self.sz_ops(b, out)?;
+                out.push(I::LocalSet(y).into());
+                let cmp = if matches!(atom, Atom::Max(..)) {
+                    I::I32GtS
+                } else {
+                    I::I32LtS
+                };
+                out.extend(
+                    [
+                        I::LocalGet(x),
+                        I::LocalGet(y),
+                        I::LocalGet(x),
+                        I::LocalGet(y),
+                        cmp,
+                        I::Select,
+                    ]
+                    .map(Op::from),
+                );
+            }
         }
         Ok(())
     }

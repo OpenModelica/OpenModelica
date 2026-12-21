@@ -1112,7 +1112,7 @@ fn gen_qt_method(s: &mut String, f: &Func) {
             Ty::Tuple(_) => res_struct(&f.name),
             ty => qt_ty(ty),
         };
-        writeln!(s, "  {decl} result;").unwrap();
+        writeln!(s, "  {decl} result{{}};").unwrap();
     }
     let call = format!("omc_scripting_{}({})", f.name, cargs.join(", "));
 
@@ -1339,5 +1339,26 @@ end OpenModelica;
             "f2 = {:?}",
             m.get("f2")
         );
+    }
+
+    #[test]
+    fn qt_method_result_is_initialized() {
+        let funcs = [
+            Func {
+                name: "f1".to_string(),
+                inputs: vec![],
+                output: Ty::Bool,
+                output_names: vec![],
+            },
+            Func {
+                name: "f2".to_string(),
+                inputs: vec![],
+                output: Ty::Tuple(vec![Ty::Str, Ty::Bool]),
+                output_names: vec!["a".to_string(), "b".to_string()],
+            },
+        ];
+        let src = gen_qt_source(&funcs);
+        assert!(src.contains("  modelica_boolean result{};\n"), "{src}");
+        assert!(src.contains("  f2_res result{};\n"), "{src}");
     }
 }

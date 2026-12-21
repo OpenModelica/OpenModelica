@@ -240,6 +240,10 @@ pub(crate) struct Profiling {
 }
 
 pub(crate) fn profiling() -> Profiling {
+    // The timers of an FMU's minimal runtime are empty inline functions.
+    if crate::CodegenWasmJitFunctions::c_layout::is_fmi() {
+        return Profiling::default();
+    }
     let level = openmodelica_util::Flags::getConfigString(openmodelica_util::Flags::PROFILING_LEVEL.clone())
         .map(|l| l.to_string())
         .unwrap_or_default();
@@ -1865,6 +1869,8 @@ struct StaticData {
     wty: WTy,
     /// `real`, `integer` or `boolean`.
     short: &'static str,
+    /// The offset of the entry in the array.
+    element: u32,
     info: u32,
     name: u32,
     start: u32,
@@ -1934,7 +1940,8 @@ fn emit_static_data(ctx: &mut FnCtx, cref: &DAE::ComponentRef) -> Result<StaticD
         found => {
             let array = super::sim_keys::array_ref_of(cref)?.and_then(|(base, subs)| {
                 let group = ctx.sim().ok()?.array_groups.get(&base).cloned()?;
-                (group.dims.len() == subs.len() && c.keys.contains_key(&base)).then_some((base, subs, group))
+                (group.dims.len() == subs.len() && (c.keys.is_empty() || c.keys.contains_key(&base)))
+                    .then_some((base, subs, group))
             });
             match array {
                 None => found.inspect_err(|_| {
@@ -1949,6 +1956,12 @@ fn emit_static_data(ctx: &mut FnCtx, cref: &DAE::ComponentRef) -> Result<StaticD
                     let l = ctx.alloc_temp(WTy::I32);
                     super::sim_access::emit_sim_flat_index(ctx, &group.dims, &subs)?;
                     ctx.emit(we::Instruction::LocalSet(l));
+                    // Without resizable arrays the start values of all elements are in
+                    // the static data of the first one, as in C.
+                    if c.keys.is_empty() {
+                        let (region, rel) = c.resolve(plain_off(group.base_off)?)?;
+                        return static_data_at(ctx, group.wty, region, None, rel, Some(l));
+                    }
                     elem_at = Some(l);
                     base
                 }
@@ -2058,6 +2071,7 @@ fn static_data_at(
     Ok(StaticData {
         wty,
         short,
+        element,
         info: element + info as u32,
         name: element + name as u32,
         start: element + start as u32,
@@ -2070,11 +2084,15 @@ fn static_data_at(
     })
 }
 
-/// The address of `attribute.start`, an array, in the static data of the slot
-/// `off`, in a new local; `None` for an element of a variable that is not
-/// scalarized.
-pub(crate) fn emit_slot_start_attr(ctx: &mut FnCtx, off: SimOff, wty: WTy) -> Result<Option<u32>> {
-    let sd = emit_static_data_of_slot(ctx, off, wty)?;
+/// The address of `attribute.start`, an array, in the static data of the
+/// variable `key` at slot `off`, in a new local; `None` for an element of a
+/// variable that is not scalarized.
+pub(crate) fn emit_slot_start_attr(ctx: &mut FnCtx, key: &str, off: SimOff, wty: WTy) -> Result<Option<u32>> {
+    let located = ctx.sim()?.c_data.keys.get(key).copied();
+    let sd = match located {
+        Some((region, entry, elem)) => static_data_at(ctx, wty, region, Some((entry, elem)), 0, None)?,
+        None => emit_static_data_of_slot(ctx, off, wty)?,
+    };
     if sd.elem.is_some() {
         ctx.emit(we::Instruction::Drop);
         return Ok(None);
@@ -2407,12 +2425,12 @@ pub(crate) fn emit_input_bounds(
             ctx.emit(I::F64Store(mem_arg(at, 3)));
         }
         ctx.emit(I::LocalGet(4));
-        emit_static_data(ctx, cref)?;
-        ctx.emit(I::I32Load8U(mem_arg(
-            c_offset!(STATIC_REAL_DATA, attribute.useNominal) as u32,
-            0,
+        let sd = emit_static_data(ctx, cref)?;
+        ctx.emit(I::I32Load(mem_arg(
+            sd.element + c_offset!(STATIC_REAL_DATA, attribute.useNominal) as u32,
+            2,
         )));
-        ctx.emit(I::I32Store8(mem_arg(i as u32, 0)));
+        ctx.emit(I::I32Store(mem_arg(4 * i as u32, 2)));
         ctx.emit(I::LocalGet(5));
         let sd = emit_static_data(ctx, cref)?;
         ctx.emit(Op::PtrLoad(sd.name));

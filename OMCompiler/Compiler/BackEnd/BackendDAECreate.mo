@@ -1705,13 +1705,12 @@ protected function lowerKnownVarkind
   input DAE.VarVisibility visibility;
   output BackendDAE.VarKind outVarKind;
 algorithm
-  outVarKind := matchcontinue varKind
+  outVarKind := match varKind
 
     case DAE.PARAM() then BackendDAE.PARAM();
     case DAE.CONST() then BackendDAE.CONST();
     case DAE.VARIABLE()
-      algorithm
-        true := topLevelInput(componentRef, varDirection, connectorType, visibility);
+      guard topLevelInput(componentRef, varDirection, connectorType, visibility)
       then
         BackendDAE.VARIABLE();
     // adrpo: topLevelInput might fail!
@@ -1723,7 +1722,7 @@ algorithm
         Error.addInternalError("function lowerKnownVarkind failed", sourceInfo());
       then
         fail();
-  end matchcontinue;
+  end match;
 end lowerKnownVarkind;
 
 protected function topLevelInput "author: PA
@@ -1868,6 +1867,16 @@ algorithm
         eqns := lowerTupleAssignment(explst,explst1,source,functionTree,inIEquations);
       then
         (inEquations,inREquations,eqns);
+
+    // A tuple let converts outputs of the call. The CSE would share the call
+    // without the let, so the equation is lowered as an assignment.
+    case DAE.EQUATION(e1 as DAE.TUPLE(explst),e2 as DAE.LET(),source) guard Expression.isTupleCall(e2)
+      then lowerAlgorithm(DAE.ALGORITHM(DAE.ALGORITHM_STMTS({DAE.STMT_TUPLE_ASSIGN(Expression.typeof(e1), explst, e2, source)}), source),
+        functionTree, inEquations, inREquations, inIEquations, DAE.EXPAND(), false);
+
+    case DAE.INITIALEQUATION(e1 as DAE.TUPLE(explst),e2 as DAE.LET(),source) guard Expression.isTupleCall(e2)
+      then lowerAlgorithm(DAE.INITIALALGORITHM(DAE.ALGORITHM_STMTS({DAE.STMT_TUPLE_ASSIGN(Expression.typeof(e1), explst, e2, source)}), source),
+        functionTree, inEquations, inREquations, inIEquations, DAE.EXPAND(), true);
 
     // Only succeds for tuple equations, i.e. (a,b,c) = foo(x,y,z) or foo(x,y,z) = (a,b,c)
 
@@ -2789,7 +2798,7 @@ algorithm
         (eqnl, reqnl);
 
     // if a function call includes external functions, it is not allowed to expand the left hand side since the call will be evaluated multiple times. That's an unintended behaviour.
-    case DAE.EQUATION(exp = lhs as DAE.TUPLE(), scalar = e as DAE.CALL(_), source = source)::xs
+    case DAE.EQUATION(exp = lhs as DAE.TUPLE(), scalar = e, source = source)::xs guard Expression.isTupleCall(e)
       algorithm
         //print("Do not lower equations with function calls that solve tuples "+DAEDump.dumpEquationStr(listHead(inDAEElementLst))+"\n");
         ty := Expression.typeof(lhs);

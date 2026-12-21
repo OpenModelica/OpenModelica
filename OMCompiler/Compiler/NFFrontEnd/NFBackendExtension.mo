@@ -399,7 +399,6 @@ public
       Option<Uncertainty> uncertainty         "Attributes from data reconcilliation";
       Option<Distribution> distribution       "ToDo: ???";
       Option<Binding> binding                 "A binding expression for certain types. E.G. parameters";
-      Option<Boolean> isProtected             "Defined in protected scope";
       Option<Boolean> finalPrefix             "Defined as final";
     end VAR_ATTR_REAL;
 
@@ -412,7 +411,6 @@ public
       Option<Uncertainty> uncertainty         "Attributes from data reconcilliation";
       Option<Distribution> distribution       "ToDo: ???";
       Option<Binding> binding                 "A binding expression for certain types. E.G. parameters";
-      Option<Boolean> isProtected             "Defined in protected scope";
       Option<Boolean> finalPrefix             "Defined as final";
     end VAR_ATTR_INT;
 
@@ -421,12 +419,10 @@ public
       Option<Binding> start                   "start value";
       Option<Binding> fixed                   "fixed - true: default for parameter/constant, false - default for other variables";
       Option<Binding> binding                 "A binding expression for certain types. E.G. parameters";
-      Option<Boolean> isProtected             "Defined in protected scope";
       Option<Boolean> finalPrefix             "Defined as final";
     end VAR_ATTR_BOOL;
 
     record VAR_ATTR_CLOCK
-      Option<Boolean> isProtected             "Defined in protected scope";
       Option<Boolean> finalPrefix             "Defined as final";
     end VAR_ATTR_CLOCK;
 
@@ -436,7 +432,6 @@ public
       Option<Binding> start                   "start value";
       Option<Binding> fixed                   "fixed - true: default for parameter/constant, false - default for other variables";
       Option<Binding> binding                 "A binding expression for certain types. E.G. parameters";
-      Option<Boolean> isProtected             "Defined in protected scope";
       Option<Boolean> finalPrefix             "Defined as final";
     end VAR_ATTR_STRING;
 
@@ -447,7 +442,6 @@ public
       Option<Binding> start                   "start value";
       Option<Binding> fixed                   "fixed - true: default for parameter/constant, false - default for other variables";
       Option<Binding> binding                 "A binding expression for certain types. E.G. parameters";
-      Option<Boolean> isProtected             "Defined in protected scope";
       Option<Boolean> finalPrefix             "Defined as final";
     end VAR_ATTR_ENUMERATION;
 
@@ -1025,7 +1019,6 @@ public
       input Option<Uncertainty>       uncertainty "Attributes from data reconcilliation";
       input Option<Distribution>      distribution "ToDo: ???";
       input ExpressionIterator        binding_iter "A binding expression for certain types. E.G. parameters";
-      input Option<Boolean>           isProtected "Defined in protected scope";
       input Option<Boolean>           finalPrefix "Defined as final";
       input Integer                   length "length of result";
       output list<VariableAttributes> scalar_attributes = {};
@@ -1056,7 +1049,7 @@ public
           Util.applyOption(nominal_e,      expToGeneratedBinding),
           stateSelect, tearingSelect, uncertainty, distribution,
           Util.applyOption(binding_e,      expToGeneratedBinding),
-          isProtected, finalPrefix) :: scalar_attributes;
+          finalPrefix) :: scalar_attributes;
       end for;
       scalar_attributes := if uniform then List.fill(listHead(scalar_attributes), length) else listReverseInPlace(scalar_attributes);
     end scalarizeReal;
@@ -1070,7 +1063,6 @@ public
       input Option<Uncertainty>       uncertainty "Attributes from data reconcilliation";
       input Option<Distribution>      distribution "ToDo: ???";
       input ExpressionIterator        binding_iter "A binding expression for certain types. E.G. parameters";
-      input Option<Boolean>           isProtected "Defined in protected scope";
       input Option<Boolean>           finalPrefix "Defined as final";
       input Integer                   length "length of result";
       output list<VariableAttributes> scalar_attributes = {};
@@ -1095,7 +1087,7 @@ public
           Util.applyOption(fixed_e,    expToGeneratedBinding),
           uncertainty, distribution,
           Util.applyOption(binding_e,  expToGeneratedBinding),
-          isProtected, finalPrefix) :: scalar_attributes;
+          finalPrefix) :: scalar_attributes;
       end for;
       scalar_attributes := if uniform then List.fill(listHead(scalar_attributes), length) else listReverseInPlace(scalar_attributes);
     end scalarizeInt;
@@ -1105,7 +1097,6 @@ public
       input ExpressionIterator        start_iter "start value";
       input ExpressionIterator        fixed_iter "fixed - true: default for parameter/constant, false - default for other variables";
       input ExpressionIterator        binding_iter "A binding expression for certain types. E.G. parameters";
-      input Option<Boolean>           isProtected "Defined in protected scope";
       input Option<Boolean>           finalPrefix "Defined as final";
       input Integer                   length "length of result";
       output list<VariableAttributes> scalar_attributes = {};
@@ -1125,16 +1116,15 @@ public
           Util.applyOption(start_e,    expToGeneratedBinding),
           Util.applyOption(fixed_e,    expToGeneratedBinding),
           Util.applyOption(binding_e,  expToGeneratedBinding),
-          isProtected, finalPrefix) :: scalar_attributes;
+          finalPrefix) :: scalar_attributes;
       end for;
       scalar_attributes := if uniform then List.fill(listHead(scalar_attributes), length) else listReverseInPlace(scalar_attributes);
     end scalarizeBool;
 
     function scalarizeClock
-      input Option<Boolean>               isProtected "Defined in protected scope";
       input Option<Boolean>               finalPrefix "Defined as final";
       input Integer                       length "length of result";
-      output list<VariableAttributes>     scalar_attributes = List.fill(VAR_ATTR_CLOCK(isProtected, finalPrefix), length);
+      output list<VariableAttributes>     scalar_attributes = List.fill(VAR_ATTR_CLOCK(finalPrefix), length);
       output Boolean uniform = true;
     end scalarizeClock;
 
@@ -1143,7 +1133,6 @@ public
       input ExpressionIterator        start_iter "start value";
       input ExpressionIterator        fixed_iter "fixed - true: default for parameter/constant, false - default for other variables";
       input ExpressionIterator        binding_iter "A binding expression for certain types. E.G. parameters";
-      input Option<Boolean>           isProtected "Defined in protected scope";
       input Option<Boolean>           finalPrefix "Defined as final";
       input Integer                   length "length of result";
       output list<VariableAttributes> scalar_attributes = {};
@@ -1163,7 +1152,7 @@ public
           Util.applyOption(start_e,    expToGeneratedBinding),
           Util.applyOption(fixed_e,    expToGeneratedBinding),
           Util.applyOption(binding_e,  expToGeneratedBinding),
-          isProtected, finalPrefix) :: scalar_attributes;
+          finalPrefix) :: scalar_attributes;
       end for;
       scalar_attributes := if uniform then List.fill(listHead(scalar_attributes), length) else listReverseInPlace(scalar_attributes);
     end scalarizeString;
@@ -1175,7 +1164,6 @@ public
       input ExpressionIterator        start_iter "start value";
       input ExpressionIterator        fixed_iter "fixed - true: default for parameter/constant, false - default for other variables";
       input ExpressionIterator        binding_iter "A binding expression for certain types. E.G. parameters";
-      input Option<Boolean>           isProtected "Defined in protected scope";
       input Option<Boolean>           finalPrefix "Defined as final";
       input Integer                   length "length of result";
       output list<VariableAttributes> scalar_attributes = {};
@@ -1199,7 +1187,7 @@ public
           Util.applyOption(start_e,    expToGeneratedBinding),
           Util.applyOption(fixed_e,    expToGeneratedBinding),
           Util.applyOption(binding_e,  expToGeneratedBinding),
-          isProtected, finalPrefix) :: scalar_attributes;
+          finalPrefix) :: scalar_attributes;
       end for;
       scalar_attributes := if uniform then List.fill(listHead(scalar_attributes), length) else listReverseInPlace(scalar_attributes);
     end scalarizeEnumeration;
@@ -1225,7 +1213,6 @@ public
           uncertainty         = attributes.uncertainty,
           distribution        = attributes.distribution,
           binding_iter        = ExpressionIterator.fromExpOpt(Util.applyOption(attributes.binding,     Binding.getTypedExp)),
-          isProtected         = attributes.isProtected,
           finalPrefix         = attributes.finalPrefix,
           length              = length
         );
@@ -1239,7 +1226,6 @@ public
           uncertainty         = attributes.uncertainty,
           distribution        = attributes.distribution,
           binding_iter        = ExpressionIterator.fromExpOpt(Util.applyOption(attributes.binding,  Binding.getTypedExp)),
-          isProtected         = attributes.isProtected,
           finalPrefix         = attributes.finalPrefix,
           length              = length
         );
@@ -1249,13 +1235,11 @@ public
           start_iter          = ExpressionIterator.fromExpOpt(Util.applyOption(attributes.start,    Binding.getTypedExp)),
           fixed_iter          = ExpressionIterator.fromExpOpt(Util.applyOption(attributes.fixed,    Binding.getTypedExp)),
           binding_iter        = ExpressionIterator.fromExpOpt(Util.applyOption(attributes.binding,  Binding.getTypedExp)),
-          isProtected         = attributes.isProtected,
           finalPrefix         = attributes.finalPrefix,
           length              = length
         );
 
         case VAR_ATTR_CLOCK() then scalarizeClock(
-          isProtected         = attributes.isProtected,
           finalPrefix         = attributes.finalPrefix,
           length              = length
         );
@@ -1265,7 +1249,6 @@ public
           start_iter          = ExpressionIterator.fromExpOpt(Util.applyOption(attributes.start,    Binding.getTypedExp)),
           fixed_iter          = ExpressionIterator.fromExpOpt(Util.applyOption(attributes.fixed,    Binding.getTypedExp)),
           binding_iter        = ExpressionIterator.fromExpOpt(Util.applyOption(attributes.binding,  Binding.getTypedExp)),
-          isProtected         = attributes.isProtected,
           finalPrefix         = attributes.finalPrefix,
           length              = length
         );
@@ -1277,7 +1260,6 @@ public
           start_iter          = ExpressionIterator.fromExpOpt(Util.applyOption(attributes.start,    Binding.getTypedExp)),
           fixed_iter          = ExpressionIterator.fromExpOpt(Util.applyOption(attributes.fixed,    Binding.getTypedExp)),
           binding_iter        = ExpressionIterator.fromExpOpt(Util.applyOption(attributes.binding,  Binding.getTypedExp)),
-          isProtected         = attributes.isProtected,
           finalPrefix         = attributes.finalPrefix,
           length              = length
         );
@@ -1446,7 +1428,7 @@ public
 
       attributes := VariableAttributes.VAR_ATTR_REAL(
         quantity, unit, displayUnit, min, max, start, fixed, nominal,
-        state_select, tearing_select, uncertainty, NONE(), NONE(), NONE(), SOME(isFinal));
+        state_select, tearing_select, uncertainty, NONE(), NONE(), SOME(isFinal));
     end createReal;
 
     function createInt
@@ -1484,7 +1466,7 @@ public
 
         attributes := VariableAttributes.VAR_ATTR_INT(
           quantity, min, max, start, fixed,
-          NONE(), NONE(), NONE(), NONE(), SOME(isFinal));
+          NONE(), NONE(), NONE(), SOME(isFinal));
       end if;
     end createInt;
 
@@ -1519,7 +1501,7 @@ public
         end for;
 
         attributes := VariableAttributes.VAR_ATTR_BOOL(
-          quantity, start, fixed, NONE(), NONE(), SOME(isFinal));
+          quantity, start, fixed, NONE(), SOME(isFinal));
       end if;
     end createBool;
 
@@ -1554,7 +1536,7 @@ public
         end for;
 
         attributes := VariableAttributes.VAR_ATTR_STRING(
-          quantity, start, fixed, NONE(), NONE(), SOME(isFinal));
+          quantity, start, fixed, NONE(), SOME(isFinal));
       end if;
     end createString;
 
@@ -1592,13 +1574,13 @@ public
         end for;
 
         attributes := VariableAttributes.VAR_ATTR_ENUMERATION(
-          quantity, min, max, start, fixed, NONE(), NONE(), SOME(isFinal));
+          quantity, min, max, start, fixed, NONE(), SOME(isFinal));
       end if;
     end createEnum;
 
     function createClock
       input Boolean isFinal;
-      output VariableAttributes attributes = VAR_ATTR_CLOCK(NONE(), SOME(isFinal));
+      output VariableAttributes attributes = VAR_ATTR_CLOCK(SOME(isFinal));
     end createClock;
 
     function createRecord
@@ -1806,12 +1788,12 @@ public
     end expToGeneratedBinding;
   end VariableAttributes;
 
-  constant VariableAttributes EMPTY_VAR_ATTR_REAL         = VAR_ATTR_REAL(NONE(),NONE(),NONE(), NONE(), NONE(),NONE(),NONE(),NONE(),NONE(),NONE(),NONE(),NONE(),NONE(),NONE(),NONE());
-  constant VariableAttributes EMPTY_VAR_ATTR_INT          = VAR_ATTR_INT(NONE(),NONE(),NONE(),NONE(),NONE(),NONE(),NONE(),NONE(),NONE(),NONE());
-  constant VariableAttributes EMPTY_VAR_ATTR_BOOL         = VAR_ATTR_BOOL(NONE(),NONE(),NONE(),NONE(),NONE(),NONE());
-  constant VariableAttributes EMPTY_VAR_ATTR_CLOCK        = VAR_ATTR_CLOCK(NONE(),NONE());
-  constant VariableAttributes EMPTY_VAR_ATTR_STRING       = VAR_ATTR_STRING(NONE(),NONE(),NONE(),NONE(),NONE(),NONE());
-  constant VariableAttributes EMPTY_VAR_ATTR_ENUMERATION  = VAR_ATTR_ENUMERATION(NONE(),NONE(),NONE(),NONE(),NONE(),NONE(),NONE(),NONE());
+  constant VariableAttributes EMPTY_VAR_ATTR_REAL         = VAR_ATTR_REAL(NONE(),NONE(),NONE(),NONE(),NONE(),NONE(),NONE(),NONE(),NONE(),NONE(),NONE(),NONE(),NONE(),NONE());
+  constant VariableAttributes EMPTY_VAR_ATTR_INT          = VAR_ATTR_INT(NONE(),NONE(),NONE(),NONE(),NONE(),NONE(),NONE(),NONE(),NONE());
+  constant VariableAttributes EMPTY_VAR_ATTR_BOOL         = VAR_ATTR_BOOL(NONE(),NONE(),NONE(),NONE(),NONE());
+  constant VariableAttributes EMPTY_VAR_ATTR_CLOCK        = VAR_ATTR_CLOCK(NONE());
+  constant VariableAttributes EMPTY_VAR_ATTR_STRING       = VAR_ATTR_STRING(NONE(),NONE(),NONE(),NONE(),NONE());
+  constant VariableAttributes EMPTY_VAR_ATTR_ENUMERATION  = VAR_ATTR_ENUMERATION(NONE(),NONE(),NONE(),NONE(),NONE(),NONE(),NONE());
 
   type StateSelect = enumeration(NEVER, AVOID, DEFAULT, PREFER, ALWAYS);
   type TearingSelect = enumeration(NEVER, AVOID, DEFAULT, PREFER, ALWAYS);

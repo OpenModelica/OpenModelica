@@ -7,7 +7,6 @@ edition = "2024"
 openmodelica_backend.workspace = true
 openmodelica_backend_opt.workspace = true
 openmodelica_simcode.workspace = true
-openmodelica_hpcom.workspace = true
 openmodelica_tpl.workspace = true
 openmodelica_error.workspace = true
 metamodelica.workspace = true

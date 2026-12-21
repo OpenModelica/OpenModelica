@@ -176,10 +176,10 @@ int functionJacAC_num(DATA* data, threadData_t *threadData, double *matrixA, dou
     double* z1 = 0;
     double *xScaling = (double*)calloc(size_A,sizeof(double));
 
-    assertStreamPrint(threadData,0!=x0,"calloc failed");
-    assertStreamPrint(threadData,0!=y0,"calloc failed");
-    assertStreamPrint(threadData,0!=x1,"calloc failed");
-    assertStreamPrint(threadData,0!=y1,"calloc failed");
+    assertStreamReturn(threadData,0!=x0, -1,"calloc failed");
+    assertStreamReturn(threadData,0!=y0, -1,"calloc failed");
+    assertStreamReturn(threadData,0!=x1, -1,"calloc failed");
+    assertStreamReturn(threadData,0!=y1, -1,"calloc failed");
 
     if(matrixCz){
         do_data_recovery = 1;
@@ -188,8 +188,8 @@ int functionJacAC_num(DATA* data, threadData_t *threadData, double *matrixA, dou
     if(do_data_recovery > 0){
         z0 = (double*)calloc(size_z,sizeof(double));
         z1 = (double*)calloc(size_z,sizeof(double));
-        assertStreamPrint(threadData,0!=z0,"calloc failed");
-        assertStreamPrint(threadData,0!=z1,"calloc failed");
+        assertStreamReturn(threadData,0!=z0, -1,"calloc failed");
+        assertStreamReturn(threadData,0!=z1, -1,"calloc failed");
     }
 
     functionODE_residual(data, threadData, x0, y0, z0);
@@ -270,16 +270,16 @@ int functionJacBD_num(DATA* data, threadData_t *threadData, double *matrixB, dou
     double* z0 = 0;
     double* z1 = 0;
 
-    assertStreamPrint(threadData,0!=x0,"calloc failed");
-    assertStreamPrint(threadData,0!=y0,"calloc failed");
-    assertStreamPrint(threadData,0!=x1,"calloc failed");
-    assertStreamPrint(threadData,0!=y1,"calloc failed");
+    assertStreamReturn(threadData,0!=x0, -1,"calloc failed");
+    assertStreamReturn(threadData,0!=y0, -1,"calloc failed");
+    assertStreamReturn(threadData,0!=x1, -1,"calloc failed");
+    assertStreamReturn(threadData,0!=y1, -1,"calloc failed");
 
     if(do_data_recovery > 0){
         z0 = (double*)calloc(size_z,sizeof(double));
         z1 = (double*)calloc(size_z,sizeof(double));
-        assertStreamPrint(threadData,0!=z0,"calloc failed");
-        assertStreamPrint(threadData,0!=z1,"calloc failed");
+        assertStreamReturn(threadData,0!=z0, -1,"calloc failed");
+        assertStreamReturn(threadData,0!=z1, -1,"calloc failed");
     }
 
     functionODE_residual(data, threadData, x0, y0, z0);
@@ -526,16 +526,16 @@ int linearize(DATA* data, threadData_t *threadData)
     double* matrixDz = 0;
     string strA, strB, strC, strD, strCz, strDz, strX, strU, strZ0, filename, ext;
 
-    assertStreamPrint(threadData,0!=matrixA,"calloc failed");
-    assertStreamPrint(threadData,0!=matrixB,"calloc failed");
-    assertStreamPrint(threadData,0!=matrixC,"calloc failed");
-    assertStreamPrint(threadData,0!=matrixD,"calloc failed");
+    assertStreamReturn(threadData,0!=matrixA, -1,"calloc failed");
+    assertStreamReturn(threadData,0!=matrixB, -1,"calloc failed");
+    assertStreamReturn(threadData,0!=matrixC, -1,"calloc failed");
+    assertStreamReturn(threadData,0!=matrixD, -1,"calloc failed");
 
     if(do_data_recovery > 0){
         matrixCz = (double*)calloc(size_z*size_A,sizeof(double));
         matrixDz = (double*)calloc(size_z*size_Inputs,sizeof(double));
-        assertStreamPrint(threadData,0!=matrixCz,"calloc failed");
-        assertStreamPrint(threadData,0!=matrixDz,"calloc failed");
+        assertStreamReturn(threadData,0!=matrixCz, -1,"calloc failed");
+        assertStreamReturn(threadData,0!=matrixDz, -1,"calloc failed");
     }
 
     /* Need to do this before changing anything so that we get a proper z0 */
@@ -552,12 +552,12 @@ int linearize(DATA* data, threadData_t *threadData)
         /* Calculate numeric Jacobian */
         if(functionJacAC_num(data, threadData, matrixA, matrixC, matrixCz))
         {
-            throwStreamPrint(threadData, "Error, can not get Matrix A or C ");
+            raiseStreamPrint(threadData, "Error, can not get Matrix A or C ");
             return 1;
         }
         if(functionJacBD_num(data, threadData, matrixB, matrixD, matrixDz))
         {
-            throwStreamPrint(threadData, "Error, can not get Matrix B or D ");
+            raiseStreamPrint(threadData, "Error, can not get Matrix B or D ");
             return 1;
         }
     }
@@ -568,25 +568,25 @@ int linearize(DATA* data, threadData_t *threadData)
         /* Determine Matrix A */
         JACOBIAN* jacobian = &(data->simulationInfo->analyticJacobians[data->callback->INDEX_JAC_A]);
         if(!data->callback->initialAnalyticJacobianA(data, threadData, jacobian)){
-            assertStreamPrint(threadData,0==functionJacA(data, threadData, matrixA),"Error, can not get Matrix A ");
+            assertStreamReturn(threadData,0==functionJacA(data, threadData, matrixA), -1,"Error, can not get Matrix A ");
         }
 
         /* Determine Matrix B */
         jacobian = &(data->simulationInfo->analyticJacobians[data->callback->INDEX_JAC_B]);
         if(!data->callback->initialAnalyticJacobianB(data, threadData, jacobian)){
-            assertStreamPrint(threadData,0==functionJacB(data, threadData, matrixB),"Error, can not get Matrix B ");
+            assertStreamReturn(threadData,0==functionJacB(data, threadData, matrixB), -1,"Error, can not get Matrix B ");
         }
 
         /* Determine Matrix C */
         jacobian = &(data->simulationInfo->analyticJacobians[data->callback->INDEX_JAC_C]);
         if(!data->callback->initialAnalyticJacobianC(data, threadData, jacobian)){
-            assertStreamPrint(threadData,0==functionJacC(data, threadData, matrixC),"Error, can not get Matrix C ");
+            assertStreamReturn(threadData,0==functionJacC(data, threadData, matrixC), -1,"Error, can not get Matrix C ");
         }
 
         /* Determine Matrix D */
         jacobian = &(data->simulationInfo->analyticJacobians[data->callback->INDEX_JAC_D]);
         if(!data->callback->initialAnalyticJacobianD(data, threadData, jacobian)){
-            assertStreamPrint(threadData,0==functionJacD(data, threadData, matrixD),"Error, can not get Matrix D ");
+            assertStreamReturn(threadData,0==functionJacD(data, threadData, matrixD), -1,"Error, can not get Matrix D ");
         }
     }
     if (data->modelData->linearizationDumpLanguage != OMC_LINEARIZE_DUMP_LANGUAGE_PYTHON)
@@ -679,7 +679,7 @@ int linearize(DATA* data, threadData_t *threadData)
     }
 
     FILE *fout = omc_fopen(filename.c_str(),"wb");
-    assertStreamPrint(threadData,0!=fout,"Cannot open File %s",filename.c_str());
+    assertStreamReturn(threadData,0!=fout, -1,"Cannot open File %s",filename.c_str());
 
     const char* frame = NULL;
     if(do_data_recovery > 0){
