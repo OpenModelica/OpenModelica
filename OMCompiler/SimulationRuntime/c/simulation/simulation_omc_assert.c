@@ -71,11 +71,6 @@ static void va_omc_assert_simulation_withEquationIndexes(threadData_t *threadDat
   threadData = omc_thread_data_va(threadData, msg, args);
   switch (threadData->currentErrorStage)
   {
-  case ERROR_EVENTSEARCH:
-  case ERROR_SIMULATION:
-    va_errorStreamPrintWithEquationIndexes(OMC_LOG_ASSERT, info, 0, indexes, msg, args);
-    OMC_ERROR_RAISE();
-    return;
   case ERROR_NONLINEARSOLVER:
     if(OMC_ACTIVE_STREAM(OMC_LOG_NLS))
     {
@@ -85,24 +80,17 @@ static void va_omc_assert_simulation_withEquationIndexes(threadData_t *threadDat
     {
       omc_note_suppressed_error(threadData, msg, args);
     }
-    OMC_ERROR_RAISE();
-    return;
+    break;
   case ERROR_INTEGRATOR:
     if(OMC_ACTIVE_STREAM(OMC_LOG_SOLVER))
     {
       va_errorStreamPrintWithEquationIndexes(OMC_LOG_ASSERT, info, 0, indexes, msg, args);
     }
-    OMC_ERROR_RAISE();
-    return;
-  case ERROR_EVENTHANDLING:
-    va_errorStreamPrintWithEquationIndexes(OMC_LOG_ASSERT, info, 0, indexes, msg, args);
-    OMC_ERROR_RAISE();
-    return;
-  case ERROR_OPTIMIZE:
+    break;
   default:
     va_errorStreamPrintWithEquationIndexes(OMC_LOG_ASSERT, info, 0, indexes, msg, args);
-    throwStreamPrint(threadData, "Untreated assertion has been detected.");
   }
+  OMC_ERROR_RAISE();
 }
 
 void omc_assert_simulation(threadData_t *threadData, FILE_INFO info, const char *msg, ...)
@@ -151,25 +139,4 @@ void omc_terminate_simulation(FILE_INFO info, const char *msg, ...)
   setTermMsg(msg,ap);
   va_end(ap);
   TermInfo = info;
-}
-
-/*
- * adrpo: workaround function to call setTermMsg with empty va_list!
- *        removes the uninitialized warning for va_list variable.
- */
-void setTermMsg_empty_va_list(const char *msg, ...) {
-  va_list dummy;
-  va_start(dummy, msg);
-  setTermMsg(msg, dummy);
-  va_end(dummy);
-}
-
-void omc_throw_simulation(threadData_t* threadData)
-{
-  /* Ends the simulation: unlike a model's assert, it lands at the run's own
-     catch, not at a step that would retry it. */
-  setTermMsg_empty_va_list("Assertion triggered by external C function");
-  set_struct(FILE_INFO, TermInfo, omc_dummyFileInfo);
-  threadData = omc_thread_data(threadData, "Assertion triggered by external C function");
-  longjmp(*threadData->globalJumpBuffer, 1);
 }

@@ -79,14 +79,21 @@ void ModelicaFormatWarning(const char* string,...) {
   va_end(args);
 }
 
-MODELICA_NORETURN void OpenModelica_Simulation_ModelicaError(const char* string) MODELICA_NORETURNATTR;
-void OpenModelica_Simulation_ModelicaError(const char* string) {
-  throwStreamPrint(NULL, "%s", string);
-}
-
 MODELICA_NORETURN void OpenModelica_Simulation_ModelicaVFormatError(const char*string, va_list args) MODELICA_NORETURNATTR;
 void OpenModelica_Simulation_ModelicaVFormatError(const char*string, va_list args) {
-  va_throwStreamPrint(NULL, string, args);
+  omc_external_throw(NULL, string, args);
+}
+
+static MODELICA_NORETURN void simulationFormatError(const char* string, ...) MODELICA_NORETURNATTR;
+static void simulationFormatError(const char* string, ...) {
+  va_list args;
+  va_start(args, string);
+  OpenModelica_Simulation_ModelicaVFormatError(string, args);
+}
+
+MODELICA_NORETURN void OpenModelica_Simulation_ModelicaError(const char* string) MODELICA_NORETURNATTR;
+void OpenModelica_Simulation_ModelicaError(const char* string) {
+  simulationFormatError("%s", string);
 }
 
 void (*OpenModelica_ModelicaError)(const char*) MODELICA_NORETURNATTR = OpenModelica_Simulation_ModelicaError;

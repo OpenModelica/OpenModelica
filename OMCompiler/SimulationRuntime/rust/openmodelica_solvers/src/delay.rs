@@ -13,10 +13,9 @@ use crate::{format_e, format_g};
 
 static THROW_HOOK: AtomicUsize = AtomicUsize::new(0);
 
-/// Install C's `throwStreamPrint` for a delay evaluation. Each runtime reports a
-/// model error its own way -- the in-wasm one traps, the native one longjmps out
-/// of the model -- so the buffers only say what happened. Unset, the message goes
-/// to the log and the evaluation carries on with the caller's value.
+/// Install C's `raiseStreamPrint` for a delay evaluation: the native runtime
+/// raises the error. Unset, the message goes to the log. Either way the
+/// evaluation carries on with the caller's value.
 pub fn set_throw_hook(f: fn(&str)) {
     THROW_HOOK.store(f as usize, Ordering::Relaxed);
 }
@@ -212,9 +211,8 @@ impl DelayState {
                 format_g(delay_time, 6),
             );
         }
-        // C's `assertStreamPrint` guards, `DASSL_STEP_EPS` being 1e-13. Each one
-        // throws in C, so at most one is reported and the caller's value stands in
-        // for the interpolation the jump skipped.
+        // C's `assertStreamReturn` guards, `DASSL_STEP_EPS` being 1e-13: the first
+        // one that fails is reported and the caller's value is returned.
         if delay_time < 0.0 {
             throw_stream(&alloc::format!(
                 "Negative delay requested: delayTime = {}",

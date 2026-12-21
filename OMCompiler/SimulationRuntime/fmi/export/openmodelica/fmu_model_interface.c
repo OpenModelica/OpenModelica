@@ -614,7 +614,8 @@ static void solveDAEModeUnknowns(ModelInstance *comp)
     return;
   }
   if (solveDAEModeExplicit(comp->fmuData, comp->threadData, comp->daeNLS)) {
-    throwStreamPrint(comp->threadData, "The derivatives of the DAE-mode model could not be solved for (the Newton iteration over the residual did not converge).");
+    raiseStreamPrint(comp->threadData, "The derivatives of the DAE-mode model could not be solved for (the Newton iteration over the residual did not converge).");
+    return;
   }
   comp->daeSolved = 1;
 }
@@ -636,6 +637,9 @@ static void evalDAEModeContinuous(ModelInstance* comp)
 #ifdef OMC_FMI_LS_DAE
   if (lsDAE(comp)) {
     solveDAEModeUnknowns(comp);
+    if (comp->threadData->errorState) {
+      return;
+    }
     comp->fmuData->simulationInfo->daeModeData->evaluateDAEResiduals(comp->fmuData, comp->threadData, EVAL_DYNAMIC | EVAL_ALGEBRAIC);
     return;
   }
@@ -653,6 +657,9 @@ static int fmuDAEModeEventUpdate(DATA *data, threadData_t *threadData)
   ModelInstance *comp = (ModelInstance*) data->simulationInfo->daeModeData->solverData;
   DAE_MODE_CHANGED(comp);
   solveDAEModeUnknowns(comp);
+  if (OMC_ERROR_RAISED()) {
+    return -1;
+  }
   return evaluateDAEResiduals_wrapperEventUpdate(data, threadData);
 }
 #endif
@@ -885,17 +892,11 @@ static int va_omc_assert_fmi_report(threadData_t *threadData, FILE_INFO info, co
 static void omc_assert_fmi(threadData_t *threadData, FILE_INFO info, const char *msg, ...)
 {
   va_list args;
-  int toSolver;
   va_start(args, msg);
-  toSolver = va_omc_assert_fmi_report(threadData, info, msg, args);
+  va_omc_assert_fmi_report(threadData, info, msg, args);
   va_end(args);
-  if (toSolver) {
-    OMC_ERROR_RAISE();
-  } else if (threadData) {
-    OMC_THROW_INTERNAL();
-  } else {
-    OMC_THROW();
-  }
+  threadData = omc_thread_data(threadData, NULL);
+  OMC_ERROR_RAISE();
 }
 
 /* The control flow of omc_assert_simulation_withEquationIndexes. */
@@ -1165,7 +1166,6 @@ fmiXStatus internalEventUpdate(fmiXComponent c, EventInfo* eventInfo)
   int i, done=0;
   ModelInstance* comp = (ModelInstance *)c;
   threadData_t *threadData = comp->threadData;
-  jmp_buf *old_jmp = threadData->mmc_jumper;
   fmiXReal nextSampleEvent;
   fmiXBoolean nextSampleEventDefined;
   modelica_boolean nextTimerDefined;
@@ -1180,9 +1180,6 @@ fmiXStatus internalEventUpdate(fmiXComponent c, EventInfo* eventInfo)
 
   comp->_step_event = 0;
   setThreadData(comp);
-  /* try */
-  OMC_TRY_INTERNAL(simulationJumpBuffer)
-    threadData->mmc_jumper = threadData->simulationJumpBuffer;
     /* As simulationUpdate does, hold a violated assert() over the event: the event
      * makes the point it was raised for obsolete. The window spans the whole
      * iteration the master drives, not one pass of it, so `_event_found` and
@@ -1344,10 +1341,7 @@ fmiXStatus internalEventUpdate(fmiXComponent c, EventInfo* eventInfo)
 
 event_update_cleanup:
   ;
-  /* catch */
-  OMC_CATCH_INTERNAL(simulationJumpBuffer)
   if (OMC_ERROR_RAISED()) { OMC_ERROR_CLEAR(); done = 0; }
-  threadData->mmc_jumper = old_jmp;
   releaseAsserts(comp);
 
   if (done) {
@@ -1478,7 +1472,6 @@ fmiXStatus updateIfNeeded(ModelInstance *comp, const char *func)
 {
   /* Variables */
   threadData_t *threadData = comp->threadData;
-  jmp_buf *old_jmp=threadData->mmc_jumper;
   int success = 0;
 
   /* Instantiated has start values only: nothing is evaluated before initialization. */
@@ -1487,8 +1480,6 @@ fmiXStatus updateIfNeeded(ModelInstance *comp, const char *func)
     setThreadData(comp);
 
     /* TRY */
-    OMC_TRY_INTERNAL(simulationJumpBuffer)
-    threadData->mmc_jumper = threadData->simulationJumpBuffer;
 
     if (model_state_initialization_mode == comp->state)
     {
@@ -1519,8 +1510,6 @@ fmiXStatus updateIfNeeded(ModelInstance *comp, const char *func)
 update_cleanup:
     ;
     /* CATCH */
-    OMC_CATCH_INTERNAL(simulationJumpBuffer)
-    threadData->mmc_jumper = old_jmp;
     if (OMC_ERROR_RAISED()) { OMC_ERROR_CLEAR(); success = 0; }
 
     releaseAsserts(comp);
@@ -1544,7 +1533,6 @@ update_cleanup:
 fmiXStatus internalGetDAEResidual(ModelInstance *comp, long i, fmiXReal *value)
 {
   threadData_t *threadData = comp->threadData;
-  jmp_buf *old_jmp = threadData->mmc_jumper;
   int done = 0;
   int meStates = model_state_initialization_mode|model_state_me_event_mode|model_state_me_continuous_time_mode|model_state_terminated|model_state_error;
   int csStates = model_state_initialization_mode|model_state_cs_step_complete|model_state_cs_step_failed|model_state_cs_step_canceled|model_state_terminated|model_state_error;
@@ -1555,22 +1543,18 @@ fmiXStatus internalGetDAEResidual(ModelInstance *comp, long i, fmiXReal *value)
     return fmiXError;
 
   setThreadData(comp);
-  /* try */
-  OMC_TRY_INTERNAL(simulationJumpBuffer)
-    threadData->mmc_jumper = threadData->simulationJumpBuffer;
     holdAsserts(comp, (comp->state & (model_state_me_continuous_time_mode | model_state_cs_step_complete)) != 0);
     applyTunableParameters(comp);
     if (isModelExchange(comp)) {
       solveDAEModeUnknowns(comp);
     }
-    comp->fmuData->simulationInfo->daeModeData->evaluateDAEResiduals(comp->fmuData, threadData, EVAL_DYNAMIC);
+    if (!OMC_ERROR_RAISED()) {
+      comp->fmuData->simulationInfo->daeModeData->evaluateDAEResiduals(comp->fmuData, threadData, EVAL_DYNAMIC);
+    }
     releaseAsserts(comp);
     *value = comp->fmuData->simulationInfo->daeModeData->residualVars[i];
     done = 1;
-  /* catch */
-  OMC_CATCH_INTERNAL(simulationJumpBuffer)
   if (OMC_ERROR_RAISED()) { OMC_ERROR_CLEAR(); done = 0; }
-  threadData->mmc_jumper = old_jmp;
   releaseAsserts(comp);
 
   if (!done) {
@@ -2014,7 +1998,6 @@ fmiXStatus FMIX(ExitInitializationMode)(fmiXComponent c)
   fmiXStatus res = fmiXError;
   ModelInstance *comp = (ModelInstance *)c;
   threadData_t *threadData = comp->threadData;
-  jmp_buf *old_jmp = threadData->mmc_jumper;
   fmiXReal nextSampleEvent;
   fmiXBoolean nextSampleEventDefined;
   int done=0;
@@ -2026,19 +2009,18 @@ fmiXStatus FMIX(ExitInitializationMode)(fmiXComponent c)
 
   setThreadData(comp);
 
-  /* try */
-  OMC_TRY_INTERNAL(simulationJumpBuffer)
-  threadData->mmc_jumper = threadData->simulationJumpBuffer;
-
   if (comp->_need_update)
   {
     DAE_MODE_CHANGED(comp);
     if (initialization(comp->fmuData, comp->threadData, "fmi", "", 0.0))
     {
       comp->state = model_state_error;
-      OMC_RESTORE_INTERNAL(simulationJumpBuffer);
-      threadData->mmc_jumper = old_jmp;
-      FILTERED_LOG(comp, fmiXError, LOG_FMIX_CALL, FMIX_STR(comp, "ExitInitializationMode: failed"))
+      if (OMC_ERROR_RAISED()) {
+        OMC_ERROR_CLEAR();
+        FILTERED_LOG(comp, fmiXError, LOG_FMIX_CALL, FMIX_STR(comp, "ExitInitializationMode: terminated by an assertion."))
+      } else {
+        FILTERED_LOG(comp, fmiXError, LOG_FMIX_CALL, FMIX_STR(comp, "ExitInitializationMode: failed"))
+      }
       return fmiXError;
     }
   }
@@ -2073,10 +2055,7 @@ fmiXStatus FMIX(ExitInitializationMode)(fmiXComponent c)
   }
 
   done = res == fmiXOK;
-  /* catch */
-  OMC_CATCH_INTERNAL(simulationJumpBuffer)
   if (OMC_ERROR_RAISED()) { OMC_ERROR_CLEAR(); done = 0; }
-  threadData->mmc_jumper = old_jmp;
 
   if (!done)
   {
@@ -3171,7 +3150,6 @@ fmiXStatus internal_CompletedIntegratorStep(fmiXComponent c, const char *func, f
   int done=0;
   ModelInstance *comp = (ModelInstance *)c;
   threadData_t *threadData = comp->threadData;
-  jmp_buf *old_jmp=threadData->mmc_jumper;
 
   if (nullPointer(comp, func, "enterEventMode", enterEventMode))
     return fmiXError;
@@ -3181,9 +3159,6 @@ fmiXStatus internal_CompletedIntegratorStep(fmiXComponent c, const char *func, f
 
   setThreadData(comp);
 
-  /* try */
-  OMC_TRY_INTERNAL(simulationJumpBuffer)
-    threadData->mmc_jumper = threadData->simulationJumpBuffer;
     holdAsserts(comp, 1);
     spatialDistributionNeedsHistory(comp->fmuData, TRUE);
     if (comp->fmuData->modelData->nSpatialDistributions > 0)
@@ -3225,10 +3200,7 @@ fmiXStatus internal_CompletedIntegratorStep(fmiXComponent c, const char *func, f
     done=1;
 completed_step_cleanup:
   ;
-  /* catch */
-  OMC_CATCH_INTERNAL(simulationJumpBuffer)
   if (OMC_ERROR_RAISED()) { OMC_ERROR_CLEAR(); done = 0; }
-  threadData->mmc_jumper = old_jmp;
   releaseAsserts(comp);
 
   if (done) {
@@ -3307,16 +3279,12 @@ fmiXStatus internalGetDerivatives(fmiXComponent c, const char *func, fmiXReal de
   int i, done=0;
   ModelInstance* comp = (ModelInstance *)c;
   threadData_t *threadData = comp->threadData;
-  jmp_buf *old_jmp = threadData->mmc_jumper;
   if (invalidNumber(comp, func, "nx", nx, NUMBER_OF_STATES))
     return fmiXError;
   if (nullPointer(comp, func, "derivatives[]", derivatives))
     return fmiXError;
 
   setThreadData(comp);
-  /* try */
-  OMC_TRY_INTERNAL(simulationJumpBuffer)
-    threadData->mmc_jumper = threadData->simulationJumpBuffer;
 
     /* A violated assert() is held, see updateIfNeeded. */
     holdAsserts(comp, (comp->state & (model_state_me_continuous_time_mode | model_state_cs_step_in_progress | model_state_cs_step_complete)) != 0);
@@ -3336,11 +3304,8 @@ fmiXStatus internalGetDerivatives(fmiXComponent c, const char *func, fmiXReal de
     }
 
     done=1;
-  /* catch */
-  OMC_CATCH_INTERNAL(simulationJumpBuffer)
   if (OMC_ERROR_RAISED()) { OMC_ERROR_CLEAR(); done = 0; }
 
-  threadData->mmc_jumper = old_jmp;
   releaseAsserts(comp);
 
   if (done) {
@@ -3365,14 +3330,10 @@ fmiXStatus internalGetEventIndicators(fmiXComponent c, const char *func, fmiXRea
   int i, done=0;
   ModelInstance *comp = (ModelInstance *)c;
   threadData_t *threadData = comp->threadData;
-  jmp_buf *old_jmp = threadData->mmc_jumper;
   if (invalidNumber(comp, func, "nx", nx, NUMBER_OF_EVENT_INDICATORS))
     return fmiXError;
 
   setThreadData(comp);
-  /* try */
-  OMC_TRY_INTERNAL(simulationJumpBuffer)
-    threadData->mmc_jumper = threadData->simulationJumpBuffer;
 
     if (nx > 0) {
       /* eval needed equations*/
@@ -3394,10 +3355,7 @@ fmiXStatus internalGetEventIndicators(fmiXComponent c, const char *func, fmiXRea
     }
     done=1;
 
-  /* catch */
-  OMC_CATCH_INTERNAL(simulationJumpBuffer)
   if (OMC_ERROR_RAISED()) { OMC_ERROR_CLEAR(); done = 0; }
-  threadData->mmc_jumper = old_jmp;
   releaseAsserts(comp);
 
   if (done) {
@@ -3585,7 +3543,6 @@ static fmiXStatus doStepInternal(ModelInstance* c, fmiXReal currentCommunication
 {
   ModelInstance *comp = (ModelInstance *)c;
   threadData_t *threadData = comp->threadData;
-  jmp_buf *old_jmp = threadData->mmc_jumper;
   int i;
   int flag;
   int done = 0;
@@ -3624,10 +3581,6 @@ static fmiXStatus doStepInternal(ModelInstance* c, fmiXReal currentCommunication
   }
 
   setThreadData(comp);
-
-  /* try */
-  OMC_TRY_INTERNAL(simulationJumpBuffer)
-    threadData->mmc_jumper = threadData->simulationJumpBuffer;
 
   spatialDistributionNeedsHistory(comp->fmuData, TRUE);
   eventInfo.newDiscreteStatesNeeded           = fmiXFalse;
@@ -3804,12 +3757,8 @@ static fmiXStatus doStepInternal(ModelInstance* c, fmiXReal currentCommunication
   comp->eventInfo.nextEventTime = eventInfo.nextEventTime;
   done = 1;
 
-  /* catch */
-  OMC_CATCH_INTERNAL(simulationJumpBuffer)
-
 doStep_cleanup:
   if (OMC_ERROR_RAISED()) { OMC_ERROR_CLEAR(); done = 0; }
-  threadData->mmc_jumper = old_jmp;
 
   if ((!done || status >= fmiXError) && spatialDistributionNeedsHistory(comp->fmuData, 0)) {
     FILTERED_LOG(comp, fmiXError, LOG_STATUSERROR, FMIX_STR(comp, "DoStep: spatialDistribution transport history exhausted at time %.15g. Restart the simulation with smaller communication steps."),

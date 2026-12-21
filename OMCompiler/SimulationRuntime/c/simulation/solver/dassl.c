@@ -509,9 +509,6 @@ int dassl_step(DATA* data, threadData_t *threadData, SOLVER_INFO* solverInfo)
   saveJumpState = threadData->currentErrorStage;
   threadData->currentErrorStage = ERROR_INTEGRATOR;
 
-  /* try */
-  OMC_TRY_INTERNAL(simulationJumpBuffer)
-
   /* If an event is triggered and processed restart dassl. */
   if(!dasslData->dasslAvoidEventRestart && (solverInfo->didEventStep || 0 == dasslData->idid))
   {
@@ -690,11 +687,9 @@ int dassl_step(DATA* data, threadData_t *threadData, SOLVER_INFO* solverInfo)
    * is none: the step fails and performSimulation retries it. */
   if (OMC_ERROR_RAISED() && !dasslData->rootFailed && data->modelData->nSpatialDistributions == 0) { OMC_ERROR_CLEAR(); }
 
-  OMC_CATCH_INTERNAL(simulationJumpBuffer)
   threadData->currentErrorStage = saveJumpState;
 
   if (return_from_small_step) {
-    /* need to do this outside the try-catch macro */
     return 0;
   }
 
@@ -786,7 +781,6 @@ static int continue_DASSL(int* idid, double* atol)
     break;
   case -3:
     /* wbraun: don't throw at this point let the solver handle it */
-    /* throwStreamPrint("DDASKR: THE LAST STEP TERMINATED WITH A NEGATIVE IDID value"); */
     retValue = -3;
     break;
   case -6:
@@ -873,9 +867,6 @@ static int functionODE_residual(double *t, double *y, double *yd, double* cj,
   saveJumpState = threadData->currentErrorStage;
   threadData->currentErrorStage = ERROR_INTEGRATOR;
 
-  /* try */
-  OMC_TRY_INTERNAL(simulationJumpBuffer)
-
   /* read input vars */
   externalInputUpdate(data);
   /* eval input vars */
@@ -892,7 +883,6 @@ static int functionODE_residual(double *t, double *y, double *yd, double* cj,
   }
   printVector(OMC_LOG_DASSL_STATES, "dd", delta, data->modelData->nStates, *t);
   if (OMC_ERROR_RAISED()) { OMC_ERROR_CLEAR(); } else { success = 1; }
-  OMC_CATCH_INTERNAL(simulationJumpBuffer)
 
   if (!success) {
     *ires = -1;

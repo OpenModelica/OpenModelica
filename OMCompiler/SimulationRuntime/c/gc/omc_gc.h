@@ -96,18 +96,7 @@ typedef struct threadData_s {
   OMC_W(void *simulationData); /* DATA *, for functions that only get threadData */
   OMC_W(void *fmiComponent);   /* ModelInstance * of an FMU */
   OMC_W(void *uriLookup);      /* OpenModelica_updateUriMapping */
-/*
- * simulationJumpBufer:
- *  Jump-buffer to handle simulation error
- *  like asserts or divisions by zero.
- *
- * currentJumpStage:
- *   define which simulation jump buffer
- *   is currently used.
- */
-  OMC_W(jmp_buf *globalJumpBuffer);
-  OMC_W(jmp_buf *simulationJumpBuffer);
-  errorStage currentErrorStage;
+  errorStage currentErrorStage; /* how a raised model error is reported */
   OMC_W(void *stackBottom); /* Actually offset 64 kB from bottom, just to never reach the bottom */
   int errorState; /* A raised error, waiting to be returned; see OMC_ERROR_RAISE */
   /* Set only while an external function runs: its ModelicaError must land at
@@ -118,8 +107,8 @@ typedef struct threadData_s {
 
 typedef threadData_t OpenModelica_threadData_ThreadData;
 
-/* Both runtimes jump for throwStreamPrint and stack overflow; a simulation
-   also returns raised errors, so a solver recovering has to handle both. */
+/* MetaModelica fail(), ModelicaError and stack overflow jump; a simulation
+   returns its other errors (OMC_ERROR_RAISE). */
 #define OMC_TRY_INTERNAL(X) { jmp_buf new_mmc_jumper, *old_jumper __attribute__((unused)) = threadData->X; threadData->X = &new_mmc_jumper; if (setjmp(new_mmc_jumper) == 0) {
 #define OMC_CATCH_INTERNAL(X) } threadData->X = old_jumper;}
 /* A block: generated code emits this without a terminating semicolon. */
@@ -127,7 +116,6 @@ typedef threadData_t OpenModelica_threadData_ThreadData;
 #define OMC_INIT(X) pthread_once(&mmc_init_once, mmc_init)
 #define OMC_TRY_TOP() { threadData_t threadDataOnStack = {0}, *oldThreadData = (threadData_t*)pthread_getspecific(mmc_thread_data_key), *threadData = &threadDataOnStack; pthread_setspecific(mmc_thread_data_key,threadData); mmc_init_stackoverflow_fast(threadData, oldThreadData); OMC_TRY_INTERNAL(mmc_jumper) threadData->mmc_stack_overflow_jumper = threadData->mmc_jumper;
 #define OMC_TRY_TOP_INTERNAL() { threadData_t *oldThreadData = (threadData_t*)pthread_getspecific(mmc_thread_data_key); pthread_setspecific(mmc_thread_data_key,threadData); mmc_init_stackoverflow_fast(threadData, oldThreadData); OMC_TRY_INTERNAL(mmc_jumper) threadData->mmc_stack_overflow_jumper = threadData->mmc_jumper;
-#define OMC_RESTORE_INTERNAL(X) threadData->X = old_jumper;
 #define OMC_SO() mmc_check_stackoverflow(threadData)
 
 /* A raised error is returned, not thrown, so that no frame is skipped and every
@@ -144,8 +132,7 @@ typedef threadData_t OpenModelica_threadData_ThreadData;
 #define OMC_ERROR_FATAL()   (threadData->errorState == 2)
 /* Needs a _return: label in scope. */
 #define OMC_ERROR_CHECK()   do { if (OMC_ERROR_RAISED()) { goto _return; } } while (0)
-/* The runtime's own call sites, which have nothing to release. Never inside an
-   OMC_TRY_INTERNAL block: leaving one without its catch strands the jumper. */
+/* The runtime's own call sites, which have nothing to release. */
 #define OMC_ERROR_CHECK_RETURN(X) do { if (OMC_ERROR_RAISED()) { return (X); } } while (0)
 /* An external function's ModelicaError, once the wrapper caught the jump and
    gave back what the call allocated. */
@@ -156,7 +143,6 @@ void omc_external_error(threadData_t *threadData);
 #define OMC_ELSE() } else { threadData->mmc_jumper = old_jumper;
 #define OMC_ELSE_STACK() } else { threadData->mmc_jumper = oldMMCJumper; threadData->mmc_stack_overflow_jumper = old_jumper;
 #define OMC_CATCH_TOP(X) pthread_setspecific(mmc_thread_data_key,oldThreadData); } else {pthread_setspecific(mmc_thread_data_key,oldThreadData);X;}}}
-#define OMC_THROW() {threadData_t *td_ = (threadData_t*)pthread_getspecific(mmc_thread_data_key); longjmp(*td_->mmc_jumper,1);} /* needs util/omc_init.h at the use site */
 
 #include "../util/omc_stackoverflow.h"
 #include "../util/omc_init.h"

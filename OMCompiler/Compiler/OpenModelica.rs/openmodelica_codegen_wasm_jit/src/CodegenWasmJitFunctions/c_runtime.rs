@@ -2135,9 +2135,6 @@ pub(crate) fn emit_state_set(
     let at = i * c_size::<S>() as u32;
     let field = |f: usize| at + f as u32;
     let (nc, ns) = (set.nCandidates, set.nStates);
-    ctx.emit(I::LocalGet(3));
-    ctx.emit(I::I32Const(i as i32));
-    ctx.emit(call("omc_assert_state_sets", &[A::I, A::I], None));
     for (off, v) in [
         (c_offset!(S, nCandidates), nc),
         (c_offset!(S, nStates), ns),

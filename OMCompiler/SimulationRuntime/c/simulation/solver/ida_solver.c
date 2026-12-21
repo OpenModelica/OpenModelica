@@ -914,10 +914,6 @@ int ida_solver_step(DATA* data, threadData_t *threadData, SOLVER_INFO* solverInf
   saveJumpState = threadData->currentErrorStage;
   threadData->currentErrorStage = ERROR_INTEGRATOR;
 
-  /* try */
-  OMC_TRY_INTERNAL(simulationJumpBuffer)
-
-
   /* Check that tout is not less than timeValue otherwise the solver
    * will come in trouble.
    * If that is the case we skip the current step. */
@@ -1094,7 +1090,6 @@ int ida_solver_step(DATA* data, threadData_t *threadData, SOLVER_INFO* solverInf
   } while(!finished && !OMC_ERROR_RAISED());
   if (OMC_ERROR_RAISED() && !rootFailed && data->modelData->nSpatialDistributions == 0) { OMC_ERROR_CLEAR(); }
 
-  OMC_CATCH_INTERNAL(simulationJumpBuffer)
   threadData->currentErrorStage = saveJumpState;
 
   /* if a state event occurs than no sample event does need to be activated  */
@@ -1223,9 +1218,6 @@ static int residualFunctionIDA(double time, N_Vector yy, N_Vector yp, N_Vector r
   saveJumpState = threadData->currentErrorStage;
   threadData->currentErrorStage = ERROR_INTEGRATOR;
 
-  /* try */
-  OMC_TRY_INTERNAL(simulationJumpBuffer)
-
   /* if sensitivity mode update also bound parameters*/
   if (idaData->idaSmode)
   {
@@ -1311,7 +1303,6 @@ static int residualFunctionIDA(double time, N_Vector yy, N_Vector yp, N_Vector r
 
   printVector(OMC_LOG_DASSL_STATES, "delta", delta, idaData->N, time);
   if (OMC_ERROR_RAISED()) { OMC_ERROR_CLEAR(); } else { success = 1; }
-  OMC_CATCH_INTERNAL(simulationJumpBuffer)
 
   if (!success) {
     retVal = 1;  /* Recoverable error, reduce step size and retry */

@@ -899,12 +899,6 @@ static void csv_readTable(CSV_FILE *f, const char *tableName, double *data, size
   char *number=NULL;
   char *entp=NULL;
   fseek ( f->fp , 0 , SEEK_SET );
-  /* WHY DOES THIS NOT WORK
-  if(fseek ( f->fp , f->data , SEEK_CUR ))
-  {
-    throwStreamPrint("Cannot set File Position! from File %s, no data is readed",f->filename);
-  }
-  */
   while(!feof(f->fp))
   {
     size_t col = csv_readLine(f,&strLn,&buflen);

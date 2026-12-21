@@ -130,8 +130,7 @@ pub extern "C" fn PM_evaluate_ODE_system(_model: *mut c_void) {
 }
 
 /// One task, from the driver's `parmodTask` or from a worker. `td` is the calling
-/// thread's own `threadData`: a task that leaves through `simulationJumpBuffer`
-/// must leave through the buffer this thread installed.
+/// thread's own `threadData`, where a task raises its error.
 pub fn call_task(k: u32, td: *mut threadData_t) {
     let Some(m) = model().as_ref() else { return };
     unsafe { (*m.funcs.add(k as usize))(m.data, td) };
@@ -384,9 +383,8 @@ fn pool(main_td: *mut threadData_t) -> &'static Arc<Pool> {
 
 /// A worker's own `threadData_t`: C's `MMC_ALLOC_AND_INIT_THREADDATA` without what
 /// only MetaModelica needs (the stack-overflow bottom). C's own
-/// ParModelica shares the main thread's, which cannot be right — a violated
-/// assertion inside a task leaves through `simulationJumpBuffer`, and that buffer
-/// belongs to whichever thread installed it. External functions reach the run's
+/// ParModelica gives each worker its own too: the error state belongs to one
+/// thread. External functions reach the run's
 /// data through the members copied from `main`.
 fn thread_data_for(main: *mut threadData_t, flags_index: usize) -> *mut threadData_t {
     unsafe {
@@ -490,8 +488,8 @@ fn run_round(pool: &Pool, graph: &Graph, td: *mut threadData_t, round: u64) {
             *solve_continuous(si) = pool.solve_continuous.load(Ordering::Relaxed);
             *no_throw_div_zero(si) = pool.no_throw_div_zero.load(Ordering::Relaxed);
         }
-        // One jump buffer per cluster rather than per task: a task that leaves
-        // through it ends the cluster, which is what it would end in C too.
+        // One error check per cluster rather than per task: a task that raises
+        // ends the cluster, which is what it would end in C too.
         if !crate::support::protected(td, stage, || {
             for &k in tasks {
                 call_task(k, td);
@@ -516,7 +514,7 @@ fn run_round(pool: &Pool, graph: &Graph, td: *mut threadData_t, round: u64) {
 }
 
 /// One evaluation of `plan` across the pool, the calling thread included; `true`
-/// when a task left through its jump buffer. `Plan::levels` is not consulted — the
+/// when a task raised an error. `Plan::levels` is not consulted — the
 /// parent counters express the same order without a barrier between levels.
 pub fn run_plan(plan: &Plan, stage: c_int, main_td: *mut threadData_t, settled: bool) -> bool {
     // A single cluster is the whole evaluation in dependency order; handing it to

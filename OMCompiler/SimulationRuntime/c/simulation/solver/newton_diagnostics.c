@@ -999,15 +999,10 @@ unsigned* getNonlinearEqns( DATA* data, threadData_t* threadData, unsigned sysNu
   double* f_x1 = (double*)malloc(m * sizeof(double));
   assertStreamReturn(NULL, NULL != f_x1, NULL, "out of memory");
 
-  // Try
-  OMC_TRY_INTERNAL(simulationJumpBuffer)
-
   // Calculate residuals f_x1 for x1
   systemData->residualFunc(&resUserData, x1, f_x1, (int*)&systemData->size);
 
-  // Catch
   if (OMC_ERROR_RAISED()) { OMC_ERROR_CLEAR(); } else { failed = FALSE; }
-  OMC_CATCH_INTERNAL(simulationJumpBuffer)
 
   // Lower the dampening factor until the function call succeeds
   while (failed) {
@@ -1022,12 +1017,10 @@ unsigned* getNonlinearEqns( DATA* data, threadData_t* threadData, unsigned sysNu
       x1[i] = x0[i] + *lambda * dx[i];
 
     // Retry the function call
-    OMC_TRY_INTERNAL(simulationJumpBuffer)
 
     systemData->residualFunc(&resUserData, x1, f_x1, (int*)&systemData->size);
 
     if (OMC_ERROR_RAISED()) { OMC_ERROR_CLEAR(); } else { failed = FALSE; }
-    OMC_CATCH_INTERNAL(simulationJumpBuffer)
   }
 
   // Count number of nonlinear functions, i.e. all functions satifying: |f(x1)| > eps

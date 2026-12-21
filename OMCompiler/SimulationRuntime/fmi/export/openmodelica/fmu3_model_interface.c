@@ -1229,7 +1229,6 @@ fmi3Status fmi3ActivateModelPartition(fmi3Instance instance, fmi3ValueReference 
      same engine used by Model Exchange event mode. */
   ModelInstance* comp = fmu3InnerComp(instance);
   threadData_t *threadData;
-  jmp_buf *old_jmp;
   fmi3ValueReference lvr;
   int done = 0;
 
@@ -1258,10 +1257,7 @@ fmi3Status fmi3ActivateModelPartition(fmi3Instance instance, fmi3ValueReference 
   }
 
   threadData = comp->threadData;
-  old_jmp = threadData->mmc_jumper;
   setThreadData(comp);
-  /* try */
-  OMC_TRY_INTERNAL(simulationJumpBuffer)
 
     {
       DATA* fmuData = comp->fmuData;
@@ -1304,10 +1300,7 @@ fmi3Status fmi3ActivateModelPartition(fmi3Instance instance, fmi3ValueReference 
     }
     done = 1;
 
-  /* catch */
-  OMC_CATCH_INTERNAL(simulationJumpBuffer)
   if (OMC_ERROR_RAISED()) { OMC_ERROR_CLEAR(); done = 0; }
-  threadData->mmc_jumper = old_jmp;
 
   if (done) {
     /* FMI 3.0, 5.2: after fmi3Discard the importer starts no new model partition. */

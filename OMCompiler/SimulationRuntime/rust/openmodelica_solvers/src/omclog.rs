@@ -496,7 +496,7 @@ pub fn warning_limit_reached(stream: Stream, max_displayed: u64) {
     );
 }
 
-/// C's `va_throwStreamPrint`: unlike [`error`], gated on `-lv`.
+/// C's `raiseStreamPrint` message: unlike [`error`], gated on `-lv`.
 pub fn debug(stream: Stream, indent_next: bool, msg: &str) {
     if active(stream) {
         message_text(DEBUG_TYPE, stream, indent_next, msg);
