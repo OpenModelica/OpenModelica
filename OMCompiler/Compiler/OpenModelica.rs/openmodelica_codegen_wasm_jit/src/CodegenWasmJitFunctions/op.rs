@@ -68,6 +68,9 @@ pub(crate) struct CAgg {
 pub(crate) struct CAggSig {
     pub(crate) params: Vec<Option<Arc<CAgg>>>,
     pub(crate) result: Option<Arc<CAgg>>,
+    /// In a definition: the pointer parameters to a struct that nothing changes
+    /// during the call, and its size.
+    pub(crate) inputs: Vec<(usize, u32)>,
 }
 
 impl CFn {

@@ -14,9 +14,6 @@ use std::cell::RefCell;
 struct SizeTable {
     entries: Vec<Sz>,
     index: HashMap<Sz, u32>,
-    /// The tagged offsets the meta records, as `(entry, rel)`.
-    meta_offs: Vec<(u32, u32)>,
-    meta_index: HashMap<(u32, u32), u32>,
 }
 
 thread_local! {
@@ -101,23 +98,6 @@ pub(crate) fn emit_sim_time(ctx: &mut FnCtx) -> Result<()> {
     let rel = ctx.emit_sim_base(0)?;
     ctx.emit(we::Instruction::F64Load(mem_arg(rel, 3)));
     Ok(())
-}
-
-/// `off` as the meta records it ([`openmodelica_sim_meta::resize`]).
-pub(crate) fn meta_off(off: SimOff) -> Result<u32> {
-    let Some(pair) = split_dyn(off) else {
-        return plain_off(off);
-    };
-    TABLE.with(|t| {
-        let mut t = t.borrow_mut();
-        let t = t.as_mut().ok_or("CodegenWasmJit: a resizable offset outside a model")?;
-        let next = u32::try_from(t.meta_offs.len()).map_err(|_| "CodegenWasmJit: too many resizable offsets")?;
-        let k = *t.meta_index.entry(pair).or_insert(next);
-        if k == next {
-            t.meta_offs.push(pair);
-        }
-        Ok(openmodelica_sim_meta::resize::dyn_off(k))
-    })
 }
 
 /// The size `sim_offset` made `off` from.

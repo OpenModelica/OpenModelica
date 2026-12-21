@@ -125,6 +125,7 @@ pub(super) fn call(name: impl Into<String>, params: &[A], result: Option<A>) -> 
             Arc::new(CAggSig {
                 params: structs,
                 result: arr_result.then(base_array),
+                ..CAggSig::default()
             })
         }),
     }))
@@ -767,7 +768,7 @@ pub(super) fn compile_array(ctx: &mut FnCtx, e: &DAE::Exp) -> Result<u32> {
             let Absyn::Path::IDENT { name } = &**path else {
                 return Err(not_lowered("compile_array:function value"));
             };
-            let (outs, results) = super::c_closures::emit_call_values(ctx, name, expLst, &attr.ty)?;
+            let (outs, results) = super::c_closures::emit_call_values(ctx, name, expLst, &attr.ty, &|_| false)?;
             match (outs.first().map(|o| o.as_slice()), results.first()) {
                 (Some([slot]), Some(r)) if value_array(r).is_some() || record_array(r).is_some() => Ok(*slot),
                 _ => Err(not_lowered("compile_array:function value")),
@@ -778,7 +779,7 @@ pub(super) fn compile_array(ctx: &mut FnCtx, e: &DAE::Exp) -> Result<u32> {
             let functions = ctx
                 .c_function(&mangled)
                 .ok_or_else(|| not_lowered("compile_array:306"))?;
-            let outs = c_runtime::emit_function_call_values(ctx, &functions[&mangled], expLst, &attr.ty)?;
+            let outs = c_runtime::emit_function_call_values(ctx, &functions[&mangled], expLst, &attr.ty, &|_| false)?;
             match outs.first().map(|o| o.as_slice()) {
                 Some([slot])
                     if value_array(&functions[&mangled].results[0]).is_some()
@@ -937,7 +938,7 @@ pub(super) fn compile_array(ctx: &mut FnCtx, e: &DAE::Exp) -> Result<u32> {
             if functions[&mangled].results.get(k).and_then(value_array).is_none() {
                 return Err(not_lowered("compile_array:tsub"));
             }
-            let outs = c_runtime::emit_function_call_values(ctx, &functions[&mangled], expLst, &attr.ty)?;
+            let outs = c_runtime::emit_function_call_values(ctx, &functions[&mangled], expLst, &attr.ty, &|j| j == k)?;
             match outs.get(k).map(|o| o.as_slice()) {
                 Some([slot]) => Ok(*slot),
                 _ => Err(not_lowered("compile_array:tsub")),
@@ -3648,6 +3649,24 @@ fn constant_array(ctx: &mut FnCtx, e: &DAE::Exp) -> Result<Option<u32>> {
     Ok(Some(dst))
 }
 
+/// The sizes in the type of the array literal `e`, if all are constant.
+fn constant_dims(e: &DAE::Exp) -> Option<Vec<u32>> {
+    let (DAE::Exp::ARRAY { ty, .. } | DAE::Exp::MATRIX { ty, .. }) = e else {
+        return None;
+    };
+    let (mut ty, mut out) = (ty, Vec::new());
+    while let DAE::Type::T_ARRAY { ty: inner, dims } = &**ty {
+        for d in &**dims {
+            let DAE::Dimension::DIM_INTEGER { integer } = &**d else {
+                return None;
+            };
+            out.push(u32::try_from(*integer).ok()?);
+        }
+        ty = inner;
+    }
+    Some(out)
+}
+
 /// A constant array as C's `_OMC_LIT`: a `base_array_t` over constant data,
 /// with sizes whose count is `OMC_RC_IMMORTAL`; nothing to release.
 fn literal_array(ctx: &mut FnCtx, e: &DAE::Exp) -> Result<Option<u32>> {
@@ -3658,7 +3677,17 @@ fn literal_array(ctx: &mut FnCtx, e: &DAE::Exp) -> Result<Option<u32>> {
     };
     let elem = elem.clone();
     let (mut bytes, mut dims) = (Vec::new(), Vec::new());
-    if !constant_elements(e, &elem, &mut bytes, &mut dims, 0) || dims.len() as u32 != rank || bytes.is_empty() {
+    if !constant_elements(e, &elem, &mut bytes, &mut dims, 0) {
+        return Ok(None);
+    }
+    // The elements of an empty array do not show its other sizes.
+    if bytes.is_empty() {
+        match constant_dims(e) {
+            Some(d) => dims = d,
+            None => return Ok(None),
+        }
+    }
+    if dims.len() as u32 != rank {
         return Ok(None);
     }
     let word = c_layout::ptr_size();

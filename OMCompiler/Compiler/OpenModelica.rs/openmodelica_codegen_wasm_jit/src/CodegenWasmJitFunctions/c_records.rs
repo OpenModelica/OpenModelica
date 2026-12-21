@@ -324,7 +324,7 @@ pub(super) fn compile_struct(ctx: &mut FnCtx, e: &DAE::Exp) -> Result<u32> {
             let Absyn::Path::IDENT { name } = &**path else {
                 return Err(not_lowered("compile_struct:function value"));
             };
-            let (outs, results) = super::c_closures::emit_call_values(ctx, name, expLst, &attr.ty)?;
+            let (outs, results) = super::c_closures::emit_call_values(ctx, name, expLst, &attr.ty, &|_| false)?;
             match (outs.first().map(|o| o.as_slice()), results.first()) {
                 (Some([slot]), Some(r)) if struct_record(r).is_some() => Ok(*slot),
                 _ => Err(not_lowered("compile_struct:function value")),
@@ -335,7 +335,7 @@ pub(super) fn compile_struct(ctx: &mut FnCtx, e: &DAE::Exp) -> Result<u32> {
             let functions = ctx
                 .c_function(&mangled)
                 .ok_or_else(|| not_lowered("compile_struct:222"))?;
-            let outs = c_runtime::emit_function_call_values(ctx, &functions[&mangled], expLst, &attr.ty)?;
+            let outs = c_runtime::emit_function_call_values(ctx, &functions[&mangled], expLst, &attr.ty, &|_| false)?;
             match outs.first().map(|o| o.as_slice()) {
                 Some([slot]) if struct_record(&sig_ty_quiet(&attr.ty)?).is_some() => Ok(*slot),
                 _ => Err(not_lowered("compile_struct:226")),

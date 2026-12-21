@@ -198,7 +198,7 @@ fn compile_for(
     }
     let l32 = openmodelica_sim_meta::Layout::<u32>::build(counts.clone(), flags);
     let layout = l32.try_map(|v| Ok::<_, &str>(SimOff::from(*v)), |v| Ok(SimOff::from(*v)))?;
-    let (mut var_map, _, _) = build_var_map(&vars, &array_runs, &layout, &lz, &dyn_vars, true)?;
+    let mut var_map = build_var_map(&vars, &array_runs, &layout, &lz, &dyn_vars, true)?;
     var_map.generic_calls = Arc::new(
         lst(&sim_code.generic_loop_calls)
             .map(|c| (super::equations::generic_call_index(c), c.clone()))
@@ -284,7 +284,6 @@ fn compile_for(
         sym_patterns,
         jac_dyn,
         jac_tmp,
-        fuse: true,
     };
     // The lists the C templates emit with `contextSimulationDiscrete`. The start
     // value equations are `contextOther`, which has other relations and divisions.
@@ -503,7 +502,6 @@ fn compile_for(
     let done: HashSet<i32> = made.done.iter().copied().collect();
     lowered.retain(|index, _| done.contains(index));
     state.eqs = lowered;
-    state.fuse = done.len() <= FUSE_MAX_EQUATIONS;
     let mut native = Native {
         objects: made.objects,
         missing: Vec::new(),
@@ -924,15 +922,15 @@ pub(super) struct State {
     pub(super) jac_dyn: HashMap<String, (Sz, Vec<Sz>)>,
     /// The number of column variables of these Jacobians, by matrix name.
     pub(super) jac_tmp: HashMap<String, Sz>,
-    /// Whether call sequences repeat the code of their equations rather than
-    /// call their functions; see [`FUSE_MAX_EQUATIONS`].
-    pub(super) fuse: bool,
 }
 
-/// Above this many native equations a call sequence calls the equation
-/// functions instead of repeating their code: the module is then about half
-/// the size, which is what its compile costs in memory and time.
+/// A call sequence of more equations calls the equation functions instead of
+/// repeating their code, which takes less memory and time to compile.
 const FUSE_MAX_EQUATIONS: usize = 50_000;
+
+pub(super) fn fuse(n: usize) -> bool {
+    n <= FUSE_MAX_EQUATIONS
+}
 
 /// One equation in an equation function.
 /// The `base_array_t`s of the equation are released at `_return:`, where an
@@ -1735,7 +1733,11 @@ fn run_workers_with(
         let mut w = Worker {
             module: Backend::Wasm,
             #[cfg(feature = "native")]
-            file: String::new(),
+            stem: String::new(),
+            #[cfg(feature = "native")]
+            ext: "",
+            #[cfg(feature = "llvm")]
+            ops: 0,
             made: Compiled::default(),
         };
         produce(&mut |j| w.compile(j));
@@ -1881,13 +1883,18 @@ pub(super) fn export(name: &str) {
 
 struct Worker {
     module: Backend,
+    /// The path of the files without extension.
     #[cfg(feature = "native")]
-    file: String,
+    stem: String,
+    #[cfg(feature = "native")]
+    ext: &'static str,
+    #[cfg(feature = "llvm")]
+    ops: usize,
     made: Compiled,
 }
 
 impl Worker {
-    /// A worker for the object file `file`, or for its C source.
+    /// A worker for the object files `<stem>*`, or for its C source.
     #[cfg(feature = "native")]
     fn new(prefix: &str, stem: String, target: Target) -> Result<Self> {
         let (module, ext) = match target {
@@ -1906,7 +1913,10 @@ impl Worker {
         };
         Ok(Worker {
             module,
-            file: stem + ext,
+            stem,
+            ext,
+            #[cfg(feature = "llvm")]
+            ops: 0,
             made: Compiled::default(),
         })
     }
@@ -1976,24 +1986,53 @@ impl Worker {
                 Work::Struct(..) => *self.made.declined.entry(decline_key(why)).or_default() += 1,
             },
         }
+        #[cfg(feature = "llvm")]
+        self.bound_module(work.weight());
         self.made.busy += t.elapsed();
+    }
+
+    /// LLVM keeps a module in memory until it is written: writes one with many
+    /// operations and goes on in the next object file.
+    #[cfg(feature = "llvm")]
+    fn bound_module(&mut self, ops: usize) {
+        self.ops += ops;
+        if self.ops < 32 * crate::CodegenWasmJitFunctions::c_systems::split_ops()
+            || !matches!(self.module, Backend::Llvm(_))
+        {
+            return;
+        }
+        if let Ok(next) = llvm::LlvmModule::new(&self.stem) {
+            self.ops = 0;
+            let full = core::mem::replace(&mut self.module, Backend::Llvm(next));
+            self.write(full);
+        }
+    }
+
+    #[cfg(feature = "native")]
+    fn write(&mut self, module: Backend) {
+        let file = match self.made.objects.len() + self.made.unwritten.len() {
+            0 => format!("{}{}", self.stem, self.ext),
+            k => format!("{}_{k}{}", self.stem, self.ext),
+        };
+        let written = match module {
+            Backend::Native(m) => m.write(&file),
+            Backend::C(m) => m.write(&file),
+            #[cfg(feature = "llvm")]
+            Backend::Llvm(m) => m.write(&file),
+            Backend::Wasm => Ok(()),
+        };
+        match written {
+            Ok(()) => self.made.objects.push(file),
+            Err(_) => self.made.unwritten.push(file),
+        }
     }
 
     fn finish(mut self) -> Result<Compiled> {
         let t = openmodelica_wasi::Instant::now();
         #[cfg(feature = "native")]
         if self.made.defined != 0 {
-            let written = match self.module {
-                Backend::Native(m) => m.write(&self.file),
-                Backend::C(m) => m.write(&self.file),
-                #[cfg(feature = "llvm")]
-                Backend::Llvm(m) => m.write(&self.file),
-                Backend::Wasm => Ok(()),
-            };
-            match written {
-                Ok(()) => self.made.objects.push(self.file),
-                Err(_) => self.made.unwritten.push(self.file),
-            }
+            let module = core::mem::replace(&mut self.module, Backend::Wasm);
+            self.write(module);
         }
         self.made.busy += t.elapsed();
         Ok(self.made)
@@ -2237,17 +2276,19 @@ fn check_positions(
         }
         // The new backend can list a variable twice; C's `cref2simvar` finds
         // the last entry.
-        let mut last: HashMap<String, usize> = HashMap::default();
-        for (pos, sv) in lists.iter().flat_map(|list| svs(list)).enumerate() {
-            last.insert(sim_cref_key(&sv.name)?, pos);
-        }
+        let listed = lists
+            .iter()
+            .flat_map(|list| svs(list))
+            .map(|sv| Ok((sim_cref_key(&sv.name)?, sv)))
+            .collect::<Result<Vec<_>>>()?;
+        let mut last: HashMap<&str, usize> = HashMap::with_capacity_and_hasher(listed.len(), Default::default());
+        last.extend(listed.iter().enumerate().map(|(pos, (key, _))| (key.as_str(), pos)));
         let mut seen: HashMap<i32, u32> = HashMap::default();
-        for (pos, sv) in lists.iter().flat_map(|list| svs(list)).enumerate() {
-            let key = sim_cref_key(&sv.name)?;
-            if last.get(&key) != Some(&pos) {
+        for (pos, (key, sv)) in listed.iter().enumerate() {
+            if last.get(key.as_str()) != Some(&pos) {
                 continue;
             }
-            let slot = map.vars.get(&key);
+            let slot = map.vars.get(key);
             if sv.index < 0 {
                 return Err("CodegenNative: variable without an index");
             }

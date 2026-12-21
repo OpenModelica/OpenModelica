@@ -36,22 +36,25 @@ impl ArrayDimsScope {
                         continue;
                     };
                     let n = lst(subscriptLst).count();
+                    if n == 0 {
+                        continue;
+                    }
+                    let Ok(mut key) = sim_cref_key(&sv.name) else {
+                        continue;
+                    };
+                    // The key of the array: without the last subscripts.
+                    key.truncate(key.rfind('[').unwrap_or(key.len()));
+                    if d.contains_key(&key) {
+                        continue;
+                    }
                     let Some(all) = lst(&sv.numArrayElement)
                         .map(|s| s.trim().parse::<u32>().ok())
                         .collect::<Option<Vec<u32>>>()
                     else {
                         continue;
                     };
-                    if n == 0 || all.len() < n {
-                        continue;
-                    }
-                    let dims = all[all.len() - n..].to_vec();
-                    let Ok(base) = openmodelica_frontend_dump::ComponentReferenceBasics::crefStripLastSubs(&sv.name)
-                    else {
-                        continue;
-                    };
-                    if let Ok(key) = sim_cref_key(&base) {
-                        d.entry(key).or_insert(dims);
+                    if all.len() >= n {
+                        d.insert(key, all[all.len() - n..].to_vec());
                     }
                 }
             }

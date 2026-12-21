@@ -34,13 +34,13 @@ use crate::CodegenWasmJitFunctions::{
     emit_resizable_entwined_assign, restore_known_outputs, sim_cref_key, split_elem_key,
 };
 
+use openmodelica_sim_meta::Neg;
 use openmodelica_sim_meta::omclog;
 use openmodelica_sim_meta::simflags;
-use openmodelica_sim_meta::{MetaKind as ResultKind, MetaVar as ResultVar, Neg, VarArray, VarTy, var_filter};
 /// The codegen's layout: its offsets may be tagged (`CodegenWasmJitFunctions::sizes`).
 pub(crate) type SimLayout = openmodelica_sim_meta::Layout<SimOff>;
 
-pub(crate) use openmodelica_wasm_jit::model::{EditableParam, ExtLibrary};
+pub(crate) use openmodelica_wasm_jit::model::ExtLibrary;
 use openmodelica_wasm_jit::sim_driver;
 
 #[path = "CodegenWasmJit/native_fmu.rs"]
