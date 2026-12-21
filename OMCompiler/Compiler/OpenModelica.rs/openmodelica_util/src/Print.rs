@@ -129,53 +129,39 @@ pub fn writeBuf(filename: ArcStr) -> Result<()> {
 }
 
 /// Parse one `/*#modelicaLine [file:lineStart:colStart-lineEnd:colEnd]*/`
-/// marker line, returning `(file, lineStart)`. Mirrors `re_str[0]` in
-/// `PrintImpl__writeBufConvertLines`:
+/// marker line, returning `(file, lineStart)`. The accepted shape is
 ///
-/// * Unix:    `^ */[*]#modelicaLine .([^:]*):([0-9]*):[0-9]*-[0-9]*:[0-9]*.[*]/$`
-/// * Windows: `^ */[*]#modelicaLine .(.:/[^:]*):([0-9]*):[0-9]*-[0-9]*:[0-9]*.[*]/$`
+/// * Unix:    `^ */[*]#modelicaLine .(.*):([0-9]*):[0-9]*-[0-9]*:[0-9]*.[*]/$`
+/// * Windows: `^ */[*]#modelicaLine .(.:/.*):([0-9]*):[0-9]*-[0-9]*:[0-9]*.[*]/$`
 ///   (drive letter included in the file group)
 ///
-/// Like the regex, the digit runs may be empty (strtol of "" yields 0) and
-/// the line must end immediately after the closing `*/`.
+/// The location suffix is matched from the right, so the file may itself
+/// contain colons (e.g. a Linux directory named `model:variant`). The digit
+/// runs may be empty (strtol of "" yields 0) and the line must end
+/// immediately after the closing `*/`.
 fn parse_modelica_line_marker(line: &str) -> Option<(&str, u64)> {
-    fn split_digits(s: &str) -> (&str, &str) {
-        let end = s.bytes().take_while(u8::is_ascii_digit).count();
-        s.split_at(end)
+    fn rsplit_digits(s: &str, sep: char) -> Option<(&str, &str)> {
+        let (head, digits) = s.rsplit_once(sep)?;
+        digits.bytes().all(|b| b.is_ascii_digit()).then_some((head, digits))
     }
     let s = line.trim_start_matches(' ');
     let s = s.strip_prefix("/*#modelicaLine ")?;
     // `.` before the group: the `[` bracket (any single byte in the regex).
     let s = s.get(1..)?;
-    // File group: on Windows `(.:/[^:]*)` — one char, ":/", then up to the
-    // next colon; on Unix `([^:]*)` — up to the first colon.
-    let (file, s) = if cfg!(windows) {
-        let drive_end = s.char_indices().nth(1).map(|(i, _)| i)?;
-        let rest = s.get(drive_end..)?;
-        if !rest.starts_with(":/") {
+    // `.` for the `]` bracket, then the closing `*/` and end of line.
+    let s = s.strip_suffix("*/")?;
+    let s = &s[..s.char_indices().next_back()?.0];
+    let (s, _) = rsplit_digits(s, ':')?;
+    let (s, _) = rsplit_digits(s, '-')?;
+    let (s, _) = rsplit_digits(s, ':')?;
+    let (file, line_digits) = rsplit_digits(s, ':')?;
+    let line_no = line_digits.parse::<u64>().unwrap_or(0); // strtol("") == 0
+    // File group on Windows: one char, then ":/" (the drive prefix).
+    if cfg!(windows) {
+        let drive_end = file.char_indices().nth(1).map(|(i, _)| i)?;
+        if !file[drive_end..].starts_with(":/") {
             return None;
         }
-        let after_colon = drive_end + 1;
-        let path_len = s[after_colon..].find(':')?;
-        s.split_at(after_colon + path_len)
-    } else {
-        let path_len = s.find(':')?;
-        s.split_at(path_len)
-    };
-    let s = s.strip_prefix(':')?;
-    let (line_digits, s) = split_digits(s);
-    let line_no = line_digits.parse::<u64>().unwrap_or(0); // strtol("") == 0
-    let s = s.strip_prefix(':')?;
-    let (_, s) = split_digits(s);
-    let s = s.strip_prefix('-')?;
-    let (_, s) = split_digits(s);
-    let s = s.strip_prefix(':')?;
-    let (_, s) = split_digits(s);
-    // `.` for the `]` bracket, then the closing `*/` and end of line.
-    let mut chars = s.chars();
-    chars.next()?;
-    if chars.as_str() != "*/" {
-        return None;
     }
     Some((file, line_no))
 }
@@ -280,4 +266,52 @@ pub fn writeBufConvertLines(filename: ArcStr) -> Result<()> {
     f.write_all(out.as_bytes())
         .map_err(|_| "Print.writeBufConvertLines: write failed for {filename}")?;
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::parse_modelica_line_marker as parse;
+
+    #[cfg(not(windows))]
+    #[test]
+    fn modelica_line_marker_unix_paths() {
+        assert_eq!(
+            parse("  /*#modelicaLine [/work/model_variant/TraceCoverage.mo:7:5-11:11]*/"),
+            Some(("/work/model_variant/TraceCoverage.mo", 7))
+        );
+        // A colon in a directory name used to truncate the file at that colon
+        // and drop the marker.
+        assert_eq!(
+            parse("/*#modelicaLine [/work/model:variant/TraceCoverage.mo:7:5-11:11]*/"),
+            Some(("/work/model:variant/TraceCoverage.mo", 7))
+        );
+        assert_eq!(parse("/*#modelicaLine [a:b:c.mo:12:1-12:30]*/"), Some(("a:b:c.mo", 12)));
+        // Empty digit runs read as 0, like strtol("").
+        assert_eq!(parse("/*#modelicaLine [f.mo::-:]*/"), Some(("f.mo", 0)));
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn modelica_line_marker_windows_paths() {
+        assert_eq!(
+            parse("/*#modelicaLine [C:/work/model_variant/M.mo:7:5-11:11]*/"),
+            Some(("C:/work/model_variant/M.mo", 7))
+        );
+        assert_eq!(parse("/*#modelicaLine [/work/M.mo:7:5-11:11]*/"), None);
+    }
+
+    #[test]
+    fn modelica_line_marker_rejects_malformed() {
+        for line in [
+            "/*#endModelicaLine*/",
+            "/*#modelicaLine [f.mo:7:5-11:11]*/ trailing",
+            "/*#modelicaLine [f.mo:7:5:11:11]*/",
+            "/*#modelicaLine [f.mo:7x:5-11:11]*/",
+            "/*#modelicaLine [f.mo]*/",
+            "/*#modelicaLine */",
+            "// /*#modelicaLine [f.mo:7:5-11:11]*/",
+        ] {
+            assert_eq!(parse(line), None, "{line}");
+        }
+    }
 }
