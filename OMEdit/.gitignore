@@ -12,11 +12,6 @@
 omedit_config.h
 /OMEditLIB/generatedfiles/
 /OMEditLIB/.qmake.stash
-/OMEditLIB/Debugger/Parser/GDBMIOutput.tokens
-/OMEditLIB/Debugger/Parser/GDBMIOutputLexer.c
-/OMEditLIB/Debugger/Parser/GDBMIOutputLexer.h
-/OMEditLIB/Debugger/Parser/GDBMIOutputParser.c
-/OMEditLIB/Debugger/Parser/GDBMIOutputParser.h
 /OMEditLIB/Debugger/Parser/libGDBMIParser.a
 /OMEditLIB/Makefile
 /OMEditLIB/Makefile.Debug

@@ -38,8 +38,9 @@
  */
 
 #include "GDBMIParser.h"
-#include "GDBMIOutputLexer.h"
-#include "GDBMIOutputParser.h"
+
+#include <cctype>
+#include <cstdlib>
 
 namespace GDBMIParser {
 GDBMIValue::GDBMIValue()
@@ -150,123 +151,7 @@ GDBMIResponse::~GDBMIResponse()
   if (miResultRecord) delete miResultRecord;
 }
 
-static std::list<std::string> lexerErrorsList;
-static void handleLexerError(pANTLR3_BASE_RECOGNIZER recognizer, pANTLR3_UINT8 * tokenNames)
-{
-  pANTLR3_LEXER lexer;
-  pANTLR3_EXCEPTION ex;
-  int type;
-  const char *text = 0;
-  int offset, line;
-//  recognizer->state->error = ANTLR3_TRUE;
-//  recognizer->state->failed = ANTLR3_TRUE;
-
-  // Retrieve some info for easy reading.
-  ex = recognizer->state->exception;
-
-  switch  (recognizer->type)
-  {
-    case  ANTLR3_TYPE_LEXER:
-      lexer = (pANTLR3_LEXER) (recognizer->super);
-      text = (const char*)lexer->input->data;
-      type = ex->type;
-      line = lexer->getLine(lexer);
-      offset = lexer->getCharPositionInLine(lexer)+1;
-      break;
-    default:
-      ANTLR3_FPRINTF(stderr, "Base recognizer function displayRecognitionError called by unknown lexer type - provide override for this function\n");
-      return;
-      break;
-  }
-
-  std::stringstream errorStr;
-  switch (type) {
-    case ANTLR3_NO_VIABLE_ALT_EXCEPTION:
-    default:
-      errorStr << "No viable alternative near token: " << text << " at line " << line << ": at offset " << offset;
-      lexerErrorsList.push_back(errorStr.str());
-      break;
-  }
-}
-
 static std::list<std::string> parserErrorsList;
-/* Error handling based on antlr3baserecognizer.c */
-static void handleParseError(pANTLR3_BASE_RECOGNIZER recognizer, pANTLR3_UINT8 * tokenNames)
-{
-  pANTLR3_PARSER parser;
-  pANTLR3_EXCEPTION ex;
-  pANTLR3_COMMON_TOKEN preToken,nextToken;
-  pANTLR3_TOKEN_STREAM tokenStream;
-  int type;
-  const char *token_text[3] = {0,0,0};
-  int p_offset, n_offset, p_line, n_line;
-  recognizer->state->error = ANTLR3_TRUE;
-  recognizer->state->failed = ANTLR3_TRUE;
-
-  // Retrieve some info for easy reading.
-  ex = recognizer->state->exception;
-
-  switch  (recognizer->type)
-  {
-    case  ANTLR3_TYPE_PARSER:
-      parser = (pANTLR3_PARSER) (recognizer->super);
-      token_text[1] = (const char*) ex->message;
-      type = ex->type;
-      tokenStream = parser->getTokenStream(parser);
-      preToken = tokenStream->_LT(tokenStream,1);
-      nextToken = tokenStream->_LT(tokenStream,2);
-      if (preToken == NULL) preToken = nextToken;
-      p_line = preToken->line;
-      n_line = nextToken->line;
-      p_offset = preToken->charPosition+1;
-      n_offset = nextToken->charPosition;
-      break;
-    default:
-      ANTLR3_FPRINTF(stderr, "Base recognizer function displayRecognitionError called by unknown parser type - provide override for this function\n");
-      return;
-      break;
-  }
-
-  std::stringstream errorStr;
-  switch (type) {
-
-    case ANTLR3_UNWANTED_TOKEN_EXCEPTION:
-    {
-      ANTLR3_COMMON_TOKEN *token = (ANTLR3_COMMON_TOKEN*) ex->token;
-      ANTLR3_STRING *str = token->getText(token);
-      token_text[0] = (const char*) tokenNames[token->type];
-      token_text[1] = token->type == ANTLR3_TOKEN_EOF ? "" : (const char*) str->chars;
-      token_text[2] = (const char*) tokenNames[ex->expecting];
-      errorStr << "Expected token of type " << token_text[0] << ", got '" << token_text[1] << "' of type " << token_text[2] << " at " << p_line << ":" << p_offset << "-" << n_line << ":" << n_offset;
-      parserErrorsList.push_back(errorStr.str());
-      //fprintf(stderr, "ANTLR3_UNWANTED_TOKEN_EXCEPTION Expected token of type %s, got '%s' of type %s at %d:%d-%d:%d\n", token_text[0], token_text[1], token_text[2], p_line, p_offset, n_line, n_offset);fflush(NULL);
-      break;
-    }
-    case ANTLR3_MISSING_TOKEN_EXCEPTION:
-      token_text[0] = (const char*) tokenNames[ex->expecting];
-      errorStr << "Missing token: " << token_text[0] << " at " << p_line << ":" << p_offset << "-" << p_line << ":" << p_offset;
-      parserErrorsList.push_back(errorStr.str());
-      //fprintf(stderr, "ANTLR3_MISSING_TOKEN_EXCEPTION Missing token: %s at %d:%d-%d:%d\n", token_text[0], p_line, p_offset, p_line, p_offset);fflush(NULL);
-      break;
-    case ANTLR3_NO_VIABLE_ALT_EXCEPTION:
-      token_text[0] = preToken->type == ANTLR3_TOKEN_EOF ? "<EOF>" : (const char*)preToken->getText(preToken)->chars;
-      if (preToken->type == ANTLR3_TOKEN_EOF) n_offset = p_offset;
-      errorStr << "No viable alternative near token: " << token_text[0] << " at " << p_line << ":" << p_offset << "-" << n_line << ":" << n_offset;
-      parserErrorsList.push_back(errorStr.str());
-      break;
-    case ANTLR3_MISMATCHED_SET_EXCEPTION:
-    case ANTLR3_EARLY_EXIT_EXCEPTION:
-    case ANTLR3_RECOGNITION_EXCEPTION:
-    default:
-      token_text[2] = (const char*)ex->message;
-      token_text[1] = preToken->type == ANTLR3_TOKEN_EOF ? "" : (const char*)preToken->getText(preToken)->chars;
-      token_text[0] = (const char*) tokenNames[preToken->type];
-      if (preToken->type == ANTLR3_TOKEN_EOF) n_offset = p_offset;
-      errorStr << "Parser error: " << token_text[0] << " near: " << token_text[1] << " (" << token_text[2] << ") " << " at " << p_line << ":" << p_offset << "-" << n_line << ":" << n_offset;
-      parserErrorsList.push_back(errorStr.str());
-      break;
-  }
-}
 
 bool printGDBMIResponse(GDBMIResponse *miResponse)
 {
@@ -404,16 +289,6 @@ void printGDBMIList(GDBMIList *miList)
   }
 }
 
-std::list<std::string> getLexerErrorsList()
-{
-  return lexerErrorsList;
-}
-
-void clearLexerErrorsList()
-{
-  lexerErrorsList.clear();
-}
-
 std::list<std::string> getParserErrorsList()
 {
   return parserErrorsList;
@@ -424,34 +299,254 @@ void clearParserErrorsList()
   parserErrorsList.clear();
 }
 
-GDBMIResponse* parseGDBOutput(const char* output) {
-  pANTLR3_INPUT_STREAM           input;
-  pGDBMIOutputLexer                lex;
-  pANTLR3_COMMON_TOKEN_STREAM    tokens;
-  pGDBMIOutputParser               parser;
+namespace {
 
-  input  = antlr3NewAsciiStringInPlaceStream((pANTLR3_UINT8)output, strlen(output), (pANTLR3_UINT8)"");
-  lex    = GDBMIOutputLexerNew(input);
-  lex->pLexer->rec->displayRecognitionError = handleLexerError;
-  tokens = antlr3CommonTokenStreamSourceNew(ANTLR3_SIZE_HINT, TOKENSOURCE(lex));
-  parser = GDBMIOutputParserNew(tokens);
-  parser->pParser->rec->displayRecognitionError = handleParseError;
+/* Recursive descent parser for one line of GDB/MI output, see
+ * https://sourceware.org/gdb/current/onlinedocs/gdb.html/GDB_002fMI-Output-Syntax.html
+ * Constants and stream records keep their quotes and escapes.
+ */
+class Parser
+{
+public:
+  explicit Parser(const char *data) : mStart(data), mPos(data) {}
+  GDBMIResponse* parseOutput();
+  std::string mError;
+private:
+  const char *mStart;
+  const char *mPos;
 
-  parserErrorsList.clear();
-  GDBMIResponse *retval = parser->output(parser);
-  /* if the parser fails */
-  if (parser->pParser->rec->state->failed)
+  bool fail(const char *expected)
   {
-    parserErrorsList.push_back(output);
-    delete retval;
-    retval = NULL;
+    std::stringstream errorStr;
+    errorStr << "GDB/MI parse error at offset " << (mPos - mStart) << ": expected " << expected;
+    mError = errorStr.str();
+    return false;
   }
-  // Must manually clean up
-  //
-  parser ->free(parser);
-  tokens ->free(tokens);
-  lex    ->free(lex);
-  input  ->close(input);
-  return retval;
+  bool expect(char c, const char *expected)
+  {
+    if (*mPos != c) {
+      return fail(expected);
+    }
+    ++mPos;
+    return true;
+  }
+  bool accept(char c)
+  {
+    if (*mPos != c) {
+      return false;
+    }
+    ++mPos;
+    return true;
+  }
+  void skipNewline()
+  {
+    if (mPos[0] == '\n') {
+      mPos += 1;
+    } else if (mPos[0] == '\r' && mPos[1] == '\n') {
+      mPos += 2;
+    }
+  }
+  bool parseIdentifier(std::string &identifier);
+  bool parseCString(std::string &str);
+  bool parseRecord(GDBMIResultRecord *pRecord);
+  bool parseResult(GDBMIResult *pResult);
+  bool parseValue(GDBMIValue *pValue);
+  bool parseTuple(GDBMITuple *pTuple);
+  bool parseList(GDBMIList *pList);
+};
+
+bool Parser::parseIdentifier(std::string &identifier)
+{
+  const char *start = mPos;
+  if (*mPos != '_' && !isalpha((unsigned char)*mPos)) {
+    return fail("identifier");
+  }
+  while (*mPos == '_' || *mPos == '-' || isalnum((unsigned char)*mPos)) {
+    ++mPos;
+  }
+  identifier.assign(start, mPos - start);
+  return true;
+}
+
+bool Parser::parseCString(std::string &str)
+{
+  const char *start = mPos;
+  if (!expect('"', "string")) {
+    return false;
+  }
+  for (;;) {
+    switch (*mPos) {
+      case '"':
+        ++mPos;
+        str.assign(start, mPos - start);
+        return true;
+      case '\\':
+        if (mPos[1] != '\0') {
+          ++mPos;
+        }
+        break;
+      case '\0':
+      case '\n':
+      case '\r':
+        return fail("closing quote");
+    }
+    ++mPos;
+  }
+}
+
+bool Parser::parseRecord(GDBMIResultRecord *pRecord)
+{
+  if (!parseIdentifier(pRecord->cls)) {
+    return false;
+  }
+  while (accept(',')) {
+    GDBMIResult *pResult = new GDBMIResult;
+    pRecord->miResultsList.push_back(pResult);
+    if (!parseResult(pResult)) {
+      return false;
+    }
+  }
+  return true;
+}
+
+bool Parser::parseResult(GDBMIResult *pResult)
+{
+  if (!parseIdentifier(pResult->variable) || !expect('=', "'='")) {
+    return false;
+  }
+  pResult->miValue = new GDBMIValue;
+  return parseValue(pResult->miValue);
+}
+
+bool Parser::parseValue(GDBMIValue *pValue)
+{
+  switch (*mPos) {
+    case '"':
+      pValue->type = GDBMIValue::ConstantValue;
+      return parseCString(pValue->value);
+    case '{':
+      pValue->type = GDBMIValue::TupleValue;
+      pValue->miTuple = new GDBMITuple;
+      return parseTuple(pValue->miTuple);
+    case '[':
+      pValue->type = GDBMIValue::ListValue;
+      pValue->miList = new GDBMIList;
+      return parseList(pValue->miList);
+    default:
+      return fail("value");
+  }
+}
+
+bool Parser::parseTuple(GDBMITuple *pTuple)
+{
+  ++mPos;
+  if (accept('}')) {
+    return true;
+  }
+  do {
+    GDBMIResult *pResult = new GDBMIResult;
+    pTuple->miResultsList.push_back(pResult);
+    if (!parseResult(pResult)) {
+      return false;
+    }
+  } while (accept(','));
+  return expect('}', "',' or '}'");
+}
+
+bool Parser::parseList(GDBMIList *pList)
+{
+  ++mPos;
+  if (accept(']')) {
+    return true;
+  }
+  pList->type = (*mPos == '"' || *mPos == '{' || *mPos == '[') ? GDBMIList::ValuesList : GDBMIList::ResultsList;
+  do {
+    if (pList->type == GDBMIList::ValuesList) {
+      GDBMIValue *pValue = new GDBMIValue;
+      pList->miValuesList.push_back(pValue);
+      if (!parseValue(pValue)) {
+        return false;
+      }
+    } else {
+      GDBMIResult *pResult = new GDBMIResult;
+      pList->miResultsList.push_back(pResult);
+      if (!parseResult(pResult)) {
+        return false;
+      }
+    }
+  } while (accept(','));
+  return expect(']', "',' or ']'");
+}
+
+/* Output that is not a record, e.g. the output of the program, gives a NoneResponse. */
+GDBMIResponse* Parser::parseOutput()
+{
+  GDBMIResponse *pResponse = new GDBMIResponse;
+  bool ok = true;
+  for (;;) {
+    const char *recordStart = mPos;
+    int token = -1;
+    if (isdigit((unsigned char)*mPos)) {
+      token = atoi(mPos);
+      while (isdigit((unsigned char)*mPos)) {
+        ++mPos;
+      }
+    }
+    const char c = *mPos;
+    if (c == '^') {
+      ++mPos;
+      pResponse->type = GDBMIResponse::ResultRecordResponse;
+      pResponse->miResultRecord = new GDBMIResultRecord;
+      pResponse->miResultRecord->token = token;
+      ok = parseRecord(pResponse->miResultRecord);
+      break;
+    } else if (c == '*' || c == '+' || c == '=') {
+      ++mPos;
+      GDBMIOutOfBandRecord *pRecord = new GDBMIOutOfBandRecord;
+      pResponse->miOutOfBandRecordList.push_back(pRecord);
+      pResponse->type = GDBMIResponse::OutOfBandRecordResponse;
+      pRecord->type = GDBMIOutOfBandRecord::AsyncRecord;
+      /* No token: GDBAdapter handles a record with a token as the response to a command. */
+      pRecord->miResultRecord = new GDBMIResultRecord;
+      if (!(ok = parseRecord(pRecord->miResultRecord))) {
+        break;
+      }
+      skipNewline();
+    } else if (token == -1 && (c == '~' || c == '@' || c == '&')) {
+      ++mPos;
+      GDBMIOutOfBandRecord *pRecord = new GDBMIOutOfBandRecord;
+      pResponse->miOutOfBandRecordList.push_back(pRecord);
+      pResponse->type = GDBMIResponse::OutOfBandRecordResponse;
+      pRecord->type = GDBMIOutOfBandRecord::StreamRecord;
+      pRecord->miStreamRecord = new GDBMIStreamRecord;
+      pRecord->miStreamRecord->type = c == '~' ? GDBMIStreamRecord::ConsoleStream
+                                    : c == '@' ? GDBMIStreamRecord::TargetStream : GDBMIStreamRecord::LogStream;
+      if (!(ok = parseCString(pRecord->miStreamRecord->value))) {
+        break;
+      }
+    } else {
+      mPos = recordStart;
+      break;
+    }
+  }
+  if (!ok) {
+    delete pResponse;
+    return NULL;
+  }
+  return pResponse;
+}
+
+} // namespace
+
+GDBMIResponse* parseGDBOutput(const char* output)
+{
+  Parser parser(output);
+  parserErrorsList.clear();
+  GDBMIResponse *pResponse = parser.parseOutput();
+  if (!pResponse) {
+    parserErrorsList.push_back(parser.mError);
+    parserErrorsList.push_back(output);
+  }
+  return pResponse;
 }
 } // namespace GDBMIParser

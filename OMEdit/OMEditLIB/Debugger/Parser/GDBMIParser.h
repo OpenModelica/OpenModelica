@@ -174,8 +174,6 @@ void printGDBMIValue(GDBMIValue *miValue);
 void printGDBMITuple(GDBMITuple *miTuple);
 void printGDBMIList(GDBMIList *miList);
 
-std::list<std::string> getLexerErrorsList();
-void clearLexerErrorsList();
 std::list<std::string> getParserErrorsList();
 void clearParserErrorsList();
 GDBMIResponse* parseGDBOutput(const char* data);
