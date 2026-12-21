@@ -62,6 +62,7 @@ ScalingTest1.mos \
 inverseTest.mos \
 scalarKinsol.mos \
 timeInvariantLoops.mos \
+tupleDiscreteOutputInLoop.mos \
 tupleMatrixInLoop.mos \
 
 # test that currently fail. Move up when fixed.
