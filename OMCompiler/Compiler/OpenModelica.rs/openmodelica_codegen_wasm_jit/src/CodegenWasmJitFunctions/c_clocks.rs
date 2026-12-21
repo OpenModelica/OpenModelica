@@ -1,6 +1,6 @@
 //! The clocks of `simulationFile_syn` (CodegenC.tpl) in a C model.
 
-use super::c_data::abi::{BASECLOCK_DATA, CLOCK_STATS, DATA, MODEL_DATA, RATIONAL, SIMULATION_INFO, SUBCLOCK_DATA};
+use super::c_data::abi::{BASECLOCK_DATA, CLOCK_STATS, DATA, RATIONAL, SIMULATION_INFO, SUBCLOCK_DATA};
 use super::*;
 use crate::CodegenWasmJit::lst;
 use crate::CodegenWasmJitFunctions::c_layout::{c_offset, c_size};
@@ -99,20 +99,6 @@ fn emit_rational_interval(ctx: &mut FnCtx, base: u32, msg: &str) -> Result<()> {
 pub(crate) fn emit_init_synchronous(ctx: &mut FnCtx, partitions: &[&SimCode::ClockedPartition]) -> Result<()> {
     use DAE::ClockKind as K;
     let f64c = |v: f64| Op::from(I::F64Const(v.into()));
-    ctx.emit_thread_data();
-    ctx.emit(I::LocalGet(0));
-    ctx.emit(Op::PtrLoad(c_offset!(DATA, modelData) as u32));
-    let n_base_clocks = c_offset!(MODEL_DATA, nBaseClocks) as u32;
-    ctx.emit(match long_vty() {
-        VTy::Ptr => Op::PtrLoad(n_base_clocks),
-        _ => I::I32Load(mem_arg(n_base_clocks, 2)).into(),
-    });
-    ctx.emit(Op::CLong(partitions.len() as i32));
-    ctx.emit(Op::CCall(Arc::new(CFn::runtime_owned(
-        "omc_assert_base_clocks",
-        &[VTy::Ptr, long_vty(), long_vty()],
-        None,
-    ))));
     ctx.emit(I::LocalGet(0));
     ctx.emit(Op::PtrLoad(c_offset!(DATA, simulationInfo) as u32));
     calloc(ctx, partitions.len(), base_size());

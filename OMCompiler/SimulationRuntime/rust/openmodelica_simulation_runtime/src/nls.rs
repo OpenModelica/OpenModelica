@@ -150,8 +150,8 @@ fn scratch(sys: &NONLINEAR_SYSTEM_DATA) -> *mut Scratch {
 // ---------------------------------------------------------------------------
 
 unsafe extern "C" {
-    /// `residualFunc` under `threadData`'s jump buffer, so a violated assertion in
-    /// the model comes back as -1 instead of unwinding past Rust frames.
+    /// `residualFunc` at an error stage; a violated assertion in the model comes
+    /// back raised.
     fn omr_protected_residual(
         f: unsafe extern "C" fn(*mut RESIDUAL_USERDATA, *const f64, *mut f64, *const c_int),
         user: *mut RESIDUAL_USERDATA,
@@ -479,7 +479,8 @@ pub fn initialize_nonlinear_systems(data: *mut DATA, thread_data: *mut threadDat
         sys.logActive = 1;
 
         if sys.residualFunc.is_none() && sys.strictTearingFunctionCall.is_none() {
-            crate::throw(thread_data, "residual function pointer is invalid");
+            crate::raise(thread_data, "residual function pointer is invalid");
+            return;
         }
 
         if sys.jacobianIndex != -1 {
@@ -973,15 +974,6 @@ pub fn install_hooks(data: *mut DATA, thread_data: *mut threadData_t, prefix: &s
         } else {
             crate::equation_info::equation_vars(data, eq)
         }
-    });
-    nls::host::set_trap(|| {
-        // A `--parmodauto` worker has its own jump buffers; the run's threadData is
-        // the main thread's and is only right for the thread that owns it.
-        let mut td = crate::parmod::current_thread_data();
-        if td.is_null() {
-            td = THREAD_DATA.load(core::sync::atomic::Ordering::Relaxed) as *mut threadData_t;
-        }
-        crate::throw(td, "a model error was raised where nothing could absorb it")
     });
     // `-saveInitialGuess_system` writes a `.mat`, which only a standalone run has.
     #[cfg(feature = "standalone")]

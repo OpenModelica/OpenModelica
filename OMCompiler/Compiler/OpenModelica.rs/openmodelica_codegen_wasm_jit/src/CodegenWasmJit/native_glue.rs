@@ -469,7 +469,7 @@ pub(super) fn glue(
         ] {
             let mut b = Body::new(&vec![VTy::Ptr; params]);
             b.call("omc_no_optimica", &[], None);
-            b.op(I::I32Const(0));
+            b.op(I::I32Const(-1));
             work.push(b.job(format!("{prefix}_{name}"), Some(VTy::I32)));
         }
     } else if let Some(jobs) = part(prefix, "optimization", || optimization_jobs(sim_code, prefix, state)) {

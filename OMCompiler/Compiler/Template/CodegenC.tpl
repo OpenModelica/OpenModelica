@@ -348,7 +348,6 @@ template functionInitSynchronous(list<ClockedPartition> clockedPartitions, Strin
   /* Initializes the clocks of model. */
   void <%symbolName(modelNamePrefix,"function_initSynchronous")%>(DATA *data, threadData_t *threadData)
   {
-    assertStreamPrint(threadData, data->modelData->nBaseClocks==<%listLength(clockedPartitions)%>, "Number of base clocks doesn't match number of clocks that are initialized! Code generation error!");
     data->simulationInfo->baseClocks = (BASECLOCK_DATA*) calloc(<%listLength(clockedPartitions)%>, sizeof(BASECLOCK_DATA));
 
     <%body%>
@@ -472,7 +471,7 @@ template functionUpdateSynchronous(list<ClockedPartition> clockedPartitions, Str
     switch (base_idx) {
       <%body%>
       default:
-        throwStreamPrint(NULL, "Internal Error: unknown base partition %ld", base_idx);
+        raiseStreamPrint(threadData, "Internal Error: unknown base partition %ld", base_idx);
         break;
     }
   }
@@ -537,7 +536,7 @@ case <%base_idx%>:
   switch (sub_idx) {
     <%subCases%>
     default:
-      throwStreamPrint(NULL, "Internal Error: unknown sub-clock partition %ld", sub_idx);
+      raiseStreamPrint(threadData, "Internal Error: unknown sub-clock partition %ld", sub_idx);
       ret = 1;
       break;
   }
@@ -596,7 +595,7 @@ template functionSystemsSynchronous(list<ClockedPartition> clockedPartitions, St
     switch (base_idx) {
       <%baseCases%>
       default:
-        throwStreamPrint(NULL, "Internal Error: unknown base-clock partition %ld", base_idx);
+        raiseStreamPrint(threadData, "Internal Error: unknown base-clock partition %ld", base_idx);
         ret = 1;
         break;
     }
@@ -1470,7 +1469,6 @@ template simulationFile(SimCode simCode, String guid, String isModelExchangeFMU)
       omc_assert_warning_withEquationIndexes = omc_assert_warning_simulation_withEquationIndexes;
       omc_assert_warning = omc_assert_warning_simulation;
       omc_terminate = omc_terminate_simulation;
-      omc_throw = omc_throw_simulation;
 
       int res;
       DATA data;
@@ -1599,7 +1597,6 @@ template functionInitializeDataStruc(ModelInfo modelInfo, String fileNamePrefix,
   %>
   void <%symbolName(modelNamePrefix,"setupDataStruc")%>(DATA *data, threadData_t *threadData)
   {
-    assertStreamPrint(threadData,0!=data, "Error while initialize Data");
     threadData->simulationData = data;
     data->callback = &<%symbolName(modelNamePrefix,"callback")%>;
     <%populateModelInfo(modelInfo, fileNamePrefix, guid, isModelExchangeFMU)%>
@@ -2267,7 +2264,6 @@ template functionInitialMixedSystemsTemp(list<SimEqSystem> allEquations)
      case eq as SES_MIXED(__) then
      let size = listLength(discVars)
      <<
-     assertStreamPrint(NULL, nMixedSystems > <%indexMixedSystem%>, "Internal Error: nMixedSystems mismatch!");
      mixedSystemData[<%indexMixedSystem%>].equationIndex = <%index%>;
      mixedSystemData[<%indexMixedSystem%>].size = <%size%>;
      mixedSystemData[<%indexMixedSystem%>].solveContinuousPart = updateContinuousPart<%index%>;
@@ -3752,7 +3748,6 @@ template functionInitialStateSets(SimCode simCode, list<SimCode.StateSet> stateS
       let statesvars = (states |> s hasindex i2 fromindex 0 => 'statesetData[<%i1%>].states[<%i2%>] = &<%crefVarInfo( s)%>;' ;separator="\n")
       let statescandidatesvars = (statescandidates |> cstate hasindex i2 fromindex 0 => 'statesetData[<%i1%>].statescandidates[<%i2%>] = &<%crefVarInfo( cstate)%>;' ;separator="\n")
       <<
-      assertStreamPrint(NULL, nStateSets > <%i1%>, "Internal Error: nStateSets mismatch!");
       statesetData[<%i1%>].nCandidates = <%nCandidates%>;
       statesetData[<%i1%>].nStates = <%nStates%>;
       statesetData[<%i1%>].nDummyStates = <%nCandidates%>-<%nStates%>;
@@ -7207,7 +7202,7 @@ case eqn as SES_ENTWINED_ASSIGN(direction = 0) then
     {
     <%(single_calls |> call hasindex i0 => entwinedSingleCall(call, i0, context, &varDecls, &varFrees, &auxFunction, modelNamePrefix); separator="\n")%>
       default:
-        throwStreamPrint(NULL, "Call index %d at pos %d unknown for: <%modelicaLine(eqInfo(eq))%>", call_order[i], i);
+        raiseStreamPrint(threadData, "Call index %d at pos %d unknown for: <%modelicaLine(eqInfo(eq))%>", call_order[i], i);
         break;
     }
   }
@@ -8112,7 +8107,7 @@ template optimizationComponents( list<DAE.ClassAttributes> classAttributes ,SimC
 ::=
   match classAttributes
     case {} then
-      let fail = 'throwStreamPrint(NULL, "The model was not compiled with -g=Optimica and the corresponding goal function. The optimization solver cannot be used.");<%\n%>return 0;'
+      let fail = 'omc_no_optimica();<%\n%>return -1;'
       <<
       int <%symbolName(modelNamePrefixStr,"mayer")%>(DATA* data, modelica_real** res,short *i) {
         <%fail%>

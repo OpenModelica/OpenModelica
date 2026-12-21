@@ -91,8 +91,8 @@ fn in_state<'a>(c: *mut c_void, func: &str, me: u32, cs: u32) -> Option<Comp<'a>
 }
 
 impl Component {
-    /// An `Error` from a call that only fails on an assertion, reported as C's
-    /// `longjmp` catch reports it.
+    /// An `Error` from a call that only fails on an assertion, reported as C
+    /// reports it.
     fn asserted(&self, call: &str, s: Status) -> c_int {
         if s == Status::Error {
             self.n

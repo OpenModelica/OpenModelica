@@ -51,10 +51,10 @@ const GB_MINIMAL_STEP_SIZE: f64 = 1e-20;
 const GB_TOLERANCE_SCALING_SAFETY: f64 = 0.2;
 
 /// What [`Gbode::new`] fails with after reporting the error as C's
-/// `throwStreamPrint` does.
+/// `raiseStreamPrint` does.
 pub const SETUP_THROWN: &str = "gbode setup failed";
 
-/// C's `throwStreamPrint` during `gbode_allocateData`.
+/// C's `raiseStreamPrint` during `gbode_allocateData`.
 fn setup_throw(msg: &str) -> String {
     omclog::debug(omclog::ASSERT, false, msg);
     String::from(SETUP_THROWN)

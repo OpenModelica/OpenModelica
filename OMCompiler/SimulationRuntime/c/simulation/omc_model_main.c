@@ -75,7 +75,6 @@ int omc_model_main(int argc, char **argv, void (*setupDataStruc)(DATA*, threadDa
   omc_assert_warning_withEquationIndexes = omc_assert_warning_simulation_withEquationIndexes;
   omc_assert_warning = omc_assert_warning_simulation;
   omc_terminate = omc_terminate_simulation;
-  omc_throw = omc_throw_simulation;
 
   int res;
   DATA data;

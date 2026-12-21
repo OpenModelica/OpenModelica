@@ -195,8 +195,7 @@ impl CEngine {
     }
 
     /// Whether a model error raised now is one of the open region's to absorb.
-    /// Outside every region it is what C's outermost `MMC_TRY_INTERNAL` would not
-    /// catch either, and ends the run. So does one in event handling, which has
+    /// Outside every region nothing in C retries it either, and it ends the run. So does one in event handling, which has
     /// nothing left to retry from.
     fn error_absorbed(stage: i32) -> bool {
         use openmodelica_nls as nls;
@@ -240,7 +239,7 @@ impl CEngine {
         self.rt.local(1).timeValue = t;
     }
 
-    /// Call one `data->callback` entry point under the shim's jump buffer. A
+    /// Call one `data->callback` entry point at the region's error stage. A
     /// callback the model left null is nothing to do — C's own runtime skips the
     /// optional ones the same way.
     fn call_cb(&mut self, f: Option<unsafe extern "C" fn(*mut DATA, *mut threadData_t) -> c_int>) -> Result<()> {
@@ -275,8 +274,8 @@ impl CEngine {
             self.mark_hit();
             return Ok(());
         }
-        // The reason is already on the log, from `omr_assert_report`; naming it C's
-        // own `longjmp` is what makes the driver print the initialization notice.
+        // The reason is already on the log, from `omr_assert_report`; naming it a
+        // model error is what makes the driver print the initialization notice.
         Err(driver::ASSERT_ERR)
     }
 

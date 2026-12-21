@@ -159,15 +159,11 @@ void Equation::execute_tasks(Equation* tasks, size_t count) {
     threadData_t* const main_thread_data = tasks[0].threadData;
     threadData_t* const td = thread_data_of_this_thread(main_thread_data);
 
-    /* An error must not leave through the frames of the scheduler, and a worker
-       has nowhere to jump to: land here and let the evaluation report it. */
+    /* A MetaModelica fail() must not leave through the frames of the scheduler,
+       and a worker has nowhere to jump to: land here and pass it on below. */
     jmp_buf           here;
-    jmp_buf* const    old_simulation = td->simulationJumpBuffer;
-    jmp_buf* const    old_global = td->globalJumpBuffer;
     jmp_buf* const    old_mmc = td->mmc_jumper;
     const errorStage  old_stage = td->currentErrorStage;
-    td->simulationJumpBuffer = &here;
-    td->globalJumpBuffer = &here;
     td->mmc_jumper = &here;
     td->currentErrorStage = evaluation_error_stage;
     *omc_solveContinuous(tasks[0].data, td) = evaluation_solve_continuous;
@@ -181,8 +177,6 @@ void Equation::execute_tasks(Equation* tasks, size_t count) {
         evaluation_failed.store(true, std::memory_order_relaxed);
     }
 
-    td->simulationJumpBuffer = old_simulation;
-    td->globalJumpBuffer = old_global;
     td->mmc_jumper = old_mmc;
     td->currentErrorStage = old_stage;
 
@@ -226,8 +220,7 @@ void Equation::end_evaluation(threadData_t* threadData) {
     }
     if (evaluation_failed.load(std::memory_order_relaxed)) {
         evaluation_failed.store(false, std::memory_order_relaxed);
-        /* The message was given where the error happened. */
-        omc_throw_again(threadData);
+        OMC_THROW_INTERNAL();
     }
 }
 
