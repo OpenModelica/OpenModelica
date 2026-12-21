@@ -1666,8 +1666,8 @@ impl EvalSelection {
 
 /// Whether the model is in a discrete evaluation, where the held values refresh.
 fn discrete_call(data: *mut DATA) -> bool {
-    let si = unsafe { &*(*data).simulationInfo };
-    si.discreteCall != 0 && si.solveContinuous == 0
+    let si = unsafe { &mut *(*data).simulationInfo };
+    si.discreteCall != 0 && *crate::parmod::solve_continuous(si) == 0
 }
 
 fn math_pre(data: *mut DATA, index: modelica_integer) -> *mut f64 {

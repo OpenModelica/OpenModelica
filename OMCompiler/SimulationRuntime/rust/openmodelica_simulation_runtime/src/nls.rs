@@ -305,7 +305,7 @@ impl CState {
 impl nls::NlsState for CState {
     fn relation_mode(&self) -> u32 {
         let si = self.info();
-        if si.solveContinuous != 0 {
+        if *crate::parmod::solve_continuous(si) != 0 {
             0
         } else if si.initial != 0 {
             2
@@ -320,7 +320,7 @@ impl nls::NlsState for CState {
         // `discreteCall` alone, as C's solve does: a `when` body inside the
         // system is gated on it and still runs at an event.
         let si = self.info();
-        si.solveContinuous = (mode == 0) as modelica_boolean;
+        *crate::parmod::solve_continuous(si) = (mode == 0) as modelica_boolean;
         if mode != 0 {
             si.discreteCall = 1;
         }
@@ -748,7 +748,7 @@ pub extern "C" fn solve_nonlinear_system(data: *mut DATA, thread_data: *mut thre
 
     // C's `noThrowDivZero`, raised over the solve and lowered at its end — which is
     // the only place a run lowers it again.
-    si.noThrowDivZero = 1;
+    *crate::parmod::no_throw_div_zero(si) = 1;
     // The shared solver records a solution only outside a Jacobian assembly, which
     // it reads from its own context slot; publish C's. Before the driver's first
     // `setContext` the field is still 0 (`UNKNOWN`), where C stands at `ALGEBRAIC`.
@@ -881,8 +881,8 @@ pub extern "C" fn solve_nonlinear_system(data: *mut DATA, thread_data: *mut thre
     if ret == 1 {
         sys.numberOfFailures += 1;
     }
-    si.noThrowDivZero = 0;
-    si.solveContinuous = 0;
+    *crate::parmod::no_throw_div_zero(si) = 0;
+    *crate::parmod::solve_continuous(si) = 0;
     check_nonlinear_solution(data, 1, sys_number)
 }
 

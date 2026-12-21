@@ -710,6 +710,7 @@ pub fn initialize_data_struc(data: *mut DATA, thread_data: *mut threadData_t) {
     md.modelDataXml.functionNames = core::ptr::null_mut();
     md.modelDataXml.equationInfo = core::ptr::null_mut();
     si.extObjs = calloc((md.nExtObjs as usize).max(1));
+    si.workerSolveFlags = core::ptr::null_mut();
 
     si.chatteringInfo.numEventLimit = 1000;
     si.chatteringInfo.lastTimes = calloc(si.chatteringInfo.numEventLimit as usize);
@@ -954,6 +955,7 @@ pub fn free_data_struc(data: *mut DATA, thread_data: *mut threadData_t) {
         free(&mut si.analyticJacobians);
     }
     free(&mut si.extObjs);
+    free(&mut si.workerSolveFlags);
     free(&mut si.chatteringInfo.lastTimes);
 
     for p in [

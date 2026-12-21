@@ -1553,6 +1553,8 @@ void initializeDataStruc(DATA *data, threadData_t *threadData)
     return;
   }
 
+  data->simulationInfo->workerSolveFlags = NULL;
+
   /* Index map for array variables */
   allocateArrayIndexMaps(data->modelData, data->simulationInfo, threadData);
   computeVarIndices(data->simulationInfo, data->modelData);
@@ -1803,6 +1805,9 @@ void deInitializeDataStruc(DATA *data)
 {
   size_t i = 0;
 
+  free(data->simulationInfo->workerSolveFlags);
+  data->simulationInfo->workerSolveFlags = NULL;
+
   /* prepare RingBuffer */
   for(i=0; i<SIZERINGBUFFER; i++)
   {
@@ -2003,7 +2008,7 @@ modelica_boolean GreaterEqZC(double a, double b, double a_nominal, double b_nomi
 modelica_integer _event_integer(modelica_real x, modelica_integer index, DATA *data)
 {
   modelica_real value;
-  if(data->simulationInfo->discreteCall && !data->simulationInfo->solveContinuous)
+  if(data->simulationInfo->discreteCall && !omc_solveContinuousOfThread(data))
   {
     data->simulationInfo->mathEventsValuePre[index] = floor(x);
   }
@@ -2025,7 +2030,7 @@ modelica_integer _event_integer(modelica_real x, modelica_integer index, DATA *d
 modelica_real _event_floor(modelica_real x, modelica_integer index, DATA *data)
 {
   modelica_real value;
-  if(data->simulationInfo->discreteCall && !data->simulationInfo->solveContinuous)
+  if(data->simulationInfo->discreteCall && !omc_solveContinuousOfThread(data))
   {
     data->simulationInfo->mathEventsValuePre[index] = x;
   }
@@ -2047,7 +2052,7 @@ modelica_real _event_floor(modelica_real x, modelica_integer index, DATA *data)
 modelica_real _event_ceil(modelica_real x, modelica_integer index, DATA *data)
 {
   modelica_real value;
-  if(data->simulationInfo->discreteCall && !data->simulationInfo->solveContinuous)
+  if(data->simulationInfo->discreteCall && !omc_solveContinuousOfThread(data))
   {
     data->simulationInfo->mathEventsValuePre[index] = x;
   }
@@ -2066,7 +2071,7 @@ modelica_real _event_ceil(modelica_real x, modelica_integer index, DATA *data)
  */
 modelica_integer _event_mod_integer(modelica_integer x1, modelica_integer x2, modelica_integer index, DATA *data, threadData_t *threadData)
 {
-  if(data->simulationInfo->discreteCall && !data->simulationInfo->solveContinuous)
+  if(data->simulationInfo->discreteCall && !omc_solveContinuousOfThread(data))
   {
     data->simulationInfo->mathEventsValuePre[index] = (modelica_real)x1;
     data->simulationInfo->mathEventsValuePre[index+1] = (modelica_real)x2;
@@ -2086,7 +2091,7 @@ modelica_real _event_mod_real(modelica_real x1, modelica_real x2, modelica_integ
 {
   modelica_real value;
 
-  if(data->simulationInfo->discreteCall && !data->simulationInfo->solveContinuous)
+  if(data->simulationInfo->discreteCall && !omc_solveContinuousOfThread(data))
   {
     data->simulationInfo->mathEventsValuePre[index] = x1;
     data->simulationInfo->mathEventsValuePre[index+1] = x2;
@@ -2109,7 +2114,7 @@ modelica_real _event_mod_real(modelica_real x1, modelica_real x2, modelica_integ
 modelica_integer _event_div_integer(modelica_integer x1, modelica_integer x2, modelica_integer index, DATA *data, threadData_t *threadData)
 {
   modelica_integer value1, value2;
-  if(data->simulationInfo->discreteCall && !data->simulationInfo->solveContinuous)
+  if(data->simulationInfo->discreteCall && !omc_solveContinuousOfThread(data))
   {
     data->simulationInfo->mathEventsValuePre[index] = (modelica_real)x1;
     data->simulationInfo->mathEventsValuePre[index+1] = (modelica_real)x2;
@@ -2134,7 +2139,7 @@ modelica_integer _event_div_integer(modelica_integer x1, modelica_integer x2, mo
 modelica_real _event_div_real(modelica_real x1, modelica_real x2, modelica_integer index, DATA *data, threadData_t *threadData)
 {
   modelica_real value1, value2;
-  if(data->simulationInfo->discreteCall && !data->simulationInfo->solveContinuous)
+  if(data->simulationInfo->discreteCall && !omc_solveContinuousOfThread(data))
   {
     data->simulationInfo->mathEventsValuePre[index] = x1;
     data->simulationInfo->mathEventsValuePre[index+1] = x2;

@@ -405,7 +405,7 @@ pub extern "C" fn solve_linear_system(
         ls.size.max(0) as u32,
         ls.nnz.max(0) as u32,
     );
-    si.noThrowDivZero = 1;
+    *crate::parmod::no_throw_div_zero(si) = 1;
     let method = si.lsMethod;
     let success = if ls.useSparseSolver != 0 {
         if si.lssMethod != LSS_KLU {

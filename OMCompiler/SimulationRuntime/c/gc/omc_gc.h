@@ -113,6 +113,7 @@ typedef struct threadData_s {
   /* Set only while an external function runs: its ModelicaError must land at
      the wrapper, not the solver. */
   OMC_W(jmp_buf *externalJumpBuffer);
+  int solveFlagsIndex; /* 0: the flags in SIMULATION_INFO; i: workerSolveFlags[i-1] */
 } threadData_t;
 
 typedef threadData_t OpenModelica_threadData_ThreadData;

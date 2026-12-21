@@ -37,6 +37,7 @@
 #include "util/doubleEndedList.h"
 #include "util/list.h"
 #include "util/omc_error.h"
+#include "util/omc_init.h"
 #include "util/rational.h"
 #include "util/ringbuffer.h"
 #include "util/rtclock.h"
@@ -904,6 +905,20 @@ typedef struct SPATIAL_DISTRIBUTION_DATA {
   modelica_boolean needsHistory;
 } SPATIAL_DISTRIBUTION_DATA;
 
+/* The size of a cache line the runtime assumes when it keeps the data of two threads apart. */
+#define OMC_CACHE_LINE_SIZE 64
+
+/* The solve flags of one worker thread. A solve writes them, so each has its own cache line. */
+typedef struct SOLVE_FLAGS
+{
+  modelica_boolean solveContinuous;
+  modelica_boolean noThrowDivZero;
+  char padding[OMC_CACHE_LINE_SIZE - 2 * sizeof(modelica_boolean)];
+} SOLVE_FLAGS;
+
+/* Fails to compile if SOLVE_FLAGS is not exactly one cache line (C and C++, no static_assert needed). */
+typedef char omc_solve_flags_is_one_cache_line[sizeof(SOLVE_FLAGS) == OMC_CACHE_LINE_SIZE ? 1 : -1];
+
 typedef struct SIMULATION_INFO
 {
   modelica_real startTime;             /* Start time of the simulation */
@@ -947,6 +962,8 @@ typedef struct SIMULATION_INFO
   modelica_boolean discreteStateChanged; /* true if the last updateDiscreteSystem moved a discrete variable or a relation */
   modelica_boolean simulationSuccess;  /* =0 the simulation run successful, otherwise an error code is set */ // FIXME why is this a boolean?
   modelica_boolean sampleActivated;    /* true if a sample expresion is going to be actived */
+  /* These two belong to the thread that runs the simulation; read and write them with
+     omc_solveContinuous() and omc_noThrowDivZero(), a worker of a parallel evaluation has its own. */
   modelica_boolean solveContinuous;    /* true during continuous integration to avoid zero-crossings jumps */
   modelica_boolean noThrowDivZero;     /* true if solving nonlinear system to avoid THROW for division by zero */
   modelica_boolean noThrowAsserts;     /* true if asserts can be ignored, e.g. when searching for an event location */
@@ -1071,6 +1088,8 @@ typedef struct SIMULATION_INFO
 
   CHATTERING_INFO chatteringInfo;
   CALL_STATISTICS callStatistics;      /* used to store the number of function evaluations */
+
+  OMC_W(SOLVE_FLAGS *workerSolveFlags);       /* one per worker thread of a parallel evaluation, else NULL */
 } SIMULATION_INFO;
 
 /* collects all dynamic model data like the variable-values */
@@ -1110,6 +1129,31 @@ typedef struct DATA
   real_time_sync_t real_time_sync;
 #endif
 } DATA;
+
+/* The solve flags of the calling thread. */
+static inline modelica_boolean* omc_solveContinuous(DATA *data, threadData_t *threadData)
+{
+  SIMULATION_INFO *info = data->simulationInfo;
+  return threadData->solveFlagsIndex == 0 ? &info->solveContinuous : &info->workerSolveFlags[threadData->solveFlagsIndex - 1].solveContinuous;
+}
+
+static inline modelica_boolean* omc_noThrowDivZero(DATA *data, threadData_t *threadData)
+{
+  SIMULATION_INFO *info = data->simulationInfo;
+  return threadData->solveFlagsIndex == 0 ? &info->noThrowDivZero : &info->workerSolveFlags[threadData->solveFlagsIndex - 1].noThrowDivZero;
+}
+
+/* For code that is not passed threadData. */
+static inline modelica_boolean omc_solveContinuousOfThread(DATA *data)
+{
+  SIMULATION_INFO *info = data->simulationInfo;
+  threadData_t *threadData;
+  if (info->workerSolveFlags == NULL) {
+    return info->solveContinuous;
+  }
+  threadData = (threadData_t*)pthread_getspecific(mmc_thread_data_key);
+  return threadData ? *omc_solveContinuous(data, threadData) : info->solveContinuous;
+}
 
 #include "openmodelica_func.h"
 

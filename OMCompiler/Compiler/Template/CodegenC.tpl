@@ -7105,7 +7105,7 @@ template arrayOpInto(Exp exp, Exp destExp, Text dest, Context context, Text &pre
       let a = arrayOperand(b.exp1, true, destExp, dest, expStr, context, &preExp, &varDecls, &varFrees, &auxFunction)
       let sc = daeExp(b.exp2, context, &preExp, &varDecls, &varFrees, &auxFunction)
       let e2str = Util.escapeModelicaStringToCString(ExpressionBasics.dumpExpStr(b.exp2,"\""))
-      'division_real_array_scalar_sim(threadData, &<%a%>, <%sc%>, &<%dest%>, "<%e2str%>", equationIndexes, data->simulationInfo->noThrowDivZero, data->localData[0]->timeValue, initial());'
+      'division_real_array_scalar_sim(threadData, &<%a%>, <%sc%>, &<%dest%>, "<%e2str%>", equationIndexes, *omc_noThrowDivZero(data, threadData), data->localData[0]->timeValue, initial());'
     case DIV_SCALAR_ARRAY(__) then
       let sc = daeExp(b.exp1, context, &preExp, &varDecls, &varFrees, &auxFunction)
       let a = arrayOperand(b.exp2, true, destExp, dest, expStr, context, &preExp, &varDecls, &varFrees, &auxFunction)
