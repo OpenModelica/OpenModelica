@@ -260,12 +260,24 @@ fn model_tables(
     let strings = n(&vars.stringAlgVars)? + (n(&vars.stringParamVars)? + n(&vars.stringAliasVars)?);
     let booleans = n(&vars.boolAlgVars)? + (n(&vars.boolParamVars)? + n(&vars.boolAliasVars)?);
     let states = U::fmuStateValueReferences(sc, false)?;
+    let fmi3 = arrays.is_some();
+    let directional_uses_jacobian_map = fmi3 && Flags::getConfigBool(Flags::NEW_BACKEND.clone())?;
     let maps = [
         ("omc_fmu_realInputs", U::fmuRealVariableNumbers(&vars.inputVars, sc)?),
         ("omc_fmu_realOutputs", U::fmuRealVariableNumbers(&vars.outputVars, sc)?),
         ("omc_fmu_outputDerivatives", U::fmuOutputDerivatives(sc, fmu_type)?),
         ("omc_fmu_initialUnknowns", U::fmuInitialUnknowns(sc, false)?),
         ("omc_fmu_initialKnowns", U::fmuInitialUnknowns(sc, true)?),
+        (
+            "omc_fmu_directionalKnowns",
+            jacobian_vr_map(sc, directional_uses_jacobian_map, true, "FMIDER")?,
+        ),
+        (
+            "omc_fmu_directionalUnknowns",
+            jacobian_vr_map(sc, directional_uses_jacobian_map, false, "FMIDER")?,
+        ),
+        ("omc_fmu_adjointKnowns", jacobian_vr_map(sc, fmi3, false, "FMIDERADJ")?),
+        ("omc_fmu_adjointUnknowns", jacobian_vr_map(sc, fmi3, true, "FMIDERADJ")?),
     ];
     let functions = &sc.modelInfo.functions;
     let external = U::countDynamicExternalFunctions(functions);
@@ -320,6 +332,8 @@ fn model_tables(
             None => w.lit("{0, NULL, NULL}"),
         }
         w.lit(",\n");
+        w.lit(if directional_uses_jacobian_map { "1" } else { "0" });
+        w.lit(", /* FMI 3.0 directional Jacobian map */\n");
         w.lit(if external > 0 {
             "omc_fmu_setExternalFunction"
         } else {
@@ -336,6 +350,27 @@ fn model_tables(
     });
     w.lit("};");
     Ok(())
+}
+
+fn jacobian_vr_map(
+    sc: &Ref<SimCode::SimCode>,
+    enabled: bool,
+    seed_vars: bool,
+    matrix_name: &str,
+) -> Result<List<(i32, i32)>> {
+    let mut map = Vec::new();
+    if enabled {
+        for v in U::fmi3JacobianVariables(sc, seed_vars, &ArcStr::from(matrix_name))?.iter() {
+            // v.index is a Jacobian axis index, not a model variable index.
+            let vr = metamodelica::stringInt(U::getFMI3ValueReference(v, sc)?)?;
+            if vr < 0 {
+                return Err("Negative FMI Jacobian value reference");
+            }
+            map.push((vr, v.index));
+        }
+    }
+    map.sort_unstable_by_key(|&(vr, _)| vr);
+    Ok(map.into_iter().collect())
 }
 
 /// The integers separated by `sep`, `align` to a line, or "0".

@@ -232,9 +232,9 @@ simulate(slice_for); getErrorString();
 //
 // 16:  (LINEAR) index:1 jacobian: true
 // 	variables:
-// index:10: $RZ_9[1] (no alias)  initial: 	arrCref:$RZ_9 index:(11) []
-// index:11: $RZ_9[2] (no alias)  initial: 	no arrCref index:(12) []
-// index:12: $RZ_9[3] (no alias)  initial: 	no arrCref index:(13) []
+// index:10: $RZ_9[1] (no alias)  initial: 	arrCref:$RZ_9 index:(11) [3]
+// index:11: $RZ_9[2] (no alias)  initial: 	no arrCref index:(12) [3]
+// index:12: $RZ_9[3] (no alias)  initial: 	no arrCref index:(13) [3]
 // 	b-vector:
 // 	10:  (SES_RESIZABLE_ASSIGN)  call index: 3
 //
@@ -253,13 +253,13 @@ simulate(slice_for); getErrorString();
 //
 // columnVars(7)
 // ----------------------
-// index:0: $pDER_ALG_LS_JAC_1.x[1] (no alias)  initial: 	arrCref:$pDER_ALG_LS_JAC_1.x index:(1) []
-// index:1: $pDER_ALG_LS_JAC_1.x[2] (no alias)  initial: 	no arrCref index:(2) []
-// index:2: $pDER_ALG_LS_JAC_1.x[3] (no alias)  initial: 	no arrCref index:(3) []
-// index:3: $pDER_ALG_LS_JAC_1.x[4] (no alias)  initial: 	no arrCref index:(4) []
-// index:4: $pDER_ALG_LS_JAC_1.y[1] (no alias)  initial: 	arrCref:$pDER_ALG_LS_JAC_1.y index:(5) []
-// index:5: $pDER_ALG_LS_JAC_1.y[2] (no alias)  initial: 	no arrCref index:(6) []
-// index:6: $pDER_ALG_LS_JAC_1.y[3] (no alias)  initial: 	no arrCref index:(7) []
+// index:0: $pDER_ALG_LS_JAC_1.x[1] (no alias)  initial: 	arrCref:$pDER_ALG_LS_JAC_1.x index:(1) [4]
+// index:1: $pDER_ALG_LS_JAC_1.x[2] (no alias)  initial: 	no arrCref index:(2) [4]
+// index:2: $pDER_ALG_LS_JAC_1.x[3] (no alias)  initial: 	no arrCref index:(3) [4]
+// index:3: $pDER_ALG_LS_JAC_1.x[4] (no alias)  initial: 	no arrCref index:(4) [4]
+// index:4: $pDER_ALG_LS_JAC_1.y[1] (no alias)  initial: 	arrCref:$pDER_ALG_LS_JAC_1.y index:(5) [3]
+// index:5: $pDER_ALG_LS_JAC_1.y[2] (no alias)  initial: 	no arrCref index:(6) [3]
+// index:6: $pDER_ALG_LS_JAC_1.y[3] (no alias)  initial: 	no arrCref index:(7) [3]
 // 	simJac:
 //
 //
@@ -280,9 +280,9 @@ simulate(slice_for); getErrorString();
 //
 // 16:  (LINEAR) index:1 jacobian: true
 // 	variables:
-// index:10: $RZ_9[1] (no alias)  initial: 	arrCref:$RZ_9 index:(11) []
-// index:11: $RZ_9[2] (no alias)  initial: 	no arrCref index:(12) []
-// index:12: $RZ_9[3] (no alias)  initial: 	no arrCref index:(13) []
+// index:10: $RZ_9[1] (no alias)  initial: 	arrCref:$RZ_9 index:(11) [3]
+// index:11: $RZ_9[2] (no alias)  initial: 	no arrCref index:(12) [3]
+// index:12: $RZ_9[3] (no alias)  initial: 	no arrCref index:(13) [3]
 // 	b-vector:
 // 	10:  (SES_RESIZABLE_ASSIGN)  call index: 3
 //
@@ -301,13 +301,13 @@ simulate(slice_for); getErrorString();
 //
 // columnVars(7)
 // ----------------------
-// index:0: $pDER_ALG_LS_JAC_1.x[1] (no alias)  initial: 	arrCref:$pDER_ALG_LS_JAC_1.x index:(1) []
-// index:1: $pDER_ALG_LS_JAC_1.x[2] (no alias)  initial: 	no arrCref index:(2) []
-// index:2: $pDER_ALG_LS_JAC_1.x[3] (no alias)  initial: 	no arrCref index:(3) []
-// index:3: $pDER_ALG_LS_JAC_1.x[4] (no alias)  initial: 	no arrCref index:(4) []
-// index:4: $pDER_ALG_LS_JAC_1.y[1] (no alias)  initial: 	arrCref:$pDER_ALG_LS_JAC_1.y index:(5) []
-// index:5: $pDER_ALG_LS_JAC_1.y[2] (no alias)  initial: 	no arrCref index:(6) []
-// index:6: $pDER_ALG_LS_JAC_1.y[3] (no alias)  initial: 	no arrCref index:(7) []
+// index:0: $pDER_ALG_LS_JAC_1.x[1] (no alias)  initial: 	arrCref:$pDER_ALG_LS_JAC_1.x index:(1) [4]
+// index:1: $pDER_ALG_LS_JAC_1.x[2] (no alias)  initial: 	no arrCref index:(2) [4]
+// index:2: $pDER_ALG_LS_JAC_1.x[3] (no alias)  initial: 	no arrCref index:(3) [4]
+// index:3: $pDER_ALG_LS_JAC_1.x[4] (no alias)  initial: 	no arrCref index:(4) [4]
+// index:4: $pDER_ALG_LS_JAC_1.y[1] (no alias)  initial: 	arrCref:$pDER_ALG_LS_JAC_1.y index:(5) [3]
+// index:5: $pDER_ALG_LS_JAC_1.y[2] (no alias)  initial: 	no arrCref index:(6) [3]
+// index:6: $pDER_ALG_LS_JAC_1.y[3] (no alias)  initial: 	no arrCref index:(7) [3]
 // 	simJac:
 //
 //
@@ -327,9 +327,9 @@ simulate(slice_for); getErrorString();
 //
 // 7:  (LINEAR) index:0 jacobian: true
 // 	variables:
-// index:7: $RZ_5[1] (no alias)  initial: 	arrCref:$RZ_5 index:(8) []
-// index:8: $RZ_5[2] (no alias)  initial: 	no arrCref index:(9) []
-// index:9: $RZ_5[3] (no alias)  initial: 	no arrCref index:(10) []
+// index:7: $RZ_5[1] (no alias)  initial: 	arrCref:$RZ_5 index:(8) [3]
+// index:8: $RZ_5[2] (no alias)  initial: 	no arrCref index:(9) [3]
+// index:9: $RZ_5[3] (no alias)  initial: 	no arrCref index:(10) [3]
 // 	b-vector:
 // 	1:  (SES_RESIZABLE_ASSIGN)  call index: 0
 //
@@ -348,13 +348,13 @@ simulate(slice_for); getErrorString();
 //
 // columnVars(7)
 // ----------------------
-// index:0: $pDER_INI_LS_JAC_1.x[1] (no alias)  initial: 	arrCref:$pDER_INI_LS_JAC_1.x index:(1) []
-// index:1: $pDER_INI_LS_JAC_1.x[2] (no alias)  initial: 	no arrCref index:(2) []
-// index:2: $pDER_INI_LS_JAC_1.x[3] (no alias)  initial: 	no arrCref index:(3) []
-// index:3: $pDER_INI_LS_JAC_1.x[4] (no alias)  initial: 	no arrCref index:(4) []
-// index:4: $pDER_INI_LS_JAC_1.y[1] (no alias)  initial: 	arrCref:$pDER_INI_LS_JAC_1.y index:(5) []
-// index:5: $pDER_INI_LS_JAC_1.y[2] (no alias)  initial: 	no arrCref index:(6) []
-// index:6: $pDER_INI_LS_JAC_1.y[3] (no alias)  initial: 	no arrCref index:(7) []
+// index:0: $pDER_INI_LS_JAC_1.x[1] (no alias)  initial: 	arrCref:$pDER_INI_LS_JAC_1.x index:(1) [4]
+// index:1: $pDER_INI_LS_JAC_1.x[2] (no alias)  initial: 	no arrCref index:(2) [4]
+// index:2: $pDER_INI_LS_JAC_1.x[3] (no alias)  initial: 	no arrCref index:(3) [4]
+// index:3: $pDER_INI_LS_JAC_1.x[4] (no alias)  initial: 	no arrCref index:(4) [4]
+// index:4: $pDER_INI_LS_JAC_1.y[1] (no alias)  initial: 	arrCref:$pDER_INI_LS_JAC_1.y index:(5) [3]
+// index:5: $pDER_INI_LS_JAC_1.y[2] (no alias)  initial: 	no arrCref index:(6) [3]
+// index:6: $pDER_INI_LS_JAC_1.y[3] (no alias)  initial: 	no arrCref index:(7) [3]
 // 	simJac:
 //
 //
@@ -421,13 +421,13 @@ simulate(slice_for); getErrorString();
 //
 // columnVars(7)
 // ----------------------
-// index:0: $pDER_INI_LS_JAC_1.x[1] (no alias)  initial: 	arrCref:$pDER_INI_LS_JAC_1.x index:(1) []
-// index:1: $pDER_INI_LS_JAC_1.x[2] (no alias)  initial: 	no arrCref index:(2) []
-// index:2: $pDER_INI_LS_JAC_1.x[3] (no alias)  initial: 	no arrCref index:(3) []
-// index:3: $pDER_INI_LS_JAC_1.x[4] (no alias)  initial: 	no arrCref index:(4) []
-// index:4: $pDER_INI_LS_JAC_1.y[1] (no alias)  initial: 	arrCref:$pDER_INI_LS_JAC_1.y index:(5) []
-// index:5: $pDER_INI_LS_JAC_1.y[2] (no alias)  initial: 	no arrCref index:(6) []
-// index:6: $pDER_INI_LS_JAC_1.y[3] (no alias)  initial: 	no arrCref index:(7) []
+// index:0: $pDER_INI_LS_JAC_1.x[1] (no alias)  initial: 	arrCref:$pDER_INI_LS_JAC_1.x index:(1) [4]
+// index:1: $pDER_INI_LS_JAC_1.x[2] (no alias)  initial: 	no arrCref index:(2) [4]
+// index:2: $pDER_INI_LS_JAC_1.x[3] (no alias)  initial: 	no arrCref index:(3) [4]
+// index:3: $pDER_INI_LS_JAC_1.x[4] (no alias)  initial: 	no arrCref index:(4) [4]
+// index:4: $pDER_INI_LS_JAC_1.y[1] (no alias)  initial: 	arrCref:$pDER_INI_LS_JAC_1.y index:(5) [3]
+// index:5: $pDER_INI_LS_JAC_1.y[2] (no alias)  initial: 	no arrCref index:(6) [3]
+// index:6: $pDER_INI_LS_JAC_1.y[3] (no alias)  initial: 	no arrCref index:(7) [3]
 // 	Jacobian idx: 1
 // 	15:  (SES_RESIZABLE_ASSIGN)  call index: 1
 //
@@ -440,13 +440,13 @@ simulate(slice_for); getErrorString();
 //
 // columnVars(7)
 // ----------------------
-// index:0: $pDER_ALG_LS_JAC_1.x[1] (no alias)  initial: 	arrCref:$pDER_ALG_LS_JAC_1.x index:(1) []
-// index:1: $pDER_ALG_LS_JAC_1.x[2] (no alias)  initial: 	no arrCref index:(2) []
-// index:2: $pDER_ALG_LS_JAC_1.x[3] (no alias)  initial: 	no arrCref index:(3) []
-// index:3: $pDER_ALG_LS_JAC_1.x[4] (no alias)  initial: 	no arrCref index:(4) []
-// index:4: $pDER_ALG_LS_JAC_1.y[1] (no alias)  initial: 	arrCref:$pDER_ALG_LS_JAC_1.y index:(5) []
-// index:5: $pDER_ALG_LS_JAC_1.y[2] (no alias)  initial: 	no arrCref index:(6) []
-// index:6: $pDER_ALG_LS_JAC_1.y[3] (no alias)  initial: 	no arrCref index:(7) []
+// index:0: $pDER_ALG_LS_JAC_1.x[1] (no alias)  initial: 	arrCref:$pDER_ALG_LS_JAC_1.x index:(1) [4]
+// index:1: $pDER_ALG_LS_JAC_1.x[2] (no alias)  initial: 	no arrCref index:(2) [4]
+// index:2: $pDER_ALG_LS_JAC_1.x[3] (no alias)  initial: 	no arrCref index:(3) [4]
+// index:3: $pDER_ALG_LS_JAC_1.x[4] (no alias)  initial: 	no arrCref index:(4) [4]
+// index:4: $pDER_ALG_LS_JAC_1.y[1] (no alias)  initial: 	arrCref:$pDER_ALG_LS_JAC_1.y index:(5) [3]
+// index:5: $pDER_ALG_LS_JAC_1.y[2] (no alias)  initial: 	no arrCref index:(6) [3]
+// index:6: $pDER_ALG_LS_JAC_1.y[3] (no alias)  initial: 	no arrCref index:(7) [3]
 // 	Jacobian idx: 2
 //
 // 	Jacobian idx: 4
@@ -472,19 +472,19 @@ simulate(slice_for); getErrorString();
 // ========================================
 // algVars (13)
 // ----------------------
-// index:0: x[1] (no alias)  initial: 	arrCref:x index:(1) []
-// index:1: x[2] (no alias)  initial: 	no arrCref index:(2) []
-// index:2: x[3] (no alias)  initial: 	no arrCref index:(3) []
-// index:3: x[4] (no alias)  initial: 	no arrCref index:(4) []
-// index:4: y[1] (no alias)  initial: 	arrCref:y index:(5) []
-// index:5: y[2] (no alias)  initial: 	no arrCref index:(6) []
-// index:6: y[3] (no alias)  initial: 	no arrCref index:(7) []
-// index:7: $RZ_5[1] (no alias)  initial: 	arrCref:$RZ_5 index:(8) []
-// index:8: $RZ_5[2] (no alias)  initial: 	no arrCref index:(9) []
-// index:9: $RZ_5[3] (no alias)  initial: 	no arrCref index:(10) []
-// index:10: $RZ_9[1] (no alias)  initial: 	arrCref:$RZ_9 index:(11) []
-// index:11: $RZ_9[2] (no alias)  initial: 	no arrCref index:(12) []
-// index:12: $RZ_9[3] (no alias)  initial: 	no arrCref index:(13) []
+// index:0: x[1] (no alias)  initial: 	arrCref:x index:(1) [4]
+// index:1: x[2] (no alias)  initial: 	no arrCref index:(2) [4]
+// index:2: x[3] (no alias)  initial: 	no arrCref index:(3) [4]
+// index:3: x[4] (no alias)  initial: 	no arrCref index:(4) [4]
+// index:4: y[1] (no alias)  initial: 	arrCref:y index:(5) [3]
+// index:5: y[2] (no alias)  initial: 	no arrCref index:(6) [3]
+// index:6: y[3] (no alias)  initial: 	no arrCref index:(7) [3]
+// index:7: $RZ_5[1] (no alias)  initial: 	arrCref:$RZ_5 index:(8) [3]
+// index:8: $RZ_5[2] (no alias)  initial: 	no arrCref index:(9) [3]
+// index:9: $RZ_5[3] (no alias)  initial: 	no arrCref index:(10) [3]
+// index:10: $RZ_9[1] (no alias)  initial: 	arrCref:$RZ_9 index:(11) [3]
+// index:11: $RZ_9[2] (no alias)  initial: 	no arrCref index:(12) [3]
+// index:12: $RZ_9[3] (no alias)  initial: 	no arrCref index:(13) [3]
 // functions:
 // -----------
 //

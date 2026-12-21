@@ -1,0 +1,52 @@
+// name: fmi3_adjoint_rectangular_eval.mos
+// keywords: FMI 3.0 adjoint derivatives rectangular Jacobian
+// status: correct
+// teardown_command: rm -rf AdjointWide.fmu AdjointWide.fmutmp/ AdjointTall.fmu AdjointTall.fmutmp/ AdjointWide.log AdjointTall.log AdjointWide_info.json AdjointTall_info.json AdjointWide_FMU.libs AdjointTall_FMU.libs AdjointWide_FMU.makefile AdjointTall_FMU.makefile AdjointWide_external_functions.json AdjointTall_external_functions.json index.html resources
+
+setCommandLineOptions("--newBackend --simCodeTarget=C -d=-disableDirectionalDerivatives"); getErrorString();
+loadString("
+model AdjointWide
+  input Real u(start=0.5);
+  input Real v(start=1);
+  Real x(start=1, fixed=true);
+  output Real y;
+equation
+  der(x) = -2*x + 3*u + 5*v;
+  y = 3*x + 5*u + 7*v;
+end AdjointWide;
+model AdjointTall
+  input Real u(start=0.5);
+  Real x(start=1, fixed=true);
+  output Real y;
+  output Real z;
+equation
+  der(x) = -2*x + 3*u;
+  y = 3*x + 5*u;
+  z = 11*x + 13*u;
+end AdjointTall;
+"); getErrorString();
+buildModelFMU(AdjointWide, version="3.0", fmuType="me"); getErrorString();
+system("\"" + (if getEnvironmentVar("FMPY_TOOL") == "" then "python3" else getEnvironmentVar("FMPY_TOOL")) + "\" ../../check_fmi3_adjoint_derivatives_fmpy.py AdjointWide.fmu wide"); getErrorString();
+buildModelFMU(AdjointTall, version="3.0", fmuType="me"); getErrorString();
+system("\"" + (if getEnvironmentVar("FMPY_TOOL") == "" then "python3" else getEnvironmentVar("FMPY_TOOL")) + "\" ../../check_fmi3_adjoint_derivatives_fmpy.py AdjointTall.fmu tall"); getErrorString();
+
+// Result:
+// true
+// ""
+// true
+// ""
+// "AdjointWide.fmu"
+// "Notification: Building FMU for platform 'static' (1/1).
+// Notification: Finished FMU for platform 'static' (1/1).
+// "
+// PASS: FMI 3 rectangular adjoint derivatives
+// 0
+// ""
+// "AdjointTall.fmu"
+// "Notification: Building FMU for platform 'static' (1/1).
+// Notification: Finished FMU for platform 'static' (1/1).
+// "
+// PASS: FMI 3 rectangular adjoint derivatives
+// 0
+// ""
+// endResult

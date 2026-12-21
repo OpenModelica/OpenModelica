@@ -558,6 +558,18 @@ constant DebugFlag DUMP_SET_BASED_GRAPHS = DEBUG_FLAG(188, "dumpSetBasedGraphs",
   "Dumps information about set based graphs for efficient array handling (only new frontend and new backend).");
 constant DebugFlag MERGE_COMPONENTS = DEBUG_FLAG(189, "mergeComponents", EXTERNAL(), false,
   "Enables automatic merging of components into arrays.");
+constant DebugFlag DUMP_SLICE = DEBUG_FLAG(190, "dumpSlice", EXTERNAL(), false,
+  "Dumps information about the slicing process (pseudo-array causalization).");
+constant DebugFlag VECTORIZE_BINDINGS = DEBUG_FLAG(191, "vectorizeBindings", EXTERNAL(), false,
+  "Turns on vectorization of bindings when scalarization is turned off.");
+constant DebugFlag DUMP_EVENTS = DEBUG_FLAG(192, "dumpEvents", EXTERNAL(), false,
+  "Dumps information about the detected event functions.");
+constant DebugFlag DUMP_RESIZABLE = DEBUG_FLAG(193, "dumpResizable", EXTERNAL(), false,
+  "Dumps information about resizable paremeter handling.");
+constant DebugFlag FMI_ADJOINT_PARAMETERS = DEBUG_FLAG(194, "fmiAdjointParameters", EXTERNAL(), false,
+  "Includes retained Real parameters among the independent variables of FMI 3.0 adjoint derivatives in the new backend. Evaluated and structural parameters are not included.");
+constant DebugFlag FMI_DIRECTIONAL_PARAMETERS = DEBUG_FLAG(195, "fmiDirectionalParameters", EXTERNAL(), false,
+  "Includes retained Real parameters among the independent variables of FMI 3.0 directional derivatives in the new backend. Evaluated and structural parameters are not included.");
 
 public
 // CONFIGURATION FLAGS

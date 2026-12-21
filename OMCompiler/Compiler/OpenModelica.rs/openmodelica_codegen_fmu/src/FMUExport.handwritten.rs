@@ -276,6 +276,11 @@ fn fmi3_model_description(w: &mut TextWriter, sc: &Ref<SimCode::SimCode>, guid: 
         } else {
             "providesDirectionalDerivatives=\"false\""
         };
+        let adjoint = if U::providesAdjointDerivative(sc) {
+            "providesAdjointDerivatives=\"true\""
+        } else {
+            "providesAdjointDerivatives=\"false\""
+        };
         if FMI::isFMIMEType(fmu_type) {
             w.lit("<ModelExchange\n");
             w.indent(2, |w| {
@@ -284,7 +289,8 @@ fn fmi3_model_description(w: &mut TextWriter, sc: &Ref<SimCode::SimCode>, guid: 
                 w.lit("\"\nneedsExecutionTool=\"false\"\ncanBeInstantiatedOnlyOncePerProcess=\"false\"\ncanGetAndSetFMUState=\"true\"\ncanSerializeFMUState=\"true\"\n");
                 w.lit(directional);
                 w.soft_nl();
-                w.lit("providesAdjointDerivatives=\"false\"\nprovidesPerElementDependencies=\"false\"\nneedsCompletedIntegratorStep=\"true\"/>");
+                w.lit(adjoint);
+                w.lit("\nprovidesPerElementDependencies=\"false\"\nneedsCompletedIntegratorStep=\"true\"/>");
             });
         }
         w.soft_nl();
@@ -298,7 +304,8 @@ fn fmi3_model_description(w: &mut TextWriter, sc: &Ref<SimCode::SimCode>, guid: 
                 w.lit("\"\nprovidesIntermediateUpdate=\"false\"\nmightReturnEarlyFromDoStep=\"true\"\ncanReturnEarlyAfterIntermediateUpdate=\"false\"\nhasEventMode=\"true\"\nprovidesEvaluateDiscreteStates=\"false\"\nrecommendedIntermediateInputSmoothness=\"0\"\ncanGetAndSetFMUState=\"true\"\ncanSerializeFMUState=\"true\"\n");
                 w.lit(directional);
                 w.soft_nl();
-                w.lit("providesAdjointDerivatives=\"false\"\nprovidesPerElementDependencies=\"false\"/>");
+                w.lit(adjoint);
+                w.lit("\nprovidesPerElementDependencies=\"false\"/>");
                 Ok(())
             })?;
         }
@@ -311,7 +318,8 @@ fn fmi3_model_description(w: &mut TextWriter, sc: &Ref<SimCode::SimCode>, guid: 
                 w.lit("\"\nneedsExecutionTool=\"false\"\ncanBeInstantiatedOnlyOncePerProcess=\"false\"\ncanGetAndSetFMUState=\"true\"\ncanSerializeFMUState=\"true\"\n");
                 w.lit(directional);
                 w.soft_nl();
-                w.lit("providesAdjointDerivatives=\"false\"\nprovidesPerElementDependencies=\"false\"/>");
+                w.lit(adjoint);
+                w.lit("\nprovidesPerElementDependencies=\"false\"/>");
             });
         }
         w.soft_nl();

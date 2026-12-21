@@ -989,6 +989,7 @@ end SparsityRow;
       FmiDerivatives fmiDerivatives;
       Option<JacobianMatrix> continuousPartialDerivatives;
       Option<JacobianMatrix> initialPartialDerivatives;
+      Option<JacobianMatrix> adjointPartialDerivatives;
       FmiDiscreteStates fmiDiscreteStates;
       FmiInitialUnknowns fmiInitialUnknowns;
       list<FmiArray> fmiArrays;
@@ -1495,6 +1496,11 @@ package SimCodeCodegenUtil
     input DAE.ComponentRef cr;
     output Boolean b;
   end isJacobianColumnCref;
+
+  function isAdjointJacobian
+    input String matrixName;
+    output Boolean isAdjoint;
+  end isAdjointJacobian;
 
   function isContiguousArrayCref
     input DAE.ComponentRef inCref;

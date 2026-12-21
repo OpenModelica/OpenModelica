@@ -11651,6 +11651,7 @@ algorithm
           SimCode.FMIDERIVATIVES(derivatives),
           contPartSimDer,
           initPartSimDer,
+          NONE() /* adjoint derivatives: the old backend never produces an FMIDERADJ jacobian */,
           SimCode.FMIDISCRETESTATES(discreteStates),
           SimCode.FMIINITIALUNKNOWNS(allInitialUnknowns, sortedUnknownCrefs, sortedknownCrefs),
           fmi3ArrayGroups(inModelInfo, derivatives),
@@ -11697,6 +11698,7 @@ else
           SimCode.FMIDERIVATIVES(derivatives),
           contPartSimDer,
           initPartSimDer,
+          NONE(),
           SimCode.FMIDISCRETESTATES(discreteStates),
           SimCode.FMIINITIALUNKNOWNS(allInitialUnknowns, {}, {}),
           fmi3ArrayGroups(inModelInfo),
@@ -12480,6 +12482,62 @@ end getFunctionIndex;
 
 
 
+public function prepareFMI2SimCode
+  "Assign scalar runtime references and exported XML positions independently."
+  input output SimCode.SimCode simCode;
+protected
+  SimCode.ModelInfo modelInfo = simCode.modelInfo;
+  SimCodeVar.SimVars vars = modelInfo.vars;
+  Integer index = 1, fmiIndex = 1;
+  SimCode.HashTableCrefToSimVar ht;
+  list<SimCodeVar.SimVar> outputs = {};
+algorithm
+  // Match CodegenFMUCommon.fmiModelVariables, not the NB unique-index order.
+  (vars.stateVars, index, fmiIndex) := SimCodeCodegenUtil.setVariableIndexHelper(vars.stateVars, index, fmiIndex);
+  (vars.derivativeVars, index, fmiIndex) := SimCodeCodegenUtil.setVariableIndexHelper(vars.derivativeVars, index, fmiIndex);
+  (vars.algVars, index, fmiIndex) := SimCodeCodegenUtil.setVariableIndexHelper(vars.algVars, index, fmiIndex);
+  (vars.discreteAlgVars, index, fmiIndex) := SimCodeCodegenUtil.setVariableIndexHelper(vars.discreteAlgVars, index, fmiIndex);
+  (vars.paramVars, index, fmiIndex) := SimCodeCodegenUtil.setVariableIndexHelper(vars.paramVars, index, fmiIndex);
+  (vars.aliasVars, index, fmiIndex) := SimCodeCodegenUtil.setVariableIndexHelper(vars.aliasVars, index, fmiIndex);
+  (vars.intAlgVars, index, fmiIndex) := SimCodeCodegenUtil.setVariableIndexHelper(vars.intAlgVars, index, fmiIndex);
+  (vars.intParamVars, index, fmiIndex) := SimCodeCodegenUtil.setVariableIndexHelper(vars.intParamVars, index, fmiIndex);
+  (vars.intAliasVars, index, fmiIndex) := SimCodeCodegenUtil.setVariableIndexHelper(vars.intAliasVars, index, fmiIndex);
+  (vars.boolAlgVars, index, fmiIndex) := SimCodeCodegenUtil.setVariableIndexHelper(vars.boolAlgVars, index, fmiIndex);
+  (vars.boolParamVars, index, fmiIndex) := SimCodeCodegenUtil.setVariableIndexHelper(vars.boolParamVars, index, fmiIndex);
+  (vars.boolAliasVars, index, fmiIndex) := SimCodeCodegenUtil.setVariableIndexHelper(vars.boolAliasVars, index, fmiIndex);
+  (vars.stringAlgVars, index, fmiIndex) := SimCodeCodegenUtil.setVariableIndexHelper(vars.stringAlgVars, index, fmiIndex);
+  (vars.stringParamVars, index, fmiIndex) := SimCodeCodegenUtil.setVariableIndexHelper(vars.stringParamVars, index, fmiIndex);
+  (vars.stringAliasVars, index, fmiIndex) := SimCodeCodegenUtil.setVariableIndexHelper(vars.stringAliasVars, index, fmiIndex);
+  vars.stateVars := List.map(vars.stateVars, setFMI2StateInitial);
+  modelInfo.vars := vars;
+  ht := SimCodeCodegenUtil.createCrefToSimVarHT(modelInfo);
+  vars.inputVars := list(BaseHashTable.get(v.name, ht) for v in vars.inputVars);
+  for lst in {vars.stateVars, vars.derivativeVars, vars.algVars, vars.discreteAlgVars,
+              vars.paramVars, vars.aliasVars, vars.intAlgVars, vars.intParamVars,
+              vars.intAliasVars, vars.boolAlgVars, vars.boolParamVars, vars.boolAliasVars,
+              vars.stringAlgVars, vars.stringParamVars, vars.stringAliasVars} loop
+    outputs := List.filterCons(lst, isOutputSimVar, outputs);
+  end for;
+  vars.outputVars := List.sort(outputs, fmiSimVarIndexGt);
+  modelInfo.vars := vars;
+  simCode.modelInfo := modelInfo;
+  simCode.crefToSimVarHT := ht;
+end prepareFMI2SimCode;
+
+protected function fmiSimVarIndexGt
+  input SimCodeVar.SimVar v1;
+  input SimCodeVar.SimVar v2;
+  output Boolean gt = SimCodeCodegenUtil.getVariableFMIIndex(v1) > SimCodeCodegenUtil.getVariableFMIIndex(v2);
+end fmiSimVarIndexGt;
+
+protected function setFMI2StateInitial
+  input output SimCodeVar.SimVar state;
+algorithm
+  if state.isFixed then
+    state.initial_ := SOME(SimCodeVar.EXACT());
+  end if;
+end setFMI2StateInitial;
+
 public function getValueReferenceMapping
   input SimCode.ModelInfo modelInfo;
   output AvlTreeCRToInt.Tree tree;
@@ -12537,6 +12595,10 @@ public function createMinimalFMIModelStructure
    ContinuousStateDerivative entries an FMI 3.0 Model Exchange master cannot
    drive the integration; the InitialUnknowns are mandatory in FMI 2.0 and 3.0."
   input SimCode.ModelInfo modelInfo;
+  input Option<SimCode.JacobianMatrix> adjointPartialDerivatives = NONE()
+    "NB-generated FMIDERADJ matrix, if symbolic adjoint generation succeeded.";
+  input Option<SimCode.JacobianMatrix> continuousPartialDerivatives = NONE()
+    "NB-generated FMIDER matrix, if symbolic forward generation succeeded.";
   output Option<SimCode.FmiModelStructure> outStructure;
 protected
   list<SimCode.FmiUnknown> derivs, outs, initialUnknowns;
@@ -12546,8 +12608,7 @@ algorithm
   outs   := fmiUnknownsWithoutDependencies(modelInfo.vars.outputVars);
 
   // InitialUnknowns according to the FMI specification, but without dependency
-  // information (the new backend FMU export does not compute the FMIDER
-  // Jacobian here). Omitting the dependencies is valid; the importer then
+  // information. Omitting the dependencies is valid; the importer then
   // assumes a dependency on all knowns. The list consists of:
   //  1. outputs with initial = approx or calculated
   //  2. calculatedParameters
@@ -12564,8 +12625,9 @@ algorithm
   outStructure := SOME(SimCode.FMIMODELSTRUCTURE(
     SimCode.FMIOUTPUTS(outs),
     SimCode.FMIDERIVATIVES(derivs),
+    continuousPartialDerivatives,
     NONE(),
-    NONE(),
+    adjointPartialDerivatives,
     SimCode.FMIDISCRETESTATES({}),
     SimCode.FMIINITIALUNKNOWNS(initialUnknowns, {}, {}),
     fmi3ArrayGroups(modelInfo),

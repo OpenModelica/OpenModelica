@@ -131,6 +131,7 @@ fn build_utilities_dylink(crate_dir: &Path, out_dir: &Path, sysroot: &Path, trip
     let builtins = find_wasm_builtins().ok_or("OMC_WASM_BUILTINS not set (CMake provides it)")?;
     let clang = std::env::var("OMC_WASI_CLANG").unwrap_or_else(|_| "clang".to_owned());
     let status = Command::new(&clang)
+        .args(wasi_clang_flags())
         .arg(format!("--target={triple}"))
         .arg(format!("--sysroot={}", sysroot.display()))
         .args(["-O2", "-fPIC", "-nodefaultlibs", "-mexec-model=reactor"])
@@ -173,6 +174,7 @@ fn build_usertab_dylink(out_dir: &Path, sysroot: &Path, triple: &str) -> Result<
     let builtins = find_wasm_builtins().ok_or("OMC_WASM_BUILTINS not set (CMake provides it)")?;
     let clang = std::env::var("OMC_WASI_CLANG").unwrap_or_else(|_| "clang".to_owned());
     let status = Command::new(&clang)
+        .args(wasi_clang_flags())
         .arg(format!("--target={triple}"))
         .arg(format!("--sysroot={}", sysroot.display()))
         .args([
@@ -263,6 +265,14 @@ fn build_external_c_dylink(out_dir: &Path, sysroot: &Path, triple: &str) -> Resu
     std::fs::write(&out, strip_wasm_export(&bytes, "_initialize"))
         .map_err(|e| format!("write ModelicaExternalC dylink: {e}"))?;
     Ok(out)
+}
+
+fn wasi_clang_flags() -> Vec<String> {
+    std::env::var("OMC_WASI_CLANG_FLAGS")
+        .unwrap_or_default()
+        .split_whitespace()
+        .map(str::to_owned)
+        .collect()
 }
 
 /// Remove a single named export from a core wasm module's export section, leaving

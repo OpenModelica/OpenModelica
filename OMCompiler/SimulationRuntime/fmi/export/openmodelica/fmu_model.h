@@ -66,7 +66,12 @@ typedef struct {
   OMC_FMU_VR_MAP outputDerivatives; /* the value reference of the derivative */
   OMC_FMU_VR_MAP initialUnknowns;   /* the index in the FMIDERINIT Jacobian */
   OMC_FMU_VR_MAP initialKnowns;     /* the index in the FMIDERINIT Jacobian */
+  OMC_FMU_VR_MAP directionalKnowns;   /* FMI 3.0: the FMIDER seed index */
+  OMC_FMU_VR_MAP directionalUnknowns; /* FMI 3.0: the FMIDER result index */
+  OMC_FMU_VR_MAP adjointKnowns;       /* FMI 3.0: the FMIDERADJ result index */
+  OMC_FMU_VR_MAP adjointUnknowns;     /* FMI 3.0: the FMIDERADJ seed index */
   OMC_FMU_VR_MAP arrays;            /* FMI 3.0: the number of elements */
+  int fmi3DirectionalUsesJacobianMap;
   /* NULL if the model has no external functions that the importer sets. */
   int (*setExternalFunction)(unsigned int vr, const void *value);
   /* &omc_fmu_co_simulation, or NULL for an FMU without Co-Simulation: its

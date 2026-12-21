@@ -60,6 +60,7 @@
 #if !defined(OMC_NUM_MIXED_SYSTEMS) || OMC_NUM_MIXED_SYSTEMS>0
 #include "../simulation/solver/mixedSystem.h"
 #endif
+#include "../simulation/jacobian_util.h"
 #include "../simulation/solver/delay.h"
 #include "../simulation/solver/spatialDistribution.h"
 #include "../simulation/solver/discrete_changes.h"
@@ -1841,6 +1842,19 @@ ModelInstance* FMIX(Instantiate)(int fmiVersion, fmiXString instanceName, OMC_Fm
     }
   }
 
+  /* allocate memory for the adjoint (vector-Jacobian product) Jacobian used by
+   * fmi3GetAdjointDerivative; only present when the new backend generated it. */
+  comp->_has_jacobian_adjoint = 0;
+  comp->fmiDerJacAdj = NULL;
+  if (comp->fmiVersion == 3 && comp->fmuData->callback->initialPartialFMIDERADJ != NULL)
+  {
+    comp->fmiDerJacAdj = (JACOBIAN*) calloc(1, sizeof(JACOBIAN));
+    if (! comp->fmuData->callback->initialPartialFMIDERADJ(comp->fmuData, comp->threadData, comp->fmiDerJacAdj))
+    {
+      comp->_has_jacobian_adjoint = 1;
+    }
+  }
+
   // int cols = comp->fmiDerJac->sizeCols;
   // int rows = comp->fmiDerJac->sizeRows;
   // printf("\nFMIDER number of rows and colums");
@@ -1933,6 +1947,17 @@ void FMIX(FreeInstance)(fmiXComponent c)
     free(comp->fmiDerJacInitialization->sparsePattern); comp->fmiDerJacInitialization->sparsePattern = NULL;
 
     free(comp->fmiDerJacInitialization); comp->fmiDerJacInitialization=NULL;
+  }
+
+
+  /* Free adjoint jacobian data */
+  if (comp->_has_jacobian_adjoint == 1) {
+    free(comp->fmiDerJacAdj->seedVarsAdj); comp->fmiDerJacAdj->seedVarsAdj = NULL;
+    free(comp->fmiDerJacAdj->resultVarsAdj); comp->fmiDerJacAdj->resultVarsAdj = NULL;
+    free(comp->fmiDerJacAdj->tmpVarsAdj); comp->fmiDerJacAdj->tmpVarsAdj = NULL;
+    freeSparsePattern(comp->fmiDerJacAdj->sparsePattern); comp->fmiDerJacAdj->sparsePattern = NULL;
+    freeSparsePattern(comp->fmiDerJacAdj->sparsePatternT); comp->fmiDerJacAdj->sparsePatternT = NULL;
+    free(comp->fmiDerJacAdj); comp->fmiDerJacAdj=NULL;
   }
 
   free(comp->states); comp->states = NULL;
@@ -3107,7 +3132,6 @@ fmiXStatus FMIX(GetDirectionalDerivative)(fmiXComponent c,
   /***************************************/
   return fmiXOK;
 }
-
 
 
 /***************************************************

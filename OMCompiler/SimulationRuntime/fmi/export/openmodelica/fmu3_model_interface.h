@@ -44,7 +44,6 @@ extern "C" {
 #if defined _MSC_VER || defined __GNUC__
 #pragma pack(push,8)
 #endif
-
 /* ---------------------------------------------------------------------------
  * FMI 3.0 wrapper around the internal model instance
  * ------------------------------------------------------------------------- */
