@@ -116,12 +116,7 @@ pub(crate) fn initial_resizable_analytic_jacobians(
             } else {
                 size_rows.str().to_string()
             };
-            let tmpvars_size = text(|w| {
-                w.try_lines(columns.iter(), |w, it| {
-                    wr!(w; num_scalar_elems_exp(&it.columnVars)?);
-                    Ok(())
-                })
-            })?;
+            let tmpvars_size = jacobian_column_vars_size(columns)?;
             let constant_eqns = join(columns.iter(), "", |it| {
                 if it.constantEqns.is_empty() {
                     Ok("NULL".to_string())
@@ -134,39 +129,8 @@ pub(crate) fn initial_resizable_analytic_jacobians(
             } else {
                 cat!(symbol_name(prefix, "functionJac"), matrixname, "_column").into()
             };
-            let loop_decls = if loops.is_empty() {
-                W::buffer()
-            } else {
-                txt!(
-                    "const modelica_integer _jac_nRowsP = ", &pattern_rows, ";\n"
-                    "const modelica_integer _jac_vbase = _jac_nCols > _jac_nRowsP ? _jac_nCols : _jac_nRowsP;\n"
-                    "const modelica_integer _jac_nVirt = ", &tmpvars_size, ";\n"
-                    "const modelica_integer _jac_nColsV = _jac_vbase + _jac_nVirt;\n"
-                    "int* _jac_vloop = (int*) malloc((_jac_nVirt > 0 ? _jac_nVirt : 1) * sizeof(int));"
-                )
-            };
-            let loop_fill = if loops.is_empty() {
-                W::buffer()
-            } else {
-                let fills = text(|w| {
-                    w.try_iter_idx(loops.iter(), 0, "\n", |w, li, l_| {
-                        resizable_loop_fill(w, l_, li, ctx, &mut pre, &mut l.d(), "")
-                    })
-                })?;
-                txt!(
-                    "{ modelica_integer _i; for (_i = 0; _i < _jac_nVirt; _i++) _jac_vloop[_i] = -1; }\n",
-                    &fills
-                )
-            };
-            let loop_resolve = if loops.is_empty() {
-                W::buffer()
-            } else {
-                txt!(
-                    "resolveLoopPairs(&_sp_pairs, (unsigned int) _jac_nCols, (unsigned int) _jac_nRowsP, (unsigned "
-                    "int) _jac_vbase, (unsigned int) _jac_nVirt, _jac_vloop);\n"
-                    "free(_jac_vloop);"
-                )
-            };
+            let (loop_decls, loop_fill, loop_resolve) =
+                resizable_loop_code(loops, &pattern_rows, tmpvars_size.str(), ctx, &mut pre, &mut l)?;
             wr!(w;
                 "OMC_DISABLE_OPT\n"
                 "int ", symbol_name(prefix, "initialResizableAnalyticJacobian"), matrixname,
@@ -215,6 +179,54 @@ pub(crate) fn initial_resizable_analytic_jacobians(
         }
     }
     Ok(())
+}
+
+/// The number of scalar column variables, the virtual columns of the algebraic loops.
+pub(crate) fn jacobian_column_vars_size(columns: &List<Ref<SimCode::JacobianColumn>>) -> Result<W> {
+    text(|w| {
+        w.try_lines(columns.iter(), |w, it| {
+            wr!(w; num_scalar_elems_exp(&it.columnVars)?);
+            Ok(())
+        })
+    })
+}
+
+/// The code for the virtual columns of the algebraic loops, see resolveLoopPairs: the
+/// declarations, the marks of the loop elements and the resolution of the pairs. Needs
+/// `_jac_nCols`.
+pub(crate) fn resizable_loop_code(
+    loops: &List<List<SimCode::SparsityRow>>,
+    pattern_rows: &str,
+    n_virt: &str,
+    ctx: &Context,
+    pre: &mut W,
+    l: &mut Locals,
+) -> Result<(W, W, W)> {
+    if loops.is_empty() {
+        return Ok((W::buffer(), W::buffer(), W::buffer()));
+    }
+    let decls = txt!(
+        "const modelica_integer _jac_nRowsP = ", pattern_rows, ";\n"
+        "const modelica_integer _jac_vbase = _jac_nCols > _jac_nRowsP ? _jac_nCols : _jac_nRowsP;\n"
+        "const modelica_integer _jac_nVirt = ", n_virt, ";\n"
+        "const modelica_integer _jac_nColsV = _jac_vbase + _jac_nVirt;\n"
+        "int* _jac_vloop = (int*) malloc((_jac_nVirt > 0 ? _jac_nVirt : 1) * sizeof(int));"
+    );
+    let fills = text(|w| {
+        w.try_iter_idx(loops.iter(), 0, "\n", |w, li, l_| {
+            resizable_loop_fill(w, l_, li, ctx, pre, &mut l.d(), "")
+        })
+    })?;
+    let fill = txt!(
+        "{ modelica_integer _i; for (_i = 0; _i < _jac_nVirt; _i++) _jac_vloop[_i] = -1; }\n",
+        &fills
+    );
+    let resolve = txt!(
+        "resolveLoopPairs(&_sp_pairs, (unsigned int) _jac_nCols, (unsigned int) _jac_nRowsP, (unsigned "
+        "int) _jac_vbase, (unsigned int) _jac_nVirt, _jac_vloop);\n"
+        "free(_jac_vloop);"
+    );
+    Ok((decls, fill, resolve))
 }
 
 /// Marks the virtual positions of the elements of an algebraic loop with the loop: whole

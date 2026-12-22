@@ -1,0 +1,55 @@
+// name: daeModeLoopSparsity
+// keywords: NewBackend, daeMode, sparsity, algebraic loop
+// status: correct
+//
+// The sparsity pattern of the DAE residuals has the virtual columns of the
+// algebraic loops of a for-equation.
+
+loadString("
+package DaeModeLoopSparsity
+  record R
+    Real x;
+    Real y;
+    Real z;
+  end R;
+
+  function f
+    input Real a;
+    input Real b;
+    output R r;
+  algorithm
+    r.x := a + b;
+    r.y := a * b;
+    r.z := 3 * a + sin(a);
+    annotation(Inline = false);
+  end f;
+
+  model NoStates
+    Real x[3];
+    R r[3];
+  equation
+    for i in 1:3 loop
+      r[i] = f(x[i], time);
+      r[i].z = 3 + i * time;
+    end for;
+  end NoStates;
+end DaeModeLoopSparsity;
+"); getErrorString();
+setCommandLineOptions("--newBackend --daeMode"); getErrorString();
+
+echo(false);
+res := simulate(DaeModeLoopSparsity.NoStates);
+echo(true);
+getErrorString();
+regexBool(res.messages, "The simulation finished successfully");
+val(x[2], 1);
+// Result:
+// true
+// ""
+// true
+// ""
+// true
+// ""
+// true
+// 1.3420185632919277
+// endResult
