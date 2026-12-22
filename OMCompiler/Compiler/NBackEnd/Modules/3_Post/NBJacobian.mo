@@ -771,8 +771,7 @@ protected
   algorithm
     if isSome(strongComponents) then
       // filter all discrete strong components and differentiate the others
-      // todo: mixed algebraic loops should be here without the discrete subsets
-      comps := list(comp for comp guard(not StrongComponent.isDiscrete(comp)) in Util.getOption(strongComponents));
+      comps := list(comp for comp guard(isDifferentiable(comp, staticAsContinuous)) in Util.getOption(strongComponents));
     else
       Error.addMessage(Error.INTERNAL_ERROR,{getInstanceName() + " failed because no strong components were given!"});
       fail();
@@ -1702,6 +1701,24 @@ protected
   algorithm
     jacobian := NONE();
   end jacobianNone;
+
+  function isDifferentiable
+    "Not discrete. A mixed loop is differentiable if only its inner equations are
+    discrete, differentiateTearing skips them."
+    input StrongComponent comp;
+    input Boolean staticAsContinuous;
+    output Boolean b;
+  algorithm
+    b := match comp
+      local
+        Tearing strict;
+      case StrongComponent.ALGEBRAIC_LOOP(strict = strict) guard(comp.mixed)
+        then List.all(list(Slice.getT(v) for v in strict.iteration_vars), function BVariable.isContinuous(staticAsContinuous = staticAsContinuous))
+         and not List.any(list(Slice.getT(e) for e in strict.residual_eqns), Equation.isDiscrete);
+      case StrongComponent.ALIAS() then isDifferentiable(comp.original, staticAsContinuous);
+      else not StrongComponent.isDiscrete(comp);
+    end match;
+  end isDifferentiable;
 
   function getTmpFilterFunction
     " - ODE filter by state derivative / algebraic

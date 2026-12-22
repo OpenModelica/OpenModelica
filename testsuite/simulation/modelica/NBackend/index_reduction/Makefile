@@ -3,6 +3,7 @@ TEST = ../../../../rtest -v
 TESTFILES = \
 tupleIntegerOutputDerivative.mos \
 derivativeDummyState.mos \
+noDerivativeAux.mos \
 basic_IR.mos\
 overdeterminedIndexReduction.mos\
 static_IR.mos\

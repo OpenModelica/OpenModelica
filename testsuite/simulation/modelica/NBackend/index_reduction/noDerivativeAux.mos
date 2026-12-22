@@ -1,0 +1,119 @@
+// name: noDerivativeAux
+// keywords: NewBackend, index reduction, noDerivative, function alias
+// status: correct
+// teardown_command: rm -f NoDerivativeAux*
+//
+// rho is inlined and base(p, h) gets a function alias. The derivative of rho_props
+// does not use the derivative of its argument aux (noDerivative). The alias of base(p, h)
+// is no state candidate and its equation is not differentiated.
+
+loadString("
+package NoDerivativeAux
+  record Aux
+    Real p;
+    Real h;
+  end Aux;
+
+  function base
+    input Real p;
+    input Real h;
+    output Aux aux;
+  algorithm
+    aux := Aux(p, h);
+    annotation(Inline = false);
+  end base;
+
+  function rho_props
+    input Real p;
+    input Real h;
+    input Aux aux;
+    output Real d;
+  algorithm
+    d := 1 + 1e-3*aux.p - 1e-4*aux.h;
+    annotation(Inline = false, derivative(noDerivative = aux) = rho_der);
+  end rho_props;
+
+  function rho_der
+    input Real p;
+    input Real h;
+    input Aux aux;
+    input Real p_der;
+    input Real h_der;
+    output Real d_der;
+  algorithm
+    d_der := 1e-3*p_der - 1e-4*h_der;
+  end rho_der;
+
+  function rho
+    input Real p;
+    input Real h;
+    output Real d;
+  algorithm
+    d := rho_props(p, h, base(p, h));
+    annotation(Inline = true);
+  end rho;
+
+  model M
+    Real p(start = 1, fixed = true, stateSelect = StateSelect.prefer);
+    Real h(start = 2, fixed = true);
+    Real d;
+    Real m(stateSelect = StateSelect.avoid);
+  equation
+    d = rho(p, h);
+    m = d;
+    der(m) = -0.1*p;
+    der(h) = 1 - h;
+  end M;
+end NoDerivativeAux;
+"); getErrorString();
+setCommandLineOptions("--newBackend -d=dummyselect"); getErrorString();
+simulate(NoDerivativeAux.M); getErrorString();
+val(p, 1.0);
+val(h, 1.0);
+// Result:
+// true
+// ""
+// true
+// ""
+// #######################
+//
+//     Index Reduction
+//
+// #######################
+//
+// State Candidate Variables (3/3)
+// *********************************
+// (1)       [STAT] (1) Real m (StateSelect = avoid)
+// (2)       [STAT] (1) Real h (fixed = true, start = 2.0)
+// (3)       [STAT] (1) Real p (fixed = true, start = 1.0, StateSelect = prefer)
+//
+// Constraint Equations (1/1)
+// ****************************
+// (1)       [SCAL] (1) m = NoDerivativeAux.rho_props(p, h, $FUN_2); ($RES_AUX_4)
+//
+// [dummyselect] 1. Differentiate the constraint equations
+// ---------------------------------------------------------
+// [dummyselect] constraint eqn:		[SCAL] (1) m = NoDerivativeAux.rho_props(p, h, $FUN_2); ($RES_AUX_4)
+// [dummyselect] differentiated eqn:	[SCAL] (1) p/(-10.0) = NoDerivativeAux.rho_der(p, h, $FUN_2, $DER.p, $DER.h); ($RES_AUX_4)
+//
+// [dummyselect] (2) Selected States
+// ***********************************
+// [STAT] (1) Real h (fixed = true, start = 2.0)
+// [STAT] (1) Real p (fixed = true, start = 1.0, StateSelect = prefer)
+//
+// ======================================================
+//   	 STATIC STATE SELECTION
+// 	(no unmatched equations)
+// ======================================================
+//
+// record SimulationResult
+//     resultFile = "NoDerivativeAux.M_res.mat",
+//     simulationOptions = "startTime = 0.0, stopTime = 1.0, numberOfIntervals = 500, tolerance = 1e-6, method = 'auto', fileNamePrefix = 'NoDerivativeAux.M', options = '', outputFormat = 'mat', variableFilter = '.*', cflags = '', simflags = ''",
+//     messages = "LOG_SUCCESS       | info    | The initialization finished successfully without homotopy method.
+// LOG_SUCCESS       | info    | The simulation finished successfully.
+// "
+// end SimulationResult;
+// ""
+// -3.7160242439674904e-4
+// 1.3678864070215366
+// endResult

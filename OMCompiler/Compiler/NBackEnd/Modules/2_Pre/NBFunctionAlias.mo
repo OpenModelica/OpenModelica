@@ -84,10 +84,11 @@ public
      Config."
     extends Module.wrapper;
     input Partition.Kind kind;
+    input Boolean afterInline "only alias the calls that inlining introduced";
   protected
     Module.aliasInterface func;
   algorithm
-    func := getModule();
+    func := if afterInline then functionAliasAfterInline else getModule();
 
     bdae := match bdae
       local
@@ -375,6 +376,252 @@ protected
       print(aliasListToString(UnorderedMap.toList(infer_map), BClock.toString, ComponentRef.toString, "Inferred Clocked Function"));
     end if;
   end functionAliasDefault;
+
+  function functionAliasAfterInline
+    "Creates function aliases for the calls that inlining introduced, e.g. the calls in the body of
+    an inlined function. The existing aliases are reused for equal calls and their equations are
+    kept. Inlining has already split the record equations, so the new ones are split here."
+    extends Module.functionAliasInterface;
+  protected
+    UnorderedMap<Call_Id, Call_Aux> map = UnorderedMap.new<Call_Aux>(Call_Id.hash, Call_Id.isEqual);
+    VariablePointers variables = VarData.getVariables(varData);
+    UnorderedSet<VariablePointer> set = UnorderedSet.new(BVariable.hash, BVariable.equalName) "new iterators";
+    Pointer<Integer> aux_index;
+    list<Pointer<Variable>> new_vars_disc = {}, new_vars_cont = {}, new_vars_init = {}, new_vars_recd = {};
+    list<Pointer<Equation>> new_eqns_disc = {}, new_eqns_cont = {}, new_eqns_init = {};
+    list<tuple<Call_Id, Call_Aux>> new_aliases = {};
+    Pointer<list<Pointer<Equation>>> split_eqns = Pointer.create({});
+  algorithm
+    () := match (eqData, varData)
+      case (EqData.EQ_DATA_SIM(), VarData.VAR_DATA_SIM()) algorithm
+        aux_index := Pointer.create(maxFunctionAliasIndex(variables) + 1);
+        eqData.simulation := EquationPointers.map(eqData.simulation, function collectFunctionAlias(map = map, variables = variables));
+        eqData.removed := EquationPointers.map(eqData.removed, function collectFunctionAlias(map = map, variables = variables));
+        eqData.initials := EquationPointers.map(eqData.initials, function collectFunctionAlias(map = map, variables = variables));
+
+        eqData.simulation := EquationPointers.map(eqData.simulation,
+          function introduceFunctionAliasAfterInline(map = map, variables = variables, set = set, aux_index = aux_index, eqn_index = eqData.uniqueIndex, init = false));
+        eqData.removed := EquationPointers.map(eqData.removed,
+          function introduceFunctionAliasAfterInline(map = map, variables = variables, set = set, aux_index = aux_index, eqn_index = eqData.uniqueIndex, init = false));
+        new_aliases := list(tpl for tpl guard(not isParsed(Util.tuple22(tpl))) in UnorderedMap.toList(map));
+        (new_vars_disc, new_vars_cont, new_vars_init, new_vars_recd, new_eqns_disc, new_eqns_cont, new_eqns_init) :=
+          resolveAux(map, eqData.uniqueIndex, false, new_vars_disc, new_vars_cont, new_vars_init, new_vars_recd, new_eqns_disc, new_eqns_cont, new_eqns_init);
+
+        eqData.initials := EquationPointers.map(eqData.initials,
+          function introduceFunctionAliasAfterInline(map = map, variables = variables, set = set, aux_index = aux_index, eqn_index = eqData.uniqueIndex, init = true));
+        (new_vars_disc, new_vars_cont, new_vars_init, new_vars_recd, new_eqns_disc, new_eqns_cont, new_eqns_init) :=
+          resolveAux(map, eqData.uniqueIndex, true, new_vars_disc, new_vars_cont, new_vars_init, new_vars_recd, new_eqns_disc, new_eqns_cont, new_eqns_init);
+      then ();
+      else ();
+    end match;
+
+    varData := VarData.addTypedList(varData, new_vars_cont, VarData.VarType.ALGEBRAIC);
+    varData := VarData.addTypedList(varData, new_vars_disc, VarData.VarType.DISCRETE);
+    varData := VarData.addTypedList(varData, new_vars_init, VarData.VarType.PARAMETER);
+    varData := VarData.addTypedList(varData, new_vars_recd, VarData.VarType.RECORD);
+    varData := VarData.addTypedList(varData, UnorderedSet.toList(set), VarData.VarType.ITERATOR);
+    eqData  := EqData.addTypedList(eqData, new_eqns_cont, EqData.EqType.CONTINUOUS, false);
+    eqData  := EqData.addTypedList(eqData, new_eqns_disc, EqData.EqType.DISCRETE, false);
+    eqData  := EqData.addTypedList(eqData, new_eqns_init, EqData.EqType.INITIAL, false);
+
+    for var in new_vars_recd loop
+      BackendDAE.lowerRecordChildren(var, VarData.getVariables(varData));
+    end for;
+    for tpl in new_aliases loop
+      addAuxStartValue(Util.tuple21(tpl), Util.tuple22(tpl));
+    end for;
+
+    // split the new record equations like inlining does for all others
+    variables := VarData.getVariables(varData);
+    for eqn in List.flatten({new_eqns_cont, new_eqns_disc, new_eqns_init}) loop
+      Pointer.update(eqn, Inline.inlineRecordTupleArrayEquation(Pointer.access(eqn), Iterator.EMPTY(), variables, split_eqns, set, EqData.getUniqueIndex(eqData), false));
+    end for;
+    if not listEmpty(Pointer.access(split_eqns)) then
+      eqData := EqData.addUntypedList(eqData, Pointer.access(split_eqns), false);
+      eqData := EqData.compress(eqData);
+    end if;
+
+    if Flags.isSet(Flags.DUMP_CSE) and not listEmpty(new_aliases) then
+      print(aliasListToString(new_aliases, Call_Id.toString, Call_Aux.toString, "Inlined Function"));
+    end if;
+  end functionAliasAfterInline;
+
+  function isParsed
+    input Call_Aux aux;
+    output Boolean b = aux.parsed;
+  end isParsed;
+
+  function maxFunctionAliasIndex
+    "returns the highest index of the function alias variables $FUN_<index>"
+    input VariablePointers variables;
+    output Integer index = 0;
+  protected
+    String name;
+    Integer prefix_length = stringLength(BVariable.FUNCTION_STR) + 1;
+  algorithm
+    for var in VariablePointers.toList(variables) loop
+      if BVariable.isFunctionAlias(var) then
+        name := ComponentRef.firstName(BVariable.getVarName(var));
+        try
+          index := max(index, stringInt(substring(name, prefix_length + 1, stringLength(name))));
+        else
+        end try;
+      end if;
+    end for;
+  end maxFunctionAliasIndex;
+
+  function collectFunctionAlias
+    "adds the call of an existing function alias equation to the map, so that equal calls reuse it"
+    input output Equation eqn;
+    input UnorderedMap<Call_Id, Call_Aux> map;
+    input VariablePointers variables;
+  protected
+    Expression lhs, call;
+    Iterator iter;
+  algorithm
+    if isFunctionAliasEquation(eqn) then
+      (lhs, call, iter) := functionAliasEquation(eqn, variables);
+      UnorderedMap.tryAdd(CALL_ID(call, iter), CALL_AUX(lhs, if Type.isDiscrete(Expression.typeOf(call)) then EquationKind.DISCRETE else EquationKind.CONTINUOUS, true), map);
+    end if;
+  end collectFunctionAlias;
+
+  function introduceFunctionAliasAfterInline
+    "like introduceFunctionAliasEquation, but keeps existing function alias equations and only
+    replaces calls in the arguments of their call"
+    input output Equation eqn;
+    input UnorderedMap<Call_Id, Call_Aux> map;
+    input VariablePointers variables;
+    input UnorderedSet<VariablePointer> set "new iterators";
+    input Pointer<Integer> aux_index;
+    input Pointer<Integer> eqn_index;
+    input Boolean init;
+  protected
+    Expression call;
+  algorithm
+    if isFunctionAliasEquation(eqn) then
+      (_, call, _) := functionAliasEquation(eqn, variables);
+      eqn := mapFunctionAliasArguments(eqn, function introduceFunctionAlias(map = map, aux_index = aux_index, iter = Equation.getForIterator(eqn), init = init, noEvent = Expression.isCallNamed(call, "noEvent"), branch = false));
+    else
+      eqn := introduceFunctionAliasEquation(eqn, map, variables, set, aux_index, eqn_index, init);
+    end if;
+  end introduceFunctionAliasAfterInline;
+
+  function isFunctionAliasEquation
+    "true for equations created by the function alias, e.g. $FUN_1[i] = f(x[i]),
+    also for the field equations inlining splits them into, e.g. $FUN_2.a = g(x).a"
+    input Equation eqn;
+    output Boolean b;
+  algorithm
+    b := match eqn
+      local
+        Equation body;
+      case Equation.FOR_EQUATION(body = {body}) then isFunctionAliasEquation(body);
+      case Equation.SCALAR_EQUATION() then isFunctionAliasPair(eqn.lhs, eqn.rhs);
+      case Equation.ARRAY_EQUATION()  then isFunctionAliasPair(eqn.lhs, eqn.rhs);
+      case Equation.RECORD_EQUATION() then isFunctionAliasPair(eqn.lhs, eqn.rhs);
+      else false;
+    end match;
+  end isFunctionAliasEquation;
+
+  function isFunctionAliasPair
+    input Expression lhs;
+    input Expression rhs;
+    output Boolean b;
+  algorithm
+    b := match (lhs, rhs)
+      case (Expression.CREF(), Expression.RECORD_ELEMENT(recordExp = Expression.CALL()))
+        then ComponentRef.firstName(lhs.cref) == rhs.fieldName and ComponentRef.isCref(ComponentRef.rest(lhs.cref))
+          and isFunctionAliasExp(Expression.fromCref(ComponentRef.rest(lhs.cref)));
+      case (_, Expression.CALL()) then isFunctionAliasExp(lhs);
+      else false;
+    end match;
+  end isFunctionAliasPair;
+
+  function isFunctionAliasExp
+    input Expression exp;
+    output Boolean b;
+  algorithm
+    b := match exp
+      case Expression.CREF(cref = ComponentRef.WILD()) then true;
+      case Expression.CREF() then StringUtil.startsWith(ComponentRef.firstName(exp.cref), BVariable.FUNCTION_STR);
+      case Expression.TUPLE() then List.all(exp.elements, isFunctionAliasExp);
+      else false;
+    end match;
+  end isFunctionAliasExp;
+
+  function functionAliasEquation
+    "returns the alias, the call and the iterator of a function alias equation.
+    The alias of a field equation is its record."
+    input Equation eqn;
+    input VariablePointers variables;
+    output Expression lhs;
+    output Expression call;
+    output Iterator iter = Iterator.EMPTY();
+  algorithm
+    (lhs, call, iter) := match eqn
+      local
+        Equation body;
+      case Equation.FOR_EQUATION(body = {body}) algorithm
+        (lhs, call, _) := functionAliasEquation(body, variables);
+      then (lhs, call, eqn.iter);
+      case Equation.SCALAR_EQUATION() then (eqn.lhs, eqn.rhs, iter);
+      case Equation.ARRAY_EQUATION()  then (eqn.lhs, eqn.rhs, iter);
+      case Equation.RECORD_EQUATION() then (eqn.lhs, eqn.rhs, iter);
+    end match;
+    (lhs, call) := match (lhs, call)
+      local
+        Expression record_call;
+      case (Expression.CREF(), Expression.RECORD_ELEMENT(recordExp = record_call))
+        then (BackendDAE.lowerComponentReferenceExp(Expression.fromCref(ComponentRef.rest(lhs.cref)), variables), record_call);
+      else (lhs, call);
+    end match;
+  end functionAliasEquation;
+
+  function mapFunctionAliasArguments
+    input output Equation eqn;
+    input MapFunc func;
+    partial function MapFunc
+      input output Expression exp;
+    end MapFunc;
+  algorithm
+    eqn := match eqn
+      local
+        Equation body;
+      case Equation.FOR_EQUATION(body = {body}) algorithm
+        eqn.body := {mapFunctionAliasArguments(body, func)};
+      then eqn;
+      case Equation.SCALAR_EQUATION() algorithm eqn.rhs := mapCallArguments(eqn.rhs, func); then eqn;
+      case Equation.ARRAY_EQUATION()  algorithm eqn.rhs := mapCallArguments(eqn.rhs, func); then eqn;
+      case Equation.RECORD_EQUATION() algorithm eqn.rhs := mapCallArguments(eqn.rhs, func); then eqn;
+      else eqn;
+    end match;
+  end mapFunctionAliasArguments;
+
+  function mapCallArguments
+    input output Expression exp;
+    input MapFunc func;
+    partial function MapFunc
+      input output Expression exp;
+    end MapFunc;
+  algorithm
+    exp := match exp
+      local
+        Call call;
+      // the alias of a call in noEvent() is $FUN = noEvent(f(...))
+      case Expression.CALL(call = call as Call.TYPED_CALL(arguments = {_})) guard(Expression.isCallNamed(exp, "noEvent")) algorithm
+        call.arguments := {mapCallArguments(listHead(call.arguments), func)};
+        exp.call := call;
+      then exp;
+      case Expression.CALL(call = call as Call.TYPED_CALL()) algorithm
+        call.arguments := list(func(arg) for arg in call.arguments);
+        exp.call := call;
+      then exp;
+      case Expression.RECORD_ELEMENT() algorithm
+        exp.recordExp := mapCallArguments(exp.recordExp, func);
+      then exp;
+      else exp;
+    end match;
+  end mapCallArguments;
 
   function addAuxStartValue
     "The continuous outputs of a function call start at the call itself. The arguments are replaced by their
