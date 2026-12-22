@@ -1193,7 +1193,7 @@ int solve_nonlinear_system(DATA *data, threadData_t *threadData, int sysNumber)
   *omc_solveContinuous(data, threadData) = 1;
 
   /* performance measurement */
-  rt_ext_tp_tick(&nonlinsys->totalTimeClock);
+  system_tick(&nonlinsys->totalTimeClock);
 
   infoStreamPrint(OMC_LOG_NLS_EXTRAPOLATE, 1, "Nonlinear system " OMC_INT_FORMAT " dump OMC_LOG_NLS_EXTRAPOLATE", nonlinsys->equationIndex);
   /* grab the initial guess */
@@ -1401,7 +1401,7 @@ int solve_nonlinear_system(DATA *data, threadData_t *threadData, int sysNumber)
   *omc_solveContinuous(data, threadData) = 0;
 
   /* performance measurement and statistics */
-  nonlinsys->totalTime += rt_ext_tp_tock(&(nonlinsys->totalTimeClock));
+  nonlinsys->totalTime += system_tock(&(nonlinsys->totalTimeClock));
   nonlinsys->numberOfCall++;
 
   /* write csv file for debugging */

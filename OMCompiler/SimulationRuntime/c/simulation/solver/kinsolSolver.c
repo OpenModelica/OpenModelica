@@ -437,7 +437,7 @@ static int nlsDenseJac(long int N,
   long int i, j;
 
   /* performance measurement */
-  rt_ext_tp_tick(&nlsData->jacobianTimeClock);
+  system_tick(&nlsData->jacobianTimeClock);
 
   /* Use forward difference quotient to approximate Jacobian */
   for (i = 0; i < N; i++) {
@@ -474,7 +474,7 @@ static int nlsDenseJac(long int N,
   }
 
   /* performance measurement and statistics */
-  nlsData->jacobianTime += rt_ext_tp_tock(&(nlsData->jacobianTimeClock));
+  nlsData->jacobianTime += system_tock(&(nlsData->jacobianTimeClock));
   nlsData->numberOfJEval++;
 
   return 0;
@@ -714,7 +714,7 @@ int nlsSparseSymJac(N_Vector vecX, N_Vector vecFX, SUNMatrix Jac,
   }
 
   /* performance measurement */
-  rt_ext_tp_tick(&nlsData->jacobianTimeClock);
+  system_tick(&nlsData->jacobianTimeClock);
 
   /* call generic sparse Jacobian with CSC buffer "SM_DATA_S(Jac)" */
   evalJacobian(data, threadData, jacobian, NULL, SM_DATA_S(Jac), FALSE);
@@ -751,7 +751,7 @@ int nlsSparseSymJac(N_Vector vecX, N_Vector vecFX, SUNMatrix Jac,
   }
 
   /* performance measurement and statistics */
-  nlsData->jacobianTime += rt_ext_tp_tock(&(nlsData->jacobianTimeClock));
+  nlsData->jacobianTime += system_tock(&(nlsData->jacobianTimeClock));
   nlsData->numberOfJEval++;
 
   return 0;
@@ -816,7 +816,7 @@ static int nlsSparseJac(N_Vector vecX, N_Vector vecFX, SUNMatrix Jac,
   nth = 0;
 
   /* performance measurement */
-  rt_ext_tp_tick(&nlsData->jacobianTimeClock);
+  system_tick(&nlsData->jacobianTimeClock);
 
   /* reset matrix */
   SUNMatZero(Jac);
@@ -882,7 +882,7 @@ static int nlsSparseJac(N_Vector vecX, N_Vector vecFX, SUNMatrix Jac,
   }
 
   /* performance measurement and statistics */
-  nlsData->jacobianTime += rt_ext_tp_tock(&(nlsData->jacobianTimeClock));
+  nlsData->jacobianTime += system_tock(&(nlsData->jacobianTimeClock));
   nlsData->numberOfJEval++;
 
   return 0;

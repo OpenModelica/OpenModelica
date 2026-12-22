@@ -383,7 +383,7 @@ int solve_linear_system(DATA *data, threadData_t *threadData, int sysNumber, dou
     deactivateLogging();
   }
 
-  rt_ext_tp_tick(&(linsys->totalTimeClock));
+  system_tick(&(linsys->totalTimeClock));
 
   /* enable to avoid division by zero */
   *omc_noThrowDivZero(data, threadData) = 1;
@@ -470,7 +470,7 @@ int solve_linear_system(DATA *data, threadData_t *threadData, int sysNumber, dou
   }
   linsys->solved = success;
 
-  linsys->totalTime += rt_ext_tp_tock(&(linsys->totalTimeClock));
+  linsys->totalTime += system_tock(&(linsys->totalTimeClock));
   linsys->numberOfCall++;
 
   retVal = check_linear_solution(data, 1, sysNumber);

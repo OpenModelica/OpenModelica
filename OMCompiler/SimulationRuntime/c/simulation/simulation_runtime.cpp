@@ -441,6 +441,7 @@ int startNonInteractiveSimulation(int argc, char**argv, DATA* data, threadData_t
   {
     measure_time_flag = 1;
   }
+  measure_system_time = OMC_ACTIVE_STREAM(OMC_LOG_STATS_V) || OMC_ACTIVE_STREAM(OMC_LOG_LS_V) || omc_flag[FLAG_NLS_INFO];
   errno = 0;
   if (omc_flag[FLAG_ALARM]) {
     char *endptr;

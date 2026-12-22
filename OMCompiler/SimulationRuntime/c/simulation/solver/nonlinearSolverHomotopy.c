@@ -976,7 +976,7 @@ static int wrapper_fvec_der(DATA_HOMOTOPY* solverData, double* x, double* fJac)
   NONLINEAR_SYSTEM_DATA* nlsData = solverData->userData->nlsData;
 
   /* performance measurement */
-  rt_ext_tp_tick(&nlsData->jacobianTimeClock);
+  system_tick(&nlsData->jacobianTimeClock);
 
   /* calculate jacobian */
   if(nlsData->jacobianIndex != -1)
@@ -1003,7 +1003,7 @@ static int wrapper_fvec_der(DATA_HOMOTOPY* solverData, double* x, double* fJac)
     messageClose(OMC_LOG_NLS_JAC_TEST); // FIXME what does this belong to?
   }
   /* performance measurement and statistics */
-  nlsData->jacobianTime += rt_ext_tp_tock(&(nlsData->jacobianTimeClock));
+  nlsData->jacobianTime += system_tock(&(nlsData->jacobianTimeClock));
   nlsData->numberOfJEval++;
 
   return 0;
