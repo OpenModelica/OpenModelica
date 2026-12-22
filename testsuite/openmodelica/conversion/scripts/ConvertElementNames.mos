@@ -1,0 +1,10 @@
+/* Statements do not need to end with a semicolon. */
+convertClass("Lib.Old", "Lib.New")
+convertClass("Lib.New", "Lib.Newer") // Lib.New in the rules below is a new name
+convertElement("Lib.Old", {"a", "h.x", "h.m", "M"},
+                          {"b", "h.y", "k", "N"})
+convertElement("Lib.Old", "gone", "")
+convertModifiers("Lib.Old", {"p=1", "p0=0"}, {"a=Lib.New.c+%p%*%p0%"})
+convertModifiers("Lib.Old", {"h.q"}, {"h.r=%h.q%"})
+convertClass("Lib.oldFunction", "Lib.newFunction"); convertElement("Lib.oldFunction", "u", "v")
+convertClass("Lib.Rec", "Lib.Rec2")
