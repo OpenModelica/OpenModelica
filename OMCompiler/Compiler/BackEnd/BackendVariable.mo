@@ -329,6 +329,18 @@ algorithm
   end match;
 end varStartFromType;
 
+public function varFixedByInitialization
+  "Returns true if the variable has no start attribute and the initialization,
+   not the model, made it fixed."
+  input BackendDAE.Var v;
+  output Boolean b;
+algorithm
+  b := match varStartOrigin(v)
+    case SOME(DAE.StartOrigin.INITIALIZATION_ORIGIN()) then true;
+    else false;
+  end match;
+end varFixedByInitialization;
+
 public function varBindExp "author: Frenkel TUD 2010-12
   Returns the bindExp of a variable if available otherwise fails."
   input BackendDAE.Var v;
@@ -4147,6 +4159,7 @@ algorithm
     case SOME(DAE.StartOrigin.BINDING_ORIGIN()) then 2;
     case SOME(DAE.StartOrigin.TYPE_ORIGIN()) then 3;
     case SOME(DAE.StartOrigin.UNDEFINED_ORIGIN()) then 4;
+    case SOME(DAE.StartOrigin.INITIALIZATION_ORIGIN()) then 5;
     case NONE() then 5;
   end match;
 end startOriginRank;

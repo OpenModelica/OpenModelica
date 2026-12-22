@@ -732,6 +732,7 @@ impl W {
                     self.int(*level);
                     self.text(")");
                 }
+                DAE::StartOrigin::INITIALIZATION_ORIGIN => self.text("startOrigin = initialization"),
             },
             _ => {}
         }

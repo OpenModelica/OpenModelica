@@ -7865,9 +7865,10 @@ algorithm
 end preCalculateStartValues;
 
 protected function needsStartValue
-  "With fixed = true the start value, or its default, is the initial value."
+  "With fixed = true in the model, the start value, or its default, is the initial value."
   input BackendDAE.Var var;
-  output Boolean b = not (BackendVariable.varHasStartValue(var) or BackendVariable.varFixed(var));
+  output Boolean b = not BackendVariable.varHasStartValue(var)
+    and (not BackendVariable.varFixed(var) or BackendVariable.varFixedByInitialization(var));
 end needsStartValue;
 
 protected function preCalculateStartValues1"try to solve the start equation for a var and set the resulting start value for it."
