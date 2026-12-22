@@ -36,6 +36,7 @@
 #include "../simulation_data.h"
 #include "../simulation/options.h"
 #include <string.h>
+#include <stdint.h>
 #include <ctype.h>
 #include <errno.h>
 #include <float.h>
@@ -68,9 +69,120 @@ modelica_real real_int_pow(threadData_t *threadData, modelica_real base, modelic
   return m ? (1 / result) : result;
 }
 
+/* Whether exact_pow can be used: it needs fused multiply-add. */
+#if defined(__FMA__) || defined(__ARM_FEATURE_FMA)
+#define EXACT_POW_TARGET
+#define HAS_EXACT_POW() 1
+#elif defined(__x86_64__) && defined(__GNUC__)
+#include <cpuid.h>
+#define EXACT_POW_TARGET __attribute__((target("fma")))
+#define HAS_EXACT_POW() cpu_has_fma()
+/* __builtin_cpu_supports needs the library of the compiler, and an FMU can be
+ * linked without it. */
+static int cpu_has_fma(void)
+{
+  static int known = -1;
+  if(known < 0)
+  {
+    unsigned int a, b, c, d, saved = 0;
+    if(__get_cpuid(1, &a, &b, &c, &d) && (c & bit_FMA) && (c & bit_OSXSAVE))
+      __asm__("xgetbv" : "=a"(saved), "=d"(d) : "c"(0));
+    known = (saved & 6) == 6; /* the operating system saves the AVX registers */
+  }
+  return known;
+}
+#endif
+
+#if defined(EXACT_POW_TARGET)
+/* (x + xe) *= (y + ye), where xe and ye are rounding errors */
+#define EXACT_MUL(x, xe, y, ye) \
+  do { \
+    const modelica_real product = (x)*(y); \
+    xe = __builtin_fma(x, y, -product) + ((x)*(ye) + (xe)*(y)); \
+    x = product; \
+  } while(0)
+
+/* pow(base, halves/2) with the same bits, but faster. The power is r + re with
+ * about 100 bits. pow decides if that is too close to the middle of two numbers,
+ * or if a part can overflow or underflow. */
+EXACT_POW_TARGET static inline __attribute__((always_inline))
+modelica_real exact_pow(modelica_real base, modelica_real exponent, int halves)
+{
+  const int size = halves < 0 ? -halves : halves;
+  modelica_real r = 1.0, re = 0.0, p = base, pe = 0.0, h;
+  int bit, first = 1;
+  if(size & 1)
+  {
+    if(!(base > 1e-250))
+      return pow(base, exponent);
+    r = __builtin_sqrt(base);
+    re = __builtin_fma(-r, r, base)/(r + r);
+    first = 0;
+  }
+  for(bit = 2; bit <= size; bit *= 2)
+  {
+    if(bit > 2)
+      EXACT_MUL(p, pe, p, pe);
+    if((size & bit) && first)
+    {
+      r = p;
+      re = pe;
+      first = 0;
+    }
+    else if(size & bit)
+      EXACT_MUL(r, re, p, pe);
+  }
+  if(halves < 0)
+  {
+    h = 1.0/r;
+    re = h*(__builtin_fma(-h, r, 1.0) - h*re);
+    r = h;
+  }
+  h = r + re;
+  if(fabs(h) > 1e-250 && fabs(h) < 1e250 && h + ((r - h) + re)*1.1 == h)
+    return h;
+  return pow(base, exponent);
+}
+
+/* exact_pow with code for each exponent */
+#define EXACT_POW_CASE(n) case n: return exact_pow(base, exponent, n); case -(n): return exact_pow(base, exponent, -(n));
+#define EXACT_POW_CASES(n) EXACT_POW_CASE(n) EXACT_POW_CASE(n + 1) EXACT_POW_CASE(n + 2) EXACT_POW_CASE(n + 3)
+EXACT_POW_TARGET static __attribute__((noinline))
+modelica_real exact_pow_switch(modelica_real base, modelica_real exponent, int halves)
+{
+  switch(halves)
+  {
+    EXACT_POW_CASES(1)
+    EXACT_POW_CASES(5)
+    EXACT_POW_CASES(9)
+    EXACT_POW_CASES(13)
+    default: return pow(base, exponent);
+  }
+}
+#endif
+
 modelica_real real_real_pow(modelica_real base, modelica_real exponent)
 {
   modelica_real n, k;
+#if defined(EXACT_POW_TARGET)
+  /* 2*|exponent| if it is an integer from 1 to 16, by the first 16 bits of the number */
+  static const signed char halves_of[0x41] = {
+    [0x00] = 1, [0x10] = 2, [0x18] = 3, [0x20] = 4, [0x24] = 5, [0x28] = 6, [0x2C] = 7, [0x30] = 8, [0x32] = 9,
+    [0x34] = 10, [0x36] = 11, [0x38] = 12, [0x3A] = 13, [0x3C] = 14, [0x3E] = 15, [0x40] = 16
+  };
+  uint64_t bits;
+
+  memcpy(&bits, &exponent, sizeof(bits));
+  bits = (bits & 0x7FFFFFFFFFFFFFFFULL) - 0x3FE0000000000000ULL;
+  if((bits & 0xFFFFFFFFFFFFULL) == 0 && bits >> 48 <= 0x40 && halves_of[bits >> 48])
+  {
+    const int halves = halves_of[bits >> 48];
+    if(exponent == 1.0)
+      return base;
+    if((base > 0.0 || halves % 2 == 0) && HAS_EXACT_POW())
+      return exact_pow_switch(base, exponent, exponent < 0.0 ? -halves : halves);
+  }
+#endif
   if(base < 0.0)
   {
     n = round(exponent);

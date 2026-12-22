@@ -71,6 +71,8 @@ pub(crate) struct LlvmModule {
     statics: HashMap<u32, LLVMValueRef>,
     intrinsics: HashMap<&'static str, (LLVMValueRef, LLVMTypeRef)>,
     opt: u8,
+    /// Whether the CPU has fused multiply-add.
+    fma: bool,
 }
 
 impl Drop for LlvmModule {
@@ -82,6 +84,194 @@ impl Drop for LlvmModule {
             LLVMContextDispose(self.ctx);
         }
     }
+}
+
+const REAL_POW: &str = "real_real_pow";
+/// [`real_pow_ops`] in a module.
+const REAL_POW_COPY: &str = "omc_real_pow";
+
+/// `real_real_pow` as code that LLVM simplifies for a constant exponent: with
+/// `fma`, `exact_pow` of the C runtime (util/utility.c), also for quarters.
+fn real_pow_ops(fma: bool) -> Vec<Op> {
+    use we::Instruction as I;
+    let [base, exponent, size, r, re, p, pe, h, n] = [0, 1, 2, 3, 4, 5, 6, 7, 8];
+    let get = I::LocalGet;
+    let set = I::LocalSet;
+    let num = |x: f64| I::F64Const(x.into());
+    let when = || I::If(we::BlockType::Empty);
+    let call =
+        |name, params: &'static [VTy]| Op::CCall(std::sync::Arc::new(CFn::runtime(name, params, Some(VTy::F64))));
+    let fused = || call("llvm.fma.f64", &[VTy::F64; 3]);
+    let mut ops: Vec<Op> = Vec::new();
+    macro_rules! ops {
+        ($($op:expr),* $(,)?) => { ops.extend([$(Op::Wasm($op)),*]) };
+    }
+    // `x + xe` times `y + ye`; `exact` if both errors are 0.
+    macro_rules! mul {
+        ($x:expr, $xe:expr, $y:expr, $ye:expr, $exact:expr) => {
+            ops![get($x), get($y), I::F64Mul, set(h)];
+            ops![get($x), get($y), get(h), I::F64Neg];
+            ops.push(fused());
+            if !$exact {
+                ops![
+                    get($x),
+                    get($ye),
+                    I::F64Mul,
+                    get($xe),
+                    get($y),
+                    I::F64Mul,
+                    I::F64Add,
+                    I::F64Add
+                ];
+            }
+            ops![set($xe), get(h), set($x)];
+        };
+    }
+    ops![get(exponent), num(1.0), I::F64Eq, when(), get(base), I::Return, I::End];
+    if fma {
+        ops![
+            get(exponent),
+            I::F64Abs,
+            num(4.0),
+            I::F64Mul,
+            I::LocalTee(size),
+            num(32.0),
+            I::F64Le,
+            when()
+        ];
+        ops![
+            get(size),
+            I::I32TruncSatF64S,
+            I::LocalTee(n),
+            I::F64ConvertI32S,
+            get(size),
+            I::F64Eq
+        ];
+        ops![
+            get(base),
+            num(1e-250),
+            I::F64Gt,
+            get(n),
+            I::I32Const(3),
+            I::I32And,
+            I::I32Eqz,
+            I::I32Or
+        ];
+        // An odd number of quarters above 2 is not faster than `pow`.
+        ops![
+            get(n),
+            I::I32Const(8),
+            I::I32LtS,
+            get(n),
+            I::I32Const(1),
+            I::I32And,
+            I::I32Eqz,
+            I::I32Or
+        ];
+        ops![I::I32And, I::I32And, when(), num(1.0), set(r), num(0.0), set(re)];
+        ops![get(n), I::I32Const(3), I::I32And, when()];
+        ops![get(base), I::F64Sqrt, I::LocalTee(p), I::F64Neg, get(p), get(base)];
+        ops.push(fused());
+        ops![get(p), get(p), I::F64Add, I::F64Div, set(pe)];
+        ops![
+            get(n),
+            I::I32Const(2),
+            I::I32And,
+            when(),
+            get(p),
+            set(r),
+            get(pe),
+            set(re),
+            I::End
+        ];
+        ops![get(n), I::I32Const(1), I::I32And, when()];
+        ops![get(p), I::F64Sqrt, I::LocalTee(size), I::F64Neg, get(size), get(p)];
+        ops.push(fused());
+        ops![
+            get(pe),
+            I::F64Add,
+            get(size),
+            get(size),
+            I::F64Add,
+            I::F64Div,
+            set(pe),
+            get(size),
+            set(p)
+        ];
+        ops![get(n), I::I32Const(2), I::I32And, when()];
+        mul!(r, re, p, pe, false);
+        ops![I::Else, get(p), set(r), get(pe), set(re), I::End, I::End, I::End];
+        ops![get(base), set(p), num(0.0), set(pe)];
+        for bit in [4, 8, 16, 32] {
+            if bit > 4 {
+                mul!(p, pe, p, pe, bit == 8);
+            }
+            ops![get(n), I::I32Const(bit), I::I32And, when()];
+            ops![get(n), I::I32Const(bit - 1), I::I32And, when()];
+            mul!(r, re, p, pe, false);
+            ops![I::Else, get(p), set(r), get(pe), set(re), I::End, I::End];
+        }
+        ops![
+            get(exponent),
+            num(0.0),
+            I::F64Lt,
+            when(),
+            num(1.0),
+            get(r),
+            I::F64Div,
+            set(h)
+        ];
+        ops![get(h), get(h), I::F64Neg, get(r), num(1.0)];
+        ops.push(fused());
+        ops![
+            get(h),
+            get(re),
+            I::F64Mul,
+            I::F64Sub,
+            I::F64Mul,
+            set(re),
+            get(h),
+            set(r),
+            I::End
+        ];
+        ops![get(r), get(re), I::F64Add, set(h)];
+        ops![
+            get(h),
+            I::F64Abs,
+            num(1e-250),
+            I::F64Gt,
+            get(h),
+            I::F64Abs,
+            num(1e250),
+            I::F64Lt,
+            I::I32And
+        ];
+        ops![
+            get(h),
+            get(r),
+            get(h),
+            I::F64Sub,
+            get(re),
+            I::F64Add,
+            num(1.1),
+            I::F64Mul,
+            I::F64Add
+        ];
+        ops![
+            get(h),
+            I::F64Eq,
+            I::I32And,
+            when(),
+            get(h),
+            I::Return,
+            I::End,
+            I::End,
+            I::End
+        ];
+    }
+    ops![get(base), get(exponent)];
+    ops.extend([call(REAL_POW, &[VTy::F64; 2]), Op::Wasm(I::End)]);
+    ops
 }
 
 /// Whether the C runtime calls `name` only to report an error.
@@ -178,9 +368,13 @@ impl LlvmModule {
                 _ => "generic".into(),
             };
             let features = match cpu == host {
-                true => cstring(&message(LLVMGetHostCPUFeatures())),
-                false => CString::default(),
+                true => message(LLVMGetHostCPUFeatures()),
+                false => String::new(),
             };
+            let fma = machine.arch == super::machine::Arch::Aarch64
+                || matches!(cpu.as_str(), "x86-64-v3" | "x86-64-v4")
+                || features.split(',').any(|f| f == "+fma");
+            let features = cstring(&features);
             let cpu = cstring(&cpu);
             let level = match machine.opt {
                 0 => LLVMCodeGenOptLevel::LLVMCodeGenLevelNone,
@@ -229,6 +423,7 @@ impl LlvmModule {
                 statics: HashMap::default(),
                 intrinsics: HashMap::default(),
                 opt: machine.opt,
+                fma,
             })
         }
     }
@@ -553,8 +748,47 @@ impl LlvmModule {
         Ok(())
     }
 
+    /// Calls of `real_real_pow` go to a copy in this module.
+    fn define_real_pow(&mut self) -> Result<()> {
+        unsafe {
+            let runtime = LLVMGetNamedFunction(self.module, cstring(REAL_POW).as_ptr());
+            if runtime.is_null() {
+                return Ok(());
+            }
+            LLVMSetValueName2(runtime, cstring(REAL_POW_COPY).as_ptr(), REAL_POW_COPY.len());
+            let func = self.define_one(&Def {
+                name: REAL_POW_COPY,
+                params: &[VTy::F64, VTy::F64],
+                result: Some(VTy::F64),
+                locals: &[VTy::F64, VTy::F64, VTy::F64, VTy::F64, VTy::F64, VTy::F64, VTy::I32],
+                ops: &real_pow_ops(self.fma),
+                agg: None,
+            })?;
+            LLVMSetLinkage(func, LLVMLinkage::LLVMInternalLinkage);
+            let hint = LLVMGetEnumAttributeKindForName(c"inlinehint".as_ptr(), 10);
+            LLVMAddAttributeAtIndex(func, u32::MAX, LLVMCreateEnumAttribute(self.ctx, hint, 0));
+        }
+        Ok(())
+    }
+
+    /// The calls of the copy that are not inline, because the exponent is not
+    /// constant, go to the C runtime.
+    fn drop_real_pow(&mut self) {
+        unsafe {
+            let func = LLVMGetNamedFunction(self.module, cstring(REAL_POW_COPY).as_ptr());
+            let runtime = LLVMGetNamedFunction(self.module, cstring(REAL_POW).as_ptr());
+            if !func.is_null() && !runtime.is_null() {
+                LLVMReplaceAllUsesWith(func, runtime);
+                LLVMDeleteFunction(func);
+            }
+        }
+    }
+
     /// Optimizes the module and writes the object file `path`.
-    pub(crate) fn write(self, path: &str) -> Result<()> {
+    pub(crate) fn write(mut self, path: &str) -> Result<()> {
+        if self.opt > 0 {
+            self.define_real_pow()?;
+        }
         unsafe {
             let passes = std::env::var("OMC_LLVM_PASSES").unwrap_or_else(|_| match self.opt {
                 0 => "function(sroa,early-cse,simplifycfg)".to_string(),
@@ -568,6 +802,7 @@ impl LlvmModule {
                 eprintln!("Codegen: LLVM passes {passes}: {}", message(m));
                 return Err("Codegen: LLVM pass pipeline failed");
             }
+            self.drop_real_pow();
             if std::env::var_os("OMC_LLVM_DUMP").is_some() {
                 let mut e = null_mut();
                 LLVMPrintModuleToFile(self.module, cstring(&format!("{path}.ll")).as_ptr(), &mut e);

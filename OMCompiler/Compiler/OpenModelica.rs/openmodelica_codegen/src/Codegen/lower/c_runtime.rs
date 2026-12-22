@@ -1627,16 +1627,52 @@ pub(super) fn emit_invalid_root(ctx: &mut FnCtx) {
     ctx.emit(runtime_call("omc_invalid_root", PARAMS, None));
 }
 
-/// `real_int_pow(threadData, base, n)` for the base on the stack.
+/// The multiplications of `real_int_pow`, in its order, for the base on the
+/// stack. The function itself reports the error of a negative power of 0.
 pub(super) fn emit_real_int_pow(ctx: &mut FnCtx, n: i32) {
     use we::Instruction as I;
-    let base = ctx.alloc_temp(WTy::F64);
-    ctx.emit(I::LocalSet(base));
-    ctx.emit_thread_data();
-    ctx.emit(I::LocalGet(base));
-    ctx.emit(I::I32Const(n));
-    const PARAMS: &[VTy] = &[VTy::Ptr, VTy::F64, VTy::I32];
-    ctx.emit(runtime_call("real_int_pow", PARAMS, Some(VTy::F64)));
+    let (power, result) = (ctx.alloc_temp(WTy::F64), ctx.alloc_temp(WTy::F64));
+    ctx.emit(I::LocalSet(power));
+    if n < 0 {
+        ctx.emit(I::LocalGet(power));
+        ctx.emit(I::F64Const(0.0f64.into()));
+        ctx.emit(I::F64Eq);
+        emit_unlikely_if(ctx, we::BlockType::Empty);
+        ctx.emit_thread_data();
+        ctx.emit(I::LocalGet(power));
+        ctx.emit(I::I32Const(n));
+        const PARAMS: &[VTy] = &[VTy::Ptr, VTy::F64, VTy::I32];
+        ctx.emit(runtime_call("real_int_pow", PARAMS, Some(VTy::F64)));
+        ctx.emit(I::Drop);
+        ctx.emit(I::End);
+    }
+    let bits = n.unsigned_abs();
+    let first = bits.trailing_zeros();
+    for bit in 0..u32::BITS - bits.leading_zeros() {
+        if bit > 0 {
+            ctx.emit(I::LocalGet(power));
+            ctx.emit(I::LocalGet(power));
+            ctx.emit(I::F64Mul);
+            ctx.emit(I::LocalSet(power));
+        }
+        if bits >> bit & 1 != 0 {
+            ctx.emit(I::LocalGet(power));
+            if bit > first {
+                ctx.emit(I::LocalGet(result));
+                ctx.emit(I::F64Mul);
+            }
+            ctx.emit(I::LocalSet(result));
+        }
+    }
+    if n <= 0 {
+        ctx.emit(I::F64Const(1.0f64.into()));
+    }
+    if n != 0 {
+        ctx.emit(I::LocalGet(result));
+    }
+    if n < 0 {
+        ctx.emit(I::F64Div);
+    }
 }
 
 /// The general power of `daeExpBinary`: `real_real_pow`, and an invalid root
