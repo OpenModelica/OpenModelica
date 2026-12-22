@@ -1282,8 +1282,8 @@ fn collect_extends_known<'a>(
                     // either (a) was copied from the base by `flatten_extends`
                     // (same definition; it'll resolve to the right type in the
                     // derived scope via `collect_known`), or (b) is a *redeclare*
-                    // that overrides the base (e.g. `redeclare type Value =
-                    // list<TplAbsyn.ASTDef>` in `CacheTree extends BaseAvlTree`).
+                    // that overrides the base (e.g. `redeclare type Value` in
+                    // `extends BaseAvlTree`).
                     // In case (b), letting the base's type win here would
                     // propagate through `apply_redeclare_overrides` and replace
                     // the (still-Unknown, pending re-resolution) local node's
@@ -1366,7 +1366,7 @@ fn collect_package_aliases(nodes: &BTreeMap<String, NameNode<'_>>, prefix: &str,
                 Absyn::Import::QUAL_IMPORT { path } => {
                     let full = fmt_path(path);
                     let full = full.trim_start_matches('.');
-                    // Skip self-referential entries (`import Tpl;` where local == full path).
+                    // Skip self-referential entries (`import List;` where local == full path).
                     if name != full {
                         scope_map.entry(name.clone()).or_insert_with(|| full.to_owned());
                     }

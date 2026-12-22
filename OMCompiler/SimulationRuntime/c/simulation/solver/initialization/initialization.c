@@ -362,8 +362,6 @@ static int symbolic_initialization(DATA *data, threadData_t *threadData)
      TO-DO: For the adaptive global approach, provide a separate DAE with
      the original unmanipulated systems for trying without homotopy */
   } else if (!omc_flag[FLAG_HOMOTOPY_ON_FIRST_TRY]) {
-    /* try */
-  OMC_TRY_INTERNAL(simulationJumpBuffer)
     if (adaptiveGlobal && kinsol) {
       infoStreamPrint(OMC_LOG_INIT_HOMOTOPY, 0, "Automatically set -homotopyOnFirstTry, because trying without homotopy first is not supported for the adaptive global approach in combination with KINSOL.");
     } else {
@@ -375,9 +373,7 @@ static int symbolic_initialization(DATA *data, threadData_t *threadData)
       triedWithoutHomotopy = 1;
     }
 
-    /* catch */
   if (OMC_ERROR_RAISED()) { OMC_ERROR_CLEAR(); } else if (triedWithoutHomotopy) { solveWithGlobalHomotopy = 0; }
-  OMC_CATCH_INTERNAL(simulationJumpBuffer)
     if (adaptiveGlobal)
       data->callback->homotopyMethod = GLOBAL_ADAPTIVE_HOMOTOPY; /* new global homotopy approach (adaptive lambda) */
     if(solveWithGlobalHomotopy) {
@@ -411,8 +407,6 @@ static int symbolic_initialization(DATA *data, threadData_t *threadData)
 #endif
 
     infoStreamPrint(OMC_LOG_INIT_HOMOTOPY, 1, "homotopy process\n---------------------------");
-    /* try */
-  OMC_TRY_INTERNAL(simulationJumpBuffer)
     for(step=0; step<=init_lambda_steps; ++step)
     {
       data->simulationInfo->lambda = ((double)step)/(init_lambda_steps);
@@ -452,9 +446,7 @@ static int symbolic_initialization(DATA *data, threadData_t *threadData)
       }
 #endif
     }
-    /* catch */
   if (OMC_ERROR_RAISED()) { OMC_ERROR_CLEAR(); } else { success = 1; }
-  OMC_CATCH_INTERNAL(simulationJumpBuffer)
     data->simulationInfo->skipStartEquations = FALSE;
 
     messageClose(OMC_LOG_INIT_HOMOTOPY);
@@ -949,8 +941,12 @@ int initialization(DATA *data, threadData_t *threadData, const char* pInitMethod
   /* do pivoting for dynamic state selection if selection changed try again;
    * before updateDiscreteSystem computes the other candidates from the selected ones */
 #if !defined(OMC_NO_STATESELECTION)
-  if(stateSelection(data, threadData, 0, 1) == 1) {
-    if(stateSelection(data, threadData, 1, 1) == 1) {
+  int changed = stateSelection(data, threadData, 0, 1);
+  OMC_ERROR_CHECK_RETURN(-1);
+  if (changed == 1) {
+    changed = stateSelection(data, threadData, 1, 1);
+    OMC_ERROR_CHECK_RETURN(-1);
+    if (changed == 1) {
       /* report a warning about strange start values */
       warningStreamPrint(OMC_LOG_STDOUT, 0, "Cannot initialize the dynamic state selection in an unique way. Use -lv LOG_DSS to see the switching state set.");
     }
@@ -960,6 +956,7 @@ int initialization(DATA *data, threadData_t *threadData, const char* pInitMethod
   overwriteOldSimulationData(data);       /* overwrite the whole ring-buffer with initialized values */
   storePreValues(data);                   /* save pre-values */
   updateDiscreteSystem(data, threadData); /* evaluate discrete variables (event iteration) */
+  OMC_ERROR_CHECK_RETURN(-1);
   saveZeroCrossings(data, threadData);
 
   data->simulationInfo->initial = 0;

@@ -66,29 +66,14 @@ pub static EVAL_DISCRETE: c_int = 8;
 /// Byte offsets `src/shim.c` needs into `threadData_t`. Taken from the mirror, so
 /// `tests/abi_layout.rs` guards them too.
 #[unsafe(no_mangle)]
-pub static omr_td_off_mmc_jumper: usize = core::mem::offset_of!(threadData_t, mmc_jumper);
-#[unsafe(no_mangle)]
-pub static omr_td_off_global_jumper: usize = core::mem::offset_of!(threadData_t, globalJumpBuffer);
-#[unsafe(no_mangle)]
-pub static omr_td_off_sim_jumper: usize = core::mem::offset_of!(threadData_t, simulationJumpBuffer);
-#[unsafe(no_mangle)]
 pub static omr_td_off_error_stage: usize = core::mem::offset_of!(threadData_t, currentErrorStage);
 
 /// `gc/omc_gc.h`'s `errorStage`, which decides what an assertion does.
 pub mod error_stage {
     pub use crate::abi::{
-        ERROR_EVENTHANDLING as EVENTHANDLING, ERROR_EVENTSEARCH as EVENTSEARCH, ERROR_INTEGRATOR as INTEGRATOR,
-        ERROR_NONLINEARSOLVER as NONLINEARSOLVER, ERROR_OPTIMIZE as OPTIMIZE, ERROR_SIMULATION as SIMULATION,
+        ERROR_EVENTHANDLING as EVENTHANDLING, ERROR_INTEGRATOR as INTEGRATOR, ERROR_NONLINEARSOLVER as NONLINEARSOLVER,
+        ERROR_OPTIMIZE as OPTIMIZE, ERROR_SIMULATION as SIMULATION,
     };
-}
-
-/// What `src/shim.c` should longjmp to after an assertion was reported.
-mod jump {
-    pub const NONE: i32 = 0;
-    pub const SIMULATION: i32 = 1;
-    pub const GLOBAL: i32 = 2;
-    /// Raise the error for the caller's check instead of jumping.
-    pub const RAISE: i32 = 3;
 }
 
 // ---------------------------------------------------------------------------
@@ -120,44 +105,25 @@ fn with_position(info: &FILE_INFO, msg: &str) -> String {
     )
 }
 
-/// Run `f` at error stage `stage`; `false` = the model raised an error or left
-/// through the jump.
-///
-/// Every model callback called from inside a Rust frame goes through this. A
-/// stage that still jumps gets `threadData`'s simulation jump buffer: a `longjmp`
-/// past Rust frames would skip the solver's own bookkeeping.
+/// Run `f` at error stage `stage`; `false` = the model raised an error.
 pub(crate) fn protected<F: FnMut()>(thread_data: *mut threadData_t, stage: c_int, mut f: F) -> bool {
-    if stage_raises(stage) {
-        let td = unsafe { &mut *thread_data };
-        let saved = td.currentErrorStage;
-        td.currentErrorStage = stage;
-        f();
-        td.currentErrorStage = saved;
-        return !error_raised(thread_data);
-    }
-    unsafe extern "C" fn trampoline<F: FnMut()>(p: *mut c_void) {
-        unsafe { (*(p as *mut F))() }
-    }
-    let rc = unsafe { omr_protected(trampoline::<F>, &mut f as *mut F as *mut c_void, thread_data, stage) };
-    rc != -1 && !error_raised(thread_data)
+    let td = unsafe { &mut *thread_data };
+    let saved = td.currentErrorStage;
+    td.currentErrorStage = stage;
+    f();
+    td.currentErrorStage = saved;
+    !error_raised(thread_data)
 }
 
-/// C's `OMC_TRY_INTERNAL(globalJumpBuffer)`: run `f` with `threadData`'s global
-/// jump buffer pointed here. `false` when it was taken.
-pub(crate) fn protected_global<F: FnMut()>(thread_data: *mut threadData_t, mut f: F) -> bool {
-    unsafe extern "C" fn trampoline<F: FnMut()>(p: *mut c_void) {
-        unsafe { (*(p as *mut F))() }
-    }
-    let rc = unsafe { omr_protected_global(trampoline::<F>, &mut f as *mut F as *mut c_void, thread_data) };
-    rc != -1 && !error_raised(thread_data)
+/// Run `f`; `false` when it left a raised error behind.
+pub(crate) fn checked<F: FnOnce()>(thread_data: *mut threadData_t, f: F) -> bool {
+    f();
+    !error_raised(thread_data)
 }
 
-/// The stages whose model errors are raised, not jumped (`omr_stage_raises`).
-fn stage_raises(stage: c_int) -> bool {
-    matches!(
-        stage,
-        error_stage::SIMULATION | error_stage::INTEGRATOR | error_stage::NONLINEARSOLVER | error_stage::EVENTSEARCH
-    )
+/// Whether an error is raised, leaving it raised.
+pub(crate) fn raised(thread_data: *mut threadData_t) -> bool {
+    !thread_data.is_null() && unsafe { (*thread_data).errorState } != 0
 }
 
 /// Generated code returns a raised error (`OMC_ERROR_RAISE`) rather than
@@ -166,25 +132,12 @@ pub(crate) fn error_raised(thread_data: *mut threadData_t) -> bool {
     !thread_data.is_null() && unsafe { omc_error_take(thread_data) } != 0
 }
 
-// src/shim.c, which owns the two things Rust cannot express.
+// The C runtime, and src/shim.c for the varargs Rust cannot express.
 unsafe extern "C" {
-    fn omr_protected(
-        thunk: unsafe extern "C" fn(*mut c_void),
-        ctx: *mut c_void,
-        thread_data: *mut threadData_t,
-        stage: c_int,
-    ) -> c_int;
-    fn omr_protected_global(
-        thunk: unsafe extern "C" fn(*mut c_void),
-        ctx: *mut c_void,
-        thread_data: *mut threadData_t,
-    ) -> c_int;
     /// `util/omc_error.h`: whether an error was raised, clearing it. The mirror
     /// stops at `parent`, so the field itself is out of reach here.
     fn omc_error_take(threadData: *mut threadData_t) -> c_int;
     pub(crate) fn omc_error_raise(threadData: *mut threadData_t);
-    /// Leave through one of `threadData`'s jump buffers; does not return.
-    pub(crate) fn omr_jump(threadData: *mut threadData_t, where_: c_int);
     /// The two entry points the function-pointer globals below are pre-set to.
     #[cfg_attr(shim_trampolines, link_name = "omr_shim_assert_simulation_withEquationIndexes")]
     fn omc_assert_simulation_withEquationIndexes(
@@ -245,14 +198,14 @@ pub fn set_fmu_assert_report(f: FmuAssertReport) {
 }
 
 /// C's `va_omc_assert_simulation_withEquationIndexes`, less the formatting the
-/// shim already did: report, and say whether the error stage raises or jumps.
+/// shim already did and the raise it does after.
 #[unsafe(no_mangle)]
 pub extern "C" fn omr_assert_report(
     threadData: *mut threadData_t,
     passed_thread_data: c_int,
     info: *const FILE_INFO,
     text: *const c_char,
-) -> c_int {
+) {
     let (info, text) = (unsafe { *info }, cstr(text));
     let stage = if threadData.is_null() {
         error_stage::SIMULATION
@@ -276,13 +229,6 @@ pub extern "C" fn omr_assert_report(
         None if !quiet => omclog::error(omclog::ASSERT, false, &with_position(&info, &text)),
         None => {}
     }
-    match stage {
-        error_stage::EVENTSEARCH | error_stage::SIMULATION | error_stage::NONLINEARSOLVER | error_stage::INTEGRATOR => {
-            jump::RAISE
-        }
-        error_stage::EVENTHANDLING | error_stage::OPTIMIZE => jump::GLOBAL,
-        _ => jump::SIMULATION,
-    }
 }
 
 /// C's `va_omc_assert_warning_simulation`, likewise already formatted.
@@ -301,14 +247,6 @@ pub extern "C" fn omr_assert_warning_report(info: *const FILE_INFO, text: *const
 #[unsafe(no_mangle)]
 pub extern "C" fn omr_terminate_report(info: *const FILE_INFO, text: *const c_char) {
     set_term_msg(unsafe { *info }, &cstr(text));
-}
-
-/// C's `omc_throw_simulation`: an external C function asserted.
-#[unsafe(no_mangle)]
-pub extern "C" fn omc_throw_simulation(threadData: *mut threadData_t) -> ! {
-    set_term_msg(FILE_INFO::dummy(), "Assertion triggered by external C function");
-    unsafe { omr_jump(threadData, jump::GLOBAL) };
-    unreachable!("omr_jump returned")
 }
 
 fn set_term_msg(info: FILE_INFO, text: &str) {
@@ -355,18 +293,8 @@ fn throw_prints_message(stage: c_int) -> bool {
     true
 }
 
-/// C's `throwStreamPrint`: report on `OMC_LOG_ASSERT` and leave through the
-/// buffer `getBestJumpBuffer` picks for the stage. Unlike `omc_assert_simulation`
-/// the message is a debug one, and `ERROR_OPTIMIZE` takes the simulation buffer.
-pub(crate) fn throw_stream(threadData: *mut threadData_t, msg: &str) -> ! {
-    if throw_prints_message(current_stage(threadData)) {
-        omclog::debug(omclog::ASSERT, false, msg);
-    }
-    rethrow(threadData)
-}
-
-/// C's `raiseStreamPrint`: report as [`throw_stream`] does and raise the error
-/// for the caller's check.
+/// C's `raiseStreamPrint`: report on `OMC_LOG_ASSERT` and raise the error for
+/// the caller's check.
 pub(crate) fn raise_stream(threadData: *mut threadData_t, msg: &str) {
     if throw_prints_message(current_stage(threadData)) {
         omclog::debug(omclog::ASSERT, false, msg);
@@ -376,33 +304,12 @@ pub(crate) fn raise_stream(threadData: *mut threadData_t, msg: &str) {
     }
 }
 
-/// [`throw_stream`] for an error that has already been reported.
-pub(crate) fn rethrow(threadData: *mut threadData_t) -> ! {
-    let target = match current_stage(threadData) {
-        error_stage::EVENTSEARCH
-        | error_stage::SIMULATION
-        | error_stage::NONLINEARSOLVER
-        | error_stage::INTEGRATOR
-        | error_stage::OPTIMIZE => jump::SIMULATION,
-        _ => jump::GLOBAL,
-    };
-    unsafe { omr_jump(threadData, target) };
-    unreachable!("omr_jump returned")
-}
-
 fn current_stage(threadData: *mut threadData_t) -> c_int {
     if threadData.is_null() {
         error_stage::SIMULATION
     } else {
         unsafe { (*threadData).currentErrorStage }
     }
-}
-
-/// The shim's last resort: nothing can catch this, so say why and stop.
-#[unsafe(no_mangle)]
-pub extern "C" fn omr_fatal(msg: *const c_char) {
-    omclog::error(omclog::STDOUT, false, &cstr(msg));
-    std::process::exit(1);
 }
 
 // ---------------------------------------------------------------------------
@@ -1199,14 +1106,8 @@ pub fn event_descriptions() -> (Vec<omc_init::ZeroCrossing>, Vec<String>) {
     (s.zero_crossings.clone(), s.relations.clone())
 }
 
-/// Unlocks the data first: `throw` does not return.
-fn throw_no_static_data(
-    s: std::sync::MutexGuard<'static, StaticData>,
-    threadData: *mut threadData_t,
-    index: modelica_integer,
-) -> ! {
-    drop(s);
-    crate::throw(
+fn raise_no_static_data(threadData: *mut threadData_t, index: modelica_integer) {
+    crate::raise(
         threadData,
         &format!("The init file has no static data of the system {index}."),
     )
@@ -1223,10 +1124,11 @@ pub extern "C" fn omc_jacobian_sparsity(
     let s = static_data();
     let Some(j) = s.jacobian(&name).filter(|j| !j.leadindex.is_empty()) else {
         drop(s);
-        crate::throw(
+        crate::raise(
             threadData,
             &format!("The init file has no sparsity pattern of the Jacobian {name}."),
         );
+        return core::ptr::null_mut();
     };
     sparse_pattern(j)
 }
@@ -1280,7 +1182,9 @@ pub extern "C" fn initializeStaticNLSData(
     let (si, md, sys) = unsafe { (&*(*data).simulationInfo, &*(*data).modelData, &mut *sysData) };
     let s = static_data();
     let Some(nls) = find_system(&s.nonlinear_systems, sys.equationIndex, |n| n.equation_index) else {
-        throw_no_static_data(s, threadData, sys.equationIndex);
+        drop(s);
+        raise_no_static_data(threadData, sys.equationIndex);
+        return;
     };
     for (i, v) in nls.values.chunks_exact(3).enumerate() {
         let (kind, index, element) = (v[0], v[1] as usize, v[2] as usize);
@@ -1362,7 +1266,7 @@ fn real_scalar_index(si: &SIMULATION_INFO, kind: c_int, array_index: usize, elem
 /// The positions of the systems in the init file must cover all of them.
 fn check_positions(threadData: *mut threadData_t, what: &str, set: &[bool]) {
     if let Some(i) = set.iter().position(|s| !s) {
-        crate::throw(
+        crate::raise(
             threadData,
             &format!("The init file has no {what} system at position {i}."),
         );
@@ -1381,7 +1285,8 @@ pub fn nonlinear_systems_from_init_file(data: *mut DATA, threadData: *mut thread
             r.equation_index, r.position
         );
         drop(s);
-        crate::throw(threadData, &msg);
+        crate::raise(threadData, &msg);
+        return;
     }
     for r in &s.nonlinear_systems {
         let p = r.position as usize;
@@ -1431,7 +1336,8 @@ pub fn linear_systems_from_init_file(data: *mut DATA, threadData: *mut threadDat
             r.equation_index, r.position
         );
         drop(s);
-        crate::throw(threadData, &msg);
+        crate::raise(threadData, &msg);
+        return;
     }
     for r in &s.linear_systems {
         let p = r.position as usize;
@@ -1465,7 +1371,9 @@ pub fn initialize_static_ls_data(
     let (si, md, ls) = unsafe { (&*(*data).simulationInfo, &*(*data).modelData, &mut *linearSystemData) };
     let s = static_data();
     let Some(sys) = find_system(&s.linear_systems, ls.equationIndex, |l| l.equation_index) else {
-        throw_no_static_data(s, threadData, ls.equationIndex);
+        drop(s);
+        raise_no_static_data(threadData, ls.equationIndex);
+        return;
     };
     let mut i = 0;
     for &[_, idx, element, len, kind] in &sys.runs {
@@ -1666,8 +1574,8 @@ impl EvalSelection {
 
 /// Whether the model is in a discrete evaluation, where the held values refresh.
 fn discrete_call(data: *mut DATA) -> bool {
-    let si = unsafe { &*(*data).simulationInfo };
-    si.discreteCall != 0 && si.solveContinuous == 0
+    let si = unsafe { &mut *(*data).simulationInfo };
+    si.discreteCall != 0 && *crate::parmod::solve_continuous(si) == 0
 }
 
 fn math_pre(data: *mut DATA, index: modelica_integer) -> *mut f64 {
@@ -1763,10 +1671,11 @@ pub extern "C" fn _event_div_integer(
     if v2 == 0 {
         let time = unsafe { (**(*data).localData).timeValue };
         // C's `%f`, so the message does not turn on the event time's last bits.
-        crate::throw(
+        crate::raise(
             threadData,
             &format!("event_div_integer failed at time {time:.6} because x2 is zero!"),
         );
+        return 0;
     }
     v1 / v2
 }

@@ -2579,8 +2579,7 @@ pub fn alarm(seconds: i32) -> i32 {
 
 pub fn dladdr<T: ?Sized>(_symbol: &T) -> (ArcStr, ArcStr, ArcStr) {
     // C: dladdr(3) on the MM closure's entry pointer, used purely as
-    // best-effort diagnostics for Error.TEMPLATE_ERROR_FUNC ("Template
-    // error: <file>: <symbol>"); platforms without dladdr return dummy
+    // best-effort diagnostics; platforms without dladdr return dummy
     // strings ("dladdr failed"). A Rust callback carries no
     // resolvable exported symbol, so this port always takes the
     // dummy-string path. The callback's static type name is the best

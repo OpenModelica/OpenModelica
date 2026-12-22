@@ -431,7 +431,7 @@ std::thread_local! {
 }
 
 /// The most recent `ModelicaError`/`omc_assert` from an external function, as the
-/// function wrote it. A simulation host reports it the way C's `throwStreamPrint`
+/// function wrote it. A simulation host reports it the way C's `raiseStreamPrint`
 /// does — on the run's log, not through the error buffer the run rolls back.
 pub fn take_last_runtime_error() -> Option<String> {
     LAST_RUNTIME_ERROR.with(|c| c.borrow_mut().take())

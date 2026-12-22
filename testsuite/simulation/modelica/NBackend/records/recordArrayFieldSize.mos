@@ -1,0 +1,53 @@
+// name: recordArrayFieldSize
+// keywords: NewBackend record array field size
+// status: correct
+// teardown_command: rm -rf RecordArrayFieldSize.M*
+
+loadString("
+package RecordArrayFieldSize
+  record R
+    parameter Real y[:];
+    parameter Real eta[size(y, 1)];
+  end R;
+
+  function f
+    input Real a;
+    output R r(y = {0, 0, 0}, eta = zeros(3));
+  algorithm
+    r := R(y = {a, 2*a, 3*a}, eta = {a, a*a, a*a*a});
+    annotation(Inline = false);
+  end f;
+
+  model M
+    parameter Real a = 2;
+    parameter R r = f(a);
+    Real x(start = 1, fixed = true);
+  equation
+    der(x) = -r.y[2]*r.eta[3]*x;
+  end M;
+end RecordArrayFieldSize;
+"); getErrorString();
+
+setCommandLineOptions("--newBackend"); getErrorString();
+simulate(RecordArrayFieldSize.M); getErrorString();
+val(r.eta[3], 0.0); getErrorString();
+val(x, 1.0); getErrorString();
+
+// Result:
+// true
+// ""
+// true
+// ""
+// record SimulationResult
+//     resultFile = "RecordArrayFieldSize.M_res.mat",
+//     simulationOptions = "startTime = 0.0, stopTime = 1.0, numberOfIntervals = 500, tolerance = 1e-6, method = 'auto', fileNamePrefix = 'RecordArrayFieldSize.M', options = '', outputFormat = 'mat', variableFilter = '.*', cflags = '', simflags = ''",
+//     messages = "LOG_SUCCESS       | info    | The initialization finished successfully without homotopy method.
+// LOG_SUCCESS       | info    | The simulation finished successfully.
+// "
+// end SimulationResult;
+// ""
+// 8.0
+// ""
+// 2.8775987629774725e-9
+// ""
+// endResult

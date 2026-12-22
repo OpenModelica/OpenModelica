@@ -301,9 +301,6 @@ static int gbInternal_evalJacobian(DATA *data, threadData_t *threadData, DATA_GB
 {
   int ret = -1;
 
-  /* try */
-  OMC_TRY_INTERNAL(simulationJumpBuffer)
-
   rt_tick(SIM_TIMER_JACOBIAN);
   /* The multi-rate path drives a sub-set of the columns with its own coloring, so it
    * always needs the forward Jacobian. All other paths use the Jacobian selected by
@@ -327,8 +324,6 @@ static int gbInternal_evalJacobian(DATA *data, threadData_t *threadData, DATA_GB
   }
 
   if (OMC_ERROR_RAISED()) { OMC_ERROR_CLEAR(); } else { ret = 0; }
-
-    OMC_CATCH_INTERNAL(simulationJumpBuffer)
 
   if (nls->multirate)
   {

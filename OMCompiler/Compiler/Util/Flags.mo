@@ -304,8 +304,8 @@ constant DebugFlag UPDMOD = DEBUG_FLAG(61, "updmod", EXTERNAL(), false,
   "Prints information about modification updates.");
 constant DebugFlag STATIC = DEBUG_FLAG(62, "static", EXTERNAL(), false,
   "Enables extra debug output from the static elaboration.");
-constant DebugFlag TPL_PERF_TIMES = DEBUG_FLAG(63, "tplPerfTimes", EXTERNAL(), false,
-  "Enables output of template performance data for rendering text to file.");
+constant DebugFlag MERGE_COMPONENTS = DEBUG_FLAG(63, "mergeComponents", EXTERNAL(), false,
+  "Enables automatic merging of components into arrays.");
 constant DebugFlag CHECK_SIMPLIFY = DEBUG_FLAG(64, "checkSimplify", EXTERNAL(), false,
   "Enables checks for expression simplification and prints a notification whenever an undesirable transformation has been performed.");
 constant DebugFlag PARAMETER_DIVISORS = DEBUG_FLAG(65, "parameterDivisors", EXTERNAL(), true,
@@ -504,8 +504,8 @@ constant DebugFlag IGNORE_CYCLES = DEBUG_FLAG(161, "ignoreCycles", EXTERNAL(), f
   "Ignores cycles between constant/parameter components.");
 constant DebugFlag ALIAS_CONFLICTS = DEBUG_FLAG(162, "aliasConflicts", EXTERNAL(), false,
   "Dumps alias sets with different start or nominal values.");
-constant DebugFlag SUSAN_MATCHCONTINUE_DEBUG = DEBUG_FLAG(163, "susanDebug", EXTERNAL(), false,
-  "Makes Susan generate code using try/else to better debug which function broke the expected match semantics.");
+constant DebugFlag DUMP_SET_BASED_GRAPHS = DEBUG_FLAG(163, "dumpSetBasedGraphs", EXTERNAL(), false,
+  "Dumps information about set based graphs for efficient array handling (only new frontend and new backend).");
 constant DebugFlag OLD_FE_UNITCHECK = DEBUG_FLAG(164, "oldFrontEndUnitCheck", EXTERNAL(), false,
   "Checks the consistency of units in equation (for the old front-end).");
 constant DebugFlag EXEC_STAT_EXTRA_GC = DEBUG_FLAG(165, "execstatGCcollect", EXTERNAL(), false,
@@ -554,10 +554,6 @@ constant DebugFlag DUMP_SIMPLIFY = DEBUG_FLAG(186, "dumpSimplify", EXTERNAL(), f
   "Dumps expressions before and after simplification.");
 constant DebugFlag DUMP_BACKEND_CLOCKS = DEBUG_FLAG(187, "dumpBackendClocks", EXTERNAL(), false,
   "Dumps times for each backend module (only new backend).");
-constant DebugFlag DUMP_SET_BASED_GRAPHS = DEBUG_FLAG(188, "dumpSetBasedGraphs", EXTERNAL(), false,
-  "Dumps information about set based graphs for efficient array handling (only new frontend and new backend).");
-constant DebugFlag MERGE_COMPONENTS = DEBUG_FLAG(189, "mergeComponents", EXTERNAL(), false,
-  "Enables automatic merging of components into arrays.");
 
 public
 // CONFIGURATION FLAGS
@@ -931,9 +927,10 @@ constant ConfigFlag DYNAMIC_TEARING = CONFIG_FLAG(58, "dynamicTearing",
     ("nonlinear", "Dynamic tearing only for nonlinear systems.")
   })),
   "Activates dynamic tearing (TearingSet can be changed automatically during runtime, strict set vs. casual set.)");
-constant ConfigFlag TPL_INTERFACE_DIR = CONFIG_FLAG(59, "tplInterfaceDir",
-  NONE(), EXTERNAL(), STRING_FLAG(""), NONE(),
-  "Directory searched before the current one for the interface files a Susan .tpl imports with 'import interface'.");
+constant ConfigFlag OPTIMIZATION_LEVEL = CONFIG_FLAG(59, "optimizationLevel",
+  SOME("O"), EXTERNAL(), ENUM_FLAG(2, {("0", 0), ("1", 1), ("2", 2), ("3", 3)}),
+  SOME(STRING_OPTION({"0", "1", "2", "3"})),
+  "Optimization level (0-3) of the compiled simulation code. wasm-jit ignores it.");
 constant ConfigFlag LOOP2CON = CONFIG_FLAG(60, "loop2con",
   NONE(), EXTERNAL(), STRING_FLAG("none"),
   SOME(STRING_DESC_OPTION({
@@ -1432,9 +1429,9 @@ constant ConfigFlag FMU_NATIVE_PLATFORMS = CONFIG_FLAG(169,
   "", NONE(), INTERNAL(), STRING_FLAG(""), NONE(),
   "buildModelFMU's non-wasm platforms, comma separated: the wasm FMU also carries
    a precompiled artifact and a loader library for each of them.");
-constant ConfigFlag TPL_OUTPUT_DIR = CONFIG_FLAG(170, "tplOutputDir",
-  NONE(), EXTERNAL(), STRING_FLAG(""), NONE(),
-  "Directory the .mo generated from a Susan .tpl is written to. Empty (the default) writes it next to the .tpl, which is how the templates used to be generated into the source tree.");
+constant ConfigFlag TUNABLE_PARAMETERS = CONFIG_FLAG(170, "tunableParameters",
+  NONE(), EXTERNAL(), BOOL_FLAG(false), NONE(),
+  "Lets the embedded server (-embeddedServer) of a simulation change tunable parameters.");
 constant ConfigFlag FMU_DIRECTORY = CONFIG_FLAG(171, "fmuDirectory",
   NONE(), EXTERNAL(), BOOL_FLAG(false), NONE(),
   "Write an exported FMU as an unzipped directory named <prefix>.fmu rather than a zip file. An importer that reads a directory (OpenModelica's own does) then pays neither the compression nor the extraction, which for a wasm FMU carrying a precompiled artifact is most of what packing it costs. wasm FMUs only.");
@@ -1446,13 +1443,6 @@ constant ConfigFlag FMI_TUNABLE_PARAMETERS = CONFIG_FLAG(172, "fmiTunableParamet
     })),
   "Which parameters an FMU 2.0 or 3.0 exports as tunable.");
 
-constant ConfigFlag TUNABLE_PARAMETERS = CONFIG_FLAG(173, "tunableParameters",
-  NONE(), EXTERNAL(), BOOL_FLAG(false), NONE(),
-  "Lets the embedded server (-embeddedServer) of a simulation change tunable parameters.");
-constant ConfigFlag OPTIMIZATION_LEVEL = CONFIG_FLAG(174, "optimizationLevel",
-  SOME("O"), EXTERNAL(), ENUM_FLAG(2, {("0", 0), ("1", 1), ("2", 2), ("3", 3)}),
-  SOME(STRING_OPTION({"0", "1", "2", "3"})),
-  "Optimization level (0-3) of the compiled simulation code. wasm-jit ignores it.");
 
 function getFlags
   "Loads the flags with getGlobalRoot. Assumes flags have been loaded."

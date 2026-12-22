@@ -1,6 +1,7 @@
 // name:     TestSourceCodeFMUImporter
 // keywords: FMI 2.0 export source code FMU ModelicaExternalC
 // status:   correct
+// cflags: --simCodeTarget=C
 // suite:    fmuCSources
 // teardown_command: rm -rf TestSourceCodeFMUImporter.fmu TestSourceCodeFMUImporter_* TestSourceCodeFMUImporter.log
 //

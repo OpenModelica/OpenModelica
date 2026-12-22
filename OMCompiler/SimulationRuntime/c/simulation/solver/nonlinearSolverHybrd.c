@@ -312,7 +312,7 @@ static void wrapper_fvec_hybrj(const integer *n_p, const double* x, double* f, d
   threadData_t* threadData = userData->threadData;
   NONLINEAR_SYSTEM_DATA* systemData = userData->nlsData;
   DATA_HYBRD* hybrdData = (DATA_HYBRD*)(systemData->solverData);
-  modelica_boolean continuous = data->simulationInfo->solveContinuous;
+  modelica_boolean continuous = *omc_solveContinuous(data, threadData);
   RESIDUAL_USERDATA resUserData = {.data=data, .threadData=threadData, .solverData=userData->solverData};
 
   switch(*iflag)
@@ -353,7 +353,7 @@ static void wrapper_fvec_hybrj(const integer *n_p, const double* x, double* f, d
   case 2:
     /* set residual function continuous for jacobian calculation */
     if(continuous)
-      data->simulationInfo->solveContinuous = FALSE;
+      *omc_solveContinuous(data, threadData) = FALSE;
 
     if(OMC_ACTIVE_STREAM(OMC_LOG_NLS_RES))
       infoStreamPrint(OMC_LOG_NLS_RES, 0, "-- begin calculating jacobian --");
@@ -393,7 +393,7 @@ static void wrapper_fvec_hybrj(const integer *n_p, const double* x, double* f, d
     }
     /* reset residual function again */
     if(continuous)
-      data->simulationInfo->solveContinuous = TRUE;
+      *omc_solveContinuous(data, threadData) = TRUE;
 
     /* performance measurement and statistics */
     systemData->jacobianTime += rt_ext_tp_tock(&(systemData->jacobianTimeClock));
@@ -515,14 +515,12 @@ NLS_SOLVER_STATUS solveHybrd(DATA *data, threadData_t *threadData, NONLINEAR_SYS
     }
 
     /* set residual function continuous */
-    data->simulationInfo->solveContinuous = continuous;
+    *omc_solveContinuous(data, threadData) = continuous;
 
     giveUp = 1;
 
-    /* try */
     {
       catchedError = TRUE;
-      OMC_TRY_INTERNAL(simulationJumpBuffer)
       hybrj_(wrapper_fvec_hybrj, &hybrdData->n, hybrdData->x,
           hybrdData->fvec, hybrdData->fjac, &hybrdData->ldfjac, &hybrdData->xtol,
           &hybrdData->maxfev, hybrdData->diag, &hybrdData->mode, &hybrdData->factor,
@@ -550,8 +548,6 @@ NLS_SOLVER_STATUS solveHybrd(DATA *data, threadData_t *threadData, NONLINEAR_SYS
       assertCalled = 0;
       catchedError = FALSE;
       }
-      OMC_CATCH_INTERNAL(simulationJumpBuffer)
-      /* catch */
       if (catchedError)
       {
         if (!assertMessage)
@@ -579,7 +575,7 @@ NLS_SOLVER_STATUS solveHybrd(DATA *data, threadData_t *threadData, NONLINEAR_SYS
     }
 
     /* reset residual function continuous */
-    data->simulationInfo->solveContinuous = !continuous;
+    *omc_solveContinuous(data, threadData) = !continuous;
 
     /* re-scaling x vector */
     if(hybrdData->useXScaling)
@@ -601,14 +597,10 @@ NLS_SOLVER_STATUS solveHybrd(DATA *data, threadData_t *threadData, NONLINEAR_SYS
         if(scaling)
           hybrdData->useXScaling = 0;
 
-        data->simulationInfo->solveContinuous = FALSE;
+        *omc_solveContinuous(data, threadData) = FALSE;
 
-        /* try */
-        OMC_TRY_INTERNAL(simulationJumpBuffer)
         wrapper_fvec_hybrj(&hybrdData->n, hybrdData->x, hybrdData->fvec, hybrdData->fjac, &hybrdData->ldfjac, &iflag, hybrdData->userData);
         if (OMC_ERROR_RAISED()) { OMC_ERROR_CLEAR(); } else { catchedError = FALSE; }
-        OMC_CATCH_INTERNAL(simulationJumpBuffer)
-        /* catch */
         if (catchedError)
         {
           warningStreamPrint(OMC_LOG_STDOUT, 0, "Non-Linear Solver try to handle a problem with a called assert.");
@@ -705,14 +697,10 @@ NLS_SOLVER_STATUS solveHybrd(DATA *data, threadData_t *threadData, NONLINEAR_SYS
       /* take the solution */
       memcpy(nlsData->nlsx, hybrdData->x, hybrdData->n*(sizeof(double)));
 
-      /* try */
       {
         catchedError = TRUE;
-        OMC_TRY_INTERNAL(simulationJumpBuffer)
         wrapper_fvec_hybrj(&hybrdData->n, hybrdData->x, hybrdData->fvec, hybrdData->fjac, &hybrdData->ldfjac, &iflag, hybrdData->userData);
         if (OMC_ERROR_RAISED()) { OMC_ERROR_CLEAR(); } else { catchedError = FALSE; }
-        OMC_CATCH_INTERNAL(simulationJumpBuffer)
-        /* catch */
         if (catchedError) {
           warningStreamPrint(OMC_LOG_STDOUT, 0, "Non-Linear Solver try to handle a problem with a called assert.");
 

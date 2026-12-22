@@ -2,6 +2,7 @@
 // keywords: fmu export simulation flags
 // suite: fmuCSources
 // status: correct
+// cflags: --simCodeTarget=C
 // teardown_command: rm -rf Test_SinSource* Test.SinSource* reCompile.log Test.SinSource.fmu
 //
 // Export SinSource as 2.0 CS FMU with CVODE solver and re-compile FMU with static library

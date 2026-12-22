@@ -336,10 +336,8 @@ int initializeModel(DATA* data, threadData_t *threadData, const char* init_initM
   data->callback->input_function(data, threadData);
 
   threadData->currentErrorStage = ERROR_SIMULATION;
-  /* try */
   {
     int success = 0;
-    OMC_TRY_INTERNAL(simulationJumpBuffer)
     /* A raised error is reported by the catch below. */
     if (initialization(data, threadData, init_initMethod, init_file, init_time) && !OMC_ERROR_RAISED())
     {
@@ -359,7 +357,6 @@ int initializeModel(DATA* data, threadData_t *threadData, const char* init_initM
     }
 
     if (OMC_ERROR_RAISED()) { OMC_ERROR_CLEAR(); } else { success = 1; }
-    OMC_CATCH_INTERNAL(simulationJumpBuffer)
 
     if (!success)
     {
@@ -545,8 +542,7 @@ int solver_main(DATA* data, threadData_t *threadData, const char* init_initMetho
     double init_time, int solverID, const char* outputVariablesAtEnd, const char *argv_0)
 {
   int i;
-  /* Read after a longjmp into the catch below. */
-  volatile int retVal = 1, initSolverInfo = 0, finished = 0;
+  int retVal = 1, initSolverInfo = 0;
   unsigned int ui;
   SOLVER_INFO solverInfo;
   SIMULATION_INFO *simInfo = data->simulationInfo;
@@ -586,7 +582,6 @@ int solver_main(DATA* data, threadData_t *threadData, const char* init_initMetho
     infoStreamPrint(OMC_LOG_STDOUT, 0, "start time: %f, stop time: %f, integrator step size: %f",simInfo->startTime, simInfo->stopTime, simInfo->stepSize);
     messageCloseWarning(OMC_LOG_STDOUT);
   }
-    OMC_TRY_INTERNAL(simulationJumpBuffer)
 
   /*  initialize external input structure */
   externalInputallocate(data);
@@ -670,8 +665,10 @@ int solver_main(DATA* data, threadData_t *threadData, const char* init_initMetho
       infoStreamPrint(OMC_LOG_SOLVER, 0, "Start numerical solver from %g to %g", simInfo->startTime, simInfo->stopTime);
       retVal = data->callback->performSimulation(data, threadData, &solverInfo);
       omc_alloc_interface.collect_a_little();
-      /* terminate the simulation */
-      finishSimulation(data, threadData, &solverInfo, outputVariablesAtEnd);
+      /* terminate the simulation, unless an error ended it */
+      if (!OMC_ERROR_FATAL()) {
+        finishSimulation(data, threadData, &solverInfo, outputVariablesAtEnd);
+      }
       omc_alloc_interface.collect_a_little();
     }
   }
@@ -686,13 +683,6 @@ int solver_main(DATA* data, threadData_t *threadData, const char* init_initMetho
   embedded_server_unload_functions(dllHandle);
 #endif
   if (OMC_ERROR_RAISED()) { OMC_ERROR_CLEAR(); }
-  finished = 1;
-
-    OMC_CATCH_INTERNAL(simulationJumpBuffer)
-
-  if (!finished) {
-    retVal = -1;
-  }
 
   /*  free external input data */
   externalInputFree(data);

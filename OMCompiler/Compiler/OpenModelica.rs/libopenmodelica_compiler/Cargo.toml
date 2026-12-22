@@ -67,6 +67,8 @@ openmodelica_wasi.workspace = true
 # Read the last simulation's results straight out of the runtime (src/wasm_api.rs
 # omc_sim_*), so the web simulator plots without an intermediate result file.
 openmodelica_codegen_wasm_jit.workspace = true
+# The page's lld for native FMUs (src/wasm_api.rs omc_enable_fmu_lld).
+openmodelica_codegen.workspace = true
 # The wasm side-module loader `System.loadLibrary` routes to here, for
 # compile-time `external "C"` evaluation (src/wasm_api.rs omc_init).
 openmodelica_wasm_jit.workspace = true
@@ -95,15 +97,14 @@ getrandom_0_3 = { package = "getrandom", version = "0.3", features = ["wasm_js"]
 
 [features]
 # Code-generation targets forwarded to openmodelica_backend_main. `default`
-# keeps the native set (C, C++, FMU); `scripting_api` (the OMEdit ABI) and
-# `susan` are off unless requested. The wasm build uses `--no-default-features`
-# to drop all of these and keep only the in-process wasm-jit target.
+# keeps the native set (C, C++, FMU); `scripting_api` (the OMEdit ABI) is off
+# unless requested. The wasm build uses `--no-default-features` to drop all of
+# these and keep only the in-process wasm-jit target.
 default = ["cpp", "codegen_c", "codegen_fmu_c"]
 cpp = ["openmodelica_backend_main/cpp"]
 codegen_c = ["openmodelica_backend_main/codegen_c"]
 codegen_fmu = ["openmodelica_backend_main/codegen_fmu"]
 codegen_fmu_c = ["openmodelica_backend_main/codegen_fmu_c"]
-susan = ["openmodelica_backend_main/susan"]
 scripting_api = ["dep:openmodelica_scripting_qt"]
 # Load encrypted packages (OMEncryption); CMake sets it with OM_ENABLE_ENCRYPTION.
 encryption = ["openmodelica_ast/encryption"]

@@ -91,17 +91,6 @@ fn start_compilation(results: Vec<Absyn::Program>, fix: bool, mc_report_path: Op
     let t0 = std::time::Instant::now();
     let info = fallibility::analyze(&hier);
     hier.fallible_functions = info.fallible_functions.clone();
-    let susan_pkgs = codegen::susan_packages(&hier.top_level);
-    if !susan_pkgs.is_empty() {
-        let mut fns = Vec::new();
-        codegen::collect_all_function_nodes(&hier.top_level, "", &mut fns);
-        let susan_fns: Vec<String> = fns
-            .iter()
-            .filter(|(q, _)| q.split('.').next().is_some_and(|t| susan_pkgs.contains(t)))
-            .map(|(q, _)| q.clone())
-            .collect();
-        hier.fallible_functions.extend(susan_fns);
-    }
     let infallible_count = info.total_functions.saturating_sub(info.fallible_functions.len());
     println!(
         "Fallibility analysis: {} functions ({} fallible, {} infallible), {} externals; {} ext registry entries; {:.2}s",
@@ -169,12 +158,6 @@ fn start_compilation(results: Vec<Absyn::Program>, fix: bool, mc_report_path: Op
             }
         }
     }
-    // `TplMain.main` is the entry point of the `susan` binary
-    // (`openmodelica_susan/src/main.rs`), which calls it across the lib→bin
-    // crate boundary. The visibility pass only sees MetaModelica callers, so on
-    // a Susan-only subset build (`mmtorust susan`) it would narrow `main` to
-    // `pub(crate)`; force it `pub` like the scripting-API entries above.
-    hier.keep_public.insert("TplMain.main".to_owned());
     println!(
         "Visibility analysis: {} functions kept `pub`, ~{} narrowable to `pub(crate)`; {:.2}s",
         hier.keep_public.len(),
@@ -454,21 +437,14 @@ fn main() {
         .and_then(|i| args.get(i + 1))
         .cloned();
     // `--sources <file>` reads the list of MetaModelica files to transpile from
-    // `<file>` instead of the default `compilerSources.txt`. This is how the
-    // build transpiles only the subset needed to build the Susan binary
-    // (`--sources susanSources.txt`); a `susan` subcommand is a shorthand for
-    // that. Only the listed files are parsed and generated — classes still
-    // route to their crate via the `__OpenModelica_Interface` annotation, so a
-    // subset run emits exactly the crates those files belong to.
+    // `<file>` instead of the default `compilerSources.txt`. Only the listed
+    // files are parsed and generated.
     let source_path: String = args
         .iter()
         .position(|a| a == "--sources")
         .and_then(|i| args.get(i + 1))
         .cloned()
-        .unwrap_or_else(|| match subcommand {
-            Some("susan") => "susanSources.txt".to_owned(),
-            _ => "compilerSources.txt".to_owned(),
-        });
+        .unwrap_or_else(|| "compilerSources.txt".to_owned());
     let t0 = std::time::Instant::now();
     rayon::ThreadPoolBuilder::new()
         .stack_size(16 * 1024 * 1024) // 16 MiB stack size, to avoid "thread stack overflow" on large files, especially on debug builds
@@ -480,9 +456,7 @@ fn main() {
     let sources = std::fs::read_to_string(&source_path)
         .unwrap_or_else(|e| panic!("could not read sources list {source_path:?}: {e}"));
     let mut i = 0;
-    // Skip blank lines and `//`/`#` comment lines, so a source list (e.g.
-    // susanSources.txt) can carry a documentation header. `compilerSources.txt`
-    // is pure paths; this only adds tolerance.
+    // Skip blank lines and `//`/`#` comment lines.
     let files: Vec<(&str, usize)> = sources
         .lines()
         .map(|l| l.trim())

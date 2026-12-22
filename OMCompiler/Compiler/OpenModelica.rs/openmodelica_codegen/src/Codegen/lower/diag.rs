@@ -1,0 +1,44 @@
+//! Diagnostics context: the part/function being lowered and the
+//! unknown-variable message.
+
+thread_local! {
+    /// What is being lowered, for the diagnostics below.
+    pub(super) static CURRENT_FN: std::cell::RefCell<String> = const { std::cell::RefCell::new(String::new()) };
+    static CURRENT_PART: std::cell::RefCell<String> = const { std::cell::RefCell::new(String::new()) };
+}
+
+pub(super) fn fn_context() -> String {
+    let part = CURRENT_PART.with(|p| p.borrow().clone());
+    CURRENT_FN.with(|f| match (f.borrow().as_str(), part.as_str()) {
+        ("", "") => String::new(),
+        ("", p) => format!(" in {p}"),
+        (name, "") => format!(" in function `{name}`"),
+        (name, p) => format!(" in {p} in function `{name}`"),
+    })
+}
+
+/// Sets `CURRENT_PART` until it drops, restoring the previous value.
+pub(crate) struct PartGuard(String);
+
+impl PartGuard {
+    pub(crate) fn new(part: String) -> Self {
+        PartGuard(CURRENT_PART.with(|p| p.replace(part)))
+    }
+}
+
+impl Drop for PartGuard {
+    fn drop(&mut self) {
+        CURRENT_PART.with(|p| *p.borrow_mut() = std::mem::take(&mut self.0));
+    }
+}
+
+/// Record a message naming the unresolved variable (the `Result` error is a
+/// `&'static str`; `translateModel` surfaces the recorded message).
+pub(super) fn unknown_variable(name: &str) -> &'static str {
+    crate::Codegen::lower::note_decline(|| format!("unknown variable {name}"));
+    crate::Codegen::record_error(format!(
+        "Codegen: reference to unknown variable `{name}`{}",
+        fn_context()
+    ));
+    "Codegen: reference to unknown variable"
+}

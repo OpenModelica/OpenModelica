@@ -155,7 +155,7 @@ public
       fixed row capacity) -- e.g. static_IR.mos, where an over-determined
       algebraic subsystem yields several equivalent constraints that all end
       up tagged with the same solved_crefs. In that situation resizable
-      Jacobian codegen (CodegenC.tpl) would still assign each extra equation
+      Jacobian codegen would still assign each extra equation
       its own incrementing row index, writing past the runtime's
       numberOfResultVars-sized buffers.
       This is NOT the same as a legitimately coupled multi-row system (e.g.

@@ -492,8 +492,11 @@ fn string_roots(n: usize) -> *mut modelica_string {
 /// the order a simulation executable wants them. An FMU asks for the three
 /// separately, because the importer sets the parameters in between; see
 /// `src/fmi.rs`.
-pub fn initialize(data: *mut DATA, thread_data: *mut threadData_t) -> RtData {
+pub fn initialize(data: *mut DATA, thread_data: *mut threadData_t) -> Option<RtData> {
     initialize_data_struc(data, thread_data);
+    if crate::support::raised(thread_data) {
+        return None;
+    }
     // The sizes of the resizable Jacobians of the systems are the values of
     // structural parameters (possibly changed with -override), like in build_rt.
     {
@@ -505,7 +508,10 @@ pub fn initialize(data: *mut DATA, thread_data: *mut threadData_t) -> RtData {
     if let Some(list) = openmodelica_sim_meta::simflags::with_flags(|f| f.lv_system.clone()) {
         set_lv_systems(data, thread_data, &list);
     }
-    build_rt(data, thread_data)
+    if crate::support::raised(thread_data) {
+        return None;
+    }
+    Some(build_rt(data, thread_data))
 }
 
 /// C's `setLVSystems`: only the systems `-lv_system` lists log.
@@ -537,7 +543,8 @@ fn set_lv_systems(data: *mut DATA, thread_data: *mut threadData_t, list: &str) {
             .map_or(item.len(), |(k, _)| k);
         let i: i64 = item[..end].parse().unwrap_or(0);
         if i > n {
-            crate::throw(thread_data, &format!("setLVSystems: {i} is not a valid equation index"));
+            crate::raise(thread_data, &format!("setLVSystems: {i} is not a valid equation index"));
+            return;
         }
         if i >= 0 {
             wanted[i as usize] = true;
@@ -548,7 +555,7 @@ fn set_lv_systems(data: *mut DATA, thread_data: *mut threadData_t, list: &str) {
         *active = hit as modelica_boolean;
     }
     if let Some(i) = wanted.iter().position(|&w| w) {
-        crate::throw(
+        crate::raise(
             thread_data,
             &format!("setLVSystems: {i} is not a valid equation index."),
         );
@@ -710,6 +717,7 @@ pub fn initialize_data_struc(data: *mut DATA, thread_data: *mut threadData_t) {
     md.modelDataXml.functionNames = core::ptr::null_mut();
     md.modelDataXml.equationInfo = core::ptr::null_mut();
     si.extObjs = calloc((md.nExtObjs as usize).max(1));
+    si.workerSolveFlags = core::ptr::null_mut();
 
     si.chatteringInfo.numEventLimit = 1000;
     si.chatteringInfo.lastTimes = calloc(si.chatteringInfo.numEventLimit as usize);
@@ -954,6 +962,7 @@ pub fn free_data_struc(data: *mut DATA, thread_data: *mut threadData_t) {
         free(&mut si.analyticJacobians);
     }
     free(&mut si.extObjs);
+    free(&mut si.workerSolveFlags);
     free(&mut si.chatteringInfo.lastTimes);
 
     for p in [
@@ -1034,10 +1043,18 @@ pub fn free_data_struc(data: *mut DATA, thread_data: *mut threadData_t) {
 /// system's Jacobian to be initialized into. C's `initializeLinearSystems` and
 /// friends, which an FMU calls one by one.
 pub fn initialize_systems(data: *mut DATA, thread_data: *mut threadData_t) {
-    crate::systems::initialize_linear_systems(data, thread_data);
-    crate::nls::initialize_nonlinear_systems(data, thread_data);
-    crate::stateset::initialize_state_sets(data, thread_data);
-    crate::mixed::initialize_mixed_systems(data, thread_data);
+    let steps: [fn(*mut DATA, *mut threadData_t); 4] = [
+        crate::systems::initialize_linear_systems,
+        crate::nls::initialize_nonlinear_systems,
+        crate::stateset::initialize_state_sets,
+        crate::mixed::initialize_mixed_systems,
+    ];
+    for step in steps {
+        step(data, thread_data);
+        if crate::support::raised(thread_data) {
+            return;
+        }
+    }
 }
 
 /// The flat address space the shared driver addresses the model through, and what

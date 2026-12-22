@@ -192,6 +192,13 @@ fn registry() -> &'static BTreeMap<&'static str, Fallibility> {
         m.insert("FMUExportC_translateModel", Fallible);
         m.insert("FMUExportC_settingsFile", Fallible);
 
+        // ── CCodegen.mo: CCodegen.handwritten.rs ───────────────────────────
+        m.insert("CCodegen_writeDeclarations", Fallible);
+        m.insert("CCodegen_modelFiles", Infallible);
+        m.insert("CCodegen_writeModelFile", Fallible);
+        m.insert("CCodegen_writeMakefile", Fallible);
+        m.insert("CCodegen_linearModelCode", Fallible);
+
         // ── CppCodegen.mo: CppCodegen.handwritten.rs ───────────────────────
         m.insert("CppCodegen_translateModel", Fallible);
         m.insert("CppCodegen_translateModelFMU", Fallible);
@@ -363,8 +370,6 @@ fn registry() -> &'static BTreeMap<&'static str, Fallibility> {
         m.insert("Print_clearBuf", Infallible);
         m.insert("Print_printBufSpace", Fallible);
         m.insert("Print_printBufNewLine", Fallible);
-        m.insert("Print_writeBuf", Fallible);
-        m.insert("Print_writeBufConvertLines", Fallible);
 
         // ── Settings.mo ────────────────────────────────────────────────────
         m.insert("SettingsImpl__setInstallationDirectoryPath", Infallible);

@@ -202,7 +202,7 @@ and the pinned nightly toolchain, not the stable one used for the Rust result fi
 `RUST_OMC_FAST_RELEASE=ON` builds the cargo release profile without LTO, with 16 codegen
 units and `opt-level` 1. The build is about twice as fast, but `omc` and the Rust
 simulation runtime run slower. Use it for development, not for packages. The build tools
-(mmtorust, susan) always use the release profile, and `omc` uses it with
+(mmtorust, ...) always use the release profile, and `omc` uses it with
 `RUST_OMC_PROFILE=release`.
 
 #### 4.1.3. OpenModelica/OMEdit Options
@@ -534,8 +534,8 @@ where opening the file directly would not. Otherwise just open
   `ModelicaConfig_gcc.inc`). Simulations that link the runtime _dynamically_ would not need
   it - libgcov is inside the shared library - but source FMUs link the static runtime, and
   without it they fail with undefined references to `__gcov_*` / `llvm_gcda_*`.
-- Jenkins does this on every PR, with a coverage build and the two `testsuite-rust C`
-  shards, which run the whole testsuite on `--simCodeTarget=C` on other machines.
+- Jenkins does this on every PR, with a coverage build and the two `testsuite-rust cranelift`
+  shards, which run the whole testsuite on `--simCodeTarget=cranelift` on other machines.
   `OM_COVERAGE_SEARCH_PATHS` lists the directories with their counters, each next to a copy
   of the `.gcno` tree, and gcovr adds them up; see `coverageReportStage()` in
   [.CI/common.groovy](.CI/common.groovy). The C+Rust shards are not instrumented.

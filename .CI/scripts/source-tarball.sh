@@ -6,7 +6,6 @@
 #   cargo-vendor.toml   the source replacement for them (cmake/omc_cargo_vendor.cmake)
 #   downloads/          what the configure step downloads (OM_DOWNLOADS_DIR)
 #   doc/UsersGuide/prebuilt/  the User's Guide, installed as is (doc/CMakeLists.txt)
-#   the MUMPS sources, where moo's Ipopt.cmake looks before it downloads them
 # The testsuites are left out.
 #
 #   source-tarball.sh <out.tar.xz> <downloads-dir> [<doc-tree>]
@@ -79,13 +78,6 @@ done
 
 cp -a "$downloads" "$root/downloads"
 find "$root/downloads" -name '*.part-*' -delete
-
-ipopt=$root/OMCompiler/3rdParty/moo/third-party/Ipopt.cmake/ThirdParty
-mumps_version=$(sed -n -E 's/^ *set\(MUMPS_VERSION "(.*)"\)/\1/p' "$ipopt/CMakeLists.txt")
-mumps_url=$(sed -n -E 's/^ *set\(MUMPS_URL "(.*)"\)/\1/p' "$ipopt/CMakeLists.txt")
-mumps_url=${mumps_url//'${MUMPS_VERSION}'/$mumps_version}
-mkdir -p "$ipopt/MUMPS/sources"
-curl -fsSL --retry 3 "$mumps_url" | tar -C "$ipopt/MUMPS/sources" --strip-components=1 -xzf -
 
 if [ -n "$doc" ]; then
   cp -a "$doc/share/doc/OpenModelica/UsersGuide" "$root/doc/UsersGuide/prebuilt"

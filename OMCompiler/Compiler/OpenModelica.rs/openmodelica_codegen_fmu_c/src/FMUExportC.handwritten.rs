@@ -3,12 +3,11 @@
 use super::*;
 use arcstr::ArcStr;
 use metamodelica::{List, Ref, Result};
-use openmodelica_codegen_c::CodegenC;
-use openmodelica_codegen_cfunctions::CodegenCFunctions;
+use openmodelica_codegen_c::CCodegen;
 use openmodelica_codegen_fmu::FMUExport;
 use openmodelica_codegen_util::SimCodeCodegenUtil as U;
 use openmodelica_simcode_types::{SimCode, SimCodeFunction};
-use openmodelica_tpl::Tpl::{self, TextWriter};
+use openmodelica_text_writer::{TextWriter, write_c_file, write_file};
 use openmodelica_util::{Config, FMI, Flags, System, Util};
 use std::format;
 
@@ -21,53 +20,29 @@ pub fn translateModel(
 ) -> Result<()> {
     let sc = &simCode;
     let prefix = &sc.fileNamePrefix;
-    let functions = &sc.modelInfo.functions;
     let hash = Util::hashFileNamePrefix(prefix)?;
-    let dir = format!("{hash}.fmutmp/sources/{prefix}");
-    let file = |suffix: &str| ArcStr::from(format!("{dir}{suffix}"));
-    Tpl::textFile(
-        CodegenC::simulationLiteralsFile(Tpl::emptyTxt(), prefix, &sc.literals)?,
-        file("_literals.h"),
-    )?;
-    Tpl::textFile(
-        CodegenC::simulationFunctionsHeaderFile(
-            Tpl::emptyTxt(),
-            prefix,
-            functions,
-            &sc.recordDecls,
-            &sc.generic_loop_calls,
-        )?,
-        file("_functions.h"),
-    )?;
-    Tpl::textFile(
-        CodegenC::simulationFunctionsFile(Tpl::emptyTxt(), prefix, functions, &sc.generic_loop_calls)?,
-        file("_functions.c"),
-    )?;
-    Tpl::textFile(
-        CodegenCFunctions::externalFunctionIncludes(Tpl::emptyTxt(), &sc.externalFunctionIncludes)?,
-        file("_includes.h"),
-    )?;
-    Tpl::textFile(
-        CodegenCFunctions::recordsFile(Tpl::emptyTxt(), prefix, &sc.recordDecls, true)?,
-        file("_records.c"),
-    )?;
-    Tpl::textFile(CodegenC::simulationHeaderFile(Tpl::emptyTxt(), sc)?, file("_model.h"))?;
-    simulation_files(sc, &guid, &FMUVersion, &file)?;
+    let file = |suffix: &str| format!("{hash}.fmutmp/sources/{prefix}{suffix}");
+    write_file(&file("_literals.h"), CCodegen::literals(sc)?)?;
+    write_file(&file("_functions.h"), CCodegen::functions_header(sc)?)?;
+    write_file(&file("_functions.c"), CCodegen::functions(sc)?)?;
+    write_file(&file("_includes.h"), CCodegen::includes(sc)?)?;
+    write_file(&file("_records.c"), CCodegen::records(sc)?)?;
+    simulation_files(sc, &guid, &file)?;
     let fmi3 = FMI::isFMIVersion30(&FMUVersion)?;
-    FMUExport::write_file(&file("_FMU.h"), model_header(sc, fmi3))?;
-    FMUExport::write_file(&file("_FMU.c"), model_file(sc, &guid, fmi3, &FMUType)?)?;
+    write_file(&file("_FMU.h"), model_header(sc, fmi3))?;
+    write_file(&file("_FMU.c"), model_file(sc, &guid, fmi3, &FMUType)?)?;
     FMUExport::translateModelDescription(simCode.clone(), guid, FMUVersion.clone(), FMUType, sourceFiles.clone())?;
     if FMUVersion == "3.0" && !sourceFiles.is_empty() {
-        FMUExport::write_file(
+        write_file(
             &format!("{hash}.fmutmp/sources/buildDescription.xml"),
             FMUExport::buildDescription(sc, &sourceFiles)?,
         )?;
     }
-    FMUExport::write_file(
+    write_file(
         &file(".def"),
         FMUExport::defFile(simCode.clone(), FMUVersion)?.to_string(),
     )?;
-    FMUExport::write_file(&format!("{prefix}_FMU.makefile"), makefile(sc, &hash)?)
+    write_file(&format!("{prefix}_FMU.makefile"), makefile(sc, &hash)?)
 }
 
 pub fn settingsFile(simCode: Ref<SimCode::SimCode>, solverDefines: ArcStr, fileName: ArcStr) -> Result<()> {
@@ -96,76 +71,33 @@ pub fn settingsFile(simCode: Ref<SimCode::SimCode>, solverDefines: ArcStr, fileN
     w.s(&solverDefines);
     w.soft_nl();
     w.lit("#endif");
-    FMUExport::write_file(&fileName, w.out)
+    write_file(&fileName, w.out)
 }
 
 /// The C files of the model, as the C target writes them.
-fn simulation_files(
-    sc: &Ref<SimCode::SimCode>,
-    guid: &ArcStr,
-    version: &ArcStr,
-    file: &impl Fn(&str) -> ArcStr,
-) -> Result<()> {
-    type Part = fn(Tpl::Text, &Ref<SimCode::SimCode>) -> Result<Tpl::Text>;
+fn simulation_files(sc: &Ref<SimCode::SimCode>, guid: &str, file: &impl Fn(&str) -> String) -> Result<()> {
     let reset = || {
         System::tmpTickResetIndex(0, 0);
         System::tmpTickResetIndex(0, 1);
     };
-    let parts: [(Part, &str, bool); 10] = [
-        (CodegenC::simulationFile_exo, "_01exo.c", true),
-        (CodegenC::simulationFile_nls, "_02nls.c", true),
-        (CodegenC::simulationFile_lsy, "_03lsy.c", true),
-        (CodegenC::simulationFile_set, "_04set.c", true),
-        (CodegenC::simulationFile_evt, "_05evt.c", true),
-        (CodegenC::simulationFile_inz, "_06inz.c", true),
-        (CodegenC::simulationFile_dly, "_07dly.c", false),
-        (CodegenC::simulationFile_bnd, "_08bnd.c", true),
-        (CodegenC::simulationFile_alg, "_09alg.c", true),
-        (CodegenC::simulationFile_asr, "_10asr.c", true),
-    ];
-    for (part, suffix, reset_ticks) in parts {
-        if reset_ticks {
+    for (suffix, part) in CCodegen::MODEL_FILES {
+        if suffix == "_12jac.c" {
             reset();
+            let (mixed, header) = CCodegen::mixed_systems(sc)?;
+            write_c_file(&file("_11mix.c"), &mixed)?;
+            write_file(&file("_11mix.h"), &header)?;
         }
-        Tpl::textFileConvertLines(part(Tpl::emptyTxt(), sc)?, file(suffix))?;
-    }
-    reset();
-    let (mix, header) = CodegenC::simulationFile_mix(Tpl::emptyTxt(), sc, Tpl::emptyTxt())?;
-    Tpl::textFileConvertLines(mix, file("_11mix.c"))?;
-    Tpl::textFile(header, file("_11mix.h"))?;
-    let parts: [(Part, &str, Option<(Part, &str)>); 5] = [
-        (
-            CodegenC::simulationFile_jac,
-            "_12jac.c",
-            Some((CodegenC::simulationFile_jac_header, "_12jac.h")),
-        ),
-        (
-            CodegenC::simulationFile_opt,
-            "_13opt.c",
-            Some((CodegenC::simulationFile_opt_header, "_13opt.h")),
-        ),
-        (CodegenC::simulationFile_lnz, "_14lnz.c", None),
-        (CodegenC::simulationFile_syn, "_15syn.c", None),
-        (
-            CodegenC::simulationFile_dae,
-            "_16dae.c",
-            Some((CodegenC::simulationFile_dae_header, "_16dae.h")),
-        ),
-    ];
-    for (part, suffix, header) in parts {
-        reset();
-        Tpl::textFileConvertLines(part(Tpl::emptyTxt(), sc)?, file(suffix))?;
-        if let Some((header, suffix)) = header {
-            Tpl::textFile(header(Tpl::emptyTxt(), sc)?, file(suffix))?;
+        if suffix.ends_with(".h") {
+            write_file(&file(suffix), CCodegen::model_file(sc, part)?)?;
+        } else {
+            if suffix != "_07dly.c" {
+                reset();
+            }
+            write_c_file(&file(suffix), &CCodegen::model_file(sc, part)?)?;
         }
     }
     reset();
-    Tpl::textFileConvertLines(CodegenC::simulationFile_spd(Tpl::emptyTxt(), sc)?, file("_18spd.c"))?;
-    reset();
-    Tpl::textFileConvertLines(
-        CodegenC::simulationFile(Tpl::emptyTxt(), sc, guid, version)?,
-        file(".c"),
-    )
+    write_c_file(&file(".c"), &CCodegen::main_file(sc, guid, true)?)
 }
 
 /// <prefix>_FMU.h.

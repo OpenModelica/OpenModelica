@@ -333,7 +333,7 @@ pub static FLAG_DETAILED_DESC: CStrTable<160> = CStrTable([
     c"  Specifies which variables should be present in the result-file using POSIX Extended Regular Expressions. The given expression must match the full variable name.".as_ptr(),
     c"  Shows all warnings even if a related log-stream is inactive.".as_ptr(),
     c"  Value specifies the number of threads for simulation using parmodauto. If not specified (or is 0) it will use the systems max number of threads. Note that this option is ignored if the model is not compiled with --parmodauto".as_ptr(),
-    c"  Selects the parmodauto scheduler: 'flow' (default) or 'level'. Switchable at run time without recompiling the simulator.".as_ptr(),
+    c"  Selects the parmodauto scheduler: 'level' (default) or 'flow'. Switchable at run time without recompiling the simulator.".as_ptr(),
     c"  Selects the parmodauto clustering strategy: 'default' (merge-based), 'fixed_width_min_height', 'merge_across_levels', or 'none'.".as_ptr(),
     c"  Sets the maximum number of clusters per level used by the default clustering.".as_ptr(),
     c"  Exports the parmodauto task graph (tasks, dependencies) and the resulting clustering to the given json file, keyed by equation index.".as_ptr(),
@@ -458,7 +458,7 @@ pub static NLS_DESC: CStrTable<7> = CStrTable([
 ]);
 
 #[unsafe(no_mangle)]
-pub static OMC_LOG_STREAM_NAME: CStrTable<57> = CStrTable([
+pub static OMC_LOG_STREAM_NAME: CStrTable<58> = CStrTable([
     c"LOG_UNKNOWN".as_ptr(),
     c"LOG_STDOUT".as_ptr(),
     c"LOG_ASSERT".as_ptr(),
@@ -503,6 +503,7 @@ pub static OMC_LOG_STREAM_NAME: CStrTable<57> = CStrTable([
     c"LOG_NLS_SVD_V".as_ptr(),
     c"LOG_NLS_RES".as_ptr(),
     c"LOG_NLS_EXTRAPOLATE".as_ptr(),
+    c"LOG_PARMOD".as_ptr(),
     c"LOG_RES_INIT".as_ptr(),
     c"LOG_RT".as_ptr(),
     c"LOG_SIMULATION".as_ptr(),
@@ -519,7 +520,7 @@ pub static OMC_LOG_STREAM_NAME: CStrTable<57> = CStrTable([
 ]);
 
 #[unsafe(no_mangle)]
-pub static OMC_LOG_STREAM_DESC: CStrTable<57> = CStrTable([
+pub static OMC_LOG_STREAM_DESC: CStrTable<58> = CStrTable([
     c"unknown".as_ptr(),
     c"this stream is always active, can be disabled with -lv=-LOG_STDOUT".as_ptr(),
     c"this stream is always active, can be disabled with -lv=-LOG_ASSERT".as_ptr(),
@@ -564,6 +565,7 @@ pub static OMC_LOG_STREAM_DESC: CStrTable<57> = CStrTable([
     c"perform a SVD analysis in KINSOL nonlinear systems (verbose)".as_ptr(),
     c"outputs every evaluation of the residual function".as_ptr(),
     c"outputs debug information about extrapolate process".as_ptr(),
+    c"logging of the parmodauto schedulers".as_ptr(),
     c"outputs residuals of the initialization".as_ptr(),
     c"additional information regarding real-time processes".as_ptr(),
     c"additional information about simulation process".as_ptr(),

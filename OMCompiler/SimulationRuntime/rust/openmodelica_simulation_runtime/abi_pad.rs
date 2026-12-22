@@ -1,5 +1,5 @@
 //! The padding of `OMC_W` (util/omc_abi.h) for the mirror `src/abi.rs`. Used by
-//! the build scripts of this crate and of `openmodelica_codegen_wasm_jit`.
+//! the build scripts of this crate and of `openmodelica_codegen`.
 
 /// How many 8-byte words `OMC_W` gives a member of this type: a pointer, `size_t`
 /// or `long` one, an array of them as many as it has elements; `None` for a

@@ -51,6 +51,7 @@
     cluster graph would contain a cycle. */
 
 #include "pm_clustering.hpp" // concat_clusters + task-system types
+#include "pm_runtime_config.hpp"
 
 #include "json.hpp"
 
@@ -359,6 +360,55 @@ void import_clustering_json(TaskSystemType& task_system, const std::string& path
 
     task_system.levels_valid = false;
     std::cout << "Imported parmodauto clustering (" << num_clusters << " clusters) from " << path << std::endl;
+}
+
+/*! Cluster the task system as the run-time flags say: an imported clustering
+    or the strategy of parmodClustering, with the exports of parmodExportTaskGraph
+    and parmodDumpStages. The node levels are valid afterwards. */
+template <typename TaskSystemType>
+void apply_configured_clustering(TaskSystemType& task_system) {
+    const ParmodConfig& cfg = parmod_config();
+
+    if (task_system.levels_valid == false)
+        task_system.update_node_levels();
+
+    nlohmann::json graph_dump;
+    if (cfg.export_taskgraph)
+        collect_task_graph_json(task_system, graph_dump);
+
+    ClusteringStageDumper<TaskSystemType> stages(task_system, cfg.dump_stages);
+    stages.snapshot("initial");
+
+    if (cfg.import_clustering) {
+        import_clustering_json(task_system, cfg.import_clustering);
+        stages.snapshot("imported");
+    }
+    else if (cfg.clustering == cluster_fixed_width_min_height::name() ||
+             cfg.clustering == "fixed_width_min_height") {
+        cluster_fixed_width_min_height::apply(task_system);
+        stages.snapshot(cluster_fixed_width_min_height::name());
+    }
+    else if (cfg.clustering == cluster_merge_across_levels::name() || cfg.clustering == "merge_across_levels") {
+        cluster_merge_across_levels::apply(task_system);
+        stages.snapshot(cluster_merge_across_levels::name());
+    }
+    else if (cfg.clustering == "none") {
+        /*! no clustering. */
+    }
+    else {
+        cluster_merge_common::apply(task_system);
+        stages.snapshot(cluster_merge_common::name());
+        cluster_merge_level_for_bins::apply(task_system);
+        stages.snapshot(cluster_merge_level_for_bins::name());
+    }
+
+    task_system.levels_valid = false;
+    task_system.update_node_levels();
+
+    if (cfg.export_taskgraph) {
+        collect_clusters_json(task_system, graph_dump);
+        write_json_file(cfg.export_taskgraph, graph_dump);
+    }
 }
 
 }} // namespace openmodelica::parmodelica

@@ -57,9 +57,8 @@ mod support;
 mod sync;
 mod systems;
 
-/// C's `throwStreamPrint`, which is what an `assertStreamPrint` in the runtime
-/// reaches: report on `OMC_LOG_ASSERT` and leave through `threadData`'s jump
-/// buffer for the error stage in progress.
-pub(crate) fn throw(threadData: *mut abi::threadData_t, msg: &str) -> ! {
-    support::throw_stream(threadData, msg)
+/// C's `raiseStreamPrint`: report on `OMC_LOG_ASSERT` and raise the error for
+/// the caller's check.
+pub(crate) fn raise(threadData: *mut abi::threadData_t, msg: &str) {
+    support::raise_stream(threadData, msg)
 }

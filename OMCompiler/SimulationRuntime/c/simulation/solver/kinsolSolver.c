@@ -388,13 +388,9 @@ static int nlsKinsolResiduals(N_Vector x, N_Vector f, void* userData) {
   /* Update statistics */
   kinsolData->countResCalls++;
 
-  OMC_TRY_INTERNAL(simulationJumpBuffer)
-
   /* call residual function */
   nlsData->residualFunc(&resUserData, xdata, fdata, (const int *)&iflag);
   if (OMC_ERROR_RAISED()) { OMC_ERROR_CLEAR(); } else { iflag = 0 /* success */; }
-
-  OMC_CATCH_INTERNAL(simulationJumpBuffer)
 
   return iflag;
 }

@@ -130,9 +130,8 @@ pub(super) fn compile(
 ) -> Result<Arc<CModel>> {
     let file_prefix = sim_code.fileNamePrefix.to_string();
     let prefix = openmodelica_util::System::makeC89Identifier(sim_code.fileNamePrefix.clone()).to_string();
-    let native = super::native::compile(sim_code, &prefix, guid, linearization, super::native::Target::Wasm)?;
-    let wasm = native.wasm.ok_or("CodegenWasmJit: no module (internal error)")?;
-    let (found, env) = super::ext_libs::c_model_libraries(sim_code, &wasm, native.include_unit)?;
+    let Codegen::WasmModel { wasm, include_unit } = Codegen::compile_wasm(sim_code, &prefix, guid, linearization)?;
+    let (found, env) = super::ext_libs::c_model_libraries(sim_code, &wasm, include_unit)?;
     let mut list = String::new();
     let mut libs = Vec::with_capacity(found.len());
     let native = found.iter().any(|(k, _)| *k == CLibrary::Native);

@@ -10,7 +10,7 @@ use openmodelica_frontend_types::DAE;
 use openmodelica_simcode_types::SimCode::{self, SimEqSystem};
 use openmodelica_simcode_types::SimCodeFunction::{Context, Function};
 use openmodelica_simcode_types::SimCodeVar::{AliasVariable, Causality, SimVar};
-use openmodelica_tpl::Tpl::TextWriter;
+use openmodelica_text_writer::{TextWriter, wr, write_file};
 use openmodelica_util::{Config, FMI, Flags, FlagsUtil, System};
 
 type W = TextWriter;
@@ -44,7 +44,7 @@ fn files(
     super::translate(sc)?;
     let g = Gen::new(sc)?;
     let prefix = &sc.fileNamePrefix;
-    let write = super::write;
+    let write = write_file;
     write(&format!("OMCpp{prefix}WriteOutput.h"), g.fmu_write_output_header_file())?;
     write(&format!("OMCpp{prefix}FMU.h"), g.fmu_header_file())?;
     write(&format!("OMCpp{prefix}FMU.cpp"), g.fmu_cpp_file(guid, version)?)?;

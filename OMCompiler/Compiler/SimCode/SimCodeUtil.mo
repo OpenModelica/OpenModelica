@@ -36,7 +36,7 @@
 encapsulated package SimCodeUtil
 " file:        SimCodeUtil.mo
   package:     SimCodeUtil
-  description: Code generation using Susan templates
+  description: Code generation
 
   The entry points to this module are the functions createSimCode and
   createFunctions."
@@ -1592,8 +1592,7 @@ and SimEqSystem equation algebraic system index."
   input output SimCode.ModelInfo modelInfo;
   input Boolean addNLSToModelInfo = true "If false, nonlinear systems found here are indexed but not added to
     modelInfo.nonLinearSystems. Used when recursing into the inner equations of a nonlinear system, because the
-    code generation templates already emit those nested nonlinear systems from within their parent (see
-    generateNonLinearResidualFunction / generateNonLinearSystemData in CodegenC.tpl). Adding them here as well
+    C code generator already emits those nested nonlinear systems from within their parent. Adding them here as well
     leads to duplicate residualFunc/initializeStaticDataNLS/... definitions and a C compiler error (#15433).";
   output list<SimCode.JacobianMatrix> symJacs = {};
 protected
@@ -3596,7 +3595,6 @@ algorithm
           (eqSystlst, (eq_idx, res_idx)) := List.map2Fold(exptl, makeSES_RESIDUAL1, source, eqAttr, (eq_idx, res_idx));
 
           eqSystlst := SimCode.SES_ALGORITHM(eq_idx, algStatements, eqAttr)::eqSystlst;
-          // Tpl.tplPrint(SimCodeDump.dumpEqs, eqSystlst);
 
           idx_tpl := (eq_idx + 1, res_idx);
         then listAppend(eqSystlst, eqSystems);
@@ -10591,8 +10589,6 @@ algorithm
     case (lst, 1)
       algorithm
         l := List.flatten(lst);
-        /* eq_str = Tpl.tplString2(SimCodeDump.dumpEqsSys, l, false);
-        print(eq_str); */
       then l::{};
     case (lst, _)
       algorithm

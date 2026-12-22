@@ -1384,6 +1384,8 @@ DocumentationViewer::DocumentationViewer(DocumentationWidget *pDocumentationWidg
   // Documentation is loaded from a local file and may reference remote scripts such as MathJax. See issue #17291.
   if (!mIsContentEditable) {
     settings()->setAttribute(QWebEngineSettings::LocalContentCanAccessRemoteUrls, true);
+    // Qt 6.12 turns off LocalContentCanAccessFileUrls when LocalContentCanAccessRemoteUrls is set.
+    settings()->setAttribute(QWebEngineSettings::LocalContentCanAccessFileUrls, true);
   }
 #endif
   settings()->setDefaultTextEncoding(Helper::utf8.toUtf8().constData());

@@ -51,9 +51,11 @@ int runOptimizer(DATA* data, threadData_t *threadData, SOLVER_INFO* solverInfo){
   }
 
   solverInfo->solverData = &optData_;
-  data->simulationInfo->noThrowDivZero = 1;
+  *omc_noThrowDivZero(data, threadData) = 1;
 
-  pickUpModelData(data, threadData, solverInfo);
+  if (pickUpModelData(data, threadData, solverInfo)) {
+    return -1;
+  }
   optData =  (OptData*) solverInfo->solverData;
 
   initial_guess_optimizer(optData, solverInfo);

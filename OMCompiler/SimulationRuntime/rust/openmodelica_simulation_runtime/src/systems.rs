@@ -126,24 +126,26 @@ pub fn initialize_linear_systems(data: *mut DATA, thread_data: *mut threadData_t
             };
             if failed {
                 ls.jacobianIndex = -1;
-                crate::throw(
+                crate::raise(
                     thread_data,
                     &format!(
                         "Failed to initialize the jacobian for torn linear system {}.",
                         ls.equationIndex
                     ),
                 );
+                return;
             }
             let j = unsafe { &*jacobian };
             if j.sizeRows != size || j.sizeCols != size {
                 ls.jacobianIndex = -1;
-                crate::throw(
+                crate::raise(
                     thread_data,
                     &format!(
                         "Jacobian of torn linear system {} is {}x{}, but the system has size {size}.",
                         ls.equationIndex, j.sizeRows, j.sizeCols
                     ),
                 );
+                return;
             }
             ls.nnz = unsafe { (*j.sparsePattern).nnz } as modelica_integer;
             ls.jacobian = jacobian;
@@ -261,7 +263,7 @@ unsafe extern "C" fn set_a_element_klu(
     d.ax[nth as usize] = value;
 }
 
-/// What [`eval_jacobian`] reports when the model left through its jump buffer, so
+/// What [`eval_jacobian`] reports when the model raised an error, so
 /// the caller can treat the assembly as a voided trial rather than a hard error.
 pub const MODEL_THREW: &str = "the model raised an error while evaluating a Jacobian";
 
@@ -405,7 +407,7 @@ pub extern "C" fn solve_linear_system(
         ls.size.max(0) as u32,
         ls.nnz.max(0) as u32,
     );
-    si.noThrowDivZero = 1;
+    *crate::parmod::no_throw_div_zero(si) = 1;
     let method = si.lsMethod;
     let success = if ls.useSparseSolver != 0 {
         if si.lssMethod != LSS_KLU {
@@ -539,9 +541,6 @@ fn solve_klu(data: *mut DATA, thread_data: *mut threadData_t, ls: &mut LINEAR_SY
         }
     } else {
         if !reuse {
-            if ls.jacobianIndex == -1 {
-                crate::throw(thread_data, "jacobian function pointer is invalid");
-            }
             // C's `getAnalyticalJacobian` writes `-J` column by column through
             // `setAElement(col, row, ..)`: the pattern's own CSC, negated.
             if let Err(e) = eval_jacobian(data, thread_data, ls.jacobian, ls.parentJacobian, &mut d.ax, false) {
@@ -675,9 +674,6 @@ fn solve_total_pivot(
         // of the right-hand side it is handed.
         b[..size].copy_from_slice(unsafe { core::slice::from_raw_parts(ls.b, size) });
     } else {
-        if ls.jacobianIndex == -1 {
-            crate::throw(thread_data, "jacobian function pointer is invalid");
-        }
         if let Err(e) = eval_jacobian(data, thread_data, ls.jacobian, ls.parentJacobian, &mut a, true) {
             omclog::warning(omclog::STDOUT, false, e);
             return false;
@@ -754,7 +750,8 @@ fn solve_total_pivot(
 /// One call of the torn system's residual function at `x`.
 fn residual(data: *mut DATA, thread_data: *mut threadData_t, ls: &LINEAR_SYSTEM_DATA, x: *const f64, out: &mut [f64]) {
     let Some(f) = ls.residualFunc else {
-        crate::throw(thread_data, "the torn linear system has no residual function");
+        crate::raise(thread_data, "the torn linear system has no residual function");
+        return;
     };
     let flag: c_int = 0;
     let mut user = RESIDUAL_USERDATA::new(data, thread_data);
@@ -872,9 +869,6 @@ fn solve_lapack(
         }
     } else {
         if !reuse {
-            if ls.jacobianIndex == -1 {
-                crate::throw(thread_data, "jacobian function pointer is invalid");
-            }
             if let Err(e) = eval_jacobian(data, thread_data, ls.jacobian, ls.parentJacobian, &mut sd.jac, true) {
                 lapack_err = Some(e);
             }

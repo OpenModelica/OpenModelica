@@ -841,6 +841,8 @@ Simulation Flags
 
   -  *LOG_NLS_EXTRAPOLATE* - outputs debug information about extrapolate process.
 
+  -  *LOG_PARMOD* - logging of the parmodauto schedulers.
+
   -  *LOG_RES_INIT* - outputs residuals of the initialization.
 
   -  *LOG_RT* - additional information regarding real-time processes.

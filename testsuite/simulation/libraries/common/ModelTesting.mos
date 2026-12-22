@@ -40,9 +40,9 @@ if simulationRuntime == OpenModelicaModelTesting.SimulationRuntime.Cpp then
 else
   simflags := simflags + " -abortSlowSimulation -alarm=" + String(timeoutSim);
 end if;
-// Corpus-wide simCodeTarget override (e.g. partest -simCodeTarget=wasm-jit); wins over the choice above.
+// Corpus-wide simCodeTarget override (e.g. partest -simCodeTarget=wasm-jit) of the C runtime.
 simCodeTargetOverride := getEnvironmentVar("OPENMODELICA_TEST_SIMCODETARGET");
-if simCodeTargetOverride <> "" then
+if simCodeTargetOverride <> "" and simulationRuntime <> OpenModelicaModelTesting.SimulationRuntime.Cpp then
   setCommandLineOptions("+simCodeTarget=" + simCodeTargetOverride); getErrorString();
 end if;
 if modelTestingType == OpenModelicaModelTesting.Kind.Instantiation then

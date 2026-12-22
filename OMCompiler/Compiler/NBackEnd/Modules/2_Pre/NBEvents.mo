@@ -933,7 +933,7 @@ public
     function asubTuple
       "for a SINGLE for-loop iterator with a literal-integer range (the common case, e.g.
       1:3), builds the (iterator, istart, istep) tuple DAE.RELATION's optionExpisASUB
-      needs so CodegenCFunctions.tpl's zero-crossing template can compute a for-loop-body
+      needs so the C code generator can compute a for-loop-body
       relation's actual, per-iteration storedRelations[] slot at runtime as
       rel.index + (iterator - istart)/istep, instead of every iteration colliding on the
       relation's single base index (see StateEvent.create). Anything else (EMPTY, NESTED,

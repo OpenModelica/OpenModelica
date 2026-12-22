@@ -58,7 +58,6 @@ DLLExport extern void printInfo(FILE *stream, FILE_INFO info);
 DLLDataDirection extern void (*omc_assert)(threadData_t*, FILE_INFO, const char*, ...);
 DLLDataDirection extern void (*omc_assert_warning)(FILE_INFO, const char*, ...);
 DLLDataDirection extern void (*omc_terminate)(FILE_INFO, const char*, ...);
-DLLDataDirection extern void (*omc_throw)(threadData_t*) __attribute__ ((noreturn));
 
 // Defined in simulation_omc_assert.c
 DLLDataDirection extern void (*omc_assert_withEquationIndexes)(threadData_t*,FILE_INFO, const int*, const char*, ...);
@@ -99,10 +98,8 @@ void omc_init_message_close(void);
 /* What the generated code of a model without the feature does. */
 void omc_no_optimica(void);
 const char* omc_linearization_message(const char *msg);
-void omc_assert_base_clocks(threadData_t *threadData, long nBaseClocks, long initialized);
 void omc_unknown_base_partition(int kind, long idx);
 void omc_inferred_clock_warning(void);
-void omc_assert_state_sets(int nStateSets, int index);
 /* The ASUB of an array literal with an index out of bounds. */
 void omc_index_out_of_bounds(threadData_t *threadData, const char *array, int index, int n);
 void omc_assert_message(threadData_t *threadData, omc_any_function raise, const int *equationIndexes, const char *msg);
@@ -147,7 +144,6 @@ void omc_set_assert_reporters(void (*err)(threadData_t*, FILE_INFO, const char*,
                               void (*warn)(FILE_INFO, const char*, va_list));
 void omc_terminate_function(FILE_INFO info, const char *msg, ...);
 void omc_throw_function(threadData_t*) __attribute__ ((noreturn));
-void omc_throw_again(threadData_t*) __attribute__ ((noreturn));
 /* threadData, else the calling thread's from mmc_thread_data_key. If there is
    none, print pendingMessage (or the formatted message) and why, then exit. */
 threadData_t* omc_thread_data(threadData_t *threadData, const char *pendingMessage);
@@ -200,6 +196,7 @@ enum OMC_LOG_STREAM
   OMC_LOG_NLS_SVD_V,
   OMC_LOG_NLS_RES,
   OMC_LOG_NLS_EXTRAPOLATE,
+  OMC_LOG_PARMOD,
   OMC_LOG_RES_INIT,
   OMC_LOG_RT,
   OMC_LOG_SIMULATION,
@@ -272,15 +269,14 @@ static inline void va_errorStreamPrint(int stream, int indentNext, const char *f
 static inline void va_errorStreamPrintWithEquationIndexes(int stream, FILE_INFO info, int indentNext, const int *indexes, const char *format,va_list ap) {}
 #endif
 
-extern void va_throwStreamPrint(threadData_t *threadData, const char *format, va_list ap) __attribute__ ((noreturn));
-extern void throwStreamPrint(threadData_t *threadData, const char *format, ...) __attribute__ ((format (printf, 2, 3), noreturn));
-extern void throwStreamPrintWithEquationIndexes(threadData_t *threadData, FILE_INFO info, const int *indexes, const char *format, ...) __attribute__ ((format (printf, 4, 5), noreturn));
+/* ModelicaError: leaves the external function with longjmp. */
+extern void omc_external_throw(threadData_t *threadData, const char *format, va_list ap) __attribute__ ((noreturn));
 
-/* Raise instead of throw: generated code checks the flag and leaves through its
-   own _return:, so no frame is skipped. */
+/* Raise the error: generated code checks the flag and leaves through its own
+   _return:, so no frame is skipped. */
 extern void raiseStreamPrint(threadData_t *threadData, const char *format, ...) __attribute__ ((format (printf, 2, 3)));
 extern void raiseStreamPrintWithEquationIndexes(threadData_t *threadData, FILE_INFO info, const int *indexes, const char *format, ...) __attribute__ ((format (printf, 4, 5)));
-/* assertStreamPrint that raises: the function returns `value` (nothing in a void function). */
+/* Raise the error if !cond: the function returns `value` (nothing in a void function). */
 #define assertStreamReturn(threadData, cond, value, ...) \
   do { if (!(cond)) { raiseStreamPrint((threadData), __VA_ARGS__); return value; } } while (0)
 /* The last model error a nonlinear solver swallowed without printing it. */
@@ -293,19 +289,6 @@ extern void omc_clear_last_suppressed_error(void);
 extern void omc_error_raise(threadData_t *threadData);
 extern int omc_error_take(threadData_t *threadData);
 extern jmp_buf *omc_external_jump_buffer(threadData_t *threadData);
-#ifdef HAVE_VA_MACROS
-#define assertStreamPrint(threadData, cond, ...) if (!(cond)) {throwStreamPrint((threadData), __VA_ARGS__); assert(0);}
-#else
-static void OMC_INLINE assertStreamPrint(threadData_t *threadData, int cond, const char *format, ...) __attribute__ ((format (printf, 3, 4)));
-static void OMC_INLINE assertStreamPrint(threadData_t *threadData, int cond, const char *format, ...)
-{
-  va_list args;
-  if (cond) return;
-  va_start(args, format);
-  va_throwStreamPrint(threadData,format,args);
-  va_end(args);
-}
-#endif
 
 /* A failed check in a runtime function sets the error state, as omc_assert
    does, and the function returns: the generated code checks the state. */

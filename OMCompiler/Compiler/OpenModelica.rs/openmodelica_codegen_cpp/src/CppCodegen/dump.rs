@@ -7,7 +7,7 @@ use openmodelica_frontend_base::DAEDump;
 use openmodelica_frontend_dump::ExpressionBasics;
 use openmodelica_frontend_types::DAE;
 use openmodelica_simcode_types::SimCode::SimEqSystem;
-use openmodelica_tpl::Tpl::TextWriter;
+use openmodelica_text_writer::{TextWriter, wr};
 use openmodelica_util::Flags;
 
 type W = TextWriter;

@@ -375,7 +375,7 @@ pub const MODEL_FNS: &[&str] = &[
     "functionNextTimeEvent",
 ];
 
-/// The clock a model entry point runs under, where `CodegenC.tpl` ticks one inside
+/// The clock a model entry point runs under, where the C code ticks one inside
 /// the generated function of the same name. `None` leaves the call unmeasured, as
 /// every entry point is once the clocks are off.
 fn model_fn_clock(name: &str) -> Option<usize> {
@@ -771,10 +771,10 @@ fn set_context(e: &mut dyn SimEngine, addr: u32, ctx: i32) {
 /// C's `threadData->currentErrorStage`, mirrored from the runtime's `nls.rs`.
 pub const ERROR_SIMULATION: i32 = 0;
 pub const ERROR_INTEGRATOR: i32 = 1;
-/// C's outer `MMC_TRY_INTERNAL(simulationJumpBuffer)`, held by [`StepRetry`].
+/// C's step in `performSimulation`, whose raised error retries it; held by [`StepRetry`].
 pub const ERROR_SIMULATION_STEP: i32 = 3;
-/// C's `handleEvents` stage: `getBestJumpBuffer` sends a model error raised here
-/// past the step's catch, so it ends the run instead of being retried.
+/// C's `handleEvents` stage: a model error raised here ends the run
+/// (`OMC_ERROR_RAISE_FATAL`) instead of being retried.
 pub const ERROR_EVENTHANDLING: i32 = 4;
 /// An exported FMU's try block around one FMI call: it catches as
 /// [`ERROR_INTEGRATOR`] does, and reports as [`ERROR_SIMULATION`] does.
@@ -787,7 +787,7 @@ pub struct StageSave {
     hit: i32,
 }
 
-/// Open C's `MMC_TRY_INTERNAL(simulationJumpBuffer)` around an integrator callback: a
+/// Open C's error check around an integrator callback: a
 /// model error inside it is absorbed rather than trapping, and [`took_error_stage`]
 /// reports it. A no-op without the runtime slot, where such an error stays fatal.
 fn set_error_stage(e: &mut dyn SimEngine, addr: u32, stage: i32) -> StageSave {
@@ -815,8 +815,8 @@ fn set_error_stage(e: &mut dyn SimEngine, addr: u32, stage: i32) -> StageSave {
     save
 }
 
-/// C's `MMC_TRY_INTERNAL(simulationJumpBuffer)` in an exported FMU, whose integrator
-/// is the importer's — so the callback is one FMI call.
+/// C's error check of one FMI call in an exported FMU, whose integrator is the
+/// importer's.
 pub fn open_fmi_call_region(e: &mut dyn SimEngine) -> StageSave {
     let addr = e.error_stage_addr();
     set_error_stage(e, addr, ERROR_FMI_CALL)
@@ -870,8 +870,8 @@ fn took_error_stage(e: &mut dyn SimEngine, addr: u32, save: StageSave) -> bool {
 /// size of the failed attempt. Nothing but the output interval controls the step
 /// size there.
 const MAX_STEP_RETRIES: u32 = 20;
-/// C's `performSimulation` step guard: the `MMC_TRY_INTERNAL(simulationJumpBuffer)`
-/// around one step, the `storeOldValues` snapshot it falls back to, and the `retry`
+/// C's `performSimulation` step guard: the error check after one step, the
+/// `storeOldValues` snapshot it falls back to, and the `retry`
 /// counter with the step size limit a failed step leaves behind. A model error
 /// inside the region is recorded by the runtime instead of trapping.
 #[derive(Default)]
@@ -1015,8 +1015,8 @@ impl StepRetry {
     /// discrete system over it and save the zero crossings as after an event.
     /// `None` ⇒ the throw ends the run.
     fn undo(&mut self, e: &mut dyn SimEngine, sim_data: u32, layout: &SimLayout, settle: bool) -> Result<Option<f64>> {
-        // Only a model error the region absorbed reaches C's catch; a rethrown
-        // `assert()` longjmps past it.
+        // Only a model error the region absorbed is retried; a rethrown `assert()`
+        // ends the run.
         let history = e.spatial_history(SpatialHistory::Needed);
         let caught = self.end(e) || self.threw || RUNTIME_ERROR.load(Ordering::Relaxed);
         if !caught || THROW_PAST_STEP.load(Ordering::Relaxed) || !self.stored {
@@ -1209,7 +1209,7 @@ pub fn enrich_trap_sim(e: &mut dyn SimEngine, err: &'static str, time: f64) -> &
 }
 
 /// The same for a trap out of initialization, where C logs the violation itself
-/// (`errorStreamPrint` before the longjmp). `start_time` is the time it reports.
+/// (`errorStreamPrint` before the raise). `start_time` is the time it reports.
 pub fn enrich_trap_init(e: &mut dyn SimEngine, err: &'static str, start_time: f64) -> &'static str {
     enrich_trap_impl(e, err, Some(start_time), None)
 }
@@ -1217,9 +1217,8 @@ pub fn enrich_trap_init(e: &mut dyn SimEngine, err: &'static str, start_time: f6
 /// Set by [`note_runtime_error`]; consumed by the trap it precedes.
 static RUNTIME_ERROR: core::sync::atomic::AtomicBool = core::sync::atomic::AtomicBool::new(false);
 
-/// C's `getBestJumpBuffer`: a model error raised under `ERROR_EVENTHANDLING` goes to
-/// `globalJumpBuffer`, past `performSimulation`'s per-step catch, so the step is not
-/// retaken.
+/// C's `OMC_ERROR_RAISE_FATAL`: a model error raised under `ERROR_EVENTHANDLING`
+/// ends the run, so the step is not retaken.
 static THROW_PAST_STEP: core::sync::atomic::AtomicBool = core::sync::atomic::AtomicBool::new(false);
 
 fn note_throw_past_step() {
@@ -1227,7 +1226,7 @@ fn note_throw_past_step() {
 }
 
 /// C's `omc_assert` for a `ModelicaError`: `LOG_ASSERT` in the simulation runtime
-/// (`va_throwStreamPrint(NULL, …)`), the logger in an FMU (`omc_assert_fmi`).
+/// (`omc_external_throw`), the logger in an FMU (`omc_assert_fmi`).
 static EXT_ERROR_REPORTER: AtomicUsize = AtomicUsize::new(0);
 
 pub fn set_ext_error_reporter(f: fn(&str)) {
@@ -1312,8 +1311,8 @@ pub fn assert_info(e: &dyn SimEngine, pa: &[i32; 10]) -> (AssertInfo, String) {
     (info, read_rt_string(e, pa[7]).unwrap_or_default())
 }
 
-/// C's residual catch (`MMC_CATCH_INTERNAL` in `functionODE_residual` /
-/// `residualFunctionIDA`): a model error unwinding through the residual is
+/// C's residual error check (`functionODE_residual` / `residualFunctionIDA`): a
+/// model error in the residual is
 /// recoverable, and `omc_assert_simulation` logs it in the integrator stage only
 /// under `LOG_SOLVER`. Consumes what the throw left; false for an engine failure.
 fn residual_model_throw(e: &mut dyn SimEngine, err: &str, t: f64) -> bool {
@@ -1355,8 +1354,8 @@ fn enrich_trap_impl(
         return ASSERT_ERR;
     }
     let Some(pa) = e.take_pending_assert() else {
-        // C's `initializeModel` reports every `longjmp` reaching it, including the
-        // generated `functionDAE`'s throw for a non-converged system.
+        // C's `initializeModel` reports every raised error reaching it, including
+        // the generated `functionDAE`'s for a non-converged system.
         if init_time.is_some() && err == ASSERT_ERR {
             log_init_assert_notice();
         }
@@ -2034,9 +2033,9 @@ pub(crate) fn check_nls(e: &dyn SimEngine, sim_data: u32, layout: &SimLayout) ->
     Ok(())
 }
 
-/// C's `equationNonlinear` (`CodegenC.tpl`) after a non-converged
-/// `solve_nonlinear_system`. The flag carries `equationIndex + 1`; C's `longjmp` is
-/// the caller's `Err` (or, in an integrator residual, `IRES = -1`).
+/// The C code of a nonlinear system after a non-converged
+/// `solve_nonlinear_system`. The flag carries `equationIndex + 1`; C's raised error
+/// is the caller's `Err` (or, in an integrator residual, `IRES = -1`).
 fn report_nls_failure(e: &dyn SimEngine, sim_data: u32, layout: &SimLayout) {
     report_nls_failure_at(e, sim_data, layout.nls_fail_off);
 }
@@ -2440,9 +2439,9 @@ pub const ASSERT_ERR: &str = "assertion failed";
 /// already logged.
 pub const RECON_ABORTED_ERR: &str = "dataReconciliation: aborted";
 
-/// Whether an error out of a step is one of C's `longjmp`s; a solver failure, a
-/// cancelled run or a raw wasm trap is not. Which buffer it targeted, and so whether
-/// the step is retried, is [`StepRetry::undo`]'s.
+/// Whether an error out of a step is one of C's raised model errors; a solver
+/// failure, a cancelled run or a raw wasm trap is not. Whether the step is retried
+/// is [`StepRetry::undo`]'s.
 pub fn is_model_throw(err: &str) -> bool {
     // An external function's `ModelicaError` unwinds as a bare engine trap; only the
     // flag it left says the solver may retake the step.
@@ -6285,7 +6284,7 @@ fn csv_input_given() -> bool {
     false
 }
 
-/// Reported by the driver, as C's `throwStreamPrint`.
+/// Reported by the driver, as C's `raiseStreamPrint`.
 pub const DAE_MODE_NEEDS_IDA: &str = "The model was compiled with --daeMode, which works only with -s=ida or -s=auto.";
 
 fn dae_mode_needs_ida() -> &'static str {
@@ -7101,7 +7100,7 @@ fn probe_holding_asserts(e: &mut dyn SimEngine, probe: impl FnOnce(&mut dyn SimE
 /// evaluates the continuous equations (`functionODE`) so any algebraics a
 /// crossing depends on are current, then the emitted `functionZeroCrossings`, and
 /// reads the results back. A trap is stashed in `ResCtx::err`. A model error
-/// aborts the call, as C's `longjmp` out of the root function does
+/// aborts the call, as C's raised error in the root function does
 /// ([`Solved::RootThrew`]).
 unsafe fn dassl_rt(
     _neq: *mut i32,
@@ -9667,8 +9666,8 @@ enum Solved {
     Stepped,
     /// A root function changed sign; `SolverCore::t` is where.
     Root,
-    /// The root function raised a model error. C's `dassl_step` catches that
-    /// `longjmp` with `retVal` still 0, so `simulationUpdate` evaluates the probe
+    /// The root function raised a model error. C's `dassl_step` takes it with
+    /// `retVal` still 0, so `simulationUpdate` evaluates the probe
     /// point `SimData` was left at, and only its throw reaches the step's retry.
     RootThrew(&'static str),
     Yielded,
@@ -11205,7 +11204,7 @@ impl CsDriver {
         Ok(())
     }
 
-    /// One try at the step, under C's `simulationJumpBuffer` region and the
+    /// One try at the step, under C's step error check and the
     /// `simulationUpdate` assert window. An event handed to the master counts as found.
     fn attempt(
         &mut self,
@@ -11788,7 +11787,7 @@ impl Driver for EventsDriver {
                 let eps = reached_eps(tout, stop - start);
                 let mut grid_covered = false;
                 let mut event_step = false;
-                // C's `MMC_TRY_INTERNAL(simulationJumpBuffer)` around the whole step.
+                // C's step error check around the whole step.
                 self.retry.open(e, &mut self.rows);
                 open_assert_window();
                 // C's `updateContinuousSystem` landed on the grid point and nothing
@@ -12006,8 +12005,8 @@ impl Driver for EventsDriver {
                 self.grid_covered = false;
                 self.did_event_step = false;
             }
-            // C's `MMC_TRY_INTERNAL(simulationJumpBuffer)`: the whole step, the
-            // integration included, falls back to the last accepted point.
+            // C's step error check: the whole step, the integration included,
+            // falls back to the last accepted point.
             self.retry.open(e, &mut self.rows);
             // C's `simulationUpdate` window: until this row's events are handled,
             // the state the model is evaluated at may still be discarded.

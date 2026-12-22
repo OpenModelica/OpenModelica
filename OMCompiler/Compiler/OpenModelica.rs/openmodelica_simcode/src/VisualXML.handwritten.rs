@@ -2,7 +2,6 @@
 
 use super::*;
 use openmodelica_frontend_dump::AbsynUtil;
-use openmodelica_tpl::Tpl;
 
 pub fn dumpVis(visuals: metamodelica::List<Visualization>, fileName: ArcStr) -> Result<()> {
     let mut xml = Xml {
@@ -21,7 +20,7 @@ pub fn dumpVis(visuals: metamodelica::List<Visualization>, fileName: ArcStr) -> 
     xml.lines(dumped, Xml::visualization)?;
     xml.soft_newline();
     xml.close("visualization");
-    Tpl::textFile(Tpl::stringText(xml.out.into()), fileName)
+    openmodelica_text_writer::write_file(&fileName, xml.out)
 }
 
 struct Xml {

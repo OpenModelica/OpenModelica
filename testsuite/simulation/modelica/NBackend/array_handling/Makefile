@@ -54,6 +54,7 @@ resizableSparsityArrayEqn.mos \
 resizableSparsityInner.mos \
 resizableFixedSizeSparsity.mos \
 loopBlocksComponentArray.mos \
+tupleForSparsity.mos \
 resizablePartialBodyFor.mos \
 resizableConnectChain.mos \
 resizableConnectIf.mos \

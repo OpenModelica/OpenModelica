@@ -8,7 +8,7 @@ use openmodelica_frontend_types::{ClassInf, DAE};
 use openmodelica_simcode_types::SimCodeFunction::{
     self, Context, Function::Function, RecordDeclaration, SimExtArg::SimExtArg, Variable::Variable,
 };
-use openmodelica_tpl::Tpl::TextWriter;
+use openmodelica_text_writer::{TextWriter, wr};
 use openmodelica_util::Util;
 use openmodelica_util_datatypes_basic::List as L;
 
@@ -815,14 +815,13 @@ impl Gen<'_> {
     ) -> Result<()> {
         let fctx = SimCodeFunction::contextFunction();
         let (e, ctx) = match &*m.binding {
-            DAE::Binding::VALBOUND { valBound, .. } => (
-                ValuesUtil::valueExpNoOriginal(valBound.clone())?,
-                Context::OTHER_CONTEXT,
-            ),
+            DAE::Binding::VALBOUND { valBound, .. } => {
+                (ValuesUtil::valueExp(valBound.clone(), None)?, Context::OTHER_CONTEXT)
+            }
             DAE::Binding::EQBOUND {
                 evaluatedExp: Some(val),
                 ..
-            } => (ValuesUtil::valueExpNoOriginal(val.clone())?, fctx),
+            } => (ValuesUtil::valueExp(val.clone(), None)?, fctx),
             DAE::Binding::EQBOUND { exp, .. } => (exp.clone(), fctx),
             DAE::Binding::UNBOUND => return Ok(()),
         };

@@ -94,7 +94,7 @@ pub(crate) fn prebuilt_include_modules<'a>(
     generation: u64,
     wanted: &HashSet<&String>,
 ) -> Vec<ExtLibrary> {
-    use openmodelica_wasm_jit::model::{EXT_ADDR_PREFIX, EXT_CALL_PREFIX, EXT_REC_PREFIX};
+    use openmodelica_external_c::{EXT_ADDR_PREFIX, EXT_CALL_PREFIX, EXT_REC_PREFIX};
     let mut out: Vec<ExtLibrary> = Vec::new();
     if wanted.is_empty() {
         return out;
@@ -120,7 +120,7 @@ pub(crate) fn prebuilt_include_modules<'a>(
         {
             continue;
         }
-        let path = crate::CodegenWasmJitFunctions::function_path(f);
+        let path = function_path(f);
         let sources = includes.iter().map(|s| s.as_str()).collect::<Vec<_>>().join("\n");
         // A function declared inside a model is named after the component there.
         let module = bundles.iter().find_map(|(bundle, manifest)| {

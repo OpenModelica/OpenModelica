@@ -44,16 +44,16 @@
 
 /*!
  * \class DocumentationViewerTest
- * \brief Tests that local documentation can load and execute remote scripts.
+ * \brief Tests that local documentation can load remote scripts and local images.
  */
 class DocumentationViewerTest : public QObject
 {
   Q_OBJECT
 private slots:
   /*!
-   * \brief Verifies that local documentation can load and execute a script served over localhost.
+   * \brief Verifies that local documentation can execute a script served over localhost and show a local image.
    */
-  void localDocumentationCanLoadRemoteScript();
+  void localDocumentationCanLoadRemoteScriptAndLocalImage();
 };
 
 #endif // DOCUMENTATIONVIEWERTEST_H
