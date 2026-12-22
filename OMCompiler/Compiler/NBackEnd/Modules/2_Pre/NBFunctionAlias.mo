@@ -495,9 +495,12 @@ protected
     input Pointer<Integer> aux_index;
     input Pointer<Integer> eqn_index;
     input Boolean init;
+  protected
+    Expression call;
   algorithm
     if isFunctionAliasEquation(eqn) then
-      eqn := mapFunctionAliasArguments(eqn, function introduceFunctionAlias(map = map, aux_index = aux_index, iter = Equation.getForIterator(eqn), init = init, noEvent = false, branch = false));
+      (_, call, _) := functionAliasEquation(eqn, variables);
+      eqn := mapFunctionAliasArguments(eqn, function introduceFunctionAlias(map = map, aux_index = aux_index, iter = Equation.getForIterator(eqn), init = init, noEvent = Expression.isCallNamed(call, "noEvent"), branch = false));
     else
       eqn := introduceFunctionAliasEquation(eqn, map, variables, set, aux_index, eqn_index, init);
     end if;
@@ -604,6 +607,11 @@ protected
     exp := match exp
       local
         Call call;
+      // the alias of a call in noEvent() is $FUN = noEvent(f(...))
+      case Expression.CALL(call = call as Call.TYPED_CALL(arguments = {_})) guard(Expression.isCallNamed(exp, "noEvent")) algorithm
+        call.arguments := {mapCallArguments(listHead(call.arguments), func)};
+        exp.call := call;
+      then exp;
       case Expression.CALL(call = call as Call.TYPED_CALL()) algorithm
         call.arguments := list(func(arg) for arg in call.arguments);
         exp.call := call;
