@@ -365,7 +365,7 @@ algorithm
       list<Pointer<Equation>> equations;
 
     case BackendDAE.MAIN(dataReconciliation = SOME(data as RECONCILIATION_DATA())) algorithm
-      partitions := listAppend(bdae.ode, bdae.algebraic);
+      partitions := List.flatten({bdae.ode, bdae.algebraic, bdae.ode_event, bdae.alg_event});
       comps := List.flatten(list(arrayList(Util.getOption(p.strongComponents)) for p guard(isSome(p.strongComponents)) in partitions));
       // the runtime reads the columns in the order of the inputs and the rows in the order of the residuals
       unknowns := List.flatten(list(VariablePointers.toList(p.unknowns) for p in partitions));
