@@ -339,6 +339,12 @@ impl LlvmModule {
             if raises_error(name) {
                 add(u32::MAX, c"cold");
             }
+            if name == "real_real_pow" || BUILTINS.iter().any(|b| b.0 == name) {
+                // `memory(none)`: nothing reads errno.
+                for attr in [c"memory", c"willreturn", c"nounwind"] {
+                    add(u32::MAX, attr);
+                }
+            }
             for p in 0..borrowed_arrays(name).min(LLVMCountParams(f)) {
                 if LLVMTypeOf(LLVMGetParam(f, p)) == self.t.ptr {
                     // `captures(none)`, before LLVM 21 `nocapture`.
