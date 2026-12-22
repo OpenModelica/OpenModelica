@@ -55,7 +55,7 @@ simulate(homotopy_no_loop); getErrorString();
 //
 // Algebraic Partition 1
 // -----------------------
-//   (16) Nonlinear System (size = 1, homotopy = true, mixed = false, torn = true)
+//   (15) Nonlinear System (size = 1, homotopy = true, mixed = false, torn = true)
 //   --Iteration Vars:{u}
 //   --(12) y := u^3.0 + u
 //   --(13) 0 = 1.0 - u
@@ -146,9 +146,8 @@ simulate(homotopy_no_loop); getErrorString();
 // ResultVars (size = 1)
 // ***********************
 //
-// Column Equations (size = 2)
+// Column Equations (size = 1)
 // -----------------------------
-//   (15) $pDER_ALG_NLS_JAC_1.y := 3.0*u^2.0*$SEED_ALG_NLS_JAC_1.u + $SEED_ALG_NLS_JAC_1.u
 //   (14) $pDER_ALG_NLS_JAC_1.$RES_SIM_1 := -$SEED_ALG_NLS_JAC_1.u
 //
 // Resizable Sparsity Pattern
@@ -205,12 +204,11 @@ simulate(homotopy_no_loop); getErrorString();
 // allEquations:
 // ========================================
 //
-// 16:  (NONLINEAR) index:3 jacobian: true
+// 15:  (NONLINEAR) index:3 jacobian: true
 // crefs: u
 // 	12: y=u ^ 3.0 + u [Real]
 // 	13: 1.0 - u (RESIDUAL)
 // 	Jacobian idx: 3
-// 	15: $pDER_ALG_NLS_JAC_1.y=3.0 * u ^ 2.0 * $SEED_ALG_NLS_JAC_1.u + $SEED_ALG_NLS_JAC_1.u [Real]
 // 	14: $pDER_ALG_NLS_JAC_1.$RES_SIM_1=-$SEED_ALG_NLS_JAC_1.u [Real]
 //
 // columnVars(1)
@@ -229,12 +227,11 @@ simulate(homotopy_no_loop); getErrorString();
 //
 // algebraicEquations (1 systems):
 // ========================================
-// 16:  (NONLINEAR) index:3 jacobian: true
+// 15:  (NONLINEAR) index:3 jacobian: true
 // crefs: u
 // 	12: y=u ^ 3.0 + u [Real]
 // 	13: 1.0 - u (RESIDUAL)
 // 	Jacobian idx: 3
-// 	15: $pDER_ALG_NLS_JAC_1.y=3.0 * u ^ 2.0 * $SEED_ALG_NLS_JAC_1.u + $SEED_ALG_NLS_JAC_1.u [Real]
 // 	14: $pDER_ALG_NLS_JAC_1.$RES_SIM_1=-$SEED_ALG_NLS_JAC_1.u [Real]
 //
 // columnVars(1)
@@ -334,7 +331,6 @@ simulate(homotopy_no_loop); getErrorString();
 // 	7: $pDER_INI_0_NLS_IMPL_2.$RES_SIM_0=3.0 * u ^ 2.0 * $SEED_INI_0_NLS_IMPL_2.u + $SEED_INI_0_NLS_IMPL_2.u [Real]
 //
 // 	Jacobian idx: 3
-// 	15: $pDER_ALG_NLS_JAC_1.y=3.0 * u ^ 2.0 * $SEED_ALG_NLS_JAC_1.u + $SEED_ALG_NLS_JAC_1.u [Real]
 // 	14: $pDER_ALG_NLS_JAC_1.$RES_SIM_1=-$SEED_ALG_NLS_JAC_1.u [Real]
 //
 // columnVars(1)

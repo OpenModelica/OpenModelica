@@ -52,6 +52,8 @@ pub(crate) struct SimVarMap {
     pub(super) n_relations: u32,
     /// `SimData` byte offset of the homotopy parameter lambda (`SimLayout`).
     pub(super) lambda_off: SimOff,
+    /// `SimData` byte offset of IDA's `cj` (`SimLayout`).
+    pub(super) dae_cj_off: SimOff,
     /// `SimData` byte offset of C's `skipStartEquations` flag (`SimLayout`).
     pub(super) skip_start_off: SimOff,
     /// `SimCtx::jacobian`.
@@ -600,6 +602,7 @@ pub(super) fn build_var_map(
         sample_active_off: layout.sample_active_off,
         n_relations: layout.n_rel as u32,
         lambda_off: layout.lambda_off,
+        dae_cj_off: layout.dae_cj_off,
         skip_start_off: layout.skip_start_off,
         jacobian: false,
     };

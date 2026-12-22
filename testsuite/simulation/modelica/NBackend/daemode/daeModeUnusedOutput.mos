@@ -1,0 +1,44 @@
+// name: daeModeUnusedOutput
+// keywords: NewBackend, daeMode, jacobian
+// status: correct
+//
+// The symbolic DAE mode Jacobian has the part cj*dF/dder(x). phi is solved
+// explicitly, but no residual depends on it. The Jacobian must not
+// differentiate it: the derivative of atan2 divides by zero for ire = iim = 0.
+// y is an algebraic unknown of IDA, so the Jacobian has more columns than
+// states.
+
+loadString("
+model DaeModeUnusedOutput
+  parameter Real k = 0;
+  Real x(start = 1, fixed = true);
+  Real ire, iim;
+  Real phi;
+  Real y(start = 0.5);
+equation
+  der(x) = -x + ire + y;
+  y + sin(y) = x;
+  ire = k*x;
+  iim = k*x^2;
+  phi = atan2(iim, ire);
+end DaeModeUnusedOutput;
+"); getErrorString();
+setCommandLineOptions("--newBackend --daeMode --generateDynamicJacobian=symbolic"); getErrorString();
+echo(false);
+res := simulate(DaeModeUnusedOutput);
+echo(true);
+getErrorString();
+regexBool(res.messages, "The simulation finished successfully");
+val(x, 1);
+val(y, 1);
+// Result:
+// true
+// ""
+// true
+// ""
+// true
+// ""
+// true
+// 0.6107082991228461
+// 0.3077721112489553
+// endResult

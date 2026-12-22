@@ -4,6 +4,7 @@ TESTFILES = \
 TestDaeModeNB.mos \
 daeModeAlgebraics.mos \
 daeModeEvents.mos \
+daeModeUnusedOutput.mos \
 daeModeLiteralAlias.mos \
 daeModeDerSparsity.mos \
 infoJsonDaeMode.mos \
