@@ -345,8 +345,8 @@ public
   algorithm
     (var, eqn_ptr) := match comp
       case StrongComponent.SINGLE_COMPONENT() then (Slice.SLICE(comp.var, {}), comp.eqn);
-      case StrongComponent.SLICED_COMPONENT() guard(isWholeSlice(comp.var, comp.eqn)) then (comp.var, Slice.getT(comp.eqn));
-      case StrongComponent.RESIZABLE_COMPONENT() guard(isWholeSlice(comp.var, comp.eqn)) then (comp.var, Slice.getT(comp.eqn));
+      case StrongComponent.SLICED_COMPONENT() guard(StrongComponent.isWholeSlice(comp.var, comp.eqn)) then (comp.var, Slice.getT(comp.eqn));
+      case StrongComponent.RESIZABLE_COMPONENT() guard(StrongComponent.isWholeSlice(comp.var, comp.eqn)) then (comp.var, Slice.getT(comp.eqn));
       else (Slice.SLICE(Pointer.create(BVariable.DUMMY_VARIABLE), {}), Pointer.create(Equation.DUMMY_EQUATION()));
     end match;
 
@@ -377,16 +377,6 @@ public
         (comp_idx, index, var, eqn_ptr), (record_exp, call_exp, iter, size)));
     end if;
   end recordCallField;
-
-  function isWholeSlice
-    "true if the slices cover the whole variable and equation"
-    input Slice<VariablePointer> var;
-    input Slice<EquationPointer> eqn;
-    output Boolean b;
-  algorithm
-    b := (Slice.isFull(var) or listLength(var.indices) == BVariable.size(Slice.getT(var)))
-     and (Slice.isFull(eqn) or listLength(eqn.indices) == Equation.size(Slice.getT(eqn)));
-  end isWholeSlice;
 
   function mergedAttributes
     "attributes of the merged equation, continuous if any field is continuous"

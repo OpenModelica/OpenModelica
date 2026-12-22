@@ -906,11 +906,11 @@ public
     ComponentRef eqn_name;
     list<list<StrongComponent>> acc_new_residuals = {};
   algorithm
-    if List.all(list(v.indices for v in var_slices), listEmpty) then
+    if List.all(var_slices, isWholeVariable) then
       for eqn_slice in eqn_slices loop
         eqn       := Slice.getT(eqn_slice);
         eqn_name  := Equation.getEqnName(eqn);
-        if listEmpty(eqn_slice.indices) and not UnorderedSet.contains(eqn_name, slice_set) then
+        if isWholeEquation(eqn_slice) and not UnorderedSet.contains(eqn_name, slice_set) then
           // unsliced equation in multi component / equation not found in map
           (new_residuals, dae_type) := singleDAEModeComponent(eqn, variables, uniqueIndex);
           if dae_type == DAEType.RESIDUAL then
@@ -1540,6 +1540,23 @@ public
       else false;
     end match;
   end isSingleComponent;
+
+  function isWholeSlice
+    "true if the slices cover the whole variable and equation"
+    input Slice<VariablePointer> var;
+    input Slice<EquationPointer> eqn;
+    output Boolean b = isWholeVariable(var) and isWholeEquation(eqn);
+  end isWholeSlice;
+
+  function isWholeVariable
+    input Slice<VariablePointer> var;
+    output Boolean b = Slice.isFull(var) or listLength(var.indices) == BVariable.size(Slice.getT(var));
+  end isWholeVariable;
+
+  function isWholeEquation
+    input Slice<EquationPointer> eqn;
+    output Boolean b = Slice.isFull(eqn) or listLength(eqn.indices) == Equation.size(Slice.getT(eqn));
+  end isWholeEquation;
 
   function isAlgebraicLoop
     input StrongComponent comp;
