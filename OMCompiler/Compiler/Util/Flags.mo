@@ -1269,7 +1269,7 @@ constant ConfigFlag NEW_BACKEND = CONFIG_FLAG(138, "newBackend",
   "Activates experimental new backend for better array handling. This also activates the new frontend. [WIP]");
 constant ConfigFlag PARMODAUTO = CONFIG_FLAG(139, "parmodauto",
   NONE(), EXTERNAL(), BOOL_FLAG(false), NONE(),
-  "Experimental: Enable parallelization of independent systems of equations in the translated model. Only works on Linux systems.");
+  "Experimental: Enable parallelization of independent systems of equations in the translated model. Use -parmod* simulation flags for options and runtime info.");
 constant ConfigFlag INTERACTIVE_PORT = CONFIG_FLAG(140, "interactivePort",
   NONE(), EXTERNAL(), INT_FLAG(0), NONE(),
   "Sets the port used by the interactive server. 0 lets the operating system choose a free port.");

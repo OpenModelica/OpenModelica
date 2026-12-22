@@ -27,6 +27,11 @@ develop and tune clustering/scheduling outside of the C++ runtime, for example
 with graph-visualization tools or with an optimizer, and then feed the result
 back into the simulation.
 
+For a more in-depth description of the parallelization strategy and algorithms,
+see Mahder Gebremedhin's PhD dissertation *Automatic and Explicit Parallelization
+Approaches for Equation Based Mathematical Modeling and Simulation*,
+`DOI:10.3384/diss.diva-152789 <https://doi.org/10.3384/diss.diva-152789>`_.
+
 Run-time flags
 --------------
 
