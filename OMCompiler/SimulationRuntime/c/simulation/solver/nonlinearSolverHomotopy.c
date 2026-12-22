@@ -81,6 +81,7 @@ typedef struct DATA_HOMOTOPY
   /* used in wrapper_*/
   double* f1;
   double* f2;
+  double* xSave;
   /* used for steepest descent method */
   double* gradFx;
 
@@ -192,6 +193,7 @@ DATA_HOMOTOPY* allocateHomotopyData(size_t size, NLS_USERDATA* userData)
 
   homotopyData->f1 = (double*) calloc(size,sizeof(double));
   homotopyData->f2 = (double*) calloc(size,sizeof(double));
+  homotopyData->xSave = (double*) calloc(size,sizeof(double));
   homotopyData->gradFx = (double*) calloc(size,sizeof(double));
 
   /* damped newton */
@@ -248,6 +250,7 @@ void freeHomotopyData(DATA_HOMOTOPY* homotopyData)
   free(homotopyData->finit);
   free(homotopyData->f1);
   free(homotopyData->f2);
+  free(homotopyData->xSave);
   free(homotopyData->gradFx);
   free(homotopyData->fJac);
   free(homotopyData->fJacx0);
@@ -876,6 +879,45 @@ int getAnalyticalJacobianHomotopy(DATA_HOMOTOPY* solverData, double* jac)
   return 0;
 }
 
+/* The step of the finite difference for variable i at the value x. */
+static double finiteDifferenceStep(const DATA_HOMOTOPY* solverData, double x, int i)
+{
+  const double delta_h = sqrt(DBL_EPSILON*2e1);
+  const double delta = delta_h * (fabs(x) + 1.0);
+
+  return x + delta >= solverData->maxValue[i] ? -delta : delta;
+}
+
+/* Numerical Jacobian with one evaluation of the residuals for each color. */
+static void getColoredNumericalJacobianHomotopy(DATA_HOMOTOPY* solverData, const SPARSE_PATTERN* pattern, double* x, double* fJac)
+{
+  const int n = solverData->n;
+  const double* xSave = solverData->xSave;
+  unsigned int color, nz;
+  int i;
+
+  memcpy(solverData->xSave, x, n*sizeof(double));
+  memset(fJac, 0, n*n*sizeof(double));
+
+  for (color = 1; color <= pattern->maxColors; color++) {
+    for (i = 0; i < n; i++) {
+      if (pattern->colorCols[i] == color)
+        x[i] += finiteDifferenceStep(solverData, xSave[i], i);
+    }
+    solverData->f(solverData, x, solverData->f2);
+    for (i = 0; i < n; i++) {
+      if (pattern->colorCols[i] == color) {
+        const double scale = 1. / finiteDifferenceStep(solverData, xSave[i], i) * solverData->xScaling[i];
+        for (nz = pattern->leadindex[i]; nz < pattern->leadindex[i+1]; nz++) {
+          const unsigned int row = pattern->index[nz];
+          fJac[i*n + row] = (solverData->f2[row] - solverData->f1[row]) * scale;
+        }
+        x[i] = xSave[i];
+      }
+    }
+  }
+}
+
 /*! \fn getNumericalJacobianHomotopy
  *
  *  function calculates a jacobian matrix by
@@ -885,7 +927,6 @@ int getAnalyticalJacobianHomotopy(DATA_HOMOTOPY* solverData, double* jac)
 */
 static int getNumericalJacobianHomotopy(DATA_HOMOTOPY* solverData, double *x, double *fJac)
 {
-  const double delta_h = sqrt(DBL_EPSILON*2e1);
   double delta_hh;
   double xsave;
   int i,j,l;
@@ -905,9 +946,7 @@ static int getNumericalJacobianHomotopy(DATA_HOMOTOPY* solverData, double *x, do
 
   for(i = 0; i < N; i++) {
     xsave = x[i];
-    delta_hh = delta_h * (fabs(xsave) + 1.0);
-    if ((xsave + delta_hh >= solverData->maxValue[i]))
-      delta_hh *= -1;
+    delta_hh = finiteDifferenceStep(solverData, xsave, i);
     x[i] += delta_hh;
     /* Calculate scaled difference quotient */
     delta_hh = 1. / delta_hh * solverData->xScaling[i];
@@ -986,7 +1025,11 @@ static int wrapper_fvec_der(DATA_HOMOTOPY* solverData, double* x, double* fJac)
   }
   else
   {
-    getNumericalJacobianHomotopy(solverData, x, fJac);
+    const SPARSE_PATTERN* pattern = nlsData->sparsePattern;
+    if (pattern && pattern->maxColors < solverData->n && !solverData->initHomotopy && !solverData->casualTearingSet)
+      getColoredNumericalJacobianHomotopy(solverData, pattern, x, fJac);
+    else
+      getNumericalJacobianHomotopy(solverData, x, fJac);
   }
 
   if(OMC_ACTIVE_STREAM(OMC_LOG_NLS_JAC_TEST))
