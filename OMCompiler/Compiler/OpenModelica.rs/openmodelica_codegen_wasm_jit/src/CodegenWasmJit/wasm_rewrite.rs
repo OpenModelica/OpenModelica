@@ -1,48 +1,7 @@
-//! Byte-level rewrites of emitted wasm modules: `dylink.0` sections, import
-//! module renames, dropping imports/exports, scanning imports and exports.
+//! The wasm libraries of a model: exports the component linker rejects, and the
+//! table of the functions that a native library serves.
 
 use super::*;
-
-fn uleb(v: u32, out: &mut Vec<u8>) {
-    let mut v = v;
-    loop {
-        let mut b = (v & 0x7f) as u8;
-        v >>= 7;
-        if v != 0 {
-            b |= 0x80;
-        }
-        out.push(b);
-        if v == 0 {
-            break;
-        }
-    }
-}
-
-/// `mem_size` bytes of `__memory_base`-relative data, `mem_align` its log2
-/// alignment, and `table_size` slots from `__table_base`.
-pub(super) fn add_dylink0_sized(module: &[u8], mem_size: u32, mem_align: u32, table_size: u32) -> Vec<u8> {
-    let mut meminfo = Vec::new();
-    for v in [mem_size, mem_align, table_size, 0] {
-        uleb(v, &mut meminfo); // mem_size, mem_align, table_size, table_align
-    }
-    let mut sub = Vec::new();
-    sub.push(1u8); // WASM_DYLINK_MEM_INFO
-    uleb(meminfo.len() as u32, &mut sub);
-    sub.extend_from_slice(&meminfo);
-    let mut content = Vec::new();
-    uleb(8, &mut content);
-    content.extend_from_slice(b"dylink.0");
-    content.extend_from_slice(&sub);
-    let mut sec = Vec::new();
-    sec.push(0u8); // custom section id
-    uleb(content.len() as u32, &mut sec);
-    sec.extend_from_slice(&content);
-    let mut out = Vec::with_capacity(module.len() + sec.len());
-    out.extend_from_slice(&module[..8]);
-    out.extend_from_slice(&sec);
-    out.extend_from_slice(&module[8..]);
-    out
-}
 
 /// `wit_component` rejects a library exporting both `__wasm_call_ctors` and
 /// `_initialize`, which is what clang's reactor mode emits. Keep the dylink
@@ -93,7 +52,7 @@ pub(super) fn drop_redundant_initialize(lib: &[u8]) -> Vec<u8> {
 /// paths; `system` are sonames, which the platform's loader searches for.
 #[cfg(not(target_arch = "wasm32"))]
 pub(super) fn native_externals_table(sigs: &[ExtCallSig], libs: &[String], system: &[String]) -> String {
-    use openmodelica_wasm_jit::sig::ExtLang;
+    use openmodelica_external_c::ExtLang;
     let mut out = String::new();
     for l in libs {
         out.push_str(&format!("lib {l}\n"));

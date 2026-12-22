@@ -1,0 +1,10 @@
+[package]
+name = "openmodelica_external_c"
+version = "0.1.0"
+edition = "2024"
+
+[dependencies]
+arcstr.workspace = true
+wasm-encoder.workspace = true
+openmodelica_sim_meta.workspace = true
+openmodelica_util.workspace = true

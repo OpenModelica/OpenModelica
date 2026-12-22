@@ -34,14 +34,8 @@
  */
 
 encapsulated package CodegenWasmJit
-" Code generator target `wasm-jit`, the simulation half of the WebAssembly
-  pipeline (counterpart of CCodegen for the C target).
-
-  Lowers the SimCode equation systems to a single WebAssembly model module (the
-  numerical right-hand sides) that is JIT-compiled and run in-process with
-  wasmtime, integrating with a forward-Euler solver and writing the MATLAB v4
-  result file. Unlike the C target, no metadata is serialized to XML/JSON: the
-  host holds the SimCode-derived data in memory.
+" The target `wasm-jit`: Codegen compiles the model to a WebAssembly module, which
+  is JIT-compiled here and run in-process, or linked into a wasm FMU.
 
   The implementation is hand-written in Rust (openmodelica_codegen_wasm_jit);
   the declarations below exist only so the calls type-check in the MetaModelica
@@ -132,75 +126,6 @@ algorithm
   methods := {};
 end fmuCsSolvers;
 
-function nativeEquations
-  " Compile the model to object files for --simCodeTarget=cranelift or llvm,
-    or to C source files for C.new. A part that cannot be compiled is an error.
-    The result names the files to build: objects, and C sources to compile
-    (the Include code also for cranelift). Implemented in Rust. "
-  input SimCode.SimCode simCode;
-  input String guid;
-  input String linearization "The C code of simulationFile_lnz.";
-  input String target "The value of --simCodeTarget.";
-  output list<String> objects;
-algorithm
-  Error.addInternalError("CodegenWasmJit.nativeEquations: native code is only implemented in the Rust omc build", sourceInfo());
-  fail();
-end nativeEquations;
-
-function nativeFmu
-  " The binaries of the FMU in fmuDir for the platforms of buildModelFMU
-    (--fmuNativePlatforms), compiled for each platform with
-    --simCodeTarget=cranelift or llvm and linked with lld. Returns the platforms
-    it built. Implemented in Rust. "
-  input SimCode.SimCode simCode;
-  input String guid;
-  input String linearization "The C code of simulationFile_lnz.";
-  input String fmuType;
-  input String fmuDir;
-  output list<String> platforms;
-algorithm
-  Error.addInternalError("CodegenWasmJit.nativeFmu: native code is only implemented in the Rust omc build", sourceInfo());
-  fail();
-end nativeFmu;
-
-function fmuPlatform
-  " The FMI 3.0 platform tuple of a platform name of buildModelFMU, e.g.
-    x86_64-linux for linux64; native, static and dynamic are the platform omc
-    runs on. Empty for other names. Implemented in Rust. "
-  input String name;
-  output String platform = "";
-end fmuPlatform;
-
-function linkModel
-  " Link the objects of the last nativeEquations with the lld of the
-    installation. Returns 0 when linked, 1 when the makefile must build the
-    model, 2 when lld failed (logFile has its messages). Implemented in Rust. "
-  input String fileNamePrefix;
-  input String workingDir;
-  input String logFile;
-  output Integer status = 1;
-end linkModel;
-
-function nativeCompileTick
-  " Ticks the build model clock as if it had started when the last
-    nativeEquations began to compile on this thread (with -n=1), and returns
-    the seconds of that compile. Implemented in Rust. "
-  output Real seconds;
-algorithm
-  Error.addInternalError("CodegenWasmJit.nativeCompileTick: native code is only implemented in the Rust omc build", sourceInfo());
-  fail();
-end nativeCompileTick;
-
-function nativeCompileAccumulate
-  " Accumulates the time the last nativeEquations spent compiling on this
-    thread (with -n=1) on the clock, and returns it. Implemented in Rust. "
-  input Integer clockIndex;
-  output Real seconds;
-algorithm
-  Error.addInternalError("CodegenWasmJit.nativeCompileAccumulate: native code is only implemented in the Rust omc build", sourceInfo());
-  fail();
-end nativeCompileAccumulate;
-
 function fmuAcceptsFlag
   " Whether a wasm FMU can honour the simulation flag `-name=value` (an empty
     value for a flag that takes none). One it cannot is dropped rather than baked
@@ -212,6 +137,21 @@ function fmuAcceptsFlag
 algorithm
   accepted := false;
 end fmuAcceptsFlag;
+
+function prebuiltExternalsABI
+  " The ABI of the prebuilt external \"C\" modules installPackage fetches: for
+    the wasm-jit target, or when this omc cannot compile Include sources;
+    otherwise 0. Implemented in Rust. "
+  output Integer abi = 0;
+algorithm
+end prebuiltExternalsABI;
+
+function precompilePrebuiltModules
+  " Compiles the prebuilt external \"C\" modules of these libraries into the
+    wasm-jit cache, so that no simulation has to. Implemented in Rust. "
+  input list<String> libraryDirs;
+algorithm
+end precompilePrebuiltModules;
 
 annotation(__OpenModelica_Interface="codegen_wasm_jit");
 end CodegenWasmJit;

@@ -68,23 +68,12 @@ const HANDWRITTEN_EXPORTS: &[&str] = &[
     // openmodelica_frontend_dump/src/unittests/*.rs → flag tables (constants).
     "FlagsUtil.allConfigFlags",
     "FlagsUtil.allDebugFlags",
-    // openmodelica_codegen_wasm_jit/src/CodegenWasmJit.rs → the FMI 2.0 wasm FMU
-    // ships these offsets for its loader.
+    // openmodelica_codegen_wasm_jit/src/CodegenWasmJit/c_fmu.rs → the FMI 2.0
+    // wasm FMU ships these offsets for its loader.
     "SimCodeCodegenUtil.getFMI2ValueReferenceOffsets",
-    // openmodelica_codegen_wasm_jit/src/CodegenWasmJit.rs → the arrow result
-    // file's `modelica.units` needs the unit database's display conversions.
-    "SimCodeCodegenUtil.unitConversion",
-    // openmodelica_codegen_wasm_jit/src/CodegenWasmJit/meta.rs → which discrete
-    // variables the event iteration compares.
-    "SimCodeCodegenUtil.isCommonSubexpression",
-    // openmodelica_codegen_wasm_jit/src/CodegenWasmJitFunctions/{errors,closures}.rs
-    // → operator priorities for parentheses, function reference names.
-    "ExpressionBasics.priority",
+    // openmodelica_codegen/src/Codegen/lower/c_closures.rs → function reference
+    // names.
     "ComponentReference.crefToPath",
-    // openmodelica_codegen_wasm_jit/src/CodegenWasmJitFunctions/external_calls.rs
-    // → call attributes of the builtin abs/div/mod operators.
-    "DAE.callAttrBuiltinInteger",
-    "DAE.callAttrBuiltinReal",
     // openmodelica_frontend_base/src/DAEDump.handwritten.rs → the flags of the
     // flat model.
     "Config.showStartOrigin",

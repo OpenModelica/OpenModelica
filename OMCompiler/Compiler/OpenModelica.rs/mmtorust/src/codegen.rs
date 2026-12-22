@@ -196,10 +196,10 @@ pub(crate) const HANDWRITTEN_TOP_PACKAGES: &[&str] = &[
     // server socket used by OMEdit). Hand-written FFI against the system `libzmq.so.5` in
     // `openmodelica_util/src/ZeroMQ.rs`.
     "ZeroMQ",
-    // The `wasm-jit` simCodeTarget code generators. Both bodies are
+    // The code generator, and the `wasm-jit` simCodeTarget. All bodies are
     // placeholders in the .mo sources; the real implementation is hand-written
-    // in Rust (`openmodelica_codegen_wasm_jit`).
-    "CodegenWasmJitFunctions",
+    // in Rust (`openmodelica_codegen`, `openmodelica_codegen_wasm_jit`).
+    "Codegen",
     "CodegenWasmJit",
     // All bodies are `external "C"` (the Qt-free renderer for Modelica Icon
     // annotations: SVG, PNG and the FMI 3.0 <GraphicalRepresentation>);

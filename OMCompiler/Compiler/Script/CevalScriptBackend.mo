@@ -60,8 +60,8 @@ import Autoconf;
 import Binding;
 import BlockCallRewrite;
 import CevalScript;
+import Codegen;
 import CodegenWasmJit;
-import CodegenWasmJitFunctions;
 import ClockIndexes;
 import Config;
 import Conversion;
@@ -2190,8 +2190,8 @@ algorithm
 
     case ("installPackage",{Values.CODE(Absyn.C_TYPENAME(Absyn.IDENT(str1))), Values.STRING(str2), Values.BOOL(b)})
       algorithm
-        (b, files) := PackageManagement.installPackage(str1, str2, b, wasmABI=CodegenWasmJitFunctions.prebuiltExternalsABI());
-        CodegenWasmJitFunctions.precompilePrebuiltModules(files);
+        (b, files) := PackageManagement.installPackage(str1, str2, b, wasmABI=CodegenWasmJit.prebuiltExternalsABI());
+        CodegenWasmJit.precompilePrebuiltModules(files);
       then Values.BOOL(b);
 
     case ("installPackage",{Values.CODE(Absyn.C_TYPENAME(path as Absyn.QUALIFIED())), _, _})
@@ -2210,7 +2210,7 @@ algorithm
       then Values.STRING(PackageManagement.installWasmToolchain(b));
 
     case ("upgradeInstalledPackages",{Values.BOOL(b)})
-      then Values.BOOL(PackageManagement.upgradeInstalledPackages(b, wasmABI=CodegenWasmJitFunctions.prebuiltExternalsABI()));
+      then Values.BOOL(PackageManagement.upgradeInstalledPackages(b, wasmABI=CodegenWasmJit.prebuiltExternalsABI()));
 
     case ("getAvailablePackageVersions",{Values.CODE(Absyn.C_TYPENAME(Absyn.IDENT(str1))), Values.STRING(str2)})
       then ValuesMake.makeArray(list(ValuesMake.makeString(s) for s in PackageManagement.versionsThatProvideTheWanted(str1, str2, true)));
@@ -3538,7 +3538,7 @@ algorithm
   end if;
 
   flags := loadCommandLineOptionsFromModel(className);
-  CodegenWasmJitFunctions.precompilePrebuiltModules(PackageManagement.installMissingWasmOfLoaded(loadedClassFiles(), CodegenWasmJitFunctions.prebuiltExternalsABI()));
+  CodegenWasmJit.precompilePrebuiltModules(PackageManagement.installMissingWasmOfLoaded(loadedClassFiles(), CodegenWasmJit.prebuiltExternalsABI()));
 
   try
     (success, outLibs, outFileDir, resultValues) :=
@@ -3917,8 +3917,8 @@ algorithm
   if platform == "static" or platform == "dynamic" or isDockerPlatform(platform) then
     isCross := false;
   else
-    tuple := CodegenWasmJit.fmuPlatform(platform);
-    isCross := stringEmpty(tuple) or tuple <> CodegenWasmJit.fmuPlatform("static");
+    tuple := Codegen.fmuPlatform(platform);
+    isCross := stringEmpty(tuple) or tuple <> Codegen.fmuPlatform("static");
   end if;
 end isCrossPlatform;
 
@@ -3941,7 +3941,7 @@ protected
   String triple, file;
   list<String> dirs;
 algorithm
-  triple := match CodegenWasmJit.fmuPlatform(platform)
+  triple := match Codegen.fmuPlatform(platform)
     case "x86_64-linux" then "x86_64-linux-gnu";
     case "aarch64-linux" then "aarch64-linux-gnu";
     case "x86_64-windows" then "x86_64-w64-mingw32";

@@ -42,7 +42,6 @@ macro_rules! portable_libm {
 
 pub mod dylink;
 pub mod model;
-pub mod sig;
 #[cfg(not(target_arch = "wasm32"))]
 pub use openmodelica_ext_native::marshal;
 

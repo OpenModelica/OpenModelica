@@ -381,6 +381,7 @@ openmodelica_backend_pipeline/src/lib.rs
 openmodelica_backend_tools/src/lib.rs
 openmodelica_backend_types/src/lib.rs
 openmodelica_backend_util/src/lib.rs
+openmodelica_codegen/src/lib.rs
 openmodelica_codegen_c/src/lib.rs
 openmodelica_codegen_cpp/src/lib.rs
 openmodelica_codegen_fmu/src/lib.rs

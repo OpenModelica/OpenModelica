@@ -67,6 +67,8 @@ openmodelica_wasi.workspace = true
 # Read the last simulation's results straight out of the runtime (src/wasm_api.rs
 # omc_sim_*), so the web simulator plots without an intermediate result file.
 openmodelica_codegen_wasm_jit.workspace = true
+# The page's lld for native FMUs (src/wasm_api.rs omc_enable_fmu_lld).
+openmodelica_codegen.workspace = true
 # The wasm side-module loader `System.loadLibrary` routes to here, for
 # compile-time `external "C"` evaluation (src/wasm_api.rs omc_init).
 openmodelica_wasm_jit.workspace = true

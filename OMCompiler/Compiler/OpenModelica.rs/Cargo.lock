@@ -3072,6 +3072,7 @@ dependencies = [
  "openmodelica",
  "openmodelica_ast",
  "openmodelica_backend_main",
+ "openmodelica_codegen",
  "openmodelica_codegen_wasm_jit",
  "openmodelica_error",
  "openmodelica_ext_native",
@@ -4244,6 +4245,7 @@ dependencies = [
  "openmodelica_backend_pipeline",
  "openmodelica_backend_tools",
  "openmodelica_backend_types",
+ "openmodelica_codegen",
  "openmodelica_codegen_c",
  "openmodelica_codegen_cpp",
  "openmodelica_codegen_fmu",
@@ -4374,6 +4376,38 @@ dependencies = [
  "metamodelica",
  "openmodelica_util",
  "openmodelica_util_datatypes_basic",
+]
+
+[[package]]
+name = "openmodelica_codegen"
+version = "0.1.0"
+dependencies = [
+ "arcstr",
+ "cranelift-codegen 0.137.1",
+ "cranelift-frontend 0.137.1",
+ "cranelift-module",
+ "cranelift-native",
+ "cranelift-object",
+ "foldhash 0.2.0",
+ "libc",
+ "llvm-sys",
+ "metamodelica",
+ "object",
+ "openmodelica_ast",
+ "openmodelica_backend_types",
+ "openmodelica_codegen_util",
+ "openmodelica_error",
+ "openmodelica_external_c",
+ "openmodelica_frontend_base",
+ "openmodelica_frontend_dump",
+ "openmodelica_frontend_types",
+ "openmodelica_sim_meta",
+ "openmodelica_simcode_types",
+ "openmodelica_util",
+ "openmodelica_wasi",
+ "quote",
+ "syn 3.0.10",
+ "wasm-encoder 0.263.0",
 ]
 
 [[package]]
@@ -4508,31 +4542,14 @@ name = "openmodelica_codegen_wasm_jit"
 version = "0.1.0"
 dependencies = [
  "arcstr",
- "cranelift-codegen 0.137.1",
- "cranelift-frontend 0.137.1",
- "cranelift-module",
- "cranelift-native",
- "cranelift-object",
- "foldhash 0.2.0",
- "libc",
- "llvm-sys",
  "metamodelica",
- "object",
- "openmodelica_ast",
- "openmodelica_backend_types",
+ "openmodelica_codegen",
  "openmodelica_codegen_util",
- "openmodelica_error",
  "openmodelica_ext_native",
+ "openmodelica_external_c",
  "openmodelica_fmi",
  "openmodelica_fmi_driver",
- "openmodelica_frontend_base",
- "openmodelica_frontend_dump",
- "openmodelica_frontend_types",
  "openmodelica_init_file",
- "openmodelica_mat_reader",
- "openmodelica_mat_writer",
- "openmodelica_modelica_utilities",
- "openmodelica_plt_writer",
  "openmodelica_result_files",
  "openmodelica_sim_meta",
  "openmodelica_simcode_types",
@@ -4540,10 +4557,7 @@ dependencies = [
  "openmodelica_wasi",
  "openmodelica_wasm_jit",
  "openmodelica_zip",
- "ordered-float",
- "quote",
  "serde_json",
- "syn 3.0.10",
  "wasm-encoder 0.263.0",
  "wasmer",
  "wasmparser 0.263.0",
@@ -4594,6 +4608,16 @@ dependencies = [
 [[package]]
 name = "openmodelica_ext_native_marshal"
 version = "0.1.0"
+
+[[package]]
+name = "openmodelica_external_c"
+version = "0.1.0"
+dependencies = [
+ "arcstr",
+ "openmodelica_sim_meta",
+ "openmodelica_util",
+ "wasm-encoder 0.263.0",
+]
 
 [[package]]
 name = "openmodelica_fmi"
@@ -5236,6 +5260,7 @@ dependencies = [
  "metamodelica",
  "openmodelica_error",
  "openmodelica_ext_native",
+ "openmodelica_external_c",
  "openmodelica_lapack",
  "openmodelica_modelica_utilities",
  "openmodelica_sim_meta",
