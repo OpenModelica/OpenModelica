@@ -500,6 +500,7 @@ algorithm
       then "confidence(" + intString(so.actual) + ", " + intString(so.raw) + ")";
     case DAE.StartOrigin.TYPE_CONFIDENCE()
       then "typeConfidence(" + intString(so.level) + ")";
+    case DAE.StartOrigin.INITIALIZATION_ORIGIN() then "initialization";
   end match;
 end startOriginStr;
 
