@@ -5554,6 +5554,9 @@ algorithm
 end getConversionAnnotationString;
 
 public function getConversionsInClass
+  "The (from, to, script) of each noneFromVersion, which has no script, and
+   from in the conversion-annotation. A from without a script is left out, since
+   inline conversion rules (change) are not supported."
   input Absyn.Class cls;
   output list<tuple<String, Option<String>, Option<String>>> result;
 protected
@@ -5576,9 +5579,11 @@ algorithm
   for arg in args loop
     (from, to, script) := parseConversionAnnotationElement(arg);
 
-    for v in from loop
-      res := (v, to, script) :: res;
-    end for;
+    if isSome(script) or AbsynUtil.isElementArgNamed(arg, Absyn.IDENT("noneFromVersion")) then
+      for v in from loop
+        res := (v, to, script) :: res;
+      end for;
+    end if;
   end for;
 end getConversionsInClassMod;
 

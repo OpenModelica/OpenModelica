@@ -9717,7 +9717,6 @@ protected
   Option<String> uses_version;
   String lib_version, lib_version_used;
   list<tuple<String, Option<String>, Option<String>>> conversions;
-  list<String> none_from;
   Option<list<String>> scripts;
   String lib_name;
 algorithm
@@ -9761,8 +9760,7 @@ algorithm
     // the class to the desired library version.
     lib_cls := ProgramUtil.getPathedClassInProgram(libPath, lib_program, showError = true);
     conversions := Interactive.getConversionsInClass(lib_cls);
-    (none_from, _) := Interactive.getConversionAnnotation(lib_cls);
-    scripts := findConversionPaths(conversions, none_from, lib_version, lib_version_used);
+    scripts := findConversionPaths(conversions, lib_version, lib_version_used);
 
     if isNone(scripts) then
       Error.addMessage(Error.CONVERSION_NO_COMPATIBLE_SCRIPT_FOUND,
@@ -9794,10 +9792,9 @@ end convertPackageToLibrary;
 function findConversionPaths
   "The conversion scripts of the shortest way to convert from one version to
    another, usually one, but sometimes in several steps (e.g. 2.0.0 => 2.3.5
-   => 2.4.0). A noneFromVersion step needs no script. NONE() if there is no
-   way."
+   => 2.4.0). A noneFromVersion step needs no script, and is only used if no
+   script converts from that version. NONE() if there is no way."
   input list<tuple<String, Option<String>, Option<String>>> conversions;
-  input list<String> noneFromVersions;
   input String libVersion;
   input String libVersionUsed;
   input Integer depth = 0;
@@ -9811,10 +9808,11 @@ algorithm
   end if;
 
   for c in conversions loop
-    path := findConversionPath(c, noneFromVersions, libVersion, libVersionUsed, conversions, depth);
+    path := findConversionPath(c, libVersion, libVersionUsed, conversions, depth);
     scripts := match (path, scripts)
       case (SOME(_), NONE()) then path;
-      case (SOME(_), SOME(_)) guard listLength(Util.getOption(path)) < listLength(Util.getOption(scripts)) then path;
+      case (SOME(_), SOME({})) then path;
+      case (SOME(_ :: _), SOME(_)) guard listLength(Util.getOption(path)) < listLength(Util.getOption(scripts)) then path;
       else scripts;
     end match;
   end for;
@@ -9822,7 +9820,6 @@ end findConversionPaths;
 
 function findConversionPath
   input tuple<String, Option<String>, Option<String>> conversion;
-  input list<String> noneFromVersions;
   input String libVersion;
   input String libVersionUsed;
   input list<tuple<String, Option<String>, Option<String>>> conversions;
@@ -9839,15 +9836,9 @@ algorithm
     return;
   end if;
 
-  // Without a script only noneFromVersion is a step; inline conversion rules
-  // (change) are not supported.
-  if isNone(script) and not listMember(from, noneFromVersions) then
-    return;
-  end if;
-
   scripts := SOME({});
   if isSome(to) and SemanticVersion.compare(libVersion, Util.getOption(to)) <> 0 then
-    scripts := findConversionPaths(conversions, noneFromVersions, libVersion, Util.getOption(to), depth + 1);
+    scripts := findConversionPaths(conversions, libVersion, Util.getOption(to), depth + 1);
   end if;
 
   if isSome(script) and isSome(scripts) then
