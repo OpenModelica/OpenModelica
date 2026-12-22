@@ -162,7 +162,8 @@ pub(super) fn compile_flat(ctx: &mut FnCtx, e: &DAE::Exp, fields: &FlatFields) -
         E::CALL { path, expLst, attr } if !attr.isFunctionPointerCall => {
             let mangled = mangle(path)?;
             if let Some(functions) = ctx.c_function(&mangled) {
-                let outs = c_runtime::emit_function_call_values(ctx, &functions[&mangled], expLst, &attr.ty)?;
+                let outs =
+                    c_runtime::emit_function_call_values(ctx, &functions[&mangled], expLst, &attr.ty, &|_| false)?;
                 return match outs.into_iter().next() {
                     Some(first) if first.len() == fields.len() => Ok(first),
                     _ => Err("CodegenWasmJit: flat call result does not match its record type"),

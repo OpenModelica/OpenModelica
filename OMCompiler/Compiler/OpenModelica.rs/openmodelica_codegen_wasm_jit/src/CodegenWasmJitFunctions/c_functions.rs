@@ -349,14 +349,36 @@ pub(crate) fn compile_native_function(
         c_runtime::release_string(&mut ctx, *s);
     }
     let (locals, ops) = ctx.finish_native();
+    let mut agg = sig.agg.as_deref().map_or_else(CAggSig::default, |a| CAggSig {
+        params: a.params.clone(),
+        result: a.result.clone(),
+        ..CAggSig::default()
+    });
+    agg.inputs = ins
+        .iter()
+        .enumerate()
+        .filter_map(|(k, (_, t))| Some((first_in as usize + k, input_size(t)?)))
+        .collect();
+    let by_value = sig.agg.is_some() || !agg.inputs.is_empty();
     Ok(NativeFunction {
         name: c_name,
         params: sig.params.to_vec(),
         result: sig.result,
         locals,
         ops,
-        agg: sig.agg.clone(),
+        agg: by_value.then(|| Arc::new(agg)),
     })
+}
+
+fn input_size(t: &SigTy) -> Option<u32> {
+    if c_arrays::value_array(t).is_some()
+        || c_arrays::record_array(t).is_some()
+        || c_arrays::struct_record_array(t).is_some()
+    {
+        return Some(c_arrays::base_array_size());
+    }
+    c_records::struct_record(t)?;
+    Some(c_records::layout(t)?.size)
 }
 
 /// The context of a function body of `_functions.c` before its `_return:` block.

@@ -818,6 +818,7 @@ pub(crate) fn compile_native_external(
                         Some(Arc::new(CAggSig {
                             params: vec![None; kinds.len()],
                             result: Some(agg.clone()),
+                            ..CAggSig::default()
                         })),
                     ),
                     None => (None, None),

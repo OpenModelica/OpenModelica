@@ -188,11 +188,15 @@ pub(super) fn compile_tuple_assign(
         && let Some(functions) = ctx.c_function(&mangle(path)?)
     {
         let f = &functions[&mangle(path)?];
-        let outs = c_runtime::emit_function_call_values(ctx, f, expLst, &attr.ty)?;
+        let used = |k: usize| lhs_v.get(k).is_some_and(|e| !is_wild(e));
+        let outs = c_runtime::emit_function_call_values(ctx, f, expLst, &attr.ty, &used)?;
         if outs.len() < lhs_v.len() {
             return Err("CodegenWasmJit: tuple assignment names more targets than the call returns");
         }
         for (i, ((lhs_exp, vals), r)) in lhs_v.iter().zip(&outs).zip(&f.results).enumerate() {
+            if vals.is_empty() {
+                continue;
+            }
             if let Some((local, conv)) = tuple_let_conversion(&let_elems, i, lhs_exp)? {
                 let [vt] = vals[..] else {
                     return crate::CodegenWasmJitFunctions::unsupported("a conversion of a record output");
@@ -213,7 +217,7 @@ pub(super) fn compile_tuple_assign(
                 None if c_arrays::value_array(r).is_some() => c_arrays::assign_from(ctx, lhs_exp, vals[0])?,
                 None if *r == SigTy::Str => c_runtime::store_string(ctx, lhs_exp, vals[0])?,
                 None if flat_fields(r).is_some() => match &***lhs_exp {
-                    DAE::Exp::CREF { componentRef, .. } if matches!(&**componentRef, DAE::ComponentRef::WILD) => {}
+                    e if is_wild(e) => {}
                     DAE::Exp::CREF { componentRef, .. } if ctx.native_fn.is_none() && ctx.sim.is_some() => {
                         c_records::sim_store_flat(ctx, componentRef, vals)?
                     }
@@ -276,6 +280,10 @@ pub(super) fn compile_tuple_assign(
     Ok(())
 }
 
+fn is_wild(target: &DAE::Exp) -> bool {
+    matches!(target, DAE::Exp::CREF { componentRef, .. } if matches!(&**componentRef, DAE::ComponentRef::WILD))
+}
+
 type TupleLetElems<'a> = Option<(&'a str, Vec<&'a metamodelica::Ref<DAE::Exp>>)>;
 
 /// Element `i` of a tuple let, `let t = f(…) in (t[1], Real(t[2]))`, with
@@ -288,8 +296,7 @@ fn tuple_let_conversion(let_elems: &TupleLetElems, i: usize, lhs: &DAE::Exp) -> 
     let Some(elem) = elems.get(i) else {
         return Ok(None);
     };
-    let wild = matches!(lhs, DAE::Exp::CREF { componentRef, .. } if matches!(&**componentRef, DAE::ComponentRef::WILD));
-    if wild || matches!(&***elem, DAE::Exp::TSUB { .. }) {
+    if is_wild(lhs) || matches!(&***elem, DAE::Exp::TSUB { .. }) {
         return Ok(None);
     }
     let local = format!("{name}${}", i + 1);

@@ -1,7 +1,7 @@
 //! The functions of a C model other than its equations and Modelica
 //! functions: the system functions, the callbacks, the data setup and `main`.
 
-use super::native::{Field, Job, State, Work, list_specs, spec_work, word_table};
+use super::native::{Field, Job, State, Work, fuse, list_specs, spec_work, word_table};
 use super::*;
 use crate::CodegenWasmJitFunctions::c_data::{CContext, abi, discrete_call, error_state, need_to_iterate};
 use crate::CodegenWasmJitFunctions::c_layout::{c_offset, c_size, long_bytes, ptr_size, word_bytes};
@@ -254,7 +254,7 @@ pub(super) fn glue(
         b.call_model(format!("{prefix}_function_savePreSynchronous"));
         for (n, eqs) in systems.iter().enumerate() {
             let name = format!("{prefix}_eqs_algebraics_{n}");
-            let fuse = state.fuse && eqs.iter().all(|index| done.contains(index));
+            let fuse = fuse(eqs.len()) && eqs.iter().all(|index| done.contains(index));
             for spec in list_specs(prefix, name.clone(), eqs, fuse) {
                 work.push(spec_work(state, prefix, spec));
             }
@@ -1583,7 +1583,7 @@ fn events(sim_code: &SimCode::SimCode, prefix: &str, state: &State, done: &HashS
         .map(|eq| general_index(eq))
         .collect::<Option<_>>()?;
     let list = format!("{prefix}_eqs_zeroCrossingsEquations");
-    let fuse = state.fuse && eqs.iter().all(|index| done.contains(index));
+    let fuse = fuse(eqs.len()) && eqs.iter().all(|index| done.contains(index));
     for spec in list_specs(prefix, list.clone(), &eqs, fuse) {
         work.push(spec_work(state, prefix, spec));
     }
@@ -2462,7 +2462,6 @@ fn jacobian_equations(
     sim: &SimCtx,
     eqs: &[&metamodelica::Ref<SimCode::SimEqSystem>],
     list: &str,
-    fuse: bool,
 ) -> Option<Vec<Work>> {
     use super::native::{emit_error_return, lower_one};
     use crate::CodegenWasmJitFunctions::c_systems;
@@ -2527,7 +2526,7 @@ fn jacobian_equations(
             eqs,
             |_| (),
             |ctx, _, eq| {
-                if !fuse {
+                if !fuse(eqs.len()) {
                     call(ctx, format!("{prefix}_eqFunction_{}", eq_index_of(eq)));
                     return Ok(());
                 }
@@ -2591,14 +2590,8 @@ fn jacobian_functions(sim_code: &SimCode::SimCode, prefix: &str, state: &State) 
                 generic_calls: super::jacobians::jac_generic_calls(&state.sim.generic_calls, jm),
                 ..jacobian_slots(&state.sim, jm, parent_jacobian(sim_code, jm), state)?
             };
-            work.extend(jacobian_equations(prefix, &sim, &column_eqs, &column_list, state.fuse)?);
-            work.extend(jacobian_equations(
-                prefix,
-                &sim,
-                &constant_eqs,
-                &constant_list,
-                state.fuse,
-            )?);
+            work.extend(jacobian_equations(prefix, &sim, &column_eqs, &column_list)?);
+            work.extend(jacobian_equations(prefix, &sim, &constant_eqs, &constant_list)?);
             let functions: Vec<String> = column_eqs
                 .iter()
                 .map(|eq| format!("{prefix}_eqFunction_{}", eq_index_of(eq)))
@@ -3422,7 +3415,7 @@ fn model_functions(
     }
     for (n, eqs) in systems.iter().enumerate().filter(|_| !parmod) {
         let name = format!("{prefix}_eqs_ODE_{n}");
-        let fuse = state.fuse && eqs.iter().all(|index| done.contains(index));
+        let fuse = fuse(eqs.len()) && eqs.iter().all(|index| done.contains(index));
         for spec in list_specs(prefix, name.clone(), eqs, fuse) {
             work.push(spec_work(state, prefix, spec));
         }

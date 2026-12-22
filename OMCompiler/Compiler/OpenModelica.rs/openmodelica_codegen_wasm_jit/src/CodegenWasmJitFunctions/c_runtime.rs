@@ -339,6 +339,7 @@ pub(crate) fn emit_profile_block(ctx: &mut FnCtx, eq: i32) -> Result<()> {
                 size: c_size::<E>() as u32,
                 fields,
             })),
+            ..CAggSig::default()
         })),
     })));
     ctx.emit(I::LocalGet(info));
@@ -442,6 +443,7 @@ pub(crate) fn c_signature(name: String, params: &[SigTy], results: &[SigTy]) -> 
             Arc::new(CAggSig {
                 params: structs,
                 result: result_struct,
+                ..CAggSig::default()
             })
         }),
     }
@@ -517,9 +519,9 @@ pub(crate) fn c_function_sig(
 /// to `strings` too, to be released after the call.
 pub(super) fn push_arg(ctx: &mut FnCtx, a: &DAE::Exp, p: &SigTy, strings: &mut Vec<u32>) -> Result<()> {
     if *p == SigTy::Str {
-        let s = emit_string(ctx, a)?;
+        let (s, owned) = borrow_string(ctx, a)?;
         ctx.emit(we::Instruction::LocalGet(s));
-        strings.push(s);
+        strings.extend(owned.then_some(s));
         return Ok(());
     }
     if matches!(p, SigTy::Func { .. }) {
@@ -616,14 +618,16 @@ pub(super) fn store_value(ctx: &mut FnCtx, addr: u32, t: &SigTy, vals: &[u32]) {
 }
 
 /// A call of a generated Modelica function: the outputs in new locals, one per
-/// scalar and one per field of a record. `ty` is the type of the call.
+/// scalar and one per field of a record. `ty` is the type of the call. An output
+/// after the first that is not `used` passes as NULL and has no locals.
 pub(super) fn emit_function_call_values(
     ctx: &mut FnCtx,
     f: &CFunction,
     args: &List<metamodelica::Ref<DAE::Exp>>,
     ty: &DAE::Type,
+    used: &dyn Fn(usize) -> bool,
 ) -> Result<Vec<Vec<u32>>> {
-    emit_call_values(ctx, f, args, ty, None)
+    emit_call_values(ctx, f, args, ty, None, used)
 }
 
 /// [`emit_function_call_values`], or with `through` a call of the closure in
@@ -634,6 +638,7 @@ pub(super) fn emit_call_values(
     args: &List<metamodelica::Ref<DAE::Exp>>,
     ty: &DAE::Type,
     through: Option<u32>,
+    used: &dyn Fn(usize) -> bool,
 ) -> Result<Vec<Vec<u32>>> {
     let argv: Vec<&metamodelica::Ref<DAE::Exp>> = (&**args).into_iter().collect();
     if argv.len() != f.params.len() {
@@ -655,6 +660,13 @@ pub(super) fn emit_call_values(
     let size = |t: &SigTy| flat_fields(t).map_or(8, |f| c_struct(f).size.max(8));
     let mut slots = Vec::new();
     for (k, r) in results.iter().enumerate() {
+        if k > 0 && !used(k) {
+            let null = ctx.alloc_temp(VTy::Ptr);
+            ctx.emit(Op::CSize(0));
+            ctx.emit(we::Instruction::LocalSet(null));
+            slots.push((k, null));
+            continue;
+        }
         // An array in a `base_array_t` that `_return:` releases.
         if c_records::struct_record(r).is_some() {
             let slot = c_records::record_slot(ctx, r)?;
@@ -732,6 +744,7 @@ pub(super) fn emit_call_values(
     for (k, r) in results.iter().enumerate() {
         match (k, first) {
             (0, Some(t)) => outs.push(vec![t]),
+            _ if k > 0 && !used(k) => outs.push(Vec::new()),
             _ => {
                 let slot = slots
                     .iter()
@@ -751,25 +764,27 @@ pub(super) fn emit_call_values(
     Ok(outs)
 }
 
-/// A call of a generated Modelica function with scalar outputs, which are
-/// left on the stack.
+/// A call of a generated Modelica function as a scalar value: its first output,
+/// if it has one, is left on the stack.
 pub(super) fn emit_function_call(
     ctx: &mut FnCtx,
     f: &CFunction,
     args: &List<metamodelica::Ref<DAE::Exp>>,
     ty: &DAE::Type,
 ) -> Result<Vec<SigTy>> {
+    let result = f.results.first();
     if f.constructor
-        || f.results
-            .iter()
-            .any(|r| !matches!(r, SigTy::Real | SigTy::Int | SigTy::Bool | SigTy::Ptr | SigTy::Str))
+        || result.is_some_and(|r| !matches!(r, SigTy::Real | SigTy::Int | SigTy::Bool | SigTy::Ptr | SigTy::Str))
     {
         return Err("CodegenNative: a record value is not lowered here");
     }
-    for v in emit_function_call_values(ctx, f, args, ty)?.into_iter().flatten() {
+    for v in emit_function_call_values(ctx, f, args, ty, &|_| false)?
+        .into_iter()
+        .flatten()
+    {
         ctx.emit(we::Instruction::LocalGet(v));
     }
-    Ok(f.results.clone())
+    Ok(result.cloned().into_iter().collect())
 }
 
 /// A call of a generated function as a statement: an array or record output
@@ -800,11 +815,9 @@ pub(super) fn emit_noretcall(ctx: &mut FnCtx, exp: &DAE::Exp) -> Result<bool> {
         return Ok(false);
     };
     let f = &functions[&mangled];
-    let outs = emit_function_call_values(ctx, f, expLst, &attr.ty)?;
-    for (o, t) in outs.iter().zip(&f.results) {
-        if *t == SigTy::Str {
-            release_string(ctx, o[0]);
-        }
+    let outs = emit_function_call_values(ctx, f, expLst, &attr.ty, &|_| false)?;
+    if f.results.first() == Some(&SigTy::Str) {
+        release_string(ctx, outs[0][0]);
     }
     Ok(true)
 }
@@ -827,7 +840,7 @@ pub(super) fn compile_tsub(
 }
 
 /// Output `ix` of a call whose type `accept` takes, in locals (one per field
-/// of a flat record); the String outputs that are dropped are released.
+/// of a flat record); a String first output that is dropped is released.
 /// `None` if the function is not lowered.
 pub(super) fn tsub_output(
     ctx: &mut FnCtx,
@@ -854,11 +867,9 @@ pub(super) fn tsub_output(
     if !accept(&r) {
         return Err("CodegenNative: tuple subscript of this type not lowered");
     }
-    let outs = emit_function_call_values(ctx, f, args, &attr.ty)?;
-    for (j, (o, t)) in outs.iter().zip(&f.results).enumerate() {
-        if j != k && *t == SigTy::Str {
-            release_string(ctx, o[0]);
-        }
+    let outs = emit_function_call_values(ctx, f, args, &attr.ty, &|j| j == k)?;
+    if k > 0 && f.results[0] == SigTy::Str {
+        release_string(ctx, outs[0][0]);
     }
     Ok(Some((outs[k].clone(), r)))
 }
@@ -966,14 +977,14 @@ fn emit_string_attribute(ctx: &mut FnCtx, start: bool, var: &DAE::ComponentRef) 
     Ok(())
 }
 
-/// A String expression as an owned `modelica_string` in a new local.
-pub(super) fn emit_string(ctx: &mut FnCtx, e: &DAE::Exp) -> Result<u32> {
+const STRING_NOT_LOWERED: &str = "CodegenWasmJit: String expression not lowered for a C model";
+
+/// Push the `modelica_string` that the variable `e` holds, without a
+/// reference; false if `e` is not a String variable.
+fn emit_string_variable(ctx: &mut FnCtx, e: &DAE::Exp) -> Result<bool> {
     use we::Instruction as I;
-    const NOT_LOWERED: &str = "CodegenWasmJit: String expression not lowered for a C model";
-    let out = ctx.alloc_temp(VTy::Ptr);
     match e {
-        // A String variable of a function or a for-iterator: one more
-        // reference to it.
+        // A String variable of a function or a for-iterator.
         DAE::Exp::CREF { componentRef, .. }
             if let DAE::ComponentRef::CREF_IDENT {
                 ident, subscriptLst, ..
@@ -982,28 +993,22 @@ pub(super) fn emit_string(ctx: &mut FnCtx, e: &DAE::Exp) -> Result<u32> {
                 && let Some(&(local, SigTy::Str)) = ctx.locals.get(ident.as_str()) =>
         {
             ctx.emit(I::LocalGet(local));
-            ctx.emit(runtime_call("omc_rc_retain", &[VTy::Ptr], Some(VTy::Ptr)));
         }
         // An element of a String array of a function.
         DAE::Exp::CREF { componentRef, .. }
-            if ctx.native_fn.is_some() && c_arrays::string_element(ctx, componentRef)?.is_some() =>
-        {
-            ctx.emit(runtime_call("omc_rc_retain", &[VTy::Ptr], Some(VTy::Ptr)));
-        }
+            if ctx.native_fn.is_some() && c_arrays::string_element(ctx, componentRef)?.is_some() => {}
         DAE::Exp::ASUB { exp, sub }
             if exp_sigty(exp).is_ok_and(|t| c_arrays::value_array(&t).is_some_and(|(e, _)| *e == SigTy::Str)) =>
         {
             c_arrays::string_asub(ctx, exp, sub)?;
-            ctx.emit(runtime_call("omc_rc_retain", &[VTy::Ptr], Some(VTy::Ptr)));
         }
         // A String member of a record variable of a function.
         DAE::Exp::CREF { componentRef, .. } if ctx.native_fn.is_some() && c_records::is_member(ctx, componentRef) => {
             let (ptr, SigTy::Str) = c_records::member_value(ctx, componentRef)? else {
-                return Err(NOT_LOWERED);
+                return Err(STRING_NOT_LOWERED);
             };
             ctx.emit(I::LocalGet(ptr));
             ctx.emit(Op::PtrLoad(0));
-            ctx.emit(runtime_call("omc_rc_retain", &[VTy::Ptr], Some(VTy::Ptr)));
         }
         // `$START.s` and `$PRE.s` of a String variable of a C model.
         DAE::Exp::CREF { componentRef, .. }
@@ -1016,7 +1021,6 @@ pub(super) fn emit_string(ctx: &mut FnCtx, e: &DAE::Exp) -> Result<u32> {
                 && matches!(ident.as_str(), "$START" | "$PRE") =>
         {
             emit_string_attribute(ctx, ident.as_str() == "$START", var)?;
-            ctx.emit(runtime_call("omc_rc_retain", &[VTy::Ptr], Some(VTy::Ptr)));
         }
         // `pre(s)` of a String variable of a C model.
         DAE::Exp::CALL { path, expLst, attr }
@@ -1027,21 +1031,12 @@ pub(super) fn emit_string(ctx: &mut FnCtx, e: &DAE::Exp) -> Result<u32> {
                 && let DAE::Exp::CREF { componentRef, .. } = &**arg =>
         {
             emit_string_attribute(ctx, false, componentRef)?;
-            ctx.emit(runtime_call("omc_rc_retain", &[VTy::Ptr], Some(VTy::Ptr)));
-        }
-        // A String constant of a C model: its binding, as C's
-        // `varArrayNameValues`.
-        DAE::Exp::CREF { componentRef, .. }
-            if ctx.native_fn.is_none()
-                && let Ok(key) = sim_var_key(ctx.sim()?, componentRef)
-                && !ctx.sim()?.vars.contains_key(&key)
-                && let Some(exp) = ctx.sim()?.consts.get(&key).cloned() =>
-        {
-            let s = emit_string(ctx, &exp)?;
-            ctx.emit(I::LocalGet(s));
         }
         // A String variable of a C model.
         DAE::Exp::CREF { componentRef, .. } if ctx.native_fn.is_none() => {
+            if string_constant(ctx, e)?.is_some() {
+                return Ok(false);
+            }
             match sim_string_slot(ctx, componentRef)? {
                 Some(off) => {
                     let rel = ctx.emit_sim_base(off)?;
@@ -1050,11 +1045,69 @@ pub(super) fn emit_string(ctx: &mut FnCtx, e: &DAE::Exp) -> Result<u32> {
                 None if emit_sim_string_elem_addr(ctx, componentRef)? => ctx.emit(Op::PtrLoad(0)),
                 None => {
                     note_decline(|| format!("String variable {}", dumped_exp(e).unwrap_or_default()));
-                    return Err(NOT_LOWERED);
+                    return Err(STRING_NOT_LOWERED);
                 }
             }
-            ctx.emit(runtime_call("omc_rc_retain", &[VTy::Ptr], Some(VTy::Ptr)));
         }
+        DAE::Exp::SHARED_LITERAL { exp, .. } | DAE::Exp::BOX { exp } => return emit_string_variable(ctx, exp),
+        _ => return Ok(false),
+    }
+    Ok(true)
+}
+
+/// The String constant of a C model that `e` names: its binding, as C's
+/// `varArrayNameValues`.
+fn string_constant(ctx: &FnCtx, e: &DAE::Exp) -> Result<Option<metamodelica::Ref<DAE::Exp>>> {
+    let DAE::Exp::CREF { componentRef, .. } = e else {
+        return Ok(None);
+    };
+    if ctx.native_fn.is_some() {
+        return Ok(None);
+    }
+    let sim = ctx.sim()?;
+    Ok(sim_var_key(sim, componentRef)
+        .ok()
+        .filter(|key| !sim.vars.contains_key(key))
+        .and_then(|key| sim.consts.get(&key).cloned()))
+}
+
+/// The String `e` in a new local for the statement, and whether that holds a
+/// reference of its own to release.
+pub(super) fn borrow_string(ctx: &mut FnCtx, e: &DAE::Exp) -> Result<(u32, bool)> {
+    match string_literal(e) {
+        Some(text) => emit_string_literal(ctx, text),
+        None if emit_string_variable(ctx, e)? => {}
+        None => match string_constant(ctx, e)? {
+            Some(exp) => return borrow_string(ctx, &exp),
+            None => return Ok((emit_string(ctx, e)?, true)),
+        },
+    }
+    let out = ctx.alloc_temp(VTy::Ptr);
+    ctx.emit(we::Instruction::LocalSet(out));
+    Ok((out, false))
+}
+
+fn string_literal(e: &DAE::Exp) -> Option<&str> {
+    match e {
+        DAE::Exp::SCONST { string } => Some(string),
+        DAE::Exp::SHARED_LITERAL { exp, .. } | DAE::Exp::BOX { exp } => string_literal(exp),
+        _ => None,
+    }
+}
+
+/// A String expression as an owned `modelica_string` in a new local.
+pub(super) fn emit_string(ctx: &mut FnCtx, e: &DAE::Exp) -> Result<u32> {
+    use we::Instruction as I;
+    let out = ctx.alloc_temp(VTy::Ptr);
+    if emit_string_variable(ctx, e)? {
+        ctx.emit(runtime_call("omc_rc_retain", &[VTy::Ptr], Some(VTy::Ptr)));
+        ctx.emit(I::LocalSet(out));
+        return Ok(out);
+    }
+    if let Some(exp) = string_constant(ctx, e)? {
+        return emit_string(ctx, &exp);
+    }
+    match e {
         // The macros of util/utility.h and simulation/omc_simulation_util.h.
         DAE::Exp::CALL { path, expLst, attr }
             if attr.builtin
@@ -1066,7 +1119,7 @@ pub(super) fn emit_string(ctx: &mut FnCtx, e: &DAE::Exp) -> Result<u32> {
         {
             let args: Vec<&metamodelica::Ref<DAE::Exp>> = (&**expLst).into_iter().collect();
             let [uri] = args[..] else {
-                return Err(NOT_LOWERED);
+                return Err(STRING_NOT_LOWERED);
             };
             let s = emit_string(ctx, uri)?;
             ctx.emit_thread_data();
@@ -1093,19 +1146,13 @@ pub(super) fn emit_string(ctx: &mut FnCtx, e: &DAE::Exp) -> Result<u32> {
             let mangled = mangle(path)?;
             let Some(functions) = ctx.c_function(&mangled) else {
                 note_decline(|| format!("String result of {mangled}, which is not lowered"));
-                return Err(NOT_LOWERED);
+                return Err(STRING_NOT_LOWERED);
             };
             let f = &functions[&mangled];
             if f.results.first() != Some(&SigTy::Str) {
-                return Err(NOT_LOWERED);
+                return Err(STRING_NOT_LOWERED);
             }
-            let outs = emit_function_call_values(ctx, f, expLst, &attr.ty)?;
-            // The outputs after the first are dropped.
-            for (o, r) in outs.iter().zip(&f.results).skip(1) {
-                if *r == SigTy::Str {
-                    release_string(ctx, o[0]);
-                }
-            }
+            let outs = emit_function_call_values(ctx, f, expLst, &attr.ty, &|_| false)?;
             return Ok(outs[0][0]);
         }
         DAE::Exp::IFEXP {
@@ -1130,7 +1177,7 @@ pub(super) fn emit_string(ctx: &mut FnCtx, e: &DAE::Exp) -> Result<u32> {
             let string = |r: &SigTy| *r == SigTy::Str;
             return match tsub_output(ctx, path, expLst, attr, *ix, string)? {
                 Some((locals, _)) => Ok(locals[0]),
-                None => Err(NOT_LOWERED),
+                None => Err(STRING_NOT_LOWERED),
             };
         }
         DAE::Exp::SCONST { string } => emit_string_literal(ctx, string),
@@ -1140,13 +1187,15 @@ pub(super) fn emit_string(ctx: &mut FnCtx, e: &DAE::Exp) -> Result<u32> {
             operator: DAE::Operator::ADD { .. },
             exp2,
         } => {
-            let (a, b) = (emit_string(ctx, exp1)?, emit_string(ctx, exp2)?);
-            ctx.emit(I::LocalGet(a));
-            ctx.emit(I::LocalGet(b));
+            let args = [borrow_string(ctx, exp1)?, borrow_string(ctx, exp2)?];
+            for (s, _) in args {
+                ctx.emit(I::LocalGet(s));
+            }
             ctx.emit(runtime_call("stringAppend", &[VTy::Ptr, VTy::Ptr], Some(VTy::Ptr)));
             ctx.emit(I::LocalSet(out));
-            release_string(ctx, a);
-            release_string(ctx, b);
+            for (s, _) in args.into_iter().filter(|(_, own)| *own) {
+                release_string(ctx, s);
+            }
             return Ok(out);
         }
         DAE::Exp::CALL { path, expLst, .. } if matches!(&**path, Absyn::Path::IDENT { name } if name.as_str() == "String") =>
@@ -1157,7 +1206,7 @@ pub(super) fn emit_string(ctx: &mut FnCtx, e: &DAE::Exp) -> Result<u32> {
                 coerce(ctx, w, to);
                 Ok(())
             };
-            let value = exp_sigty(argv.first().ok_or(NOT_LOWERED)?)?;
+            let value = exp_sigty(argv.first().ok_or(STRING_NOT_LOWERED)?)?;
             match (&value, argv.as_slice()) {
                 (SigTy::Real | SigTy::Int, [v, format]) => {
                     scalar(ctx, v, value.wty())?;
@@ -1242,7 +1291,7 @@ pub(super) fn emit_string(ctx: &mut FnCtx, e: &DAE::Exp) -> Result<u32> {
         }
         other => {
             note_decline(|| format!("String expression {}", dumped_exp(other).unwrap_or_default()));
-            return Err(NOT_LOWERED);
+            return Err(STRING_NOT_LOWERED);
         }
     }
     ctx.emit(I::LocalSet(out));
@@ -2833,7 +2882,7 @@ fn emit_div_mod_value(ctx: &mut FnCtx, name: &str, int: bool, ta: u32, tb: u32) 
 pub(super) fn emit_string_relation(ctx: &mut FnCtx, e1: &DAE::Exp, op: &DAE::Operator, e2: &DAE::Exp) -> Result<WTy> {
     use DAE::Operator as O;
     use we::Instruction as I;
-    let (a, b) = (emit_string(ctx, e1)?, emit_string(ctx, e2)?);
+    let ((a, own_a), (b, own_b)) = (borrow_string(ctx, e1)?, borrow_string(ctx, e2)?);
     let compare = |ctx: &mut FnCtx| {
         ctx.emit(I::LocalGet(a));
         ctx.emit(I::LocalGet(b));
@@ -2869,11 +2918,15 @@ pub(super) fn emit_string_relation(ctx: &mut FnCtx, e1: &DAE::Exp, op: &DAE::Ope
         }
         _ => return Err("CodegenNative: String relation not lowered"),
     }
-    let r = ctx.alloc_temp(WTy::I32);
-    ctx.emit(I::LocalSet(r));
-    release_string(ctx, a);
-    release_string(ctx, b);
-    ctx.emit(I::LocalGet(r));
+    let owned = [(a, own_a), (b, own_b)];
+    if owned.iter().any(|(_, own)| *own) {
+        let r = ctx.alloc_temp(WTy::I32);
+        ctx.emit(I::LocalSet(r));
+        for (s, _) in owned.into_iter().filter(|(_, own)| *own) {
+            release_string(ctx, s);
+        }
+        ctx.emit(I::LocalGet(r));
+    }
     Ok(WTy::I32)
 }
 

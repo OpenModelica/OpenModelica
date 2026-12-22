@@ -1,8 +1,8 @@
 //! The variable->slot map (`SimVarMap`), scalarization of array variables,
-//! array/const groups, and the result-variable list.
+//! array/const groups.
 
 use super::*;
-use crate::CodegenWasmJitFunctions::sizes::{meta_off, sim_offset};
+use crate::CodegenWasmJitFunctions::sizes::sim_offset;
 use openmodelica_sim_meta::Sz;
 
 /// Byte offset of `time` within `SimData`.
@@ -56,128 +56,6 @@ pub(crate) struct SimVarMap {
     pub(super) skip_start_off: SimOff,
     /// `SimCtx::jacobian`.
     pub(super) jacobian: bool,
-}
-
-/// The result variables; an array's elements may be one entry ([`VarArray`]).
-#[derive(Default)]
-pub(super) struct ResultList {
-    pub(super) vars: Vec<ResultVar>,
-    pub(super) arrays: Vec<VarArray>,
-    /// Per entry of `arrays`: the dims of a runtime-sized one, else empty.
-    pub(super) sz_dims: Vec<Vec<Sz>>,
-}
-
-impl ResultList {
-    /// The entry of a runtime-sized array at `slot`.
-    pub(super) fn push_dyn(&mut self, dv: &DynVar, slot: SimSlot, filter_extra: u8) -> Result<()> {
-        let ones = vec![1; dv.dims.len()];
-        let brackets = !openmodelica_util::Config::modelicaOutput()?;
-        let first = cref_display(&cref_with_indices(&dv.sv.name, &ones))?;
-        let (name, at) = array_name_template(&first, ones.len(), brackets)
-            .ok_or("CodegenWasmJit: cannot name the elements of a resizable array")?;
-        let sv = &dv.sv;
-        self.arrays.push(VarArray {
-            var: self.vars.len() as u32,
-            dims: vec![0; ones.len()],
-            at,
-            brackets,
-        });
-        self.sz_dims.push(dv.dims.clone());
-        self.vars.push(ResultVar {
-            name,
-            comment: sv.comment.to_string(),
-            kind: ResultKind::Param {
-                off: meta_off(slot.off)?,
-                wty: slot.wty,
-                negate: slot.negate,
-            },
-            unit: sv.unit.to_string(),
-            display_unit: sv.displayUnit.to_string(),
-            relative_quantity: sv.relativeQuantity,
-            ty: var_ty(&sv.type_),
-            discrete: sv.isDiscrete,
-            filter: filter_bits(sv) | filter_extra,
-            unvarying: false,
-            enumeration: enumeration_type(&sv.type_),
-        });
-        Ok(())
-    }
-
-    /// Push `first`, the result variable of an array's first element, as the entry
-    /// of all `dims` elements; it comes back when its name does not end in that
-    /// subscript.
-    fn push_array(&mut self, mut first: ResultVar, dims: &[u32], brackets: bool) -> Result<(), ResultVar> {
-        let Some((template, at)) = array_name_template(&first.name, dims.len(), brackets) else {
-            return Err(first);
-        };
-        first.name = template;
-        self.arrays.push(VarArray {
-            var: self.vars.len() as u32,
-            dims: dims.to_vec(),
-            at,
-            brackets,
-        });
-        self.sz_dims.push(Vec::new());
-        self.vars.push(first);
-        Ok(())
-    }
-
-    /// Push the result variable of an element at `pos` in its run. An array entry
-    /// covers the rest of the run, unless it could not be made (`compact`).
-    fn push_at(
-        &mut self,
-        pos: RunPos,
-        v: impl FnOnce() -> Result<Option<ResultVar>>,
-        compact: &mut bool,
-        brackets: bool,
-    ) -> Result<()> {
-        match pos {
-            RunPos::Rest if *compact => {}
-            RunPos::First(run) => {
-                *compact = match v()? {
-                    None => true,
-                    Some(first) => match self.push_array(first, &run.dims, brackets) {
-                        Ok(()) => true,
-                        Err(first) => {
-                            self.vars.push(first);
-                            false
-                        }
-                    },
-                };
-            }
-            _ => self.vars.extend(v()?),
-        }
-        Ok(())
-    }
-}
-
-/// The name of an array's first element, `rank` subscripts of 1, without them, and
-/// the byte position they sat at: what [`VarArray::names`] expands.
-pub(super) fn array_name_template(first: &str, rank: usize, brackets: bool) -> Option<(String, u32)> {
-    let ones = vec!["1"; rank].join(",");
-    let sub = if brackets {
-        format!("[{ones}]")
-    } else {
-        format!("_L{ones}_R")
-    };
-    let at = first.rfind(&sub)?;
-    let mut template = first.to_string();
-    template.replace_range(at..at + sub.len(), "");
-    Some((template, at as u32))
-}
-
-/// Where a variable sits in an [`ArrayRun`].
-#[derive(Clone, Copy)]
-enum RunPos<'a> {
-    Alone,
-    First(&'a ArrayRun),
-    Rest,
-}
-
-impl RunPos<'_> {
-    fn in_run(self) -> bool {
-        !matches!(self, RunPos::Alone)
-    }
 }
 
 /// C's `crefStrXml`: the display name `_init.bin` carries into `modelData`'s
@@ -250,143 +128,6 @@ fn push_ident_subs(
     }
     s.push_str(if brackets { "]" } else { "_R" });
     Ok(())
-}
-
-/// C's `shouldFilterOutput`: protected variables and `HideResult=true`, each
-/// switched back on by its own simflag.
-fn filter_bits(sv: &SimCodeVar::SimVar) -> u8 {
-    let mut f = 0;
-    if sv.isProtected {
-        f |= var_filter::PROTECTED;
-        if sv.isEncrypted {
-            f |= var_filter::ENCRYPTED;
-        }
-    }
-    if sv.hideResult == Some(true) {
-        f |= var_filter::HIDE_RESULT;
-    }
-    f
-}
-
-/// In the result file with no simflag asked for it — the `-override` reachable set.
-fn is_result_output(sv: &SimCodeVar::SimVar) -> bool {
-    filter_bits(sv) == 0
-}
-
-/// The Modelica type of a variable, through subtype and array wrappers.
-fn var_ty(ty: &DAE::Type) -> VarTy {
-    match ty {
-        DAE::Type::T_INTEGER { .. } | DAE::Type::T_ENUMERATION { .. } => VarTy::Integer,
-        DAE::Type::T_BOOL { .. } => VarTy::Boolean,
-        DAE::Type::T_STRING { .. } => VarTy::String,
-        DAE::Type::T_SUBTYPE_BASIC { complexType, .. } => var_ty(complexType),
-        DAE::Type::T_ARRAY { ty, .. } => var_ty(ty),
-        _ => VarTy::Real,
-    }
-}
-
-fn is_boolean_type(ty: &DAE::Type) -> bool {
-    match ty {
-        DAE::Type::T_BOOL { .. } => true,
-        DAE::Type::T_SUBTYPE_BASIC { complexType, .. } => is_boolean_type(complexType),
-        DAE::Type::T_ARRAY { ty, .. } => is_boolean_type(ty),
-        _ => false,
-    }
-}
-
-/// Literal names of an enumeration type; the stored value is the 1-based index
-/// into these.
-fn enumeration_type(ty: &DAE::Type) -> Option<openmodelica_sim_meta::Enumeration> {
-    match ty {
-        DAE::Type::T_ENUMERATION { path, names, .. } => Some(openmodelica_sim_meta::Enumeration {
-            name: openmodelica_frontend_dump::AbsynUtil::pathString(path.clone(), arcstr::literal!("."), false, false)
-                .map(|s| s.to_string())
-                .unwrap_or_default(),
-            literals: lst(names).map(|n| n.to_string()).collect(),
-        }),
-        DAE::Type::T_SUBTYPE_BASIC { complexType, .. } => enumeration_type(complexType),
-        DAE::Type::T_ARRAY { ty, .. } => enumeration_type(ty),
-        _ => None,
-    }
-}
-
-/// Evaluate a constant variable's binding to a scalar, for the `*ConstVars`
-/// lists (which have no SimData slot). Handles the literal forms model constants
-/// actually take (numbers, booleans, enums, and unary minus thereof).
-pub(crate) fn const_value(exp: &Option<metamodelica::Ref<DAE::Exp>>) -> Option<f64> {
-    fn eval(e: &DAE::Exp) -> Option<f64> {
-        use DAE::Exp as E;
-        match e {
-            E::ICONST { integer } => Some(*integer as f64),
-            E::RCONST { real } => Some(real.into_inner()),
-            E::BCONST { bool } => Some(if *bool { 1.0 } else { 0.0 }),
-            E::ENUM_LITERAL { index, .. } => Some(*index as f64),
-            E::UNARY {
-                operator: DAE::Operator::UMINUS { .. },
-                exp,
-            } => eval(exp).map(|v| -v),
-            E::CAST { exp, .. } => eval(exp),
-            _ => None,
-        }
-    }
-    exp.as_ref().and_then(|e| eval(e))
-}
-
-/// Classify a `SimData` slot (by byte offset) into how it appears in the result
-/// file: a time-variant real reads a result-buffer column; a real/integer/
-/// boolean parameter reads `data_1`. Integer/boolean *algebraic* variables (not
-/// captured per row) and string variables have no numeric result column.
-fn kind_from_slot(off: SimOff, wty: WTy, negate: Neg, heap: bool, layout: &SimLayout) -> Result<Option<ResultKind>> {
-    if heap {
-        // Strings: the row carries the interned text (`sim_meta::strings`) for an
-        // algebraic one; a parameter is read at result-file open.
-        if off >= layout.str_off && off < layout.sparam_off {
-            return Ok(Some(ResultKind::Column {
-                col: layout.str_col0() + ((off - layout.str_off) / 4) as u32,
-                negate,
-            }));
-        }
-        if off >= layout.sparam_off && off < layout.eobj_off {
-            return Ok(Some(ResultKind::Param {
-                off: meta_off(off)?,
-                wty,
-                negate,
-            }));
-        }
-        return Ok(None);
-    }
-    if off == SimOff::from(TIME_OFF) {
-        return Ok(Some(ResultKind::Column { col: 0, negate }));
-    }
-    if off >= layout.real_off && off < layout.rparam_off {
-        // realVars region (states | derivatives | algebraics) -> data_2 column.
-        return Ok(Some(ResultKind::Column {
-            col: 1 + ((off - layout.real_off) / 8) as u32,
-            negate,
-        }));
-    }
-    // Integer / boolean *algebraic* variables are captured per row (as f64) in
-    // the columns after the real part, so a varying one is recorded over time.
-    if off >= layout.int_off && off < layout.iparam_off {
-        let col = layout.n_reals_row() + ((off - layout.int_off) / 4) as u32;
-        return Ok(Some(ResultKind::Column { col, negate }));
-    }
-    if off >= layout.bool_off && off < layout.bparam_off {
-        let col = layout.n_reals_row() + layout.n_int_alg() + ((off - layout.bool_off) / 4) as u32;
-        return Ok(Some(ResultKind::Column { col, negate }));
-    }
-    // Real / integer / boolean *parameters* are time-invariant -> data_1.
-    let is_param = (off >= layout.rparam_off && off < layout.int_off)
-        || (off >= layout.iparam_off && off < layout.bool_off)
-        || (off >= layout.bparam_off && off < layout.str_off);
-    if is_param {
-        return Ok(Some(ResultKind::Param {
-            off: meta_off(off)?,
-            wty,
-            negate,
-        }));
-    }
-    Ok(None) // string slots
 }
 
 /// An array variable scalarized into `len` consecutive elements spelled
@@ -833,10 +574,9 @@ pub(super) fn build_var_map(
     lz: &openmodelica_sim_meta::Layout<Sz>,
     dynv: &DynVars,
     c_order: bool,
-) -> Result<(SimVarMap, ResultList, Vec<EditableParam>)> {
+) -> Result<SimVarMap> {
     let resizing = crate::CodegenWasmJitFunctions::sizes::is_resizing();
     let at = |base: &Sz, idx: &Sz, stride: i64| sim_offset(&(base.clone() + idx.clone() * stride));
-    let brackets = !openmodelica_util::Config::modelicaOutput()?;
     let mut map = SimVarMap {
         vars: Arc::new(VarTable {
             slots: KeyTable::default(),
@@ -863,82 +603,13 @@ pub(super) fn build_var_map(
         skip_start_off: layout.skip_start_off,
         jacobian: false,
     };
-    let mut results = ResultList::default();
-    // User-settable parameters (isValueChangeable), collected as they are laid out.
-    let mut editable: Vec<EditableParam> = Vec::new();
-    // Collected separately: the `push_editable` closure borrows `editable`. Merged below.
-    let mut start_editable: Vec<EditableParam> = Vec::new();
-    let mut string_editable: Vec<EditableParam> = Vec::new();
-    let mut push_editable = |sv: &SimCodeVar::SimVar, name: &str, off: SimOff, wty: WTy| -> Result<()> {
-        if sv.isValueChangeable && is_result_output(sv) {
-            editable.push(EditableParam {
-                name: name.to_string(),
-                comment: sv.comment.to_string(),
-                unit: sv.unit.to_string(),
-                display_unit: sv.displayUnit.to_string(),
-                relative_quantity: sv.relativeQuantity,
-                off: meta_off(off)?,
-                wty,
-                is_start: false,
-                is_bool: is_boolean_type(&sv.type_),
-                is_string: false,
-                enum_names: enumeration_type(&sv.type_).map(|e| e.literals).unwrap_or_default(),
-            });
-        }
-        Ok(())
-    };
-
-    // time — result signal 0.
-    results.vars.push(ResultVar {
-        name: "time".to_string(),
-        comment: "Simulation time [s]".to_string(),
-        unit: "s".to_string(),
-        display_unit: String::new(),
-        relative_quantity: false,
-        ty: VarTy::Real,
-        discrete: false,
-        kind: ResultKind::Time,
-        filter: 0,
-        unvarying: false,
-        enumeration: None,
-    });
 
     let states: Vec<&SimCodeVar::SimVar> = svs(&vars.stateVars).collect();
     let ders: Vec<&SimCodeVar::SimVar> = svs(&vars.derivativeVars).collect();
 
-    // A primary (non-alias) variable's result signal, carrying why a run would
-    // filter it — the overriding flags are not known here.
-    let make_result =
-        |sv: &SimCodeVar::SimVar, off: SimOff, wty: WTy, heap: bool, name: String| -> Result<Option<ResultVar>> {
-            let kind = match resizing {
-                true => ResultKind::Param {
-                    off: meta_off(off)?,
-                    wty,
-                    negate: Neg::None,
-                },
-                false => match kind_from_slot(off, wty, Neg::None, heap, layout)? {
-                    Some(kind) => kind,
-                    None => return Ok(None),
-                },
-            };
-            Ok(Some(ResultVar {
-                name,
-                comment: sv.comment.to_string(),
-                kind,
-                unit: sv.unit.to_string(),
-                display_unit: sv.displayUnit.to_string(),
-                relative_quantity: sv.relativeQuantity,
-                ty: var_ty(&sv.type_),
-                discrete: sv.isDiscrete,
-                filter: filter_bits(sv),
-                unvarying: false,
-                enumeration: enumeration_type(&sv.type_),
-            }))
-        };
     // The elements of an array variable resolve through one entry per table,
     // registered at the first element: is `elems[0]` one of those elements?
     let mut covered = 0usize;
-    let mut current: Option<&ArrayRun> = None;
     let mut in_run = |map: &mut SimVarMap,
                       elems: &[&SimCodeVar::SimVar],
                       off: SimOff,
@@ -946,41 +617,23 @@ pub(super) fn build_var_map(
                       heap: bool,
                       start_off: Option<SimOff>,
                       pre: SimOff|
-     -> RunPos {
+     -> bool {
         if covered > 0 {
             covered -= 1;
-            return current.map_or(RunPos::Alone, |_| RunPos::Rest);
+            return true;
         }
         match runs.get(&run_key(elems[0])).filter(|r| r.len <= elems.len()) {
             Some(run) => {
                 register_run(map, layout, run, &elems[..run.len], off, wty, heap, start_off, pre);
                 covered = run.len - 1;
-                current = Some(run);
-                RunPos::First(run)
+                true
             }
-            None => RunPos::Alone,
+            None => false,
         }
     };
-    let mut compact = false;
 
     // States | derivatives | real algebraics -> the realVars region (data_2). Each
     // also owns a `start` attribute slot (C's `realVarsData[i].attribute.start`).
-    let mut push_start_editable = |sv: &SimCodeVar::SimVar, start_off: SimOff, name: &str| -> Result<()> {
-        start_editable.push(EditableParam {
-            name: name.to_string(),
-            comment: sv.comment.to_string(),
-            unit: sv.unit.to_string(),
-            display_unit: sv.displayUnit.to_string(),
-            relative_quantity: sv.relativeQuantity,
-            off: meta_off(start_off)?,
-            wty: WTy::F64,
-            is_start: true,
-            is_bool: is_boolean_type(&sv.type_),
-            is_string: false,
-            enum_names: enumeration_type(&sv.type_).map(|e| e.literals).unwrap_or_default(),
-        });
-        Ok(())
-    };
     let real_algs = real_alg_vars(vars);
     // Each list: its variables of constant size, then the runtime-sized arrays.
     let mut ridx = Sz::lit(0);
@@ -995,20 +648,10 @@ pub(super) fn build_var_map(
             let off = at(&lz.real_off, &i, 8)?;
             let start_off = at(&lz.start_off, &i, 8)?;
             let pre = if resizing { at(&lz.pre_real_off, &i, 8)? } else { 0 };
-            let pos = in_run(&mut map, &list[j..], off, WTy::F64, false, Some(start_off), pre);
-            if !pos.in_run() {
+            if !in_run(&mut map, &list[j..], off, WTy::F64, false, Some(start_off), pre) {
                 insert_var_pre(&mut map, sv, off, WTy::F64, false, pre)?;
                 Arc::make_mut(&mut map.start_slots).insert(sim_cref_key(&sv.name)?, start_off);
             }
-            if sv.isValueChangeable && is_result_output(sv) {
-                push_start_editable(sv, start_off, &cref_display(&sv.name)?)?;
-            }
-            results.push_at(
-                pos,
-                || make_result(sv, off, WTy::F64, false, cref_display(&sv.name)?),
-                &mut compact,
-                brackets,
-            )?;
         }
         for (dv, pos) in dyns.iter().zip(dyn_pos) {
             let i = ridx.clone() + pos;
@@ -1020,14 +663,10 @@ pub(super) fn build_var_map(
                 pre: at(&lz.pre_real_off, &i, 8)?,
             };
             register_dyn(&mut map, dv, slot, Some(at(&lz.start_off, &i, 8)?))?;
-            results.push_dyn(dv, slot, 0)?;
         }
         ridx = ridx + total;
     }
 
-    // Real / Integer / Boolean parameters -> data_1. Integer & Boolean algebraic
-    // variables get slots (for equation resolution) but no result column yet
-    // (they are not captured per row); strings get slots only.
     let none: Vec<DynVar> = Vec::new();
     let lists: [(
         &List<metamodelica::Ref<SimCodeVar::SimVar>>,
@@ -1036,9 +675,8 @@ pub(super) fn build_var_map(
         &Vec<DynVar>,
         u32,
         bool,
-        bool,
     ); 7] = [
-        (&vars.paramVars, &lz.rparam_off, None, &dynv.params, 8, false, true),
+        (&vars.paramVars, &lz.rparam_off, None, &dynv.params, 8, false),
         (
             &vars.intAlgVars,
             &lz.int_off,
@@ -1046,17 +684,8 @@ pub(super) fn build_var_map(
             &dynv.int_algs,
             4,
             false,
-            false,
         ),
-        (
-            &vars.intParamVars,
-            &lz.iparam_off,
-            None,
-            &dynv.int_params,
-            4,
-            false,
-            true,
-        ),
+        (&vars.intParamVars, &lz.iparam_off, None, &dynv.int_params, 4, false),
         (
             &vars.boolAlgVars,
             &lz.bool_off,
@@ -1064,21 +693,12 @@ pub(super) fn build_var_map(
             &dynv.bool_algs,
             4,
             false,
-            false,
         ),
-        (
-            &vars.boolParamVars,
-            &lz.bparam_off,
-            None,
-            &dynv.bool_params,
-            4,
-            false,
-            true,
-        ),
-        (&vars.stringAlgVars, &lz.str_off, None, &none, 4, true, false),
-        (&vars.stringParamVars, &lz.sparam_off, None, &none, 4, true, false),
+        (&vars.boolParamVars, &lz.bparam_off, None, &dynv.bool_params, 4, false),
+        (&vars.stringAlgVars, &lz.str_off, None, &none, 4, true),
+        (&vars.stringParamVars, &lz.sparam_off, None, &none, 4, true),
     ];
-    for (list, base_sz, pre_base, dyns, stride, heap, editable_param) in lists {
+    for (list, base_sz, pre_base, dyns, stride, heap) in lists {
         let wty = if stride == 8 { WTy::F64 } else { WTy::I32 };
         let elems: Vec<&SimCodeVar::SimVar> = svs(list).collect();
         let (static_pos, dyn_pos, _) = list_positions(elems.iter().map(|sv| sv.index), dyns, c_order);
@@ -1088,54 +708,9 @@ pub(super) fn build_var_map(
                 (true, Some(p)) => at(p, &static_pos[k], stride as i64)?,
                 _ => 0,
             };
-            let pos = in_run(&mut map, &elems[k..], off, wty, heap, None, pre);
-            if !pos.in_run() {
+            if !in_run(&mut map, &elems[k..], off, wty, heap, None, pre) {
                 insert_var_pre(&mut map, sv, off, wty, heap, pre)?;
             }
-            if editable_param && sv.isValueChangeable && is_result_output(sv) {
-                push_editable(sv, &cref_display(&sv.name)?, off, wty)?;
-            }
-            // A discrete or String variable's `start` is metadata; `off` is its live slot.
-            let discrete_alg = [&lz.int_off, &lz.bool_off, &lz.str_off]
-                .iter()
-                .any(|b| std::ptr::eq(*b, base_sz));
-            if discrete_alg && sv.isValueChangeable && is_result_output(sv) {
-                start_editable.push(EditableParam {
-                    name: cref_display(&sv.name)?,
-                    comment: sv.comment.to_string(),
-                    unit: sv.unit.to_string(),
-                    display_unit: sv.displayUnit.to_string(),
-                    relative_quantity: sv.relativeQuantity,
-                    off: meta_off(off)?,
-                    wty,
-                    is_start: true,
-                    is_bool: is_boolean_type(&sv.type_),
-                    is_string: heap,
-                    enum_names: enumeration_type(&sv.type_).map(|e| e.literals).unwrap_or_default(),
-                });
-            }
-            // Not a result signal, but `_init.bin` lists it and C's `-override` reaches it.
-            if heap && std::ptr::eq(base_sz, &lz.sparam_off) && sv.isValueChangeable && is_result_output(sv) {
-                string_editable.push(EditableParam {
-                    name: cref_display(&sv.name)?,
-                    comment: sv.comment.to_string(),
-                    unit: sv.unit.to_string(),
-                    display_unit: String::new(),
-                    relative_quantity: false,
-                    off: meta_off(off)?,
-                    wty: WTy::I32,
-                    is_start: false,
-                    is_bool: false,
-                    is_string: true,
-                    enum_names: Vec::new(),
-                });
-            }
-            results.push_at(
-                pos,
-                || make_result(sv, off, wty, heap, cref_display(&sv.name)?),
-                &mut compact,
-                brackets,
-            )?;
         }
         for (dv, idx) in dyns.iter().zip(dyn_pos) {
             let pre = match pre_base {
@@ -1150,7 +725,6 @@ pub(super) fn build_var_map(
                 pre,
             };
             register_dyn(&mut map, dv, slot, None)?;
-            results.push_dyn(dv, slot, 0)?;
         }
     }
     // External objects: one i32 pointer-registry handle each. Not heap (no ARC);
@@ -1167,11 +741,7 @@ pub(super) fn build_var_map(
         Arc::make_mut(&mut map.extobj_dtors).insert(sim_cref_key(&sv.name)?, extobj_destructor_key(sv)?);
     }
 
-    // Compile-time constants (real / integer / boolean): no SimData slot — their
-    // value is the binding literal. Emit each to data_1 (the C runtime keeps them
-    // in the result too, e.g. visualization colors). Record their values so a
-    // constant's aliases resolve below.
-    let mut const_of: HashMap<String, f64> = HashMap::default();
+    // Compile-time constants: no SimData slot, their value is the binding literal.
     let const_lists = [
         (&vars.constVars, Some(WTy::F64)),
         (&vars.intConstVars, Some(WTy::I32)),
@@ -1187,29 +757,10 @@ pub(super) fn build_var_map(
                 map.const_acc.entry(base).or_default().push((subs, exp, wty));
             }
         }
-        let Some(value) = const_value(&sv.initialValue) else {
-            continue;
-        };
-        const_of.insert(key, value);
-        results.vars.push(ResultVar {
-            name: cref_display(&sv.name)?,
-            comment: sv.comment.to_string(),
-            kind: ResultKind::Const { value },
-            unit: sv.unit.to_string(),
-            display_unit: sv.displayUnit.to_string(),
-            relative_quantity: sv.relativeQuantity,
-            ty: var_ty(&sv.type_),
-            discrete: sv.isDiscrete,
-            filter: filter_bits(sv),
-            unvarying: false,
-            enumeration: enumeration_type(&sv.type_),
-        });
     }
 
     // Aliases: resolve to the target variable's slot (with negation) so equations
-    // and `$START` of an alias read the aliased value, AND emit the alias as a
-    // result signal pointing at the target's data column / parameter (with sign)
-    // — the C runtime's `dataInfo` aliasing, so the data is stored once.
+    // and `$START` of an alias read the aliased value.
     // A Boolean negation is logical, any other arithmetic (C's `crefToCStr`).
     let alias_lists = lst(&vars.aliasVars)
         .map(|v| (v, false))
@@ -1238,27 +789,6 @@ pub(super) fn build_var_map(
             _ => None,
         };
         let Some(tslot) = map.vars.get(&tkey).or(time_slot) else {
-            // Target has no slot: it may be a compile-time constant.
-            if let Some(&cval) = const_of.get(&tkey) {
-                let value = if negate {
-                    Neg::None.toggle(is_bool).apply_f64(cval)
-                } else {
-                    cval
-                };
-                results.vars.push(ResultVar {
-                    name: cref_display(&av.name)?,
-                    comment: av.comment.to_string(),
-                    kind: ResultKind::Const { value },
-                    unit: av.unit.to_string(),
-                    display_unit: av.displayUnit.to_string(),
-                    relative_quantity: av.relativeQuantity,
-                    ty: var_ty(&av.type_),
-                    discrete: av.isDiscrete,
-                    filter: filter_bits(av) | var_filter::ALIAS,
-                    unvarying: false,
-                    enumeration: enumeration_type(&av.type_),
-                });
-            }
             continue;
         };
         let slot = SimSlot {
@@ -1273,18 +803,17 @@ pub(super) fn build_var_map(
             pre: tslot.pre,
         };
         let start_neg = if negate { Neg::None.toggle(is_bool) } else { Neg::None };
-        let mut pos = RunPos::Alone;
+        let mut in_run = false;
         if covered > 0 {
             covered -= 1;
-            pos = current.map_or(RunPos::Alone, |_| RunPos::Rest);
-        } else if let Some(run) = runs.get(&run_key(av)).filter(|r| i + r.len <= aliases.len()) {
-            if register_alias_run(&mut map, layout, run, &tkey, slot, start_neg) {
-                covered = run.len - 1;
-                current = Some(run);
-                pos = RunPos::First(run);
-            }
+            in_run = true;
+        } else if let Some(run) = runs.get(&run_key(av)).filter(|r| i + r.len <= aliases.len())
+            && register_alias_run(&mut map, layout, run, &tkey, slot, start_neg)
+        {
+            covered = run.len - 1;
+            in_run = true;
         }
-        if !pos.in_run() {
+        if !in_run {
             Arc::make_mut(&mut map.vars).insert(sim_cref_key(&av.name)?, slot);
             Arc::make_mut(&mut map.start_aliases).insert(sim_cref_key(&av.name)?, (tkey.clone(), start_neg));
             // An alias array is assigned as a whole, so it needs a group over the
@@ -1301,25 +830,6 @@ pub(super) fn build_var_map(
                 });
             }
         }
-        let make = || -> Result<Option<ResultVar>> {
-            let Some(kind) = kind_from_slot(slot.off, slot.wty, slot.negate, slot.heap, layout)? else {
-                return Ok(None);
-            };
-            Ok(Some(ResultVar {
-                name: cref_display(&av.name)?,
-                comment: av.comment.to_string(),
-                kind,
-                unit: av.unit.to_string(),
-                display_unit: av.displayUnit.to_string(),
-                relative_quantity: av.relativeQuantity,
-                ty: var_ty(&av.type_),
-                discrete: av.isDiscrete,
-                filter: filter_bits(av) | var_filter::ALIAS,
-                unvarying: false,
-                enumeration: enumeration_type(&av.type_),
-            }))
-        };
-        results.push_at(pos, make, &mut compact, brackets)?;
     }
 
     let dyn_aliases = dynv
@@ -1364,7 +874,6 @@ pub(super) fn build_var_map(
             tdims.clone(),
         );
         add_groups(&mut map, &key, tdims, slot, (slot.pre != 0).then_some(slot.pre))?;
-        results.push_dyn(dv, slot, var_filter::ALIAS)?;
     }
 
     // `$PRE.x` resolves to the slot mirroring `x`'s (`VarTable::get`); the array
@@ -1395,9 +904,7 @@ pub(super) fn build_var_map(
     map.array_acc.extend(pre_groups);
 
     finalize_array_groups(&mut map)?;
-    editable.extend(start_editable);
-    editable.extend(string_editable);
-    Ok((map, results, editable))
+    Ok(map)
 }
 
 /// Register one variable's slot (by canonical cref key) and its start value. If

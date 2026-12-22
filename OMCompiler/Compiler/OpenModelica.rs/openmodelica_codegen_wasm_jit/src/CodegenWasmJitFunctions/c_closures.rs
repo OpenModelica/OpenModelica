@@ -267,6 +267,7 @@ fn emit_closure(
         Arc::new(CAggSig {
             params: vec![None; thunk_params.len()],
             result: Some(r),
+            ..CAggSig::default()
         })
     });
     let thunk = Arc::new(CFn {
@@ -306,6 +307,7 @@ pub(super) fn emit_call_values(
     name: &str,
     args: &List<metamodelica::Ref<DAE::Exp>>,
     ty: &DAE::Type,
+    used: &dyn Fn(usize) -> bool,
 ) -> Result<(Vec<Vec<u32>>, Vec<SigTy>)> {
     let Some((local, t @ SigTy::Func { .. })) = ctx.locals.get(name).cloned() else {
         return Err("CodegenNative: call of a function value not lowered");
@@ -324,7 +326,7 @@ pub(super) fn emit_call_values(
         constructor: false,
         index: -1,
     };
-    let outs = c_runtime::emit_call_values(ctx, &f, args, ty, Some(local))?;
+    let outs = c_runtime::emit_call_values(ctx, &f, args, ty, Some(local), used)?;
     Ok((outs, results.to_vec()))
 }
 
@@ -336,7 +338,7 @@ pub(super) fn emit_call(
     args: &List<metamodelica::Ref<DAE::Exp>>,
     ty: &DAE::Type,
 ) -> Result<Vec<SigTy>> {
-    let (outs, results) = emit_call_values(ctx, name, args, ty)?;
+    let (outs, results) = emit_call_values(ctx, name, args, ty, &|_| true)?;
     if !results
         .iter()
         .all(|r| scalar(r) || matches!(r, SigTy::Str | SigTy::Ptr))
@@ -387,7 +389,13 @@ pub(super) fn emit_indirect(ctx: &mut FnCtx, clo: u32, call: &CFn, dest: Option<
             name: "".into(),
             params: params.into(),
             result: call.result,
-            agg: agg.map(|(params, result)| Arc::new(CAggSig { params, result })),
+            agg: agg.map(|(params, result)| {
+                Arc::new(CAggSig {
+                    params,
+                    result,
+                    ..CAggSig::default()
+                })
+            }),
         })));
         if let Some(t) = result {
             ctx.emit(I::LocalSet(t));

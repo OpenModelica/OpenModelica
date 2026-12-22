@@ -50,6 +50,7 @@ unsafe fn message(m: *mut c_char) -> String {
 
 struct Types {
     void: LLVMTypeRef,
+    i1: LLVMTypeRef,
     i8: LLVMTypeRef,
     i16: LLVMTypeRef,
     i32: LLVMTypeRef,
@@ -81,6 +82,44 @@ impl Drop for LlvmModule {
             LLVMContextDispose(self.ctx);
         }
     }
+}
+
+/// Whether the C runtime calls `name` only to report an error.
+fn raises_error(name: &str) -> bool {
+    matches!(
+        name,
+        "omc_assert_in_function"
+            | "omc_assert_message"
+            | "omc_assert_equation"
+            | "omc_assert_model_error"
+            | "omc_assert_value"
+            | "omc_array_bounds_error"
+            | "omc_index_out_of_bounds"
+            | "omc_division_by_zero"
+            | "omc_invalid_root"
+            | "omc_attribute_message"
+            | "ModelicaError"
+    )
+}
+
+/// How many of the first parameters of `name` are for the call only: the array
+/// functions of the C runtime keep no pointer to a `base_array_t`.
+fn borrowed_arrays(name: &str) -> u32 {
+    const OMC: [&str; 3] = ["omc_array_", "omc_string_array_", "omc_record_array_"];
+    const TYPED: [&str; 6] = [
+        "real_array",
+        "integer_array",
+        "boolean_array",
+        "string_array",
+        "generic_array",
+        "base_array",
+    ];
+    let all = match name {
+        "omc_array_wrap" | "simple_alloc_1d_base_array" | "simple_alloc_2d_base_array" => return 1,
+        _ if name.starts_with("omc_") => OMC.iter().any(|t| name.starts_with(t)),
+        _ => TYPED.iter().any(|t| name.contains(t)),
+    };
+    if all { u32::MAX } else { 0 }
 }
 
 struct Frame {
@@ -172,6 +211,7 @@ impl LlvmModule {
             LLVMDisposeMessage(default);
             let t = Types {
                 void: LLVMVoidTypeInContext(ctx),
+                i1: LLVMInt1TypeInContext(ctx),
                 i8: LLVMInt8TypeInContext(ctx),
                 i16: LLVMInt16TypeInContext(ctx),
                 i32: LLVMInt32TypeInContext(ctx),
@@ -281,7 +321,37 @@ impl LlvmModule {
             if !f.is_null() {
                 return f;
             }
-            LLVMAddFunction(self.module, n.as_ptr(), ty)
+            let f = LLVMAddFunction(self.module, n.as_ptr(), ty);
+            self.runtime_attributes(f, name);
+            f
+        }
+    }
+
+    /// What LLVM cannot see about the function `name` of the C runtime.
+    unsafe fn runtime_attributes(&self, f: LLVMValueRef, name: &str) {
+        unsafe {
+            let add = |index: u32, attr: &CStr| {
+                let kind = LLVMGetEnumAttributeKindForName(attr.as_ptr(), attr.count_bytes());
+                if kind != 0 {
+                    LLVMAddAttributeAtIndex(f, index, LLVMCreateEnumAttribute(self.ctx, kind, 0));
+                }
+            };
+            if raises_error(name) {
+                add(u32::MAX, c"cold");
+            }
+            for p in 0..borrowed_arrays(name).min(LLVMCountParams(f)) {
+                if LLVMTypeOf(LLVMGetParam(f, p)) == self.t.ptr {
+                    // `captures(none)`, before LLVM 21 `nocapture`.
+                    add(p + 1, c"captures");
+                    add(p + 1, c"nocapture");
+                }
+            }
+            if matches!(
+                name,
+                "omc_array_nr_of_elements_p" | "omc_array_size_p" | "omc_array_copy_data_p" | "omc_array_alloc_copy_p"
+            ) {
+                add(1, c"readonly");
+            }
         }
     }
 
@@ -383,6 +453,13 @@ impl LlvmModule {
             for (i, attr) in &byval {
                 LLVMAddAttributeAtIndex(func, *i as u32 + 1, self.struct_attr(*attr));
             }
+            for (i, size) in f.agg.iter().flat_map(|a| &a.inputs) {
+                let at = 1 + abi.pass[..*i].iter().map(ParamPass::machine_params).sum::<u32>();
+                for (kind, value) in [(c"noalias", 0), (c"dereferenceable", u64::from(*size))] {
+                    let kind = LLVMGetEnumAttributeKindForName(kind.as_ptr(), kind.count_bytes());
+                    LLVMAddAttributeAtIndex(func, at, LLVMCreateEnumAttribute(self.ctx, kind, value));
+                }
+            }
             func
         };
         let r = self.translate(func, f, &abi);
@@ -473,7 +550,10 @@ impl LlvmModule {
     /// Optimizes the module and writes the object file `path`.
     pub(crate) fn write(self, path: &str) -> Result<()> {
         unsafe {
-            let passes = std::env::var("OMC_LLVM_PASSES").unwrap_or_else(|_| format!("default<O{}>", self.opt));
+            let passes = std::env::var("OMC_LLVM_PASSES").unwrap_or_else(|_| match self.opt {
+                0 => "function(sroa,early-cse,simplifycfg)".to_string(),
+                level => format!("default<O{level}>"),
+            });
             let opts = LLVMCreatePassBuilderOptions();
             let err = LLVMRunPasses(self.module, cstring(&passes).as_ptr(), self.tm, opts);
             LLVMDisposePassBuilderOptions(opts);
@@ -586,8 +666,12 @@ impl Translator<'_> {
         unsafe { LLVMAppendBasicBlockInContext(self.m.ctx, self.func, NONAME) }
     }
 
+    /// Go on in `bb`, placed after the current block: `-O0` keeps the order.
     fn switch_to(&self, bb: LLVMBasicBlockRef) {
-        unsafe { LLVMPositionBuilderAtEnd(self.b(), bb) }
+        unsafe {
+            LLVMMoveBasicBlockAfter(bb, LLVMGetInsertBlock(self.b()));
+            LLVMPositionBuilderAtEnd(self.b(), bb);
+        }
     }
 
     fn i32c(&self, v: i64) -> LLVMValueRef {
@@ -678,7 +762,21 @@ impl Translator<'_> {
     }
 
     fn pop(&mut self) -> Result<LLVMValueRef> {
-        self.stack.pop().ok_or(INTERNAL)
+        let v = self.stack.pop().ok_or(INTERNAL)?;
+        Ok(match self.is_bool(v) {
+            true => unsafe { LLVMBuildZExt(self.b(), v, self.m.t.i32, NONAME) },
+            false => v,
+        })
+    }
+
+    /// The result of a comparison, which [`Self::pop`] widens.
+    fn is_bool(&self, v: LLVMValueRef) -> bool {
+        Self::type_of(v) == self.m.t.i1
+    }
+
+    fn bools(&self) -> bool {
+        let n = self.stack.len();
+        n >= 2 && self.stack[n - 2..].iter().all(|v| self.is_bool(*v))
     }
 
     /// Pops a value of type `want`; a pointer-sized integer passes for a
@@ -696,6 +794,7 @@ impl Translator<'_> {
                 (true, ..) => v,
                 (_, a, b) if a == i && b == p => LLVMBuildIntToPtr(self.b(), v, p, NONAME),
                 (_, a, b) if a == p && b == i => LLVMBuildPtrToInt(self.b(), v, i, NONAME),
+                (_, a, b) if a == self.m.t.i1 && b == self.m.t.i32 => LLVMBuildZExt(self.b(), v, b, NONAME),
                 _ => return Err(BAD_TYPE),
             })
         }
@@ -707,14 +806,63 @@ impl Translator<'_> {
         Ok((x, y))
     }
 
-    fn push_bool(&mut self, c: LLVMValueRef) {
-        let v = unsafe { LLVMBuildZExt(self.b(), c, self.m.t.i32, NONAME) };
-        self.stack.push(v);
-    }
-
     fn truth(&mut self) -> Result<LLVMValueRef> {
+        if let Some(c) = self.stack.pop_if(|v| Self::type_of(*v) == self.m.t.i1) {
+            return Ok(c);
+        }
         let c = self.pop_ty(self.m.t.i32)?;
         Ok(unsafe { LLVMBuildICmp(self.b(), IP::LLVMIntNE, c, self.i32c(0), NONAME) })
+    }
+
+    /// `!c`, as the opposite comparison where `c` is one.
+    fn not(&self, c: LLVMValueRef) -> LLVMValueRef {
+        let b = self.b();
+        unsafe {
+            if !LLVMIsAICmpInst(c).is_null() {
+                let cc = match LLVMGetICmpPredicate(c) {
+                    IP::LLVMIntEQ => IP::LLVMIntNE,
+                    IP::LLVMIntNE => IP::LLVMIntEQ,
+                    IP::LLVMIntSLT => IP::LLVMIntSGE,
+                    IP::LLVMIntSGE => IP::LLVMIntSLT,
+                    IP::LLVMIntSGT => IP::LLVMIntSLE,
+                    IP::LLVMIntSLE => IP::LLVMIntSGT,
+                    IP::LLVMIntULT => IP::LLVMIntUGE,
+                    IP::LLVMIntUGE => IP::LLVMIntULT,
+                    IP::LLVMIntUGT => IP::LLVMIntULE,
+                    IP::LLVMIntULE => IP::LLVMIntUGT,
+                };
+                return LLVMBuildICmp(b, cc, LLVMGetOperand(c, 0), LLVMGetOperand(c, 1), NONAME);
+            }
+            if !LLVMIsAFCmpInst(c).is_null() {
+                let cc = match LLVMGetFCmpPredicate(c) {
+                    RP::LLVMRealOEQ => RP::LLVMRealUNE,
+                    RP::LLVMRealUNE => RP::LLVMRealOEQ,
+                    RP::LLVMRealOLT => RP::LLVMRealUGE,
+                    RP::LLVMRealUGE => RP::LLVMRealOLT,
+                    RP::LLVMRealOLE => RP::LLVMRealUGT,
+                    RP::LLVMRealUGT => RP::LLVMRealOLE,
+                    RP::LLVMRealOGT => RP::LLVMRealULE,
+                    RP::LLVMRealULE => RP::LLVMRealOGT,
+                    RP::LLVMRealOGE => RP::LLVMRealULT,
+                    RP::LLVMRealULT => RP::LLVMRealOGE,
+                    _ => return LLVMBuildNot(b, c, NONAME),
+                };
+                return LLVMBuildFCmp(b, cc, LLVMGetOperand(c, 0), LLVMGetOperand(c, 1), NONAME);
+            }
+            LLVMBuildNot(b, c, NONAME)
+        }
+    }
+
+    fn bit(
+        &mut self,
+        f: unsafe extern "C" fn(LLVMBuilderRef, LLVMValueRef, LLVMValueRef, *const c_char) -> LLVMValueRef,
+    ) -> Result<()> {
+        if !self.bools() {
+            return self.bin(self.m.t.i32, f);
+        }
+        let (y, x) = (self.truth()?, self.truth()?);
+        self.stack.push(unsafe { f(self.b(), x, y, NONAME) });
+        Ok(())
     }
 
     fn icmp(&mut self, cc: IP) -> Result<()> {
@@ -731,15 +879,13 @@ impl Translator<'_> {
             }
             false => self.pop2(self.m.t.i32)?,
         };
-        let c = unsafe { LLVMBuildICmp(self.b(), cc, x, y, NONAME) };
-        self.push_bool(c);
+        self.stack.push(unsafe { LLVMBuildICmp(self.b(), cc, x, y, NONAME) });
         Ok(())
     }
 
     fn fcmp(&mut self, cc: RP) -> Result<()> {
         let (x, y) = self.pop2(self.m.t.f64)?;
-        let c = unsafe { LLVMBuildFCmp(self.b(), cc, x, y, NONAME) };
-        self.push_bool(c);
+        self.stack.push(unsafe { LLVMBuildFCmp(self.b(), cc, x, y, NONAME) });
         Ok(())
     }
 
@@ -1135,8 +1281,8 @@ impl Translator<'_> {
                 I::I32Mul => self.bin(i32t, LLVMBuildMul)?,
                 I::I32DivS => self.bin(i32t, LLVMBuildSDiv)?,
                 I::I32RemS => self.bin(i32t, LLVMBuildSRem)?,
-                I::I32And => self.bin(i32t, LLVMBuildAnd)?,
-                I::I32Or => self.bin(i32t, LLVMBuildOr)?,
+                I::I32And => self.bit(LLVMBuildAnd)?,
+                I::I32Or => self.bit(LLVMBuildOr)?,
                 I::I32DivU => self.bin(i32t, LLVMBuildUDiv)?,
                 I::I32RemU => self.bin(i32t, LLVMBuildURem)?,
                 I::I32Xor => self.bin(i32t, LLVMBuildXor)?,
@@ -1144,9 +1290,11 @@ impl Translator<'_> {
                 I::I32ShrS => self.shift(LLVMBuildAShr)?,
                 I::I32ShrU => self.shift(LLVMBuildLShr)?,
                 I::I32Eqz => {
-                    let x = self.pop()?;
-                    let c = LLVMBuildICmp(b, IP::LLVMIntEQ, x, LLVMConstNull(Self::type_of(x)), NONAME);
-                    self.push_bool(c);
+                    let x = self.stack.pop().ok_or(INTERNAL)?;
+                    self.stack.push(match self.is_bool(x) {
+                        true => self.not(x),
+                        false => LLVMBuildICmp(b, IP::LLVMIntEQ, x, LLVMConstNull(Self::type_of(x)), NONAME),
+                    });
                 }
                 I::I32Eq => self.icmp(IP::LLVMIntEQ)?,
                 I::I32Ne => self.icmp(IP::LLVMIntNE)?,

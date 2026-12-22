@@ -46,6 +46,17 @@ pub(super) enum ParamPass {
     Pointer(u32),
 }
 
+impl ParamPass {
+    #[cfg(feature = "llvm")]
+    pub(super) fn machine_params(&self) -> u32 {
+        match self {
+            ParamPass::Regs(ebs) => ebs.len() as u32,
+            ParamPass::Hidden(_) => 0,
+            _ => 1,
+        }
+    }
+}
+
 #[derive(Clone)]
 pub(super) enum ResultPass {
     None,
