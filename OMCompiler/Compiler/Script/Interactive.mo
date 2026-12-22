@@ -5486,7 +5486,9 @@ algorithm
 end updateUsedVersion;
 
 public function getConversionAnnotation
-  "Returns the conversion-annotations of the top-level classes in the given program."
+  "Returns the versions that a library can be converted from without and with a
+   script. Versions with inline conversion rules (change), which are not
+   supported, are in neither."
   input Absyn.Class cls;
   output list<String> withoutConversion = {}, withConversion = {};
 protected
@@ -5543,10 +5545,10 @@ algorithm
   for arg in args loop
     (from, _, script) := parseConversionAnnotationElement(arg);
 
-    if isNone(script) then
-      without := List.append_reverse(from, without);
-    else
+    if isSome(script) then
       with := List.append_reverse(from, with);
+    elseif isNoneFromVersion(arg) then
+      without := List.append_reverse(from, without);
     end if;
   end for;
 
@@ -5579,13 +5581,18 @@ algorithm
   for arg in args loop
     (from, to, script) := parseConversionAnnotationElement(arg);
 
-    if isSome(script) or AbsynUtil.isElementArgNamed(arg, Absyn.IDENT("noneFromVersion")) then
+    if isSome(script) or isNoneFromVersion(arg) then
       for v in from loop
         res := (v, to, script) :: res;
       end for;
     end if;
   end for;
 end getConversionsInClassMod;
+
+protected function isNoneFromVersion
+  input Absyn.ElementArg arg;
+  output Boolean res = AbsynUtil.isElementArgNamed(arg, Absyn.IDENT("noneFromVersion"));
+end isNoneFromVersion;
 
 protected function parseConversionAnnotationElement
   input Absyn.ElementArg mod;

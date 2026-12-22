@@ -9789,26 +9789,64 @@ algorithm
   end try;
 end convertPackageToLibrary;
 
+type VersionConversion = tuple<String, Option<String>, Option<String>>;
+type ConversionList = list<VersionConversion>;
+type OptScripts = Option<list<String>>;
+
 function findConversionPaths
   "The conversion scripts of the shortest way to convert from one version to
    another, usually one, but sometimes in several steps (e.g. 2.0.0 => 2.3.5
    => 2.4.0). A noneFromVersion step needs no script, and is only used if no
    script converts from that version. NONE() if there is no way."
-  input list<tuple<String, Option<String>, Option<String>>> conversions;
+  input ConversionList conversions;
   input String libVersion;
   input String libVersionUsed;
-  input Integer depth = 0;
+  output Option<list<String>> scripts;
+protected
+  UnorderedMap<String, ConversionList> from_versions = UnorderedMap.new<ConversionList>(stringHashDjb2, stringEq);
+  UnorderedMap<String, OptScripts> found = UnorderedMap.new<OptScripts>(stringHashDjb2, stringEq);
+  String key;
+algorithm
+  for c in listReverse(conversions) loop
+    key := versionKey(Util.tuple31(c));
+    UnorderedMap.add(key, c :: UnorderedMap.getOrDefault(key, from_versions, {}), from_versions);
+  end for;
+
+  scripts := findConversionPath(versionKey(libVersionUsed), versionKey(libVersion), from_versions, found);
+end findConversionPaths;
+
+function findConversionPath
+  input String version;
+  input String libVersion;
+  input UnorderedMap<String, ConversionList> conversions "The conversions from each version";
+  input UnorderedMap<String, OptScripts> found "The result for the versions that have been visited";
   output Option<list<String>> scripts = NONE();
 protected
+  Option<OptScripts> visited = UnorderedMap.get(version, found);
   Option<list<String>> path;
+  Option<String> to, script;
 algorithm
-  // Abort if we go too deep to avoid crashing on malicious conversion annotations.
-  if depth > 100 then
+  if isSome(visited) then
+    SOME(scripts) := visited;
     return;
   end if;
 
-  for c in conversions loop
-    path := findConversionPath(c, libVersion, libVersionUsed, conversions, depth);
+  UnorderedMap.add(version, NONE(), found);
+
+  for c in UnorderedMap.getOrDefault(version, conversions, {}) loop
+    (_, to, script) := c;
+    path := SOME({});
+
+    if isSome(to) then
+      if versionKey(Util.getOption(to)) <> libVersion then
+        path := findConversionPath(versionKey(Util.getOption(to)), libVersion, conversions, found);
+      end if;
+    end if;
+
+    if isSome(script) and isSome(path) then
+      path := SOME(Util.getOption(script) :: Util.getOption(path));
+    end if;
+
     scripts := match (path, scripts)
       case (SOME(_), NONE()) then path;
       case (SOME(_), SOME({})) then path;
@@ -9816,35 +9854,15 @@ algorithm
       else scripts;
     end match;
   end for;
-end findConversionPaths;
 
-function findConversionPath
-  input tuple<String, Option<String>, Option<String>> conversion;
-  input String libVersion;
-  input String libVersionUsed;
-  input list<tuple<String, Option<String>, Option<String>>> conversions;
-  input Integer depth;
-  output Option<list<String>> scripts = NONE();
-protected
-  String from;
-  Option<String> to;
-  Option<String> script;
-algorithm
-  (from, to, script) := conversion;
-
-  if SemanticVersion.compare(libVersionUsed, from) <> 0 then
-    return;
-  end if;
-
-  scripts := SOME({});
-  if isSome(to) and SemanticVersion.compare(libVersion, Util.getOption(to)) <> 0 then
-    scripts := findConversionPaths(conversions, libVersion, Util.getOption(to), depth + 1);
-  end if;
-
-  if isSome(script) and isSome(scripts) then
-    scripts := SOME(Util.getOption(script) :: Util.getOption(scripts));
-  end if;
+  UnorderedMap.add(version, scripts, found);
 end findConversionPath;
+
+function versionKey
+  "The same for versions that only differ in the build information."
+  input String version;
+  output String key = listHead(Util.stringSplitAtChar(SemanticVersion.normalize(version), "+"));
+end versionKey;
 
 public function loadCommandLineOptionsFromModel
   "Applies flags from the __OpenModelica_commandLineOptions annotation of a given class and returns the old flags."

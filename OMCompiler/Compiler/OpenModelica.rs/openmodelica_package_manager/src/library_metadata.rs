@@ -26,7 +26,7 @@ pub struct LibraryMetadata {
 type Known = Option<LibraryMetadata>;
 
 /// Entries of another format are read again.
-const FORMAT: u32 = 1;
+const FORMAT: u32 = 2;
 
 #[derive(Serialize, Deserialize)]
 struct Entry {
