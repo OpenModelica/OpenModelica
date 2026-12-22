@@ -603,7 +603,7 @@ static int B_nlsDenseJac(long int N,
   B_nlsKinsolResiduals(vecX, vecFX, kinsolUserData);
 
   /* performance measurement */
-  rt_ext_tp_tick(&nlsData->jacobianTimeClock);
+  system_tick(&nlsData->jacobianTimeClock);
 
   /* Use forward difference quotient to approximate Jacobian */
   for (col = 0; col < N; col++) {
@@ -641,7 +641,7 @@ static int B_nlsDenseJac(long int N,
   }
 
   /* performance measurement and statistics */
-  nlsData->jacobianTime += rt_ext_tp_tock(&(nlsData->jacobianTimeClock));
+  nlsData->jacobianTime += system_tock(&(nlsData->jacobianTimeClock));
   nlsData->numberOfJEval++;
 
   return 0;
@@ -881,7 +881,7 @@ static int B_nlsSparseSymJac(N_Vector vecX, N_Vector vecFX, SUNMatrix Jac,
   }
 
   /* performance measurement */
-  rt_ext_tp_tick(&nlsData->jacobianTimeClock);
+  system_tick(&nlsData->jacobianTimeClock);
 
   if (kinsolData->useScaling) {
     nlsKinsolInplaceUnscaleX(kinsolData, vecX);
@@ -918,7 +918,7 @@ static int B_nlsSparseSymJac(N_Vector vecX, N_Vector vecFX, SUNMatrix Jac,
   }
 
   /* performance measurement and statistics */
-  nlsData->jacobianTime += rt_ext_tp_tock(&(nlsData->jacobianTimeClock));
+  nlsData->jacobianTime += system_tock(&(nlsData->jacobianTimeClock));
   nlsData->numberOfJEval++;
 
   return 0;
@@ -985,7 +985,7 @@ static int B_nlsSparseJac(N_Vector vecX, N_Vector vecFX, SUNMatrix Jac,
   nth = 0;
 
   /* performance measurement */
-  rt_ext_tp_tick(&nlsData->jacobianTimeClock);
+  system_tick(&nlsData->jacobianTimeClock);
 
   /* reset matrix */
   SUNMatZero(Jac);
@@ -1076,7 +1076,7 @@ static int B_nlsSparseJac(N_Vector vecX, N_Vector vecFX, SUNMatrix Jac,
   }
 
   /* performance measurement and statistics */
-  nlsData->jacobianTime += rt_ext_tp_tock(&(nlsData->jacobianTimeClock));
+  nlsData->jacobianTime += system_tock(&(nlsData->jacobianTimeClock));
   nlsData->numberOfJEval++;
 
   return 0;

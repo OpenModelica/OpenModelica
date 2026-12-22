@@ -399,7 +399,7 @@ int solveTotalPivot(DATA *data, threadData_t *threadData, int sysNumber, double*
   debugVectorDoubleLS(OMC_LOG_LS_V,"SCALING",systemData->positiveNominal,n);
   debugVectorDoubleLS(OMC_LOG_LS_V,"Old VALUES",aux_x,n);
 
-  rt_ext_tp_tick(&(solverData->timeClock));
+  system_tick(&(solverData->timeClock));
   if (0 == systemData->method) {
 
     /* reset matrix A */
@@ -409,7 +409,7 @@ int solveTotalPivot(DATA *data, threadData_t *threadData, int sysNumber, double*
     vecCopyLS(n*n, systemData->A, solverData->Ab);
 
     /* update vector b (rhs) -> -b is last column of matrix Ab*/
-    rt_ext_tp_tick(&(solverData->timeClock));
+    system_tick(&(solverData->timeClock));
     systemData->setb(data, threadData, systemData);
     vecScalarMultLS(n, systemData->b, -1.0, solverData->Ab + n*n);
   } else {
@@ -419,14 +419,14 @@ int solveTotalPivot(DATA *data, threadData_t *threadData, int sysNumber, double*
     /* calculate vector b (rhs) -> -b is last column of matrix Ab */
     wrapper_fvec_totalpivot(aux_x, solverData->Ab + n*n, &resUserData, sysNumber);
   }
-  tmpJacEvalTime = rt_ext_tp_tock(&(solverData->timeClock));
+  tmpJacEvalTime = system_tock(&(solverData->timeClock));
   systemData->jacobianTime += tmpJacEvalTime;
   infoStreamPrint(OMC_LOG_LS_V, 0, "###  %f  time to set Matrix A and vector b.", tmpJacEvalTime);
   debugMatrixDoubleLS(OMC_LOG_LS_V,"LGS: matrix Ab",solverData->Ab, n, n+1);
 
-  rt_ext_tp_tick(&(solverData->timeClock));
+  system_tick(&(solverData->timeClock));
   status = solveSystemWithTotalPivotSearchLS(data, n, solverData->x, solverData->Ab, solverData->indRow, solverData->indCol, &rank);
-  infoStreamPrint(OMC_LOG_LS_V, 0, "Solve System: %f", rt_ext_tp_tock(&(solverData->timeClock)));
+  infoStreamPrint(OMC_LOG_LS_V, 0, "Solve System: %f", system_tock(&(solverData->timeClock)));
 
   if (status != 0) {
     warningStreamPrint(OMC_LOG_STDOUT, 0, "Error solving linear system of equations (no. %d) at time %f.", (int)systemData->equationIndex, data->localData[0]->timeValue);
