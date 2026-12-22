@@ -208,12 +208,18 @@ pub(super) fn compile_sim_cref_read(ctx: &mut FnCtx, cref: &DAE::ComponentRef) -
                 emit_sim_time(ctx)?;
                 return Ok(Some(WTy::F64));
             }
-            if ident.as_str() == "$DAE_CJ" && ctx.sim()?.c_context == super::c_data::CContext::Jacobian {
-                ctx.emit(we::Instruction::LocalGet(2));
-                ctx.emit(we::Instruction::F64Load(mem_arg(
-                    c_offset!(super::c_data::abi::JACOBIAN, dae_cj) as u32,
-                    3,
-                )));
+            if ident.as_str() == "$DAE_CJ" {
+                if ctx.sim()?.c_context == super::c_data::CContext::Jacobian {
+                    ctx.emit(we::Instruction::LocalGet(2));
+                    ctx.emit(we::Instruction::F64Load(mem_arg(
+                        c_offset!(super::c_data::abi::JACOBIAN, dae_cj) as u32,
+                        3,
+                    )));
+                } else {
+                    let dae_cj_off = ctx.sim()?.dae_cj_off;
+                    let rel = ctx.emit_sim_base(dae_cj_off)?;
+                    ctx.emit(we::Instruction::F64Load(mem_arg(rel, 3)));
+                }
                 return Ok(Some(WTy::F64));
             }
             if ident.as_str() == openmodelica_backend_types::BackendDAE::homotopyLambda {

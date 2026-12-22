@@ -684,7 +684,11 @@ fn log_jac_a(j: &JACOBIAN) {
 fn jac_a_info(data: *mut DATA, layout: &Layout) -> Option<openmodelica_sim_meta::JacAInfo> {
     let j = crate::data::jac_a(data)?;
     log_jac_a(j);
-    let n = layout.n_states;
+    // In DAE mode "A" is the residual Jacobian, `∂F/∂(states, algebraics)`.
+    let n = match layout.dae_mode() {
+        true => layout.n_dae_res,
+        false => layout.n_states,
+    };
     let mut info = sparsity_info(j.sparsePattern, n)?;
     if j.evalColumn.is_none() || j.sizeCols != n as usize || j.sizeRows != n as usize {
         return Some(info);

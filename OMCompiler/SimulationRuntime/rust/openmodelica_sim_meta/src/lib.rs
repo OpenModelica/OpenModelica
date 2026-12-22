@@ -200,6 +200,9 @@ pub struct Layout<T = u32> {
     pub compiled_dae_mode: bool,
     /// `SimData` offset of the homotopy parameter lambda (f64).
     pub lambda_off: T,
+    /// `SimData` offset of IDA's `cj` (f64), C's `JACOBIAN.dae_cj`: the symbolic
+    /// DAE mode Jacobian has the part `cj*dF/dder(x)`.
+    pub dae_cj_off: T,
     pub rparam_off: T,
     pub int_off: T,
     pub iparam_off: T,
@@ -607,6 +610,7 @@ impl<T: sizes::LayoutNum> Layout<T> {
             has_old_real: false,
             compiled_dae_mode: false,
             lambda_off: z.clone(),
+            dae_cj_off: z.clone(),
             rparam_off: z.clone(),
             int_off: z.clone(),
             iparam_off: z.clone(),
@@ -719,7 +723,8 @@ impl<T: sizes::LayoutNum> Layout<T> {
         self.nls_fail_off = self.n_out_off.clone() + lit(4);
         self.skip_start_off = self.nls_fail_off.clone() + lit(4);
         self.lambda_off = (self.skip_start_off.clone() + lit(4)).align8();
-        self.sample_off = (self.lambda_off.clone() + lit(8)).align8();
+        self.dae_cj_off = self.lambda_off.clone() + lit(8);
+        self.sample_off = (self.dae_cj_off.clone() + lit(8)).align8();
         self.sample_active_off = self.sample_off.clone() + c.n_samples.clone().times(16);
         self.zc_off = (self.sample_active_off.clone() + c.n_samples.clone().times(4)).align8();
         self.zc_pre_off = self.zc_off.clone() + c.n_zc.clone().times(8);
@@ -799,6 +804,7 @@ impl<T> Layout<T> {
             has_old_real: self.has_old_real,
             compiled_dae_mode: self.compiled_dae_mode,
             lambda_off: off(&self.lambda_off)?,
+            dae_cj_off: off(&self.dae_cj_off)?,
             rparam_off: off(&self.rparam_off)?,
             int_off: off(&self.int_off)?,
             iparam_off: off(&self.iparam_off)?,
@@ -2286,6 +2292,7 @@ fn put_layout(o: &mut Vec<u8>, l: &Layout) {
         l.n_states,
         l.n_real_alg,
         l.lambda_off,
+        l.dae_cj_off,
         l.rparam_off,
         l.int_off,
         l.iparam_off,
@@ -2898,6 +2905,7 @@ impl<'a> Reader<'a> {
             n_states: self.u32()?,
             n_real_alg: self.u32()?,
             lambda_off: self.u32()?,
+            dae_cj_off: self.u32()?,
             rparam_off: self.u32()?,
             int_off: self.u32()?,
             iparam_off: self.u32()?,
