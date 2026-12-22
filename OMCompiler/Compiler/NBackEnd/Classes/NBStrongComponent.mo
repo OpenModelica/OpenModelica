@@ -509,10 +509,10 @@ public
     output Integer i;
   algorithm
     i := match comp
-      case SINGLE_COMPONENT()   then BVariable.hash(comp.var) + Equation.hash(comp.eqn);
+      case SINGLE_COMPONENT()   then hashVarEqn(BVariable.hash(comp.var), comp.eqn);
       case MULTI_COMPONENT()    then Equation.hash(Slice.getT(comp.eqn));
-      case SLICED_COMPONENT()   then ComponentRef.hash(comp.var_cref) + Equation.hash(Slice.getT(comp.eqn));
-      case RESIZABLE_COMPONENT()then ComponentRef.hash(comp.var_cref) + Equation.hash(Slice.getT(comp.eqn));
+      case SLICED_COMPONENT()   then hashVarEqn(ComponentRef.hash(comp.var_cref), Slice.getT(comp.eqn));
+      case RESIZABLE_COMPONENT()then hashVarEqn(ComponentRef.hash(comp.var_cref), Slice.getT(comp.eqn));
       case GENERIC_COMPONENT()  then Equation.hash(Slice.getT(comp.eqn));
       case ENTWINED_COMPONENT() then sum(hash(sub_comp) for sub_comp in comp.entwined_slices);
       case ALGEBRAIC_LOOP()     then Tearing.hash(comp.strict);
@@ -522,6 +522,14 @@ public
       then fail();
     end match;
   end hash;
+
+  function hashVarEqn
+    "Continues the hash of the variable with the equation name. The sum of
+    both hashes is the same for x1 = f($RES_2) and x2 = f($RES_1)."
+    input Integer var_hash;
+    input Pointer<Equation> eqn;
+    output Integer i = ComponentRef.hashContinue(Equation.getEqnName(eqn), false, var_hash);
+  end hashVarEqn;
 
   function isEqual
     input StrongComponent comp1;
