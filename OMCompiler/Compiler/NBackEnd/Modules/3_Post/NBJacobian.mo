@@ -76,7 +76,7 @@ protected
   import DataReconciliation = NBDataReconciliation;
   import Differentiate = NBDifferentiate;
   import NBDifferentiate.{DifferentiationArguments, DifferentiationType};
-  import NBEquation.{Equation, Iterator, EquationPointers, EqData};
+  import NBEquation.{Equation, EquationAttributes, Iterator, EquationPointers, EqData};
   import Jacobian = NBackendDAE.BackendDAE;
   import Matching = NBMatching;
   import Partition = NBPartition;
@@ -793,6 +793,7 @@ protected
     // create pDer vars (also filters out discrete vars)
     (res_vars, tmp_vars) := List.splitOnTrue(VariablePointers.toList(partialCandidates), func);
     (tmp_vars, _) := List.splitOnTrue(tmp_vars, function BVariable.isContinuous(staticAsContinuous = staticAsContinuous));
+    comps := neededComponents(comps, res_vars);
 
     for v in res_vars loop
       makeVarTraverse(v, name, pDer_vars_ptr, diff_map, function BVariable.makePDerVar(isTmp = false), staticAsContinuous = staticAsContinuous);
@@ -1701,6 +1702,80 @@ protected
   algorithm
     jacobian := NONE();
   end jacobianNone;
+
+  function neededComponents
+    "Removes the components that no result variable depends on, e.g. the outputs that
+    DAE mode solves explicitly. Their derivatives are not used and can fail to evaluate."
+    input output list<StrongComponent> comps;
+    input list<Pointer<Variable>> res_vars;
+  protected
+    UnorderedSet<ComponentRef> needed = UnorderedSet.new(ComponentRef.hash, ComponentRef.isEqual);
+    list<StrongComponent> acc = {};
+  algorithm
+    for var in res_vars loop
+      addNeededCref(BVariable.getVarName(var), needed);
+    end for;
+    for comp in listReverse(comps) loop
+      // residuals of for-equations have no variable of their own
+      if List.any(StrongComponent.getVariables(comp), function isNeededVar(needed = needed))
+        or List.any(StrongComponent.getEquations(comp), function isNeededResidual(needed = needed)) then
+        acc := comp :: acc;
+        for eqn in StrongComponent.getEquations(comp) loop
+          for cref in Equation.collectCrefs(Pointer.access(eqn), addNeededCref) loop
+            UnorderedSet.add(cref, needed);
+          end for;
+        end for;
+      end if;
+    end for;
+    comps := acc;
+  end neededComponents;
+
+  function addNeededCref extends Slice.filterCref;
+  protected
+    ComponentRef c = ComponentRef.stripSubscriptsAll(cref);
+  algorithm
+    // with the records it is a field of
+    while ComponentRef.isCref(c) loop
+      UnorderedSet.add(c, acc);
+      c := recordOf(c);
+    end while;
+  end addNeededCref;
+
+  function isNeededVar
+    input Pointer<Variable> var;
+    input UnorderedSet<ComponentRef> needed;
+    output Boolean b = false;
+  protected
+    ComponentRef c = ComponentRef.stripSubscriptsAll(BVariable.getVarName(var));
+  algorithm
+    while not b and ComponentRef.isCref(c) loop
+      b := UnorderedSet.contains(c, needed);
+      c := recordOf(c);
+    end while;
+  end isNeededVar;
+
+  function isNeededResidual
+    input Pointer<Equation> eqn;
+    input UnorderedSet<ComponentRef> needed;
+    output Boolean b;
+  algorithm
+    b := match Equation.getAttributes(Pointer.access(eqn))
+      local
+        Pointer<Variable> res_var;
+      case EquationAttributes.EQUATION_ATTRIBUTES(residualVar = SOME(res_var)) then isNeededVar(res_var, needed);
+      else false;
+    end match;
+  end isNeededResidual;
+
+  function recordOf
+    "the record the cref is a field of, or EMPTY"
+    input ComponentRef cref;
+    output ComponentRef rec = ComponentRef.rest(cref);
+  algorithm
+    if not (ComponentRef.isCref(rec) and Type.isRecord(Type.arrayElementType(ComponentRef.nodeType(rec)))) then
+      rec := ComponentRef.EMPTY();
+    end if;
+  end recordOf;
 
   function isDifferentiable
     "Not discrete. A mixed loop is differentiable if only its inner equations are

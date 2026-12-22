@@ -1225,6 +1225,17 @@ public
       // -------------------------------------
 
       // Types: (JACOBIAN)
+      // DAE mode: der(x) is no unknown => $DAE_CJ * D(x), cj is given by the DAE solver
+      case (Expression.CREF(), DifferentiationType.JACOBIAN, _)
+        guard(BVariable.isStateDerivative(var_ptr) and not isJacobianUnknown(exp.cref, diffArguments))
+      algorithm
+        (res, diffArguments) := differentiateComponentRef(Expression.fromCref(
+          BVariable.getPartnerCref(exp.cref, BVariable.getVarState, diffArguments.scalarized)), diffArguments);
+        res := Expression.BINARY(Expression.fromCref(DAE_CJ),
+          if Type.isArray(exp.ty) then Operator.makeScalarArray(exp.ty, NFOperator.Op.MUL, false) else Operator.makeMul(exp.ty), res);
+      then (res, diffArguments);
+
+      // Types: (JACOBIAN)
       // cref in diff_map => get $SEED or $pDER variable from hash table
       case (Expression.CREF(), DifferentiationType.JACOBIAN, SOME(diff_map))
         guard(diffArguments.scalarized)
@@ -1601,6 +1612,8 @@ public
     end for;
     res := Expression.applySubscripts(subs, makeShapedArray(base_ty, listReverse(elem_exps)));
   end differentiateIteratorElement;
+
+  constant ComponentRef DAE_CJ = ComponentRef.CREF(NFInstNode.NodeHandle.VALUE(InstNode.NAME_NODE("$DAE_CJ")), {}, Type.REAL(), NFComponentRef.Origin.CREF, ComponentRef.EMPTY());
 
   function isJacobianUnknown
     "true if the cref has a seed or partial derivative variable in a jacobian"
