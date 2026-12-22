@@ -1,0 +1,227 @@
+// name:   ConvertElementScopes
+// status: correct
+// depends: scripts
+//
+// Uses of a class and its elements through nested classes, imports, short
+// classes and inheritance.
+//
+
+loadString("
+  package ConvertElementScopes
+    model NestedClass
+      Lib.Old s(a = 1);
+
+      model N
+        Real a;
+      end N;
+
+      N n(a = 2);
+      Real x = s.a + n.a;
+    end NestedClass;
+
+    model NamedImport
+      import L = Lib;
+      L.Old s(a = 1);
+      Real x = s.a;
+    end NamedImport;
+
+    model UnqualifiedImport
+      import Lib.*;
+      Old s(a = 1);
+      Real x = s.a;
+      OldEnum e = OldEnum.one;
+      Other o;
+    end UnqualifiedImport;
+
+    model HiddenImport
+      import Lib.*;
+
+      model New
+      end New;
+
+      Old s(a = 1);
+    end HiddenImport;
+
+    model Alias
+      model A = Lib.Old(a = 0);
+      type E = Lib.OldEnum;
+      A s(a = 1, p = 3);
+      E e = E.one;
+      Real x = s.a;
+    end Alias;
+
+    package PackageAlias
+      package L = Lib;
+      L.Old s(a = 1);
+    end PackageAlias;
+
+    model Base
+      Lib.Old s[2](a = {1, 2});
+    end Base;
+
+    model Derived
+      extends Base(s(a = {3, 4}, p = {5, 6}));
+      Real x = s[1].a;
+    end Derived;
+
+    model Wrapper
+      Derived d(s.a = {5, 6});
+      ConvertElementScopes.Alias.A t(a = 1);
+      Real x = d.s[2].a + t.a;
+    end Wrapper;
+
+    model Inherited
+      extends Lib.Old(a = 1);
+    end Inherited;
+
+    model Inherited2 \"a is inherited, except as an iterator\"
+      extends Inherited(a = 2);
+      Real x = a;
+      Real y[2] = {a for a in 1:2};
+    equation
+      for a in 1:2 loop
+        x = y[a];
+      end for;
+      x = a;
+    end Inherited2;
+
+    model Propagate \"a is declared here\"
+      parameter Real a = 1;
+      Lib.Old s(a = a, x(a = 1));
+      Real y = Lib.func(u = a);
+    end Propagate;
+
+    package Constants
+      constant Lib.Old c(a = 1);
+
+      model M
+        Real x = c.a;
+      end M;
+    end Constants;
+
+    model Redeclare
+      extends Base(redeclare Lib.Old s(a = 1, redeclare model M = Alias.A(a = 2)));
+      Real x = Constants.c.a;
+      Real y = s[1].c;
+    end Redeclare;
+
+    model Recursive
+      extends Recursive;
+      Real x = a;
+    end Recursive;
+  end ConvertElementScopes;
+");
+
+runConversionScript(ConvertElementScopes, "scripts/ConvertElementScopes.mos");
+getErrorString();
+list(ConvertElementScopes);
+
+// Result:
+// true
+// true
+// "[<interactive>:97:14-97:22:writable] Warning: c is removed
+// "
+// "package ConvertElementScopes
+//   model NestedClass
+//     Lib.New s(added = true, b = 1);
+//
+//     model N
+//       Real a;
+//     end N;
+//
+//     N n(a = 2);
+//     Real x = s.b + n.a;
+//   end NestedClass;
+//
+//   model NamedImport
+//     import L = Lib;
+//     L.New s(added = true, b = 1);
+//     Real x = s.b;
+//   end NamedImport;
+//
+//   model UnqualifiedImport
+//     import Lib.*;
+//     New s(added = true, b = 1);
+//     Real x = s.b;
+//     NewEnum e = NewEnum.first;
+//     Other o;
+//   end UnqualifiedImport;
+//
+//   model HiddenImport
+//     import Lib.*;
+//
+//     model New
+//     end New;
+//
+//     Lib.New s(added = true, b = 1);
+//   end HiddenImport;
+//
+//   model Alias
+//     model A = Lib.New(added = true, b = 0);
+//     type E = Lib.NewEnum;
+//     A s(q = 2*3, b = 1);
+//     E e = E.first;
+//     Real x = s.b;
+//   end Alias;
+//
+//   package PackageAlias
+//     package L = Lib;
+//     L.New s(added = true, b = 1);
+//   end PackageAlias;
+//
+//   model Base
+//     Lib.New s[2](added = true, b = {1, 2});
+//   end Base;
+//
+//   model Derived
+//     extends Base(s(q = 2*{5, 6}, b = {3, 4}));
+//     Real x = s[1].b;
+//   end Derived;
+//
+//   model Wrapper
+//     Derived d(s.b = {5, 6});
+//     ConvertElementScopes.Alias.A t(b = 1);
+//     Real x = d.s[2].b + t.b;
+//   end Wrapper;
+//
+//   model Inherited
+//     extends Lib.New(added = true, b = 1);
+//   end Inherited;
+//
+//   model Inherited2 \"a is inherited, except as an iterator\"
+//     extends Inherited(b = 2);
+//     Real x = b;
+//     Real y[2] = {a for a in 1:2};
+//   equation
+//     for a in 1:2 loop
+//       x = y[a];
+//     end for;
+//     x = b;
+//   end Inherited2;
+//
+//   model Propagate \"a is declared here\"
+//     parameter Real a = 1;
+//     Lib.New s(added = true, b = a, x(a = 1));
+//     Real y = Lib.func(v = a);
+//   end Propagate;
+//
+//   package Constants
+//     constant Lib.New c(added = true, b = 1);
+//
+//     model M
+//       Real x = c.b;
+//     end M;
+//   end Constants;
+//
+//   model Redeclare
+//     extends Base(redeclare Lib.New s(added = true, b = 1, redeclare model N = Alias.A(b = 2)));
+//     Real x = Constants.c.b;
+//     Real y = s[1].c;
+//   end Redeclare;
+//
+//   model Recursive
+//     extends Recursive;
+//     Real x = a;
+//   end Recursive;
+// end ConvertElementScopes;"
+// endResult
