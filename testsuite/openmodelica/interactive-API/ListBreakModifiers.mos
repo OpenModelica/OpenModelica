@@ -1,0 +1,54 @@
+// name: ListBreakModifiers
+// keywords: list, saveTotalModel, selective model extension, break
+// status: correct
+//
+
+loadString("
+package P
+  connector C
+    Real e;
+    flow Real f;
+  end C;
+
+  model S
+    C c;
+  end S;
+
+  model B
+    S s, t;
+    C a[2], b[2];
+  equation
+    connect(a[1], b[1]);
+    connect(a[2], b[2]);
+  end B;
+
+  model M
+    extends B(break s, break connect(a[1], b[1]), t(c(e(start = 1))));
+  end M;
+end P;
+"); getErrorString();
+list(P.M); getErrorString();
+saveTotalModel("ListBreakModifiers.total.mo", P.M); getErrorString();
+clear();
+loadFile("ListBreakModifiers.total.mo"); getErrorString();
+list(P.M); getErrorString();
+remove("ListBreakModifiers.total.mo");
+
+// Result:
+// true
+// ""
+// "model M
+//   extends B(break s, break connect(a[1], b[1]), t(c(e(start = 1))));
+// end M;"
+// ""
+// true
+// ""
+// true
+// true
+// ""
+// "model M
+//   extends B(break s, break connect(a[1], b[1]), t(c(e(start = 1))));
+// end M;"
+// ""
+// true
+// endResult

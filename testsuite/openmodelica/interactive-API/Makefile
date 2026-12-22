@@ -147,6 +147,7 @@ isReplaceable.mos \
 Issue7544.mos \
 Issue7706.mos \
 ListAnnotation.mos \
+ListBreakModifiers.mos \
 ListExpressions.mos \
 ListImport.mos \
 ListMultilineComment.mos \
