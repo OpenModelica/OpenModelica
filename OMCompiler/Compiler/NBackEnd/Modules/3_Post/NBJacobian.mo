@@ -1705,67 +1705,111 @@ protected
 
   function neededComponents
     "Removes the components that no result variable depends on, e.g. the outputs that
-    DAE mode solves explicitly. Their derivatives are not used and can fail to evaluate."
+    DAE mode solves explicitly. Their derivatives are not used and can fail to evaluate.
+    The components can be of several partitions, so they need not be in evaluation order."
     input output list<StrongComponent> comps;
     input list<Pointer<Variable>> res_vars;
   protected
-    UnorderedSet<ComponentRef> needed = UnorderedSet.new(ComponentRef.hash, ComponentRef.isEqual);
-    list<StrongComponent> acc = {};
+    array<StrongComponent> arr = listArray(comps);
+    array<Boolean> needed = arrayCreate(arrayLength(arr), false);
+    UnorderedMap<ComponentRef, Slice.IntLst> defs = UnorderedMap.new<Slice.IntLst>(ComponentRef.hash, ComponentRef.isEqual);
+    UnorderedSet<ComponentRef> done = UnorderedSet.new(ComponentRef.hash, ComponentRef.isEqual);
+    Pointer<list<Integer>> stack = Pointer.create({});
+    list<Integer> rest;
+    Integer i;
   algorithm
-    for var in res_vars loop
-      addNeededCref(BVariable.getVarName(var), needed);
-    end for;
-    for comp in listReverse(comps) loop
+    for i in 1:arrayLength(arr) loop
+      for var in StrongComponent.getVariables(arr[i]) loop
+        addDefinition(BVariable.getVarName(var), i, defs);
+      end for;
       // residuals of for-equations have no variable of their own
-      if List.any(StrongComponent.getVariables(comp), function isNeededVar(needed = needed))
-        or List.any(StrongComponent.getEquations(comp), function isNeededResidual(needed = needed)) then
-        acc := comp :: acc;
-        for eqn in StrongComponent.getEquations(comp) loop
-          for cref in Equation.collectCrefs(Pointer.access(eqn), addNeededCref) loop
-            UnorderedSet.add(cref, needed);
-          end for;
-        end for;
-      end if;
+      for eqn in allEquations(arr[i]) loop
+        addResidualDefinition(eqn, i, defs);
+      end for;
     end for;
-    comps := acc;
+    for var in res_vars loop
+      markNeeded(BVariable.getVarName(var), defs, done, needed, stack);
+    end for;
+    while not listEmpty(Pointer.access(stack)) loop
+      i :: rest := Pointer.access(stack);
+      Pointer.update(stack, rest);
+      for eqn in allEquations(arr[i]) loop
+        for cref in Equation.collectCrefs(Pointer.access(eqn), collectCref) loop
+          markNeeded(cref, defs, done, needed, stack);
+        end for;
+      end for;
+    end while;
+    comps := list(arr[i] for i guard needed[i] in 1:arrayLength(arr));
   end neededComponents;
 
-  function addNeededCref extends Slice.filterCref;
+  function allEquations
+    "all equations of the component, also the inner equations of an algebraic loop"
+    input StrongComponent comp;
+    output list<Pointer<Equation>> eqns;
+  algorithm
+    eqns := match comp
+      case StrongComponent.ALGEBRAIC_LOOP() then listAppend(Tearing.getResidualEqns(comp.strict),
+        List.flatten(list(allEquations(c) for c in arrayList(comp.strict.innerEquations))));
+      case StrongComponent.ALIAS() then allEquations(comp.original);
+      else StrongComponent.getEquations(comp);
+    end match;
+  end allEquations;
+
+  function addDefinition
+    input ComponentRef cref;
+    input Integer comp;
+    input UnorderedMap<ComponentRef, Slice.IntLst> defs;
   protected
     ComponentRef c = ComponentRef.stripSubscriptsAll(cref);
   algorithm
-    // with the records it is a field of
+    // also under the records it is a field of
     while ComponentRef.isCref(c) loop
-      UnorderedSet.add(c, acc);
+      UnorderedMap.add(c, comp :: UnorderedMap.getOrDefault(c, defs, {}), defs);
       c := recordOf(c);
     end while;
-  end addNeededCref;
+  end addDefinition;
 
-  function isNeededVar
-    input Pointer<Variable> var;
-    input UnorderedSet<ComponentRef> needed;
-    output Boolean b = false;
-  protected
-    ComponentRef c = ComponentRef.stripSubscriptsAll(BVariable.getVarName(var));
-  algorithm
-    while not b and ComponentRef.isCref(c) loop
-      b := UnorderedSet.contains(c, needed);
-      c := recordOf(c);
-    end while;
-  end isNeededVar;
-
-  function isNeededResidual
+  function addResidualDefinition
     input Pointer<Equation> eqn;
-    input UnorderedSet<ComponentRef> needed;
-    output Boolean b;
+    input Integer comp;
+    input UnorderedMap<ComponentRef, Slice.IntLst> defs;
   algorithm
-    b := match Equation.getAttributes(Pointer.access(eqn))
+    _ := match Equation.getAttributes(Pointer.access(eqn))
       local
         Pointer<Variable> res_var;
-      case EquationAttributes.EQUATION_ATTRIBUTES(residualVar = SOME(res_var)) then isNeededVar(res_var, needed);
-      else false;
+      case EquationAttributes.EQUATION_ATTRIBUTES(residualVar = SOME(res_var)) algorithm
+        addDefinition(BVariable.getVarName(res_var), comp, defs);
+      then ();
+      else ();
     end match;
-  end isNeededResidual;
+  end addResidualDefinition;
+
+  function markNeeded
+    "marks the components that define the cref or a record it is a field of"
+    input ComponentRef cref;
+    input UnorderedMap<ComponentRef, Slice.IntLst> defs;
+    input UnorderedSet<ComponentRef> done;
+    input array<Boolean> needed;
+    input Pointer<list<Integer>> stack;
+  protected
+    ComponentRef c = ComponentRef.stripSubscriptsAll(cref);
+  algorithm
+    while ComponentRef.isCref(c) and not UnorderedSet.contains(c, done) loop
+      UnorderedSet.add(c, done);
+      for i in UnorderedMap.getOrDefault(c, defs, {}) loop
+        if not needed[i] then
+          arrayUpdate(needed, i, true);
+          Pointer.update(stack, i :: Pointer.access(stack));
+        end if;
+      end for;
+      c := recordOf(c);
+    end while;
+  end markNeeded;
+
+  function collectCref extends Slice.filterCref;
+  algorithm
+    UnorderedSet.add(cref, acc);
+  end collectCref;
 
   function recordOf
     "the record the cref is a field of, or EMPTY"
