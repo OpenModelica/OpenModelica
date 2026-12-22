@@ -74,8 +74,8 @@ import CevalFunction;
 import CevalScriptBackend;
 import ClassInf;
 import ClassLoader;
+import Codegen;
 import CodegenWasmJit;
-import CodegenWasmJitFunctions;
 import Config;
 import DAEUtil;
 import Debug;
@@ -186,7 +186,7 @@ algorithm
 
   // The objects of a lowered model link with the lld of the installation.
   if Config.simCodeLowered() then
-    linked := CodegenWasmJit.linkModel(fileprefix, workingDir, fileLOG);
+    linked := Codegen.linkModel(fileprefix, workingDir, fileLOG);
   end if;
   if linked == 1 then
     if System.systemCall(s_call, if isWindows then "" else fileLOG) <> 0 then
@@ -500,8 +500,8 @@ algorithm
       names := m.name :: names;
       if not listEmpty(PackageManagement.versionsThatProvideTheWanted(m.name, m.version, printError = false)) then
         (ok, dirs) := PackageManagement.installPackage(m.name, m.version, exactMatch,
-          wasmABI = CodegenWasmJitFunctions.prebuiltExternalsABI());
-        CodegenWasmJitFunctions.precompilePrebuiltModules(dirs);
+          wasmABI = CodegenWasmJit.prebuiltExternalsABI());
+        CodegenWasmJit.precompilePrebuiltModules(dirs);
         installed := ok or installed;
       end if;
     end if;
@@ -1220,7 +1220,7 @@ algorithm
         end if;
         Print.clearBuf();
         SymbolTable.setAbsyn(p);
-        CodegenWasmJitFunctions.precompilePrebuiltModules(PackageManagement.installMissingWasmOfLoaded(list(AbsynUtil.classFilename(c) for c in p.classes), CodegenWasmJitFunctions.prebuiltExternalsABI()));
+        CodegenWasmJit.precompilePrebuiltModules(PackageManagement.installMissingWasmOfLoaded(list(AbsynUtil.classFilename(c) for c in p.classes), CodegenWasmJit.prebuiltExternalsABI()));
         execStat("loadModel("+AbsynUtil.pathString(path)+")");
       then
         Values.BOOL(b);

@@ -203,7 +203,7 @@ impl Loaded {
 
 /// The FMI platform tuple naming the `.cwasm` this machine can deserialize.
 fn platform() -> Option<&'static str> {
-    super::native_fmu::host_platform().map(|p| p.fmi)
+    super::Codegen::platform::host_platform().map(|p| p.fmi)
 }
 
 /// Load the artifact out of a directory of files.

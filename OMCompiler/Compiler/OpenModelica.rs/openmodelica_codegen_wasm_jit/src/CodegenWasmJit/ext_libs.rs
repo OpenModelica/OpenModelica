@@ -267,7 +267,7 @@ fn compile_include_tu(
     std::fs::create_dir_all(&dir).map_err(|_| "CodegenWasmJit: cannot create a temporary directory")?;
     let tu = dir.join(format!("{prefix}_includes.c"));
     let out = dir.join(format!("{prefix}_includes.wasm"));
-    let preamble = openmodelica_wasm_jit::model::INCLUDE_PREAMBLE;
+    let preamble = openmodelica_external_c::INCLUDE_PREAMBLE;
     std::fs::write(&tu, [preamble, &includes.join("\n"), "\n", wrappers].concat())
         .map_err(|_| "CodegenWasmJit: cannot write the external \"C\" translation unit")?;
 
@@ -276,12 +276,12 @@ fn compile_include_tu(
         .arg(format!("--sysroot={}", sysroot.display()))
         .args(["-Wl,--export-all", "-Wl,--allow-undefined"]);
     // Only the preprocessor part of `--cflags`: the rest is host code generation.
-    cmd.args(openmodelica_wasm_jit::model::cflags_cpp_args(cflags));
+    cmd.args(openmodelica_external_c::cflags_cpp_args(cflags));
     // Compiled in a temporary directory, so `#include "x.h"` needs the model's own.
     if let Ok(cwd) = std::env::current_dir() {
         cmd.arg("-I").arg(cwd);
     }
-    for dir in openmodelica_wasm_jit::model::omc_c_include_dirs() {
+    for dir in openmodelica_external_c::omc_c_include_dirs() {
         cmd.arg("-I").arg(dir);
     }
     // `IncludeDirectory` annotations, already `-I"..."` strings.
@@ -304,7 +304,7 @@ fn compile_include_tu(
     if !output.status.success() {
         notes.push(format!(
             "the `Include` C sources did not compile for the wasm target:\n{}\n{}",
-            openmodelica_wasm_jit::model::command_line(&cmd),
+            openmodelica_external_c::command_line(&cmd),
             String::from_utf8_lossy(&output.stderr)
         ));
         return Ok(None);
@@ -670,7 +670,7 @@ pub(crate) fn c_model_libraries(
         .collect();
     let mut sources: Vec<String> = unit
         .map(|u| {
-            u.strip_prefix(openmodelica_wasm_jit::model::INCLUDE_PREAMBLE)
+            u.strip_prefix(openmodelica_external_c::INCLUDE_PREAMBLE)
                 .unwrap_or(&u)
                 .to_string()
         })
@@ -786,10 +786,10 @@ fn native_externals(
     ext: &ExtLibraries,
     notes: &mut Vec<String>,
 ) -> Result<Option<ExtLibrary>> {
-    use openmodelica_wasm_jit::model::{EXT_CALL_PREFIX, EXT_REC_PREFIX, ExtArchives, ExtIncludes};
+    use openmodelica_external_c::{EXT_CALL_PREFIX, EXT_REC_PREFIX, ExtArchives, ExtIncludes};
     let mut by_name: HashMap<String, ExtCallSig> = HashMap::default();
     for f in lst(&sim_code.modelInfo.functions) {
-        if let Ok(sig) = crate::CodegenWasmJitFunctions::external_import_sig(f) {
+        if let Ok(sig) = Codegen::external_import_sig(f) {
             by_name.insert(sig.name.clone(), sig);
         }
     }
@@ -832,7 +832,7 @@ fn native_externals(
         .map(absolute)
         .collect();
     let built = if !sources.is_empty() {
-        let structs = crate::CodegenWasmJitFunctions::external_struct_sources(&sim_code.recordDecls, &sigs)?;
+        let structs = Codegen::external_struct_sources(&sim_code.recordDecls, &sigs)?;
         let includes = ExtIncludes {
             sources: std::iter::once(structs.prelude)
                 .chain(sources)
@@ -895,9 +895,10 @@ fn native_externals(
 /// `marshal::USERTAB`, so a native `Include` can define it.
 #[cfg(not(target_arch = "wasm32"))]
 fn native_stub(entries: &[(String, usize)], sigs: &[ExtCallSig], table: &str) -> Result<Vec<u8>> {
-    use openmodelica_wasm_jit::sig::{ExtLang, WTy};
+    use openmodelica_external_c::{ExtLang, WTy};
+    use wasm_encoder as we;
     use we::Instruction as I;
-    let val = |t: &openmodelica_wasm_jit::sig::SigTy| match t.wty() {
+    let val = |t: &openmodelica_external_c::SigTy| match t.wty() {
         WTy::I32 => we::ValType::I32,
         WTy::F64 => we::ValType::F64,
     };
@@ -958,7 +959,7 @@ fn native_stub(entries: &[(String, usize)], sigs: &[ExtCallSig], table: &str) ->
         .iter()
         .map(|(sym, index)| {
             let fs = &fn_sigs[*index];
-            let wty = |t: &openmodelica_wasm_jit::sig::SigTy| t.wty();
+            let wty = |t: &openmodelica_external_c::SigTy| t.wty();
             (
                 sym.as_str(),
                 *index as u32 + 2,
@@ -1029,5 +1030,10 @@ fn native_stub(entries: &[(String, usize)], sigs: &[ExtCallSig], table: &str) ->
             name: NATIVES_SECTION.into(),
             data: table.as_bytes().into(),
         });
-    Ok(add_dylink0_sized(&m.finish(), 8 * slots + table.len() as u32, 3, 0))
+    Ok(Codegen::add_dylink0_sized(
+        &m.finish(),
+        8 * slots + table.len() as u32,
+        3,
+        0,
+    ))
 }

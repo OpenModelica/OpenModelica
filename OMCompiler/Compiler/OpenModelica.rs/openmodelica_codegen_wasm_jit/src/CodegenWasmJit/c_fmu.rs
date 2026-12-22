@@ -4,6 +4,7 @@
 
 use super::c_model::CModel;
 use super::*;
+use Codegen::platform;
 
 /// The FMU runtime without the `__c_longjmp` tag import that wasm-ld leaves in
 /// a PIC module that also defines the tag: the component linker cannot bind a
@@ -352,13 +353,13 @@ fn compile_for_host(
     component: &[u8],
     bare: bool,
 ) -> Option<std::sync::Arc<openmodelica_fmi_driver::component::WasmArtifact>> {
-    let host = native_fmu::host_platform()?;
+    let host = platform::host_platform()?;
     // An unzipped export is for this omc: compiling here means the runs that
     // follow take the live component rather than each compiling it again.
     if !bare
         && !requested_native_platforms()
             .iter()
-            .any(|n| native_fmu::lookup(n).is_some_and(|p| p.fmi == host.fmi))
+            .any(|n| platform::lookup(n).is_some_and(|p| p.fmi == host.fmi))
     {
         return None;
     }
@@ -379,10 +380,10 @@ fn compile_for_host(_component: &[u8], _bare: bool) -> Option<()> {
 #[cfg(all(feature = "artifact", not(target_arch = "wasm32")))]
 fn host_cwasm(
     host: Option<&std::sync::Arc<openmodelica_fmi_driver::component::WasmArtifact>>,
-    platform: &native_fmu::Platform,
+    platform: &platform::Platform,
     component: &[u8],
 ) -> Result<Vec<u8>> {
-    match host.filter(|_| native_fmu::host_platform().is_some_and(|h| h.fmi == platform.fmi)) {
+    match host.filter(|_| platform::host_platform().is_some_and(|h| h.fmi == platform.fmi)) {
         Some(a) => a.serialize().map_err(|e| {
             record_error(format!(
                 "CodegenWasmJit: serializing the artifact for {}: {e}",
@@ -395,7 +396,7 @@ fn host_cwasm(
 }
 
 #[cfg(not(all(feature = "artifact", not(target_arch = "wasm32"))))]
-fn host_cwasm(_host: Option<&()>, platform: &native_fmu::Platform, component: &[u8]) -> Result<Vec<u8>> {
+fn host_cwasm(_host: Option<&()>, platform: &platform::Platform, component: &[u8]) -> Result<Vec<u8>> {
     native_fmu::precompile(component, platform)
 }
 
@@ -413,19 +414,15 @@ fn add_native_platforms(
     #[cfg(not(all(feature = "artifact", not(target_arch = "wasm32"))))] host: Option<&()>,
 ) -> Result<()> {
     for name in requested_native_platforms() {
-        let Some(platform) = native_fmu::lookup(&name) else {
+        let Some(platform) = platform::lookup(&name) else {
             record_error(format!(
                 "CodegenWasmJit: `{name}` is not a platform a wasm FMU can be built for. \
                  Available: {}.",
-                native_fmu::PLATFORMS
-                    .iter()
-                    .map(|p| p.fmi)
-                    .collect::<Vec<_>>()
-                    .join(", ")
+                platform::PLATFORMS.iter().map(|p| p.fmi).collect::<Vec<_>>().join(", ")
             ));
             return Err("CodegenWasmJit: unknown FMU platform");
         };
-        let dir = native_fmu::fmi_dir(platform, version);
+        let dir = platform::fmi_dir(platform, version);
         let Some(loader) = native_fmu::loader(platform) else {
             record_error(format!(
                 "CodegenWasmJit: this omc has no FMI loader library for `{}`, so an FMU \
@@ -439,7 +436,7 @@ fn add_native_platforms(
         };
         let cwasm = host_cwasm(host, platform, component)?;
         entries.push((
-            format!("binaries/{dir}/{}", native_fmu::loader_file_name(platform, model_id)),
+            format!("binaries/{dir}/{}", platform::loader_file_name(platform, model_id)),
             loader,
         ));
         entries.push((format!("binaries/{dir}/{model_id}.cwasm"), cwasm));

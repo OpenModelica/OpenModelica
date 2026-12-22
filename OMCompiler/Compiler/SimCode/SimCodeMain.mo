@@ -71,6 +71,7 @@ import CCodegen;
 import CppCodegen;
 import FMUExport;
 import FMUExportC;
+import Codegen;
 import CodegenWasmJit;
 import Config;
 import DAEMode;
@@ -463,7 +464,7 @@ algorithm
   System.realtimeAccumulate(templatesClock);
   System.realtimeTick(compileClock);
   if Config.simCodeLowered() then
-    CodegenWasmJit.nativeCompileAccumulate(compileClock);
+    Codegen.nativeCompileAccumulate(compileClock);
   else
     System.realtimeAccumulate(compileClock);
   end if;
@@ -577,7 +578,7 @@ algorithm
         lowered := Config.simCodeLowered();
         objects := {};
         if lowered then
-          objects := CodegenWasmJit.nativeEquations(simCode, guid, linearModelCode(simCode), Config.simCodeTargetName());
+          objects := Codegen.nativeEquations(simCode, guid, linearModelCode(simCode), Config.simCodeTargetName());
           writeExternalFunctionsFile(simCode);
           for str in objects loop
             generatedObjects := AvlSetString.add(generatedObjects, str + "\n");
@@ -1141,7 +1142,7 @@ algorithm
         guid := System.getUUIDStr();
         FMUExport.translateModelDescription(simCode, guid, FMUVersion, FMUType, {});
         if not stringEmpty(Flags.getConfigString(Flags.FMU_NATIVE_PLATFORMS)) then
-          CodegenWasmJit.nativeFmu(simCode, guid, linearModelCode(simCode), FMUType, fmutmp);
+          Codegen.nativeFmu(simCode, guid, linearModelCode(simCode), FMUType, fmutmp);
           ExecStat.execStat("FMU binaries of " + Flags.getConfigString(Flags.FMU_NATIVE_PLATFORMS));
         end if;
         finishFMUDirectory(simCode, program, fmutmp, FMUVersion);
@@ -1766,7 +1767,7 @@ algorithm
   resultValues := List.appendElt(("timeFrontend", Values.REAL(timeFrontend)), resultValues);
   if Config.simCodeLowered() then
     // The native code compiled with the templates is compile time.
-    timeNativeCompile := CodegenWasmJit.nativeCompileTick();
+    timeNativeCompile := Codegen.nativeCompileTick();
     resultValues := list(match v
         local Real t;
         case ("timeTemplates", Values.REAL(t)) then ("timeTemplates", Values.REAL(t - timeNativeCompile));

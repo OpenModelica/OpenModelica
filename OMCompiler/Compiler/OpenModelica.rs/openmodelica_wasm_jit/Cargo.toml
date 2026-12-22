@@ -4,9 +4,10 @@ version = "0.1.0"
 edition = "2024"
 
 [dependencies]
-# Frontend-free wasm-signature types (sig module), all targets.
 arcstr.workspace = true
 wasm-encoder.workspace = true
+# Signatures of the external functions that the hosts call.
+openmodelica_external_c.workspace = true
 openmodelica_sim_meta.workspace = true
 # host builtins: Result, cancel::check_cancel.
 metamodelica.workspace = true

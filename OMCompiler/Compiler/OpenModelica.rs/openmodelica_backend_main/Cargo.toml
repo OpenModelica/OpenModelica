@@ -27,6 +27,7 @@ openmodelica_simcode_types.workspace = true
 openmodelica_codegen_fmu = { workspace = true, optional = true }
 openmodelica_codegen_fmu_c = { workspace = true, optional = true }
 openmodelica_codegen_c = { workspace = true, optional = true }
+openmodelica_codegen.workspace = true
 openmodelica_codegen_wasm_jit.workspace = true
 openmodelica_codegen_cpp = { workspace = true, optional = true }
 openmodelica_dump_extra.workspace = true
@@ -66,7 +67,7 @@ codegen_fmu_c = ["dep:openmodelica_codegen_fmu_c", "codegen_fmu", "codegen_c"]
 # `engine-wasmer` switches the native build to wasmer (benchmarking) and is
 # required for a wasm build. See openmodelica_codegen_wasm_jit.
 engine-wasmer = ["openmodelica_codegen_wasm_jit/engine-wasmer"]
-llvm = ["openmodelica_codegen_wasm_jit/llvm"]
+llvm = ["openmodelica_codegen/llvm"]
 
 # Enable the native ZeroMQ interactive server (Main.rs uses ZeroMQ.rs). The
 # `zeromq` feature builds libzmq from source, which has no wasm target, so it

@@ -69,7 +69,9 @@ members = [
   "openmodelica_codegen_fmu",
   "openmodelica_codegen_fmu_c",
   "openmodelica_codegen_cpp",
+  "openmodelica_codegen",
   "openmodelica_codegen_wasm_jit",
+  "openmodelica_external_c",
   "openmodelica_wasm_jit",
   "openmodelica_backend_main",
   "openmodelica_scripting_qt",
@@ -155,9 +157,9 @@ serde_json = "1"
 # openmodelica_util. zmq-sys locates libzmq via the LIBZMQ_*_DIR env vars set
 # in .cargo/config.toml (this image has no libzmq.pc).
 zmq = "0.10"
-# WebAssembly JIT backend for the `wasm-jit` simCodeTarget
-# (openmodelica_codegen_wasm_jit): wasm-encoder emits the module, which an
-# engine below JIT-compiles and runs in-process.
+# wasm-encoder emits the module of the `wasm-jit` simCodeTarget
+# (openmodelica_codegen), which an engine below JIT-compiles and runs in-process
+# (openmodelica_codegen_wasm_jit).
 wasm-encoder = "0.263"
 # Engine backends for the wasm-jit target, selected by feature/target in
 # openmodelica_codegen_wasm_jit: wasmtime (native default, fastest cranelift),
@@ -175,6 +177,8 @@ wasmtime = { version = "50", default-features = false, features = [
 wasmer = { version = "7.4", default-features = false, features = ["std", "wat"] }
 openmodelica_wasm_jit = { path = "openmodelica_wasm_jit" }
 openmodelica_codegen_wasm_jit = { path = "openmodelica_codegen_wasm_jit" }
+openmodelica_codegen = { path = "openmodelica_codegen" }
+openmodelica_external_c = { path = "openmodelica_external_c" }
 # Cycle-collecting garbage collector for reference cycles closed through
 # mutable cells (Mutable/Pointer). Only the `unsync` half is used: MetaModelica
 # payloads are deliberately not Send (Rc-based arrays, non-Send callbacks), so

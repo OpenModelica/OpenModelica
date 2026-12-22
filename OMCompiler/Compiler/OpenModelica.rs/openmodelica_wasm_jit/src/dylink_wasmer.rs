@@ -9,6 +9,7 @@
 use std::collections::HashMap;
 use std::sync::{Arc, OnceLock};
 
+use openmodelica_external_c::{EXT_ADDR_PREFIX, EXT_CALL_PREFIX, EXT_REC_PREFIX};
 use wasmer::{
     AsStoreMut, AsStoreRef, Extern, Function, FunctionEnv, FunctionEnvMut, FunctionType, Global, Imports, Instance,
     Memory, MemoryType, Module, Pages, RuntimeError, Store, Table, TableType, Type, TypedFunction, Value,
@@ -60,16 +61,16 @@ impl Linked {
     /// `name`, else its `Include` wrapper: the call one for a macro, or what the
     /// address one points at.
     pub fn func_or_addr(&self, store: &mut impl AsStoreMut, name: &str) -> Option<Function> {
-        if let Some(f) = self.funcs.get(&format!("{}{name}", crate::model::EXT_REC_PREFIX)) {
+        if let Some(f) = self.funcs.get(&format!("{}{name}", EXT_REC_PREFIX)) {
             return Some(f.clone());
         }
         if let Some(f) = self.funcs.get(name) {
             return Some(f.clone());
         }
-        if let Some(f) = self.funcs.get(&format!("{}{name}", crate::model::EXT_CALL_PREFIX)) {
+        if let Some(f) = self.funcs.get(&format!("{}{name}", EXT_CALL_PREFIX)) {
             return Some(f.clone());
         }
-        let w = self.funcs.get(&format!("{}{name}", crate::model::EXT_ADDR_PREFIX))?;
+        let w = self.funcs.get(&format!("{}{name}", EXT_ADDR_PREFIX))?;
         let w: TypedFunction<(), i32> = w.typed(&*store).ok()?;
         // Slot 0 is the null function pointer: the sources only declared it.
         match w.call(&mut *store).ok()? {

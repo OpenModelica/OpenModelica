@@ -346,8 +346,8 @@ set(OMC_MM_BACKEND_SOURCES
     ${CMAKE_CURRENT_SOURCE_DIR}/SimCode/FMUExport.mo
     ${CMAKE_CURRENT_SOURCE_DIR}/SimCode/FMUExportC.mo
     ${CMAKE_CURRENT_SOURCE_DIR}/SimCode/CCodegen.mo
+    ${CMAKE_CURRENT_SOURCE_DIR}/SimCode/Codegen.mo
     ${CMAKE_CURRENT_SOURCE_DIR}/SimCode/CodegenWasmJit.mo
-    ${CMAKE_CURRENT_SOURCE_DIR}/SimCode/CodegenWasmJitFunctions.mo
     ${CMAKE_CURRENT_SOURCE_DIR}/SimCode/CppCodegen.mo
     ${CMAKE_CURRENT_SOURCE_DIR}/SimCode/ParamDeps.mo
     ${CMAKE_CURRENT_SOURCE_DIR}/SimCode/SerializeFmuInit.mo
