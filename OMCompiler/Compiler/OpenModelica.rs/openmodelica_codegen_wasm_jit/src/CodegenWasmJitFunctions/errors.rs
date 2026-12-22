@@ -137,7 +137,7 @@ pub(super) fn math_domain(name: &str) -> Option<Domain> {
     }
 }
 
-/// C's `daeExpCall` guard (`CodegenCFunctions.tpl`): evaluate `arg` into a temp,
+/// C's guard of a call (`CCodegen/exp_call.rs`): evaluate `arg` into a temp,
 /// assert its domain, leave it on the stack for the caller's call.
 pub(super) fn emit_math_domain_guard(
     ctx: &mut FnCtx,

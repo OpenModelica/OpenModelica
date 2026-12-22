@@ -1,18 +1,17 @@
 // mmtorust-replaces: modelDescription translateModelDescription lsDaeManifest terminalsAndIcons
 // mmtorust-replaces: simulationFlagsJson defFile
 // mmtorust-replaces: numberOfEventIndicators
-// mmtorust-exports: buildDescription write_file model_name_prefix
+// mmtorust-exports: buildDescription model_name_prefix
 
 use super::*;
 use arcstr::ArcStr;
 use metamodelica::{List, Real, Ref, Result};
 use openmodelica_ast::Absyn;
 use openmodelica_backend_types::BackendDAE;
-use openmodelica_codegen_util::CodegenUtil;
 use openmodelica_codegen_util::SimCodeCodegenUtil as U;
 use openmodelica_frontend_types::{ClassInf, DAE};
 use openmodelica_simcode_types::{SimCode, SimCodeFunction, SimCodeVar};
-use openmodelica_tpl::Tpl::{self, TextWriter};
+use openmodelica_text_writer::{TextWriter, push_int, write_file};
 use openmodelica_util::{Config, FMI, Flags, Settings, System, Util};
 use std::collections::HashMap;
 use std::format;
@@ -163,12 +162,6 @@ pub fn buildDescription(sc: &Ref<SimCode::SimCode>, source_files: &List<ArcStr>)
     Ok(w.out)
 }
 
-/// Tpl.textFile of a text.
-pub fn write_file(path: &str, text: String) -> Result<()> {
-    Tpl::textFile(Tpl::stringText(text.into()), path.into())
-}
-
-/// CodegenUtilSimulation.modelNamePrefix.
 pub fn model_name_prefix(sc: &Ref<SimCode::SimCode>) -> ArcStr {
     System::makeC89Identifier(sc.fileNamePrefix.clone())
 }
@@ -517,11 +510,7 @@ fn is_dummy_ident(cr: &DAE::ComponentRef) -> bool {
     matches!(cr, DAE::ComponentRef::CREF_IDENT { ident, subscriptLst, .. } if ident == "$dummy" && subscriptLst.is_empty())
 }
 
-fn cref_str(cr: &Ref<DAE::ComponentRef>) -> Result<ArcStr> {
-    Tpl::textString(CodegenUtil::crefStr(Tpl::emptyTxt(), cr)?)
-}
-
-/// ` name="value"` for a constant (CodegenUtil.initValXml), a Real one if
+/// ` name="value"` for a constant, a Real one if
 /// `real_only`.
 fn constant_attr(w: &mut TextWriter, name: &str, e: &Option<Ref<DAE::Exp>>, real_only: bool) {
     use DAE::Exp as E;
@@ -1205,7 +1194,7 @@ impl<'a> Md<'a> {
             }
             _ => {
                 w.lit("<!-- UNKNOWN_TYPE ");
-                w.s(&cref_str(&v.name)?);
+                w.s(&U::cref_str(&v.name)?);
                 w.lit(" -->");
             }
         }
@@ -1221,7 +1210,7 @@ impl<'a> Md<'a> {
             DAE::Type::T_ENUMERATION { .. } => "Enumeration",
             _ => {
                 w.lit("<!-- UNKNOWN_ARRAY_TYPE ");
-                w.s(&cref_str(&v.name)?);
+                w.s(&U::cref_str(&v.name)?);
                 w.lit(" -->");
                 return Ok(());
             }
@@ -1503,7 +1492,7 @@ fn dimensions(u: &SimCode::BaseUnit) -> String {
             if i > 0 {
                 out.push('.');
             }
-            Tpl::push_int(&mut out, *e as i64);
+            push_int(&mut out, *e as i64);
         }
     }
     out

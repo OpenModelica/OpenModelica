@@ -375,7 +375,7 @@ pub const MODEL_FNS: &[&str] = &[
     "functionNextTimeEvent",
 ];
 
-/// The clock a model entry point runs under, where `CodegenC.tpl` ticks one inside
+/// The clock a model entry point runs under, where the C code ticks one inside
 /// the generated function of the same name. `None` leaves the call unmeasured, as
 /// every entry point is once the clocks are off.
 fn model_fn_clock(name: &str) -> Option<usize> {
@@ -2033,7 +2033,7 @@ pub(crate) fn check_nls(e: &dyn SimEngine, sim_data: u32, layout: &SimLayout) ->
     Ok(())
 }
 
-/// C's `equationNonlinear` (`CodegenC.tpl`) after a non-converged
+/// The C code of a nonlinear system after a non-converged
 /// `solve_nonlinear_system`. The flag carries `equationIndex + 1`; C's raised error
 /// is the caller's `Err` (or, in an integrator residual, `IRES = -1`).
 fn report_nls_failure(e: &dyn SimEngine, sim_data: u32, layout: &SimLayout) {

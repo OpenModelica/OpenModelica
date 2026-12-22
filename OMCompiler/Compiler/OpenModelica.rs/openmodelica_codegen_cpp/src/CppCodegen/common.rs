@@ -9,7 +9,7 @@ use openmodelica_frontend_types::{ClassInf, DAE};
 use openmodelica_simcode_types::SimCode;
 use openmodelica_simcode_types::SimCodeFunction::Context;
 use openmodelica_simcode_types::SimCodeVar;
-use openmodelica_tpl::Tpl::{TextWriter, push_int};
+use openmodelica_text_writer::{TextWriter, push_int};
 use openmodelica_util::{Flags, System};
 use std::format;
 
@@ -964,51 +964,4 @@ pub(crate) fn equation_index(eq: &SimCode::SimEqSystem) -> Result<i32> {
         #[allow(unreachable_patterns)]
         _ => return unsupported("equationIndex failed".into()),
     })
-}
-
-/// A value of `wr!`.
-pub(crate) trait Put {
-    fn put_to(&self, w: &mut TextWriter);
-}
-
-impl Put for str {
-    fn put_to(&self, w: &mut TextWriter) {
-        w.s(self);
-    }
-}
-
-impl Put for String {
-    fn put_to(&self, w: &mut TextWriter) {
-        w.s(self);
-    }
-}
-
-impl Put for ArcStr {
-    fn put_to(&self, w: &mut TextWriter) {
-        w.s(self);
-    }
-}
-
-impl Put for i32 {
-    fn put_to(&self, w: &mut TextWriter) {
-        w.int(*self);
-    }
-}
-
-impl Put for i64 {
-    fn put_to(&self, w: &mut TextWriter) {
-        w.int(*self);
-    }
-}
-
-impl Put for usize {
-    fn put_to(&self, w: &mut TextWriter) {
-        w.int(*self as i64);
-    }
-}
-
-impl<T: Put + ?Sized> Put for &T {
-    fn put_to(&self, w: &mut TextWriter) {
-        (**self).put_to(w);
-    }
 }

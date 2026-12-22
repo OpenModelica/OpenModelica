@@ -8,7 +8,7 @@ use openmodelica_frontend_base::{Expression, Types};
 use openmodelica_frontend_types::{ClassInf, DAE};
 use openmodelica_simcode_types::SimCodeFunction::Context;
 use openmodelica_simcode_types::SimCodeVar::{self, SimVar};
-use openmodelica_tpl::Tpl::TextWriter;
+use openmodelica_text_writer::TextWriter;
 use openmodelica_util::{Settings, Util};
 use std::format;
 
@@ -21,7 +21,7 @@ pub(crate) fn push_init_val_xml(out: &mut String, e: &DAE::Exp, quotes: &str) ->
         E::RCONST { real } => out.push_str(&metamodelica::realString(*real)),
         E::SCONST { string } => {
             out.push_str(quotes);
-            openmodelica_tpl::Tpl::push_xml(out, string);
+            openmodelica_text_writer::push_xml(out, string);
             out.push_str(quotes);
         }
         E::BCONST { bool } => out.push_str(if *bool { "true" } else { "false" }),
@@ -84,7 +84,7 @@ fn unit_string(out: &mut String, unit: &str, name: &str) {
         out.push(' ');
         out.push_str(name);
         out.push_str("=\"");
-        openmodelica_tpl::Tpl::push_xml(out, unit);
+        openmodelica_text_writer::push_xml(out, unit);
         out.push('"');
     }
 }
@@ -287,7 +287,7 @@ impl Gen<'_> {
                 ..
             } => {
                 let mut s = String::from("<ExternalObject path=\"");
-                openmodelica_tpl::Tpl::push_xml(&mut s, &dot_path(path));
+                openmodelica_text_writer::push_xml(&mut s, &dot_path(path));
                 s.push_str("\" />");
                 return Ok(s);
             }

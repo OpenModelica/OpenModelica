@@ -75,3 +75,15 @@ openmodelica_hpcom/src/HpcOmBenchmarkExt.rs
 openmodelica_util/src/TaskGraphResults.rs
 openmodelica_ext_native/src/utilities.rs
 openmodelica_fmi3_wasm/wit/deps/om-ext/native.wit
+openmodelica_codegen/Cargo.toml
+openmodelica_codegen_cfunctions/Cargo.toml
+openmodelica_susan/Cargo.toml
+openmodelica_susan/src/main.rs
+openmodelica_susan/src/rust_backend.rs
+openmodelica_susan_index/Cargo.toml
+openmodelica_susan_index/src/extract.rs
+openmodelica_susan_index/src/lib.rs
+openmodelica_susan_index/src/main.rs
+openmodelica_tpl/Cargo.toml
+openmodelica_tpl/src/Tpl.handwritten.rs
+susanSources.txt

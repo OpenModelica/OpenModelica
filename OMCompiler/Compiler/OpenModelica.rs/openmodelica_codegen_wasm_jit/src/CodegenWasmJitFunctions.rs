@@ -2,7 +2,7 @@
 // placeholder; see HANDWRITTEN_TOP_PACKAGES in mmtorust/src/codegen.rs).
 //
 // The `wasm-jit` simCodeTarget, function half: the counterpart of
-// `CodegenCFunctions`. Equations and Modelica functions are lowered on the C data
+// `CCodegen`. Equations and Modelica functions are lowered on the C data
 // types of the runtime module (`c_runtime`, `c_arrays`, `c_records`). A
 // construct outside them declines (`unsupported`), and the model does not
 // compile.

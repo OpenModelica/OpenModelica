@@ -183,16 +183,15 @@ public function stripAsubIfNoIter
   "Strips a RELATION's optionExpisASUB (see the comment on DAE.RELATION, and
   NBEvents.mo's asubTuple) whenever the caller has no regenerated for-loop of its
   own around this expression (hasIter = false). optionExpisASUB names the iterator
-  cref a state-event condition was originally wrapped in, so CodegenCFunctions.tpl's
-  zero-crossing template can offset storedRelations[] per iteration -- but that only
+  cref a state-event condition was originally wrapped in, so the C code of a
+  zero crossing can offset storedRelations[] per iteration -- but that only
   compiles when the SAME for-loop is regenerated at the call site, giving the
   iterator an actual in-scope C variable. When the caller has already fully unrolled
   this expression into an independent scalar occurrence (hasIter = false), the
   RELATION's own index is already correct standalone, and the stored iterator cref
   has no corresponding loop variable to reference: codegen falls back to emitting
   its bare (often source-level, e.g. \"i\") name, which doesn't compile (see
-  PNlib.Test2.mos and the other tests this fixes in CodegenC.tpl's zeroCrossingTpl/
-  relationTpl, the only current callers)."
+  PNlib.Test2.mos)."
   input DAE.Exp exp;
   input Boolean hasIter;
   output DAE.Exp outExp;
@@ -621,7 +620,7 @@ end match;
 end countDynamicExternalFunctions;
 
 public function getVarIndexListByMapping "author: marcusw
-  Return the variable indices stored for the given variable in the mapping-table. If the variable is part of an array, all array indices are returned. This function is used by susan."
+  Return the variable indices stored for the given variable in the mapping-table. If the variable is part of an array, all array indices are returned."
   input HashTableCrIListArray.HashTable iVarToArrayIndexMapping;
   input DAE.ComponentRef iVarName;
   input Boolean iColumnMajor;
@@ -632,7 +631,7 @@ algorithm
 end getVarIndexListByMapping;
 
 public function getVarIndexHeadByMapping "author: phannebohm
-  Return the head of variable indices stored for the given variable in the mapping-table, similar to getVarIndexListByMapping. This function is used by susan."
+  Return the head of variable indices stored for the given variable in the mapping-table, similar to getVarIndexListByMapping."
   input HashTableCrIListArray.HashTable iVarToArrayIndexMapping;
   input DAE.ComponentRef iVarName;
   input Boolean iColumnMajor;
@@ -643,7 +642,7 @@ algorithm
 end getVarIndexHeadByMapping;
 
 public function getVarIndexByMapping "author: marcusw
-  Return the variable index stored for the given variable in the mapping-table. This function is used by susan."
+  Return the variable index stored for the given variable in the mapping-table."
   input HashTableCrIListArray.HashTable iVarToArrayIndexMapping;
   input DAE.ComponentRef iVarName;
   input Boolean iColumnMajor;
@@ -716,7 +715,7 @@ algorithm
 end providesDirectionalDerivative;
 
 protected function getVarIndexInfosByMapping "author: marcusw
-  Return the variable indices stored for the given variable in the mapping-table. This function is used by susan."
+  Return the variable indices stored for the given variable in the mapping-table."
   input HashTableCrIListArray.HashTable iVarToArrayIndexMapping;
   input DAE.ComponentRef iVarName;
   input Boolean iColumnMajor; //true if the subscripts should be evaluated in column major
@@ -1620,7 +1619,7 @@ algorithm
 end isStructuralParameter;
 
 protected function isStructuralExp
-  "true for the expressions CodegenC.structuralParameterExp supports"
+  "true for the expressions the C code of a structural parameter supports"
   input DAE.Exp exp;
   output Boolean b;
 algorithm
@@ -2222,8 +2221,6 @@ public function cacheFMI3ValueReferences
    variables is most of what exporting an FMI 3.0 FMU costs: FullRobot spent 15 of
    its 33 export seconds in that search."
   input SimCode.SimCode simCode;
-  // Susan calls this for its effect; the empty string is what it interpolates.
-  output String dummy = "";
 protected
   list<list<SimCodeVar.SimVar>> allLists = fmi3ModelVariableLists(simCode.modelInfo.vars);
   array<String> table;
@@ -2250,7 +2247,6 @@ end cacheFMI3ValueReferences;
 
 public function clearFMI3ValueReferences
   "Drop what cacheFMI3ValueReferences built, so the next model builds its own."
-  output String dummy = "";
 algorithm
   setGlobalRoot(Global.fmi3ValueReferenceCache, NONE());
 end clearFMI3ValueReferences;
@@ -3198,7 +3194,7 @@ algorithm
   outContext := SimCodeFunction.JACOBIAN_CONTEXT(name, jacHT);
 end createJacContext;
 
-public function codegenExpSanityCheck "Handle some things that Susan cannot handle:
+public function codegenExpSanityCheck "Handle some things that the code generators cannot handle:
 * Expand simulation context arrays that contain variables stored in different locations...
 * We could move collapsing arrays here since it should be safer to do so when we can lookup which index a variable corresponds to...
 * Drop the boxing around calls through a function value (unboxFunctionReferenceCall).
@@ -3768,8 +3764,6 @@ public function cacheFMI3VariableAliases
    ones nested under it, which is quadratic and is what rendering an FMI 3.0
    modelDescription.xml costs: 14 of FullRobot's 24 export seconds."
   input SimCode.SimCode simCode;
-  // Susan calls this for its effect; the empty string is what it interpolates.
-  output String dummy = "";
 protected
   SimCodeVar.SimVars vars = simCode.modelInfo.vars;
   list<list<SimCodeVar.SimVar>> aliasLists =
@@ -3806,7 +3800,6 @@ end cacheFMI3VariableAliases;
 
 public function clearFMI3VariableAliases
   "Drop what cacheFMI3VariableAliases built, so the next model builds its own."
-  output String dummy = "";
 algorithm
   setGlobalRoot(Global.fmi3VariableAliasCache, NONE());
 end clearFMI3VariableAliases;

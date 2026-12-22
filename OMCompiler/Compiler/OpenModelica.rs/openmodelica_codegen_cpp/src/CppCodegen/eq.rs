@@ -13,7 +13,7 @@ use openmodelica_simcode_types::SimCode::{self, SimEqSystem};
 use openmodelica_simcode_types::SimCodeFunction::Context;
 use openmodelica_simcode_types::SimCodeVar;
 use openmodelica_simcode_util::SimCodeFunctionUtil as F;
-use openmodelica_tpl::Tpl::TextWriter;
+use openmodelica_text_writer::{TextWriter, wr};
 use openmodelica_util::{Flags, Util};
 
 use DAE::Exp as E;

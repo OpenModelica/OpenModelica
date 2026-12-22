@@ -2,20 +2,6 @@
 
 EXIT=0
 for f in "$@"; do
-  case $f in
-    *Template*TV.mo)
-      SKIP=1
-      ;;
-    *susan_codegen*)
-      SKIP=1
-      ;;
-    *)
-      SKIP=
-      ;;
-  esac
-  if test ! -z "$SKIP"; then
-    continue
-  fi
   CONTINUE=1
   while test "$CONTINUE" = "1"; do
     CONTINUE=0

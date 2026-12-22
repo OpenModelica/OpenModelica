@@ -6,7 +6,7 @@ use metamodelica::Result;
 use openmodelica_ast::Absyn;
 use openmodelica_codegen_util::SimCodeCodegenUtil as U;
 use openmodelica_simcode_types::SimCode;
-use openmodelica_tpl::Tpl::TextWriter;
+use openmodelica_text_writer::{TextWriter, wr};
 use openmodelica_util::{Config, Flags, System, Testsuite};
 
 type W = TextWriter;

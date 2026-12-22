@@ -72,7 +72,7 @@ pub(crate) fn resolve_ext_libraries(
             dirs.push(format!("{}/", d.trim_matches('"')));
         }
     }
-    // The rest of the `LDFLAGS=` line CodegenC.tpl writes. `ffi/` comes first: it
+    // The rest of the `LDFLAGS=` line the C code generator writes. `ffi/` comes first: it
     // holds the shared build of libraries the lib dir ships only as archives.
     dirs.push(format!(
         "{}/lib/{}/omc/ffi/",

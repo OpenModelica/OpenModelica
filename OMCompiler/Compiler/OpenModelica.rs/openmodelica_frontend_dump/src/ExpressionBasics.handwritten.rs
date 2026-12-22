@@ -82,7 +82,7 @@ impl Dumper<'_> {
     }
 
     /// Writes the items with `sep` in between; an item that writes nothing is
-    /// left out together with its separator, as in a Susan iteration.
+    /// left out together with its separator.
     fn list<T>(
         &mut self,
         items: impl IntoIterator<Item = T>,

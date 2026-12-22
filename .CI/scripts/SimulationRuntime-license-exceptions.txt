@@ -50,11 +50,6 @@ OMCompiler/Compiler/Script/OpenModelicaScriptingAPIQt.h
 # Rakhi R Warriar, FOSSEE, IIT Bombay - NgspicetoModelica.py
 OMCompiler/Compiler/scripts/ngspicetoModelica.py
 
-OMCompiler/Compiler/susan_codegen/
-
-OMCompiler/Compiler/Template/Codegen*.mo
-OMCompiler/Compiler/Template/TplCodegen.mo
-
 OMCompiler/Compiler/Util/MessagePack.mo
 OMCompiler/Compiler/Util/Autoconf.mo
 

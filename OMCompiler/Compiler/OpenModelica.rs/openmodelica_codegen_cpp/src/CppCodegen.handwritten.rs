@@ -5,27 +5,9 @@ use arcstr::ArcStr;
 use metamodelica::{List, Ref, Result};
 use openmodelica_codegen_util::SimCodeCodegenUtil;
 use openmodelica_simcode_types::{SimCode, SimCodeFunction};
-use openmodelica_tpl::Tpl;
+use openmodelica_text_writer::{TextWriter, write_file};
 use openmodelica_util::{Config, Flags};
 use std::format;
-
-/// Writes template text: string literals and `concat!` with `lit`, other
-/// values with `Put` (strings with `s`, integers with `int`).
-macro_rules! wr {
-    ($w:expr;) => {};
-    ($w:expr; $l:literal $(, $($rest:tt)*)?) => {{
-        $w.lit($l);
-        wr!($w; $($($rest)*)?);
-    }};
-    ($w:expr; concat!($($c:tt)*) $(, $($rest:tt)*)?) => {{
-        $w.lit(concat!($($c)*));
-        wr!($w; $($($rest)*)?);
-    }};
-    ($w:expr; $e:expr $(, $($rest:tt)*)?) => {{
-        crate::CppCodegen::handwritten::common::Put::put_to(&$e, $w);
-        wr!($w; $($($rest)*)?);
-    }};
-}
 
 #[path = "CppCodegen/algloop.rs"]
 mod algloop;
@@ -60,59 +42,55 @@ mod stmt;
 #[path = "CppCodegen/vars.rs"]
 mod vars;
 
-pub(crate) fn write(name: &str, text: String) -> Result<()> {
-    openmodelica_codegen_fmu::FMUExport::write_file(name, text)
-}
-
 fn translate(sc: &Ref<SimCode::SimCode>) -> Result<()> {
     let mut g = common::Gen::new(sc)?;
     let prefix = &sc.fileNamePrefix;
     let target = Config::simulationCodeTarget()?;
-    write(&format!("OMCpp{prefix}Main.cpp"), g.main_file("", "")?)?;
-    let mut complex_start = Tpl::TextWriter::buffer();
-    write(
+    write_file(&format!("OMCpp{prefix}Main.cpp"), g.main_file("", "")?)?;
+    let mut complex_start = TextWriter::buffer();
+    write_file(
         &format!("{prefix}_init.xml"),
         g.model_init_xml_file(&mut complex_start)?,
     )?;
     let mut init = g.with_buffers(&format!("{}Initialize", g.class_name()));
     if model::flag(&Flags::HARDCODED_START_VALUES)? || model::flag(&Flags::GEN_DEBUG_SYMBOLS)? {
-        write(
+        write_file(
             &format!("OMCpp{prefix}InitializeParameter.cpp"),
             init.init_parameter_file()?,
         )?;
-        write(
+        write_file(
             &format!("OMCpp{prefix}InitializeAlgVars.cpp"),
             init.init_alg_vars_file()?,
         )?;
     }
-    write(
+    write_file(
         &format!("OMCpp{prefix}Initialize.cpp"),
         init.init_cpp_file(&complex_start)?,
     )?;
-    write(&format!("OMCpp{prefix}Initialize.h"), g.init_header_file(&init)?)?;
-    write(&format!("OMCpp{prefix}Types.h"), g.types_header_file()?)?;
-    write(&format!("{prefix}.makefile"), g.makefile(&target, "", "", false)?)?;
+    write_file(&format!("OMCpp{prefix}Initialize.h"), g.init_header_file(&init)?)?;
+    write_file(&format!("OMCpp{prefix}Types.h"), g.types_header_file()?)?;
+    write_file(&format!("{prefix}.makefile"), g.makefile(&target, "", "", false)?)?;
     let mut fun = g.with_buffers("Functions");
-    write(&format!("OMCpp{prefix}Functions.cpp"), fun.functions_file()?)?;
-    write(&format!("OMCpp{prefix}Functions.h"), fun.functions_header_file()?)?;
-    write(&format!("OMCpp{prefix}Jacobian.h"), g.jacobian_header_file()?)?;
-    write(&format!("OMCpp{prefix}Jacobian.cpp"), g.jacobian_cpp_file()?)?;
-    write(
+    write_file(&format!("OMCpp{prefix}Functions.cpp"), fun.functions_file()?)?;
+    write_file(&format!("OMCpp{prefix}Functions.h"), fun.functions_header_file()?)?;
+    write_file(&format!("OMCpp{prefix}Jacobian.h"), g.jacobian_header_file()?)?;
+    write_file(&format!("OMCpp{prefix}Jacobian.cpp"), g.jacobian_cpp_file()?)?;
+    write_file(
         &format!("OMCpp{prefix}StateSelection.cpp"),
         g.state_selection_cpp_file()?,
     )?;
-    write(
+    write_file(
         &format!("OMCpp{prefix}StateSelection.h"),
         g.state_selection_header_file(),
     )?;
     let mut res = g.with_buffers(g.class_name());
     let residuals = res.update_residuals()?;
-    write(&format!("OMCpp{prefix}Mixed.cpp"), g.mixed_cpp_file(&residuals)?)?;
-    write(&format!("OMCpp{prefix}Mixed.h"), res.mixed_header_file()?)?;
-    write(&format!("OMCpp{prefix}WriteOutput.cpp"), g.write_output_cpp_file()?)?;
-    write(&format!("OMCpp{prefix}WriteOutput.h"), g.write_output_header_file())?;
-    write(&format!("OMCpp{prefix}FactoryExport.cpp"), g.factory_file())?;
-    write(
+    write_file(&format!("OMCpp{prefix}Mixed.cpp"), g.mixed_cpp_file(&residuals)?)?;
+    write_file(&format!("OMCpp{prefix}Mixed.h"), res.mixed_header_file()?)?;
+    write_file(&format!("OMCpp{prefix}WriteOutput.cpp"), g.write_output_cpp_file()?)?;
+    write_file(&format!("OMCpp{prefix}WriteOutput.h"), g.write_output_header_file())?;
+    write_file(&format!("OMCpp{prefix}FactoryExport.cpp"), g.factory_file())?;
+    write_file(
         &format!("{prefix}{}", g.run_script_suffix()),
         g.run_script("", "", "exec")?,
     )?;
@@ -137,12 +115,12 @@ fn translate(sc: &Ref<SimCode::SimCode>) -> Result<()> {
             i as i32 + 1,
         )?;
     }
-    write(&format!("OMCpp{prefix}AlgLoopMain.cpp"), g.algloop_main_file()?)?;
-    write(&format!("OMCpp{prefix}CalcHelperMain.cpp"), g.calc_helper_main_file()?)?;
+    write_file(&format!("OMCpp{prefix}AlgLoopMain.cpp"), g.algloop_main_file()?)?;
+    write_file(&format!("OMCpp{prefix}CalcHelperMain.cpp"), g.calc_helper_main_file()?)?;
     let update = g.update()?;
-    write(&format!("OMCpp{prefix}.cpp"), g.simulation_cpp_file(&update)?)?;
+    write_file(&format!("OMCpp{prefix}.cpp"), g.simulation_cpp_file(&update)?)?;
     let members = g.member_variable_define()?;
-    write(&format!("OMCpp{prefix}.h"), g.simulation_header_file(&members)?)?;
+    write_file(&format!("OMCpp{prefix}.h"), g.simulation_header_file(&members)?)?;
     Ok(())
 }
 

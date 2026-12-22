@@ -22,9 +22,8 @@ Update with `git submodule update --init --recursive`.
 | `OMCompiler/Compiler/NFFrontEnd/`      | The (new) frontend: instantiation and flattening    |
 | `OMCompiler/Compiler/BackEnd/`         | The old backend                                     |
 | `OMCompiler/Compiler/NBackEnd/`        | The new backend (`--newBackend`)                    |
-| `OMCompiler/Compiler/Template/`        | Code generators, Susan templates (`.tpl`)           |
 | `OMCompiler/Compiler/Script/`          | The scripting API (`CevalScriptBackend.mo`, ...)    |
-| `OMCompiler/Compiler/OpenModelica.rs/` | mmtorust and the hand-written Rust of `omc`         |
+| `OMCompiler/Compiler/OpenModelica.rs/` | mmtorust, the code generators and other Rust code   |
 | `OMCompiler/SimulationRuntime/c/`      | The C simulation runtime (`C`, the default)         |
 | `OMCompiler/SimulationRuntime/rust/`   | The Rust simulation runtime (`C+Rust`, `wasm-jit`)  |
 | `OMCompiler/SimulationRuntime/cpp/`    | The C++ simulation runtime                          |
@@ -55,7 +54,7 @@ cmake --build build_cmake --target install --parallel <N>
   do not work on their own.
 - `-DRUST_OMC_FAST_RELEASE=ON` builds the cargo release profile without LTO
   and at `opt-level` 1, about twice as fast as the release profile of
-  `Cargo.toml`, which is for packages. The build tools (mmtorust, susan)
+  `Cargo.toml`, which is for packages. The build tools (mmtorust, ...)
   always use the release profile, and `omc` uses it with
   `-DRUST_OMC_PROFILE=release`.
 - Turn off what you do not need to keep the build short:
@@ -225,7 +224,7 @@ Rules of the Rust build that are easy to miss:
 - Code must keep working on Linux, macOS and Windows (MSYS2/UCRT64).
 - Match the surrounding code: naming, indentation, idioms. Keep unrelated
   refactoring and reformatting out of the change.
-- Do not edit generated files. `Template/*.mo` comes from `Template/*.tpl`.
+- Do not edit generated files.
 - A scripting API function is declared in
   `NFFrontEnd/NFModelicaBuiltin.mo` and implemented in
   `Script/CevalScriptBackend.mo`. OMEdit calls many of these functions;

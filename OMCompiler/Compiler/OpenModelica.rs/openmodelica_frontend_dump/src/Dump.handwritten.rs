@@ -99,7 +99,7 @@ pub fn unparseTypeSpec(ts: Ref<Absyn::TypeSpec>) -> Result<ArcStr> {
 
 const SPACES: &str = "                                                                ";
 
-/// A separator token of a Susan iteration.
+/// The separator of an iteration.
 #[derive(Clone, Copy)]
 pub enum Sep {
     Str(&'static str),
@@ -275,7 +275,7 @@ impl AbsynWriter {
         }
     }
 
-    /// A Susan iteration: an item that writes nothing is left out together
+    /// An iteration: an item that writes nothing is left out together
     /// with its separator. `f` gets the number of items written before.
     pub(crate) fn iter<'a, T: Clone + 'a>(
         &mut self,

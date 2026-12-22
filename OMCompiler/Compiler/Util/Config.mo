@@ -333,7 +333,7 @@ public function simCodeTargetName "The first value of --simCodeTarget, the targe
 end simCodeTargetName;
 
 public function simCodeLowered "+simCodeTarget=cranelift, llvm or C.new: the model of
-  the C target from the lowering of wasm-jit instead of the C templates."
+  the C target from the lowering of wasm-jit instead of the C code generator."
   output Boolean lowered;
 protected
   String target = simCodeTargetName();

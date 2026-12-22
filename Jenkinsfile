@@ -316,7 +316,7 @@ pipeline {
       parallel {
         // One testsuite per simulation runtime, all with the Rust omc: the
         // coverage-instrumented build on --simCodeTarget=cranelift (C runtime),
-        // the rust-cmake build on --simCodeTarget=C+Rust (CodegenC.tpl).
+        // the rust-cmake build on --simCodeTarget=C+Rust (generated C code).
         stage('04 testsuite-rust cranelift 1/2') {
           agent {
             node {

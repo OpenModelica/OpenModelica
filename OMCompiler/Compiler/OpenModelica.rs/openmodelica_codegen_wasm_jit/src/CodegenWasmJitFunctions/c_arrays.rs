@@ -1,6 +1,6 @@
 //! Arrays in a function of `_functions.c`: a local points at a `base_array_t`
 //! (openmodelica_types.h), and the code calls the array functions of the C
-//! runtime as `CodegenCFunctions.tpl` does.
+//! runtime as `CCodegen` does.
 
 use super::c_data::abi;
 use super::c_layout::{c_offset, c_size};

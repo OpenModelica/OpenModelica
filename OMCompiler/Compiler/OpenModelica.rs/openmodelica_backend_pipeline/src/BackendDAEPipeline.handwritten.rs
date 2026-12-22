@@ -2,7 +2,6 @@
 
 use super::*;
 use openmodelica_frontend_dump::ExpressionBasics;
-use openmodelica_tpl::Tpl;
 
 pub fn graphvizDependence(dae: metamodelica::Ref<BackendDAE::BackendDAE>, suffix: ArcStr) -> Result<()> {
     graphviz(&dae, &suffix, false)
@@ -49,11 +48,10 @@ fn graphviz(dae: &BackendDAE::BackendDAE, suffix: &str, matching: bool) -> Resul
     file.push('_');
     file.push_str(kind);
     file.push_str(".dot");
-    Tpl::textFile(Tpl::stringText(w.out.into()), file.into())
+    openmodelica_text_writer::write_file(&file, w.out)
 }
 
-/// Writes text with the layout of Tpl: indentation is written before the
-/// first text of a line.
+/// Writes text; the indentation is written before the first text of a line.
 struct W {
     out: String,
     ind: usize,
@@ -205,7 +203,7 @@ impl W {
         }
     }
 
-    /// Tpl.writeStr: each line of `s` is indented; "\r\n" becomes "\n".
+    /// Each line of `s` is indented; "\r\n" becomes "\n".
     fn s(&mut self, s: &str) {
         if !s.as_bytes().contains(&b'\n') {
             self.text(s);
