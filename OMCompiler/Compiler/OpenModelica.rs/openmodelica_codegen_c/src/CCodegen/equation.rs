@@ -401,31 +401,28 @@ pub(crate) fn equation_forward(eq: &Ref<Eq>, prefix: &str) -> Result<String> {
     }
 }
 
-pub(crate) fn equation_names(w: &mut W, eq: &Ref<Eq>, ctx: &Context, prefix: &str) -> Result<()> {
-    if let Eq::SES_ALGORITHM { statements, .. } = &**eq
-        && statements.is_empty()
-    {
-    } else {
+/// The calls of `evaluateDAEResiduals`, with one test for equations that have
+/// the same stages: in most evaluations most equations are skipped.
+pub(crate) fn dae_mode_calls(w: &mut W, eqs: &List<Ref<Eq>>, prefix: &str) -> Result<()> {
+    let mut open: Option<(String, &str)> = None;
+    for eq in eqs.iter() {
+        if matches!(&**eq, Eq::SES_ALGORITHM { statements, .. } if statements.is_empty()) {
+            continue;
+        }
+        let test = (sim_eq_attr_eval(eq)?, sim_eq_attr_is_discrete_kind(eq)?);
+        if open.as_ref() != Some(&test) {
+            wr!(w;
+                when (open.is_some()) { "}\n" },
+                &test.0, SNL,
+                "if ((evalStages & currentEvalStage) && !((currentEvalStage!=EVAL_DISCRETE)?(", test.1, "):0)) {\n"
+            );
+            open = Some(test);
+        }
         let ix = equation_index_general(eq)?;
         let body = cat!(symbol_name(prefix, "eqFunction"), "_", &ix, "(data, threadData);");
-        if let Context::DAE_MODE_CONTEXT { .. } = ctx {
-            wr!(w; sim_eq_attr_eval(eq)?);
-        }
-        w.soft_nl();
-        if let Context::DAE_MODE_CONTEXT { .. } = ctx {
-            wr!(w;
-                "if ((evalStages & currentEvalStage) && !((currentEvalStage!=EVAL_DISCRETE)?(",
-                sim_eq_attr_is_discrete_kind(eq)?, "):0)) {"
-            );
-        } else {
-            w.lit("{");
-        }
-        wr!(w;
-            SNL,
-            in 2 { @equation_with_profile(&ix, &body), SNL },
-            "}"
-        );
+        wr!(w; in 2 { @equation_with_profile(&ix, &body), SNL });
     }
+    wr!(w; when (open.is_some()) { "}\n" });
     Ok(())
 }
 
