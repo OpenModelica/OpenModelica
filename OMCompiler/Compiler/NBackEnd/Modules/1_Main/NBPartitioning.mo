@@ -1515,7 +1515,10 @@ protected
         for child in children loop
           // check if cref has to be considered as a dependency
           stripped := if strip then ComponentRef.stripSubscriptsAll(child) else child;
-          if not BVariable.checkCref(stripped, BVariable.isParamOrConst, sourceInfo()) then
+          if not ComponentRef.isEqual(child, exp.cref) and BVariable.checkCref(child, BVariable.isRecord, sourceInfo()) then
+            // the fields of a nested record
+            collectPartitioningCrefs(Expression.fromCref(child), var_crefs, strip, partners);
+          elseif not BVariable.checkCref(stripped, BVariable.isParamOrConst, sourceInfo()) then
             if partners then
               addCrefToSet(stripped, var_crefs);
             else

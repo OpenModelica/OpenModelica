@@ -1298,6 +1298,48 @@ protected
     end if;
   end resolveSkipsLst;
 
+  function recordOfLevel
+    "returns the record of the type that contains the cref, for a field of a nested record
+    also an outer record, and the cref of its child that contains the cref"
+    input ComponentRef cref;
+    input Type ty;
+    output Option<Pointer<Variable>> parent_opt;
+    output ComponentRef level_cref = cref;
+  protected
+    Option<Pointer<Variable>> next;
+  algorithm
+    parent_opt := BVariable.getParent(BVariable.getVarPointer(cref, sourceInfo()));
+    next := parent_opt;
+    while isSome(next) loop
+      if Type.isEqual(Type.arrayElementType(Variable.typeOf(Pointer.access(Util.getOption(next)))), ty) then
+        parent_opt := next;
+        return;
+      end if;
+      next := BVariable.getParent(Util.getOption(next));
+      level_cref := ComponentRef.rest(level_cref);
+    end while;
+    // no record of the type, use the direct parent
+    level_cref := cref;
+  end recordOfLevel;
+
+  function relevantSize
+    "the size of the relevant scalars of a variable, for a record of all its relevant fields"
+    input Pointer<Variable> var;
+    input list<list<Subscript>> subs;
+    input UnorderedMap<ComponentRef, Integer> fullmap;
+    output Integer sz = 0;
+  protected
+    ComponentRef name = BVariable.getVarName(var);
+  algorithm
+    if UnorderedMap.contains(name, fullmap) then
+      sz := Type.sizeOf(ComponentRef.getSubscriptedType(ComponentRef.setSubscriptsList(subs, name)));
+    elseif BVariable.isRecord(var) then
+      for child in BVariable.getRecordChildren(var) loop
+        sz := sz + relevantSize(child, subs, fullmap);
+      end for;
+    end if;
+  end relevantSize;
+
   function resolveSkips
     input output Integer index;
     input output Type ty;
@@ -1313,8 +1355,9 @@ protected
         Type sub_ty;
         list<Type> rest_ty;
         Pointer<Variable> parent;
+        Option<Pointer<Variable>> parent_opt;
         list<ComponentRef> crefs;
-        ComponentRef field;
+        ComponentRef field, level_cref;
         list<list<Subscript>> subs;
         list<String> fields;
         String name;
@@ -1337,9 +1380,10 @@ protected
       // skip to a record element
       case (Type.COMPLEX(complexTy = ComplexType.RECORD()), skip::rest) algorithm
         // get the children and skip to correct one
-        field := match BVariable.getParent(BVariable.getVarPointer(cref, sourceInfo()))
+        (parent_opt, level_cref) := recordOfLevel(cref, ty);
+        field := match parent_opt
           case SOME(parent) algorithm
-            subs := ComponentRef.subscriptsAll(cref);
+            subs := ComponentRef.subscriptsAll(level_cref);
             crefs :=  list(BVariable.getVarName(child) for child in BVariable.getRecordChildren(parent));
             // the skip counts all fields of the type, but a record can have fewer children (e.g. $START records)
             // and only the relevant ones (e.g. not removed aliases) have an index
@@ -1347,13 +1391,13 @@ protected
             name := if skip <= listLength(fields) then listGet(fields, skip) else "";
             found := false;
             field := ComponentRef.EMPTY();
-            for child in crefs loop
-              if ComponentRef.firstName(child) == name then
-                field := ComponentRef.setSubscriptsList(subs, child);
+            for child in BVariable.getRecordChildren(parent) loop
+              if ComponentRef.firstName(BVariable.getVarName(child)) == name then
+                field := ComponentRef.setSubscriptsList(subs, BVariable.getVarName(child));
                 found := true;
                 break;
-              elseif UnorderedMap.contains(child, fullmap) then
-                index := index + Type.sizeOf(ComponentRef.getSubscriptedType(ComponentRef.setSubscriptsList(subs, child)));
+              else
+                index := index + relevantSize(child, subs, fullmap);
               end if;
             end for;
             if not found then

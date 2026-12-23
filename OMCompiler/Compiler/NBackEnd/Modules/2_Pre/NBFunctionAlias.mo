@@ -529,9 +529,10 @@ protected
     output Boolean b;
   algorithm
     b := match (lhs, rhs)
-      case (Expression.CREF(), Expression.RECORD_ELEMENT(recordExp = Expression.CALL()))
+      // also nested fields, e.g. $FUN_1.a.b = ((f(x)).a).b
+      case (Expression.CREF(), Expression.RECORD_ELEMENT())
         then ComponentRef.firstName(lhs.cref) == rhs.fieldName and ComponentRef.isCref(ComponentRef.rest(lhs.cref))
-          and isFunctionAliasExp(Expression.fromCref(ComponentRef.rest(lhs.cref)));
+          and isFunctionAliasPair(Expression.fromCref(ComponentRef.rest(lhs.cref)), rhs.recordExp);
       case (_, Expression.CALL()) then isFunctionAliasExp(lhs);
       else false;
     end match;
@@ -568,14 +569,25 @@ protected
       case Equation.ARRAY_EQUATION()  then (eqn.lhs, eqn.rhs, iter);
       case Equation.RECORD_EQUATION() then (eqn.lhs, eqn.rhs, iter);
     end match;
-    (lhs, call) := match (lhs, call)
-      local
-        Expression record_call;
-      case (Expression.CREF(), Expression.RECORD_ELEMENT(recordExp = record_call))
-        then (BackendDAE.lowerComponentReferenceExp(Expression.fromCref(ComponentRef.rest(lhs.cref)), variables), record_call);
+    (lhs, call) := match call
+      case Expression.RECORD_ELEMENT() algorithm
+        (lhs, call) := fieldAlias(lhs, call);
+      then (BackendDAE.lowerComponentReferenceExp(lhs, variables, false), call);
       else (lhs, call);
     end match;
   end functionAliasEquation;
+
+  function fieldAlias
+    "returns the record and the call of a field alias, e.g. $FUN_1 and f(x) for $FUN_1.a.b = ((f(x)).a).b"
+    input output Expression lhs;
+    input output Expression call;
+  algorithm
+    (lhs, call) := match (lhs, call)
+      case (Expression.CREF(), Expression.RECORD_ELEMENT())
+        then fieldAlias(Expression.fromCref(ComponentRef.rest(lhs.cref)), call.recordExp);
+      else (lhs, call);
+    end match;
+  end fieldAlias;
 
   function mapFunctionAliasArguments
     input output Equation eqn;
@@ -747,7 +759,7 @@ protected
   end rangeValues;
 
   function setAuxStartValue
-    "sets the start value of a real variable (or all real children of a record) to the expression"
+    "sets the start value of a real variable (or all real children of a record, also of nested records) to the expression"
     input Pointer<Variable> var_ptr;
     input Expression exp;
   protected
@@ -767,7 +779,9 @@ protected
     else
       for child in children loop
         var := Pointer.access(child);
-        if Type.isReal(Variable.typeOf(var)) and not BVariable.isArray(child) and not BVariable.isRecord(child)
+        if BVariable.isRecord(child) then
+          setAuxStartValue(child, Expression.recordElement(ComponentRef.firstName(var.name), exp));
+        elseif Type.isReal(Variable.typeOf(var)) and not BVariable.isArray(child)
            and isNone(BVariable.getStartAttribute(child)) then
           Pointer.update(child, BVariable.setStartAttribute(var, Expression.recordElement(ComponentRef.firstName(var.name), exp)));
         end if;
@@ -1172,9 +1186,12 @@ protected
     output Boolean b;
   protected
     Function fn = Call.typedFunction(call);
+    Type ty = Call.typeOf(call);
   algorithm
-    // an empty array result has no elements to solve for, the call stays where it is used
-    b := not Type.isEmptyArray(Call.typeOf(call)) and (forceReplacement(fn) or not (Function.isSpecialBuiltin(fn) or replaceException(fn)));
+    // an empty array result has no elements to solve for, the call stays where it is used.
+    // an inlined function body can have calls of unknown size, e.g. Real[:], they get no alias variable
+    b := not Type.isEmptyArray(ty) and List.all(Type.arrayDims(ty), function Dimension.isKnown(allowExp = true))
+      and (forceReplacement(fn) or not (Function.isSpecialBuiltin(fn) or replaceException(fn)));
   end checkCallReplacement;
 
   function forceReplacement

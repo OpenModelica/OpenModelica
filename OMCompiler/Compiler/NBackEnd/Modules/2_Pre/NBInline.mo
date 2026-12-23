@@ -1341,7 +1341,7 @@ protected
     new_eqn := Equation.makeAssignment(lhs, rhs, index, NBEquation.SIMULATION_STR, iter, attr);
     inlined := inlineRecordTupleArrayEquation(Pointer.access(new_eqn), iter, variables, tmp_eqns, set, index, false);
     eqns := match inlined
-      case Equation.DUMMY_EQUATION() then listAppend(eqns, Pointer.access(tmp_eqns));
+      case Equation.DUMMY_EQUATION() then listAppend(Pointer.access(tmp_eqns), eqns);
       else algorithm
         if Flags.isSet(Flags.DUMPBACKENDINLINE) then
           print("-- Result: " + Equation.toString(inlined) + "\n");
