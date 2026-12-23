@@ -461,7 +461,7 @@ public
             // equations and before the Jacobians in the info file, so they need indices in that order
             (param, simCodeIndices) := SimStrongComponent.Block.createParameterBlocks(bdae.parameters, simCodeIndices, simcode_map, equation_map);
 
-            (linearLoops, nonlinearLoops, jacobians, simCodeIndices) := collectAlgebraicLoops(init, init_0, ode, algebraic, daeModeData, simCodeIndices, simcode_map);
+            (linearLoops, nonlinearLoops, jacobians, simCodeIndices) := collectAlgebraicLoops(init, init_0, ode, algebraic, clockedPartitions, daeModeData, simCodeIndices, simcode_map);
 
             if isSome(daeModeData) then
               (jacA, jacAdjoint, simCodeIndices) := SimJacobian.createSimulationJacobian(Util.getOption(bdae.dae), simCodeIndices,
@@ -935,12 +935,13 @@ public
     end hasExternalObjectArrayType;
 
     function collectAlgebraicLoops
-      "Collects algebraic loops from all systems (ode, init, init_0, dae, ...).
+      "Collects algebraic loops from all systems (ode, init, init_0, clocked, dae, ...).
       ToDo: Add other systems once implemented!"
       input list<SimStrongComponent.Block> init;
       input list<SimStrongComponent.Block> init_0;
       input list<list<SimStrongComponent.Block>> ode;
       input list<list<SimStrongComponent.Block>> algebraic;
+      input list<SimPartition> clockedPartitions;
       input Option<DaeModeData> daeModeData;
       output list<SimStrongComponent.Block> linearLoops = {};
       output list<SimStrongComponent.Block> nonlinearLoops = {};
@@ -953,6 +954,7 @@ public
       (linearLoops, nonlinearLoops, jacobians, simCodeIndices) := SimStrongComponent.Block.collectAlgebraicLoops({init, init_0}, linearLoops, nonlinearLoops, jacobians, simCodeIndices, simcode_map);
       (linearLoops, nonlinearLoops, jacobians, simCodeIndices) := SimStrongComponent.Block.collectAlgebraicLoops(ode, linearLoops, nonlinearLoops, jacobians, simCodeIndices, simcode_map);
       (linearLoops, nonlinearLoops, jacobians, simCodeIndices) := SimStrongComponent.Block.collectAlgebraicLoops(algebraic, linearLoops, nonlinearLoops, jacobians, simCodeIndices, simcode_map);
+      (linearLoops, nonlinearLoops, jacobians, simCodeIndices) := SimStrongComponent.Block.collectAlgebraicLoops(SimPartition.getBlocks(clockedPartitions), linearLoops, nonlinearLoops, jacobians, simCodeIndices, simcode_map);
       if isSome(daeModeData) then
         SOME(DAE_MODE_DATA(blcks = dae_mode_blcks)) := daeModeData;
         (linearLoops, nonlinearLoops, jacobians, simCodeIndices) := SimStrongComponent.Block.collectAlgebraicLoops(dae_mode_blcks, linearLoops, nonlinearLoops, jacobians, simCodeIndices, simcode_map);

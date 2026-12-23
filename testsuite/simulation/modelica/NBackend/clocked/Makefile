@@ -27,6 +27,7 @@ MSL_timeBasedStep.mos \
 FAILINGTESTFILES = \
 absoluteClocks.mos \
 boolEventClock.mos \
+clockedLoops.mos \
 firstTick.mos \
 inferredConstructor1.mos \
 intervalBase.mos \
