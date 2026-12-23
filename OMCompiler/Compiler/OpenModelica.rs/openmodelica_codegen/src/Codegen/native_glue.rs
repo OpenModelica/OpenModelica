@@ -130,7 +130,7 @@ impl Body {
 
 /// The index in the name of the function the C templates call for `eq`
 /// (`equationIndexGeneral`): of a dynamically torn system the casual set.
-fn general_index(eq: &SimCode::SimEqSystem) -> Option<i32> {
+pub(super) fn general_index(eq: &SimCode::SimEqSystem) -> Option<i32> {
     use SimCode::SimEqSystem as E;
     match eq {
         E::SES_ALIAS { aliasOf, .. } => Some(*aliasOf),
