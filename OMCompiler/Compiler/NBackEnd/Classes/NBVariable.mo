@@ -1893,6 +1893,8 @@ function isJacobianResultVar
       // update the variable kind and set hideResult = true
       var.backendinfo := BackendInfo.setVarKind(var.backendinfo, VariableKind.fromType(Variable.typeOf(var), makeParam));
       var.backendinfo := BackendInfo.setHideResult(var.backendinfo, true);
+      // also the fields of nested records
+      var.children := list(updateBackendInfo(child, makeParam) for child in var.children);
     end updateBackendInfo;
   algorithm
     // create inst node with dummy variable pointer and create cref from it
@@ -1902,7 +1904,6 @@ function isJacobianResultVar
     var   := fromCref(cref);
 
     var := updateBackendInfo(var, makeParam);
-    var.children := list(updateBackendInfo(child, makeParam) for child in var.children);
 
     // create the new variable pointer and safe it to the component reference
     (var_ptr, cref) := makeVarPtr(var, cref);

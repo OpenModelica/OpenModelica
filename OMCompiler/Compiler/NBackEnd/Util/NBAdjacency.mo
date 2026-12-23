@@ -58,6 +58,7 @@ protected
   import Expression = NFExpression;
   import NFFunction.Function;
   import FunctionDerivative = NFFunctionDerivative;
+  import Record = NFRecord;
   import SimplifyExp = NFSimplifyExp;
   import Statement = NFStatement;
   import Subscript = NFSubscript;
@@ -6617,8 +6618,12 @@ public
     output list<ComponentRef> crefs;
   protected
     Pointer<Variable> var;
-    Integer sk = 1;
+    Integer sk;
     list<Subscript> subs;
+    list<String> fields;
+    ComponentRef child_name;
+    list<ComponentRef> child_crefs;
+    list<list<ComponentRef>> acc_crefs = {};
     list<ComponentRef> scalar_matches;
     Boolean hasSetSub = false;
     Option<Pointer<Variable>> parent_opt;
@@ -6676,17 +6681,24 @@ public
     var := BVariable.getVarPointer(cref, sourceInfo());
     if BVariable.isRecord(var) then
       subs := ComponentRef.subscriptsAllFlat(cref);
-      // get all Record children that are relevant for current context
-      crefs := list(BVariable.getVarName(child) for child in BVariable.getRecordChildren(var));
-      crefs := list(child for child guard(UnorderedMap.contains(child, map)) in crefs);
-      // add original subscripts
-      crefs := list(ComponentRef.mergeSubscripts(subs, child) for child in crefs);
-      // collect dependencies
-      crefs := List.flatten(list(collectDependenciesCref(child, depth + 1, map, dep_map, sol_map) for child in crefs));
-      for cref in crefs loop
-        Dependency.skip(cref, depth + 1, sk, dep_map);
-        sk := sk + 1;
+      fields := list(Record.Field.name(f) for f in Type.recordFields(Type.arrayElementType(Variable.typeOf(Pointer.access(var)))));
+      // the relevant children, the fields of nested records are collected by the recursion.
+      // the skip of all crefs of a child is the position of the child in the record type
+      sk := 0;
+      for child in BVariable.getRecordChildren(var) loop
+        child_name := BVariable.getVarName(child);
+        if BVariable.isRecord(child) or UnorderedMap.contains(child_name, map) then
+          child_crefs := collectDependenciesCref(ComponentRef.mergeSubscripts(subs, child_name), depth + 1, map, dep_map, sol_map);
+          try
+            sk := List.position(ComponentRef.firstName(child_name), fields);
+          else
+            sk := sk + 1;
+          end try;
+          Dependency.skipList(child_crefs, depth + 1, sk, dep_map);
+          acc_crefs := child_crefs :: acc_crefs;
+        end if;
       end for;
+      crefs := List.flatten(listReverse(acc_crefs));
     else
       crefs := {};
       // an element of a record that is an unknown as a whole (e.g. a record parameter

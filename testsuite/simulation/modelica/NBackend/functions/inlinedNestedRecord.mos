@@ -1,0 +1,87 @@
+// name: inlinedNestedRecord
+// keywords: NewBackend function alias inline record nested
+// status: correct
+// cflags: --newBackend
+// teardown_command: rm -f InlinedNestedRecord*
+//
+// The function alias after inlining makes $FUN = f(time + 1) for the call in the body of g.
+// Its fields are nested records, h(f(time + 1)) depends on all of them, also in der(x). The record c has field
+// equations of nested records, e.g. c.b.a.x = (((f(time)).b).a).x, they are kept.
+
+loadString("
+package InlinedNestedRecord
+  record A
+    Real x;
+    Integer i;
+  end A;
+
+  record B
+    Real s;
+    A a;
+  end B;
+
+  record C
+    A a;
+    B b;
+  end C;
+
+  function f
+    input Real u;
+    output C c;
+  algorithm
+    c := C(A(u + 1, if u > 1.5 then 2 else 1), B(2*u, A(u + 2, 3)));
+    annotation(Inline = false);
+  end f;
+
+  function h
+    input C c;
+    output Real y;
+  algorithm
+    y := c.b.s/c.a.x + c.b.a.x*c.a.i;
+    annotation(Inline = false);
+  end h;
+
+  function g
+    input Real u;
+    output Real y;
+  algorithm
+    y := h(f(u));
+    annotation(Inline = true);
+  end g;
+
+  model M
+    C c = f(time);
+    Real y = g(time + 1);
+    Real z = c.b.a.x*c.a.i;
+    Real x(start = 0, fixed = true);
+  equation
+    der(x) = g(time + 1);
+  end M;
+end InlinedNestedRecord;
+"); getErrorString();
+
+simulate(InlinedNestedRecord.M); getErrorString();
+val(y, 0.0);
+val(y, 1.0);
+val(z, 1.0);
+val(x, 1.0);
+// der(x) uses the fields of f(time + 1) of the same time
+abs(val(der(x), 0.75) - (2*1.75/2.75 + 2*3.75)) < 1e-10;
+
+// Result:
+// true
+// ""
+// record SimulationResult
+//     resultFile = "InlinedNestedRecord.M_res.mat",
+//     simulationOptions = "startTime = 0.0, stopTime = 1.0, numberOfIntervals = 500, tolerance = 1e-6, method = 'auto', fileNamePrefix = 'InlinedNestedRecord.M', options = '', outputFormat = 'mat', variableFilter = '.*', cflags = '', simflags = ''",
+//     messages = "LOG_SUCCESS       | info    | The initialization finished successfully without homotopy method.
+// LOG_SUCCESS       | info    | The simulation finished successfully.
+// "
+// end SimulationResult;
+// ""
+// 4.0
+// 9.333333333333334
+// 3.0
+// 6.564071588939667
+// true
+// endResult

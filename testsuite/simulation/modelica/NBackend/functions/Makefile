@@ -13,6 +13,7 @@ ifEquationFunctionCall.mos\
 recordCallInForLoop.mos\
 inlinedFunctionAlias.mos\
 inlinedCatUnknownSize.mos\
+inlinedNestedRecord.mos\
 tupleCallInForLoop.mos\
 function_annotation_der.mos\
 function_diff.mos\
