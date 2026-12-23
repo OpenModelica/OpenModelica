@@ -5076,7 +5076,7 @@ algorithm
     case DAE.RATIONAL_CLOCK(e1, e2)
       algorithm
         (ea, arg) := traverseExpBottomUp(e1, func, inArg);
-        (eb, arg) := traverseExpBottomUp(e2, func, inArg);
+        (eb, arg) := traverseExpBottomUp(e2, func, arg);
         clk := if referenceEq(ea, e1) and referenceEq(eb, e2)
               then inClk else DAE.RATIONAL_CLOCK(ea, eb);
       then (clk, arg);
@@ -5088,14 +5088,14 @@ algorithm
     case DAE.EVENT_CLOCK(e1, e2)
       algorithm
         (ea, arg) := traverseExpBottomUp(e1, func, inArg);
-        (eb, arg) := traverseExpBottomUp(e2, func, inArg);
+        (eb, arg) := traverseExpBottomUp(e2, func, arg);
         clk := if referenceEq(ea, e1) and referenceEq(eb, e2)
               then inClk else DAE.EVENT_CLOCK(ea, eb);
       then (clk, arg);
     case DAE.SOLVER_CLOCK(e1, e2)
       algorithm
         (ea, arg) := traverseExpBottomUp(e1, func, inArg);
-        (eb, arg) := traverseExpBottomUp(e2, func, inArg);
+        (eb, arg) := traverseExpBottomUp(e2, func, arg);
         clk := if referenceEq(ea, e1) and referenceEq(eb, e2)
               then inClk else DAE.SOLVER_CLOCK(ea, eb);
       then (clk, arg);
@@ -5127,7 +5127,7 @@ algorithm
     case DAE.RATIONAL_CLOCK(e1, e2)
       algorithm
         (ea, arg) := traverseExpTopDown(e1, func, inArg);
-        (eb, arg) := traverseExpTopDown(e2, func, inArg);
+        (eb, arg) := traverseExpTopDown(e2, func, arg);
         clk := if referenceEq(ea, e1) and referenceEq(eb, e2)
               then inClk else DAE.RATIONAL_CLOCK(ea, eb);
       then (clk, arg);
@@ -5139,14 +5139,14 @@ algorithm
     case DAE.EVENT_CLOCK(e1, e2)
       algorithm
         (ea, arg) := traverseExpTopDown(e1, func, inArg);
-        (eb, arg) := traverseExpTopDown(e2, func, inArg);
+        (eb, arg) := traverseExpTopDown(e2, func, arg);
         clk := if referenceEq(ea, e1) and referenceEq(eb, e2)
               then inClk else DAE.EVENT_CLOCK(ea, eb);
       then (clk, arg);
     case DAE.SOLVER_CLOCK(e1, e2)
       algorithm
         (ea, arg) := traverseExpTopDown(e1, func, inArg);
-        (eb, arg) := traverseExpTopDown(e2, func, inArg);
+        (eb, arg) := traverseExpTopDown(e2, func, arg);
         clk := if referenceEq(ea, e1) and referenceEq(eb, e2)
               then inClk else DAE.SOLVER_CLOCK(ea, eb);
       then (clk, arg);
