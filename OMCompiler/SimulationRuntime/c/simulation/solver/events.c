@@ -513,7 +513,7 @@ static fire_timer_t simulationUpdateFailed(DATA* data, threadData_t *threadData,
 
 /**
  * @brief First part of simulationUpdate: evaluate the system after a solver
- * step, fire the timers and find the event (checkEvents).
+ * step, find the event (checkEvents) and fire the timers.
  *
  * If OMC_ERROR_RAISED() afterwards, do not call simulationUpdateEvents.
  */
@@ -536,10 +536,12 @@ fire_timer_t simulationUpdateStart(DATA* data, threadData_t *threadData, SOLVER_
   /***** Event handling *****/
   if (measure_time_flag) rt_tick(SIM_TIMER_EVENT);
 
+  /* findRoot can move currentTime back, and it resets the clocked variables to
+     their pre values: the clocks must fire after it. */
+  *eventType = checkEvents(data, threadData, solverInfo->eventLst, !solverInfo->solverRootFinding, /*out*/ &solverInfo->currentTime);
+  if (OMC_ERROR_RAISED()) return simulationUpdateFailed(data, threadData, 0, 0);
   syncRet = handleTimers(data, threadData, solverInfo);
   timerWasActivated = syncRet == TIMER_FIRED || syncRet == TIMER_FIRED_EVENT;
-  if (OMC_ERROR_RAISED()) return simulationUpdateFailed(data, threadData, 0, timerWasActivated);
-  *eventType = checkEvents(data, threadData, solverInfo->eventLst, !solverInfo->solverRootFinding, /*out*/ &solverInfo->currentTime);
   if (OMC_ERROR_RAISED()) return simulationUpdateFailed(data, threadData, 0, timerWasActivated);
   return syncRet;
 }
