@@ -5832,6 +5832,8 @@ fn fire_time_event_inner(
 /// nothing more fires. `SimData` must already hold the state at `time` — a tick
 /// emits its result row *before* evaluating its partition. Returns whether any
 /// ticked, which makes the caller restart the integrator (`hold()` may have moved).
+/// Runs before the update of an event at `time`, so that `sample(u)` reads the left
+/// limit of `u`, and after it for the event clocks.
 fn fire_clocks(
     e: &mut dyn SimEngine,
     sync: &mut crate::sync::Sync,
@@ -10507,6 +10509,7 @@ impl SolverCore {
         {
             capture_pre(e, r, sim_data, layout, t)?;
         }
+        fire_clocks(e, sync, model, sim_data, t, SYNC_EPS, rows.as_deref_mut())?;
         self.event_update_here(e, samp, sim_data, layout, ctx as *mut ResCtx, t)?;
         save_zero_crossings_after_event(e, sim_data, layout, self.settle_relations)?;
         if let Some(r) = rows.as_deref_mut() {
@@ -10793,6 +10796,7 @@ impl SolverCore {
                     if layout.has_spatial_distribution {
                         store_operators_at(e, sim_data, layout, troot)?;
                     }
+                    fire_clocks(e, sync, model, sim_data, troot, SYNC_EPS, rows.as_deref_mut())?;
                     self.event_update_here(e, samp, sim_data, layout, ctx, troot)?;
                     save_zero_crossings_after_event(e, sim_data, layout, self.settle_relations)?;
                     if let Some(r) = rows.as_deref_mut() {
@@ -11362,6 +11366,7 @@ impl CsDriver {
                     }
                     self.core
                         .note_chatter(model, crossed.first().copied().unwrap_or(usize::MAX))?;
+                    fire_clocks(e, &mut self.sync, model, sim_data, tr, SYNC_EPS, None)?;
                     event_update(e, sim_data, layout, None, tr)?;
                     self.core.state_events += 1;
                     if terminated(e, sim_data, layout)? {
@@ -11872,6 +11877,7 @@ impl Driver for EventsDriver {
                         if !no_event_emit() {
                             capture_row(e, &mut self.rows, sim_data, layout)?; // pre-event row
                         }
+                        fire_clocks(e, &mut self.sync, model, sim_data, tr, SYNC_EPS, Some(&mut self.rows))?;
                         event_update(e, sim_data, layout, None, tr)?;
                         self.core.state_events += 1;
                         self.core.walk_steps += 1;

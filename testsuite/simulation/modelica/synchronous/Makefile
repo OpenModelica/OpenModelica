@@ -13,6 +13,7 @@ EventClockAndClassic.mos \
 EventSubClock.mos \
 MutuallyDependentClocks.mos \
 SampleConstant.mos \
+SampleAtStateEvent.mos \
 SamplingWithClocks.mos \
 subSample.mos \
 SynchronousFeatures.ControlledMassBasic.mos \
