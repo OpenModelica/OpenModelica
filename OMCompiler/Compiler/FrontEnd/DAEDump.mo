@@ -68,7 +68,6 @@ protected import ValuesDump;
 protected import Values;
 protected import Types;
 protected import ClassInf;
-protected import SCodeDump;
 import SCodeUtil;
 protected import List;
 protected import Flags;
@@ -85,7 +84,6 @@ algorithm
     case DAE.DAE(daelist)
       algorithm
         List.map_0(sortFunctions(DAEUtil.getFunctionList(functionTree)),dumpFunction);
-        List.map_0(daelist, dumpExtObjectClass);
         List.map_0(daelist, dumpCompElement);
       then
         ();
@@ -212,7 +210,6 @@ public function dumpElements "Dump elements."
   input list<DAE.Element> l;
 algorithm
   dumpVars(l, false);
-  List.map_0(l, dumpExtObjectClass);
   Print.printBuf("initial equation\n");
   List.map_0(l, dumpInitialEquation);
   Print.printBuf("equation\n");
@@ -493,9 +490,6 @@ public function startOriginStr
   output String str;
 algorithm
   str := match so
-    case DAE.StartOrigin.UNDEFINED_ORIGIN() then "undefined";
-    case DAE.StartOrigin.TYPE_ORIGIN() then "type";
-    case DAE.StartOrigin.BINDING_ORIGIN() then "binding";
     case DAE.StartOrigin.CONFIDENCE()
       then "confidence(" + intString(so.actual) + ", " + intString(so.raw) + ")";
     case DAE.StartOrigin.TYPE_CONFIDENCE()
@@ -863,29 +857,6 @@ algorithm
     else ();
   end matchcontinue;
 end dumpInitialAlgorithm;
-
-protected function dumpExtObjectClass
-"Dump External Object class"
-  input DAE.Element inElement;
-algorithm
-  () := matchcontinue inElement
-    local
-      String fstr;
-      Absyn.Path fpath;
-    case DAE.EXTOBJECTCLASS(path = fpath)
-      algorithm
-        Print.printBuf("class ");
-        fstr := AbsynUtil.pathString(fpath);
-        Print.printBuf(fstr);
-        Print.printBuf("\n extends ExternalObject;\n");
-        Print.printBuf("end ");
-        Print.printBuf(fstr);
-        Print.printBuf(";\n");
-      then
-        ();
-    else ();
-  end matchcontinue;
-end dumpExtObjectClass;
 
 protected function dumpFunction
 "Dump function"
@@ -1877,13 +1848,11 @@ algorithm
     local
       IOStream.IOStream str;
       list<DAE.Element> v,ie,ia,e,a,co;
-      list<SCode.Comment> comments;
-      Option<SCode.Annotation> ann;
 
     case str
      algorithm
        // classify DAE
-       (v,ie,ia,e,a,_,co,_,comments) := DAEUtil.splitElements(l);
+       (v,ie,ia,e,a,_,co) := DAEUtil.splitElements(l);
 
        // dump variables
        str := dumpVarsStream(v, false, str);
@@ -1900,11 +1869,6 @@ algorithm
 
        str := IOStream.append(str, if listEmpty(co) then "" else "constraint\n");
        str := dumpConstraintStream(co, str);
-
-       str := IOStream.append(str, stringAppendList(list(match cmt
-         case SCode.COMMENT(annotation_=ann as SOME(_))
-           then SCodeDump.printCommentStr(SCode.COMMENT(ann,NONE()));
-         else ""; end match for cmt in comments)));
      then
        str;
   end match;

@@ -826,14 +826,13 @@ algorithm
       Option<DAE.Exp> bind;
       Option<DAE.Exp> tplExp;
       Boolean b1,b2;
-      DAE.VarInnerOuter io;
       Boolean unreplaceable;
       Boolean e;
 
-    case BackendDAE.VAR(varName,varKind,varDirection,varParallelism,varType,bind,tplExp,arrayDim,source,values,ts,hideResult,comment,ct,io,unreplaceable,_,e) algorithm
+    case BackendDAE.VAR(varName,varKind,varDirection,varParallelism,varType,bind,tplExp,arrayDim,source,values,ts,hideResult,comment,ct,unreplaceable,_,e) algorithm
       (bind,source,b1) := Inline.inlineExpOpt(bind,inElementList,source);
       (values1,source,b2) := Inline.inlineStartAttribute(values,source,inElementList);
-    then (if b1 or b2 then BackendDAE.VAR(varName,varKind,varDirection,varParallelism,varType,bind,tplExp,arrayDim,source,values1,ts,hideResult,comment,ct,io,unreplaceable,false,e) else inVar, b1 or b2);
+    then (if b1 or b2 then BackendDAE.VAR(varName,varKind,varDirection,varParallelism,varType,bind,tplExp,arrayDim,source,values1,ts,hideResult,comment,ct,unreplaceable,false,e) else inVar, b1 or b2);
 
     else (inVar, false);
   end match;

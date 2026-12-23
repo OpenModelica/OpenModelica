@@ -1412,9 +1412,7 @@ algorithm
     Attributes.toDAE(attr, InstNode.visibility(component)),
     Type.toDAE(Component.getType(comp)),
     Binding.toDAE(Component.getBinding(comp)),
-    false,
-    NONE()
-  );
+    false);
 end makeTypeVar;
 
 function makeTypeRecordVar
@@ -1450,9 +1448,7 @@ algorithm
     Attributes.toDAE(attr, vis),
     Type.toDAE(ty),
     Binding.toDAE(binding),
-    bind_from_outside,
-    NONE()
-  );
+    bind_from_outside);
 end makeTypeRecordVar;
 
 protected function stripScopePrefixFromDim

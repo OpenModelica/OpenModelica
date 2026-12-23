@@ -74,13 +74,8 @@ pub(super) fn compile_stmt(ctx: &mut FnCtx, stmt: &DAE::Statement) -> Result<()>
             ..
         } => compile_for(ctx, iter, range, statementLst, type_),
         S::STMT_BREAK { .. } => {
-            let (brk, _) = *ctx.loops.last().ok_or_else(|| "Codegen: `break` outside a loop")?;
+            let brk = *ctx.loops.last().ok_or_else(|| "Codegen: `break` outside a loop")?;
             ctx.branch_to(brk);
-            Ok(())
-        }
-        S::STMT_CONTINUE { .. } => {
-            let (_, cont) = *ctx.loops.last().ok_or_else(|| "Codegen: `continue` outside a loop")?;
-            ctx.branch_to(cont);
             Ok(())
         }
         S::STMT_WHEN {
@@ -175,7 +170,6 @@ fn stmt_kind(stmt: &DAE::Statement) -> &'static str {
         S::STMT_NORETCALL { .. } => "STMT_NORETCALL",
         S::STMT_RETURN { .. } => "STMT_RETURN",
         S::STMT_BREAK { .. } => "STMT_BREAK",
-        S::STMT_CONTINUE { .. } => "STMT_CONTINUE",
         S::STMT_ARRAY_INIT { .. } => "STMT_ARRAY_INIT",
     }
 }
@@ -204,21 +198,14 @@ fn compile_else(ctx: &mut FnCtx, e: &DAE::Else) -> Result<()> {
     }
 }
 
-/// Emit a loop body wrapped in its `continue` block, with the loop registered on
-/// `ctx.loops` so nested `break`/`continue` resolve to the right depths. The
-/// enclosing `block` (break target) and `loop` frame must already be open;
-/// `break_level` is the `ctrl_depth` recorded just after opening the break block.
-/// On return the `continue` block is closed, so the caller emits the per-iteration
-/// advance (increment / condition re-check) next — `continue` falls through to it.
+/// Emit a loop body with the loop registered on `ctx.loops`, so a nested `break`
+/// resolves to the right depth. `break_level` is the `ctrl_depth` recorded just
+/// after opening the enclosing break block.
 fn compile_loop_body(ctx: &mut FnCtx, break_level: u32, body: &List<metamodelica::Ref<DAE::Statement>>) -> Result<()> {
-    ctx.emit(we::Instruction::Block(we::BlockType::Empty));
-    let continue_level = ctx.ctrl_depth;
-    ctx.loops.push((break_level, continue_level));
+    ctx.loops.push(break_level);
     let r = compile_stmts(ctx, body);
     ctx.loops.pop();
-    r?;
-    ctx.emit(we::Instruction::End); // continue block
-    Ok(())
+    r
 }
 
 /// Modelica scopes a loop or reduction iterator to its body, and the name may

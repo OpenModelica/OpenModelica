@@ -2553,6 +2553,7 @@ const SHARED_RECORDS: &[&str] = &[
     "BackendDAE.Var",
     "BackendDAE.Variables",
     "BackendVarTransform.VariableReplacements",
+    "DAE.ElementSource",
     "SimCodeVar.SimVar",
     "SimCode.SimCode",
 ];

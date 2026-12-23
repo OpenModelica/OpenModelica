@@ -253,7 +253,6 @@ algorithm
     case DAE.STMT_NORETCALL() then ();
     case DAE.STMT_RETURN(_) then ();
     case DAE.STMT_BREAK(_) then ();
-    case DAE.STMT_CONTINUE(_) then ();
     case DAE.STMT_ARRAY_INIT() then ();
     else
       algorithm

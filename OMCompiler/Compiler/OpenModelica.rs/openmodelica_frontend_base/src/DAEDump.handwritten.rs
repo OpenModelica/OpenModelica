@@ -8,7 +8,7 @@ use super::*;
 use arcstr::{ArcStr, literal};
 use metamodelica::{List, Ref, Result};
 use openmodelica_frontend_dump::ExpressionBasics::ExpPrinter;
-use openmodelica_frontend_dump::{ClassInfUtil, TypesDump};
+use openmodelica_frontend_dump::{ClassInfUtil, SCodeDump, TypesDump};
 use openmodelica_util::System;
 
 pub fn dumpDAEStr(
@@ -717,9 +717,6 @@ impl W {
                 self.text(")");
             }
             Attr::StartOrigin(Some(origin)) => match origin {
-                DAE::StartOrigin::UNDEFINED_ORIGIN => self.text("startOrigin = undefined"),
-                DAE::StartOrigin::TYPE_ORIGIN => self.text("startOrigin = type"),
-                DAE::StartOrigin::BINDING_ORIGIN => self.text("startOrigin = binding"),
                 DAE::StartOrigin::CONFIDENCE { actual, raw } => {
                     self.text("startOrigin = confidence(");
                     self.int(*actual);
@@ -1166,10 +1163,6 @@ impl W {
                 self.text("break;");
                 Ok(())
             }
-            S::STMT_CONTINUE { .. } => {
-                self.text("continue;");
-                Ok(())
-            }
             S::STMT_ARRAY_INIT { name, ty, .. } => {
                 self.text("/* ");
                 self.text(name);
@@ -1310,24 +1303,11 @@ impl W {
             DAE::Element::VAR { .. } => w.var(el, true),
             DAE::Element::INITIALALGORITHM { algorithm_, .. } => w.algorithm("initial algorithm", algorithm_),
             DAE::Element::ALGORITHM { algorithm_, .. } => w.algorithm("algorithm", algorithm_),
-            DAE::Element::COMMENT { .. } => Ok(()),
             _ => {
                 w.text("Element not found");
                 Ok(())
             }
-        })?;
-        for el in body {
-            if let DAE::Element::COMMENT { cmt } = &**el {
-                let snap = self.snap();
-                self.nl();
-                let mark = self.out.len();
-                self.comment_annotation_no_opt(cmt)?;
-                if self.out.len() == mark {
-                    self.restore(snap);
-                }
-            }
-        }
-        Ok(())
+        })
     }
 
     fn external_decl(&mut self, decl: &DAE::ExternalDecl) -> R {

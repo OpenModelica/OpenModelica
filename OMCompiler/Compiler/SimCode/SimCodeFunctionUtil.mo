@@ -970,7 +970,6 @@ algorithm
       case DAE.STMT_NORETCALL() then false;
       case DAE.STMT_RETURN() then false;
       case DAE.STMT_BREAK() then false;
-      case DAE.STMT_CONTINUE() then false;
       else true;
     end match;
     if b then

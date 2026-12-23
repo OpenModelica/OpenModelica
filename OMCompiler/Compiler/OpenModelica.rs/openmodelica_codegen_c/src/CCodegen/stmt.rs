@@ -20,7 +20,6 @@ pub(crate) fn alg_statement(w: &mut W, stmt: &Ref<S>, ctx: &Context, d: &mut Dec
         S::STMT_TERMINATE { .. } => text(|w| alg_stmt_terminate(w, stmt, ctx, d))?,
         S::STMT_WHEN { .. } => text(|w| alg_stmt_when(w, stmt, ctx, d))?,
         S::STMT_BREAK { .. } => txt!("break;\n"),
-        S::STMT_CONTINUE { .. } => txt!("continue;\n"),
         S::STMT_RETURN { .. } => txt!("goto _return;\n"),
         S::STMT_NORETCALL { .. } => text(|w| alg_stmt_noretcall(w, stmt, ctx, d))?,
         S::STMT_REINIT { .. } => text(|w| alg_stmt_reinit(w, stmt, ctx, d))?,

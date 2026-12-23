@@ -57,7 +57,6 @@ public uniontype splitElements
     list<DAE.Element> a;
     list<DAE.Element> co;
     list<DAE.Element> o;
-    list<DAE.Element> ca;
   end SPLIT_ELEMENTS;
 end splitElements;
 

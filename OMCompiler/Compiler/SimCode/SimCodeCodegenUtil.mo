@@ -3323,7 +3323,7 @@ algorithm
       then
         DAE.RECORD(exp.path, args, exp.fieldNames,
           DAE.T_COMPLEX(ClassInf.RECORD(exp.path),
-            list(DAE.TYPES_VAR(n, DAE.dummyAttrVar, Expression.typeof(a), DAE.UNBOUND(), false, NONE())
+            list(DAE.TYPES_VAR(n, DAE.dummyAttrVar, Expression.typeof(a), DAE.UNBOUND(), false)
               threaded for a in args, n in exp.fieldNames),
             NONE()));
     case DAE.SHARED_LITERAL(exp = e as DAE.BOX()) then unboxArgument(e);

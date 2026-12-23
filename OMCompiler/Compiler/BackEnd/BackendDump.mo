@@ -210,7 +210,6 @@ algorithm
   dumpVariables(inShared.globalKnownVars, "Known variables only depending on parameters and constants - globalKnownVars");
   dumpVariables(inShared.localKnownVars, "Known variables only depending on states and inputs - localKnownVars");
   dumpVariables(inShared.externalObjects, "External Objects");
-  dumpExternalObjectClasses(inShared.extObjClasses, "Classes of External Objects");
   dumpVariables(inShared.aliasVars, "Alias Variables");
   dumpEquationArray(inShared.removedEqs, "Simple Shared Equations");
   dumpEquationArray(inShared.initialEqs, "Initial Equations");
@@ -464,33 +463,6 @@ algorithm
   outTpl := (varNo + 1, buffer);
 end var1StringIndented;
 
-protected function printExternalObjectClasses "dump classes of external objects"
-  input BackendDAE.ExternalObjectClasses cls;
-algorithm
-  () := match cls
-    local
-      Absyn.Path path;
-      list<Absyn.Path> paths;
-      list<String> paths_lst;
-      DAE.ElementSource source "the element source";
-      String path_str;
-
-    case {} then ();
-
-    case BackendDAE.EXTOBJCLASS(path,source)::_ algorithm
-      print("class ");
-      print(AbsynUtil.pathString(path));
-      print("\n  extends ExternalObject;");
-      print("\n origin: ");
-      paths := ElementSource.getElementSourceTypes(source);
-      paths_lst := list(AbsynUtil.pathString(p) for p in paths);
-      path_str := stringDelimitList(paths_lst, ", ");
-      print(path_str + "\n");
-      print("end ");print(AbsynUtil.pathString(path));
-    then ();
-  end match;
-end printExternalObjectClasses;
-
 public function printSparsityPatternCrefs
   input BackendDAE.SparsePatternCrefs inPattern;
 algorithm
@@ -642,17 +614,6 @@ algorithm
     print("\n");
   end if;
 end dumpEquationList;
-
-protected function dumpExternalObjectClasses "dump classes of external objects"
-  input BackendDAE.ExternalObjectClasses inEOC;
-  input String heading;
-algorithm
-  if not listEmpty(inEOC) then
-    print("\n" + heading + " (" + intString(listLength(inEOC)) + ")\n" + UNDERLINE + "\n");
-    printExternalObjectClasses(inEOC);
-    print("\n");
-  end if;
-end dumpExternalObjectClasses;
 
 public function dumpStateSets
   input BackendDAE.StateSets stateSets;

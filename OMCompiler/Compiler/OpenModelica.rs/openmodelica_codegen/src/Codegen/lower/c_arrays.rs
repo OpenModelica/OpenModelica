@@ -298,7 +298,7 @@ fn compile_struct_reduction(
     let idx = ctx.alloc_temp(WTy::I32);
     ctx.emit(I::I32Const(0));
     ctx.emit(I::LocalSet(idx));
-    super::loops::emit_red_iteration(ctx, false, &[iter], &mut |ctx| {
+    super::loops::emit_red_nest(ctx, &[iter], &mut |ctx| {
         let src = c_records::compile_struct(ctx, expr)?;
         let at = ctx.alloc_temp(VTy::Ptr);
         ctx.emit(I::LocalGet(dst));
@@ -816,13 +816,12 @@ pub(super) fn compile_array(ctx: &mut FnCtx, e: &DAE::Exp) -> Result<u32> {
                 return Err(not_lowered("compile_array:reduction"));
             }
             let elem = exp_sigty(expr)?;
-            let thread = super::loops::red_is_thread(reductionInfo);
             if let Some((row_elem, 1)) = scalar_array(&elem)
                 && iters.len() == 1
             {
                 return compile_array_rows(ctx, expr, &row_elem.clone(), iters[0]);
             }
-            if c_records::struct_record(&elem).is_some() && iters.len() == 1 && !thread {
+            if c_records::struct_record(&elem).is_some() && iters.len() == 1 {
                 let t = SigTy::Array {
                     elem: Arc::new(elem.clone()),
                     rank: 1,
@@ -838,9 +837,6 @@ pub(super) fn compile_array(ctx: &mut FnCtx, e: &DAE::Exp) -> Result<u32> {
                     return Err(not_lowered("compile_array:reduction"));
                 };
                 counts.push(super::loops::emit_range_count(ctx, start, step, stop)?);
-            }
-            if thread {
-                counts.truncate(1);
             }
             let dims: Vec<u32> = counts.iter().rev().copied().collect();
             let dst = array_slot_of(ctx, &elem)?;
@@ -867,7 +863,7 @@ pub(super) fn compile_array(ctx: &mut FnCtx, e: &DAE::Exp) -> Result<u32> {
             ctx.emit(I::I32Const(0));
             ctx.emit(I::LocalSet(idx));
             let rev: Vec<&metamodelica::Ref<DAE::ReductionIterator>> = iters.iter().rev().cloned().collect();
-            super::loops::emit_red_iteration(ctx, thread, &rev, &mut |ctx| {
+            super::loops::emit_red_nest(ctx, &rev, &mut |ctx| {
                 if elem == SigTy::Str {
                     let s = c_runtime::emit_string(ctx, expr)?;
                     ctx.emit(I::LocalGet(dst));
@@ -2911,7 +2907,6 @@ fn compile_array_fold(
     if iters.is_empty() || info.defaultValue.is_some() || iters.iter().any(|it| it.guardExp.is_some()) {
         return Err(not_lowered("compile_array:fold"));
     }
-    let thread = super::loops::red_is_thread(info);
     let res = array_slot(ctx)?;
     release(ctx, res);
     let first = ctx.alloc_temp(WTy::I32);
@@ -2926,7 +2921,7 @@ fn compile_array_fold(
         ctx.emit(Op::CSize(elem_size(&elem)));
         ctx.emit(call("omc_array_alloc_copy_p", &[A::P, A::P, A::P], None));
     };
-    let out = super::loops::emit_red_iteration(ctx, thread, iters, &mut |ctx| {
+    let out = super::loops::emit_red_nest(ctx, iters, &mut |ctx| {
         let x = compile_array(ctx, expr)?;
         ctx.emit(I::LocalGet(first));
         ctx.emit(I::If(we::BlockType::Empty));
@@ -3005,7 +3000,7 @@ fn compile_array_rows(
     .map(metamodelica::Ref::new)
     .collect();
     let its = [it];
-    let out = super::loops::emit_red_iteration(ctx, false, &its, &mut |ctx| {
+    let out = super::loops::emit_red_nest(ctx, &its, &mut |ctx| {
         ctx.emit(I::LocalGet(k));
         ctx.emit(I::I32Const(1));
         ctx.emit(I::I32Add);

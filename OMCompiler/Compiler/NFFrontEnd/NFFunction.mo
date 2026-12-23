@@ -2849,7 +2849,7 @@ protected
           end if;
         then
           DAE.FUNCTION_ATTRIBUTES(inline_ty, generate_events, purity, is_partial,
-            fn_builtin, DAE.FP_NON_PARALLEL(), DAE.NoReturn.RETURNS);
+            fn_builtin, DAE.FP_NON_PARALLEL());
 
       // Parallel function
       case SCode.FunctionRestriction.FR_PARALLEL_FUNCTION()
@@ -2865,12 +2865,12 @@ protected
           end if;
         then
           DAE.FUNCTION_ATTRIBUTES(inline_ty, generate_events, purity, is_partial,
-            fn_builtin, DAE.FP_PARALLEL_FUNCTION(), DAE.NoReturn.RETURNS);
+            fn_builtin, DAE.FP_PARALLEL_FUNCTION());
 
       // Kernel functions: never builtin and never inlined.
       case SCode.FunctionRestriction.FR_KERNEL_FUNCTION()
         then DAE.FUNCTION_ATTRIBUTES(DAE.NO_INLINE(), false, DAE.Purity.IMPURE, is_partial,
-          DAE.FUNCTION_NOT_BUILTIN(), DAE.FP_KERNEL_FUNCTION(), DAE.NoReturn.RETURNS);
+          DAE.FUNCTION_NOT_BUILTIN(), DAE.FP_KERNEL_FUNCTION());
 
       // Normal function
       else
@@ -2883,7 +2883,7 @@ protected
             purity := DAE.Purity.PURE;
           end if;
         then
-          DAE.FUNCTION_ATTRIBUTES(inline_ty, generate_events, purity, is_partial, getBuiltinPtr(cmt), DAE.FP_NON_PARALLEL(), DAE.NoReturn.RETURNS);
+          DAE.FUNCTION_ATTRIBUTES(inline_ty, generate_events, purity, is_partial, getBuiltinPtr(cmt), DAE.FP_NON_PARALLEL());
 
     end match;
   end makeAttributes;

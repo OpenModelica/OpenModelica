@@ -1967,7 +1967,6 @@ algorithm
     local
       Values.Value val;
     case DAE.VALBOUND(valBound = val) then val;
-    case DAE.EQBOUND(evaluatedExp = SOME(val)) then val;
     else generateDefaultBinding(inType);
   end match;
 end getBindingOrDefault;

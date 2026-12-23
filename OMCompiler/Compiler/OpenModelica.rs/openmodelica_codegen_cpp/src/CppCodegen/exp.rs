@@ -442,11 +442,7 @@ impl Gen<'_> {
         else {
             unreachable!()
         };
-        let supported = match &ri.iterType {
-            Absyn::ReductionIterType::THREAD => true,
-            Absyn::ReductionIterType::COMBINE => iterators.len() == 1,
-        };
-        if !supported {
+        if iterators.len() != 1 {
             return unsupported(format!(
                 "Code generation does not support multiple iterators: {}",
                 exp_str(e)?
@@ -1751,7 +1747,6 @@ impl Gen<'_> {
             O::GREATEREQ { .. } => "daeExpBinary:ERR GREATEREQ not supported".into(),
             O::EQUAL { .. } => "daeExpBinary:ERR EQUAL not supported".into(),
             O::NEQUAL { .. } => "daeExpBinary:ERR NEQUAL not supported".into(),
-            O::USERDEFINED { .. } => "daeExpBinary:ERR POW_ARR not supported".into(),
             _ => format!(
                 "daeExpBinary:ERR {} {} {}",
                 exp_str(exp1)?,

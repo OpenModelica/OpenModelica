@@ -505,8 +505,7 @@ fn written_vars(stmts: &List<metamodelica::Ref<DAE::Statement>>, out: &mut HashS
         | S::STMT_TERMINATE { .. }
         | S::STMT_NORETCALL { .. }
         | S::STMT_RETURN { .. }
-        | S::STMT_BREAK { .. }
-        | S::STMT_CONTINUE { .. } => true,
+        | S::STMT_BREAK { .. } => true,
         _ => false,
     })
 }

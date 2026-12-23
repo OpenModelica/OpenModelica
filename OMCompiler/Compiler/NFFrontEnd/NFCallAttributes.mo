@@ -52,7 +52,7 @@ public
     output DAE.CallAttributes fattr;
   algorithm
     fattr := DAE.CALL_ATTR(NFType.toDAE(returnType), attr.tuple_, attr.builtin,
-      attr.isImpure, attr.isFunctionPointerCall, attr.inlineType, DAE.NoReturn.RETURNS);
+      attr.isImpure, attr.isFunctionPointerCall, attr.inlineType);
   end toDAE;
 
 annotation(__OpenModelica_Interface="nf_frontend");

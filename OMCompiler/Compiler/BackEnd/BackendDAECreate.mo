@@ -112,7 +112,6 @@ protected
   list<DAE.Constraint> constrs;
   list<DAE.ClassAttributes> clsAttrs;
   BackendDAE.EquationArray eqnarr, reqnarr, ieqnarr;
-  BackendDAE.ExternalObjectClasses extObjCls;
   BackendDAE.SymbolicJacobians symjacs;
   BackendDAE.EventInfo einfo;
   list<DAE.Element> elems, aliaseqns;
@@ -132,7 +131,7 @@ algorithm
     //deactivated because of some codegen errors: functionTree := renameFunctionParameter(functionTree);
     functionTree := lowerFunctions(inFunctions);
     (DAE.DAE(elems), functionTree, timeEvents) := processBuiltinExpressions(lst, functionTree);
-    (varlst, globalKnownVarLst, extvarlst, eqns, reqns, ieqns, constrs, clsAttrs, extObjCls, aliaseqns, _) :=
+    (varlst, globalKnownVarLst, extvarlst, eqns, reqns, ieqns, constrs, clsAttrs, aliaseqns, _) :=
       lower2(listReverse(elems), functionTree, HashTableExpToExp.emptyHashTable());
 
     globalKnownVars := BackendVariable.listVar(globalKnownVarLst);
@@ -173,7 +172,6 @@ algorithm
                                                       clsAttrs,
                                                       functionTree,
                                                       einfo,
-                                                      extObjCls,
                                                       BackendDAE.SIMULATION(),
                                                       symjacs,inExtraInfo,
                                                       BackendDAEUtil.emptyPartitionsInfo(),
@@ -333,7 +331,7 @@ protected
 algorithm
   if DAEUtil.isConstVar(var) and var.name == name then
     const := if Expression.isConst(binding) then DAE.C_CONST() else DAE.C_VAR();
-    var.binding := DAE.EQBOUND(binding, NONE(), const, DAE.BINDING_FROM_DEFAULT_VALUE());
+    var.binding := DAE.EQBOUND(binding, const, DAE.BINDING_FROM_DEFAULT_VALUE());
   end if;
 end updateConstantRecordElementBinding;
 
@@ -757,7 +755,6 @@ protected function lower2
   input list<BackendDAE.Equation> inIEqns = {};
   input list<DAE.Constraint> inConstraints = {};
   input list<DAE.ClassAttributes> inClassAttributes = {};
-  input list<BackendDAE.ExternalObjectClass> inExtObjClasses = {};
   input list<DAE.Element> inAliasEqns = {};
   output list<BackendDAE.Var> outVars = inVars "Time dependent variables.";
   output list<BackendDAE.Var> outGlobalKnownVars = inGlobalKnownVars "Time independent variables.";
@@ -767,7 +764,6 @@ protected function lower2
   output list<BackendDAE.Equation> outIEqns = inIEqns "Initial equations.";
   output list<DAE.Constraint> outConstraints = inConstraints;
   output list<DAE.ClassAttributes> outClassAttributes = inClassAttributes;
-  output list<BackendDAE.ExternalObjectClass> outExtObjClasses = inExtObjClasses;
   output list<DAE.Element> outAliasEqns = inAliasEqns "List with all EqualityEquations.";
   output HashTableExpToExp.HashTable outInlineHT = inInlineHT;
 protected
@@ -784,13 +780,6 @@ protected
 algorithm
   for el in inElements loop
     () := match el
-      // class for external object
-      case DAE.EXTOBJECTCLASS(path, src)
-        algorithm
-          outExtObjClasses := BackendDAE.EXTOBJCLASS(path, src) :: outExtObjClasses;
-        then
-          ();
-
       // variables
       case DAE.VAR()
         algorithm
@@ -885,9 +874,9 @@ algorithm
             whenClkCnt := whenClkCnt + 1;
 
             ( outVars, outGlobalKnownVars, outExVars, eqns, reqns, outIEqns, outConstraints, outClassAttributes,
-              outExtObjClasses, outAliasEqns, outInlineHT ) :=
+              outAliasEqns, outInlineHT ) :=
                   lower2( dae_elts, inFunctions, outInlineHT, outVars, outGlobalKnownVars, outExVars, {}, {}, outIEqns,
-                          outConstraints, outClassAttributes, outExtObjClasses, outAliasEqns );
+                          outConstraints, outClassAttributes, outAliasEqns );
 
             outEqns := listAppend(List.map1(eqns, BackendEquation.setEquationAttributes, eq_attrs), outEqns);
             outREqns := listAppend(List.map1(reqns, BackendEquation.setEquationAttributes, eq_attrs), outREqns);
@@ -934,10 +923,10 @@ algorithm
       case DAE.COMP(dAElist = dae_elts)
         algorithm
           (outVars, outGlobalKnownVars, outExVars, outEqns, outREqns, outIEqns, outConstraints,
-           outClassAttributes, outExtObjClasses, outAliasEqns, outInlineHT)
+           outClassAttributes, outAliasEqns, outInlineHT)
           := lower2(listReverse(dae_elts), inFunctions, outInlineHT, outVars,
             outGlobalKnownVars, outExVars, outEqns, outREqns, outIEqns, outConstraints,
-            outClassAttributes, outExtObjClasses, outAliasEqns);
+            outClassAttributes, outAliasEqns);
         then
           ();
 
@@ -1340,7 +1329,6 @@ algorithm
       DAE.Type t;
       DAE.VarVisibility protection;
       Boolean b;
-      Absyn.InnerOuter io;
       Boolean encrypted;
 
     case DAE.VAR(componentRef = name,
@@ -1354,7 +1342,6 @@ algorithm
                   source = source,
                   variableAttributesOption = dae_var_attr,
                   comment = comment,
-                  innerOuter = io,
                   encrypted = encrypted)
       algorithm
         kind_1 := lowerVarkind(kind, t, name, dir, ct, dae_var_attr, protection);
@@ -1369,7 +1356,7 @@ algorithm
         ts := BackendDAEUtil.setTearingSelectAttribute(comment);
         hideResult := BackendDAEUtil.setHideResultAttribute(comment, name);
       then
-        (BackendDAE.VAR(name, kind_1, dir, prl, tp, NONE(), NONE(), dims, source, dae_var_attr, ts, hideResult, comment, ct, DAEUtil.toDAEInnerOuter(io), false, false, encrypted));
+        (BackendDAE.VAR(name, kind_1, dir, prl, tp, NONE(), NONE(), dims, source, dae_var_attr, ts, hideResult, comment, ct, false, false, encrypted));
   end match;
 end lowerDynamicVar;
 
@@ -1404,7 +1391,6 @@ algorithm
       Boolean b;
       String str;
       list<BackendDAE.Equation> eqLst;
-      Absyn.InnerOuter io;
       Boolean encrypted;
      case DAE.VAR(componentRef = name,
                   kind = kind,
@@ -1418,7 +1404,6 @@ algorithm
                   source = source,
                   variableAttributesOption = dae_var_attr,
                   comment = comment,
-                  innerOuter = io,
                   encrypted = encrypted)
       algorithm
         kind_1 := lowerKnownVarkind(kind, name, dir, ct, protection);
@@ -1438,7 +1423,7 @@ algorithm
         ts := NONE();
         hideResult := BackendDAEUtil.setHideResultAttribute(comment, name);
       then
-        (BackendDAE.VAR(name, kind_1, dir, prl, tp, bind, NONE(), dims, source, dae_var_attr, ts, hideResult, comment, ct, DAEUtil.toDAEInnerOuter(io), false, false, encrypted), iInlineHT, eqLst);
+        (BackendDAE.VAR(name, kind_1, dir, prl, tp, bind, NONE(), dims, source, dae_var_attr, ts, hideResult, comment, ct, false, false, encrypted), iInlineHT, eqLst);
 
     else
       algorithm
@@ -1477,7 +1462,6 @@ algorithm
           hideResult            = BackendDAEUtil.setHideResultAttribute(element.comment, elem.componentRef),
           comment               = element.comment,
           connectorType         = element.connectorType,
-          innerOuter            = DAEUtil.toDAEInnerOuter(element.innerOuter),
           unreplaceable         = false,
           initNonlinear         = false,
           encrypted             = elem.encrypted
@@ -1786,7 +1770,6 @@ algorithm
       Option<DAE.Exp> hideResult;
       Option<SCode.Comment> comment;
       DAE.Type t;
-      Absyn.InnerOuter io;
       Boolean encrypted;
 
     case DAE.VAR(componentRef = name,
@@ -1799,7 +1782,6 @@ algorithm
                   source = source,
                   variableAttributesOption = dae_var_attr,
                   comment = comment,
-                  innerOuter=io,
                   encrypted=encrypted)
       algorithm
         kind_1 := lowerExtObjVarkind(t);
@@ -1807,7 +1789,7 @@ algorithm
         ts := NONE();
         hideResult := NONE();
       then
-        BackendDAE.VAR(name, kind_1, dir, prl, tp, bind, NONE(), dims, source, dae_var_attr, ts, hideResult, comment, ct, DAEUtil.toDAEInnerOuter(io), false, false, encrypted);
+        BackendDAE.VAR(name, kind_1, dir, prl, tp, bind, NONE(), dims, source, dae_var_attr, ts, hideResult, comment, ct, false, false, encrypted);
   end match;
 end lowerExtObjVar;
 
@@ -2527,8 +2509,7 @@ algorithm
                   varType = DAE.T_CLOCK_DEFAULT, bindExp = NONE(), tplExp = NONE(),
                   arryDim = {}, source = DAE.emptyElementSource,
                   values = NONE(), tearingSelectOption = SOME(BackendDAE.DEFAULT()), hideResult = NONE(),
-                  comment = NONE(), connectorType = DAE.NON_CONNECTOR(),
-                  innerOuter = DAE.NOT_INNER_OUTER(), unreplaceable = true, initNonlinear = false, encrypted = false) :: inVars;
+                  comment = NONE(), connectorType = DAE.NON_CONNECTOR(), unreplaceable = true, initNonlinear = false, encrypted = false) :: inVars;
   outEqs := BackendDAE.EQUATION( exp = DAE.CREF(componentRef = cr, ty = DAE.T_CLOCK_DEFAULT),
                                 scalar = e,  source = DAE.emptyElementSource,
                                 attr = BackendDAE.EQ_ATTR_DEFAULT_DYNAMIC ) :: inEqs;

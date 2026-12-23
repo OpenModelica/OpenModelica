@@ -1791,7 +1791,7 @@ algorithm
         // We have something like v[i].re and v is in the inputs... So we fail to inline.
       then (inExp,(argmap,checkcr,false,memo));
 
-    case (DAE.UNBOX(DAE.CALL(path,expLst,DAE.CALL_ATTR(_,tuple_,false,isImpure,_,inlineType,_)),ty),(argmap,_,true,_))
+    case (DAE.UNBOX(DAE.CALL(path,expLst,DAE.CALL_ATTR(_,tuple_,false,isImpure,_,inlineType)),ty),(argmap,_,true,_))
       algorithm
         cref := ComponentReference.pathToCref(path);
         e as DAE.CREF(componentRef=cref,ty=ty2) := getExpFromArgMap(argmap,cref);
@@ -1799,7 +1799,7 @@ algorithm
         expLst := List.map(expLst,Expression.unboxExp);
         b := Expression.isBuiltinFunctionReference(e);
         isFunctionPointerCall := Types.isFunctionReferenceVar(ty2);
-        e := DAE.CALL(path,expLst,DAE.CALL_ATTR(ty,tuple_,b,isImpure,isFunctionPointerCall,inlineType,DAE.NoReturn.RETURNS));
+        e := DAE.CALL(path,expLst,DAE.CALL_ATTR(ty,tuple_,b,isImpure,isFunctionPointerCall,inlineType));
         (e,_) := ExpressionSimplify.simplify(e);
       then (e,inTuple);
 
@@ -1965,7 +1965,7 @@ algorithm
       algorithm
         crs := List.map1(List.map(vars,TypesDump.getVarName),ComponentReference.appendStringCref,cr);
         exps := List.map1r(crs, VarTransform.getReplacement, repl);
-      then DAE.CALL(path,exps,DAE.CALL_ATTR(ty,false,false,false,false,DAE.NO_INLINE(),DAE.NoReturn.RETURNS));
+      then DAE.CALL(path,exps,DAE.CALL_ATTR(ty,false,false,false,false,DAE.NO_INLINE()));
   end matchcontinue;
 
 end getReplacementCheckComplex;

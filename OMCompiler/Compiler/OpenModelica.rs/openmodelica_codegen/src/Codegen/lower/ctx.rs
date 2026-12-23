@@ -22,10 +22,9 @@ pub(crate) struct FnCtx {
     /// Whether a call that can raise an error may have run since the error state
     /// was last checked, at the code emitted so far; see [`ErrorChecks`].
     pub(super) checks: ErrorChecks,
-    /// Stack of enclosing loops, innermost last: `(break_level, continue_level)`,
-    /// the `ctrl_depth` values of the loop's break-target and continue-target
-    /// blocks. Drives `break`/`continue` (`STMT_BREAK`/`STMT_CONTINUE`).
-    pub(super) loops: Vec<(u32, u32)>,
+    /// The `ctrl_depth` of the break-target block of each enclosing loop,
+    /// innermost last.
+    pub(super) loops: Vec<u32>,
     /// Where the equation or statement being lowered came from: C reports a model
     /// error at the generated C position, which `-d=gendebugsymbols` rewrites to
     /// this one, and there is no generated C here to name. Rendered only at the

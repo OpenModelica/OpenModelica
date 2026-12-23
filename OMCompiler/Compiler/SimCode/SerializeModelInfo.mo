@@ -63,7 +63,6 @@ import PrefixUtil;
 import SimCodeFunction;
 import SimCodeUtil;
 import SimCodeVar;
-import SCodeDump;
 import Util;
 import UnorderedSet;
 import SimCodeCodegenUtil;
@@ -308,22 +307,6 @@ function serializeOperation
   input DAE.SymbolicOperation op;
 algorithm
   () := match op
-    local
-      DAE.Element elt;
-    case DAE.FLATTEN(dae=SOME(elt))
-      algorithm
-        File.write(file,"{\"op\":\"before-after\",\"display\":\"flattening\",\"data\":[\"");
-        File.writeEscape(file,System.trim(SCodeDump.equationStr(op.scode,SCodeDump.defaultOptions)),escape=JSON);
-        File.write(file,"\",\"");
-        File.writeEscape(file,System.trim(DAEDump.dumpEquationStr(elt)),escape=JSON);
-        File.write(file,"\"]}");
-      then ();
-    case DAE.FLATTEN()
-      algorithm
-        File.write(file,"{\"op\":\"info\",\"display\":\"scode\",\"data\":[\"");
-        File.writeEscape(file,System.trim(SCodeDump.equationStr(op.scode,SCodeDump.defaultOptions)),escape=JSON);
-        File.write(file,"\"]}");
-      then ();
     case DAE.SIMPLIFY()
       algorithm
         File.write(file,"{\"op\":\"before-after\",\"display\":\"simplify\",\"data\":[\"");
@@ -421,7 +404,6 @@ algorithm
         File.write(file,"\",\"data\":[\"");
         writeCref(file,op.chosen);
         File.write(file,"\"");
-        serializeList(file, op.candidates, serializeCref, true);
         File.write(file,"]}");
       then ();
 
