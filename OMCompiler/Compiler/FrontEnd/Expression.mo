@@ -3801,7 +3801,7 @@ protected
   Type tp;
 algorithm
   tp := typeof(e1);
-  outExp := DAE.CALL(Absyn.IDENT("max"),{e1,e2},DAE.CALL_ATTR(tp,false,true,false,false,DAE.NO_INLINE(),DAE.NO_TAIL(),DAE.NoReturn.RETURNS));
+  outExp := DAE.CALL(Absyn.IDENT("max"),{e1,e2},DAE.CALL_ATTR(tp,false,true,false,false,DAE.NO_INLINE(),DAE.NoReturn.RETURNS));
 end expMaxScalar;
 
 public function expOptMaxScalar
@@ -3828,7 +3828,7 @@ protected
   Type tp;
 algorithm
   tp := typeof(e1);
-  outExp := DAE.CALL(Absyn.IDENT("min"),{e1,e2},DAE.CALL_ATTR(tp, false, true, false, false, DAE.NO_INLINE(), DAE.NO_TAIL(), DAE.NoReturn.RETURNS));
+  outExp := DAE.CALL(Absyn.IDENT("min"),{e1,e2},DAE.CALL_ATTR(tp, false, true, false, false, DAE.NO_INLINE(), DAE.NoReturn.RETURNS));
 end expMinScalar;
 
 public function expOptMinScalar
@@ -6051,14 +6051,6 @@ public function expHasCrefName "Returns a true if the exp contains a cref that s
 algorithm
   (_,(_,hasCref)) := traverseExpTopDown(inExp, traversingexpHasName, (name,false));
 end expHasCrefName;
-
-public function anyExpHasCrefName "Returns a true if any exp contains a cref that starts with the given name"
-  input list<DAE.Exp> inExps;
-  input String name;
-  output Boolean hasCref;
-algorithm
-  hasCref := List.applyAndFold1(inExps, boolOr, expHasCrefName, name, false);
-end anyExpHasCrefName;
 
 public function traversingexpHasName "Returns a true if the exp contains a cref that starts with the given name"
   input DAE.Exp inExp;
@@ -9005,7 +8997,7 @@ public function makeBuiltinCall
   output DAE.Exp call;
   annotation(__OpenModelica_EarlyInline = true);
 algorithm
-  call := DAE.CALL(Absyn.IDENT(name),args,DAE.CALL_ATTR(result_type,false,true,isImpure,false,DAE.NO_INLINE(),DAE.NO_TAIL(),DAE.NoReturn.RETURNS));
+  call := DAE.CALL(Absyn.IDENT(name),args,DAE.CALL_ATTR(result_type,false,true,isImpure,false,DAE.NO_INLINE(),DAE.NoReturn.RETURNS));
 end makeBuiltinCall;
 
 public function makePureBuiltinCall

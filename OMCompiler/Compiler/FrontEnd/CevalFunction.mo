@@ -1009,14 +1009,9 @@ algorithm
       Ceval.Variables env;
       DAE.Exp lhs, rhs, condition;
       DAE.ComponentRef lhs_cref;
-      Values.Value rhs_val, v;
-      list<DAE.Exp> exps;
-      list<Values.Value> vals;
+      Values.Value rhs_val;
       list<DAE.Statement> statements;
       LoopControl loop_ctrl;
-      DAE.TailCall tailCall;
-      String var;
-      list<String> vars;
 
     case (DAE.STMT_ASSIGN(exp1 = lhs, exp = rhs), env)
       algorithm
@@ -1080,30 +1075,11 @@ algorithm
       then
         (inEnv, NEXT());
     // Special case for print, and other known calls for now; evaluated even when there is no ST
-    case (DAE.STMT_NORETCALL(exp = rhs as DAE.CALL( expLst = exps, attr=DAE.CALL_ATTR(tailCall=tailCall))), _)
+    case (DAE.STMT_NORETCALL(exp = rhs as DAE.CALL()), _)
       algorithm
-        vals := cevalExpList(exps, inEnv);
-        v := cevalExp(rhs, inEnv);
-        (env, outLoopControl) := match tailCall
-          case DAE.NO_TAIL() then (inEnv, NEXT());
-          // Handle tail recursion; same as a assigning all outputs followed by a return
-          case DAE.TAIL(outVars={}) then (inEnv, RETURN());
-          case DAE.TAIL(outVars={var})
-            algorithm
-              env := assignVariable(ComponentReference.makeUntypedCrefIdent(var), v, inEnv);
-            then (env, RETURN());
-          case DAE.TAIL(outVars=vars)
-            algorithm
-              env := inEnv;
-              Values.TUPLE(vals) := v;
-              for val in vals loop
-                var::vars := vars;
-                env := assignVariable(ComponentReference.makeUntypedCrefIdent(var), val, inEnv);
-              end for;
-            then (env, RETURN());
-        end match;
+        cevalExp(rhs, inEnv);
       then
-        (env, NEXT());
+        (inEnv, NEXT());
 
     case (DAE.STMT_RETURN(), _)
       then
@@ -1414,15 +1390,6 @@ algorithm
   outValue := Ceval.ceval(inEnv, inExp, true, Absyn.MSG(Absyn.dummyInfo), 0);
   false := valueEq(Values.META_FAIL(), outValue);
 end cevalExp;
-
-protected function cevalExpList
-  "A wrapper for Ceval with most of the arguments filled in."
-  input list<DAE.Exp> inExpLst;
-  input Ceval.Variables inEnv;
-  output list<Values.Value> outValue;
-algorithm
-  outValue := Ceval.cevalList(inEnv, inExpLst, true, Absyn.MSG(Absyn.dummyInfo), 0);
-end cevalExpList;
 
 // [EENV]  Environment extension functions (add variables).
 

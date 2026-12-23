@@ -113,7 +113,6 @@ pub(crate) fn function_body_regular_function(w: &mut W, func: &Ref<Function>, is
             wr!(w;
                 &l.vars, SNL,
                 when (!is_simulation) { "OMC_SO();\n" },
-                "_tailrecursive: OMC_LABEL_UNUSED\n",
                 &var_inits, SNL,
                 &body_part, SNL,
                 "_return: OMC_LABEL_UNUSED\n",

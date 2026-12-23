@@ -131,6 +131,7 @@ const HANDWRITTEN_EXPORTS: &[&str] = &[
     // the Cpp one.
     "ComponentReference.appendStringFirstIdent",
     "ComponentReference.crefRenameSeedRoot",
+    "ComponentReference.makeUntypedCrefIdent",
     "ComponentReferenceBasics.crefLiteralFlatOffset",
     "Config.optimizationLevel",
     "Config.profileAll",
@@ -139,7 +140,6 @@ const HANDWRITTEN_EXPORTS: &[&str] = &[
     "Config.profileSome",
     "Config.replacedHomotopy",
     "DAEDump.ppStmtStr",
-    "Expression.anyExpHasCrefName",
     "Expression.assertConditionValues",
     "Expression.containsAnyCall",
     "Expression.expDimensions",

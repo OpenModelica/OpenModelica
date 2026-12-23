@@ -1212,13 +1212,6 @@ algorithm
     case (DAE.STMT_NORETCALL(exp = e1),i)
       algorithm
         indent(i);
-        () := match e1
-          case DAE.CALL(attr=DAE.CALL_ATTR(tailCall=DAE.TAIL()))
-            algorithm
-              Print.printBuf("return ");
-            then ();
-          else ();
-        end match;
         ExpressionDump.printExp(e1);
         Print.printBuf(";\n");
       then
@@ -1458,12 +1451,8 @@ algorithm
     case (DAE.STMT_NORETCALL(exp = e),i)
       algorithm
         s1 := indentStr(i);
-        s2 := match e
-          case DAE.CALL(attr=DAE.CALL_ATTR(tailCall=DAE.TAIL())) then "return ";
-          else "";
-        end match;
-        s3 := ExpressionBasics.printExpStr(e);
-        str := stringAppendList({s1,s2,s3,";\n"});
+        s2 := ExpressionBasics.printExpStr(e);
+        str := stringAppendList({s1,s2,";\n"});
       then
         str;
 

@@ -80,7 +80,7 @@ constant list<Flags.DebugFlag> allDebugFlags = {
   Flags.INSTANCE,
   Flags.CACHE,
   Flags.TEARING_COST,
-  Flags.TAIL,
+  Flags.DUMP_BACKEND_CLOCKS,
   Flags.LOOKUP,
   Flags.PATTERNM_SKIP_FILTER_UNUSED_AS_BINDINGS,
   Flags.PATTERNM_ALL_INFO,
@@ -247,8 +247,7 @@ constant list<Flags.DebugFlag> allDebugFlags = {
   Flags.ZMQ_LISTEN_TO_ALL,
   Flags.DUMP_CONVERSION_RULES,
   Flags.PRINT_RECORD_TYPES,
-  Flags.DUMP_SIMPLIFY,
-  Flags.DUMP_BACKEND_CLOCKS
+  Flags.DUMP_SIMPLIFY
 };
 
 protected

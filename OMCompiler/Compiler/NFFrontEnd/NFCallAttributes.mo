@@ -44,7 +44,6 @@ public
     Boolean isImpure "if the function has prefix *impure* is true, else false";
     Boolean isFunctionPointerCall;
     DAE.InlineType inlineType;
-    DAE.TailCall tailCall "Input variables of the function if the call is tail-recursive";
   end CALL_ATTR;
 
   function toDAE
@@ -53,7 +52,7 @@ public
     output DAE.CallAttributes fattr;
   algorithm
     fattr := DAE.CALL_ATTR(NFType.toDAE(returnType), attr.tuple_, attr.builtin,
-      attr.isImpure, attr.isFunctionPointerCall, attr.inlineType, attr.tailCall, DAE.NoReturn.RETURNS);
+      attr.isImpure, attr.isFunctionPointerCall, attr.inlineType, DAE.NoReturn.RETURNS);
   end toDAE;
 
 annotation(__OpenModelica_Interface="nf_frontend");

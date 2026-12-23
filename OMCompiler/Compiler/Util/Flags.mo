@@ -216,8 +216,8 @@ constant DebugFlag CACHE = DEBUG_FLAG(17, "Cache", EXTERNAL(), true,
   "Turns off the instantiation cache.");
 constant DebugFlag TEARING_COST = DEBUG_FLAG(18, "tearingCost", EXTERNAL(), false,
   "Dumps the estimated cost of every torn system against solving it untorn.");
-constant DebugFlag TAIL = DEBUG_FLAG(19, "tail", EXTERNAL(), false,
-  "Prints out a notification if tail recursion optimization has been applied.");
+constant DebugFlag DUMP_BACKEND_CLOCKS = DEBUG_FLAG(19, "dumpBackendClocks", EXTERNAL(), false,
+  "Dumps times for each backend module (only new backend).");
 constant DebugFlag LOOKUP = DEBUG_FLAG(20, "lookup", EXTERNAL(), false,
   "Print extra failtrace from lookup.");
 constant DebugFlag PATTERNM_SKIP_FILTER_UNUSED_AS_BINDINGS = DEBUG_FLAG(21, "patternmSkipFilterUnusedBindings", EXTERNAL(), false,
@@ -552,8 +552,6 @@ constant DebugFlag PRINT_RECORD_TYPES = DEBUG_FLAG(185, "printRecordTypes", EXTE
   "Prints out record types as part of the flat code.");
 constant DebugFlag DUMP_SIMPLIFY = DEBUG_FLAG(186, "dumpSimplify", EXTERNAL(), false,
   "Dumps expressions before and after simplification.");
-constant DebugFlag DUMP_BACKEND_CLOCKS = DEBUG_FLAG(187, "dumpBackendClocks", EXTERNAL(), false,
-  "Dumps times for each backend module (only new backend).");
 
 public
 // CONFIGURATION FLAGS

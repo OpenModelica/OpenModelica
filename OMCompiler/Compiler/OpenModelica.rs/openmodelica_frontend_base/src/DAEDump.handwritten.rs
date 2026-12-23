@@ -1064,11 +1064,6 @@ impl W {
     }
 
     fn no_ret_call(&mut self, exp: &Ref<DAE::Exp>, source: &DAE::ElementSource) -> R {
-        if let DAE::Exp::CALL { attr, .. } = &**exp
-            && matches!(attr.tailCall, DAE::TailCall::TAIL { .. })
-        {
-            self.text("return ");
-        }
         self.exp(exp)?;
         self.end(source)
     }

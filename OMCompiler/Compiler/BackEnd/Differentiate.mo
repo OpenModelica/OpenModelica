@@ -1252,7 +1252,7 @@ algorithm
           end if;
           expl_1 := e1 :: expl_1;
         end for;
-        res := DAE.CALL(path,listReverse(expl_1),DAE.CALL_ATTR(tp,false,false,false,false,DAE.NO_INLINE(),DAE.NO_TAIL(),DAE.NoReturn.RETURNS));
+        res := DAE.CALL(path,listReverse(expl_1),DAE.CALL_ATTR(tp,false,false,false,false,DAE.NO_INLINE(),DAE.NoReturn.RETURNS));
       then
         (res, outFunctionTree);
 
@@ -1345,7 +1345,7 @@ algorithm
       algorithm
         //({BackendDAE.VAR(varKind = BackendDAE.STATE(index=_))},_) = BackendVariable.getVar(cr, timevars);
         BackendVariable.getVarSingle(cr, timevars);
-        res := DAE.CALL(Absyn.IDENT("der"),{e},DAE.CALL_ATTR(tp,false,true,false,false,DAE.NO_INLINE(),DAE.NO_TAIL(),DAE.NoReturn.RETURNS));
+        res := DAE.CALL(Absyn.IDENT("der"),{e},DAE.CALL_ATTR(tp,false,true,false,false,DAE.NO_INLINE(),DAE.NoReturn.RETURNS));
       then
         (res, inFunctionTree);
 
@@ -1360,7 +1360,7 @@ algorithm
           res := Expression.makeCrefExp(ComponentReference.crefPrefixDer(cr), tp);
         else
           false := List.any(scalarLst, BackendVariable.isVarDiscrete) or List.any(scalarLst, BackendVariable.isDummyStateVar);
-          res := DAE.CALL(Absyn.IDENT("der"),{e},DAE.CALL_ATTR(tp,false,true,false,false,DAE.NO_INLINE(),DAE.NO_TAIL(),DAE.NoReturn.RETURNS));
+          res := DAE.CALL(Absyn.IDENT("der"),{e},DAE.CALL_ATTR(tp,false,true,false,false,DAE.NO_INLINE(),DAE.NoReturn.RETURNS));
         end if;
       then
         (res, inFunctionTree);
@@ -2496,7 +2496,6 @@ algorithm
       list<DAE.Type> tlst;
       String typstring, dastring;
       list<String> typlststring;
-      DAE.TailCall tc;
       DAE.CallAttributes attr;
 
 
@@ -2512,7 +2511,7 @@ algorithm
         (e, _) := Expression.makeZeroExpression(Expression.arrayDimension(Expression.typeof(inExp)));
     then (e, inFunctionTree);
 
-    case (DAE.CALL(path=path,expLst=expl,attr=DAE.CALL_ATTR(tuple_=b,builtin=c,isImpure=isImpure,ty=ty,tailCall=tc)), BackendDAE.DIFFERENTIATION_TIME())
+    case (DAE.CALL(path=path,expLst=expl,attr=DAE.CALL_ATTR(tuple_=b,builtin=c,isImpure=isImpure,ty=ty)), BackendDAE.DIFFERENTIATION_TIME())
       algorithm
         // get function mapper
         //print("Search for function mapper\n");
@@ -2526,7 +2525,7 @@ algorithm
         false := isGeneratedDerivative(dpath) and List.any(dexpl, isZeroDerivative);
         expl1 := listAppend(expl,dexpl);
       then
-        (DAE.CALL(dpath,expl1,DAE.CALL_ATTR(ty,b,c,isImpure,false,dinl,tc,DAE.NoReturn.RETURNS)),outFunctionTree);
+        (DAE.CALL(dpath,expl1,DAE.CALL_ATTR(ty,b,c,isImpure,false,dinl,DAE.NoReturn.RETURNS)),outFunctionTree);
 
     case (DAE.CALL(path=path,expLst=expl), BackendDAE.DIFFERENTIATION_TIME())
       algorithm
@@ -2642,7 +2641,6 @@ algorithm
       list<DAE.Type> tlst;
       String typstring, dastring, funstring, str;
       list<String> typlststring;
-      DAE.TailCall tc;
 
       list<DAE.Element> inputVarsDer, zeroInputs;
       list<DAE.Element> outputVarsDer;
@@ -2652,7 +2650,7 @@ algorithm
       String funcname;
       Boolean success;
 
-    case DAE.CALL(path=path,expLst=expl,attr=DAE.CALL_ATTR(tuple_=b,builtin=c,isImpure=isImpure,ty=ty,tailCall=tc))
+    case DAE.CALL(path=path,expLst=expl,attr=DAE.CALL_ATTR(tuple_=b,builtin=c,isImpure=isImpure,ty=ty))
       algorithm
         // get function mapper
         //print("Search for function mapper\n");
@@ -2675,7 +2673,7 @@ algorithm
           print("Diffed ExpList: \n");
           print(stringDelimitList(List.map(dexpl, ExpressionBasics.printExpStr), ", ") + "\n");
         end if;
-        e := DAE.CALL(dpath,expl1,DAE.CALL_ATTR(ty,b,c,isImpure,false,dinl,tc,DAE.NoReturn.RETURNS));
+        e := DAE.CALL(dpath,expl1,DAE.CALL_ATTR(ty,b,c,isImpure,false,dinl,DAE.NoReturn.RETURNS));
         e := createPartialArguments(ty, dexpl, dexplZero, expl, e, inDiffType);
       then
         (e,functions);
@@ -2699,7 +2697,7 @@ algorithm
         fail();
 
     // differentiate function
-    case e as DAE.CALL(path=path,expLst=expl,attr=DAE.CALL_ATTR(tuple_=b,builtin=false,isImpure=isImpure,ty=ty,tailCall=tc))
+    case e as DAE.CALL(path=path,expLst=expl,attr=DAE.CALL_ATTR(tuple_=b,builtin=false,isImpure=isImpure,ty=ty))
       algorithm
         // TODO: FIXIT! expressionSolve and analyticJacobian don't
         // return  new functionTree, so we can't differentiate functions then.
@@ -2759,10 +2757,10 @@ algorithm
         // try to create zero expression to fill up the arguments, if it fails use the total differentiation
         (dexplZero, functions, success) := tryZeroDiff(expl1, functions, maxIter);
         if success then
-          e := DAE.CALL(dpath,dexpl,DAE.CALL_ATTR(dtp,b,false,isImpure,false,DAE.NO_INLINE(),tc,DAE.NoReturn.RETURNS));
+          e := DAE.CALL(dpath,dexpl,DAE.CALL_ATTR(dtp,b,false,isImpure,false,DAE.NO_INLINE(),DAE.NoReturn.RETURNS));
           exp := createPartialArguments(ty, dexpl, dexplZero, expl, e, inDiffType);
         else
-          exp := DAE.CALL(dpath,listAppend(expl,dexpl),DAE.CALL_ATTR(dtp,b,false,isImpure,false,DAE.NO_INLINE(),tc,DAE.NoReturn.RETURNS));
+          exp := DAE.CALL(dpath,listAppend(expl,dexpl),DAE.CALL_ATTR(dtp,b,false,isImpure,false,DAE.NO_INLINE(),DAE.NoReturn.RETURNS));
         end if;
 
         if Flags.isSet(Flags.DEBUG_DIFFERENTIATION_VERBOSE) then
@@ -3530,7 +3528,7 @@ algorithm
 
     case DAE.T_COMPLEX(complexClassType = ClassInf.RECORD(path = path), varLst = varLst)
       then DAE.CALL(path, list(zeroOfType(DAEUtil.varType(v)) for v in varLst),
-                    DAE.CALL_ATTR(inType, false, false, false, false, DAE.NO_INLINE(), DAE.NO_TAIL(), DAE.NoReturn.RETURNS));
+                    DAE.CALL_ATTR(inType, false, false, false, false, DAE.NO_INLINE(), DAE.NoReturn.RETURNS));
 
     else Expression.makeConstZero(inType);
   end match;

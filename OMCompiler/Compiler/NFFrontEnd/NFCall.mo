@@ -351,8 +351,7 @@ public
       Function.isBuiltin(fn),
       Function.isImpure(fn),
       Function.isFunctionPointer(fn),
-      Function.inlineBuiltin(fn),
-      DAE.NO_TAIL()
+      Function.inlineBuiltin(fn)
     );
 
     call := TYPED_CALL(fn, returnType, variability, purity, args, ca);
