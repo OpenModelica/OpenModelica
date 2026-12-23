@@ -650,6 +650,9 @@ void printZeroCrossings(DATA *data, int stream)
 int printCurrentStatesVector(int logLevel, double* states, DATA* data, double time)
 {
   int i;
+
+  if (!OMC_ACTIVE_STREAM(logLevel)) return 0;
+
   infoStreamPrint(logLevel, 1, "states at time=%g", time);
   for(i=0;i<data->modelData->nStates;++i)
   {
@@ -674,6 +677,9 @@ int printCurrentStatesVector(int logLevel, double* states, DATA* data, double ti
 int printVector(int logLevel, const char* name,  double* vec, int n, double time)
 {
   int i;
+
+  if (!OMC_ACTIVE_STREAM(logLevel)) return 0;
+
   infoStreamPrint(logLevel, 1, "%s at time=%g", name, time);
   for(i=0; i<n; ++i)
   {
