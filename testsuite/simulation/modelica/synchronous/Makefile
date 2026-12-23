@@ -18,6 +18,7 @@ SynchronousFeatures.ControlledMassBasic.mos \
 SynchronousFeatures.SpeedControl.mos \
 SynchronousFeatures.ControlledMass.mos \
 SynchronousFeatures.VaryingClock.mos \
+VariableInterval.mos \
 WhenClocks.mos \
 Modelica_Synchronous.Examples.Elementary.BooleanSignals.TimeBasedStep.mos \
 Modelica_Synchronous.Examples.Elementary.IntegerSignals.TimeBasedStep.mos \
