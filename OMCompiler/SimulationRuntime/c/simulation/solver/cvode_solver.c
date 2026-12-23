@@ -92,6 +92,7 @@ void cvodeGetConfig(CVODE_CONFIG *config, threadData_t *threadData);
  */
 int cvodeRightHandSideODEFunction(sunrealtype time, N_Vector y, N_Vector ydot, void *userData)
 {
+  const modelica_boolean solverTimer = stopSolverTimer();
   /* Variables */
   CVODE_SOLVER *cvodeData;
   DATA *data;
@@ -136,22 +137,14 @@ int cvodeRightHandSideODEFunction(sunrealtype time, N_Vector y, N_Vector ydot, v
     messageClose(OMC_LOG_SOLVER_V);
   }
 
-  /* Read input vars (exclude from timer) */
-  if (measure_time_flag)
-    rt_accumulate(SIM_TIMER_SOLVER);
+  /* Read input vars */
 #ifndef OMC_FMI_RUNTIME
   externalInputUpdate(data);
   data->callback->input_function(data, threadData);
 #endif
-  if (measure_time_flag)
-    rt_tick(SIM_TIMER_SOLVER);
 
-  /* eval function ODE (exclude from timer) */
-  if (measure_time_flag)
-    rt_accumulate(SIM_TIMER_SOLVER);
+  /* eval function ODE */
   data->callback->functionODE(data, threadData);
-  if (measure_time_flag)
-    rt_tick(SIM_TIMER_SOLVER);
 
   /* Update ydot */
   for (i = 0; i < cvodeData->N; i++)
@@ -220,8 +213,8 @@ int cvodeRightHandSideODEFunction(sunrealtype time, N_Vector y, N_Vector ydot, v
     unsetContext(data);
   }
   messageClose(OMC_LOG_SOLVER_V);
-  if (measure_time_flag)
-    rt_accumulate(SIM_TIMER_SOLVER);
+  if (solverTimer)
+    startSolverTimer();
 
   return retVal;
 }
@@ -347,8 +340,7 @@ static int callSparseJacobian(double t, N_Vector y, N_Vector fy,
   JACOBIAN_METHOD method = cvodeData->config.jacobianMethod;
   int retVal;
 
-  if (measure_time_flag)
-    rt_accumulate(SIM_TIMER_SOLVER);
+  const modelica_boolean solverTimer = stopSolverTimer();
   rt_tick(SIM_TIMER_JACOBIAN);
 
   if (method == COLOREDSYMJAC || method == COLOREDSYMJACADJ || method == BICOLOREDSYMJAC)
@@ -366,8 +358,8 @@ static int callSparseJacobian(double t, N_Vector y, N_Vector fy,
   }
 
   rt_accumulate(SIM_TIMER_JACOBIAN);
-  if (measure_time_flag)
-    rt_tick(SIM_TIMER_SOLVER);
+  if (solverTimer)
+    startSolverTimer();
 
   return retVal;
 }
@@ -383,6 +375,7 @@ static int callSparseJacobian(double t, N_Vector y, N_Vector fy,
  */
 int rootsFunctionCVODE(double time, N_Vector y, double *gout, void *userData)
 {
+  const modelica_boolean solverTimer = stopSolverTimer();
   CVODE_SOLVER *cvodeData = (CVODE_SOLVER *)userData;
   DATA *data = (DATA *)(((CVODE_USERDATA *)cvodeData->simData)->data);
   threadData_t *threadData = (threadData_t *)(((CVODE_USERDATA *)((CVODE_SOLVER *)userData)->simData)->threadData);
@@ -402,18 +395,14 @@ int rootsFunctionCVODE(double time, N_Vector y, double *gout, void *userData)
   data->localData[0]->timeValue = time;
   memcpy(data->localData[0]->realVars, N_VGetArrayPointer(y), cvodeData->N * sizeof(double));
 
-  /* Read input vars (exclude from timer) */
-  if (measure_time_flag)
-    rt_accumulate(SIM_TIMER_SOLVER);
+  /* Read input vars */
 #ifndef OMC_FMI_RUNTIME
   externalInputUpdate(data);
   data->callback->input_function(data, threadData);
 #endif
-  /* eval needed equations (exclude from timer) */
+  /* eval needed equations */
   data->callback->function_ZeroCrossingsEquations(data, threadData);
   data->callback->function_ZeroCrossings(data, threadData, gout);
-  if (measure_time_flag)
-    rt_tick(SIM_TIMER_SOLVER);
 
   threadData->currentErrorStage = saveJumpState;
 
@@ -422,8 +411,8 @@ int rootsFunctionCVODE(double time, N_Vector y, double *gout, void *userData)
     unsetContext(data);
   }
   messageClose(OMC_LOG_SOLVER_V);
-  if (measure_time_flag)
-    rt_tick(SIM_TIMER_SOLVER);
+  if (solverTimer)
+    startSolverTimer();
 
   return OMC_ERROR_RAISED() ? -1 : 0;
 }
@@ -683,11 +672,6 @@ int cvode_solver_initial(DATA *data, threadData_t *threadData, SOLVER_INFO *solv
   cvodeData->cvode_mem = CVodeCreate(cvodeData->config.lmm, cvodeData->sunctx);
   assertStreamReturn(threadData, NULL != cvodeData->cvode_mem, -1, "CVODE_ERROR: CVodeCreate failed - returned NULL pointer.");
 
-  if (measure_time_flag)
-  {
-    rt_tick(SIM_TIMER_SOLVER); /* Maybe use SIM_TIMER_OVERHEAD instead? */
-  }
-
   /* Provide problem and solution specifications, allocate internal memory and initializes CVODE */
   flag = CVodeInit(cvodeData->cvode_mem,
                    cvodeRightHandSideODEFunction,
@@ -865,11 +849,6 @@ int cvode_solver_initial(DATA *data, threadData_t *threadData, SOLVER_INFO *solv
 
   /* Log cvode_initial */
   infoStreamPrint(OMC_LOG_SOLVER_V, 0, "### Finished initialize of CVODE solver successfully ###");
-
-  if (measure_time_flag)
-  {
-    rt_clear(SIM_TIMER_SOLVER); /* Initialization should not add to this timer... */
-  }
 
   return 0;
 }
@@ -1080,8 +1059,7 @@ int cvode_solver_step(DATA *data, threadData_t *threadData, SOLVER_INFO *solverI
   SIMULATION_INFO *simulationInfo;
 
   /* Measure time */
-  if (measure_time_flag)
-    rt_tick(SIM_TIMER_SOLVER);
+  startSolverTimer();
 
   /* Access data */
   cvodeData = (CVODE_SOLVER *)solverInfo->solverData;
@@ -1115,8 +1093,7 @@ int cvode_solver_step(DATA *data, threadData_t *threadData, SOLVER_INFO *solverI
       simulationData->realVars[i] += simulationData->realVars[cvodeData->N + i] * solverInfo->currentStepSize;
     }
     simulationData->timeValue = solverInfo->currentTime + solverInfo->currentStepSize;
-    if (measure_time_flag)
-      rt_accumulate(SIM_TIMER_SOLVER);
+    stopSolverTimer();
     data->callback->functionODE(data, threadData);
     solverInfo->currentTime = simulationData->timeValue;
 
@@ -1158,14 +1135,12 @@ int cvode_solver_step(DATA *data, threadData_t *threadData, SOLVER_INFO *solverI
     infoStreamPrint(OMC_LOG_SOLVER, 1, "##CVODE## new step from %.15g to %.15g", solverInfo->currentTime, tout);
 
     /* Read input vars (exclude from timer) */
-    if (measure_time_flag)
-      rt_accumulate(SIM_TIMER_SOLVER);
+    stopSolverTimer();
 #ifndef OMC_FMI_RUNTIME
     externalInputUpdate(data);
     data->callback->input_function(data, threadData);
 #endif
-    if (measure_time_flag)
-      rt_tick(SIM_TIMER_SOLVER);
+    startSolverTimer();
 
     /* Call CVODE integrator */
     flag = CVode(cvodeData->cvode_mem,
@@ -1230,8 +1205,7 @@ int cvode_solver_step(DATA *data, threadData_t *threadData, SOLVER_INFO *solverI
 
   infoStreamPrint(OMC_LOG_SOLVER, 0, "##CVODE## Finished Integrator step.");
   /* Measure time */
-  if (measure_time_flag)
-    rt_accumulate(SIM_TIMER_SOLVER);
+  stopSolverTimer();
 
   return retVal;
 }

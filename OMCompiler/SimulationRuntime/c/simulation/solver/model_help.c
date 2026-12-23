@@ -2199,4 +2199,36 @@ void syncTimerListCopy(void* dest, const void* src) {
 
 
 int measure_time_flag=0;
+
+static modelica_boolean solverTimerRuns = FALSE;
+
+/**
+ * @brief Start the timer of the integrator without its callbacks.
+ */
+void startSolverTimer(void)
+{
+  if (measure_time_flag)
+  {
+    rt_tick(SIM_TIMER_SOLVER);
+    solverTimerRuns = TRUE;
+  }
+}
+
+/**
+ * @brief Stop the timer of the integrator.
+ *
+ * @return modelica_boolean   Whether it was running. A callback that runs inside
+ *                            another one or in the event handling must not start it.
+ */
+modelica_boolean stopSolverTimer(void)
+{
+  const modelica_boolean running = solverTimerRuns;
+  if (running)
+  {
+    rt_accumulate(SIM_TIMER_SOLVER);
+    solverTimerRuns = FALSE;
+  }
+  return running;
+}
+
 int measure_system_time=0;
