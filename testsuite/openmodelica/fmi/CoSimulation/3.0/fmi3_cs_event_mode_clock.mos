@@ -1,0 +1,36 @@
+// name:     fmi3_cs_event_mode_clock
+// keywords: FMI 3.0 export CoSimulation Event Mode clock hold
+// status:   correct
+// teardown_command: rm -rf fmi3_cs_event_mode_clock.fmu fmi3_cs_event_mode_clock.fmutmp/ fmi3_cs_event_mode_clock_info.json fmi3_cs_event_mode_clock.log fmi3_cs_event_mode_clock_out.txt
+//
+// Check that the ticks of a clock are not lost in Event Mode.
+
+loadString("
+model fmi3_cs_event_mode_clock
+  parameter Real one = 1;
+  Clock c = Clock(1, 10);
+  Real y(start = 0) = previous(y) + sample(one, c);
+  output Real n = hold(y);
+  output Real w(start = 0, fixed = true);
+equation
+  der(w) = 1;
+end fmi3_cs_event_mode_clock;
+"); getErrorString();
+buildModelFMU(fmi3_cs_event_mode_clock, version = "3.0", fmuType = "cs"); getErrorString();
+system("\"" + (if getEnvironmentVar("FMPY_TOOL") == "" then "python3" else getEnvironmentVar("FMPY_TOOL")) + "\" fmi3_cs_event_mode_clock.py fmi3_cs_event_mode_clock.fmu fmi3_cs_event_mode_clock_out.txt > fmi3_cs_event_mode_clock.log 2>&1"); getErrorString();
+readFile("fmi3_cs_event_mode_clock_out.txt"); getErrorString();
+
+// Result:
+// true
+// ""
+// "fmi3_cs_event_mode_clock.fmu"
+// "Notification: Building FMU for platform 'static' (1/1).
+// Notification: Finished FMU for platform 'static' (1/1).
+// "
+// 0
+// ""
+// "eventModeUsed=False: n=1, 4, 7, 10
+// eventModeUsed=True: n=1, 4, 7, 10
+// "
+// ""
+// endResult

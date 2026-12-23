@@ -3731,6 +3731,10 @@ static fmiXStatus doStepInternal(ModelInstance* c, fmiXReal currentCommunication
       /* FMI 3.0 Co-Simulation with Event Mode: the importer handles the event
          in Event Mode. An event inside the step is only left to it if it
          allows an early return. */
+      if (syncRet != NO_TIMER_FIRED) {
+        /* functionAlgebraics resets the clocked variables to their pre values */
+        storePreValues(data);
+      }
       listClear(solverInfo->eventLst);
       data->simulationInfo->sampleActivated = 0;
       data->simulationInfo->noThrowAsserts = 0;
