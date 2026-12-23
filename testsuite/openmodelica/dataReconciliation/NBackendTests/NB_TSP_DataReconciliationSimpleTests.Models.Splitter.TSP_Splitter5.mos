@@ -2,12 +2,6 @@
 // keywords: extraction algorithm
 // status:   correct
 // teardown_command: rm -rf TSP_DataReconciliationSimpleTests.Models.Splitter.TSP_Splitter5 TSP_DataReconciliationSimpleTests.Models.Splitter.TSP_Splitter5_* Reconciled_TSP_DataReconciliationSimpleTests_Models_Splitter_TSP_Splitter5.mo TSP_DataReconciliationSimpleTests.Models.Splitter.TSP_Splitter5.html
-//
-// TODO: fails in NSimCode because a tuple equation is not solved:
-//   NSimStrongComponent.Block.createEquation failed with status Solve.UNPROCESSED for
-//   (staticDrum1.lsat, staticDrum1.vsat) = ThermoSysPro.Properties.WaterSteam.IF97.Water_sat_P(staticDrum1.P)
-// The extraction algorithm and its verification succeed, the failure comes later in
-// the new backend.
 
 setCommandLineOptions("--newBackend");
 getErrorString();
@@ -1912,9 +1906,15 @@ getErrorString();
 //  Set_S has 57 equations and 57 variables
 //
 // record SimulationResult
-//     resultFile = "",
+//     resultFile = "TSP_DataReconciliationSimpleTests.Models.Splitter.TSP_Splitter5_res.mat",
 //     simulationOptions = "startTime = 0.0, stopTime = 1.0, numberOfIntervals = 500, tolerance = 1e-6, method = 'auto', fileNamePrefix = 'TSP_DataReconciliationSimpleTests.Models.Splitter.TSP_Splitter5', options = '', outputFormat = 'mat', variableFilter = '.*', cflags = '', simflags = '-reconcile  -lv=LOG_JAC -eps=0.023 -s=dassl -sx=modelica://TSP_DataReconciliationSimpleTests/Resources/NewDataReconciliationSimpleTests.TSP_Splitter5_Inputs.csv'",
-//     messages = "Failed to build model: TSP_DataReconciliationSimpleTests.Models.Splitter.TSP_Splitter5"
+//     messages = "LOG_STDOUT        | warning | Integration method dassl is deprecated and will be removed in OpenModelica 2.0.0. Use ida instead.
+// LOG_SUCCESS       | info    | The initialization finished successfully without homotopy method.
+// LOG_SUCCESS       | info    | The simulation finished successfully.
+// LOG_STDOUT        | info    | DataReconciliation Starting!
+// LOG_STDOUT        | info    | TSP_DataReconciliationSimpleTests.Models.Splitter.TSP_Splitter5
+// LOG_STDOUT        | info    | DataReconciliation Completed!
+// "
 // end SimulationResult;
 // "[TSP_DataReconciliationSimpleTests 4.0.0-master/Components/PressureLoss/SingularPressureLoss.mo:39:3-40:84:writable] Warning: Connector C1 is not balanced: The number of potential variables (4) is not equal to the number of flow variables (0).
 // [TSP_DataReconciliationSimpleTests 4.0.0-master/Components/PressureLoss/SingularPressureLoss.mo:41:3-42:82:writable] Warning: Connector C2 is not balanced: The number of potential variables (4) is not equal to the number of flow variables (0).
@@ -1941,10 +1941,15 @@ getErrorString();
 // [ThermoSysPro 4.2.0/Properties/WaterSteamSimple/prop4_Ph_der.mo:118:3-118:151:writable] Warning: 'du1satp_der' is used uninitialized and may cause unexpected behaviour. This is deprecated and will become an error in future releases.
 // [ThermoSysPro 4.2.0/Properties/WaterSteamSimple/prop4_Ph_der.mo:118:3-118:151:writable] Warning: 'du2satp_der' is used uninitialized and may cause unexpected behaviour. This is deprecated and will become an error in future releases.
 // [ThermoSysPro 4.2.0/Properties/Fluid/derDensity_derP_derh.mo:56:5-56:88:writable] Warning: 'T' is used uninitialized and may cause unexpected behaviour. This is deprecated and will become an error in future releases.
-// Error: Internal error NSimStrongComponent.Block.createEquation failed with status Solve.UNPROCESSED for
-// [TUPL] (14) (staticDrum1.lsat, staticDrum1.vsat) = ThermoSysPro.Properties.WaterSteam.IF97.Water_sat_P(staticDrum1.P); ($RES_AUX_154)
+// "
+// "Variable to be Estimated ,Initial Measured Value ,Estimated Value ,Initial Uncertainty ,Estimated Uncertainty,Result of Local Test ,Local Quality  ,
+// staticDrum1.hl,1.368e+06,561455,5000,0.0017764,FALSE,161.309,
+// singularPressureLoss3.h,1.371e+06,1e+06,5000,0,FALSE,74.2,
+// singularPressureLoss3.Q,0.97,-99.6543,1.91,1.48195,FALSE,83.5085,
+// singularPressureLoss2.h,1.365e+06,1.08878e+06,5000,4409.83,FALSE,117.214,
+// singularPressureLoss2.Q,1.05,82.8772,1.91,1.29884,FALSE,58.4315,
+// singularPressureLoss1.h,1.361e+06,561455,5000,0.0017764,FALSE,159.909,
+// singularPressureLoss1.Q,2.1,-16.7771,1.96,0.778348,FALSE,10.4941,
 // "
 // ""
-// "Error: Error opening file: TSP_DataReconciliationSimpleTests.Models.Splitter.TSP_Splitter5_Outputs.csv: No such file or directory.
-// "
 // endResult

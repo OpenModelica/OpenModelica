@@ -2415,7 +2415,7 @@ protected
     input Boolean inFor = false "elements are one iteration of the (sliced) variables";
     output Boolean b = false;
   protected
-    list<Expression> filtered_exps = list(e for e guard(not Expression.isWildCref(e)) in tuple_exps);
+    list<Expression> filtered_exps = List.flatten(list(recordElementFields(e) for e guard(not Expression.isWildCref(e)) in tuple_exps));
     UnorderedMap<ComponentRef, Boolean> map;
     UnorderedMap<ComponentRef, Integer> sizes;
     ComponentRef stripped;
@@ -2452,6 +2452,18 @@ protected
       b := List.all(UnorderedMap.valueList(map), Util.id);
     end if;
   end tupleSolvable;
+
+  function recordElementFields
+    "the fields of a record element of a tuple, they are the variables"
+    input Expression exp;
+    output list<Expression> fields;
+  algorithm
+    fields := match exp
+      case Expression.CREF() guard(Type.isComplex(Type.arrayElementType(exp.ty)))
+        then list(Expression.fromCref(c) for c in BVariable.getRecordChildrenCrefOrSelf(exp.cref));
+      else {exp};
+    end match;
+  end recordElementFields;
 
   function expandArraySumExp
     "Replaces sum(arrayCref) with arrayCref[1] + ... + arrayCref[n] for 1D arrays.

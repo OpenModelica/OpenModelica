@@ -2,12 +2,6 @@
 // keywords: extraction algorithm
 // status:   correct
 // teardown_command: rm -rf TSP_DataReconciliationSimpleTests.Models.FourFlows.TSP_FourFlows6 TSP_DataReconciliationSimpleTests.Models.FourFlows.TSP_FourFlows6_* Reconciled_TSP_DataReconciliationSimpleTests_Models_FourFlows_TSP_FourFlows6.mo TSP_DataReconciliationSimpleTests.Models.FourFlows.TSP_FourFlows6.html
-//
-// TODO: fails in NSimCode because a tuple equation is not solved:
-//   NSimStrongComponent.Block.createEquation failed with status Solve.UNPROCESSED for
-//   (staticDrum1.lsat, staticDrum1.vsat) = ThermoSysPro.Properties.WaterSteam.IF97.Water_sat_P(staticDrum1.P)
-// The extraction algorithm and its verification succeed, the failure comes later in
-// the new backend.
 
 setCommandLineOptions("--newBackend");
 getErrorString();
@@ -2679,7 +2673,5 @@ getErrorString();
 // [ThermoSysPro 4.2.0/Properties/Fluid/derDensity_derP_derh.mo:56:5-56:88:writable] Warning: 'T' is used uninitialized and may cause unexpected behaviour. This is deprecated and will become an error in future releases.
 // [ThermoSysPro 4.2.0/Properties/Fluid/T_sat.mo:6:3-6:50:writable] Warning: Variable $fDER_T of the generated function $fDER0.ThermoSysPro.Properties.Fluid.T_sat will be initialized to 0.0 because it could not be proven that it is always assigned before it is used.
 // [ThermoSysPro 4.2.0/Properties/Fluid/T_sat.mo:6:3-6:50:writable] Warning: Variable T of the generated function $fDER0.ThermoSysPro.Properties.Fluid.T_sat will be initialized to 0.0 because it could not be proven that it is always assigned before it is used.
-// Error: Internal error NSimStrongComponent.Block.createEquation failed with status Solve.UNPROCESSED for
-// [TUPL] (14) (staticDrum1.lsat, staticDrum1.vsat) = ThermoSysPro.Properties.WaterSteam.IF97.Water_sat_P(staticDrum1.P); ($RES_AUX_203)
 // "
 // endResult

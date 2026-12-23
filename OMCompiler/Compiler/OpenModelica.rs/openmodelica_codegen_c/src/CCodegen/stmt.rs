@@ -339,6 +339,24 @@ pub(crate) fn alg_stmt_assign_with_rhs_exp_str(
     Ok(())
 }
 
+/// The field of a record variable as lhs. The field of a subscripted record, e.g. `r[i].x` in a
+/// for-equation, is an element of the array variable `r.x`.
+fn record_field_lhs(
+    cr: &Ref<Cr>,
+    name: &ArcStr,
+    ty: &Ref<T>,
+    ctx: &Context,
+    pre: &mut W,
+    d: &mut Decls,
+) -> Result<Str> {
+    let field = CR::appendStringCref(name.clone(), cr)?;
+    if !CRB::crefSubs(cr)?.is_empty() && !matches!(&**ty, T::T_COMPLEX { .. }) {
+        Ok(dae_exp_cref_lhs(&Expression::makeCrefExp(field, ty.clone())?, ctx, pre, d, false)?.into())
+    } else {
+        context_cref(&field, ctx, pre, d, "")
+    }
+}
+
 pub(crate) fn alg_stmt_assign_record_with_rhs_exp_str(
     w: &mut W,
     lhsexp: &Ref<E>,
@@ -360,7 +378,7 @@ pub(crate) fn alg_stmt_assign_record_with_rhs_exp_str(
             rc_assign_retain(
                 w,
                 &exp_type_array_if(&it.ty)?,
-                &context_cref(&CR::appendStringCref(it.name.clone(), cr)?, ctx, pre, d, "")?,
+                &record_field_lhs(cr, &it.name, &it.ty, ctx, pre, d)?,
                 &cat!(&tmp, "._", &it.name),
             )
         })?;
@@ -609,7 +627,7 @@ pub(crate) fn tuple_return_variable_updates(
                 rc_assign_retain(
                     w,
                     &exp_type_array_if(&it.ty)?,
-                    &context_cref(&CR::appendStringCref(it.name.clone(), cr)?, ctx, pre, d, "")?,
+                    &record_field_lhs(cr, &it.name, &it.ty, ctx, pre, d)?,
                     &cat!(&rhs_str, "._", &it.name),
                 )
             })?;
