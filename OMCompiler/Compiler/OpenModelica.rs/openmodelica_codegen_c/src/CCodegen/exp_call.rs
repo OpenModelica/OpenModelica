@@ -2,6 +2,20 @@
 
 use super::prelude::*;
 
+/// The statistics of the sub-clock that a call of `interval()` or `firstTick()` reads.
+fn sub_clock_stats(args: &List<Ref<E>>) -> String {
+    match U::clock_of_call(args.iter()) {
+        Some((base, sub)) => cat!(
+            "data->simulationInfo->baseClocks[",
+            base,
+            "].subClocks[",
+            sub,
+            "].stats"
+        ),
+        None => "data->simulationInfo->baseClocks[baseClockIndex].subClocks[subClockIndex].stats".to_string(),
+    }
+}
+
 pub(crate) fn dae_exp_call(call: &Ref<E>, ctx: &Context, pre: &mut W, d: &mut Decls) -> Result<String> {
     match &**call {
         E::CALL { path, expLst, .. }
@@ -50,14 +64,11 @@ pub(crate) fn dae_exp_call(call: &Ref<E>, ctx: &Context, pre: &mut W, d: &mut De
         {
             dae_exp_call_pre(arg, ctx, pre, d)
         }
-        E::CALL { path, .. }
+        E::CALL { path, expLst, .. }
             if let Path::IDENT { name } = &**path
                 && name == "interval" =>
         {
-            Ok(
-                "data->simulationInfo->baseClocks[baseClockIndex].subClocks[subClockIndex].stats.previousInterval"
-                    .to_string(),
-            )
+            Ok(cat!(sub_clock_stats(expLst), ".previousInterval"))
         }
         E::CALL { path, expLst, .. }
             if let Path::IDENT { name } = &**path
@@ -67,14 +78,11 @@ pub(crate) fn dae_exp_call(call: &Ref<E>, ctx: &Context, pre: &mut W, d: &mut De
         {
             Ok(cref(&CR::crefPrefixPrevious(componentRef.clone()), "")?.into_owned())
         }
-        E::CALL { path, .. }
+        E::CALL { path, expLst, .. }
             if let Path::IDENT { name } = &**path
                 && name == "firstTick" =>
         {
-            Ok(
-                "(data->simulationInfo->baseClocks[baseClockIndex].subClocks[subClockIndex].stats.count == 1)"
-                    .to_string(),
-            )
+            Ok(cat!("(", sub_clock_stats(expLst), ".count == 1)"))
         }
         E::CALL { path, expLst, .. }
             if let Path::IDENT { name } = &**path

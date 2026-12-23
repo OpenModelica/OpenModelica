@@ -460,8 +460,8 @@ pub(super) fn compile_math_builtin(
             ctx.emit(we::Instruction::I32Load(mem_arg(rel, 2)));
             Ok(SigTy::Bool)
         }
-        "interval" | "firstTick" if argv.len() <= 1 => {
-            super::c_clocks::emit_sub_clock_builtin(ctx, name == "firstTick")
+        "interval" | "firstTick" if argv.len() <= 2 => {
+            super::c_clocks::emit_sub_clock_builtin(ctx, &argv, name == "firstTick")
         }
         "$_clkfire" => {
             need_args(&argv, 1, name)?;

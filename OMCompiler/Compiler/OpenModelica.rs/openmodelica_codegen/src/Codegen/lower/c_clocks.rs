@@ -4,6 +4,7 @@ use super::c_data::abi::{BASECLOCK_DATA, CLOCK_STATS, DATA, RATIONAL, SIMULATION
 use super::*;
 use crate::Codegen::lower::c_layout::{c_offset, c_size};
 use crate::Codegen::lst;
+use openmodelica_codegen_util::SimCodeCodegenUtil;
 use openmodelica_simcode_types::SimCode;
 use we::Instruction as I;
 
@@ -240,12 +241,15 @@ pub(crate) fn emit_update_partition(ctx: &mut FnCtx, base: u32, clock: &DAE::Clo
     }
 }
 
-/// `interval()` or `firstTick()` of the sub-clock of the partition being
-/// lowered.
-pub(super) fn emit_sub_clock_builtin(ctx: &mut FnCtx, first_tick: bool) -> Result<SigTy> {
-    let (base, sub) = ctx
-        .sim()?
-        .c_clock
+/// `interval()` or `firstTick()` of the sub-clock in the arguments, else of the
+/// partition being lowered.
+pub(super) fn emit_sub_clock_builtin(
+    ctx: &mut FnCtx,
+    argv: &[&metamodelica::Ref<DAE::Exp>],
+    first_tick: bool,
+) -> Result<SigTy> {
+    let (base, sub) = SimCodeCodegenUtil::clock_of_call(argv.iter().copied())
+        .or(ctx.sim()?.c_clock)
         .ok_or("Codegen: clock builtin outside a clocked partition")?;
     sub_clocks(ctx, base);
     let stats = sub * sub_size() + c_offset!(SUBCLOCK_DATA, stats) as u32;

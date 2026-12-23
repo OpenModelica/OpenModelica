@@ -8,6 +8,7 @@ pub(crate) fn function_initial_non_linear_systems(
     w: &mut W,
     nonlinear_systems: &List<Ref<Eq>>,
     prefix: &str,
+    clocks: &U::SystemClocks,
 ) -> Result<()> {
     let tempeqns = text(|w| {
         w.try_lines(nonlinear_systems.iter(), |w, eq| {
@@ -26,7 +27,13 @@ pub(crate) fn function_initial_non_linear_systems(
     })?;
     let mut global_constraints_functions = W::buffer();
     let entries = text(|w| {
-        function_initial_non_linear_systems_temp(w, nonlinear_systems, prefix, &mut global_constraints_functions)
+        function_initial_non_linear_systems_temp(
+            w,
+            nonlinear_systems,
+            prefix,
+            clocks,
+            &mut global_constraints_functions,
+        )
     })?;
     wr!(w;
         "/* Prototypes for the strict sets (Dynamic Tearing) */\n",
@@ -45,6 +52,7 @@ pub(crate) fn function_initial_non_linear_systems_temp(
     w: &mut W,
     nonlinear_systems: &List<Ref<Eq>>,
     model_prefix_name: &str,
+    clocks: &U::SystemClocks,
     global_constraints_functions: &mut W,
 ) -> Result<()> {
     w.try_lines(nonlinear_systems.iter(), |w, eqn| match &**eqn {
@@ -52,21 +60,22 @@ pub(crate) fn function_initial_non_linear_systems_temp(
             w,
             &L::fill(cont.clone(), 1),
             model_prefix_name,
+            clocks,
             global_constraints_functions,
         ),
         Eq::SES_NONLINEAR {
             nlSystem: nls,
             alternativeTearing: None,
             ..
-        } => generate_non_linear_system_data(w, nls, 0, model_prefix_name),
+        } => generate_non_linear_system_data(w, nls, 0, model_prefix_name, clocks),
         Eq::SES_NONLINEAR {
             nlSystem: nls,
             alternativeTearing: Some(at),
             ..
         } => {
-            create_global_constraints_function(global_constraints_functions, eqn)?;
-            wr!(w; @generate_non_linear_system_data(nls, 0, model_prefix_name), SNL);
-            generate_non_linear_system_data(w, at, nls.index, model_prefix_name)
+            create_global_constraints_function(global_constraints_functions, eqn, clocks)?;
+            wr!(w; @generate_non_linear_system_data(nls, 0, model_prefix_name, clocks), SNL);
+            generate_non_linear_system_data(w, at, nls.index, model_prefix_name, clocks)
         }
         _ => Ok(()),
     })
@@ -80,6 +89,7 @@ pub(crate) fn generate_non_linear_system_data(
     system: &Ref<SimCode::NonlinearSystem>,
     index_strict: i32,
     model_prefix_name: &str,
+    clocks: &U::SystemClocks,
 ) -> Result<()> {
     let jacobian = match &system.jacobianMatrix {
         Some(x) if x.columns.is_empty() => W::buffer(),
@@ -128,7 +138,7 @@ pub(crate) fn generate_non_linear_system_data(
         W::buffer()
     };
     wr!(w;
-        @function_initial_non_linear_systems_temp(&system.eqs, model_prefix_name, &mut W::buffer()), SNL,
+        @function_initial_non_linear_systems_temp(&system.eqs, model_prefix_name, clocks, &mut W::buffer()), SNL,
         "[", system.indexNonLinearSystem, "] = {\n"
     );
     w.try_indent(2, |w| {
@@ -157,7 +167,7 @@ pub(crate) fn generate_non_linear_system_data(
 
 /// Creates a function which is called before each evaluation of the casual set to make sure that
 /// the constraints are not violated.
-pub(crate) fn create_global_constraints_function(w: &mut W, system: &Ref<Eq>) -> Result<()> {
+pub(crate) fn create_global_constraints_function(w: &mut W, system: &Ref<Eq>, clocks: &U::SystemClocks) -> Result<()> {
     match &**system {
         Eq::SES_NONLINEAR {
             alternativeTearing: Some(at),
@@ -169,6 +179,7 @@ pub(crate) fn create_global_constraints_function(w: &mut W, system: &Ref<Eq>) ->
                 "{\n",
                 in 2 {
                     "const int equationIndexes[2] = {1,", at.index, "};\n",
+                    &clock_indexes(clocks.of_system(at.index)), SNL,
                     @equation_with_profile(&istr(at.index), constraints.str()), SNL,
                     "return 1;\n"
                 },
@@ -186,6 +197,7 @@ pub(crate) fn create_global_constraints_function(w: &mut W, system: &Ref<Eq>) ->
                 "{\n",
                 in 2 {
                     "const int equationIndexes[2] = {1,", at.index, "};\n",
+                    &clock_indexes(clocks.of_system(at.index)), SNL,
                     @equation_with_profile(&istr(at.index), constraints.str()), SNL,
                     "return 1;\n"
                 },
@@ -231,12 +243,18 @@ pub(crate) fn create_global_constraints(w: &mut W, inner_eqns: &List<Ref<Eq>>) -
     })
 }
 
-pub(crate) fn function_extra_residuals_pre_body(w: &mut W, eq: &Ref<Eq>, eqs: &mut W, prefix: &str) -> Result<()> {
+pub(crate) fn function_extra_residuals_pre_body(
+    w: &mut W,
+    eq: &Ref<Eq>,
+    eqs: &mut W,
+    prefix: &str,
+    clock: Clock,
+) -> Result<()> {
     System::tmpTickReset(0);
     match &**eq {
         Eq::SES_RESIDUAL { .. } | Eq::SES_FOR_RESIDUAL { .. } | Eq::SES_GENERIC_RESIDUAL { .. } => {}
         _ => {
-            equation_impl(eqs, -1, -1, eq, &SimCodeFunction::contextSimulationDiscrete(), prefix)?;
+            equation_impl(eqs, clock, eq, &SimCodeFunction::contextSimulationDiscrete(), prefix)?;
             wr!(w;
                 "/* local constraints */\n",
                 @create_local_constraints(eq), SNL,
@@ -254,6 +272,7 @@ pub(crate) fn function_extra_residuals_pre_body_jacobian(
     eqs: &mut W,
     prefix: &str,
     jacobian_name: &ArcStr,
+    clock: Clock,
 ) -> Result<()> {
     System::tmpTickReset(0);
     if let Context::JACOBIAN_CONTEXT { jacHT, .. } = &SimCodeFunction::contextJacobian() {
@@ -262,8 +281,7 @@ pub(crate) fn function_extra_residuals_pre_body_jacobian(
             _ => {
                 equation_impl(
                     eqs,
-                    -1,
-                    -1,
+                    clock,
                     eq,
                     &U::createJacContext(jacobian_name.clone(), jacHT.clone()),
                     prefix,
@@ -331,20 +349,21 @@ pub(crate) fn function_non_linear_residuals(
     w: &mut W,
     nonlinear_systems: &List<Ref<Eq>>,
     prefix: &str,
+    clocks: &U::SystemClocks,
     prototypes: &mut W,
 ) -> Result<()> {
     w.try_iter(nonlinear_systems.iter(), "\n\n", |w, eqn| {
         System::tmpTickReset(0);
         match &**eqn {
             Eq::SES_MIXED { cont, .. } => {
-                function_non_linear_residuals(w, &L::fill(cont.clone(), 1), prefix, prototypes)?;
+                function_non_linear_residuals(w, &L::fill(cont.clone(), 1), prefix, clocks, prototypes)?;
             }
             Eq::SES_NONLINEAR {
                 nlSystem: nls,
                 alternativeTearing: None,
                 ..
             } if let Some(x) = &nls.jacobianMatrix => {
-                let residual_function = text(|w| generate_non_linear_residual_function(w, nls, prefix, 0))?;
+                let residual_function = text(|w| generate_non_linear_residual_function(w, nls, prefix, 0, clocks))?;
                 let index_name = cat!("NLS", nls.index);
                 let use_resizable = matches!(&x.sparsityMatrix, SimCode::Sparsity::SPARSITY { .. });
                 let in_file = U::nlsStaticDataInInitFile(&nls.crefs, &U::getSimCode()?)?;
@@ -402,7 +421,7 @@ pub(crate) fn function_non_linear_residuals(
                 alternativeTearing: None,
                 ..
             } => {
-                let residual_function = text(|w| generate_non_linear_residual_function(w, nls, prefix, 0))?;
+                let residual_function = text(|w| generate_non_linear_residual_function(w, nls, prefix, 0, clocks))?;
                 let index_name = cat!("NLS", nls.index);
                 let in_file = U::nlsStaticDataInInitFile(&nls.crefs, &U::getSimCode()?)?;
                 let new_sparsity =
@@ -436,7 +455,7 @@ pub(crate) fn function_non_linear_residuals(
             } if let Some(x) = &nls.jacobianMatrix
                 && let Some(_) = &at.jacobianMatrix =>
             {
-                let residual_function = text(|w| generate_non_linear_residual_function(w, nls, prefix, 0))?;
+                let residual_function = text(|w| generate_non_linear_residual_function(w, nls, prefix, 0, clocks))?;
                 let index_name = cat!("NLS", nls.index);
                 let new_sparsity = text(|w| {
                     generate_resizable_sparse_data(
@@ -479,7 +498,8 @@ pub(crate) fn function_non_linear_residuals(
                 let use_resizable = matches!(&x.sparsityMatrix, SimCode::Sparsity::SPARSITY { .. });
                 let body_static_data = text(|w| nls_static_data(w, &nls.crefs, &index_name, use_resizable))?;
                 let update_iteration_vars = text(|w| get_iteration_vars(w, &nls.crefs, &index_name))?;
-                let residual_function_casual = text(|w| generate_non_linear_residual_function(w, at, prefix, 1))?;
+                let residual_function_casual =
+                    text(|w| generate_non_linear_residual_function(w, at, prefix, 1, clocks))?;
                 let index_name = cat!("NLS", at.index);
                 let in_file_casual = U::nlsStaticDataInInitFile(&at.crefs, &U::getSimCode()?)?;
                 let sparse_data_casual = if !in_file_casual {
@@ -535,7 +555,7 @@ pub(crate) fn function_non_linear_residuals(
                 alternativeTearing: Some(at),
                 ..
             } => {
-                let residual_function = text(|w| generate_non_linear_residual_function(w, nls, prefix, 0))?;
+                let residual_function = text(|w| generate_non_linear_residual_function(w, nls, prefix, 0, clocks))?;
                 let index_name = cat!("NLS", nls.index);
                 let in_file = U::nlsStaticDataInInitFile(&nls.crefs, &U::getSimCode()?)?;
                 let new_sparsity =
@@ -547,7 +567,8 @@ pub(crate) fn function_non_linear_residuals(
                 };
                 let body_static_data = text(|w| nls_static_data(w, &nls.crefs, &index_name, false))?;
                 let update_iteration_vars = text(|w| get_iteration_vars(w, &nls.crefs, &index_name))?;
-                let residual_function_casual = text(|w| generate_non_linear_residual_function(w, at, prefix, 1))?;
+                let residual_function_casual =
+                    text(|w| generate_non_linear_residual_function(w, at, prefix, 1, clocks))?;
                 let index_name = cat!("NLS", at.index);
                 let in_file_casual = U::nlsStaticDataInInitFile(&at.crefs, &U::getSimCode()?)?;
                 let sparse_data_casual = if !in_file_casual {
@@ -866,12 +887,15 @@ pub(crate) fn generate_non_linear_residual_function(
     system: &Ref<SimCode::NonlinearSystem>,
     prefix: &str,
     which_set: i32,
+    clocks: &U::SystemClocks,
 ) -> Result<()> {
+    let clock = clocks.of_system(system.index);
     System::tmpTickReset(0);
     let mut l = Locals::default();
     let mut inner_eqns = W::buffer();
     let mut dummy_prototypes = W::buffer();
-    let inner_nls_systems = text(|w| function_non_linear_residuals(w, &system.eqs, prefix, &mut dummy_prototypes))?;
+    let inner_nls_systems =
+        text(|w| function_non_linear_residuals(w, &system.eqs, prefix, clocks, &mut dummy_prototypes))?;
     let backup_outputs = if let ListNode::Cons { head: x, tail: rest } = &*system.eqs
         && let Eq::SES_INVERSE_ALGORITHM { knownOutputCrefs, .. } = &**x
         && rest.is_empty()
@@ -923,7 +947,7 @@ pub(crate) fn generate_non_linear_residual_function(
     };
     let prebody = text(|w| {
         w.try_lines(system.eqs.iter(), |w, eq2| {
-            function_extra_residuals_pre_body(w, eq2, &mut inner_eqns, prefix)
+            function_extra_residuals_pre_body(w, eq2, &mut inner_eqns, prefix, clock)
         })
     })?;
     let body = if let ListNode::Cons { head: x, tail: rest } = &*system.eqs
@@ -988,12 +1012,10 @@ pub(crate) fn generate_non_linear_residual_function(
         "  threadData_t *threadData = userData->threadData;\n"
     );
     w.try_indent(2, |w| {
-        wr!(w; "const int equationIndexes[2] = {1,", system.index, "};\n" "int i,j;");
-        if let Some(index) = &system.clockIndex {
-            wr!(w; "const int clockIndex = ", *index, ";");
-        }
         wr!(w;
-            SNL,
+            "const int equationIndexes[2] = {1,", system.index, "};\n"
+            "int i,j;\n",
+            &clock_indexes(clock), SNL,
             &l.vars, SNL,
             when (Config::profileAll()?) { "SIM_PROF_TICK_EQ(", system.index, ");" },
             SNL,
@@ -1057,14 +1079,14 @@ pub(crate) fn generate_non_linear_residual_function(
     })?;
     w.lit("}");
     if which_set == 0 {
-        residual_column_function(w, system, prefix)?;
+        residual_column_function(w, system, prefix, clock)?;
     }
     Ok(())
 }
 
 /// `residualFuncColumn` of a system that has it. The inner equations are the
 /// functions of the residual function.
-fn residual_column_function(w: &mut W, system: &SimCode::NonlinearSystem, prefix: &str) -> Result<()> {
+fn residual_column_function(w: &mut W, system: &SimCode::NonlinearSystem, prefix: &str, clock: Clock) -> Result<()> {
     let Some(groups) = U::residual_column_groups(system, &U::getSimCode()?)? else {
         return Ok(());
     };
@@ -1123,7 +1145,8 @@ fn residual_column_function(w: &mut W, system: &SimCode::NonlinearSystem, prefix
         in 2 {
             "DATA *data = userData->data;\n"
             "threadData_t *threadData = userData->threadData;\n"
-            "const int equationIndexes[2] = {1,", system.index, "};\n"
+            "const int equationIndexes[2] = {1,", system.index, "};\n",
+            &clock_indexes(clock), SNL,
             "const unsigned int bit = 1u << *column;\n"
             "modelica_real old[", saved, "];\n",
             &l.vars, SNL,
@@ -1738,6 +1761,7 @@ pub(crate) fn function_non_linear_residuals_multi_file(
     file_name_prefix: &str,
     part_name: &str,
     prefix: &str,
+    clocks: &U::SystemClocks,
 ) -> Result<()> {
     let parts = U::unbalancedEqSystemPartition(U::selectNLEqSys(systems.clone())?, equations_per_file)?;
     if parts.is_empty() {
@@ -1745,7 +1769,7 @@ pub(crate) fn function_non_linear_residuals_multi_file(
     }
     let mut prototypes = W::buffer();
     if let Some([eqs]) = elems(&parts) {
-        return function_non_linear_residuals(w, eqs, prefix, &mut prototypes);
+        return function_non_linear_residuals(w, eqs, prefix, clocks, &mut prototypes);
     }
     for eqs in parts.iter() {
         let mut file = PartFile::new(full_path_prefix, file_name_prefix, part_name)?;
@@ -1759,7 +1783,7 @@ pub(crate) fn function_non_linear_residuals_multi_file(
             "#if defined(__cplusplus)\n"
             "extern \"C\" {\n"
             "#endif\n",
-            @function_non_linear_residuals(eqs, prefix, &mut prototypes), SNL,
+            @function_non_linear_residuals(eqs, prefix, clocks, &mut prototypes), SNL,
             "#if defined(__cplusplus)\n"
             "}\n"
             "#endif\n",
