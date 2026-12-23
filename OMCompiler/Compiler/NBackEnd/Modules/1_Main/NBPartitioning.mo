@@ -976,6 +976,7 @@ protected
 
           // do nothing on clock sampling functions as they do not imply a clock for this cluster
           case (Expression.CALL(), _) guard(Expression.isClockOrSampleFunction(exp)) then exp;
+          case (Expression.CALL(), _) guard(Call.isNamed(exp.call, "hold")) then exp;
 
           // go deeper
           else Expression.mapShallow(exp, function findClock(info = info, clock_ptr = clock_ptr));
