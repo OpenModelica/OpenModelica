@@ -98,10 +98,12 @@ void getAlgebraicDAEVarNominals(DATA* data, double *algebraicNominals)
  */
 void getAlgebraicDAEVars(DATA *data, double* algebraic)
 {
-  int i;
-  DAEMODE_DATA* daeModeData = data->simulationInfo->daeModeData;
-  for(i=0; i < daeModeData->nAlgebraicDAEVars; i++){
-    algebraic[i] = data->localData[0]->realVars[daeModeData->algIndexes[i]];
+  const long n = data->simulationInfo->daeModeData->nAlgebraicDAEVars;
+  const int* algIndexes = data->simulationInfo->daeModeData->algIndexes;
+  const modelica_real* realVars = data->localData[0]->realVars;
+  long i;
+  for(i=0; i < n; i++){
+    algebraic[i] = realVars[algIndexes[i]];
   }
 }
 
@@ -111,10 +113,12 @@ void getAlgebraicDAEVars(DATA *data, double* algebraic)
  */
 void setAlgebraicDAEVars(DATA *data, double* algebraic)
 {
-  int i;
-  DAEMODE_DATA* daeModeData = data->simulationInfo->daeModeData;
-  for(i=0; i < daeModeData->nAlgebraicDAEVars; i++){
-    data->localData[0]->realVars[daeModeData->algIndexes[i]] = algebraic[i];
+  const long n = data->simulationInfo->daeModeData->nAlgebraicDAEVars;
+  const int* algIndexes = data->simulationInfo->daeModeData->algIndexes;
+  modelica_real* realVars = data->localData[0]->realVars;
+  long i;
+  for(i=0; i < n; i++){
+    realVars[algIndexes[i]] = algebraic[i];
   }
 }
 

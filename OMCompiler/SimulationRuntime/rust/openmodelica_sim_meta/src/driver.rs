@@ -1990,6 +1990,43 @@ pub fn write_f64s(e: &mut dyn SimEngine, addr: u32, v: &[f64]) -> Result<()> {
     }
 }
 
+/// The run from the first to the last of `offs`, slots of 8 bytes behind `base`,
+/// as its host address, its first offset and the largest distance from there.
+#[inline(always)]
+fn direct_span(e: &dyn SimEngine, base: u32, offs: &[u32]) -> Option<(*mut u8, u32, u32)> {
+    let (first, last) = (*offs.first()?, *offs.last()?);
+    let span = last.checked_sub(first)?;
+    Some((direct(e, base + first, span as usize + 8)?, first, span))
+}
+
+/// `out[k]` from `base + offs[k]`.
+fn gather_f64s(e: &dyn SimEngine, base: u32, offs: &[u32], out: &mut [f64]) -> Result<()> {
+    let run = direct_span(e, base, offs);
+    for (&off, x) in offs.iter().zip(out) {
+        *x = match run {
+            Some((p, first, span)) if off.wrapping_sub(first) <= span => {
+                f64::from_le_bytes(unsafe { p.add((off - first) as usize).cast::<[u8; 8]>().read() })
+            }
+            _ => read_f64(e, base + off)?,
+        };
+    }
+    Ok(())
+}
+
+/// `v[k]` to `base + offs[k]`.
+fn scatter_f64s(e: &mut dyn SimEngine, base: u32, offs: &[u32], v: &[f64]) -> Result<()> {
+    let run = direct_span(e, base, offs);
+    for (&off, x) in offs.iter().zip(v) {
+        match run {
+            Some((p, first, span)) if off.wrapping_sub(first) <= span => unsafe {
+                p.add((off - first) as usize).cast::<[u8; 8]>().write(x.to_le_bytes())
+            },
+            _ => write_f64(e, base + off, *x)?,
+        }
+    }
+    Ok(())
+}
+
 /// `n` zeroed bytes for `f`, on the stack when few: for the regions a step
 /// reads and writes whole.
 fn scratch<R>(n: usize, f: impl FnOnce(&mut [u8]) -> R) -> R {
@@ -10106,10 +10143,8 @@ impl SolverCore {
         self.y = (0..self.n_states)
             .map(|i| read_f64(e, self.states_base + (i as u32) * 8))
             .collect::<Result<_>>()?;
-        for &off in &self.dae_alg_offs {
-            self.y.push(read_f64(e, self.sim_data + off)?);
-        }
-        Ok(())
+        self.y.resize(self.n_states + self.dae_alg_offs.len(), 0.0);
+        gather_f64s(e, self.sim_data, &self.dae_alg_offs, &mut self.y[self.n_states..])
     }
 
     /// The integrator's accepted point back into `SimData`. For an explicit ODE only
@@ -10117,9 +10152,7 @@ impl SolverCore {
     /// unknowns are solver results too.
     fn write_states(&self, e: &mut dyn SimEngine) -> Result<()> {
         write_f64s(e, self.states_base, &self.y[..self.n_states])?;
-        for (k, &off) in self.dae_alg_offs.iter().enumerate() {
-            write_f64(e, self.sim_data + off, self.y[self.n_states + k])?;
-        }
+        scatter_f64s(e, self.sim_data, &self.dae_alg_offs, &self.y[self.n_states..])?;
         if self.dae {
             write_f64s(e, self.ders_base, &self.yp[..self.n_states])?;
         }
@@ -13062,10 +13095,7 @@ impl IdaSetup {
             write_f64(e, sim_data + d.real_off + (i as u32) * 8, y[i])?;
             write_f64(e, sim_data + d.real_off + ((d.n_states + i) as u32) * 8, yp[i])?;
         }
-        for (k, &off) in d.alg_offs.iter().enumerate() {
-            write_f64(e, sim_data + off, y[d.n_states + k])?;
-        }
-        Ok(())
+        scatter_f64s(e, sim_data, &d.alg_offs, &y[d.n_states..])
     }
 
     fn ctx(&self, ida: Option<&crate::sundials::Ida>) -> IdaCtx {
@@ -13130,9 +13160,8 @@ unsafe fn ida_push_unknowns(ctx: &mut ResCtx, y: *const f64, yp: *const f64) -> 
     if let Some(d) = dae {
         let ders = unsafe { core::slice::from_raw_parts(yp as *const u8, d.n_states * 8) };
         mem_write(e, ctx.ders_base, ders)?;
-        for (k, &off) in d.alg_offs.iter().enumerate() {
-            write_f64(e, ctx.sim_data + off, unsafe { *y.add(d.n_states + k) })?;
-        }
+        let algebraic = unsafe { core::slice::from_raw_parts(y.add(d.n_states), d.alg_offs.len()) };
+        scatter_f64s(e, ctx.sim_data, &d.alg_offs, algebraic)?;
     }
     Ok(())
 }
