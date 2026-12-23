@@ -379,6 +379,35 @@ else
       end
     end
 
+    #= A library in a directory: the C source an external function includes, in the library's IncludeDirectory, and the
+       path of a resource at run time; both by a modelica:// URI, which omc resolves. twice(1.5) = 3, dx = 3 t. =#
+    @testset "modelica:// URIs" begin
+      local library::String = joinpath(realpath(mktempdir()), "UriLib")
+      mkpath(joinpath(library, "Resources", "C-Sources"))
+      write(joinpath(library, "Resources", "C-Sources", "uriTwice.c"), "double uriTwice(double u) { return 2 * u; }\n")
+      write(joinpath(library, "Resources", "data.txt"), "1\n")
+      write(joinpath(library, "package.mo"), """
+        package UriLib
+          function twice
+            input Real u;
+            output Real y;
+            external "C" y = uriTwice(u) annotation(Include = "#include <uriTwice.c>",
+                                                    IncludeDirectory = "modelica://UriLib/Resources/C-Sources");
+          end twice;
+          model M
+            Real x(start = 0, fixed = true);
+          equation
+            der(x) = twice(1.5 * time);
+          end M;
+        end UriLib;""")
+      local fm::OMCompiler.FlatModel = OMCompiler.instantiate("UriLib.M"; libraries = [library])
+      @test OMBackend.resolveModelicaURI("modelica://UriLib/Resources/data.txt") == joinpath(library, "Resources", "data.txt")
+      @test_throws "is the package loaded" OMBackend.resolveModelicaURI("modelica://NotLoaded/Resources")
+      @test isempty(OMCompiler.errorMessages())
+      local sol = OMCompiler.simulate(fm; tspan = (0, 1), reltol = 1e-8, abstol = 1e-10)
+      @test isapprox(OMBackend.variableValues(sol, "x")[end], 1.5; rtol = 1e-6)
+    end
+
     #= A tunable parameter: set by a simulation of the same build, x(1) = exp(-k). A model in a package: OMBackend
        gives its reasons by the Modelica name. =#
     @testset "tunable parameters" begin
