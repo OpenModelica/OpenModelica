@@ -59,14 +59,119 @@ pub(crate) mod dl {
     }
 
     pub fn open_with_binding(path: &str, lazy: bool) -> Result<usize> {
-        let c = CString::new(path).map_err(|_| "dynload: NUL byte in path")?;
-        unsafe { libc::dlerror() }; // clear any stale error
-        let h = unsafe { libc::dlopen(c.as_ptr(), flags(lazy)) };
-        if h.is_null() {
-            super::record_load_error(last_error());
-            return Err("dlopen `{path}`: {}");
+        open_library(path, flags(lazy)).map_err(|e| {
+            super::record_load_error(e);
+            "dlopen `{path}`: {}"
+        })
+    }
+
+    fn open_library(path: &str, mode: c_int) -> std::result::Result<usize, String> {
+        let c = CString::new(path).map_err(|_| "NUL byte in path".to_owned())?;
+        let dlopen = |name: &CStr| {
+            unsafe { libc::dlerror() }; // clear any stale error
+            match unsafe { libc::dlopen(name.as_ptr(), mode) } {
+                h if h.is_null() => Err(last_error()),
+                h => Ok(h as usize),
+            }
+        };
+        let opened = dlopen(&c);
+        #[cfg(target_os = "linux")]
+        if opened.is_err()
+            && path.contains('/')
+            && let Some(stub) = rpath_stub(path)
+        {
+            use std::os::fd::AsRawFd;
+            let name = CString::new(format!("/proc/self/fd/{}", stub.as_raw_fd())).unwrap();
+            let loaded = dlopen(&name)?;
+            let opened = dlopen(&c);
+            close(loaded);
+            return opened;
         }
-        Ok(h as usize)
+        opened
+    }
+
+    /// A shared object with no code that needs the library `path` and has its
+    /// directory as DT_RPATH. The loader then looks there for what the library needs,
+    /// as it does for a simulation executable.
+    #[cfg(target_os = "linux")]
+    fn rpath_stub(path: &str) -> Option<std::fs::File> {
+        use std::io::{Read, Write};
+        use std::os::fd::FromRawFd;
+        const EHDR: usize = 64;
+        const PHDR: usize = 56;
+        const SYM: usize = 24;
+        let path = std::path::absolute(path).ok()?;
+        let mut header = [0u8; EHDR];
+        std::fs::File::open(&path).ok()?.read_exact(&mut header).ok()?;
+        const ELF64_LITTLE_ENDIAN: &[u8] = b"\x7fELF\x02\x01";
+        if !header.starts_with(ELF64_LITTLE_ENDIAN) {
+            return None;
+        }
+
+        let mut strings = vec![0u8];
+        let mut string = |s: &std::path::Path| {
+            let at = strings.len() as u64;
+            strings.extend(s.as_os_str().as_encoded_bytes());
+            strings.push(0);
+            at
+        };
+        let needed = string(path.file_name()?.as_ref());
+        let rpath = string(path.parent()?);
+
+        let dynamic_at = EHDR + 3 * PHDR;
+        let symbols_at = dynamic_at + 7 * 16;
+        let strings_at = symbols_at + SYM;
+        let size = (strings_at + strings.len()) as u64;
+        const DT_NULL: i64 = 0;
+        const DT_NEEDED: i64 = 1;
+        const DT_STRTAB: i64 = 5;
+        const DT_SYMTAB: i64 = 6;
+        const DT_STRSZ: i64 = 10;
+        const DT_SYMENT: i64 = 11;
+        const DT_RPATH: i64 = 15;
+        let dynamic = [
+            (DT_NEEDED, needed),
+            (DT_RPATH, rpath),
+            (DT_STRTAB, strings_at as u64),
+            (DT_STRSZ, strings.len() as u64),
+            (DT_SYMTAB, symbols_at as u64),
+            (DT_SYMENT, SYM as u64),
+            (DT_NULL, 0),
+        ];
+
+        let mut image = header.to_vec();
+        image[24..48].fill(0); // e_entry, e_phoff, e_shoff
+        image[32..40].copy_from_slice(&(EHDR as u64).to_le_bytes());
+        for (at, value) in [(54, PHDR as u16), (56, 3), (58, 0), (60, 0), (62, 0)] {
+            image[at..at + 2].copy_from_slice(&value.to_le_bytes());
+        }
+        let segments = [
+            (libc::PT_LOAD, 0, size, 0x10000),
+            (libc::PT_DYNAMIC, dynamic_at as u64, 7 * 16, 8),
+            // Without it, the loader makes the stack executable.
+            (libc::PT_GNU_STACK, 0, 0, 16),
+        ];
+        for (kind, at, size, align) in segments {
+            image.extend(kind.to_le_bytes());
+            image.extend((libc::PF_R | libc::PF_W).to_le_bytes());
+            for word in [at, at, at, size, size, align] {
+                image.extend(word.to_le_bytes());
+            }
+        }
+        for (tag, value) in dynamic {
+            image.extend(tag.to_le_bytes());
+            image.extend(value.to_le_bytes());
+        }
+        image.extend([0; SYM]);
+        image.extend(&strings);
+
+        let fd = unsafe { libc::memfd_create(c"omc-rpath".as_ptr(), libc::MFD_CLOEXEC) };
+        if fd < 0 {
+            return None;
+        }
+        let mut file = unsafe { std::fs::File::from_raw_fd(fd) };
+        file.write_all(&image).ok()?;
+        Some(file)
     }
 
     /// Open the running process (resolve symbols already in the image).
@@ -105,12 +210,9 @@ pub(crate) mod dl {
     }
 
     fn open_global_mode(name: &str, binding: c_int) -> std::result::Result<usize, String> {
-        let c = CString::new(name).map_err(|_| "NUL byte in path".to_owned())?;
-        unsafe { libc::dlerror() };
         // DEEPBIND too, or omc's own symbols interpose the library's
         // (libcom_err's `error_message` over ModelicaSDF's buffer of that name).
-        let h = unsafe { libc::dlopen(c.as_ptr(), libc::RTLD_GLOBAL | DEEP | binding) };
-        if h.is_null() { Err(last_error()) } else { Ok(h as usize) }
+        open_library(name, libc::RTLD_GLOBAL | DEEP | binding)
     }
 
     pub fn sym(handle: usize, name: &str) -> Option<usize> {
@@ -652,4 +754,36 @@ fn ensure_ffi_solibs() {
             dl::open_global(&format!("{ffi}/{lib}"));
         }
     });
+}
+
+#[cfg(all(test, target_os = "linux"))]
+mod tests {
+    /// Like a C compiler makes them by default, with no SONAME and no run path.
+    #[test]
+    fn library_that_needs_its_neighbor() {
+        let dir = std::env::temp_dir().join(format!("omc-dynload-test-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let build = |name: &str, code: &str, libs: &[&str]| {
+            std::fs::write(dir.join(format!("{name}.c")), code).unwrap();
+            let status = std::process::Command::new("cc")
+                .current_dir(&dir)
+                .args(["-shared", "-fPIC", "-o", &format!("lib{name}.so"), &format!("{name}.c")])
+                .args(libs)
+                .status();
+            assert!(status.unwrap().success());
+        };
+        build("inner", "int inner(void) { return 41; }", &[]);
+        build(
+            "outer",
+            "int inner(void); int outer(void) { return inner() + 1; }",
+            &["-L.", "-linner"],
+        );
+        let path = dir.join("libouter.so");
+        let (handles, errors) = super::load_external_libraries(&[path.to_string_lossy().into_owned()]);
+        std::fs::remove_dir_all(&dir).unwrap();
+        assert_eq!(errors, Vec::<String>::new());
+        let outer = super::symbol_in(&handles, "outer").unwrap();
+        let outer: extern "C" fn() -> i32 = unsafe { std::mem::transmute(outer) };
+        assert_eq!(outer(), 42);
+    }
 }

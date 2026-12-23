@@ -10,6 +10,7 @@ FmuFileNamePrefixDash.mos \
 Fmi2ImportIndependent.mos \
 Fmi2NoVariables.mos \
 FmuSparseSolvers.mos \
+FmuLibraryDependency.mos \
 FmuLinkLibraries.mos \
 FmuUserCFlags.mos \
 FmuUserTab.mos \
@@ -112,6 +113,7 @@ BouncingBall.mos \
 DEPENDENCIES = \
 *.mo \
 *.mos \
+FmuLibraryDependency-lib.c \
 *.py \
 FMUResourceTest \
 Makefile \

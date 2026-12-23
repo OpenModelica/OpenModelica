@@ -11,13 +11,14 @@
 string(REPLACE "|" ";" _srcs "${SRC}")
 file(REMOVE_RECURSE "${DST}")
 foreach(_src IN LISTS _srcs)
-  file(GLOB _files RELATIVE "${_src}" "${_src}/lib/*/omc/*.a" "${_src}/lib/*/omc/*.lib")
+  file(GLOB _files RELATIVE "${_src}" "${_src}/lib/*/omc/*.a" "${_src}/lib/*/omc/*.lib"
+       "${_src}/lib/*/omc/libopenblas.so.0" "${_src}/lib/*/omc/libopenblas.dll")
   foreach(_f IN LISTS _files)
     get_filename_component(_name "${_f}" NAME)
     if(NOT _f MATCHES "^lib/wasm32" AND _name MATCHES
-       "^(lib)?(SimulationRuntimeFMI|sundials_|klu|amd|colamd|btf|suitesparseconfig|lis[._]|Modelica|zlib|clang_rt[.]builtins|gcc[.])")
-      get_filename_component(_dir "${_f}" DIRECTORY)
-      file(COPY "${_src}/${_f}" DESTINATION "${DST}/${_dir}")
+       "^(lib)?(SimulationRuntimeFMI|sundials_|klu|amd|colamd|btf|suitesparseconfig|lis[._]|Modelica|zlib|openblas[.](so|dll)|gcc_fmu[.])")
+      get_filename_component(_file "${_src}/${_f}" REALPATH)
+      configure_file("${_file}" "${DST}/${_f}" COPYONLY)
     endif()
   endforeach()
 endforeach()

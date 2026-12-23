@@ -1,3 +1,6 @@
-*_FMU/
 *.fmu
-/TableTest/
+*.fmutmp
+*.json
+*.libs
+*.log
+*.makefile

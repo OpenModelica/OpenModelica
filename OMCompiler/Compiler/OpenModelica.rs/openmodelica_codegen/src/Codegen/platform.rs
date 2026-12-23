@@ -15,6 +15,8 @@ pub struct Platform {
     /// `Autoconf::triple` gives there. Keyed on the target, not the host, so a
     /// loader for a platform omc does not run on still has somewhere to live.
     pub libdir: &'static str,
+    /// The `Resources/Library` directories with its external libraries.
+    pub library_dirs: &'static [&'static str],
     /// Shared-library extension, with the dot. FMI names the binary
     /// `<modelIdentifier><ext>` — no `lib` prefix, unlike the platform itself.
     pub ext: &'static str,
@@ -28,6 +30,7 @@ pub const PLATFORMS: &[Platform] = &[
         aliases: &["linux64", "x86_64-unknown-linux-gnu"],
         triple: "x86_64-unknown-linux-gnu",
         libdir: "x86_64-linux-gnu",
+        library_dirs: &["linux64", "x86_64-linux"],
         ext: ".so",
     },
     Platform {
@@ -36,6 +39,7 @@ pub const PLATFORMS: &[Platform] = &[
         aliases: &["linuxarm64", "aarch64-unknown-linux-gnu"],
         triple: "aarch64-unknown-linux-gnu",
         libdir: "aarch64-linux-gnu",
+        library_dirs: &["aarch64-linux"],
         ext: ".so",
     },
     Platform {
@@ -44,6 +48,7 @@ pub const PLATFORMS: &[Platform] = &[
         aliases: &["win64", "x86_64-pc-windows-msvc"],
         triple: "x86_64-pc-windows-msvc",
         libdir: "x86_64-windows-msvc",
+        library_dirs: &["win64", "x86_64-windows"],
         ext: ".dll",
     },
     Platform {
@@ -52,6 +57,7 @@ pub const PLATFORMS: &[Platform] = &[
         aliases: &["winarm64", "aarch64-pc-windows-msvc"],
         triple: "aarch64-pc-windows-msvc",
         libdir: "aarch64-windows-msvc",
+        library_dirs: &["aarch64-windows"],
         ext: ".dll",
     },
     Platform {
@@ -60,6 +66,7 @@ pub const PLATFORMS: &[Platform] = &[
         aliases: &["darwin64", "x86_64-apple-darwin"],
         triple: "x86_64-apple-darwin",
         libdir: "x86_64-apple-darwin",
+        library_dirs: &["darwin64", "x86_64-darwin"],
         ext: ".dylib",
     },
     Platform {
@@ -68,9 +75,16 @@ pub const PLATFORMS: &[Platform] = &[
         aliases: &["darwinarm64", "aarch64-apple-darwin"],
         triple: "aarch64-apple-darwin",
         libdir: "aarch64-apple-darwin",
+        // The libraries in darwin64 can be universal ones.
+        library_dirs: &["aarch64-darwin", "darwin64"],
         ext: ".dylib",
     },
 ];
+
+/// Whether `name` is a `Resources/Library` directory with the libraries of one platform.
+pub fn is_library_dir(name: &str) -> bool {
+    ["win32", "linux32", "darwin32"].contains(&name) || PLATFORMS.iter().any(|p| p.library_dirs.contains(&name))
+}
 
 /// The `binaries/` directory this platform's loader goes in, for an FMU of
 /// `version`.

@@ -291,8 +291,6 @@ get_filename_component(FMU_INSTALL_DIR "${CMAKE_CURRENT_SOURCE_DIR}/../binaries/
 set(CMAKE_INSTALL_PREFIX ${FMU_INSTALL_DIR})
 set(CMAKE_INSTALL_LIBDIR ${FMU_INSTALL_DIR})
 set(CMAKE_INSTALL_BINDIR ${FMU_INSTALL_DIR})
-set(CMAKE_SHARED_LIBRARY_PREFIX "")
-set(CMAKE_STATIC_LIBRARY_PREFIX "")
 message(STATUS "Install directory: ${CMAKE_INSTALL_PREFIX}")
 
 # Set RPATH
@@ -309,6 +307,11 @@ endif()
 add_library(${FMU_NAME_HASH}
             ${FMU_RUNTIME_SOURCES}
             ${FMU_GENERATED_MODEL_SOURCES})
+set_target_properties(${FMU_NAME_HASH} PROPERTIES PREFIX "")
+if(UNIX AND NOT APPLE)
+  # DT_RPATH: unlike DT_RUNPATH, it also finds what an external library needs.
+  set_property(TARGET ${FMU_NAME_HASH} APPEND_STRING PROPERTY LINK_FLAGS " -Wl,--disable-new-dtags")
+endif()
 
 if(OM_LINK_SIMULATION_RUNTIME_FMI)
   target_link_libraries(${FMU_NAME_HASH} PRIVATE "${SIMULATION_RUNTIME_FMI_LIBRARY}")
@@ -486,10 +489,6 @@ if(OMC_RUST_SIMULATION_RUNTIME)
       # $<0:> keeps multi-config generators from adding a subdirectory.
       set_target_properties(omc_fmu_sundials PROPERTIES POSITION_INDEPENDENT_CODE ON C_VISIBILITY_PRESET hidden
                             ARCHIVE_OUTPUT_DIRECTORY "${_om_sundials_dir}/lib$<0:>")
-      # The name cargo looks for, which the empty CMAKE_STATIC_LIBRARY_PREFIX above changes.
-      if(NOT MSVC)
-        set_target_properties(omc_fmu_sundials PROPERTIES PREFIX "lib")
-      endif()
       file(STRINGS ${CMAKE_CURRENT_SOURCE_DIR}/sundials/sundials_config.h _om_sundials_int64
            REGEX "^#define SUNDIALS_INT64_T")
       if(_om_sundials_int64)

@@ -1,12 +1,13 @@
-# Re-compilation and simulation of OpenModelica FMUs with FMPy
+# Simulation of OpenModelica FMUs with FMPy
 
-Build FMUs from [../FmuExportCrossCompile/](../FmuExportCrossCompile):
+Build source-code FMUs here, and FMUs with binaries in
+[../FmuExportCrossCompile/](../FmuExportCrossCompile):
 
 ```bash
-make compile_FMUs
+make fmus
 ```
 
-Remove binaries from FMU, re-compile each FMU with FMPy and simulate it:
+Compile the source-code FMUs with FMPy, and simulate all FMUs:
 
 ```bash
 make test

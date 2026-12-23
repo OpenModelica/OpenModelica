@@ -13496,17 +13496,13 @@ public function getCmakeLinkLibrariesCode
 protected
   list<String> locations;
   list<String> libraries;
-  function addDockerVol
-    input String istring;
-    output String ostring = "\"${DOCKER_VOL_DIR}"+istring+"\"";
-  end addDockerVol;
 algorithm
   // HDF5 is there for ModelicaMatIO, which the FMU compiles from source without it.
   (locations, libraries) := getDirectoriesForDLLsFromLinkLibs(
     List.removeOnTrue(Autoconf.hdf5Libs, stringEqual, libs));
   locations := listAppend({Settings.getInstallationDirectoryPath() + "/lib/" + Autoconf.triple + "/omc"}, locations); // zlib
   locations := listAppend({Settings.getInstallationDirectoryPath() + "/bin"}, locations);   // pthread located in OpenModelica/bin/ on Windows
-  locations := List.map(locations, addDockerVol);
+  locations := List.map(locations, cmakeDirectory);
   // Use target_link_directories when CMake 3.13 is available and skip the find_library part
   cmakeCode := cmakeCode + "set(EXTERNAL_LIBDIRECTORIES " + stringDelimitList(locations, "\n                            ") + ")\n";
   /* The directories above were resolved for the platform omc is running on. When
@@ -13568,6 +13564,17 @@ algorithm
   end for;
 end getCmakeLinkLibrariesCode;
 
+protected function cmakeDirectory
+  "A directory of the model for CMakeLists.txt. A relative one is relative to the
+   working directory of omc, not to that of CMake."
+  input String dir;
+  output String cmakeDir;
+protected
+  Boolean isAbsolute = StringUtil.startsWith(dir, "/") or System.stringFind(dir, ":") == 1;
+algorithm
+  cmakeDir := "\"${DOCKER_VOL_DIR}" + (if isAbsolute then dir else System.pwd() + "/" + dir) + "\"";
+end cmakeDirectory;
+
 public function stripIncludeFlag
   "Directory of a makefileParams include entry, which is of the form \"-I<directory>\",
    quotes included. Strips exactly the first 3 characters and the trailing quote, e.g.
@@ -13583,7 +13590,7 @@ public function make2CMakeInclude
 algorithm
   for include in includes loop
     cmakeCode := cmakeCode + "\n                                               " +
-                 "\"${DOCKER_VOL_DIR}" + stripIncludeFlag(include) + "\"";
+                 cmakeDirectory(stripIncludeFlag(include));
   end for;
 end make2CMakeInclude;
 

@@ -1,13 +1,14 @@
 #!/usr/bin/env python3
-"""The static libraries that an FMU of one platform links (the ones that
+"""The libraries that an FMU of one platform links (the static ones that
 OMCompiler/SimulationRuntime/fmi/export/buildproject/CMakeLists.txt.in finds,
-and the Rust runtime of a C+Rust FMU), carried from the nightly build of that
+the Rust runtime of a C+Rust FMU, and OpenBLAS), carried from the nightly build of that
 platform to the install trees of the others, so that one installation can
 export FMUs for all of them.
 
   fmu-libs.py collect <tree> <out> <triple>
       Copy them from <tree>/lib/<dir>/omc to <out>/lib/<dir>/omc. The universal
-      macOS directory becomes <triple>, as the FMU loaders name theirs.
+      macOS directory becomes <triple>, as the FMU loaders name theirs. <tree>
+      is an installation, or the fmu-libs/ of a build directory (fmu_libs target).
   fmu-libs.py add <tree> <dir>...
       Copy each <dir>/lib/*/omc into <tree>, unless <tree> has that runtime.
 """
@@ -29,10 +30,11 @@ LIBRARIES = [
 RUNTIME = LIBRARIES[0]
 # Named so on every platform. SimulationRuntimeRust.lib is the import library of the DLL.
 RUST_RUNTIME = 'libSimulationRuntimeRust.a'
+OPENBLAS = ['libopenblas.so.0', 'libopenblas.dll']
 
 
 def files(omc):
-  found = [RUST_RUNTIME] if os.path.isfile(os.path.join(omc, RUST_RUNTIME)) else []
+  found = [f for f in [RUST_RUNTIME, 'libgcc_fmu.a'] + OPENBLAS if os.path.isfile(os.path.join(omc, f))]
   for lib in LIBRARIES:
     for name in ['lib%s.a' % lib, '%s.lib' % lib, '%s_static.lib' % lib]:
       if os.path.isfile(os.path.join(omc, name)):
@@ -55,6 +57,9 @@ def collect(tree, out, triple):
   os.makedirs(dest, exist_ok=True)
   for f in files(dirs[0]):
     shutil.copy2(os.path.join(dirs[0], f), dest)
+  dll = os.path.join(tree, 'bin', 'libopenblas.dll')
+  if os.path.isfile(dll):
+    shutil.copy2(dll, dest)
 
 
 def add(tree, sources):

@@ -1,10 +1,4 @@
-.PHONY: clean test fmuExportCrossCompile CMakeCrossCompile ExternalDependency
-
-DOCKER_IMAGE := ghcr.io/openmodelica/crossbuild:v1.28.0
-
-# Note: Requires PATH to include:
-# all cross-compilation targets (no OSX)
-# fmuCheck.linux32 fmuCheck.linux64 fmuCheck.win32.exe fmuCheck.win64.exe
+.PHONY: clean test fmuExportCrossCompile ExternalDependency
 
 # I hate if conditions in make...
 OMC := $(shell test -e ../../../build/install_cmake/bin/omc && echo ../../../build/install_cmake/bin/omc \
@@ -12,35 +6,43 @@ OMC := $(shell test -e ../../../build/install_cmake/bin/omc && echo ../../../bui
                || echo ../../../build/bin/omc )
 OMC := $(shell realpath $(OMC))
 
+CROSS_FMUS = FmuExportCrossCompile RoomHeating_OM_RH WaterTank_Control WaterTank_TestSingleWaterTank \
+             BouncingBall Pendulum LeastSquares
+EXTERNAL_FMUS = ExternalDependency ExternalDependencyCVode
+
 test: clean
 	$(MAKE) fmuExportCrossCompile
-	$(MAKE) CMakeCrossCompile
 	$(MAKE) ExternalDependency
-
-dockerpull:
-	docker pull $(DOCKER_IMAGE)
 
 fmuExportCrossCompile:
 	HOME=$(CURDIR)/../../../libraries/ $(OMC) fmuExportCrossCompile.mos
-	unzip -q FmuExportCrossCompile.fmu -d FmuExportCrossCompile.fmutmp
-	$(MAKE) check-FmuExportCrossCompile-files
+	$(MAKE) $(CROSS_FMUS:%=check-%)
+# LAPACK is in the FMU; macOS has it.
+	$(call assert-binary,LeastSquares.fmutmp/binaries/linux64/libopenblas.so.0,ELF 64-bit .*shared object,x86-64)
+	$(call assert-binary,LeastSquares.fmutmp/binaries/win64/libopenblas.dll,PE32\+ .*\(DLL\),x86-64)
+	@grep -q Accelerate.framework LeastSquares.fmutmp/binaries/darwin64/LeastSquares.dylib
+	@grep -q Accelerate.framework LeastSquares.fmutmp/binaries/aarch64-darwin/LeastSquares.dylib
 
-CMakeCrossCompile:
-	HOME=$(CURDIR)/../../../libraries/ $(OMC) CMakeCrossCompile.mos
-	unzip -qq CMakeCrossCompile/Modelica.Mechanics.MultiBody.Examples.Elementary.Pendulum.fmu -d CMakeCrossCompile/Pendulum_FMU/
-	$(MAKE) check-CMakeCrossCompile-files
+# Export a model depending on a pre-compiled external C library.
+EXTLIB = ExtLib/Resources/Library
+ADDONE = clang -c -O1 -IExtLib/Resources/Include ExtLib/Resources/C-Sources/addOne.c
+LLD = $(dir $(OMC))../lib/x86_64-linux-gnu/omc/lld
+LD_MACOS = $(LLD) -flavor darwin -dylib -platform_version macos 13.0 13.0 -undefined dynamic_lookup \
+           -install_name /usr/local/lib/libaddOne.dylib
 
-# Cross compile a model depending on a pre-compiled external C library. The library
-# is built with the toolchains of the cross-build image, so no host toolchain is needed.
 ExternalDependency:
-	docker run --rm --user $(shell id -u) -v $(CURDIR)/ExtLib:/extlib -w /extlib $(DOCKER_IMAGE) sh -c "\
-	  mkdir -p Resources/Library/linux64 Resources/Library/win64 && \
-	  gcc -shared -fPIC -Wl,-soname,libaddOne.so -IResources/Include -o Resources/Library/linux64/libaddOne.so Resources/C-Sources/addOne.c && \
-	  x86_64-w64-mingw32-gcc -shared -IResources/Include -o Resources/Library/win64/addOne.dll Resources/C-Sources/addOne.c"
+	mkdir -p $(EXTLIB)/linux64 $(EXTLIB)/win64 $(EXTLIB)/darwin64 $(EXTLIB)/aarch64-darwin
+	$(ADDONE) -fPIC -o addOne.linux64.o
+	$(LLD) -flavor gnu -shared -o $(EXTLIB)/linux64/libaddOne.so addOne.linux64.o
+	$(ADDONE) --target=x86_64-w64-windows-gnu -o addOne.win64.o
+	$(LLD) -flavor link /dll /noentry /nodefaultlib /noimplib /export:addOne /out:$(EXTLIB)/win64/addOne.dll addOne.win64.o
+	$(ADDONE) --target=x86_64-apple-macos13 -o addOne.darwin64.o
+	$(LD_MACOS) -arch x86_64 -o $(EXTLIB)/darwin64/libaddOne.dylib addOne.darwin64.o
+	$(ADDONE) --target=arm64-apple-macos13 -o addOne.aarch64-darwin.o
+	$(LD_MACOS) -arch arm64 -o $(EXTLIB)/aarch64-darwin/libaddOne.dylib addOne.aarch64-darwin.o
 	HOME=$(CURDIR)/../../../libraries/ $(OMC) ExternalDependency.mos
-	unzip -q ExternalDependency.fmu -d ExternalDependency.fmutmp
-	unzip -q ExternalDependencyCVode.fmu -d ExternalDependencyCVode.fmutmp
-	$(MAKE) check-ExternalDependency-files
+	$(MAKE) $(EXTERNAL_FMUS:%=check-external-%)
+	@grep -q cvode ExternalDependencyCVode.fmutmp/resources/ExternalDependencyCVode_flags.json || (cat ExternalDependencyCVode.fmutmp/resources/ExternalDependencyCVode_flags.json ; false)
 
 # The wording of `file` changed between versions, e.g. file 5.41 prints
 #   PE32 executable (DLL) (console) Intel 80386, for MS Windows
@@ -50,45 +52,23 @@ ExternalDependency:
 # Usage: $(call assert-binary,<file>,<format regex>,<architecture regex>)
 assert-binary = @file $(1) | grep -E '$(2)' | grep -E '$(3)' > /dev/null || (file $(1) ; false)
 
-check-ExternalDependency-files:
-	$(call assert-binary,ExternalDependency.fmutmp/binaries/linux64/ExternalDependency.so,ELF 64-bit .*shared object,x86-64)
-	$(call assert-binary,ExternalDependency.fmutmp/binaries/win64/ExternalDependency.dll,PE32\+ .*\(DLL\),x86-64)
 # The external library has to be shipped inside the FMU, otherwise it can't be loaded
 # on a machine that doesn't have the Modelica library installed.
-	@test -f ExternalDependency.fmutmp/binaries/linux64/libaddOne.so || (ls -l ExternalDependency.fmutmp/binaries/linux64/ ; false)
-	@test -f ExternalDependency.fmutmp/binaries/win64/addOne.dll || (ls -l ExternalDependency.fmutmp/binaries/win64/ ; false)
-# CoSimulation FMU with CVODE linked in. SUNDIALS is a static library, so it
-# leaves no trace in binaries/ and a successful build is what is being checked here.
-	$(call assert-binary,ExternalDependencyCVode.fmutmp/binaries/linux64/ExternalDependencyCVode.so,ELF 64-bit .*shared object,x86-64)
-	$(call assert-binary,ExternalDependencyCVode.fmutmp/binaries/win64/ExternalDependencyCVode.dll,PE32\+ .*\(DLL\),x86-64)
-	@test -f ExternalDependencyCVode.fmutmp/binaries/linux64/libaddOne.so || (ls -l ExternalDependencyCVode.fmutmp/binaries/linux64/ ; false)
-	@test -f ExternalDependencyCVode.fmutmp/binaries/win64/addOne.dll || (ls -l ExternalDependencyCVode.fmutmp/binaries/win64/ ; false)
-	@grep -q cvode ExternalDependencyCVode.fmutmp/resources/ExternalDependencyCVode_flags.json || (cat ExternalDependencyCVode.fmutmp/resources/ExternalDependencyCVode_flags.json ; false)
+check-external-%: check-%
+	$(call assert-binary,$*.fmutmp/binaries/linux64/libaddOne.so,ELF 64-bit .*shared object,x86-64)
+	$(call assert-binary,$*.fmutmp/binaries/win64/addOne.dll,PE32\+ .*\(DLL\),x86-64)
+	$(call assert-binary,$*.fmutmp/binaries/darwin64/libaddOne.dylib,Mach-O 64-bit .*shared library,x86_64)
+	$(call assert-binary,$*.fmutmp/binaries/aarch64-darwin/libaddOne.dylib,Mach-O 64-bit .*shared library,arm64)
+	@grep -q @rpath/libaddOne.dylib $*.fmutmp/binaries/darwin64/$*.dylib
+	@grep -q @rpath/libaddOne.dylib $*.fmutmp/binaries/aarch64-darwin/$*.dylib
 
-check-FmuExportCrossCompile-files:
-	$(call assert-binary,FmuExportCrossCompile.fmutmp/binaries/win32/FmuExportCrossCompile.dll,PE32 .*\(DLL\),Intel (80386|i386))
-	$(call assert-binary,FmuExportCrossCompile.fmutmp/binaries/win64/FmuExportCrossCompile.dll,PE32\+ .*\(DLL\),x86-64)
-	$(call assert-binary,FmuExportCrossCompile.fmutmp/binaries/linux32/FmuExportCrossCompile.so,ELF 32-bit .*shared object,Intel (80386|i386))
-	$(call assert-binary,FmuExportCrossCompile.fmutmp/binaries/linux64/FmuExportCrossCompile.so,ELF 64-bit .*shared object,x86-64)
-	$(call assert-binary,FmuExportCrossCompile.fmutmp/binaries/arm-linux-gnueabihf/FmuExportCrossCompile.so,ELF 32-bit .*shared object,ARM. EABI)
-
-check-CMakeCrossCompile-files:
-	$(call assert-binary,CMakeCrossCompile/Pendulum_FMU/binaries/win32/Modelica_Mechanics_MultiBody_Examples_Elementary_Pendulum.dll,PE32 .*\(DLL\),Intel (80386|i386))
-	$(call assert-binary,CMakeCrossCompile/Pendulum_FMU/binaries/win64/Modelica_Mechanics_MultiBody_Examples_Elementary_Pendulum.dll,PE32\+ .*\(DLL\),x86-64)
-	$(call assert-binary,CMakeCrossCompile/Pendulum_FMU/binaries/linux32/Modelica_Mechanics_MultiBody_Examples_Elementary_Pendulum.so,ELF 32-bit .*shared object,Intel (80386|i386))
-	$(call assert-binary,CMakeCrossCompile/Pendulum_FMU/binaries/linux64/Modelica_Mechanics_MultiBody_Examples_Elementary_Pendulum.so,ELF 64-bit .*shared object,x86-64)
-# Only one linux64 binary type in a 2.0 FMU possible
-#	@file CMakeCrossCompile/Pendulum_FMU/binaries/arm-linux-gnueabihf/Modelica_Mechanics_MultiBody_Examples_Elementary_Pendulum.so | grep "ELF *32-bit *LSB *shared *object, ARM, EABI5 version 1 (SYSV), dynamically linked" || (file Modelica_Mechanics_MultiBody_Examples_Elementary_Pendulum.fmutmp/binaries/arm-linux-gnueabihf/Modelica_Mechanics_MultiBody_Examples_Elementary_Pendulum.so ; false)
-
-fmu-check:
-	rm -rf ./Test_FMUs
-	./fmu-run.sh FmuExportCrossCompile
-	./fmu-run.sh RoomHeating_OM_RH
-	./fmu-run.sh WaterTank_Control
-	./fmu-run.sh WaterTank_TestSingleWaterTank
-	$(OMC) check-files.mos
+check-%: %.fmu
+	unzip -q $< -d $*.fmutmp
+	$(call assert-binary,$*.fmutmp/binaries/linux64/$*.so,ELF 64-bit .*shared object,x86-64)
+	$(call assert-binary,$*.fmutmp/binaries/win64/$*.dll,PE32\+ .*\(DLL\),x86-64)
+	$(call assert-binary,$*.fmutmp/binaries/darwin64/$*.dylib,Mach-O 64-bit .*shared library,x86_64)
+	$(call assert-binary,$*.fmutmp/binaries/aarch64-darwin/$*.dylib,Mach-O 64-bit .*shared library,arm64)
 
 clean:
-	rm -rf *.json *.xml *.html *.fmu* *.c *.makefile *.log *.o *.opt *.libs *.h *.mat *.csv
-	rm -f BouncingBall FmuExportCrossCompile RoomHeating_OM_RH WaterTank_Control WaterTank_TestSingleWaterTank
-	rm -rf CMakeCrossCompile/ Test_FMUs/ ExtLib/Resources/Library/
+	rm -rf *.fmu *.fmutmp *.json *.log *.o
+	rm -rf ExtLib/Resources/Library/
