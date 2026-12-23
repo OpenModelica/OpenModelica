@@ -4,6 +4,7 @@ TESTFILES = \
 boolSubClocks.mos \
 Bug3503.mos \
 ClockedNonlinearSystem.mos \
+ConstantMatrix.mos \
 EventClock.mos \
 EventClock_cpp.mos \
 EventClockAndClassic.mos \
