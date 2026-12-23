@@ -1,0 +1,41 @@
+// name:     ClockedStateLoop.mos
+// keywords: synchronous features, algebraic loop, previous
+// status:   correct
+//
+// Check algebraic loops where all unknowns are clocked states.
+
+loadString("
+model ClockedStateLoop
+  Clock c = Clock(1, 10);
+  Real u = sample(time, c);
+  Real x(start = 1), y(start = 1), v(start = 1), w(start = 1);
+  Real r;
+equation
+  x + u*y = u + 0.5*previous(x);
+  y - u*x = 0.1*previous(y) + 0.1;
+  v + 0.2*sin(w) = u + 0.5*previous(v);
+  w - 0.1*v^3 = 0.1*previous(w) + 0.1;
+  r = abs(x + u*y - u - 0.5*previous(x)) + abs(y - u*x - 0.1*previous(y) - 0.1)
+    + abs(v + 0.2*sin(w) - u - 0.5*previous(v)) + abs(w - 0.1*v^3 - 0.1*previous(w) - 0.1);
+end ClockedStateLoop;
+"); getErrorString();
+simulate(ClockedStateLoop, stopTime = 1); getErrorString();
+{val(x, 0.05), val(y, 0.05)};
+max(val(r, t) for t in {0.05, 0.45, 0.95}) < 1e-6;
+{val(x, 0.95), val(y, 0.95), val(v, 0.95), val(w, 0.95)};
+
+// Result:
+// true
+// ""
+// record SimulationResult
+//     resultFile = "ClockedStateLoop_res.mat",
+//     simulationOptions = "startTime = 0.0, stopTime = 1.0, numberOfIntervals = 500, tolerance = 1e-6, method = 'auto', fileNamePrefix = 'ClockedStateLoop', options = '', outputFormat = 'mat', variableFilter = '.*', cflags = '', simflags = ''",
+//     messages = "LOG_SUCCESS       | info    | The initialization finished successfully without homotopy method.
+// LOG_SUCCESS       | info    | The simulation finished successfully.
+// "
+// end SimulationResult;
+// ""
+// {0.5, 0.2}
+// true
+// {0.5798308053822434, 0.6848843927786616, 1.4602509853919565, 0.44559067168009486}
+// endResult

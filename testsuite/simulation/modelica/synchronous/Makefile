@@ -2,6 +2,7 @@ TEST = ../../../rtest -v
 
 TESTFILES = \
 boolSubClocks.mos \
+ClockedStateLoop.mos \
 Bug3503.mos \
 ClockedNonlinearSystem.mos \
 ConstantMatrix.mos \
