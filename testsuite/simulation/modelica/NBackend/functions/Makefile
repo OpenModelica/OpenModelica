@@ -13,6 +13,7 @@ ifEquationFunctionCall.mos\
 recordCallInForLoop.mos\
 inlinedFunctionAlias.mos\
 tupleCallInForLoop.mos\
+tupleRecordElement.mos\
 function_annotation_der.mos\
 function_diff.mos\
 function_partial_der.mos\
