@@ -286,6 +286,9 @@ static inline void relationhysteresisZC(DATA* data, modelica_boolean* res, doubl
 
 DLLDataDirection extern int measure_time_flag;
 
+void startSolverTimer(void);
+modelica_boolean stopSolverTimer(void);
+
 /* Measure the time spent in the linear and nonlinear systems. Off unless the
  * output shows it: for small systems the clock calls take a large part of it. */
 DLLDataDirection extern int measure_system_time;
