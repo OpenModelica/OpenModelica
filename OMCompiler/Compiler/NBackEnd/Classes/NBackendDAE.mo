@@ -1274,9 +1274,13 @@ protected
           clocks_lst := lowVar_ptr :: clocks_lst;
         then ();
 
-        // clocked variables are handled just as algebraics, the clocked type is just for partitioning
+        // clocked variables are handled just as algebraics or discretes, the clocked type is just for partitioning
         case VariableKind.CLOCKED() algorithm
-          algebraics_lst := lowVar_ptr :: algebraics_lst;
+          if Type.isDiscrete(lowVar.ty) then
+            discretes_lst := lowVar_ptr :: discretes_lst;
+          else
+            algebraics_lst := lowVar_ptr :: algebraics_lst;
+          end if;
           unknowns_lst := lowVar_ptr :: unknowns_lst;
           initials_lst := lowVar_ptr :: initials_lst;
         then ();
