@@ -62,6 +62,8 @@ pub struct Extra {
     pub opt_jac: [u32; 3],
     /// JAC_A's adjoint: seeds, results, then temporaries.
     pub jac_adj: u32,
+    /// The seeds then results of `FMIDER` and `FMIDERINIT`.
+    pub fmi_der: [u32; 2],
     /// One past the last of them.
     pub end: u32,
 }
@@ -86,6 +88,7 @@ pub fn extra(layout: &Layout, md: &MODEL_DATA) -> Extra {
         recon_jac_h: take(jac_h * 8),
         opt_jac: opt.map(|w| take(w * 8)),
         jac_adj: take(JAC_ADJ_WORDS.load(core::sync::atomic::Ordering::Relaxed) * 8),
+        fmi_der: crate::fmi_der::words().map(|w| take(w * 8)),
         end: 0,
     };
     Extra { end: at, ..e }
@@ -140,6 +143,13 @@ pub struct RtData {
     /// of `owned`, 0 for a backing that converts.
     plain: Vec<usize>,
     map: Option<openmodelica_sim_meta::driver::DirectMap>,
+    pub fmi_der: crate::fmi_der::Jacs,
+}
+
+impl Drop for RtData {
+    fn drop(&mut self) {
+        crate::fmi_der::free_all(&mut self.fmi_der);
+    }
 }
 
 // The runtime is single-threaded; the pointers are the run's own C structures.
@@ -482,8 +492,11 @@ fn string_roots(n: usize) -> *mut modelica_string {
 /// the order a simulation executable wants them. An FMU asks for the three
 /// separately, because the importer sets the parameters in between; see
 /// `src/fmi.rs`.
-pub fn initialize(data: *mut DATA, thread_data: *mut threadData_t) -> RtData {
+pub fn initialize(data: *mut DATA, thread_data: *mut threadData_t) -> Option<RtData> {
     initialize_data_struc(data, thread_data);
+    if crate::support::raised(thread_data) {
+        return None;
+    }
     // The sizes of the resizable Jacobians of the systems are the values of
     // structural parameters (possibly changed with -override), like in build_rt.
     {
@@ -495,7 +508,10 @@ pub fn initialize(data: *mut DATA, thread_data: *mut threadData_t) -> RtData {
     if let Some(list) = openmodelica_sim_meta::simflags::with_flags(|f| f.lv_system.clone()) {
         set_lv_systems(data, thread_data, &list);
     }
-    build_rt(data, thread_data)
+    if crate::support::raised(thread_data) {
+        return None;
+    }
+    Some(build_rt(data, thread_data))
 }
 
 /// C's `setLVSystems`: only the systems `-lv_system` lists log.
@@ -527,7 +543,8 @@ fn set_lv_systems(data: *mut DATA, thread_data: *mut threadData_t, list: &str) {
             .map_or(item.len(), |(k, _)| k);
         let i: i64 = item[..end].parse().unwrap_or(0);
         if i > n {
-            crate::throw(thread_data, &format!("setLVSystems: {i} is not a valid equation index"));
+            crate::raise(thread_data, &format!("setLVSystems: {i} is not a valid equation index"));
+            return;
         }
         if i >= 0 {
             wanted[i as usize] = true;
@@ -538,7 +555,7 @@ fn set_lv_systems(data: *mut DATA, thread_data: *mut threadData_t, list: &str) {
         *active = hit as modelica_boolean;
     }
     if let Some(i) = wanted.iter().position(|&w| w) {
-        crate::throw(
+        crate::raise(
             thread_data,
             &format!("setLVSystems: {i} is not a valid equation index."),
         );
@@ -700,6 +717,7 @@ pub fn initialize_data_struc(data: *mut DATA, thread_data: *mut threadData_t) {
     md.modelDataXml.functionNames = core::ptr::null_mut();
     md.modelDataXml.equationInfo = core::ptr::null_mut();
     si.extObjs = calloc((md.nExtObjs as usize).max(1));
+    si.workerSolveFlags = core::ptr::null_mut();
 
     si.chatteringInfo.numEventLimit = 1000;
     si.chatteringInfo.lastTimes = calloc(si.chatteringInfo.numEventLimit as usize);
@@ -753,7 +771,6 @@ pub fn initialize_data_struc(data: *mut DATA, thread_data: *mut threadData_t) {
     openmodelica_sim_meta::simflags::with_flags(|f| crate::systems::apply_solver_flags(si, f));
 }
 
-#[cfg(feature = "fmi")]
 fn free<T>(p: &mut *mut T) {
     unsafe { libc::free(core::mem::replace(p, core::ptr::null_mut()) as *mut c_void) };
 }
@@ -855,10 +872,9 @@ fn release_var_attributes(md: &mut MODEL_DATA) {
     each(md.stringAlias, md.nAliasStringArray, alias);
 }
 
-#[cfg(feature = "fmi")]
 /// C's `freeJacobian`, for what `initJacobian` and the model's `initialAnalyticJacobian*`
 /// allocated.
-fn free_jacobian(j: &mut JACOBIAN) {
+pub(crate) fn free_jacobian(j: &mut JACOBIAN) {
     free(&mut j.seedVars);
     free(&mut j.tmpVars);
     free(&mut j.resultVars);
@@ -946,6 +962,7 @@ pub fn free_data_struc(data: *mut DATA, thread_data: *mut threadData_t) {
         free(&mut si.analyticJacobians);
     }
     free(&mut si.extObjs);
+    free(&mut si.workerSolveFlags);
     free(&mut si.chatteringInfo.lastTimes);
 
     for p in [
@@ -1026,10 +1043,18 @@ pub fn free_data_struc(data: *mut DATA, thread_data: *mut threadData_t) {
 /// system's Jacobian to be initialized into. C's `initializeLinearSystems` and
 /// friends, which an FMU calls one by one.
 pub fn initialize_systems(data: *mut DATA, thread_data: *mut threadData_t) {
-    crate::systems::initialize_linear_systems(data, thread_data);
-    crate::nls::initialize_nonlinear_systems(data, thread_data);
-    crate::stateset::initialize_state_sets(data, thread_data);
-    crate::mixed::initialize_mixed_systems(data, thread_data);
+    let steps: [fn(*mut DATA, *mut threadData_t); 4] = [
+        crate::systems::initialize_linear_systems,
+        crate::nls::initialize_nonlinear_systems,
+        crate::stateset::initialize_state_sets,
+        crate::mixed::initialize_mixed_systems,
+    ];
+    for step in steps {
+        step(data, thread_data);
+        if crate::support::raised(thread_data) {
+            return;
+        }
+    }
 }
 
 /// The flat address space the shared driver addresses the model through, and what
@@ -1051,6 +1076,7 @@ pub fn build_rt(data: *mut DATA, thread_data: *mut threadData_t) -> RtData {
     crate::sync::init_clocks(data, thread_data);
     crate::sync::mark_fresh(data);
     crate::optimization::initialize(data, thread_data);
+    let fmi_der = crate::fmi_der::initialize(data, thread_data);
 
     let layout = layout_for(data, md, si, cb);
     let prof_off = extra(&layout, md).end.next_multiple_of(8);
@@ -1064,6 +1090,7 @@ pub fn build_rt(data: *mut DATA, thread_data: *mut threadData_t) -> RtData {
         slots: Vec::new(),
         plain: Vec::new(),
         map: None,
+        fmi_der,
     };
     build_regions(&mut rt);
     rt
@@ -1307,6 +1334,9 @@ pub fn build_regions(rt: &mut RtData) {
         &mut si.currentContext as *mut c_int as *mut c_void,
     );
     let x = extra(&l, md);
+    for (off, bytes, base) in crate::fmi_der::regions(&rt.fmi_der, x.fmi_der) {
+        direct(off, bytes, base);
+    }
     direct(
         x.input_vars,
         md.nInputVars.max(0) as u32 * 8,

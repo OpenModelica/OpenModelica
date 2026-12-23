@@ -10,7 +10,8 @@ OMBackend = "9400bd5f-7561-42f6-8760-03756753da50"
 [compat]
 # OMCompiler builds OMBackend's OMJLIR (OMJLIR, LowerUtil, unsupported; not public): minor versions checked one by one.
 # 2.2: translate(lower, name; scalarize), the function translate calls.
-OMBackend = "~2.2"
+# 2.3: none of that changed (a new public name, withFixedParameters).
+OMBackend = "~2.2, ~2.3"
 julia = "1.13"
 
 [extras]

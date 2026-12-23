@@ -188,17 +188,6 @@ pub(crate) const HANDWRITTEN_TOP_PACKAGES: &[&str] = &[
     // `openmodelica_util/src/Lapack.rs`, whose Fortran-ABI declarations bind
     // `openmodelica_lapack`.
     "Lapack",
-    // All bodies are `external "C"` (hardcoded op/comm cost estimates plus
-    // readers for the `*_prof.xml` / `*_prof.json` profiling files written by
-    // the simulation runtime); hand-written in
-    // `openmodelica_hpcom/src/HpcOmBenchmarkExt.rs` using `roxmltree` /
-    // `serde_json`.
-    "HpcOmBenchmarkExt",
-    // All bodies are `external "C"` (structural comparison of hpcom task
-    // graphs in GraphML form, plus the TG_NODE/TG_DEPENDENCY comment-graph
-    // reader); hand-written in `openmodelica_util/src/TaskGraphResults.rs`
-    // using `roxmltree`.
-    "TaskGraphResults",
     // An `external "C"` body (the file operations of saving the resources of
     // a total model); hand-written in
     // `openmodelica_util/src/TotalModelResourcesExt.rs`.
@@ -207,10 +196,10 @@ pub(crate) const HANDWRITTEN_TOP_PACKAGES: &[&str] = &[
     // server socket used by OMEdit). Hand-written FFI against the system `libzmq.so.5` in
     // `openmodelica_util/src/ZeroMQ.rs`.
     "ZeroMQ",
-    // The `wasm-jit` simCodeTarget code generators. Both bodies are
+    // The code generator, and the `wasm-jit` simCodeTarget. All bodies are
     // placeholders in the .mo sources; the real implementation is hand-written
-    // in Rust (`openmodelica_codegen_wasm_jit`).
-    "CodegenWasmJitFunctions",
+    // in Rust (`openmodelica_codegen`, `openmodelica_codegen_wasm_jit`).
+    "Codegen",
     "CodegenWasmJit",
     // All bodies are `external "C"` (the Qt-free renderer for Modelica Icon
     // annotations: SVG, PNG and the FMI 3.0 <GraphicalRepresentation>);
@@ -1358,18 +1347,18 @@ impl GenCtx {
     }
 
     /// Cargo feature guarding references to an optional code-generation
-    /// *target* crate (C++/C/FMU/Susan). Such crates can be dropped from a
+    /// *target* crate (C++/C/FMU). Such crates can be dropped from a
     /// build that does not ship the corresponding runtime (no C++ runtime →
-    /// no `cpp`; the wasm build drops C/FMU/Susan as well). References to them
+    /// no `cpp`; the wasm build drops C/FMU as well). References to them
     /// from the always-built crates are wrapped in `#[cfg(feature = …)]` so
     /// the dependency becomes optional; see [`Self::gate_value`].
     ///
     /// Only triggers when the *current* crate is itself not one of the gated
-    /// target crates: references among the gated crates (e.g. the C++ FMU
-    /// codegen calling the base C++ codegen) are compiled as a unit, so they
-    /// never need gating. `rust_path` is an already-resolved Rust path such as
-    /// `CodegenCpp::translateModel` (head is the MM package name, looked up in
-    /// `crate_map`) or a fully-qualified `openmodelica_codegen_cpp::…` form.
+    /// target crates: references among the gated crates (e.g. the FMU C
+    /// export calling the C codegen) are compiled as a unit, so they never
+    /// need gating. `rust_path` is an already-resolved Rust path such as
+    /// `CCodegen::writeDeclarations` (head is the MM package name, looked up in
+    /// `crate_map`) or a fully-qualified `openmodelica_codegen_c::…` form.
     fn gated_feature_for_path(&self, rust_path: &str) -> Option<&'static str> {
         if self.current_crate.as_deref().map_or(false, crate_is_gated) {
             return None;
@@ -1433,7 +1422,7 @@ impl GenCtx {
     /// `Arc<dyn Fn(..) -> Result<..>>` produced by referencing a gated crate's
     /// function (a bare fn-item, or a partial-application closure). Such a value
     /// is frequently bound to a local and called later (e.g. PartEval captures
-    /// `let __pe_b0 = <value>; … runTpl(__pe_b0.clone())`), so the disabled
+    /// `let __pe_b0 = <value>; … runTask(__pe_b0.clone())`), so the disabled
     /// branch must be a value of the *same* `Arc<dyn Fn>` type — bailing at
     /// construction (a `!`-typed block) would leave the binding's type
     /// unknowable (E0282). The stub closure bails/panics when *called* instead,
@@ -1466,18 +1455,17 @@ impl GenCtx {
 }
 
 /// Cargo feature guarding an optional code-generation target crate, or `None`
-/// for crates that are always built. All `openmodelica_codegen_cpp*` crates share
-/// `cpp`; the modelDescription.xml templates are `codegen_fmu` and the FMU C
+/// for crates that are always built. `openmodelica_codegen_cpp` is `cpp`; the
+/// modelDescription.xml writer is `codegen_fmu` and the FMU C
 /// export `codegen_fmu_c`, so the web omc can emit an FMU without the C code
 /// generator. Kept in sync with the `[features]` tables of
 /// `openmodelica_backend_main` and the `interface_to_crate` mapping in `MM.rs`.
 fn feature_for_crate(crate_name: &str) -> Option<&'static str> {
     Some(match crate_name {
-        "openmodelica_codegen_cpp" | "openmodelica_codegen_cpp_common" | "openmodelica_codegen_cpp_ext" => "cpp",
+        "openmodelica_codegen_cpp" => "cpp",
         "openmodelica_codegen_c" => "codegen_c",
         "openmodelica_codegen_fmu" => "codegen_fmu",
         "openmodelica_codegen_fmu_c" => "codegen_fmu_c",
-        "openmodelica_susan" => "susan",
         _ => return None,
     })
 }
@@ -1863,7 +1851,7 @@ pub fn generate_all(hier: &InstanceHierarchy<'_>, output_dir: &str) -> std::io::
                 // `ErrorExt` declares only `external "C"` functions that
                 // implement OMC's per-thread error/warning message buffer.
                 // The generated `todo!()` stubs panic the moment any code
-                // path queries error counts (e.g. `Tpl::tplString*`), so we
+                // path queries error counts, so we
                 // hand-write the runtime in `openmodelica_util/src/ErrorExt.rs`
                 // and skip codegen for it here.
                 // `Print` is the per-thread print/error string buffer — every
@@ -1944,19 +1932,11 @@ pub fn generate_all(hier: &InstanceHierarchy<'_>, output_dir: &str) -> std::io::
             borrow_excluded.insert(q.clone());
         }
     }
-    let susan_pkgs = susan_packages(&hier.top_level);
-    let mut forced: crate::borrow_params::BorrowMasks = BTreeMap::new();
-    for (q, node) in &all_fns {
-        if q.split('.').next().is_some_and(|top| susan_pkgs.contains(top)) {
-            borrow_excluded.insert(q.clone());
-            forced.insert(q.clone(), susan_mask(node));
-        }
-    }
     let types = crate::borrow_params::Types {
         recursive: &hier.recursive_types,
         copy: &copy_type_qnames,
     };
-    let (masks, slots) = crate::borrow_params::analyze(&hier.top_level, &types, &borrow_excluded, &forced);
+    let (masks, slots) = crate::borrow_params::analyze(&hier.top_level, &types, &borrow_excluded);
     let n_params: usize = masks.values().map(|m| m.iter().filter(|b| **b).count()).sum();
     let n_slots: usize = slots.values().map(|m| m.iter().filter(|b| **b).count()).sum();
     println!(
@@ -1986,9 +1966,6 @@ pub fn generate_all(hier: &InstanceHierarchy<'_>, output_dir: &str) -> std::io::
                 None
             };
             let file_path = format!("{dir}/{name}.rs");
-            if susan_pkgs.contains(&**name) {
-                return Ok(());
-            }
             if trace_codegen {
                 eprintln!("[mmtorust] codegen start {file_path}");
             }
@@ -3751,6 +3728,41 @@ fn emit_uniontype<'a>(
     ctx: &mut GenCtx,
     top_level: &'a BTreeMap<String, NameNode<'a>>,
 ) {
+    let cfg = match &node.ty {
+        Ty::RustEnum(q) | Ty::AliasTo(q) => MM::retired_cfg(q),
+        _ => None,
+    };
+    let Some(cfg) = cfg else {
+        return emit_uniontype_items(out, name, node, c, indent, ctx, top_level);
+    };
+    let mut items = String::new();
+    emit_uniontype_items(&mut items, name, node, c, indent, ctx, top_level);
+    for line in items.split_inclusive('\n') {
+        let item = line
+            .strip_prefix(indent)
+            .filter(|l| !l.starts_with(char::is_whitespace));
+        if item.is_some_and(|l| {
+            [
+                "pub ", "pub(", "impl", "enum ", "fn ", "use ", "static ", "struct ", "mod ", "type ",
+            ]
+            .iter()
+            .any(|k| l.starts_with(k))
+        }) {
+            writeln!(out, "{indent}{cfg}").unwrap();
+        }
+        out.push_str(line);
+    }
+}
+
+fn emit_uniontype_items<'a>(
+    out: &mut String,
+    name: &str,
+    node: &NameNode<'_>,
+    c: &MM::Class,
+    indent: &str,
+    ctx: &mut GenCtx,
+    top_level: &'a BTreeMap<String, NameNode<'a>>,
+) {
     // Top-level unittypes (own file, name == top_name) are already a Rust module by
     // virtue of their file — don't add a redundant inner `pub mod`. Nested unittypes
     // that contain only records also don't need a mod: there are no functions or other
@@ -3781,11 +3793,12 @@ fn emit_uniontype<'a>(
                 format!("<{}>", type_vars.join(", "))
             };
             let mut emitted_variants: Vec<String> = Vec::new();
+            let mut cfg_variants: Vec<(String, String)> = Vec::new();
             // Fieldless variants of Arc-wrapped enums get an interned
             // singleton getter (see below after the enum body).
             let mut fieldless_variants: Vec<String> = Vec::new();
-            // `(variant, escaped field names)` for the MMTrace impl below.
-            let mut mm_variants: Vec<(String, Vec<String>)> = Vec::new();
+            // `(variant, escaped field names, cfg)` for the MMTrace impl below.
+            let mut mm_variants: Vec<(String, Vec<String>, String)> = Vec::new();
             emit_doc_comment(out, &inner, class_doc(c));
             writeln!(out, "{inner}{}", ctx.type_derives(qname)).unwrap();
             let vis = ctx.vis_for_qname(qname);
@@ -3798,14 +3811,20 @@ fn emit_uniontype<'a>(
                 let NodeKind::Class(rc) = &rec_node.kind else { continue };
                 emit_lexer_comments(out, &variant_indent, ut_comments.remove(rec_name.as_str()));
                 let (mut field_comments, field_trailing) = member_comments(rc);
+                let cfg = MM::retired_cfg(&format!("{qname}.{rec_name}"));
+                let cfg_line = cfg
+                    .as_ref()
+                    .map(|c| format!("{variant_indent}{c}\n"))
+                    .unwrap_or_default();
+                let cfg = cfg.unwrap_or_default();
                 match &rec_node.ty {
                     Ty::RustUnitVariant => {
                         emit_lexer_comments(out, &variant_indent, Some(field_trailing));
                         emit_doc_comment(out, &variant_indent, class_doc(rc));
-                        writeln!(out, "{inner}    {rec_name},").unwrap();
+                        writeln!(out, "{cfg_line}{inner}    {rec_name},").unwrap();
                         emitted_variants.push(rec_name.clone());
                         fieldless_variants.push(rec_name.clone());
-                        mm_variants.push((rec_name.clone(), Vec::new()));
+                        mm_variants.push((rec_name.clone(), Vec::new(), cfg.clone()));
                     }
                     Ty::RustStruct(_) => {
                         let fields = component_fields_with_spec(rc, &rec_node.children);
@@ -3813,10 +3832,11 @@ fn emit_uniontype<'a>(
                         mm_variants.push((
                             rec_name.clone(),
                             fields.iter().map(|(fname, _, _)| escape_ident(fname)).collect(),
+                            cfg.clone(),
                         ));
                         if fields.is_empty() {
                             emit_lexer_comments(out, &variant_indent, Some(field_trailing));
-                            writeln!(out, "{inner}    {rec_name},").unwrap();
+                            writeln!(out, "{cfg_line}{inner}    {rec_name},").unwrap();
                             fieldless_variants.push(rec_name.clone());
                         } else {
                             // Look up the enclosing-package scope so a field whose
@@ -3826,7 +3846,7 @@ fn emit_uniontype<'a>(
                             // failure (e.g. top-level package not in `top_level`)
                             // simply falls back to the resolved-type path.
                             let scope = current_scope_children(ctx, top_level);
-                            writeln!(out, "{inner}    {rec_name} {{").unwrap();
+                            writeln!(out, "{cfg_line}{inner}    {rec_name} {{").unwrap();
                             let field_indent = format!("{inner}        ");
                             for (fname, fty, fspec) in &fields {
                                 let ty_str = scope
@@ -3843,10 +3863,14 @@ fn emit_uniontype<'a>(
                     }
                     _ => {
                         emit_lexer_comments(out, &variant_indent, Some(field_trailing));
-                        writeln!(out, "{inner}    {rec_name}, // unresolved").unwrap();
+                        writeln!(out, "{cfg_line}{inner}    {rec_name}, // unresolved").unwrap();
                         emitted_variants.push(rec_name.clone());
-                        mm_variants.push((rec_name.clone(), Vec::new()));
+                        mm_variants.push((rec_name.clone(), Vec::new(), cfg.clone()));
                     }
+                }
+                if !cfg.is_empty() {
+                    emitted_variants.pop();
+                    cfg_variants.push((rec_name.clone(), cfg));
                 }
             }
             writeln!(out, "{inner}}}").unwrap();
@@ -3880,6 +3904,9 @@ fn emit_uniontype<'a>(
                 writeln!(out, "{inner}impl {ename} {{").unwrap();
                 for v in &fieldless_variants {
                     let vesc = escape_ident(v);
+                    if let Some(cfg) = MM::retired_cfg(&format!("{qname}.{v}")) {
+                        writeln!(out, "{inner}    {cfg}").unwrap();
+                    }
                     if is_sync {
                         writeln!(out, "{inner}    pub fn interned_{v}() -> metamodelica::Ref<{ename}> {{").unwrap();
                         writeln!(out, "{inner}        static INTERNED: std::sync::LazyLock<metamodelica::Ref<{ename}>> = std::sync::LazyLock::new(|| metamodelica::Ref::new({ename}::{vesc}));").unwrap();
@@ -3912,6 +3939,9 @@ fn emit_uniontype<'a>(
                 // spellings are never ambiguous; variant re-export uniqueness
                 // guarantees the free-fn names don't collide.)
                 for v in &fieldless_variants {
+                    if let Some(cfg) = MM::retired_cfg(&format!("{qname}.{v}")) {
+                        writeln!(out, "{inner}{cfg}").unwrap();
+                    }
                     writeln!(
                         out,
                         "{inner}pub fn interned_{v}() -> metamodelica::Ref<{ename}> {{ {ename}::interned_{v}() }}"
@@ -4023,6 +4053,9 @@ fn emit_uniontype<'a>(
             // variants of a `pub(crate)` enum with `pub use` is rejected (E0365).
             let vis = ctx.vis_for_qname(qname);
             writeln!(out, "{inner}{vis}use self::{ename}::{{{variant_list}}};").unwrap();
+            for (v, cfg) in &cfg_variants {
+                writeln!(out, "{inner}{cfg}\n{inner}{vis}use self::{ename}::{v};").unwrap();
+            }
         }
         Ty::AliasTo(_) => {
             // Single-record uniontype: emit one struct named after the uniontype.
@@ -4257,7 +4290,7 @@ fn emit_struct<'a>(
         } else {
             format!("<{}>", type_vars.join(", "))
         };
-        let variants = vec![(String::new(), mm_fields)];
+        let variants = vec![(String::new(), mm_fields, String::new())];
         emit_mm_trace_impl(
             out,
             indent,
@@ -4370,8 +4403,8 @@ fn emit_struct<'a>(
 /// this level, keeping the emission independent of the cycle-capability
 /// analysis).
 ///
-/// `variants` carries `(variant_name, escaped_field_names)` for an enum; a
-/// struct passes a single entry with an empty variant name. The visitor
+/// `variants` carries `(variant_name, escaped_field_names, cfg attribute)` for
+/// an enum; a struct passes a single entry with an empty variant name. The visitor
 /// binding and its type parameter use `__mmv` names so they can never
 /// collide with MM type variables (`V` is a common one) or field names.
 fn emit_mm_trace_impl(
@@ -4381,7 +4414,7 @@ fn emit_mm_trace_impl(
     type_vars: &[String],
     use_params: &str,
     is_enum: bool,
-    variants: &[(String, Vec<String>)],
+    variants: &[(String, Vec<String>, String)],
 ) {
     let impl_params = if type_vars.is_empty() {
         String::new()
@@ -4404,7 +4437,10 @@ fn emit_mm_trace_impl(
     .unwrap();
     if is_enum {
         writeln!(out, "{indent}        match self {{").unwrap();
-        for (vname, fields) in variants {
+        for (vname, fields, cfg) in variants {
+            if !cfg.is_empty() {
+                writeln!(out, "{indent}            {cfg}").unwrap();
+            }
             if fields.is_empty() {
                 writeln!(out, "{indent}            {ename}::{vname} => Ok(()),").unwrap();
             } else {
@@ -4427,7 +4463,7 @@ fn emit_mm_trace_impl(
         }
         writeln!(out, "{indent}        }}").unwrap();
     } else {
-        let fields = variants.first().map(|(_, f)| f.as_slice()).unwrap_or(&[]);
+        let fields = variants.first().map(|(_, f, _)| f.as_slice()).unwrap_or(&[]);
         for f in fields {
             writeln!(
                 out,
@@ -8074,8 +8110,7 @@ fn match_drop_columns(
                 // The binding must be arm-local: one that also names a
                 // function output or an enclosing-scope variable is written
                 // back by machinery that expects the pattern binding to
-                // exist. A case-local *is* fine — Susan declares its
-                // template variables that way, and the arm's `let` stands in
+                // exist. A case-local *is* fine — the arm's `let` stands in
                 // for the declaration — unless it carries an initializer,
                 // which is hoisted to a block around the whole match. And a
                 // guard runs before the arm body, so it cannot see the
@@ -8920,13 +8955,11 @@ fn subst_exp(
             inputExp,
             localDecls,
             cases,
-            comment,
         } => metamodelica::Ref::new(E::MATCHEXP {
             matchTy: matchTy.clone(),
             inputExp: subst_exp(inputExp, map),
             localDecls: localDecls.clone(),
             cases: metamodelica::List::from_iter(cases.into_iter().map(|cse| subst_case(cse, map))),
-            comment: comment.clone(),
         }),
         // Leaves with no sub-expressions.
         E::INTEGER { .. }
@@ -9098,7 +9131,6 @@ fn subst_case(
             classPart,
             result,
             resultInfo,
-            comment,
             info,
         } => metamodelica::Ref::new(K::CASE {
             pattern: subst_exp(pattern, map),
@@ -9108,7 +9140,6 @@ fn subst_case(
             classPart: subst_classpart(classPart, map),
             result: subst_exp(result, map),
             resultInfo: resultInfo.clone(),
-            comment: comment.clone(),
             info: info.clone(),
         }),
         K::ELSE {
@@ -9116,14 +9147,12 @@ fn subst_case(
             classPart,
             result,
             resultInfo,
-            comment,
             info,
         } => metamodelica::Ref::new(K::ELSE {
             localDecls: localDecls.clone(),
             classPart: subst_classpart(classPart, map),
             result: subst_exp(result, map),
             resultInfo: resultInfo.clone(),
-            comment: comment.clone(),
             info: info.clone(),
         }),
     }
@@ -11492,8 +11521,7 @@ fn emit_exp<'a>(
             // scrutinee type) or top-level value/function references that
             // typedexp already classified. Promoting a bare name would lift
             // a local pattern binding into a same-named imported function
-            // (e.g. `tell` bound by `case BT_FILE_TEXT(tell=tell)` getting
-            // resolved to `File.tell` because `Tpl.mo` imports `File`).
+            // (e.g. a binding `tell` getting resolved to `File.tell`).
             // Additionally skip when the first segment is a known local
             // binding even at length>1, in case a future change adds field
             // access on a pattern-bound record.
@@ -12154,7 +12182,7 @@ fn emit_exp<'a>(
                 emitted
             };
             // A reference to a function exported by a gated target crate
-            // (used as a value, e.g. `Arc::new(CodegenC::simulationFile_exo)`):
+            // (used as a value, e.g. `Arc::new(CCodegen::writeModelFile)`):
             // guard it so the crate can be dropped from the build. The feature
             // was captured above (before the `match` moved `var_str`). This is a
             // function *value*, so use `gate_fn_value` (a same-typed stub closure
@@ -12906,9 +12934,7 @@ fn emit_exp<'a>(
                 };
                 // A user-defined function shadows any same-named builtin. We
                 // must NOT fall through to `is_infallible_builtin` when the
-                // name resolves to a user function — e.g. `exp` in
-                // `Template.TplMain` is a recursive AST-printer, not the
-                // math exponential. Only consult the builtin table when the
+                // name resolves to a user function. Only consult the builtin table when the
                 // name didn't resolve to a user function in the hierarchy.
                 let infallible = match callee_qname.as_deref() {
                     Some(q) => ctx.is_known_infallible_user_fn(q, top_level),
@@ -12916,7 +12942,7 @@ fn emit_exp<'a>(
                 };
                 if infallible { call } else { ctx.q(&call) }
             };
-            // A direct call into a gated target crate (e.g. `TplMain::main(f)?`):
+            // A direct call into a gated target crate (e.g. `CCodegen::modelFiles()?`):
             // guard it so the crate is droppable. `func_str` is the resolved
             // callee path; its head is the target package. Const calls never
             // reference a target crate, so they pass through unwrapped.
@@ -13709,7 +13735,7 @@ fn emit_parteval<'a>(
         param_ty_strs.join(", ")
     );
     // Partial application of a gated target crate's function (e.g.
-    // `move |t, s| CodegenFMU::translateModel(t, s, …)`): guard the closure
+    // `move || CCodegen::writeModelFile(s, …)`): guard the closure
     // value so it bails/panics when the target is dropped. A PartEval is a
     // function value bound into a capture and called later, so use the
     // same-typed stub-closure form (see [`GenCtx::gate_fn_value`]); a diverging
@@ -15490,12 +15516,11 @@ fn emit_builtin_call<'a>(
                 // `parent`) — and Rust's call-argument evaluation order
                 // guarantees every read finishes before the helper acquires
                 // the mutable borrow; and (b) bounds-check failure must be a
-                // *catchable failure* (`Err`), not a panic — e.g.
-                // HpcOmMemory.getEqSCVarMapping0 runs `arrayUpdate` inside a
-                // matchcontinue whose next case handles the out-of-range
-                // index. The builtin is classified Fallible accordingly
-                // (fallibility.rs), so an inlined panicking index would
-                // silently diverge from the analysis.
+                // *catchable failure* (`Err`), not a panic — e.g. an
+                // `arrayUpdate` inside a matchcontinue whose next case
+                // handles the out-of-range index. The builtin is classified
+                // Fallible accordingly (fallibility.rs), so an inlined
+                // panicking index would silently diverge from the analysis.
                 Ok(ctx.q(&format!("metamodelica::arrayUpdate({arg1}, {arg2}, {arg3})")))
             }
         },
@@ -16170,8 +16195,8 @@ fn global_root_var_path(grc: &GlobalRootConst, ctx: &GenCtx) -> String {
         "instNFNodeCacheIndex" | "nfDiagramIconCache" => Some("openmodelica_nf_api"),
         // openmodelica_nf_frontend — the NF top scope root holds an
         // NFInstNode.InstNode and is written by NFInst.makeTopNode, both in
-        // that crate.
-        "nfTopScope" | "nbCreatedVars" => Some("openmodelica_nf_frontend"),
+        // that crate. nfScriptVariables holds NFScriptVariables values.
+        "nfTopScope" | "nbCreatedVars" | "nfScriptVariables" => Some("openmodelica_nf_frontend"),
         // openmodelica_frontend_dump — backendInterface root holds the
         // function table populated by the frontend_dump-side interface
         // (see FrontEnd/BackendInterface.mo and its `__OpenModelica_Interface`).
@@ -16949,8 +16974,7 @@ fn emit_call_arg_with_formal<'a>(
 
 /// Like [`resolve_call_qname`] but only accepts qnames that point at a real
 /// function-typed node. Used when the bare call name collides with an in-scope
-/// non-function local (typically an output parameter — see
-/// `TplAbsyn.isAlwaysMatchedBool`, whose output `isAlwaysMatched` shadows the
+/// non-function local (typically an output parameter that shadows the
 /// sibling function of the same name). The plain `resolve_call_qname` returns
 /// the first hierarchy match, which for nested-children resolution (line ~5812
 /// in this file) is the output parameter itself — so we'd never escape the
@@ -17185,8 +17209,8 @@ fn resolve_call_qname<'a>(func: &str, ctx: &GenCtx, top_level: &'a BTreeMap<Stri
             return Some(resolved);
         }
         // For qualified calls whose head segment names a *nested* package or
-        // class of the current module (e.g. `CacheTree.add` from inside
-        // `TplParser`, where `CacheTree` is a nested package), walk outward
+        // class of the current module (e.g. `CacheTree.add`
+        // where `CacheTree` is a nested package), walk outward
         // from the current scope until we find a match. Without this, formals
         // and default values of inherited members of nested packages are
         // invisible at the call site (the default-injection path in emit_exp
@@ -19291,9 +19315,7 @@ fn emit_match<'a>(
                     // outer-arm local from inside a nested match arm (which seeds
                     // its own LocalEnv from ctx.fn_env_vars) would not find the
                     // name and would emit a shadowing `let` instead of a plain
-                    // reassignment. See Tpl.nextIter: txt2/haveToken declared in
-                    // the outer `match txt` locals and assigned inside an inner
-                    // `match listGet(...)` algorithm. Mirrors the MatchContinue
+                    // reassignment. Mirrors the MatchContinue
                     // path. Saved/restored alongside saved_fn_env_vars.
                     // Names bound by this arm's pattern; a case-local that is also a
                     // pattern variable must not be force-marked owned (see below).
@@ -27489,7 +27511,7 @@ fn emit_stmt<'a>(
                     // declaration (`ty_default_init_with_hier`) — is NOT left unset
                     // by an empty else fall-through: it keeps its pre-try value.
                     // E.g.
-                    // SimCodeMain.runTpl does `res := (false,{}); try … res := (true,…);
+                    // SimCodeMain.runTask does `res := (false,{}); try … res := (true,…);
                     // else end try;` and relies on the pre-try value surviving a
                     // template failure. Only a genuinely uninitialised output (a bare
                     // `let mut x;`) forces the failure path, because Rust would
@@ -28458,36 +28480,6 @@ fn ever_assigned_for_fn(node: &NameNode<'_>, stmts: &[typedexp::TypedStmt]) -> s
     }
     collect_assigned_vars_in_stmts(stmts, &mut ever_assigned);
     ever_assigned
-}
-
-/// The packages named in `MMTORUST_SUSAN_RUST` (comma separated) are written
-/// by Susan's Rust backend; mmtorust only compiles their callers, against
-/// Susan's calling convention.
-pub(crate) fn susan_packages(top_level: &BTreeMap<String, NameNode<'_>>) -> BTreeSet<String> {
-    let Ok(list) = std::env::var("MMTORUST_SUSAN_RUST") else {
-        return BTreeSet::new();
-    };
-    list.split(',')
-        .map(str::trim)
-        .filter(|p| top_level.contains_key(*p))
-        .map(String::from)
-        .collect()
-}
-
-/// Susan's convention: `Tpl.Text` by value, Integer/Real/Boolean by copy, the
-/// rest borrowed.
-pub(crate) fn susan_mask(node: &NameNode<'_>) -> Vec<bool> {
-    let Ty::Function { inputs, .. } = &node.ty else {
-        return vec![];
-    };
-    inputs
-        .iter()
-        .map(|i| match &i.ty {
-            Ty::I32 | Ty::F64 | Ty::Bool => false,
-            Ty::RustStruct(n) | Ty::RustEnum(n) | Ty::AliasTo(n) if n == "Tpl.Text" => false,
-            _ => true,
-        })
-        .collect()
 }
 
 pub(crate) fn collect_all_function_nodes<'a>(
@@ -29737,6 +29729,9 @@ fn pick_default_variant_for_enum<'a>(
     };
     let mut best: Option<(usize, String, Vec<(String, Ty)>)> = None;
     for rec_name in records_in_order(c) {
+        if self_qname.is_some_and(|q| MM::retired_cfg(&format!("{q}.{rec_name}")).is_some()) {
+            continue;
+        }
         let Some(rec_node) = node.children.get(&rec_name) else {
             continue;
         };
@@ -31106,8 +31101,8 @@ format!("Arc<dyn ::std::ops::Fn({ins}) -> Result<{}> + 'static>", fmt_ty(output,
             // it into a Rust path so callers in other modules can name the type.
             // Inside its own module the doubled `Mod::Mod` is what callers in
             // other crates write today — we keep the path uniform rather than
-            // collapse the doubling, matching how user code (e.g. `Tpl.mo`)
-            // writes `File.File` to reference the type.
+            // collapse the doubling, matching how MetaModelica code writes
+            // `File.File` to reference the type.
             let dotted = qname.as_str();
             ctx.shorten(dotted)
         }
@@ -31158,7 +31153,7 @@ fn component_fields<'a>(c: &'a MM::Class, children: &'a BTreeMap<String, NameNod
 /// Same as [`component_fields`] but also returns each component's original
 /// AST `TypeSpec`. The TypeSpec lets the emitter recover the type *name as
 /// written* (e.g. `Key`, `Value`) rather than its fully resolved Rust type
-/// (e.g. `ArcStr`, `metamodelica::List<TplAbsyn::ASTDef>`). This is what
+/// (e.g. `ArcStr`, `metamodelica::List<DAE::Exp>`). This is what
 /// lets uniontype record fields reference sibling type aliases instead of
 /// inlining the resolved type — keeping the generated code stable across
 /// future redeclarations of the alias.

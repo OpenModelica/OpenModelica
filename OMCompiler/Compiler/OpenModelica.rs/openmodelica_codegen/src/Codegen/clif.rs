@@ -1,0 +1,1599 @@
+//! Native code for function bodies of `Op`s: each body is translated to
+//! Cranelift IR and the functions are collected in one object file.
+//!
+//! A value is an `i32`, an `f64` or a pointer. An address must be a pointer: a
+//! load or store through an `i32` is an access to wasm linear memory, which has
+//! no native meaning, and fails the translation.
+
+use cranelift_codegen::ir::condcodes::{FloatCC, IntCC};
+use cranelift_codegen::ir::{self, AbiParam, Block, InstBuilder, TrapCode, Type, Value, types};
+use cranelift_codegen::settings::{self, Configurable};
+use cranelift_frontend::{FunctionBuilder, FunctionBuilderContext, Variable};
+use cranelift_module::{DataDescription, DataId, FuncId, Linkage, Module};
+use cranelift_object::{ObjectBuilder, ObjectModule};
+use wasm_encoder as we;
+
+use metamodelica::Result;
+
+use super::native::{Def, Field};
+use crate::Codegen::lower::{BUILTINS, CAgg, CAggSig, CFn, HashMap, Op, VTy};
+
+const UNSUPPORTED: &str = "Codegen: operation not lowered to Cranelift";
+const BAD_TYPE: &str = "Codegen: operand type not lowered to Cranelift";
+const INTERNAL: &str = "Codegen: malformed function body (internal error)";
+
+fn ty(v: VTy) -> Type {
+    match v {
+        VTy::I32 => types::I32,
+        VTy::F64 => types::F64,
+        VTy::Ptr => types::I64,
+    }
+}
+
+/// How a parameter of a body reaches it.
+#[derive(Clone)]
+pub(super) enum ParamPass {
+    Scalar,
+    /// A struct in registers: its eightbytes, `(type, offset, bytes)`.
+    Regs(Vec<(Type, u32, u32)>),
+    /// A struct the caller copied to the stack.
+    Memory,
+    /// The address of a struct result in memory, which the body returns.
+    Sret,
+    /// The address of a struct result that returns in registers: no parameter.
+    Hidden(u32),
+    /// The address of a copy of a struct of this size (Windows x64).
+    Pointer(u32),
+}
+
+impl ParamPass {
+    #[cfg(feature = "llvm")]
+    pub(super) fn machine_params(&self) -> u32 {
+        match self {
+            ParamPass::Regs(ebs) => ebs.len() as u32,
+            ParamPass::Hidden(_) => 0,
+            _ => 1,
+        }
+    }
+}
+
+#[derive(Clone)]
+pub(super) enum ResultPass {
+    None,
+    Scalar(Type),
+    Regs(Vec<(Type, u32, u32)>),
+    Sret,
+    /// AArch64: the address of the result is in x8 and is not returned.
+    SretX8,
+}
+
+pub(super) struct Abi {
+    params: Vec<AbiParam>,
+    returns: Vec<AbiParam>,
+    pub(super) pass: Vec<ParamPass>,
+    pub(super) result: ResultPass,
+}
+
+/// The eightbytes of a struct of at most 16 bytes, in the class of their
+/// members: SSE when all are doubles (System V x86-64).
+fn eightbytes(agg: &CAgg) -> Option<Vec<(Type, u32, u32)>> {
+    if agg.size > 16 {
+        return None;
+    }
+    let mut out = Vec::new();
+    let mut lo = 0;
+    while lo < agg.size {
+        let hi = (lo + 8).min(agg.size);
+        let mut fields = agg.fields.iter().filter(|(o, _)| *o >= lo && *o < hi).peekable();
+        fields.peek()?;
+        let sse = fields.all(|(_, t)| *t == VTy::F64);
+        out.push((if sse { types::F64 } else { types::I64 }, lo, hi - lo));
+        lo = hi;
+    }
+    Some(out)
+}
+
+/// The machine signature of a C function with these parameters and result.
+pub(super) fn c_abi(params: &[VTy], result: Option<VTy>, agg: Option<&CAggSig>) -> Result<Abi> {
+    let mut abi = Abi {
+        params: Vec::new(),
+        returns: Vec::new(),
+        pass: Vec::new(),
+        result: ResultPass::None,
+    };
+    let Some(agg) = agg else {
+        abi.params = params.iter().map(|p| AbiParam::new(ty(*p))).collect();
+        abi.returns = result.iter().map(|r| AbiParam::new(ty(*r))).collect();
+        abi.pass = vec![ParamPass::Scalar; params.len()];
+        abi.result = result.map_or(ResultPass::None, |r| ResultPass::Scalar(ty(r)));
+        return Ok(abi);
+    };
+    use super::machine::{Arch, Os};
+    let machine = super::machine::current();
+    if machine.arch == Arch::X86_64 && machine.os == Os::Windows {
+        return Ok(win64_abi(params, result, agg, abi));
+    }
+    if machine.arch == Arch::Aarch64 {
+        return aarch64_abi(params, result, agg, abi);
+    }
+    let (mut ints, mut sses) = (6usize, 8usize);
+    let mut first = 0;
+    match &agg.result {
+        Some(r) => {
+            first = 1;
+            match eightbytes(r) {
+                Some(ebs) => {
+                    abi.returns = ebs.iter().map(|(t, ..)| AbiParam::new(*t)).collect();
+                    abi.pass.push(ParamPass::Hidden(r.size.next_multiple_of(8)));
+                    abi.result = ResultPass::Regs(ebs);
+                }
+                // The hidden first argument, which the function returns.
+                None => {
+                    abi.params.push(AbiParam::new(types::I64));
+                    abi.returns.push(AbiParam::new(types::I64));
+                    abi.pass.push(ParamPass::Sret);
+                    abi.result = ResultPass::Sret;
+                    ints -= 1;
+                }
+            }
+        }
+        None => {
+            abi.returns = result.iter().map(|r| AbiParam::new(ty(*r))).collect();
+            abi.result = result.map_or(ResultPass::None, |r| ResultPass::Scalar(ty(r)));
+        }
+    }
+    for (i, p) in params.iter().enumerate().skip(first) {
+        match agg.params.get(i).and_then(|s| s.as_ref()) {
+            None => {
+                abi.params.push(AbiParam::new(ty(*p)));
+                abi.pass.push(ParamPass::Scalar);
+                match p {
+                    VTy::F64 => sses = sses.saturating_sub(1),
+                    _ => ints = ints.saturating_sub(1),
+                }
+            }
+            Some(s) => {
+                let regs = eightbytes(s).filter(|ebs| {
+                    let n_sse = ebs.iter().filter(|(t, ..)| *t == types::F64).count();
+                    n_sse <= sses && ebs.len() - n_sse <= ints
+                });
+                match regs {
+                    Some(ebs) => {
+                        for (t, ..) in &ebs {
+                            abi.params.push(AbiParam::new(*t));
+                            match *t == types::F64 {
+                                true => sses -= 1,
+                                false => ints -= 1,
+                            }
+                        }
+                        abi.pass.push(ParamPass::Regs(ebs));
+                    }
+                    None => {
+                        abi.params.push(AbiParam::special(
+                            types::I64,
+                            ir::ArgumentPurpose::StructArgument(s.size.next_multiple_of(8)),
+                        ));
+                        abi.pass.push(ParamPass::Memory);
+                    }
+                }
+            }
+        }
+    }
+    Ok(abi)
+}
+
+/// AAPCS64 (also Apple arm64): a struct of one to four doubles (an HFA) goes in
+/// floating-point registers, another struct of at most 16 bytes in integer
+/// registers, a larger one by the address of a copy that the caller makes, and
+/// a larger result in memory at the address in x8.
+fn aarch64_abi(params: &[VTy], result: Option<VTy>, agg: &CAggSig, mut abi: Abi) -> Result<Abi> {
+    let regs = |s: &CAgg| -> Option<Vec<(Type, u32, u32)>> {
+        let hfa = !s.fields.is_empty() && s.fields.len() <= 4 && s.fields.iter().all(|(_, t)| *t == VTy::F64);
+        if hfa {
+            return Some(s.fields.iter().map(|(o, _)| (types::F64, *o, 8)).collect());
+        }
+        (s.size <= 16).then(|| {
+            (0..s.size)
+                .step_by(8)
+                .map(|lo| (types::I64, lo, (s.size - lo).min(8)))
+                .collect()
+        })
+    };
+    let mut first = 0;
+    match &agg.result {
+        Some(r) => {
+            first = 1;
+            match regs(r) {
+                Some(ebs) => {
+                    abi.returns = ebs.iter().map(|(t, ..)| AbiParam::new(*t)).collect();
+                    abi.pass.push(ParamPass::Hidden(r.size.next_multiple_of(8)));
+                    abi.result = ResultPass::Regs(ebs);
+                }
+                None => {
+                    abi.params
+                        .push(AbiParam::special(types::I64, ir::ArgumentPurpose::StructReturn));
+                    abi.pass.push(ParamPass::Sret);
+                    abi.result = ResultPass::SretX8;
+                }
+            }
+        }
+        None => {
+            abi.returns = result.iter().map(|r| AbiParam::new(ty(*r))).collect();
+            abi.result = result.map_or(ResultPass::None, |r| ResultPass::Scalar(ty(r)));
+        }
+    }
+    let (mut ints, mut fps) = (8usize, 8usize);
+    for (i, p) in params.iter().enumerate().skip(first) {
+        let pass = match agg.params.get(i).and_then(|s| s.as_ref()) {
+            None => ParamPass::Scalar,
+            Some(s) => match regs(s) {
+                Some(ebs) => ParamPass::Regs(ebs),
+                None => ParamPass::Pointer(s.size),
+            },
+        };
+        match &pass {
+            ParamPass::Regs(ebs) => {
+                let n_fp = ebs.iter().filter(|(t, ..)| *t == types::F64).count();
+                // A struct that does not fit goes on the stack, which is not lowered.
+                if n_fp > fps || ebs.len() - n_fp > ints {
+                    return Err("Codegen: a struct passed on the stack is not lowered for AArch64");
+                }
+                fps -= n_fp;
+                ints -= ebs.len() - n_fp;
+                abi.params.extend(ebs.iter().map(|(t, ..)| AbiParam::new(*t)));
+            }
+            ParamPass::Scalar if *p == VTy::F64 => {
+                fps = fps.saturating_sub(1);
+                abi.params.push(AbiParam::new(ty(*p)));
+            }
+            _ => {
+                ints = ints.saturating_sub(1);
+                abi.params.push(AbiParam::new(match pass {
+                    ParamPass::Scalar => ty(*p),
+                    _ => types::I64,
+                }));
+            }
+        }
+        abi.pass.push(pass);
+    }
+    Ok(abi)
+}
+
+/// Windows x64: a struct of 1, 2, 4 or 8 bytes is passed and returned in an
+/// integer register, a larger one by the address of a copy that the caller
+/// makes, and a larger result in memory at a hidden first parameter.
+fn win64_abi(params: &[VTy], result: Option<VTy>, agg: &CAggSig, mut abi: Abi) -> Abi {
+    let reg = |s: &CAgg| matches!(s.size, 1 | 2 | 4 | 8).then(|| vec![(types::I64, 0, s.size)]);
+    let mut first = 0;
+    match &agg.result {
+        Some(r) => {
+            first = 1;
+            match reg(r) {
+                Some(ebs) => {
+                    abi.returns = vec![AbiParam::new(types::I64)];
+                    abi.pass.push(ParamPass::Hidden(r.size.next_multiple_of(8)));
+                    abi.result = ResultPass::Regs(ebs);
+                }
+                None => {
+                    abi.params.push(AbiParam::new(types::I64));
+                    abi.returns.push(AbiParam::new(types::I64));
+                    abi.pass.push(ParamPass::Sret);
+                    abi.result = ResultPass::Sret;
+                }
+            }
+        }
+        None => {
+            abi.returns = result.iter().map(|r| AbiParam::new(ty(*r))).collect();
+            abi.result = result.map_or(ResultPass::None, |r| ResultPass::Scalar(ty(r)));
+        }
+    }
+    for (i, p) in params.iter().enumerate().skip(first) {
+        let pass = match agg.params.get(i).and_then(|s| s.as_ref()) {
+            None => ParamPass::Scalar,
+            Some(s) => match reg(s) {
+                Some(ebs) => ParamPass::Regs(ebs),
+                None => ParamPass::Pointer(s.size),
+            },
+        };
+        abi.params.push(AbiParam::new(match pass {
+            ParamPass::Scalar => ty(*p),
+            _ => types::I64,
+        }));
+        abi.pass.push(pass);
+    }
+    abi
+}
+
+pub(crate) struct NativeModule {
+    module: ObjectModule,
+    ctx: cranelift_codegen::Context,
+    fctx: FunctionBuilderContext,
+    imports: HashMap<String, FuncId>,
+    /// Constant data by content.
+    data: HashMap<Vec<u8>, DataId>,
+    /// `Op::CStatic` data by number.
+    statics: HashMap<u32, DataId>,
+    symbols: HashMap<String, DataId>,
+}
+
+struct Frame {
+    /// The block after the frame's `end`, made when a branch first needs it.
+    next: Option<Block>,
+    /// A loop's header, which a branch to the frame targets.
+    header: Option<Block>,
+    /// The branch of an `if` without its `else` yet, which targets `next`
+    /// until the `else` comes.
+    if_branch: Option<ir::Inst>,
+    height: usize,
+    result: Option<Type>,
+}
+
+impl NativeModule {
+    pub(crate) fn new(name: &str) -> Result<Self> {
+        let mut flags = settings::builder();
+        let machine = super::machine::current();
+        // COFF has no GOT: a Windows image is relocated by its base relocations.
+        let pic = if machine.os == super::machine::Os::Windows {
+            "false"
+        } else {
+            "true"
+        };
+        // `define` verifies each function once before it is compiled.
+        let opt = if machine.opt == 0 { "none" } else { "speed" };
+        for (k, v) in [("opt_level", opt), ("is_pic", pic), ("enable_verifier", "false")] {
+            flags.set(k, v).map_err(|_| "Codegen: Cranelift setting rejected")?;
+        }
+        let mut builder = match machine.triple {
+            Some(triple) => cranelift_codegen::isa::lookup_by_name(triple)
+                .map_err(|_| "Codegen: target not supported by Cranelift")?,
+            #[cfg(not(target_arch = "wasm32"))]
+            None => cranelift_native::builder_with_options(machine.cpu == super::machine::Cpu::Native)?,
+            #[cfg(target_arch = "wasm32")]
+            None => return Err("Codegen: the omc in the browser compiles only for an FMU platform"),
+        };
+        // A CPU Cranelift has no preset for gets the baseline.
+        if let super::machine::Cpu::Named(cpu) = machine.cpu {
+            let _ = builder.enable(cpu);
+        }
+        let isa = builder
+            .finish(settings::Flags::new(flags))
+            .map_err(|_| "Codegen: target not supported by Cranelift")?;
+        let builder = ObjectBuilder::new(isa, name, cranelift_module::default_libcall_names())
+            .map_err(|_| "Codegen: object format not supported")?;
+        let module = ObjectModule::new(builder);
+        let ctx = module.make_context();
+        Ok(NativeModule {
+            module,
+            ctx,
+            fctx: FunctionBuilderContext::new(),
+            imports: HashMap::default(),
+            data: HashMap::default(),
+            statics: HashMap::default(),
+            symbols: HashMap::default(),
+        })
+    }
+
+    /// Define the exported functions, all or none: nothing is added to the object
+    /// when a body cannot be translated.
+    pub(crate) fn define(&mut self, functions: &[Def]) -> Result<()> {
+        let mut built = Vec::with_capacity(functions.len());
+        for f in functions {
+            self.module.clear_context(&mut self.ctx);
+            let abi = c_abi(f.params, f.result, f.agg)?;
+            self.ctx.func.signature.params = abi.params.clone();
+            self.ctx.func.signature.returns = abi.returns.clone();
+            let translated = self.translate(f, &abi).and_then(|()| {
+                cranelift_codegen::verify_function(&self.ctx.func, self.module.isa()).map_err(|e| {
+                    if std::env::var("OMC_NATIVE_STATS").is_ok_and(|v| v == "2") {
+                        eprintln!("Codegen: {}: {e}", f.name);
+                    }
+                    "Codegen: generated IR does not verify (internal error)"
+                })
+            });
+            if let Err(e) = translated {
+                crate::Codegen::lower::note_decline_in(f.name);
+                self.fctx = FunctionBuilderContext::new();
+                return Err(e);
+            }
+            built.push(core::mem::replace(&mut self.ctx.func, ir::Function::new()));
+        }
+        for (f, func) in functions.iter().zip(built) {
+            self.module.clear_context(&mut self.ctx);
+            self.ctx.func = func;
+            let id = self
+                .module
+                .declare_function(f.name, Linkage::Export, &self.ctx.func.signature)
+                .map_err(|_| "Codegen: duplicate function")?;
+            self.module
+                .define_function(id, &mut self.ctx)
+                .map_err(|_| "Codegen: Cranelift failed to compile a function")?;
+        }
+        Ok(())
+    }
+
+    /// Define the exported data `name`: `size` bytes, zero but for `fields` at
+    /// their offsets.
+    pub(crate) fn define_struct(
+        &mut self,
+        name: &str,
+        size: usize,
+        fields: &[(usize, Field)],
+        writable: bool,
+    ) -> Result<()> {
+        const FAILED: &str = "Codegen: cannot define a struct";
+        let mut bytes = vec![0u8; size];
+        for (offset, field) in fields {
+            if let Field::I32(value) = field {
+                bytes[*offset..*offset + 4].copy_from_slice(&value.to_ne_bytes());
+            }
+        }
+        let mut data = DataDescription::new();
+        data.define(bytes.into_boxed_slice());
+        data.set_align(8);
+        for (offset, field) in fields {
+            match field {
+                Field::Function(f) => {
+                    let id = self.import_function(f)?;
+                    let fref = self.module.declare_func_in_data(id, &mut data);
+                    data.write_function_addr(*offset as u32, fref);
+                }
+                Field::Symbol(symbol) => {
+                    let id = self.import_data(symbol)?;
+                    let gv = self.module.declare_data_in_data(id, &mut data);
+                    data.write_data_addr(*offset as u32, gv, 0);
+                }
+                Field::Bytes(bytes, align) => {
+                    let id = constant_id(&mut self.module, &mut self.data, bytes, *align)?;
+                    let gv = self.module.declare_data_in_data(id, &mut data);
+                    data.write_data_addr(*offset as u32, gv, 0);
+                }
+                Field::I32(_) => {}
+            }
+        }
+        let id = self
+            .module
+            .declare_data(name, Linkage::Export, writable, false)
+            .map_err(|_| FAILED)?;
+        self.module.define_data(id, &data).map_err(|_| FAILED)
+    }
+
+    fn import_function(&mut self, f: &CFn) -> Result<FuncId> {
+        if let Some(id) = self.imports.get(f.name.as_ref()) {
+            return Ok(*id);
+        }
+        let mut sig = self.module.make_signature();
+        sig.params = f.params.iter().map(|p| AbiParam::new(ty(*p))).collect();
+        sig.returns = f.result.iter().map(|r| AbiParam::new(ty(*r))).collect();
+        let id = self
+            .module
+            .declare_function(&f.name, Linkage::Import, &sig)
+            .map_err(|_| "Codegen: cannot declare a function")?;
+        self.imports.insert(f.name.to_string(), id);
+        Ok(id)
+    }
+
+    fn import_data(&mut self, symbol: &str) -> Result<DataId> {
+        if let Some(id) = self.symbols.get(symbol) {
+            return Ok(*id);
+        }
+        let id = self
+            .module
+            .declare_data(symbol, Linkage::Import, false, false)
+            .map_err(|_| "Codegen: cannot declare data")?;
+        self.symbols.insert(symbol.to_string(), id);
+        Ok(id)
+    }
+
+    /// Writes the object file `path`.
+    pub(crate) fn write(self, path: &str) -> Result<()> {
+        let bytes = self
+            .module
+            .finish()
+            .emit()
+            .map_err(|_| "Codegen: failed to write the object file")?;
+        openmodelica_wasi::fs::write(path, &bytes).map_err(|_| "Codegen: cannot write the object file")
+    }
+
+    fn translate(&mut self, f: &Def, abi: &Abi) -> Result<()> {
+        let Def {
+            params, locals, ops, ..
+        } = f;
+        let result = match abi.result {
+            ResultPass::Scalar(t) => Some(t),
+            _ => None,
+        };
+        let NativeModule {
+            module,
+            ctx,
+            fctx,
+            imports,
+            data,
+            statics,
+            symbols,
+        } = self;
+        let mut b = FunctionBuilder::new(&mut ctx.func, fctx);
+        let entry = b.create_block();
+        b.append_block_params_for_function_params(entry);
+        b.switch_to_block(entry);
+        let mut vars: Vec<(Variable, Type)> = Vec::with_capacity(params.len() + locals.len());
+        let incoming: Vec<Value> = b.block_params(entry).to_vec();
+        let mut next = incoming.into_iter();
+        for (p, pass) in params.iter().zip(&abi.pass) {
+            let var = b.declare_var(ty(*p));
+            let v = match pass {
+                ParamPass::Scalar | ParamPass::Memory | ParamPass::Sret | ParamPass::Pointer(_) => {
+                    next.next().ok_or(INTERNAL)?
+                }
+                ParamPass::Regs(ebs) => {
+                    let size = ebs.iter().map(|(_, _, n)| *n).sum::<u32>().next_multiple_of(8).max(8);
+                    let slot =
+                        b.create_sized_stack_slot(ir::StackSlotData::new(ir::StackSlotKind::ExplicitSlot, size, 3));
+                    let addr = b.ins().stack_addr(types::I64, slot, 0);
+                    for (t, off, bytes) in ebs {
+                        let mut v = next.next().ok_or(INTERNAL)?;
+                        if *t == types::I64 && *bytes == 4 {
+                            v = b.ins().ireduce(types::I32, v);
+                        }
+                        b.ins().store(ir::MemFlagsData::trusted(), v, addr, *off as i32);
+                    }
+                    addr
+                }
+                ParamPass::Hidden(size) => {
+                    let slot = b.create_sized_stack_slot(ir::StackSlotData::new(
+                        ir::StackSlotKind::ExplicitSlot,
+                        (*size).max(8),
+                        3,
+                    ));
+                    b.ins().stack_addr(types::I64, slot, 0)
+                }
+            };
+            b.def_var(var, v);
+            vars.push((var, ty(*p)));
+        }
+        let zeroed = read_before_write(params.len(), locals.len(), ops);
+        for (l, zeroed) in locals.iter().zip(&zeroed[params.len()..]) {
+            let t = ty(*l);
+            let var = b.declare_var(t);
+            if *zeroed {
+                let zero = match t {
+                    types::F64 => b.ins().f64const(0.0),
+                    _ => b.ins().iconst(t, 0),
+                };
+                b.def_var(var, zero);
+            }
+            vars.push((var, t));
+        }
+        let mut t = Translator {
+            b,
+            module,
+            imports,
+            data,
+            statics,
+            symbols,
+            vars,
+            stack: Vec::new(),
+            frames: vec![Frame {
+                next: None,
+                header: None,
+                if_branch: None,
+                height: 0,
+                result,
+            }],
+            ret: abi.result.clone(),
+            reachable: true,
+            dead_depth: 0,
+            after_nop: false,
+            frefs: HashMap::default(),
+            straight: straight_locals(params.len(), locals.len(), ops),
+            straight_vals: vec![None; params.len() + locals.len()],
+            run: 0,
+        };
+        for op in ops.iter() {
+            if starts_run(op) {
+                t.run += 1;
+            }
+            t.op(op)?;
+        }
+        if !t.frames.is_empty() {
+            return Err(INTERNAL);
+        }
+        if t.reachable {
+            t.ret()?;
+        }
+        t.b.seal_all_blocks();
+        let config = t.module.target_config();
+        t.b.finalize(config);
+        Ok(())
+    }
+}
+
+/// Whether `op` starts a new run of straight-line code.
+fn starts_run(op: &Op) -> bool {
+    use we::Instruction as I;
+    matches!(op, Op::Wasm(I::Block(_) | I::Loop(_) | I::If(_) | I::Else | I::End))
+}
+
+/// The locals that each run of straight-line code writes before it reads them:
+/// a write dominates the reads after it in its run, so such a local needs no
+/// SSA variable. The SSA builder keeps a map over the blocks for each
+/// variable, which a function with many locals and blocks cannot afford.
+fn straight_locals(params: usize, locals: usize, ops: &[Op]) -> Vec<bool> {
+    use we::Instruction as I;
+    let mut straight = vec![false; params];
+    straight.resize(params + locals, true);
+    let mut last_run = vec![u32::MAX; params + locals];
+    let mut run = 0u32;
+    for op in ops {
+        if starts_run(op) {
+            run += 1;
+        }
+        let (l, read) = match op {
+            Op::Wasm(I::LocalGet(l)) => (*l as usize, true),
+            Op::Wasm(I::LocalSet(l) | I::LocalTee(l)) => (*l as usize, false),
+            _ => continue,
+        };
+        let Some(last) = last_run.get_mut(l) else { continue };
+        if *last != run {
+            *last = run;
+            if read {
+                straight[l] = false;
+            }
+        }
+    }
+    straight
+}
+
+/// The locals that a read can reach before any write. Only these need the
+/// zero that a wasm local starts with.
+pub(super) fn read_before_write(params: usize, locals: usize, ops: &[Op]) -> Vec<bool> {
+    use we::Instruction as I;
+    /// The locals written on every path, as bits; `None` in unreachable code.
+    type Set = Option<Vec<u64>>;
+    fn meet(a: &mut Set, b: &Set) {
+        match (a.as_mut(), b) {
+            (_, None) => {}
+            (None, Some(b)) => *a = Some(b.clone()),
+            (Some(a), Some(b)) => a.iter_mut().zip(b).for_each(|(x, y)| *x &= y),
+        }
+    }
+    struct Frame {
+        is_loop: bool,
+        /// The set at an `if`, for its `else`; `None` for other frames.
+        at_if: Option<Set>,
+        /// The meet of the sets that reach the end.
+        at_end: Set,
+    }
+    let n = params + locals;
+    let mut out = vec![false; n];
+    let mut cur: Set = Some(vec![0; n.div_ceil(64)]);
+    if let Some(bits) = cur.as_mut() {
+        (0..params).for_each(|l| bits[l / 64] |= 1 << (l % 64));
+    }
+    let mut frames: Vec<Frame> = Vec::new();
+    let branch = |frames: &mut Vec<Frame>, cur: &Set, depth: u32| {
+        let Some(i) = frames.len().checked_sub(1 + depth as usize) else {
+            return;
+        };
+        if !frames[i].is_loop {
+            meet(&mut frames[i].at_end, cur);
+        }
+    };
+    for op in ops {
+        let Op::Wasm(i) = op else { continue };
+        match i {
+            I::LocalGet(l) => {
+                let l = *l as usize;
+                if let Some(bits) = &cur
+                    && l < n
+                    && bits[l / 64] & (1 << (l % 64)) == 0
+                {
+                    out[l] = true;
+                }
+            }
+            I::LocalSet(l) | I::LocalTee(l) => {
+                let l = *l as usize;
+                if let Some(bits) = cur.as_mut()
+                    && l < n
+                {
+                    bits[l / 64] |= 1 << (l % 64);
+                }
+            }
+            I::Block(_) | I::Loop(_) => frames.push(Frame {
+                is_loop: matches!(i, I::Loop(_)),
+                at_if: None,
+                at_end: None,
+            }),
+            I::If(_) => frames.push(Frame {
+                is_loop: false,
+                at_if: Some(cur.clone()),
+                at_end: None,
+            }),
+            I::Else => {
+                let Some(f) = frames.last_mut() else { continue };
+                meet(&mut f.at_end, &cur);
+                let Some(at_if) = f.at_if.take() else {
+                    return vec![true; n];
+                };
+                cur = at_if;
+            }
+            I::End => {
+                let Some(f) = frames.pop() else { continue };
+                meet(&mut cur, &f.at_end);
+                if let Some(at_if) = &f.at_if {
+                    meet(&mut cur, at_if);
+                }
+            }
+            I::Br(d) => {
+                branch(&mut frames, &cur, *d);
+                cur = None;
+            }
+            I::BrIf(d) => branch(&mut frames, &cur, *d),
+            I::BrTable(targets, d) => {
+                for t in targets.iter().chain([d]) {
+                    branch(&mut frames, &cur, *t);
+                }
+                cur = None;
+            }
+            I::Return | I::Unreachable => cur = None,
+            _ => {}
+        }
+    }
+    out
+}
+
+struct Translator<'a> {
+    b: FunctionBuilder<'a>,
+    module: &'a mut ObjectModule,
+    imports: &'a mut HashMap<String, FuncId>,
+    data: &'a mut HashMap<Vec<u8>, DataId>,
+    statics: &'a mut HashMap<u32, DataId>,
+    symbols: &'a mut HashMap<String, DataId>,
+    vars: Vec<(Variable, Type)>,
+    stack: Vec<Value>,
+    frames: Vec<Frame>,
+    ret: ResultPass,
+    reachable: bool,
+    /// Blocks opened in unreachable code.
+    dead_depth: usize,
+    /// The last operation was a `nop`: an `if` that follows is unlikely.
+    after_nop: bool,
+    frefs: HashMap<FuncId, ir::FuncRef>,
+    /// The locals of [`straight_locals`], and their value with its run.
+    straight: Vec<bool>,
+    straight_vals: Vec<Option<(u32, Value)>>,
+    run: u32,
+}
+
+impl Translator<'_> {
+    fn pop(&mut self) -> Result<Value> {
+        self.stack.pop().ok_or(INTERNAL)
+    }
+
+    fn pop_ty(&mut self, want: Type) -> Result<Value> {
+        let v = self.pop()?;
+        match self.b.func.dfg.value_type(v) == want {
+            true => Ok(v),
+            false => Err(BAD_TYPE),
+        }
+    }
+
+    fn pop2(&mut self, want: Type) -> Result<(Value, Value)> {
+        let y = self.pop_ty(want)?;
+        let x = self.pop_ty(want)?;
+        Ok((x, y))
+    }
+
+    fn bool_result(&mut self, c: Value) {
+        let v = self.b.ins().uextend(types::I32, c);
+        self.stack.push(v);
+    }
+
+    fn icmp(&mut self, cc: IntCC) -> Result<()> {
+        // Two pointers compare as pointers.
+        let pointers = self.stack.len() >= 2
+            && self.stack[self.stack.len() - 2..]
+                .iter()
+                .all(|v| self.b.func.dfg.value_type(*v) == types::I64);
+        let (x, y) = self.pop2(if pointers && matches!(cc, IntCC::Equal | IntCC::NotEqual) {
+            types::I64
+        } else {
+            types::I32
+        })?;
+        let c = self.b.ins().icmp(cc, x, y);
+        self.bool_result(c);
+        Ok(())
+    }
+
+    fn fcmp(&mut self, cc: FloatCC) -> Result<()> {
+        let (x, y) = self.pop2(types::F64)?;
+        let c = self.b.ins().fcmp(cc, x, y);
+        self.bool_result(c);
+        Ok(())
+    }
+
+    fn i32_bin(&mut self, f: impl FnOnce(&mut FunctionBuilder, Value, Value) -> Value) -> Result<()> {
+        let (x, y) = self.pop2(types::I32)?;
+        let v = f(&mut self.b, x, y);
+        self.stack.push(v);
+        Ok(())
+    }
+
+    fn f64_bin(&mut self, f: impl FnOnce(&mut FunctionBuilder, Value, Value) -> Value) -> Result<()> {
+        let (x, y) = self.pop2(types::F64)?;
+        let v = f(&mut self.b, x, y);
+        self.stack.push(v);
+        Ok(())
+    }
+
+    fn f64_un(&mut self, f: impl FnOnce(&mut FunctionBuilder, Value) -> Value) -> Result<()> {
+        let x = self.pop_ty(types::F64)?;
+        let v = f(&mut self.b, x);
+        self.stack.push(v);
+        Ok(())
+    }
+
+    /// `i32.add`/`i32.sub`, which also move a pointer by an `i32`.
+    fn add_sub(&mut self, add: bool) -> Result<()> {
+        let y = self.pop()?;
+        let x = self.pop()?;
+        let (tx, ty) = (self.b.func.dfg.value_type(x), self.b.func.dfg.value_type(y));
+        let v = match (tx, ty, add) {
+            (types::I32, types::I32, true) => self.b.ins().iadd(x, y),
+            (types::I32, types::I32, false) => self.b.ins().isub(x, y),
+            (types::I64, types::I32, _) => {
+                let y = self.sextend(y);
+                match add {
+                    true => self.b.ins().iadd(x, y),
+                    false => self.b.ins().isub(x, y),
+                }
+            }
+            (types::I32, types::I64, true) => {
+                let x = self.sextend(x);
+                self.b.ins().iadd(x, y)
+            }
+            _ => return Err(BAD_TYPE),
+        };
+        self.stack.push(v);
+        Ok(())
+    }
+
+    /// `v`, an `i32`, as an `i64`; a constant as a new constant.
+    fn sextend(&mut self, v: Value) -> Value {
+        let dfg = &self.b.func.dfg;
+        if let Some(inst) = dfg.value_def(v).inst()
+            && let ir::InstructionData::UnaryImm {
+                opcode: ir::Opcode::Iconst,
+                imm,
+            } = dfg.insts[inst]
+        {
+            return self.b.ins().iconst(types::I64, i64::from(imm.bits() as i32));
+        }
+        self.b.ins().sextend(types::I64, v)
+    }
+
+    fn address(&mut self) -> Result<Value> {
+        self.pop_ty(types::I64)
+    }
+
+    fn offset(m: &we::MemArg) -> Result<i32> {
+        i32::try_from(m.offset).map_err(|_| UNSUPPORTED)
+    }
+
+    fn load(&mut self, t: Type, off: i32) -> Result<()> {
+        let a = self.address()?;
+        let v = self.b.ins().load(t, ir::MemFlagsData::trusted(), a, off);
+        self.stack.push(v);
+        Ok(())
+    }
+
+    fn store(&mut self, t: Type, off: i32) -> Result<()> {
+        let v = self.pop_ty(t)?;
+        let a = self.address()?;
+        self.b.ins().store(ir::MemFlagsData::trusted(), v, a, off);
+        Ok(())
+    }
+
+    fn block_result(bt: &we::BlockType) -> Result<Option<Type>> {
+        match bt {
+            we::BlockType::Empty => Ok(None),
+            we::BlockType::Result(we::ValType::I32) => Ok(Some(types::I32)),
+            we::BlockType::Result(we::ValType::F64) => Ok(Some(types::F64)),
+            _ => Err(UNSUPPORTED),
+        }
+    }
+
+    fn new_frame(&mut self, bt: &we::BlockType) -> Result<Frame> {
+        Ok(Frame {
+            next: None,
+            header: None,
+            if_branch: None,
+            height: self.stack.len(),
+            result: Self::block_result(bt)?,
+        })
+    }
+
+    /// The block after the `end` of the frame `i`.
+    fn next_block(&mut self, i: usize) -> Result<Block> {
+        let frame = self.frames.get_mut(i).ok_or(INTERNAL)?;
+        if let Some(next) = frame.next {
+            return Ok(next);
+        }
+        let next = self.b.create_block();
+        if let Some(t) = frame.result {
+            self.b.append_block_param(next, t);
+        }
+        frame.next = Some(next);
+        Ok(next)
+    }
+
+    /// Start the `else` of the innermost frame, an `if`.
+    fn start_else(&mut self) -> Result<()> {
+        let i = self.frames.len().checked_sub(1).ok_or(INTERNAL)?;
+        let branch = self.frames[i].if_branch.take().ok_or(INTERNAL)?;
+        let next = self.frames[i].next.ok_or(INTERNAL)?;
+        let els = self.b.create_block();
+        self.b.change_jump_destination(branch, next, els);
+        self.b.switch_to_block(els);
+        self.stack.truncate(self.frames[i].height);
+        Ok(())
+    }
+
+    /// The target of a branch to the frame `depth` levels out, and its argument.
+    fn branch_target(&mut self, depth: u32, keep: bool) -> Result<(Block, Vec<ir::BlockArg>)> {
+        let i = self.frames.len().checked_sub(1 + depth as usize).ok_or(INTERNAL)?;
+        if let Some(h) = self.frames[i].header {
+            return Ok((h, Vec::new()));
+        }
+        let result = self.frames[i].result;
+        let next = self.next_block(i)?;
+        let args = match result {
+            None => Vec::new(),
+            Some(t) => {
+                let v = match keep {
+                    true => *self.stack.last().ok_or(INTERNAL)?,
+                    false => self.pop()?,
+                };
+                if self.b.func.dfg.value_type(v) != t {
+                    return Err(BAD_TYPE);
+                }
+                vec![ir::BlockArg::Value(v)]
+            }
+        };
+        Ok((next, args))
+    }
+
+    /// Close the innermost frame, falling through to the block after it.
+    fn end(&mut self) -> Result<()> {
+        if self
+            .frames
+            .last()
+            .is_some_and(|f| f.if_branch.is_some() && f.result.is_some())
+        {
+            return Err(INTERNAL);
+        }
+        let frame = self.frames.pop().ok_or(INTERNAL)?;
+        let result = match frame.result {
+            Some(t) if self.reachable => Some(self.pop_ty(t)?),
+            _ => None,
+        };
+        let Some(next) = frame.next else {
+            // Nothing branches to the end: the code after it continues the
+            // current block, or is unreachable as well.
+            self.stack.truncate(frame.height);
+            self.stack.extend(result);
+            return Ok(());
+        };
+        if self.reachable {
+            let args: Vec<ir::BlockArg> = result.into_iter().map(ir::BlockArg::Value).collect();
+            self.b.ins().jump(next, &args);
+        }
+        self.b.switch_to_block(next);
+        self.stack.truncate(frame.height);
+        if frame.result.is_some() {
+            let v = self.b.block_params(next)[0];
+            self.stack.push(v);
+        }
+        self.reachable = true;
+        Ok(())
+    }
+
+    fn op(&mut self, op: &Op) -> Result<()> {
+        let types: Vec<Type> = (self.stack.iter().rev().take(3))
+            .map(|v| self.b.func.dfg.value_type(*v))
+            .collect();
+        self.op_inner(op).inspect_err(|e| {
+            if *e == BAD_TYPE {
+                let types: Vec<String> = types.iter().map(Type::to_string).collect();
+                crate::Codegen::lower::note_decline(|| format!("{op:?} on [{}]", types.join(", ")));
+            }
+        })
+    }
+
+    fn op_inner(&mut self, op: &Op) -> Result<()> {
+        use we::Instruction as I;
+        if !self.reachable {
+            match op {
+                Op::Wasm(I::Block(_) | I::Loop(_) | I::If(_)) => self.dead_depth += 1,
+                Op::Wasm(I::TryTable(..) | I::Try(_)) => return Err(UNSUPPORTED),
+                Op::Wasm(I::Else) if self.dead_depth == 0 => {
+                    self.start_else()?;
+                    self.reachable = true;
+                }
+                Op::Wasm(I::End) if self.dead_depth == 0 => self.end()?,
+                Op::Wasm(I::End) => self.dead_depth -= 1,
+                _ => {}
+            }
+            return Ok(());
+        }
+        let unlikely = core::mem::replace(&mut self.after_nop, matches!(op, Op::Wasm(I::Nop)));
+        let i = match op {
+            Op::Wasm(i) => i,
+            Op::PtrLoad(off) => return self.load(types::I64, *off as i32),
+            Op::PtrStore(off) => return self.store(types::I64, *off as i32),
+            Op::CCall(f) => return self.c_call(f, None),
+            Op::CCallPtr(f) if f.agg.is_some() => {
+                let callee = self.pop_ty(types::I64)?;
+                return self.c_call(f, Some(callee));
+            }
+            Op::CCallPtr(f) => {
+                let callee = self.pop_ty(types::I64)?;
+                let mut sig = self.module.make_signature();
+                sig.params = f.params.iter().map(|p| AbiParam::new(ty(*p))).collect();
+                sig.returns = f.result.iter().map(|r| AbiParam::new(ty(*r))).collect();
+                let sig = self.b.import_signature(sig);
+                let mut args = Vec::with_capacity(f.params.len());
+                for p in f.params.iter().rev() {
+                    args.push(self.pop_ty(ty(*p))?);
+                }
+                args.reverse();
+                let inst = self.b.ins().call_indirect(sig, callee, &args);
+                if f.result.is_some() {
+                    let v = self.b.inst_results(inst)[0];
+                    self.stack.push(v);
+                }
+                return Ok(());
+            }
+            Op::CStr(s) => {
+                let mut bytes = s.as_bytes().to_vec();
+                bytes.push(0);
+                return self.constant(bytes, 1);
+            }
+            Op::CInts(v) => return self.constant(v.iter().flat_map(|i| i.to_ne_bytes()).collect(), 4),
+            Op::CConst(bytes) => return self.constant(bytes.to_vec(), 8),
+            Op::CSymbol(name) => return self.symbol(name, true),
+            Op::CNamed(name) => return self.symbol(name, false),
+            Op::CSize(value) => {
+                let v = self.b.ins().iconst(types::I64, i64::from(*value));
+                self.stack.push(v);
+                return Ok(());
+            }
+            Op::CFnAddr(f) => {
+                let fref = match f.agg.as_deref() {
+                    Some(agg) => {
+                        let abi = c_abi(&f.params, f.result, Some(agg))?;
+                        self.import_sig(&f.name, abi.params, abi.returns)?
+                    }
+                    None => {
+                        let params: Vec<Type> = f.params.iter().map(|p| ty(*p)).collect();
+                        self.import(&f.name, &params, f.result.map(ty))?
+                    }
+                };
+                let v = self.b.ins().func_addr(types::I64, fref);
+                self.stack.push(v);
+                return Ok(());
+            }
+            Op::CLong(value) => {
+                let t = match crate::Codegen::lower::c_layout::long_size() {
+                    8 => types::I64,
+                    _ => types::I32,
+                };
+                let v = self.b.ins().iconst(t, i64::from(*value));
+                self.stack.push(v);
+                return Ok(());
+            }
+            Op::PtrIndex(scale) => {
+                let index = self.pop()?;
+                let index = match self.b.func.dfg.value_type(index) {
+                    types::I32 => self.sextend(index),
+                    types::I64 => index,
+                    _ => return Err(BAD_TYPE),
+                };
+                let base = self.pop_ty(types::I64)?;
+                let offset = self.b.ins().imul_imm(index, i64::from(*scale));
+                let v = self.b.ins().iadd(base, offset);
+                self.stack.push(v);
+                return Ok(());
+            }
+            Op::CScratch(size) => {
+                let slot = self.b.create_sized_stack_slot(ir::StackSlotData::new(
+                    ir::StackSlotKind::ExplicitSlot,
+                    (*size).max(8),
+                    3,
+                ));
+                let v = self.b.ins().stack_addr(types::I64, slot, 0);
+                self.stack.push(v);
+                return Ok(());
+            }
+            Op::CStatic(n) => {
+                let id = match self.statics.get(n) {
+                    Some(id) => *id,
+                    None => {
+                        let id = self
+                            .module
+                            .declare_anonymous_data(true, false)
+                            .map_err(|_| "Codegen: cannot declare static data")?;
+                        let mut d = DataDescription::new();
+                        d.define_zeroinit(4);
+                        d.set_align(4);
+                        self.module
+                            .define_data(id, &d)
+                            .map_err(|_| "Codegen: cannot define static data")?;
+                        self.statics.insert(*n, id);
+                        id
+                    }
+                };
+                let gv = self.module.declare_data_in_func(id, self.b.func);
+                let v = self.b.ins().symbol_value(types::I64, gv);
+                self.stack.push(v);
+                return Ok(());
+            }
+        };
+        match i {
+            I::Nop => {}
+            I::Drop => {
+                self.pop()?;
+            }
+            I::LocalGet(l) => {
+                let v = match self.straight.get(*l as usize) {
+                    Some(true) => match self.straight_vals[*l as usize] {
+                        Some((run, v)) if run == self.run => v,
+                        _ => return Err(INTERNAL),
+                    },
+                    _ => {
+                        let (var, _) = *self.vars.get(*l as usize).ok_or(INTERNAL)?;
+                        self.b.use_var(var)
+                    }
+                };
+                self.stack.push(v);
+            }
+            I::LocalSet(l) | I::LocalTee(l) => {
+                let (var, t) = *self.vars.get(*l as usize).ok_or(INTERNAL)?;
+                let v = self.pop_ty(t)?;
+                match self.straight.get(*l as usize) {
+                    Some(true) => self.straight_vals[*l as usize] = Some((self.run, v)),
+                    _ => self.b.def_var(var, v),
+                }
+                if matches!(i, I::LocalTee(_)) {
+                    self.stack.push(v);
+                }
+            }
+            I::I32Const(c) => {
+                let v = self.b.ins().iconst(types::I32, i64::from(*c));
+                self.stack.push(v);
+            }
+            I::F64Const(c) => {
+                let v = self.b.ins().f64const(f64::from_bits(c.bits()));
+                self.stack.push(v);
+            }
+            I::I32Add => self.add_sub(true)?,
+            I::I32Sub => self.add_sub(false)?,
+            I::I32Mul => self.i32_bin(|b, x, y| b.ins().imul(x, y))?,
+            I::I32DivS => self.i32_bin(|b, x, y| b.ins().sdiv(x, y))?,
+            I::I32RemS => self.i32_bin(|b, x, y| b.ins().srem(x, y))?,
+            I::I32And => self.i32_bin(|b, x, y| b.ins().band(x, y))?,
+            I::I32Or => self.i32_bin(|b, x, y| b.ins().bor(x, y))?,
+            I::I32DivU => self.i32_bin(|b, x, y| b.ins().udiv(x, y))?,
+            I::I32RemU => self.i32_bin(|b, x, y| b.ins().urem(x, y))?,
+            I::I32Xor => self.i32_bin(|b, x, y| b.ins().bxor(x, y))?,
+            I::I32Shl => self.i32_bin(|b, x, y| b.ins().ishl(x, y))?,
+            I::I32ShrS => self.i32_bin(|b, x, y| b.ins().sshr(x, y))?,
+            I::I32ShrU => self.i32_bin(|b, x, y| b.ins().ushr(x, y))?,
+            I::I32Eqz => {
+                let x = self.pop()?;
+                let c = self.b.ins().icmp_imm_s(IntCC::Equal, x, 0);
+                self.bool_result(c);
+            }
+            I::I32Eq => self.icmp(IntCC::Equal)?,
+            I::I32Ne => self.icmp(IntCC::NotEqual)?,
+            I::I32LtS => self.icmp(IntCC::SignedLessThan)?,
+            I::I32LeS => self.icmp(IntCC::SignedLessThanOrEqual)?,
+            I::I32GtS => self.icmp(IntCC::SignedGreaterThan)?,
+            I::I32GeS => self.icmp(IntCC::SignedGreaterThanOrEqual)?,
+            I::I32LtU => self.icmp(IntCC::UnsignedLessThan)?,
+            I::I32LeU => self.icmp(IntCC::UnsignedLessThanOrEqual)?,
+            I::I32GtU => self.icmp(IntCC::UnsignedGreaterThan)?,
+            I::I32GeU => self.icmp(IntCC::UnsignedGreaterThanOrEqual)?,
+            I::F64Add => self.f64_bin(|b, x, y| b.ins().fadd(x, y))?,
+            I::F64Sub => self.f64_bin(|b, x, y| b.ins().fsub(x, y))?,
+            I::F64Mul => self.f64_bin(|b, x, y| b.ins().fmul(x, y))?,
+            I::F64Div => self.f64_bin(|b, x, y| b.ins().fdiv(x, y))?,
+            I::F64Min => self.f64_bin(|b, x, y| b.ins().fmin(x, y))?,
+            I::F64Max => self.f64_bin(|b, x, y| b.ins().fmax(x, y))?,
+            I::F64Copysign => self.f64_bin(|b, x, y| b.ins().fcopysign(x, y))?,
+            I::F64Neg => self.f64_un(|b, x| b.ins().fneg(x))?,
+            I::F64Abs => self.f64_un(|b, x| b.ins().fabs(x))?,
+            I::F64Sqrt => self.f64_un(|b, x| b.ins().sqrt(x))?,
+            I::F64Floor => self.f64_un(|b, x| b.ins().floor(x))?,
+            I::F64Ceil => self.f64_un(|b, x| b.ins().ceil(x))?,
+            I::F64Trunc => self.f64_un(|b, x| b.ins().trunc(x))?,
+            I::F64Nearest => self.f64_un(|b, x| b.ins().nearest(x))?,
+            I::F64Eq => self.fcmp(FloatCC::Equal)?,
+            I::F64Ne => self.fcmp(FloatCC::NotEqual)?,
+            I::F64Lt => self.fcmp(FloatCC::LessThan)?,
+            I::F64Le => self.fcmp(FloatCC::LessThanOrEqual)?,
+            I::F64Gt => self.fcmp(FloatCC::GreaterThan)?,
+            I::F64Ge => self.fcmp(FloatCC::GreaterThanOrEqual)?,
+            I::F64ConvertI32S => {
+                let x = self.pop_ty(types::I32)?;
+                let v = self.b.ins().fcvt_from_sint(types::F64, x);
+                self.stack.push(v);
+            }
+            I::F64ConvertI32U => {
+                let x = self.pop_ty(types::I32)?;
+                let v = self.b.ins().fcvt_from_uint(types::F64, x);
+                self.stack.push(v);
+            }
+            // A C cast of an out-of-range value is undefined; saturate.
+            I::I32TruncF64S | I::I32TruncSatF64S => {
+                let x = self.pop_ty(types::F64)?;
+                let v = self.b.ins().fcvt_to_sint_sat(types::I32, x);
+                self.stack.push(v);
+            }
+            I::Select => {
+                let c = self.pop_ty(types::I32)?;
+                let y = self.pop()?;
+                let x = self.pop()?;
+                if self.b.func.dfg.value_type(x) != self.b.func.dfg.value_type(y) {
+                    return Err(BAD_TYPE);
+                }
+                let v = self.b.ins().select(c, x, y);
+                self.stack.push(v);
+            }
+            I::F64Load(m) => self.load(types::F64, Self::offset(m)?)?,
+            I::I32Load(m) => self.load(types::I32, Self::offset(m)?)?,
+            I::I32Load8U(m) => {
+                let off = Self::offset(m)?;
+                let a = self.address()?;
+                let v = self.b.ins().uload8(types::I32, ir::MemFlagsData::trusted(), a, off);
+                self.stack.push(v);
+            }
+            I::F64Store(m) => self.store(types::F64, Self::offset(m)?)?,
+            I::I32Store(m) => self.store(types::I32, Self::offset(m)?)?,
+            I::I32Store16(m) => {
+                let off = Self::offset(m)?;
+                let v = self.pop_ty(types::I32)?;
+                let a = self.address()?;
+                self.b.ins().istore16(ir::MemFlagsData::trusted(), v, a, off);
+            }
+            I::Block(bt) => {
+                let frame = self.new_frame(bt)?;
+                self.frames.push(frame);
+            }
+            I::Loop(bt) => {
+                let mut frame = self.new_frame(bt)?;
+                let header = self.b.create_block();
+                self.b.ins().jump(header, &[]);
+                self.b.switch_to_block(header);
+                frame.header = Some(header);
+                self.frames.push(frame);
+            }
+            I::If(bt) => {
+                let c = self.pop_ty(types::I32)?;
+                let frame = self.new_frame(bt)?;
+                self.frames.push(frame);
+                let i = self.frames.len() - 1;
+                let next = self.next_block(i)?;
+                let then = self.b.create_block();
+                if unlikely {
+                    self.b.set_cold_block(then);
+                }
+                let branch = self.b.ins().brif(c, then, &[], next, &[]);
+                self.b.switch_to_block(then);
+                self.frames[i].if_branch = Some(branch);
+            }
+            I::Else => {
+                let frame = self.frames.last().ok_or(INTERNAL)?;
+                let (next, result) = (frame.next.ok_or(INTERNAL)?, frame.result);
+                let args = match result {
+                    None => Vec::new(),
+                    Some(t) => vec![ir::BlockArg::Value(self.pop_ty(t)?)],
+                };
+                self.b.ins().jump(next, &args);
+                self.start_else()?;
+            }
+            I::End => self.end()?,
+            I::Br(depth) => {
+                let (dest, args) = self.branch_target(*depth, false)?;
+                self.b.ins().jump(dest, &args);
+                self.reachable = false;
+            }
+            I::BrIf(depth) => {
+                let c = self.pop_ty(types::I32)?;
+                let (dest, args) = self.branch_target(*depth, true)?;
+                let fall = self.b.create_block();
+                self.b.ins().brif(c, dest, &args, fall, &[]);
+                self.b.switch_to_block(fall);
+            }
+            I::Return => {
+                self.ret()?;
+                self.reachable = false;
+            }
+            I::Unreachable => {
+                self.b.ins().trap(TrapCode::user(1).ok_or(INTERNAL)?);
+                self.reachable = false;
+            }
+            I::Call(f) => self.call(*f)?,
+            other => {
+                crate::Codegen::lower::note_decline(|| {
+                    let text = format!("{other:?}");
+                    text.split(['(', ' ', '{']).next().unwrap_or_default().to_string()
+                });
+                return Err(UNSUPPORTED);
+            }
+        }
+        Ok(())
+    }
+
+    /// A call of one of the `libm` functions the wasm module imports first.
+    fn call(&mut self, index: u32) -> Result<()> {
+        let (name, params, _) = BUILTINS.get(index as usize).ok_or_else(|| {
+            crate::Codegen::lower::note_decline(|| "call of a wasm function".to_string());
+            UNSUPPORTED
+        })?;
+        let params = vec![types::F64; params.len()];
+        self.call_import(name, &params, Some(types::F64))
+    }
+
+    /// Push the address of the data `name` of another object: of the runtime's
+    /// writable data, or of a constant of the model. On Windows the runtime's
+    /// data is in its DLL, at the address in `__imp_<name>`.
+    fn symbol(&mut self, name: &str, runtime: bool) -> Result<()> {
+        let dll = runtime && super::machine::current().runtime_dll;
+        let symbol = match dll {
+            true => format!("__imp_{name}"),
+            false => name.to_string(),
+        };
+        let id = match self.symbols.get(&symbol) {
+            Some(id) => *id,
+            None => {
+                let id = self
+                    .module
+                    .declare_data(&symbol, Linkage::Import, runtime && !dll, false)
+                    .map_err(|_| "Codegen: cannot declare a data symbol")?;
+                self.symbols.insert(symbol, id);
+                id
+            }
+        };
+        let gv = self.module.declare_data_in_func(id, self.b.func);
+        let mut v = self.b.ins().symbol_value(types::I64, gv);
+        if dll {
+            v = self.b.ins().load(types::I64, ir::MemFlagsData::trusted(), v, 0);
+        }
+        self.stack.push(v);
+        Ok(())
+    }
+
+    /// Return the result: a struct in registers is read from where parameter
+    /// 0 points.
+    fn ret(&mut self) -> Result<()> {
+        match self.ret.clone() {
+            ResultPass::None => {
+                self.b.ins().return_(&[]);
+            }
+            ResultPass::Scalar(t) => {
+                let v = self.pop_ty(t)?;
+                self.b.ins().return_(&[v]);
+            }
+            ResultPass::Sret => {
+                let v = self.b.use_var(self.vars[0].0);
+                self.b.ins().return_(&[v]);
+            }
+            ResultPass::SretX8 => {
+                self.b.ins().return_(&[]);
+            }
+            ResultPass::Regs(ebs) => {
+                let addr = self.b.use_var(self.vars[0].0);
+                let vals = Self::load_eightbytes(&mut self.b, addr, &ebs);
+                self.b.ins().return_(&vals);
+            }
+        }
+        Ok(())
+    }
+
+    fn load_eightbytes(b: &mut FunctionBuilder, addr: Value, ebs: &[(Type, u32, u32)]) -> Vec<Value> {
+        ebs.iter()
+            .map(|(t, off, bytes)| match (*t, *bytes) {
+                (types::I64, 4) => {
+                    let v = b.ins().load(types::I32, ir::MemFlagsData::trusted(), addr, *off as i32);
+                    b.ins().uextend(types::I64, v)
+                }
+                _ => b.ins().load(*t, ir::MemFlagsData::trusted(), addr, *off as i32),
+            })
+            .collect()
+    }
+
+    /// A call of `f`, or of `callee`, a pointer to a function of the type of `f`.
+    fn c_call(&mut self, f: &CFn, callee: Option<Value>) -> Result<()> {
+        let Some(agg) = f.agg.as_deref() else {
+            let params: Vec<Type> = f.params.iter().map(|p| ty(*p)).collect();
+            return self.call_import(&f.name, &params, f.result.map(ty));
+        };
+        let abi = c_abi(&f.params, f.result, Some(agg))?;
+        let mut ops = Vec::with_capacity(f.params.len());
+        for p in f.params.iter().rev() {
+            ops.push(self.pop_ty(ty(*p))?);
+        }
+        ops.reverse();
+        let mut args = Vec::with_capacity(abi.params.len());
+        let mut dest = None;
+        for (v, pass) in ops.iter().zip(&abi.pass) {
+            match pass {
+                ParamPass::Scalar | ParamPass::Memory | ParamPass::Sret => args.push(*v),
+                ParamPass::Regs(ebs) => args.extend(Self::load_eightbytes(&mut self.b, *v, ebs)),
+                ParamPass::Hidden(_) => dest = Some(*v),
+                ParamPass::Pointer(size) => {
+                    let slot = self.b.create_sized_stack_slot(ir::StackSlotData::new(
+                        ir::StackSlotKind::ExplicitSlot,
+                        size.next_multiple_of(8),
+                        4,
+                    ));
+                    let copy = self.b.ins().stack_addr(types::I64, slot, 0);
+                    let flags = ir::MemFlagsData::trusted();
+                    for off in (0..*size).step_by(4) {
+                        let w = self.b.ins().load(types::I32, flags, *v, off as i32);
+                        self.b.ins().store(flags, w, copy, off as i32);
+                    }
+                    args.push(copy);
+                }
+            }
+        }
+        let inst = match callee {
+            Some(callee) => {
+                let mut sig = self.module.make_signature();
+                sig.params = abi.params.clone();
+                sig.returns = abi.returns.clone();
+                let sig = self.b.import_signature(sig);
+                self.b.ins().call_indirect(sig, callee, &args)
+            }
+            None => {
+                let fref = self.import_sig(&f.name, abi.params.clone(), abi.returns.clone())?;
+                self.b.ins().call(fref, &args)
+            }
+        };
+        let results = self.b.inst_results(inst).to_vec();
+        match &abi.result {
+            ResultPass::None | ResultPass::Sret | ResultPass::SretX8 => {}
+            ResultPass::Scalar(_) => self.stack.push(*results.first().ok_or(INTERNAL)?),
+            ResultPass::Regs(ebs) => {
+                let addr = dest.ok_or(INTERNAL)?;
+                for ((t, off, bytes), v) in ebs.iter().zip(results) {
+                    let v = match (*t, *bytes) {
+                        (types::I64, 4) => self.b.ins().ireduce(types::I32, v),
+                        _ => v,
+                    };
+                    self.b.ins().store(ir::MemFlagsData::trusted(), v, addr, *off as i32);
+                }
+            }
+        }
+        Ok(())
+    }
+
+    /// The function `name` of another object, for a call or its address.
+    fn import(&mut self, name: &str, params: &[Type], result: Option<Type>) -> Result<ir::FuncRef> {
+        let params = params.iter().map(|p| AbiParam::new(*p)).collect();
+        let returns = result.iter().map(|r| AbiParam::new(*r)).collect();
+        self.import_sig(name, params, returns)
+    }
+
+    fn import_sig(&mut self, name: &str, params: Vec<AbiParam>, returns: Vec<AbiParam>) -> Result<ir::FuncRef> {
+        let id = match self.imports.get(name) {
+            Some(id) => *id,
+            None => {
+                let mut sig = self.module.make_signature();
+                sig.params = params;
+                sig.returns = returns;
+                let id = self
+                    .module
+                    .declare_function(name, Linkage::Import, &sig)
+                    .map_err(|_| "Codegen: function declared twice (internal error)")?;
+                self.imports.insert(name.to_string(), id);
+                id
+            }
+        };
+        Ok(match self.frefs.get(&id) {
+            Some(f) => *f,
+            None => {
+                let f = self.module.declare_func_in_func(id, self.b.func);
+                self.frefs.insert(id, f);
+                f
+            }
+        })
+    }
+
+    fn call_import(&mut self, name: &str, params: &[Type], result: Option<Type>) -> Result<()> {
+        let fref = self.import(name, params, result)?;
+        let mut args = Vec::with_capacity(params.len());
+        for p in params.iter().rev() {
+            args.push(self.pop_ty(*p)?);
+        }
+        args.reverse();
+        let inst = self.b.ins().call(fref, &args);
+        if result.is_some() {
+            let v = self.b.inst_results(inst)[0];
+            self.stack.push(v);
+        }
+        Ok(())
+    }
+
+    /// Push the address of read-only data with these bytes.
+    fn constant(&mut self, bytes: Vec<u8>, align: u64) -> Result<()> {
+        let id = constant_id(self.module, self.data, &bytes, align)?;
+        let gv = self.module.declare_data_in_func(id, self.b.func);
+        let v = self.b.ins().symbol_value(types::I64, gv);
+        self.stack.push(v);
+        Ok(())
+    }
+}
+
+/// The read-only data with these bytes, made once for a module.
+fn constant_id(
+    module: &mut ObjectModule,
+    data: &mut HashMap<Vec<u8>, DataId>,
+    bytes: &[u8],
+    align: u64,
+) -> Result<DataId> {
+    if let Some(id) = data.get(bytes) {
+        return Ok(*id);
+    }
+    let id = module
+        .declare_anonymous_data(false, false)
+        .map_err(|_| "Codegen: cannot declare constant data")?;
+    let mut d = DataDescription::new();
+    d.define(bytes.to_vec().into_boxed_slice());
+    d.set_align(align);
+    module
+        .define_data(id, &d)
+        .map_err(|_| "Codegen: cannot define constant data")?;
+    data.insert(bytes.to_vec(), id);
+    Ok(id)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use we::Instruction as I;
+
+    #[test]
+    fn locals_read_before_write() {
+        let ops: Vec<Op> = [
+            I::LocalGet(0),
+            I::LocalSet(1),
+            I::LocalGet(1),
+            I::LocalGet(2),
+            I::Drop,
+            I::If(we::BlockType::Empty),
+            I::I32Const(1),
+            I::LocalSet(3),
+            I::Else,
+            I::I32Const(2),
+            I::LocalSet(3),
+            I::I32Const(3),
+            I::LocalSet(4),
+            I::End,
+            I::LocalGet(3),
+            I::LocalGet(4),
+            I::Drop,
+            I::Drop,
+            I::Block(we::BlockType::Empty),
+            I::Br(0),
+            I::LocalGet(5),
+            I::Drop,
+            I::End,
+            I::End,
+        ]
+        .into_iter()
+        .map(Op::Wasm)
+        .collect();
+        assert_eq!(read_before_write(1, 5, &ops), [false, false, true, false, true, false]);
+    }
+}

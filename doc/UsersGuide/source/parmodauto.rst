@@ -36,7 +36,7 @@ JSON export/import. They are passed to the generated executable (e.g. via
 
 .. code-block:: none
 
-  -parmodScheduler=flow|level          select the scheduler (default: flow)
+  -parmodScheduler=level|flow          select the scheduler (default: level)
   -parmodClustering=NAME               select the clustering strategy
                                        (default, fixed_width_min_height,
                                        merge_across_levels, none)
@@ -48,6 +48,10 @@ JSON export/import. They are passed to the generated executable (e.g. via
                                        clustering optimization (PREFIX.00.initial.json,
                                        PREFIX.01.<opt>.json, ...)
   -parmodImportClustering=FILE         use the clustering from FILE instead of computing one
+
+The level scheduler does a sequential evaluation to measure the tasks before
+it clusters them, and again when the time of the parallel evaluations changes
+much. ``-lv=LOG_PARMOD`` logs each of these evaluations.
 
 The clustering strategies are:
 

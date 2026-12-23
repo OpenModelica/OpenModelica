@@ -87,8 +87,6 @@ extern void communicateStatus(const char *phase, double completionPercent, doubl
 int gbode_fODE(DATA *data, threadData_t *threadData, unsigned int* counter, EVAL_SELECTION* selection)
 {
   int ret = -1;
-  /* try */
-  OMC_TRY_INTERNAL(simulationJumpBuffer)
 
   if (counter)
   {
@@ -102,8 +100,6 @@ int gbode_fODE(DATA *data, threadData_t *threadData, unsigned int* counter, EVAL
   data->callback->functionODE(data, threadData);
 
   if (OMC_ERROR_RAISED()) { OMC_ERROR_CLEAR(); } else { ret = 0; }
-
-  OMC_CATCH_INTERNAL(simulationJumpBuffer)
 
   return ret;
 }
@@ -163,7 +159,8 @@ int gbodef_allocateData(DATA *data, threadData_t *threadData, SOLVER_INFO *solve
   if (gbfData->tableau == NULL) {
     // ERROR
     messageClose(OMC_LOG_STDOUT);  // FIXME what does this belong to?
-    omc_throw_function(threadData);
+    OMC_ERROR_RAISE();
+    return -1;
   }
 
   // Get size of non-linear system
@@ -193,13 +190,15 @@ int gbodef_allocateData(DATA *data, threadData_t *threadData, SOLVER_INFO *solve
   case GM_TYPE_IMPLICIT:
     if (getGB_NLS_method(FLAG_MR_NLS) != GB_NLS_INTERNAL)
     {
-      throwStreamPrint(NULL, "Unsupported configuration: fully implicit Runge-Kutta multirate integration is only available with -gbnls=internal.");
+      raiseStreamPrint(NULL, "Unsupported configuration: fully implicit Runge-Kutta multirate integration is only available with -gbnls=internal.");
+      return -1;
     }
     gbfData->isExplicit = FALSE;
     gbfData->step_fun = &(full_implicit_RK_MR);
     break;
   default:
-    throwStreamPrint(NULL, "Not handled case for Runge-Kutta method %i", gbfData->type);
+    raiseStreamPrint(NULL, "Not handled case for Runge-Kutta method %i", gbfData->type);
+    return -1;
   }
 
   gbfData->nlsSolverMethod = gbfData->isExplicit ? GB_NLS_UNKNOWN : getGB_NLS_method(FLAG_MR_NLS);
@@ -208,6 +207,10 @@ int gbodef_allocateData(DATA *data, threadData_t *threadData, SOLVER_INFO *solve
   infoStreamPrint(OMC_LOG_SOLVER, 0, "Step control factor is set to %g", gbfData->tableau->fac);
 
   gbfData->ctrl_method = getControllerMethod(FLAG_MR_CTRL);
+  if (gbfData->ctrl_method == GB_CTRL_UNKNOWN) {
+    raiseStreamPrint(NULL, "Unknown step size control method.");
+    return -1;
+  }
   if (gbfData->ctrl_method == GB_CTRL_CNST) {
     warningStreamPrint(OMC_LOG_STDOUT, 0, "Constant step size not supported for inner integration. Using IController.");
     gbfData->ctrl_method = GB_CTRL_I;
@@ -268,11 +271,13 @@ int gbodef_allocateData(DATA *data, threadData_t *threadData, SOLVER_INFO *solve
     jacobian = &(data->simulationInfo->analyticJacobians[data->callback->INDEX_JAC_A]);
     if (gbData->isExplicit) {
       JACOBIAN_METHOD jacobianMethod = getGbodeJacobianMethod(threadData, gbfData->nlsSolverMethod);
+      OMC_ERROR_CHECK_RETURN(-1);
       /* GBODE always needs the forward Jacobian A for its evaluation DAG and the
        * multi-rate path so set requireForwardJacobian=TRUE. */
       jacobian = initSymbolicOdeJacobian(data, threadData, &jacobianMethod, TRUE);
       if (!jacobian->sparsePattern) {
-        throwStreamPrint(threadData, "##GBODE## Implicit method requires a sparse pattern for the jacobian but no sparse pattern is generated.");
+        raiseStreamPrint(threadData, "##GBODE## Implicit method requires a sparse pattern for the jacobian but no sparse pattern is generated.");
+        return -1;
       }
 
       gbfData->symJacAvailable = jacobian->evalColumn != NULL;
@@ -295,9 +300,10 @@ int gbodef_allocateData(DATA *data, threadData_t *threadData, SOLVER_INFO *solve
       data->callback->getDAG_JacA(data, threadData, jacobian);
     }
     if (!jacobian->dag) {
-      throwStreamPrint(threadData,
+      raiseStreamPrint(threadData,
                        "Cannot create multirate data structures without a valid Jacobian DAG. Use a symbolic Jacobian "
                        "(--generateDynamicJacobian=symbolic), an explicit integrator, or switch to single-rate integration.");
+      return -1;
     }
 
     initializeSparsePattern_GBODEF(data, gbfData);
@@ -334,7 +340,8 @@ int gbodef_allocateData(DATA *data, threadData_t *threadData, SOLVER_INFO *solve
     infoStreamPrint(OMC_LOG_SOLVER, 0, "Dense output is used for emitting results");
     break;
   default:
-    throwStreamPrint(NULL, "Unhandled interpolation case.");
+    raiseStreamPrint(NULL, "Unhandled interpolation case.");
+    return -1;
   }
 
   if (OMC_ACTIVE_STREAM(OMC_LOG_GBODE_STATES)) {
@@ -425,7 +432,8 @@ int gbode_allocateData(DATA *data, threadData_t *threadData, SOLVER_INFO *solver
     gbData->step_fun = &(full_implicit_MS);
     break;
   default:
-    throwStreamPrint(NULL, "gbode_allocateData: Unknown type %i", gbData->type);
+    raiseStreamPrint(NULL, "gbode_allocateData: Unknown type %i", gbData->type);
+    return -1;
   }
   if (gbData->GM_method == MS_ADAMS_MOULTON) {
     gbData->nlSystemSize = gbData->nStates;
@@ -439,6 +447,10 @@ int gbode_allocateData(DATA *data, threadData_t *threadData, SOLVER_INFO *solver
 
   // detect controller method
   gbData->ctrl_method = getControllerMethod(FLAG_SR_CTRL);
+  if (gbData->ctrl_method == GB_CTRL_UNKNOWN) {
+    raiseStreamPrint(NULL, "Unknown step size control method.");
+    return -1;
+  }
   gbData->currentErrorOrder = gbData->tableau->error_order;
   use_fhr = (modelica_boolean) omc_flag[FLAG_SR_CTRL_FHR];
   use_filter = getGBCtrlFilterValue();
@@ -447,7 +459,8 @@ int gbode_allocateData(DATA *data, threadData_t *threadData, SOLVER_INFO *solver
   if (omc_flag[FLAG_MAX_STEP_SIZE]) {
     gbData->maxStepSize = atof(omc_flagValue[FLAG_MAX_STEP_SIZE]);
     if (gbData->maxStepSize < 0 || gbData->maxStepSize > DBL_MAX/2) {
-      throwStreamPrint(NULL, "maximum step size %g is not allowed", gbData->maxStepSize);
+      raiseStreamPrint(NULL, "maximum step size %g is not allowed", gbData->maxStepSize);
+      return -1;
     } else {
       infoStreamPrint(OMC_LOG_SOLVER, 0, "maximum step size %g", gbData->maxStepSize);
     }
@@ -459,7 +472,8 @@ int gbode_allocateData(DATA *data, threadData_t *threadData, SOLVER_INFO *solver
   if (omc_flag[FLAG_INITIAL_STEP_SIZE]) {
     gbData->initialStepSize = atof(omc_flagValue[FLAG_INITIAL_STEP_SIZE]);
     if (gbData->initialStepSize < GB_MINIMAL_STEP_SIZE || gbData->initialStepSize > DBL_MAX/2) {
-      throwStreamPrint(NULL, "initial step size %g is not allowed, minimal step size is %g", gbData->initialStepSize, GB_MINIMAL_STEP_SIZE);
+      raiseStreamPrint(NULL, "initial step size %g is not allowed, minimal step size is %g", gbData->initialStepSize, GB_MINIMAL_STEP_SIZE);
+      return -1;
     } else {
       infoStreamPrint(OMC_LOG_SOLVER, 0, "initial step size %g", gbData->initialStepSize);
     }
@@ -523,11 +537,13 @@ int gbode_allocateData(DATA *data, threadData_t *threadData, SOLVER_INFO *solver
   /* initialize analytic Jacobian, if available and needed */
   if (!gbData->isExplicit) {
     JACOBIAN_METHOD jacobianMethod = getGbodeJacobianMethod(threadData, gbData->nlsSolverMethod);
+    OMC_ERROR_CHECK_RETURN(-1);
     /* GBODE always needs the forward Jacobian A for its evaluation DAG and the
      * multi-rate path, see gbInternal_evalJacobian() and initRK_NLS_DATA_MR(). */
     jacobian = initSymbolicOdeJacobian(data, threadData, &jacobianMethod, TRUE);
     if (!jacobian->sparsePattern) {
-      throwStreamPrint(threadData, "##GBODE## Implicit method requires a sparse pattern for the jacobian but no sparse pattern is generated.");
+      raiseStreamPrint(threadData, "##GBODE## Implicit method requires a sparse pattern for the jacobian but no sparse pattern is generated.");
+      return -1;
     }
 
     gbData->symJacAvailable = jacobian->evalColumn != NULL;
@@ -614,12 +630,15 @@ int gbode_allocateData(DATA *data, threadData_t *threadData, SOLVER_INFO *solver
     infoStreamPrint(OMC_LOG_SOLVER, 0, "Dense output is used for emitting results%s", buffer);
     break;
   default:
-    throwStreamPrint(NULL, "Unhandled interpolation case.");
+    raiseStreamPrint(NULL, "Unhandled interpolation case.");
+    return -1;
   }
   gbData->err_int = 0;            // needed, if GB_INTERPOL_HERMITE_ERRCTRL or GB_DENSE_OUTPUT_ERRCTRL is used
 
   if (gbData->multi_rate) {
-    gbodef_allocateData(data, threadData, solverInfo, gbData);
+    if (gbodef_allocateData(data, threadData, solverInfo, gbData) != 0) {
+      return -1;
+    }
     gbData->tableau->isKRightAvailable = FALSE;
   } else {
     gbData->gbfData = NULL;
@@ -1011,7 +1030,8 @@ int gbodef_main(DATA *data, threadData_t *threadData, SOLVER_INFO *solverInfo, d
         gbInternalScheduleFastStatesUpdate(solverData->ordinaryData);
         break;
       default:
-        throwStreamPrint(NULL, "NLS method %s not yet implemented.", GB_NLS_METHOD_NAME[gbfData->nlsSolverMethod]);
+        raiseStreamPrint(NULL, "NLS method %s not yet implemented.", GB_NLS_METHOD_NAME[gbfData->nlsSolverMethod]);
+        return -1;
       }
     }
     // TODO: -gbnls=internal currently does not use the Jacobian eval selection

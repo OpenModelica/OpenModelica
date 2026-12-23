@@ -72,7 +72,7 @@ pub(crate) fn resolve_ext_libraries(
             dirs.push(format!("{}/", d.trim_matches('"')));
         }
     }
-    // The rest of the `LDFLAGS=` line CodegenC.tpl writes. `ffi/` comes first: it
+    // The rest of the `LDFLAGS=` line the C code generator writes. `ffi/` comes first: it
     // holds the shared build of libraries the lib dir ships only as archives.
     dirs.push(format!(
         "{}/lib/{}/omc/ffi/",
@@ -216,11 +216,32 @@ pub(crate) fn resolve_ext_libraries(
     Ok(out)
 }
 
+thread_local! {
+    static FOR_WASM_FMU: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+}
+
+const WASM_FMU_HINT: &str = if cfg!(target_arch = "wasm32") {
+    "A wasm FMU contains only WebAssembly."
+} else {
+    "A wasm FMU contains only WebAssembly. --simCodeTarget=cranelift exports an FMU with native code."
+};
+
+/// Runs `f` with native externals refused: a wasm FMU has no native code.
+pub(crate) fn for_wasm_fmu<T>(f: impl FnOnce() -> T) -> T {
+    let before = FOR_WASM_FMU.replace(true);
+    let r = f();
+    FOR_WASM_FMU.set(before);
+    r
+}
+
 /// Whether `external "C"` may be served from anything but a prebuilt wasm library:
 /// platform libraries, archives and compiled `Include` sources. Never in the browser
-/// omc; `OMC_WASM_NATIVE_EXTERNALS=0` makes a native omc refuse them the same way.
+/// omc and never in a wasm FMU; `OMC_WASM_NATIVE_EXTERNALS=0` makes a native omc
+/// refuse them the same way.
 pub(crate) fn native_externals_allowed() -> bool {
-    cfg!(not(target_arch = "wasm32")) && !matches!(std::env::var("OMC_WASM_NATIVE_EXTERNALS").as_deref(), Ok("0"))
+    cfg!(not(target_arch = "wasm32"))
+        && !FOR_WASM_FMU.get()
+        && !matches!(std::env::var("OMC_WASM_NATIVE_EXTERNALS").as_deref(), Ok("0"))
 }
 
 #[cfg(not(target_arch = "wasm32"))]
@@ -246,7 +267,7 @@ fn compile_include_tu(
     std::fs::create_dir_all(&dir).map_err(|_| "CodegenWasmJit: cannot create a temporary directory")?;
     let tu = dir.join(format!("{prefix}_includes.c"));
     let out = dir.join(format!("{prefix}_includes.wasm"));
-    let preamble = openmodelica_wasm_jit::model::INCLUDE_PREAMBLE;
+    let preamble = openmodelica_external_c::INCLUDE_PREAMBLE;
     std::fs::write(&tu, [preamble, &includes.join("\n"), "\n", wrappers].concat())
         .map_err(|_| "CodegenWasmJit: cannot write the external \"C\" translation unit")?;
 
@@ -255,12 +276,12 @@ fn compile_include_tu(
         .arg(format!("--sysroot={}", sysroot.display()))
         .args(["-Wl,--export-all", "-Wl,--allow-undefined"]);
     // Only the preprocessor part of `--cflags`: the rest is host code generation.
-    cmd.args(openmodelica_wasm_jit::model::cflags_cpp_args(cflags));
+    cmd.args(openmodelica_external_c::cflags_cpp_args(cflags));
     // Compiled in a temporary directory, so `#include "x.h"` needs the model's own.
     if let Ok(cwd) = std::env::current_dir() {
         cmd.arg("-I").arg(cwd);
     }
-    for dir in openmodelica_wasm_jit::model::omc_c_include_dirs() {
+    for dir in openmodelica_external_c::omc_c_include_dirs() {
         cmd.arg("-I").arg(dir);
     }
     // `IncludeDirectory` annotations, already `-I"..."` strings.
@@ -283,7 +304,7 @@ fn compile_include_tu(
     if !output.status.success() {
         notes.push(format!(
             "the `Include` C sources did not compile for the wasm target:\n{}\n{}",
-            openmodelica_wasm_jit::model::command_line(&cmd),
+            openmodelica_external_c::command_line(&cmd),
             String::from_utf8_lossy(&output.stderr)
         ));
         return Ok(None);
@@ -649,7 +670,7 @@ pub(crate) fn c_model_libraries(
         .collect();
     let mut sources: Vec<String> = unit
         .map(|u| {
-            u.strip_prefix(openmodelica_wasm_jit::model::INCLUDE_PREAMBLE)
+            u.strip_prefix(openmodelica_external_c::INCLUDE_PREAMBLE)
                 .unwrap_or(&u)
                 .to_string()
         })
@@ -713,6 +734,12 @@ pub(crate) fn c_model_libraries(
             unresolved.join("`, `")
         ));
         libs.retain(|l| !is_include(l));
+    } else if !unresolved.is_empty() && FOR_WASM_FMU.get() {
+        record_error(format!(
+            "--simCodeTarget=wasm-jit: the `Include` C sources need `{}`, which no wasm library defines\n  {WASM_FMU_HINT}",
+            unresolved.join("`, `")
+        ));
+        return Err("CodegenWasmJit: external functions not in wasm");
     }
     let defined: HashSet<String> = libs.iter().flat_map(|l| wasm_func_names(&l.1.bytes, true)).collect();
     let missing: Vec<&String> = needed.iter().filter(|n| !defined.contains(*n)).collect();
@@ -735,6 +762,10 @@ pub(crate) fn c_model_libraries(
             text.push_str("\n  ");
             text.push_str(&n);
         }
+        if FOR_WASM_FMU.get() {
+            text.push_str("\n  ");
+            text.push_str(WASM_FMU_HINT);
+        }
         record_error(text);
         return Err("CodegenWasmJit: external functions not in wasm");
     }
@@ -742,6 +773,7 @@ pub(crate) fn c_model_libraries(
 }
 
 /// The custom section of the native stub that holds its marshalling table.
+#[cfg(not(target_arch = "wasm32"))]
 pub(crate) const NATIVES_SECTION: &str = "omc.natives";
 
 /// Serve `missing` from native code: the `Include` sources and the `Library`
@@ -754,10 +786,10 @@ fn native_externals(
     ext: &ExtLibraries,
     notes: &mut Vec<String>,
 ) -> Result<Option<ExtLibrary>> {
-    use openmodelica_wasm_jit::model::{EXT_CALL_PREFIX, EXT_REC_PREFIX, ExtArchives, ExtIncludes};
+    use openmodelica_external_c::{EXT_CALL_PREFIX, EXT_REC_PREFIX, ExtArchives, ExtIncludes};
     let mut by_name: HashMap<String, ExtCallSig> = HashMap::default();
     for f in lst(&sim_code.modelInfo.functions) {
-        if let Ok(sig) = crate::CodegenWasmJitFunctions::external_import_sig(f) {
+        if let Ok(sig) = Codegen::external_import_sig(f) {
             by_name.insert(sig.name.clone(), sig);
         }
     }
@@ -800,7 +832,7 @@ fn native_externals(
         .map(absolute)
         .collect();
     let built = if !sources.is_empty() {
-        let structs = crate::CodegenWasmJitFunctions::external_struct_sources(&sim_code.recordDecls, &sigs)?;
+        let structs = Codegen::external_struct_sources(&sim_code.recordDecls, &sigs)?;
         let includes = ExtIncludes {
             sources: std::iter::once(structs.prelude)
                 .chain(sources)
@@ -863,9 +895,10 @@ fn native_externals(
 /// `marshal::USERTAB`, so a native `Include` can define it.
 #[cfg(not(target_arch = "wasm32"))]
 fn native_stub(entries: &[(String, usize)], sigs: &[ExtCallSig], table: &str) -> Result<Vec<u8>> {
-    use openmodelica_wasm_jit::sig::{ExtLang, WTy};
+    use openmodelica_external_c::{ExtLang, WTy};
+    use wasm_encoder as we;
     use we::Instruction as I;
-    let val = |t: &openmodelica_wasm_jit::sig::SigTy| match t.wty() {
+    let val = |t: &openmodelica_external_c::SigTy| match t.wty() {
         WTy::I32 => we::ValType::I32,
         WTy::F64 => we::ValType::F64,
     };
@@ -926,7 +959,7 @@ fn native_stub(entries: &[(String, usize)], sigs: &[ExtCallSig], table: &str) ->
         .iter()
         .map(|(sym, index)| {
             let fs = &fn_sigs[*index];
-            let wty = |t: &openmodelica_wasm_jit::sig::SigTy| t.wty();
+            let wty = |t: &openmodelica_external_c::SigTy| t.wty();
             (
                 sym.as_str(),
                 *index as u32 + 2,
@@ -997,5 +1030,10 @@ fn native_stub(entries: &[(String, usize)], sigs: &[ExtCallSig], table: &str) ->
             name: NATIVES_SECTION.into(),
             data: table.as_bytes().into(),
         });
-    Ok(add_dylink0_sized(&m.finish(), 8 * slots + table.len() as u32, 3, 0))
+    Ok(Codegen::add_dylink0_sized(
+        &m.finish(),
+        8 * slots + table.len() as u32,
+        3,
+        0,
+    ))
 }

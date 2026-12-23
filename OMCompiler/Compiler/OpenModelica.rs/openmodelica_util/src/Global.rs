@@ -53,6 +53,8 @@ pub const inferredClock_index: i32 = 31;
 
 pub const backendDAE_letIndex: i32 = 32;
 
+pub const nfScriptVariables: i32 = 48;
+
 pub fn initialize() -> () {
     // ── Roots declared in openmodelica_util::Globals ───────────────────────
     crate::Globals::instOnlyForcedFunctions.with(|__root| *__root.borrow_mut() = None);
@@ -79,6 +81,7 @@ pub fn initialize() -> () {
     // ── Cross-crate roots — reset by the owning crate, not here ───────────
     // openmodelica_frontend::Globals::{inlineHashTable, instNFInstCacheIndex,
     //   instNFNodeCacheIndex, instNFLookupCacheIndex}
+    // openmodelica_nf_frontend::Globals::nfScriptVariables
     // Thread-local storage guarantees a fresh default on each new thread.
     ()
 }

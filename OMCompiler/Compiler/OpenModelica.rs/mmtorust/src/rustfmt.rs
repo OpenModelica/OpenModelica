@@ -2,9 +2,6 @@
 //! transpiled sources follow the same `rustfmt.toml` as the hand-written ones
 //! (which the pre-commit hook and CI apply through `format.sh`).
 //!
-//! Shared by the two tools that write `.rs` files: mmtorust, and the `susan`
-//! binary's Rust backend, which `#[path]`-includes this file.
-//!
 //! Formatting happens on the string, before `write_if_changed` compares it with
 //! the file on disk, so an unchanged transpile still leaves the file (and its
 //! mtime) alone. rustfmt reads stdin, so it does not follow `mod` declarations.
@@ -73,8 +70,7 @@ fn run(exe: &str, code: &str, dest: &Path) -> Result<String, Error> {
         Some(cfg) => {
             cmd.arg("--config-path").arg(cfg);
             // rust-toolchain.toml sits next to rustfmt.toml, so starting there
-            // makes the rustup proxy pick the pinned toolchain's rustfmt (susan
-            // runs from the Template source directory, outside any workspace).
+            // makes the rustup proxy pick the pinned toolchain's rustfmt.
             cmd.current_dir(cfg.parent().unwrap());
         }
         None => {

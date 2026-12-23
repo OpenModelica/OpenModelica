@@ -67,7 +67,6 @@ import Config;
 import DAEUtil;
 import Error;
 import Expression;
-import Flags;
 import List;
 
 public
@@ -116,7 +115,7 @@ end createFunctions;
 
 public function createVarToArrayIndexMapping
   "Creates a mapping for each array-cref to the array dimensions (int list) and to the indices (for the code generation) used to store the array content.
-   Only the Cpp templates and HpcOm read the mappings, other targets get empty tables."
+   Only the Cpp templates read the mappings, other targets get empty tables."
   input SimCode.ModelInfo iModelInfo;
   output HashTableCrIListArray.HashTable oVarToArrayIndexMapping;
   output HashTableCrILst.HashTable oVarToIndexMapping; //same as oVarToArrayIndexMapping, but does not merge array variables into one list
@@ -128,7 +127,7 @@ protected
   Integer var_type;
   array<Integer> currentVarIndices; //current variable index real,int,bool,string
 algorithm
-  if not (Flags.isSet(Flags.HPCOM) or Config.simCodeTarget() == "Cpp") then
+  if Config.simCodeTarget() <> "Cpp" then
     oVarToArrayIndexMapping := HashTableCrIListArray.emptyHashTableSized(1);
     oVarToIndexMapping := HashTableCrILst.emptyHashTableSized(1);
     return;

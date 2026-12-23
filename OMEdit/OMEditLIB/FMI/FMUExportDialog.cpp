@@ -47,6 +47,7 @@
 #include <QDialogButtonBox>
 #include <QDir>
 #include <QDoubleValidator>
+#include <QFileInfo>
 #include <QGridLayout>
 #include <QGroupBox>
 #include <QJsonArray>
@@ -55,6 +56,7 @@
 #include <QMessageBox>
 #include <QPushButton>
 #include <QSettings>
+#include <QStandardPaths>
 #include <QTabWidget>
 
 /*!
@@ -76,6 +78,51 @@ static QStringList wasmFMUPlatforms()
 }
 
 /*!
+ * \brief setFmuPlatformState
+ * Disables a platform that the target language cannot build, with the reason as tool tip, and
+ * marks one that compiles the C runtime because the installation has no prebuilt one for it.
+ */
+static void setFmuPlatformState(QCheckBox *pCheckBox, const QString &platform, const QString &targetLanguage)
+{
+  if (platform == "static" || platform == "dynamic") {
+    return;
+  }
+  const Utilities::FmuPlatform *pKnown = nullptr;
+  foreach (const Utilities::FmuPlatform &fmuPlatform, Utilities::fmuPlatforms()) {
+    if (fmuPlatform.tuple == platform) {
+      pKnown = &fmuPlatform;
+    }
+  }
+  const QString library = QString("%1/lib/%2/omc/%3").arg(Helper::OpenModelicaHome);
+  QString reason;
+  if (targetLanguage == "cranelift" || targetLanguage == "llvm") {
+    if (!pKnown) {
+      reason = FMUExportDialog::tr("Only the target language C uses a C cross compiler.");
+    } else if (!QFileInfo::exists(library.arg(pKnown->libDir, "libSimulationRuntimeFMI.a"))
+               && !QFileInfo::exists(library.arg(pKnown->libDir, "SimulationRuntimeFMI.lib"))) {
+      reason = FMUExportDialog::tr("This installation has no FMU libraries for %1.").arg(platform);
+    }
+  } else if (targetLanguage == "C") {
+    const QString triple = pKnown ? pKnown->crossTriple : platform;
+    bool compiler = false;
+    foreach (const QString &suffix, QStringList({"-cc", "-gcc", "-clang"})) {
+      compiler = compiler || !QStandardPaths::findExecutable(triple + suffix).isEmpty();
+    }
+    if (!compiler) {
+      reason = FMUExportDialog::tr("No C cross compiler %1-gcc is in the PATH. The target languages cranelift and llvm need none.").arg(triple);
+    } else if (!QFileInfo::exists(library.arg(triple, "libSimulationRuntimeFMI.a"))) {
+      pCheckBox->setText(FMUExportDialog::tr("%1 (compiles the C runtime: slower)").arg(pCheckBox->text()));
+      pCheckBox->setToolTip(FMUExportDialog::tr("This installation has no prebuilt C runtime for %1.").arg(triple));
+    }
+  }
+  if (!reason.isEmpty()) {
+    pCheckBox->setChecked(false);
+    pCheckBox->setEnabled(false);
+    pCheckBox->setToolTip(reason);
+  }
+}
+
+/*!
  * \brief FMUExportDialog::FMUExportDialog
  * \param pLibraryTreeItem - the model to export.
  * \param pParent
@@ -90,6 +137,7 @@ FMUExportDialog::FMUExportDialog(LibraryTreeItem *pLibraryTreeItem, QWidget *pPa
   FMIPage *pFMIPage = OptionsDialog::instance()->getFMIPage();
   mTargetLanguage = OptionsDialog::instance()->getSimulationPage()->getTargetLanguageComboBox()->currentText();
   mWasmTarget = mTargetLanguage == "wasm-jit";
+  mLoweredTarget = mTargetLanguage == "cranelift" || mTargetLanguage == "llvm";
   QPushButton *pRecommendButton = new QPushButton(tr("Recommend Settings..."));
   pRecommendButton->setAutoDefault(false);
   pRecommendButton->setToolTip(tr("Answer questions about how the FMU is used and get the settings below"));
@@ -152,9 +200,10 @@ FMUExportDialog::FMUExportDialog(LibraryTreeItem *pLibraryTreeItem, QWidget *pPa
                                           ? tr("The FMU contains the WebAssembly binary. This installation has no native FMU loader to add.")
                                           : tr("The FMU always contains the WebAssembly binary. A selected platform adds a native binary.")));
     foreach (const QString &platform, loaders) {
-      QCheckBox *pPlatformCheckBox = new QCheckBox(platform);
+      const bool native = Utilities::isNativeFmuPlatform(platform);
+      QCheckBox *pPlatformCheckBox = new QCheckBox(native ? tr("%1 (native)").arg(platform) : platform);
       pPlatformCheckBox->setProperty(Helper::fmuPlatformNamePropertyId, platform);
-      pPlatformCheckBox->setChecked(platforms.contains(platform));
+      pPlatformCheckBox->setChecked(platforms.contains(platform) || (native && platforms.contains("static")));
       mPlatformCheckBoxes.append(pPlatformCheckBox);
       pPlatformsLayout->addWidget(pPlatformCheckBox);
     }
@@ -166,6 +215,7 @@ FMUExportDialog::FMUExportDialog(LibraryTreeItem *pLibraryTreeItem, QWidget *pPa
         const QString platform = pCheckBox->property(Helper::fmuPlatformNamePropertyId).toString();
         pPlatformCheckBox->setProperty(Helper::fmuPlatformNamePropertyId, platform);
         pPlatformCheckBox->setChecked(platforms.removeAll(platform) > 0);
+        setFmuPlatformState(pPlatformCheckBox, platform, mTargetLanguage);
         mPlatformCheckBoxes.append(pPlatformCheckBox);
         pPlatformsLayout->addWidget(pPlatformCheckBox);
       } else if (QLineEdit *pTextBox = qobject_cast<QLineEdit*>(pLayoutItem->widget())) {
@@ -178,7 +228,9 @@ FMUExportDialog::FMUExportDialog(LibraryTreeItem *pLibraryTreeItem, QWidget *pPa
       mpCustomPlatformsTextBox->setText(platforms.join(","));
     }
 #if !defined(__EMSCRIPTEN__)
-    pPlatformsLayout->addWidget(new Label(tr("A source-code only FMU is generated if no platform is selected.")));
+    if (!mLoweredTarget) {
+      pPlatformsLayout->addWidget(new Label(tr("A source-code only FMU is generated if no platform is selected.")));
+    }
 #endif
   }
   pPlatformsTab->setLayout(pPlatformsLayout);
@@ -263,7 +315,7 @@ FMUExportDialog::Choices FMUExportDialog::choices() const
   choices.filter = mpFilterComboBox->currentIndex();
   choices.includeSourceCode = mpIncludeSourceCodeCheckBox->isChecked();
   foreach (QCheckBox *pPlatformCheckBox, mPlatformCheckBoxes) {
-    if (pPlatformCheckBox->isChecked()) {
+    if (pPlatformCheckBox->isChecked() && pPlatformCheckBox->isEnabled()) {
       choices.platforms.append(pPlatformCheckBox->property(Helper::fmuPlatformNamePropertyId).toString());
     }
   }
@@ -303,7 +355,7 @@ FMUDefaultExperiment FMUExportDialog::defaultExperiment() const
 void FMUExportDialog::updateControls()
 {
   mpSolverComboBox->setEnabled(mpCoSimulationCheckBox->isChecked() && !mpDaeModeCheckBox->isChecked());
-  mpIncludeSourceCodeCheckBox->setEnabled(!mWasmTarget && mpFilterComboBox->currentText() != "blackBox");
+  mpIncludeSourceCodeCheckBox->setEnabled(!mWasmTarget && !mLoweredTarget && mpFilterComboBox->currentText() != "blackBox");
   mpExportButton->setEnabled(mpModelExchangeCheckBox->isChecked() || mpCoSimulationCheckBox->isChecked());
 }
 
@@ -332,6 +384,9 @@ void FMUExportDialog::recommendSettings()
     offers.insert("platforms", QJsonArray{"wasm"});
     offers.insert("fmiSources", QJsonArray{"false"});
     offers.insert("csStepping", QJsonArray{"substep"});
+  } else if (mLoweredTarget) {
+    offers.insert("platforms", QJsonArray{"static", "cross"});
+    offers.insert("fmiSources", QJsonArray{"false"});
   } else {
     offers.insert("platforms", QJsonArray{"static", "cross", "source"});
     offers.insert("fmiSources", QJsonArray{"false", "slim"});

@@ -37,7 +37,7 @@
 #ifdef CHECK_NAN
 #define DIVISION(a,b,c) (((b) != 0) ? (isnan_error(((a) / (b)), c, __FILE__, __LINE__)) : ((a) / division_error(threadData, b, c, __FILE__, __LINE__)))
 #else
-#define DIVISION(a,b,c) (((b) != 0) ? ((a) / (b)) : ((a) / division_error_time(threadData, b, c, data->localData[0]->timeValue, __FILE__, __LINE__,data->simulationInfo->noThrowDivZero?1:0)))
+#define DIVISION(a,b,c) (((b) != 0) ? ((a) / (b)) : ((a) / division_error_time(threadData, b, c, data->localData[0]->timeValue, __FILE__, __LINE__,*omc_noThrowDivZero(data, threadData)?1:0)))
 #endif
 
 #if defined(__GNUC__) || defined(__clang__)
@@ -45,9 +45,9 @@
 #define DIVISION_SIM(a,b,msg,equation) ({ \
   const modelica_real omc_div_a_ = (a), omc_div_b_ = (b), omc_div_r_ = omc_div_a_ / omc_div_b_; \
   OMC_LIKELY(isfinite(omc_div_r_)) ? omc_div_r_ : __OMC_DIV_SIM_SLOW(threadData, omc_div_a_, omc_div_b_, msg, equationIndexes, \
-    data->simulationInfo->noThrowDivZero, data->localData[0]->timeValue, initial()); })
+    *omc_noThrowDivZero(data, threadData), data->localData[0]->timeValue, initial()); })
 #else
-#define DIVISION_SIM(a,b,msg,equation) (__OMC_DIV_SIM(threadData, a, b, msg, equationIndexes, data->simulationInfo->noThrowDivZero, data->localData[0]->timeValue, initial()))
+#define DIVISION_SIM(a,b,msg,equation) (__OMC_DIV_SIM(threadData, a, b, msg, equationIndexes, *omc_noThrowDivZero(data, threadData), data->localData[0]->timeValue, initial()))
 #endif
 
 #define DIVISIONNOTIME(a,b,c) (((b) != 0) ? ((a) / (b)) : ((a) / division_error(threadData, b, c, __FILE__, __LINE__)))

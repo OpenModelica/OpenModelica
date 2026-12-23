@@ -119,7 +119,8 @@ pub fn initialize_mixed_systems(data: *mut DATA, thread_data: *mut threadData_t)
         return;
     }
     if si.mixedMethod != MIXED_SEARCH {
-        crate::throw(thread_data, "unrecognized mixed solver");
+        crate::raise(thread_data, "unrecognized mixed solver");
+        return;
     }
     omclog::info(omclog::MIXED, true, "initialize mixed system solvers");
     omclog::info!(omclog::MIXED, false, "{} mixed systems", md.nMixedSystems);
@@ -149,7 +150,8 @@ pub extern "C" fn solve_mixed_system(data: *mut DATA, thread_data: *mut threadDa
     let _quiet = crate::support::QuietSystem::new(unsafe { (*si.mixedSystemData).logActive });
     let sys = unsafe { &mut *si.mixedSystemData.add(sys_number as usize) };
     if si.mixedMethod != MIXED_SEARCH {
-        crate::throw(thread_data, "unrecognized mixed solver");
+        crate::raise(thread_data, "unrecognized mixed solver");
+        return -1;
     }
     sys.solved = solve_mixed_search(data, thread_data, sys_number) as modelica_boolean;
     0

@@ -81,6 +81,8 @@ algorithm
       SimCode.ModelInfo mi;
       String eqsName;
       list<SimCode.SimEqSystem> eqsLst;
+      SimCode.SimEqSystem eq;
+      list<list<tuple<String, SimCode.SimEqSystem>>> sectionEqs = {};
 
     case SimCode.SIMCODE(modelInfo = mi as SimCode.MODELINFO())
       algorithm
@@ -112,14 +114,17 @@ algorithm
           ("jacobian", code.jacobianEquations)
         } loop
           (eqsName, eqsLst) := tpl;
-          for eq in SimCodeCodegenUtil.sortEqSystems(eqsLst) loop
-            try
-              serializeEquation(file, eq, eqsName, withOperations);
-            else
-              Error.addMessage(Error.INTERNAL_ERROR, {"SerializeModelInfo.serializeWork failed for section=" + eqsName + " eqIndex=" + intString(SimCodeCodegenUtil.simEqSystemIndex(eq))});
-              fail();
-            end try;
-          end for;
+          sectionEqs := list((eqsName, eq) for eq in SimCodeCodegenUtil.sortEqSystems(eqsLst)) :: sectionEqs;
+        end for;
+        // the runtime reads the equations in the order of their indices, which do not follow the sections
+        for sectionEq in List.sort(List.flatten(sectionEqs), compareSectionEqIndex) loop
+          (eqsName, eq) := sectionEq;
+          try
+            serializeEquation(file, eq, eqsName, withOperations);
+          else
+            Error.addMessage(Error.INTERNAL_ERROR, {"SerializeModelInfo.serializeWork failed for section=" + eqsName + " eqIndex=" + intString(SimCodeCodegenUtil.simEqSystemIndex(eq))});
+            fail();
+          end try;
         end for;
 
         File.write(file, "\n],\n\"functions\":[");
@@ -132,6 +137,12 @@ algorithm
       then (false,"");
   end matchcontinue;
 end serializeWork;
+
+function compareSectionEqIndex
+  input tuple<String, SimCode.SimEqSystem> eq1;
+  input tuple<String, SimCode.SimEqSystem> eq2;
+  output Boolean b = SimCodeCodegenUtil.simEqSystemIndex(Util.tuple22(eq1)) > SimCodeCodegenUtil.simEqSystemIndex(Util.tuple22(eq2));
+end compareSectionEqIndex;
 
 function serializeVars
   input File.File file;

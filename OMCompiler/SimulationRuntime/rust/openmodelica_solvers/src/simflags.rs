@@ -408,7 +408,7 @@ pub struct SimFlags {
     pub delta_x_linearize: Option<f64>,
     /// `-parmodNumThreads`: C's `PM_Model_create` thread count (0 = the default).
     pub parmod_num_threads: Option<i32>,
-    /// `-parmodScheduler`: `flow` (default) or `level`.
+    /// `-parmodScheduler`: `level` (default) or `flow`.
     pub parmod_scheduler: Option<String>,
     /// `-parmodClustering`: `default`, `fixed_width_min_height`, `merge_across_levels` or `none`.
     pub parmod_clustering: Option<String>,

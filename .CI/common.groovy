@@ -474,7 +474,7 @@ void buildRustOMC() {
   stash name: 'omc-rust',
         includes: 'build/**,' +
                   'testsuite/flattening/modelica/ffi/FFITest/Resources/Library/**'
-  // The mmtorust/susan-generated .rs, so the unit-tests-rust stage runs cargo test
+  // The mmtorust-generated .rs, so the unit-tests-rust stage runs cargo test
   // without re-running codegen. stash reaches only inside the workspace, so stage
   // them there first, relative to the working copy root.
   sh """
@@ -572,6 +572,7 @@ void configureWeb(List inputs, String extra) {
                          '-DRUST_OMC_WASM_MODE=web-release',
                          '-DRUST_OMC_WEB_QT=OFF',
                          '-DRUST_OMC_TIMINGS=ON',
+                         '-DRUST_OMC_FMU_LLD_KIT=ON',
                          '-DOM_USE_CCACHE=OFF',
                          '-DOM_DOWNLOADS_DIR=/cache/thirdparty',
                          '-DCMAKE_INSTALL_PREFIX=install_web']
@@ -788,8 +789,6 @@ Map nightlyTarget(String name) {
     'win64': [
       triple: 'x86_64-pc-windows-msvc',
       toolchain: "${rs}/xwin-toolchain.cmake",
-      // PThreads4W is fetched and built by windows-deps.cmake, which the
-      // top-level CMakeLists includes when cross-compiling to Windows.
       configure: noFortran + ['-DOM_OPENBLAS_ROOT=/opt/openblas/x86_64-pc-windows-msvc',
                               '-DENABLE_CPACK=OFF', '-DZMQ_BUILD_TESTS=OFF', llvmKit],
       qt: ["-DCMAKE_PREFIX_PATH=${qtDir('msvc2022_64')}",
@@ -899,7 +898,7 @@ void buildRustNightlyShared() {
       -DRUST_OMC_WASM_ARTIFACTS_OUT=${d}/wasm
   """
   withSccache {
-    // rust_codegen is susan + mmtorust + the Qt scripting API sources;
+    // rust_codegen is mmtorust + the Qt scripting API sources;
     // rust_wasm_artifacts are the wasm blobs and the FMU loaders. The compiler itself is deliberately not built here: every byte of
     // it is target-specific, so each target stage builds its own.
     sh "cmake --build build_cmake --parallel ${numPhysicalCPU()} --target rust_codegen rust_wasm_artifacts"
@@ -1083,6 +1082,13 @@ void buildRustNightlyOMC(String name) {
 // The FMU libraries of the other targets (buildRustNightlyOMC), so that each
 // distribution exports FMUs for all of them.
 void addNightlyFmuLibs(String tree) {
+  List dirs = unstashNightlyFmuLibs()
+  if (dirs) {
+    sh ".CI/scripts/fmu-libs.py add ${tree} ${dirs.join(' ')}"
+  }
+}
+
+List unstashNightlyFmuLibs() {
   List dirs = []
   for (name in ['win64', 'mac-x86_64', 'mac-aarch64', 'linux64', 'linux-aarch64']) {
     try {
@@ -1092,9 +1098,7 @@ void addNightlyFmuLibs(String tree) {
       echo "No FMU libraries of ${name}: ${e}"
     }
   }
-  if (dirs) {
-    sh ".CI/scripts/fmu-libs.py add ${tree} ${dirs.join(' ')}"
-  }
+  return dirs
 }
 
 // Stage 3: the Qt GUI clients for one target, linked against the cdylib the omc
@@ -1220,6 +1224,13 @@ void uploadRustNightlyWeb(List stashes) {
   }
   String web = 'install_web/share/omc/web'
   applyNightlySignatures(["${web}/fmu-loaders"], 'shared/lib')
+  // The runtime libraries of the FMUs of --simCodeTarget=cranelift that the
+  // playground links, from the target stages of this run.
+  List fmuLibs = unstashNightlyFmuLibs()
+  if (fmuLibs) {
+    sh "cmake '-DSRC=${fmuLibs.join('|')}' -DDST=${web}/fmu-libs " +
+       '-DDEFS=OMCompiler/SimulationRuntime/c/linker/windows -P OMCompiler/Compiler/.cmake/stage_fmu_libs.cmake'
+  }
   if (!isPublishedBranch()) {
     echo "${env.BRANCH_NAME} is not published: not uploading the playground"
     return
@@ -1792,13 +1803,12 @@ void partestRust(String simCodeTarget, partition, partitionmodulo) {
   sh 'build/bin/omc-diff -v1.4'
   boolean isWasmTarget = ['wasm-jit', 'wasm'].contains(simCodeTarget)
   String simCodeTargetArg = simCodeTarget ? " -simCodeTarget=${simCodeTarget}" : ''
-  // cpp/hpcom: tests of the C++ runtime and of the parallel C code; the C and
-  // C+Rust shards run them.
+  // cpp: tests of the C++ runtime; the C and C+Rust shards run them.
   // wasm: off everywhere else - these tests select the wasm-jit/wasm target
   // themselves, which only this build has.
   // hdf5: the CMake build this stage uses links the system HDF5, so MAT v7.3
   // works. gbode: disabled in the Rust simulation runtime.
-  String suites = '-cpp,-hpcom,+wasm,+hdf5,-gbode'
+  String suites = '-cpp,+wasm,+hdf5,-gbode'
   // cSources/fmuCSources inspect generated C, which a wasm target does not write.
   // nativeSharedLib links a native shared library, which a wasm target cannot load.
   // realTime passes -rt, which only a simulation executable accepts.
@@ -2114,16 +2124,19 @@ void checks() {
   sh label: 'Find unused imports', script: 'cd OMCompiler/Compiler && .cmake/find-unused-import.sh */*.mo'
 }
 
-// The suites the --simCodeTarget=C testsuite shards run. The CMake build links
-// the system HDF5 (MAT v7.3). Partitioning is computed over these; see
-// -partition-suites in testsuite/partest/runtests.pl.
+// The CMake build links the system HDF5 (MAT v7.3). Partitioning is computed
+// over the suites of a shard; see -partition-suites in testsuite/partest/runtests.pl.
 String sharedTestSuites() {
   return '+hdf5'
 }
 
-// The C+Rust shards run --simCodeTarget=C+Rust, which does not change the C++
-// runtime, so its tests run in the C shards only. fmuCSources expects the
-// sources of a C FMU. The Rust runtime has gbode disabled.
+// cranelift writes no C files: the C+Rust shards run cSources.
+String craneliftTestSuites() {
+  return "${sharedTestSuites()},-cSources"
+}
+
+// The tests of cpp and fmuCSources select their target, so they run in the
+// cranelift shards only. The Rust runtime has gbode disabled.
 String rustRuntimeTestSuites() {
   return "${sharedTestSuites()},-cpp,-fmuCSources,-gbode"
 }
@@ -2153,7 +2166,7 @@ void partestStashed(stashName, partition, partitionmodulo, String simCodeTarget 
 // GCOV_PREFIX redirects them under the workspace instead, and
 // coverageReportStage() merges them back onto the original *.gcno tree
 // afterwards. See section 9 of README.cmake.md.
-void ctestStashed(stashName, partition, partitionmodulo) {
+void ctestStashed(stashName, partition, partitionmodulo, String simCodeTarget, String suites) {
   standardSetup()
   unstash stashName
   makeLibsAndCache()
@@ -2161,12 +2174,15 @@ void ctestStashed(stashName, partition, partitionmodulo) {
   sh 'build/bin/omc-diff -v1.4'
 
   def ws = sh(script: 'pwd', returnStdout: true).trim()
-  withEnv(["GCOV_PREFIX=${ws}/gcda-out"]) {
+  // As runtests.pl -simCodeTarget does.
+  withEnv(["GCOV_PREFIX=${ws}/gcda-out",
+           "OPENMODELICA_TEST_SIMCODETARGET=${simCodeTarget}",
+           "RTEST_OMCFLAGS=--simCodeTarget=${simCodeTarget}"]) {
     sh """
     cmake -DTESTSUITE_DIR=${ws}/testsuite -DOUTPUT_DIR=${ws}/build-testsuite-ctest \\
-          -DTESTSUITE_SUITES=${sharedTestSuites()} \\
+          -DTESTSUITE_SUITES=${suites} \\
           -DTESTSUITE_PARTITION=${partition}/${partitionmodulo} \\
-          -DTESTSUITE_PARTITION_SUITES=${sharedTestSuites()} \\
+          -DTESTSUITE_PARTITION_SUITES=${suites} \\
           -P testsuite/CTest/Partest/GenerateCTestFile.cmake
     """
     // hdf5: the CMake build links the system HDF5, which gives it MAT v7.3.
@@ -2195,7 +2211,7 @@ void ctestStashed(stashName, partition, partitionmodulo) {
 }
 
 // Writes one report of the coverage counters (*.gcda) the shardCount testsuite
-// C shards produced (ctestStashed), on the *.gcno tree of the instrumented
+// cranelift shards produced (ctestStashed), on the *.gcno tree of the instrumented
 // build (buildRustCoverageOMC). Each shard directory gets a copy of the *.gcno
 // tree and goes into OM_COVERAGE_SEARCH_PATHS, and gcovr adds up the counters.
 // gcov-tool cannot merge them: it reads only the .gcda version of its own GCC,

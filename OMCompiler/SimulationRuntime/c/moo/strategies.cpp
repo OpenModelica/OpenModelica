@@ -135,7 +135,8 @@ int MatEmitter::operator()(const PrimalDualTrajectory& trajectory) {
         data->modelData->resultFileName = GC_strdup(result_file);
     } else if (omc_flag[FLAG_OUTPUT_PATH]) { /* read the output path from the command line (if any) */
         if (0 > GC_asprintf(&result_file, "%s/%s_res.%s", omc_flagValue[FLAG_OUTPUT_PATH], data->modelData->modelFilePrefix, data->simulationInfo->outputFormat)) {
-        throwStreamPrint(NULL, "simulation_runtime.c: Error: can not allocate memory.");
+        raiseStreamPrint(NULL, "simulation_runtime.c: Error: can not allocate memory.");
+        return -1;
         }
         data->modelData->resultFileName = GC_strdup(result_file);
         omc_rc_release((void*) result_file);
@@ -147,7 +148,9 @@ int MatEmitter::operator()(const PrimalDualTrajectory& trajectory) {
     const auto& primals = trajectory.primals;
 
     data->simulationInfo->numSteps = primals->t.size();
-    initializeResultData(data, threadData, 0);
+    if (initializeResultData(data, threadData, 0)) {
+        return -1;
+    }
     sim_result.writeParameterData(&sim_result, data, threadData);
 
     // allocate contiguous array for xu

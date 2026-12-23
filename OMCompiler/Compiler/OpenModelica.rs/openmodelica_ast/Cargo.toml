@@ -25,5 +25,8 @@ libc.workspace = true
 # Load encrypted packages through OMEncryption, which the build script links
 # from OMC_ENCRYPTION_NATIVE_DIR.
 encryption = []
+# Parse match expressions and `failure(...)` and keep them in Absyn. Only
+# mmtorust needs them, for the MetaModelica sources of the compiler.
+metamodelica_sources = []
 
 [dev-dependencies]

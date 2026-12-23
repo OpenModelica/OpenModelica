@@ -733,7 +733,7 @@ static QString jsonText(const QJsonValue &value, bool integer)
  * Asks the simulation executable for the variables of the model, with the
  * start values of the run's -override flags. The wasm-jit target has no
  * executable; omc reads its init file.
- * \param executable - the simulation executable, or for wasm-jit the model's file name prefix.
+ * \param executable - the path of the simulation executable, for wasm-jit of the model's file name prefix.
  * \param simulationOptions
  * \param error - the reason if the variables could not be read.
  * \return the output of -listVariables.
@@ -756,7 +756,7 @@ QJsonObject VariablesTreeModel::listVariables(const QString &executable, const S
     }
     OMCProxy *pOMCProxy = MainWindow::instance()->getOMCProxy();
     pOMCProxy->sendCommand(QString("readInitFile(\"%1_init.bin\", json = true, simflags = \"%2\")")
-                           .arg(QFileInfo(executable).fileName(), flags.join(' ').replace('"', "\\\"")));
+                           .arg(executable, flags.join(' ').replace('"', "\\\"")));
     output = StringHandler::unparse(pOMCProxy->getResult()).toUtf8();
   } else {
     flags.prepend(QStringLiteral("-listVariables"));

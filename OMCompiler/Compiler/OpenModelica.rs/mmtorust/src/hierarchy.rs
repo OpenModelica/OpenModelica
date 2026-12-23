@@ -256,11 +256,10 @@ pub struct InstanceHierarchy<'a> {
     /// Propagation follows the same container rules as
     /// [`Self::types_containing_mutable`].
     pub types_containing_dyn_fn: BTreeSet<String>,
-    /// Qualified names of classes annotated `__OpenModelica_Retired = true`:
-    /// constructs the Rust port deliberately does not carry over. Their fields
-    /// are stripped before the hierarchy is built (see `MM::strip_retired`), so
-    /// they seed as unit variants; codegen lowers constructions to
-    /// `unreachable!()` and drops match arms that mention them.
+    /// Qualified names of classes annotated `__OpenModelica_Retired`: constructs
+    /// the compiler does not carry over (see `MM::strip_retired`). Codegen
+    /// lowers constructions to `unreachable!()` and drops match arms that
+    /// mention them.
     pub retired: BTreeSet<String>,
     /// Subset of [`Self::types_containing_dyn_fn`]: types whose *own*
     /// fields/variants directly reference a function type without going
@@ -1283,8 +1282,8 @@ fn collect_extends_known<'a>(
                     // either (a) was copied from the base by `flatten_extends`
                     // (same definition; it'll resolve to the right type in the
                     // derived scope via `collect_known`), or (b) is a *redeclare*
-                    // that overrides the base (e.g. `redeclare type Value =
-                    // list<TplAbsyn.ASTDef>` in `CacheTree extends BaseAvlTree`).
+                    // that overrides the base (e.g. `redeclare type Value` in
+                    // `extends BaseAvlTree`).
                     // In case (b), letting the base's type win here would
                     // propagate through `apply_redeclare_overrides` and replace
                     // the (still-Unknown, pending re-resolution) local node's
@@ -1367,7 +1366,7 @@ fn collect_package_aliases(nodes: &BTreeMap<String, NameNode<'_>>, prefix: &str,
                 Absyn::Import::QUAL_IMPORT { path } => {
                     let full = fmt_path(path);
                     let full = full.trim_start_matches('.');
-                    // Skip self-referential entries (`import Tpl;` where local == full path).
+                    // Skip self-referential entries (`import List;` where local == full path).
                     if name != full {
                         scope_map.entry(name.clone()).or_insert_with(|| full.to_owned());
                     }

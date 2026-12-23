@@ -515,6 +515,9 @@ protected
 
       derivative_vars := list(var for var guard(BVariable.isStateDerivative(var)) in VariablePointers.toList(unknowns));
       state_vars := list(Util.getOption(BVariable.getVarState(var)) for var in derivative_vars);
+      if jacType == JacobianType.DAE then
+        state_vars := listAppend(state_vars, Partition.Partition.getDAEAlgebraics(part));
+      end if;
       seedCandidates := VariablePointers.fromList(state_vars, partialCandidates.scalarized);
 
       jacobian := func(name, jacType, seedCandidates, partialCandidates, part.equations, part.strongComponents, part.adjacencyMatrix, funcMap, Partition.kindIsInitial(kind));
@@ -557,6 +560,39 @@ protected
       else ();
     end match;
   end forEquationStart;
+
+  function createSparsityFull
+    "the full matrix of the sparsity pattern. The column of a state x in a DAE
+    Jacobian is also the one of der(x): the runtime perturbs both."
+    input JacobianType jacType;
+    input VariablePointers seedCandidates;
+    output Adjacency.Matrix full;
+    input output VariablePointers adjacencyVars;
+    input list<StrongComponent> comps;
+  protected
+    UnorderedMap<ComponentRef, ComponentRef> states = UnorderedMap.new<ComponentRef>(ComponentRef.hash, ComponentRef.isEqual);
+    list<Pointer<Variable>> derivatives = {};
+  algorithm
+    if jacType == JacobianType.DAE then
+      for v in VariablePointers.toList(seedCandidates) loop
+        () := match BVariable.getVarDer(v)
+          local
+            Pointer<Variable> der_ptr;
+          case SOME(der_ptr) algorithm
+            UnorderedMap.add(BVariable.getVarName(der_ptr), BVariable.getVarName(v), states);
+            derivatives := der_ptr :: derivatives;
+          then ();
+          else ();
+        end match;
+      end for;
+      adjacencyVars := VariablePointers.addList(derivatives, adjacencyVars);
+    end if;
+    full := Adjacency.Matrix.createFull(adjacencyVars,
+      EquationPointers.fromList(List.flatten(list(StrongComponent.getEquations(comp) for comp in comps))));
+    if not UnorderedMap.isEmpty(states) then
+      full := Adjacency.Matrix.replaceDependencies(full, states);
+    end if;
+  end createSparsityFull;
 
   function withInnerComps
     "an algebraic loop (also behind an alias) preceded by its inner components"
@@ -846,8 +882,7 @@ protected
     end if;
     // the inner equations of algebraic loops are needed for their dependencies
     sparsity_comps := List.flatten(list(withInnerComps(comp) for comp in comps));
-    fullLocal := Adjacency.Matrix.createFull(adjacencyVars,
-      EquationPointers.fromList(List.flatten(list(StrongComponent.getEquations(comp) for comp in sparsity_comps))));
+    (fullLocal, adjacencyVars) := createSparsityFull(jacType, seedCandidates, adjacencyVars, sparsity_comps);
     sparsity := Adjacency.Matrix.fullToSparsity(fullLocal, sparsity_comps, seed_set, pder_set, seed_diff_map, vars = SOME(adjacencyVars));
 
     jacobian := SOME(Jacobian.JACOBIAN(
@@ -905,19 +940,7 @@ protected
     output Differentiate.DifferentiationArguments diffArguments;
   algorithm
     // Prepare args to collect adjoints into the incoming map
-    diffArguments := Differentiate.DIFFERENTIATION_ARGUMENTS(
-      diffCref        = ComponentRef.EMPTY(),
-      new_vars        = {},
-      diff_map        = SOME(diff_map),
-      state_order     = NONE(),
-      iterators       = {},
-      diffType        = NBDifferentiate.DifferentiationType.JACOBIAN,
-      funcMap         = funcMapIn,
-      scalarized      = scalarized,
-      adjoint_map     = SOME(adjoint_map_in),
-      current_grad    = seed,
-      collectAdjoints = true
-    );
+    diffArguments := Differentiate.DifferentiationArguments.adjoint(diff_map, funcMapIn, scalarized, adjoint_map_in, seed);
 
     // Run reverse-mode on the residual expression.
     (_, diffArguments) := NBDifferentiate.differentiateExpression(residual, diffArguments);
@@ -1083,7 +1106,6 @@ protected
     output list<Pointer<Variable>> newTmpVars = {};
   protected
     StrongComponent c_noalias;
-    UnorderedMap<ComponentRef, AdjointTermList> fresh_adjoint_map;
     Differentiate.DifferentiationArguments diffArgs;
     Equation eq;
     list<Statement> adjStmts;
@@ -1245,21 +1267,7 @@ protected
       case StrongComponent.SINGLE_COMPONENT() algorithm
         eq := Pointer.access(c_noalias.eqn);
 
-        // Build fresh adjoint_map
-        fresh_adjoint_map := UnorderedMap.new<AdjointTermList>(ComponentRef.hash, ComponentRef.isEqual, 16);
-        diffArgs := Differentiate.DIFFERENTIATION_ARGUMENTS(
-          diffCref        = ComponentRef.EMPTY(),
-          new_vars        = {},
-          diff_map        = SOME(diff_map),
-          state_order     = NONE(),
-          iterators       = {},
-          diffType        = DifferentiationType.JACOBIAN,
-          funcMap         = funcMap,
-          scalarized      = scalarized,
-          adjoint_map     = SOME(fresh_adjoint_map),
-          current_grad    = Expression.EMPTY(Type.REAL()),
-          collectAdjoints = true
-        );
+        diffArgs := Differentiate.DifferentiationArguments.adjoint(diff_map, funcMap, scalarized);
 
         (diffArgs, adjStmts) := Differentiate.differentiateEquationAdjoint(eq, diffArgs);
 
@@ -1308,21 +1316,7 @@ protected
             then Pointer.access(Slice.getT(c_noalias.eqn));
           end match;
 
-        // Build fresh adjoint_map
-        fresh_adjoint_map := UnorderedMap.new<AdjointTermList>(ComponentRef.hash, ComponentRef.isEqual, 16);
-        diffArgs := Differentiate.DIFFERENTIATION_ARGUMENTS(
-          diffCref        = ComponentRef.EMPTY(),
-          new_vars        = {},
-          diff_map        = SOME(diff_map),
-          state_order     = NONE(),
-          iterators       = {},
-          diffType        = DifferentiationType.JACOBIAN,
-          funcMap         = funcMap,
-          scalarized      = scalarized,
-          adjoint_map     = SOME(fresh_adjoint_map),
-          current_grad    = Expression.EMPTY(Type.REAL()),
-          collectAdjoints = true
-        );
+        diffArgs := Differentiate.DifferentiationArguments.adjoint(diff_map, funcMap, scalarized);
 
         (diffArgs, adjStmts) := Differentiate.differentiateEquationAdjoint(eq, diffArgs);
 
@@ -1405,28 +1399,13 @@ protected
     input String contextName;
     output list<StrongComponent> adjointComps = {};
   protected
-    UnorderedMap<ComponentRef, AdjointTermList> fresh_adjoint_map;
     Differentiate.DifferentiationArguments diffArgs;
     list<Statement> adjStmts;
     Pointer<Equation> eqPtr;
     list<Slice<VariablePointer>> adjVarSlices;
     ComponentRef adjVarCref;
   algorithm
-    // Build fresh adjoint_map and diff arguments
-    fresh_adjoint_map := UnorderedMap.new<AdjointTermList>(ComponentRef.hash, ComponentRef.isEqual, 16);
-    diffArgs := Differentiate.DIFFERENTIATION_ARGUMENTS(
-      diffCref        = ComponentRef.EMPTY(),
-      new_vars        = {},
-      diff_map        = SOME(diff_map),
-      state_order     = NONE(),
-      iterators       = {},
-      diffType        = DifferentiationType.JACOBIAN,
-      funcMap         = funcMap,
-      scalarized      = scalarized,
-      adjoint_map     = SOME(fresh_adjoint_map),
-      current_grad    = Expression.EMPTY(Type.REAL()),
-      collectAdjoints = true
-    );
+    diffArgs := Differentiate.DifferentiationArguments.adjoint(diff_map, funcMap, scalarized);
 
     // differentiateEquationAdjoint handles FOR_EQUATION (wraps with reversed iterators)
     (diffArgs, adjStmts) := Differentiate.differentiateEquationAdjoint(eq, diffArgs);
@@ -1701,8 +1680,7 @@ protected
       end if;
       // the inner equations of algebraic loops are needed for their dependencies
       sparsity_comps := List.flatten(list(withInnerComps(comp) for comp in Util.getOption(strongComponents)));
-      fullLocal := Adjacency.Matrix.createFull(adjacencyVars, EquationPointers.fromList(
-        List.flatten(list(StrongComponent.getEquations(comp) for comp in sparsity_comps))));
+      (fullLocal, adjacencyVars) := createSparsityFull(jacType, seedCandidates, adjacencyVars, sparsity_comps);
       sparsity := Adjacency.Matrix.fullToSparsity(fullLocal, sparsity_comps, seed_set, pder_set, diff_map, vars = SOME(adjacencyVars));
     else
       Error.addMessage(Error.INTERNAL_ERROR,{getInstanceName() + " failed because strong components are missing."});

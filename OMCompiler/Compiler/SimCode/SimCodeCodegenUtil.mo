@@ -183,16 +183,15 @@ public function stripAsubIfNoIter
   "Strips a RELATION's optionExpisASUB (see the comment on DAE.RELATION, and
   NBEvents.mo's asubTuple) whenever the caller has no regenerated for-loop of its
   own around this expression (hasIter = false). optionExpisASUB names the iterator
-  cref a state-event condition was originally wrapped in, so CodegenCFunctions.tpl's
-  zero-crossing template can offset storedRelations[] per iteration -- but that only
+  cref a state-event condition was originally wrapped in, so the C code of a
+  zero crossing can offset storedRelations[] per iteration -- but that only
   compiles when the SAME for-loop is regenerated at the call site, giving the
   iterator an actual in-scope C variable. When the caller has already fully unrolled
   this expression into an independent scalar occurrence (hasIter = false), the
   RELATION's own index is already correct standalone, and the stored iterator cref
   has no corresponding loop variable to reference: codegen falls back to emitting
   its bare (often source-level, e.g. \"i\") name, which doesn't compile (see
-  PNlib.Test2.mos and the other tests this fixes in CodegenC.tpl's zeroCrossingTpl/
-  relationTpl, the only current callers)."
+  PNlib.Test2.mos)."
   input DAE.Exp exp;
   input Boolean hasIter;
   output DAE.Exp outExp;
@@ -287,7 +286,7 @@ algorithm
 end getDefaultFmiInitialAttribute;
 
 public function getFmiInitialAttributeStr
-  "This function is called from CodegenFMUCommon.tpl. It compares a variable's initial_ fmi attriute
+  "This function is called from FMUExport. It compares a variable's initial_ fmi attriute
   with the default expected (based on teh variability and causality of the variable). If it turns out
   to be the same as the default then it will return an empty string so that the value is not
   printed to the modelDescription.xml file. However, if the flag DUMP_FORCE_FMI_ATTRIBUTES is set,
@@ -621,7 +620,7 @@ end match;
 end countDynamicExternalFunctions;
 
 public function getVarIndexListByMapping "author: marcusw
-  Return the variable indices stored for the given variable in the mapping-table. If the variable is part of an array, all array indices are returned. This function is used by susan."
+  Return the variable indices stored for the given variable in the mapping-table. If the variable is part of an array, all array indices are returned."
   input HashTableCrIListArray.HashTable iVarToArrayIndexMapping;
   input DAE.ComponentRef iVarName;
   input Boolean iColumnMajor;
@@ -632,30 +631,77 @@ algorithm
 end getVarIndexListByMapping;
 
 public function getVarIndexHeadByMapping "author: phannebohm
-  Return the head of variable indices stored for the given variable in the mapping-table, similar to getVarIndexListByMapping. This function is used by susan."
+  Return the head of variable indices stored for the given variable in the mapping-table, similar to getVarIndexListByMapping."
   input HashTableCrIListArray.HashTable iVarToArrayIndexMapping;
   input DAE.ComponentRef iVarName;
   input Boolean iColumnMajor;
   input String iIndexForUndefinedReferences;
   output String oVarIndex;
-protected
-  list<String> varIndexList;
 algorithm
-  // TODO make this more efficient by not generating the whole varIndexList
-  (varIndexList,_) := getVarIndexInfosByMapping(iVarToArrayIndexMapping, iVarName, iColumnMajor, iIndexForUndefinedReferences);
-  oVarIndex := listHead(varIndexList);
+  oVarIndex := getVarIndexAtByMapping(iVarToArrayIndexMapping, iVarName, iColumnMajor, iIndexForUndefinedReferences, false);
 end getVarIndexHeadByMapping;
 
 public function getVarIndexByMapping "author: marcusw
-  Return the variable index stored for the given variable in the mapping-table. This function is used by susan."
+  Return the variable index stored for the given variable in the mapping-table."
   input HashTableCrIListArray.HashTable iVarToArrayIndexMapping;
   input DAE.ComponentRef iVarName;
   input Boolean iColumnMajor;
   input String iIndexForUndefinedReferences;
   output String oConcreteVarIndex; //the scalar index of the variable (this value is always part of oVarIndexList)
 algorithm
-  (_,oConcreteVarIndex) := getVarIndexInfosByMapping(iVarToArrayIndexMapping, iVarName, iColumnMajor, iIndexForUndefinedReferences);
+  oConcreteVarIndex := getVarIndexAtByMapping(iVarToArrayIndexMapping, iVarName, iColumnMajor, iIndexForUndefinedReferences, true);
 end getVarIndexByMapping;
+
+protected function getVarIndexAtByMapping
+  "The concrete index or the first index of getVarIndexInfosByMapping,
+   without the indices of the whole array."
+  input HashTableCrIListArray.HashTable iVarToArrayIndexMapping;
+  input DAE.ComponentRef iVarName;
+  input Boolean iColumnMajor;
+  input String iIndexForUndefinedReferences;
+  input Boolean iConcrete;
+  output String oVarIndex = iIndexForUndefinedReferences;
+protected
+  DAE.ComponentRef varName;
+  list<DAE.Subscript> arraySubscripts;
+  list<Integer> arrayDimensions;
+  array<Integer> varIndices;
+  Integer arraySize, pos, idx;
+  Boolean isContiguous, toColumnMajor;
+algorithm
+  arraySubscripts := ComponentReference.crefLastSubs(iVarName);
+  varName := ComponentReferenceBasics.crefStripLastSubs(iVarName);
+  if BaseHashTable.hasKey(varName, iVarToArrayIndexMapping) then
+    (arrayDimensions, varIndices) := BaseHashTable.get(varName, iVarToArrayIndexMapping);
+    isContiguous := arrayLength(varIndices) == 1;
+    arraySize := if isContiguous then List.fold(arrayDimensions, intMul, 1) else arrayLength(varIndices);
+    pos := SimCodeUtilShared.getScalarElementIndex(arraySubscripts, arrayDimensions);
+    toColumnMajor := iColumnMajor and listLength(arrayDimensions) > 1;
+    if toColumnMajor then
+      pos := convertIndexToColumnMajor(pos, arrayDimensions);
+      if isVarIndexListConsecutive(iVarToArrayIndexMapping, iVarName) then
+        pos := convertIndexToColumnMajor(pos, arrayDimensions);
+      end if;
+    end if;
+    true := pos >= 1 and pos <= arraySize;
+    if not iConcrete then
+      pos := 1;
+    end if;
+    idx := if toColumnMajor then convertIndexToColumnMajor(pos, listReverse(arrayDimensions)) else pos;
+    if isContiguous then
+      idx := arrayGet(varIndices, 1) + idx - 1;
+    else
+      idx := arrayGet(varIndices, idx);
+    end if;
+    if idx < 0 then
+      oVarIndex := intString(-idx - 1);
+    elseif idx > 0 then
+      oVarIndex := intString(idx - 1);
+    end if;
+  else
+    Error.addMessage(Error.INTERNAL_ERROR, {"GetVarIndexListByMapping: No Element for " + ComponentReferenceBasics.printComponentRefStr(varName) + " found!"});
+  end if;
+end getVarIndexAtByMapping;
 
 public function providesDirectionalDerivative
   input SimCode.SimCode inSimCode;
@@ -669,7 +715,7 @@ algorithm
 end providesDirectionalDerivative;
 
 protected function getVarIndexInfosByMapping "author: marcusw
-  Return the variable indices stored for the given variable in the mapping-table. This function is used by susan."
+  Return the variable indices stored for the given variable in the mapping-table."
   input HashTableCrIListArray.HashTable iVarToArrayIndexMapping;
   input DAE.ComponentRef iVarName;
   input Boolean iColumnMajor; //true if the subscripts should be evaluated in column major
@@ -993,17 +1039,6 @@ algorithm
   for eq in jacobianEquations loop idxOut := intMax(idxOut, simEqSystemIndex(eq)); end for;
 end getMaxSimEqSystemIndex;
 
-public function getStateSimVarIndexFromIndex
-  input list<SimCodeVar.SimVar> inStateVars;
-  input Integer inIndex;
-  output Integer outVariableIndex;
-protected
-  SimCodeVar.SimVar stateVar;
-algorithm
-  stateVar := listGet(inStateVars, inIndex + 1 - (if (Config.simCodeTarget()=="Cpp" ) then 0 else listLength(inStateVars)) /* SimVar indexes start from zero */);
-  outVariableIndex := getVariableIndex(stateVar);
-end getStateSimVarIndexFromIndex;
-
 public function getNumScalars
   "Get number of elements when rolling out all arrays of a variable list.
    author: rfranke"
@@ -1022,7 +1057,7 @@ end numericInputVars;
 public function numScalarElems
   "Total number of scalar elements over a list of SimVars (rolling out arrays).
    Equals listLength for scalarized variables. Public wrapper around getNumScalars
-   used by the FMU templates to compute per-scalar NUMBER_OF_* sizes for
+   used by the FMU export to compute per-scalar NUMBER_OF_* sizes for
    non-scalarized arrays."
   input list<SimCodeVar.SimVar> vars;
   output Integer n;
@@ -1584,7 +1619,7 @@ algorithm
 end isStructuralParameter;
 
 protected function isStructuralExp
-  "true for the expressions CodegenC.structuralParameterExp supports"
+  "true for the expressions the C code of a structural parameter supports"
   input DAE.Exp exp;
   output Boolean b;
 algorithm
@@ -1975,7 +2010,7 @@ algorithm
       // add subscripts to array element
       subs := listReverse(subs);
       elt.name := ComponentReference.crefSetLastSubs(elt.name, subs);
-      // copy the array subscripts to exportVar as it is used export vars in modeldescription.xml in CodegenFMUCommon.tpl
+      // copy the array subscripts to exportVar as it is used export vars in modeldescription.xml in FMUExport
       elt.exportVar := SOME(ComponentReference.crefSetLastSubs(Util.getOption(elt.exportVar), subs));
       // add subscripts to previousName
       () := match elt
@@ -2186,8 +2221,6 @@ public function cacheFMI3ValueReferences
    variables is most of what exporting an FMI 3.0 FMU costs: FullRobot spent 15 of
    its 33 export seconds in that search."
   input SimCode.SimCode simCode;
-  // Susan calls this for its effect; the empty string is what it interpolates.
-  output String dummy = "";
 protected
   list<list<SimCodeVar.SimVar>> allLists = fmi3ModelVariableLists(simCode.modelInfo.vars);
   array<String> table;
@@ -2214,7 +2247,6 @@ end cacheFMI3ValueReferences;
 
 public function clearFMI3ValueReferences
   "Drop what cacheFMI3ValueReferences built, so the next model builds its own."
-  output String dummy = "";
 algorithm
   setGlobalRoot(Global.fmi3ValueReferenceCache, NONE());
 end clearFMI3ValueReferences;
@@ -2394,14 +2426,6 @@ algorithm
   end for;
   residuals := listReverse(residuals);
 end fmi3DaeResiduals;
-
-public function getSimEqSystemsByIndexLst
-  input list<Integer> idcs;
-  input list<SimCode.SimEqSystem> allSes;
-  output list<SimCode.SimEqSystem> sesOut;
-algorithm
-  sesOut := List.map1(idcs,getSimEqSysForIndex,allSes);
-end getSimEqSystemsByIndexLst;
 
 public function getInputIndex
   input SimCodeVar.SimVar var;
@@ -2882,8 +2906,9 @@ end isContiguousArrayCref;
 public function contiguousSliceStart
   "The subscripts of the first element of a slice that is one block of its
    variable's storage, {} for any other slice. Such a slice has scalar
-   subscripts, then optionally one literal range with step 1, then whole
-   dimensions. Only the sliced dimensions need constant sizes."
+   subscripts, then optionally one range with step 1, then whole dimensions.
+   The range starts at a literal and ends at a literal or at an expression
+   that is at most the size of its dimension."
   input list<DAE.Subscript> subs;
   input list<DAE.Dimension> dims;
   output list<DAE.Subscript> start;
@@ -2892,10 +2917,11 @@ algorithm
 end contiguousSliceStart;
 
 public function contiguousSliceDims
-  "The dimensions of a slice accepted by contiguousSliceStart."
+  "The dimensions of a slice accepted by contiguousSliceStart, an ICONST if
+   the size is constant."
   input list<DAE.Subscript> subs;
   input list<DAE.Dimension> dims;
-  output list<Integer> sliceDims;
+  output list<DAE.Exp> sliceDims;
 algorithm
   (_, sliceDims) := contiguousSlice(subs, dims);
 end contiguousSliceDims;
@@ -2904,17 +2930,18 @@ protected function contiguousSlice
   input list<DAE.Subscript> subs;
   input list<DAE.Dimension> dims;
   output list<DAE.Subscript> start = {};
-  output list<Integer> sliceDims = {};
+  output list<DAE.Exp> sliceDims = {};
 protected
   Integer i, j, d;
-  Option<DAE.Exp> step;
-  DAE.Exp e;
+  Option<DAE.Exp> step, dim_exp;
+  DAE.Exp e, stop;
   DAE.Subscript sub;
   list<DAE.Subscript> rest = subs;
   Boolean inBlock = false, sliced = false, ok;
 algorithm
   for dim in dims loop
     d := match dim case DAE.DIM_INTEGER() then dim.integer; case DAE.DIM_UNKNOWN() then 0; else -1; end match;
+    dim_exp := match dim case DAE.DIM_EXP() then SOME(dim.exp); else NONE(); end match;
     if listEmpty(rest) then
       sub := DAE.WHOLEDIM();
     else
@@ -2935,13 +2962,28 @@ algorithm
           inBlock := true;
           sliced := true;
           start := DAE.INDEX(DAE.ICONST(i)) :: start;
-          sliceDims := (j - i + 1) :: sliceDims;
+          sliceDims := DAE.ICONST(j - i + 1) :: sliceDims;
+        then true;
+      case DAE.SLICE(exp = DAE.RANGE(start = e as DAE.ICONST(integer = i), step = step, stop = stop))
+        guard not inBlock and i >= 1 and not Expression.isConst(stop) and Util.applyOptionOrDefault(step, Expression.isConstOne, true)
+              and atMostDimSize(stop, dim)
+        algorithm
+          inBlock := true;
+          sliced := true;
+          start := DAE.INDEX(e) :: start;
+          sliceDims := Expression.makePureBuiltinCall("max", {if i == 1 then stop else Expression.expSub(stop, DAE.ICONST(i - 1)), DAE.ICONST(0)}, DAE.T_INTEGER_DEFAULT) :: sliceDims;
         then true;
       case DAE.WHOLEDIM() guard d >= 1
         algorithm
           inBlock := true;
           start := DAE.INDEX(DAE.ICONST(1)) :: start;
-          sliceDims := d :: sliceDims;
+          sliceDims := DAE.ICONST(d) :: sliceDims;
+        then true;
+      case DAE.WHOLEDIM() guard isSome(dim_exp)
+        algorithm
+          inBlock := true;
+          start := DAE.INDEX(DAE.ICONST(1)) :: start;
+          sliceDims := Util.getOption(dim_exp) :: sliceDims;
         then true;
       else false;
     end match;
@@ -2960,6 +3002,42 @@ algorithm
     sliceDims := listReverse(sliceDims);
   end if;
 end contiguousSlice;
+
+protected function atMostDimSize
+  "Whether the integer expression e is at most the size of dim: the terms of
+   the size cancel the other terms of e and the constants left sum to at most 0."
+  input DAE.Exp e;
+  input DAE.Dimension dim;
+  output Boolean b = false;
+protected
+  list<DAE.Exp> rest = Expression.terms(e), size_terms;
+  Option<DAE.Exp> found;
+  Integer c = 0;
+  Boolean isInt;
+algorithm
+  size_terms := match dim
+    case DAE.DIM_INTEGER() then {DAE.ICONST(dim.integer)};
+    case DAE.DIM_EXP() then Expression.terms(dim.exp);
+    else {};
+  end match;
+  if listEmpty(size_terms) then
+    return;
+  end if;
+  for t in size_terms loop
+    (rest, found) := List.deleteMemberOnTrue(t, rest, ExpressionBasics.expEqual);
+    if isNone(found) then
+      rest := Expression.negate(t) :: rest;
+    end if;
+  end for;
+  for t in rest loop
+    isInt := match t case DAE.ICONST() then true; else false; end match;
+    if not isInt then
+      return;
+    end if;
+    c := c + Expression.expInt(t);
+  end for;
+  b := c <= 0;
+end atMostDimSize;
 
 public function stackArrayLength
   "The number of elements of a function's array variable that can be stored on
@@ -3116,7 +3194,7 @@ algorithm
   outContext := SimCodeFunction.JACOBIAN_CONTEXT(name, jacHT);
 end createJacContext;
 
-public function codegenExpSanityCheck "Handle some things that Susan cannot handle:
+public function codegenExpSanityCheck "Handle some things that the code generators cannot handle:
 * Expand simulation context arrays that contain variables stored in different locations...
 * We could move collapsing arrays here since it should be safer to do so when we can lookup which index a variable corresponds to...
 * Drop the boxing around calls through a function value (unboxFunctionReferenceCall).
@@ -3450,14 +3528,10 @@ end valueReferenceGreater;
 
 public function isFMUSimCode
   "True when this SimCode was built for an FMU export, so `valueReferences` --
-   what lookupVR and the FMI alias tables index -- is filled."
+   what lookupVR and the FMI alias tables index -- is filled. It is empty for a
+   model without variables."
   input SimCode.SimCode simCode;
-  output Boolean isFMU;
-algorithm
-  isFMU := match simCode.valueReferences
-    case AvlTreeCRToInt.EMPTY() then false;
-    else true;
-  end match;
+  output Boolean isFMU = not stringEmpty(simCode.fmuTargetName);
 end isFMUSimCode;
 
 public function lookupVRForRealOutputDerivative
@@ -3690,8 +3764,6 @@ public function cacheFMI3VariableAliases
    ones nested under it, which is quadratic and is what rendering an FMI 3.0
    modelDescription.xml costs: 14 of FullRobot's 24 export seconds."
   input SimCode.SimCode simCode;
-  // Susan calls this for its effect; the empty string is what it interpolates.
-  output String dummy = "";
 protected
   SimCodeVar.SimVars vars = simCode.modelInfo.vars;
   list<list<SimCodeVar.SimVar>> aliasLists =
@@ -3728,7 +3800,6 @@ end cacheFMI3VariableAliases;
 
 public function clearFMI3VariableAliases
   "Drop what cacheFMI3VariableAliases built, so the next model builds its own."
-  output String dummy = "";
 algorithm
   setGlobalRoot(Global.fmi3VariableAliasCache, NONE());
 end clearFMI3VariableAliases;
@@ -3806,7 +3877,7 @@ public function getFMI3Terminals
    has a connector-typed qualifier (identType = T_COMPLEX / T_SUBTYPE_BASIC with
    ClassInf.CONNECTOR) is a member of that connector instance. Members are grouped
    by their connector instance (the terminal), preserving the variable order. Used
-   by CodegenFMU3 to emit terminalsAndIcons.xml."
+   by FMUExport to emit terminalsAndIcons.xml."
   input SimCode.SimCode simCode;
   input Boolean scalarize "a member per array element, as in FMI 2.0 ModelVariables";
   output list<SimCode.FmiTerminal> terminals = {};
@@ -3826,7 +3897,7 @@ algorithm
   // Gather the variables that also end up in modelDescription.xml. The alias var
   // lists are included on purpose: a connector member can itself be an alias
   // (e.g. flange_a.phi == flange_b.phi == the state phi). Such a member is a real
-  // <Terminal> member and is emitted in modelDescription.xml (CodegenFMU3 writes
+  // <Terminal> member and is emitted in modelDescription.xml (FMUExport writes
   // the alias var lists into ModelVariables), so its canonical variable (`phi`) is
   // NOT the connector member and dropping the alias would lose the member entirely.
   // connectorMemberOf filters to connector members, so non-connector aliases are
@@ -3973,7 +4044,7 @@ algorithm
 end isTerminalMemberCausality;
 
 public function getFMI3VisualizationResource
-  "The <name>_visual.xml resource -d=visxml exported, or \"\" if none. CodegenFMU3
+  "The <name>_visual.xml resource -d=visxml exported, or \"\" if none. FMUExport
    emits it as the OpenModelica <Visualization> vendor annotation."
   input SimCode.SimCode simCode;
   output String resource = "";

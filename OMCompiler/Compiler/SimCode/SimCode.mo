@@ -36,19 +36,11 @@
 encapsulated package SimCode
 " file:        SimCode.mo
   package:     SimCode
-  description: Code generation using Susan templates
+  description: The input of the code generators
 
 
   The entry points to this module are the translateModel function and the
   translateFunctions function.
-
-  Except for the entry points, the only other public functions are those that
-  can be imported and called from templates.
-
-  The number of imported functions should be kept as low as possible. Today
-  some of them are needed to generate target code from templates. More careful
-  design of data structures passed to templates should reduce the number of
-  imported functions needed.
 
   Many of the functions in this module were originally copied from the Codegen
   and SimCodegen modules.
@@ -63,7 +55,6 @@ import HashTable;
 import HashTableCrILst;
 import HashTableCrIListArray;
 import HashTableCrefSimVar;
-import HpcOmSimCode;
 import SimCodeFunction;
 import SimCodeVar;
 import UnorderedSet;
@@ -141,11 +132,10 @@ end JacobianMatrix;
 
 constant JacobianMatrix emptyJacobian = JAC_MATRIX({}, {}, "", Sparsity.EMPTY(),
   {}, {}, {}, {}, {}, {}, 0, -1, 0, {}, NONE(), false, false, -1, "");
-constant PartitionData emptyPartitionData = PARTITIONDATA(-1,{},{},{});
 
 
 uniontype SimCode
-  "Root data structure containing information required for templates to
+  "Root data structure containing the information required to
   generate simulation code for a Modelica model."
   record SIMCODE
     ModelInfo modelInfo;
@@ -187,20 +177,17 @@ uniontype SimCode
     String fileNamePrefix "Prefix for all enerated C files. Usually the model name with dots replaced by underscores.";
     String fullPathPrefix "Used in FMI where files are generated in a special directory";
     String fmuTargetName "Name of FMU file <fmuTargetName>.fmu";
-    HpcOmSimCode.HpcOmData hpcomData;
     AvlTreeCRToInt.Tree valueReferences "Used in FMI";
     //maps each variable to an array of storage indices (with this information, arrays must not be unrolled) and a list for the array-dimensions
     //if the variable is not part of an array (if it is a scalar value), then the array has size 1
     HashTableCrIListArray.HashTable varToArrayIndexMapping;
-    //*** a protected section *** not exported to SimCodeTV
     HashTableCrILst.HashTable varToIndexMapping;
-    HashTableCrefToSimVar crefToSimVarHT "hidden from typeview - used by cref2simvar() for cref -> SIMVAR lookup available in templates.";
+    HashTableCrefToSimVar crefToSimVarHT "used by cref2simvar() for cref -> SIMVAR lookup";
     HashTable.HashTable crefToClockIndexHT "map variables to clock indices";
     Option<BackendMapping> backendMapping;
     //FMI 2.0 data for model structure
     Option<FmiModelStructure> modelStructure;
     Option<FmiSimulationFlags> fmiSimulationFlags;
-    PartitionData partitionData;
     Option<DaeModeData> daeModeData;
     Boolean scalarized;
     list<FmiFigure> fmiFigures "set by SimCodeUtil.addFMI3Figures for an FMI 3.0 export";
@@ -242,15 +229,6 @@ uniontype BackendMapping
   record NO_MAPPING
   end NO_MAPPING;
 end BackendMapping;
-
-public uniontype PartitionData
-  record PARTITIONDATA
-    Integer numPartitions;
-    list<list<Integer>> partitions; // which equations are assigned to the partitions
-    list<list<Integer>> activatorsForPartitions; // which activators can activate each partition
-    list<Integer> stateToActivators; // which states belong to which activator, important if various states are gathered in one partition/activator
-  end PARTITIONDATA;
-end PartitionData;
 
 uniontype DelayedExpression
   "Delayed expressions type"
@@ -768,7 +746,7 @@ end FmiTerminal;
 
 public uniontype FmiTerminalMember
   record FMI_TERMINAL_MEMBER
-    DAE.ComponentRef variable "exported variable cref; template formats it exactly as in modelDescription.xml (e.g. bus.a)";
+    DAE.ComponentRef variable "exported variable cref; written exactly as in modelDescription.xml (e.g. bus.a)";
     String memberName       "name within the terminal, e.g. a";
     String variableKind     "role of the member, derived from causality (input/output/...)";
   end FMI_TERMINAL_MEMBER;
@@ -803,7 +781,7 @@ end ParamDepEq;
 public constant ParamDeps emptyParamDeps = PARAM_DEPS(false, {}, {});
 
 /* The Documentation(figures=...) annotation resolved against the exported
-   variables; emitted by CodegenFMU3 as the OpenModelica <Figures> vendor
+   variables; emitted by FMUExport as the OpenModelica <Figures> vendor
    annotation. See SimCodeUtil.getFMI3Figures. */
 public uniontype FmiFigure
   record FMI_FIGURE

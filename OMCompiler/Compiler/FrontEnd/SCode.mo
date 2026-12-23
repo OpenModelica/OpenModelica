@@ -443,12 +443,6 @@ public uniontype Statement "The Statement type describes one algorithm statement
   end ALG_BREAK;
 
   // MetaModelica extensions
-  record ALG_FAILURE
-    list<Statement> stmts;
-    Comment comment;
-    SourceInfo info;
-  end ALG_FAILURE;
-
   record ALG_TRY
     list<Statement> body;
     list<Statement> elseBody;

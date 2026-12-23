@@ -339,7 +339,7 @@ int print_csvLineIterStats(void* voidCsvData, int size, int num,
  */
 NLS_USERDATA* initNlsUserData(DATA* data, threadData_t* threadData, int sysNumber, NONLINEAR_SYSTEM_DATA* nlsData, JACOBIAN* analyticJacobian) {
   NLS_USERDATA* userData = (NLS_USERDATA*) malloc(sizeof(NLS_USERDATA));
-  assertStreamPrint(threadData, userData != NULL, "setNlsUserData failed: userData is NULL");
+  assertStreamReturn(threadData, userData != NULL, NULL, "setNlsUserData failed: userData is NULL");
 
   userData->data = data;
   userData->threadData = threadData;
@@ -393,13 +393,13 @@ void initializeNonlinearSystemData(DATA *data, threadData_t *threadData, NONLINE
   nonlinsys->numberOfIterations = 0;
 
   /* check if residual function pointer are valid */
-  assertStreamPrint(threadData, (nonlinsys->residualFunc != NULL) || (nonlinsys->strictTearingFunctionCall != NULL), "residual function pointer is invalid");
+  assertStreamReturn(threadData, (nonlinsys->residualFunc != NULL) || (nonlinsys->strictTearingFunctionCall != NULL), , "residual function pointer is invalid");
 
   /* check if analytical jacobian is created */
   if(nonlinsys->jacobianIndex != -1)
   {
     jacobian = &(data->simulationInfo->analyticJacobians[nonlinsys->jacobianIndex]);
-    assertStreamPrint(threadData, 0 != nonlinsys->analyticalJacobianColumn, "jacobian function pointer is invalid" );
+    assertStreamReturn(threadData, 0 != nonlinsys->analyticalJacobianColumn, , "jacobian function pointer is invalid" );
     if(nonlinsys->initialAnalyticalJacobian(data, threadData, jacobian))
     {
       nonlinsys->jacobianIndex = -1;
@@ -493,7 +493,8 @@ void initializeNonlinearSystemData(DATA *data, threadData_t *threadData, NONLINE
   {
     if (initializeNLScsvData(data, nonlinsys))
     {
-      throwStreamPrint(threadData, "csvData initialization failed");
+      raiseStreamPrint(threadData, "csvData initialization failed");
+      return;
     }
     else
     {
@@ -589,7 +590,8 @@ void initializeNonlinearSystemData(DATA *data, threadData_t *threadData, NONLINE
     }
     break;
   default:
-    throwStreamPrint(threadData, "unrecognized nonlinear solver");
+    raiseStreamPrint(threadData, "unrecognized nonlinear solver");
+    return;
   }
 
   return;
@@ -748,7 +750,8 @@ void freeNonlinearSyst(DATA* data, threadData_t* threadData, NONLINEAR_SYSTEM_DA
     free(nonlinsys->solverData);
     break;
   default:
-    throwStreamPrint(threadData, "freeNonlinearSyst: Unrecognized non-linear solver method");
+    raiseStreamPrint(threadData, "freeNonlinearSyst: Unrecognized non-linear solver method");
+    return;
   }
 
   return;
@@ -863,8 +866,8 @@ void printNonLinearFinishInfo(int logName, DATA* data, NONLINEAR_SYSTEM_DATA *no
     infoStreamPrint(logName, 1, "Solution status: FAILED");
     break;
   default:
-    throwStreamPrint(NULL, "Unhandled case in printNonLinearFinishInfo");
-    break;
+    raiseStreamPrint(NULL, "Unhandled case in printNonLinearFinishInfo");
+    return;
   }
   infoStreamPrint(logName, 0, " number of iterations           : %ld", nonlinsys->numberOfIterations);
   infoStreamPrint(logName, 0, " number of function evaluations : %ld", nonlinsys->numberOfFEval);
@@ -979,11 +982,8 @@ int updateInnerEquation(RESIDUAL_USERDATA* resUserData, int sysNumber, int discr
   /* solve non continuous at discrete points*/
   if(discrete)
   {
-    data->simulationInfo->solveContinuous = 0;
+    *omc_solveContinuous(data, threadData) = 0;
   }
-
-  /* try */
-  OMC_TRY_INTERNAL(simulationJumpBuffer)
 
   /* call residual function */
   if (nonlinsys->strictTearingFunctionCall != NULL)
@@ -996,9 +996,7 @@ int updateInnerEquation(RESIDUAL_USERDATA* resUserData, int sysNumber, int discr
 
   if (!constraintViolated && !OMC_ERROR_RAISED())
     success = 1;
-  /*catch */
   if (OMC_ERROR_RAISED()) { OMC_ERROR_CLEAR(); }
-  OMC_CATCH_INTERNAL(simulationJumpBuffer)
 
   if (!success && !constraintViolated)
   {
@@ -1007,7 +1005,7 @@ int updateInnerEquation(RESIDUAL_USERDATA* resUserData, int sysNumber, int discr
 
   if(discrete)
   {
-    data->simulationInfo->solveContinuous = 1;
+    *omc_solveContinuous(data, threadData) = 1;
   }
 
   return success;
@@ -1036,45 +1034,29 @@ NLS_SOLVER_STATUS solveNLS(DATA *data, threadData_t *threadData, NONLINEAR_SYSTE
   case NLS_HYBRID:
     solverData = nonlinsys->solverData;
     nonlinsys->solverData = solverData->ordinaryData;
-    /* try */
-      OMC_TRY_INTERNAL(simulationJumpBuffer)
     solver_status = solveHybrd(data, threadData, nonlinsys);
-    /*catch */
       if (OMC_ERROR_RAISED()) { OMC_ERROR_CLEAR(); solver_status = NLS_FAILED; }
-      OMC_CATCH_INTERNAL(simulationJumpBuffer)
     nonlinsys->solverData = solverData;
     break;
   case NLS_KINSOL:
     solverData = nonlinsys->solverData;
     nonlinsys->solverData = solverData->ordinaryData;
-    /* try */
-      OMC_TRY_INTERNAL(simulationJumpBuffer)
     solver_status = nlsKinsolSolve(data, threadData, nonlinsys);
-    /*catch */
       if (OMC_ERROR_RAISED()) { OMC_ERROR_CLEAR(); solver_status = NLS_FAILED; }
-      OMC_CATCH_INTERNAL(simulationJumpBuffer)
     nonlinsys->solverData = solverData;
     break;
   case NLS_KINSOL_B:
     solverData = nonlinsys->solverData;
     nonlinsys->solverData = solverData->ordinaryData;
-    /* try */
-      OMC_TRY_INTERNAL(simulationJumpBuffer)
     solver_status = B_nlsKinsolSolve(data, threadData, nonlinsys);
-    /*catch */
       if (OMC_ERROR_RAISED()) { OMC_ERROR_CLEAR(); solver_status = NLS_FAILED; }
-      OMC_CATCH_INTERNAL(simulationJumpBuffer)
     nonlinsys->solverData = solverData;
     break;
   case NLS_NEWTON:
     solverData = nonlinsys->solverData;
     nonlinsys->solverData = solverData->ordinaryData;
-    /* try */
-      OMC_TRY_INTERNAL(simulationJumpBuffer)
     solver_status = solveNewton(data, threadData, nonlinsys);
-    /*catch */
       if (OMC_ERROR_RAISED()) { OMC_ERROR_CLEAR(); solver_status = NLS_FAILED; }
-      OMC_CATCH_INTERNAL(simulationJumpBuffer)
     /* check if solution process was successful, if not use alternative tearing set if available (dynamic tearing)*/
     if (solver_status != NLS_SOLVED && casualTearingSet){
       debugString(OMC_LOG_DT, "Solving the casual tearing set failed! Now the strict tearing set is used.");
@@ -1093,8 +1075,6 @@ NLS_SOLVER_STATUS solveNLS(DATA *data, threadData_t *threadData, NONLINEAR_SYSTE
     mixedSolverData = nonlinsys->solverData;
     nonlinsys->solverData = mixedSolverData->newtonHomotopyData;
 
-    /* try */
-      OMC_TRY_INTERNAL(simulationJumpBuffer)
     solver_status = solveHomotopy(data, threadData, nonlinsys);
 
     /* check if solution process was successful, if not use alternative tearing set if available (dynamic tearing)*/
@@ -1117,13 +1097,12 @@ NLS_SOLVER_STATUS solveNLS(DATA *data, threadData_t *threadData, NONLINEAR_SYSTE
       nonlinsys->getIterationVars(data, nonlinsys->nlsx);
     }
 
-    /*catch */
       if (OMC_ERROR_RAISED()) { OMC_ERROR_CLEAR(); solver_status = NLS_FAILED; }
-      OMC_CATCH_INTERNAL(simulationJumpBuffer)
     nonlinsys->solverData = mixedSolverData;
     break;
   default:
-    throwStreamPrint(threadData, "unrecognized nonlinear solver");
+    raiseStreamPrint(threadData, "unrecognized nonlinear solver");
+    return NLS_FAILED;
   }
 
   return solver_status;
@@ -1165,7 +1144,8 @@ NLS_SOLVER_STATUS solveWithInitHomotopy(DATA *data, threadData_t *threadData, NO
     nonlinsys->solverData = mixedSolverData;
     break;
   default:
-    throwStreamPrint(threadData, "unrecognized nonlinear solver");
+    raiseStreamPrint(threadData, "unrecognized nonlinear solver");
+    return NLS_FAILED;
   }
 
   return success;
@@ -1181,8 +1161,8 @@ NLS_SOLVER_STATUS solveWithInitHomotopy(DATA *data, threadData_t *threadData, NO
  */
 int solve_nonlinear_system(DATA *data, threadData_t *threadData, int sysNumber)
 {
-  assertStreamPrint(NULL, NULL != threadData, "threadData is NULL. Something went horribly wrong!");
-  assertStreamPrint(threadData, NULL != data, "data is NULL. Something went horribly wrong!");
+  assertStreamReturn(NULL, NULL != threadData, -1, "threadData is NULL. Something went horribly wrong!");
+  assertStreamReturn(threadData, NULL != data, -1, "data is NULL. Something went horribly wrong!");
 
   RESIDUAL_USERDATA resUserData = {.data=data, .threadData=threadData, .solverData=NULL};
   int saveJumpState, constraintsSatisfied;
@@ -1209,8 +1189,8 @@ int solve_nonlinear_system(DATA *data, threadData_t *threadData, int sysNumber)
   kinsol = (nonlinsys->nlsMethod == NLS_KINSOL) || (nonlinsys->nlsMethod == NLS_KINSOL_B);
 
   /* enable to avoid division by zero */
-  data->simulationInfo->noThrowDivZero = 1;
-  data->simulationInfo->solveContinuous = 1;
+  *omc_noThrowDivZero(data, threadData) = 1;
+  *omc_solveContinuous(data, threadData) = 1;
 
   /* performance measurement */
   rt_ext_tp_tick(&nonlinsys->totalTimeClock);
@@ -1240,9 +1220,6 @@ int solve_nonlinear_system(DATA *data, threadData_t *threadData, int sysNumber)
   printNonLinearInitialInfo(OMC_LOG_NLS, data, nonlinsys);
 
 
-  /* try */
-  OMC_TRY_INTERNAL(simulationJumpBuffer)
-
   /* Improve start values with newton diagnostics method */
   if(omc_useStream[OMC_LOG_NLS_NEWTON_DIAGNOSTICS] && data->simulationInfo->initial) {
     EQUATION_INFO eqInfo = modelInfoGetEquation(&data->modelData->modelDataXml, nonlinsys->equationIndex);
@@ -1254,14 +1231,9 @@ int solve_nonlinear_system(DATA *data, threadData_t *threadData, int sysNumber)
     }
   }
 
-  /*catch */
   if (OMC_ERROR_RAISED()) { OMC_ERROR_CLEAR(); }
-  OMC_CATCH_INTERNAL(simulationJumpBuffer)
 
 
-
-  /* try */
-  OMC_TRY_INTERNAL(simulationJumpBuffer)
 
   // TODO: refactor this logic
 
@@ -1411,9 +1383,7 @@ int solve_nonlinear_system(DATA *data, threadData_t *threadData, int sysNumber)
   /* handle asserts */
   threadData->currentErrorStage = saveJumpState;
 
-  /*catch */
   if (OMC_ERROR_RAISED()) { OMC_ERROR_CLEAR(); }
-  OMC_CATCH_INTERNAL(simulationJumpBuffer)
 
   messageClose(OMC_LOG_NLS_EXTRAPOLATE);
   /* update value list database */
@@ -1427,8 +1397,8 @@ int solve_nonlinear_system(DATA *data, threadData_t *threadData, int sysNumber)
 
 
   /* enable to avoid division by zero */
-  data->simulationInfo->noThrowDivZero = 0;
-  data->simulationInfo->solveContinuous = 0;
+  *omc_noThrowDivZero(data, threadData) = 0;
+  *omc_solveContinuous(data, threadData) = 0;
 
   /* performance measurement and statistics */
   nonlinsys->totalTime += rt_ext_tp_tock(&(nonlinsys->totalTimeClock));
@@ -1447,7 +1417,10 @@ int solve_nonlinear_system(DATA *data, threadData_t *threadData, int sysNumber)
     );
   }
   res = check_nonlinear_solution(data, 1, sysNumber);
-  data->simulationInfo->lambda = originalLambda;
+  /* Tasks of a parallel evaluation all read lambda: do not take its cache line for nothing. */
+  if (data->simulationInfo->lambda != originalLambda) {
+    data->simulationInfo->lambda = originalLambda;
+  }
 
   if (!nonlinsys->logActive) {
     reactivateLogging();
@@ -1513,9 +1486,9 @@ int check_nonlinear_solution(DATA *data, int printFailingSystems, int sysNumber)
     }
 
     start_buffer = (char*) malloc(buff_size * sizeof(char));
-    assertStreamPrint(NULL, start_buffer != NULL, "Out of memory.");
+    assertStreamReturn(NULL, start_buffer != NULL, -1, "Out of memory.");
     nominal_buffer = (char*) malloc(buff_size * sizeof(char));
-    assertStreamPrint(NULL, nominal_buffer != NULL, "Out of memory.");
+    assertStreamReturn(NULL, nominal_buffer != NULL, -1, "Out of memory.");
     for(j=0; j<modelInfoGetEquation(&data->modelData->modelDataXml, (nonlinsys[i]).equationIndex).numVar; ++j)
     {
       int done=0;

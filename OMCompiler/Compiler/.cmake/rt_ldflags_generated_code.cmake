@@ -7,11 +7,11 @@
 if(MSVC)
   # link.exe takes file names, not -l, and has no -lm/-lgfortran/-lstdc++.
   # OpenModelicaRuntimeC is static and already inside SimulationRuntimeC.dll.
-  set(RT_LDFLAGS_GENERATED_CODE "OpenModelicaRuntimeC.lib libopenblas.lib pthreadVC3.lib")
+  set(RT_LDFLAGS_GENERATED_CODE "OpenModelicaRuntimeC.lib libopenblas.lib")
   # zlib for the minizip in fmilib, which FMU import links.
-  set(RT_LDFLAGS_GENERATED_CODE_SIM "SimulationRuntimeC.lib zlib.lib libopenblas.lib pthreadVC3.lib")
-  set(RT_LDFLAGS_GENERATED_CODE_SIM_RUST "SimulationRuntimeRust.lib zlib.lib libopenblas.lib pthreadVC3.lib")
-  set(RT_LDFLAGS_GENERATED_CODE_SOURCE_FMU "libopenblas.lib pthreadVC3.lib")
+  set(RT_LDFLAGS_GENERATED_CODE_SIM "SimulationRuntimeC.lib zlib.lib libopenblas.lib")
+  set(RT_LDFLAGS_GENERATED_CODE_SIM_RUST "SimulationRuntimeRust.lib zlib.lib libopenblas.lib")
+  set(RT_LDFLAGS_GENERATED_CODE_SOURCE_FMU "libopenblas.lib")
 elseif(MINGW)
   set(RT_LDFLAGS_GENERATED_CODE " -lOpenModelicaRuntimeC -lopenblas -lm -lpthread")
   # -Wl,--allow-multiple-definition: SimulationRuntimeC.dll and OpenModelicaRuntimeC.dll
@@ -53,7 +53,8 @@ endif()
 # needs the gcov runtime too. Linking a *shared* instrumented runtime is fine
 # on its own (libgcov is already inside it), but a static one would otherwise
 # fail with undefined references to __gcov_*/llvm_gcda_*. Harmless where it is
-# not needed.
+# not needed. The lld of --simCodeTarget=cranelift does not take --coverage and
+# links OM_COVERAGE_LINK_LIBRARIES instead.
 if(OM_ENABLE_COVERAGE)
   foreach(_flags RT_LDFLAGS_GENERATED_CODE
                  RT_LDFLAGS_GENERATED_CODE_SIM
@@ -61,4 +62,5 @@ if(OM_ENABLE_COVERAGE)
                  RT_LDFLAGS_GENERATED_CODE_SOURCE_FMU)
     string(APPEND ${_flags} " --coverage ")
   endforeach()
+  string(APPEND RT_LDFLAGS_GENERATED_CODE_SIM "${OM_COVERAGE_LINK_LIBRARIES} ")
 endif()

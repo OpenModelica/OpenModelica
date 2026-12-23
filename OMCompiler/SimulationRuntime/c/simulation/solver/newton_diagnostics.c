@@ -86,10 +86,10 @@ double** MatMult( unsigned rA, unsigned cArB, unsigned cB, double** A, double** 
   // Matrix multiplication A[rA][cArB] * B[cArB][cB] = C[rA][cB]
 
   double** C = (double**)malloc(rA * sizeof(double*));
-  assertStreamPrint(NULL, NULL != C, "out of memory");
+  assertStreamReturn(NULL, NULL != C, NULL, "out of memory");
   for (unsigned i = 0; i < rA; i++) {
     C[i] = (double*)malloc(cB * sizeof(double));
-    assertStreamPrint(NULL, NULL != C[i], "out of memory");
+    assertStreamReturn(NULL, NULL != C[i], NULL, "out of memory");
   }
 
   for (unsigned i = 0; i < rA; i++) {
@@ -115,10 +115,10 @@ double** getJacobian( DATA* data, threadData_t *threadData, NONLINEAR_SYSTEM_DAT
 
   // Allocate memory for fx (m * m matrix)
   double** fx = (double**)malloc(m * sizeof(double*)); // freed by the caller
-  assertStreamPrint(threadData, NULL != fx, "out of memory");
+  assertStreamReturn(threadData, NULL != fx, NULL, "out of memory");
   for (i = 0; i < m; i++) {
     fx[i] = (double*)malloc(m * sizeof(double)); // freed by the caller
-    assertStreamPrint(threadData, NULL != fx[i], "out of memory");
+    assertStreamReturn(threadData, NULL != fx[i], NULL, "out of memory");
   }
 
   // Order of Jacobian elements:
@@ -131,7 +131,7 @@ double** getJacobian( DATA* data, threadData_t *threadData, NONLINEAR_SYSTEM_DAT
     jacobian = &(data->simulationInfo->analyticJacobians[systemData->jacobianIndex]);
 
     jac = (modelica_real*) calloc(jacobian->sizeRows * jacobian->sizeCols, sizeof(modelica_real));
-    assertStreamPrint(threadData, NULL != jac, "out of memory");
+    assertStreamReturn(threadData, NULL != jac, NULL, "out of memory");
 
     /* call generic dense Jacobian */
     evalJacobian(data, threadData, jacobian, NULL, jac, TRUE);
@@ -144,7 +144,7 @@ double** getJacobian( DATA* data, threadData_t *threadData, NONLINEAR_SYSTEM_DAT
     free(jac);
 
   } else {
-    assertStreamPrint(threadData, FALSE, "NEWTON_DIAGNOSTICS: numeric jacobian not yet supported.");
+    assertStreamReturn(threadData, FALSE, NULL, "NEWTON_DIAGNOSTICS: numeric jacobian not yet supported.");
   }
 
   return fx;
@@ -160,7 +160,7 @@ double* getFirstNewtonStep( unsigned m, double* f, double** fx)
 
   // Allocate memory for Newton steps
   double* dx = (double*)malloc(m * sizeof(double));
-  assertStreamPrint(NULL, NULL != dx, "out of memory");
+  assertStreamReturn(NULL, NULL != dx, NULL, "out of memory");
 
   // Variables for Lapack routines
   int N = m;                           // number of rows and columns of Jacobian
@@ -168,13 +168,13 @@ double* getFirstNewtonStep( unsigned m, double* f, double** fx)
   int LDA = N;
   int LDB = N;
   int* ipiv = (int*)malloc(N* sizeof(int));
-  assertStreamPrint(NULL, NULL != ipiv, "out of memory");
+  assertStreamReturn(NULL, NULL != ipiv, NULL, "out of memory");
   int info;
 
   double* a = (double*)malloc( LDA * N * sizeof(double));
-  assertStreamPrint(NULL, NULL != a, "out of memory");
+  assertStreamReturn(NULL, NULL != a, NULL, "out of memory");
   double* b = (double*)malloc( LDB * NRHS * sizeof(double));
-  assertStreamPrint(NULL, NULL != b, "out of memory");
+  assertStreamReturn(NULL, NULL != b, NULL, "out of memory");
 
   unsigned i, j;
 
@@ -248,26 +248,26 @@ double*** getHessian( DATA* data, threadData_t *threadData, unsigned sysNumber, 
 
   // Allocate memory for Hessian fxx (m * m * m doubles)
   double*** fxx = (double***)malloc(m * sizeof(double**));
-  assertStreamPrint(NULL, NULL != fxx, "out of memory");
+  assertStreamReturn(NULL, NULL != fxx, NULL, "out of memory");
   for (i = 0; i < m; i++) {
     fxx[i] = (double**)malloc(m * sizeof(double*));
-    assertStreamPrint(NULL, NULL != fxx[i], "out of memory");
+    assertStreamReturn(NULL, NULL != fxx[i], NULL, "out of memory");
     for (j = 0; j < m; j++) {
       fxx[i][j] = (double*)malloc(m * sizeof(double));
-      assertStreamPrint(NULL, NULL != fxx[i][j], "out of memory");
+      assertStreamReturn(NULL, NULL != fxx[i][j], NULL, "out of memory");
     }
   }
 
   // Allocate memory for Jacobians
   double** fxPls = (double**)malloc(m * sizeof(double*));
-  assertStreamPrint(NULL, NULL != fxPls, "out of memory");
+  assertStreamReturn(NULL, NULL != fxPls, NULL, "out of memory");
   double** fxMin = (double**)malloc(m * sizeof(double*));
-  assertStreamPrint(NULL, NULL != fxMin, "out of memory");
+  assertStreamReturn(NULL, NULL != fxMin, NULL, "out of memory");
   for (i = 0; i < m; i++) {
     fxPls[i] = (double*)malloc(m * sizeof(double));
-    assertStreamPrint(NULL, NULL != fxPls[i], "out of memory");
+    assertStreamReturn(NULL, NULL != fxPls[i], NULL, "out of memory");
     fxMin[i] = (double*)malloc(m * sizeof(double));
-    assertStreamPrint(NULL, NULL != fxMin[i], "out of memory");
+    assertStreamReturn(NULL, NULL != fxMin[i], NULL, "out of memory");
   }
 
   // ----------------------------------------------- Debug -------------------------------------------------
@@ -363,13 +363,13 @@ double*** calcGamma( unsigned m, unsigned p, unsigned q, unsigned* n_idx,
 
   // Allocate memory for Gamma_ijk (p * q * q doubles)
   double*** Gamma_ijk = (double***)malloc(p * sizeof(double**));
-  assertStreamPrint(NULL, NULL != Gamma_ijk, "out of memory");
+  assertStreamReturn(NULL, NULL != Gamma_ijk, NULL, "out of memory");
   for (i = 0; i < p; i++) {
     Gamma_ijk[i] = (double**)malloc(q * sizeof(double*));
-    assertStreamPrint(NULL, NULL != Gamma_ijk[i], "out of memory");
+    assertStreamReturn(NULL, NULL != Gamma_ijk[i], NULL, "out of memory");
     for (j = 0; j < q; j++) {
       Gamma_ijk[i][j] = (double*)malloc(q * sizeof(double));
-      assertStreamPrint(NULL, NULL != Gamma_ijk[i][j], "out of memory");
+      assertStreamReturn(NULL, NULL != Gamma_ijk[i][j], NULL, "out of memory");
     }
   }
 
@@ -413,28 +413,28 @@ double* calcAlpha( DATA* data, threadData_t* threadData, unsigned sysNumber, uns
 
   // Allocate memory for alpha (p doubles)
   double* alpha = (double*)malloc(p * sizeof(double));
-  assertStreamPrint(NULL, NULL != alpha, "out of memory");
+  assertStreamReturn(NULL, NULL != alpha, NULL, "out of memory");
 
   // Get damped guess x1_star for second iteration step
   double* x1_star = (double*)malloc(m * sizeof(double));
-  assertStreamPrint(NULL, NULL != x1_star, "out of memory");
+  assertStreamReturn(NULL, NULL != x1_star, NULL, "out of memory");
   for (j = 0; j < m; j++)
     x1_star[j] = x[j] + lambda * dx[j];
 
   // Calculate residuals f_x1_star for damped guess x1_star
   double* f_x1_star = (double*)malloc(m * sizeof(double));
-  assertStreamPrint(NULL, NULL != f_x1_star, "out of memory");
+  assertStreamReturn(NULL, NULL != f_x1_star, NULL, "out of memory");
   systemData->residualFunc(&resUserData, x1_star, f_x1_star, (int*)&systemData->size);
 
   // For each non-linear independent get w1_star - w0
   double* w1_star_w0 = (double*)malloc(q * sizeof(double));
-  assertStreamPrint(NULL, NULL != w1_star_w0, "out of memory");
+  assertStreamReturn(NULL, NULL != w1_star_w0, NULL, "out of memory");
   for (j = 0; j < q; j++)
     w1_star_w0[j] = lambda * dx[w_idx[j]];
 
   // Calculate alpha for each non-linear equation i
   double* w_times_fww_w0 = (double*)malloc(q * sizeof(double));
-  assertStreamPrint(NULL, NULL != w_times_fww_w0, "out of memory");
+  assertStreamReturn(NULL, NULL != w_times_fww_w0, NULL, "out of memory");
 
   for (i = 0; i < p; i++) {
     // Vector w_times_fww_w0 = (w1_star - w0)' * fww_w0  (1 x q * q x q --> 1 x q vector)
@@ -479,7 +479,7 @@ double** getInvJacobian( unsigned m, double** fx)
 
   // Intialize inverse a with fx
   double* a = (double*)malloc(m * m * sizeof(double));
-  assertStreamPrint(NULL, NULL != a, "out of memory");
+  assertStreamReturn(NULL, NULL != a, NULL, "out of memory");
   for (i = 0; i < m; i++)
     for (j = 0; j < m; j++)
       a[m*i+j] = fx[j][i];
@@ -488,10 +488,10 @@ double** getInvJacobian( unsigned m, double** fx)
   int N = m;
   int LWORK = N * N;
   int* ipiv = (int*)malloc(N * sizeof(int));
-  assertStreamPrint(NULL, NULL != ipiv, "out of memory");
+  assertStreamReturn(NULL, NULL != ipiv, NULL, "out of memory");
   int info;
   double* WORK = (double*)malloc(LWORK * sizeof(double));
-  assertStreamPrint(NULL, NULL != WORK, "out of memory");
+  assertStreamReturn(NULL, NULL != WORK, NULL, "out of memory");
 
   // Call Lapack function dgetrf to compute the LU factorization of fx
   dgetrf_(&N, &N, a, &N, ipiv, &info);
@@ -505,10 +505,10 @@ double** getInvJacobian( unsigned m, double** fx)
 
   // Return two dimensional array
   double** inv_fx = (double**)malloc(m * sizeof(double*));
-  assertStreamPrint(NULL, NULL != inv_fx, "out of memory");
+  assertStreamReturn(NULL, NULL != inv_fx, NULL, "out of memory");
   for (i = 0; i < m; i++) {
     inv_fx[i] = (double*)malloc(m * sizeof(double));
-    assertStreamPrint(NULL, NULL != inv_fx[i], "out of memory");
+    assertStreamReturn(NULL, NULL != inv_fx[i], NULL, "out of memory");
   }
   for (i = 0; i < m; i++)
     for (j = 0; j < m; j++)
@@ -543,10 +543,10 @@ double** calcSigma( unsigned m, unsigned q, unsigned* w_idx,
 
   // Get matrix H[i] = (x1 - x0)' * fxx = dx' * fxx (1 x m * m x m matrix --> m vector)
   double** H_i = (double**)malloc(m * sizeof(double*)); // m functions * m vectors --> m x m matrix
-  assertStreamPrint(NULL, NULL != H_i, "out of memory");
+  assertStreamReturn(NULL, NULL != H_i, NULL, "out of memory");
   for (i = 0; i < m; i++) {
     H_i[i] = (double*)malloc(m * sizeof(double));
-    assertStreamPrint(NULL, NULL != H_i[i], "out of memory");
+    assertStreamReturn(NULL, NULL != H_i[i], NULL, "out of memory");
   }
   for (i = 0; i < m; i++) {
     for (j = 0; j < m; j++) {
@@ -566,10 +566,10 @@ double** calcSigma( unsigned m, unsigned q, unsigned* w_idx,
 
   // Extract matrix tmp2 from tmp1 for only non-linears (q x q matrix)
   double** tmp2 = (double**)malloc(q * sizeof(double*));
-  assertStreamPrint(NULL, NULL != tmp2, "out of memory");
+  assertStreamReturn(NULL, NULL != tmp2, NULL, "out of memory");
   for (i = 0; i < q; i++) {
     tmp2[i] = (double*)malloc(q * sizeof(double));
-    assertStreamPrint(NULL, NULL != tmp2[i], "out of memory");
+    assertStreamReturn(NULL, NULL != tmp2[i], NULL, "out of memory");
   }
   for (i = 0; i < q; i++)
     for (j = 0; j < q; j++)
@@ -578,10 +578,10 @@ double** calcSigma( unsigned m, unsigned q, unsigned* w_idx,
 
   // Create a q x q matrix wDiag with w1 - w0 = dx[w_idx] on diagonal
   double** wDiag = (double**)malloc(q * sizeof(double*));
-  assertStreamPrint(NULL, NULL != wDiag, "out of memory");
+  assertStreamReturn(NULL, NULL != wDiag, NULL, "out of memory");
   for (i = 0; i < q; i++) {
     wDiag[i] = (double*)malloc(q * sizeof(double));
-    assertStreamPrint(NULL, NULL != wDiag[i], "out of memory");
+    assertStreamReturn(NULL, NULL != wDiag[i], NULL, "out of memory");
   }
   for (i = 0; i < q; i++) {
     for (j = 0; j < q; j++)
@@ -687,29 +687,29 @@ void PrintResults( DATA* data, unsigned sysNumber, unsigned m, unsigned p, unsig
           idx_largest_G_i, idx_largest_G_j, idx_largest_G_k;
 
   unsigned* alpha_checked = (unsigned*)malloc(p * sizeof(unsigned));
-  assertStreamPrint(NULL, NULL != alpha_checked, "out of memory");
+  assertStreamReturn(NULL, NULL != alpha_checked, , "out of memory");
   unsigned* Sigma_checked = (unsigned*)malloc(q * sizeof(unsigned));
-  assertStreamPrint(NULL, NULL != Sigma_checked, "out of memory");
+  assertStreamReturn(NULL, NULL != Sigma_checked, , "out of memory");
   unsigned*** Gamma_checked = (unsigned***)malloc(p * sizeof(unsigned**));
-  assertStreamPrint(NULL, NULL != Gamma_checked, "out of memory");
+  assertStreamReturn(NULL, NULL != Gamma_checked, , "out of memory");
   for (i = 0; i < p; i++) {
     Gamma_checked[i] = (unsigned**)malloc(q * sizeof(unsigned*));
-    assertStreamPrint(NULL, NULL != Gamma_checked[i], "out of memory");
+    assertStreamReturn(NULL, NULL != Gamma_checked[i], , "out of memory");
     for (j = 0; j < q; j++) {
       Gamma_checked[i][j] = (unsigned*)malloc(q * sizeof(unsigned));
-      assertStreamPrint(NULL, NULL != Gamma_checked[i][j], "out of memory");
+      assertStreamReturn(NULL, NULL != Gamma_checked[i][j], , "out of memory");
     }
   }
   unsigned* index_alpha = (unsigned*)malloc((p * q * q + m) * sizeof(unsigned));
-  assertStreamPrint(NULL, NULL != index_alpha, "out of memory");
+  assertStreamReturn(NULL, NULL != index_alpha, , "out of memory");
   unsigned* index_Sigma = (unsigned*)malloc((p * q * q + m) * sizeof(unsigned));
-  assertStreamPrint(NULL, NULL != index_Sigma, "out of memory");
+  assertStreamReturn(NULL, NULL != index_Sigma, , "out of memory");
   unsigned* index_Gamma_i = (unsigned*)malloc((p * q * q + m) * sizeof(unsigned));
-  assertStreamPrint(NULL, NULL != index_Gamma_i, "out of memory");
+  assertStreamReturn(NULL, NULL != index_Gamma_i, , "out of memory");
   unsigned* index_Gamma_j = (unsigned*)malloc((p * q * q + m) * sizeof(unsigned));
-  assertStreamPrint(NULL, NULL != index_Gamma_j, "out of memory");
+  assertStreamReturn(NULL, NULL != index_Gamma_j, , "out of memory");
   unsigned* index_Gamma_k = (unsigned*)malloc((p * q * q + m) * sizeof(unsigned));
-  assertStreamPrint(NULL, NULL != index_Gamma_k, "out of memory");
+  assertStreamReturn(NULL, NULL != index_Gamma_k, , "out of memory");
 
   // Initialize tmp arrays for sorting
   for (i = 0; i < p; i++) {
@@ -786,7 +786,7 @@ void PrintResults( DATA* data, unsigned sysNumber, unsigned m, unsigned p, unsig
   infoStreamPrint(OMC_LOG_NLS_NEWTON_DIAGNOSTICS, 1, "By variable");
 
   unsigned* printedIdx = (unsigned*)malloc(2 * n_gt_eps * sizeof(unsigned));
-  assertStreamPrint(NULL, NULL != printedIdx, "out of memory");
+  assertStreamReturn(NULL, NULL != printedIdx, , "out of memory");
   unsigned nPrinted = 0;
   infoStreamPrint(OMC_LOG_NLS_NEWTON_DIAGNOSTICS, 0, "Var no.  Var name                                  Initial guess  max(Gamma,sigma)");
   infoStreamPrint(OMC_LOG_NLS_NEWTON_DIAGNOSTICS, 0, "-------  ----------------------------------------  -------------  ----------------");
@@ -991,23 +991,18 @@ unsigned* getNonlinearEqns( DATA* data, threadData_t* threadData, unsigned sysNu
 
   // Calculate x1 from NewtonFirstStep data dx
   double* x1 = (double*)malloc(m * sizeof(double));
-  assertStreamPrint(NULL, NULL != x1, "out of memory");
+  assertStreamReturn(NULL, NULL != x1, NULL, "out of memory");
   for (i = 0; i < m; ++i)
     x1[i] = x0[i] + *lambda * dx[i];
 
   modelica_boolean failed = TRUE;
   double* f_x1 = (double*)malloc(m * sizeof(double));
-  assertStreamPrint(NULL, NULL != f_x1, "out of memory");
-
-  // Try
-  OMC_TRY_INTERNAL(simulationJumpBuffer)
+  assertStreamReturn(NULL, NULL != f_x1, NULL, "out of memory");
 
   // Calculate residuals f_x1 for x1
   systemData->residualFunc(&resUserData, x1, f_x1, (int*)&systemData->size);
 
-  // Catch
   if (OMC_ERROR_RAISED()) { OMC_ERROR_CLEAR(); } else { failed = FALSE; }
-  OMC_CATCH_INTERNAL(simulationJumpBuffer)
 
   // Lower the dampening factor until the function call succeeds
   while (failed) {
@@ -1022,12 +1017,10 @@ unsigned* getNonlinearEqns( DATA* data, threadData_t* threadData, unsigned sysNu
       x1[i] = x0[i] + *lambda * dx[i];
 
     // Retry the function call
-    OMC_TRY_INTERNAL(simulationJumpBuffer)
 
     systemData->residualFunc(&resUserData, x1, f_x1, (int*)&systemData->size);
 
     if (OMC_ERROR_RAISED()) { OMC_ERROR_CLEAR(); } else { failed = FALSE; }
-    OMC_CATCH_INTERNAL(simulationJumpBuffer)
   }
 
   // Count number of nonlinear functions, i.e. all functions satifying: |f(x1)| > eps
@@ -1040,7 +1033,7 @@ unsigned* getNonlinearEqns( DATA* data, threadData_t* threadData, unsigned sysNu
   unsigned* n_idx = NULL;
   if (*p > 0) {
     n_idx = (unsigned*)malloc(*p * sizeof(unsigned));
-    assertStreamPrint(NULL, NULL != n_idx, "out of memory");
+    assertStreamReturn(NULL, NULL != n_idx, NULL, "out of memory");
     unsigned n = 0;
     for (i = 0; i < m; ++i)
       if (fabs(f_x1[i] + ((*lambda) - 1)*f_x0[i]) > eps)
@@ -1063,7 +1056,7 @@ unsigned* getNonlinearVars( unsigned m, double*** fxx, unsigned* q)
 
   // Allocate memory for indicator of value of column j != 0
   unsigned* aValueOfColumn_gt_0 = (unsigned*)malloc(m * sizeof(unsigned));
-  assertStreamPrint(NULL, NULL != aValueOfColumn_gt_0, "out of memory");
+  assertStreamReturn(NULL, NULL != aValueOfColumn_gt_0, NULL, "out of memory");
 
   // Initialize indicator of value of column j != 0
   for (j = 0; j < m; j++)
@@ -1085,7 +1078,7 @@ unsigned* getNonlinearVars( unsigned m, double*** fxx, unsigned* q)
   unsigned *w_idx = NULL;
   if (*q > 0) {
     w_idx = (unsigned*)malloc(*q * sizeof(unsigned));
-    assertStreamPrint(NULL, NULL != w_idx, "out of memory");
+    assertStreamReturn(NULL, NULL != w_idx, NULL, "out of memory");
     unsigned n = 0;
     for (j = 0; j < m; j++)
       if (aValueOfColumn_gt_0[j] == 1)
@@ -1106,7 +1099,7 @@ unsigned* getLinearVars( unsigned m, unsigned q, unsigned *w_idx )
 
   if (m > q) {
     z_idx = (unsigned*)malloc((m - q) * sizeof(unsigned));
-    assertStreamPrint(NULL, NULL != z_idx, "out of memory");
+    assertStreamReturn(NULL, NULL != z_idx, NULL, "out of memory");
     j = 0;
     for (i = 0; i < m; i++) {
       i_in_w = 0;
@@ -1187,9 +1180,9 @@ void newtonDiagnostics(DATA* data, threadData_t *threadData, int sysNumber)
 
   // Store all dependents in "x0" and function values as function of x0 in f
   double* x0 = (double*)malloc(m * sizeof(double));
-  assertStreamPrint(NULL, NULL != x0, "out of memory");
+  assertStreamReturn(NULL, NULL != x0, , "out of memory");
   double* f  = (double*)malloc(m * sizeof(double));
-  assertStreamPrint(NULL, NULL != f, "out of memory");
+  assertStreamReturn(NULL, NULL != f, , "out of memory");
   for( i = 0; i < m; i++) {
     x0[i] = systemData->nlsx[i];
     f[i]  = systemData->resValues[i];

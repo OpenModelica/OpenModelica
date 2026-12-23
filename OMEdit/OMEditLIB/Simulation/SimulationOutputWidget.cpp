@@ -52,6 +52,7 @@
 #include "SimulationDialog.h"
 #include "TransformationalDebugger/TransformationsWidget.h"
 #include "Plotting/VariablesWidget.h"
+#include "omedit_config.h"
 
 #include <QApplication>
 #include <QObject>
@@ -292,7 +293,12 @@ SimulationOutputWidget::SimulationOutputWidget(SimulationOptions simulationOptio
     mpGeneratedFilesTabWidget->addTab(mpSimulationOutputTextBrowser, Helper::output);
   }
   mpGeneratedFilesTabWidget->setTabEnabled(1, false);
-  mGeneratedFilesList << "%1.makefile";
+  mpTimesTreeWidget = new QTreeWidget;
+  mpTimesTreeWidget->setRootIsDecorated(false);
+  mpTimesTreeWidget->setHeaderLabels({tr("Phase"), tr("Time [s]")});
+  mpGeneratedFilesTabWidget->addTab(mpTimesTreeWidget, tr("Times"));
+  updateTimes();
+  mGeneratedFilesList << "%1.makefile" << "%1.lld.rsp";
   // cpp-runtime generated files
   if (simulationOptions.getTargetLanguage().compare("Cpp") == 0) {
     mGeneratedFilesList << "OMCpp%1.cpp"
@@ -564,6 +570,11 @@ void SimulationOutputWidget::runWasmJitSimulation(const QString &simulationParam
   const bool ok = !resultFile.isEmpty();
   mWasmJitSimulationSucceeded = ok && !mWasmJitCancelled;
   mSimulationStandardOutput = messages;
+  const QRegularExpressionMatch timeSimulation = QRegularExpression("timeSimulation = ([^,\\s]+)").match(simulationResult);
+  if (timeSimulation.hasMatch()) {
+    mSimulationTime = timeSimulation.captured(1).toDouble();
+    updateTimes();
+  }
 #if defined(__EMSCRIPTEN__)
   // The transformational debugger ("Debug more") reads <model>_info.json from the
   // page MEMFS. omc writes it only under -d=infoXmlOperations, and without it the
@@ -670,6 +681,28 @@ void SimulationOutputWidget::embeddedServerInitialized()
  */
 void SimulationOutputWidget::compileModel()
 {
+#if defined(_WIN32)
+  const QString exeSuffix(".exe"), lldFlavor("link");
+#elif defined(__APPLE__)
+  const QString exeSuffix, lldFlavor("darwin");
+#else
+  const QString exeSuffix, lldFlavor("gnu");
+#endif
+  const QString lldResponseFile = mSimulationOptions.getOutputFileName() + ".lld.rsp";
+  const bool linkWithLld = mSimulationOptions.isLinkedWithLld()
+                           && QFile::exists(QString("%1/%2").arg(mSimulationOptions.getWorkingDirectory(), lldResponseFile));
+  const QString libDir = QString("%1/lib/%2/omc").arg(Helper::OpenModelicaHome, HOST_SHORT);
+  if (linkWithLld) {
+    // The executable is a launcher that loads the shared library lld writes.
+    QFile launcher(QString("%1/omc_launcher%2").arg(libDir, exeSuffix));
+    const QString executable = QString("%1/%2%3").arg(mSimulationOptions.getWorkingDirectory(), mSimulationOptions.getOutputFileName(), exeSuffix);
+    QFile::remove(executable);
+    if (!launcher.copy(executable)) {
+      writeCompilationOutput(QString("%1: %2\n").arg(launcher.fileName(), launcher.errorString()), OptionsDialog::instance()->getMessagesPage()->getErrorColor());
+      compilationProcessFinishedHelper(1, QProcess::NormalExit);
+      return;
+    }
+  }
   mpCompilationProcess = new QProcess;
   mpCompilationProcess->setWorkingDirectory(mSimulationOptions.getWorkingDirectory());
   connect(mpCompilationProcess, &QProcess::started, this, &SimulationOutputWidget::compilationProcessStarted);
@@ -677,6 +710,17 @@ void SimulationOutputWidget::compileModel()
   connect(mpCompilationProcess, &QProcess::readyReadStandardError, this, &SimulationOutputWidget::readCompilationStandardError);
   connect(mpCompilationProcess, &QProcess::errorOccurred, this, &SimulationOutputWidget::compilationProcessError);
   connect(mpCompilationProcess, QOverload<int, QProcess::ExitStatus>::of(&QProcess::finished), this, &SimulationOutputWidget::compilationProcessFinished);
+  if (linkWithLld) {
+#if defined(_WIN32)
+    const QString lld = QString("%1/bin/lld.exe").arg(Helper::OpenModelicaHome);
+#else
+    const QString lld = QString("%1/lld").arg(libDir);
+#endif
+    const QStringList args{"-flavor", lldFlavor, "@" + lldResponseFile};
+    writeCompilationOutput(QString("%1 %2\n").arg(lld, args.join(" ")), Style::messagesCommandColor());
+    mpCompilationProcess->start(lld, args);
+    return;
+  }
   QString numProcs, linkType("dynamic");
   if (mSimulationOptions.getNumberOfProcessors() == 0) {
     numProcs = QString::number(mSimulationOptions.getNumberOfProcessors());
@@ -960,6 +1004,34 @@ void SimulationOutputWidget::writeCompilationOutput(QString output, QColor color
   mpCompilationOutputTextBox->appendOutput(output, format);
 }
 
+/*!
+ * \brief SimulationOutputWidget::updateTimes
+ * Shows the times of the phases that are known in the times tab.
+ */
+void SimulationOutputWidget::updateTimes()
+{
+  const TranslationTimes translation = mSimulationOptions.getTranslationTimes();
+  const double compilation = translation.compile >= 0 && mCompilationTime >= 0 ? translation.compile + mCompilationTime
+                                                                               : qMax(translation.compile, mCompilationTime);
+  const QList<QPair<QString, double>> times{{tr("Frontend"), translation.frontend}, {tr("Backend"), translation.backend},
+                                            {tr("SimCode"), translation.simCode}, {tr("Templates"), translation.templates},
+                                            {tr("Compilation"), compilation}, {Helper::simulation, mSimulationTime}};
+  mpTimesTreeWidget->clear();
+  double total = 0;
+  auto addTime = [this](const QString &phase, double seconds) {
+    QTreeWidgetItem *pItem = new QTreeWidgetItem({phase, QString::number(seconds, 'f', 3)});
+    pItem->setTextAlignment(1, Qt::AlignRight | Qt::AlignVCenter);
+    mpTimesTreeWidget->addTopLevelItem(pItem);
+  };
+  for (const auto &time : times) {
+    if (time.second >= 0) {
+      total += time.second;
+      addTime(time.first, time.second);
+    }
+  }
+  addTime(tr("Total"), total);
+}
+
 #if QT_CONFIG(process)
 void SimulationOutputWidget::compilationProcessFinishedHelper(int exitCode, QProcess::ExitStatus exitStatus)
 {
@@ -1081,6 +1153,10 @@ void SimulationOutputWidget::writeSimulationOutput(QString output, StringHandler
  */
 void SimulationOutputWidget::simulationProcessFinishedHelper()
 {
+  if (mSimulationTime < 0 && mSimulationTimer.isValid()) {
+    mSimulationTime = mSimulationTimer.elapsed() / 1000.0;
+    updateTimes();
+  }
   /* We first read all the data from the socket and then read the stdout and stderr
    * Otherwise the mixed data is sent to the parser which leads to issues like issue #7245
    */
@@ -1236,6 +1312,7 @@ void SimulationOutputWidget::socketDisconnected()
  */
 void SimulationOutputWidget::compilationProcessStarted()
 {
+  mCompilationTimer.start();
   mIsCompilationProcessRunning = true;
   const QString progressStr = tr("Compiling %1. Please wait for a while.").arg(mSimulationOptions.getClassName());
   mpProgressLabel->setText(progressStr);
@@ -1295,6 +1372,10 @@ void SimulationOutputWidget::compilationProcessError(QProcess::ProcessError erro
 void SimulationOutputWidget::compilationProcessFinished(int exitCode, QProcess::ExitStatus exitStatus)
 {
   mIsCompilationProcessRunning = false;
+  if (mCompilationTimer.isValid()) {
+    mCompilationTime = mCompilationTimer.elapsed() / 1000.0;
+    updateTimes();
+  }
   QString exitCodeStr = tr("Compilation process failed. Exited with code %1.").arg(Utilities::formatExitCode(exitCode));
   if (exitStatus == QProcess::NormalExit && exitCode == 0) {
     writeCompilationOutput(tr("Compilation process finished successfully.\n"), Style::messagesCommandColor());
@@ -1318,6 +1399,7 @@ void SimulationOutputWidget::compilationProcessFinished(int exitCode, QProcess::
  */
 void SimulationOutputWidget::simulationProcessStarted()
 {
+  mSimulationTimer.start();
   mIsSimulationProcessRunning = true;
   QString progressStr;
   if (mSimulationOptions.isInteractiveSimulation()) {

@@ -5,9 +5,8 @@ VS Code and rust-analyzer setup, where the MetaModelica modules ended up, and
 how mmtorust translates them. The rules for writing Rust here are in
 [Formatting and style](#formatting-and-style).
 
-Builds are done using cmake. It will compile its own version of Susan,
-run that to create templates, then compile an executable that creates
-the Qt API bindings using those templates.
+Builds are done using cmake. It first compiles an executable that creates the
+Qt API bindings.
 
 Once that is done, mmtorust converts all the MetaModelica code into
 Rust and starts compiling that.
@@ -136,7 +135,7 @@ How they are applied:
 
 - Never edit generated files. Your change is lost on the next build, and the
   files are not in git anyway.
-- mmtorust and susan format the code they generate with the same
+- mmtorust formats the code it generates with the same
   `rustfmt.toml`, so it looks the same as hand-written code.
   `MMTORUST_RUSTFMT=off` gives the raw generator output.
 - Generated code keeps MetaModelica naming (`camelCase` functions, `UPPER`
@@ -221,7 +220,7 @@ needs two settings:
   *artifacts* (the cdylib `OpenModelicaCompiler.dll` and the launcher
   `omc.exe`) with [`cargo-xwin`](https://github.com/rust-cross/cargo-xwin):
   clang-cl and lld-link against a cached MSVC CRT/SDK. The build *tools*
-  (mmtorust, susan, scripting_api_gen) always run on and target the host. A
+  (mmtorust, scripting_api_gen) always run on and target the host. A
   cross build requires the release profile (the dev profile's cranelift backend
   cannot target MSVC).
 - `-DCMAKE_TOOLCHAIN_FILE=OMCompiler/Compiler/OpenModelica.rs/.cmake/xwin-toolchain.cmake`
@@ -258,9 +257,7 @@ library is needed:
 - For the C/C++ half: `.cmake/windows-deps.cmake`, which the top-level
   `CMakeLists.txt` includes when cross-compiling to Windows (toggle with
   `OM_WINDOWS_FETCH_DEPS`), fetches the prebuilt MSVC release of OpenBLAS at
-  configure time. It also builds PThreads4W (its vcpkg port is nmake-only and
-  cannot cross from Linux, so it is cloned from its CMake fork, built with the
-  toolchain, and wrapped in a generated `pthreadsConfig.cmake`).
+  configure time.
 - Fortran is off (`-DOM_OMC_ENABLE_FORTRAN=OFF`, and with it
   `OM_OMC_ENABLE_MOO` and `OM_OMC_ENABLE_OPTIMIZATION`): flang can compile
   Fortran to windows-msvc objects but cannot yet link them (no
@@ -376,6 +373,16 @@ answers over a `SharedArrayBuffer`, so serve the bundle with the cross-origin
 isolation headers (`wasm/coi_server.py`) or the platform list stays empty.
 The FMI simulator page uses the same compiler to add native binaries to an FMU
 someone else produced.
+
+The browser omc also exports the FMUs of `--simCodeTarget=cranelift`: it
+compiles the model for each platform and links it with `fmu-lld/lld.wasm`, lld
+built for `wasm32-wasip1`, which `wasm/fmu-lld-worker.js` runs in a worker. The
+linker comes from `-DRUST_OMC_FMU_LLD=<lld.wasm>`, or `-DRUST_OMC_FMU_LLD_KIT=ON`
+downloads the `lld-wasm32-wasip1` kit of build-deps. The runtime libraries of
+the platforms go into `fmu-libs/`, from the OpenModelica installations in
+`-DRUST_OMC_FMU_LIBS=<dir>;<dir>` (a nightly has them for every platform); lld
+fetches each one when it opens it. Without both, the simulator page offers no
+Cranelift export.
 
 The OMPlot page (`wasm/omplot`) plots and compares result files without omc:
 `openmodelica_result_web` wraps `openmodelica_result_files` — the readers and

@@ -4,11 +4,11 @@
 //! cache, so a run compiles the model alone.
 
 use std::collections::HashMap;
-use std::sync::{Arc, Mutex, OnceLock};
+use std::sync::{Arc, Mutex};
 
 use wasmtime::{
-    Caller, Func, FuncType, Global, GlobalType, Memory, MemoryType, Mutability, Ref, RefType, Table, TableType,
-    TypedFunc, Val, ValType, WasmParams, WasmResults,
+    Caller, Func, Global, GlobalType, Memory, MemoryType, Mutability, Ref, RefType, Table, TableType, TypedFunc, Val,
+    ValType, WasmParams, WasmResults,
 };
 
 use crate::dylink_engine::{self as dylink, Library, Main};
@@ -47,15 +47,8 @@ fn c_str(memory: &[u8], at: u32) -> String {
 
 impl FmuHost {
     /// Link `model` and `libs`, which are loaded before it in this order, with the
-    /// FMU runtime. `root` is the FMU's `resources`. `natives` is the table of
-    /// the external functions its stub serves from native code.
-    pub fn load(
-        model: &[u8],
-        libs: Vec<Library>,
-        root: &str,
-        env: Vec<String>,
-        natives: Option<&str>,
-    ) -> Result<FmuHost> {
+    /// FMU runtime. `root` is the FMU's `resources`.
+    pub fn load(model: &[u8], libs: Vec<Library>, root: &str, env: Vec<String>) -> Result<FmuHost> {
         let runtime = crate::blobs::FMU_RUNTIME_WASIP1();
         if runtime.is_empty() {
             return Err("this omc has no wasm FMU runtime (fmu_runtime_wasip1.wasm)".into());
@@ -113,20 +106,6 @@ impl FmuHost {
             }
         }
 
-        // The stub's calls, which need libc's `malloc`: bound once it is placed.
-        let native_call: Arc<OnceLock<Func>> = Arc::default();
-        if natives.is_some() {
-            let target = native_call.clone();
-            let ty = FuncType::new(engine, std::iter::repeat_n(ValType::I32, 4), [ValType::I32]);
-            let tramp = Func::new(&mut store, ty, move |mut c, args, results| {
-                let f = *target
-                    .get()
-                    .ok_or_else(|| wasmtime::Error::msg("native externals are not bound yet"))?;
-                f.call(&mut c, args, results)
-            });
-            host.insert("omc_native_call".to_string(), tramp);
-        }
-
         let log: Log = Arc::default();
         let sink = log.clone();
         let logger = Func::wrap(
@@ -161,16 +140,6 @@ impl FmuHost {
             .typed::<u32, u32>(&store)
             .map_err(err("malloc"))?;
         let fflush = loaded.func("fflush").and_then(|f| f.typed::<i32, i32>(&store).ok());
-        if let Some(table) = natives {
-            let free = loaded
-                .func("free")
-                .ok_or("libc.so has no free")?
-                .typed::<u32, ()>(&store)
-                .map_err(err("free"))?;
-            let rhs_flag = loaded.data("RHSFinalFlag");
-            let call = crate::c_host::natives::host_call(&mut store, table, malloc.clone(), free, rhs_flag)?;
-            let _ = native_call.set(call);
-        }
         Ok(FmuHost {
             store,
             memory,

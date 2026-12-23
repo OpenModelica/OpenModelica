@@ -1,5 +1,5 @@
 //! MetaModelica-facing entry points: `translateModel`, `runSimulation`,
-//! `finishCompile`, `nativeEquations`.
+//! `finishCompile`, `initFileJson`.
 
 use super::*;
 
@@ -137,83 +137,6 @@ fn run_artifact(path: &std::path::Path, log_file: &str, result_file: &str, simfl
     }
     let _ = write_output(log_file, log.as_bytes());
     if res.is_ok() { 0 } else { 1 }
-}
-
-/// `CodegenWasmJit.nativeEquations`: compile the model to object files for
-/// `--simCodeTarget=cranelift` or `llvm`, or to C source files for `C.new`. A
-/// part that cannot be lowered is an error.
-pub fn nativeEquations(
-    simCode: metamodelica::Ref<SimCode::SimCode>,
-    guid: ArcStr,
-    linearization: ArcStr,
-    target: ArcStr,
-) -> Result<List<ArcStr>> {
-    #[cfg(all(feature = "native", not(target_arch = "wasm32")))]
-    {
-        let prefix = openmodelica_util::System::makeC89Identifier(simCode.fileNamePrefix.clone());
-        let native = native::compile(
-            &simCode,
-            &prefix,
-            guid.as_str(),
-            linearization.as_str(),
-            match target.as_str() {
-                "C.new" => native::Target::C,
-                "llvm" => native::Target::Llvm,
-                _ => native::Target::Native,
-            },
-        )?;
-        let mp = &simCode.makefileParams;
-        let mut libs: Vec<String> = lst(&mp.libs).map(|l| l.to_string()).collect();
-        if !simCode.modelInfo.directory.is_empty() {
-            libs.insert(0, format!("-L{}", simCode.modelInfo.directory));
-        }
-        link::remember(link::Inputs {
-            prefix: simCode.fileNamePrefix.to_string(),
-            files: native.objects.clone(),
-            libs,
-            runtime: mp.runtimelibs.to_string(),
-        });
-        Ok(native.objects.into_iter().map(ArcStr::from).collect())
-    }
-    #[cfg(not(all(feature = "native", not(target_arch = "wasm32"))))]
-    {
-        let _ = (simCode, guid, linearization);
-        let _ = openmodelica_util::Error::addCompilerError(ArcStr::from(format!(
-            "--simCodeTarget={} is not available in this omc build.",
-            target
-        )));
-        Err("CodegenNative: not in this build")
-    }
-}
-
-/// `CodegenWasmJit.nativeCompileTick`: tick `RT_CLOCK_BUILD_MODEL` as if it
-/// had started when the last `nativeEquations` began to compile on this thread
-/// (with `-n=1`); the seconds of that compile.
-pub fn nativeCompileTick() -> Result<metamodelica::Real> {
-    #[cfg(all(feature = "native", not(target_arch = "wasm32")))]
-    let busy = native::take_compiled_here();
-    #[cfg(not(all(feature = "native", not(target_arch = "wasm32"))))]
-    let busy = std::time::Duration::ZERO;
-    openmodelica_util::System::realtimeTickBefore(
-        openmodelica_util::ClockIndexes::RT_CLOCK_BUILD_MODEL,
-        u64::try_from(busy.as_nanos()).unwrap_or(u64::MAX),
-    )?;
-    Ok(metamodelica::OrderedFloat(busy.as_secs_f64()))
-}
-
-/// `CodegenWasmJit.linkModel`: 0 when the model is linked with the lld of the
-/// installation, 1 when the makefile must build it, 2 when lld failed (the log
-/// file says why).
-pub fn linkModel(fileNamePrefix: ArcStr, workingDir: ArcStr, logFile: ArcStr) -> i32 {
-    #[cfg(all(feature = "native", not(target_arch = "wasm32")))]
-    {
-        link::link_model(&fileNamePrefix, &workingDir, &logFile) as i32
-    }
-    #[cfg(not(all(feature = "native", not(target_arch = "wasm32"))))]
-    {
-        let _ = (fileNamePrefix, workingDir, logFile);
-        1
-    }
 }
 
 /// `CodegenWasmJit.finishCompile`: compile the modules of the run ahead of it, so

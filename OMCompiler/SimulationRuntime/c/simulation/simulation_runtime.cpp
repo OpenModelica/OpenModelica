@@ -182,7 +182,8 @@ void setGlobalVerboseLevel(int argc, char**argv)
         for(i=firstOMCErrorStream; i<OMC_SIM_LOG_MAX; ++i)
           warningStreamPrint(OMC_LOG_STDOUT, 0, "%-18s [%s]", OMC_LOG_STREAM_NAME[i], OMC_LOG_STREAM_DESC[i]);
         messageCloseWarning(OMC_LOG_STDOUT);
-        throwStreamPrint(NULL,"unrecognized option -lv %s", flags->c_str());
+        raiseStreamPrint(NULL,"unrecognized option -lv %s", flags->c_str());
+        return;
       }
     }while(pos != string::npos);
   }
@@ -271,13 +272,15 @@ void setGlobalLoggingTime(SIMULATION_INFO *simulationInfo)
   loggingStopTime = om_strtod(secondPart, &endptr);
   if (*endptr)
   {
-    throwStreamPrint(NULL, "Simulation flag %s expects two real numbers, separated by a commas. Got: %s", FLAG_NAME[FLAG_LV_TIME], flagStr);
+    raiseStreamPrint(NULL, "Simulation flag %s expects two real numbers, separated by a commas. Got: %s", FLAG_NAME[FLAG_LV_TIME], flagStr);
+    return;
   }
 
   /* Check flag input */
   if (loggingStartTime > loggingStopTime)
   {
-    throwStreamPrint(NULL, "Simulation flag %s expects first number to be smaller then second number. Got: %s", FLAG_NAME[FLAG_LV_TIME], flagStr);
+    raiseStreamPrint(NULL, "Simulation flag %s expects first number to be smaller then second number. Got: %s", FLAG_NAME[FLAG_LV_TIME], flagStr);
+    return;
   }
 
   /* Save logging time */
@@ -312,7 +315,8 @@ static void readFlag(int *flag, int max, const char *value, const char *flagName
     }
   }
   messageCloseWarning(OMC_LOG_STDOUT);
-  throwStreamPrint(NULL,"see last warning");
+  raiseStreamPrint(NULL,"see last warning");
+  return;
 }
 
 static double getFlagReal(enum _FLAG flag, double res)
@@ -324,7 +328,8 @@ static double getFlagReal(enum _FLAG flag, double res)
   }
   res = om_strtod(flagStr, &endptr);
   if (*endptr) {
-    throwStreamPrint(NULL, "Simulation flag %s expects a real number, got: %s", FLAG_NAME[flag], flagStr);
+    raiseStreamPrint(NULL, "Simulation flag %s expects a real number, got: %s", FLAG_NAME[flag], flagStr);
+    return NAN;
   }
   return res;
 }
@@ -340,9 +345,45 @@ static int getFlagInt(enum _FLAG flag, int res)
   errno = 0;
   val = strtol(flagStr, &endptr, 10);
   if (*endptr || errno || val < INT_MIN || val > INT_MAX) {
-    throwStreamPrint(NULL, "Simulation flag %s expects an integer, got: %s", FLAG_NAME[flag], flagStr);
+    raiseStreamPrint(NULL, "Simulation flag %s expects an integer, got: %s", FLAG_NAME[flag], flagStr);
+    return -1;
   }
   return (int) val;
+}
+
+extern "C++" {
+#ifndef _MSC_VER
+template <typename Var, typename Alias>
+static void filterByName(regex_t *re, Var *vars, mmc_sint_t nVars, Alias *aliases, mmc_sint_t nAliases)
+{
+  for (mmc_sint_t i = 0; i < nVars; i++) {
+    if (!vars[i].filterOutput) {
+      vars[i].filterOutput = regexec(re, vars[i].info.name, 0, NULL, 0) != 0;
+    }
+  }
+  for (mmc_sint_t i = 0; i < nAliases; i++) {
+    if (!aliases[i].filterOutput && aliases[i].aliasType != ALIAS_TYPE_TIME) {
+      aliases[i].filterOutput = regexec(re, aliases[i].info.name, 0, NULL, 0) != 0;
+    }
+  }
+}
+#endif
+
+/* A kept alias needs its target in the result file, also a protected one. */
+template <typename Var, typename Alias>
+static void keepAliasTargets(Var *vars, Var *parameters, const Alias *aliases, mmc_sint_t nAliases, int keepParameters)
+{
+  for (mmc_sint_t i = 0; i < nAliases; i++) {
+    if (aliases[i].filterOutput) {
+      continue;
+    }
+    if (aliases[i].aliasType == ALIAS_TYPE_VARIABLE) {
+      vars[aliases[i].nameID].filterOutput = 0;
+    } else if (aliases[i].aliasType == ALIAS_TYPE_PARAMETER && keepParameters) {
+      parameters[aliases[i].nameID].filterOutput = 0;
+    }
+  }
+}
 }
 
 /**
@@ -357,111 +398,29 @@ static int getFlagInt(enum _FLAG flag, int res)
  */
 void initializeOutputFilter(MODEL_DATA *modelData, const char *variableFilter, int resultFormatHasCheapAliasesAndParameters)
 {
+  MODEL_DATA *m = modelData;
 #ifndef _MSC_VER
-  regex_t myregex;
-  int flags = REG_EXTENDED;
-  int rc;
-  string tmp = ("^(" + string(variableFilter) + ")$");
-  const char *filter = tmp.c_str(); // C++ strings are horrible to work with...
-
-  if(0 == strcmp(filter, ".*")) { // This matches all variables, so we don't need to do anything
-    return;
-  }
-
-  rc = regcomp(&myregex, filter, flags);
-  if(rc) {
-    char err_buf[2048] = {0};
-    regerror(rc, &myregex, err_buf, 2048);
-    std::cerr << "Failed to compile regular expression: " << filter << " with error: " << err_buf << ". Defaulting to outputting all variables." << std::endl;
-    return;
-  }
-
-  for(mmc_sint_t i=0; i<modelData->nVariablesRealArray; i++) {
-    if(!modelData->realVarsData[i].filterOutput) {
-      modelData->realVarsData[i].filterOutput = regexec(&myregex, modelData->realVarsData[i].info.name, 0, NULL, 0) != 0;
+  if (0 != strcmp(variableFilter, ".*")) {
+    regex_t myregex;
+    string filter = "^(" + string(variableFilter) + ")$";
+    int rc = regcomp(&myregex, filter.c_str(), REG_EXTENDED);
+    if (rc) {
+      char err_buf[2048] = {0};
+      regerror(rc, &myregex, err_buf, 2048);
+      std::cerr << "Failed to compile regular expression: " << filter << " with error: " << err_buf << ". Defaulting to outputting all variables." << std::endl;
+    } else {
+      filterByName(&myregex, m->realVarsData, m->nVariablesRealArray, m->realAlias, m->nAliasRealArray);
+      filterByName(&myregex, m->integerVarsData, m->nVariablesIntegerArray, m->integerAlias, m->nAliasIntegerArray);
+      filterByName(&myregex, m->booleanVarsData, m->nVariablesBooleanArray, m->booleanAlias, m->nAliasBooleanArray);
+      filterByName(&myregex, m->stringVarsData, m->nVariablesStringArray, m->stringAlias, m->nAliasStringArray);
+      regfree(&myregex);
     }
   }
-  for(mmc_sint_t i=0; i<modelData->nAliasRealArray; i++) {
-    if(!modelData->realAlias[i].filterOutput) {
-      if(modelData->realAlias[i].aliasType == ALIAS_TYPE_VARIABLE) {
-        modelData->realAlias[i].filterOutput = regexec(&myregex, modelData->realAlias[i].info.name, 0, NULL, 0) != 0;
-        if (0 == modelData->realAlias[i].filterOutput) {
-          modelData->realVarsData[modelData->realAlias[i].nameID].filterOutput = 0;
-        }
-      } else if(modelData->realAlias[i].aliasType == ALIAS_TYPE_PARAMETER) {
-        modelData->realAlias[i].filterOutput = regexec(&myregex, modelData->realAlias[i].info.name, 0, NULL, 0) != 0;
-        if (0 == modelData->realAlias[i].filterOutput && resultFormatHasCheapAliasesAndParameters) {
-          modelData->realParameterData[modelData->realAlias[i].nameID].filterOutput = 0;
-        }
-      }
-    }
-  }
-
-  for (mmc_sint_t i=0; i<modelData->nVariablesIntegerArray; i++) {
-    if(!modelData->integerVarsData[i].filterOutput) {
-      modelData->integerVarsData[i].filterOutput = regexec(&myregex, modelData->integerVarsData[i].info.name, 0, NULL, 0) != 0;
-    }
-  }
-  for (mmc_sint_t i=0; i<modelData->nAliasIntegerArray; i++) {
-    if(!modelData->integerAlias[i].filterOutput) {
-      if(modelData->integerAlias[i].aliasType == ALIAS_TYPE_VARIABLE) {
-        modelData->integerAlias[i].filterOutput = regexec(&myregex, modelData->integerAlias[i].info.name, 0, NULL, 0) != 0;
-        if (0 == modelData->integerAlias[i].filterOutput) {
-          modelData->integerVarsData[modelData->integerAlias[i].nameID].filterOutput = 0;
-        }
-      } else if(modelData->integerAlias[i].aliasType == ALIAS_TYPE_PARAMETER) {
-        modelData->integerAlias[i].filterOutput = regexec(&myregex, modelData->integerAlias[i].info.name, 0, NULL, 0) != 0;
-        if (0 == modelData->integerAlias[i].filterOutput && resultFormatHasCheapAliasesAndParameters) {
-          modelData->integerParameterData[modelData->integerAlias[i].nameID].filterOutput = 0;
-        }
-      }
-    }
-  }
-
-  for (mmc_sint_t i=0; i<modelData->nVariablesBooleanArray; i++) {
-    if(!modelData->booleanVarsData[i].filterOutput) {
-      modelData->booleanVarsData[i].filterOutput = regexec(&myregex, modelData->booleanVarsData[i].info.name, 0, NULL, 0) != 0;
-    }
-  }
-  for (mmc_sint_t i=0; i<modelData->nAliasBooleanArray; i++) {
-    if(!modelData->booleanAlias[i].filterOutput) {
-      if(modelData->booleanAlias[i].aliasType == ALIAS_TYPE_VARIABLE) {
-        modelData->booleanAlias[i].filterOutput = regexec(&myregex, modelData->booleanAlias[i].info.name, 0, NULL, 0) != 0;
-        if (0 == modelData->booleanAlias[i].filterOutput) {
-          modelData->booleanVarsData[modelData->booleanAlias[i].nameID].filterOutput = 0;
-        }
-      } else if(modelData->booleanAlias[i].aliasType == ALIAS_TYPE_PARAMETER) {
-        modelData->booleanAlias[i].filterOutput = regexec(&myregex, modelData->booleanAlias[i].info.name, 0, NULL, 0) != 0;
-        if (0 == modelData->booleanAlias[i].filterOutput && resultFormatHasCheapAliasesAndParameters) {
-          modelData->booleanParameterData[modelData->booleanAlias[i].nameID].filterOutput = 0;
-        }
-      }
-    }
-  }
-
-  for (mmc_sint_t i=0; i<modelData->nVariablesStringArray; i++) {
-    if(!modelData->stringVarsData[i].filterOutput) {
-      modelData->stringVarsData[i].filterOutput = regexec(&myregex, modelData->stringVarsData[i].info.name, 0, NULL, 0) != 0;
-    }
-  }
-  for (mmc_sint_t i=0; i<modelData->nAliasStringArray; i++) {
-    if(!modelData->stringAlias[i].filterOutput) {
-      if(modelData->stringAlias[i].aliasType == ALIAS_TYPE_VARIABLE) {
-        modelData->stringAlias[i].filterOutput = regexec(&myregex, modelData->stringAlias[i].info.name, 0, NULL, 0) != 0;
-        if (0 == modelData->stringAlias[i].filterOutput) {
-          modelData->stringVarsData[modelData->stringAlias[i].nameID].filterOutput = 0;
-        }
-      } else if(modelData->stringAlias[i].aliasType == ALIAS_TYPE_PARAMETER) {
-        modelData->stringAlias[i].filterOutput = regexec(&myregex, modelData->stringAlias[i].info.name, 0, NULL, 0) != 0;
-        if (0 == modelData->stringAlias[i].filterOutput && resultFormatHasCheapAliasesAndParameters) {
-          modelData->stringParameterData[modelData->stringAlias[i].nameID].filterOutput = 0;
-        }
-      }
-    }
-  }
-  regfree(&myregex);
 #endif
-  return;
+  keepAliasTargets(m->realVarsData, m->realParameterData, m->realAlias, m->nAliasRealArray, resultFormatHasCheapAliasesAndParameters);
+  keepAliasTargets(m->integerVarsData, m->integerParameterData, m->integerAlias, m->nAliasIntegerArray, resultFormatHasCheapAliasesAndParameters);
+  keepAliasTargets(m->booleanVarsData, m->booleanParameterData, m->booleanAlias, m->nAliasBooleanArray, resultFormatHasCheapAliasesAndParameters);
+  keepAliasTargets(m->stringVarsData, m->stringParameterData, m->stringAlias, m->nAliasStringArray, resultFormatHasCheapAliasesAndParameters);
 }
 
 /**
@@ -487,7 +446,8 @@ int startNonInteractiveSimulation(int argc, char**argv, DATA* data, threadData_t
     char *endptr;
     mmc_sint_t alarmVal = strtol(omc_flagValue[FLAG_ALARM],&endptr,10);
     if (errno || *endptr != 0) {
-      throwStreamPrint(threadData, "-alarm takes an integer argument (got '%s')", omc_flagValue[FLAG_ALARM]);
+      raiseStreamPrint(threadData, "-alarm takes an integer argument (got '%s')", omc_flagValue[FLAG_ALARM]);
+      return -1;
     }
     alarm(alarmVal);
   }
@@ -572,7 +532,8 @@ int startNonInteractiveSimulation(int argc, char**argv, DATA* data, threadData_t
     data->modelData->resultFileName = GC_strdup(result_file);
   } else if (omc_flag[FLAG_OUTPUT_PATH]) { /* read the output path from the command line (if any) */
     if (0 > GC_asprintf(&result_file, "%s/%s_res.%s", omc_flagValue[FLAG_OUTPUT_PATH], data->modelData->modelFilePrefix, data->simulationInfo->outputFormat)) {
-      throwStreamPrint(NULL, "simulation_runtime.c: Error: can not allocate memory.");
+      raiseStreamPrint(NULL, "simulation_runtime.c: Error: can not allocate memory.");
+      return -1;
     }
     data->modelData->resultFileName = GC_strdup(result_file);
     omc_rc_release((void*) result_file);
@@ -599,12 +560,14 @@ int startNonInteractiveSimulation(int argc, char**argv, DATA* data, threadData_t
 
       if (omc_file_exists(omc_flagValue[FLAG_IIF])) {
         if (0 > GC_asprintf(&tmp_filename, "%s", omc_flagValue[FLAG_IIF] )) {
-          throwStreamPrint(NULL, "simulation_runtime.cpp: Error: can not allocate memory.");
+          raiseStreamPrint(NULL, "simulation_runtime.cpp: Error: can not allocate memory.");
+          return -1;
         }
       }
       else {
         if (0 > GC_asprintf(&tmp_filename, "%s/%s", omc_flagValue[FLAG_INPUT_PATH], omc_flagValue[FLAG_IIF])) {
-          throwStreamPrint(NULL, "simulation_runtime.cpp: Error: can not allocate memory.");
+          raiseStreamPrint(NULL, "simulation_runtime.cpp: Error: can not allocate memory.");
+          return -1;
         }
       }
       init_file = tmp_filename;
@@ -614,7 +577,8 @@ int startNonInteractiveSimulation(int argc, char**argv, DATA* data, threadData_t
       init_file = omc_flagValue[FLAG_IIF];
     }
     if (!omc_file_exists(init_file.c_str())) {
-      throwStreamPrint(NULL, "Initialization file \"%s\" doesn't exist.", init_file.c_str());
+      raiseStreamPrint(NULL, "Initialization file \"%s\" doesn't exist.", init_file.c_str());
+      return -1;
     }
   }
   if(omc_flag[FLAG_IIT]) {
@@ -752,6 +716,7 @@ int initializeResultData(DATA* simData, threadData_t *threadData, int cpuTime)
   }
   initializeOutputFilter(simData->modelData, simData->simulationInfo->variableFilter, resultFormatHasCheapAliasesAndParameters);
   sim_result.init(&sim_result, simData, threadData);
+  OMC_ERROR_CHECK_RETURN(1);
   infoStreamPrint(OMC_LOG_SOLVER, 0, "Allocated simulation result data storage for method '%s' and file='%s'", (char*) simData->simulationInfo->outputFormat, sim_result.filename);
   return 0;
 }
@@ -816,7 +781,8 @@ static enum SOLVER_METHOD readSolverMethod(const char* method, threadData_t *thr
   for (int i = 1; i < S_MAX; ++i) {
     warningStreamPrint(OMC_LOG_STDOUT, 0, "%-18s [%s]", SOLVER_METHOD_NAME[i], SOLVER_METHOD_DESC[i]);
   }
-  throwStreamPrint(threadData, "see last warning");
+  raiseStreamPrint(threadData, "see last warning");
+  return S_UNKNOWN;
 }
 
 /**
@@ -864,7 +830,6 @@ static int callSolver(DATA* simData, threadData_t *threadData, string init_initM
   }
 
   OMC_TRY_INTERNAL(mmc_jumper)
-  OMC_TRY_INTERNAL(globalJumpBuffer)
 
   simData->real_time_sync.scaling = getFlagReal(FLAG_RT, 0.0);
 
@@ -872,27 +837,31 @@ static int callSolver(DATA* simData, threadData_t *threadData, string init_initM
   if (solverID == S_DASSL) {
     warningStreamPrint(OMC_LOG_STDOUT, 0, "Integration method dassl is deprecated and will be removed in OpenModelica 2.0.0. Use ida instead.");
   }
-  solverID = resolveAutoSolver(simData, solverID);
-  solverID = resolveGbodeShorthand(solverID);
+  if (solverID != S_UNKNOWN) {
+    solverID = resolveAutoSolver(simData, solverID);
+    solverID = resolveGbodeShorthand(solverID);
 
-  if (noStatesPresent(simData) && (compiledInDAEMode || solverID != S_OPTIMIZATION)) {
-    if (solverID != S_EULER) {
-      infoStreamPrint(OMC_LOG_SOLVER, 0, "The model has no states, solver method %s is replaced by euler.", SOLVER_METHOD_NAME[solverID]);
-      solverID = S_EULER;
+    if (noStatesPresent(simData) && (compiledInDAEMode || solverID != S_OPTIMIZATION)) {
+      if (solverID != S_EULER) {
+        infoStreamPrint(OMC_LOG_SOLVER, 0, "The model has no states, solver method %s is replaced by euler.", SOLVER_METHOD_NAME[solverID]);
+        solverID = S_EULER;
+      }
+      if (compiledInDAEMode) {
+        simData->callback->functionDAE = evaluateDAEResiduals_wrapperEventUpdate;
+        simData->callback->function_ZeroCrossingsEquations = evaluateDAEResiduals_wrapperZeroCrossingsEquations;
+      }
+    } else if (compiledInDAEMode && solverID != S_IDA) {
+      raiseStreamPrint(threadData, "The model was compiled with --daeMode, which works only with -s=ida or -s=auto.");
+      solverID = S_UNKNOWN;
     }
-    if (compiledInDAEMode) {
-      simData->callback->functionDAE = evaluateDAEResiduals_wrapperEventUpdate;
-      simData->callback->function_ZeroCrossingsEquations = evaluateDAEResiduals_wrapperZeroCrossingsEquations;
-    }
-  } else if (compiledInDAEMode && solverID != S_IDA) {
-    throwStreamPrint(threadData, "The model was compiled with --daeMode, which works only with -s=ida or -s=auto.");
   }
 
-  infoStreamPrint(OMC_LOG_SOLVER, 0, "recognized solver: %s", SOLVER_METHOD_NAME[solverID]);
-  retVal = solver_main(simData, threadData, init_initMethod.c_str(), init_file.c_str(), init_time, solverID, outVars, argv_0);
+  if (solverID != S_UNKNOWN && !OMC_ERROR_RAISED()) {
+    infoStreamPrint(OMC_LOG_SOLVER, 0, "recognized solver: %s", SOLVER_METHOD_NAME[solverID]);
+    retVal = solver_main(simData, threadData, init_initMethod.c_str(), init_file.c_str(), init_time, solverID, outVars, argv_0);
+  }
 
   OMC_CATCH_INTERNAL(mmc_jumper)
-  OMC_CATCH_INTERNAL(globalJumpBuffer)
 
   deinitializeResultData(simData, threadData);
 
@@ -932,7 +901,7 @@ static void setLVSystems(DATA *data, threadData_t *threadData)
 
     /* initialize isSystemActive with FALSE */
     isSystemActive = (modelica_boolean*) calloc(N+1, sizeof(modelica_boolean));
-    assertStreamPrint(threadData, NULL != isSystemActive, "setLVSystems: Out of memory.");
+    assertStreamReturn(threadData, NULL != isSystemActive, , "setLVSystems: Out of memory.");
 
     /* set isSystemActive[i] to true for all i in lv_system */
     p = omc_flagValue[FLAG_LV_SYSTEM];
@@ -940,13 +909,15 @@ static void setLVSystems(DATA *data, threadData_t *threadData)
       errno = 0;
       i = strtol(p, &endptr, 10);
       if (errno == ERANGE) {
-        throwStreamPrint(threadData,
+        raiseStreamPrint(threadData,
           "setLVSystems: %s takes equation indices (got '%s')",
           endptr, omc_flagValue[FLAG_LV_SYSTEM]);
+        return;
       }
       if (i > N) {
-        throwStreamPrint(threadData,
+        raiseStreamPrint(threadData,
           "setLVSystems: %d is not a valid equation index", i);
+        return;
       }
       isSystemActive[i] = TRUE;
       p = endptr;
@@ -968,8 +939,9 @@ static void setLVSystems(DATA *data, threadData_t *threadData)
 
     for (i = 0; i <= N; ++i){
       if (isSystemActive[i]) {
-        throwStreamPrint(threadData,
+        raiseStreamPrint(threadData,
           "setLVSystems: %d is not a valid equation index.", i);
+        return;
       }
     }
     /* done */
@@ -1133,6 +1105,7 @@ int initRuntimeAndSimulation(int argc, char**argv, DATA *data, threadData_t *thr
 
   setGlobalVerboseLevel(argc, argv);
   setGlobalLoggingTime(data->simulationInfo);
+  OMC_ERROR_CHECK_RETURN(1);
   if(omc_flag[FLAG_LV_MAX_WARN]) {
     data->simulationInfo->maxWarnDisplays = atoi(omc_flagValue[FLAG_LV_MAX_WARN]);
     infoStreamPrint(OMC_LOG_STDOUT, 0, "Display limit for repeating warnings changed to %lu.", data->simulationInfo->maxWarnDisplays);
@@ -1142,11 +1115,12 @@ int initRuntimeAndSimulation(int argc, char**argv, DATA *data, threadData_t *thr
 
   if (omc_flag[FLAG_LIST_VARIABLES]) {
     list_variables(data->modelData, threadData);
-    EXIT(0);
+    EXIT(OMC_ERROR_RAISED() ? 1 : 0);
   }
 
   rt_tick(SIM_TIMER_INIT_XML);
   read_input(data->modelData, data->simulationInfo, FALSE, threadData);
+  OMC_ERROR_CHECK_RETURN(1);
   /* derived sizes of resizable arrays from the start values, then the sizes
    * again with them (read_input computed them already without) */
   if (data->callback->updateStructuralParameters) {
@@ -1170,6 +1144,7 @@ int initRuntimeAndSimulation(int argc, char**argv, DATA *data, threadData_t *thr
   readFlag((int*)&data->simulationInfo->newtonStrategy, NEWTON_MAX, omc_flagValue[FLAG_NEWTON_STRATEGY], "-newton", NEWTONSTRATEGY_NAME, NEWTONSTRATEGY_DESC);
   data->simulationInfo->nlsCsvInfomation = omc_flag[FLAG_NLS_INFO];
   readFlag((int*)&data->simulationInfo->nlsLinearSolver, NLS_LS_MAX, omc_flagValue[FLAG_NLS_LS], "-nlsLS", NLS_LS_METHOD_NAME, NLS_LS_METHOD_DESC);
+  OMC_ERROR_CHECK_RETURN(1);
 
   if(omc_flag[FLAG_HOMOTOPY_ADAPT_BEND]) {
     homAdaptBend = atof(omc_flagValue[FLAG_HOMOTOPY_ADAPT_BEND]);
@@ -1247,6 +1222,7 @@ int initRuntimeAndSimulation(int argc, char**argv, DATA *data, threadData_t *thr
     nonlinearSparseSolverMinSize = getFlagInt(FLAG_NLSS_MIN_SIZE, nonlinearSparseSolverMinSize);
     infoStreamPrint(OMC_LOG_STDOUT, 0, "Minimum system size for using non-linear sparse solver changed to %d", nonlinearSparseSolverMinSize);
   }
+  OMC_ERROR_CHECK_RETURN(1);
   if(omc_flag[FLAG_NEWTON_XTOL]) {
     newtonXTol = atof(omc_flagValue[FLAG_NEWTON_XTOL]);
     infoStreamPrint(OMC_LOG_STDOUT, 0, "Tolerance for updating solution vector in Newton solver changed to %g", newtonXTol);
@@ -1275,10 +1251,11 @@ int initRuntimeAndSimulation(int argc, char**argv, DATA *data, threadData_t *thr
       errno = 0;
       i = strtol(p, &endptr, 10);
       if (errno == ERANGE) {
-        throwStreamPrint(threadData,
+        raiseStreamPrint(threadData,
           "newtonJacUpdates: takes non-negative integers (got '%s')", omc_flagValue[FLAG_NEWTON_JAC_UPDATES]);
+        return -1;
       }
-      assertStreamPrint(threadData, i >= 0, "jac update must be non-negative, got %d", i);
+      assertStreamReturn(threadData, i >= 0, -1, "jac update must be non-negative, got %d", i);
       maxJacUpdate[j++] = i;
       p = endptr;
     } while(*(p++) == ',' && i < 4);
@@ -1296,6 +1273,7 @@ int initRuntimeAndSimulation(int argc, char**argv, DATA *data, threadData_t *thr
 
   /* set log activation from equationIndex and lv_system */
   setLVSystems(data, threadData);
+  OMC_ERROR_CHECK_RETURN(1);
 
   /* Resizable systems and Jacobians are sized by structural parameters, which
    * initializeModel only assigns later. */
@@ -1305,6 +1283,7 @@ int initRuntimeAndSimulation(int argc, char**argv, DATA *data, threadData_t *thr
   initializeMixedSystems(data, threadData);
   initializeLinearSystems(data, threadData);
   initializeNonlinearSystems(data, threadData);
+  OMC_ERROR_CHECK_RETURN(1);
 
   sim_noemit = omc_flag[FLAG_NOEMIT];
 
@@ -1389,7 +1368,6 @@ int _main_initRuntimeAndSimulation(int argc, char**argv, DATA *data, threadData_
 int _main_SimulationRuntime(int argc, char**argv, DATA *data, threadData_t *threadData)
 {
   int retVal = -1;
-  OMC_TRY_INTERNAL(globalJumpBuffer)
 
   /* sighandler_t oldhandler = different type on all platforms... */
 #ifdef SIGUSR1
@@ -1406,7 +1384,6 @@ int _main_SimulationRuntime(int argc, char**argv, DATA *data, threadData_t *thre
   data->callback->callExternalObjectDestructors(data, threadData);
   deInitializeDataStruc(data);
   fflush(NULL);
-  OMC_CATCH_INTERNAL(globalJumpBuffer)
 
 #ifndef NO_INTERACTIVE_DEPENDENCY
   if(sim_communication_port_open)

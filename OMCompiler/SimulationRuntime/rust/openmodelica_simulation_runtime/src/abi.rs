@@ -745,6 +745,24 @@ pub struct SPATIAL_DISTRIBUTION_DATA {
     pub needsHistory: modelica_boolean,
 }
 
+/// `simulation_data.h`'s `OMC_CACHE_LINE_SIZE`.
+pub const OMC_CACHE_LINE_SIZE: usize = 64;
+
+/// The length of `SOLVE_FLAGS::padding`. A literal, because the build script of the
+/// wasm-jit code generator reads only a literal or a named literal constant as an
+/// array length; the assertion below keeps it in step with the C expression.
+pub const SOLVE_FLAGS_PADDING: usize = 56;
+
+#[repr(C)]
+pub struct SOLVE_FLAGS {
+    pub solveContinuous: modelica_boolean,
+    pub noThrowDivZero: modelica_boolean,
+    pub padding: [c_char; SOLVE_FLAGS_PADDING],
+}
+
+const _: () = assert!(SOLVE_FLAGS_PADDING == OMC_CACHE_LINE_SIZE - 2 * core::mem::size_of::<modelica_boolean>());
+const _: () = assert!(core::mem::size_of::<SOLVE_FLAGS>() == OMC_CACHE_LINE_SIZE);
+
 #[repr(C)]
 pub struct SIMULATION_INFO {
     pub startTime: modelica_real,
@@ -894,6 +912,8 @@ pub struct SIMULATION_INFO {
 
     pub chatteringInfo: CHATTERING_INFO,
     pub callStatistics: CALL_STATISTICS,
+
+    pub workerSolveFlags: *mut SOLVE_FLAGS,
 }
 
 #[repr(C)]
@@ -940,12 +960,11 @@ pub struct threadData_t {
     pub simulationData: *mut c_void,
     pub fmiComponent: *mut c_void,
     pub uriLookup: *mut c_void,
-    pub globalJumpBuffer: *mut c_void,
-    pub simulationJumpBuffer: *mut c_void,
     pub currentErrorStage: c_int,
     pub stackBottom: *mut c_void,
     pub errorState: c_int,
     pub externalJumpBuffer: *mut c_void,
+    pub solveFlagsIndex: c_int,
 }
 
 pub type sim_fn = Option<unsafe extern "C" fn(*mut DATA, *mut threadData_t) -> c_int>;
@@ -1105,7 +1124,7 @@ pub const NLS_LS_MAX: c_int = 5;
 pub const NEWTON_MAX: c_int = 6;
 pub const JAC_MAX: c_int = 8;
 pub const IDA_LS_MAX: c_int = 6;
-pub const OMC_SIM_LOG_MAX: c_int = 57;
+pub const OMC_SIM_LOG_MAX: c_int = 58;
 
 /// `omc_alloc_interface_t` (gc/omc_gc.h): the allocator libOpenModelicaRuntimeC
 /// builds Strings with. Arrays that hold `modelica_string`s must come from its

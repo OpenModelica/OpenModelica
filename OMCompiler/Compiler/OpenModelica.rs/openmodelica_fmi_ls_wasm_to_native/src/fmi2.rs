@@ -213,11 +213,9 @@ pub unsafe extern "C" fn fmi2Instantiate(
         Some(f) => (f.component_environment, f.logger),
         None => (std::ptr::null_mut(), None),
     };
-    // C's `fmi2Instantiate` sets every category to `loggingOn`.
     let log = || Log::Fmi2 {
         cb: logger,
         name: CString::new(name.as_str()).unwrap_or_default(),
-        call_log: b(logging_on),
     };
     let built = (|| -> wasmtime::Result<Box<Instance>> {
         let offsets = read_offsets(&res).map_err(wasmtime::Error::msg)?;
@@ -281,12 +279,8 @@ pub unsafe extern "C" fn fmi2SetDebugLogging(
     } else {
         (0..n_categories).map(|i| unsafe { cstr(*categories.add(i)) }).collect()
     };
-    // C's `fmi2SetDebugLogging`: every category off, then the named ones to
-    // `loggingOn`, with `logAll` covering the rest.
-    if let Some(inst) = inst_mut(c)
-        && let Log::Fmi2 { call_log, .. } = &mut inst.store.data_mut().log
-    {
-        *call_log = b(logging_on) && raw.iter().any(|c| c == "logFmi2Call" || c == "logAll");
+    if let Some(inst) = inst_mut(c) {
+        inst.store.data_mut().set_debug_logging(b(logging_on), &raw);
     }
     // Only the call-trace category has a different name in 3.0.
     let cats: Vec<String> = raw

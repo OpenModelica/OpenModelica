@@ -205,7 +205,7 @@ static int execution_failed()
   return 1;
 }
 
-int main(int argc, char *argv[])
+static int omeditMain(int argc, char *argv[])
 {
 #ifdef Q_OS_WIN
   /// Re-attach to the parent console (the cmd.exe that launched us)
@@ -276,4 +276,9 @@ int main(int argc, char *argv[])
   return a.exec();
 
   MMC_CATCH_TOP(return execution_failed());
+}
+
+int main(int argc, char *argv[])
+{
+  return omc_launch(argc, argv, omeditMain);
 }

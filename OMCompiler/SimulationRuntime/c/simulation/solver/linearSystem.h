@@ -79,7 +79,7 @@ static inline int solve_linear_system_small(DATA *data, threadData_t *threadData
     const int stage = threadData->currentErrorStage;
     const double x0 = aux_x[0];
     double r = 0.0, dx, J;
-    data->simulationInfo->noThrowDivZero = 1;
+    *omc_noThrowDivZero(data, threadData) = 1;
     threadData->currentErrorStage = ERROR_NONLINEARSOLVER;
     if (jac->constColEqns) {
       jac->constColEqns(data, threadData, jac, ls->parentJacobian);

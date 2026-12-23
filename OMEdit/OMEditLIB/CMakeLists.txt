@@ -375,6 +375,15 @@ set_source_files_properties(${OMC_SCRIPTING_API_QT_DIR}/OpenModelicaScriptingAPI
 
 add_library(OMEditLib STATIC ${OMEDITLIB_SOURCES} ${OMEDITLIB_HEADERS} ${OMEDITLIB_TRANSLATIONS})
 
+if(OM_UNITY_BUILD)
+  set_target_properties(OMEditLib PROPERTIES UNITY_BUILD ON)
+endif()
+
+# FlatModelica/Parser.cpp includes the ANTLR4 runtime, whose Lexer::emit
+# clashes with Qt's emit macro once batched with the Qt sources.
+set_source_files_properties(FlatModelica/Parser.cpp
+  PROPERTIES SKIP_UNITY_BUILD_INCLUSION ON)
+
 # Update the .ts files (see OM_UPDATE_TRANSLATIONS). lupdate scans the sources and headers listed
 # above, without the generated scripting API (absolute paths). OMPlot has its own translations.
 set(OMEDITLIB_LUPDATE_SOURCES)
@@ -534,7 +543,7 @@ option(OM_OMEDIT_BUNDLE_LANGUAGE_SERVER
        "Install the Modelica language server with OMEdit" ON)
 # Not a cache variable: the hashes below belong to this release, so the version
 # must change with the source tree.
-set(MODELICA_LS_VERSION "0.3.8")
+set(MODELICA_LS_VERSION "0.3.9")
 set(MODELICA_LS_DIR ""
     CACHE PATH "Directory holding an already-built modelica-language-server. Installed instead of downloading a release.")
 
@@ -601,18 +610,18 @@ elseif(OM_OMEDIT_BUNDLE_LANGUAGE_SERVER)
      AND (NOT CMAKE_SIZEOF_VOID_P OR CMAKE_SIZEOF_VOID_P EQUAL 8))
     if(CMAKE_SYSTEM_PROCESSOR MATCHES "^(aarch64|arm64)$")
       set(_ls_asset "modelica-language-server-linux-arm64")
-      set(_ls_sha256 "72283179879037192c83d54083f31c1e4793cfae4f8f011a74e95f1e0184ddda")
+      set(_ls_sha256 "1516e706e3e777d2cbb9570e82fe460d2238705abe9cf045ac5e978b6db2dea1")
     elseif(CMAKE_SYSTEM_PROCESSOR MATCHES "^(x86_64|amd64|AMD64)$")
       set(_ls_asset "modelica-language-server-linux-x64")
-      set(_ls_sha256 "5738662e533c66c1c8a3b1ef3f83298a32e279100f3efb9a953467f730994b3d")
+      set(_ls_sha256 "10c5ff747e5d69da51c1d08dd66fc24ed03b37889307ae3f4d0d11cd0e5c5ec2")
     endif()
   elseif(CMAKE_SYSTEM_NAME STREQUAL "Darwin")
     if(CMAKE_SYSTEM_PROCESSOR MATCHES "^(aarch64|arm64)$")
       set(_ls_asset "modelica-language-server-macos-arm64")
-      set(_ls_sha256 "0f861cffe81e41fe675dbde66edbb17e4a2d10478f881f6c0cb485ea09f8ac44")
+      set(_ls_sha256 "927509ee23dc702779caa290e7080b7614de1abf0499a5194688eb905ebce27a")
     elseif(CMAKE_SYSTEM_PROCESSOR MATCHES "^(x86_64|amd64|AMD64)$")
       set(_ls_asset "modelica-language-server-macos-x64")
-      set(_ls_sha256 "25760c0b209dc39ce74302b6ec2a75844410c1da6f6dc494f1989cad7ea7f904")
+      set(_ls_sha256 "030c5a0fa0d60d58a45d0517f85ce897746ad07eb1b4628e0e68e69900cd9dfe")
     endif()
   elseif(CMAKE_SYSTEM_NAME STREQUAL "Windows")
     # Only a 64-bit Windows build is published. CMAKE_SIZEOF_VOID_P is empty
@@ -620,7 +629,7 @@ elseif(OM_OMEDIT_BUNDLE_LANGUAGE_SERVER)
     if(CMAKE_SYSTEM_PROCESSOR MATCHES "^(x86_64|amd64|AMD64)$"
        AND (NOT CMAKE_SIZEOF_VOID_P OR CMAKE_SIZEOF_VOID_P EQUAL 8))
       set(_ls_asset "modelica-language-server-windows-x64.exe")
-      set(_ls_sha256 "35be6a055f3b34f45523479edab66a931040ab4507124e1281a1ec674d5a2c10")
+      set(_ls_sha256 "87e1a9f7c0073bdf729a90c571fedac5b8385f03a3641432f8cb839eb0e07413")
     endif()
   endif()
 
@@ -639,7 +648,7 @@ elseif(OM_OMEDIT_BUNDLE_LANGUAGE_SERVER)
     set(_ls_assets
         "${_ls_asset}|${_ls_sha256}"
         "tree-sitter-modelica.wasm|a47d660022d0f654c274d253b5108756e97e8955e7252115627c4ab96e415665"
-        "web-tree-sitter.wasm|c03bccdc3b448a32848f5ae327e209c982bbb0840d43eec8bc2d5759544a1ed3")
+        "web-tree-sitter.wasm|b64cf74c14a04c90fd4fc8a343632fd25a29ef9d91ae0ada0fe3eaf80cdcd658")
 
     # Keyed by version so bumping MODELICA_LS_VERSION re-downloads rather than
     # reusing stale files.

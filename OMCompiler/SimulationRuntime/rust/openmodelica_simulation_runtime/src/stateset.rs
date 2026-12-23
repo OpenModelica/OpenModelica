@@ -53,7 +53,8 @@ pub fn initialize_state_sets(data: *mut DATA, thread_data: *mut threadData_t) {
     for i in 0..md.nStateSets.max(0) as usize {
         let set = unsafe { &mut *si.stateSetData.add(i) };
         if set.jacobianIndex < 0 {
-            crate::throw(thread_data, "can not initialze Jacobians for dynamic state selection");
+            crate::raise(thread_data, "can not initialze Jacobians for dynamic state selection");
+            return;
         }
         let jacobian = unsafe { si.analyticJacobians.add(set.jacobianIndex as usize) };
         let failed = match set.initialAnalyticalJacobian {
@@ -61,7 +62,8 @@ pub fn initialize_state_sets(data: *mut DATA, thread_data: *mut threadData_t) {
             None => true,
         };
         if failed {
-            crate::throw(thread_data, "can not initialze Jacobians for dynamic state selection");
+            crate::raise(thread_data, "can not initialze Jacobians for dynamic state selection");
+            return;
         }
 
         // `initializeStateSetPivoting`'s `A`: zeroed, then 1 on the diagonal. The

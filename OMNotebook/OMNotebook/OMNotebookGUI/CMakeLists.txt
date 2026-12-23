@@ -108,6 +108,11 @@ set(OMNOTEBOOK_TS_FILES ${CMAKE_CURRENT_SOURCE_DIR}/Resources/nls/OMNotebook_de_
 qt_add_translation(OMNOTEBOOK_TRANSLATIONS ${OMNOTEBOOK_TS_FILES})
 
 add_executable(OMNotebook WIN32 ${OMNOTEBOOKLIB_SOURCES} ${OMNOTEBOOKLIB_HEADERS} ${OMNOTEBOOK_TRANSLATIONS} rc_omnotebook.rc ${app_icon_macos})
+
+if(OM_UNITY_BUILD)
+  set_target_properties(OMNotebook PROPERTIES UNITY_BUILD ON)
+endif()
+
 target_compile_definitions(OMNotebook PRIVATE OMNOTEBOOKLIB_MOC_INCLUDE)
 
 target_include_directories(OMNotebook PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})

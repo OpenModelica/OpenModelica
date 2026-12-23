@@ -49,7 +49,7 @@ def write(path, variables):
     for sid, width, data in sections:
         table += struct.pack("<HHII", sid, width, offset + len(body), len(data))
         body += data + b"\0" * pad(len(data))
-    head = b"OMCI" + struct.pack("<HH", 3, len(sections)) + table
+    head = b"OMCI" + struct.pack("<HH", 4, len(sections)) + table
     with open(path, "wb") as f:
         f.write(head + b"\0" * pad(len(head)) + body)
 

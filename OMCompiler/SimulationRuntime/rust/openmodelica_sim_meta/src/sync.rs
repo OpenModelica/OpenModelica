@@ -69,7 +69,7 @@ impl Rat {
     }
 }
 
-/// C's `assertStreamPrint` inside `initSynchronous`: log the violated condition,
+/// C's `assertStreamReturn` inside `initSynchronous`: log the violated condition,
 /// then the termination notice, and fail the run with the error the host reports
 /// without adding a reason of its own.
 fn init_assert(msg: &str) -> &'static str {

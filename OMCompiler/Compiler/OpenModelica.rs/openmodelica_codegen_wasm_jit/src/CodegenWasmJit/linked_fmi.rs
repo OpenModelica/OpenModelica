@@ -51,14 +51,13 @@ impl LinkedInstance {
         model: &[u8],
         libs: Vec<Library>,
         env: Vec<String>,
-        natives: Option<&str>,
         root: &str,
         name: &str,
         token: &str,
         logging_on: bool,
         cs: Option<bool>,
     ) -> Result<LinkedInstance> {
-        let fmu = FmuHost::load(model, libs, root, env, natives).map_err(Error::Load)?;
+        let fmu = FmuHost::load(model, libs, root, env).map_err(Error::Load)?;
         let e = load_err("artifact");
         let hot = Hot {
             set_time: fmu.typed("omc_fmi3SetTime").map_err(&e)?,

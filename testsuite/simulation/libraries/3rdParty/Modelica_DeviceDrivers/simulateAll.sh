@@ -1,6 +1,5 @@
 #!/bin/bash
-OMC="${OPENMODELICAHOME}/bin/omc +locale=C +running-testsuite=dummy.out +d=hpcom +n=2"
-#OMC="${OPENMODELICAHOME}/bin/omc +locale=C +running-testsuite=dummy.out"
+OMC="${OPENMODELICAHOME}/bin/omc +locale=C +running-testsuite=dummy.out"
 echo $OMC
 COUNTER=0
 for f in *.mos; do

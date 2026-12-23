@@ -275,13 +275,13 @@ void initSpatialDistribution(DATA* data, threadData_t* threadData, unsigned int 
     errorStreamPrint(OMC_LOG_STDOUT, 1, "Initialization of spatial distribution with index %i failed.", index);
     errorStreamPrint(OMC_LOG_STDOUT, 0, "initialPoints[0] = %e is not zero.", initPnts[0]);
     messageClose(OMC_LOG_STDOUT);
-    omc_throw_function(threadData);
+    goto failed;
   }
   else if (fabs(initPnts[length-1] - 1.0) > SPATIAL_EPS) {
     errorStreamPrint(OMC_LOG_STDOUT, 1, "Initialization of spatial distribution with index %i failed.", index);
     errorStreamPrint(OMC_LOG_STDOUT, 0, "initialPoints[end] = %e is not one.", initPnts[length-1]);
     messageClose(OMC_LOG_STDOUT);
-    omc_throw_function(threadData);
+    goto failed;
   }
   for (i=0; i<length-1; i++) {
     if (initPnts[i] > initPnts[i+1]) {
@@ -289,11 +289,14 @@ void initSpatialDistribution(DATA* data, threadData_t* threadData, unsigned int 
       errorStreamPrint(OMC_LOG_STDOUT, 0, "initialPoints[%i] > initialPoints[%i]", i, i+1);
       errorStreamPrint(OMC_LOG_STDOUT, 0, "%f > %f", initPnts[i], initPnts[i+1]);
       messageClose(OMC_LOG_STDOUT);
-      omc_throw_function(threadData);
+      goto failed;
     }
   }
   spatialDistributionData = &(data->simulationInfo->spatialDistributionData[index]);
-  assertStreamPrint(threadData, TRUE != spatialDistributionData->isInitialized, "SpatialDistribution was allready allocated!");
+  if (spatialDistributionData->isInitialized) {
+    raiseStreamPrint(threadData, "SpatialDistribution was allready allocated!");
+    goto failed;
+  }
 
   /* Initialize quantity list */
   transportedQuantityList = spatialDistributionData->transportedQuantity;
@@ -308,7 +311,7 @@ void initSpatialDistribution(DATA* data, threadData_t* threadData, unsigned int 
         errorStreamPrint(OMC_LOG_STDOUT, 0, "initialPoints[%i] = initialPoints[%i] = initialPoints[%i]", i-1, i, i+1);
         errorStreamPrint(OMC_LOG_STDOUT, 0, "Only events with one pre-value and one value are allowed.");
         messageClose(OMC_LOG_STDOUT);
-        omc_throw_function(threadData);
+        goto failed;
       }
       eventData.position = initPnts[i];
       lastZeroCrossValue = lastZeroCrossValue*(-1);
@@ -330,6 +333,11 @@ void initSpatialDistribution(DATA* data, threadData_t* threadData, unsigned int 
   doubleEndedListPrint(spatialDistributionData->storedEvents, OMC_LOG_SPATIALDISTR, &printTransportedQuantity);
   messageClose(OMC_LOG_SPATIALDISTR);
   infoStreamPrint(OMC_LOG_SPATIALDISTR, 0, "Finished initializing spatial distribution (index=%i)", index);
+  return;
+
+failed:
+  messageClose(OMC_LOG_SPATIALDISTR);
+  OMC_ERROR_RAISE();
 }
 
 
@@ -455,7 +463,9 @@ void storeSpatialDistribution(DATA* data, threadData_t *threadData, unsigned int
 
   if (data->simulationInfo->discreteCall) {
     errorStreamPrint(OMC_LOG_STDOUT, 0, "Discrete call of storeSpatialDistribution");
-    omc_throw_function(threadData);
+    OMC_ERROR_RAISE();
+    messageClose(OMC_LOG_SPATIALDISTR);
+    return;
   }
 
   /* Get deltaX */
@@ -509,6 +519,11 @@ void storeSpatialDistribution(DATA* data, threadData_t *threadData, unsigned int
     } else {
       addNewNodeSpatialDistribution(threadData, spatialDistribution, isPositiveVelocity, -posX+1, in1, FALSE);
     }
+  }
+
+  if (OMC_ERROR_RAISED()) {
+    messageClose(OMC_LOG_SPATIALDISTR);
+    return;
   }
 
   /* Remove nodes that droppen of spatial distribution */
@@ -713,7 +728,7 @@ double interpolateTransportedQuantity(threadData_t *threadData, const TRANSPORTE
   rightValue = rightData->value;
   distPos = rightPosition - leftPosition;
 
-  assertStreamPrint(threadData, distPos > 0, "interpolateTransportedQuantity: wrong order or same position!");
+  assertStreamReturn(threadData, distPos > 0, leftValue, "interpolateTransportedQuantity: wrong order or same position!");
 
   interpolatedValue = leftValue  * ((rightPosition-interpolationPos)/distPos)
                     + rightValue * ((interpolationPos-leftPosition)/distPos);
@@ -778,12 +793,12 @@ void addNewNodeSpatialDistribution(threadData_t *threadData, SPATIAL_DISTRIBUTIO
   if (front) {
     // Make sure new first node is smaller then previous first node
     TRANSPORTED_QUANTITY_DATA* oldFront = (TRANSPORTED_QUANTITY_DATA*) firstDataDoubleEndedList(transportedQuantityList);
-    assertStreamPrint(threadData, position<=oldFront->position, "New front position is not smaller then previous first node.");
+    assertStreamReturn(threadData, position<=oldFront->position, , "New front position is not smaller then previous first node.");
     pushFrontDoubleEndedList(transportedQuantityList, (const void*) &newNodeData);
   } else {
     // Make sure new first node is smaller then previous first node
     TRANSPORTED_QUANTITY_DATA* oldEnd = (TRANSPORTED_QUANTITY_DATA*) lastDataDoubleEndedList(transportedQuantityList);
-    assertStreamPrint(threadData, position>=oldEnd->position, "New end position is not bigger then previous last node.");
+    assertStreamReturn(threadData, position>=oldEnd->position, , "New end position is not bigger then previous last node.");
     pushBackDoubleEndedList(transportedQuantityList, (const void*) &newNodeData);
   }
 
@@ -800,7 +815,7 @@ void addNewNodeSpatialDistribution(threadData_t *threadData, SPATIAL_DISTRIBUTIO
       } else {
         // Make sure new first node is smaller then previous first node
         TRANSPORTED_EVENT_DATA* oldEventFront = (TRANSPORTED_EVENT_DATA*) firstDataDoubleEndedList(storedEventsList);
-        assertStreamPrint(threadData, position<=oldEventFront->position, "New front position is not smaller then previous first event node.");
+        assertStreamReturn(threadData, position<=oldEventFront->position, , "New front position is not smaller then previous first event node.");
         newEventNodeData.zeroCrossValue = oldEventFront->zeroCrossValue*(-1);
       }
       pushFrontDoubleEndedList(storedEventsList, (const void*) &newEventNodeData);
@@ -810,7 +825,7 @@ void addNewNodeSpatialDistribution(threadData_t *threadData, SPATIAL_DISTRIBUTIO
       } else {
         // Make sure new first node is smaller then previous first node
         TRANSPORTED_EVENT_DATA* oldEventEnd = (TRANSPORTED_EVENT_DATA*) lastDataDoubleEndedList(storedEventsList);
-        assertStreamPrint(threadData, position>=oldEventEnd->position, "New end position is not bigger then previous last event node.");
+        assertStreamReturn(threadData, position>=oldEventEnd->position, , "New end position is not bigger then previous last event node.");
         newEventNodeData.zeroCrossValue = oldEventEnd->zeroCrossValue*(-1);
       }
       pushBackDoubleEndedList(storedEventsList, (const void*) &newEventNodeData);
@@ -833,7 +848,7 @@ void addNewNodeSpatialDistribution(threadData_t *threadData, SPATIAL_DISTRIBUTIO
  *                                    Velocity v is `v:=der(x)`.
  * @param eventPreValue               On output containing value of first/last node before event.
  *                                    This value is only written when function returned 1 or greater.
- * @return int                        Return number of events that were encountered.
+ * @return int                        Return number of events that were encountered, -1 on an error.
  */
 int findOppositeEndSpatialDistribution(threadData_t *threadData, SPATIAL_DISTRIBUTION_DATA* spatialDistribution, double posX, modelica_boolean isPositiveVelocity, double* eventPreValue, double* outValue) {
   /* Variables */
@@ -890,8 +905,8 @@ int findOppositeEndSpatialDistribution(threadData_t *threadData, SPATIAL_DISTRIB
   currentDistance = fabs(currentNodeData->position - edgeNodePosition);
   if (currentDistance + spatialPosEps(currentNodeData->position, edgeNodePosition) < 1) {
     errorStreamPrint(OMC_LOG_STDOUT, 0, "Error for spatialDistribution in function findOppositeEndSpatialDistribution.\nThis case should not be possible. Please open a bug report about it.");
-    omc_throw_function(threadData);
-    return walkedOverEvents;
+    OMC_ERROR_RAISE();
+    return -1;
   }
 
   /* Move to neighbor */
@@ -994,7 +1009,8 @@ int pruneSpatialDistribution(threadData_t *threadData, SPATIAL_DISTRIBUTION_DATA
   currentDistance = fabs(currentNodeData->position - edgeNodeData->position);
   if (currentDistance + spatialPosEps(currentNodeData->position, edgeNodeData->position) < 1) {
     errorStreamPrint(OMC_LOG_STDOUT, 0, "Error for spatialDistribution in function pruneSpatialDistribution.\nThis case should not be possible. Please open a bug reoprt about it.");
-    omc_throw_function(threadData);
+    OMC_ERROR_RAISE();
+    return walkedOverEvents;
   }
 
   /* Move to neighbor */

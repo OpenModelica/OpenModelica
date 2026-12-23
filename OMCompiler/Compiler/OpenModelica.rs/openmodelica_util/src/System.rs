@@ -351,7 +351,6 @@ pub fn splitOnNewline(r#str: ArcStr, includeDelimiter: bool) -> Result<List<ArcS
 // `setCompiler`/`setCFlags`/… scripting API).
 const DEFAULT_CC: &str = "clang";
 const DEFAULT_CXX: &str = if cfg!(windows) { "clang++" } else { "clang++ -std=c++17" };
-const DEFAULT_OMPCC: &str = "clang -fopenmp";
 // Unix: "<RUNTIMECC> -shared". Windows (omc_config.h):
 // DEFAULT_LD" -shared -Xlinker --export-all-symbols" with DEFAULT_LD=clang++.
 const DEFAULT_LINKER: &str = if cfg!(windows) {
@@ -434,9 +433,6 @@ pub fn getCXXCompiler() -> ArcStr {
     } else {
         ArcStr::from(DEFAULT_CXX)
     }
-}
-pub fn getOMPCCompiler() -> ArcStr {
-    ArcStr::from(DEFAULT_OMPCC)
 }
 pub fn setLinker(inString: ArcStr) {
     with(|s| s.linker = inString.to_string());
@@ -989,14 +985,19 @@ pub fn removeDirectory(inString: ArcStr) -> bool {
 #[cfg(target_arch = "wasm32")]
 fn wasm_remove_path(path: &str) -> bool {
     if let Some((pre, post)) = path.split_once('*') {
+        let pre = match pre.is_empty() || pre.ends_with('/') {
+            true => format!("{}/", openmodelica_wasi::normalize(pre).trim_end_matches('/')),
+            false => openmodelica_wasi::normalize(pre),
+        };
         for f in openmodelica_wasi::list() {
-            if f.len() >= pre.len() + post.len() && f.starts_with(pre) && f.ends_with(post) {
+            if f.len() >= pre.len() + post.len() && f.starts_with(&pre) && f.ends_with(post) {
                 openmodelica_wasi::remove(&f);
             }
         }
         return true;
     }
-    openmodelica_wasi::remove(path);
+    let path = openmodelica_wasi::normalize(path);
+    openmodelica_wasi::remove(&path);
     let prefix = format!("{}/", path.trim_end_matches('/'));
     for f in openmodelica_wasi::list() {
         if f.starts_with(&prefix) {
@@ -2578,8 +2579,7 @@ pub fn alarm(seconds: i32) -> i32 {
 
 pub fn dladdr<T: ?Sized>(_symbol: &T) -> (ArcStr, ArcStr, ArcStr) {
     // C: dladdr(3) on the MM closure's entry pointer, used purely as
-    // best-effort diagnostics for Error.TEMPLATE_ERROR_FUNC ("Template
-    // error: <file>: <symbol>"); platforms without dladdr return dummy
+    // best-effort diagnostics; platforms without dladdr return dummy
     // strings ("dladdr failed"). A Rust callback carries no
     // resolvable exported symbol, so this port always takes the
     // dummy-string path. The callback's static type name is the best

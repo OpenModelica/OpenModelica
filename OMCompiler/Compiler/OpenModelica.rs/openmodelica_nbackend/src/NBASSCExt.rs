@@ -136,13 +136,15 @@ pub fn ASSC_printMatrix() {
 }
 
 /// `ASSC_bareiss()`: run Bareiss elimination on the stored matrix, updating the row
-/// permutation and recording all operations for later retrieval.
-pub fn ASSC_bareiss() {
+/// permutation and recording all operations for later retrieval. Fails on an
+/// integer overflow.
+pub fn ASSC_bareiss() -> Result<()> {
     ASSC_MATRIX.with(|s| {
         let mut borrow = s.borrow_mut();
-        let Some(m) = borrow.as_mut() else { return };
-        bareiss_impl(m);
-    });
+        let Some(m) = borrow.as_mut() else { return Ok(()) };
+        bareiss_impl(m)?;
+        Ok(())
+    })
 }
 
 /// `ASSC_getNumberOfOperations(nop)`: return the number of recorded operations and
@@ -245,57 +247,55 @@ fn gcd(mut a: i32, mut b: i32) -> i32 {
 /// swaps and appending to `m.operations`. The algorithm is an integer-preserving
 /// Gaussian elimination (Bareiss): no divisions occur until the optional GCD
 /// reduction step, so all intermediate values remain exact integers.
-fn bareiss_impl(m: &mut AsscMatrix) {
-    let n = (m.ne.min(m.nv)) as usize;
-    if n == 0 {
-        return;
+fn bareiss_impl(m: &mut AsscMatrix) -> std::result::Result<(), &'static str> {
+    let ne = m.ne as usize;
+    if ne == 0 || m.nv == 0 {
+        return Ok(());
     }
-    // Re-initialize mapping for the first n rows (Bareiss resets it on each call).
-    for i in 0..n {
+    // Re-initialize mapping (Bareiss resets it on each call).
+    for i in 0..ne {
         m.mapping[i] = i;
     }
     // Singular check: if any row is empty the matrix is immediately singular.
-    for row in 0..m.ne as usize {
+    for row in 0..ne {
         if m.rows[m.mapping[row]].is_empty() {
-            return;
+            return Ok(());
         }
     }
     m.operations.clear();
     let mut shift = 0i32;
 
-    for k in 0..n.saturating_sub(1) {
-        let initial_pivot_idx = m.rows[m.mapping[k]][0].0;
-
-        if initial_pivot_idx != k as i32 + shift {
-            // No element at the expected pivot position — search [k..n) for the row
-            // whose first element has the smallest column index.
-            let mut index_new = n as i32;
+    for k in 0..ne - 1 {
+        if first_index(m, k) != k as i32 + shift {
+            // No element at the expected pivot position: the row with the smallest
+            // first column becomes the pivot row, an empty column shifts the pivots.
+            let mut index_new = i32::MAX;
             let mut pivot_ind = k;
-            for k_new in k..n {
-                let first_idx = m.rows[m.mapping[k_new]][0].0;
+            for k_new in k..ne {
+                let first_idx = first_index(m, k_new);
                 if first_idx < index_new {
                     index_new = first_idx;
                     pivot_ind = k_new;
                 }
             }
-            if index_new != k as i32 {
-                // No pivot at column k — empty column (singular), record shift.
-                shift = index_new - k as i32;
-            } else {
-                // Pivot found at column k in row pivot_ind — bring it to position k.
-                m.mapping.swap(k, pivot_ind);
+            if index_new == i32::MAX {
+                // only zero rows left
+                break;
             }
-            m.operations.push(AsscOp::SwapRows {
-                index1: k as i32,
-                index2: pivot_ind as i32,
-            });
+            shift = index_new - k as i32;
+            if pivot_ind != k {
+                m.mapping.swap(k, pivot_ind);
+                m.operations.push(AsscOp::SwapRows {
+                    index1: k as i32,
+                    index2: pivot_ind as i32,
+                });
+            }
         }
 
         let pivot_val = m.rows[m.mapping[k]][0].1;
 
-        for i in k + 1..n {
-            let first_idx = m.rows[m.mapping[i]].first().map_or(i32::MAX, |e| e.0);
-            if first_idx != k as i32 + shift {
+        for i in k + 1..ne {
+            if first_index(m, i) != k as i32 + shift {
                 continue;
             }
             // Pop the m_{i,k} element from the front of the update row.
@@ -309,7 +309,7 @@ fn bareiss_impl(m: &mut AsscMatrix) {
             // Sparse Bareiss merge-update.
             let pivot_phys = m.mapping[k];
             let update_phys = m.mapping[i];
-            bareiss_merge(&mut m.rows, pivot_phys, update_phys, pivot_val, m_ik.1, n as i32);
+            bareiss_merge(&mut m.rows, pivot_phys, update_phys, pivot_val, m_ik.1)?;
             // GCD reduction: when every element of the updated row has |v| >= 1000,
             // divide the whole row by the GCD to keep values bounded.
             let row = &m.rows[m.mapping[i]];
@@ -326,6 +326,24 @@ fn bareiss_impl(m: &mut AsscMatrix) {
                 }
             }
         }
+    }
+    Ok(())
+}
+
+/// Column of the first element of logical row `k`, `i32::MAX` for an empty row.
+fn first_index(m: &AsscMatrix, k: usize) -> i32 {
+    m.rows[m.mapping[k]].first().map_or(i32::MAX, |e| e.0)
+}
+
+/// Values stay below 2^30: MetaModelica Integers of the 32-bit omc (wasm-jit) are
+/// 31 bits when boxed in lists.
+const VALUE_LIMIT: i64 = 1 << 30;
+
+fn checked_value(v: i64) -> std::result::Result<i32, &'static str> {
+    if v.abs() < VALUE_LIMIT {
+        Ok(v as i32)
+    } else {
+        Err("ASSC_bareiss failed because of an integer overflow")
     }
 }
 
@@ -345,8 +363,8 @@ fn bareiss_merge(
     update_phys: usize,
     pivot_val: i32,
     m_ik_val: i32,
-    n_sentinel: i32,
-) {
+) -> std::result::Result<(), &'static str> {
+    let n_sentinel = i32::MAX;
     // Clone the pivot tail to avoid aliasing with the mutable update row.
     let pivot_tail: Vec<(i32, i32)> = rows[pivot_phys][1..].to_vec();
     // Take ownership of update row; slot is temporarily empty.
@@ -365,7 +383,7 @@ fn bareiss_merge(
             break;
         } else if pe_idx == ue_idx {
             // Case 1: same column index — Bareiss formula.
-            let nv = ue_val * pivot_val - m_ik_val * pe_val;
+            let nv = checked_value(ue_val as i64 * pivot_val as i64 - m_ik_val as i64 * pe_val as i64)?;
             if nv != 0 {
                 result.push((pe_idx, nv));
             }
@@ -373,14 +391,14 @@ fn bareiss_merge(
             ui += 1;
         } else if pe_idx > ue_idx {
             // Case 2: update column smaller — scale by pivot.
-            let nv = ue_val * pivot_val;
+            let nv = checked_value(ue_val as i64 * pivot_val as i64)?;
             if nv != 0 {
                 result.push((ue_idx, nv));
             }
             ui += 1;
         } else {
             // Case 3: pivot column smaller — insert negated m_ik contribution.
-            let nv = -m_ik_val * pe_val;
+            let nv = checked_value(-(m_ik_val as i64) * pe_val as i64)?;
             if nv != 0 {
                 result.push((pe_idx, nv));
             }
@@ -389,6 +407,7 @@ fn bareiss_merge(
     }
 
     rows[update_phys] = result;
+    Ok(())
 }
 
 #[cfg(test)]
@@ -415,7 +434,7 @@ mod tests {
             mapping: (0..ne).collect(),
             ..Default::default()
         };
-        bareiss_impl(&mut m);
+        bareiss_impl(&mut m).unwrap();
         for (i, expected) in rows_from_dense(reference, nv, ne).iter().enumerate() {
             assert_eq!(&m.rows[mapping[i]], expected, "row {i}");
         }
@@ -555,11 +574,9 @@ mod tests {
 
     #[test]
     #[rustfmt::skip]
-    fn t06_test_10x10() {
-        check(
-            10,
-            10,
-            &[
+    fn t06_overflow_10x10() {
+        // exact values reach 1.7e12; the old i32 code returned wrapped values
+        let start: [i32; 100] = [
              0,  4,  0,  0,  7,  0,  0,  0,  2,  0,
              9,  0,  5,  0,  0,  0,  8,  0,  0,  6,
              0,  0,  0,  3,  0,  4,  0, 10,  0,  0,
@@ -570,21 +587,15 @@ mod tests {
              3,  0,  0,  8,  0,  0,  0,  0,  7,  0,
              0, 10,  0,  0,  0,  2,  0,  5,  0,  0,
              7,  0,  0,  6,  0,  0,  0,  0,  0,  4,
-            ],
-            &[
-                    9,         0,         5,         0,         0,         0,         8,         0,         0,         6,
-                    0,         4,         0,         0,         7,         0,         0,         0,         2,         0,
-                    0,         0,        58,         0,         0,         0,        -8,         0,        81,        -6,
-                    0,         0,         0,         3,         0,         4,         0,        10,         0,         0,
-                    0,         0,         0,         0,       -34,         0,        40,         0,       -12,        20,
-                    0,         0,         0,         0,         0,       261,      -224,         0,       267,      -168,
-                    0,         0,         0,         0,         0,         0,      3752,       493,     -3798,      1944,
-                    0,         0,         0,         0,         0,         0,         0,     90751,    -29091,     10110,
-                    0,         0,         0,         0,         0,         0,         0,         0, 447959353, -13597650,
-                    0,         0,         0,         0,         0,         0,         0,         0,         0,         1,
-            ],
-            &[1, 0, 3, 2, 4, 5, 6, 7, 8, 9],
-        );
+        ];
+        let mut m = AsscMatrix {
+            nv: 10,
+            ne: 10,
+            rows: rows_from_dense(&start, 10, 10),
+            mapping: (0..10).collect(),
+            ..Default::default()
+        };
+        assert!(bareiss_impl(&mut m).is_err());
     }
 
     #[test]
@@ -792,6 +803,46 @@ mod tests {
               0,   0,   0,   0,   0,   0,   0,   0,   8,
             ],
             &[0, 1, 2, 3, 5, 6, 4, 7, 8],
+        );
+    }
+
+    #[test]
+    #[rustfmt::skip]
+    fn t15_rectangular_zero_row() {
+        check(
+            2,
+            3,
+            &[
+            1, 1,
+            1, 0,
+            0, 1,
+            ],
+            &[
+            1,  1,
+            0, -1,
+            0,  0,
+            ],
+            &[0, 1, 2],
+        );
+    }
+
+    #[test]
+    #[rustfmt::skip]
+    fn t16_swap_after_empty_column() {
+        check(
+            4,
+            3,
+            &[
+            1, 1, 0, 0,
+            1, 1, 0, 1,
+            0, 0, 1, 0,
+            ],
+            &[
+            1, 1, 0, 0,
+            0, 0, 1, 0,
+            0, 0, 0, 1,
+            ],
+            &[0, 2, 1],
         );
     }
 }

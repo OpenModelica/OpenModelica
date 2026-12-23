@@ -277,7 +277,9 @@ pub extern "C" fn _main_initRuntimeAndSimulation(
     // C's `modelInfoInit` under `+profiling`: the generated code indexes its block
     // clocks past `nProfileBlocks`, which only the `_info.json` knows.
     crate::equation_info::init_profiling(md);
-    let rt = crate::data::initialize(data, thread_data);
+    let Some(rt) = crate::data::initialize(data, thread_data) else {
+        return 1;
+    };
     si.minStepSize = 4.0 * f64::EPSILON * si.startTime.abs().max(si.stopTime.abs());
     if crate::port::is_open() && output_format != "ia" {
         crate::port::watch(data);
@@ -300,9 +302,8 @@ fn cstr(p: *const c_char) -> String {
     }
 }
 
-/// C's `_main_SimulationRuntime`: `startNonInteractiveSimulation` under
-/// `MMC_TRY_INTERNAL(globalJumpBuffer)`, so a model error nothing absorbed leaves
-/// through this frame and not through the generated `main`'s top-level catch.
+/// C's `_main_SimulationRuntime`: `startNonInteractiveSimulation`, and a model
+/// error nothing took ends the run here.
 #[unsafe(no_mangle)]
 pub extern "C" fn _main_SimulationRuntime(
     argc: c_int,
@@ -311,11 +312,10 @@ pub extern "C" fn _main_SimulationRuntime(
     thread_data: *mut threadData_t,
 ) -> c_int {
     let mut ret = -1;
-    let ok = crate::support::protected_global(thread_data, || {
+    let ok = crate::support::checked(thread_data, || {
         ret = start_non_interactive_simulation(argc, argv, data, thread_data);
     });
     crate::port::close();
-    // C's `MMC_CATCH_INTERNAL` leaves the run here without the frees below it.
     if !ok {
         unsafe { (*(*data).simulationInfo).simulationSuccess = 1 };
         return -1;
@@ -425,9 +425,8 @@ fn complete(p: &Prepared, drove: driver::Result<(driver::RunResult, &'static str
                 openmodelica_sim_meta::stats::log_stats(&stats);
             }
             unsafe { (*(*data).simulationInfo).simulationSuccess = 1 };
-            // C's `_main_SimulationRuntime` leaves `retVal` at -1 when the run
-            // left through the global jump buffer, which is what a model error
-            // that nothing absorbed is.
+            // C's `_main_SimulationRuntime` returns -1 for a model error that
+            // nothing absorbed.
             return -1;
         }
     };
@@ -494,7 +493,6 @@ unsafe extern "C" {
     static mut omc_assert: *const core::ffi::c_void;
     static mut omc_assert_warning: *const core::ffi::c_void;
     static mut omc_terminate: *const core::ffi::c_void;
-    static mut omc_throw: *const core::ffi::c_void;
     fn omc_assert_simulation();
     fn omc_assert_warning_simulation();
     fn omc_terminate_simulation();
@@ -515,7 +513,6 @@ unsafe fn model_main_init(dae_mode: c_int, measure_time: c_int) -> (*mut DATA, *
         omc_assert = omc_assert_simulation as *const core::ffi::c_void;
         omc_assert_warning = omc_assert_warning_simulation as *const core::ffi::c_void;
         omc_terminate = omc_terminate_simulation as *const core::ffi::c_void;
-        omc_throw = crate::support::omc_throw_simulation as *const core::ffi::c_void;
         crate::support::measure_time_flag = measure_time;
         crate::support::compiledInDAEMode = dae_mode;
         (data, thread_data)
@@ -583,7 +580,7 @@ pub unsafe extern "C" fn omc_model_session_start(
     }
     let (data, thread_data) = unsafe { model_main_init(dae_mode, measure_time) };
     let mut status = -1;
-    let ok = crate::support::protected_global(thread_data, || {
+    let ok = crate::support::checked(thread_data, || {
         unsafe { setup_data_struc(data, thread_data) };
         if _main_initRuntimeAndSimulation(argc, argv, data, thread_data) != 0 {
             return;
@@ -646,7 +643,7 @@ pub extern "C" fn omc_model_session_advance(budget_ms: f64) -> c_int {
     };
     let (data, thread_data) = (s.data, s.thread_data);
     let mut over = false;
-    let ok = crate::support::protected_global(thread_data, || {
+    let ok = crate::support::checked(thread_data, || {
         over = s.drive.advance(&mut s.run.engine, &s.run.meta, budget_ms);
     });
     if !ok {
@@ -672,7 +669,7 @@ pub extern "C" fn omc_model_session_advance(budget_ms: f64) -> c_int {
     };
     let mut rc = -1;
     let mut drive = Some(drive);
-    let ok = crate::support::protected_global(thread_data, || {
+    let ok = crate::support::checked(thread_data, || {
         if let Some(drive) = drive.take() {
             let drove = drive.finish(&mut run.engine, &run.meta, false);
             rc = complete(&run, drove, data);

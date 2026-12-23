@@ -50,6 +50,8 @@
 #include <QTextBrowser>
 #include <QProcess>
 #include <QDateTime>
+#include <QElapsedTimer>
+#include <QTreeWidget>
 #include <QTcpServer>
 
 class Label;
@@ -136,6 +138,12 @@ private:
   QTabWidget *mpGeneratedFilesTabWidget;
   QList<QString> mGeneratedFilesList;
   OutputPlainTextEdit *mpCompilationOutputTextBox;
+  QTreeWidget *mpTimesTreeWidget;
+  QElapsedTimer mCompilationTimer;
+  QElapsedTimer mSimulationTimer;
+  // Seconds, -1 until known.
+  double mCompilationTime = -1;
+  double mSimulationTime = -1;
   QString mCompilationStandardError;
   QString mSimulationStandardOutput;
   QString mSimulationStandardError;
@@ -175,6 +183,7 @@ private:
   void runPostCompilation();
   void runSimulationExecutable();
   void writeCompilationOutput(QString output, QColor color);
+  void updateTimes();
 #if QT_CONFIG(process)
   void postCompilationProcessFinishedHelper(int exitCode, QProcess::ExitStatus exitStatus);
   void compilationProcessFinishedHelper(int exitCode, QProcess::ExitStatus exitStatus);

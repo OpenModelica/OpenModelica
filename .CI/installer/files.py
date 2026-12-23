@@ -30,7 +30,6 @@ DOCS = [
   ('share/doc/OpenModelica/UsersGuide/html/index.html', "OpenModelica User's Guide"),
   ('share/doc/OpenModelica/UsersGuide/OpenModelicaUsersGuide.pdf', "OpenModelica User's Guide (PDF)"),
   ('share/doc/OpenModelica/ModelicaTutorialFritzson.pdf', 'Modelica Tutorial by Peter Fritzson'),
-  ('share/doc/OpenModelica/OpenModelicaTemplateProgramming.pdf', 'OpenModelica Template Programming Guide'),
 ]
 
 

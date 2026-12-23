@@ -45,7 +45,7 @@ encapsulated package Interactive
   in the interactive environment.
   The module defines a symboltable used in the interactive environment containing:
   - Modelica models (described using Absyn AST)
-  - InteractiveTypes.Variable bindings
+  - Script variables, see NFScriptVariables
   - Compiled functions (so they do not need to be recompiled)
   - Instantiated classes (that can be reused, not impl. yet)
   - Modelica models in SCode form (to speed up instantiation. not impl. yet)"
@@ -56,7 +56,6 @@ import ProgramUtil;
 import AbsynUtil;
 import DAE;
 import Global;
-import InteractiveTypes;
 import SCode;
 import Settings;
 import GlobalScript;
@@ -82,6 +81,7 @@ import JSON;
 import List;
 import NFApi;
 import NFInteractive;
+import NFScriptVariables;
 import Parser;
 import Print;
 import SCodeUtil;
@@ -185,6 +185,7 @@ algorithm
     case (mosfile,st)
       algorithm
         SymbolTable.reset();
+        NFScriptVariables.clear();
         SymbolTable.setAbsyn(st.ast);
         SymbolTable.setSCode(st.explodedAst);
         setGlobalRoot(Global.instOnlyForcedFunctions,  NONE()); // thread-local root that has to be set!
@@ -312,27 +313,6 @@ algorithm
   end try;
 end simulateModel;
 
-
-public function getTypeOfVariable
-"Return the type of an interactive variable,
-  given a list of variables and a variable identifier."
-  input Absyn.Ident inIdent;
-  input list<InteractiveTypes.Variable> inVariableLst;
-  output DAE.Type outType;
-protected
-  String id;
-  DAE.Type tp;
-algorithm
-  for var in inVariableLst loop
-    InteractiveTypes.IVAR(varIdent = id,type_ = tp) := var;
-    if stringEq(inIdent, id) then
-      outType := tp;
-      return;
-    end if;
-  end for;
-  // did not find a type
-  fail();
-end getTypeOfVariable;
 
 protected function isClassReadOnly
 "Returns the readonly attribute of a class."
@@ -3185,65 +3165,23 @@ public function addScope
    and IMPORT_DEFINITION so an empty class definition can be
    inserted at the correct place."
   input Absyn.Program inProgram;
-  input list<InteractiveTypes.Variable> inVariableLst;
-  output Absyn.Program outProgram;
+  output Absyn.Program outProgram = inProgram;
+protected
+  Absyn.Path path, path2;
 algorithm
-  outProgram:=
-  matchcontinue (inProgram,inVariableLst)
-    local
-      Absyn.Path path,newpath,path2;
-      list<Absyn.Class> cls;
-      list<InteractiveTypes.Variable> vars;
-      Absyn.Within w;
+  try
+    Values.CODE(Absyn.C_TYPENAME(path)) := NFScriptVariables.toValue(NFScriptVariables.get("scope"));
 
-    case (Absyn.PROGRAM(classes = cls,within_ = Absyn.TOP()),vars)
-      algorithm
-        Values.CODE(Absyn.C_TYPENAME(path)) := getVariableValue("scope", vars);
-      then
-        Absyn.PROGRAM(cls,Absyn.WITHIN(path));
-
-    case (Absyn.PROGRAM(classes = cls,within_ = w),vars)
-      algorithm
-        failure(getVariableValue("scope", vars));
-      then
-        Absyn.PROGRAM(cls,w);
-    case (Absyn.PROGRAM(classes = cls,within_ = Absyn.WITHIN(path = path2)),vars)
-      algorithm
-        Values.CODE(Absyn.C_TYPENAME(path)) := getVariableValue("scope", vars) "This should probably be forbidden." ;
-        newpath := AbsynUtil.joinPaths(path, path2);
-      then
-        Absyn.PROGRAM(cls,Absyn.WITHIN(newpath));
-    else inProgram;
-  end matchcontinue;
+    outProgram := match inProgram
+      case Absyn.PROGRAM(within_ = Absyn.TOP())
+        then Absyn.PROGRAM(inProgram.classes, Absyn.WITHIN(path));
+      // This should probably be forbidden.
+      case Absyn.PROGRAM(within_ = Absyn.WITHIN(path = path2))
+        then Absyn.PROGRAM(inProgram.classes, Absyn.WITHIN(AbsynUtil.joinPaths(path, path2)));
+    end match;
+  else
+  end try;
 end addScope;
-
-protected function getVariableValue
-"Return the value of an interactive variable
-  from a list of InteractiveTypes.Variable."
-  input Absyn.Ident inIdent;
-  input list<InteractiveTypes.Variable> inVariableLst;
-  output Values.Value outValue;
-algorithm
-  outValue := matchcontinue (inIdent,inVariableLst)
-    local
-      String id1,id2;
-      Values.Value v;
-      list<InteractiveTypes.Variable> rest;
-
-    case (id1,(InteractiveTypes.IVAR(varIdent = id2,value = v) :: _))
-      algorithm
-        true := stringEq(id1, id2);
-      then
-        v;
-
-    case (id1,(InteractiveTypes.IVAR(varIdent = id2) :: rest))
-      algorithm
-        false := stringEq(id1, id2);
-        v := getVariableValue(id1, rest);
-      then
-        v;
-  end matchcontinue;
-end getVariableValue;
 
 
 protected function lookupClassdef

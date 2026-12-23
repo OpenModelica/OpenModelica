@@ -18,7 +18,7 @@ import shutil
 import sys
 
 LIBRARIES = [
-  'SimulationRuntimeFMI',
+  'SimulationRuntimeFMI', 'SimulationRuntimeFMICompat',
   'sundials_kinsol', 'sundials_cvode', 'sundials_idas', 'sundials_sunlinsolklu',
   'sundials_sunlinsollapackdense', 'sundials_sunlinsoldense', 'sundials_sunmatrixsparse',
   'sundials_sunmatrixdense', 'sundials_nvecserial', 'sundials_core',

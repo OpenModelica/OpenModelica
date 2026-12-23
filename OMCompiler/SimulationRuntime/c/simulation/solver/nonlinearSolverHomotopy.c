@@ -153,7 +153,7 @@ typedef struct DATA_HOMOTOPY
 DATA_HOMOTOPY* allocateHomotopyData(size_t size, NLS_USERDATA* userData)
 {
   DATA_HOMOTOPY* homotopyData = (DATA_HOMOTOPY*) malloc(sizeof(DATA_HOMOTOPY));
-  assertStreamPrint(NULL, NULL != homotopyData, "allocationHomotopyData() failed!");
+  assertStreamReturn(NULL, NULL != homotopyData, NULL, "allocationHomotopyData() failed!");
 
   /* fJac/fJacx0/debug_fJac receive evalJacobian's dense output, which is
    * strided by the analytic Jacobian's OWN sizeCols -- this can exceed the
@@ -1298,7 +1298,8 @@ int linearSolverWrapper(DATA *data, int n, double* x, double* A, int* indRow, in
       }
       break;
     default:
-      throwStreamPrint(0, "Non-Linear solver try to run with a unknown linear solver (%d).", method);
+      raiseStreamPrint(0, "Non-Linear solver try to run with a unknown linear solver (%d).", method);
+      return -1;
   }
 
   /* Debugging error of linear system */
@@ -1421,7 +1422,6 @@ static int newtonAlgorithm(DATA_HOMOTOPY* solverData, double* x)
           vecAddScal(solverData->n, x, solverData->dy0, lambda1, solverData->x1);
           assert = 1;
         }
-    OMC_TRY_INTERNAL(simulationJumpBuffer)
         if (solverData->casualTearingSet){
           constraintViolated = solverData->f_con(solverData, solverData->x1, solverData->f1);
           if (constraintViolated){
@@ -1433,7 +1433,6 @@ static int newtonAlgorithm(DATA_HOMOTOPY* solverData, double* x)
           solverData->f(solverData, solverData->x1, solverData->f1);
 
         if (OMC_ERROR_RAISED()) { OMC_ERROR_CLEAR(); } else { assert = 0; }
-    OMC_CATCH_INTERNAL(simulationJumpBuffer)
         firstrun = 0;
         if (assert) {
           debugDouble(OMC_LOG_NLS_V, "Assert of Newton step: lambda1 =", lambda1);
@@ -1469,7 +1468,6 @@ static int newtonAlgorithm(DATA_HOMOTOPY* solverData, double* x)
         debugDouble(OMC_LOG_NLS_V, "Need to damp this!! lambda2 = ", lambda2);
         vecAddScal(solverData->n, x, solverData->dy0, lambda2, solverData->x1);
         assert= 1;
-        OMC_TRY_INTERNAL(simulationJumpBuffer)
         if (solverData->casualTearingSet){
           constraintViolated = solverData->f_con(solverData, solverData->x1, solverData->f1);
           if (constraintViolated){
@@ -1483,7 +1481,6 @@ static int newtonAlgorithm(DATA_HOMOTOPY* solverData, double* x)
         error_f2_sqrd = vec2NormSqrd(solverData->n, solverData->f1);
         debugDouble(OMC_LOG_NLS_V, "Need to damp, error_f2 = ", sqrt(error_f2_sqrd));
         if (OMC_ERROR_RAISED()) { OMC_ERROR_CLEAR(); } else { assert = 0; }
-        OMC_CATCH_INTERNAL(simulationJumpBuffer)
         if (assert)
         {
           debugDouble(OMC_LOG_NLS_V, "UPS! MUST HANDLE A PROBLEM (Newton method), time : ", solverData->timeValue);
@@ -1514,7 +1511,6 @@ static int newtonAlgorithm(DATA_HOMOTOPY* solverData, double* x)
           debugDouble(OMC_LOG_NLS_V, "Need to damp this!! lambda = ", lambda);
           vecAddScal(solverData->n, x, solverData->dy0, lambda, solverData->x1);
           assert= 1;
-          OMC_TRY_INTERNAL(simulationJumpBuffer)
           if (solverData->casualTearingSet){
             constraintViolated = solverData->f_con(solverData, solverData->x1, solverData->f1);
             if (constraintViolated){
@@ -1528,7 +1524,6 @@ static int newtonAlgorithm(DATA_HOMOTOPY* solverData, double* x)
           error_f1_sqrd = vec2NormSqrd(solverData->n, solverData->f1);
           debugDouble(OMC_LOG_NLS_V, "Need to damp, error_f1 = ", sqrt(error_f1_sqrd));
           if (OMC_ERROR_RAISED()) { OMC_ERROR_CLEAR(); } else { assert = 0; }
-          OMC_CATCH_INTERNAL(simulationJumpBuffer)
           if (assert)
           {
             debugDouble(OMC_LOG_NLS_V, "UPS! MUST HANDLE A PROBLEM (Newton method), time : ", solverData->timeValue);
@@ -1695,14 +1690,12 @@ static int newtonAlgorithm(DATA_HOMOTOPY* solverData, double* x)
       break;
     }
     assert = 1;
-    OMC_TRY_INTERNAL(simulationJumpBuffer)
     /* updating x */
     vecCopy(solverData->n, solverData->x1, x);
 
     /* calculate jacobian and function values (both stored in fJac, last column is fvec) */
     solverData->fJac_f(solverData, x, solverData->fJac);
     if (OMC_ERROR_RAISED()) { OMC_ERROR_CLEAR(); } else { assert = 0; }
-    OMC_CATCH_INTERNAL(simulationJumpBuffer)
     if (assert)
     {
       /* report solver abortion */
@@ -1792,10 +1785,8 @@ static int homotopyAlgorithm(DATA_HOMOTOPY* solverData, double *x)
   solverData->dy2[solverData->n]= solverData->startDirection;
   printHomotopyUnknowns(OMC_LOG_NLS_V, solverData);
   assert = 1;
-    OMC_TRY_INTERNAL(simulationJumpBuffer)
     solverData->h_function(solverData, solverData->y0, solverData->hvec);
     if (OMC_ERROR_RAISED()) { OMC_ERROR_CLEAR(); } else { assert = 0; }
-    OMC_CATCH_INTERNAL(simulationJumpBuffer)
   /* start iteration; stop, if lambda = solverData->y0[solverData->n] == 1 */
   while (solverData->y0[solverData->n]<1)
   {
@@ -1846,7 +1837,6 @@ static int homotopyAlgorithm(DATA_HOMOTOPY* solverData, double *x)
     {
     /* Handle asserts of function calls, mainly necessary for fluid stuff */
       assert = 1;
-    OMC_TRY_INTERNAL(simulationJumpBuffer)
       solverData->hJac_dh(solverData, solverData->y0, solverData->hJac);
       debugMatrixDouble(OMC_LOG_NLS_JAC,"Jacobian hJac:",solverData->hJac, solverData->n, solverData->n+1);
       scaleMatrixRows(solverData->n, solverData->m, solverData->hJac);
@@ -1854,7 +1844,6 @@ static int homotopyAlgorithm(DATA_HOMOTOPY* solverData, double *x)
       assert = 0;
       pos = -1; /* stable solution algorithm for solving a generalized over-determined linear system */
     if (OMC_ERROR_RAISED()) { OMC_ERROR_CLEAR(); }
-    OMC_CATCH_INTERNAL(simulationJumpBuffer)
 
       if (assert || (solveSystemWithTotalPivotSearch(data, solverData->n, solverData->dy0, solverData->hJac, solverData->indRow, solverData->indCol, &pos, &rank, solverData->casualTearingSet) == -1))
       {
@@ -1912,12 +1901,10 @@ static int homotopyAlgorithm(DATA_HOMOTOPY* solverData, double *x)
       vecAddScal(solverData->m, solverData->y0, solverData->dy0, tau,  solverData->y1);
 
       /* update function value */
-      OMC_TRY_INTERNAL(simulationJumpBuffer)
       debugVectorDouble(OMC_LOG_NLS_HOMOTOPY,"y1 (predictor step):",solverData->y1, m);
       solverData->h_function(solverData, solverData->y1, solverData->hvec);
       debugVectorDouble(OMC_LOG_NLS_HOMOTOPY,"hvec (predictor step):",solverData->hvec, n);
       if (OMC_ERROR_RAISED()) { OMC_ERROR_CLEAR(); } else { assert = 0; }
-      OMC_CATCH_INTERNAL(simulationJumpBuffer)
       if (assert){
         debugString(OMC_LOG_NLS_HOMOTOPY, "Assert, when calculating function value!");
         debugString(OMC_LOG_NLS_HOMOTOPY, "--- decreasing step size tau in predictor step!");
@@ -1981,7 +1968,6 @@ static int homotopyAlgorithm(DATA_HOMOTOPY* solverData, double *x)
         break;
       }
       assert = 1;
-    OMC_TRY_INTERNAL(simulationJumpBuffer)
       /* calculate homotopy jacobian */
       solverData->hJac_dh(solverData, solverData->y1, solverData->hJac);
       debugMatrixDouble(OMC_LOG_NLS_JAC,"Jacobian hJac:",solverData->hJac, solverData->n, solverData->n+1);
@@ -1994,7 +1980,6 @@ static int homotopyAlgorithm(DATA_HOMOTOPY* solverData, double *x)
       }
 
       if (OMC_ERROR_RAISED()) { OMC_ERROR_CLEAR(); } else { assert = 0; }
-    OMC_CATCH_INTERNAL(simulationJumpBuffer)
       if (assert)
       {
         debugString(OMC_LOG_NLS_HOMOTOPY, "step NOT accepted, because hJac_dh could not be calculated!");
@@ -2041,11 +2026,9 @@ static int homotopyAlgorithm(DATA_HOMOTOPY* solverData, double *x)
       vecCopy(solverData->m, solverData->y2, solverData->y1);
       debugVectorDouble(OMC_LOG_NLS_HOMOTOPY, "new y in newton:", solverData->y1, solverData->m);
       assert = 1;
-    OMC_TRY_INTERNAL(simulationJumpBuffer)
       /* calculate homotopy function */
       solverData->h_function(solverData, solverData->y1, solverData->hvec);
       if (OMC_ERROR_RAISED()) { OMC_ERROR_CLEAR(); } else { assert = 0; }
-    OMC_CATCH_INTERNAL(simulationJumpBuffer)
       if (assert)
       {
         debugString(OMC_LOG_NLS_HOMOTOPY, "step NOT accepted, because h_function could not be calculated!");
@@ -2266,10 +2249,9 @@ NLS_SOLVER_STATUS solveHomotopy(DATA *data, threadData_t *threadData, NONLINEAR_
       /* evaluate with discontinuities */
       if(data->simulationInfo->discreteCall)
       {
-        data->simulationInfo->solveContinuous = 0;
+        *omc_solveContinuous(data, threadData) = 0;
       }
       /* evaluate with discontinuities */
-      OMC_TRY_INTERNAL(simulationJumpBuffer)
       if (mixedSystem)
         memcpy(relationsPreBackup, data->simulationInfo->relations, sizeof(modelica_boolean)*data->modelData->nRelations);
 
@@ -2298,13 +2280,13 @@ NLS_SOLVER_STATUS solveHomotopy(DATA *data, threadData_t *threadData, NONLINEAR_
         vecCopy(homotopyData->n, homotopyData->x0, homotopyData->x);
         vecCopy(homotopyData->n, homotopyData->x, nlsData->nlsx);
         /* reset continous flag */
-        data->simulationInfo->solveContinuous = 0;
+        *omc_solveContinuous(data, threadData) = 0;
         assert = 0;
       } else {
         /* keep the relations at x0, also for the Jacobian, like Newton's method does */
         if (mixedSystem)
           memcpy(relationsPreBackup, data->simulationInfo->relations, sizeof(modelica_boolean)*data->modelData->nRelations);
-        data->simulationInfo->solveContinuous = 1;
+        *omc_solveContinuous(data, threadData) = 1;
         homotopyData->fJac_f(homotopyData, homotopyData->x0, homotopyData->fJac);
         vecCopy(homotopyData->n, homotopyData->f1, homotopyData->fJac + homotopyData->n*homotopyData->n);
         vecCopy(homotopyData->n*homotopyData->m, homotopyData->fJac, homotopyData->fJacx0);
@@ -2322,7 +2304,6 @@ NLS_SOLVER_STATUS solveHomotopy(DATA *data, threadData_t *threadData, NONLINEAR_
       }
       giveUp = 0;
       if (OMC_ERROR_RAISED()) { OMC_ERROR_CLEAR(); }
-      OMC_CATCH_INTERNAL(simulationJumpBuffer)
       if (assert && homotopyData->casualTearingSet)
       {
         giveUp = 1;
@@ -2350,7 +2331,7 @@ NLS_SOLVER_STATUS solveHomotopy(DATA *data, threadData_t *threadData, NONLINEAR_
       }
     }
     if (success != NLS_SOLVED) {
-      data->simulationInfo->solveContinuous = 1;
+      *omc_solveContinuous(data, threadData) = 1;
       vecCopy(homotopyData->n, homotopyData->x0, homotopyData->x);
       vecCopy(homotopyData->n, homotopyData->f1, homotopyData->fx0);
     }
@@ -2399,7 +2380,7 @@ NLS_SOLVER_STATUS solveHomotopy(DATA *data, threadData_t *threadData, NONLINEAR_
       {
         debugVectorBool(OMC_LOG_NLS_V,"Relations Pre vector", data->simulationInfo->relationsPre, data->modelData->nRelations);
         debugVectorBool(OMC_LOG_NLS_V,"Relations Backup vector", relationsPreBackup, data->modelData->nRelations);
-        data->simulationInfo->solveContinuous = 0;
+        *omc_solveContinuous(data, threadData) = 0;
 
         if (homotopyData->casualTearingSet){
           constraintViolated = homotopyData->f_con(homotopyData, homotopyData->x, homotopyData->f1);
@@ -2438,7 +2419,7 @@ NLS_SOLVER_STATUS solveHomotopy(DATA *data, threadData_t *threadData, NONLINEAR_
         /* take the solution */
         vecCopy(homotopyData->n, homotopyData->x, nlsData->nlsx);
         /* reset continous flag */
-        data->simulationInfo->solveContinuous = 0;
+        *omc_solveContinuous(data, threadData) = 0;
         break;
       }
     }
@@ -2515,7 +2496,6 @@ NLS_SOLVER_STATUS solveHomotopy(DATA *data, threadData_t *threadData, NONLINEAR_
 
     else {
       assert = 1;
-      OMC_TRY_INTERNAL(simulationJumpBuffer)
       if (homotopyData->casualTearingSet){
         constraintViolated = homotopyData->f_con(homotopyData, homotopyData->x, homotopyData->f1);
         if (constraintViolated){
@@ -2539,7 +2519,6 @@ NLS_SOLVER_STATUS solveHomotopy(DATA *data, threadData_t *threadData, NONLINEAR_
         debugString(OMC_LOG_NLS_V, "regular initial point!!!");
     /* As above: a raised residual leaves the retry armed. */
     if (OMC_ERROR_RAISED()) { OMC_ERROR_CLEAR(); assert = 1; }
-    OMC_CATCH_INTERNAL(simulationJumpBuffer)
       if (assert)
       {
         giveUp = 1;

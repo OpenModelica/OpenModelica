@@ -18,7 +18,7 @@ use openmodelica_sim_meta::ParmodInfo;
 use openmodelica_sim_meta::parmod::Plan;
 use openmodelica_solvers::atomic64::AtomicU64;
 
-use crate::abi::{DATA, threadData_t};
+use crate::abi::{DATA, SIMULATION_INFO, SOLVE_FLAGS, modelica_boolean, threadData_t};
 
 /// `FunctionType` (`om_pm_interface.hpp`): one ODE equation.
 type TaskFn = unsafe extern "C" fn(*mut DATA, *mut threadData_t);
@@ -130,8 +130,7 @@ pub extern "C" fn PM_evaluate_ODE_system(_model: *mut c_void) {
 }
 
 /// One task, from the driver's `parmodTask` or from a worker. `td` is the calling
-/// thread's own `threadData`: a task that leaves through `simulationJumpBuffer`
-/// must leave through the buffer this thread installed.
+/// thread's own `threadData`, where a task raises its error.
 pub fn call_task(k: u32, td: *mut threadData_t) {
     let Some(m) = model().as_ref() else { return };
     unsafe { (*m.funcs.add(k as usize))(m.data, td) };
@@ -139,6 +138,58 @@ pub fn call_task(k: u32, td: *mut threadData_t) {
 
 std::thread_local! {
     static CURRENT_TD: core::cell::Cell<*mut threadData_t> = const { core::cell::Cell::new(ptr::null_mut()) };
+    /// The calling thread's `threadData->solveFlagsIndex`.
+    static FLAGS_INDEX: core::cell::Cell<usize> = const { core::cell::Cell::new(0) };
+}
+
+/// `workerSolveFlags` slot of the thread that asked for the evaluation, while it
+/// runs; worker `w` has `EVALUATING_THREAD_FLAGS + w`.
+const EVALUATING_THREAD_FLAGS: usize = 1;
+
+fn worker_flags(si: &SIMULATION_INFO) -> *mut SOLVE_FLAGS {
+    let i = FLAGS_INDEX.get();
+    if i == 0 || si.workerSolveFlags.is_null() {
+        ptr::null_mut()
+    } else {
+        unsafe { si.workerSolveFlags.add(i - 1) }
+    }
+}
+
+/// C's `omc_solveContinuous`: the flag of the calling thread.
+pub fn solve_continuous(si: &mut SIMULATION_INFO) -> &mut modelica_boolean {
+    match worker_flags(si) {
+        p if !p.is_null() => unsafe { &mut (*p).solveContinuous },
+        _ => &mut si.solveContinuous,
+    }
+}
+
+/// C's `omc_noThrowDivZero`: the flag of the calling thread.
+pub fn no_throw_div_zero(si: &mut SIMULATION_INFO) -> &mut modelica_boolean {
+    match worker_flags(si) {
+        p if !p.is_null() => unsafe { &mut (*p).noThrowDivZero },
+        _ => &mut si.noThrowDivZero,
+    }
+}
+
+fn set_flags_index(td: *mut threadData_t, index: usize) {
+    FLAGS_INDEX.set(index);
+    if !td.is_null() {
+        unsafe { (*td).solveFlagsIndex = index as c_int };
+    }
+}
+
+/// The simulation of the model, with a slot of solve flags for every participant.
+fn simulation_info() -> Option<&'static mut SIMULATION_INFO> {
+    let data = model().as_ref()?.data;
+    if data.is_null() {
+        return None;
+    }
+    let si = unsafe { &mut *(*data).simulationInfo };
+    if si.workerSolveFlags.is_null() {
+        let n = openmodelica_sim_meta::parmod::num_threads().max(1) as usize;
+        si.workerSolveFlags = unsafe { libc::calloc(n, core::mem::size_of::<SOLVE_FLAGS>()) } as *mut SOLVE_FLAGS;
+    }
+    Some(si)
 }
 
 /// The calling thread's `threadData`, for a runtime hook that is reached from a
@@ -261,6 +312,10 @@ struct Pool {
     /// buffer.
     stage: AtomicI32,
     jumped: AtomicBool,
+    /// The solve flags of the thread that asked for the evaluation, as they were
+    /// when it started: every cluster starts from them.
+    solve_continuous: AtomicI32,
+    no_throw_div_zero: AtomicI32,
     /// Rebuilt when the scheduler hands over a different plan, and read by every
     /// participant while the round runs.
     graph: Mutex<Arc<Graph>>,
@@ -303,6 +358,8 @@ fn pool(main_td: *mut threadData_t) -> &'static Arc<Pool> {
             ready_n: AtomicUsize::new(0),
             stage: AtomicI32::new(0),
             jumped: AtomicBool::new(false),
+            solve_continuous: AtomicI32::new(0),
+            no_throw_div_zero: AtomicI32::new(0),
             graph: Mutex::new(empty),
             lock: Mutex::new(Round {
                 waiting: Vec::new(),
@@ -316,9 +373,9 @@ fn pool(main_td: *mut threadData_t) -> &'static Arc<Pool> {
         });
         let main = main_td as usize;
         let flags = openmodelica_solvers::simflags::flags();
-        for _ in 1..openmodelica_sim_meta::parmod::num_threads() {
+        for w in 1..openmodelica_sim_meta::parmod::num_threads() as usize {
             let (p, f) = (Arc::clone(&pool), flags.clone());
-            std::thread::spawn(move || worker(p, f, main as *mut threadData_t));
+            std::thread::spawn(move || worker(p, f, main as *mut threadData_t, EVALUATING_THREAD_FLAGS + w));
         }
         pool
     })
@@ -326,11 +383,10 @@ fn pool(main_td: *mut threadData_t) -> &'static Arc<Pool> {
 
 /// A worker's own `threadData_t`: C's `MMC_ALLOC_AND_INIT_THREADDATA` without what
 /// only MetaModelica needs (the stack-overflow bottom). C's own
-/// ParModelica shares the main thread's, which cannot be right — a violated
-/// assertion inside a task leaves through `simulationJumpBuffer`, and that buffer
-/// belongs to whichever thread installed it. External functions reach the run's
+/// ParModelica gives each worker its own too: the error state belongs to one
+/// thread. External functions reach the run's
 /// data through the members copied from `main`.
-fn thread_data_for(main: *mut threadData_t) -> *mut threadData_t {
+fn thread_data_for(main: *mut threadData_t, flags_index: usize) -> *mut threadData_t {
     unsafe {
         // One per worker, alive until the process ends.
         let td = libc::calloc(1, core::mem::size_of::<threadData_t>()) as *mut threadData_t;
@@ -342,15 +398,22 @@ fn thread_data_for(main: *mut threadData_t) -> *mut threadData_t {
         #[cfg(any(unix, target_os = "wasi"))]
         libc::pthread_setspecific(mmc_thread_data_key, td as *const c_void);
         CURRENT_TD.set(td);
+        set_flags_index(td, flags_index);
         td
     }
 }
 
-fn worker(pool: Arc<Pool>, flags: openmodelica_solvers::simflags::SimFlags, main_td: *mut threadData_t) {
+fn worker(
+    pool: Arc<Pool>,
+    flags: openmodelica_solvers::simflags::SimFlags,
+    main_td: *mut threadData_t,
+    flags_index: usize,
+) {
     // The run's simflags and `-lv` mask live in a thread-local under `std`, so a
     // worker that did not copy them would solve its tasks under the defaults.
     openmodelica_solvers::simflags::set_flags(flags);
-    let td = thread_data_for(main_td);
+    openmodelica_solvers::counters::use_thread_counters();
+    let td = thread_data_for(main_td, flags_index);
     let mut seen = 0u64;
     loop {
         let mut spins = 0;
@@ -421,8 +484,12 @@ fn run_round(pool: &Pool, graph: &Graph, td: *mut threadData_t, round: u64) {
         let stage = pool.stage.load(Ordering::Relaxed);
         let tasks = &graph.clusters[c];
         pool.running.fetch_add(1, Ordering::AcqRel);
-        // One jump buffer per cluster rather than per task: a task that leaves
-        // through it ends the cluster, which is what it would end in C too.
+        if let Some(si) = simulation_info() {
+            *solve_continuous(si) = pool.solve_continuous.load(Ordering::Relaxed);
+            *no_throw_div_zero(si) = pool.no_throw_div_zero.load(Ordering::Relaxed);
+        }
+        // One error check per cluster rather than per task: a task that raises
+        // ends the cluster, which is what it would end in C too.
         if !crate::support::protected(td, stage, || {
             for &k in tasks {
                 call_task(k, td);
@@ -447,7 +514,7 @@ fn run_round(pool: &Pool, graph: &Graph, td: *mut threadData_t, round: u64) {
 }
 
 /// One evaluation of `plan` across the pool, the calling thread included; `true`
-/// when a task left through its jump buffer. `Plan::levels` is not consulted — the
+/// when a task raised an error. `Plan::levels` is not consulted — the
 /// parent counters express the same order without a barrier between levels.
 pub fn run_plan(plan: &Plan, stage: c_int, main_td: *mut threadData_t, settled: bool) -> bool {
     // A single cluster is the whole evaluation in dependency order; handing it to
@@ -482,6 +549,10 @@ pub fn run_plan(plan: &Plan, stage: c_int, main_td: *mut threadData_t, settled: 
         return jumped;
     }
     let pool = pool(main_td);
+    if let Some(si) = simulation_info() {
+        pool.solve_continuous.store(si.solveContinuous, Ordering::Relaxed);
+        pool.no_throw_div_zero.store(si.noThrowDivZero, Ordering::Relaxed);
+    }
     pool.idle_spins.store(
         if settled { SPINS_IDLE_SETTLED } else { SPINS_IDLE_TRIAL },
         Ordering::Relaxed,
@@ -525,7 +596,10 @@ pub fn run_plan(plan: &Plan, stage: c_int, main_td: *mut threadData_t, settled: 
         let _g = pool.lock.lock().unwrap();
         pool.work.notify_all();
     }
+    // Its own solves must not write to what the other participants read.
+    set_flags_index(main_td, EVALUATING_THREAD_FLAGS);
     run_round(pool, &graph, main_td, round);
+    set_flags_index(main_td, 0);
     pool.jumped.load(Ordering::Relaxed)
 }
 

@@ -73,6 +73,7 @@ int pickUpModelData(DATA* data, threadData_t *threadData, SOLVER_INFO* solverInf
   OptDataDim *dim;
 
   pickUpDim(&optData->dim, data, &optData->time);
+  OMC_ERROR_CHECK_RETURN(-1);
   pickUpBounds(&optData->bounds, &optData->dim, data);
   pickUpTime(&optData->time, &optData->dim, data, optData->bounds.preSim);
   setRKCoeff(&optData->rk, optData->dim.np);
@@ -765,18 +766,18 @@ void optData2ModelData(OptData *optData, double *vopt, const int index){
  **/
 static inline void updateDOSystem(OptData * optData, DATA * data, threadData_t *threadData,
                                    const int i, const int j, const int index, const int m){
-
-    /* try */
+  threadData = optData->threadData;
   optData->scc = 0;
-    OMC_TRY_INTERNAL(simulationJumpBuffer)
-    data->callback->input_function(data, optData->threadData);
-    updateDiscreteSystem(data, optData->threadData);
-
-    if(index){
-      diffSynColoredOptimizerSystem(optData, optData->J[i][j], i, j, m);
-    }
-    optData->scc = 1;
-    OMC_CATCH_INTERNAL(simulationJumpBuffer)
+  data->callback->input_function(data, threadData);
+  updateDiscreteSystem(data, threadData);
+  if (index && !OMC_ERROR_RAISED()) {
+    diffSynColoredOptimizerSystem(optData, optData->J[i][j], i, j, m);
+  }
+  if (OMC_ERROR_RAISED()) {
+    OMC_ERROR_CLEAR();
+    return;
+  }
+  optData->scc = 1;
 }
 
 /*!

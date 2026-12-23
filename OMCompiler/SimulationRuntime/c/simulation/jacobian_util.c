@@ -190,16 +190,16 @@ static void transferAdjointJacobianToUnifiedStorage(JACOBIAN* forwardJacobian, J
 {
   /* Ownership transfer (move semantics): adopt row-side storage in forward,
    * then detach source ownership before freeing source container. */
-  assertStreamPrint(NULL, forwardJacobian, "forwardJacobian is NULL");
-  assertStreamPrint(NULL, adjointJacobian, "adjointJacobian is NULL");
-  assertStreamPrint(NULL, forwardJacobian->seedVarsAdj == NULL, "forwardJacobian->seedVarsAdj is already set");
-  assertStreamPrint(NULL, forwardJacobian->tmpVarsAdj == NULL, "forwardJacobian->tmpVarsAdj is already set");
-  assertStreamPrint(NULL, forwardJacobian->resultVarsAdj == NULL, "forwardJacobian->resultVarsAdj is already set");
-  assertStreamPrint(NULL, forwardJacobian->sparsePatternT == NULL, "forwardJacobian->sparsePatternT is already set");
-  assertStreamPrint(NULL, forwardJacobian->dagT == NULL, "forwardJacobian->dagT is already set");
-  assertStreamPrint(NULL, forwardJacobian->evalSelectionRow == NULL, "forwardJacobian->evalSelectionRow is already set");
-  assertStreamPrint(NULL, forwardJacobian->evalRow == NULL, "forwardJacobian->evalRow is already set");
-  assertStreamPrint(NULL, forwardJacobian->constRowEqns == NULL, "forwardJacobian->constRowEqns is already set");
+  assertStreamReturn(NULL, forwardJacobian, , "forwardJacobian is NULL");
+  assertStreamReturn(NULL, adjointJacobian, , "adjointJacobian is NULL");
+  assertStreamReturn(NULL, forwardJacobian->seedVarsAdj == NULL, , "forwardJacobian->seedVarsAdj is already set");
+  assertStreamReturn(NULL, forwardJacobian->tmpVarsAdj == NULL, , "forwardJacobian->tmpVarsAdj is already set");
+  assertStreamReturn(NULL, forwardJacobian->resultVarsAdj == NULL, , "forwardJacobian->resultVarsAdj is already set");
+  assertStreamReturn(NULL, forwardJacobian->sparsePatternT == NULL, , "forwardJacobian->sparsePatternT is already set");
+  assertStreamReturn(NULL, forwardJacobian->dagT == NULL, , "forwardJacobian->dagT is already set");
+  assertStreamReturn(NULL, forwardJacobian->evalSelectionRow == NULL, , "forwardJacobian->evalSelectionRow is already set");
+  assertStreamReturn(NULL, forwardJacobian->evalRow == NULL, , "forwardJacobian->evalRow is already set");
+  assertStreamReturn(NULL, forwardJacobian->constRowEqns == NULL, , "forwardJacobian->constRowEqns is already set");
 
   forwardJacobian->sizeTmpVarsAdj = adjointJacobian->sizeTmpVarsAdj;
   forwardJacobian->sparsePatternT = adjointJacobian->sparsePatternT;
@@ -950,7 +950,7 @@ void addSparsePair(SPARSE_PAIRS* pairs, unsigned int col, unsigned int row)
     pairs->capacity = pairs->capacity ? 2 * pairs->capacity : 64;
     pairs->cols = (unsigned int*) realloc(pairs->cols, pairs->capacity * sizeof(unsigned int));
     pairs->rows = (unsigned int*) realloc(pairs->rows, pairs->capacity * sizeof(unsigned int));
-    assertStreamPrint(NULL, pairs->cols && pairs->rows, "addSparsePair: out of memory");
+    assertStreamReturn(NULL, pairs->cols && pairs->rows, , "addSparsePair: out of memory");
   }
   pairs->cols[pairs->size] = col;
   pairs->rows[pairs->size] = row;
@@ -1450,7 +1450,8 @@ SPARSE_PATTERN* omc_jacobian_sparsity(DATA* data, threadData_t *threadData, cons
   const SPARSE_PATTERN *p = j ? j->pattern : NULL;
   SPARSE_PATTERN *copy;
   if (!p) {
-    throwStreamPrint(threadData, "The init file has no sparsity pattern of the Jacobian %s.", name);
+    raiseStreamPrint(threadData, "The init file has no sparsity pattern of the Jacobian %s.", name);
+    return NULL;
   }
   copy = allocSparsePattern(p->sizeCols, p->nnz, p->maxColors);
   memcpy(copy->leadindex, p->leadindex, (p->sizeCols + 1) * sizeof(unsigned int));
@@ -1521,7 +1522,7 @@ JACOBIAN_METHOD getRequestedJacobianMethod(threadData_t* threadData)
       infoStreamPrint(OMC_LOG_STDOUT, 0, "%s", JACOBIAN_METHOD_NAME[method]);
     }
     messageClose(OMC_LOG_STDOUT);
-    omc_throw(threadData);
+    OMC_ERROR_RAISE();
   }
   return jacobianMethod;
 }
@@ -1601,7 +1602,7 @@ static JACOBIAN_METHOD getFallbackJacobianMethod(threadData_t* threadData, JACOB
   case INTERNALNUMJAC:
     return jacobianMethod;
   default:
-    throwStreamPrint(threadData, "Unhandled case in setJacobianMethod");
+    raiseStreamPrint(threadData, "Unhandled case in setJacobianMethod");
     return JAC_UNKNOWN;
   }
 }
@@ -1616,7 +1617,7 @@ static JACOBIAN_METHOD getFallbackJacobianMethod(threadData_t* threadData, JACOB
  */
 JACOBIAN_METHOD checkJacobianMethod(threadData_t* threadData, JACOBIAN* jacobian, JACOBIAN_METHOD jacobianMethod)
 {
-  assertStreamPrint(threadData, jacobian, "No Jacobian given.");
+  assertStreamReturn(threadData, jacobian, JAC_UNKNOWN, "No Jacobian given.");
   const JACOBIAN_METHOD requestedJacobianMethod = jacobianMethod;
   const modelica_boolean hasColumn = jacobian->evalColumn != NULL;
   const modelica_boolean hasRow = jacobian->evalRow != NULL;
@@ -1628,7 +1629,7 @@ JACOBIAN_METHOD checkJacobianMethod(threadData_t* threadData, JACOBIAN* jacobian
   const modelica_boolean hasSparseT = jacobian->sparsePatternT != NULL;
 
   jacobianMethod = getFallbackJacobianMethod(threadData, jacobianMethod, hasColumn, hasRow, hasSparse, hasSparseT);
-  assertStreamPrint(threadData, jacobianMethod > JAC_UNKNOWN && jacobianMethod < JAC_MAX, "Unhandled case in setJacobianMethod");
+  assertStreamReturn(threadData, jacobianMethod > JAC_UNKNOWN && jacobianMethod < JAC_MAX, JAC_UNKNOWN, "Unhandled case in setJacobianMethod");
 
   if (requestedJacobianMethod != jacobianMethod && requestedJacobianMethod != JAC_UNKNOWN) {
     warningStreamPrint(OMC_LOG_STDOUT, 0, "Jacobian method %s is not available for this generated Jacobian, switching to %s.",

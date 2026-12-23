@@ -6,7 +6,7 @@
 //! worker threads evaluates the sequential `functionODE` instead, the natural
 //! order being a valid schedule.
 
-use alloc::collections::BTreeSet;
+use alloc::collections::{BTreeMap, BTreeSet};
 use alloc::format;
 use alloc::string::{String, ToString};
 use alloc::vec;
@@ -61,7 +61,7 @@ impl Config {
                 hw.min(DEFAULT_THREAD_CAP)
             };
             Config {
-                scheduler: f.parmod_scheduler.clone().unwrap_or_else(|| "flow".to_string()),
+                scheduler: f.parmod_scheduler.clone().unwrap_or_else(|| "level".to_string()),
                 clustering: f.parmod_clustering.clone().unwrap_or_else(|| "default".to_string()),
                 clusters_per_level: f.parmod_clusters_per_level.unwrap_or(0),
                 export_taskgraph: f.parmod_export_taskgraph.clone(),
@@ -563,7 +563,6 @@ fn cluster_fixed_width_min_height(s: &mut TaskSystem) {
     let lanes = k;
     let cid_of = |i: usize, lane: &[usize]| level[i] as usize * lanes + lane[i];
     let analyze = |lane: &[usize]| -> (f64, i64, i64) {
-        use alloc::collections::BTreeMap;
         let mut ccost: BTreeMap<usize, f64> = BTreeMap::new();
         for i in 0..n {
             *ccost.entry(cid_of(i, lane)).or_insert(0.0) += cost[i];
@@ -1495,13 +1494,6 @@ fn enclosing_variables(name: &str) -> impl Iterator<Item = String> + '_ {
     })
 }
 
-/// `Equation::depends_on`: `n` reads something `p` defines. A record or an array
-/// can be defined as a whole and read by part (`r := f(x)` and `y = r.a`), or the
-/// other way around.
-fn depends_on(n: &Node, n_rhs_wholes: &BTreeSet<String>, p: &Node, p_lhs_wholes: &BTreeSet<String>) -> bool {
-    !n.rhs.is_disjoint(&p.lhs) || !n_rhs_wholes.is_disjoint(&p.lhs) || !n.rhs.is_disjoint(p_lhs_wholes)
-}
-
 fn eq_fatal(index: i32, what: &str) -> &'static str {
     leak_error(format!("{index} : {what}"))
 }
@@ -1642,24 +1634,38 @@ pub fn load_ode_json(path: &str) -> Result<ParmodInfo> {
     })
 }
 
-/// `TaskSystem_v2::add_node`: an edge from every earlier task defining something
-/// this one reads.
+/// `OMModel::load_from_json`: an edge from every earlier task defining something
+/// this one reads. A record or an array can be defined as a whole and read by
+/// part (`r := f(x)` and `y = r.a`), or the other way around. The defining tasks
+/// are looked up by name: testing every pair of tasks takes a time that grows
+/// with the square of their number.
 fn task_dependencies(nodes: &[Node]) -> Vec<ParmodTask> {
-    let wholes =
-        |names: &BTreeSet<String>| -> BTreeSet<String> { names.iter().flat_map(|v| enclosing_variables(v)).collect() };
-    let lhs_wholes: Vec<_> = nodes.iter().map(|n| wholes(&n.lhs)).collect();
-    let rhs_wholes: Vec<_> = nodes.iter().map(|n| wholes(&n.rhs)).collect();
-    nodes
-        .iter()
-        .enumerate()
-        .map(|(j, n)| ParmodTask {
+    let mut definers: BTreeMap<&str, Vec<u32>> = BTreeMap::new();
+    let mut part_definers: BTreeMap<String, Vec<u32>> = BTreeMap::new();
+    let mut tasks = Vec::with_capacity(nodes.len());
+    for (j, n) in nodes.iter().enumerate() {
+        let mut parents: Vec<u32> = Vec::new();
+        for used in &n.rhs {
+            parents.extend(definers.get(used.as_str()).into_iter().flatten());
+            parents.extend(part_definers.get(used).into_iter().flatten());
+            for whole in enclosing_variables(used) {
+                parents.extend(definers.get(whole.as_str()).into_iter().flatten());
+            }
+        }
+        parents.sort_unstable();
+        parents.dedup();
+        tasks.push(ParmodTask {
             eq_index: n.index,
-            parents: (0..j)
-                .filter(|&i| depends_on(n, &rhs_wholes[j], &nodes[i], &lhs_wholes[i]))
-                .map(|i| i as u32)
-                .collect(),
-        })
-        .collect()
+            parents,
+        });
+        for defined in &n.lhs {
+            definers.entry(defined).or_default().push(j as u32);
+            for whole in enclosing_variables(defined) {
+                part_definers.entry(whole).or_default().push(j as u32);
+            }
+        }
+    }
+    tasks
 }
 
 // ───────────────────────────── schedulers ─────────────────────────────
@@ -1812,6 +1818,42 @@ fn median(v: &mut [f64]) -> f64 {
     v[v.len() / 2]
 }
 
+/// Clusters `sys` as the run-time flags say: an imported clustering or the
+/// strategy of `-parmodClustering`, with the exports of `-parmodExportTaskGraph`
+/// and `-parmodDumpStages`. The node levels are valid afterwards.
+fn apply_configured_clustering(sys: &mut TaskSystem, cfg: &Config) -> Result<()> {
+    sys.ensure_levels();
+    let mut graph_dump = Json::obj();
+    if cfg.export_taskgraph.is_some() {
+        collect_task_graph_json(sys, &mut graph_dump);
+    }
+    let mut stages = StageDumper::new(sys, cfg.dump_stages.as_deref());
+    stages.snapshot(sys, "initial")?;
+    if let Some(path) = &cfg.import_clustering {
+        import_clustering_json(sys, path)?;
+        stages.snapshot(sys, "imported")?;
+    } else if cfg.clustering == CLUSTER_FIXED_WIDTH_MIN_HEIGHT || cfg.clustering == "fixed_width_min_height" {
+        cluster_fixed_width_min_height(sys);
+        stages.snapshot(sys, CLUSTER_FIXED_WIDTH_MIN_HEIGHT)?;
+    } else if cfg.clustering == CLUSTER_MERGE_ACROSS_LEVELS || cfg.clustering == "merge_across_levels" {
+        cluster_merge_across_levels(sys);
+        stages.snapshot(sys, CLUSTER_MERGE_ACROSS_LEVELS)?;
+    } else if cfg.clustering == "none" {
+    } else {
+        cluster_merge_common(sys);
+        stages.snapshot(sys, CLUSTER_MERGE_COMMON)?;
+        cluster_merge_level_for_bins(sys, cfg);
+        stages.snapshot(sys, CLUSTER_MERGE_LEVEL_FOR_BINS)?;
+    }
+    sys.levels_valid = false;
+    sys.update_node_levels();
+    if let Some(path) = &cfg.export_taskgraph {
+        collect_clusters_json(sys, &mut graph_dump);
+        write_json_file(path, &graph_dump, "task graph")?;
+    }
+    Ok(())
+}
+
 /// `StepLevels`: level-synchronous; re-profiles and re-clusters when the
 /// evaluation time drifts by more than half.
 struct LevelScheduler {
@@ -1906,28 +1948,22 @@ impl LevelScheduler {
         self.sequential_evaluations += 1;
         let step_cost = now_ms_host() - t0;
         self.execution_time += step_cost;
-        stdout(&format!(
-            "S : {} : {} : {} : {}\n",
+        omclog::info!(
+            omclog::PARMOD,
+            false,
+            "evaluation {} is sequential, to measure the tasks: {} ms (parallel average {} ms, {} ms at the last clustering)",
             self.total_evaluations,
             g(step_cost),
             g(self.par_current_avg),
             g(self.par_avg_at_last_sch)
-        ));
+        );
         Ok(())
     }
 
     fn schedule(&mut self, cfg: &Config) -> Result<()> {
         let t0 = now_ms_host();
-        self.sys.ensure_levels();
-        let mut stages = StageDumper::new(&mut self.sys, cfg.dump_stages.as_deref());
-        stages.snapshot(&self.sys, "initial")?;
-        cluster_merge_common(&mut self.sys);
-        stages.snapshot(&self.sys, CLUSTER_MERGE_COMMON)?;
-        cluster_merge_level_for_bins(&mut self.sys, cfg);
-        stages.snapshot(&self.sys, CLUSTER_MERGE_LEVEL_FOR_BINS)?;
+        apply_configured_clustering(&mut self.sys, cfg)?;
         self.schedule_available = true;
-        self.sys.levels_valid = false;
-        self.sys.update_node_levels();
         // `estimate_speedup` leaves every level sorted by decreasing cost.
         for l in 1..self.sys.levels.len() {
             let mut level = core::mem::take(&mut self.sys.levels[l]);
@@ -1996,35 +2032,7 @@ impl FlowScheduler {
         self.sys.profile_all(call)?;
         self.sequential_evaluations += 1;
         self.total_evaluations += 1;
-        self.sys.ensure_levels();
-        let mut graph_dump = Json::obj();
-        if cfg.export_taskgraph.is_some() {
-            collect_task_graph_json(&mut self.sys, &mut graph_dump);
-        }
-        let mut stages = StageDumper::new(&mut self.sys, cfg.dump_stages.as_deref());
-        stages.snapshot(&self.sys, "initial")?;
-        if let Some(path) = &cfg.import_clustering {
-            import_clustering_json(&mut self.sys, path)?;
-            stages.snapshot(&self.sys, "imported")?;
-        } else if cfg.clustering == CLUSTER_FIXED_WIDTH_MIN_HEIGHT || cfg.clustering == "fixed_width_min_height" {
-            cluster_fixed_width_min_height(&mut self.sys);
-            stages.snapshot(&self.sys, CLUSTER_FIXED_WIDTH_MIN_HEIGHT)?;
-        } else if cfg.clustering == CLUSTER_MERGE_ACROSS_LEVELS || cfg.clustering == "merge_across_levels" {
-            cluster_merge_across_levels(&mut self.sys);
-            stages.snapshot(&self.sys, CLUSTER_MERGE_ACROSS_LEVELS)?;
-        } else if cfg.clustering == "none" {
-        } else {
-            cluster_merge_common(&mut self.sys);
-            stages.snapshot(&self.sys, CLUSTER_MERGE_COMMON)?;
-            cluster_merge_level_for_bins(&mut self.sys, cfg);
-            stages.snapshot(&self.sys, CLUSTER_MERGE_LEVEL_FOR_BINS)?;
-        }
-        self.sys.levels_valid = false;
-        self.sys.update_node_levels();
-        if let Some(path) = &cfg.export_taskgraph {
-            collect_clusters_json(&self.sys, &mut graph_dump);
-            write_json_file(path, &graph_dump, "task graph")?;
-        }
+        apply_configured_clustering(&mut self.sys, cfg)?;
         self.plan = Some(self.sys.plan(false));
         self.flow_graph_created = true;
         self.clustering_time += now_ms_host() - t0;

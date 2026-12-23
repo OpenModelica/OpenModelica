@@ -815,11 +815,6 @@ algorithm
 
     case SCode.ALG_CONTINUE(_,info)
     then Absyn.ALGORITHMITEM(Absyn.ALG_CONTINUE(),NONE(),info);
-
-    case SCode.ALG_FAILURE(body,_,info)
-      algorithm
-        algs1 := List.map(body,statementToAlgorithmItem);
-      then Absyn.ALGORITHMITEM(Absyn.ALG_FAILURE(algs1),NONE(),info);
   end match;
 end statementToAlgorithmItem;
 
@@ -1052,9 +1047,6 @@ algorithm
 
     case SCode.ALG_NORETCALL()
       then inFunc(inStatement.exp, outArg);
-
-    case SCode.ALG_FAILURE()
-      then List.fold1(inStatement.stmts, foldStatementsExps, inFunc, outArg);
 
     case SCode.ALG_TRY()
       algorithm
@@ -1302,7 +1294,6 @@ algorithm
     case SCode.ALG_NORETCALL() then inStatement.info;
     case SCode.ALG_RETURN() then inStatement.info;
     case SCode.ALG_BREAK() then inStatement.info;
-    case SCode.ALG_FAILURE() then inStatement.info;
     case SCode.ALG_TRY() then inStatement.info;
     case SCode.ALG_CONTINUE() then inStatement.info;
     else
@@ -2946,12 +2937,6 @@ algorithm
       then
         ();
 
-    case SCode.ALG_FAILURE()
-      algorithm
-        stmt.comment := stripCommentsFromComment(stmt.comment, keepAnn, stripCmt);
-      then
-        ();
-
     case SCode.ALG_TRY()
       algorithm
         stmt.body := list(stripCommentsFromStatement(s, keepAnn, stripCmt) for s in stmt.body);
@@ -3410,12 +3395,6 @@ algorithm
       algorithm
         stmt.branches :=
           list((Util.tuple21(b), mapStatementsList(Util.tuple22(b), func)) for b in stmt.branches);
-      then
-        ();
-
-    case SCode.Statement.ALG_FAILURE()
-      algorithm
-        stmt.stmts := mapStatementsList(stmt.stmts, func);
       then
         ();
 

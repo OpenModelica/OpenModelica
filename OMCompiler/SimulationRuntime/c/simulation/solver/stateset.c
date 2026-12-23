@@ -95,7 +95,8 @@ void initializeStateSetJacobians(DATA *data, threadData_t *threadData)
 
     if(set->initialAnalyticalJacobian(data, threadData, jacobian))
     {
-      throwStreamPrint(threadData, "can not initialze Jacobians for dynamic state selection");
+      raiseStreamPrint(threadData, "can not initialze Jacobians for dynamic state selection");
+      return;
     }
   }
   initializeStateSetPivoting(data);
@@ -347,7 +348,10 @@ int stateSelectionSet(DATA *data, threadData_t *threadData, char reportError, in
         warningStreamPrint(OMC_LOG_DSS, 0, "%s", set->statescandidates[m]->name);
       messageCloseWarning(OMC_LOG_DSS);
 
-      throwStreamPrint(threadData, "Error, singular Jacobian for dynamic state selection at time %f\nUse -lv LOG_DSS_JAC to get the Jacobian", data->localData[0]->timeValue);
+      raiseStreamPrint(threadData, "Error, singular Jacobian for dynamic state selection at time %f\nUse -lv LOG_DSS_JAC to get the Jacobian", data->localData[0]->timeValue);
+      free(oldColPivot);
+      free(oldRowPivot);
+      return globalres;
     }
     /* if we have a new set throw event for reinitialization
        and set the A matrix for set.x=A*(states) */
@@ -386,6 +390,7 @@ int stateSelection(DATA *data, threadData_t *threadData, char reportError, int s
   for(i=0; i<data->modelData->nStateSets; i++)
   {
     globalres = stateSelectionSet(data, threadData, reportError, switchStates, i, globalres);
+    if (OMC_ERROR_RAISED()) break;
   }
 
   return globalres;

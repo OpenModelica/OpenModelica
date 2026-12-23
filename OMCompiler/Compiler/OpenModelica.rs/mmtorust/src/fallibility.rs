@@ -1960,16 +1960,13 @@ fn resolve_walk(
     }
     for raw in &w.calls {
         // Resolve user-defined callee first: a user function shadows any
-        // same-named builtin (e.g. `exp` inside `Template.TplMain`
-        // refers to the AST-printer, not the math `exp` builtin).
+        // same-named builtin.
         // If the name resolves to a node in the hierarchy, record the
         // edge for fixed-point propagation. Otherwise fall through to
         // the builtin table.
         if let Some((target, node)) = resolve_call_node(raw, top_level, caller_qname) {
             if walks.contains_key(&target) {
-                // A user function shadows any same-named builtin (e.g. `exp`
-                // inside `Template.TplMain` refers to the AST-printer, not the
-                // math `exp` builtin), so record the edge and stop here.
+                // A user function shadows any same-named builtin, so record the edge and stop here.
                 rs.edges.insert(target);
                 continue;
             }

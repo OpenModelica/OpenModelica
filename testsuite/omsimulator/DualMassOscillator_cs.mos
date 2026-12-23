@@ -71,7 +71,7 @@ readFile("DualMassOscillator_cs_systemCall.log");
 // info:      system1.s1: 1.0
 // info:      system2.s2: 2.5
 // info:    Simulation
-// info:      system1.s1: 0.871544094111576
-// info:      system2.s2: 1.9937955391923383
+// info:      system1.s1: 0.8397650915680714
+// info:      system2.s2: 2.0431937356473426
 // "
 // endResult

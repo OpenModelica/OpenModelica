@@ -101,23 +101,30 @@ public
     Pointer<Integer> implicit_index_ptr = Pointer.create(1);
     type StrongComponentLst = list<StrongComponent>;
     UnorderedMap<StrongComponent, list<StrongComponent>> duplicate_map = UnorderedMap.new<StrongComponentLst>(StrongComponent.hash, StrongComponent.isEqual);
+    type EquationPtr = Pointer<Equation>;
+    UnorderedMap<String, Pointer<Equation>> merged_map = UnorderedMap.new<EquationPtr>(stringHashDjb2, stringEq);
+    UnorderedSet<String> complete;
   algorithm
     bdae := match bdae
       case BackendDAE.MAIN() algorithm
         // The order here is important. Whatever comes first is declared the "original", same components afterwards will be alias
         // Has to be the same order as in SimCode!
-        bdae.init       := list(solvePartition(par, bdae.funcMap, implicit_index_ptr, duplicate_map, bdae.varData, bdae.eqData) for par in bdae.init);
+        complete := completeRecordCalls(bdae.init);
+        bdae.init       := list(solvePartition(par, bdae.funcMap, implicit_index_ptr, duplicate_map, complete, merged_map, bdae.varData, bdae.eqData) for par in bdae.init);
         if isSome(bdae.init_0) then
-          bdae.init_0   := SOME(list(solvePartition(par, bdae.funcMap, implicit_index_ptr, duplicate_map, bdae.varData, bdae.eqData) for par in Util.getOption(bdae.init_0)));
+          complete := completeRecordCalls(Util.getOption(bdae.init_0));
+          bdae.init_0   := SOME(list(solvePartition(par, bdae.funcMap, implicit_index_ptr, duplicate_map, complete, merged_map, bdae.varData, bdae.eqData) for par in Util.getOption(bdae.init_0)));
         end if;
         if isSome(bdae.dae) then
-          bdae.dae      := SOME(list(solvePartition(par, bdae.funcMap, implicit_index_ptr, duplicate_map, bdae.varData, bdae.eqData) for par in Util.getOption(bdae.dae)));
+          complete := completeRecordCalls(Util.getOption(bdae.dae));
+          bdae.dae      := SOME(list(solvePartition(par, bdae.funcMap, implicit_index_ptr, duplicate_map, complete, merged_map, bdae.varData, bdae.eqData) for par in Util.getOption(bdae.dae)));
         end if;
-        bdae.ode        := list(solvePartition(par, bdae.funcMap, implicit_index_ptr, duplicate_map, bdae.varData, bdae.eqData) for par in bdae.ode);
-        bdae.algebraic  := list(solvePartition(par, bdae.funcMap, implicit_index_ptr, duplicate_map, bdae.varData, bdae.eqData) for par in bdae.algebraic);
-        bdae.ode_event  := list(solvePartition(par, bdae.funcMap, implicit_index_ptr, duplicate_map, bdae.varData, bdae.eqData) for par in bdae.ode_event);
-        bdae.alg_event  := list(solvePartition(par, bdae.funcMap, implicit_index_ptr, duplicate_map, bdae.varData, bdae.eqData) for par in bdae.alg_event);
-        bdae.clocked    := list(solvePartition(par, bdae.funcMap, implicit_index_ptr, duplicate_map, bdae.varData, bdae.eqData) for par in bdae.clocked);
+        complete := completeRecordCalls(List.flatten({bdae.ode, bdae.algebraic, bdae.ode_event, bdae.alg_event, bdae.clocked}));
+        bdae.ode        := list(solvePartition(par, bdae.funcMap, implicit_index_ptr, duplicate_map, complete, merged_map, bdae.varData, bdae.eqData) for par in bdae.ode);
+        bdae.algebraic  := list(solvePartition(par, bdae.funcMap, implicit_index_ptr, duplicate_map, complete, merged_map, bdae.varData, bdae.eqData) for par in bdae.algebraic);
+        bdae.ode_event  := list(solvePartition(par, bdae.funcMap, implicit_index_ptr, duplicate_map, complete, merged_map, bdae.varData, bdae.eqData) for par in bdae.ode_event);
+        bdae.alg_event  := list(solvePartition(par, bdae.funcMap, implicit_index_ptr, duplicate_map, complete, merged_map, bdae.varData, bdae.eqData) for par in bdae.alg_event);
+        bdae.clocked    := list(solvePartition(par, bdae.funcMap, implicit_index_ptr, duplicate_map, complete, merged_map, bdae.varData, bdae.eqData) for par in bdae.clocked);
       then bdae;
 
       else algorithm
@@ -131,6 +138,8 @@ public
     input UnorderedMap<Path, Function> funcMap;
     input Pointer<Integer> implicit_index_ptr;
     input UnorderedMap<StrongComponent, list<StrongComponent>> duplicate_map;
+    input UnorderedSet<String> complete;
+    input UnorderedMap<String, Pointer<Equation>> merged_map;
     input VarData varData;
     input EqData eqData;
   protected
@@ -144,7 +153,7 @@ public
     list<Pointer<Equation>> sliced_eqns;
   algorithm
     if isSome(partition.strongComponents) then
-      for comp in Util.getOption(partition.strongComponents) loop
+      for comp in mergeRecordCalls(arrayList(Util.getOption(partition.strongComponents)), complete, merged_map, varData, eqData) loop
         solved_comps := match UnorderedMap.get(comp, duplicate_map)
           local list<StrongComponent> alias_comps;
           case SOME(alias_comps) algorithm
@@ -175,6 +184,222 @@ public
       fail();
     end if;
   end solvePartition;
+
+  function completeRecordCalls
+    "returns the record function calls of which every field is solved explicitly for its own
+    variable in one of the partitions of a system, see mergeRecordCalls."
+    input list<Partition> partitions;
+    output UnorderedSet<String> complete = UnorderedSet.new(stringHashDjb2, stringEq);
+  protected
+    type FieldList = list<Integer>;
+    UnorderedMap<String, list<Integer>> found = UnorderedMap.new<FieldList>(stringHashDjb2, stringEq);
+    UnorderedMap<String, Integer> sizes = UnorderedMap.new<Integer>(stringHashDjb2, stringEq);
+    Option<tuple<String, tuple<Integer, Integer, Slice<VariablePointer>, Pointer<Equation>>, tuple<Expression, Expression, Iterator, Integer>>> field_opt;
+    String key;
+    Integer index, size;
+    list<Integer> indices;
+    array<Boolean> seen;
+  algorithm
+    for partition in partitions loop
+      if isSome(partition.strongComponents) then
+        for comp in Util.getOption(partition.strongComponents) loop
+          field_opt := recordCallField(comp, 0);
+          if isSome(field_opt) then
+            SOME((key, (_, index, _, _), (_, _, _, size))) := field_opt;
+            UnorderedMap.add(key, index :: UnorderedMap.getOrDefault(key, found, {}), found);
+            UnorderedMap.add(key, size, sizes);
+          end if;
+        end for;
+      end if;
+    end for;
+    for tpl in UnorderedMap.toList(found) loop
+      (key, indices) := tpl;
+      size := UnorderedMap.getSafe(key, sizes, sourceInfo());
+      seen := arrayCreate(size, false);
+      for i in indices loop
+        if i <= size then
+          seen[i] := true;
+        end if;
+      end for;
+      if Array.all(seen, Util.id) then
+        UnorderedSet.add(key, complete);
+      end if;
+    end for;
+  end completeRecordCalls;
+
+  function mergeRecordCalls
+    "Merges the components that solve the fields of one record function call, e.g.
+    r[i].x = f(u[i]).x and r[i].y = f(u[i]).y, into one component that calls the function once.
+    All fields have the same inputs, so the merged component can take the place of the first one.
+    Only done if every field of the call is solved explicitly for its own variable as a whole in
+    the system, the merged call then also sets the fields of other partitions to the same value."
+    input output list<StrongComponent> comps;
+    input UnorderedSet<String> complete;
+    input UnorderedMap<String, Pointer<Equation>> merged_map "merged equations, shared by all partitions";
+    input VarData varData;
+    input EqData eqData;
+  protected
+    // component index, field index, variable, equation
+    type Field = tuple<Integer, Integer, Slice<VariablePointer>, Pointer<Equation>>;
+    type FieldList = list<Field>;
+    // record, call, iterator, number of fields
+    type Info = tuple<Expression, Expression, Iterator, Integer>;
+    array<StrongComponent> comp_arr;
+    array<Boolean> removed;
+    UnorderedMap<String, list<Field>> groups = UnorderedMap.new<FieldList>(stringHashDjb2, stringEq);
+    UnorderedMap<String, Info> infos = UnorderedMap.new<Info>(stringHashDjb2, stringEq);
+    list<String> keys = {};
+    Option<tuple<String, Field, Info>> field_opt;
+    String key;
+    Field field;
+    Info info;
+    list<Field> fields;
+    Integer first, comp_idx;
+    Pointer<Equation> eqn_ptr;
+    Expression record_exp, call_exp;
+    Iterator iter;
+  algorithm
+    if UnorderedSet.isEmpty(complete) then
+      return;
+    end if;
+    comp_arr := listArray(comps);
+    for i in 1:arrayLength(comp_arr) loop
+      field_opt := recordCallField(comp_arr[i], i);
+      if isSome(field_opt) then
+        SOME((key, field, info)) := field_opt;
+        if UnorderedSet.contains(key, complete) then
+          if not UnorderedMap.contains(key, groups) then
+            keys := key :: keys;
+            UnorderedMap.add(key, info, infos);
+          end if;
+          UnorderedMap.add(key, field :: UnorderedMap.getOrDefault(key, groups, {}), groups);
+        end if;
+      end if;
+    end for;
+
+    removed := arrayCreate(arrayLength(comp_arr), false);
+    for k in keys loop
+      fields := List.sort(UnorderedMap.getSafe(k, groups, sourceInfo()), fieldGt);
+      (record_exp, call_exp, iter, _) := UnorderedMap.getSafe(k, infos, sourceInfo());
+      // the fields can be variables without a record, e.g. the start values of the fields
+      if listLength(fields) > 1 and isVariable(record_exp, VarData.getVariables(varData)) then
+        if UnorderedMap.contains(k, merged_map) then
+          eqn_ptr := UnorderedMap.getSafe(k, merged_map, sourceInfo());
+        else
+          record_exp := BackendDAE.lowerComponentReferenceExp(record_exp, VarData.getVariables(varData));
+          eqn_ptr := Equation.makeAssignment(record_exp, call_exp, EqData.getUniqueIndex(eqData), "SIM", iter, mergedAttributes(list(Util.tuple44(f) for f in fields)));
+          EqData.addTypedList(eqData, {eqn_ptr}, EqData.EqType.CONTINUOUS, false);
+          UnorderedMap.add(k, eqn_ptr, merged_map);
+        end if;
+        first := arrayLength(comp_arr);
+        for f in fields loop
+          (comp_idx, _, _, _) := f;
+          removed[comp_idx] := true;
+          first := min(first, comp_idx);
+        end for;
+        removed[first] := false;
+        if Flags.isSet(Flags.DUMP_SOLVE) then
+          print("[" + getInstanceName() + "] Merged " + intString(listLength(fields)) + " fields into:\n" + Equation.toString(Pointer.access(eqn_ptr)) + "\n\n");
+        end if;
+        arrayUpdate(comp_arr, first, StrongComponent.MULTI_COMPONENT(
+          vars    = list(Util.tuple43(f) for f in fields),
+          eqn     = Slice.SLICE(eqn_ptr, {}),
+          status  = Status.UNPROCESSED));
+      end if;
+    end for;
+    comps := list(comp_arr[i] for i guard(not removed[i]) in 1:arrayLength(comp_arr));
+  end mergeRecordCalls;
+
+  function isVariable
+    input Expression exp;
+    input VariablePointers variables;
+    output Boolean b;
+  algorithm
+    b := match exp
+      case Expression.CREF() then VariablePointers.containsCref(ComponentRef.stripSubscriptsAll(exp.cref), variables);
+      else false;
+    end match;
+  end isVariable;
+
+  function fieldGt
+    input tuple<Integer, Integer, Slice<VariablePointer>, Pointer<Equation>> f1;
+    input tuple<Integer, Integer, Slice<VariablePointer>, Pointer<Equation>> f2;
+    output Boolean b = Util.tuple42(f1) > Util.tuple42(f2);
+  end fieldGt;
+
+  function recordCallField
+    "returns the field of a record function call that the component solves explicitly, if it solves
+    the whole field variable, e.g. r[i].x = f(u[i]).x for all i."
+    input StrongComponent comp;
+    input Integer comp_idx;
+    output Option<tuple<String, tuple<Integer, Integer, Slice<VariablePointer>, Pointer<Equation>>, tuple<Expression, Expression, Iterator, Integer>>> field = NONE();
+  protected
+    Slice<VariablePointer> var;
+    Pointer<Equation> eqn_ptr;
+    Equation body;
+    Iterator iter = Iterator.EMPTY();
+    Expression lhs, rhs, call_exp, record_exp;
+    ComponentRef cref;
+    Integer index, size;
+    String name;
+  algorithm
+    (var, eqn_ptr) := match comp
+      case StrongComponent.SINGLE_COMPONENT() then (Slice.SLICE(comp.var, {}), comp.eqn);
+      case StrongComponent.SLICED_COMPONENT() guard(isWholeSlice(comp.var, comp.eqn)) then (comp.var, Slice.getT(comp.eqn));
+      case StrongComponent.RESIZABLE_COMPONENT() guard(isWholeSlice(comp.var, comp.eqn)) then (comp.var, Slice.getT(comp.eqn));
+      else (Slice.SLICE(Pointer.create(BVariable.DUMMY_VARIABLE), {}), Pointer.create(Equation.DUMMY_EQUATION()));
+    end match;
+
+    body := Pointer.access(eqn_ptr);
+    if Equation.isForEquation(eqn_ptr) then
+      Equation.FOR_EQUATION(iter = iter, body = {body}) := body;
+    end if;
+    (lhs, rhs) := match body
+      case Equation.SCALAR_EQUATION() then (body.lhs, body.rhs);
+      case Equation.ARRAY_EQUATION() then (body.lhs, body.rhs);
+      else (Expression.EMPTY(Type.UNKNOWN()), Expression.EMPTY(Type.UNKNOWN()));
+    end match;
+
+    (cref, call_exp, index, name) := match (lhs, rhs)
+      case (Expression.CREF(), Expression.RECORD_ELEMENT(recordExp = call_exp as Expression.CALL()))
+        then (lhs.cref, call_exp, rhs.index, rhs.fieldName);
+      case (Expression.RECORD_ELEMENT(recordExp = call_exp as Expression.CALL()), Expression.CREF())
+        then (rhs.cref, call_exp, lhs.index, lhs.fieldName);
+      else (ComponentRef.EMPTY(), Expression.EMPTY(Type.UNKNOWN()), 0, "");
+    end match;
+
+    // the component has to solve the field variable and not an input of the call
+    if index > 0 and ComponentRef.isCref(cref) and ComponentRef.firstName(cref) == name
+       and ComponentRef.isEqual(ComponentRef.stripSubscriptsAll(cref), BVariable.getVarName(Slice.getT(var))) then
+      size := Type.recordFieldCount(Expression.typeOf(call_exp));
+      record_exp := Expression.fromCref(ComponentRef.rest(cref));
+      field := SOME((ComponentRef.toString(ComponentRef.rest(cref)) + " = " + Expression.toString(call_exp) + " " + Iterator.toString(iter),
+        (comp_idx, index, var, eqn_ptr), (record_exp, call_exp, iter, size)));
+    end if;
+  end recordCallField;
+
+  function isWholeSlice
+    "true if the slices cover the whole variable and equation"
+    input Slice<VariablePointer> var;
+    input Slice<EquationPointer> eqn;
+    output Boolean b;
+  algorithm
+    b := (Slice.isFull(var) or listLength(var.indices) == BVariable.size(Slice.getT(var)))
+     and (Slice.isFull(eqn) or listLength(eqn.indices) == Equation.size(Slice.getT(eqn)));
+  end isWholeSlice;
+
+  function mergedAttributes
+    "attributes of the merged equation, continuous if any field is continuous"
+    input list<Pointer<Equation>> eqns;
+    output EquationAttributes attr = Equation.getAttributes(Pointer.access(listHead(eqns)));
+  algorithm
+    for eqn in eqns loop
+      if Equation.isContinuous(eqn) then
+        attr := Equation.getAttributes(Pointer.access(eqn));
+        return;
+      end if;
+    end for;
+  end mergedAttributes;
 
   function solveStrongComponent
     input StrongComponent comp;
@@ -1191,7 +1416,7 @@ public
           status := if Type.isArray(ComponentRef.getSubscriptedType(fixed_cref, true)) and not Expression.containsCref(residual, fixed_cref)
             and not listEmpty(Equation.collectCrefs(eqn, function Slice.getSliceCandidates(name = ComponentRef.stripSubscriptsAll(fixed_cref))))
             then Status.IMPLICIT else Status.UNSOLVABLE;
-        elseif not Expression.containsCref(derivative, fixed_cref) then
+        elseif not (Expression.containsCref(derivative, fixed_cref) or containsRecordOf(derivative, fixed_cref)) then
           // If eqn is linear in cref:
           eqn := solveLinear(eqn, residual, derivative, diffArgs, fixed_cref);
           // If the derivative is negative, invert possible inequality sign
@@ -1461,6 +1686,20 @@ protected
     end match;
   end replaceUndelayed;
 
+  function containsRecordOf
+    "true if exp contains a record that has cref as a field"
+    input Expression exp;
+    input ComponentRef cref;
+    output Boolean b = false;
+  protected
+    ComponentRef prefix = cref;
+  algorithm
+    while not b and ComponentRef.isCref(prefix) loop
+      prefix := ComponentRef.rest(prefix);
+      b := ComponentRef.isCref(prefix) and Expression.containsCref(exp, prefix);
+    end while;
+  end containsRecordOf;
+
   function solveUnique
     "author: linuslangenkamp
     solves a generic equation in terms of a cref that is contained only once
@@ -1491,7 +1730,8 @@ protected
           exp_with := rhs;
           exp_without := lhs;
         elseif not is_in_lhs and not is_in_rhs then
-          status := Status.UNSOLVABLE;
+          // a field of a record that occurs as a whole, e.g. f(r) for r.x, can only be solved implicitly
+          status := if containsRecordOf(lhs, cref) or containsRecordOf(rhs, cref) then Status.IMPLICIT else Status.UNSOLVABLE;
         end if;
       then (exp_with, exp_without);
 
@@ -1763,12 +2003,7 @@ protected
       case Expression.BINARY() algorithm
         (crefFoundInRecursion, inverseInstructions, status) := solveUniqueFindInstructionsMultary(substExp,
                                Expression.MULTARY({exp.exp1, exp.exp2}, {}, exp.operator), cref, crefFound, inverseInstructions);
-        if status == Status.IMPLICIT then
-          return;
-        end if;
-        if crefFoundInRecursion then
-          crefFound := true;
-        end if;
+        crefFound := crefFound or (crefFoundInRecursion and status <> Status.IMPLICIT);
         then ();
       else algorithm
         Error.addMessage(Error.INTERNAL_ERROR, {getInstanceName() + " can only be called for Expression.BINARY with commutative operator."});
@@ -1790,12 +2025,7 @@ protected
     () := match exp
       case Expression.CAST() algorithm
         (crefFoundInRecursion, inverseInstructions, status) := solveUniqueFindInstructions(exp.exp, cref, crefFound, inverseInstructions);
-        if status == Status.IMPLICIT then
-          return;
-        end if;
-        if crefFoundInRecursion then
-          crefFound := true;
-        end if;
+        crefFound := crefFound or (crefFoundInRecursion and status <> Status.IMPLICIT);
         then ();
       else algorithm
         Error.addMessage(Error.INTERNAL_ERROR, {getInstanceName() + " can only be called for Expression.CAST."});
@@ -1818,17 +2048,17 @@ protected
     () := match exp
       case Expression.UNARY() algorithm
         (crefFoundInRecursion, inverseInstructions, status) := solveUniqueFindInstructions(exp.exp, cref, crefFound, inverseInstructions);
-            if status == Status.IMPLICIT then
-              return;
-            end if;
-            if crefFoundInRecursion then
-              // case for -(f(cref)) -> -($SUBST_CREF)
-              crefFound := true;
-              inverseInstructions := Expression.UNARY(Operator.makeUMinus(ty), substExp) :: inverseInstructions;
-            end if;
-            then ();
+        if status == Status.IMPLICIT then
+          return;
+        end if;
+        if crefFoundInRecursion then
+          // case for -(f(cref)) -> -($SUBST_CREF)
+          crefFound := true;
+          inverseInstructions := Expression.UNARY(Operator.makeUMinus(ty), substExp) :: inverseInstructions;
+        end if;
+        then ();
       else algorithm
-        Error.addMessage(Error.INTERNAL_ERROR, {getInstanceName() + " can only be called for Expression.BINARY with commutative operator."});
+        Error.addMessage(Error.INTERNAL_ERROR, {getInstanceName() + " can only be called for Expression.UNARY with operator UMINUS."});
         then fail();
     end match;
   end solveUniqueFindInstructionsUnaryUminus;
@@ -2389,8 +2619,7 @@ protected
 
     if solve_status < Status.IMPLICIT then
       (eqn, solve_status, implicit_index, _) := solveEquation(eqn, var_cref, funcMap, kind, implicit_index, slicing_map, varData, eqData);
-      // an unsolved equation keeps its rows
-      eqn_slice := Slice.SLICE(Pointer.create(eqn), if solve_status == Status.EXPLICIT then {} else eqn_slice.indices);
+      eqn_slice := Slice.SLICE(Pointer.create(eqn), eqn_slice.indices);
     elseif solve_status == Status.IMPLICIT then
       // var_cref is a parent array containing cref as a slice; expand array sums to enable explicit solving
       eqn := Equation.map(eqn, function expandArraySumExp(arrayCref = var_cref));

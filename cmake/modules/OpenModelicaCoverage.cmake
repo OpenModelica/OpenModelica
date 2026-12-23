@@ -45,6 +45,32 @@ set(OM_COVERAGE_COMPILE_OPTIONS "--coverage;-fprofile-update=atomic" CACHE STRIN
 # ahead of every subdirectory, so it reaches both runtimes.
 add_compile_definitions(OMC_GCOV_COVERAGE)
 
+# The archives that --coverage links, for the linkers that do not take
+# --coverage, such as the lld of --simCodeTarget=cranelift: the counter runtime,
+# and on glibc libc_nonshared.a, which has the atexit the counter runtime calls.
+if(CMAKE_C_COMPILER_ID MATCHES "Clang")
+  execute_process(COMMAND ${CMAKE_C_COMPILER} --coverage "-###" -x c "${CMAKE_CURRENT_LIST_FILE}"
+                  ERROR_VARIABLE _om_coverage_driver
+                  OUTPUT_QUIET)
+  string(REGEX MATCH "\"([^\"]*libclang_rt\\.profile[^\"]*)\"" _ "${_om_coverage_driver}")
+  set(OM_COVERAGE_RUNTIME "${CMAKE_MATCH_1}")
+else()
+  execute_process(COMMAND ${CMAKE_C_COMPILER} -print-file-name=libgcov.a
+                  OUTPUT_VARIABLE OM_COVERAGE_RUNTIME
+                  OUTPUT_STRIP_TRAILING_WHITESPACE)
+endif()
+if(NOT IS_ABSOLUTE "${OM_COVERAGE_RUNTIME}" OR NOT EXISTS "${OM_COVERAGE_RUNTIME}")
+  message(FATAL_ERROR "OM_ENABLE_COVERAGE: ${CMAKE_C_COMPILER} has no coverage runtime archive.")
+endif()
+execute_process(COMMAND ${CMAKE_C_COMPILER} -print-file-name=libc_nonshared.a
+                OUTPUT_VARIABLE _om_libc_nonshared
+                OUTPUT_STRIP_TRAILING_WHITESPACE)
+set(OM_COVERAGE_LINK_LIBRARIES "${OM_COVERAGE_RUNTIME}")
+if(IS_ABSOLUTE "${_om_libc_nonshared}" AND EXISTS "${_om_libc_nonshared}")
+  string(APPEND OM_COVERAGE_LINK_LIBRARIES " ${_om_libc_nonshared}")
+endif()
+message(STATUS "Coverage runtime: ${OM_COVERAGE_LINK_LIBRARIES}")
+
 # Clang writes gcov data, but only its own llvm-cov can read it back.
 if(CMAKE_C_COMPILER_ID MATCHES "Clang")
   set(_default_gcov "llvm-cov gcov")

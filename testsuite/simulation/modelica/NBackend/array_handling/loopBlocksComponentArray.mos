@@ -1,0 +1,62 @@
+// name: loopBlocksComponentArray
+// keywords: NewBackend jacobian sparsity algebraic loop component array
+// status: correct
+// cflags: --newBackend
+// suite: cSources
+// teardown_command: rm -f loopBlocksComponentArray_solver.txt
+//
+// The algebraic loop of the state derivatives contains the equations of all
+// networks n[1:3]. The networks are independent blocks of the loop, so the rows
+// of a network only depend on its own states. The number of non-zero elements
+// grows linearly with the number of networks.
+// The C runtime prints the number of non-zero elements.
+
+setCommandLineOptions("--simCodeTarget=C"); getErrorString();
+loadString("
+model Pipe
+  constant Integer N = 4;
+  parameter Real pstart = 1;
+  Real p[N](each start = pstart, each stateSelect = StateSelect.prefer);
+  Real n[N](each stateSelect = StateSelect.never);
+  Real q[N + 1];
+equation
+  for i in 1:N loop
+    n[i] = p[i] * (1 + 0.1 * p[i]);
+    der(n[i]) = q[i] - q[i + 1];
+  end for;
+  for i in 2:N loop
+    q[i] = p[i - 1] - p[i];
+  end for;
+end Pipe;
+
+model Net
+  Pipe a, b(pstart = 0.9);
+equation
+  a.q[1] = 1 - 0.5 * a.p[1];
+  a.p[a.N] = b.p[1];
+  a.q[a.N + 1] = b.q[1];
+  b.q[b.N + 1] = 0.5 * b.p[b.N];
+end Net;
+
+model loopBlocksComponentArray
+  Net n[3];
+end loopBlocksComponentArray;
+"); getErrorString();
+
+buildModel(loopBlocksComponentArray); getErrorString();
+system("./loopBlocksComponentArray -lv=LOG_SOLVER", "loopBlocksComponentArray_solver.txt");
+system("grep -q '| 147 non-zero elements' loopBlocksComponentArray_solver.txt");
+val(n[1].b.p[4], 1.0, "loopBlocksComponentArray_res.mat");
+val(n[3].a.p[2], 1.0, "loopBlocksComponentArray_res.mat");
+// Result:
+// true
+// ""
+// true
+// ""
+// {"loopBlocksComponentArray", "loopBlocksComponentArray_init.bin"}
+// ""
+// 0
+// 0
+// 0.6667781331556693
+// 1.073759138091064
+// endResult

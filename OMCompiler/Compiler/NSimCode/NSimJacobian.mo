@@ -155,7 +155,7 @@ public
       fixed row capacity) -- e.g. static_IR.mos, where an over-determined
       algebraic subsystem yields several equivalent constraints that all end
       up tagged with the same solved_crefs. In that situation resizable
-      Jacobian codegen (CodegenC.tpl) would still assign each extra equation
+      Jacobian codegen would still assign each extra equation
       its own incrementing row index, writing past the runtime's
       numberOfResultVars-sized buffers.
       This is NOT the same as a legitimately coupled multi-row system (e.g.
@@ -527,19 +527,21 @@ public
           end if;
 
           // the runtime reads column and row i of the ODE Jacobian as state i, also for the
-          // adjoint one (seeds der(x), results x) whose pattern is mapped onto the forward one
-          if jacobian.jacType == NBJacobian.JacobianType.ODE then
+          // adjoint one (seeds der(x), results x) whose pattern is mapped onto the forward one.
+          // the columns of the DAE Jacobian are the states and then the algebraic variables,
+          // its rows the residuals
+          if jacobian.jacType == NBJacobian.JacobianType.ODE or jacobian.jacType == NBJacobian.JacobianType.DAE then
             seed_lst := sortByStateIndex(seed_lst, simcode_map);
             res_lst  := sortByStateIndex(res_lst, simcode_map);
           end if;
 
-          // column and seed var indices always start at 0. Without scalarization the
-          // Jacobian has no index map like the simulation variables, so the index of an
-          // array variable is the position of its first element in seedVars, resultVars
-          // and tmpVars, and in the columns and rows of the sparsity pattern
-          seedVars := SimVar.createList(seed_lst, VarType.SIMULATION, NSimCode.EMPTY_SIM_CODE_INDICES(), not Flags.getConfigBool(Flags.SIM_CODE_SCALARIZE));
-          resVars  := SimVar.createList(res_lst,  VarType.SIMULATION, NSimCode.EMPTY_SIM_CODE_INDICES(), not Flags.getConfigBool(Flags.SIM_CODE_SCALARIZE));
-          tmpVars  := SimVar.createList(tmp_lst,  VarType.SIMULATION, NSimCode.EMPTY_SIM_CODE_INDICES(), not Flags.getConfigBool(Flags.SIM_CODE_SCALARIZE));
+          // column and seed var indices always start at 0. The Jacobian has no index map
+          // like the simulation variables, so the index of an array variable is the position
+          // of its first element in seedVars, resultVars and tmpVars, and in the columns and
+          // rows of the sparsity pattern. Also scalarized, e.g. residuals of for-equations
+          seedVars := SimVar.createList(seed_lst, VarType.SIMULATION, NSimCode.EMPTY_SIM_CODE_INDICES(), true);
+          resVars  := SimVar.createList(res_lst,  VarType.SIMULATION, NSimCode.EMPTY_SIM_CODE_INDICES(), true);
+          tmpVars  := SimVar.createList(tmp_lst,  VarType.SIMULATION, NSimCode.EMPTY_SIM_CODE_INDICES(), true);
 
           jac_map := UnorderedMap.new<SimVar>(ComponentRef.hash, ComponentRef.isEqual, listLength(seedVars) + listLength(resVars) + listLength(tmpVars));
           for var in List.flatten({seedVars, resVars, tmpVars}) loop
@@ -1079,14 +1081,22 @@ public
     list<tuple<Integer, Pointer<Variable>>> keyed = {};
     Option<SimVar> osv;
     SimVar sv;
+    ComponentRef name;
+    Integer offset;
   algorithm
     for v in vars loop
-      osv := UnorderedMap.get(stripRootNode(BVariable.getVarName(v)), simcode_map);
+      name := stripRootNode(BVariable.getVarName(v));
+      // an element of an array that is one variable, e.g. the residual of a for-equation
+      osv := if ComponentRef.hasSubscripts(name) then UnorderedMap.get(ComponentRef.stripSubscriptsAll(name), simcode_map) else NONE();
+      offset := if isSome(osv) then crefFlatOffset(name) else 0;
+      if isNone(osv) then
+        osv := UnorderedMap.get(name, simcode_map);
+      end if;
       if isNone(osv) then
         return;
       end if;
       SOME(sv) := osv;
-      keyed := (sv.index, v) :: keyed;
+      keyed := (sv.index + offset, v) :: keyed;
     end for;
     keyed := List.sort(keyed, indexGreater);
     sorted := list(Util.tuple22(t) for t in keyed);

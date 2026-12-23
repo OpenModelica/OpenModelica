@@ -203,7 +203,7 @@ impl Loaded {
 
 /// The FMI platform tuple naming the `.cwasm` this machine can deserialize.
 fn platform() -> Option<&'static str> {
-    super::native_fmu::host_platform().map(|p| p.fmi)
+    super::Codegen::platform::host_platform().map(|p| p.fmi)
 }
 
 /// Load the artifact out of a directory of files.
@@ -321,33 +321,6 @@ fn linked_model(path: &Path) -> Option<Vec<u8>> {
         .map(|e| e.path())
         .find(|p| p.is_file() && p.extension().is_some_and(|e| e == "wasm"))?;
     std::fs::read(entry).ok()
-}
-
-/// The table of the external functions the natives stub among `libs` serves,
-/// its libraries named by where they are in `dir`'s directory for this platform.
-#[cfg(all(feature = "jit", not(feature = "engine-wasmer")))]
-fn linked_natives(libs: &[super::ExtLibrary], dir: &Path) -> std::result::Result<Option<String>, String> {
-    let Some(table) = libs
-        .iter()
-        .find_map(|l| openmodelica_wasm_jit::dylink::custom_section(&l.bytes, super::ext_libs::NATIVES_SECTION))
-    else {
-        return Ok(None);
-    };
-    let bin = platform()
-        .map(|p| dir.join(p))
-        .filter(|d| d.is_dir())
-        .ok_or_else(|| format!("wasm artifact {}: no native code for this platform", dir.display()))?;
-    let bin = std::fs::canonicalize(&bin).unwrap_or(bin);
-    let lines: Vec<String> = String::from_utf8_lossy(table)
-        .lines()
-        .map(
-            |l| match l.strip_prefix("lib ").and_then(|p| Path::new(p).file_name()) {
-                Some(file) => format!("lib {}", bin.join(file).display()),
-                None => l.to_string(),
-            },
-        )
-        .collect();
-    Ok(Some(lines.join("\n")))
 }
 
 /// Where the artifact is unpacked, beside itself so a second run finds it there.
@@ -606,7 +579,6 @@ fn run_fmi(
         Form::Linked(model) => {
             let linked = loaded.dir.join(super::c_fmu::LINKED_DIR);
             let (libs, env, _) = super::c_model::libraries_of(model, Some(&linked.join("lib")));
-            let natives = linked_natives(&libs, &linked)?;
             let libs = libs
                 .into_iter()
                 .map(|l| openmodelica_wasm_jit::dylink_engine::Library {
@@ -627,7 +599,6 @@ fn run_fmi(
                 model,
                 libs,
                 env,
-                natives.as_deref(),
                 &root.to_string_lossy(),
                 &name,
                 &md.instantiation_token,

@@ -26,11 +26,10 @@ use crate::omclog;
 
 static THROW_HOOK: AtomicUsize = AtomicUsize::new(0);
 
-/// Install C's `throwStreamPrint` + `omc_throw_function` for an operator error.
-/// Each runtime reports a model error its own way -- the in-wasm one traps, the
-/// native one longjmps out of the model -- so the operators only say what
-/// happened. Every message here is fatal in C, so the hook may not return.
-pub fn set_throw_hook(f: fn(&str) -> !) {
+/// Install how an operator error is raised. The native runtime raises it for the
+/// caller's check and the operator returns; without a hook the in-wasm runtime
+/// traps.
+pub fn set_throw_hook(f: fn(&str)) {
     THROW_HOOK.store(f as usize, Ordering::Relaxed);
 }
 
@@ -112,14 +111,14 @@ fn e(v: f64) -> E {
     E(v)
 }
 
-/// C's `errorStreamPrint(OMC_LOG_STDOUT, ...)` + `omc_throw_function`.
-fn fatal(msg: &str) -> ! {
+/// C's `errorStreamPrint(OMC_LOG_STDOUT, ...)` + `OMC_ERROR_RAISE()`.
+fn fatal(msg: &str) {
     omclog::error(omclog::STDOUT, false, msg);
     let p = THROW_HOOK.load(Ordering::Relaxed);
     if p == 0 {
         panic!("spatialDistribution: {msg}");
     }
-    let f: fn(&str) -> ! = unsafe { core::mem::transmute(p) };
+    let f: fn(&str) = unsafe { core::mem::transmute(p) };
     f(msg)
 }
 
@@ -127,6 +126,7 @@ fn interpolate(left: Node, right: Node, at: f64) -> f64 {
     let d = right.pos - left.pos;
     if !(d > 0.0) {
         fatal("interpolateTransportedQuantity: wrong order or same position!");
+        return left.val;
     }
     left.val * ((right.pos - at) / d) + right.val * ((at - left.pos) / d)
 }
@@ -232,6 +232,7 @@ impl Spatial {
             fatal(
                 "Initialization of spatial distribution failed: initialPoints and initialValues must have the same size >= 2.",
             );
+            return;
         }
         if points[0].abs() > SPATIAL_EPS {
             omclog::error!(
@@ -240,6 +241,7 @@ impl Spatial {
                 "Initialization of spatial distribution with index {index} failed.",
             );
             fatal(&format!("initialPoints[0] = {} is not zero.", e(points[0])));
+            return;
         }
         if (points[n - 1] - 1.0).abs() > SPATIAL_EPS {
             omclog::error!(
@@ -248,9 +250,11 @@ impl Spatial {
                 "Initialization of spatial distribution with index {index} failed.",
             );
             fatal(&format!("initialPoints[end] = {} is not one.", e(points[n - 1])));
+            return;
         }
         if self.initialized {
             fatal("SpatialDistribution was allready allocated!");
+            return;
         }
         let mut num_same = 0;
         let mut sign = -1.0;
@@ -263,6 +267,7 @@ impl Spatial {
                 );
                 omclog::error!(omclog::STDOUT, false, "initialPoints[{i}] > initialPoints[{}]", i + 1,);
                 fatal(&format!("{} > {}", f(points[i]), f(points[i + 1])));
+                return;
             }
             self.profile.push_back(Node {
                 pos: points[i],
@@ -284,6 +289,7 @@ impl Spatial {
                         i + 1,
                     );
                     fatal("Only events with one pre-value and one value are allowed.");
+                    return;
                 }
                 sign = -sign;
                 self.events.push_back(Event { pos: points[i], sign });
@@ -467,11 +473,13 @@ impl Spatial {
         if front {
             if pos > self.front().pos {
                 fatal("New front position is not smaller then previous first node.");
+                return;
             }
             self.profile.push_front(Node { pos, val });
         } else {
             if pos < self.back().pos {
                 fatal("New end position is not bigger then previous last node.");
+                return;
             }
             self.profile.push_back(Node { pos, val });
         }
@@ -489,6 +497,7 @@ impl Spatial {
                 Some(ev) => {
                     if pos > ev.pos {
                         fatal("New front position is not smaller then previous first event node.");
+                        return;
                     }
                     -ev.sign
                 }
@@ -500,6 +509,7 @@ impl Spatial {
                 Some(ev) => {
                     if pos < ev.pos {
                         fatal("New end position is not bigger then previous last event node.");
+                        return;
                     }
                     -ev.sign
                 }
@@ -534,6 +544,7 @@ impl Spatial {
                 "Error for spatialDistribution in function pruneSpatialDistribution.\n\
                  This case should not be possible. Please open a bug report about it.",
             );
+            return 0;
         }
         let mut prev = i;
         let mut walked = 0;
@@ -625,6 +636,11 @@ impl Spatial {
                 "Error for spatialDistribution in function findOppositeEndSpatialDistribution.\n\
                  This case should not be possible. Please open a bug report about it.",
             );
+            return Read {
+                out: f64::NAN,
+                event_pre: None,
+                events: -1,
+            };
         }
         let mut prev = i;
         let mut walked = 0;
@@ -881,38 +897,46 @@ impl SpatialState {
         }
     }
 
-    fn at(&mut self, index: u32) -> &mut Spatial {
-        match self.ops.get_mut(index as usize) {
-            Some(s) => s,
-            None => fatal("spatialDistribution: operator index out of range"),
+    fn at(&mut self, index: u32) -> Option<&mut Spatial> {
+        let s = self.ops.get_mut(index as usize);
+        if s.is_none() {
+            fatal("spatialDistribution: operator index out of range");
         }
+        s
     }
 
     /// [`Self::at`] for the calls that read the profile: an index the backend
     /// allocated but never handed an initial profile to would otherwise index an
     /// empty deque.
-    fn at_ready(&mut self, index: u32) -> &mut Spatial {
-        let s = self.at(index);
+    fn at_ready(&mut self, index: u32) -> Option<&mut Spatial> {
+        let s = self.at(index)?;
         if !s.initialized {
             fatal("spatialDistribution was evaluated before its initial profile was set.");
+            return None;
         }
-        s
+        Some(s)
     }
 
     /// C `initSpatialDistribution`: fill operator `index` from its `initialPoints`
     /// / `initialValues` parameter arrays.
     pub fn init_profile(&mut self, index: u32, points: &[f64], values: &[f64]) {
-        self.at(index).init_profile(index, points, values)
+        if let Some(s) = self.at(index) {
+            s.init_profile(index, points, values)
+        }
     }
 
     /// C `storeSpatialDistribution`: commit the boundary condition of an accepted step.
     pub fn store(&mut self, index: u32, time: f64, in0: f64, in1: f64, pos_x: f64, positive: bool, initial: bool) {
-        self.at_ready(index)
-            .store(index, time, in0, in1, pos_x, positive, initial)
+        if let Some(s) = self.at_ready(index) {
+            s.store(index, time, in0, in1, pos_x, positive, initial)
+        }
     }
 
     pub fn value(&mut self, index: u32, time: f64, pos_x: f64, positive: bool, mode: u32) -> (f64, f64) {
-        self.at_ready(index).value(index, time, pos_x, positive, mode)
+        match self.at_ready(index) {
+            Some(s) => s.value(index, time, pos_x, positive, mode),
+            None => (0.0, 0.0),
+        }
     }
 
     pub fn needs_history(&mut self, reset: bool) -> bool {
@@ -944,12 +968,12 @@ impl SpatialState {
     /// The second output of the preceding [`Self::value`] of the same operator, for
     /// a host whose ABI returns one value per call.
     pub fn out1(&mut self, index: u32) -> f64 {
-        self.at(index).out1
+        self.at(index).map_or(0.0, |s| s.out1)
     }
 
     /// C `spatialDistributionZeroCrossing`.
     pub fn zc(&mut self, index: u32, pos_x: f64, positive: bool, zc_pre: f64) -> f64 {
-        self.at(index).zc(pos_x, positive, zc_pre)
+        self.at(index).map_or(zc_pre, |s| s.zc(pos_x, positive, zc_pre))
     }
 }
 

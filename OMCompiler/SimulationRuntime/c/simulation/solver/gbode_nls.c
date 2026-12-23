@@ -79,7 +79,7 @@ void GB_KINErrHandler(int error_code, const char *module, const char *function, 
 void initializeStaticNLSData_SR(DATA* data, threadData_t *threadData, NONLINEAR_SYSTEM_DATA* nonlinsys, modelica_boolean initSparsePattern, modelica_boolean initNonlinearPattern)
 {
   DATA_GBODE* gbData = (DATA_GBODE*) data->simulationInfo->backupSolverData;
-  assertStreamPrint(threadData, gbData != NULL && gbData->nominals != NULL && gbData->mins != NULL && gbData->maxs != NULL,
+  assertStreamReturn(threadData, gbData != NULL && gbData->nominals != NULL && gbData->mins != NULL && gbData->maxs != NULL, ,
                     "initializeStaticNLSData_SR: GBODE scalar metadata cache is not available.");
 
   memcpy(nonlinsys->positiveNominal, gbData->nominals, nonlinsys->size * sizeof(double));
@@ -104,7 +104,7 @@ void initializeStaticNLSData_SR(DATA* data, threadData_t *threadData, NONLINEAR_
 void initializeStaticNLSData_MR(DATA* data, threadData_t *threadData, NONLINEAR_SYSTEM_DATA* nonlinsys, modelica_boolean initSparsePattern, modelica_boolean initNonlinearPattern)
 {
   DATA_GBODE* gbData = (DATA_GBODE*) data->simulationInfo->backupSolverData;
-  assertStreamPrint(threadData, gbData != NULL && gbData->nominals != NULL && gbData->mins != NULL && gbData->maxs != NULL,
+  assertStreamReturn(threadData, gbData != NULL && gbData->nominals != NULL && gbData->mins != NULL && gbData->maxs != NULL, ,
                     "initializeStaticNLSData_MR: GBODE scalar metadata cache is not available.");
 
   // Initial full-state ordering; fast-state updates remap the arrays in gbodef_main.
@@ -130,7 +130,7 @@ void initializeStaticNLSData_MR(DATA* data, threadData_t *threadData, NONLINEAR_
 void initializeStaticNLSData_IRK(DATA* data, threadData_t *threadData, NONLINEAR_SYSTEM_DATA* nonlinsys, modelica_boolean initSparsePattern, modelica_boolean initNonlinearPattern)
 {
   DATA_GBODE* gbData = (DATA_GBODE*) data->simulationInfo->backupSolverData;
-  assertStreamPrint(threadData, gbData != NULL && gbData->nominals != NULL && gbData->mins != NULL && gbData->maxs != NULL,
+  assertStreamReturn(threadData, gbData != NULL && gbData->nominals != NULL && gbData->mins != NULL && gbData->maxs != NULL, ,
                     "initializeStaticNLSData_IRK: GBODE scalar metadata cache is not available.");
 
   for (int i = 0; i < nonlinsys->size; i++) {
@@ -159,7 +159,7 @@ void initializeStaticNLSData_IRK(DATA* data, threadData_t *threadData, NONLINEAR
 NONLINEAR_SYSTEM_DATA* allocNlsDataGB(threadData_t* threadData, const int size)
 {
   NONLINEAR_SYSTEM_DATA* nlsData = (NONLINEAR_SYSTEM_DATA*) calloc(1, sizeof(NONLINEAR_SYSTEM_DATA));
-  assertStreamPrint(threadData, nlsData != NULL,"Out of memory");
+  assertStreamReturn(threadData, nlsData != NULL, NULL,"Out of memory");
 
   nlsData->size = size;
 
@@ -209,7 +209,7 @@ void freeNlsDataGB(NONLINEAR_SYSTEM_DATA* nlsData)
  */
 NONLINEAR_SYSTEM_DATA* initRK_NLS_DATA(DATA* data, threadData_t* threadData, DATA_GBODE* gbData)
 {
-  assertStreamPrint(threadData, gbData->type != GM_TYPE_EXPLICIT, "Don't initialize non-linear solver for explicit Runge-Kutta method.");
+  assertStreamReturn(threadData, gbData->type != GM_TYPE_EXPLICIT, NULL, "Don't initialize non-linear solver for explicit Runge-Kutta method.");
 
   struct dataSolver *solverData = (struct dataSolver*) calloc(1,sizeof(struct dataSolver));
 
@@ -256,7 +256,8 @@ NONLINEAR_SYSTEM_DATA* initRK_NLS_DATA(DATA* data, threadData_t* threadData, DAT
 
     break;
   default:
-    throwStreamPrint(NULL, "Residual function for NLS type %i not yet implemented.", gbData->type);
+    raiseStreamPrint(NULL, "Residual function for NLS type %i not yet implemented.", gbData->type);
+    return NULL;
   }
 
   nlsData->initializeStaticNLSData(data, threadData, nlsData, !useInternal, TRUE);
@@ -318,7 +319,8 @@ NONLINEAR_SYSTEM_DATA* initRK_NLS_DATA(DATA* data, threadData_t* threadData, DAT
     nlsData->solverData = solverData;
     break;
   default:
-    throwStreamPrint(NULL, "Memory allocation for NLS method %s not yet implemented.", GB_NLS_METHOD_NAME[gbData->nlsSolverMethod]);
+    raiseStreamPrint(NULL, "Memory allocation for NLS method %s not yet implemented.", GB_NLS_METHOD_NAME[gbData->nlsSolverMethod]);
+    return NULL;
   }
 
   return nlsData;
@@ -336,7 +338,7 @@ NONLINEAR_SYSTEM_DATA* initRK_NLS_DATA(DATA* data, threadData_t* threadData, DAT
  */
 NONLINEAR_SYSTEM_DATA* initRK_NLS_DATA_MR(DATA* data, threadData_t* threadData, DATA_GBODEF* gbfData)
 {
-  assertStreamPrint(threadData, gbfData->type != GM_TYPE_EXPLICIT, "Don't initialize non-linear solver for explicit Runge-Kutta method.");
+  assertStreamReturn(threadData, gbfData->type != GM_TYPE_EXPLICIT, NULL, "Don't initialize non-linear solver for explicit Runge-Kutta method.");
 
   struct dataSolver *solverData = (struct dataSolver*) calloc(1, sizeof(struct dataSolver));
 
@@ -374,7 +376,8 @@ NONLINEAR_SYSTEM_DATA* initRK_NLS_DATA_MR(DATA* data, threadData_t* threadData, 
     nlsData->initializeStaticNLSData = NULL;
     break;
   default:
-    throwStreamPrint(NULL, "Residual function for NLS type %i not yet implemented.", gbfData->type);
+    raiseStreamPrint(NULL, "Residual function for NLS type %i not yet implemented.", gbfData->type);
+    return NULL;
   }
 
   if (nlsData->initializeStaticNLSData) {
@@ -432,7 +435,8 @@ NONLINEAR_SYSTEM_DATA* initRK_NLS_DATA_MR(DATA* data, threadData_t* threadData, 
     nlsData->solverData = solverData;
     break;
   default:
-    throwStreamPrint(NULL, "Memory allocation for NLS method %s not yet implemented.", GB_NLS_METHOD_NAME[gbfData->nlsSolverMethod]);
+    raiseStreamPrint(NULL, "Memory allocation for NLS method %s not yet implemented.", GB_NLS_METHOD_NAME[gbfData->nlsSolverMethod]);
+    return NULL;
   }
 
   return nlsData;
@@ -465,7 +469,8 @@ void freeRK_NLS_DATA(enum GB_NLS_METHOD method, NONLINEAR_SYSTEM_DATA* nlsData)
     gbInternalNlsFree(dataSolver->ordinaryData);
     break;
   default:
-    throwStreamPrint(NULL, "Not handled NONLINEAR_SOLVER in gbode_freeData. Are we leaking memory?");
+    raiseStreamPrint(NULL, "Not handled NONLINEAR_SOLVER in gbode_freeData. Are we leaking memory?");
+    return;
   }
   free(dataSolver);
   freeNlsDataGB(nlsData);
@@ -484,13 +489,21 @@ void set_kinsol_parameters(void* kin_mem, int numIter, int jacUpdate, int maxJac
     int flag;
 
     flag = KINSetNumMaxIters(kin_mem, numIter);
-    checkReturnFlag_SUNDIALS(flag, SUNDIALS_KIN_FLAG, "KINSetNumMaxIters");
+    if (checkReturnFlag_SUNDIALS(flag, SUNDIALS_KIN_FLAG, "KINSetNumMaxIters")) {
+      return;
+    }
     flag = KINSetNoInitSetup(kin_mem, jacUpdate);
-    checkReturnFlag_SUNDIALS(flag, SUNDIALS_KIN_FLAG, "KINSetNoInitSetup");
+    if (checkReturnFlag_SUNDIALS(flag, SUNDIALS_KIN_FLAG, "KINSetNoInitSetup")) {
+      return;
+    }
     flag = KINSetMaxSetupCalls(kin_mem, maxJacUpdate);
-    checkReturnFlag_SUNDIALS(flag, SUNDIALS_KIN_FLAG, "KINSetMaxSetupCalls");
+    if (checkReturnFlag_SUNDIALS(flag, SUNDIALS_KIN_FLAG, "KINSetMaxSetupCalls")) {
+      return;
+    }
     flag = KINSetFuncNormTol(kin_mem, tolerance);
-    checkReturnFlag_SUNDIALS(flag, SUNDIALS_KIN_FLAG, "KINSetFuncNormTol");
+    if (checkReturnFlag_SUNDIALS(flag, SUNDIALS_KIN_FLAG, "KINSetFuncNormTol")) {
+      return;
+    }
 }
 
 /**
@@ -625,7 +638,7 @@ void residual_MS(RESIDUAL_USERDATA* userData, const double *xloc, double *res, c
   DATA *data = userData->data;
   threadData_t *threadData = userData->threadData;
   DATA_GBODE *gbData = (DATA_GBODE *)userData->solverData;
-  assertStreamPrint(threadData, gbData != NULL, "residual_MS: user data not set correctly");
+  assertStreamReturn(threadData, gbData != NULL, , "residual_MS: user data not set correctly");
 
   SIMULATION_DATA *sData = (SIMULATION_DATA *)data->localData[0];
   modelica_real *fODE = &sData->realVars[data->modelData->nStates];
@@ -636,7 +649,7 @@ void residual_MS(RESIDUAL_USERDATA* userData, const double *xloc, double *res, c
 
   // Set states
   for (i = 0; i < nStates; i++)
-    assertStreamPrint(threadData, isfinite(xloc[i]), "residual_MS: xloc is %g", xloc[i]);
+    assertStreamReturn(threadData, isfinite(xloc[i]), , "residual_MS: xloc is %g", xloc[i]);
   memcpy(sData->realVars, xloc, nStates*sizeof(modelica_real));
   // Evaluate right hand side of ODE
   if (gbode_fODE(data, threadData, &(gbData->stats.nCallsODE), NULL) != 0) {
@@ -644,7 +657,7 @@ void residual_MS(RESIDUAL_USERDATA* userData, const double *xloc, double *res, c
     return;
   }
   for (i = 0; i < nStates; i++)
-    assertStreamPrint(threadData, isfinite(fODE[i]), "residual_MS: fODE is %g", fODE[i]);
+    assertStreamReturn(threadData, isfinite(fODE[i]), , "residual_MS: fODE is %g", fODE[i]);
 
   // Evaluate residuals
   for (i = 0; i < nStates; i++) {
@@ -675,7 +688,7 @@ void residual_MS_MR(RESIDUAL_USERDATA* userData, const double *xloc, double *res
   DATA *data = userData->data;
   threadData_t *threadData = userData->threadData;
   DATA_GBODEF *gbfData = (DATA_GBODEF *)userData->solverData;
-  assertStreamPrint(threadData, gbfData != NULL, "residual_MS_MR: user data not set correctly");
+  assertStreamReturn(threadData, gbfData != NULL, , "residual_MS_MR: user data not set correctly");
 
   SIMULATION_DATA *sData = (SIMULATION_DATA *)data->localData[0];
   modelica_real *fODE = &sData->realVars[data->modelData->nStates];
@@ -687,7 +700,7 @@ void residual_MS_MR(RESIDUAL_USERDATA* userData, const double *xloc, double *res
   // Set fast states
   // ph: are slow states interpolated and set correctly?
   for (ii = 0; ii < nFastStates; ii++) {
-    assertStreamPrint(threadData, isfinite(xloc[ii]), "residual_MS_MR: xloc is %g", xloc[ii]);
+    assertStreamReturn(threadData, isfinite(xloc[ii]), , "residual_MS_MR: xloc is %g", xloc[ii]);
     i = gbfData->fastStatesIdx[ii];
     sData->realVars[i] = xloc[ii];
   }
@@ -697,7 +710,7 @@ void residual_MS_MR(RESIDUAL_USERDATA* userData, const double *xloc, double *res
   // Evaluate residuals
   for (ii = 0; ii < nFastStates; ii++) {
     i = gbfData->fastStatesIdx[ii];
-    assertStreamPrint(threadData, isfinite(fODE[i]), "residual_MS_MR: fODE is %g", fODE[i]);
+    assertStreamReturn(threadData, isfinite(fODE[i]), , "residual_MS_MR: fODE is %g", fODE[i]);
     res[ii] = gbfData->res_const[i]
               - xloc[ii] * gbfData->tableau->c[nStages-1]
               + fODE[i]  * gbfData->tableau->b[nStages-1] * gbfData->stepSize;
@@ -723,7 +736,7 @@ void residual_DIRK(RESIDUAL_USERDATA* userData, const double *xloc, double *res,
   DATA *data = userData->data;
   threadData_t *threadData = userData->threadData;
   DATA_GBODE *gbData = (DATA_GBODE *)userData->solverData;
-  assertStreamPrint(threadData, gbData != NULL, "residual_DIRK: user data not set correctly");
+  assertStreamReturn(threadData, gbData != NULL, , "residual_DIRK: user data not set correctly");
 
   SIMULATION_DATA *sData = (SIMULATION_DATA *)data->localData[0];
   modelica_real *fODE = &sData->realVars[data->modelData->nStates];
@@ -737,7 +750,7 @@ void residual_DIRK(RESIDUAL_USERDATA* userData, const double *xloc, double *res,
   sData->timeValue = gbData->time + gbData->tableau->c[stage_] * gbData->stepSize;
   // Set states
   for (i = 0; i < nStates; i++)
-    assertStreamPrint(threadData, isfinite(xloc[i]), "residual_DIRK: xloc is %g", xloc[i]);
+    assertStreamReturn(threadData, isfinite(xloc[i]), , "residual_DIRK: xloc is %g", xloc[i]);
   memcpy(sData->realVars, xloc, nStates*sizeof(double));
   // Evaluate right hand side of ODE
   if (gbode_fODE(data, threadData, &(gbData->stats.nCallsODE), NULL) != 0) {
@@ -747,7 +760,7 @@ void residual_DIRK(RESIDUAL_USERDATA* userData, const double *xloc, double *res,
 
   // Evaluate residuals
   for (i = 0; i < nStates; i++) {
-    assertStreamPrint(threadData, isfinite(fODE[i]), "residual_DIRK: fODE is %g", fODE[i]);
+    assertStreamReturn(threadData, isfinite(fODE[i]), , "residual_DIRK: fODE is %g", fODE[i]);
     res[i] = gbData->res_const[i] - xloc[i] + fac * fODE[i];
   }
 
@@ -781,7 +794,7 @@ void residual_DIRK_MR(RESIDUAL_USERDATA* userData, const double *xloc, double *r
   DATA *data = userData->data;
   threadData_t *threadData = userData->threadData;
   DATA_GBODEF *gbfData = (DATA_GBODEF *)userData->solverData;
-  assertStreamPrint(threadData, gbfData != NULL, "residual_DIRK_MR: user data not set correctly");
+  assertStreamReturn(threadData, gbfData != NULL, , "residual_DIRK_MR: user data not set correctly");
 
   SIMULATION_DATA *sData = (SIMULATION_DATA *)data->localData[0];
   modelica_real *fODE = &sData->realVars[data->modelData->nStates];
@@ -796,7 +809,7 @@ void residual_DIRK_MR(RESIDUAL_USERDATA* userData, const double *xloc, double *r
   // Set fast states
   // ph: are slow states interpolated and set correctly?
   for (ii = 0; ii < nFastStates; ii++) {
-    assertStreamPrint(threadData, isfinite(xloc[ii]), "residual_DIRK_MR: xloc is %g", xloc[ii]);
+    assertStreamReturn(threadData, isfinite(xloc[ii]), , "residual_DIRK_MR: xloc is %g", xloc[ii]);
     i = gbfData->fastStatesIdx[ii];
     sData->realVars[i] = xloc[ii];
   }
@@ -806,7 +819,7 @@ void residual_DIRK_MR(RESIDUAL_USERDATA* userData, const double *xloc, double *r
   // Evaluate residuals
   for (ii = 0; ii < nFastStates; ii++) {
     i = gbfData->fastStatesIdx[ii];
-    assertStreamPrint(threadData, isfinite(fODE[i]), "residual_DIRK_MR: fODE is %g", fODE[i]);
+    assertStreamReturn(threadData, isfinite(fODE[i]), , "residual_DIRK_MR: fODE is %g", fODE[i]);
     res[ii] = gbfData->res_const[i] - xloc[ii] + fac * fODE[i];
   }
 }
@@ -829,7 +842,7 @@ void residual_IRK(RESIDUAL_USERDATA* userData, const double *xloc, double *res, 
   DATA *data = userData->data;
   threadData_t *threadData = userData->threadData;
   DATA_GBODE *gbData = (DATA_GBODE *)userData->solverData;
-  assertStreamPrint(threadData, gbData != NULL, "residual_IRK: user data not set correctly");
+  assertStreamReturn(threadData, gbData != NULL, , "residual_IRK: user data not set correctly");
 
   SIMULATION_DATA *sData = (SIMULATION_DATA*)data->localData[0];
   modelica_real* fODE = sData->realVars + data->modelData->nStates;
@@ -840,7 +853,7 @@ void residual_IRK(RESIDUAL_USERDATA* userData, const double *xloc, double *res, 
   int stage, stage_;
 
   for (i = 0; i < nStages*nStates; i++)
-    assertStreamPrint(threadData, isfinite(xloc[i]), "residual_IRK: xloc is %g", xloc[i]);
+    assertStreamReturn(threadData, isfinite(xloc[i]), , "residual_IRK: xloc is %g", xloc[i]);
 
   // Update the derivatives for current estimate of the states
   for (stage_ = 0; stage_ < nStages; stage_++) {
@@ -853,7 +866,7 @@ void residual_IRK(RESIDUAL_USERDATA* userData, const double *xloc, double *res, 
         return;
       }
       for (i = 0; i < nStates; i++)
-        assertStreamPrint(threadData, isfinite(fODE[i]), "residual_IRK: fODE is %g", fODE[i]);
+        assertStreamReturn(threadData, isfinite(fODE[i]), , "residual_IRK: fODE is %g", fODE[i]);
       memcpy(gbData->k + stage_ * nStates, fODE, nStates*sizeof(double));
     } else {
       // memcpy(sData->realVars, gbData->yLeft, nStates*sizeof(double));
@@ -913,7 +926,7 @@ int jacobian_SR_column(DATA* data, threadData_t *threadData, JACOBIAN *jacobian,
   }
 
   for (i = 0; i < jacobian->sizeCols; i++) {
-    assertStreamPrint(threadData, isfinite(jacobian_ODE->resultVars[i]), "jacobian_SR_column: jacobian_ODE is %g", jacobian_ODE->resultVars[i]);
+    assertStreamReturn(threadData, isfinite(jacobian_ODE->resultVars[i]), -1, "jacobian_SR_column: jacobian_ODE is %g", jacobian_ODE->resultVars[i]);
     jacobian->resultVars[i] = fac * jacobian_ODE->resultVars[i] - jacobian->seedVars[i];
   }
 
@@ -970,7 +983,7 @@ int jacobian_MR_column(DATA* data, threadData_t *threadData, JACOBIAN *jacobian,
 
   for (ii = 0; ii < nFastStates; ii++) {
     i = gbData->fastStatesIdx[ii];
-    assertStreamPrint(threadData, isfinite(jacobian_ODE->resultVars[i]), "jacobian_MR_column: jacobian_ODE is %g", jacobian_ODE->resultVars[i]);
+    assertStreamReturn(threadData, isfinite(jacobian_ODE->resultVars[i]), -1, "jacobian_MR_column: jacobian_ODE is %g", jacobian_ODE->resultVars[i]);
     jacobian->resultVars[ii] = fac * jacobian_ODE->resultVars[i] - jacobian->seedVars[ii];
   }
 
@@ -1027,7 +1040,7 @@ int jacobian_IRK_column(DATA* data, threadData_t *threadData, JACOBIAN *jacobian
   // call jacobian_ODE with the mapped seedVars
   data->callback->functionJacA_column(data, threadData, jacobian_ODE, NULL);
   for (i = 0; i < nStates; i++)
-    assertStreamPrint(threadData, isfinite(jacobian_ODE->resultVars[i]), "jacobian_SR_column: jacobian_ODE is %g", jacobian_ODE->resultVars[i]);
+    assertStreamReturn(threadData, isfinite(jacobian_ODE->resultVars[i]), -1, "jacobian_SR_column: jacobian_ODE is %g", jacobian_ODE->resultVars[i]);
 
   /* Update resultVars array for corresponding jacobian->seedVars*/
   for (stage = 0; stage < nStages; stage++) {

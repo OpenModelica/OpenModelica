@@ -1,0 +1,68 @@
+// name: daeModeAlgebraics
+// keywords: NewBackend, daeMode
+// status: correct
+//
+// The algebraic variables of the DAE residuals are unknowns of IDA after the
+// states, also the elements of arrays. The residuals are numbered from zero
+// like the rows of the Jacobian. Equations that do not solve a state derivative
+// are solved explicitly, so phi is no unknown of IDA when atan2 jumps at
+// time = pi/3 - 1.
+
+loadString("
+model DaeModeAlgebraics
+  Real x(start = 1, fixed = true);
+  Real y(start = 0.5);
+  Real z;
+  Real w[3];
+  Real a(start = 1), b;
+  Real phi;
+equation
+  der(x) = -x + y + 0.01*sum(w);
+  y = x + 0.1*sin(y);
+  z = 2*y + x;
+  for i in 1:3 loop
+    w[i] + 0.1*sin(w[4 - i]) = i*z - x;
+  end for;
+  a + b^2 = 2 + time;
+  a*b = 1;
+  phi = atan2(sin(3*time + 3), cos(3*time + 3));
+end DaeModeAlgebraics;
+"); getErrorString();
+setCommandLineOptions("--newBackend --daeMode"); getErrorString();
+echo(false);
+res := simulate(DaeModeAlgebraics);
+echo(true);
+getErrorString();
+regexBool(res.messages, "The simulation finished successfully");
+val(x, 1);
+val(w[3], 1);
+val(b, 1);
+setCommandLineOptions("--simCodeScalarize=false"); getErrorString();
+echo(false);
+res := simulate(DaeModeAlgebraics);
+echo(true);
+getErrorString();
+regexBool(res.messages, "The simulation finished successfully");
+val(x, 1);
+val(w[3], 1);
+val(b, 1);
+// Result:
+// true
+// ""
+// true
+// ""
+// true
+// ""
+// true
+// 1.274722709762928
+// 10.756608863185575
+// 0.34729635533385633
+// true
+// ""
+// true
+// ""
+// true
+// 1.274722709762928
+// 10.756608863185575
+// 0.34729635533385633
+// endResult

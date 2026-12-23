@@ -1194,11 +1194,6 @@ fmi3Status fmi3DoStep(fmi3Instance instance, fmi3Float64 currentCommunicationPoi
     fmi3Boolean* eventHandlingNeeded, fmi3Boolean* terminateSimulation, fmi3Boolean* earlyReturn,
     fmi3Float64* lastSuccessfulTime)
 {
-#ifndef OMC_FMI_CO_SIMULATION
-  ModelInstance* comp = fmu3InnerComp(instance);
-  if (!comp) return fmi3Error;
-  return unsupportedFunction(comp, "fmi3DoStep");
-#else
   ModelInstance3 *inst = (ModelInstance3 *)instance;
   ModelInstance* c = fmu3InnerComp(instance);
   fmiXBoolean eventEncountered = fmiXFalse;
@@ -1207,7 +1202,8 @@ fmi3Status fmi3DoStep(fmi3Instance instance, fmi3Float64 currentCommunicationPoi
   fmi3Float64 lastTime = currentCommunicationPoint + communicationStepSize;
   fmi3Status status;
   if (!inst) return fmi3Error;
-  status = doStepInternal(c, (fmi3Float64)currentCommunicationPoint,
+  if (!omc_fmu_model.coSimulation) return unsupportedFunction(c, "fmi3DoStep");
+  status = omc_fmu_model.coSimulation->doStep(c, (fmi3Float64)currentCommunicationPoint,
       (fmi3Float64)communicationStepSize, noSetFMUStatePriorToCurrentPoint,
       inst->eventModeUsed ? fmi3True : fmi3False,
       inst->earlyReturnAllowed ? fmi3True : fmi3False,
@@ -1217,7 +1213,6 @@ fmi3Status fmi3DoStep(fmi3Instance instance, fmi3Float64 currentCommunicationPoi
   if (earlyReturn)          *earlyReturn = early2 ? fmi3True : fmi3False;
   if (lastSuccessfulTime)   *lastSuccessfulTime = (fmi3Float64)lastTime;
   return (fmi3Status)status;
-#endif
 }
 
 /* ---------------------------------------------------------------------------
@@ -1234,7 +1229,6 @@ fmi3Status fmi3ActivateModelPartition(fmi3Instance instance, fmi3ValueReference 
      same engine used by Model Exchange event mode. */
   ModelInstance* comp = fmu3InnerComp(instance);
   threadData_t *threadData;
-  jmp_buf *old_jmp;
   fmi3ValueReference lvr;
   int done = 0;
 
@@ -1263,10 +1257,7 @@ fmi3Status fmi3ActivateModelPartition(fmi3Instance instance, fmi3ValueReference 
   }
 
   threadData = comp->threadData;
-  old_jmp = threadData->mmc_jumper;
   setThreadData(comp);
-  /* try */
-  OMC_TRY_INTERNAL(simulationJumpBuffer)
 
     {
       DATA* fmuData = comp->fmuData;
@@ -1309,10 +1300,7 @@ fmi3Status fmi3ActivateModelPartition(fmi3Instance instance, fmi3ValueReference 
     }
     done = 1;
 
-  /* catch */
-  OMC_CATCH_INTERNAL(simulationJumpBuffer)
   if (OMC_ERROR_RAISED()) { OMC_ERROR_CLEAR(); done = 0; }
-  threadData->mmc_jumper = old_jmp;
 
   if (done) {
     /* FMI 3.0, 5.2: after fmi3Discard the importer starts no new model partition. */

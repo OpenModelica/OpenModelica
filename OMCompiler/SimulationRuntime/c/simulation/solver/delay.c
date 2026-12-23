@@ -49,7 +49,7 @@ void printDelayBuffer(void* data, int stream, void* elemPointer);
  * @param[in] time          Time value to search for.
  * @param[in] delayStruct   Ringbuffer with stored delay values.
  *                          Looks like a matrix with columns of type TIME_AND_VALUE.
- * @return int              Row with maximum time value smaller equal to time.
+ * @return int              Row with maximum time value smaller equal to time, -1 on an error.
  */
 static int findTime(double time, RINGBUFFER *delayStruct)
 {
@@ -59,7 +59,7 @@ static int findTime(double time, RINGBUFFER *delayStruct)
   TIME_AND_VALUE* bufferElem;
 
   /* Check if ring buffer is valid */
-  assertStreamPrint(NULL, ringBufferLength(delayStruct) > 0, "delay: In function findTime\nEmpty ring buffer.");
+  assertStreamReturn(NULL, ringBufferLength(delayStruct) > 0, -1, "delay: In function findTime\nEmpty ring buffer.");
   bufferElem = getRingData(delayStruct, pos);
   curTime = bufferElem->t;
 
@@ -80,7 +80,7 @@ static int findTime(double time, RINGBUFFER *delayStruct)
       break;
     }
   }
-  assertStreamPrint(NULL, pos < end, "delay: In function findTime\nCould not find time");
+  assertStreamReturn(NULL, pos < end, -1, "delay: In function findTime\nCould not find time");
 
   return pos;
 }
@@ -154,8 +154,8 @@ void storeDelayedExpression(DATA* data, threadData_t *threadData, int exprNumber
   TIME_AND_VALUE tpl;
   TIME_AND_VALUE* lastElem;
 
-  assertStreamPrint(threadData, exprNumber < data->modelData->nDelayExpressions, "storeDelayedExpression: invalid expression number %d", exprNumber);
-  assertStreamPrint(threadData, 0 <= exprNumber, "storeDelayedExpression: invalid expression number %d", exprNumber);
+  assertStreamReturn(threadData, exprNumber < data->modelData->nDelayExpressions, , "storeDelayedExpression: invalid expression number %d", exprNumber);
+  assertStreamReturn(threadData, 0 <= exprNumber, , "storeDelayedExpression: invalid expression number %d", exprNumber);
 
   /* Check if time is greater equal then last stored time in delay structure */
   /* ph: Is this needed because of event search? */
@@ -226,12 +226,12 @@ double delayImpl(DATA* data, threadData_t *threadData, int exprNumber, double ex
   infoStreamPrint(OMC_LOG_DELAY, 0, "delayImpl: exprNumber = %d, exprValue = %g, time = %g, delayTime = %g", exprNumber, exprValue, time, delayTime);
 
   /* Check for errors */
-  assertStreamPrint(threadData, 0 <= exprNumber, "invalid exprNumber = %d", exprNumber);
-  assertStreamPrint(threadData, exprNumber < data->modelData->nDelayExpressions, "invalid exprNumber = %d", exprNumber);
-  assertStreamPrint(threadData, delayTime >= 0, "Negative delay requested: delayTime = %g", delayTime);
-  assertStreamPrint(threadData, delayTime >= DASSL_STEP_EPS, "delayImpl: delayTime is zero or too small.\n" \
+  assertStreamReturn(threadData, 0 <= exprNumber, exprValue, "invalid exprNumber = %d", exprNumber);
+  assertStreamReturn(threadData, exprNumber < data->modelData->nDelayExpressions, exprValue, "invalid exprNumber = %d", exprNumber);
+  assertStreamReturn(threadData, delayTime >= 0, exprValue, "Negative delay requested: delayTime = %g", delayTime);
+  assertStreamReturn(threadData, delayTime >= DASSL_STEP_EPS, exprValue, "delayImpl: delayTime is zero or too small.\n" \
     "OpenModelica doesn't support delay operator with zero delay time.");
-  assertStreamPrint(threadData, delayTime <= delayMax, "Too large delay requested: delayTime = %g, delayMax = %g", delayTime, delayMax);
+  assertStreamReturn(threadData, delayTime <= delayMax, exprValue, "Too large delay requested: delayTime = %g, delayMax = %g", delayTime, delayMax);
 
   /* Return expression value before simulation start */
   if (time <= data->simulationInfo->startTime) {
@@ -261,7 +261,10 @@ double delayImpl(DATA* data, threadData_t *threadData, int exprNumber, double ex
       value1 = exprValue;
     } else {
       i = findTime(timeStamp, delayStruct);
-      assertStreamPrint(threadData, i < length, "%d = i < length = %d", i, length);
+      if (i < 0) {
+        return exprValue;
+      }
+      assertStreamReturn(threadData, i < length, exprValue, "%d = i < length = %d", i, length);
       time0 = ((TIME_AND_VALUE*)getRingData(delayStruct, i))->t;
       value0 = ((TIME_AND_VALUE*)getRingData(delayStruct, i))->value;
 

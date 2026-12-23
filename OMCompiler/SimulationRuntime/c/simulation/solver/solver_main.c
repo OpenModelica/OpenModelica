@@ -127,7 +127,8 @@ int solver_main_step(DATA* data, threadData_t *threadData, SOLVER_INFO* solverIn
       data->simulationInfo->solverSteps = solverInfo->solverStats.nStepsTaken + solverInfo->solverStatsTmp.nStepsTaken;
     return retVal;
   default:
-    throwStreamPrint(threadData, "Unhandled case in solver_main_step.");
+    raiseStreamPrint(threadData, "Unhandled case in solver_main_step.");
+    return -1;
   }
   return 1;
 }
@@ -165,7 +166,8 @@ int initializeSolverData(DATA* data, threadData_t *threadData, SOLVER_INFO* solv
   case S_GBODE:
   {
     if (gbode_allocateData(data, threadData, solverInfo) != 0) {
-      throwStreamPrint(threadData, "Failed to allocate memory for generic multigrid solver.");
+      raiseStreamPrint(threadData, "Failed to allocate memory for generic multigrid solver.");
+      return -1;
     }
     break;
   }
@@ -202,7 +204,7 @@ int initializeSolverData(DATA* data, threadData_t *threadData, SOLVER_INFO* solv
     CVODE_SOLVER* cvodeData = NULL;
     infoStreamPrint(OMC_LOG_SOLVER, 0, "Initializing CVODE ODE Solver");
     cvodeData = (CVODE_SOLVER*) calloc(1, sizeof(CVODE_SOLVER));
-    assertStreamPrint(threadData, cvodeData != NULL, "Out of memory");
+    assertStreamReturn(threadData, cvodeData != NULL, -1, "Out of memory");
     retValue = cvode_solver_initial(data, threadData, solverInfo, cvodeData);
     solverInfo->solverData = cvodeData;
     break;
@@ -291,7 +293,8 @@ int freeSolverData(DATA* data, SOLVER_INFO* solverInfo)
     cvode_solver_deinitial(solverInfo->solverData);
     break;
   default:
-    throwStreamPrint(NULL, "Unknown solver %u encountered. Possibly leaking memory!", solverInfo->solverMethod);
+    raiseStreamPrint(NULL, "Unknown solver %u encountered. Possibly leaking memory!", solverInfo->solverMethod);
+    return -1;
   }
 
   return retValue;
@@ -333,10 +336,8 @@ int initializeModel(DATA* data, threadData_t *threadData, const char* init_initM
   data->callback->input_function(data, threadData);
 
   threadData->currentErrorStage = ERROR_SIMULATION;
-  /* try */
   {
     int success = 0;
-    OMC_TRY_INTERNAL(simulationJumpBuffer)
     /* A raised error is reported by the catch below. */
     if (initialization(data, threadData, init_initMethod, init_file, init_time) && !OMC_ERROR_RAISED())
     {
@@ -356,7 +357,6 @@ int initializeModel(DATA* data, threadData_t *threadData, const char* init_initM
     }
 
     if (OMC_ERROR_RAISED()) { OMC_ERROR_CLEAR(); } else { success = 1; }
-    OMC_CATCH_INTERNAL(simulationJumpBuffer)
 
     if (!success)
     {
@@ -542,8 +542,7 @@ int solver_main(DATA* data, threadData_t *threadData, const char* init_initMetho
     double init_time, int solverID, const char* outputVariablesAtEnd, const char *argv_0)
 {
   int i;
-  /* Read after a longjmp into the catch below. */
-  volatile int retVal = 1, initSolverInfo = 0, finished = 0;
+  int retVal = 1, initSolverInfo = 0;
   unsigned int ui;
   SOLVER_INFO solverInfo;
   SIMULATION_INFO *simInfo = data->simulationInfo;
@@ -583,7 +582,6 @@ int solver_main(DATA* data, threadData_t *threadData, const char* init_initMetho
     infoStreamPrint(OMC_LOG_STDOUT, 0, "start time: %f, stop time: %f, integrator step size: %f",simInfo->startTime, simInfo->stopTime, simInfo->stepSize);
     messageCloseWarning(OMC_LOG_STDOUT);
   }
-    OMC_TRY_INTERNAL(simulationJumpBuffer)
 
   /*  initialize external input structure */
   externalInputallocate(data);
@@ -611,6 +609,9 @@ int solver_main(DATA* data, threadData_t *threadData, const char* init_initMetho
 
 #if !defined(OMC_MINIMAL_RUNTIME)
   dllHandle = embedded_server_load_functions(omc_flagValue[FLAG_EMBEDDED_SERVER]);
+  if (OMC_ERROR_RAISED()) {
+    retVal = -1;
+  }
   omc_real_time_sync_init(threadData, data);
   int port = 4841;
   /* If an embedded server is specified */
@@ -664,8 +665,10 @@ int solver_main(DATA* data, threadData_t *threadData, const char* init_initMetho
       infoStreamPrint(OMC_LOG_SOLVER, 0, "Start numerical solver from %g to %g", simInfo->startTime, simInfo->stopTime);
       retVal = data->callback->performSimulation(data, threadData, &solverInfo);
       omc_alloc_interface.collect_a_little();
-      /* terminate the simulation */
-      finishSimulation(data, threadData, &solverInfo, outputVariablesAtEnd);
+      /* terminate the simulation, unless an error ended it */
+      if (!OMC_ERROR_FATAL()) {
+        finishSimulation(data, threadData, &solverInfo, outputVariablesAtEnd);
+      }
       omc_alloc_interface.collect_a_little();
     }
   }
@@ -680,13 +683,6 @@ int solver_main(DATA* data, threadData_t *threadData, const char* init_initMetho
   embedded_server_unload_functions(dllHandle);
 #endif
   if (OMC_ERROR_RAISED()) { OMC_ERROR_CLEAR(); }
-  finished = 1;
-
-    OMC_CATCH_INTERNAL(simulationJumpBuffer)
-
-  if (!finished) {
-    retVal = -1;
-  }
 
   /*  free external input data */
   externalInputFree(data);

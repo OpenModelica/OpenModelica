@@ -35,6 +35,13 @@
 #include "model_help.h"
 #include "external_input.h"
 #include "epsilon.h"
+#include "spatialDistribution.h"
+#include "stateset.h"
+#if !defined(OMC_NUM_NONLINEAR_SYSTEMS) || OMC_NUM_NONLINEAR_SYSTEMS>0
+#include "nonlinearSystem.h"
+#endif
+#include "../results/simulation_result.h"
+#include "../../util/rtclock.h"
 
 #include <math.h>
 #include <stdio.h>
@@ -232,7 +239,8 @@ void handleEvents(DATA* data, threadData_t *threadData, LIST* eventLst, double *
         chattering->messageEmitted = 1;
         if (omc_flag[FLAG_ABORT_SLOW])
         {
-          throwStreamPrintWithEquationIndexes(threadData, omc_dummyFileInfo, eq_indexes, "Aborting simulation due to chattering being detected and the simulation flags requesting we do not continue further.");
+          raiseStreamPrintWithEquationIndexes(threadData, omc_dummyFileInfo, eq_indexes, "Aborting simulation due to chattering being detected and the simulation flags requesting we do not continue further.");
+          return;
         }
       }
     }
@@ -325,13 +333,7 @@ double findRoot(DATA* data, threadData_t* threadData, LIST* eventList, double ti
   memcpy(data->localData[0]->realVars, states_left, data->modelData->nStates * sizeof(double));
 
   /* determined continuous system */
-#ifdef OMC_FMI_RUNTIME
-  /* An FMU has no updateContinuousSystem; the importer sets the inputs. */
-  data->callback->functionODE(data, threadData);
-  data->callback->functionAlgebraics(data, threadData);
-#else
   data->callback->updateContinuousSystem(data, threadData);
-#endif
   updateRelationsPre(data);
   /*sim_result_emit(data);*/
 
@@ -472,7 +474,7 @@ void saveZeroCrossingsAfterEvent(DATA *data, threadData_t *threadData)
  */
 void* eventListAlloc(const void* data) {
   void* newElem = malloc(sizeof(long));
-  assertStreamPrint(NULL, newElem != NULL, "eventListAlloc: Out of memory");
+  assertStreamReturn(NULL, newElem != NULL, NULL, "eventListAlloc: Out of memory");
   return newElem;
 }
 
@@ -494,4 +496,158 @@ void eventListFree(void* data) {
 void eventListCopy(void* dest, const void* src) {
   long* dest_event = (long*) dest;
   *dest_event = *((long*) src);
+}
+
+static fire_timer_t simulationUpdateFailed(DATA* data, threadData_t *threadData, int foundEvent, int timerWasActivated)
+{
+  data->simulationInfo->noThrowAsserts = 0;
+  if (threadData->currentErrorStage == ERROR_EVENTHANDLING) messageClose(OMC_LOG_EVENTS);
+  threadData->currentErrorStage = ERROR_SIMULATION;
+  if (foundEvent || timerWasActivated) {
+    if (spatialDistributionNeedsHistory(data, FALSE))
+      errorStreamPrint(OMC_LOG_STDOUT, 0, "spatialDistribution transport history exhausted during an event at time %.15g", data->localData[0]->timeValue);
+    OMC_ERROR_RAISE_FATAL();
+  }
+  return NO_TIMER_FIRED;
+}
+
+/**
+ * @brief First part of simulationUpdate: evaluate the system after a solver
+ * step, fire the timers and find the event (checkEvents).
+ *
+ * If OMC_ERROR_RAISED() afterwards, do not call simulationUpdateEvents.
+ */
+fire_timer_t simulationUpdateStart(DATA* data, threadData_t *threadData, SOLVER_INFO* solverInfo, int *eventType)
+{
+  fire_timer_t syncRet;
+  int timerWasActivated;
+  data->simulationInfo->noThrowAsserts = 1 /* true */;
+  data->simulationInfo->needToReThrow = 0 /* false */;
+  *eventType = 0;
+
+  data->callback->updateContinuousSystem(data, threadData);
+  /* Everything below would evaluate the model again, on the point that just
+     failed. */
+  if (OMC_ERROR_RAISED()) return simulationUpdateFailed(data, threadData, 0, 0);
+
+  saveZeroCrossings(data, threadData);
+  if (OMC_ERROR_RAISED()) return simulationUpdateFailed(data, threadData, 0, 0);
+
+  /***** Event handling *****/
+  if (measure_time_flag) rt_tick(SIM_TIMER_EVENT);
+
+  syncRet = handleTimers(data, threadData, solverInfo);
+  timerWasActivated = syncRet == TIMER_FIRED || syncRet == TIMER_FIRED_EVENT;
+  if (OMC_ERROR_RAISED()) return simulationUpdateFailed(data, threadData, 0, timerWasActivated);
+  *eventType = checkEvents(data, threadData, solverInfo->eventLst, !solverInfo->solverRootFinding, /*out*/ &solverInfo->currentTime);
+  if (OMC_ERROR_RAISED()) return simulationUpdateFailed(data, threadData, 0, timerWasActivated);
+  return syncRet;
+}
+
+/**
+ * @brief Second part of simulationUpdate: handle the event that
+ * simulationUpdateStart found, the state selection, the asserts and the
+ * timers.
+ */
+fire_timer_t simulationUpdateEvents(DATA* data, threadData_t *threadData, SOLVER_INFO* solverInfo, fire_timer_t syncRet, int eventType)
+{
+  int foundEvent = 0 /* false */;
+  int timerWasActivated = syncRet == TIMER_FIRED || syncRet == TIMER_FIRED_EVENT;
+  fire_timer_t syncRet1;
+
+  for (;;)
+  {
+    if(eventType > 0 || syncRet == TIMER_FIRED_EVENT) /* event */
+    {
+      if (storeSpatialDistributionStep(data, threadData)) goto update_failed;
+      foundEvent = 1;
+      threadData->currentErrorStage = ERROR_EVENTHANDLING;
+      infoStreamPrint(OMC_LOG_EVENTS, 1, "%s event at time=%.12g", eventType == 1 ? "time" : "state", solverInfo->currentTime);
+      /* prevent emit if noEventEmit flag is used */
+      if (!(omc_flag[FLAG_NOEVENTEMIT])) /* output left limit */ {
+        rt_accumulate(SIM_TIMER_EVENT);
+        sim_result.emit(&sim_result, data, threadData);
+        rt_tick(SIM_TIMER_EVENT);
+      }
+      handleEvents(data, threadData, solverInfo->eventLst, &(solverInfo->currentTime), solverInfo);
+      /* Nothing is left to retry from: an error raised here ends the run. */
+      if (OMC_ERROR_RAISED()) goto update_failed;
+#if !defined(OMC_NUM_NONLINEAR_SYSTEMS) || OMC_NUM_NONLINEAR_SYSTEMS>0
+      cleanUpOldValueListAfterEvent(data, solverInfo->currentTime);
+#endif
+      messageClose(OMC_LOG_EVENTS);
+      threadData->currentErrorStage = ERROR_SIMULATION;
+      solverInfo->didEventStep = 1;
+      overwriteOldSimulationData(data);
+    }
+    else /* no event */
+    {
+      if (data->callback->function_storeSpatialDistribution(data, threadData)) goto update_failed;
+      solverInfo->laststep = solverInfo->currentTime;
+      solverInfo->didEventStep = 0;
+    }
+
+    if (measure_time_flag) { rt_accumulate(SIM_TIMER_EVENT); rt_tick(SIM_TIMER_EVENT); }
+    /***** End event handling *****/
+
+
+    /***** check state selection *****/
+    int newStates = stateSelection(data, threadData, 1, 1);
+    /* The step is retried. */
+    if (OMC_ERROR_RAISED()) return NO_TIMER_FIRED;
+    if (newStates)
+    {
+      /* if new set is calculated reinit the solver */
+      solverInfo->didEventStep = 1;
+      overwriteOldSimulationData(data);
+    }
+
+    /* Check for warning of variables out of range assert(min<x || x>xmax, ...)*/
+    data->callback->checkForAsserts(data, threadData);
+
+    storePreValues(data);
+    storeOldValues(data);
+
+    syncRet1 = handleTimers(data, threadData, solverInfo);
+    syncRet = syncRet1 == NO_TIMER_FIRED ? syncRet : syncRet1;
+    if (syncRet1 == NO_TIMER_FIRED) break;
+
+    if (OMC_ERROR_RAISED()) goto update_failed;
+    eventType = checkEvents(data, threadData, solverInfo->eventLst, !solverInfo->solverRootFinding, /*out*/ &solverInfo->currentTime);
+    if (OMC_ERROR_RAISED()) goto update_failed;
+  }
+
+  /* Update continous system because hold() needs to be re-evaluated */
+  if (timerWasActivated == 1)
+    data->callback->updateContinuousSystem(data, threadData);
+
+  /* Store event histories after the timer updates. */
+  if (foundEvent==1)
+    data->callback->function_storeDelayed(data, threadData);
+  if ((foundEvent || timerWasActivated) && data->callback->function_storeSpatialDistribution(data, threadData)) goto update_failed;
+
+  /* Check if ignored assert throw was actually a valid throw */
+  data->simulationInfo->noThrowAsserts = 0 /* false */;
+  if (data->simulationInfo->needToReThrow && !foundEvent) {
+    errorStreamPrint(OMC_LOG_ASSERT, 0, "No event found, but assert was triggered. Throwing now!");
+    OMC_ERROR_RAISE_FATAL();
+  } else if (data->simulationInfo->needToReThrow) {
+    infoStreamPrint(OMC_LOG_ASSERT, 0, "Found event, previous asserts are ignored.");
+  }
+
+  return syncRet;
+
+update_failed:
+  return simulationUpdateFailed(data, threadData, foundEvent, timerWasActivated);
+}
+
+/**
+ * @brief Update the system after a solver step and handle the events.
+ */
+fire_timer_t simulationUpdate(DATA* data, threadData_t *threadData, SOLVER_INFO* solverInfo)
+{
+  int eventType;
+  fire_timer_t syncRet = simulationUpdateStart(data, threadData, solverInfo, &eventType);
+  if (OMC_ERROR_RAISED()) return NO_TIMER_FIRED;
+  return simulationUpdateEvents(data, threadData, solverInfo, syncRet, eventType);
 }

@@ -117,12 +117,13 @@ function(omc_get_msys_prefix out_var)
   set(${out_var} "${msys_prefix}" PARENT_SCOPE)
 endfunction()
 
-# Download <url> to <dest>, with retries, and set ${error_var} to "" or to why
-# it failed. The caller decides if that is fatal; EXPECTED_HASH would make it a
-# configure error. An existing <dest> is kept if its SHA-256 sum is <sha256>
-# (or <sha256> is empty). Extra arguments go to file(DOWNLOAD). The rename keeps
-# builds that share OM_DOWNLOADS_DIR from seeing a partial file.
-function(omc_download url dest sha256 error_var)
+# Download <dest> from the first of <urls> that works, with retries, and set
+# ${error_var} to "" or to why it failed. The caller decides if that is fatal;
+# EXPECTED_HASH would make it a configure error. An existing <dest> is kept if
+# its SHA-256 sum is <sha256> (or <sha256> is empty). Extra arguments go to
+# file(DOWNLOAD). The rename keeps builds that share OM_DOWNLOADS_DIR from
+# seeing a partial file.
+function(omc_download urls dest sha256 error_var)
   if(EXISTS "${dest}")
     if(sha256 STREQUAL "")
       set(${error_var} "" PARENT_SCOPE)
@@ -136,23 +137,35 @@ function(omc_download url dest sha256 error_var)
     message(WARNING "${dest} has the wrong SHA-256 sum; downloading it again")
   endif()
 
-  message(STATUS "Downloading ${url}")
   string(RANDOM LENGTH 8 tag)
   set(part "${dest}.part-${tag}")
   set(delay 5)
   foreach(attempt RANGE 1 4)
-    file(DOWNLOAD "${url}" "${part}" TLS_VERIFY ON STATUS status ${ARGN})
-    list(GET status 0 code)
+    set(offline TRUE)
+    foreach(mirror IN LISTS urls)
+      set(url "${mirror}")
+      message(STATUS "Downloading ${url}")
+      file(DOWNLOAD "${url}" "${part}" TLS_VERIFY ON STATUS status ${ARGN})
+      list(GET status 0 code)
+      if(code EQUAL 0)
+        break()
+      endif()
+      file(REMOVE "${part}")
+      message(STATUS "Download failed (${status})")
+      # 6: could not resolve the host.
+      if(NOT code EQUAL 6)
+        set(offline FALSE)
+      endif()
+    endforeach()
     if(code EQUAL 0)
       break()
     endif()
-    file(REMOVE "${part}")
-    # 6: could not resolve the host. There is no network; do not wait for it.
-    if(code EQUAL 6 OR attempt EQUAL 4)
+    # Without a network, do not wait for it.
+    if(offline OR attempt EQUAL 4)
       set(${error_var} "${status}" PARENT_SCOPE)
       return()
     endif()
-    message(STATUS "Download failed (${status}); retrying in ${delay} s")
+    message(STATUS "Retrying in ${delay} s")
     execute_process(COMMAND ${CMAKE_COMMAND} -E sleep ${delay})
     math(EXPR delay "${delay} * 3")
   endforeach()
@@ -186,10 +199,14 @@ endfunction()
 # omc_dep_kit(<name> <version> <out_var> <kit> <sha256> [<kit> <sha256>...])
 # Downloads <name>-<version>-<kit>.tar.xz of the target from
 # build.openmodelica.org/build-deps into OM_DOWNLOADS_DIR, extracts it into the
-# build tree and sets <out_var> to its prefix. OM_DEP_KITS_DOWNLOAD_ALL
-# downloads the kits of the other targets too, for a source tarball.
+# build tree and sets <out_var> to its prefix. A wasm32-wasip1 kit is for every
+# target. OM_DEP_KITS_DOWNLOAD_ALL downloads the kits of the other targets too,
+# for a source tarball.
 function(omc_dep_kit name version out_var)
   omc_dep_kit_target(target)
+  if(ARGV3 STREQUAL "wasm32-wasip1")
+    set(target wasm32-wasip1)
+  endif()
   set(prefix "")
   list(LENGTH ARGN n)
   math(EXPR last "${n} - 2")

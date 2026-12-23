@@ -1,0 +1,46 @@
+// name: protectedResult
+// keywords: NewBackend, protected, result file
+// status: correct
+//
+// Protected variables are not stored in the result file.
+
+loadString("
+model protectedResult
+  record R
+    Real a;
+  end R;
+  Real x = time;
+  Real z(start = 1, fixed = true);
+  Real w = y;
+protected
+  Real y = x^2;
+  Real s(start = 1, fixed = true);
+  parameter Real p = 2;
+  Integer i = integer(time);
+  R r(a = 2*x);
+equation
+  der(s) = -p*s;
+  der(z) = s;
+end protectedResult;
+"); getErrorString();
+
+setCommandLineOptions("--newBackend"); getErrorString();
+simulate(protectedResult); getErrorString();
+readSimulationResultVars("protectedResult_res.mat"); getErrorString();
+
+// Result:
+// true
+// ""
+// true
+// ""
+// record SimulationResult
+//     resultFile = "protectedResult_res.mat",
+//     simulationOptions = "startTime = 0.0, stopTime = 1.0, numberOfIntervals = 500, tolerance = 1e-6, method = 'auto', fileNamePrefix = 'protectedResult', options = '', outputFormat = 'mat', variableFilter = '.*', cflags = '', simflags = ''",
+//     messages = "LOG_SUCCESS       | info    | The initialization finished successfully without homotopy method.
+// LOG_SUCCESS       | info    | The simulation finished successfully.
+// "
+// end SimulationResult;
+// ""
+// {"der(z)", "time", "w", "x", "z"}
+// ""
+// endResult

@@ -1,0 +1,40 @@
+// name: minimalTearingFunctionAlias
+// keywords: NewBackend, tearing
+// status: correct
+//
+// The function aliases of sin(theta) and cos(theta) are solved by their auxiliary
+// equations as inner equations, only theta, ud and uq are iteration variables. As
+// iteration variables they started at zero and the Jacobian was singular
+// (PowerGrids park transformation).
+
+loadString("
+model MinimalTearingFunctionAlias
+  Real theta(start = 0);
+  Real ud(start = 0);
+  Real uq;
+equation
+  1 = sin(theta)*ud + cos(theta)*uq;
+  0 = sin(theta)*uq - cos(theta)*ud;
+  uq = 1 + theta - 0.1*time;
+end MinimalTearingFunctionAlias;
+"); getErrorString();
+setCommandLineOptions("--newBackend --tearingMethod=minimalTearing"); getErrorString();
+simulate(MinimalTearingFunctionAlias, stopTime = 1, simflags = "-nls=kinsol"); getErrorString();
+val(uq, 0);
+val(ud, 0);
+// Result:
+// true
+// ""
+// true
+// ""
+// record SimulationResult
+//     resultFile = "MinimalTearingFunctionAlias_res.mat",
+//     simulationOptions = "startTime = 0.0, stopTime = 1.0, numberOfIntervals = 500, tolerance = 1e-6, method = 'auto', fileNamePrefix = 'MinimalTearingFunctionAlias', options = '', outputFormat = 'mat', variableFilter = '.*', cflags = '', simflags = '-nls=kinsol'",
+//     messages = "LOG_SUCCESS       | info    | The initialization finished successfully without homotopy method.
+// LOG_SUCCESS       | info    | The simulation finished successfully.
+// "
+// end SimulationResult;
+// ""
+// 1.0
+// 0.0
+// endResult

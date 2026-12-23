@@ -1,0 +1,65 @@
+// name: tupleForSparsity
+// keywords: NewBackend jacobian sparsity tuple for-equation
+// status: correct
+// cflags: --newBackend
+// suite: cSources
+// teardown_command: rm -f TupleForSparsity* tupleForSparsity_solver.txt
+//
+// The for-equation (a[i], b[i]) = f(x[i], time) is solved as one multi component. The
+// element i of a and b only depends on x[i], so each state derivative only depends on its
+// own state. The C runtime prints the number of non-zero elements of the ODE Jacobian.
+
+setCommandLineOptions("--simCodeTarget=C"); getErrorString();
+loadString("
+package TupleForSparsity
+  function f
+    input Real x;
+    input Real t;
+    output Real a;
+    output Real b;
+  algorithm
+    a := x*t;
+    b := x + t;
+    annotation(Inline = false);
+  end f;
+
+  function g
+    input Real x;
+    input Real a;
+    input Real b;
+    output Real y;
+  algorithm
+    y := -x + a - b;
+    annotation(Inline = false);
+  end g;
+
+  model M
+    parameter Integer N = 4;
+    Real x[N](start = {1, 2, 3, 4});
+    Real a[N], b[N];
+  equation
+    for i in 1:N loop
+      (a[i], b[i]) = f(x[i], time);
+      der(x[i]) = g(x[i], a[i], b[i]);
+    end for;
+  end M;
+end TupleForSparsity;
+"); getErrorString();
+
+buildModel(TupleForSparsity.M); getErrorString();
+system("./TupleForSparsity.M -lv=LOG_SOLVER", "tupleForSparsity_solver.txt");
+system("grep -q '| 4 non-zero elements' tupleForSparsity_solver.txt");
+val(x[1], 1.0, "TupleForSparsity.M_res.mat");
+val(x[4], 1.0, "TupleForSparsity.M_res.mat");
+// Result:
+// true
+// ""
+// true
+// ""
+// {"TupleForSparsity.M", "TupleForSparsity.M_init.bin"}
+// ""
+// 0
+// 0
+// -0.12332179466792287
+// 0.546058512275766
+// endResult

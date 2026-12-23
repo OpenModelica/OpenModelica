@@ -96,22 +96,20 @@ int initializeLinearSystems(DATA *data, threadData_t *threadData)
     /* check if analytical jacobian is created */
     if (1 == linsys[i].method)
     {
-      if(linsys[i].jacobianIndex != -1)
-      {
-        assertStreamPrint(threadData, 0 != linsys[i].analyticalJacobianColumn, "jacobian function pointer is invalid" );
-      }
       JACOBIAN* jacobian = &(data->simulationInfo->analyticJacobians[linsys[i].jacobianIndex]);
       if(linsys[i].initialAnalyticalJacobian(data, threadData, jacobian))
       {
         linsys[i].jacobianIndex = -1;
-        throwStreamPrint(threadData, "Failed to initialize the jacobian for torn linear system %d.", (int)linsys[i].equationIndex);
+        raiseStreamPrint(threadData, "Failed to initialize the jacobian for torn linear system %d.", (int)linsys[i].equationIndex);
+        return -1;
       }
       /* evalJacobian() fills sizeRows*sizeCols entries, the solvers hand it a
        * size x (size+1) buffer. A wider Jacobian would run over it. */
       if(jacobian->sizeRows != size || jacobian->sizeCols != size)
       {
         linsys[i].jacobianIndex = -1;
-        throwStreamPrint(threadData, "Jacobian of torn linear system %d is %ux%u, but the system has size %d.", (int)linsys[i].equationIndex, jacobian->sizeRows, jacobian->sizeCols, size);
+        raiseStreamPrint(threadData, "Jacobian of torn linear system %d is %ux%u, but the system has size %d.", (int)linsys[i].equationIndex, jacobian->sizeRows, jacobian->sizeCols, size);
+        return -1;
       }
       nnz = jacobian->sparsePattern->nnz;
       linsys[i].nnz = nnz;
@@ -159,8 +157,8 @@ int initializeLinearSystems(DATA *data, threadData_t *threadData)
         break;
     #else
       case LSS_KLU:
-        throwStreamPrint(threadData, "OMC is compiled without KLU.");
-        break;
+        raiseStreamPrint(threadData, "OMC is compiled without KLU.");
+        return -1;
     #endif
       case LSS_LIS:
         linsys[i].setAElement = setAElementLis;
@@ -168,7 +166,8 @@ int initializeLinearSystems(DATA *data, threadData_t *threadData)
         allocateLisData(size, size, nnz, linsys[i].solverData);
         break;
       default:
-        throwStreamPrint(threadData, "unrecognized sparse linear solver (%d)", data->simulationInfo->lssMethod);
+        raiseStreamPrint(threadData, "unrecognized sparse linear solver (%d)", data->simulationInfo->lssMethod);
+        return -1;
       }
     }
     if(linsys[i].useSparseSolver == 0) /* Not an else-statement because there might not be a sparse linear solver available */
@@ -211,7 +210,8 @@ int initializeLinearSystems(DATA *data, threadData_t *threadData)
         break;
 
       default:
-        throwStreamPrint(threadData, "unrecognized dense linear solver (%d)", data->simulationInfo->lsMethod);
+        raiseStreamPrint(threadData, "unrecognized dense linear solver (%d)", data->simulationInfo->lsMethod);
+        return -1;
       }
     }
   }
@@ -244,7 +244,8 @@ int updateStaticDataOfLinearSystems(DATA *data, threadData_t *threadData)
     // check if LS is initialized
     if (linsys[i].positiveNominal == NULL || linsys[i].min == NULL || linsys[i].max==NULL)
     {
-      throwStreamPrint(threadData, "Static data of Linear system not initialized for linear system %i",i);
+      raiseStreamPrint(threadData, "Static data of Linear system not initialized for linear system %i",i);
+      return -1;
     }
     initializeStaticLSData(data, threadData, &linsys[i]);
   }
@@ -320,7 +321,8 @@ int freeLinearSystems(DATA *data, threadData_t *threadData)
     #endif
 
       default:
-        throwStreamPrint(threadData, "unrecognized sparse linear solver (%d)", data->simulationInfo->lssMethod);
+        raiseStreamPrint(threadData, "unrecognized sparse linear solver (%d)", data->simulationInfo->lssMethod);
+        return -1;
       }
     }
     else { // useSparseSolver == 0
@@ -352,7 +354,8 @@ int freeLinearSystems(DATA *data, threadData_t *threadData)
         break;
 
       default:
-        throwStreamPrint(threadData, "unrecognized dense linear solver (%d)", data->simulationInfo->lsMethod);
+        raiseStreamPrint(threadData, "unrecognized dense linear solver (%d)", data->simulationInfo->lsMethod);
+        return -1;
       }
     }
   }
@@ -383,7 +386,7 @@ int solve_linear_system(DATA *data, threadData_t *threadData, int sysNumber, dou
   rt_ext_tp_tick(&(linsys->totalTimeClock));
 
   /* enable to avoid division by zero */
-  data->simulationInfo->noThrowDivZero = 1;
+  *omc_noThrowDivZero(data, threadData) = 1;
 
   if(linsys->useSparseSolver == 1)
   {
@@ -398,11 +401,12 @@ int solve_linear_system(DATA *data, threadData_t *threadData, int sysNumber, dou
       break;
   #else
     case LSS_KLU:
-      throwStreamPrint(threadData, "OMC is compiled without KLU.");
-      break;
+      raiseStreamPrint(threadData, "OMC is compiled without KLU.");
+      return 0;
   #endif
     default:
-      throwStreamPrint(threadData, "unrecognized sparse linear solver (%d)", data->simulationInfo->lssMethod);
+      raiseStreamPrint(threadData, "unrecognized sparse linear solver (%d)", data->simulationInfo->lssMethod);
+      return 0;
     }
   }
 
@@ -460,7 +464,8 @@ int solve_linear_system(DATA *data, threadData_t *threadData, int sysNumber, dou
       break;
 
     default:
-      throwStreamPrint(threadData, "unrecognized dense linear solver (%d)", data->simulationInfo->lsMethod);
+      raiseStreamPrint(threadData, "unrecognized dense linear solver (%d)", data->simulationInfo->lsMethod);
+      return 0;
     }
   }
   linsys->solved = success;
@@ -533,9 +538,9 @@ int check_linear_solution(DATA *data, int printFailingSystems, int sysNumber)
     warningStreamPrintWithEquationIndexes(OMC_LOG_STDOUT, omc_dummyFileInfo, 1, indexes, "Solving linear system %d fails at time %g. For more information use -lv LOG_LS.", index, data->localData[0]->timeValue);
 
     start_buffer = (char*) malloc(buff_size * sizeof(char));
-    assertStreamPrint(NULL, start_buffer != NULL, "Out of memory.");
+    assertStreamReturn(NULL, start_buffer != NULL, -1, "Out of memory.");
     nominal_buffer = (char*) malloc(buff_size * sizeof(char));
-    assertStreamPrint(NULL, nominal_buffer != NULL, "Out of memory.");
+    assertStreamReturn(NULL, nominal_buffer != NULL, -1, "Out of memory.");
 
     for(j=0; j<modelInfoGetEquation(&data->modelData->modelDataXml, (linsys[i]).equationIndex).numVar; ++j)
     {

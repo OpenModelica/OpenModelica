@@ -45,7 +45,6 @@ import Global;
 import ProgramUtil;
 import HashTableStringToPath;
 import SimCodeFunction;
-import SimCodeVar;
 
 protected
 
@@ -178,21 +177,6 @@ public function incrementInt
 algorithm
   outInt := inInt + increment;
 end incrementInt;
-
-public function protectedVars
-    input list<SimCodeVar.SimVar> InSimVars;
-    output list<SimCodeVar.SimVar> OutSimVars;
-   algorithm
-   OutSimVars:= List.filterOnTrue(InSimVars,isNotProtected);
-end protectedVars;
-
-protected function isNotProtected
-  input SimCodeVar.SimVar simVar;
-  output Boolean isProtected;
-algorithm
-  SimCodeVar.SIMVAR(isProtected=isProtected) := simVar;
-  isProtected := not isProtected;
-end isNotProtected;
 
 
 public function makeCrefRecordExp
@@ -700,52 +684,17 @@ algorithm
   (outFunctions, outIncludes, outIncludeDirs, outLibs,outLibsPaths) :=
   match (daeElements, inFunctions, inIncludes, inIncludeDirs, inLibs, inPaths)
     local
-      Boolean b;
       list<SimCodeFunction.Function> accfns, fns;
       SimCodeFunction.Function fn;
       list<String> includes, libs,libPaths;
       DAE.Function fel;
       list<DAE.Function> rest;
-      String name, fname;
       list<String> includeDirs;
-      Absyn.Path path;
 
     case ({}, accfns, includes, includeDirs, libs, libPaths)
       then (listReverse(accfns), includes, includeDirs, libs,libPaths);
-    case ((DAE.FUNCTION( type_ = DAE.T_FUNCTION(functionAttributes=DAE.FUNCTION_ATTRIBUTES(isBuiltin=DAE.FUNCTION_BUILTIN_PTR()))) :: rest), accfns, includes, includeDirs, libs, libPaths)
+    case ((fel :: rest), accfns, includes, includeDirs, libs, libPaths) guard isSkippedFunction(fel)
       algorithm
-        // skip over builtin functions
-        (fns, includes, includeDirs, libs,libPaths) := elaborateFunctions2(program, rest, accfns, includes, includeDirs, libs,libPaths, recDeclsMap, extStructs);
-      then
-        (fns, includes, includeDirs, libs,libPaths);
-    case ((DAE.FUNCTION(partialPrefix = true) :: rest), accfns, includes, includeDirs, libs, libPaths)
-      algorithm
-        // skip over partial functions
-        (fns, includes, includeDirs, libs,libPaths) := elaborateFunctions2(program, rest, accfns, includes, includeDirs, libs,libPaths, recDeclsMap, extStructs);
-      then
-        (fns, includes, includeDirs, libs,libPaths);
-    case ((fel as DAE.FUNCTION(path = path, functions = DAE.FUNCTION_EXT(externalDecl = DAE.EXTERNALDECL(name=name, language="builtin"))::_))::rest, accfns, includes, includeDirs, libs, libPaths)
-      algorithm
-        // skip over builtin functions @adrpo: we should skip ONLY IF THE NAME OF THE FUNCTION IS THE SAME AS THE NAME OF THE EXTERNAL FUNCTION!
-        fname := AbsynUtil.pathString(AbsynUtil.makeNotFullyQualified(path));
-        b := stringEq(fname, name);
-        if not b then
-          (fn, includes, includeDirs, libs,libPaths) := elaborateFunction(program, fel, includes, includeDirs, libs,libPaths, recDeclsMap, extStructs);
-          accfns := fn :: accfns;
-        end if;
-        (fns, includes, includeDirs, libs,libPaths) := elaborateFunctions2(program, rest, accfns, includes, includeDirs, libs,libPaths, recDeclsMap, extStructs);
-      then
-        (fns, includes, includeDirs, libs,libPaths);
-
-    case ((fel as DAE.FUNCTION(path = path, functions = DAE.FUNCTION_EXT(externalDecl = DAE.EXTERNALDECL(name=name, language="C"))::_))::rest, accfns, includes, includeDirs, libs, libPaths)
-      algorithm
-        // skip over known external C functions @adrpo: we should skip ONLY IF THE NAME OF THE FUNCTION IS THE SAME AS THE NAME OF THE EXTERNAL FUNCTION!
-        fname := AbsynUtil.pathString(AbsynUtil.makeNotFullyQualified(path));
-        b := stringEq(fname, name) and SCodeUtil.isKnownExternalCFunction(name);
-        if not b then
-          (fn, includes, includeDirs, libs,libPaths) := elaborateFunction(program, fel, includes, includeDirs, libs,libPaths, recDeclsMap, extStructs);
-          accfns := fn :: accfns;
-        end if;
         (fns, includes, includeDirs, libs,libPaths) := elaborateFunctions2(program, rest, accfns, includes, includeDirs, libs,libPaths, recDeclsMap, extStructs);
       then
         (fns, includes, includeDirs, libs,libPaths);
@@ -758,6 +707,51 @@ algorithm
         (fns, includes, includeDirs, libs,libPaths);
   end match;
 end elaborateFunctions2;
+
+protected function isSkippedFunction
+  "Whether elaborateFunctions skips the function: a builtin, a partial function,
+   or a builtin or known external C function under its own name."
+  input DAE.Function fn;
+  output Boolean b;
+algorithm
+  b := match fn
+    local
+      String name, lang;
+    case DAE.FUNCTION(type_ = DAE.T_FUNCTION(functionAttributes = DAE.FUNCTION_ATTRIBUTES(isBuiltin = DAE.FUNCTION_BUILTIN_PTR())))
+      then true;
+    case DAE.FUNCTION(partialPrefix = true)
+      then true;
+    case DAE.FUNCTION(functions = DAE.FUNCTION_EXT(externalDecl = DAE.EXTERNALDECL(name = name, language = lang)) :: _)
+      then (lang == "builtin" or (lang == "C" and SCodeUtil.isKnownExternalCFunction(name))) and
+           stringEq(AbsynUtil.pathString(AbsynUtil.makeNotFullyQualified(fn.path)), name);
+    else false;
+  end match;
+end isSkippedFunction;
+
+public function externalLibraries
+  "The libs and libPaths of the external functions for the current
+   --simCodeTarget, as elaborateFunctions collects them."
+  input Absyn.Program program;
+  input list<DAE.Function> functions;
+  output list<String> libs = {};
+  output list<String> libPaths = {};
+protected
+  Option<SCode.Annotation> ann;
+  list<String> fn_libs, fn_paths;
+algorithm
+  for fn in functions loop
+    _ := match fn
+      case DAE.FUNCTION(functions = DAE.FUNCTION_EXT(externalDecl = DAE.EXTERNALDECL(ann = ann)) :: _)
+        guard not isSkippedFunction(fn)
+        algorithm
+          (_, _, fn_libs, fn_paths, _) := generateExtFunctionIncludes(program, fn.path, ann, ElementSource.getElementSourceFileInfo(fn.source));
+          libs := List.union(fn_libs, libs);
+          libPaths := List.union(fn_paths, libPaths);
+        then ();
+      else ();
+    end match;
+  end for;
+end externalLibraries;
 
 /* Does the actual work of transforming a DAE.FUNCTION to a SimCodeFunction.Function. */
 protected function elaborateFunction
@@ -2626,7 +2620,7 @@ algorithm
   end matchcontinue;
 end getLibraryStringInGccFormat;
 
-protected function isWasmSimCodeTarget
+public function isWasmSimCodeTarget
   output Boolean isWasm = StringUtil.startsWith(Config.simCodeTarget(), "wasm");
 end isWasmSimCodeTarget;
 
@@ -2861,15 +2855,14 @@ public function createMakefileParams
 protected
   String omhome, ccompiler, cxxcompiler, linker, exeext, dllext, cflags, ldflags, rtlibs, platform, compileDir;
 algorithm
-  ccompiler := if Flags.isSet(Flags.HPCOM) then System.getOMPCCompiler() else System.getCCompiler();
+  ccompiler := System.getCCompiler();
   cxxcompiler := System.getCXXCompiler();
   linker := System.getLinker();
   exeext := Autoconf.exeExt;
   dllext := Autoconf.dllExt;
   omhome := Settings.getInstallationDirectoryPath();
   omhome := System.trim(omhome, "\""); // Remove any quotation marks from omhome.
-  cflags := System.getCFlags() + " " +
-            (if Flags.isSet(Flags.HPCOM) then "-fopenmp" else "");
+  cflags := System.getCFlags();
   ldflags := System.getLDFlags();
   // The Rust simulation runtime serves ParModelica/auto's own interface, so
   // linking the C++ one beside it would define PM_Model_create and friends twice.
@@ -2947,23 +2940,6 @@ algorithm
     else false;
   end match;
 end isParallelFunctionContext;
-
-function twodigit
-  input Integer i;
-  output String outS;
-algorithm
-  outS :=
-  match i
-    local String s;
-    case _ guard i < 10
-      algorithm
-        s := intString(i);
-        s := stringAppend("0", s);
-      then
-        s;
-    else intString(i);
-  end match;
-end twodigit;
 
 
 /* This functions are used to get/append cref prefixes in function contexts.The cref prefix is appended

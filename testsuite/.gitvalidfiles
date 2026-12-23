@@ -236,9 +236,6 @@
 ./simulation/modelica/tearing/tvarStat3.sh
 ./simulation/modelica/tearing/tvarStat_msl.sh
 ./simulation/modelica/events/EventTests.mat
-./simulation/modelica/hpcom/ReferenceGraphs/ElectricalCircuit_TaskGraphODE.graphml
-./simulation/modelica/hpcom/ReferenceGraphs/MergingExample_TaskGraphODE.graphml
-./simulation/modelica/hpcom/ReferenceGraphs/SimpleResistor_TaskGraphODE.graphml
 ./special/FmuExportCrossCompile/fmu-run.sh
 ./special/FmuExportCrossCompile/single-fmu-run.sh
 ./openmodelica/uncertainties/Splitter1_Sx.csv

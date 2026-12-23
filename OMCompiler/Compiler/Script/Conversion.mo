@@ -1793,12 +1793,6 @@ protected
         then
           ();
 
-      case Absyn.Equation.EQ_FAILURE()
-        algorithm
-          eq.equ := convertEquationItem(eq.equ, localRules, rules, env);
-        then
-          ();
-
       else ();
     end match;
   end convertEquation;
@@ -1891,12 +1885,6 @@ protected
         algorithm
           alg.functionCall := convertCref(alg.functionCall, localRules, rules, env, info);
           alg.functionArgs := convertFunctionArgs(alg.functionArgs, localRules, rules, env, info);
-        then
-          ();
-
-      case Absyn.Algorithm.ALG_FAILURE()
-        algorithm
-          alg.equ := convertAlgorithmItems(alg.equ, localRules, rules, env);
         then
           ();
 

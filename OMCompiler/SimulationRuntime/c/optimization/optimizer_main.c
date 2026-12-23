@@ -45,14 +45,17 @@ int runOptimizer(DATA* data, threadData_t *threadData, SOLVER_INFO* solverInfo){
   /* The optimizer maps variables to optimization variables by scalar index. */
   arrayVariable = firstArrayVariable(data->modelData);
   if (arrayVariable != NULL) {
-    throwStreamPrint(threadData, "Optimization does not support array variables, but %s is an array. "
+    raiseStreamPrint(threadData, "Optimization does not support array variables, but %s is an array. "
                                  "Use --simCodeScalarize=true.", arrayVariable);
+    return -1;
   }
 
   solverInfo->solverData = &optData_;
-  data->simulationInfo->noThrowDivZero = 1;
+  *omc_noThrowDivZero(data, threadData) = 1;
 
-  pickUpModelData(data, threadData, solverInfo);
+  if (pickUpModelData(data, threadData, solverInfo)) {
+    return -1;
+  }
   optData =  (OptData*) solverInfo->solverData;
 
   initial_guess_optimizer(optData, solverInfo);

@@ -1,0 +1,38 @@
+// name: recordBindingIterators
+// keywords: NewBackend
+// status: correct
+
+loadString("
+model RecordBindingIterators
+  record R
+    parameter Real V[:];
+    parameter Real dp[size(V, 1)];
+  end R;
+  parameter Integer n = 2;
+  parameter Real dpNom(fixed = false);
+  parameter Real mNom = 0.1;
+  parameter R p = R(V = {i/(n - 1)*2*mNom for i in 0:(n - 1)}, dp = {(n - 1 - i)/(n - 1)*2*dpNom for i in 0:(n - 1)});
+  Real y = (p.dp[1] + 2*p.dp[2] + p.V[2])*time;
+initial equation
+  dpNom = 500;
+end RecordBindingIterators;
+"); getErrorString();
+setCommandLineOptions("--newBackend"); getErrorString();
+
+simulate(RecordBindingIterators); getErrorString();
+val(y, 1.0);
+// Result:
+// true
+// ""
+// true
+// ""
+// record SimulationResult
+//     resultFile = "RecordBindingIterators_res.mat",
+//     simulationOptions = "startTime = 0.0, stopTime = 1.0, numberOfIntervals = 500, tolerance = 1e-6, method = 'auto', fileNamePrefix = 'RecordBindingIterators', options = '', outputFormat = 'mat', variableFilter = '.*', cflags = '', simflags = ''",
+//     messages = "LOG_SUCCESS       | info    | The initialization finished successfully without homotopy method.
+// LOG_SUCCESS       | info    | The simulation finished successfully.
+// "
+// end SimulationResult;
+// ""
+// 1000.2
+// endResult

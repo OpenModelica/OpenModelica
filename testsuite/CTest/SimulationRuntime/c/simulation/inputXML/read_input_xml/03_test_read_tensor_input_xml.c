@@ -44,7 +44,6 @@ int main(int argc, char *argv[])
   omc_assert_warning_withEquationIndexes = omc_assert_warning_simulation_withEquationIndexes;
   omc_assert_warning = omc_assert_warning_simulation;
   omc_terminate = omc_terminate_simulation;
-  omc_throw = omc_throw_simulation;
 
   MODEL_DATA modelData = {0};
   modelData.nStates = 0;

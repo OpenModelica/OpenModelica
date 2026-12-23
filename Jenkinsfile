@@ -315,9 +315,9 @@ pipeline {
     stage('tests + extras') {
       parallel {
         // One testsuite per simulation runtime, all with the Rust omc: the
-        // coverage-instrumented build on --simCodeTarget=C, the rust-cmake
-        // build on --simCodeTarget=C+Rust without the C++ runtime tests.
-        stage('04 testsuite-rust C 1/2') {
+        // coverage-instrumented build on --simCodeTarget=cranelift (C runtime),
+        // the rust-cmake build on --simCodeTarget=C+Rust (generated C code).
+        stage('04 testsuite-rust cranelift 1/2') {
           agent {
             node {
               label 'linux && !slow'
@@ -340,13 +340,13 @@ pipeline {
             script {
               common.insideTestImage(common.buildDepsImage('ubuntu-26.04-rust'),
                                      common.testCacheMounts('runtest-gcc-cache')) {
-                common.ctestStashed('omc-rust-coverage', 1, 2)
+                common.ctestStashed('omc-rust-coverage', 1, 2, 'cranelift', common.craneliftTestSuites())
               }
             }
           }
         }
 
-        stage('05 testsuite-rust C 2/2') {
+        stage('05 testsuite-rust cranelift 2/2') {
           agent {
             node {
               label 'linux && !slow'
@@ -369,7 +369,7 @@ pipeline {
             script {
               common.insideTestImage(common.buildDepsImage('ubuntu-26.04-rust'),
                                      common.testCacheMounts('runtest-gcc-cache')) {
-                common.ctestStashed('omc-rust-coverage', 2, 2)
+                common.ctestStashed('omc-rust-coverage', 2, 2, 'cranelift', common.craneliftTestSuites())
               }
             }
           }

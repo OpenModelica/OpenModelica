@@ -527,6 +527,21 @@ public
     end match;
   end first;
 
+  function isInComponentArray
+    "true if a cref is a component of an array of components, e.g. s.N or s.c.N
+     for s[M]"
+    input ComponentRef cref;
+    output Boolean b = false;
+  protected
+    ComponentRef r;
+  algorithm
+    r := rest(cref);
+    while not (b or isEmpty(r)) loop
+      b := Type.isArray(nodeType(stripSubscripts(r)));
+      r := rest(r);
+    end while;
+  end isInComponentArray;
+
   function rest
     input ComponentRef cref;
     output ComponentRef restCref;
@@ -2182,7 +2197,8 @@ public
   end size;
 
   function sizes
-    "Note: does not take subscripts into account"
+    "Note: does not take subscripts into account.
+    withComplex only adds the size of the last part, a.b of a record a has the size of b."
     input ComponentRef cref;
     input Boolean withComplex;
     input Boolean resize = false;
@@ -2195,7 +2211,7 @@ public
       case CREF() algorithm
         local_lst := sizes_local(cref, withComplex, resize);
         s_lst := listAppend(local_lst, s_lst);
-      then sizes(cref.restCref, withComplex, resize, s_lst);
+      then sizes(cref.restCref, false, resize, s_lst);
       case WILD() then {0};
     end match;
   end sizes;

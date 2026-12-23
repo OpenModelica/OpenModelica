@@ -41,7 +41,6 @@ const FILE_INFO omc_dummyFileInfo = omc_dummyFileInfo_val;
 void (*omc_assert)(threadData_t*,FILE_INFO info,const char *msg,...) = omc_assert_function;
 void (*omc_assert_warning)(FILE_INFO info,const char *msg,...) = omc_assert_warning_function;
 void (*omc_terminate)(FILE_INFO info,const char *msg,...) = omc_terminate_function;
-void (*omc_throw)(threadData_t*) __attribute__ ((noreturn)) = omc_throw_function;
 
 /* An error raised from code that got no threadData (ModelicaError, an external
    function's assert) finds it through mmc_thread_data_key. Without it there is no
@@ -118,6 +117,7 @@ const char *OMC_LOG_STREAM_NAME[OMC_SIM_LOG_MAX] = {
   "LOG_NLS_SVD_V",
   "LOG_NLS_RES",
   "LOG_NLS_EXTRAPOLATE",
+  "LOG_PARMOD",
   "LOG_RES_INIT",
   "LOG_RT",
   "LOG_SIMULATION",
@@ -179,6 +179,7 @@ const char *OMC_LOG_STREAM_DESC[OMC_SIM_LOG_MAX] = {
   "perform a SVD analysis in KINSOL nonlinear systems (verbose)",               /* OMC_LOG_NLS_SVD_V */
   "outputs every evaluation of the residual function",                          /* OMC_LOG_NLS_RES */
   "outputs debug information about extrapolate process",                        /* OMC_LOG_NLS_EXTRAPOLATE */
+  "logging of the parmodauto schedulers",                                       /* OMC_LOG_PARMOD */
   "outputs residuals of the initialization",                                    /* OMC_LOG_RES_INIT */
   "additional information regarding real-time processes",                       /* OMC_LOG_RT */
   "additional information about simulation process",                            /* OMC_LOG_SIMULATION */
@@ -649,43 +650,6 @@ void omc_clear_last_suppressed_error(void)
   lastSuppressedError[0] = '\0';
 }
 
-static inline jmp_buf* getBestJumpBuffer(threadData_t *threadData)
-{
-  if (threadData->externalJumpBuffer) {
-    return threadData->externalJumpBuffer;
-  }
-  switch (threadData->currentErrorStage) {
-  case ERROR_EVENTSEARCH:
-  case ERROR_SIMULATION:
-  case ERROR_NONLINEARSOLVER:
-  case ERROR_INTEGRATOR:
-  case ERROR_OPTIMIZE:
-    if (threadData->simulationJumpBuffer) {
-      return threadData->simulationJumpBuffer;
-    }
-    fprintf(stderr, "getBestJumpBuffer got simulationJumpBuffer=%p\n", (void*)threadData->simulationJumpBuffer);
-    abort();
-  case ERROR_EVENTHANDLING:
-  default:
-    if (threadData->globalJumpBuffer) {
-      return threadData->globalJumpBuffer;
-    }
-    if (threadData->mmc_jumper) {
-      return threadData->mmc_jumper;
-    }
-    fprintf(stderr, "getBestJumpBuffer got mmc_jumper=%p, globalJumpBuffer=%p\n", (void*)threadData->mmc_jumper, (void*)threadData->globalJumpBuffer);
-    abort();
-  }
-}
-
-/* The jump of throwStreamPrint, for an error whose message was already given:
-   one that another thread ran into on behalf of this one. */
-void omc_throw_again(threadData_t *threadData)
-{
-  threadData = omc_thread_data(threadData, NULL);
-  longjmp(*getBestJumpBuffer(threadData), 1);
-}
-
 /* omc_thread_data() that reports the message being thrown, formatted only when
    the lookup fails. */
 threadData_t* omc_thread_data_va(threadData_t *threadData, const char *format, va_list args)
@@ -701,16 +665,9 @@ threadData_t* omc_thread_data_va(threadData_t *threadData, const char *format, v
   return threadData;
 }
 
-/**
- * @brief Variadic stream print and throw.
- *
- * Print message to OMC_LOG_ASSERT.
- *
- * @param threadData  Thread data for throwing.
- * @param format      Format string.
- * @param args        Variadic argument list for format string
- */
-void va_throwStreamPrint(threadData_t *threadData, const char *format, va_list args)
+/* ModelicaError: report as raiseStreamPrint does, then leave the external
+   function through omc_external_call's buffer, else a MetaModelica caller's. */
+void omc_external_throw(threadData_t *threadData, const char *format, va_list args)
 {
   threadData = omc_thread_data_va(threadData, format, args);
 #if !defined(OMC_MINIMAL_LOGGING)
@@ -722,36 +679,18 @@ void va_throwStreamPrint(threadData_t *threadData, const char *format, va_list a
     omc_note_suppressed_error(threadData, format, args);
   }
 #endif
-  longjmp(*getBestJumpBuffer(threadData), 1);
+  if (threadData->externalJumpBuffer) {
+    longjmp(*threadData->externalJumpBuffer, 1);
+  }
+  if (threadData->mmc_jumper) {
+    longjmp(*threadData->mmc_jumper, 1);
+  }
+  fputs("ModelicaError outside of an external function\n", stderr);
+  abort();
 }
 
-/**
- * @brief Print message to OMC_LOG_ASSERT and throw.
- *
- * @param threadData  Thread data for throwing.
- * @param format      Format string.
- * @param ...         Additional arguments for format string.
- */
-void throwStreamPrint(threadData_t *threadData, const char *format, ...)
-{
-#if !defined(OMC_MINIMAL_LOGGING)
-  va_list args;
-  va_start(args, format);
-  va_throwStreamPrint(threadData, format, args);
-  va_end(args);
-#else
-  threadData = omc_thread_data(threadData, format);
-  longjmp(*getBestJumpBuffer(threadData), 1);
-#endif
-}
-
-/* A raise lands at the nearest checker, which retries the step. During event
-   handling there is nothing left to retry from, so jump to the stage's landing. */
 void omc_external_error(threadData_t *threadData)
 {
-  if (threadData->currentErrorStage == ERROR_EVENTHANDLING) {
-    longjmp(*getBestJumpBuffer(threadData), 1);
-  }
   OMC_ERROR_RAISE();
 }
 
@@ -772,8 +711,8 @@ jmp_buf *omc_external_jump_buffer(threadData_t *threadData)
   return threadData->externalJumpBuffer;
 }
 
-/* The raising counterparts of throwStreamPrint*, for generated code: they
-   return, so the caller leaves through its own _return: and runs its releases. */
+/* Report a model error and raise it: the caller checks the error state and
+   leaves through its own _return:, so it runs its releases. */
 void raiseStreamPrint(threadData_t *threadData, const char *format, ...)
 {
   va_list args;
@@ -816,37 +755,6 @@ void raiseStreamPrintWithEquationIndexes(threadData_t *threadData, FILE_INFO inf
   }
 #endif
   OMC_ERROR_RAISE();
-}
-
-/**
- * @brief Print message with equation indices to OMC_LOG_ASSERT stream and throw.
- *
- * @param threadData    Thread data for throwing.
- * @param info          File info, can be omc_dummyFileInfo.
- * @param indexes       Equation indices.
- * @param format        Format string.
- * @param ...           Additional arguments for format string.
- */
-void throwStreamPrintWithEquationIndexes(threadData_t *threadData, FILE_INFO info, const int *indexes, const char *format, ...)
-{
-  va_list args;
-  va_start(args, format);
-  threadData = omc_thread_data_va(threadData, format, args);
-  va_end(args);
-#if !defined(OMC_MINIMAL_LOGGING)
-  if (throwPrintsMessage(threadData)) {
-    char logBuffer[SIZE_LOG_BUFFER];
-    va_start(args, format);
-    vsnprintf(logBuffer, SIZE_LOG_BUFFER, format, args);
-    va_end(args);
-    messageFunction(OMC_LOG_TYPE_DEBUG, OMC_LOG_ASSERT, info, 0, logBuffer, 0, indexes);
-  } else {
-    va_start(args, format);
-    omc_note_suppressed_error(threadData, format, args);
-    va_end(args);
-  }
-#endif
-  longjmp(*getBestJumpBuffer(threadData), 1);
 }
 
 /* The text of `values` as `format` lays them out: `%.16g` takes a value as a
@@ -950,7 +858,7 @@ void omc_init_message_close(void)
 
 void omc_no_optimica(void)
 {
-  throwStreamPrint(NULL, "The model was not compiled with -g=Optimica and the corresponding goal function. The optimization solver cannot be used.");
+  raiseStreamPrint(NULL, "The model was not compiled with -g=Optimica and the corresponding goal function. The optimization solver cannot be used.");
 }
 
 /* A linear model frame that is not available: the message, and no frame. */
@@ -960,16 +868,11 @@ const char* omc_linearization_message(const char *msg)
   return "";
 }
 
-void omc_assert_base_clocks(threadData_t *threadData, long nBaseClocks, long initialized)
-{
-  assertStreamPrint(threadData, nBaseClocks == initialized, "Number of base clocks doesn't match number of clocks that are initialized! Code generation error!");
-}
-
 /* kind: 0 base partition, 1 base-clock partition, 2 sub-clock partition */
 void omc_unknown_base_partition(int kind, long idx)
 {
   static const char *names[] = {"base", "base-clock", "sub-clock"};
-  throwStreamPrint(NULL, "Internal Error: unknown %s partition %ld", names[kind], idx);
+  raiseStreamPrint(NULL, "Internal Error: unknown %s partition %ld", names[kind], idx);
 }
 
 void omc_inconsistent_initial_equation(double res, const char *exp)
@@ -991,11 +894,6 @@ void omc_assert_message(threadData_t *threadData, omc_any_function raise, const 
   } else {
     omc_assert(threadData, omc_dummyFileInfo, "%s", msg);
   }
-}
-
-void omc_assert_state_sets(int nStateSets, int index)
-{
-  assertStreamPrint(NULL, nStateSets > index, "Internal Error: nStateSets mismatch!");
 }
 
 void omc_inferred_clock_warning(void)

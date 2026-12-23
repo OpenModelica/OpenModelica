@@ -292,6 +292,31 @@ static const unsigned char *indices(const section *s, uint64_t start, uint64_t c
   return start + count <= s->size / 4 ? s->data + 4 * start : NULL;
 }
 
+static int valid_nonlinear(const omc_init_bin_jacobian *jac)
+{
+  const unsigned char *p = jac->nonlinear;
+  uint32_t k, last = 0;
+  if (le32(p) != 0) {
+    return 0;
+  }
+  for (k = 1; k <= jac->numberOfVars; k++) {
+    uint32_t start = le32(p + 4 * k);
+    if (start < last) {
+      return 0;
+    }
+    last = start;
+  }
+  if (last != jac->numberOfNonlinear) {
+    return 0;
+  }
+  for (p += 4 * (jac->numberOfVars + 1), k = 0; k < jac->numberOfNonlinear; k++, p += 4) {
+    if (le32(p) >= jac->numberOfEqns) {
+      return 0;
+    }
+  }
+  return 1;
+}
+
 static int read_jacobians(omc_init_bin *bin, const section *jacobians, const section *pool)
 {
   size_t j;
@@ -311,10 +336,12 @@ static int read_jacobians(omc_init_bin *bin, const section *jacobians, const sec
     jac->numberOfEqns = le32(p + 24);
     jac->numberOfNonlinear = le32(p + 28);
     jac->sparsity = indices(pool, le32(p + 16), 2 * (uint64_t) jac->numColumns + 1 + jac->nnz);
-    jac->nonlinear = indices(pool, le32(p + 32), (uint64_t) jac->numberOfVars + jac->numberOfEqns + 2
-                                                 + 2 * (uint64_t) jac->numberOfNonlinear);
-    if ((jac->numColumns && !jac->sparsity) || (jac->numberOfEqns && !jac->nonlinear)) {
+    jac->nonlinear = indices(pool, le32(p + 32), (uint64_t) jac->numberOfVars + 1 + jac->numberOfNonlinear);
+    if ((jac->numColumns && !jac->sparsity) || (jac->numberOfVars && !jac->nonlinear)) {
       return fail(bin, "Jacobian %s: pattern out of range", jac->name);
+    }
+    if (jac->numberOfVars && !valid_nonlinear(jac)) {
+      return fail(bin, "Jacobian %s: invalid nonlinear pattern", jac->name);
     }
   }
   return 0;
@@ -578,18 +605,28 @@ void omc_init_bin_nonlinear(const omc_init_bin_jacobian *jacobian, unsigned int 
                             unsigned int *columns, unsigned int *rows)
 {
   const unsigned char *p = jacobian->nonlinear;
-  uint32_t k;
+  uint32_t k, v, e;
   for (k = 0; k <= jacobian->numberOfVars; k++, p += 4) {
     indexVar[k] = le32(p);
-  }
-  for (k = 0; k <= jacobian->numberOfEqns; k++, p += 4) {
-    indexEqn[k] = le32(p);
   }
   for (k = 0; k < jacobian->numberOfNonlinear; k++, p += 4) {
     columns[k] = le32(p);
   }
-  for (k = 0; k < jacobian->numberOfNonlinear; k++, p += 4) {
-    rows[k] = le32(p);
+  /* The transpose. While rows are filled, indexEqn[e + 1] is the next place of equation e. */
+  memset(indexEqn, 0, (jacobian->numberOfEqns + 1) * sizeof(unsigned int));
+  for (k = 0; k < jacobian->numberOfNonlinear; k++) {
+    indexEqn[columns[k] + 1]++;
+  }
+  for (e = 0; e < jacobian->numberOfEqns; e++) {
+    indexEqn[e + 1] += indexEqn[e];
+  }
+  for (e = jacobian->numberOfEqns; e > 0; e--) {
+    indexEqn[e] = indexEqn[e - 1];
+  }
+  for (v = 0; v < jacobian->numberOfVars; v++) {
+    for (k = indexVar[v]; k < indexVar[v + 1]; k++) {
+      rows[indexEqn[columns[k] + 1]++] = v;
+    }
   }
 }
 

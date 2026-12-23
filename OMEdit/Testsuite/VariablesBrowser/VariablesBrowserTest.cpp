@@ -44,7 +44,9 @@
 #include "Modeling/LibraryTreeWidget.h"
 #include "Modeling/MessagesWidget.h"
 #include "Simulation/SimulationOutputWidget.h"
+#include "Options/OptionsDialog.h"
 
+#include <QScopeGuard>
 #include <QtMath>
 
 OMEDITTEST_MAIN(VariablesBrowserTest)
@@ -289,21 +291,38 @@ void VariablesBrowserTest::overrideFile()
   }
 }
 
+void VariablesBrowserTest::reSimulate_data()
+{
+  QTest::addColumn<QString>("targetLanguage");
+  QTest::addColumn<QString>("className");
+  QTest::newRow("C") << "C" << "ReSimulateTest";
+  QTest::newRow("wasm-jit") << "wasm-jit" << "ReSimulateWasmJitTest";
+}
+
 void VariablesBrowserTest::reSimulate()
 {
+  QFETCH(QString, targetLanguage);
+  QFETCH(QString, className);
+  ComboBox *pTargetLanguageComboBox = OptionsDialog::instance()->getSimulationPage()->getTargetLanguageComboBox();
+  const int targetIndex = pTargetLanguageComboBox->findText(targetLanguage);
+  QVERIFY(targetIndex >= 0);
+  const auto restoreTarget = qScopeGuard([pTargetLanguageComboBox, index = pTargetLanguageComboBox->currentIndex()] {
+    pTargetLanguageComboBox->setCurrentIndex(index);
+  });
+  pTargetLanguageComboBox->setCurrentIndex(targetIndex);
+
   QTemporaryDir modelDirectory;
   QVERIFY(modelDirectory.isValid());
-  const QString className = "ReSimulateTest";
   const QString fileName = modelDirectory.filePath(className + ".mo");
   QFile file(fileName);
   QVERIFY(file.open(QIODevice::WriteOnly));
-  file.write("model ReSimulateTest\n"
-             "  parameter Real k = 1;\n"
-             "  parameter Real c = 0;\n"
-             "  Real x(start = 1, fixed = true);\n"
-             "equation\n"
-             "  der(x) = -k*x + c;\n"
-             "end ReSimulateTest;\n");
+  file.write(QString("model %1\n"
+                     "  parameter Real k = 1;\n"
+                     "  parameter Real c = 0;\n"
+                     "  Real x(start = 1, fixed = true);\n"
+                     "equation\n"
+                     "  der(x) = -k*x + c;\n"
+                     "end %1;\n").arg(className).toUtf8());
   file.close();
   MainWindow::instance()->getLibraryWidget()->openFile(fileName);
   LibraryTreeItem *pLibraryTreeItem = MainWindow::instance()->getLibraryWidget()->getLibraryTreeModel()->findLibraryTreeItem(className);
@@ -351,6 +370,11 @@ bool VariablesBrowserTest::waitForSimulation(const QString &className)
   if (!pSimulationOutputWidget) {
     qWarning() << "Translation of" << className << "failed.";
     return false;
+  }
+  // A wasm-jit run is in-process: it has finished when simulate returns.
+  if (pSimulationOutputWidget->getSimulationOptions().getTargetLanguage() == "wasm-jit") {
+    QCoreApplication::processEvents();
+    return true;
   }
   QSignalSpy simulationSignalSpy(pSimulationOutputWidget, SIGNAL(simulationFinished()));
   if (!simulationSignalSpy.wait(300000)) {

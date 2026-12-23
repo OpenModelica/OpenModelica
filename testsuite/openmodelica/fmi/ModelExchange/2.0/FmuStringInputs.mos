@@ -4,9 +4,12 @@
 // teardown_command: rm -rf FmuStringInputs.fmu FmuStringInputs3.fmu FmuStringInputs*.fmutmp/ FmuStringInputs.log FmuStringInputs_* FmuStringInputs3_* FmuStringInputs FmuStringInputs.c FmuStringInputs.o FmuStringInputs.makefile FmuStringInputs.libs
 //
 // String and Boolean inputs in a simulation and in FMUs (#5113).
+// Line breaks in a String parameter (#12166).
 
 loadString("
 model FmuStringInputs
+  parameter String p = \"a
+b\\nc\\r\\n\";
   input String s(start = \"init\");
   input Boolean b(start = false);
   output String t;
@@ -53,16 +56,21 @@ readFile("FmuStringInputs_values.txt"); getErrorString();
 // ""
 // "    <String name=\"s\" valueReference=\"7\" causality=\"input\" ><Start value=\"init\"/></String>
 //     <String name=\"t\" valueReference=\"8\" causality=\"output\" ></String>
+//     <String name=\"p\" valueReference=\"9\" causality=\"parameter\" variability=\"tunable\" ><Start value=\"a&#10;b&#10;c&#13;&#10;\"/></String>
 // "
 // ""
 // 0
 // ""
-// "FMI 2 me init: t=hello on nb=0 isInit=0
+// "FMI 2 me: p='a\\nb\\nc\\r\\n'
+// FMI 2 me init: t=hello on nb=0 isInit=0
 // FMI 2 me after: t=world off nb=1 isInit=0
+// FMI 2 cs: p='a\\nb\\nc\\r\\n'
 // FMI 2 cs init: t=hello on nb=0 isInit=0
 // FMI 2 cs after: t=world off nb=1 isInit=0
+// FMI 3 me: p='a\\nb\\nc\\r\\n'
 // FMI 3 me init: t=hello on nb=0 isInit=0
 // FMI 3 me after: t=world off nb=1 isInit=0
+// FMI 3 cs: p='a\\nb\\nc\\r\\n'
 // FMI 3 cs init: t=hello on nb=0 isInit=0
 // FMI 3 cs after: t=world off nb=1 isInit=0
 // "

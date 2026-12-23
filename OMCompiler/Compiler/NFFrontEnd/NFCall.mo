@@ -37,7 +37,6 @@ encapsulated uniontype NFCall
 
 import Absyn;
 import AbsynUtil;
-import BackendInterface;
 import BaseModelica;
 import DAE;
 import Expression = NFExpression;
@@ -80,6 +79,8 @@ import Subscript = NFSubscript;
 import TypeCheck = NFTypeCheck;
 import Typing = NFTyping;
 import Util;
+import NFScriptVariables;
+import NFScriptVariables.ScriptValue;
 import InstContext = NFInstContext;
 import System;
 import Global;
@@ -2830,6 +2831,7 @@ protected
     output Absyn.Exp outExp = exp;
   protected
     Absyn.ComponentRef cref;
+    ScriptValue value;
   algorithm
     if not AbsynUtil.isCref(exp) then
       return;
@@ -2841,12 +2843,15 @@ protected
     end if;
 
     try
-      outExp := match BackendInterface.lookupScriptVariable(cref)
+      value := NFScriptVariables.get(AbsynUtil.crefFirstIdent(cref));
+
+      outExp := match value
         local
           Absyn.ComponentRef name;
           Absyn.Path path;
-        case Absyn.CODE(code = Absyn.C_VARIABLENAME(name)) then Absyn.CREF(name);
-        case Absyn.CODE(code = Absyn.C_TYPENAME(path)) then Absyn.CREF(AbsynUtil.pathToCref(path));
+        case ScriptValue.LITERAL(exp = Expression.CODE(code = Absyn.C_VARIABLENAME(name))) then Absyn.CREF(name);
+        case ScriptValue.LITERAL(exp = Expression.CODE(code = Absyn.C_TYPENAME(path)))
+          then Absyn.CREF(AbsynUtil.pathToCref(path));
         else exp;
       end match;
     else
@@ -2910,13 +2915,7 @@ protected
       s := parent;
     end while;
 
-    if AbsynUtil.crefHasSubscripts(cref) then
-      try
-        _ := BackendInterface.lookupScriptVariable(Absyn.CREF_IDENT(name, {}));
-        res := true;
-      else
-      end try;
-    end if;
+    res := AbsynUtil.crefHasSubscripts(cref) and NFScriptVariables.contains(name);
   end isValueName;
 
   function lookupScriptingInputs

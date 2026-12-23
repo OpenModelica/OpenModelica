@@ -117,9 +117,6 @@ int cvodeRightHandSideODEFunction(sunrealtype time, N_Vector y, N_Vector ydot, v
   saveJumpState = threadData->currentErrorStage;
   threadData->currentErrorStage = ERROR_INTEGRATOR;
 
-  /* try */
-  OMC_TRY_INTERNAL(simulationJumpBuffer)
-
   /*
    fix issue https://github.com/OpenModelica/OpenModelica/issues/13582
    Update y*/
@@ -173,9 +170,7 @@ int cvodeRightHandSideODEFunction(sunrealtype time, N_Vector y, N_Vector ydot, v
     messageClose(OMC_LOG_SOLVER_V);
   }
 
-  /* catch */
   if (OMC_ERROR_RAISED()) { OMC_ERROR_CLEAR(); } else { success = 1; }
-  OMC_CATCH_INTERNAL(simulationJumpBuffer)
 
   for (i = 0; success && i < cvodeData->N; i++)
   {
@@ -322,11 +317,9 @@ static int jacColoredSymbolicalSparse(double t, SUNMatrix Jac, CVODE_SOLVER *cvo
   saveJumpState = threadData->currentErrorStage;
   threadData->currentErrorStage = ERROR_INTEGRATOR;
 
-  OMC_TRY_INTERNAL(simulationJumpBuffer)
   setSundialsSparsePattern(jac, Jac);
   evalJacobian(data, threadData, jac, NULL, SM_DATA_S(Jac), FALSE);
   if (OMC_ERROR_RAISED()) { OMC_ERROR_CLEAR(); } else { success = 1; }
-  OMC_CATCH_INTERNAL(simulationJumpBuffer)
 
   threadData->currentErrorStage = saveJumpState;
   unsetContext(data);
@@ -474,7 +467,8 @@ void cvodeGetConfig(CVODE_CONFIG *config, threadData_t *threadData)
         }
         messageClose(OMC_LOG_SOLVER);
       }
-      throwStreamPrint(threadData, "Unrecognized linear multistep method %s for CVODE.", (const char *)omc_flagValue[FLAG_CVODE_LMM]);
+      raiseStreamPrint(threadData, "Unrecognized linear multistep method %s for CVODE.", (const char *)omc_flagValue[FLAG_CVODE_LMM]);
+      return;
     }
   }
   else /* No user provided flag */
@@ -504,7 +498,8 @@ void cvodeGetConfig(CVODE_CONFIG *config, threadData_t *threadData)
         }
         messageClose(OMC_LOG_SOLVER);
       }
-      throwStreamPrint(threadData, "Unrecognized type of nonlinear solver iteration %s for CVODE.", (const char *)omc_flagValue[FLAG_CVODE_ITER]);
+      raiseStreamPrint(threadData, "Unrecognized type of nonlinear solver iteration %s for CVODE.", (const char *)omc_flagValue[FLAG_CVODE_ITER]);
+      return;
     }
   }
   else /* No user provided flag */
@@ -554,7 +549,7 @@ void cvodeGetConfig(CVODE_CONFIG *config, threadData_t *threadData)
   if (omc_flag[FLAG_INITIAL_STEP_SIZE])
   {
     config->initStepSize = atof(omc_flagValue[FLAG_INITIAL_STEP_SIZE]);
-    assertStreamPrint(threadData, config->initStepSize >= DASSL_STEP_EPS, "Selected initial step size %e is too small.", config->initStepSize);
+    assertStreamReturn(threadData, config->initStepSize >= DASSL_STEP_EPS, , "Selected initial step size %e is too small.", config->initStepSize);
   }
   else
   {
@@ -576,7 +571,8 @@ void cvodeGetConfig(CVODE_CONFIG *config, threadData_t *threadData)
   }
   else
   {
-    throwStreamPrint(threadData, "Unrecognized linear multistep method. Can't set maximum order.");
+    raiseStreamPrint(threadData, "Unrecognized linear multistep method. Can't set maximum order.");
+    return;
   }
   /* Maximum number of nonlinear convergence failures */
   /* TODO: Add a user flag */
@@ -626,7 +622,9 @@ int cvode_solver_setNominals(DATA *data, threadData_t *threadData, CVODE_SOLVER 
     abstol[i] = nominal * data->simulationInfo->tolerance;
   }
   flag = CVodeSVtolerances(cvodeData->cvode_mem, data->simulationInfo->tolerance, cvodeData->absoluteTolerance);
-  checkReturnFlag_SUNDIALS(flag, SUNDIALS_CV_FLAG, "CVodeSVtolerances");
+  if (checkReturnFlag_SUNDIALS(flag, SUNDIALS_CV_FLAG, "CVodeSVtolerances")) {
+    return -1;
+  }
 
   return 0;
 }
@@ -663,26 +661,27 @@ int cvode_solver_initial(DATA *data, threadData_t *threadData, SOLVER_INFO *solv
 
   /* Get CVODE settings from user flags */
   cvodeGetConfig(&(cvodeData->config), threadData);
+  OMC_ERROR_CHECK_RETURN(-1);
 
   /* Create the SUNDIALS context every other SUNDIALS object is created with */
   flag = SUNContext_Create(SUN_COMM_NULL, &cvodeData->sunctx);
-  assertStreamPrint(threadData, flag == SUN_SUCCESS, "SUNDIALS_ERROR: SUNContext_Create failed.");
+  assertStreamReturn(threadData, flag == SUN_SUCCESS, -1, "SUNDIALS_ERROR: SUNContext_Create failed.");
   sundialsSilenceLogger(cvodeData->sunctx);
 
   /* Set error handler */
   flag = SUNContext_PushErrHandler(cvodeData->sunctx, sundialsErrorHandlerFunction, cvodeData);
-  assertStreamPrint(threadData, flag == SUN_SUCCESS, "SUNDIALS_ERROR: SUNContext_PushErrHandler failed.");
+  assertStreamReturn(threadData, flag == SUN_SUCCESS, -1, "SUNDIALS_ERROR: SUNContext_PushErrHandler failed.");
 
   /* Initialize states */
   cvodeData->N = (long int)data->modelData->nStates;
   /* CVODE uses yout as work space, so it must not be realVars. */
   cvodeData->y = N_VNew_Serial(cvodeData->N, cvodeData->sunctx);
-  assertStreamPrint(threadData, NULL != cvodeData->y, "SUNDIALS_ERROR: N_VNew_Serial failed - returned NULL pointer.");
+  assertStreamReturn(threadData, NULL != cvodeData->y, -1, "SUNDIALS_ERROR: N_VNew_Serial failed - returned NULL pointer.");
   memcpy(N_VGetArrayPointer(cvodeData->y), data->localData[0]->realVars, cvodeData->N * sizeof(double));
 
   /* Allocate CVODE memory block */
   cvodeData->cvode_mem = CVodeCreate(cvodeData->config.lmm, cvodeData->sunctx);
-  assertStreamPrint(threadData, NULL != cvodeData->cvode_mem, "CVODE_ERROR: CVodeCreate failed - returned NULL pointer.");
+  assertStreamReturn(threadData, NULL != cvodeData->cvode_mem, -1, "CVODE_ERROR: CVodeCreate failed - returned NULL pointer.");
 
   if (measure_time_flag)
   {
@@ -694,24 +693,29 @@ int cvode_solver_initial(DATA *data, threadData_t *threadData, SOLVER_INFO *solv
                    cvodeRightHandSideODEFunction,
                    data->simulationInfo->startTime,
                    cvodeData->y);
-  checkReturnFlag_SUNDIALS(flag, SUNDIALS_CV_FLAG, "CVodeInit");
+  if (checkReturnFlag_SUNDIALS(flag, SUNDIALS_CV_FLAG, "CVodeInit")) {
+    return -1;
+  }
 
   /* Set CVODE relative and absolute error tolerances */
   abstol_tmp = (double *)calloc(cvodeData->N, sizeof(double)); /* Is freed with `free(NV_DATA_S(cvodeData->absoluteTolerance));` */
-  assertStreamPrint(threadData, abstol_tmp != NULL, "Out of memory.");
+  assertStreamReturn(threadData, abstol_tmp != NULL, -1, "Out of memory.");
   cvodeData->absoluteTolerance = N_VMake_Serial(cvodeData->N, abstol_tmp, cvodeData->sunctx);
-  assertStreamPrint(threadData, NULL != cvodeData->absoluteTolerance, "SUNDIALS_ERROR: N_VMake_Serial failed - returned NULL pointer.");
+  assertStreamReturn(threadData, NULL != cvodeData->absoluteTolerance, -1, "SUNDIALS_ERROR: N_VMake_Serial failed - returned NULL pointer.");
   cvode_solver_setNominals(data, threadData, cvodeData);
   infoStreamPrint(OMC_LOG_SOLVER, 0, "CVODE Using relative error tolerance %e", data->simulationInfo->tolerance);
 
   /* Provide cvodeData as user data */
   flag = CVodeSetUserData(cvodeData->cvode_mem, cvodeData);
-  checkReturnFlag_SUNDIALS(flag, SUNDIALS_CV_FLAG, "CVodeSetUserData");
+  if (checkReturnFlag_SUNDIALS(flag, SUNDIALS_CV_FLAG, "CVodeSetUserData")) {
+    return -1;
+  }
 
   /* Set linear solver used by CVODE: KLU over the ODE Jacobian's sparsity pattern,
    * dense with CVODE's internal difference quotient without one. */
   cvodeData->y_linSol = N_VNew_Serial(cvodeData->N, cvodeData->sunctx);
   cvodeData->config.jacobianMethod = getRequestedJacobianMethod(threadData);
+  OMC_ERROR_CHECK_RETURN(-1);
   cscPattern = getJacobianCscPattern(initSymbolicOdeJacobian(data, threadData, &cvodeData->config.jacobianMethod, FALSE));
   if (cvodeData->config.jacobianMethod == SYMJAC)
   {
@@ -730,11 +734,15 @@ int cvode_solver_initial(DATA *data, threadData_t *threadData, SOLVER_INFO *solv
   {
     cvodeData->J = SUNDenseMatrix(cvodeData->N, cvodeData->N, cvodeData->sunctx);
     cvodeData->linSol = SUNLinSol_Dense(cvodeData->y_linSol, cvodeData->J, cvodeData->sunctx);
-    assertStreamPrint(threadData, NULL != cvodeData->linSol, "##CVODE## SUNLinSol_Dense failed.");
+    assertStreamReturn(threadData, NULL != cvodeData->linSol, -1, "##CVODE## SUNLinSol_Dense failed.");
     flag = CVodeSetLinearSolver(cvodeData->cvode_mem, cvodeData->linSol, cvodeData->J);
-    checkReturnFlag_SUNDIALS(flag, SUNDIALS_CVLS_FLAG, "CVodeSetLinearSolver");
+    if (checkReturnFlag_SUNDIALS(flag, SUNDIALS_CVLS_FLAG, "CVodeSetLinearSolver")) {
+      return -1;
+    }
     flag = CVodeSetJacFn(cvodeData->cvode_mem, NULL);
-    checkReturnFlag_SUNDIALS(flag, SUNDIALS_CVLS_FLAG, "CVodeSetJacFn");
+    if (checkReturnFlag_SUNDIALS(flag, SUNDIALS_CVLS_FLAG, "CVodeSetJacFn")) {
+      return -1;
+    }
     infoStreamPrint(OMC_LOG_SOLVER, 0, "CVODE Using dense internal linear solver SUNLinSol_Dense.");
     infoStreamPrint(OMC_LOG_SOLVER, 0, "CVODE Use internal dense numeric jacobian method.");
   }
@@ -743,15 +751,19 @@ int cvode_solver_initial(DATA *data, threadData_t *threadData, SOLVER_INFO *solv
     /* Room for the diagonal CVODE's I - gamma*J adds */
     cvodeData->J = SUNSparseMatrix(cvodeData->N, cvodeData->N, cscPattern->nnz + cvodeData->N, SUN_CSC_MAT, cvodeData->sunctx);
     cvodeData->linSol = SUNLinSol_KLU(cvodeData->y_linSol, cvodeData->J, cvodeData->sunctx);
-    assertStreamPrint(threadData, NULL != cvodeData->linSol, "##CVODE## SUNLinSol_KLU failed.");
+    assertStreamReturn(threadData, NULL != cvodeData->linSol, -1, "##CVODE## SUNLinSol_KLU failed.");
     flag = CVodeSetLinearSolver(cvodeData->cvode_mem, cvodeData->linSol, cvodeData->J);
-    checkReturnFlag_SUNDIALS(flag, SUNDIALS_CVLS_FLAG, "CVodeSetLinearSolver");
+    if (checkReturnFlag_SUNDIALS(flag, SUNDIALS_CVLS_FLAG, "CVodeSetLinearSolver")) {
+      return -1;
+    }
     flag = CVodeSetJacFn(cvodeData->cvode_mem, callSparseJacobian);
-    checkReturnFlag_SUNDIALS(flag, SUNDIALS_CVLS_FLAG, "CVodeSetJacFn");
+    if (checkReturnFlag_SUNDIALS(flag, SUNDIALS_CVLS_FLAG, "CVodeSetJacFn")) {
+      return -1;
+    }
     cvodeData->fProbe = N_VNew_Serial(cvodeData->N, cvodeData->sunctx);
     cvodeData->ysave = (double *)malloc(cvodeData->N * sizeof(double));
     cvodeData->delta_hh = (double *)malloc(cvodeData->N * sizeof(double));
-    assertStreamPrint(threadData, cvodeData->ysave != NULL && cvodeData->delta_hh != NULL, "Out of memory.");
+    assertStreamReturn(threadData, cvodeData->ysave != NULL && cvodeData->delta_hh != NULL, -1, "Out of memory.");
     cvodeData->jacNominalFactor = omc_flag[FLAG_JACOBIAN_NOMINAL_FACTOR]
         ? atof(omc_flagValue[FLAG_JACOBIAN_NOMINAL_FACTOR]) : 1.0;
     infoStreamPrint(OMC_LOG_SOLVER, 0, "CVODE Using sparse linear solver SUNLinSol_KLU.");
@@ -764,9 +776,11 @@ int cvode_solver_initial(DATA *data, threadData_t *threadData, SOLVER_INFO *solv
     case CV_ITER_FIXED_POINT:
       cvodeData->y_nonLinSol = N_VNew_Serial(cvodeData->N, cvodeData->sunctx);
       cvodeData->nonLinSol = SUNNonlinSol_FixedPoint(cvodeData->y_nonLinSol, cvodeData->N /* Num acceleration vectors for Anderson's method, m <= dimension*/, cvodeData->sunctx);
-      assertStreamPrint(threadData, NULL != cvodeData->nonLinSol, "##CVODE## SUNNonlinSol_FixedPoint failed.");
+      assertStreamReturn(threadData, NULL != cvodeData->nonLinSol, -1, "##CVODE## SUNNonlinSol_FixedPoint failed.");
       flag = CVodeSetNonlinearSolver(cvodeData->cvode_mem, cvodeData->nonLinSol);
-      checkReturnFlag_SUNDIALS(flag, SUNDIALS_CV_FLAG, "CVodeSetNonlinearSolver");
+      if (checkReturnFlag_SUNDIALS(flag, SUNDIALS_CV_FLAG, "CVodeSetNonlinearSolver")) {
+        return -1;
+      }
       break;
     case CV_ITER_NEWTON:
       /* Default option, no allocation needed */
@@ -774,9 +788,11 @@ int cvode_solver_initial(DATA *data, threadData_t *threadData, SOLVER_INFO *solv
       cvodeData->nonLinSol = NULL;
       break;
     case CV_ITER_MAX:
-      throwStreamPrint(threadData, "##CVODE## Non-linear solver method not set.");
+      raiseStreamPrint(threadData, "##CVODE## Non-linear solver method not set.");
+      return -1;
     default:
-      throwStreamPrint(threadData, "##CVODE## Unknown non-linear solver method %s.", CVODE_ITER_NAME[cvodeData->config.iter]);
+      raiseStreamPrint(threadData, "##CVODE## Unknown non-linear solver method %s.", CVODE_ITER_NAME[cvodeData->config.iter]);
+      return -1;
   }
 
   /* Set root finding function */
@@ -784,19 +800,25 @@ int cvode_solver_initial(DATA *data, threadData_t *threadData, SOLVER_INFO *solv
   {
     solverInfo->solverRootFinding = 1;
     flag = CVodeRootInit(cvodeData->cvode_mem, data->modelData->nZeroCrossings, rootsFunctionCVODE);
-    checkReturnFlag_SUNDIALS(flag, SUNDIALS_CV_FLAG, "CVodeRootInit");
+    if (checkReturnFlag_SUNDIALS(flag, SUNDIALS_CV_FLAG, "CVodeRootInit")) {
+      return -1;
+    }
   }
   infoStreamPrint(OMC_LOG_SOLVER, 0, "CVODE uses internal root finding method %s", solverInfo->solverRootFinding ? "YES" : "NO");
 
   /* ### Set optional settings ### */
   /* Maximum absolute step size */
   flag = CVodeSetMaxStep(cvodeData->cvode_mem, cvodeData->config.maxStepSize);
-  checkReturnFlag_SUNDIALS(flag, SUNDIALS_CV_FLAG, "CVodeSetMaxStep");
+  if (checkReturnFlag_SUNDIALS(flag, SUNDIALS_CV_FLAG, "CVodeSetMaxStep")) {
+    return -1;
+  }
   infoStreamPrint(OMC_LOG_SOLVER, 0, "CVODE maximum absolut step size %g", cvodeData->config.maxStepSize);
 
   /* Initial step size */
   flag = CVodeSetInitStep(cvodeData->cvode_mem, cvodeData->config.initStepSize);
-  checkReturnFlag_SUNDIALS(flag, SUNDIALS_CV_FLAG, "CVodeSetInitStep");
+  if (checkReturnFlag_SUNDIALS(flag, SUNDIALS_CV_FLAG, "CVodeSetInitStep")) {
+    return -1;
+  }
   if (cvodeData->config.initStepSize == 0)
   {
     infoStreamPrint(OMC_LOG_SOLVER, 0, "CVODE initial step size is set automatically");
@@ -808,26 +830,38 @@ int cvode_solver_initial(DATA *data, threadData_t *threadData, SOLVER_INFO *solv
 
   /* Maximum integration order */
   flag = CVodeSetMaxOrd(cvodeData->cvode_mem, cvodeData->config.maxOrderLinearMultistep);
-  checkReturnFlag_SUNDIALS(flag, SUNDIALS_CV_FLAG, "CVodeSetMaxOrd");
+  if (checkReturnFlag_SUNDIALS(flag, SUNDIALS_CV_FLAG, "CVodeSetMaxOrd")) {
+    return -1;
+  }
   infoStreamPrint(OMC_LOG_SOLVER, 0, "CVODE maximum integration order %d", cvodeData->config.maxOrderLinearMultistep);
 
   /* Maximum number of nonlinear convergence failures */
   flag = CVodeSetMaxConvFails(cvodeData->cvode_mem, cvodeData->config.maxConvFailPerStep);
-  checkReturnFlag_SUNDIALS(flag, SUNDIALS_CV_FLAG, "CVodeSetMaxConvFails");
+  if (checkReturnFlag_SUNDIALS(flag, SUNDIALS_CV_FLAG, "CVodeSetMaxConvFails")) {
+    return -1;
+  }
   infoStreamPrint(OMC_LOG_SOLVER, 0, "CVODE maximum number of nonlinear convergence failures permitted during one step %d", cvodeData->config.maxConvFailPerStep);
 
   /* BDF stability limit detection */
   flag = CVodeSetStabLimDet(cvodeData->cvode_mem, cvodeData->config.BDFStabDetect);
-  checkReturnFlag_SUNDIALS(flag, SUNDIALS_CV_FLAG, "CVodeSetStabLimDet");
+  if (checkReturnFlag_SUNDIALS(flag, SUNDIALS_CV_FLAG, "CVodeSetStabLimDet")) {
+    return -1;
+  }
   infoStreamPrint(OMC_LOG_SOLVER, 0, "CVODE BDF stability limit detection algorithm %s", cvodeData->config.BDFStabDetect ? "ON" : "OFF");
 
   /* TODO: Add stuff in cvodeGetConfig for this */
   flag = CVodeSetMaxNonlinIters(cvodeData->cvode_mem, 5); /* Maximum number of iterations */
-  checkReturnFlag_SUNDIALS(flag, SUNDIALS_CV_FLAG, "CVodeSetMaxNonlinIters");
+  if (checkReturnFlag_SUNDIALS(flag, SUNDIALS_CV_FLAG, "CVodeSetMaxNonlinIters")) {
+    return -1;
+  }
   flag = CVodeSetMaxErrTestFails(cvodeData->cvode_mem, 100); /* Maximum number of error test failures */
-  checkReturnFlag_SUNDIALS(flag, SUNDIALS_CV_FLAG, "CVodeSetMaxErrTestFails");
+  if (checkReturnFlag_SUNDIALS(flag, SUNDIALS_CV_FLAG, "CVodeSetMaxErrTestFails")) {
+    return -1;
+  }
   flag = CVodeSetMaxNumSteps(cvodeData->cvode_mem, 1000); /* Maximum number of steps */
-  checkReturnFlag_SUNDIALS(flag, SUNDIALS_CV_FLAG, "CVodeSetMaxNumSteps");
+  if (checkReturnFlag_SUNDIALS(flag, SUNDIALS_CV_FLAG, "CVodeSetMaxNumSteps")) {
+    return -1;
+  }
 
   /* Log cvode_initial */
   infoStreamPrint(OMC_LOG_SOLVER_V, 0, "### Finished initialize of CVODE solver successfully ###");
@@ -861,7 +895,9 @@ int cvode_solver_reinit(DATA *data, threadData_t *threadData, SOLVER_INFO *solve
   flag = CVodeReInit(cvodeData->cvode_mem,
                      solverInfo->currentTime,
                      cvodeData->y);
-  checkReturnFlag_SUNDIALS(flag, SUNDIALS_CV_FLAG, "CVodeReInit");
+  if (checkReturnFlag_SUNDIALS(flag, SUNDIALS_CV_FLAG, "CVodeReInit")) {
+    return -1;
+  }
 
   return 0;
 }
@@ -876,8 +912,10 @@ int cvode_solver_deinitial(CVODE_SOLVER *cvodeData)
 {
   /* Free work arrays */
   N_VDestroy_Serial(cvodeData->y);
-  free(NV_DATA_S(cvodeData->absoluteTolerance));
-  N_VDestroy_Serial(cvodeData->absoluteTolerance);
+  if (cvodeData->absoluteTolerance) {
+    free(NV_DATA_S(cvodeData->absoluteTolerance));
+    N_VDestroy_Serial(cvodeData->absoluteTolerance);
+  }
 
   /* Free linear solver data */
   N_VDestroy_Serial(cvodeData->y_linSol);
@@ -1058,7 +1096,7 @@ int cvode_solver_step(DATA *data, threadData_t *threadData, SOLVER_INFO *solverI
       cvodeData->startTime = solverInfo->currentTime;
       cvodeData->yStart = (double *)malloc(cvodeData->N * sizeof(double));
       cvodeData->fStart = (double *)malloc(cvodeData->N * sizeof(double));
-      assertStreamPrint(threadData, cvodeData->yStart != NULL && cvodeData->fStart != NULL, "Out of memory.");
+      assertStreamReturn(threadData, cvodeData->yStart != NULL && cvodeData->fStart != NULL, -1, "Out of memory.");
       memcpy(cvodeData->yStart, simulationData->realVars, cvodeData->N * sizeof(double));
       memcpy(cvodeData->fStart, simulationData->realVars + cvodeData->N, cvodeData->N * sizeof(double));
     }
@@ -1087,9 +1125,6 @@ int cvode_solver_step(DATA *data, threadData_t *threadData, SOLVER_INFO *solverI
 
   saveJumpState = threadData->currentErrorStage;
   threadData->currentErrorStage = ERROR_INTEGRATOR;
-
-  /* Try */
-  OMC_TRY_INTERNAL(simulationJumpBuffer)
 
   /* CVODE may step past tout and interpolates back to it, but never past the
    * next time event */
@@ -1181,9 +1216,7 @@ int cvode_solver_step(DATA *data, threadData_t *threadData, SOLVER_INFO *solverI
     }
   } while (!finished && !OMC_ERROR_RAISED());
 
-  /* Catch */
   if (OMC_ERROR_RAISED() && !rootFailed && data->modelData->nSpatialDistributions == 0) { OMC_ERROR_CLEAR(); }
-  OMC_CATCH_INTERNAL(simulationJumpBuffer)
   threadData->currentErrorStage = saveJumpState;
 
   /* If a state event occured no sample event needs to be activated */

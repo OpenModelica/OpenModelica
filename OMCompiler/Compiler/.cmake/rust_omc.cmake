@@ -2,13 +2,11 @@
 #
 # The chain, all native Rust (no system omc, no shell scripts):
 #
-#   1. cargo build the build *tools* (mmtorust, susan) -- always --release, since
-#      they run during the build and release is dramatically faster.
-#   2. `mmtorust susan` transpiles the Susan-subset crates; cargo builds `susan`.
-#   3. `susan` compiles every *.tpl -> *.mo (the omc_add_template_target rules,
-#      which use ${OMC_EXE}, the susan binary).
-#   4. `mmtorust` (full) transpiles all of compilerSources.txt -> crate .rs.
-#   5. cargo builds the omc artifacts (openmodelica, libopenmodelica_compiler)
+#   1. cargo build the build *tools* (mmtorust, scripting_api_gen) -- always
+#      --release, since they run during the build and release is dramatically
+#      faster.
+#   2. `mmtorust` transpiles all of compilerSources.txt -> crate .rs.
+#   3. cargo builds the omc artifacts (openmodelica, libopenmodelica_compiler)
 #      with a selectable profile (RUST_OMC_PROFILE, default "debug").
 #
 # mmtorust writes the generated *.rs into the crate src/ dirs and cargo builds
@@ -40,8 +38,8 @@ set(RUST_SRC_MANIFEST ${CMAKE_CURRENT_SOURCE_DIR}/.cmake/rust_src_files.txt)
 set(RUST_SIMRT_SRC_DIR ${CMAKE_CURRENT_SOURCE_DIR}/../SimulationRuntime/rust)
 set(RUST_SIMRT_DIR ${RUST_OMC_TREE}/SimulationRuntime/rust)
 
-# Mirror now so the configure-time reads below (.gitignore, susanSources.txt) see
-# a populated copy; the rust_src_sync target re-mirrors before each build step.
+# Mirror now so the configure-time read of .gitignore below sees a populated copy;
+# the rust_src_sync target re-mirrors before each build step.
 set(_rust_src_sync_cmd ${CMAKE_COMMAND}
     -DSRC=${RUST_OMC_SRC_DIR} -DDST=${RUST_OMC_DIR} -DMANIFEST=${RUST_SRC_MANIFEST} -DBUILTINS=ON
     -P ${CMAKE_CURRENT_SOURCE_DIR}/.cmake/rust_src_sync.cmake)
@@ -78,10 +76,9 @@ add_custom_target(rust_src_sync
 # files don't exist yet, but every `cargo` invocation loads the whole workspace,
 # and a member with a Cargo.toml but no src/lib.rs (or main.rs) aborts the load
 # with "no targets specified in the manifest". That kills the very first cargo
-# build (mmtorust / scripting_api_gen / susan, all run *before* the full codegen)
+# build (mmtorust / scripting_api_gen, run *before* the codegen)
 # before mmtorust ever runs to emit them. Drop an empty placeholder so the
-# manifest has a target; the transpile overwrites it (the susan-subset crates at
-# `mmtorust susan`, the rest at the full transpile). Only write it when missing,
+# manifest has a target; the transpile overwrites it. Only write it when missing,
 # so a real generated lib.rs is never clobbered (mtimes / codegen DEPENDS stay
 # put). The set IS the `*/src/lib.rs` entries of OpenModelica.rs/.gitignore —
 # read them straight from there so this never drifts from the ignore list.
@@ -128,7 +125,7 @@ else()
 endif()
 
 # The omc artifacts (the deliverables) honour this profile; default debug.
-# The build tools (mmtorust, susan) are always release regardless.
+# The build tools (mmtorust, scripting_api_gen) are always release regardless.
 set(RUST_OMC_PROFILE "${_rust_omc_profile_default}"
     CACHE STRING "Cargo profile for the Rust omc artifacts: debug or release.")
 if(RUST_OMC_PROFILE STREQUAL "release")
@@ -190,7 +187,7 @@ if(RUST_OMC_TARGET MATCHES "windows-msvc$" OR (NOT RUST_OMC_TARGET AND CMAKE_HOS
 else()
   set(RUST_OMC_TARGET_WINDOWS OFF)
 endif()
-# The build tools (mmtorust, susan, ...) are built for the host.
+# The build tools (mmtorust, ...) are built for the host.
 if(CMAKE_HOST_WIN32)
   set(RUST_HOST_EXE_SUFFIX ".exe")
 else()
@@ -922,15 +919,16 @@ endif()
 # build script drops them here for CMake to install.
 set(RUST_FMU_LOADERS_DIR ${CMAKE_CURRENT_BINARY_DIR}/fmu-loaders)
 list(APPEND CARGO_ENV "OMC_FMU_LOADERS_OUT=${RUST_FMU_LOADERS_DIR}")
+# The CPU of the native FMUs (cmake/omc_target_cpu.cmake).
+if(OM_TARGET_CPU)
+  list(APPEND CARGO_ENV "OMC_TARGET_CPU=${OM_TARGET_CPU}")
+endif()
 # cmake/OMCLLVM.cmake
 if(OM_LLVM_LIBNAME)
   list(APPEND CARGO_ENV "OMC_LLVM_LIBDIR=${OM_LLVM_LIBDIR}" "OMC_LLVM_LIBNAME=${OM_LLVM_LIBNAME}")
   if(OM_LLVM_RPATH)
     list(APPEND CARGO_ENV "OMC_LLVM_RPATH=${OM_LLVM_RPATH}")
   endif()
-endif()
-if(OM_LLD)
-  list(APPEND CARGO_ENV "OMC_LLD=${OM_LLD}")
 endif()
 
 if(RUST_OMC_ENABLE_SUNDIALS)
@@ -1049,9 +1047,8 @@ list(APPEND CARGO_ENV
 
 # Always via ${CARGO_BUILD} so target/ is never the in-source default.
 set(CARGO_BUILD ${CARGO_ENV} ${CARGO_EXECUTABLE} build --target-dir ${RUST_TARGET_DIR})
-# The build tools (mmtorust, susan, scripting_api_gen) always run on and target
+# The build tools (mmtorust, scripting_api_gen) always run on and target
 # the host, so they use ${CARGO_BUILD} and live in target/<profile>/.
-set(SUSAN_BIN   ${RUST_TARGET_DIR}/release/susan${RUST_HOST_EXE_SUFFIX})
 set(MMTORUST_BIN ${RUST_TARGET_DIR}/release/mmtorust${RUST_HOST_EXE_SUFFIX})
 
 # ${CARGO_BUILD_ARTIFACT}: the cargo invocation for the omc *artifacts* (cdylib,
@@ -1139,79 +1136,18 @@ endif()
 # Autoconf.mo.in; the actual generation is in Compiler/CMakeLists.txt, which has
 # the substitution vars). It is written to the BUILD tree, not Compiler/Util —
 # an in-source Compiler/Util/Autoconf.mo collides with a parallel autotools build
-# of the same checkout. The two mmtorust source lists (the full
-# rust_compilerSources.txt built in omc_rust_setup_codegen, and the susan subset
-# below) reference the in-source Util/Autoconf.mo, so each redirects that one
-# entry to RUST_AUTOCONF_MO. mmtorust routes classes to crates by their
+# of the same checkout. The source list references the in-source
+# Util/Autoconf.mo, so omc_rust_setup_codegen redirects that one entry to
+# RUST_AUTOCONF_MO. mmtorust routes classes to crates by their
 # `__OpenModelica_Interface` annotation, not the file path, so the build-tree
 # location is transparent.
 # ---------------------------------------------------------------------------
 set(RUST_AUTOCONF_MO ${CMAKE_CURRENT_BINARY_DIR}/generated-mo/Autoconf.mo
     CACHE INTERNAL "Build-tree Autoconf.mo (generated out of the source tree).")
 
-# Build-tree copy of susanSources.txt: redirect the Autoconf.mo entry to
-# RUST_AUTOCONF_MO and resolve the other ../-relative entries to absolute source
-# paths (mmtorust now runs in the per-build copy, so ../ no longer reaches them).
-# file(READ)+string(REPLACE), not file(STRINGS): the latter splits lines on the
-# header's em-dash. copy_if_different keeps the mtime stable across reconfigures.
-set(RUST_SUSAN_SOURCES ${CMAKE_CURRENT_BINARY_DIR}/rust_susanSources.txt)
-file(READ ${RUST_OMC_SRC_DIR}/susanSources.txt _susan_content)
-string(REPLACE "../Util/Autoconf.mo" "${RUST_AUTOCONF_MO}" _susan_content "${_susan_content}")
-string(REPLACE "../" "${CMAKE_CURRENT_SOURCE_DIR}/" _susan_content "${_susan_content}")
-file(WRITE ${RUST_SUSAN_SOURCES}.tmp "${_susan_content}")
-execute_process(COMMAND ${CMAKE_COMMAND} -E copy_if_different
-                ${RUST_SUSAN_SOURCES}.tmp ${RUST_SUSAN_SOURCES})
-
 # ---------------------------------------------------------------------------
-# Step 1+2: build mmtorust (release), transpile the Susan subset, build susan.
-# A stamp file marks completion; cargo itself handles incremental rebuilds, so
-# the command is a fast no-op when only some of its inputs changed.
-#
-# The stamp has to name those inputs: a stamp rule with no DEPENDS is up to date
-# the moment the file exists, so the rule never runs a second time and every
-# later build compiles the templates with the `susan` of the first one.
-# ---------------------------------------------------------------------------
-file(GLOB_RECURSE SUSAN_TOOL_SOURCES CONFIGURE_DEPENDS ${RUST_OMC_DIR}/mmtorust/src/*.rs)
-file(GLOB SUSAN_INDEX_SOURCES CONFIGURE_DEPENDS ${RUST_OMC_DIR}/openmodelica_susan_index/src/*.rs)
-list(APPEND SUSAN_TOOL_SOURCES
-     ${RUST_OMC_DIR}/mmtorust/Cargo.toml
-     ${RUST_OMC_DIR}/openmodelica_susan/Cargo.toml
-     ${RUST_OMC_DIR}/openmodelica_susan/src/main.rs
-     ${RUST_OMC_DIR}/openmodelica_susan/src/rust_backend.rs
-     ${RUST_OMC_DIR}/openmodelica_susan_index/Cargo.toml
-     ${SUSAN_INDEX_SOURCES})
-# The subset's *.mo: the rest of openmodelica_susan/src is transpiled from them.
-file(STRINGS ${RUST_SUSAN_SOURCES} SUSAN_SUBSET_MO REGEX "\\.mo$")
-set(SUSAN_STAMP ${CMAKE_CURRENT_BINARY_DIR}/rust_susan.stamp)
-add_custom_command(
-  OUTPUT ${SUSAN_STAMP}
-  WORKING_DIRECTORY ${RUST_OMC_DIR}
-  # Hand make's -jN jobserver tokens to cargo (needs CMake >= 3.28).
-  ${OMC_JOB_SERVER_AWARE}
-  # Build tools always in release.
-  COMMAND ${CARGO_BUILD} --release -p mmtorust
-  # `--sources <susan subset>` is exactly what the `susan` subcommand does (it
-  # only picks that default list); pass the build-tree list so Autoconf.mo
-  # resolves to its build-tree copy rather than the in-source path.
-  COMMAND ${MMTORUST_BIN} --sources ${RUST_SUSAN_SOURCES}
-  COMMAND ${CARGO_BUILD} --release -p openmodelica_susan -p openmodelica_susan_index --bin susan --bin susan-index
-  COMMAND ${CMAKE_COMMAND} -E touch ${SUSAN_STAMP}
-  DEPENDS ${SUSAN_TOOL_SOURCES} ${SUSAN_SUBSET_MO} ${RUST_SUSAN_SOURCES}
-  COMMENT "Rust: building mmtorust + Susan template compiler (release)"
-  VERBATIM)
-add_custom_target(rust_susan DEPENDS ${SUSAN_STAMP})
-add_dependencies(rust_susan rust_src_sync)
-
-# The template rules (omc_add_template_target) invoke ${OMC_EXE} on each *.tpl;
-# point it at susan and make each *.mo rule depend on rust_susan via
-# TPL_EXTRA_DEPENDS (consumed by the macro).
-set(OMC_EXE ${SUSAN_BIN})
-set(TPL_EXTRA_DEPENDS ${SUSAN_STAMP})
-
-# ---------------------------------------------------------------------------
-# Step 4: full transpile. Depends on every template-generated *.mo
-# (TPL_OUTPUT_MO_FILES, populated by template_compilation.cmake) plus the
-# scripting-API .mo (generated below by the standalone scripting_api_gen tool).
+# Step 2: the transpile. Also depends on the scripting-API .mo (generated below
+# by the standalone scripting_api_gen tool).
 # ---------------------------------------------------------------------------
 function(omc_rust_setup_codegen)
   # The source list of meta_modelica_source_list.cmake, written to a file for
@@ -1221,7 +1157,7 @@ function(omc_rust_setup_codegen)
   set(_rust_src_content "# Generated by rust_omc.cmake from meta_modelica_source_list.cmake.\n# Do not edit by hand — the canonical list is the CMake one.\n")
   # Also collect the .mo files as codegen dependencies (RUST_MO_SOURCES): the
   # transpile must re-run when any hand-written source changes, not only when the
-  # list file / templates change (else editing e.g. CevalScriptBackend.mo is a
+  # list file changes (else editing e.g. CevalScriptBackend.mo is a
   # silent no-op — cargo sees unchanged .rs and does nothing).
   set(RUST_MO_SOURCES "")
   foreach(_f ${OMC_MM_ALWAYS_SOURCES} ${OMC_MM_BACKEND_SOURCES})
@@ -1249,7 +1185,7 @@ function(omc_rust_setup_codegen)
   # depends only on the hand-written parser crate (openmodelica_ast, not
   # generated), so it builds and runs with no prior codegen. It parses the
   # OpenModelica.Scripting package out of NFFrontEnd/NFModelicaBuiltin.mo and emits
-  # the .mo directly (no Tpl, no Lookup). The Qt .cpp/.h are emitted later by
+  # the .mo directly (no Lookup). The Qt .cpp/.h are emitted later by
   # mmtorust (emit_scripting_api_qt).
   #
   # DEPENDS on NFModelicaBuiltin.mo so the API is regenerated whenever the builtin
@@ -1283,8 +1219,8 @@ function(omc_rust_setup_codegen)
   file(GLOB MMTORUST_HANDWRITTEN CONFIGURE_DEPENDS ${RUST_OMC_SRC_DIR}/*/src/*.handwritten.rs)
   list(APPEND MMTORUST_SOURCES ${MMTORUST_HANDWRITTEN})
   if(RUST_OMC_PREBUILT_GENERATED_SRC)
-    # Stamp completion with no dependency on the transpile chain, so mmtorust /
-    # susan / the templates are never built; the .rs are already in the tree.
+    # Stamp completion with no dependency on the transpile chain, so mmtorust
+    # is never built; the .rs are already in the tree.
     # Everything below still applies: a CI stage handed the generated sources
     # builds the very same artifacts from them, it just does not transpile.
     add_custom_command(
@@ -1293,51 +1229,15 @@ function(omc_rust_setup_codegen)
       COMMENT "Rust: reusing prebuilt generated sources (RUST_OMC_PREBUILT_GENERATED_SRC)"
       VERBATIM)
   else()
-  # Susan writes the templates' *.rs against what susan-index extracts from the
-  # Rust mmtorust just wrote; mmtorust only compiles their callers (it still
-  # reads the templates' *.mo for their signatures).
-  file(GLOB SUSAN_INTERFACES CONFIGURE_DEPENDS ${CMAKE_CURRENT_SOURCE_DIR}/Template/*TV.mo)
-  set(SUSAN_IFACE_DIR ${CMAKE_CURRENT_BINARY_DIR}/susan-interfaces)
-  set(SUSAN_RUST_PACKAGES)
-  set(SUSAN_RUST_COMMANDS)
-  foreach(_mo ${TPL_OUTPUT_MO_FILES})
-    get_filename_component(_dir ${_mo} DIRECTORY)
-    get_filename_component(_sub ${_dir} NAME)
-    if(_sub STREQUAL "Template")
-      get_filename_component(_pkg ${_mo} NAME_WE)
-      list(APPEND SUSAN_RUST_PACKAGES ${_pkg})
-      list(APPEND SUSAN_RUST_COMMANDS COMMAND ${CMAKE_COMMAND} -E chdir ${CMAKE_CURRENT_SOURCE_DIR}/Template
-           ${SUSAN_BIN} --tplOutputDir=${RUST_OMC_DIR} --tplInterfaceDir=${SUSAN_IFACE_DIR}
-           --tplRustIndex=${SUSAN_IFACE_DIR}/susan-index.json ${_pkg}.tpl)
-    endif()
-  endforeach()
-  string(REPLACE ";" "," SUSAN_RUST_LIST "${SUSAN_RUST_PACKAGES}")
-  # Strip unused `import X;` from the Susan-generated *.mo before transpiling:
-  # mmtorust lowers every import to a `use crate::X`, so an unused import
-  # becomes a `use` of a crate the target does not depend on. CI runs
-  # the same script over the hand-written sources. It exits non-zero when it
-  # removes something, so `|| true` keeps the build going. Skipped on Windows,
-  # where `bash` is at best the WSL launcher.
-  if(CMAKE_HOST_WIN32)
-    set(_find_unused_import "")
-  else()
-    set(_find_unused_import COMMAND bash -c "\"$0\" \"$@\" || true"
-        ${CMAKE_CURRENT_SOURCE_DIR}/.cmake/find-unused-import.sh ${TPL_OUTPUT_MO_FILES})
-  endif()
   add_custom_command(
     OUTPUT ${CODEGEN_STAMP}
     WORKING_DIRECTORY ${RUST_OMC_DIR}
     ${OMC_JOB_SERVER_AWARE}
     COMMAND ${CARGO_BUILD} --release -p mmtorust
-    ${_find_unused_import}
     COMMAND ${CMAKE_COMMAND} -E env OMC_SCRIPTING_API_QT_OUT=${OMC_SCRIPTING_API_QT_DIR}
-            MMTORUST_SUSAN_RUST=${SUSAN_RUST_LIST}
             ${MMTORUST_BIN} --sources ${RUST_SOURCES_FILE}
-    COMMAND ${RUST_TARGET_DIR}/release/susan-index${RUST_HOST_EXE_SUFFIX} --rust-src ${RUST_OMC_DIR} --out-dir ${SUSAN_IFACE_DIR}
-            --report ${SUSAN_IFACE_DIR}/report.txt ${SUSAN_INTERFACES}
-    ${SUSAN_RUST_COMMANDS}
     COMMAND ${CMAKE_COMMAND} -E touch ${CODEGEN_STAMP}
-    DEPENDS ${TPL_OUTPUT_MO_FILES} ${SUSAN_STAMP} ${RUST_SOURCES_FILE} ${SUSAN_INTERFACES}
+    DEPENDS ${RUST_SOURCES_FILE}
             ${CMAKE_CURRENT_SOURCE_DIR}/Script/OpenModelicaScriptingAPI.mo
             ${RUST_MO_SOURCES} ${MMTORUST_SOURCES}
     # mmtorust also emits OMEdit's C++ scripting-API here (see
@@ -1435,8 +1335,8 @@ function(omc_rust_setup_codegen)
   if(OM_LLVM_LIBNAME)
     list(APPEND _rust_omc_features llvm)
   endif()
-  # Cross builds keep the system allocator: mimalloc compiles C sources.
-  if(RUST_OMC_TARGET STREQUAL "")
+  # The Windows heap serializes multi-threaded allocation, e.g. wasmtime compiles.
+  if(RUST_OMC_TARGET STREQUAL "" OR RUST_OMC_TARGET MATCHES "-windows-msvc$")
     set(_rust_omc_allocator_default "mimalloc")
   else()
     set(_rust_omc_allocator_default "system")
@@ -1777,6 +1677,12 @@ function(omc_rust_setup_omedit)
     set_target_properties(OpenModelicaCompiler PROPERTIES IMPORTED_IMPLIB "${_cdylib}.lib")
     set_property(TARGET OpenModelicaCompiler APPEND PROPERTY INTERFACE_COMPILE_DEFINITIONS IMPORT_INTO=1)
   endif()
+  # On macOS, omc_launch runs main on the main thread: give it the 64 MiB
+  # stack of omc (the maximum there). ld64 takes -stack_size for executables only.
+  if(APPLE)
+    set_property(TARGET OpenModelicaCompiler APPEND PROPERTY INTERFACE_LINK_OPTIONS
+      "$<$<STREQUAL:$<TARGET_PROPERTY:TYPE>,EXECUTABLE>:-Wl,-stack_size,0x4000000>")
+  endif()
   # Deps the clients need that the cdylib does not carry:
   #   * fmilib, libzmq — 3rd-party libs.
   #   * omc::config — the omc_config.h / omc_config.unix.h include dirs; the GUI
@@ -1888,6 +1794,49 @@ function(omc_rust_fmu_aot_module)
     VERBATIM)
   # rust_wasm recreates ${_web_dir}, so the copy has to follow it.
   add_dependencies(rust_fmu_aot rust_wasm)
+endfunction()
+
+# The linker of the FMUs of --simCodeTarget=cranelift for the browser
+# (wasm/fmu-lld-worker.js): lld built for wasm32-wasip1 as web/fmu-lld/lld.wasm,
+# from RUST_OMC_FMU_LLD or the lld-wasm32-wasip1 kit of apt-build's dep-kits.sh,
+# and the FMU runtime libraries of each platform as web/fmu-libs/, from the
+# installations or fmu-libs trees (.CI/scripts/fmu-libs.py) in RUST_OMC_FMU_LIBS.
+# The nightly adds the libraries to the installed bundle in the playground stage
+# instead, from the target stages of the same run. Reads omc_rust_setup_wasm's
+# _web_dir.
+set(RUST_OMC_FMU_LLD "" CACHE FILEPATH
+    "lld built for wasm32-wasip1, for the FMUs that the web omc links.")
+option(RUST_OMC_FMU_LLD_KIT
+       "Download lld for wasm32-wasip1 from build.openmodelica.org as RUST_OMC_FMU_LLD." OFF)
+set(RUST_OMC_FMU_LIBS "" CACHE STRING
+    "OpenModelica installations with the FMU runtime libraries of the platforms, for the web omc.")
+function(omc_rust_fmu_lld_files)
+  set(lld "${RUST_OMC_FMU_LLD}")
+  if(NOT lld AND RUST_OMC_FMU_LLD_KIT)
+    omc_dep_kit(lld 23.1.7 kit
+      wasm32-wasip1 3d380e362105821cbf3a62d2e7c4a1a07a198f8bdd73c57caecf0cf0f99c5845)
+    set(lld "${kit}/lld.wasm")
+  endif()
+  set(commands "")
+  if(lld)
+    list(APPEND commands
+      COMMAND ${CMAKE_COMMAND} -E make_directory ${_web_dir}/fmu-lld
+      COMMAND ${CMAKE_COMMAND} -E copy ${lld} ${_web_dir}/fmu-lld/lld.wasm)
+  endif()
+  if(RUST_OMC_FMU_LIBS)
+    string(REPLACE ";" "|" libs "${RUST_OMC_FMU_LIBS}")
+    list(APPEND commands
+      COMMAND ${CMAKE_COMMAND} "-DSRC=${libs}" -DDST=${_web_dir}/fmu-libs
+              -DDEFS=${CMAKE_CURRENT_SOURCE_DIR}/../SimulationRuntime/c/linker/windows
+              -P ${CMAKE_CURRENT_SOURCE_DIR}/.cmake/stage_fmu_libs.cmake)
+  endif()
+  if(NOT commands)
+    return()
+  endif()
+  add_custom_target(rust_fmu_lld ALL ${commands}
+    COMMENT "Rust: FMU linker -> ${_web_dir}/fmu-lld, ${_web_dir}/fmu-libs"
+    VERBATIM)
+  add_dependencies(rust_fmu_lld rust_wasm)
 endfunction()
 
 # `omplot` (openmodelica_result_cli) for wasm32-wasip1, staged as
@@ -2448,6 +2397,8 @@ function(omc_rust_setup_wasm)
         ${RUST_OMC_DIR}/wasm/ui.js
         ${RUST_OMC_DIR}/wasm/fmu-aot.js
         ${RUST_OMC_DIR}/wasm/fmu-aot-worker.js
+        ${RUST_OMC_DIR}/wasm/fmu-lld.js
+        ${RUST_OMC_DIR}/wasm/fmu-lld-worker.js
         ${RUST_OMC_DIR}/wasm/wasm-blobs.js
         ${RUST_OMC_DIR}/wasm/wasm-stack.js
         ${RUST_OMC_DIR}/wasm/omc-store.js
@@ -2506,6 +2457,8 @@ function(omc_rust_setup_wasm)
                 ${RUST_OMC_DIR}/wasm/ui.js
                 ${RUST_OMC_DIR}/wasm/fmu-aot.js
                 ${RUST_OMC_DIR}/wasm/fmu-aot-worker.js
+                ${RUST_OMC_DIR}/wasm/fmu-lld.js
+                ${RUST_OMC_DIR}/wasm/fmu-lld-worker.js
                 ${RUST_OMC_DIR}/wasm/wasm-blobs.js
                 ${RUST_OMC_DIR}/wasm/wasm-stack.js
                 ${RUST_OMC_DIR}/wasm/omc-store.js
@@ -2676,6 +2629,7 @@ function(omc_rust_setup_wasm)
   # built only for the browser host.
   if(_host STREQUAL "web")
     omc_rust_fmu_aot_module()
+    omc_rust_fmu_lld_files()
     omc_rust_fmi_driver_module()
     omc_rust_omplot_cli_module()
   endif()

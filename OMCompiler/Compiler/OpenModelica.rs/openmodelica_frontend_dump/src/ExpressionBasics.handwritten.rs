@@ -5,7 +5,6 @@ use super::*;
 use crate::{ClassInfUtil, TypesDump};
 use metamodelica::Ref;
 use openmodelica_ast::Absyn;
-use openmodelica_tpl::Tpl;
 use openmodelica_util::{Config, Flags, System};
 
 pub fn dumpExpStr(exp: Ref<DAE::Exp>, stringDelimiter: ArcStr) -> Result<ArcStr> {
@@ -62,11 +61,6 @@ impl ExpPrinter {
 
 const QUOTE: &str = "\"";
 
-fn error<T>(msg: &'static str) -> Result<T> {
-    Tpl::addTemplateError(ArcStr::from(msg))?;
-    Err(msg)
-}
-
 struct Dumper<'a> {
     out: &'a mut String,
     typeinfo: bool,
@@ -88,7 +82,7 @@ impl Dumper<'_> {
     }
 
     /// Writes the items with `sep` in between; an item that writes nothing is
-    /// left out together with its separator, as in a Susan iteration.
+    /// left out together with its separator.
     fn list<T>(
         &mut self,
         items: impl IntoIterator<Item = T>,
@@ -159,48 +153,21 @@ impl Dumper<'_> {
                 }
                 self.cref(componentRef)?;
             }
-            E::BINARY { exp1, operator, exp2 } => {
-                let op = self.bin_op(operator)?;
-                self.binary(exp, exp1, op, exp2)?;
-            }
-            E::UNARY { operator, exp: e } => {
-                let op = match operator {
-                    DAE::Operator::UMINUS { .. } | DAE::Operator::UMINUS_ARR { .. } => "-",
-                    DAE::Operator::ADD { .. } => "+",
-                    _ => return error("ExpressionDumpTpl.dumpUnaryOp: Unknown operator."),
-                };
-                self.push(op);
-                self.operand(e, exp, false)?;
-            }
-            E::LBINARY { exp1, operator, exp2 } => {
-                let op = match operator {
-                    DAE::Operator::AND { .. } => "and",
-                    DAE::Operator::OR { .. } => "or",
-                    _ => return error("ExpressionDumpTpl.dumpLogicalBinOp: Unknown operator."),
-                };
-                self.binary(exp, exp1, op, exp2)?;
-            }
-            E::LUNARY { operator, exp: e } => {
-                if !matches!(operator, DAE::Operator::NOT { .. }) {
-                    return error("ExpressionDumpTpl.dumpLogicalUnaryOp: Unknown operator.");
-                }
-                self.push("not ");
-                self.operand(e, exp, false)?;
-            }
-            E::RELATION {
+            E::BINARY { exp1, operator, exp2 }
+            | E::LBINARY { exp1, operator, exp2 }
+            | E::RELATION {
                 exp1, operator, exp2, ..
             } => {
-                let op = match operator {
-                    DAE::Operator::LESS { .. } => "<",
-                    DAE::Operator::LESSEQ { .. } => "<=",
-                    DAE::Operator::GREATER { .. } => ">",
-                    DAE::Operator::GREATEREQ { .. } => ">=",
-                    DAE::Operator::EQUAL { .. } => "==",
-                    DAE::Operator::NEQUAL { .. } => "<>",
-                    DAE::Operator::USERDEFINED { .. } => "USERDEFINED",
-                    _ => return error("ExpressionDumpTpl.dumpRelationOp: Unknown operator."),
-                };
+                let op = self.op(operator);
                 self.binary(exp, exp1, op, exp2)?;
+            }
+            E::UNARY { operator, exp: e } | E::LUNARY { operator, exp: e } => {
+                let op = self.op(operator);
+                self.push(op);
+                if op.ends_with(|c: char| c.is_ascii_alphabetic()) {
+                    self.push(" ");
+                }
+                self.operand(e, exp, false)?;
             }
             E::IFEXP {
                 expCond,
@@ -424,7 +391,7 @@ impl Dumper<'_> {
         Ok(())
     }
 
-    fn bin_op(&self, op: &DAE::Operator) -> Result<&'static str> {
+    fn op(&self, op: &DAE::Operator) -> &'static str {
         use DAE::Operator as O;
         let (plain, typed) = match op {
             O::ADD { .. } => ("+", "+"),
@@ -447,9 +414,19 @@ impl Dumper<'_> {
             O::MUL_MATRIX_PRODUCT { .. } => ("*", "* /* MUL_MAT_PRO */"),
             O::DIV_SCALAR_ARRAY { .. } => ("./", "/ /* DIV_SCA_ARR */"),
             O::DIV_ARRAY_SCALAR { .. } => ("/", "/ /* DIV_ARR_SCA */"),
-            _ => return error("ExpressionDumpTpl.dumpBinOp: Unknown operator."),
+            O::UMINUS { .. } | O::UMINUS_ARR { .. } => ("-", "-"),
+            O::AND { .. } => ("and", "and"),
+            O::OR { .. } => ("or", "or"),
+            O::NOT { .. } => ("not", "not"),
+            O::LESS { .. } => ("<", "<"),
+            O::LESSEQ { .. } => ("<=", "<="),
+            O::GREATER { .. } => (">", ">"),
+            O::GREATEREQ { .. } => (">=", ">="),
+            O::EQUAL { .. } => ("==", "=="),
+            O::NEQUAL { .. } => ("<>", "<>"),
+            O::USERDEFINED { .. } => ("USERDEFINED", "USERDEFINED"),
         };
-        Ok(if self.typeinfo { typed } else { plain })
+        if self.typeinfo { typed } else { plain }
     }
 
     fn cref(&mut self, cref: &DAE::ComponentRef) -> Result<()> {
@@ -584,7 +561,7 @@ impl Dumper<'_> {
             T::T_UNKNOWN => self.push("#T_UNKNOWN#"),
             T::T_ANYTYPE { .. } => self.push("Any"),
             T::T_NORETCALL => self.push("#T_NORETCALL#"),
-            _ => return Err("ExpressionDumpTpl.dumpType: no case matched"),
+            T::T_CLOCK { .. } => self.push("Clock"),
         }
         Ok(())
     }
@@ -596,7 +573,7 @@ impl Dumper<'_> {
             D::DIM_ENUM { enumTypeName, .. } => self.path(enumTypeName),
             D::DIM_EXP { exp } => self.exp(exp, QUOTE)?,
             D::DIM_UNKNOWN => self.push(":"),
-            D::DIM_BOOLEAN => return Err("ExpressionDumpTpl.dumpDimension: no case matched"),
+            D::DIM_BOOLEAN => self.push("Boolean"),
         }
         Ok(())
     }

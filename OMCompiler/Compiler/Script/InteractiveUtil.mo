@@ -3648,12 +3648,6 @@ algorithm
       then
         ();
 
-    case Absyn.Equation.EQ_FAILURE()
-      algorithm
-        eq.equ := renameElementsInEquationItem(eq.equ, nameMap);
-      then
-        ();
-
     else ();
   end match;
 end renameElementsInEquation;

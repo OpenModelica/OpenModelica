@@ -983,13 +983,11 @@ fn scan_fn<'a>(
     })
 }
 
-/// `excluded` names the functions whose signature must stay by value, unless
-/// `forced` fixes their mask.
+/// `excluded` names the functions whose signature must stay by value.
 pub(crate) fn analyze<'a>(
     top_level: &'a BTreeMap<String, NameNode<'a>>,
     types: &Types<'_>,
     excluded: &HashSet<String>,
-    forced: &BorrowMasks,
 ) -> (BorrowMasks, SlotMasks) {
     let mut all_fns: Vec<(String, &'a NameNode<'a>)> = Vec::new();
     crate::codegen::collect_all_function_nodes(top_level, "", &mut all_fns);
@@ -1014,12 +1012,11 @@ pub(crate) fn analyze<'a>(
         .iter()
         .flat_map(|(q, s)| s.slots.iter().map(move |(p, v)| ((q.clone(), p.clone()), v.clone())))
         .collect();
-    let param_ok = |borrowed: &HashMap<String, HashSet<String>>, callee: &str, idx: usize| match forced.get(callee) {
-        Some(m) => m.get(idx).copied().unwrap_or(false),
-        None => scans
+    let param_ok = |borrowed: &HashMap<String, HashSet<String>>, callee: &str, idx: usize| {
+        scans
             .get(callee)
             .and_then(|cs| cs.inputs.get(idx))
-            .is_some_and(|formal| borrowed[callee].contains(formal)),
+            .is_some_and(|formal| borrowed[callee].contains(formal))
     };
     let target_ok = |borrowed: &HashMap<String, HashSet<String>>,
                      slots: &HashMap<(String, String), Vec<bool>>,
@@ -1081,17 +1078,11 @@ pub(crate) fn analyze<'a>(
         }
     }
 
-    let mut masks: BorrowMasks = scans
+    let masks: BorrowMasks = scans
         .iter()
         .filter(|(q, _)| !borrowed[*q].is_empty())
         .map(|(q, s)| (q.clone(), s.inputs.iter().map(|i| borrowed[q].contains(i)).collect()))
         .collect();
-    masks.extend(
-        forced
-            .iter()
-            .filter(|(_, m)| m.contains(&true))
-            .map(|(q, m)| (q.clone(), m.clone())),
-    );
     let slots: SlotMasks = slots.into_iter().filter(|(_, v)| v.contains(&true)).collect();
     for ((q, p), v) in &slots {
         if traced(q) {

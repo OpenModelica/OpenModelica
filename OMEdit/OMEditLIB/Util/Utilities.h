@@ -548,6 +548,14 @@ namespace Utilities {
   QString& tempDirectory();
   QSet<QString> existingFilePaths(const QStringList &fileNames);
   QSettings* getApplicationSettings();
+  struct FmuPlatform {
+    QString tuple;     // FMI 3.0 platform tuple, the buildModelFMU name
+    QString crossTriple; // of the C cross compiler, <triple>-gcc
+    QString libDir;    // lib/<libDir>/omc of cranelift and llvm
+  };
+  const QList<FmuPlatform>& fmuPlatforms();
+  QString nativeFmuPlatform();
+  bool isNativeFmuPlatform(const QString &platform);
   QString generateHash(const QString &input);
   qreal convertUnit(qreal value, qreal offset, qreal scaleFactor);
   QStringList extractArrayParts(const QString &value);

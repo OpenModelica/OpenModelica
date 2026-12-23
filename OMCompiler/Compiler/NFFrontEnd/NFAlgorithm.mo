@@ -320,7 +320,6 @@ protected
       case Statement.NORETCALL() then ();
       case Statement.RETURN() then ();
       case Statement.BREAK() then ();
-      case Statement.FAILURE() then ();
 
       case Statement.FUNCTION_ARRAY_INIT()
         algorithm

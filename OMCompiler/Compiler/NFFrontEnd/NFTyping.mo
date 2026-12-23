@@ -2465,6 +2465,14 @@ protected
   Integer array_len, idx;
   InstContext.Type next_context;
 algorithm
+  // A literal that already has a type, e.g. the value of a script variable,
+  // need not be typed again.
+  if isLiteral and Type.isArray(ty) and Type.isKnown(Type.arrayElementType(ty)) then
+    arrayExp := Expression.makeArray(ty, elements, true);
+    arrayType := ty;
+    return;
+  end if;
+
   next_context := InstContext.set(context, NFInstContext.SUBEXPRESSION);
   array_len := arrayLength(elements);
 
@@ -3650,12 +3658,6 @@ algorithm
         sts1 := list(typeStatement(bst, context) for bst in st.body);
       then
         Statement.WHILE(e1, sts1, st.source);
-
-    case Statement.FAILURE()
-      algorithm
-        sts1 := list(typeStatement(bst, context) for bst in st.body);
-      then
-        Statement.FAILURE(sts1, st.source);
 
     else st;
   end match;

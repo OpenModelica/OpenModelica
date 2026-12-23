@@ -196,6 +196,7 @@ enum OMC_LOG_STREAM
   OMC_LOG_NLS_SVD_V,
   OMC_LOG_NLS_RES,
   OMC_LOG_NLS_EXTRAPOLATE,
+  OMC_LOG_PARMOD,
   OMC_LOG_RES_INIT,
   OMC_LOG_RT,
   OMC_LOG_SIMULATION,
@@ -227,6 +228,14 @@ int   omc_Main_handleCommand(void *threadData, void *imsg, void **omsg);
 void  omc_Main_setWindowsPaths(threadData_t *threadData, void *inOMHome);
 long  stringHashDjb2(void *boxed);
 const char *SettingsImpl__getInstallationDirectoryPath(void);
+
+/* The main() of a GUI client: runs entry on a thread with the stack of omc and
+ * exits with its status. On the web, omc runs in a Web Worker instead. */
+#if defined(__EMSCRIPTEN__)
+static inline int omc_launch(int argc, char **argv, int (*entry)(int, char **)) { return entry(argc, argv); }
+#else
+int omc_launch(int argc, char **argv, int (*entry)(int, char **));
+#endif
 
 /* ───────────── in-memory model-instance JSON walker (issue #15219) ─────────
  * Implemented in Rust (openmodelica_backend_main::ModelInstanceReference).

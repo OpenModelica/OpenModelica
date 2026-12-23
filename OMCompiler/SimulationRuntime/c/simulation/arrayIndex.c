@@ -59,33 +59,33 @@ void allocateArrayIndexMaps(MODEL_DATA *modelData,
 {
   // Variables
   simulationInfo->realVarsIndex = (size_t *)calloc(modelData->nVariablesRealArray + 1, sizeof(size_t));
-  assertStreamPrint(threadData, simulationInfo->realVarsIndex != NULL, "Out of memory");
+  assertStreamReturn(threadData, simulationInfo->realVarsIndex != NULL, , "Out of memory");
   simulationInfo->integerVarsIndex = (size_t *)calloc(modelData->nVariablesIntegerArray + 1, sizeof(size_t));
-  assertStreamPrint(threadData, simulationInfo->integerVarsIndex != NULL, "Out of memory");
+  assertStreamReturn(threadData, simulationInfo->integerVarsIndex != NULL, , "Out of memory");
   simulationInfo->booleanVarsIndex = (size_t *)calloc(modelData->nVariablesBooleanArray + 1, sizeof(size_t));
-  assertStreamPrint(threadData, simulationInfo->booleanVarsIndex != NULL, "Out of memory");
+  assertStreamReturn(threadData, simulationInfo->booleanVarsIndex != NULL, , "Out of memory");
   simulationInfo->stringVarsIndex = (size_t *)calloc(modelData->nVariablesStringArray + 1, sizeof(size_t));
-  assertStreamPrint(threadData, simulationInfo->stringVarsIndex != NULL, "Out of memory");
+  assertStreamReturn(threadData, simulationInfo->stringVarsIndex != NULL, , "Out of memory");
 
   // Parameters
   simulationInfo->realParamsIndex = (size_t *)calloc(modelData->nParametersRealArray + 1, sizeof(size_t));
-  assertStreamPrint(threadData, simulationInfo->realParamsIndex != NULL, "Out of memory");
+  assertStreamReturn(threadData, simulationInfo->realParamsIndex != NULL, , "Out of memory");
   simulationInfo->integerParamsIndex = (size_t *)calloc(modelData->nParametersIntegerArray + 1, sizeof(size_t));
-  assertStreamPrint(threadData, simulationInfo->integerParamsIndex != NULL, "Out of memory");
+  assertStreamReturn(threadData, simulationInfo->integerParamsIndex != NULL, , "Out of memory");
   simulationInfo->booleanParamsIndex = (size_t *)calloc(modelData->nParametersBooleanArray + 1, sizeof(size_t));
-  assertStreamPrint(threadData, simulationInfo->booleanParamsIndex != NULL, "Out of memory");
+  assertStreamReturn(threadData, simulationInfo->booleanParamsIndex != NULL, , "Out of memory");
   simulationInfo->stringParamsIndex = (size_t *)calloc(modelData->nParametersStringArray + 1, sizeof(size_t));
-  assertStreamPrint(threadData, simulationInfo->stringParamsIndex != NULL, "Out of memory");
+  assertStreamReturn(threadData, simulationInfo->stringParamsIndex != NULL, , "Out of memory");
 
   // Alias variables
   simulationInfo->realAliasIndex = (size_t *)calloc(modelData->nAliasRealArray + 1, sizeof(size_t));
-  assertStreamPrint(threadData, simulationInfo->realAliasIndex != NULL, "Out of memory");
+  assertStreamReturn(threadData, simulationInfo->realAliasIndex != NULL, , "Out of memory");
   simulationInfo->integerAliasIndex = (size_t *)calloc(modelData->nAliasIntegerArray + 1, sizeof(size_t));
-  assertStreamPrint(threadData, simulationInfo->integerAliasIndex != NULL, "Out of memory");
+  assertStreamReturn(threadData, simulationInfo->integerAliasIndex != NULL, , "Out of memory");
   simulationInfo->booleanAliasIndex = (size_t *)calloc(modelData->nAliasBooleanArray + 1, sizeof(size_t));
-  assertStreamPrint(threadData, simulationInfo->booleanAliasIndex != NULL, "Out of memory");
+  assertStreamReturn(threadData, simulationInfo->booleanAliasIndex != NULL, , "Out of memory");
   simulationInfo->stringAliasIndex = (size_t *)calloc(modelData->nAliasStringArray + 1, sizeof(size_t));
-  assertStreamPrint(threadData, simulationInfo->stringAliasIndex != NULL, "Out of memory");
+  assertStreamReturn(threadData, simulationInfo->stringAliasIndex != NULL, , "Out of memory");
 }
 
 /**
@@ -134,23 +134,23 @@ void allocateArrayReverseIndexMaps(MODEL_DATA *modelData,
 {
   // Variables
   simulationInfo->realVarsReverseIndex = (array_index_t *)calloc(modelData->nVariablesReal, sizeof(array_index_t));
-  assertStreamPrint(threadData, simulationInfo->realVarsReverseIndex != NULL, "Out of memory");
+  assertStreamReturn(threadData, simulationInfo->realVarsReverseIndex != NULL, , "Out of memory");
   simulationInfo->integerVarsReverseIndex = (array_index_t *)calloc(modelData->nVariablesInteger, sizeof(array_index_t));
-  assertStreamPrint(threadData, simulationInfo->integerVarsReverseIndex != NULL, "Out of memory");
+  assertStreamReturn(threadData, simulationInfo->integerVarsReverseIndex != NULL, , "Out of memory");
   simulationInfo->booleanVarsReverseIndex = (array_index_t *)calloc(modelData->nVariablesBoolean, sizeof(array_index_t));
-  assertStreamPrint(threadData, simulationInfo->booleanVarsReverseIndex != NULL, "Out of memory");
+  assertStreamReturn(threadData, simulationInfo->booleanVarsReverseIndex != NULL, , "Out of memory");
   simulationInfo->stringVarsReverseIndex = (array_index_t *)calloc(modelData->nVariablesString, sizeof(array_index_t));
-  assertStreamPrint(threadData, simulationInfo->stringVarsReverseIndex != NULL, "Out of memory");
+  assertStreamReturn(threadData, simulationInfo->stringVarsReverseIndex != NULL, , "Out of memory");
 
   // Parameters
   simulationInfo->realParamsReverseIndex = (array_index_t *)calloc(modelData->nParametersReal, sizeof(array_index_t));
-  assertStreamPrint(threadData, simulationInfo->realParamsReverseIndex != NULL, "Out of memory");
+  assertStreamReturn(threadData, simulationInfo->realParamsReverseIndex != NULL, , "Out of memory");
   simulationInfo->integerParamsReverseIndex = (array_index_t *)calloc(modelData->nParametersInteger, sizeof(array_index_t));
-  assertStreamPrint(threadData, simulationInfo->integerParamsReverseIndex != NULL, "Out of memory");
+  assertStreamReturn(threadData, simulationInfo->integerParamsReverseIndex != NULL, , "Out of memory");
   simulationInfo->booleanParamsReverseIndex = (array_index_t *)calloc(modelData->nParametersBoolean, sizeof(array_index_t));
-  assertStreamPrint(threadData, simulationInfo->booleanParamsReverseIndex != NULL, "Out of memory");
+  assertStreamReturn(threadData, simulationInfo->booleanParamsReverseIndex != NULL, , "Out of memory");
   simulationInfo->stringParamsReverseIndex = (array_index_t *)calloc(modelData->nParametersString, sizeof(array_index_t));
-  assertStreamPrint(threadData, simulationInfo->stringParamsReverseIndex != NULL, "Out of memory");
+  assertStreamReturn(threadData, simulationInfo->stringParamsReverseIndex != NULL, , "Out of memory");
 
   // Alias variables
   simulationInfo->realAliasReverseIndex = NULL;
@@ -262,7 +262,7 @@ size_t calculateLength(DIMENSION_INFO *dimensionInfo,
   for (dim_idx = 0; dim_idx < dimensionInfo->numberOfDimensions; dim_idx++)
   {
     dimensionAttribute = &dimensionInfo->dimensions[dim_idx];
-    assertStreamPrint(NULL, dimensionAttribute != NULL, "DIMENSION_ATTRIBUTE is NULL");
+    assertStreamReturn(NULL, dimensionAttribute != NULL, 0, "DIMENSION_ATTRIBUTE is NULL");
 
     switch (dimensionAttribute->type)
     {
@@ -272,12 +272,12 @@ size_t calculateLength(DIMENSION_INFO *dimensionInfo,
 
     case DIMENSION_BY_VALUE_REFERENCE:
       structuralParameter = getParamById(dimensionAttribute->valueReference, integerParameterData, nParametersIntegerArray);
-      assertStreamPrint(NULL, structuralParameter != NULL,
+      assertStreamReturn(NULL, structuralParameter != NULL, 0,
                         "Could not find parameter with id '" OMC_INT_FORMAT "'.\n"
                         "Failed to calculate length of variable.",
                         dimensionAttribute->valueReference);
 
-      assertStreamPrint(NULL, structuralParameter->dimension.numberOfDimensions == 0,
+      assertStreamReturn(NULL, structuralParameter->dimension.numberOfDimensions == 0, 0,
                         "Structural parameter '%s' specifying a dimension has to be a scalar.",
                         structuralParameter->info.name);
       dimensionAttribute->start = integer_get(structuralParameter->attribute.start, 0);
@@ -285,8 +285,8 @@ size_t calculateLength(DIMENSION_INFO *dimensionInfo,
       break;
 
     default:
-      throwStreamPrint(NULL, "calculateLength: Illegal dimension attribute type case!");
-      break;
+      raiseStreamPrint(NULL, "calculateLength: Illegal dimension attribute type case!");
+      return 0;
     }
   }
 
@@ -306,13 +306,13 @@ void printFlattenedNames(FILE *stream,
                          const char *name,
                          DIMENSION_INFO *dimension_info)
 {
-  assertStreamPrint(NULL, dimension_info != NULL && dimension_info->numberOfDimensions > 0 && dimension_info->dimensions != NULL, "Invalid dimension info.");
-  assertStreamPrint(NULL, stream != NULL, "Invalid stream.");
-  assertStreamPrint(NULL, separator != NULL, "Invalid separator.");
+  assertStreamReturn(NULL, dimension_info != NULL && dimension_info->numberOfDimensions > 0 && dimension_info->dimensions != NULL, , "Invalid dimension info.");
+  assertStreamReturn(NULL, stream != NULL, , "Invalid stream.");
+  assertStreamReturn(NULL, separator != NULL, , "Invalid separator.");
 
   /* Temporary index array */
   size_t *idx = (size_t *)calloc(dimension_info->numberOfDimensions, sizeof(size_t)); // FIXME allocate once, outside this function
-  assertStreamPrint(NULL, idx != NULL, "Out of memory");
+  assertStreamReturn(NULL, idx != NULL, , "Out of memory");
 
   /* initialize with all ones (Modelica subscripts are one-based) */
   for (size_t k = 0; k < dimension_info->numberOfDimensions; k++) {
@@ -379,12 +379,12 @@ void printFlattenedNames(FILE *stream,
 size_t *linearToMultiDimArrayIndex(DIMENSION_INFO *dimension_info,
                                    size_t linear_address)
 {
-  assertStreamPrint(NULL, dimension_info != NULL && dimension_info->numberOfDimensions > 0 && dimension_info->dimensions != NULL, "Invalid dimension info.");
-  assertStreamPrint(NULL, linear_address < dimension_info->scalar_length, "Array out of range: %zu not in [0, %zu]", linear_address, dimension_info->scalar_length);
+  assertStreamReturn(NULL, dimension_info != NULL && dimension_info->numberOfDimensions > 0 && dimension_info->dimensions != NULL, NULL, "Invalid dimension info.");
+  assertStreamReturn(NULL, linear_address < dimension_info->scalar_length, NULL, "Array out of range: %zu not in [0, %zu]", linear_address, dimension_info->scalar_length);
 
   /* Allocate array for indices; caller is responsible for freeing */
   size_t *array_index = (size_t *)calloc(dimension_info->numberOfDimensions, sizeof(size_t));
-  assertStreamPrint(NULL, array_index != NULL, "Out of memory");
+  assertStreamReturn(NULL, array_index != NULL, NULL, "Out of memory");
 
   for (size_t k = dimension_info->numberOfDimensions -1; k < dimension_info->numberOfDimensions; --k) {
     array_index[k] = linear_address % dimension_info->dimensions[k].start;
@@ -528,11 +528,11 @@ size_t multiDimArrayToLinearIndex(DIMENSION_INFO* dimension_info,
 {
   size_t linear_address = 0;
 
-  assertStreamPrint(NULL, dimension_info != NULL && dimension_info->numberOfDimensions > 0 && dimension_info->dimensions != NULL, "Invalid dimension info.");
-  assertStreamPrint(NULL, array_index != NULL, "Array index pointer is NULL.");
+  assertStreamReturn(NULL, dimension_info != NULL && dimension_info->numberOfDimensions > 0 && dimension_info->dimensions != NULL, 0, "Invalid dimension info.");
+  assertStreamReturn(NULL, array_index != NULL, 0, "Array index pointer is NULL.");
 
   for (size_t k = 0; k < dimension_info->numberOfDimensions; ++k) {
-    assertStreamPrint(NULL, array_index[k] <  dimension_info->dimensions[k].start,
+    assertStreamReturn(NULL, array_index[k] <  dimension_info->dimensions[k].start, 0,
                       "Index out of bounds: array_index[%zu] = %zu >= %zu",
                       k, array_index[k], (size_t)dimension_info->dimensions[k].start);
 
@@ -644,10 +644,11 @@ void computeVarsIndex(void *variableData,
       id = ((STATIC_STRING_DATA *)variableData)[i].info.id;
       break;
     default:
-      throwStreamPrint(NULL, "computeVarsIndex: Illegal variable type %d.", (int) type);
+      raiseStreamPrint(NULL, "computeVarsIndex: Illegal variable type %d.", (int) type);
+      return;
     }
 
-    assertStreamPrint(NULL, id == 0 || id > previous_id,      // TODO: FMUs don't set id
+    assertStreamReturn(NULL, id == 0 || id > previous_id, ,      // TODO: FMUs don't set id
                       "Value reference not increasing. "
                       "`realVarsData` isn't sorted correctly!");
     previous_id = id;
@@ -784,7 +785,8 @@ void computeVarsReverseIndex(void *variableData,
       scalar_length = ((STATIC_STRING_DATA *)variableData)[var_count].dimension.scalar_length;
       break;
     default:
-      throwStreamPrint(NULL, "computeVarsReverseIndex: Illegal variable type case.");
+      raiseStreamPrint(NULL, "computeVarsReverseIndex: Illegal variable type case.");
+      return;
     }
 
     for (size_t dim = 0; dim < scalar_length; dim++, i++) {
@@ -835,7 +837,7 @@ size_t attributeElementIndex(const base_array_t *attribute, size_t dim_idx)
   if (n == 1) {
     return 0;
   }
-  assertStreamPrint(NULL, dim_idx < n,
+  assertStreamReturn(NULL, dim_idx < n, 0,
                     "attributeElementIndex: dim_idx %zu out of bounds [0, %zu)", dim_idx, n);
   return dim_idx;
 }
@@ -882,35 +884,37 @@ modelica_real getStartFromScalarIdx(const SIMULATION_INFO *simulationInfo,
       switch(kind)
       {
         case VAR_KIND_STATE:
-          assertStreamPrint(NULL, scalar_idx < modelData->nStates,
+          assertStreamReturn(NULL, scalar_idx < modelData->nStates, NAN,
                             "getStartFromScalarIdx: scalar_idx %zu out of bounds [0, %zu)",
                             scalar_idx, (size_t)modelData->nStates);
           revIndex = &simulationInfo->realVarsReverseIndex[scalar_idx];
           return real_attribute_get(&modelData->realVarsData[revIndex->array_idx].attribute.start, revIndex->dim_idx);
 
         case VAR_KIND_VARIABLE:
-          assertStreamPrint(NULL, scalar_idx < modelData->nVariablesReal,
+          assertStreamReturn(NULL, scalar_idx < modelData->nVariablesReal, NAN,
                             "getStartFromScalarIdx: scalar_idx %zu out of bounds [0, %zu)",
                             scalar_idx, (size_t)modelData->nVariablesReal);
           revIndex = &simulationInfo->realVarsReverseIndex[scalar_idx];
           return real_attribute_get(&modelData->realVarsData[revIndex->array_idx].attribute.start, revIndex->dim_idx);
 
         case VAR_KIND_PARAMETER:
-          assertStreamPrint(NULL, scalar_idx < modelData->nParametersReal,
+          assertStreamReturn(NULL, scalar_idx < modelData->nParametersReal, NAN,
                             "getStartFromScalarIdx: scalar_idx %zu out of bounds [0, %zu)",
                             scalar_idx, (size_t)modelData->nParametersReal);
           revIndex = &simulationInfo->realParamsReverseIndex[scalar_idx];
           return real_attribute_get(&modelData->realParameterData[revIndex->array_idx].attribute.start, revIndex->dim_idx);
 
         default:
-          throwStreamPrint(NULL,
+          raiseStreamPrint(NULL,
             "getStartFromScalarIdx not implemented for variables of kind %s.",
             var_kind_names[kind]);
+          return NAN;
       }
       break;
 
     default:
-      throwStreamPrint(NULL, "getStartFromScalarIdx only implemented for VAR_TYPE_REAL.");
+      raiseStreamPrint(NULL, "getStartFromScalarIdx only implemented for VAR_TYPE_REAL.");
+      return NAN;
   }
 }
 
@@ -930,7 +934,7 @@ static STATIC_REAL_DATA *realVarFromScalarIdx(const SIMULATION_INFO *simulationI
   switch(kind)
   {
     case VAR_KIND_STATE:
-      assertStreamPrint(NULL, scalar_idx < modelData->nStates,
+      assertStreamReturn(NULL, scalar_idx < modelData->nStates, NULL,
                         "%s: scalar_idx %zu out of bounds [0, %zu)",
                         caller, scalar_idx, (size_t)modelData->nStates);
       revIndex = &simulationInfo->realVarsReverseIndex[scalar_idx];
@@ -938,7 +942,7 @@ static STATIC_REAL_DATA *realVarFromScalarIdx(const SIMULATION_INFO *simulationI
       return &modelData->realVarsData[revIndex->array_idx];
 
     case VAR_KIND_VARIABLE:
-      assertStreamPrint(NULL, scalar_idx < modelData->nVariablesReal,
+      assertStreamReturn(NULL, scalar_idx < modelData->nVariablesReal, NULL,
                         "%s: scalar_idx %zu out of bounds [0, %zu)",
                         caller, scalar_idx, (size_t)modelData->nVariablesReal);
       revIndex = &simulationInfo->realVarsReverseIndex[scalar_idx];
@@ -946,7 +950,7 @@ static STATIC_REAL_DATA *realVarFromScalarIdx(const SIMULATION_INFO *simulationI
       return &modelData->realVarsData[revIndex->array_idx];
 
     case VAR_KIND_PARAMETER:
-      assertStreamPrint(NULL, scalar_idx < modelData->nParametersReal,
+      assertStreamReturn(NULL, scalar_idx < modelData->nParametersReal, NULL,
                         "%s: scalar_idx %zu out of bounds [0, %zu)",
                         caller, scalar_idx, (size_t)modelData->nParametersReal);
       revIndex = &simulationInfo->realParamsReverseIndex[scalar_idx];
@@ -954,9 +958,10 @@ static STATIC_REAL_DATA *realVarFromScalarIdx(const SIMULATION_INFO *simulationI
       return &modelData->realParameterData[revIndex->array_idx];
 
     default:
-      throwStreamPrint(NULL,
+      raiseStreamPrint(NULL,
         "%s not implemented for variables of kind %s.",
         caller, var_kind_names[kind]);
+      return NULL;
   }
 }
 
@@ -1025,7 +1030,7 @@ void setPositiveNominalFromScalarIdx(const SIMULATION_INFO *simulationInfo,
                                                "setPositiveNominalFromScalarIdx", &dim_idx);
   int n = (int) var->dimension.scalar_length;
 
-  assertStreamPrint(NULL, positiveNominal > 0 && isfinite(positiveNominal),
+  assertStreamReturn(NULL, positiveNominal > 0 && isfinite(positiveNominal), ,
                     "setPositiveNominalFromScalarIdx: nominal %g is not positive and finite", positiveNominal);
   if (base_array_nr_of_elements(var->attribute.positiveNominal) != n) {
     real_array_ensure_size(&var->attribute.positiveNominal, n);
@@ -1064,35 +1069,37 @@ modelica_real getMinFromScalarIdx(const SIMULATION_INFO *simulationInfo,
       switch(kind)
       {
         case VAR_KIND_STATE:
-          assertStreamPrint(NULL, scalar_idx < modelData->nStates,
+          assertStreamReturn(NULL, scalar_idx < modelData->nStates, NAN,
                             "getMinFromScalarIdx: scalar_idx %zu out of bounds [0, %zu)",
                             scalar_idx, (size_t)modelData->nStates);
           revIndex = &simulationInfo->realVarsReverseIndex[scalar_idx];
           return real_attribute_get(&modelData->realVarsData[revIndex->array_idx].attribute.min, revIndex->dim_idx);
 
         case VAR_KIND_VARIABLE:
-          assertStreamPrint(NULL, scalar_idx < modelData->nVariablesReal,
+          assertStreamReturn(NULL, scalar_idx < modelData->nVariablesReal, NAN,
                             "getMinFromScalarIdx: scalar_idx %zu out of bounds [0, %zu)",
                             scalar_idx, (size_t)modelData->nVariablesReal);
           revIndex = &simulationInfo->realVarsReverseIndex[scalar_idx];
           return real_attribute_get(&modelData->realVarsData[revIndex->array_idx].attribute.min, revIndex->dim_idx);
 
         case VAR_KIND_PARAMETER:
-          assertStreamPrint(NULL, scalar_idx < modelData->nParametersReal,
+          assertStreamReturn(NULL, scalar_idx < modelData->nParametersReal, NAN,
                             "getMinFromScalarIdx: scalar_idx %zu out of bounds [0, %zu)",
                             scalar_idx, (size_t)modelData->nParametersReal);
           revIndex = &simulationInfo->realParamsReverseIndex[scalar_idx];
           return real_attribute_get(&modelData->realParameterData[revIndex->array_idx].attribute.min, revIndex->dim_idx);
 
         default:
-          throwStreamPrint(NULL,
+          raiseStreamPrint(NULL,
             "getMinFromScalarIdx not implemented for variables of kind %s.",
             var_kind_names[kind]);
+          return NAN;
       }
       break;
 
     default:
-      throwStreamPrint(NULL, "getMinFromScalarIdx only implemented for VAR_TYPE_REAL.");
+      raiseStreamPrint(NULL, "getMinFromScalarIdx only implemented for VAR_TYPE_REAL.");
+      return NAN;
   }
 }
 
@@ -1126,35 +1133,37 @@ modelica_real getMaxFromScalarIdx(const SIMULATION_INFO *simulationInfo,
       switch(kind)
       {
         case VAR_KIND_STATE:
-          assertStreamPrint(NULL, scalar_idx < modelData->nStates,
+          assertStreamReturn(NULL, scalar_idx < modelData->nStates, NAN,
                             "getMaxFromScalarIdx: scalar_idx %zu out of bounds [0, %zu)",
                             scalar_idx, (size_t)modelData->nStates);
           revIndex = &simulationInfo->realVarsReverseIndex[scalar_idx];
           return real_attribute_get(&modelData->realVarsData[revIndex->array_idx].attribute.max, revIndex->dim_idx);
 
         case VAR_KIND_VARIABLE:
-          assertStreamPrint(NULL, scalar_idx < modelData->nVariablesReal,
+          assertStreamReturn(NULL, scalar_idx < modelData->nVariablesReal, NAN,
                             "getMaxFromScalarIdx: scalar_idx %zu out of bounds [0, %zu)",
                             scalar_idx, (size_t)modelData->nVariablesReal);
           revIndex = &simulationInfo->realVarsReverseIndex[scalar_idx];
           return real_attribute_get(&modelData->realVarsData[revIndex->array_idx].attribute.max, revIndex->dim_idx);
 
         case VAR_KIND_PARAMETER:
-          assertStreamPrint(NULL, scalar_idx < modelData->nParametersReal,
+          assertStreamReturn(NULL, scalar_idx < modelData->nParametersReal, NAN,
                             "getMaxFromScalarIdx: scalar_idx %zu out of bounds [0, %zu)",
                             scalar_idx, (size_t)modelData->nParametersReal);
           revIndex = &simulationInfo->realParamsReverseIndex[scalar_idx];
           return real_attribute_get(&modelData->realParameterData[revIndex->array_idx].attribute.max, revIndex->dim_idx);
 
         default:
-          throwStreamPrint(NULL,
+          raiseStreamPrint(NULL,
             "getMaxFromScalarIdx not implemented for variables of kind %s.",
             var_kind_names[kind]);
+          return NAN;
       }
       break;
 
     default:
-      throwStreamPrint(NULL, "getMaxFromScalarIdx only implemented for VAR_TYPE_REAL.");
+      raiseStreamPrint(NULL, "getMaxFromScalarIdx only implemented for VAR_TYPE_REAL.");
+      return NAN;
   }
 }
 
@@ -1165,7 +1174,8 @@ static const SYSTEM_STATIC_DATA* systemStaticData(threadData_t *threadData, cons
 {
   const SYSTEM_STATIC_DATA *sys = findSystemStaticData(systems, n, equationIndex);
   if (!sys) {
-    throwStreamPrint(threadData, "The init file has no static data of the system %d.", equationIndex);
+    raiseStreamPrint(threadData, "The init file has no static data of the system %d.", equationIndex);
+    return NULL;
   }
   return sys;
 }
@@ -1184,7 +1194,8 @@ static void checkPositions(threadData_t *threadData, const char *what, const cha
   long i;
   for (i = 0; i < n; i++) {
     if (!set[i]) {
-      throwStreamPrint(threadData, "The init file has no %s system at position %ld.", what, i);
+      raiseStreamPrint(threadData, "The init file has no %s system at position %ld.", what, i);
+      return;
     }
   }
 }
@@ -1259,7 +1270,8 @@ void nonlinearSystemsFromInitFile(DATA *data, threadData_t *threadData)
     NONLINEAR_SYSTEM_DATA *sys;
     if (r->position < 0 || r->position >= n) {
       free(set);
-      throwStreamPrint(threadData, "The init file has nonlinear system %d at position %d of %ld.", r->equationIndex, r->position, n);
+      raiseStreamPrint(threadData, "The init file has nonlinear system %d at position %d of %ld.", r->equationIndex, r->position, n);
+      return;
     }
     f = &data->callback->nonlinearSystemFunctions[r->position];
     sys = &data->simulationInfo->nonlinearSystemData[r->position];
@@ -1338,7 +1350,8 @@ void linearSystemsFromInitFile(DATA *data, threadData_t *threadData)
     LINEAR_SYSTEM_DATA *sys;
     if (r->position < 0 || r->position >= n) {
       free(set);
-      throwStreamPrint(threadData, "The init file has linear system %d at position %d of %ld.", r->equationIndex, r->position, n);
+      raiseStreamPrint(threadData, "The init file has linear system %d at position %d of %ld.", r->equationIndex, r->position, n);
+      return;
     }
     f = &data->callback->linearSystemFunctions[r->position];
     sys = &data->simulationInfo->linearSystemData[r->position];

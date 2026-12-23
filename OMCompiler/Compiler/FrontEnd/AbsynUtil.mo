@@ -193,7 +193,6 @@ algorithm
       Absyn.FunctionArgs fargs1,fargs2;
       String error_msg;
       Absyn.Ident id, enterName, exitName;
-      list<Absyn.Case> match_cases;
       list<Absyn.Subscript> subs;
 
     case Absyn.INTEGER() then (exp, arg);
@@ -301,13 +300,6 @@ algorithm
         (e2m, arg) := traverseExpBidir(e2, enterFunc, exitFunc, arg);
       then
         (if referenceEq(e1,e1m) and referenceEq(e2,e2m) then exp else Absyn.CONS(e1m, e2m), arg);
-
-    case Absyn.MATCHEXP(inputExp = e1, cases = match_cases)
-      algorithm
-        (e1, arg) := traverseExpBidir(e1, enterFunc, exitFunc, arg);
-        (match_cases, arg) := List.map2FoldCheckReferenceEq(match_cases, traverseMatchCase, enterFunc, exitFunc, arg);
-      then
-        (Absyn.MATCHEXP(exp.matchTy, e1, exp.localDecls, match_cases, exp.comment), arg);
 
     case Absyn.LIST(exps = expl1)
       algorithm
@@ -545,45 +537,6 @@ algorithm
   outIterator := if referenceEq(guardExp1,guardExp2) and referenceEq(range1,range2) then inIterator else Absyn.ITERATOR(name, guardExp2, range2);
 end traverseExpBidirIterator;
 
-public function traverseMatchCase<Arg>
-  input output Absyn.Case matchCase;
-  input FuncType enterFunc;
-  input FuncType exitFunc;
-  input output Arg arg;
-
-  partial function FuncType
-    input output Absyn.Exp exp;
-    input output Arg arg;
-  end FuncType;
-algorithm
-  (matchCase, arg) := match matchCase
-    local
-      Absyn.Exp pattern, result;
-      Absyn.Info info, resultInfo, pinfo;
-      list<Absyn.ElementItem> ldecls;
-      Absyn.ClassPart cp;
-      Option<String> cmt;
-      Option<Absyn.Exp> patternGuard;
-
-    case Absyn.CASE(pattern, patternGuard, pinfo, ldecls, cp, result, resultInfo, cmt, info)
-      algorithm
-        (pattern, arg) := traverseExpBidir(pattern, enterFunc, exitFunc, arg);
-        (patternGuard, arg) := traverseExpOptBidir(patternGuard, enterFunc, exitFunc, arg);
-        (cp, arg) := traverseClassPartBidir(cp, enterFunc, exitFunc, arg);
-        (result, arg) := traverseExpBidir(result, enterFunc, exitFunc, arg);
-      then
-        (Absyn.CASE(pattern, patternGuard, pinfo, ldecls, cp, result, resultInfo, cmt, info), arg);
-
-    case Absyn.ELSE(ldecls, cp, result, resultInfo, cmt, info)
-      algorithm
-        (cp, arg) := traverseClassPartBidir(cp, enterFunc, exitFunc, arg);
-        (result, arg) := traverseExpBidir(result, enterFunc, exitFunc, arg);
-      then
-        (Absyn.ELSE(ldecls, cp, result, resultInfo, cmt, info), arg);
-
-  end match;
-end traverseMatchCase;
-
 protected function traverseClassPartBidir<Arg>
   input output Absyn.ClassPart cp;
   input FuncType enterFunc;
@@ -718,7 +671,6 @@ algorithm
       Absyn.ComponentRef cref1, cref2;
       Absyn.ForIterators iters;
       Absyn.FunctionArgs func_args;
-      Absyn.EquationItem eq1;
 
     case Absyn.EQ_IF(ifExp = e1, equationTrueItems = eqil1, elseIfBranches = else_branch, equationElseItems = eqil2)
       algorithm
@@ -772,12 +724,6 @@ algorithm
           traverseExpBidir(Absyn.CALL(eq.functionName, eq.functionArgs, {}), enterFunc, exitFunc, arg);
       then
         Absyn.EQ_NORETCALL(cref1, func_args);
-
-    case Absyn.EQ_FAILURE(equ = eq1)
-      algorithm
-        (eq1, arg) := traverseEquationItemBidir(eq1, enterFunc, exitFunc, arg);
-      then
-        Absyn.EQ_FAILURE(eq1);
 
   end match;
 end traverseEquationBidir;
@@ -901,12 +847,6 @@ algorithm
     case Absyn.ALG_RETURN() then alg;
     case Absyn.ALG_BREAK() then alg;
     case Absyn.ALG_CONTINUE() then alg;
-
-    case Absyn.ALG_FAILURE(algs1)
-      algorithm
-        (algs1, arg) := traverseAlgorithmItemListBidir(algs1, enterFunc, exitFunc, arg);
-      then
-        Absyn.ALG_FAILURE(algs1);
 
     case Absyn.ALG_TRY(algs1, algs2)
       algorithm
@@ -6119,7 +6059,6 @@ protected
   Absyn.ComponentRef cr1, cr2;
   Absyn.ForIterators iters;
   Absyn.FunctionArgs args;
-  Absyn.EquationItem eq;
 
   function branch_eq
     input tuple<Absyn.Exp, list<Absyn.EquationItem>> branch1;
@@ -6183,12 +6122,6 @@ algorithm
         Absyn.Equation.EQ_NORETCALL(cr1, args) := eq2;
       then
         crefEqual(eq1.functionName, cr1) and functionArgsEqual(eq1.functionArgs, args);
-
-    case Absyn.Equation.EQ_FAILURE()
-      algorithm
-        Absyn.Equation.EQ_FAILURE(eq) := eq2;
-      then
-        shallow or equationItemEqual(eq1.equ, eq, false, ignoreComment);
 
     else
       algorithm

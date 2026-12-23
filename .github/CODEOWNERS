@@ -40,10 +40,6 @@
 # Compiler: code generation
 /OMCompiler/Compiler/NSimCode/ @kabdelhak
 /OMCompiler/Compiler/SimCode/ @adrpo
-/OMCompiler/Compiler/Template/ @sjoelund
-/OMCompiler/Compiler/Template/CodegenC.tpl @sjoelund
-/OMCompiler/Compiler/Template/CodegenFMU*.tpl @sjoelund @adrpo
-/OMCompiler/Compiler/Template/CodegenESP32.tpl @sjoelund @adrpo
 
 # Compiler: omc runtime (C/C++ support code of the compiler)
 

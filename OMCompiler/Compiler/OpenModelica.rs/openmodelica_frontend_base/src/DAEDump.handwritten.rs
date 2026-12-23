@@ -8,8 +8,7 @@ use super::*;
 use arcstr::{ArcStr, literal};
 use metamodelica::{List, Ref, Result};
 use openmodelica_frontend_dump::ExpressionBasics::ExpPrinter;
-use openmodelica_frontend_dump::{ClassInfUtil, SCodeDumpTpl};
-use openmodelica_tpl::Tpl;
+use openmodelica_frontend_dump::{ClassInfUtil, TypesDump};
 use openmodelica_util::System;
 
 pub fn dumpDAEStr(
@@ -27,7 +26,7 @@ pub fn dumpDAEStr(
 
 const SPACES: &str = "                                                                ";
 
-/// A separator token of a Susan iteration.
+/// The separator of an iteration.
 #[derive(Clone, Copy)]
 enum Sep {
     Str(&'static str),
@@ -205,7 +204,7 @@ impl W {
         }
     }
 
-    /// A Susan iteration: an item that writes nothing is left out together
+    /// An iteration: an item that writes nothing is left out together
     /// with its separator.
     fn iter<'a, T: 'a>(
         &mut self,
@@ -410,7 +409,9 @@ impl W {
             T::T_NORETCALL => self.text("#T_NORETCALL#"),
             T::T_UNKNOWN => self.text("#T_UNKNOWN#"),
             T::T_ANYTYPE { .. } => self.text("#T_ANYTYPE#"),
-            _ => self.text("DAEDumpTpl.dumpType: Not yet implemented"),
+            T::T_FUNCTION_REFERENCE_VAR { .. } | T::T_FUNCTION_REFERENCE_FUNC { .. } | T::T_CODE { .. } => {
+                self.text(&TypesDump::unparseType(Ref::new(ty.clone()))?)
+            }
         }
         Ok(())
     }
@@ -791,25 +792,8 @@ impl W {
         }
     }
 
-    /// SCodeDumpTpl prints the modifier as Tpl text. It is rendered after a
-    /// placeholder character in a block with the current indentation, so
-    /// that it continues the current line and its other lines are indented
-    /// as in the template.
-    fn modifier(&mut self, m: &Ref<SCode::Mod>) -> R {
-        let mut txt = Tpl::writeStr(Tpl::emptyTxt(), literal!("x"))?;
-        let block = Tpl::BlockType::BT_ABS_INDENT {
-            width: self.aind as i32,
-        };
-        txt = Tpl::pushBlock(txt, Ref::new(block))?;
-        txt = SCodeDumpTpl::dumpModifier(txt, m, &SCodeDump::defaultOptions)?;
-        txt = Tpl::popBlock(txt)?;
-        let s = Tpl::textString(txt)?;
-        if s.len() > 1 {
-            self.begin();
-            self.out.push_str(&s[1..]);
-            self.start = s.ends_with('\n');
-        }
-        Ok(())
+    fn modifier(&mut self, m: &SCode::Mod) -> R {
+        SCodeDump::write_modifier(&mut self.out, self.aind, &mut self.start, self.modelica_output, m)
     }
 
     // ── equations ──────────────────────────────────────────────────────────
@@ -1190,7 +1174,14 @@ impl W {
                 self.text("continue;");
                 Ok(())
             }
-            S::STMT_ARRAY_INIT { .. } => error("DAEDumpTypes.dumpStatement: Unknown statement."),
+            S::STMT_ARRAY_INIT { name, ty, .. } => {
+                self.text("/* ");
+                self.text(name);
+                self.text(" := array_alloc(");
+                self.ty(ty)?;
+                self.text(") */;");
+                Ok(())
+            }
         }
     }
 
@@ -1488,9 +1479,4 @@ fn parallelism_prefix(p: &DAE::VarParallelism) -> &'static str {
         DAE::VarParallelism::PARLOCAL => "parlocal ",
         DAE::VarParallelism::NON_PARALLEL => "",
     }
-}
-
-fn error(msg: &'static str) -> R {
-    Tpl::addTemplateError(ArcStr::from(msg))?;
-    Err(msg)
 }

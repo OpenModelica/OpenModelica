@@ -841,6 +841,8 @@ Simulation Flags
 
   -  *LOG_NLS_EXTRAPOLATE* - outputs debug information about extrapolate process.
 
+  -  *LOG_PARMOD* - logging of the parmodauto schedulers.
+
   -  *LOG_RES_INIT* - outputs residuals of the initialization.
 
   -  *LOG_RT* - additional information regarding real-time processes.
@@ -1760,10 +1762,12 @@ Simulation Options
 
     -  *Additional Translation Flags* - sets the translation flags see :ref:`omcflags-options`
 
-  -  *Target Language* - sets the target language in which the code is generated.
+  -  *Target Language* - sets the code generator (the omc flag :code:`--simCodeTarget`), see
+     :ref:`code-generators`.
 
-  -  *Target Build* - sets the target build that is used to compile the generated code. For the
-     choices on Windows, see :ref:`windows-c-compilers`.
+  -  *Target Build* - sets the C compiler toolchain that compiles the generated code (the omc flag
+     :code:`--target`), see :ref:`c-compiler-toolchains`. For the choices on Windows, see
+     :ref:`windows-c-compilers`.
 
   -  *C Compiler* - sets the C compiler for compiling the generated code. When it is empty, the
      default compiler of the target build is used.

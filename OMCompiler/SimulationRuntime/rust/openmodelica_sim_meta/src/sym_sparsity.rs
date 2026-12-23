@@ -28,7 +28,72 @@ pub struct Affine {
 pub enum SymSub {
     All,
     Index(Affine),
-    Slice { start: Affine, step: i64, stop: Affine },
+    Slice {
+        start: Affine,
+        step: i64,
+        stop: Affine,
+    },
+    /// `then` if all of `cond` hold, else `els`; both an `Index` or an `IndexIf`.
+    IndexIf {
+        cond: Vec<SymRel>,
+        then: alloc::boxed::Box<SymSub>,
+        els: alloc::boxed::Box<SymSub>,
+    },
+}
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum RelOp {
+    Lt,
+    Le,
+    Gt,
+    Ge,
+    Eq,
+    Ne,
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct SymRel {
+    pub lhs: Affine,
+    pub op: RelOp,
+    pub rhs: Affine,
+}
+
+impl RelOp {
+    pub fn holds(self, a: i64, b: i64) -> bool {
+        match self {
+            RelOp::Lt => a < b,
+            RelOp::Le => a <= b,
+            RelOp::Gt => a > b,
+            RelOp::Ge => a >= b,
+            RelOp::Eq => a == b,
+            RelOp::Ne => a != b,
+        }
+    }
+
+    fn code(self) -> u8 {
+        self as u8
+    }
+
+    fn of_code(c: u8) -> Option<RelOp> {
+        [RelOp::Lt, RelOp::Le, RelOp::Gt, RelOp::Ge, RelOp::Eq, RelOp::Ne]
+            .get(c as usize)
+            .copied()
+    }
+}
+
+impl SymSub {
+    /// The index of an `Index` or `IndexIf`, with `aff` evaluating an affine
+    /// expression.
+    pub fn index(&self, aff: &dyn Fn(&Affine) -> i64) -> Option<i64> {
+        match self {
+            SymSub::Index(a) => Some(aff(a)),
+            SymSub::IndexIf { cond, then, els } => match cond.iter().all(|r| r.op.holds(aff(&r.lhs), aff(&r.rhs))) {
+                true => then.index(aff),
+                false => els.index(aff),
+            },
+            _ => None,
+        }
+    }
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -145,8 +210,8 @@ impl SymPattern {
                     for (k, &dim) in dims.iter().enumerate() {
                         let p = match r.subs.get(k).unwrap_or(&SymSub::All) {
                             SymSub::All => Pos::All,
-                            SymSub::Index(a) => Pos::Some(
-                                usize::try_from(aff(a) - 1)
+                            s @ (SymSub::Index(_) | SymSub::IndexIf { .. }) => Pos::Some(
+                                usize::try_from(s.index(&aff)? - 1)
                                     .ok()
                                     .filter(|&p| p < dim)
                                     .into_iter()
@@ -268,23 +333,37 @@ pub fn put(o: &mut Vec<u8>, p: &Option<SymPattern>) {
             i64_(o, *k);
         }
     };
+    fn sub(o: &mut Vec<u8>, s: &SymSub, aff: &dyn Fn(&mut Vec<u8>, &Affine)) {
+        match s {
+            SymSub::All => o.push(0),
+            SymSub::Index(a) => {
+                o.push(1);
+                aff(o, a);
+            }
+            SymSub::Slice { start, step, stop } => {
+                o.push(2);
+                aff(o, start);
+                o.extend_from_slice(&step.to_le_bytes());
+                aff(o, stop);
+            }
+            SymSub::IndexIf { cond, then, els } => {
+                o.push(3);
+                o.extend_from_slice(&(cond.len() as u32).to_le_bytes());
+                for r in cond {
+                    aff(o, &r.lhs);
+                    o.push(r.op.code());
+                    aff(o, &r.rhs);
+                }
+                sub(o, then, aff);
+                sub(o, els, aff);
+            }
+        }
+    }
     let rf = |o: &mut Vec<u8>, r: &SymRef| {
         u32_(o, r.var);
         u32_(o, r.subs.len() as u32);
         for s in &r.subs {
-            match s {
-                SymSub::All => o.push(0),
-                SymSub::Index(a) => {
-                    o.push(1);
-                    aff(o, a);
-                }
-                SymSub::Slice { start, step, stop } => {
-                    o.push(2);
-                    aff(o, start);
-                    i64_(o, *step);
-                    aff(o, stop);
-                }
-            }
+            sub(o, s, &aff);
         }
     };
     p.n.encode(o);
@@ -347,24 +426,45 @@ pub fn get(b: &[u8], p: &mut usize) -> Result<Option<SymPattern>, &'static str> 
         let k = (0..n).map(|_| i64_(b, p)).collect::<Result<_, _>>()?;
         Ok(Affine { c, k })
     }
+    fn sub(b: &[u8], p: &mut usize) -> Result<SymSub, &'static str> {
+        Ok(match u8_(b, p)? {
+            0 => SymSub::All,
+            1 => SymSub::Index(aff(b, p)?),
+            2 => {
+                let start = aff(b, p)?;
+                let step = i64_(b, p)?;
+                SymSub::Slice {
+                    start,
+                    step,
+                    stop: aff(b, p)?,
+                }
+            }
+            _ => {
+                let mut cond = Vec::new();
+                for _ in 0..u32_(b, p)? {
+                    let lhs = aff(b, p)?;
+                    let op = RelOp::of_code(u8_(b, p)?).ok_or("sim_meta: bad sparsity relation")?;
+                    cond.push(SymRel {
+                        lhs,
+                        op,
+                        rhs: aff(b, p)?,
+                    });
+                }
+                let then = alloc::boxed::Box::new(sub(b, p)?);
+                SymSub::IndexIf {
+                    cond,
+                    then,
+                    els: alloc::boxed::Box::new(sub(b, p)?),
+                }
+            }
+        })
+    }
     fn rf(b: &[u8], p: &mut usize) -> Result<SymRef, &'static str> {
         let var = u32_(b, p)?;
         let n = u32_(b, p)?;
         let mut subs = Vec::new();
         for _ in 0..n {
-            subs.push(match u8_(b, p)? {
-                0 => SymSub::All,
-                1 => SymSub::Index(aff(b, p)?),
-                _ => {
-                    let start = aff(b, p)?;
-                    let step = i64_(b, p)?;
-                    SymSub::Slice {
-                        start,
-                        step,
-                        stop: aff(b, p)?,
-                    }
-                }
-            });
+            subs.push(sub(b, p)?);
         }
         Ok(SymRef { var, subs })
     }

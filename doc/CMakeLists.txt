@@ -1,10 +1,6 @@
 # The system documentation that is shipped as-is.
-#
-# These two are the current form of their respective documents; the .doc files
-# next to them are the sources they were written from and are not installed.
 install(FILES
           ModelicaTutorialFritzson.pdf
-          OpenModelicaTemplateProgramming.pdf
         DESTINATION ${CMAKE_INSTALL_DOCDIR}
         COMPONENT doc)
 

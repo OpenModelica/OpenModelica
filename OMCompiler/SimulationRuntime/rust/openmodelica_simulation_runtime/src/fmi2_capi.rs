@@ -53,8 +53,6 @@ enum Base {
 
 struct Component {
     n: Box<Native>,
-    /// C's `logCategories[LOG_FMI2CALL]`.
-    call_log: bool,
     /// The FMI 3.0 value reference of each base type's first FMI 2.0 one.
     offsets: [u32; 4],
     tolerance: Option<f64>,
@@ -86,19 +84,18 @@ fn comp<'a>(c: *mut c_void) -> Option<Comp<'a>> {
 fn in_state<'a>(c: *mut c_void, func: &str, me: u32, cs: u32) -> Option<Comp<'a>> {
     let mut c = comp(c)?;
     if let Err(msg) = c.m.check(func, me, cs) {
-        c.n.logger.log(ERROR, "logStatusError", &msg);
+        c.n.log(ERROR, "logStatusError", &msg);
         return None;
     }
     Some(c)
 }
 
 impl Component {
-    /// An `Error` from a call that only fails on an assertion, reported as C's
-    /// `longjmp` catch reports it.
+    /// An `Error` from a call that only fails on an assertion, reported as C
+    /// reports it.
     fn asserted(&self, call: &str, s: Status) -> c_int {
-        if s == Status::Error && self.call_log {
+        if s == Status::Error {
             self.n
-                .logger
                 .log(ERROR, "logFmi2Call", &format!("{call}: terminated by an assertion."));
         }
         code(s)
@@ -193,7 +190,6 @@ pub unsafe extern "C" fn omc_fmi2Instantiate(
     let m = Machine::new(n.kind == Kind::ModelExchange);
     Box::into_raw(Box::new(Component {
         n,
-        call_log: b(logging_on),
         offsets,
         tolerance: None,
         start_time: 0.0,
@@ -222,7 +218,7 @@ pub unsafe extern "C" fn omc_fmi2SetDebugLogging(
     n_categories: usize,
     categories: *const *const c_char,
 ) -> c_int {
-    let Some(mut c) = in_state(c, "fmi2SetDebugLogging", st::ME_ANY, st::CS_ANY | st::STEP_IN_PROGRESS) else {
+    let Some(c) = in_state(c, "fmi2SetDebugLogging", st::ME_ANY, st::CS_ANY | st::STEP_IN_PROGRESS) else {
         return ERROR;
     };
     let raw: Vec<String> = if categories.is_null() {
@@ -230,7 +226,6 @@ pub unsafe extern "C" fn omc_fmi2SetDebugLogging(
     } else {
         (0..n_categories).map(|i| cstr(unsafe { *categories.add(i) })).collect()
     };
-    c.call_log = b(logging_on) && raw.iter().any(|c| c == "logFmi2Call" || c == "logAll");
     let cats = raw
         .into_iter()
         .map(|s| {
@@ -566,7 +561,7 @@ pub unsafe extern "C" fn omc_fmi2DeSerializeFMUstate(
     let bytes = unsafe { core::slice::from_raw_parts(serialized, size) }.to_vec();
     if !Machine::split(&bytes).is_some_and(|(_, rest)| c.n.inst.fmu_state_fits(rest)) {
         let msg = format!("fmi2DeSerializeFMUstate: The serialized state does not match size = {size} or this model.");
-        c.n.logger.log(ERROR, "logStatusError", &msg);
+        c.n.log(ERROR, "logStatusError", &msg);
         return ERROR;
     }
     unsafe { *state = Box::into_raw(Box::new(bytes)) as *mut c_void };

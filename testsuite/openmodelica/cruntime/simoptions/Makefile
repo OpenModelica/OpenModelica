@@ -6,6 +6,7 @@ listVariables.mos \
 lssMinSize.mos \
 nlssMaxDensity.mos \
 nlssMinSize.mos \
+protectedAliasTarget.mos \
 testIDAnoEquidistantTimeEvent.mos \
 testOutputIntervalDASSL.mos \
 testOutputIntervalDASSLsteps.mos \

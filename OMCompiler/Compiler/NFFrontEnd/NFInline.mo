@@ -145,7 +145,15 @@ algorithm
         end if;
 
         if listEmpty(body) then
-          stmt := makeOutputStatement(InstNode.fromHandle(listHead(outputs)));
+          binding := Component.getImplicitBinding(InstNode.component(InstNode.fromHandle(listHead(outputs))),
+            InstNode.instanceParent(InstNode.fromHandle(listHead(outputs))));
+
+          if not Binding.isBound(binding) then
+            exp := callExp;
+            return;
+          end if;
+
+          stmt := makeOutputStatement(InstNode.fromHandle(listHead(outputs)), binding);
         else
           stmt := convertToAssignment(listHead(body));
         end if;
@@ -337,20 +345,13 @@ end convertIfToAssignment;
 
 function makeOutputStatement
   input InstNode outputNode;
+  input Binding binding;
   output Statement stmt;
 protected
-  Binding binding;
-  Expression cref_exp, binding_exp;
+  Expression cref_exp;
 algorithm
-  binding := Component.getImplicitBinding(InstNode.component(outputNode), InstNode.instanceParent(outputNode));
-
-  if Binding.isBound(binding) then
-    cref_exp := Expression.fromCref(ComponentRef.fromNode(outputNode, Type.UNKNOWN()));
-    binding_exp := Binding.getExp(binding);
-    stmt := Statement.makeAssignment(cref_exp, binding_exp, Type.UNKNOWN(), DAE.emptyElementSource);
-  else
-    stmt := Statement.FAILURE({}, DAE.emptyElementSource);
-  end if;
+  cref_exp := Expression.fromCref(ComponentRef.fromNode(outputNode, Type.UNKNOWN()));
+  stmt := Statement.makeAssignment(cref_exp, Binding.getExp(binding), Type.UNKNOWN(), DAE.emptyElementSource);
 end makeOutputStatement;
 
 function getOutputExp

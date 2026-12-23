@@ -129,6 +129,9 @@ constant Integer timeAliasVars = 46;
 // SOME(true) while a scripting API function runs, see NFInstContext.inApiMode.
 // SOME(false) while a script statement or a translation runs inside one.
 constant Integer nfApiMode = 47;
+// SOME(UnorderedMap<String, NFScriptVariables.ScriptValue>): the variables of
+// a script, see NFScriptVariables.
+constant Integer nfScriptVariables = 48;
 
 // indexes in System.tick
 // ----------------------
@@ -180,6 +183,7 @@ algorithm
   setGlobalRoot(structuralParameters, {});
   setGlobalRoot(jacobianOffsets, {});
   setGlobalRoot(nfApiMode, NONE());
+  setGlobalRoot(nfScriptVariables, NONE());
 end initialize;
 
 annotation(__OpenModelica_Interface="util");

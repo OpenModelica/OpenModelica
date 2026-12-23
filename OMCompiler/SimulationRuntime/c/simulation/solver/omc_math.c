@@ -45,13 +45,13 @@ _omc_vector* _omc_allocateVectorData(const _omc_size size) {
   _omc_vector* vec = NULL;
   _omc_scalar* data = NULL;
 
-  assertStreamPrint(NULL, size > 0, "size needs to be greater zero");
+  assertStreamReturn(NULL, size > 0, NULL, "size needs to be greater zero");
 
   vec = (_omc_vector*) malloc(sizeof(_omc_vector));
-  assertStreamPrint(NULL, NULL != vec, "out of memory");
+  assertStreamReturn(NULL, NULL != vec, NULL, "out of memory");
 
   data = (_omc_scalar*) malloc(size * sizeof(_omc_scalar));
-  assertStreamPrint(NULL, NULL != data, "out of memory");
+  assertStreamReturn(NULL, NULL != data, NULL, "out of memory");
 
   vec->size = size;
   vec->data = data;
@@ -79,10 +79,10 @@ void _omc_deallocateVectorData(_omc_vector* vec) {
  */
 _omc_vector* _omc_createVector(const _omc_size size, _omc_scalar* data) {
   _omc_vector* vec = NULL;
-  assertStreamPrint(NULL, size > 0, "size needs to be greater zero");
+  assertStreamReturn(NULL, size > 0, NULL, "size needs to be greater zero");
 
   vec = (_omc_vector*) malloc(sizeof(_omc_vector));
-  assertStreamPrint(NULL, NULL != vec, "out of memory");
+  assertStreamReturn(NULL, NULL != vec, NULL, "out of memory");
 
   vec->size = size;
   vec->data = data;
@@ -109,7 +109,7 @@ void _omc_destroyVector(_omc_vector* vec) {
  */
 void _omc_copyVector(_omc_vector* dest, const _omc_vector* src)
 {
-  assertStreamPrint(NULL, dest->size == src->size, "sizes of the vector need to be equal");
+  assertStreamReturn(NULL, dest->size == src->size, , "sizes of the vector need to be equal");
   memcpy(dest->data, src->data, sizeof(_omc_scalar) * dest->size);
 }
 
@@ -124,14 +124,14 @@ _omc_matrix* _omc_allocateMatrixData(const _omc_size rows, const _omc_size cols)
 {
   _omc_matrix* mat = NULL;
   _omc_scalar* data = NULL;
-  assertStreamPrint(NULL, rows > 0, "size of rows need greater zero");
-  assertStreamPrint(NULL, cols > 0, "size of cols need greater zero");
+  assertStreamReturn(NULL, rows > 0, NULL, "size of rows need greater zero");
+  assertStreamReturn(NULL, cols > 0, NULL, "size of cols need greater zero");
 
   mat = (_omc_matrix*) malloc(sizeof(_omc_matrix));
-  assertStreamPrint(NULL, NULL != mat, "out of memory");
+  assertStreamReturn(NULL, NULL != mat, NULL, "out of memory");
 
   data = (_omc_scalar*) malloc(rows * cols * sizeof(_omc_scalar));
-  assertStreamPrint(NULL, NULL != mat, "data out of memory");
+  assertStreamReturn(NULL, NULL != mat, NULL, "data out of memory");
 
   mat->rows = rows;
   mat->cols = cols;
@@ -163,11 +163,11 @@ void _omc_deallocateMatrixData(_omc_matrix* mat)
 _omc_matrix* _omc_createMatrix(const _omc_size rows, const _omc_size cols, _omc_scalar* data)
 {
   _omc_matrix* mat = NULL;
-  assertStreamPrint(NULL, rows > 0, "size of rows need greater zero");
-  assertStreamPrint(NULL, cols > 0, "size of cols need greater zero");
+  assertStreamReturn(NULL, rows > 0, NULL, "size of rows need greater zero");
+  assertStreamReturn(NULL, cols > 0, NULL, "size of cols need greater zero");
 
   mat = (_omc_matrix*) malloc(sizeof(_omc_matrix));
-  assertStreamPrint(NULL, NULL != mat, "out of memory");
+  assertStreamReturn(NULL, NULL != mat, NULL, "out of memory");
 
   mat->rows = rows;
   mat->cols = cols;
@@ -231,8 +231,8 @@ _omc_size _omc_getVectorSize(_omc_vector* vec)
  */
 _omc_scalar _omc_getVectorElement(_omc_vector* vec, const _omc_size i)
 {
-  assertStreamPrint(NULL, 0 <= i, "index out of bounds: %d", (int)i);
-  assertStreamPrint(NULL, i < vec->size, "_omc_vector size %d smaller than %d", (int)vec->size, (int)i);
+  assertStreamReturn(NULL, 0 <= i, NAN, "index out of bounds: %d", (int)i);
+  assertStreamReturn(NULL, i < vec->size, NAN, "_omc_vector size %d smaller than %d", (int)vec->size, (int)i);
   return vec->data[i];
 }
 
@@ -246,8 +246,8 @@ _omc_scalar _omc_getVectorElement(_omc_vector* vec, const _omc_size i)
  */
 void _omc_setVectorElement(_omc_vector* vec, const _omc_size i, const _omc_scalar s)
 {
-  assertStreamPrint(NULL, 0 <= i, "index out of bounds: %d", (int)i);
-  assertStreamPrint(NULL, i < vec->size, "_omc_vector size %d smaller than %d", (int)vec->size, (int)i);
+  assertStreamReturn(NULL, 0 <= i, , "index out of bounds: %d", (int)i);
+  assertStreamReturn(NULL, i < vec->size, , "_omc_vector size %d smaller than %d", (int)vec->size, (int)i);
   vec->data[i] = s;
 }
 
@@ -319,10 +319,10 @@ _omc_size _omc_getMatrixSize(_omc_matrix* mat)
  */
 _omc_scalar _omc_getMatrixElement(_omc_matrix* mat, const _omc_size i, const _omc_size j)
 {
-  assertStreamPrint(NULL, 0 <= i, "index i out of bounds: %d", (int)i);
-  assertStreamPrint(NULL, 0 <= j, "index j out of bounds: %d", (int)j);
-  assertStreamPrint(NULL, i < mat->rows, "_omc_matrix rows(%d) too small for %d", (int)mat->rows, (int)i);
-  assertStreamPrint(NULL, j < mat->cols, "_omc_matrix cols(%d) too small for %d", (int)mat->cols, (int)j);
+  assertStreamReturn(NULL, 0 <= i, NAN, "index i out of bounds: %d", (int)i);
+  assertStreamReturn(NULL, 0 <= j, NAN, "index j out of bounds: %d", (int)j);
+  assertStreamReturn(NULL, i < mat->rows, NAN, "_omc_matrix rows(%d) too small for %d", (int)mat->rows, (int)i);
+  assertStreamReturn(NULL, j < mat->cols, NAN, "_omc_matrix cols(%d) too small for %d", (int)mat->cols, (int)j);
   return mat->data[i + j * mat->cols];
 }
 
@@ -337,8 +337,8 @@ _omc_scalar _omc_getMatrixElement(_omc_matrix* mat, const _omc_size i, const _om
  */
 void _omc_setMatrixElement(_omc_matrix* mat, const _omc_size i, const _omc_size j, _omc_scalar s)
 {
-  assertStreamPrint(NULL, i < mat->rows, "_omc_matrix rows(%d) too small for %d", (int)mat->rows, (int)i);
-  assertStreamPrint(NULL, j < mat->cols, "_omc_matrix cols(%d) too small for %d", (int)mat->cols, (int)j);
+  assertStreamReturn(NULL, i < mat->rows, , "_omc_matrix rows(%d) too small for %d", (int)mat->rows, (int)i);
+  assertStreamReturn(NULL, j < mat->cols, , "_omc_matrix cols(%d) too small for %d", (int)mat->cols, (int)j);
   mat->data[i + j * mat->cols] = s;
 }
 
@@ -368,7 +368,7 @@ _omc_vector* _omc_fillVector(_omc_vector* vec, _omc_scalar s)
 {
   _omc_size i;
 
-  assertStreamPrint(NULL, NULL != vec->data, "_omc_vector data is NULL pointer");
+  assertStreamReturn(NULL, NULL != vec->data, NULL, "_omc_vector data is NULL pointer");
   for (i = 0; i < vec->size; ++i)
   {
     vec->data[i] = s;
@@ -387,7 +387,7 @@ _omc_vector* _omc_negateVector(_omc_vector* vec)
 {
   _omc_size i;
 
-  assertStreamPrint(NULL, NULL != vec->data, "_omc_vector data is NULL pointer");
+  assertStreamReturn(NULL, NULL != vec->data, NULL, "_omc_vector data is NULL pointer");
   for (i = 0; i < vec->size; ++i)
   {
     vec->data[i] = -vec->data[i];
@@ -407,7 +407,7 @@ _omc_vector* _omc_multiplyScalarVector(_omc_vector* vec, _omc_scalar s)
 {
   _omc_size i;
 
-  assertStreamPrint(NULL, NULL != vec->data, "_omc_vector data is NULL pointer");
+  assertStreamReturn(NULL, NULL != vec->data, NULL, "_omc_vector data is NULL pointer");
   for (i = 0; i < vec->size; ++i)
   {
     vec->data[i] *= s;
@@ -426,10 +426,10 @@ _omc_vector* _omc_multiplyScalarVector(_omc_vector* vec, _omc_scalar s)
 _omc_vector* _omc_addVector(_omc_vector* dest, const _omc_vector* src)
 {
   _omc_size i;
-  assertStreamPrint(NULL, dest->size == src->size,
+  assertStreamReturn(NULL, dest->size == src->size, NULL,
       "Vectors have not the same size %d != %d", (int)dest->size, (int)src->size);
-  assertStreamPrint(NULL, NULL != dest->data, "vector1 data is NULL pointer");
-  assertStreamPrint(NULL, NULL != src->data, "vector2 data is NULL pointer");
+  assertStreamReturn(NULL, NULL != dest->data, NULL, "vector1 data is NULL pointer");
+  assertStreamReturn(NULL, NULL != src->data, NULL, "vector2 data is NULL pointer");
   for (i = 0; i < dest->size; ++i) {
     dest->data[i] += src->data[i];
   }
@@ -447,9 +447,9 @@ _omc_vector* _omc_addVector(_omc_vector* dest, const _omc_vector* src)
 _omc_vector* _omc_subVector(_omc_vector* dest, const _omc_vector* src)
 {
   _omc_size i;
-  assertStreamPrint(NULL, src->size == dest->size, "Vectors have not the same size %d != %d", (int)src->size, (int)dest->size);
-  assertStreamPrint(NULL, NULL != dest->data, "vector1 data is NULL pointer");
-  assertStreamPrint(NULL, NULL != src->data, "vector2 data is NULL pointer");
+  assertStreamReturn(NULL, src->size == dest->size, NULL, "Vectors have not the same size %d != %d", (int)src->size, (int)dest->size);
+  assertStreamReturn(NULL, NULL != dest->data, NULL, "vector1 data is NULL pointer");
+  assertStreamReturn(NULL, NULL != src->data, NULL, "vector2 data is NULL pointer");
   for (i = 0; i < dest->size; ++i)
   {
     dest->data[i] -= src->data[i];
@@ -469,11 +469,11 @@ _omc_vector* _omc_subVector(_omc_vector* dest, const _omc_vector* src)
 _omc_vector* _omc_addVectorVector(_omc_vector* dest, const _omc_vector* vec1, const _omc_vector* vec2)
 {
   _omc_size i;
-  assertStreamPrint(NULL, vec1->size == vec2->size && dest->size == vec1->size,
+  assertStreamReturn(NULL, vec1->size == vec2->size && dest->size == vec1->size, NULL,
       "Vectors have not the same size %d != %d != %d", (int)dest->size, (int)vec1->size, (int)vec2->size);
-  assertStreamPrint(NULL, NULL != vec1->data, "vector1 data is NULL pointer");
-  assertStreamPrint(NULL, NULL != vec2->data, "vector2 data is NULL pointer");
-  assertStreamPrint(NULL, NULL != dest->data, "destination data is NULL pointer");
+  assertStreamReturn(NULL, NULL != vec1->data, NULL, "vector1 data is NULL pointer");
+  assertStreamReturn(NULL, NULL != vec2->data, NULL, "vector2 data is NULL pointer");
+  assertStreamReturn(NULL, NULL != dest->data, NULL, "destination data is NULL pointer");
   for (i = 0; i < vec1->size; ++i) {
     dest->data[i] = vec1->data[i] + vec2->data[i];
   }
@@ -492,11 +492,11 @@ _omc_vector* _omc_addVectorVector(_omc_vector* dest, const _omc_vector* vec1, co
 _omc_vector* _omc_subVectorVector(_omc_vector* dest, const _omc_vector* vec1, const _omc_vector* vec2)
 {
   _omc_size i;
-  assertStreamPrint(NULL, vec1->size == vec2->size && dest->size == vec1->size,
+  assertStreamReturn(NULL, vec1->size == vec2->size && dest->size == vec1->size, NULL,
       "Vectors have not the same size %d != %d", (int)vec1->size, (int)vec2->size);
-  assertStreamPrint(NULL, NULL != vec1->data, "vector1 data is NULL pointer");
-  assertStreamPrint(NULL, NULL != vec2->data, "vector2 data is NULL pointer");
-  assertStreamPrint(NULL, NULL != dest->data, "destination data is NULL pointer");
+  assertStreamReturn(NULL, NULL != vec1->data, NULL, "vector1 data is NULL pointer");
+  assertStreamReturn(NULL, NULL != vec2->data, NULL, "vector2 data is NULL pointer");
+  assertStreamReturn(NULL, NULL != dest->data, NULL, "destination data is NULL pointer");
   for (i = 0; i < vec1->size; ++i)
   {
     dest->data[i] = vec1->data[i] - vec2->data[i];
@@ -517,9 +517,9 @@ _omc_scalar _omc_scalarProduct(const _omc_vector* vec1, const _omc_vector* vec2)
   _omc_size i;
   _omc_size m = vec1->size, n = vec2->size;
   _omc_scalar result = 0;
-  assertStreamPrint(NULL, m == n, "Vectors size doesn't match to multiply %d != %d ", (int)m, (int)n);
-  assertStreamPrint(NULL, NULL != vec1->data, "vector1 data is NULL pointer");
-  assertStreamPrint(NULL, NULL != vec2->data, "vector2 data is NULL pointer");
+  assertStreamReturn(NULL, m == n, NAN, "Vectors size doesn't match to multiply %d != %d ", (int)m, (int)n);
+  assertStreamReturn(NULL, NULL != vec1->data, NAN, "vector1 data is NULL pointer");
+  assertStreamReturn(NULL, NULL != vec2->data, NAN, "vector2 data is NULL pointer");
   for (i = 0; i < n; ++i)
   {
     result += vec1->data[i] * vec2->data[i];
@@ -537,7 +537,7 @@ _omc_scalar _omc_scalarProduct(const _omc_vector* vec1, const _omc_vector* vec2)
 _omc_scalar _omc_sumVector(const _omc_vector* vec) {
   _omc_size i;
   _omc_scalar sum = 0;
-  assertStreamPrint(NULL, NULL != vec->data, "vector data is NULL pointer");
+  assertStreamReturn(NULL, NULL != vec->data, NAN, "vector data is NULL pointer");
   for (i = 0; i < vec->size; ++i)
   {
     sum += vec->data[i];
@@ -556,7 +556,7 @@ _omc_scalar _omc_sumVector(const _omc_vector* vec) {
 _omc_matrix* _omc_fillMatrix(_omc_matrix* mat, _omc_scalar s) {
   _omc_size i;
   _omc_size size = mat->rows * mat->cols;
-  assertStreamPrint(NULL, NULL != mat->data, "_omc_matrix data is NULL pointer");
+  assertStreamReturn(NULL, NULL != mat->data, NULL, "_omc_matrix data is NULL pointer");
   for (i = 0; i < size; ++i) {
     mat->data[i] = s;
   }
@@ -573,7 +573,7 @@ _omc_matrix* _omc_fillMatrix(_omc_matrix* mat, _omc_scalar s) {
 _omc_matrix* _omc_fillIndentityMatrix(_omc_matrix* mat)
 {
   _omc_size i, min;
-  assertStreamPrint(NULL, NULL != mat->data, "_omc_matrix data is NULL pointer");
+  assertStreamReturn(NULL, NULL != mat->data, NULL, "_omc_matrix data is NULL pointer");
   mat = _omc_fillMatrix(mat, 0);
   min = mat->rows <= mat->cols ? mat->rows : mat->cols;
   for (i = 0; i < min; ++i)
@@ -593,7 +593,7 @@ _omc_matrix* _omc_fillIndentityMatrix(_omc_matrix* mat)
 _omc_matrix* _omc_negateMatrix(_omc_matrix* mat)
 {
   _omc_size i, size = mat->rows * mat->cols;
-  assertStreamPrint(NULL, NULL != mat->data, "_omc_matrix data is NULL pointer");
+  assertStreamReturn(NULL, NULL != mat->data, NULL, "_omc_matrix data is NULL pointer");
   for (i = 0; i < size; ++i) {
     mat->data[i] = -mat->data[i];
   }
@@ -611,7 +611,7 @@ _omc_matrix* _omc_negateMatrix(_omc_matrix* mat)
 _omc_matrix* _omc_multiplyScalarMatrix(_omc_matrix* mat, _omc_scalar s)
 {
   _omc_size i, size = mat->rows * mat->cols;
-  assertStreamPrint(NULL, NULL != mat->data, "_omc_matrix data is NULL pointer");
+  assertStreamReturn(NULL, NULL != mat->data, NULL, "_omc_matrix data is NULL pointer");
   for (i = 0; i < size; ++i)
   {
     mat->data[i] *= s;
@@ -630,11 +630,11 @@ _omc_matrix* _omc_multiplyScalarMatrix(_omc_matrix* mat, _omc_scalar s)
 _omc_matrix* _omc_addMatrixMatrix(_omc_matrix* mat1, _omc_matrix* mat2)
 {
   _omc_size i, j;
-  assertStreamPrint(NULL, mat1->rows == mat2->rows && mat1->cols == mat2->cols,
+  assertStreamReturn(NULL, mat1->rows == mat2->rows && mat1->cols == mat2->cols, NULL,
       "matrixes have not the same size ((%d,%d)!=(%d,%d))",
       (int)mat1->rows, (int)mat1->cols, (int)mat2->rows, (int)mat2->cols);
-  assertStreamPrint(NULL, NULL != mat1->data, "matrix1 data is NULL pointer");
-  assertStreamPrint(NULL, NULL != mat2->data, "matrix2 data is NULL pointer");
+  assertStreamReturn(NULL, NULL != mat1->data, NULL, "matrix1 data is NULL pointer");
+  assertStreamReturn(NULL, NULL != mat2->data, NULL, "matrix2 data is NULL pointer");
   for (i = 0; i < mat1->rows; ++i) {
     for (j = 0; j < mat1->cols; ++j) {
       _omc_setMatrixElement(mat1, i, j,
@@ -656,11 +656,11 @@ _omc_matrix* _omc_addMatrixMatrix(_omc_matrix* mat1, _omc_matrix* mat2)
 _omc_matrix* _omc_subtractMatrixMatrix(_omc_matrix* mat1, _omc_matrix* mat2)
 {
   _omc_size i, j;
-  assertStreamPrint(NULL, mat1->rows == mat2->rows && mat1->cols == mat2->cols,
+  assertStreamReturn(NULL, mat1->rows == mat2->rows && mat1->cols == mat2->cols, NULL,
       "matrixes have not the same size ((%d,%d)!=(%d,%d))",
       (int)mat1->rows, (int)mat1->cols, (int)mat2->rows, (int)mat2->cols);
-  assertStreamPrint(NULL, NULL != mat1->data, "matrix1 data is NULL pointer");
-  assertStreamPrint(NULL, NULL != mat2->data, "matrix2 data is NULL pointer");
+  assertStreamReturn(NULL, NULL != mat1->data, NULL, "matrix1 data is NULL pointer");
+  assertStreamReturn(NULL, NULL != mat2->data, NULL, "matrix2 data is NULL pointer");
   for (i = 0; i < mat1->rows; ++i) {
     for (j = 0; j < mat1->cols; ++j) {
       _omc_setMatrixElement(mat1, i, j,
@@ -683,11 +683,11 @@ _omc_matrix* _omc_multiplyMatrixMatrix(_omc_matrix* mat1, _omc_matrix* mat2)
 {
   _omc_size i, j, k;
   _omc_size l = mat1->rows, m = mat1->cols, n = mat2->cols;
-  assertStreamPrint(NULL, mat1->cols == mat2->rows,
+  assertStreamReturn(NULL, mat1->cols == mat2->rows, NULL,
       "matrixes size doesn't match to multiply"
           "(%d!=%d)", (int)mat1->cols, (int)mat2->rows);
-  assertStreamPrint(NULL, NULL != mat1->data, "matrix1 data is NULL pointer");
-  assertStreamPrint(NULL, NULL != mat2->data, "matrix2 data is NULL pointer");
+  assertStreamReturn(NULL, NULL != mat1->data, NULL, "matrix1 data is NULL pointer");
+  assertStreamReturn(NULL, NULL != mat2->data, NULL, "matrix2 data is NULL pointer");
   for (i = 0; i < l; ++i) {
     for (j = 0; j < n; ++j) {
       for (k = 0; k < m; ++k) {
@@ -716,7 +716,7 @@ void _omc_printVectorWithEquationInfo(_omc_vector* vec, const char* name, const 
   if (!OMC_ACTIVE_STREAM(stream))
     return;
 
-  assertStreamPrint(NULL, NULL != vec->data, "Vector data is NULL pointer");
+  assertStreamReturn(NULL, NULL != vec->data, , "Vector data is NULL pointer");
 
   infoStreamPrint(stream, 1, "%s", name);
   for (i = 0; i < vec->size; ++i)
@@ -740,7 +740,7 @@ void _omc_printVector(_omc_vector* vec, const char* name, const enum OMC_LOG_STR
   if (!OMC_ACTIVE_STREAM(stream))
     return;
 
-  assertStreamPrint(NULL, NULL != vec->data, "Vector data is NULL pointer");
+  assertStreamReturn(NULL, NULL != vec->data, , "Vector data is NULL pointer");
 
   infoStreamPrint(stream, 1, "%s", name);
   for (i = 0; i < vec->size; ++i)
@@ -763,7 +763,7 @@ void _omc_printMatrix(_omc_matrix* mat, const char* name, const enum OMC_LOG_STR
     _omc_size i, j;
     char *buffer = (char*)malloc(sizeof(char)*mat->cols*20);
 
-    assertStreamPrint(NULL, NULL != mat->data, "matrix data is NULL pointer");
+    assertStreamReturn(NULL, NULL != mat->data, , "matrix data is NULL pointer");
 
     infoStreamPrint(stream, 1, "%s", name);
     for (i = 0; i < mat->rows; ++i)
@@ -806,8 +806,8 @@ _omc_scalar _omc_gen_euclideanVectorNorm(const _omc_scalar* vec_data, const _omc
 {
   _omc_size i;
   _omc_scalar result = 0;
-  assertStreamPrint(NULL, vec_size > 0, "Vector size is greater than zero");
-  assertStreamPrint(NULL, NULL != vec_data, "Vector data is NULL pointer");
+  assertStreamReturn(NULL, vec_size > 0, NAN, "Vector size is greater than zero");
+  assertStreamReturn(NULL, NULL != vec_data, NAN, "Vector data is NULL pointer");
   for (i = 0; i < vec_size; i++) {
     result += vec_data[i]*vec_data[i];
   }
@@ -840,8 +840,8 @@ _omc_scalar _omc_maximumVectorNorm(const _omc_vector* vec)
 _omc_scalar _omc_gen_maximumVectorNorm(const _omc_scalar* vec_data, const _omc_size vec_size) {
   _omc_size i;
   _omc_scalar norm;
-  assertStreamPrint(NULL, vec_size > 0, "Vector size is greater the zero");
-  assertStreamPrint(NULL, NULL != vec_data, "Vector data is NULL pointer");
+  assertStreamReturn(NULL, vec_size > 0, NAN, "Vector size is greater the zero");
+  assertStreamReturn(NULL, NULL != vec_data, NAN, "Vector data is NULL pointer");
   norm = fabs(vec_data[0]);
   for (i = 1; i < vec_size; i++)
   {
