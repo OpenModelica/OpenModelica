@@ -1453,7 +1453,6 @@ public
           DAE.REDUCTION(
             DAE.REDUCTIONINFO(
               Function.name(NFBuiltinFuncs.ARRAY_FUNC),
-              Absyn.COMBINE(),
               Type.toDAE(call.ty),
               NONE(),
               fold_id,
@@ -1469,7 +1468,6 @@ public
           DAE.REDUCTION(
             DAE.REDUCTIONINFO(
               Function.name(call.fn),
-              Absyn.COMBINE(),
               Type.toDAE(call.ty),
               Util.applyOption(call.defaultExp, Expression.toDAEValue),
               fold_id,

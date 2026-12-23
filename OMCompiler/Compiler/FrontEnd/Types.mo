@@ -62,7 +62,6 @@ protected type Const = DAE.Const;
 protected type EqualityConstraint = DAE.EqualityConstraint;
 protected type FuncArg = DAE.FuncArg;
 protected type Properties = DAE.Properties;
-protected type TupleConst = DAE.TupleConst;
 protected type Type = DAE.Type;
 protected type Var = DAE.Var;
 
@@ -671,7 +670,7 @@ algorithm
         tp := typeOfValue(v);
         rest := valuesToVars(vs, ids);
       then
-        (DAE.TYPES_VAR(id, DAE.dummyAttrVar, tp, DAE.UNBOUND(), false, NONE()) :: rest);
+        (DAE.TYPES_VAR(id, DAE.dummyAttrVar, tp, DAE.UNBOUND(), false) :: rest);
 
     else
       algorithm
@@ -713,7 +712,7 @@ algorithm
     case Values.ENUM_LITERAL(name = path, index = index)
       algorithm
         path := AbsynUtil.pathPrefix(path);
-      then DAE.T_ENUMERATION(SOME(index), path, {}, {}, {});
+      then DAE.T_ENUMERATION(SOME(index), path, {});
 
     case Values.ARRAY(valueLst = (v :: vs))
       algorithm
@@ -1167,24 +1166,24 @@ algorithm
         v;
 
    case (DAE.T_ENUMERATION(index = SOME(_)),"quantity")
-     then DAE.TYPES_VAR("quantity", DAE.dummyAttrParam,DAE.T_STRING_DEFAULT,DAE.VALBOUND(Values.STRING(""),DAE.BINDING_FROM_DEFAULT_VALUE()),false,NONE());
+     then DAE.TYPES_VAR("quantity", DAE.dummyAttrParam,DAE.T_STRING_DEFAULT,DAE.VALBOUND(Values.STRING(""),DAE.BINDING_FROM_DEFAULT_VALUE()),false);
 
     // Should be bound to the first element of DAE.T_ENUMERATION list higher up in the call chain
     case (DAE.T_ENUMERATION(index = SOME(_)),"min")
-      then DAE.TYPES_VAR("min", DAE.dummyAttrParam,DAE.T_ENUMERATION(SOME(1),Absyn.IDENT(""),{"min,max"},{},{}),DAE.UNBOUND(),false,NONE());
+      then DAE.TYPES_VAR("min", DAE.dummyAttrParam,DAE.T_ENUMERATION(SOME(1),Absyn.IDENT(""),{"min,max"}),DAE.UNBOUND(),false);
 
     // Should be bound to the last element of DAE.T_ENUMERATION list higher up in the call chain
     case (DAE.T_ENUMERATION(index = SOME(_)),"max")
-      then DAE.TYPES_VAR("max", DAE.dummyAttrParam,DAE.T_ENUMERATION(SOME(2),Absyn.IDENT(""),{"min,max"},{},{}),DAE.UNBOUND(),false,NONE());
+      then DAE.TYPES_VAR("max", DAE.dummyAttrParam,DAE.T_ENUMERATION(SOME(2),Absyn.IDENT(""),{"min,max"}),DAE.UNBOUND(),false);
 
     // Should be bound to the last element of DAE.T_ENUMERATION list higher up in the call chain
     case (DAE.T_ENUMERATION(index = SOME(_)),"start")
-      then DAE.TYPES_VAR("start", DAE.dummyAttrParam,DAE.T_BOOL_DEFAULT,DAE.UNBOUND(),false,NONE());
+      then DAE.TYPES_VAR("start", DAE.dummyAttrParam,DAE.T_BOOL_DEFAULT,DAE.UNBOUND(),false);
 
     // Needs to be set to true/false higher up the call chain depending on variability of instance
     case (DAE.T_ENUMERATION(index = SOME(_)),"fixed")
-      then DAE.TYPES_VAR("fixed", DAE.dummyAttrParam,DAE.T_BOOL_DEFAULT,DAE.UNBOUND(),false,NONE());
-    case (DAE.T_ENUMERATION(index = SOME(_)),"enable") then DAE.TYPES_VAR("enable", DAE.dummyAttrParam,DAE.T_BOOL_DEFAULT,DAE.VALBOUND(Values.BOOL(true),DAE.BINDING_FROM_DEFAULT_VALUE()),false,NONE());
+      then DAE.TYPES_VAR("fixed", DAE.dummyAttrParam,DAE.T_BOOL_DEFAULT,DAE.UNBOUND(),false);
+    case (DAE.T_ENUMERATION(index = SOME(_)),"enable") then DAE.TYPES_VAR("enable", DAE.dummyAttrParam,DAE.T_BOOL_DEFAULT,DAE.VALBOUND(Values.BOOL(true),DAE.BINDING_FROM_DEFAULT_VALUE()),false);
   end match;
 end lookupInBuiltin;
 
@@ -1582,83 +1581,10 @@ algorithm
   end match;
 end isVar;
 
-public function propAnyConst "author: LS
-  If PROP_TUPLE, returns true if any of the flags are true"
+public function propAnyConst
   input DAE.Properties inProperties;
-  output DAE.Const outConst;
-algorithm
-  outConst := matchcontinue inProperties
-    local
-      DAE.Const constant_,res;
-      String str;
-      DAE.Properties prop;
-      DAE.TupleConst tconstant_;
-    case DAE.PROP(constFlag = constant_) then constant_;
-    case DAE.PROP_TUPLE(tupleConst = tconstant_)
-      algorithm
-        res := propTupleAnyConst(tconstant_);
-      then
-        res;
-    case prop
-      algorithm
-        true := Flags.isSet(Flags.FAILTRACE);
-        Debug.trace("- prop_any_const failed: ");
-        str := printPropStr(prop);
-        Debug.traceln(str);
-      then
-        fail();
-  end matchcontinue;
+  output DAE.Const outConst = inProperties.constFlag;
 end propAnyConst;
-
-protected function propTupleAnyConst "author: LS
-  Helper function to prop_any_const."
-  input DAE.TupleConst inTupleConst;
-  output DAE.Const outConst;
-algorithm
-  outConst := matchcontinue inTupleConst
-    local
-      DAE.Const c,res;
-      DAE.TupleConst first,const;
-      list<DAE.TupleConst> rest;
-      String str;
-    case DAE.SINGLE_CONST(const = c) then c;
-    case DAE.TUPLE_CONST(tupleConstLst = (first :: _))
-      algorithm
-        DAE.C_CONST() := propTupleAnyConst(first);
-      then
-        DAE.C_CONST();
-    case DAE.TUPLE_CONST(tupleConstLst = (first :: {}))
-      algorithm
-        DAE.C_PARAM() := propTupleAnyConst(first);
-      then
-        DAE.C_PARAM();
-    case DAE.TUPLE_CONST(tupleConstLst = (first :: {}))
-      algorithm
-        DAE.C_VAR() := propTupleAnyConst(first);
-      then
-        DAE.C_VAR();
-    case DAE.TUPLE_CONST(tupleConstLst = (first :: rest))
-      algorithm
-        DAE.C_PARAM() := propTupleAnyConst(first);
-        res := propTupleAnyConst(DAE.TUPLE_CONST(rest));
-      then
-        res;
-    case DAE.TUPLE_CONST(tupleConstLst = (first :: rest))
-      algorithm
-        DAE.C_VAR() := propTupleAnyConst(first);
-        res := propTupleAnyConst(DAE.TUPLE_CONST(rest));
-      then
-        res;
-    case const
-      algorithm
-        true := Flags.isSet(Flags.FAILTRACE);
-        Debug.trace("- prop_tuple_any_const failed: ");
-        str := TypesDump.printTupleConstStr(const);
-        Debug.traceln(str);
-      then
-        fail();
-  end matchcontinue;
-end propTupleAnyConst;
 
 public function isPropArray "Return true if properties contain an array type."
   input DAE.Properties p;
@@ -1670,28 +1596,12 @@ algorithm
   b := isArray(t);
 end isPropArray;
 
-public function propTupleFirstProp
-  "Returns the first property from a tuple's properties or fails."
-  input DAE.Properties inTupleProp;
-  output DAE.Properties outFirstProp;
-protected
-  Type ty;
-  DAE.Const c;
-algorithm
-  DAE.PROP_TUPLE(type_ = DAE.T_TUPLE(types = ty :: _),
-    tupleConst = DAE.TUPLE_CONST(tupleConstLst = DAE.SINGLE_CONST(const = c) :: _)) := inTupleProp;
-  outFirstProp := DAE.PROP(ty, c);
-end propTupleFirstProp;
-
 public function getPropType "author: LS
   Return the Type from Properties."
   input DAE.Properties inProperties;
   output DAE.Type outType;
 algorithm
-  outType := match inProperties
-    case DAE.PROP() then inProperties.type_;
-    case DAE.PROP_TUPLE() then inProperties.type_;
-  end match;
+  outType := inProperties.type_;
 end getPropType;
 
 public function simplifyType
@@ -1861,39 +1771,12 @@ algorithm
       DAE.Exp e_1,e;
       Type t_1,gt,et;
       Const c,c1,c2,c_1;
-      TupleConst tc,tc1,tc2;
-      Properties prop;
     case (e,DAE.PROP(type_ = gt,constFlag = c1),DAE.PROP(type_ = et,constFlag = c2),_)
       algorithm
         (e_1,t_1) := matchType(e, gt, et, printFailtrace);
         c := constAnd(c1, c2);
       then
         (e_1,DAE.PROP(t_1,c));
-    case (e,DAE.PROP_TUPLE(type_ = gt,tupleConst = tc1),DAE.PROP_TUPLE(type_ = et,tupleConst = tc2),_)
-      algorithm
-        (e_1,t_1) := matchType(e, gt, et, printFailtrace);
-        tc := constTupleAnd(tc1, tc2);
-      then
-        (e_1,DAE.PROP_TUPLE(t_1,tc));
-
-    // a single value where a tuple is expected: use the first tuple element
-    case (e,DAE.PROP(type_ = gt),DAE.PROP_TUPLE(),_)
-      algorithm
-        prop := propTupleFirstProp(inExpectedType);
-        (e_1, prop) := matchProp(e, inActualType, prop, printFailtrace);
-        gt := simplifyType(gt);
-        e_1 := DAE.TSUB(e_1, 1, gt);
-      then
-        (e_1, prop);
-
-    case (e,DAE.PROP_TUPLE(),DAE.PROP(),_)
-      algorithm
-        prop as DAE.PROP(type_ = gt) := propTupleFirstProp(inActualType);
-        (e_1, prop) := matchProp(e, prop, inExpectedType, printFailtrace);
-        gt := simplifyType(gt);
-        e_1 := DAE.TSUB(e_1, 1, gt);
-      then
-        (e_1, prop);
 
     case(e, _, _, true)
       algorithm
@@ -2349,7 +2232,7 @@ algorithm
         (e_1,_) := matchType(e,t1,t2,printFailtrace);
         t := simplifyType(t2);
       then
-        (DAE.CALL(Absyn.IDENT("mmc_unbox_record"),{e_1},DAE.CALL_ATTR(t,false,true,false,false,DAE.NO_INLINE(),DAE.NoReturn.RETURNS)),t2);
+        (DAE.CALL(Absyn.IDENT("mmc_unbox_record"),{e_1},DAE.CALL_ATTR(t,false,true,false,false,DAE.NO_INLINE())),t2);
 
   end matchcontinue;
 end typeConvert;
@@ -2462,18 +2345,6 @@ algorithm
   end match;
 end constAnd;
 
-protected function constTupleAnd "Returns the *and* operator of two TupleConsts
-  For now, returns first tuple."
-  input DAE.TupleConst inTupleConst1;
-  input DAE.TupleConst inTupleConst2;
-  output DAE.TupleConst outTupleConst;
-algorithm
-  outTupleConst := match inTupleConst1
-    local TupleConst c1;
-    case c1 then c1;
-  end match;
-end constTupleAnd;
-
 public function boolConst "author: PA
   Creates a Const value from a bool.
   if true, C_CONST,
@@ -2497,19 +2368,11 @@ algorithm
       String ty_str,const_str,res;
       DAE.Type ty;
       DAE.Const const;
-      DAE.TupleConst tconst;
     case DAE.PROP(type_ = ty,constFlag = const)
       algorithm
         ty_str := TypesDump.unparseType(ty);
         const_str := TypesDump.printConstStr(const);
         res := stringAppendList({"DAE.PROP(",ty_str,", ",const_str,")"});
-      then
-        res;
-    case DAE.PROP_TUPLE(type_ = ty,tupleConst = tconst)
-      algorithm
-        ty_str := TypesDump.unparseType(ty);
-        const_str := TypesDump.printTupleConstStr(tconst);
-        res := stringAppendList({"DAE.PROP_TUPLE(",ty_str,", ",const_str,")"});
       then
         res;
   end match;
@@ -2531,7 +2394,7 @@ algorithm
   outExpExpLst := matchcontinue inType
     local
       list<DAE.Exp> exps,tyexps;
-      list<DAE.Var> vars, attrs;
+      list<DAE.Var> vars;
       Type ty;
       list<DAE.Type> tys;
       list<list<DAE.Exp>> explists,explist;
@@ -2545,13 +2408,7 @@ algorithm
     case DAE.T_BOOL(varLst = vars)    then getAllExpsVars(vars);
     // BTH return empty list for clock since it doesn't have attributes
     case DAE.T_CLOCK() then {};
-    case DAE.T_ENUMERATION(literalVarLst = vars, attributeLst = attrs)
-      algorithm
-        exps := getAllExpsVars(vars);
-        tyexps := getAllExpsVars(attrs);
-        exps := listAppend(tyexps, exps);
-      then
-        exps;
+    case DAE.T_ENUMERATION() then {};
     case DAE.T_ARRAY(ty = ty) then getAllExps(ty);
 
     case DAE.T_COMPLEX(varLst = vars) then getAllExpsVars(vars);
@@ -3380,21 +3237,6 @@ algorithm
     else false;
   end match;
 end isFunctionPointer;
-
-public function getAttributes
-  input DAE.Type inType;
-  output list<DAE.Var> outAttributes;
-algorithm
-  outAttributes := match inType
-    case DAE.T_REAL() then inType.varLst;
-    case DAE.T_INTEGER() then inType.varLst;
-    case DAE.T_STRING() then inType.varLst;
-    case DAE.T_BOOL() then inType.varLst;
-    case DAE.T_ENUMERATION() then inType.attributeLst;
-    case DAE.T_SUBTYPE_BASIC() then getAttributes(inType.complexType);
-    else {};
-  end match;
-end getAttributes;
 
 protected function unboxedTypeTraverseHelper<T>
   input DAE.Type ty;

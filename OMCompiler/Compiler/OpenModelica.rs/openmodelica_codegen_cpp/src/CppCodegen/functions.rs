@@ -818,10 +818,6 @@ impl Gen<'_> {
             DAE::Binding::VALBOUND { valBound, .. } => {
                 (ValuesUtil::valueExp(valBound.clone(), None)?, Context::OTHER_CONTEXT)
             }
-            DAE::Binding::EQBOUND {
-                evaluatedExp: Some(val),
-                ..
-            } => (ValuesUtil::valueExp(val.clone(), None)?, fctx),
             DAE::Binding::EQBOUND { exp, .. } => (exp.clone(), fctx),
             DAE::Binding::UNBOUND => return Ok(()),
         };

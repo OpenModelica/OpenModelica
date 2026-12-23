@@ -78,7 +78,7 @@ import Testsuite;
 import UnorderedMap;
 import Util;
 
-type FlowControl = enumeration(NEXT, CONTINUE, BREAK, RETURN, ASSERTION);
+type FlowControl = enumeration(NEXT, BREAK, RETURN, ASSERTION);
 type ArgumentMap = UnorderedMap<InstNode, Expression>;
 
 constant InstContext.Type STATEMENT_CONTEXT = intBitOr(NFInstContext.FUNCTION, NFInstContext.ALGORITHM);
@@ -807,10 +807,6 @@ algorithm
     ctrl := evaluateStatement(s, context);
 
     if ctrl <> FlowControl.NEXT then
-      if ctrl == FlowControl.CONTINUE then
-        ctrl := FlowControl.NEXT;
-      end if;
-
       break;
     end if;
   end for;

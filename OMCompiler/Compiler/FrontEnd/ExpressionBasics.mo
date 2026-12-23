@@ -747,14 +747,7 @@ public function operatorCompare
   input DAE.Operator inOperator2;
   output Integer comp;
 algorithm
-  comp := match (inOperator1,inOperator2)
-    local
-      Absyn.Path p1,p2;
-
-    case (DAE.USERDEFINED(fqName = p1),DAE.USERDEFINED(fqName = p2))
-      then AbsynUtil.pathCompare(p1, p2);
-    else Util.intCompare(valueConstructor(inOperator1), valueConstructor(inOperator2));
-  end match;
+  comp := Util.intCompare(valueConstructor(inOperator1), valueConstructor(inOperator2));
 end operatorCompare;
 
 function compareSubscripts
@@ -1029,7 +1022,6 @@ algorithm
     case DAE.GREATEREQ(_)                              then 53;
     case DAE.EQUAL(_)                                  then 54;
     case DAE.NEQUAL(_)                                 then 55;
-    case DAE.USERDEFINED(path)                         then 56 + stringHashDjb2(AbsynUtil.pathString(path)) ;
     end match;
 end hashOp;
 

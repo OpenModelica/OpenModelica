@@ -404,7 +404,7 @@ protected
 algorithm
   name := Expression.reductionIterName(iter);
   cr := ComponentReferenceBasics.makeCrefIdent(name,DAE.T_INTEGER_DEFAULT,{});
-  backendVar := BackendDAE.VAR(cr, BackendDAE.VARIABLE(), DAE.BIDIR(), DAE.NON_PARALLEL(), DAE.T_INTEGER_DEFAULT, NONE(), NONE(), {}, DAE.emptyElementSource, NONE(), NONE(), NONE(), NONE(), DAE.NON_CONNECTOR(), DAE.NOT_INNER_OUTER(), false, false, false);
+  backendVar := BackendDAE.VAR(cr, BackendDAE.VARIABLE(), DAE.BIDIR(), DAE.NON_PARALLEL(), DAE.T_INTEGER_DEFAULT, NONE(), NONE(), {}, DAE.emptyElementSource, NONE(), NONE(), NONE(), NONE(), DAE.NON_CONNECTOR(), false, false, false);
 end makeIterVariable;
 
 protected function checkEquationSize"author: Frenkel TUD 2010-12
@@ -4188,7 +4188,6 @@ algorithm
       case DAE.STMT_NORETCALL(exp = e) then func(e, extraArg);
       case DAE.STMT_RETURN() then extraArg;
       case DAE.STMT_BREAK() then extraArg;
-      case DAE.STMT_CONTINUE() then extraArg;
 
       else
         algorithm
@@ -6909,7 +6908,6 @@ algorithm
       DAE.ElementSource source;
       Option<SCode.Comment> comment;
       DAE.ConnectorType ct;
-      DAE.VarInnerOuter io;
       Boolean unreplaceable, initNonlinear, encrypted;
       String name;
       Option<BackendDAE.Var> v;
@@ -6918,22 +6916,22 @@ algorithm
     case NONE()
     then (NONE(), inTypeA);
 
-    case SOME(BackendDAE.VAR(cref, varKind, varDirection, varParallelism, varType, SOME(e1), tplExp, instdims, source, attr, ts, hideResult, comment, ct, io, unreplaceable, initNonlinear, encrypted)) algorithm
+    case SOME(BackendDAE.VAR(cref, varKind, varDirection, varParallelism, varType, SOME(e1), tplExp, instdims, source, attr, ts, hideResult, comment, ct, unreplaceable, initNonlinear, encrypted)) algorithm
       (e1_, ext_arg_1) := func(e1, inTypeA);
       (attr_, ext_arg_2) := traverseBackendDAEVarAttr(attr, func, ext_arg_1);
       if referenceEq(e1,e1_) and referenceEq(attr,attr_) then
         v := inVar;
       else
-        v := SOME(BackendDAE.VAR(cref, varKind, varDirection, varParallelism, varType, SOME(e1_), tplExp, instdims, source, attr_, ts, hideResult, comment, ct, io, unreplaceable, initNonlinear, encrypted));
+        v := SOME(BackendDAE.VAR(cref, varKind, varDirection, varParallelism, varType, SOME(e1_), tplExp, instdims, source, attr_, ts, hideResult, comment, ct, unreplaceable, initNonlinear, encrypted));
       end if;
     then (v, ext_arg_2);
 
-    case SOME(BackendDAE.VAR(cref, varKind, varDirection, varParallelism, varType, NONE(), tplExp, instdims, source, attr, ts, hideResult, comment, ct, io, unreplaceable, initNonlinear, encrypted)) algorithm
+    case SOME(BackendDAE.VAR(cref, varKind, varDirection, varParallelism, varType, NONE(), tplExp, instdims, source, attr, ts, hideResult, comment, ct, unreplaceable, initNonlinear, encrypted)) algorithm
       (attr_, ext_arg_2) := traverseBackendDAEVarAttr(attr, func, inTypeA);
       if referenceEq(attr,attr_) then
         v := inVar;
       else
-        v := SOME(BackendDAE.VAR(cref, varKind, varDirection, varParallelism, varType, NONE(), tplExp, instdims, source, attr_, ts, hideResult, comment, ct, io, unreplaceable, initNonlinear, encrypted));
+        v := SOME(BackendDAE.VAR(cref, varKind, varDirection, varParallelism, varType, NONE(), tplExp, instdims, source, attr_, ts, hideResult, comment, ct, unreplaceable, initNonlinear, encrypted));
       end if;
     then (v, ext_arg_2);
 
@@ -8301,7 +8299,6 @@ algorithm
                               {},
                               AvlTreePathFunction.new(),
                               emptyEventInfo(),
-                              {},
                               backendDAEType,
                               {},
                               ei,
@@ -10161,8 +10158,6 @@ algorithm
       then (i1,i2,i3,i4,i5+1,i6,i7,i8);
     case (DAE.NEQUAL(),(i1,i2,i3,i4,i5,i6,i7,i8))
       then (i1,i2,i3,i4,i5+1,i6,i7,i8);
-    case (DAE.USERDEFINED(),(i1,i2,i3,i4,i5,i6,i7,i8))
-      then (i1,i2,i3,i4,i5,i6+1,i7,i8);
     else
     algorithm
       print("not supported operator\n");

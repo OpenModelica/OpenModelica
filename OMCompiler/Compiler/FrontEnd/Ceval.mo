@@ -255,7 +255,6 @@ algorithm
       list<list<Values.Value>> valMatrix;
       SourceInfo info;
       list<String> comp;
-      Absyn.ReductionIterType iterType;
       list<DAE.Subscript> subs;
       list<tuple<String, Option<Variable>>> saved;
 
@@ -772,11 +771,11 @@ algorithm
       then
         v;
 
-    case (env, DAE.REDUCTION(reductionInfo=DAE.REDUCTIONINFO(iterType = iterType, path = path, foldName=foldName, resultName=resultName, foldExp = foldExp, defaultValue = ov, exprType = ty), expr = daeExp, iterators = iterators), impl, msg)
+    case (env, DAE.REDUCTION(reductionInfo=DAE.REDUCTIONINFO(path = path, foldName=foldName, resultName=resultName, foldExp = foldExp, defaultValue = ov, exprType = ty), expr = daeExp, iterators = iterators), impl, msg)
       algorithm
         (valMatrix, names, dims, tys) := cevalReductionIterators(env, iterators, impl, msg,numIter+1);
         // print("Before:\n");print(stringDelimitList(List.map1(List.mapList(valMatrix, ValuesDump.valString), stringDelimitList, ","), "\n") + "\n");
-        valMatrix := makeReductionAllCombinations(valMatrix,iterType);
+        valMatrix := listReverse(List.allCombinations(valMatrix,SOME(100000),Absyn.dummyInfo));
         // print("After:\n");print(stringDelimitList(List.map1(List.mapList(valMatrix, ValuesDump.valString), stringDelimitList, ","), "\n") + "\n");
         // print("Start cevalReduction: " + AbsynUtil.pathString(path) + " " + ExpressionBasics.printExpStr(daeExp) + "\n");
         saved := saveVariables(foldName :: resultName :: names, env);
@@ -788,7 +787,7 @@ algorithm
         end try;
         restoreVariables(saved, env);
         value := Util.getOptionOrDefault(ov, Values.META_FAIL());
-        value := backpatchArrayReduction(path, iterType, value, dims);
+        value := backpatchArrayReduction(path, value, dims);
       then value;
 
     case (_, DAE.EMPTY(), _, _)
@@ -3570,17 +3569,16 @@ algorithm
 end extendFrameForIterators;
 protected function backpatchArrayReduction
   input Absyn.Path path;
-  input Absyn.ReductionIterType iterType;
   input Values.Value inValue;
   input list<Integer> dims;
   output Values.Value outValue;
 algorithm
-  outValue := match (path,iterType,inValue,dims)
+  outValue := match (path,inValue,dims)
     local
       list<Values.Value> vals;
       Values.Value value;
-    case (_,_,value,{_}) then value;
-    case (Absyn.IDENT("array"),Absyn.COMBINE(),Values.ARRAY(valueLst=vals),_)
+    case (_,value,{_}) then value;
+    case (Absyn.IDENT("array"),Values.ARRAY(valueLst=vals),_)
       algorithm
         value := backpatchArrayReduction3(vals,listReverse(dims),ValuesMake.makeArray);
         // print(ValuesDump.valString(value));print("\n");
@@ -3640,17 +3638,6 @@ algorithm
   val := ceval(noVariables(functions), exp, false, Absyn.MSG(Absyn.dummyInfo),0);
   oexp := ValuesUtil.valueExp(val, SOME(exp));
 end cevalSimpleWithFunctionTreeReturnExp;
-
-protected function makeReductionAllCombinations
-  input list<list<Values.Value>> inValMatrix;
-  input Absyn.ReductionIterType rtype;
-  output list<list<Values.Value>> valMatrix;
-algorithm
-  valMatrix := match rtype
-    case Absyn.COMBINE() then listReverse(List.allCombinations(inValMatrix,SOME(100000),Absyn.dummyInfo));
-    case Absyn.THREAD() then listReverse(List.transposeList(inValMatrix));
-  end match;
-end makeReductionAllCombinations;
 
 annotation(__OpenModelica_Interface="frontend");
 end Ceval;

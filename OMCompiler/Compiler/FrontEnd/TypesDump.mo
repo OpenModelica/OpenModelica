@@ -57,7 +57,6 @@ protected type Const = DAE.Const;
 protected type EqualityConstraint = DAE.EqualityConstraint;
 protected type FuncArg = DAE.FuncArg;
 protected type Properties = DAE.Properties;
-protected type TupleConst = DAE.TupleConst;
 protected type Type = DAE.Type;
 protected type Var = DAE.Var;
 
@@ -233,32 +232,6 @@ algorithm
   end match;
 end printConstStr;
 
-public function printTupleConstStr
-  "This function prints a Modelica TupleConst as a string."
-  input DAE.TupleConst inTupleConst;
-  output String outString;
-algorithm
-  outString := match inTupleConst
-    local
-      String cstr,res,res_1;
-      DAE.Const c;
-      list<String> strlist;
-      list<DAE.TupleConst> constlist;
-    case DAE.SINGLE_CONST(const = c)
-      algorithm
-        cstr := printConstStr(c);
-      then
-        cstr;
-    case DAE.TUPLE_CONST(tupleConstLst = constlist)
-      algorithm
-        strlist := List.map(constlist, printTupleConstStr);
-        res := stringDelimitList(strlist, ", ");
-        res_1 := stringAppendList({"(",res,")"});
-      then
-        res_1;
-  end match;
-end printTupleConstStr;
-
 public function printTypeStr "This function prints a textual description of a Modelica type to a string.
   If the type is not one of the primitive types, it simply prints composite."
   input DAE.Type inType;
@@ -290,8 +263,7 @@ algorithm
     case DAE.T_CLOCK(varLst = vars)
       then List.toStringCustom(vars, printVarStr, "Clock", "(", ", ", ")", false);
 
-    case DAE.T_ENUMERATION(literalVarLst = vars)
-      then List.toStringCustom(vars, printVarStr, "Enumeration", "(", ", ", ")", false);
+    case DAE.T_ENUMERATION() then "Enumeration";
 
     case DAE.T_SUBTYPE_BASIC(complexClassType = st, complexType = t, varLst = vars)
       algorithm
@@ -354,29 +326,15 @@ algorithm
       then
         str;
 
-    // AnyType of none
-    case DAE.T_ANYTYPE(anyClassType = NONE())
-      algorithm
-        str := "ANYTYPE()";
-      then
-        str;
-    // AnyType of some
-    case DAE.T_ANYTYPE(anyClassType = SOME(st))
-      algorithm
-        s1 := ClassInfUtil.printStateStr(st);
-        str := "ANYTYPE(" + s1 + ")";
-      then
-        str;
+    case DAE.T_ANYTYPE() then "ANYTYPE()";
 
     case DAE.T_NORETCALL()
       then "()";
 
     // Code
     case DAE.T_CODE(DAE.C_EXPRESSION()) then "$Code(Expression)";
-    case DAE.T_CODE(DAE.C_EXPRESSION_OR_MODIFICATION()) then "$Code(ExpressionOrModification)";
     case DAE.T_CODE(DAE.C_TYPENAME()) then "$Code(TypeName)";
     case DAE.T_CODE(DAE.C_VARIABLENAME()) then "$Code(VariableName)";
-    case DAE.T_CODE(DAE.C_VARIABLENAMES()) then "$Code(VariableName[:])";
 
     // All the other ones we don't handle
     else
@@ -542,25 +500,16 @@ public function printBindingStr "Print a variable binding to a string."
 algorithm
   outString := match inBinding
     local
-      String str,str2,res,v_str,s,str3;
+      String str,str2,res,s,str3;
       Values.Value v;
 
     case DAE.UNBOUND() then "UNBOUND";
-    case DAE.EQBOUND(evaluatedExp = NONE())
+    case DAE.EQBOUND()
       algorithm
         str := ExpressionBasics.printExpStr(inBinding.exp);
         str2 := printConstStr(inBinding.constant_);
         str3 := printBindingSourceStr(inBinding.source);
-        res := stringAppendList({"DAE.EQBOUND(",str,", NONE(), ",str2,", ",str3,")"});
-      then
-        res;
-    case DAE.EQBOUND(evaluatedExp = SOME(v))
-      algorithm
-        str := ExpressionBasics.printExpStr(inBinding.exp);
-        str2 := printConstStr(inBinding.constant_);
-        v_str := ValuesDump.valString(v);
-        str3 := printBindingSourceStr(inBinding.source);
-        res := stringAppendList({"DAE.EQBOUND(",str,", SOME(",v_str,"), ",str2,", ",str3,")"});
+        res := stringAppendList({"DAE.EQBOUND(",str,", ",str2,", ",str3,")"});
       then
         res;
     case DAE.VALBOUND(valBound = v)
@@ -708,11 +657,9 @@ public function printCodeTypeStr
 algorithm
   str := match ct
     case DAE.C_EXPRESSION() then "OpenModelica.Code.Expression";
-    case DAE.C_EXPRESSION_OR_MODIFICATION() then "OpenModelica.Code.ExpressionOrModification";
     case DAE.C_MODIFICATION() then "OpenModelica.Code.Modification";
     case DAE.C_TYPENAME() then "OpenModelica.Code.TypeName";
     case DAE.C_VARIABLENAME() then "OpenModelica.Code.VariableName";
-    case DAE.C_VARIABLENAMES() then "OpenModelica.Code.VariableNames";
     else "TypesDump.printCodeTypeStr failed";
   end match;
 end printCodeTypeStr;

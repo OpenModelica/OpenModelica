@@ -1682,7 +1682,7 @@ algorithm
               algorithm
                 (e2,arg) := func(daebinding.exp, arg);
                 if not referenceEq(daebinding.exp, e2) then
-                  daebinding := DAE.EQBOUND(e2,NONE(),daebinding.constant_,daebinding.source);
+                  daebinding := DAE.EQBOUND(e2,daebinding.constant_,daebinding.source);
                   v.binding := daebinding;
                   changed := true;
                 end if;
@@ -1692,7 +1692,7 @@ algorithm
                 e1 := ValuesUtil.valueExp(daebinding.valBound);
                 (e2,arg) := func(e1, arg);
                 if not referenceEq(e1, e2) then
-                  new_daebinding := DAE.EQBOUND(e2,NONE(),DAE.C_CONST(),daebinding.source);
+                  new_daebinding := DAE.EQBOUND(e2,DAE.C_CONST(),daebinding.source);
                   v.binding := new_daebinding;
                   changed := true;
                 end if;
@@ -1847,8 +1847,6 @@ algorithm
       then
         ();
 
-    case DAE.EXTOBJECTCLASS() then ();
-
     case DAE.ASSERT(condition = e1, message = e2, level = e3)
       algorithm
         (new_e1, arg) := func(e1, arg);
@@ -1959,8 +1957,6 @@ algorithm
       then
         ();
 
-    case DAE.COMMENT()
-      then ();
     else
       algorithm
         Error.addMessage(Error.INTERNAL_ERROR,
@@ -2195,9 +2191,6 @@ algorithm
     case (x as DAE.STMT_BREAK(), extraArg)
       then (x::{},extraArg);
 
-    case (x as DAE.STMT_CONTINUE(), extraArg)
-      then (x::{},extraArg);
-
     // MetaModelica extension. KS
     case (x, _)
       algorithm
@@ -2388,12 +2381,6 @@ algorithm
           stmt::outStmts;
 
       case DAE.STMT_BREAK()
-        algorithm
-          (, extraArg) := func(DAE.ICONST(-1), stmt, extraArg); // Dummy argument, so we can traverse over statements without expressions
-        then
-          stmt::outStmts;
-
-      case DAE.STMT_CONTINUE()
         algorithm
           (, extraArg) := func(DAE.ICONST(-1), stmt, extraArg); // Dummy argument, so we can traverse over statements without expressions
         then
@@ -2614,8 +2601,6 @@ public function splitElements
   output list<DAE.Element> algorithms = {};
   output list<DAE.Element> classAttributes = {};
   output list<DAE.Element> constraints = {};
-  output list<DAE.Element> externalObjects = {};
-  output list<SCode.Comment> comments = {};
 algorithm
   for e in elements loop
     () := match e
@@ -2674,12 +2659,8 @@ algorithm
         algorithm constraints := e :: constraints; then ();
       case DAE.CLASS_ATTRIBUTES()
         algorithm classAttributes := e :: classAttributes; then ();
-      case DAE.EXTOBJECTCLASS()
-        algorithm externalObjects := e :: externalObjects; then ();
       case DAE.COMP()
         algorithm variables := listAppend(e.dAElist, variables); then ();
-      case DAE.COMMENT()
-        algorithm comments := e.cmt :: comments; then ();
 
       else
         algorithm
@@ -2696,7 +2677,6 @@ algorithm
   algorithms := listReverse(algorithms);
   classAttributes := listReverse(classAttributes);
   constraints := listReverse(constraints);
-  externalObjects := listReverse(externalObjects);
 end splitElements;
 
 public function splitComponent
@@ -2704,15 +2684,15 @@ public function splitComponent
   input DAE.Element component;
   output DAEDumpTypes.compWithSplitElements splitComponent;
 protected
-  list<DAE.Element> v, ie, ia, e, a, co, o, ca;
+  list<DAE.Element> v, ie, ia, e, a, co, o;
 protected
   DAEDumpTypes.splitElements split_el;
 algorithm
   splitComponent := match component
     case DAE.COMP()
       algorithm
-        (v, ie, ia, e, a, co, o, ca) := splitElements(component.dAElist);
-        split_el := DAEDumpTypes.SPLIT_ELEMENTS(v, ie, ia, e, a, co, o, ca);
+        (v, ie, ia, e, a, co, o) := splitElements(component.dAElist);
+        split_el := DAEDumpTypes.SPLIT_ELEMENTS(v, ie, ia, e, a, co, o);
       then
         DAEDumpTypes.COMP_WITH_SPLIT(component.ident, split_el, component.comment);
   end match;
@@ -2856,11 +2836,6 @@ algorithm
   exp := match bind
   local DAE.Exp e; Values.Value v;
     case DAE.UNBOUND() then NONE();
-    case DAE.EQBOUND(evaluatedExp = SOME(v))
-      algorithm
-        e := ValuesUtil.valueExp(v);
-      then
-        SOME(e);
     case DAE.EQBOUND(exp = e) then SOME(e);
     case DAE.VALBOUND(valBound=v)
       algorithm
@@ -2920,18 +2895,6 @@ algorithm
       then false;
    end match;
 end funcIsRecord;
-
-public function toDAEInnerOuter
-  input Absyn.InnerOuter ioIn;
-  output DAE.VarInnerOuter ioOut;
-algorithm
-  ioOut := match ioIn
-    case Absyn.INNER() then DAE.INNER();
-    case Absyn.OUTER() then DAE.OUTER();
-    case Absyn.INNER_OUTER() then DAE.INNER_OUTER();
-    case Absyn.NOT_INNER_OUTER() then DAE.NOT_INNER_OUTER();
-  end match;
-end toDAEInnerOuter;
 
 public function getAssertConditionCrefs"gets the crefs of the assert condition.
 author:Waurich 2015-04"

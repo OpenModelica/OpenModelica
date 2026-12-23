@@ -1,4 +1,4 @@
-//! Ranges, reductions, thread iterators and array comprehensions.
+//! Ranges, reductions and array comprehensions.
 
 use super::*;
 
@@ -147,123 +147,11 @@ pub(super) fn emit_range_count(
     Ok(cnt)
 }
 
-/// Run `body` once per iteration of a reduction's iterators: over their
-/// cartesian product (`COMBINE`, first iterator outermost) or with every
-/// iterator advancing together (`THREAD`).
-pub(super) fn emit_red_iteration(
-    ctx: &mut FnCtx,
-    thread: bool,
-    iters: &[&metamodelica::Ref<DAE::ReductionIterator>],
-    body: &mut dyn FnMut(&mut FnCtx) -> Result<()>,
-) -> Result<()> {
-    if thread && iters.len() > 1 {
-        emit_red_thread(ctx, iters, body)
-    } else {
-        emit_red_nest(ctx, iters, body)
-    }
-}
-
-/// `f(u, v)` vectorized over two unknown dimensions becomes
-/// `array(f(x, y) thread for x in u, y in v)`.
-pub(super) fn red_is_thread(info: &DAE::ReductionInfo) -> bool {
-    matches!(info.iterType, Absyn::ReductionIterType::THREAD)
-}
-
-/// One pass advances every iterator once. C's `endLoop` odometer throws when
-/// only some can advance, so unequal lengths are a runtime error — checked up
-/// front here, which leaves one counter to drive them all.
-fn emit_red_thread(
-    ctx: &mut FnCtx,
-    iters: &[&metamodelica::Ref<DAE::ReductionIterator>],
-    body: &mut dyn FnMut(&mut FnCtx) -> Result<()>,
-) -> Result<()> {
-    use we::Instruction as I;
-    let saved: Vec<(String, Option<(u32, SigTy)>)> = iters
-        .iter()
-        .map(|i| (i.id.to_string(), ctx.locals.get(i.id.as_str()).cloned()))
-        .collect();
-    let mut binds = Vec::with_capacity(iters.len());
-    for iter in iters {
-        binds.push(bind_thread_iter(ctx, iter)?);
-    }
-    let n = binds[0].count;
-    if binds.len() > 1 {
-        return crate::Codegen::lower::unsupported("a threaded reduction over several iterators");
-    }
-    let k = ctx.alloc_temp(WTy::I32);
-    ctx.emit(I::I32Const(0));
-    ctx.emit(I::LocalSet(k));
-    ctx.emit(I::Block(we::BlockType::Empty));
-    ctx.emit(I::Loop(we::BlockType::Empty));
-    ctx.emit(I::LocalGet(k));
-    ctx.emit(I::LocalGet(n));
-    ctx.emit(I::I32GeS);
-    ctx.emit(I::BrIf(1));
-    emit_red_thread_guarded(ctx, iters, body)?;
-    for b in &binds {
-        ctx.emit(I::LocalGet(b.it));
-        ctx.emit(I::LocalGet(b.step_l));
-        ctx.emit(I::I32Add);
-        ctx.emit(I::LocalSet(b.it));
-    }
-    ctx.emit(I::LocalGet(k));
-    ctx.emit(I::I32Const(1));
-    ctx.emit(I::I32Add);
-    ctx.emit(I::LocalSet(k));
-    ctx.emit(I::Br(0));
-    ctx.emit(I::End); // loop
-    ctx.emit(I::End); // block
-    for (name, prev) in saved {
-        restore_local(ctx, &name, prev);
-    }
-    Ok(())
-}
-
-/// Loop state for one iterator of a [`emit_red_thread`] pass.
-struct ThreadIter {
-    it: u32,
-    step_l: u32,
-    count: u32,
-}
-
-/// Bind one `THREAD` iterator ahead of the loop: its iterator local and length.
-fn bind_thread_iter(ctx: &mut FnCtx, iter: &metamodelica::Ref<DAE::ReductionIterator>) -> Result<ThreadIter> {
-    if let DAE::Exp::RANGE { start, step, stop, .. } = &*iter.exp {
-        let (it, step_l, stop_l) = emit_range_iter(ctx, &iter.id, start, step, stop)?;
-        // `it` still holds `start`.
-        let count = emit_range_count_locals(ctx, it, step_l, stop_l);
-        return Ok(ThreadIter { it, step_l, count });
-    }
-    crate::Codegen::lower::unsupported("a threaded reduction over a non-range iterator")
-}
-
-/// The `THREAD` body, run under every iterator's `guardExp`.
-fn emit_red_thread_guarded(
-    ctx: &mut FnCtx,
-    iters: &[&metamodelica::Ref<DAE::ReductionIterator>],
-    body: &mut dyn FnMut(&mut FnCtx) -> Result<()>,
-) -> Result<()> {
-    let Some((iter, rest)) = iters.split_first() else {
-        return body(ctx);
-    };
-    match &iter.guardExp {
-        Some(guard) => {
-            let w = compile_exp(ctx, guard)?;
-            coerce(ctx, w, WTy::I32);
-            ctx.emit(we::Instruction::If(we::BlockType::Empty));
-            emit_red_thread_guarded(ctx, rest, body)?;
-            ctx.emit(we::Instruction::End);
-            Ok(())
-        }
-        None => emit_red_thread_guarded(ctx, rest, body),
-    }
-}
-
 /// Emit nested `for` loops over the given iterators (the first is the
 /// outermost), running `body` at the innermost point. An iterator is either an
 /// Integer range or an array expression (`for x in v`, C's non-`RANGE` arm of
 /// `daeExpReduction`). Relative branch depths make the nesting compose.
-fn emit_red_nest(
+pub(super) fn emit_red_nest(
     ctx: &mut FnCtx,
     iters: &[&metamodelica::Ref<DAE::ReductionIterator>],
     body: &mut dyn FnMut(&mut FnCtx) -> Result<()>,
@@ -312,29 +200,6 @@ fn emit_red_guarded(
     }
 }
 
-/// `max(0, (stop - start)/step + 1)`, in a fresh local, from locals holding a
-/// range's start, step and stop.
-fn emit_range_count_locals(ctx: &mut FnCtx, start: u32, step_l: u32, stop_l: u32) -> u32 {
-    use we::Instruction as I;
-    let cnt = ctx.alloc_temp(WTy::I32);
-    ctx.emit(I::LocalGet(stop_l));
-    ctx.emit(I::LocalGet(start));
-    ctx.emit(I::I32Sub);
-    ctx.emit(I::LocalGet(step_l));
-    ctx.emit(I::I32DivS);
-    ctx.emit(I::I32Const(1));
-    ctx.emit(I::I32Add);
-    ctx.emit(I::LocalSet(cnt));
-    ctx.emit(I::I32Const(0));
-    ctx.emit(I::LocalGet(cnt));
-    ctx.emit(I::LocalGet(cnt));
-    ctx.emit(I::I32Const(0));
-    ctx.emit(I::I32LtS);
-    ctx.emit(I::Select);
-    ctx.emit(I::LocalSet(cnt));
-    cnt
-}
-
 /// Lower an iterator reduction over Integer ranges or arrays. The folding forms
 /// `sum/product/min/max(expr for i in A, j in B, ...)` (`foldExp` present) build
 /// `acc = default; for i,j,... { acc = foldExp(acc, expr) }`, where `foldExp`
@@ -352,7 +217,6 @@ pub(super) fn compile_reduction(
     if iters.is_empty() {
         return Err("Codegen: reduction with no iterators");
     }
-    let thread = red_is_thread(info);
 
     if let Some(fold) = &info.foldExp {
         // Folding reduction. `info.exprType` is the accumulator type.
@@ -371,7 +235,7 @@ pub(super) fn compile_reduction(
             .insert(info.foldName.to_string(), (foldval, elem_sty.clone()));
         emit_value_const(ctx, default, elem_wty)?;
         ctx.emit(we::Instruction::LocalSet(acc));
-        emit_red_iteration(ctx, thread, &iters, &mut |ctx| {
+        emit_red_nest(ctx, &iters, &mut |ctx| {
             let w = compile_exp(ctx, expr)?;
             coerce(ctx, w, elem_wty);
             ctx.emit(we::Instruction::LocalSet(foldval));

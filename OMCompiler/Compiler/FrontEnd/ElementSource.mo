@@ -326,7 +326,6 @@ algorithm
     case DAE.ALGORITHM() then element.source;
     case DAE.INITIALALGORITHM() then element.source;
     case DAE.COMP() then element.source;
-    case DAE.EXTOBJECTCLASS() then element.source;
     case DAE.ASSERT() then element.source;
     case DAE.INITIAL_ASSERT() then element.source;
     case DAE.TERMINATE() then element.source;

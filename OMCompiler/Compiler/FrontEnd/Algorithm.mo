@@ -72,10 +72,7 @@ protected import ExpressionBasics;
 public function makeAssignment
 "This function creates an `DAE.STMT_ASSIGN\' construct, and checks that the
   assignment is semantically valid, which means that the component
-  being assigned is not constant, and that the types match.
-  LS: Added call to getPropType and isPropAnyConst instead of
-  having PROP in the rules. Otherwise rules must be repeated because of
-  combinations with PROP_TUPLE"
+  being assigned is not constant, and that the types match."
   input DAE.Exp inExp1;
   input DAE.Properties inProperties2;
   input DAE.Exp inExp3;
@@ -403,7 +400,6 @@ algorithm
     case DAE.STMT_NORETCALL(source=source) then source;
     case DAE.STMT_RETURN(source=source) then source;
     case DAE.STMT_BREAK(source=source) then source;
-    case DAE.STMT_CONTINUE(source=source) then source;
     else
       algorithm
         Error.addMessage(Error.INTERNAL_ERROR, {"Algorithm.getStatementSource"});

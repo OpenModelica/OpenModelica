@@ -134,7 +134,6 @@ algorithm
       Absyn.ForIterators aiters;
       DAE.Type ty;
       DAE.Dimensions dims;
-      Absyn.ReductionIterType iterType;
 
     case DAE.ICONST(integer = i) then Absyn.INTEGER(i);
     case DAE.RCONST(real = r)
@@ -269,13 +268,13 @@ algorithm
     then Absyn.CALL(Absyn.CREF_IDENT("size",{}),Absyn.FUNCTIONARGS({ae1,ae2},{}));
     */
 
-    case DAE.REDUCTION(reductionInfo=DAE.REDUCTIONINFO(iterType=iterType,path=path),expr=e1,iterators=riters)
+    case DAE.REDUCTION(reductionInfo=DAE.REDUCTIONINFO(path=path),expr=e1,iterators=riters)
       algorithm
       //print("unelab of reduction not impl. yet");
       acref := AbsynUtil.pathToCref(path);
       ae1 := unelabExp(e1);
       aiters := List.map(riters, unelabReductionIterator);
-      then Absyn.CALL(acref, Absyn.FOR_ITER_FARG(ae1, iterType, aiters),{});
+      then Absyn.CALL(acref, Absyn.FOR_ITER_FARG(ae1, Absyn.COMBINE(), aiters),{});
 
     else
       algorithm
@@ -938,7 +937,6 @@ algorithm
     case DAE.GREATEREQ() then inOp;
     case DAE.EQUAL() then inOp;
     case DAE.NEQUAL() then inOp;
-    case DAE.USERDEFINED() then inOp;
     else
       algorithm
         true := Flags.isSet(Flags.FAILTRACE);
@@ -2194,7 +2192,7 @@ algorithm
     case DAE.SCONST() then DAE.T_STRING_DEFAULT;
     case DAE.BCONST() then DAE.T_BOOL_DEFAULT;
     case DAE.CLKCONST() then DAE.T_CLOCK_DEFAULT;
-    case DAE.ENUM_LITERAL(name = p, index=i) then DAE.T_ENUMERATION(SOME(i), p, {}, {}, {});
+    case DAE.ENUM_LITERAL(name = p, index=i) then DAE.T_ENUMERATION(SOME(i), p, {});
     case DAE.CREF(ty = tp) then tp;
     case DAE.BINARY(operator = op) then typeofOp(op);
     case DAE.UNARY(operator = op) then typeofOp(op);
@@ -2311,7 +2309,6 @@ algorithm
     case DAE.GREATEREQ(ty = t) then t;
     case DAE.EQUAL(ty = t) then t;
     case DAE.NEQUAL(ty = t) then t;
-    case DAE.USERDEFINED() then DAE.T_UNKNOWN_DEFAULT;
   end match;
 end typeofOp;
 
@@ -3801,7 +3798,7 @@ protected
   Type tp;
 algorithm
   tp := typeof(e1);
-  outExp := DAE.CALL(Absyn.IDENT("max"),{e1,e2},DAE.CALL_ATTR(tp,false,true,false,false,DAE.NO_INLINE(),DAE.NoReturn.RETURNS));
+  outExp := DAE.CALL(Absyn.IDENT("max"),{e1,e2},DAE.CALL_ATTR(tp,false,true,false,false,DAE.NO_INLINE()));
 end expMaxScalar;
 
 public function expOptMaxScalar
@@ -3828,7 +3825,7 @@ protected
   Type tp;
 algorithm
   tp := typeof(e1);
-  outExp := DAE.CALL(Absyn.IDENT("min"),{e1,e2},DAE.CALL_ATTR(tp, false, true, false, false, DAE.NO_INLINE(), DAE.NoReturn.RETURNS));
+  outExp := DAE.CALL(Absyn.IDENT("min"),{e1,e2},DAE.CALL_ATTR(tp, false, true, false, false, DAE.NO_INLINE()));
 end expMinScalar;
 
 public function expOptMinScalar
@@ -4404,7 +4401,7 @@ public function makeVar "Creates a Var given a name and Type"
   output DAE.Var v;
   annotation(__OpenModelica_EarlyInline = true);
 algorithm
-  v := DAE.TYPES_VAR(name, DAE.dummyAttrVar, tp, DAE.UNBOUND(), false, NONE());
+  v := DAE.TYPES_VAR(name, DAE.dummyAttrVar, tp, DAE.UNBOUND(), false);
 end makeVar;
 
 public function replaceExpTpl
@@ -8997,7 +8994,7 @@ public function makeBuiltinCall
   output DAE.Exp call;
   annotation(__OpenModelica_EarlyInline = true);
 algorithm
-  call := DAE.CALL(Absyn.IDENT(name),args,DAE.CALL_ATTR(result_type,false,true,isImpure,false,DAE.NO_INLINE(),DAE.NoReturn.RETURNS));
+  call := DAE.CALL(Absyn.IDENT(name),args,DAE.CALL_ATTR(result_type,false,true,isImpure,false,DAE.NO_INLINE()));
 end makeBuiltinCall;
 
 public function makePureBuiltinCall
@@ -9410,7 +9407,6 @@ algorithm
     case DAE.GREATEREQ() then 1;
     case DAE.EQUAL() then 1;
     case DAE.NEQUAL() then 1;
-    case DAE.USERDEFINED() then 100;
     else
       algorithm
         Error.addMessage(Error.INTERNAL_ERROR,{"Expression.opWCET failed"});

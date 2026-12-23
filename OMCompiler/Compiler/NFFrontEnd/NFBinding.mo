@@ -573,7 +573,6 @@ public
   algorithm
     binding := DAE.EQBOUND(
       Expression.toDAE(exp),
-      NONE(),
       Variability.variabilityToDAEConst(var),
       DAE.BINDING_FROM_DEFAULT_VALUE() // TODO: revise this.
     );

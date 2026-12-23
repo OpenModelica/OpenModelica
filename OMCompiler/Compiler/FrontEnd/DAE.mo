@@ -99,13 +99,6 @@ public uniontype VarVisibility
   record PROTECTED "protected variables" end PROTECTED;
 end VarVisibility;
 
-public uniontype VarInnerOuter
-  record INNER           "an inner prefix"       end INNER;
-  record OUTER           "an outer prefix"       end OUTER;
-  record INNER_OUTER     "an inner outer prefix" end INNER_OUTER;
-  record NOT_INNER_OUTER "no inner outer prefix" end NOT_INNER_OUTER;
-end VarInnerOuter;
-
 uniontype ElementSource "gives information about the origin of the element"
   record SOURCE
     SourceInfo info "the line and column numbers of the equations and algorithms this element came from";
@@ -121,10 +114,6 @@ end ElementSource;
 public constant ElementSource emptyElementSource = SOURCE(Absyn.dummyInfo,{},NOCOMPPRE(),{},{},{},{});
 
 public uniontype SymbolicOperation
-  record FLATTEN "From one equation/statement to an element"
-    SCode.Equation scode;
-    Option<Element> dae;
-  end FLATTEN;
   record SIMPLIFY "Before and after expression is equivalent"
     EquationExp before;
     EquationExp after;
@@ -167,7 +156,6 @@ public uniontype SymbolicOperation
   end LINEAR_SOLVED;
   record NEW_DUMMY_DER "Introduced a dummy derivative (from index reduction)"
     ComponentRef chosen;
-    list<ComponentRef> candidates;
   end NEW_DUMMY_DER;
   record OP_RESIDUAL "Converted the equation into residual form, to use nonlinear equation solvers 0=e (0=e1-e2)"
     Exp e1;
@@ -327,11 +315,6 @@ public uniontype Element
     Option<SCode.Comment> comment;
   end COMP;
 
-  record EXTOBJECTCLASS "The 'class' of an external object"
-    Absyn.Path path "className of external object";
-    ElementSource source "the origin of the component/equation/algorithm" ;
-  end EXTOBJECTCLASS;
-
   record ASSERT " The Modelica builtin assert"
     Exp condition;
     Exp message;
@@ -385,13 +368,8 @@ public uniontype Element
     ClassAttributes classAttrs;
   end CLASS_ATTRIBUTES;
 
-  record COMMENT
-    SCode.Comment cmt "Functions store the inherited class annotations in the DAE";
-  end COMMENT;
-
 end Element;
 
-public constant Type T_ASSERTIONLEVEL = T_ENUMERATION(NONE(), Absyn.FULLYQUALIFIED(Absyn.IDENT("AssertionLevel")), {"warning","error"}, {}, {});
 public constant Exp ASSERTIONLEVEL_WARNING = ENUM_LITERAL(Absyn.QUALIFIED("AssertionLevel",Absyn.IDENT("warning")),1);
 public constant Exp ASSERTIONLEVEL_ERROR = ENUM_LITERAL(Absyn.QUALIFIED("AssertionLevel",Absyn.IDENT("error")),2);
 
@@ -483,9 +461,6 @@ end derivativeCond;
 
 public
 uniontype StartOrigin "where the start attribute of a variable was set"
-  record UNDEFINED_ORIGIN end UNDEFINED_ORIGIN;
-  record TYPE_ORIGIN "start set by the type's default" end TYPE_ORIGIN;
-  record BINDING_ORIGIN "start set by a modifier" end BINDING_ORIGIN;
   record CONFIDENCE
     Integer actual "parameter-followed confidence per MLS 8.6.2, lower = stronger";
     Integer raw "confidence of the start attribute itself, used as tie-break";
@@ -784,10 +759,6 @@ uniontype Statement "There are four kinds of statements:
     ElementSource source "the origin of the component/equation/algorithm" ;
   end STMT_BREAK;
 
-  record STMT_CONTINUE
-    ElementSource source "the origin of the component/equation/algorithm" ;
-  end STMT_CONTINUE;
-
   record STMT_ARRAY_INIT "For function initialization"
     String name;
     Type ty;
@@ -826,7 +797,6 @@ uniontype Var "- Variables"
                                    e.g. record A = B(k=exp). here the modification 'exp' is a binding from outside. We need
                                    this infor to correctly generate default constructors at codegen time. This binding exp
                                    will have to be supplied from outside for a default constructor of the owner record type";
-    Option<Const> constOfForIteratorRange "the constant-ness of the range if this is a for iterator, NONE() if is NOT a for iterator";
   end TYPES_VAR;
 end Var;
 
@@ -845,7 +815,6 @@ end Attributes;
 public
 constant Attributes dummyAttrVar   = ATTR(NON_CONNECTOR(), SCode.NON_PARALLEL(), SCode.VAR(),   Absyn.BIDIR(), Absyn.NOT_INNER_OUTER(), SCode.PUBLIC());
 constant Attributes dummyAttrParam = ATTR(NON_CONNECTOR(), SCode.NON_PARALLEL(), SCode.PARAM(), Absyn.BIDIR(), Absyn.NOT_INNER_OUTER(), SCode.PUBLIC());
-constant Attributes dummyAttrConst = ATTR(NON_CONNECTOR(), SCode.NON_PARALLEL(), SCode.CONST(), Absyn.BIDIR(), Absyn.NOT_INNER_OUTER(), SCode.PUBLIC());
 constant Attributes dummyAttrInput = ATTR(NON_CONNECTOR(), SCode.NON_PARALLEL(), SCode.VAR(),   Absyn.INPUT(), Absyn.NOT_INNER_OUTER(), SCode.PUBLIC());
 
 public uniontype BindingSource "where this binding came from: either default binding or start value"
@@ -861,7 +830,6 @@ uniontype Binding
 
   record EQBOUND
     Exp exp;
-    Option<Values.Value> evaluatedExp;
     Const constant_;
     BindingSource source;
   end EQBOUND;
@@ -883,8 +851,8 @@ constant Type T_INTEGER_DEFAULT     = T_INTEGER({});
 constant Type T_STRING_DEFAULT      = T_STRING({});
 constant Type T_BOOL_DEFAULT        = T_BOOL({});
 constant Type T_CLOCK_DEFAULT       = T_CLOCK({});
-constant Type T_ENUMERATION_DEFAULT = T_ENUMERATION(NONE(), Absyn.IDENT(""), {}, {}, {});
-constant Type T_ANYTYPE_DEFAULT     = T_ANYTYPE(NONE());
+constant Type T_ENUMERATION_DEFAULT = T_ENUMERATION(NONE(), Absyn.IDENT(""), {});
+constant Type T_ANYTYPE_DEFAULT     = T_ANYTYPE();
 constant Type T_UNKNOWN_DEFAULT     = T_UNKNOWN();
 constant Type T_NORETCALL_DEFAULT   = T_NORETCALL();
 constant Type T_COMPLEX_DEFAULT     = T_COMPLEX(ClassInf.UNKNOWN(Absyn.IDENT("")), {}, NONE()) "default complex with unknown CiState";
@@ -917,8 +885,6 @@ public uniontype Type "models the different front-end and back-end types"
     Option<Integer> index "the enumeration value index, SOME for element, NONE() for type" ;
     Absyn.Path path "enumeration path" ;
     list<String> names "names" ;
-    list<Var> literalVarLst;
-    list<Var> attributeLst;
   end T_ENUMERATION;
 
   record T_ARRAY
@@ -975,7 +941,6 @@ public uniontype Type "models the different front-end and back-end types"
   end T_CODE;
 
   record T_ANYTYPE
-    Option<ClassInf.State> anyClassType "anyClassType - used for generic types. When class state present the type is assumed to be a complex type which has that restriction.";
   end T_ANYTYPE;
 
   record T_METABOXED "A boxed value, e.g. an argument of a function reference"
@@ -992,9 +957,6 @@ public uniontype CodeType
   record C_EXPRESSION
   end C_EXPRESSION;
 
-  record C_EXPRESSION_OR_MODIFICATION
-  end C_EXPRESSION_OR_MODIFICATION;
-
   record C_MODIFICATION
   end C_MODIFICATION;
 
@@ -1003,26 +965,17 @@ public uniontype CodeType
 
   record C_VARIABLENAME
   end C_VARIABLENAME;
-
-  record C_VARIABLENAMES "Array of VariableName"
-  end C_VARIABLENAMES;
 end CodeType;
 
-public constant FunctionAttributes FUNCTION_ATTRIBUTES_BUILTIN = FUNCTION_ATTRIBUTES(NO_INLINE(),false,Purity.PURE,false,FUNCTION_BUILTIN(NONE(), false),FP_NON_PARALLEL(),NoReturn.RETURNS);
-public constant FunctionAttributes FUNCTION_ATTRIBUTES_DEFAULT = FUNCTION_ATTRIBUTES(DEFAULT_INLINE(),false,Purity.PURE,false,FUNCTION_NOT_BUILTIN(),FP_NON_PARALLEL(),NoReturn.RETURNS);
-public constant FunctionAttributes FUNCTION_ATTRIBUTES_IMPURE = FUNCTION_ATTRIBUTES(NO_INLINE(),false,Purity.IMPURE,false,FUNCTION_NOT_BUILTIN(),FP_NON_PARALLEL(),NoReturn.RETURNS);
-public constant FunctionAttributes FUNCTION_ATTRIBUTES_BUILTIN_IMPURE = FUNCTION_ATTRIBUTES(NO_INLINE(),false,Purity.IMPURE,false,FUNCTION_BUILTIN(NONE(), false),FP_NON_PARALLEL(),NoReturn.RETURNS);
+public constant FunctionAttributes FUNCTION_ATTRIBUTES_BUILTIN = FUNCTION_ATTRIBUTES(NO_INLINE(),false,Purity.PURE,false,FUNCTION_BUILTIN(NONE(), false),FP_NON_PARALLEL());
+public constant FunctionAttributes FUNCTION_ATTRIBUTES_DEFAULT = FUNCTION_ATTRIBUTES(DEFAULT_INLINE(),false,Purity.PURE,false,FUNCTION_NOT_BUILTIN(),FP_NON_PARALLEL());
+public constant FunctionAttributes FUNCTION_ATTRIBUTES_BUILTIN_IMPURE = FUNCTION_ATTRIBUTES(NO_INLINE(),false,Purity.IMPURE,false,FUNCTION_BUILTIN(NONE(), false),FP_NON_PARALLEL());
 
 public type Purity = enumeration(
   PURE,      // Function with pure prefix
   IMPURE,    // Function with impure prefix
   UNDEFINED, // Function with neither pure nor impure prefix
   OM_IMPURE  // Function with __OpenModelica_Impure=true annotation (only used by the OF)
-);
-
-public type NoReturn = enumeration(
-  RETURNS,  // The function may return normally to its caller
-  NORETURN  // The function never returns normally (always fails, e.g. via fail(), assert(false) or terminate)
 );
 
 public
@@ -1034,7 +987,6 @@ uniontype FunctionAttributes
     Boolean isFunctionPointer "if the function is a local variable";
     FunctionBuiltin isBuiltin;
     FunctionParallelism functionParallelism;
-    NoReturn noReturn "whether the function ever returns normally";
   end FUNCTION_ATTRIBUTES;
 end FunctionAttributes;
 
@@ -1115,38 +1067,14 @@ uniontype Const "The degree of constantness of an expression is determined by th
 end Const;
 
 public
-uniontype TupleConst "A tuple is added to the Types. This is used by functions whom returns multiple arguments.
-  Used by split_props
-  - Tuple constants"
-  record SINGLE_CONST
-    Const const;
-  end SINGLE_CONST;
-
-  record TUPLE_CONST
-    list<TupleConst> tupleConstLst;
-  end TUPLE_CONST;
-
-end TupleConst;
-
-public
-uniontype Properties "P.R 1.1 for multiple return arguments from functions,
-    one constant flag for each return argument.
-
-  The datatype `Properties\' contain information about an
+uniontype Properties "The datatype `Properties\' contain information about an
     expression.  The properties are created by analyzing the
     expressions.
   - Expression properties"
   record PROP
     Type type_ "type" ;
-    Const constFlag "constFlag; if the type is a tuple, each element
-                  have a const flag." ;
+    Const constFlag "constFlag" ;
   end PROP;
-
-  record PROP_TUPLE
-    Type type_;
-    TupleConst tupleConst "tupleConst; The elements might be
-                  tuple themselfs." ;
-  end PROP_TUPLE;
 
 end Properties;
 
@@ -1389,15 +1317,13 @@ end Exp;
 public constant Exp PI = RCONST(3.1415926535897932384626433832795028841971693993751058);
 
 
-public constant CallAttributes callAttrBuiltinBool = CALL_ATTR(T_BOOL_DEFAULT,false,true,false,false,NO_INLINE(),NoReturn.RETURNS);
-public constant CallAttributes callAttrBuiltinInteger = CALL_ATTR(T_INTEGER_DEFAULT,false,true,false,false,NO_INLINE(),NoReturn.RETURNS);
-public constant CallAttributes callAttrBuiltinReal = CALL_ATTR(T_REAL_DEFAULT,false,true,false,false,NO_INLINE(),NoReturn.RETURNS);
-public constant CallAttributes callAttrBuiltinString = CALL_ATTR(T_STRING_DEFAULT,false,true,false,false,NO_INLINE(),NoReturn.RETURNS);
-public constant CallAttributes callAttrBuiltinOther = CALL_ATTR(T_UNKNOWN_DEFAULT,false,true,false,false,NO_INLINE(),NoReturn.RETURNS);
-public constant CallAttributes callAttrBuiltinImpureBool = CALL_ATTR(T_BOOL_DEFAULT,false,true,true,false,NO_INLINE(),NoReturn.RETURNS);
-public constant CallAttributes callAttrBuiltinImpureInteger = CALL_ATTR(T_INTEGER_DEFAULT,false,true,true,false,NO_INLINE(),NoReturn.RETURNS);
-public constant CallAttributes callAttrBuiltinImpureReal = CALL_ATTR(T_REAL_DEFAULT,false,true,true,false,NO_INLINE(),NoReturn.RETURNS);
-public constant CallAttributes callAttrBuiltinImpureString = CALL_ATTR(T_STRING_DEFAULT,false,true,true,false,NO_INLINE(),NoReturn.RETURNS);
+public constant CallAttributes callAttrBuiltinBool = CALL_ATTR(T_BOOL_DEFAULT,false,true,false,false,NO_INLINE());
+public constant CallAttributes callAttrBuiltinReal = CALL_ATTR(T_REAL_DEFAULT,false,true,false,false,NO_INLINE());
+public constant CallAttributes callAttrBuiltinString = CALL_ATTR(T_STRING_DEFAULT,false,true,false,false,NO_INLINE());
+public constant CallAttributes callAttrBuiltinOther = CALL_ATTR(T_UNKNOWN_DEFAULT,false,true,false,false,NO_INLINE());
+public constant CallAttributes callAttrBuiltinImpureBool = CALL_ATTR(T_BOOL_DEFAULT,false,true,true,false,NO_INLINE());
+public constant CallAttributes callAttrBuiltinImpureReal = CALL_ATTR(T_REAL_DEFAULT,false,true,true,false,NO_INLINE());
+public constant CallAttributes callAttrBuiltinImpureString = CALL_ATTR(T_STRING_DEFAULT,false,true,true,false,NO_INLINE());
 
 public
 uniontype CallAttributes
@@ -1408,14 +1334,12 @@ uniontype CallAttributes
     Boolean isImpure "if the function has prefix *impure* is true, else false";
     Boolean isFunctionPointerCall;
     InlineType inlineType;
-    NoReturn noReturn "whether the called function ever returns normally";
   end CALL_ATTR;
 end CallAttributes;
 
 public uniontype ReductionInfo
   record REDUCTIONINFO "A separate uniontype containing the information not required by traverseExp, etc"
     Absyn.Path path "array, sum,..";
-    Absyn.ReductionIterType iterType;
     Type exprType;
     Option<Values.Value> defaultValue "if there is no default value, the reduction is not defined for 0-length arrays/lists";
     String foldName;
@@ -1569,10 +1493,6 @@ uniontype Operator "Operators which are overloaded in the abstract syntax are he
   record NEQUAL
     Type ty;
   end NEQUAL;
-
-  record USERDEFINED
-    Absyn.Path fqName "The FQ name of the overloaded operator function" ;
-  end USERDEFINED;
 
 end Operator;
 
