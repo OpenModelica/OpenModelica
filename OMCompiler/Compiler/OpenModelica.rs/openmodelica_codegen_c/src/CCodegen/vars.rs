@@ -68,6 +68,15 @@ pub(crate) fn var_array_name_values(
                     // lvalue: $START crefs may appear in real_array_create(&tmp, &<expr>, ...).
                     if sub.is_empty() {
                         Ok(cat!("((modelica_", &ty, " *)(", &attr, ".start.data))[0]"))
+                    } else if U::getSimCode()?.scalarized {
+                        // scalarized: every element has its own attributes
+                        Ok(cat!(
+                            "((modelica_",
+                            &ty,
+                            " *)(",
+                            var_attributes(var, sub)?,
+                            ".start.data))[0]"
+                        ))
                     } else {
                         Ok(cat!(
                             "(*(base_array_nr_of_elements(",
