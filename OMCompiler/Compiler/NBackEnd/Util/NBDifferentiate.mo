@@ -895,7 +895,11 @@ public
       // REC(a, b, c, ...)' = REC(a', b', c', ...)
       case Expression.RECORD() algorithm
         for element in exp.elements loop
-          (element, diffArguments) := differentiateExpression(element, diffArguments);
+          if Type.isString(Expression.typeOf(element)) or Type.isEnumeration(Expression.typeOf(element)) then
+            element := makeZero(Expression.typeOf(element));
+          else
+            (element, diffArguments) := differentiateExpression(element, diffArguments);
+          end if;
           new_elements := element :: new_elements;
         end for;
       then (Expression.RECORD(exp.path, exp.ty, listReverse(new_elements)), diffArguments);
@@ -1554,8 +1558,8 @@ public
       children := BVariable.getRecordChildrenCref(cref);
       if List.compareLength(children, Type.recordFields(ty)) == 0 then
         for child in children loop
-          // strings have no derivative, keep them
-          if Type.isString(ComponentRef.getSubscriptedType(child)) then
+          // strings and enumerations have no derivative, keep them
+          if Type.isString(ComponentRef.getSubscriptedType(child)) or Type.isEnumeration(ComponentRef.getSubscriptedType(child)) then
             elem := Expression.fromCref(child);
           else
             (elem, diffArguments) := differentiateComponentRef(Expression.fromCref(child), diffArguments);
@@ -3307,14 +3311,14 @@ public
         diff_stmt.rhs := SimplifyExp.simplifyDump(rhs, true, getInstanceName());
       then if isReverse then {diff_stmt} else {diff_stmt, stmt};
 
-      // I-b. differentiate record-type assignment from a function call
-      // e.g. f := Helmholtz(d, T) where f is a record — propagate seeds through
+      // I-b. differentiate record-type assignment from a function call or of a record
+      // e.g. f := Helmholtz(d, T) or r := R(x^2, i) where f and r are records — propagate seeds through
       // the called function so the derivative record gets populated correctly.
       // Without this, the derivative variable is left zero-initialised and the
       // analytical Jacobian for any NLS that calls the outer function is wrong.
       case diff_stmt as Statement.ASSIGNMENT() guard(
         Type.isComplex(Expression.typeOf(diff_stmt.lhs)) and
-        Expression.isCall(diff_stmt.rhs)
+        (Expression.isCall(diff_stmt.rhs) or Type.isRecord(Expression.typeOf(diff_stmt.lhs)))
       ) algorithm
         (lhs, diffArguments) := differentiateExpression(diff_stmt.lhs, diffArguments);
         (rhs, diffArguments) := differentiateExpression(diff_stmt.rhs, diffArguments);
