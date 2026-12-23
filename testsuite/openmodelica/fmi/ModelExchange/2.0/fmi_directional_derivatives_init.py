@@ -43,9 +43,13 @@ CASES = {
            (("x",), ("u1",))),
 }
 
+if name == "fmi_directional_derivatives_clocked":
+    CASES = {True: ((("der(x)", "y"), ("u",)),
+                    (("der(x)", "y"), ("x",)))}
+
 with open(out, "w") as f:
-    for initialized in (False, True):
+    for initialized, cases in CASES.items():
         f.write("after Initialization Mode\n" if initialized else "Initialization Mode\n")
-        for unknowns, knowns in CASES[initialized]:
+        for unknowns, knowns in cases:
             f.write("%s / %s: %s\n" % (", ".join(unknowns), ", ".join(knowns),
                                        directional(initialized, unknowns, knowns)))
