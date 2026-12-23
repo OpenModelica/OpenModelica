@@ -1122,8 +1122,8 @@ pub(super) fn spec_work(state: &State, prefix: &str, spec: Spec) -> Work {
     Work::Function(Job::equation(name, body.0, body.1))
 }
 
-/// `eq` and the equations inside it that the C templates emit as equation
-/// functions of their own, in the same context.
+/// `eq` and the equations inside it that need equation functions of their own, in
+/// the same context.
 fn with_nested<'a>(
     eq: &'a metamodelica::Ref<SimCode::SimEqSystem>,
     out: &mut Vec<&'a metamodelica::Ref<SimCode::SimEqSystem>>,
@@ -1136,7 +1136,8 @@ fn with_nested<'a>(
             alternativeTearing,
             ..
         } => {
-            for inner in lst(&nlSystem.eqs).chain(alternativeTearing.iter().flat_map(|alt| lst(&alt.eqs))) {
+            let eqs = lst(&nlSystem.eqs).chain(alternativeTearing.iter().flat_map(|alt| lst(&alt.eqs)));
+            for inner in eqs.filter(|eq| !in_residual(eq)) {
                 with_nested(inner, out);
             }
         }
@@ -1146,7 +1147,8 @@ fn with_nested<'a>(
             alternativeTearing,
             ..
         } => {
-            for inner in lst(&lSystem.residual).chain(alternativeTearing.iter().flat_map(|alt| lst(&alt.residual))) {
+            let eqs = lst(&lSystem.residual).chain(alternativeTearing.iter().flat_map(|alt| lst(&alt.residual)));
+            for inner in eqs.filter(|eq| !in_residual(eq)) {
                 with_nested(inner, out);
             }
         }
@@ -1319,11 +1321,17 @@ fn emit_system_equations(
     )
 }
 
+/// Whether the residual function has the code of this inner equation of a system.
+/// Nothing calls a function of the equation then.
+pub(super) fn in_residual(eq: &SimCode::SimEqSystem) -> bool {
+    matches!(eq, SimCode::SimEqSystem::SES_SIMPLE_ASSIGN { .. })
+}
+
 /// One of [`emit_system_equations`].
 fn emit_system_equation(ctx: &mut FnCtx, prefix: &str, eq: &metamodelica::Ref<SimCode::SimEqSystem>) -> Result<()> {
     use crate::Codegen::lower::c_systems;
     let index = eq_index_of(eq);
-    if !matches!(&**eq, SimCode::SimEqSystem::SES_SIMPLE_ASSIGN { .. }) {
+    if !in_residual(eq) {
         return c_systems::emit_equation_calls(ctx, &[format!("{prefix}_eqFunction_{index}")]);
     }
     let from = ctx.instr_len();
