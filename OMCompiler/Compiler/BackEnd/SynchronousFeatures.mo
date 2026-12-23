@@ -1402,7 +1402,7 @@ algorithm
       BackendDAE.Var addVar;
       list<BackendDAE.Equation> newEqs;
       list<BackendDAE.Var> newVars;
-  case(DAE.CALL(path=Absyn.IDENT("sample"), expLst={varExp as DAE.CREF(_), clk as DAE.CLKCONST(_)}),(newEqs,newVars,suffixIdx))
+  case(DAE.CALL(path=Absyn.IDENT("sample"), expLst={varExp, clk as DAE.CLKCONST(_)}),(newEqs,newVars,suffixIdx))
     algorithm
       cr := DAE.CREF_IDENT(BackendDAE.WHENCLK_PRREFIX + intString(suffixIdx), DAE.T_CLOCK_DEFAULT, {});
       addVar := BackendVariable.makeVar(cr);
@@ -2585,6 +2585,8 @@ algorithm
     case DAE.CREF(cr, _)
       algorithm
       then (setClockedPartition(SOME(expClocked), inPartition, NONE(), info), (cr, refClocked)::inRefs);
+    case _ guard Expression.isConst(inExp)
+      then (setClockedPartition(SOME(expClocked), inPartition, NONE(), info), inRefs);
     else
       algorithm
         Error.addInternalError(getInstanceName() + " failed.\n", sourceInfo());

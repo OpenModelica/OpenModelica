@@ -1580,7 +1580,9 @@ protected
       end match;
       // if it's the basic sample operator, the second argument is supposed to be the clock, otherwise the first
       if basic then
-        exp := if Type.isClock(Expression.typeOf(arg2)) then replaceClockedFunctionExp(arg1) else exp;
+        if Type.isClock(Expression.typeOf(arg2)) then
+          exp := if Expression.isLiteral(arg1) then arg1 else replaceClockedFunctionExp(arg1);
+        end if;
       else
         exp := replaceClockedFunctionExp(arg1);
       end if;

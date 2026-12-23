@@ -9,6 +9,7 @@ EventClock_cpp.mos \
 EventClockAndClassic.mos \
 EventSubClock.mos \
 MutuallyDependentClocks.mos \
+SampleConstant.mos \
 SamplingWithClocks.mos \
 subSample.mos \
 SynchronousFeatures.ControlledMassBasic.mos \
