@@ -660,6 +660,7 @@ pub(crate) fn simulation_file_dae(w: &mut W, sc: &Ref<SimCode::SimCode>) -> Resu
                     &x.algebraicVars,
                     x.auxiliaryVars.len(),
                     &x2.sparsityMatrix,
+                    &x2.columns,
                     &num_scalar_elems_exp(&x2.seedVars)?,
                     &U::createJacContext(x2.matrixName.clone(), x2.crefsHT.clone()),
                     &prefix,
