@@ -257,8 +257,7 @@ pub(crate) fn initialize_dae_mode_data_resizable(
     Ok(())
 }
 
-/// function_equations_multi_files for the DAE mode: the calls are the names of
-/// the functions.
+/// function_equations_multi_files for the DAE mode.
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn function_dae_mode_equations_multi_files(
     w: &mut W,
@@ -301,7 +300,7 @@ pub(crate) fn function_dae_mode_equations_multi_files(
                 equation_impl2(&mut file, -1, -1, eq, ctx, prefix, is_static, no_opt)?;
             }
         }
-        w.try_lines(eqs.iter(), |w, eq| equation_names(w, eq, ctx, prefix))?;
+        dae_mode_calls(w, eqs, prefix)?;
     }
     wr!(eq_funcs; &forward_eqs, &file);
     Ok(())

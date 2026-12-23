@@ -983,7 +983,9 @@ fn dae_functions(dae: &SimCode::DaeModeData, prefix: &str, state: &State, done: 
         b.op(I::I32Load(mem_arg(0, 2)));
         b.op(I::I32Ne);
         b.op(I::LocalSet(not_discrete));
-        for &(index, stages, discrete) in calls {
+        // One test for equations with the same stages: most of them are skipped.
+        for same in calls.chunk_by(|a, b| (a.1, a.2) == (b.1, b.2)) {
+            let (_, stages, discrete) = same[0];
             // `(evalStages & currentEvalStage) && !((currentEvalStage != EVAL_DISCRETE) ? discrete : 0)`
             b.op(I::I32Const(stages));
             b.op(I::LocalGet(2));
@@ -996,7 +998,9 @@ fn dae_functions(dae: &SimCode::DaeModeData, prefix: &str, state: &State, done: 
                 b.op(I::I32And);
             }
             b.op(I::If(we::BlockType::Empty));
-            b.call_model(format!("{prefix}_eqFunction_{index}"));
+            for (index, ..) in same {
+                b.call_model(format!("{prefix}_eqFunction_{index}"));
+            }
             b.op(I::End);
         }
     };
