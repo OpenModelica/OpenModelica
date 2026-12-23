@@ -4,6 +4,7 @@ TESTFILES = \
 boolSubClocks.mos \
 ClockedStateLoop.mos \
 Bug3503.mos \
+ClockInDeclaration.mos \
 ClockedNonlinearSystem.mos \
 ConstantMatrix.mos \
 EventClock.mos \
