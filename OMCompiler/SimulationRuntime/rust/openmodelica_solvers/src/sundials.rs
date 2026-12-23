@@ -46,6 +46,7 @@ const CV_ONE_STEP: c_int = 2;
 
 const SUN_SUCCESS: c_int = 0;
 const SUN_COMM_NULL: c_int = 0;
+const SUN_ERR_EXT_FAIL: c_int = -9987;
 
 const CV_SUCCESS: c_int = 0;
 const CV_TSTOP_RETURN: c_int = 1;
@@ -135,7 +136,22 @@ unsafe extern "C" {
     fn SUNSparseMatrix_Data(a: SunMatrix) -> *mut f64;
     fn SUNSparseMatrix_IndexPointers(a: SunMatrix) -> *mut SunIndex;
     fn SUNSparseMatrix_IndexValues(a: SunMatrix) -> *mut SunIndex;
+    fn SUNSparseMatrix_Columns(a: SunMatrix) -> SunIndex;
     fn SUNLinSol_KLU(y: NVector, a: SunMatrix, ctx: SunContext) -> SunLinearSolver;
+    fn SUNLinSol_KLUGetCommon(s: SunLinearSolver) -> *mut c_void;
+    fn SUNLinSolSetup_KLU(s: SunLinearSolver, a: SunMatrix) -> c_int;
+    #[cfg_attr(sundials_i64, link_name = "klu_l_factor")]
+    #[cfg_attr(not(sundials_i64), link_name = "klu_factor")]
+    fn sun_klu_factor(
+        ap: *mut SunIndex,
+        ai: *mut SunIndex,
+        ax: *mut f64,
+        symbolic: *mut KluSymbolic,
+        common: *mut c_void,
+    ) -> *mut c_void;
+    #[cfg_attr(sundials_i64, link_name = "klu_l_free_numeric")]
+    #[cfg_attr(not(sundials_i64), link_name = "klu_free_numeric")]
+    fn sun_klu_free_numeric(numeric: *mut *mut c_void, common: *mut c_void) -> c_int;
 
     fn SUNLinSol_SPGMR(y: NVector, pretype: c_int, maxl: c_int, ctx: SunContext) -> SunLinearSolver;
     fn SUNLinSol_SPBCGS(y: NVector, pretype: c_int, maxl: c_int, ctx: SunContext) -> SunLinearSolver;
@@ -174,6 +190,95 @@ unsafe extern "C" {
     fn CVodeGetNumErrTestFails(mem: *mut c_void, n: *mut c_long) -> c_int;
     fn CVodeGetNumNonlinSolvConvFails(mem: *mut c_void, n: *mut c_long) -> c_int;
     fn CVodeGetNumStepSolveFails(mem: *mut c_void, n: *mut c_long) -> c_int;
+}
+
+type SetupFn = unsafe extern "C" fn(SunLinearSolver, SunMatrix) -> c_int;
+
+/// The start of `_generic_SUNLinearSolver`.
+#[repr(C)]
+struct LinearSolver {
+    content: *mut KluContent,
+    python: *mut c_void,
+    ops: *mut LinearSolverOps,
+}
+
+/// The start of `_generic_SUNLinearSolver_Ops`.
+#[repr(C)]
+struct LinearSolverOps {
+    before_setup: [*mut c_void; 8],
+    setup: SetupFn,
+}
+
+/// The start of `_SUNLinearSolverContent_KLU`.
+#[repr(C)]
+struct KluContent {
+    last_flag: c_int,
+    first_factorize: c_int,
+    symbolic: *mut KluSymbolic,
+    numeric: *mut c_void,
+    common: [f64; 0],
+}
+
+/// The start of `klu_symbolic` and `klu_l_symbolic`.
+#[repr(C)]
+struct KluSymbolic {
+    estimates: [f64; 4],
+    lnz: *mut f64,
+    n: SunIndex,
+    nz: SunIndex,
+}
+
+/// C's `setupKLU`: `SUNLinSolSetup_KLU`, but the first factorization after an
+/// initialization uses the symbolic analysis of the one before.
+unsafe extern "C" fn setup_klu(s: SunLinearSolver, a: SunMatrix) -> c_int {
+    unsafe {
+        let klu = &mut *(*(s as *mut LinearSolver)).content;
+        let (n, ap) = (SUNSparseMatrix_Columns(a), SUNSparseMatrix_IndexPointers(a));
+        let analyzed = klu
+            .symbolic
+            .as_ref()
+            .is_some_and(|f| f.n == n && f.nz == *ap.add(n as usize));
+        if klu.first_factorize == 0 || !analyzed {
+            return SUNLinSolSetup_KLU(s, a);
+        }
+        let common = SUNLinSol_KLUGetCommon(s);
+        if !klu.numeric.is_null() {
+            sun_klu_free_numeric(&mut klu.numeric, common);
+        }
+        klu.numeric = sun_klu_factor(
+            ap,
+            SUNSparseMatrix_IndexValues(a),
+            SUNSparseMatrix_Data(a),
+            klu.symbolic,
+            common,
+        );
+        klu.first_factorize = klu.numeric.is_null() as c_int;
+        klu.last_flag = if klu.numeric.is_null() {
+            SUN_ERR_EXT_FAIL
+        } else {
+            SUN_SUCCESS
+        };
+        klu.last_flag
+    }
+}
+
+/// C's `_omc_SUNLinSol_KLU`: `SUNLinSol_KLU` for a matrix whose sparsity pattern
+/// does not change. A SUNDIALS with other structs keeps its own setup.
+///
+/// # Safety
+/// `y`, `a` and `ctx` are live SUNDIALS objects, and `a` is a sparse matrix.
+pub unsafe fn sun_lin_sol_klu(y: NVector, a: SunMatrix, ctx: SunContext) -> SunLinearSolver {
+    unsafe {
+        let s = SUNLinSol_KLU(y, a, ctx);
+        if let Some(solver) = (s as *mut LinearSolver).as_mut() {
+            let ops = &mut *solver.ops;
+            let common = (&raw const (*solver.content).common) as *mut c_void;
+            if ops.setup as usize == SUNLinSolSetup_KLU as *const () as usize && common == SUNLinSol_KLUGetCommon(s) {
+                ops.setup = setup_klu;
+            }
+        }
+        s
+    }
 }
 
 /// Where one [`Cvode::step`] stopped.
@@ -275,7 +380,7 @@ impl Cvode {
                 return None;
             }
             cv.lin_sol = match jac {
-                Some(_) => SUNLinSol_KLU(cv.y, cv.jac, ctx),
+                Some(_) => sun_lin_sol_klu(cv.y, cv.jac, ctx),
                 None => SUNLinSol_Dense(cv.y, cv.jac, ctx),
             };
             cv.mem = CVodeCreate(
@@ -702,7 +807,7 @@ impl Ida {
             // Krylov `maxl` is the system size, as `ida_solver.c` passes it.
             ida.lin_sol = match ls {
                 IdaLs::Dense => SUNLinSol_Dense(ida.y, ida.jac, ctx),
-                IdaLs::Klu => SUNLinSol_KLU(ida.y, ida.jac, ctx),
+                IdaLs::Klu => sun_lin_sol_klu(ida.y, ida.jac, ctx),
                 IdaLs::Spgmr => SUNLinSol_SPGMR(ida.y, PREC_NONE, n as c_int, ctx),
                 IdaLs::Spbcg => SUNLinSol_SPBCGS(ida.y, PREC_NONE, n as c_int, ctx),
                 IdaLs::Sptfqmr => SUNLinSol_SPTFQMR(ida.y, PREC_NONE, n as c_int, ctx),

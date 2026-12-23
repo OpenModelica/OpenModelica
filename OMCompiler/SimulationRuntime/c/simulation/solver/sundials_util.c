@@ -82,6 +82,42 @@ void setSundialsSparseColPtrs(const SPARSE_PATTERN* sp, SUNMatrix Jac)
   }
 }
 
+/* SUNLinSolSetup_KLU, but the first factorization after an initialization uses
+ * the symbolic analysis of the one before. */
+static int setupKLU(SUNLinearSolver S, SUNMatrix A)
+{
+  SUNLinearSolverContent_KLU klu = (SUNLinearSolverContent_KLU) S->content;
+
+  if (klu->first_factorize && klu->symbolic
+      && klu->symbolic->n == SM_COLUMNS_S(A) && klu->symbolic->nz == SM_INDEXPTRS_S(A)[SM_COLUMNS_S(A)])
+  {
+    if (klu->numeric) {
+      sun_klu_free_numeric(&klu->numeric, &klu->common);
+    }
+    klu->numeric = sun_klu_factor(SM_INDEXPTRS_S(A), SM_INDEXVALS_S(A), SM_DATA_S(A), klu->symbolic, &klu->common);
+    klu->last_flag = klu->numeric ? SUN_SUCCESS : SUN_ERR_EXT_FAIL;
+    klu->first_factorize = klu->numeric == NULL;
+    return klu->last_flag;
+  }
+  return SUNLinSolSetup_KLU(S, A);
+}
+
+/**
+ * @brief SUNLinSol_KLU for a matrix whose sparsity pattern does not change.
+ *
+ * The integrators initialize the linear solver at each event and KINSOL does it
+ * for each solution, and SUNDIALS then repeats the symbolic analysis. After
+ * SUNLinSol_KLUReInit the pattern is analyzed again.
+ */
+SUNLinearSolver _omc_SUNLinSol_KLU(N_Vector y, SUNMatrix A, SUNContext sunctx)
+{
+  SUNLinearSolver S = SUNLinSol_KLU(y, A, sunctx);
+  if (S) {
+    S->ops->setup = setupKLU;
+  }
+  return S;
+}
+
 /**
  * @brief Set Sundials sparse pattern from SimRuntime SPARSE_PATTERN
  *
