@@ -3420,6 +3420,12 @@ Selezionare i modelli per cui scartare i flag di traduzione locali e applicare i
         <translation>Piattaforme</translation>
     </message>
     <message>
+        <source>Note: With the target language cranelift, the FMU contains only the native binaries of the selected platforms.
+With wasm-jit, it also contains the WebAssembly binary, and a platform is optional.
+With no platform selected, the FMU is exported as FMI 3.0 (fmi-ls-wasm).</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
         <source>Comma separated list of additional platforms</source>
         <translation>Elenco di piattaforme aggiuntive separate da virgola</translation>
     </message>
@@ -3464,14 +3470,6 @@ Selezionare i modelli per cui scartare i flag di traduzione locali e applicare i
 and is exported as FMI 3.0 (fmi-ls-wasm).</source>
         <translation>Nota: qui non è disponibile alcuna piattaforma nativa; la FMU contiene solo il binario WebAssembly
 e viene esportata come FMI 3.0 (fmi-ls-wasm).</translation>
-    </message>
-    <message>
-        <source>Note: The FMU always contains the WebAssembly binary.
-The listed platforms have a precompiled FMU driver and are added as native binaries.
-With no platform selected, the FMU is exported as FMI 3.0 (fmi-ls-wasm).</source>
-        <translation>Nota: la FMU contiene sempre il binario WebAssembly.
-Le piattaforme elencate hanno un driver FMU precompilato e vengono aggiunte come binari nativi.
-Se non è selezionata alcuna piattaforma, la FMU viene esportata come FMI 3.0 (fmi-ls-wasm).</translation>
     </message>
     <message>
         <source>Note: The simulation code targets cranelift and llvm build the FMU for every platform without a C compiler.

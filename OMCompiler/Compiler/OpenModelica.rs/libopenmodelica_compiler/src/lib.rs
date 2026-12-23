@@ -545,3 +545,15 @@ pub extern "C" fn omc_compiler_progress_permille() -> c_int {
 pub extern "C" fn omc_compiler_progress_phase() -> c_int {
     capi::progress_phase()
 }
+
+/// The label of the step in progress, e.g. the FMU platform that is built, for a
+/// host to show instead of the phase. NULL if the step has none; else free it
+/// with [`omc_compiler_free_string`].
+#[unsafe(no_mangle)]
+pub extern "C" fn omc_compiler_progress_message() -> *mut c_char {
+    let message = capi::progress_message();
+    match CString::new(message) {
+        Ok(m) if !m.is_empty() => m.into_raw(),
+        _ => std::ptr::null_mut(),
+    }
+}

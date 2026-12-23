@@ -164,6 +164,8 @@ fn emit(
     }
     let errs_before = openmodelica_util::Error::getNumErrorMessages();
     let outcome = (|| -> Result<()> {
+        metamodelica::cancel::report_fmu_platform("wasm", 1, requested_native_platforms().len() + 1);
+        openmodelica_util::Error::checkCancel()?;
         let model = super::ext_libs::for_wasm_fmu(|| super::c_model::compile(sim_code, guid, linearization))?;
         export_phase("FMU model module");
         let bare = fmu_directory();
@@ -413,8 +415,11 @@ fn add_native_platforms(
     >,
     #[cfg(not(all(feature = "artifact", not(target_arch = "wasm32"))))] host: Option<&()>,
 ) -> Result<()> {
-    for name in requested_native_platforms() {
-        let Some(platform) = platform::lookup(&name) else {
+    let names = requested_native_platforms();
+    for (i, name) in names.iter().enumerate() {
+        metamodelica::cancel::report_fmu_platform(name, i + 2, names.len() + 1);
+        openmodelica_util::Error::checkCancel()?;
+        let Some(platform) = platform::lookup(name) else {
             record_error(format!(
                 "CodegenWasmJit: `{name}` is not a platform a wasm FMU can be built for. \
                  Available: {}.",

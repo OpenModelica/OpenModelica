@@ -86,7 +86,7 @@ typedef struct {
 } UnitConverion;
 
 #if defined(__EMSCRIPTEN__)
-QStringList omcWorkerFmuPlatforms();
+QStringList omcWorkerFmuPlatforms(const QString &targetLanguage);
 QStringList omcWorkerFmuCsSolvers();
 QString omcWorkerFmiGuide(const QString &request);
 #endif

@@ -6,7 +6,7 @@
 // plus unsolicited { type:'status', id, text } for download progress.
 import init, {
   omc_set_env, omc_init, omc_eval, omc_simulate,
-  omc_enable_cancel_poll, omc_enable_fmu_aot, omc_enable_fmu_lld, omc_fmu_platforms, omc_fmu_lld_platforms,
+  omc_enable_cancel_poll, omc_enable_progress_sink, omc_enable_fmu_aot, omc_enable_fmu_lld, omc_fmu_platforms, omc_fmu_lld_platforms,
   omc_sim_start, omc_sim_advance, omc_sim_free, omc_sim_solver_options, omc_sim_log,
   omc_fmu_cs_solvers, omc_fmi_guide,
   omc_enable_wasm_blobs,
@@ -348,6 +348,9 @@ self.onmessage = async (ev) => {
         // 0 (no cancel) until the page shares a control block, so it is a no-op then.
         globalThis.__omcPollCancel = () => (cancelFlag ? Atomics.load(cancelFlag, 0) : 0);
         omc_enable_cancel_poll();
+        globalThis.__omcReportProgress = () => {};
+        globalThis.__omcReportProgressMessage = (text) => { if (text) self.postMessage({ type: 'status', text: text + '…' }); };
+        omc_enable_progress_sink();
         installWasmBlobs();
         omc_enable_wasm_blobs();
         if (fmuAot) omc_enable_fmu_aot();

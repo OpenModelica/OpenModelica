@@ -124,7 +124,8 @@ fn native_fmu_binaries(
     let libs: Vec<String> = lst(&mp.libs).map(|l| l.to_string()).collect();
     let include_dirs: Vec<String> = lst(&mp.includes).map(|l| l.to_string()).collect();
     let mut built = Vec::new();
-    for p in platforms {
+    let count = platforms.len();
+    for (i, p) in platforms.into_iter().enumerate() {
         let Some(machine) = super::machine::Machine::of_triple(p.triple) else {
             compiler_error(format!(
                 "--simCodeTarget={} cannot compile an FMU for {}.",
@@ -133,6 +134,7 @@ fn native_fmu_binaries(
             ));
             return Err("Codegen: unsupported platform");
         };
+        metamodelica::cancel::report_fmu_platform(p.fmi, i + 1, count);
         openmodelica_util::Error::checkCancel()?;
         let layouts = match machine.os {
             super::machine::Os::Windows => &*c_layout::FMU_LLP64_LAYOUTS,
