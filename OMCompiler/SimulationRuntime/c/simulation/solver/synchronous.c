@@ -242,6 +242,7 @@ static fire_timer_t fireTimers(DATA* data, threadData_t *threadData, double curr
   SYNC_TIMER_TYPE type;
   SYNC_TIMER* nextTimer;
   fire_timer_t ret = NO_TIMER_FIRED;
+  BASECLOCK_DATA* baseClock;
   SUBCLOCK_DATA* subClock;
 
   if (data->simulationInfo->intvlTimers == NULL || listLen(data->simulationInfo->intvlTimers) <= 0) {
@@ -270,9 +271,14 @@ static fire_timer_t fireTimers(DATA* data, threadData_t *threadData, double curr
       case SYNC_SUB_CLOCK:
         // Save result before clock tick, then evaluate equations
         sim_result.emit(&sim_result, data, threadData);
-        subClock = &data->simulationInfo->baseClocks[base_idx].subClocks[sub_idx];
+        baseClock = &data->simulationInfo->baseClocks[base_idx];
+        subClock = &baseClock->subClocks[sub_idx];
         subClock->stats.count++;
-        subClock->stats.previousInterval = currentTime - subClock->stats.lastActivationTime;
+        if (subClock->stats.count > 1) {
+          subClock->stats.previousInterval = currentTime - subClock->stats.lastActivationTime;
+        } else {
+          subClock->stats.previousInterval = baseClock->stats.previousInterval * rat2Real(subClock->factor);
+        }
         subClock->stats.lastActivationTime = currentTime;
         data->callback->function_equationsSynchronous(data, threadData, base_idx, sub_idx);  /* TODO: Fix indices. Now indices for base and sub-clocks */
         if (subClock->holdEvents) {

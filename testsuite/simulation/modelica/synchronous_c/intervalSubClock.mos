@@ -1,0 +1,62 @@
+// name:     intervalSubClock.mos
+// keywords: synchronous features, interval, subSample, superSample, shiftSample
+// status:   correct
+//
+// Check interval() of sub-clocks at the first tick and at a later tick.
+
+loadString("
+model intervalSubClock
+  Clock c = Clock(1, 10);
+  Real u = sample(time, c);
+  Real uSub = subSample(u, 2);
+  Real uSuper = superSample(u, 2);
+  Real uShift = shiftSample(u, 1, 2);
+  Real iSub = interval(uSub);
+  Real iSuper = interval(uSuper);
+  Real iShift = interval(uShift);
+  Real elapsed(start = 0) = previous(elapsed) + interval(uSub);
+end intervalSubClock;
+
+model intervalSubEventClock
+  Clock c = Clock(sin(20*time) > 0.5, startInterval = 0.25);
+  Real u = sample(time, c);
+  Real uSub = subSample(u, 2);
+  Real iBase = interval(u);
+  Real iSub = interval(uSub);
+end intervalSubEventClock;
+"); getErrorString();
+
+simulate(intervalSubClock, startTime = 5, stopTime = 6); getErrorString();
+{val(iSub, 5.01), val(iSuper, 5.01), val(iShift, 5.06)};
+{val(iSub, 5.95), val(iSuper, 5.96), val(iShift, 5.96)};
+val(elapsed, 5.95);
+
+simulate(intervalSubEventClock, stopTime = 1); getErrorString();
+{val(iBase, 0.1), val(iSub, 0.1)};
+{val(iBase, 0.8), val(iSub, 0.8)};
+
+// Result:
+// true
+// ""
+// record SimulationResult
+//     resultFile = "intervalSubClock_res.mat",
+//     simulationOptions = "startTime = 5.0, stopTime = 6.0, numberOfIntervals = 500, tolerance = 1e-6, method = 'auto', fileNamePrefix = 'intervalSubClock', options = '', outputFormat = 'mat', variableFilter = '.*', cflags = '', simflags = ''",
+//     messages = "LOG_SUCCESS       | info    | The initialization finished successfully without homotopy method.
+// LOG_SUCCESS       | info    | The simulation finished successfully.
+// "
+// end SimulationResult;
+// ""
+// {0.2, 0.05, 0.1}
+// {0.1999999999999993, 0.04999999999999982, 0.09999999999999964}
+// 0.9999999999999971
+// record SimulationResult
+//     resultFile = "intervalSubEventClock_res.mat",
+//     simulationOptions = "startTime = 0.0, stopTime = 1.0, numberOfIntervals = 500, tolerance = 1e-6, method = 'auto', fileNamePrefix = 'intervalSubEventClock', options = '', outputFormat = 'mat', variableFilter = '.*', cflags = '', simflags = ''",
+//     messages = "LOG_SUCCESS       | info    | The initialization finished successfully without homotopy method.
+// LOG_SUCCESS       | info    | The simulation finished successfully.
+// "
+// end SimulationResult;
+// ""
+// {0.25, 0.5}
+// {0.3141592653589325, 0.6283185307178648}
+// endResult

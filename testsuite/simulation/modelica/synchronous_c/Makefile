@@ -20,6 +20,7 @@ subSample.mos \
 subSuperSample1.mos \
 subSuperSample2.mos \
 firstTick.mos \
+intervalSubClock.mos \
 clockToBoolean.mos \
 
 # test that currently fail. Move up when fixed.
