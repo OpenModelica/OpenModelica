@@ -4,6 +4,7 @@ TESTFILES = \
 arraySample.mos \
 subSample.mos \
 sampleVar.mos \
+sampledDiscrete.mos \
 shiftSample1.mos \
 backSample1.mos \
 inferredSampleVar.mos \
