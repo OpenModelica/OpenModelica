@@ -950,6 +950,8 @@ algorithm
 
     case BackendDAE.VAR(varKind=BackendDAE.VARIABLE(), varType = DAE.T_REAL()) :: _ then true;
     case BackendDAE.VAR(varKind=BackendDAE.VARIABLE(), varType = DAE.T_ARRAY(ty=DAE.T_REAL())) :: _ then true;
+    case BackendDAE.VAR(varKind=BackendDAE.CLOCKED_STATE(), varType = DAE.T_REAL()) :: _ then true;
+    case BackendDAE.VAR(varKind=BackendDAE.CLOCKED_STATE(), varType = DAE.T_ARRAY(ty=DAE.T_REAL())) :: _ then true;
     case BackendDAE.VAR(varKind=BackendDAE.STATE()) :: _ then true;
     case BackendDAE.VAR(varKind=BackendDAE.STATE_DER()) :: _ then true;
     case BackendDAE.VAR(varKind=BackendDAE.DUMMY_DER()) :: _ then true;
