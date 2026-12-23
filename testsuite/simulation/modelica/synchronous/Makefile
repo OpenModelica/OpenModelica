@@ -3,6 +3,7 @@ TEST = ../../../rtest -v
 TESTFILES = \
 boolSubClocks.mos \
 Bug3503.mos \
+ClockInDeclaration.mos \
 ClockedNonlinearSystem.mos \
 ConstantMatrix.mos \
 EventClock.mos \

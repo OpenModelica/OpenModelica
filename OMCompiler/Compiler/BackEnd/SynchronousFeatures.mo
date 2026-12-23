@@ -1322,7 +1322,7 @@ algorithm
 end findHighestWhenPrefixIdx;
 
 protected function replaceSampledClocks
-"Clock contructors inside samples are added as an additional equation in order to separate clocks and dynamic equations if they are still marked as BackendDAE.DYNAMIC_EQUATION.
+"Clock contructors inside samples are added as an additional equation in order to separate clocks and dynamic equations if they are not marked as BackendDAE.CLOCKED_EQUATION.
 author: vwaurich 2017-06"
   input BackendDAE.EquationArray eqsIn;
   input BackendDAE.Variables varsIn;
@@ -1345,44 +1345,23 @@ protected function replaceSampledClocks1
 "author: vwaurich 2017-06"
   input BackendDAE.Equation eqIn;
   input tuple<BackendDAE.Variables, Integer, list<BackendDAE.Equation>, list<BackendDAE.Var>> tplIn;
-  output BackendDAE.Equation eqOut;
-  output tuple<BackendDAE.Variables, Integer,  list<BackendDAE.Equation>, list<BackendDAE.Var>> tplOut;
+  output BackendDAE.Equation eqOut = eqIn;
+  output tuple<BackendDAE.Variables, Integer,  list<BackendDAE.Equation>, list<BackendDAE.Var>> tplOut = tplIn;
+protected
+  Integer suffixIdx, suffixIdx0;
+  BackendDAE.EquationKind kind = BackendEquation.equationKind(eqIn);
+  BackendDAE.Variables vars;
+  list<BackendDAE.Equation> newEqs;
+  list<BackendDAE.Var> newVars;
 algorithm
-  (eqOut, tplOut) := match(eqIn,tplIn)
-    local
-      Integer suffixIdx,suffixIdx0;
-      BackendDAE.EquationAttributes attr;
-      BackendDAE.Variables vars;
-      DAE.Exp e1,e2;
-      DAE.ElementSource source;
-      list<BackendDAE.Equation> newEqs;
-      list<BackendDAE.Var> newVars;
-      list<Integer> dimSize;
-      Option<Integer> recordSize;
-    case(BackendDAE.EQUATION(e1, e2, source, BackendDAE.EQUATION_ATTRIBUTES(kind=BackendDAE.DYNAMIC_EQUATION())),(vars, suffixIdx0, newEqs, newVars))
-      algorithm
-        (e1,(newEqs, newVars, suffixIdx)) := Expression.traverseExpTopDown(e1, replaceSampledClocks2, (newEqs, newVars, suffixIdx0));
-        (e2,(newEqs, newVars, suffixIdx)) := Expression.traverseExpTopDown(e2, replaceSampledClocks2, (newEqs, newVars, suffixIdx));
-        if intEq(suffixIdx-suffixIdx0, 1) then
-          attr := BackendEquation.defaultClockedEqAttr(suffixIdx0);
-        else
-          attr := BackendDAE.EQ_ATTR_DEFAULT_DYNAMIC;
-        end if;
-      then (BackendDAE.EQUATION(e1,e2,source,attr),(vars, suffixIdx, newEqs, newVars));
-    case(BackendDAE.ARRAY_EQUATION(dimSize, e1, e2, source, BackendDAE.EQUATION_ATTRIBUTES(kind=BackendDAE.DYNAMIC_EQUATION()), recordSize),(vars, suffixIdx0, newEqs, newVars))
-      algorithm
-        (e1,(newEqs, newVars, suffixIdx)) := Expression.traverseExpTopDown(e1, replaceSampledClocks2, (newEqs, newVars, suffixIdx0));
-        (e2,(newEqs, newVars, suffixIdx)) := Expression.traverseExpTopDown(e2, replaceSampledClocks2, (newEqs, newVars, suffixIdx));
-        if intEq(suffixIdx - suffixIdx0, 1) then
-          attr := BackendEquation.defaultClockedEqAttr(suffixIdx0);
-        else
-          attr := BackendDAE.EQ_ATTR_DEFAULT_DYNAMIC;
-        end if;
-      then (BackendDAE.ARRAY_EQUATION(dimSize, e1, e2, source, attr, recordSize), (vars, suffixIdx, newEqs, newVars));
-    else
-      algorithm
-      then (eqIn,tplIn);
-  end match;
+  if BackendEquation.isDynamicEqKind(kind) or BackendEquation.isBindingEqKind(kind) then
+    (vars, suffixIdx0, newEqs, newVars) := tplIn;
+    (eqOut, (newEqs, newVars, suffixIdx)) := BackendEquation.traverseExpsOfEquation(eqIn, function Expression.traverseExpTopDown(func = replaceSampledClocks2), (newEqs, newVars, suffixIdx0));
+    if suffixIdx - suffixIdx0 == 1 then
+      eqOut := BackendEquation.setEquationAttributes(eqOut, BackendEquation.defaultClockedEqAttr(suffixIdx0));
+    end if;
+    tplOut := (vars, suffixIdx, newEqs, newVars);
+  end if;
 end replaceSampledClocks1;
 
 protected function replaceSampledClocks2
