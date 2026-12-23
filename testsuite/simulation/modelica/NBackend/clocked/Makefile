@@ -18,8 +18,10 @@ subSample_eq.mos \
 superSample.mos \
 shiftSample.mos \
 backSample.mos \
+sampledAlias.mos \
 splitPartition.mos \
 implicitSignal.mos \
+variableInterval.mos \
 MSL_timeBasedStep.mos \
 
 # test that currently fail. Move up when fixed.

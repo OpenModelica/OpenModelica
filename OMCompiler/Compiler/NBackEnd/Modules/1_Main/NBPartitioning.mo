@@ -138,22 +138,39 @@ public
     algorithm
       () := match (Equation.getLHS(eqn), Equation.getRHS(eqn))
         local
-          ComponentRef clock_name;
-          Expression exp;
+          Expression lhs, rhs;
 
-        case (SOME(Expression.CREF(cref = clock_name)), SOME(exp))
-        guard(Expression.isClockOrSampleFunction(exp)) algorithm
-          create(clock_name, exp, info);
+        case (SOME(lhs), SOME(rhs)) guard(Expression.isClockOrSampleFunction(rhs)) algorithm
+          addSignal(lhs, rhs, info);
         then ();
 
-        case (SOME(exp), SOME(Expression.CREF(cref = clock_name)))
-        guard(Expression.isClockOrSampleFunction(exp)) algorithm
-          create(clock_name, exp, info);
+        case (SOME(lhs), SOME(rhs)) guard(Expression.isClockOrSampleFunction(lhs)) algorithm
+          addSignal(rhs, lhs, info);
         then ();
 
         else ();
       end match;
     end add;
+
+    function getSignal
+      "a variable of the expression, all variables of a clocked expression have the same clock"
+      input Expression exp;
+      output Option<ComponentRef> signal = NONE();
+    protected
+      list<ComponentRef> crefs = match exp
+        case Expression.CREF() then {exp.cref};
+        else UnorderedSet.toList(Expression.extractCrefs(exp));
+      end match;
+    algorithm
+      for cref in crefs loop
+        if ComponentRef.isTime(cref) or ComponentRef.isIterator(cref) then
+          continue;
+        elseif not BVariable.checkCref(cref, BVariable.isParamOrConst, sourceInfo()) then
+          signal := SOME(cref);
+          return;
+        end if;
+      end for;
+    end getSignal;
 
     function isBaseClock
       input BClock clock;
@@ -235,6 +252,19 @@ public
     end toExp;
 
   protected
+    function addSignal
+      "adds the clock exp for the variables of signal, e.g. x - 1 = sample(u, c)"
+      input Expression signal;
+      input Expression exp;
+      input ClockedInfo info;
+    protected
+      Option<ComponentRef> cref = getSignal(signal);
+    algorithm
+      if isSome(cref) then
+        create(Util.getOption(cref), exp, info);
+      end if;
+    end addSignal;
+
     function create
       input ComponentRef clock_name;
       input Expression exp;
@@ -254,6 +284,18 @@ public
         else
           // base clock
           UnorderedMap.add(clock_name, clock, info.baseClocks);
+          // the interval has the clock that it defines
+          () := match clock
+            local
+              Expression interval;
+            case BASE_CLOCK(clock = ClockKind.RATIONAL_CLOCK(intervalCounter = interval)) algorithm
+              addSignal(interval, Expression.fromCref(clock_name), info);
+            then ();
+            case BASE_CLOCK(clock = ClockKind.REAL_CLOCK(interval = interval)) algorithm
+              addSignal(interval, Expression.fromCref(clock_name), info);
+            then ();
+            else ();
+          end match;
         end if;
 
         // if this is from the equation block and not from variable binding, the variable needs to updated
@@ -335,6 +377,10 @@ public
             then fail();
           end match;
         then (subClock, baseClock);
+
+        // an alias of a clocked variable, e.g. subSample(x - 1, 2)
+        case _ guard(isSome(getSignal(exp)))
+        then (DEFAULT_SUB_CLOCK, getSignal(exp));
 
         else algorithm
           Error.addMessage(Error.INTERNAL_ERROR,{getInstanceName() + " failed for exp with unhandled expression kind: " + Expression.toString(exp) + "."});
