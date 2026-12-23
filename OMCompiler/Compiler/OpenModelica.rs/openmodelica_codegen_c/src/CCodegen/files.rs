@@ -697,7 +697,7 @@ pub(crate) fn simulation_file_dae(w: &mut W, sc: &Ref<SimCode::SimCode>) -> Resu
             "extern \"C\" {\n"
             "#endif\n"
             "\n",
-            @evaluate_dae_residuals(&x.daeEquations, &sc.fileNamePrefix, &sc.fullPathPrefix, &prefix), SNL,
+            @evaluate_dae_residuals(x, sc, &prefix), SNL,
             NL,
             &init_da_emode, SNL,
             "\n"

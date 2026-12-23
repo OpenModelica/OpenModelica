@@ -39,6 +39,9 @@ DLLDataDirection extern const int EVAL_ALGEBRAIC;
 DLLDataDirection extern const int EVAL_ZEROCROSS;
 /* EVAL_DISCRETE = 0001 */
 DLLDataDirection extern const int EVAL_DISCRETE;
+/* The part of EVAL_DYNAMIC that color c, from 0, of the numerical Jacobian needs.
+ * dae_mode_groups.rs generates these stages. */
+#define EVAL_COLOR(c) (1 << (4 + (c) % 27))
 /* EVAL_ALL = 1111 */
 DLLDataDirection extern const int EVAL_ALL;
 

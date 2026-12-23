@@ -23,6 +23,7 @@ testDAEModeSolverMethod.mos \
 testDAEModeTimeEventTinyStep.mos \
 testDAEModeStateSetAndDummyStates.mos \
 testDAEModeCSEInit.mos \
+testDAEModeColorStages.mos \
 sharedAsserts.mos \
 
 # Dependency files that are not .mo .mos or Makefile
