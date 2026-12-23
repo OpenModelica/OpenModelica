@@ -1,0 +1,102 @@
+// name: ClockedNonlinearSystem
+// keywords: synchronous clocked state nonlinear sparsity pattern
+// status: correct
+// teardown_command: rm -rf ClockedNonlinearSystem_* ClockedNonlinearSystem ClockedNonlinearSystem.exe ClockedNonlinearSystem.cpp ClockedNonlinearSystem.makefile ClockedNonlinearSystem.libs ClockedNonlinearSystem.log output.log
+//
+// The clocked state w is an unknown of the nonlinear system.
+//
+
+loadString("
+model ClockedNonlinearSystem
+  Clock c = Clock(0.1);
+  Real u, v(start = 1), w(start = 1);
+equation
+  u = sample(time, c);
+  v + 0.2*sin(w) = u + 1;
+  w - 0.1*v^3 = 0.5*u + 0.1*previous(w);
+end ClockedNonlinearSystem;
+"); getErrorString();
+setCommandLineOptions("--maxSizeNonlinearTearing=0 -d=dumpSparsePattern"); getErrorString();
+simulate(ClockedNonlinearSystem, stopTime = 1); getErrorString();
+val(v, 1.0);
+val(w, 1.0);
+// Result:
+// true
+// ""
+// true
+// ""
+//
+//  --- Nonlinear Pattern ---
+// ========================================
+// Number of non zero elements: 2
+// Independents [or inputs] (3)
+// {v, $cse1, w}
+// Dependents [or outputs] (3)
+// {$res_NLSJac0_3.$pDERNLSJac0.dummyVarNLSJac0, $res_NLSJac0_2.$pDERNLSJac0.dummyVarNLSJac0, $res_NLSJac0_1.$pDERNLSJac0.dummyVarNLSJac0}
+// v affects the following (1) outputs
+//   {$res_NLSJac0_1.$pDERNLSJac0.dummyVarNLSJac0}
+// $cse1 affects the following (0) outputs
+//   {}
+// w affects the following (1) outputs
+//   {$res_NLSJac0_3.$pDERNLSJac0.dummyVarNLSJac0}
+//
+// Transposed pattern
+// $res_NLSJac0_3.$pDERNLSJac0.dummyVarNLSJac0 affects the following (1) outputs
+//   {w}
+// $res_NLSJac0_2.$pDERNLSJac0.dummyVarNLSJac0 affects the following (0) outputs
+//   {}
+// $res_NLSJac0_1.$pDERNLSJac0.dummyVarNLSJac0 affects the following (1) outputs
+//   {v}
+//
+//  --- Nonlinear Coloring ---
+// ========================================
+// Number of colors: 3
+// The following (1) independents belong to one color
+// 0: {v}
+// The following (1) independents belong to one color
+// 1: {$cse1}
+// The following (1) independents belong to one color
+// 2: {w}
+//
+//  --- Sparsity Pattern ---
+// ========================================
+// Number of non zero elements: 6
+// Independents [or inputs] (3)
+// {v, $cse1, w}
+// Dependents [or outputs] (3)
+// {$res_NLSJac0_1, $res_NLSJac0_2, $res_NLSJac0_3}
+// v affects the following (2) outputs
+//   {$res_NLSJac0_2, $res_NLSJac0_1}
+// $cse1 affects the following (2) outputs
+//   {$res_NLSJac0_3, $res_NLSJac0_2}
+// w affects the following (2) outputs
+//   {$res_NLSJac0_3, $res_NLSJac0_1}
+//
+// Transposed pattern
+// $res_NLSJac0_1 affects the following (2) outputs
+//   {v, w}
+// $res_NLSJac0_2 affects the following (2) outputs
+//   {v, $cse1}
+// $res_NLSJac0_3 affects the following (2) outputs
+//   {$cse1, w}
+//
+//  --- Sparsity Coloring ---
+// ========================================
+// Number of colors: 3
+// The following (1) independents belong to one color
+// 0: {v}
+// The following (1) independents belong to one color
+// 1: {$cse1}
+// The following (1) independents belong to one color
+// 2: {w}
+// record SimulationResult
+//     resultFile = "ClockedNonlinearSystem_res.mat",
+//     simulationOptions = "startTime = 0.0, stopTime = 1.0, numberOfIntervals = 500, tolerance = 1e-6, method = 'auto', fileNamePrefix = 'ClockedNonlinearSystem', options = '', outputFormat = 'mat', variableFilter = '.*', cflags = '', simflags = ''",
+//     messages = "LOG_SUCCESS       | info    | The initialization finished successfully without homotopy method.
+// LOG_SUCCESS       | info    | The simulation finished successfully.
+// "
+// end SimulationResult;
+// ""
+// 1.8134482159831584
+// 1.2019916314629946
+// endResult
