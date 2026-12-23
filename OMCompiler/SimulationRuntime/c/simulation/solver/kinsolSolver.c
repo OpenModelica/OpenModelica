@@ -173,7 +173,7 @@ void initKinsolMemory(NLS_KINSOL_DATA *kinsolData) {
       return;
     }
   } else if (kinsolData->linearSolverMethod == NLS_LS_KLU) {
-    kinsolData->linSol = SUNLinSol_KLU(kinsolData->y, kinsolData->J, kinsolData->sunctx);
+    kinsolData->linSol = _omc_SUNLinSol_KLU(kinsolData->y, kinsolData->J, kinsolData->sunctx);
     if (kinsolData->linSol == NULL) {
       raiseStreamPrint(NULL, "KINSOL: In function SUNLinSol_KLU: Input incompatible.");
       return;

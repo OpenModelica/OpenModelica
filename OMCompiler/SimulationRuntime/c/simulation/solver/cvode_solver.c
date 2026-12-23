@@ -750,7 +750,7 @@ int cvode_solver_initial(DATA *data, threadData_t *threadData, SOLVER_INFO *solv
   {
     /* Room for the diagonal CVODE's I - gamma*J adds */
     cvodeData->J = SUNSparseMatrix(cvodeData->N, cvodeData->N, cscPattern->nnz + cvodeData->N, SUN_CSC_MAT, cvodeData->sunctx);
-    cvodeData->linSol = SUNLinSol_KLU(cvodeData->y_linSol, cvodeData->J, cvodeData->sunctx);
+    cvodeData->linSol = _omc_SUNLinSol_KLU(cvodeData->y_linSol, cvodeData->J, cvodeData->sunctx);
     assertStreamReturn(threadData, NULL != cvodeData->linSol, -1, "##CVODE## SUNLinSol_KLU failed.");
     flag = CVodeSetLinearSolver(cvodeData->cvode_mem, cvodeData->linSol, cvodeData->J);
     if (checkReturnFlag_SUNDIALS(flag, SUNDIALS_CVLS_FLAG, "CVodeSetLinearSolver")) {

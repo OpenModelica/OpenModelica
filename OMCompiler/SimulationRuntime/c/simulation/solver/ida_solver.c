@@ -447,7 +447,7 @@ int ida_solver_initial(DATA* data, threadData_t *threadData,
       return -1;
     }
     idaData->J = SUNSparseMatrix(idaData->N, idaData->N, idaData->NNZ + idaData->N, SUN_CSC_MAT, idaData->sunctx);
-    idaData->linSol = SUNLinSol_KLU(idaData->y_linSol, idaData->J, idaData->sunctx);
+    idaData->linSol = _omc_SUNLinSol_KLU(idaData->y_linSol, idaData->J, idaData->sunctx);
     if (idaData->linSol == NULL) {
       raiseStreamPrint(threadData, "##IDA## In function SUNLinSol_KLU: Input incompatible.");
       return -1;

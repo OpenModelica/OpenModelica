@@ -36,11 +36,13 @@ extern "C" {
 #endif
 
 #include <sundials/sundials_matrix.h>
+#include <sunlinsol/sunlinsol_klu.h>
 #include "../jacobian_util.h"
 
 void setJacElementSundialsSparse(int row, int column, int nth, double value, void* Jac, int nRows);
 void setSundialsSparsePattern(JACOBIAN* jacobian, SUNMatrix Jac);
 void setSundialsSparseColPtrs(const SPARSE_PATTERN* sp, SUNMatrix Jac);
+SUNLinearSolver _omc_SUNLinSol_KLU(N_Vector y, SUNMatrix A, SUNContext sunctx);
 int _omc_SUNMatScaleIAdd_Sparse(sunrealtype c, SUNMatrix A);
 int _omc_SUNSparseMatrixVecScaling(SUNMatrix A, N_Vector vScale);
 

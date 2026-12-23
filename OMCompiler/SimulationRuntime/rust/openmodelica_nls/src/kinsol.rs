@@ -35,6 +35,7 @@ pub mod sun {
     use alloc::vec;
     use core::ffi::{c_int, c_long, c_void};
     use openmodelica_solvers::fmath;
+    use openmodelica_solvers::sundials::sun_lin_sol_klu;
 
     pub use openmodelica_solvers::sundials::SunIndex;
 
@@ -87,7 +88,6 @@ pub mod sun {
         fn SUNSparseMatrix_Data(a: SunMatrix) -> *mut f64;
         fn SUNSparseMatrix_IndexPointers(a: SunMatrix) -> *mut SunIndex;
         fn SUNSparseMatrix_IndexValues(a: SunMatrix) -> *mut SunIndex;
-        fn SUNLinSol_KLU(y: NVector, a: SunMatrix, ctx: SunContext) -> SunLinSol;
         fn SUNDenseMatrix(m: SunIndex, n: SunIndex, ctx: SunContext) -> SunMatrix;
         fn SUNDenseMatrix_Data(a: SunMatrix) -> *mut f64;
         fn SUNLinSol_Dense(y: NVector, a: SunMatrix, ctx: SunContext) -> SunLinSol;
@@ -368,7 +368,7 @@ pub mod sun {
             {
                 return None;
             }
-            s.ls = unsafe { SUNLinSol_KLU(s.u, s.j, s.ctx) };
+            s.ls = unsafe { sun_lin_sol_klu(s.u, s.j, s.ctx) };
             if s.ls.is_null() {
                 return None;
             }
@@ -967,7 +967,7 @@ pub mod sun {
             }
             s.ls = unsafe {
                 if sparse {
-                    SUNLinSol_KLU(s.u, s.j, s.ctx)
+                    sun_lin_sol_klu(s.u, s.j, s.ctx)
                 } else {
                     SUNLinSol_Dense(s.u, s.j, s.ctx)
                 }
