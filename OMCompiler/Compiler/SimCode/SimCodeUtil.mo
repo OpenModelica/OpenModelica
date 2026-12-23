@@ -4851,7 +4851,7 @@ algorithm
         end if;
 
         seedVars := getSimVars2Crefs(diffCompRefs, inSimVarHT);
-        seedVars := List.sort(seedVars, compareVarIndexGt);
+        seedVars := sortJacobianVars(seedVars, name);
 
         if Flags.isSet(Flags.JAC_DUMP2) then
           print("diffCrefs: " + ComponentReferenceBasics.printComponentRefListStr(diffCompRefs) + "\n");
@@ -4860,7 +4860,7 @@ algorithm
         end if;
 
         indexVars := getSimVars2Crefs(diffedCompRefs, inSimVarHT);
-        indexVars := List.sort(indexVars, compareVarIndexGt);
+        indexVars := sortJacobianVars(indexVars, name);
 
         if Flags.isSet(Flags.JAC_DUMP2) then
           print("diffedCrefs: " + ComponentReferenceBasics.printComponentRefListStr(diffedCompRefs) + "\n");
@@ -4926,7 +4926,7 @@ algorithm
         empty := BackendVariable.listVar1(alldiffedVars);
         allCrefs := List.map(alldiffedVars, BackendVariable.varCref);
         columnVars := getSimVars2Crefs(allCrefs, inSimVarHT);
-        columnVars := List.sort(columnVars, compareVarIndexGt);
+        columnVars := sortJacobianVars(columnVars, name);
         alldiffedVars := list(sortBackVarWithSimVarsOrder(v, empty) for v in columnVars);
         vars := BackendVariable.listVar1(diffedVars);
 
@@ -4944,7 +4944,7 @@ algorithm
         end if;
 
         seedVars := getSimVars2Crefs(diffCompRefs, inSimVarHT);
-        seedVars := List.sort(seedVars, compareVarIndexGt);
+        seedVars := sortJacobianVars(seedVars, name);
 
         if Flags.isSet(Flags.JAC_DUMP2) then
           print("diffCrefs: " + ComponentReferenceBasics.printComponentRefListStr(diffCompRefs) + "\n");
@@ -4953,7 +4953,7 @@ algorithm
         end if;
 
         indexVars := getSimVars2Crefs(diffedCompRefs, inSimVarHT);
-        indexVars := List.sort(indexVars, compareVarIndexGt);
+        indexVars := sortJacobianVars(indexVars, name);
 
         if Flags.isSet(Flags.JAC_DUMP2) then
           print("diffedCrefs: " + ComponentReferenceBasics.printComponentRefListStr(diffedCompRefs) + "\n");
@@ -5016,6 +5016,27 @@ algorithm
         fail();
   end matchcontinue;
 end createSymbolicJacobianssSimCode;
+
+protected function sortJacobianVars
+  "Sorts the columns or the rows of a matrix by the variable index. In FMIDER the
+  inputs or outputs come directly after the continuous states, see
+  GetDirectionalDerivative, so the clocked states are last."
+  input output list<SimCodeVar.SimVar> vars;
+  input String matrixName;
+protected
+  list<SimCodeVar.SimVar> clockedStates;
+algorithm
+  vars := List.sort(vars, compareVarIndexGt);
+  if matrixName == "FMIDER" then
+    (clockedStates, vars) := List.splitOnTrue(vars, isClockedStateOrPrevious);
+    vars := listAppend(vars, clockedStates);
+  end if;
+end sortJacobianVars;
+
+protected function isClockedStateOrPrevious
+  input SimCodeVar.SimVar var;
+  output Boolean b = isClockedStateSimVar(var) or ComponentReference.isPreviousCref(var.name);
+end isClockedStateOrPrevious;
 
 public function getSimVars2Crefs
   input list<DAE.ComponentRef> inCrefs;
