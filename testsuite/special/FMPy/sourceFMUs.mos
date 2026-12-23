@@ -1,0 +1,39 @@
+// Source-code FMUs of the C target, for FMPy to compile.
+
+if not (setCommandLineOptions("--simCodeTarget=C --fmiSources=true") and
+        loadModel(Modelica) and
+        loadFile("../FmuExportCrossCompile/RoomHeating_OM.mo") and
+        loadFile("../FmuExportCrossCompile/WaterTank.mo") and
+        loadFile("../FmuExportCrossCompile/BouncingBall.mo") and
+        loadFile("../FmuExportCrossCompile/FmuExportCrossCompile.mo") and
+        loadString("
+model TableTest
+  Modelica.Blocks.Tables.CombiTable1Ds table(extrapolation = Modelica.Blocks.Types.Extrapolation.HoldLastPoint,smoothness = Modelica.Blocks.Types.Smoothness.LinearSegments, table = [0, 0; 1, 10; 2, 0; 3, 10; 4, 0; 5, 10]);
+  Modelica.Blocks.Interfaces.RealInput real_setpoint;
+  Modelica.Blocks.Interfaces.RealOutput real_output;
+equation
+  connect(real_setpoint, table.u);
+  connect(table.y[1], real_output);
+annotation(uses(Modelica));
+end TableTest;
+")) then
+  print(getErrorString());
+  exit(1);
+end if;
+
+platforms := fill("", 0);
+
+fmus := {
+  buildModelFMU(FmuExportCrossCompile, version="2.0", fmuType="me_cs", fileNamePrefix="FmuExportCrossCompile", platforms=platforms),
+  buildModelFMU(RoomHeating_OM.RH, version="2.0", fmuType="me_cs", fileNamePrefix="RoomHeating_OM_RH", platforms=platforms),
+  buildModelFMU(WaterTank.Control, version="2.0", fmuType="me_cs", fileNamePrefix="WaterTank_Control", platforms=platforms),
+  buildModelFMU(WaterTank.TestSingleWaterTank, version="2.0", fmuType="me_cs", fileNamePrefix="WaterTank_TestSingleWaterTank", platforms=platforms),
+  buildModelFMU(BouncingBall, version="2.0", fmuType="me_cs", fileNamePrefix="BouncingBall", platforms=platforms),
+  buildModelFMU(TableTest, version="2.0", fmuType="me_cs", fileNamePrefix="TableTest", platforms=platforms)
+};
+print(getErrorString());
+for fmu in fmus loop
+  if fmu == "" then
+    exit(1);
+  end if;
+end for;

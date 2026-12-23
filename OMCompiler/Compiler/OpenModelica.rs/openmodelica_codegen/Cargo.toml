@@ -46,13 +46,15 @@ cranelift-module = { version = "0.137.1", optional = true }
 cranelift-native = { version = "0.137.1", optional = true }
 cranelift-object = { version = "0.137.1", optional = true }
 libc = { workspace = true, optional = true }
-# The exports of the C runtime DLLs, for the import libraries of link.rs.
+# The exports of DLLs, for their import libraries, and what an FMU binary loads.
 object = { version = "0.40", default-features = false, features = [
   "read_core",
+  "archive",
   "pe",
   "std",
   "write_core",
   "elf",
+  "macho",
 ], optional = true }
 llvm-sys = { version = "231", optional = true, features = ["no-llvm-linking", "disable-alltargets-init"] }
 
@@ -70,10 +72,12 @@ cranelift-module = { version = "0.137.1", optional = true, default-features = fa
 cranelift-object = { version = "0.137.1", optional = true }
 object = { version = "0.40", default-features = false, features = [
   "read_core",
+  "archive",
   "pe",
   "std",
   "write_core",
   "elf",
+  "macho",
 ], optional = true }
 
 # `cfg(omc_fmi_runtime)` is from the C ABI mirror of the simulation runtime,

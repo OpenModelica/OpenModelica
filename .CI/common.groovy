@@ -2341,24 +2341,38 @@ void testWindowsSmokeWine(String installDir) {
      script: "bash testsuite/runWindowsTests.sh --wine -j${numPhysicalCPU()}"
 }
 
+// Cranelift FMUs for Linux, Windows and macOS from the omc of the rust-cmake
+// stage, and source-code FMUs, for fmpyLinux().
 void crossBuildFMU() {
-  def deps = docker.image(buildDepsImage('ubuntu-26.04-rust'))
-  deps.pull()
-  def dockergid = sh (script: 'stat -c %g /var/run/docker.sock', returnStdout: true).trim()
-  deps.inside("-v /var/run/docker.sock:/var/run/docker.sock --group-add '${dockergid}' " +
-              "--mount type=volume,source=omlibrary-cache,target=/cache/omlibrary " +
-              "--mount type=volume,source=runtest-gcc-cache,target=/cache/runtest") {
-    standardSetup()
-    unstash 'omc-rust'
-    makeLibsAndCache()
-    writeFile file: 'testsuite/special/FmuExportCrossCompile/VERSION', text: getVersion()
-    sh 'make -C testsuite/special/FmuExportCrossCompile/ dockerpull'
-    sh 'make -C testsuite/special/FmuExportCrossCompile/ test'
-    sh 'make -C testsuite/special/FMPy/ fmpy-fmus'
-    stash name: 'cross-fmu', includes: 'testsuite/special/FmuExportCrossCompile/*.fmu, testsuite/special/FMPy/Makefile'
-    stash name: 'fmpy-fmu', includes: 'testsuite/special/FMPy/*.fmu'
-    archiveArtifacts "testsuite/special/FmuExportCrossCompile/*.fmu"
+  standardSetup()
+  unstash 'omc-rust'
+  withSccache {
+    // One after the other: SuiteSparse writes SuiteSparse_config.h into the source tree.
+    for (name in ['win64', 'mac-x86_64', 'mac-aarch64']) {
+      addFmuLibs(nightlyTarget(name), 'build')
+    }
   }
+  installTestLibraries()
+  sh 'make -C testsuite/special/FmuExportCrossCompile/ test'
+  sh 'make -C testsuite/special/FMPy/ source-fmus'
+  stash name: 'fmpy-fmu', includes: 'testsuite/special/FmuExportCrossCompile/*.fmu, testsuite/special/FMPy/*.fmu, testsuite/special/FMPy/Makefile'
+  archiveArtifacts "testsuite/special/FmuExportCrossCompile/*.fmu"
+}
+
+// Cross-compiles only what an FMU links on one target, and adds it to the
+// installation in tree.
+void addFmuLibs(Map t, String tree) {
+  String b = "build_cmake_${t.name}"
+  List flags = nightlyCommonFlags(t) +
+               ['-DOM_OMC_ENABLE_COMPILER=OFF', '-DOM_ENABLE_GUI_CLIENTS=OFF',
+                '-DOM_ENABLE_OMSIMULATOR=OFF', '-DOM_OMC_ENABLE_CPP_RUNTIME=OFF',
+                '-DOM_OMC_ENABLE_PARMODELICA=OFF', '-DOM_LLVM_KIT=OFF']
+  sh "cmake -S . -B ${b} ${flags.join(' ')}"
+  sh "cmake --build ${b} --parallel ${numPhysicalCPU()} --target fmu_libs"
+  sh """
+    .CI/scripts/fmu-libs.py collect ${b}/fmu-libs ${b}/collected ${t.triple}
+    .CI/scripts/fmu-libs.py add ${tree} ${b}/collected
+  """
 }
 
 void buildUsersGuide() {
@@ -2432,7 +2446,6 @@ void testMisc() {
 
 void fmpyLinux() {
   echo "${env.NODE_NAME}"
-  unstash 'cross-fmu'
   unstash 'fmpy-fmu'
   // fmpy compile joins the jobserver only with make >= 4.4 (fifo style).
   sh """

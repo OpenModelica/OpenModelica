@@ -352,8 +352,13 @@ The platforms are:
 
 * ``x86_64-linux``, ``aarch64-linux``, ``x86_64-windows``, ``x86_64-darwin`` and
   ``aarch64-darwin``. The installation must have the FMU libraries of the platform, as the nightly
-  builds have. A model that uses an external C library, other than those of the Modelica Standard
-  Library, can be exported only for the exporting system.
+  builds have.
+
+If the model uses an external C library, the library must have a version for each platform, in
+``Resources/Library/linux64``, ``aarch64-linux``, ``win64``, ``darwin64`` or ``aarch64-darwin``.
+A shared library is copied into the FMU, next to the binary of the model, unless
+:ref:`--fmuRuntimeDepends=none<omcflag-fmuRuntimeDepends>` is set. OpenModelica has LAPACK for all
+the platforms.
 
 .. code-block:: modelica
 
