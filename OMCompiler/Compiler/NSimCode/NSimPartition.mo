@@ -154,6 +154,19 @@ public
     end match;
   end getClock;
 
+  function getBlocks
+    "The equations of each sub-partition."
+    input list<SimPartition> parts;
+    output list<list<Block>> blcks = {};
+  algorithm
+    for part in listReverse(parts) loop
+      blcks := match part
+        case BASE_PARTITION() then listAppend(getBlocks(part.subPartitions), blcks);
+        case SUB_PARTITION()  then part.equations :: part.removedEquations :: blcks;
+      end match;
+    end for;
+  end getBlocks;
+
   function mapShallow
     input output SimPartition part;
     input expFunc func;

@@ -2397,6 +2397,10 @@ public
         end match;
       then ret;
 
+      // only depends on the clock
+      case Expression.CALL() guard(name == "interval")
+      then Expression.makeZero(Expression.typeOf(exp));
+
       // Builtin function call with one argument
       // df(x)/dz = df/dx * dx/dz
       case Expression.CALL() guard List.hasOneElement(Call.arguments(exp.call))

@@ -426,6 +426,7 @@ public
       case VariableKind.CONSTANT()        then false;
       case VariableKind.ITERATOR()        then false;
       case VariableKind.EXTOBJ()          then false;
+      case VariableKind.CLOCKED()         then Type.isContinuous(var.ty);
       case VariableKind.PARAMETER()       then staticAsContinuous and Type.isContinuous(var.ty);
       case VariableKind.RECORD()          then List.all(getRecordChildren(var_ptr), function isContinuous(staticAsContinuous = staticAsContinuous));
       else true;

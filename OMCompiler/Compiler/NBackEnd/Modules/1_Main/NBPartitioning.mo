@@ -994,6 +994,7 @@ protected
         partEquations := EquationPointers.mapRemovePtr(partEquations, function removeInferredClock(inferred_clocks = inferred_clocks));
         // replace clocked when equations and make all variables clocked
         partEquations := EquationPointers.map(partEquations, replaceClockedWhen);
+        partEquations := EquationPointers.mapExp(partEquations, removeEventIndex);
         partVariables := VariablePointers.mapPtr(partVariables, function BVariable.setVarKind(varKind = VariableKind.CLOCKED()));
 
         // if the partition will be removed add all unused inferred clocks
@@ -1555,6 +1556,18 @@ protected
       UnorderedSet.add(cref, set);
     end if;
   end addCrefToSet;
+
+  function removeEventIndex
+    "a relation in a clocked partition is only evaluated at the ticks, it has no state event"
+    input output Expression exp;
+  algorithm
+    exp := match exp
+      case Expression.RELATION() algorithm
+        exp.index := -1;
+      then exp;
+      else exp;
+    end match;
+  end removeEventIndex;
 
   function replaceClockedFunctions
     "replaces sample() and hold() calls using clocks as condition with the $getPart function"

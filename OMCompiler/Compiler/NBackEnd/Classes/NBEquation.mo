@@ -2762,7 +2762,9 @@ public
       EquationAttributes attr;
     algorithm
       attr := getAttributes(Pointer.access(eqn_ptr));
-      b := attr.kind == EquationKind.DISCRETE;
+      b := if attr.kind == EquationKind.CLOCKED
+        then not Type.isContinuous(getType(Pointer.access(eqn_ptr)))
+        else attr.kind == EquationKind.DISCRETE;
     end isDiscrete;
 
     function isContinuous extends checkEqn;
@@ -2788,7 +2790,7 @@ public
     algorithm
       b := match eqn
         case RECORD_EQUATION() then Type.isContinuous(eqn.ty);
-        else isContinuous(eqn_ptr);
+        else if isClocked(eqn_ptr) then Type.isContinuous(getType(eqn)) else isContinuous(eqn_ptr);
       end match;
     end isContinousRecordAware;
 
