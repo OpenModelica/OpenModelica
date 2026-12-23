@@ -241,6 +241,7 @@ int ida_solver_initial(DATA* data, threadData_t *threadData,
   idaData->ysave = (double*) malloc(idaData->N*sizeof(double));
   idaData->ypsave = (double*) malloc(idaData->N*sizeof(double));
   idaData->delta_hh = (double*) malloc(idaData->N*sizeof(double));
+  idaData->colorColumns = NULL;
   idaData->nominal = (double*) malloc(idaData->N*sizeof(double));
   idaData->newdelta = N_VNew_Serial(idaData->N, idaData->sunctx);
 
@@ -664,6 +665,7 @@ void ida_solver_deinitial(IDA_SOLVER *idaData)
   free(idaData->ysave);
   free(idaData->ypsave);
   free(idaData->delta_hh);
+  freeColorColumns(idaData->colorColumns);
 
   /* Free linear solver data */
   N_VDestroy_Serial(idaData->y_linSol);
@@ -1389,6 +1391,16 @@ static int rootsFunctionIDA(double time, N_Vector yy, N_Vector yp, double *gout,
   return OMC_ERROR_RAISED() ? -1 : 0;
 }
 
+/* The columns of `sp`, the pattern of the numerical Jacobian, by color. */
+static const COLOR_COLUMNS* getColorColumns(IDA_SOLVER *idaData, const SPARSE_PATTERN *sp)
+{
+  if (!idaData->colorColumns)
+  {
+    idaData->colorColumns = allocColorColumns(sp);
+  }
+  return idaData->colorColumns;
+}
+
 /**
  * @brief Compute colored numeric Jacobian.
  *
@@ -1425,6 +1437,7 @@ static int jacColoredNumericalDense(double currentTime, double cj, N_Vector yy, 
   double *abstol = N_VGetArrayPointer_Serial(idaData->absoluteTolerance);
   double rtol = data->simulationInfo->tolerance;
   long int i,j,l,ii;
+  unsigned int k;
 
   double currentStep;
 
@@ -1442,52 +1455,49 @@ static int jacColoredNumericalDense(double currentTime, double cj, N_Vector yy, 
   {
     sparsePattern = data->simulationInfo->analyticJacobians[index].sparsePattern;
   }
+  const COLOR_COLUMNS *colorColumns = getColorColumns(idaData, sparsePattern);
 
   setContext(data, currentTime, CONTEXT_JACOBIAN);
 
   for(i = 0; i < sparsePattern->maxColors; i++)
   {
-    for(ii=0; ii < idaData->N; ii++)
+    for(k = colorColumns->start[i]; k < colorColumns->start[i+1]; k++)
     {
-      if(sparsePattern->colorCols[ii]-1 == i)
-      {
-        delta_hhh = currentStep * yprime[ii];
-        delta_hh[ii] = numericalJacobianStep(states[ii], delta_hhh, rtol*fabs(states[ii]) + abstol[ii],
-                                             idaData->jacNominalFactor * idaData->nominal[ii]);
-        delta_hh[ii] = (delta_hhh >= 0 ? delta_hh[ii] : -delta_hh[ii]);
-        delta_hh[ii] = (states[ii] + delta_hh[ii]) - states[ii];      // Due to floating-point arithmetic rounding errors can result in: delta_hh[ii] != (states[ii] + delta_hh[ii]) - states[ii]
-        ysave[ii] = states[ii];
-        states[ii] += delta_hh[ii];
+      ii = colorColumns->columns[k];
+      delta_hhh = currentStep * yprime[ii];
+      delta_hh[ii] = numericalJacobianStep(states[ii], delta_hhh, rtol*fabs(states[ii]) + abstol[ii],
+                                           idaData->jacNominalFactor * idaData->nominal[ii]);
+      delta_hh[ii] = (delta_hhh >= 0 ? delta_hh[ii] : -delta_hh[ii]);
+      delta_hh[ii] = (states[ii] + delta_hh[ii]) - states[ii];      // Due to floating-point arithmetic rounding errors can result in: delta_hh[ii] != (states[ii] + delta_hh[ii]) - states[ii]
+      ysave[ii] = states[ii];
+      states[ii] += delta_hh[ii];
 
-        if (idaData->daeMode){
-          ypsave[ii] = yprime[ii];
-          yprime[ii] += cj * delta_hh[ii];
-        }
-
-        delta_hh[ii] = 1. / delta_hh[ii];
+      if (idaData->daeMode){
+        ypsave[ii] = yprime[ii];
+        yprime[ii] += cj * delta_hh[ii];
       }
+
+      delta_hh[ii] = 1. / delta_hh[ii];
     }
 
     idaData->residualFunction(currentTime, yy, yp, idaData->newdelta, (void*) idaData);   /* Points to residualFunctionIDA */
 
     increaseJacContext(data);
 
-    for(ii = 0; ii < idaData->N; ii++)
+    for(k = colorColumns->start[i]; k < colorColumns->start[i+1]; k++)
     {
-      if(sparsePattern->colorCols[ii]-1 == i)
+      ii = colorColumns->columns[k];
+      j = sparsePattern->leadindex[ii];
+      while(j < sparsePattern->leadindex[ii+1])
       {
-        j = sparsePattern->leadindex[ii];
-        while(j < sparsePattern->leadindex[ii+1])
-        {
-          l  =  sparsePattern->index[j];
-          SM_ELEMENT_D(Jac, l, ii) = (newdelta[l] - delta[l]) * delta_hh[ii];
-          j++;
-        };
-        states[ii] = ysave[ii];
-        if (idaData->daeMode)
-        {
-          yprime[ii] = ypsave[ii];
-        }
+        l  =  sparsePattern->index[j];
+        SM_ELEMENT_D(Jac, l, ii) = (newdelta[l] - delta[l]) * delta_hh[ii];
+        j++;
+      };
+      states[ii] = ysave[ii];
+      if (idaData->daeMode)
+      {
+        yprime[ii] = ypsave[ii];
       }
     }
   }
@@ -1624,6 +1634,7 @@ static int jacoColoredNumericalSparse(double currentTime, N_Vector yy,
   double rtol = data->simulationInfo->tolerance;
 
   long int i,j,ii;
+  unsigned int k;
   int nth = 0;
   int disBackup = idaData->useScaling;
 
@@ -1642,6 +1653,8 @@ static int jacoColoredNumericalSparse(double currentTime, N_Vector yy,
   {
     sparsePattern = data->simulationInfo->analyticJacobians[index].sparsePattern;
   }
+  const COLOR_COLUMNS *colorColumns = getColorColumns(idaData, sparsePattern);
+  const modelica_boolean scaled = omc_flag[FLAG_IDA_SCALING] && idaData->useScaling;
 
   /* Reset Jacobian matrix */
   SUNMatZero(Jac);
@@ -1660,25 +1673,23 @@ static int jacoColoredNumericalSparse(double currentTime, N_Vector yy,
 
   for(i = 0; i < sparsePattern->maxColors; i++)
   {
-    for(ii=0; ii < idaData->N; ii++)
+    for(k = colorColumns->start[i]; k < colorColumns->start[i+1]; k++)
     {
-      if(sparsePattern->colorCols[ii]-1 == i)
-      {
-        delta_hhh = currentStep * yprime[ii];
-        delta_hh[ii] = numericalJacobianStep(states[ii], delta_hhh, rtol*fabs(states[ii]) + abstol[ii],
-                                             idaData->jacNominalFactor * idaData->nominal[ii]);
-        delta_hh[ii] = (delta_hhh >= 0 ? delta_hh[ii] : -delta_hh[ii]);
-        delta_hh[ii] = (states[ii] + delta_hh[ii]) - states[ii];     // Due to floating-point arithmetic rounding errors can result in: delta_hh[ii] != (states[ii] + delta_hh[ii]) - states[ii]
-        ysave[ii] = states[ii];
-        states[ii] += delta_hh[ii];
+      ii = colorColumns->columns[k];
+      delta_hhh = currentStep * yprime[ii];
+      delta_hh[ii] = numericalJacobianStep(states[ii], delta_hhh, rtol*fabs(states[ii]) + abstol[ii],
+                                           idaData->jacNominalFactor * idaData->nominal[ii]);
+      delta_hh[ii] = (delta_hhh >= 0 ? delta_hh[ii] : -delta_hh[ii]);
+      delta_hh[ii] = (states[ii] + delta_hh[ii]) - states[ii];     // Due to floating-point arithmetic rounding errors can result in: delta_hh[ii] != (states[ii] + delta_hh[ii]) - states[ii]
+      ysave[ii] = states[ii];
+      states[ii] += delta_hh[ii];
 
-        if (idaData->daeMode){
-          ypsave[ii] = yprime[ii];
-          yprime[ii] += cj * delta_hh[ii];
-        }
-
-        delta_hh[ii] = 1. / delta_hh[ii];
+      if (idaData->daeMode){
+        ypsave[ii] = yprime[ii];
+        yprime[ii] += cj * delta_hh[ii];
       }
+
+      delta_hh[ii] = 1. / delta_hh[ii];
     }
     idaData->useScaling = FALSE;
     idaData->residualFunction(currentTime, yy, yp, idaData->newdelta, userData);  /* Points to residualFunctionIDA */
@@ -1686,27 +1697,25 @@ static int jacoColoredNumericalSparse(double currentTime, N_Vector yy,
 
     increaseJacContext(data);
 
-    for(ii = 0; ii < idaData->N; ii++)
+    for(k = colorColumns->start[i]; k < colorColumns->start[i+1]; k++)
     {
-      if(sparsePattern->colorCols[ii]-1 == i)
+      ii = colorColumns->columns[k];
+      nth = sparsePattern->leadindex[ii];
+      while(nth < sparsePattern->leadindex[ii+1])
       {
-        nth = sparsePattern->leadindex[ii];
-        while(nth < sparsePattern->leadindex[ii+1])
-        {
-          j  =  sparsePattern->index[nth];
-          /* use row scaling for jacobian elements */
-          if (!idaData->useScaling || !omc_flag[FLAG_IDA_SCALING]){
-            setJacElementSundialsSparse(j, ii, nth, (newdelta[j] - delta[j]) * delta_hh[ii], Jac, SM_CONTENT_S(Jac)->M);
-          } else {
-            setJacElementSundialsSparse(j, ii, nth, ((newdelta[j] - delta[j]) * delta_hh[ii]) / idaData->resScale[j] * idaData->yScale[ii], Jac, SM_CONTENT_S(Jac)->M);
-          }
-          nth++;
-        };
-        states[ii] = ysave[ii];
-        if (idaData->daeMode)
-        {
-          yprime[ii] = ypsave[ii];
+        j  =  sparsePattern->index[nth];
+        /* use row scaling for jacobian elements */
+        if (!scaled){
+          setJacElementSundialsSparse(j, ii, nth, (newdelta[j] - delta[j]) * delta_hh[ii], Jac, SM_CONTENT_S(Jac)->M);
+        } else {
+          setJacElementSundialsSparse(j, ii, nth, ((newdelta[j] - delta[j]) * delta_hh[ii]) / idaData->resScale[j] * idaData->yScale[ii], Jac, SM_CONTENT_S(Jac)->M);
         }
+        nth++;
+      };
+      states[ii] = ysave[ii];
+      if (idaData->daeMode)
+      {
+        yprime[ii] = ypsave[ii];
       }
     }
   }

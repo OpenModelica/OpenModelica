@@ -1250,6 +1250,39 @@ void freeSparsePattern(SPARSE_PATTERN *spp)
   }
 }
 
+COLOR_COLUMNS* allocColorColumns(const SPARSE_PATTERN *sp)
+{
+  const unsigned int nColors = sp->maxColors;
+  COLOR_COLUMNS *cc = (COLOR_COLUMNS*) malloc(sizeof(COLOR_COLUMNS));
+  unsigned int *next = (unsigned int*) calloc(nColors + 2, sizeof(unsigned int));
+  unsigned int c, column;
+
+  cc->columns = (unsigned int*) malloc(sp->sizeCols * sizeof(unsigned int));
+  for (column = 0; column < sp->sizeCols; column++) {
+    if (sp->colorCols[column] <= nColors) next[sp->colorCols[column] + 1]++;
+  }
+  next[1] = 0;  /* a column without a color */
+  for (c = 1; c <= nColors; c++) next[c + 1] += next[c];
+  /* next[c] is the start of the 1-based color c, and after the loop its end */
+  for (column = 0; column < sp->sizeCols; column++) {
+    c = sp->colorCols[column];
+    if (c > 0 && c <= nColors) cc->columns[next[c]++] = column;
+  }
+  next[0] = 0;
+  cc->start = next;
+
+  return cc;
+}
+
+void freeColorColumns(COLOR_COLUMNS *cc)
+{
+  if (cc) {
+    free(cc->start);
+    free(cc->columns);
+    free(cc);
+  }
+}
+
 static int compareUnsigned(const void* a, const void* b)
 {
   const unsigned int x = *(const unsigned int*) a, y = *(const unsigned int*) b;
