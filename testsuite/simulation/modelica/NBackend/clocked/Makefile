@@ -2,6 +2,7 @@ TEST = ../../../../rtest -v
 
 TESTFILES = \
 arraySample.mos \
+clockedLoops.mos \
 subSample.mos \
 sampleVar.mos \
 sampledDiscrete.mos \
@@ -10,6 +11,7 @@ backSample1.mos \
 inferredSampleVar.mos \
 subSuperSample1.mos \
 holdVar.mos \
+holdContinuous.mos \
 eventConstructor.mos \
 inferredConstructor2.mos \
 rationalConstructor1.mos \
@@ -30,7 +32,6 @@ MSL_timeBasedStep.mos \
 FAILINGTESTFILES = \
 absoluteClocks.mos \
 boolEventClock.mos \
-clockedLoops.mos \
 firstTick.mos \
 inferredConstructor1.mos \
 intervalBase.mos \

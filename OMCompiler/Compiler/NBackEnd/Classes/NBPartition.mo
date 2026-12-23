@@ -267,6 +267,9 @@ public
           Expression arg_exp;
           ComponentRef arg;
 
+        // hold(u) is not clocked
+        case Expression.CALL() guard(Call.isNamed(exp.call, "hold")) then exp;
+
         // check if its a variable that defines a clock
         case Expression.CREF() guard(BVariable.isClockOrClocked(BVariable.getVarPointer(exp.cref, sourceInfo()))) algorithm
           if UnorderedMap.contains(exp.cref, info.baseClocks) then
