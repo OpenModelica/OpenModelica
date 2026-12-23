@@ -3650,11 +3650,6 @@ algorithm
         (_, outTpl) := Expression.traverseExpTopDown(e, traversingAdjacencyRowExpFinderBaseClock, inTpl);
       then (inExp, false, outTpl);
 
-    case (DAE.CLKCONST(DAE.SOLVER_CLOCK(e)), _)
-      algorithm
-        (_, outTpl) := Expression.traverseExpTopDown(e, traversingAdjacencyRowExpFinderBaseClock, inTpl);
-      then (inExp, true, outTpl);
-
     case (DAE.CLKCONST(DAE.EVENT_CLOCK()), _)
       then (inExp, false, inTpl);
 
