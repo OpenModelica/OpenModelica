@@ -1662,10 +1662,11 @@ algorithm
     case (DAE.CALL(path=Absyn.IDENT(name = "previous"), expLst = {DAE.CREF(componentRef=cr, ty=tp)}), _, BackendDAE.DIFFINPUTDATA(independenentVars=SOME(timevars),matrixName=SOME(matrixName)), BackendDAE.GENERIC_GRADIENT()) algorithm
 
       cr := ComponentReferenceBasics.makeCrefQual(DAE.previousNamePrefix, tp, {}, cr);
-      (_::_, _) := BackendVariable.getVar(cr, timevars);
-      cr := createSeedCrefName(cr, matrixName);
-
-      res := DAE.CREF(cr, tp);
+      if BackendVariable.containsCref(cr, timevars) then
+        res := DAE.CREF(createSeedCrefName(cr, matrixName), tp);
+      else
+        res := Expression.makeZeroExpression(Expression.arrayDimension(tp));
+      end if;
     then (res, inFunctionTree);
 
     case (DAE.CALL(path = path as Absyn.IDENT(name = "der"),expLst = {e},attr=attr), _, _, BackendDAE.DIFFERENTIATION_TIME())
