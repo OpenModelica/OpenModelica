@@ -1268,8 +1268,8 @@ protected
         // split equations and variables for discretes and continuous
         vars_lst := list(Slice.getT(var) for var in strict.iteration_vars);
         eqns_lst := list(Slice.getT(eqn) for eqn in strict.residual_eqns);
-        (cont_vars, disc_vars) := filterDiscreteVariables(vars_lst, Partition.kindIsInitial(kind));
         (cont_eqns, disc_eqns) := List.splitOnTrue(eqns_lst, Equation.isContinousRecordAware);
+        (cont_vars, disc_vars) := filterDiscreteVariables(vars_lst, Partition.kindIsInitial(kind), explicitFields(cont_eqns));
         // extract algorithm equations; they have implied inner variables and cannot be residuals or be matched
         (alg_eqns, cont_eqns) := List.splitOnTrue(cont_eqns, Equation.isAlgorithm);
         (disc_algs, disc_eqns) := List.splitOnTrue(disc_eqns, Equation.isAlgorithm);
@@ -2946,11 +2946,12 @@ protected
     "splits off all discrete variables. also splits off variables that belong to a record with a discrete variable in this algebraic loop"
     input list<Pointer<Variable>> vars_lst;
     input Boolean staticAsContinuous;
+    input UnorderedSet<ComponentRef> explicit_fields "continuous fields with an own equation, they stay continuous";
     output list<Pointer<Variable>> cont_vars;
     output list<Pointer<Variable>> disc_vars;
   protected
     UnorderedSet<ComponentRef> discrete_records = UnorderedSet.new(ComponentRef.hash, ComponentRef.isEqual);
-    list<Pointer<Variable>> rec_disc_vars;
+    list<Pointer<Variable>> rec_disc_vars, rec_cont_vars;
 
     function addDiscreteRecord
       "checks if it has a record parent that needs to be added"
@@ -2989,10 +2990,35 @@ protected
     for var in disc_vars loop addDiscreteRecord(var, discrete_records); end for;
     // split off all variables that are part of records of which discretes are in this loop
     (rec_disc_vars, cont_vars) := List.splitOnTrue(cont_vars, function checkDiscreteRecord(discrete_records = discrete_records, is_parent = false));
+    (rec_cont_vars, rec_disc_vars) := List.splitOnTrue(rec_disc_vars, function isExplicitField(explicit_fields = explicit_fields));
+    cont_vars := listAppend(rec_cont_vars, cont_vars);
 
     // add the continous record variables that might be solved alongside discretes to the list
     disc_vars := listReverse(listAppend(rec_disc_vars, disc_vars));
   end filterDiscreteVariables;
+
+  function isExplicitField
+    input Pointer<Variable> var;
+    input UnorderedSet<ComponentRef> explicit_fields;
+    output Boolean b = UnorderedSet.contains(BVariable.getVarName(var), explicit_fields);
+  end isExplicitField;
+
+  function explicitFields
+    "returns the record fields that are the left hand side of an equation, e.g. $FUN_1.a = f(x).a"
+    input list<Pointer<Equation>> eqns;
+    output UnorderedSet<ComponentRef> fields = UnorderedSet.new(ComponentRef.hash, ComponentRef.isEqual);
+  algorithm
+    for eqn in eqns loop
+      () := match Equation.getLHS(Pointer.access(eqn))
+        local
+          ComponentRef cref;
+        case SOME(Expression.CREF(cref = cref)) guard(not Equation.isRecordEquation(eqn)) algorithm
+          UnorderedSet.add(ComponentRef.stripSubscriptsAll(cref), fields);
+        then ();
+        else ();
+      end match;
+    end for;
+  end explicitFields;
 
   function sliceUnion
     "the union of two slices of the same variable, {} is the whole variable"
