@@ -58,7 +58,7 @@ val(y[2], 1);
 //  * Number of for-loop strong components: ......... 0 (resizable: 0, generic: 0, entwined:0)
 //  * Number of algebraic-loop strong components: ... 0 (linear: 0, nonlinear:0)
 // Notification: [Initialization] Strong Component statistics after passing the back-end:
-//  * Number of single strong components: ........... 5 (scalar:5, array:0, record:0)
+//  * Number of single strong components: ........... 6 (scalar:6, array:0, record:0)
 //  * Number of multi strong components: ............ 0 (algorithm:0, when:0, if:0, tuple:0)
 //  * Number of for-loop strong components: ......... 0 (resizable: 0, generic: 0, entwined:0)
 //  * Number of algebraic-loop strong components: ... 0 (linear: 0, nonlinear:0)

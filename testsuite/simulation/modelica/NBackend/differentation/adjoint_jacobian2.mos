@@ -78,8 +78,8 @@ buildModel(AdjointJacobian2); getErrorString();
 // *************************
 //   (16)[ALGB] (1) Real q
 //   (17)[ALGB] (1) Real t
-//   (18)[ALGB] (1) Real $FUN_1
-//   (19)[ALGB] (1) Real $FUN_2
+//   (18)[ALGB] (1) Real $FUN_1 = sin(x)
+//   (19)[ALGB] (1) Real $FUN_2 = cos(y)
 //
 // Real Parameters (22)
 // **********************
@@ -108,14 +108,16 @@ buildModel(AdjointJacobian2); getErrorString();
 //
 // Initial Partition
 // -------------------
-//   (16) x := $START.x
-//   (15) y := $START.y
-//   (14) z := $START.z
-//   (13) l := $START.l
-//   (12) m := $START.m
-//   (11) q := x*y
-//   (10) t := q + z
-//   (9) $FUN_1 := sin(x)
+//   (18) x := $START.x
+//   (17) y := $START.y
+//   (16) z := $START.z
+//   (15) l := $START.l
+//   (14) m := $START.m
+//   (13) q := x*y
+//   (12) t := q + z
+//   (11) $START.$FUN_1 := sin($START.x)
+//   (10) $FUN_1 := sin(x)
+//   (9) $START.$FUN_2 := cos($START.y)
 //   (8) $FUN_2 := cos(y)
 //   (7) $DER.x := a*x + b*q
 //   (6) $DER.y := c*y - d*q
@@ -127,19 +129,19 @@ buildModel(AdjointJacobian2); getErrorString();
 //
 // ODE Partition 1
 // -----------------
-//   (26) Alias of 1
+//   (28) Alias of 1
 //
 // ODE Partition 2
 // -----------------
-//   (25) Alias of 11
-//   (24) Alias of 7
-//   (23) Alias of 6
-//   (22) Alias of 4
-//   (21) Alias of 8
-//   (20) Alias of 9
-//   (19) Alias of 10
-//   (18) Alias of 5
-//   (17) Alias of 3
+//   (27) Alias of 13
+//   (26) Alias of 7
+//   (25) Alias of 6
+//   (24) Alias of 4
+//   (23) Alias of 8
+//   (22) Alias of 10
+//   (21) Alias of 12
+//   (20) Alias of 5
+//   (19) Alias of 3
 //
 // Event Partition
 // -----------------
@@ -195,33 +197,33 @@ buildModel(AdjointJacobian2); getErrorString();
 //
 // Column Equations (size = 10)
 // ------------------------------
-//   (36) Algorithm
+//   (38) Algorithm
 //   $pDER_ODE_JAC_ADJ.$FUN_2 := $pDER_ODE_JAC_ADJ.$FUN_2 + $SEED_ODE_JAC_ADJ.$DER.m*$FUN_1;
 //   $pDER_ODE_JAC_ADJ.$FUN_1 := $pDER_ODE_JAC_ADJ.$FUN_1 + $SEED_ODE_JAC_ADJ.$DER.m*$FUN_2;
 //   $pDER_ODE_JAC_ADJ.t := $pDER_ODE_JAC_ADJ.t + $SEED_ODE_JAC_ADJ.$DER.m;
-//   (35) Algorithm
+//   (37) Algorithm
 //   $pDER_ODE_JAC_ADJ.y := $pDER_ODE_JAC_ADJ.y - $SEED_ODE_JAC_ADJ.$DER.z*(x/(y*y));
 //   $pDER_ODE_JAC_ADJ.x := $pDER_ODE_JAC_ADJ.x + $SEED_ODE_JAC_ADJ.$DER.z*(1/y);
-//   (34) Algorithm
+//   (36) Algorithm
 //   $pDER_ODE_JAC_ADJ.q := $pDER_ODE_JAC_ADJ.q + $pDER_ODE_JAC_ADJ.t;
 //   $pDER_ODE_JAC_ADJ.z := $pDER_ODE_JAC_ADJ.z + $pDER_ODE_JAC_ADJ.t;
-//   (33) Algorithm
+//   (35) Algorithm
 //   $pDER_ODE_JAC_ADJ.x := $pDER_ODE_JAC_ADJ.x + $pDER_ODE_JAC_ADJ.$FUN_1*cos(x);
-//   (32) Algorithm
+//   (34) Algorithm
 //   $pDER_ODE_JAC_ADJ.y := $pDER_ODE_JAC_ADJ.y - $pDER_ODE_JAC_ADJ.$FUN_2*sin(y);
-//   (31) Algorithm
+//   (33) Algorithm
 //   $pDER_ODE_JAC_ADJ.y := $pDER_ODE_JAC_ADJ.y + $SEED_ODE_JAC_ADJ.$DER.l*x^y*log(x);
 //   $pDER_ODE_JAC_ADJ.x := $pDER_ODE_JAC_ADJ.x + $SEED_ODE_JAC_ADJ.$DER.l*y*x^((-1.0) + y);
-//   (30) Algorithm
+//   (32) Algorithm
 //   $pDER_ODE_JAC_ADJ.q := $pDER_ODE_JAC_ADJ.q - $SEED_ODE_JAC_ADJ.$DER.y*d;
 //   $pDER_ODE_JAC_ADJ.y := $pDER_ODE_JAC_ADJ.y + $SEED_ODE_JAC_ADJ.$DER.y*c;
-//   (29) Algorithm
+//   (31) Algorithm
 //   $pDER_ODE_JAC_ADJ.x := $pDER_ODE_JAC_ADJ.x + $SEED_ODE_JAC_ADJ.$DER.x*a;
 //   $pDER_ODE_JAC_ADJ.q := $pDER_ODE_JAC_ADJ.q + $SEED_ODE_JAC_ADJ.$DER.x*b;
-//   (28) Algorithm
+//   (30) Algorithm
 //   $pDER_ODE_JAC_ADJ.y := $pDER_ODE_JAC_ADJ.y + $pDER_ODE_JAC_ADJ.q*x;
 //   $pDER_ODE_JAC_ADJ.x := $pDER_ODE_JAC_ADJ.x + $pDER_ODE_JAC_ADJ.q*y;
-//   (27) Algorithm
+//   (29) Algorithm
 //   $pDER_ODE_JAC_ADJ.k := $pDER_ODE_JAC_ADJ.k .+ transpose(A*B)*$SEED_ODE_JAC_ADJ.$DER.k;
 //
 // Resizable Sparsity Pattern
@@ -255,32 +257,32 @@ buildModel(AdjointJacobian2); getErrorString();
 // allEquations:
 // ========================================
 //
-// 26: alias of 1
-// 25: alias of 11
-// 24: alias of 7
-// 23: alias of 6
-// 22: alias of 4
-// 21: alias of 8
-// 20: alias of 9
-// 19: alias of 10
-// 18: alias of 5
-// 17: alias of 3
+// 28: alias of 1
+// 27: alias of 13
+// 26: alias of 7
+// 25: alias of 6
+// 24: alias of 4
+// 23: alias of 8
+// 22: alias of 10
+// 21: alias of 12
+// 20: alias of 5
+// 19: alias of 3
 // ========================================
 //
 //
 //
 // odeEquations (2 systems):
 // ========================================
-// 26: alias of 1
-// 25: alias of 11
-// 24: alias of 7
-// 23: alias of 6
-// 22: alias of 4
-// 21: alias of 8
-// 20: alias of 9
-// 19: alias of 10
-// 18: alias of 5
-// 17: alias of 3
+// 28: alias of 1
+// 27: alias of 13
+// 26: alias of 7
+// 25: alias of 6
+// 24: alias of 4
+// 23: alias of 8
+// 22: alias of 10
+// 21: alias of 12
+// 20: alias of 5
+// 19: alias of 3
 // ========================================
 //
 //
@@ -296,16 +298,18 @@ buildModel(AdjointJacobian2); getErrorString();
 //
 //
 //
-// initialEquations: (16)
+// initialEquations: (18)
 // ========================================
-// 16: x=$START.x [Real]
-// 15: y=$START.y [Real]
-// 14: z=$START.z [Real]
-// 13: l=$START.l [Real]
-// 12: m=$START.m [Real]
-// 11: q=x * y [Real]
-// 10: t=q + z [Real]
-// 9: $FUN_1=sin(x) [Real]
+// 18: x=$START.x [Real]
+// 17: y=$START.y [Real]
+// 16: z=$START.z [Real]
+// 15: l=$START.l [Real]
+// 14: m=$START.m [Real]
+// 13: q=x * y [Real]
+// 12: t=q + z [Real]
+// 11: $START.$FUN_1=sin($START.x) [Real]
+// 10: $FUN_1=sin(x) [Real]
+// 9: $START.$FUN_2=cos($START.y) [Real]
 // 8: $FUN_2=cos(y) [Real]
 // 7: $DER.x=a * x + b * q [Real]
 // 6: $DER.y=c * y - d * q [Real]
@@ -353,33 +357,33 @@ buildModel(AdjointJacobian2); getErrorString();
 //
 // jacobianEquations:
 // ========================================
-// 36:   $pDER_ODE_JAC_ADJ.$FUN_2 := $pDER_ODE_JAC_ADJ.$FUN_2 + $SEED_ODE_JAC_ADJ.$DER.m * $FUN_1;
+// 38:   $pDER_ODE_JAC_ADJ.$FUN_2 := $pDER_ODE_JAC_ADJ.$FUN_2 + $SEED_ODE_JAC_ADJ.$DER.m * $FUN_1;
 //   $pDER_ODE_JAC_ADJ.$FUN_1 := $pDER_ODE_JAC_ADJ.$FUN_1 + $SEED_ODE_JAC_ADJ.$DER.m * $FUN_2;
 //   $pDER_ODE_JAC_ADJ.t := $pDER_ODE_JAC_ADJ.t + $SEED_ODE_JAC_ADJ.$DER.m;
 //
-// 35:   $pDER_ODE_JAC_ADJ.y := $pDER_ODE_JAC_ADJ.y - $SEED_ODE_JAC_ADJ.$DER.z * x / y / y;
+// 37:   $pDER_ODE_JAC_ADJ.y := $pDER_ODE_JAC_ADJ.y - $SEED_ODE_JAC_ADJ.$DER.z * x / y / y;
 //   $pDER_ODE_JAC_ADJ.x := $pDER_ODE_JAC_ADJ.x + $SEED_ODE_JAC_ADJ.$DER.z * 1.0 / y;
 //
-// 34:   $pDER_ODE_JAC_ADJ.q := $pDER_ODE_JAC_ADJ.q + $pDER_ODE_JAC_ADJ.t;
+// 36:   $pDER_ODE_JAC_ADJ.q := $pDER_ODE_JAC_ADJ.q + $pDER_ODE_JAC_ADJ.t;
 //   $pDER_ODE_JAC_ADJ.z := $pDER_ODE_JAC_ADJ.z + $pDER_ODE_JAC_ADJ.t;
 //
-// 33:   $pDER_ODE_JAC_ADJ.x := $pDER_ODE_JAC_ADJ.x + $pDER_ODE_JAC_ADJ.$FUN_1 * cos(x);
+// 35:   $pDER_ODE_JAC_ADJ.x := $pDER_ODE_JAC_ADJ.x + $pDER_ODE_JAC_ADJ.$FUN_1 * cos(x);
 //
-// 32:   $pDER_ODE_JAC_ADJ.y := $pDER_ODE_JAC_ADJ.y - $pDER_ODE_JAC_ADJ.$FUN_2 * sin(y);
+// 34:   $pDER_ODE_JAC_ADJ.y := $pDER_ODE_JAC_ADJ.y - $pDER_ODE_JAC_ADJ.$FUN_2 * sin(y);
 //
-// 31:   $pDER_ODE_JAC_ADJ.y := $pDER_ODE_JAC_ADJ.y + $SEED_ODE_JAC_ADJ.$DER.l * x ^ y * log(x);
+// 33:   $pDER_ODE_JAC_ADJ.y := $pDER_ODE_JAC_ADJ.y + $SEED_ODE_JAC_ADJ.$DER.l * x ^ y * log(x);
 //   $pDER_ODE_JAC_ADJ.x := $pDER_ODE_JAC_ADJ.x + $SEED_ODE_JAC_ADJ.$DER.l * y * x ^ (-1.0 + y);
 //
-// 30:   $pDER_ODE_JAC_ADJ.q := $pDER_ODE_JAC_ADJ.q - $SEED_ODE_JAC_ADJ.$DER.y * d;
+// 32:   $pDER_ODE_JAC_ADJ.q := $pDER_ODE_JAC_ADJ.q - $SEED_ODE_JAC_ADJ.$DER.y * d;
 //   $pDER_ODE_JAC_ADJ.y := $pDER_ODE_JAC_ADJ.y + $SEED_ODE_JAC_ADJ.$DER.y * c;
 //
-// 29:   $pDER_ODE_JAC_ADJ.x := $pDER_ODE_JAC_ADJ.x + $SEED_ODE_JAC_ADJ.$DER.x * a;
+// 31:   $pDER_ODE_JAC_ADJ.x := $pDER_ODE_JAC_ADJ.x + $SEED_ODE_JAC_ADJ.$DER.x * a;
 //   $pDER_ODE_JAC_ADJ.q := $pDER_ODE_JAC_ADJ.q + $SEED_ODE_JAC_ADJ.$DER.x * b;
 //
-// 28:   $pDER_ODE_JAC_ADJ.y := $pDER_ODE_JAC_ADJ.y + $pDER_ODE_JAC_ADJ.q * x;
+// 30:   $pDER_ODE_JAC_ADJ.y := $pDER_ODE_JAC_ADJ.y + $pDER_ODE_JAC_ADJ.q * x;
 //   $pDER_ODE_JAC_ADJ.x := $pDER_ODE_JAC_ADJ.x + $pDER_ODE_JAC_ADJ.q * y;
 //
-// 27:   $pDER_ODE_JAC_ADJ.k := $pDER_ODE_JAC_ADJ.k + transpose(A * B) * $SEED_ODE_JAC_ADJ.$DER.k;
+// 29:   $pDER_ODE_JAC_ADJ.k := $pDER_ODE_JAC_ADJ.k + transpose(A * B) * $SEED_ODE_JAC_ADJ.$DER.k;
 //
 //
 // jacobianMatrices:
@@ -397,33 +401,33 @@ buildModel(AdjointJacobian2); getErrorString();
 // 	Jacobian idx: 6
 //
 // 	Jacobian idx: 1
-// 	36:   $pDER_ODE_JAC_ADJ.$FUN_2 := $pDER_ODE_JAC_ADJ.$FUN_2 + $SEED_ODE_JAC_ADJ.$DER.m * $FUN_1;
+// 	38:   $pDER_ODE_JAC_ADJ.$FUN_2 := $pDER_ODE_JAC_ADJ.$FUN_2 + $SEED_ODE_JAC_ADJ.$DER.m * $FUN_1;
 //   $pDER_ODE_JAC_ADJ.$FUN_1 := $pDER_ODE_JAC_ADJ.$FUN_1 + $SEED_ODE_JAC_ADJ.$DER.m * $FUN_2;
 //   $pDER_ODE_JAC_ADJ.t := $pDER_ODE_JAC_ADJ.t + $SEED_ODE_JAC_ADJ.$DER.m;
 //
-// 	35:   $pDER_ODE_JAC_ADJ.y := $pDER_ODE_JAC_ADJ.y - $SEED_ODE_JAC_ADJ.$DER.z * x / y / y;
+// 	37:   $pDER_ODE_JAC_ADJ.y := $pDER_ODE_JAC_ADJ.y - $SEED_ODE_JAC_ADJ.$DER.z * x / y / y;
 //   $pDER_ODE_JAC_ADJ.x := $pDER_ODE_JAC_ADJ.x + $SEED_ODE_JAC_ADJ.$DER.z * 1.0 / y;
 //
-// 	34:   $pDER_ODE_JAC_ADJ.q := $pDER_ODE_JAC_ADJ.q + $pDER_ODE_JAC_ADJ.t;
+// 	36:   $pDER_ODE_JAC_ADJ.q := $pDER_ODE_JAC_ADJ.q + $pDER_ODE_JAC_ADJ.t;
 //   $pDER_ODE_JAC_ADJ.z := $pDER_ODE_JAC_ADJ.z + $pDER_ODE_JAC_ADJ.t;
 //
-// 	33:   $pDER_ODE_JAC_ADJ.x := $pDER_ODE_JAC_ADJ.x + $pDER_ODE_JAC_ADJ.$FUN_1 * cos(x);
+// 	35:   $pDER_ODE_JAC_ADJ.x := $pDER_ODE_JAC_ADJ.x + $pDER_ODE_JAC_ADJ.$FUN_1 * cos(x);
 //
-// 	32:   $pDER_ODE_JAC_ADJ.y := $pDER_ODE_JAC_ADJ.y - $pDER_ODE_JAC_ADJ.$FUN_2 * sin(y);
+// 	34:   $pDER_ODE_JAC_ADJ.y := $pDER_ODE_JAC_ADJ.y - $pDER_ODE_JAC_ADJ.$FUN_2 * sin(y);
 //
-// 	31:   $pDER_ODE_JAC_ADJ.y := $pDER_ODE_JAC_ADJ.y + $SEED_ODE_JAC_ADJ.$DER.l * x ^ y * log(x);
+// 	33:   $pDER_ODE_JAC_ADJ.y := $pDER_ODE_JAC_ADJ.y + $SEED_ODE_JAC_ADJ.$DER.l * x ^ y * log(x);
 //   $pDER_ODE_JAC_ADJ.x := $pDER_ODE_JAC_ADJ.x + $SEED_ODE_JAC_ADJ.$DER.l * y * x ^ (-1.0 + y);
 //
-// 	30:   $pDER_ODE_JAC_ADJ.q := $pDER_ODE_JAC_ADJ.q - $SEED_ODE_JAC_ADJ.$DER.y * d;
+// 	32:   $pDER_ODE_JAC_ADJ.q := $pDER_ODE_JAC_ADJ.q - $SEED_ODE_JAC_ADJ.$DER.y * d;
 //   $pDER_ODE_JAC_ADJ.y := $pDER_ODE_JAC_ADJ.y + $SEED_ODE_JAC_ADJ.$DER.y * c;
 //
-// 	29:   $pDER_ODE_JAC_ADJ.x := $pDER_ODE_JAC_ADJ.x + $SEED_ODE_JAC_ADJ.$DER.x * a;
+// 	31:   $pDER_ODE_JAC_ADJ.x := $pDER_ODE_JAC_ADJ.x + $SEED_ODE_JAC_ADJ.$DER.x * a;
 //   $pDER_ODE_JAC_ADJ.q := $pDER_ODE_JAC_ADJ.q + $SEED_ODE_JAC_ADJ.$DER.x * b;
 //
-// 	28:   $pDER_ODE_JAC_ADJ.y := $pDER_ODE_JAC_ADJ.y + $pDER_ODE_JAC_ADJ.q * x;
+// 	30:   $pDER_ODE_JAC_ADJ.y := $pDER_ODE_JAC_ADJ.y + $pDER_ODE_JAC_ADJ.q * x;
 //   $pDER_ODE_JAC_ADJ.x := $pDER_ODE_JAC_ADJ.x + $pDER_ODE_JAC_ADJ.q * y;
 //
-// 	27:   $pDER_ODE_JAC_ADJ.k := $pDER_ODE_JAC_ADJ.k + transpose(A * B) * $SEED_ODE_JAC_ADJ.$DER.k;
+// 	29:   $pDER_ODE_JAC_ADJ.k := $pDER_ODE_JAC_ADJ.k + transpose(A * B) * $SEED_ODE_JAC_ADJ.$DER.k;
 //
 //
 // columnVars(4)
@@ -465,8 +469,8 @@ buildModel(AdjointJacobian2); getErrorString();
 // ----------------------
 // index:16: q (no alias)  initial: 	no arrCref index:(17) []
 // index:17: t (no alias)  initial: 	no arrCref index:(18) []
-// index:18: $FUN_1 (no alias)  hideResult  initial: 	no arrCref index:(19) []
-// index:19: $FUN_2 (no alias)  hideResult  initial: 	no arrCref index:(20) []
+// index:18: $FUN_1 (no alias)  hideResult  initial: sin(x)	no arrCref index:(19) []
+// index:19: $FUN_2 (no alias)  hideResult  initial: cos(y)	no arrCref index:(20) []
 // paramVars
 // ----------------------
 // index:0: a (no alias)  initial: 2.0	no arrCref index:(21) []

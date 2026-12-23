@@ -55,6 +55,7 @@ protected
   import Expression = NFExpression;
   import Operator = NFOperator;
   import NFFunction.Function;
+  import NFInstNode.InstNode;
   import Statement = NFStatement;
   import SimplifyExp = NFSimplifyExp;
   import Subscript = NFSubscript;
@@ -651,12 +652,12 @@ protected
           list<Expression> elements;
 
         case (call_exp as Expression.CALL(call = Call.TYPED_CALL()), replacer as Expression.CREF(cref = ComponentRef.CREF()))
-          guard(isStartUsefulFunction(Call.typedFunction(call_exp.call))) algorithm
+          guard(isStartUsefulCall(Call.typedFunction(call_exp.call), call_exp)) algorithm
             setAuxStartValue(BVariable.getVarPointer(replacer.cref, sourceInfo()), iterateStart(id.call, id.iter));
         then ();
 
         case (call_exp as Expression.CALL(call = Call.TYPED_CALL()), Expression.TUPLE(elements = elements))
-          guard(isStartUsefulFunction(Call.typedFunction(call_exp.call))) algorithm
+          guard(isStartUsefulCall(Call.typedFunction(call_exp.call), call_exp)) algorithm
             for elem in elements loop
               i := i + 1;
               () := match elem
@@ -776,24 +777,42 @@ protected
          and isNone(BVariable.getStartAttribute(var_ptr)) then
         Pointer.update(var_ptr, BVariable.setStartAttribute(var, exp));
       end if;
-    else
+    elseif not Expression.isEmpty(exp) then
       for child in children loop
         var := Pointer.access(child);
-        if BVariable.isRecord(child) then
+        if BVariable.isRecord(child) or Type.isReal(Type.arrayElementType(Variable.typeOf(var))) then
           setAuxStartValue(child, Expression.recordElement(ComponentRef.firstName(var.name), exp));
-        elseif Type.isReal(Variable.typeOf(var)) and not BVariable.isArray(child)
-           and isNone(BVariable.getStartAttribute(child)) then
-          Pointer.update(child, BVariable.setStartAttribute(var, Expression.recordElement(ComponentRef.firstName(var.name), exp)));
         end if;
       end for;
     end if;
   end setAuxStartValue;
 
-  function isStartUsefulFunction
-    "builtin functions (sin, abs, ...) are cheap to iterate on and not worth a start equation"
+  function isStartUsefulCall
+    "of the builtin functions only those defined for all arguments, e.g. not sqrt or log, and only
+    if an argument has a start value"
     input Function fn;
-    output Boolean b = not Function.isBuiltin(fn) and isStartSafeFunction(fn, 0);
-  end isStartUsefulFunction;
+    input Expression call_exp;
+    output Boolean b;
+  algorithm
+    if Function.isBuiltin(fn) then
+      b := listMember(AbsynUtil.pathString(Function.nameConsiderBuiltin(fn)),
+        {"sin", "cos", "tan", "atan", "atan2", "sinh", "cosh", "tanh", "exp", "abs", "sign", "min", "max"})
+        and Expression.contains(call_exp, hasStartAttribute);
+    else
+      b := isStartSafeFunction(fn, 0);
+    end if;
+  end isStartUsefulCall;
+
+  function hasStartAttribute
+    input Expression exp;
+    output Boolean b;
+  algorithm
+    b := match exp
+      case Expression.CREF(cref = ComponentRef.CREF()) guard InstNode.isVar(ComponentRef.node(exp.cref))
+        then isSome(BVariable.getStartAttribute(BVariable.getVarPointer(exp.cref, sourceInfo())));
+      else false;
+    end match;
+  end hasStartAttribute;
 
   function isStartSafeFunction
     "A function can be evaluated at the start values of its arguments if it can not fail: no asserts or terminates,

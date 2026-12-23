@@ -54,6 +54,7 @@ protected
   import NFFunction.Function;
   import NFInstNode.InstNode;
   import Operator = NFOperator;
+  import Record = NFRecord;
   import Statement = NFStatement;
   import Subscript = NFSubscript;
   import Type = NFType;
@@ -831,10 +832,16 @@ public
     Pointer<Variable> start_var;
     Boolean existed;
     Option<Expression> start_opt;
+    list<Record.Field> fields;
   algorithm
     res := match exp
       // internal helper functions (e.g. of stream connectors) have no code outside of equations
       case Expression.CALL() guard(StringUtil.startsWith(AbsynUtil.pathFirstIdent(Call.functionName(exp.call)), "$OMC$")) algorithm
+        Pointer.update(ok, false);
+      then res;
+
+      // derivatives have no start values
+      case Expression.CALL() guard(Call.isNamed(exp.call, "der")) algorithm
         Pointer.update(ok, false);
       then res;
 
@@ -862,9 +869,16 @@ public
         elseif BVariable.isParamOrConst(var_ptr) or BVariable.isStart(var_ptr)
            or BVariable.isIterator(var_ptr) or BVariable.isExtObj(var_ptr) then
           // already known
-        elseif BVariable.isRecord(var_ptr) or isSome(BVariable.getParent(var_ptr)) then
-          // records (and their elements) can be removed as aliases from the system, referencing
-          // them would bring back their record equations and unbalance the initialization
+        elseif BVariable.isRecord(var_ptr) and not Type.isArray(Expression.typeOf(exp)) then
+          // a record is the record of the start values of its fields
+          fields := Type.recordFields(Expression.typeOf(exp));
+          if listEmpty(fields) or not List.all(fields, Record.Field.isInput) then
+            Pointer.update(ok, false);
+          else
+            res := Expression.makeRecord(InstNode.scopePath(Type.complexNode(Expression.typeOf(exp))), Expression.typeOf(exp),
+              list(resolveStartCref(Expression.recordElement(Record.Field.name(f), exp), ptr_start_vars, aliasVars, ok, depth) for f in fields));
+          end if;
+        elseif BVariable.isRecord(var_ptr) then
           Pointer.update(ok, false);
         elseif Type.isReal(Type.arrayElementType(Variable.typeOf(var))) and not Type.isArray(Expression.typeOf(exp)) and BVariable.isContinuous(var_ptr, true) then
           start_opt := BVariable.getStartAttribute(var_ptr);
