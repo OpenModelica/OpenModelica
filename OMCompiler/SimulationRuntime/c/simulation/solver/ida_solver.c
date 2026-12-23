@@ -1258,12 +1258,7 @@ static int residualFunctionIDA(double time, N_Vector yy, N_Vector yp, N_Vector r
     if (measure_time_flag) rt_accumulate(SIM_TIMER_SOLVER);
     data->simulationInfo->daeModeData->evaluateDAEResiduals(data, threadData, EVAL_DYNAMIC);
     if (measure_time_flag) rt_tick(SIM_TIMER_SOLVER);
-    /* get residual variables */
-    for(i=0; i < idaData->N; i++)
-    {
-      NV_Ith_S(rr, i) = data->simulationInfo->daeModeData->residualVars[i];
-      infoStreamPrint(OMC_LOG_SOLVER_V, 0, "%ld. residual = %e", i, NV_Ith_S(rr, i));
-    }
+    memcpy(delta, data->simulationInfo->daeModeData->residualVars, sizeof(double)*idaData->N);
   }
   else
   {
@@ -1286,10 +1281,17 @@ static int residualFunctionIDA(double time, N_Vector yy, N_Vector yp, N_Vector r
     for(i=0; i < idaData->N; i++)
     {
       NV_Ith_S(rr, i) = data->localData[0]->realVars[data->modelData->nStates + i] - NV_Ith_S(yp, i);
-      infoStreamPrint(OMC_LOG_SOLVER_V, 0, "%ld. residual = %e", i, NV_Ith_S(rr, i));
     }
     if (perturbedStates)
       memcpy(data->localData[0]->realVars, idaData->ysave, sizeof(double)*data->modelData->nStates);
+  }
+
+  if (OMC_ACTIVE_STREAM(OMC_LOG_SOLVER_V))
+  {
+    for(i=0; i < idaData->N; i++)
+    {
+      infoStreamPrint(OMC_LOG_SOLVER_V, 0, "%ld. residual = %e", i, delta[i]);
+    }
   }
 
   /* scale ressidual rr */
