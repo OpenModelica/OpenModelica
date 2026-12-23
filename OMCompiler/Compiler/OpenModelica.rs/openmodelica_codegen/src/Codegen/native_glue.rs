@@ -1,7 +1,7 @@
 //! The functions of a C model other than its equations and Modelica
 //! functions: the system functions, the callbacks, the data setup and `main`.
 
-use super::native::{Field, Job, State, Work, fuse, list_specs, spec_work, word_table};
+use super::native::{Field, Job, State, Work, fuse, in_residual, list_specs, spec_work, word_table};
 use super::*;
 use crate::Codegen::lower::c_data::{CContext, abi, discrete_call, error_state, need_to_iterate};
 use crate::Codegen::lower::c_layout::{c_offset, c_size, long_bytes, ptr_size, word_bytes};
@@ -1833,7 +1833,7 @@ fn nonlinear_functions(
             note_decline(|| format!("nonlinear system {index} is not lowered"));
             return None;
         }
-        if let Some(eq) = lst(&nls.eqs).find(|eq| !is_native(eq, done)) {
+        if let Some(eq) = lst(&nls.eqs).find(|eq| !in_residual(eq) && !is_native(eq, done)) {
             note_decline(|| {
                 format!(
                     "an equation of nonlinear system {index} is not lowered: {}",
@@ -2059,7 +2059,7 @@ fn linear_functions(
             let index = ls.index;
             if ls.partOfJac && alternativeTearing.is_none() {
                 work.extend(jacobian_linear_residual(sim_code, prefix, state, ls)?);
-            } else if !done.contains(&group) || !lst(&ls.residual).all(|eq| is_native(eq, done)) {
+            } else if !done.contains(&group) || !lst(&ls.residual).all(|eq| in_residual(eq) || is_native(eq, done)) {
                 note_decline(|| format!("linear system {index} is not lowered"));
                 return None;
             }
