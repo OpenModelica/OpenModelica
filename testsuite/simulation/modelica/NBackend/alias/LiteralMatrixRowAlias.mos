@@ -36,7 +36,7 @@ val(b[2].y, 1);
 //
 // Alias Set 1:
 // **************
-// 	Constant/Parameter Binding: [ARRY] (6) b.x = {{1.0, 2.0, 3.0}, {4.0, 5.0, 6.0}}; ($RES_SIM_2)
+// 	Constant/Parameter/Input Binding: [ARRY] (6) b.x = {{1.0, 2.0, 3.0}, {4.0, 5.0, 6.0}}; ($RES_SIM_2)
 // 	###<No Set Equations>
 //
 // [dumprepl] Nontrivial Alias Replacements:
@@ -59,6 +59,6 @@ val(b[2].y, 1);
 // end SimulationResult;
 // ""
 // 4.0
-// 3.0000000000000004
-// 6.000000000000001
+// 3.0
+// 6.0
 // endResult

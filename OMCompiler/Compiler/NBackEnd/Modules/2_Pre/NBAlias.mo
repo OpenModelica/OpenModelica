@@ -181,10 +181,10 @@ protected
       output String str;
     algorithm
       if isSome(set.const_opt) then
-        str := "\tConstant/Parameter Binding: "
+        str := "\tConstant/Parameter/Input Binding: "
           + Equation.toString(Pointer.access(Util.getOption(set.const_opt))) + "\n";
       else
-        str := "\t<No Constant/Parameter Binding>\n";
+        str := "\t<No Constant/Parameter/Input Binding>\n";
       end if;
       if listEmpty(set.simple_equations) then
         str := str + "\t###<No Set Equations>\n";
