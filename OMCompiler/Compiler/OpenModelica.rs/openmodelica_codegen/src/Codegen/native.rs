@@ -421,6 +421,10 @@ fn compile_for(
                     })
                     .map(|jobs| Work::Group(index, with_closures(jobs))),
                 E::SES_NONLINEAR { nlSystem, .. } => lower_nonlinear(&system_sim(), prefix, nlSystem, Torn::No)
+                    .and_then(|mut jobs| {
+                        jobs.extend(lower_residual_column(&system_sim(), prefix, nlSystem, &state.sim_code)?);
+                        Ok(jobs)
+                    })
                     .map(|jobs| Work::Group(index, with_closures(jobs))),
                 E::SES_LINEAR {
                     lSystem,
@@ -1644,6 +1648,48 @@ fn lower_nonlinear(sim: &SimCtx, prefix: &str, nls: &SimCode::NonlinearSystem, t
     jobs.extend(Job::split_off(split, 4));
     jobs.extend([equation, residual_body, residual, iteration_vars]);
     Ok(jobs)
+}
+
+/// `residualFuncColumn<index>` and its body, if the system has it.
+fn lower_residual_column(
+    sim: &SimCtx,
+    prefix: &str,
+    nls: &SimCode::NonlinearSystem,
+    sim_code: &metamodelica::Ref<SimCode::SimCode>,
+) -> Result<Vec<Job>> {
+    use crate::Codegen::lower::c_systems;
+    use openmodelica_codegen_util::SimCodeCodegenUtil;
+    let Some(groups) = SimCodeCodegenUtil::residual_column_groups(nls, sim_code)? else {
+        return Ok(Vec::new());
+    };
+    let index = nls.index;
+    let crefs: Vec<metamodelica::Ref<DAE::ComponentRef>> = lst(&nls.crefs).cloned().collect();
+    let (eqs, residuals) = system_parts(&nls.eqs, false)?;
+    let inner: Vec<_> = eqs
+        .iter()
+        .filter_map(|eq| match &**eq {
+            SimCode::SimEqSystem::SES_SIMPLE_ASSIGN { cref, .. } => Some(cref.clone()),
+            _ => None,
+        })
+        .collect();
+    let mut ctx = FnCtx::new_native_params(sim.clone(), c_systems::RESIDUAL_COLUMN_PARAMS as u32);
+    let equation = |ctx: &mut FnCtx, k: usize| emit_system_equation(ctx, prefix, &eqs[k]);
+    c_systems::emit_residual_column(&mut ctx, index, &groups, &crefs, &inner, equation, &residuals)?;
+    let (locals, ops) = ctx.finish_native();
+    let body = format!("{prefix}_residualFuncColumn{index}_body");
+    let entry = c_systems::residual_column_entry(body.clone());
+    let job = |name: String, params: usize, locals, ops| Job {
+        name,
+        params: vec![VTy::Ptr; params],
+        result: None,
+        locals,
+        ops,
+        agg: None,
+    };
+    Ok(vec![
+        job(body, c_systems::RESIDUAL_COLUMN_PARAMS, locals, ops),
+        job(format!("residualFuncColumn{index}"), 4, Vec::new(), entry),
+    ])
 }
 
 #[derive(Default)]

@@ -1915,6 +1915,19 @@ fn nonlinear_functions(
                 None,
             ),
         }
+        if !strict_of.contains_key(&index)
+            && !group_of.contains_key(&index)
+            && SimCodeCodegenUtil::residual_column_groups(nls, &state.sim_code)
+                .ok()?
+                .is_some()
+        {
+            set(
+                c_offset!(F, residualFuncColumn),
+                format!("residualFuncColumn{index}"),
+                ptrs(4),
+                None,
+            );
+        }
         set(
             c_offset!(F, getIterationVars),
             format!("getIterationVarsNLS{index}"),

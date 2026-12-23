@@ -134,6 +134,9 @@ pub(crate) fn generate_non_linear_system_data(
     w.try_indent(2, |w| {
         if index_strict == 0 {
             wr!(w; ".residualFunc = residualFunc", system.index, ",");
+            if U::residual_column_groups(system, &U::getSimCode()?)?.is_some() {
+                wr!(w; "\n.residualFuncColumn = residualFuncColumn", system.index, ",");
+            }
         } else {
             wr!(w; ".residualFuncConstraints = residualFuncConstraints", system.index, ",");
         }
@@ -1053,6 +1056,84 @@ pub(crate) fn generate_non_linear_residual_function(
         Ok(())
     })?;
     w.lit("}");
+    if which_set == 0 {
+        residual_column_function(w, system, prefix)?;
+    }
+    Ok(())
+}
+
+/// `residualFuncColumn` of a system that has it. The inner equations are the
+/// functions of the residual function.
+fn residual_column_function(w: &mut W, system: &SimCode::NonlinearSystem, prefix: &str) -> Result<()> {
+    let Some(groups) = U::residual_column_groups(system, &U::getSimCode()?)? else {
+        return Ok(());
+    };
+    let ctx = SimCodeFunction::contextSimulationDiscrete();
+    let crefs: Vec<_> = system.crefs.iter().collect();
+    let (mut inner, mut residuals) = (Vec::new(), Vec::new());
+    for eq in system.eqs.iter() {
+        match &**eq {
+            Eq::SES_SIMPLE_ASSIGN { cref, .. } => inner.push((eq, cref)),
+            Eq::SES_RESIDUAL {
+                exp, index, res_index, ..
+            } => residuals.push((exp, *index, *res_index)),
+            _ => {}
+        }
+    }
+    let mut l = Locals::default();
+    let mut restore = W::buffer();
+    let mut saved = 0;
+    let body = text(|w| {
+        for group in &groups {
+            let test = std::format!("if (bit & 0x{:x}u) {{\n", group.mask);
+            wr!(w; &test);
+            wr!(restore; &test);
+            w.try_indent(2, |w| {
+                let assigned = group.variable.iter().map(|i| crefs[*i]);
+                for cr in assigned.chain(group.inner.iter().map(|k| inner[*k].1)) {
+                    let name = cref(cr, "")?;
+                    wr!(w; "old[", saved, "] = ", &name, ";\n");
+                    wr!(restore; "  ", &name, " = old[", saved, "];\n");
+                    saved += 1;
+                }
+                if let Some(i) = group.variable {
+                    wr!(w; cref(crefs[i], "")?, " = xloc[", i, "];\n");
+                }
+                for k in &group.inner {
+                    wr!(w; equation_call(inner[*k].0, prefix, &ctx)?, "\n", @error_check(&ctx), SNL);
+                }
+                for k in &group.residuals {
+                    let (exp, index, res_index) = residuals[*k];
+                    equation_residual(w, exp, &mut l.d(), index, res_index)?;
+                    wr!(w; SNL);
+                }
+                Ok(())
+            })?;
+            wr!(w; "}\n");
+            wr!(restore; "}\n");
+        }
+        Ok(())
+    })?;
+    wr!(w;
+        "\n\n",
+        &l.aux, SNL,
+        "void residualFuncColumn", system.index,
+        "(RESIDUAL_USERDATA* userData, const double* xloc, double* res, const int* column)\n"
+        "{\n",
+        in 2 {
+            "DATA *data = userData->data;\n"
+            "threadData_t *threadData = userData->threadData;\n"
+            "const int equationIndexes[2] = {1,", system.index, "};\n"
+            "const unsigned int bit = 1u << *column;\n"
+            "modelica_real old[", saved, "];\n",
+            &l.vars, SNL,
+            &body, SNL,
+            &restore, SNL,
+            "_return: OMC_LABEL_UNUSED ;\n",
+            &l.frees, SNL
+        },
+        "}"
+    );
     Ok(())
 }
 

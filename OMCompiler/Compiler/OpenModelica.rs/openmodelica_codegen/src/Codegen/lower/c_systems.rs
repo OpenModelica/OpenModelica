@@ -6,6 +6,7 @@ use super::c_data::abi::{DATA, NONLINEAR_SYSTEM_DATA, RESIDUAL_USERDATA, SIMULAT
 use super::c_data::error_state;
 use super::*;
 use crate::Codegen::lower::c_layout::{c_offset, c_size};
+use openmodelica_codegen_util::SimCodeCodegenUtil::ColumnGroup;
 
 fn runtime_call(name: &'static str, params: &'static [VTy], result: Option<VTy>) -> Op {
     Op::CCall(Arc::new(CFn::runtime(name, params, result)))
@@ -540,6 +541,99 @@ pub(crate) fn emit_residual(
         .collect();
     super::c_arrays::release_slots(ctx, &slots);
     Ok(())
+}
+
+/// The parameters of [`emit_residual_column`]: `data`, `threadData`, `xloc`,
+/// `res` and `column`.
+pub(crate) const RESIDUAL_COLUMN_PARAMS: usize = 5;
+
+/// `residualFuncColumn` of the system `index`: what [`emit_residual`]
+/// calculates from the iteration variable `*column`, each of `groups` behind
+/// one test. `equation` emits the inner equation of a number, which assigns that
+/// of `inner`.
+pub(crate) fn emit_residual_column(
+    ctx: &mut FnCtx,
+    index: i32,
+    groups: &[ColumnGroup],
+    crefs: &[metamodelica::Ref<DAE::ComponentRef>],
+    inner: &[metamodelica::Ref<DAE::ComponentRef>],
+    mut equation: impl FnMut(&mut FnCtx, usize) -> Result<()>,
+    residuals: &[Residual],
+) -> Result<()> {
+    use super::sim_systems::{backup_known_outputs, restore_known_outputs};
+    use we::Instruction as I;
+    let (xloc, res) = residual_locals(ctx)?;
+    ctx.eq = index;
+    ctx.emit(I::Block(we::BlockType::Empty));
+    let outer = ctx.c_return.replace(ctx.ctrl_depth());
+    let bit = ctx.alloc_temp(WTy::I32);
+    ctx.emit(I::I32Const(1));
+    ctx.emit(I::LocalGet(4));
+    ctx.emit(I::I32Load(mem_arg(0, 2)));
+    ctx.emit(I::I32Shl);
+    ctx.emit(I::LocalSet(bit));
+    let begin = |ctx: &mut FnCtx, mask: u32| {
+        ctx.emit(I::LocalGet(bit));
+        ctx.emit(I::I32Const(mask as i32));
+        ctx.emit(I::I32And);
+        ctx.emit(I::If(we::BlockType::Empty));
+    };
+    let mut saved = Vec::new();
+    let mut slots = Vec::new();
+    for group in groups {
+        begin(ctx, group.mask);
+        let assigned: Vec<_> = (group.variable.iter().map(|i| crefs[*i].clone()))
+            .chain(group.inner.iter().map(|k| inner[*k].clone()))
+            .collect();
+        let old = backup_known_outputs(ctx, &assigned)?;
+        if let Some(i) = group.variable {
+            emit_assign_from(ctx, &crefs[i], xloc, i)?;
+        }
+        for k in &group.inner {
+            equation(ctx, *k)?;
+        }
+        ctx.eq = index;
+        let first = ctx.c_slots.len();
+        for k in &group.residuals {
+            emit_residual_store(ctx, res, None, &residuals[*k])?;
+        }
+        slots.extend_from_slice(&ctx.c_slots[first..]);
+        ctx.emit(I::End);
+        if !assigned.is_empty() {
+            saved.push((group.mask, assigned, old));
+        }
+    }
+    for (mask, assigned, old) in &saved {
+        begin(ctx, *mask);
+        restore_known_outputs(ctx, assigned, old)?;
+        ctx.emit(I::End);
+    }
+    ctx.emit(I::End);
+    ctx.c_return = outer;
+    super::c_arrays::release_slots(ctx, &slots);
+    Ok(())
+}
+
+/// The entry function of [`emit_residual_column`], with the parameters of
+/// `residualFunc`.
+pub(crate) fn residual_column_entry(body: String) -> Vec<Op> {
+    use we::Instruction as I;
+    vec![
+        I::LocalGet(0).into(),
+        Op::PtrLoad(c_offset!(RESIDUAL_USERDATA, data) as u32),
+        I::LocalGet(0).into(),
+        Op::PtrLoad(c_offset!(RESIDUAL_USERDATA, threadData) as u32),
+        I::LocalGet(1).into(),
+        I::LocalGet(2).into(),
+        I::LocalGet(3).into(),
+        Op::CCall(Arc::new(CFn {
+            name: body.into(),
+            params: vec![VTy::Ptr; RESIDUAL_COLUMN_PARAMS].into(),
+            result: None,
+            agg: None,
+        })),
+        I::End.into(),
+    ]
 }
 
 /// The body of the residual function of a nonlinear system that is one
