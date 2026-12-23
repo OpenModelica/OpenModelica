@@ -61,6 +61,8 @@ void omc_compiler_clear_cancel();                       // Rust in-process: rese
 void omc_compiler_set_pump_callback(void (*cb)(void));  // register the event-pump callback
 int omc_compiler_progress_permille();                   // 0..1000, or <0 for indeterminate
 int omc_compiler_progress_phase();                      // PHASE_* (0 idle)
+char *omc_compiler_progress_message();                  // label of the step or NULL
+void omc_compiler_free_string(char *s);
 #endif
 }
 
@@ -80,6 +82,10 @@ static QString omcPhaseLabel(int phase) {
     case 5: return QObject::tr("Simulating…");
     default: return QString();
   }
+}
+
+static QString omcProgressLabel(int phase, const QString &message) {
+  return message.isEmpty() ? omcPhaseLabel(phase) : message;
 }
 
 #if defined(__EMSCRIPTEN__)
@@ -122,13 +128,18 @@ EM_JS(void, omedit_worker_setup, (const char *ver), {
       const cbuf = new SharedArrayBuffer(16);
       Module.__omcControlView = new Int32Array(cbuf);
       w.postMessage({ cmd: "controlBuf", buf: cbuf });
-      // The FMU native-platform compiler is a sibling worker; see wasm/fmu-aot.js.
-      const aotUrl = new URL("../fmu-aot-worker.js", document.baseURI);
-      aotUrl.search = url.search;
-      const aot = new Worker(aotUrl, { type: "module" });
-      const channel = new MessageChannel();
-      aot.postMessage({ port: channel.port1 }, [channel.port1]);
-      w.postMessage({ cmd: "fmuAotPort", port: channel.port2 }, [channel.port2]);
+      // The FMU native-platform compiler and the linker of cranelift FMUs are
+      // sibling workers; see wasm/fmu-aot.js and wasm/fmu-lld.js.
+      const attachSibling = (script, cmd) => {
+        const siblingUrl = new URL("../" + script, document.baseURI);
+        siblingUrl.search = url.search;
+        const sibling = new Worker(siblingUrl, { type: "module" });
+        const channel = new MessageChannel();
+        sibling.postMessage({ port: channel.port1 }, [channel.port1]);
+        w.postMessage({ cmd: cmd, port: channel.port2 }, [channel.port2]);
+      };
+      attachSibling("fmu-aot-worker.js", "fmuAotPort");
+      attachSibling("fmu-lld-worker.js", "fmuLldPort");
     }
   } catch (e) { Module.__omcControlView = null; }
   Module.__omcPending = null;
@@ -206,6 +217,7 @@ EM_JS(void, omedit_worker_setup, (const char *ver), {
   w.onmessage = (e) => {
     const m = e.data;
     if (m && m.kind === "progress") { Module.__omcSetStatus(m); return; }
+    if (m && m.kind === "progressMessage") { Module.__omcProgressMessage = m.text; return; }
     Module.__omcSetStatus(null);
     const resolve = Module.__omcPending;     // serialised queue → one in flight
     Module.__omcPending = null;
@@ -223,12 +235,16 @@ EM_JS(char *, omedit_take_init_result, (int id), {
   delete Module.__omcReplies[id];
   delete Module.__omcCallPromises[id];
   Module.__omcFmuPlatforms = (r && r.fmuPlatforms) || [];
+  Module.__omcFmuLldPlatforms = (r && r.fmuLldPlatforms) || [];
   Module.__omcFmuCsSolvers = (r && r.fmuCsSolvers) || [];
   if (r && r.ok) return stringToNewUTF8("");
   return stringToNewUTF8((r && (r.error || r.__bridgeError)) || "omc worker init failed");
 });
 EM_JS(char *, omedit_fmu_platforms, (), {
   return stringToNewUTF8((Module.__omcFmuPlatforms || []).join("\n"));
+});
+EM_JS(char *, omedit_fmu_lld_platforms, (), {
+  return stringToNewUTF8((Module.__omcFmuLldPlatforms || []).join("\n"));
 });
 EM_JS(char *, omedit_fmu_cs_solvers, (), {
   return stringToNewUTF8((Module.__omcFmuCsSolvers || []).join("\n"));
@@ -241,11 +257,11 @@ static QStringList takeLines(char *p)
   return out;
 }
 
-// Those with a precompiled driver in the bundle, and none unless the page is
-// cross-origin isolated.
-QStringList omcWorkerFmuPlatforms()
+// Those with a precompiled driver in the bundle, for cranelift those with the
+// runtime libraries. None unless the page is cross-origin isolated.
+QStringList omcWorkerFmuPlatforms(const QString &targetLanguage)
 {
-  return takeLines(omedit_fmu_platforms());
+  return takeLines(targetLanguage == "cranelift" ? omedit_fmu_lld_platforms() : omedit_fmu_platforms());
 }
 
 QStringList omcWorkerFmuCsSolvers()
@@ -459,6 +475,9 @@ EM_JS(int, omedit_progress_permille, (), {
 EM_JS(int, omedit_progress_phase, (), {
   return Module.__omcControlView ? Atomics.load(Module.__omcControlView, 2) : 0;
 });
+EM_JS(char *, omedit_progress_message, (), {
+  return stringToNewUTF8(Module.__omcProgressMessage || "");
+});
 
 EM_JS(char *, omedit_take_loaded_models, (), {
   const names = Module.__omcLoadedModels || [];
@@ -515,7 +534,9 @@ static void omcDriveProgressUi(bool &ownsBar, bool &ownsCancel) {
   }
   ownsCancel = true;
   w->showCancelOperationButton(true);
-  w->getStatusBar()->showMessage(omcPhaseLabel(phase));
+  char *pMessage = omedit_progress_message();
+  w->getStatusBar()->showMessage(omcProgressLabel(phase, QString::fromUtf8(pMessage)));
+  free(pMessage);
 }
 
 // Restore whatever this wait made visible. The bar and cancel button are
@@ -836,13 +857,12 @@ bool omcWorkerStageFile(const char *path) {
 // on the status bar while an in-process op is in flight. Tracks whether it was
 // the one that made the bar visible so the scope can restore it on completion.
 static bool g_omcNativeOwnsBar = false;
-static void omcDriveNativeProgress()
+static void omcDriveNativeProgress(const QString &message)
 {
   MainWindow *w = MainWindow::instance();
   if (!w || !w->getProgressBar() || !w->getStatusBar()) return;
   int phase = omc_compiler_progress_phase();
   int permille = omc_compiler_progress_permille();
-  const QString label = omcPhaseLabel(phase);
   if (phase == 0) return; // nothing reported yet
   QProgressBar *bar = w->getProgressBar();
   if (!bar->isVisible()) {
@@ -855,7 +875,7 @@ static void omcDriveNativeProgress()
     bar->setRange(0, 1000);
     bar->setValue(permille);
   }
-  w->getStatusBar()->showMessage(label);
+  w->getStatusBar()->showMessage(omcProgressLabel(phase, message));
 }
 
 static void omcClearNativeProgress()
@@ -872,11 +892,17 @@ static void omcClearNativeProgress()
 extern "C" void omedit_pump_events()
 {
   static QElapsedTimer sLastPump;
-  if (sLastPump.isValid() && sLastPump.elapsed() < 40) {
+  static QString sLastMessage;
+  char *pMessage = omc_compiler_progress_message();
+  const QString message = QString::fromUtf8(pMessage);
+  omc_compiler_free_string(pMessage);
+  // A step with a message can take seconds until the next cancel check.
+  if (message == sLastMessage && sLastPump.isValid() && sLastPump.elapsed() < 40) {
     return;
   }
   sLastPump.restart();
-  omcDriveNativeProgress();
+  sLastMessage = message;
+  omcDriveNativeProgress(message);
   QCoreApplication::processEvents();
 }
 

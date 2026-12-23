@@ -1696,9 +1696,9 @@ void MainWindow::exportModelFMU(LibraryTreeItem *pLibraryTreeItem, const FMUDefa
     platforms.append("static"); // default is static
   }
 #if defined(__EMSCRIPTEN__)
-  // A browser omc has no C code generator, so the model always goes into a wasm
-  // FMU, and it can add only the native platforms it has a precompiled driver for.
-  const QStringList fmuPlatforms = omcWorkerFmuPlatforms();
+  // A browser omc has no C code generator, so the model goes into a wasm FMU
+  // unless the target language is cranelift.
+  const QStringList fmuPlatforms = omcWorkerFmuPlatforms(targetLanguage);
   QList<QString> nativePlatforms;
   foreach (QString platform, platforms) {
     if (fmuPlatforms.contains(platform)) {
@@ -1706,9 +1706,11 @@ void MainWindow::exportModelFMU(LibraryTreeItem *pLibraryTreeItem, const FMUDefa
     }
   }
   platforms = nativePlatforms;
-  platforms.append("wasm");
+  if (targetLanguage != "cranelift") {
+    platforms.append("wasm");
+  }
 #endif
-  if (platforms.empty()) {
+  if (platforms.empty() && !omcBuildsFmu) {
     MessagesWidget::instance()->addGUIMessage(MessageItem(MessageItem::Modelica, GUIMessages::getMessage(GUIMessages::FMU_EMPTY_PLATFORMS).arg(Helper::toolsOptionsPath),
                                                           Helper::scriptingKind, Helper::warningLevel));
   }

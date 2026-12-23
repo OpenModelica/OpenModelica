@@ -4415,11 +4415,11 @@ algorithm
 end fmuSimulationFlagValue;
 
 protected function reportFMUPlatformsBuilt
-  "The platform progress the C export reports around each platform's compile.
-   A wasm FMU, and the binaries of a lowered target, are already linked by the
-   time `translateModel` returns, so the pair is reported after it — which is
-   where the C export's own messages land relative to the translation's, so the
-   log reads the same either way."
+  "The notifications the C export adds around each platform's compile. A wasm
+   FMU, and the binaries of a lowered target, are already linked by the time
+   `translateModel` returns, so the pair is added after it — which is where the
+   C export's own messages land relative to the translation's, so the log reads
+   the same either way."
   input list<String> platforms;
 protected
   Integer platformIndex = 0, platformCount = listLength(platforms);
@@ -4428,12 +4428,9 @@ algorithm
   for platform in platforms loop
     platformIndex := platformIndex + 1;
     platformName := listGet(Util.stringSplitAtChar(platform, " "), 1);
-    System.reportProgress(intDiv((platformIndex - 1) * 1000, platformCount), 4 /* PHASE_BACKEND */);
-    System.reportProgressMessage("Building FMU for " + platformName + " (" + String(platformIndex) + "/" + String(platformCount) + ")");
     Error.addCompilerNotification("Building FMU for platform '" + platformName + "' (" + String(platformIndex) + "/" + String(platformCount) + ").");
     Error.addCompilerNotification("Finished FMU for platform '" + platformName + "' (" + String(platformIndex) + "/" + String(platformCount) + ").");
   end for;
-  System.reportProgress(1000, 4 /* PHASE_BACKEND */);
 end reportFMUPlatformsBuilt;
 
 protected function fmuSimulationSettings
@@ -4714,9 +4711,9 @@ algorithm
   for platform in cmakePlatforms loop
     platformIndex := platformIndex + 1;
     platformName := listGet(Util.stringSplitAtChar(platform, " "), 1);
-    Error.checkCancel();
     System.reportProgress(intDiv((platformIndex - 1) * 1000, platformCount), 4 /* PHASE_BACKEND */);
     System.reportProgressMessage("Building FMU for " + platformName + " (" + String(platformIndex) + "/" + String(platformCount) + ")");
+    Error.checkCancel();
     Error.addCompilerNotification("Building FMU for platform '" + platformName + "' (" + String(platformIndex) + "/" + String(platformCount) + ").");
 
     configureLogFile := System.realpath(fmutmp)+"/resources/"+System.stringReplace(platformName,"/","-")+".log";

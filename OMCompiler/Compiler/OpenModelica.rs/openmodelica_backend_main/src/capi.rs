@@ -83,6 +83,11 @@ pub fn progress_permille() -> i32 {
     metamodelica::cancel::progress_permille()
 }
 
+/// See [`metamodelica::cancel::progress_message`].
+pub fn progress_message() -> String {
+    metamodelica::cancel::progress_message()
+}
+
 /// Last reported progress phase (a `metamodelica::cancel::PHASE_*` value).
 pub fn progress_phase() -> i32 {
     metamodelica::cancel::progress_phase()

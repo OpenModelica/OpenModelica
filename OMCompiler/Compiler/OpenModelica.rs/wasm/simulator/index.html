@@ -384,7 +384,7 @@ function attach(worker, tag) {
   worker.onmessage = (ev) => {
     const d = ev.data;
     if (d.type === 'log') { log(tag + ':', d.text); return; }
-    if (d.type === 'status') { if (worker === jobWorker || libraryWait) setStatus(d.text, 'busy'); return; }
+    if (d.type === 'status') { if (worker === jobWorker || worker === activeExportWorker || libraryWait) setStatus(d.text, 'busy'); return; }
     const p = worker._pending.get(d.id); if (!p) return;
     worker._pending.delete(d.id);
     if (d.ok) p.resolve(d.result); else p.reject(new Error(d.error));

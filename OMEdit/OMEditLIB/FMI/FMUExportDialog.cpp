@@ -56,6 +56,7 @@
 #include <QMessageBox>
 #include <QPushButton>
 #include <QSettings>
+#include <QStandardItemModel>
 #include <QStandardPaths>
 #include <QTabWidget>
 
@@ -87,6 +88,12 @@ static void setFmuPlatformState(QCheckBox *pCheckBox, const QString &platform, c
   if (platform == "static" || platform == "dynamic") {
     return;
   }
+  QString reason;
+#if defined(__EMSCRIPTEN__)
+  if (!omcWorkerFmuPlatforms(targetLanguage).contains(platform)) {
+    reason = FMUExportDialog::tr("This installation has no FMU libraries for %1.").arg(platform);
+  }
+#else
   const Utilities::FmuPlatform *pKnown = nullptr;
   foreach (const Utilities::FmuPlatform &fmuPlatform, Utilities::fmuPlatforms()) {
     if (fmuPlatform.tuple == platform) {
@@ -94,7 +101,6 @@ static void setFmuPlatformState(QCheckBox *pCheckBox, const QString &platform, c
     }
   }
   const QString library = QString("%1/lib/%2/omc/%3").arg(Helper::OpenModelicaHome);
-  QString reason;
   if (targetLanguage == "cranelift" || targetLanguage == "llvm") {
     if (!pKnown) {
       reason = FMUExportDialog::tr("Only the target language C uses a C cross compiler.");
@@ -115,6 +121,7 @@ static void setFmuPlatformState(QCheckBox *pCheckBox, const QString &platform, c
       pCheckBox->setToolTip(FMUExportDialog::tr("This installation has no prebuilt C runtime for %1.").arg(triple));
     }
   }
+#endif
   if (!reason.isEmpty()) {
     pCheckBox->setChecked(false);
     pCheckBox->setEnabled(false);
@@ -136,8 +143,14 @@ FMUExportDialog::FMUExportDialog(LibraryTreeItem *pLibraryTreeItem, QWidget *pPa
   setMinimumWidth(520);
   FMIPage *pFMIPage = OptionsDialog::instance()->getFMIPage();
   mTargetLanguage = OptionsDialog::instance()->getSimulationPage()->getTargetLanguageComboBox()->currentText();
+#if defined(__EMSCRIPTEN__)
+  // see MainWindow::exportModelFMU
+  mLoweredTarget = mTargetLanguage == "cranelift";
+  mWasmTarget = !mLoweredTarget;
+#else
   mWasmTarget = mTargetLanguage == "wasm-jit";
   mLoweredTarget = mTargetLanguage == "cranelift" || mTargetLanguage == "llvm";
+#endif
   QPushButton *pRecommendButton = new QPushButton(tr("Recommend Settings..."));
   pRecommendButton->setAutoDefault(false);
   pRecommendButton->setToolTip(tr("Answer questions about how the FMU is used and get the settings below"));
@@ -163,6 +176,18 @@ FMUExportDialog::FMUExportDialog(LibraryTreeItem *pLibraryTreeItem, QWidget *pPa
     mpSolverComboBox->addItem(pSolverComboBox->itemText(i), pSolverComboBox->itemData(i));
   }
   mpSolverComboBox->setCurrentIndex(pSolverComboBox->currentIndex());
+#if defined(__EMSCRIPTEN__)
+  if (mLoweredTarget) {
+    // the solvers of the C runtime, which a cranelift FMU links
+    QStandardItemModel *pSolverModel = qobject_cast<QStandardItemModel*>(mpSolverComboBox->model());
+    for (int i = 0; i < mpSolverComboBox->count(); i++) {
+      pSolverModel->item(i)->setEnabled(QStringList({"cvode", "euler"}).contains(mpSolverComboBox->itemData(i).toString()));
+    }
+    if (!pSolverModel->item(mpSolverComboBox->currentIndex())->isEnabled()) {
+      mpSolverComboBox->setCurrentIndex(mpSolverComboBox->findData("cvode"));
+    }
+  }
+#endif
   mpFilterComboBox = new QComboBox;
   ComboBox *pFilterComboBox = pFMIPage->getModelDescriptionFiltersComboBox();
   for (int i = 0; i < pFilterComboBox->count(); i++) {
@@ -186,6 +211,7 @@ FMUExportDialog::FMUExportDialog(LibraryTreeItem *pLibraryTreeItem, QWidget *pPa
   QSettings *pSettings = Utilities::getApplicationSettings();
   QStringList platforms = pSettings->contains("FMIExport/Platforms") ? pSettings->value("FMIExport/Platforms").toStringList()
                                                                        : QStringList("static");
+  const QStringList savedPlatforms = platforms;
   QWidget *pPlatformsTab = new QWidget;
   QVBoxLayout *pPlatformsLayout = new QVBoxLayout;
   pPlatformsLayout->setAlignment(Qt::AlignTop);
@@ -303,6 +329,9 @@ FMUExportDialog::FMUExportDialog(LibraryTreeItem *pLibraryTreeItem, QWidget *pPa
   setLayout(pMainLayout);
   updateControls();
   mDefaults = choices();
+  // this target language does not offer all solvers and platforms
+  mDefaults.solver = pSolverComboBox->currentIndex();
+  mDefaults.platforms = savedPlatforms;
 }
 
 FMUExportDialog::Choices FMUExportDialog::choices() const
@@ -370,7 +399,8 @@ void FMUExportDialog::recommendSettings()
     versions.append(mpVersionComboBox->itemText(i));
   }
   for (int i = 0; i < mpSolverComboBox->count(); i++) {
-    if (!mpSolverComboBox->itemData(i).toString().isEmpty()) {
+    if (!mpSolverComboBox->itemData(i).toString().isEmpty()
+        && mpSolverComboBox->model()->flags(mpSolverComboBox->model()->index(i, 0)).testFlag(Qt::ItemIsEnabled)) {
       solvers.append(mpSolverComboBox->itemData(i).toString());
     }
   }
@@ -385,7 +415,11 @@ void FMUExportDialog::recommendSettings()
     offers.insert("fmiSources", QJsonArray{"false"});
     offers.insert("csStepping", QJsonArray{"substep"});
   } else if (mLoweredTarget) {
+#if defined(__EMSCRIPTEN__)
+    offers.insert("platforms", QJsonArray{"cross"});
+#else
     offers.insert("platforms", QJsonArray{"static", "cross"});
+#endif
     offers.insert("fmiSources", QJsonArray{"false"});
   } else {
     offers.insert("platforms", QJsonArray{"static", "cross", "source"});

@@ -30,6 +30,8 @@ extern "C" {
     // `omc_enable_progress_sink`, so the global need not exist otherwise.
     #[wasm_bindgen(js_namespace = globalThis, js_name = __omcReportProgress)]
     fn omc_report_progress_js(permille: i32, phase: i32);
+    #[wasm_bindgen(js_namespace = globalThis, js_name = __omcReportProgressMessage)]
+    fn omc_report_progress_message_js(message: &str);
     // The FMU native-platform compiler, in its own worker. Only called after
     // `omc_enable_fmu_aot`, so the globals need not exist otherwise.
     #[wasm_bindgen(js_namespace = globalThis, js_name = __omcAotPreload)]
@@ -79,9 +81,11 @@ pub fn omc_enable_cancel_poll() {
 /// Enable live progress reporting out of a blocking omc call: the runtime writes
 /// permille + phase into the shared control block via `globalThis.__omcReportProgress`
 /// (which the worker defines). The UI thread reads the block on its own timer.
+/// The label of the step goes to `globalThis.__omcReportProgressMessage`.
 #[wasm_bindgen]
 pub fn omc_enable_progress_sink() {
     metamodelica::cancel::set_progress_sink(report_progress);
+    metamodelica::cancel::set_progress_message_sink(omc_report_progress_message_js);
 }
 
 fn aot_preload() {

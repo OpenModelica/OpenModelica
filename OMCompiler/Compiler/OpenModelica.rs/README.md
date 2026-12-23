@@ -381,8 +381,8 @@ linker comes from `-DRUST_OMC_FMU_LLD=<lld.wasm>`, or `-DRUST_OMC_FMU_LLD_KIT=ON
 downloads the `lld-wasm32-wasip1` kit of build-deps. The runtime libraries of
 the platforms go into `fmu-libs/`, from the OpenModelica installations in
 `-DRUST_OMC_FMU_LIBS=<dir>;<dir>` (a nightly has them for every platform); lld
-fetches each one when it opens it. Without both, the simulator page offers no
-Cranelift export.
+fetches each one when it opens it. Without both, the simulator page and OMEdit
+offer no Cranelift export.
 
 The OMPlot page (`wasm/omplot`) plots and compares result files without omc:
 `openmodelica_result_web` wraps `openmodelica_result_files` — the readers and
