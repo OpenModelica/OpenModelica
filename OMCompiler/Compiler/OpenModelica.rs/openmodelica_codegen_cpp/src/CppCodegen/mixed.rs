@@ -5,7 +5,7 @@ use super::files::{measure_time_end, measure_time_start};
 use metamodelica::{List, Ref, Result};
 use openmodelica_simcode_types::SimCode::{JacobianMatrix, SimEqSystem};
 use openmodelica_simcode_types::SimCodeFunction::Context;
-use openmodelica_tpl::Tpl::TextWriter;
+use openmodelica_text_writer::{TextWriter, wr};
 use openmodelica_util::Flags;
 
 type W = TextWriter;

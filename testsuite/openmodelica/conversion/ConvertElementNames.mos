@@ -1,0 +1,235 @@
+// name:   ConvertElementNames
+// status: correct
+// depends: scripts
+//
+// Conversion rules according to section 18.11.2.1 of MLS 3.7.
+//
+
+loadString("
+  package ConvertElementNames
+    model ShortClass \"a is not in the scope of A\"
+      parameter Real a;
+      model A = Lib.Old(z = a);
+    end ShortClass;
+
+    model NewModifiers
+      Lib.Old s(p = 2);
+      Lib.Old t(gone = 1);
+    end NewModifiers;
+
+    model Hierarchical
+      Lib.Old s[2](h(x = 1, m = 2, z = 3, q = 4));
+      Real y = s[1].h.x + s[2].h.m[3] + s[1].h.z;
+    end Hierarchical;
+
+    model Hierarchical2
+      extends Hierarchical(s.h.x = 5, s(h(m = 6)));
+    end Hierarchical2;
+
+    package Imports
+      import Lib.Rec;
+
+      model Hidden
+        model Rec2
+        end Rec2;
+
+        Rec r;
+      end Hidden;
+
+      Rec r;
+    end Imports;
+
+    function derivative_ = der(Lib.oldFunction, u);
+
+    function external_
+      extends Lib.Old;
+      external \"C\" a = f(a);
+    end external_;
+
+    package Redeclare
+      extends Lib.Old;
+
+      redeclare model extends M
+        Real q;
+      end M;
+
+      M m;
+      Redeclare.M m2;
+    end Redeclare;
+
+    encapsulated model Encapsulated
+      import Lib;
+      Lib.Old s(a = 1);
+    end Encapsulated;
+
+    model Annotations
+      extends Lib.Old;
+      Real x annotation(Dialog(enable = a > 0));
+    equation
+      x = 1 annotation(Line(visible = a > 1));
+      annotation(Documentation(info = \"<a href=\\\"modelica://Lib.Old\\\">Old</a>, modelica://Lib.Old. Not Lib.Old or modelica://ConvertElementNames.Base/Lib.Old.\"));
+    end Annotations;
+
+    model Diamond
+      model L = Lib.Old;
+      model A1 extends L; end A1;
+      model A2 extends L; end A2;
+      model D extends A1; extends A2; end D;
+      D d(a = 1);
+    end Diamond;
+  end ConvertElementNames;
+");
+
+runConversionScript(ConvertElementNames, "scripts/ConvertElementNames.mos");
+getErrorString();
+list(ConvertElementNames);
+
+loadString("
+  package ConvertBreak
+    model Base
+      extends Lib.Old;
+    end Base;
+
+    model BreakComponent
+      extends Lib.Old(break a);
+    end BreakComponent;
+
+    model BreakConnect
+      extends Base(break connect(a, e));
+    end BreakConnect;
+  end ConvertBreak;
+");
+runConversionScript(ConvertBreak, "scripts/ConvertElementNames.mos");
+loadString("
+  package Lib
+    connector C
+      Real x;
+      flow Real f;
+    end C;
+
+    model New
+      C b, e;
+    equation
+      connect(b, e);
+    end New;
+  end Lib;
+");
+getErrorString();
+instantiateModel(ConvertBreak.BreakComponent);
+instantiateModel(ConvertBreak.BreakConnect);
+getErrorString();
+
+// Result:
+// true
+// true
+// ""
+// "package ConvertElementNames
+//   model ShortClass \"a is not in the scope of A\"
+//     parameter Real a;
+//     model A = Lib.New(z = a);
+//   end ShortClass;
+//
+//   model NewModifiers
+//     Lib.New s(a = Lib.New.c + 2*0);
+//     Lib.New t;
+//   end NewModifiers;
+//
+//   model Hierarchical
+//     Lib.New s[2](k = 2, h(r = 4, y = 1, z = 3));
+//     Real y = s[1].h.y + s[2].k[3] + s[1].h.z;
+//   end Hierarchical;
+//
+//   model Hierarchical2
+//     extends Hierarchical(s.h.y = 5, s(k = 6));
+//   end Hierarchical2;
+//
+//   package Imports
+//     import Lib.Rec2;
+//
+//     model Hidden
+//       model Rec2
+//       end Rec2;
+//
+//       Lib.Rec2 r;
+//     end Hidden;
+//
+//     Rec2 r;
+//   end Imports;
+//
+//   function derivative_ = der(Lib.newFunction, v);
+//
+//   function external_
+//     extends Lib.New;
+//
+//     external \"C\" b = f(b);
+//   end external_;
+//
+//   package Redeclare
+//     extends Lib.New;
+//
+//     redeclare model extends N
+//         Real q;
+//     end N;
+//
+//     N m;
+//     Redeclare.N m2;
+//   end Redeclare;
+//
+//   encapsulated model Encapsulated
+//     import Lib;
+//     Lib.New s(b = 1);
+//   end Encapsulated;
+//
+//   model Annotations
+//     extends Lib.New;
+//     Real x annotation(
+//       Dialog(enable = b > 0));
+//   equation
+//     x = 1 annotation(
+//       Line(visible = b > 1));
+//     annotation(
+//       Documentation(info = \"<a href=\\\"modelica://Lib.New\\\">Old</a>, modelica://Lib.New. Not Lib.Old or modelica://ConvertElementNames.Base/Lib.Old.\"));
+//   end Annotations;
+//
+//   model Diamond
+//     model L = Lib.New;
+//
+//     model A1
+//       extends L;
+//     end A1;
+//
+//     model A2
+//       extends L;
+//     end A2;
+//
+//     model D
+//       extends A1;
+//       extends A2;
+//     end D;
+//
+//     D d(b = 1);
+//   end Diamond;
+// end ConvertElementNames;"
+// true
+// true
+// true
+// ""
+// "class ConvertBreak.BreakComponent
+//   Real e.x;
+//   Real e.f;
+// equation
+//   e.f = 0.0;
+// end ConvertBreak.BreakComponent;
+// "
+// "class ConvertBreak.BreakConnect
+//   Real b.x;
+//   Real b.f;
+//   Real e.x;
+//   Real e.f;
+// equation
+//   b.f = 0.0;
+//   e.f = 0.0;
+// end ConvertBreak.BreakConnect;
+// "
+// ""
+// endResult

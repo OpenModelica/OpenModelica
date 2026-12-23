@@ -90,7 +90,7 @@ int wrapper_fvec_newton(int n, double* x, double* fvec, NLS_USERDATA* userData, 
     nlsData->residualFunc(&resUserData, x, fvec, &flag);
   } else {
     /* performance measurement */
-    rt_ext_tp_tick(&nlsData->jacobianTimeClock);
+    system_tick(&nlsData->jacobianTimeClock);
 
     if(nlsData->jacobianIndex != -1 && jacobian != NULL ) {
       /* call generic dense Jacobian */
@@ -121,7 +121,7 @@ int wrapper_fvec_newton(int n, double* x, double* fvec, NLS_USERDATA* userData, 
       }
     }
     /* performance measurement and statistics */
-    nlsData->jacobianTime += rt_ext_tp_tock(&(nlsData->jacobianTimeClock));
+    nlsData->jacobianTime += system_tock(&(nlsData->jacobianTimeClock));
     nlsData->numberOfJEval++;
   }
   return flag;

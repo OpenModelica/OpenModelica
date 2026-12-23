@@ -441,6 +441,7 @@ int startNonInteractiveSimulation(int argc, char**argv, DATA* data, threadData_t
   {
     measure_time_flag = 1;
   }
+  measure_system_time = OMC_ACTIVE_STREAM(OMC_LOG_STATS_V) || OMC_ACTIVE_STREAM(OMC_LOG_LS_V) || omc_flag[FLAG_NLS_INFO];
   errno = 0;
   if (omc_flag[FLAG_ALARM]) {
     char *endptr;
@@ -830,7 +831,6 @@ static int callSolver(DATA* simData, threadData_t *threadData, string init_initM
   }
 
   OMC_TRY_INTERNAL(mmc_jumper)
-  OMC_TRY_INTERNAL(globalJumpBuffer)
 
   simData->real_time_sync.scaling = getFlagReal(FLAG_RT, 0.0);
 
@@ -863,7 +863,6 @@ static int callSolver(DATA* simData, threadData_t *threadData, string init_initM
   }
 
   OMC_CATCH_INTERNAL(mmc_jumper)
-  OMC_CATCH_INTERNAL(globalJumpBuffer)
 
   deinitializeResultData(simData, threadData);
 
@@ -1370,7 +1369,6 @@ int _main_initRuntimeAndSimulation(int argc, char**argv, DATA *data, threadData_
 int _main_SimulationRuntime(int argc, char**argv, DATA *data, threadData_t *threadData)
 {
   int retVal = -1;
-  OMC_TRY_INTERNAL(globalJumpBuffer)
 
   /* sighandler_t oldhandler = different type on all platforms... */
 #ifdef SIGUSR1
@@ -1387,7 +1385,6 @@ int _main_SimulationRuntime(int argc, char**argv, DATA *data, threadData_t *thre
   data->callback->callExternalObjectDestructors(data, threadData);
   deInitializeDataStruc(data);
   fflush(NULL);
-  OMC_CATCH_INTERNAL(globalJumpBuffer)
 
 #ifndef NO_INTERACTIVE_DEPENDENCY
   if(sim_communication_port_open)

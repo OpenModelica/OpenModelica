@@ -148,7 +148,7 @@ int solveLapack(DATA *data, threadData_t *threadData, int sysNumber, double* aux
   _omc_setVectorData(solverData->b, systemData->b);
   _omc_setMatrixData(solverData->A, systemData->A);
 
-  rt_ext_tp_tick(&(solverData->timeClock));
+  system_tick(&(solverData->timeClock));
   if (0 == systemData->method) {
 
     if (!reuseMatrixJac) {
@@ -170,7 +170,7 @@ int solveLapack(DATA *data, threadData_t *threadData, int sysNumber, double* aux
 
     wrapper_fvec_lapack(solverData->work, solverData->b, &iflag, &resUserData, sysNumber);
   }
-  tmpJacEvalTime = rt_ext_tp_tock(&(solverData->timeClock));
+  tmpJacEvalTime = system_tock(&(solverData->timeClock));
   systemData->jacobianTime += tmpJacEvalTime;
   infoStreamPrint(OMC_LOG_LS_V, 0, "###  %f  time to set Matrix A and vector b.", tmpJacEvalTime);
 
@@ -181,7 +181,7 @@ int solveLapack(DATA *data, threadData_t *threadData, int sysNumber, double* aux
     _omc_printVector(solverData->b, "Vector b", OMC_LOG_LS_V);
   }
 
-  rt_ext_tp_tick(&(solverData->timeClock));
+  system_tick(&(solverData->timeClock));
 
   /* if reuseMatrixJac use also previous factorization */
   if (!reuseMatrixJac)
@@ -212,7 +212,7 @@ int solveLapack(DATA *data, threadData_t *threadData, int sysNumber, double* aux
   }
 
 
-  infoStreamPrint(OMC_LOG_LS_V, 0, "Solve System: %f", rt_ext_tp_tock(&(solverData->timeClock)));
+  infoStreamPrint(OMC_LOG_LS_V, 0, "Solve System: %f", system_tock(&(solverData->timeClock)));
 
   if(solverData->info < 0)
   {

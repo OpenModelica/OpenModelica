@@ -3,7 +3,7 @@
 use super::*;
 use arcstr::ArcStr;
 use metamodelica::{List, Real, Result};
-use openmodelica_tpl::Tpl::TextWriter;
+use openmodelica_text_writer::TextWriter;
 use openmodelica_util::FMI::*;
 
 pub fn importFMUModelica(fmi: FmiImport, name: ArcStr) -> Result<ArcStr> {

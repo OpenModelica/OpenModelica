@@ -1,0 +1,70 @@
+// name: daeModeEvents
+// keywords: NewBackend, daeMode, events
+// status: correct
+//
+// The discrete equations are inner equations of the DAE residuals. IDA
+// evaluates them at events: the time events of u and d, and the state event
+// of y, which is solved from a nonlinear equation.
+
+loadString("
+model DaeModeEvents
+  Real u;
+  discrete Real d(start = 0, fixed = true);
+  Real x(start = 0, fixed = true);
+equation
+  u = if time < 0.5 then 0 else 1;
+  when time > 0.3 then
+    d = 2;
+  end when;
+  der(x) = u + d;
+end DaeModeEvents;
+
+model DaeModeStateEvent
+  Real x(start = 0, fixed = true);
+  Real y(start = 0);
+  discrete Real d(start = 0, fixed = true);
+  Real z(start = 0, fixed = true);
+equation
+  der(x) = 1;
+  y + 0.1*sin(y) = 2*x;
+  when y > 1 then
+    d = 2;
+  end when;
+  der(z) = d;
+end DaeModeStateEvent;
+"); getErrorString();
+setCommandLineOptions("--newBackend --daeMode"); getErrorString();
+
+echo(false);
+res := simulate(DaeModeEvents);
+echo(true);
+getErrorString();
+regexBool(res.messages, "The simulation finished successfully");
+val(u, 1);
+val(d, 1);
+val(x, 1);
+
+echo(false);
+res := simulate(DaeModeStateEvent);
+echo(true);
+getErrorString();
+regexBool(res.messages, "The simulation finished successfully");
+val(d, 1);
+val(z, 1);
+// Result:
+// true
+// ""
+// true
+// ""
+// true
+// ""
+// true
+// 1.0
+// 2.0
+// 1.9000000000000001
+// true
+// ""
+// true
+// 2.0
+// 0.9158529351949012
+// endResult

@@ -2193,3 +2193,4 @@ void syncTimerListCopy(void* dest, const void* src) {
 
 
 int measure_time_flag=0;
+int measure_system_time=0;

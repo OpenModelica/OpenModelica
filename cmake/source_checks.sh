@@ -53,9 +53,9 @@ if [ ${#EXISTING_DIRS[@]} -eq 0 ]; then
   exit 0
 fi
 
-# All C/C++/Modelica/Susan sources below the checked directories.
+# All C/C++/Modelica sources below the checked directories.
 find_sources() {
-  find "${EXISTING_DIRS[@]}" -regextype posix-egrep -regex '.*\.(cpp|c|h|mo|tpl)$' -type f
+  find "${EXISTING_DIRS[@]}" -regextype posix-egrep -regex '.*\.(cpp|c|h|mo)$' -type f
 }
 
 case "$CHECK" in

@@ -4,18 +4,83 @@ version = "0.1.0"
 edition = "2024"
 
 [dependencies]
-openmodelica_tpl.workspace = true
+openmodelica_wasi.workspace = true
+openmodelica_external_c.workspace = true
+openmodelica_sim_meta.workspace = true
 metamodelica.workspace = true
 openmodelica_ast.workspace = true
+openmodelica_simcode_types.workspace = true
 openmodelica_codegen_util.workspace = true
 openmodelica_backend_types.workspace = true
-openmodelica_simcode_types.workspace = true
-openmodelica_frontend_base.workspace = true
-openmodelica_frontend_dump.workspace = true
+openmodelica_error.workspace = true
 openmodelica_frontend_types.workspace = true
+openmodelica_frontend_dump.workspace = true
+openmodelica_frontend_base.workspace = true
 openmodelica_util.workspace = true
-openmodelica_util_datatypes_basic.workspace = true
-const-str.workspace = true
 arcstr.workspace = true
-loop_unwrap.workspace = true
-match_deref.workspace = true
+foldhash.workspace = true
+wasm-encoder.workspace = true
+
+[features]
+default = ["native"]
+# Compile a model to native object files with Cranelift, or to C, and link them.
+# The versions of cranelift are the ones wasmtime brings.
+native = [
+  "dep:cranelift-codegen",
+  "dep:cranelift-frontend",
+  "dep:cranelift-module",
+  "dep:cranelift-native",
+  "dep:cranelift-object",
+  "dep:libc",
+  "dep:object",
+]
+# `--simCodeTarget=llvm`: the objects of `native` compiled by LLVM, linked to
+# the shared libLLVM that cmake/OMCLLVM.cmake gives build.rs, also when
+# cross-compiling: no llvm-config runs.
+llvm = ["native", "dep:llvm-sys"]
+
+[target.'cfg(not(target_arch = "wasm32"))'.dependencies]
+cranelift-codegen = { version = "0.137.1", optional = true }
+cranelift-frontend = { version = "0.137.1", optional = true }
+cranelift-module = { version = "0.137.1", optional = true }
+cranelift-native = { version = "0.137.1", optional = true }
+cranelift-object = { version = "0.137.1", optional = true }
+libc = { workspace = true, optional = true }
+# The exports of the C runtime DLLs, for the import libraries of link.rs.
+object = { version = "0.40", default-features = false, features = [
+  "read_core",
+  "pe",
+  "std",
+  "write_core",
+  "elf",
+], optional = true }
+llvm-sys = { version = "231", optional = true, features = ["no-llvm-linking", "disable-alltargets-init"] }
+
+[target.'cfg(target_arch = "wasm32")'.dependencies]
+# `native` for the FMU platforms, without `timing` (`Instant::now()` panics on
+# wasm32-unknown-unknown) and without `host-arch`.
+cranelift-codegen = { version = "0.137.1", optional = true, default-features = false, features = [
+  "std",
+  "unwind",
+  "x86",
+  "arm64",
+] }
+cranelift-frontend = { version = "0.137.1", optional = true, default-features = false, features = ["std"] }
+cranelift-module = { version = "0.137.1", optional = true, default-features = false, features = ["std"] }
+cranelift-object = { version = "0.137.1", optional = true }
+object = { version = "0.40", default-features = false, features = [
+  "read_core",
+  "pe",
+  "std",
+  "write_core",
+  "elf",
+], optional = true }
+
+# `cfg(omc_fmi_runtime)` is from the C ABI mirror of the simulation runtime,
+# which `Codegen/lower/c_data.rs` includes.
+[lints.rust]
+unexpected_cfgs = { level = "warn", check-cfg = ['cfg(omc_fmi_runtime)'] }
+
+[build-dependencies]
+quote = "1"
+syn = { version = "3", features = ["full", "parsing", "printing"] }

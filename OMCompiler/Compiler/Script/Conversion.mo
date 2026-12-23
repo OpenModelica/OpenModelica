@@ -52,8 +52,7 @@ protected
 
   uniontype ConversionRule
     record CLASS "convertClass"
-      array<String> oldPath;
-      Absyn.Path newPath;
+      list<String> newPath;
     end CLASS;
 
     record CLASS_IF "convertClassIf (not yet implemented)"
@@ -61,9 +60,8 @@ protected
     end CLASS_IF;
 
     record ELEMENT "convertElement"
-      array<String> oldPath;
       String oldName;
-      String newName;
+      list<String> newName;
     end ELEMENT;
 
     record MODIFIERS "convertModifiers"
@@ -79,26 +77,31 @@ protected
     end MESSAGE;
   end ConversionRule;
 
+  type RuleList = list<ConversionRule>;
+  type OptRule = Option<ConversionRule>;
+  type RuleTable = UnorderedMap<String, OptRule>;
+
   uniontype ConversionRules
     "Structure used to store conversion rules. Each node corresponds to one
-     element, and each node has a map of child nodes and a list of rules. So
-     e.g. convertClass('A.B', 'A.C') becomes
-     A(nodes = {B(nodes = {}, rules = {convertClass(A.C)})}, rules = {})"
+     class, and each node has a map of child nodes and the rules for the class.
+     So e.g. convertClass('A.B', 'A.C') becomes
+     A(nodes = {B(nodes = {}, classRule = convertClass(A.C))})"
     record CONVERSION_RULES
+      Integer depth "The number of names in the path of the class";
       UnorderedMap<String, ConversionRules> nodes;
-      list<ConversionRule> rules;
+      Option<ConversionRule> classRule "convertClass or convertMessage";
+      RuleTable elements "The rules for an element name, e.g. 'x.a'. There is also an entry for 'x', without a rule if it has none";
+      list<ConversionRule> modifiers;
     end CONVERSION_RULES;
 
     function newNode
+      input Integer depth = 0;
       output ConversionRules node;
     algorithm
-      node := CONVERSION_RULES(UnorderedMap.new<ConversionRules>(stringHashDjb2, stringEq), {});
+      node := CONVERSION_RULES(depth, UnorderedMap.new<ConversionRules>(stringHashDjb2, stringEq), NONE(),
+        UnorderedMap.new<OptRule>(stringHashDjb2, stringEq), {});
     end newNode;
   end ConversionRules;
-
-  type RuleList = list<ConversionRule>;
-  type RuleTable = UnorderedMap<String, RuleList>;
-  type TypeTable = UnorderedMap<String, Absyn.Path>;
 
   // Used to specify which arguments to the conversion functions can be vectorized.
   type ArgType = enumeration(SCALAR, ARRAY);
@@ -109,55 +112,83 @@ protected
   constant list<ArgType> CONVERT_MESSAGE_TYPE  = {ArgType.SCALAR, ArgType.SCALAR, ArgType.SCALAR};
 
   uniontype ImportData
-    "Struct for storing import data."
     record IMPORT_DATA
-      Absyn.Path originalPath "The import before conversion";
-      Absyn.Path convertedPath "The import after conversion";
-      String importName "The import name after conversion (same as before for
-                         named imports, possibly different for qualified imports)";
-      Boolean shadowed "Shadowed by another element or not";
+      Absyn.Path path "The full name before conversion";
+      Boolean renamed "True for named imports, whose name is kept";
     end IMPORT_DATA;
   end ImportData;
 
-  type ImportTree = ImportTreeImpl.Tree;
+  uniontype Scope
+    "The names declared in a class in the package to convert, before conversion."
+    record SCOPE
+      String name;
+      String fullName;
+      UnorderedMap<String, Scope> classes;
+      UnorderedMap<String, Absyn.Path> components "The types of the components";
+      UnorderedSet<String> redeclared "The names that replace inherited elements";
+      UnorderedMap<String, ImportData> imports;
+      list<Absyn.Path> unqualifiedImports;
+      list<Absyn.Path> baseClasses;
+      Boolean isClassExtends;
+      Boolean isEncapsulated;
+    end SCOPE;
+  end Scope;
 
-  encapsulated package ImportTreeImpl
-    "Lookup tree for imports used to fully qualify imported names (like SI.Time
-     -> Modelica.SIunits.Time), in order to be able to find conversion rules for
-     such names (see applyImportsToPath and stripImportPath)."
+  uniontype NameInfo
+    "What a name in the package to convert refers to. The scopes are ordered from
+     the innermost one and outwards."
+    record LOCAL_CLASS
+      String name "The name after conversion";
+      list<Scope> scopes "The scope of the class and the scopes around it";
+    end LOCAL_CLASS;
 
-    import BaseAvlTree;
-    import Absyn.Path;
-    import Conversion.ImportData;
+    record LOCAL_COMPONENT
+      String name "The name after conversion";
+      Absyn.Path ty;
+      list<Scope> scopes "The scopes to look up the type in";
+    end LOCAL_COMPONENT;
 
-    extends BaseAvlTree;
-    redeclare type Key = String;
-    redeclare type Value = ImportData;
+    record LIBRARY_NAME
+      list<String> path "The full name before conversion";
+      Option<list<String>> base "The part of the converted full name that is implied, e.g. by an import";
+      list<String> prefix "What is written instead of the base";
+    end LIBRARY_NAME;
 
-    redeclare function extends keyStr
-    algorithm
-      outString := inKey;
-    end keyStr;
+    record UNKNOWN_NAME end UNKNOWN_NAME;
+  end NameInfo;
 
-    redeclare function extends valueStr
-    algorithm
-      outString := "";
-    end valueStr;
+  type NameInfoList = list<NameInfo>;
+  type OptNameInfoList = Option<NameInfoList>;
+  type NameTable = UnorderedMap<String, NameInfo>;
+  type Names = list<String>;
+  type NamesList = list<Names>;
+  type ArgList = list<Absyn.ElementArg>;
+  type OptArg = Option<Absyn.ElementArg>;
 
-    redeclare function extends keyCompare
-    algorithm
-      outResult := stringCompare(inKey1, inKey2);
-    end keyCompare;
-
-    redeclare function addConflictDefault = addConflictReplace;
-  end ImportTreeImpl;
+  uniontype Cache
+    "Results of lookups in the scopes, by the full name of the class."
+    record CACHE
+      UnorderedMap<String, OptNameInfoList> baseClasses "NONE() while they are being looked up";
+      UnorderedMap<String, NameTable> inherited;
+      UnorderedMap<String, NamesList> libraryClasses;
+    end CACHE;
+  end Cache;
 
   uniontype Env
     record ENV
-      TypeTable components;
-      ImportTree imports;
+      list<Scope> scopes "Innermost first, the last one contains the package to convert";
+      NameTable names "The names that have been looked up in the scopes";
+      Cache cache;
     end ENV;
   end Env;
+
+  uniontype MovedModifier
+    "A modifier that doesn't belong in the same element after the conversion."
+    record MOVED_MODIFIER
+      list<String> path "The full name of the modified element after conversion";
+      Absyn.ElementArg arg;
+    end MOVED_MODIFIER;
+  end MovedModifier;
 
 public
   function convertPackage
@@ -176,7 +207,7 @@ public
       dumpRules(rules);
     end if;
 
-    cls := convertClass(cls, rules, newEnv(), {});
+    cls := convertClass(cls, rules, classEnv(cls, newEnv(cls)));
   end convertPackage;
 
 protected
@@ -184,16 +215,66 @@ protected
     "Loads and parses a script file into a list of statements."
     input String scriptFile;
     output list<GlobalScript.Statement> stmts;
-  protected
-    String script;
   algorithm
-    script := System.readFile(scriptFile);
-    // It's not required to end conversion statements with a semicolon, so to be
-    // able to use the normal parser we add semicolons where necessary before parsing.
-    script := System.stringReplace(script, ")\n", ");\n");
     GlobalScript.Statements.ISTMTS(interactiveStmtLst = stmts) :=
-      Parser.parsestringexp(script, infoFilename = scriptFile);
+      Parser.parsestringexp(addSemicolons(System.readFile(scriptFile)), infoFilename = scriptFile);
   end loadScript;
+
+  function addSemicolons
+    "It's not required to end conversion statements with a semicolon, so to be
+     able to use the normal parser we add semicolons where necessary."
+    input output String script;
+  protected
+    list<String> chars = stringListStringChar(script), res = {};
+    String c, next, state = "";
+    Integer depth = 0;
+    Boolean ended = false "True after a statement, until something else follows";
+  algorithm
+    while not listEmpty(chars) loop
+      c :: chars := chars;
+      next := if listEmpty(chars) then "" else listHead(chars);
+
+      if state == "string" then
+        if c == "\\" and not listEmpty(chars) then
+          res := c :: res;
+          c :: chars := chars;
+        elseif c == "\"" then
+          state := "";
+        end if;
+      elseif state == "line comment" then
+        state := if c == "\n" then "" else state;
+      elseif state == "block comment" then
+        if c == "*" and next == "/" then
+          res := c :: res;
+          c :: chars := chars;
+          state := "";
+        end if;
+      elseif c == "/" and next == "/" then
+        state := "line comment";
+      elseif c == "/" and next == "*" then
+        res := c :: res;
+        c :: chars := chars;
+        state := "block comment";
+      elseif not (c == " " or c == "\t" or c == "\r" or c == "\n") then
+        c := if ended and c == ";" then "" else c;
+        ended := false;
+
+        if c == "\"" then
+          state := "string";
+        elseif c == "(" then
+          depth := depth + 1;
+        elseif c == ")" then
+          depth := depth - 1;
+          ended := depth == 0;
+          c := if ended then ");" else c;
+        end if;
+      end if;
+
+      res := c :: res;
+    end while;
+
+    script := stringAppendList(listReverseInPlace(res));
+  end addSemicolons;
 
   function parseRules
     "Converts a list of statements into conversion rules and inserts them into
@@ -426,7 +507,7 @@ protected
     ConversionRule rule;
   algorithm
     old_path := parsePathList(oldName);
-    rule := ConversionRule.CLASS(listArray(old_path), parsePath(newName));
+    rule := ConversionRule.CLASS(parsePathList(newName));
     rules := addRule(old_path, rule, rules);
   end parseConvertClassStr;
 
@@ -450,16 +531,24 @@ protected
     () := match args
       local
         String cls_name, old_name, new_name;
-        list<String> old_path;
         ConversionRule rule;
+
+      // Invalid but previously used form, see the note in the specification.
+      case {Absyn.Exp.STRING(value = cls_name),
+            Absyn.Exp.STRING(value = old_name),
+            Absyn.Exp.STRING(value = "")}
+        algorithm
+          rule := ConversionRule.MODIFIERS({Parser.stringMod(old_name)}, {}, false, info);
+          rules := addRule(parsePathList(cls_name), rule, rules);
+        then
+          ();
 
       case {Absyn.Exp.STRING(value = cls_name),
             Absyn.Exp.STRING(value = old_name),
             Absyn.Exp.STRING(value = new_name)}
         algorithm
-          old_path := parsePathList(cls_name);
-          rule := ConversionRule.ELEMENT(listArray(old_path), old_name, new_name);
-          rules := addRule(old_path, rule, rules);
+          rule := ConversionRule.ELEMENT(old_name, parsePathList(new_name));
+          rules := addRule(parsePathList(cls_name), rule, rules);
         then
           ();
 
@@ -607,12 +696,6 @@ protected
     end match;
   end parseConvertMessage;
 
-  function parsePath
-    "Converts a string into an Absyn path."
-    input String str;
-    output Absyn.Path path = AbsynUtil.stringPath(str);
-  end parsePath;
-
   function parsePathList
     "Splits a string into a list of strings using . as delimiter."
     input String str;
@@ -625,7 +708,7 @@ protected
     input ConversionRule rule;
     input output ConversionRules rules;
   algorithm
-    updateNode(SOME(rules), path, rule);
+    updateNode(SOME(rules), path, rule, 0);
   end addRule;
 
   function updateNode
@@ -634,31 +717,92 @@ protected
     input Option<ConversionRules> onode;
     input list<String> path;
     input ConversionRule rule;
+    input Integer depth;
     output ConversionRules node;
   algorithm
     if isSome(onode) then
       SOME(node) := onode;
     else
-      node := ConversionRules.newNode();
+      node := ConversionRules.newNode(depth);
     end if;
 
     if listEmpty(path) then
-      node.rules := rule :: node.rules;
+      node := addNodeRule(rule, node);
     else
       UnorderedMap.addUpdate(listHead(path),
-        function updateNode(path = listRest(path), rule = rule), node.nodes);
+        function updateNode(path = listRest(path), rule = rule, depth = depth + 1), node.nodes);
     end if;
   end updateNode;
 
+  function addNodeRule
+    "Adds a rule to the node for the class that the rule is for."
+    input ConversionRule rule;
+    input output ConversionRules node;
+  algorithm
+    () := match rule
+      local
+        String name;
+
+      case ConversionRule.ELEMENT()
+        algorithm
+          addElementRule(rule.oldName, rule, node.elements);
+        then
+          ();
+
+      case ConversionRule.MESSAGE(oldElement = SOME(name))
+        algorithm
+          addElementRule(name, rule, node.elements);
+        then
+          ();
+
+      case ConversionRule.MODIFIERS()
+        algorithm
+          node.modifiers := rule :: node.modifiers;
+        then
+          ();
+
+      // convertClass is considered before convertMessage for the same class.
+      case ConversionRule.MESSAGE()
+        algorithm
+          node.classRule := if isSome(node.classRule) then node.classRule else SOME(rule);
+        then
+          ();
+
+      else
+        algorithm
+          node.classRule := SOME(rule);
+        then
+          ();
+    end match;
+  end addNodeRule;
+
+  function addElementRule
+    input String name;
+    input ConversionRule rule;
+    input RuleTable elements;
+  protected
+    String prefix = "";
+  algorithm
+    for n in parsePathList(name) loop
+      prefix := if stringEmpty(prefix) then n else prefix + "." + n;
+
+      if not UnorderedMap.contains(prefix, elements) then
+        UnorderedMap.add(prefix, NONE(), elements);
+      end if;
+    end for;
+
+    UnorderedMap.add(name, SOME(rule), elements);
+  end addElementRule;
+
   function lookupRuleNode
     "Looks up a node in the conversion rules structure."
-    input Absyn.Path path;
+    input list<String> path;
     input ConversionRules rules;
-    output Option<ConversionRules> outNode = NONE();
+    output Option<ConversionRules> outNode = SOME(rules);
   protected
     ConversionRules node = rules;
   algorithm
-    for name in AbsynUtil.pathToStringList(path) loop
+    for name in path loop
       outNode := UnorderedMap.get(name, node.nodes);
 
       if isNone(outNode) then
@@ -669,167 +813,894 @@ protected
     end for;
   end lookupRuleNode;
 
-  function lookupRules
-    "Returns the rules for each identifier in a path with the rules for the last
-     identifier that could be found first. If an identifier can't be found the
-     lookup stops and returns the rules found so far, with an empty list added
-     to the beginning of the list to indicate that the lookup stopped early."
-    input Absyn.Path path;
+  function hasRules
+    "Returns whether there are any rules for a class or an element, or for
+     something in it, given its full name."
+    input list<String> path;
     input ConversionRules rules;
-    output list<list<ConversionRule>> outRules = {};
+    output Boolean res = false;
   protected
-    Option<ConversionRules> onode;
     ConversionRules node = rules;
+    Option<ConversionRules> onode;
+    list<String> rest = path;
   algorithm
-    for name in AbsynUtil.pathToStringList(path) loop
-      onode := UnorderedMap.get(name, node.nodes);
+    while not listEmpty(rest) loop
+      if not UnorderedMap.isEmpty(node.elements) and
+         UnorderedMap.contains(stringDelimitList(rest, "."), node.elements) then
+        res := true;
+        return;
+      end if;
+
+      onode := UnorderedMap.get(listHead(rest), node.nodes);
 
       if isNone(onode) then
-        outRules := {} :: outRules;
         return;
       end if;
 
       SOME(node) := onode;
+      rest := listRest(rest);
+    end while;
 
-      if not listEmpty(node.rules) then
-        outRules := node.rules :: outRules;
+    res := true;
+  end hasRules;
+
+  function lookupElementRule
+    "Returns the rule for the longest prefix of an element name, and the number
+     of names in the prefix."
+    input list<String> names;
+    input RuleTable elements;
+    output Option<ConversionRule> rule = NONE();
+    output Integer len = 0;
+  protected
+    String prefix = "";
+    Integer n = 0;
+    Option<OptRule> entry;
+    Option<ConversionRule> found;
+  algorithm
+    for name in names loop
+      prefix := if n == 0 then name else prefix + "." + name;
+      n := n + 1;
+      entry := UnorderedMap.get(prefix, elements);
+
+      if isNone(entry) then
+        return;
+      end if;
+
+      SOME(found) := entry;
+
+      if isSome(found) then
+        rule := found;
+        len := n;
       end if;
     end for;
-  end lookupRules;
+  end lookupElementRule;
 
-  function lookupTypeRules
-    "Looks up the conversion rules associated with the given type name."
-    input Absyn.Path typePath;
+  function applyRules
+    "Applies the rules to the full name of something in a library. The longest
+     class paths are used first: the convertElement rules for each class, and
+     then convertClass or convertMessage for the longest path that has one."
+    input list<String> path;
     input ConversionRules rules;
-    input Env env;
-    output Option<ConversionRule> typeRule = NONE();
-    output RuleTable localRules = newRuleTable();
-    output list<ConversionRule> modifierRules = {};
+    output list<String> newPath = path;
+    output Option<String> message = NONE();
   protected
-    list<list<ConversionRule>> found_rules;
+    list<ConversionRules> nodes = {};
+    ConversionRules node = rules;
+    Option<ConversionRules> onode;
+    Option<ConversionRule> rule;
+    Integer len, last = listLength(path);
+    Boolean found = false;
   algorithm
-    found_rules := lookupRules(typePath, rules);
+    for name in path loop
+      onode := UnorderedMap.get(name, node.nodes);
 
-    if listEmpty(found_rules) then
-      return;
-    end if;
+      if isNone(onode) then
+        break;
+      end if;
 
-    // The rules at the head of the list applies to the referenced type.
-    modifierRules := sortLocalRules(listHead(found_rules), localRules);
+      SOME(node) := onode;
+      nodes := node :: nodes;
+    end for;
 
-    // Also try to find a convertClass or convertMessage rule, which might be
-    // for a prefix of the type name. The rule for the longest prefix is used.
-    for rl in found_rules loop
-      for r in rl loop
-        () := match r
-          case ConversionRule.CLASS()
+    for n in nodes loop
+      (rule, len) := lookupElementRule(List.stripN(path, n.depth), n.elements);
+
+      if isSome(rule) and n.depth + len <= last then
+        () := match rule
+          local
+            list<String> new_name;
+            String str;
+
+          case SOME(ConversionRule.ELEMENT(newName = new_name))
             algorithm
-              if isNone(typeRule) then
-                typeRule := SOME(r);
-              end if;
+              newPath := listAppend(List.firstN(newPath, n.depth),
+                listAppend(new_name, List.stripN(newPath, n.depth + len)));
+              last := n.depth;
             then
               ();
 
-          case ConversionRule.MESSAGE(oldElement = NONE())
+          case SOME(ConversionRule.MESSAGE(message = str))
             algorithm
-              if isNone(typeRule) then
-                typeRule := SOME(r);
-              end if;
+              message := SOME(str);
             then
               ();
 
           else ();
         end match;
-      end for;
-    end for;
-  end lookupTypeRules;
+      end if;
 
-  function newRuleTable
-    output RuleTable table;
-  algorithm
-    table := UnorderedMap.new<RuleList>(stringHashDjb2, stringEq);
-  end newRuleTable;
+      found := match n.classRule
+        local
+          list<String> new_class;
+          String str;
 
-  function newTypeTable
-    output TypeTable table;
-  algorithm
-    table := UnorderedMap.new<Absyn.Path>(stringHashDjb2, stringEq);
-  end newTypeTable;
-
-  function newEnv
-    output Env env = ENV(newTypeTable(), ImportTree.new());
-  end newEnv;
-
-  function sortLocalRules
-    "Sorts a list of local rules, inserting element rules into the given table
-     and returning a list of modifier rules."
-    input list<ConversionRule> rules;
-    input RuleTable localRules;
-    output list<ConversionRule> modifierRules = {};
-  protected
-    String name;
-  algorithm
-    for rule in rules loop
-      () := match rule
-        case ConversionRule.ELEMENT()
+        case SOME(ConversionRule.CLASS(newPath = new_class))
           algorithm
-            UnorderedMap.addUpdate(rule.oldName,
-              function mergeRuleList(newRule = rule), localRules);
+            newPath := listAppend(new_class, List.stripN(newPath, n.depth));
           then
-            ();
+            true;
 
-        case ConversionRule.MODIFIERS()
+        case SOME(ConversionRule.MESSAGE(message = str))
           algorithm
-            modifierRules := rule :: modifierRules;
+            message := SOME(str);
           then
-            ();
+            true;
 
-        case ConversionRule.MESSAGE(oldElement = SOME(name))
-          algorithm
-            modifierRules := rule :: modifierRules;
-          then
-            ();
-
-        else ();
+        else false;
       end match;
-    end for;
-  end sortLocalRules;
 
-  function mergeRuleList
-    "Merges a rule into an existing list of rules, or creates a new list with
-     the rule if there's no existing list."
-    input Option<list<ConversionRule>> oldRules;
-    input ConversionRule newRule;
-    output list<ConversionRule> outRules;
-  algorithm
-    if isNone(oldRules) then
-      outRules := {newRule};
-    else
-      SOME(outRules) := oldRules;
-      outRules := newRule :: outRules;
-    end if;
-  end mergeRuleList;
-
-  function lookupClassExtendsRules
-    "Looks up the conversion rules for a class extends name."
-    input String name;
-    input list<ConversionRules> extendsRules;
-    output RuleTable localRules = newRuleTable();
-    output list<ConversionRule> modificationRules = {};
-  protected
-    Option<ConversionRules> onode;
-    ConversionRules node;
-  algorithm
-    for ext in extendsRules loop
-      onode := UnorderedMap.get(name, ext.nodes);
-
-      if isSome(onode) then
-        SOME(node) := onode;
-        modificationRules := sortLocalRules(node.rules, localRules);
+      if found then
         return;
       end if;
     end for;
-  end lookupClassExtendsRules;
+  end applyRules;
+
+  function newScope
+    input String name;
+    input String fullName;
+    input list<Absyn.Path> baseClasses;
+    input Boolean isClassExtends;
+    input Boolean isEncapsulated;
+    output Scope scope;
+  algorithm
+    scope := Scope.SCOPE(name, fullName,
+      UnorderedMap.new<Scope>(stringHashDjb2, stringEq),
+      UnorderedMap.new<Absyn.Path>(stringHashDjb2, stringEq),
+      UnorderedSet.new<String>(stringHashDjb2, stringEq),
+      UnorderedMap.new<ImportData>(stringHashDjb2, stringEq),
+      {}, baseClasses, isClassExtends, isEncapsulated);
+  end newScope;
+
+  function newClassScope
+    input Absyn.Class cls;
+    input String parent;
+    output Scope scope;
+  protected
+    String name = AbsynUtil.className(cls);
+    list<Absyn.Path> base_classes;
+    Boolean is_class_extends, is_encapsulated;
+  algorithm
+    (base_classes, is_class_extends, is_encapsulated) := match cls
+      local
+        Absyn.TypeSpec ty;
+
+      case Absyn.Class.CLASS(body = Absyn.ClassDef.DERIVED(typeSpec = ty))
+        then ({AbsynUtil.typeSpecPath(ty)}, false, cls.encapsulatedPrefix);
+      case Absyn.Class.CLASS(body = Absyn.ClassDef.CLASS_EXTENDS()) then ({}, true, cls.encapsulatedPrefix);
+      case Absyn.Class.CLASS() then ({}, false, cls.encapsulatedPrefix);
+    end match;
+
+    scope := newScope(name, if stringEmpty(parent) then name else parent + "." + name,
+      base_classes, is_class_extends, is_encapsulated);
+
+    for element in AbsynUtil.getElementItemsInClass(cls) loop
+      scope := addElementToScope(element, scope);
+    end for;
+  end newClassScope;
+
+  function addElementToScope
+    input Absyn.ElementItem element;
+    input output Scope scope;
+  algorithm
+    () := match element
+      local
+        Absyn.Element elem;
+
+      case Absyn.ElementItem.ELEMENTITEM(element = elem as Absyn.Element.ELEMENT())
+        algorithm
+          scope := addElementSpecToScope(elem.specification, isRedeclare(elem.redeclareKeywords), scope);
+        then
+          ();
+
+      else ();
+    end match;
+  end addElementToScope;
+
+  function addElementSpecToScope
+    input Absyn.ElementSpec spec;
+    input Boolean isRedeclared;
+    input output Scope scope;
+  protected
+    String name;
+  algorithm
+    () := match spec
+      case Absyn.ElementSpec.CLASSDEF()
+        algorithm
+          name := AbsynUtil.className(spec.class_);
+          UnorderedMap.add(name, newClassScope(spec.class_, scope.fullName), scope.classes);
+
+          if isRedeclared then
+            UnorderedSet.add(name, scope.redeclared);
+          end if;
+        then
+          ();
+
+      case Absyn.ElementSpec.COMPONENTS()
+        algorithm
+          for c in spec.components loop
+            name := AbsynUtil.componentName(c);
+            UnorderedMap.add(name, AbsynUtil.typeSpecPath(spec.typeSpec), scope.components);
+
+            if isRedeclared then
+              UnorderedSet.add(name, scope.redeclared);
+            end if;
+          end for;
+        then
+          ();
+
+      case Absyn.ElementSpec.EXTENDS()
+        algorithm
+          scope.baseClasses := spec.path :: scope.baseClasses;
+        then
+          ();
+
+      case Absyn.ElementSpec.IMPORT()
+        algorithm
+          scope := addImport(spec.import_, scope);
+        then
+          ();
+
+      else ();
+    end match;
+  end addElementSpecToScope;
+
+  function isRedeclare
+    input Option<Absyn.RedeclareKeywords> keywords;
+    output Boolean res;
+  algorithm
+    res := match keywords
+      case SOME(Absyn.RedeclareKeywords.REDECLARE()) then true;
+      case SOME(Absyn.RedeclareKeywords.REDECLARE_REPLACEABLE()) then true;
+      else false;
+    end match;
+  end isRedeclare;
+
+  function addImport
+    input Absyn.Import imp;
+    input output Scope scope;
+  algorithm
+    () := match imp
+      case Absyn.Import.NAMED_IMPORT()
+        algorithm
+          UnorderedMap.add(imp.name, ImportData.IMPORT_DATA(imp.path, true), scope.imports);
+        then
+          ();
+
+      case Absyn.Import.QUAL_IMPORT()
+        algorithm
+          UnorderedMap.add(AbsynUtil.pathLastIdent(imp.path), ImportData.IMPORT_DATA(imp.path, false), scope.imports);
+        then
+          ();
+
+      case Absyn.Import.UNQUAL_IMPORT()
+        algorithm
+          scope.unqualifiedImports := imp.path :: scope.unqualifiedImports;
+        then
+          ();
+
+      case Absyn.Import.GROUP_IMPORT()
+        algorithm
+          for group in imp.groups loop
+            addGroupImport(imp.prefix, group, scope.imports);
+          end for;
+        then
+          ();
+
+      else ();
+    end match;
+  end addImport;
+
+  function addGroupImport
+    input Absyn.Path prefix;
+    input Absyn.GroupImport imp;
+    input UnorderedMap<String, ImportData> imports;
+  algorithm
+    () := match imp
+      case Absyn.GroupImport.GROUP_IMPORT_NAME()
+        algorithm
+          UnorderedMap.add(imp.name, ImportData.IMPORT_DATA(AbsynUtil.suffixPath(prefix, imp.name), false), imports);
+        then
+          ();
+
+      case Absyn.GroupImport.GROUP_IMPORT_RENAME()
+        algorithm
+          UnorderedMap.add(imp.rename, ImportData.IMPORT_DATA(AbsynUtil.suffixPath(prefix, imp.name), true), imports);
+        then
+          ();
+    end match;
+  end addGroupImport;
+
+  function newEnv
+    "Creates an environment that only contains the given class."
+    input Absyn.Class cls;
+    output Env env;
+  protected
+    Scope scope = newScope("", "", {}, false, false);
+  algorithm
+    UnorderedMap.add(AbsynUtil.className(cls), newClassScope(cls, ""), scope.classes);
+    env := Env.ENV({scope}, newNameTable(), Cache.CACHE(
+      UnorderedMap.new<OptNameInfoList>(stringHashDjb2, stringEq),
+      UnorderedMap.new<NameTable>(stringHashDjb2, stringEq),
+      UnorderedMap.new<NamesList>(stringHashDjb2, stringEq)));
+  end newEnv;
+
+  function newNameTable
+    output NameTable table = UnorderedMap.new<NameInfo>(stringHashDjb2, stringEq);
+  end newNameTable;
+
+  function classEnv
+    "Returns the environment to convert a declared class in."
+    input Absyn.Class cls;
+    input Env env;
+    output Env outEnv;
+  protected
+    Scope scope = listHead(env.scopes);
+  algorithm
+    outEnv := match cls
+      // A short class definition is not a scope for its modifiers.
+      case Absyn.Class.CLASS(body = Absyn.ClassDef.DERIVED())
+        then if cls.encapsulatedPrefix then globalEnv(env) else env;
+      case Absyn.Class.CLASS() guard UnorderedMap.contains(cls.name, scope.classes)
+        then Env.ENV(UnorderedMap.getOrFail(cls.name, scope.classes) :: env.scopes, newNameTable(), env.cache);
+      else env;
+    end match;
+  end classEnv;
+
+  function globalEnv
+    input output Env env;
+  algorithm
+    env := Env.ENV({List.last(env.scopes)}, newNameTable(), env.cache);
+  end globalEnv;
+
+  function iteratorEnv
+    "Adds a scope that contains an iterator to the environment."
+    input String name;
+    input output Env env;
+  protected
+    Scope scope = newScope("", "", {}, false, false);
+  algorithm
+    UnorderedMap.add(name, Absyn.Path.IDENT("Integer"), scope.components);
+    env := Env.ENV(scope :: env.scopes, newNameTable(), env.cache);
+  end iteratorEnv;
+
+  function isUnknown
+    input NameInfo info;
+    output Boolean res;
+  algorithm
+    res := match info
+      case NameInfo.UNKNOWN_NAME() then true;
+      else false;
+    end match;
+  end isUnknown;
+
+  function localName
+    "Returns the new name of something in the package to convert."
+    input NameInfo info;
+    output Option<String> name;
+  algorithm
+    name := match info
+      case NameInfo.LOCAL_CLASS() then SOME(info.name);
+      case NameInfo.LOCAL_COMPONENT() then SOME(info.name);
+      else NONE();
+    end match;
+  end localName;
+
+  function isComponent
+    input NameInfo info;
+    output Boolean res;
+  algorithm
+    res := match info
+      case NameInfo.LOCAL_COMPONENT() then true;
+      else false;
+    end match;
+  end isComponent;
+
+  function stripPrefix
+    "Returns the rest of a name that starts with the given prefix."
+    input list<String> prefix;
+    input list<String> name;
+    output Option<list<String>> outRest = NONE();
+  protected
+    list<String> rest = name;
+  algorithm
+    for p in prefix loop
+      if listEmpty(rest) then
+        return;
+      elseif listHead(rest) <> p then
+        return;
+      end if;
+
+      rest := listRest(rest);
+    end for;
+
+    outRest := SOME(rest);
+  end stripPrefix;
+
+  function lookupEnvName
+    "Looks up the first name of a path in the environment. It's assumed to be
+     from a library if it's not found."
+    input String name;
+    input ConversionRules rules;
+    input Env env;
+    output NameInfo info;
+  protected
+    Option<NameInfo> cached = UnorderedMap.get(name, env.names);
+  algorithm
+    if isSome(cached) then
+      info := Util.getOption(cached);
+    else
+      info := lookupName(name, env.scopes, false, rules, env.cache);
+      UnorderedMap.add(name, info, env.names);
+    end if;
+  end lookupEnvName;
+
+  function lookupPath
+    "Looks up a path in the given scopes."
+    input Absyn.Path path;
+    input list<Scope> scopes;
+    input Boolean isBaseClass;
+    input ConversionRules rules;
+    input Cache cache;
+    output NameInfo info;
+  algorithm
+    info := match path
+      local
+        String name;
+        list<String> rest;
+
+      case Absyn.Path.FULLYQUALIFIED()
+        then lookupPath(path.path, {List.last(scopes)}, false, rules, cache);
+
+      else
+        algorithm
+          name :: rest := AbsynUtil.pathToStringList(path);
+          info := lookupName(name, scopes, isBaseClass, rules, cache);
+        then
+          lookupElements(rest, info, rules, cache);
+    end match;
+  end lookupPath;
+
+  function lookupElements
+    "Looks up the rest of a path, given what the first part of it refers to."
+    input list<String> names;
+    input output NameInfo info;
+    input ConversionRules rules;
+    input Cache cache;
+  algorithm
+    info := match (names, info)
+      local
+        String name;
+        list<String> rest;
+
+      case ({}, _) then info;
+      case (_, NameInfo.LIBRARY_NAME())
+        then NameInfo.LIBRARY_NAME(listAppend(info.path, names), info.base, info.prefix);
+      case (name :: rest, _)
+        then lookupElements(rest, lookupElement(name, info, rules, cache), rules, cache);
+    end match;
+  end lookupElements;
+
+  function lookupName
+    "Looks up a name in each of the given scopes until it's found. The name of a
+     base class of the first scope can't be inherited."
+    input String name;
+    input list<Scope> scopes;
+    input Boolean isBaseClass;
+    input ConversionRules rules;
+    input Cache cache;
+    output NameInfo info = NameInfo.UNKNOWN_NAME();
+  protected
+    list<Scope> rest_scopes = scopes;
+    Scope scope;
+    Boolean is_base_class = isBaseClass;
+  algorithm
+    while isUnknown(info) and not listEmpty(rest_scopes) loop
+      scope := listHead(rest_scopes);
+      info := if is_base_class then lookupDeclared(name, rest_scopes, rules, cache)
+              else lookupMember(name, rest_scopes, rules, cache);
+      is_base_class := false;
+
+      if isUnknown(info) then
+        info := lookupImport(name, rest_scopes, rules, cache);
+
+        if not isUnknown(info) then
+          info := checkImportHidden(name, info, scopes, listLength(rest_scopes), rules, cache);
+        end if;
+      end if;
+
+      rest_scopes := if scope.isEncapsulated then {} else listRest(rest_scopes);
+    end while;
+
+    if isUnknown(info) then
+      info := NameInfo.LIBRARY_NAME({name}, NONE(), {});
+    end if;
+  end lookupName;
+
+  function lookupElement
+    "Looks up an element in a class, or in the type of a component. Elements in
+     library classes are only found if there are any rules for them."
+    input String name;
+    input NameInfo cls;
+    input ConversionRules rules;
+    input Cache cache;
+    output NameInfo info;
+  algorithm
+    info := match cls
+      local
+        list<String> path;
+
+      case NameInfo.LOCAL_CLASS() then lookupMember(name, cls.scopes, rules, cache);
+      case NameInfo.LOCAL_COMPONENT()
+        then lookupElement(name, lookupPath(cls.ty, cls.scopes, false, rules, cache), rules, cache);
+
+      case NameInfo.LIBRARY_NAME()
+        algorithm
+          path := List.appendElt(name, cls.path);
+        then
+          if hasRules(path, rules) then NameInfo.LIBRARY_NAME(path, SOME(applyRules(cls.path, rules)), {})
+          else NameInfo.UNKNOWN_NAME();
+
+      else NameInfo.UNKNOWN_NAME();
+    end match;
+  end lookupElement;
+
+  function lookupMember
+    "Looks up a declared or inherited name in the first of the given scopes."
+    input String name;
+    input list<Scope> scopes;
+    input ConversionRules rules;
+    input Cache cache;
+    output NameInfo info = lookupDeclared(name, scopes, rules, cache);
+  algorithm
+    if isUnknown(info) then
+      info := lookupInherited(name, scopes, rules, cache);
+    end if;
+  end lookupMember;
+
+  function lookupDeclared
+    "Looks up a name declared in the first of the given scopes."
+    input String name;
+    input list<Scope> scopes;
+    input ConversionRules rules;
+    input Cache cache;
+    output NameInfo info = NameInfo.UNKNOWN_NAME();
+  protected
+    Scope scope = listHead(scopes);
+    Option<Scope> cls = UnorderedMap.get(name, scope.classes);
+    Option<Absyn.Path> ty = UnorderedMap.get(name, scope.components);
+  algorithm
+    if isSome(cls) then
+      info := NameInfo.LOCAL_CLASS(declaredName(name, scopes, rules, cache), Util.getOption(cls) :: scopes);
+    elseif isSome(ty) then
+      info := NameInfo.LOCAL_COMPONENT(declaredName(name, scopes, rules, cache), Util.getOption(ty), scopes);
+    end if;
+  end lookupDeclared;
+
+  function declaredName
+    "Returns the new name of an element declared in the first of the given scopes,
+     which is only renamed if it redeclares an element that is."
+    input output String name;
+    input list<Scope> scopes;
+    input ConversionRules rules;
+    input Cache cache;
+  protected
+    Scope scope = listHead(scopes);
+  algorithm
+    if UnorderedSet.contains(name, scope.redeclared) then
+      name := convertElementName(name, lookupInherited(name, scopes, rules, cache), rules, cache);
+    end if;
+  end declaredName;
+
+  function lookupInherited
+    "Looks up a name in the base classes of the first of the given scopes."
+    input String name;
+    input list<Scope> scopes;
+    input ConversionRules rules;
+    input Cache cache;
+    output NameInfo info = NameInfo.UNKNOWN_NAME();
+  protected
+    Scope scope = listHead(scopes);
+    Option<NameInfoList> bases;
+    Option<NameTable> otable;
+    NameTable table;
+    Option<NameInfo> cached;
+  algorithm
+    if listEmpty(scope.baseClasses) and not scope.isClassExtends then
+      return;
+    end if;
+
+    bases := lookupBaseClasses(scopes, rules, cache);
+
+    if isNone(bases) then
+      return;
+    end if;
+
+    otable := UnorderedMap.get(scope.fullName, cache.inherited);
+    table := if isSome(otable) then Util.getOption(otable) else newNameTable();
+
+    if isNone(otable) then
+      UnorderedMap.add(scope.fullName, table, cache.inherited);
+    end if;
+
+    cached := UnorderedMap.get(name, table);
+
+    if isSome(cached) then
+      info := Util.getOption(cached);
+      return;
+    end if;
+
+    // Added before the lookup to stop recursive inheritance.
+    UnorderedMap.add(name, info, table);
+
+    for base in Util.getOption(bases) loop
+      info := lookupElement(name, base, rules, cache);
+
+      if not isUnknown(info) then
+        break;
+      end if;
+    end for;
+
+    UnorderedMap.add(name, info, table);
+  end lookupInherited;
+
+  function lookupBaseClasses
+    "Looks up the base classes of the first of the given scopes. Returns NONE() if
+     they are already being looked up, i.e. for recursive inheritance."
+    input list<Scope> scopes;
+    input ConversionRules rules;
+    input Cache cache;
+    output Option<NameInfoList> classes;
+  protected
+    Scope scope = listHead(scopes);
+    Option<OptNameInfoList> cached = UnorderedMap.get(scope.fullName, cache.baseClasses);
+  algorithm
+    if isSome(cached) then
+      SOME(classes) := cached;
+      return;
+    end if;
+
+    UnorderedMap.add(scope.fullName, NONE(), cache.baseClasses);
+
+    if scope.isClassExtends then
+      classes := SOME({lookupInherited(scope.name, listRest(scopes), rules, cache)});
+    else
+      classes := SOME(list(lookupPath(b, scopes, true, rules, cache) for b in scope.baseClasses));
+    end if;
+
+    UnorderedMap.add(scope.fullName, classes, cache.baseClasses);
+  end lookupBaseClasses;
+
+  function hasModifierRules
+    input list<String> path;
+    input ConversionRules rules;
+    output Boolean res;
+  protected
+    Option<ConversionRules> node = lookupRuleNode(path, rules);
+  algorithm
+    res := match node
+      local
+        ConversionRules n;
+
+      case SOME(n) then not listEmpty(n.modifiers);
+      else false;
+    end match;
+  end hasModifierRules;
+
+  function lookupLibraryClasses
+    "Returns the names of the library classes with convertModifiers rules that a
+     class is derived from."
+    input NameInfo cls;
+    input ConversionRules rules;
+    input Cache cache;
+    output list<list<String>> classes;
+  algorithm
+    classes := match cls
+      local
+        Scope scope;
+        Option<NamesList> cached;
+        Option<NameInfoList> bases;
+        UnorderedMap<String, Names> res;
+
+      case NameInfo.LIBRARY_NAME() then if hasModifierRules(cls.path, rules) then {cls.path} else {};
+      case NameInfo.LOCAL_COMPONENT()
+        then lookupLibraryClasses(lookupPath(cls.ty, cls.scopes, false, rules, cache), rules, cache);
+
+      case NameInfo.LOCAL_CLASS(scopes = scope :: _)
+        algorithm
+          cached := UnorderedMap.get(scope.fullName, cache.libraryClasses);
+
+          if isSome(cached) then
+            classes := Util.getOption(cached);
+          else
+            UnorderedMap.add(scope.fullName, {}, cache.libraryClasses);
+            bases := lookupBaseClasses(cls.scopes, rules, cache);
+            res := UnorderedMap.new<Names>(stringHashDjb2, stringEq);
+
+            for base in Util.getOptionOrDefault(bases, {}) loop
+              for c in lookupLibraryClasses(base, rules, cache) loop
+                UnorderedMap.add(stringDelimitList(c, "."), c, res);
+              end for;
+            end for;
+
+            classes := UnorderedMap.valueList(res);
+            UnorderedMap.add(scope.fullName, classes, cache.libraryClasses);
+          end if;
+        then
+          classes;
+
+      else {};
+    end match;
+  end lookupLibraryClasses;
+
+  function lookupImport
+    "Looks up an imported name in the first of the given scopes."
+    input String name;
+    input list<Scope> scopes;
+    input ConversionRules rules;
+    input Cache cache;
+    output NameInfo info = NameInfo.UNKNOWN_NAME();
+  protected
+    Scope scope = listHead(scopes);
+    list<Scope> global_scope = {List.last(scopes)};
+    Option<ImportData> oimp = UnorderedMap.get(name, scope.imports);
+    ImportData imp;
+    list<String> new_path;
+  algorithm
+    if isSome(oimp) then
+      SOME(imp) := oimp;
+      info := lookupPath(imp.path, global_scope, false, rules, cache);
+      info := match info
+        case NameInfo.LIBRARY_NAME()
+          algorithm
+            new_path := applyRules(info.path, rules);
+          then
+            NameInfo.LIBRARY_NAME(info.path, SOME(new_path), {if imp.renamed then name else List.last(new_path)});
+        case NameInfo.LOCAL_CLASS() then NameInfo.LOCAL_CLASS(name, info.scopes);
+        case NameInfo.LOCAL_COMPONENT() then NameInfo.LOCAL_COMPONENT(name, info.ty, info.scopes);
+        else info;
+      end match;
+      return;
+    end if;
+
+    for path in scope.unqualifiedImports loop
+      info := lookupElement(name, lookupPath(path, global_scope, false, rules, cache), rules, cache);
+
+      if not isUnknown(info) then
+        return;
+      end if;
+    end for;
+  end lookupImport;
+
+  function checkImportHidden
+    "The new name of something that is imported might be hidden by a name declared
+     in the scope of the import or in a scope inside it, in that case the full
+     name must be used instead."
+    input String name;
+    input output NameInfo info;
+    input list<Scope> scopes;
+    input Integer importScope;
+    input ConversionRules rules;
+    input Cache cache;
+  protected
+    String new_name;
+    list<Scope> rest_scopes = scopes;
+  algorithm
+    new_name := match info
+      case NameInfo.LIBRARY_NAME() then listHead(convertNames({name}, info, false, rules, cache));
+      else name;
+    end match;
+
+    if new_name == name then
+      return;
+    end if;
+
+    for i in listLength(scopes):-1:importScope loop
+      if not isUnknown(lookupMember(new_name, rest_scopes, rules, cache)) then
+        info := match info
+          case NameInfo.LIBRARY_NAME() then NameInfo.LIBRARY_NAME(info.path, NONE(), {});
+          else info;
+        end match;
+        return;
+      end if;
+
+      rest_scopes := listRest(rest_scopes);
+    end for;
+  end checkImportHidden;
+
+  function convertNames
+    "Converts a name, given what the first part of it refers to."
+    input list<String> names;
+    input NameInfo first;
+    input Boolean isElement "True if the name is looked up in the type of an element";
+    input ConversionRules rules;
+    input Cache cache;
+    output list<String> newNames;
+    output NameInfo info = first "What the whole name refers to, the prefix is what comes before the base";
+    output Option<String> message = NONE();
+    output Option<list<String>> movedPath = NONE() "The new full name of an element that is moved to another element";
+  protected
+    list<String> rest = names, prefix = {}, new_path;
+    Option<String> name = localName(first);
+    Option<list<String>> stripped;
+    Boolean is_element = isElement;
+  algorithm
+    while isSome(name) and not listEmpty(rest) loop
+      is_element := is_element or isComponent(info);
+      prefix := Util.getOption(name) :: prefix;
+      rest := listRest(rest);
+
+      if not listEmpty(rest) then
+        info := lookupElement(listHead(rest), info, rules, cache);
+        name := localName(info);
+      end if;
+    end while;
+
+    newNames := List.append_reverse(prefix, rest);
+
+    if listEmpty(rest) then
+      return;
+    end if;
+
+    () := match info
+      local
+        list<String> path, info_prefix;
+        Option<list<String>> base;
+
+      case NameInfo.LIBRARY_NAME(base = base)
+        algorithm
+          path := listAppend(info.path, listRest(rest));
+          info_prefix := List.append_reverse(prefix, info.prefix);
+          info := NameInfo.LIBRARY_NAME(path, base, info_prefix);
+          (new_path, message) := applyRules(path, rules);
+
+          if not List.isEqualOnTrue(new_path, path, stringEq) then
+            stripped := if isSome(base) then stripPrefix(Util.getOption(base), new_path) else NONE();
+
+            if isSome(stripped) then
+              newNames := listAppend(info_prefix, Util.getOption(stripped));
+            elseif is_element then
+              movedPath := SOME(new_path);
+            else
+              newNames := new_path;
+            end if;
+          end if;
+        then
+          ();
+
+      else ();
+    end match;
+  end convertNames;
+
+  function nodeRules
+    input ConversionRules node;
+    output list<ConversionRule> rules = node.modifiers;
+  algorithm
+    for rule in node.classRule :: UnorderedMap.valueList(node.elements) loop
+      if isSome(rule) then
+        rules := Util.getOption(rule) :: rules;
+      end if;
+    end for;
+  end nodeRules;
 
   function dumpRules
     "Dumps a ConversionRules structure in a needlessly elaborate manner for debugging."
@@ -839,7 +1710,7 @@ protected
     array<String> keys;
     array<ConversionRules> values;
     ConversionRule rule;
-    list<ConversionRule> rest_rules = rules.rules;
+    list<ConversionRule> rest_rules = nodeRules(rules);
   algorithm
     keys := UnorderedMap.keyArray(rules.nodes);
     values := UnorderedMap.valueArray(rules.nodes);
@@ -880,7 +1751,7 @@ protected
       case ConversionRule.CLASS()
         algorithm
           print("convertClass: ");
-          print(AbsynUtil.pathString(rule.newPath));
+          print(stringDelimitList(rule.newPath, "."));
         then
           ();
 
@@ -895,7 +1766,7 @@ protected
           print("convertElement: ");
           print(rule.oldName);
           print(" => ");
-          print(rule.newName);
+          print(stringDelimitList(rule.newName, "."));
         then
           ();
 
@@ -926,9 +1797,8 @@ protected
     input output Absyn.Class cls;
     input ConversionRules rules;
     input Env env;
-    input list<ConversionRules> extendsRules;
   algorithm
-    cls.body := convertClassDef(cls.body, rules, env, extendsRules, cls.info);
+    cls.body := convertClassDef(cls.body, rules, env, cls.info);
   end convertClass;
 
   function convertClassDef
@@ -936,36 +1806,58 @@ protected
     input output Absyn.ClassDef cdef;
     input ConversionRules rules;
     input Env env;
-    input list<ConversionRules> extendsRules;
     input SourceInfo info;
   algorithm
     () := match cdef
       local
-        RuleTable local_rules;
-        list<ConversionRule> mod_rules;
         Absyn.TypeSpec ty;
+        Absyn.Path path;
+        NameInfo cls;
 
       case Absyn.ClassDef.PARTS()
         algorithm
-          cdef.classParts := convertClassParts(cdef.classParts, newRuleTable(), rules, env, info);
+          cdef.classParts := convertClassParts(cdef.classParts, rules, env, info);
+          cdef.ann := list(convertAnnotation(a, rules, env) for a in cdef.ann);
         then
           ();
 
       case Absyn.ClassDef.DERIVED()
         algorithm
-          (ty, local_rules, mod_rules) := convertTypeSpec(cdef.typeSpec, rules, env, info);
+          (ty, cls) := convertTypeSpec(cdef.typeSpec, rules, env, info);
           cdef.typeSpec := ty;
-          cdef.arguments := convertModification2(mod_rules, cdef.arguments);
-          cdef.arguments := convertElementArgs(cdef.arguments, local_rules, rules, env);
+          cdef.arguments := convertClassArgs(cdef.arguments, cls, rules, env, info);
+          cdef.comment := convertComment(cdef.comment, rules, env);
         then
           ();
 
       case Absyn.ClassDef.CLASS_EXTENDS()
         algorithm
-          (local_rules, mod_rules) := lookupClassExtendsRules(cdef.baseClassName, extendsRules);
-          cdef.modifications := convertModification2(mod_rules, cdef.modifications);
-          cdef.modifications := convertElementArgs(cdef.modifications, local_rules, rules, env);
-          cdef.parts := convertClassParts(cdef.parts, local_rules, rules, env, info);
+          cls := listHead(Util.getOption(lookupBaseClasses(env.scopes, rules, env.cache)));
+          cdef.modifications := convertClassArgs(cdef.modifications, cls, rules, env, info);
+          cdef.parts := convertClassParts(cdef.parts, rules, env, info);
+          cdef.ann := list(convertAnnotation(a, rules, env) for a in cdef.ann);
+        then
+          ();
+
+      case Absyn.ClassDef.ENUMERATION()
+        algorithm
+          cdef.comment := convertComment(cdef.comment, rules, env);
+        then
+          ();
+
+      case Absyn.ClassDef.OVERLOAD()
+        algorithm
+          cdef.functionNames := list(convertPath(p, rules, env, info) for p in cdef.functionNames);
+          cdef.comment := convertComment(cdef.comment, rules, env);
+        then
+          ();
+
+      case Absyn.ClassDef.PDER()
+        algorithm
+          (path, cls) := convertPath(cdef.functionName, rules, env, info);
+          cdef.functionName := path;
+          cdef.vars := list(convertElementIdent(v, cls, rules, env.cache, info) for v in cdef.vars);
+          cdef.comment := convertComment(cdef.comment, rules, env);
         then
           ();
 
@@ -973,73 +1865,100 @@ protected
     end match;
   end convertClassDef;
 
+  function convertComment
+    "Converts the annotation in an optional Absyn.Comment."
+    input output Option<Absyn.Comment> comment;
+    input ConversionRules rules;
+    input Env env;
+  algorithm
+    comment := match comment
+      local
+        Absyn.Annotation ann;
+        Option<String> str;
+
+      case SOME(Absyn.Comment.COMMENT(annotation_ = SOME(ann), comment = str))
+        then SOME(Absyn.Comment.COMMENT(SOME(convertAnnotation(ann, rules, env)), str));
+      else comment;
+    end match;
+  end convertComment;
+
+  function convertOptAnnotation
+    input output Option<Absyn.Annotation> ann;
+    input ConversionRules rules;
+    input Env env;
+  algorithm
+    if isSome(ann) then
+      ann := SOME(convertAnnotation(Util.getOption(ann), rules, env));
+    end if;
+  end convertOptAnnotation;
+
+  function convertAnnotation
+    "Converts the expressions in an annotation."
+    input output Absyn.Annotation ann;
+    input ConversionRules rules;
+    input Env env;
+  algorithm
+    ann.elementArgs := convertElementArgs(ann.elementArgs, NameInfo.UNKNOWN_NAME(), false, rules, env);
+  end convertAnnotation;
+
   function convertClassParts
     "Converts a list of Absyn.ClassParts."
     input output list<Absyn.ClassPart> parts;
-    input RuleTable localRules;
     input ConversionRules rules;
     input Env env;
     input SourceInfo info;
-  protected
-    list<ConversionRules> extends_rules;
-    Env cls_env;
   algorithm
-    cls_env := addImportNamesToEnv(getImportsInParts(parts), rules, env);
-    addComponentTypesToEnv(parts, env.components);
-    cls_env.imports := shadowImportsInParts(parts, cls_env.imports);
-    extends_rules := getExtendsRules(parts, rules, cls_env);
-    parts := list(convertClassPart(p, localRules, rules, cls_env, extends_rules, info) for p in parts);
+    parts := list(convertClassPart(p, rules, env, info) for p in parts);
   end convertClassParts;
 
   function convertClassPart
     "Converts an Absyn.ClassPart."
     input output Absyn.ClassPart part;
-    input RuleTable localRules;
     input ConversionRules rules;
     input Env env;
-    input list<ConversionRules> extendsRules;
     input SourceInfo info;
   algorithm
     () := match part
       case Absyn.ClassPart.PUBLIC()
         algorithm
-          part.contents := convertElementItems(part.contents, rules, env, extendsRules);
+          part.contents := convertElementItems(part.contents, rules, env);
         then
           ();
 
       case Absyn.ClassPart.PROTECTED()
         algorithm
-          part.contents := convertElementItems(part.contents, rules, env, extendsRules);
+          part.contents := convertElementItems(part.contents, rules, env);
         then
           ();
 
       case Absyn.ClassPart.EQUATIONS()
         algorithm
-          part.contents := convertEquationItems(part.contents, localRules, rules, env);
+          part.contents := convertEquationItems(part.contents, rules, env);
         then
           ();
 
       case Absyn.ClassPart.INITIALEQUATIONS()
         algorithm
-          part.contents := convertEquationItems(part.contents, localRules, rules, env);
+          part.contents := convertEquationItems(part.contents, rules, env);
         then
           ();
 
       case Absyn.ClassPart.ALGORITHMS()
         algorithm
-          part.contents := convertAlgorithmItems(part.contents, localRules, rules, env);
+          part.contents := convertAlgorithmItems(part.contents, rules, env);
         then
           ();
 
       case Absyn.ClassPart.INITIALALGORITHMS()
         algorithm
-          part.contents := convertAlgorithmItems(part.contents, localRules, rules, env);
+          part.contents := convertAlgorithmItems(part.contents, rules, env);
         then
           ();
 
       case Absyn.ClassPart.EXTERNAL()
         algorithm
-          part.externalDecl := convertExternalDecl(part.externalDecl, localRules, rules, env, info);
+          part.externalDecl := convertExternalDecl(part.externalDecl, rules, env, info);
+          part.annotation_ := convertOptAnnotation(part.annotation_, rules, env);
         then
           ();
 
@@ -1047,94 +1966,322 @@ protected
     end match;
   end convertClassPart;
 
-  function convertElementArgs
-    "Converts a list of Absyn.ElementArgs."
+  function convertClassArgs
+    "Converts a list of modifiers where a class is used."
     input output list<Absyn.ElementArg> args;
-    input RuleTable localRules;
+    input NameInfo cls;
     input ConversionRules rules;
     input Env env;
+    input SourceInfo info;
+  protected
+    list<MovedModifier> moved;
   algorithm
-    args := list(convertElementArg(a, localRules, rules, env) for a in args);
+    (args, moved) := convertElementArgs(args, cls, true, rules, env);
+
+    for m in moved loop
+      Error.addSourceMessage(Error.CONVERSION_MESSAGE,
+        {stringDelimitList(m.path, ".") + " can't be modified here"}, info);
+    end for;
+  end convertClassArgs;
+
+  function convertElementArgs
+    "Converts a list of modifiers on the given class. isUse is false for a
+     modifier on an element that already has a declaration."
+    input output list<Absyn.ElementArg> args;
+    input NameInfo cls;
+    input Boolean isUse;
+    input ConversionRules rules;
+    input Env env;
+    output list<MovedModifier> moved = {};
+  protected
+    list<Absyn.ElementArg> new_args, attached, attached_args = {}, res = {};
+    list<MovedModifier> arg_moved;
+    Option<Absyn.ElementArg> new_arg;
+  algorithm
+    (args, new_args) := applyModifierRules(args, cls, isUse, rules, env);
+
+    for arg in args loop
+      (new_arg, attached, arg_moved) := convertElementArg(arg, cls, rules, env);
+
+      if isSome(new_arg) then
+        res := Util.getOption(new_arg) :: res;
+      end if;
+
+      attached_args := List.append_reverse(attached, attached_args);
+      moved := listAppend(arg_moved, moved);
+    end for;
+
+    args := addModifiers(listAppend(new_args, listReverse(attached_args)), listReverseInPlace(res));
   end convertElementArgs;
 
   function convertElementArg
-    "Converts an Absyn.ElementArg."
-    input output Absyn.ElementArg arg;
-    input RuleTable localRules;
+    "Converts a modifier on the given class."
+    input Absyn.ElementArg arg;
+    input NameInfo cls;
     input ConversionRules rules;
     input Env env;
+    output Option<Absyn.ElementArg> outArg = NONE();
+    output list<Absyn.ElementArg> attached = {} "Modifiers that were moved to another element in the class";
+    output list<MovedModifier> moved = {};
+  protected
+    Absyn.ElementArg new_arg = arg;
   algorithm
-    () := match arg
+    () := match new_arg
       local
-        list<ConversionRule> mod_rules;
+        Absyn.ElementSpec spec;
+        list<String> names, new_names;
+        NameInfo element;
+        Option<String> message;
+        Option<list<String>> moved_path;
+        Option<Absyn.Modification> mod;
+        list<MovedModifier> mod_moved;
 
       case Absyn.ElementArg.MODIFICATION()
         algorithm
-          mod_rules := UnorderedMap.getOrDefault(AbsynUtil.pathString(arg.path), localRules, {});
+          names := AbsynUtil.pathToStringList(new_arg.path);
+          (new_names, element, message, moved_path) := convertNames(names,
+            lookupElement(listHead(names), cls, rules, env.cache), true, rules, env.cache);
 
-          for rule in mod_rules loop
-            () := match rule
-              case ConversionRule.ELEMENT()
-                algorithm
-                  arg.path := Absyn.IDENT(rule.newName);
-                then
-                  ();
+          if isSome(message) and not hasMessage(cls, rules) then
+            Error.addSourceMessage(Error.CONVERSION_MESSAGE, {Util.getOption(message)}, new_arg.info);
+          end if;
 
-              else ();
-            end match;
+          (mod, mod_moved) := convertModification(new_arg.modification, element, false, rules, env);
+
+          for m in mod_moved loop
+            (attached, moved) := attachModifier(m, element, attached, moved);
           end for;
 
-          arg.modification := convertModificationExps(arg.modification, localRules, rules, env, arg.info);
+          if isNone(new_arg.modification) or isSome(mod) then
+            new_arg.path := AbsynUtil.stringListPath(new_names);
+            new_arg.modification := mod;
+
+            if isSome(moved_path) then
+              moved := MovedModifier.MOVED_MODIFIER(Util.getOption(moved_path), new_arg) :: moved;
+            else
+              outArg := SOME(new_arg);
+            end if;
+          end if;
         then
           ();
 
       case Absyn.ElementArg.REDECLARATION()
         algorithm
-          arg.elementSpec := convertElementSpec(arg.elementSpec, rules, env, {}, arg.info);
-          arg.constrainClass := convertOption(arg.constrainClass, convertConstrainClass, rules, env, arg.info);
+          spec := convertElementSpec(new_arg.elementSpec, rules, env, new_arg.info);
+          new_arg.elementSpec := convertElementSpecName(spec, cls, rules, env.cache, new_arg.info);
+          new_arg.constrainClass := convertOption(new_arg.constrainClass, convertConstrainClass, rules, env, new_arg.info);
+          outArg := SOME(new_arg);
         then
           ();
 
-      case Absyn.ElementArg.ELEMENTARGCOMMENT()
-        then ();
+      case Absyn.ElementArg.INHERITANCEBREAK()
+        algorithm
+          new_arg.cnct := convertBreak(new_arg.cnct, cls, rules, env, new_arg.info);
+          outArg := SOME(new_arg);
+        then
+          ();
 
+      else
+        algorithm
+          outArg := SOME(arg);
+        then
+          ();
     end match;
   end convertElementArg;
 
-  function convertModificationExps
-    "Converts the expressions in an Absyn.Modification (but not the modifier
-     names, which is handled by convertModification)."
-    input output Option<Absyn.Modification> mod;
-    input RuleTable localRules;
-    input ConversionRules rules;
-    input Env env;
-    input SourceInfo info;
+  function attachModifier
+    "Adds a moved modifier to the modifiers of the class that the given element
+     is declared in, if that's the class it was moved to."
+    input MovedModifier modifier;
+    input NameInfo element;
+    input output list<Absyn.ElementArg> attached;
+    input output list<MovedModifier> moved;
+  protected
+    Option<list<String>> name;
   algorithm
-    mod := convertOption(mod, function convertModificationExps2(localRules = localRules), rules, env, info);
-  end convertModificationExps;
+    name := match element
+      local
+        list<String> base;
 
-  function convertModificationExps2
-    input output Absyn.Modification mod;
-    input RuleTable localRules;
+      case NameInfo.LIBRARY_NAME(base = SOME(base)) then stripPrefix(base, modifier.path);
+      else NONE();
+    end match;
+
+    (attached, moved) := match (name, element)
+      local
+        list<String> names;
+
+      case (SOME(names as _ :: _), NameInfo.LIBRARY_NAME())
+        then (setModifierPath(AbsynUtil.stringListPath(listAppend(element.prefix, names)), modifier.arg) :: attached, moved);
+      else (attached, modifier :: moved);
+    end match;
+  end attachModifier;
+
+  function setModifierPath
+    input Absyn.Path path;
+    input output Absyn.ElementArg arg;
+  algorithm
+    () := match arg
+      case Absyn.ElementArg.MODIFICATION()
+        algorithm
+          arg.path := path;
+        then
+          ();
+
+      else ();
+    end match;
+  end setModifierPath;
+
+  function hasMessage
+    "Returns whether there is a convertMessage rule for something in a library."
+    input NameInfo info;
+    input ConversionRules rules;
+    output Boolean res;
+  algorithm
+    res := match info
+      local
+        Option<String> message;
+
+      case NameInfo.LIBRARY_NAME()
+        algorithm
+          (_, message) := applyRules(info.path, rules);
+        then
+          isSome(message);
+
+      else false;
+    end match;
+  end hasMessage;
+
+  function convertBreak
+    "Converts the names in a break modifier, which are looked up in the base class."
+    input output Absyn.Equation eq;
+    input NameInfo cls;
     input ConversionRules rules;
     input Env env;
     input SourceInfo info;
   algorithm
-    mod.elementArgLst := convertElementArgs(mod.elementArgLst, localRules, rules, env);
-    mod.eqMod := convertEqMod(mod.eqMod, localRules, rules, env);
-  end convertModificationExps2;
+    () := match eq
+      case Absyn.Equation.EQ_CONNECT()
+        algorithm
+          eq.connector1 := convertElementCref(eq.connector1, cls, rules, env, info);
+          eq.connector2 := convertElementCref(eq.connector2, cls, rules, env, info);
+        then
+          ();
+
+      else ();
+    end match;
+  end convertBreak;
+
+  function convertElementName
+    "Converts a name, given what it refers to."
+    input output String name;
+    input NameInfo info;
+    input ConversionRules rules;
+    input Cache cache;
+          output Option<String> message;
+  protected
+    list<String> names;
+  algorithm
+    (names, _, message, _) := convertNames({name}, info, true, rules, cache);
+
+    name := match names
+      local
+        String new_name;
+
+      case {new_name} then new_name;
+      else name;
+    end match;
+  end convertElementName;
+
+  function convertElementIdent
+    "Converts the name of an element that is looked up in the given class."
+    input output String name;
+    input NameInfo cls;
+    input ConversionRules rules;
+    input Cache cache;
+    input SourceInfo info;
+  protected
+    Option<String> message;
+  algorithm
+    (name, message) := convertElementName(name, lookupElement(name, cls, rules, cache), rules, cache);
+
+    if isSome(message) then
+      Error.addSourceMessage(Error.CONVERSION_MESSAGE, {Util.getOption(message)}, info);
+    end if;
+  end convertElementIdent;
+
+  function convertElementSpecName
+    "Converts the name of a redeclared element in the given class."
+    input output Absyn.ElementSpec spec;
+    input NameInfo cls;
+    input ConversionRules rules;
+    input Cache cache;
+    input SourceInfo info;
+  algorithm
+    () := match spec
+      local
+        Absyn.Class c;
+
+      case Absyn.ElementSpec.CLASSDEF()
+        algorithm
+          c := spec.class_;
+          spec.class_ := renameClass(c, convertElementIdent(AbsynUtil.className(c), cls, rules, cache, info));
+        then
+          ();
+
+      case Absyn.ElementSpec.COMPONENTS()
+        algorithm
+          spec.components := list(convertComponentName(c, cls, rules, cache, info) for c in spec.components);
+        then
+          ();
+
+      else ();
+    end match;
+  end convertElementSpecName;
+
+  function convertComponentName
+    input output Absyn.ComponentItem item;
+    input NameInfo cls;
+    input ConversionRules rules;
+    input Cache cache;
+    input SourceInfo info;
+  protected
+    Absyn.Component comp = item.component;
+  algorithm
+    comp.name := convertElementIdent(comp.name, cls, rules, cache, info);
+    item.component := comp;
+  end convertComponentName;
+
+  function renameClass
+    input output Absyn.Class cls;
+    input String name;
+  protected
+    Absyn.ClassDef body = cls.body;
+  algorithm
+    cls.name := name;
+
+    () := match body
+      case Absyn.ClassDef.CLASS_EXTENDS()
+        algorithm
+          body.baseClassName := name;
+          cls.body := body;
+        then
+          ();
+
+      else ();
+    end match;
+  end renameClass;
 
   function convertEqMod
     "Converts the expressions in an Absyn.EqMod."
     input output Absyn.EqMod mod;
-    input RuleTable localRules;
     input ConversionRules rules;
     input Env env;
   algorithm
     () := match mod
       case Absyn.EqMod.EQMOD()
         algorithm
-          mod.exp := convertExp(mod.exp, localRules, rules, env, mod.info);
+          mod.exp := convertExp(mod.exp, rules, env, mod.info);
         then
           ();
 
@@ -1143,110 +2290,344 @@ protected
   end convertEqMod;
 
   function convertModification
-    "Converts an Absyn.Modification using convertModifiers rules."
+    "Converts an optional modification of the given class."
     input output Option<Absyn.Modification> mod;
-    input list<ConversionRule> modifierRules;
+    input NameInfo cls;
+    input Boolean isUse;
+    input ConversionRules rules;
+    input Env env;
+    output list<MovedModifier> moved;
   protected
-    list<Absyn.ElementArg> elem_args;
+    list<Absyn.ElementArg> elem_args, new_args;
     Absyn.EqMod eq_mod;
   algorithm
-    if isSome(mod) then
-      SOME(Absyn.Modification.CLASSMOD(elem_args, eq_mod)) := mod;
-    else
-      elem_args := {};
-      eq_mod := Absyn.EqMod.NOMOD();
-    end if;
+    (elem_args, eq_mod) := splitModification(mod);
+    (new_args, moved) := convertElementArgs(elem_args, cls, isUse, rules, env);
+    eq_mod := convertEqMod(eq_mod, rules, env);
 
-    elem_args := convertModification2(modifierRules, elem_args);
-
-    mod := match (elem_args, eq_mod)
+    mod := match (new_args, eq_mod)
+      case ({}, Absyn.EqMod.NOMOD()) guard listEmpty(elem_args) then mod;
       case ({}, Absyn.EqMod.NOMOD()) then NONE();
-      else SOME(Absyn.Modification.CLASSMOD(elem_args, eq_mod));
+      else SOME(Absyn.Modification.CLASSMOD(new_args, eq_mod));
     end match;
   end convertModification;
 
-  function convertModification2
-    input list<ConversionRule> modifierRules;
-    input output list<Absyn.ElementArg> elemArgs;
+  function applyModifierRules
+    "Applies the convertModifiers rules for the library classes that a class is
+     derived from. Rules that always add modifiers only apply where the library
+     class itself is used."
+    input output list<Absyn.ElementArg> args;
+    input NameInfo cls;
+    input Boolean isUse;
+    input ConversionRules rules;
+    input Env env;
+    output list<Absyn.ElementArg> newArgs = {} "New modifiers, with the names after conversion";
   protected
-    String old_elem;
+    Boolean is_library_use;
+    ConversionRules node;
+    list<ConversionRule> mod_rules = {};
+    list<Absyn.ElementArg> old_mods;
+    UnorderedMap<String, Boolean> names;
+    UnorderedMap<String, OptArg> found;
   algorithm
-    for rule in modifierRules loop
-      elemArgs := match rule
-        case ConversionRule.MODIFIERS()
-          then convertModifier(rule, elemArgs);
-        case ConversionRule.MESSAGE(oldElement = SOME(old_elem))
-          then convertModifierMessage(rule.message, old_elem, elemArgs);
-        else elemArgs;
-      end match;
+    is_library_use := match cls
+      case NameInfo.LIBRARY_NAME() then isUse;
+      else false;
+    end match;
+
+    if listEmpty(args) and not is_library_use then
+      return;
+    end if;
+
+    for path in lookupLibraryClasses(cls, rules, env.cache) loop
+      SOME(node) := lookupRuleNode(path, rules);
+      mod_rules := listAppend(node.modifiers, mod_rules);
     end for;
-  end convertModification2;
+
+    if listEmpty(mod_rules) then
+      return;
+    end if;
+
+    mod_rules := listReverse(mod_rules);
+    names := UnorderedMap.new<Boolean>(stringHashDjb2, stringEq);
+    found := UnorderedMap.new<OptArg>(stringHashDjb2, stringEq);
+
+    for rule in mod_rules loop
+      ConversionRule.MODIFIERS(oldMods = old_mods) := rule;
+      addModifierNames(old_mods, names);
+    end for;
+
+    args := takeModifiers(args, "", names, found);
+
+    for rule in mod_rules loop
+      newArgs := listAppend(convertModifier(rule, found, is_library_use, rules, env), newArgs);
+    end for;
+
+    newArgs := listReverse(newArgs);
+  end applyModifierRules;
 
   function convertModifier
-    "Applies a single convertModifiers rule to a list of Absyn.ElementArgs."
+    "Returns the new modifiers from a convertModifiers rule."
     input ConversionRule rule;
-    input output list<Absyn.ElementArg> elemArgs;
+    input UnorderedMap<String, OptArg> found "The old modifiers, NONE() for those that a rule has used";
+    input Boolean isLibraryUse;
+    input ConversionRules rules;
+    input Env env;
+    output list<Absyn.ElementArg> newArgs = {};
   protected
-    list<Absyn.ElementArg> old_mods, new_mods, matching_mods, rest_mods;
+    type OptExp = Option<Absyn.Exp>;
+    list<Absyn.ElementArg> old_mods, new_mods;
+    Option<Absyn.ElementArg> arg;
     UnorderedMap<String, Option<Absyn.Exp>> placeholders;
-    Boolean simplify;
+    Option<Absyn.Exp> binding;
+    String name;
+    Boolean simplify, matched;
     SourceInfo info;
   algorithm
     ConversionRule.MODIFIERS(oldMods = old_mods, newMods = new_mods, simplify = simplify, info = info) := rule;
+    matched := listEmpty(old_mods) and isLibraryUse;
+    placeholders := UnorderedMap.new<OptExp>(stringHashDjb2, stringEq);
 
-    if listEmpty(old_mods) then
-      // If the list of old modifiers is empty, just add the new modifiers.
-      elemArgs := mergeModifiers(elemArgs, new_mods);
-    else
-      // Otherwise, filter out the referenced old modifiers from the list of
-      // modifiers on the element.
-      (matching_mods, rest_mods) :=
-        List.splitOnTrue(elemArgs, function isModifierInList(mods = old_mods));
+    for old_mod in old_mods loop
+      name := AbsynUtil.pathString(AbsynUtil.elementArgName(old_mod));
+      arg := UnorderedMap.getOrDefault(name, found, NONE());
 
-      if not listEmpty(matching_mods) then
-        // If any old modifiers matched, replace them with the new modifiers.
-        placeholders := makePlaceholderTable(listAppend(old_mods, matching_mods));
-        new_mods := list(replacePlaceholders(m, placeholders, simplify, info) for m in new_mods);
-        elemArgs := mergeModifiers(rest_mods, new_mods);
+      if isSome(arg) then
+        matched := true;
+        binding := convertOptExp(getElementArgBinding(Util.getOption(arg)), rules, env, info);
+        UnorderedMap.add(name, NONE(), found);
+      else
+        binding := getElementArgBinding(old_mod);
       end if;
+
+      UnorderedMap.add(name, binding, placeholders);
+    end for;
+
+    if matched then
+      newArgs := list(replacePlaceholders(m, placeholders, simplify, info) for m in new_mods);
     end if;
   end convertModifier;
 
-  function isModifierInList
-    "Returns whether a modifier with the same name exists in the given list."
-    input Absyn.ElementArg mod;
-    input list<Absyn.ElementArg> mods;
-    output Boolean res = List.any(mods, function isEqualNameMod(mod2 = mod));
-  end isModifierInList;
-
-  function isEqualNameMod
-    "Returns whether the two modifiers have the same name or not."
-    input Absyn.ElementArg mod1;
-    input Absyn.ElementArg mod2;
-    output Boolean res;
-  algorithm
-    res := match (mod1, mod2)
-      case (Absyn.ElementArg.MODIFICATION(), Absyn.ElementArg.MODIFICATION())
-        then AbsynUtil.pathEqual(mod1.path, mod2.path);
-
-      else false;
-    end match;
-  end isEqualNameMod;
-
-  function makePlaceholderTable
-    "Creates a table with placeholders and the values they should be replaced with."
+  function addModifierNames
+    "Adds the names of modifiers to a table, and false for each prefix of them."
     input list<Absyn.ElementArg> args;
-    output UnorderedMap<String, Option<Absyn.Exp>> placeholders;
+    input UnorderedMap<String, Boolean> names;
   protected
-    type OptExp = Option<Absyn.Exp>;
+    String name;
   algorithm
-    placeholders := UnorderedMap.new<OptExp>(stringHashDjb2, stringEq);
-
     for arg in args loop
-      UnorderedMap.add(AbsynUtil.pathString(AbsynUtil.elementArgName(arg)),
-        getElementArgBinding(arg), placeholders);
+      name := "";
+
+      for n in AbsynUtil.pathToStringList(AbsynUtil.elementArgName(arg)) loop
+        name := if stringEmpty(name) then n else name + "." + n;
+
+        if not UnorderedMap.contains(name, names) then
+          UnorderedMap.add(name, false, names);
+        end if;
+      end for;
+
+      UnorderedMap.add(name, true, names);
     end for;
-  end makePlaceholderTable;
+  end addModifierNames;
+
+  function splitModification
+    input Option<Absyn.Modification> mod;
+    output list<Absyn.ElementArg> args;
+    output Absyn.EqMod eqMod;
+  algorithm
+    (args, eqMod) := match mod
+      case SOME(Absyn.Modification.CLASSMOD(args, eqMod)) then (args, eqMod);
+      else ({}, Absyn.EqMod.NOMOD());
+    end match;
+  end splitModification;
+
+  function takeModifiers
+    "Moves the modifiers with the given names from a list of modifiers to found."
+    input output list<Absyn.ElementArg> args;
+    input String prefix;
+    input UnorderedMap<String, Boolean> names;
+    input UnorderedMap<String, OptArg> found;
+  protected
+    list<Absyn.ElementArg> res = {};
+    Option<Absyn.ElementArg> kept;
+  algorithm
+    for arg in args loop
+      kept := takeModifier(arg, prefix, names, found);
+
+      if isSome(kept) then
+        res := Util.getOption(kept) :: res;
+      end if;
+    end for;
+
+    args := listReverseInPlace(res);
+  end takeModifiers;
+
+  function takeModifier
+    input Absyn.ElementArg arg;
+    input String prefix;
+    input UnorderedMap<String, Boolean> names;
+    input UnorderedMap<String, OptArg> found;
+    output Option<Absyn.ElementArg> kept = SOME(arg) "What remains of the modifier";
+  protected
+    Absyn.ElementArg new_arg = arg;
+    String name;
+    list<Absyn.ElementArg> args;
+    Absyn.EqMod eq_mod;
+    Integer found_count = UnorderedMap.size(found);
+  algorithm
+    () := match new_arg
+      case Absyn.ElementArg.MODIFICATION()
+        algorithm
+          name := prefix + AbsynUtil.pathString(new_arg.path);
+
+          if UnorderedMap.contains(name, names) then
+            (args, eq_mod) := splitModification(new_arg.modification);
+            args := takeModifiers(args, name + ".", names, found);
+
+            if UnorderedMap.getOrFail(name, names) and not UnorderedMap.contains(name, found) then
+              UnorderedMap.add(name, SOME(arg), found);
+              kept := NONE();
+            elseif UnorderedMap.size(found) > found_count then
+              new_arg.modification := SOME(Absyn.Modification.CLASSMOD(args, eq_mod));
+              kept := if listEmpty(args) and isNone(getElementArgBinding(arg)) then NONE() else SOME(new_arg);
+            end if;
+          end if;
+        then
+          ();
+
+      else ();
+    end match;
+  end takeModifier;
+
+  function addModifiers
+    "Adds new modifiers to a list of modifiers, except for the elements that
+     already have one."
+    input list<Absyn.ElementArg> newArgs;
+    input output list<Absyn.ElementArg> args;
+  protected
+    UnorderedMap<String, Boolean> names;
+    UnorderedMap<String, ArgList> table;
+    list<Absyn.ElementArg> res = {};
+    list<String> rest;
+    String parent;
+  algorithm
+    if listEmpty(newArgs) then
+      return;
+    end if;
+
+    names := UnorderedMap.new<Boolean>(stringHashDjb2, stringEq);
+    table := UnorderedMap.new<ArgList>(stringHashDjb2, stringEq);
+    addModifierNames(newArgs, names);
+    addToModifierTable(args, "", names, table);
+
+    for arg in newArgs loop
+      (parent, rest) := findModifier(AbsynUtil.pathToStringList(AbsynUtil.elementArgName(arg)), table);
+
+      if not listEmpty(rest) then
+        addToModifierTable({arg}, "", names, table);
+
+        if stringEmpty(parent) then
+          res := arg :: res;
+        else
+          UnorderedMap.add(parent, setModifierPath(AbsynUtil.stringListPath(rest), arg) ::
+            UnorderedMap.getOrFail(parent, table), table);
+        end if;
+      end if;
+    end for;
+
+    args := insertModifiers(listAppend(res, args), "", table);
+  end addModifiers;
+
+  function addToModifierTable
+    "Adds the modifiers with the given names to a table of the modifiers to
+     insert in each modifier."
+    input list<Absyn.ElementArg> args;
+    input String prefix;
+    input UnorderedMap<String, Boolean> names;
+    input UnorderedMap<String, ArgList> table;
+  protected
+    String name;
+  algorithm
+    for arg in args loop
+      () := match arg
+        case Absyn.ElementArg.MODIFICATION()
+          algorithm
+            name := prefix + AbsynUtil.pathString(arg.path);
+
+            if UnorderedMap.contains(name, names) then
+              if not UnorderedMap.contains(name, table) then
+                UnorderedMap.add(name, {}, table);
+              end if;
+
+              addToModifierTable(splitModification(arg.modification), name + ".", names, table);
+            end if;
+          then
+            ();
+
+        else ();
+      end match;
+    end for;
+  end addToModifierTable;
+
+  function findModifier
+    "Finds the innermost modifier that contains the given element."
+    input list<String> name;
+    input UnorderedMap<String, ArgList> table;
+    output String parent = "";
+    output list<String> rest = name "The name in the parent, empty if the element itself has a modifier";
+  protected
+    String prefix = "";
+    list<String> names = name;
+  algorithm
+    for n in name loop
+      prefix := if stringEmpty(prefix) then n else prefix + "." + n;
+      names := listRest(names);
+
+      if UnorderedMap.contains(prefix, table) then
+        parent := prefix;
+        rest := names;
+      end if;
+    end for;
+  end findModifier;
+
+  function insertModifiers
+    input output list<Absyn.ElementArg> args;
+    input String prefix;
+    input UnorderedMap<String, ArgList> table;
+  algorithm
+    args := list(insertModifier(a, prefix, table) for a in args);
+  end insertModifiers;
+
+  function insertModifier
+    input output Absyn.ElementArg arg;
+    input String prefix;
+    input UnorderedMap<String, ArgList> table;
+  protected
+    String name;
+    list<Absyn.ElementArg> args, new_args;
+    Absyn.EqMod eq_mod;
+  algorithm
+    () := match arg
+      case Absyn.ElementArg.MODIFICATION()
+        algorithm
+          name := prefix + AbsynUtil.pathString(arg.path);
+
+          if UnorderedMap.contains(name, table) then
+            new_args := UnorderedMap.getOrFail(name, table);
+            UnorderedMap.add(name, {}, table);
+            (args, eq_mod) := splitModification(arg.modification);
+            args := insertModifiers(listAppend(new_args, args), name + ".", table);
+
+            if not listEmpty(args) then
+              arg.modification := SOME(Absyn.Modification.CLASSMOD(args, eq_mod));
+            end if;
+          end if;
+        then
+          ();
+
+      else ();
+    end match;
+  end insertModifier;
 
   function getElementArgBinding
     "Returns the binding of a modifier, or NONE() if the modifier has no binding."
@@ -1352,72 +2733,31 @@ protected
     end match;
   end replacePlaceholdersExp;
 
-  function mergeModifiers
-    "Merges two lists of modifiers, with the outer modifiers having precedence."
-    input list<Absyn.ElementArg> outerMods;
-    input list<Absyn.ElementArg> innerMods;
-    output list<Absyn.ElementArg> mods = outerMods;
-  algorithm
-    for m in listReverse(innerMods) loop
-      if not isModifierInList(m, outerMods) then
-        mods := m :: mods;
-      end if;
-    end for;
-  end mergeModifiers;
-
-  function convertModifierMessage
-    "Applies a single convertMessage rule to a list of Absyn.ElementArgs."
-    input String message;
-    input String name;
-    input output list<Absyn.ElementArg> elemArgs;
-  protected
-    Absyn.Path path = Absyn.Path.IDENT(name);
-  algorithm
-    for e in elemArgs loop
-      if AbsynUtil.isElementArgNamed(e, path) then
-        Error.addSourceMessage(Error.CONVERSION_MESSAGE, {message}, AbsynUtil.elementArgInfo(e));
-      end if;
-    end for;
-  end convertModifierMessage;
-
   function convertTypeSpec
-    "Converts an Absyn.TypeSpec."
+    "Converts an Absyn.TypeSpec, and returns what the type referred to before."
     input output Absyn.TypeSpec ty;
     input ConversionRules rules;
     input Env env;
     input SourceInfo info;
-          output RuleTable localRules;
-          output list<ConversionRule> modifierRules;
+          output NameInfo cls;
   protected
-    Option<ConversionRule> ty_rule;
-    Absyn.Path ty_path;
-    Option<tuple<Absyn.Path, String>> import_path;
+    Absyn.Path path;
   algorithm
-    // Apply imports before looking the path up, convertTypePath then strips it if necessary.
-    (ty_path, import_path) := applyImportsToPath(AbsynUtil.typeSpecPath(ty), env.imports);
-    (ty_rule, localRules, modifierRules) := lookupTypeRules(ty_path, rules, env);
+    (path, cls) := convertPath(AbsynUtil.typeSpecPath(ty), rules, env, info);
 
     () := match ty
       case Absyn.TypeSpec.TPATH()
         algorithm
-          if isSome(ty_rule) then
-            ty.path := convertTypePath(ty_path, Util.getOption(ty_rule), import_path, info);
-          end if;
-
-          ty.arrayDim := convertOption(ty.arrayDim,
-            function convertSubscripts(localRules = localRules), rules, env, info);
+          ty.path := path;
+          ty.arrayDim := convertOption(ty.arrayDim, convertSubscripts, rules, env, info);
         then
           ();
 
       case Absyn.TypeSpec.TCOMPLEX()
         algorithm
-          if isSome(ty_rule) then
-            ty.path := convertTypePath(ty_path, Util.getOption(ty_rule), import_path, info);
-          end if;
-
+          ty.path := path;
           ty.typeSpecs := list(convertTypeSpec(t, rules, env, info) for t in ty.typeSpecs);
-          ty.arrayDim := convertOption(ty.arrayDim,
-            function convertSubscripts(localRules = localRules), rules, env, info);
+          ty.arrayDim := convertOption(ty.arrayDim, convertSubscripts, rules, env, info);
         then
           ();
 
@@ -1425,47 +2765,13 @@ protected
     end match;
   end convertTypeSpec;
 
-  function convertTypePath
-    "Converts an Absyn.Path representing a type."
-    input output Absyn.Path path;
-    input ConversionRule rule;
-    input Option<tuple<Absyn.Path, String>> importPath;
-    input SourceInfo info;
-  algorithm
-    () := match rule
-      case ConversionRule.CLASS()
-        algorithm
-          if AbsynUtil.pathPartCount(path) == arrayLength(rule.oldPath) then
-            // convertClass(A.B.C, X.Y.Z) on A.B.C => X.Y.Z
-            path := rule.newPath;
-          else
-            // convertClass(A.B.C, X.Y.Z) on A.B.C.D... => X.Y.Z.D...
-            path := Util.foldcallN(arrayLength(rule.oldPath), AbsynUtil.pathRest, path);
-            path := AbsynUtil.joinPaths(rule.newPath, path);
-          end if;
-        then
-          ();
-
-      case ConversionRule.MESSAGE()
-        algorithm
-          Error.addSourceMessage(Error.CONVERSION_MESSAGE, {rule.message}, info);
-        then
-          ();
-
-      else ();
-    end match;
-
-    path := stripImportPath(path, importPath);
-  end convertTypePath;
-
   function convertElementItems
     "Converts a list of Absyn.ElementItems."
     input output list<Absyn.ElementItem> elements;
     input ConversionRules rules;
     input Env env;
-    input list<ConversionRules> extendsRules;
   algorithm
-    elements := list(convertElementItem(e, rules, env, extendsRules) for e in elements);
+    elements := list(convertElementItem(e, rules, env) for e in elements);
 
     // After converting elements we might end up with duplicate imports, for example:
     //   import SI = Modelica.SIunits;
@@ -1482,12 +2788,11 @@ protected
     input output Absyn.ElementItem element;
     input ConversionRules rules;
     input Env env;
-    input list<ConversionRules> extendsRules;
   algorithm
     () := match element
       case Absyn.ElementItem.ELEMENTITEM()
         algorithm
-          element.element := convertElement(element.element, rules, env, extendsRules);
+          element.element := convertElement(element.element, rules, env);
         then
           ();
 
@@ -1500,16 +2805,17 @@ protected
     input output Absyn.Element element;
     input ConversionRules rules;
     input Env env;
-    input list<ConversionRules> extendsRules;
   algorithm
     () := match element
-      local
-        RuleTable local_rules;
-
       case Absyn.Element.ELEMENT()
         algorithm
-          element.specification := convertElementSpec(element.specification,
-            rules, env, extendsRules, element.info);
+          element.specification := convertElementSpec(element.specification, rules, env, element.info);
+
+          if isRedeclare(element.redeclareKeywords) then
+            element.specification := convertElementSpecName(element.specification,
+              NameInfo.LOCAL_CLASS("", env.scopes), rules, env.cache, element.info);
+          end if;
+
           element.constrainClass := convertOption(element.constrainClass,
             convertConstrainClass, rules, env, element.info);
         then
@@ -1517,8 +2823,7 @@ protected
 
       case Absyn.Element.DEFINEUNIT()
         algorithm
-          local_rules := newRuleTable();
-          element.args := list(convertNamedArg(a, local_rules, rules, env, element.info) for a in element.args);
+          element.args := list(convertNamedArg(a, NameInfo.UNKNOWN_NAME(), rules, env, element.info) for a in element.args);
         then
           ();
 
@@ -1533,7 +2838,8 @@ protected
     input Env env;
     input SourceInfo info;
   algorithm
-    cc.elementSpec := convertElementSpec(cc.elementSpec, rules, env, {}, info);
+    cc.elementSpec := convertElementSpec(cc.elementSpec, rules, env, info);
+    cc.comment := convertComment(cc.comment, rules, env);
   end convertConstrainClass;
 
   function convertElementSpec
@@ -1541,45 +2847,41 @@ protected
     input output Absyn.ElementSpec spec;
     input ConversionRules rules;
     input Env env;
-    input list<ConversionRules> extendsRules;
     input SourceInfo info;
   algorithm
     () := match spec
       local
-        RuleTable local_rules;
-        list<ConversionRule> mod_rules;
-        Absyn.Path ty_path;
-        Option<tuple<Absyn.Path, String>> import_path;
         Absyn.TypeSpec ty;
+        Absyn.Path path;
+        NameInfo cls;
 
       case Absyn.ElementSpec.CLASSDEF()
         algorithm
-          spec.class_ := convertClass(spec.class_, rules, env, extendsRules);
+          spec.class_ := convertClass(spec.class_, rules, classEnv(spec.class_, env));
         then
           ();
 
       case Absyn.ElementSpec.EXTENDS()
         algorithm
-          (ty_path, import_path) := applyImportsToPath(spec.path, env.imports);
-          (_, local_rules, mod_rules) := lookupTypeRules(ty_path, rules, env);
-          ty_path := convertPath(ty_path, rules, env.imports, info);
-          spec.path := stripImportPath(ty_path, import_path);
-          spec.elementArg := convertModification2(mod_rules, spec.elementArg);
-          spec.elementArg := convertElementArgs(spec.elementArg, local_rules, rules, env);
+          (path, cls) := convertPath(spec.path, rules, env, info, true);
+          spec.path := path;
+          spec.elementArg := convertClassArgs(spec.elementArg, cls, rules, env, info);
+          spec.annotationOpt := convertOptAnnotation(spec.annotationOpt, rules, env);
         then
           ();
 
       case Absyn.ElementSpec.IMPORT()
         algorithm
           spec.import_ := convertImport(spec.import_, rules, info);
+          spec.comment := convertComment(spec.comment, rules, env);
         then
           ();
 
       case Absyn.ElementSpec.COMPONENTS()
         algorithm
-          (ty, local_rules, mod_rules) := convertTypeSpec(spec.typeSpec, rules, env, info);
+          (ty, cls) := convertTypeSpec(spec.typeSpec, rules, env, info);
           spec.typeSpec := ty;
-          spec.components := list(convertComponentItem(c, local_rules, mod_rules, rules, env, info) for c in spec.components);
+          spec.components := list(convertComponentItem(c, cls, rules, env, info) for c in spec.components);
         then
           ();
 
@@ -1596,25 +2898,25 @@ protected
     () := match imp
       case Absyn.Import.NAMED_IMPORT()
         algorithm
-          imp.path := convertPath(imp.path, rules, ImportTree.new(), info);
+          imp.path := convertLibraryPath(imp.path, rules, info);
         then
           ();
 
       case Absyn.Import.QUAL_IMPORT()
         algorithm
-          imp.path := convertPath(imp.path, rules, ImportTree.new(), info);
+          imp.path := convertLibraryPath(imp.path, rules, info);
         then
           ();
 
       case Absyn.Import.UNQUAL_IMPORT()
         algorithm
-          imp.path := convertPath(imp.path, rules, ImportTree.new(), info);
+          imp.path := convertLibraryPath(imp.path, rules, info);
         then
           ();
 
       case Absyn.Import.GROUP_IMPORT()
         algorithm
-          imp.prefix := convertPath(imp.prefix, rules, ImportTree.new(), info);
+          imp.prefix := convertLibraryPath(imp.prefix, rules, info);
         then
           ();
 
@@ -1674,55 +2976,59 @@ protected
   function convertComponentItem
     "Converts an Absyn.ComponentItem."
     input output Absyn.ComponentItem comp;
-    input RuleTable localRules;
-    input list<ConversionRule> modifierRules;
+    input NameInfo ty;
     input ConversionRules rules;
     input Env env;
     input SourceInfo info;
   algorithm
-    comp.component := convertComponent(comp.component, localRules, modifierRules, rules, env, info);
-    comp.condition := convertOptExp(comp.condition, localRules, rules, env, info);
+    comp.component := convertComponent(comp.component, ty, rules, env, info);
+    comp.condition := convertOptExp(comp.condition, rules, env, info);
+    comp.comment := convertComment(comp.comment, rules, env);
   end convertComponentItem;
 
   function convertComponent
     "Converts an Absyn.Component."
     input output Absyn.Component comp;
-    input RuleTable localRules;
-    input list<ConversionRule> modifierRules;
+    input NameInfo ty;
     input ConversionRules rules;
     input Env env;
     input SourceInfo info;
+  protected
+    list<Absyn.ElementArg> args;
+    Absyn.EqMod eq_mod;
   algorithm
-    comp.arrayDim := convertSubscripts(comp.arrayDim, localRules, rules, env, info);
+    comp.arrayDim := convertSubscripts(comp.arrayDim, rules, env, info);
 
-    if not listEmpty(modifierRules) then
-      comp.modification := convertModification(comp.modification, modifierRules);
-    end if;
+    (args, eq_mod) := splitModification(comp.modification);
+    args := convertClassArgs(args, ty, rules, env, info);
+    eq_mod := convertEqMod(eq_mod, rules, env);
 
-    comp.modification := convertModificationExps(comp.modification, localRules, rules, env, info);
+    comp.modification := match (args, eq_mod)
+      case ({}, Absyn.EqMod.NOMOD()) then NONE();
+      else SOME(Absyn.Modification.CLASSMOD(args, eq_mod));
+    end match;
   end convertComponent;
 
   function convertEquationItems
     "Converts a list of Absyn.EquationItems."
     input output list<Absyn.EquationItem> eqs;
-    input RuleTable localRules;
     input ConversionRules rules;
     input Env env;
   algorithm
-    eqs := list(convertEquationItem(eq, localRules, rules, env) for eq in eqs);
+    eqs := list(convertEquationItem(eq, rules, env) for eq in eqs);
   end convertEquationItems;
 
   function convertEquationItem
     "Converts an Absyn.EquationItem."
     input output Absyn.EquationItem eq;
-    input RuleTable localRules;
     input ConversionRules rules;
     input Env env;
   algorithm
     () := match eq
       case Absyn.EquationItem.EQUATIONITEM()
         algorithm
-          eq.equation_ := convertEquation(eq.equation_, localRules, rules, env, eq.info);
+          eq.equation_ := convertEquation(eq.equation_, rules, env, eq.info);
+          eq.comment := convertComment(eq.comment, rules, env);
         then
           ();
 
@@ -1733,63 +3039,66 @@ protected
   function convertEquation
     "Converts an Absyn.Equation."
     input output Absyn.Equation eq;
-    input RuleTable localRules;
     input ConversionRules rules;
     input Env env;
     input SourceInfo info;
+  protected
+    Env body_env = env;
+    Absyn.ForIterators iters;
   algorithm
     () := match eq
       case Absyn.Equation.EQ_IF()
         algorithm
-          eq.ifExp := convertExp(eq.ifExp, localRules, rules, env, info);
-          eq.equationTrueItems := convertEquationItems(eq.equationTrueItems, localRules, rules, env);
+          eq.ifExp := convertExp(eq.ifExp, rules, env, info);
+          eq.equationTrueItems := convertEquationItems(eq.equationTrueItems, rules, env);
           eq.elseIfBranches := convertBranches(eq.elseIfBranches,
-            function convertExp(info = info), convertEquationItems, localRules, rules, env);
-          eq.equationElseItems := convertEquationItems(eq.equationElseItems, localRules, rules, env);
+            function convertExp(info = info), convertEquationItems, rules, env);
+          eq.equationElseItems := convertEquationItems(eq.equationElseItems, rules, env);
         then
           ();
 
       case Absyn.Equation.EQ_EQUALS()
         algorithm
-          eq.leftSide := convertExp(eq.leftSide, localRules, rules, env, info);
-          eq.rightSide := convertExp(eq.rightSide, localRules, rules, env, info);
+          eq.leftSide := convertExp(eq.leftSide, rules, env, info);
+          eq.rightSide := convertExp(eq.rightSide, rules, env, info);
         then
           ();
 
       case Absyn.Equation.EQ_PDE()
         algorithm
-          eq.leftSide := convertExp(eq.leftSide, localRules, rules, env, info);
-          eq.rightSide := convertExp(eq.rightSide, localRules, rules, env, info);
+          eq.leftSide := convertExp(eq.leftSide, rules, env, info);
+          eq.rightSide := convertExp(eq.rightSide, rules, env, info);
         then
           ();
 
       case Absyn.Equation.EQ_CONNECT()
         algorithm
-          eq.connector1 := convertCref(eq.connector1, localRules, rules, env, info);
-          eq.connector2 := convertCref(eq.connector2, localRules, rules, env, info);
+          eq.connector1 := convertCref(eq.connector1, rules, env, info);
+          eq.connector2 := convertCref(eq.connector2, rules, env, info);
         then
           ();
 
       case Absyn.Equation.EQ_FOR()
         algorithm
-          eq.iterators := convertForIterators(eq.iterators, localRules, rules, env, info);
-          eq.forEquations := convertEquationItems(eq.forEquations, localRules, rules, env);
+          (iters, body_env) := convertForIterators(eq.iterators, rules, env, info);
+          eq.iterators := iters;
+          eq.forEquations := convertEquationItems(eq.forEquations, rules, body_env);
         then
           ();
 
       case Absyn.Equation.EQ_WHEN_E()
         algorithm
-          eq.whenExp := convertExp(eq.whenExp, localRules, rules, env, info);
-          eq.whenEquations := convertEquationItems(eq.whenEquations, localRules, rules, env);
+          eq.whenExp := convertExp(eq.whenExp, rules, env, info);
+          eq.whenEquations := convertEquationItems(eq.whenEquations, rules, env);
           eq.elseWhenEquations := convertBranches(eq.elseWhenEquations,
-            function convertExp(info = info), convertEquationItems, localRules, rules, env);
+            function convertExp(info = info), convertEquationItems, rules, env);
         then
           ();
 
       case Absyn.Equation.EQ_NORETCALL()
         algorithm
-          eq.functionName := convertCref(eq.functionName, localRules, rules, env, info);
-          eq.functionArgs := convertFunctionArgs(eq.functionArgs, localRules, rules, env, info);
+          eq.functionArgs := convertFunctionArgs(eq.functionArgs, eq.functionName, rules, env, info);
+          eq.functionName := convertCref(eq.functionName, rules, env, info);
         then
           ();
 
@@ -1800,24 +3109,23 @@ protected
   function convertAlgorithmItems
     "Converts a list of Absyn.AlgorithmItems."
     input output list<Absyn.AlgorithmItem> algs;
-    input RuleTable localRules;
     input ConversionRules rules;
     input Env env;
   algorithm
-    algs := list(convertAlgorithmItem(alg, localRules, rules, env) for alg in algs);
+    algs := list(convertAlgorithmItem(alg, rules, env) for alg in algs);
   end convertAlgorithmItems;
 
   function convertAlgorithmItem
     "Converts an Absyn.AlgorithmItem."
     input output Absyn.AlgorithmItem alg;
-    input RuleTable localRules;
     input ConversionRules rules;
     input Env env;
   algorithm
     () := match alg
       case Absyn.AlgorithmItem.ALGORITHMITEM()
         algorithm
-          alg.algorithm_ := convertAlgorithm(alg.algorithm_, localRules, rules, env, alg.info);
+          alg.algorithm_ := convertAlgorithm(alg.algorithm_, rules, env, alg.info);
+          alg.comment := convertComment(alg.comment, rules, env);
         then
           ();
 
@@ -1828,70 +3136,74 @@ protected
   function convertAlgorithm
     "Converts an Absyn.Algorithm."
     input output Absyn.Algorithm alg;
-    input RuleTable localRules;
     input ConversionRules rules;
     input Env env;
     input SourceInfo info;
+  protected
+    Env body_env = env;
+    Absyn.ForIterators iters;
   algorithm
     () := match alg
       case Absyn.Algorithm.ALG_ASSIGN()
         algorithm
-          alg.assignComponent := convertExp(alg.assignComponent, localRules, rules, env, info);
-          alg.value := convertExp(alg.value, localRules, rules, env, info);
+          alg.assignComponent := convertExp(alg.assignComponent, rules, env, info);
+          alg.value := convertExp(alg.value, rules, env, info);
         then
           ();
 
       case Absyn.Algorithm.ALG_IF()
         algorithm
-          alg.ifExp := convertExp(alg.ifExp, localRules, rules, env, info);
-          alg.trueBranch := convertAlgorithmItems(alg.trueBranch, localRules, rules, env);
+          alg.ifExp := convertExp(alg.ifExp, rules, env, info);
+          alg.trueBranch := convertAlgorithmItems(alg.trueBranch, rules, env);
           alg.elseIfAlgorithmBranch := convertBranches(alg.elseIfAlgorithmBranch,
-            function convertExp(info = info), convertAlgorithmItems, localRules, rules, env);
-          alg.elseBranch := convertAlgorithmItems(alg.elseBranch, localRules, rules, env);
+            function convertExp(info = info), convertAlgorithmItems, rules, env);
+          alg.elseBranch := convertAlgorithmItems(alg.elseBranch, rules, env);
         then
           ();
 
       case Absyn.Algorithm.ALG_FOR()
         algorithm
-          alg.iterators := convertForIterators(alg.iterators, localRules, rules, env, info);
-          alg.forBody := convertAlgorithmItems(alg.forBody, localRules, rules, env);
+          (iters, body_env) := convertForIterators(alg.iterators, rules, env, info);
+          alg.iterators := iters;
+          alg.forBody := convertAlgorithmItems(alg.forBody, rules, body_env);
         then
           ();
 
       case Absyn.Algorithm.ALG_PARFOR()
         algorithm
-          alg.iterators := convertForIterators(alg.iterators, localRules, rules, env, info);
-          alg.parforBody := convertAlgorithmItems(alg.parforBody, localRules, rules, env);
+          (iters, body_env) := convertForIterators(alg.iterators, rules, env, info);
+          alg.iterators := iters;
+          alg.parforBody := convertAlgorithmItems(alg.parforBody, rules, body_env);
         then
           ();
 
       case Absyn.Algorithm.ALG_WHILE()
         algorithm
-          alg.boolExpr := convertExp(alg.boolExpr, localRules, rules, env, info);
-          alg.whileBody := convertAlgorithmItems(alg.whileBody, localRules, rules, env);
+          alg.boolExpr := convertExp(alg.boolExpr, rules, env, info);
+          alg.whileBody := convertAlgorithmItems(alg.whileBody, rules, env);
         then
           ();
 
       case Absyn.Algorithm.ALG_WHEN_A()
         algorithm
-          alg.boolExpr := convertExp(alg.boolExpr, localRules, rules, env, info);
-          alg.whenBody := convertAlgorithmItems(alg.whenBody, localRules, rules, env);
+          alg.boolExpr := convertExp(alg.boolExpr, rules, env, info);
+          alg.whenBody := convertAlgorithmItems(alg.whenBody, rules, env);
           alg.elseWhenAlgorithmBranch := convertBranches(alg.elseWhenAlgorithmBranch,
-            function convertExp(info = info), convertAlgorithmItems, localRules, rules, env);
+            function convertExp(info = info), convertAlgorithmItems, rules, env);
         then
           ();
 
       case Absyn.Algorithm.ALG_NORETCALL()
         algorithm
-          alg.functionCall := convertCref(alg.functionCall, localRules, rules, env, info);
-          alg.functionArgs := convertFunctionArgs(alg.functionArgs, localRules, rules, env, info);
+          alg.functionArgs := convertFunctionArgs(alg.functionArgs, alg.functionCall, rules, env, info);
+          alg.functionCall := convertCref(alg.functionCall, rules, env, info);
         then
           ();
 
       case Absyn.Algorithm.ALG_TRY()
         algorithm
-          alg.body := convertAlgorithmItems(alg.body, localRules, rules, env);
-          alg.elseBody := convertAlgorithmItems(alg.elseBody, localRules, rules, env);
+          alg.body := convertAlgorithmItems(alg.body, rules, env);
+          alg.elseBody := convertAlgorithmItems(alg.elseBody, rules, env);
         then
           ();
 
@@ -1904,80 +3216,84 @@ protected
     input output list<tuple<CondT, BodyT>> branches;
     input CondFunc condFunc;
     input BodyFunc bodyFunc;
-    input RuleTable localRules;
     input ConversionRules rules;
     input Env env;
 
     partial function CondFunc
       input output CondT cond;
-      input RuleTable localRules;
       input ConversionRules rules;
       input Env env;
     end CondFunc;
 
     partial function BodyFunc
       input output BodyT body;
-      input RuleTable localRules;
       input ConversionRules rules;
       input Env env;
     end BodyFunc;
   algorithm
     branches := list(
-      (condFunc(Util.tuple21(b), localRules, rules, env),
-       bodyFunc(Util.tuple22(b), localRules, rules, env))
+      (condFunc(Util.tuple21(b), rules, env),
+       bodyFunc(Util.tuple22(b), rules, env))
       for b in branches
     );
   end convertBranches;
 
   function convertForIterators
-    "Converts an Absyn.ForIterators."
+    "Converts an Absyn.ForIterators, and adds the iterators to the environment."
     input output Absyn.ForIterators iters;
-    input RuleTable localRules;
     input ConversionRules rules;
-    input Env env;
+    input output Env env;
     input SourceInfo info;
+  protected
+    Absyn.ForIterators res = {};
   algorithm
-    iters := list(convertForIterator(i, localRules, rules, env, info) for i in iters);
+    for iter in iters loop
+      res := convertForIterator(iter, rules, env, info) :: res;
+      env := iteratorEnv(AbsynUtil.iteratorName(iter), env);
+    end for;
+
+    iters := listReverseInPlace(res);
   end convertForIterators;
 
   function convertForIterator
     "Converts an Absyn.ForIterator."
     input output Absyn.ForIterator iter;
-    input RuleTable localRules;
     input ConversionRules rules;
     input Env env;
     input SourceInfo info;
   algorithm
-    iter.guardExp := convertOptExp(iter.guardExp, localRules, rules, env, info);
-    iter.range := convertOptExp(iter.range, localRules, rules, env, info);
+    iter.guardExp := convertOptExp(iter.guardExp, rules, env, info);
+    iter.range := convertOptExp(iter.range, rules, env, info);
   end convertForIterator;
 
   function convertExternalDecl
     "Converts an Absyn.ExternalDecl."
     input output Absyn.ExternalDecl extDecl;
-    input RuleTable localRules;
     input ConversionRules rules;
     input Env env;
     input SourceInfo info;
   algorithm
-    extDecl.args := convertExps(extDecl.args, localRules, rules, env, info);
+    if isSome(extDecl.output_) then
+      extDecl.output_ := SOME(convertCref(Util.getOption(extDecl.output_), rules, env, info));
+    end if;
+
+    extDecl.args := convertExps(extDecl.args, rules, env, info);
+    extDecl.annotation_ := convertOptAnnotation(extDecl.annotation_, rules, env);
   end convertExternalDecl;
 
   function convertExps
     "Converts a list of Absyn.Exps."
     input output list<Absyn.Exp> exps;
-    input RuleTable localRules;
     input ConversionRules rules;
     input Env env;
     input SourceInfo info;
   algorithm
-    exps := list(convertExp(e, localRules, rules, env, info) for e in exps);
+    exps := list(convertExp(e, rules, env, info) for e in exps);
   end convertExps;
 
   function convertOptExp
     "Converts an optional Absyn.Exp."
     input output Option<Absyn.Exp> exp;
-    input RuleTable localRules;
     input ConversionRules rules;
     input Env env;
     input SourceInfo info;
@@ -1986,7 +3302,7 @@ protected
       local
         Absyn.Exp e;
 
-      case SOME(e) then SOME(convertExp(e, localRules, rules, env, info));
+      case SOME(e) then SOME(convertExp(e, rules, env, info));
       else NONE();
     end match;
   end convertOptExp;
@@ -1994,111 +3310,116 @@ protected
   function convertExp
     "Converts an Absyn.Exp."
     input output Absyn.Exp exp;
-    input RuleTable localRules;
     input ConversionRules rules;
     input Env env;
     input SourceInfo info;
   algorithm
     () := match exp
+      case Absyn.Exp.STRING()
+        algorithm
+          exp.value := convertUris(exp.value, rules, env);
+        then
+          ();
+
       case Absyn.Exp.CREF()
         algorithm
-          exp.componentRef := convertCref(exp.componentRef, localRules, rules, env, info);
+          exp.componentRef := convertCref(exp.componentRef, rules, env, info);
         then
           ();
 
       case Absyn.Exp.BINARY()
         algorithm
-          exp.exp1 := convertExp(exp.exp1, localRules, rules, env, info);
-          exp.exp2 := convertExp(exp.exp2, localRules, rules, env, info);
+          exp.exp1 := convertExp(exp.exp1, rules, env, info);
+          exp.exp2 := convertExp(exp.exp2, rules, env, info);
         then
           ();
 
       case Absyn.Exp.UNARY()
         algorithm
-          exp.exp := convertExp(exp.exp, localRules, rules, env, info);
+          exp.exp := convertExp(exp.exp, rules, env, info);
         then
           ();
 
       case Absyn.Exp.LBINARY()
         algorithm
-          exp.exp1 := convertExp(exp.exp1, localRules, rules, env, info);
-          exp.exp2 := convertExp(exp.exp2, localRules, rules, env, info);
+          exp.exp1 := convertExp(exp.exp1, rules, env, info);
+          exp.exp2 := convertExp(exp.exp2, rules, env, info);
         then
           ();
 
       case Absyn.Exp.LUNARY()
         algorithm
-          exp.exp := convertExp(exp.exp, localRules, rules, env, info);
+          exp.exp := convertExp(exp.exp, rules, env, info);
         then
           ();
 
       case Absyn.Exp.RELATION()
         algorithm
-          exp.exp1 := convertExp(exp.exp1, localRules, rules, env, info);
-          exp.exp2 := convertExp(exp.exp2, localRules, rules, env, info);
+          exp.exp1 := convertExp(exp.exp1, rules, env, info);
+          exp.exp2 := convertExp(exp.exp2, rules, env, info);
         then
           ();
 
       case Absyn.Exp.IFEXP()
         algorithm
-          exp.ifExp := convertExp(exp.ifExp, localRules, rules, env, info);
-          exp.trueBranch := convertExp(exp.trueBranch, localRules, rules, env, info);
-          exp.elseBranch := convertExp(exp.elseBranch, localRules, rules, env, info);
+          exp.ifExp := convertExp(exp.ifExp, rules, env, info);
+          exp.trueBranch := convertExp(exp.trueBranch, rules, env, info);
+          exp.elseBranch := convertExp(exp.elseBranch, rules, env, info);
           exp.elseIfBranch := convertBranches(exp.elseIfBranch,
-            function convertExp(info = info), function convertExp(info = info), localRules, rules, env);
+            function convertExp(info = info), function convertExp(info = info), rules, env);
         then
           ();
 
       case Absyn.Exp.CALL()
         algorithm
-          exp.function_ := convertCref(exp.function_, localRules, rules, env, info);
-          exp.functionArgs := convertFunctionArgs(exp.functionArgs, localRules, rules, env, info);
+          exp.functionArgs := convertFunctionArgs(exp.functionArgs, exp.function_, rules, env, info);
+          exp.function_ := convertCref(exp.function_, rules, env, info);
         then
           ();
 
       case Absyn.Exp.PARTEVALFUNCTION()
         algorithm
-          exp.function_ := convertCref(exp.function_, localRules, rules, env, info);
-          exp.functionArgs := convertFunctionArgs(exp.functionArgs, localRules, rules, env, info);
+          exp.functionArgs := convertFunctionArgs(exp.functionArgs, exp.function_, rules, env, info);
+          exp.function_ := convertCref(exp.function_, rules, env, info);
         then
           ();
 
       case Absyn.Exp.ARRAY()
         algorithm
-          exp.arrayExp := convertExps(exp.arrayExp, localRules, rules, env, info);
+          exp.arrayExp := convertExps(exp.arrayExp, rules, env, info);
         then
           ();
 
       case Absyn.Exp.MATRIX()
         algorithm
-          exp.matrix := list(convertExps(e, localRules, rules, env, info) for e in exp.matrix);
+          exp.matrix := list(convertExps(e, rules, env, info) for e in exp.matrix);
         then
           ();
 
       case Absyn.Exp.RANGE()
         algorithm
-          exp.start := convertExp(exp.start, localRules, rules, env, info);
-          exp.step := convertOptExp(exp.step, localRules, rules, env, info);
-          exp.stop := convertExp(exp.stop, localRules, rules, env, info);
+          exp.start := convertExp(exp.start, rules, env, info);
+          exp.step := convertOptExp(exp.step, rules, env, info);
+          exp.stop := convertExp(exp.stop, rules, env, info);
         then
           ();
 
       case Absyn.Exp.TUPLE()
         algorithm
-          exp.expressions := convertExps(exp.expressions, localRules, rules, env, info);
+          exp.expressions := convertExps(exp.expressions, rules, env, info);
         then
           ();
 
       case Absyn.Exp.EXPRESSIONCOMMENT()
         algorithm
-          exp.exp := convertExp(exp.exp, localRules, rules, env, info);
+          exp.exp := convertExp(exp.exp, rules, env, info);
         then
           ();
 
       case Absyn.Exp.SUBSCRIPTED_EXP()
         algorithm
-          exp.exp := convertExp(exp.exp, localRules, rules, env, info);
-          exp.subscripts := convertSubscripts(exp.subscripts, localRules, rules, env, info);
+          exp.exp := convertExp(exp.exp, rules, env, info);
+          exp.subscripts := convertSubscripts(exp.subscripts, rules, env, info);
         then
           ();
 
@@ -2106,10 +3427,74 @@ protected
     end match;
   end convertExp;
 
+  function convertUris
+    "Converts the class names in Modelica URIs in a string."
+    input output String str;
+    input ConversionRules rules;
+    input Env env;
+  protected
+    String scheme = "modelica://";
+    list<String> res = {};
+    Boolean is_uri = false;
+  algorithm
+    if System.stringFind(str, scheme) < 0 then
+      return;
+    end if;
+
+    for s in System.strtokIncludingDelimiters(str, scheme) loop
+      res := (if is_uri then convertUriPath(s, rules, env) else s) :: res;
+      is_uri := s == scheme;
+    end for;
+
+    str := stringAppendList(listReverseInPlace(res));
+  end convertUris;
+
+  function convertUriPath
+    "Converts the class name that a string starts with."
+    input output String str;
+    input ConversionRules rules;
+    input Env env;
+  protected
+    Integer len = stringLength(str), n = 0;
+    list<String> path, new_path;
+  algorithm
+    while isNameChar(getChar(str, n + 1, len)) loop
+      n := n + 1;
+    end while;
+
+    // The class name might be followed by a period that ends a sentence.
+    while getChar(str, n, len) == 46 loop
+      n := n - 1;
+    end while;
+
+    if n > 0 then
+      path := parsePathList(substring(str, 1, n));
+      new_path := convertNames(path, lookupEnvName(listHead(path), rules, globalEnv(env)), false, rules, env.cache);
+
+      if not List.isEqualOnTrue(new_path, path, stringEq) then
+        str := stringDelimitList(new_path, ".") + (if n < len then substring(str, n + 1, len) else "");
+      end if;
+    end if;
+  end convertUriPath;
+
+  function getChar
+    input String str;
+    input Integer index;
+    input Integer len;
+    output Integer c = if index < 1 or index > len then 0 else stringGet(str, index);
+  end getChar;
+
+  function isNameChar
+    "Returns whether a character is a letter, a digit, an underscore or a period."
+    input Integer c;
+    output Boolean res;
+  algorithm
+    res := (c >= 97 and c <= 122) or (c >= 65 and c <= 90) or (c >= 48 and c <= 57) or c == 95 or c == 46;
+  end isNameChar;
+
   function convertCref
     "Converts an Absyn.ComponentRef."
     input output Absyn.ComponentRef cref;
-    input RuleTable localRules;
     input ConversionRules rules;
     input Env env;
     input SourceInfo info;
@@ -2118,180 +3503,133 @@ protected
       case Absyn.ComponentRef.WILD() then cref;
       case Absyn.ComponentRef.ALLWILD() then cref;
       case Absyn.ComponentRef.CREF_FULLYQUALIFIED()
-        then Absyn.ComponentRef.CREF_FULLYQUALIFIED(
-          convertCref2(cref.componentRef, localRules, rules, env, info));
-      else convertCref2(cref, localRules, rules, env, info);
+        then Absyn.ComponentRef.CREF_FULLYQUALIFIED(convertCrefNames(cref.componentRef,
+          lookupEnvName(AbsynUtil.crefFirstIdent(cref.componentRef), rules, globalEnv(env)), false, rules, env, info));
+      else convertCrefNames(cref, lookupEnvName(AbsynUtil.crefFirstIdent(cref), rules, env), false, rules, env, info);
     end match;
   end convertCref;
 
-  function convertCref2
-    "Converts an Absyn.ComponentRef."
+  function convertElementCref
+    "Converts a cref that is looked up in the given class."
     input output Absyn.ComponentRef cref;
-    input RuleTable localRules;
-    input ConversionRules rules;
-    input Env env;
-    input SourceInfo info;
-  protected
-    Absyn.Path path;
-    list<ConversionRule> cref_rules;
-    ConversionRule rule;
-    Boolean has_subs, converted;
-  algorithm
-    has_subs := AbsynUtil.crefHasSubscripts(cref);
-
-    // Convert subscripts if the cref has any.
-    if has_subs then
-      cref := convertCrefSubscripts(cref, localRules, rules, env, info);
-    end if;
-
-    // Try to find rules for the cref that applies to the scope the cref is used in.
-    cref_rules := UnorderedMap.getOrDefault(AbsynUtil.crefFirstIdent(cref), localRules, {});
-
-    if not listEmpty(cref_rules) then
-      // Apply local rules if found.
-      rule := listHead(cref_rules);
-
-      cref := match rule
-        case ConversionRule.ELEMENT()
-          then AbsynUtil.crefSetFirstIdent(cref, rule.newName);
-        else cref;
-      end match;
-
-      converted := true;
-    else
-      // Otherwise, try to convert the cref based on its type.
-      (cref, converted) := convertCrefFromType(cref, rules, env);
-    end if;
-
-    // If no rules could be found and the cref has no subscripts, try to convert
-    // it as a path instead in case it's an imported name.
-    if not converted and not has_subs then
-      path := AbsynUtil.crefToPath(cref);
-      path := convertPath(path, rules, env.imports, info);
-      cref := AbsynUtil.pathToCref(path);
-    end if;
-  end convertCref2;
-
-  function convertCrefFromType
-    "Converts an Absyn.ComponentRef based on its type. For a cref such as a.b
-    this means looking up the type of a and then applying any rules for that
-    type that applies to b. So with e.g. the rule:
-
-      convertElement('SomeType', 'b', 'c')
-
-    and a model like this:
-
-      model M
-        SomeType a;
-      algorithm
-        a.b = 0;
-      end M;
-
-    we convert the cref and get:
-
-      model M
-        SomeType a;
-      algorithm
-        a.c = 0;
-      end M;
-    "
-    input output Absyn.ComponentRef cref;
-    input ConversionRules rules;
-    input Env env;
-          output Boolean converted = false;
-  protected
-    String id;
-    Absyn.ComponentRef first_cref, rest_cref;
-    Option<Absyn.Path> opt_ty;
-    list<ConversionRule> cref_rules;
-  algorithm
-    // Only qualified crefs can be converted.
-    if not AbsynUtil.crefIsQual(cref) then
-      return;
-    end if;
-
-    // Look up the type of the first identifier.
-    id := AbsynUtil.crefFirstIdent(cref);
-    opt_ty := UnorderedMap.get(id, env.components);
-
-    // Look up the rules for the first identifier, if any.
-    if isSome(opt_ty) then
-      cref_rules := listHead(lookupRules(Util.getOption(opt_ty), rules));
-    else
-      cref_rules := {};
-    end if;
-
-    // No rules => nothing to do.
-    if listEmpty(cref_rules) then
-      return;
-    end if;
-
-    // Split the cref into the first part and the rest of the cref.
-    first_cref := AbsynUtil.crefFirstCref(cref);
-    rest_cref := AbsynUtil.crefStripFirst(cref);
-    id := AbsynUtil.crefFirstIdent(rest_cref);
-
-    // Try to find a convertElement rule for the second identifier in the cref.
-    for rule in cref_rules loop
-      () := match rule
-        case ConversionRule.ELEMENT()
-          guard rule.oldName == id
-          algorithm
-            // Matching rule found, replace the second identifier with the one
-            // given by the rule and assemble the cref again.
-            rest_cref := AbsynUtil.crefSetFirstIdent(rest_cref, rule.newName);
-            cref := AbsynUtil.joinCrefs(first_cref, rest_cref);
-            converted := true;
-            return;
-          then
-            ();
-
-        else ();
-      end match;
-    end for;
-  end convertCrefFromType;
-
-  function convertCrefSubscripts
-    "Converts an Absyn.ComponentRef."
-    input output Absyn.ComponentRef cref;
-    input RuleTable localRules;
+    input NameInfo cls;
     input ConversionRules rules;
     input Env env;
     input SourceInfo info;
   algorithm
-    () := match cref
+    cref := convertCrefNames(cref,
+      lookupElement(AbsynUtil.crefFirstIdent(cref), cls, rules, env.cache), true, rules, env, info);
+  end convertElementCref;
+
+  function convertCrefNames
+    "Converts a cref, given what the first name in it refers to."
+    input output Absyn.ComponentRef cref;
+    input NameInfo first;
+    input Boolean isElement;
+    input ConversionRules rules;
+    input Env env;
+    input SourceInfo info;
+  protected
+    list<String> names, new_names;
+    SubscriptsList subs;
+    Option<SubscriptsList> new_subs;
+    Option<String> message;
+  algorithm
+    (names, subs) := splitCref(cref);
+    subs := list(convertSubscripts(s, rules, env, info) for s in subs);
+    (new_names, _, message, _) := convertNames(names, first, isElement, rules, env.cache);
+
+    if isSome(message) then
+      Error.addSourceMessage(Error.CONVERSION_MESSAGE, {Util.getOption(message)}, info);
+    end if;
+
+    new_subs := moveSubscripts(names, new_names, subs);
+    cref := if isSome(new_subs) then joinCref(new_names, Util.getOption(new_subs)) else joinCref(names, subs);
+  end convertCrefNames;
+
+  type SubscriptsList = list<list<Absyn.Subscript>>;
+
+  function splitCref
+    input Absyn.ComponentRef cref;
+    output list<String> names;
+    output SubscriptsList subscripts;
+  algorithm
+    (names, subscripts) := match cref
       case Absyn.ComponentRef.CREF_QUAL()
         algorithm
-          cref.subscripts := convertSubscripts(cref.subscripts, localRules, rules, env, info);
-          cref.componentRef := convertCrefSubscripts(cref.componentRef, localRules, rules, env, info);
+          (names, subscripts) := splitCref(cref.componentRef);
         then
-          ();
+          (cref.name :: names, cref.subscripts :: subscripts);
 
-      case Absyn.ComponentRef.CREF_IDENT()
-        algorithm
-          cref.subscripts := convertSubscripts(cref.subscripts, localRules, rules, env, info);
-        then
-          ();
-
-      else ();
+      case Absyn.ComponentRef.CREF_IDENT() then ({cref.name}, {cref.subscripts});
+      case Absyn.ComponentRef.CREF_FULLYQUALIFIED() then splitCref(cref.componentRef);
+      else ({}, {});
     end match;
-  end convertCrefSubscripts;
+  end splitCref;
+
+  function joinCref
+    input list<String> names;
+    input SubscriptsList subscripts;
+    output Absyn.ComponentRef cref;
+  algorithm
+    cref := if listEmpty(listRest(names)) then
+        Absyn.ComponentRef.CREF_IDENT(listHead(names), listHead(subscripts))
+      else
+        Absyn.ComponentRef.CREF_QUAL(listHead(names), listHead(subscripts), joinCref(listRest(names), listRest(subscripts)));
+  end joinCref;
+
+  function moveSubscripts
+    "Returns the subscripts for the new names in a cref. The names that differ are
+     matched from the end. Returns NONE() if any subscripts would be lost."
+    input list<String> names;
+    input list<String> newNames;
+    input SubscriptsList subscripts;
+    output Option<SubscriptsList> newSubscripts = NONE();
+  protected
+    list<String> old_rest = names, new_rest = newNames;
+    SubscriptsList subs = subscripts, prefix = {}, suffix = {};
+    Boolean equal = true;
+  algorithm
+    while equal and not listEmpty(old_rest) and not listEmpty(new_rest) loop
+      equal := listHead(old_rest) == listHead(new_rest);
+
+      if equal then
+        prefix := listHead(subs) :: prefix;
+        subs := listRest(subs);
+        old_rest := listRest(old_rest);
+        new_rest := listRest(new_rest);
+      end if;
+    end while;
+
+    subs := listReverse(subs);
+
+    for n in new_rest loop
+      suffix := (if listEmpty(subs) then {} else listHead(subs)) :: suffix;
+      subs := List.restOrEmpty(subs);
+    end for;
+
+    for sub in subs loop
+      if not listEmpty(sub) then
+        return;
+      end if;
+    end for;
+
+    newSubscripts := SOME(List.append_reverse(prefix, suffix));
+  end moveSubscripts;
 
   function convertSubscripts
     "Converts a list of Absyn.Subscripts."
     input output list<Absyn.Subscript> subs;
-    input RuleTable localRules;
     input ConversionRules rules;
     input Env env;
     input SourceInfo info;
   algorithm
-    subs := list(convertSubscript(s, localRules, rules, env, info) for s in subs);
+    subs := list(convertSubscript(s, rules, env, info) for s in subs);
   end convertSubscripts;
 
   function convertSubscript
     "Converts an Absyn.Subscript."
     input output Absyn.Subscript sub;
-    input RuleTable localRules;
     input ConversionRules rules;
     input Env env;
     input SourceInfo info;
@@ -2299,7 +3637,7 @@ protected
     () := match sub
       case Absyn.Subscript.SUBSCRIPT()
         algorithm
-          sub.subscript := convertExp(sub.subscript, localRules, rules, env, info);
+          sub.subscript := convertExp(sub.subscript, rules, env, info);
         then
           ();
 
@@ -2308,109 +3646,110 @@ protected
   end convertSubscript;
 
   function convertPath
-    "Converts an Absyn.Path."
+    "Converts an Absyn.Path, and returns what it referred to before."
     input output Absyn.Path path;
     input ConversionRules rules;
-    input ImportTree imports;
+    input Env env;
     input SourceInfo info;
+    input Boolean isBaseClass = false;
+          output NameInfo element;
   protected
-    Option<tuple<Absyn.Path, String>> import_path;
+    list<String> names = AbsynUtil.pathToStringList(path), new_names;
+    Boolean is_global = AbsynUtil.pathIsFullyQualified(path);
+    Option<String> message;
+    NameInfo first = NameInfo.UNKNOWN_NAME();
   algorithm
-    (path, import_path) := applyImportsToPath(path, imports);
-    path := applyRulesPath(path, lookupRules(path, rules), info);
-    path := stripImportPath(path, import_path);
+    first := if is_global then lookupEnvName(listHead(names), rules, globalEnv(env))
+             elseif isBaseClass then lookupName(listHead(names), env.scopes, true, rules, env.cache)
+             else lookupEnvName(listHead(names), rules, env);
+    (new_names, element, message, _) := convertNames(names, first, false, rules, env.cache);
+
+    if isSome(message) then
+      Error.addSourceMessage(Error.CONVERSION_MESSAGE, {Util.getOption(message)}, info);
+    end if;
+
+    if not List.isEqualOnTrue(names, new_names, stringEq) then
+      path := AbsynUtil.stringListPath(new_names);
+      path := if is_global then AbsynUtil.makeFullyQualified(path) else path;
+    end if;
   end convertPath;
 
-  function applyRulesPath
+  function convertLibraryPath
+    "Converts the full name of something in a library."
     input output Absyn.Path path;
-    input list<list<ConversionRule>> rules;
+    input ConversionRules rules;
     input SourceInfo info;
   protected
-    Integer path_len = AbsynUtil.pathPartCount(path);
-    Boolean found;
+    list<String> new_path;
+    Option<String> message;
   algorithm
-    for rl in rules loop
-      for rule in rl loop
-        found := match rule
-          case ConversionRule.CLASS()
-            algorithm
-              if path_len == arrayLength(rule.oldPath) then
-                // convertClass(A.B.C, X.Y.Z) on A.B.C => X.Y.Z
-                path := rule.newPath;
-              else
-                // convertClass(A.B.C, X.Y.Z) on A.B.C.D... => X.Y.Z.D...
-                path := Util.foldcallN(arrayLength(rule.oldPath), AbsynUtil.pathRest, path);
-                path := AbsynUtil.joinPaths(rule.newPath, path);
-              end if;
-            then
-              true;
+    (new_path, message) := applyRules(AbsynUtil.pathToStringList(path), rules);
+    path := AbsynUtil.stringListPath(new_path);
 
-          case ConversionRule.ELEMENT()
-            guard path_len > arrayLength(rule.oldPath) and
-                  AbsynUtil.pathNthIdent(path, arrayLength(rule.oldPath) + 1) == rule.oldName
-            algorithm
-              if path_len == arrayLength(rule.oldPath) - 1 then
-                // convertElement(A.B.C, X, Y) on A.B.C.X => A.B.C.Y
-                path := AbsynUtil.pathSetLastIdent(path, rule.newName);
-              else
-                // convertElement(A.B.C, X, Y) on A.B.C.X.E... => A.B.C.Y.E...
-                path := AbsynUtil.pathSetNthIdent(path, rule.newName,
-                  arrayLength(rule.oldPath) + 1);
-              end if;
-            then
-              true;
-
-          case ConversionRule.MESSAGE()
-            algorithm
-              Error.addSourceMessage(Error.CONVERSION_MESSAGE, {rule.message}, info);
-            then
-              true;
-
-          else false;
-        end match;
-
-        if found then
-          return;
-        end if;
-      end for;
-    end for;
-  end applyRulesPath;
+    if isSome(message) then
+      Error.addSourceMessage(Error.CONVERSION_MESSAGE, {Util.getOption(message)}, info);
+    end if;
+  end convertLibraryPath;
 
   function convertFunctionArgs
     "Converts an Absyn.FunctionArgs."
     input output Absyn.FunctionArgs args;
-    input RuleTable localRules;
+    input Absyn.ComponentRef function_;
     input ConversionRules rules;
     input Env env;
     input SourceInfo info;
+  protected
+    Env exp_env = env;
+    Absyn.ForIterators iters;
+    NameInfo fn = NameInfo.UNKNOWN_NAME();
   algorithm
     () := match args
       case Absyn.FunctionArgs.FUNCTIONARGS()
         algorithm
-          args.args := convertExps(args.args, localRules, rules, env, info);
-          args.argNames := list(convertNamedArg(a, localRules, rules, env, info) for a in args.argNames);
+          args.args := convertExps(args.args, rules, env, info);
+
+          if not listEmpty(args.argNames) then
+            fn := lookupCref(function_, rules, env);
+            args.argNames := list(convertNamedArg(a, fn, rules, env, info) for a in args.argNames);
+          end if;
         then
           ();
 
       case Absyn.FunctionArgs.FOR_ITER_FARG()
         algorithm
-          args.exp := convertExp(args.exp, localRules, rules, env, info);
-          args.iterators := convertForIterators(args.iterators, localRules, rules, env, info);
+          (iters, exp_env) := convertForIterators(args.iterators, rules, env, info);
+          args.iterators := iters;
+          args.exp := convertExp(args.exp, rules, exp_env, info);
         then
           ();
 
     end match;
   end convertFunctionArgs;
 
+  function lookupCref
+    "Looks up what a cref refers to."
+    input Absyn.ComponentRef cref;
+    input ConversionRules rules;
+    input Env env;
+    output NameInfo info;
+  protected
+    list<String> names = splitCref(cref);
+  algorithm
+    info := if listEmpty(names) then NameInfo.UNKNOWN_NAME() else
+      lookupElements(listRest(names), lookupEnvName(listHead(names), rules,
+        if AbsynUtil.crefIsFullyQualified(cref) then globalEnv(env) else env), rules, env.cache);
+  end lookupCref;
+
   function convertNamedArg
     "Converts an Absyn.NamedArg."
     input output Absyn.NamedArg arg;
-    input RuleTable localRules;
+    input NameInfo function_;
     input ConversionRules rules;
     input Env env;
     input SourceInfo info;
   algorithm
-    arg.argValue := convertExp(arg.argValue, localRules, rules, env, info);
+    arg.argName := convertElementIdent(arg.argName, function_, rules, env.cache, info);
+    arg.argValue := convertExp(arg.argValue, rules, env, info);
   end convertNamedArg;
 
   function convertOption<T>
@@ -2435,448 +3774,6 @@ protected
       else opt;
     end match;
   end convertOption;
-
-  function getExtendsRules
-    "Returns the rules for any extends clauses in the given list of class parts."
-    input list<Absyn.ClassPart> parts;
-    input ConversionRules rules;
-    input Env env;
-    output list<ConversionRules> extendsRules = {};
-  protected
-    Option<ConversionRules> onode;
-  algorithm
-    for ext in getExtendsPathsInParts(parts) loop
-      onode := lookupRuleNode(ext, rules);
-
-      if isSome(onode) then
-        extendsRules := Util.getOption(onode) :: extendsRules;
-      end if;
-    end for;
-  end getExtendsRules;
-
-  function getExtendsPathsInParts
-    "Returns a list of extends clauses in the given list of class parts."
-    input list<Absyn.ClassPart> parts;
-    output list<Absyn.Path> extendsPaths = {};
-  algorithm
-    for part in parts loop
-      () := match part
-        case Absyn.ClassPart.PUBLIC()
-          algorithm
-            for e in part.contents loop
-              extendsPaths := getExtendsPathsInElementItem(e, extendsPaths);
-            end for;
-          then
-            ();
-
-        case Absyn.ClassPart.PROTECTED()
-          algorithm
-            for e in part.contents loop
-              extendsPaths := getExtendsPathsInElementItem(e, extendsPaths);
-            end for;
-          then
-            ();
-
-        else ();
-      end match;
-    end for;
-  end getExtendsPathsInParts;
-
-  function getExtendsPathsInElementItem
-    "Appends the path of the element to the given list if the element is an extends clause."
-    input Absyn.ElementItem element;
-    input output list<Absyn.Path> extendsPaths;
-  algorithm
-    () := match element
-      local
-        Absyn.Path ext_path;
-
-      case Absyn.ElementItem.ELEMENTITEM(element =
-          Absyn.Element.ELEMENT(specification = Absyn.ElementSpec.EXTENDS(path = ext_path)))
-        algorithm
-          extendsPaths := ext_path :: extendsPaths;
-        then
-          ();
-
-      else ();
-    end match;
-  end getExtendsPathsInElementItem;
-
-  function getImportsInParts
-    "Returns a list of imports in the given list of class parts."
-    input list<Absyn.ClassPart> parts;
-    output list<Absyn.ElementSpec> imports = {};
-  algorithm
-    for part in parts loop
-      () := match part
-        case Absyn.ClassPart.PUBLIC()
-          algorithm
-            for e in part.contents loop
-              imports := getImportsInElementItem(e, imports);
-            end for;
-          then
-            ();
-
-        case Absyn.ClassPart.PROTECTED()
-          algorithm
-            for e in part.contents loop
-              imports := getImportsInElementItem(e, imports);
-            end for;
-          then
-            ();
-
-        else ();
-      end match;
-    end for;
-  end getImportsInParts;
-
-  function getImportsInElementItem
-    "Appends the element spec to the given list if the element is an import clause."
-    input Absyn.ElementItem element;
-    input output list<Absyn.ElementSpec> imports;
-  algorithm
-    () := match element
-      local
-        Absyn.ElementSpec imp;
-
-      case Absyn.ElementItem.ELEMENTITEM(element =
-          Absyn.Element.ELEMENT(specification = imp as Absyn.ElementSpec.IMPORT()))
-        algorithm
-          imports := imp :: imports;
-        then
-          ();
-
-      else ();
-    end match;
-  end getImportsInElementItem;
-
-  function addImportNamesToEnv
-    "Adds any imports found in the given elements to the import lookup tree."
-    input list<Absyn.ElementSpec> elements;
-    input ConversionRules rules;
-    input output Env env;
-  protected
-    Absyn.Import imp;
-    SourceInfo info;
-    ImportTree imps;
-  algorithm
-    if listEmpty(elements) then
-      return;
-    end if;
-
-    imps := env.imports;
-
-    for e in elements loop
-      Absyn.IMPORT(import_ = imp, info = info) := e;
-      imps := addImportName(imp, rules, info, imps);
-    end for;
-
-    env.imports := imps;
-  end addImportNamesToEnv;
-
-  function addImportName
-    "Adds an import to the import lookup tree."
-    input Absyn.Import imp;
-    input ConversionRules rules;
-    input SourceInfo info;
-    input output ImportTree imports;
-  protected
-    String name, imp_name;
-    Absyn.Path old_path, new_path;
-  algorithm
-    () := match imp
-      case Absyn.Import.NAMED_IMPORT(name = name, path = old_path)
-        algorithm
-          new_path := convertPath(old_path, rules, ImportTree.new(), info);
-          imports := ImportTree.add(imports, name, ImportData.IMPORT_DATA(old_path, new_path, name, false));
-        then
-          ();
-
-      case Absyn.Import.QUAL_IMPORT(path = old_path)
-        algorithm
-          new_path := convertPath(old_path, rules, ImportTree.new(), info);
-          name := AbsynUtil.pathLastIdent(old_path);
-          imp_name := AbsynUtil.pathLastIdent(new_path);
-          imports := ImportTree.add(imports, name, ImportData.IMPORT_DATA(old_path, new_path, imp_name, false));
-        then
-          ();
-
-      case Absyn.Import.GROUP_IMPORT(prefix = old_path)
-        algorithm
-          for group in imp.groups loop
-            imports := addGroupImportName(old_path, group, rules, info, imports);
-          end for;
-        then
-          ();
-
-      else ();
-    end match;
-  end addImportName;
-
-  function addGroupImportName
-    input Absyn.Path prefix;
-    input Absyn.GroupImport imp;
-    input ConversionRules rules;
-    input SourceInfo info;
-    input output ImportTree imports;
-  protected
-    String rename, name, imp_name;
-    Absyn.Path old_path, new_path;
-  algorithm
-    (rename, name) := match imp
-      case Absyn.GroupImport.GROUP_IMPORT_NAME(name = name) then (name, name);
-      case Absyn.GroupImport.GROUP_IMPORT_RENAME(rename = rename, name = name) then (rename, name);
-    end match;
-
-    old_path := AbsynUtil.suffixPath(prefix, name);
-    new_path := convertPath(old_path, rules, ImportTree.new(), info);
-
-    imp_name := match imp
-      case Absyn.GroupImport.GROUP_IMPORT_NAME() then AbsynUtil.pathLastIdent(new_path);
-      case Absyn.GroupImport.GROUP_IMPORT_RENAME() then rename;
-    end match;
-
-    imports := ImportTree.add(imports, rename, ImportData.IMPORT_DATA(old_path, new_path, imp_name, false));
-  end addGroupImportName;
-
-  function shadowImportsInParts
-    "Checks if any of the element names in the given parts shadows an import,
-     and if so marks the import as shadowed in the lookup tree."
-    input list<Absyn.ClassPart> parts;
-    input output ImportTree imports;
-  algorithm
-    for part in parts loop
-      () := match part
-        case Absyn.ClassPart.PUBLIC()
-          algorithm
-            for e in part.contents loop
-              imports := shadowImportsInElementItem(e, imports);
-            end for;
-          then
-            ();
-
-        case Absyn.ClassPart.PROTECTED()
-          algorithm
-            for e in part.contents loop
-              imports := shadowImportsInElementItem(e, imports);
-            end for;
-          then
-             ();
-
-        else ();
-      end match;
-    end for;
-  end shadowImportsInParts;
-
-  function shadowImportsInElementItem
-    input Absyn.ElementItem element;
-    input output ImportTree imports;
-  algorithm
-    () := match element
-      local
-        Absyn.ElementSpec spec;
-
-      case Absyn.ElementItem.ELEMENTITEM(element = Absyn.Element.ELEMENT(specification = spec))
-        algorithm
-          imports := shadowImportsInElementSpec(spec, imports);
-        then
-          ();
-
-      else ();
-    end match;
-  end shadowImportsInElementItem;
-
-  function shadowImportsInElementSpec
-    input Absyn.ElementSpec spec;
-    input output ImportTree imports;
-  algorithm
-    () := match spec
-      local
-        String name;
-
-      case Absyn.ElementSpec.CLASSDEF(class_ = Absyn.Class.CLASS(name = name))
-        algorithm
-          imports := shadowImport(name, imports);
-        then
-          ();
-
-      case Absyn.ElementSpec.COMPONENTS()
-        algorithm
-          for c in spec.components loop
-            imports := shadowImport(AbsynUtil.componentName(c), imports);
-          end for;
-        then
-          ();
-
-      else ();
-    end match;
-  end shadowImportsInElementSpec;
-
-  function shadowImport
-    "Checks if a name already exists in the import lookup tree, and if so sets
-     the shadowed attribute of the import to true."
-    input String name;
-    input output ImportTree imports;
-  protected
-    ImportData imp_data;
-  algorithm
-    // Shadowed imports should be extremely rare compared to the number of
-    // elements in a package, so first just check if it exists even if it means
-    // having to look it up again if it does.
-    if not ImportTree.hasKey(imports, name) then
-      return;
-    end if;
-
-    imp_data := ImportTree.get(imports, name);
-    imp_data.shadowed := true;
-    imports := ImportTree.update(imports, name, imp_data);
-  end shadowImport;
-
-  function applyImportsToPath
-    "Fully qualifies the given path if an import that matches the path's first
-     identifier exists."
-    input output Absyn.Path path;
-    input ImportTree imports;
-          output Option<tuple<Absyn.Path, String>> importPath;
-  protected
-    Option<ImportData> imp_data_opt;
-    ImportData imp_data;
-  algorithm
-    imp_data_opt := match path
-      case Absyn.Path.QUALIFIED() then ImportTree.getOpt(imports, path.name);
-      case Absyn.Path.IDENT() then ImportTree.getOpt(imports, path.name);
-      else NONE(); // Fully qualified names are not imported.
-    end match;
-
-    if isSome(imp_data_opt) then
-      SOME(imp_data) := imp_data_opt;
-
-      if not imp_data.shadowed then
-        importPath := SOME((imp_data.convertedPath, imp_data.importName));
-        path := AbsynUtil.pathReplaceFirst(path, imp_data.originalPath);
-      else
-        importPath := NONE();
-      end if;
-    else
-      importPath := NONE();
-    end if;
-  end applyImportsToPath;
-
-  function stripImportPath
-    "Tries to remove the import path from a given path if that path was
-     imported. This is not always possible though, in which case the path is
-     left as it is. For example:
-
-       conversion rules:
-         Modelica.SIunits -> Modelica.Units.SI
-         Modelica.SIunits.Conversions.NonSIunits -> Modelica.Units.NonSI
-
-       model before conversion:
-         import SI = Modelica.SIunits;
-         SI.Time t;
-         SI.Conversions.NonSIunits.Angle_deg angle;
-
-       model after applying imports:
-         import SI = Modelica.SIunits;
-         Modelica.SIunits.Time t;
-         Modelica.SIunits.Conversions.NonSIunits.Angle_deg angle;
-
-       model after conversion:
-         import SI = Modelica.Units.SI;
-         Modelica.Units.SI.Time t;
-         Modelica.Units.NonSI.Angle_deg angle;
-
-       The import can't be converted in such a way that both of the components'
-       types can use it, so only the one that matches fully is removed:
-         import SI = Modelica.Units.SI;
-         SI.Time t;
-         Modelica.Units.NonSI.Angle_deg angle;
-    "
-    input output Absyn.Path path;
-    input Option<tuple<Absyn.Path, String>> importPath;
-  protected
-    Absyn.Path import_path;
-    String import_name;
-    Integer imp_len, path_len;
-  algorithm
-    if isNone(importPath) then
-      // The path was not imported, do nothing.
-      return;
-    end if;
-
-    SOME((import_path, import_name)) := importPath;
-
-    // Replace the prefix of the path with the import name if the prefix
-    // is the same as the import path.
-    if AbsynUtil.pathPrefixOf(import_path, path) then
-      imp_len := AbsynUtil.pathPartCount(import_path);
-      path_len := AbsynUtil.pathPartCount(path);
-
-      if imp_len == path_len then
-        path := Absyn.Path.IDENT(import_name);
-      else
-        path := Util.foldcallN(AbsynUtil.pathPartCount(import_path), AbsynUtil.pathRest, path);
-        path := AbsynUtil.prefixPath(import_name, path);
-      end if;
-    end if;
-  end stripImportPath;
-
-  function addComponentTypesToEnv
-    "Adds all components in the given list of class parts to the type table in
-     the environment."
-    input list<Absyn.ClassPart> parts;
-    input TypeTable components;
-  algorithm
-    UnorderedMap.clear(components);
-
-    for part in parts loop
-      () := match part
-        case Absyn.ClassPart.PUBLIC()
-          algorithm
-            for e in part.contents loop
-              addComponentTypesToEnv2(e, components);
-            end for;
-          then
-            ();
-
-        case Absyn.ClassPart.PROTECTED()
-          algorithm
-            for e in part.contents loop
-              addComponentTypesToEnv2(e, components);
-            end for;
-          then
-            ();
-
-        else ();
-      end match;
-    end for;
-  end addComponentTypesToEnv;
-
-  function addComponentTypesToEnv2
-    "Adds all components in the given element item to the type table in the
-     environment."
-    input Absyn.ElementItem element;
-    input TypeTable components;
-  algorithm
-    () := match element
-      local
-        Absyn.ElementSpec comps;
-        Absyn.Path ty_path;
-
-      case Absyn.ElementItem.ELEMENTITEM(element =
-          Absyn.Element.ELEMENT(specification = comps as Absyn.ElementSpec.COMPONENTS()))
-        algorithm
-          ty_path := AbsynUtil.typeSpecPath(comps.typeSpec);
-
-          for c in comps.components loop
-            UnorderedMap.add(AbsynUtil.componentName(c), ty_path, components);
-          end for;
-        then
-          ();
-
-      else ();
-    end match;
-  end addComponentTypesToEnv2;
 
   // Functions for applying trivial simplifications when using convertModifiers with simplify = true.
   function simplifyExp
@@ -3221,7 +4118,6 @@ protected
       else Absyn.Exp.IFEXP(condition, trueBranch, elseBranch, elseIfBranches);
     end match;
   end simplifyIfExp;
-
 
   annotation(__OpenModelica_Interface="backend_tools");
 end Conversion;

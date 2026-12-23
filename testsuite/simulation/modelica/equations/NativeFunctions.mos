@@ -5,8 +5,9 @@
 //
 // Functions and equations of library models that give the same results as
 // C when compiled to native code: an input of a record without components,
-// a tuple output into an element of a matrix, and a function value that keeps
-// an external object.
+// a tuple output into an element of a matrix, a function value that keeps
+// an external object, a constant table without rows, String variables that are
+// compared, passed and concatenated, and calls that use some of the outputs.
 //
 
 loadModel(Modelica, {"4.1.0"}); getErrorString();
@@ -73,11 +74,80 @@ algorithm
   y := NativeFunObjGet(obj, u) - offset;
 end NativeFunResidual;
 
+function NativeFunRows
+  input Real table[:, :];
+  input Real x;
+  output Real y;
+algorithm
+  y := x + 10*size(table, 1) + size(table, 2);
+end NativeFunRows;
+
+function NativeFunTable
+  input Real x;
+  output Real y;
+protected
+  constant Real empty[0, 3] = fill(0.0, 0, 3);
+algorithm
+  y := NativeFunRows(empty, x);
+end NativeFunTable;
+
+function NativeFunJoin
+  input String a;
+  input String b;
+  output String s;
+protected
+  String old = a;
+algorithm
+  s := a + b;
+  s := s + old;
+  old := s;
+  s := if old == a then b else old + s;
+end NativeFunJoin;
+
+record NativeFunPoint
+  Real x;
+  Real y[2];
+end NativeFunPoint;
+
+function NativeFunMany
+  input Real x[:];
+  output Real y = sum(x);
+  output Real z[size(x, 1)] = 2*x;
+  output String s = \"n\" + String(size(x, 1));
+  output NativeFunPoint p = NativeFunPoint(y, {y, y + 1});
+end NativeFunMany;
+
+function NativeFunSome
+  input Real x[:];
+  output Real y;
+protected
+  Real z[size(x, 1)];
+  String s;
+  NativeFunPoint p;
+algorithm
+  y := NativeFunMany(x);
+  (, z) := NativeFunMany(x);
+  (, , s) := NativeFunMany(x);
+  (, , , p) := NativeFunMany(x);
+  y := y + z[1] + 10*p.y[2] + (if s == \"n2\" then 100 else 0);
+end NativeFunSome;
+
 model NativeFunModel
   parameter NativeFunObj obj = NativeFunObj(2);
   Real s = NativeFunScale(time, NativeFunEmpty());
   Real a[2, 3] = NativeFunMatrix(2, 3)*(1 + time);
   Real r = Modelica.Math.Nonlinear.solveOneNonlinearEquation(function NativeFunResidual(offset = 1 + time, obj = obj), 0, 2);
+  Real t = NativeFunTable(time);
+  Real m = NativeFunSome({time, 1});
+  parameter String name = \"ab\";
+  String joined(start = \"\", fixed = true);
+  Integer hits(start = 0, fixed = true);
+algorithm
+  when sample(0, 0.25) then
+    joined := NativeFunJoin(name, pre(joined));
+    hits := pre(hits) + (if joined == name + name + name + name then 1 else 0)
+      + (if Modelica.Utilities.Strings.length(joined) == 24 then 10 else 0);
+  end when;
 end NativeFunModel;
 "); getErrorString();
 simulate(NativeFunModel, stopTime = 1.0); getErrorString();
@@ -85,6 +155,9 @@ val(s, 1.0);
 val(a[2, 3], 0.0);
 val(a[1, 2], 1.0);
 val(r, 0.5);
+val(t, 1.0);
+val(hits, 1.0);
+val(m, 1.0);
 
 // Result:
 // true
@@ -103,4 +176,7 @@ val(r, 0.5);
 // 24.0
 // 26.0
 // 0.7499999999999999
+// 4.0
+// 11.0
+// 134.0
 // endResult

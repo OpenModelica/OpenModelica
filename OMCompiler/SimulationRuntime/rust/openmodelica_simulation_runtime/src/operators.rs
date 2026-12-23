@@ -15,8 +15,8 @@ use crate::abi::*;
 
 std::thread_local! {
     /// The `threadData` of the call in progress. The shared buffers report a bad
-    /// argument through a hook that takes only the message, and C throws out of the
-    /// model there, so the jump buffer has to be reachable from one.
+    /// argument through a hook that takes only the message, and the error is
+    /// raised on it.
     static TD: Cell<*mut threadData_t> = const { Cell::new(core::ptr::null_mut()) };
 }
 
@@ -74,12 +74,13 @@ fn report(msg: &str) {
     crate::support::raise_stream(TD.get(), msg)
 }
 
-fn state(data: *mut DATA, threadData: *mut threadData_t) -> &'static mut DelayState {
+fn state(data: *mut DATA, threadData: *mut threadData_t) -> Option<&'static mut DelayState> {
     TD.set(threadData);
-    match unsafe { ((*(*data).simulationInfo).delayStructure as *mut DelayState).as_mut() } {
-        Some(s) => s,
-        None => crate::throw(threadData, "a delay() was evaluated before the buffers were allocated"),
+    let s = unsafe { ((*(*data).simulationInfo).delayStructure as *mut DelayState).as_mut() };
+    if s.is_none() {
+        crate::raise(threadData, "a delay() was evaluated before the buffers were allocated");
     }
+    s
 }
 
 #[unsafe(no_mangle)]
@@ -93,14 +94,17 @@ pub extern "C" fn storeDelayedExpression(
 ) {
     let n = unsafe { (*(*data).modelData).nDelayExpressions };
     if exprNumber < 0 || exprNumber as c_long >= n {
-        crate::throw(
+        crate::raise(
             threadData,
             &format!("storeDelayedExpression: invalid expression number {exprNumber}"),
         );
+        return;
     }
     let time = unsafe { (**(*data).localData).timeValue };
     let _ = delayMax;
-    state(data, threadData).store(exprNumber as usize, time, exprValue, delayTime);
+    if let Some(s) = state(data, threadData) {
+        s.store(exprNumber as usize, time, exprValue, delayTime);
+    }
 }
 
 #[unsafe(no_mangle)]
@@ -114,10 +118,13 @@ pub extern "C" fn delayImpl(
 ) -> f64 {
     let n = unsafe { (*(*data).modelData).nDelayExpressions };
     if exprNumber < 0 || exprNumber as c_long >= n {
-        crate::throw(threadData, &format!("invalid exprNumber = {exprNumber}"));
+        crate::raise(threadData, &format!("invalid exprNumber = {exprNumber}"));
+        return exprValue;
     }
     let time = unsafe { (**(*data).localData).timeValue };
-    state(data, threadData).eval(exprNumber as usize, time, exprValue, delayTime, delayMax)
+    state(data, threadData).map_or(exprValue, |s| {
+        s.eval(exprNumber as usize, time, exprValue, delayTime, delayMax)
+    })
 }
 
 #[unsafe(no_mangle)]
@@ -131,5 +138,5 @@ pub extern "C" fn delayZeroCrossing(
     let si = unsafe { &*(*data).simulationInfo };
     let zc_pre = unsafe { *si.zeroCrossingsPre.add(relationIndex as usize) };
     let time = unsafe { (**(*data).localData).timeValue };
-    state(data, threadData).zc(exprNumber as usize, time, delayTime, zc_pre)
+    state(data, threadData).map_or(zc_pre, |s| s.zc(exprNumber as usize, time, delayTime, zc_pre))
 }

@@ -117,9 +117,6 @@ int cvodeRightHandSideODEFunction(sunrealtype time, N_Vector y, N_Vector ydot, v
   saveJumpState = threadData->currentErrorStage;
   threadData->currentErrorStage = ERROR_INTEGRATOR;
 
-  /* try */
-  OMC_TRY_INTERNAL(simulationJumpBuffer)
-
   /*
    fix issue https://github.com/OpenModelica/OpenModelica/issues/13582
    Update y*/
@@ -173,9 +170,7 @@ int cvodeRightHandSideODEFunction(sunrealtype time, N_Vector y, N_Vector ydot, v
     messageClose(OMC_LOG_SOLVER_V);
   }
 
-  /* catch */
   if (OMC_ERROR_RAISED()) { OMC_ERROR_CLEAR(); } else { success = 1; }
-  OMC_CATCH_INTERNAL(simulationJumpBuffer)
 
   for (i = 0; success && i < cvodeData->N; i++)
   {
@@ -322,11 +317,9 @@ static int jacColoredSymbolicalSparse(double t, SUNMatrix Jac, CVODE_SOLVER *cvo
   saveJumpState = threadData->currentErrorStage;
   threadData->currentErrorStage = ERROR_INTEGRATOR;
 
-  OMC_TRY_INTERNAL(simulationJumpBuffer)
   setSundialsSparsePattern(jac, Jac);
   evalJacobian(data, threadData, jac, NULL, SM_DATA_S(Jac), FALSE);
   if (OMC_ERROR_RAISED()) { OMC_ERROR_CLEAR(); } else { success = 1; }
-  OMC_CATCH_INTERNAL(simulationJumpBuffer)
 
   threadData->currentErrorStage = saveJumpState;
   unsetContext(data);
@@ -1133,9 +1126,6 @@ int cvode_solver_step(DATA *data, threadData_t *threadData, SOLVER_INFO *solverI
   saveJumpState = threadData->currentErrorStage;
   threadData->currentErrorStage = ERROR_INTEGRATOR;
 
-  /* Try */
-  OMC_TRY_INTERNAL(simulationJumpBuffer)
-
   /* CVODE may step past tout and interpolates back to it, but never past the
    * next time event */
   tout = solverInfo->currentTime + solverInfo->currentStepSize;
@@ -1226,9 +1216,7 @@ int cvode_solver_step(DATA *data, threadData_t *threadData, SOLVER_INFO *solverI
     }
   } while (!finished && !OMC_ERROR_RAISED());
 
-  /* Catch */
   if (OMC_ERROR_RAISED() && !rootFailed && data->modelData->nSpatialDistributions == 0) { OMC_ERROR_CLEAR(); }
-  OMC_CATCH_INTERNAL(simulationJumpBuffer)
   threadData->currentErrorStage = saveJumpState;
 
   /* If a state event occured no sample event needs to be activated */

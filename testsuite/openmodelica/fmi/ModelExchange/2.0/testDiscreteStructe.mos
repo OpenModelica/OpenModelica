@@ -3,7 +3,7 @@
 // suite: fmuCSources
 // status: correct
 // teardown_command: rm -rf binaries sources modelDescription.xml modelDescription.tmp.xml testDID* output.log
-// cflags: --fmiSources=true
+// cflags: --fmiSources=true --simCodeTarget=C
 //
 
 loadModel(Modelica, {"4.1.0"});

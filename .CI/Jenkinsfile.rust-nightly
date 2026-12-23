@@ -11,7 +11,7 @@
 // that runs Qt's own binaries. aarch64 ships CLI-only; see nightlyTarget().
 //
 //   1. 'shared artifacts'  everything that does not depend on the target
-//                          platform, built once: the mmtorust/susan-generated
+//                          platform, built once: the mmtorust-generated
 //                          Rust, the Qt scripting-API sources, every wasm blob
 //                          omc embeds (plus the wasi sysroot and the SUNDIALS /
 //                          HDF5 wasm archives) and the FMU loader libraries.

@@ -124,7 +124,7 @@ constant list<Flags.DebugFlag> allDebugFlags = {
   Flags.CGRAPH,
   Flags.UPDMOD,
   Flags.STATIC,
-  Flags.TPL_PERF_TIMES,
+  Flags.MERGE_COMPONENTS,
   Flags.CHECK_SIMPLIFY,
   Flags.PARAMETER_DIVISORS,
   Flags.WRITE_TO_BUFFER,
@@ -224,7 +224,7 @@ constant list<Flags.DebugFlag> allDebugFlags = {
   Flags.REDUCE_DAE,
   Flags.IGNORE_CYCLES,
   Flags.ALIAS_CONFLICTS,
-  Flags.SUSAN_MATCHCONTINUE_DEBUG,
+  Flags.DUMP_SET_BASED_GRAPHS,
   Flags.OLD_FE_UNITCHECK,
   Flags.EXEC_STAT_EXTRA_GC,
   Flags.DEBUG_DAEMODE,
@@ -248,9 +248,7 @@ constant list<Flags.DebugFlag> allDebugFlags = {
   Flags.DUMP_CONVERSION_RULES,
   Flags.PRINT_RECORD_TYPES,
   Flags.DUMP_SIMPLIFY,
-  Flags.DUMP_BACKEND_CLOCKS,
-  Flags.DUMP_SET_BASED_GRAPHS,
-  Flags.MERGE_COMPONENTS
+  Flags.DUMP_BACKEND_CLOCKS
 };
 
 protected
@@ -316,7 +314,7 @@ constant list<Flags.ConfigFlag> allConfigFlags = {
   Flags.CPP_FLAGS,
   Flags.REMOVE_SIMPLE_EQUATIONS,
   Flags.DYNAMIC_TEARING,
-  Flags.TPL_INTERFACE_DIR,
+  Flags.OPTIMIZATION_LEVEL,
   Flags.LOOP2CON,
   Flags.FORCE_TEARING,
   Flags.SIMPLIFY_LOOPS,
@@ -427,11 +425,9 @@ constant list<Flags.ConfigFlag> allConfigFlags = {
   Flags.FMU_VERSION,
   Flags.TEARING_COST_MARGIN,
   Flags.FMU_NATIVE_PLATFORMS,
-  Flags.TPL_OUTPUT_DIR,
-  Flags.FMU_DIRECTORY,
-  Flags.FMI_TUNABLE_PARAMETERS,
   Flags.TUNABLE_PARAMETERS,
-  Flags.OPTIMIZATION_LEVEL
+  Flags.FMU_DIRECTORY,
+  Flags.FMI_TUNABLE_PARAMETERS
 };
 
 public function new

@@ -101,13 +101,11 @@ fn lld_run(args: &[String], home: &str, files: &[u8]) -> Result<Vec<u8>, String>
 /// bundle. The host must define the globals first — see `wasm/fmu-lld.js`.
 #[wasm_bindgen]
 pub fn omc_enable_fmu_lld() {
-    openmodelica_codegen_wasm_jit::CodegenWasmJit::set_fmu_lld(
-        openmodelica_codegen_wasm_jit::CodegenWasmJit::LldHost {
-            run: lld_run,
-            home_file: omc_home_file_js,
-            has: omc_home_has_js,
-        },
-    );
+    openmodelica_codegen::Codegen::set_lld(openmodelica_codegen::Codegen::LldHost {
+        run: lld_run,
+        home_file: omc_home_file_js,
+        has: omc_home_has_js,
+    });
 }
 
 /// Let a model's externals reach a library this omc does not embed, through
@@ -776,7 +774,7 @@ pub fn omc_fmu_platforms() -> JsValue {
 #[wasm_bindgen]
 pub fn omc_fmu_lld_platforms() -> JsValue {
     let arr = js_sys::Array::new();
-    for v in openmodelica_codegen_wasm_jit::CodegenWasmJit::fmu_lld_platforms() {
+    for v in openmodelica_codegen::Codegen::fmu_lld_platforms() {
         arr.push(&JsValue::from_str(&v));
     }
     arr.into()

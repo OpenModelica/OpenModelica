@@ -960,8 +960,6 @@ pub struct threadData_t {
     pub simulationData: *mut c_void,
     pub fmiComponent: *mut c_void,
     pub uriLookup: *mut c_void,
-    pub globalJumpBuffer: *mut c_void,
-    pub simulationJumpBuffer: *mut c_void,
     pub currentErrorStage: c_int,
     pub stackBottom: *mut c_void,
     pub errorState: c_int,

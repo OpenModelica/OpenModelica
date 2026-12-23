@@ -184,7 +184,7 @@ int solveKlu(DATA *data, threadData_t *threadData, int sysNumber, double* aux_x)
     "Start solving Linear System %d (size %d) at time %g with Klu Solver",
     eqSystemNumber, (int) systemData->size, data->localData[0]->timeValue);
 
-  rt_ext_tp_tick(&(solverData->timeClock));
+  system_tick(&(solverData->timeClock));
   if (0 == systemData->method)
   {
     if (!reuseMatrixJac){
@@ -210,7 +210,7 @@ int solveKlu(DATA *data, threadData_t *threadData, int sysNumber, double* aux_x)
 
     residual_wrapper(solverData->work, systemData->b, &resUserData, sysNumber);
   }
-  tmpJacEvalTime = rt_ext_tp_tock(&(solverData->timeClock));
+  tmpJacEvalTime = system_tock(&(solverData->timeClock));
   systemData->jacobianTime += tmpJacEvalTime;
   infoStreamPrint(OMC_LOG_LS_V, 0, "###  %f  time to set Matrix A and vector b.", tmpJacEvalTime);
 
@@ -235,7 +235,7 @@ int solveKlu(DATA *data, threadData_t *threadData, int sysNumber, double* aux_x)
         infoStreamPrint(OMC_LOG_LS_V, 0, "b[%d] = %e", i, systemData->b[i]);
     }
   }
-  rt_ext_tp_tick(&(solverData->timeClock));
+  system_tick(&(solverData->timeClock));
 
   /* symbolic pre-ordering of A to reduce fill-in of L and U */
   if (0 == solverData->numberSolving)
@@ -278,7 +278,7 @@ int solveKlu(DATA *data, threadData_t *threadData, int sysNumber, double* aux_x)
     }
   }
 
-  infoStreamPrint(OMC_LOG_LS_V, 0, "Solve System: %f", rt_ext_tp_tock(&(solverData->timeClock)));
+  infoStreamPrint(OMC_LOG_LS_V, 0, "Solve System: %f", system_tock(&(solverData->timeClock)));
 
   /* print solution */
   if (1 == success){

@@ -5,6 +5,8 @@
 //! `env.__table_base`, so the loader may place it anywhere in the simulation's
 //! memory. Engine-independent — both hosts drive it.
 
+use openmodelica_external_c::{ExtCallSig, ExtLang, SigTy};
+
 /// The `WASM_DYLINK_MEM_INFO` subsection.
 #[derive(Debug, Clone, Copy, Default)]
 pub struct MemInfo {
@@ -213,34 +215,6 @@ mod tests {
     }
 }
 
-// ── the wasm C ABI a library's prototype speaks ─────────────────────────────
-//
-// Both hosts marshal by these rules, and an FMU export lays records out the same.
-
-/// How the wasm C ABI passes a value.
-pub enum Abi {
-    /// No members: no argument, no result.
-    Dropped,
-    /// A struct with exactly one member passes and returns as that member,
-    /// recursively: clang lowers `struct One { double x; } f(double)` to
-    /// `(f64) -> f64`.
-    Scalar(crate::sig::SigTy),
-    /// By pointer; a return value gets a prepended `sret` pointer.
-    Indirect,
-}
-
-pub fn abi_of(t: &crate::sig::SigTy) -> Abi {
-    use crate::sig::SigTy;
-    match t {
-        SigTy::Record { fields, .. } => match fields.len() {
-            0 => Abi::Dropped,
-            1 => abi_of(&fields[0].1),
-            _ => Abi::Indirect,
-        },
-        other => Abi::Scalar(other.clone()),
-    }
-}
-
 // ── choosing the libraries a model needs ────────────────────────────────────
 
 /// The libraries omc carries that a model reaching `symbols` has to be given,
@@ -321,12 +295,11 @@ fn push_with_needed(file: &'static str, out: &mut Vec<&'static str>) {
 /// and the result already have the representation C expects, so nothing has to be
 /// converted. `Ptr` qualifies — an external object is an opaque handle only the
 /// library dereferences.
-pub fn is_direct_call(sig: &crate::sig::ExtCallSig) -> bool {
-    use crate::sig::SigTy;
+pub fn is_direct_call(sig: &ExtCallSig) -> bool {
     fn scalar(t: &SigTy) -> bool {
         matches!(t, SigTy::Int | SigTy::Real | SigTy::Bool | SigTy::Ptr)
     }
-    sig.lang == crate::sig::ExtLang::C
+    sig.lang == ExtLang::C
         && sig
             .args
             .iter()

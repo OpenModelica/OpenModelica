@@ -1482,6 +1482,9 @@ algorithm
   cr := BackendVariable.varCref(var);
   if BackendVariable.containsCref(cr, vars) then
     var := BackendVariable.setVarFixed(var, true);
+    if not BackendVariable.varHasStartValue(var) then
+      var := BackendVariable.setVarStartOrigin(var, SOME(DAE.StartOrigin.INITIALIZATION_ORIGIN()));
+    end if;
   end if;
 end updateFixedAttribute;
 

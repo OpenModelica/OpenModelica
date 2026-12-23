@@ -51,7 +51,7 @@ protected import SCode;
 protected import TypesDump;
 
 public uniontype FunctionCode
-  "Root data structure containing information required for templates to
+  "Root data structure containing the information required to
   generate C functions for Modelica/MetaModelica functions."
   record FUNCTIONCODE
     String name;
@@ -65,7 +65,7 @@ public uniontype FunctionCode
 end FunctionCode;
 
 // TODO: I believe some of these fields can be removed. Check to see what is
-//       used in templates.
+//       used in the code generators.
 public uniontype Function
   "Represents a Modelica, MetaModelica or external function."
   record FUNCTION
@@ -331,7 +331,7 @@ public uniontype Variable
 end Variable;
 
 public uniontype Context
-  "Constants of this type defined below are used by templates to be able to
+  "Constants of this type defined below are used by the code generators to be able to
   generate different code depending on the context it is generated in."
   record SIMULATION_CONTEXT
     Boolean genDiscrete;
@@ -386,8 +386,7 @@ public constant Context contextOptimization           = OPTIMIZATION_CONTEXT();
 public constant Context contextFMI                    = FMI_CONTEXT();
 public constant Context contextDAEmode                = DAE_MODE_CONTEXT();
 
-constant list<DAE.Exp> listExpLength1 = {DAE.ICONST(0)} "For CodegenC.tpl";
-constant list<Variable> boxedRecordOutVars = VARIABLE(DAE.CREF_IDENT("",DAE.T_COMPLEX_DEFAULT_RECORD,{}),DAE.T_COMPLEX_DEFAULT_RECORD,NONE(),{},DAE.NON_PARALLEL(),DAE.VARIABLE(), false)::{} "For CodegenC.tpl";
+constant list<Variable> boxedRecordOutVars = VARIABLE(DAE.CREF_IDENT("",DAE.T_COMPLEX_DEFAULT_RECORD,{}),DAE.T_COMPLEX_DEFAULT_RECORD,NONE(),{},DAE.NON_PARALLEL(),DAE.VARIABLE(), false)::{} "The output of a boxed record constructor";
 
 annotation(__OpenModelica_Interface="simcode_types");
 end SimCodeFunction;

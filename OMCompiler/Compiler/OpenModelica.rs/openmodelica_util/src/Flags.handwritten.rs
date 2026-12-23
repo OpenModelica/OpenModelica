@@ -1,4 +1,5 @@
 // mmtorust-replaces: isSet getConfigValue getConfigBool
+// mmtorust-exports: with_config
 //
 // Flag reads that borrow the global flag arrays.
 
@@ -18,19 +19,21 @@ pub fn isSet(inFlag: DebugFlag) -> Result<bool> {
     })
 }
 
-pub fn getConfigValue(inFlag: ConfigFlag) -> Result<FlagData> {
+/// Reads the value of a flag in place.
+pub fn with_config<T>(flag: &ConfigFlag, f: impl FnOnce(&FlagData) -> Result<T>) -> Result<T> {
     crate::Globals::flagsIndex.with(|root| match &*root.borrow() {
-        Flag::FLAGS { configFlags, .. } => flag_at(configFlags, inFlag.index, |d| Ok(d.clone())),
+        Flag::FLAGS { configFlags, .. } => flag_at(configFlags, flag.index, f),
         _ => Err("pattern mismatch"),
     })
 }
 
+pub fn getConfigValue(inFlag: ConfigFlag) -> Result<FlagData> {
+    with_config(&inFlag, |d| Ok(d.clone()))
+}
+
 pub fn getConfigBool(inFlag: ConfigFlag) -> Result<bool> {
-    crate::Globals::flagsIndex.with(|root| match &*root.borrow() {
-        Flag::FLAGS { configFlags, .. } => flag_at(configFlags, inFlag.index, |d| match d {
-            FlagData::BOOL_FLAG { data } => Ok(*data),
-            _ => Err("pattern mismatch"),
-        }),
+    with_config(&inFlag, |d| match d {
+        FlagData::BOOL_FLAG { data } => Ok(*data),
         _ => Err("pattern mismatch"),
     })
 }

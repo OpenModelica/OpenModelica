@@ -26,7 +26,7 @@ pub fn dumpDAEStr(
 
 const SPACES: &str = "                                                                ";
 
-/// A separator token of a Susan iteration.
+/// The separator of an iteration.
 #[derive(Clone, Copy)]
 enum Sep {
     Str(&'static str),
@@ -204,7 +204,7 @@ impl W {
         }
     }
 
-    /// A Susan iteration: an item that writes nothing is left out together
+    /// An iteration: an item that writes nothing is left out together
     /// with its separator.
     fn iter<'a, T: 'a>(
         &mut self,
@@ -732,6 +732,7 @@ impl W {
                     self.int(*level);
                     self.text(")");
                 }
+                DAE::StartOrigin::INITIALIZATION_ORIGIN => self.text("startOrigin = initialization"),
             },
             _ => {}
         }

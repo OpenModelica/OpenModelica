@@ -99,7 +99,7 @@ pub fn unparseTypeSpec(ts: Ref<Absyn::TypeSpec>) -> Result<ArcStr> {
 
 const SPACES: &str = "                                                                ";
 
-/// A separator token of a Susan iteration.
+/// The separator of an iteration.
 #[derive(Clone, Copy)]
 pub enum Sep {
     Str(&'static str),
@@ -275,7 +275,7 @@ impl AbsynWriter {
         }
     }
 
-    /// A Susan iteration: an item that writes nothing is left out together
+    /// An iteration: an item that writes nothing is left out together
     /// with its separator. `f` gets the number of items written before.
     pub(crate) fn iter<'a, T: Clone + 'a>(
         &mut self,
@@ -978,7 +978,16 @@ impl AbsynWriter {
                 w.s(comment);
                 Ok(())
             })?,
-            A::INHERITANCEBREAK { .. } => {}
+            A::INHERITANCEBREAK { cnct, .. } => {
+                self.text("break ");
+                match &**cnct {
+                    // The parser stores `break x` as connect(break, x).
+                    Absyn::Equation::EQ_CONNECT { connector1, connector2 } if matches!(&**connector1, Absyn::ComponentRef::CREF_IDENT { name, .. } if name == "break") => {
+                        self.cref(connector2)?
+                    }
+                    eq => self.equation(eq)?,
+                }
+            }
         }
         Ok(())
     }

@@ -11,7 +11,7 @@ use openmodelica_frontend_dump::{ClassInfUtil, ComponentReferenceBasics, TypesDu
 use openmodelica_frontend_types::{ClassInf, DAE};
 use openmodelica_simcode_types::SimCodeFunction::Context;
 use openmodelica_simcode_util::SimCodeFunctionUtil as F;
-use openmodelica_tpl::Tpl::TextWriter;
+use openmodelica_text_writer::TextWriter;
 use openmodelica_util::{System, Util};
 use openmodelica_util_datatypes_basic::List as L;
 use std::format;
@@ -477,7 +477,7 @@ impl Gen<'_> {
         let mut pre_default = W::buffer();
         let default_value = match (&ri.defaultValue, is_array) {
             (Some(v), false) => self.exp(
-                &ValuesUtil::valueExpNoOriginal(v.clone())?,
+                &ValuesUtil::valueExp(v.clone(), None)?,
                 ctx,
                 &mut pre_default,
                 &mut tmp_decls,

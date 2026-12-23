@@ -2829,10 +2829,9 @@ static int combined_ic_lsq(threadData_t *td, double t, double *yv, double *ypv)
 
    The model contains physical-range asserts (e.g. mass fraction in [0,1]) that
    fire when IDA's Newton iterate strays out of the valid region.  These must
-   NOT abort the run: an error reported through threadData->errorState makes
-   combined_eval_residual return nonzero, one that still longjmps is caught on
-   the simulation jump buffer; both return a RECOVERABLE error (+1) so IDA
-   retries with a smaller step. */
+   NOT abort the run: the raised error makes combined_eval_residual return
+   nonzero, which is a RECOVERABLE error (+1) here, so IDA retries with a
+   smaller step. */
 static int combined_resfn(sunrealtype t, N_Vector yy, N_Vector yp,
                           N_Vector rr, void *user_data)
 {{
@@ -2841,7 +2840,7 @@ static int combined_resfn(sunrealtype t, N_Vector yy, N_Vector yp,
   double *ypred = N_VGetArrayPointer(yp);
   double *rred = N_VGetArrayPointer(rr);
   static double yfull[COMBINED_N], ypfull[COMBINED_N], rfull[COMBINED_N];
-  volatile int ok = 0;
+  int ok = 0;
   int b, saveStage = threadData->currentErrorStage;
   for (b = 0; b < combined_n_components; ++b)
     g_all[b]->localData[0]->timeValue = t;
@@ -2851,15 +2850,11 @@ static int combined_resfn(sunrealtype t, N_Vector yy, N_Vector yp,
   combined_expand(ypred, ypfull, 1);
   combined_set_unknowns(yfull);
   combined_set_derivatives(ypfull);
-  /* route model asserts (range checks etc.) to the simulation jump buffer so a
-     bad Newton iterate becomes a recoverable error instead of aborting. */
   threadData->currentErrorStage = ERROR_INTEGRATOR;
-  OMC_TRY_INTERNAL(simulationJumpBuffer)
-    if (combined_eval_residual(threadData, EVAL_ALL, rfull) == 0) {{
-      combined_compress(rfull, rred);
-      ok = 1;
-    }}
-  OMC_CATCH_INTERNAL(simulationJumpBuffer)
+  if (combined_eval_residual(threadData, EVAL_ALL, rfull) == 0) {{
+    combined_compress(rfull, rred);
+    ok = 1;
+  }}
   threadData->currentErrorStage = saveStage;
   return ok ? 0 : 1;   /* 1 = recoverable: IDA reduces the step and retries */
 }}
@@ -2956,7 +2951,6 @@ int main(int argc, char **argv)
   omc_assert_warning_withEquationIndexes = omc_assert_warning_simulation_withEquationIndexes;
   omc_assert_warning = omc_assert_warning_simulation;
   omc_terminate      = omc_terminate_simulation;
-  omc_throw          = omc_throw_simulation;
   measure_time_flag  = 0;
   compiledInDAEMode  = 1;
   OMC_INIT(0);

@@ -76,7 +76,7 @@ protected
   import DataReconciliation = NBDataReconciliation;
   import Differentiate = NBDifferentiate;
   import NBDifferentiate.{DifferentiationArguments, DifferentiationType};
-  import NBEquation.{Equation, Iterator, EquationPointers, EqData};
+  import NBEquation.{Equation, EquationAttributes, Iterator, EquationPointers, EqData};
   import Jacobian = NBackendDAE.BackendDAE;
   import Matching = NBMatching;
   import Partition = NBPartition;
@@ -771,8 +771,7 @@ protected
   algorithm
     if isSome(strongComponents) then
       // filter all discrete strong components and differentiate the others
-      // todo: mixed algebraic loops should be here without the discrete subsets
-      comps := list(comp for comp guard(not StrongComponent.isDiscrete(comp)) in Util.getOption(strongComponents));
+      comps := list(comp for comp guard(isDifferentiable(comp, staticAsContinuous)) in Util.getOption(strongComponents));
     else
       Error.addMessage(Error.INTERNAL_ERROR,{getInstanceName() + " failed because no strong components were given!"});
       fail();
@@ -794,6 +793,7 @@ protected
     // create pDer vars (also filters out discrete vars)
     (res_vars, tmp_vars) := List.splitOnTrue(VariablePointers.toList(partialCandidates), func);
     (tmp_vars, _) := List.splitOnTrue(tmp_vars, function BVariable.isContinuous(staticAsContinuous = staticAsContinuous));
+    comps := neededComponents(comps, res_vars);
 
     for v in res_vars loop
       makeVarTraverse(v, name, pDer_vars_ptr, diff_map, function BVariable.makePDerVar(isTmp = false), staticAsContinuous = staticAsContinuous);
@@ -1702,6 +1702,142 @@ protected
   algorithm
     jacobian := NONE();
   end jacobianNone;
+
+  function neededComponents
+    "Removes the components that no result variable depends on, e.g. the outputs that
+    DAE mode solves explicitly. Their derivatives are not used and can fail to evaluate.
+    The components can be of several partitions, so they need not be in evaluation order."
+    input output list<StrongComponent> comps;
+    input list<Pointer<Variable>> res_vars;
+  protected
+    array<StrongComponent> arr = listArray(comps);
+    array<Boolean> needed = arrayCreate(arrayLength(arr), false);
+    UnorderedMap<ComponentRef, Slice.IntLst> defs = UnorderedMap.new<Slice.IntLst>(ComponentRef.hash, ComponentRef.isEqual);
+    UnorderedSet<ComponentRef> done = UnorderedSet.new(ComponentRef.hash, ComponentRef.isEqual);
+    Pointer<list<Integer>> stack = Pointer.create({});
+    list<Integer> rest;
+    Integer i;
+  algorithm
+    for i in 1:arrayLength(arr) loop
+      for var in StrongComponent.getVariables(arr[i]) loop
+        addDefinition(BVariable.getVarName(var), i, defs);
+      end for;
+      // residuals of for-equations have no variable of their own
+      for eqn in allEquations(arr[i]) loop
+        addResidualDefinition(eqn, i, defs);
+      end for;
+    end for;
+    for var in res_vars loop
+      markNeeded(BVariable.getVarName(var), defs, done, needed, stack);
+    end for;
+    while not listEmpty(Pointer.access(stack)) loop
+      i :: rest := Pointer.access(stack);
+      Pointer.update(stack, rest);
+      for eqn in allEquations(arr[i]) loop
+        for cref in Equation.collectCrefs(Pointer.access(eqn), collectCref) loop
+          markNeeded(cref, defs, done, needed, stack);
+        end for;
+      end for;
+    end while;
+    comps := list(arr[i] for i guard needed[i] in 1:arrayLength(arr));
+  end neededComponents;
+
+  function allEquations
+    "all equations of the component, also the inner equations of an algebraic loop"
+    input StrongComponent comp;
+    output list<Pointer<Equation>> eqns;
+  algorithm
+    eqns := match comp
+      case StrongComponent.ALGEBRAIC_LOOP() then listAppend(Tearing.getResidualEqns(comp.strict),
+        List.flatten(list(allEquations(c) for c in arrayList(comp.strict.innerEquations))));
+      case StrongComponent.ALIAS() then allEquations(comp.original);
+      else StrongComponent.getEquations(comp);
+    end match;
+  end allEquations;
+
+  function addDefinition
+    input ComponentRef cref;
+    input Integer comp;
+    input UnorderedMap<ComponentRef, Slice.IntLst> defs;
+  protected
+    ComponentRef c = ComponentRef.stripSubscriptsAll(cref);
+  algorithm
+    // also under the records it is a field of
+    while ComponentRef.isCref(c) loop
+      UnorderedMap.add(c, comp :: UnorderedMap.getOrDefault(c, defs, {}), defs);
+      c := recordOf(c);
+    end while;
+  end addDefinition;
+
+  function addResidualDefinition
+    input Pointer<Equation> eqn;
+    input Integer comp;
+    input UnorderedMap<ComponentRef, Slice.IntLst> defs;
+  algorithm
+    _ := match Equation.getAttributes(Pointer.access(eqn))
+      local
+        Pointer<Variable> res_var;
+      case EquationAttributes.EQUATION_ATTRIBUTES(residualVar = SOME(res_var)) algorithm
+        addDefinition(BVariable.getVarName(res_var), comp, defs);
+      then ();
+      else ();
+    end match;
+  end addResidualDefinition;
+
+  function markNeeded
+    "marks the components that define the cref or a record it is a field of"
+    input ComponentRef cref;
+    input UnorderedMap<ComponentRef, Slice.IntLst> defs;
+    input UnorderedSet<ComponentRef> done;
+    input array<Boolean> needed;
+    input Pointer<list<Integer>> stack;
+  protected
+    ComponentRef c = ComponentRef.stripSubscriptsAll(cref);
+  algorithm
+    while ComponentRef.isCref(c) and not UnorderedSet.contains(c, done) loop
+      UnorderedSet.add(c, done);
+      for i in UnorderedMap.getOrDefault(c, defs, {}) loop
+        if not needed[i] then
+          arrayUpdate(needed, i, true);
+          Pointer.update(stack, i :: Pointer.access(stack));
+        end if;
+      end for;
+      c := recordOf(c);
+    end while;
+  end markNeeded;
+
+  function collectCref extends Slice.filterCref;
+  algorithm
+    UnorderedSet.add(cref, acc);
+  end collectCref;
+
+  function recordOf
+    "the record the cref is a field of, or EMPTY"
+    input ComponentRef cref;
+    output ComponentRef rec = ComponentRef.rest(cref);
+  algorithm
+    if not (ComponentRef.isCref(rec) and Type.isRecord(Type.arrayElementType(ComponentRef.nodeType(rec)))) then
+      rec := ComponentRef.EMPTY();
+    end if;
+  end recordOf;
+
+  function isDifferentiable
+    "Not discrete. A mixed loop is differentiable if only its inner equations are
+    discrete, differentiateTearing skips them."
+    input StrongComponent comp;
+    input Boolean staticAsContinuous;
+    output Boolean b;
+  algorithm
+    b := match comp
+      local
+        Tearing strict;
+      case StrongComponent.ALGEBRAIC_LOOP(strict = strict) guard(comp.mixed)
+        then List.all(list(Slice.getT(v) for v in strict.iteration_vars), function BVariable.isContinuous(staticAsContinuous = staticAsContinuous))
+         and not List.any(list(Slice.getT(e) for e in strict.residual_eqns), Equation.isDiscrete);
+      case StrongComponent.ALIAS() then isDifferentiable(comp.original, staticAsContinuous);
+      else not StrongComponent.isDiscrete(comp);
+    end match;
+  end isDifferentiable;
 
   function getTmpFilterFunction
     " - ODE filter by state derivative / algebraic

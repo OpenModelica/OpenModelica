@@ -10,6 +10,8 @@ delayVectorized.mos\
 EmptyFunctionAliasStart.mos\
 inlineAttributes15947.mos\
 ifEquationFunctionCall.mos\
+recordCallInForLoop.mos\
+inlinedFunctionAlias.mos\
 tupleCallInForLoop.mos\
 function_annotation_der.mos\
 function_diff.mos\

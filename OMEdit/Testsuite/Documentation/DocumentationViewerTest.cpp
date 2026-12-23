@@ -43,6 +43,7 @@
 
 #include <QFile>
 #include <QHostAddress>
+#include <QImage>
 #include <QTemporaryDir>
 #include <QTcpServer>
 #include <QTcpSocket>
@@ -50,7 +51,7 @@
 
 OMEDITTEST_MAIN(DocumentationViewerTest)
 
-void DocumentationViewerTest::localDocumentationCanLoadRemoteScript()
+void DocumentationViewerTest::localDocumentationCanLoadRemoteScriptAndLocalImage()
 {
   QTcpServer server;
   QVERIFY(server.listen(QHostAddress::LocalHost));
@@ -74,6 +75,13 @@ void DocumentationViewerTest::localDocumentationCanLoadRemoteScript()
     }
   });
 
+  QTemporaryDir imageDirectory;
+  QVERIFY(imageDirectory.isValid());
+  const QString imageFileName = imageDirectory.filePath("image.png");
+  QImage image(4, 3, QImage::Format_RGB32);
+  image.fill(Qt::red);
+  QVERIFY(image.save(imageFileName));
+
   QTemporaryDir temporaryDirectory;
   QVERIFY(temporaryDirectory.isValid());
   const QString htmlFileName = temporaryDirectory.filePath("documentation.html");
@@ -81,7 +89,9 @@ void DocumentationViewerTest::localDocumentationCanLoadRemoteScript()
   QVERIFY(htmlFile.open(QIODevice::WriteOnly));
   const QByteArray html = "<!doctype html><html><body><script src=\"http://127.0.0.1:"
                           + QByteArray::number(server.serverPort())
-                          + "/fixture.js\"></script></body></html>";
+                          + "/fixture.js\"></script><img src=\""
+                          + QUrl::fromLocalFile(imageFileName).toEncoded()
+                          + "\"></body></html>";
   QCOMPARE(htmlFile.write(html), qint64(html.size()));
   htmlFile.close();
 
@@ -89,6 +99,7 @@ void DocumentationViewerTest::localDocumentationCanLoadRemoteScript()
   DocumentationViewer *viewer = documentationWidget.getDocumentationViewer();
   QVERIFY(viewer);
   QVERIFY(viewer->settings()->testAttribute(QWebEngineSettings::LocalContentCanAccessRemoteUrls));
+  QVERIFY(viewer->settings()->testAttribute(QWebEngineSettings::LocalContentCanAccessFileUrls));
   documentationWidget.show();
 
   QSignalSpy loadFinishedSpy(viewer, &QWebEngineView::loadFinished);
@@ -105,4 +116,13 @@ void DocumentationViewerTest::localDocumentationCanLoadRemoteScript()
   QTRY_VERIFY_WITH_TIMEOUT(callbackCalled, 5000);
   QVERIFY(scriptLoaded.toBool());
   QCOMPARE(scriptRequests, 1);
+
+  QVariant imageWidth;
+  callbackCalled = false;
+  viewer->page()->runJavaScript("document.images[0].naturalWidth", [&](const QVariant &result) {
+    imageWidth = result;
+    callbackCalled = true;
+  });
+  QTRY_VERIFY_WITH_TIMEOUT(callbackCalled, 5000);
+  QCOMPARE(imageWidth.toInt(), 4);
 }

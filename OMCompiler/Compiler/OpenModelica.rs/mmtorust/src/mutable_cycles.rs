@@ -18,8 +18,7 @@
 //!   2. `U` lies on a cycle of the type-containment graph that crosses a
 //!      cell edge — i.e. `U` can reach a `Mutable<T'>`/`Pointer<T'>` field
 //!      whose content `T'` reaches `U` again. Merely *reaching* some cell is
-//!      not enough: a dead-end `Mutable<Integer>` field (e.g. `Tpl`'s
-//!      `BT_ITER.index0`) cannot continue a cycle because its content
+//!      not enough: a dead-end `Mutable<Integer>` field cannot continue a cycle because its content
 //!      terminates. Formally: `U` is in a strongly connected component of
 //!      the containment graph that contains an edge crossing a cell.
 //! The intersection of those two sets is exactly the set of types whose

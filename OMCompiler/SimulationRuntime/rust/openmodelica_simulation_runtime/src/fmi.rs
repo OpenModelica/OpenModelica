@@ -502,7 +502,7 @@ pub extern "C" fn updateDiscreteSystem(data: *mut DATA, thread_data: *mut thread
 
         iterations += 1;
         if iterations > max_iterations {
-            crate::throw(
+            crate::raise(
                 thread_data,
                 &format!(
                     "Simulation terminated due to too many, i.e. {max_iterations}, event iterations.\n\
@@ -510,6 +510,7 @@ pub extern "C" fn updateDiscreteSystem(data: *mut DATA, thread_data: *mut thread
                      The limit of event iterations can be specified using the runtime flag '–mei=<value>'."
                 ),
             );
+            return;
         }
         relation_changed = checkRelations(data) != 0;
         discrete_changed = checkForDiscreteChanges(data, thread_data) != 0;
@@ -518,8 +519,7 @@ pub extern "C" fn updateDiscreteSystem(data: *mut DATA, thread_data: *mut thread
 }
 
 /// `function_updateRelations(data, threadData, 0)`: the relations evaluated
-/// without arming the zero crossings, under the jump buffer every model call
-/// made from a Rust frame needs.
+/// without arming the zero crossings.
 fn update_relations(data: *mut DATA, thread_data: *mut threadData_t) {
     let cb = unsafe { &*(*data).callback };
     let Some(f) = cb.function_updateRelations else { return };
@@ -613,8 +613,14 @@ pub extern "C" fn handleTimersFMI(
     leave_driver(data);
     let fired = match r {
         Ok(fired) => fired,
-        Err(e) if driver::is_model_throw(e) => crate::support::rethrow(thread_data),
-        Err(e) => crate::throw(thread_data, e),
+        Err(e) if driver::is_model_throw(e) => {
+            unsafe { crate::support::omc_error_raise(thread_data) };
+            return 0;
+        }
+        Err(e) => {
+            crate::raise(thread_data, e);
+            return 0;
+        }
     };
     let next = sync.next_time();
     if next.is_finite() {
@@ -633,7 +639,7 @@ pub extern "C" fn handleTimersFMI(
 #[unsafe(no_mangle)]
 pub extern "C" fn initializeNonlinearSystems(data: *mut DATA, thread_data: *mut threadData_t) -> c_int {
     crate::nls::initialize_nonlinear_systems(data, thread_data);
-    0
+    -(crate::support::raised(thread_data) as c_int)
 }
 
 #[unsafe(no_mangle)]
@@ -645,7 +651,7 @@ pub extern "C" fn freeNonlinearSystems(_data: *mut DATA, _thread_data: *mut thre
 #[unsafe(no_mangle)]
 pub extern "C" fn initializeLinearSystems(data: *mut DATA, thread_data: *mut threadData_t) -> c_int {
     crate::systems::initialize_linear_systems(data, thread_data);
-    0
+    -(crate::support::raised(thread_data) as c_int)
 }
 
 #[unsafe(no_mangle)]
@@ -658,7 +664,7 @@ pub extern "C" fn freeLinearSystems(_data: *mut DATA, _thread_data: *mut threadD
 #[unsafe(no_mangle)]
 pub extern "C" fn initializeMixedSystems(data: *mut DATA, thread_data: *mut threadData_t) -> c_int {
     crate::mixed::initialize_mixed_systems(data, thread_data);
-    0
+    -(crate::support::raised(thread_data) as c_int)
 }
 
 #[unsafe(no_mangle)]

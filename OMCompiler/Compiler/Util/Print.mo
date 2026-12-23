@@ -88,18 +88,6 @@ public function getString "Does not clear the buffer"
   external "C" outString = Print_getString(OpenModelica.threadData());
 end getString;
 
-public function writeBuf "Writes the buffer to a file"
-  input String filename;
-
-  external "C" Print_writeBuf(OpenModelica.threadData(), filename);
-end writeBuf;
-
-public function writeBufConvertLines
-  "Writes the print buffer to the filename, with /*#modelicaLine...*/ directives converted to #line C preprocessor macros"
-  input String filename;
-  external "C" Print_writeBufConvertLines(OpenModelica.threadData(),filename);
-end writeBufConvertLines;
-
 public function getBufLength
 "Gets the actual length of the filled space in the print buffer."
   output Integer outBufFilledLength;

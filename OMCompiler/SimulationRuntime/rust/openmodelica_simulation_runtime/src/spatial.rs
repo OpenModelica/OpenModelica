@@ -17,8 +17,8 @@ use crate::abi::*;
 
 std::thread_local! {
     /// The `threadData` of the call in progress. The shared operators report a model
-    /// error through a hook that takes only the message, and C throws out of the
-    /// model there, so the jump buffer has to be reachable from one.
+    /// error through a hook that takes only the message, and the error is raised
+    /// on it.
     static TD: Cell<*mut threadData_t> = const { Cell::new(core::ptr::null_mut()) };
 }
 
@@ -73,21 +73,21 @@ pub fn restore(data: *mut DATA, state: Option<SpatialState>) {
     }
 }
 
-/// The operators' `throwStreamPrint`, on the `threadData` the entry point below
-/// recorded. Does not return.
-fn report(msg: &str) -> ! {
-    crate::throw(TD.get(), msg)
+/// The operators' raise, on the `threadData` the entry point below recorded.
+fn report(_msg: &str) {
+    unsafe { crate::support::omc_error_raise(TD.get()) }
 }
 
-fn state(data: *mut DATA, threadData: *mut threadData_t) -> &'static mut SpatialState {
+fn state(data: *mut DATA, threadData: *mut threadData_t) -> Option<&'static mut SpatialState> {
     TD.set(threadData);
-    match unsafe { ((*(*data).simulationInfo).spatialDistributionData as *mut SpatialState).as_mut() } {
-        Some(s) => s,
-        None => crate::throw(
+    let s = unsafe { ((*(*data).simulationInfo).spatialDistributionData as *mut SpatialState).as_mut() };
+    if s.is_none() {
+        crate::raise(
             threadData,
             "a spatialDistribution() was evaluated before the operators were allocated",
-        ),
+        );
     }
+    s
 }
 
 /// The `length` leading elements of a `real_array` parameter.
@@ -107,7 +107,9 @@ pub extern "C" fn initSpatialDistribution(
 ) {
     let n = length as usize;
     let (p, v) = (reals(initialPoints, n), reals(initialValues, n));
-    state(data, threadData).init_profile(index, &p, &v);
+    if let Some(s) = state(data, threadData) {
+        s.init_profile(index, &p, &v);
+    }
 }
 
 #[unsafe(no_mangle)]
@@ -122,8 +124,9 @@ pub extern "C" fn storeSpatialDistribution(
 ) {
     let time = unsafe { (*(*(*data).localData)).timeValue };
     let initial = unsafe { (*(*data).simulationInfo).initial != 0 };
-    state(data, threadData).store(index, time, in0, in1, posX, isPositiveVelocity != 0, initial);
-    if state(data, threadData).needs_history(false) {
+    let Some(s) = state(data, threadData) else { return };
+    s.store(index, time, in0, in1, posX, isPositiveVelocity != 0, initial);
+    if s.needs_history(false) {
         unsafe { crate::support::omc_error_raise(threadData) };
     }
 }
@@ -148,7 +151,7 @@ pub extern "C" fn spatialDistribution(
     } else {
         (si.discreteCall != 0) as u32
     };
-    let s = state(data, td);
+    let Some(s) = state(data, td) else { return 0.0 };
     let time = unsafe { (**(*data).localData).timeValue };
     let (a, b) = s.value(index, time, x, positive != 0, mode);
     if s.needs_history(false) {
@@ -171,5 +174,5 @@ pub extern "C" fn spatialDistributionZeroCrossing(
 ) -> f64 {
     let si = unsafe { &*(*data).simulationInfo };
     let zc_pre = unsafe { *si.zeroCrossingsPre.add(relationIndex as usize) };
-    state(data, threadData).zc(index, posX, isPositiveVelocity != 0, zc_pre)
+    state(data, threadData).map_or(zc_pre, |s| s.zc(index, posX, isPositiveVelocity != 0, zc_pre))
 }

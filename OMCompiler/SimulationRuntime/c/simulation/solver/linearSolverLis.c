@@ -78,7 +78,7 @@ allocateLisData(int n_row, int n_col, int nz, void** voiddata)
 
   data->work = (double*) calloc(n_col,sizeof(double));
 
-  rt_ext_tp_tick(&(data->timeClock));
+  system_tick(&(data->timeClock));
 
 
   *voiddata = (void*)data;
@@ -217,7 +217,7 @@ int solveLis(DATA *data, threadData_t *threadData, int sysNumber, double* aux_x)
     err = lis_vector_set_value(LIS_INS_VALUE, i, aux_x[i], solverData->x);
   }
 
-  rt_ext_tp_tick(&(solverData->timeClock));
+  system_tick(&(solverData->timeClock));
 
   lis_matrix_set_size(solverData->A, solverData->n_row, 0);
   if (0 == systemData->method)
@@ -243,13 +243,13 @@ int solveLis(DATA *data, threadData_t *threadData, int sysNumber, double* aux_x)
       err = lis_vector_set_value(LIS_INS_VALUE, i, systemData->b[i], solverData->b);
     }
   }
-  tmpJacEvalTime = rt_ext_tp_tock(&(solverData->timeClock));
+  tmpJacEvalTime = system_tock(&(solverData->timeClock));
   systemData->jacobianTime += tmpJacEvalTime;
   infoStreamPrint(OMC_LOG_LS_V, 0, "###  %f  time to set Matrix A and vector b.", tmpJacEvalTime);
 
-  rt_ext_tp_tick(&(solverData->timeClock));
+  system_tick(&(solverData->timeClock));
   err = lis_solve(solverData->A,solverData->b,solverData->x,solverData->solver);
-  infoStreamPrint(OMC_LOG_LS_V, 0, "Solve System: %f", rt_ext_tp_tock(&(solverData->timeClock)));
+  infoStreamPrint(OMC_LOG_LS_V, 0, "Solve System: %f", system_tock(&(solverData->timeClock)));
 
   if (err){
     warningStreamPrint(OMC_LOG_LS_V, 0, "lis_solve : %s(code=%d)\n\n ", lis_returncode[err], err);

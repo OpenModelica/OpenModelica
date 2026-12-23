@@ -535,10 +535,8 @@ fn build(resources: Option<&CString>, kind: Kind, token: Option<&str>, fmi3: boo
         }
         (data, td)
     };
-    // Nothing above the importer catches a model error while the instance is set
-    // up: C's `fmi2Instantiate` runs it under `MMC_TRY_INTERNAL(globalJumpBuffer)`.
     let mut built: Result<Option<Instance<CEngine>>, String> = Ok(None);
-    let ok = crate::support::protected_global(td, || built = setup(data, td, kind, token, fmi3));
+    let ok = crate::support::checked(td, || built = setup(data, td, kind, token, fmi3));
     match built {
         Ok(Some(inst)) if ok => Ok((inst, data, td)),
         Err(msg) => Err(msg),

@@ -509,10 +509,10 @@ public
     output Integer i;
   algorithm
     i := match comp
-      case SINGLE_COMPONENT()   then BVariable.hash(comp.var) + Equation.hash(comp.eqn);
+      case SINGLE_COMPONENT()   then hashVarEqn(BVariable.hash(comp.var), comp.eqn);
       case MULTI_COMPONENT()    then Equation.hash(Slice.getT(comp.eqn));
-      case SLICED_COMPONENT()   then ComponentRef.hash(comp.var_cref) + Equation.hash(Slice.getT(comp.eqn));
-      case RESIZABLE_COMPONENT()then ComponentRef.hash(comp.var_cref) + Equation.hash(Slice.getT(comp.eqn));
+      case SLICED_COMPONENT()   then hashVarEqn(ComponentRef.hash(comp.var_cref), Slice.getT(comp.eqn));
+      case RESIZABLE_COMPONENT()then hashVarEqn(ComponentRef.hash(comp.var_cref), Slice.getT(comp.eqn));
       case GENERIC_COMPONENT()  then Equation.hash(Slice.getT(comp.eqn));
       case ENTWINED_COMPONENT() then sum(hash(sub_comp) for sub_comp in comp.entwined_slices);
       case ALGEBRAIC_LOOP()     then Tearing.hash(comp.strict);
@@ -522,6 +522,14 @@ public
       then fail();
     end match;
   end hash;
+
+  function hashVarEqn
+    "Continues the hash of the variable with the equation name. The sum of
+    both hashes is the same for x1 = f($RES_2) and x2 = f($RES_1)."
+    input Integer var_hash;
+    input Pointer<Equation> eqn;
+    output Integer i = ComponentRef.hashContinue(Equation.getEqnName(eqn), false, var_hash);
+  end hashVarEqn;
 
   function isEqual
     input StrongComponent comp1;
@@ -792,7 +800,7 @@ public
     flat_tpl_indices := listReverse(flat_tpl_indices);
   end createPseudoEntwinedIndices;
 
-  type DAEType = enumeration(UNPROCESSED, REMOVED, INNER, RESIDUAL);
+  type DAEType = enumeration(UNPROCESSED, INNER, RESIDUAL);
 
   function sortDAEModeComponents
     input output Option<array<StrongComponent>> comps;
@@ -839,6 +847,12 @@ public
       return;
     end if;
 
+    // discrete equations are inner equations, the DAE solver evaluates them at events
+    if isDiscrete(comp) and not isAlgebraicLoop(comp) then
+      inners := comp :: inners;
+      return;
+    end if;
+
     (new_residuals, dae_type) := match comp
       // single equation fully solved for single variable (not neccessarily scalar)
       case SINGLE_COMPONENT() algorithm
@@ -867,7 +881,7 @@ public
         (new_residuals, dae_type) := slicedDAEModeComponent(comp.strict.iteration_vars, comp.strict.residual_eqns, variables, uniqueIndex, slice_set);
       then (new_residuals, dae_type);
 
-      else ({}, if isDiscrete(comp) then DAEType.REMOVED else DAEType.INNER);
+      else ({}, DAEType.INNER);
     end match;
 
     if dae_type == DAEType.RESIDUAL then
@@ -957,10 +971,8 @@ public
   algorithm
     for eqn in eqns loop
       if Equation.isDiscrete(eqn) then
-        // all sub equations are discrete, remove whole equation
-        if dae_type < DAEType.INNER then
-          dae_type := DAEType.REMOVED;
-        end if;
+        // a discrete part is evaluated at events, make the whole equation inner
+        dae_type := DAEType.INNER; break;
       else
         new_eqn := Equation.createResidual(eqn, NONE(), false, true);
         if Equation.isResidual(new_eqn) then

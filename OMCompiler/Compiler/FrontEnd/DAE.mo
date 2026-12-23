@@ -493,6 +493,7 @@ uniontype StartOrigin "where the start attribute of a variable was set"
   record TYPE_CONFIDENCE
     Integer level "start set by the type, at the level where the type was determined";
   end TYPE_CONFIDENCE;
+  record INITIALIZATION_ORIGIN "no start; fixed by the initialization, not by the model" end INITIALIZATION_ORIGIN;
 end StartOrigin;
 
 public

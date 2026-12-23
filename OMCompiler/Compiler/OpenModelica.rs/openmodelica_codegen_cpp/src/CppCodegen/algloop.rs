@@ -14,7 +14,7 @@ use openmodelica_simcode_types::SimCode::{Dependency, SimEqSystem, Sparsity, Spa
 use openmodelica_simcode_types::SimCodeFunction::Context;
 use openmodelica_simcode_types::SimCodeVar::SimVar;
 use openmodelica_simcode_util::SimCodeFunctionUtil as F;
-use openmodelica_tpl::Tpl::TextWriter;
+use openmodelica_text_writer::{TextWriter, wr, write_file};
 use openmodelica_util::{Flags, System};
 
 type W = TextWriter;
@@ -147,9 +147,9 @@ impl Gen<'_> {
             };
             let mut a = self.with_buffers("");
             let cpp = a.algloop_cpp_file(eq, ctx, clock)?;
-            super::write(&format!("OMCpp{prefix}Algloop{num}.cpp"), cpp)?;
+            write_file(&format!("OMCpp{prefix}Algloop{num}.cpp"), cpp)?;
             let h = a.algloop_header_file(eq, ctx)?;
-            super::write(&format!("OMCpp{prefix}Algloop{num}.h"), h)?;
+            write_file(&format!("OMCpp{prefix}Algloop{num}.h"), h)?;
         }
         Ok(())
     }

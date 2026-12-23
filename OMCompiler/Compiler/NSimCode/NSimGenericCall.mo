@@ -408,7 +408,7 @@ public
 
     function flatIndex
       "first + zero based flat index of the current iteration, and the number of iterations.
-      The first iterator is the fastest like in the zero crossing loops of CodegenC.tpl.
+      The first iterator is the fastest like in the zero crossing loops of the C code.
       Only for literal ranges with step 1."
       input list<SimIterator> iters;
       input Integer first = 0;

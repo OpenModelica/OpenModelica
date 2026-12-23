@@ -359,7 +359,7 @@ static void wrapper_fvec_hybrj(const integer *n_p, const double* x, double* f, d
       infoStreamPrint(OMC_LOG_NLS_RES, 0, "-- begin calculating jacobian --");
 
     /* performance measurement */
-    rt_ext_tp_tick(&systemData->jacobianTimeClock);
+    system_tick(&systemData->jacobianTimeClock);
 
     /* call apropreated jacobian function */
     if(systemData->jacobianIndex != -1){
@@ -396,7 +396,7 @@ static void wrapper_fvec_hybrj(const integer *n_p, const double* x, double* f, d
       *omc_solveContinuous(data, threadData) = TRUE;
 
     /* performance measurement and statistics */
-    systemData->jacobianTime += rt_ext_tp_tock(&(systemData->jacobianTimeClock));
+    systemData->jacobianTime += system_tock(&(systemData->jacobianTimeClock));
     systemData->numberOfJEval++;
 
     break;
@@ -519,10 +519,8 @@ NLS_SOLVER_STATUS solveHybrd(DATA *data, threadData_t *threadData, NONLINEAR_SYS
 
     giveUp = 1;
 
-    /* try */
     {
       catchedError = TRUE;
-      OMC_TRY_INTERNAL(simulationJumpBuffer)
       hybrj_(wrapper_fvec_hybrj, &hybrdData->n, hybrdData->x,
           hybrdData->fvec, hybrdData->fjac, &hybrdData->ldfjac, &hybrdData->xtol,
           &hybrdData->maxfev, hybrdData->diag, &hybrdData->mode, &hybrdData->factor,
@@ -550,8 +548,6 @@ NLS_SOLVER_STATUS solveHybrd(DATA *data, threadData_t *threadData, NONLINEAR_SYS
       assertCalled = 0;
       catchedError = FALSE;
       }
-      OMC_CATCH_INTERNAL(simulationJumpBuffer)
-      /* catch */
       if (catchedError)
       {
         if (!assertMessage)
@@ -603,12 +599,8 @@ NLS_SOLVER_STATUS solveHybrd(DATA *data, threadData_t *threadData, NONLINEAR_SYS
 
         *omc_solveContinuous(data, threadData) = FALSE;
 
-        /* try */
-        OMC_TRY_INTERNAL(simulationJumpBuffer)
         wrapper_fvec_hybrj(&hybrdData->n, hybrdData->x, hybrdData->fvec, hybrdData->fjac, &hybrdData->ldfjac, &iflag, hybrdData->userData);
         if (OMC_ERROR_RAISED()) { OMC_ERROR_CLEAR(); } else { catchedError = FALSE; }
-        OMC_CATCH_INTERNAL(simulationJumpBuffer)
-        /* catch */
         if (catchedError)
         {
           warningStreamPrint(OMC_LOG_STDOUT, 0, "Non-Linear Solver try to handle a problem with a called assert.");
@@ -705,14 +697,10 @@ NLS_SOLVER_STATUS solveHybrd(DATA *data, threadData_t *threadData, NONLINEAR_SYS
       /* take the solution */
       memcpy(nlsData->nlsx, hybrdData->x, hybrdData->n*(sizeof(double)));
 
-      /* try */
       {
         catchedError = TRUE;
-        OMC_TRY_INTERNAL(simulationJumpBuffer)
         wrapper_fvec_hybrj(&hybrdData->n, hybrdData->x, hybrdData->fvec, hybrdData->fjac, &hybrdData->ldfjac, &iflag, hybrdData->userData);
         if (OMC_ERROR_RAISED()) { OMC_ERROR_CLEAR(); } else { catchedError = FALSE; }
-        OMC_CATCH_INTERNAL(simulationJumpBuffer)
-        /* catch */
         if (catchedError) {
           warningStreamPrint(OMC_LOG_STDOUT, 0, "Non-Linear Solver try to handle a problem with a called assert.");
 

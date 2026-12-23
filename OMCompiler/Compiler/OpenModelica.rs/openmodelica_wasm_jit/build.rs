@@ -464,7 +464,7 @@ fn build_native_fmu_loaders(crate_dir: &Path, out_dir: &Path) {
 }
 
 /// `(FMI platform tuple, library file name, `lib/<libdir>/omc` component)`. The
-/// libdir must agree with the `PLATFORMS` table in `CodegenWasmJit/native_fmu.rs`.
+/// libdir must agree with the `PLATFORMS` table in `openmodelica_codegen/src/Codegen/platform.rs`.
 fn loader_artifact_name(target: &str) -> Option<(String, String, String)> {
     let arch = target.split('-').next()?;
     let arch = match arch {

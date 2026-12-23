@@ -5,9 +5,8 @@ VS Code and rust-analyzer setup, where the MetaModelica modules ended up, and
 how mmtorust translates them. The rules for writing Rust here are in
 [Formatting and style](#formatting-and-style).
 
-Builds are done using cmake. It will compile its own version of Susan,
-run that to create templates, then compile an executable that creates
-the Qt API bindings using those templates.
+Builds are done using cmake. It first compiles an executable that creates the
+Qt API bindings.
 
 Once that is done, mmtorust converts all the MetaModelica code into
 Rust and starts compiling that.
@@ -136,7 +135,7 @@ How they are applied:
 
 - Never edit generated files. Your change is lost on the next build, and the
   files are not in git anyway.
-- mmtorust and susan format the code they generate with the same
+- mmtorust formats the code it generates with the same
   `rustfmt.toml`, so it looks the same as hand-written code.
   `MMTORUST_RUSTFMT=off` gives the raw generator output.
 - Generated code keeps MetaModelica naming (`camelCase` functions, `UPPER`
@@ -221,7 +220,7 @@ needs two settings:
   *artifacts* (the cdylib `OpenModelicaCompiler.dll` and the launcher
   `omc.exe`) with [`cargo-xwin`](https://github.com/rust-cross/cargo-xwin):
   clang-cl and lld-link against a cached MSVC CRT/SDK. The build *tools*
-  (mmtorust, susan, scripting_api_gen) always run on and target the host. A
+  (mmtorust, scripting_api_gen) always run on and target the host. A
   cross build requires the release profile (the dev profile's cranelift backend
   cannot target MSVC).
 - `-DCMAKE_TOOLCHAIN_FILE=OMCompiler/Compiler/OpenModelica.rs/.cmake/xwin-toolchain.cmake`

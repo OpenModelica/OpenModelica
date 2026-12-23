@@ -229,10 +229,10 @@ pub trait Ode {
     /// `checkForEvents` restores `zeroCrossings` after probing them.
     fn restore_zc(&mut self, _zc: &[f64]) {}
 
-    /// C's `MMC_TRY_INTERNAL(simulationJumpBuffer)` around the evaluations up to
-    /// [`Ode::catch_end`]: a model error in them is absorbed there instead of
-    /// reaching the caller's step, and `catch_end` reports it — as does a
-    /// nonlinear system that failed, which C's generated code throws for.
+    /// C's error check around the evaluations up to [`Ode::catch_end`]: a model
+    /// error in them is absorbed there instead of reaching the caller's step, and
+    /// `catch_end` reports it — as does a nonlinear system that failed, which C's
+    /// generated code raises an error for.
     fn catch_begin(&mut self) -> ModelCatch {
         ModelCatch::default()
     }

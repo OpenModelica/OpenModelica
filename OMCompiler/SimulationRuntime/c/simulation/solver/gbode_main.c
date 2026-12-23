@@ -87,8 +87,6 @@ extern void communicateStatus(const char *phase, double completionPercent, doubl
 int gbode_fODE(DATA *data, threadData_t *threadData, unsigned int* counter, EVAL_SELECTION* selection)
 {
   int ret = -1;
-  /* try */
-  OMC_TRY_INTERNAL(simulationJumpBuffer)
 
   if (counter)
   {
@@ -102,8 +100,6 @@ int gbode_fODE(DATA *data, threadData_t *threadData, unsigned int* counter, EVAL
   data->callback->functionODE(data, threadData);
 
   if (OMC_ERROR_RAISED()) { OMC_ERROR_CLEAR(); } else { ret = 0; }
-
-  OMC_CATCH_INTERNAL(simulationJumpBuffer)
 
   return ret;
 }

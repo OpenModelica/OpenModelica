@@ -109,7 +109,7 @@ pub use model_error::{
 /// header `[refcount][elem kind][ndims][total][dim…]`, then the flat row-major
 /// elements from the next 8-byte boundary on.
 pub mod array_abi {
-    use crate::sig::SigTy;
+    use openmodelica_external_c::SigTy;
 
     /// Every heap handle is a 4-byte `i32`.
     pub fn elem_size(elem: &SigTy) -> usize {
