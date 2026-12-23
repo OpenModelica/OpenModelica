@@ -318,17 +318,21 @@ public
 
         // only look for clock dependencies on sample functions
         case Expression.CALL() guard(Expression.isClockOrSampleFunction(exp)) algorithm
-          arg_exp := listHead(Call.arguments(exp.call));
-          signal := BClock.getSignal(arg_exp);
+          signal := BClock.getSignal(listHead(Call.arguments(exp.call)));
           if isSome(signal) then
             SOME(arg) := signal;
             if UnorderedMap.contains(arg, info.subClocks) then
               UnorderedSet.add(UnorderedMap.getSafe(arg, info.subClocks, sourceInfo()), clock_deps);
               Pointer.update(infer_ptr, SOME(arg));
             end if;
-          elseif not Expression.isCref(arg_exp) then
-            Expression.mapShallow(exp, function expClocked(info = info, clock_ptr = clock_ptr, infer_ptr = infer_ptr, failed_set = failed_set, clock_deps = clock_deps, infer_del = infer_del));
           end if;
+          () := match Call.arguments(exp.call)
+            // sample(u, c) has the clock c
+            case {_, arg_exp} guard(Type.isClock(Expression.typeOf(arg_exp))) algorithm
+              expClocked(arg_exp, info, clock_ptr, infer_ptr, failed_set, clock_deps, infer_del);
+            then ();
+            else ();
+          end match;
         then exp;
 
         // go deeper on everything else

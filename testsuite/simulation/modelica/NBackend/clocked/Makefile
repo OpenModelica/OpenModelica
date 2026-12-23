@@ -17,6 +17,7 @@ subSuperSample2.mos \
 subSample.mos \
 subSample_eq.mos \
 superSample.mos \
+sampleReference.mos \
 shiftSample.mos \
 backSample.mos \
 sampledAlias.mos \
