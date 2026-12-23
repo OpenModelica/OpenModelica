@@ -12,6 +12,7 @@ inlineAttributes15947.mos\
 ifEquationFunctionCall.mos\
 recordCallInForLoop.mos\
 inlinedFunctionAlias.mos\
+inlinedCatUnknownSize.mos\
 tupleCallInForLoop.mos\
 function_annotation_der.mos\
 function_diff.mos\

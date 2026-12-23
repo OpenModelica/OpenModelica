@@ -572,7 +572,7 @@ protected
       local
         Expression record_call;
       case (Expression.CREF(), Expression.RECORD_ELEMENT(recordExp = record_call))
-        then (BackendDAE.lowerComponentReferenceExp(Expression.fromCref(ComponentRef.rest(lhs.cref)), variables), record_call);
+        then (BackendDAE.lowerComponentReferenceExp(Expression.fromCref(ComponentRef.rest(lhs.cref)), variables, false), record_call);
       else (lhs, call);
     end match;
   end functionAliasEquation;
@@ -1172,9 +1172,12 @@ protected
     output Boolean b;
   protected
     Function fn = Call.typedFunction(call);
+    Type ty = Call.typeOf(call);
   algorithm
-    // an empty array result has no elements to solve for, the call stays where it is used
-    b := not Type.isEmptyArray(Call.typeOf(call)) and (forceReplacement(fn) or not (Function.isSpecialBuiltin(fn) or replaceException(fn)));
+    // an empty array result has no elements to solve for, the call stays where it is used.
+    // an inlined function body can have calls of unknown size, e.g. Real[:], they get no alias variable
+    b := not Type.isEmptyArray(ty) and List.all(Type.arrayDims(ty), function Dimension.isKnown(allowExp = true))
+      and (forceReplacement(fn) or not (Function.isSpecialBuiltin(fn) or replaceException(fn)));
   end checkCallReplacement;
 
   function forceReplacement
