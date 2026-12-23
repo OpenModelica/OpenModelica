@@ -1,0 +1,61 @@
+// name:     ConstantMatrix.mos
+// keywords: synchronous features, interval, firstTick, solverMethod, linear system
+// status:   correct
+//
+// Check linear systems where only interval() and firstTick() are in the matrix.
+
+loadString("
+model ConstantMatrix
+  Clock c = Clock(1, 10);
+  Real u = sample(time, c);
+  Real p, q;
+  Real res[2];
+equation
+  p + interval(u)*q = u + 1;
+  q + (if firstTick(u) then 0.5 else 0.1)*p = 2;
+  res[1] = p + 0.1*q - u - 1;
+  res[2] = q + (if u < 0.05 then 0.5 else 0.1)*p - 2;
+end ConstantMatrix;
+
+model LinearImplicitEuler
+  Clock c = Clock(Clock(1, 10), solverMethod = \"ImplicitEuler\");
+  Real u = sample(1 + time, c);
+  Real x1(start = 0, fixed = true), x2(start = 0, fixed = true);
+equation
+  der(x1) = u - x2;
+  der(x2) = x1 - x2;
+end LinearImplicitEuler;
+"); getErrorString();
+
+simulate(ConstantMatrix, stopTime = 1); getErrorString();
+max(abs(val(res[1], t)) for t in {0.01, 0.15, 0.95}) < 1e-9;
+max(abs(val(res[2], t)) for t in {0.01, 0.15, 0.95}) < 1e-9;
+{val(p, 0.95), val(q, 0.95)};
+
+simulate(LinearImplicitEuler, stopTime = 1); getErrorString();
+{val(x1, 0.95), val(x2, 0.95)}; // 1.19497, 0.41285 with (x - previous(x))/0.1 = der(x)
+
+// Result:
+// true
+// ""
+// record SimulationResult
+//     resultFile = "ConstantMatrix_res.mat",
+//     simulationOptions = "startTime = 0.0, stopTime = 1.0, numberOfIntervals = 500, tolerance = 1e-6, method = 'auto', fileNamePrefix = 'ConstantMatrix', options = '', outputFormat = 'mat', variableFilter = '.*', cflags = '', simflags = ''",
+//     messages = "LOG_SUCCESS       | info    | The initialization finished successfully without homotopy method.
+// LOG_SUCCESS       | info    | The simulation finished successfully.
+// "
+// end SimulationResult;
+// ""
+// true
+// true
+// {1.7171717171717171, 1.8282828282828283}
+// record SimulationResult
+//     resultFile = "LinearImplicitEuler_res.mat",
+//     simulationOptions = "startTime = 0.0, stopTime = 1.0, numberOfIntervals = 500, tolerance = 1e-6, method = 'auto', fileNamePrefix = 'LinearImplicitEuler', options = '', outputFormat = 'mat', variableFilter = '.*', cflags = '', simflags = ''",
+//     messages = "LOG_SUCCESS       | info    | The initialization finished successfully without homotopy method.
+// LOG_SUCCESS       | info    | The simulation finished successfully.
+// "
+// end SimulationResult;
+// ""
+// {1.1949720225666665, 0.4128515628057773}
+// endResult
