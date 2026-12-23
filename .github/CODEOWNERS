@@ -33,7 +33,6 @@
 
 # Compiler: backend
 /OMCompiler/Compiler/NBackEnd/ @kabdelhak
-/OMCompiler/Compiler/NBackEnd/Modules/2_Pre/NBEvents.mo @kabdelhak @phannebohm
 /OMCompiler/Compiler/NBackEnd/Modules/3_Post/NBEvaluation.mo @kabdelhak @phannebohm
 /OMCompiler/Compiler/BackEnd/ @adrpo
 
@@ -59,8 +58,6 @@
 # C simulation runtime
 /OMCompiler/SimulationRuntime/c/ @adrpo
 /OMCompiler/SimulationRuntime/c/simulation/eval_dep.* @phannebohm
-/OMCompiler/SimulationRuntime/c/simulation/jacobian_util.* @phannebohm
-/OMCompiler/SimulationRuntime/c/simulation/solver/events.* @phannebohm
 
 # C simulation runtime: MOO (dynamic optimization)
 /OMCompiler/SimulationRuntime/c/moo/ @linuslangenkamp
@@ -72,7 +69,7 @@
 /OMCompiler/SimulationRuntime/c/simulation/solver/sundials_* @AnHeuermann
 
 # C simulation runtime: GBODE integrator
-/OMCompiler/SimulationRuntime/c/simulation/solver/gbode* @bernhardbachmann @phannebohm @linuslangenkamp
+/OMCompiler/SimulationRuntime/c/simulation/solver/gbode* @bernhardbachmann @linuslangenkamp
 
 # C++ simulation runtime
 # /OMCompiler/SimulationRuntime/cpp/
