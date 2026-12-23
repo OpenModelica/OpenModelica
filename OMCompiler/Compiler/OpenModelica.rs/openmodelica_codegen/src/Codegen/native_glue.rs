@@ -930,7 +930,7 @@ fn dae_var_dims(sv: &SimCodeVar::SimVar) -> Result<Vec<u32>> {
 /// residuals, `evaluateDAEResiduals` and `initializeDAEmodeData`.
 fn dae_functions(dae: &SimCode::DaeModeData, prefix: &str, state: &State, done: &HashSet<i32>) -> Option<Vec<Work>> {
     use super::equations::eq_attr_of;
-    use super::native::lower_one;
+    use super::native::{emit_model_call, lower_one};
     use crate::Codegen::lower::Neg;
     use abi::DAEMODE_DATA as D;
     use openmodelica_backend_types::BackendDAE::EquationKind;
@@ -942,7 +942,7 @@ fn dae_functions(dae: &SimCode::DaeModeData, prefix: &str, state: &State, done: 
     // `equationNames_` of `contextDAEmode`: an equation without attributes
     // keeps the stages of the one before.
     let mut stages = 15;
-    let mut calls = Vec::new();
+    let mut equations = Vec::new();
     for eq in lst(&dae.daeEquations).flat_map(|part| lst(part)) {
         if matches!(&**eq, SimCode::SimEqSystem::SES_ALGORITHM { statements, .. } if statements.is_empty()) {
             continue;
@@ -957,8 +957,11 @@ fn dae_functions(dae: &SimCode::DaeModeData, prefix: &str, state: &State, done: 
             discrete = matches!(attr.kind, EquationKind::DISCRETE_EQUATION);
         }
         let index = general_index(eq)?;
-        calls.push((index, stages, discrete));
-        if done.contains(&index) {
+        let is_done = done.contains(&index);
+        // The integrator needs the dynamic stage far more often than the others.
+        let inline = !is_done && stages & 1 != 0 && matches!(&**eq, SimCode::SimEqSystem::SES_SIMPLE_ASSIGN { .. });
+        equations.push(((stages, discrete), index, inline.then_some(eq)));
+        if is_done || inline {
             continue;
         }
         let mut ctx = FnCtx::new_native(sim.clone());
@@ -971,62 +974,70 @@ fn dae_functions(dae: &SimCode::DaeModeData, prefix: &str, state: &State, done: 
         )));
     }
 
-    // `evaluateDAEResiduals(data, threadData, currentEvalStage)`; with more
-    // equations than a split function has ops / 16, in functions that it calls.
+    // `evaluateDAEResiduals(data, threadData, currentEvalStage)`, in parts.
     const SIM_TIMER_DAE: i32 = 15;
-    let part_size = (crate::Codegen::lower::c_systems::split_ops() / 16).max(1);
     const PARAMS: [VTy; 3] = [VTy::Ptr, VTy::Ptr, VTy::I32];
-    let emit_calls = |b: &mut Body, calls: &[(i32, i32, bool)]| {
-        let not_discrete = b.local(VTy::I32);
-        b.op(I::LocalGet(2));
-        b.op(Op::CSymbol("EVAL_DISCRETE"));
-        b.op(I::I32Load(mem_arg(0, 2)));
-        b.op(I::I32Ne);
-        b.op(I::LocalSet(not_discrete));
+    let part_ops = crate::Codegen::lower::c_systems::split_ops() / 16;
+    let mut parts = Vec::new();
+    let mut rest = &equations[..];
+    while !rest.is_empty() {
+        let mut ctx = FnCtx::new_native_params(sim.clone(), PARAMS.len() as u32);
+        let not_discrete = ctx.alloc_temp(VTy::I32);
+        ctx.emit(I::LocalGet(2));
+        ctx.emit(Op::CSymbol("EVAL_DISCRETE"));
+        ctx.emit(I::I32Load(mem_arg(0, 2)));
+        ctx.emit(I::I32Ne);
+        ctx.emit(I::LocalSet(not_discrete));
         // One test for equations with the same stages: most of them are skipped.
-        for same in calls.chunk_by(|a, b| (a.1, a.2) == (b.1, b.2)) {
-            let (_, stages, discrete) = same[0];
-            // `(evalStages & currentEvalStage) && !((currentEvalStage != EVAL_DISCRETE) ? discrete : 0)`
-            b.op(I::I32Const(stages));
-            b.op(I::LocalGet(2));
-            b.op(I::I32And);
-            b.op(I::I32Const(0));
-            b.op(I::I32Ne);
-            if discrete {
-                b.op(I::LocalGet(not_discrete));
-                b.op(I::I32Eqz);
-                b.op(I::I32And);
+        let mut open = None;
+        while let [(when, index, inline), tail @ ..] = rest
+            && (open.is_none() || ctx.instr_len() < part_ops)
+        {
+            if open != Some(*when) {
+                if open.replace(*when).is_some() {
+                    ctx.emit(I::End);
+                }
+                // `(evalStages & currentEvalStage) && !((currentEvalStage != EVAL_DISCRETE) ? discrete : 0)`
+                let (stages, discrete) = *when;
+                ctx.emit(I::I32Const(stages));
+                ctx.emit(I::LocalGet(2));
+                ctx.emit(I::I32And);
+                ctx.emit(I::I32Const(0));
+                ctx.emit(I::I32Ne);
+                if discrete {
+                    ctx.emit(I::LocalGet(not_discrete));
+                    ctx.emit(I::I32Eqz);
+                    ctx.emit(I::I32And);
+                }
+                ctx.emit(I::If(we::BlockType::Empty));
             }
-            b.op(I::If(we::BlockType::Empty));
-            for (index, ..) in same {
-                b.call_model(format!("{prefix}_eqFunction_{index}"));
+            match inline {
+                Some(eq) => {
+                    ctx.assume_unchecked();
+                    noted(lower_one(&mut ctx, eq, *index))?;
+                }
+                None => emit_model_call(&mut ctx, format!("{prefix}_eqFunction_{index}")),
             }
-            b.op(I::End);
+            rest = tail;
         }
-    };
-    let parts: Vec<&[(i32, i32, bool)]> = calls.chunks(part_size).collect();
-    let part_fn = |k: usize| format!("{prefix}_evaluateDAEResiduals_part{k}");
-    if parts.len() > 1 {
-        for (k, part) in parts.iter().enumerate() {
-            let mut b = Body::new(&PARAMS);
-            emit_calls(&mut b, part);
-            work.push(b.job(part_fn(k), None));
-        }
+        ctx.emit(I::End);
+        let (locals, ops) = ctx.finish_native();
+        let name = format!("{prefix}_evaluateDAEResiduals_part{}", parts.len());
+        parts.push(name.clone());
+        work.push(Work::Function(Job {
+            params: PARAMS.to_vec(),
+            ..Job::equation(name, locals, ops)
+        }));
     }
     let mut b = Body::new(&PARAMS);
     let info = b.simulation_info();
     b.count(info, c_offset!(abi::SIMULATION_INFO, callStatistics.functionEvalDAE));
     b.timer("rt_tick", SIM_TIMER_DAE, None);
-    match parts.len() {
-        0 | 1 => emit_calls(&mut b, &calls),
-        _ => {
-            for k in 0..parts.len() {
-                for param in 0..PARAMS.len() as u32 {
-                    b.op(I::LocalGet(param));
-                }
-                b.call(part_fn(k), &PARAMS, None);
-            }
+    for part in parts {
+        for param in 0..PARAMS.len() as u32 {
+            b.op(I::LocalGet(param));
         }
+        b.call(part, &PARAMS, None);
     }
     b.timer("rt_accumulate", SIM_TIMER_DAE, Some(VTy::F64));
     b.op(I::I32Const(0));

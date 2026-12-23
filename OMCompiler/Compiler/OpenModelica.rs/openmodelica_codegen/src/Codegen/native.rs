@@ -1084,9 +1084,8 @@ pub(super) fn emit_error_return(ctx: &mut FnCtx) {
     ctx.emit(we::Instruction::End);
 }
 
-/// A call of a function `void callee(DATA*, threadData_t*)`, as the C templates
-/// call an equation function.
-fn emit_call(ctx: &mut FnCtx, callee: String) {
+/// `callee(data, threadData);`
+pub(super) fn emit_model_call(ctx: &mut FnCtx, callee: String) {
     ctx.emit(we::Instruction::LocalGet(0));
     ctx.emit(we::Instruction::LocalGet(1));
     ctx.emit(Op::CCall(Arc::new(CFn {
@@ -1095,6 +1094,11 @@ fn emit_call(ctx: &mut FnCtx, callee: String) {
         result: None,
         agg: None,
     })));
+}
+
+/// [`emit_model_call`] as the C templates call an equation function.
+fn emit_call(ctx: &mut FnCtx, callee: String) {
+    emit_model_call(ctx, callee);
     emit_error_return(ctx);
 }
 

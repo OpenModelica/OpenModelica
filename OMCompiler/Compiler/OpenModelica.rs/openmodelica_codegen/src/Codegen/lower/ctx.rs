@@ -540,6 +540,11 @@ impl FnCtx {
         self.ctrl_depth
     }
 
+    /// The code before may have raised an error, as at the start of a function.
+    pub(crate) fn assume_unchecked(&mut self) {
+        self.checks.unchecked = true;
+    }
+
     /// Emit an unconditional branch to the structured-control frame that was open
     /// at `target_level` (a recorded `ctrl_depth`). `br 0` is the innermost frame.
     pub(super) fn branch_to(&mut self, target_level: u32) {
