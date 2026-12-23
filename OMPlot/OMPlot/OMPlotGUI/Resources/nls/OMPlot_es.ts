@@ -101,7 +101,15 @@
         <translation type="unfinished"></translation>
     </message>
     <message>
+        <source>Copy to Clipboard</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
         <source>Save</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Shift+Click or %1</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
