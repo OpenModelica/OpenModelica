@@ -4,7 +4,9 @@
 //
 // Conversions of a library that the package manager did not install: the
 // versions it converts from, a hint when a class uses one of them, a
-// conversion through a noneFromVersion step, and one with only that step.
+// conversion through a noneFromVersion step, and one with only that step. A
+// script goes before noneFromVersion (1.1.0) and before a conversion that is not
+// supported (1.2.0), which is an error if there is no other way (1.3.0).
 //
 
 setModelicaPath("libs/");
@@ -32,17 +34,48 @@ loadString("
 convertPackageToLibrary(UsesCompatible, convlib, "2.1.0");
 getErrorString();
 list(UsesCompatible);
+
+loadString("
+  model Uses110
+    convlib.OldReal x;
+    annotation(uses(convlib(version = \"1.1.0\")));
+  end Uses110;
+", uses=false);
+convertPackageToLibrary(Uses110, convlib, "2.1.0");
+getErrorString();
+list(Uses110);
+
+loadString("
+  model Uses120
+    convlib.OldReal x;
+    annotation(uses(convlib(version = \"1.2.0\")));
+  end Uses120;
+", uses=false);
+convertPackageToLibrary(Uses120, convlib, "2.1.0");
+getErrorString();
+list(Uses120);
+
+loadString("
+  model Uses130
+    convlib.OldReal x;
+    annotation(uses(convlib(version = \"1.3.0\")));
+  end Uses130;
+", uses=false);
+convertPackageToLibrary(Uses130, convlib, "2.1.0");
+getErrorString();
+list(Uses130);
 // Result:
 // true
 // {"2.1.0"}
-// {"1.0.0"}
+// {"1.0.0", "1.1.0", "1.2.0"}
 // ""
 // true
 // "Notification: UsesOld uses convlib 1.0.0, which is not available, but convlib 2.1.0 has a conversion from it. Use convertPackageToLibrary(UsesOld, convlib, \"2.1.0\") to convert UsesOld.
 // Notification: Automatically loaded package convlib 2.1.0 due to uses annotation from UsesOld.
 // "
 // true
-// ""
+// "[openmodelica/conversion/libs/convlib 2.1.0/package.mo:11:51-11:112:writable] Warning: Conversion-annotation contains unknown element: change.
+// "
 // "model UsesOld
 //   convlib.NewReal x;
 //   annotation(
@@ -50,10 +83,39 @@ list(UsesCompatible);
 // end UsesOld;"
 // true
 // true
-// ""
+// "[openmodelica/conversion/libs/convlib 2.1.0/package.mo:11:51-11:112:writable] Warning: Conversion-annotation contains unknown element: change.
+// "
 // "model UsesCompatible
 //   convlib.NewReal x;
 //   annotation(
 //     uses(convlib(version = \"2.1.0\")));
 // end UsesCompatible;"
+// true
+// true
+// "[openmodelica/conversion/libs/convlib 2.1.0/package.mo:11:51-11:112:writable] Warning: Conversion-annotation contains unknown element: change.
+// "
+// "model Uses110
+//   convlib.NewReal x;
+//   annotation(
+//     uses(convlib(version = \"2.1.0\")));
+// end Uses110;"
+// true
+// true
+// "[openmodelica/conversion/libs/convlib 2.1.0/package.mo:11:51-11:112:writable] Warning: Conversion-annotation contains unknown element: change.
+// "
+// "model Uses120
+//   convlib.NewReal x;
+//   annotation(
+//     uses(convlib(version = \"2.1.0\")));
+// end Uses120;"
+// true
+// false
+// "[openmodelica/conversion/libs/convlib 2.1.0/package.mo:11:51-11:112:writable] Warning: Conversion-annotation contains unknown element: change.
+// Error: No compatible conversion script for converting from convlib 1.3.0 to 2.1.0 could be found.
+// "
+// "model Uses130
+//   convlib.OldReal x;
+//   annotation(
+//     uses(convlib(version = \"1.3.0\")));
+// end Uses130;"
 // endResult

@@ -630,7 +630,20 @@ impl W {
                 self.sc_modifier(m, o)
             }
             m @ SCode::Mod::REDECL { .. } => self.sc_redeclare(m, o),
-            _ => Ok(()),
+            SCode::Mod::BREAK_COMPONENT { .. } => {
+                self.text("break ");
+                self.s(&sm.ident);
+                Ok(())
+            }
+            SCode::Mod::BREAK_CONNECT { lhs, rhs, .. } => {
+                self.text("break connect(");
+                self.cref(lhs)?;
+                self.text(", ");
+                self.cref(rhs)?;
+                self.text(")");
+                Ok(())
+            }
+            SCode::Mod::NOMOD => Ok(()),
         }
     }
 

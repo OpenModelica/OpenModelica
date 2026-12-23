@@ -359,7 +359,7 @@ static void wrapper_fvec_hybrj(const integer *n_p, const double* x, double* f, d
       infoStreamPrint(OMC_LOG_NLS_RES, 0, "-- begin calculating jacobian --");
 
     /* performance measurement */
-    rt_ext_tp_tick(&systemData->jacobianTimeClock);
+    system_tick(&systemData->jacobianTimeClock);
 
     /* call apropreated jacobian function */
     if(systemData->jacobianIndex != -1){
@@ -396,7 +396,7 @@ static void wrapper_fvec_hybrj(const integer *n_p, const double* x, double* f, d
       *omc_solveContinuous(data, threadData) = TRUE;
 
     /* performance measurement and statistics */
-    systemData->jacobianTime += rt_ext_tp_tock(&(systemData->jacobianTimeClock));
+    systemData->jacobianTime += system_tock(&(systemData->jacobianTimeClock));
     systemData->numberOfJEval++;
 
     break;

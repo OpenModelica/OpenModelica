@@ -7,7 +7,8 @@
 // C when compiled to native code: an input of a record without components,
 // a tuple output into an element of a matrix, a function value that keeps
 // an external object, a constant table without rows, String variables that are
-// compared, passed and concatenated, and calls that use some of the outputs.
+// compared, passed and concatenated, calls that use some of the outputs, and
+// powers with exponents that are multiples of 1/4, literal or of a table.
 //
 
 loadModel(Modelica, {"4.1.0"}); getErrorString();
@@ -132,6 +133,23 @@ algorithm
   y := y + z[1] + 10*p.y[2] + (if s == \"n2\" then 100 else 0);
 end NativeFunSome;
 
+function NativeFunPowers
+  input Real x;
+  output Integer good = 0;
+protected
+  Real n[:] = {1.0, 1.5, -2.0, 7.0, 0.25, -7.5, 8.0, 9.0, -8.0, 0.0, 2.3};
+algorithm
+  for i in 1:size(n, 1) loop
+    good := good + (if abs(x^n[i]*exp(-n[i]*log(x)) - 1) < 1e-13 then 1 else 0);
+  end for;
+  good := good + (if abs(x^n[4]/x^7.0 - 1) < 1e-14 and (-x)^n[4] == -x^n[4] then 100 else 0);
+  good := good + (if abs(x^n[9]/x^(-8.0) - 1) < 1e-14 and x^n[10] == 1 then 1000 else 0);
+  good := good + (if (x - x)^n[7] == 0 and (-x)^n[1] == -x then 10000 else 0);
+  good := good + (if abs(x^5.0/(x*x*x*x*x) - 1) < 1e-14 then 100000 else 0);
+  good := good + (if abs(x^n[2]/(x*sqrt(x)) - 1) < 1e-14 and abs(x^n[5]/sqrt(sqrt(x)) - 1) < 1e-14
+    and abs(x^n[6]*x^7.0*sqrt(x) - 1) < 1e-14 then 1000000 else 0);
+end NativeFunPowers;
+
 model NativeFunModel
   parameter NativeFunObj obj = NativeFunObj(2);
   Real s = NativeFunScale(time, NativeFunEmpty());
@@ -139,6 +157,7 @@ model NativeFunModel
   Real r = Modelica.Math.Nonlinear.solveOneNonlinearEquation(function NativeFunResidual(offset = 1 + time, obj = obj), 0, 2);
   Real t = NativeFunTable(time);
   Real m = NativeFunSome({time, 1});
+  Real p = NativeFunPowers(1.7 + time);
   parameter String name = \"ab\";
   String joined(start = \"\", fixed = true);
   Integer hits(start = 0, fixed = true);
@@ -158,6 +177,7 @@ val(r, 0.5);
 val(t, 1.0);
 val(hits, 1.0);
 val(m, 1.0);
+val(p, 0.5);
 
 // Result:
 // true
@@ -179,4 +199,5 @@ val(m, 1.0);
 // 4.0
 // 11.0
 // 134.0
+// 1111111.0
 // endResult

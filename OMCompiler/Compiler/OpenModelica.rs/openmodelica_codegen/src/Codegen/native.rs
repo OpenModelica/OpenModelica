@@ -323,6 +323,11 @@ fn compile_for(
         .map(|eq| (eq, CContext::Simulation, None))
         .chain(lst(&sim_code.startValueEquations).map(|eq| (eq, CContext::Other, None)))
         .chain(clocked);
+    let once = if has_once() {
+        run_once(sim_code)
+    } else {
+        HashSet::default()
+    };
     let mut seen: HashSet<i32> = HashSet::default();
     let mut declined: Declined = Default::default();
     let mut eq_missing = Vec::new();
@@ -421,6 +426,10 @@ fn compile_for(
                     })
                     .map(|jobs| Work::Group(index, with_closures(jobs))),
                 E::SES_NONLINEAR { nlSystem, .. } => lower_nonlinear(&system_sim(), prefix, nlSystem, Torn::No)
+                    .and_then(|mut jobs| {
+                        jobs.extend(lower_residual_column(&system_sim(), prefix, nlSystem, &state.sim_code)?);
+                        Ok(jobs)
+                    })
                     .map(|jobs| Work::Group(index, with_closures(jobs))),
                 E::SES_LINEAR {
                     lSystem,
@@ -462,7 +471,12 @@ fn compile_for(
                     if context == CContext::Simulation {
                         lowered.insert(index, eq.clone());
                     }
-                    Some(work)
+                    Some(match work {
+                        Work::Group(_, jobs) if once.contains(&index) && jobs.iter().all(|job| !job.has_loop()) => {
+                            Work::Once(index, jobs)
+                        }
+                        work => work,
+                    })
                 }
                 Err(why) => {
                     let why = decline_key(why);
@@ -541,6 +555,59 @@ fn compile_for(
     native.objects.extend(glue.objects);
     native.missing = missing_parts(eq_missing, fn_missing);
     Ok(native)
+}
+
+/// Whether [`Work::Once`] saves time: with -O3 everything is optimized.
+fn has_once() -> bool {
+    #[cfg(feature = "llvm")]
+    return matches!(NATIVE_TARGET.get(), Target::Llvm) && (1..=2).contains(&super::machine::current().opt);
+    #[cfg(not(feature = "llvm"))]
+    false
+}
+
+/// The equations that only the initialization calls, outside of the equation
+/// systems: LLVM optimizes them for longer than they run.
+fn run_once(sim_code: &SimCode::SimCode) -> HashSet<i32> {
+    use super::native_glue::general_index;
+    use SimCode::SimEqSystem as E;
+    let mut once: HashSet<i32> = [
+        &sim_code.initialEquations,
+        &sim_code.initialEquations_lambda0,
+        &sim_code.removedInitialEquations,
+        &sim_code.parameterEquations,
+        &sim_code.startValueEquations,
+    ]
+    .into_iter()
+    .flat_map(lst)
+    .filter(|eq| {
+        !matches!(
+            &***eq,
+            E::SES_NONLINEAR { .. } | E::SES_LINEAR { .. } | E::SES_MIXED { .. }
+        )
+    })
+    .filter_map(|eq| general_index(eq))
+    .collect();
+    let dae = sim_code.daeModeData.iter().flat_map(|dae| lst(&dae.daeEquations));
+    let clocked = lst(&sim_code.clockedPartitions)
+        .flat_map(|partition| lst(&partition.subPartitions))
+        .flat_map(|sub| [&sub.equations, &sub.removedEquations]);
+    let simulation = [
+        &sim_code.allEquations,
+        &sim_code.removedEquations,
+        &sim_code.algorithmAndEquationAsserts,
+        &sim_code.localKnownVars,
+    ];
+    let lists = simulation
+        .into_iter()
+        .chain(lst(&sim_code.odeEquations))
+        .chain(lst(&sim_code.algebraicEquations))
+        .chain(dae)
+        .chain(clocked);
+    // An alias there can call an equation of the initialization.
+    for index in lists.flat_map(lst).filter_map(|eq| general_index(eq)) {
+        once.remove(&index);
+    }
+    once
 }
 
 /// What the model cannot be compiled without; empty when it is all lowered.
@@ -1122,8 +1189,8 @@ pub(super) fn spec_work(state: &State, prefix: &str, spec: Spec) -> Work {
     Work::Function(Job::equation(name, body.0, body.1))
 }
 
-/// `eq` and the equations inside it that the C templates emit as equation
-/// functions of their own, in the same context.
+/// `eq` and the equations inside it that need equation functions of their own, in
+/// the same context.
 fn with_nested<'a>(
     eq: &'a metamodelica::Ref<SimCode::SimEqSystem>,
     out: &mut Vec<&'a metamodelica::Ref<SimCode::SimEqSystem>>,
@@ -1136,7 +1203,8 @@ fn with_nested<'a>(
             alternativeTearing,
             ..
         } => {
-            for inner in lst(&nlSystem.eqs).chain(alternativeTearing.iter().flat_map(|alt| lst(&alt.eqs))) {
+            let eqs = lst(&nlSystem.eqs).chain(alternativeTearing.iter().flat_map(|alt| lst(&alt.eqs)));
+            for inner in eqs.filter(|eq| !in_residual(eq)) {
                 with_nested(inner, out);
             }
         }
@@ -1146,7 +1214,8 @@ fn with_nested<'a>(
             alternativeTearing,
             ..
         } => {
-            for inner in lst(&lSystem.residual).chain(alternativeTearing.iter().flat_map(|alt| lst(&alt.residual))) {
+            let eqs = lst(&lSystem.residual).chain(alternativeTearing.iter().flat_map(|alt| lst(&alt.residual)));
+            for inner in eqs.filter(|eq| !in_residual(eq)) {
                 with_nested(inner, out);
             }
         }
@@ -1209,6 +1278,13 @@ impl Job {
             ops,
             agg: None,
         }
+    }
+
+    /// Whether the function can run some of its code more than once.
+    fn has_loop(&self) -> bool {
+        self.ops
+            .iter()
+            .any(|op| matches!(op, Op::Wasm(we::Instruction::Loop(_))))
     }
 
     /// The functions of `split`, with `params` pointer parameters.
@@ -1319,11 +1395,17 @@ fn emit_system_equations(
     )
 }
 
+/// Whether the residual function has the code of this inner equation of a system.
+/// Nothing calls a function of the equation then.
+pub(super) fn in_residual(eq: &SimCode::SimEqSystem) -> bool {
+    matches!(eq, SimCode::SimEqSystem::SES_SIMPLE_ASSIGN { .. })
+}
+
 /// One of [`emit_system_equations`].
 fn emit_system_equation(ctx: &mut FnCtx, prefix: &str, eq: &metamodelica::Ref<SimCode::SimEqSystem>) -> Result<()> {
     use crate::Codegen::lower::c_systems;
     let index = eq_index_of(eq);
-    if !matches!(&**eq, SimCode::SimEqSystem::SES_SIMPLE_ASSIGN { .. }) {
+    if !in_residual(eq) {
         return c_systems::emit_equation_calls(ctx, &[format!("{prefix}_eqFunction_{index}")]);
     }
     let from = ctx.instr_len();
@@ -1646,6 +1728,48 @@ fn lower_nonlinear(sim: &SimCtx, prefix: &str, nls: &SimCode::NonlinearSystem, t
     Ok(jobs)
 }
 
+/// `residualFuncColumn<index>` and its body, if the system has it.
+fn lower_residual_column(
+    sim: &SimCtx,
+    prefix: &str,
+    nls: &SimCode::NonlinearSystem,
+    sim_code: &metamodelica::Ref<SimCode::SimCode>,
+) -> Result<Vec<Job>> {
+    use crate::Codegen::lower::c_systems;
+    use openmodelica_codegen_util::SimCodeCodegenUtil;
+    let Some(groups) = SimCodeCodegenUtil::residual_column_groups(nls, sim_code)? else {
+        return Ok(Vec::new());
+    };
+    let index = nls.index;
+    let crefs: Vec<metamodelica::Ref<DAE::ComponentRef>> = lst(&nls.crefs).cloned().collect();
+    let (eqs, residuals) = system_parts(&nls.eqs, false)?;
+    let inner: Vec<_> = eqs
+        .iter()
+        .filter_map(|eq| match &**eq {
+            SimCode::SimEqSystem::SES_SIMPLE_ASSIGN { cref, .. } => Some(cref.clone()),
+            _ => None,
+        })
+        .collect();
+    let mut ctx = FnCtx::new_native_params(sim.clone(), c_systems::RESIDUAL_COLUMN_PARAMS as u32);
+    let equation = |ctx: &mut FnCtx, k: usize| emit_system_equation(ctx, prefix, &eqs[k]);
+    c_systems::emit_residual_column(&mut ctx, index, &groups, &crefs, &inner, equation, &residuals)?;
+    let (locals, ops) = ctx.finish_native();
+    let body = format!("{prefix}_residualFuncColumn{index}_body");
+    let entry = c_systems::residual_column_entry(body.clone());
+    let job = |name: String, params: usize, locals, ops| Job {
+        name,
+        params: vec![VTy::Ptr; params],
+        result: None,
+        locals,
+        ops,
+        agg: None,
+    };
+    Ok(vec![
+        job(body, c_systems::RESIDUAL_COLUMN_PARAMS, locals, ops),
+        job(format!("residualFuncColumn{index}"), 4, Vec::new(), entry),
+    ])
+}
+
 #[derive(Default)]
 struct Compiled {
     /// The equations whose functions compiled.
@@ -1663,6 +1787,18 @@ struct Compiled {
 }
 
 impl Compiled {
+    fn merge(&mut self, other: Compiled) {
+        self.done.extend(other.done);
+        self.failed.extend(other.failed);
+        self.objects.extend(other.objects);
+        self.unwritten.extend(other.unwritten);
+        self.defined += other.defined;
+        self.busy += other.busy;
+        for (why, n) in other.declined {
+            *self.declined.entry(why).or_default() += n;
+        }
+    }
+
     /// Fails if a file could not be written, and keeps its name for [`compile`].
     fn written(self) -> Result<Compiled> {
         if self.unwritten.is_empty() {
@@ -1677,6 +1813,8 @@ pub(super) enum Work {
     Function(Job),
     /// The functions of the equation with this index: all or none.
     Group(i32, Vec<Job>),
+    /// The same for functions that run once: compiled as with -O0.
+    Once(i32, Vec<Job>),
     /// Data with this name and size: zero but for these fields at their
     /// offsets; writable or constant.
     Struct(String, usize, Vec<(usize, Field)>, bool),
@@ -1688,6 +1826,7 @@ impl Work {
         match self {
             Work::Function(job) => job.ops.len(),
             Work::Group(_, jobs) => jobs.iter().map(|j| j.ops.len()).sum(),
+            Work::Once(_, jobs) => jobs.iter().map(|j| j.ops.len()).sum::<usize>() / 8,
             Work::Struct(_, _, fields, _) => fields.len(),
         }
     }
@@ -1727,6 +1866,7 @@ fn run_workers_with(
             ext: "",
             #[cfg(feature = "llvm")]
             ops: 0,
+            once: None,
             made: Compiled::default(),
         };
         produce(&mut |j| w.compile(j));
@@ -1792,16 +1932,7 @@ fn run_workers_with(
     };
     let mut all = Compiled::default();
     for r in results {
-        let c = r?;
-        all.done.extend(c.done);
-        all.failed.extend(c.failed);
-        all.objects.extend(c.objects);
-        all.unwritten.extend(c.unwritten);
-        all.defined += c.defined;
-        all.busy += c.busy;
-        for (why, n) in c.declined {
-            *all.declined.entry(why).or_default() += n;
-        }
+        all.merge(r?);
     }
     all.written()
 }
@@ -1876,10 +2007,38 @@ struct Worker {
     ext: &'static str,
     #[cfg(feature = "llvm")]
     ops: usize,
+    /// For [`Work::Once`].
+    once: Option<Box<Worker>>,
     made: Compiled,
 }
 
 impl Worker {
+    /// [`Work::Once`] in files of its own.
+    fn compile_once(&mut self, index: i32, jobs: Vec<Job>) {
+        let work = Work::Group(index, jobs);
+        #[cfg(feature = "llvm")]
+        {
+            let machine = super::machine::Machine {
+                opt: 0,
+                ..super::machine::current()
+            };
+            let (once, stem) = (&mut self.once, &self.stem);
+            super::machine::with_machine(machine, || {
+                if once.is_none() {
+                    *once = Worker::new(stem, format!("{stem}_once"), Target::Llvm)
+                        .ok()
+                        .map(Box::new);
+                }
+                match once {
+                    Some(worker) => worker.compile(work),
+                    None => self.made.failed.push((index, "no LLVM module".into())),
+                }
+            });
+        }
+        #[cfg(not(feature = "llvm"))]
+        self.compile(work);
+    }
+
     /// A worker for the object files `<stem>*`, or for its C source.
     #[cfg(feature = "native")]
     fn new(prefix: &str, stem: String, target: Target) -> Result<Self> {
@@ -1903,6 +2062,7 @@ impl Worker {
             ext,
             #[cfg(feature = "llvm")]
             ops: 0,
+            once: None,
             made: Compiled::default(),
         })
     }
@@ -1912,7 +2072,11 @@ impl Worker {
         Err("this omc build has neither cranelift nor C.new")
     }
 
-    fn compile(&mut self, mut work: Work) {
+    fn compile(&mut self, work: Work) {
+        let mut work = match work {
+            Work::Once(index, jobs) => return self.compile_once(index, jobs),
+            work => work,
+        };
         let t = openmodelica_wasi::Instant::now();
         let data_off = crate::Codegen::lower::c_arrays::data_off();
         let prepare = |job: &mut Job| {
@@ -1921,13 +2085,13 @@ impl Worker {
         };
         match &mut work {
             Work::Function(job) => prepare(job),
-            Work::Group(_, jobs) => jobs.iter_mut().for_each(prepare),
+            Work::Group(_, jobs) | Work::Once(_, jobs) => jobs.iter_mut().for_each(prepare),
             Work::Struct(..) => {}
         }
         if std::env::var("OMC_NATIVE_STATS").is_ok_and(|v| v == "2") {
             let jobs: Vec<&Job> = match &work {
                 Work::Function(job) => vec![job],
-                Work::Group(_, jobs) => jobs.iter().collect(),
+                Work::Group(_, jobs) | Work::Once(_, jobs) => jobs.iter().collect(),
                 Work::Struct(..) => Vec::new(),
             };
             for job in jobs.into_iter().filter(|j| j.ops.len() > 100_000) {
@@ -1946,7 +2110,7 @@ impl Worker {
         }
         let (defined, index) = match &work {
             Work::Function(job) => (self.module.define(&[parts(job)]), None),
-            Work::Group(index, jobs) => (
+            Work::Group(index, jobs) | Work::Once(index, jobs) => (
                 self.module.define(&jobs.iter().map(parts).collect::<Vec<_>>()),
                 Some(*index),
             ),
@@ -1960,7 +2124,7 @@ impl Worker {
                 self.made.done.extend(index);
             }
             Err(why) => match &work {
-                Work::Group(index, _) => self.made.failed.push((*index, decline_key(why))),
+                Work::Group(index, _) | Work::Once(index, _) => self.made.failed.push((*index, decline_key(why))),
                 Work::Function(job) => {
                     let key = format!("{}: {}", decline_key(why), job.name);
                     *self.made.declined.entry(key).or_default() += 1
@@ -2008,6 +2172,13 @@ impl Worker {
     }
 
     fn finish(mut self) -> Result<Compiled> {
+        if let Some(once) = self.once.take() {
+            let made = once.finish()?;
+            // `defined` and `objects` count the files of this worker.
+            let mut all = self.finish()?;
+            all.merge(made);
+            return Ok(all);
+        }
         let t = openmodelica_wasi::Instant::now();
         #[cfg(feature = "native")]
         if self.made.defined != 0 {

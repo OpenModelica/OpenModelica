@@ -286,6 +286,20 @@ static inline void relationhysteresisZC(DATA* data, modelica_boolean* res, doubl
 
 DLLDataDirection extern int measure_time_flag;
 
+/* Measure the time spent in the linear and nonlinear systems. Off unless the
+ * output shows it: for small systems the clock calls take a large part of it. */
+DLLDataDirection extern int measure_system_time;
+
+static inline void system_tick(rtclock_t *clock)
+{
+  if (measure_system_time) rt_ext_tp_tick(clock);
+}
+
+static inline double system_tock(rtclock_t *clock)
+{
+  return measure_system_time ? rt_ext_tp_tock(clock) : 0.0;
+}
+
 #ifdef __cplusplus
 }
 #endif

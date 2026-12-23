@@ -216,6 +216,31 @@ public
     end for;
   end perfectFit;
 
+  function noDerivativeInputs
+    "returns the indices of the inputs that all first order derivatives declare noDerivative"
+    input list<FunctionDerivative> derivatives;
+    output list<Integer> indices = {};
+  protected
+    Boolean first = true;
+    list<Integer> nd;
+    Integer index;
+    Condition cond;
+  algorithm
+    for fn_der in derivatives loop
+      if Expression.isEqual(fn_der.order, Expression.INTEGER(1)) then
+        nd := {};
+        for condition in fn_der.conditions loop
+          (index, _, cond) := condition;
+          if cond == Condition.NO_DERIVATIVE then
+            nd := index :: nd;
+          end if;
+        end for;
+        indices := if first then nd else list(i for i guard listMember(i, nd) in indices);
+        first := false;
+      end if;
+    end for;
+  end noDerivativeInputs;
+
   function conditionsFromMap
     input UnorderedMap<String, Boolean> interface_map;
     output list<tuple<Integer, String, Condition>> conditions = {};

@@ -12,6 +12,8 @@
 
 use std::path::{Path, PathBuf};
 
+use super::fmu_link::def_file;
+
 /// The lld that cmake/OMCLLVM.cmake installs: next to the DLLs in `bin` on
 /// Windows, else next to `omc_launcher`, out of the way of a system lld.
 pub(super) fn installed_lld(home: &str) -> String {
@@ -467,40 +469,6 @@ fn import_libs(lld: &str, dlls: &[PathBuf], machine: &str) -> Option<Vec<String>
     libs.iter()
         .map(|l| l.exists().then(|| l.to_str().map(str::to_string)).flatten())
         .collect()
-}
-
-/// A module-definition file of the C exports of the DLL `image`.
-fn def_file(dll: &str, image: &[u8]) -> Option<String> {
-    use object::read::pe::{PeFile32, PeFile64};
-    use object::{NameOrOrdinal, Object};
-    fn names<'a>(file: &impl Object<'a>) -> Option<Vec<Vec<u8>>> {
-        let exports = file.exports().ok()?;
-        Some(
-            exports
-                .into_iter()
-                .filter_map(|e| match e.ok()?.name() {
-                    NameOrOrdinal::Name(n) => Some(n.to_vec()),
-                    NameOrOrdinal::Ordinal(_) => None,
-                })
-                .collect(),
-        )
-    }
-    let exports = match object::FileKind::parse(image).ok()? {
-        object::FileKind::Pe64 => names(&PeFile64::parse(image).ok()?)?,
-        object::FileKind::Pe32 => names(&PeFile32::parse(image).ok()?)?,
-        _ => return None,
-    };
-    let mut def = format!("LIBRARY {dll}\nEXPORTS\n");
-    for name in exports {
-        let c_name = name.first().is_some_and(|c| c.is_ascii_alphabetic() || *c == b'_')
-            && name.iter().all(|c| c.is_ascii_alphanumeric() || *c == b'_');
-        if c_name {
-            def.push_str("  ");
-            def.push_str(std::str::from_utf8(&name).ok()?);
-            def.push('\n');
-        }
-    }
-    Some(def)
 }
 
 #[cfg(test)]

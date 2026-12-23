@@ -978,7 +978,16 @@ impl AbsynWriter {
                 w.s(comment);
                 Ok(())
             })?,
-            A::INHERITANCEBREAK { .. } => {}
+            A::INHERITANCEBREAK { cnct, .. } => {
+                self.text("break ");
+                match &**cnct {
+                    // The parser stores `break x` as connect(break, x).
+                    Absyn::Equation::EQ_CONNECT { connector1, connector2 } if matches!(&**connector1, Absyn::ComponentRef::CREF_IDENT { name, .. } if name == "break") => {
+                        self.cref(connector2)?
+                    }
+                    eq => self.equation(eq)?,
+                }
+            }
         }
         Ok(())
     }

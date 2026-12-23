@@ -6240,10 +6240,10 @@ fn make_driver_resolved(
     #[cfg(sundials)]
     if method == "ida" {
         let ls = ida_linear_solver(layout);
-        if ls == crate::sundials::IdaLs::Klu && ida_matrix_pattern(model, ls).is_none() {
+        let jac_method = ida_jacobian_method(jac_a_avail, ls, true);
+        if ls == crate::sundials::IdaLs::Klu && ida_matrix_pattern(model, ls, jac_method).is_none() {
             return Err(IDA_NO_SPARSE_PATTERN);
         }
-        ida_jacobian_method(jac_a_avail, ls, true);
     }
     if is_dassl(method) {
         set_jacobian_method(jac_a_avail, true);
@@ -12850,6 +12850,8 @@ struct DaeSolve {
     alg_offs: Vec<u32>,
     /// `IDASetId`: 1 for a state, 0 for an algebraic unknown.
     id: Vec<f64>,
+    /// `SimData` slot of `cj`, C's `JACOBIAN.dae_cj`.
+    dae_cj_off: u32,
 }
 
 #[cfg(sundials)]
@@ -12941,15 +12943,9 @@ impl IdaSetup {
                     real_off: layout.real_off,
                     alg_offs: info.alg_offs.clone(),
                     id,
+                    dae_cj_off: layout.dae_cj_off,
                 }))
             }
-        };
-        let jac_a = ida_matrix_pattern(model, ls).cloned();
-        let pattern = match (&jac_a, ls) {
-            // C throws here rather than fall back: KLU has nothing to factorize.
-            (None, IdaLs::Klu) => return Err(IDA_NO_SPARSE_PATTERN),
-            (Some(j), IdaLs::Klu) => Some(IdaPattern::new(j, dae.is_none())),
-            _ => None,
         };
         // In DAE mode only the new backend fills "A"; the old one takes C's
         // `INTERNALNUMJAC` downgrade.
@@ -12958,6 +12954,13 @@ impl IdaSetup {
             false => model.jac_a.as_ref(),
         };
         let jac_method = ida_jacobian_method(avail, ls, false);
+        let jac_a = ida_matrix_pattern(model, ls, jac_method).cloned();
+        let pattern = match (&jac_a, ls) {
+            // C throws here rather than fall back: KLU has nothing to factorize.
+            (None, IdaLs::Klu) => return Err(IDA_NO_SPARSE_PATTERN),
+            (Some(j), IdaLs::Klu) => Some(IdaPattern::new(j, dae.is_none())),
+            _ => None,
+        };
         let opts = crate::simflags::with_flags(|f| crate::sundials::IdaOptions {
             max_order: f.max_order,
             max_err_test_fails: f.ida_max_err_test_fails,
@@ -13102,13 +13105,16 @@ fn sundials_step_failed(solver: &str, flag: i32, t: f64) -> &'static str {
     SOLVER_FAILED_ERR
 }
 
-/// The pattern KLU factorizes: the residual Jacobian's in DAE mode (the backend
-/// leaves the ODE `A` empty there). The Krylov solvers assemble no matrix.
+/// The pattern KLU factorizes: in DAE mode the residual Jacobian's, unless the
+/// symbolic `A` is evaluated, which is the residual Jacobian there (C's
+/// `jacColoredSymbolicalSparse`). The Krylov solvers assemble no matrix.
 #[cfg(sundials)]
-fn ida_matrix_pattern(model: &SimModel, ls: crate::sundials::IdaLs) -> Option<&JacAInfo> {
+fn ida_matrix_pattern(model: &SimModel, ls: crate::sundials::IdaLs, method: JacobianMethod) -> Option<&JacAInfo> {
     match () {
         _ if ls.matrix_free() || env_var("OMC_WASM_NO_ANALYTIC_JAC").is_some() => None,
-        _ if model.layout.dae_mode() => model.dae.as_ref().and_then(|d| d.sparsity.as_ref()),
+        _ if model.layout.dae_mode() && !jac_method_symbolic(method) => {
+            model.dae.as_ref().and_then(|d| d.sparsity.as_ref())
+        }
         _ => model.jac_a.as_ref(),
     }
 }
@@ -13281,6 +13287,10 @@ unsafe extern "C" fn ida_jac(
     if jac_method_symbolic(ctx.jac_method) {
         let run = (|| -> Result<()> {
             let method = ctx.jac_method;
+            // The DAE mode columns have `cj·∂F/∂y'` themselves.
+            if let Some(d) = dae {
+                write_f64(e, ctx.sim_data + d.dae_cj_off, cj)?;
+            }
             eval_ode_jacobian(
                 e,
                 ctx.sim_data,

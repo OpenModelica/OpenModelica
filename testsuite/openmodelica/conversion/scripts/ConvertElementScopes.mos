@@ -1,0 +1,9 @@
+convertClass("Lib.Old", "Lib.New");
+convertElement("Lib.Old", "a", "b");
+convertElement("Lib.Old", "M", "N");
+convertClass("Lib.OldEnum", "Lib.NewEnum");
+convertElement("Lib.OldEnum", "one", "first");
+convertModifiers("Lib.Old", {"p"}, {"q=2*%p%"});
+convertModifiers("Lib.Old", fill("", 0), {"added=true"});
+convertElement("Lib.func", "u", "v");
+convertMessage("Lib.Old", "c is removed", "c");

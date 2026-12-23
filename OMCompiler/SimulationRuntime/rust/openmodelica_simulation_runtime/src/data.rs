@@ -1303,6 +1303,10 @@ pub fn build_regions(rt: &mut RtData) {
     direct(l.terminal_off, 4, &mut si.terminal as *mut c_int as *mut c_void);
     direct(l.initial_off, 4, &mut si.initial as *mut c_int as *mut c_void);
     direct(l.lambda_off, 8, &mut si.lambda as *mut f64 as *mut c_void);
+    // Only a symbolic DAE mode Jacobian reads `cj`, and that needs `jac_a`.
+    if let Some(j) = unsafe { jac_a_ptr(rt.data).as_mut() } {
+        direct(l.dae_cj_off, 8, &mut j.dae_cj as *mut f64 as *mut c_void);
+    }
     direct(
         l.skip_start_off,
         4,

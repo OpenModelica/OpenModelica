@@ -36,6 +36,7 @@ pub(crate) fn sim_ctx(var_map: &SimVarMap, c_data: Arc<crate::Codegen::lower::c_
         sample_active_off: var_map.sample_active_off,
         n_relations: var_map.n_relations,
         lambda_off: var_map.lambda_off,
+        dae_cj_off: var_map.dae_cj_off,
         skip_start_off: var_map.skip_start_off,
         when_body: false,
         jacobian: var_map.jacobian,

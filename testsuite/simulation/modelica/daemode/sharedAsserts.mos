@@ -1,0 +1,73 @@
+// name: sharedAsserts
+// keywords: daeMode assert #19048
+// status: correct
+// teardown_command: rm -rf SharedAsserts* sharedAsserts_*.txt
+//
+// Each equation system had a copy of the asserts on parameters of all
+// components: 10 components evaluated 100 asserts instead of 10.
+
+loadModel(Modelica, {"4.1.0"}); getErrorString();
+loadString("
+package SharedAsserts
+  function f_check
+    input Real x;
+    input String file;
+    output Real y;
+  algorithm
+    y := x;
+    pure(Modelica.Utilities.Streams.print(\"f_check\", file));
+  end f_check;
+
+  model C
+    parameter Real p = 3;
+    parameter String file = \"sharedAsserts_1.txt\";
+    Real x(start = 1, fixed = true);
+  equation
+    assert(f_check(p, file) > 0, \"p must be positive\");
+    der(x) = -p*x;
+  end C;
+
+  model M
+    C c[10](each file = \"sharedAsserts_10.txt\");
+  end M;
+end SharedAsserts;
+"); getErrorString();
+
+setCommandLineOptions("--daeMode"); getErrorString();
+writeFile("sharedAsserts_1.txt", ""); getErrorString();
+writeFile("sharedAsserts_10.txt", ""); getErrorString();
+simulate(SharedAsserts.C, stopTime = 0.1, numberOfIntervals = 10); getErrorString();
+simulate(SharedAsserts.M, stopTime = 0.1, numberOfIntervals = 10); getErrorString();
+sum(1 for l in strtok(readFile("sharedAsserts_10.txt"), "\n")) < 20*sum(1 for l in strtok(readFile("sharedAsserts_1.txt"), "\n")); getErrorString();
+// Result:
+// true
+// ""
+// true
+// ""
+// true
+// ""
+// true
+// ""
+// true
+// ""
+// record SimulationResult
+//     resultFile = "SharedAsserts.C_res.mat",
+//     simulationOptions = "startTime = 0.0, stopTime = 0.1, numberOfIntervals = 10, tolerance = 1e-6, method = 'ida', fileNamePrefix = 'SharedAsserts.C', options = '', outputFormat = 'mat', variableFilter = '.*', cflags = '', simflags = ''",
+//     messages = "LOG_STDOUT        | warning | Internal Numerical Jacobians without coloring are currently not supported by IDA with KLU. Colored numerical Jacobian will be used.
+// LOG_SUCCESS       | info    | The initialization finished successfully without homotopy method.
+// LOG_SUCCESS       | info    | The simulation finished successfully.
+// "
+// end SimulationResult;
+// ""
+// record SimulationResult
+//     resultFile = "SharedAsserts.M_res.mat",
+//     simulationOptions = "startTime = 0.0, stopTime = 0.1, numberOfIntervals = 10, tolerance = 1e-6, method = 'ida', fileNamePrefix = 'SharedAsserts.M', options = '', outputFormat = 'mat', variableFilter = '.*', cflags = '', simflags = ''",
+//     messages = "LOG_STDOUT        | warning | Internal Numerical Jacobians without coloring are currently not supported by IDA with KLU. Colored numerical Jacobian will be used.
+// LOG_SUCCESS       | info    | The initialization finished successfully without homotopy method.
+// LOG_SUCCESS       | info    | The simulation finished successfully.
+// "
+// end SimulationResult;
+// ""
+// true
+// ""
+// endResult

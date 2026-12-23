@@ -5,43 +5,43 @@ OMC := $(shell realpath $(OMC))
 
 FMPY_CALL = python3 -m fmpy
 
-FMU = FmuExportCrossCompile.fmu \
-      RoomHeating_OM_RH.fmu \
-      WaterTank_Control.fmu \
-      WaterTank_TestSingleWaterTank.fmu \
-      BouncingBall.fmu \
-      TableTest.fmu
+SOURCE_FMUS = FmuExportCrossCompile \
+              RoomHeating_OM_RH \
+              WaterTank_Control \
+              WaterTank_TestSingleWaterTank \
+              BouncingBall \
+              TableTest
 
-.PHONY: all test clean
+# The FMUs with binaries of ../FmuExportCrossCompile
+BINARY_FMUS = FmuExportCrossCompile \
+              RoomHeating_OM_RH \
+              WaterTank_Control \
+              WaterTank_TestSingleWaterTank \
+              BouncingBall \
+              Pendulum \
+              LeastSquares \
+              ExternalDependency \
+              ExternalDependencyCVode
 
-all: compile_FMUs
+.PHONY: all test fmus source-fmus clean
+
+all: fmus
 	$(MAKE) test
 
-test: $(FMU)
+test: $(SOURCE_FMUS:%=test-source-%) $(BINARY_FMUS:%=test-binary-%)
 
-copy:
-	cp ../FmuExportCrossCompile/*.fmu .
+test-source-%:
+	$(FMPY_CALL) compile $*.fmu
+	$(FMPY_CALL) simulate $*.fmu
 
-%.fmu: copy
-	@echo -----------------------------------------------------------------------
-	@echo $@
-  # Remove binaries
-	unzip -qq $@ -d $@_FMU/
-	rm -rf $@_FMU/binaries
-	cd $@_FMU/; zip -qqr ../$@ *
-	rm -rf $@_FMU/
-  # Compile sources and simulate
-	$(FMPY_CALL) compile $@
-	$(FMPY_CALL) simulate $@
-	@echo -----------------------------------------------------------------------
+test-binary-%:
+	$(FMPY_CALL) simulate ../FmuExportCrossCompile/$*.fmu
 
-compile_FMUs:
-	make -C ../FmuExportCrossCompile
+fmus: source-fmus
+	$(MAKE) -C ../FmuExportCrossCompile
 
-fmpy-fmus:
-	$(OMC) testCompileModelicaStandardTables.mos
+source-fmus:
+	HOME=$(CURDIR)/../../../libraries/ $(OMC) sourceFMUs.mos
 
 clean:
-	rm -f $(FMU) *.fmu
-	rm -rf $(addsuffix _FMU/,$(FMU))
-	rm -rf TableTest/
+	rm -rf *.fmu *.fmutmp *.json *.log *.libs *.makefile

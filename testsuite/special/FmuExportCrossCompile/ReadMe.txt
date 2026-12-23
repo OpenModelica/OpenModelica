@@ -1,16 +1,6 @@
-Model Description:
-        Example models from: https://github.com/OpenModelica/OpenModelica-testsuite/tree/master/special/FmuExportCrossCompile
-        Some of them from the Into-CPS project (https://github.com/INTO-CPS)
+FMUs of example models with the binaries of linux64, win64, darwin64 and
+aarch64-darwin, exported on x86_64 Linux with --simCodeTarget=cranelift. The
+installation needs the FMU libraries of these platforms, as the nightly builds
+have.
 
-        Cross-compiled using an amd64 Linux build system, with few system
-        dependencies; most notably pthreads where available and not possible
-        to statically link.
-
-Compiler:
-        clang, gcc, and mingw-gcc
-
-Available Platforms:
-        source, darwin32, darwin64, arm-linux-gnueabi, linux32, linux64, win32, win64
-
-Contact:
-        openmodelica@ida.liu.se
+Some of the models are from the INTO-CPS project (https://github.com/INTO-CPS).

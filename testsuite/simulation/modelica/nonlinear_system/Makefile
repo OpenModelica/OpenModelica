@@ -56,6 +56,7 @@ problem8_newton.mos \
 problem9.mos \
 problem11.mos \
 problem12.mos \
+residualColumn.mos \
 TestInputIteration.mos \
 TestFalseIterationNLS.mos \
 ScalingTest1.mos \

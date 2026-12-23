@@ -559,17 +559,23 @@ pipeline {
           }
         }
 
+        // FMUs with the binaries of several platforms, see common.crossBuildFMU().
         stage('13 cross-build-fmu') {
           agent {
-            node {
+            docker {
+              alwaysPull true
+              image common.buildDepsImage('ubuntu-26.04-rust')
               label 'linux'
+              args "--mount type=volume,source=om-thirdparty-downloads,target=/cache/thirdparty " +
+                   "--mount type=volume,source=omlibrary-cache,target=/cache/omlibrary " +
+                   common.xwinKitArgs() +
+                   "-v /var/lib/jenkins/MacOSX.sdk:/mnt/MacOSX.sdk:ro " +
+                   "-v /var/lib/jenkins/gitcache:/var/lib/jenkins/gitcache"
               customWorkspace 'ws/OpenModelica'
             }
           }
           environment {
-            RUNTESTDB = "/cache/runtest/"
             LIBRARIES = "/cache/omlibrary"
-            HOME = "${env.WORKSPACE}/libraries"
           }
           when {
             beforeAgent true

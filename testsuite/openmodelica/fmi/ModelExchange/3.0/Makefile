@@ -19,6 +19,7 @@ fmi3_attributes_02.mos \
 fmi3_binary_extobj.mos \
 fmi3_builddescription.mos \
 fmi3_c_daemode_me.mos \
+fmi3_c_daemode_nores.mos \
 fmi3_causalize_protected.mos \
 fmi3_clocks.mos \
 fmi3_configuration_mode.mos \

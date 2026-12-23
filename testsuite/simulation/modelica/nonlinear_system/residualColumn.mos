@@ -1,0 +1,60 @@
+// name:     residualColumn
+// keywords: nonlinear system, numerical Jacobian, sparsity pattern
+// status:   correct
+// teardown_command: rm -rf ResidualColumn.Room* output.log
+//
+// A system without symbolic Jacobian, in which each iteration variable changes
+// only a part of the inner equations.
+
+loadString("
+package ResidualColumn
+  function emission \"has no derivative\"
+    input Real T;
+    output Real q;
+  algorithm
+    q := 0;
+    for i in 1:4 loop
+      q := if i == 1 then T else q*T;
+      if q < 0 then
+        break;
+      end if;
+    end for;
+    annotation(Inline = false, LateInline = false);
+  end emission;
+
+  model Room \"walls that exchange radiation with each other\"
+    parameter Integer n = 6;
+    parameter Real G[n] = {1.0 + 0.3*i for i in 1:n};
+    Real T[n](each start = 1);
+    Real E[n], J[n], q[n], Tin(start = 1, fixed = true);
+  equation
+    der(Tin) = 0.4*cos(3*time);
+    for i in 1:n loop
+      E[i] = emission(T[i]);
+      J[i] = 0.9*E[i] + 0.02*i*T[i]^2;
+      q[i] = J[i] - sum(J)/n;
+      q[i] = G[i]*(Tin + 0.1*i - T[i]) + 0.05*sin(T[i])/Tin;
+    end for;
+  end Room;
+end ResidualColumn;
+"); getErrorString();
+
+simulate(ResidualColumn.Room, stopTime = 2, tolerance = 1e-10); getErrorString();
+val(T[1], 2);
+val(T[6], 2);
+val(q[3], 1);
+// Result:
+// true
+// ""
+// record SimulationResult
+//     resultFile = "ResidualColumn.Room_res.mat",
+//     simulationOptions = "startTime = 0.0, stopTime = 2.0, numberOfIntervals = 500, tolerance = 1e-10, method = 'auto', fileNamePrefix = 'ResidualColumn.Room', options = '', outputFormat = 'mat', variableFilter = '.*', cflags = '', simflags = ''",
+//     messages = "LOG_SUCCESS       | info    | The initialization finished successfully without homotopy method.
+// LOG_SUCCESS       | info    | The simulation finished successfully.
+// "
+// end SimulationResult;
+// ""
+// 1.3506790373675877
+// 1.4129113019592212
+// -0.14270959885437895
+// endResult

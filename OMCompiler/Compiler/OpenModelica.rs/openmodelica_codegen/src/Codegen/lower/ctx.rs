@@ -110,6 +110,8 @@ pub(crate) struct SimCtx {
     /// `SimData` byte offset of the homotopy parameter lambda (`homotopy(a, s)` =
     /// `s + lambda*(a-s)`).
     pub(crate) lambda_off: SimOff,
+    /// `SimData` byte offset of IDA's `cj` (`$DAE_CJ`, f64).
+    pub(crate) dae_cj_off: SimOff,
     /// `SimData` byte offset of C's `skipStartEquations` flag (i32).
     pub(crate) skip_start_off: SimOff,
     /// True while lowering a when-body, which runs only at its event: a violated

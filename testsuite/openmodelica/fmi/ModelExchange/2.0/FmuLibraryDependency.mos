@@ -1,0 +1,58 @@
+// name:     FmuLibraryDependency
+// keywords: FMI 2.0 export Library annotation shared library SONAME
+// status:   correct
+// suite:    nativeSharedLib
+// setup_command: L=Resources/Library && mkdir -p $L && $OMC_NATIVE_CC $OMC_NATIVE_CFLAGS -shared -DINNER FmuLibraryDependency-lib.c -o $L/libFmuInner.so && $OMC_NATIVE_CC $OMC_NATIVE_CFLAGS -shared FmuLibraryDependency-lib.c -L$L -lFmuInner -o $L/libFmuOuter.so
+// teardown_command: rm -rf Resources ResourcesMoved FmuLibraryDependency.fmu FmuLibraryDependency.log FmuLibraryDependency_*
+// depends:  FmuLibraryDependency-lib.c
+//
+// The external library has no SONAME, and it needs a second library in its
+// directory. A simulation finds both there. An FMU contains both, thus it runs
+// without that directory.
+
+loadString("
+model FmuLibraryDependency
+  function f
+    input Real u;
+    output Real y;
+    external \"C\" y = fmuOuter(u) annotation(Include = \"double fmuOuter(double u);\", Library = \"FmuOuter\");
+  end f;
+  Real y = f(time);
+end FmuLibraryDependency;
+"); getErrorString();
+simulate(FmuLibraryDependency); getErrorString();
+val(y, 1.0); getErrorString();
+
+buildModelFMU(FmuLibraryDependency, version = "2.0", fmuType = "me"); getErrorString();
+system("mv Resources ResourcesMoved"); getErrorString();
+system("\"" + (if getEnvironmentVar("FMPY_TOOL") == "" then "python3" else getEnvironmentVar("FMPY_TOOL")) + "\" ../../simulate_fmu_fmpy.py FmuLibraryDependency.fmu FmuLibraryDependency_fmpy.csv 1.0 y > FmuLibraryDependency.log 2>&1"); getErrorString();
+system("tail -n 1 FmuLibraryDependency_fmpy.csv > FmuLibraryDependency_last.txt"); getErrorString();
+readFile("FmuLibraryDependency_last.txt"); getErrorString();
+
+// Result:
+// true
+// ""
+// record SimulationResult
+//     resultFile = "FmuLibraryDependency_res.mat",
+//     simulationOptions = "startTime = 0.0, stopTime = 1.0, numberOfIntervals = 500, tolerance = 1e-6, method = 'auto', fileNamePrefix = 'FmuLibraryDependency', options = '', outputFormat = 'mat', variableFilter = '.*', cflags = '', simflags = ''",
+//     messages = "LOG_SUCCESS       | info    | The initialization finished successfully without homotopy method.
+// LOG_SUCCESS       | info    | The simulation finished successfully.
+// "
+// end SimulationResult;
+// ""
+// 3.0
+// ""
+// "FmuLibraryDependency.fmu"
+// "Notification: Building FMU for platform 'static' (1/1).
+// Notification: Finished FMU for platform 'static' (1/1).
+// "
+// 0
+// ""
+// 0
+// ""
+// 0
+// ""
+// "1.0,3.0
+// "
+// ""
+// endResult

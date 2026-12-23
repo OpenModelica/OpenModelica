@@ -3,8 +3,6 @@ package ExtLib "Minimal library depending on a pre-compiled external C library"
     input Real x;
     output Real y;
     external "C" y = addOne(x) annotation(
-      Include = "#include \"addOne.h\"",
-      IncludeDirectory = "modelica://ExtLib/Resources/Include",
       Library = "addOne",
       LibraryDirectory = "modelica://ExtLib/Resources/Library");
   end addOne;

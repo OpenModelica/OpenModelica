@@ -1,7 +1,7 @@
 //! The functions of a C model other than its equations and Modelica
 //! functions: the system functions, the callbacks, the data setup and `main`.
 
-use super::native::{Field, Job, State, Work, fuse, list_specs, spec_work, word_table};
+use super::native::{Field, Job, State, Work, fuse, in_residual, list_specs, spec_work, word_table};
 use super::*;
 use crate::Codegen::lower::c_data::{CContext, abi, discrete_call, error_state, need_to_iterate};
 use crate::Codegen::lower::c_layout::{c_offset, c_size, long_bytes, ptr_size, word_bytes};
@@ -130,7 +130,7 @@ impl Body {
 
 /// The index in the name of the function the C templates call for `eq`
 /// (`equationIndexGeneral`): of a dynamically torn system the casual set.
-fn general_index(eq: &SimCode::SimEqSystem) -> Option<i32> {
+pub(super) fn general_index(eq: &SimCode::SimEqSystem) -> Option<i32> {
     use SimCode::SimEqSystem as E;
     match eq {
         E::SES_ALIAS { aliasOf, .. } => Some(*aliasOf),
@@ -983,7 +983,9 @@ fn dae_functions(dae: &SimCode::DaeModeData, prefix: &str, state: &State, done: 
         b.op(I::I32Load(mem_arg(0, 2)));
         b.op(I::I32Ne);
         b.op(I::LocalSet(not_discrete));
-        for &(index, stages, discrete) in calls {
+        // One test for equations with the same stages: most of them are skipped.
+        for same in calls.chunk_by(|a, b| (a.1, a.2) == (b.1, b.2)) {
+            let (_, stages, discrete) = same[0];
             // `(evalStages & currentEvalStage) && !((currentEvalStage != EVAL_DISCRETE) ? discrete : 0)`
             b.op(I::I32Const(stages));
             b.op(I::LocalGet(2));
@@ -996,7 +998,9 @@ fn dae_functions(dae: &SimCode::DaeModeData, prefix: &str, state: &State, done: 
                 b.op(I::I32And);
             }
             b.op(I::If(we::BlockType::Empty));
-            b.call_model(format!("{prefix}_eqFunction_{index}"));
+            for (index, ..) in same {
+                b.call_model(format!("{prefix}_eqFunction_{index}"));
+            }
             b.op(I::End);
         }
     };
@@ -1833,7 +1837,7 @@ fn nonlinear_functions(
             note_decline(|| format!("nonlinear system {index} is not lowered"));
             return None;
         }
-        if let Some(eq) = lst(&nls.eqs).find(|eq| !is_native(eq, done)) {
+        if let Some(eq) = lst(&nls.eqs).find(|eq| !in_residual(eq) && !is_native(eq, done)) {
             note_decline(|| {
                 format!(
                     "an equation of nonlinear system {index} is not lowered: {}",
@@ -1914,6 +1918,19 @@ fn nonlinear_functions(
                 ptrs(4),
                 None,
             ),
+        }
+        if !strict_of.contains_key(&index)
+            && !group_of.contains_key(&index)
+            && SimCodeCodegenUtil::residual_column_groups(nls, &state.sim_code)
+                .ok()?
+                .is_some()
+        {
+            set(
+                c_offset!(F, residualFuncColumn),
+                format!("residualFuncColumn{index}"),
+                ptrs(4),
+                None,
+            );
         }
         set(
             c_offset!(F, getIterationVars),
@@ -2059,7 +2076,7 @@ fn linear_functions(
             let index = ls.index;
             if ls.partOfJac && alternativeTearing.is_none() {
                 work.extend(jacobian_linear_residual(sim_code, prefix, state, ls)?);
-            } else if !done.contains(&group) || !lst(&ls.residual).all(|eq| is_native(eq, done)) {
+            } else if !done.contains(&group) || !lst(&ls.residual).all(|eq| in_residual(eq) || is_native(eq, done)) {
                 note_decline(|| format!("linear system {index} is not lowered"));
                 return None;
             }

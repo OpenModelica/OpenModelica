@@ -180,6 +180,9 @@ simulation runtime.
 runtime.
 
 `OM_OMC_ENABLE_COMPILER` set to `OFF` builds only the simulation runtime, not `omc` itself.
+In a cross build, the target `fmu_libs` then builds only the libraries that an FMU links, into
+`fmu-libs/` of the build directory. `.CI/scripts/fmu-libs.py` adds them to an installation, which
+can then export FMUs for that platform with `--simCodeTarget=cranelift` or `llvm`.
 
 `OM_OMC_ENABLE_PRIMME` allows you to enable/disable sparse singular value support with
 PRIMME. `OM_OMC_ENABLE_COLPACK` allows you to enable/disable graph coloring with ColPack.

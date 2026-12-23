@@ -57,6 +57,7 @@ protected
   import Dimension = NFDimension;
   import Expression = NFExpression;
   import NFFunction.Function;
+  import FunctionDerivative = NFFunctionDerivative;
   import SimplifyExp = NFSimplifyExp;
   import Statement = NFStatement;
   import Subscript = NFSubscript;
@@ -6361,6 +6362,9 @@ public
         Boolean repeatLeft, repeatRight, reduce;
         Integer ind, new_depth;
         Boolean isTuple;
+        list<Integer> nd_inputs;
+        list<UnorderedSet<ComponentRef>> nd_sets = {};
+        list<ComponentRef> nd_crefs = {};
 
       // add a cref dependency
       case Expression.CREF() algorithm
@@ -6544,10 +6548,25 @@ public
         // add depth if return type is tuple
         isTuple := Type.isTuple(call.ty);
         new_depth := if isTuple then depth + 1 else depth;
+        nd_inputs := FunctionDerivative.noDerivativeInputs(call.fn.derivatives);
+        ind := 1;
         for arg in call.arguments loop
-          sets := collectDependencies(arg, new_depth, map, dep_map, sol_map, rep_set) :: sets;
+          set1 := collectDependencies(arg, new_depth, map, dep_map, sol_map, rep_set);
+          if listMember(ind, nd_inputs) then
+            nd_sets := set1 :: nd_sets;
+          else
+            sets := set1 :: sets;
+          end if;
+          ind := ind + 1;
         end for;
         set := UnorderedSet.union_list(sets, ComponentRef.hash, ComponentRef.isEqual);
+        // the derivative does not differentiate noDerivative inputs, index reduction does not need
+        // the equations of crefs that only occur there (e.g. the aux record of the media functions)
+        if not listEmpty(nd_sets) then
+          set1 := UnorderedSet.union_list(nd_sets, ComponentRef.hash, ComponentRef.isEqual);
+          nd_crefs := list(cref for cref guard not UnorderedSet.contains(cref, set) in UnorderedSet.toList(set1));
+          set := UnorderedSet.union(set, set1);
+        end if;
         Dependency.updateList(UnorderedSet.toList(set), -1, false, dep_map);
         // discrete arguments cannot be iterated on and no argument can be solved from a
         // discrete result (e.g. integer(x)), so they are unsolvable
@@ -6555,6 +6574,7 @@ public
           Solvability.update(cref, if not Type.isDiscrete(call.ty) and BVariable.checkCref(cref, function BVariable.isContinuous(staticAsContinuous = true), sourceInfo())
             then Solvability.IMPLICIT() else Solvability.UNSOLVABLE(), sol_map);
         end for;
+        Solvability.updateList(nd_crefs, Solvability.UNSOLVABLE(), sol_map);
         addRepetitions(set, rep_set);
         // if the return type has to be skipped - add empty skip
         if isTuple then

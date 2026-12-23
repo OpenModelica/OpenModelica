@@ -236,6 +236,4 @@
 ./simulation/modelica/tearing/tvarStat3.sh
 ./simulation/modelica/tearing/tvarStat_msl.sh
 ./simulation/modelica/events/EventTests.mat
-./special/FmuExportCrossCompile/fmu-run.sh
-./special/FmuExportCrossCompile/single-fmu-run.sh
 ./openmodelica/uncertainties/Splitter1_Sx.csv

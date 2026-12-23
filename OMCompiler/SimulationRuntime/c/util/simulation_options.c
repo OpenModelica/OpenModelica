@@ -345,7 +345,7 @@ const char *FLAG_DESC[FLAG_MAX+1] = {
   /* FLAG_UP_HESSIAN */                   "value specifies the number of steps, which keep hessian matrix constant",
   /* FLAG_VARIABLE_FILTER */              "sets variableFilter",
   /* FLAG_W */                            "shows all warnings even if a related log-stream is inactive",
-  /* FLAG_PARMODNUMTHREADS */             "[int default: 0] value specifies the number of threads for simulation using parmodauto. If not specified (or is 0) it will use the systems max number of threads. Note that this option is ignored if the model is not compiled with --parmodauto",
+  /* FLAG_PARMODNUMTHREADS */             "[int default: 0] value specifies the number of threads for simulation using parmodauto. If not specified (or is 0) it will use the number of physical cores. Note that this option is ignored if the model is not compiled with --parmodauto",
   /* FLAG_PARMOD_SCHEDULER */             "value selects the parmodauto scheduler: level (default) or flow",
   /* FLAG_PARMOD_CLUSTERING */            "value selects the parmodauto clustering strategy: default, fixed_width_min_height, merge_across_levels or none",
   /* FLAG_PARMOD_CLUSTERS_PER_LEVEL */    "[int] value sets the number of clusters per level for the default clustering",
@@ -770,7 +770,7 @@ const char *FLAG_DETAILED_DESC[FLAG_MAX+1] = {
   /* FLAG_W */
   "  Shows all warnings even if a related log-stream is inactive.",
   /* FLAG_PARMODNUMTHREADS */
-  "  Value specifies the number of threads for simulation using parmodauto. If not specified (or is 0) it will use the systems max number of threads. Note that this option is ignored if the model is not compiled with --parmodauto",
+  "  Value specifies the number of threads for simulation using parmodauto. If not specified (or is 0) it will use the number of physical cores. Note that this option is ignored if the model is not compiled with --parmodauto",
   /* FLAG_PARMOD_SCHEDULER */
   "  Selects the parmodauto scheduler: 'level' (default) or 'flow'. Switchable at run time without recompiling the simulator.",
   /* FLAG_PARMOD_CLUSTERING */

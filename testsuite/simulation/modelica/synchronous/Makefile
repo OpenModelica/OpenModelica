@@ -3,6 +3,7 @@ TEST = ../../../rtest -v
 TESTFILES = \
 boolSubClocks.mos \
 Bug3503.mos \
+ClockedNonlinearSystem.mos \
 EventClock.mos \
 EventClock_cpp.mos \
 EventClockAndClassic.mos \

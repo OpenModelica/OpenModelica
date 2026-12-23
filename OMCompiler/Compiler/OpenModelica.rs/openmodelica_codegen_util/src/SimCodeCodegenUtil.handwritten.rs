@@ -1,10 +1,13 @@
 // mmtorust-replaces: crefStrNoUnderscore crefStrMatlabSafe dumpVarsShort
 // mmtorust-exports: push_fmi_name push_dot_path cref_str escape_c_comments
+// mmtorust-exports: residual_column_groups ColumnGroup
 
 use super::*;
 use metamodelica::Ref;
 use openmodelica_text_writer::{push_int, push_xml};
 use std::borrow::Cow;
+use std::cell::Cell;
+use std::collections::{BTreeMap, HashMap, HashSet};
 
 pub fn crefStrNoUnderscore(cr: Ref<DAE::ComponentRef>) -> Result<ArcStr> {
     let mut names = Names::new(false, false);
@@ -282,4 +285,149 @@ impl Names {
             }
         }
     }
+}
+
+/// What the variables that a torn system calculates depend on: iteration
+/// variables, as bits.
+#[derive(Default)]
+struct Dependencies {
+    scalars: HashMap<String, u32>,
+    /// The names of `scalars` without subscripts, and of the records that they
+    /// are in.
+    arrays: HashSet<String>,
+    records: HashSet<String>,
+}
+
+impl Dependencies {
+    fn define(&mut self, cr: &Ref<DAE::ComponentRef>, mask: u32) -> Result<()> {
+        let name = ComponentReferenceBasics::printComponentRefStr(cr)?;
+        self.scalars.insert(name.to_string(), mask);
+        let whole = ComponentReferenceBasics::printComponentRefStr(&ComponentReference::crefStripSubs(cr)?)?;
+        for (at, _) in whole.match_indices('.') {
+            self.records.insert(whole[..at].to_string());
+        }
+        self.arrays.insert(whole.to_string());
+        Ok(())
+    }
+
+    /// `None` if it is not clear which variables `cr` reads.
+    fn of_cref(&self, cr: &Ref<DAE::ComponentRef>, sim_code: &Ref<SimCode::SimCode>) -> Result<Option<u32>> {
+        let name = ComponentReferenceBasics::printComponentRefStr(cr)?;
+        if let Some(mask) = self.scalars.get(name.as_str()) {
+            return Ok(Some(*mask));
+        }
+        let whole = ComponentReferenceBasics::printComponentRefStr(&ComponentReference::crefStripSubs(cr)?)?;
+        let element = !ComponentReferenceBasics::crefSubs(cr)?.is_empty();
+        let known = ComponentReference::crefIsScalarWithAllConstSubs(cr)
+            && (element || !self.arrays.contains(whole.as_str()))
+            && !self.records.contains(whole.as_str())
+            && matches!(
+                cref2simvar(cr.clone(), sim_code)?.aliasvar,
+                SimCodeVar::AliasVariable::NOALIAS
+            );
+        Ok(known.then_some(0))
+    }
+
+    fn of_exp(&self, exp: &Ref<DAE::Exp>, sim_code: &Ref<SimCode::SimCode>) -> Result<Option<u32>> {
+        if Expression::isImpure(exp.clone())? {
+            return Ok(None);
+        }
+        let mask = Cell::new(Some(0));
+        let visit = |e: Ref<DAE::Exp>, _: i32| -> Result<(Ref<DAE::Exp>, i32)> {
+            let read = match &*e {
+                DAE::Exp::CREF { componentRef, .. } => self.of_cref(componentRef, sim_code)?,
+                DAE::Exp::CALL { path, .. } if matches!(&**path, Absyn::Path::IDENT { name } if name == "der") => None,
+                _ => Some(0),
+            };
+            mask.set(mask.get().zip(read).map(|(a, b)| a | b));
+            Ok((e, 0))
+        };
+        Expression::traverseExpBottomUp(exp.clone(), &visit, 0)?;
+        Ok(mask.get())
+    }
+}
+
+/// The parts of a torn system that depend on the same iteration variables.
+#[derive(Default)]
+pub struct ColumnGroup {
+    /// The iteration variables, as bits.
+    pub mask: u32,
+    /// The iteration variable itself, if it is the only one.
+    pub variable: Option<usize>,
+    /// Numbers of the inner equations.
+    pub inner: Vec<usize>,
+    /// Numbers of the residual equations.
+    pub residuals: Vec<usize>,
+}
+
+/// The code of `residualFuncColumn` of a torn system without symbolic Jacobian,
+/// in a correct order: what an equation reads has a subset of its mask, thus the
+/// order is by the number of bits. `None` if the dependencies are not known, or
+/// if this saves less than a quarter of the equations that the coloring
+/// evaluates.
+pub fn residual_column_groups(
+    nls: &SimCode::NonlinearSystem,
+    sim_code: &Ref<SimCode::SimCode>,
+) -> Result<Option<Vec<ColumnGroup>>> {
+    use SimCode::SimEqSystem as Eq;
+    let n = nls.crefs.iter().count();
+    let Some(jacobian) = nls.jacobianMatrix.as_ref().filter(|j| j.columns.is_empty()) else {
+        return Ok(None);
+    };
+    if !(2..=32).contains(&n) {
+        return Ok(None);
+    }
+    let mut known = Dependencies::default();
+    let mut groups: BTreeMap<(u32, u32), ColumnGroup> = BTreeMap::new();
+    for (i, cr) in nls.crefs.iter().enumerate() {
+        let mask = 1 << i;
+        known.define(cr, mask)?;
+        groups.entry((1, mask)).or_default().variable = Some(i);
+    }
+    let (mut inner, mut residuals, mut evaluated) = (0, 0, 0);
+    let mut rows = vec![0; n];
+    for eq in nls.eqs.iter() {
+        let (Eq::SES_SIMPLE_ASSIGN { exp, .. } | Eq::SES_RESIDUAL { exp, .. }) = &**eq else {
+            return Ok(None);
+        };
+        let Some(mask) = known.of_exp(exp, sim_code)? else {
+            return Ok(None);
+        };
+        evaluated += mask.count_ones();
+        let group = groups.entry((mask.count_ones(), mask)).or_default();
+        match &**eq {
+            Eq::SES_SIMPLE_ASSIGN { cref, .. } => {
+                let real = ComponentReference::crefTypeConsiderSubs(cref)?;
+                if !matches!(&*real, DAE::Type::T_REAL { .. }) {
+                    return Ok(None);
+                }
+                known.define(cref, mask)?;
+                group.inner.push(inner);
+                inner += 1;
+            }
+            Eq::SES_RESIDUAL { res_index, .. } => {
+                let Some(row) = rows.get_mut(*res_index as usize) else {
+                    return Ok(None);
+                };
+                *row = mask;
+                group.residuals.push(residuals);
+                residuals += 1;
+            }
+            _ => {}
+        }
+    }
+    // The sparsity pattern comes from the backend and must not have more.
+    for (column, column_rows) in jacobian.sparsity.iter() {
+        for row in column_rows.iter() {
+            if rows.get(*row as usize).is_none_or(|mask| mask >> *column & 1 == 0) {
+                return Ok(None);
+            }
+        }
+    }
+    if 4 * evaluated as usize > 3 * jacobian.maxColorCols as usize * (inner + residuals) {
+        return Ok(None);
+    }
+    groups.remove(&(0, 0));
+    let with_mask = |((_, mask), group)| ColumnGroup { mask, ..group };
+    Ok(Some(groups.into_iter().map(with_mask).collect()))
 }

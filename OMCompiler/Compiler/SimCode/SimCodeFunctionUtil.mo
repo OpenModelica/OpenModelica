@@ -2314,7 +2314,8 @@ algorithm
     libs := inLibs;
     return;
   end if;
-  libs := if isLinux then "-Wl,-rpath=\"" + dir + "\""::inLibs else inLibs;
+  // DT_RPATH: unlike DT_RUNPATH, it also finds what the library itself needs.
+  libs := if isLinux then "-Wl,--disable-new-dtags,-rpath=\"" + dir + "\""::inLibs else inLibs;
   libs := (if target=="msvc" then "/LIBPATH:\"" + dir + "\"" else "\"-L" + dir + "\"")::libs;
 end generateExtFunctionLibraryDirectoryFlags2;
 

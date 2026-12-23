@@ -50,6 +50,7 @@ protected
   import SimplifyExp = NFSimplifyExp;
   import Call = NFCall;
   import NFFunction.Function;
+  import FunctionDerivative = NFFunctionDerivative;
   import NFInstNode.InstNode;
   import Operator = NFOperator;
   import Subscript = NFSubscript;
@@ -882,7 +883,7 @@ protected
       eqn_ptr := EquationPointers.getEqnAt(equations, eqn);
       constr  := EquationPointers.add(eqn_ptr, constr);
       sliced_constr := Slice.SLICE(eqn_ptr, eqn_slices[eqn]) :: sliced_constr;
-      for candidate in Equation.collectCrefs(Pointer.access(eqn_ptr), getStateCandidate) loop
+      for candidate in Equation.collectCrefs(Equation.map(Pointer.access(eqn_ptr), stripNoDerivativeArguments), getStateCandidate) loop
         UnorderedSet.add(candidate, state_candidates);
       end for;
     end for;
@@ -893,6 +894,32 @@ protected
       states  := VariablePointers.add(var_ptr, states);
     end for;
   end getConstraintsAndCandidates;
+
+  function stripNoDerivativeArguments
+    "removes the noDerivative arguments of a call, its derivative does not
+    contain their derivatives and they are no state candidates"
+    input output Expression exp;
+  protected
+    list<Integer> nd_inputs;
+    list<Expression> args = {};
+    Integer ind = 1;
+  algorithm
+    exp := match exp
+      local
+        Call call;
+      case Expression.CALL(call = call as Call.TYPED_CALL()) algorithm
+        nd_inputs := FunctionDerivative.noDerivativeInputs(call.fn.derivatives);
+        if not listEmpty(nd_inputs) then
+          for arg in call.arguments loop
+            args := (if listMember(ind, nd_inputs) then Expression.EMPTY(Expression.typeOf(arg)) else arg) :: args;
+            ind := ind + 1;
+          end for;
+          call.arguments := listReverse(args);
+        end if;
+      then Expression.CALL(call);
+      else exp;
+    end match;
+  end stripNoDerivativeArguments;
 
   function getStateCandidate
     input output ComponentRef cref          "the cref to check";

@@ -49,7 +49,7 @@ simulate(init_if_exp); getErrorString();
 //
 // Algebraic Partition 1
 // -----------------------
-//   (11) Nonlinear System (size = 1, homotopy = false, mixed = false, torn = true)
+//   (10) Nonlinear System (size = 1, homotopy = false, mixed = false, torn = true)
 //   --Iteration Vars:{u}
 //   --(7) y := u^3.0 + u
 //   --(8) 0 = (-1.0) + u
@@ -116,9 +116,8 @@ simulate(init_if_exp); getErrorString();
 // ResultVars (size = 1)
 // ***********************
 //
-// Column Equations (size = 2)
+// Column Equations (size = 1)
 // -----------------------------
-//   (10) $pDER_ALG_NLS_JAC_1.y := 3.0*u^2.0*$SEED_ALG_NLS_JAC_1.u + $SEED_ALG_NLS_JAC_1.u
 //   (9) $pDER_ALG_NLS_JAC_1.$RES_SIM_1 := $SEED_ALG_NLS_JAC_1.u
 //
 // Resizable Sparsity Pattern
@@ -175,12 +174,11 @@ simulate(init_if_exp); getErrorString();
 // allEquations:
 // ========================================
 //
-// 11:  (NONLINEAR) index:2 jacobian: true
+// 10:  (NONLINEAR) index:2 jacobian: true
 // crefs: u
 // 	7: y=u ^ 3.0 + u [Real]
 // 	8: -1.0 + u (RESIDUAL)
 // 	Jacobian idx: 2
-// 	10: $pDER_ALG_NLS_JAC_1.y=3.0 * u ^ 2.0 * $SEED_ALG_NLS_JAC_1.u + $SEED_ALG_NLS_JAC_1.u [Real]
 // 	9: $pDER_ALG_NLS_JAC_1.$RES_SIM_1=$SEED_ALG_NLS_JAC_1.u [Real]
 //
 // columnVars(1)
@@ -199,12 +197,11 @@ simulate(init_if_exp); getErrorString();
 //
 // algebraicEquations (1 systems):
 // ========================================
-// 11:  (NONLINEAR) index:2 jacobian: true
+// 10:  (NONLINEAR) index:2 jacobian: true
 // crefs: u
 // 	7: y=u ^ 3.0 + u [Real]
 // 	8: -1.0 + u (RESIDUAL)
 // 	Jacobian idx: 2
-// 	10: $pDER_ALG_NLS_JAC_1.y=3.0 * u ^ 2.0 * $SEED_ALG_NLS_JAC_1.u + $SEED_ALG_NLS_JAC_1.u [Real]
 // 	9: $pDER_ALG_NLS_JAC_1.$RES_SIM_1=$SEED_ALG_NLS_JAC_1.u [Real]
 //
 // columnVars(1)
@@ -285,7 +282,6 @@ simulate(init_if_exp); getErrorString();
 // 	2: $pDER_INI_NLS_IMPL_2.$RES_SIM_0=3.0 * u ^ 2.0 * $SEED_INI_NLS_IMPL_2.u + $SEED_INI_NLS_IMPL_2.u [Real]
 //
 // 	Jacobian idx: 2
-// 	10: $pDER_ALG_NLS_JAC_1.y=3.0 * u ^ 2.0 * $SEED_ALG_NLS_JAC_1.u + $SEED_ALG_NLS_JAC_1.u [Real]
 // 	9: $pDER_ALG_NLS_JAC_1.$RES_SIM_1=$SEED_ALG_NLS_JAC_1.u [Real]
 //
 // columnVars(1)

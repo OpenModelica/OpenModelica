@@ -1,102 +1,34 @@
 // status: correct
-// Note: Requires PATH to include Docker
+//
+// FMUs with the binaries of several platforms, which omc compiles and links
+// without a C compiler. Needs the FMU libraries of the platforms in the
+// installation, see .CI/scripts/fmu-libs.py.
 
-if not loadModel(Modelica, {"4.1.0"}) then
+if not (setCommandLineOptions("--simCodeTarget=cranelift") and
+        loadModel(Modelica, {"4.1.0"}) and
+        loadFile("RoomHeating_OM.mo") and
+        loadFile("WaterTank.mo") and
+        loadFile("BouncingBall.mo") and
+        loadFile("LeastSquares.mo") and
+        loadFile("FmuExportCrossCompile.mo")) then
   print(getErrorString());
   exit(1);
 end if;
-getErrorString();
-if not loadFile("RoomHeating_OM.mo") then
-  print(getErrorString());
-  exit(1);
-end if;
-getErrorString();
-if not loadFile("WaterTank.mo") then
-  print(getErrorString());
-  exit(1);
-end if;
-getErrorString();
-if not loadString("model BouncingBall
-  parameter Real e=0.7 \"coefficient of restitution\";
-  parameter Real g=9.81 \"gravity acceleration\";
-  Real h(fixed=true, start=1) \"height of ball\";
-  Real v(fixed=true) \"velocity of ball\";
-  Boolean flying(fixed=true, start=true) \"true, if ball is flying\";
-  Boolean impact;
-  Real v_new(fixed=true);
-  Integer foo;
-equation
-  impact = h <= 0.0;
-  foo = if impact then 1 else 2;
-  der(v) = if flying then -g else 0;
-  der(h) = v;
-  when {h <= 0.0 and v <= 0.0,impact} then
-    v_new = if edge(impact) then -e*pre(v) else 0;
-    flying = v_new > 0;
-    reinit(v, v_new);
-  end when;
-end BouncingBall;") then
-  print(getErrorString());
-  exit(1);
-end if;
-getErrorString();
-if not loadString("model FmuExportCrossCompile
-  parameter Real e=0.7;
-  parameter Real g=9.81;
-  Real h(start=1, fixed=true);
-  Real v(start=0, fixed=true);
-  Real v_new(start=0, fixed=true);
-equation
-  der(v) = -g;
-  der(h) = v;
 
-  when h <= 0.0 then
-    v_new = -e*pre(v);
-    reinit(v, v_new);
-  end when;
-  annotation(experiment(StopTime=0.45, Interval=0.001)); // Why StopTime=0.5 before fun things happen? fmuChecker can't deal with bouncingball events as it always does the event one time step after
-end FmuExportCrossCompile;") then
-  print(getErrorString());
-  exit(1);
-end if;
-getErrorString();
+platforms := {"x86_64-linux", "x86_64-windows", "x86_64-darwin", "aarch64-darwin"};
 
-platforms := {
-  "arm-linux-gnueabihf docker run ghcr.io/openmodelica/crossbuild:v1.28.0",
-  "x86_64-linux-gnu docker run ghcr.io/openmodelica/crossbuild:v1.28.0",
-  "i686-linux-gnu docker run ghcr.io/openmodelica/crossbuild:v1.28.0",
-  "x86_64-w64-mingw32 docker run ghcr.io/openmodelica/crossbuild:v1.28.0",
-  "i686-w64-mingw32 docker run ghcr.io/openmodelica/crossbuild:v1.28.0"
+fmus := {
+  buildModelFMU(FmuExportCrossCompile, version="2.0", fmuType="me_cs", fileNamePrefix="FmuExportCrossCompile", platforms=platforms),
+  buildModelFMU(RoomHeating_OM.RH, version="2.0", fmuType="me_cs", fileNamePrefix="RoomHeating_OM_RH", platforms=platforms),
+  buildModelFMU(WaterTank.Control, version="2.0", fmuType="me_cs", fileNamePrefix="WaterTank_Control", platforms=platforms),
+  buildModelFMU(WaterTank.TestSingleWaterTank, version="2.0", fmuType="me_cs", fileNamePrefix="WaterTank_TestSingleWaterTank", platforms=platforms),
+  buildModelFMU(BouncingBall, version="2.0", fmuType="me_cs", fileNamePrefix="BouncingBall", platforms=platforms),
+  buildModelFMU(Modelica.Mechanics.MultiBody.Examples.Elementary.Pendulum, version="2.0", fmuType="me_cs", fileNamePrefix="Pendulum", platforms=platforms),
+  buildModelFMU(LeastSquares, version="2.0", fmuType="me_cs", fileNamePrefix="LeastSquares", platforms=platforms)
 };
-
-for c in {"FmuExportCrossCompile","RoomHeating_OM.RH","WaterTank.Control","WaterTank.TestSingleWaterTank","BouncingBall"} loop
-  c2 := stringReplace(c, ".", "_");
-  print(c2+"
-");
-  writeFile("test.mos", "
-  (start,stop,tolerance,numberOfIntervals,interval) := getSimulationOptions("+c+");
-  res := simulate("+c+", method=\"euler\", numberOfIntervals=2000, outputFormat=\"csv\", fileNamePrefix=c2); getErrorString();
-  print(getErrorString()+\"
-\");
-  setCommandLineOptions(\"--fmuRuntimeDepends=none --fmiSources=true\"); getErrorString();
-  b := buildModelFMU("+c+", fileNamePrefix=c2, version=\"2.0\", fmuType=\"me_cs\", platforms=platforms);
-  print(getErrorString()+\"
-\");
-  if b==\"\" then
-    print(\"buildModelFMU failed
-\");
+print(getErrorString());
+for fmu in fmus loop
+  if fmu == "" then
     exit(1);
   end if;
-  ");
-  r := runScript("test.mos");
-  if r=="Failed" then
-    exit(1);
-  end if;
-  writeFile(c2+"_ref.opt", "StartTime, "+String(start)+"
-StopTime, "+String(stop)+"
-StepSize, "+String((stop-start)/2000)+"
-RelTol, "+String(tolerance)+"
-SolverType, euler
-");
-  print(r);
 end for;

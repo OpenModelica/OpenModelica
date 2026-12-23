@@ -4,7 +4,8 @@
 //! It needs no SDK, and a C compiler only for the code of `Include`
 //! annotations, see [`compile_c`]. Linux and macOS resolve the C library
 //! when the FMU is loaded; Windows imports it from the DLLs that
-//! `share/omc/runtime/c/windows/*.def` describe.
+//! `share/omc/runtime/c/windows/*.def` describe. The shared libraries of
+//! external functions go into the FMU, see [`copy_dependencies`].
 
 use std::path::{Path, PathBuf};
 
@@ -46,6 +47,9 @@ const MODELICA: &[&str] = &[
 
 const SYSTEM: &[&str] = &["m", "c", "dl", "pthread", "rt"];
 
+/// The OpenBLAS of the installation has these; macOS has them in Accelerate.
+const LAPACK: &[&str] = &["lapack", "blas", "openblas"];
+
 /// The C runtime DLLs of a Windows FMU.
 const WINDOWS_DLLS: &[&str] = &["ucrtbase", "vcruntime140", "kernel32"];
 
@@ -66,51 +70,73 @@ pub(super) fn link(fmu: &Fmu, host: bool) -> Result<(), String> {
         .map_err(|_| "no installation directory".to_string())?
         .to_string();
     let lld = find_lld(&home)?;
-    let mut dirs = runtime_dirs(&home, fmu.platform, fmu.machine.os);
+    let mut runtime_dirs = runtime_dirs(&home, fmu.platform, fmu.machine.os);
+    let (dirs, externals) = library_flags(fmu.libs);
+    let mut dirs: Vec<String> = dirs.iter().map(|d| absolute(d)).collect();
     if host {
-        dirs.push(format!("{home}/lib/{}/omc", openmodelica_util::Autoconf::triple));
-        dirs.extend(
-            fmu.libs
-                .iter()
-                .filter_map(|f| Some(f.trim().replace('"', "").strip_prefix("-L")?.to_string())),
-        );
+        runtime_dirs.push(format!("{home}/lib/{}/omc", openmodelica_util::Autoconf::triple));
+        // The DLLs of a Windows installation.
+        runtime_dirs.push(format!("{home}/bin"));
+    } else {
+        dirs = platform_dirs(&dirs, fmu.platform, &home);
     }
-    let find = |name: &str| find_library(&dirs, name);
-    let missing = |name: &str| {
-        format!(
-            "the {name} library for {} is not in {}; install the OpenModelica build that has the FMU libraries of every platform",
-            fmu.platform.fmi, dirs[0]
-        )
+    dirs.extend(runtime_dirs.iter().cloned());
+    let tmp = scratch_dir()?;
+    let find = |name: &str| {
+        find_library(&runtime_dirs, name).ok_or_else(|| {
+            format!(
+                "the {name} library for {} is not in {}; install the OpenModelica build that has the FMU libraries of every platform",
+                fmu.platform.fmi, runtime_dirs[0]
+            )
+        })
     };
     let mut libs = Vec::new();
     for name in runtime(fmu.machine.os) {
-        libs.push(find(name).ok_or_else(|| missing(name))?);
+        libs.push(find(name)?);
     }
-    for flag in fmu.libs {
-        let flag = flag.trim().replace('"', "");
-        // ModelicaMatIO of an FMU has no HDF5, and the options of the host's
-        // linker are not for this one.
-        if flag.is_empty() || flag.starts_with("-Wl,") || flag == openmodelica_util::Autoconf::hdf5Libs {
+    let mut shared = Vec::new();
+    let mut only_lapack = true;
+    for lib in externals {
+        if SYSTEM.contains(&lib.as_str()) {
             continue;
         }
-        match (flag.strip_prefix("-l"), flag.strip_prefix("-L")) {
-            (Some(name), _) if SYSTEM.contains(&name) => {}
-            (Some(name), _) if MODELICA.contains(&name) => libs.push(find(name).ok_or_else(|| missing(name))?),
-            (Some(name), _) if host => match find(name) {
-                Some(lib) => libs.push(lib),
-                None => libs.push(flag.clone()),
-            },
-            (_, Some(_)) => {}
-            _ if host && Path::new(&flag).is_absolute() => libs.push(flag.clone()),
-            _ => {
+        if MODELICA.contains(&lib.as_str()) {
+            libs.push(find(&lib)?);
+            continue;
+        }
+        let file = match Path::new(&lib).is_absolute() {
+            true => host.then(|| lib.clone()),
+            false => find_external(&dirs, fmu.machine, &lib),
+        };
+        let file = match file {
+            None if LAPACK.contains(&lib.as_str()) => find_lapack(&dirs, fmu.machine.os, &tmp)?,
+            file => file,
+        };
+        match file {
+            Some(file) if is_shared(&file) => {
+                only_lapack &= LAPACK.contains(&lib.as_str());
+                shared.push(file);
+            }
+            Some(file) => libs.push(file),
+            // Of the system.
+            None if host => libs.push(format!("-l{lib}")),
+            None => {
                 return Err(format!(
-                    "the external library {flag} of the model is only available for the platform omc runs on, not for {}",
-                    fmu.platform.fmi
+                    "the external library {lib} is not in the library directories of the model for {} ({})",
+                    fmu.platform.fmi2,
+                    dirs.join(", ")
                 ));
             }
         }
     }
-    let tmp = scratch_dir()?;
+    let depends = openmodelica_util::Flags::getConfigString(openmodelica_util::Flags::FMU_RUNTIME_DEPENDS.clone())
+        .map_err(|_| "no --fmuRuntimeDepends".to_string())?;
+    // Without a copy in the FMU, the libraries are where they are now.
+    let mut rpaths: Vec<&str> = Vec::new();
+    if host && depends.as_str() == "none" {
+        rpaths.extend(shared.iter().filter_map(|f| Path::new(f).parent()?.to_str()));
+        rpaths.dedup();
+    }
     let mut args: Vec<String> = Vec::new();
     let out = absolute(&fmu.out.to_string_lossy());
     let objects: Vec<String> = fmu.objects.iter().map(|o| absolute(o)).collect();
@@ -139,6 +165,11 @@ pub(super) fn link(fmu: &Fmu, host: bool) -> Result<(), String> {
             );
             args.extend(["-soname".into(), file_name.clone(), "-o".into(), out.clone()]);
             args.push(format!("--version-script={}", script.display()));
+            // DT_RPATH: unlike DT_RUNPATH, it also finds what an external library needs.
+            args.push("--disable-new-dtags".into());
+            for dir in ["$ORIGIN"].iter().chain(&rpaths) {
+                args.extend(["-rpath".into(), dir.to_string()]);
+            }
             for api in fmu.apis {
                 args.extend(["-u".into(), entry(api).to_string()]);
             }
@@ -155,25 +186,23 @@ pub(super) fn link(fmu: &Fmu, host: bool) -> Result<(), String> {
             }
             args.push("--start-group".into());
             args.extend(libs);
-            // The functions of a 128-bit long double that a C compiler takes
-            // from its own library, e.g. for SUNDIALS on aarch64.
-            let arch = if fmu.machine.arch == Arch::Aarch64 {
-                "aarch64"
-            } else {
-                "x86_64"
-            };
-            args.extend(
-                [format!("libclang_rt.builtins-{arch}.a"), "libgcc.a".to_string()]
-                    .iter()
-                    .map(|f| format!("{}/{f}", dirs[0]))
-                    .find(|f| available(f)),
-            );
+            // -l: and not a path, which the FMU would name if the library has no SONAME.
+            args.push("-L/".into());
+            // The FMU runtime has the part of LAPACK that it uses, often enough for the
+            // model. Another external library can need the rest.
+            if only_lapack {
+                args.push("--as-needed".into());
+            }
+            args.extend(shared.iter().map(|f| format!("-l:{f}")));
+            args.push("--no-as-needed".into());
+            // The functions of a 128-bit long double, for SUNDIALS on aarch64.
+            args.extend(find_library(&runtime_dirs, "gcc_fmu"));
             args.push("--end-group".into());
             args.extend(c_library_stubs(&lld, fmu.machine.arch)?);
         }
         Os::MacOs => {
             let tbd = tmp.join("libSystem.tbd");
-            write(&tbd, LIB_SYSTEM_TBD.as_bytes())?;
+            write(&tbd, tbd_file("/usr/lib/libSystem.B.dylib", &[]).as_bytes())?;
             args.extend(
                 [
                     "-flavor",
@@ -202,12 +231,18 @@ pub(super) fn link(fmu: &Fmu, host: bool) -> Result<(), String> {
                 "-o".into(),
                 out.clone(),
             ]);
+            for dir in ["@loader_path"].iter().chain(&rpaths) {
+                args.extend(["-rpath".into(), dir.to_string()]);
+            }
             for api in fmu.apis {
                 args.extend(["-exported_symbol".into(), format!("_{api}*")]);
                 args.extend(["-u".into(), format!("_{}", entry(api))]);
             }
             args.extend(objects.iter().cloned());
             args.extend(libs);
+            for dylib in &shared {
+                args.push(relocatable_dylib(dylib, fmu.machine.arch, &tmp)?);
+            }
             args.push(tbd.to_string_lossy().to_string());
         }
         Os::Windows => {
@@ -240,7 +275,10 @@ pub(super) fn link(fmu: &Fmu, host: bool) -> Result<(), String> {
                 Some(name) => format!("{name}.lib"),
                 None => l,
             }));
-            args.extend(dirs.iter().map(|d| format!("/libpath:{d}")));
+            for dll in &shared {
+                args.push(dll_import_lib(&lld, dll, machine)?);
+            }
+            args.extend(runtime_dirs.iter().chain(&dirs).map(|d| format!("/libpath:{d}")));
             args.extend(windows_import_libs(&lld, &home, machine)?);
             args.extend(windows_oldnames(&home)?);
         }
@@ -265,7 +303,229 @@ pub(super) fn link(fmu: &Fmu, host: bool) -> Result<(), String> {
             run.output
         ));
     }
+    match depends.as_str() {
+        "none" => Ok(()),
+        depends => copy_dependencies(&out, &dirs, host && depends == "all"),
+    }
+}
+
+/// The directories and the names, or absolute paths, of the library flags of
+/// a model: `-Ldir` and `-lname`, or `/LIBPATH:dir` and `name.lib` for MSVC.
+fn library_flags(flags: &[String]) -> (Vec<String>, Vec<String>) {
+    let (mut dirs, mut libs) = (Vec::new(), Vec::new());
+    for flag in flags {
+        let flag = flag.trim().replace('"', "");
+        // ModelicaMatIO of an FMU has no HDF5, and the options of the host's
+        // linker are not for this one.
+        if flag.is_empty() || flag.starts_with("-Wl,") || flag == openmodelica_util::Autoconf::hdf5Libs {
+            continue;
+        }
+        let libpath = flag.get(..9).filter(|p| p.eq_ignore_ascii_case("/libpath:"));
+        if let Some(dir) = flag.strip_prefix("-L").or(libpath.map(|_| &flag[9..])) {
+            dirs.push(dir.trim_end_matches('/').to_string());
+        } else if Path::new(&flag).is_absolute() {
+            libs.push(flag);
+        } else {
+            let name = flag.strip_prefix("-l").or(flag.strip_suffix(".lib")).unwrap_or(&flag);
+            libs.push(name.to_string());
+        }
+    }
+    (dirs, libs)
+}
+
+/// The library directories of the model for `platform`, from those for the
+/// platform omc runs on: the ones named after `platform`, e.g.
+/// `Resources/Library/win64`, before the ones that are for no platform. The
+/// installation only has libraries for the platform omc runs on.
+fn platform_dirs(dirs: &[String], platform: &Platform, home: &str) -> Vec<String> {
+    let (mut named, mut others) = (Vec::new(), Vec::new());
+    for dir in dirs.iter().map(Path::new).filter(|d| !d.starts_with(home)) {
+        let name = dir.file_name().and_then(|n| n.to_str()).unwrap_or_default();
+        let root = match super::platform::is_library_dir(name) {
+            true => dir.parent().unwrap_or(dir),
+            false => dir,
+        };
+        named.extend(platform.library_dirs.iter().map(|n| root.join(n)));
+        if root == dir {
+            others.push(dir.to_path_buf());
+        }
+    }
+    let mut out: Vec<String> = Vec::new();
+    for dir in named.into_iter().chain(others) {
+        let dir = dir.to_string_lossy().into_owned();
+        if fs::is_dir(&dir) && !out.contains(&dir) {
+            out.push(dir);
+        }
+    }
+    out
+}
+
+/// The file of the external library `name`: a static one, which the FMU then
+/// contains, before a shared one.
+fn find_external(dirs: &[String], machine: Machine, name: &str) -> Option<String> {
+    let files = match machine.os {
+        Os::Linux => vec![format!("lib{name}.a"), format!("lib{name}.so")],
+        Os::MacOs => vec![format!("lib{name}.a"), format!("lib{name}.dylib")],
+        Os::Windows => vec![
+            format!("{name}.lib"),
+            format!("{name}.dll"),
+            format!("lib{name}.dll"),
+            format!("lib{name}.a"),
+        ],
+    };
+    dirs.iter()
+        .flat_map(|d| files.iter().map(move |f| format!("{d}/{f}")))
+        .find(|f| fs::is_file(f) && is_for(f, machine.arch))
+}
+
+/// The LAPACK for a model that has none in its library directories.
+fn find_lapack(dirs: &[String], os: Os, tmp: &Path) -> Result<Option<String>, String> {
+    let file = match os {
+        Os::Linux => "libopenblas.so.0",
+        Os::Windows => "libopenblas.dll",
+        Os::MacOs => {
+            let tbd = tmp.join("Accelerate.tbd");
+            let name = "/System/Library/Frameworks/Accelerate.framework/Versions/A/Accelerate";
+            write(&tbd, tbd_file(name, &[]).as_bytes())?;
+            return Ok(Some(tbd.to_string_lossy().into_owned()));
+        }
+    };
+    Ok(dirs.iter().map(|d| format!("{d}/{file}")).find(|f| available(f)))
+}
+
+/// What to link for the library `dylib`, so that the FMU loads it from its run
+/// path: a stub, unless the install name of the library is already relative.
+fn relocatable_dylib(dylib: &str, arch: Arch, tmp: &Path) -> Result<String, String> {
+    use object::read::macho::{FatArch, MachOFatFile32};
+    use object::{File, FileKind, NameOrOrdinal, Object};
+    let error = |e: object::Error| format!("{dylib}: {e}");
+    let image = fs::read(dylib).map_err(|e| format!("{dylib}: {e}"))?;
+    let mut slice = image.as_slice();
+    if FileKind::parse(slice).map_err(error)? == FileKind::MachOFat32 {
+        let fat = MachOFatFile32::parse(slice).map_err(error)?;
+        let part = fat.arches().iter().find(|a| a.architecture() == object_arch(arch));
+        slice = part.ok_or("no such architecture")?.data(&image[..]).map_err(error)?;
+    }
+    if install_name(slice).is_none_or(|n| n.starts_with('@')) {
+        return Ok(dylib.to_string());
+    }
+    let file = Path::new(dylib).file_name().and_then(|n| n.to_str()).unwrap_or(dylib);
+    let mut symbols = Vec::new();
+    for export in File::parse(slice).map_err(error)?.exports().map_err(error)? {
+        if let NameOrOrdinal::Name(name) = export.map_err(error)?.name() {
+            symbols.push(String::from_utf8_lossy(name).into_owned());
+        }
+    }
+    let tbd = tmp.join(format!("{file}.{arch:?}.tbd"));
+    write(&tbd, tbd_file(&format!("@rpath/{file}"), &symbols).as_bytes())?;
+    Ok(tbd.to_string_lossy().into_owned())
+}
+
+/// `LC_ID_DYLIB` of a 64-bit Mach-O image.
+fn install_name(image: &[u8]) -> Option<String> {
+    use object::macho::MachHeader64;
+    use object::read::macho::{LoadCommandVariant, MachHeader};
+    let header = MachHeader64::<object::Endianness>::parse(image, 0).ok()?;
+    let endian = header.endian().ok()?;
+    let mut commands = header.load_commands(endian, image, 0).ok()?;
+    while let Ok(Some(command)) = commands.next() {
+        if let Ok(LoadCommandVariant::IdDylib(id)) = command.variant() {
+            let name = command.string(endian, id.dylib.name).ok()?;
+            return Some(String::from_utf8_lossy(name).into_owned());
+        }
+    }
+    None
+}
+
+/// Whether the library `file` has code for `arch`. For macOS, lld leaves out
+/// one that has not, without an error.
+fn is_for(file: &str, arch: Arch) -> bool {
+    use object::read::archive::ArchiveFile;
+    use object::read::macho::{FatArch, MachOFatFile32};
+    use object::{File, FileKind, Object};
+    let Ok(image) = fs::read(file) else {
+        return false;
+    };
+    let image = image.as_slice();
+    let archs: Vec<object::Architecture> = match FileKind::parse(image) {
+        Ok(FileKind::MachOFat32) => {
+            MachOFatFile32::parse(image).map(|f| f.arches().iter().map(FatArch::architecture).collect())
+        }
+        Ok(FileKind::Archive) => ArchiveFile::parse(image).map(|a| {
+            a.members()
+                .filter_map(|m| File::parse(m.ok()?.data(image).ok()?).ok())
+                .map(|f| f.architecture())
+                .take(1)
+                .collect()
+        }),
+        _ => File::parse(image).map(|f| vec![f.architecture()]),
+    }
+    .unwrap_or_default();
+    archs.is_empty() || archs.contains(&object_arch(arch))
+}
+
+fn object_arch(arch: Arch) -> object::Architecture {
+    match arch {
+        Arch::X86_64 => object::Architecture::X86_64,
+        Arch::Aarch64 => object::Architecture::Aarch64,
+    }
+}
+
+fn is_shared(file: &str) -> bool {
+    [".so", ".dylib", ".dll"].iter().any(|ext| file.ends_with(ext)) || file.contains(".so.")
+}
+
+/// Copies the shared libraries of `dirs` that `binary` needs, and those that
+/// they need, next to it (`--fmuRuntimeDepends`). The ones of the system only
+/// with `system`.
+fn copy_dependencies(binary: &str, dirs: &[String], system: bool) -> Result<(), String> {
+    #[cfg(not(target_arch = "wasm32"))]
+    let system_dirs = super::link::linux_library_dirs();
+    #[cfg(target_arch = "wasm32")]
+    let system_dirs: Vec<String> = Vec::new();
+    let dirs: Vec<&String> = match system {
+        true => dirs.iter().chain(&system_dirs).collect(),
+        false => dirs.iter().filter(|d| !system_dirs.contains(d)).collect(),
+    };
+    let out = Path::new(binary).parent().ok_or("no directory")?;
+    let mut copied: Vec<String> = Vec::new();
+    let mut pending = vec![binary.to_string()];
+    while let Some(file) = pending.pop() {
+        let image = read_home_file(&file).map_err(|e| format!("{file}: {e}"))?;
+        if file != binary {
+            write(&out.join(file.rsplit('/').next().unwrap_or(&file)), &image)?;
+        }
+        for name in needed(&image) {
+            let c_runtime = WINDOWS_DLLS
+                .iter()
+                .any(|dll| name.eq_ignore_ascii_case(&format!("{dll}.dll")));
+            if c_runtime || copied.contains(&name) {
+                continue;
+            }
+            let Some(lib) = dirs.iter().map(|d| format!("{d}/{name}")).find(|f| available(f)) else {
+                continue;
+            };
+            copied.push(name);
+            pending.push(lib);
+        }
+    }
     Ok(())
+}
+
+/// The file names of the shared libraries that `image` loads.
+fn needed(image: &[u8]) -> Vec<String> {
+    use object::Object;
+    let Ok(file) = object::File::parse(image) else {
+        return Vec::new();
+    };
+    file.import_libraries()
+        .into_iter()
+        .flatten()
+        .filter_map(|lib| {
+            let name = String::from_utf8_lossy(lib.ok()?.name()).into_owned();
+            Some(name.rsplit('/').next()?.to_string())
+        })
+        .collect()
 }
 
 /// The FMU platforms that this omc links: those with lld and all the runtime
@@ -463,12 +723,12 @@ fn run_lld(_lld: &str, args: &[String]) -> Result<Run, String> {
     Ok(Run { ok: ok != 0, output })
 }
 
-/// The paths an argument of lld may name: itself, or what follows `@`, `=` or
-/// the `:` of a `/option:`.
+/// The paths an argument of lld may name: itself, or what follows `@`, `-l:`,
+/// `=` or the `:` of a `/option:`.
 #[cfg(target_arch = "wasm32")]
 fn named_files(arg: &str) -> Vec<String> {
     let mut paths = vec![arg.to_string()];
-    if let Some(p) = arg.strip_prefix('@') {
+    if let Some(p) = arg.strip_prefix('@').or(arg.strip_prefix("-l:")) {
         paths.push(p.to_string());
     }
     if let Some((_, p)) = arg.split_once('=') {
@@ -629,15 +889,18 @@ fn scratch_root() -> PathBuf {
     PathBuf::from("/tmp/omc-fmu-link")
 }
 
-/// libSystem with no symbols: the FMU depends on it, and `dynamic_lookup`
-/// finds its functions when the FMU is loaded.
-const LIB_SYSTEM_TBD: &str = "--- !tapi-tbd
-tbd-version: 4
-targets: [ x86_64-macos, arm64-macos ]
-install-name: '/usr/lib/libSystem.B.dylib'
-current-version: 1351
-...
-";
+/// A stub of the macOS library `install_name`. With no symbols, the FMU depends
+/// on the library, and `dynamic_lookup` finds its functions when the FMU is loaded.
+fn tbd_file(install_name: &str, symbols: &[String]) -> String {
+    let targets = "targets: [ x86_64-macos, arm64-macos ]";
+    let exports = match symbols {
+        [] => String::new(),
+        _ => format!("exports:\n  - {targets}\n    symbols: [ '{}' ]\n", symbols.join("', '")),
+    };
+    format!(
+        "--- !tapi-tbd\ntbd-version: 4\n{targets}\ninstall-name: '{install_name}'\ncurrent-version: 1351\n{exports}...\n"
+    )
+}
 
 /// Shared objects with no symbols named as the C library of glibc, so that the
 /// FMU depends on them; its references are resolved when it is loaded.
@@ -646,11 +909,7 @@ fn c_library_stubs(lld: &str, arch: Arch) -> Result<Vec<String>, String> {
     let dir = scratch_dir()?.join(format!("{arch:?}"));
     fs::create_dir_all(&dir.to_string_lossy()).map_err(|e| e.to_string())?;
     let empty = dir.join("empty.o");
-    let format = match arch {
-        Arch::X86_64 => object::Architecture::X86_64,
-        Arch::Aarch64 => object::Architecture::Aarch64,
-    };
-    let bytes = Object::new(object::BinaryFormat::Elf, format, object::Endianness::Little)
+    let bytes = Object::new(object::BinaryFormat::Elf, object_arch(arch), object::Endianness::Little)
         .write()
         .map_err(|e| e.to_string())?;
     write(&empty, &bytes)?;
@@ -679,30 +938,79 @@ fn c_library_stubs(lld: &str, arch: Arch) -> Result<Vec<String>, String> {
 /// The import libraries of the C runtime DLLs, which lld makes from their
 /// module-definition files.
 fn windows_import_libs(lld: &str, home: &str, machine: &str) -> Result<Vec<String>, String> {
+    WINDOWS_DLLS
+        .iter()
+        .map(|dll| {
+            let def = format!("{home}/share/omc/runtime/c/windows/{dll}.def");
+            import_lib(lld, dll, &def, machine)
+        })
+        .collect()
+}
+
+/// The import library of the external library `dll`, of its exports.
+fn dll_import_lib(lld: &str, dll: &str, machine: &str) -> Result<String, String> {
+    let name = Path::new(dll).file_name().and_then(|n| n.to_str()).unwrap_or(dll);
+    let image = read_home_file(dll).map_err(|e| format!("{dll}: {e}"))?;
+    let text = def_file(name, &image).ok_or_else(|| format!("{dll} is not a DLL"))?;
+    let def = scratch_dir()?.join(format!("{name}.def"));
+    write(&def, text.as_bytes())?;
+    import_lib(lld, name, &def.to_string_lossy(), machine)
+}
+
+fn import_lib(lld: &str, name: &str, def: &str, machine: &str) -> Result<String, String> {
     let dir = scratch_dir()?.join(machine);
     fs::create_dir_all(&dir.to_string_lossy()).map_err(|e| e.to_string())?;
-    let mut libs = Vec::new();
-    for dll in WINDOWS_DLLS {
-        let def = format!("{home}/share/omc/runtime/c/windows/{dll}.def");
-        let lib = dir.join(format!("{dll}.lib"));
-        if !fs::is_file(&lib.to_string_lossy()) {
-            let args = [
-                "-flavor".to_string(),
-                "link".to_string(),
-                "/lib".to_string(),
-                "/nologo".to_string(),
-                format!("/machine:{machine}"),
-                format!("/def:{def}"),
-                format!("/out:{}", lib.display()),
-            ];
-            let run = run_lld(lld, &args)?;
-            if !run.ok {
-                return Err(format!("{def}: {}", run.output));
-            }
+    let lib = dir.join(format!("{name}.lib")).to_string_lossy().into_owned();
+    if !fs::is_file(&lib) {
+        let args = [
+            "-flavor".to_string(),
+            "link".to_string(),
+            "/lib".to_string(),
+            "/nologo".to_string(),
+            format!("/machine:{machine}"),
+            format!("/def:{def}"),
+            format!("/out:{lib}"),
+        ];
+        let run = run_lld(lld, &args)?;
+        if !run.ok {
+            return Err(format!("{def}: {}", run.output));
         }
-        libs.push(lib.to_string_lossy().to_string());
     }
-    Ok(libs)
+    Ok(lib)
+}
+
+/// A module-definition file of the C exports of the DLL `image`.
+pub(super) fn def_file(dll: &str, image: &[u8]) -> Option<String> {
+    use object::read::pe::{PeFile32, PeFile64};
+    use object::{NameOrOrdinal, Object};
+    fn names<'a>(file: &impl Object<'a>) -> Option<Vec<Vec<u8>>> {
+        let exports = file.exports().ok()?;
+        Some(
+            exports
+                .into_iter()
+                .filter_map(|e| match e.ok()?.name() {
+                    NameOrOrdinal::Name(n) => Some(n.to_vec()),
+                    NameOrOrdinal::Ordinal(_) => None,
+                })
+                .collect(),
+        )
+    }
+    let exports = match object::FileKind::parse(image).ok()? {
+        object::FileKind::Pe64 => names(&PeFile64::parse(image).ok()?)?,
+        object::FileKind::Pe32 => names(&PeFile32::parse(image).ok()?)?,
+        _ => return None,
+    };
+    let mut def = format!("LIBRARY {dll}\nEXPORTS\n");
+    for name in exports {
+        let c_name = name.first().is_some_and(|c| c.is_ascii_alphabetic() || *c == b'_')
+            && name.iter().all(|c| c.is_ascii_alphanumeric() || *c == b'_');
+        if c_name {
+            def.push_str("  ");
+            def.push_str(std::str::from_utf8(&name).ok()?);
+            def.push('\n');
+        }
+    }
+    Some(def)
 }
 
 /// The aliases of oldnames.lib, e.g. of `mkdir` for `_mkdir`, as lld options.
@@ -725,4 +1033,34 @@ fn windows_oldnames(home: &str) -> Result<Vec<String>, String> {
 /// Removes the files of the links of this process.
 pub(super) fn clean_up() {
     let _ = fs::remove_dir_all(&scratch_root().to_string_lossy());
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn library_flags_of_gcc_and_msvc() {
+        let flags = |f: &[&str]| library_flags(&f.iter().map(|s| s.to_string()).collect::<Vec<_>>());
+        let expected = (vec!["/a b".to_string()], vec!["foo".to_string()]);
+        assert_eq!(flags(&["\"-L/a b/\"", "-Wl,-rpath=\"/a b\"", "-lfoo"]), expected);
+        assert_eq!(flags(&["/LIBPATH:\"/a b\"", "foo.lib"]), expected);
+    }
+
+    #[test]
+    fn library_dirs_of_another_platform() {
+        let root = std::env::temp_dir().join(format!("omc-fmu-link-test-{}", std::process::id()));
+        let dir = |name: &str| root.join(name).to_string_lossy().into_owned();
+        for name in ["linux64", "win64", "darwin64", "home/lib"] {
+            std::fs::create_dir_all(dir(name)).unwrap();
+        }
+        let root_dir = root.to_string_lossy().into_owned();
+        let model = [root_dir.clone(), dir("linux64"), dir("linux-x86_64"), dir("home/lib")];
+        let dirs = |name: &str| platform_dirs(&model, super::super::platform::lookup(name).unwrap(), &dir("home"));
+        let found = ["x86_64-windows", "aarch64-darwin", "aarch64-linux"].map(dirs);
+        std::fs::remove_dir_all(&root).unwrap();
+        assert_eq!(found[0], [dir("win64"), root_dir.clone()]);
+        assert_eq!(found[1], [dir("darwin64"), root_dir.clone()]);
+        assert_eq!(found[2], [root_dir]);
+    }
 }

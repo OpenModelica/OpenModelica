@@ -160,11 +160,12 @@ pub(crate) fn initialize_dae_mode_data_resizable(
     alg_vars: &List<Ref<SimVar>>,
     n_aux_vars: i32,
     sparsity_matrix: &SimCode::Sparsity,
+    columns: &List<Ref<SimCode::JacobianColumn>>,
     n_cols: &str,
     ctx: &Context,
     prefix: &str,
 ) -> Result<()> {
-    if let SimCode::Sparsity::SPARSITY { rows, .. } = sparsity_matrix {
+    if let SimCode::Sparsity::SPARSITY { loops, rows, .. } = sparsity_matrix {
         let mut pre_exp_c = W::buffer();
         let mut l = Locals::default();
         let n_alg_vars = if config_bool(&Flags::SIM_CODE_SCALARIZE)? {
@@ -200,11 +201,20 @@ pub(crate) fn initialize_dae_mode_data_resizable(
                 "}"
             )
         };
+        let n_cols_bound = if loops.is_empty() { "_jac_nCols" } else { "_jac_nColsV" };
         let fill_code = text(|w| {
             w.try_lines(rows.iter(), |w, row| {
-                resizable_sparsity_row_fill(w, row, n_cols, ctx, &mut pre_exp_c, &mut l.d(), "")
+                resizable_sparsity_row_fill(w, row, n_cols_bound, ctx, &mut pre_exp_c, &mut l.d(), "")
             })
         })?;
+        let (loop_decls, loop_fill, loop_resolve) = resizable_loop_code(
+            loops,
+            n_res_vars,
+            jacobian_column_vars_size(columns)?.str(),
+            ctx,
+            &mut pre_exp_c,
+            &mut l,
+        )?;
         l.vars.lit("unsigned int local_row_base = 0;\n");
         wr!(w;
             "/* initialize the daeMode variables */\n"
@@ -213,12 +223,14 @@ pub(crate) fn initialize_dae_mode_data_resizable(
             "{\n",
             in 2 {
                 &alg_indexes, SNL,
-                "SPARSE_PAIRS _sp_pairs = {0};\n",
+                "SPARSE_PAIRS _sp_pairs = {0};\n"
+                "const modelica_integer _jac_nCols = ", n_cols, ";\n",
                 @jacobian_offset_decls(ctx), SNL,
                 &l.vars, SNL,
                 NL,
                 &pre_exp_c, SNL,
                 &l.aux, SNL,
+                &loop_decls, SNL,
                 "\n"
                 "daeModeData->nResidualVars = ", n_res_vars, ";\n"
                 "daeModeData->nAlgebraicDAEVars = ", &n_alg_vars, ";\n"
@@ -235,7 +247,9 @@ pub(crate) fn initialize_dae_mode_data_resizable(
                 &alg_indexes_fill, SNL,
                 "\n"
                 "/* initialize sparse pattern */\n",
+                &loop_fill, SNL,
                 &fill_code, SNL,
+                &loop_resolve, SNL,
                 "daeModeData->sparsePattern = sparsePatternFromPairs(&_sp_pairs, ", n_cols, ");\n",
                 @jacobian_offset_frees(ctx), SNL,
                 "\n"
@@ -257,8 +271,7 @@ pub(crate) fn initialize_dae_mode_data_resizable(
     Ok(())
 }
 
-/// function_equations_multi_files for the DAE mode: the calls are the names of
-/// the functions.
+/// function_equations_multi_files for the DAE mode.
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn function_dae_mode_equations_multi_files(
     w: &mut W,
@@ -301,7 +314,7 @@ pub(crate) fn function_dae_mode_equations_multi_files(
                 equation_impl2(&mut file, -1, -1, eq, ctx, prefix, is_static, no_opt)?;
             }
         }
-        w.try_lines(eqs.iter(), |w, eq| equation_names(w, eq, ctx, prefix))?;
+        dae_mode_calls(w, eqs, prefix)?;
     }
     wr!(eq_funcs; &forward_eqs, &file);
     Ok(())

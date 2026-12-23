@@ -2602,7 +2602,9 @@ algorithm
       BackendDump.printEquationArray(inResEquations);
     end if;
 
-    independentVarsLst := BackendVariable.varList(inDiffVars);
+    // A clocked state is an unknown of the system here, not previous(x).
+    independentVarsLst := list(if BackendVariable.isClockedStateVar(v) then BackendVariable.setVarKind(v, BackendDAE.VARIABLE()) else v
+                               for v in BackendVariable.varList(inDiffVars));
     independentComRefs := List.map(independentVarsLst, BackendVariable.varCref);
 
     otherVarsLst := BackendVariable.varList(inotherVars);

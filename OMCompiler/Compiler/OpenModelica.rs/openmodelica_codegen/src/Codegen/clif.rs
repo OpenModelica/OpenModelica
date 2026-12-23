@@ -321,9 +321,9 @@ struct Frame {
     next: Option<Block>,
     /// A loop's header, which a branch to the frame targets.
     header: Option<Block>,
-    /// The branch of an `if` without its `else` yet, which targets `next`
+    /// The branches of an `if` without its `else` yet, which target `next`
     /// until the `else` comes.
-    if_branch: Option<ir::Inst>,
+    if_branches: Vec<ir::Inst>,
     height: usize,
     result: Option<Type>,
 }
@@ -575,7 +575,7 @@ impl NativeModule {
             frames: vec![Frame {
                 next: None,
                 header: None,
-                if_branch: None,
+                if_branches: Vec::new(),
                 height: 0,
                 result,
             }],
@@ -583,6 +583,7 @@ impl NativeModule {
             reachable: true,
             dead_depth: 0,
             after_nop: false,
+            raised: false,
             frefs: HashMap::default(),
             straight: straight_locals(params.len(), locals.len(), ops),
             straight_vals: vec![None; params.len() + locals.len()],
@@ -757,6 +758,9 @@ struct Translator<'a> {
     dead_depth: usize,
     /// The last operation was a `nop`: an `if` that follows is unlikely.
     after_nop: bool,
+    /// `omc_division_by_zero` raised an error: the check that follows always
+    /// leaves, so no value has to survive the call.
+    raised: bool,
     frefs: HashMap<FuncId, ir::FuncRef>,
     /// The locals of [`straight_locals`], and their value with its run.
     straight: Vec<bool>,
@@ -906,7 +910,7 @@ impl Translator<'_> {
         Ok(Frame {
             next: None,
             header: None,
-            if_branch: None,
+            if_branches: Vec::new(),
             height: self.stack.len(),
             result: Self::block_result(bt)?,
         })
@@ -926,13 +930,56 @@ impl Translator<'_> {
         Ok(next)
     }
 
+    /// Cranelift reads a constant from memory only as the right operand.
+    fn f64_commutative(&mut self, f: impl FnOnce(&mut FunctionBuilder, Value, Value) -> Value) -> Result<()> {
+        self.f64_bin(|b, x, y| {
+            let constant = b
+                .func
+                .dfg
+                .value_def(x)
+                .inst()
+                .is_some_and(|i| b.func.dfg.insts[i].opcode() == ir::Opcode::F64const);
+            if constant { f(b, y, x) } else { f(b, x, y) }
+        })
+    }
+
+    /// Before an unlikely `if x == y`: one flag tells whether `x` and `y` are equal
+    /// or unordered. Only then a cold block tests both flags.
+    fn test_unordered(&mut self, frame: usize, c: Value, next: ir::Block) {
+        let dfg = &self.b.func.dfg;
+        let inst = |v| dfg.value_def(v).inst().map(|i| dfg.insts[i]);
+        let compare = match inst(c) {
+            Some(ir::InstructionData::Unary {
+                opcode: ir::Opcode::Uextend,
+                arg,
+            }) => inst(arg),
+            other => other,
+        };
+        let Some(ir::InstructionData::FloatCompare {
+            cond: FloatCC::Equal,
+            args: [x, y],
+            ..
+        }) = compare
+        else {
+            return;
+        };
+        let maybe = self.b.ins().fcmp(FloatCC::UnorderedOrEqual, x, y);
+        let test = self.b.create_block();
+        self.b.set_cold_block(test);
+        let branch = self.b.ins().brif(maybe, test, &[], next, &[]);
+        self.b.switch_to_block(test);
+        self.frames[frame].if_branches.push(branch);
+    }
+
     /// Start the `else` of the innermost frame, an `if`.
     fn start_else(&mut self) -> Result<()> {
         let i = self.frames.len().checked_sub(1).ok_or(INTERNAL)?;
-        let branch = self.frames[i].if_branch.take().ok_or(INTERNAL)?;
+        let branches = core::mem::take(&mut self.frames[i].if_branches);
         let next = self.frames[i].next.ok_or(INTERNAL)?;
         let els = self.b.create_block();
-        self.b.change_jump_destination(branch, next, els);
+        for branch in branches {
+            self.b.change_jump_destination(branch, next, els);
+        }
         self.b.switch_to_block(els);
         self.stack.truncate(self.frames[i].height);
         Ok(())
@@ -967,7 +1014,7 @@ impl Translator<'_> {
         if self
             .frames
             .last()
-            .is_some_and(|f| f.if_branch.is_some() && f.result.is_some())
+            .is_some_and(|f| !f.if_branches.is_empty() && f.result.is_some())
         {
             return Err(INTERNAL);
         }
@@ -1026,6 +1073,12 @@ impl Translator<'_> {
             return Ok(());
         }
         let unlikely = core::mem::replace(&mut self.after_nop, matches!(op, Op::Wasm(I::Nop)));
+        let raised = match op {
+            Op::CCall(f) => &*f.name == "omc_division_by_zero",
+            Op::Wasm(I::LocalGet(_) | I::I32Load(_)) => self.raised,
+            _ => false,
+        };
+        let leaves = core::mem::replace(&mut self.raised, raised);
         let i = match op {
             Op::Wasm(i) => i,
             Op::PtrLoad(off) => return self.load(types::I64, *off as i32),
@@ -1203,9 +1256,9 @@ impl Translator<'_> {
             I::I32LeU => self.icmp(IntCC::UnsignedLessThanOrEqual)?,
             I::I32GtU => self.icmp(IntCC::UnsignedGreaterThan)?,
             I::I32GeU => self.icmp(IntCC::UnsignedGreaterThanOrEqual)?,
-            I::F64Add => self.f64_bin(|b, x, y| b.ins().fadd(x, y))?,
+            I::F64Add => self.f64_commutative(|b, x, y| b.ins().fadd(x, y))?,
             I::F64Sub => self.f64_bin(|b, x, y| b.ins().fsub(x, y))?,
-            I::F64Mul => self.f64_bin(|b, x, y| b.ins().fmul(x, y))?,
+            I::F64Mul => self.f64_commutative(|b, x, y| b.ins().fmul(x, y))?,
             I::F64Div => self.f64_bin(|b, x, y| b.ins().fdiv(x, y))?,
             I::F64Min => self.f64_bin(|b, x, y| b.ins().fmin(x, y))?,
             I::F64Max => self.f64_bin(|b, x, y| b.ins().fmax(x, y))?,
@@ -1286,10 +1339,11 @@ impl Translator<'_> {
                 let then = self.b.create_block();
                 if unlikely {
                     self.b.set_cold_block(then);
+                    self.test_unordered(i, c, next);
                 }
                 let branch = self.b.ins().brif(c, then, &[], next, &[]);
                 self.b.switch_to_block(then);
-                self.frames[i].if_branch = Some(branch);
+                self.frames[i].if_branches.push(branch);
             }
             I::Else => {
                 let frame = self.frames.last().ok_or(INTERNAL)?;
@@ -1303,6 +1357,12 @@ impl Translator<'_> {
             }
             I::End => self.end()?,
             I::Br(depth) => {
+                let (dest, args) = self.branch_target(*depth, false)?;
+                self.b.ins().jump(dest, &args);
+                self.reachable = false;
+            }
+            I::BrIf(depth) if leaves => {
+                self.pop_ty(types::I32)?;
                 let (dest, args) = self.branch_target(*depth, false)?;
                 self.b.ins().jump(dest, &args);
                 self.reachable = false;

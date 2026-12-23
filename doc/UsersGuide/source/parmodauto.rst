@@ -27,6 +27,11 @@ develop and tune clustering/scheduling outside of the C++ runtime, for example
 with graph-visualization tools or with an optimizer, and then feed the result
 back into the simulation.
 
+For a more in-depth description of the parallelization strategy and algorithms,
+see Mahder Gebremedhin's PhD dissertation *Automatic and Explicit Parallelization
+Approaches for Equation Based Mathematical Modeling and Simulation*,
+`DOI:10.3384/diss.diva-152789 <https://doi.org/10.3384/diss.diva-152789>`_.
+
 Run-time flags
 --------------
 
@@ -42,6 +47,8 @@ JSON export/import. They are passed to the generated executable (e.g. via
                                        merge_across_levels, none)
   -parmodClustersPerLevel=INT          clusters per level for the default clustering
                                        (default: the number of threads)
+  -parmodNumThreads=INT                number of threads (default: the number of
+                                       physical cores)
 
   -parmodExportTaskGraph=FILE          export the final task graph + clustering as JSON
   -parmodDumpStages=PREFIX             export one JSON snapshot before and after every
