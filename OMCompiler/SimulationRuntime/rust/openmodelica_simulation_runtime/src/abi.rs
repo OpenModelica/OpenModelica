@@ -390,6 +390,7 @@ pub struct NONLINEAR_SYSTEM_DATA {
     pub residualFunc: residual_func_ptr,
     pub residualFuncConstraints:
         Option<unsafe extern "C" fn(*mut RESIDUAL_USERDATA, *const f64, *mut f64, *const c_int) -> c_int>,
+    pub residualFuncColumn: residual_func_ptr,
     pub initializeStaticNLSData: Option<
         unsafe extern "C" fn(
             *mut DATA,
@@ -439,6 +440,7 @@ pub struct NONLINEAR_SYSTEM_FUNCTIONS {
     pub residualFunc: residual_func_ptr,
     pub residualFuncConstraints:
         Option<unsafe extern "C" fn(*mut RESIDUAL_USERDATA, *const f64, *mut f64, *const c_int) -> c_int>,
+    pub residualFuncColumn: residual_func_ptr,
     pub analyticalJacobianColumn: jacobianColumn_func_ptr,
     pub initialAnalyticalJacobian: initialAnalyticalJacobian_func_ptr,
     pub initializeStaticNLSData: Option<

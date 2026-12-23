@@ -918,6 +918,36 @@ static void getColoredNumericalJacobianHomotopy(DATA_HOMOTOPY* solverData, const
   }
 }
 
+/* Numerical Jacobian from the residuals that depend on each variable. The last
+ * residuals calculated must be f1, at x. */
+static void getColumnNumericalJacobianHomotopy(DATA_HOMOTOPY* solverData, const SPARSE_PATTERN* pattern, double* x, double* fJac)
+{
+  const int n = solverData->n;
+  const NONLINEAR_SYSTEM_DATA* nlsData = solverData->userData->nlsData;
+  RESIDUAL_USERDATA resUserData = {.data=solverData->userData->data, .threadData=solverData->userData->threadData, .solverData=NULL};
+  unsigned int nz;
+  int i;
+
+  memcpy(solverData->f2, solverData->f1, n*sizeof(double));
+  memset(fJac, 0, n*n*sizeof(double));
+
+  for (i = 0; i < n; i++) {
+    const double xSave = x[i];
+    const double delta = finiteDifferenceStep(solverData, xSave, i);
+    const double scale = 1. / delta * solverData->xScaling[i];
+
+    x[i] += delta;
+    nlsData->residualFuncColumn(&resUserData, x, solverData->f2, &i);
+    solverData->numberOfFunctionEvaluations++;
+    x[i] = xSave;
+    for (nz = pattern->leadindex[i]; nz < pattern->leadindex[i+1]; nz++) {
+      const unsigned int row = pattern->index[nz];
+      fJac[i*n + row] = (solverData->f2[row] - solverData->f1[row]) * scale;
+      solverData->f2[row] = solverData->f1[row];
+    }
+  }
+}
+
 /*! \fn getNumericalJacobianHomotopy
  *
  *  function calculates a jacobian matrix by
@@ -1026,7 +1056,10 @@ static int wrapper_fvec_der(DATA_HOMOTOPY* solverData, double* x, double* fJac)
   else
   {
     const SPARSE_PATTERN* pattern = nlsData->sparsePattern;
-    if (pattern && pattern->maxColors < solverData->n && !solverData->initHomotopy && !solverData->casualTearingSet)
+    const int usePattern = pattern && !solverData->initHomotopy && !solverData->casualTearingSet;
+    if (usePattern && nlsData->residualFuncColumn)
+      getColumnNumericalJacobianHomotopy(solverData, pattern, x, fJac);
+    else if (usePattern && pattern->maxColors < solverData->n)
       getColoredNumericalJacobianHomotopy(solverData, pattern, x, fJac);
     else
       getNumericalJacobianHomotopy(solverData, x, fJac);

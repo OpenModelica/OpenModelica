@@ -1283,6 +1283,7 @@ void nonlinearSystemsFromInitFile(DATA *data, threadData_t *threadData)
     sys->jacobianIndex = r->jacobianIndex;
     sys->residualFunc = f->residualFunc;
     sys->residualFuncConstraints = f->residualFuncConstraints;
+    sys->residualFuncColumn = f->residualFuncColumn;
     sys->strictTearingFunctionCall = f->strictTearingFunctionCall;
     sys->analyticalJacobianColumn = f->analyticalJacobianColumn;
     sys->initialAnalyticalJacobian = f->initialAnalyticalJacobian;

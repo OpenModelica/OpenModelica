@@ -1304,6 +1304,7 @@ pub fn nonlinear_systems_from_init_file(data: *mut DATA, threadData: *mut thread
         sys.jacobianIndex = r.jacobian_index as modelica_integer;
         sys.residualFunc = f.residualFunc;
         sys.residualFuncConstraints = f.residualFuncConstraints;
+        sys.residualFuncColumn = f.residualFuncColumn;
         sys.strictTearingFunctionCall = f.strictTearingFunctionCall;
         sys.analyticalJacobianColumn = f.analyticalJacobianColumn;
         sys.initialAnalyticalJacobian = f.initialAnalyticalJacobian;

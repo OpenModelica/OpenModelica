@@ -495,6 +495,10 @@ typedef struct NONLINEAR_SYSTEM_DATA
 
   OMC_W(void (*residualFunc)(RESIDUAL_USERDATA* userData, const double* x, double* res, const int* flag));
   OMC_W(int (*residualFuncConstraints)(RESIDUAL_USERDATA* userData, const double*, double*, const int*));
+  /* The elements of res that depend on x[*column], after a call of residualFunc
+   * with another value of only this element. The variables of the model keep
+   * their values. NULL if the generated code does not have it. */
+  OMC_W(void (*residualFuncColumn)(RESIDUAL_USERDATA* userData, const double* x, double* res, const int* column));
   OMC_W(void (*initializeStaticNLSData)(DATA* data, threadData_t *threadData, struct NONLINEAR_SYSTEM_DATA* nonlinsys, modelica_boolean initSparsePattern, modelica_boolean initNonlinearPattern));
   OMC_W(void (*freeStaticNLSData)(DATA* data, threadData_t *threadData, struct NONLINEAR_SYSTEM_DATA* nonlinsys));
   OMC_W(int (*strictTearingFunctionCall)(DATA* data, threadData_t *threadData));
@@ -545,6 +549,7 @@ typedef struct NONLINEAR_SYSTEM_FUNCTIONS
 {
   OMC_W(void (*residualFunc)(RESIDUAL_USERDATA* userData, const double* x, double* res, const int* flag));
   OMC_W(int (*residualFuncConstraints)(RESIDUAL_USERDATA* userData, const double*, double*, const int*));
+  OMC_W(void (*residualFuncColumn)(RESIDUAL_USERDATA* userData, const double* x, double* res, const int* column));
   OMC_W(jacobianColumn_func_ptr analyticalJacobianColumn);
   OMC_W(initialAnalyticalJacobian_func_ptr initialAnalyticalJacobian);
   OMC_W(void (*initializeStaticNLSData)(DATA* data, threadData_t *threadData, NONLINEAR_SYSTEM_DATA* nonlinsys, modelica_boolean initSparsePattern, modelica_boolean initNonlinearPattern));
