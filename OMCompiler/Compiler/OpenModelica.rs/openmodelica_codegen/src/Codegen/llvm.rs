@@ -748,7 +748,9 @@ impl LlvmModule {
         Ok(())
     }
 
-    /// Calls of `real_real_pow` go to a copy in this module.
+    /// Calls of `real_real_pow` go to a copy in this module. It is not a local
+    /// function: LLVM changes the parameters of these, and [`Self::drop_real_pow`]
+    /// needs calls that fit the C runtime.
     fn define_real_pow(&mut self) -> Result<()> {
         unsafe {
             let runtime = LLVMGetNamedFunction(self.module, cstring(REAL_POW).as_ptr());
@@ -764,7 +766,6 @@ impl LlvmModule {
                 ops: &real_pow_ops(self.fma),
                 agg: None,
             })?;
-            LLVMSetLinkage(func, LLVMLinkage::LLVMInternalLinkage);
             let hint = LLVMGetEnumAttributeKindForName(c"inlinehint".as_ptr(), 10);
             LLVMAddAttributeAtIndex(func, u32::MAX, LLVMCreateEnumAttribute(self.ctx, hint, 0));
         }
