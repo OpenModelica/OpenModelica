@@ -332,7 +332,7 @@ pub(crate) fn function_systems_synchronous(
             } else {
                 let name = cat!("functionEquationsSynchronous_system_", base_idx, "_0");
                 wr!(w;
-                    "case 0: // this is a fake function call for CLOCKED_PARTITION(subPartitions = {})\n",
+                    "case ", base_idx, ": // this is a fake function call for CLOCKED_PARTITION(subPartitions = {})\n",
                     in 2 {
                         "ret = ", symbol_name(prefix, &name), "(data, threadData);\n"
                         "break;"
