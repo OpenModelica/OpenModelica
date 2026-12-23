@@ -268,6 +268,11 @@ int solveDAEModeExplicit(DATA *data, threadData_t *threadData, NONLINEAR_SYSTEM_
   long j, n;
 
   if (!nlsData) {
+    if (data->simulationInfo->daeModeData->nResidualVars == 0) {
+      /* nothing to solve for, e.g. a constant source */
+      data->simulationInfo->daeModeData->evaluateDAEResiduals(data, threadData, EVAL_DYNAMIC | EVAL_ALGEBRAIC);
+      return 0;
+    }
     return -1;
   }
   n = nlsData->size;

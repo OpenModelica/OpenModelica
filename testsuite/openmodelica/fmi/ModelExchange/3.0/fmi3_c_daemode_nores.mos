@@ -1,0 +1,63 @@
+// name: fmi3_c_daemode_nores.mos
+// keywords: FMI 3.0 export Model Exchange daeMode fmi-ls-dae
+// status: correct
+// teardown_command: rm -rf DaeModeNoRes* fmi3_c_daemode_nores_*
+//
+// A `--daeMode` model without states and algebraic unknowns: the fmi-ls-dae
+// manifest lists no residuals. In ODE mode the FMU has nothing to solve for,
+// and must still evaluate the model.
+
+setCommandLineOptions("--daeMode"); getErrorString();
+loadFile("fmi3_c_daemode_nores.mo"); getErrorString();
+
+buildModelFMU(DaeModeNoRes, version="3.0", fmuType="me"); getErrorString();
+
+system("unzip -cqq DaeModeNoRes.fmu extra/org.fmi-standard.fmi-ls-dae/fmi-ls-manifest.xml > DaeModeNoRes_lsdae.xml"); getErrorString();
+readFile("DaeModeNoRes_lsdae.xml"); getErrorString();
+
+simulate(DaeModeNoRes, fileNamePrefix="fmi3_c_daemode_nores_ref"); getErrorString();
+val(y, 1.0);
+
+system("\"" + (if getEnvironmentVar("FMPY_TOOL") == "" then "python3" else getEnvironmentVar("FMPY_TOOL")) + "\" ../../simulate_fmu_fmpy.py DaeModeNoRes.fmu fmi3_c_daemode_nores.csv 1.0 y"); getErrorString();
+diffSimulationResults("fmi3_c_daemode_nores.csv", "fmi3_c_daemode_nores_ref_res.mat", "fmi3_c_daemode_nores_diff", vars={"y"}); getErrorString();
+// Result:
+// true
+// ""
+// true
+// ""
+// "DaeModeNoRes.fmu"
+// "Notification: The Model Exchange FMU carries a DAE formulation as fmi-ls-dae 1.0.0-alpha.1, implemented against the draft of 2026-09-02 (commit 78313f4). fmi-ls-dae is not a released layered standard yet, so an importer written against another revision of the draft may not read the manifest.
+// Notification: Building FMU for platform 'static' (1/1).
+// Notification: Finished FMU for platform 'static' (1/1).
+// "
+// 0
+// ""
+// "<?xml version=\"1.0\" encoding=\"UTF-8\"?>
+// <fmiDAEManifest
+//   xmlns:fmi-ls=\"http://fmi-standard.org/fmi-ls-manifest\"
+//   fmi-ls:fmi-ls-name=\"org.fmi-standard.fmi-ls-dae\"
+//   fmi-ls:fmi-ls-version=\"1.0.0-alpha.1\"
+//   fmi-ls:fmi-ls-description=\"Layered standard for DAE support in FMI.\">
+//   <EnableDAEParameter valueReference=\"3\"/>
+//   <AlgebraicVariables>
+//   </AlgebraicVariables>
+//   <ModelStructure>
+//     <Output valueReference=\"0\"/>
+//     <InitialUnknown valueReference=\"0\"/>
+//   </ModelStructure>
+// </fmiDAEManifest>"
+// ""
+// record SimulationResult
+//     resultFile = "fmi3_c_daemode_nores_ref_res.mat",
+//     simulationOptions = "startTime = 0.0, stopTime = 1.0, numberOfIntervals = 500, tolerance = 1e-6, method = 'ida', fileNamePrefix = 'fmi3_c_daemode_nores_ref', options = '', outputFormat = 'mat', variableFilter = '.*', cflags = '', simflags = ''",
+//     messages = "LOG_SUCCESS       | info    | The initialization finished successfully without homotopy method.
+// LOG_SUCCESS       | info    | The simulation finished successfully.
+// "
+// end SimulationResult;
+// ""
+// 3.0
+// 0
+// ""
+// (true, {})
+// ""
+// endResult
