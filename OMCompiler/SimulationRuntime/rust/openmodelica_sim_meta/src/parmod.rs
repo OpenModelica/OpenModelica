@@ -21,15 +21,15 @@ use crate::driver::{Result, leak_error, now_ms_host};
 use crate::omclog;
 use crate::{ParmodInfo, ParmodTask, SimMeta};
 
-/// `PM_Model_create`'s cap on the default thread count.
-const DEFAULT_THREAD_CAP: usize = 6;
+/// The default thread count when the cores of the machine are not known.
+const DEFAULT_THREADS: usize = 6;
 
-static HW_THREADS: AtomicUsize = AtomicUsize::new(0);
+static DEFAULT_THREAD_COUNT: AtomicUsize = AtomicUsize::new(0);
 
-/// The machine's hardware concurrency, the default `-parmodNumThreads` is capped
-/// from; unknown (0) counts as plenty.
-pub fn set_hw_threads(n: usize) {
-    HW_THREADS.store(n, Ordering::Relaxed);
+/// The default `-parmodNumThreads`: the physical cores that the process can use,
+/// 0 if they are not known.
+pub fn set_default_threads(n: usize) {
+    DEFAULT_THREAD_COUNT.store(n, Ordering::Relaxed);
 }
 
 fn stdout(s: &str) {
@@ -54,11 +54,9 @@ struct Config {
 impl Config {
     fn from_flags() -> Config {
         crate::simflags::with_flags(|f| {
-            let hw = HW_THREADS.load(Ordering::Relaxed);
-            let default_threads = if hw == 0 {
-                DEFAULT_THREAD_CAP
-            } else {
-                hw.min(DEFAULT_THREAD_CAP)
+            let default_threads = match DEFAULT_THREAD_COUNT.load(Ordering::Relaxed) {
+                0 => DEFAULT_THREADS,
+                n => n,
             };
             Config {
                 scheduler: f.parmod_scheduler.clone().unwrap_or_else(|| "level".to_string()),

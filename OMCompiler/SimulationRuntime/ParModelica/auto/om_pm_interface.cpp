@@ -29,14 +29,69 @@
  Mahder.Gebremedhin@liu.se  2020-10-12
 */
 
-#include <iostream>
 #include <algorithm>
 #include <cstring>
+#include <fstream>
+#include <iostream>
+#include <set>
+#include <string>
+#include <utility>
+#include <vector>
+
+#if defined(_WIN32)
+#define NOMINMAX
+#include <windows.h>
+#elif defined(__APPLE__)
+#include <sys/sysctl.h>
+#endif
 
 #include <tbb/task_arena.h>
 
 #include "om_pm_interface.hpp"
 #include "om_pm_model.hpp"
+
+namespace {
+
+/*! The number of physical cores of the machine, 0 if it is not known. */
+size_t physical_cores() {
+#if defined(_WIN32)
+    DWORD length = 0;
+    GetLogicalProcessorInformationEx(RelationProcessorCore, NULL, &length);
+    std::vector<char> buffer(length);
+    if (length == 0 || !GetLogicalProcessorInformationEx(
+                           RelationProcessorCore, (PSYSTEM_LOGICAL_PROCESSOR_INFORMATION_EX)buffer.data(), &length)) {
+        return 0;
+    }
+    size_t cores = 0;
+    for (DWORD offset = 0; offset < length; ++cores) {
+        offset += ((PSYSTEM_LOGICAL_PROCESSOR_INFORMATION_EX)(buffer.data() + offset))->Size;
+    }
+    return cores;
+#elif defined(__APPLE__)
+    int    cores = 0;
+    size_t size = sizeof(cores);
+    return sysctlbyname("hw.physicalcpu", &cores, &size, NULL, 0) == 0 && cores > 0 ? cores : 0;
+#else
+    /* The threads of one core have the same package and core id. */
+    std::set<std::pair<long, long>> cores;
+    for (int cpu = 0;; ++cpu) {
+        const std::string topology = "/sys/devices/system/cpu/cpu" + std::to_string(cpu) + "/topology/";
+        std::ifstream     package_file(topology + "physical_package_id"), core_file(topology + "core_id");
+        long              package, core;
+        if (!(package_file >> package) || !(core_file >> core)) {
+            /* A CPU that is offline has no topology. */
+            if (!std::ifstream("/sys/devices/system/cpu/cpu" + std::to_string(cpu) + "/uevent")) {
+                break;
+            }
+            continue;
+        }
+        cores.insert(std::make_pair(package, core));
+    }
+    return cores.size();
+#endif
+}
+
+} // namespace
 
 extern "C" {
 
@@ -47,16 +102,15 @@ PMTimer seq_ode_timer;
 
 void* PM_Model_create(const char* model_name, DATA* data, threadData_t* threadData, size_t in_max_num_threads) {
 
-    /* When the user does not request a specific thread count (-parmodNumThreads),
-       do NOT default to all hardware threads. These task graphs are fine-grained
-       and often memory-bound, so a large TBB arena oversubscribes the few ready
-       tasks per level and the parallel run ends up slower than serial on
-       many-core machines. Cap the default at a modest value; users can still
-       override upwards explicitly. */
-    const size_t default_thread_cap = 6;
-    size_t max_num_threads = in_max_num_threads
-                                 ? in_max_num_threads
-                                 : std::min((size_t)tbb::this_task_arena::max_concurrency(), default_thread_cap);
+    /* The default is one thread for each physical core that the process can use. */
+    size_t max_num_threads = in_max_num_threads;
+    if (max_num_threads == 0) {
+        const size_t cores = physical_cores();
+        max_num_threads = (size_t)tbb::this_task_arena::max_concurrency();
+        if (cores > 0) {
+            max_num_threads = std::min(max_num_threads, cores);
+        }
+    }
 
     OMModel* pm_om_model = new OMModel(model_name, max_num_threads);
     pm_om_model->data = data;
