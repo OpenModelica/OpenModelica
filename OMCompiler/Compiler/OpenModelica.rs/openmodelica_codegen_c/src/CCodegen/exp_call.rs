@@ -1098,17 +1098,6 @@ pub(crate) fn dae_exp_call(call: &Ref<E>, ctx: &Context, pre: &mut W, d: &mut De
         {
             Ok("threadData".to_string())
         }
-        E::CALL { attr, expLst, .. } if let DAE::TailCall::TAIL { vars, .. } = &attr.tailCall => {
-            let mut post_exp = W::buffer();
-            let tail = text(|w| dae_exp_tail_call(w, expLst, vars, ctx, pre, &mut post_exp, d))?;
-            let res = txt!(
-                "/* Tail recursive call */\n",
-                &tail, &post_exp, "goto _tailrecursive;\n"
-                "/* TODO: Make sure any eventual dead code below is never generated */"
-            );
-            wr!(pre; &res);
-            Ok(String::new())
-        }
         E::CALL { attr, path, .. } => {
             let additional_outputs = if let T::T_TUPLE { types, .. } = &*attr.ty
                 && let ListNode::Cons { head: _, tail: ts } = &**types
@@ -1357,49 +1346,4 @@ pub(crate) fn function_reference_output_types(ty: &Ref<T>) -> Result<String> {
     } else {
         Ok(String::new())
     }
-}
-
-pub(crate) fn dae_exp_tail_call(
-    w: &mut W,
-    es: &List<Ref<E>>,
-    vs: &List<ArcStr>,
-    ctx: &Context,
-    pre: &mut W,
-    post_exp: &mut W,
-    d: &mut Decls,
-) -> Result<()> {
-    if let ListNode::Cons { head: e, tail: erest } = &**es {
-        if let ListNode::Cons { head: v, tail: vrest } = &**vs {
-            let exp = dae_exp(e, ctx, pre, d)?;
-            if let E::CREF { componentRef: cr, ty } = &**e
-                && let T::T_FUNCTION_REFERENCE_VAR { .. } = &**ty
-            {
-                // _x = _x needs no code.
-                if v.as_str() == U::cref_str(cr)?.as_str() {
-                    dae_exp_tail_call(w, erest, vrest, ctx, pre, post_exp, d)?;
-                } else {
-                    wr!(w;
-                        "_", System::unquoteIdentifier(v.clone()), " = ", &exp, ";\n",
-                        @dae_exp_tail_call(erest, vrest, ctx, pre, post_exp, d)
-                    );
-                }
-            } else {
-                // A later argument reads the variable, so it is assigned after all of them.
-                if Expression::anyExpHasCrefName(erest, v.clone())? {
-                    let tmp = temp_decl(&exp_type_from_exp_modelica(e)?, d)?;
-                    wr!(post_exp; "_", System::unquoteIdentifier(v.clone()), " = ", &tmp, ";\n");
-                    wr!(w; &tmp, " = ", &exp, ";\n", @dae_exp_tail_call(erest, vrest, ctx, pre, post_exp, d));
-                } else {
-                    let rest_text = text(|w| dae_exp_tail_call(w, erest, vrest, ctx, pre, post_exp, d))?;
-                    let v2 = cat!("_", System::unquoteIdentifier(v.clone()));
-                    if v2.as_str() == exp.as_str() {
-                        wr!(w; &rest_text);
-                    } else {
-                        wr!(w; &v2, " = ", &exp, ";\n", &rest_text);
-                    }
-                }
-            }
-        }
-    }
-    Ok(())
 }
