@@ -33,6 +33,7 @@
 
 #include "openmodelica.h"
 #include "simulation_data.h"
+#include "../jacobian_util.h"
 #include "util/simulation_options.h"
 #include "simulation/solver/solver_main.h"
 
@@ -85,6 +86,7 @@ typedef struct IDA_SOLVER
   double *ysave;
   double *ypsave;
   double *delta_hh;
+  COLOR_COLUMNS *colorColumns;    /* of the colored numerical Jacobian, allocated on demand */
   N_Vector newdelta;
 
   /* ### ida internal data ### */

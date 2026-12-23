@@ -54,6 +54,17 @@ void resolveLoopPairs(SPARSE_PAIRS* pairs, unsigned int nCols, unsigned int nRow
 SPARSE_PATTERN* sparsePatternFromPairs(SPARSE_PAIRS* pairs, unsigned int nCols);
 SPARSE_PATTERN* getJacobianCscPattern(JACOBIAN* jac);
 void freeSparsePattern(SPARSE_PATTERN *spp);
+
+/* Columns in the order of their colors: color c, from 0, has columns[start[c]]
+ * to columns[start[c+1]-1], in ascending order. */
+typedef struct COLOR_COLUMNS
+{
+  unsigned int *start;
+  unsigned int *columns;
+} COLOR_COLUMNS;
+
+COLOR_COLUMNS* allocColorColumns(const SPARSE_PATTERN *sp);
+void freeColorColumns(COLOR_COLUMNS *cc);
 void debugPrintSparsePattern(const SPARSE_PATTERN* sp);
 void computeColumnColoring(SPARSE_PATTERN* sp, unsigned int nRows, unsigned int nCols);
 void sortSparseColumns(SPARSE_PATTERN* sp, unsigned int nCols);
