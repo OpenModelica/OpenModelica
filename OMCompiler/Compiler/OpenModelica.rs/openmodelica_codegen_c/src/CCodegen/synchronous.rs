@@ -416,8 +416,9 @@ pub(crate) fn function_equations_synchronous(
             &mut chunks,
         )
     })?;
+    let clock = Some((base_idx as u32, sub_idx as u32));
     w.try_lines(equations.iter(), |w, eq| {
-        equation_impl(w, base_idx, sub_idx, eq, &SimCodeFunction::contextOther(), prefix)
+        equation_impl(w, clock, eq, &SimCodeFunction::contextOther(), prefix)
     })?;
     wr!(w;
         SNL,

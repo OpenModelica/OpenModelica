@@ -212,6 +212,7 @@ pub(crate) fn simulation_file_exo(w: &mut W, sc: &Ref<SimCode::SimCode>) -> Resu
 
 pub(crate) fn simulation_file_nls(w: &mut W, sc: &Ref<SimCode::SimCode>) -> Result<()> {
     let prefix = model_name_prefix(sc);
+    let clocks = U::SystemClocks::new(sc);
     wr!(w;
         "/* Non Linear Systems */\n",
         @simulation_file_header(&sc.fileNamePrefix), SNL,
@@ -224,12 +225,12 @@ pub(crate) fn simulation_file_nls(w: &mut W, sc: &Ref<SimCode::SimCode>) -> Resu
         "#endif\n",
         @function_non_linear_residuals_multi_file(
             &sc.modelInfo.nonLinearSystems, config_int(&Flags::EQUATIONS_PER_FILE)?, &sc.fullPathPrefix,
-            &sc.fileNamePrefix, "02nls", &prefix
+            &sc.fileNamePrefix, "02nls", &prefix, &clocks
         ),
         SNL,
         NL,
         when (sc.modelInfo.varInfo.numNonLinearSystems > 0) {
-            @function_initial_non_linear_systems(&sc.modelInfo.nonLinearSystems, &prefix)
+            @function_initial_non_linear_systems(&sc.modelInfo.nonLinearSystems, &prefix, &clocks)
         },
         SNL,
         "\n"
@@ -241,6 +242,7 @@ pub(crate) fn simulation_file_nls(w: &mut W, sc: &Ref<SimCode::SimCode>) -> Resu
 }
 
 pub(crate) fn simulation_file_lsy(w: &mut W, sc: &Ref<SimCode::SimCode>) -> Result<()> {
+    let clocks = U::SystemClocks::new(sc);
     wr!(w;
         "/* Linear Systems */\n",
         @simulation_file_header(&sc.fileNamePrefix), SNL,
@@ -252,10 +254,10 @@ pub(crate) fn simulation_file_lsy(w: &mut W, sc: &Ref<SimCode::SimCode>) -> Resu
         "#endif\n"
         "\n"
         "/* linear systems */\n",
-        @function_setup_linear_systems(&sc.modelInfo.linearSystems, &model_name_prefix(sc)), SNL,
+        @function_setup_linear_systems(&sc.modelInfo.linearSystems, &model_name_prefix(sc), &clocks), SNL,
         NL,
         when (sc.modelInfo.varInfo.numLinearSystems > 0) {
-            @function_initial_linear_systems(&sc.modelInfo.linearSystems, &model_name_prefix(sc))
+            @function_initial_linear_systems(&sc.modelInfo.linearSystems, &model_name_prefix(sc), &clocks)
         },
         SNL,
         "\n"
@@ -465,7 +467,7 @@ pub(crate) fn simulation_file_jac(w: &mut W, sc: &Ref<SimCode::SimCode>) -> Resu
                 "#include \"", &sc.fileNamePrefix, "_12jac.h\"\n"
                 "#include \"simulation/jacobian_util.h\"\n"
                 "#include \"util/omc_file.h\"\n",
-                @function_analytic_jacobians(&sc.jacobianMatrices, &model_name_prefix(sc)), NL
+                @function_analytic_jacobians(&sc.jacobianMatrices, &model_name_prefix(sc), &U::SystemClocks::new(sc)), NL
             );
         }
     }

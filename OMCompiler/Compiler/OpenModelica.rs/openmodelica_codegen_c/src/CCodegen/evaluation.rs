@@ -309,7 +309,7 @@ pub(crate) fn function_dae(w: &mut W, all_equations_plus_when: &List<Ref<Eq>>, p
         )
     })?;
     w.try_lines(all_equations_plus_when.iter(), |w, eq| {
-        equation_impl(w, -1, -1, eq, &SimCodeFunction::contextSimulationDiscrete(), prefix)
+        equation_impl(w, None, eq, &SimCodeFunction::contextSimulationDiscrete(), prefix)
     })?;
     wr!(w;
         SNL,
@@ -360,7 +360,7 @@ pub(crate) fn function_local_known_vars(w: &mut W, local_known_vars: &List<Ref<E
         )
     })?;
     w.try_lines(local_known_vars.iter(), |w, eq| {
-        equation_impl(w, -1, -1, eq, &SimCodeFunction::contextSimulationDiscrete(), prefix)
+        equation_impl(w, None, eq, &SimCodeFunction::contextSimulationDiscrete(), prefix)
     })?;
     wr!(w;
         SNL,
@@ -407,8 +407,7 @@ pub(crate) fn function_equations_multi_files(
             w.try_lines(eqs.iter(), |w, eq| {
                 equation_impl2(
                     w,
-                    -1,
-                    -1,
+                    None,
                     eq,
                     &SimCodeFunction::contextSimulationDiscrete(),
                     prefix,

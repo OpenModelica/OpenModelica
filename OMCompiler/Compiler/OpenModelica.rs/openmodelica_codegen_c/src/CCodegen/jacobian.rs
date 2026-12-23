@@ -6,6 +6,7 @@ pub(crate) fn function_analytic_jacobians(
     w: &mut W,
     jacobian_matrices: &List<Ref<SimCode::JacobianMatrix>>,
     prefix: &str,
+    clocks: &U::SystemClocks,
 ) -> Result<()> {
     let initialjac_mats = text(|w| {
         w.try_lines(jacobian_matrices.iter(), |w, it| {
@@ -70,7 +71,7 @@ pub(crate) fn function_analytic_jacobians(
                 &it.columns,
                 &it.seedVars,
                 &it.matrixName,
-                it.partitionIndex,
+                clocks.of_jacobian(&it.matrixName),
                 &it.crefsHT,
                 prefix,
             )
@@ -177,7 +178,7 @@ pub(crate) fn generate_matrix(
     jacobian_column: &List<Ref<SimCode::JacobianColumn>>,
     seed_vars: &List<Ref<SimVar>>,
     matrixname: &ArcStr,
-    part_idx: i32,
+    clock: Clock,
     jac_ht: &Option<(
         Array<List<(Ref<Cr>, i32)>>,
         (i32, i32, Array<Option<(Ref<Cr>, Ref<SimVar>)>>),
@@ -222,7 +223,7 @@ pub(crate) fn generate_matrix(
                         w,
                         &it.columnEqns,
                         &it.constantEqns,
-                        part_idx,
+                        clock,
                         &U::createJacContext(matrixname.clone(), jac_ht.clone()),
                         prefix,
                     )
@@ -271,7 +272,7 @@ pub(crate) fn function_jac(
     w: &mut W,
     jac_equations: &List<Ref<Eq>>,
     constant_eqns: &List<Ref<Eq>>,
-    base_idx: i32,
+    clock: Clock,
     ctx: &Context,
     prefix: &str,
 ) -> Result<()> {
@@ -289,12 +290,12 @@ pub(crate) fn function_jac(
             )
         })?;
         w.lit("/* constant equations */\n");
-        w.try_iter_idx(constant_eqns.iter(), 0, "\n", |w, sub_idx, eq| {
-            equation_impl(w, base_idx, sub_idx, eq, ctx, prefix)
+        w.try_iter(constant_eqns.iter(), "\n", |w, eq| {
+            equation_impl(w, clock, eq, ctx, prefix)
         })?;
         wr!(w; SNL, "/* dynamic equations */\n");
-        w.try_iter_idx(jac_equations.iter(), 0, "\n", |w, sub_idx, eq| {
-            equation_impl(w, base_idx, sub_idx, eq, ctx, prefix)
+        w.try_iter(jac_equations.iter(), "\n", |w, eq| {
+            equation_impl(w, clock, eq, ctx, prefix)
         })?;
         wr!(w;
             SNL,

@@ -2,23 +2,29 @@
 
 use super::prelude::*;
 
+/// The base and sub-clock of an equation in a clocked partition.
+pub(crate) type Clock = Option<(u32, u32)>;
+
+/// The indexes that `interval()` and `firstTick()` use.
+pub(crate) fn clock_indexes(clock: Clock) -> W {
+    match clock {
+        Some((base, sub)) => txt!(
+            "const int baseClockIndex = ", base, ";\n"
+            "const int subClockIndex = ", sub, ";"
+        ),
+        None => W::buffer(),
+    }
+}
+
 /// Not for a SES_RESIDUAL.
-pub(crate) fn equation_impl(
-    w: &mut W,
-    base_idx: i32,
-    sub_idx: i32,
-    eq: &Ref<Eq>,
-    ctx: &Context,
-    prefix: &str,
-) -> Result<()> {
-    equation_impl2(w, base_idx, sub_idx, eq, ctx, prefix, false, false)
+pub(crate) fn equation_impl(w: &mut W, clock: Clock, eq: &Ref<Eq>, ctx: &Context, prefix: &str) -> Result<()> {
+    equation_impl2(w, clock, eq, ctx, prefix, false, false)
 }
 
 /// Not for a SES_RESIDUAL.
 pub(crate) fn equation_impl2(
     w: &mut W,
-    base_idx: i32,
-    sub_idx: i32,
+    clock: Clock,
     eq: &Ref<Eq>,
     ctx: &Context,
     prefix: &str,
@@ -80,6 +86,7 @@ pub(crate) fn equation_impl2(
                         &mut Decls::new(&mut l.vars, &mut l.frees, &mut W::buffer()),
                         &mut l.aux,
                         prefix,
+                        clock,
                     )?;
                 }
                 Eq::SES_ALGORITHM { .. } | Eq::SES_INVERSE_ALGORITHM { .. } => {
@@ -112,7 +119,7 @@ pub(crate) fn equation_impl2(
                 }
                 Eq::SES_MIXED { .. } => {
                     let mut eqs = W::buffer();
-                    let res = text(|w| equation_mixed(w, eq, ctx, &mut eqs, prefix))?;
+                    let res = text(|w| equation_mixed(w, eq, ctx, &mut eqs, prefix, clock))?;
                     wr!(x; &eqs, &res);
                 }
                 Eq::SES_FOR_LOOP { .. } => {
@@ -148,16 +155,7 @@ pub(crate) fn equation_impl2(
                 _ => {}
             }
             wr!(l.vars; add_roots_temp_array()?);
-            let base_clock_index = if base_idx >= 0 {
-                cat!("const int baseClockIndex = ", base_idx, ";")
-            } else {
-                String::new()
-            };
-            let sub_clock_index = if sub_idx >= 0 {
-                cat!("const int subClockIndex = ", sub_idx, ";")
-            } else {
-                String::new()
-            };
+            let clock_indexes = clock_indexes(clock);
             match &**eq {
                 Eq::SES_LINEAR {
                     lSystem: _,
@@ -179,8 +177,7 @@ pub(crate) fn equation_impl2(
                         symbol_name(prefix, "eqFunction"), "_", &ix, "(DATA *data, threadData_t *threadData)\n"
                         "{\n",
                         in 2 {
-                            &base_clock_index, SNL,
-                            &sub_clock_index, SNL,
+                            &clock_indexes, SNL,
                             "const int equationIndexes[2] = {1,", &ix, "};\n",
                             &l.vars, SNL,
                             @equation_with_profile(&ix, x.str()), SNL,
@@ -197,8 +194,7 @@ pub(crate) fn equation_impl2(
                         symbol_name(prefix, "eqFunction"), "_", ix2, "(DATA *data, threadData_t *threadData)\n"
                         "{\n",
                         in 2 {
-                            &base_clock_index, SNL,
-                            &sub_clock_index, SNL,
+                            &clock_indexes, SNL,
                             "const int equationIndexes[2] = {1,", ix2, "};\n",
                             &l.vars, SNL,
                             @equation_with_profile(&istr(ix2), x2.str()), SNL,
@@ -221,8 +217,7 @@ pub(crate) fn equation_impl2(
                             "(DATA *data, threadData_t *threadData, JACOBIAN *jacobian, JACOBIAN *parentJacobian)\n"
                             "{\n",
                             in 2 {
-                                &base_clock_index, SNL,
-                                &sub_clock_index, SNL,
+                                &clock_indexes, SNL,
                                 "const int equationIndexes[2] = {1,", &ix, "};\n",
                                 &l.vars, SNL,
                                 @equation_with_profile(&ix, x.str()), SNL,
@@ -242,8 +237,7 @@ pub(crate) fn equation_impl2(
                             symbol_name(prefix, "eqFunction"), "_", &ix, "(DATA *data, threadData_t *threadData)\n"
                             "{\n",
                             in 2 {
-                                &base_clock_index, SNL,
-                                &sub_clock_index, SNL,
+                                &clock_indexes, SNL,
                                 "const int equationIndexes[2] = {1,", &ix, "};\n",
                                 &l.vars, SNL,
                                 @equation_with_profile(&ix, x.str()), SNL,
@@ -1258,6 +1252,7 @@ pub(crate) fn equation_if_equation_assign(
     d: &mut Decls,
     eqns_decls: &mut W,
     prefix: &str,
+    clock: Clock,
 ) -> Result<()> {
     if let Eq::SES_IFEQUATION {
         ifbranches, elsebranch, ..
@@ -1267,7 +1262,7 @@ pub(crate) fn equation_if_equation_assign(
         let if_equation = text(|w| {
             w.try_iter_idx(ifbranches.iter(), 0, "\n", |w, index0, (e, eqns)| {
                 let condition = dae_exp(e, ctx, &mut pre, &mut Decls::new(d.vars, d.frees, eqns_decls))?;
-                eqns_decls.try_lines(eqns.iter(), |w, eqn| equation_impl(w, -1, -1, eqn, ctx, prefix))?;
+                eqns_decls.try_lines(eqns.iter(), |w, eqn| equation_impl(w, clock, eqn, ctx, prefix))?;
                 match index0 {
                     0 => {
                         wr!(w; "if(", &condition, ")");
@@ -1285,7 +1280,7 @@ pub(crate) fn equation_if_equation_assign(
                 Ok(())
             })
         })?;
-        eqns_decls.try_lines(elsebranch.iter(), |w, eqn| equation_impl(w, -1, -1, eqn, ctx, prefix))?;
+        eqns_decls.try_lines(elsebranch.iter(), |w, eqn| equation_impl(w, clock, eqn, ctx, prefix))?;
         wr!(w;
             &pre, SNL,
             &if_equation, "else\n"

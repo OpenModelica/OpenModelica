@@ -299,7 +299,7 @@ pub(crate) fn function_dae_mode_equations_multi_files(
                 "#endif\n"
             );
             for eq in eqs.iter() {
-                equation_impl2(&mut part.w, -1, -1, eq, ctx, prefix, is_static, no_opt)?;
+                equation_impl2(&mut part.w, None, eq, ctx, prefix, is_static, no_opt)?;
             }
             wr!(part.w; "\n" "#if defined(__cplusplus)\n" "}\n" "#endif");
             part.write()?;
@@ -311,7 +311,7 @@ pub(crate) fn function_dae_mode_equations_multi_files(
             wr!(forward_eqs; "\n" "\n");
         } else {
             for eq in eqs.iter() {
-                equation_impl2(&mut file, -1, -1, eq, ctx, prefix, is_static, no_opt)?;
+                equation_impl2(&mut file, None, eq, ctx, prefix, is_static, no_opt)?;
             }
         }
         dae_mode_calls(w, eqs, prefix)?;

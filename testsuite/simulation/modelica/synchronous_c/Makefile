@@ -10,6 +10,7 @@ inferredConstructor1.mos \
 inferredConstructor2.mos \
 inferredSampleVar.mos \
 intervalBase.mos \
+intervalInLoop.mos \
 noClock.mos \
 rationalConstructor1.mos \
 rationalConstructor2.mos \

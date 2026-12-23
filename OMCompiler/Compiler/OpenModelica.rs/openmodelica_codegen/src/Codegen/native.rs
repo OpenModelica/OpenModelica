@@ -10,6 +10,7 @@ use crate::Codegen::lower::c_data::{
 use crate::Codegen::lower::c_layout::c_offset;
 use crate::Codegen::lower::c_systems::Split;
 use crate::Codegen::lower::{CAggSig, CFn, Op, VTy, mem_arg};
+use openmodelica_codegen_util::SimCodeCodegenUtil::SystemClocks;
 
 /// A field of `Work::Struct`.
 pub(crate) enum Field {
@@ -281,6 +282,7 @@ fn compile_for(
             false => openmodelica_util::Config::noProc()?.max(1) as usize,
         },
         _sizes: sizes,
+        clocks: SystemClocks::new(sim_code),
         sym_patterns,
         jac_dyn,
         jac_tmp,
@@ -971,6 +973,7 @@ pub(super) struct State {
     threads: usize,
     /// The sizes of resizable arrays while the model is lowered.
     _sizes: Option<crate::Codegen::lower::sizes::SizeScope>,
+    pub(super) clocks: SystemClocks,
     /// The sparsity of the Jacobians of runtime size, by matrix name.
     pub(super) sym_patterns: HashMap<String, openmodelica_sim_meta::sym_sparsity::SymPattern>,
     /// The variables of Jacobians whose position is only known at runtime: the

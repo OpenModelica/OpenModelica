@@ -1,6 +1,6 @@
 // mmtorust-replaces: crefStrNoUnderscore crefStrMatlabSafe dumpVarsShort
 // mmtorust-exports: push_fmi_name push_dot_path cref_str escape_c_comments
-// mmtorust-exports: residual_column_groups ColumnGroup
+// mmtorust-exports: residual_column_groups ColumnGroup SystemClocks clock_of_call
 
 use super::*;
 use metamodelica::Ref;
@@ -430,4 +430,96 @@ pub fn residual_column_groups(
     groups.remove(&(0, 0));
     let with_mask = |((_, mask), group)| ColumnGroup { mask, ..group };
     Ok(Some(groups.into_iter().map(with_mask).collect()))
+}
+
+/// The base and sub-clock in the arguments of `interval()` or `firstTick()`, from
+/// `BackendDAEUtil.addClockIndexes`.
+pub fn clock_of_call<'a>(args: impl IntoIterator<Item = &'a Ref<DAE::Exp>>) -> Option<(u32, u32)> {
+    let mut args = args.into_iter().map(|arg| match &**arg {
+        DAE::Exp::ICONST { integer } => u32::try_from(*integer).ok(),
+        _ => None,
+    });
+    Some((args.next()??, args.next()??))
+}
+
+/// The base and sub-clock of the equation systems of the clocked partitions,
+/// also of the ones inside other systems, and of their Jacobians.
+#[derive(Default)]
+pub struct SystemClocks {
+    systems: HashMap<i32, (u32, u32)>,
+    jacobians: HashMap<ArcStr, (u32, u32)>,
+}
+
+impl SystemClocks {
+    pub fn new(sim_code: &SimCode::SimCode) -> Self {
+        let mut clocks = Self::default();
+        for (base, partition) in (0..).zip(sim_code.clockedPartitions.iter()) {
+            for (sub, part) in (0..).zip(partition.subPartitions.iter()) {
+                clocks.add_equations(&part.equations, (base, sub));
+                clocks.add_equations(&part.removedEquations, (base, sub));
+            }
+        }
+        clocks
+    }
+
+    pub fn of_system(&self, index: i32) -> Option<(u32, u32)> {
+        self.systems.get(&index).copied()
+    }
+
+    pub fn of_jacobian(&self, name: &str) -> Option<(u32, u32)> {
+        self.jacobians.get(name).copied()
+    }
+
+    fn add_equations(&mut self, eqs: &metamodelica::List<Ref<SimCode::SimEqSystem>>, clock: (u32, u32)) {
+        for eq in eqs.iter() {
+            self.add_equation(eq, clock);
+        }
+    }
+
+    fn add_equation(&mut self, eq: &SimCode::SimEqSystem, clock: (u32, u32)) {
+        use SimCode::SimEqSystem as Eq;
+        match eq {
+            Eq::SES_LINEAR {
+                lSystem,
+                alternativeTearing,
+                ..
+            } => {
+                for system in std::iter::once(lSystem).chain(alternativeTearing) {
+                    self.systems.insert(system.index, clock);
+                    self.add_equations(&system.residual, clock);
+                    self.add_jacobian(&system.jacobianMatrix, clock);
+                }
+            }
+            Eq::SES_NONLINEAR {
+                nlSystem,
+                alternativeTearing,
+                ..
+            } => {
+                for system in std::iter::once(nlSystem).chain(alternativeTearing) {
+                    self.systems.insert(system.index, clock);
+                    self.add_equations(&system.eqs, clock);
+                    self.add_jacobian(&system.jacobianMatrix, clock);
+                }
+            }
+            Eq::SES_MIXED { cont, .. } => self.add_equation(cont, clock),
+            Eq::SES_IFEQUATION {
+                ifbranches, elsebranch, ..
+            } => {
+                for (_, eqs) in ifbranches.iter() {
+                    self.add_equations(eqs, clock);
+                }
+                self.add_equations(elsebranch, clock);
+            }
+            _ => {}
+        }
+    }
+
+    fn add_jacobian(&mut self, jacobian: &Option<Ref<SimCode::JacobianMatrix>>, clock: (u32, u32)) {
+        let Some(jacobian) = jacobian else { return };
+        self.jacobians.insert(jacobian.matrixName.clone(), clock);
+        for column in jacobian.columns.iter() {
+            self.add_equations(&column.columnEqns, clock);
+            self.add_equations(&column.constantEqns, clock);
+        }
+    }
 }

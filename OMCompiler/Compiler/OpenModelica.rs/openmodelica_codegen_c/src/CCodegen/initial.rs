@@ -72,7 +72,7 @@ pub(crate) fn function_update_bound_variable_attributes(
 ) -> Result<()> {
     w.try_lines(start_value_equations.iter(), |w, eq| {
         if let Eq::SES_SIMPLE_ASSIGN { .. } = &**eq {
-            equation_impl2(w, -1, -1, eq, &SimCodeFunction::contextOther(), prefix, true, false)?;
+            equation_impl2(w, None, eq, &SimCodeFunction::contextOther(), prefix, true, false)?;
         }
         Ok(())
     })?;
@@ -549,7 +549,7 @@ pub(crate) fn function_initial_equations_lambda0(
         System::tmpTickReset(0);
         let eqfuncs = text(|w| {
             w.try_lines(inital_equations_lambda0.iter(), |w, eq| {
-                equation_impl(w, -1, -1, eq, &SimCodeFunction::contextSimulationDiscrete(), prefix)
+                equation_impl(w, None, eq, &SimCodeFunction::contextSimulationDiscrete(), prefix)
             })
         })?;
         let mut chunks = W::buffer();
@@ -625,7 +625,7 @@ pub(crate) fn function_removed_initial_equations_body(
             w.lit("case 8");
         }
         _ => {
-            equation_impl(eqs, -1, -1, eq, &SimCodeFunction::contextSimulationDiscrete(), prefix)?;
+            equation_impl(eqs, None, eq, &SimCodeFunction::contextSimulationDiscrete(), prefix)?;
             wr!(w; equation_call(eq, prefix, &SimCodeFunction::contextSimulationDiscrete())?);
         }
     }

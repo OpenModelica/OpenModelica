@@ -211,7 +211,12 @@ pub(crate) fn function_setup_mixed_systems_temp(
 
 /// The functions of the linear systems, by indexLinearSystem. The runtime takes the other fields
 /// from the init file (SerializeInitBin.linearSystem).
-pub(crate) fn function_initial_linear_systems(w: &mut W, linear_systems: &List<Ref<Eq>>, prefix: &str) -> Result<()> {
+pub(crate) fn function_initial_linear_systems(
+    w: &mut W,
+    linear_systems: &List<Ref<Eq>>,
+    prefix: &str,
+    clocks: &U::SystemClocks,
+) -> Result<()> {
     let tempeqns = text(|w| {
         w.try_lines(linear_systems.iter(), |w, eq| {
             if let Eq::SES_LINEAR {
@@ -228,8 +233,9 @@ pub(crate) fn function_initial_linear_systems(w: &mut W, linear_systems: &List<R
         })
     })?;
     let mut global_constraints_functions = W::buffer();
-    let entries =
-        text(|w| function_initial_linear_systems_temp(w, linear_systems, prefix, &mut global_constraints_functions))?;
+    let entries = text(|w| {
+        function_initial_linear_systems_temp(w, linear_systems, prefix, clocks, &mut global_constraints_functions)
+    })?;
     wr!(w;
         "/* Prototypes for the strict sets (Dynamic Tearing) */\n",
         &tempeqns, SNL,
@@ -247,11 +253,12 @@ pub(crate) fn function_initial_linear_systems_temp(
     w: &mut W,
     linear_systems: &List<Ref<Eq>>,
     prefix: &str,
+    clocks: &U::SystemClocks,
     global_constraints_functions: &mut W,
 ) -> Result<()> {
     w.try_lines(linear_systems.iter(), |w, eqn| match &**eqn {
         Eq::SES_MIXED { cont, .. } => {
-            function_initial_linear_systems_temp(w, &L::fill(cont.clone(), 1), prefix, &mut W::buffer())
+            function_initial_linear_systems_temp(w, &L::fill(cont.clone(), 1), prefix, clocks, &mut W::buffer())
         }
         Eq::SES_LINEAR {
             lSystem: ls,
@@ -263,7 +270,7 @@ pub(crate) fn function_initial_linear_systems_temp(
             alternativeTearing: Some(at),
             ..
         } => {
-            create_global_constraints_function(global_constraints_functions, eqn)?;
+            create_global_constraints_function(global_constraints_functions, eqn, clocks)?;
             wr!(w; @linear_system_functions(ls, 0, prefix), SNL);
             linear_system_functions(w, at, ls.index, prefix)
         }
@@ -318,17 +325,23 @@ pub(crate) fn linear_system_functions(
     Ok(())
 }
 
-pub(crate) fn function_setup_linear_systems(w: &mut W, linear_systems: &List<Ref<Eq>>, prefix: &str) -> Result<()> {
+pub(crate) fn function_setup_linear_systems(
+    w: &mut W,
+    linear_systems: &List<Ref<Eq>>,
+    prefix: &str,
+    clocks: &U::SystemClocks,
+) -> Result<()> {
     w.try_iter(linear_systems.iter(), "\n\n", |w, eqn| {
         match &**eqn {
             Eq::SES_MIXED { cont, .. } => {
-                function_setup_linear_systems(w, &L::fill(cont.clone(), 1), prefix)?;
+                function_setup_linear_systems(w, &L::fill(cont.clone(), 1), prefix, clocks)?;
             }
             Eq::SES_LINEAR {
                 lSystem: ls,
                 alternativeTearing: None,
                 ..
             } => {
+                let clock = clocks.of_system(ls.index);
                 if ls.jacobianMatrix.is_some() {
                     let mut l = Locals::default();
                     let mut aux_function = W::buffer();
@@ -349,12 +362,19 @@ pub(crate) fn function_setup_linear_systems(w: &mut W, linear_systems: &List<Ref
                     let prebody = match ls.partOfJac {
                         true => text(|w| {
                             w.try_lines(ls.residual.iter(), |w, eq2| {
-                                function_extra_residuals_pre_body_jacobian(w, eq2, &mut tmp, prefix, &jacobian_name)
+                                function_extra_residuals_pre_body_jacobian(
+                                    w,
+                                    eq2,
+                                    &mut tmp,
+                                    prefix,
+                                    &jacobian_name,
+                                    clock,
+                                )
                             })
                         })?,
                         false => text(|w| {
                             w.try_lines(ls.residual.iter(), |w, eq2| {
-                                function_extra_residuals_pre_body(w, eq2, &mut tmp, prefix)
+                                function_extra_residuals_pre_body(w, eq2, &mut tmp, prefix, clock)
                             })
                         })?,
                     };
@@ -398,6 +418,7 @@ pub(crate) fn function_setup_linear_systems(w: &mut W, linear_systems: &List<Ref
                         "  threadData_t *threadData = userData->threadData;\n",
                         in 2 {
                             "const int equationIndexes[2] = {1,", ls.index, "};\n",
+                            &clock_indexes(clock), SNL,
                             when (ls.partOfJac) {
                                 "JACOBIAN* parentJacobian = data->simulationInfo->linearSystemData[",
                                 ls.indexLinearSystem, "].parentJacobian;"
@@ -465,6 +486,7 @@ pub(crate) fn function_setup_linear_systems(w: &mut W, linear_systems: &List<Ref
                         "{\n",
                         in 2 {
                             "const int equationIndexes[2] = {1,", ls.index, "};\n",
+                            &clock_indexes(clock), SNL,
                             when (ls.partOfJac) {
                                 "JACOBIAN* parentJacobian = linearSystemData->parentJacobian;"
                             },
@@ -481,6 +503,7 @@ pub(crate) fn function_setup_linear_systems(w: &mut W, linear_systems: &List<Ref
                         "{\n",
                         in 2 {
                             "const int equationIndexes[2] = {1,", ls.index, "};\n",
+                            &clock_indexes(clock), SNL,
                             when (ls.partOfJac) {
                                 "JACOBIAN* parentJacobian = linearSystemData->parentJacobian;"
                             },
@@ -499,13 +522,14 @@ pub(crate) fn function_setup_linear_systems(w: &mut W, linear_systems: &List<Ref
                 alternativeTearing: Some(at),
                 ..
             } => {
+                let clock = clocks.of_system(ls.index);
                 if ls.jacobianMatrix.is_some() {
                     let mut l2 = Locals::default();
                     let mut tmp = W::buffer();
                     let xlocs = text(|w| linear_system_set_iter_vars(w, &ls.vars, ""))?;
                     let prebody = text(|w| {
                         w.try_lines(ls.residual.iter(), |w, eq2| {
-                            function_extra_residuals_pre_body(w, eq2, &mut tmp, prefix)
+                            function_extra_residuals_pre_body(w, eq2, &mut tmp, prefix, clock)
                         })
                     })?;
                     let body = text(|w| {
@@ -529,7 +553,7 @@ pub(crate) fn function_setup_linear_systems(w: &mut W, linear_systems: &List<Ref
                     let xlocs2 = text(|w| linear_system_set_iter_vars(w, &at.vars, ""))?;
                     let prebody2 = text(|w| {
                         w.try_lines(at.residual.iter(), |w, eq2| {
-                            function_extra_residuals_pre_body(w, eq2, &mut tmp2, prefix)
+                            function_extra_residuals_pre_body(w, eq2, &mut tmp2, prefix, clock)
                         })
                     })?;
                     let body2 = text(|w| {
@@ -559,6 +583,7 @@ pub(crate) fn function_setup_linear_systems(w: &mut W, linear_systems: &List<Ref
                         "  threadData_t *threadData = userData->threadData;\n",
                         in 2 {
                             "const int equationIndexes[2] = {1,", ls.index, "};\n",
+                            &clock_indexes(clock), SNL,
                             when (ls.partOfJac) {
                                 "JACOBIAN* parentJacobian = data->simulationInfo->linearSystemData[",
                                 ls.indexLinearSystem, "].parentJacobian;"
@@ -593,6 +618,7 @@ pub(crate) fn function_setup_linear_systems(w: &mut W, linear_systems: &List<Ref
                         "  threadData_t *threadData = userData->threadData;\n",
                         in 2 {
                             "const int equationIndexes[2] = {1,", at.index, "};\n",
+                            &clock_indexes(clock), SNL,
                             when (ls.partOfJac) {
                                 "JACOBIAN* parentJacobian = data->simulationInfo->linearSystemData[",
                                 ls.indexLinearSystem, "].parentJacobian;"
@@ -715,6 +741,7 @@ pub(crate) fn function_setup_linear_systems(w: &mut W, linear_systems: &List<Ref
                         "{\n",
                         in 2 {
                             "const int equationIndexes[2] = {1,", ls.index, "};\n",
+                            &clock_indexes(clock), SNL,
                             when (ls.partOfJac) {
                                 "JACOBIAN* parentJacobian = linearSystemData->parentJacobian;"
                             },
@@ -730,6 +757,7 @@ pub(crate) fn function_setup_linear_systems(w: &mut W, linear_systems: &List<Ref
                         "{\n",
                         in 2 {
                             "const int equationIndexes[2] = {1,", ls.index, "};\n",
+                            &clock_indexes(clock), SNL,
                             when (ls.partOfJac) {
                                 "JACOBIAN* parentJacobian = linearSystemData->parentJacobian;"
                             },
@@ -747,6 +775,7 @@ pub(crate) fn function_setup_linear_systems(w: &mut W, linear_systems: &List<Ref
                         "{\n",
                         in 2 {
                             "const int equationIndexes[2] = {1,", at.index, "};\n",
+                            &clock_indexes(clock), SNL,
                             when (ls.partOfJac) {
                                 "JACOBIAN* parentJacobian = linearSystemData->parentJacobian;"
                             },
@@ -762,6 +791,7 @@ pub(crate) fn function_setup_linear_systems(w: &mut W, linear_systems: &List<Ref
                         "{\n",
                         in 2 {
                             "const int equationIndexes[2] = {1,", at.index, "};\n",
+                            &clock_indexes(clock), SNL,
                             when (ls.partOfJac) {
                                 "JACOBIAN* parentJacobian = linearSystemData->parentJacobian;"
                             },
@@ -963,7 +993,14 @@ pub(crate) fn equation_linear_alternative_tearing(w: &mut W, eq: &Ref<Eq>, ctx: 
     Ok(())
 }
 
-pub(crate) fn equation_mixed(w: &mut W, eq: &Ref<Eq>, ctx: &Context, tmp: &mut W, prefix: &str) -> Result<()> {
+pub(crate) fn equation_mixed(
+    w: &mut W,
+    eq: &Ref<Eq>,
+    ctx: &Context,
+    tmp: &mut W,
+    prefix: &str,
+    clock: Clock,
+) -> Result<()> {
     if let Eq::SES_MIXED {
         cont,
         index,
@@ -972,7 +1009,7 @@ pub(crate) fn equation_mixed(w: &mut W, eq: &Ref<Eq>, ctx: &Context, tmp: &mut W
         ..
     } = &**eq
     {
-        equation_impl(tmp, -1, -1, cont, ctx, prefix)?;
+        equation_impl(tmp, clock, cont, ctx, prefix)?;
         wr!(w;
             "/* Continuous equation part */\n",
             when (Config::profileSome()?) {

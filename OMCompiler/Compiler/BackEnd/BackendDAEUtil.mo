@@ -9659,7 +9659,7 @@ algorithm
   BackendDAE.DAE(systs, shared) := inDAE;
   vars := BackendVariable.emptyVarsSized(integer(sum(BackendVariable.varsSize(s.orderedVars) for s in systs)*1.4));
   // We can use listReduce as if there is no eq-system something went terribly wrong
-  syst := List.fold(listReverse(systs), mergeIndependentBlocks, BackendDAEUtil.createEqSystem(vars));
+  syst := List.fold1(listReverse(systs), mergeIndependentBlocks, shared.partitionsInfo.basePartitions, BackendDAEUtil.createEqSystem(vars));
   outDAE := BackendDAE.DAE({syst}, shared);
 end collapseIndependentBlocks;
 
@@ -9678,19 +9678,69 @@ end collapseIndependentContinuousBlocks;
 
 protected function mergeIndependentBlocks
   input BackendDAE.EqSystem syst1;
+  input array<BackendDAE.BasePartition> basePartitions;
   input BackendDAE.EqSystem syst2;
   output BackendDAE.EqSystem syst;
 protected
   BackendDAE.Variables vars;
   BackendDAE.EquationArray eqs, removedEqs;
   BackendDAE.StateSets stateSets;
+  list<BackendDAE.Equation> eqLst, removedEqLst;
+  list<DAE.Exp> clock;
+  Integer subPartIdx;
 algorithm
   vars := BackendVariable.addVariables(syst1.orderedVars, syst2.orderedVars);
-  eqs := BackendEquation.addList(BackendEquation.equationList(syst1.orderedEqs), syst2.orderedEqs);
-  removedEqs := BackendEquation.addList(BackendEquation.equationList(syst1.removedEqs), syst2.removedEqs);
+  eqLst := BackendEquation.equationList(syst1.orderedEqs);
+  removedEqLst := BackendEquation.equationList(syst1.removedEqs);
+  () := match syst1.partitionKind
+    case BackendDAE.CLOCKED_PARTITION(subPartIdx = subPartIdx) algorithm
+      clock := clockIndexes(subPartIdx, basePartitions);
+      (eqLst, _) := BackendEquation.traverseExpsOfEquationList(eqLst, addClockIndexes, clock);
+      (removedEqLst, _) := BackendEquation.traverseExpsOfEquationList(removedEqLst, addClockIndexes, clock);
+    then ();
+    else ();
+  end match;
+  eqs := BackendEquation.addList(eqLst, syst2.orderedEqs);
+  removedEqs := BackendEquation.addList(removedEqLst, syst2.removedEqs);
   stateSets := listAppend(syst1.stateSets, syst2.stateSets);
   syst := BackendDAEUtil.createEqSystem(vars, eqs, stateSets, BackendDAE.UNKNOWN_PARTITION(), removedEqs);
 end mergeIndependentBlocks;
+
+protected function clockIndexes
+  "The base-clock and the sub-clock of a clocked partition, counted from 0 in the
+  order of SimCodeUtil.createClockedSimPartitions."
+  input Integer subPartIdx;
+  input array<BackendDAE.BasePartition> basePartitions;
+  output list<DAE.Exp> indexes;
+protected
+  Integer base = 1, sub = subPartIdx;
+algorithm
+  while sub > basePartitions[base].nSubClocks loop
+    sub := sub - basePartitions[base].nSubClocks;
+    base := base + 1;
+  end while;
+  indexes := {DAE.ICONST(base - 1), DAE.ICONST(sub - 1)};
+end clockIndexes;
+
+protected function addClockIndexes
+  "Adds the clock to the calls of interval() and firstTick() in exp, which use the
+  clock of their partition if they have no arguments."
+  input output DAE.Exp exp;
+  input output list<DAE.Exp> clock;
+algorithm
+  (exp, clock) := Expression.traverseExpBottomUp(exp, addClockIndexes2, clock);
+end addClockIndexes;
+
+protected function addClockIndexes2
+  input output DAE.Exp exp;
+  input output list<DAE.Exp> clock;
+algorithm
+  exp := match exp
+    case DAE.CALL(path = Absyn.IDENT("interval"), expLst = {}) then DAE.CALL(exp.path, clock, exp.attr);
+    case DAE.CALL(path = Absyn.IDENT("firstTick"), expLst = {}) then DAE.CALL(exp.path, clock, exp.attr);
+    else exp;
+  end match;
+end addClockIndexes2;
 
 public function countOperationstraverseComps "author: Frenkel TUD 2012-05"
   input BackendDAE.StrongComponents inComps;

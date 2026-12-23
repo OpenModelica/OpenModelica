@@ -88,6 +88,7 @@ testBug3763.mos \
 testBug3846.mos \
 testBug5673.mos \
 testChangeParam.mos \
+testClockedJacobian.mos \
 testDgesvSources.mos \
 testDisableDep.mos \
 testDiscreteStructe.mos \

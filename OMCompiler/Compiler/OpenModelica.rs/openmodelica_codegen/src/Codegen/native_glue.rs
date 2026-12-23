@@ -2342,6 +2342,7 @@ fn jacobian_slots(
     }
     Some(SimCtx {
         c_context: CContext::Jacobian,
+        c_clock: state.clocks.of_jacobian(&jm.matrixName),
         vars: sim.vars.with_overlay(Arc::new(slots)),
         array_groups: sim.array_groups.with_overlay(groups),
         ..sim.clone()

@@ -1669,6 +1669,14 @@ algorithm
       end if;
     then (res, inFunctionTree);
 
+    /* these only depend on the clock */
+    case (DAE.CALL(path=Absyn.IDENT(name), attr=DAE.CALL_ATTR(ty=tp)), _, _, _)
+      guard name == "interval" or name == "firstTick"
+      algorithm
+        (zero,_) := Expression.makeZeroExpression(Expression.arrayDimension(tp));
+      then
+        (zero, inFunctionTree);
+
     case (DAE.CALL(path = path as Absyn.IDENT(name = "der"),expLst = {e},attr=attr), _, _, BackendDAE.DIFFERENTIATION_TIME())
       then
         (DAE.CALL(path,{e,DAE.ICONST(2)},attr),  inFunctionTree);
@@ -1841,9 +1849,6 @@ algorithm
         (exp_1, funcs) := differentiateExp(exp, inDiffwrtCref, inInputData, inDiffType, inFuncs, maxIter);
         exp_1 := Expression.makePureBuiltinCall("noEvent", {exp_1}, tp);
       then (exp_1, funcs);
-
-    case ("firstTick",_) then (exp, inFuncs);
-    case ("interval",_) then (exp, inFuncs);
 
     // diff(sin(x)) = cos(x)*der(x)
     case ("sin",_)
