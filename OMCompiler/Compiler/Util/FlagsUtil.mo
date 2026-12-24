@@ -1058,7 +1058,9 @@ algorithm
         strs := splitCSV(inValue);
         false := listEmpty(strs);
         for str in strs loop
-          true := listMember(str, flags);
+          (et, i) := splitTargetLevel(str);
+          true := listMember(et, flags);
+          true := i < 0 or not listMember(et, {"None", "Cpp", "wasm-jit"});
         end for;
       then Flags.STRING_LIST_FLAG(strs);
 
@@ -1989,6 +1991,21 @@ public function configFlagName
 algorithm
   Flags.CONFIG_FLAG(name = name) := inFlag;
 end configFlagName;
+
+public function splitTargetLevel
+  "Splits a --simCodeTarget like llvm-O3 into llvm and 3. The level is -1 if it
+   has none."
+  input String target;
+  output String name = target;
+  output Integer level = -1;
+algorithm
+  for i in 0:3 loop
+    if StringUtil.endsWith(target, "-O" + intString(i)) then
+      name := substring(target, 1, stringLength(target) - 3);
+      level := i;
+    end if;
+  end for;
+end splitTargetLevel;
 
 protected function isSomeStringOption
   input Option<Flags.ValidOptions> options;
