@@ -2038,9 +2038,16 @@ fn emit_static_data(ctx: &mut FnCtx, cref: &DAE::ComponentRef) -> Result<StaticD
                     super::sim_access::emit_sim_flat_index(ctx, &group.dims, &subs)?;
                     ctx.emit(we::Instruction::LocalSet(l));
                     // Without resizable arrays the start values of all elements are in
-                    // the static data of the first one, as in C.
+                    // the static data of the first one, as in C. Scalarized, every
+                    // element has its own static data.
                     if c.keys.is_empty() {
                         let (region, rel) = c.resolve(plain_off(group.base_off)?)?;
+                        if c.entries.is_empty() {
+                            let sd = static_data_at(ctx, group.wty, region, None, rel, None)?;
+                            ctx.emit(we::Instruction::LocalGet(l));
+                            ctx.emit(Op::PtrIndex(sd.size));
+                            return Ok(sd);
+                        }
                         return static_data_at(ctx, group.wty, region, None, rel, Some(l));
                     }
                     elem_at = Some(l);

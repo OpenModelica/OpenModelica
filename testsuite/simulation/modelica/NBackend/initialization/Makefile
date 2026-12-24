@@ -18,6 +18,7 @@ whenTupleInit.mos \
 unfixedParameterStart.mos \
 functionOutputStartAlias.mos \
 functionAliasStartLoop.mos \
+functionAliasStartRecordArray.mos \
 primaryParameterFor.mos \
 primaryParameterRecord.mos \
 resizableParameterBinding.mos \
