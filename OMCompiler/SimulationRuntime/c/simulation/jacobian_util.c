@@ -1283,6 +1283,94 @@ void freeColorColumns(COLOR_COLUMNS *cc)
   }
 }
 
+/**
+ * @brief Prepare the evaluation of functionODE for the colors of the numerical Jacobian.
+ *
+ * @param nColors     Number of colors.
+ * @param cc          States of each color.
+ * @return            NULL if all equations are evaluated for each color.
+ */
+ODE_COLORS* allocOdeColors(DATA *data, threadData_t *threadData, unsigned int nColors, const COLOR_COLUMNS *cc)
+{
+  const MODEL_DATA *mData = data->modelData;
+  const double copyCost = 0.3 * mData->nVariablesReal + 0.1 * (mData->nVariablesInteger + mData->nVariablesBoolean);
+
+  if (!mData->dag) data->callback->getDAG_ODE(data, threadData);
+  EVAL_SELECTION *selections = allocStateSelections(mData->dag, nColors, cc->start, cc->columns, copyCost);
+  if (!selections) return NULL;
+
+  ODE_COLORS *oc = (ODE_COLORS*) malloc(sizeof(ODE_COLORS));
+  oc->nColors = nColors;
+  oc->selections = selections;
+  oc->realVars = (modelica_real*) malloc(mData->nVariablesReal * sizeof(modelica_real));
+  oc->integerVars = (modelica_integer*) malloc(mData->nVariablesInteger * sizeof(modelica_integer));
+  oc->booleanVars = (modelica_boolean*) malloc(mData->nVariablesBoolean * sizeof(modelica_boolean));
+  return oc;
+}
+
+void freeOdeColors(ODE_COLORS *oc)
+{
+  if (oc) {
+    freeStateSelections(oc->selections, oc->nColors);
+    free(oc->realVars);
+    free(oc->integerVars);
+    free(oc->booleanVars);
+    free(oc);
+  }
+}
+
+static void restoreOdeVariables(DATA *data, const ODE_COLORS *oc)
+{
+  const MODEL_DATA *mData = data->modelData;
+  SIMULATION_DATA *sData = data->localData[0];
+
+  memcpy(sData->realVars, oc->realVars, mData->nVariablesReal * sizeof(modelica_real));
+  memcpy(sData->integerVars, oc->integerVars, mData->nVariablesInteger * sizeof(modelica_integer));
+  memcpy(sData->booleanVars, oc->booleanVars, mData->nVariablesBoolean * sizeof(modelica_boolean));
+}
+
+/**
+ * @brief Save the variables at the point of the Jacobian.
+ *
+ * @param oc        NULL if all equations are evaluated for each color.
+ * @param time      Time of the Jacobian.
+ * @param states    States of the Jacobian.
+ * @return          oc, or NULL if the solver did not evaluate functionODE there last.
+ */
+ODE_COLORS* startOdeColors(DATA *data, ODE_COLORS *oc, double time, const double *states)
+{
+  const MODEL_DATA *mData = data->modelData;
+  const SIMULATION_DATA *sData = data->localData[0];
+
+  if (!oc || sData->timeValue != time || memcmp(sData->realVars, states, mData->nStates * sizeof(modelica_real))) {
+    return NULL;
+  }
+  memcpy(oc->realVars, sData->realVars, mData->nVariablesReal * sizeof(modelica_real));
+  memcpy(oc->integerVars, sData->integerVars, mData->nVariablesInteger * sizeof(modelica_integer));
+  memcpy(oc->booleanVars, sData->booleanVars, mData->nVariablesBoolean * sizeof(modelica_boolean));
+  return oc;
+}
+
+/**
+ * @brief Select the equations for a color.
+ *
+ * Call this before the states of the color change: the state vector of the
+ * solver can be a part of the variables.
+ */
+void selectOdeColor(DATA *data, const ODE_COLORS *oc, unsigned int color)
+{
+  if (!oc) return;
+  if (color > 0) restoreOdeVariables(data, oc);
+  data->simulationInfo->evalSelection = &oc->selections[color];
+}
+
+void endOdeColors(DATA *data, const ODE_COLORS *oc)
+{
+  if (!oc) return;
+  restoreOdeVariables(data, oc);
+  data->simulationInfo->evalSelection = NULL;
+}
+
 static int compareUnsigned(const void* a, const void* b)
 {
   const unsigned int x = *(const unsigned int*) a, y = *(const unsigned int*) b;

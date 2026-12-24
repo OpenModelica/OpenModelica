@@ -1418,6 +1418,9 @@ pub struct EvalDag {
     row_eq: *const c_int,
     dep_index: *const c_int,
     eq_dep: *const c_int,
+    state_index: *const c_int,
+    state_eq: *const c_int,
+    cost: *const c_int,
 }
 
 /// C's `EVAL_SELECTION`, which the generated `functionODE` reads `n` and `idx` of.
@@ -1434,13 +1437,121 @@ pub extern "C" fn allocEvalDAG(
     rowEq: *const c_int,
     depIndex: *const c_int,
     eqDep: *const c_int,
+    stateIndex: *const c_int,
+    stateEq: *const c_int,
+    cost: *const c_int,
 ) -> *mut c_void {
     Box::into_raw(Box::new(EvalDag {
         n_eqns: nEqns,
         row_eq: rowEq,
         dep_index: depIndex,
         eq_dep: eqDep,
+        state_index: stateIndex,
+        state_eq: stateEq,
+        cost,
     })) as *mut c_void
+}
+
+/// C's `ODE_COLORS` (`jacobian_util.c`): the equations of `functionODE` that depend
+/// on the states of each color, and the variables at the point of the Jacobian.
+pub struct OdeColors {
+    selections: Vec<(EVAL_SELECTION, Vec<usize>)>,
+    real_vars: Vec<f64>,
+    integer_vars: Vec<modelica_integer>,
+    boolean_vars: Vec<modelica_boolean>,
+}
+
+impl OdeColors {
+    /// C's `allocOdeColors`. `None`: all equations are evaluated for each color.
+    pub fn new(md: &MODEL_DATA, colors: &[Vec<u32>]) -> Option<Self> {
+        let count = |n: core::ffi::c_long| n.max(0) as usize;
+        let (reals, integers, booleans) = (
+            count(md.nVariablesReal),
+            count(md.nVariablesInteger),
+            count(md.nVariablesBoolean),
+        );
+        let copy_cost = 0.3 * reals as f64 + 0.1 * (integers + booleans) as f64;
+        Some(OdeColors {
+            selections: state_selections(md.dag, colors, copy_cost)?,
+            real_vars: vec![0.0; reals],
+            integer_vars: vec![0; integers],
+            boolean_vars: vec![0; booleans],
+        })
+    }
+
+    pub fn save(&mut self, vars: &SIMULATION_DATA) {
+        unsafe {
+            core::ptr::copy_nonoverlapping(vars.realVars, self.real_vars.as_mut_ptr(), self.real_vars.len());
+            core::ptr::copy_nonoverlapping(
+                vars.integerVars,
+                self.integer_vars.as_mut_ptr(),
+                self.integer_vars.len(),
+            );
+            core::ptr::copy_nonoverlapping(
+                vars.booleanVars,
+                self.boolean_vars.as_mut_ptr(),
+                self.boolean_vars.len(),
+            );
+        }
+    }
+
+    pub fn restore(&self, vars: &mut SIMULATION_DATA) {
+        unsafe {
+            core::ptr::copy_nonoverlapping(self.real_vars.as_ptr(), vars.realVars, self.real_vars.len());
+            core::ptr::copy_nonoverlapping(self.integer_vars.as_ptr(), vars.integerVars, self.integer_vars.len());
+            core::ptr::copy_nonoverlapping(self.boolean_vars.as_ptr(), vars.booleanVars, self.boolean_vars.len());
+        }
+    }
+
+    pub fn selection(&mut self, color: usize) -> *mut c_void {
+        &mut self.selections[color].0 as *mut EVAL_SELECTION as *mut c_void
+    }
+}
+
+/// C's `allocStateSelections` (`eval_dep.c`).
+fn state_selections(
+    dag: *mut c_void,
+    groups: &[Vec<u32>],
+    extra_cost: f64,
+) -> Option<Vec<(EVAL_SELECTION, Vec<usize>)>> {
+    let d = unsafe { (dag as *const EvalDag).as_ref()? };
+    if d.state_index.is_null() {
+        return None;
+    }
+    let at = |values: *const c_int, i: usize| unsafe { *values.add(i) };
+    const CALL_COST: f64 = 40.0;
+    let all: f64 = (0..d.n_eqns).map(|i| at(d.cost, i) as f64).sum();
+    let mut selected = 0.0;
+    let mut select = vec![false; d.n_eqns];
+    let mut selections = Vec::with_capacity(groups.len());
+    for states in groups {
+        select.fill(false);
+        for &state in states {
+            for j in at(d.state_index, state as usize)..at(d.state_index, state as usize + 1) {
+                select[at(d.state_eq, j as usize) as usize] = true;
+            }
+        }
+        let mut idx = Vec::new();
+        for i in 0..d.n_eqns {
+            select[i] |=
+                (at(d.dep_index, i)..at(d.dep_index, i + 1)).any(|j| select[at(d.eq_dep, j as usize) as usize]);
+            if select[i] {
+                idx.push(i);
+                selected += CALL_COST + 1.5 * at(d.cost, i) as f64;
+            }
+        }
+        selected += extra_cost;
+        if selected > 0.8 * groups.len() as f64 * all {
+            return None;
+        }
+        let sel = EVAL_SELECTION {
+            n: idx.len(),
+            idx: idx.as_mut_ptr(),
+            dag,
+        };
+        selections.push((sel, idx));
+    }
+    Some(selections)
 }
 
 /// A selection over `modelData->dag`: C's `allocEvalSelection` with the DAG's

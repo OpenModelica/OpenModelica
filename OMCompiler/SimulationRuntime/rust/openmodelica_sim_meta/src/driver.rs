@@ -721,6 +721,14 @@ pub trait SimEngine {
     fn select_fast_states(&mut self, _fast: &[usize]) {}
     /// Point `simulationInfo->evalSelection` at the selection, or clear it.
     fn use_eval_selection(&mut self, _on: bool) {}
+    /// C's `startOdeColors`: whether `functionODE` can evaluate only the equations
+    /// that depend on the states of a color.
+    fn start_ode_colors(&mut self, _colors: &[Vec<u32>], _t: f64, _states: &[f64]) -> bool {
+        false
+    }
+    /// C's `selectOdeColor`, valid until [`SimEngine::end_ode_colors`].
+    fn select_ode_color(&mut self, _color: usize) {}
+    fn end_ode_colors(&mut self) {}
     /// Address of the runtime's `noThrowDivZero` word, or 0 when the backend has no
     /// such export.
     fn no_throw_div_zero_addr(&mut self) -> u32 {
@@ -12370,7 +12378,11 @@ unsafe extern "C" fn cvode_jac(
     set_context(e, ctx.ctx_addr, CONTEXT_JACOBIAN);
     let save = set_error_stage(e, ctx.err_stage_addr, ERROR_INTEGRATOR);
     let run = (|| -> Result<bool> {
-        for color in &jac.colors {
+        let select = e.start_ode_colors(&jac.colors, t, unsafe { core::slice::from_raw_parts(yv, n) });
+        for (c, color) in jac.colors.iter().enumerate() {
+            if select {
+                e.select_ode_color(c);
+            }
             for &col in color {
                 let ci = col as usize;
                 let yi = unsafe { *yv.add(ci) };
@@ -12405,6 +12417,7 @@ unsafe extern "C" fn cvode_jac(
         }
         Ok(true)
     })();
+    e.end_ode_colors();
     let model_error = took_error_stage(e, ctx.err_stage_addr, save);
     set_context(e, ctx.ctx_addr, CONTEXT_ALGEBRAIC);
     match run {
@@ -13375,7 +13388,11 @@ unsafe extern "C" fn ida_jac(
     let save = set_error_stage(e, ctx.err_stage_addr, ERROR_INTEGRATOR);
     let delta_x = delta_x_solver();
     let run = (|| -> Result<()> {
+        let select = dae.is_none() && e.start_ode_colors(&jac.colors, t, unsafe { core::slice::from_raw_parts(y, n) });
         for (c, color) in jac.colors.iter().enumerate() {
+            if select {
+                e.select_ode_color(c);
+            }
             for &col in color {
                 let ci = col as usize;
                 let yi = unsafe { *y.add(ci) };
@@ -13434,6 +13451,7 @@ unsafe extern "C" fn ida_jac(
         // Restore the base point; the last colour left a perturbed one.
         unsafe { ida_push_unknowns(ctx, y, ypv) }
     })();
+    e.end_ode_colors();
     took_error_stage(e, ctx.err_stage_addr, save);
     set_context(e, ctx.ctx_addr, CONTEXT_ALGEBRAIC);
     match run {

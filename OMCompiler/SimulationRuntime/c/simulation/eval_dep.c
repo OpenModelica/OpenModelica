@@ -37,15 +37,21 @@
  * @param rowEq       Equation that calculates each row, or -1.
  * @param depIndex    Start of the dependencies of each equation in eqDep.
  * @param eqDep       Equations that each equation needs.
+ * @param stateIndex  Start of the equations that read each state in stateEq, or NULL.
+ * @param stateEq     Equations that read each state.
+ * @param cost        About the time of each equation, in ns.
  * @return EVAL_DAG*
  */
-EVAL_DAG* allocEvalDAG(size_t nEqns, const int* rowEq, const int* depIndex, const int* eqDep)
+EVAL_DAG* allocEvalDAG(size_t nEqns, const int* rowEq, const int* depIndex, const int* eqDep, const int* stateIndex, const int* stateEq, const int* cost)
 {
   EVAL_DAG* dag = (EVAL_DAG*) malloc(sizeof(EVAL_DAG));
   dag->nEqns = nEqns;
   dag->rowEq = rowEq;
   dag->depIndex = depIndex;
   dag->eqDep = eqDep;
+  dag->stateIndex = stateIndex;
+  dag->stateEq = stateEq;
+  dag->cost = cost;
   dag->select = (int*) calloc(nEqns, sizeof(int));
 
   return dag;
@@ -126,5 +132,69 @@ void selectRows(EVAL_SELECTION* selection, const int* rows, size_t nRows)
   selection->n = 0;
   for (size_t i = 0; i < dag->nEqns; ++i) {
     if (dag->select[i]) selection->idx[selection->n++] = i;
+  }
+}
+
+/**
+ * @brief Select for each group of states the equations that depend on them.
+ *
+ * An equation alone needs more time than in the function with all equations.
+ *
+ * @param dag         DAG of functionODE, or NULL.
+ * @param nGroups     Number of groups.
+ * @param start       Group g has the states states[start[g]], ..., states[start[g+1]-1].
+ * @param states      Indices of the states.
+ * @param extraCost   Additional time for each group, in ns.
+ * @return            Selection of each group, or NULL if it is better to evaluate all equations.
+ */
+EVAL_SELECTION* allocStateSelections(EVAL_DAG* dag, unsigned int nGroups, const unsigned int* start, const unsigned int* states, double extraCost)
+{
+  if (!dag || !dag->stateIndex) return NULL;
+
+  const double callCost = 40;
+  double all = 0, selected = 0;
+  for (size_t i = 0; i < dag->nEqns; ++i) all += dag->cost[i];
+
+  EVAL_SELECTION* selections = (EVAL_SELECTION*) calloc(nGroups, sizeof(EVAL_SELECTION));
+  size_t* idx = (size_t*) malloc(dag->nEqns*sizeof(size_t));
+  for (unsigned int g = 0; g < nGroups; ++g) {
+    size_t n = 0;
+
+    memset(dag->select, 0, dag->nEqns*sizeof(int));
+    for (unsigned int k = start[g]; k < start[g+1]; ++k) {
+      for (int j = dag->stateIndex[states[k]]; j < dag->stateIndex[states[k]+1]; ++j) {
+        dag->select[dag->stateEq[j]] = 1;
+      }
+    }
+    for (size_t i = 0; i < dag->nEqns; ++i) {
+      for (int j = dag->depIndex[i]; !dag->select[i] && j < dag->depIndex[i+1]; ++j) {
+        dag->select[i] = dag->select[dag->eqDep[j]];
+      }
+      if (dag->select[i]) {
+        idx[n++] = i;
+        selected += callCost + 1.5*dag->cost[i];
+      }
+    }
+    selected += extraCost;
+    if (selected > 0.8*nGroups*all) {
+      freeStateSelections(selections, nGroups);
+      free(idx);
+      return NULL;
+    }
+    selections[g].dag = dag;
+    selections[g].n = n;
+    selections[g].idx = (size_t*) malloc(n*sizeof(size_t));
+    memcpy(selections[g].idx, idx, n*sizeof(size_t));
+  }
+  free(idx);
+
+  return selections;
+}
+
+void freeStateSelections(EVAL_SELECTION* selections, unsigned int nGroups)
+{
+  if (selections) {
+    for (unsigned int g = 0; g < nGroups; ++g) free(selections[g].idx);
+    free(selections);
   }
 }

@@ -33,6 +33,7 @@
 #endif
 #include "../../simulation_data.h"
 #include "../../util/simulation_options.h"
+#include "../jacobian_util.h"
 #include "sundials_error.h"
 #include "solver_main.h"
 
@@ -118,6 +119,8 @@ typedef struct CVODE_SOLVER
   N_Vector fProbe;            /* f at the perturbed states */
   double *ysave;
   double *delta_hh;
+  COLOR_COLUMNS *colorColumns;    /* allocated on demand, with odeColors */
+  ODE_COLORS *odeColors;
   double jacNominalFactor;
   /* where CVODE starts, with initialization's derivatives there */
   double startTime;

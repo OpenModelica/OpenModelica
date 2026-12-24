@@ -242,6 +242,7 @@ int ida_solver_initial(DATA* data, threadData_t *threadData,
   idaData->ypsave = (double*) malloc(idaData->N*sizeof(double));
   idaData->delta_hh = (double*) malloc(idaData->N*sizeof(double));
   idaData->colorColumns = NULL;
+  idaData->odeColors = NULL;
   idaData->daeEvalStage = EVAL_DYNAMIC;
   idaData->nominal = (double*) malloc(idaData->N*sizeof(double));
   idaData->newdelta = N_VNew_Serial(idaData->N, idaData->sunctx);
@@ -667,6 +668,7 @@ void ida_solver_deinitial(IDA_SOLVER *idaData)
   free(idaData->ypsave);
   free(idaData->delta_hh);
   freeColorColumns(idaData->colorColumns);
+  freeOdeColors(idaData->odeColors);
 
   /* Free linear solver data */
   N_VDestroy_Serial(idaData->y_linSol);
@@ -1398,6 +1400,10 @@ static const COLOR_COLUMNS* getColorColumns(IDA_SOLVER *idaData, const SPARSE_PA
   if (!idaData->colorColumns)
   {
     idaData->colorColumns = allocColorColumns(sp);
+    if (!idaData->daeMode && !idaData->idaSmode)
+    {
+      idaData->odeColors = allocOdeColors(idaData->userData->data, idaData->userData->threadData, sp->maxColors, idaData->colorColumns);
+    }
   }
   return idaData->colorColumns;
 }
@@ -1460,8 +1466,10 @@ static int jacColoredNumericalDense(double currentTime, double cj, N_Vector yy, 
 
   setContext(data, currentTime, CONTEXT_JACOBIAN);
 
+  const ODE_COLORS *odeColors = startOdeColors(data, idaData->odeColors, currentTime, states);
   for(i = 0; i < sparsePattern->maxColors; i++)
   {
+    selectOdeColor(data, odeColors, i);
     for(k = colorColumns->start[i]; k < colorColumns->start[i+1]; k++)
     {
       ii = colorColumns->columns[k];
@@ -1504,6 +1512,7 @@ static int jacColoredNumericalDense(double currentTime, double cj, N_Vector yy, 
       }
     }
   }
+  endOdeColors(data, odeColors);
   unsetContext(data);
 
   return 0;
@@ -1674,8 +1683,10 @@ static int jacoColoredNumericalSparse(double currentTime, N_Vector yy,
     idaReScaleData(idaData);
   }
 
+  const ODE_COLORS *odeColors = startOdeColors(data, idaData->odeColors, currentTime, states);
   for(i = 0; i < sparsePattern->maxColors; i++)
   {
+    selectOdeColor(data, odeColors, i);
     for(k = colorColumns->start[i]; k < colorColumns->start[i+1]; k++)
     {
       ii = colorColumns->columns[k];
@@ -1724,6 +1735,7 @@ static int jacoColoredNumericalSparse(double currentTime, N_Vector yy,
       }
     }
   }
+  endOdeColors(data, odeColors);
   setSundialsSparseColPtrs(sparsePattern, Jac);
 
   /* scale idaData->y and idaData->yp again */

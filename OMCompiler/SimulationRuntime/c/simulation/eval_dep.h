@@ -46,6 +46,9 @@ typedef struct EVAL_DAG
   const int* rowEq;                     /* equation that calculates each row, or -1 */
   const int* depIndex;                  /* start of the dependencies of each equation in eqDep */
   const int* eqDep;                     /* equations that each equation needs */
+  const int* stateIndex;                /* start of the equations that read each state in stateEq, or NULL */
+  const int* stateEq;                   /* equations that read each state */
+  const int* cost;                      /* about the time of each equation, in ns */
   int* select;                          /* work array to mark selection */
 } EVAL_DAG;
 
@@ -60,11 +63,13 @@ typedef struct EVAL_SELECTION
 } EVAL_SELECTION;
 
 
-EVAL_DAG* allocEvalDAG(size_t nEqns, const int* rowEq, const int* depIndex, const int* eqDep);
+EVAL_DAG* allocEvalDAG(size_t nEqns, const int* rowEq, const int* depIndex, const int* eqDep, const int* stateIndex, const int* stateEq, const int* cost);
 EVAL_SELECTION* allocEvalSelection(EVAL_DAG* dag);
 void freeEvalDAG(EVAL_DAG* dag);
 void freeEvalSelection(EVAL_SELECTION* selection);
 void selectRows(EVAL_SELECTION* selection, const int* rows, size_t nRows);
+EVAL_SELECTION* allocStateSelections(EVAL_DAG* dag, unsigned int nGroups, const unsigned int* start, const unsigned int* states, double extraCost);
+void freeStateSelections(EVAL_SELECTION* selections, unsigned int nGroups);
 
 #ifdef __cplusplus
 }

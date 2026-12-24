@@ -18,6 +18,12 @@ pub(super) struct Edge {
 
 pub(super) struct Dependencies {
     pub(super) writers: Writers,
+    /// The variables that each equation reads.
+    pub(super) reads: Vec<Vec<Path>>,
+    /// About the time of each equation, in ns.
+    pub(super) costs: Vec<i32>,
+    /// Some equations write String variables.
+    pub(super) strings: bool,
     pub(super) edges: Vec<Edge>,
 }
 
@@ -79,7 +85,15 @@ pub(super) fn dependencies(equations: &[Ref<Eq>], sim_code: &Ref<SimCode::SimCod
     }
 
     edges.sort_unstable();
-    Ok(Some(Dependencies { writers, edges }))
+    let strings = access.iter().any(|a| a.strings);
+    let costs = access.iter().map(|a| a.cost.min(1e8) as i32).collect();
+    Ok(Some(Dependencies {
+        writers,
+        reads: access.into_iter().map(|a| a.reads).collect(),
+        costs,
+        strings,
+        edges,
+    }))
 }
 
 #[derive(Clone, PartialEq, Eq, Hash)]
@@ -133,7 +147,7 @@ pub(super) struct Writers {
 }
 
 impl Writers {
-    fn insert(&mut self, path: &[Part], equation: usize) {
+    pub(super) fn insert(&mut self, path: &[Part], equation: usize) {
         let mut node = self;
         for part in path {
             node = node.children.entry(part.clone()).or_default();
@@ -172,6 +186,9 @@ struct Access<'a> {
     effects: bool,
     /// The variables are not known.
     unknown: bool,
+    /// It writes a String variable.
+    strings: bool,
+    cost: f64,
 }
 
 impl<'a> Access<'a> {
@@ -182,6 +199,8 @@ impl<'a> Access<'a> {
             writes: Vec::new(),
             effects: false,
             unknown: false,
+            strings: false,
+            cost: 0.0,
         }
     }
 
@@ -190,6 +209,7 @@ impl<'a> Access<'a> {
     }
 
     fn equation(&mut self, eq: &Eq) -> Result<()> {
+        let before = self.cost;
         match eq {
             Eq::SES_RESIDUAL { exp, .. } => self.read(exp)?,
             Eq::SES_SIMPLE_ASSIGN { cref, exp, .. } | Eq::SES_SIMPLE_ASSIGN_CONSTRAINTS { cref, exp, .. } => {
@@ -219,6 +239,8 @@ impl<'a> Access<'a> {
                     self.equations(&system.residual)?;
                     self.jacobian(&system.jacobianMatrix)?;
                 }
+                let n = lSystem.vars.len() as f64;
+                self.cost += 300.0 * n + 2.0 * n * n;
             }
             Eq::SES_NONLINEAR {
                 nlSystem,
@@ -232,6 +254,7 @@ impl<'a> Access<'a> {
                     self.equations(&system.eqs)?;
                     self.jacobian(&system.jacobianMatrix)?;
                 }
+                self.cost += 2.0 * (self.cost - before) + 1000.0 * nlSystem.crefs.len() as f64;
             }
             Eq::SES_MIXED {
                 cont,
@@ -420,6 +443,10 @@ impl<'a> Access<'a> {
                 self.read(exp)?;
             }
         }
+        self.strings |= matches!(
+            ComponentReference::crefTypeConsiderSubs(cr).as_deref(),
+            Ok(DAE::Type::T_STRING { .. })
+        );
         let mut paths = std::mem::take(&mut self.writes);
         self.variables(cr, &mut paths)?;
         self.writes = paths;
@@ -429,7 +456,12 @@ impl<'a> Access<'a> {
     fn read(&mut self, exp: &Ref<DAE::Exp>) -> Result<()> {
         self.effects |= Expression::isImpure(exp.clone())?;
         let crefs = RefCell::new(Vec::new());
-        let visit = |e: Ref<DAE::Exp>, _: i32| -> Result<(Ref<DAE::Exp>, i32)> {
+        let visit = |e: Ref<DAE::Exp>, cost: i32| -> Result<(Ref<DAE::Exp>, i32)> {
+            let node = match &*e {
+                DAE::Exp::CALL { attr, .. } if attr.builtin => 10,
+                DAE::Exp::CALL { .. } => 100,
+                _ => 1,
+            };
             match &*e {
                 DAE::Exp::CREF { componentRef, .. } => crefs.borrow_mut().push(componentRef.clone()),
                 DAE::Exp::CALL { path, expLst, .. } if matches!(&**path, Absyn::Path::IDENT { name } if name == "der") => {
@@ -443,9 +475,10 @@ impl<'a> Access<'a> {
                 }
                 _ => {}
             }
-            Ok((e, 0))
+            Ok((e, cost + node))
         };
-        Expression::traverseExpBottomUp(exp.clone(), &visit, 0)?;
+        let (_, cost) = Expression::traverseExpBottomUp(exp.clone(), &visit, 0)?;
+        self.cost += cost as f64;
         crefs.into_inner().iter().try_for_each(|cr| self.read_cref(cr))
     }
 

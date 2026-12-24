@@ -243,45 +243,52 @@ static int jacColoredNumericalSparse(double t, N_Vector y, N_Vector fy, SUNMatri
   double rtol = data->simulationInfo->tolerance;
   double h, hf;
   long int i, ii;
-  unsigned int nth;
+  unsigned int k, nth;
   int retVal = 0;
+
+  if (!cvodeData->colorColumns)
+  {
+    cvodeData->colorColumns = allocColorColumns(sp);
+    cvodeData->odeColors = allocOdeColors(data, cvodeData->simData->threadData, sp->maxColors, cvodeData->colorColumns);
+  }
+  const COLOR_COLUMNS *columns = cvodeData->colorColumns;
 
   CVodeGetCurrentStep(cvodeData->cvode_mem, &h);
   setContext(data, t, CONTEXT_JACOBIAN);
 
+  const ODE_COLORS *odeColors = startOdeColors(data, cvodeData->odeColors, t, states);
+
   for (i = 0; i < sp->maxColors && retVal == 0; i++)
   {
-    for (ii = 0; ii < cvodeData->N; ii++)
+    selectOdeColor(data, odeColors, i);
+    for (k = columns->start[i]; k < columns->start[i+1]; k++)
     {
-      if (sp->colorCols[ii] - 1 == i)
-      {
-        hf = h * f[ii];
-        /* abstol is nominal*rtol */
-        delta_hh[ii] = numericalJacobianStep(states[ii], hf, rtol * fabs(states[ii]) + abstol[ii],
-                                             cvodeData->jacNominalFactor * abstol[ii] / rtol);
-        delta_hh[ii] = (hf >= 0 ? delta_hh[ii] : -delta_hh[ii]);
-        delta_hh[ii] = (states[ii] + delta_hh[ii]) - states[ii];
-        ysave[ii] = states[ii];
-        states[ii] += delta_hh[ii];
-        delta_hh[ii] = 1. / delta_hh[ii];
-      }
+      ii = columns->columns[k];
+      hf = h * f[ii];
+      /* abstol is nominal*rtol */
+      delta_hh[ii] = numericalJacobianStep(states[ii], hf, rtol * fabs(states[ii]) + abstol[ii],
+                                           cvodeData->jacNominalFactor * abstol[ii] / rtol);
+      delta_hh[ii] = (hf >= 0 ? delta_hh[ii] : -delta_hh[ii]);
+      delta_hh[ii] = (states[ii] + delta_hh[ii]) - states[ii];
+      ysave[ii] = states[ii];
+      states[ii] += delta_hh[ii];
+      delta_hh[ii] = 1. / delta_hh[ii];
     }
 
     retVal = cvodeRightHandSideODEFunction(t, y, cvodeData->fProbe, cvodeData);
     increaseJacContext(data);
 
-    for (ii = 0; ii < cvodeData->N; ii++)
+    for (k = columns->start[i]; k < columns->start[i+1]; k++)
     {
-      if (sp->colorCols[ii] - 1 == i)
+      ii = columns->columns[k];
+      for (nth = sp->leadindex[ii]; retVal == 0 && nth < sp->leadindex[ii + 1]; nth++)
       {
-        for (nth = sp->leadindex[ii]; retVal == 0 && nth < sp->leadindex[ii + 1]; nth++)
-        {
-          setJacElementSundialsSparse(sp->index[nth], ii, nth, (fProbe[sp->index[nth]] - f[sp->index[nth]]) * delta_hh[ii], Jac, cvodeData->N);
-        }
-        states[ii] = ysave[ii];
+        setJacElementSundialsSparse(sp->index[nth], ii, nth, (fProbe[sp->index[nth]] - f[sp->index[nth]]) * delta_hh[ii], Jac, cvodeData->N);
       }
+      states[ii] = ysave[ii];
     }
   }
+  endOdeColors(data, odeColors);
   setSundialsSparseColPtrs(sp, Jac);
 
   unsetContext(data);
@@ -906,6 +913,8 @@ int cvode_solver_deinitial(CVODE_SOLVER *cvodeData)
   }
   free(cvodeData->ysave);
   free(cvodeData->delta_hh);
+  freeColorColumns(cvodeData->colorColumns);
+  freeOdeColors(cvodeData->odeColors);
   free(cvodeData->yStart);
   free(cvodeData->fStart);
   freeSymbolicOdeJacobian(cvodeData->simData->data);

@@ -132,7 +132,7 @@ fn color_stages(
         }
     }
 
-    let Some(Dependencies { writers, edges }) = dependencies(equations, sim_code)? else {
+    let Some(Dependencies { writers, edges, .. }) = dependencies(equations, sim_code)? else {
         return Ok(None);
     };
 
