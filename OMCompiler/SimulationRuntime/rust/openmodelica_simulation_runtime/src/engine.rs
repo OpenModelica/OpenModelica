@@ -363,16 +363,12 @@ impl SimEngine for CEngine {
         let Some(jr) = (unsafe { j.as_mut() }) else {
             return Some(false);
         };
-        if let Some(f) = cb.getDAG_JacA {
-            unsafe { f(data, td, j) };
-        }
-        Some(!jr.dag.is_null())
+        Some(jr.evalColumn.is_some())
     }
 
     fn select_fast_states(&mut self, fast: &[usize]) {
-        let n_states = self.rt.model().nStates.max(0) as usize;
         let Some(sel) = self.eval_sel.as_mut() else { return };
-        sel.select_states(fast, n_states);
+        sel.select_rows(fast);
         if omclog::active(omclog::GBODE_V) {
             let time = self.rt.local(0).timeValue;
             let mut row = format!("eqFunctions (time={}): =", omclog::g(time, 0, 6));

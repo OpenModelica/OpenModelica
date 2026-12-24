@@ -279,6 +279,8 @@ openmodelica_codegen_util/Cargo.toml
 openmodelica_codegen_util/src/Globals.rs
 openmodelica_codegen_util/src/SimCodeCodegenUtil.handwritten.rs
 openmodelica_codegen_util/src/dae_mode_groups.rs
+openmodelica_codegen_util/src/equation_dependencies.rs
+openmodelica_codegen_util/src/eval_dag.rs
 openmodelica_codegen_wasm_jit/Cargo.toml
 openmodelica_codegen_wasm_jit/src/CodegenWasmJit.rs
 openmodelica_codegen_wasm_jit/src/CodegenWasmJit/artifact.rs

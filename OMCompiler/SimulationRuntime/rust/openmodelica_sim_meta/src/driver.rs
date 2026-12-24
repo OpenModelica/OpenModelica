@@ -711,9 +711,9 @@ pub trait SimEngine {
     fn error_stage_addr(&mut self) -> u32 {
         0
     }
-    /// C's `getDAG_ODE` + `allocEvalSelection`, with `jac` also `getDAG_JacA`:
-    /// whether the forward Jacobian has its DAG. `None`: the model always
-    /// evaluates all of its equations.
+    /// C's `getDAG_ODE` + `allocEvalSelection`. With `jac`: whether the forward
+    /// Jacobian has equations. `None`: the model always evaluates all of its
+    /// equations.
     fn build_eval_dags(&mut self, _jac: bool) -> Option<bool> {
         None
     }

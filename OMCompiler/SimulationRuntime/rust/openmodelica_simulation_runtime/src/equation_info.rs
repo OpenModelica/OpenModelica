@@ -21,7 +21,6 @@ struct Entry {
     /// C's `profileBlockIndex`: the equation's clock under `+profiling`, -1 for none.
     profile_block: c_int,
     vars: Vec<*const c_char>,
-    uses: Vec<*const c_char>,
 }
 
 struct Table {
@@ -59,8 +58,6 @@ fn dummy() -> EQUATION_INFO {
         parent: 0,
         numVar: -1,
         vars: EMPTY.0.as_ptr(),
-        numVarUsed: 0,
-        varsUsed: core::ptr::null(),
         ..unsafe { core::mem::zeroed() }
     }
 }
@@ -133,7 +130,6 @@ fn read(eqs: omc_init::Equations) -> Table {
                 section: section_code(e.section),
                 profile_block,
                 vars: e.defines.iter().map(|s| leak_str(s)).collect(),
-                uses: e.uses.iter().map(|s| leak_str(s)).collect(),
             }
         })
         .collect();
@@ -262,8 +258,6 @@ pub extern "C" fn modelInfoGetEquation(xml: *mut MODEL_DATA_XML, ix: usize) -> E
         parent: 0,
         numVar: e.vars.len() as c_int,
         vars: e.vars.as_ptr(),
-        numVarUsed: e.uses.len() as c_int,
-        varsUsed: e.uses.as_ptr(),
         ..unsafe { core::mem::zeroed() }
     }
 }

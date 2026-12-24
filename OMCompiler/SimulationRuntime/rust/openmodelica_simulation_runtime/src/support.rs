@@ -1411,12 +1411,13 @@ pub fn initialize_static_ls_data(
     }
 }
 
-/// C's `EVAL_DAG` (`eval_dep.c`): which equation solves each variable, and which
-/// equations each one reads from. Only the runtime looks inside it, so it is a
-/// Rust value behind `modelData->dag` / `JACOBIAN.dag`.
+/// C's `EVAL_DAG` (`eval_dep.h`): constant arrays of the generated code. Only the
+/// runtime looks inside it.
 pub struct EvalDag {
-    map_var_to_eq: Vec<usize>,
-    eq_dep: Vec<Vec<usize>>,
+    n_eqns: usize,
+    row_eq: *const c_int,
+    dep_index: *const c_int,
+    eq_dep: *const c_int,
 }
 
 /// C's `EVAL_SELECTION`, which the generated `functionODE` reads `n` and `idx` of.
@@ -1427,88 +1428,19 @@ pub struct EVAL_SELECTION {
     pub dag: *mut c_void,
 }
 
-const NO_INDEX: usize = usize::MAX;
-
-/// `buildVarNameHashTable` + the two passes `buildEvalDAG_ODE`/`_Jac` share.
-fn build_eval_dag(md: *mut MODEL_DATA, n_vars: usize, n_eqns: usize, ixs: *const usize) -> *mut c_void {
-    use std::collections::HashMap;
-    use std::collections::hash_map::Entry;
-    let md = unsafe { &mut *md };
-    // name -> (variable index, solving equation), the first variable of a name.
-    let mut table: HashMap<&core::ffi::CStr, (usize, usize)> = HashMap::new();
-    for i in 0..md.nVariablesReal.max(0) as usize {
-        let info = unsafe { &(*md.realVarsData.add(i)).info };
-        let name = unsafe { core::ffi::CStr::from_ptr(info.name) };
-        let var = if info.id >= 1000 {
-            (info.id - 1000) as usize
-        } else {
-            NO_INDEX
-        };
-        if let Entry::Vacant(v) = table.entry(name) {
-            v.insert((var, NO_INDEX));
-        }
-    }
-    let ixs = unsafe { core::slice::from_raw_parts(ixs, n_eqns) };
-    let cstrs = |p: *const *const c_char, n: c_int| -> Vec<&'static core::ffi::CStr> {
-        (0..n.max(0) as usize)
-            .map(|j| unsafe { core::ffi::CStr::from_ptr(*p.add(j)) })
-            .collect()
-    };
-    let mut map_var_to_eq = vec![NO_INDEX; n_vars];
-    for (i, &ix) in ixs.iter().enumerate() {
-        let eq = crate::equation_info::modelInfoGetEquation(&mut md.modelDataXml, ix);
-        for name in cstrs(eq.vars, eq.numVar) {
-            let Some(entry) = table.get_mut(name) else { continue };
-            if entry.0 == NO_INDEX {
-                continue;
-            }
-            if entry.1 != NO_INDEX {
-                omclog::error!(
-                    omclog::STDOUT,
-                    true,
-                    "Variable {} is solved in more than one equation.",
-                    name.to_string_lossy(),
-                );
-                omclog::error!(omclog::STDOUT, false, "originally solved in {}, now in {}", entry.1, i);
-                omclog::close(omclog::STDOUT);
-            } else {
-                entry.1 = i;
-            }
-            if entry.0 < n_vars {
-                map_var_to_eq[entry.0] = i;
-            }
-        }
-    }
-    let eq_dep = ixs
-        .iter()
-        .map(|&ix| {
-            let eq = crate::equation_info::modelInfoGetEquation(&mut md.modelDataXml, ix);
-            cstrs(eq.varsUsed, eq.numVarUsed)
-                .iter()
-                .map(|u| table.get(u).map_or(NO_INDEX, |e| e.1))
-                .collect()
-        })
-        .collect();
-    Box::into_raw(Box::new(EvalDag { map_var_to_eq, eq_dep })) as *mut c_void
-}
-
 #[unsafe(no_mangle)]
-pub extern "C" fn buildEvalDAG_ODE(modelData: *mut MODEL_DATA, nEqns: usize, ixs: *const usize) {
-    let n_vars = unsafe { (*modelData).nVariablesReal.max(0) as usize };
-    let dag = build_eval_dag(modelData, n_vars, nEqns, ixs);
-    unsafe { (*modelData).dag = dag };
-}
-
-#[unsafe(no_mangle)]
-pub extern "C" fn buildEvalDAG_Jac(
-    jacobian: *mut JACOBIAN,
-    modelData: *mut MODEL_DATA,
+pub extern "C" fn allocEvalDAG(
     nEqns: usize,
-    ixs: *const usize,
-) {
-    let n_vars = unsafe { (*jacobian).sizeRows + (*jacobian).sizeTmpVars };
-    let dag = build_eval_dag(modelData, n_vars, nEqns, ixs);
-    unsafe { (*jacobian).dag = dag };
+    rowEq: *const c_int,
+    depIndex: *const c_int,
+    eqDep: *const c_int,
+) -> *mut c_void {
+    Box::into_raw(Box::new(EvalDag {
+        n_eqns: nEqns,
+        row_eq: rowEq,
+        dep_index: depIndex,
+        eq_dep: eqDep,
+    })) as *mut c_void
 }
 
 /// A selection over `modelData->dag`: C's `allocEvalSelection` with the DAG's
@@ -1522,7 +1454,7 @@ pub struct EvalSelection {
 impl EvalSelection {
     pub fn new(dag: *mut c_void) -> Option<Self> {
         let d = unsafe { (dag as *const EvalDag).as_ref()? };
-        let mut idx = vec![0usize; d.eq_dep.len()];
+        let mut idx = vec![0usize; d.n_eqns];
         let sel = Box::new(EVAL_SELECTION {
             n: 0,
             idx: idx.as_mut_ptr(),
@@ -1531,28 +1463,26 @@ impl EvalSelection {
         Some(EvalSelection {
             sel,
             idx,
-            select: vec![false; d.eq_dep.len()],
+            select: vec![false; d.n_eqns],
         })
     }
 
-    /// C's `updateEvalSelection`: the equations solving the derivatives of
-    /// `fast` (the state indices), then everything they depend on
-    /// (`activateEvalDependencies`).
-    pub fn select_states(&mut self, fast: &[usize], n_states: usize) {
+    /// C's `selectRows`: the equations that calculate the derivatives of these
+    /// states and all that they need.
+    pub fn select_rows(&mut self, rows: &[usize]) {
         let dag = unsafe { &*(self.sel.dag as *const EvalDag) };
+        let at = |values: *const c_int, i: usize| unsafe { *values.add(i) };
         self.select.fill(false);
-        for &k in fast {
-            let eq = dag.map_var_to_eq.get(k + n_states).copied().unwrap_or(NO_INDEX);
-            if eq != NO_INDEX {
-                self.select[eq] = true;
+        for &row in rows {
+            let eq = at(dag.row_eq, row);
+            if eq >= 0 {
+                self.select[eq as usize] = true;
             }
         }
-        for i in (0..dag.eq_dep.len()).rev() {
+        for i in (0..dag.n_eqns).rev() {
             if self.select[i] {
-                for &dep in &dag.eq_dep[i] {
-                    if dep != NO_INDEX {
-                        self.select[dep] = true;
-                    }
+                for j in at(dag.dep_index, i)..at(dag.dep_index, i + 1) {
+                    self.select[at(dag.eq_dep, j as usize) as usize] = true;
                 }
             }
         }

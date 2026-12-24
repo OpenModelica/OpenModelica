@@ -4,10 +4,11 @@ use super::prelude::*;
 
 pub(crate) fn function_analytic_jacobians(
     w: &mut W,
-    jacobian_matrices: &List<Ref<SimCode::JacobianMatrix>>,
+    sc: &Ref<SimCode::SimCode>,
     prefix: &str,
     clocks: &U::SystemClocks,
 ) -> Result<()> {
+    let jacobian_matrices = &sc.jacobianMatrices;
     let initialjac_mats = text(|w| {
         w.try_lines(jacobian_matrices.iter(), |w, it| {
             let is_resizable = matches!(&it.sparsityMatrix, SimCode::Sparsity::SPARSITY { .. });
@@ -74,7 +75,16 @@ pub(crate) fn function_analytic_jacobians(
                 clocks.of_jacobian(&it.matrixName),
                 &it.crefsHT,
                 prefix,
-            )
+            )?;
+            if it.matrixName == "A" {
+                let signature = cat!(
+                    symbol_name(prefix, "JacA_DAG"),
+                    "(DATA* data, threadData_t* threadData, JACOBIAN* jacobian)"
+                );
+                w.lit("\n\n");
+                eval_dag_function(w, &signature, "jacobian->dag", &U::jacobian_eval_dag(it, sc)?)?;
+            }
+            Ok(())
         })
     })?;
     let jac_generic_calls = text(|w| {
@@ -199,10 +209,7 @@ pub(crate) fn generate_matrix(
             "_column(DATA* data, threadData_t *threadData, JACOBIAN *jacobian, JACOBIAN *parentJacobian)\n"
             "{\n"
             "  return 0;\n"
-            "}\n"
-            "\n"
-            "void ", symbol_name(prefix, "Jac"), matrixname,
-            "_DAG(DATA* data, threadData_t* threadData, JACOBIAN* jacobian) { /* empty */ }"
+            "}"
         );
     } else {
         if seed_vars.is_empty() {
@@ -211,10 +218,7 @@ pub(crate) fn generate_matrix(
                 "_column(DATA* data, threadData_t *threadData, JACOBIAN *jacobian, JACOBIAN *parentJacobian)\n"
                 "{\n"
                 "  return 0;\n"
-                "}\n"
-                "\n"
-                "void ", symbol_name(prefix, "Jac"), matrixname,
-                "_DAG(DATA* data, threadData_t* threadData, JACOBIAN* jacobian) { /* empty */ }"
+                "}"
             );
         } else {
             let jac_mats = text(|w| {
@@ -229,12 +233,7 @@ pub(crate) fn generate_matrix(
                     )
                 })
             })?;
-            let jac_dag = text(|w| {
-                w.try_lines(jacobian_column.iter(), |w, it| {
-                    function_jac_dag(w, &it.columnEqns, matrixname, prefix)
-                })
-            })?;
-            wr!(w; &jac_mats, SNL, NL, &jac_dag);
+            wr!(w; &jac_mats);
         }
     }
     Ok(())
@@ -316,30 +315,6 @@ pub(crate) fn function_jac(
             "}"
         );
     }
-    Ok(())
-}
-
-pub(crate) fn function_jac_dag(w: &mut W, eqs: &List<Ref<Eq>>, name: &str, prefix: &str) -> Result<()> {
-    let ixs = join(eqs.iter(), ", ", |eq| equation_index_general(eq))?;
-    wr!(w;
-        "void ", symbol_name(prefix, "Jac"), name,
-        "_DAG(DATA* data, threadData_t* threadData, JACOBIAN* jacobian)\n"
-        "{\n"
-    );
-    w.try_indent(2, |w| {
-        w.lit("const size_t eqMap[] = {");
-        if !ixs.is_empty() {
-            wr!(w; &ixs);
-        } else {
-            w.lit("0");
-        }
-        wr!(w;
-            "};\n"
-            "buildEvalDAG_Jac(jacobian, data->modelData, ", eqs.len(), ", eqMap);\n"
-        );
-        Ok(())
-    })?;
-    w.lit("}");
     Ok(())
 }
 

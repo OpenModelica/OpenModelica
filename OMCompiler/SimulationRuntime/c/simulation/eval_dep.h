@@ -38,16 +38,14 @@ extern "C" {
 /**
  * @brief DAG of evaluation dependency
  *
- * map from vars to eqns
- * directed acyclic graph between eqns
+ * The arrays are constants of the generated code.
  */
 typedef struct EVAL_DAG
 {
-  size_t nVars;                         /* number of (scalar) vars */
-  size_t nEqns;                         /* number of (array) equation super nodes */
-  size_t* mapVarToEqNode;               /* map from (scalar) var index to super node index */
-  size_t* nEqDep;                       /* number of dependencies for each superNode */
-  size_t** eqDep;                       /* index of dependent eqFunctions (edges of DAG) */
+  size_t nEqns;                         /* number of equations */
+  const int* rowEq;                     /* equation that calculates each row, or -1 */
+  const int* depIndex;                  /* start of the dependencies of each equation in eqDep */
+  const int* eqDep;                     /* equations that each equation needs */
   int* select;                          /* work array to mark selection */
 } EVAL_DAG;
 
@@ -62,23 +60,11 @@ typedef struct EVAL_SELECTION
 } EVAL_SELECTION;
 
 
-EVAL_DAG* allocEvalDAG(size_t nVars, size_t nEqns);
+EVAL_DAG* allocEvalDAG(size_t nEqns, const int* rowEq, const int* depIndex, const int* eqDep);
 EVAL_SELECTION* allocEvalSelection(EVAL_DAG* dag);
 void freeEvalDAG(EVAL_DAG* dag);
 void freeEvalSelection(EVAL_SELECTION* selection);
-
-void clearEvalSelection(EVAL_SELECTION* selection);
-void activateEvalDependencies(EVAL_SELECTION* selection);
-
-
-/* * * * * * * * * * * * * * *
- * OpenModelica specific stuff
- * * * * * * * * * * * * * * */
-
-typedef struct MODEL_DATA MODEL_DATA;
-typedef struct JACOBIAN JACOBIAN;
-void buildEvalDAG_ODE(MODEL_DATA* modelData, size_t nEqns, const size_t* ixs);
-void buildEvalDAG_Jac(JACOBIAN* jacobian, MODEL_DATA* modelData, size_t nEqns, const size_t* ixs);
+void selectRows(EVAL_SELECTION* selection, const int* rows, size_t nRows);
 
 #ifdef __cplusplus
 }
