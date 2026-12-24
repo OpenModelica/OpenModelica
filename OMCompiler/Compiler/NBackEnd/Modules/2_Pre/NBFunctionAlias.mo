@@ -86,7 +86,7 @@ public
     input Partition.Kind kind;
     input Boolean afterInline "only alias the calls that inlining introduced";
   protected
-    Module.aliasInterface func;
+    Module.functionAliasInterface func;
   algorithm
     func := if afterInline then functionAliasAfterInline else getModule();
 

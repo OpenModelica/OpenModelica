@@ -252,6 +252,32 @@ public
     end match;
   end applySimpleCref;
 
+  function applySimpleStrongComponent
+    "Apply simple replacements to strong components"
+    input output StrongComponent comp;
+    input output UnorderedMap<ComponentRef, Expression> replacements;
+  protected
+    Equation eqn;
+  algorithm
+    // do nothing if replacements are empty
+    if UnorderedMap.isEmpty(replacements) then return; end if;
+
+    _ := match comp
+
+      case comp as StrongComponent.SINGLE_COMPONENT()
+        algorithm
+          print("repl: "+UnorderedMap.toString(replacements, ComponentRef.toString, Expression.toString)+"\n");
+          // apply replacements on comp.eqn
+          eqn := Pointer.access(comp.eqn);
+          print("eqn before: "+ Equation.toString(eqn)+"\n");
+          eqn := Equation.map(eqn, function Replacements.applySimpleExp(replacements = replacements));
+          print("eqn after: "+ Equation.toString(eqn)+"\n");
+          Pointer.update(comp.eqn, eqn);
+      then comp;
+      else comp;
+    end match;
+  end applySimpleStrongComponent;
+
   function applySimpleVar
     "applys replacement on the variable binding expression"
     input output Variable var;
