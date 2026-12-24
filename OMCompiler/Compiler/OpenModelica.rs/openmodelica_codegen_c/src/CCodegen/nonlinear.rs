@@ -342,10 +342,22 @@ pub(crate) fn create_local_constraints(w: &mut W, eq: &Ref<Eq>) -> Result<()> {
     Ok(())
 }
 
-pub(crate) fn get_nls_prototypes(w: &mut W, index: i32) -> Result<()> {
+/// Prototypes of the functions of `system` that the systems array refers to. `which_set` is 1 for
+/// the casual tearing set.
+pub(crate) fn get_nls_prototypes(w: &mut W, system: &SimCode::NonlinearSystem, which_set: i32) -> Result<()> {
+    let index = system.index;
+    if which_set == 0 {
+        wr!(w; "void residualFunc", index,
+            "(RESIDUAL_USERDATA* userData, const double* xloc, double* res, const int* iflag);\n");
+        if U::residual_column_groups(system, &U::getSimCode()?)?.is_some() {
+            wr!(w; "void residualFuncColumn", index,
+                "(RESIDUAL_USERDATA* userData, const double* xloc, double* res, const int* column);\n");
+        }
+    } else {
+        wr!(w; "int residualFuncConstraints", index,
+            "(RESIDUAL_USERDATA* userData, const double* xloc, double* res, const int* iflag);\n");
+    }
     wr!(w;
-        "void residualFunc", index,
-        "(RESIDUAL_USERDATA* userData, const double* xloc, double* res, const int* iflag);\n"
         "void initializeStaticDataNLS", index,
         "(DATA* data, threadData_t *threadData, NONLINEAR_SYSTEM_DATA *inSystemData, modelica_boolean "
         "initSparsePattern, modelica_boolean initNonlinearPattern);\n"
@@ -430,7 +442,7 @@ pub(crate) fn function_non_linear_residuals(
                 };
                 let body_static_data = text(|w| nls_static_data(w, &nls.crefs, &index_name, use_resizable))?;
                 let update_iteration_vars = text(|w| get_iteration_vars(w, &nls.crefs, &index_name))?;
-                get_nls_prototypes(prototypes, nls.index)?;
+                get_nls_prototypes(prototypes, nls, 0)?;
                 wr!(w;
                     &residual_function, SNL,
                     &new_sparsity, SNL,
@@ -464,7 +476,7 @@ pub(crate) fn function_non_linear_residuals(
                 };
                 let body_static_data = text(|w| nls_static_data(w, &nls.crefs, &index_name, false))?;
                 let update_iteration_vars = text(|w| get_iteration_vars(w, &nls.crefs, &index_name))?;
-                get_nls_prototypes(prototypes, nls.index)?;
+                get_nls_prototypes(prototypes, nls, 0)?;
                 wr!(w;
                     &residual_function, SNL,
                     &new_sparsity, SNL,
@@ -560,7 +572,8 @@ pub(crate) fn function_non_linear_residuals(
                 };
                 let body_static_data_casual = text(|w| nls_static_data(w, &at.crefs, &index_name, false))?;
                 let update_iteration_vars_casual = text(|w| get_iteration_vars(w, &at.crefs, &index_name))?;
-                get_nls_prototypes(prototypes, nls.index)?;
+                get_nls_prototypes(prototypes, nls, 0)?;
+                get_nls_prototypes(prototypes, at, 1)?;
                 wr!(w;
                     "/* start residuals for dynamic tearing sets */\n"
                     "/* strict tearing set */\n",
@@ -610,7 +623,8 @@ pub(crate) fn function_non_linear_residuals(
                 };
                 let body_static_data_casual = text(|w| nls_static_data(w, &at.crefs, &index_name, false))?;
                 let update_iteration_vars_casual = text(|w| get_iteration_vars(w, &at.crefs, &index_name))?;
-                get_nls_prototypes(prototypes, nls.index)?;
+                get_nls_prototypes(prototypes, nls, 0)?;
+                get_nls_prototypes(prototypes, at, 1)?;
                 wr!(w;
                     "/* start residuals for dynamic tearing sets */\n"
                     "/* strict tearing set */\n",
