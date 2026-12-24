@@ -145,7 +145,8 @@ protected
           end match;
 
           part.equations := new_eqns;
-          part.daeUnknowns := SOME(part.unknowns);
+          // a copy, tearing adds new variables to the unknowns of the ode partition
+          part.daeUnknowns := SOME(VariablePointers.clone(part.unknowns));
           part.unknowns := new_vars;
 
           // accumulate new partitions

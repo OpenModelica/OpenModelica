@@ -1,0 +1,194 @@
+// name: aliasTearing
+// keywords: NewBackend, tearing
+// status: correct
+//
+// Loops too large for tearing solve their alias equations a = b and a = -b as inner equations.
+// The alias for-equations of a variable that is only partially in the loop are split into their
+// elements. The element with the strongest start value of an alias set stays an iteration variable:
+// the start value of v set in Loop is stronger than the one of x set in Inner, so x converges to 2.
+// In DAE mode the new iteration arrays of the torn loop must not become DAE variables.
+
+loadString("
+package AliasTearing
+  model Inner
+    Real x(start = -2);
+  end Inner;
+  model Loop
+    parameter Integer n = 3;
+    Inner a[n];
+    Real v[2*n](each start = -2);
+  equation
+    for i in 1:n loop
+      v[i] = -a[i].x;
+      a[i].x^2 + 0.1*v[mod(i, n) + 1] = 4 + 0.1*time;
+    end for;
+    for i in n+1:2*n loop
+      v[i] = time*i;
+    end for;
+  end Loop;
+  model Partial
+    parameter Integer n = 3;
+    Inner a[n];
+    Real v[n](each start = -2);
+    Real s(start = 1, fixed = true);
+  equation
+    v[1] = -a[1].x;
+    for i in 2:n loop
+      v[i] = -a[i].x^3/4;
+    end for;
+    for i in 1:n loop
+      a[i].x^2 + 0.1*v[n + 1 - i] + 0.01*der(s) = 4 + 0.1*time;
+    end for;
+    der(s) = a[1].x + v[2] - s;
+  end Partial;
+end AliasTearing;
+"); getErrorString();
+
+setCommandLineOptions("--newBackend --maxSizeNonlinearTearing=2 -d=tearingdump"); getErrorString();
+simulate(AliasTearing.Loop); getErrorString();
+val(a[1].x, 0);
+val(v[2], 1);
+
+setCommandLineOptions("-d=-tearingdump --daeMode"); getErrorString();
+simulate(AliasTearing.Partial); getErrorString();
+val(a[1].x, 1);
+val(s, 1);
+
+// Result:
+// true
+// ""
+// true
+// ""
+// #####################
+//
+//     [INI] Tearing
+//
+// #####################
+//
+// ==========================
+//   [INI] Tearing Result 1
+// ==========================
+//
+// BLOCK: Algebraic Loop (Linear = false, Mixed = false, Homotopy = false, size = 9)
+// -----------------------------------------------------------------------------------
+// Strict Tearing Set
+// ********************
+// ### Iteration Variables:
+//     [ALGB] (3) Real[3] $RZ_9 (start = {-2.0 for $i_$f1 in 1:3})
+// ### Residual Equations:
+//     [FOR-] (3) ($RES_SIM_4)
+//     [----] for $i1 in 1:3 loop
+//     [----]   [SCAL] (1) $RES_SIM_4[$i1] = (4.0 + 0.1*time) - (a[$i1].x^2.0 + 0.1*v[1 + mod($i1, 3)]); ($RES_SIM_5)
+//     [----] end for;
+// ### Inner Equations:
+//     BLOCK: Resizable Component (status = Solve.EXPLICIT, size = 3)
+// ----------------------------------------------------------------
+// ### Variable:
+// 	v[$i0]
+// ### Equation:
+// 	[FOR-] (3) ($RES_SIM_9)
+// 	[----] for $i0 in 1:3 loop
+// 	[----]   [SCAL] (1) v[$i0] = $RZ_9[$i0]; ($RES_SIM_10)
+// 	[----] end for;
+//
+//   BLOCK: Sliced Component (status = Solve.UNPROCESSED, size = 1)
+// ----------------------------------------------------------------
+// ### Variable:
+// 	a[1].x
+// ### Equation:
+// 	[SCAL] (1) v[1] = -a[1].x; ($RES_SIM_6)
+//
+//   BLOCK: Sliced Component (status = Solve.UNPROCESSED, size = 1)
+// ----------------------------------------------------------------
+// ### Variable:
+// 	a[2].x
+// ### Equation:
+// 	[SCAL] (1) v[2] = -a[2].x; ($RES_SIM_7)
+//
+//   BLOCK: Sliced Component (status = Solve.UNPROCESSED, size = 1)
+// ----------------------------------------------------------------
+// ### Variable:
+// 	a[3].x
+// ### Equation:
+// 	[SCAL] (1) v[3] = -a[3].x; ($RES_SIM_8)
+//
+// #####################
+//
+//     [ODE] Tearing
+//
+// #####################
+//
+// ==========================
+//   [ODE] Tearing Result 1
+// ==========================
+//
+// BLOCK: Algebraic Loop (Linear = false, Mixed = false, Homotopy = false, size = 9)
+// -----------------------------------------------------------------------------------
+// Strict Tearing Set
+// ********************
+// ### Iteration Variables:
+//     [ALGB] (3) Real[3] $RZ_16 (start = {-2.0 for $i_$f1 in 1:3})
+// ### Residual Equations:
+//     [FOR-] (3) ($RES_SIM_4)
+//     [----] for $i1 in 1:3 loop
+//     [----]   [SCAL] (1) $RES_SIM_4[$i1] = (4.0 + 0.1*time) - (a[$i1].x^2.0 + 0.1*v[1 + mod($i1, 3)]); ($RES_SIM_5)
+//     [----] end for;
+// ### Inner Equations:
+//     BLOCK: Resizable Component (status = Solve.EXPLICIT, size = 3)
+// ----------------------------------------------------------------
+// ### Variable:
+// 	v[$i1]
+// ### Equation:
+// 	[FOR-] (3) ($RES_SIM_16)
+// 	[----] for $i1 in 1:3 loop
+// 	[----]   [SCAL] (1) v[$i1] = $RZ_16[$i1]; ($RES_SIM_17)
+// 	[----] end for;
+//
+//   BLOCK: Sliced Component (status = Solve.UNPROCESSED, size = 1)
+// ----------------------------------------------------------------
+// ### Variable:
+// 	a[1].x
+// ### Equation:
+// 	[SCAL] (1) v[1] = -a[1].x; ($RES_SIM_13)
+//
+//   BLOCK: Sliced Component (status = Solve.UNPROCESSED, size = 1)
+// ----------------------------------------------------------------
+// ### Variable:
+// 	a[2].x
+// ### Equation:
+// 	[SCAL] (1) v[2] = -a[2].x; ($RES_SIM_14)
+//
+//   BLOCK: Sliced Component (status = Solve.UNPROCESSED, size = 1)
+// ----------------------------------------------------------------
+// ### Variable:
+// 	a[3].x
+// ### Equation:
+// 	[SCAL] (1) v[3] = -a[3].x; ($RES_SIM_15)
+//
+// record SimulationResult
+//     resultFile = "AliasTearing.Loop_res.mat",
+//     simulationOptions = "startTime = 0.0, stopTime = 1.0, numberOfIntervals = 500, tolerance = 1e-6, method = 'auto', fileNamePrefix = 'AliasTearing.Loop', options = '', outputFormat = 'mat', variableFilter = '.*', cflags = '', simflags = ''",
+//     messages = "LOG_SUCCESS       | info    | The initialization finished successfully without homotopy method.
+// LOG_SUCCESS       | info    | The simulation finished successfully.
+// "
+// end SimulationResult;
+// "Notification: Tearing is skipped for strong component 1 because system size of 6 exceeds maximum system size for tearing of nonlinear systems (2).
+// To adjust the maximum system size for tearing use --maxSizeNonlinearTearing=<size>.
+// "
+// 2.0506249023742558
+// -2.0754629100529094
+// true
+// ""
+// record SimulationResult
+//     resultFile = "AliasTearing.Partial_res.mat",
+//     simulationOptions = "startTime = 0.0, stopTime = 1.0, numberOfIntervals = 500, tolerance = 1e-6, method = 'ida', fileNamePrefix = 'AliasTearing.Partial', options = '', outputFormat = 'mat', variableFilter = '.*', cflags = '', simflags = ''",
+//     messages = "LOG_SUCCESS       | info    | The initialization finished successfully without homotopy method.
+// LOG_SUCCESS       | info    | The simulation finished successfully.
+// "
+// end SimulationResult;
+// "Notification: Tearing is skipped for strong component 1 because system size of 7 exceeds maximum system size for tearing of nonlinear systems (2).
+// To adjust the maximum system size for tearing use --maxSizeNonlinearTearing=<size>.
+// "
+// 1.9665409851711624
+// 2.798906595735582
+// endResult

@@ -29,6 +29,7 @@ loopResidualDenominatorSum.mos \
 linearSystemResidualIndex.mos \
 minimalTearingDiscrete.mos \
 recordEquationRhs.mos \
+aliasTearing.mos \
 
 # test that currently fail. Move up when fixed.
 # Run make failingtest
