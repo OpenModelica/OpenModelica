@@ -2224,9 +2224,10 @@ public
         end match;
       then Expression.CALL(Call.makeTypedCall(
           fn          = NFBuiltinFuncs.FILL_FUNC,
-          args        = {Expression.INTEGER(0), arg1, arg1},
+          args        = {makeZero(Type.arrayElementType(Expression.typeOf(exp))), arg1, arg1},
           variability = Variability.CONSTANT,
-          purity      = NFPrefixes.Purity.PURE
+          purity      = NFPrefixes.Purity.PURE,
+          returnType  = Expression.typeOf(exp)
         ));
 
       // d/dz fill(x, n1, n2, ...) = fill(dx/dz, n1, n2, ...)
