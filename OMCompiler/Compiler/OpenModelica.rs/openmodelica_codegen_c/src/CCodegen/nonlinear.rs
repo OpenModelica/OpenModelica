@@ -251,17 +251,29 @@ pub(crate) fn function_extra_residuals_pre_body(
     clock: Clock,
 ) -> Result<()> {
     System::tmpTickReset(0);
-    match &**eq {
-        Eq::SES_RESIDUAL { .. } | Eq::SES_FOR_RESIDUAL { .. } | Eq::SES_GENERIC_RESIDUAL { .. } => {}
-        _ => {
-            equation_impl(eqs, clock, eq, &SimCodeFunction::contextSimulationDiscrete(), prefix)?;
-            wr!(w;
-                "/* local constraints */\n",
-                @create_local_constraints(eq), SNL,
-                equation_call(eq, prefix, &SimCodeFunction::contextSimulationDiscrete())?, SNL,
-                @error_check(&SimCodeFunction::contextSimulationDiscrete())
-            );
-        }
+    if !is_residual(eq) {
+        equation_impl(eqs, clock, eq, &SimCodeFunction::contextSimulationDiscrete(), prefix)?;
+        function_extra_residuals_call(w, eq, prefix)?;
+    }
+    Ok(())
+}
+
+pub(crate) fn is_residual(eq: &Ref<Eq>) -> bool {
+    matches!(
+        &**eq,
+        Eq::SES_RESIDUAL { .. } | Eq::SES_FOR_RESIDUAL { .. } | Eq::SES_GENERIC_RESIDUAL { .. }
+    )
+}
+
+/// The call of an inner equation of a system, see function_extra_residuals_pre_body.
+fn function_extra_residuals_call(w: &mut W, eq: &Ref<Eq>, prefix: &str) -> Result<()> {
+    if !is_residual(eq) {
+        wr!(w;
+            "/* local constraints */\n",
+            @create_local_constraints(eq), SNL,
+            equation_call(eq, prefix, &SimCodeFunction::contextSimulationDiscrete())?, SNL,
+            @error_check(&SimCodeFunction::contextSimulationDiscrete())
+        );
     }
     Ok(())
 }
@@ -351,19 +363,31 @@ pub(crate) fn function_non_linear_residuals(
     prefix: &str,
     clocks: &U::SystemClocks,
     prototypes: &mut W,
+    full_path_prefix: &str,
+    file_name_prefix: &str,
 ) -> Result<()> {
     w.try_iter(nonlinear_systems.iter(), "\n\n", |w, eqn| {
         System::tmpTickReset(0);
         match &**eqn {
             Eq::SES_MIXED { cont, .. } => {
-                function_non_linear_residuals(w, &L::fill(cont.clone(), 1), prefix, clocks, prototypes)?;
+                function_non_linear_residuals(
+                    w,
+                    &L::fill(cont.clone(), 1),
+                    prefix,
+                    clocks,
+                    prototypes,
+                    full_path_prefix,
+                    file_name_prefix,
+                )?;
             }
             Eq::SES_NONLINEAR {
                 nlSystem: nls,
                 alternativeTearing: None,
                 ..
             } if let Some(x) = &nls.jacobianMatrix => {
-                let residual_function = text(|w| generate_non_linear_residual_function(w, nls, prefix, 0, clocks))?;
+                let residual_function = text(|w| {
+                    generate_non_linear_residual_function(w, nls, prefix, 0, clocks, full_path_prefix, file_name_prefix)
+                })?;
                 let index_name = cat!("NLS", nls.index);
                 let use_resizable = matches!(&x.sparsityMatrix, SimCode::Sparsity::SPARSITY { .. });
                 let in_file = U::nlsStaticDataInInitFile(&nls.crefs, &U::getSimCode()?)?;
@@ -421,7 +445,9 @@ pub(crate) fn function_non_linear_residuals(
                 alternativeTearing: None,
                 ..
             } => {
-                let residual_function = text(|w| generate_non_linear_residual_function(w, nls, prefix, 0, clocks))?;
+                let residual_function = text(|w| {
+                    generate_non_linear_residual_function(w, nls, prefix, 0, clocks, full_path_prefix, file_name_prefix)
+                })?;
                 let index_name = cat!("NLS", nls.index);
                 let in_file = U::nlsStaticDataInInitFile(&nls.crefs, &U::getSimCode()?)?;
                 let new_sparsity =
@@ -455,7 +481,9 @@ pub(crate) fn function_non_linear_residuals(
             } if let Some(x) = &nls.jacobianMatrix
                 && let Some(_) = &at.jacobianMatrix =>
             {
-                let residual_function = text(|w| generate_non_linear_residual_function(w, nls, prefix, 0, clocks))?;
+                let residual_function = text(|w| {
+                    generate_non_linear_residual_function(w, nls, prefix, 0, clocks, full_path_prefix, file_name_prefix)
+                })?;
                 let index_name = cat!("NLS", nls.index);
                 let new_sparsity = text(|w| {
                     generate_resizable_sparse_data(
@@ -498,8 +526,9 @@ pub(crate) fn function_non_linear_residuals(
                 let use_resizable = matches!(&x.sparsityMatrix, SimCode::Sparsity::SPARSITY { .. });
                 let body_static_data = text(|w| nls_static_data(w, &nls.crefs, &index_name, use_resizable))?;
                 let update_iteration_vars = text(|w| get_iteration_vars(w, &nls.crefs, &index_name))?;
-                let residual_function_casual =
-                    text(|w| generate_non_linear_residual_function(w, at, prefix, 1, clocks))?;
+                let residual_function_casual = text(|w| {
+                    generate_non_linear_residual_function(w, at, prefix, 1, clocks, full_path_prefix, file_name_prefix)
+                })?;
                 let index_name = cat!("NLS", at.index);
                 let in_file_casual = U::nlsStaticDataInInitFile(&at.crefs, &U::getSimCode()?)?;
                 let sparse_data_casual = if !in_file_casual {
@@ -555,7 +584,9 @@ pub(crate) fn function_non_linear_residuals(
                 alternativeTearing: Some(at),
                 ..
             } => {
-                let residual_function = text(|w| generate_non_linear_residual_function(w, nls, prefix, 0, clocks))?;
+                let residual_function = text(|w| {
+                    generate_non_linear_residual_function(w, nls, prefix, 0, clocks, full_path_prefix, file_name_prefix)
+                })?;
                 let index_name = cat!("NLS", nls.index);
                 let in_file = U::nlsStaticDataInInitFile(&nls.crefs, &U::getSimCode()?)?;
                 let new_sparsity =
@@ -567,8 +598,9 @@ pub(crate) fn function_non_linear_residuals(
                 };
                 let body_static_data = text(|w| nls_static_data(w, &nls.crefs, &index_name, false))?;
                 let update_iteration_vars = text(|w| get_iteration_vars(w, &nls.crefs, &index_name))?;
-                let residual_function_casual =
-                    text(|w| generate_non_linear_residual_function(w, at, prefix, 1, clocks))?;
+                let residual_function_casual = text(|w| {
+                    generate_non_linear_residual_function(w, at, prefix, 1, clocks, full_path_prefix, file_name_prefix)
+                })?;
                 let index_name = cat!("NLS", at.index);
                 let in_file_casual = U::nlsStaticDataInInitFile(&at.crefs, &U::getSimCode()?)?;
                 let sparse_data_casual = if !in_file_casual {
@@ -888,14 +920,25 @@ pub(crate) fn generate_non_linear_residual_function(
     prefix: &str,
     which_set: i32,
     clocks: &U::SystemClocks,
+    full_path_prefix: &str,
+    file_name_prefix: &str,
 ) -> Result<()> {
     let clock = clocks.of_system(system.index);
     System::tmpTickReset(0);
     let mut l = Locals::default();
     let mut inner_eqns = W::buffer();
     let mut dummy_prototypes = W::buffer();
-    let inner_nls_systems =
-        text(|w| function_non_linear_residuals(w, &system.eqs, prefix, clocks, &mut dummy_prototypes))?;
+    let inner_nls_systems = text(|w| {
+        function_non_linear_residuals(
+            w,
+            &system.eqs,
+            prefix,
+            clocks,
+            &mut dummy_prototypes,
+            full_path_prefix,
+            file_name_prefix,
+        )
+    })?;
     let backup_outputs = if let ListNode::Cons { head: x, tail: rest } = &*system.eqs
         && let Eq::SES_INVERSE_ALGORITHM { knownOutputCrefs, .. } = &**x
         && rest.is_empty()
@@ -945,11 +988,29 @@ pub(crate) fn generate_non_linear_residual_function(
     } else {
         istr(system.crefs.len())
     };
+    // in other files the compiler can not inline the inner equations into the residual function
+    let split = system.eqs.len() > config_int(&Flags::EQUATIONS_PER_FILE)?;
     let prebody = text(|w| {
         w.try_lines(system.eqs.iter(), |w, eq2| {
-            function_extra_residuals_pre_body(w, eq2, &mut inner_eqns, prefix, clock)
+            if split {
+                function_extra_residuals_call(w, eq2, prefix)
+            } else {
+                function_extra_residuals_pre_body(w, eq2, &mut inner_eqns, prefix, clock)
+            }
         })
     })?;
+    if split {
+        equations_part_files(
+            &mut inner_eqns,
+            &system.eqs,
+            clock,
+            &SimCodeFunction::contextSimulationDiscrete(),
+            prefix,
+            full_path_prefix,
+            file_name_prefix,
+            "02nls",
+        )?;
+    }
     let body = if let ListNode::Cons { head: x, tail: rest } = &*system.eqs
         && let Eq::SES_INVERSE_ALGORITHM { knownOutputCrefs, .. } = &**x
         && rest.is_empty()
@@ -1769,7 +1830,15 @@ pub(crate) fn function_non_linear_residuals_multi_file(
     }
     let mut prototypes = W::buffer();
     if let Some([eqs]) = elems(&parts) {
-        return function_non_linear_residuals(w, eqs, prefix, clocks, &mut prototypes);
+        return function_non_linear_residuals(
+            w,
+            eqs,
+            prefix,
+            clocks,
+            &mut prototypes,
+            full_path_prefix,
+            file_name_prefix,
+        );
     }
     for eqs in parts.iter() {
         let mut file = PartFile::new(full_path_prefix, file_name_prefix, part_name)?;
@@ -1783,7 +1852,7 @@ pub(crate) fn function_non_linear_residuals_multi_file(
             "#if defined(__cplusplus)\n"
             "extern \"C\" {\n"
             "#endif\n",
-            @function_non_linear_residuals(eqs, prefix, clocks, &mut prototypes), SNL,
+            @function_non_linear_residuals(eqs, prefix, clocks, &mut prototypes, full_path_prefix, file_name_prefix), SNL,
             "#if defined(__cplusplus)\n"
             "}\n"
             "#endif\n",

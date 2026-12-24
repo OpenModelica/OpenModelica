@@ -65,6 +65,7 @@ scalarKinsol.mos \
 timeInvariantLoops.mos \
 tupleDiscreteOutputInLoop.mos \
 tupleMatrixInLoop.mos \
+innerEquationFiles.mos \
 
 # test that currently fail. Move up when fixed.
 # Run make testfailing

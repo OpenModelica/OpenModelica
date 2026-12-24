@@ -83,7 +83,7 @@ pub(crate) fn function_zero_crossing(
     let mut l = Locals::default();
     let forward_eqs = text(|w| {
         w.try_lines(equations_for_zero_crossings.iter(), |w, eq| {
-            wr!(w; equation_forward(eq, prefix)?);
+            wr!(w; equation_forward(eq, prefix, &SimCodeFunction::contextSimulationNonDiscrete())?);
             Ok(())
         })
     })?;

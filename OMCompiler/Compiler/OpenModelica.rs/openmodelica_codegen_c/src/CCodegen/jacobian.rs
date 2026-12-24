@@ -75,6 +75,7 @@ pub(crate) fn function_analytic_jacobians(
                 clocks.of_jacobian(&it.matrixName),
                 &it.crefsHT,
                 prefix,
+                sc,
             )?;
             if it.matrixName == "A" {
                 let signature = cat!(
@@ -201,6 +202,7 @@ pub(crate) fn generate_matrix(
         ),
     )>,
     prefix: &str,
+    sc: &Ref<SimCode::SimCode>,
 ) -> Result<()> {
     let n_rows = join(jacobian_column.iter(), "", |it| Ok(istr(it.numberOfResultVars)))?;
     if n_rows == "0" {
@@ -230,6 +232,7 @@ pub(crate) fn generate_matrix(
                         clock,
                         &U::createJacContext(matrixname.clone(), jac_ht.clone()),
                         prefix,
+                        sc,
                     )
                 })
             })?;
@@ -274,6 +277,7 @@ pub(crate) fn function_jac(
     clock: Clock,
     ctx: &Context,
     prefix: &str,
+    sc: &Ref<SimCode::SimCode>,
 ) -> Result<()> {
     if let Context::JACOBIAN_CONTEXT { name, .. } = ctx {
         let mut chunks = W::buffer();
@@ -289,13 +293,9 @@ pub(crate) fn function_jac(
             )
         })?;
         w.lit("/* constant equations */\n");
-        w.try_iter(constant_eqns.iter(), "\n", |w, eq| {
-            equation_impl(w, clock, eq, ctx, prefix)
-        })?;
+        jacobian_equations(w, constant_eqns, clock, ctx, prefix, sc)?;
         wr!(w; SNL, "/* dynamic equations */\n");
-        w.try_iter(jac_equations.iter(), "\n", |w, eq| {
-            equation_impl(w, clock, eq, ctx, prefix)
-        })?;
+        jacobian_equations(w, jac_equations, clock, ctx, prefix, sc)?;
         wr!(w;
             SNL,
             NL,
@@ -316,6 +316,30 @@ pub(crate) fn function_jac(
         );
     }
     Ok(())
+}
+
+/// Writes the equations to `w`, or to files if there are more than `--equationsPerFile`.
+fn jacobian_equations(
+    w: &mut W,
+    eqs: &List<Ref<Eq>>,
+    clock: Clock,
+    ctx: &Context,
+    prefix: &str,
+    sc: &Ref<SimCode::SimCode>,
+) -> Result<()> {
+    if eqs.len() <= config_int(&Flags::EQUATIONS_PER_FILE)? {
+        return w.try_iter(eqs.iter(), "\n", |w, eq| equation_impl(w, clock, eq, ctx, prefix));
+    }
+    equations_part_files(
+        w,
+        eqs,
+        clock,
+        ctx,
+        prefix,
+        &sc.fullPathPrefix,
+        &sc.fileNamePrefix,
+        "12jac",
+    )
 }
 
 pub(crate) fn gen_spcrs_ptr(
