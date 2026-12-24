@@ -334,8 +334,23 @@ function lowerExp(e::Node)::IR.Expression
   elseif c === :FILENAME
     #= a String the frontend resolved to a file's path (`loadResource` of a literal URI) =#
     return IR.STRING(e.filename)
+  elseif c === :LET
+    return lowerLet(Symbol(nodeName(e.node)), lowerExp(e.binding), lowerExp(e.body))
   end
   unsupported("the expression form $c", expString(e))
+end
+
+"""
+`let v = value in body`, an argument omc's inliner names to evaluate it once: the body with the value in the name's place, as
+omc writes it to flat Modelica (OMBackend.jl shares the calls that are equal).
+"""
+function lowerLet(name::Symbol, value::IR.Expression, body::IR.Expression)::IR.Expression
+  return IR.mapExp(body) do x::IR.Expression
+    (x isa IR.CREF && x.cref.parts[1].name === name) || return x
+    length(x.cref.parts) == 1 || unsupported("a field of a let's name", IR.toString(x))
+    local subscripts::Vector{IR.Subscript} = IR.subscripts(x.cref)
+    return isempty(subscripts) ? value : IR.SUBSCRIPTED(value, subscripts, x.ty)
+  end
 end
 
 """
