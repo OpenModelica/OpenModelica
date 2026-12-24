@@ -1745,6 +1745,7 @@ protected
     output Boolean same = Type.isArray(Expression.typeOf(exp1)) == Type.isArray(Expression.typeOf(exp2));
   end sameArrayness;
 
+public
   function isSimpleExp
     "checks if an expression can be considered simple."
     input Expression exp;
@@ -1813,6 +1814,7 @@ protected
     end match;
   end isSimpleExp;
 
+protected
   function knownArrayFactors
     "array-scalar products are only simple if they are known, e.g. not z = c * w or z = 2 * u"
     input Operator op;

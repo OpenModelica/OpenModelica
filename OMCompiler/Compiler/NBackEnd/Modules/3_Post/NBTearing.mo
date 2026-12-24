@@ -68,13 +68,13 @@ protected
   import Call = NFCall;
   import Dimension = NFDimension;
   import Operator = NFOperator;
-  import NFOperator.{MathClassification, Op};
   import SimplifyExp = NFSimplifyExp;
   import NFInstNode.InstNode;
   import NFBackendExtension.{BackendInfo, VariableAttributes, VariableKind};
 
   // Backend imports
   import Adjacency = NBAdjacency;
+  import Alias = NBAlias;
   import NBAdjacency.Solvability;
   import Causalize = NBCausalize;
   import BEquation = NBEquation;
@@ -491,7 +491,6 @@ public
   end setResidualEqns;
 
 protected
-  type Elements = list<Integer> "zero based elements of a variable";
   type LoopElements = array<Boolean> "the elements of a variable in a loop, empty for all";
 
   // Traverser function
@@ -1268,10 +1267,8 @@ protected
     list<Pointer<Equation>> rec_eqns, disc_algs;
     list<StrongComponent> rec_comps = {}, alias_comps = {};
     list<Slice<EquationPointer>> alias_residuals = {};
-    UnorderedMap<ComponentRef, Elements> alias_solved = UnorderedMap.new<Elements>(ComponentRef.hash, ComponentRef.isEqual);
+    UnorderedMap<ComponentRef, Slice<VariablePointer>> alias_solved = UnorderedMap.new<VarSlice>(ComponentRef.hash, ComponentRef.isEqual) "the elements solved by alias equations";
     Boolean too_large;
-    Pointer<Variable> var_ptr;
-    list<Integer> indices;
     Option<Slice<VariablePointer>> rest;
   algorithm
     comp := match comp
@@ -1362,16 +1359,14 @@ protected
             inner_comps := listAppend(Sorting.tarjan(adj, matching, disc_variables, disc_equations), inner_comps);
           end if;
 
-          // only take variables that are not in the matched set and the elements not solved by record equations
+          // only take variables that are not in the matched set and the elements not solved by record or alias equations
           for var in strict.iteration_vars loop
-            var_ptr := Slice.getT(var);
-            if UnorderedSet.contains(BVariable.getVarName(var_ptr), matched_set) then
+            if UnorderedSet.contains(BVariable.getVarName(Slice.getT(var)), matched_set) then
               continue;
-            elseif UnorderedMap.contains(BVariable.getVarName(var_ptr), alias_solved) then
-              indices := filterIndices(if Slice.isFull(var) then List.intRange2(0, BVariable.size(var_ptr) - 1) else var.indices,
-                UnorderedMap.getSafe(BVariable.getVarName(var_ptr), alias_solved, sourceInfo()), BVariable.size(var_ptr), false);
-              if not listEmpty(indices) then
-                iteration_vars := Slice.SLICE(var_ptr, indices) :: iteration_vars;
+            elseif UnorderedMap.contains(BVariable.getVarName(Slice.getT(var)), alias_solved) then
+              rest := sliceDifference(var, UnorderedMap.getSafe(BVariable.getVarName(Slice.getT(var)), alias_solved, sourceInfo()));
+              if isSome(rest) then
+                iteration_vars := Util.getOption(rest) :: iteration_vars;
               end if;
             elseif UnorderedSet.contains(BVariable.getVarName(Slice.getT(var)), rec_set) then
               rest := sliceIntersection(var, UnorderedMap.get(BVariable.getVarName(Slice.getT(var)), loop_slices));
@@ -1446,11 +1441,11 @@ protected
   end splitFunctionAliases;
 
   function splitAliasEquations
-    "splits the equations a = b and a = -b of two loop variables from the other equations and solves
+    "splits the simple equations of two loop variables, e.g. a = -b, from the other equations and solves
     them for one of their variables. the elements of the variables that are not solved stay iteration
     variables. if a variable is only partially in the loop, the alias for-equations are split into
     their elements, as finalize would do anyway; the elements that are not solved are returned as
-    residual equations. returns the solved zero based elements of each variable."
+    residual equations. returns the solved elements of each variable."
     input list<Pointer<Variable>> vars;
     output list<StrongComponent> alias_comps = {};
     output list<Slice<EquationPointer>> new_residuals = {};
@@ -1460,7 +1455,7 @@ protected
     input VariablePointers variables;
     input Pointer<Integer> eq_index;
     input Partition.Kind kind;
-    input UnorderedMap<ComponentRef, Elements> solved;
+    input UnorderedMap<ComponentRef, Slice<VariablePointer>> solved;
   protected
     UnorderedMap<ComponentRef, LoopElements> loop_elements = UnorderedMap.new<LoopElements>(ComponentRef.hash, ComponentRef.isEqual);
     UnorderedMap<ComponentRef, Slice<EquationPointer>> loop_eqns = UnorderedMap.new<EqnSlice>(ComponentRef.hash, ComponentRef.isEqual);
@@ -1559,7 +1554,7 @@ protected
         (start, size) := mapping.var_AtS[UnorderedMap.getSafe(BVariable.getVarName(var), alias_variables.map, sourceInfo())];
         elements := list(i - start for i guard(matching.var_to_eqn[i] > 0) in start:start+size-1);
         if not listEmpty(elements) then
-          UnorderedMap.add(BVariable.getVarName(var), elements, solved);
+          UnorderedMap.add(BVariable.getVarName(var), Slice.SLICE(var, elements), solved);
         end if;
       end for;
       for eqn in alias_eqns loop
@@ -1600,6 +1595,12 @@ protected
       end if;
     end for;
   end loopElements;
+
+  function isInLoop
+    input ComponentRef cref;
+    input UnorderedMap<ComponentRef, LoopElements> loop_elements;
+    output Boolean b = UnorderedMap.contains(ComponentRef.stripSubscriptsAll(cref), loop_elements);
+  end isInLoop;
 
   function isWholeInLoop
     input ComponentRef cref;
@@ -1782,7 +1783,7 @@ protected
   end hasNonZeroStart;
 
   function isAliasForEquation
-    "true for a for-equation a[i] = b[j] or a[i] = -b[j] of two loop variables"
+    "true for a simple for-equation of two loop variables, e.g. a[i] = -b[j]"
     input Equation eqn;
     input UnorderedMap<ComponentRef, LoopElements> loop_elements;
     output Boolean b;
@@ -1791,14 +1792,14 @@ protected
   algorithm
     b := match eqn
       case Equation.FOR_EQUATION(body = {Equation.SCALAR_EQUATION()}) guard(Type.isReal(Equation.getType(listHead(eqn.body)))) algorithm
-        crefs := equationAliasCrefs(eqn);
-      then listLength(crefs) == 2 and List.all(list(UnorderedMap.contains(ComponentRef.stripSubscriptsAll(c), loop_elements) for c in crefs), Util.id);
+        crefs := equationAliasCrefs(eqn, loop_elements);
+      then listLength(crefs) == 2;
       else false;
     end match;
   end isAliasForEquation;
 
   function isAliasEquation
-    "true for an equation a = b or a = -b of two loop variables, or such a for-equation of two variables
+    "true for a simple equation of two loop variables, e.g. a = -b, or such a for-equation of two variables
     that are completely in the loop. adds the names of the variables to the used set."
     input Equation eqn;
     input UnorderedMap<ComponentRef, LoopElements> loop_elements;
@@ -1811,8 +1812,8 @@ protected
     Boolean in_for;
   algorithm
     (crefs, in_for) := match eqn
-      case Equation.SCALAR_EQUATION() guard(Type.isReal(eqn.ty)) then (equationAliasCrefs(eqn), false);
-      case Equation.FOR_EQUATION(body = {Equation.SCALAR_EQUATION()}) then (equationAliasCrefs(listHead(eqn.body)), true);
+      case Equation.SCALAR_EQUATION() guard(Type.isReal(eqn.ty)) then (equationAliasCrefs(eqn, loop_elements), false);
+      case Equation.FOR_EQUATION(body = {Equation.SCALAR_EQUATION()}) then (equationAliasCrefs(listHead(eqn.body), loop_elements), true);
       else ({}, false);
     end match;
     b := listLength(crefs) == 2 and (if in_for
@@ -1826,37 +1827,30 @@ protected
   end isAliasEquation;
 
   function equationAliasCrefs
-    "the crefs of a scalar equation that is a sum of variables"
+    "the crefs of loop variables in a simple scalar equation of two crefs (see Alias.isSimpleExp), e.g. a = -b"
     input Equation eqn;
-    output list<ComponentRef> crefs;
+    input UnorderedMap<ComponentRef, LoopElements> loop_elements;
+    output list<ComponentRef> crefs = {};
+  protected
+    Boolean simple;
+    Integer n1, n2;
   algorithm
-    crefs := match eqn
-      case Equation.SCALAR_EQUATION() then aliasCrefs(eqn.lhs, aliasCrefs(eqn.rhs));
-      case Equation.FOR_EQUATION(body = {Equation.SCALAR_EQUATION()}) then equationAliasCrefs(listHead(eqn.body));
-      else {ComponentRef.EMPTY()};
+    () := match eqn
+      case Equation.SCALAR_EQUATION() algorithm
+        (simple, n1) := Alias.isSimpleExp(eqn.lhs);
+        (simple, n2) := Alias.isSimpleExp(eqn.rhs, simple);
+        if simple and n1 + n2 == 2 then
+          // the fold also collects the crefs in subscripts, e.g. iterators
+          crefs := list(c for c guard(isInLoop(c, loop_elements)) in
+            UnorderedSet.toList(Expression.fold(eqn.rhs, Expression.extractCref, Expression.extractCrefs(eqn.lhs))));
+        end if;
+      then ();
+      case Equation.FOR_EQUATION(body = {Equation.SCALAR_EQUATION()}) algorithm
+        crefs := equationAliasCrefs(listHead(eqn.body), loop_elements);
+      then ();
+      else ();
     end match;
   end equationAliasCrefs;
-
-  function aliasCrefs
-    "adds the crefs of a sum of variables, e.g. a - b. adds an empty cref for other expressions."
-    input Expression exp;
-    input output list<ComponentRef> crefs = {};
-  algorithm
-    crefs := match exp
-      case Expression.CREF() then exp.cref :: crefs;
-      case Expression.UNARY() guard(exp.operator.op == Op.UMINUS) then aliasCrefs(exp.exp, crefs);
-      case Expression.BINARY() guard(isAddOrSub(exp.operator)) then aliasCrefs(exp.exp2, aliasCrefs(exp.exp1, crefs));
-      case Expression.MULTARY() guard(isAddOrSub(exp.operator))
-        then List.fold(exp.inv_arguments, aliasCrefs, List.fold(exp.arguments, aliasCrefs, crefs));
-      case _ guard(Expression.isZero(exp)) then crefs;
-      else ComponentRef.EMPTY() :: crefs;
-    end match;
-  end aliasCrefs;
-
-  function isAddOrSub
-    input Operator op;
-    output Boolean b = op.op == Op.ADD or op.op == Op.SUB;
-  end isAddOrSub;
 
   function sortBlocks
     "sorts the blocks such that each one comes after the blocks that solve its inputs.
