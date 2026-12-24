@@ -432,6 +432,11 @@ pub mod eval_stage {
     pub const ZEROCROSS: u32 = 4;
     /// The only stage that runs `when`-bodies.
     pub const DISCRETE: u32 = 8;
+    /// `EVAL_COLOR`: the part of `DYNAMIC` that a color, from 0, of the numerical
+    /// Jacobian needs.
+    pub const fn color(color: usize) -> u32 {
+        1 << (4 + color % 27)
+    }
 }
 
 pub use crate::spatial::History as SpatialHistory;
@@ -13175,9 +13180,17 @@ unsafe fn ida_push_unknowns(ctx: &mut ResCtx, y: *const f64, yp: *const f64) -> 
 /// `F(t, y, y') := f(t, y) - y'`, the residual `residualFunctionIDA` builds outside
 /// DAE mode: `t` and the candidate states into `SimData`, the wasm `functionODE`, the
 /// derivative slots back out. In DAE mode the model computes the residual itself —
-/// `evaluateDAEResiduals` at the dynamic stage leaves `nResidualVars` values behind.
+/// `evaluateDAEResiduals` at the dynamic stage, or the one of a color, leaves
+/// `nResidualVars` values behind.
 #[cfg(sundials)]
-unsafe fn ida_residual(ctx: &mut ResCtx, t: f64, y: *const f64, yp: *const f64, out: *mut f64) -> Result<()> {
+unsafe fn ida_residual(
+    ctx: &mut ResCtx,
+    t: f64,
+    y: *const f64,
+    yp: *const f64,
+    out: *mut f64,
+    dae_stage: u32,
+) -> Result<()> {
     let e = unsafe { &mut *ctx.engine };
     let sens = ctx.ida.sens;
     for i in 0..sens.n {
@@ -13191,7 +13204,7 @@ unsafe fn ida_residual(ctx: &mut ResCtx, t: f64, y: *const f64, yp: *const f64, 
     write_time(e, ctx.sim_data, t)?;
     unsafe { ida_push_unknowns(ctx, y, yp) }?;
     if let Some(d) = unsafe { ctx.ida.dae.as_ref() } {
-        e.call2(MODEL_FN_DAE, ctx.sim_data, eval_stage::DYNAMIC)?;
+        e.call2(MODEL_FN_DAE, ctx.sim_data, dae_stage)?;
         let out_bytes = unsafe { core::slice::from_raw_parts_mut(out as *mut u8, d.n * 8) };
         return mem_read(e, ctx.sim_data + d.res_off, out_bytes);
     }
@@ -13229,6 +13242,7 @@ unsafe extern "C" fn ida_res(
                 crate::sundials::nv_data(yy),
                 crate::sundials::nv_data(yp),
                 crate::sundials::nv_data(rr),
+                eval_stage::DYNAMIC,
             )
         };
         set_context(e, ctx.ctx_addr, CONTEXT_ALGEBRAIC);
@@ -13361,7 +13375,7 @@ unsafe extern "C" fn ida_jac(
     let save = set_error_stage(e, ctx.err_stage_addr, ERROR_INTEGRATOR);
     let delta_x = delta_x_solver();
     let run = (|| -> Result<()> {
-        for color in &jac.colors {
+        for (c, color) in jac.colors.iter().enumerate() {
             for &col in color {
                 let ci = col as usize;
                 let yi = unsafe { *y.add(ci) };
@@ -13384,7 +13398,7 @@ unsafe extern "C" fn ida_jac(
             write_i32(e, ctx.sim_data + ctx.nls_fail_off, 0)?;
             // Detached so the residual can borrow `ctx`; same buffer.
             let mut gp = core::mem::take(&mut ctx.jac_gp);
-            let r = unsafe { ida_residual(ctx, t, y, ypv, gp.as_mut_ptr()) };
+            let r = unsafe { ida_residual(ctx, t, y, ypv, gp.as_mut_ptr(), eval_stage::color(c)) };
             ctx.jac_gp = gp;
             // C's `jacoColoredNumericalSparse` ignores what the probe returns:
             // `residualFunctionIDA` catches a model throw itself, leaving

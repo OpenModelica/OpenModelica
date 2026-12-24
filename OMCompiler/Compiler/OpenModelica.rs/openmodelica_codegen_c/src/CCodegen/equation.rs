@@ -397,26 +397,17 @@ pub(crate) fn equation_forward(eq: &Ref<Eq>, prefix: &str) -> Result<String> {
 
 /// The calls of `evaluateDAEResiduals`, with one test for equations that have
 /// the same stages: in most evaluations most equations are skipped.
-pub(crate) fn dae_mode_calls(w: &mut W, eqs: &List<Ref<Eq>>, prefix: &str) -> Result<()> {
-    let mut open: Option<(String, &str)> = None;
-    for eq in eqs.iter() {
-        if matches!(&**eq, Eq::SES_ALGORITHM { statements, .. } if statements.is_empty()) {
-            continue;
+pub(crate) fn dae_mode_calls(w: &mut W, groups: &[U::DaeModeGroup], prefix: &str) -> Result<()> {
+    for group in groups {
+        let stages = std::format!("(0x{:x} & currentEvalStage)", group.stages);
+        wr!(w; "if (", &stages, when (group.discrete) { " && currentEvalStage == EVAL_DISCRETE" }, ") {\n");
+        for eq in &group.equations {
+            let ix = equation_index_general(eq)?;
+            let body = cat!(symbol_name(prefix, "eqFunction"), "_", &ix, "(data, threadData);");
+            wr!(w; in 2 { @equation_with_profile(&ix, &body), SNL });
         }
-        let test = (sim_eq_attr_eval(eq)?, sim_eq_attr_is_discrete_kind(eq)?);
-        if open.as_ref() != Some(&test) {
-            wr!(w;
-                when (open.is_some()) { "}\n" },
-                &test.0, SNL,
-                "if ((evalStages & currentEvalStage) && !((currentEvalStage!=EVAL_DISCRETE)?(", test.1, "):0)) {\n"
-            );
-            open = Some(test);
-        }
-        let ix = equation_index_general(eq)?;
-        let body = cat!(symbol_name(prefix, "eqFunction"), "_", &ix, "(data, threadData);");
-        wr!(w; in 2 { @equation_with_profile(&ix, &body), SNL });
+        wr!(w; "}\n");
     }
-    wr!(w; when (open.is_some()) { "}\n" });
     Ok(())
 }
 
@@ -1290,74 +1281,4 @@ pub(crate) fn equation_if_equation_assign(
         );
     }
     Ok(())
-}
-
-pub(crate) fn sim_eq_attr_is_discrete_kind(eq: &Ref<Eq>) -> Result<&'static str> {
-    match &**eq {
-        Eq::SES_RESIDUAL { eqAttr, .. }
-        | Eq::SES_FOR_RESIDUAL { eqAttr, .. }
-        | Eq::SES_GENERIC_RESIDUAL { eqAttr, .. }
-        | Eq::SES_SIMPLE_ASSIGN { eqAttr, .. }
-        | Eq::SES_SIMPLE_ASSIGN_CONSTRAINTS { eqAttr, .. }
-        | Eq::SES_ARRAY_CALL_ASSIGN { eqAttr, .. }
-        | Eq::SES_RESIZABLE_ASSIGN { eqAttr, .. }
-        | Eq::SES_GENERIC_ASSIGN { eqAttr, .. }
-        | Eq::SES_ENTWINED_ASSIGN { eqAttr, .. }
-        | Eq::SES_IFEQUATION { eqAttr, .. }
-        | Eq::SES_ALGORITHM { eqAttr, .. }
-        | Eq::SES_LINEAR { eqAttr, .. }
-        | Eq::SES_NONLINEAR { eqAttr, .. }
-        | Eq::SES_MIXED { eqAttr, .. }
-        | Eq::SES_WHEN { eqAttr, .. }
-        | Eq::SES_FOR_LOOP { eqAttr, .. } => eq_attribute_is_discrete_kind(eqAttr),
-        Eq::SES_ALIAS { .. } => Ok("0"),
-        _ => Ok(""),
-    }
-}
-
-pub(crate) fn eq_attribute_is_discrete_kind(eq_att: &BackendDAE::EquationAttributes) -> Result<&'static str> {
-    eq_is_discrete_kind(&eq_att.kind)
-}
-
-pub(crate) fn eq_is_discrete_kind(eq_kind: &BackendDAE::EquationKind) -> Result<&'static str> {
-    if let BackendDAE::EquationKind::DISCRETE_EQUATION { .. } = eq_kind {
-        Ok("1")
-    } else {
-        Ok("0")
-    }
-}
-
-pub(crate) fn sim_eq_attr_eval(eq: &Ref<Eq>) -> Result<String> {
-    match &**eq {
-        Eq::SES_RESIDUAL { eqAttr, .. }
-        | Eq::SES_FOR_RESIDUAL { eqAttr, .. }
-        | Eq::SES_GENERIC_RESIDUAL { eqAttr, .. }
-        | Eq::SES_SIMPLE_ASSIGN { eqAttr, .. }
-        | Eq::SES_SIMPLE_ASSIGN_CONSTRAINTS { eqAttr, .. }
-        | Eq::SES_ARRAY_CALL_ASSIGN { eqAttr, .. }
-        | Eq::SES_RESIZABLE_ASSIGN { eqAttr, .. }
-        | Eq::SES_GENERIC_ASSIGN { eqAttr, .. }
-        | Eq::SES_ENTWINED_ASSIGN { eqAttr, .. }
-        | Eq::SES_IFEQUATION { eqAttr, .. }
-        | Eq::SES_ALGORITHM { eqAttr, .. }
-        | Eq::SES_LINEAR { eqAttr, .. }
-        | Eq::SES_NONLINEAR { eqAttr, .. }
-        | Eq::SES_MIXED { eqAttr, .. }
-        | Eq::SES_WHEN { eqAttr, .. }
-        | Eq::SES_FOR_LOOP { eqAttr, .. } => eq_attributes_eval(eqAttr),
-        Eq::SES_ALIAS { .. } => Ok("evalStages = 0+1+2+8;".to_string()),
-        _ => Ok(String::new()),
-    }
-}
-
-pub(crate) fn eq_attributes_eval(eq_att: &BackendDAE::EquationAttributes) -> Result<String> {
-    eq_eval(&eq_att.evalStages)
-}
-
-pub(crate) fn eq_eval(eq_eval_: &BackendDAE::EvaluationStages) -> Result<String> {
-    let dy = if eq_eval_.dynamicEval { "+1" } else { "" };
-    let al = if eq_eval_.algebraicEval { "+2" } else { "" };
-    let zc = if eq_eval_.zerocrossEval { "+4" } else { "" };
-    let di = if eq_eval_.discreteEval { "+8" } else { "" };
-    Ok(cat!("evalStages = 0", dy, al, zc, di, ";"))
 }

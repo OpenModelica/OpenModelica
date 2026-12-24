@@ -242,6 +242,7 @@ int ida_solver_initial(DATA* data, threadData_t *threadData,
   idaData->ypsave = (double*) malloc(idaData->N*sizeof(double));
   idaData->delta_hh = (double*) malloc(idaData->N*sizeof(double));
   idaData->colorColumns = NULL;
+  idaData->daeEvalStage = EVAL_DYNAMIC;
   idaData->nominal = (double*) malloc(idaData->N*sizeof(double));
   idaData->newdelta = N_VNew_Serial(idaData->N, idaData->sunctx);
 
@@ -1247,7 +1248,7 @@ static int residualFunctionIDA(double time, N_Vector yy, N_Vector yp, N_Vector r
   if (idaData->daeMode)
   {
     /* eval residual vars */
-    data->simulationInfo->daeModeData->evaluateDAEResiduals(data, threadData, EVAL_DYNAMIC);
+    data->simulationInfo->daeModeData->evaluateDAEResiduals(data, threadData, idaData->daeEvalStage);
     memcpy(delta, data->simulationInfo->daeModeData->residualVars, sizeof(double)*idaData->N);
   }
   else
@@ -1480,7 +1481,9 @@ static int jacColoredNumericalDense(double currentTime, double cj, N_Vector yy, 
       delta_hh[ii] = 1. / delta_hh[ii];
     }
 
+    idaData->daeEvalStage = EVAL_COLOR(i);
     idaData->residualFunction(currentTime, yy, yp, idaData->newdelta, (void*) idaData);   /* Points to residualFunctionIDA */
+    idaData->daeEvalStage = EVAL_DYNAMIC;
 
     increaseJacContext(data);
 
@@ -1692,7 +1695,9 @@ static int jacoColoredNumericalSparse(double currentTime, N_Vector yy,
       delta_hh[ii] = 1. / delta_hh[ii];
     }
     idaData->useScaling = FALSE;
+    idaData->daeEvalStage = EVAL_COLOR(i);
     idaData->residualFunction(currentTime, yy, yp, idaData->newdelta, userData);  /* Points to residualFunctionIDA */
+    idaData->daeEvalStage = EVAL_DYNAMIC;
     idaData->useScaling = disBackup;
 
     increaseJacContext(data);

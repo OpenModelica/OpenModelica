@@ -150,7 +150,7 @@ pub(super) fn general_index(eq: &SimCode::SimEqSystem) -> Option<i32> {
 /// that is not lowered.
 #[allow(clippy::too_many_arguments)]
 pub(super) fn glue(
-    sim_code: &SimCode::SimCode,
+    sim_code: &metamodelica::Ref<SimCode::SimCode>,
     prefix: &str,
     guid: &str,
     linearization: &str,
@@ -517,7 +517,7 @@ pub(super) fn glue(
             work.push(b.job(format!("{prefix}_initializeDAEmodeData"), Some(VTy::I32)));
         }
         Some(dae) => {
-            if let Some(dae) = detailed("DAE mode", &mut || dae_functions(dae, prefix, state, done)) {
+            if let Some(dae) = detailed("DAE mode", &mut || dae_functions(dae, sim_code, prefix, state, done)) {
                 work.extend(dae);
             }
         }
@@ -928,39 +928,33 @@ fn dae_var_dims(sv: &SimCodeVar::SimVar) -> Result<Vec<u32>> {
 
 /// The functions of `simulationFile_dae` in DAE mode: the equations of the
 /// residuals, `evaluateDAEResiduals` and `initializeDAEmodeData`.
-fn dae_functions(dae: &SimCode::DaeModeData, prefix: &str, state: &State, done: &HashSet<i32>) -> Option<Vec<Work>> {
-    use super::equations::eq_attr_of;
+fn dae_functions(
+    dae: &SimCode::DaeModeData,
+    sim_code: &metamodelica::Ref<SimCode::SimCode>,
+    prefix: &str,
+    state: &State,
+    done: &HashSet<i32>,
+) -> Option<Vec<Work>> {
     use super::native::{emit_model_call, lower_one};
     use crate::Codegen::lower::Neg;
     use abi::DAEMODE_DATA as D;
-    use openmodelica_backend_types::BackendDAE::EquationKind;
+    use openmodelica_codegen_util::SimCodeCodegenUtil;
     let mut work = Vec::new();
     let sim = SimCtx {
         c_context: CContext::Simulation,
         ..state.sim.clone()
     };
-    // `equationNames_` of `contextDAEmode`: an equation without attributes
-    // keeps the stages of the one before.
-    let mut stages = 15;
     let mut equations = Vec::new();
-    for eq in lst(&dae.daeEquations).flat_map(|part| lst(part)) {
-        if matches!(&**eq, SimCode::SimEqSystem::SES_ALGORITHM { statements, .. } if statements.is_empty()) {
-            continue;
-        }
-        let mut discrete = false;
-        if let Some(attr) = eq_attr_of(eq) {
-            let ev = &attr.evalStages;
-            stages = ev.dynamicEval as i32
-                | (ev.algebraicEval as i32) << 1
-                | (ev.zerocrossEval as i32) << 2
-                | (ev.discreteEval as i32) << 3;
-            discrete = matches!(attr.kind, EquationKind::DISCRETE_EQUATION);
-        }
+    let groups = SimCodeCodegenUtil::dae_mode_groups(dae, sim_code).ok()?;
+    for (when, eq) in groups
+        .iter()
+        .flat_map(|group| group.equations.iter().map(|eq| ((group.stages, group.discrete), eq)))
+    {
         let index = general_index(eq)?;
         let is_done = done.contains(&index);
         // The integrator needs the dynamic stage far more often than the others.
-        let inline = !is_done && stages & 1 != 0 && matches!(&**eq, SimCode::SimEqSystem::SES_SIMPLE_ASSIGN { .. });
-        equations.push(((stages, discrete), index, inline.then_some(eq)));
+        let inline = !is_done && when.0 & 1 != 0 && matches!(&**eq, SimCode::SimEqSystem::SES_SIMPLE_ASSIGN { .. });
+        equations.push((when, index, inline.then_some(eq)));
         if is_done || inline {
             continue;
         }

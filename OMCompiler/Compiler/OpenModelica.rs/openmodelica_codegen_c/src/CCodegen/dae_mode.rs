@@ -29,23 +29,15 @@ pub(crate) fn define_sim_var_array(w: &mut W, sim_var: &Ref<SimVar>, array_name:
 
 pub(crate) fn evaluate_dae_residuals(
     w: &mut W,
-    res_equations: &List<List<Ref<Eq>>>,
-    file_name_prefix_: &str,
-    full_path_prefix: &str,
+    dae: &SimCode::DaeModeData,
+    sc: &Ref<SimCode::SimCode>,
     prefix: &str,
 ) -> Result<()> {
     System::tmpTickReset(0);
     let mut eq_funcs = W::buffer();
+    dae_mode_equations(&mut eq_funcs, dae, sc, prefix)?;
     let mut eq_calls = W::buffer();
-    create_equations_and_calls(
-        res_equations,
-        &SimCodeFunction::contextDAEmode(),
-        file_name_prefix_,
-        full_path_prefix,
-        prefix,
-        &mut eq_calls,
-        &mut eq_funcs,
-    )?;
+    dae_mode_calls(&mut eq_calls, &U::dae_mode_groups(dae, sc)?, prefix)?;
     wr!(w;
         "/*residual equations*/\n",
         &eq_funcs, SNL,
@@ -55,7 +47,6 @@ pub(crate) fn evaluate_dae_residuals(
         "int ", symbol_name(prefix, "evaluateDAEResiduals"),
         "(DATA *data, threadData_t *threadData, int currentEvalStage)\n"
         "{\n"
-        "  int evalStages;\n"
         "  data->simulationInfo->callStatistics.functionEvalDAE++;\n"
         "\n"
         "#if !defined(OMC_MINIMAL_RUNTIME)\n",
@@ -272,82 +263,38 @@ pub(crate) fn initialize_dae_mode_data_resizable(
 }
 
 /// function_equations_multi_files for the DAE mode.
-#[allow(clippy::too_many_arguments)]
-pub(crate) fn function_dae_mode_equations_multi_files(
-    w: &mut W,
-    in_eqs: &List<Ref<Eq>>,
-    num_eqs: i32,
-    equations_per_file: i32,
-    ctx: &Context,
-    file_name_prefix: &str,
-    full_path_prefix: &str,
-    prefix: &str,
-    part_name: &str,
-    eq_funcs: &mut W,
-    is_static: bool,
-    no_opt: bool,
-) -> Result<()> {
-    let mut file = W::buffer();
-    let mut forward_eqs = W::buffer();
-    for eqs in L::balancedPartition(in_eqs.clone(), equations_per_file)?.iter() {
-        if num_eqs > equations_per_file {
-            let mut part = PartFile::new(full_path_prefix, file_name_prefix, part_name)?;
-            wr!(part.w;
-                @simulation_file_header(file_name_prefix), SNL,
-                "#if defined(__cplusplus)\n"
-                "extern \"C\" {\n"
-                "#endif\n"
-            );
-            for eq in eqs.iter() {
-                equation_impl2(&mut part.w, None, eq, ctx, prefix, is_static, no_opt)?;
-            }
-            wr!(part.w; "\n" "#if defined(__cplusplus)\n" "}\n" "#endif");
-            part.write()?;
-            wr!(forward_eqs; "\n" "/* --- forward equations --- */\n");
-            forward_eqs.try_lines(eqs.iter(), |w, eq| {
-                wr!(w; equation_forward(eq, prefix)?);
-                Ok(())
-            })?;
-            wr!(forward_eqs; "\n" "\n");
-        } else {
-            for eq in eqs.iter() {
-                equation_impl2(&mut file, None, eq, ctx, prefix, is_static, no_opt)?;
+fn dae_mode_equations(w: &mut W, dae: &SimCode::DaeModeData, sc: &Ref<SimCode::SimCode>, prefix: &str) -> Result<()> {
+    let ctx = SimCodeFunction::contextDAEmode();
+    let per_file = config_int(&Flags::EQUATIONS_PER_FILE)?;
+    for system in dae.daeEquations.iter() {
+        let mut file = W::buffer();
+        for eqs in L::balancedPartition(system.clone(), per_file)?.iter() {
+            if system.len() > per_file {
+                let mut part = PartFile::new(&sc.fullPathPrefix, &sc.fileNamePrefix, "16dae")?;
+                wr!(part.w;
+                    @simulation_file_header(&sc.fileNamePrefix), SNL,
+                    "#if defined(__cplusplus)\n"
+                    "extern \"C\" {\n"
+                    "#endif\n"
+                );
+                for eq in eqs.iter() {
+                    equation_impl2(&mut part.w, None, eq, &ctx, prefix, false, true)?;
+                }
+                wr!(part.w; "\n" "#if defined(__cplusplus)\n" "}\n" "#endif");
+                part.write()?;
+                wr!(w; "\n" "/* --- forward equations --- */\n");
+                w.try_lines(eqs.iter(), |w, eq| {
+                    wr!(w; equation_forward(eq, prefix)?);
+                    Ok(())
+                })?;
+                wr!(w; "\n" "\n");
+            } else {
+                for eq in eqs.iter() {
+                    equation_impl2(&mut file, None, eq, &ctx, prefix, false, true)?;
+                }
             }
         }
-        dae_mode_calls(w, eqs, prefix)?;
-    }
-    wr!(eq_funcs; &forward_eqs, &file);
-    Ok(())
-}
-
-pub(crate) fn create_equations_and_calls(
-    systems: &List<List<Ref<Eq>>>,
-    ctx: &Context,
-    file_name_prefix: &str,
-    full_path_prefix: &str,
-    prefix: &str,
-    eq_calls: &mut W,
-    eq_funcs: &mut W,
-) -> Result<()> {
-    let per_file = config_int(&Flags::EQUATIONS_PER_FILE)?;
-    for eqs in systems.iter() {
-        let calls = text(|w| {
-            function_dae_mode_equations_multi_files(
-                w,
-                eqs,
-                eqs.len(),
-                per_file,
-                ctx,
-                file_name_prefix,
-                full_path_prefix,
-                prefix,
-                "16dae",
-                eq_funcs,
-                false,
-                true,
-            )
-        })?;
-        eq_calls.put(&calls);
+        wr!(w; &file);
     }
     Ok(())
 }

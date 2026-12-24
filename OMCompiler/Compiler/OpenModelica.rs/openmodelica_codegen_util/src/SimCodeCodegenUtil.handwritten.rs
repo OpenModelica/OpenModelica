@@ -1,6 +1,7 @@
 // mmtorust-replaces: crefStrNoUnderscore crefStrMatlabSafe dumpVarsShort
 // mmtorust-exports: push_fmi_name push_dot_path cref_str escape_c_comments
 // mmtorust-exports: residual_column_groups ColumnGroup SystemClocks clock_of_call
+// mmtorust-exports: dae_mode_groups DaeModeGroup
 
 use super::*;
 use metamodelica::Ref;
@@ -8,6 +9,9 @@ use openmodelica_text_writer::{push_int, push_xml};
 use std::borrow::Cow;
 use std::cell::Cell;
 use std::collections::{BTreeMap, HashMap, HashSet};
+
+mod dae_mode_groups;
+pub use dae_mode_groups::{DaeModeGroup, dae_mode_groups};
 
 pub fn crefStrNoUnderscore(cr: Ref<DAE::ComponentRef>) -> Result<ArcStr> {
     let mut names = Names::new(false, false);
