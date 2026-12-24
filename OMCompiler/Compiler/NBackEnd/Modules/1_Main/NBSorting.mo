@@ -475,7 +475,7 @@ public
       list<list<Integer>> eqn_rows, var_rows, rest_var_rows "the rows merged into one super node, in merge order";
       UnorderedSet<Integer> alg_loop_set = UnorderedSet.new(Util.id, intEq) "the set of indices appearing in algebraic loops";
       array<Integer> stamp, counts, uniq, sorted "mergeRows scratch";
-      Integer mx;
+      Integer mx, base "new nodes start after it, unmatched variables can make the system non-square";
     algorithm
       phase2_adj := match phase2_adj
         case Adjacency.FINAL() algorithm
@@ -498,29 +498,25 @@ public
           shift := listLength(algebraic_loops) + listLength(buckets);
 
           // ### 2. initialize super nodes ###
-          super_nodes := arrayCreate(Adjacency.IntMatrix.rows(phase2_adj.m) + shift, SuperNode.SINGLE(0));
+          base := intMax(Adjacency.IntMatrix.rows(phase2_adj.m), Adjacency.IntMatrix.rows(phase2_adj.mT));
+          super_nodes := arrayCreate(base + shift, SuperNode.SINGLE(0));
           for i in 1:arrayLength(super_nodes) loop
             arrayUpdate(super_nodes, i, SuperNode.SINGLE(i));
           end for;
 
           // ### 3. expand matching ###
-          index := arrayLength(phase2_matching.eqn_to_var);
-          phase2_matching.eqn_to_var := Array.expandToSize(arrayLength(phase2_matching.eqn_to_var) + shift, phase2_matching.eqn_to_var, -1);
-          for i in index+1:index+shift loop
+          phase2_matching.eqn_to_var := Array.expandToSize(base + shift, phase2_matching.eqn_to_var, -1);
+          phase2_matching.var_to_eqn := Array.expandToSize(base + shift, phase2_matching.var_to_eqn, -1);
+          for i in base+1:base+shift loop
             phase2_matching.eqn_to_var[i] := i;
-          end for;
-
-          index := arrayLength(phase2_matching.var_to_eqn);
-          phase2_matching.var_to_eqn := Array.expandToSize(arrayLength(phase2_matching.var_to_eqn) + shift, phase2_matching.var_to_eqn, -1);
-          for i in index+1:index+shift loop
             phase2_matching.var_to_eqn[i] := i;
           end for;
 
           // ### 4. adjust transposed matrix ###
           // 4.1. enlarge transposed matrix by the maximum possible amount of new nodes
-          index := Adjacency.IntMatrix.rows(phase2_adj.mT) + 1;
-          stamp := arrayCreate(intMax(Adjacency.IntMatrix.rows(phase2_adj.m), Adjacency.IntMatrix.rows(phase2_adj.mT)) + shift, 0);
-          phase2_adj.mT := Adjacency.IntMatrix.expandRows(phase2_adj.mT, shift);
+          index := base + 1;
+          stamp := arrayCreate(base + shift, 0);
+          phase2_adj.mT := Adjacency.IntMatrix.expandRows(phase2_adj.mT, base + shift - Adjacency.IntMatrix.rows(phase2_adj.mT));
           eqn_rows := listAppend(algebraic_loops, list(Value.getEquations(Util.tuple22(bucket)) for bucket in buckets));
           var_rows := list(list(phase2_matching.eqn_to_var[idx] for idx in row) for row in eqn_rows);
           Adjacency.IntMatrix.reserveData(phase2_adj.mT, mergedSize(phase2_adj.mT, var_rows, arrayLength(stamp)));
@@ -550,8 +546,8 @@ public
 
           /// ### 5. adjust normal matrix ###
           // 5.1. transpose the transposed matrix and enlarge it by the maximum possible amount of new nodes
-          index := Adjacency.IntMatrix.rows(phase2_adj.m) + 1;
-          phase2_adj.m := Adjacency.IntMatrix.transpose(phase2_adj.mT, Adjacency.IntMatrix.rows(phase2_adj.m) + shift,
+          index := base + 1;
+          phase2_adj.m := Adjacency.IntMatrix.transpose(phase2_adj.mT, base + shift,
                                                         mergedSize(phase2_adj.m, eqn_rows, arrayLength(stamp)));
           mx := maxMergedRow(phase2_adj.m, eqn_rows, arrayLength(stamp));
           counts := arrayCreate(Util.nextPrime(mx), 0);
