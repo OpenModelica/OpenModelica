@@ -298,11 +298,7 @@ pub(crate) fn equations_call(
         } else {
             "DATA*, threadData_t*"
         };
-        let params = if let Context::JACOBIAN_CONTEXT { .. } = ctx {
-            "DATA *data, threadData_t *threadData, JACOBIAN *jacobian, JACOBIAN *parentJacobian"
-        } else {
-            "DATA *data, threadData_t *threadData"
-        };
+        let params = equation_params(ctx);
         let calls = text(|w| {
             w.try_lines(L::partition(eqs.clone(), 500)?.iter(), |w, part| {
                 let chunk = cat!(symbol_name(prefix, "eqChunk"), "_", System::tmpTickIndex(2));
@@ -378,7 +374,16 @@ pub(crate) fn equation_with_profile(w: &mut W, index: &str, body: &str) -> Resul
     Ok(())
 }
 
-pub(crate) fn equation_forward(eq: &Ref<Eq>, prefix: &str) -> Result<String> {
+/// The parameters of the equation functions in the context.
+fn equation_params(ctx: &Context) -> &'static str {
+    if let Context::JACOBIAN_CONTEXT { .. } = ctx {
+        "DATA *data, threadData_t *threadData, JACOBIAN *jacobian, JACOBIAN *parentJacobian"
+    } else {
+        "DATA *data, threadData_t *threadData"
+    }
+}
+
+pub(crate) fn equation_forward(eq: &Ref<Eq>, prefix: &str, ctx: &Context) -> Result<String> {
     if let Eq::SES_ALGORITHM { statements, .. } = &**eq
         && statements.is_empty()
     {
@@ -390,7 +395,9 @@ pub(crate) fn equation_forward(eq: &Ref<Eq>, prefix: &str) -> Result<String> {
             symbol_name(prefix, "eqFunction"),
             "_",
             &ix,
-            "(DATA* data, threadData_t *threadData);"
+            "(",
+            equation_params(ctx),
+            ");"
         ))
     }
 }

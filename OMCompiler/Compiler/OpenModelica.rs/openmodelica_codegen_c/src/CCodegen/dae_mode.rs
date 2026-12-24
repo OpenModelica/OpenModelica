@@ -284,7 +284,7 @@ fn dae_mode_equations(w: &mut W, dae: &SimCode::DaeModeData, sc: &Ref<SimCode::S
                 part.write()?;
                 wr!(w; "\n" "/* --- forward equations --- */\n");
                 w.try_lines(eqs.iter(), |w, eq| {
-                    wr!(w; equation_forward(eq, prefix)?);
+                    wr!(w; equation_forward(eq, prefix, &ctx)?);
                     Ok(())
                 })?;
                 wr!(w; "\n" "\n");

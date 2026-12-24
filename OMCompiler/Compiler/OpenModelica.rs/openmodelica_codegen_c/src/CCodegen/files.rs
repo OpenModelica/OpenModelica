@@ -833,6 +833,44 @@ impl PartFile {
     }
 }
 
+/// Writes the equations to part files of at most `--equationsPerFile` equations,
+/// and their prototypes to `w`. Skips residual equations.
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn equations_part_files(
+    w: &mut W,
+    eqs: &List<Ref<Eq>>,
+    clock: Clock,
+    ctx: &Context,
+    prefix: &str,
+    full_path_prefix: &str,
+    file_name_prefix: &str,
+    part_name: &str,
+) -> Result<()> {
+    for part_eqs in L::balancedPartition(eqs.clone(), config_int(&Flags::EQUATIONS_PER_FILE)?)?.iter() {
+        let mut part = PartFile::new(full_path_prefix, file_name_prefix, part_name)?;
+        wr!(part.w;
+            @simulation_file_header(file_name_prefix), SNL,
+            "#include \"", file_name_prefix, "_12jac.h\"\n"
+            "#include \"simulation/jacobian_util.h\"\n"
+            "#include \"simulation/arrayIndex.h\"\n"
+            "#if defined(__cplusplus)\n"
+            "extern \"C\" {\n"
+            "#endif\n"
+        );
+        part.w
+            .try_iter(part_eqs.iter().filter(|eq| !is_residual(eq)), "\n", |w, eq| {
+                equation_impl(w, clock, eq, ctx, prefix)
+            })?;
+        wr!(part.w; "\n" "#if defined(__cplusplus)\n" "}\n" "#endif");
+        part.write()?;
+        w.try_lines(part_eqs.iter().filter(|eq| !is_residual(eq)), |w, eq| {
+            wr!(w; equation_forward(eq, prefix, ctx)?);
+            Ok(())
+        })?;
+    }
+    Ok(())
+}
+
 pub(crate) fn external_function_names(w: &mut W, functions: &List<Ref<Function>>) -> Result<()> {
     w.lit("[\n");
     w.try_iter(functions.iter(), ",\n", |w, func| {

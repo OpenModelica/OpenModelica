@@ -36,7 +36,7 @@ pub(crate) fn function_xxx_system(w: &mut W, eqs: &List<Ref<Eq>>, name: &str, n:
     })?;
     w.lit("/* forwarded equations */\n");
     w.try_lines(eqs.iter(), |w, eq| {
-        wr!(w; equation_forward(eq, prefix)?);
+        wr!(w; equation_forward(eq, prefix, &SimCodeFunction::contextSimulationNonDiscrete())?);
         Ok(())
     })?;
     wr!(w;
