@@ -328,8 +328,10 @@ public function simCodeTargets "All values of --simCodeTarget, the main target f
 end simCodeTargets;
 
 public function simCodeTargetName "The first value of --simCodeTarget, the target that
-  simulate and buildModel build and run."
-  output String target = listHead(simCodeTargets());
+  simulate and buildModel build and run, without its -O<n>."
+  output String target;
+algorithm
+  (target, _) := FlagsUtil.splitTargetLevel(listHead(simCodeTargets()));
 end simCodeTargetName;
 
 public function simCodeLowered "+simCodeTarget=cranelift, llvm or C.new: the model of
@@ -341,8 +343,13 @@ algorithm
   lowered := target == "cranelift" or target == "llvm" or target == "C.new";
 end simCodeLowered;
 
-public function optimizationLevel "-O"
-  output Integer level = Flags.getConfigEnum(Flags.OPTIMIZATION_LEVEL);
+public function optimizationLevel "The -O<n> of the main --simCodeTarget, else -O."
+  output Integer level;
+algorithm
+  (_, level) := FlagsUtil.splitTargetLevel(listHead(simCodeTargets()));
+  if level < 0 then
+    level := Flags.getConfigEnum(Flags.OPTIMIZATION_LEVEL);
+  end if;
 end optimizationLevel;
 
 public function targetTriple

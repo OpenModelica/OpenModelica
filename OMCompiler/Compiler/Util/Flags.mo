@@ -749,7 +749,7 @@ constant ConfigFlag POST_OPT_MODULES = CONFIG_FLAG(16, "postOptModules",
 constant ConfigFlag SIMCODE_TARGET = CONFIG_FLAG(17, "simCodeTarget",
   NONE(), EXTERNAL(), STRING_LIST_FLAG({"C"}),
   SOME(STRING_OPTION({"None", "C", "C+Rust", "C.new", "cranelift", "llvm", "Cpp", "wasm-jit"})),
-  "Sets the target language for the code generation. Each further target of a list also gets its files, named <fileNamePrefix>_<target>.");
+  "Sets the target language for the code generation. Each further target of a list also gets its files, named <fileNamePrefix>_<target>. A target that compiles code can end in its own optimization level, e.g. llvm-O3.");
 constant ConfigFlag ORDER_CONNECTIONS = CONFIG_FLAG(18, "orderConnections",
   NONE(), EXTERNAL(), BOOL_FLAG(true), NONE(),
   "Orders connect equations alphabetically if set.");
