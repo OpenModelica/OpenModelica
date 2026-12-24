@@ -80,7 +80,10 @@ pub(crate) fn simulation_file(w: &mut W, sc: &Ref<SimCode::SimCode>, guid: &str,
                 NL,
                 @function_ode(&sc.odeEquations, &prefix), SNL,
                 NL,
-                @function_xxx_dag(&L::flatten(sc.odeEquations.clone())?, "ODE", &prefix), SNL,
+                @eval_dag_function(
+                    &cat!(symbol_name(&prefix, "ODE_DAG"), "(DATA* data, threadData_t* threadData)"),
+                    "data->modelData->dag", &U::ode_eval_dag(sc)?
+                ), SNL,
                 "\n"
                 "/* forward the main in the simulation runtime */\n"
                 "extern int _main_SimulationRuntime(int argc, char **argv, DATA *data, threadData_t *threadData);\n"
@@ -693,9 +696,11 @@ pub(crate) fn sym_jac_definition(
                 "int ", symbol_name(prefix, "initialResizableAnalyticJacobian"), &it.matrixName,
                 "(DATA* data, threadData_t *threadData, JACOBIAN *jacobian);\n"
                 "int ", symbol_name(prefix, "initialAnalyticJacobian"), &it.matrixName,
-                "(DATA* data, threadData_t *threadData, JACOBIAN *jacobian);\n"
-                "void ", symbol_name(prefix, "Jac"), &it.matrixName,
-                "_DAG(DATA* data, threadData_t *threadData, JACOBIAN *jacobian);\n"
+                "(DATA* data, threadData_t *threadData, JACOBIAN *jacobian);\n",
+                when (it.matrixName == "A") {
+                    "void ", symbol_name(prefix, "JacA_DAG"),
+                    "(DATA* data, threadData_t *threadData, JACOBIAN *jacobian);\n"
+                }
             );
             generic_call_headers(
                 w,

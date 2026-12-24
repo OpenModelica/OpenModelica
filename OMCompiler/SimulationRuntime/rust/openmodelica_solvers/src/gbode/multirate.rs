@@ -719,8 +719,8 @@ impl GbodeF {
         let jac_dag = eval_dags(!is_explicit);
         if !is_explicit && jac_dag == Some(false) {
             return Err(super::setup_throw(
-                "Cannot create multirate data structures without a valid Jacobian DAG. Use a symbolic \
-                 Jacobian (--generateDynamicJacobian=symbolic), an explicit integrator, or switch to \
+                "Cannot create multirate data structures without the equations of the Jacobian. Use \
+                 a symbolic Jacobian (--generateDynamicJacobian=symbolic), an explicit integrator, or switch to \
                  single-rate integration.",
             ));
         }

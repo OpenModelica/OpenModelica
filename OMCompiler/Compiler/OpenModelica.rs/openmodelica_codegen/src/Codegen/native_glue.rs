@@ -636,6 +636,24 @@ fn select_signature(params: usize) -> Vec<VTy> {
     sig
 }
 
+/// Sets the field `dag` of the struct on the stack, unless the graph is not known.
+fn emit_eval_dag(b: &mut Body, field: usize, dag: &Option<openmodelica_codegen_util::SimCodeCodegenUtil::EvalDag>) {
+    let Some(dag) = dag else {
+        b.op(I::Drop);
+        return;
+    };
+    b.op(Op::CSize(dag.dep_index.len() as u32 - 1));
+    for values in [&dag.row_eq, &dag.dep_index, &dag.eq_dep] {
+        b.op(Op::CInts(if values.is_empty() {
+            [0].into()
+        } else {
+            values.clone().into()
+        }));
+    }
+    b.call("allocEvalDAG", &[VTy::Ptr; 4], Some(VTy::Ptr));
+    b.op(Op::PtrStore(field as u32));
+}
+
 /// `<list>_select(params..., k)`: call `functions[k]`, which C calls through a
 /// table of their addresses. A decision tree on `k` with direct calls, in parts:
 /// wasmtime compiles an entry for every function in a table.
@@ -2571,7 +2589,11 @@ fn jacobian_equations(
 /// initialization functions of each matrix. `None` for a matrix with a
 /// resizable pattern, generic calls, more than one column, or an equation that
 /// is not lowered.
-fn jacobian_functions(sim_code: &SimCode::SimCode, prefix: &str, state: &State) -> Option<Vec<Work>> {
+fn jacobian_functions(
+    sim_code: &metamodelica::Ref<SimCode::SimCode>,
+    prefix: &str,
+    state: &State,
+) -> Option<Vec<Work>> {
     use abi::JACOBIAN as J;
     use openmodelica_codegen_util::SimCodeCodegenUtil;
     let mut work = Vec::new();
@@ -2621,30 +2643,27 @@ fn jacobian_functions(sim_code: &SimCode::SimCode, prefix: &str, state: &State) 
         }
         b.op(I::I32Const(0));
         work.push(b.job(format!("{prefix}_functionJac{name}_column"), Some(VTy::I32)));
-        let mut b = Body::new(&[VTy::Ptr; 3]);
+        if name == "A" {
+            let mut b = Body::new(&[VTy::Ptr; 3]);
+            b.op(I::LocalGet(2));
+            emit_eval_dag(
+                &mut b,
+                c_offset!(J, dag),
+                &SimCodeCodegenUtil::jacobian_eval_dag(jm, sim_code).ok()?,
+            );
+            work.push(b.job(format!("{prefix}_JacA_DAG"), None));
+        }
         if !trivial {
-            let mut b2 = Body::new(&[VTy::Ptr; 4]);
+            let mut b = Body::new(&[VTy::Ptr; 4]);
             if has_equations {
                 for local in 0..4 {
-                    b2.op(I::LocalGet(local));
+                    b.op(I::LocalGet(local));
                 }
-                b2.call(constant_list, &[VTy::Ptr; 4], None);
+                b.call(constant_list, &[VTy::Ptr; 4], None);
             }
-            b2.op(I::I32Const(0));
-            work.push(b2.job(format!("{prefix}_functionJac{name}_constantEqns"), Some(VTy::I32)));
-            // buildEvalDAG_Jac(jacobian, data->modelData, n, eqMap)
-            let map: Vec<u8> = column_eqs
-                .iter()
-                .flat_map(|eq| word_bytes(eq_index_of(eq) as i64))
-                .collect();
-            b.op(I::LocalGet(2));
-            b.op(I::LocalGet(0));
-            b.op(Op::PtrLoad(c_offset!(abi::DATA, modelData) as u32));
-            b.op(Op::CSize(column_eqs.len() as u32));
-            b.op(Op::CConst(if map.is_empty() { vec![0u8; 8] } else { map }.into()));
-            b.call("buildEvalDAG_Jac", &[VTy::Ptr; 4], None);
+            b.op(I::I32Const(0));
+            work.push(b.job(format!("{prefix}_functionJac{name}_constantEqns"), Some(VTy::I32)));
         }
-        work.push(b.job(format!("{prefix}_Jac{name}_DAG"), None));
 
         // `initialResizableAnalyticJacobians`: the pairs of the pattern, with
         // the iterators of its rows expanded.
@@ -3179,7 +3198,7 @@ fn optimization_jobs(sim_code: &SimCode::SimCode, prefix: &str, state: &State) -
 }
 
 fn model_functions(
-    sim_code: &SimCode::SimCode,
+    sim_code: &metamodelica::Ref<SimCode::SimCode>,
     prefix: &str,
     guid: &str,
     state: &State,
@@ -3443,17 +3462,14 @@ fn model_functions(
     b.op(I::I32Const(0));
     work.push(b.job(model("functionODE"), Some(VTy::I32)));
 
-    let map: Vec<u8> = systems
-        .iter()
-        .flatten()
-        .flat_map(|index| word_bytes(*index as i64))
-        .collect();
     let mut b = Body::model();
     b.op(I::LocalGet(0));
     b.op(Op::PtrLoad(c_offset!(abi::DATA, modelData) as u32));
-    b.op(Op::CSize(map.len() as u32 / ptr_size()));
-    b.op(Op::CConst(if map.is_empty() { vec![0u8; 8] } else { map }.into()));
-    b.call("buildEvalDAG_ODE", &[VTy::Ptr; 3], None);
+    emit_eval_dag(
+        &mut b,
+        c_offset!(abi::MODEL_DATA, dag),
+        &openmodelica_codegen_util::SimCodeCodegenUtil::ode_eval_dag(sim_code).ok()?,
+    );
     work.push(b.job(model("ODE_DAG"), None));
 
     // The callbacks: a constant table, as the C template's initializer.

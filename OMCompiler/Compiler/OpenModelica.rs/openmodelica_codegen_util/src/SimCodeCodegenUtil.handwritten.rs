@@ -2,6 +2,7 @@
 // mmtorust-exports: push_fmi_name push_dot_path cref_str escape_c_comments
 // mmtorust-exports: residual_column_groups ColumnGroup SystemClocks clock_of_call
 // mmtorust-exports: dae_mode_groups DaeModeGroup
+// mmtorust-exports: ode_eval_dag jacobian_eval_dag EvalDag
 
 use super::*;
 use metamodelica::Ref;
@@ -11,7 +12,10 @@ use std::cell::Cell;
 use std::collections::{BTreeMap, HashMap, HashSet};
 
 mod dae_mode_groups;
+mod equation_dependencies;
+mod eval_dag;
 pub use dae_mode_groups::{DaeModeGroup, dae_mode_groups};
+pub use eval_dag::{EvalDag, jacobian_eval_dag, ode_eval_dag};
 
 pub fn crefStrNoUnderscore(cr: Ref<DAE::ComponentRef>) -> Result<ArcStr> {
     let mut names = Names::new(false, false);

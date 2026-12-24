@@ -296,15 +296,13 @@ int gbodef_allocateData(DATA *data, threadData_t *threadData, SOLVER_INFO *solve
     }
     /* The evaluation DAG is generated and consumed for the forward Jacobian A,
      * even when the selected Jacobian evaluates adjoint directions. */
-    if (jacobian->evalColumn) {
-      data->callback->getDAG_JacA(data, threadData, jacobian);
-    }
-    if (!jacobian->dag) {
+    if (!jacobian->evalColumn) {
       raiseStreamPrint(threadData,
-                       "Cannot create multirate data structures without a valid Jacobian DAG. Use a symbolic Jacobian "
+                       "Cannot create multirate data structures without the equations of the Jacobian. Use a symbolic Jacobian "
                        "(--generateDynamicJacobian=symbolic), an explicit integrator, or switch to single-rate integration.");
       return -1;
     }
+    data->callback->getDAG_JacA(data, threadData, jacobian);
 
     initializeSparsePattern_GBODEF(data, gbfData);
 
@@ -863,24 +861,14 @@ void gbode_init(DATA* data, threadData_t* threadData, SOLVER_INFO* solverInfo)
 
 /*! \fn updateEvalSelection
  *
- *  updates evalSelectionFast for evaluating gbode_fODE
+ *  selects the equations that the fast derivatives need, for functionODE or
+ *  the column function of its Jacobian
  */
-static void updateEvalSelection(DATA* data, DATA_GBODE* gbData)
+static void updateEvalSelection(DATA* data, DATA_GBODE* gbData, EVAL_SELECTION* selection, const char* name)
 {
-  size_t k;
-  EVAL_SELECTION* selection = gbData->gbfData->evalSelectionFast;
+  if (!selection) return; /* all equations are evaluated */
 
-  clearEvalSelection(selection);
-
-  /* set equations for fast derivatives */
-  for (k = 0; k < gbData->nFastStates; k++) {
-    size_t derIdx = gbData->fastStatesIdx[k] + gbData->nStates;
-    size_t eqnIdx = selection->dag->mapVarToEqNode[derIdx];
-    if (eqnIdx == (size_t)(-1)) continue;
-    selection->dag->select[eqnIdx] = TRUE;
-  }
-
-  activateEvalDependencies(selection);
+  selectRows(selection, gbData->fastStatesIdx, gbData->nFastStates);
 
   /* debug print */
   if (OMC_ACTIVE_STREAM(OMC_LOG_GBODE_V)) {
@@ -888,44 +876,8 @@ static void updateEvalSelection(DATA* data, DATA_GBODE* gbData)
     enum { bufSize = 40960 };
     char row_to_print[bufSize];
     unsigned int ct;
-    ct = snprintf(row_to_print, bufSize, "%s (time=%g): =", "eqFunctions", data->localData[0]->timeValue);
-    for (k = 0; k < selection->n; k++) {
-      ct += snprintf(row_to_print+ct, bufSize-ct, " %zu", selection->idx[k]);
-    }
-    infoStreamPrint(OMC_LOG_GBODE_V, 0, "%s", row_to_print);
-    messageClose(OMC_LOG_GBODE_V);
-  }
-}
-
-/*! \fn updateEvalSelectionJacobian
- *
- *  updates evalSelection for evaluating Jacobian_ODE
- */
-static void updateEvalSelectionJacobian(DATA* data, DATA_GBODE* gbData)
-{
-  size_t k;
-  EVAL_SELECTION* selection = gbData->gbfData->jacobian->evalSelectionCol;
-
-  clearEvalSelection(selection);
-
-  /* set equations for fast derivatives */
-  for (k = 0; k < gbData->nFastStates; k++) {
-    size_t derIdx = gbData->fastStatesIdx[k];
-    size_t eqnIdx = selection->dag->mapVarToEqNode[derIdx];
-    if (eqnIdx == (size_t)(-1)) continue;
-    selection->dag->select[eqnIdx] = TRUE;
-  }
-
-  activateEvalDependencies(selection);
-
-  /* debug print */
-  if (OMC_ACTIVE_STREAM(OMC_LOG_GBODE_V)) {
-    infoStreamPrint(OMC_LOG_GBODE_V, 1, "updateEvalSelectionJacobian");
-    enum { bufSize = 40960 };
-    char row_to_print[bufSize];
-    unsigned int ct;
-    ct = snprintf(row_to_print, bufSize, "%s (time=%g): =", "Jacobian eqFunctions", data->localData[0]->timeValue);
-    for (k = 0; k < selection->n; k++) {
+    ct = snprintf(row_to_print, bufSize, "%s (time=%g): =", name, data->localData[0]->timeValue);
+    for (size_t k = 0; k < selection->n && ct < bufSize; k++) {
       ct += snprintf(row_to_print+ct, bufSize-ct, " %zu", selection->idx[k]);
     }
     infoStreamPrint(OMC_LOG_GBODE_V, 0, "%s", row_to_print);
@@ -976,7 +928,7 @@ int gbodef_main(DATA *data, threadData_t *threadData, SOLVER_INFO *solverInfo, d
   fastStatesChange = checkFastStatesChange(gbData);
 
   if (fastStatesChange) {
-    updateEvalSelection(data, gbData);
+    updateEvalSelection(data, gbData, gbfData->evalSelectionFast, "eqFunctions");
     gbfData->extrapolationValid = FALSE;
     gbfData->fastStateUpdateCount++;
   }
@@ -1036,7 +988,7 @@ int gbodef_main(DATA *data, threadData_t *threadData, SOLVER_INFO *solverInfo, d
     }
     // TODO: -gbnls=internal currently does not use the Jacobian eval selection
     if (gbfData->nlsSolverMethod != GB_NLS_INTERNAL && gbfData->symJacAvailable) {
-      updateEvalSelectionJacobian(data, gbData);
+      updateEvalSelection(data, gbData, gbfData->jacobian->evalSelectionCol, "Jacobian eqFunctions");
     }
   }
 

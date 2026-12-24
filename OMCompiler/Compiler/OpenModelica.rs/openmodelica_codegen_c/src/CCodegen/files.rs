@@ -467,7 +467,7 @@ pub(crate) fn simulation_file_jac(w: &mut W, sc: &Ref<SimCode::SimCode>) -> Resu
                 "#include \"", &sc.fileNamePrefix, "_12jac.h\"\n"
                 "#include \"simulation/jacobian_util.h\"\n"
                 "#include \"util/omc_file.h\"\n",
-                @function_analytic_jacobians(&sc.jacobianMatrices, &model_name_prefix(sc), &U::SystemClocks::new(sc)), NL
+                @function_analytic_jacobians(sc, &model_name_prefix(sc), &U::SystemClocks::new(sc)), NL
             );
         }
     }

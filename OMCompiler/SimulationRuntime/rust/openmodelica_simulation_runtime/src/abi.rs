@@ -569,8 +569,6 @@ pub struct EQUATION_INFO {
     pub parent: c_int,
     pub numVar: c_int,
     pub vars: *const *const c_char,
-    pub numVarUsed: c_int,
-    pub varsUsed: *const *const c_char,
 }
 
 #[repr(C)]

@@ -90,8 +90,6 @@ typedef struct EQUATION_INFO
   int parent;
   int numVar;                           // number of vars
   OMC_W(const char **vars);                    // vars defined in this equation
-  int numVarUsed;                       // number of varsUsed
-  OMC_W(const char **varsUsed);                // vars used in this equation
 } EQUATION_INFO;
 
 typedef struct FUNCTION_INFO

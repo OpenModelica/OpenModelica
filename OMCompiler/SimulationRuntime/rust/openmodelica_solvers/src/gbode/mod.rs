@@ -187,9 +187,9 @@ impl Gbode {
     /// arrays. `jac_colors` is the ODE Jacobian's color count (0 without a pattern);
     /// `sym_jac_available` whether the model answers [`Ode::jacobian_vector`],
     /// `adj_jac_available` whether it carries an adjoint for [`Ode::jacobian_matrix`].
-    /// `eval_dags` is the birate mode's `getDAG_ODE` (and with `true` also
-    /// `getDAG_JacA`): whether the forward Jacobian's DAG exists, `None` for a model
-    /// that cannot evaluate a selection of its equations.
+    /// `eval_dags` is the birate mode's `getDAG_ODE`. With `true`: whether the
+    /// forward Jacobian has equations. `None` for a model that cannot evaluate a
+    /// selection of its equations.
     pub fn new(
         n_states: usize,
         tolerance: f64,

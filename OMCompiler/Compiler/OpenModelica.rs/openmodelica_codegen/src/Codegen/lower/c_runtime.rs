@@ -321,11 +321,9 @@ pub(crate) fn emit_profile_block(ctx: &mut FnCtx, eq: i32) -> Result<()> {
         c_offset!(E, profileBlockIndex),
         c_offset!(E, parent),
         c_offset!(E, numVar),
-        c_offset!(E, numVarUsed),
     ];
     let mut fields: Vec<(u32, VTy)> = ints.iter().map(|o| (*o as u32, VTy::I32)).collect();
     fields.push((c_offset!(E, vars) as u32, VTy::Ptr));
-    fields.push((c_offset!(E, varsUsed) as u32, VTy::Ptr));
     fields.sort_by_key(|(o, _)| *o);
     ctx.emit(Op::CCall(Arc::new(CFn {
         name: "modelInfoGetEquation".into(),

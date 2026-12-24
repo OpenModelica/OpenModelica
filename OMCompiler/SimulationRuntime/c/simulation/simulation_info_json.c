@@ -436,7 +436,6 @@ static const char* readEquation(const char *str, EQUATION_INFO *xml, int i, cons
   str = skipFieldIfExist(str, "display", fileName);
   str = skipFieldIfExist(str, "unknowns", fileName);
   str = readFieldStringArrayIfExist(str, "defines", &xml->numVar, &xml->vars, fileName);
-  str = readFieldStringArrayIfExist(str, "uses", &xml->numVarUsed, &xml->varsUsed, fileName);
   return skipObjectRest(str,0, fileName);
 }
 
@@ -611,8 +610,6 @@ void modelInfoInit(MODEL_DATA_XML* xml)
   xml->equationInfo[0].profileBlockIndex = -1;
   xml->equationInfo[0].numVar = 0;
   xml->equationInfo[0].vars = NULL;
-  xml->equationInfo[0].numVarUsed = 0;
-  xml->equationInfo[0].varsUsed = NULL;
 
   // fprintf(stderr, "Loaded the JSON file in %fms...\n", rt_tock(0) * 1000.0);
   // fprintf(stderr, "Parse the JSON %s\n", xml->infoXMLData);
@@ -656,12 +653,6 @@ void modelInfoDeinit(MODEL_DATA_XML* xml)
           free((void*) xml->equationInfo[i].vars[j]);
         }
         free(xml->equationInfo[i].vars);
-      }
-      if (xml->equationInfo[i].varsUsed != NULL) {
-        for (j = 0; j < xml->equationInfo[i].numVarUsed; ++j) {
-          free((void*) xml->equationInfo[i].varsUsed[j]);
-        }
-        free(xml->equationInfo[i].varsUsed);
       }
     }
     free(xml->equationInfo); xml->equationInfo = NULL;
