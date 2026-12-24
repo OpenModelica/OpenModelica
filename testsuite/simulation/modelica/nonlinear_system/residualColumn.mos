@@ -43,7 +43,26 @@ simulate(ResidualColumn.Room, stopTime = 2, tolerance = 1e-10); getErrorString()
 val(T[1], 2);
 val(T[6], 2);
 val(q[3], 1);
+// the systems in other files than their prototypes
+setCommandLineOptions("--equationsPerFile=2"); getErrorString();
+simulate(ResidualColumn.Room, stopTime = 2, tolerance = 1e-10); getErrorString();
+val(T[1], 2);
+val(T[6], 2);
+val(q[3], 1);
 // Result:
+// true
+// ""
+// record SimulationResult
+//     resultFile = "ResidualColumn.Room_res.mat",
+//     simulationOptions = "startTime = 0.0, stopTime = 2.0, numberOfIntervals = 500, tolerance = 1e-10, method = 'auto', fileNamePrefix = 'ResidualColumn.Room', options = '', outputFormat = 'mat', variableFilter = '.*', cflags = '', simflags = ''",
+//     messages = "LOG_SUCCESS       | info    | The initialization finished successfully without homotopy method.
+// LOG_SUCCESS       | info    | The simulation finished successfully.
+// "
+// end SimulationResult;
+// ""
+// 1.3506790373675877
+// 1.4129113019592212
+// -0.14270959885437895
 // true
 // ""
 // record SimulationResult
