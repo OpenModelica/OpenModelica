@@ -50,6 +50,12 @@ pub fn translateModelDescription(
             &format!("{dir}extra/org.fmi-standard.fmi-ls-dae/fmi-ls-manifest.xml"),
             ls_dae_manifest(sc)?,
         )?;
+        if Flags::getConfigBool(Flags::FMU_ACAUSAL_COMPONENT.clone())? {
+            write_file(
+                &format!("{dir}extra/{}/fmi-ls-manifest.xml", U::fmiLsDaeAcausalName()),
+                ls_dae_acausal_manifest(sc)?,
+            )?;
+        }
     }
     let terminals = U::getFMI3Terminals(sc, FMI::isFMIVersion20(&FMUVersion)?)?;
     if !terminals.is_empty() {
@@ -1128,7 +1134,10 @@ impl<'a> Md<'a> {
             }
             ty => ty,
         };
-        if U::isFMI3NestableAlias(v) || is_dummy(&v.name) || v.exportVar.is_none() {
+        if (U::isFMI3NestableAlias(v) && !U::isFMI3AliasOfHiddenVariable(v, self.sc))
+            || is_dummy(&v.name)
+            || v.exportVar.is_none()
+        {
             return Ok(());
         }
         match ty {
@@ -1804,6 +1813,51 @@ fn ls_dae_manifest(sc: &Ref<SimCode::SimCode>) -> Result<String> {
     Ok(w.out)
 }
 
+/// --fmuAcausalComponent: OpenModelica's extension of fmi-ls-dae for a component
+/// that is connected through its terminals after it is compiled. A
+/// ConnectorResidual stands for the connection equation of one flow variable
+/// (on its own: flow = 0), a StreamResidual for inStream of one stream variable
+/// (on its own: inStream(stream) = stream). An importer that connects the
+/// terminal replaces them by the equations of the connection.
+fn ls_dae_acausal_manifest(sc: &Ref<SimCode::SimCode>) -> Result<String> {
+    let mut w = TextWriter::new();
+    w.lit(XML_DECLARATION);
+    U::cacheFMI3ValueReferences(sc)?;
+    let res = (|| -> Result<()> {
+        w.lit("<fmiDAEAcausalManifest\n  xmlns:fmi-ls=\"http://fmi-standard.org/fmi-ls-manifest\"\n  fmi-ls:fmi-ls-name=\"");
+        w.s(&U::fmiLsDaeAcausalName());
+        w.lit("\"\n  fmi-ls:fmi-ls-version=\"");
+        w.s(&U::fmiLsDaeAcausalVersion());
+        w.lit("\"\n  fmi-ls:fmi-ls-description=\"OpenModelica extension of fmi-ls-dae: a component connected through its terminals.\">\n  <ConnectorResiduals>\n");
+        w.indent(4, |w| -> Result<()> {
+            for (tag, residuals) in [
+                ("ConnectorResidual", U::fmi3ConnectorResiduals(sc)?),
+                ("StreamResidual", U::fmi3StreamResiduals(sc)?),
+            ] {
+                w.try_lines(residuals.iter(), |w, (vr, name)| {
+                    w.lit("<");
+                    w.lit(tag);
+                    w.lit(" valueReference=\"");
+                    w.s(vr);
+                    w.lit("\" terminal=\"");
+                    w.xml(&U::connectorResidualTerminal(name.clone())?);
+                    w.lit("\" variableName=\"");
+                    w.xml(name);
+                    w.lit("\"/>");
+                    Ok(())
+                })?;
+                w.soft_nl();
+            }
+            Ok(())
+        })?;
+        w.lit("  </ConnectorResiduals>\n</fmiDAEAcausalManifest>");
+        Ok(())
+    })();
+    U::clearFMI3ValueReferences();
+    res?;
+    Ok(w.out)
+}
+
 fn terminals_and_icons(terminals: &List<SimCode::FmiTerminal>) -> Result<String> {
     let mut w = TextWriter::new();
     w.lit(XML_DECLARATION);
@@ -1827,6 +1881,19 @@ fn terminals_and_icons(terminals: &List<SimCode::FmiTerminal>) -> Result<String>
                     w.xml(&m.memberName);
                     w.lit("\" variableKind=\"");
                     w.s(&m.variableKind);
+                    w.lit("\"/>");
+                    Ok(())
+                })?;
+                w.soft_nl();
+                w.try_lines(t.streamMembers.iter(), |w, m| {
+                    w.lit("<TerminalStreamMemberVariable inStreamMemberName=\"");
+                    w.xml(&m.inStreamMemberName);
+                    w.lit("\" outStreamMemberName=\"");
+                    w.xml(&m.outStreamMemberName);
+                    w.lit("\" inStreamVariableName=\"");
+                    fmi_name(w, &m.inStreamVariable)?;
+                    w.lit("\" outStreamVariableName=\"");
+                    fmi_name(w, &m.outStreamVariable)?;
                     w.lit("\"/>");
                     Ok(())
                 })?;

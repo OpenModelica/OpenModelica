@@ -2357,6 +2357,19 @@ public function fmiLsDaeVersion
   output String version = FMI_LS_DAE_VERSION;
 end fmiLsDaeVersion;
 
+public constant String FMI_LS_DAE_ACAUSAL_NAME = "org.openmodelica.fmi-ls-dae-acausal";
+public constant String FMI_LS_DAE_ACAUSAL_VERSION = "0.1.0";
+
+public function fmiLsDaeAcausalName
+  "The name of OpenModelica's extension of fmi-ls-dae for --fmuAcausalComponent,
+   which is also the directory under extra/ its manifest is written to."
+  output String name = FMI_LS_DAE_ACAUSAL_NAME;
+end fmiLsDaeAcausalName;
+
+public function fmiLsDaeAcausalVersion
+  output String version = FMI_LS_DAE_ACAUSAL_VERSION;
+end fmiLsDaeAcausalVersion;
+
 public function getFMI3DaeModeValueReference
   "fmi-ls-dae: the value reference of the structural parameter that switches a
    --daeMode FMU into DAE mode, the first one past the event indicators. The
@@ -2426,6 +2439,96 @@ algorithm
   end for;
   residuals := listReverse(residuals);
 end fmi3DaeResiduals;
+
+public function fmi3ConnectorResiduals
+  "--fmuAcausalComponent: the placeholder residuals the frontend generated for the
+   flow variables of the top-level connectors (OpenModelica.Internal.connectorResidual),
+   as (value reference of the residual, name of the flow variable it stands for).
+   The name comes from the call's last argument, which alias elimination leaves
+   alone while it may rewrite the flow and potential arguments."
+  input SimCode.SimCode simCode;
+  output list<tuple<String, String>> residuals;
+algorithm
+  residuals := fmi3PlaceholderResiduals(simCode, "OpenModelica.Internal.connectorResidual");
+end fmi3ConnectorResiduals;
+
+public function fmi3StreamResiduals
+  "--fmuAcausalComponent: the placeholder residuals the frontend generated for the
+   stream variables of the top-level connectors (OpenModelica.Internal.inStreamResidual),
+   as (value reference of the residual, name of the stream variable it stands for)."
+  input SimCode.SimCode simCode;
+  output list<tuple<String, String>> residuals;
+algorithm
+  residuals := fmi3PlaceholderResiduals(simCode, "OpenModelica.Internal.inStreamResidual");
+end fmi3StreamResiduals;
+
+protected function fmi3PlaceholderResiduals
+  "The residuals of the DAE-mode system that are calls of the placeholder function
+   fnName, as (value reference, the call's String argument)."
+  input SimCode.SimCode simCode;
+  input String fnName;
+  output list<tuple<String, String>> residuals = {};
+protected
+  SimCode.DaeModeData dmd;
+  Integer daeModeVR;
+  String name;
+algorithm
+  if not isSome(simCode.daeModeData) then
+    return;
+  end if;
+  SOME(dmd) := simCode.daeModeData;
+  daeModeVR := stringInt(getFMI3DaeModeValueReference(simCode));
+  for eq in List.flatten(dmd.daeEquations) loop
+    _ := match eq
+      case SimCode.SES_SIMPLE_ASSIGN()
+        algorithm
+          (_, (_, name)) := Expression.traverseExpTopDown(eq.exp, findPlaceholderResidualName, (fnName, ""));
+          if not stringEmpty(name) then
+            for var in dmd.residualVars loop
+              if ComponentReferenceBasics.crefEqual(var.name, eq.cref) then
+                residuals := (String(daeModeVR + 1 + var.index), name) :: residuals;
+                break;
+              end if;
+            end for;
+          end if;
+        then ();
+      else ();
+    end match;
+  end for;
+  residuals := listReverse(residuals);
+end fmi3PlaceholderResiduals;
+
+public function connectorResidualTerminal
+  "The terminal a placeholder residual belongs to: the name of its flow variable
+   without the last component, e.g. p for p.i."
+  input String flowName;
+  output String terminal;
+protected
+  list<String> parts = Util.stringSplitAtChar(flowName, ".");
+algorithm
+  terminal := stringDelimitList(List.firstN(parts, listLength(parts) - 1), ".");
+end connectorResidualTerminal;
+
+protected function findPlaceholderResidualName
+  input DAE.Exp inExp;
+  input tuple<String, String> inNames "(placeholder function name, String argument found)";
+  output DAE.Exp outExp = inExp;
+  output Boolean cont;
+  output tuple<String, String> names;
+protected
+  String fn_name, name;
+algorithm
+  (fn_name, name) := inNames;
+  (cont, names) := match inExp
+    local
+      Absyn.Path path;
+      String str;
+    case DAE.CALL(path = path, expLst = {_, _, DAE.SCONST(str)})
+      guard AbsynUtil.pathString(AbsynUtil.makeNotFullyQualified(path)) == fn_name
+      then (false, (fn_name, str));
+    else (stringEmpty(name), inNames);
+  end match;
+end findPlaceholderResidualName;
 
 public function getInputIndex
   input SimCodeVar.SimVar var;
@@ -3734,6 +3837,32 @@ algorithm
   end match;
 end isFMI3NestableAlias;
 
+public function isFMI3AliasOfHiddenVariable
+  "True for the first nestable alias of a variable that is not exported (e.g. a
+   public connector variable that is an alias of a protected one). There is no
+   variable to nest it in, so it is written as a variable itself, with the value
+   reference of its target and the other aliases of that target nested in it."
+  input SimCodeVar.SimVar simVar;
+  input SimCode.SimCode simCode;
+  output Boolean b = false;
+protected
+  SimCodeVar.SimVar target, first;
+algorithm
+  if not isFMI3NestableAlias(simVar) then
+    return;
+  end if;
+  b := matchcontinue simVar.aliasvar
+    local DAE.ComponentRef cr;
+    case SimCodeVar.ALIAS(varName = cr)
+      algorithm
+        target := cref2simvar(cr, simCode);
+        true := isNone(target.exportVar);
+        first :: _ := getFMI3VariableAliases(simCode, target);
+      then ComponentReferenceBasics.crefEqualNoStringCompare(first.name, simVar.name);
+    else false;
+  end matchcontinue;
+end isFMI3AliasOfHiddenVariable;
+
 protected function fmi3AliasTargetValueReference
   "The value reference the nestable alias `v` shares with its target, i.e. the
    value reference of the canonical variable it is an <Alias> of. `None` when the
@@ -3818,6 +3947,14 @@ protected
   array<list<SimCodeVar.SimVar>> table;
   Integer vr;
 algorithm
+  // The first alias of a variable that is not exported stands in for it.
+  if isFMI3AliasOfHiddenVariable(canonical, simCode) then
+    aliases := match canonical.aliasvar
+      local DAE.ComponentRef cr;
+      case SimCodeVar.ALIAS(varName = cr) then listRest(getFMI3VariableAliases(simCode, cref2simvar(cr, simCode)));
+    end match;
+    return;
+  end if;
   cached := getGlobalRoot(Global.fmi3VariableAliasCache);
   if isSome(cached) then
     SOME(table) := cached;
@@ -3892,6 +4029,8 @@ protected
   Boolean texp, texp2;
   SimCode.FmiTerminalMember mem;
   list<SimCode.FmiTerminalMember> mems;
+  list<SimCode.FmiTerminalStreamMember> streamMems;
+  list<String> streams;
 algorithm
   vars := simCode.modelInfo.vars;
   // Gather the variables that also end up in modelDescription.xml. The alias var
@@ -3927,21 +4066,31 @@ algorithm
   // one terminal per connector instance, members in first-seen order. memberName
   // must be unique per terminal (FMI 3.0), so skip a member whose name was already
   // added (e.g. a real var and an alias mapping to the same connector member).
+  // --fmuAcausalComponent: a stream variable with a placeholder residual is a
+  // stream member, paired with the variable the frontend generated for its inStream.
+  streams := list(Util.tuple22(r) for r in fmi3StreamResiduals(simCode));
   for nm in names loop
     mems := {};
+    streamMems := {};
     memberNames := {};
     texp := false;
     tkind := "";
     for t in flat loop
       (tname2, tkind2, texp2, mem) := t;
       if stringEq(tname2, nm) and not listMember(mem.memberName, memberNames) then
-        mems := mem :: mems;
+        if listMember(ComponentReferenceBasics.printComponentRefStr(mem.variable), streams) then
+          streamMems := SimCode.FMI_TERMINAL_STREAM_MEMBER("inStream(" + mem.memberName + ")", mem.memberName,
+            DAE.CREF_IDENT(inStreamVariableName(ComponentReferenceBasics.printComponentRefStr(mem.variable)), DAE.T_REAL_DEFAULT, {}),
+            mem.variable) :: streamMems;
+        else
+          mems := mem :: mems;
+        end if;
         memberNames := mem.memberName :: memberNames;
         texp := texp2;
         tkind := tkind2;
       end if;
     end for;
-    terminals := SimCode.FMI_TERMINAL(nm, tkind, texp, listReverse(mems)) :: terminals;
+    terminals := SimCode.FMI_TERMINAL(nm, tkind, texp, listReverse(mems), listReverse(streamMems)) :: terminals;
   end for;
   // Append the simple signal ports: top-level scalar input/output variables. A
   // signal connector (e.g. Modelica.Blocks.Interfaces.RealInput/RealOutput, the
@@ -3962,6 +4111,13 @@ protected function scalarElements
 algorithm
   elements := if scalarize then List.flatten(list(getScalarElements(v) for v in vars)) else vars;
 end scalarElements;
+
+protected function inStreamVariableName
+  "The name of the variable --fmuAcausalComponent generates for inStream of a
+   stream variable (NFConnectEquations.inStreamVariableCref)."
+  input String streamName;
+  output String name = "'inStream(" + streamName + ")'";
+end inStreamVariableName;
 
 protected function simplePortTerminals
   "One single-member terminal per top-level scalar input/output variable (the FMU
@@ -3991,7 +4147,7 @@ algorithm
             fail();
           end if;
           seen := nm :: seen;
-        then SimCode.FMI_TERMINAL(nm, "", false, {SimCode.FMI_TERMINAL_MEMBER(cr, nm, "signal")}) :: terminals;
+        then SimCode.FMI_TERMINAL(nm, "", false, {SimCode.FMI_TERMINAL_MEMBER(cr, nm, "signal")}, {}) :: terminals;
       else terminals;
     end matchcontinue;
   end for;
@@ -4013,7 +4169,7 @@ algorithm
       DAE.ComponentRef cref;
       String tname, member, tkind, kind;
       Boolean isExp;
-    case _ guard isSome(var.exportVar) and isTerminalMemberCausality(var.causality)
+    case _ guard isSome(var.exportVar) and (isTerminalMemberCausality(var.causality) or isAcausalTerminalMember(Util.getOption(var.exportVar)))
       algorithm
         cref := Util.getOption(var.exportVar);
         (tname, member, isExp, tkind) := crefConnectorSplit(cref);
@@ -4026,6 +4182,19 @@ algorithm
     else NONE();
   end matchcontinue;
 end connectorMemberOf;
+
+protected function isAcausalTerminalMember
+  "--fmuAcausalComponent: the variables of a top-level connector are the members
+   of its terminal, whatever their causality."
+  input DAE.ComponentRef cref;
+  output Boolean b;
+algorithm
+  b := match cref
+    case DAE.CREF_QUAL() then Flags.getConfigBool(Flags.FMU_ACAUSAL_COMPONENT)
+      and Types.isConnector(Types.arrayElementType(cref.identType));
+    else false;
+  end match;
+end isAcausalTerminalMember;
 
 protected function isTerminalMemberCausality
   "FMI 3.0, 2.4.9: a terminal member variable is an input, output, parameter or
@@ -4077,9 +4246,12 @@ algorithm
       String id, innerT, innerM, innerK;
       list<DAE.Subscript> subs;
       Boolean isExp;
-    // the outermost qualifier is itself a connector: bus.a[1] -> terminal bus, member a[1]
+    // the outermost qualifier is itself a connector: bus.a[1] -> terminal bus, member a[1];
+    // an element of a connector array is a terminal of its own: ports[1].p
     case DAE.CREF_QUAL(ident = id, identType = ity, subscriptLst = subs, componentRef = rest)
-      guard Types.isConnector(ity)
+      guard Types.isConnector(Types.arrayElementType(ity))
+      algorithm
+        ity := Types.arrayElementType(ity);
       then (ComponentReferenceBasics.printComponentRef2Str(id, subs), ComponentReferenceBasics.printComponentRefStr(rest),
             connectorIsExpandable(ity), connectorTypePath(ity));
     // a non-connector qualifier wrapping a connector deeper in: comp.bus.a

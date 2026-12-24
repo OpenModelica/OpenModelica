@@ -1,0 +1,118 @@
+// name: fmi3_acausal_arrays.mos
+// keywords: FMI 3.0 export Model Exchange daeMode fmi-ls-dae acausal terminals stream
+// status: correct
+// teardown_command: rm -rf Boundary* Volume* Mover* AcausalArrays* fmi3_acausal_arrays_*
+//
+// --fmuAcausalComponent for components as those of Modelica.Fluid:
+// - an element of an array of connectors is a terminal of its own (ports[1]);
+// - an array stream variable gets an inStream variable and a residual per element;
+// - a protected input of the component is not an input of the FMU;
+// - a connector variable that is an alias of a variable that is not exported
+//   (port_a.p of the mover) is a variable of the FMU;
+// - in DAE mode the FMU keeps its start values in the initialization: the
+//   importer solves the initial system of what it connects.
+
+setCommandLineOptions("--simCodeTarget=C --daeMode --fmuAcausalComponent"); getErrorString();
+loadFile("fmi3_acausal_arrays.mo"); getErrorString();
+
+buildModelFMU(AcausalArrays.Boundary, version="3.0", fmuType="me", fileNamePrefix="Boundary"); getErrorString();
+system("unzip -cqq Boundary.fmu extra/org.openmodelica.fmi-ls-dae-acausal/fmi-ls-manifest.xml | grep Residual | sed \"s/^ *//\""); getErrorString();
+system("unzip -cqq Boundary.fmu terminalsAndIcons/terminalsAndIcons.xml | grep -E \"Terminal\" | sed \"s/^ *//\""); getErrorString();
+system("unzip -cqq Boundary.fmu modelDescription.xml | grep -cE \"causality=.input.\""); getErrorString();
+
+buildModelFMU(AcausalArrays.Volume, version="3.0", fmuType="me", fileNamePrefix="Volume"); getErrorString();
+system("unzip -cqq Volume.fmu extra/org.openmodelica.fmi-ls-dae-acausal/fmi-ls-manifest.xml | grep Residual | sed \"s/^ *//\""); getErrorString();
+system("\"" + (if getEnvironmentVar("FMPY_TOOL") == "" then "python3" else getEnvironmentVar("FMPY_TOOL")) + "\" fmi3_acausal_init.py Volume.fmu ode a.p b.p"); getErrorString();
+system("\"" + (if getEnvironmentVar("FMPY_TOOL") == "" then "python3" else getEnvironmentVar("FMPY_TOOL")) + "\" fmi3_acausal_init.py Volume.fmu dae a.p b.p"); getErrorString();
+
+loadModel(Buildings); getErrorString();
+loadString("model Mover = Buildings.Fluid.Movers.FlowControlled_m_flow(redeclare package Medium = Buildings.Media.Air, energyDynamics = Modelica.Fluid.Types.Dynamics.FixedInitial, redeclare Buildings.Fluid.Movers.Data.Fans.Greenheck.BIDW12 per, m_flow_nominal = 1, m_flow_start = 1);"); getErrorString();
+buildModelFMU(Mover, version="3.0", fmuType="me"); getErrorString();
+system("unzip -cqq Mover.fmu modelDescription.xml | grep -oE \"<Float64 name=.port_[ab][.]p\""); getErrorString();
+system("unzip -cqq Mover.fmu terminalsAndIcons/terminalsAndIcons.xml | grep -E \"<Terminal \" | sed \"s/^ *//\""); getErrorString();
+// Result:
+// true
+// ""
+// true
+// ""
+// "Boundary.fmu"
+// "Notification: The Model Exchange FMU carries a DAE formulation as fmi-ls-dae 1.0.0-alpha.1, implemented against the draft of 2026-09-02 (commit 78313f4). fmi-ls-dae is not a released layered standard yet, so an importer written against another revision of the draft may not read the manifest.
+// Notification: Building FMU for platform 'static' (1/1).
+// Notification: Finished FMU for platform 'static' (1/1).
+// "
+// <ConnectorResiduals>
+// <ConnectorResidual valueReference="22" terminal="ports[2]" variableName="ports[2].m_flow"/>
+// <ConnectorResidual valueReference="21" terminal="ports[1]" variableName="ports[1].m_flow"/>
+// <StreamResidual valueReference="19" terminal="ports[1]" variableName="ports[1].h_outflow"/>
+// <StreamResidual valueReference="20" terminal="ports[1]" variableName="ports[1].Xi_outflow[1]"/>
+// <StreamResidual valueReference="23" terminal="ports[2]" variableName="ports[2].h_outflow"/>
+// <StreamResidual valueReference="24" terminal="ports[2]" variableName="ports[2].Xi_outflow[1]"/>
+// </ConnectorResiduals>
+// 0
+// ""
+// <fmiTerminalsAndIcons fmiVersion="3.0" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:noNamespaceSchemaLocation="https://raw.githubusercontent.com/modelica/fmi-standard/v3.0.2/schema/fmi3TerminalsAndIcons.xsd">
+// <Terminals>
+// <Terminal name="ports[1]" matchingRule="plug" terminalKind="AcausalArrays.Port">
+// <TerminalMemberVariable variableName="ports[1].m_flow" memberName="m_flow" variableKind="inflow"/>
+// <TerminalMemberVariable variableName="ports[1].p" memberName="p" variableKind="signal"/>
+// <TerminalStreamMemberVariable inStreamMemberName="inStream(Xi_outflow[1])" outStreamMemberName="Xi_outflow[1]" inStreamVariableName="'inStream(ports[1].Xi_outflow[1])'" outStreamVariableName="ports[1].Xi_outflow[1]"/>
+// <TerminalStreamMemberVariable inStreamMemberName="inStream(h_outflow)" outStreamMemberName="h_outflow" inStreamVariableName="'inStream(ports[1].h_outflow)'" outStreamVariableName="ports[1].h_outflow"/>
+// </Terminal>
+// <Terminal name="ports[2]" matchingRule="plug" terminalKind="AcausalArrays.Port">
+// <TerminalMemberVariable variableName="ports[2].m_flow" memberName="m_flow" variableKind="inflow"/>
+// <TerminalMemberVariable variableName="ports[2].p" memberName="p" variableKind="signal"/>
+// <TerminalStreamMemberVariable inStreamMemberName="inStream(Xi_outflow[1])" outStreamMemberName="Xi_outflow[1]" inStreamVariableName="'inStream(ports[2].Xi_outflow[1])'" outStreamVariableName="ports[2].Xi_outflow[1]"/>
+// <TerminalStreamMemberVariable inStreamMemberName="inStream(h_outflow)" outStreamMemberName="h_outflow" inStreamVariableName="'inStream(ports[2].h_outflow)'" outStreamVariableName="ports[2].h_outflow"/>
+// </Terminal>
+// </Terminals>
+// </fmiTerminalsAndIcons>
+// 0
+// ""
+// 0
+// 1
+// ""
+// "Volume.fmu"
+// "Notification: The Model Exchange FMU carries a DAE formulation as fmi-ls-dae 1.0.0-alpha.1, implemented against the draft of 2026-09-02 (commit 78313f4). fmi-ls-dae is not a released layered standard yet, so an importer written against another revision of the draft may not read the manifest.
+// Notification: Building FMU for platform 'static' (1/1).
+// Notification: Finished FMU for platform 'static' (1/1).
+// "
+// <ConnectorResiduals>
+// <ConnectorResidual valueReference="20" terminal="b" variableName="b.m_flow"/>
+// <ConnectorResidual valueReference="19" terminal="a" variableName="a.m_flow"/>
+// <StreamResidual valueReference="24" terminal="b" variableName="b.h_outflow"/>
+// <StreamResidual valueReference="23" terminal="a" variableName="a.h_outflow"/>
+// <StreamResidual valueReference="26" terminal="b" variableName="b.Xi_outflow[1]"/>
+// <StreamResidual valueReference="25" terminal="a" variableName="a.Xi_outflow[1]"/>
+// </ConnectorResiduals>
+// 0
+// ""
+// ode: a.p = 1, b.p = 1
+// 0
+// ""
+// dae: a.p = 1, b.p = 0
+// 0
+// ""
+// true
+// ""
+// true
+// ""
+// "Mover.fmu"
+// "Warning: The model contains alias variables with redundant start and/or conflicting nominal values. It is recommended to resolve the conflicts, because otherwise the system could be hard to solve. To print the conflicting alias sets and the chosen candidates please use -d=aliasConflicts.
+// Notification: The Model Exchange FMU carries a DAE formulation as fmi-ls-dae 1.0.0-alpha.1, implemented against the draft of 2026-09-02 (commit 78313f4). fmi-ls-dae is not a released layered standard yet, so an importer written against another revision of the draft may not read the manifest.
+// Notification: Building FMU for platform 'static' (1/1).
+// Notification: Finished FMU for platform 'static' (1/1).
+// "
+// <Float64 name="port_b.p
+// <Float64 name="port_a.p
+// 0
+// ""
+// <Terminal name="heatPort" matchingRule="plug" terminalKind="Modelica.Thermal.HeatTransfer.Interfaces.HeatPort_a">
+// <Terminal name="port_b" matchingRule="plug" terminalKind="Modelica.Fluid.Interfaces.FluidPort_b">
+// <Terminal name="port_a" matchingRule="plug" terminalKind="Modelica.Fluid.Interfaces.FluidPort_a">
+// <Terminal name="m_flow_in" matchingRule="plug">
+// <Terminal name="P" matchingRule="plug">
+// <Terminal name="m_flow_actual" matchingRule="plug">
+// <Terminal name="y_actual" matchingRule="plug">
+// 0
+// ""
+// endResult

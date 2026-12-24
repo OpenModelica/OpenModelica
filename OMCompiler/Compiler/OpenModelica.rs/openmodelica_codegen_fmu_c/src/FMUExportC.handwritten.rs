@@ -157,6 +157,10 @@ fn model_file(sc: &Ref<SimCode::SimCode>, guid: &str, fmi3: bool, fmu_type: &Arc
             w.lit("/* What the generated main says for a simulation: the runtime treats the model\n   as a DAE (fmi-ls-dae, or IDA in Co-Simulation) only when translated with --daeMode. */\ncompiledInDAEMode = 1;");
         }
         w.soft_nl();
+        if Flags::getConfigBool(Flags::FMU_ACAUSAL_COMPONENT.clone())? {
+            w.lit("omc_fmuAcausalComponent = 1;");
+        }
+        w.soft_nl();
         w.s(&p);
         w.lit("_setupDataStruc(data, threadData);\n");
         Ok(())
