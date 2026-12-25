@@ -1114,8 +1114,8 @@ pub(crate) fn generate_non_linear_residual_function(
                     "errorStreamPrint(OMC_LOG_NLS, 0, \"residualFunc", system.index,
                     ": Iteration variable `%s` is %g.\",\n",
                     in 2 {
-                        "modelInfoGetEquation(&data->modelData->modelDataXml, ", system.index,
-                        ").vars[i], xloc[i]);"
+                        "modelInfoGetEquationVar(&data->modelData->modelDataXml, ", system.index,
+                        ", i), xloc[i]);"
                     }
                 );
             }
