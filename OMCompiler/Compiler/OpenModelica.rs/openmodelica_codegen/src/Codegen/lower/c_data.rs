@@ -175,6 +175,9 @@ pub(crate) fn no_throw_asserts() -> u32 {
 pub(crate) fn need_to_rethrow() -> u32 {
     c_offset!(SIMULATION_INFO, needToReThrow) as u32
 }
+pub(crate) fn hold_warnings() -> u32 {
+    c_offset!(SIMULATION_INFO, holdWarnings) as u32
+}
 pub(crate) fn need_to_iterate() -> u32 {
     c_offset!(SIMULATION_INFO, needToIterate) as u32
 }

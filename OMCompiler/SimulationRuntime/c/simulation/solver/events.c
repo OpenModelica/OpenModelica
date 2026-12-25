@@ -649,7 +649,26 @@ update_failed:
 fire_timer_t simulationUpdate(DATA* data, threadData_t *threadData, SOLVER_INFO* solverInfo)
 {
   int eventType;
-  fire_timer_t syncRet = simulationUpdateStart(data, threadData, solverInfo, &eventType);
-  if (OMC_ERROR_RAISED()) return NO_TIMER_FIRED;
+  fire_timer_t syncRet;
+  /* A warning assert of the end of the step waits: an event can reject the point. */
+  data->simulationInfo->holdWarnings = 1;
+  syncRet = simulationUpdateStart(data, threadData, solverInfo, &eventType);
+  if (OMC_ERROR_RAISED()) {
+    data->simulationInfo->holdWarnings = 0;
+    return NO_TIMER_FIRED;
+  }
+  /* Without an event the point is accepted: evaluate it again to write the
+     warnings that waited. A held error ends the simulation later. */
+  if (data->simulationInfo->holdWarnings == 2 && eventType == 0 && syncRet != TIMER_FIRED_EVENT && !data->simulationInfo->needToReThrow) {
+    data->simulationInfo->holdWarnings = 0;
+    if (compiledInDAEMode) {
+      /* 2 is EVAL_ALGEBRAIC (dae_mode.h); dae_mode.c is not in a source-code FMU. */
+      data->simulationInfo->daeModeData->evaluateDAEResiduals(data, threadData, 2);
+    } else {
+      data->callback->functionODE(data, threadData);
+      data->callback->functionAlgebraics(data, threadData);
+    }
+  }
+  data->simulationInfo->holdWarnings = 0;
   return simulationUpdateEvents(data, threadData, solverInfo, syncRet, eventType);
 }
