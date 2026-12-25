@@ -33,6 +33,7 @@ bug_2911.mos \
 bug_3184.mos \
 Bug3187.mos \
 Bug3916.mos \
+ConstantArrayInFunction.mos \
 ConstructFunc.mos \
 crefIndex.mos \
 DimConvert.mos \

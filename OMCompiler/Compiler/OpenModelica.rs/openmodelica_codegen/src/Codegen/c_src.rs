@@ -16,7 +16,7 @@ use metamodelica::Result;
 
 use super::native::{Def, Field};
 use crate::Codegen::lower::c_layout::{long_size, ptr_size};
-use crate::Codegen::lower::{BUILTINS, CAgg, CAggSig, CFn, HashMap, HashSet, Op, VTy};
+use crate::Codegen::lower::{BUILTINS, CAgg, CAggSig, CArray, CFn, HashMap, HashSet, Op, VTy};
 
 const UNSUPPORTED: &str = "Codegen: operation not lowered to C";
 const BAD_TYPE: &str = "Codegen: operand type not lowered to C";
@@ -233,6 +233,7 @@ pub(crate) struct CModule {
     /// Forward declarations of the data this file defines.
     data_decls: Vec<String>,
     constants: HashMap<Vec<u8>, String>,
+    arrays: HashMap<std::sync::Arc<CArray>, String>,
     constant_defs: Vec<String>,
     statics: HashSet<u32>,
     body: String,
@@ -248,6 +249,7 @@ impl CModule {
             runtime: BTreeSet::new(),
             data_decls: Vec::new(),
             constants: HashMap::default(),
+            arrays: HashMap::default(),
             constant_defs: Vec::new(),
             statics: HashSet::default(),
             body: String::new(),
@@ -371,6 +373,23 @@ impl CModule {
         let _ = write!(def, "}} }};\n#define {name} ((char *){name}_u.b)");
         self.constant_defs.push(def);
         self.constants.insert(bytes.to_vec(), name.clone());
+        name
+    }
+
+    /// The name of the read-only `base_array_t` of a constant array.
+    fn array(&mut self, a: &std::sync::Arc<CArray>) -> String {
+        if let Some(name) = self.arrays.get(a) {
+            return name.clone();
+        }
+        let [sizes, data] = a
+            .addresses()
+            .map(|(_, bytes, at)| format!("{} + {at}", self.constant(bytes)));
+        let name = format!("omc_c_array{}", self.arrays.len());
+        self.constant_defs.push(format!(
+            "static const struct {{ int32_t ndims; const char *dim_size, *data; int32_t flexible, owns_data; }} {name} = {{ {}, {sizes}, {data}, 0, 0 }};",
+            a.ndims
+        ));
+        self.arrays.insert(a.clone(), name.clone());
         name
     }
 
@@ -898,6 +917,11 @@ impl<'a> Translator<'a> {
             Op::CConst(bytes) => {
                 let c = self.m.constant(bytes);
                 self.push_const(c, Ct::Ptr);
+                return Ok(());
+            }
+            Op::CArray(a) => {
+                let name = self.m.array(a);
+                self.push_const(format!("((char *)&{name})"), Ct::Ptr);
                 return Ok(());
             }
             Op::CSymbol(name) => {

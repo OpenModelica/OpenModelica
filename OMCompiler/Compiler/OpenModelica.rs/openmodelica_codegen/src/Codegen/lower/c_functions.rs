@@ -9,8 +9,9 @@ pub(crate) struct NativeFn {
     pub(super) return_level: u32,
     /// The generated functions a call can reach.
     pub(super) functions: Arc<HashMap<String, c_runtime::CFunction>>,
-    /// The array locals on the stack: their sizes and the local with their data.
-    pub(super) stack_arrays: HashMap<u32, (Vec<i32>, u32)>,
+    /// The array locals on the stack or of constants: their sizes and the local
+    /// with their data.
+    pub(super) fixed_arrays: HashMap<u32, (Vec<i32>, u32)>,
 }
 
 pub(crate) struct NativeFunction {
@@ -275,7 +276,7 @@ pub(crate) fn compile_native_function(
     ctx.native_fn = Some(NativeFn {
         return_level: ctx.ctrl_depth,
         functions: functions.clone(),
-        stack_arrays: HashMap::default(),
+        fixed_arrays: HashMap::default(),
     });
     ctx.c_slots = arrays;
     // C's `varInitLocal`, in the order of the declarations.
@@ -284,6 +285,7 @@ pub(crate) fn compile_native_function(
         written = None;
     }
     let mut done = Vec::new();
+    let mut borrowed = HashSet::default();
     for v in &**variableDeclarations {
         let (n, t) = var_name_ty(v)?;
         match ctx.locals.get(&n) {
@@ -291,7 +293,11 @@ pub(crate) fn compile_native_function(
                 let slot = *slot;
                 let output = outs.iter().any(|(o, _)| *o == n);
                 let borrow = written.as_ref().is_some_and(|w| !w.contains(n.as_str())) && !output;
-                c_arrays::init_var(&mut ctx, v, slot, borrow, !output)?;
+                if borrow && c_arrays::borrow_literal(&mut ctx, v, slot) {
+                    borrowed.insert(slot);
+                } else {
+                    c_arrays::init_var(&mut ctx, v, slot, !output)?;
+                }
             }
             Some((slot, _)) if c_arrays::record_array(&t).is_some() || c_arrays::struct_record_array(&t).is_some() => {
                 let slot = *slot;
@@ -304,6 +310,7 @@ pub(crate) fn compile_native_function(
             _ => init_var(&mut ctx, v, &mut done, body)?,
         }
     }
+    ctx.c_slots.retain(|s| !borrowed.contains(&s.local));
     compile_stmts(&mut ctx, body)?;
     ctx.emit(I::End);
     // `_return:`

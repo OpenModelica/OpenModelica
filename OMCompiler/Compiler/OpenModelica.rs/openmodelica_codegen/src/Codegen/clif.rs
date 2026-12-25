@@ -16,7 +16,7 @@ use wasm_encoder as we;
 use metamodelica::Result;
 
 use super::native::{Def, Field};
-use crate::Codegen::lower::{BUILTINS, CAgg, CAggSig, CFn, HashMap, Op, VTy};
+use crate::Codegen::lower::{BUILTINS, CAgg, CAggSig, CArray, CFn, HashMap, Op, VTy, c_arrays};
 
 const UNSUPPORTED: &str = "Codegen: operation not lowered to Cranelift";
 const BAD_TYPE: &str = "Codegen: operand type not lowered to Cranelift";
@@ -311,6 +311,7 @@ pub(crate) struct NativeModule {
     imports: HashMap<String, FuncId>,
     /// Constant data by content.
     data: HashMap<Vec<u8>, DataId>,
+    arrays: HashMap<std::sync::Arc<CArray>, DataId>,
     /// `Op::CStatic` data by number.
     statics: HashMap<u32, DataId>,
     symbols: HashMap<String, DataId>,
@@ -368,6 +369,7 @@ impl NativeModule {
             fctx: FunctionBuilderContext::new(),
             imports: HashMap::default(),
             data: HashMap::default(),
+            arrays: HashMap::default(),
             statics: HashMap::default(),
             symbols: HashMap::default(),
         })
@@ -508,6 +510,7 @@ impl NativeModule {
             fctx,
             imports,
             data,
+            arrays,
             statics,
             symbols,
         } = self;
@@ -568,6 +571,7 @@ impl NativeModule {
             module,
             imports,
             data,
+            arrays,
             statics,
             symbols,
             vars,
@@ -747,6 +751,7 @@ struct Translator<'a> {
     module: &'a mut ObjectModule,
     imports: &'a mut HashMap<String, FuncId>,
     data: &'a mut HashMap<Vec<u8>, DataId>,
+    arrays: &'a mut HashMap<std::sync::Arc<CArray>, DataId>,
     statics: &'a mut HashMap<u32, DataId>,
     symbols: &'a mut HashMap<String, DataId>,
     vars: Vec<(Variable, Type)>,
@@ -758,7 +763,7 @@ struct Translator<'a> {
     dead_depth: usize,
     /// The last operation was a `nop`: an `if` that follows is unlikely.
     after_nop: bool,
-    /// `omc_division_by_zero` raised an error: the check that follows always
+    /// A function of the runtime raised an error: the check that follows always
     /// leaves, so no value has to survive the call.
     raised: bool,
     frefs: HashMap<FuncId, ir::FuncRef>,
@@ -1074,8 +1079,8 @@ impl Translator<'_> {
         }
         let unlikely = core::mem::replace(&mut self.after_nop, matches!(op, Op::Wasm(I::Nop)));
         let raised = match op {
-            Op::CCall(f) => &*f.name == "omc_division_by_zero",
-            Op::Wasm(I::LocalGet(_) | I::I32Load(_)) => self.raised,
+            Op::CCall(f) => matches!(&*f.name, "omc_division_by_zero" | "omc_array_bounds_error"),
+            Op::Wasm(I::Drop | I::LocalGet(_) | I::I32Load(_)) => self.raised,
             _ => false,
         };
         let leaves = core::mem::replace(&mut self.raised, raised);
@@ -1113,6 +1118,10 @@ impl Translator<'_> {
             }
             Op::CInts(v) => return self.constant(v.iter().flat_map(|i| i.to_ne_bytes()).collect(), 4),
             Op::CConst(bytes) => return self.constant(bytes.to_vec(), 8),
+            Op::CArray(a) => {
+                let id = array_id(self.module, self.data, self.arrays, a)?;
+                return self.data_address(id);
+            }
             Op::CSymbol(name) => return self.symbol(name, true),
             Op::CNamed(name) => return self.symbol(name, false),
             Op::CSize(value) => {
@@ -1185,10 +1194,7 @@ impl Translator<'_> {
                         id
                     }
                 };
-                let gv = self.module.declare_data_in_func(id, self.b.func);
-                let v = self.b.ins().symbol_value(types::I64, gv);
-                self.stack.push(v);
-                return Ok(());
+                return self.data_address(id);
             }
         };
         match i {
@@ -1588,6 +1594,10 @@ impl Translator<'_> {
     /// Push the address of read-only data with these bytes.
     fn constant(&mut self, bytes: Vec<u8>, align: u64) -> Result<()> {
         let id = constant_id(self.module, self.data, &bytes, align)?;
+        self.data_address(id)
+    }
+
+    fn data_address(&mut self, id: DataId) -> Result<()> {
         let gv = self.module.declare_data_in_func(id, self.b.func);
         let v = self.b.ins().symbol_value(types::I64, gv);
         self.stack.push(v);
@@ -1615,6 +1625,36 @@ fn constant_id(
         .define_data(id, &d)
         .map_err(|_| "Codegen: cannot define constant data")?;
     data.insert(bytes.to_vec(), id);
+    Ok(id)
+}
+
+/// The read-only `base_array_t` of a constant array, made once for a module.
+fn array_id(
+    module: &mut ObjectModule,
+    data: &mut HashMap<Vec<u8>, DataId>,
+    arrays: &mut HashMap<std::sync::Arc<CArray>, DataId>,
+    a: &std::sync::Arc<CArray>,
+) -> Result<DataId> {
+    if let Some(id) = arrays.get(a) {
+        return Ok(*id);
+    }
+    let mut bytes = vec![0u8; c_arrays::base_array_size() as usize];
+    bytes[..4].copy_from_slice(&a.ndims.to_ne_bytes());
+    let mut d = DataDescription::new();
+    d.define(bytes.into_boxed_slice());
+    d.set_align(8);
+    for (off, bytes, at) in a.addresses() {
+        let id = constant_id(module, data, bytes, 8)?;
+        let gv = module.declare_data_in_data(id, &mut d);
+        d.write_data_addr(off, gv, i64::from(at));
+    }
+    let id = module
+        .declare_anonymous_data(false, false)
+        .map_err(|_| "Codegen: cannot declare constant data")?;
+    module
+        .define_data(id, &d)
+        .map_err(|_| "Codegen: cannot define constant data")?;
+    arrays.insert(a.clone(), id);
     Ok(id)
 }
 

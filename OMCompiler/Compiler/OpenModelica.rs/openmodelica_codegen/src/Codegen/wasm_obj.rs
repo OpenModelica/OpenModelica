@@ -10,7 +10,7 @@ use wasm_encoder as we;
 use metamodelica::Result;
 
 use super::native::{Def, Field};
-use crate::Codegen::lower::{BUILTINS, CAgg, CAggSig, CFn, HashMap, Op, VTy, mem_arg};
+use crate::Codegen::lower::{BUILTINS, CAgg, CAggSig, CArray, CFn, HashMap, Op, VTy, c_arrays, mem_arg};
 
 const INTERNAL: &str = "Codegen: malformed function body (internal error)";
 const UNSUPPORTED: &str = "Codegen: operation not lowered to wasm";
@@ -66,6 +66,7 @@ pub(crate) struct WasmModule {
     defined_index: HashMap<u32, usize>,
     data: Vec<u8>,
     consts: HashMap<(Vec<u8>, u32), u32>,
+    arrays: HashMap<std::sync::Arc<CArray>, u32>,
     statics: HashMap<u32, u32>,
     data_syms: HashMap<u32, u32>,
     relocs: Vec<(u32, Reloc)>,
@@ -186,6 +187,7 @@ impl WasmModule {
             defined_index: HashMap::default(),
             data: Vec::new(),
             consts: HashMap::default(),
+            arrays: HashMap::default(),
             statics: HashMap::default(),
             data_syms: HashMap::default(),
             relocs: Vec::new(),
@@ -227,6 +229,21 @@ impl WasmModule {
         let off = self.alloc(bytes.len() as u32, align);
         self.data[off as usize..off as usize + bytes.len()].copy_from_slice(&bytes);
         self.consts.insert((bytes, align), off);
+        off
+    }
+
+    /// The read-only `base_array_t` of a constant array, made once for a module.
+    fn array(&mut self, a: &std::sync::Arc<CArray>) -> u32 {
+        if let Some(off) = self.arrays.get(a) {
+            return *off;
+        }
+        let off = self.alloc(c_arrays::base_array_size(), 8);
+        self.data[off as usize..off as usize + 4].copy_from_slice(&a.ndims.to_le_bytes());
+        for (field, bytes, at) in a.addresses() {
+            let c = self.constant(bytes.to_vec(), 8);
+            self.relocs.push((off + field, Reloc::Const(c + at)));
+        }
+        self.arrays.insert(a.clone(), off);
         off
     }
 
@@ -1088,6 +1105,10 @@ impl FnBuilder<'_> {
             }
             Op::CConst(bytes) => {
                 let off = self.m.constant(bytes.to_vec(), 8);
+                self.const_addr(off);
+            }
+            Op::CArray(a) => {
+                let off = self.m.array(a);
                 self.const_addr(off);
             }
             Op::CSymbol(name) => self.data_addr(name),

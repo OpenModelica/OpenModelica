@@ -445,7 +445,7 @@ pub(crate) fn compile_native_external(
         ctx.native_fn = Some(c_functions::NativeFn {
             return_level: 0,
             functions: functions.clone(),
-            stack_arrays: HashMap::default(),
+            fixed_arrays: HashMap::default(),
         });
         ctx.c_slots = arrays.clone();
         // A record output is zeroed memory: the result of the call for the
@@ -585,7 +585,7 @@ pub(crate) fn compile_native_external(
         ctx.native_fn = Some(c_functions::NativeFn {
             return_level: ctx.ctrl_depth,
             functions: functions.clone(),
-            stack_arrays: HashMap::default(),
+            fixed_arrays: HashMap::default(),
         });
         // `outputAlloc`: the variables in initialization order.
         let mut done = Vec::new();
@@ -594,7 +594,7 @@ pub(crate) fn compile_native_external(
             let (n, t) = var_name_ty(v)?;
             let (local, _) = ctx.locals.get(&n).cloned().ok_or(NOT_LOWERED)?;
             match c_arrays::value_array(&t) {
-                Some(_) => c_arrays::init_var(&mut ctx, v, local, false, false)?,
+                Some(_) => c_arrays::init_var(&mut ctx, v, local, false)?,
                 None if c_arrays::record_array(&t).is_some() => c_arrays::init_record_array(&mut ctx, v, local)?,
                 None if is_record(&t) => {
                     if is_input(&n) {
