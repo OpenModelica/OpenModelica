@@ -3217,7 +3217,7 @@ pub fn run_initialization_with_clocks(
     e: &mut dyn SimEngine,
     sim_data: u32,
     model: &SimMeta,
-    dae: Option<&mut (dyn FnMut(&mut dyn SimEngine) -> Result<()> + '_)>,
+    dae: Option<&mut (dyn FnMut(&mut dyn SimEngine) -> Result<bool> + '_)>,
 ) -> Result<(crate::sync::Sync, StateSelection)> {
     let dss = init_model(
         e,
@@ -3248,7 +3248,7 @@ fn init_model(
     start_time: f64,
     state_sets: &[StateSetInfo],
     model: Option<&SimMeta>,
-    dae: Option<&mut (dyn FnMut(&mut dyn SimEngine) -> Result<()> + '_)>,
+    dae: Option<&mut (dyn FnMut(&mut dyn SimEngine) -> Result<bool> + '_)>,
 ) -> Result<StateSelection> {
     INIT_NOTICE_LOGGED.store(false, Ordering::Relaxed);
     // C's `read_input_xml` and `initializeNonlinearSystems` report these.
@@ -4312,6 +4312,20 @@ fn eval_discrete(e: &mut dyn SimEngine, sim_data: u32, layout: &SimLayout) -> Re
         return e.call2(MODEL_FN_DAE, sim_data, eval_stage::DISCRETE);
     }
     e.call1("functionDAE", sim_data)
+}
+
+/// [`eval_discrete`] at an event, where DAE mode installs `dae` as `functionDAE`.
+/// Returns whether the event iteration must go on although no variable changed.
+fn eval_event(
+    e: &mut dyn SimEngine,
+    sim_data: u32,
+    layout: &SimLayout,
+    dae: Option<&mut (dyn FnMut(&mut dyn SimEngine) -> Result<bool> + '_)>,
+) -> Result<bool> {
+    match dae {
+        Some(dae) => dae(e),
+        None => eval_discrete(e, sim_data, layout).map(|_| false),
+    }
 }
 
 /// C's `function_ZeroCrossingsEquations`: what the crossing functions read.
@@ -5537,6 +5551,19 @@ pub fn discrete_snapshot(e: &dyn SimEngine, sim_data: u32, layout: &SimLayout) -
     Ok(buf)
 }
 
+/// Write the discrete variables of a [`discrete_snapshot`] back, not its relations.
+fn restore_discrete(e: &mut dyn SimEngine, sim_data: u32, layout: &SimLayout, snapshot: &[u8]) -> Result<()> {
+    event_dump_store::with(|d| {
+        let mut at = (layout.n_rel * 4) as usize;
+        for &(off, len) in &d.runs {
+            let end = at + len as usize;
+            mem_write(e, sim_data + off, &snapshot[at..end])?;
+            at = end;
+        }
+        Ok(())
+    })
+}
+
 /// Run the discrete update to a fixed point: re-evaluate the whole system —
 /// `functionODE` (relations in the continuous equations) then `functionAlgebraics`
 /// (algebraic relations, edge-detected when-bodies, pre-values) — until the discrete
@@ -5558,18 +5585,18 @@ pub(crate) fn iterate_discrete_after_eval(
     e: &mut dyn SimEngine,
     sim_data: u32,
     layout: &SimLayout,
-    dae: Option<&mut (dyn FnMut(&mut dyn SimEngine) -> Result<()> + '_)>,
+    dae: Option<&mut (dyn FnMut(&mut dyn SimEngine) -> Result<bool> + '_)>,
 ) -> Result<()> {
     iterate_discrete_from(e, sim_data, layout, true, dae)
 }
 
 /// [`iterate_discrete`] where DAE mode makes `functionDAE` C's `ida_event_update`:
-/// `dae` ends every pass, so each settles around consistent algebraic unknowns.
+/// `dae` is the whole evaluation of a pass, see [`eval_event`].
 pub(crate) fn iterate_discrete_dae(
     e: &mut dyn SimEngine,
     sim_data: u32,
     layout: &SimLayout,
-    dae: &mut dyn FnMut(&mut dyn SimEngine) -> Result<()>,
+    dae: &mut dyn FnMut(&mut dyn SimEngine) -> Result<bool>,
 ) -> Result<()> {
     iterate_discrete_from(e, sim_data, layout, false, Some(dae))
 }
@@ -5579,7 +5606,7 @@ fn iterate_discrete_from(
     sim_data: u32,
     layout: &SimLayout,
     evaluated: bool,
-    mut dae: Option<&mut (dyn FnMut(&mut dyn SimEngine) -> Result<()> + '_)>,
+    mut dae: Option<&mut (dyn FnMut(&mut dyn SimEngine) -> Result<bool> + '_)>,
 ) -> Result<()> {
     rtclock::tick(rtclock::DISCRETE); // C's `callStatistics.updateDiscreteSystem`
     note_discrete_change();
@@ -5606,16 +5633,13 @@ fn iterate_discrete_from(
         } else {
             None
         };
-        eval_discrete(e, sim_data, layout)?;
-        if let Some(dae) = dae.as_deref_mut() {
-            dae(e)?;
-        }
+        let again = eval_event(e, sim_data, layout, dae.as_deref_mut())?;
         log_reinits(e);
         if let Some(before) = &before {
             log_discrete_changes(e, sim_data, before)?;
         }
         let now = discrete_snapshot(e, sim_data, layout)?;
-        if now == prev {
+        if now == prev && !again {
             return Ok(());
         }
         prev = now;
@@ -5773,7 +5797,14 @@ impl Samples {
     /// when-bodies on their rising edge, and saves pre-values), then clear the
     /// flags and advance the fired samples by their interval. `t` is written as
     /// the current simulation time first.
-    pub fn fire(&mut self, e: &mut dyn SimEngine, sim_data: u32, layout: &SimLayout, t: f64) -> Result<()> {
+    fn fire(
+        &mut self,
+        e: &mut dyn SimEngine,
+        sim_data: u32,
+        layout: &SimLayout,
+        t: f64,
+        dae: Option<&mut (dyn FnMut(&mut dyn SimEngine) -> Result<bool> + '_)>,
+    ) -> Result<()> {
         note_event();
         self.event_handled(t);
         let mut fired = vec![false; self.next.len()];
@@ -5784,7 +5815,7 @@ impl Samples {
             }
         }
         write_time(e, sim_data, t)?;
-        eval_discrete(e, sim_data, layout)?;
+        eval_event(e, sim_data, layout, dae)?;
         for k in 0..self.next.len() {
             if fired[k] {
                 write_i32(e, self.active_off + k as u32 * 4, 0)?;
@@ -5809,7 +5840,7 @@ fn fire_time_event(
     sim_data: u32,
     layout: &SimLayout,
     te: f64,
-    dae: Option<&mut (dyn FnMut(&mut dyn SimEngine) -> Result<()> + '_)>,
+    dae: Option<&mut (dyn FnMut(&mut dyn SimEngine) -> Result<bool> + '_)>,
 ) -> Result<()> {
     let _clock = rtclock::Span::new(rtclock::EVENT);
     let addr = e.error_stage_addr();
@@ -5828,13 +5859,13 @@ fn fire_time_event_inner(
     sim_data: u32,
     layout: &SimLayout,
     te: f64,
-    dae: Option<&mut (dyn FnMut(&mut dyn SimEngine) -> Result<()> + '_)>,
+    mut dae: Option<&mut (dyn FnMut(&mut dyn SimEngine) -> Result<bool> + '_)>,
 ) -> Result<()> {
     write_time(e, sim_data, te)?;
     write_i32(e, sim_data + layout.rel_fresh_off, 1)?;
     write_i32(e, sim_data + layout.nls_fail_off, 0)?;
     refresh_relations(e, sim_data, layout)?;
-    samples.fire(e, sim_data, layout, te)?;
+    samples.fire(e, sim_data, layout, te, dae.as_deref_mut())?;
     iterate_discrete_after_eval(e, sim_data, layout, dae)?;
     store_relations(e, sim_data, layout)?;
     check_nls(e, sim_data, layout)
@@ -5951,16 +5982,15 @@ pub fn event_update(
 }
 
 /// [`event_update`] where DAE mode makes `functionDAE` C's `ida_event_update`:
-/// `dae` ends every event-iteration pass, so the algebraic unknowns and the
-/// derivatives are consistent with the discrete state each pass leaves behind.
-/// Without it the integrator restarts on the values of the pass before the last.
+/// `dae` is the whole evaluation of a pass, see [`eval_event`]. It leaves algebraic
+/// unknowns and derivatives that are consistent with the discrete state.
 pub fn event_update_dae(
     e: &mut dyn SimEngine,
     sim_data: u32,
     layout: &SimLayout,
     samples: Option<&mut Samples>,
     time: f64,
-    dae: Option<&mut (dyn FnMut(&mut dyn SimEngine) -> Result<()> + '_)>,
+    dae: Option<&mut (dyn FnMut(&mut dyn SimEngine) -> Result<bool> + '_)>,
 ) -> Result<EventUpdate> {
     let _clock = rtclock::Span::new(rtclock::EVENT);
     let addr = e.error_stage_addr();
@@ -5979,7 +6009,7 @@ fn event_update_inner(
     layout: &SimLayout,
     samples: Option<&mut Samples>,
     time: f64,
-    mut dae: Option<&mut (dyn FnMut(&mut dyn SimEngine) -> Result<()> + '_)>,
+    mut dae: Option<&mut (dyn FnMut(&mut dyn SimEngine) -> Result<bool> + '_)>,
 ) -> Result<EventUpdate> {
     note_event();
     let n_states = layout.n_states as usize;
@@ -9233,7 +9263,6 @@ impl IdaState {
             y.copy_from_slice(ida.y());
             yp.copy_from_slice(ida.yp());
             self.setup.dae_store(e, sim_data, y, yp)?;
-            e.call2(MODEL_FN_DAE, sim_data, eval_stage::DISCRETE)?;
         }
         Ok(())
     }
@@ -9892,10 +9921,17 @@ impl SolverCore {
     /// the discrete context, re-initialize at what they leave behind, `IDACalcIC` for
     /// the algebraic unknowns and derivatives, answer back into `SimData`. `ctx` must
     /// be the live callback context — `IDACalcIC` evaluates the residual.
-    fn dae_restart(&mut self, e: &mut dyn SimEngine, ctx: *mut ResCtx) -> Result<()> {
+    ///
+    /// The first evaluation has the algebraic unknowns from before the event and only
+    /// gives `IDACalcIC` the discrete variables to use. The second starts from the same
+    /// states and discrete variables, so a when-clause has its effect once.
+    fn dae_restart(&mut self, e: &mut dyn SimEngine, layout: &SimLayout, ctx: *mut ResCtx) -> Result<bool> {
         let _ = ctx; // DAE mode needs SUNDIALS, so without it there is nothing to do
-        e.call2(MODEL_FN_DAE, self.sim_data, eval_stage::DISCRETE)?;
+        let start = discrete_snapshot(e, self.sim_data, layout)?;
         self.read_states(e)?;
+        e.call2(MODEL_FN_DAE, self.sim_data, eval_stage::DISCRETE)?;
+        let predicted = discrete_snapshot(e, self.sim_data, layout)?;
+        gather_f64s(e, self.sim_data, &self.dae_alg_offs, &mut self.y[self.n_states..])?;
         self.restart()?;
         #[cfg(sundials)]
         if let Solver::Ida(s) = &mut self.solver
@@ -9917,8 +9953,11 @@ impl SolverCore {
             self.y.copy_from_slice(ida.y());
             self.yp.copy_from_slice(ida.yp());
         }
+        self.write_states(e)?;
+        restore_discrete(e, self.sim_data, layout, &start)?;
         e.call2(MODEL_FN_DAE, self.sim_data, eval_stage::DISCRETE)?;
-        self.write_states(e)
+        // Else the algebraic unknowns belong to a change that did not occur.
+        Ok(predicted != start && discrete_snapshot(e, self.sim_data, layout)? == start)
     }
 
     /// C's `didEventStep`: drop the step history at the post-event state. In DAE
@@ -9943,7 +9982,7 @@ impl SolverCore {
         let up = if !self.dae {
             event_update(e, sim_data, layout, None, time)?
         } else {
-            let mut dae = |e: &mut dyn SimEngine| self.dae_restart(e, ctx);
+            let mut dae = |e: &mut dyn SimEngine| self.dae_restart(e, layout, ctx);
             event_update_dae(e, sim_data, layout, None, time, Some(&mut dae))?
         };
         samples.event_handled(time);
@@ -9963,7 +10002,7 @@ impl SolverCore {
         if !self.dae {
             return fire_time_event(e, samples, sim_data, layout, te, None);
         }
-        let mut dae = |e: &mut dyn SimEngine| self.dae_restart(e, ctx);
+        let mut dae = |e: &mut dyn SimEngine| self.dae_restart(e, layout, ctx);
         fire_time_event(e, samples, sim_data, layout, te, Some(&mut dae))
     }
 
@@ -9971,9 +10010,9 @@ impl SolverCore {
     /// block on first use, then the ordinary restart. Interleaving it with the event
     /// iteration is what makes it work — a pass that flips a relation is what hands
     /// the next `IDACalcIC` a system to solve.
-    fn dae_event_update(&mut self, e: &mut dyn SimEngine, ctx: *mut ResCtx) -> Result<()> {
+    fn dae_event_update(&mut self, e: &mut dyn SimEngine, layout: &SimLayout, ctx: *mut ResCtx) -> Result<bool> {
         if !self.dae {
-            return Ok(());
+            return Ok(false);
         }
         #[cfg(sundials)]
         {
@@ -9983,7 +10022,7 @@ impl SolverCore {
                 state.ensure(e, sim_data, t, &mut self.y, &mut self.yp, ctx)?;
             }
         }
-        self.dae_restart(e, ctx)
+        self.dae_restart(e, layout, ctx)
     }
 
     /// C's `updateSolverNominals`, for the DAE-mode core built before
@@ -11565,7 +11604,7 @@ impl CsDriver {
         RES_CTX.store(ctx_ptr, Ordering::Relaxed);
         let _guard = ResCtxGuard;
         let Self { core, samp, .. } = self;
-        let mut dae = |e: &mut dyn SimEngine| core.dae_restart(e, ctx_ptr);
+        let mut dae = |e: &mut dyn SimEngine| core.dae_restart(e, layout, ctx_ptr);
         let up = event_update_dae(e, sim_data, layout, Some(samp), time, Some(&mut dae));
         match ctx.err.take() {
             Some(err) => Err(err),
@@ -11696,7 +11735,7 @@ impl EventsDriver {
                 let ctx_ptr = &mut ctx as *mut ResCtx;
                 RES_CTX.store(ctx_ptr, Ordering::Relaxed);
                 let _guard = ResCtxGuard;
-                let mut dae = |e: &mut dyn SimEngine| core.dae_event_update(e, ctx_ptr);
+                let mut dae = |e: &mut dyn SimEngine| core.dae_event_update(e, layout, ctx_ptr);
                 let init = run_initialization_with_clocks(e, sim_data, model, Some(&mut dae))?;
                 if let Some(err) = ctx.err.take() {
                     return Err(err);

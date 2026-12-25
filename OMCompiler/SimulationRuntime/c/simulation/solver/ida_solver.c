@@ -51,6 +51,7 @@
 #include "../arrayIndex.h"
 #include "dae_mode.h"
 #include "dassl.h"
+#include "discrete_changes.h"
 #include "epsilon.h"
 #include "external_input.h"
 #include "simulation/jacobian_util.h"
@@ -215,6 +216,10 @@ int ida_solver_initial(DATA* data, threadData_t *threadData,
   {
     idaData->states = (double*) malloc(idaData->N*sizeof(double));
     idaData->statesDer = (double*) calloc(idaData->N,sizeof(double));
+    idaData->eventStart.realVars = (modelica_real*) calloc(data->modelData->nVariablesReal, sizeof(modelica_real));
+    idaData->eventStart.integerVars = (modelica_integer*) calloc(data->modelData->nVariablesInteger, sizeof(modelica_integer));
+    idaData->eventStart.booleanVars = (modelica_boolean*) calloc(data->modelData->nVariablesBoolean, sizeof(modelica_boolean));
+    idaData->eventStart.stringVars = (modelica_string*) omc_alloc_interface.malloc_uncollectable(data->modelData->nVariablesString * sizeof(modelica_string));
 
     memcpy(idaData->states, data->localData[0]->realVars, sizeof(double)*data->modelData->nStates);
     // and  also algebraic vars
@@ -662,6 +667,17 @@ void ida_solver_deinitial(IDA_SOLVER *idaData)
     SUNMatDestroy(idaData->scaleMatrix);
   }
 
+  /* Free dae-mode data */
+  if (idaData->daeMode) {
+    free(idaData->states);
+    free(idaData->statesDer);
+    free(idaData->eventStart.realVars);
+    free(idaData->eventStart.integerVars);
+    free(idaData->eventStart.booleanVars);
+    omc_string_slots_release(idaData->eventStart.stringVars, idaData->userData->data->modelData->nVariablesString);
+    omc_alloc_interface.free_uncollectable(idaData->eventStart.stringVars);
+  }
+
   /* free work arrays */
   free(idaData->userData);
   free(idaData->ysave);
@@ -674,12 +690,6 @@ void ida_solver_deinitial(IDA_SOLVER *idaData)
   N_VDestroy_Serial(idaData->y_linSol);
   SUNMatDestroy(idaData->J);
   SUNLinSolFree(idaData->linSol);
-
-  /* Free dae-mode data */
-  if (idaData->daeMode) {
-    free(idaData->states);
-    free(idaData->statesDer);
-  }
 
   /* Free sensitivity-mode data */
   if (idaData->idaSmode) {
@@ -720,6 +730,11 @@ static void setDAEVarsFromIDA(DATA* data, IDA_SOLVER* idaData)
  * Handles events by reinitialize main IDA solver, initializing next step and
  * evaluate DAE residual equations.
  *
+ * The first evaluation of the discrete equations has the algebraic variables
+ * from before the event. It only gives IDACalcIC the discrete variables to use.
+ * The second evaluation starts from the same states and discrete variables, so
+ * a when-clause has its effect once.
+ *
  * @param data        Runtime data struct.
  * @param threadData  Thread data for error handling.
  * @return int        Return 0.
@@ -730,19 +745,20 @@ int ida_event_update(DATA* data, threadData_t *threadData)
   int flag;
   long nonLinIters;
   double init_h;
-
-  data->simulationInfo->needToIterate = 0 /* FALSE */;
+  modelica_boolean predictedChange;
 
   memcpy(idaData->states, data->localData[0]->realVars, sizeof(double)*data->modelData->nStates);
   getAlgebraicDAEVars(data, idaData->states + data->modelData->nStates);
   memcpy(idaData->statesDer, data->localData[0]->realVars + data->modelData->nStates, sizeof(double)*data->modelData->nStates);
 
+  copyDiscreteVars(data, &idaData->eventStart, data->localData[0]);
+
   /* update inner algebraic get new values from data */
   evaluateDAEResiduals_wrapperEventUpdate(data, threadData);
+  predictedChange = anyDiscreteChange(data);
   getAlgebraicDAEVars(data, idaData->states + data->modelData->nStates);
 
   infoStreamPrint(OMC_LOG_SOLVER, 0, "##IDA## do event update at %.15g", data->localData[0]->timeValue);
-  memcpy(idaData->states, data->localData[0]->realVars, sizeof(double)*data->modelData->nStates);
   memcpy(idaData->statesDer, data->localData[0]->realVars + data->modelData->nStates, sizeof(double)*data->modelData->nStates);
   memcpy(NV_DATA_S(idaData->y), idaData->states, idaData->N);
   memcpy(NV_DATA_S(idaData->yp), idaData->statesDer, idaData->N);
@@ -792,11 +808,16 @@ int ida_event_update(DATA* data, threadData_t *threadData)
 
   /* IDACalcIC leaves its last residual evaluation in realVars, which can be a Jacobian perturbation */
   setDAEVarsFromIDA(data, idaData);
+  copyDiscreteVars(data, data->localData[0], &idaData->eventStart);
+  data->simulationInfo->needToIterate = 0 /* FALSE */;
 
   /* update inner algebraic variables */
   evaluateDAEResiduals_wrapperEventUpdate(data, threadData);
 
-  setDAEVarsFromIDA(data, idaData);
+  /* the algebraic variables belong to a change that did not occur */
+  if (predictedChange && !anyDiscreteChange(data)) {
+    data->simulationInfo->needToIterate = 1 /* TRUE */;
+  }
 
   /* reset initial step size again to default */
   IDASetInitStep(idaData->ida_mem, 0.0);
