@@ -108,7 +108,7 @@ const UNKNOWN_MODEL_FN: &str = "fmi3-me: unknown model function";
 /// A call that ends on a trap: the `assert()` behind it goes to the logger (C's
 /// `omc_assert_fmi`), anything else to [`err_status`].
 /// [`event_update`], where `dae` (the DAE metadata of a `--daeMode` model in ODE
-/// mode) solves for `x'` and `z` after every pass of the event iteration.
+/// mode) solves for `x'` and `z` after the evaluation of every pass.
 fn event_update_ode(
     e: &mut dyn SimEngine,
     sim_data: u32,
@@ -119,8 +119,11 @@ fn event_update_ode(
 ) -> driver::Result<EventUpdate> {
     match dae {
         Some(dae) => {
-            let mut solve = |e: &mut dyn SimEngine| dae_solve_explicit(e, sim_data, layout, dae);
-            driver::event_update_dae(e, sim_data, layout, samples, time, Some(&mut solve))
+            let mut update = |e: &mut dyn SimEngine| {
+                e.call2(driver::MODEL_FN_DAE, sim_data, eval_stage::DISCRETE)?;
+                dae_solve_explicit(e, sim_data, layout, dae).map(|_| false)
+            };
+            driver::event_update_dae(e, sim_data, layout, samples, time, Some(&mut update))
         }
         None => event_update(e, sim_data, layout, samples, time),
     }

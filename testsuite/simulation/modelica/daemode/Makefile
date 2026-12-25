@@ -23,6 +23,7 @@ testDAEModeSolverMethod.mos \
 testDAEModeTimeEventTinyStep.mos \
 testDAEModeStateSetAndDummyStates.mos \
 testDAEModeCSEInit.mos \
+testDAEModeReinit.mos \
 testDAEModeColorStages.mos \
 sharedAsserts.mos \
 

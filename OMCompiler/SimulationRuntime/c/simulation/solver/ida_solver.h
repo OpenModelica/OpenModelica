@@ -112,6 +112,7 @@ typedef struct IDA_SOLVER
   long int NNZ;             /* Number of non-zero elemetes of ... */
   double *states;           /* Array of states. Only used in DAE mode, NULL otherwise */
   double *statesDer;        /* Array of state derivatives. Only used in DAE mode, NULL otherwise */
+  SIMULATION_DATA eventStart; /* Discrete variables before an event update. Only used in DAE mode */
   int daeEvalStage;         /* Stage of evaluateDAEResiduals in the residual function */
 
   /* ### ida sensitivities ### */
