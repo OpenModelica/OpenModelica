@@ -588,7 +588,7 @@ algorithm
           end for;
         end if;
         codegenFuncs := {};
-        codegenFuncs := (function runToBoolean(func=function SerializeInitBin.writeReturnBool(simCode=simCode, guid=guid, equationsOf=if Config.simCodeRustRuntime() then SOME(infoSimCode) else NONE()))) :: codegenFuncs;
+        codegenFuncs := (function runToBoolean(func=function SerializeInitBin.writeReturnBool(simCode=simCode, guid=guid, equationsOf=SOME(infoSimCode)))) :: codegenFuncs;
         if Flags.getConfigBool(Flags.TUNABLE_PARAMETERS) then
           SerializeFmuInit.writeParamDeps(simCode.paramDeps, simCode.fileNamePrefix + "_paramdeps.bin");
         elseif System.regularFileExists(simCode.fileNamePrefix + "_paramdeps.bin") then
@@ -610,7 +610,7 @@ algorithm
           generatedObjects := AvlSetString.add(generatedObjects, simCode.fileNamePrefix + str);
         end for;
 
-        codegenFuncs := (function runToStr(func=function SerializeModelInfo.serialize(code=infoSimCode, withOperations=Flags.isSet(Flags.INFO_XML_OPERATIONS)))) :: codegenFuncs;
+        codegenFuncs := (function runToStr(func=function serializeModelInfo(code=infoSimCode))) :: codegenFuncs;
 
         if Flags.getConfigBool(Flags.PARMODAUTO) then
           codegenFuncs := (function runToStr(func=function SerializeTaskSystemInfo.serializeParMod(code=simCode, withOperations=Flags.isSet(Flags.INFO_XML_OPERATIONS)))) :: codegenFuncs;
@@ -657,15 +657,7 @@ algorithm
       if Flags.getConfigBool(Flags.PARMODAUTO) then
         _ := SerializeTaskSystemInfo.serializeParMod(simCode, Flags.isSet(Flags.INFO_XML_OPERATIONS));
       end if;
-      // The runtime reads the equations from _init.bin; *_info.json is only read
-      // by the transformational debugger, so it is written only when debugging is
-      // asked for (OMEdit passes -d=infoXmlOperations when Generate Operations is on).
-      if Flags.isSet(Flags.INFO_XML_OPERATIONS) then
-        SerializeModelInfo.serialize(infoSimCode, true);
-      elseif System.regularFileExists(simCode.fileNamePrefix + "_info.json") then
-        // a previous run's, which would describe another translation
-        System.removeFile(simCode.fileNamePrefix + "_info.json");
-      end if;
+      serializeModelInfo(infoSimCode);
     then ();
 
     case "None"
@@ -886,7 +878,7 @@ protected
   String guid, modelDescriptionStr, simulationFlagsJson;
   String lsDaeManifestStr = "";
   String fmutmp, terminalsDir = "", documentationDir = "", modelIcon = "";
-  String resourcesDir, infoFile;
+  String resourcesDir;
   list<SimCode.FmiTerminal> terminals;
   // `--fmuDirectory`: an export for an OpenModelica importer, which reads the
   // model description and the artifact and nothing else.
@@ -946,14 +938,7 @@ algorithm
   // What the runtime reads, as the C export has it.
   resourcesDir := fmutmp + "/resources/";
   Util.createDirectoryTree(resourcesDir);
-  SerializeInitBin.write(simCode, "", fmu = true, fileName = resourcesDir + simCode.fileNamePrefix + "_init.bin", equationsOf = SOME(simCode));
-  SerializeFmuInit.writeParamDeps(simCode.paramDeps, resourcesDir + simCode.fileNamePrefix + "_paramdeps.bin");
-  if Flags.getConfigEnum(Flags.FMI_FILTER) <> Flags.FMI_BLACKBOX and Flags.getConfigEnum(Flags.FMI_FILTER) <> Flags.FMI_PROTECTED then
-    infoFile := SerializeModelInfo.serialize(simCode, Flags.isSet(Flags.INFO_XML_OPERATIONS));
-    if not System.copyFile(infoFile, resourcesDir + infoFile) then
-      Error.addInternalError("Failed to copy " + infoFile + " to " + resourcesDir, sourceInfo());
-    end if;
-  end if;
+  writeFMUResources(simCode, simCode, resourcesDir);
   // simulate(resimulateExecutable=) of the export in this session runs the model.
   SerializeInitBin.write(simCode, guid, equationsOf = SOME(simCode));
   CodegenWasmJit.emitFmu(simCode, simCode.fmuTargetName + ".fmu", guid, modelDescriptionStr, lsDaeManifestStr, documentationDir, terminalsDir, modelIcon, simulationFlagsJson, resourcesDir, linearModelCode(simCode));
@@ -969,7 +954,7 @@ protected function stageFMUResources
   output String fmutmp;
   output String fileNamePrefixHash;
 protected
-  String resourcesDir, dirname, newpath, newdir, fileName;
+  String resourcesDir, dirname, newpath, newdir;
 algorithm
   fileNamePrefixHash := Util.hashFileNamePrefix(simCode.fileNamePrefix);
   fmutmp := fileNamePrefixHash + ".fmutmp";
@@ -1031,19 +1016,41 @@ algorithm
     end for;
   end if;
 
-  SerializeInitBin.write(simCode, "", fmu = true, fileName = resourcesDir + simCode.fileNamePrefix + "_init.bin",
-                         equationsOf = if Config.simCodeRustRuntime() then SOME(infoSimCode) else NONE());
-  SerializeFmuInit.writeParamDeps(simCode.paramDeps, resourcesDir + simCode.fileNamePrefix + "_paramdeps.bin");
-
-  SerializeModelInfo.serialize(infoSimCode, Flags.isSet(Flags.INFO_XML_OPERATIONS));
-  // Add _info.json file to resources/ directory if neither --fmiFilter=blackBox nor --fmiFilter=protected are used
-  if Flags.getConfigEnum(Flags.FMI_FILTER) <> Flags.FMI_BLACKBOX and Flags.getConfigEnum(Flags.FMI_FILTER) <> Flags.FMI_PROTECTED then
-    fileName := simCode.fileNamePrefix + "_info.json";
-    if not System.rename(fileName, resourcesDir + fileName) then
-      Error.addInternalError("Failed to move " + simCode.fileNamePrefix + "_info.json file", sourceInfo());
-    end if;
-  end if;
+  writeFMUResources(simCode, infoSimCode, resourcesDir);
 end stageFMUResources;
+
+protected function writeFMUResources
+  "_init.bin and _paramdeps.bin of an FMU, and with -d=infoXmlOperations its
+   _info.json. The equations are left out if --fmiFilter hides variables."
+  input SimCode.SimCode simCode;
+  input SimCode.SimCode infoSimCode;
+  input String resourcesDir;
+protected
+  Integer fmiFilter = Flags.getConfigEnum(Flags.FMI_FILTER);
+  Boolean withEquations = fmiFilter <> Flags.FMI_BLACKBOX and fmiFilter <> Flags.FMI_PROTECTED;
+  String infoFile;
+algorithm
+  SerializeInitBin.write(simCode, "", fmu = true, fileName = resourcesDir + simCode.fileNamePrefix + "_init.bin",
+                         equationsOf = if withEquations then SOME(infoSimCode) else NONE());
+  SerializeFmuInit.writeParamDeps(simCode.paramDeps, resourcesDir + simCode.fileNamePrefix + "_paramdeps.bin");
+  infoFile := serializeModelInfo(infoSimCode);
+  if withEquations and infoFile <> "" and not System.rename(infoFile, resourcesDir + infoFile) then
+    Error.addInternalError("Failed to move " + infoFile + " to " + resourcesDir, sourceInfo());
+  end if;
+end writeFMUResources;
+
+protected function serializeModelInfo
+  "Writes <prefix>_info.json for the transformational debugger, with
+   -d=infoXmlOperations. Else removes one that describes another translation."
+  input SimCode.SimCode code;
+  output String fileName = "" "empty if it is not written";
+algorithm
+  if Flags.isSet(Flags.INFO_XML_OPERATIONS) then
+    fileName := SerializeModelInfo.serialize(code, withOperations = true);
+  elseif System.regularFileExists(code.fileNamePrefix + "_info.json") then
+    System.removeFile(code.fileNamePrefix + "_info.json");
+  end if;
+end serializeModelInfo;
 
 protected function finishFMUDirectory
   "Adds the icons of terminalsAndIcons/ and documentation/ to the directory of

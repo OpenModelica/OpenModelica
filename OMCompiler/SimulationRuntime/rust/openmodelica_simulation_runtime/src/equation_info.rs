@@ -1,6 +1,6 @@
 //! `modelInfoGetEquation`: the equations of `<Model>_init.bin`.
 //!
-//! What C's `simulation_info_json.c` reads from `_info.json`. Every generated
+//! As C's `simulation_info_json.c`. Every generated
 //! nonlinear residual names its iteration variables through it on an inf/nan, so
 //! the symbol has to exist for such a model to link at all; `LOG_NLS`, the
 //! homotopy path CSV and the Newton diagnostics then read the same list.
@@ -145,7 +145,7 @@ pub fn init_profiling(md: &mut MODEL_DATA) {
     md.modelDataXml.nProfileBlocks = table.n_profile_blocks as c_long;
 }
 
-/// What `+profiling` reports on, from the `_info.json` and `modelData`'s variable
+/// What `+profiling` reports on, from the init file and `modelData`'s variable
 /// arrays in C's `printModelInfo` order. `None` for a model not translated with it.
 pub fn prof_info(data: *mut DATA) -> Option<openmodelica_sim_meta::ProfInfo> {
     use openmodelica_sim_meta::{ProfEq, ProfFn, ProfInfo, ProfVar, SrcInfo};

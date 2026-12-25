@@ -280,7 +280,7 @@ pub extern "C" fn _main_initRuntimeAndSimulation(
     openmodelica_solvers::sysstat::enable(omclog::active(omclog::STATS_V) || simflags::with_flags(|f| f.nls_info));
     crate::nls::warn_once_unsupported_nls();
     // C's `modelInfoInit` under `+profiling`: the generated code indexes its block
-    // clocks past `nProfileBlocks`, which only the `_info.json` knows.
+    // clocks past `nProfileBlocks`, which only the equation table knows.
     crate::equation_info::init_profiling(md);
     let Some(rt) = crate::data::initialize(data, thread_data) else {
         return 1;

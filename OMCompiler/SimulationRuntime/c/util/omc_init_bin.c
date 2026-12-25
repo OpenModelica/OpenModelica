@@ -37,7 +37,8 @@ enum {
   SECTION_NAMES, SECTION_FILES, SECTION_POSITIONS, SECTION_POSITION_TABLE, SECTION_REALS, SECTION_INTEGERS,
   SECTION_TEXTS, SECTION_TEXT_TABLE, SECTION_ALIASES, SECTION_INPUTS, SECTION_JACOBIANS, SECTION_INDICES,
   SECTION_NONLINEAR_SYSTEMS, SECTION_LINEAR_SYSTEMS, SECTION_ZERO_CROSSINGS, SECTION_RELATIONS,
-  NUM_SECTIONS = SECTION_RELATIONS
+  SECTION_EQUATIONS, SECTION_EQUATION_REFS, SECTION_FUNCTIONS,
+  NUM_SECTIONS = SECTION_FUNCTIONS
 };
 
 typedef struct section {
@@ -414,15 +415,12 @@ static int read_events(omc_init_bin *bin, const section *s, const section *pool,
   return 0;
 }
 
-static int parse(omc_init_bin *bin)
+/* The section table, the strings and the model. */
+static int read_sections(omc_init_bin *bin, section *sections)
 {
-  section sections[NUM_SECTIONS + 1];
   const unsigned char *d = bin->data;
   uint32_t numSections, i;
-  size_t j;
-  omc_init_bin_model *m = &bin->model;
 
-  memset(sections, 0, sizeof(sections));
   if (bin->size < 8 || memcmp(d, "OMCI", 4)) {
     return fail(bin, "not an init.bin file");
   }
@@ -454,6 +452,15 @@ static int parse(omc_init_bin *bin)
   if (bin->stringsSize == 0 || bin->strings[bin->stringsSize - 1] != '\0') {
     return fail(bin, "the strings are not NUL-terminated");
   }
+  return read_model(bin, sections[SECTION_MODEL].data);
+}
+
+static int read_all(omc_init_bin *bin, section *sections)
+{
+  uint32_t i;
+  size_t j;
+  omc_init_bin_model *m = &bin->model;
+
   if (sections[SECTION_INTEGERS].size && sections[SECTION_INTEGERS].width != 4) {
     return fail(bin, "integers of %lu bytes", (unsigned long) sections[SECTION_INTEGERS].width);
   }
@@ -464,7 +471,7 @@ static int parse(omc_init_bin *bin)
   bin->literals = sections[SECTION_LITERALS].data;
   bin->numLiterals = sections[SECTION_LITERALS].size / 4;
 
-  if (read_model(bin, sections[SECTION_MODEL].data) || read_experiment(bin, sections[SECTION_EXPERIMENT].data)) {
+  if (read_experiment(bin, sections[SECTION_EXPERIMENT].data)) {
     return 1;
   }
 
@@ -514,10 +521,90 @@ static int parse(omc_init_bin *bin)
   return 0;
 }
 
-int omc_init_bin_load_file(omc_init_bin *bin, const char *fileName)
+/* The name EQUATION_REFS refers to by ref. */
+static int equation_name(omc_init_bin *bin, const char **names, size_t numNames, uint32_t ref, const char **name)
 {
+  if ((ref >> 1) >= (ref & 1 ? bin->stringsSize : numNames)) {
+    return fail(bin, "equation reference %lu out of range", (unsigned long) ref);
+  }
+  *name = ref & 1 ? bin->strings + (ref >> 1) : names[ref >> 1];
+  return 0;
+}
+
+static int read_equation_records(omc_init_bin *bin, const section *records, const section *refs, const char **names,
+                                 size_t numNames)
+{
+  size_t j, next = 0, numRefs = refs->size / 4;
+  for (j = 0; j < records->size / 20; j++) {
+    const unsigned char *p = records->data + 20 * j, *r;
+    uint32_t index = le32(p), kind = le32(p + 4), start = le32(p + 8), k;
+    omc_init_bin_equation *eq;
+    if (index >= bin->numEquations) {
+      return fail(bin, "equation %lu, expected %lu equations", (unsigned long) index, (unsigned long) bin->numEquations);
+    }
+    eq = &bin->equations[index];
+    eq->section = (uint8_t) (kind & 0xff);
+    eq->tag = (uint8_t) (kind >> 8 & 0xff);
+    eq->numDefines = le32(p + 12);
+    eq->defines = bin->equationNames + next;
+    r = indices(refs, start, eq->numDefines);
+    if (!r || eq->numDefines > numRefs - next) {
+      return fail(bin, "equation %lu: references out of range", (unsigned long) index);
+    }
+    for (k = 0; k < eq->numDefines; k++) {
+      if (equation_name(bin, names, numNames, le32(r + 4 * k), &bin->equationNames[next++])) return 1;
+    }
+  }
+  return 0;
+}
+
+static int read_equations(omc_init_bin *bin, section *sections)
+{
+  const section *records = &sections[SECTION_EQUATIONS], *refs = &sections[SECTION_EQUATION_REFS];
+  const section *functions = &sections[SECTION_FUNCTIONS];
+  const char *name = (const char *) sections[SECTION_NAMES].data, *end = name + sections[SECTION_NAMES].size;
+  size_t j, numNames = sections[SECTION_KINDS].size / 4;
+  const char **names;
+  int res = 0;
+
+  if (records->size == 0) {
+    return 0;
+  }
+  if (records->width != 20) {
+    return fail(bin, "equations of %lu bytes", (unsigned long) records->width);
+  }
+  bin->numEquations = bin->model.numberOfEquations > 0 ? (size_t) bin->model.numberOfEquations : 0;
+  bin->equations = (omc_init_bin_equation *) calloc(bin->numEquations + 1, sizeof(omc_init_bin_equation));
+  bin->equationNames = (const char **) calloc(refs->size / 4 + 1, sizeof(char *));
+  bin->numFunctions = functions->size / 4;
+  if (bin->numFunctions != (size_t) bin->model.numberOfFunctions) {
+    return fail(bin, "%lu functions, expected %ld", (unsigned long) bin->numFunctions, (long) bin->model.numberOfFunctions);
+  }
+  bin->functions = (const char **) calloc(bin->numFunctions + 1, sizeof(char *));
+  for (j = 0; j < bin->numFunctions; j++) {
+    if (string(bin, functions->data + 4 * j, &bin->functions[j])) return 1;
+  }
+
+  names = (const char **) calloc(numNames + 1, sizeof(char *));
+  for (j = 0; j < numNames && !res; j++) {
+    if (name >= end || !memchr(name, 0, end - name)) {
+      res = fail(bin, "fewer names than variables");
+    } else {
+      names[j] = name;
+      name += strlen(name) + 1;
+    }
+  }
+  res = res || read_equation_records(bin, records, refs, names, numNames);
+  free(names);
+  return res;
+}
+
+static int load(omc_init_bin *bin, const char *fileName, int (*read)(omc_init_bin*, section*))
+{
+  section sections[NUM_SECTIONS + 1];
   FILE *f;
   long size;
+  memset(sections, 0, sizeof(sections));
   memset(bin, 0, sizeof(*bin));
   f = fopen(fileName, "rb");
   if (!f) {
@@ -534,12 +621,22 @@ int omc_init_bin_load_file(omc_init_bin *bin, const char *fileName)
   }
   fclose(f);
   bin->size = (size_t) size;
-  if (parse(bin)) {
+  if (read_sections(bin, sections) || read(bin, sections)) {
     char reason[sizeof(bin->error)];
     memcpy(reason, bin->error, sizeof(reason));
     return fail(bin, "%s: %s", fileName, reason);
   }
   return 0;
+}
+
+int omc_init_bin_load_file(omc_init_bin *bin, const char *fileName)
+{
+  return load(bin, fileName, read_all);
+}
+
+int omc_init_bin_load_equations(omc_init_bin *bin, const char *fileName)
+{
+  return load(bin, fileName, read_equations);
 }
 
 void omc_init_bin_free(omc_init_bin *bin)
@@ -552,6 +649,9 @@ void omc_init_bin_free(omc_init_bin *bin)
   free(bin->linearSystems);
   free(bin->zeroCrossings);
   free(bin->relations);
+  free(bin->equations);
+  free(bin->equationNames);
+  free(bin->functions);
   memset(bin, 0, sizeof(*bin));
 }
 

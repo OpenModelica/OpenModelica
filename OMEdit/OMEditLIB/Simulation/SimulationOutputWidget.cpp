@@ -76,6 +76,11 @@ void omedit_clear_cancel();
 #endif
 }
 
+#if defined(__EMSCRIPTEN__)
+// Copies a file of the omc worker to the page MEMFS; defined in OMCProxy.cpp.
+bool omcWorkerStageFile(const char *path);
+#endif
+
 /*!
  * \class SimulationOutputTree
  * \brief A tree based structure for simulation output messages.
@@ -575,13 +580,7 @@ void SimulationOutputWidget::runWasmJitSimulation(const QString &simulationParam
     mSimulationTime = timeSimulation.captured(1).toDouble();
     updateTimes();
   }
-#if defined(__EMSCRIPTEN__)
-  // The transformational debugger ("Debug more") reads <model>_info.json from the
-  // page MEMFS. omc writes it only under -d=infoXmlOperations, and without it the
-  // messages get no link. Staged before they are written, which is when the links are made.
-  extern bool omcWorkerStageFile(const char *path);
-  mDebugInfoAvailable = omcWorkerStageFile(QString("%1/%2_info.json").arg(mSimulationOptions.getWorkingDirectory(), mSimulationOptions.getOutputFileName()).toUtf8().constData());
-#endif
+  updateDebugInfoAvailable();
   // Enable + switch to the Output tab; on the native path this is done when the
   // simulation process starts, but that code is compiled out on wasm (no QProcess),
   // so the wasm-jit path must do it here or the messages land in a disabled tab.
@@ -943,6 +942,7 @@ void SimulationOutputWidget::startSimulationAfterBuild()
  */
 void SimulationOutputWidget::runSimulationExecutable()
 {
+  updateDebugInfoAvailable();
   mpSimulationProcess = new QProcess;
   /* Ticket:4583
    * Use the OMEdit working directory so users can put their input files there.
@@ -1217,6 +1217,22 @@ void SimulationOutputWidget::simulationProcessFinishedHelper()
   emit simulationFinished();
 }
 #endif // QT_CONFIG(process)
+
+/*!
+ * \brief SimulationOutputWidget::updateDebugInfoAvailable
+ * Checks if omc wrote <model>_info.json. Call it before the messages are written,
+ * which is when their "Debug more" links are made.
+ */
+void SimulationOutputWidget::updateDebugInfoAvailable()
+{
+  const QString fileName = QString("%1/%2_info.json").arg(mSimulationOptions.getWorkingDirectory(), mSimulationOptions.getOutputFileName());
+#if defined(__EMSCRIPTEN__)
+  // The transformational debugger reads the file from the page MEMFS.
+  mDebugInfoAvailable = omcWorkerStageFile(fileName.toUtf8().constData());
+#else
+  mDebugInfoAvailable = QFile::exists(fileName);
+#endif
+}
 
 /*!
  * \brief SimulationOutputWidget::openTransformationalDebugger

@@ -3919,7 +3919,6 @@ fn model_functions(
         (c_offset!(M, resultFileName), None),
         (c_offset!(M, modelDir), Some(mi.directory.to_string())),
         (c_offset!(M, modelGUID), Some(format!("{{{guid}}}"))),
-        (c_offset!(M, modelDataXml.infoXMLData), None),
     ] {
         b.op(I::LocalGet(model_data));
         match text {
@@ -3939,9 +3938,6 @@ fn model_functions(
         b.op(I::LocalGet(null));
         b.op(Op::PtrStore(c_offset!(M, resourcesDir) as u32));
     }
-    b.op(I::LocalGet(model_data));
-    b.op(Op::CStr(format!("{file_prefix}_info.json").as_str().into()));
-    b.call("omc_model_info_file", &[VTy::Ptr, VTy::Ptr], None);
     let ranges: Vec<u8> = lst(&SimCodeCodegenUtil::discreteChangeRanges(&mi.vars).ok()?)
         .flat_map(|v| long_bytes(*v as i64))
         .collect();
@@ -3964,7 +3960,6 @@ fn model_functions(
     let testsuite = openmodelica_util::Testsuite::isRunning().ok()? as i32;
     for ((field, size), value) in [
         (field!(runTestsuite), testsuite),
-        (field!(modelDataXml.modelInfoXmlLength), 0),
         (field!(modelDataXml.nProfileBlocks), 0),
         (field!(linearizationDumpLanguage), language),
     ] {

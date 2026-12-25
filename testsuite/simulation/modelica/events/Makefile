@@ -15,7 +15,7 @@ bug4419.mos \
 ChatteringEventsTest1.mos \
 ChatteringEventsTest2.mos \
 ChatteringEventsTestXML.mos \
-WasmJitInfoJson.mos \
+InfoJsonFlag.mos \
 CheckEventsCvode.mos \
 CvodeEventAtStart.mos \
 cseOutsideNoEvent.mos \

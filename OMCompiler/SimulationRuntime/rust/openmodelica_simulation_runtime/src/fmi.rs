@@ -777,11 +777,6 @@ pub extern "C" fn setZCtol(relative_tol: c_double) {
     );
 }
 
-/// The equations of `<Model>_init.bin` are read lazily (`src/equation_info.rs`), so there is nothing
-/// to open here.
-#[unsafe(no_mangle)]
-pub extern "C" fn modelInfoInit(_xml: *mut MODEL_DATA_XML) {}
-
 unsafe extern "C" {
     fn OpenModelica_uriToFilename_impl(
         threadData: *mut threadData_t,

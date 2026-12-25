@@ -172,9 +172,9 @@ private:
   bool mIsWasmJit = false;
   bool mWasmJitSimulationSucceeded = false;
   QString mWasmJitSimulationParameters;
-  // Whether <model>_info.json is there for "Debug more". A wasm-jit run writes it
-  // only under -d=infoXmlOperations; the C target always does.
-  bool mDebugInfoAvailable = true;
+  // Whether <model>_info.json is there for "Debug more": omc writes it only under
+  // -d=infoXmlOperations.
+  bool mDebugInfoAvailable = false;
   // simulate() writes <prefix>.log itself; OMEdit must not truncate it or hold it open.
   bool mIsLogFileWrittenByOmc = false;
   QDateTime mResultFileLastModifiedDateTime;
@@ -184,6 +184,7 @@ private:
   void runSimulationExecutable();
   void writeCompilationOutput(QString output, QColor color);
   void updateTimes();
+  void updateDebugInfoAvailable();
 #if QT_CONFIG(process)
   void postCompilationProcessFinishedHelper(int exitCode, QProcess::ExitStatus exitStatus);
   void compilationProcessFinishedHelper(int exitCode, QProcess::ExitStatus exitStatus);

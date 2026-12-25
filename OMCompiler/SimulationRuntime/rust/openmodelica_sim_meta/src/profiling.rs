@@ -771,8 +771,7 @@ fn print_model_info_json(p: &Profiler, info: &ProfInfo, model: &SimMeta, result_
     let g = |v: f64| format_g(v, 6);
     let mut j = String::new();
     // C sums the blocks whose equation has no parent -- which is every block: its
-    // `readEquation` skips the `parent` field of `_info.json` and leaves the
-    // `calloc`ed zero behind.
+    // `modelInfoInit` leaves `parent` at zero.
     // `fold` from `0.0`, not `sum()`: its identity is `-0.0`, and C prints `0`.
     let total_eqs = (0..info.blocks.len())
         .map(|k| p.totals[n_fn + k].total)

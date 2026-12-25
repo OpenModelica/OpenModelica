@@ -115,7 +115,7 @@ algorithm
           (eqsName, eqsLst) := tpl;
           sectionEqs := list((eqsName, eq) for eq in SimCodeCodegenUtil.sortEqSystems(eqsLst)) :: sectionEqs;
         end for;
-        // the runtime reads the equations in the order of their indices, which do not follow the sections
+        // OMEdit reads the equations in the order of their indices, which do not follow the sections
         for sectionEq in List.sort(List.flatten(sectionEqs), compareSectionEqIndex) loop
           (eqsName, eq) := sectionEq;
           try

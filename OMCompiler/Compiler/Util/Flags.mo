@@ -363,7 +363,7 @@ constant DebugFlag DUMP_DISCRETEVARS_INFO = DEBUG_FLAG(90, "discreteinfo", EXTER
 constant DebugFlag ADDITIONAL_GRAPHVIZ_DUMP = DEBUG_FLAG(91, "graphvizDump", EXTERNAL(), false,
   "Activates additional graphviz dumps (as .dot files). It can be used in addition to one of the following flags: {dumpdaelow|dumpinitialsystems|dumpindxdae}.");
 constant DebugFlag INFO_XML_OPERATIONS = DEBUG_FLAG(92, "infoXmlOperations", EXTERNAL(), false,
-  "Enables output of the operations in the _info.xml file when translating models.");
+  "Writes the _info.json file of the transformational debugger, with the operations, when translating models.");
 constant DebugFlag DUMP_EVENTS = DEBUG_FLAG(93, "dumpEvents", EXTERNAL(), false,
   "Dumps information about the detected event functions.");
 constant DebugFlag RESOLVE_LOOPS_DUMP = DEBUG_FLAG(94, "resolveLoopsDump", EXTERNAL(), false,

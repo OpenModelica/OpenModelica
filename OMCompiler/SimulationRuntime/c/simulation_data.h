@@ -704,11 +704,12 @@ typedef struct DAEMODE_DATA
   OMC_W(void *solverData);                    /* the DAE solver, for its event update */
 } DAEMODE_DATA;
 
+struct omc_init_bin;
+
 typedef struct MODEL_DATA_XML
 {
-  OMC_W(const char *fileName);
-  OMC_W(const char *infoXMLData);
-  OMC_W(size_t modelInfoXmlLength);
+  OMC_W(const char *fileName);                /* the init file */
+  OMC_W(struct omc_init_bin *initFile);       /* what functionNames and equationInfo point into */
   OMC_W(long nFunctions);
   OMC_W(long nEquations);
   OMC_W(long nProfileBlocks);

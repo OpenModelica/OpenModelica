@@ -55,8 +55,7 @@ pub(crate) fn simulation_makefile(
                 SNL,
                 "CPPFLAGS=", join(sc.makefileParams.includes.iter(), " ", |it| Ok(it.clone()))?,
                 " /I\"$(OMHOME)/include/", Config::targetTriple()?,
-                "/omc\" /I\"$(OMHOME)/include/omc/c\" /I\"$(OMHOME)/include/omc\" /I. "
-                "/DOPENMODELICA_XML_FROM_FILE_AT_RUNTIME",
+                "/omc\" /I\"$(OMHOME)/include/omc/c\" /I\"$(OMHOME)/include/omc\" /I.",
                 when (flag(&Flags::OMC_RELOCATABLE_FUNCTIONS)?) { " /DOMC_GENERATE_RELOCATABLE_CODE" },
                 " /DOMC_MODEL_PREFIX=", model_name_prefix(sc), " /DOMC_NUM_MIXED_SYSTEMS=",
                 sc.modelInfo.varInfo.numMixedSystems, " /DOMC_NUM_LINEAR_SYSTEMS=",
@@ -209,7 +208,7 @@ pub(crate) fn simulation_makefile(
                 "CPPFLAGS=", join(sc.makefileParams.includes.iter(), " ", |it| Ok(it.clone()))?, " -I\"",
                 &sc.makefileParams.omhome, "/include/", Config::targetTriple()?, "/omc\" -I\"",
                 &sc.makefileParams.omhome, "/include/omc/c\" -I\"", &sc.makefileParams.omhome,
-                "/include/omc\" -I. -DOPENMODELICA_XML_FROM_FILE_AT_RUNTIME",
+                "/include/omc\" -I.",
                 when (flag(&Flags::OMC_RELOCATABLE_FUNCTIONS)?) { " -DOMC_GENERATE_RELOCATABLE_CODE" },
                 " -DOMC_MODEL_PREFIX=", model_name_prefix(sc), " -DOMC_NUM_MIXED_SYSTEMS=",
                 sc.modelInfo.varInfo.numMixedSystems, " -DOMC_NUM_LINEAR_SYSTEMS=",

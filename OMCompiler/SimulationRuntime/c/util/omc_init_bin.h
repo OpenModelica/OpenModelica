@@ -132,10 +132,11 @@
  *                     equations it occurs in at start in INDICES.
  *  22 RELATIONS       strings: the descriptions of the relations.
  *  23 EQUATIONS       {u32 index, u32 section + 256*tag, u32 start, u32 numDefines,
- *                     u32 numUses}: an equation as _info.json describes it, for
- *                     the Rust runtime. The variables it defines, then those it
- *                     uses, are at start in EQUATION_REFS. The codes of section
- *                     and tag are in SerializeInitBin.mo.
+ *                     u32 numUses}: an equation as _info.json describes it.
+ *                     The variables it defines, then those it uses, are at
+ *                     start in EQUATION_REFS. See omc_init_bin_equation_section
+ *                     and omc_init_bin_equation_tag. An FMU whose --fmiFilter
+ *                     hides variables has no equations and functions.
  *  24 EQUATION_REFS   u32: twice the position of a variable in KINDS, or twice
  *                     the offset of a name in STRINGS plus one.
  *  25 FUNCTIONS       strings: the names of the functions.
@@ -200,6 +201,19 @@ enum omc_init_bin_flag {
   OMC_INIT_BIN_ARRAY = 256,
   OMC_INIT_BIN_USE_NOMINAL = 512,
   OMC_INIT_BIN_START_FROM_EQUATION = 1024
+};
+
+enum omc_init_bin_equation_section {
+  OMC_INIT_BIN_SECTION_INITIAL = 1, OMC_INIT_BIN_SECTION_INITIAL_LAMBDA0, OMC_INIT_BIN_SECTION_REMOVED_INITIAL,
+  OMC_INIT_BIN_SECTION_REGULAR, OMC_INIT_BIN_SECTION_SYNCHRONOUS, OMC_INIT_BIN_SECTION_START,
+  OMC_INIT_BIN_SECTION_NOMINAL, OMC_INIT_BIN_SECTION_MIN, OMC_INIT_BIN_SECTION_MAX, OMC_INIT_BIN_SECTION_PARAMETER,
+  OMC_INIT_BIN_SECTION_ASSERTIONS, OMC_INIT_BIN_SECTION_RESIDUALS, OMC_INIT_BIN_SECTION_JACOBIAN
+};
+
+enum omc_init_bin_equation_tag {
+  OMC_INIT_BIN_TAG_RESIDUAL = 1, OMC_INIT_BIN_TAG_ASSIGN, OMC_INIT_BIN_TAG_TORN, OMC_INIT_BIN_TAG_JACOBIAN,
+  OMC_INIT_BIN_TAG_SYSTEM, OMC_INIT_BIN_TAG_TORN_SYSTEM, OMC_INIT_BIN_TAG_ALGORITHM, OMC_INIT_BIN_TAG_IF,
+  OMC_INIT_BIN_TAG_CONTAINER, OMC_INIT_BIN_TAG_WHEN, OMC_INIT_BIN_TAG_ALIAS
 };
 
 typedef struct omc_init_bin_values {
@@ -274,6 +288,13 @@ typedef struct omc_init_bin_event {
   const unsigned char *equations;
 } omc_init_bin_event;
 
+/* section and tag are 0 for an equation that is not in the file. */
+typedef struct omc_init_bin_equation {
+  const char **defines;
+  uint32_t numDefines;
+  uint8_t section, tag;
+} omc_init_bin_equation;
+
 typedef struct omc_init_bin {
   unsigned char *data;
   size_t size;
@@ -289,6 +310,10 @@ typedef struct omc_init_bin {
   omc_init_bin_system *nonlinearSystems, *linearSystems;
   size_t numZeroCrossings, numRelations;
   omc_init_bin_event *zeroCrossings, *relations;
+  /* by equation index, only from omc_init_bin_load_equations */
+  size_t numEquations, numFunctions;
+  omc_init_bin_equation *equations;
+  const char **equationNames, **functions;
   /* the first variable of each class type, and their number */
   size_t classStart[OMC_INIT_BIN_NUM_CLASS_TYPES];
   size_t classCount[OMC_INIT_BIN_NUM_CLASS_TYPES];
@@ -301,6 +326,8 @@ typedef struct omc_init_bin {
 /* Return 0 on success, else non-zero with the reason in bin->error. Strings
  * point into bin->data, which stays valid until omc_init_bin_free. */
 int omc_init_bin_load_file(omc_init_bin *bin, const char *fileName);
+/* Only the model, the equations and the functions. */
+int omc_init_bin_load_equations(omc_init_bin *bin, const char *fileName);
 void omc_init_bin_free(omc_init_bin *bin);
 
 double omc_init_bin_real(const omc_init_bin *bin, size_t index);
