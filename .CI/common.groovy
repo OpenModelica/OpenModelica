@@ -975,29 +975,33 @@ void nightlyCheckArtifacts(Map t) {
     esac
   """
   if (t.multiarch) {
-    nightlyCheckFloor(nightlyInstallDir(t.name), t.floor)
+    nightlyCheckFloor(t, t.floor)
   }
 }
 
-// Every versioned glibc and libstdc++ reference in a tree, against a floor of
-// nightlyTarget. A stage that silently moved to a newer image would otherwise
+// Every versioned glibc and libstdc++ reference in the tree of t, against a floor
+// of nightlyTarget. A stage that silently moved to a newer image would otherwise
 // ship a distribution that dies with "version `GLIBC_2.39' not found" on the
 // machines it is built for.
 // Only over real ELF: bin/OMSimulator is a Python wrapper and the wasi sysroot's
 // .so are linker scripts, and a reader exiting non-zero on one of those takes
 // the pipeline down under `pipefail`. readelf also reads a foreign architecture.
-void nightlyCheckFloor(String tree, Map floor) {
+// The FMU libraries of the other targets (addNightlyFmuLibs) have their own floor.
+void nightlyCheckFloor(Map t, Map floor) {
+  String tree = nightlyInstallDir(t.name)
+  String machine = [x86_64: '3e00', aarch64: 'b700'][t.arch]
   String checks = floor.collect { k, v -> "check ${k} ${v}" }.join('\n')
   sh """#!/bin/bash
     set -euo pipefail
     elfs=()
     while read -r f; do
-      if [ "\$(od -An -tx1 -N4 "\$f" | tr -d ' \\n')" = 7f454c46 ]; then
+      head=\$(od -An -tx1 -N20 "\$f" | tr -d ' \\n')
+      if [ "\${head:0:8}\${head:36:4}" = 7f454c46${machine} ]; then
         elfs+=("\$f")
       fi
     done < <(find ${tree}/bin ${tree}/lib -type f \\( -name '*.so' -o -name '*.so.*' -o -perm -u+x \\))
     if [ \${#elfs[@]} = 0 ]; then
-      echo "ERROR: no ELF files under ${tree}" >&2
+      echo "ERROR: no ${t.arch} ELF files under ${tree}" >&2
       exit 1
     fi
     versions=\$(readelf -V "\${elfs[@]}" | grep -o -E '(GLIBC|GLIBCXX|CXXABI)_[0-9][0-9.]*' | sort -u)
@@ -1535,7 +1539,7 @@ void deployRustNightlyLinux(Map t, String qtPrefix, Map floor) {
   // agent and nowhere on a user's machine, and several of the libraries omc
   // links are not standard on a target either.
   sh "TRIPLE=${t.multiarch} .CI/scripts/linux-deploy.sh ${tree} ${qtPrefix}"
-  nightlyCheckFloor(tree, floor)
+  nightlyCheckFloor(t, floor)
 }
 
 // Stage 6: the CLI zip and the .deb packages on a bare distribution newer
