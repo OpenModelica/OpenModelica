@@ -87,6 +87,7 @@ typedef struct IDA_SOLVER
   double *ypsave;
   double *delta_hh;
   COLOR_COLUMNS *colorColumns;    /* of the colored numerical Jacobian, allocated on demand */
+  ODE_COLORS *odeColors;          /* allocated with colorColumns */
   N_Vector newdelta;
 
   /* ### ida internal data ### */

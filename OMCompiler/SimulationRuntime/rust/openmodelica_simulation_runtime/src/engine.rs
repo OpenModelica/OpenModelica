@@ -115,6 +115,8 @@ pub struct CEngine {
     pub keep_params: bool,
     /// gbode's `evalSelectionFast` over `modelData->dag`.
     eval_sel: Option<crate::support::EvalSelection>,
+    /// `Some(None)`: all equations are evaluated for each color.
+    ode_colors: Option<Option<crate::support::OdeColors>>,
     /// Where the driver's relation mode and open region live, which every model
     /// call reads; null for one the region map converts.
     words: Option<(*const i32, *const i32)>,
@@ -129,6 +131,7 @@ impl CEngine {
             stage: error_stage::SIMULATION,
             keep_params: false,
             eval_sel: None,
+            ode_colors: None,
             words: None,
             assert_stream: None,
         }
@@ -387,6 +390,45 @@ impl SimEngine for CEngine {
             _ => core::ptr::null_mut(),
         };
         self.rt.info().evalSelection = sel;
+    }
+
+    fn start_ode_colors(&mut self, colors: &[Vec<u32>], t: f64, states: &[f64]) -> bool {
+        let rt = &self.rt;
+        let colors = self.ode_colors.get_or_insert_with(|| {
+            let md = unsafe { &mut *(*rt.data).modelData };
+            if md.dag.is_null()
+                && let Some(f) = rt.callbacks().getDAG_ODE
+            {
+                unsafe { f(rt.data, rt.thread_data) };
+            }
+            crate::support::OdeColors::new(md, colors)
+        });
+        let Some(colors) = colors else { return false };
+        let vars = rt.local(0);
+        if vars.timeValue != t || unsafe { core::slice::from_raw_parts(vars.realVars, states.len()) } != states {
+            return false;
+        }
+        colors.save(vars);
+        true
+    }
+
+    fn select_ode_color(&mut self, color: usize) {
+        let Some(Some(colors)) = self.ode_colors.as_mut() else {
+            return;
+        };
+        if color > 0 {
+            colors.restore(self.rt.local(0));
+        }
+        self.rt.info().evalSelection = colors.selection(color);
+    }
+
+    fn end_ode_colors(&mut self) {
+        if !self.rt.info().evalSelection.is_null()
+            && let Some(Some(colors)) = &self.ode_colors
+        {
+            colors.restore(self.rt.local(0));
+            self.rt.info().evalSelection = core::ptr::null_mut();
+        }
     }
 
     /// The per-system statistics `LOG_STATS_V` renders, measured where the systems

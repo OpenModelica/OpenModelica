@@ -6,16 +6,18 @@ use super::prelude::*;
 pub(crate) fn eval_dag_function(w: &mut W, signature: &str, target: &str, dag: &Option<U::EvalDag>) -> Result<()> {
     wr!(w; "void ", signature, "\n" "{\n");
     if let Some(dag) = dag {
-        for (name, values) in [
-            ("rowEq", &dag.row_eq),
-            ("depIndex", &dag.dep_index),
-            ("eqDep", &dag.eq_dep),
-        ] {
-            let values = if values.is_empty() { &vec![0] } else { values };
-            wr!(w; "  static const int ", name, "[] = {", join(values.iter(), ", ", |value| Ok(istr(*value)))?, "};\n");
+        let mut args = cat!(dag.dep_index.len() - 1);
+        for (name, values) in dag.arrays() {
+            if values.is_empty() {
+                args.push_str(", NULL");
+                continue;
+            }
+            let list = join(values.iter(), ", ", |value| Ok(istr(*value)))?;
+            wr!(w; "  static const int ", name, "[] = {", list, "};\n");
+            args.push_str(", ");
+            args.push_str(name);
         }
-        let n_eqs = dag.dep_index.len() - 1;
-        wr!(w; "  ", target, " = allocEvalDAG(", n_eqs, ", rowEq, depIndex, eqDep);\n");
+        wr!(w; "  ", target, " = allocEvalDAG(", &args, ");\n");
     }
     w.lit("}");
     Ok(())

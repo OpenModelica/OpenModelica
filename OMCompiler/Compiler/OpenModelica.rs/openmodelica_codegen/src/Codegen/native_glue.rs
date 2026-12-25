@@ -643,14 +643,15 @@ fn emit_eval_dag(b: &mut Body, field: usize, dag: &Option<openmodelica_codegen_u
         return;
     };
     b.op(Op::CSize(dag.dep_index.len() as u32 - 1));
-    for values in [&dag.row_eq, &dag.dep_index, &dag.eq_dep] {
-        b.op(Op::CInts(if values.is_empty() {
-            [0].into()
+    let null = b.local(VTy::Ptr);
+    for (_, values) in dag.arrays() {
+        b.op(if values.is_empty() {
+            Op::from(I::LocalGet(null))
         } else {
-            values.clone().into()
-        }));
+            Op::CInts(values.clone().into())
+        });
     }
-    b.call("allocEvalDAG", &[VTy::Ptr; 4], Some(VTy::Ptr));
+    b.call("allocEvalDAG", &[VTy::Ptr; 7], Some(VTy::Ptr));
     b.op(Op::PtrStore(field as u32));
 }
 
