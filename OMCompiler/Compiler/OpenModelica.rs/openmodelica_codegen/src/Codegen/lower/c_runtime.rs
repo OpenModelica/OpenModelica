@@ -872,7 +872,7 @@ pub(super) fn tsub_output(
 
 /// An `if` whose condition almost never holds: the `nop` in front marks it, as
 /// `errors::emit_unlikely_if` does for a wasm module.
-fn emit_unlikely_if(ctx: &mut FnCtx, bt: we::BlockType) {
+pub(super) fn emit_unlikely_if(ctx: &mut FnCtx, bt: we::BlockType) {
     ctx.emit(we::Instruction::Nop);
     ctx.emit(we::Instruction::If(bt));
 }

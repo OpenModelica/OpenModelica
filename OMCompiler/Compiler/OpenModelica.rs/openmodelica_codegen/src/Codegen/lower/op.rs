@@ -94,6 +94,26 @@ impl CFn {
     }
 }
 
+/// The `base_array_t` of a constant array, which owns nothing.
+#[derive(Debug, PartialEq, Eq, Hash)]
+pub(crate) struct CArray {
+    pub(crate) ndims: u32,
+    /// The block of the sizes, which starts with its reference count.
+    pub(crate) sizes: Arc<[u8]>,
+    pub(crate) data: Arc<[u8]>,
+}
+
+impl CArray {
+    /// The addresses in the struct: their offset, the constant bytes that they
+    /// point into, and where.
+    pub(crate) fn addresses(&self) -> [(u32, &Arc<[u8]>, u32); 2] {
+        [
+            (c_arrays::dim_size_off(), &self.sizes, c_layout::ptr_size()),
+            (c_arrays::data_off(), &self.data, 0),
+        ]
+    }
+}
+
 #[derive(Clone, Debug)]
 pub(crate) enum Op {
     Wasm(we::Instruction<'static>),
@@ -111,6 +131,8 @@ pub(crate) enum Op {
     CInts(Arc<[i32]>),
     /// Push the address of constant bytes, aligned to 8.
     CConst(Arc<[u8]>),
+    /// Push the address of a constant `base_array_t`.
+    CArray(Arc<CArray>),
     /// Push the address of a variable of the C runtime.
     CSymbol(&'static str),
     /// Push the address of the constant with this name.

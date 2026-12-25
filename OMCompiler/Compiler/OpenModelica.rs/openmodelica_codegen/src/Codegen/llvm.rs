@@ -25,7 +25,7 @@ use metamodelica::Result;
 
 use super::clif::{ParamPass, ResultPass, c_abi, read_before_write};
 use super::native::{Def, Field};
-use crate::Codegen::lower::{BUILTINS, CFn, HashMap, Op, VTy};
+use crate::Codegen::lower::{BUILTINS, CArray, CFn, HashMap, Op, VTy};
 
 const UNSUPPORTED: &str = "Codegen: operation not lowered to LLVM";
 const BAD_TYPE: &str = "Codegen: operand type not lowered to LLVM";
@@ -67,6 +67,7 @@ pub(crate) struct LlvmModule {
     t: Types,
     /// Constant data by content.
     data: HashMap<Vec<u8>, LLVMValueRef>,
+    arrays: HashMap<std::sync::Arc<CArray>, LLVMValueRef>,
     /// `Op::CStatic` data by number.
     statics: HashMap<u32, LLVMValueRef>,
     intrinsics: HashMap<&'static str, (LLVMValueRef, LLVMTypeRef)>,
@@ -420,6 +421,7 @@ impl LlvmModule {
                 tm,
                 t,
                 data: HashMap::default(),
+                arrays: HashMap::default(),
                 statics: HashMap::default(),
                 intrinsics: HashMap::default(),
                 opt: machine.opt,
@@ -595,6 +597,30 @@ impl LlvmModule {
             LLVMSetUnnamedAddress(g, LLVMUnnamedAddr::LLVMGlobalUnnamedAddr);
             LLVMSetAlignment(g, align);
             self.data.insert(bytes.to_vec(), g);
+            g
+        }
+    }
+
+    /// The read-only `base_array_t` of a constant array, made once for a module.
+    fn array(&mut self, a: &std::sync::Arc<CArray>) -> LLVMValueRef {
+        if let Some(g) = self.arrays.get(a) {
+            return *g;
+        }
+        let [sizes, data] = a.addresses().map(|(_, bytes, at)| unsafe {
+            let mut at = [LLVMConstInt(self.t.i64, u64::from(at), 0)];
+            LLVMConstInBoundsGEP2(self.t.i8, self.constant(bytes, 8), at.as_mut_ptr(), 1)
+        });
+        unsafe {
+            let int = |v: u32| LLVMConstInt(self.t.i32, u64::from(v), 0);
+            let mut fields = [int(a.ndims), sizes, data, int(0), int(0)];
+            let init = LLVMConstStructInContext(self.ctx, fields.as_mut_ptr(), fields.len() as c_uint, 0);
+            let g = LLVMAddGlobal(self.module, LLVMTypeOf(init), NONAME);
+            LLVMSetInitializer(g, init);
+            LLVMSetGlobalConstant(g, 1);
+            LLVMSetLinkage(g, LLVMLinkage::LLVMPrivateLinkage);
+            LLVMSetUnnamedAddress(g, LLVMUnnamedAddr::LLVMGlobalUnnamedAddr);
+            LLVMSetAlignment(g, 8);
+            self.arrays.insert(a.clone(), g);
             g
         }
     }
@@ -1436,6 +1462,10 @@ impl Translator<'_> {
             }
             Op::CConst(bytes) => {
                 let g = self.m.constant(bytes, 8);
+                return self.push(g);
+            }
+            Op::CArray(a) => {
+                let g = self.m.array(a);
                 return self.push(g);
             }
             Op::CSymbol(name) => {
