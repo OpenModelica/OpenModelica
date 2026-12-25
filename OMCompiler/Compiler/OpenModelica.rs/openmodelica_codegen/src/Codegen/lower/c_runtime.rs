@@ -1318,6 +1318,25 @@ pub(super) fn emit_assert_message(ctx: &mut FnCtx, msg: &str) -> Result<()> {
     Ok(())
 }
 
+/// `omc_assert_warning_done(threadData, &site)`: whether this instance (its
+/// threadData) already warned at the warning assert of `site`.
+fn emit_warning_done(ctx: &mut FnCtx, site: u32) {
+    ctx.emit_thread_data();
+    ctx.emit(Op::CStatic(site));
+    ctx.emit(runtime_call(
+        "omc_assert_warning_done",
+        &[VTy::Ptr, VTy::Ptr],
+        Some(VTy::I32),
+    ));
+}
+
+/// `omc_assert_warning_set_done(threadData, &site)`.
+fn emit_warning_set_done(ctx: &mut FnCtx, site: u32) {
+    ctx.emit_thread_data();
+    ctx.emit(Op::CStatic(site));
+    ctx.emit(runtime_call("omc_assert_warning_set_done", &[VTy::Ptr, VTy::Ptr], None));
+}
+
 /// `omc_assert_equation` (util/omc_error.h).
 pub(super) fn emit_assert(
     ctx: &mut FnCtx,
@@ -1331,8 +1350,7 @@ pub(super) fn emit_assert(
     let never_held = ctx.sim()?.when_body && !warning;
     let triggered = warning.then(|| ASSERT_SITES.fetch_add(1, std::sync::atomic::Ordering::Relaxed));
     if let Some(n) = triggered {
-        ctx.emit(Op::CStatic(n));
-        ctx.emit(I::I32Load(mem_arg(0, 2)));
+        emit_warning_done(ctx, n);
         ctx.emit(I::I32Eqz);
         ctx.emit(I::If(we::BlockType::Empty));
     }
@@ -1419,11 +1437,7 @@ pub(super) fn emit_assert(
     ctx.emit(runtime_call("omc_assert_equation", PARAMS, None));
     release_string(ctx, message);
     match triggered {
-        Some(n) => {
-            ctx.emit(Op::CStatic(n));
-            ctx.emit(I::I32Const(1));
-            ctx.emit(I::I32Store(mem_arg(0, 2)));
-        }
+        Some(n) => emit_warning_set_done(ctx, n),
         // A violated assert leaves the equation, as `OMC_ERROR_CHECK` does.
         None => ctx.emit_error_check(),
     }
@@ -1450,8 +1464,7 @@ pub(super) fn emit_function_assert(
     let warning = matches!(level, DAE::Exp::ENUM_LITERAL { index: 1, .. });
     let triggered = warning.then(|| ASSERT_SITES.fetch_add(1, std::sync::atomic::Ordering::Relaxed));
     if let Some(n) = triggered {
-        ctx.emit(Op::CStatic(n));
-        ctx.emit(I::I32Load(mem_arg(0, 2)));
+        emit_warning_done(ctx, n);
         ctx.emit(I::I32Eqz);
         ctx.emit(I::If(we::BlockType::Empty));
     }
@@ -1538,11 +1551,7 @@ pub(super) fn emit_function_assert(
     ctx.emit(runtime_call("omc_assert_in_function", PARAMS, None));
     release_string(ctx, message);
     match triggered {
-        Some(n) => {
-            ctx.emit(Op::CStatic(n));
-            ctx.emit(I::I32Const(1));
-            ctx.emit(I::I32Store(mem_arg(0, 2)));
-        }
+        Some(n) => emit_warning_set_done(ctx, n),
         None => ctx.emit_error_check(),
     }
     ctx.emit(I::End);

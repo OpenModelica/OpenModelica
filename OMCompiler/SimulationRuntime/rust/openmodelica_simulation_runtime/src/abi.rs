@@ -965,6 +965,7 @@ pub struct threadData_t {
     pub errorState: c_int,
     pub externalJumpBuffer: *mut c_void,
     pub solveFlagsIndex: c_int,
+    pub assertWarnings: *mut c_void,
 }
 
 pub type sim_fn = Option<unsafe extern "C" fn(*mut DATA, *mut threadData_t) -> c_int>;
