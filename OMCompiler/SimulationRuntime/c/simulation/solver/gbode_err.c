@@ -27,6 +27,7 @@
 
 #include "gbode_err.h"
 #include "gbode_internal_nls.h"
+#include "util/omc_lapack.h"
 
 #include <float.h>
 #include <math.h>
@@ -37,26 +38,6 @@ static const double DBL_ONE = 1.0;
 static const double DBL_MINUS_ONE = -1.0;
 static const int INT_ONE = 1;
 static const char CHAR_NO_TRANS = 'N';
-
-/* y := a * x + y */
-extern void daxpy_(const int *n,
-                   const double *alpha,
-                   const double *x, const int *incX,
-                   double *y, const int *incY);
-
-/* y := alpha * A * x + beta * y */
-extern void dgemv_(const char *trans,
-                   const int *m,
-                   const int *n,
-                   const double *alpha, const double *A, const int *ldA,
-                   const double *x, const int *incX,
-                   const double *beta, double *y, const int *incY
-);
-
-/* x := alpha * x */
-extern void dscal_(const int *n,
-                   const double *alpha,
-                   double *x, const int *incX);
 
 static inline void setErrorEstimatorOrder(GB_ERROR_CONTEXT *context, int order)
 {

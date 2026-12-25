@@ -26,12 +26,7 @@
  */
 
 #include "jacobian_analysis.h"
-
-// LAPACK dense SVD routine
-extern void dgesvd_(char *jobu, char *jobvt, int *m, int *n,
-                    modelica_real *a, int *lda, modelica_real *s,
-                    modelica_real *u, int *ldu, modelica_real *vt, int *ldvt,
-                    modelica_real *work, int *lwork, int *info);
+#include "../../util/omc_lapack.h"
 
 // cmp for sorting singular vectors by magnitude
 static int cmp_fabs_desc(const void *a, const void *b)

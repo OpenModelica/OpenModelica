@@ -40,24 +40,10 @@
 #include <string.h>
 
 #include "util/omc_error.h"
+#include "util/omc_lapack.h"
 #include "omc_math.h"
 #include "util/simulation_options.h"
 #include "simulation/options.h"
-
-/* y := alpha * A * x + beta * y */
-extern void dgemv_(const char *trans,
-                   const int *m,
-                   const int *n,
-                   const double *alpha, const double *A, const int *ldA,
-                   const double *x, const int *incX,
-                   const double *beta, double *y, const int *incY
-);
-
-/* y := a * x + y */
-extern void daxpy_(const int *n,
-                   const double *alpha,
-                   const double *x, const int *incX,
-                   double *y, const int *incY);
 
 static const double DBL_ZERO = 0.0;
 static const double DBL_ONE = 1.0;
