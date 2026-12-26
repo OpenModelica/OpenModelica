@@ -25,4 +25,6 @@ end C;
 //   Real a.x(start = 2.0) = 3.0;
 //   Real a.y(start = 1.0);
 // end C;
+// [flattening/modelica/scodeinst/redeclare4.mo:16:23-16:24:writable] Warning: The modifier y has no value and is ignored.
+//
 // endResult

@@ -1606,6 +1606,11 @@ algorithm
           smod := translateMod(arg.modification, SCodeUtil.boolFinal(arg.finalPrefix),
             translateEach(arg.eachPrefix), arg.comment, arg.info);
 
+          // Keep x(start), the frontend gives a warning for it.
+          if SCodeUtil.isEmptyMod(smod) and not keepEmpty then
+            smod := SCode.MOD(SCode.NOT_FINAL(), SCode.NOT_EACH(), {}, NONE(), NONE(), arg.info);
+          end if;
+
           if not SCodeUtil.isEmptyMod(smod) or keepEmpty then
             sub := translateSub(arg.path, smod, arg.info);
             subMods := sub :: subMods;

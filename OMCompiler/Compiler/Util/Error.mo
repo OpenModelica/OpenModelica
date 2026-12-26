@@ -1038,6 +1038,8 @@ public constant ErrorTypes.Message CONT_CLOCKED_PARTITION_CONFLICT_EQ = ErrorTyp
   "Equation belongs to clocked and continuous partitions.");
 public constant ErrorTypes.Message CLOCK_SOLVERMETHOD = ErrorTypes.MESSAGE(568, ErrorTypes.TRANSLATION(), ErrorTypes.WARNING(),
   "Applying clock solverMethod %s instead of specified %s. Supported are: ImplicitEuler, SemiImplicitEuler, ExplicitEuler and ImplicitTrapezoid.");
+public constant ErrorTypes.Message MODIFIER_WITHOUT_VALUE = ErrorTypes.MESSAGE(647, ErrorTypes.TRANSLATION(), ErrorTypes.WARNING(),
+  "The modifier %s has no value and is ignored.");
 public constant ErrorTypes.Message INVALID_CLOCK_EQUATION = ErrorTypes.MESSAGE(569, ErrorTypes.TRANSLATION(), ErrorTypes.ERROR(),
   "Invalid form of clock equation");
 public constant ErrorTypes.Message SUBCLOCK_CONFLICT = ErrorTypes.MESSAGE(570, ErrorTypes.TRANSLATION(), ErrorTypes.ERROR(),
