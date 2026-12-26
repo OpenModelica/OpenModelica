@@ -343,6 +343,9 @@ algorithm
 
     Absyn.CREF_IDENT(name = old_id, subscripts = {}) := oldName;
     Absyn.CREF_IDENT(name = new_id, subscripts = {}) := newName;
+    if old_id <> new_id then
+      NFApi.checkNameUnused(AbsynUtil.suffixPath(classPath, new_id), program);
+    end if;
     (program, paths) := NFApi.renameComponent(classPath, old_id, new_id, program);
   else
   end try;
@@ -368,6 +371,9 @@ algorithm
     end if;
 
     cl := ProgramUtil.getPathedClassInProgram(classPath, program);
+    if not AbsynUtil.crefEqual(oldName, newName) then
+      NFApi.checkNameUnused(AbsynUtil.suffixPath(classPath, AbsynUtil.crefFirstIdent(newName)), program);
+    end if;
     cl := renameComponentInClass(cl, oldName, newName);
     w := ProgramUtil.buildWithin(AbsynUtil.makeFullyQualified(classPath));
     program := ProgramUtil.updateProgram(Absyn.PROGRAM({cl}, w), program);
@@ -3469,6 +3475,7 @@ algorithm
     cdef as Absyn.CLASS(info=SOURCEINFO(fileName=filename)) :=
       ProgramUtil.getPathedClassInProgram(classPath, program);
     info := SOURCEINFO(filename, false, 0, 0, 0, 0, 0.0);
+    NFApi.checkNameUnused(AbsynUtil.suffixPath(classPath, componentName), program);
 
     annotation_ := InteractiveUtil.makeCommentFromArgs(commentExp, annotationExp);
     modification := InteractiveUtil.makeModifierFromArgs(bindingExp, modifier, info);

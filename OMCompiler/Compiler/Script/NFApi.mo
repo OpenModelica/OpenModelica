@@ -1092,6 +1092,28 @@ algorithm
 end updateMovedClassPaths;
 
 public
+function checkNameUnused
+  "Fails with an error if there already is an element with the given path."
+  input Absyn.Path path;
+  input Absyn.Program program;
+protected
+  String name = AbsynUtil.pathLastIdent(path);
+  Absyn.Class cls;
+algorithm
+  if AbsynUtil.pathIsIdent(AbsynUtil.makeNotFullyQualified(path)) then
+    if List.any(program.classes, function AbsynUtil.isClassNamed(inName = name)) then
+      Error.addMessage(Error.DOUBLE_DECLARATION_OF_ELEMENTS, {name});
+      fail();
+    end if;
+  else
+    cls := ProgramUtil.getPathedClassInProgram(AbsynUtil.stripLast(path), program);
+    if List.any(AbsynUtil.getElementItemsInClass(cls), function AbsynUtil.isElementItemNamed(name = name)) then
+      Error.addSourceMessage(Error.DOUBLE_DECLARATION_OF_ELEMENTS, {name}, cls.info);
+      fail();
+    end if;
+  end if;
+end checkNameUnused;
+
 function renameClass
   "Renames a class and updates the references to it in the classes that are
    not read-only. Returns the new path of the class followed by the classes
@@ -1101,7 +1123,7 @@ function renameClass
   input output Absyn.Program program;
         output list<Absyn.Path> changedClasses = {};
 protected
-  Absyn.Path old_path;
+  Absyn.Path old_path, new_path;
   Absyn.Class cls;
   InstNode top, node;
   RenameData data;
@@ -1113,8 +1135,13 @@ algorithm
     return;
   end if;
 
+  new_path := AbsynUtil.pathSetLastIdent(old_path, AbsynUtil.pathFirstIdent(newName));
+
   try
     cls := ProgramUtil.getPathedClassInProgram(old_path, program);
+    if not AbsynUtil.pathEqual(old_path, new_path) then
+      checkNameUnused(new_path, program);
+    end if;
   else
     return;
   end try;
@@ -1130,7 +1157,7 @@ algorithm
   try
     (_, top) := NFInstanceAPI.mkTop(program, scodeFor(program), AbsynUtil.pathString(old_path));
     node := lookupExpandedPath(AbsynUtil.makeFullyQualified(old_path), top);
-    data := RenameData.RENAME_DATA(old_path, AbsynUtil.pathSetLastIdent(old_path, AbsynUtil.pathFirstIdent(newName)),
+    data := RenameData.RENAME_DATA(old_path, new_path,
       AbsynUtil.pathLastIdent(old_path), AbsynUtil.pathFirstIdent(newName), false, InstNode.definition(node), top,
       Pointer.create(0), Pointer.create(false), Pointer.create({}));
     (program, changedClasses) := renameInProgram(program, data);

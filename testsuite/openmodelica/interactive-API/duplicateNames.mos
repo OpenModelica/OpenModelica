@@ -1,0 +1,80 @@
+// name:     duplicateNames
+// keywords: addComponent, renameComponent, renameClass
+// status:   correct
+//
+// The API functions do not make two elements with the same name in a class,
+// MLS 3.7 section 4.2.
+
+loadString("
+package P
+  model M
+    Real a;
+    model N
+    end N;
+    Real b = a;
+  protected
+    Integer p;
+  end M;
+
+  model K
+  end K;
+end P;
+"); getErrorString();
+addComponent(a, Real, P.M); getErrorString();
+addComponent(p, Real, P.M); getErrorString();
+addComponent(N, Real, P.M); getErrorString();
+addComponent(c, Real, P.M); getErrorString();
+renameComponentInClass(P.M, b, a); getErrorString();
+renameComponent(P.M, b, a); getErrorString();
+renameComponentInClass(P.M, b, b); getErrorString();
+renameComponent(P.M, b, d); getErrorString();
+renameClass(P.M, K); getErrorString();
+renameClass(P.M, L); getErrorString();
+list(P);
+
+// Result:
+// true
+// ""
+// false
+// "[<interactive>:3:3-10:8:writable] Error: An element with name a is already declared in this scope.
+// "
+// false
+// "[<interactive>:3:3-10:8:writable] Error: An element with name p is already declared in this scope.
+// "
+// false
+// "[<interactive>:3:3-10:8:writable] Error: An element with name N is already declared in this scope.
+// "
+// true
+// ""
+// false
+// "[<interactive>:3:3-10:8:writable] Error: An element with name a is already declared in this scope.
+// "
+// false
+// "[<interactive>:3:3-10:8:writable] Error: An element with name a is already declared in this scope.
+// "
+// {P.M}
+// ""
+// {P.M}
+// ""
+// {}
+// "[<interactive>:2:1-14:6:writable] Error: An element with name K is already declared in this scope.
+// "
+// {P.L}
+// ""
+// "package P
+//   model L
+//     Real a;
+//
+//     model N
+//     end N;
+//
+//     Real d = a;
+//     Real c;
+//   protected
+//     Integer p;
+//   end L;
+//
+//   model K
+//   end K;
+// end P;"
+// endResult
