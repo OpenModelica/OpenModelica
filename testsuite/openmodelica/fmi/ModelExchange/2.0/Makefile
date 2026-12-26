@@ -17,6 +17,7 @@ FmuStringInputs.mos \
 FmuValueAccess.mos \
 fmi2_import_initial_event.mos \
 StateDerivativeAliases.mos \
+StringParameters.mos \
 derivativeUnits.mos \
 fmi_attributes_01.mos \
 fmi_attributes_02.mos \
