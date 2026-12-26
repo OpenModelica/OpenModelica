@@ -3,6 +3,7 @@ TEST = ../../../rtest -v
 
 TESTFILES = \
 AlgorithmVariables.mos \
+CseSource.mos \
 testxmlInfoAllEqnsCorrectOrder.mos \
 testxmlInitForChangeableparameter.mos \
 isChangeable1.mos \

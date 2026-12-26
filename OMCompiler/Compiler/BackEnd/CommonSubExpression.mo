@@ -119,7 +119,8 @@ protected
   ExpandableArray<CSE_Equation> exarray "id -> (cse, call, dependencies)";
 
   Integer cseIndex = System.tmpTickIndex(Global.backendDAE_cseIndex);
-  Integer index;
+  Integer index, prevIndex;
+  list<DAE.ElementSource> sources "the sources of the equations with the calls, last call first";
 
   BackendDAE.Shared shared;
   AvlTreePathFunction.Tree functionTree;
@@ -175,7 +176,14 @@ algorithm
     (orderedEqs, _) := BackendEquation.traverseEquationArray_WithUpdate(orderedEqs, expandCallLets, functionTree);
 
     // Phase 1: Analysis
-    (HT, exarray, cseIndex, index, _) := BackendEquation.traverseEquationArray(orderedEqs, wrapFunctionCalls_analysis, (HT, exarray, cseIndex, index, functionTree));
+    sources := {};
+    for eq in BackendEquation.equationList(orderedEqs) loop
+      prevIndex := index;
+      (_, (HT, exarray, cseIndex, index, _)) := wrapFunctionCalls_analysis(eq, (HT, exarray, cseIndex, index, functionTree));
+      for i in prevIndex+1:index loop
+        sources := BackendEquation.equationSource(eq) :: sources;
+      end for;
+    end for;
 
     if Flags.isSet(Flags.DUMP_CSE_VERBOSE) then
       print("Hastable after analysis\n" + UNDERLINE + "\n");
@@ -207,7 +215,7 @@ algorithm
       end if;
 
       // Phase 4: Create CSE equations
-      (orderedEqs_new, orderedVars, globalKnownVars) := createCseEquations(exarray, orderedEqs_new, orderedVars, globalKnownVars, globalKnownVarHT, allowGlobalKnown);
+      (orderedEqs_new, orderedVars, globalKnownVars) := createCseEquations(exarray, sources, orderedEqs_new, orderedVars, globalKnownVars, globalKnownVarHT, allowGlobalKnown);
 
       syst.orderedEqs := orderedEqs_new;
       syst.orderedVars := orderedVars;
@@ -461,6 +469,7 @@ protected function createCseEquations
        -> store var in globalKnownVars (bindExp=call) and delete var from orderedVars
   author: ptaeuber"
   input ExpandableArray<CSE_Equation> exarray "id -> (cse, call, dependencies)";
+  input list<DAE.ElementSource> sources "last id first";
   input output BackendDAE.EquationArray orderedEqs "equations of the system";
   input output BackendDAE.Variables orderedVars;
   input output BackendDAE.Variables globalKnownVars;
@@ -473,6 +482,8 @@ protected
   BackendDAE.Var var;
   list<BackendDAE.Var> varList, delVars;
   Boolean isGlobalKnown, eqRedundant, add;
+  DAE.ElementSource source;
+  list<DAE.ElementSource> rest = sources;
 algorithm
   if Flags.isSet(Flags.DUMP_CSE_VERBOSE) then
     print("globalKnownVars:\n" + UNDERLINE + "\n");
@@ -481,12 +492,13 @@ algorithm
   end if;
   for i in ExpandableArray.getNumberOfElements(exarray):-1:1 loop
     add := true;
+    source :: rest := rest;
     CSE_EQUATION(cse=cse, call=call) := ExpandableArray.get(i, exarray);
     if Flags.isSet(Flags.DUMP_CSE_VERBOSE) then
       print("\n--> cse-equation: " + ExpressionBasics.printExpStr(cse) + " = " + ExpressionBasics.printExpStr(call) + "\n");
     end if;
 
-    eq := BackendEquation.generateEquation(cse, call);
+    eq := BackendEquation.generateEquation(cse, call, source);
     (globalKnownVarHT, globalKnownVars, orderedVars, eqRedundant, isGlobalKnown) := isEquationRedundant_flatten(eq, globalKnownVarHT, globalKnownVars, orderedVars, allowGlobalKnown);
 
     if debug then print("\ndebug 1 - eq redundant?\n"); end if;
