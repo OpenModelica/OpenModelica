@@ -1,0 +1,93 @@
+// name: OverloadedConstructor1
+// keywords: operator record, constructor, default argument, type conversion
+// status: correct
+//
+// An operator record with two constructors: one of them has a default argument
+// that depends on another input, and a call that needs a type conversion.
+//
+
+loadString("
+package OverloadedConstructor1
+  operator record R
+    Real a;
+    Integer n;
+
+    encapsulated operator 'constructor'
+      import OverloadedConstructor1.R;
+
+      function fromArray
+        input Real x[:];
+        input Integer n[:] = fill(1, size(x, 1));
+        output R r;
+      algorithm
+        r.a := sum(x);
+        r.n := sum(n);
+      end fromArray;
+
+      function fromReal
+        input Real x;
+        output R r;
+      algorithm
+        r.a := x;
+        r.n := 0;
+      end fromReal;
+    end 'constructor';
+  end R;
+
+  model M
+    parameter Real p = 2;
+    parameter R r1 = R({1.0, 2.0});
+    parameter R r2 = R({1, 2});
+    parameter R r3 = R(x = {p, 2.0, 3.0}, n = {5, 6});
+    parameter R r4 = R(3);
+    parameter R r5 = R({p, 2.0, 3.0});
+  end M;
+end OverloadedConstructor1;
+"); getErrorString();
+instantiateModel(OverloadedConstructor1.M); getErrorString();
+
+// Result:
+// true
+// ""
+// "function OverloadedConstructor1.R \"Automatically generated record constructor for OverloadedConstructor1.R\"
+//   input Real a;
+//   input Integer n;
+//   output R res;
+// end OverloadedConstructor1.R;
+//
+// function OverloadedConstructor1.R.'constructor'.fromArray
+//   input Real[:] x;
+//   input Integer[:] n = fill(1, size(x, 1));
+//   output OverloadedConstructor1.R r;
+// algorithm
+//   r.a := sum(x);
+//   r.n := sum(n);
+// end OverloadedConstructor1.R.'constructor'.fromArray;
+//
+// function OverloadedConstructor1.R.'constructor'.fromReal
+//   input Real x;
+//   output OverloadedConstructor1.R r;
+// algorithm
+//   r.a := x;
+//   r.n := 0;
+// end OverloadedConstructor1.R.'constructor'.fromReal;
+//
+// class OverloadedConstructor1.M
+//   parameter Real p = 2.0;
+//   parameter Real r1.a = 3.0;
+//   parameter Integer r1.n = 2;
+//   parameter Real r2.a = 3.0;
+//   parameter Integer r2.n = 2;
+//   parameter Real r3.a(fixed = false);
+//   parameter Integer r3.n(fixed = false);
+//   parameter Real r4.a = 3.0;
+//   parameter Integer r4.n = 0;
+//   parameter Real r5.a(fixed = false);
+//   parameter Integer r5.n(fixed = false);
+// initial equation
+//   r3 = OverloadedConstructor1.R.'constructor'.fromArray({p, 2.0, 3.0}, {5, 6});
+//   r5 = OverloadedConstructor1.R.'constructor'.fromArray({p, 2.0, 3.0}, {1, 1, 1});
+// end OverloadedConstructor1.M;
+// "
+// ""
+// endResult

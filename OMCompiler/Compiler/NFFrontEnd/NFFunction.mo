@@ -307,7 +307,7 @@ uniontype Function
     // Make sure builtin functions aren't added to the function tree.
     status := if isBuiltinAttr(attr) then FunctionStatus.COLLECTED else FunctionStatus.INITIAL;
     fn := FUNCTION(path, InstNode.handle(node), inputs,
-      list(InstNode.handle(o) for o in outputs), locals, NONE(), {}, Type.UNKNOWN(),
+      list(InstNode.handle(o) for o in outputs), locals, NONE(), makeSlots(inputs), Type.UNKNOWN(),
       attr, {}, {}, listArray({}), Pointer.create(status), Pointer.create(0),
       Pointer.create(if isBuiltinAttr(attr) then DAE.SideEffects.ABSENT else DAE.SideEffects.UNKNOWN));
   end new;
@@ -1748,7 +1748,11 @@ uniontype Function
   algorithm
     if not isTyped(fn) then
       fn_context := InstContext.set(context, NFInstContext.FUNCTION);
-      fn.slots := makeSlots(fn.inputs);
+      // The slots of a function are made when it's created, since a constructor
+      // can be typed more than once and the default arguments must be untyped.
+      if listEmpty(fn.slots) then
+        fn.slots := makeSlots(fn.inputs);
+      end if;
 
       // Type all the components in the function.
       Typing.typeClassType(node, NFBinding.EMPTY_BINDING, fn_context, node);

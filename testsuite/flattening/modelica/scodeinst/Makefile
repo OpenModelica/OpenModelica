@@ -1029,6 +1029,7 @@ OperatorOverloadConstructorInvalidOutput2.mo \
 OperatorOverloadConstructorSimple.mo \
 OperatorOverloadError1.mo \
 OperatorOverloadSum1.mo \
+OverloadedConstructor1.mos \
 PackageBinding1.mo \
 PackageConstant1.mo \
 PackageConstant3.mo \
