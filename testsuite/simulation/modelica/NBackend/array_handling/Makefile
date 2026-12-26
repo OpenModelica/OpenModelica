@@ -84,6 +84,7 @@ resizableLoopBlocks.mos \
 resizableTearStart.mos \
 resizableCalcSizeParam.mos \
 resizableEmptyRange.mos \
+resizableFixedSizes.mos \
 resizableReverseRange.mos \
 resizableReversedIndex.mos \
 resizableEmptyInitSlice.mos \
