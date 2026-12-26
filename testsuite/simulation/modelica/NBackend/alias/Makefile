@@ -10,6 +10,7 @@ AliasIntegerNonTrivial.mos \
 AliasBoundsNegated.mos \
 AliasBoundsNegatedOneSided.mos \
 AliasBoundsThree.mos \
+AliasNominalPriority.mos \
 ArrayAliasBoundsNegated.mos \
 Alias.mos \
 Alias2.mos \
