@@ -13,7 +13,7 @@ set(OMC_SIMRT_SIMULATION_SOURCES
   "options.c"
   "results/simulation_result.c"
   "results/simulation_result_ia.cpp"
-  "results/simulation_result_rust.cpp"
+  "results/simulation_result_rust.c"
   "simulation_info_json.c"
   "simulation_input.c"
   "simulation_omc_assert.c"
@@ -154,7 +154,7 @@ add_library(OpenModelicaRuntimeCSimulation OBJECT ${OMC_SIMRT_SIMULATION_SOURCES
 add_library(omc::simrt::simruntime::simulation ALIAS OpenModelicaRuntimeCSimulation)
 
 # The result files (.mat/.arrow/.csv/.plt) are written by libomc_result
-# (results/simulation_result_rust.cpp).
+# (results/simulation_result_rust.c).
 target_link_libraries(OpenModelicaRuntimeCSimulation PUBLIC omc::result)
 
 target_include_directories(OpenModelicaRuntimeCSimulation
