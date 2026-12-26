@@ -1057,7 +1057,8 @@ algorithm
       opt_binding := SOME(binding);
     end if;
   else
-    opt_binding := NONE();
+    // An initial equation of the outer record determines the fields of this one too.
+    opt_binding := if Binding.isUnbound(binding) then outerBinding else NONE();
   end if;
 
   pre := Prefix.push(node, ty, dims, prefix);

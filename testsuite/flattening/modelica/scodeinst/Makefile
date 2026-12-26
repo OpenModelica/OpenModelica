@@ -1095,6 +1095,7 @@ RecordBinding18.mo \
 RecordBinding19.mo \
 RecordBinding20.mo \
 RecordBinding21.mo \
+RecordBinding22.mo \
 RecordConstructor1.mo \
 RecordConstructor2.mo \
 RecordConstructor3.mo \
