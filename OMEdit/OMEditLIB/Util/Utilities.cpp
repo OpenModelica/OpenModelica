@@ -265,12 +265,12 @@ TreeSearchFilters::TreeSearchFilters(QWidget *pParent)
   // create the search syntax combobox
   mpSyntaxComboBox = new QComboBox;
   QStringList syntaxDescriptions;
-  syntaxDescriptions << tr("A rich Perl-like pattern matching syntax.")
+  syntaxDescriptions << tr("Fixed string matching.")
                       << tr("A simple pattern matching syntax similar to that used by shells (command interpreters) for \"file globbing\".")
-                      << tr("Fixed string matching.");
-  mpSyntaxComboBox->addItem(tr("Regular Expression"), TreeSearchFilters::Regexp);
-  mpSyntaxComboBox->addItem(tr("Wildcard"), TreeSearchFilters::Wildcard);
+                      << tr("A rich Perl-like pattern matching syntax.");
   mpSyntaxComboBox->addItem(tr("Fixed String"), TreeSearchFilters::FixedString);
+  mpSyntaxComboBox->addItem(tr("Wildcard"), TreeSearchFilters::Wildcard);
+  mpSyntaxComboBox->addItem(tr("Regular Expression"), TreeSearchFilters::Regexp);
   Utilities::setToolTip(mpSyntaxComboBox, "Filters", syntaxDescriptions);
   // filter help button, opens the users guide link for
   mpFiltersHelpButton = new QToolButton;
