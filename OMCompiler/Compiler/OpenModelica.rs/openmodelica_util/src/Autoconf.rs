@@ -158,7 +158,10 @@ pub const ldflags_runtime: &str = match option_env!("OMC_RT_LDFLAGS_GENERATED_CO
     Some(s) => s,
     None => {
         if msvc_is_target {
-            const_str::concat!("OpenModelicaRuntimeC.lib ", msvc_ldflags_basic)
+            const_str::concat!(
+                "legacy_stdio_definitions.lib OpenModelicaRuntimeC.lib ",
+                msvc_ldflags_basic
+            )
         } else if cfg!(windows) {
             const_str::concat!(" -lOpenModelicaRuntimeC", win_ldflags_basic)
         } else if cfg!(target_os = "macos") {
@@ -175,7 +178,10 @@ pub const ldflags_runtime_sim: &str = match option_env!("OMC_RT_LDFLAGS_GENERATE
     Some(s) => s,
     None => {
         if msvc_is_target {
-            const_str::concat!("SimulationRuntimeC.lib ", msvc_ldflags_basic)
+            const_str::concat!(
+                "legacy_stdio_definitions.lib SimulationRuntimeC.lib ",
+                msvc_ldflags_basic
+            )
         } else if cfg!(windows) {
             // -Wl,--allow-multiple-definition: both runtime DLLs re-export the same __imp_ import
             // descriptors; recent binutils ld errors on the duplicates, so keep the first (see the
@@ -199,7 +205,10 @@ pub const ldflags_runtime_sim_rust: &str = match option_env!("OMC_RT_LDFLAGS_GEN
     Some(s) => s,
     None => {
         if msvc_is_target {
-            const_str::concat!("SimulationRuntimeRust.lib ", msvc_ldflags_basic)
+            const_str::concat!(
+                "legacy_stdio_definitions.lib SimulationRuntimeRust.lib ",
+                msvc_ldflags_basic
+            )
         } else if cfg!(windows) {
             // -Wl,--allow-multiple-definition: both runtime DLLs re-export the same __imp_ import
             // descriptors; recent binutils ld errors on the duplicates, so keep the first (see the
