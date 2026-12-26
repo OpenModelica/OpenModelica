@@ -90,6 +90,23 @@ const FORM_CASES::Vector{Pair{String, RouteCase}} = [
                            xs = sample(x, Clock(factor, 1000));
                          end Tick;""",
                       (0.0, 0.95), [("xs", 0.9)]),
+  #= a function's `cos({u, 2 * u})`, omc's `let v = {time, 2 * time} in {cos(v[i]) for i in 1:2}` =#
+  "Let" => RouteCase("""package Let
+                          function cosines
+                            input Real u;
+                            output Real y[2];
+                          algorithm
+                            y := cos({u, 2 * u});
+                          end cosines;
+                          model M
+                            Real x(start = 0, fixed = true);
+                            Real s[2];
+                          equation
+                            s = cosines(time);
+                            der(x) = s[1] + s[2];
+                          end M;
+                        end Let;""",
+                     (0.0, 1.0), [("x", sin(1.0) + sin(2.0) / 2)]),
   #= a partial function application, `function line(k = 2)`: der(x) = 2 * (2 * time) =#
   "Quad" => RouteCase("""package Quad
                            partial function F input Real u; output Real y; end F;
