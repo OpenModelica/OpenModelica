@@ -15,6 +15,7 @@ AssertTest8.mos \
 AssertFunction.mos \
 AssertEqualityConstraint.mos \
 AssertSolverFailure.mos \
+AssertStopsCvode.mos \
 AssertValues.mos \
 testAssertSolve.mos \
 TestAssert.mos \
