@@ -18,6 +18,7 @@ SampleConstant.mos \
 SampleAtStateEvent.mos \
 SamplingWithClocks.mos \
 ShiftedSubClocks.mos \
+SolverClockSubSample.mos \
 subSample.mos \
 SynchronousFeatures.ControlledMassBasic.mos \
 SynchronousFeatures.SpeedControl.mos \
