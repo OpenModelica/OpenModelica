@@ -63,6 +63,7 @@ import Flags;
 import HashTable;
 import List;
 import MMath;
+import Matching;
 import StringUtil;
 import Types;
 import Util;
@@ -2833,8 +2834,7 @@ protected
   BackendDAE.EquationArray arr, remArr;
   BackendDAE.Variables vars;
   Integer i1, i2;
-  String s1, s2, s3, s4;
-  list<String> crs;
+  String s3, s4;
   Boolean success, throwNoError;
 algorithm
   (success, throwNoError) := iTpl;
@@ -2846,12 +2846,8 @@ algorithm
 
   // Can this even be triggered? We check that all variables are defined somewhere, so everything should be balanced already?
   if i1 <> i2 and not throwNoError then
-    s1 := intString(i1);
-    s2 := intString(i2);
-    crs := List.mapMap(vl, BackendVariable.varCref, ComponentReferenceBasics.printComponentRefStr);
-    s3 := stringDelimitList(crs, "\n");
-    s4 := BackendDump.dumpEqnsStr(el);
-    Error.addSourceMessage(Error.IMBALANCED_EQUATIONS, {s1, s2, s3, s4}, Absyn.dummyInfo);
+    (s3, s4) := imbalancedPart(vars, arr, i2, i1);
+    Error.addSourceMessage(Error.IMBALANCED_EQUATIONS, {intString(i1), intString(i2), s3, s4}, Absyn.dummyInfo);
     fail();
   end if;
 
@@ -2859,6 +2855,35 @@ algorithm
   success := success and i1==i2;
   oTpl := (success, throwNoError);
 end createEqSystem;
+
+protected function imbalancedPart
+  "Lists the variables that are not determined and their equations, or the
+   equations that are too many and their variables."
+  input BackendDAE.Variables vars;
+  input BackendDAE.EquationArray eqs;
+  input Integer nVars;
+  input Integer nEqns;
+  output String varStr;
+  output String eqnStr;
+protected
+  BackendDAE.EqSystem syst;
+  BackendDAE.AdjacencyMatrix m, mT;
+  array<Integer> mapIncRowEqn;
+  array<Boolean> varMarks, eqnMarks;
+  list<Integer> eqns;
+algorithm
+  syst := BackendDAEUtil.createEqSystem(vars, eqs);
+  (_, m, mT, _, mapIncRowEqn) := BackendDAEUtil.getAdjacencyMatrixScalar(syst, BackendDAE.ABSOLUTE(), NONE(), false);
+  if nEqns > nVars then
+    (_, _, _, eqnMarks, varMarks) := Matching.RegularMatching(m, nVars, nEqns);
+  else
+    (_, _, _, varMarks, eqnMarks) := Matching.RegularMatching(mT, nEqns, nVars);
+  end if;
+  varStr := stringDelimitList(list(ComponentReferenceBasics.printComponentRefStr(BackendVariable.varCref(BackendVariable.getVarAt(vars, i)))
+    for i guard varMarks[i] in 1:nVars), "\n");
+  eqns := listReverse(List.uniqueIntN(list(mapIncRowEqn[i] for i guard eqnMarks[i] in 1:nEqns), BackendEquation.getNumberOfEquations(eqs)));
+  eqnStr := BackendDump.dumpEqnsStr(BackendEquation.getList(eqns, eqs));
+end imbalancedPart;
 
 protected function partitionEquations
   input BackendDAE.EquationArray arr;
