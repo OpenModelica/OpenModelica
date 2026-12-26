@@ -14090,10 +14090,11 @@ impl GuessStepper {
                 Ok(Solved::RootThrew(err)) | Err(err) => {
                     iter += 1;
                     if iter > 10 {
-                        omclog::warning!(
+                        omclog::error!(
                             omclog::STDOUT,
                             false,
-                            "Initial guess failure at time {}",
+                            "The simulation for the initial guess of the optimization failed at time {}. \
+                             Give the inputs start values with which the model can be simulated, or use -ipopt_init=const.",
                             format_g(self.core.t, 12),
                         );
                         return Err(err);
