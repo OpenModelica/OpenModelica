@@ -11,6 +11,7 @@ FmuEquationAssertLog.mos \
 FmuExitInitAssert.mos \
 FmuMatV7Table.mos \
 FmuZlibLinkOrder.mos \
+FmuInputsMixedTypes.mos \
 FmuNlsNanInput.mos \
 FmuNlsSameTime.mos \
 FmuStepPastStopTime.mos \
@@ -47,6 +48,7 @@ FmuResourcePlus.py \
 FmuDiscreteInputEvent.py \
 FmuEquationAssertLog.py \
 FmuExitInitAssert.py \
+FmuInputsMixedTypes.py \
 FmuNlsNanInput.py \
 FmuNlsSameTime.py \
 FmuSetDebugLogging.py \
