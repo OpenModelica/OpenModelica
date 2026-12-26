@@ -149,6 +149,8 @@ public
     Option<Adjacency.Mapping> mapping;
     Adjacency.MatrixStrictness matrixStrictness;
     Boolean changed;
+    list<Slice<VariablePointer>> unmatched_vars;
+    list<Slice<EquationPointer>> unmatched_eqns;
   algorithm
     // 1. match the partition
     try
@@ -187,6 +189,15 @@ public
           fail();
         end if;
         (matching, adj, full, vars, eqns, varData, eqData) := singular(EMPTY_MATCHING, adj, full, vars, eqns, funcMap, varData, eqData, kind, transposed, restarts = restarts + 1);
+      end if;
+    elseif not Partition.kindIsInitial(kind) then
+      // e.g. a discrete variable that can't be solved from its when-equation
+      (_, unmatched_vars, _, unmatched_eqns) := getMatches(matching, mapping, vars, eqns);
+      if not (listEmpty(unmatched_vars) or listEmpty(unmatched_eqns)) then
+        Error.addMessage(Error.STRUCT_SINGULAR_SYSTEM, {
+          Slice.lstToString(unmatched_eqns, function Equation.pointerToString(str = "")),
+          Slice.lstToString(unmatched_vars, BVariable.pointerToString)});
+        fail();
       end if;
     end if;
   end singular;
