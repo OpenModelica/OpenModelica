@@ -559,47 +559,15 @@ void ShapeAnnotation::applyFillPattern(QPainter *painter)
 
 QList<QPointF> ShapeAnnotation::getExtentsForInheritedShapeFromIconDiagramMap(GraphicsView *pGraphicsView)
 {
-  ExtentAnnotation extent = pGraphicsView->mMergedCoordinateSystem.getExtent();
-  QPointF defaultPoint1 = QPointF(extent.at(0).x(), extent.at(0).y());
-  QPointF defaultPoint2 = QPointF(extent.at(1).x(), extent.at(1).y());
-  QPointF point1 = defaultPoint1;
-  QPointF point2 = defaultPoint2;
-  bool preserveAspectRatio = false;
-
+  const ExtentAnnotation viewExtent = pGraphicsView->mMergedCoordinateSystem.getExtent();
   ModelInstance::Extend *pExtend = dynamic_cast<ModelInstance::Extend*>(getExtend());
   if (pExtend) {
-    if (pGraphicsView->isIconView()) {
-      extent = pExtend->getIconDiagramMapExtent(true);
-      preserveAspectRatio = pExtend->getModel()->mMergedIconCoordinateSystem.getPreserveAspectRatio();
-    } else {
-      extent = pExtend->getIconDiagramMapExtent(false);
-      preserveAspectRatio = pExtend->getModel()->mMergedDiagramCoordinateSystem.getPreserveAspectRatio();
+    const QVector<QPointF> targetExtent = pExtend->getIconDiagramMapTargetExtent(pGraphicsView->isIconView(), viewExtent);
+    if (targetExtent.size() > 1) {
+      return QList<QPointF>() << targetExtent.at(0) << targetExtent.at(1);
     }
   }
-
-  point1 = extent.size() > 0 ? extent.at(0) : defaultPoint1;
-  point2 = extent.size() > 1 ? extent.at(1) : defaultPoint2;
-  // find the width and height
-  qreal width = qFabs(point1.x() - point2.x());
-  qreal height = qFabs(point1.y() - point2.y());
-  if (width < 1 || height < 1) {
-    point1 = defaultPoint1;
-    point2 = defaultPoint2;
-  } else {
-    /* if preserveAspectRatio of the base class is true
-     * Take x if width is lesser than height otherwise take y
-     */
-    if (preserveAspectRatio) {
-      if (width < height) {
-        point1.setY(point1.x());
-        point2.setY(point2.x());
-      } else {
-        point1.setX(point1.y());
-        point2.setX(point2.y());
-      }
-    }
-  }
-  return QList<QPointF>() << point1 << point2;
+  return QList<QPointF>() << viewExtent.at(0) << viewExtent.at(1);
 }
 
 /*!
@@ -636,7 +604,10 @@ void ShapeAnnotation::applyTransformation()
       && pGraphicsView->getModelWidget()->getLibraryTreeItem() && pGraphicsView->getModelWidget()->getLibraryTreeItem()->isModelica()
       && (!pLineAnnotation || pLineAnnotation->isLineShape()) && mIsInheritedShape) {
     QList<QPointF> extendsCoOrdinateExtents = getExtentsForInheritedShapeFromIconDiagramMap(pGraphicsView);
-    ExtentAnnotation extent = pGraphicsView->mMergedCoordinateSystem.getExtent();
+    // the source of the mapping is the coordinate system of the base class, not of the derived class
+    ModelInstance::Extend *pExtend = dynamic_cast<ModelInstance::Extend*>(getExtend());
+    const ExtentAnnotation viewExtent = pGraphicsView->mMergedCoordinateSystem.getExtent();
+    ExtentAnnotation extent = pExtend ? pExtend->getBaseClassCoordinateSystemExtent(pGraphicsView->isIconView(), viewExtent) : viewExtent;
     qreal left = extent.at(0).x();
     qreal bottom = extent.at(0).y();
     qreal right = extent.at(1).x();

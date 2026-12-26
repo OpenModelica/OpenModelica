@@ -3087,6 +3087,78 @@ namespace ModelInstance
     deserialize(jsonObject);
   }
 
+  /*!
+   * \brief Extend::getBaseClassCoordinateSystemExtent
+   * Returns the extent of the coordinate system of the base class of the extends clause, for the icon or diagram layer.\n
+   * It is the coordinate system in which the graphics and the placements of the base class are given, and the one that
+   * IconMap/DiagramMap maps onto the extent of the extends clause (Modelica specification section 18.9.3).
+   * The coordinate system of the derived class is not related to it.
+   * \param icon
+   * \param fallback is returned if the base class coordinate system is not available.
+   * \return
+   */
+  ExtentAnnotation Extend::getBaseClassCoordinateSystemExtent(bool icon, const ExtentAnnotation &fallback) const
+  {
+    if (mpModel) {
+      const ExtentAnnotation &baseExtent = icon ? mpModel->mMergedIconCoordinateSystem.getExtent()
+                                                : mpModel->mMergedDiagramCoordinateSystem.getExtent();
+      if (baseExtent.size() > 1) {
+        return baseExtent;
+      }
+    }
+    return fallback;
+  }
+
+  /*!
+   * \brief Extend::getIconDiagramMapTargetExtent
+   * Returns the extent in the coordinate system of the derived class onto which the coordinate system of the base class
+   * is mapped.\n
+   * Without an IconMap/DiagramMap extent (a null-region) the base class contents map to the same coordinates, so the
+   * base class coordinate system itself is returned.\n
+   * If the base class has preserveAspectRatio = true then the base class coordinate system is fitted uniformly into the
+   * extent and centered there, i.e., an extent that already has the aspect ratio of the base class is used unchanged.
+   * The corner order of the extent is kept so that mirroring is not lost.
+   * \param icon
+   * \param fallback is used as base class coordinate system extent if that is not available.
+   * \return the two corner points of the target extent, or an empty vector if there is no valid base class extent.
+   */
+  QVector<QPointF> Extend::getIconDiagramMapTargetExtent(bool icon, const ExtentAnnotation &fallback) const
+  {
+    const ExtentAnnotation source = getBaseClassCoordinateSystemExtent(icon, fallback);
+    if (source.size() < 2) {
+      return QVector<QPointF>();
+    }
+    const QPointF sourcePoint1 = source.at(0);
+    const QPointF sourcePoint2 = source.at(1);
+
+    const ExtentAnnotation &mapExtent = getIconDiagramMapExtent(icon);
+    QPointF point1 = mapExtent.size() > 0 ? mapExtent.at(0) : sourcePoint1;
+    QPointF point2 = mapExtent.size() > 1 ? mapExtent.at(1) : sourcePoint2;
+    const qreal width = qFabs(point1.x() - point2.x());
+    const qreal height = qFabs(point1.y() - point2.y());
+    if (width < 1 || height < 1) {
+      return QVector<QPointF>() << sourcePoint1 << sourcePoint2;
+    }
+
+    const bool preserveAspectRatio = mpModel && (icon ? mpModel->mMergedIconCoordinateSystem.getPreserveAspectRatio()
+                                                      : mpModel->mMergedDiagramCoordinateSystem.getPreserveAspectRatio());
+    if (preserveAspectRatio) {
+      const qreal sourceWidth = qFabs(sourcePoint2.x() - sourcePoint1.x());
+      const qreal sourceHeight = qFabs(sourcePoint2.y() - sourcePoint1.y());
+      if (sourceWidth > 0 && sourceHeight > 0) {
+        const qreal scale = qMin(width / sourceWidth, height / sourceHeight);
+        const qreal fittedWidth = scale * sourceWidth;
+        const qreal fittedHeight = scale * sourceHeight;
+        const qreal signX = point2.x() >= point1.x() ? 1.0 : -1.0;
+        const qreal signY = point2.y() >= point1.y() ? 1.0 : -1.0;
+        const QPointF center((point1.x() + point2.x()) / 2.0, (point1.y() + point2.y()) / 2.0);
+        point1 = QPointF(center.x() - signX * fittedWidth / 2.0, center.y() - signY * fittedHeight / 2.0);
+        point2 = QPointF(center.x() + signX * fittedWidth / 2.0, center.y() + signY * fittedHeight / 2.0);
+      }
+    }
+    return QVector<QPointF>() << point1 << point2;
+  }
+
   void Extend::deserialize_impl(const QJsonObject &jsonObject)
   {
     if (jsonObject.contains("baseClass")) {
