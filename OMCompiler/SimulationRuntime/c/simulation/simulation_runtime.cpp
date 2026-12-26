@@ -662,7 +662,7 @@ int startNonInteractiveSimulation(int argc, char**argv, DATA* data, threadData_t
   string output_path = "";
   if (0 == retVal && measure_time_flag) {
     if (omc_flag[FLAG_OUTPUT_PATH]) { /* read the output path from the command line (if any) */
-      output_path = string(omc_flagValue[FLAG_INPUT_PATH]) + string("/");
+      output_path = string(omc_flagValue[FLAG_OUTPUT_PATH]) + string("/");
     }
     const string jsonInfo = string(data->modelData->modelFilePrefix) + "_prof.json";
     const string modelInfo = string(data->modelData->modelFilePrefix) + "_prof.xml";
