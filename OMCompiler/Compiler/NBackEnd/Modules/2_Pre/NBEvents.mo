@@ -41,6 +41,7 @@ encapsulated package NBEvents
 
 public
   import Module = NBModule;
+  import NSimGenericCall;
   import NSimGenericCall.SimIterator;
 
 protected
@@ -932,30 +933,6 @@ public
       end if;
     end create;
 
-    function asubTuple
-      "for a SINGLE for-loop iterator with a literal-integer range (the common case, e.g.
-      1:3), builds the (iterator, istart, istep) tuple DAE.RELATION's optionExpisASUB
-      needs so the C code generator can compute a for-loop-body
-      relation's actual, per-iteration storedRelations[] slot at runtime as
-      rel.index + (iterator - istart)/istep, instead of every iteration colliding on the
-      relation's single base index (see StateEvent.create). Anything else (EMPTY, NESTED,
-      or a non-literal-integer range) is left unhandled (NONE()) -- matching the scope of
-      the analogous case in the old backend's FindZeroCrossings.mo, which likewise only
-      ever handles a single literal-integer DAE.RANGE iterator."
-      input Iterator iter;
-      output Option<tuple<DAE.Exp, Integer, Integer>> asub;
-    algorithm
-      asub := match iter
-        local
-          Expression start, step_exp;
-        case Iterator.SINGLE(range = Expression.RANGE(start = start as Expression.INTEGER(), step = SOME(step_exp as Expression.INTEGER())))
-          then SOME((Expression.toDAE(Expression.fromCref(iter.name)), start.value, step_exp.value));
-        case Iterator.SINGLE(range = Expression.RANGE(start = start as Expression.INTEGER(), step = NONE()))
-          then SOME((Expression.toDAE(Expression.fromCref(iter.name)), start.value, 1));
-        else NONE();
-      end match;
-    end asubTuple;
-
     function convert
       input tuple<Condition, StateEvent> sev_tpl;
       input UnorderedMap<ComponentRef, Block> equation_map;
@@ -972,7 +949,7 @@ public
       iter        := convertEventIterator(cond.iter);
       eqn_names   := list(Equation.getEqnName(eqn) for eqn guard(not Equation.isDummy(Pointer.access(eqn))) in UnorderedSet.toList(sev.eqns));
       eqn_indices := list(Block.getIndex(UnorderedMap.getSafe(name, equation_map, sourceInfo())) for name guard(UnorderedMap.contains(name, equation_map)) in eqn_names);
-      (relExp, _) := OldExpression.traverseExpBottomUp(Expression.toDAE(cond.exp), setRelationAsub, asubTuple(cond.iter));
+      (relExp, _) := OldExpression.traverseExpBottomUp(Expression.toDAE(cond.exp), setRelationAsub, NSimGenericCall.relationAsub(SimIterator.fromIterator(cond.iter)));
       oldZc := OldBackendDAE.ZERO_CROSSING(
         index       = sev.index,
         relation_   = relExp,
@@ -1002,7 +979,7 @@ public
         else algorithm
           oldRels := {};
           for rel in rels loop
-            (relExp, _) := OldExpression.traverseExpBottomUp(Expression.toDAE(rel), setRelationAsub, asubTuple(cond.iter));
+            (relExp, _) := OldExpression.traverseExpBottomUp(Expression.toDAE(rel), setRelationAsub, NSimGenericCall.relationAsub(SimIterator.fromIterator(cond.iter)));
             oldRels := OldBackendDAE.ZERO_CROSSING(
               index       = relationIndex(rel),
               relation_   = relExp,

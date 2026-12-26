@@ -22,6 +22,7 @@ mathEvents.mos\
 mathEventsFor.mos\
 relationSlotsFor.mos\
 sampleFor.mos\
+nestedIterators.mos\
 compositeRelationEvents.mos\
 noEventReduction.mos\
 infoJsonEquationOrder.mos\

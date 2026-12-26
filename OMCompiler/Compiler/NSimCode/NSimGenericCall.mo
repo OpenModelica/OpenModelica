@@ -54,6 +54,7 @@ protected
   import OldComponentReference = ComponentReference;
   import OldExpression = Expression;
   import Expression = NFExpression;
+  import ExpressionSimplify;
   import Operator = NFOperator;
   import SimplifyExp = NFSimplifyExp;
   import Statement = NFStatement;
@@ -215,20 +216,77 @@ public
 
   function relationAsub
     "The relations of an event condition in a loop have one storedRelations[] slot per
-    iteration. For a single iterator with a literal range the slot of the current iteration
-    is index + (iterator - start)/step, see DAE.RELATION.optionExpisASUB."
+    iteration. The first iterator is the fastest, see SimIterator.flatIndex and
+    DAE.RELATION.optionExpisASUB."
     input list<SimIterator> iters;
-    output Option<tuple<DAE.Exp, Integer, Integer>> asub;
+    output Option<tuple<DAE.Exp, Integer, Integer>> asub = NONE();
+  protected
+    DAE.Exp name;
   algorithm
-    asub := match iters
-      local
-        ComponentRef name;
-        Integer start, step;
-      case {SimIterator.SIM_ITERATOR_RANGE(name = name, start = Expression.INTEGER(start), step = Expression.INTEGER(step))}
-        then SOME((DAE.CREF(ComponentRef.toDAE(name), DAE.T_INTEGER_DEFAULT), start, step));
-      else NONE();
-    end match;
+    for iter in listReverse(iters) loop
+      asub := match iter
+        case SimIterator.SIM_ITERATOR_RANGE() algorithm
+          name := DAE.CREF(ComponentRef.toDAE(iter.name), DAE.T_INTEGER_DEFAULT);
+        then addIterations(asub, name, Expression.toDAE(iter.start), Expression.toDAE(iter.step), Expression.toDAE(iter.size));
+        case SimIterator.SIM_ITERATOR_LIST() algorithm
+          name := DAE.CREF(ComponentRef.toDAE(iter.name), DAE.T_INTEGER_DEFAULT);
+        then addListIterations(asub, name, list(DAE.ICONST(i) for i in iter.lst));
+      end match;
+    end for;
   end relationAsub;
+
+  function addIterations
+    "adds a loop inside of the loops of asub"
+    input output Option<tuple<DAE.Exp, Integer, Integer>> asub;
+    input DAE.Exp iter;
+    input DAE.Exp start;
+    input DAE.Exp step;
+    input DAE.Exp size;
+  algorithm
+    asub := match (asub, start, step)
+      local
+        DAE.Exp outerIter, index;
+        Integer first, inc;
+      case (NONE(), DAE.ICONST(first), DAE.ICONST(inc)) then SOME((iter, first, inc));
+      case (NONE(), _, _) then SOME((iterationIndex(iter, start, step), 0, 1));
+      case (SOME((outerIter, first, inc)), _, _) algorithm
+        index := OldExpression.expMul(iterationIndex(outerIter, DAE.ICONST(first), DAE.ICONST(inc)), size);
+        index := ExpressionSimplify.simplify(OldExpression.expAdd(index, iterationIndex(iter, start, step)));
+      then SOME((index, 0, 1));
+    end match;
+  end addIterations;
+
+  function addListIterations
+    "adds a loop over a list of values inside of the loops of asub"
+    input output Option<tuple<DAE.Exp, Integer, Integer>> asub;
+    input DAE.Exp iter;
+    input list<DAE.Exp> values;
+  protected
+    Integer n = listLength(values), i = n - 1;
+    DAE.Exp index = DAE.ICONST(i);
+  algorithm
+    // if iter == values[1] then 0 else if iter == values[2] then 1 else ...
+    for value in listReverse(values) loop
+      if i < n - 1 then
+        index := DAE.IFEXP(DAE.RELATION(iter, DAE.EQUAL(DAE.T_INTEGER_DEFAULT), value, -1, NONE()), DAE.ICONST(i), index);
+      end if;
+      i := i - 1;
+    end for;
+    asub := addIterations(asub, index, DAE.ICONST(0), DAE.ICONST(1), DAE.ICONST(n));
+  end addListIterations;
+
+  function iterationIndex
+    "(iter - start)/step"
+    input DAE.Exp iter;
+    input DAE.Exp start;
+    input DAE.Exp step;
+    output DAE.Exp index = ExpressionSimplify.simplify(OldExpression.expSub(iter, start));
+  algorithm
+    index := match step
+      case DAE.ICONST(1) then index;
+      else OldExpression.makePureBuiltinCall("div", {index, step}, DAE.T_INTEGER_DEFAULT);
+    end match;
+  end iterationIndex;
 
   function setRelationAsub
     "sets the iteration offset of the relations with a storedRelations[] slot"
@@ -263,14 +321,19 @@ public
       stmt := match stmt
         local
           DAE.Statement new_stmt;
+          DAE.Exp iter;
         case new_stmt as DAE.STMT_FOR() algorithm
+          iter := DAE.CREF(DAE.CREF_IDENT(new_stmt.iter, new_stmt.type_, {}), new_stmt.type_);
           for_asub := match new_stmt.range
             local
-              Integer start, step;
-            case DAE.RANGE(start = DAE.ICONST(start), step = NONE())
-              then SOME((DAE.CREF(DAE.CREF_IDENT(new_stmt.iter, new_stmt.type_, {}), new_stmt.type_), start, 1));
-            case DAE.RANGE(start = DAE.ICONST(start), step = SOME(DAE.ICONST(step)))
-              then SOME((DAE.CREF(DAE.CREF_IDENT(new_stmt.iter, new_stmt.type_, {}), new_stmt.type_), start, step));
+              DAE.Exp start, step, stop, size;
+              Option<DAE.Exp> ostep;
+              list<DAE.Exp> values;
+            case DAE.RANGE(start = start, step = ostep, stop = stop) algorithm
+              step := Util.getOptionOrDefault(ostep, DAE.ICONST(1));
+              size := ExpressionSimplify.simplify(OldExpression.expAdd(iterationIndex(stop, start, step), DAE.ICONST(1)));
+            then addIterations(asub, iter, start, step, size);
+            case DAE.ARRAY(array = values) then addListIterations(asub, iter, values);
             else NONE();
           end match;
           new_stmt.statementLst := setRelationAsubStatements(new_stmt.statementLst, for_asub);

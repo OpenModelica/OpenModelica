@@ -506,6 +506,8 @@ algorithm
     case DAE.CALL(path=Absyn.IDENT("mod"),expLst={DAE.ICONST(i1),DAE.ICONST(i2)})
       guard i2 <> 0.0
       then DAE.ICONST(mod(i1,i2));
+    case DAE.CALL(path=Absyn.IDENT("div"),expLst={DAE.ICONST(i1),DAE.ICONST(i2)}) guard i2 <> 0
+      then DAE.ICONST(intDiv(i1,i2));
     // integer call
     case DAE.CALL(path=Absyn.IDENT("integer"),expLst={DAE.RCONST(r1)})
       then DAE.ICONST(realInt(r1));
