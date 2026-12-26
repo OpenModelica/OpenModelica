@@ -104,6 +104,7 @@ members = [
   "../../SimulationRuntime/rust/openmodelica_mat_reader",
   "../../SimulationRuntime/rust/openmodelica_mat_writer",
   "../../SimulationRuntime/rust/openmodelica_arrow_writer",
+  "../../SimulationRuntime/rust/openmodelica_datarecon",
   "../../SimulationRuntime/rust/openmodelica_hdf5_result",
   "../../SimulationRuntime/rust/openmodelica_init_file",
   "../../SimulationRuntime/rust/openmodelica_nls",

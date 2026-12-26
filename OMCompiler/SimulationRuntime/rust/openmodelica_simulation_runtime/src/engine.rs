@@ -729,8 +729,8 @@ impl SimEngine for CEngine {
             "functionReconInputs" => self.call_cb(cb.data_function),
             "functionReconSetC" => self.call_cb(cb.setc_function),
             "functionReconSetB" => self.call_cb(cb.setb_function),
-            // C's `functionJac<X>` (`linearize.c`) and `getJacobianMatrix<X>`
-            // (`dataReconciliation.cpp`), into the flat window the shared
+            // C's `functionJac<X>` (`linearize.c`) and `getJacobian`
+            // (`dataReconciliation.c`), into the flat window the shared
             // implementation reads the matrix back from.
             "linearJacA" | "linearJacB" | "linearJacC" | "linearJacD" | "reconJacF" | "reconJacH" => {
                 let (k, recon) = match crate::datarecon::index_of(name) {

@@ -32,7 +32,7 @@ default = ["standalone", "system-lapack", "faer"]
 # has no system LAPACK. A native FMU turns it off -- 2.5 MB of the binary -- and
 # falls back to the ports; a model wanting the routines only faer serves
 # (`dggev`, `dhgeqz`, `dtrevc`) links the system LAPACK instead.
-faer = ["openmodelica_lapack/faer-backend", "openmodelica_nls/faer", "openmodelica_sim_meta/faer"]
+faer = ["openmodelica_lapack/faer-backend", "openmodelica_nls/faer"]
 # The `d*_` Fortran ABI for the model's own `external "FORTRAN 77"` LAPACK calls
 # (`Modelica.Math.Matrices.*`). An executable leaves those to the system
 # liblapack -- defining them here would collide with it -- but an FMU has to carry

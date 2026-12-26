@@ -11,13 +11,11 @@ edition = "2024"
 workspace = "../../../Compiler/OpenModelica.rs"
 
 [features]
-default = ["std", "result-files", "faer"]
-# openmodelica_lapack's faer backend; see openmodelica_simulation_runtime.
-faer = ["openmodelica_lapack/faer-backend"]
+default = ["std", "result-files"]
 # Host builds enable `std` (native + the wasm32 web omc, both have std). The
 # in-wasm runtime builds `no_std` (`default-features = false`), where the solver
 # math routes through `libm` and daskr is `no_std` too.
-std = ["daskr/std", "openmodelica_solvers/std", "openmodelica_nls/std", "dep:openmodelica_lapack"]
+std = ["daskr/std", "openmodelica_solvers/std", "openmodelica_nls/std", "dep:openmodelica_datarecon"]
 # Compile the CVODE/IDA driver paths without linking an archive: the symbols stay
 # undefined and become wasm imports the FMI3 adapter resolves at FMU-link time.
 sundials_extern = ["openmodelica_solvers/sundials_extern", "openmodelica_nls/sundials_extern"]
@@ -55,9 +53,8 @@ openmodelica_plt_writer = { path = "../openmodelica_plt_writer", optional = true
 # The format's vocabulary (`VarTy`, `UnitDef`) is the metadata's own, so this
 # stands with `result-files` off; the feature adds the Arrow crates behind `ipc`.
 openmodelica_arrow_writer = { path = "../openmodelica_arrow_writer", default-features = false }
-# `dgesv` for `-reconcile`'s covariance solves — the same LAPACK the C runtime
-# calls, so the pivot order and `INFO` match. `std`-only, like `datarecon` itself.
-openmodelica_lapack = { path = "../../../Compiler/OpenModelica.rs/openmodelica_lapack", optional = true, default-features = false }
+# `-reconcile*`, which reads and writes files: `std` only.
+openmodelica_datarecon = { path = "../openmodelica_datarecon", optional = true }
 
 [lib]
 

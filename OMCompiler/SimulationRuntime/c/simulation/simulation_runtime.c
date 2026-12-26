@@ -659,28 +659,8 @@ int startNonInteractiveSimulation(int argc, char**argv, DATA* data, threadData_t
     alarm(0);
   }
 
-  if (omc_flag[FLAG_DATA_RECONCILE])
-  {
-    infoStreamPrint(OMC_LOG_STDOUT, 0, "DataReconciliation Starting!");
-    infoStreamPrint(OMC_LOG_STDOUT, 0, "%s", data->modelData->modelName);
+  if (omc_flag[FLAG_DATA_RECONCILE] || omc_flag[FLAG_DATA_RECONCILE_BOUNDARY] || omc_flag[FLAG_DATA_RECONCILE_STATE]) {
     retVal = dataReconciliation(data, threadData, retVal);
-    infoStreamPrint(OMC_LOG_STDOUT, 0, "DataReconciliation Completed!");
-  }
-
-  if (omc_flag[FLAG_DATA_RECONCILE_BOUNDARY])
-  {
-    infoStreamPrint(OMC_LOG_STDOUT, 0, "Reconcile Boundary Conditions Starting!");
-    infoStreamPrint(OMC_LOG_STDOUT, 0, "%s", data->modelData->modelName);
-    retVal = boundaryConditions(data, threadData, retVal);
-    infoStreamPrint(OMC_LOG_STDOUT, 0, "Reconcile Boundary Conditions Completed!");
-  }
-
-  if (omc_flag[FLAG_DATA_RECONCILE_STATE])
-  {
-    infoStreamPrint(OMC_LOG_STDOUT, 0, "Reconcile State Estimation Starting!");
-    infoStreamPrint(OMC_LOG_STDOUT, 0, "%s", data->modelData->modelName);
-    retVal = dataReconciliation(data, threadData, retVal);
-    infoStreamPrint(OMC_LOG_STDOUT, 0, "Reconcile State Estimation Completed!");
   }
 
   if(0 == retVal && create_linearmodel) {

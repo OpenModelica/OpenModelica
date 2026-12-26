@@ -44,6 +44,7 @@ exclude = [
   "openmodelica_mat_reader",
   "openmodelica_mat_writer",
   "openmodelica_arrow_writer",
+  "openmodelica_datarecon",
   "openmodelica_hdf5_result",
   "openmodelica_init_file",
   "openmodelica_nls",

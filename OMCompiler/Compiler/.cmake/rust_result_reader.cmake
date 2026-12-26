@@ -1,7 +1,7 @@
 # libomc_result (SimulationRuntime/rust/openmodelica_result_capi): the result
-# readers of omc and the GUI clients and the result writers of the C simulation
-# runtime. Built from the runtime workspace root like libSimulationRuntimeRust,
-# so a stable cargo suffices.
+# readers of omc and the GUI clients, and the result writers and the data
+# reconciliation of the C simulation runtime. Built from the runtime workspace
+# root like libSimulationRuntimeRust, so a stable cargo suffices.
 # Defines the IMPORTED target omc::result and the rust_omc_result target.
 include(${CMAKE_CURRENT_LIST_DIR}/rust_cargo.cmake)
 
@@ -33,7 +33,9 @@ function(omc_result_reader_library)
     set(_lib ${_out}/libomc_result.so)
   endif()
   file(GLOB_RECURSE _rust_srcs CONFIGURE_DEPENDS
-       ${_crate}/src/*.rs ${_crate}/build.rs ${_crate}/Cargo.toml ${_crate}/include/omc_result.h
+       ${_crate}/src/*.rs ${_crate}/build.rs ${_crate}/Cargo.toml ${_crate}/include/*.h
+       ${_workspace}/openmodelica_datarecon/src/*.rs ${_workspace}/openmodelica_datarecon/Cargo.toml
+       ${CMAKE_CURRENT_SOURCE_DIR}/OMCompiler/Compiler/OpenModelica.rs/openmodelica_lapack/src/*.rs
        ${_workspace}/openmodelica_result_files/src/*.rs
        ${_workspace}/openmodelica_result_plot/src/*.rs ${_workspace}/openmodelica_result_plot/Cargo.toml
        ${_workspace}/openmodelica_result_diff/src/*.rs
