@@ -69,6 +69,7 @@ protected
   import NBEquation.{Equation, EquationPointers, EqData, EquationAttributes, EquationKind, Iterator};
   import Partition = NBPartition;
   import Partitioning = NBPartitioning;
+  import Replacements = NBReplacements;
   import NBPartitioning.BClock;
   import Slice = NBSlice;
   import BVariable = NBVariable;
@@ -1104,11 +1105,74 @@ protected
     input Boolean init;
   algorithm
     exp := match exp
-      case Expression.CREF() guard(UnorderedSet.contains(ComponentRef.stripSubscriptsAll(exp.cref), set))
-      then introduceAlias(exp, map, aux_index,  NBVariable.STATE_ALIAS_STR, iter, init);
+      local
+        Expression alias;
+      case Expression.CREF() guard(UnorderedSet.contains(ComponentRef.stripSubscriptsAll(exp.cref), set)) algorithm
+        alias := introduceAlias(exp, map, aux_index,  NBVariable.STATE_ALIAS_STR, iter, init);
+        setSliceStart(alias, exp.cref, iter);
+      then alias;
       else exp;
     end match;
   end introduceAliasCrefConditional;
+
+  function setSliceStart
+    "Gives the alias variable of a part of a variable the start value of this part."
+    input Expression alias;
+    input ComponentRef source;
+    input Iterator iter;
+  protected
+    Pointer<Variable> alias_ptr, source_ptr = BVariable.getVarPointer(source, sourceInfo());
+    Option<Expression> start = BVariable.getStartAttribute(source_ptr);
+    Expression exp;
+    InstNode node;
+    ComponentRef name;
+    Expression range, node_exp;
+    list<tuple<InstNode, Expression>> iters = {};
+    UnorderedMap<ComponentRef, Expression> repl = UnorderedMap.new<Expression>(ComponentRef.hash, ComponentRef.isEqual);
+    list<Dimension> dims;
+    list<ComponentRef> names;
+    list<Expression> ranges;
+    list<Option<Iterator>> maps;
+  algorithm
+    alias_ptr := match alias
+      case Expression.CREF() then BVariable.getVarPointer(alias.cref, sourceInfo());
+      else source_ptr;
+    end match;
+    if isNone(start) or isSome(BVariable.getStartAttribute(alias_ptr)) then
+      return;
+    end if;
+
+    exp := BVariable.startElement(ComponentRef.subscriptsAllFlat(source), Util.getOption(start), Variable.typeOf(Pointer.access(source_ptr)));
+    if Expression.isEmpty(exp) then
+      return;
+    end if;
+
+    // the dimensions of the alias are those of the part and then those of the iterators
+    dims := Type.arrayDims(Expression.typeOf(exp));
+    for dim in dims loop
+      node  := InstNode.newUniqueIterator(sourceInfo());
+      iters := (node, Expression.RANGE(Type.ARRAY(Type.INTEGER(), {dim}), Expression.INTEGER(1), NONE(), Dimension.sizeExp(dim))) :: iters;
+      exp   := Expression.applySubscript(Subscript.INDEX(Expression.CREF(Type.INTEGER(), ComponentRef.makeIterator(node, Type.INTEGER()))), exp);
+    end for;
+    if not Iterator.isEmpty(iter) then
+      (names, ranges, maps) := Iterator.getFrames(iter);
+      for frame in filterFrames(Expression.fromCref(source), names, ranges, maps) loop
+        (name, range, _) := frame;
+        node      := InstNode.newUniqueIterator(sourceInfo());
+        node_exp  := Expression.CREF(Type.INTEGER(), ComponentRef.makeIterator(node, Type.INTEGER()));
+        UnorderedMap.add(name, node_exp, repl);
+        iters     := (node, range) :: iters;
+        dims      := listAppend(dims, Type.arrayDims(Expression.typeOf(range)));
+      end for;
+      exp := Expression.map(exp, function Replacements.applySimpleExp(replacements = repl));
+    end if;
+
+    if not listEmpty(iters) then
+      exp := Expression.CALL(Call.TYPED_ARRAY_CONSTRUCTOR(Type.liftArrayLeftList(Expression.typeOf(exp), dims),
+        NFPrefixes.Variability.PARAMETER, NFPrefixes.Purity.PURE, exp, iters));
+    end if;
+    Pointer.update(alias_ptr, BVariable.setStartAttribute(Pointer.access(alias_ptr), SimplifyExp.simplify(exp), true));
+  end setSliceStart;
 
   function introduceAlias
     "introduces alias variables for any expression.

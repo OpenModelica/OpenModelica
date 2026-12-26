@@ -1016,6 +1016,7 @@ public
         list<tuple<ComponentRef, Expression, Option<Iterator>>> frames;
         UnorderedMap<ComponentRef, Expression> replacements;
         InstNode old_iter;
+        Expression range;
         ComponentRef new_iter;
         list<Subscript> subscripts;
 
@@ -1024,8 +1025,10 @@ public
         (var_ptr, name, start_var, start_cref, _, frames, iterator) := createIteratedStartCref(var_ptr, name, listLength(array_constructor.iters));
         replacements := UnorderedMap.new<Expression>(ComponentRef.hash, ComponentRef.isEqual);
         for tpl in List.zip(array_constructor.iters, frames) loop
-          ((old_iter, _), (new_iter, _, _)) := tpl;
-          UnorderedMap.add(ComponentRef.fromNode(old_iter, InstNode.getType(old_iter)), Expression.fromCref(new_iter), replacements);
+          ((old_iter, range), (new_iter, _, _)) := tpl;
+          // the new iterator starts at 1
+          UnorderedMap.add(ComponentRef.fromNode(old_iter, InstNode.getType(old_iter)),
+            Expression.applySubscript(Subscript.INDEX(Expression.fromCref(new_iter)), range), replacements);
         end for;
       then (Expression.map(array_constructor.exp, function Replacements.applySimpleExp(replacements = replacements)), iterator);
 

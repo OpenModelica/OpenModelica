@@ -17,6 +17,7 @@ sparsityMatrixResidual.mos \
 forNestedElseIf.mos \
 forSliceRowMajor.mos \
 sliceRangeSparsity.mos \
+sliced_state_start.mos \
 sparsityForArrayBody.mos \
 fillArrayConstructor.mos \
 mergedPipeSparsity.mos \
