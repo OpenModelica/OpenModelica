@@ -1208,6 +1208,12 @@ protected
       crefTpl := EMPTY_CREF_TPL;
     end if;
 
+    // the start value of a fixed discrete-time variable v is the value of pre(v), and
+    // pre(v) does not have to fulfil the alias equation at initialization, MLS 3.7 section 8.6
+    if List.any(crefTpl.cr_lst, isFixedDiscreteCref) then
+      crefTpl := EMPTY_CREF_TPL;
+    end if;
+
     // no alias between an Integer variable and a Real expression: replacing the Integer variable changes its type
     if List.any(crefTpl.cr_lst, isIntegerCref) and Type.isReal(Type.arrayElementType(Equation.getType(eq))) then
       crefTpl := EMPTY_CREF_TPL;
@@ -1575,6 +1581,15 @@ protected
     input ComponentRef cref;
     output Boolean b = isSome(BVariable.getParent(BVariable.getVarPointer(cref, sourceInfo())));
   end isRecordElement;
+
+  function isFixedDiscreteCref
+    input ComponentRef cref;
+    output Boolean b;
+  protected
+    Pointer<Variable> var = BVariable.getVarPointer(cref, sourceInfo());
+  algorithm
+    b := (BVariable.isDiscrete(var) or BVariable.isDiscreteState(var)) and BVariable.isFixed(var);
+  end isFixedDiscreteCref;
 
   function isIntegerCref
     input ComponentRef cref;
@@ -2017,7 +2032,8 @@ protected
     Binding new_nominal;
     Option<StateSelect> new_stateSelect;
     Option<TearingSelect> new_tearingSelect;
-    Pointer<Variable> fixed_var, var_to_keep = Pointer.access(var_to_keep_ptr);
+    Pointer<Variable> var_to_keep = Pointer.access(var_to_keep_ptr);
+    ComponentRef keep_name;
     UnorderedMap<ComponentRef, Expression> fixed_start_map;
   algorithm
   // function calls of different set functions in NBVariable.mo
@@ -2046,11 +2062,14 @@ protected
         Pointer.update(var_to_keep, BVariable.setStartAttribute(Pointer.access(var_to_keep), Util.getOption(new_start), true));
         UnorderedMap.add(BVariable.getVarName(var_to_keep), Util.getOption(new_start), attrcollector.start_map); // update attribute collector
       end if;
-    elseif UnorderedMap.size(fixed_start_map) == 1 then
-      new_start := SOME(listHead(UnorderedMap.valueList(fixed_start_map)));
-      fixed_var := BVariable.getVarPointer(UnorderedMap.firstKey(fixed_start_map), sourceInfo());
-      BVariable.setFixed(fixed_var, false, true); // avoid having two fixed variables
-      UnorderedMap.add(BVariable.getVarName(fixed_var), Expression.BOOLEAN(false), attrcollector.fixed_map); // update attribute collector
+    elseif not UnorderedMap.isEmpty(fixed_start_map) then
+      keep_name := BVariable.getVarName(var_to_keep);
+      new_start := if UnorderedMap.contains(keep_name, fixed_start_map) then UnorderedMap.get(keep_name, fixed_start_map)
+                   else SOME(listHead(UnorderedMap.valueList(fixed_start_map)));
+      for cref in UnorderedMap.keyList(fixed_start_map) loop
+        BVariable.setFixed(BVariable.getVarPointer(cref, sourceInfo()), false, true); // avoid having two fixed variables
+        UnorderedMap.add(cref, Expression.BOOLEAN(false), attrcollector.fixed_map); // update attribute collector
+      end for;
       BVariable.setFixed(var_to_keep, overwrite=true);
       UnorderedMap.add(BVariable.getVarName(var_to_keep), Expression.BOOLEAN(true), attrcollector.fixed_map); // update attribute collector
       Pointer.update(var_to_keep, BVariable.setStartAttribute(Pointer.access(var_to_keep), Util.getOption(new_start), true));
