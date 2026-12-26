@@ -5,9 +5,64 @@
 Scripting API
 ~~~~~~~~~~~~~
 
-The following are short summaries of OpenModelica scripting commands.
-These commands are useful for loading and saving classes, reading and
-storing data, plotting of results, and various other tasks.
+The scripting commands of OpenModelica are useful for loading and saving
+classes, simulating models, reading and storing data, plotting of results,
+and various other tasks.
+
+Running Scripting Commands
+##########################
+
+There are several ways to run scripting commands:
+
+-  From the command line: ``omc script.mos`` runs the commands in the file ``script.mos`` and prints the value of
+   each command. To run a script from another script, use ``runScript("script.mos")``.
+-  In OMShell, in a cell of :ref:`OMNotebook <omnotebook>`, or in the *OpenModelica Compiler CLI* of OMEdit.
+-  From :ref:`Python <ompython>`, :ref:`Julia <omjulia>`, :ref:`MATLAB <ommatlab>` or
+   :ref:`other programs <omc-zeromq>`.
+
+This script loads a library, simulates a model, and reads the results:
+
+.. code-block :: modelica
+
+  loadModel(Modelica);
+  getErrorString();
+  simulate(Modelica.Electrical.Analog.Examples.Rectifier, stopTime=0.1);
+  getErrorString();
+  val(Losses, 0.1);
+  readSimulationResult("Modelica.Electrical.Analog.Examples.Rectifier_res.mat", {time, Losses}, 0);
+
+-  ``loadModel`` loads an installed library (see :ref:`packagemanagement`). Use ``loadFile("MyModel.mo")`` to load a
+   file.
+-  ``getErrorString`` returns the messages since the last call, and an empty string if there are none. Call it after
+   each command that can fail.
+-  ``simulate`` writes the results to a file in the current directory, and returns a record with its name and the
+   messages of the simulation. ``val`` returns the value of a variable at a point in time. ``readSimulationResultVars``
+   returns the names of all variables in a result file, ``readSimulationResult`` returns their values, and ``plot`` and
+   ``plotAll`` show them.
+
+Flags
+#####
+
+Three kinds of flags have an effect on a simulation:
+
+-  *Compiler flags*, also called translation flags, control how the compiler translates a model. They are given to
+   ``omc`` on the command line, or to ``setCommandLineOptions`` in a script. Separate several flags with spaces::
+
+     setCommandLineOptions("-d=initialization --tearingMethod=minimalTearing");
+
+   The flags stay active until ``clearCommandLineOptions()`` is called. ``-d=NAME`` activates a debug flag and
+   ``-d=-NAME`` deactivates it. ``omc --help`` shows how to list all compiler flags.
+-  *Simulation flags* control the simulation, for example the solver and the log messages. They are given to
+   ``simulate``, or to the simulation executable. See :ref:`cruntime-simflags` for all flags::
+
+     simulate(MyModel, simflags="-lv=LOG_STATS -s=ida");
+
+-  *C compiler flags* are used to compile the generated C code::
+
+     simulate(MyModel, cflags="-O2");
+
+Types of the Arguments
+######################
 
 The arguments passed to a scripting function should follow syntactic and
 typing rules for Modelica and for the scripting function in question. In
