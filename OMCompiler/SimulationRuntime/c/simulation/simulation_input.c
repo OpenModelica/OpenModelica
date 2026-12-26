@@ -430,13 +430,13 @@ static void read_var_dimension(const omc_init_bin *bin, const omc_init_bin_varia
 /**
  * @brief Check if a variable should be filtered from the output.
  *
- * Protected variables and variables with HideResult=true are filtered, unless
- * -emit_protected (not for encrypted variables) or -ignoreHideResult says
- * otherwise.
+ * Protected variables (unless they have HideResult=false) and variables with
+ * HideResult=true are filtered, unless -emit_protected (not for encrypted
+ * variables) or -ignoreHideResult says otherwise.
  */
 static modelica_boolean shouldFilterOutput(const omc_init_bin_variable *v)
 {
-  int isProtected = (v->flags & OMC_INIT_BIN_PROTECTED) != 0;
+  int isProtected = (v->flags & OMC_INIT_BIN_PROTECTED) != 0 && v->hideResult != OMC_INIT_BIN_HIDE_RESULT_FALSE;
   int hideResult = v->hideResult == OMC_INIT_BIN_HIDE_RESULT_TRUE;
   int shouldFilter = isProtected || hideResult;
 

@@ -839,10 +839,10 @@ void VariablesTreeModel::readVariables(const QJsonObject &variables, SimulationO
     /* Skip variables,
      *   1. If ignoreHideResult is not set and hideResult is true.
      *   2. If emit protected flag is false and variable is protected OR if variable belongs to an encrytped model.
-     *      If hideResult is false for protected variable then we show it.
+     *      If hideResult is false for protected variable then we show it, but not the obfuscated name of an encrypted one.
      */
     if ((ignoreHideResult || !scalarVariable.hideResultIsTrue)
-        && ((protectedVariables && !scalarVariable.isEncrypted) || (!scalarVariable.isProtected || (!ignoreHideResult && scalarVariable.hideResultIsFalse)))) {
+        && ((protectedVariables && !scalarVariable.isEncrypted) || (!scalarVariable.isProtected || (!ignoreHideResult && scalarVariable.hideResultIsFalse && !scalarVariable.isEncrypted)))) {
       // The elements of an array variable are taken from the result file, see insertVariablesItems.
       if (variable.contains(QStringLiteral("dimensions"))) {
         mArrayVariablesHash.insert(removeSubscripts(scalarVariable.name), scalarVariable);

@@ -22,6 +22,7 @@ parameterTest17.mos \
 Engine1a_output.mos \
 revoluteConstraint.mos \
 hideResult.mos \
+hideResultProtected.mos \
 simDataZeroed.mos \
 zeroCoefficient.mos \
 zeroCoefficientSingular.mos \
