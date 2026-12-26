@@ -517,6 +517,7 @@ uniontype InstNode
   algorithm
     res := match node
       case CLASS_NODE(nodeType = InstNodeType.ROOT_CLASS()) then true;
+      case CLASS_NODE(nodeType = InstNodeType.DERIVED_CLASS(ty = InstNodeType.ROOT_CLASS())) then true;
       else false;
     end match;
   end isRootClass;

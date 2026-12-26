@@ -884,6 +884,8 @@ InnerOuterInvalidMod4.mo \
 InnerOuterInvalidMod5.mo \
 InnerOuterInvalidType1.mo \
 InnerOuterInvalidType2.mo \
+InnerOuterEnclosing1.mos \
+InnerOuterEnclosing2.mo \
 InnerOuterMissing1.mo \
 InnerOuterMissing2.mo \
 InnerOuterMissing3.mo \
