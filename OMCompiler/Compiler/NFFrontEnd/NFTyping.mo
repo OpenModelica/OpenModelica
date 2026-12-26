@@ -2469,7 +2469,11 @@ algorithm
       then
         (ty, Expression.variability(e));
 
-    case Subscript.WHOLE() then (Type.UNKNOWN(), Dimension.variability(dimension));
+    // The size of a component is constant, also if it could not be deduced
+    // because the binding is missing (allowed in the instance API).
+    case Subscript.WHOLE()
+      then (Type.UNKNOWN(), if Dimension.isUnknown(dimension) and not InstContext.inFunction(context) then
+        Variability.CONSTANT else Dimension.variability(dimension));
 
     else
       algorithm
