@@ -1,4 +1,4 @@
-#!/bin/bash
+#!/usr/bin/env bash
 # Creates statistic of all tearing methods in seperated files
 start_model=1
 end_model=18

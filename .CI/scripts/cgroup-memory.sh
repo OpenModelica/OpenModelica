@@ -1,4 +1,4 @@
-#!/bin/bash
+#!/usr/bin/env bash
 # Report the cgroup memory limit a test run is under (check) and what it used
 # (report). The limit comes from `docker run --memory`; see .CI/common.groovy.
 

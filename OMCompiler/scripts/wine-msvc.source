@@ -1,4 +1,4 @@
-#!/bin/bash
+#!/usr/bin/env bash
 
 # Note: Depends on WSDK and W10SDK already being set. OMDEV should
 # also be set to compile using cmake with our makefiles

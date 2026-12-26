@@ -1,4 +1,4 @@
-#!/bin/bash
+#!/usr/bin/env bash
 # cmake/spellcheck.sh
 #
 # Spellcheck gettext strings in Modelica compiler sources using aspell.

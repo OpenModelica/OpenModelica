@@ -1,4 +1,4 @@
-#!/bin/bash
+#!/usr/bin/env bash
 # Try a Windows installer (.exe or .msi) under wine: install it silently,
 # simulate a model with the installed omc, uninstall it, and check that
 # everything it installed and registered is gone again. An MSI is installed with

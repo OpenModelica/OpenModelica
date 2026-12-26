@@ -1,4 +1,4 @@
-#!/bin/bash
+#!/usr/bin/env bash
 # Merge two single-architecture macOS install trees into one universal tree:
 # every Mach-O file both trees have becomes a fat binary, everything else is
 # taken from the first tree. Used by the macOS nightly, which cross-compiles

@@ -1,4 +1,4 @@
-#!/bin/bash
+#!/usr/bin/env bash
 # Make the Windows installer of an OpenModelica install tree, on Linux or
 # Windows: <out>.exe with NSIS 3, <out>.msi with wixl (msitools). The version
 # is OM_DESCRIBE, by default `git describe` of this checkout.
