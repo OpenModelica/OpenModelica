@@ -919,10 +919,6 @@ impl Ida {
         h
     }
 
-    pub fn set_init_step(&mut self, h: f64) -> bool {
-        unsafe { IDASetInitStep(self.mem, h) == IDA_SUCCESS }
-    }
-
     /// `IDACalcIC(IDA_YA_YDP_INIT)`: solve for the algebraic unknowns and every
     /// derivative, `tout1` giving the direction, with `ida_event_update`'s raised
     /// iteration limits.
@@ -975,17 +971,7 @@ impl Ida {
     /// zero step still gives a direction), retried at `t + tol` with the line search
     /// off — which C leaves off for the rest of the run — and read back into `y`/`yp`.
     pub fn calc_ic_at(&mut self, t: f64, tol: f64) -> bool {
-        let mut h = self.actual_init_step();
-        if h < f64::EPSILON {
-            h = f64::EPSILON;
-            self.set_init_step(h);
-            crate::omclog::info!(
-                crate::omclog::SOLVER,
-                false,
-                "##IDA## corrected step-size at {}",
-                crate::omclog::g(h, 0, 15),
-            );
-        }
+        let h = self.actual_init_step().max(f64::EPSILON);
         let mut flag = self.calc_ic(t + h);
         self.log_calc_ic(flag);
         if !Self::flag_is_success(flag) {
@@ -998,9 +984,7 @@ impl Ida {
             flag = self.calc_ic(t + tol);
             self.log_calc_ic(flag);
         }
-        let ok = Self::flag_is_success(flag) && self.consistent_ic();
-        self.set_init_step(0.0);
-        ok
+        Self::flag_is_success(flag) && self.consistent_ic()
     }
 
     /// Start forward sensitivity analysis over `p0`, the differentiated
