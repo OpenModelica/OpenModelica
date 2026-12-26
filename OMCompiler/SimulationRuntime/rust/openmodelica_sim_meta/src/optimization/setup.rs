@@ -592,6 +592,15 @@ pub(crate) fn allocate_der_struct(data: &mut OptData) -> Result<()> {
         data.opt.jac_c.is_some(),
         data.opt.jac_d.is_some(),
     ];
+    if !data.s.matrix[2] && data.dim.nx > 0 {
+        omclog::error!(
+            omclog::STDOUT,
+            false,
+            "The optimization needs symbolic Jacobians, but the compiler could not generate them. \
+             See the messages of the compiler.",
+        );
+        return Err(super::OPTIMIZATION_FAILED);
+    }
     data.s.j[0] = flags_bool((n_j + 1) * nv);
     data.s.j[1] = flags_bool(n_j2 * nv);
     data.s.j[2] = flags_bool(ncf * nv);
