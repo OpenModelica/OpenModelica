@@ -988,6 +988,9 @@ algorithm
       derVar.name := name;
       derVar.comment := if alias.comment == "" then "" else "der(" + alias.comment + ")";
       derVar.varKind := BackendDAE.VARIABLE();
+      // Only one variable of an FMI alias set can have a start value.
+      derVar.initial_ := SOME(SimCodeVar.CALCULATED());
+      derVar.initialValue := NONE();
       derVar.source := alias.source;
       derVar.arrayCref := NONE();
       derVar.numArrayElement := {};
