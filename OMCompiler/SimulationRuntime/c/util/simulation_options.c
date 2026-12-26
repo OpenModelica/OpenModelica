@@ -565,7 +565,7 @@ const char *FLAG_DETAILED_DESC[FLAG_MAX+1] = {
   /* FLAG_MIN_RETRY_STEP_SIZE */
   "  Value specifies the minimum step size for retrying a failed step, see -maxStepRetries.\n"
   "  The simulation is terminated instead of retrying a step with a smaller step size.\n"
-  "  The value is a positive Real with default value 1e-12.",
+  "  The value is a positive Real with default value 1e-12*(stopTime-startTime).",
   /* FLAG_MEASURETIMEPLOTFORMAT */
   "  Value specifies the output format of the measure time functionality:\n\n"
   "  * svg\n"
