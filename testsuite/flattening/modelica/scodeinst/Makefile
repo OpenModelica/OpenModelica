@@ -25,6 +25,7 @@ ArrayConnect4.mo \
 ArrayConnect5.mo \
 ArrayConnect6.mo \
 ArrayConnect7.mo \
+ArrayConnectChain.mo \
 ArrayConnectSliceUnconnected.mo \
 VectorizePartialSubscript.mo \
 ArrayConstructorComplex1.mo \
