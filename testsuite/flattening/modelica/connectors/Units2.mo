@@ -27,7 +27,7 @@ end Units2;
 // Error processing file: Units2.mo
 // [flattening/modelica/connectors/Units2.mo:20:3-20:9:writable] Warning: Connector v is not balanced: The number of potential variables (1) is not equal to the number of flow variables (0).
 // [flattening/modelica/connectors/Units2.mo:21:3-21:9:writable] Warning: Connector i is not balanced: The number of potential variables (0) is not equal to the number of flow variables (1).
-// [flattening/modelica/connectors/Units2.mo:23:3-23:16:writable] Error: The connectors in connect(v, i) are not type compatible.
+// [flattening/modelica/connectors/Units2.mo:23:3-23:16:writable] Error: The connectors in connect(v, i) are not type compatible: v has 'Real x', but i has 'flow Real x'.
 //
 // # Error encountered! Exiting...
 // # Please check the error message and the flags.

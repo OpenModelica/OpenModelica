@@ -466,6 +466,7 @@ protected
   Type ty1, ty2;
   MatchKind mk;
   Expression e1, e2;
+  String s1, s2, diff1, diff2;
 algorithm
   Connection.CONNECTION(lhs = c1, rhs = c2) := conn;
   (c1, ty1) := updateExpandableConnector(c1);
@@ -477,8 +478,11 @@ algorithm
   (_, _, _, mk) := TypeCheck.matchExpressions(e1, ty1, e2, ty2, NFTypeCheck.ALLOW_UNKNOWN);
 
   if TypeCheck.isIncompatibleMatch(mk) then
+    s1 := Expression.toString(e1);
+    s2 := Expression.toString(e2);
+    (diff1, diff2) := TypeCheck.connectorDifference(ty1, ty2);
     Error.addSourceMessageAndFail(Error.CONNECT_TYPE_MISMATCH,
-      {Expression.toString(e1), Expression.toString(e2)}, Connector.getInfo(c1));
+      {s1, s2, s1, diff1, s2, diff2}, Connector.getInfo(c1));
   end if;
 
   conns := Connection.CONNECTION(c1, c2) :: conns;

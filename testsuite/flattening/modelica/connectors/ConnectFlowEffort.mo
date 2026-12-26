@@ -25,7 +25,7 @@ end ConnectFlowEffort;
 // Error processing file: ConnectFlowEffort.mo
 // [flattening/modelica/connectors/ConnectFlowEffort.mo:17:3-17:16:writable] Warning: Connector c1 is not balanced: The number of potential variables (1) is not equal to the number of flow variables (0).
 // [flattening/modelica/connectors/ConnectFlowEffort.mo:18:3-18:16:writable] Warning: Connector c2 is not balanced: The number of potential variables (0) is not equal to the number of flow variables (1).
-// [flattening/modelica/connectors/ConnectFlowEffort.mo:20:3-20:18:writable] Error: The connectors in connect(c1, c2) are not type compatible.
+// [flattening/modelica/connectors/ConnectFlowEffort.mo:20:3-20:18:writable] Error: The connectors in connect(c1, c2) are not type compatible: c1 has 'Real e', but c2 has 'flow Real e'.
 //
 // # Error encountered! Exiting...
 // # Please check the error message and the flags.

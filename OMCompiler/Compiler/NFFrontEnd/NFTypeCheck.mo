@@ -2144,6 +2144,70 @@ algorithm
   matchKind := MatchKind.PLUG_COMPATIBLE;
 end matchComponentList;
 
+function connectorDifference
+  "Describes what two incompatible connectors do not have in common."
+  input Type ty1;
+  input Type ty2;
+  output String str1;
+  output String str2;
+protected
+  Type ety1 = Type.arrayElementType(ty1), ety2 = Type.arrayElementType(ty2);
+  ComplexType cty1, cty2;
+  Boolean equal_dims;
+algorithm
+  equal_dims := List.isEqualOnTrue(Type.arrayDims(ty1), Type.arrayDims(ty2), Dimension.isEqual);
+
+  (str1, str2) := match (ety1, ety2)
+    case (Type.COMPLEX(complexTy = cty1 as ComplexType.CONNECTOR()), Type.COMPLEX(complexTy = cty2 as ComplexType.CONNECTOR()))
+      guard equal_dims
+      then (connectorOnlyElements(cty1, cty2), connectorOnlyElements(cty2, cty1));
+    else ("the type " + Type.toString(ty1), "the type " + Type.toString(ty2));
+  end match;
+end connectorDifference;
+
+function connectorOnlyElements
+  "Lists the elements of a connector that another connector does not have."
+  input ComplexType conn;
+  input ComplexType otherConn;
+  output String str;
+protected
+  list<NFInstNode.ScopeRef> ps, fs, ss, other_ps, other_fs, other_ss;
+  list<String> strs;
+algorithm
+  ComplexType.CONNECTOR(ps, fs, ss) := conn;
+  ComplexType.CONNECTOR(other_ps, other_fs, other_ss) := otherConn;
+  strs := List.flatten({onlyElements(ps, other_ps, ""), onlyElements(fs, other_fs, "flow "), onlyElements(ss, other_ss, "stream ")});
+  str := if listEmpty(strs) then "no other elements" else "'" + stringDelimitList(strs, "', '") + "'";
+end connectorOnlyElements;
+
+function onlyElements
+  input list<NFInstNode.ScopeRef> comps;
+  input list<NFInstNode.ScopeRef> otherComps;
+  input String prefix;
+  output list<String> strs = {};
+protected
+  InstNode c1, c2;
+  Boolean found;
+  MatchKind mk;
+algorithm
+  for c1_ref in comps loop
+    c1 := InstNode.borrow(c1_ref);
+    found := false;
+    for c2_ref in otherComps loop
+      c2 := InstNode.borrow(c2_ref);
+      if InstNode.name(c1) == InstNode.name(c2) then
+        (_, _, mk) := matchTypes(InstNode.getType(c1), InstNode.getType(c2), Expression.INTEGER(0), ALLOW_UNKNOWN);
+        found := not isIncompatibleMatch(mk);
+        break;
+      end if;
+    end for;
+    if not found then
+      strs := prefix + Type.toString(InstNode.getType(c1)) + " " + InstNode.name(c1) :: strs;
+    end if;
+  end for;
+  strs := listReverse(strs);
+end onlyElements;
+
 function matchFunctionTypes
   input Type actualType;
   input Type expectedType;

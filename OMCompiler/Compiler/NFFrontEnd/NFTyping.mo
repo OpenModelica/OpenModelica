@@ -3439,6 +3439,7 @@ protected
   InstContext.Type next_context;
   SourceInfo info;
   Boolean lhs_deleted, rhs_deleted;
+  String lhs_str, rhs_str, lhs_diff, rhs_diff;
 algorithm
   info := ElementSource.getInfo(source);
 
@@ -3464,9 +3465,11 @@ algorithm
 
     // Connected elements must have the same primitive type, MLS 3.7 section 9.3.
     if TypeCheck.isIncompatibleMatch(mk) or TypeCheck.isCastMatch(mk) then
-      // TODO: Better error message.
+      lhs_str := Expression.toString(lhsConn);
+      rhs_str := Expression.toString(rhsConn);
+      (lhs_diff, rhs_diff) := TypeCheck.connectorDifference(lhs_ty, rhs_ty);
       Error.addSourceMessage(Error.CONNECT_TYPE_MISMATCH,
-        {Expression.toString(lhsConn), Expression.toString(rhsConn)}, info);
+        {lhs_str, rhs_str, lhs_str, lhs_diff, rhs_str, rhs_diff}, info);
       fail();
     end if;
   end if;
