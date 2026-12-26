@@ -11,6 +11,7 @@ FmuEquationAssertLog.mos \
 FmuExitInitAssert.mos \
 FmuMatV7Table.mos \
 FmuZlibLinkOrder.mos \
+FmuNlsNanInput.mos \
 FmuNlsSameTime.mos \
 FmuStepPastStopTime.mos \
 FmuUnknownDependencies.mos \
@@ -46,6 +47,7 @@ FmuResourcePlus.py \
 FmuDiscreteInputEvent.py \
 FmuEquationAssertLog.py \
 FmuExitInitAssert.py \
+FmuNlsNanInput.py \
 FmuNlsSameTime.py \
 FmuSetDebugLogging.py \
 FmuStartEventError.py \

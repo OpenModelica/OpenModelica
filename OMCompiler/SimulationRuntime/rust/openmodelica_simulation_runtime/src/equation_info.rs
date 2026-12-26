@@ -46,18 +46,13 @@ pub fn set_init_file(path: &str) {
 /// The empty entry C hands back for a model without the information or an index
 /// out of range.
 fn dummy() -> EQUATION_INFO {
-    // The generated residual reads `vars[i]` before it knows `numVar`, so the
-    // dummy still has to point somewhere: one empty string, as C's does.
-    struct Empty([*const c_char; 1]);
-    unsafe impl Sync for Empty {}
-    static EMPTY: Empty = Empty([c"".as_ptr()]);
     EQUATION_INFO {
         id: -1,
         section: EQUATION_SECTION_UNKNOWN,
         profileBlockIndex: 0,
         parent: 0,
         numVar: -1,
-        vars: EMPTY.0.as_ptr(),
+        vars: core::ptr::null(),
         ..unsafe { core::mem::zeroed() }
     }
 }
@@ -260,6 +255,18 @@ pub extern "C" fn modelInfoGetEquation(xml: *mut MODEL_DATA_XML, ix: usize) -> E
         vars: e.vars.as_ptr(),
         ..unsafe { core::mem::zeroed() }
     }
+}
+
+/// C's `modelInfoGetEquationVar`: "" for an equation without the name.
+#[unsafe(no_mangle)]
+pub extern "C" fn modelInfoGetEquationVar(xml: *mut MODEL_DATA_XML, ix: usize, i: c_long) -> *const c_char {
+    let vars = if xml.is_null() {
+        None
+    } else {
+        load(None).entries.get(ix)
+    };
+    vars.and_then(|e| e.vars.get(usize::try_from(i).ok()?).copied())
+        .unwrap_or(c"".as_ptr())
 }
 
 /// The iteration-variable names of one system, for the shared solver's log lines.

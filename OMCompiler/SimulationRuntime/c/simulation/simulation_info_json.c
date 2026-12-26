@@ -689,7 +689,7 @@ FUNCTION_INFO modelInfoGetDummyFunction(MODEL_DATA_XML* xml)
 
 EQUATION_INFO modelInfoGetDummyEquation(MODEL_DATA_XML* xml)
 {
-  const char * var = "";
+  static const char *var = "";
   EQUATION_INFO equationInfo = {-1, EQUATION_SECTION_UNKNOWN, 0, 0, -1, &var}; // omc_dummyEquationInfo is not working in mingw
   return equationInfo;
 }
