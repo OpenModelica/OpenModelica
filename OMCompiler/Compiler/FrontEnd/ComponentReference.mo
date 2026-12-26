@@ -2057,7 +2057,7 @@ protected function expandCrefLst
 protected
   list<DAE.ComponentRef> fields = List.flatten(list(expandCref_impl(creffromVar(v), true) for v in varLst));
 algorithm
-  for cr in inCrefs loop
+  for cr in listReverse(inCrefs) loop
     outCref := listAppend(List.map1r(fields, joinCrefs, cr), outCref);
   end for;
 end expandCrefLst;

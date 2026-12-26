@@ -6,6 +6,9 @@ TESTFILES = \
 partialConstArray.mos \
 NestedRecordValues.mos \
 nestedRecordOutput.mos \
+EvalFunctionAssert.mos \
+EvalFunctionJacobian.mos \
+EvalFunctionValues.mos \
 functionArray.mos \
 functionEvaluation.mos \
 functionTest4.mos \

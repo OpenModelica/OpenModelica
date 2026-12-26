@@ -23,6 +23,7 @@ RecordNested1.mos \
 RecordPre.mos \
 RecordNestedFunction.mos \
 RecordNestedModifier.mos \
+RecordArrayFunction.mos \
 RecordStructs.mos \
 RecordArrayLoop.mos \
 RecordTupleOutput.mos \

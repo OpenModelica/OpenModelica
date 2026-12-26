@@ -13,9 +13,9 @@ package CSE
     input Real x2;
     output R y;
   algorithm
-    y.r1[1] := 1.0;
-    y.r1[2] := 2.0;
-    y.r1[3] := 3.0;
+    y.r1[1] := x1;
+    y.r1[2] := x2;
+    y.r1[3] := x1 + x2;
   end f3;
 
   model FunctionCallTest4

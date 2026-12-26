@@ -45,7 +45,7 @@ public import BackendVarTransform;
 
 protected import AbsynUtil;
 protected import BackendDump;
-protected import ClassInf;
+protected import BackendEquation;
 protected import ComponentReference;
 protected import ComponentReferenceBasics;
 protected import DAEUtil;
@@ -80,7 +80,6 @@ public uniontype FuncInfo "store informations when traversing the statements and
   record FUNCINFO
     BackendVarTransform.VariableReplacements repl;
     AvlTreePathFunction.Tree funcTree;
-    Integer idx;
   end FUNCINFO;
 end FuncInfo;
 
@@ -294,18 +293,19 @@ algorithm
       DAE.CallAttributes attr1;
       DAE.Exp exp;
       DAE.Function func;
-      list<DAE.ComponentRef> allInputCrefs, outputCrefs, allOutputCrefs, constInputCrefs, constCrefs, constComplexCrefs,varScalarCrefs,constScalarCrefs;
-      list<list<DAE.ComponentRef>> scalarInputs, scalarOutputs;
       list<DAE.Element> elements, protectVars, algs, allInputs, allOutputs;
-      list<DAE.Exp> exps, exps0, allInputExps, constInputExps, constExps, constComplexExps, constScalarExps;
+      list<DAE.Exp> exps, exps0;
       list<DAE.Subscript> sub;
       list<list<DAE.Exp>> scalarExp;
+      list<Option<DAE.Exp>> outputs;
 
   case DAE.CALL(path=path, expLst=exps0)
     algorithm
         if Flags.isSet(Flags.EVAL_FUNC_DUMP) then
           print("\nStart constant evaluation of expression: "+ExpressionBasics.printExpStr(expIn)+"\n\n");
         end if;
+
+        true := recursionLimit > 0;
 
         if evalConstArgsOnly then
           true := Expression.isConstWorkList(exps0);
@@ -320,84 +320,46 @@ algorithm
         // get the input exps from the call
         exps := list(evaluateConstantFunctionCallExp(e, funcsIn, evalConstArgsOnly, recursionLimit) for e in exps0);
         scalarExp := List.map1(exps, expandComplexExpressions, funcsIn);
-        allInputExps := List.flatten(scalarExp);
-          //print("allInputExps\n"+stringDelimitList(List.map(allInputExps,ExpressionBasics.printExpStr),"\n")+"\n");
 
         if listEmpty(elements) and DAEUtil.funcIsRecord(func) then  // its a record
         //-----------------------its a record-----------------------
-          expOut := DAE.TUPLE(allInputExps);
+          expOut := DAE.TUPLE(List.flatten(scalarExp));
           if Flags.isSet(Flags.EVAL_FUNC_DUMP) then print("\nIts a record.\n");
         end if;
         else
         //-----------------------its a function call-----------------------
 
-        // get all input crefs (from function body) (scalar and one dimensioanl)
         allInputs := List.filterOnTrue(elements,DAEUtil.isInputVar);
-        scalarInputs := List.map(allInputs,expandComplexElementsToCrefs);
-        allInputCrefs := List.flatten(scalarInputs);
-          //print("\nallInputCrefs\n"+stringDelimitList(List.map(allInputCrefs,ComponentReferenceBasics.printComponentRefStr),"\n")+"\n");
-
         protectVars := List.filterOnTrue(elements,DAEUtil.isProtectedVar);
         algs := List.filterOnTrue(elements,DAEUtil.isAlgorithm);
-        algs := listAppend(protectVars,algs);
-
-        // get all output crefs (complex and scalar)
         allOutputs := List.filterOnTrue(elements,DAEUtil.isOutputVar);
-        outputCrefs := List.map(allOutputs,DAEUtil.varCref);
-        scalarOutputs := List.map(allOutputs,getScalarsForComplexVar);
-        allOutputCrefs := listAppend(outputCrefs,List.flatten(scalarOutputs));
-        //print("\n allOutputs\n"+stringDelimitList(List.map(outputCrefs,ComponentReferenceBasics.printComponentRefStr),"\n")+"\n");
-        //print("\nscalarOutputs\n"+stringDelimitList(List.map(List.flatten(scalarOutputs),ComponentReferenceBasics.printComponentRefStr),"\n")+"\n");
 
-        // get the constant inputs
-            //print("\nallInputExps\n"+stringDelimitList(List.map(allInputExps,ExpressionBasics.printExpStr),"\n")+"\n");
-            //print("\nall algs "+intString(listLength(algs))+"\n"+DAEDump.dumpElementsStr(algs)+"\n");
-        (constInputExps,constInputCrefs) := List.filterOnTrueSync(allInputExps,Expression.isConst,allInputCrefs);
-          //print("\nconstInputExps\n"+stringDelimitList(List.map(constInputExps,ExpressionBasics.printExpStr),"\n")+"\n");
-          //print("\nconstInputCrefs\n"+stringDelimitList(List.map(constInputCrefs,ComponentReferenceBasics.printComponentRefStr),"\n")+"\n");
-          //print("\nall algs "+intString(listLength(algs))+"\n"+DAEDump.dumpElementsStr(algs)+"\n");
-
-        //build replacement rules
-        repl := BackendVarTransform.emptyReplacements();
-        repl := BackendVarTransform.addReplacements(repl,constInputCrefs,constInputExps,NONE());
-        //repl = BackendVarTransform.addReplacements(repl,allInputCrefs,allInputExps,NONE());
-          //BackendVarTransform.dumpReplacements(repl);
+        repl := addInputReplacements(allInputs,scalarExp,BackendVarTransform.emptyReplacements());
 
         // go through all algorithms and replace the variables with constants if possible, extend the ht after each algorithm, consider bindings of protected vars as well
-        (algs,_,repl,_) := List.mapFold3(algs,function evaluateFunctions_updateAlgElements(recursionLimit = recursionLimit),funcsIn,repl,1);
-        //print("\nall algs after"+intString(listLength(algs))+"\n"+DAEDump.dumpElementsStr(algs)+"\n");
-        //BackendVarTransform.dumpReplacements(repl);
+        (_,_,repl) := List.mapFold2(protectVars,function evaluateFunctions_updateAlgElements(recursionLimit = recursionLimit-1),funcsIn,repl);
+        (algs,_,repl) := List.mapFold2(algs,function evaluateFunctions_updateAlgElements(recursionLimit = recursionLimit-1),funcsIn,repl);
+        false := hasSideEffects(List.mapFlat(algs,DAEUtil.getStatement));
 
-        //get all replacements in order to check for constant outputs
-        (constCrefs,constExps) := BackendVarTransform.getAllReplacements(repl);
-        (constCrefs,constExps) := List.filter1OnTrueSync(constCrefs,ComponentReferenceBasics.crefInLst,allOutputCrefs,constExps); // extract outputs
-        (constExps,constCrefs) := List.filterOnTrueSync(constExps,Expression.isConst,constCrefs); // extract constant outputs
+        expOut := match allOutputs
+          local
+            DAE.Element output_var;
 
-          //print("all constant crefs \n"+stringDelimitList(List.map(constCrefs,ComponentReferenceBasics.printComponentRefStr),"\n")+"\n");
-          //print("all constant exps:\n"+ExpressionDump.printExpListStr(constExps)+"\n");
+          // The members of a record.
+          case {output_var} guard isRecordCref(DAEUtil.varCref(output_var))
+            algorithm
+              // The members of several records can't be told apart.
+              false := Types.isArray(Expression.typeof(outputVarExp(output_var)));
+              outputs := list(getConstantValue(Expression.crefExp(cr),repl) for cr in getScalarsForComplexVar(output_var));
+            then if List.all(outputs,isSome) and not listEmpty(outputs) then DAE.TUPLE(list(Util.getOption(o) for o in outputs)) else expIn;
 
-        // get the completely constant complex outputs, the constant parts of complex outputs and the variable parts of complex outputs and the expressions
-        (constComplexCrefs,_,constScalarCrefs,varScalarCrefs) := checkIfOutputIsEvaluatedConstant(allOutputs,constCrefs,{},{},{},{});
-        constScalarExps := List.map1r(constScalarCrefs,BackendVarTransform.getReplacement,repl);
-        constComplexExps := List.map1r(constComplexCrefs,BackendVarTransform.getReplacement,repl);
-        (constScalarCrefs,constScalarExps) := List.filter1OnTrueSync(constCrefs,ComponentReferenceBasics.crefInLst,constScalarCrefs,constExps);
-        (constComplexCrefs,constComplexExps) := List.filter1OnTrueSync(constCrefs,ComponentReferenceBasics.crefInLst,constComplexCrefs,constExps);
-
-        //print("constComplexCrefs\n"+stringDelimitList(List.map(constComplexCrefs,ComponentReferenceBasics.printComponentRefStr),"\n")+"\n");
-        //print("varComplexCrefs\n"+stringDelimitList(List.map(varComplexCrefs,ComponentReferenceBasics.printComponentRefStr),"\n")+"\n");
-        //print("constScalarCrefs\n"+stringDelimitList(List.map(constScalarCrefs,ComponentReferenceBasics.printComponentRefStr),"\n")+"\n");
-        //print("varScalarCrefs\n"+stringDelimitList(List.map(varScalarCrefs,ComponentReferenceBasics.printComponentRefStr),"\n")+"\n");
-
-        if listEmpty(varScalarCrefs) and listEmpty(varScalarCrefs) and listEmpty(constComplexCrefs) and not listEmpty(constScalarExps) then
-        // there is a constant scalar expression
-          if listLength(constScalarCrefs)==1 then expOut := listHead(constScalarExps);
-          else expOut := DAE.TUPLE(constScalarExps); end if;
-        elseif listEmpty(varScalarCrefs) and listEmpty(varScalarCrefs) and listEmpty(constScalarCrefs) and not listEmpty(constComplexExps) then
-        // there is a constant complex expression
-          if listLength(constComplexCrefs)==1 then expOut := listHead(constComplexExps);
-          else expOut := DAE.TUPLE(constComplexExps); end if;
-        else expOut := expIn;
-        end if;
+          else
+            algorithm
+              outputs := list(getConstantValue(outputVarExp(o),repl) for o in allOutputs);
+            then if not List.all(outputs,isSome) or listEmpty(outputs) then expIn
+                 elseif List.hasOneElement(outputs) then Util.getOption(listHead(outputs))
+                 else DAE.TUPLE(list(Util.getOption(o) for o in outputs));
+        end match;
       end if;
 
       if Flags.isSet(Flags.EVAL_FUNC_DUMP) then
@@ -420,6 +382,44 @@ algorithm
     then expIn;
   end matchcontinue;
 end evaluateConstantFunctionCallExp;
+
+protected function outputVarExp
+  input DAE.Element var;
+  output DAE.Exp exp = Expression.crefExp(DAEUtil.varCref(var));
+end outputVarExp;
+
+protected function getConstantValue
+  input DAE.Exp exp;
+  input BackendVarTransform.VariableReplacements repl;
+  output Option<DAE.Exp> value;
+protected
+  DAE.Exp e;
+algorithm
+  (e, _) := BackendVarTransform.replaceExp(exp, repl, NONE());
+  e := ExpressionSimplify.simplify(e);
+  value := if Expression.isConst(e) then SOME(e) else NONE();
+end getConstantValue;
+
+protected function addInputReplacements
+  "Adds the constant scalars of the arguments of a call."
+  input list<DAE.Element> inputs;
+  input list<list<DAE.Exp>> args "The scalars of each argument.";
+  input output BackendVarTransform.VariableReplacements repl;
+protected
+  list<list<DAE.Exp>> rest = args;
+  list<DAE.Exp> exps;
+  list<DAE.ComponentRef> crefs;
+algorithm
+  for i in inputs loop
+    exps :: rest := rest;
+    crefs := expandComplexElementsToCrefs(i);
+
+    if listLength(crefs) == listLength(exps) then
+      (exps, crefs) := List.filterOnTrueSync(exps, Expression.isConst, crefs);
+      repl := BackendVarTransform.addReplacements(repl, crefs, exps, NONE());
+    end if;
+  end for;
+end addInputReplacements;
 
 protected function hasUnknownType" true if one of the crefs in the exp is of unknown type.
 author: vwaurich 2016-11"
@@ -487,36 +487,28 @@ author: Waurich TUD 2014-04"
   input DAE.Exp rhsExpIn;
   input DAE.Exp lhsExpIn;
   input AvlTreePathFunction.Tree funcsIn;
-  input Integer eqIdx;
   input list<CallSignature> callSignLstIn;
   input Integer recursionLimit;
   output DAE.Exp rhsExpOut;
   output DAE.Exp lhsExpOut;
   output list<BackendDAE.Equation> addedEquations;
   output AvlTreePathFunction.Tree funcsOut;
-  output Integer eqIdxOut;
   output Boolean changed;
   output list<CallSignature> callSignLstOut;
 protected
-  Boolean funcIsConst, funcIsPartConst, isConstRec, hasAssert, hasReturn, hasTerminate, hasReinit, abort, isUnknownType, isNDimArray;
-  Integer idx;
+  Boolean funcIsConst, hasAssert, isUnknownType, isNDimArray;
   Absyn.Path path;
   BackendVarTransform.VariableReplacements repl;
-  DAE.CallAttributes attr1, attr2;
+  DAE.CallAttributes attr1;
   DAE.Exp exp, outputExp;
   DAE.Function func;
   AvlTreePathFunction.Tree funcs;
-  DAE.Type ty, singleOutputType;
   list<BackendDAE.Equation> constEqs;
-  list<DAE.ComponentRef> outputCrefs, allInputCrefs, allOutputCrefs, constInputCrefs, constCrefs, varScalarCrefsInFunc, constScalarCrefsInFunc, constScalarCrefsLhs,constComplexCrefs,varComplexCrefs,varScalarCrefs,constScalarCrefs;
-  list<DAE.Statement> copyOutStmts;
-  list<DAE.Element> elements, algs, allInputs, protectVars, allOutputs, updatedVarOutputs, newOutputVars;
-  list<DAE.Exp> exps, expsIn, allInputExps, constInputExps, constExps, constComplexExps, constScalarExps, lhsExps;
+  list<DAE.Statement> copyStmts;
+  list<DAE.Element> elements, algs, allInputs, protectVars, allOutputs, newOutputVars, localOutputs;
+  list<DAE.Exp> exps, expsIn, outputExps, constLhs, constRhs, varLhs;
   list<DAE.Subscript> sub;
   list<list<DAE.Exp>> scalarExp;
-  list<DAE.Type> outputVarTypes;
-  list<String> outputVarNames;
-  list<list<DAE.ComponentRef>> scalarInputs, scalarOutputs;
   CallSignature signature;
   list<CallSignature> callSignLst;
   Boolean continueEval;
@@ -525,7 +517,7 @@ algorithm
   // Fail when it reaches 0 to try and avoid stack overflows due to infinite recursion.
   true := recursionLimit > 0;
 
-  (rhsExpOut, lhsExpOut, addedEquations, funcsOut, eqIdxOut, changed, callSignLstOut) :=
+  (rhsExpOut, lhsExpOut, addedEquations, funcsOut, changed, callSignLstOut) :=
       matchcontinue(rhsExpIn, callSignLstIn)
     case(DAE.CALL(path=path, expLst=expsIn, attr=attr1), callSignLst)
       algorithm
@@ -575,158 +567,64 @@ algorithm
         // get the input exps from the call
         exps := list(evaluateConstantFunctionCallExp(e, funcsIn, false, recursionLimit-1) for e in expsIn);
         scalarExp := List.map1(exps,expandComplexExpressions,funcsIn);//these exps are evaluated as well
-        allInputExps := List.flatten(scalarExp);
-          //print("allInputExps\n"+stringDelimitList(List.map(allInputExps,ExpressionBasics.printExpStr),"\n")+"\n");
-
-        // get all input crefs (from function body) (scalar and one dimensioanl)
         allInputs := List.filterOnTrue(elements,DAEUtil.isInputVar);
-        scalarInputs := List.map(allInputs,expandComplexElementsToCrefs);
-        allInputCrefs := List.flatten(scalarInputs);
-          //print("\nallInputCrefs\n"+stringDelimitList(List.map(allInputCrefs,ComponentReferenceBasics.printComponentRefStr),"\n")+"\n");
 
         // get all output crefs (complex and scalar)
         allOutputs := List.filterOnTrue(elements,DAEUtil.isOutputVar);
-        outputCrefs := List.map(allOutputs,DAEUtil.varCref);
-        scalarOutputs := List.map(allOutputs,getScalarsForComplexVar);
-        allOutputCrefs := listAppend(outputCrefs,List.flatten(scalarOutputs));
-          //print("\ncomplex OutputCrefs\n"+stringDelimitList(List.map(outputCrefs,ComponentReferenceBasics.printComponentRefStr),"\n")+"\n");
-          //print("\nscalarOutputs\n"+stringDelimitList(List.map(List.flatten(scalarOutputs),ComponentReferenceBasics.printComponentRefStr),"\n")+"\n");
-
-        // get the constant inputs
-        (constInputExps,constInputCrefs) := List.filterOnTrueSync(allInputExps,Expression.isConst,allInputCrefs);
-          //print("\nallInputExps\n"+stringDelimitList(List.map(allInputExps,ExpressionBasics.printExpStr),"\n")+"\n");
-          //print("\nconstInputExps\n"+stringDelimitList(List.map(constInputExps,ExpressionBasics.printExpStr),"\n")+"\n");
-          //print("\nconstInputCrefs\n"+stringDelimitList(List.map(constInputCrefs,ComponentReferenceBasics.printComponentRefStr),"\n")+"\n");
-          //print("\nall algs "+intString(listLength(algs))+"\n"+DAEDump.dumpElementsStr(algs)+"\n");
+        outputExps := if List.hasOneElement(allOutputs) then {lhsExpIn} else DAEUtil.getTupleExps(lhsExpIn);
+        true := listLength(outputExps) == listLength(allOutputs);
 
         //------------------------------------------------
         //evaluate function call
         //------------------------------------------------
 
         //build replacement rules
-        repl := BackendVarTransform.emptyReplacements();
-        repl := BackendVarTransform.addReplacements(repl,constInputCrefs,constInputExps,NONE());
-        //repl = BackendVarTransform.addReplacements(repl,allInputCrefs,allInputExps,NONE());
-         //BackendVarTransform.dumpReplacements(repl);
+        repl := addInputReplacements(allInputs,scalarExp,BackendVarTransform.emptyReplacements());
 
-        // recognize if there are statements we cannot evaluate at the moment
-        hasAssert := List.fold(algs,hasAssertFold,false);
-        hasReturn := List.fold(algs,hasReturnFold,false);
-        hasTerminate := List.fold(algs,hasReturnFold,false);
-        hasReinit := List.fold(algs,hasReinitFold,false);
-        abort := hasReturn or hasTerminate or hasReinit;
         // go through all algorithms and replace the variables with constants if possible, extend the ht after each algorithm
-        (algs,funcs,repl,idx) := List.mapFold3(algs,function evaluateFunctions_updateAlgElements(recursionLimit = recursionLimit-1),funcsIn,repl,eqIdx);
+        (algs,funcs,repl) := List.mapFold2(algs,function evaluateFunctions_updateAlgElements(recursionLimit = recursionLimit-1),funcsIn,repl);
           //print("\nall algs after"+intString(listLength(algs))+"\n"+DAEDump.dumpElementsStr(algs)+"\n");
           //BackendVarTransform.dumpReplacements(repl);
 
-        //get all replacements in order to check for constant outputs
-        (constCrefs,constExps) := BackendVarTransform.getAllReplacements(repl);
-        (constCrefs,constExps) := List.filter1OnTrueSync(constCrefs,ComponentReferenceBasics.crefInLst,allOutputCrefs,constExps); // extract outputs
-        (constExps,constCrefs) := List.filterOnTrueSync(constExps,Expression.isConst,constCrefs); // extract constant outputs
+        hasAssert := hasSideEffects(List.mapFlat(algs,DAEUtil.getStatement));
+        (constLhs,constRhs,varLhs,newOutputVars,localOutputs,copyStmts) := splitOutputs(allOutputs,outputExps,funcs,repl);
+        funcIsConst := listEmpty(varLhs);
 
-        //print("all constant crefs \n"+stringDelimitList(List.map(constCrefs,ComponentReferenceBasics.printComponentRefStr),"\n")+"\n");
-        //print("all constant exps:\n"+ExpressionDump.printExpListStr(constExps)+"\n");
-
-        // get the completely constant complex outputs, the constant parts of complex outputs and the variable parts of complex outputs and the expressions
-        (constComplexCrefs,varComplexCrefs,constScalarCrefs,varScalarCrefs) := checkIfOutputIsEvaluatedConstant(allOutputs,constCrefs,{},{},{},{});
-        (constScalarCrefs,constScalarExps) := List.filter1OnTrueSync(constCrefs,ComponentReferenceBasics.crefInLst,constScalarCrefs,constExps);
-        (constComplexCrefs,constComplexExps) := List.filter1OnTrueSync(constCrefs,ComponentReferenceBasics.crefInLst,constComplexCrefs,constExps);
-
-        //print("constComplexCrefs\n"+stringDelimitList(List.map(constComplexCrefs,ComponentReferenceBasics.printComponentRefStr),"\n")+"\n");
-        //print("varComplexCrefs\n"+stringDelimitList(List.map(varComplexCrefs,ComponentReferenceBasics.printComponentRefStr),"\n")+"\n");
-        //print("constScalarCrefs\n"+stringDelimitList(List.map(constScalarCrefs,ComponentReferenceBasics.printComponentRefStr),"\n")+"\n");
-        //print("varScalarCrefs\n"+stringDelimitList(List.map(varScalarCrefs,ComponentReferenceBasics.printComponentRefStr),"\n")+"\n");
-
-        //------------------------------------------------
-        //evaluate the result and build new function call accordingly
-        //------------------------------------------------
-
-        // is it completely constant or partially?
-        funcIsConst := listEmpty(varScalarCrefs) and listEmpty(varComplexCrefs) and (not listEmpty(constScalarCrefs) or not listEmpty(constComplexCrefs));
-        funcIsPartConst := ((not listEmpty(varScalarCrefs)) or (not listEmpty(varComplexCrefs))) and ((not listEmpty(constScalarCrefs)) or (not listEmpty(constComplexCrefs))) and not funcIsConst;
-        isConstRec := intEq(listLength(constScalarCrefs),listLength(List.flatten(scalarOutputs))) and listEmpty(varScalarCrefs) and listEmpty(varComplexCrefs) and listEmpty(constComplexCrefs);
-
-        //bcall1(isConstRec,print,"the function output is completely constant and its a record\n");
         if Flags.isSet(Flags.EVAL_FUNC_DUMP) then
-          if funcIsConst then
-            if hasAssert then
-              print("the function output is completely constant but there is an assertion\n");
-            else
-              print("the function output is completely constant\n");
-            end if;
-          elseif not funcIsPartConst then
+          if listEmpty(constLhs) then
             print("the function output is not constant in any case\n");
-          end if;
-          if abort then
-            print("the evaluated function is not used because there is a return or a terminate or a reinit statement\n");
+          elseif funcIsConst and hasAssert then
+            print("the function output is completely constant but there is an assertion\n");
+          elseif funcIsConst then
+            print("the function output is completely constant\n");
           end if;
         end if;
-        funcIsConst := if (hasAssert and funcIsConst) or abort then false else funcIsConst; // quit if there is a return or terminate or use partial evaluation if there is an assert
-        funcIsPartConst := if hasAssert and funcIsConst then true else funcIsPartConst;
-        funcIsPartConst := if abort then false else funcIsPartConst;  // quit if there is a return or terminate
 
-        true :=  funcIsPartConst or funcIsConst;
+        false := listEmpty(constLhs) or funcIsConst and hasAssert;
 
         signature := getCallSignatureForCall(rhsExpIn);
         signature.canBeEvaluated := true;
         callSignLst := signature::callSignLst;
-        changed := funcIsPartConst or funcIsConst;
 
-        // build the new lhs, the new statements for the function, the constant parts...
-        (updatedVarOutputs,outputExp,varScalarCrefsInFunc,constScalarCrefsInFunc,copyOutStmts) := buildVariableFunctionParts(scalarOutputs,constComplexCrefs,varComplexCrefs,constScalarCrefs,varScalarCrefs,allOutputs,lhsExpIn);
-        (constScalarCrefsLhs,constComplexCrefs) := buildConstFunctionCrefs(constScalarCrefs,constComplexCrefs,allOutputCrefs,lhsExpIn);
-          //print("constScalarExps\n"+stringDelimitList(List.map(constScalarExps,ExpressionBasics.printExpStr),"\n")+"\n");
-          //print("constComplexExps\n"+stringDelimitList(List.map(constComplexExps,ExpressionBasics.printExpStr),"\n")+"\n");
-
-        if not funcIsConst then
-          (algs,constEqs) := buildPartialFunction((varScalarCrefsInFunc,algs),(constScalarCrefsInFunc,constScalarExps,constComplexCrefs,constComplexExps,constScalarCrefsLhs),copyOutStmts,repl);
+        if funcIsConst then
+          outputExp :: constLhs := constLhs;
+          exp :: constRhs := constRhs;
         else
-          constEqs := {};
+          // The new function only calculates the variable parts.
+          algs := {DAE.ALGORITHM(DAE.ALGORITHM_STMTS(listAppend(List.mapFlat(algs,DAEUtil.getStatement),copyStmts)),DAE.emptyElementSource)};
+          elements := List.flatten({allInputs,newOutputVars,localOutputs,protectVars,algs});
+          (path,funcs) := addEvaluatedFunction(func,elements,newOutputVars,allOutputs,funcs);
+
+          outputExp := if List.hasOneElement(varLhs) then listHead(varLhs) else DAE.TUPLE(varLhs);
+          attr1.ty := getResultType(newOutputVars);
+          attr1.tuple_ := Types.isTuple(attr1.ty);
+          exp := DAE.CALL(path,expsIn,attr1);
         end if;
 
-        // build the new partial function
-        elements := listAppend(protectVars,algs);
-        elements := listAppend(updatedVarOutputs,elements);
-        elements := listAppend(allInputs,elements);
-        elements := List.unique(elements);
-        newOutputVars := List.filterOnTrue(updatedVarOutputs,DAEUtil.isOutputVar);
-        (func,path) := updateFunctionBody(func,elements,idx, newOutputVars, allOutputs);
-        funcs := if funcIsPartConst then AvlTreePathFunction.addDaeFunction({func},funcs) else funcs;
-        idx := if funcIsPartConst or funcIsConst then (idx+1) else idx;
-
-
-        //decide which lhs to take (tuple or 1d)
-        outputExp := if funcIsPartConst then outputExp else lhsExpIn;
-        lhsExps := getCrefsForRecord(lhsExpIn);
-        outputExp := if isConstRec then DAE.TUPLE(lhsExps) else outputExp;
-        // which rhs
-        outputVarTypes := List.map(newOutputVars,DAEUtil.getVariableType);
-        outputVarNames := List.map(newOutputVars,DAEUtil.varName);
-        attr2 := DAEUtil.replaceCallAttrType(attr1,DAE.T_TUPLE(outputVarTypes,SOME(outputVarNames)));
-        DAE.CALL_ATTR(ty = singleOutputType) := attr1;
-        singleOutputType := if not listEmpty(newOutputVars) then listHead(outputVarTypes) else singleOutputType;//if the function is evaluated completely
-        attr1 := DAEUtil.replaceCallAttrType(attr1,singleOutputType);
-        attr2 := if intEq(listLength(newOutputVars),1) then attr1 else attr2;
-        //DAEDump.dumpCallAttr(attr2);
-
-        if List.hasOneElement(listAppend(constComplexExps,constScalarExps)) and funcIsConst then
-          exp := listHead(listAppend(constComplexExps,constScalarExps)); // either a single equation
-        elseif funcIsConst and not List.hasOneElement(listAppend(constComplexExps,constScalarExps)) then
-          exp :=  DAE.TUPLE(listAppend(constComplexExps,constScalarExps));// or a tuple equation
-        else
-          exp := rhsExpIn;
-        end if;
-
-        exp := if funcIsPartConst then DAE.CALL(path, expsIn, attr2) else exp;  //its partially constant and we have to keep a function call to calc the rest
-        exp := if isConstRec then DAE.TUPLE(constScalarExps) else exp; // gather all constant record scalars in a tuple
+        constEqs := list(BackendEquation.generateEquation(l,r,DAE.emptyElementSource,BackendDAE.EQ_ATTR_DEFAULT_DYNAMIC)
+          threaded for l in constLhs, r in constRhs);
         outputExp := setRecordTypes(outputExp);
 
-          //BackendDump.dumpEquationList(constEqs,"the additional equations\n");
-          //print("LHS EXP:\n");
-          //ExpressionDump.dumpExp(outputExp);
-          //print("RHS EXP:\n");
-          //ExpressionDump.dumpExp(exp);
         if Flags.isSet(Flags.EVAL_FUNC_DUMP) then
           print("Finish evaluation of:\n"+ExpressionBasics.printExpStr(lhsExpIn)+" := "+ExpressionBasics.printExpStr(rhsExpIn)+"\nto:\n"+ExpressionBasics.printExpStr(outputExp)+" := "+ExpressionBasics.printExpStr(exp)+"\n");
           if not listEmpty(constEqs) then
@@ -734,7 +632,7 @@ algorithm
           end if;
         end if;
       then
-        (exp,outputExp,constEqs,funcs,idx,changed,callSignLst);
+        (exp,outputExp,constEqs,funcs,true,callSignLst);
 
   case(DAE.ASUB(DAE.CALL(path=path, expLst=exps, attr=attr1),sub), callSignLst)
     algorithm
@@ -754,7 +652,7 @@ algorithm
         exp := rhsExpIn;
         changed:=false;
       end if;
-    then (exp,lhsExpIn,{},funcsIn,eqIdx,changed,callSignLst);
+    then (exp,lhsExpIn,{},funcsIn,changed,callSignLst);
 
     else
       algorithm
@@ -767,7 +665,7 @@ algorithm
             callSignLst := signature::callSignLst;
           end if;
         end if;
-      then (rhsExpIn,lhsExpIn,{},funcsIn,eqIdx,false,callSignLst);
+      then (rhsExpIn,lhsExpIn,{},funcsIn,false,callSignLst);
   end matchcontinue;
 end evaluateConstantFunction;
 
@@ -814,6 +712,86 @@ algorithm
   end matchcontinue;
 end expandComplexExpressions;
 
+protected function splitOutputs
+  "Separates the constant parts of the outputs from the parts that must still
+   be calculated. An output that is only partly constant is split into scalars."
+  input list<DAE.Element> outputs;
+  input list<DAE.Exp> lhs "What each output is assigned to.";
+  input AvlTreePathFunction.Tree funcTree;
+  input BackendVarTransform.VariableReplacements repl;
+  output list<DAE.Exp> constLhs = {};
+  output list<DAE.Exp> constRhs = {};
+  output list<DAE.Exp> varLhs = {};
+  output list<DAE.Element> varOutputs = {};
+  output list<DAE.Element> localOutputs = {} "Outputs that only the algorithm still uses.";
+  output list<DAE.Statement> copyStmts = {} "Copies the scalars to the new outputs.";
+protected
+  list<DAE.Exp> rest = lhs, scalar_lhs;
+  DAE.Exp exp, e;
+  DAE.Element var;
+  DAE.Statement stmt;
+  list<DAE.ComponentRef> scalars;
+  Option<DAE.Exp> value;
+  list<Option<DAE.Exp>> values;
+  Boolean split;
+algorithm
+  for o in outputs loop
+    exp :: rest := rest;
+    value := if isRecordCref(DAEUtil.varCref(o)) then NONE() else getConstantValue(outputVarExp(o), repl);
+
+    if Expression.isWild(exp) then
+      localOutputs := makeLocal(o) :: localOutputs;
+    elseif isSome(value) then
+      constLhs := exp :: constLhs;
+      constRhs := Util.getOption(value) :: constRhs;
+      localOutputs := makeLocal(o) :: localOutputs;
+    else
+      scalars := getScalarsForComplexVar(o);
+      values := list(getConstantValue(Expression.crefExp(cr), repl) for cr in scalars);
+      scalar_lhs := getScalarExps(exp, funcTree);
+
+      // The backend can't solve an equation for a record with only one member.
+      split := List.any(values, isSome) or List.hasOneElement(scalars) and isRecordCref(DAEUtil.varCref(o));
+
+      if split and listLength(scalar_lhs) == listLength(scalars) and List.all(scalar_lhs, Expression.isCref) then
+        for cr in scalars loop
+          e :: scalar_lhs := scalar_lhs;
+          value :: values := values;
+
+          if isSome(value) then
+            constLhs := e :: constLhs;
+            constRhs := Util.getOption(value) :: constRhs;
+          else
+            (var, stmt) := generateScalarOutputElement(cr, o);
+            varLhs := e :: varLhs;
+            varOutputs := var :: varOutputs;
+            copyStmts := stmt :: copyStmts;
+          end if;
+        end for;
+
+        localOutputs := makeLocal(o) :: localOutputs;
+      else
+        varLhs := exp :: varLhs;
+        varOutputs := o :: varOutputs;
+      end if;
+    end if;
+  end for;
+
+  constLhs := listReverse(constLhs);
+  constRhs := listReverse(constRhs);
+  varLhs := listReverse(varLhs);
+  varOutputs := listReverse(varOutputs);
+  localOutputs := listReverse(localOutputs);
+  copyStmts := listReverse(copyStmts);
+end splitOutputs;
+
+protected function makeLocal
+  input output DAE.Element var;
+algorithm
+  var := DAEUtil.setElementVarVisibility(var, DAE.PROTECTED());
+  var := DAEUtil.setElementVarDirection(var, DAE.BIDIR());
+end makeLocal;
+
 protected function expandComplexElementsToCrefs "gets the complex contents or if its not complex, then the element itself and converts them to crefs.
 author:Waurich TUD 2014-05"
   input DAE.Element e;
@@ -822,59 +800,28 @@ algorithm
   eLst := if isNotComplexVar(e) then {DAEUtil.varCref(e)} else getScalarsForComplexVar(e);
 end expandComplexElementsToCrefs;
 
-protected function hasAssertFold "fold function to check if a list of stmts has an assert.
-author:Waurich TUD 2014-04"
-  input DAE.Element stmt;
-  input Boolean bIn;
-  output Boolean bOut;
-protected
-  list<Boolean> bLst;
-  list<DAE.Statement> stmtLst;
-algorithm
-  try
-    stmtLst := DAEUtil.getStatement(stmt);
-    bLst := List.map(stmtLst,DAEUtil.isStmtAssert);
-    bOut := List.fold(bLst,boolOr,bIn);
-  else
-    bOut := false;
-  end try;
-end hasAssertFold;
+protected function hasSideEffects
+  "Returns true if one of the statements can stop the simulation or calls a
+   function without using its result."
+  input list<DAE.Statement> stmts;
+  output Boolean b = List.any(stmts, hasSideEffect);
+end hasSideEffects;
 
-protected function hasReturnFold "fold function to check if a list of stmts has an return stmt.
-author:Waurich TUD 2014-04"
-  input DAE.Element stmt;
-  input Boolean bIn;
-  output Boolean bOut;
-protected
-  list<Boolean> bLst;
-  list<DAE.Statement> stmtLst;
+protected function hasSideEffect
+  input DAE.Statement stmt;
+  output Boolean b;
 algorithm
-  try
-    stmtLst := DAEUtil.getStatement(stmt);
-    bLst := List.map(stmtLst,DAEUtil.isStmtReturn);
-    bOut := List.fold(bLst,boolOr,bIn);
-  else
-    bOut := false;
-  end try;
-end hasReturnFold;
-
-protected function hasReinitFold "fold function to check if a list of stmts has an reinit stmt.
-author:Waurich TUD 2014-04"
-  input DAE.Element stmt;
-  input Boolean bIn;
-  output Boolean bOut;
-protected
-  list<Boolean> bLst;
-  list<DAE.Statement> stmtLst;
-algorithm
-  try
-    stmtLst := DAEUtil.getStatement(stmt);
-    bLst := List.map(stmtLst,DAEUtil.isStmtReturn);
-    bOut := List.fold(bLst,boolOr,bIn);
-  else
-    bOut := false;
-  end try;
-end hasReinitFold;
+  b := match stmt
+    case DAE.STMT_ASSERT() then true;
+    case DAE.STMT_TERMINATE() then true;
+    case DAE.STMT_NORETCALL() then true;
+    case DAE.STMT_IF() then hasSideEffects(stmt.statementLst) or
+      List.any(getDAEelseStatemntLsts(stmt.else_, {}), hasSideEffects);
+    case DAE.STMT_FOR() then hasSideEffects(stmt.statementLst);
+    case DAE.STMT_WHILE() then hasSideEffects(stmt.statementLst);
+    else false;
+  end match;
+end hasSideEffect;
 
 protected function setRecordTypes "This is somehow a hack for FourBitBinaryAdder because there are function calls in the daelow on the lhs of a function call and this leads to an error in simcode creation
 they are used a s a cast for record types, but they should be a cast instead of a call, aren't they?
@@ -909,363 +856,10 @@ algorithm
   end matchcontinue;
 end setRecordTypes;
 
-public function getCrefsForRecord "get all crefs of a record exp
-author:Waurich TUD 2014-04"
-  input DAE.Exp e;
-  output list<DAE.Exp> es;
-algorithm
-  es := match e
-    local
-      DAE.ComponentRef cref;
-      list<DAE.Exp> expLst;
-      list<DAE.ComponentRef> crefs;
-    case DAE.CREF(componentRef = cref)
-      algorithm
-        crefs := ComponentReference.expandCref(cref,true);
-        expLst := List.map(crefs,Expression.crefExp);
-      then
-        expLst;
-    else
-      {};
-  end match;
-end getCrefsForRecord;
-
-protected function scalarRecExpForOneDimRec "if the record contains only 1 scalar value, replace the scalar type definition with the record definition.
-author:Waurich TUD 2014-04"
-  input DAE.Exp expIn;
-  output DAE.Exp expOut;
-algorithm
-  expOut := matchcontinue expIn
-    local
-      DAE.Exp exp;
-      DAE.ComponentRef cref;
-      list<DAE.ComponentRef> crefs;
-      DAE.Type ty;
-      list<DAE.Var> varLst;
-    case DAE.CREF(componentRef=cref,ty = DAE.T_COMPLEX(complexClassType=ClassInf.RECORD(),varLst=varLst))
-      algorithm
-        true := listLength(varLst)==1;
-        crefs := getRecordScalars(cref);
-        true := listLength(crefs)==1;
-        cref := listHead(crefs);
-        exp := Expression.crefExp(cref);
-      then exp;
-    else
-      expIn;
-  end matchcontinue;
-end scalarRecExpForOneDimRec;
-
-protected function scalarRecCrefsForOneDimRec "replace a 1 dimensional record through its scalar value
-author:Waurich TUD 2014-04"
-  input DAE.ComponentRef crefIn;
-  output DAE.ComponentRef crefOut;
-algorithm
-  crefOut := matchcontinue crefIn
-    local
-      DAE.ComponentRef cref;
-      list<DAE.ComponentRef> crefs;
-    case _
-      algorithm
-        crefs := getRecordScalars(crefIn);
-        true := listLength(crefs)==1;
-        cref := listHead(crefs);
-      then cref;
-    else
-      then crefIn;
-  end matchcontinue;
-end scalarRecCrefsForOneDimRec;
-
-protected function partiallyConstantArrayNeedsExpansion
-"if constScalarCrefs are part of an array output cref, this cref needs to be expanded. Thats not supported right now"
-  input list<DAE.ComponentRef> allOutputCrefsIn;
-  input list<DAE.ComponentRef> constScalarCrefs;
-  output Boolean bOut=false;
-algorithm
-  for cref in allOutputCrefsIn loop
-    if Types.isArray(ComponentReference.crefType(cref)) then
-      if List.isMemberOnTrue(cref, constScalarCrefs, ComponentReferenceBasics.crefEqualWithoutSubs) then
-        bOut := true;
-      end if;
-    end if;
-  end for;
-end partiallyConstantArrayNeedsExpansion;
-
-protected function buildVariableFunctionParts "builds the output elements of the new function, the output expression for the new function call (lhs-exp)
-and the crefs of the variable outputs of the new function
-author: Waurich TUD 2014-04"
-  input list<list<DAE.ComponentRef>> scalarOutputs;  //crefs for  all scalar function output elements
-  input list<DAE.ComponentRef> constComplexCrefs;
-  input list<DAE.ComponentRef> varComplexCrefs;
-  input list<DAE.ComponentRef> constScalarCrefs;
-  input list<DAE.ComponentRef> varScalarCrefs;
-  input list<DAE.Element> allOutputs; // the complex (or 1-dimensional) output elements
-  input DAE.Exp lhsExpIn; // the output expression
-  output list<DAE.Element> varOutputs; // the protected and output variable elements of the function body
-  output DAE.Exp outputExpOut;  // the outputs(lhs) of the function call
-  output list<DAE.ComponentRef> varScalarCrefsInFunc;  // these crefs have to be updated (makeIdentCref) in the function algorithms
-  output list<DAE.ComponentRef> constScalarCrefsInFunc;  // dito for the constant scalars
-  output list<DAE.Statement> copyOutStmts;  // copy the scalars out of the kept complex output
-protected
-  list<Integer> pos;
-  DAE.ComponentRef lhsCref;
-  DAE.Exp outputExp;
-  DAE.Element newOutput, protVar;
-  DAE.Statement copyStmt;
-  list<DAE.ComponentRef> varScalarCrefs1, outputCrefs, allOutputCrefs, allOutputCrefs2, protCrefs, scalarizedCrefs;
-  list<DAE.Element> funcOutputs,funcProts,funcSOutputs,funcSProts;
-  list<DAE.Exp> expLst, varScalarExps;
-algorithm
-  (varOutputs,outputExpOut,varScalarCrefsInFunc,constScalarCrefsInFunc,copyOutStmts) := matchcontinue(constComplexCrefs, varComplexCrefs, constScalarCrefs, varScalarCrefs, lhsExpIn)
-    case(_, _, {}, {}, DAE.TUPLE(PR=expLst))
-      algorithm
-        // only 1d or complex outputs in a tuple exp
-        varScalarCrefsInFunc := {};
-        allOutputCrefs := List.map(allOutputs,DAEUtil.varCref);
-        (protCrefs,_,outputCrefs) := List.intersection1OnTrue(constComplexCrefs,allOutputCrefs,ComponentReferenceBasics.crefEqual);
-        pos := List.map1(outputCrefs,List.position,allOutputCrefs);
-        varScalarExps := List.map1(pos,List.getIndexFirst,expLst);
-        outputExp := if List.hasOneElement(varScalarExps) then listHead(varScalarExps) else DAE.TUPLE(varScalarExps);
-        funcOutputs := List.map2(outputCrefs,generateOutputElements,allOutputs,lhsExpIn);
-        funcProts := List.map2(protCrefs,generateProtectedElements,allOutputs,lhsExpIn);
-        varOutputs := listAppend(funcOutputs,funcProts);
-      then (varOutputs,outputExp,varScalarCrefsInFunc,constScalarCrefs,{});
-    case(_, _, _, _, DAE.LBINARY())
-      then
-        ({},lhsExpIn,{},constScalarCrefs,{});
-    case(_, _, _, _, DAE.TUPLE(PR=expLst))
-      algorithm
-        // a tuple including variable and constant parts
-        // the protected and output variables of the function
-        allOutputCrefs := List.map(allOutputs,DAEUtil.varCref);
-
-        //1d records are replaced by their scalar value
-        allOutputCrefs2 := List.map(allOutputCrefs,scalarRecCrefsForOneDimRec);
-        (_,_,varScalarCrefsInFunc) := List.intersection1OnTrue(allOutputCrefs,allOutputCrefs2,ComponentReferenceBasics.crefEqual);
-        allOutputCrefs := allOutputCrefs2;
-        //print("\n allOutputCrefs \n"+stringDelimitList(List.map(allOutputCrefs,ComponentReferenceBasics.printComponentRefStr),"\n")+"\n");
-        //print("\n varScalarCrefsInFunc \n"+stringDelimitList(List.map(varScalarCrefsInFunc,ComponentReferenceBasics.printComponentRefStr),"\n")+"\n");
-
-        if partiallyConstantArrayNeedsExpansion(allOutputCrefs, constScalarCrefs) then
-          if Flags.isSet(Flags.EVAL_FUNC_DUMP) then print("A partially constant array needs expansion. Thats not supported.\n"); end if;
-          fail();
-        end if;
-
-        (protCrefs,_,outputCrefs) := List.intersection1OnTrue(listAppend(constComplexCrefs,constScalarCrefs),allOutputCrefs,ComponentReferenceBasics.crefEqual);
-        funcOutputs := List.map2(outputCrefs,generateOutputElements,allOutputs,lhsExpIn);
-        funcProts := List.map2(protCrefs,generateProtectedElements,allOutputs,lhsExpIn);
-        varOutputs := listAppend(funcOutputs,funcProts);
-
-        //the lhs-exp of the evaluated function call
-        pos := List.map1(outputCrefs,List.position,allOutputCrefs);
-        varScalarExps := List.map1(pos,List.getIndexFirst,expLst);
-        varScalarExps := List.map(varScalarExps,scalarRecExpForOneDimRec);
-        outputExp := if List.hasOneElement(varScalarExps) then listHead(varScalarExps) else DAE.TUPLE(varScalarExps);
-      then (varOutputs,outputExp,varScalarCrefsInFunc,constScalarCrefs,{});
-    case(_, _, _, _, DAE.TUPLE(PR=expLst))
-      algorithm
-        true := listEmpty(List.flatten(scalarOutputs));
-        true := not listEmpty(constScalarCrefs);
-        varScalarCrefsInFunc := {};
-        allOutputCrefs := List.map(allOutputs,DAEUtil.varCref);
-        (protCrefs,_,outputCrefs) := List.intersection1OnTrue(constScalarCrefs,allOutputCrefs,ComponentReferenceBasics.crefEqual);
-        pos := List.map1(outputCrefs,List.position,allOutputCrefs);
-        varScalarExps := List.map1(pos,List.getIndexFirst,expLst);
-        outputExp := if List.hasOneElement(varScalarExps) then listHead(varScalarExps) else DAE.TUPLE(varScalarExps);
-        funcOutputs := List.map2(outputCrefs,generateOutputElements,allOutputs,lhsExpIn);
-        funcProts := List.map2(protCrefs,generateProtectedElements,allOutputs,lhsExpIn);
-        varOutputs := listAppend(funcOutputs,funcProts);
-      then (varOutputs,outputExp,varScalarCrefsInFunc,constScalarCrefs,{});
-    case({}, {}, _, {}, _)
-      algorithm
-        // only constant scalarOutputs
-        lhsCref := Expression.expCref(lhsExpIn);
-        outputCrefs := List.map(constScalarCrefs,ComponentReference.crefStripFirstIdent);
-        outputCrefs := List.map1(outputCrefs,ComponentReference.joinCrefsR,lhsCref);
-        expLst := List.map(outputCrefs,Expression.crefExp);
-        outputExp := DAE.TUPLE(expLst);
-      then
-        ({},outputExp,{},constScalarCrefs,{});
-   case(_, _, _, _, _)
-      algorithm
-        lhsCref := Expression.expCref(lhsExpIn);
-        funcOutputs := List.map2(varComplexCrefs,generateOutputElements,allOutputs,lhsExpIn);
-        funcProts := List.map2(constComplexCrefs,generateProtectedElements,allOutputs,lhsExpIn);
-
-        // keep the complex parent so the body stays valid however it assigns the record
-        scalarizedCrefs := listAppend(varScalarCrefs,constScalarCrefs);
-        funcSProts := {};
-        for outVar in allOutputs loop
-          if List.exist1(scalarizedCrefs,ComponentReferenceBasics.crefFirstIdentEqual,DAEUtil.varCref(outVar)) then
-            protVar := DAEUtil.setElementVarVisibility(outVar,DAE.PROTECTED());
-            funcSProts := DAEUtil.setElementVarDirection(protVar,DAE.BIDIR())::funcSProts;
-          end if;
-        end for;
-
-        funcSOutputs := {};
-        copyOutStmts := {};
-        for cref in varScalarCrefs loop
-          (newOutput,copyStmt) := generateScalarOutputElement(cref,allOutputs);
-          funcSOutputs := newOutput::funcSOutputs;
-          copyOutStmts := copyStmt::copyOutStmts;
-        end for;
-        funcSOutputs := listReverse(funcSOutputs);
-        copyOutStmts := listReverse(copyOutStmts);
-
-        varOutputs := List.flatten({funcOutputs, funcSOutputs, funcProts, funcSProts});
-        varScalarCrefs1 := List.map(varScalarCrefs,ComponentReference.crefStripFirstIdent);
-        varScalarCrefs1 := List.map1(varScalarCrefs1,ComponentReference.joinCrefsR,lhsCref);
-        varScalarExps := List.map(varScalarCrefs1,Expression.crefExp);
-        outputExp := if List.hasOneElement(varScalarExps) then listHead(varScalarExps) else DAE.TUPLE(varScalarExps);
-      then
-        (varOutputs,outputExp,{},{},copyOutStmts);
-    else
-      algorithm
-        if Flags.isSet(Flags.EVAL_FUNC_DUMP) then
-          print("buildVariableFunctionParts failed!\n");
-          print("\n scalarOutputs \n"+stringDelimitList(List.map(List.flatten(scalarOutputs),ComponentReferenceBasics.printComponentRefStr),"\n")+"\n");
-          print("\n constScalarCrefs \n"+stringDelimitList(List.map(constScalarCrefs,ComponentReferenceBasics.printComponentRefStr),"\n")+"\n");
-          print("\n allOutputs "+"\n"+DAEDump.dumpElementsStr(allOutputs)+"\n");
-          print("\n lhsExpIn "+"\n"+ExpressionDump.dumpExpStr(lhsExpIn,0)+"\n");
-        end if;
-      then
-        fail();
-  end matchcontinue;
-end buildVariableFunctionParts;
-
-protected function buildConstFunctionCrefs "builds the new crefs (for example the scalars from a record) for the constant function outputs"
-  input list<DAE.ComponentRef> constScalarCrefs;
-  input list<DAE.ComponentRef> constComplCrefs;
-  input list<DAE.ComponentRef> allOutputCrefs;
-  input DAE.Exp lhsExpIn;
-  output list<DAE.ComponentRef> constScalarCrefsOut;
-  output list<DAE.ComponentRef> constComplCrefsOut;
-algorithm
-  (constScalarCrefsOut,constComplCrefsOut) := matchcontinue(constScalarCrefs, constComplCrefs, lhsExpIn)
-    local
-      list<Integer> pos;
-      DAE.ComponentRef lhsCref;
-      list<DAE.Exp> expLst, constExps;
-      list<DAE.ComponentRef> constCrefs;
-    case(_, {}, _)
-      algorithm
-        lhsCref := Expression.expCref(lhsExpIn);
-        constCrefs := List.map(constScalarCrefs,ComponentReference.crefStripFirstIdent);
-        constCrefs := List.map1(constCrefs,ComponentReference.joinCrefsR,lhsCref);
-     then
-       (constCrefs,{});
-    case({}, _, DAE.TUPLE(PR=expLst))
-      algorithm
-       // tuple equation with only 1d or completely complex outputs
-       pos := {};
-       for lhsCref in constComplCrefs loop
-         pos := List.position1OnTrue(allOutputCrefs, ComponentReferenceBasics.crefEqual,lhsCref)::pos;
-       end for;
-       pos := listReverse(pos);
-       constExps := List.map1(pos,List.getIndexFirst,expLst);
-       constCrefs := List.map(constExps,Expression.expCref);
-       then
-         ({},constCrefs);
-    else
-       (constScalarCrefs,constComplCrefs);
-  end matchcontinue;
-end buildConstFunctionCrefs;
-
-protected function checkIfOutputIsEvaluatedConstant
-  input list<DAE.Element> elements "check this var";
-  input list<DAE.ComponentRef> constCrefs;
-  input list<DAE.ComponentRef> constComplexLstIn "completely constant complex or 1d vars";
-  input list<DAE.ComponentRef> varComplexLstIn "variable complex or 1d vars";
-  input list<DAE.ComponentRef> constScalarLstIn "partially constant complex var parts";
-  input list<DAE.ComponentRef> varScalarLstIn "the variable part of the complex var";
-  output list<DAE.ComponentRef> constComplexLstOut;
-  output list<DAE.ComponentRef> varComplexLstOut;
-  output list<DAE.ComponentRef> constScalarLstOut;
-  output list<DAE.ComponentRef> varScalarLstOut;
-algorithm
-  (constComplexLstOut,varComplexLstOut,constScalarLstOut,varScalarLstOut) := matchcontinue elements
-    local
-      Boolean const;
-      DAE.ComponentRef cref;
-      DAE.Element elem;
-      list<DAE.ComponentRef> scalars, constVars, varVars, varCrefs, constCrefs1;
-      list<DAE.Element> rest;
-      list<DAE.ComponentRef> constCompl, varCompl, varScalar, constScalar, constScalarCrefs;
-    case {}
-        then(constComplexLstIn,varComplexLstIn,constScalarLstIn,varScalarLstIn);
-   case elem::rest
-        //check if the given complext output cref appears in the constCrefs
-        algorithm
-          cref := DAEUtil.varCref(elem);
-          //print("the cref\n"+stringDelimitList(List.map({DAEUtil.varCref(elem)},ComponentReferenceBasics.printComponentRefStr),"\n")+"\n");
-          (constVars,varVars,constCrefs1) := List.intersection1OnTrue({cref},constCrefs,ComponentReferenceBasics.crefEqual);
-          //print("constVars\n"+stringDelimitList(List.map(constVars,ComponentReferenceBasics.printComponentRefStr),"\n")+"\n");
-          if listEmpty(constVars) then
-            //try again with the scalars
-            scalars := getScalarsForComplexVar(elem);
-            if listEmpty(scalars) then
-              // has no scalars, the 1-d element is variable
-              (constCompl,varCompl,constScalar,varScalar) := (constComplexLstIn,listAppend(varVars,varComplexLstIn),constScalarLstIn,varScalarLstIn);
-            else
-            // has scalars, some are variables some are constant
-              (constVars,varVars,constCrefs1) := List.intersection1OnTrue(scalars,constCrefs,ComponentReferenceBasics.crefEqual);
-              (constCompl,varCompl,constScalar,varScalar) := (constComplexLstIn,varComplexLstIn,listAppend(constVars,constScalarLstIn),listAppend(varVars,varScalarLstIn));
-            end if;
-          else
-            //this complex var has been found
-            (constCompl,varCompl,constScalar,varScalar) := (listAppend(constVars,constComplexLstIn),varComplexLstIn,constScalarLstIn,varScalarLstIn);
-          end if;
-        (constCompl,varCompl,constScalar,varScalar) := checkIfOutputIsEvaluatedConstant(rest,constCrefs1,constCompl,varCompl,constScalar,varScalar);
-      then (constCompl,varCompl,constScalar,varScalar);
-    case elem::rest
-      algorithm
-        scalars := getScalarsForComplexVar(elem);
-        // function outputs a record, its either constCompl or constScalar and varScalar
-        //print("the cref\n"+stringDelimitList(List.map({DAEUtil.varCref(elem)},ComponentReferenceBasics.printComponentRefStr),"\n")+"\n");
-        //print("scalars to check\n"+stringDelimitList(List.map(scalars,ComponentReferenceBasics.printComponentRefStr),"\n")+"\n");
-
-        false := listEmpty(scalars);
-        constVars := List.intersectionOnTrue(scalars,constCrefs,ComponentReferenceBasics.crefEqual);
-        //print("constVars\n"+stringDelimitList(List.map(constVars,ComponentReferenceBasics.printComponentRefStr),"\n")+"\n");
-
-        const := intEq(listLength(scalars),listLength(constVars));
-        constScalarCrefs := List.filter1OnTrue(constCrefs,ComponentReferenceBasics.crefInLst,constVars);
-        (_,varCrefs,_) := List.intersection1OnTrue(scalars,constScalarCrefs,ComponentReferenceBasics.crefEqual);
-        //constCompl = if_(const,cref::constComplexLstIn,constComplexLstIn);
-        constCompl := if false then cref::constComplexLstIn else constComplexLstIn;
-        //varCompl = if_(not const,cref::varComplexLstIn,varComplexLstIn);
-        varCompl := varComplexLstIn;
-        //constScalar = if_(not const,listAppend(constScalarCrefs,constScalarLstIn),constScalarLstIn);
-        constScalar := if true then listAppend(constScalarCrefs,constScalarLstIn) else constScalarLstIn;
-
-        varScalar := if not const then listAppend(varCrefs,varScalarLstIn) else varScalarLstIn;
-        (constCompl,varCompl,constScalar,varScalar) := checkIfOutputIsEvaluatedConstant(rest,constCrefs,constCompl,varCompl,constScalar,varScalar);
-      then
-        (constCompl,varCompl,constScalar,varScalar);
-    case elem::rest
-      algorithm
-        cref := DAEUtil.varCref(elem);
-        scalars := getScalarsForComplexVar(elem);
-        // function output is one dimensional
-        true := listEmpty(scalars);
-        const := listMember(cref,constCrefs);
-        constCompl := if const then cref::constComplexLstIn else constComplexLstIn;
-        varCompl := if not const then cref::varComplexLstIn else varComplexLstIn;
-        (constCompl,varCompl,constScalar,varScalar) := checkIfOutputIsEvaluatedConstant(rest,constCrefs,constCompl,varCompl,constScalarLstIn,varScalarLstIn);
-      then
-        (constCompl,varCompl,constScalar,varScalar);
-    else
-      algorithm
-        print("checkIfOutputIsEvaluatedConstant failed!\n");
-        then
-          fail();
-  end matchcontinue;
-end checkIfOutputIsEvaluatedConstant;
-
-
 protected function generateScalarOutputElement
   "Makes a scalar output for a part of a complex output and the statement copying it out."
   input DAE.ComponentRef cref;
-  input list<DAE.Element> inFuncOutputs;
+  input DAE.Element output_;
   output DAE.Element newOutput;
   output DAE.Statement copyStmt;
 protected
@@ -1274,7 +868,7 @@ protected
 algorithm
   ty := ComponentReference.crefTypeFull(cref);
   newCref := ComponentReferenceBasics.makeCrefIdent(flattenCrefIdent(cref),ty,{});
-  newOutput := match listHead(inFuncOutputs)
+  newOutput := match output_
     local
       DAE.Element var;
     case var as DAE.VAR()
@@ -1316,142 +910,96 @@ algorithm
   end for;
 end flattenSubscripts;
 
-protected function generateOutputElements "generates the scalar outputs for the new function
-author:Waurich TUD 2014-03"
-  input DAE.ComponentRef cref;
-  input list<DAE.Element> inFuncOutputs;
-  input DAE.Exp recId;
-  output DAE.Element newOutputs;
-algorithm
-  newOutputs := match cref
-    local
-      DAE.Ident i1,i2;
-      DAE.ComponentRef cref1;
-      DAE.Element var;
-      DAE.Type typ;
-      list<DAE.ComponentRef> crefs;
-      list<DAE.Subscript> sl;
-    case DAE.CREF_QUAL(subscriptLst=sl)
-      algorithm
-        //print("generate output element\n");
-        typ := ComponentReference.crefLastType(cref);
-        cref1 := ComponentReference.crefStripLastIdent(cref);
-
-        // if the record is only 1-dimensional, use the scalar value
-        crefs := getRecordScalars(cref);
-        cref1 := if intEq(listLength(crefs),1) then listHead(crefs) else cref1;
-
-        // its not possible to use qualified output crefs
-        i1 := ComponentReferenceBasics.crefFirstIdent(cref);
-        i2 := ComponentReferenceBasics.crefLastIdent(cref);
-        //print("the idents_ "+i1+"  and  "+i2+"\n");
-        i1 := i1+"_"+i2;
-        cref1 := ComponentReferenceBasics.makeCrefIdent(i1,typ,sl);
-
-        //print("the inFuncOutputs \n"+DAEDump.dumpElementsStr(inFuncOutputs)+"\n");
-        //vars = List.map(inFuncOutputs,DAEUtil.varCref);
-        //print("all the crefs of the oldoutputs\n"+stringDelimitList(List.map(vars,ComponentReferenceBasics.printComponentRefStr),",")+"\n");
-        //(vars,oldOutputs2) = List.filter1OnTrueSync(vars,ComponentReferenceBasics.crefEqual,cref1,inFuncOutputs);
-        //var = listHead(oldOutputs2);
-        var := listHead(inFuncOutputs);
-        var := DAEUtil.replaceCrefandTypeInVar(cref1,typ,var);
-        //print("the new var id \n"+DAEDump.dumpElementsStr({var})+"\n");
-      then
-        var;
-    case DAE.CREF_IDENT(identType=typ)
-      algorithm
-        var := listHead(inFuncOutputs);
-        var := DAEUtil.replaceCrefandTypeInVar(cref,typ,var);
-      then
-        var;
-    else
-      algorithm
-        print("generateOutputElements failed!\n");
-      then fail();
-  end match;
-end generateOutputElements;
-
-protected function generateProtectedElements "generates a protected variable for the new function
-author:Waurich TUD 2014-03"
-  input DAE.ComponentRef cref;
-  input list<DAE.Element> inFuncOutputs;
-  input DAE.Exp recId;
-  output DAE.Element newProts;
-algorithm
-  newProts := match cref
-    local
-      DAE.ComponentRef cref1;
-      DAE.Ident i1,i2;
-      DAE.Element var;
-      DAE.Type typ;
-      list<DAE.Subscript> sl;
-    case DAE.CREF_QUAL(subscriptLst=sl)
-      algorithm
-        typ := ComponentReference.crefLastType(cref);
-        i1 := ComponentReferenceBasics.crefFirstIdent(cref);
-        i2 := ComponentReferenceBasics.crefLastIdent(cref);
-        i1 := i1+"_"+i2;
-        cref1 := ComponentReferenceBasics.makeCrefIdent(i1,typ,sl);
-        var := listHead(inFuncOutputs);
-        var := DAEUtil.replaceCrefandTypeInVar(cref1,typ,var);
-        var := DAEUtil.setElementVarVisibility(var,DAE.PROTECTED());
-        var := DAEUtil.setElementVarDirection(var,DAE.BIDIR());
-      then
-        var;
-    case DAE.CREF_IDENT(identType=typ)
-      algorithm
-        var := listHead(inFuncOutputs);
-        var := DAEUtil.replaceCrefandTypeInVar(cref,typ,var);
-        var := DAEUtil.setElementVarVisibility(var,DAE.PROTECTED());
-        var := DAEUtil.setElementVarDirection(var,DAE.BIDIR());
-      then
-        var;
-    else
-      algorithm
-        print("generateProtectedElements failed!\n");
-      then fail();
-  end match;
-end generateProtectedElements;
-
-protected function updateFunctionBody
-  "Updates the function with the new elements, updates the type, and creates a
-   new path name."
-  input DAE.Function funcIn;
+protected function addEvaluatedFunction
+  "Adds a function with a new body and a new name. Calls with the same constant
+   arguments share one function."
+  input DAE.Function func;
   input list<DAE.Element> body;
-  input Integer idx;
   input list<DAE.Element> outputs;
   input list<DAE.Element> origOutputs;
-  output DAE.Function funcOut = funcIn;
-  output Absyn.Path pathOut;
+  output Absyn.Path path = DAEUtil.functionName(func);
+  input output AvlTreePathFunction.Tree funcs;
+protected
+  constant Integer MAX_COMPARED = 8 "Limits the time if all calls have different constants.";
+  DAE.Function new_func = func;
+  Absyn.Path orig_path = path;
+  Option<DAE.Function> old_func;
 algorithm
-  (funcOut, pathOut) := match funcOut
-    local
-      String s;
+  for i in 1:MAX_COMPARED loop
+    path := evaluatedFunctionPath(orig_path, i);
 
+    if not AvlTreePathFunction.hasKey(funcs, path) then
+      break;
+    end if;
+
+    old_func := AvlTreePathFunction.get(funcs, path);
+
+    if isSome(old_func) and valueEq(DAEUtil.getFunctionElements(Util.getOption(old_func)), body) then
+      return;
+    end if;
+  end for;
+
+  if AvlTreePathFunction.hasKey(funcs, path) then
+    path := evaluatedFunctionPath(orig_path, getUnusedIndex(orig_path, MAX_COMPARED, funcs));
+  end if;
+
+  () := match new_func
     case DAE.FUNCTION()
       algorithm
-        // Update the path.
-        s := AbsynUtil.pathLastIdent(funcOut.path);
-        s := s + "_eval" + intString(idx);
-        funcOut.path := AbsynUtil.pathSetLastIdent(AbsynUtil.makeNotFullyQualified(funcOut.path), s);
-
-        // Update the type.
-        funcOut.type_ := updateFunctionType(funcOut.type_, outputs, origOutputs);
-
-        // Update the function definition.
-        funcOut.functions := {DAE.FUNCTION_DEF(body)};
-        funcOut.sideEffects := Pointer.create(DAE.SideEffects.UNKNOWN);
+        new_func.path := path;
+        new_func.type_ := updateFunctionType(new_func.type_, outputs, origOutputs);
+        new_func.functions := {DAE.FUNCTION_DEF(body)};
+        new_func.sideEffects := Pointer.create(DAE.SideEffects.UNKNOWN);
       then
-        (funcOut, funcOut.path);
-
-    else
-      algorithm
-        Error.terminate(getInstanceName() + " failed", sourceInfo());
-      then
-        fail();
-
+        ();
   end match;
-end updateFunctionBody;
+
+  funcs := AvlTreePathFunction.addDaeFunction({new_func}, funcs);
+end addEvaluatedFunction;
+
+protected function evaluatedFunctionPath
+  input Absyn.Path origPath;
+  input Integer index;
+  output Absyn.Path path;
+algorithm
+  path := AbsynUtil.pathSetLastIdent(AbsynUtil.makeNotFullyQualified(origPath),
+    AbsynUtil.pathLastIdent(origPath) + "_eval" + intString(index));
+end evaluatedFunctionPath;
+
+protected function getUnusedIndex
+  "Finds an unused index for the name of an evaluated function by bisection."
+  input Absyn.Path origPath;
+  input Integer usedIndex;
+  input AvlTreePathFunction.Tree funcs;
+  output Integer index = 2 * usedIndex;
+protected
+  Integer used = usedIndex, middle;
+algorithm
+  while AvlTreePathFunction.hasKey(funcs, evaluatedFunctionPath(origPath, index)) loop
+    used := index;
+    index := 2 * index;
+  end while;
+
+  while index - used > 1 loop
+    middle := intDiv(used + index, 2);
+
+    if AvlTreePathFunction.hasKey(funcs, evaluatedFunctionPath(origPath, middle)) then
+      used := middle;
+    else
+      index := middle;
+    end if;
+  end while;
+end getUnusedIndex;
+
+protected function getResultType
+  input list<DAE.Element> outputs;
+  output DAE.Type ty;
+protected
+  list<DAE.Type> types;
+algorithm
+  types := list(Expression.typeof(outputVarExp(o)) for o in outputs);
+  ty := if List.hasOneElement(types) then listHead(types) else DAE.T_TUPLE(types, SOME(list(DAEUtil.varName(o) for o in outputs)));
+end getResultType;
 
 protected function updateFunctionType "sets the resultTypes in the functionType
 author:Waurich TUD 2014-05"
@@ -1463,14 +1011,10 @@ algorithm
   typOut := matchcontinue typIn
     local
       DAE.Type ty;
-      list<DAE.Type> outTypeLst;
-      list<String> outNames;
   case ty as DAE.T_FUNCTION()
     algorithm
       //print("the out types1: "+TypesDump.unparseType(outType)+"\n");
-      outTypeLst := list(DAEUtil.getVariableType(o) for o in outputs);
-      outNames := list(DAEUtil.varName(o) for o in outputs);
-      ty.funcResultType := if intEq(listLength(outTypeLst),1) then listHead(outTypeLst) else DAE.T_TUPLE(outTypeLst,SOME(outNames));
+      ty.funcResultType := getResultType(outputs);
       //print("the out types2: "+TypesDump.unparseType(outType)+"\n");
     then ty;
   else
@@ -1478,186 +1022,149 @@ algorithm
   end matchcontinue;
 end updateFunctionType;
 
-protected function buildPartialFunction "build a partial function for the variable outputs of a complex function and generate some simple equations for the constant outputs.
-author:Waurich TUD 2014-03"
-  input tuple<list<DAE.ComponentRef>,list<DAE.Element>> varPart;
-  input tuple<list<DAE.ComponentRef>,list<DAE.Exp>,list<DAE.ComponentRef>,list<DAE.Exp>,list<DAE.ComponentRef>> constPart;
-  input list<DAE.Statement> copyOutStmts;
-  input BackendVarTransform.VariableReplacements replIn;
-  output list<DAE.Element> algsOut;
-  output list<BackendDAE.Equation> eqsOut;
+protected function assignReplacement
+  "Updates the replacements for cref := exp. Removes the old value of
+   everything that overlaps with cref, and adds the constant parts of exp."
+  input DAE.ComponentRef cref;
+  input DAE.Exp exp;
+  input AvlTreePathFunction.Tree funcTree;
+  input output BackendVarTransform.VariableReplacements repl;
 protected
-  list<DAE.ComponentRef> constScalarCrefsInFunc, varScalarCrefs, constComplCrefs, constScalarCrefsOut;
-  list<DAE.Element> funcAlgs;
-  list<DAE.Exp> constComplExps, constScalarExps, lhsExps1, lhsExps2;
-  list<DAE.Statement> stmts1;
+  DAE.ComponentRef cr;
+  list<DAE.ComponentRef> scalars;
+  list<DAE.Exp> exps;
+  DAE.Exp e;
 algorithm
-  (varScalarCrefs,funcAlgs) := varPart;
-  (constScalarCrefsInFunc,constScalarExps,constComplCrefs,constComplExps,constScalarCrefsOut) := constPart;
+  cr := BackendVarTransform.replaceSubscripts(cref, repl);
+  BackendVarTransform.removeOverlappingReplacements(repl, cr);
 
-  funcAlgs := List.filterOnTrue(funcAlgs,DAEUtil.isAlgorithm);// get only the algs, not protected vars or stuff
-  // generate the additional equations for the constant scalar values and the constant complex ones
-  lhsExps1 := List.map(constScalarCrefsOut,Expression.crefExp);
-  lhsExps2 := List.map(constComplCrefs,Expression.crefExp);
-  eqsOut := generateConstEqs(lhsExps1,constScalarExps,{});
-  eqsOut := generateConstEqs(lhsExps2,constComplExps,eqsOut);
+  if not hasConstantSubscripts(cr) then
+    return;
+  end if;
 
-  // build the partial function algorithm, replace the qualified crefs
-  stmts1 := List.mapFlatReverse(funcAlgs, DAEUtil.getStatement);
-  //stmts1 := List.filterOnTrue(stmts1,statementRHSIsNotConst);
-  // remove the constant values
-  //stmts1 := traverseStmtsAndUpdate(stmts1,stmtCanBeRemoved,replIn,{});
-  // stmts1 := listReverse(stmts1);
+  if Expression.isConst(exp) and not Expression.isCall(exp) and not isRecordCref(cr) then
+    repl := BackendVarTransform.addReplacement(repl, cr, exp, NONE());
+  end if;
 
-  // build new crefs for the scalars
-  (stmts1,_) := DAEUtil.traverseDAEEquationsStmts(stmts1,Expression.traverseSubexpressionsHelper,(makeIdentCref,varScalarCrefs));
-  (stmts1,_) := DAEUtil.traverseDAEEquationsStmts(stmts1,Expression.traverseSubexpressionsHelper,(makeIdentCref,constScalarCrefsInFunc));
-  stmts1 := listAppend(stmts1,copyOutStmts) annotation(__OpenModelica_DisableListAppendWarning=true);
-  algsOut := {DAE.ALGORITHM(DAE.ALGORITHM_STMTS(stmts1),DAE.emptyElementSource)};
-end buildPartialFunction;
+  scalars := getRecordScalars(cr);
+  exps := getScalarExps(exp, funcTree);
 
-protected function makeIdentCref "searches only for crefs"
-  input DAE.Exp inExp;
-  input list<DAE.ComponentRef> inCrefs;
-  output DAE.Exp outExp;
-  output list<DAE.ComponentRef> outCrefs;
+  if listLength(scalars) == listLength(exps) then
+    for scalar in scalars loop
+      e :: exps := exps;
+
+      if Expression.isConst(e) then
+        repl := BackendVarTransform.addReplacement(repl, scalar, e, NONE());
+      end if;
+    end for;
+  end if;
+end assignReplacement;
+
+protected function assignReplacements
+  "Updates the replacements for a list of assignment statements."
+  input list<DAE.Statement> stmts;
+  input AvlTreePathFunction.Tree funcTree;
+  input output BackendVarTransform.VariableReplacements repl;
+protected
+  DAE.Exp lhs, rhs;
 algorithm
-  (outExp,outCrefs) := match (inExp,inCrefs)
-    local
-      DAE.ComponentRef cref;
-      list<DAE.ComponentRef> crefs;
-      DAE.Exp exp;
-      DAE.Type ty;
-    case (DAE.CREF(componentRef=cref,ty=ty),crefs)
-      algorithm
-        cref := makeIdentCref2(cref,crefs);
-        exp := DAE.CREF(cref,ty);
-      then
-        (exp,crefs);
-    else (inExp,inCrefs);
+  for stmt in stmts loop
+    (lhs, rhs) := match stmt
+      case DAE.STMT_ASSIGN() then (stmt.exp1, stmt.exp);
+      case DAE.STMT_ASSIGN_ARR() then (stmt.lhs, stmt.exp);
+    end match;
+
+    repl := assignReplacement(Expression.expCref(lhs), rhs, funcTree, repl);
+  end for;
+end assignReplacements;
+
+protected function removeAssigned
+  "Removes the replacements of everything that can have been assigned."
+  input list<DAE.ComponentRef> crefs;
+  input BackendVarTransform.VariableReplacements repl;
+algorithm
+  for cref in crefs loop
+    BackendVarTransform.removeOverlappingReplacements(repl, cref);
+  end for;
+end removeAssigned;
+
+protected function hasConstantSubscripts
+  input DAE.ComponentRef cref;
+  output Boolean b;
+algorithm
+  b := match cref
+    case DAE.CREF_QUAL()
+      then Expression.subscriptConstants(cref.subscriptLst) and hasConstantSubscripts(cref.componentRef);
+    case DAE.CREF_IDENT() then Expression.subscriptConstants(cref.subscriptLst);
+    else false;
   end match;
-end makeIdentCref;
+end hasConstantSubscripts;
 
-protected function makeIdentCref2 "appends the crefs of a qualified crefs with the given delimiter
-author:Waurich TUD 2014-03"
-  input DAE.ComponentRef crefIn;
-  input list<DAE.ComponentRef> changeTheseCrefs;
-  output DAE.ComponentRef crefOut;
+protected function isRecordCref
+  "Returns true for a record and for an array of records."
+  input DAE.ComponentRef cref;
+  output Boolean b = Expression.isRecordType(Types.arrayElementType(ComponentReference.crefLastType(cref)));
+end isRecordCref;
+
+protected function hasConstantPart
+  input DAE.ComponentRef cref;
+  input BackendVarTransform.VariableReplacements repl;
+  output Boolean b;
+protected
+  DAE.ComponentRef cr = BackendVarTransform.replaceSubscripts(cref, repl);
 algorithm
-  crefOut := matchcontinue crefIn
-    local
-      DAE.ComponentRef cref1, cref2;
-      String i1,i2;
-    case cref1 as DAE.CREF_QUAL(ident=i1,componentRef=cref2)
-      algorithm
-        true := List.isMemberOnTrue(cref1,changeTheseCrefs,ComponentReferenceBasics.crefEqual);
-        i2 := ComponentReferenceBasics.crefFirstIdent(cref2);
-        i1 := i1+"_"+i2;
-        cref2 := replaceCrefIdent(cref2,i1);
-        cref2 := makeIdentCref2(cref2,changeTheseCrefs);
-      then
-        cref2;
-    case cref1 as DAE.CREF_IDENT()
-      then
-        cref1;
-    else
-      crefIn;
-  end matchcontinue;
-end makeIdentCref2;
+  b := BackendVarTransform.hasReplacement(repl, cr) or
+       List.any(getRecordScalars(cr), function BackendVarTransform.hasReplacement(repl = repl));
+end hasConstantPart;
 
-protected function replaceCrefIdent "replaces the ident of a cref
-author:Waurich TUD 2014-03"
-  input DAE.ComponentRef crefIn;
-  input String ident;
-  output DAE.ComponentRef crefOut;
+protected function getScalarExps
+  "Returns the scalars of an array or a record in the order of
+   getRecordScalars, or an empty list if they are not known."
+  input DAE.Exp exp;
+  input AvlTreePathFunction.Tree funcTree;
+  output list<DAE.Exp> exps;
 algorithm
-  crefOut := match crefIn
-    local
-      DAE.ComponentRef cref,cref2;
-      DAE.Type typ;
-      list<DAE.Subscript> sl;
-    case DAE.CREF_QUAL(identType=typ,subscriptLst=sl,componentRef=cref2)
-      algorithm
-        cref := DAE.CREF_QUAL(ident,typ,sl,cref2);
-      then
-        cref;
-    case DAE.CREF_IDENT(identType=typ,subscriptLst=sl)
-      algorithm
-        cref := DAE.CREF_IDENT(ident,typ,sl);
-      then
-        cref;
-    else
-      then
-        crefIn;
-  end match;
-end replaceCrefIdent;
+  try
+    exps := getScalarExps2(exp, funcTree);
+  else
+    exps := {};
+  end try;
+end getScalarExps;
 
-protected function generateConstEqs "generate a list of BackendDAE.EQUATION.
-author:Waurich TUD 2014-03"
-  input list<DAE.Exp> lhsLst;
-  input list<DAE.Exp> rhsLst;
-  input list<BackendDAE.Equation> eqsIn;
-  output list<BackendDAE.Equation> eqsOut;
+protected function getScalarExps2
+  input DAE.Exp exp;
+  input AvlTreePathFunction.Tree funcTree;
+  output list<DAE.Exp> exps;
 algorithm
-  eqsOut := match(lhsLst, rhsLst)
-    local
-      BackendDAE.Equation eq;
-      list<BackendDAE.Equation> eqs;
-      DAE.Exp lhs,rhs;
-      list<DAE.Exp> lrest,rrest;
-    case({}, {})
-      then
-        eqsIn;
+  exps := match exp
+    case DAE.ARRAY() then List.flatten(list(getScalarExps2(e, funcTree) for e in exp.array));
+    case DAE.MATRIX() then List.flatten(exp.matrix);
+    case DAE.RECORD() then List.flatten(list(getScalarExps2(e, funcTree) for e in exp.exps));
 
-    // ignore wildcards
-    // solves ticket #8381
-    case ((DAE.CREF(componentRef = DAE.WILD()))::lrest, _::rrest)
-      algorithm
-        eqs := generateConstEqs(lrest,rrest,eqsIn);
-    then
-      eqs;
+    case DAE.CALL() guard Expression.isRecordCall(exp, funcTree)
+      then List.flatten(list(getScalarExps2(e, funcTree) for e in exp.expLst));
 
-    case(lhs::lrest, rhs::rrest)
-      algorithm
-        eq := BackendDAE.EQUATION(lhs,rhs,DAE.emptyElementSource,BackendDAE.EQ_ATTR_DEFAULT_DYNAMIC);
-        eqs := generateConstEqs(lrest,rrest,eq::eqsIn);
-      then
-        eqs;
+    case DAE.CREF() guard isCompositeType(exp.ty)
+      then list(Expression.crefExp(cr) for cr in ComponentReference.expandCref(exp.componentRef, true));
+
     else
       algorithm
-        print("generateConstEqs failed!\n");
+        false := isCompositeType(Expression.typeof(exp));
       then
-        fail();
+        {exp};
   end match;
-end generateConstEqs;
+end getScalarExps2;
 
-protected function addReplacementRuleForAssignment "add a replacement rule according to the simple assigment like cref = const."
-  input DAE.Statement stmt;
-  input BackendVarTransform.VariableReplacements replIn;
-  output BackendVarTransform.VariableReplacements replOut;
-algorithm
-  replOut := match stmt
-    local
-      BackendVarTransform.VariableReplacements repl;
-      DAE.ComponentRef cref;
-      DAE.Exp lhs,rhs;
-    case DAE.STMT_ASSIGN(exp1=lhs,exp=rhs)
-      algorithm
-        cref := Expression.expCref(lhs);
-        repl := BackendVarTransform.addReplacement(replIn,cref,rhs,NONE());
-      then
-        repl;
-    else
-      then replIn;
-  end match;
-end addReplacementRuleForAssignment;
+protected function isCompositeType
+  input DAE.Type ty;
+  output Boolean b = Types.isArray(ty) or Expression.isRecordType(ty);
+end isCompositeType;
 
 protected function evaluateFunctions_updateAlgElements "gets the statements from an algorithm in order to traverse them and tries to evaluate the binding expressions from protected vars.
 author:Waurich TUD 2014-03"
   input output DAE.Element element;
   input output AvlTreePathFunction.Tree funcTree;
   input output BackendVarTransform.VariableReplacements repl;
-  input output Integer idx;
   input Integer recursionLimit;
 algorithm
   element := match element
@@ -1672,7 +1179,7 @@ algorithm
   case DAE.ALGORITHM(alg,source)
     algorithm
       stmts := DAEUtil.getStatement(element);
-      (stmts,funcTree,repl,idx) := evaluateFunctions_updateStatement(stmts,funcTree,repl,idx,{},recursionLimit);
+      (stmts,funcTree,repl) := evaluateFunctions_updateStatement(stmts,funcTree,repl,{},recursionLimit);
       alg := DAE.ALGORITHM_STMTS(stmts);
     then DAE.ALGORITHM(alg,source);
 
@@ -1717,7 +1224,6 @@ author:Waurich TUD 2014-03"
   input output list<DAE.Statement> stmts;
   input output AvlTreePathFunction.Tree funcTree;
   input output BackendVarTransform.VariableReplacements repl;
-  input output Integer idx;
   input list<DAE.Statement> lstIn;
   input Integer recursionLimit;
 protected
@@ -1726,129 +1232,24 @@ algorithm
   stmtsList := list(
     match stmt
       local
-        Boolean isCon, isRec, isTpl, predicted, eqDim, isCall, isEval, isArr;
-        Integer size;
-        DAE.ComponentRef cref;
+        Boolean isCon, predicted, isEval;
         DAE.ElementSource source;
         DAE.Exp exp0, exp1, exp2, cond, msg, lvl;
         DAE.Else else_;
-        DAE.Statement stmt1;
-        DAE.Type typ;
         list<BackendDAE.Equation> addEqs;
-        list<DAE.ComponentRef> scalars, varScalars, constScalars, outputs;
-        list<DAE.Statement> stmts1, stmts2, stmtsIf, addStmts, stmtsNew, allStmts, tplStmts;
-        list<DAE.Exp> expLst, tplExpsLHS, tplExpsRHS, lhsExps;
+        list<DAE.ComponentRef> outputs;
+        list<DAE.Statement> stmts1, stmtsIf, addStmts, stmtsNew, allStmts;
+        list<DAE.Exp> expLst;
 
-      case DAE.STMT_ASSIGN(type_=typ, exp1=exp1, exp=exp2, source=source)
+      case DAE.STMT_ASSIGN(exp1=exp1, exp=exp2, source=source)
         algorithm
-          if Flags.isSet(Flags.EVAL_FUNC_DUMP) then
-            print("assignment:\n"+DAEDump.ppStatementStr(stmt));
-          end if;
-          cref := Expression.expCref(exp1);
-          scalars := getRecordScalars(cref);
-          (exp2,_) := BackendVarTransform.replaceExp(exp2,repl,NONE());
-          (exp2,_) := ExpressionSimplify.simplify(exp2);
+          (stmts1,funcTree,repl) := evaluateAssignment(stmt,exp1,exp2,source,funcTree,repl,recursionLimit);
+        then stmts1;
 
-          (exp2,exp1,funcTree,idx,addStmts) := evaluateConstantFunctionCall(exp2,exp1,funcTree,idx,recursionLimit);
-
-          (exp2,_) := ExpressionSimplify.simplify(exp2);
-          (exp2,_) := Expression.traverseExpBottomUp(exp2,unboxExp,false);// for metamodelica/meta/omc
-          expLst := Expression.getComplexContents(exp2);
-
-          // add the replacements for the addStmts and remove the replacements for the variable outputs
-          repl := List.fold(addStmts,addReplacementRuleForAssignment,repl);
-          lhsExps := Expression.getComplexContents(exp1);
-          outputs := List.map(lhsExps,Expression.expCref);
-          BackendVarTransform.removeReplacements(repl,outputs);
-
-          // check if its constant, a record or a tuple
-          isCon := Expression.isConst(exp2) and not Expression.isCall(exp2);
-          eqDim := listLength(scalars) == listLength(expLst);  // so it can be partly constant
-          isRec := ComponentReference.isRecord(cref) or Expression.isRecordCall(exp2,funcTree);
-          isTpl := Expression.isTuple(exp1) and Expression.isTuple(exp2);
-
-          // remove the variable crefs and add the constant crefs to the replacements
-          scalars := if isRec and eqDim then scalars else {};
-          expLst := if isRec and eqDim then expLst else {};
-          (_,varScalars) := List.filterOnTrueSync(expLst,Expression.isNotConst,scalars);
-          (expLst,constScalars) := List.filterOnTrueSync(expLst,Expression.isConst,scalars);
-
-          repl := if isCon and not isRec then BackendVarTransform.addReplacement(repl,cref,exp2,NONE()) else repl;
-          repl := if isCon and isRec then BackendVarTransform.addReplacements(repl,scalars,expLst,NONE()) else repl;
-          if not isCon then
-            if not isRec then
-              BackendVarTransform.removeReplacement(repl,cref);
-            else
-              BackendVarTransform.removeReplacements(repl,varScalars);
-              repl := BackendVarTransform.addReplacements(repl,constScalars,expLst,NONE());
-            end if;
-          end if;
-
-          // build the new statements
-          stmt1 := if isCon then DAE.STMT_ASSIGN(typ,exp1,exp2,source) else stmt;
-          tplExpsLHS := if isTpl then Expression.getComplexContents(exp1) else {};
-          tplExpsRHS := if isTpl then Expression.getComplexContents(exp2) else {};
-          tplStmts := makeAssignmentMap(tplExpsLHS,tplExpsRHS);
-          stmts1 := if isTpl then tplStmts else {stmt1};
-          if Flags.isSet(Flags.EVAL_FUNC_DUMP) then
-            print("evaluated assignment to:\n"+stringDelimitList(List.map(stmts1,DAEDump.ppStatementStr),"\n")+"\n");
-          end if;
-       then stmts1;
-
-      case DAE.STMT_ASSIGN_ARR(type_=typ, lhs=exp1, exp=exp2, source=source)
+      case DAE.STMT_ASSIGN_ARR(lhs=exp1, exp=exp2, source=source)
         algorithm
-          if Flags.isSet(Flags.EVAL_FUNC_DUMP) then
-            print("Array assignment:\n"+DAEDump.ppStatementStr(stmt));
-          end if;
-          // replace, evaluate, simplify the assignment
-          cref := Expression.expCref(exp1);
-          scalars := getRecordScalars(cref);
-          (exp2,_) := BackendVarTransform.replaceExp(exp2,repl,NONE());
-          (exp2,exp1,funcTree,idx,addStmts) := evaluateConstantFunctionCall(exp2,exp1,funcTree,idx,recursionLimit);
-          (exp2,_) := ExpressionSimplify.simplify(exp2);
-          expLst := Expression.getComplexContents(exp2);
-
-          // add the replacements for the addStmts and remove the replacements for the variable outputs
-          repl := List.fold(addStmts,addReplacementRuleForAssignment,repl);
-          lhsExps := Expression.getComplexContents(exp1);
-          outputs := List.map(lhsExps,Expression.expCref);
-          BackendVarTransform.removeReplacements(repl,outputs);
-
-          // check if its constant, a record or a tuple
-          isCon := Expression.isConst(exp2) and not Expression.isCall(exp2);
-          eqDim := listLength(scalars) == listLength(expLst);  // so it can be partly constant
-          isRec := ComponentReference.isRecord(cref);
-          isArr := ComponentReference.isArrayElement(cref);
-          isTpl := Expression.isTuple(exp1) and Expression.isTuple(exp2);
-
-          // remove the variable crefs and add the constant crefs to the replacements
-          scalars := if (isRec or isArr) and eqDim then scalars else {};
-          expLst := if (isRec or isArr) and eqDim then expLst else {};
-          (_,varScalars) := List.filterOnTrueSync(expLst,Expression.isNotConst,scalars);
-          (expLst,constScalars) := List.filterOnTrueSync(expLst,Expression.isConst,scalars);
-
-          repl := if isCon and not isRec then BackendVarTransform.addReplacement(repl,cref,exp2,NONE()) else repl;
-          repl := if isCon and isRec then BackendVarTransform.addReplacements(repl,scalars,expLst,NONE()) else repl;
-          repl := if isCon and isArr then BackendVarTransform.addReplacements(repl,scalars,expLst,NONE()) else repl;
-          if not isCon then
-            if not isRec then
-              BackendVarTransform.removeReplacement(repl,cref);
-            else
-              BackendVarTransform.removeReplacements(repl,varScalars);
-              repl := BackendVarTransform.addReplacements(repl,constScalars,expLst,NONE());
-            end if;
-          end if;
-
-          // build the new statements
-          stmt1 := if isCon then DAE.STMT_ASSIGN(typ,exp1,exp2,source) else stmt;
-          tplExpsLHS := if isTpl then Expression.getComplexContents(exp1) else {};
-          tplExpsRHS := if isTpl then Expression.getComplexContents(exp2) else {};
-          tplStmts := makeAssignmentMap(tplExpsLHS,tplExpsRHS);
-          stmts1 := if isTpl then tplStmts else {stmt1};
-          if Flags.isSet(Flags.EVAL_FUNC_DUMP) then
-            print("evaluated array assignment to:\n"+stringDelimitList(List.map(stmts1,DAEDump.ppStatementStr),"\n")+"\n");
-          end if;
-       then stmts1;
+          (stmts1,funcTree,repl) := evaluateAssignment(stmt,exp1,exp2,source,funcTree,repl,recursionLimit);
+        then stmts1;
 
       case DAE.STMT_IF(statementLst=stmtsIf, else_=else_)
         algorithm
@@ -1856,15 +1257,8 @@ algorithm
             print("IF-statement:\n"+DAEDump.ppStatementStr(stmt));
           end if;
 
-          // get all stmts in the function and the assigned crefs (need the outputs in order to remove the replacements if nothing can be evaluated)
-          stmtsList := getDAEelseStatemntLsts(else_,{});
-          stmtsList := listReverse(stmtsList);
-          stmtsList := stmtsIf::stmtsList;
-          allStmts := List.flatten(stmtsList);
-          outputs := getStatementsOutputs(allStmts, funcTree);
-
           //check if the conditions can be evaluated, get evaluated stmts
-          (isEval,stmts1,repl) := evaluateIfStatement(stmt,FUNCINFO(repl,funcTree,idx),recursionLimit);
+          (isEval,stmts1,repl) := evaluateIfStatement(stmt,FUNCINFO(repl,funcTree),recursionLimit);
 
           // if its not definite which case, try to predict a constant output, maybe its partially constant, then remove function outputs replacements
           if Flags.isSet(Flags.EVAL_FUNC_DUMP) and not isEval then
@@ -1873,24 +1267,22 @@ algorithm
           if not isEval then
             // Every branch is evaluated, so a speculation doubles what is used of the
             // limit; nested speculation runs out of it after a few levels.
-            ((stmtsNew,addStmts),FUNCINFO(repl,funcTree,idx)) := predictIfOutput(stmt,FUNCINFO(repl,funcTree,idx),max(0, 2*recursionLimit - Flags.getConfigInt(Flags.EVAL_RECURSION_LIMIT) - 1));
+            ((stmtsNew,addStmts),FUNCINFO(repl,funcTree)) := predictIfOutput(stmt,FUNCINFO(repl,funcTree),max(0, 2*recursionLimit - Flags.getConfigInt(Flags.EVAL_RECURSION_LIMIT) - 1));
+
+            // Any of the branches can be the one that is executed.
+            allStmts := List.flatten(stmtsIf :: getDAEelseStatemntLsts(else_,{}));
+            removeAssigned(getAssignedCrefs(allStmts),repl);
+            repl := assignReplacements(addStmts,funcTree,repl);
+
+            if Flags.isSet(Flags.EVAL_FUNC_DUMP) then
+              print("could it be predicted? "+boolString(not listEmpty(addStmts))+"\n");
+            end if;
           else
             stmtsNew := stmts1;
             addStmts := {};
           end if;
-          predicted := (not listEmpty(addStmts)) or listEmpty(stmtsNew) and not isEval;
-          if Flags.isSet(Flags.EVAL_FUNC_DUMP) and not isEval then
-            print("could it be predicted? "+boolString(predicted)+"\n");
-          end if;
 
-          // if nothing can be done, remove the replacements for the variables assigned in the if stmt
-          if not predicted and not isEval then
-            BackendVarTransform.removeReplacements(repl,outputs);
-          end if;
-
-          stmts1 := if predicted then stmtsNew else stmts1;
-
-          (addStmts,funcTree,repl,idx) := evaluateFunctions_updateStatement(addStmts,funcTree,repl,idx,{}, recursionLimit);
+          stmts1 := if listEmpty(addStmts) then stmts1 else stmtsNew;
 
           if Flags.isSet(Flags.EVAL_FUNC_DUMP) then
             print("evaluated IF-statements to:\n"+stringDelimitList(List.map(listAppend(stmts1,addStmts),DAEDump.ppStatementStr),"\n")+"\n\n");
@@ -1905,35 +1297,21 @@ algorithm
           (exp1,_) := BackendVarTransform.replaceExp(exp0,repl,NONE());
 
           exp2 := DAE.TUPLE(expLst);
-          (exp1,exp2,addEqs,funcTree,idx) := evaluateConstantFunction(exp1,exp2,funcTree,idx,{},recursionLimit);
-          isCon := Expression.isConst(exp1);
-          exp1 := if isCon then exp1 else exp0;
+          (exp1,exp2,addEqs,funcTree) := evaluateConstantFunction(exp1,exp2,funcTree,{},recursionLimit);
+          isCon := Expression.isConst(exp1) and not Expression.isCall(exp1) and not Expression.isTuple(exp2);
           if Flags.isSet(Flags.EVAL_FUNC_DUMP) then
             print("--> is the tuple const? "+boolString(isCon)+"\n");
           end if;
 
-          // add the replacements
-          varScalars := List.map(expLst,Expression.expCref);
-          if not isCon then
-            BackendVarTransform.removeReplacements(repl,varScalars); // remove the lhs crefs if tis not constant
-          else
-            repl := addTplReplacements(repl,exp1,exp2); // add all tuple exps to repl if the whole tuple is constant
-          end if;
+          // the old values of the assigned variables are not valid any more
+          removeAssigned(list(BackendVarTransform.replaceSubscripts(Expression.expCref(e),repl) for e in expLst),repl);
 
           // build the new statements
-          size := DAEUtil.getTupleSize(exp2);
-          typ := Expression.typeof(exp2);
+          stmtsNew := if isCon then {makeAssignment(exp2,exp1)} else {stmt};
 
-          tplExpsLHS := DAEUtil.getTupleExps(exp2);
-          tplExpsLHS := if isCon then tplExpsLHS else {};
-          tplExpsRHS := DAEUtil.getTupleExps(exp1);
-          tplExpsRHS := if isCon then tplExpsRHS else {};
-          stmtsNew := makeAssignmentMap(tplExpsLHS,tplExpsRHS); // if the tuple is completely constant
-
-          stmtsNew := if isCon then stmtsNew else {stmt};
-          stmts2 := if intEq(size,0) then {DAE.STMT_ASSIGN(typ,exp2,exp1,DAE.emptyElementSource)} else stmtsNew;
           stmts1 := List.map(addEqs,equationToStatement);
-          stmts1 := listAppend(stmts2,stmts1);
+          repl := assignReplacements(if isCon then listAppend(stmtsNew,stmts1) else stmts1,funcTree,repl);
+          stmts1 := listAppend(stmtsNew,stmts1);
           if Flags.isSet(Flags.EVAL_FUNC_DUMP) then
             print("evaluated Tuple-statements to (incl. addEqs):\n"+stringDelimitList(List.map(stmts1,DAEDump.ppStatementStr),"\n")+"\n");
           end if;
@@ -1947,7 +1325,7 @@ algorithm
           end if;
 
           // lets see if we can evaluate it
-          (stmts1,funcTree,repl,idx) := evaluateForStatement(stmt, funcTree,repl,idx,recursionLimit);
+          (stmts1,funcTree,repl) := evaluateForStatement(stmt, funcTree,repl,recursionLimit);
 
           if Flags.isSet(Flags.EVAL_FUNC_DUMP) then
             print("evaluated for-statements to:\n"+stringDelimitList(List.map(stmts1,DAEDump.ppStatementStr),"\n")+"\n");
@@ -1960,8 +1338,7 @@ algorithm
           if Flags.isSet(Flags.EVAL_FUNC_DUMP) then
             print("While-statement (not evaluated):\n"+DAEDump.ppStatementStr(stmt));
           end if;
-          outputs := getStatementsOutputs(stmts1, funcTree);
-          BackendVarTransform.removeReplacements(repl,outputs);
+          removeAssigned(getAssignedCrefs(stmts1),repl);
           if Flags.isSet(Flags.EVAL_FUNC_DUMP) then
             print("evaluated While-statement to:\n"+DAEDump.ppStatementStr(stmt));
           end if;
@@ -1986,21 +1363,7 @@ algorithm
           if Flags.isSet(Flags.EVAL_FUNC_DUMP) then
             print("assert-statement:\n"+DAEDump.ppStatementStr(stmt));
           end if;
-       then {stmt};
-
-      case DAE.STMT_TERMINATE()
-        algorithm
-          if Flags.isSet(Flags.EVAL_FUNC_DUMP) then
-            print("terminate-statement:\n"+DAEDump.ppStatementStr(stmt));
-          end if;
-       then {stmt};
-
-      case DAE.STMT_REINIT()
-        algorithm
-          if Flags.isSet(Flags.EVAL_FUNC_DUMP) then
-            print("reinit-statement:\n"+DAEDump.ppStatementStr(stmt));
-          end if;
-       then {stmt};
+       then if ExpressionBasics.expEqual(cond,DAE.BCONST(true)) then {} else {stmt};
 
       case DAE.STMT_NORETCALL()
         algorithm
@@ -2009,12 +1372,8 @@ algorithm
           end if;
        then {stmt};
 
-      case DAE.STMT_RETURN()
-        algorithm
-          if Flags.isSet(Flags.EVAL_FUNC_DUMP) then
-            print("return-statement:\n"+DAEDump.ppStatementStr(stmt));
-          end if;
-       then {stmt};
+      // A function that stops early can't be evaluated.
+      else fail();
 
     end match
   for stmt in stmts);
@@ -2023,62 +1382,98 @@ algorithm
 end evaluateFunctions_updateStatement;
 
 
+protected function evaluateAssignment
+  "Evaluates lhs := rhs and updates the replacements."
+  input DAE.Statement stmt;
+  input DAE.Exp lhs;
+  input DAE.Exp rhs;
+  input DAE.ElementSource source;
+  output list<DAE.Statement> stmts;
+  input output AvlTreePathFunction.Tree funcTree;
+  input output BackendVarTransform.VariableReplacements repl;
+  input Integer recursionLimit;
+protected
+  DAE.ComponentRef cref;
+  DAE.Exp exp, new_lhs;
+  list<DAE.Statement> add_stmts;
+algorithm
+  if Flags.isSet(Flags.EVAL_FUNC_DUMP) then
+    print("assignment:\n"+DAEDump.ppStatementStr(stmt));
+  end if;
+
+  cref := BackendVarTransform.replaceSubscripts(Expression.expCref(lhs), repl);
+  (exp, _) := BackendVarTransform.replaceExp(rhs, repl, NONE());
+  exp := ExpressionSimplify.simplify(exp);
+  (exp, new_lhs, funcTree, add_stmts) := evaluateConstantFunctionCall(exp, lhs, funcTree, recursionLimit);
+  exp := ExpressionSimplify.simplify(exp);
+  (exp, _) := Expression.traverseExpBottomUp(exp, unboxExp, false); // for metamodelica/meta/omc
+
+  BackendVarTransform.removeOverlappingReplacements(repl, cref);
+
+  if Expression.isCref(new_lhs) then
+    repl := assignReplacement(Expression.expCref(new_lhs), exp, funcTree, repl);
+  end if;
+
+  stmts := if Expression.isConst(exp) and not Expression.isCall(exp) then makeAssignment(new_lhs, exp, source) :: add_stmts else {stmt};
+
+  repl := assignReplacements(add_stmts, funcTree, repl);
+
+  if Flags.isSet(Flags.EVAL_FUNC_DUMP) then
+    print("evaluated assignment to:\n"+stringDelimitList(List.map(stmts,DAEDump.ppStatementStr),"\n")+"\n");
+  end if;
+end evaluateAssignment;
+
 protected function evaluateForStatement"evaluates a for statement. nested for loops wont work"
   input DAE.Statement stmtIn;
   input AvlTreePathFunction.Tree funcTreeIn;
   input BackendVarTransform.VariableReplacements replIn;
-  input Integer idxIn;
   input Integer recursionLimit;
-  output list<DAE.Statement> stmtsOut;
-  output AvlTreePathFunction.Tree funcTreeOut;
-  output BackendVarTransform.VariableReplacements repl;
-  output Integer idxOut;
+  output list<DAE.Statement> stmtsOut = {stmtIn} "The loop, which is still needed if only a part of it is constant.";
+  output AvlTreePathFunction.Tree funcTreeOut = funcTreeIn;
+  output BackendVarTransform.VariableReplacements repl = replIn;
 protected
-  Boolean hasNoRepl;
-  Integer i, start, stop ,step;
+  Integer start, stop, step;
   DAE.Ident iter;
   DAE.Exp range;
-  list<DAE.ComponentRef> outputs;
-  list<DAE.Exp> lhsExps;
-  list<list<DAE.Exp>> lhsExpLst;
-  list<DAE.Statement> stmts = {},stmtsIn;
+  DAE.ComponentRef iter_cref;
+  Option<DAE.Exp> outer_value;
+  list<DAE.ComponentRef> assigned;
+  list<DAE.Statement> stmts;
 algorithm
-  DAE.STMT_FOR(iter=iter, range=range, statementLst=stmtsIn) :=  stmtIn;
+  DAE.STMT_FOR(iter=iter, range=range, statementLst=stmts) :=  stmtIn;
+  assigned := getAssignedCrefs(stmts);
+  iter_cref := ComponentReferenceBasics.makeCrefIdent(iter,DAE.T_INTEGER_DEFAULT,{});
+
+  // The iterator can hide a variable with the same name.
+  outer_value := if BackendVarTransform.hasReplacement(repl,iter_cref) then
+    SOME(BackendVarTransform.getReplacement(repl,iter_cref)) else NONE();
+
   try
     (range,_) := BackendVarTransform.replaceExp(range,replIn,NONE());
     (start,stop,step) := getRangeBounds(range);
     true := intEq(step,1);
     true := intGe(stop,start);
-    repl := replIn;
+
     for i in start:stop loop
-      repl := BackendVarTransform.addReplacement(repl, ComponentReferenceBasics.makeCrefIdent(iter,DAE.T_INTEGER_DEFAULT,{}),DAE.ICONST(i),NONE());
-      (stmts,_,repl,_) := evaluateFunctions_updateStatement(stmtsIn,funcTreeIn,repl,i,{},recursionLimit);
+      repl := BackendVarTransform.addReplacement(repl,iter_cref,DAE.ICONST(i),NONE());
+      (_,_,repl) := evaluateFunctions_updateStatement(stmts,funcTreeIn,repl,{},recursionLimit);
 
       // check if any variable has been evaluated. If not, skip the loop (this is necessary for testsuite/modelica/linear_systems/problem1.mos)
-      outputs := getStatementsOutputs(stmts, funcTreeIn);
-      hasNoRepl := List.applyAndFold1(outputs,boolAnd,BackendVarTransform.hasNoReplacement,repl,true);
-      if hasNoRepl then
+      if not List.any(assigned, function hasConstantPart(repl = repl)) then
         if Flags.isSet(Flags.EVAL_FUNC_DUMP) then print("For-loop evaluation is skipped, since the first loop evaluated nothing.\n"); end if;
         fail();
       end if;
     end for;
-    BackendVarTransform.removeReplacement(repl,ComponentReferenceBasics.makeCrefIdent(iter,DAE.T_INTEGER_DEFAULT,{}));
-    funcTreeOut := funcTreeIn;
-    idxOut := idxIn;
-    stmtsOut := stmts;
   else
-    // at least remove the replacements for the lhs so we dont declare something as constant which isnt
-    lhsExps := List.fold(stmtsIn,getStatementLHS,{});
-    lhsExps := List.unique(lhsExps);
-    lhsExpLst := List.map(lhsExps,Expression.getComplexContents); //consider arrays etc.
-    lhsExps := listAppend(List.flatten(lhsExpLst),lhsExps);
-    outputs := list(Expression.expCref(e) for e guard Expression.isCref(e) in lhsExps); //remove e.g. ASUBs and consider only the scalar subs
     repl := replIn;
-    BackendVarTransform.removeReplacements(repl,outputs);
-    stmtsOut := {stmtIn};
-    funcTreeOut := funcTreeIn;
-    idxOut := idxIn;
+    removeAssigned(assigned,repl);
   end try;
+
+  BackendVarTransform.removeReplacement(repl,iter_cref);
+
+  if isSome(outer_value) then
+    repl := BackendVarTransform.addReplacement(repl,iter_cref,Util.getOption(outer_value),NONE());
+  end if;
 end evaluateForStatement;
 
 protected function getRangeBounds
@@ -2115,20 +1510,19 @@ algorithm
   (isEval,stmtsOut,replOut) := matchcontinue(stmtIn,info)
     local
       Boolean  isIf, isCon, isElse, eval;
-      Integer idx;
       BackendVarTransform.VariableReplacements repl, replIn;
       DAE.Else else_;
       DAE.Exp expIf,exp1;
       AvlTreePathFunction.Tree funcTree;
       list<DAE.Statement> stmtsIf,stmts1,stmtsElse;
-    case(DAE.STMT_IF(exp=expIf, statementLst=stmtsIf, else_=else_),FUNCINFO(repl=replIn, funcTree=funcTree, idx=idx))
+    case(DAE.STMT_IF(exp=expIf, statementLst=stmtsIf, else_=else_),FUNCINFO(repl=replIn, funcTree=funcTree))
       algorithm
         //check if its the if
         if Flags.isSet(Flags.EVAL_FUNC_DUMP) then
           print("-->try to check if its the if case\n");
         end if;
         (exp1,_) := BackendVarTransform.replaceExp(expIf,replIn,NONE());
-        exp1 := evaluateConstantFunctionCall(exp1,exp1,funcTree,idx,recursionLimit);
+        exp1 := evaluateConstantFunctionCall(exp1,exp1,funcTree,recursionLimit);
         (exp1,_) := BackendVarTransform.replaceExp(exp1,replIn,NONE());
         (exp1,_) := ExpressionSimplify.simplify(exp1);
         isCon := Expression.isConst(exp1);
@@ -2139,7 +1533,7 @@ algorithm
           print("-->is the if const? "+boolString(isCon)+" and is it the if case ? "+boolString(isIf)+"\n");
         end if;
         if isIf and isCon then
-           (stmts1,funcTree,repl,idx) := evaluateFunctions_updateStatement(stmtsIf,funcTree,replIn,idx,{},recursionLimit);  // without listIn
+           (stmts1,funcTree,repl) := evaluateFunctions_updateStatement(stmtsIf,funcTree,replIn,{},recursionLimit);  // without listIn
         else
           stmts1 := {stmtIn};
           repl := replIn;
@@ -2159,7 +1553,7 @@ algorithm
           print("-->is it an other case? "+boolString(isElse)+"\n");
         end if;
         if isCon and isElse then
-          (stmts1,funcTree,repl,idx) := evaluateFunctions_updateStatement(stmtsElse,funcTree,replIn,idx,{},recursionLimit);
+          (stmts1,funcTree,repl) := evaluateFunctions_updateStatement(stmtsElse,funcTree,replIn,{},recursionLimit);
         else
         end if;
         eval := isCon and (isIf or isElse);
@@ -2186,19 +1580,18 @@ algorithm
   (stmtsOut,isElse) := match(elseIn,info)
     local
       Boolean isCon,isElseIf;
-      Integer idx;
       BackendVarTransform.VariableReplacements replIn;
       DAE.Exp expIf,exp1;
       DAE.Else else_;
       AvlTreePathFunction.Tree funcTree;
       list<DAE.Statement> stmts;
-    case(DAE.ELSEIF(exp=expIf,statementLst=stmts,else_=else_),FUNCINFO(repl=replIn, funcTree=funcTree, idx=idx))
+    case(DAE.ELSEIF(exp=expIf,statementLst=stmts,else_=else_),FUNCINFO(repl=replIn, funcTree=funcTree))
       algorithm
         // check if its the elseif
         if Flags.isSet(Flags.EVAL_FUNC_DUMP) then
           print("-->try to check if its the elseif case\n");
         end if;
-        exp1 := evaluateConstantFunctionCall(expIf,expIf,funcTree,idx,recursionLimit);
+        exp1 := evaluateConstantFunctionCall(expIf,expIf,funcTree,recursionLimit);
         (exp1,_) := BackendVarTransform.replaceExp(exp1,replIn,NONE());
         (exp1,_) := ExpressionSimplify.simplify(exp1);
         isCon := Expression.isConst(exp1);
@@ -2219,31 +1612,6 @@ algorithm
   end match;
 end evaluateElse;
 
-protected function addTplReplacements
-  input BackendVarTransform.VariableReplacements replIn;
-  input DAE.Exp e1;
-  input DAE.Exp e2;
-  output BackendVarTransform.VariableReplacements replOut;
-algorithm
-  replOut := matchcontinue e2
-    local
-      list<DAE.Exp> tplLHS, tplRHS;
-      list<DAE.ComponentRef> crefs;
-      BackendVarTransform.VariableReplacements repl;
-    case _
-      algorithm
-        tplRHS := DAEUtil.getTupleExps(e1);
-        tplLHS := DAEUtil.getTupleExps(e2);
-        crefs := List.map(tplLHS,Expression.expCref);
-        repl := BackendVarTransform.addReplacements(replIn,crefs,tplRHS,NONE());
-        //print("add the tpl  replacements: "+stringDelimitList(List.map(crefs,ComponentReferenceBasics.printComponentRefStr),",")+stringDelimitList(List.map(tplRHS,ExpressionBasics.printExpStr),",")+"\n");
-      then
-        repl;
-   else
-     replIn;
-  end matchcontinue;
-end addTplReplacements;
-
 protected function equationToStatement "converts a simple BackendDAE.Equation to a DAE.Statement
 author:Waurich TUD 2014-04"
   input BackendDAE.Equation eqIn;
@@ -2253,27 +1621,16 @@ algorithm
     local
       DAE.ElementSource source;
       DAE.Exp rhs,lhs;
-      DAE.Type typ;
     case BackendDAE.EQUATION(exp=lhs,scalar=rhs,source=source)
-      algorithm
-        typ := Expression.typeof(lhs);
-      then
-        DAE.STMT_ASSIGN(typ,lhs,rhs,source);
+      then makeAssignment(lhs,rhs,source);
+    case BackendDAE.ARRAY_EQUATION(left=lhs,right=rhs,source=source)
+      then makeAssignment(lhs,rhs,source);
     else
       algorithm
         print("equationToStatement failed!\n");
       then fail();
   end match;
 end equationToStatement;
-
-protected function replaceExps "mapping function that replaces the expressions. the mapping values are replacement lsts
-author:Waurich TUD 2014-04"
-  input BackendVarTransform.VariableReplacements replIn;
-  input list<DAE.Exp> expsIn;
-  output list<DAE.Exp> expsOut;
-algorithm
-  (expsOut,_) := List.map2_2(expsIn,BackendVarTransform.replaceExp,replIn,NONE());
-end replaceExps;
 
 protected function getStatementLHS "fold function to get the lhs expressions of a statement
 author:Waurich TUD 2014-04"
@@ -2373,73 +1730,14 @@ algorithm
   end match;
 end getStatementLHS;
 
-protected function getStatementLHSScalar "fold function to get the assigned scalar lhs expressions of a statement
-TODO: move to getStatementLHS
-author:Waurich TUD 2014-04"
-  input DAE.Statement stmt;
-  input AvlTreePathFunction.Tree funcTree;
-  input list<DAE.Exp> expsIn;
-  output list<DAE.Exp> lhs;
+protected function getAssignedCrefs
+  "Returns everything that the statements can assign. Fails if they can stop
+   the loop or the function early."
+  input list<DAE.Statement> stmts;
+  output list<DAE.ComponentRef> crefs;
 algorithm
-  lhs := matchcontinue stmt
-  local
-    Absyn.Path path;
-    DAE.ComponentRef lhsCref;
-    DAE.Exp exp;
-    DAE.Function func;
-    list<DAE.ComponentRef> outputCrefs;
-    list<DAE.Element> algs,elements;
-    list<DAE.Exp> expLst;
-    list<DAE.Statement> stmtLst1;
-    list<list<DAE.Statement>> stmtLstLst;
-  case DAE.STMT_ASSIGN(exp1=exp,exp=DAE.CALL(path=path))
-    algorithm
-      SOME(func) := AvlTreePathFunction.get(funcTree,path);
-      elements := DAEUtil.getFunctionElements(func);
-      algs := List.filterOnTrue(elements,DAEUtil.isAlgorithm);
-      stmtLstLst := List.map(algs,DAEUtil.getStatement);
-      stmtLst1 := List.flatten(stmtLstLst);
-      expLst := List.fold1(stmtLst1,getStatementLHSScalar,funcTree,{});
-      outputCrefs := List.map(expLst,Expression.expCref);
-
-      lhsCref := Expression.expCref(exp);
-      outputCrefs := List.filterOnTrue(outputCrefs,ComponentReference.crefIsNotIdent);
-      outputCrefs := List.map(outputCrefs,ComponentReference.crefStripFirstIdent);
-      outputCrefs := List.map1(outputCrefs,ComponentReference.joinCrefsR,lhsCref);
-
-      expLst := List.map(outputCrefs,Expression.crefExp);
-    then
-      listAppend(expLst,expsIn);
-
-  case DAE.STMT_ASSIGN_ARR(lhs=exp)
-    algorithm
-      expLst := Expression.getComplexContents(exp);
-    then
-      listAppend(expLst, expsIn);
-
-  else
-    algorithm
-      expLst := getStatementLHS(stmt,{});
-    then
-      listAppend(expLst, expsIn);
-
-  end matchcontinue;
-end getStatementLHSScalar;
-
-function getStatementsOutputs
-  input list<DAE.Statement> statements;
-  input AvlTreePathFunction.Tree funcTree;
-  output list<DAE.ComponentRef> outputs;
-protected
-  list<DAE.Exp> lhs_expl;
-  UnorderedSet<DAE.Exp> lhs_set;
-algorithm
-  lhs_expl := List.fold1(statements, getStatementLHSScalar, funcTree, {});
-
-  // Use a hash set to get a list of unique elements.
-  lhs_expl := UnorderedSet.unique_list(lhs_expl, ExpressionBasics.hashExp, ExpressionBasics.expEqual);
-  outputs := list(Expression.expCref(e) for e in lhs_expl);
-end getStatementsOutputs;
+  crefs := list(Expression.expCref(e) for e in List.fold(stmts, getStatementLHS, {}));
+end getAssignedCrefs;
 
 protected function getDAEelseStatemntLsts "get all statements for every else or elseif clause
 author:Waurich TUD 2014"
@@ -2472,87 +1770,78 @@ protected function evaluateConstantFunctionCall
   input DAE.Exp exp;
   input DAE.Exp lhs;
   input AvlTreePathFunction.Tree funcs;
-  input Integer eqIdx;
   input Integer recursionLimit;
   output DAE.Exp outExp;
   output DAE.Exp outLhs;
   output AvlTreePathFunction.Tree outFuncs;
-  output Integer outEqIdx;
   output list<DAE.Statement> addedStmts;
+protected
+  list<BackendDAE.Equation> eqs;
+  DAE.Exp call;
 algorithm
-  (outExp, (outLhs, outFuncs, outEqIdx, addedStmts)) :=
-    Expression.traverseExpTopDown(exp, function evaluateConstantFunction_traverser(recursionLimit = recursionLimit), (lhs, funcs, eqIdx, {}));
+  call := match exp
+    case DAE.UNBOX() then exp.exp;
+    else exp;
+  end match;
+
+  if hasAlgorithm(call, funcs) then
+    (outExp, outLhs, eqs, outFuncs) := evaluateConstantFunction(call, lhs, funcs, {}, recursionLimit);
+    addedStmts := List.map(eqs, equationToStatement);
+  else
+    // The arguments are only a part of the value, so they must be completely constant.
+    outExp := if Expression.isCall(call) then
+      Expression.traverseExpTopDown(exp, function evaluateNestedCall(funcs = funcs, recursionLimit = recursionLimit), 0) else exp;
+    (outLhs, outFuncs, addedStmts) := (lhs, funcs, {});
+  end if;
 end evaluateConstantFunctionCall;
 
-protected function evaluateConstantFunction_traverser
-  input DAE.Exp inExp;
-  input tuple<DAE.Exp, AvlTreePathFunction.Tree,Integer,list<DAE.Statement>> inTpl;
+protected function evaluateNestedCall
+  input output DAE.Exp exp;
+  input AvlTreePathFunction.Tree funcs;
   input Integer recursionLimit;
-  output DAE.Exp outExp;
-  output Boolean cont;
-  output tuple<DAE.Exp,AvlTreePathFunction.Tree,Integer,list<DAE.Statement>> outTpl;
+  output Boolean cont "False for an evaluated call, which includes its arguments.";
+  input output Integer dummy;
+protected
+  DAE.Exp value;
 algorithm
-  (outExp,cont,outTpl) := matchcontinue(inExp,inTpl)
-    local
-      Integer idx;
-      DAE.Exp rhs, lhs;
-      AvlTreePathFunction.Tree funcs;
-      list<BackendDAE.Equation> addEqs;
-      list<DAE.Statement> stmts,stmtsIn;
-      tuple<DAE.Exp, AvlTreePathFunction.Tree,Integer,list<DAE.Statement>> tpl;
-  case (DAE.CALL(),(lhs,funcs,idx,stmtsIn))
-    algorithm
-      (rhs,lhs,addEqs,funcs,idx) := evaluateConstantFunction(inExp,lhs,funcs,idx,{},recursionLimit);
-      stmts := List.map(addEqs,equationToStmt);
-    then (rhs,true,(lhs,funcs,idx,listAppend(stmts, stmtsIn)));
-
-  case (DAE.UNBOX(exp=rhs),_)
-    algorithm
-      (rhs,_,tpl) := evaluateConstantFunction_traverser(rhs,inTpl,recursionLimit);
-    then (rhs,true,tpl);
-
-  else (inExp,false,inTpl);
-  end matchcontinue;
-end evaluateConstantFunction_traverser;
-
-protected function equationToStmt "transforms a backend equation into a statement"
-  input BackendDAE.Equation eqIn;
-  output DAE.Statement stmtOut;
-algorithm
-  stmtOut := matchcontinue eqIn
-    local
-      DAE.ElementSource source;
-      DAE.Exp lhs,rhs;
-      DAE.Type typ;
-    case BackendDAE.EQUATION(exp=lhs,scalar=rhs,source=source)
+  (exp, cont) := match exp
+    case DAE.TSUB() guard hasAlgorithm(exp.exp, funcs)
       algorithm
-        typ := expType(lhs);
-        then
-          DAE.STMT_ASSIGN(typ,lhs,rhs,source);
-      else
-        algorithm
-          print("equationToStmt failed for: "+BackendDump.dumpEqnsStr({eqIn})+"\n");
-        then fail();
-  end matchcontinue;
-end equationToStmt;
+        value := ExpressionSimplify.simplify(
+          DAE.TSUB(evaluateConstantFunctionCallExp(exp.exp, funcs, false, recursionLimit), exp.ix, exp.ty));
+      then
+        (if Expression.isConst(value) then value else exp, false);
 
-protected function expType "gets the type of an expression"
-  input DAE.Exp eIn;
-  output DAE.Type tOut;
-algorithm
-  tOut := match eIn
-    local
-      DAE.Type t;
-    case DAE.CREF(ty=t)
-      then
-        t;
-    else
+    case DAE.CALL() guard hasAlgorithm(exp, funcs)
       algorithm
-      print("expType failed for: "+ExpressionBasics.printExpStr(eIn)+"\n");
+        value := evaluateConstantFunctionCallExp(exp, funcs, false, recursionLimit);
       then
-        fail();
+        // A tuple is only the list of the members of a record.
+        (if Expression.isTuple(value) then exp else value, false);
+
+    else (exp, true);
   end match;
-end expType;
+end evaluateNestedCall;
+
+protected function hasAlgorithm
+  "Returns true for a call of a function that has an algorithm."
+  input DAE.Exp exp;
+  input AvlTreePathFunction.Tree funcs;
+  output Boolean b;
+algorithm
+  b := match exp
+    local
+      DAE.Function func;
+
+    case DAE.CALL()
+      then match AvlTreePathFunction.getOpt(funcs, exp.path)
+        case SOME(SOME(func)) then List.any(DAEUtil.getFunctionElements(func), DAEUtil.isAlgorithm);
+        else false;
+      end match;
+
+    else false;
+  end match;
+end hasAlgorithm;
 
 protected function getScalarsForComplexVar "gets the list<ComponentRef> for the scalar values of complex vars and multidimensional vars (at least real) .
 author: Waurich TUD 2014-03"
@@ -2566,22 +1855,9 @@ algorithm
       DAE.ComponentRef cref;
       DAE.Dimensions dimensions, dimensions2;
       DAE.Type ty;
-      list<DAE.Var> varLst;
       list<DAE.ComponentRef> crefs;
-      list<list<DAE.ComponentRef>> crefLst;
-      list<DAE.Type> types;
-      list<String> names;
-    case DAE.VAR(componentRef = cref,ty=DAE.T_COMPLEX(varLst = varLst))
-      algorithm
-        names := List.map(varLst,DAEUtil.typeVarIdent);
-        //print("the names for the scalar complex crefs: "+stringDelimitList(names,"\n;")+"\n");
-        types := List.map(varLst,DAEUtil.varType);
-        crefs := List.map1(names,ComponentReference.appendStringCref,cref);
-        crefs := setTypesForScalarCrefs(crefs,types);
-        crefLst := List.map1(crefs,ComponentReference.expandCref,true);
-        crefs := List.flatten(crefLst);
-      then
-        crefs;
+    case DAE.VAR(componentRef = cref,ty=DAE.T_COMPLEX())
+      then getRecordScalars(cref);
 
     case DAE.VAR(componentRef=cref,ty=DAE.T_REAL(), dims=dims )
       algorithm
@@ -2607,7 +1883,7 @@ algorithm
             subslst := listAppend(subs,subs2)::subslst;
           end for;
         end for;
-        crefs := List.map1r(subslst,ComponentReference.subscriptCref,cref);
+        crefs := List.map1r(listReverse(subslst),ComponentReference.subscriptCref,cref);
       then
         crefs;
 
@@ -2618,7 +1894,7 @@ algorithm
         end if;
         crefs := ComponentReference.expandArrayCref(cref,dimensions);
       then
-        crefs;
+        if Expression.isRecordType(Types.arrayElementType(inElem.ty)) then List.flatten(List.map(crefs,getRecordScalars)) else crefs;
     case DAE.VAR(componentRef=cref,ty=DAE.T_ENUMERATION())
       algorithm
         if Flags.isSet(Flags.EVAL_FUNC_DUMP) then
@@ -2703,15 +1979,6 @@ algorithm
   end matchcontinue;
 end isNotComplexVar;
 
-protected function setTypesForScalarCrefs
-  input list<DAE.ComponentRef> allCrefs;
-  input list<DAE.Type> types;
-  output list<DAE.ComponentRef> crefsOut;
-algorithm
-  crefsOut := list(ComponentReference.crefSetLastType(cr, ty)
-    threaded for cr in allCrefs, ty in types);
-end setTypesForScalarCrefs;
-
 public function getRecordScalars "gets all crefs from a record"
   input DAE.ComponentRef crefIn;
   output list<DAE.ComponentRef> crefsOut;
@@ -2733,28 +2000,20 @@ author: ptaeuber"
   input list<DAE.Statement> stmtsIn;
   input list<list<DAE.Statement>> elseStmtsLstIn;
   input BackendVarTransform.VariableReplacements replIn;
-  output list<list<DAE.Statement>> stmtsLstOut;
+  output list<list<DAE.Statement>> stmtsLstOut = {};
+  output list<BackendVarTransform.VariableReplacements> replLstOut = {} "The replacements after each branch.";
   input output AvlTreePathFunction.Tree funcTree;
-  input output Integer idx;
   input Integer recursionLimit;
 protected
   BackendVarTransform.VariableReplacements repl;
   list<DAE.Statement> stmts;
 algorithm
-  // get constant replacements as copy of replIn
-  repl := getOnlyConstantReplacements(replIn);
-
-  // update if-branch
-  (stmts, funcTree, _, idx) := evaluateFunctions_updateStatement(stmtsIn, funcTree, repl, idx, {}, recursionLimit);
-
-  // update else(if)-branches
-  stmtsLstOut := {stmts};
-  for elseStmts in elseStmtsLstIn loop
+  for branch in stmtsIn :: elseStmtsLstIn loop
     // get constant replacements as copy of replIn
     repl := getOnlyConstantReplacements(replIn);
-    // update else(if)-branch
-    (stmts, funcTree, _, idx) := evaluateFunctions_updateStatement(elseStmts, funcTree, repl, idx, {}, recursionLimit);
+    (stmts, funcTree, repl) := evaluateFunctions_updateStatement(branch, funcTree, repl, {}, recursionLimit);
     stmtsLstOut := stmts::stmtsLstOut;
+    replLstOut := repl::replLstOut;
   end for;
   stmtsLstOut := listReverse(stmtsLstOut);
 end evaluateFunctions_updateAllStatements;
@@ -2769,147 +2028,78 @@ author: Waurich TUD 2014-04"
 algorithm
   (stmtsOut,infoOut) := matchcontinue(stmtIn,infoIn)
     local
-      Integer idx;
-      list<Integer> constantOutputs;
       BackendVarTransform.VariableReplacements replIn;
       list<BackendVarTransform.VariableReplacements> replLst;
       DAE.Else else_;
       AvlTreePathFunction.Tree funcTree;
-      DAE.Statement stmtNew;
-      list<DAE.Exp> expLst,outExps,allLHS;
-      list<list<DAE.Exp>> expLstLst;
+      Option<DAE.Exp> value;
+      list<DAE.ComponentRef> crefs;
       list<DAE.Statement> stmts1,addStmts;
       list<list<DAE.Statement>> stmtsLst, elseStmtsLst;
-    case(DAE.STMT_IF(statementLst=stmts1, else_=else_),FUNCINFO(replIn,funcTree,idx))
+    case(DAE.STMT_IF(statementLst=stmts1, else_=else_),FUNCINFO(replIn,funcTree))
        algorithm
-         // get a list of all statements for each case
-         elseStmtsLst := getDAEelseStatemntLsts(else_,{});
-         elseStmtsLst := listReverse(elseStmtsLst);
-         // print("all stmts to predict: \n"+stringDelimitList(List.map(List.flatten(stmts1::elseStmtsLst),DAEDump.ppStatementStr),"\n")+"\n");
+         elseStmtsLst := listReverse(getDAEelseStatemntLsts(else_,{}));
+         (stmtsLst, replLst, funcTree) := evaluateFunctions_updateAllStatements(stmts1, elseStmtsLst, replIn, funcTree, recursionLimit);
 
-         // replace with the already known stuff and build the new replacements
-         // repl = getOnlyConstantReplacements(replIn);
-         // (stmtsLst,_) = List.map4_2(stmtsLst,BackendVarTransform.replaceStatementLstRHS,repl,NONE(),{},false);
-         // print("al stmts replaced: \n"+stringDelimitList(List.map(List.flatten(stmtsLst),DAEDump.ppStatementStr),"\n")+"\n");
-         // (tplLst, funcTree, idx) = List.mapFold2(stmtsLst, evaluateFunctions_updateStatementEmptyRepl, funcTree, idx);
-         // stmtsLst = List.map(tplLst,Util.tuple21);
-         //
-         // ptaeuber: Do not do the above, it could lead to wrong results
-         // a := 0;               a := 0;
-         // if (...) then         if (...) then
-         //   a := a + 1;  ---->    a := 0 + 1;
-         //   b := a;               b := 0;
-         // end if;               end if;
-
-         (stmtsLst, funcTree, idx) := evaluateFunctions_updateAllStatements(stmts1, elseStmtsLst, replIn, funcTree, idx, recursionLimit);
-         // print("all evaluated stmts: \n"+stringDelimitList(List.map(List.flatten(stmtsLst),DAEDump.ppStatementStr),"---------\n")+"\n");
-         replLst := List.map(stmtsLst,collectReplacements);
-         //replLst = List.map(replLst,getOnlyConstantReplacements);
-         // List.map_0(replLst,BackendVarTransform.dumpReplacements);
-
-         // get the outputs of every case
-         expLst := List.fold(List.flatten(stmtsLst),getStatementLHS,{});
-         expLst := List.unique(expLst);
-         allLHS := listReverse(expLst);
-         // print("the outputs: "+stringDelimitList(List.map(allLHS,ExpressionBasics.printExpStr),"\n")+"\n");
-         expLstLst := List.map1(replLst,replaceExps,allLHS);
-         // print("the outputs replaced: \n"+stringDelimitList(List.map(expLstLst,ExpressionDump.printExpListStr),"\n")+"\n\n");
-
-         // compare the constant outputs
-         constantOutputs := compareConstantExps(expLstLst);
-         outExps := List.map1(constantOutputs,List.getIndexFirst,allLHS);
-         true := List.all(outExps, Expression.isCref);
-         // print("constantOutputs: "+stringDelimitList(List.map(constantOutputs,intString),",")+"\n");
-         expLst := List.map1(constantOutputs,List.getIndexFirst,listHead(expLstLst));
-         // print("the constant shared outputs: "+stringDelimitList(List.map(expLst,ExpressionBasics.printExpStr),"\n")+"\n");
-         // print("the constant shared output crefs: "+stringDelimitList(List.map(outExps,ExpressionBasics.printExpStr),"\n")+"\n");
-         if Flags.isSet(Flags.EVAL_FUNC_DUMP) then
-           print("--> the predicted const outputs:\n"+stringDelimitList(List.map(outExps,ExpressionBasics.printExpStr),"\n"));
+         // Without an else the values can stay as they are.
+         if not hasElse(else_) then
+           replLst := replIn :: replLst;
          end if;
 
-         //_ = (not listEmpty(constOutExps)) and listEmpty(varOutExps);
-         //repl = bcallret3(not predicted, BackendVarTransform.removeReplacements,replIn,varCrefs,NONE(),replIn);
-         //bcall(not predicted,print,"remove the replacement for: "+stringDelimitList(List.map(varCrefs,ComponentReference.crefStr),"\n")+"\n");
-         // build the additional statements and update the old one
-         addStmts := makeAssignmentMap(outExps,expLst);
-         stmtNew := updateStatementsInIfStmt(stmtsLst,stmtIn);
+         crefs := getAssignedCrefs(List.flatten(stmts1 :: elseStmtsLst));
+         crefs := List.flatten(list(if isRecordCref(cr) then getRecordScalars(cr) else {cr}
+           for cr guard hasConstantSubscripts(cr) in crefs));
+         crefs := UnorderedSet.unique_list(crefs, ComponentReferenceBasics.hashComponentRef, ComponentReferenceBasics.crefEqual);
 
-         // print("the new predicted stmts: \n"+stringDelimitList(List.map({stmtNew},DAEDump.ppStatementStr),"\n")+"\nAnd the additional "+stringDelimitList(List.map(addStmts,DAEDump.ppStatementStr),"\n")+"\n");
+         addStmts := {};
+         for cr in crefs loop
+           value := getCommonValue(cr, replLst);
+           if isSome(value) then
+             addStmts := makeAssignment(Expression.crefExp(cr), Util.getOption(value)) :: addStmts;
+           end if;
+         end for;
 
-         //repl = BackendVarTransform.addReplacements(replIn,crefs,expLst,NONE());
+         if Flags.isSet(Flags.EVAL_FUNC_DUMP) then
+           print("--> the predicted const outputs:\n"+stringDelimitList(List.map(addStmts,DAEDump.ppStatementStr),"\n"));
+         end if;
        then
-         (({stmtNew},addStmts),FUNCINFO(replIn,funcTree,idx));
+         (({updateStatementsInIfStmt(stmtsLst,stmtIn)},addStmts),FUNCINFO(replIn,funcTree));
    else
        (({stmtIn},{}),infoIn);
   end matchcontinue;
 end predictIfOutput;
 
-protected function collectReplacements "gathers replacement rules for a given set of statements without updating them
-author:Waurich TUD 2014-04"
-  input list<DAE.Statement> stmtsIn;
-  output BackendVarTransform.VariableReplacements replOut;
-protected
-  BackendVarTransform.VariableReplacements repl;
+protected function hasElse
+  input DAE.Else else_;
+  output Boolean b;
 algorithm
-  repl := BackendVarTransform.emptyReplacements();
-  replOut := collectReplacements1(stmtsIn,repl);
-end collectReplacements;
+  b := match else_
+    case DAE.ELSE() then true;
+    case DAE.ELSEIF() then hasElse(else_.else_);
+    else false;
+  end match;
+end hasElse;
 
-protected function collectReplacements1 "author:Waurich TUD 2014-04"
-  input list<DAE.Statement> stmtsIn;
-  input BackendVarTransform.VariableReplacements replIn;
-  output BackendVarTransform.VariableReplacements replOut;
+protected function getCommonValue
+  "Returns the value of cref if it's the same constant in all the replacements."
+  input DAE.ComponentRef cref;
+  input list<BackendVarTransform.VariableReplacements> replLst;
+  output Option<DAE.Exp> value = NONE();
+protected
+  Option<DAE.Exp> new_value;
 algorithm
-  replOut := matchcontinue stmtsIn
-    local
-      BackendVarTransform.VariableReplacements repl;
-      DAE.ComponentRef cref;
-      DAE.Exp lhs,rhs;
-      DAE.Statement stmt;
-      list<DAE.ComponentRef> crefs,constCrefs,varCrefs;
-      list<DAE.Exp> lhsLst,rhsLst,constExps;
-      list<DAE.Statement> rest;
-    case {}
-      then
-        replIn;
-    case DAE.STMT_ASSIGN(exp1=lhs,exp=rhs)::rest
-      algorithm
-        (rhs,_) := BackendVarTransform.replaceExp(rhs,replIn,NONE());
-        (rhs,_) := ExpressionSimplify.simplify(rhs);
-        true := Expression.isConst(rhs);
-        cref := Expression.expCref(lhs);
-        repl := BackendVarTransform.addReplacement(replIn,cref,rhs,NONE());
-        repl := collectReplacements1(rest,repl);
-      then
-        repl;
-    case DAE.STMT_TUPLE_ASSIGN(expExpLst=lhsLst,exp=rhs)::rest
-      algorithm
-        (rhs,_) := BackendVarTransform.replaceExp(rhs,replIn,NONE());
-        (rhs,_) := ExpressionSimplify.simplify(rhs);
-        rhsLst := Expression.getComplexContents(rhs);
-        crefs := List.map(lhsLst,Expression.expCref);
-        (constExps,constCrefs) := List.filterOnTrueSync(rhsLst,Expression.isConst,crefs);
-        (_,varCrefs) := List.filterOnTrueSync(rhsLst,Expression.isNotConst,crefs);
-        repl := BackendVarTransform.addReplacements(replIn,constCrefs,constExps,NONE());
-        BackendVarTransform.removeReplacements(repl,varCrefs);
-        repl := collectReplacements1(rest,repl);
-      then
-        repl;
-    case stmt::rest
-      algorithm
-        lhsLst := getStatementLHS(stmt,{});
-        crefs := List.map(lhsLst,Expression.expCref);
-        BackendVarTransform.removeReplacements(replIn,crefs);
-        repl := collectReplacements1(rest,replIn);
-      then
-        repl;
-    else
-      algorithm
-        print("collectReplacements failed\n");
-      then
-        fail();
-  end matchcontinue;
-end collectReplacements1;
+  for repl in replLst loop
+    new_value := getConstantValue(Expression.crefExp(cref), repl);
+
+    if isNone(new_value) or isSome(value) and
+       not ExpressionBasics.expEqual(Util.getOption(new_value), Util.getOption(value)) then
+      value := NONE();
+      return;
+    end if;
+
+    value := new_value;
+  end for;
+end getCommonValue;
 
 protected function getOnlyConstantReplacements "removes replacement rules that do not have a constant expression as value
 author:Waurich TUD 2014-04"
@@ -2973,54 +2163,15 @@ algorithm
   end match;
 end updateStatementsInElse;
 
-protected function compareConstantExps "compares the lists of expressions if there are the same constants at the same position
-author:Waurich TUD 2014-04"
-  input list<list<DAE.Exp>> expLstLstIn;
-  output list<Integer> posLstOut = {};
-algorithm
-  for i in 1:listLength(listHead(expLstLstIn)) loop
-    posLstOut := compareConstantExps2(i, expLstLstIn, posLstOut);
-  end for;
-end compareConstantExps;
-
-protected function compareConstantExps2
-  input Integer idx;
-  input list<list<DAE.Exp>> expLstLst;
-  input output list<Integer> pos;
-protected
-  Boolean b1,b2;
-  DAE.Exp firstExp;
-  list<DAE.Exp> expLst,rest;
-algorithm
-  expLst := List.map1(expLstLst,listGet,idx);
-  b1 := List.all(expLst, Expression.isConst);
-  if b1 then
-    firstExp::rest := expLst;
-    b2 := List.all(rest, function ExpressionBasics.expEqual(inExp2 = firstExp));
-    if b2 then
-      pos := idx::pos;
-    end if;
-  end if;
-end compareConstantExps2;
-
-protected function makeAssignmentMap "mapping function to build the statements for a list of lhs and rhs exps.
-author:Waurich TUD 2014-04"
-  input list<DAE.Exp> lhs;
-  input list<DAE.Exp> rhs;
-  output list<DAE.Statement> stmts;
-algorithm
-  stmts := list(makeAssignment(e1, e2) threaded for e1 in lhs, e2 in rhs);
-end makeAssignmentMap;
-
-protected function makeAssignment "makes an DAE.STMT_ASSIGN of the 2 DAE.Exp"
+protected function makeAssignment
   input DAE.Exp lhs;
   input DAE.Exp rhs;
+  input DAE.ElementSource source = DAE.emptyElementSource;
   output DAE.Statement stmtOut;
 protected
-  DAE.Type ty;
+  DAE.Type ty = Expression.typeof(rhs);
 algorithm
-  ty := Expression.typeof(rhs);
-  stmtOut := DAE.STMT_ASSIGN(ty,lhs,rhs,DAE.emptyElementSource);
+  stmtOut := if Types.isArray(ty) then DAE.STMT_ASSIGN_ARR(ty,lhs,rhs,source) else DAE.STMT_ASSIGN(ty,lhs,rhs,source);
 end makeAssignment;
 
 // =============================================================================

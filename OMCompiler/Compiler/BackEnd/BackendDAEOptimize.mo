@@ -5243,7 +5243,7 @@ protected
 algorithm
   try
     BackendDAE.DAE(eqs=eqSysts, shared=shared) := inDAE;
-    (eqSysts, (shared, _, changed, _)) := List.mapFold(eqSysts, evalFunctions_main, (shared, 1, false, {}));
+    (eqSysts, (shared, changed, _)) := List.mapFold(eqSysts, evalFunctions_main, (shared, false, {}));
 
     if changed then
       outDAE := updateVarKinds(RemoveSimpleEquations.fastAcausal(BackendDAE.DAE(eqSysts, shared)));
@@ -5257,36 +5257,38 @@ end evalFunctions;
 
 protected function evalFunctions_main "traverses the eqSystems for function calls and tries to evaluate them"
   input BackendDAE.EqSystem eqSysIn;
-  input tuple<BackendDAE.Shared,Integer,Boolean, list<EvaluateFunctions.CallSignature>> tplIn;
+  input tuple<BackendDAE.Shared, Boolean, list<EvaluateFunctions.CallSignature>> tplIn;
   output BackendDAE.EqSystem eqSysOut;
-  output tuple<BackendDAE.Shared,Integer,Boolean, list<EvaluateFunctions.CallSignature>> tplOut;
+  output tuple<BackendDAE.Shared, Boolean, list<EvaluateFunctions.CallSignature>> tplOut;
 protected
   Boolean changed;
-  Integer sysIdx;
-  BackendDAE.Shared sharedIn, shared;
+  BackendDAE.Shared shared;
   BackendDAE.EquationArray eqs;
-  list<BackendDAE.Equation> eqLst, addEqs;
+  list<BackendDAE.Equation> eqLst = {}, addEqs = {};
+  BackendDAE.Equation eq;
   list<EvaluateFunctions.CallSignature> callSign;
   Integer recursion_limit;
 algorithm
-  (sharedIn,sysIdx,changed,callSign) := tplIn;
+  (shared,changed,callSign) := tplIn;
   BackendDAE.EQSYSTEM(orderedEqs=eqs) := eqSysIn;
-  eqLst := BackendEquation.equationList(eqs);
 
   //traverse the eqSystem for function calls
   recursion_limit := Flags.getConfigInt(Flags.EVAL_RECURSION_LIMIT);
-  (eqLst, shared, addEqs, _, changed, callSign) := List.mapFold5(eqLst, function evalFunctions_findFuncs(recursionLimit = recursion_limit), sharedIn, {}, 1, changed, callSign);
+  for e in BackendEquation.equationList(eqs) loop
+    (eq, shared, addEqs, changed, callSign) := evalFunctions_findFuncs(e, shared, addEqs, changed, callSign, recursion_limit);
+    eqLst := eq :: eqLst;
+  end for;
+  eqLst := listReverse(eqLst);
   eqs := BackendEquation.listEquation(listAppend(eqLst, addEqs));
   eqSysOut := BackendDAEUtil.setEqSystEqs(eqSysIn, eqs);
 
-  tplOut := (shared, sysIdx+1, changed, callSign);
+  tplOut := (shared, changed, callSign);
 end evalFunctions_main;
 
 protected function evalFunctions_findFuncs "traverses the lhs and rhs exps of an equation and tries to evaluate function calls "
   input output BackendDAE.Equation eqIn;
   input output BackendDAE.Shared shared;
   input output list<BackendDAE.Equation> addEqs;
-  input output Integer idx;
   input output Boolean changed;
   input output list<EvaluateFunctions.CallSignature> callSign;
   input Integer recursionLimit;
@@ -5308,22 +5310,21 @@ algorithm
         funcs := BackendDAEUtil.getFunctions(shared);
 
         if b1 then
-          (rhsExp, lhsExp, addEqs1, funcs, idx, changed1, callSign) :=
-            EvaluateFunctions.evaluateConstantFunction(exp1, exp2, funcs, idx, callSign, recursionLimit);
+          (rhsExp, lhsExp, addEqs1, funcs, changed1, callSign) :=
+            EvaluateFunctions.evaluateConstantFunction(exp1, exp2, funcs, callSign, recursionLimit);
           changed := changed or changed1;
           addEqs := listAppend(addEqs1, addEqs);
         end if;
 
         if b2 then
-          (rhsExp, lhsExp, addEqs2, funcs, idx, changed1, callSign) :=
-            EvaluateFunctions.evaluateConstantFunction(exp2, exp1, funcs, idx, callSign, recursionLimit);
+          (rhsExp, lhsExp, addEqs2, funcs, changed1, callSign) :=
+            EvaluateFunctions.evaluateConstantFunction(exp2, exp1, funcs, callSign, recursionLimit);
           changed := changed or changed1;
           addEqs := listAppend(addEqs2, addEqs);
         end if;
 
         eq := BackendEquation.generateEquation(lhsExp,rhsExp,source,attr);
         //if changed then print("FROM EQ "+BackendDump.equationString(eqIn)+"\n");print("GOT EQ "+BackendDump.equationString(eq)+"\n"); end if;
-        idx := idx+1;
       then
         eq;
     case BackendDAE.ARRAY_EQUATION()
@@ -5341,25 +5342,22 @@ algorithm
         funcs := BackendDAEUtil.getFunctions(shared);
 
         if b1 then
-          (rhsExp, lhsExp, addEqs1, funcs, idx, changed1, callSign) :=
-            EvaluateFunctions.evaluateConstantFunction(exp1, exp2, funcs, idx, callSign, recursionLimit);
+          (rhsExp, lhsExp, addEqs1, funcs, changed1, callSign) :=
+            EvaluateFunctions.evaluateConstantFunction(exp1, exp2, funcs, callSign, recursionLimit);
           changed := changed or changed1;
           addEqs := listAppend(addEqs1, addEqs);
         end if;
 
         if b2 then
-          (rhsExp, lhsExp, addEqs1, funcs, idx, changed1, callSign) :=
-            EvaluateFunctions.evaluateConstantFunction(exp2, exp1, funcs, idx, callSign, recursionLimit);
+          (rhsExp, lhsExp, addEqs1, funcs, changed1, callSign) :=
+            EvaluateFunctions.evaluateConstantFunction(exp2, exp1, funcs, callSign, recursionLimit);
           changed := changed or changed1;
           addEqs := listAppend(addEqs1, addEqs);
         end if;
 
         shared := BackendDAEUtil.setSharedFunctionTree(shared, funcs);
         eq := BackendEquation.generateEquation(lhsExp,rhsExp,source,attr);
-        //since tuple=tuple is not supported, these equations are converted into a list of simple equations
-        (eq,addEqs) := convertTupleEquations(eq,addEqs);
         //if changed then print("FROM EQ "+BackendDump.equationString(eqIn)+"\n");print("GOT EQ "+BackendDump.equationString(eq)+"\n"); end if;
-        idx := idx+1;
       then
         eq;
 
@@ -5454,40 +5452,6 @@ algorithm
     else inCrefs;
   end match;
 end findDerVarCrefs;
-
-protected function convertTupleEquations "author:Waurich TUD 2014-04
-  converts an equation tupleExp=tupleExp to several simple equations of exp=const"
-  input BackendDAE.Equation eqIn;
-  input list<BackendDAE.Equation> addEqsIn;
-  output BackendDAE.Equation eqOut;
-  output list<BackendDAE.Equation> addEqsOut;
-algorithm
-  (eqOut, addEqsOut) := match eqIn
-    local
-      list<DAE.Exp> lhs, rhs;
-      BackendDAE.Equation eq;
-      list<BackendDAE.Equation> eqs;
-
-    case BackendDAE.COMPLEX_EQUATION(left = DAE.TUPLE(lhs), right = DAE.TUPLE(rhs))
-      algorithm
-        lhs := List.mapFlat(lhs, Expression.getComplexContents);
-        rhs := List.mapFlat(rhs, Expression.getComplexContents);
-        eq :: eqs := list(makeBackendEquation(lh, rh) threaded for lh in lhs, rh in rhs);
-      then
-        (eq, listAppend(eqs, addEqsIn));
-
-    else (eqIn, addEqsIn);
-  end match;
-end convertTupleEquations;
-
-protected function makeBackendEquation "author:Waurich TUD 2014-04
-  builds a backendEquation for the lhs-exp and rhs-exp"
-  input DAE.Exp ls;
-  input DAE.Exp rs;
-  output BackendDAE.Equation eq;
-algorithm
-  eq := BackendDAE.EQUATION(rs, ls, DAE.emptyElementSource, BackendDAE.EQ_ATTR_DEFAULT_DYNAMIC);
-end makeBackendEquation;
 
 annotation(__OpenModelica_Interface="backend_opt");
 end BackendDAEOptimize;
