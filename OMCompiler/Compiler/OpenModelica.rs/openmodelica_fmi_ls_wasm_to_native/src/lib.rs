@@ -466,6 +466,10 @@ const PLATFORM: &str = {
     {
         "aarch64-darwin"
     }
+    #[cfg(all(target_arch = "x86_64", target_os = "freebsd"))]
+    {
+        "x86_64-freebsd"
+    }
 };
 
 fn engine() -> wasmtime::Result<Engine> {

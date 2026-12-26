@@ -51,7 +51,7 @@ fn link_runtime_c() {
         Ok("windows") => {}
         // It is installed beside the dylib, which links it as @rpath/.
         Ok("macos" | "ios") => println!("cargo:rustc-cdylib-link-arg=-Wl,-rpath,@loader_path"),
-        Ok("linux") => {
+        Ok("linux" | "freebsd") => {
             println!("cargo:rustc-cdylib-link-arg=-Wl,--no-undefined");
             // For the LAPACK of the installation, which is opened by name.
             println!("cargo:rustc-cdylib-link-arg=-Wl,-rpath,$ORIGIN");

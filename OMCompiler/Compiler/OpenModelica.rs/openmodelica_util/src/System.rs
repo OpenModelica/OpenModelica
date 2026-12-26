@@ -1696,6 +1696,9 @@ const MODELICA_SPEC_PLATFORM: &str = if Autoconf::isWasm {
     if Autoconf::is64Bit { "win64" } else { "win32" }
 } else if cfg!(target_os = "macos") {
     if Autoconf::is64Bit { "darwin64" } else { "darwin32" }
+} else if cfg!(target_os = "freebsd") {
+    // The spec has no name for it: this is the form of FMI 3.0.
+    OPENMODELICA_SPEC_PLATFORM
 } else if Autoconf::is64Bit {
     "linux64"
 } else {
@@ -2514,12 +2517,11 @@ pub fn alarm(seconds: i32) -> i32 {
     use std::sync::atomic::{AtomicBool, Ordering};
     static HANDLER_INSTALLED: AtomicBool = AtomicBool::new(false);
 
-    // libc binds neither of these for Apple: SI_USER is only in the Linux
-    // modules, and its siginfo_t there is opaque with accessors while Apple's
-    // has plain fields.
-    #[cfg(target_vendor = "apple")]
+    // libc has SI_USER only in the Linux modules, and its siginfo_t there is
+    // opaque with accessors while Apple's has plain fields.
+    #[cfg(any(target_vendor = "apple", target_os = "freebsd"))]
     const SI_USER: core::ffi::c_int = 0x10001; // <sys/signal.h>
-    #[cfg(not(target_vendor = "apple"))]
+    #[cfg(not(any(target_vendor = "apple", target_os = "freebsd")))]
     const SI_USER: core::ffi::c_int = libc::SI_USER;
     #[cfg(target_vendor = "apple")]
     unsafe fn si_pid(si: *const libc::siginfo_t) -> libc::pid_t {

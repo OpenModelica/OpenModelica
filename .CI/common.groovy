@@ -550,7 +550,8 @@ void buildRustCoverageOMC() {
 // naming one it cannot build fails the build rather than quietly shipping an omc
 // that offers fewer platforms:
 //   rustup target add aarch64-unknown-linux-gnu x86_64-pc-windows-msvc \
-//                     aarch64-pc-windows-msvc x86_64-apple-darwin aarch64-apple-darwin
+//                     aarch64-pc-windows-msvc x86_64-apple-darwin aarch64-apple-darwin \
+//                     x86_64-unknown-freebsd
 //   cargo install cargo-xwin cargo-zigbuild && pip install ziglang
 //   ln -s "$(command -v llvm-lib-21)" /usr/local/bin/llvm-lib   # cc-rs looks for this name
 //   a macOS SDK at fmuMacosSdk()                                # the darwin triples
@@ -560,7 +561,8 @@ void buildRustCoverageOMC() {
 // which has no x86-32 backend, so no `.cwasm` can be produced for them.
 String fmuNativeTargets() {
   return 'aarch64-unknown-linux-gnu,x86_64-pc-windows-msvc,' +
-         'aarch64-pc-windows-msvc,x86_64-apple-darwin,aarch64-apple-darwin'
+         'aarch64-pc-windows-msvc,x86_64-apple-darwin,aarch64-apple-darwin,' +
+         'x86_64-unknown-freebsd'
 }
 
 // Where the stages that build loaders bind-mount the agent's macOS SDK (grep the
@@ -861,13 +863,14 @@ Map nightlyTarget(String name) {
       multiarch: 'aarch64-linux-gnu',
       floor: [GLIBC: '2.35', GLIBCXX: '3.4.30', CXXABI: '1.3.13'],
     ],
-    // Only the libraries that an FMU links (buildRustNightlyFmuLibs).
+    // CLI-only. Runs on the FreeBSD release of freebsdSysrootArgs() and newer.
     'freebsd-x86_64': [
       triple: 'x86_64-unknown-freebsd',
       toolchain: "${rs}/freebsd-toolchain.cmake",
-      configure: noFortran + ['-DOM_BUILD_OPENBLAS=ON'],
+      configure: noFortran + ['-DOM_OPENBLAS_ROOT=/opt/openblas/x86_64-unknown-freebsd', '-DOM_ENABLE_OMSIMULATOR=OFF'],
       qt: [],
       sccache: true,
+      cdylib: 'libOpenModelicaCompiler.so',
     ],
   ]
   Map t = all[name]
@@ -988,6 +991,10 @@ void nightlyCheckArtifacts(Map t) {
       *aarch64-unknown-linux-gnu)
         test "\$magic" = 7f454c46
         test "\$(od -An -tx1 -j18 -N2 "\$bin" | tr -d ' \\n')" = b700 ;;
+      # EI_OSABI
+      *freebsd)
+        test "\$magic" = 7f454c46
+        test "\$(od -An -tx1 -j7 -N1 "\$bin" | tr -d ' \\n')" = 09 ;;
     esac
   """
   if (t.multiarch) {
@@ -1099,19 +1106,8 @@ void buildRustNightlyOMC(String name) {
   }
 }
 
-// Stage 2 for a target without an omc: only its FMU libraries.
-void buildRustNightlyFmuLibs(String name) {
-  standardSetup()
-  String dir = "nightly-fmu-libs/${name}"
-  withSccache {
-    String libs = buildFmuLibs(nightlyTarget(name))
-    sh "rm -rf ${dir} && mkdir -p nightly-fmu-libs && mv ${libs} ${dir}"
-  }
-  stash name: "nightly-fmu-libs-${name}", includes: "${dir}/**"
-}
-
-// The FMU libraries of the other targets (buildRustNightlyOMC and
-// buildRustNightlyFmuLibs), so that each distribution exports FMUs for all of them.
+// The FMU libraries of the other targets (buildRustNightlyOMC), so that each
+// distribution exports FMUs for all of them.
 void addNightlyFmuLibs(String tree) {
   List dirs = unstashNightlyFmuLibs()
   if (dirs) {
@@ -1567,6 +1563,17 @@ void deployRustNightlyLinux(Map t, String qtPrefix, Map floor) {
   // links are not standard on a target either.
   sh "TRIPLE=${t.multiarch} .CI/scripts/linux-deploy.sh ${tree} ${qtPrefix}"
   nightlyCheckFloor(t, floor)
+}
+
+// Stage 5, FreeBSD: the CLI distribution as a zip. The tree needs only the
+// libraries of the base system.
+void packageRustNightlyFreeBSD(String name) {
+  standardSetup()
+  unstash "nightly-omc-${name}"
+  String tree = nightlyInstallDir(name)
+  applyNightlySignatures([tree], 'shared')
+  addNightlyFmuLibs(tree)
+  stashRustNightlyZip(name, nightlyZipsDir('freebsd'), zipRustNightly(tree, 'OpenModelica-CLI', 'x86_64-freebsd'))
 }
 
 // Stage 6: the CLI zip and the .deb packages on a bare distribution newer

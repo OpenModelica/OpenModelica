@@ -88,9 +88,9 @@ fn link_lapack(system: &[&str]) {
         }
         return;
     };
-    let gnu = std::env::var("CARGO_CFG_TARGET_ENV").as_deref() == Ok("gnu");
+    let msvc = std::env::var("CARGO_CFG_TARGET_ENV").as_deref() == Ok("msvc");
     for lib in libs.split('|').map(std::path::Path::new) {
-        let (Some(dir), Some(name)) = (lib.parent(), link_name(lib, gnu)) else {
+        let (Some(dir), Some(name)) = (lib.parent(), link_name(lib, msvc)) else {
             continue;
         };
         println!("cargo:rustc-link-search=native={}", dir.display());
@@ -99,11 +99,11 @@ fn link_lapack(system: &[&str]) {
 }
 
 /// The name to link a library file by: `openblas.lib` on MSVC, and on MinGW the
-/// import library `libopenblas.dll.a` (or `libopenblas.a`) and on Linux
+/// import library `libopenblas.dll.a` (or `libopenblas.a`) and elsewhere
 /// `libopenblas.so` are `-lopenblas`.
-fn link_name(lib: &std::path::Path, gnu: bool) -> Option<String> {
+fn link_name(lib: &std::path::Path, msvc: bool) -> Option<String> {
     let file = lib.file_name()?.to_str()?;
-    if !gnu {
+    if msvc {
         return Some(lib.file_stem()?.to_string_lossy().into_owned());
     }
     let stem = file

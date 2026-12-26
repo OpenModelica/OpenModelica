@@ -155,8 +155,8 @@ default `x86-64-v2` (SSE4.2 and POPCNT) is for x86-64 targets; set it empty to c
 an older x86-64 CPU or for the compilers' default.
 
 `OM_OPENBLAS_ROOT` is the prefix of an installed OpenBLAS, which is then used as BLAS and
-LAPACK instead of the libraries of the system and installed with OpenModelica. The Windows
-and Linux distributions use the single-threaded OpenBLAS of their build-deps image.
+LAPACK instead of the libraries of the system and installed with OpenModelica. The Windows,
+Linux and FreeBSD distributions use the single-threaded OpenBLAS of their build-deps image.
 `OM_BUILD_OPENBLAS` instead downloads OpenBLAS during the configure step and builds it
 single-threaded, which adds some minutes. Turn either option on in a new build directory: an
 existing one keeps the BLAS and LAPACK that it found before.

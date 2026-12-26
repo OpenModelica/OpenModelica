@@ -7,6 +7,7 @@
 #
 # The sysroot is usr/include, usr/lib and lib of
 # https://download.freebsd.org/releases/amd64/amd64/<version>-RELEASE/base.txz.
+# See OpenModelica.rs/README.md for a build of omc.
 
 if(NOT FREEBSD_SYSROOT)
   if(DEFINED ENV{FREEBSD_SYSROOT})
@@ -36,9 +37,13 @@ set(CMAKE_C_COMPILER clang)
 set(CMAKE_CXX_COMPILER clang++)
 set(CMAKE_C_COMPILER_TARGET x86_64-unknown-freebsd${_freebsd_major})
 set(CMAKE_CXX_COMPILER_TARGET ${CMAKE_C_COMPILER_TARGET})
+# The loader expands $ORIGIN only in a file with the origin flag.
 foreach(_kind EXE SHARED MODULE)
-  set(CMAKE_${_kind}_LINKER_FLAGS_INIT "-fuse-ld=lld")
+  set(CMAKE_${_kind}_LINKER_FLAGS_INIT "-fuse-ld=lld -Wl,-z,origin")
 endforeach()
+string(JOIN " " OMC_CARGO_TARGET_RUSTFLAGS
+       -Clink-arg=--target=${CMAKE_C_COMPILER_TARGET} -Clink-arg=--sysroot=${CMAKE_SYSROOT}
+       -Clink-arg=-fuse-ld=lld -Clink-arg=-Wl,-z,origin)
 
 # The OpenBLAS of cmake/OMCOpenBLAS.cmake is outside the sysroot.
 set(CMAKE_FIND_ROOT_PATH "${FREEBSD_SYSROOT}" "${CMAKE_BINARY_DIR}/openblas/install" ${OM_OPENBLAS_ROOT})

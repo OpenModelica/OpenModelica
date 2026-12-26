@@ -110,6 +110,7 @@ pub fn host_platform() -> Option<&'static Platform> {
         ("aarch64", "windows") => "aarch64-windows",
         ("x86_64", "macos") => "x86_64-darwin",
         ("aarch64", "macos") => "aarch64-darwin",
+        ("x86_64", "freebsd") => "x86_64-freebsd",
         _ => return None,
     };
     PLATFORMS.iter().find(|p| p.fmi == want)

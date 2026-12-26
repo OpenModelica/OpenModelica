@@ -48,11 +48,13 @@ pub const configureCommandLine: &str =
     "Hand-maintained Autoconf.rs (Rust port); platform detected at compile time, no configure run";
 
 /// `@CONFIG_OS@`: "Windows_NT" on Windows, "darwin" on macOS, otherwise
-/// `$host_os` with the `-gnu` suffix stripped (i.e. "linux").
+/// `$host_os` with the `-gnu` suffix stripped ("linux" or "freebsd").
 pub const os: &str = if cfg!(windows) {
     "Windows_NT"
 } else if cfg!(target_os = "macos") {
     "darwin"
+} else if cfg!(target_os = "freebsd") {
+    "freebsd"
 } else {
     "linux"
 };
@@ -77,7 +79,14 @@ pub const platform: &str = if isWindows && is64Bit {
 
 // On Windows shells, commands go through `cmd /c`, so the MSYS `make` must
 // not be used — `Autoconf.mo.omdev.mingw` mandates `mingw32-make` there.
-pub const make: &str = if isWindows { "mingw32-make" } else { "make" };
+// The makefiles are for GNU make, which is not FreeBSD's `make`.
+pub const make: &str = if isWindows {
+    "mingw32-make"
+} else if cfg!(target_os = "freebsd") {
+    "gmake"
+} else {
+    "make"
+};
 
 pub const cmake: &str = "cmake";
 
@@ -273,6 +282,8 @@ const os_triple_suffix: &str = if isWasm {
     "-windows-msvc"
 } else if cfg!(all(target_os = "linux", target_env = "musl")) {
     "-linux-musl"
+} else if cfg!(target_os = "freebsd") {
+    "-freebsd"
 } else {
     "-linux-gnu"
 };

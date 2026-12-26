@@ -45,6 +45,11 @@ fn main() {
             "$ORIGIN",
             "libOpenModelicaCompiler.so",
         ),
+        "freebsd" => (
+            format!("lib/{target_arch}-freebsd/omc"),
+            "$ORIGIN",
+            "libOpenModelicaCompiler.so",
+        ),
         // Must match Autoconf::triple and OM_LIBRARY_ARCH.
         "macos" => (
             "lib/universal-apple-darwin/omc".to_owned(),
@@ -61,8 +66,8 @@ fn main() {
     // <triple>/omc` — where the cmake install puts the .so next to the simulation
     // runtime; matches CMAKE_INSTALL_RPATH), so an installed omc loads the
     // installed cdylib. In a dev/build tree that path does not exist, so ld.so
-    // falls through to the absolute profile dir (the just-built copy), and
-    // finally $ORIGIN.
+    // falls through to the absolute profile dir (the just-built copy; a cross
+    // build cannot run there), and finally $ORIGIN.
     println!("cargo:rustc-link-arg-bins=-Wl,-rpath,{origin}/../{libdir}");
     // Inside an app bundle this launcher is `Contents/MacOS/omc` and the cdylib is
     // `Contents/Frameworks/`, where the loader and `codesign` expect Mach-O; the
@@ -71,7 +76,9 @@ fn main() {
     if target_os == "macos" {
         println!("cargo:rustc-link-arg-bins=-Wl,-rpath,{origin}/../Frameworks");
     }
-    println!("cargo:rustc-link-arg-bins=-Wl,-rpath,{dir}");
+    if std::env::var("HOST") == std::env::var("TARGET") {
+        println!("cargo:rustc-link-arg-bins=-Wl,-rpath,{dir}");
+    }
     // Link `-lOpenModelicaCompiler` as a *trailing* link-arg rather than a
     // plain `cargo:rustc-link-lib`: rustc emits build-script link libs ahead
     // of the crate's own object files, where the global `-Wl,--as-needed`
