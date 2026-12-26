@@ -317,7 +317,7 @@ pub(crate) fn alg_stmt_assign_with_rhs_exp_str(
                     w,
                     &listGet(expLst.clone(), i1)?,
                     &it.ty,
-                    &cat!(&tmp, "._", &it.name),
+                    &record_member(&tmp, &it.name),
                     ctx,
                     pre,
                     d,
@@ -338,7 +338,7 @@ pub(crate) fn alg_stmt_assign_with_rhs_exp_str(
                     w,
                     &listGet(exp_lst.clone(), i1)?,
                     &it.ty,
-                    &cat!(&tmp, "._", &it.name),
+                    &record_member(&tmp, &it.name),
                     ctx,
                     pre,
                     d,
@@ -442,7 +442,7 @@ pub(crate) fn alg_stmt_assign_record_with_rhs_exp_str(
         let tmp = temp_decl(&exp_type_modelica(ty)?, d)?;
         wr!(w; &*pre, SNL, @rc_assign_retain(&exp_type_modelica(ty)?, &tmp, rhs_exp_str));
         w.try_lines(varLst.iter(), |w, it| {
-            assign_record_cref_field(w, cr, &it.name, &it.ty, &cat!(&tmp, "._", &it.name), ctx, pre, d)
+            assign_record_cref_field(w, cr, &it.name, &it.ty, &record_member(&tmp, &it.name), ctx, pre, d)
         })?;
     }
     Ok(())
@@ -686,7 +686,7 @@ pub(crate) fn tuple_return_variable_updates(
             let rhs_str = temp_decl(&exp_type_array_if(ty)?, d)?;
             wr!(var_copy; &*pre, SNL);
             var_copy.try_lines(varLst.iter(), |w, it| {
-                assign_record_cref_field(w, cr, &it.name, &it.ty, &cat!(&rhs_str, "._", &it.name), ctx, pre, d)
+                assign_record_cref_field(w, cr, &it.name, &it.ty, &record_member(&rhs_str, &it.name), ctx, pre, d)
             })?;
             Ok(cat!("&", &rhs_str))
         }
@@ -703,7 +703,7 @@ pub(crate) fn tuple_return_variable_updates(
             wr!(var_copy; &pre, SNL);
             var_copy.try_iter_idx(varLst.iter(), 1, "\n", |w, i1, it| {
                 let lhs = listGet(expLst.clone(), i1)?;
-                let rhs = cat!(&rhs_str, "._", &it.name);
+                let rhs = record_member(&rhs_str, &it.name);
                 if is_model_aggregate(&lhs, &it.ty, ctx) {
                     assign_record_field(w, &lhs, &it.ty, &rhs, ctx, &mut pre, d)
                 } else {
@@ -720,7 +720,7 @@ pub(crate) fn tuple_return_variable_updates(
             wr!(var_copy; &pre, SNL);
             var_copy.try_iter_idx(varLst.iter(), 1, "\n", |w, i1, it| {
                 let lhs = listGet(exp_lst.clone(), i1)?;
-                let rhs = cat!(&rhs_str, "._", &it.name);
+                let rhs = record_member(&rhs_str, &it.name);
                 if is_model_aggregate(&lhs, &it.ty, ctx) {
                     assign_record_field(w, &lhs, &it.ty, &rhs, ctx, &mut pre, d)
                 } else {

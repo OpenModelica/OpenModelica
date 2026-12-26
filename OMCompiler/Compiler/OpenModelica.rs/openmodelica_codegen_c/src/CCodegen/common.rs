@@ -138,6 +138,11 @@ pub(crate) fn underscore_path(mut path: &Path) -> String {
     }
 }
 
+/// A member of a record in C.
+pub(crate) fn record_member(record: &str, name: &ArcStr) -> String {
+    cat!(record, "._", System::unquoteIdentifier(name.clone()))
+}
+
 pub(crate) fn flag(f: &Flags::DebugFlag) -> Result<bool> {
     Flags::isSet(f.clone())
 }
