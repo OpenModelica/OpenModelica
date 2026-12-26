@@ -729,6 +729,7 @@ pub(crate) fn record_constructor_def(
         Ok(())
     })?;
     wr!(w;
+        &l.aux, SNL,
         "void ", ctor_name, "_construct_p(threadData_t *threadData, void* v_ths ", &ctor_additional_inputs, ") {\n",
         in 2 {
             rec_name, "* ths = (", rec_name, "*)(v_ths);\n",
