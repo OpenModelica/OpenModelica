@@ -1,0 +1,53 @@
+// name:     QuotedFunctionArgument
+// keywords: function, functional input argument, quoted identifier
+// status:   correct
+//
+// Functions as arguments, with quoted names that contain underscores and dots.
+//
+
+loadString("
+package QuotedFunctionArgument
+  partial function 'one_input'
+    input Real 'u_1';
+    output Real y;
+  end 'one_input';
+  function 'square.of_u'
+    extends 'one_input';
+  algorithm
+    y := 'u_1'^2;
+  end 'square.of_u';
+  function twice
+    input 'one_input' 'f_1';
+    input Real x;
+    output Real y;
+  algorithm
+    y := 2*'f_1'(x);
+  end twice;
+  function 'apply_f'
+    input 'one_input' 'f';
+    input Real x;
+    output Real y;
+  algorithm
+    y := 'f'(x) + twice('f', x);
+  end 'apply_f';
+  model M
+    Real x = 'apply_f'(function 'square.of_u'(), 1 + time);
+  end M;
+end QuotedFunctionArgument;
+"); getErrorString();
+simulate(QuotedFunctionArgument.M); getErrorString();
+{val(x, 0), val(x, 1)};
+
+// Result:
+// true
+// ""
+// record SimulationResult
+//     resultFile = "QuotedFunctionArgument.M_res.mat",
+//     simulationOptions = "startTime = 0.0, stopTime = 1.0, numberOfIntervals = 500, tolerance = 1e-6, method = 'auto', fileNamePrefix = 'QuotedFunctionArgument.M', options = '', outputFormat = 'mat', variableFilter = '.*', cflags = '', simflags = ''",
+//     messages = "LOG_SUCCESS       | info    | The initialization finished successfully without homotopy method.
+// LOG_SUCCESS       | info    | The simulation finished successfully.
+// "
+// end SimulationResult;
+// ""
+// {3.0, 12.0}
+// endResult

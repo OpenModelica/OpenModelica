@@ -648,7 +648,7 @@ pub(crate) fn fun_arg_unbox(var: &Ref<Variable>, d: &mut Decls, var_box: &mut W)
             let var_name = context_cref_no_prev_exp(name, &SimCodeFunction::contextFunction(), d.aux)?;
             unbox_variable(&var_name, ty, var_box, d)
         }
-        Variable::FUNCTION_PTR { name, .. } => Ok(cat!("_", name)),
+        Variable::FUNCTION_PTR { name, .. } => Ok(cat!("_", System::unquoteIdentifier(name.clone()))),
     }
 }
 
@@ -898,10 +898,10 @@ pub(crate) fn var_init(var: &Ref<Variable>, out_struct: &str, d: &mut Decls, var
         }
         Variable::VARIABLE { .. } => par_var_init(var, d, var_inits),
         Variable::FUNCTION_PTR { name, defaultValue, .. } => {
-            wr!(d.vars; "modelica_fnptr _", name, ";\n");
+            wr!(d.vars; "modelica_fnptr _", System::unquoteIdentifier(name.clone()), ";\n");
             let var_init_text = if let Some(exp) = defaultValue {
                 let v = dae_exp(exp, &SimCodeFunction::contextFunction(), var_inits, d)?;
-                txt!("_", name, " = ", &v, ";\n")
+                txt!("_", System::unquoteIdentifier(name.clone()), " = ", &v, ";\n")
             } else {
                 W::buffer()
             };
