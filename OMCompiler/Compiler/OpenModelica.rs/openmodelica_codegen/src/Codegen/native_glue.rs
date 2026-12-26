@@ -3959,7 +3959,11 @@ fn model_functions(
 /// (`FMUExportC.translateModel`), so the same module is an FMU's model.
 fn fmu_glue(sim_code: &SimCode::SimCode, prefix: &str) -> Option<Vec<Work>> {
     use openmodelica_codegen_util::SimCodeCodegenUtil;
-    let arrays = SimCodeCodegenUtil::fmi3Arrays(&metamodelica::Ref::new(sim_code.clone())).ok()?;
+    let fmi3 = fmi_version_is_3()?;
+    let arrays = match fmi3 {
+        true => SimCodeCodegenUtil::fmi3Arrays(&metamodelica::Ref::new(sim_code.clone())).ok()?,
+        false => metamodelica::nil(),
+    };
     let (vrs, lens): (Vec<i32>, Vec<i32>) = lst(&arrays).copied().unzip();
     let words = |v: &[i32]| {
         (
@@ -3979,7 +3983,7 @@ fn fmu_glue(sim_code: &SimCode::SimCode, prefix: &str) -> Option<Vec<Work>> {
         Work::Struct(
             "omc_fmu3_nArrays".into(),
             4,
-            vec![(0, Field::I32(vrs.len() as i32))],
+            vec![(0, Field::I32(if fmi3 { vrs.len() as i32 } else { -1 }))],
             false,
         ),
         Work::Struct("omc_fmu3_arrayVrs".into(), nv, vr_fields, false),

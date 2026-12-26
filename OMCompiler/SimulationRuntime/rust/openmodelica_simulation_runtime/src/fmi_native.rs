@@ -578,11 +578,11 @@ fn setup(
         omc_fmu_init_experiment(init, (*data).simulationInfo);
         crate::fmi::allocModelDataVars((*data).modelData, 0, td);
         crate::fmi::scalarAllocArrayAttributes((*data).modelData);
+        fill(1);
         if let Some(f) = cb.updateStructuralParameters {
             f(data, td);
         }
         crate::fmi::calculateAllScalarLength((*data).modelData);
-        fill(1);
         crate::fmi::initializeDataStruc(data, td);
         crate::fmi::setAllParamsToStart((*data).simulationInfo, (*data).modelData);
         crate::fmi::setAllVarsToStart(*(*data).localData, (*data).simulationInfo, (*data).modelData);
@@ -596,8 +596,11 @@ fn setup(
     let (engine, mut meta) = crate::fmi::engine_and_meta(data, td);
     directional_derivatives(&engine, &mut meta);
     // The FMU of buildModelFMU(version="2.0+3.0") also serves FMI 2.0, which has no arrays.
-    if fmi3 {
+    // omc_fmu3_nArrays is -1 in a wasm FMU for FMI 2.0, whose interface is the one of FMI 3.0.
+    if fmi3 && unsafe { omc_fmu3_nArrays } >= 0 {
         fmi3_arrays(&mut meta.fmi_vrs);
+    } else {
+        meta.fmi_vrs.iter_mut().for_each(|e| e.len = 1);
     }
     let md = unsafe { &*(*data).modelData };
     let path = format!("{}/{}_paramdeps.bin", cstr(md.resourcesDir), cstr(md.modelFilePrefix));

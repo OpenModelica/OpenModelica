@@ -330,6 +330,7 @@ algorithm
     setGlobalRoot(Global.timeAliasVars, NONE());
     setGlobalRoot(Global.jacobianOffsets, {});
     oldSimCode := NSimCode.SimCode.convert(simCode);
+    oldSimCode.modelInfo := SimCodeUtil.addDerivativeUnits(oldSimCode.modelInfo);
     if Flags.isSet(Flags.DUMP_SIMCODE) then
       SimCodeUtil.dumpSimCodeDebug(oldSimCode);
     end if;
@@ -350,6 +351,8 @@ algorithm
         // sources directory; mirror the old backend (see createSimCode).
         oldSimCode.fmuTargetName := fmuTarget;
         oldSimCode.fullPathPrefix := Util.hashFileNamePrefix(fileNamePrefix) + ".fmutmp/sources/";
+        oldSimCode := SimCodeUtil.numberFMIVariables(oldSimCode);
+        oldSimCode.modelInfo := SimCodeUtil.addUnitDefinitions(oldSimCode.modelInfo);
         // cref -> value reference map used by the FMU model interface templates (lookupVR).
         oldSimCode.valueReferences := SimCodeUtil.getValueReferenceMapping(oldSimCode.modelInfo);
         // Minimal ModelStructure (state derivatives + outputs) so an FMI master

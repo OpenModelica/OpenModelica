@@ -733,8 +733,8 @@ public
 
         case BackendInfo.BACKEND_INFO(varKind = varKind, attributes = varAttr as VariableAttributes.VAR_ATTR_REAL())
           algorithm
-            unit        := Util.applyOptionOrDefault(Util.applyOption(varAttr.unit,        Binding.getTypedExp), Expression.stringValue, "");
-            displayUnit := Util.applyOptionOrDefault(Util.applyOption(varAttr.displayUnit, Binding.getTypedExp), Expression.stringValue, "");
+            unit        := Util.applyOptionOrDefault(Util.applyOption(varAttr.unit,        Binding.getTypedExp), uniformString, "");
+            displayUnit := Util.applyOptionOrDefault(Util.applyOption(varAttr.displayUnit, Binding.getTypedExp), uniformString, "");
             min         := Util.applyOption(varAttr.min,     Binding.getTypedExp);
             max         := Util.applyOption(varAttr.max,     Binding.getTypedExp);
             start       := Util.applyOption(varAttr.start,   Binding.getTypedExp);
@@ -796,6 +796,21 @@ public
         then fail();
       end match;
     end parseAttributes;
+
+    function uniformString
+      "The value of a String attribute that is the same for all elements."
+      input Expression exp;
+      output String str;
+    algorithm
+      str := match exp
+        local
+          Expression body;
+        case Expression.CALL(call = Call.TYPED_ARRAY_CONSTRUCTOR(exp = body)) then uniformString(body);
+        case Expression.CALL() guard Call.isNamed(exp.call, "fill") then uniformString(listHead(Call.arguments(exp.call)));
+        case Expression.ARRAY() guard Expression.arrayAllEqual(exp) then uniformString(Expression.arrayFirstScalar(exp));
+        else Expression.stringValue(exp);
+      end match;
+    end uniformString;
 
     function parseComment
       input SCode.Comment absynComment;
@@ -1190,7 +1205,7 @@ public
           ({constVars, intConstVars, boolConstVars, stringConstVars, enumConstVars}, simCodeIndices)      := createSimVarLists(varData.constants, simCodeIndices, SplitType.TYPE, VarType.SIMULATION);
           ({residualVars}, simCodeIndices)                                                                := createSimVarLists(residual_vars, simCodeIndices, SplitType.NONE, VarType.RESIDUAL);
           // The new backend has no separate top-level-output partition; outputs are
-          // algebraic/state/discrete variables flagged OUTPUT by parseBinding. Collect
+          // algebraic/state/discrete/alias variables flagged OUTPUT by parseBinding. Collect
           // them across ALL base types (real, integer, boolean, string, enum) for the
           // FMI inputVars/outputVars interface (used e.g. by the FMI 3.0 terminal
           // export and ModelStructure). The variables stay in their original lists too.
