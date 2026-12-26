@@ -98,6 +98,7 @@ public
     list<Expression> constraints "Optimica constraint sections";
     list<tuple<String, Expression>> optimizationAttributes "Optimica class attributes, e.g. objective";
     ElementSource source;
+    Integer outsideEquations = 0 "Equations of unconnected overdetermined connectors, only for checkModel";
   end FLAT_MODEL;
 
   function mapExp

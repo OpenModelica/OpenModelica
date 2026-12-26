@@ -1,0 +1,110 @@
+// name: CheckModelOverdetermined
+// keywords: checkModel, overconstrained, equalityConstraint
+// status: correct
+//
+// Balance of components with public overdetermined connectors, MLS 3.7
+// section 4.8: each spanning tree without a root adds the size of the type
+// minus the size of the residue, here 2 - 1. All models are balanced.
+//
+
+loadString("
+package P
+  record Ref
+    Real n[2];
+    function equalityConstraint
+      input Ref a;
+      input Ref b;
+      output Real residue[1];
+    algorithm
+      residue := {a.n[1]*b.n[2] - a.n[2]*b.n[1]};
+    end equalityConstraint;
+  end Ref;
+  connector F
+    Real x;
+    flow Real f;
+    Ref r;
+    flow Real t;
+  end F;
+  model Fixed
+    F a;
+  equation
+    Connections.root(a.r);
+    a.r.n = {1, 0};
+    a.x = 0;
+  end Fixed;
+  model Rod
+    F a, b;
+  equation
+    Connections.branch(a.r, b.r);
+    a.r = b.r;
+    a.x = b.x;
+    a.f + b.f = 0;
+    a.t + b.t = 0;
+  end Rod;
+  model Load
+    F a;
+  equation
+    a.f = 1;
+    a.t = 0;
+  end Load;
+  model Loads
+    F a[2];
+  equation
+    a.f = {1, 1};
+    a.t = {0, 0};
+  end Loads;
+  model Loop
+    Rod r1, r2, r3;
+    F a, b;
+  equation
+    connect(a, r1.a);
+    connect(r1.b, r2.a);
+    connect(r2.b, b);
+    connect(r3.a, r1.a);
+    connect(r3.b, r2.b);
+  end Loop;
+  model Complete
+    Fixed fixed;
+    Rod rod;
+    Load load;
+  equation
+    connect(fixed.a, rod.a);
+    connect(rod.b, load.a);
+  end Complete;
+end P;
+"); getErrorString();
+checkModel(P.Fixed); getErrorString();
+checkModel(P.Rod); getErrorString();
+checkModel(P.Load); getErrorString();
+checkModel(P.Loads); getErrorString();
+checkModel(P.Loop); getErrorString();
+checkModel(P.Complete); getErrorString();
+
+// Result:
+// true
+// ""
+// "Check of P.Fixed completed successfully.
+// The model is globally balanced with 5 equation(s) and variable(s).
+// 5 of these are trivial equation(s)."
+// ""
+// "Check of P.Rod completed successfully.
+// The model is globally balanced with 10 equation(s) and variable(s).
+// 9 of these are trivial equation(s)."
+// ""
+// "Check of P.Load completed successfully.
+// The model is globally balanced with 5 equation(s) and variable(s).
+// 4 of these are trivial equation(s)."
+// ""
+// "Check of P.Loads completed successfully.
+// The model is globally balanced with 10 equation(s) and variable(s).
+// 8 of these are trivial equation(s)."
+// ""
+// "Check of P.Loop completed successfully.
+// The model is globally balanced with 40 equation(s) and variable(s).
+// 34 of these are trivial equation(s)."
+// ""
+// "Check of P.Complete completed successfully.
+// The model is globally balanced with 20 equation(s) and variable(s).
+// 20 of these are trivial equation(s)."
+// ""
+// endResult
