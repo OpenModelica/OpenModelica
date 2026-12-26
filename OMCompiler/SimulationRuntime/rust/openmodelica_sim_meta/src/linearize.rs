@@ -1,5 +1,5 @@
 //! `-l=<t>`: linearize the model around the point the run stopped at, C's
-//! `linearization/linearize.cpp`.
+//! `linearization/linearize.c`.
 //!
 //! `der(x) = A x + B u`, `y = C x + D u`, plus `z = Cz x + Dz u` under
 //! `-l_datarec`. The matrices come from the symbolic `linearJac*` exports or from
