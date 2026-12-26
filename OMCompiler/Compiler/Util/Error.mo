@@ -419,6 +419,8 @@ public constant ErrorTypes.Message FAILURE_TO_DEDUCE_DIMS_FROM_MOD = ErrorTypes.
   "Failed to deduce dimensions of %s due to unknown dimensions of modifier %s.");
 public constant ErrorTypes.Message REPLACEABLE_BASE_CLASS = ErrorTypes.MESSAGE(172, ErrorTypes.TRANSLATION(), ErrorTypes.ERROR(),
   "Class '%s' in 'extends %s' is replaceable, the base class name must be transitively non-replaceable.");
+public constant ErrorTypes.Message INVALID_BASE_CLASS_KIND = ErrorTypes.MESSAGE(645, ErrorTypes.TRANSLATION(), ErrorTypes.WARNING(),
+  "The kind of the base class is not allowed: %s %s extends %s %s.");
 public constant ErrorTypes.Message NON_REPLACEABLE_CLASS_EXTENDS = ErrorTypes.MESSAGE(173, ErrorTypes.TRANSLATION(), ErrorTypes.ERROR(),
   "Non-replaceable base class %s in class extends.");
 public constant ErrorTypes.Message ERROR_FROM_HERE = ErrorTypes.MESSAGE(174, ErrorTypes.TRANSLATION(), ErrorTypes.NOTIFICATION(),

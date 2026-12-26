@@ -970,6 +970,8 @@ algorithm
         // will be caught by expandBuiltinExtends.
         if InstNode.isBuiltin(base_node) or Class.isBuiltin(InstNode.getClass(base_node)) then
           builtinExt := ext;
+        else
+          checkBaseClassKind(base_node, scope, base_path, info);
         end if;
       then
         ();
@@ -1066,6 +1068,42 @@ algorithm
     end if;
   end for;
 end checkReplaceableBaseClass;
+
+function checkBaseClassKind
+  "Checks that a specialized class can extend another kind of class, see the
+   table of MLS 3.7, section 7.1.3. Built-in types have their own check."
+  input InstNode baseClass;
+  input InstNode derivedClass;
+  input Absyn.Path basePath;
+  input SourceInfo info;
+protected
+  SCode.Restriction base, derived;
+  Boolean valid;
+algorithm
+  base := SCodeUtil.getClassRestriction(InstNode.definition(baseClass));
+  derived := SCodeUtil.getClassRestriction(InstNode.definition(derivedClass));
+
+  valid := match (derived, base)
+    case (_, SCode.Restriction.R_CLASS()) then true;
+    case (SCode.Restriction.R_OPTIMIZATION(), _) then true;
+    case (SCode.Restriction.R_MODEL(), SCode.Restriction.R_BLOCK()) then true;
+    case (SCode.Restriction.R_MODEL(), SCode.Restriction.R_RECORD(isOperator = false)) then true;
+    case (SCode.Restriction.R_BLOCK(), SCode.Restriction.R_RECORD(isOperator = false)) then true;
+    case (SCode.Restriction.R_CONNECTOR(isExpandable = false), SCode.Restriction.R_TYPE()) then true;
+    case (SCode.Restriction.R_CONNECTOR(isExpandable = false), SCode.Restriction.R_RECORD()) then true;
+    case (SCode.Restriction.R_FUNCTION(functionRestriction = SCode.FunctionRestriction.FR_OPERATOR_FUNCTION()),
+          SCode.Restriction.R_FUNCTION()) then true;
+    case (SCode.Restriction.R_FUNCTION(),
+          SCode.Restriction.R_FUNCTION(functionRestriction = SCode.FunctionRestriction.FR_OPERATOR_FUNCTION())) then false;
+    case (SCode.Restriction.R_FUNCTION(), SCode.Restriction.R_FUNCTION()) then true;
+    else SCodeUtil.restrictionEqual(derived, base);
+  end match;
+
+  if not valid then
+    Error.addStrictMessage(Error.INVALID_BASE_CLASS_KIND,
+      {SCodeDump.restrString(derived), InstNode.name(derivedClass), SCodeDump.restrString(base), AbsynUtil.pathString(basePath)}, info);
+  end if;
+end checkBaseClassKind;
 
 function expandExternalObject
   input ClassTree clsTree;

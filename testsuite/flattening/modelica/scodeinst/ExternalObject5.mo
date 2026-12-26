@@ -26,4 +26,6 @@ end ExternalObject5;
 // Result:
 // class ExternalObject5
 // end ExternalObject5;
+// [flattening/modelica/scodeinst/ExternalObject5.mo:13:3-13:15:writable] Warning: The kind of the base class is not allowed: class ExternalObject5 extends package Icon.
+//
 // endResult
