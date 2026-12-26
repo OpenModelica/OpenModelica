@@ -1004,6 +1004,14 @@ impl Imp {
         });
         let event_condition = |w: &mut TextWriter| {
             w.lit("  when {");
+            for v in fmi.fmiModelVariablesList.iter() {
+                let v = Var::of(v);
+                if v.causality == "input" && matches!(v.ty, Ty::Integer | Ty::Boolean | Ty::String) {
+                    w.lit("change(");
+                    w.s(v.name);
+                    w.lit("), ");
+                }
+            }
             if n_indicators > 0 {
                 w.iter(info.fmiNumberOfEventIndicators.iter(), " or ", |w, i| {
                     w.lit("change(fmi_z_positive[");
