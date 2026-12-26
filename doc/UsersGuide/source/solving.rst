@@ -107,7 +107,8 @@ The following simulation flags of :ref:`dassl` are also valid for CVODE:
 :ref:`jacobian <simflag-jacobian>`,
 :ref:`noRootFinding <simflag-norootfinding>`,
 :ref:`initialStepSize <simflag-initialstepsize>`,
-:ref:`maxIntegrationOrder <simflag-maxintegrationorder>`.
+:ref:`maxIntegrationOrder <simflag-maxintegrationorder>`,
+:ref:`noEquidistantTimeGrid <simflag-noequidistanttimegrid>`.
 CVODE has the following solver specific flags:
 :ref:`cvodeNonlinearSolverIteration <simflag-cvodeNonlinearSolverIteration>`,
 :ref:`cvodeLinearMultistepMethod <simflag-cvodeLinearMultistepMethod>`.
