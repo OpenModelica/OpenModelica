@@ -1347,6 +1347,7 @@ WhenNested2.mo \
 WhenNested3.mo \
 WhenVariability1.mo \
 WhenVariability2.mo \
+WhenVariability3.mo \
 WhenVariableMismatch1.mo \
 WhenVariableMismatch2.mo \
 WhenVariableMismatch3.mo \
