@@ -2873,6 +2873,9 @@ algorithm
             elseif isFMU then Autoconf.ldflags_runtime_fmu
             elseif Config.simCodeRustRuntime() then Autoconf.ldflags_runtime_sim_rust
             else Autoconf.ldflags_runtime_sim;
+  if Flags.getConfigBool(Flags.PARMODAUTO) and not Config.simCodeRustRuntime() and Flags.getConfigString(Flags.TARGET) == "msvc" then
+    rtlibs := "ParModelicaAuto.lib tbb12.lib " + rtlibs;
+  end if;
   platform := System.modelicaPlatform();
   if not isFunction and Config.targetUsesToolchainFile() then
     (cflags, ldflags, exeext, dllext, rtlibs) := targetToolchain(omhome);

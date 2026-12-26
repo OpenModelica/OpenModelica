@@ -17,8 +17,7 @@ if(NOT RUST_OMC_PREBUILT_CDYLIB)
   endif()
 
   # ParModelica
-  # Not built with MSVC yet.
-  if(NOT MSVC AND OM_OMC_ENABLE_PARMODELICA)
+  if(OM_OMC_ENABLE_PARMODELICA)
     omc_add_subdirectory(ParModelica)
   endif()
 
