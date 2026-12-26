@@ -1421,6 +1421,13 @@ algorithm
         ();
 
     case Class.EXPANDED_DERIVED()
+      guard isInstancedClass(Class.lastBaseClass(cls.baseClass))
+      algorithm
+        node := reinstantiateClass(node, outerMod, attributes, useBinding, instLevel, typeConfidence, parent, context);
+      then
+        ();
+
+    case Class.EXPANDED_DERIVED()
       algorithm
         (node, par) := ClassTree.instantiate(node, parent);
         node := separateFunctionCache(node, parent, cls.restriction);
@@ -1485,12 +1492,7 @@ algorithm
     // rather uncommon case hopefully, so in that case just reinstantiate the class.
     case Class.INSTANCED_CLASS()
       algorithm
-        node := InstNode.replaceClass(Class.NOT_INSTANTIATED(), node);
-        node := InstNode.reidentify(node);
-        node := InstNode.setNodeType(InstNodeType.NORMAL_CLASS(), node);
-        node := expand(node, context);
-        node := instClass(node, outerMod, attributes, useBinding, instLevel, typeConfidence, parent, context);
-        updateComponentType(parent, node);
+        node := reinstantiateClass(node, outerMod, attributes, useBinding, instLevel, typeConfidence, parent, context);
       then
         ();
 
@@ -1502,6 +1504,34 @@ algorithm
 
   end match;
 end instClassDef;
+
+function reinstantiateClass
+  input output InstNode node;
+  input Modifier outerMod;
+  input Attributes attributes;
+  input Boolean useBinding;
+  input Integer instLevel;
+  input Integer typeConfidence;
+  input InstNode parent;
+  input InstContext.Type context;
+algorithm
+  node := InstNode.replaceClass(Class.NOT_INSTANTIATED(), node);
+  node := InstNode.reidentify(node);
+  node := InstNode.setNodeType(InstNodeType.NORMAL_CLASS(), node);
+  node := expand(node, context);
+  node := instClass(node, outerMod, attributes, useBinding, instLevel, typeConfidence, parent, context);
+  updateComponentType(parent, node);
+end reinstantiateClass;
+
+function isInstancedClass
+  input InstNode node;
+  output Boolean res;
+algorithm
+  res := match InstNode.getClass(node)
+    case Class.INSTANCED_CLASS() then true;
+    else false;
+  end match;
+end isInstancedClass;
 
 function updateComponentType
   "Sets the class instance of a component node."

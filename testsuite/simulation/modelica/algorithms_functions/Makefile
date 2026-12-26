@@ -30,6 +30,7 @@ ForIterator2.mos \
 FuncDer.mos  \
 FunctionDerivativeOuterProduct.mos \
 FunctionDerivativeStatementOrder.mos \
+FunctionalInputShortClass.mos \
 FunctionalInputs.mos \
 FunctionalInputDefault.mos \
 FunctionDerivativeZeroInput.mos \
