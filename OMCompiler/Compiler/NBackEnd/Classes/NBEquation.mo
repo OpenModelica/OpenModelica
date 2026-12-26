@@ -3556,6 +3556,8 @@ public
           Iterator.createLocationReplacements(eqn.iter, listArray(location), replacements);
           // replace iterators, on a copy because map updates nested equation pointers in place
           sliced_eqn := map(copyNested(listHead(eqn.body)), function Replacements.applySimpleExp(replacements = replacements));
+          // x[1 + 5] must become x[6], the form of the cref to solve for
+          sliced_eqn := simplify(sliced_eqn);
           // remove the branches made unreachable by the iterator value, one nesting level at a time
           for i in 1:maxIfDepth(sliced_eqn) loop
             if not isIfEquation(Pointer.create(sliced_eqn)) then break; end if;
