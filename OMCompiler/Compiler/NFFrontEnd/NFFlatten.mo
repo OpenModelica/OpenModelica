@@ -749,8 +749,10 @@ algorithm
   ty_attrs := list(flattenTypeAttribute(m, ty, prefix) for m in typeAttrs);
 
   // Set fixed = false for parameters that are part of a record instance whose
-  // binding couldn't be split and was moved to an initial equation.
+  // binding couldn't be split and was moved to an initial equation. The start
+  // value is not used for the variable, so it is not a guess of its value either.
   if unfix then
+    ty_attrs := list(m for m guard Util.tuple21(m) <> "start" in ty_attrs);
     ty_attrs := Binding.setAttr(ty_attrs, "fixed",
       Binding.makeFlat(Expression.BOOLEAN(false), Variability.CONSTANT, NFBinding.Source.GENERATED, info));
   end if;
