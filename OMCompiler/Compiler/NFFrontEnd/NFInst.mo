@@ -1942,7 +1942,7 @@ function redeclareClasses
 protected
   InstNode cls_node, redecl_node;
   Class cls;
-  Modifier mod, cc_mod;
+  Modifier mod, inner_mod, cc_mod;
 algorithm
   () := match tree
     case ClassTree.INSTANTIATED_TREE()
@@ -1953,7 +1953,8 @@ algorithm
           mod := Class.getModifier(cls);
 
           if Modifier.isRedeclare(mod) then
-            Modifier.REDECLARE(element = redecl_node, outerMod = mod, constrainingMod = cc_mod) := mod;
+            Modifier.REDECLARE(element = redecl_node, innerMod = inner_mod, outerMod = mod, constrainingMod = cc_mod) := mod;
+            cc_mod := Modifier.merge(cc_mod, inner_mod);
             cc_mod := getConstrainingMod(InstNode.definition(cls_node), parent, cc_mod, instLevel);
             cls_node := redeclareClass(redecl_node, cls_node, mod, cc_mod, instLevel, context);
             Mutable.update(cls_ptr, cls_node);
@@ -2254,9 +2255,11 @@ algorithm
       outerMod = outer_mod, constrainingMod = cc_mod, propagatedSubs = propagated_subs) := outer_mod;
 
     next_context := InstContext.set(context, NFInstContext.REDECLARED);
-    instComponentDef(def, Modifier.NOMOD(), inner_mod, NFAttributes.DEFAULT_ATTR,
+    instComponentDef(def, inner_mod, Modifier.NOMOD(), NFAttributes.DEFAULT_ATTR,
       useBinding, comp_node, parent, instLevel, originalAttr, {}, next_context);
 
+    // A modifier of the replaceable component is also a modifier of its constraining type.
+    cc_mod := Modifier.merge(cc_mod, inner_mod);
     cc_mod := getConstrainingMod(def, parent, cc_mod, instLevel);
     cc_mod := Modifier.merge(cc_mod, innerMod);
 

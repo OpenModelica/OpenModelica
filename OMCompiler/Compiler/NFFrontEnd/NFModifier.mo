@@ -425,12 +425,15 @@ public
         then
           innerMod;
 
-      case (REDECLARE(constrainingMod = NOMOD()), REDECLARE(constrainingMod = MODIFIER()))
-        then REDECLARE(outerMod.finalPrefix, outerMod.eachPrefix, outerMod.element,
-          outerMod.innerMod, outerMod.outerMod, innerMod.constrainingMod, outerMod.propagatedSubs);
+      case (REDECLARE(), REDECLARE())
+        algorithm
+          outerMod.innerMod := merge(outerMod.innerMod, innerMod.innerMod);
 
-      case (REDECLARE(), _) then outerMod;
-      case (_, REDECLARE()) then innerMod;
+          if isEmpty(outerMod.constrainingMod) then
+            outerMod.constrainingMod := innerMod.constrainingMod;
+          end if;
+        then
+          outerMod;
 
       else
         algorithm

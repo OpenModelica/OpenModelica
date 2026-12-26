@@ -171,8 +171,8 @@ end M;
 //   parameter Real clock.freqHz(quantity = "Frequency", unit = "Hz", start = 2.0) = 2.0;
 //   parameter Real clock.phase(quantity = "Angle", unit = "rad", displayUnit = "deg") = 0.0;
 //   parameter Real clock.damping(quantity = "DampingCoefficient", unit = "s-1", start = 1.0) = 1.0;
-//   parameter Real clock.offset = 0.0;
-//   parameter Real clock.startTime(quantity = "Time", unit = "s") = 0.0;
+//   parameter Real clock.offset = 10.0;
+//   parameter Real clock.startTime(quantity = "Time", unit = "s") = 20.0;
 //   Real clock.y;
 //   protected constant Real clock.pi = 3.141592653589793;
 // equation
