@@ -1,0 +1,56 @@
+// name: newtonDiagnosticsNumeric
+// keywords: nonlinear initialization newton diagnostics numerical Jacobian
+// status: correct
+//
+// LOG_NLS_NEWTON_DIAGNOSTICS on a nonlinear system without symbolic Jacobian.
+// The result is the same as with the symbolic one.
+
+loadString("
+package NumericDiagnostics
+  function f
+    input Real x;
+    output Real y;
+  external \"C\" y = sin(x) annotation(Include = \"#include <math.h>\");
+  end f;
+
+  model Numeric
+    Real x(start = 0.5), y(start = 0.2);
+  equation
+    f(x) + y^2 = 1;
+    x*y + f(y) = 0.5;
+  end Numeric;
+
+  model Symbolic
+    Real x(start = 0.5), y(start = 0.2);
+  equation
+    sin(x) + y^2 = 1;
+    x*y + sin(y) = 0.5;
+  end Symbolic;
+end NumericDiagnostics;
+"); getErrorString();
+
+setCommandLineOptions("--maxSizeNonlinearTearing=0 --postOptModules-=wrapFunctionCalls"); getErrorString();
+echo(false);
+r := simulate(NumericDiagnostics.Numeric, stopTime = 0, numberOfIntervals = 1, simflags = "-lv=LOG_NLS_NEWTON_DIAGNOSTICS");
+numeric := r.messages;
+r := simulate(NumericDiagnostics.Symbolic, stopTime = 0, numberOfIntervals = 1, simflags = "-lv=LOG_NLS_NEWTON_DIAGNOSTICS");
+symbolic := r.messages;
+echo(true);
+getErrorString();
+numeric == symbolic;
+regexBool(numeric, "Gamma_2 +_2 +_2 += +0.13");
+regexBool(numeric, "sigma_1 +_1 += +0.34");
+regexBool(numeric, "Newton diagnostics complete");
+
+// Result:
+// true
+// ""
+// true
+// ""
+// true
+// ""
+// true
+// true
+// true
+// true
+// endResult

@@ -20,7 +20,7 @@ const STREAM: omclog::Stream = omclog::NLS_NEWTON_DIAGNOSTICS;
 /// What the metadata knows about one system, beyond its variable names.
 pub struct DiagInfo {
     /// `numberOfEqns`, `numberOfVars`, `numberOfNonlinear` of C's `NONLINEAR_PATTERN`.
-    pub pattern: [u32; 3],
+    pub pattern: Option<[u32; 3]>,
     /// The system is in the section C diagnoses: `initialEquations_lambda0`, or
     /// `initialEquations` for a model without a lambda0 section.
     pub init_diag: bool,
@@ -33,7 +33,81 @@ pub struct Callbacks<'a> {
     /// Residual `f(x)`; returns whether the evaluation hit a model error.
     pub residual: &'a mut dyn FnMut(&[f64], &mut [f64]) -> bool,
     /// Column-major `n×n` symbolic Jacobian at `x`, `fj[c*n + r] = ∂f_r/∂x_c`.
-    pub jacobian: &'a mut dyn FnMut(&[f64], &mut [f64]),
+    pub jacobian: Option<&'a mut dyn FnMut(&[f64], &mut [f64])>,
+}
+
+/// Steps for the derivatives of a system without a symbolic Jacobian: C's
+/// `numericJacobian` and `numericHessian`.
+struct Differences<'a> {
+    residual: &'a mut dyn FnMut(&[f64], &mut [f64]) -> bool,
+    x: Vec<f64>,
+    nominal: &'a [f64],
+}
+
+impl Differences<'_> {
+    fn step(&self, rel: f64, j: usize) -> f64 {
+        rel * fmath::fmax(fmath::fabs(self.x[j]), self.nominal[j])
+    }
+
+    /// The residual at `x + dj*e_j + dk*e_k`, NaN if the model cannot be evaluated.
+    fn at(&mut self, (j, dj): (usize, f64), (k, dk): (usize, f64)) -> Vec<f64> {
+        let (xj, xk) = (self.x[j], self.x[k]);
+        let mut res = vec![0.0f64; self.x.len()];
+        self.x[j] += dj;
+        self.x[k] += dk;
+        if (self.residual)(&self.x, &mut res) {
+            res.fill(f64::NAN);
+        }
+        self.x[k] = xk;
+        self.x[j] = xj;
+        res
+    }
+
+    fn jacobian(&mut self, fj: &mut [f64]) {
+        let m = self.x.len();
+        for j in 0..m {
+            let h = self.step(1.0 / 131072.0, j);
+            let pls = self.at((j, h), (j, 0.0));
+            let min = self.at((j, -h), (j, 0.0));
+            for i in 0..m {
+                fj[j * m + i] = (pls[i] - min[i]) / (2.0 * h);
+            }
+        }
+    }
+
+    fn hessian(&mut self, fx: &[Vec<f64>], fxx: &mut [Vec<Vec<f64>>]) {
+        let m = self.x.len();
+        let noise: Vec<f64> = fx
+            .iter()
+            .map(|row| {
+                row.iter()
+                    .enumerate()
+                    .fold(0.0, |s, (j, v)| s + fmath::fabs(*v) * self.step(32.0 * f64::EPSILON, j))
+            })
+            .collect();
+        for j in 0..m {
+            let hj = self.step(1.0 / 8192.0, j);
+            for k in 0..=j {
+                let hk = self.step(1.0 / 8192.0, k);
+                let f = [
+                    self.at((j, hj), (k, hk)),
+                    self.at((j, hj), (k, -hk)),
+                    self.at((j, -hj), (k, hk)),
+                    self.at((j, -hj), (k, -hk)),
+                ];
+                for i in 0..m {
+                    let d = (f[0][i] - f[1][i]) - (f[2][i] - f[3][i]);
+                    let v = if fmath::fabs(d) <= noise[i] {
+                        0.0
+                    } else {
+                        d / (4.0 * hj * hk)
+                    };
+                    fxx[i][j][k] = v;
+                    fxx[i][k][j] = v;
+                }
+            }
+        }
+    }
 }
 
 macro_rules! info {
@@ -104,7 +178,15 @@ fn mat_mult(a: &[Vec<f64>], b: &[Vec<f64>]) -> Vec<Vec<f64>> {
 
 /// C's `newtonDiagnostics`. `x0` is the start point, `f` the residual there,
 /// `names` the unknowns' names.
-pub fn newton_diagnostics(eq_index: u32, x0: &[f64], f: &[f64], names: &[String], diag: &DiagInfo, cb: &mut Callbacks) {
+pub fn newton_diagnostics(
+    eq_index: u32,
+    x0: &[f64],
+    f: &[f64],
+    nominal: &[f64],
+    names: &[String],
+    diag: &DiagInfo,
+    cb: &mut Callbacks,
+) {
     let m = x0.len();
     let name = |j: usize| names.get(j).map_or("", |s| s.as_str());
     let mut lambda = 1.0f64;
@@ -112,7 +194,15 @@ pub fn newton_diagnostics(eq_index: u32, x0: &[f64], f: &[f64], names: &[String]
 
     // fx[i][j] = ∂f_i/∂x_j
     let mut fj = vec![0.0f64; m * m];
-    (cb.jacobian)(x0, &mut fj);
+    match &mut cb.jacobian {
+        Some(jacobian) => jacobian(x0, &mut fj),
+        None => Differences {
+            residual: &mut *cb.residual,
+            x: x0.to_vec(),
+            nominal,
+        }
+        .jacobian(&mut fj),
+    }
     let fx: Vec<Vec<f64>> = (0..m).map(|i| (0..m).map(|j| fj[j * m + i]).collect()).collect();
 
     // First Newton step dx = -fx⁻¹ f.
@@ -143,12 +233,21 @@ pub fn newton_diagnostics(eq_index: u32, x0: &[f64], f: &[f64], names: &[String]
     let mut fj_pls = vec![0.0f64; m * m];
     let mut fj_min = vec![0.0f64; m * m];
     let mut xp = x0.to_vec();
+    if cb.jacobian.is_none() {
+        Differences {
+            residual: &mut *cb.residual,
+            x: x0.to_vec(),
+            nominal,
+        }
+        .hessian(&fx, &mut fxx);
+    }
     for k in 0..m {
+        let Some(jacobian) = &mut cb.jacobian else { break };
         let delta_x = eps * fmath::fmax(fmath::fabs(x0[k]), nominal_x);
         xp[k] = x0[k] + delta_x;
-        (cb.jacobian)(&xp, &mut fj_pls);
+        jacobian(&xp, &mut fj_pls);
         xp[k] = x0[k] - delta_x;
-        (cb.jacobian)(&xp, &mut fj_min);
+        jacobian(&xp, &mut fj_min);
         xp[k] = x0[k];
         for j in 0..m {
             for i in 0..m {
@@ -213,9 +312,13 @@ pub fn newton_diagnostics(eq_index: u32, x0: &[f64], f: &[f64], names: &[String]
     let z_idx: Vec<usize> = (0..m).filter(|i| !w_idx.contains(i)).collect();
 
     open!("Information about the system from non-linear pattern");
-    info!("Total number of equations = {}", diag.pattern[0]);
-    info!("Number of unknowns = {}", diag.pattern[1]);
-    info!("Number of non-linear entries = {}", diag.pattern[2]);
+    let [n_eqns, n_vars, n_nonlinear] = diag.pattern.unwrap_or_else(|| {
+        let entries = fxx.iter().flatten().filter(|row| row.iter().any(|v| *v != 0.0)).count();
+        [m as u32, m as u32, entries as u32]
+    });
+    info!("Total number of equations = {n_eqns}");
+    info!("Number of unknowns = {n_vars}");
+    info!("Number of non-linear entries = {n_nonlinear}");
     close();
 
     open!("Information about the initial guess");
