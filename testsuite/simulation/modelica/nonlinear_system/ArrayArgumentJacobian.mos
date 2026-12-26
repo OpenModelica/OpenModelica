@@ -1,0 +1,43 @@
+// name: ArrayArgumentJacobian
+// keywords: nonlinear system, sparsity pattern, jacobian, function
+// status: correct
+// teardown_command: rm -rf ArrayArgumentJacobian_* ArrayArgumentJacobian ArrayArgumentJacobian.exe ArrayArgumentJacobian.c ArrayArgumentJacobian.o ArrayArgumentJacobian.makefile ArrayArgumentJacobian.libs ArrayArgumentJacobian.log
+//
+// The array argument of f has an inner variable, a[1], and an iteration
+// variable, a[2]. The Jacobian must have the derivatives for both.
+
+loadString("
+model ArrayArgumentJacobian
+  function f
+    input Real u[2];
+    output Real result;
+  algorithm
+    result := u[1] + u[2];
+    annotation(Inline = false);
+  end f;
+  Real a[2];
+  Real x annotation(__OpenModelica_tearingSelect = TearingSelect.always);
+  Real y annotation(__OpenModelica_tearingSelect = TearingSelect.always);
+  Real z annotation(__OpenModelica_tearingSelect = TearingSelect.always);
+equation
+  x = sin(z);
+  y = cos(z);
+  a[1] = x + y;
+  a[2]^3 + a[2] = z;
+  z = f(a);
+end ArrayArgumentJacobian;
+"); getErrorString();
+
+echo(false);
+res := simulate(ArrayArgumentJacobian, stopTime = 1, numberOfIntervals = 1, simflags = "-lv=LOG_NLS_JAC_TEST"); messages := res.messages; getErrorString();
+echo(true);
+regexBool(messages, "relative error between analytical and numerical jacobian = +[1-9][0-9.]*e[+]");
+abs(val(z, 1) - (val(a[1], 1) + val(a[2], 1))) < 1e-6;
+
+// Result:
+// true
+// ""
+// true
+// false
+// true
+// endResult

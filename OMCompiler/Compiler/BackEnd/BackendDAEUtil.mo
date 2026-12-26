@@ -3393,9 +3393,21 @@ algorithm
       DAE.ComponentRef cr;
       BackendDAE.Variables vars;
       DAE.Exp e1, e2;
+      DAE.Type ty;
       list<BackendDAE.Var> varslst;
+      list<DAE.ComponentRef> elements;
       tuple<BackendDAE.Variables,list<Integer>, Boolean> tpl;
       Boolean b1, b2, isInitial;
+
+    // some elements of an array or a record can be inner variables, others iteration variables
+    case (DAE.CREF(componentRef = cr, ty = ty), tpl) guard Types.isArray(ty) or Types.isRecord(ty)
+      algorithm
+        elements := ComponentReference.expandCref(cr, true);
+        true := List.hasSeveralElements(elements);
+        for element in elements loop
+          (_, _, tpl) := traversingadjacencyRowExpFinderwithInput(Expression.crefExp(element), tpl);
+        end for;
+      then (inExp, true, tpl);
 
     // inner variable
     case (DAE.CREF(componentRef = cr),(vars,pa,isInitial))
