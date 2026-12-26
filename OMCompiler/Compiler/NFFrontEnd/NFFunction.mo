@@ -2410,7 +2410,7 @@ uniontype Function
       local
         Statement stmt;
 
-      case {stmt as Statement.ASSIGNMENT()} then stmt.rhs;
+      case {stmt as Statement.ASSIGNMENT()} then Expression.map(stmt.rhs, function replaceOutputSize(outputs = fn.outputs));
 
       else algorithm
         Error.addMessage(Error.INTERNAL_ERROR,{getInstanceName()
@@ -2419,6 +2419,35 @@ uniontype Function
       then fail();
     end match;
   end getSingleBodyExp;
+
+  function replaceOutputSize
+    "Replaces size(y, i) of an output y by the declared dimension."
+    input output Expression exp;
+    input list<NodeHandle> outputs;
+  algorithm
+    exp := match exp
+      local
+        ComponentRef cref;
+        Type ty;
+        Dimension dim;
+        Integer index;
+
+      case Expression.SIZE(exp = Expression.CREF(ty = ty, cref = cref as ComponentRef.CREF(subscripts = {})), dimIndex = SOME(Expression.INTEGER(index)))
+        guard List.any(outputs, function isOutputNode(node = ComponentRef.node(cref)))
+        algorithm
+          dim := listGet(Type.arrayDims(ty), index);
+        then
+          if Dimension.isUnknown(dim) then exp else Dimension.sizeExp(dim);
+
+      else exp;
+    end match;
+  end replaceOutputSize;
+
+  function isOutputNode
+    input NodeHandle output_;
+    input InstNode node;
+    output Boolean b = InstNode.refEqual(InstNode.fromHandle(output_), node);
+  end isOutputNode;
 
   function getBody
     input Function fn;
