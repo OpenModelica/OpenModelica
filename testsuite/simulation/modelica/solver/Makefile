@@ -28,6 +28,9 @@ problem6-irksco.mos \
 AlgebraicStepRetry.mos \
 SchmittTriggerStepRetry.mos \
 StepAfterTimeEvent.mos \
+StiffLoopJacobian.mos \
+SolverWorkQuota.mos \
+AbortSlowSolver.mos \
 Ticket15649.mos
 
 
