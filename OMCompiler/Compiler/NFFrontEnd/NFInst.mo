@@ -2833,8 +2833,13 @@ algorithm
 
   if Binding.isBound(binding) and not Binding.hasTypeOrigin(binding) then
     if not InstContext.inRelaxed(context) then
-      Error.addSourceMessage(Error.UNBOUND_PARAMETER_WITH_START_VALUE_WARNING,
-        {AbsynUtil.pathString(InstNode.scopePath((node))), Binding.toString(binding)}, InstNode.info(node));
+      if isNone(Component.getDialogEnable(comp)) then
+        Error.addSourceMessage(Error.UNBOUND_PARAMETER_WITH_START_VALUE_WARNING,
+          {AbsynUtil.pathString(InstNode.scopePath((node))), Binding.toString(binding)}, InstNode.info(node));
+      else
+        // The annotation can only be evaluated later, see Typing.checkStartBinding.
+        binding := Binding.setSource(NFBinding.Source.START, binding);
+      end if;
     end if;
 
     binding := Binding.unpropagate(binding, node);
