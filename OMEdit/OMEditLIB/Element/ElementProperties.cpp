@@ -55,6 +55,7 @@
 #include <QMessageBox>
 #include <QDesktopServices>
 #include <QList>
+#include <QRegularExpression>
 #include <QScreen>
 #include <QSet>
 #include <QStringList>
@@ -2798,6 +2799,25 @@ QString modifiersJoin(const QList<Modifier> &list, const QString &sep)
 }
 
 /*!
+ * \brief parseRedeclare
+ * Splits "redeclare Type name(modifiers)" or "redeclare model name = Type(modifiers)".
+ * \return false if value is not a redeclaration of the element name.
+ */
+static bool parseRedeclare(const QString &value, const QString &name, QString *pType, QString *pModifiers)
+{
+  const QString escapedName = QRegularExpression::escape(name);
+  const QRegularExpression regExp("^redeclare\\s+(?:(?:each|final)\\s+)*(?:[\\w\\s]+\\s" % escapedName % "\\s*=\\s*)?((?:'[^']*'|[^\\s('])+)"
+                                  "(?:\\s+" % escapedName % ")?\\s*(\\(.*\\))?$", QRegularExpression::DotMatchesEverythingOption);
+  const QRegularExpressionMatch match = regExp.match(value.trimmed());
+  if (!match.hasMatch()) {
+    return false;
+  }
+  *pType = match.captured(1);
+  *pModifiers = match.captured(2);
+  return true;
+}
+
+/*!
  * \brief ElementParameters::updateElementParameters
  * Slot activated when mpOkButton clicked signal is raised.\n
  * Checks the list of parameters i.e mParametersList and if the value is changed then sets the new value.
@@ -3044,8 +3064,18 @@ void ElementParameters::updateElementParameters()
         for (const auto &modifier : modifiersList) {
           const QString name = modifier.mName;
           QString value = modifier.mValue;
+          QString type, typeModifiers;
           if (modifier.mInherited) {
             pOMCProxy->setExtendsModifierValue(className, modifier.mExtendName, "_", value);
+          } else if (parseRedeclare(value, name, &type, &typeModifiers)) {
+            // an element of this class cannot be redeclared by its own modifier
+            if (pOMCProxy->setElementType(className % "." % name, type)) {
+              // the old modifiers belong to the old type
+              pOMCProxy->setElementModifierValue(className, name, "");
+              if (!typeModifiers.isEmpty()) {
+                pOMCProxy->setElementModifierValue(className, name, typeModifiers);
+              }
+            }
           } else {
             if (value.startsWith(name)) {
               value.remove(0, name.size());

@@ -3069,6 +3069,23 @@ bool OMCProxy::setElementAnnotation(const QString &elementName, QString annotati
 }
 
 /*!
+ * \brief OMCProxy::setElementType
+ * Changes the type of a component or of a short class definition.
+ * \param elementName
+ * \param typeName
+ * \return true on success.
+ */
+bool OMCProxy::setElementType(const QString &elementName, const QString &typeName)
+{
+  sendCommand("setElementType(" % elementName % ", $Code(" % typeName % "))");
+  if (StringHandler::unparseBool(getResult())) {
+    return true;
+  }
+  printMessagesStringInternal();
+  return false;
+}
+
+/*!
  * \brief OMCProxy::renameComponentInClass
  * Renames a component only in the given class.
  * \param className - the name of the class.

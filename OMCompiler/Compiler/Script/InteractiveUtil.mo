@@ -464,7 +464,7 @@ function setSubmodifierInClass
   output Absyn.Class outClass;
 protected
   Absyn.Class cls = inClass;
-  Absyn.Modification mod;
+  list<Absyn.ElementArg> args;
   Absyn.ClassDef body;
 algorithm
   outClass := match cls
@@ -474,8 +474,10 @@ algorithm
         body := match body
           case Absyn.DERIVED()
             algorithm
-              SOME(mod) := propagateMod(inElementName, inMod, SOME(Absyn.CLASSMOD(body.arguments, Absyn.NOMOD())));
-              body.arguments := match mod case Absyn.CLASSMOD() then mod.elementArgLst; end match;
+              body.arguments := match propagateMod(inElementName, inMod, SOME(Absyn.CLASSMOD(body.arguments, Absyn.NOMOD())))
+                case SOME(Absyn.CLASSMOD(elementArgLst = args)) then args;
+                else {};
+              end match;
             then body;
         end match;
         cls.body := body;
