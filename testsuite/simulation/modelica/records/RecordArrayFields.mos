@@ -1,0 +1,68 @@
+// name:     RecordArrayFields
+// keywords: record, array, function
+// status:   correct
+//
+// The elements of an array of records with an array field are parameters here,
+// because the function call only depends on parameters. All elements of the
+// field need a place in the parameter array, #15617.
+//
+
+loadString("
+package RecordArrayFields
+  record R
+    Real p;
+    Real X[3];
+  end R;
+
+  function f
+    input Real p;
+    input Real X[:];
+    output R r;
+  algorithm
+    r := R(p, cat(1, X, {1 - sum(X)}));
+    annotation(Inline=false);
+  end f;
+
+  function h
+    input R r;
+    output Real y;
+  algorithm
+    y := sum(r.X)*r.p;
+    annotation(Inline=false);
+  end h;
+
+  model M
+    parameter Real p = 2, X[2] = {0.125, 0.25};
+    parameter Real t1 = 11, t2 = 12, t3 = 13;
+    Real q1, q2, q3, y, z;
+    R s[2];
+  equation
+    s[1] = f(p, X);
+    s[2] = f(p + 1, 2*X);
+    q1 = t1*time;
+    q2 = t2*time;
+    q3 = t3*time;
+    y = h(s[1]) + h(s[2]) + time;
+    z = h(s[1])*time;
+  end M;
+end RecordArrayFields;
+"); getErrorString();
+
+simulate(RecordArrayFields.M, stopTime=1); getErrorString();
+{val(q1, 1), val(q2, 1), val(q3, 1), val(y, 1), val(z, 1)};
+{val(s[1].X[1], 1), val(s[1].X[2], 1), val(s[1].X[3], 1), val(s[2].X[1], 1), val(s[2].X[2], 1), val(s[2].X[3], 1)};
+
+// Result:
+// true
+// ""
+// record SimulationResult
+//     resultFile = "RecordArrayFields.M_res.mat",
+//     simulationOptions = "startTime = 0.0, stopTime = 1.0, numberOfIntervals = 500, tolerance = 1e-6, method = 'auto', fileNamePrefix = 'RecordArrayFields.M', options = '', outputFormat = 'mat', variableFilter = '.*', cflags = '', simflags = ''",
+//     messages = "LOG_SUCCESS       | info    | The initialization finished successfully without homotopy method.
+// LOG_SUCCESS       | info    | The simulation finished successfully.
+// "
+// end SimulationResult;
+// ""
+// {11.0, 12.0, 13.0, 6.0, 2.0}
+// {0.125, 0.25, 0.625, 0.25, 0.5, 0.25}
+// endResult
