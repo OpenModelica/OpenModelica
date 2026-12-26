@@ -1854,7 +1854,7 @@ getErrorString();
 // [ThermoSysPro 4.2.0/Properties/WaterSteamSimple/prop4_Ph_der.mo:118:3-118:151:writable] Warning: 'du2satp_der' is used uninitialized and may cause unexpected behaviour. This is deprecated and will become an error in future releases.
 // [ThermoSysPro 4.2.0/Properties/Fluid/derDensity_derP_derh.mo:56:5-56:88:writable] Warning: 'T' is used uninitialized and may cause unexpected behaviour. This is deprecated and will become an error in future releases.
 // Error: Internal error NBResolveSingularities.balanceInitialization failed because following non-fixable variables could not be solved:
-// 	[DDER] (1) input Real $DER.singularPressureLoss1.Q (StateSelect = avoid)
+// 	[DDER] (1) Real $DER.singularPressureLoss1.Q (StateSelect = avoid)
 // 	[ALGB] (1) Real $RES_F_1
 //
 // Use -d=initialization for more debug output.
