@@ -8,8 +8,6 @@
 //
 // teardown_command: rm -rf Osc3.fmu Osc3_me_FMU* Osc3.log Osc3_info.json Osc3.fmutmp/ binaries sources documentation modelDescription.xml terminalsAndIcons Osc3_FMU.libs Osc3_FMU.makefile Osc3_external_functions.json resources
 
-setCommandLineOptions("--allowNonStandardModelica=reinitInAlgorithms"); getErrorString();
-
 loadString("
 model Osc
   Real x(start = 1, fixed = true);
@@ -35,8 +33,6 @@ val(x, 3.141592653);
 val(x, 6.283185307);
 
 // Result:
-// true
-// ""
 // true
 // ""
 // "Osc3.fmu"
