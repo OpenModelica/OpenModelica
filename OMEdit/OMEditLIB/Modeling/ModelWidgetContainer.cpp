@@ -7435,7 +7435,9 @@ QList<QVariant> ModelWidget::toOMSensData()
   QStringList auxVariables;
 
   walkMe(getModelInstance(), inputVariables, outputVariables, parameters, auxVariables);
-  omSensData << inputVariables << outputVariables << auxVariables << parameters << mpLibraryTreeItem->getFileName() << mpLibraryTreeItem->getNameStructure();
+  // OMSens loads the file, so use the file of the library and not of the class.
+  LibraryTreeItem *pTopLevelLibraryTreeItem = LibraryTreeModel::getTopLevelLibraryTreeItem(mpLibraryTreeItem);
+  omSensData << inputVariables << outputVariables << auxVariables << parameters << pTopLevelLibraryTreeItem->getFileName() << mpLibraryTreeItem->getNameStructure();
   return omSensData;
 }
 
