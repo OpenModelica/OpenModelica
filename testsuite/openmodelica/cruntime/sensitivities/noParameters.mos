@@ -1,0 +1,38 @@
+// name: noParameters
+// keywords: ida, sensitivity, parameters, #9403
+// status: correct
+// teardown_command: rm -rf NoParameters*
+//
+// The model has no parameter for the sensitivity analysis.
+
+loadString("
+model NoParameters
+  model A
+    parameter Real k = 2;
+    Real x(start = 1, fixed = true);
+  equation
+    der(x) = -k*x;
+  end A;
+  A a;
+end NoParameters;
+"); getErrorString();
+setCommandLineOptions("--calculateSensitivities"); getErrorString();
+simulate(NoParameters, method="ida", simflags="-idaSensitivity"); getErrorString();
+abs(val(a.x, 1.0) - exp(-2)) < 1e-4;
+
+// Result:
+// true
+// ""
+// true
+// ""
+// record SimulationResult
+//     resultFile = "NoParameters_res.mat",
+//     simulationOptions = "startTime = 0.0, stopTime = 1.0, numberOfIntervals = 500, tolerance = 1e-6, method = 'ida', fileNamePrefix = 'NoParameters', options = '', outputFormat = 'mat', variableFilter = '.*', cflags = '', simflags = '-idaSensitivity'",
+//     messages = "LOG_STDOUT        | warning | No sensitivities are calculated. They need the compiler flag --calculateSensitivities and changeable Real parameters at the top level of the model.
+// LOG_SUCCESS       | info    | The initialization finished successfully without homotopy method.
+// LOG_SUCCESS       | info    | The simulation finished successfully.
+// "
+// end SimulationResult;
+// ""
+// true
+// endResult

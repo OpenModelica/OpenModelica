@@ -6,6 +6,7 @@ testVanDerPol.mos \
 testPredatorPrey.mos \
 testLotkaVoltera.mos \
 testWorldScenario1.mos \
+noParameters.mos \
 
 # test that currently fail. Move up when fixed. 
 # Run make testfailing

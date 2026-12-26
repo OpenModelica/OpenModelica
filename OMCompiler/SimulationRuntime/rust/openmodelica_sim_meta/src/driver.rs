@@ -13066,6 +13066,14 @@ impl IdaSetup {
             init_step: f.initial_step_size,
         });
         let sens_offs = match crate::simflags::with_flags(|f| f.ida_sensitivity) {
+            true if model.sens_params.is_empty() => {
+                omclog::warning!(
+                    omclog::STDOUT,
+                    false,
+                    "No sensitivities are calculated. They need the compiler flag --calculateSensitivities and changeable Real parameters at the top level of the model.",
+                );
+                Vec::new()
+            }
             true => model.sens_params.clone(),
             false => Vec::new(),
         };
