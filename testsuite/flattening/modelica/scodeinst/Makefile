@@ -1242,6 +1242,7 @@ SubscriptCevalIndexRange1.mo \
 SubscriptCevalSlice1.mo \
 SubscriptCevalSlice2.mo \
 SubscriptCevalWhole1.mo \
+StreamTwoConnectors1.mo \
 SubscriptedExp1.mo \
 SubscriptedExp2.mo \
 SubscriptedExp3.mo \
