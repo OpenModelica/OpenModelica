@@ -28,6 +28,7 @@ ComplexSystem.mos \
 DoubleWhenSequential.mos \
 ForIterator1.mos \
 ForIterator2.mos \
+ForIterator3.mos \
 FuncDer.mos  \
 FunctionDerivativeOuterProduct.mos \
 FunctionDerivativeStatementOrder.mos \

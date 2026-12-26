@@ -1827,6 +1827,7 @@ public function flattenExp
   input SourceInfo info;
 protected
   ComponentRef cr;
+  Call call;
 algorithm
   exp := match exp
     case Expression.CREF(cref = ComponentRef.CREF())
@@ -1859,11 +1860,65 @@ algorithm
       then
         splitRecordPre(listHead(Call.arguments(call)), call);
 
+    case Expression.CALL(call = call as Call.TYPED_REDUCTION())
+      algorithm
+        (call.exp, call.iters) := renameShadowingIterators(call.exp, call.iters, prefix, info);
+        exp.call := call;
+      then
+        Expression.mapShallow(exp, function flattenExp(prefix = prefix, info = info));
+
+    case Expression.CALL(call = call as Call.TYPED_ARRAY_CONSTRUCTOR())
+      algorithm
+        (call.exp, call.iters) := renameShadowingIterators(call.exp, call.iters, prefix, info);
+        exp.call := call;
+      then
+        Expression.mapShallow(exp, function flattenExp(prefix = prefix, info = info));
+
     else Expression.mapShallow(exp, function flattenExp(prefix = prefix, info = info));
   end match;
 
   exp := flattenExpType(exp, prefix, info);
 end flattenExp;
+
+function isShadowingIterator
+  "Whether the model has an element with the same name as the iterator. Such an
+   iterator needs another name, since the flat model has no scopes to keep them
+   apart."
+  input InstNode iterator;
+  input Prefix prefix;
+  output Boolean shadowing = false;
+protected
+  InstNode root = Prefix.rootNode(prefix);
+algorithm
+  if not InstNode.isEmpty(root) then
+    shadowing := isSome(Class.tryLookupElement(InstNode.name(iterator), InstNode.getClass(root)));
+  end if;
+end isShadowingIterator;
+
+function renameShadowingIterators
+  input output Expression exp;
+  input output list<tuple<InstNode, Expression>> iters;
+  input Prefix prefix;
+  input SourceInfo info;
+protected
+  InstNode old_iter, new_iter;
+  Expression range;
+  list<tuple<InstNode, Expression>> new_iters = {};
+algorithm
+  for iter in iters loop
+    (old_iter, range) := iter;
+
+    if isShadowingIterator(old_iter, prefix) then
+      new_iter := InstNode.newUniqueIterator(info, InstNode.getType(old_iter));
+      exp := Expression.replaceIterator(exp, old_iter, Expression.fromCref(ComponentRef.makeIterator(new_iter)));
+      new_iters := (new_iter, range) :: new_iters;
+    else
+      new_iters := iter :: new_iters;
+    end if;
+  end for;
+
+  iters := listReverseInPlace(new_iters);
+end renameShadowingIterators;
 
 function replaceSplitIndices
   input output Expression exp;
@@ -2671,6 +2726,7 @@ algorithm
       Expression e1, e2, e3;
       Type ty;
       list<Statement> body;
+      InstNode iter;
 
     case Statement.ASSIGNMENT()
       algorithm
@@ -2682,6 +2738,13 @@ algorithm
 
     case Statement.FOR()
       algorithm
+        if isShadowingIterator(stmt.iterator, prefix) then
+          iter := InstNode.newUniqueIterator(info, InstNode.getType(stmt.iterator));
+          stmt.body := Statement.replaceIteratorList(stmt.body, stmt.iterator,
+            Expression.fromCref(ComponentRef.makeIterator(iter)));
+          stmt.iterator := iter;
+        end if;
+
         stmt.range := Util.applyOption(stmt.range, function flattenExp(prefix = prefix, info = info));
         stmt.body := flattenStatements(stmt.body, prefix);
         stmt.forType := updateForType(stmt.forType, stmt.body);

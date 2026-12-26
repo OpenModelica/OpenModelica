@@ -59,13 +59,13 @@ end Break;
 //     i := i + 1;
 //   end while;
 // algorithm
-//   for i in 1:3 loop
-//     if i > 2 then
-//       x := x - /*Real*/(i);
+//   for $i0 in 1:3 loop
+//     if $i0 > 2 then
+//       x := x - /*Real*/($i0);
 //     end if;
-//     if i < 1 then
+//     if $i0 < 1 then
 //       x := 1.0;
-//     elseif i < 2 then
+//     elseif $i0 < 2 then
 //       x := 2.0;
 //     else
 //       x := 3.0;
