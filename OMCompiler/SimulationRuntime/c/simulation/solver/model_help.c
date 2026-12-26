@@ -1736,9 +1736,6 @@ void initializeDataStruc(DATA *data, threadData_t *threadData)
   memset(data->simulationInfo->analyticJacobians, 0, data->modelData->nJacobians*sizeof(JACOBIAN));
   data->simulationInfo->odeJacobian = NULL;
 
-  data->modelData->modelDataXml.functionNames = NULL;
-  data->modelData->modelDataXml.equationInfo = NULL;
-
   /* buffer for external objects */
   data->simulationInfo->extObjs = NULL;
   data->simulationInfo->extObjs = (void**) calloc(data->modelData->nExtObjs, sizeof(void*));

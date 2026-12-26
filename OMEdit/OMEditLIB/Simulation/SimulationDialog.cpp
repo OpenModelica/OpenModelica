@@ -1087,8 +1087,11 @@ bool SimulationDialog::translateModel(QString simulationParameters)
   mpTranslationFlagsWidget->applyFlags();
   OptionsDialog::instance()->saveGlobalSimulationSettings();
   OptionsDialog::instance()->saveNFAPISettings();
-  // set the infoXMLOperations flag
-  if (OptionsDialog::instance()->getDebuggerPage()->getGenerateOperationsCheckBox()->isChecked()) {
+  // omc writes the file of the transformational debugger only with the infoXMLOperations flag
+  DebuggerPage *pDebuggerPage = OptionsDialog::instance()->getDebuggerPage();
+  if (pDebuggerPage->getGenerateOperationsCheckBox()->isChecked() || pDebuggerPage->getAlwaysShowTransformationsCheckBox()->isChecked() ||
+      mpLaunchTransformationalDebuggerCheckBox->isChecked() ||
+      mpTranslationFlagsWidget->getProfilingComboBox()->currentText().compare(QStringLiteral("none")) != 0) {
     MainWindow::instance()->getOMCProxy()->setCommandLineOptions("-d=infoXmlOperations");
   }
   // check reset messages number before simulation option

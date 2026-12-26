@@ -1857,22 +1857,3 @@ pub extern "C" fn getNominalSignFromScalarIdx(
         1.0,
     )
 }
-
-/// `modelDataXml.fileName` as C's `populateModelInfo` sets it: `name` in the
-/// resources of an FMU, whose runtime set `resourcesDir` before the model's
-/// setup, else `name` itself.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn omc_model_info_file(md: *mut MODEL_DATA, name: *const c_char) {
-    unsafe {
-        let md = &mut *md;
-        let strdup = omc_alloc_interface_rc.malloc_strdup.expect("omc_alloc_interface_rc");
-        md.modelDataXml.fileName = if md.resourcesDir.is_null() {
-            strdup(name)
-        } else {
-            let dir = core::ffi::CStr::from_ptr(md.resourcesDir).to_string_lossy();
-            let name = core::ffi::CStr::from_ptr(name).to_string_lossy();
-            let path = std::ffi::CString::new(format!("{dir}/{name}")).unwrap_or_default();
-            strdup(path.as_ptr())
-        } as *const c_char;
-    }
-}

@@ -1775,7 +1775,7 @@ pub struct SimMeta {
     /// parameters `--calculateSensitivities` selected, in block order.
     pub sens_params: Vec<u32>,
     /// Per nonlinear system, its equation index and the iteration variables in
-    /// solver order — C reads the same list out of the `_info.json` `defines` array
+    /// solver order — C reads the same list out of the init file
     /// to name the unknowns in its `-lv=LOG_NLS` blocks.
     pub nls_vars: Vec<NlsVars>,
     /// C's `modelData->nLinearSystems`, which `initializeLinearSystems` announces.

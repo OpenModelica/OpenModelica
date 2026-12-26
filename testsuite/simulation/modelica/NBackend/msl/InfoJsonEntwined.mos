@@ -3,25 +3,21 @@
 // status: correct
 //
 // The single calls of entwined for-loops are listed once in the
-// _info.json. -emit_protected makes the runtime parse it.
+// _info.json.
 
 loadModel(Modelica, {"4.1.0"}); getErrorString();
 
-setCommandLineOptions("--newBackend"); getErrorString();
+setCommandLineOptions("--newBackend -d=infoXmlOperations"); getErrorString();
 
-simulate(Modelica.StateGraph.Examples.ShowCompositeStep, simflags="-emit_protected"); getErrorString();
+translateModel(Modelica.StateGraph.Examples.ShowCompositeStep); getErrorString();
+system("grep -o '\"eqIndex\":[0-9]*' Modelica.StateGraph.Examples.ShowCompositeStep_info.json | grep -o '[0-9]*' | sort -n -c -u");
 
 // Result:
 // true
 // ""
 // true
 // ""
-// record SimulationResult
-//     resultFile = "Modelica.StateGraph.Examples.ShowCompositeStep_res.mat",
-//     simulationOptions = "startTime = 0.0, stopTime = 15.0, numberOfIntervals = 500, tolerance = 1e-6, method = 'auto', fileNamePrefix = 'Modelica.StateGraph.Examples.ShowCompositeStep', options = '', outputFormat = 'mat', variableFilter = '.*', cflags = '', simflags = '-emit_protected'",
-//     messages = "LOG_SUCCESS       | info    | The initialization finished successfully without homotopy method.
-// LOG_SUCCESS       | info    | The simulation finished successfully.
-// "
-// end SimulationResult;
+// true
 // ""
+// 0
 // endResult

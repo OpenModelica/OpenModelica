@@ -2243,7 +2243,7 @@ fn hybrd_c(
 ) -> bool {
     use omclog;
     let log_v = omclog::active(omclog::NLS_V);
-    // The first lookup parses `<Model>_info.json` on the native runtime.
+    // The first lookup reads the equations of `<Model>_init.bin` on the native runtime.
     let names = if log_v { var_names(t.eq_index) } else { &[] };
     // C's `printVector`.
     let print_vector = |name: &str, v: &[f64]| {

@@ -142,7 +142,7 @@ pub fn emitFmu(
 }
 
 /// The FMU export (`emit_fmu`) on the runtime module. `resources_dir` holds what
-/// the runtime reads: `<prefix>_init.bin`, `_paramdeps.bin` and `_info.json`.
+/// the runtime reads: `<prefix>_init.bin` and `_paramdeps.bin`.
 #[allow(clippy::too_many_arguments)]
 fn emit(
     sim_code: &metamodelica::Ref<SimCode::SimCode>,

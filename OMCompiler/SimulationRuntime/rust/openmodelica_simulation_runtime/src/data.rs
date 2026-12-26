@@ -714,8 +714,6 @@ pub fn initialize_data_struc(data: *mut DATA, thread_data: *mut threadData_t) {
         unsafe { f(data, si.daeModeData) };
     }
     si.analyticJacobians = calloc((md.nJacobians as usize).max(1));
-    md.modelDataXml.functionNames = core::ptr::null_mut();
-    md.modelDataXml.equationInfo = core::ptr::null_mut();
     si.extObjs = calloc((md.nExtObjs as usize).max(1));
     si.workerSolveFlags = core::ptr::null_mut();
 
@@ -999,7 +997,6 @@ pub fn free_data_struc(data: *mut DATA, thread_data: *mut threadData_t) {
     ] {
         unsafe { omc_rc_release(core::mem::replace(p, core::ptr::null()) as *mut c_void) };
     }
-    unsafe { omc_rc_release(core::mem::replace(&mut md.modelDataXml.fileName, core::ptr::null()) as *mut c_void) };
     for p in [
         &mut si.realVarsReverseIndex,
         &mut si.integerVarsReverseIndex,

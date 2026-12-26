@@ -1779,11 +1779,6 @@ ModelInstance* FMIX(Instantiate)(int fmiVersion, fmiXString instanceName, OMC_Fm
   omc_fmu_init_variables(init, comp->fmuData->modelData, 0);
   omc_fmu_init_free(init);
 
-
-#if !defined(OMC_MINIMAL_METADATA)
-  modelInfoInit(&(comp->fmuData->modelData->modelDataXml));
-#endif
-
 #if !defined(OMC_NUM_NONLINEAR_SYSTEMS) || OMC_NUM_NONLINEAR_SYSTEMS>0
   /* allocate memory for non-linear system solvers */
   initializeNonlinearSystems(comp->fmuData, comp->threadData);
@@ -2173,9 +2168,6 @@ fmiXStatus FMIX(Reset)(fmiXComponent c)
   setAllVarsToStart(comp->fmuData->localData[0], comp->fmuData->simulationInfo ,comp->fmuData->modelData);
   omc_fmu_init_variables(init, comp->fmuData->modelData, 0);
   omc_fmu_init_free(init);
-#if !defined(OMC_MINIMAL_METADATA)
-  modelInfoInit(&(comp->fmuData->modelData->modelDataXml));
-#endif
 
 #if !defined(OMC_NUM_NONLINEAR_SYSTEMS) || OMC_NUM_NONLINEAR_SYSTEMS>0
   /* allocate memory for non-linear system solvers */

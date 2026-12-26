@@ -1991,8 +1991,9 @@ Debugger Options
      then always open the Transformational Debugger window after model
      compilation.
 
-  -  *Generate Operations* - if true then adds the
-     operations information in the info xml file.
+  -  *Generate Operations* - if true then writes the info file
+     (model\_info.json) of the Transformational Debugger, with the
+     operations information.
 
 .. _omedit-options-fmi :
 

@@ -1,0 +1,44 @@
+// name:     InfoJsonFlag
+// keywords: transformational debugger info.json
+// status:   correct
+// teardown_command: rm -rf InfoJsonFlag InfoJsonFlag.exe InfoJsonFlag_* InfoJsonFlag.c InfoJsonFlag.h InfoJsonFlag.o InfoJsonFlag.makefile InfoJsonFlag.log InfoJsonFlag.libs InfoJsonFlag.wasm
+//
+// omc writes <model>_info.json, which only the transformational debugger
+// reads, under -d=infoXmlOperations alone, and removes a stale one otherwise.
+
+loadString("
+model InfoJsonFlag
+  Real x(start = 1, fixed = true);
+equation
+  der(x) = -x;
+end InfoJsonFlag;
+"); getErrorString();
+setCommandLineOptions("-d=omedit"); getErrorString();
+translateModel(InfoJsonFlag); getErrorString();
+regularFileExists("InfoJsonFlag_info.json");
+setCommandLineOptions("-d=infoXmlOperations"); getErrorString();
+translateModel(InfoJsonFlag); getErrorString();
+regularFileExists("InfoJsonFlag_info.json");
+setCommandLineOptions("-d=-infoXmlOperations"); getErrorString();
+translateModel(InfoJsonFlag); getErrorString();
+regularFileExists("InfoJsonFlag_info.json");
+
+// Result:
+// true
+// ""
+// true
+// ""
+// true
+// ""
+// false
+// true
+// ""
+// true
+// ""
+// true
+// true
+// ""
+// true
+// ""
+// false
+// endResult

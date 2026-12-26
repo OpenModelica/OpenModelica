@@ -630,7 +630,7 @@ pub fn free_nonlinear_systems(data: *mut DATA, thread_data: *mut threadData_t) {
 }
 
 /// The per-system metadata the shared solver's reports need, from
-/// `<Model>_info.json` and the system's `NONLINEAR_PATTERN`. The iteration-variable
+/// `<Model>_init.bin` and the system's `NONLINEAR_PATTERN`. The iteration-variable
 /// names come from the same file, but lazily (`nls::host::set_var_names_lookup`):
 /// a run with every log stream off never opens it, as C's own reader does not.
 fn register_names(data: *mut DATA, sys: &NONLINEAR_SYSTEM_DATA) {

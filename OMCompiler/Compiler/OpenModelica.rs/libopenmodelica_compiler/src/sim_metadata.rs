@@ -231,7 +231,7 @@ pub static FLAG_DETAILED_DESC: CStrTable<160> = CStrTable([
     c"  Value specifies an initial step size, used by the methods: dassl, ida, gbode".as_ptr(),
     c"  Value specifies an csv-file with inputs for the simulation/optimization of the model".as_ptr(),
     c"  Value specifies an file with states start values for the optimization of the model.".as_ptr(),
-    c"  Value specifies a path for reading the input files i.e., model_init.bin and model_info.json".as_ptr(),
+    c"  Value specifies a path for reading the input files i.e., model_init.bin".as_ptr(),
     c"  Value specifies the hessematrix for Ipopt(OMC, BFGS, const).".as_ptr(),
     c"  Value specifies the initial guess for optimization (sim, const).".as_ptr(),
     c"  Deprecated and ignored.".as_ptr(),

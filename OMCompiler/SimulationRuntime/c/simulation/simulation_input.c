@@ -842,6 +842,26 @@ static void read_experiment(SIMULATION_INFO* simulationInfo, const omc_init_bin_
   messageClose(OMC_LOG_SIMULATION);
 }
 
+/**
+ * @brief The name of the init file: -f, else -inputPath, else the resources
+ * directory of an FMU, else the working directory. Free it with
+ * omc_rc_release.
+ */
+static const char* getInitFileName(MODEL_DATA *modelData)
+{
+  const char *filename;
+  if (omc_flag[FLAG_F]) {
+    filename = GC_strdup(omc_flagValue[FLAG_F]);
+  } else if (omc_flag[FLAG_INPUT_PATH]) {
+    GC_asprintf(&filename, "%s/%s_init.bin", omc_flagValue[FLAG_INPUT_PATH], modelData->modelFilePrefix);
+  } else if (modelData->resourcesDir) {
+    GC_asprintf(&filename, "%s/%s_init.bin", modelData->resourcesDir, modelData->modelFilePrefix);
+  } else {
+    GC_asprintf(&filename, "%s_init.bin", modelData->modelFilePrefix);
+  }
+  return filename;
+}
+
 void readModelSizes(MODEL_DATA* modelData, const omc_init_bin_model* md)
 {
   modelData->nStatesArray = md->numberOfContinuousStates;
@@ -869,8 +889,9 @@ void readModelSizes(MODEL_DATA* modelData, const omc_init_bin_model* md)
   modelData->nRelations = md->numberOfRelations;
   modelData->nMathEvents = md->numberOfMathEvents;
   modelData->nExtObjs = md->numberOfExternalObjects;
-  modelData->modelDataXml.nFunctions = md->numberOfFunctions;
-  modelData->modelDataXml.nEquations = md->numberOfEquations;
+  modelData->modelDataXml = (MODEL_DATA_XML) {
+    .fileName = getInitFileName(modelData), .nFunctions = md->numberOfFunctions, .nEquations = md->numberOfEquations
+  };
   modelData->nMixedSystems = md->numberOfMixedSystems;
   modelData->nLinearSystems = md->numberOfLinearSystems;
   modelData->nNonLinearSystems = md->numberOfNonLinearSystems;
@@ -1127,26 +1148,6 @@ static void read_alias(const omc_init_bin *bin, const omc_init_bin_variable *v, 
   }
 }
 
-/**
- * @brief The name of the init file: -f, else -inputPath, else the resources
- * directory of an FMU, else the working directory.
- */
-static const char* getInitFileName(MODEL_DATA *modelData)
-{
-  const char *filename;
-  if (omc_flag[FLAG_F]) {
-    return omc_flagValue[FLAG_F];
-  }
-  if (omc_flag[FLAG_INPUT_PATH]) {
-    GC_asprintf(&filename, "%s/%s_init.bin", omc_flagValue[FLAG_INPUT_PATH], modelData->modelFilePrefix);
-  } else if (modelData->resourcesDir) {
-    GC_asprintf(&filename, "%s/%s_init.bin", modelData->resourcesDir, modelData->modelFilePrefix);
-  } else {
-    GC_asprintf(&filename, "%s_init.bin", modelData->modelFilePrefix);
-  }
-  return filename;
-}
-
 static void load_init_bin(omc_init_bin *bin, MODEL_DATA *modelData, threadData_t *threadData)
 {
   const char *filename = getInitFileName(modelData);
@@ -1156,6 +1157,7 @@ static void load_init_bin(omc_init_bin *bin, MODEL_DATA *modelData, threadData_t
     memcpy(msg, bin->error, sizeof(msg));
     omc_init_bin_free(bin);
     raiseStreamPrint(threadData, "Failed to read the init file: %s", msg);
+    omc_rc_release((void*) filename);
     return;
   }
   if (strcmp(modelData->modelGUID, bin->model.guid)) {
@@ -1164,8 +1166,8 @@ static void load_init_bin(omc_init_bin *bin, MODEL_DATA *modelData, threadData_t
     omc_init_bin_free(bin);
     raiseStreamPrint(threadData, "GUID: %s from input data file: %s does not match the GUID compiled in the model: %s",
         guid, filename, modelData->modelGUID);
-    return;
   }
+  omc_rc_release((void*) filename);
 }
 
 static void reset_start(const omc_init_bin *bin, const omc_init_bin_variable *v, base_array_t *start)

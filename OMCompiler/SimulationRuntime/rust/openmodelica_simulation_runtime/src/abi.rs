@@ -581,8 +581,7 @@ pub struct FUNCTION_INFO {
 #[repr(C)]
 pub struct MODEL_DATA_XML {
     pub fileName: *const c_char,
-    pub infoXMLData: *const c_char,
-    pub modelInfoXmlLength: usize,
+    pub initFile: *mut c_void,
     pub nFunctions: c_long,
     pub nEquations: c_long,
     pub nProfileBlocks: c_long,
