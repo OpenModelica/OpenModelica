@@ -357,6 +357,8 @@ pub trait NlsBackend {
 pub struct NlsPersistent<'a> {
     pub history: &'a mut History,
     pub res_scaling: &'a mut [f64],
+    /// The residual of the last solution outside of a Jacobian evaluation.
+    pub residual: &'a mut [f64],
     pub extrapolation: &'a mut [f64],
     pub last_solved: &'a mut f64,
     /// C's `latestTimeSolved` and `latestSolution`: the solution of the solve at the
@@ -381,11 +383,18 @@ pub fn set_eval_context(c: u32) {
     EVAL_CONTEXT.store(c, Ordering::Relaxed);
 }
 
+fn eval_context() -> u32 {
+    EVAL_CONTEXT.load(Ordering::Relaxed)
+}
+
+fn note_residual(residual: &mut [f64], fvec: &[f64]) {
+    if eval_context() != CONTEXT_JACOBIAN {
+        residual[..fvec.len()].copy_from_slice(fvec);
+    }
+}
+
 fn context_stores_guess() -> bool {
-    matches!(
-        EVAL_CONTEXT.load(Ordering::Relaxed),
-        CONTEXT_ODE | CONTEXT_ALGEBRAIC | CONTEXT_EVENTS
-    )
+    matches!(eval_context(), CONTEXT_ODE | CONTEXT_ALGEBRAIC | CONTEXT_EVENTS)
 }
 
 /// C's `simulationInfo->stepSize`, which bounds how far back [`solve_nls`] looks in
@@ -3210,6 +3219,7 @@ fn newton_c(
     positive_nominal: &[f64],
     bounds: &[f64],
     res_scaling: &mut [f64],
+    residual: &mut [f64],
     x0: &mut [f64],
     eval: &mut dyn FnMut(&[f64], &mut [f64]),
     jaceval: &mut dyn FnMut(&[f64], &mut [f64]),
@@ -3326,11 +3336,19 @@ fn newton_c(
         if !attempt_aborted() {
             // A start point already at tolerance is the solution; C forms no Jacobian.
             // ~40% of calls, nearly all of them an exact time hit whose residual is 0.
-            if nsq(&fvec) < ftol_sq * 1e-4 || scaled_sq(n, &fvec, res_scaling) < ftol_sq * 1e-4 {
+            // A finite difference needs the change of the solution, also if the change
+            // of the residual is below the tolerance.
+            let solved = if eval_context() == CONTEXT_JACOBIAN {
+                nsq(&fvec) == 0.0 || fvec[..] == residual[..n]
+            } else {
+                nsq(&fvec) < ftol_sq * 1e-4 || scaled_sq(n, &fvec, res_scaling) < ftol_sq * 1e-4
+            };
+            if solved {
                 stat_inc(STAT_NLS_ACCEPT);
                 if trace.is_some() {
                     omclog::debug_string(omclog::NLS_V, "regular initial point!!!");
                 }
+                note_residual(residual, &fvec);
                 return (true, true);
             }
             if form_jac(x, &fvec, &mut jac, &mut rp, &xscaling, eval, jaceval) {
@@ -3625,6 +3643,7 @@ fn newton_c(
             } else {
                 x.copy_from_slice(&x1);
             }
+            note_residual(residual, &fvec);
             return (true, !last_was_good);
         }
         if vanishing {
@@ -3639,6 +3658,7 @@ fn newton_c(
                     "Note: newton solver rejected last x because previous was as good",
                 );
             }
+            note_residual(residual, &fvec);
             return (true, false);
         }
         iter += 1;
@@ -3692,6 +3712,9 @@ fn newton_c(
                     omclog::debug_string(omclog::NLS_V, NO_CONVERGE);
                 }
                 omclog::debug_string(omclog::NLS_V, BAR);
+            }
+            if less_accurate {
+                note_residual(residual, &fvec);
             }
             return (less_accurate, less_accurate && at_cycle_bottom);
         }
@@ -4777,6 +4800,7 @@ pub fn solve_nls(
                                     &positive_nominal,
                                     &bounds,
                                     &mut res_scaling,
+                                    &mut *mem.residual,
                                     &mut nlsx,
                                     &mut eval,
                                     &mut jaceval,
@@ -4894,6 +4918,7 @@ pub fn solve_nls(
                                 &positive_nominal,
                                 &bounds,
                                 &mut res_scaling,
+                                &mut *mem.residual,
                                 &mut nlsx,
                                 &mut eval,
                                 &mut jaceval,

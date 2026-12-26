@@ -70,6 +70,7 @@ typedef struct DATA_HOMOTOPY
   double error_f_sqrd;
 
   double* resScaling; /* residual scaling */
+  double* fSolution; /* residual of the last solution outside of a Jacobian evaluation */
   double* fvecScaled; /* function values scaled */
   double* hvecScaled; /* function values scaled */
   double* dxScaled;   /* scaled solution vector */
@@ -184,6 +185,7 @@ DATA_HOMOTOPY* allocateHomotopyData(size_t size, NLS_USERDATA* userData)
   homotopyData->numberOfFunctionEvaluations = 0;
 
   homotopyData->resScaling = (double*) calloc(size,sizeof(double));
+  homotopyData->fSolution = (double*) calloc(size,sizeof(double));
   homotopyData->fvecScaled = (double*) calloc(size,sizeof(double));
   homotopyData->hvecScaled = (double*) calloc(size,sizeof(double));
   homotopyData->dxScaled = (double*) calloc(size,sizeof(double));
@@ -243,6 +245,7 @@ DATA_HOMOTOPY* allocateHomotopyData(size_t size, NLS_USERDATA* userData)
 void freeHomotopyData(DATA_HOMOTOPY* homotopyData)
 {
   free(homotopyData->resScaling);
+  free(homotopyData->fSolution);
   free(homotopyData->fvecScaled);
   free(homotopyData->hvecScaled);
   free(homotopyData->x);
@@ -2349,7 +2352,10 @@ NLS_SOLVER_STATUS solveHomotopy(DATA *data, threadData_t *threadData, NONLINEAR_
       vecDivScaling(homotopyData->n, homotopyData->f1, homotopyData->resScaling, homotopyData->fvecScaled);
       error_f_sqrd_scaled = vec2NormSqrd(homotopyData->n, homotopyData->fvecScaled);
 
-      if (error_f_sqrd < homotopyData->ftol_sqrd*1e-4 || error_f_sqrd_scaled < homotopyData->ftol_sqrd*1e-4)
+      /* A finite difference needs the change of the solution, also if the change of the residual is below the tolerance. */
+      if (data->simulationInfo->currentContext == CONTEXT_JACOBIAN
+          ? error_f_sqrd == 0.0 || memcmp(homotopyData->f1, homotopyData->fSolution, homotopyData->n*sizeof(double)) == 0
+          : error_f_sqrd < homotopyData->ftol_sqrd*1e-4 || error_f_sqrd_scaled < homotopyData->ftol_sqrd*1e-4)
       {
         success = NLS_SOLVED;
         /* take the solution */
@@ -2619,6 +2625,8 @@ NLS_SOLVER_STATUS solveHomotopy(DATA *data, threadData_t *threadData, NONLINEAR_
    * ended up. Don't let the next call test its initial point against it. */
   if (success != NLS_SOLVED) {
     memset(homotopyData->resScaling, 0, homotopyData->n*sizeof(double));
+  } else if (data->simulationInfo->currentContext != CONTEXT_JACOBIAN) {
+    vecCopy(homotopyData->n, homotopyData->f1, homotopyData->fSolution);
   }
 
   /* write statistics */
