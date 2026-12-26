@@ -77,6 +77,7 @@ underdeterminedTest5.mos \
 underdeterminedTest6.mos \
 unfixedParameter1.mos \
 unfixedParameter2.mos \
+unfixedParameterMinMax.mos \
 autoFixed.mos \
 OverdeterminedInitialization.Electrical.Test3PhaseSystemsFullInitial.mos \
 OverdeterminedInitialization.Fluid.DynamicPipeInitialValues.mos \

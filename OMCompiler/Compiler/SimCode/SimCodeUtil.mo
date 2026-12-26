@@ -308,6 +308,7 @@ protected
   list<SimCode.SimEqSystem> parameterEquations = {};         // --> updateBoundParameters
   list<SimCode.SimEqSystem> removedEquations;
   list<SimCode.SimEqSystem> removedInitialEquations;    // -->
+  list<SimCode.SimEqSystem> unfixedParamAsserts;
   list<SimCode.SimEqSystem> startValueEquations = {};        // --> updateBoundStartValues
   list<SimCode.StateSet> stateSets;
   list<SimCodeVar.SimVar> tempvars, jacobianSimvars, seedVars;
@@ -363,6 +364,8 @@ algorithm
 
     // generate equations for initDAE
     (initialEquations, uniqueEqIndex, tempvars) := createInitialEquations(inInitDAE, uniqueEqIndex, {});
+    (unfixedParamAsserts, uniqueEqIndex) := createUnfixedParameterAsserts(dlow.shared.globalKnownVars, uniqueEqIndex);
+    initialEquations := listAppend(initialEquations, unfixedParamAsserts);
 
     // generate equations for initDAE_lambda0
     if isSome(inInitDAE_lambda0) then
@@ -7593,6 +7596,19 @@ protected function createVarAsserts
 algorithm
   (_, outAlgs) := BackendVariable.getMinMaxAsserts(inVar);
 end createVarAsserts;
+
+protected function createUnfixedParameterAsserts
+  "The min/max asserts of the parameters that the initialization determines."
+  input BackendDAE.Variables globalKnownVars;
+  output list<SimCode.SimEqSystem> equations;
+  input output Integer uniqueEqIndex;
+protected
+  list<list<DAE.Algorithm>> asserts;
+algorithm
+  asserts := list(createVarAsserts(v) for v guard BackendVariable.isParam(v) and not BackendVariable.varFixed(v)
+    in BackendVariable.varList(globalKnownVars));
+  (equations, uniqueEqIndex) := List.mapFold(List.flatten(asserts), dlowAlgToSimEqSystem, uniqueEqIndex);
+end createUnfixedParameterAsserts;
 
 public function createModelInfo
   input Absyn.Path class_;
