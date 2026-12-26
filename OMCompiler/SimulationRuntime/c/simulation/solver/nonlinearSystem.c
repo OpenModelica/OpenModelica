@@ -1560,3 +1560,17 @@ void cleanUpOldValueListAfterEvent(DATA *data, double time)
     cleanValueListbyTime(nonlinsys[i].oldValueList->valueList, time);
   }
 }
+
+/**
+ * @brief Let check_nonlinear_solutions ignore the systems that failed until now.
+ *
+ * @param data    Pointer to data
+ */
+void clearNonlinearFailures(DATA *data)
+{
+  for (long i = 0; i < data->modelData->nNonLinearSystems; ++i) {
+    if (data->simulationInfo->nonlinearSystemData[i].solved == NLS_FAILED) {
+      data->simulationInfo->nonlinearSystemData[i].solved = NLS_SOLVED;
+    }
+  }
+}

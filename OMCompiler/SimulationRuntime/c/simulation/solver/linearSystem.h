@@ -51,6 +51,7 @@ int updateStaticDataOfLinearSystems(DATA *data, threadData_t *threadData);
 int freeLinearSystems(DATA *data, threadData_t *threadData);
 int solve_linear_system(DATA *data, threadData_t *threadData, int sysNumber, double* aux_x);
 int check_linear_solutions(DATA *data, int printFailingSystems);
+void clearLinearFailures(DATA *data);
 void printLinearSystemSolvingStatistics(DATA *data, int sysNumber, int logLevel);
 
 #if defined(OMC_RUST_SIMULATION_RUNTIME)

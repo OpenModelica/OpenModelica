@@ -509,6 +509,18 @@ int check_linear_solutions(DATA *data, int printFailingSystems)
   return 0;
 }
 
+/**
+ * @brief Let check_linear_solutions ignore the systems that failed until now.
+ *
+ * @param data    Pointer to data
+ */
+void clearLinearFailures(DATA *data)
+{
+  for (long i = 0; i < data->modelData->nLinearSystems; ++i) {
+    data->simulationInfo->linearSystemData[i].solved = 1;
+  }
+}
+
 /*! \fn check_linear_solution
  *   This function check whether some of linear systems
  *   are failed to solve. If one is failed it returns 1 otherwise 0.

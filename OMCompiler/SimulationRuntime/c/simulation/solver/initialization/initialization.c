@@ -52,6 +52,7 @@
 
 #if defined(OMC_NUM_LINEAR_SYSTEMS) && OMC_NUM_LINEAR_SYSTEMS==0
 #define check_linear_solutions(X,Y) 0
+#define clearLinearFailures(X)
 #define updateStaticDataOfLinearSystems(X,Y)
 #else
 #include "../linearSystem.h"
@@ -60,6 +61,8 @@
 #if defined(OMC_NUM_NONLINEAR_SYSTEMS) && OMC_NUM_NONLINEAR_SYSTEMS==0
 #define check_nonlinear_solutions(X,Y) 0
 #define updateStaticDataOfNonlinearSystems(X,Y)
+#define cleanUpOldValueListAfterEvent(X,Y)
+#define clearNonlinearFailures(X)
 #else
 #include "../nonlinearSystem.h"
 #endif
@@ -67,6 +70,7 @@
 #include "../delay.h"
 #include "../synchronous.h"
 
+#include <float.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <math.h>
@@ -304,6 +308,18 @@ void log_homotopy_lambda_vars(DATA *data, threadData_t *threadData, const char* 
   return;
 }
 
+/* Undo a failed attempt to solve the initial system. */
+static void restartInitialization(DATA *data, threadData_t *threadData)
+{
+  setAllParamsToStart(data->simulationInfo, data->modelData);
+  setAllVarsToStart(data->localData[0], data->simulationInfo, data->modelData);
+  cleanUpOldValueListAfterEvent(data, -DBL_MAX);
+  clearLinearFailures(data);
+  clearNonlinearFailures(data);
+  data->callback->updateBoundParameters(data, threadData);
+  data->callback->updateBoundVariableAttributes(data, threadData);
+}
+
 /*! \fn static int symbolic_initialization(DATA *data, threadData_t *threadData)
  *
  *  \param [ref] [data]
@@ -380,10 +396,7 @@ static int symbolic_initialization(DATA *data, threadData_t *threadData)
       if (!kinsol)
         warningStreamPrint(OMC_LOG_ASSERT, 0, "Failed to solve the initialization problem without homotopy method. If homotopy is available the homotopy method is used now.");
       omc_flag[FLAG_HOMOTOPY_ON_FIRST_TRY] = 1;
-      setAllParamsToStart(data->simulationInfo, data->modelData);
-      setAllVarsToStart(data->localData[0], data->simulationInfo, data->modelData);
-      data->callback->updateBoundParameters(data, threadData);
-      data->callback->updateBoundVariableAttributes(data, threadData);
+      restartInitialization(data, threadData);
     }
   }
 
@@ -437,6 +450,14 @@ static int symbolic_initialization(DATA *data, threadData_t *threadData)
         data->callback->functionInitialEquations(data, threadData);
       }
 
+      /* The solution of each step is the start value of the next one. */
+      success = !OMC_ERROR_RAISED() && check_nonlinear_solutions(data, 0) == 0;
+      OMC_ERROR_CLEAR();
+      if (!success)
+      {
+        infoStreamPrint(OMC_LOG_INIT_HOMOTOPY, 0, "homotopy parameter lambda = %g failed\n---------------------------", lambda);
+        break;
+      }
       infoStreamPrint(OMC_LOG_INIT_HOMOTOPY, 0, "homotopy parameter lambda = %g done\n---------------------------", lambda);
 
 #if !defined(OMC_NO_FILESYSTEM)
@@ -446,20 +467,33 @@ static int symbolic_initialization(DATA *data, threadData_t *threadData)
       }
 #endif
     }
-  if (OMC_ERROR_RAISED()) { OMC_ERROR_CLEAR(); } else { success = 1; }
     data->simulationInfo->skipStartEquations = FALSE;
 
     messageClose(OMC_LOG_INIT_HOMOTOPY);
 
+    if (success)
+    {
+      data->simulationInfo->homotopySteps += init_lambda_steps;
+    }
+    else if (!triedWithoutHomotopy)
+    {
+      /* The simplified problem might be the one without a solution. */
+      warningStreamPrint(OMC_LOG_ASSERT, 0, "Failed to solve the initialization problem with global homotopy with equidistant step size at lambda = %g. Trying without homotopy now.", lambda);
+      restartInitialization(data, threadData);
+      data->simulationInfo->lambda = 1.0;
+      data->callback->functionInitialEquations(data, threadData);
+      success = !OMC_ERROR_RAISED();
+      OMC_ERROR_CLEAR();
+      lambda = 1.0;
+    }
+
     /* Error handling in case an assert was thrown */
     if (!success)
     {
-      errorStreamPrint(OMC_LOG_ASSERT, 0, "Failed to solve the initialization problem with global homotopy with equidistant step size.");
+      errorStreamPrint(OMC_LOG_ASSERT, 0, "Failed to solve the initialization problem with global homotopy with equidistant step size at lambda = %g.", lambda);
       raiseStreamPrint(threadData, "Unable to solve initialization problem.");
       return -1;
     }
-
-    data->simulationInfo->homotopySteps += init_lambda_steps;
   }
 
   /* If there is homotopy in the model and the adaptive global homotopy approach is activated
