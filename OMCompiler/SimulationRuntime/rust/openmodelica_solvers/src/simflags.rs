@@ -1866,6 +1866,13 @@ pub fn set_flags(f: SimFlags) {
     store::set(f);
 }
 
+/// C's `solverInfo->solverNoEquidistantGrid = TRUE`.
+pub fn set_no_equidistant_grid() {
+    let mut f = store::get();
+    f.no_equidistant_grid = true;
+    store::set(f);
+}
+
 pub fn flags() -> SimFlags {
     store::get()
 }

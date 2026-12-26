@@ -18,7 +18,7 @@ use alloc::vec::Vec;
 use super::conf::{CtrlMethod, GbfConf, Interpolation, NlsMethod};
 use super::nls_generic::Starts;
 use super::tableau::{Estimator, GmType, SvpType, Tableau};
-use super::{GB_MINIMAL_STEP_SIZE, Gbode, Solved, ctrl, interp};
+use super::{ActiveStates, GB_MINIMAL_STEP_SIZE, Gbode, Solved, ctrl, interp};
 use crate::gbode::math::{abs, pow, sqrt};
 use crate::omclog;
 use crate::{Ode, Result};
@@ -1058,6 +1058,8 @@ impl Gbode {
                             omclog::g(gbf.step_size, 0, 6),
                         );
                     }
+                    let time = gbf.time + gbf.last_step_size;
+                    self.log_states(time, 1, ActiveStates::Fast);
                     continue;
                 }
                 break;
@@ -1126,6 +1128,7 @@ impl Gbode {
                 let gbf = self.gbf.as_mut().expect("multirate without gbf");
                 gbf.time = event_time;
                 gbf.y_old.copy_from_slice(&y_ev);
+                self.log_states(event_time, 0, ActiveStates::None);
                 return Ok(InnerStep::Event(event_time));
             }
 
@@ -1174,6 +1177,8 @@ impl Gbode {
                         omclog::g(gbf.step_size, 0, 6),
                     );
                 }
+                let time = gbf.time;
+                self.log_states(time, 0, ActiveStates::Fast);
             }
 
             let done = {
