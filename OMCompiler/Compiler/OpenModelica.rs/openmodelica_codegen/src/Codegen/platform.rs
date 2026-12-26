@@ -79,6 +79,15 @@ pub const PLATFORMS: &[Platform] = &[
         library_dirs: &["aarch64-darwin", "darwin64"],
         ext: ".dylib",
     },
+    Platform {
+        fmi: "x86_64-freebsd",
+        fmi2: "x86_64-freebsd",
+        aliases: &["x86_64-unknown-freebsd"],
+        triple: "x86_64-unknown-freebsd",
+        libdir: "x86_64-freebsd",
+        library_dirs: &["x86_64-freebsd"],
+        ext: ".so",
+    },
 ];
 
 /// Whether `name` is a `Resources/Library` directory with the libraries of one platform.

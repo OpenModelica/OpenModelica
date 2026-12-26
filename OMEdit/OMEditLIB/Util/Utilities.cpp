@@ -913,6 +913,7 @@ const QList<Utilities::FmuPlatform>& Utilities::fmuPlatforms()
     {"x86_64-windows", "x86_64-w64-mingw32", "x86_64-windows-msvc"},
     {"x86_64-darwin", "x86_64-apple-darwin", "x86_64-apple-darwin"},
     {"aarch64-darwin", "aarch64-apple-darwin", "aarch64-apple-darwin"},
+    {"x86_64-freebsd", "x86_64-freebsd", "x86_64-freebsd"},
   };
   return platforms;
 }

@@ -569,6 +569,7 @@ pipeline {
               args "--mount type=volume,source=om-thirdparty-downloads,target=/cache/thirdparty " +
                    "--mount type=volume,source=omlibrary-cache,target=/cache/omlibrary " +
                    common.xwinKitArgs() +
+                   common.freebsdSysrootArgs() +
                    "-v /var/lib/jenkins/MacOSX.sdk:/mnt/MacOSX.sdk:ro " +
                    "-v /var/lib/jenkins/gitcache:/var/lib/jenkins/gitcache"
               customWorkspace 'ws/OpenModelica'

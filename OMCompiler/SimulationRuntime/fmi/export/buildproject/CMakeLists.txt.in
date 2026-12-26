@@ -58,6 +58,8 @@ else()
     string(APPEND OM_LIBRARY_ARCH "-windows-msvc")
   elseif(CMAKE_SYSTEM_NAME STREQUAL "Linux")
     string(APPEND OM_LIBRARY_ARCH "-linux-gnu")
+  elseif(CMAKE_SYSTEM_NAME STREQUAL "FreeBSD")
+    string(APPEND OM_LIBRARY_ARCH "-freebsd")
   endif()
 endif()
 # --simCodeTarget=C+Rust: the sources under simulation/ and external_solvers/ are
@@ -238,6 +240,8 @@ elseif(${CMAKE_SYSTEM_NAME} STREQUAL "Linux")
   set(FMU_TARGET_SYSTEM_NAME "linux")
 elseif(${CMAKE_SYSTEM_NAME} STREQUAL "Darwin")
   set(FMU_TARGET_SYSTEM_NAME "darwin")
+elseif(${CMAKE_SYSTEM_NAME} STREQUAL "FreeBSD")
+  set(FMU_TARGET_SYSTEM_NAME "freebsd")
 else()
   message(FATAL_ERROR "Unknown target system: ${CMAKE_SYSTEM_NAME}")
 endif()
@@ -278,6 +282,9 @@ elseif(FMU_TARGET_ARCH STREQUAL "arm" AND FMU_TARGET_SYSTEM_NAME STREQUAL "linux
 elseif(CMAKE_CROSSCOMPILING AND FMU_TARGET_ARCH STREQUAL "aarch64" AND NOT FMU_TARGET_SYSTEM_NAME STREQUAL "win")
   # As omc names it, so that it does not replace the x86_64 binary.
   set(FMU_TARGET_PLATFORM "aarch64-${FMU_TARGET_SYSTEM_NAME}")
+elseif(FMU_TARGET_SYSTEM_NAME STREQUAL "freebsd")
+  # FMI 2.0 has no name for it.
+  set(FMU_TARGET_PLATFORM "${FMU_TARGET_ARCH}-freebsd")
 elseif(${CMAKE_SIZEOF_VOID_P} EQUAL 8)
   set(FMU_TARGET_PLATFORM "${FMU_TARGET_SYSTEM_NAME}64")
 else()
@@ -536,7 +543,7 @@ endif()
 # Directory names Modelica libraries use for platform specific binaries, both the
 # "{os}{bitness}" (win64) and the "{architecture}-{os}" (x86_64-windows) flavour.
 set(OM_LIBRARY_PLATFORM_DIR_REGEX
-    "^((win|linux|darwin)(32|64)|(x86_64|amd64|i386|i686|aarch64|arm)-(windows|linux|darwin))$")
+    "^((win|linux|darwin)(32|64)|(x86_64|amd64|i386|i686|aarch64|arm)-(windows|linux|darwin|freebsd))$")
 
 # The external library directories below were resolved for the platform the FMU
 # sources were generated on. When cross compiling we have to look into the

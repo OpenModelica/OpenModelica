@@ -137,13 +137,17 @@ def copy_path(src_root, rel, dst_root):
             shutil.copy2(src, dst)
 
 
+# The FMU libraries of FreeBSD are in every distribution.
+ELFOSABI_FREEBSD = 9
+
+
 def elf_machine(path):
     try:
         with open(path, 'rb') as f:
             head = f.read(20)
     except OSError:
         return None
-    if len(head) < 20 or head[:4] != b'\x7fELF':
+    if len(head) < 20 or head[:4] != b'\x7fELF' or head[7] == ELFOSABI_FREEBSD:
         return None
     return int.from_bytes(head[18:20], 'little')
 
