@@ -23,6 +23,28 @@ list(P);
 setElementAnnotation(Missing, $Code((Inline = true)));
 setElementAnnotation(P.Missing, $Code((Inline = true)));
 
+// The annotation of a constraining clause belongs to the whole element.
+loadString("
+  package Q
+    model A
+    end A;
+    model B
+      extends A;
+    end B;
+    model C
+      replaceable B b1 constrainedby A annotation(Placement(visible = true));
+      replaceable B b2 annotation(Placement(visible = true)) constrainedby A;
+      replaceable B b3 annotation(Evaluate = true) constrainedby A \"b3\" annotation(Placement(visible = true));
+      replaceable model M = B constrainedby A annotation(choicesAllMatching = true);
+    end C;
+  end Q;
+");
+setElementAnnotation(Q.C.b1, $Code((Placement(visible = false))));
+setElementAnnotation(Q.C.b2, $Code((Placement(visible = false))));
+setElementAnnotation(Q.C.b3, $Code((Placement(visible = false))));
+setElementAnnotation(Q.C.M, $Code((choicesAllMatching = false)));
+list(Q.C);
+
 // Result:
 // true
 // true
@@ -72,4 +94,19 @@ setElementAnnotation(P.Missing, $Code((Inline = true)));
 // end P;"
 // false
 // false
+// true
+// true
+// true
+// true
+// true
+// "model C
+//   replaceable B b1 constrainedby A annotation(
+//      Placement(visible = false));
+//   replaceable B b2 annotation(
+//     Placement(visible = false)) constrainedby A;
+//   replaceable B b3 constrainedby A \"b3\" annotation(
+//      Placement(visible = false));
+//   replaceable model M = B constrainedby A annotation(
+//      choicesAllMatching = false);
+// end C;"
 // endResult
