@@ -2847,7 +2847,7 @@ algorithm
     // Algorithm for single variable.
     case BackendDAE.ALGORITHM(alg=alg, source=source, expand=crefExpand, attr=eqAttr)
       algorithm
-        varOutput::{} := CheckModel.checkAndGetAlgorithmOutputs(alg, source, crefExpand);
+        varOutput::{} := CheckModel.algorithmOutputs(alg, crefExpand);
         // The output variable of the algorithm must be the variable solved
         // for, otherwise we need to solve an inverse problem of an algorithm
         // section.
@@ -3578,7 +3578,7 @@ algorithm
         then fail();
 
         case BackendDAE.ALGORITHM(alg=DAE.ALGORITHM_STMTS(algStatements), source=source, expand=crefExpand, attr=eqAttr) algorithm
-          crefs := CheckModel.checkAndGetAlgorithmOutputs(DAE.ALGORITHM_STMTS(algStatements), source, crefExpand);
+          crefs := CheckModel.algorithmOutputs(DAE.ALGORITHM_STMTS(algStatements), crefExpand);
           // BackendDump.debugStrCrefLstStr(("Crefs : ", crefs, ", ", "\n"));
           (crefstmp, repl) := createTmpCrefs(crefs, eq_idx, {}, BackendVarTransform.emptyReplacements());
           // BackendDump.debugStrCrefLstStr(("Crefs : ", crefstmp, ", ", "\n"));
@@ -6635,16 +6635,16 @@ algorithm
       constant Boolean debug = false;
 
     // normal call
-    case (BackendDAE.ALGORITHM(alg=alg, source = source, expand=crefExpand, attr=eqAttr)::_, false) algorithm
+    case (BackendDAE.ALGORITHM(alg=alg, expand=crefExpand, attr=eqAttr)::_, false) algorithm
       solvedVars := List.map(vars, BackendVariable.varCref);
-      true := CheckModel.isCrefListAlgorithmOutput(solvedVars, alg, source, crefExpand);
+      true := CheckModel.isCrefListAlgorithmOutput(solvedVars, alg, crefExpand);
       DAE.ALGORITHM_STMTS(algStatements) := BackendDAEUtil.collateAlgorithm(alg, NONE());
     then ({SimCode.SES_ALGORITHM(iuniqueEqIndex, algStatements, eqAttr)}, iuniqueEqIndex+1);
 
     // remove discrete Vars
-    case (BackendDAE.ALGORITHM(alg=alg, source=source, expand=crefExpand, attr=eqAttr)::_, true) algorithm
+    case (BackendDAE.ALGORITHM(alg=alg, expand=crefExpand, attr=eqAttr)::_, true) algorithm
       solvedVars := List.map(vars, BackendVariable.varCref);
-      true := CheckModel.isCrefListAlgorithmOutput(solvedVars, alg, source, crefExpand);
+      true := CheckModel.isCrefListAlgorithmOutput(solvedVars, alg, crefExpand);
       DAE.ALGORITHM_STMTS(algStatements) := BackendDAEUtil.collateAlgorithm(alg, NONE());
       algStatements := BackendDAEUtil.removeDiscreteAssignments(algStatements, BackendVariable.listVar1(vars));
     then ({SimCode.SES_ALGORITHM(iuniqueEqIndex, algStatements, eqAttr)}, iuniqueEqIndex+1);
@@ -6669,7 +6669,7 @@ algorithm
       if debug then BackendDump.debugStrCrefLstStr("solvedVars : ", solvedVars, ", ", "\n"); end if;
 
       // get and expand all other variables
-      algOutVars := CheckModel.checkAndGetAlgorithmOutputs(alg, source, crefExpand);
+      algOutVars := CheckModel.algorithmOutputs(alg, crefExpand);
       algOutVars := List.unionList(List.map1(algOutVars, ComponentReference.expandCref, true));
 
       // the remaining quantity of all out vars to the solved vars
@@ -6710,7 +6710,7 @@ algorithm
     // Error message, inverse algorithms cannot be solved for discrete variables
     case (BackendDAE.ALGORITHM(alg=alg, source=source, expand=crefExpand)::_, _) algorithm
       solvedVars := List.map(vars, BackendVariable.varCref);
-      false := CheckModel.isCrefListAlgorithmOutput(solvedVars, alg, source, crefExpand);
+      false := CheckModel.isCrefListAlgorithmOutput(solvedVars, alg, crefExpand);
 
       crefsStr := ComponentReferenceBasics.printComponentRefListStr(solvedVars);
       algStr :=  DAEDump.dumpAlgorithmsStr({DAE.ALGORITHM(alg, source)});

@@ -3631,7 +3631,7 @@ algorithm
 
     case DAE.ALGORITHM(algorithm_=alg, source=source) algorithm
       // calculate the size of the algorithm by collecting the left hand sites of the statemens
-      crefLst := CheckModel.checkAndGetAlgorithmOutputs(alg, source, inCrefExpansion);
+      crefLst := CheckModel.algorithmOutputs(alg, inCrefExpansion);
       size := listLength(crefLst);
       if inInitialization then
         ieqns := BackendDAE.ALGORITHM(size, alg, source, inCrefExpansion, eqAttributes) :: inIEquations;
@@ -3651,7 +3651,7 @@ algorithm
 
     case DAE.INITIALALGORITHM(algorithm_=alg, source=source) algorithm
       // calculate the size of the algorithm by collecting the left hand sites of the statemens
-      crefLst := CheckModel.checkAndGetAlgorithmOutputs(alg, source, inCrefExpansion);
+      crefLst := CheckModel.algorithmOutputs(alg, inCrefExpansion);
       size := listLength(crefLst);
     then (inEquations, inREquations, BackendDAE.ALGORITHM(size, alg, source, inCrefExpansion, eqAttributes)::inIEquations);
 

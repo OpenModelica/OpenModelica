@@ -50,61 +50,23 @@ protected
   import DAEDump;
   import DAEUtil;
   import Debug;
-  import Error;
   import Expression;
   import Flags;
   import List;
-  import PrefixUtil;
   import UnorderedSet;
-
-public function checkAndGetAlgorithmOutputs
-"mahge:
-counts the ouputs of algorithms depending on where the
-section came from. If the algorithm section came from a scalar
-component the it is counted acorrding to the inCrefExpansionRule.
-However in some cases where algorithms come from a member of an array
-of components expanding arrays and counting them as full in every
-algorithm secion will cause duplicate countings.
-See spec 3.3 Modelica spec 3.3 rev 11.1.2 and ticket 2452
-"
-  input DAE.Algorithm inAlgorithm;
-  input DAE.ElementSource inSource;
-  input DAE.Expand inCrefExpansionRule;
-  output list<DAE.ComponentRef> outCrefLst;
-algorithm
-  outCrefLst := matchcontinue inSource
-    local
-
-    case DAE.SOURCE(instance = DAE.NOCOMPPRE())
-      then algorithmOutputs(inAlgorithm, inCrefExpansionRule);
-
-    // the algorithm came from a component that is member of an array or not
-    case DAE.SOURCE()
-      then
-        if PrefixUtil.hasSubs(inSource.instance)
-        then algorithmOutputs(inAlgorithm, DAE.NOT_EXPAND())
-        else algorithmOutputs(inAlgorithm, inCrefExpansionRule);
-
-    else
-      algorithm
-        Error.addMessage(Error.INTERNAL_ERROR, {"checkAndGetAlgorithmOutputs failed."});
-      then fail();
-  end matchcontinue;
-end checkAndGetAlgorithmOutputs;
 
 public function isCrefListAlgorithmOutput
 "This function verfies if all crefs in crefList are outputs
  of the passed algorithm"
   input list<DAE.ComponentRef> crefList;
   input DAE.Algorithm inAlgorithm;
-  input DAE.ElementSource inSource;
   input DAE.Expand inCrefExpansionRule;
   output Boolean outResult = false;
 protected
   UnorderedSet<DAE.ComponentRef> ht;
   list<DAE.ComponentRef> algOutCrefs;
 algorithm
-  algOutCrefs := checkAndGetAlgorithmOutputs(inAlgorithm, inSource, inCrefExpansionRule);
+  algOutCrefs := algorithmOutputs(inAlgorithm, inCrefExpansionRule);
   ht := UnorderedSet.fromList(algOutCrefs, ComponentReferenceBasics.hashComponentRef,
     ComponentReferenceBasics.crefEqual);
 
@@ -116,7 +78,7 @@ algorithm
   outResult := true;
 end isCrefListAlgorithmOutput;
 
-protected function algorithmOutputs "This function finds the the outputs of an algorithm.
+public function algorithmOutputs "This function finds the the outputs of an algorithm.
   An input is all values that are reffered on the right hand side of any
   statement in the algorithm and an output is a variables belonging to the
   variables that are assigned a value in the algorithm. If a variable is an
@@ -324,7 +286,7 @@ algorithm
     // records are not arays, expand them always
     case (DAE.CREF(componentRef=cr, ty=DAE.T_COMPLEX(complexClassType = ClassInf.RECORD())), _)
       algorithm
-        cr := ComponentReference.crefStripSubs(cr);
+        cr := ComponentReference.crefStripSubsExceptModelSubs(cr);
         UnorderedSet.addList(ComponentReference.expandCref(cr, true), outputs);
       then
         false;

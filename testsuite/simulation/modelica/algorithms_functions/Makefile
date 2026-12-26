@@ -69,6 +69,7 @@ whenFunctionTuple.mos \
 WhenPriority.mos \
 WhenStatement1.mos \
 WhenStatement2.mos \
+AlgorithmOutputsInArray.mos \
 WhenStatement3.mos \
 whenstatements.mos \
 AlgorithmArrayAlias.mos \
