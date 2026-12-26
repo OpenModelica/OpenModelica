@@ -2260,6 +2260,10 @@ algorithm
       case BackendDAE.EVENT_INFO(zeroCrossings=zeroCrossingsSet, relations=de_relations, samples=sampleZCSet)
       then (ZeroCrossings.toList(zeroCrossingsSet), ZeroCrossings.toList(de_relations), ZeroCrossings.toList(sampleZCSet));
     end match;
+    // The C++ runtime needs relations.
+    if Config.simCodeTarget() == "Cpp" then
+      zeroCrossings := listAppend(relations, sampleZC);
+    end if;
 
     // initialization stuff
     // ********************
