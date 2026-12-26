@@ -2053,7 +2053,7 @@ impl SimMeta {
         keep
     }
 
-    /// C's result-file resolution (`simulation_runtime.cpp`): `-r` outright, else
+    /// C's result-file resolution (`simulation_runtime.c`): `-r` outright, else
     /// `<prefix>_res.<format>` under `-outputPath`. What a driver that writes the
     /// file itself names it, and what `+profiling` reports as `outputFilename`.
     pub fn result_file(&self) -> String {

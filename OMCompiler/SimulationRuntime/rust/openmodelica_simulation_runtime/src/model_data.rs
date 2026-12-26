@@ -953,7 +953,7 @@ fn read_alias(out: *mut DATA_ALIAS, vars: &[Option<XmlVar>], count: usize, maps:
     }
 }
 
-/// C's `initializeOutputFilter` (`simulation_runtime.cpp`): `variableFilter` as a
+/// C's `initializeOutputFilter` (`simulation_runtime.c`): `variableFilter` as a
 /// POSIX extended regex over every result name, on top of the protected/hidden
 /// verdicts `read_variables` left. An alias that matches keeps the variable it
 /// names; a parameter alias only where the format writes parameters cheaply
