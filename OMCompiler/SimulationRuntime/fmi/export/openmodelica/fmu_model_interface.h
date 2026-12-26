@@ -185,12 +185,13 @@ typedef ModelInstance* fmiXComponent;
 
 typedef struct {
   ModelState mode;
+  EventInfo eventInfo;
   RINGBUFFER* simulationData;
   modelica_real* realParameter;
   modelica_integer* integerParameter;
   modelica_boolean* booleanParameter;
   modelica_string* stringParameter;
-  /* delay() and spatialDistribution() histories, see delayStateWords */
+  /* state of the events and histories of delay() and spatialDistribution(), see eventStateWords */
   double* history;
   size_t nHistory;
 } INTERNAL_FMU_STATE;

@@ -10,6 +10,7 @@ FmuAssertSolverRetry.mos \
 FmuEquationAssertLog.mos \
 FmuExitInitAssert.mos \
 FmuMatV7Table.mos \
+FmuStateEvents.mos \
 FmuZlibLinkOrder.mos \
 FmuInputsMixedTypes.mos \
 FmuNlsNanInput.mos \
@@ -55,6 +56,7 @@ FmuNlsSameTime.py \
 FmuSetDebugLogging.py \
 FmuResetCvode.py \
 FmuStartEventError.py \
+FmuStateEvents.py \
 FmuStepPastStopTime.py \
 FmuThreadCalls.py \
 FmuZlibLinkOrder-f.c \

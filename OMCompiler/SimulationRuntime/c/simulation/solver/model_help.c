@@ -1058,6 +1058,140 @@ void restoreOldValues(DATA *data)
 #endif
 }
 
+/* Copies between the words of an FMU state and the data of the simulation. */
+typedef struct {
+  double *out;
+  const double *in;
+  size_t k;
+} STATE_WORDS;
+
+static void copyWord(STATE_WORDS *s, void *value, size_t size)
+{
+  if (s->out) {
+    s->out[s->k] = 0;
+    memcpy(&s->out[s->k], value, size);
+  } else if (s->in) {
+    memcpy(value, &s->in[s->k], size);
+  }
+  s->k++;
+}
+
+#define COPY_WORD(s, x) copyWord(s, &(x), sizeof(x))
+
+static void copyClockStats(STATE_WORDS *s, CLOCK_STATS *stats)
+{
+  COPY_WORD(s, stats->previousInterval);
+  COPY_WORD(s, stats->count);
+  COPY_WORD(s, stats->lastActivationTime);
+}
+
+static void copyEventState(DATA *data, STATE_WORDS *s)
+{
+  MODEL_DATA *mData = data->modelData;
+  SIMULATION_INFO *sInfo = data->simulationInfo;
+  long i, j;
+
+  for (i = 0; i < mData->nVariablesReal; i++) COPY_WORD(s, sInfo->realVarsPre[i]);
+  for (i = 0; i < mData->nVariablesInteger; i++) COPY_WORD(s, sInfo->integerVarsPre[i]);
+  for (i = 0; i < mData->nVariablesBoolean; i++) COPY_WORD(s, sInfo->booleanVarsPre[i]);
+  for (i = 0; i < mData->nRelations; i++) {
+    COPY_WORD(s, sInfo->relations[i]);
+    COPY_WORD(s, sInfo->relationsPre[i]);
+    COPY_WORD(s, sInfo->storedRelations[i]);
+  }
+  for (i = 0; i < mData->nZeroCrossings; i++) {
+    COPY_WORD(s, sInfo->zeroCrossings[i]);
+    COPY_WORD(s, sInfo->zeroCrossingsPre[i]);
+  }
+  for (i = 0; i < mData->nMathEvents; i++) COPY_WORD(s, sInfo->mathEventsValuePre[i]);
+
+  COPY_WORD(s, sInfo->nextSampleEvent);
+  for (i = 0; i < mData->nSamples; i++) {
+    COPY_WORD(s, mData->samplesInfo[i].start);
+    COPY_WORD(s, mData->samplesInfo[i].interval);
+    COPY_WORD(s, sInfo->nextSampleTimes[i]);
+    COPY_WORD(s, sInfo->samples[i]);
+  }
+  for (i = 0; i < mData->nBaseClocks; i++) {
+    BASECLOCK_DATA *clock = &sInfo->baseClocks[i];
+    COPY_WORD(s, clock->intervalCounter);
+    COPY_WORD(s, clock->interval);
+    copyClockStats(s, &clock->stats);
+    for (j = 0; j < clock->nSubClocks; j++) {
+      copyClockStats(s, &clock->subClocks[j].stats);
+    }
+  }
+}
+
+/**
+ * @brief Write the state of the events: pre values, relations, zero crossings, sample times and clocks.
+ *
+ * @param data    Runtime data struct.
+ * @param out     Array for the words, NULL to only count them.
+ * @return        Number of words.
+ */
+size_t eventStateWords(DATA *data, double *out)
+{
+  LIST *timers = data->simulationInfo->intvlTimers;
+  STATE_WORDS s = {out, NULL, 0};
+  LIST_NODE *it;
+
+  copyEventState(data, &s);
+  if (out) out[s.k] = timers ? listLen(timers) : 0;
+  s.k++;
+  for (it = timers ? listFirstNode(timers) : NULL; it; it = listNextNode(it)) {
+    SYNC_TIMER timer = *(SYNC_TIMER*) listNodeData(it);
+    COPY_WORD(&s, timer.base_idx);
+    COPY_WORD(&s, timer.sub_idx);
+    COPY_WORD(&s, timer.type);
+    COPY_WORD(&s, timer.activationTime);
+  }
+  return s.k;
+}
+
+/**
+ * @brief Inverse of eventStateWords. The variables have to be restored before.
+ *
+ * @param data    Runtime data struct.
+ * @param w       Words eventStateWords wrote.
+ * @param len     Number of words available.
+ * @param apply   0 to only check the words.
+ * @return        Number of words read, or -1 if they are not what eventStateWords wrote.
+ */
+long setEventStateWords(DATA *data, const double *w, size_t len, int apply)
+{
+  LIST *timers = data->simulationInfo->intvlTimers;
+  STATE_WORDS s = {NULL, NULL, 0};
+  size_t i, nTimers;
+
+  copyEventState(data, &s);
+  if (s.k >= len || !(w[s.k] >= 0 && w[s.k] <= (len - s.k - 1) / 4)) return -1;
+  nTimers = (size_t) w[s.k];
+  if (nTimers > 0 && !timers) return -1;
+  if (!apply) return (long) (s.k + 1 + 4*nTimers);
+
+  s.in = w;
+  s.k = 0;
+  copyEventState(data, &s);
+  s.k++;
+  if (timers) listClear(timers);
+  for (i = 0; i < nTimers; i++) {
+    SYNC_TIMER timer;
+    COPY_WORD(&s, timer.base_idx);
+    COPY_WORD(&s, timer.sub_idx);
+    COPY_WORD(&s, timer.type);
+    COPY_WORD(&s, timer.activationTime);
+    listPushBack(timers, &timer);
+  }
+#if !defined(OMC_NVAR_STRING) || OMC_NVAR_STRING>0
+  omc_string_slots_store(data->simulationInfo->stringVarsPre, data->localData[0]->stringVars, data->modelData->nVariablesString);
+#endif
+#if !defined(OMC_NUM_NONLINEAR_SYSTEMS) || OMC_NUM_NONLINEAR_SYSTEMS>0
+  cleanUpOldValueListAfterEvent(data, data->localData[0]->timeValue);
+#endif
+  return (long) s.k;
+}
+
 /*! \fn storePreValues
  *
  *  This function copies all the values into their pre-values.
