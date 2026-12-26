@@ -1175,9 +1175,16 @@ static void applyTunableParameters(ModelInstance *comp)
   }
 }
 
+/* In Continuous-Time Mode, the importer can evaluate the model again at another
+ * point, e.g. with a smaller step. */
+static fmiXStatus evaluationErrorStatus(const ModelInstance* comp)
+{
+  return comp->state == model_state_me_continuous_time_mode ? fmiXDiscard : fmiXError;
+}
+
 static fmiXStatus spatialHistoryError(ModelInstance* comp, const char* func)
 {
-  fmiXStatus status = comp->state == model_state_me_continuous_time_mode ? fmiXDiscard : fmiXError;
+  fmiXStatus status = evaluationErrorStatus(comp);
   FILTERED_LOG(comp, status, LOG_FMIX_CALL, "%s: spatialDistribution transport history exhausted at time %.15g; use smaller integration steps.",
                func, comp->fmuData->localData[0]->timeValue)
   return status;
@@ -1551,9 +1558,8 @@ update_cleanup:
     if (!success)
     {
       if (spatialDistributionNeedsHistory(comp->fmuData, FALSE)) return spatialHistoryError(comp, func);
-      FILTERED_LOG(comp, fmiXError, LOG_FMIX_CALL, "%s: terminated by an assertion.", func)
-      // TODO: Check if fmiXError or fmiXDiscard should be returned
-      return fmiXError;
+      FILTERED_LOG(comp, evaluationErrorStatus(comp), LOG_FMIX_CALL, "%s: terminated by an assertion.", func)
+      return evaluationErrorStatus(comp);
     }
   }
 
@@ -3322,7 +3328,7 @@ fmiXStatus FMIX(SetContinuousStates)(fmiXComponent c, const fmiXReal x[], size_t
 
 fmiXStatus internalGetDerivatives(fmiXComponent c, const char *func, fmiXReal derivatives[], size_t nx)
 {
-  int i, done=0;
+  int i, done=0, finite=1;
   ModelInstance* comp = (ModelInstance *)c;
   threadData_t *threadData = comp->threadData;
   if (invalidNumber(comp, func, "nx", nx, NUMBER_OF_STATES))
@@ -3346,6 +3352,7 @@ fmiXStatus internalGetDerivatives(fmiXComponent c, const char *func, fmiXReal de
     for (i = 0; i < nx; i++) {
       fmiXValueReference vr = omc_fmu_model.vrStatesDerivatives[i];
       derivatives[i] = getReal(comp, vr);
+      finite = finite && isfinite(derivatives[i]);
       FILTERED_LOG(comp, fmiXOK, LOG_FMIX_CALL, "%s: #r%u# = %.16g", func, vr, derivatives[i])
     }
 
@@ -3354,12 +3361,16 @@ fmiXStatus internalGetDerivatives(fmiXComponent c, const char *func, fmiXReal de
 
   releaseAsserts(comp);
 
+  if (done && !finite && comp->state == model_state_me_continuous_time_mode) {
+    FILTERED_LOG(comp, fmiXDiscard, LOG_FMIX_CALL, "%s: a derivative is not finite.", func)
+    return fmiXDiscard;
+  }
   if (done) {
     return fmiXOK;
   }
   if (spatialDistributionNeedsHistory(comp->fmuData, FALSE)) return spatialHistoryError(comp, func);
-  FILTERED_LOG(comp, fmiXError, LOG_FMIX_CALL, "%s: terminated by an assertion.", func)
-  return fmiXError;
+  FILTERED_LOG(comp, evaluationErrorStatus(comp), LOG_FMIX_CALL, "%s: terminated by an assertion.", func)
+  return evaluationErrorStatus(comp);
 }
 
 fmiXStatus FMIX(GetDerivatives)(fmiXComponent c, fmiXReal derivatives[], size_t nx)
@@ -3407,8 +3418,8 @@ fmiXStatus internalGetEventIndicators(fmiXComponent c, const char *func, fmiXRea
     return fmiXOK;
   }
   if (spatialDistributionNeedsHistory(comp->fmuData, FALSE)) return spatialHistoryError(comp, func);
-  FILTERED_LOG(comp, fmiXOK, LOG_FMIX_CALL, "%s: terminated by an assertion.", func)
-  return fmiXError;
+  FILTERED_LOG(comp, evaluationErrorStatus(comp), LOG_FMIX_CALL, "%s: terminated by an assertion.", func)
+  return evaluationErrorStatus(comp);
 }
 
 fmiXStatus FMIX(GetEventIndicators)(fmiXComponent c, fmiXReal eventIndicators[], size_t nx)

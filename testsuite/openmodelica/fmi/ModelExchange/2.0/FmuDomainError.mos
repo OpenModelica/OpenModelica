@@ -1,0 +1,45 @@
+// name:     FmuDomainError
+// keywords: FMI 2.0 export assert domain fmi2Discard
+// status:   correct
+// teardown_command: rm -rf FmuDomainError.fmu FmuDomainError.log FmuDomainError_* FmuDomainError.fmutmp index.html
+//
+// FMI 2.0.4, section 2.1.3: a function returns fmi2Discard if the evaluation
+// fails, for example outside of the domain of a function. The importer can
+// then try a smaller step. #15717
+
+loadString("
+model FmuDomainError
+  function lg
+    input Real u;
+    output Real r;
+  algorithm
+    assert(u > 0, \"u must be positive\");
+    r := log(u);
+    annotation(Inline=false);
+  end lg;
+  Real x(start = 0, fixed = true);
+  output Real y = lg(3 - x);
+equation
+  der(x) = sqrt(1.5 - x);
+end FmuDomainError;
+"); getErrorString();
+buildModelFMU(FmuDomainError, version = "2.0", fmuType = "me"); getErrorString();
+system("\"" + (if getEnvironmentVar("FMPY_TOOL") == "" then "python3" else getEnvironmentVar("FMPY_TOOL")) + "\" FmuDomainError.py FmuDomainError.fmu FmuDomainError_out.txt > FmuDomainError.log 2>&1"); getErrorString();
+readFile("FmuDomainError_out.txt"); getErrorString();
+
+// Result:
+// true
+// ""
+// "FmuDomainError.fmu"
+// "Notification: Building FMU for platform 'static' (1/1).
+// Notification: Finished FMU for platform 'static' (1/1).
+// "
+// 0
+// ""
+// "x = 0.5: fmi2GetDerivatives OK 1.0000, fmi2GetReal OK 0.9163
+// x = 2: fmi2GetDerivatives Discard, fmi2GetReal OK 0.0000
+// x = 5: fmi2GetDerivatives Discard, fmi2GetReal Discard
+// x = 0.5: fmi2GetDerivatives OK 1.0000, fmi2GetReal OK 0.9163
+// "
+// ""
+// endResult
