@@ -597,15 +597,7 @@ void SimulationOutputWidget::runWasmJitSimulation(const QString &simulationParam
     writeSimulationOutput(messages.mid(xmlStart), StringHandler::Unknown, false);
   } else if (!messages.trimmed().isEmpty()) {
     // A run that failed before the runtime took -logFormat=xml logs plain text.
-    // Write each log line as its own message: writeSimulationOutput wraps the text
-    // in a <message text="…"/> element, and XML attribute-value normalization would
-    // otherwise collapse the embedded newlines of a multi-line blob into spaces.
-    const QStringList lines = messages.split('\n');
-    for (const QString &line : lines) {
-      if (!line.trimmed().isEmpty()) {
-        writeSimulationOutput(line, ok ? StringHandler::Unknown : StringHandler::Error, true);
-      }
-    }
+    writeSimulationOutput(messages.trimmed(), ok ? StringHandler::Unknown : StringHandler::Error, true);
   } else if (!ok) {
     writeSimulationOutput(tr("Simulation of %1 failed.").arg(mSimulationOptions.getClassName()), StringHandler::Error, true);
   }
@@ -1130,7 +1122,11 @@ void SimulationOutputWidget::deleteIntermediateCompilationFiles(bool force)
 void SimulationOutputWidget::writeSimulationOutput(QString output, StringHandler::SimulationMessageType type, bool textFormat)
 {
   if (textFormat) {
-    QString escaped = QString(output).toHtmlEscaped();
+    if (output.endsWith('\n')) {
+      output.chop(1);
+    }
+    // A line break in an attribute is read as a space.
+    QString escaped = output.toHtmlEscaped().replace("\n", "&#10;");
     output = QString("<message stream=\"stdout\" type=\"%1\" text=\"%2\" />")
         .arg(StringHandler::getSimulationMessageTypeString(type))
         .arg(escaped);

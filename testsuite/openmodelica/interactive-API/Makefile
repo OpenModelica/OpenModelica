@@ -248,6 +248,7 @@ variables.mos \
 VendorAnnotation.mos \
 TestSpace.mos \
 Issue14178.mos \
+XmlLogLineBreaks.mos \
 Issue16096.mos \
 Issue17654.mos
 

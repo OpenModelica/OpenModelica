@@ -1514,6 +1514,8 @@ static void appendEscapedXMLTCP(const char *msg)
       appendXMLTCP("&gt;");
     } else if (*msg == '"') {
       appendXMLTCP("&quot;");
+    } else if (*msg == '\n') {
+      appendXMLTCP("&#10;"); /* a reader of XML changes a line break in an attribute to a space */
     } else {
       const char text[2] = {*msg, '\0'};
       appendXMLTCP(text);
@@ -1588,6 +1590,7 @@ static void printEscapedXML(const char *msg)
     else if (*msg == '<') fputs("&lt;", stdout);
     else if (*msg == '>') fputs("&gt;", stdout);
     else if (*msg == '"') fputs("&quot;", stdout);
+    else if (*msg == '\n') fputs("&#10;", stdout);
     else fputc(*msg, stdout);
     msg++;
   }
