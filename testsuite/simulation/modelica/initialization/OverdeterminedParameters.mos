@@ -1,0 +1,89 @@
+// name: OverdeterminedParameters
+// keywords: initialization, initial equation, parameter
+// status: correct
+// teardown_command: rm -rf ParameterStart* ParameterBinding* ParameterInOde* ParameterConsistent* *.log
+//
+// Initial equations that have only known parameters are checked, too.
+
+loadString("
+model ParameterStart
+  parameter Real a(start = 0);
+initial equation
+  a = 1;
+end ParameterStart;
+
+model ParameterBinding
+  parameter Real a = 0, b = 2;
+initial equation
+  2*a = b;
+end ParameterBinding;
+
+model ParameterInOde
+  parameter Real a = 0;
+  Real x(start = 1, fixed = true);
+equation
+  der(x) = a;
+initial equation
+  a = 1;
+end ParameterInOde;
+
+model ParameterConsistent
+  parameter Real a = 1, b = 2;
+  Real x(start = 1, fixed = true);
+equation
+  der(x) = a;
+initial equation
+  2*a = b;
+end ParameterConsistent;
+"); getErrorString();
+simulate(ParameterStart); getErrorString();
+simulate(ParameterBinding); getErrorString();
+simulate(ParameterInOde); getErrorString();
+simulate(ParameterConsistent); getErrorString();
+// Result:
+// true
+// ""
+// record SimulationResult
+//     resultFile = "",
+//     simulationOptions = "startTime = 0.0, stopTime = 1.0, numberOfIntervals = 500, tolerance = 1e-6, method = 'auto', fileNamePrefix = 'ParameterStart', options = '', outputFormat = 'mat', variableFilter = '.*', cflags = '', simflags = ''",
+//     messages = "Simulation execution failed for model: ParameterStart
+// LOG_INIT          | error   | The initialization problem is inconsistent due to the following equation: 0 != 1 = 1.0 - a
+// LOG_STDOUT        | warning | Error in initialization. Storing results and exiting.
+// |                 | |       | Use -lv=LOG_INIT -w for more information.
+// "
+// end SimulationResult;
+// "[<interactive>:3:3-3:30:writable] Warning: Parameter a has no value, and is fixed during initialization (fixed=true), using available start value (start=0) as default value.
+// Warning: The initial conditions are over specified. For more information set -d=initialization. In OMEdit Tools->Options->Simulation->Show additional information from the initialization process, in OMNotebook call setCommandLineOptions(\"-d=initialization\").
+// "
+// record SimulationResult
+//     resultFile = "",
+//     simulationOptions = "startTime = 0.0, stopTime = 1.0, numberOfIntervals = 500, tolerance = 1e-6, method = 'auto', fileNamePrefix = 'ParameterBinding', options = '', outputFormat = 'mat', variableFilter = '.*', cflags = '', simflags = ''",
+//     messages = "Simulation execution failed for model: ParameterBinding
+// LOG_INIT          | error   | The initialization problem is inconsistent due to the following equation: 0 != 2 = b + (-2.0) * a
+// LOG_STDOUT        | warning | Error in initialization. Storing results and exiting.
+// |                 | |       | Use -lv=LOG_INIT -w for more information.
+// "
+// end SimulationResult;
+// "Warning: The initial conditions are over specified. For more information set -d=initialization. In OMEdit Tools->Options->Simulation->Show additional information from the initialization process, in OMNotebook call setCommandLineOptions(\"-d=initialization\").
+// "
+// record SimulationResult
+//     resultFile = "",
+//     simulationOptions = "startTime = 0.0, stopTime = 1.0, numberOfIntervals = 500, tolerance = 1e-6, method = 'auto', fileNamePrefix = 'ParameterInOde', options = '', outputFormat = 'mat', variableFilter = '.*', cflags = '', simflags = ''",
+//     messages = "Simulation execution failed for model: ParameterInOde
+// LOG_INIT          | error   | The initialization problem is inconsistent due to the following equation: 0 != 1 = 1.0 - a
+// LOG_STDOUT        | warning | Error in initialization. Storing results and exiting.
+// |                 | |       | Use -lv=LOG_INIT -w for more information.
+// "
+// end SimulationResult;
+// "Warning: The initial conditions are over specified. For more information set -d=initialization. In OMEdit Tools->Options->Simulation->Show additional information from the initialization process, in OMNotebook call setCommandLineOptions(\"-d=initialization\").
+// "
+// record SimulationResult
+//     resultFile = "ParameterConsistent_res.mat",
+//     simulationOptions = "startTime = 0.0, stopTime = 1.0, numberOfIntervals = 500, tolerance = 1e-6, method = 'auto', fileNamePrefix = 'ParameterConsistent', options = '', outputFormat = 'mat', variableFilter = '.*', cflags = '', simflags = ''",
+//     messages = "LOG_SUCCESS       | info    | The initialization finished successfully without homotopy method.
+// LOG_SUCCESS       | info    | The simulation finished successfully.
+// "
+// end SimulationResult;
+// "Warning: The initial conditions are over specified. For more information set -d=initialization. In OMEdit Tools->Options->Simulation->Show additional information from the initialization process, in OMNotebook call setCommandLineOptions(\"-d=initialization\").
+// "
+// endResult

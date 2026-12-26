@@ -54,6 +54,7 @@ initial_equation.mos \
 InitialArrayEquationRows.mos \
 InitialBindingPriority.mos \
 OverrideAliasStart.mos \
+OverdeterminedParameters.mos \
 parameters.mos \
 parameterWithoutBinding.mos \
 pre1.mos \
