@@ -768,12 +768,47 @@ static hash_string_string* parseOverrides(const char *override, const char *over
 }
 
 /**
+ * @brief The number of an -override value: the value itself, or the position
+ * of an enumeration literal, with or without the name of its type. NULL if the
+ * value is not valid.
+ */
+static const char* overrideNumber(const omc_init_bin *bin, const omc_init_bin_variable *v, const char *value)
+{
+  const size_t n = strlen(value);
+  size_t i, k;
+  char *end;
+
+  if ((v->flags & OMC_INIT_BIN_ARRAY) || (v->baseType != OMC_INIT_BIN_REAL && v->baseType != OMC_INIT_BIN_INTEGER && v->baseType != OMC_INIT_BIN_ENUMERATION)) {
+    return value;
+  }
+  for (i = 0; v->baseType == OMC_INIT_BIN_ENUMERATION && i < bin->numEnumerations; i++) {
+    const omc_init_bin_enumeration *e = &bin->enumerations[i];
+    for (k = 0; 0 == strcmp(e->name, v->declaredType) && k < e->numLiterals; k++) {
+      const char *literal = omc_init_bin_literal(bin, e->firstLiteral + k);
+      const size_t m = strlen(literal);
+      if (n >= m && 0 == strcmp(value + n - m, literal) && (n == m || value[n - m - 1] == '.')) {
+        const char *number;
+        GC_asprintf(&number, "%zu", k + 1);
+        return number;
+      }
+    }
+  }
+  strtod(value, &end);
+  while (isspace((unsigned char) *end)) end++;
+  if ((end == value || *end) && strcmp(value, "true") && strcmp(value, "false")) {
+    raiseStreamPrint(NULL, "Invalid value in override flag: %s=%s", v->name, value);
+    return NULL;
+  }
+  return value;
+}
+
+/**
  * @brief The start value given with -override for `v`, or NULL.
  *
  * Marks the override as used; a variable that cannot be changed keeps its
  * start value and gets a warning.
  */
-static const char* overrideValue(hash_string_string *overrides, hash_string_long **uses, const omc_init_bin_variable *v)
+static const char* overrideValue(const omc_init_bin *bin, hash_string_string *overrides, hash_string_long **uses, const omc_init_bin_variable *v)
 {
   const char *value = findHashStringStringNull(overrides, v->name);
   if (!value) {
@@ -788,6 +823,10 @@ static const char* overrideValue(hash_string_string *overrides, hash_string_long
     return NULL;
   }
   infoStreamPrint(OMC_LOG_SOLVER, 0, "override %s = %s", v->name, value);
+  value = overrideNumber(bin, v, value);
+  if (!value) {
+    return NULL;
+  }
   if (v->classType == OMC_INIT_BIN_REAL_PARAMETER || v->classType == OMC_INIT_BIN_INTEGER_PARAMETER) {
     if (fabs(atof(value)) < 1e-6) {
       warningStreamPrint(OMC_LOG_STDOUT, 0,
@@ -1273,7 +1312,7 @@ void read_input(MODEL_DATA* modelData, SIMULATION_INFO* simulationInfo, modelica
   for (i = 0; i < bin.numVariables; i++) {
     const omc_init_bin_variable *v = &bin.variables[i];
     size_t k = i - bin.classStart[v->classType];
-    const char *start = overrides && v->classType != OMC_INIT_BIN_REAL_SENSITIVITY ? overrideValue(overrides, &overridesUses, v) : NULL;
+    const char *start = overrides && v->classType != OMC_INIT_BIN_REAL_SENSITIVITY ? overrideValue(&bin, overrides, &overridesUses, v) : NULL;
     switch (v->classType) {
       case OMC_INIT_BIN_REAL_STATE:
       case OMC_INIT_BIN_REAL_DERIVATIVE:

@@ -168,6 +168,7 @@ Obfuscation3.mos \
 Obfuscation4.mos \
 Obfuscation5.mos \
 Obfuscation6.mos \
+OverrideEnumeration.mos \
 OverrideStringValue.mos \
 Promote1.mos \
 ProtectedHandlingBug2917.mos \
