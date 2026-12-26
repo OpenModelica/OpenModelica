@@ -430,17 +430,16 @@ impl CvodeOde {
         if !cv.set_user_data(&mut ctx as *mut Ctx as *mut c_void) {
             return Err("cvode: the context could not be bound");
         }
-        let mut retries = 0;
+        let mut quota = crate::WorkQuota::default();
         let stop = loop {
             match cv.step(t, target, false) {
-                Stop::Failed(sundials::CV_TOO_MUCH_WORK) if retries < crate::SOLVER_WORK_RETRIES => {
+                Stop::Failed(sundials::CV_TOO_MUCH_WORK) if quota.retry(*t) => {
                     crate::omclog::warning!(
                         crate::omclog::SOLVER,
                         false,
                         "##CVODE## has done too much work with small steps at time = {}. Continuing to solve anyway.",
                         crate::format_g(*t, 15),
                     );
-                    retries += 1
                 }
                 other => break other,
             }
@@ -567,17 +566,16 @@ impl IdaOde {
         if !ida.set_user_data(&mut ctx as *mut Ctx as *mut c_void) {
             return Err("ida: the context could not be bound");
         }
-        let mut retries = 0;
+        let mut quota = crate::WorkQuota::default();
         let stop = loop {
             match ida.step(t, target, false) {
-                Stop::Failed(sundials::IDA_TOO_MUCH_WORK) if retries < crate::SOLVER_WORK_RETRIES => {
+                Stop::Failed(sundials::IDA_TOO_MUCH_WORK) if quota.retry(*t) => {
                     crate::omclog::warning!(
                         crate::omclog::SOLVER,
                         false,
                         "##IDA## has done too much work with small steps at time = {}. Continuing to solve anyway.",
                         crate::format_g(*t, 15),
                     );
-                    retries += 1
                 }
                 other => break other,
             }
@@ -1007,17 +1005,16 @@ impl IdaDae {
         if !ida.set_user_data(&mut ctx as *mut DaeCtx as *mut c_void) {
             return Err("ida: the context could not be bound");
         }
-        let mut retries = 0;
+        let mut quota = crate::WorkQuota::default();
         let stop = loop {
             match ida.step(t, target, false) {
-                Stop::Failed(sundials::IDA_TOO_MUCH_WORK) if retries < crate::SOLVER_WORK_RETRIES => {
+                Stop::Failed(sundials::IDA_TOO_MUCH_WORK) if quota.retry(*t) => {
                     crate::omclog::warning!(
                         crate::omclog::SOLVER,
                         false,
                         "##IDA## has done too much work with small steps at time = {}. Continuing to solve anyway.",
                         crate::format_g(*t, 15),
                     );
-                    retries += 1
                 }
                 other => break other,
             }
