@@ -116,6 +116,13 @@ public
           UnorderedMap.add(Expression.MULTARY({Expression.INTEGER(bound)}, {Expression.fromCref(cref)}, Operator.makeAdd(Type.INTEGER())), {cref}, c2pi);
         end for;
 
+        // constraints of single elements also contain parameters that no iterator depends on
+        for params in listAppend(UnorderedMap.valueList(c2pi), UnorderedMap.valueList(c2pe)) loop
+          for p in params loop
+            UnorderedSet.add(p, parameters);
+          end for;
+        end for;
+
         // initialize the optimal values for parameters with their min or max attribute (or 0 if none available)
         parameters := UnorderedSet.selfMap(parameters, function setInitialValues(min_parameters = min_parameters, optimal_values = optimal_values));
 
@@ -887,21 +894,24 @@ protected
     input output VariablePointers variables;
   protected
     UnorderedMap<ComponentRef, Expression> values = UnorderedMap.new<Expression>(ComponentRef.hash, ComponentRef.isEqual);
+    ComponentRef cref;
+    Expression value;
     Pointer<Variable> var_ptr;
     Variable var;
   algorithm
-    for cref in UnorderedMap.keyList(fixed) loop
-      UnorderedMap.add(cref, Expression.INTEGER(parameterValue(cref, real_values)), values);
+    for p in UnorderedMap.keyList(fixed) loop
+      UnorderedMap.add(p, Expression.INTEGER(parameterValue(p, real_values)), values);
     end for;
 
     for tpl in UnorderedMap.toList(values) loop
-      var_ptr := BVariable.getVarPointer(Util.tuple21(tpl), sourceInfo());
+      (cref, value) := tpl;
+      var_ptr := BVariable.getVarPointer(cref, sourceInfo());
       var := Pointer.access(var_ptr);
       var.backendinfo := BackendInfo.setFixedSize(var.backendinfo);
       var.backendinfo := BackendInfo.setVarKind(var.backendinfo, VariableKind.PARAMETER(NONE()));
       Pointer.update(var_ptr, var);
       Error.addCompilerWarning("The resizable parameter " + ComponentRef.toString(var.name) + " keeps its value "
-        + Expression.toString(Util.tuple22(tpl)) + ", because " + UnorderedMap.getSafe(var.name, fixed, sourceInfo()));
+        + Expression.toString(value) + ", because " + UnorderedMap.getSafe(cref, fixed, sourceInfo()));
     end for;
 
     (equations, variables) := applyToTypes(function Type.applyToDims(func = function fixDimension(values = values)), equations, variables);
@@ -1954,8 +1964,7 @@ protected
     for tpl in UnorderedMap.toList(c2p) loop
       (const, params) := tpl;
       for param in params loop
-        // constraints of single elements (e.g. from expanded connections) may contain parameters that were not collected
-        UnorderedMap.add(param, const :: UnorderedMap.getOrDefault(param, p2c, {}), p2c);
+        UnorderedMap.add(param, const :: UnorderedMap.getSafe(param, p2c, sourceInfo()), p2c);
       end for;
     end for;
   end invertConstraintParameterMap;
