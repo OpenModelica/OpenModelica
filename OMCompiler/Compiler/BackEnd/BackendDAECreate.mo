@@ -1479,14 +1479,14 @@ algorithm
   match attr
     local
       Option<DAE.Exp> q,u,du,i,f,n,min,max;
-      Option<DAE.StartOrigin> so;
+      Option<DAE.StartOrigin> so, nominalOrigin;
       Option<DAE.StateSelect> ss;
       Option<DAE.Uncertainty> unc;
       Option<DAE.Distribution> distOpt;
       Option<DAE.Exp> eb;
       Option<Boolean> ip,fn;
 
-    case SOME(DAE.VAR_ATTR_REAL(q,u,du,min,max,i,f,n,ss,unc,distOpt,eb,ip,fn,so))
+    case SOME(DAE.VAR_ATTR_REAL(q,u,du,min,max,i,f,n,ss,unc,distOpt,eb,ip,fn,so,nominalOrigin))
       algorithm
         q := replaceFillWithExp(q);
         u := replaceFillWithExp(u);
@@ -1496,7 +1496,7 @@ algorithm
         i := replaceFillWithExp(i);
         f := replaceFillWithExp(f);
         n := replaceFillWithExp(n);
-      then SOME(DAE.VAR_ATTR_REAL(q,u,du,min,max,i,f,n,ss,unc,distOpt,eb,ip,fn,so));
+      then SOME(DAE.VAR_ATTR_REAL(q,u,du,min,max,i,f,n,ss,unc,distOpt,eb,ip,fn,so,nominalOrigin));
     case SOME(DAE.VAR_ATTR_INT(q,min,max,i,f,unc,distOpt,eb,ip,fn,so))
       algorithm
         q := replaceFillWithExp(q);

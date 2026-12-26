@@ -402,7 +402,7 @@ protected
   Option<DAE.Exp> min = NONE(), max = NONE(), start = NONE(), fixed = NONE(), nominal = NONE();
   Option<DAE.StateSelect> state_select = NONE();
   Option<DAE.Uncertainty> uncertain = NONE();
-  Option<DAE.StartOrigin> start_origin = NONE();
+  Option<DAE.StartOrigin> start_origin = NONE(), nominal_origin = NONE();
 algorithm
   for attr in attrs loop
     (name, b) := attr;
@@ -412,7 +412,8 @@ algorithm
       case "fixed"       algorithm fixed := convertVarAttribute(b); then ();
       case "max"         algorithm max := convertVarAttribute(b); then ();
       case "min"         algorithm min := convertVarAttribute(b); then ();
-      case "nominal"     algorithm nominal := convertVarAttribute(b); then ();
+      case "nominal"     algorithm nominal := convertVarAttribute(b);
+                                   nominal_origin := convertStartOrigin(b); then ();
       case "quantity"    algorithm quantity := convertVarAttribute(b); then ();
       case "start"       algorithm start := convertVarAttribute(b);
                                    start_origin := convertStartOrigin(b); then ();
@@ -434,7 +435,7 @@ algorithm
 
   attributes := SOME(DAE.VariableAttributes.VAR_ATTR_REAL(
     quantity, unit, displayUnit, min, max, start, fixed, nominal,
-    state_select, uncertain, NONE(), NONE(), NONE(), isFinal, start_origin));
+    state_select, uncertain, NONE(), NONE(), NONE(), isFinal, start_origin, nominal_origin));
 end convertRealVarAttributes;
 
 function convertIntVarAttributes
