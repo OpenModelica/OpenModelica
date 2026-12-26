@@ -393,6 +393,7 @@ void ShapeAnnotation::setDefaults(ShapeAnnotation *pShapeAnnotation)
   mClassFileName = pShapeAnnotation->mClassFileName;
   mImageSource = pShapeAnnotation->mImageSource;
   mImage = pShapeAnnotation->mImage;
+  mpSvgRenderer = pShapeAnnotation->mpSvgRenderer;
   mTextExpression = pShapeAnnotation->mTextExpression;
 }
 
@@ -861,15 +862,6 @@ void ShapeAnnotation::setImageSource(QString imageSource)
 QString ShapeAnnotation::getImageSource()
 {
   return mImageSource;
-}
-
-/*!
-  Sets the image.
-  \return image - the QImage object.
-  */
-void ShapeAnnotation::setImage(QImage image)
-{
-  mImage = image;
 }
 
 /*!
