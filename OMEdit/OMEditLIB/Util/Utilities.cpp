@@ -1431,6 +1431,25 @@ bool Utilities::containsWord(QString text, int index, QString keyword, bool chec
 }
 
 /*!
+ * \brief Utilities::endOfQuotedIdentifier
+ * Finds the end of a quoted Modelica identifier, e.g. 'a"b'. It can't span several lines.
+ * \param text
+ * \param index - the position of the opening quote.
+ * \return the position of the closing quote or -1 if there is none.
+ */
+int Utilities::endOfQuotedIdentifier(const QString &text, int index)
+{
+  for (int i = index + 1; i < text.length(); ++i) {
+    if (text[i] == '\\') {
+      ++i;
+    } else if (text[i] == '\'') {
+      return i;
+    }
+  }
+  return -1;
+}
+
+/*!
  * \brief Utilities::maxi
  * This function gives the maximum
  * \param arr

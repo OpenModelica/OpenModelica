@@ -307,6 +307,12 @@ void MOSHighlighter::highlightMultiLine(const QString &text)
         } else if (text[index] == '"') {
           startIndex = index;
           blockState = 3;
+        } else if (text[index] == '\'') {
+          const int endIndex = Utilities::endOfQuotedIdentifier(text, index);
+          if (endIndex > index) {
+            setFormat(index, endIndex-index+1, mTextFormat);
+            index = endIndex;
+          }
         }
     }
     // if no single line comment, no multi line comment and no quotes then store the parentheses

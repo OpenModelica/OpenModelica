@@ -114,6 +114,28 @@ void UtilitiesTest::scalarLiteralConstant_data()
   QTest::newRow("Exponential form") << "1e-09";
 }
 
+void UtilitiesTest::endOfQuotedIdentifier()
+{
+  QFETCH(QString, text);
+  QFETCH(int, index);
+  QFETCH(int, expected);
+
+  QCOMPARE(Utilities::endOfQuotedIdentifier(text, index), expected);
+}
+
+void UtilitiesTest::endOfQuotedIdentifier_data()
+{
+  QTest::addColumn<QString>("text");
+  QTest::addColumn<int>("index");
+  QTest::addColumn<int>("expected");
+
+  QTest::newRow("Double quote") << "Real 'a\"b';" << 5 << 9;
+  QTest::newRow("Comment") << "'a //b' + 1" << 0 << 6;
+  QTest::newRow("Escaped quote") << "'h\\'i'" << 0 << 5;
+  QTest::newRow("Escaped backslash") << "'\\\\' + 'b'" << 0 << 3;
+  QTest::newRow("Not closed") << "Real 'a\\'" << 5 << -1;
+}
+
 void UtilitiesTest::cleanupTestCase()
 {
   MainWindow::instance()->close();

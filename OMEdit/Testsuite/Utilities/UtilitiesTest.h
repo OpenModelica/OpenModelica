@@ -56,6 +56,8 @@ private slots:
   void literalConstant_data();
   void scalarLiteralConstant();
   void scalarLiteralConstant_data();
+  void endOfQuotedIdentifier();
+  void endOfQuotedIdentifier_data();
   void cleanupTestCase();
 };
 
