@@ -190,6 +190,15 @@ void StringHandlerTest::pathFunctions_data()
     << QStringList({"'BM_Idempotent_lowered'", "'BM_Idempotent'"});
 }
 
+void StringHandlerTest::decodeCIdentifier()
+{
+  QCOMPARE(StringHandler::decodeCIdentifier("Q_f"), QString("Q_f"));
+  QCOMPARE(StringHandler::decodeCIdentifier("Q__omcQ_27f_2B_C3_A4_27"), QString::fromUtf8("Q_'f+\xC3\xA4'"));
+  QCOMPARE(StringHandler::decodeCIdentifier("_omcQ_27a_20b_27_g__omcQ_271_27"), QString("'a b'_g_'1'"));
+  QCOMPARE(StringHandler::decodeCIdentifier("_omcQ_27_5C_27_27"), QString("'\\''"));
+  QCOMPARE(StringHandler::decodeCIdentifier("_omcQ_24tmpVar1"), QString("_omcQ_24tmpVar1"));
+}
+
 void StringHandlerTest::errorKind()
 {
   QCOMPARE(StringHandler::getErrorKind(".OpenModelica.Scripting.ErrorKind.syntax"), StringHandler::Syntax);

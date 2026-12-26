@@ -533,7 +533,7 @@ void GDBAdapter::stackListVariablesCB(GDBMIResultRecord *pGDBMIResultRecord)
             /* We are only interested in the variables starting with underscore. */
             if (name.startsWith("_")) {
               QVector<QVariant> localItemData;
-              localItemData << name << name.mid(1) << type << value; /* always return 4 items from here. */
+              localItemData << name << StringHandler::decodeCIdentifier(name.mid(1)) << type << value; /* always return 4 items from here. */
               locals.append(localItemData);
             }
           }
