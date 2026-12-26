@@ -116,7 +116,6 @@ OM_OMC_ENABLE_PRIMME=ON
 OM_OMC_ENABLE_COLPACK=ON
 OM_OMEDIT_INSTALL_RUNTIME_DLLS=ON
 OM_OMEDIT_ENABLE_TESTS=OFF
-OM_OMEDIT_ANIMATION_QUICK3D=OFF
 OM_OMSHELL_ENABLE_TERMINAL=ON
 ```
 
@@ -168,6 +167,8 @@ files are read and written through `libomc_result`, the Rust result-file library
 `omc` itself is built from Rust as well, with a pinned nightly toolchain; see
 [4.1.2](#412-openmodelicaomcompiler-options).
 
+`OM_UNITY_BUILD` (default OFF) enables cmake UNITY_BUILD feature to speedup GUI compilation.
+
 #### 4.1.2. OpenModelica/OMCompiler Options
 
 `OM_OMC_ENABLE_CPP_RUNTIME` allows you to enable/disable the building of the C++ based
@@ -214,9 +215,6 @@ simulation runtime run slower. Use it for development, not for packages. The bui
 
 `OM_OMEDIT_INSTALL_RUNTIME_DLLS` allows you to enable/disable the installation of the
 required runtime DLLs for MSYS/UCRT64 builds.
-
-`OM_OMEDIT_ANIMATION_QUICK3D` uses the Qt Quick 3D animation backend instead of
-OpenSceneGraph.
 
 #### 4.1.4. OpenModelica/OMShell Options
 
