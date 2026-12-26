@@ -728,13 +728,15 @@ protected function parseFlag
   input String inFlagPrefix = "";
 protected
   String flag;
-  list<String> values;
   String value;
   Boolean missing_value;
+  Integer pos;
 algorithm
-  flag :: values := System.strtok(inFlag, "=");
-  value := stringAppendList(values);
-  missing_value := stringEmpty(value) and not StringUtil.endsWith(inFlag, "=");
+  // Only the first = is the separator, the value can have more of them.
+  pos := System.stringFind(inFlag, "=");
+  missing_value := pos < 1;
+  flag := if missing_value then inFlag else substring(inFlag, 1, pos);
+  value := if missing_value or pos + 1 == stringLength(inFlag) then "" else substring(inFlag, pos + 2, stringLength(inFlag));
   restArgs := parseConfigFlag(flag, value, inFlags, restArgs, inFlagPrefix, missing_value, ignoreUnknown);
 end parseFlag;
 
