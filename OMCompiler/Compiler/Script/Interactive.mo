@@ -6850,7 +6850,11 @@ algorithm
     /* No package with same filename */
     case Absyn.PROGRAM()
       algorithm
-        p.classes := {ProgramUtil.getPathedClassInProgram(classpath, p)};
+        cdef := ProgramUtil.getPathedClassInProgram(classpath, p);
+        filename1 := AbsynUtil.classFilename(cdef);
+        // A file may contain several top-level classes, MLS 3.7 section 13.5.
+        p.classes := if AbsynUtil.pathIsIdent(classpath) then
+          list(c for c guard AbsynUtil.classFilename(c) == filename1 in p.classes) else {cdef};
         p.within_ := ProgramUtil.buildWithin(classpath);
       then p;
   end matchcontinue;
