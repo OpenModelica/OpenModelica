@@ -1122,6 +1122,8 @@ public constant ErrorTypes.Message STATE_STATESELECT_NEVER_FORCED = ErrorTypes.M
   "Following variables have attribute stateSelect=StateSelect.never, but cant be statically chosen. %s");
 public constant ErrorTypes.Message STATE_STATESELECT_PREFER_REVERT = ErrorTypes.MESSAGE(600, ErrorTypes.TRANSLATION(), ErrorTypes.WARNING(),
   "Some equations could not be differentiated for following variables having attribute stateSelect=StateSelect.prefer. %s");
+public constant ErrorTypes.Message HIGHER_ORDER_DERIVATIVE = ErrorTypes.MESSAGE(638, ErrorTypes.SYMBOLIC(), ErrorTypes.ERROR(),
+  "Derivatives of order > 1 are not supported in %s. Introduce a variable for the inner derivative, or use --newBackend.");
 public constant ErrorTypes.Message ERROR_PKG_NOT_IDENT = ErrorTypes.MESSAGE(601, ErrorTypes.SCRIPTING(), ErrorTypes.ERROR(),
   "The package manager only accepts simple identifiers (%s has a dot in it).");
 public constant ErrorTypes.Message ERROR_PKG_NOT_FOUND_VERSION = ErrorTypes.MESSAGE(602, ErrorTypes.SCRIPTING(), ErrorTypes.ERROR(),

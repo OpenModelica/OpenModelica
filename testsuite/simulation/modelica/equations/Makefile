@@ -14,6 +14,7 @@ DoubleWhenConflict.mos \
 EqualityEquations.mos \
 EqualityEquationsCorrect.mos \
 FiveForEquations.mos \
+HigherOrderDer.mos \
 RedundantEqualities.mos \
 FlatTank.mos \
 HelloWorld.mos \

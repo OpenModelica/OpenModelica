@@ -1,0 +1,24 @@
+// name: HigherOrderDer
+// keywords: der
+// status: correct
+// teardown_command: rm -rf HigherOrderDer_* HigherOrderDer.*.o
+//
+// Checks the error message for nested derivatives in the old backend.
+
+loadString("
+model HigherOrderDer
+  Real x(start = 1, fixed = true);
+equation
+  der(x * der(x)) = 0;
+end HigherOrderDer;
+"); getErrorString();
+translateModel(HigherOrderDer); getErrorString();
+
+// Result:
+// true
+// ""
+// false
+// "Error: Derivatives of order > 1 are not supported in der(x * der(x)). Introduce a variable for the inner derivative, or use --newBackend.
+// Error: pre-optimization module expandDerOperator (simulation) failed.
+// "
+// endResult
