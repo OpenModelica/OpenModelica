@@ -1545,7 +1545,7 @@ algorithm
       algorithm
         crexp := Expression.crefExp(cr);
       then
-       simplifySolvedIfEqns2(rest, BackendDAE.EQUATION(crexp, e, DAE.emptyElementSource, inEqAttr)::inEqns, inEqAttr);
+       simplifySolvedIfEqns2(rest, BackendEquation.generateEquation(crexp, e, DAE.emptyElementSource, inEqAttr)::inEqns, inEqAttr);
   end match;
 end simplifySolvedIfEqns2;
 
@@ -1599,24 +1599,15 @@ algorithm
       HashTable2.HashTable ht;
       HashSet.HashSet hs;
       list<BackendDAE.Equation> rest;
+      BackendDAE.Equation eq;
     case {}
       then
         iHt;
-    case BackendDAE.EQUATION(exp=DAE.CREF(componentRef=cr), scalar=e)::rest
+    case eq::rest
       algorithm
-        false := Expression.expHasCref(e, cr);
+        (cr, e) := solvedIfEqn(eq);
         hs := BaseHashSet.addUnique(cr, iHs);
         exp := BaseHashTable.get(cr, iHt);
-        exp := DAE.IFEXP(condition, e, exp);
-        ht := BaseHashTable.add((cr,exp), iHt);
-      then
-        simplifySolvedIfEqns1(condition,rest,ht, hs);
-    case BackendDAE.EQUATION(exp=DAE.UNARY(operator=DAE.UMINUS(), exp=DAE.CREF(componentRef=cr)), scalar=e)::rest
-      algorithm
-        false := Expression.expHasCref(e, cr);
-        hs := BaseHashSet.addUnique(cr, iHs);
-        exp := BaseHashTable.get(cr, iHt);
-        e := Expression.negate(e);
         exp := DAE.IFEXP(condition, e, exp);
         ht := BaseHashTable.add((cr,exp), iHt);
       then
@@ -1637,24 +1628,35 @@ algorithm
       DAE.Exp e;
       HashTable2.HashTable ht;
       list<BackendDAE.Equation> rest;
+      BackendDAE.Equation eq;
     case {}
       then
         iHt;
-    case BackendDAE.EQUATION(exp=DAE.CREF(componentRef=cr), scalar=e)::rest guard not BaseHashTable.hasKey(cr, iHt)
+    case eq::rest
       algorithm
-        false := Expression.expHasCref(e, cr);
-        ht := BaseHashTable.add((cr,e), iHt);
-      then
-        simplifySolvedIfEqnsElse(rest,ht);
-    case BackendDAE.EQUATION(exp=DAE.UNARY(operator=DAE.UMINUS(), exp=DAE.CREF(componentRef=cr)), scalar=e)::rest guard not BaseHashTable.hasKey(cr, iHt)
-      algorithm
-        false := Expression.expHasCref(e, cr);
-        e := Expression.negate(e);
+        (cr, e) := solvedIfEqn(eq);
+        false := BaseHashTable.hasKey(cr, iHt);
         ht := BaseHashTable.add((cr,e), iHt);
       then
         simplifySolvedIfEqnsElse(rest,ht);
   end match;
 end simplifySolvedIfEqnsElse;
+
+protected function solvedIfEqn
+  "Returns cr and e for an equation cr = e or -cr = e, fails for others."
+  input BackendDAE.Equation eq;
+  output DAE.ComponentRef cr;
+  output DAE.Exp e;
+algorithm
+  (cr, e) := match eq
+    case BackendDAE.EQUATION(exp = DAE.CREF(componentRef = cr), scalar = e) then (cr, e);
+    case BackendDAE.EQUATION(exp = DAE.UNARY(operator = DAE.UMINUS(), exp = DAE.CREF(componentRef = cr)), scalar = e)
+      then (cr, Expression.negate(e));
+    case BackendDAE.ARRAY_EQUATION(left = DAE.CREF(componentRef = cr), right = e) then (cr, e);
+    case BackendDAE.COMPLEX_EQUATION(left = DAE.CREF(componentRef = cr), right = e) then (cr, e);
+  end match;
+  false := Expression.expHasCrefNoPreOrStart(e, cr);
+end solvedIfEqn;
 
 protected function simplifyIfEquationAsserts
 "author: Frenkel TUD 2012-07
