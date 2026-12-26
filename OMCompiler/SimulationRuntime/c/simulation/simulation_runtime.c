@@ -737,7 +737,7 @@ int initializeResultData(DATA* simData, threadData_t *threadData, int cpuTime)
     sim_result.free = ia_free;
 #endif
   } else {
-    fprintf(stderr, "Unknown output format: %s\n", simData->simulationInfo->outputFormat);
+    errorStreamPrint(OMC_LOG_STDOUT, 0, "Unknown output format: %s", simData->simulationInfo->outputFormat);
     return 1;
   }
   initializeOutputFilter(simData->modelData, simData->simulationInfo->variableFilter, resultFormatHasCheapAliasesAndParameters);

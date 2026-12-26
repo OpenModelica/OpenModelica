@@ -99,6 +99,7 @@ ResultFileEnumeration.mos \
 ResultFileEnumerationInitXml.mos \
 VariableFilter.mos \
 CsvParameterAlias.mos \
+UnknownResultFormat.mos \
 ValResultFormats.mos \
 WhenReinitAlgorithm.mos \
 WhenStatement4.mos \
