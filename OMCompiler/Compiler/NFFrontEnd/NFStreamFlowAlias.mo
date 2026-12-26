@@ -107,7 +107,7 @@ public
     Sets sets;
     list<tuple<FlowAlias, list<FlowAlias>>> aliases;
   algorithm
-    (flatModel, sets) := fromModel(flatModel);
+    (flatModel, sets) := fromModel(flatModel, vars);
     (flatModel, aliases) := createAliases(sets, vars, flatModel);
     replacements := buildReplacements(aliases);
     flatModel := applyReplacements(replacements, flatModel);
@@ -118,6 +118,7 @@ public
     "Returns the alias sets and equations found in the given model,
      removing the alias equations from the model in the process."
     input output FlatModel flatModel;
+    input UnorderedMap<ComponentRef, Variable> modelVars;
     output Sets sets;
   protected
     list<Equation> alias_eqs, other_eqs;
@@ -129,12 +130,12 @@ public
     sets := emptySets(0);
 
     // Find alias equations and add them to the alias sets.
-    (alias_eqs, flow_aliases, other_eqs) := sortEquations(flatModel.equations);
+    (alias_eqs, flow_aliases, other_eqs) := sortEquations(flatModel.equations, modelVars);
     flatModel.equations := other_eqs;
     sets := List.threadFold(flow_aliases, alias_eqs, addAliasEquation, sets);
 
     // Find alias binding equations and add them to the alias sets.
-    sets := List.fold(flatModel.variables, addAliasBinding, sets);
+    sets := List.fold1(flatModel.variables, addAliasBinding, modelVars, sets);
 
     // Update the aliases with which Variable they're associated with.
     for v in flatModel.variables loop
@@ -143,6 +144,9 @@ public
 
       if isSome(opt_alias) then
         SOME(alias) := opt_alias;
+        if not listEmpty(getAliasVarsFromBinding(v, modelVars)) then
+          v.binding := NFBinding.EMPTY_BINDING;
+        end if;
         alias.variable := SOME(v);
         UnorderedMap.updateKey(alias, sets.elements);
       else
@@ -165,6 +169,7 @@ public
     "Sorts a list of equations into alias equations and non-alias equations,
      and also returns the aliases found in each alias equation."
     input list<Equation> eqs;
+    input UnorderedMap<ComponentRef, Variable> modelVars;
     output list<Equation> aliasEqs = {};
     output list<list<FlowAlias>> flowAliases = {};
     output list<Equation> otherEqs = {};
@@ -175,7 +180,7 @@ public
     for eq in eqs loop
       aliases := getAliasVarsFromEq(eq);
 
-      if listEmpty(aliases) then
+      if listEmpty(aliases) or not List.all(aliases, function isModelVariable(scalarize = Equation.isArrayEquality(eq), modelVars = modelVars)) then
         otherEqs := eq :: otherEqs;
       else
         src := Equation.source(eq);
@@ -215,22 +220,31 @@ public
     "Adds a variable's binding equation to the sets if var = binding qualifies
      as an alias equation."
     input Variable var;
+    input UnorderedMap<ComponentRef, Variable> modelVars;
     input output Sets sets;
-  protected
-    Expression bind_exp;
-    list<FlowAlias> aliases;
-    FlowAlias alias1, alias2;
+  algorithm
+    sets := match getAliasVarsFromBinding(var, modelVars)
+      local
+        FlowAlias alias1, alias2;
+      case {alias1, alias2} then addAliasPair(alias1, alias2, sets);
+      else sets;
+    end match;
+  end addAliasBinding;
+
+  function getAliasVarsFromBinding
+    "Returns the alias variables if var = binding qualifies as an alias equation."
+    input Variable var;
+    input UnorderedMap<ComponentRef, Variable> modelVars;
+    output list<FlowAlias> aliases = {};
   algorithm
     if Binding.hasExp(var.binding) then
-      bind_exp := Binding.getExp(var.binding);
-      aliases := getAliasVarsFromExpPair(Expression.fromTypedCref(var.name, var.ty), bind_exp);
+      aliases := getAliasVarsFromExpPair(Expression.fromTypedCref(var.name, var.ty), Binding.getExp(var.binding));
 
-      if not listEmpty(aliases) then
-        {alias1, alias2} := aliases;
-        sets := addAliasPair(alias1, alias2, sets);
+      if not List.all(aliases, function isModelVariable(scalarize = false, modelVars = modelVars)) then
+        aliases := {};
       end if;
     end if;
-  end addAliasBinding;
+  end getAliasVarsFromBinding;
 
   function addAliasPair
     "Adds the alias equation alias1 = alias2 to the sets."
@@ -397,6 +411,17 @@ public
     // The component must be inside a stream connector.
     isStreamFlow := Type.isStreamConnector(ComponentRef.nodeType(ComponentRef.rest(alias.name)));
   end isStreamConnectorFlow;
+
+  function isModelVariable
+    "Returns false if e.g. the alias is only an element of an array variable, like m_flows[1]."
+    input FlowAlias alias;
+    input Boolean scalarize "true if the elements of the alias are used";
+    input UnorderedMap<ComponentRef, Variable> modelVars;
+    output Boolean res;
+  algorithm
+    res := if scalarize then List.all(scalarizeAlias(alias), function isModelVariable(scalarize = false, modelVars = modelVars))
+           else UnorderedMap.contains(alias.name, modelVars);
+  end isModelVariable;
 
   function scalarizeAlias
     input FlowAlias alias;

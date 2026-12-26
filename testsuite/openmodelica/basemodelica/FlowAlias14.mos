@@ -1,0 +1,89 @@
+// name: FlowAlias14
+// status: correct
+//
+// The flow variables are equal to elements of the array variable m_flows, which
+// are no variables of the flat model. The alias variable w has a binding, #15973.
+
+loadFile("TestAliasStream.mo"); getErrorString();
+
+loadString("
+  model Pipe
+    TestAliasStream.FluidPort a;
+    TestAliasStream.FluidPort b;
+    Real m_flows[2];
+    Real w = a.w;
+  equation
+    a.w = m_flows[1];
+    b.w = -m_flows[2];
+    m_flows[1] = m_flows[2];
+    a.p - b.p = m_flows[1];
+    b.h = inStream(a.h);
+    a.h = inStream(b.h);
+  end Pipe;
+
+  model Boundary
+    TestAliasStream.FluidPort port;
+    parameter Real p = 1;
+    parameter Real h = 2;
+  equation
+    port.p = p;
+    port.h = h;
+  end Boundary;
+
+  model FlowAlias14
+    Boundary b1(p = 3);
+    Pipe pipe;
+    Boundary b2;
+  equation
+    connect(b1.port, pipe.a);
+    connect(pipe.b, b2.port);
+  end FlowAlias14;
+"); getErrorString();
+
+setCommandLineOptions("-d=flowAliasElimination"); getErrorString();
+instantiateModel(FlowAlias14); getErrorString();
+
+// Result:
+// true
+// ""
+// true
+// ""
+// true
+// ""
+// "class FlowAlias14
+//   Real b1.port.p;
+//   Real b1.port.h;
+//   parameter Real b1.p = 3.0;
+//   parameter Real b1.h = 2.0;
+//   Real pipe.a.p;
+//   Real pipe.a.h;
+//   Real pipe.b.p;
+//   Real pipe.b.h;
+//   Real pipe.m_flows[1];
+//   Real pipe.m_flows[2];
+//   Real b2.port.p;
+//   Real b2.port.h;
+//   parameter Real b2.p = 1.0;
+//   parameter Real b2.h = 2.0;
+//   Real b2.port.w;
+//   Real pipe.b.w = -b2.port.w \"Alias variable\";
+//   Real pipe.w;
+//   Real pipe.a.w = pipe.w \"Alias variable\";
+//   Real b1.port.w = -pipe.w \"Alias variable\";
+// equation
+//   b1.port.p = pipe.a.p;
+//   pipe.b.p = b2.port.p;
+//   b1.port.p = b1.p;
+//   b1.port.h = b1.h;
+//   pipe.w = pipe.m_flows[1];
+//   -b2.port.w = -pipe.m_flows[2];
+//   pipe.m_flows[1] = pipe.m_flows[2];
+//   pipe.a.p - pipe.b.p = pipe.m_flows[1];
+//   pipe.b.h = b1.port.h;
+//   pipe.a.h = b2.port.h;
+//   b2.port.p = b2.p;
+//   b2.port.h = b2.h;
+// end FlowAlias14;
+// "
+// ""
+// endResult
