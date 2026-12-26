@@ -422,7 +422,10 @@ impl Cvode {
                     None => true,
                 }
                 // The remaining settings are `cvodeGetConfig`'s defaults.
-                && CVodeSetMaxStep(cv.mem, 0.0) == CV_SUCCESS
+                && CVodeSetMaxStep(
+                    cv.mem,
+                    crate::simflags::with_flags(|f| f.no_equidistant_time.filter(|_| f.no_equidistant_grid)).unwrap_or(0.0),
+                ) == CV_SUCCESS
                 && CVodeSetInitStep(cv.mem, crate::simflags::with_flags(|f| f.initial_step_size).unwrap_or(0.0))
                     == CV_SUCCESS
                 && CVodeSetMaxOrd(cv.mem, crate::simflags::with_flags(|f| f.max_order).unwrap_or(lmm.max_order()))

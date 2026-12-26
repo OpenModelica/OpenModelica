@@ -9183,7 +9183,7 @@ impl CvodeState {
         if !cv.set_user_data(ctx as *mut core::ffi::c_void) {
             return Err("##CVODE## CV_MEM_NULL In function CVodeSetUserData: The cvode mem argument was NULL.");
         }
-        let one_step = unsafe { &*(*ctx).layout }.has_spatial_distribution;
+        let one_step = no_equidistant_grid() || unsafe { &*(*ctx).layout }.has_spatial_distribution;
         cv.set_stop_time(if one_step { target } else { tstop.max(target) });
         let stop = {
             let _clock = rtclock::Span::new(rtclock::SOLVER);
@@ -10477,12 +10477,12 @@ impl SolverCore {
     }
 
     /// Whether the solver returns after each internal step, which
-    /// `-noEquidistantTimeGrid` needs. CVODE here does not.
+    /// `-noEquidistantTimeGrid` needs.
     fn reports_steps(&self) -> bool {
         match &self.solver {
             Solver::Daskr(_) => true,
             #[cfg(sundials)]
-            Solver::Cvode(_) => false,
+            Solver::Cvode(_) => true,
             #[cfg(sundials)]
             Solver::Ida(_) => true,
             Solver::Gbode(_) => true,
@@ -12538,6 +12538,9 @@ struct CvodeDriver {
     /// Where a retried step ends, short of this row's grid point.
     pending_tout: Option<f64>,
     retry: StepRetry,
+    step_emit: StepEmit,
+    /// The start row of `-noEquidistantTimeGrid` was written.
+    no_grid_primed: bool,
 }
 
 #[cfg(sundials)]
@@ -12603,6 +12606,8 @@ impl CvodeDriver {
             finished: false,
             pending_tout: None,
             retry,
+            step_emit: StepEmit::new(),
+            no_grid_primed: false,
         })
     }
 }
@@ -12626,6 +12631,13 @@ impl Driver for CvodeDriver {
         let stop = model.stop_time;
         let grid = |row: u32| grid_time(row, start, stop, n_steps);
         let deadline = deadline_from(budget_ms);
+        // `-noEquidistantTimeGrid`, as in `IdaDriver`.
+        let no_grid = no_equidistant_grid() && self.n_states > 0 && stop > start;
+        let n_rows = if no_grid { 2 } else { n_rows };
+        if no_grid && !self.no_grid_primed {
+            self.no_grid_primed = true;
+            emit_row(e, &mut self.rows, sim_data, layout, self.t, stop)?;
+        }
 
         // No integration — evaluate outputs on the grid — with no states or an
         // empty time span.
@@ -12722,7 +12734,11 @@ impl Driver for CvodeDriver {
             self.retry.open(e, &mut self.rows);
             let tout = self.pending_tout.take().unwrap_or_else(|| {
                 self.retry.clamp(
-                    if self.row == n_steps { stop } else { grid(self.row) },
+                    if no_grid || self.row == n_steps {
+                        stop
+                    } else {
+                        grid(self.row)
+                    },
                     model.step_size(),
                 )
             });
@@ -12740,12 +12756,13 @@ impl Driver for CvodeDriver {
             }
             let stop_reason = {
                 let _clock = rtclock::Span::new(rtclock::SOLVER);
-                cv.step(&mut self.t, tout, false)
+                cv.step_internal(&mut self.t, tout, no_grid, no_grid)
             };
             publish_steps(|| cv.counters().steps);
             if let Some(err) = ctx.err.take() {
                 return Err(err);
             }
+            let stepped = matches!(stop_reason, crate::sundials::Stop::Stepped);
             match stop_reason {
                 crate::sundials::Stop::Reached | crate::sundials::Stop::Stepped | crate::sundials::Stop::Root => {}
                 crate::sundials::Stop::Failed(flag)
@@ -12773,6 +12790,24 @@ impl Driver for CvodeDriver {
                 }
             }
             self.work_retries = 0;
+            if stepped {
+                if self.step_emit.take(self.t) {
+                    for (i, v) in cv.y().iter().enumerate() {
+                        write_f64(e, states_base + (i as u32) * 8, *v)?;
+                    }
+                    open_assert_window();
+                    let emitted = emit_row(e, &mut self.rows, sim_data, layout, self.t, model.stop_time);
+                    close_assert_window(e, sim_data).and(emitted)?;
+                    store_operators(e, sim_data, layout)?;
+                    if terminated(e, sim_data, layout)? {
+                        break Advance::Terminated;
+                    }
+                }
+                self.pending_tout = Some(tout);
+                self.retry.close(e)?;
+                self.retry.store(e, sim_data, layout)?;
+                continue;
+            }
             for (i, v) in cv.y().iter().enumerate() {
                 write_f64(e, states_base + (i as u32) * 8, *v)?;
             }
@@ -13748,6 +13783,9 @@ impl Driver for IdaDriver {
             }
             let stop_reason = {
                 let _clock = rtclock::Span::new(rtclock::SOLVER);
+                if no_grid {
+                    ida.set_stop_time(tout);
+                }
                 ida.step(&mut self.t, tout, no_grid)
             };
             publish_steps(|| ida.counters().steps);

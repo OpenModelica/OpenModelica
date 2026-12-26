@@ -289,7 +289,7 @@ const char *FLAG_DESC[FLAG_MAX+1] = {
   /* FLAG_NLS_JAC_TEST_ATOL */            "[double] value specifies the absolute tolerance for the Jacobian derivative test.",
   /* FLAG_NLS_JAC_TEST_RTOL */            "[double] value specifies the relative tolerance for the Jacobian derivative test.",
   /* FLAG_NOEMIT */                       "do not emit any results to the result file",
-  /* FLAG_NOEQUIDISTANT_GRID */           "stores results not in equidistant time grid as given by stepSize or numberOfIntervals, instead the variable step size of dassl or ida integrator.",
+  /* FLAG_NOEQUIDISTANT_GRID */           "stores results not in equidistant time grid as given by stepSize or numberOfIntervals, instead the variable step size of the integrator (dassl, ida, cvode or gbode).",
   /* FLAG_NOEQUIDISTANT_OUT_FREQ*/        "value controls the output frequency in noEquidistantTimeGrid mode",
   /* FLAG_NOEQUIDISTANT_OUT_TIME*/        "value controls the output time point in noEquidistantOutputTime mode",
   /* FLAG_NOEVENTEMIT */                  "do not emit event points to the result file",
@@ -621,7 +621,7 @@ const char *FLAG_DETAILED_DESC[FLAG_MAX+1] = {
   /* FLAG_NOEMIT */
   "  Do not emit any results to the result file.",
   /* FLAG_NOEQUIDISTANT_GRID */
-  "  Output the internal steps given by dassl/ida instead of interpolating results\n"
+  "  Output the internal steps given by dassl/ida/cvode/gbode instead of interpolating results\n"
   "  into an equidistant time grid as given by stepSize or numberOfIntervals.",
   /* FLAG_NOEQUIDISTANT_OUT_FREQ*/
   "  Integer value n controls the output frequency in noEquidistantTimeGrid mode\n"

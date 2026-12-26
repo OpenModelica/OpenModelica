@@ -7,6 +7,8 @@ lssMinSize.mos \
 nlssMaxDensity.mos \
 nlssMinSize.mos \
 protectedAliasTarget.mos \
+noEquidistantTimeGrid.mos \
+testCVODEnoEquidistant.mos \
 testIDAnoEquidistantTimeEvent.mos \
 testOutputIntervalDASSL.mos \
 testOutputIntervalDASSLsteps.mos \
