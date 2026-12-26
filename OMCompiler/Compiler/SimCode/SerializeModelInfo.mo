@@ -50,6 +50,9 @@ import SimCode;
 
 protected
 import Algorithm;
+import CheckModel;
+import ComponentReference;
+import DAEUtil;
 import DAEDump;
 import Error;
 import Expression;
@@ -811,7 +814,9 @@ algorithm
         File.writeInt(file, parent);
       end if;
       File.write(file, ",\"section\":\"");
-      File.write(file, section + "\",\"tag\":\"algorithm\",\"equation\":[");
+      File.write(file, section + "\",\"tag\":\"algorithm\",\"defines\":[");
+      serializeAlgorithmVariables(file, eq.statements);
+      File.write(file, "],\"equation\":[");
       serializeList(file,eq.statements,serializeStatement);
       File.write(file, "],\"source\":");
       serializeSource(file,Algorithm.getStatementSource(stmt),withOperations);
@@ -826,7 +831,9 @@ algorithm
         File.writeInt(file, parent);
       end if;
       File.write(file, ",\"section\":\"");
-      File.write(file, section + "\",\"tag\":\"algorithm\",\"equation\":[");
+      File.write(file, section + "\",\"tag\":\"algorithm\",\"defines\":[");
+      serializeAlgorithmVariables(file, eq.statements);
+      File.write(file, "],\"equation\":[");
       serializeList(file,eq.statements,serializeStatement);
       File.write(file, "],\"source\":");
       serializeSource(file,Algorithm.getStatementSource(stmt),withOperations);
@@ -1214,6 +1221,58 @@ algorithm
   File.writeEscape(file, expStr(exp), escape=JSON);
   File.write(file, "\"");
 end serializeExp;
+
+function serializeAlgorithmVariables
+  "Writes the variables that an algorithm defines and uses."
+  input File.File file;
+  input list<DAE.Statement> statements;
+protected
+  list<DAE.ComponentRef> uses;
+algorithm
+  serializeList(file, list(cr for cr guard not ComponentReference.isWild(cr)
+    in CheckModel.algorithmStatementListOutputs(statements, DAE.EXPAND())), serializeCref);
+  File.write(file, "],\"uses\":[");
+  (_, uses) := DAEUtil.traverseDAEStmts(statements, collectUses, {});
+  serializeList(file, ComponentReference.uniqueList(uses), serializeCref);
+end serializeAlgorithmVariables;
+
+function expandIterator
+  "Replaces an array element that has the iterator as index by all elements."
+  input DAE.ComponentRef cref;
+  input String iter;
+  output list<DAE.ComponentRef> crefs;
+protected
+  DAE.ComponentRef cr;
+algorithm
+  if stringEqual(ComponentReferenceBasics.crefFirstIdent(cref), iter) then
+    crefs := {};
+  elseif Expression.expHasCrefName(Expression.crefExp(cref), iter) then
+    cr := ComponentReferenceBasics.crefStripLastSubs(cref);
+    if Expression.expHasCrefName(Expression.crefExp(cr), iter) then
+      cr := ComponentReference.crefStripSubs(cref);
+    end if;
+    crefs := ComponentReference.expandCref(cr, true);
+  else
+    crefs := {cref};
+  end if;
+end expandIterator;
+
+function collectUses
+  input output DAE.Exp exp;
+  input DAE.Statement stmt;
+  input output list<DAE.ComponentRef> uses;
+algorithm
+  uses := match stmt
+    case DAE.STMT_ASSIGN() guard referenceEq(exp, stmt.exp1) then uses;
+    case DAE.STMT_ASSIGN_ARR() guard referenceEq(exp, stmt.lhs) then uses;
+    case DAE.STMT_TUPLE_ASSIGN() guard not referenceEq(exp, stmt.exp) then uses;
+    // the body of the loop comes before its range
+    case DAE.STMT_FOR()
+      then listAppend(Expression.extractCrefsFromExpDerPreStart(exp),
+        List.flatten(list(expandIterator(cr, stmt.iter) for cr in uses)));
+    else listAppend(Expression.extractCrefsFromExpDerPreStart(exp), uses);
+  end match;
+end collectUses;
 
 function serializeCref
   input File.File file;
