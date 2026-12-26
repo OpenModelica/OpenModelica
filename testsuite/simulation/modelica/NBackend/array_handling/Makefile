@@ -74,6 +74,7 @@ resizableDiffIteratorArray.mos \
 resizableOverrideDerived.mos \
 resizableFixedSize.mos \
 resizableAliasStart.mos \
+packageConstantStart.mos \
 resizableStartSize.mos \
 resizableCvodeSparse.mos \
 resizablePartialLoops.mos \
