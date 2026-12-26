@@ -3,7 +3,7 @@
 // status:   correct
 //
 // Checks that the compiler doesn't crash if the external function throws an
-// exception.
+// exception, and shows the text of the exception.
 //
 
 loadFile("FFITest/package.mo"); getErrorString();
@@ -13,6 +13,7 @@ instantiateModel(FFITest.ErrorChecking.Exception1); getErrorString();
 // true
 // ""
 // ""
-// "[flattening/modelica/ffi/FFITest/package.mo:279:7-279:40:writable] Error: Failed to evaluate function: FFITest.ErrorChecking.exception1.
+// "Error: exception test
+// [flattening/modelica/ffi/FFITest/package.mo:279:7-279:40:writable] Error: Failed to evaluate function: FFITest.ErrorChecking.exception1.
 // "
 // endResult

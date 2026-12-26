@@ -67,6 +67,7 @@ import NFCeval.EvalTarget;
 import Package = NFPackage;
 import SimplifyExp = NFSimplifyExp;
 import ErrorExt;
+import Mutable;
 import Record = NFRecord;
 import Flatten = NFFlatten;
 import AbsynUtil;
@@ -888,6 +889,7 @@ algorithm
             outExp := e;
           end try;
           ErrorExt.rollBack(getInstanceName());
+          outExp := replaceFuncConstants(outExp, fnNode);
           outChanged := true;
         elseif outChanged then
           // If the cref's subscripts changed, recalculate its type.
@@ -903,6 +905,87 @@ algorithm
 
   outChanged := changed or outChanged;
 end evaluateFuncExpTraverser;
+
+function replaceFuncConstants
+  "Replaces the constants that couldn't be evaluated in a function, for example
+   because they call an external function that isn't available to the compiler,
+   with their binding expressions."
+  input Expression exp;
+  input InstNode fnNode;
+  output Expression outExp;
+algorithm
+  outExp := match exp
+    case Expression.CREF()
+      guard ComponentRef.isCref(exp.cref) and
+            ComponentRef.nodeVariability(exp.cref) <= Variability.CONSTANT and
+            not Type.isExternalObject(exp.ty) and
+            not isLocalFunctionVariable(exp.cref, fnNode)
+      then replaceFuncConstant(exp, exp.cref, fnNode);
+
+    case Expression.ARRAY(literal = true) then exp;
+    case Expression.ARRAY()  then Expression.mapShallow(exp, function replaceFuncConstants(fnNode = fnNode));
+    case Expression.RECORD() then Expression.mapShallow(exp, function replaceFuncConstants(fnNode = fnNode));
+    else exp;
+  end match;
+end replaceFuncConstants;
+
+function replaceFuncConstant
+  input Expression crefExp;
+  input ComponentRef cref;
+  input InstNode fnNode;
+  output Expression outExp = crefExp;
+protected
+  Binding binding;
+  Mutable<NFBinding.EvalState> state;
+algorithm
+  binding := constantBinding(cref);
+
+  () := match binding
+    // Constants that depend on themselves are left as they are.
+    case Binding.TYPED_BINDING(evalState = state)
+      guard Mutable.access(state) == NFBinding.EvalState.NOT_EVALUATED
+      algorithm
+        Mutable.update(state, NFBinding.EvalState.EVALUATING);
+        outExp := evaluateFuncExp(binding.bindingExp, fnNode, false);
+        Mutable.update(state, NFBinding.EvalState.NOT_EVALUATED);
+      then
+        ();
+
+    else ();
+  end match;
+end replaceFuncConstant;
+
+function constantBinding
+  "Returns the binding of a constant with the subscripts of the reference
+   applied. The binding of a record field might belong to the record."
+  input ComponentRef cref;
+  output Binding binding;
+protected
+  Expression exp;
+algorithm
+  binding := match cref
+    case ComponentRef.CREF()
+      guard InstNode.isComponent(ComponentRef.node(cref))
+      algorithm
+        binding := Component.getBinding(InstNode.component(ComponentRef.node(cref)));
+
+        if Binding.hasExp(binding) then
+          binding := Binding.setExp(
+            Ceval.subscriptBinding(Binding.getExp(binding), cref, false), binding);
+        else
+          binding := constantBinding(cref.restCref);
+
+          if Binding.hasExp(binding) then
+            exp := Expression.recordElement(ComponentRef.firstName(cref), Binding.getExp(binding));
+            binding := Binding.setExp(Expression.applySubscripts(cref.subscripts, exp), binding);
+          end if;
+        end if;
+      then
+        binding;
+
+    else NFBinding.EMPTY_BINDING;
+  end match;
+end constantBinding;
 
 function isLocalFunctionVariable
   input ComponentRef cref;
