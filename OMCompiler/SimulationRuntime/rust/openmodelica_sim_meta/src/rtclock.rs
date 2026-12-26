@@ -235,35 +235,6 @@ pub fn read_stat_slots<E>(stats: &mut crate::SolveStats, mut stat: impl FnMut(u3
     Ok(())
 }
 
-/// Move a region's time from `from` to `to` for the duration of a callback the
-/// enclosing clock must not be charged for — C's `rt_accumulate(SOLVER)` +
-/// `rt_tick(EVENT)` pairs around the DASKR callbacks.
-pub struct Handover(usize, usize);
-
-impl Handover {
-    pub fn new(from: usize, to: usize) -> Self {
-        switch(from, to);
-        Handover(from, to)
-    }
-}
-
-impl Drop for Handover {
-    fn drop(&mut self) {
-        switch(self.1, self.0);
-    }
-}
-
-/// [`accumulate`] `from` and [`tick`] `to` at one reading of the clock.
-fn switch(from: usize, to: usize) {
-    let c = clocks();
-    if c.on {
-        let t = now();
-        c.acc[from] += t - c.tick[from];
-        c.tick[to] = t;
-        c.ncall[to] += 1;
-    }
-}
-
 /// Run clock `ix` for the guard's lifetime, unless an enclosing `Span` already does.
 pub struct Span(Option<usize>);
 
@@ -309,5 +280,26 @@ impl Drop for Pause {
             clocks().open[ix] = true;
             tick(ix);
         }
+    }
+}
+
+/// Charge a callback of the integrator to the clock `to`, while the clock `from`
+/// is stopped as by [`Pause`].
+pub struct Handover {
+    to: usize,
+    _from: Pause,
+}
+
+impl Handover {
+    pub fn new(from: usize, to: usize) -> Self {
+        let _from = Pause::new(from);
+        tick(to);
+        Handover { to, _from }
+    }
+}
+
+impl Drop for Handover {
+    fn drop(&mut self) {
+        accumulate(self.to);
     }
 }

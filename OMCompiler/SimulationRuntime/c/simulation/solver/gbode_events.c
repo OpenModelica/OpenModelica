@@ -90,12 +90,14 @@ void bisection_gb(DATA* data, threadData_t *threadData, SOLVER_INFO* solverInfo,
 
     /*calculates Values dependents on new states*/
     /* read input vars */
+    stopSolverTimer();
     externalInputUpdate(data);
     data->callback->input_function(data, threadData);
     /* eval needed equations*/
     data->callback->function_ZeroCrossingsEquations(data, threadData);
 
     data->callback->function_ZeroCrossings(data, threadData, data->simulationInfo->zeroCrossings);
+    startSolverTimer();
 
     if(checkZeroCrossings(data, tmpEventList, eventList))  /* If Zerocrossing in left Section */
     {
@@ -182,7 +184,9 @@ double findRoot_gb(DATA* data, threadData_t* threadData, SOLVER_INFO* solverInfo
   memcpy(data->localData[0]->realVars, states_left, data->modelData->nStates * sizeof(double));
 
   /* determined continuous system */
+  stopSolverTimer();
   data->callback->updateContinuousSystem(data, threadData);
+  startSolverTimer();
   updateRelationsPre(data);
   /*sim_result_emit(data);*/
 
@@ -222,11 +226,13 @@ modelica_boolean checkForEvents(DATA* data, threadData_t* threadData, SOLVER_INF
   memcpy(sData->realVars, rightValues, data->modelData->nStates*sizeof(double));
   /*calculates Values dependents on new states*/
   /* read input vars */
+  stopSolverTimer();
   externalInputUpdate(data);
   data->callback->input_function(data, threadData);
   /* eval needed equations*/
   data->callback->function_ZeroCrossingsEquations(data, threadData);
   data->callback->function_ZeroCrossings(data, threadData, data->simulationInfo->zeroCrossings);
+  startSolverTimer();
 
   foundEvent = checkForStateEvent(data, solverInfo->eventLst);
 

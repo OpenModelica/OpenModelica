@@ -8560,6 +8560,7 @@ impl Driver for DasslDriver {
                 log_dassl_step(self.t);
             }
             e.set_rhs_final(false); // C's `dassl_step`: clear for DASKR's own evaluations
+            let clock = rtclock::Span::new(rtclock::SOLVER);
             unsafe {
                 solver::ddaskr(
                     dassl_res,
@@ -8586,6 +8587,7 @@ impl Driver for DasslDriver {
                     self.jroot.as_mut_ptr(),
                 );
             }
+            drop(clock);
             e.set_rhs_final(true); // ... and set for the output evaluation
             dassl::reset_initial_step(&mut self.info);
             publish_steps(|| {
@@ -8914,7 +8916,7 @@ impl DaskrState {
             if logging {
                 log_dassl_step(*t);
             }
-            rtclock::tick(rtclock::SOLVER);
+            let clock = rtclock::Span::new(rtclock::SOLVER);
             unsafe {
                 solver::ddaskr(
                     dassl_res,
@@ -8941,7 +8943,7 @@ impl DaskrState {
                     self.jroot.as_mut_ptr(),
                 );
             }
-            rtclock::accumulate(rtclock::SOLVER);
+            drop(clock);
             dassl::reset_initial_step(&mut self.info);
             // A step landing on TSTOP returns there even past TOUT; called again from
             // the old T, DDASKR interpolates back to TOUT.
@@ -9488,6 +9490,7 @@ pub struct EngineOde<'a> {
 
 impl openmodelica_solvers::Ode for EngineOde<'_> {
     fn eval(&mut self, t: f64, y: &[f64], f: &mut [f64]) -> Result<()> {
+        let _clock = rtclock::Pause::new(rtclock::SOLVER);
         write_time(self.e, self.sim_data, t)?;
         let mut bytes = vec![0u8; y.len() * 8];
         for (i, v) in y.iter().enumerate() {
@@ -9508,6 +9511,7 @@ impl openmodelica_solvers::Ode for EngineOde<'_> {
     /// that fails at this probe must not leak into the next checked evaluation, so
     /// the flag is cleared around it.
     fn eval_zc(&mut self, t: f64, y: &[f64], zc: &mut [f64]) -> Result<()> {
+        let _clock = rtclock::Pause::new(rtclock::SOLVER);
         if zc.is_empty() {
             return Ok(());
         }
@@ -9531,6 +9535,7 @@ impl openmodelica_solvers::Ode for EngineOde<'_> {
     /// Only for a model with `delay`/`spatialDistribution`: without one, storing
     /// first changes nothing a crossing reads.
     fn accept(&mut self, t: f64, y: &[f64], f: &mut [f64], zc: &mut [f64]) -> Result<bool> {
+        let _clock = rtclock::Pause::new(rtclock::SOLVER);
         let Some((layout, at)) = self.accept else {
             return Ok(false);
         };
@@ -9608,6 +9613,7 @@ impl openmodelica_solvers::Ode for EngineOde<'_> {
     }
 
     fn eval_fast(&mut self, t: f64, y: &[f64], f: &mut [f64]) -> Result<()> {
+        let _clock = rtclock::Pause::new(rtclock::SOLVER);
         self.e.use_eval_selection(true);
         let run = openmodelica_solvers::Ode::eval(self, t, y, f);
         self.e.use_eval_selection(false);
@@ -9651,6 +9657,7 @@ impl openmodelica_solvers::Ode for EngineOde<'_> {
     /// `out = ∂f/∂y · seed` through the model's symbolic Jacobian column
     /// equations (`functionJacA_column`), which are linear in the seed.
     fn jacobian_vector(&mut self, t: f64, y: &[f64], seed: &[f64], out: &mut [f64]) -> bool {
+        let _clock = rtclock::Pause::new(rtclock::SOLVER);
         let Some(jac) = self.jac_a else { return false };
         let Some(sym) = jac.sym.as_ref() else { return false };
         let n = jac.n as usize;
@@ -9688,6 +9695,7 @@ impl openmodelica_solvers::Ode for EngineOde<'_> {
     }
 
     fn jacobian_matrix(&mut self, t: f64, y: &[f64], method: JacobianMethod, j: &mut [f64]) -> bool {
+        let _clock = rtclock::Pause::new(rtclock::SOLVER);
         let Some(jac) = self.jac_a else { return false };
         let mut colptr = Vec::with_capacity(jac.rows_by_col.len());
         let mut nnz = 0;
@@ -10394,7 +10402,9 @@ impl SolverCore {
                         (&self.maxs, &self.mins),
                     );
                     let limit = self.sample_limit;
+                    let clock = rtclock::Span::new(rtclock::SOLVER);
                     let stepped = g.step(&mut ode, target, limit, &mut self.t, &mut self.y);
+                    drop(clock);
                     if matches!(stepped, Err(err) if err == SOLVER_FAILED_ERR) {
                         solver_fail_store::set(self.t);
                     }

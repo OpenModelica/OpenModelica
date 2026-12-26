@@ -87,6 +87,7 @@ extern void communicateStatus(const char *phase, double completionPercent, doubl
 int gbode_fODE(DATA *data, threadData_t *threadData, unsigned int* counter, EVAL_SELECTION* selection)
 {
   int ret = -1;
+  const modelica_boolean solverTimer = stopSolverTimer();
 
   if (counter)
   {
@@ -101,6 +102,7 @@ int gbode_fODE(DATA *data, threadData_t *threadData, unsigned int* counter, EVAL
 
   if (OMC_ERROR_RAISED()) { OMC_ERROR_CLEAR(); } else { ret = 0; }
 
+  if (solverTimer) startSolverTimer();
   return ret;
 }
 
@@ -1261,8 +1263,10 @@ int gbodef_main(DATA *data, threadData_t *threadData, SOLVER_INFO *solverInfo, d
        * to emit consistent value we need to update the whole
        * continuous system with algebraic variables.
        */
+      stopSolverTimer();
       data->callback->updateContinuousSystem(data, threadData);
       sim_result.emit(&sim_result, data, threadData);
+      startSolverTimer();
       // log the emitted result
       if (OMC_ACTIVE_STREAM(OMC_LOG_GBODE)){
         infoStreamPrint(OMC_LOG_GBODE, 1, "Emit result (inner integration):");
