@@ -10050,28 +10050,39 @@ protected function showPlot
   input Real y2R;
   input Boolean stack;
 protected
-  String pd = Autoconf.pathDelimiter, file, omplot, args, quote;
+  String pd = Autoconf.pathDelimiter, file, omplot;
+  list<String> args;
 algorithm
   file := System.pwd() + pd + filename;
   file := if System.regularFileExists(file) then file else filename;
   if forceOMPlot or not System.plotCallBackDefined() then
     omplot := stringAppendList({Settings.getInstallationDirectoryPath(), pd, "bin", pd, "OMPlot",
       if Autoconf.os == "Windows_NT" then ".exe" else ""});
-    quote := if plotType == "plotParametric" then "\"" else "'";
-    args := "--filename=\"" + file + "\" --title=\"" + title + "\" --grid=" + grid + " --" + plotType + " --logx=" + boolString(logX) + " --logy=" + boolString(logY) + " --yaxis=\"" + yAxis + "\" --xlabel=\"" + xLabel + "\" --ylabel=\"" + yLabel + "\" --ylabel-right=\"" + yLabelRight + "\" --xrange=" + realString(x1) + ":" + realString(x2) + " --yrange=" + realString(y1) + ":" + realString(y2) + " --yrange-right=" + realString(y1R) + ":" + realString(y2R) + " --new-window=" + boolString(externalWindow) + " --curve-width=" + realString(curveWidth) + " --curve-style=" + intString(curveStyle) + " --legend-position=\"" + legendPosition + "\" --footer=\"" + footer + "\" --auto-scale=" + boolString(autoScale);
+    args := {"--filename=" + file, "--title=" + title, "--grid=" + grid, "--" + plotType, "--logx=" + boolString(logX),
+      "--logy=" + boolString(logY), "--yaxis=" + yAxis, "--xlabel=" + xLabel, "--ylabel=" + yLabel, "--ylabel-right=" + yLabelRight,
+      "--xrange=" + realString(x1) + ":" + realString(x2), "--yrange=" + realString(y1) + ":" + realString(y2),
+      "--yrange-right=" + realString(y1R) + ":" + realString(y2R), "--new-window=" + boolString(externalWindow),
+      "--curve-width=" + realString(curveWidth), "--curve-style=" + intString(curveStyle), "--legend-position=" + legendPosition,
+      "--footer=" + footer, "--auto-scale=" + boolString(autoScale)};
     if plotType <> "plotParametric" then
-      args := args + " --stack=" + boolString(stack);
+      args := listAppend(args, {"--stack=" + boolString(stack)});
     end if;
-    if not listEmpty(vars) then
-      args := args + " " + quote + stringDelimitList(vars, quote + " " + quote) + quote;
-    end if;
-    0 := System.spawnCall(omplot, "\"" + omplot + "\" " + args);
+    0 := System.spawnCall(omplot, stringDelimitList(list(quoteArgument(arg) for arg in omplot :: listAppend(args, vars)), " "));
   else
     System.plotCallBack(externalWindow, file, title, grid, System.tolower(plotType), boolString(logX), boolString(logY),
       xLabel, yLabel, realString(x1), realString(x2), realString(y1), realString(y2), realString(curveWidth),
       intString(curveStyle), legendPosition, footer, boolString(autoScale), stringDelimitList(vars, " "));
   end if;
 end showPlot;
+
+protected function quoteArgument
+  "Quotes an argument for the shell, or for the command line on Windows."
+  input String arg;
+  output String quoted;
+algorithm
+  quoted := if Autoconf.os == "Windows_NT" then "\"" + System.stringReplace(arg, "\"", "\\\"") + "\""
+    else "'" + System.stringReplace(arg, "'", "'\\''") + "'";
+end quoteArgument;
 
 protected function plotFigureJSON
   "The arguments of plot, plotAll and plotParametric as a Figure in JSON, for SimulationResults.plotFigure."
