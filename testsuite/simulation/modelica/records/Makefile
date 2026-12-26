@@ -14,6 +14,7 @@ RecordConstantInComponentArray.mos \
 RecordConstructor1.mos \
 RecordIfExpression.mos \
 RecordNested1.mos \
+RecordPre.mos \
 RecordNestedFunction.mos \
 RecordStructs.mos \
 RecordArrayLoop.mos \

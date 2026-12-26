@@ -594,13 +594,19 @@ protected
   protected
     ComponentRef element;
     list<InstNode> inputs;
+    Type ty;
   algorithm
     UnorderedSet.add(cref, discreteReals);
     // also add all record elements
     (inputs, _, _) := Record.collectRecordParams(cls);
     for node in inputs loop
-      element := ComponentRef.prefixCref(node, InstNode.getType(node), {}, cref);
+      ty := InstNode.getType(node);
+      element := ComponentRef.prefixCref(node, ty, {}, cref);
       UnorderedSet.add(element, discreteReals);
+      ty := Type.arrayElementType(ty);
+      if Type.isRecord(ty) then
+        checkDiscreteRealRecord(element, Type.complexNode(ty), discreteReals);
+      end if;
     end for;
   end checkDiscreteRealRecord;
 
