@@ -740,12 +740,12 @@ int nlsSparseSymJac(N_Vector vecX, N_Vector vecFX, SUNMatrix Jac,
     messageClose(OMC_LOG_NLS_JAC);
   }
 
-  if (omc_useStream[OMC_LOG_NLS_DERIVATIVE_TEST])
+  if (OMC_ACTIVE_STREAM(OMC_LOG_NLS_DERIVATIVE_TEST))
   {
     nlsKinsolDenseDerivativeTest(data, nlsData, kinsolData, Jac, KINSOL_JAC_EVAL);
   }
 
-  if (omc_useStream[OMC_LOG_NLS_JAC_SUMS])
+  if (OMC_ACTIVE_STREAM(OMC_LOG_NLS_JAC_SUMS))
   {
     nlsJacobianRowColSums(data, nlsData, Jac, KINSOL_JAC_EVAL /* called at evaluation */, kinsolData->nominalJac /* scaled */);
   }
@@ -871,12 +871,12 @@ static int nlsSparseJac(N_Vector vecX, N_Vector vecFX, SUNMatrix Jac,
     sundialsPrintSparseMatrix(Jac, "A", OMC_LOG_JAC);
   }
 
-  if (omc_useStream[OMC_LOG_NLS_DERIVATIVE_TEST])
+  if (OMC_ACTIVE_STREAM(OMC_LOG_NLS_DERIVATIVE_TEST))
   {
     nlsKinsolDenseDerivativeTest(data, nlsData, kinsolData, Jac, KINSOL_JAC_EVAL);
   }
 
-  if (omc_useStream[OMC_LOG_NLS_JAC_SUMS])
+  if (OMC_ACTIVE_STREAM(OMC_LOG_NLS_JAC_SUMS))
   {
     nlsJacobianRowColSums(data, nlsData, Jac, KINSOL_JAC_EVAL, kinsolData->nominalJac /* scaled */);
   }
@@ -1181,7 +1181,7 @@ static void nlsKinsolConfigPrint(NLS_KINSOL_DATA *kinsolData,
   int eqSystemNumber = nlsData->equationIndex;
   _omc_vector vecStart, vecXScaling, vecFScaling;
 
-  if (!omc_useStream[OMC_LOG_NLS_V]) {
+  if (!OMC_ACTIVE_STREAM(OMC_LOG_NLS_V)) {
     return;
   }
 
@@ -1470,18 +1470,18 @@ NLS_SOLVER_STATUS nlsKinsolSolve(DATA* data, threadData_t* threadData, NONLINEAR
              in most cases, we use an outdated jacobian here, such that errors explode and it detects wrong Jacobian mismatches
              that are due to the dense Jacobian evaluated at the new point x_new.
 
-    if (omc_useStream[OMC_LOG_NLS_DERIVATIVE_TEST])
+    if (OMC_ACTIVE_STREAM(OMC_LOG_NLS_DERIVATIVE_TEST))
     {
       nlsKinsolDenseDerivativeTest(data, nlsData, kinsolData, kinsolData->J, KINSOL_ENTRY_POINT);
     }
     */
 
-    if (omc_useStream[OMC_LOG_NLS_JAC_SUMS])
+    if (OMC_ACTIVE_STREAM(OMC_LOG_NLS_JAC_SUMS))
     {
       nlsJacobianRowColSums(data, nlsData, kinsolData->J, KINSOL_ENTRY_POINT /* called at entry point */, kinsolData->nominalJac /* scaled */);
     }
 
-    if (omc_useStream[OMC_LOG_NLS_SVD] || omc_useStream[OMC_LOG_NLS_SVD_V])
+    if (OMC_ACTIVE_STREAM(OMC_LOG_NLS_SVD) || OMC_ACTIVE_STREAM(OMC_LOG_NLS_SVD_V))
     {
       svd_compute(data, nlsData, SM_DATA_S(kinsolData->J), FALSE /* scaled */, KINSOL_ENTRY_POINT /* called at entry point */);
     }

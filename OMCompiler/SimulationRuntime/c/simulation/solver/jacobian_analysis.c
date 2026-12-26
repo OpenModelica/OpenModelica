@@ -605,7 +605,7 @@ static primme_result_t* svd_sparse_compute(primme_handle_t* handle, primme_svds_
     primme_svds_set_method(primme_svds_normalequations, PRIMME_DEFAULT_MIN_TIME,
                            PRIMME_DEFAULT_MIN_MATVECS, &handle->primme_svds);
 
-    if (omc_useStream[OMC_LOG_NLS_SVD_V])
+    if (OMC_ACTIVE_STREAM(OMC_LOG_NLS_SVD_V))
     {
         // we write these to stdout, since we cant really redirect them
         handle->primme_svds.printLevel = 2;

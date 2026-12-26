@@ -87,7 +87,7 @@ double homTauMin = 1e-4;
 double homTauStart = 0.2;
 int homBacktraceStrategy = 1;
 
-static double tolZC;
+static OMC_THREAD_LOCAL double tolZC;
 
 /*!
  * @brief Update discrete system with event iteration.
@@ -2131,8 +2131,11 @@ void deInitializeDataStruc(DATA *data)
 void setZCtol(double relativeTol)
 {
   /* lochel: force tolZC > 0 */
-  tolZC = TOL_HYSTERESIS_ZEROCROSSINGS * fmax(relativeTol, MINIMAL_STEP_SIZE);
-  infoStreamPrint(OMC_LOG_EVENTS_V, 0, "Set tolerance for zero-crossing hysteresis to: %e", tolZC);
+  double tol = TOL_HYSTERESIS_ZEROCROSSINGS * fmax(relativeTol, MINIMAL_STEP_SIZE);
+  if (tol != tolZC) {
+    tolZC = tol;
+    infoStreamPrint(OMC_LOG_EVENTS_V, 0, "Set tolerance for zero-crossing hysteresis to: %e", tolZC);
+  }
 }
 
 /* TODO: fix this */

@@ -1227,7 +1227,7 @@ int solve_nonlinear_system(DATA *data, threadData_t *threadData, int sysNumber)
 
 
   /* Improve start values with newton diagnostics method */
-  if(omc_useStream[OMC_LOG_NLS_NEWTON_DIAGNOSTICS] && data->simulationInfo->initial) {
+  if(OMC_ACTIVE_STREAM(OMC_LOG_NLS_NEWTON_DIAGNOSTICS) && data->simulationInfo->initial) {
     EQUATION_INFO eqInfo = modelInfoGetEquation(&data->modelData->modelDataXml, nonlinsys->equationIndex);
     if (eqInfo.section == EQUATION_SECTION_INIT_LAMBDA0 || (eqInfo.section == EQUATION_SECTION_INITIAL && data->callback->functionInitialEquations_lambda0 == NULL)) {
       newtonDiagnostics(data, threadData, sysNumber);

@@ -1654,7 +1654,7 @@ static int newtonAlgorithm(DATA_HOMOTOPY* solverData, double* x)
 
 
     /* debug information */
-    if (omc_useStream[OMC_LOG_NLS_V]) {
+    if (OMC_ACTIVE_STREAM(OMC_LOG_NLS_V)) {
       debugString(OMC_LOG_NLS_V, "error measurements:");
       debugDouble(OMC_LOG_NLS_V, "delta_x        =", sqrt(delta_x_sqrd));
       debugDouble(OMC_LOG_NLS_V, "delta_x_scaled =", sqrt(delta_x_sqrd_scaled));

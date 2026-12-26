@@ -144,6 +144,8 @@ pub struct RtData {
     plain: Vec<usize>,
     map: Option<openmodelica_sim_meta::driver::DirectMap>,
     pub fmi_der: crate::fmi_der::Jacs,
+    #[cfg(feature = "fmi")]
+    _run_state: Box<crate::support::RunState>,
 }
 
 impl Drop for RtData {
@@ -1078,6 +1080,12 @@ pub fn build_rt(data: *mut DATA, thread_data: *mut threadData_t) -> RtData {
 
     let layout = layout_for(data, md, si, cb);
     let prof_off = extra(&layout, md).end.next_multiple_of(8);
+    #[cfg(feature = "fmi")]
+    let run_state = {
+        let mut state = Box::new(crate::support::RunState::new(data));
+        crate::support::RUN_STATE.set(&mut *state);
+        state
+    };
     let mut rt = RtData {
         data,
         thread_data,
@@ -1089,6 +1097,8 @@ pub fn build_rt(data: *mut DATA, thread_data: *mut threadData_t) -> RtData {
         plain: Vec::new(),
         map: None,
         fmi_der,
+        #[cfg(feature = "fmi")]
+        _run_state: run_state,
     };
     build_regions(&mut rt);
     rt
@@ -1293,11 +1303,7 @@ pub fn build_regions(rt: &mut RtData) {
     direct(l.pre_real_off, n_real * 8, si.realVarsPre as *mut c_void);
     direct(l.pre_bool_off, n_bool * 4, si.booleanVarsPre as *mut c_void);
     direct(l.old_real_off, n_real * 8, sd1.realVars as *mut c_void);
-    direct(
-        l.terminate_off,
-        4,
-        &raw mut crate::support::terminationTerminate as *mut c_void,
-    );
+    direct(l.terminate_off, 4, crate::support::terminate_slot() as *mut c_void);
     direct(l.terminal_off, 4, &mut si.terminal as *mut c_int as *mut c_void);
     direct(l.initial_off, 4, &mut si.initial as *mut c_int as *mut c_void);
     direct(l.lambda_off, 8, &mut si.lambda as *mut f64 as *mut c_void);
@@ -1325,8 +1331,8 @@ pub fn build_regions(rt: &mut RtData) {
         &mut si.markRelationsOutside as *mut c_int as *mut c_void,
     );
     direct(l.mathevents_off, l.n_math * 8, si.mathEventsValuePre as *mut c_void);
-    direct(l.zctol_off, 8, &raw mut crate::support::tolZC as *mut c_void);
-    direct(l.nls_fail_off, 4, &raw mut crate::nls::NLS_FAIL_SLOT as *mut c_void);
+    direct(l.zctol_off, 8, crate::support::zc_tol_slot() as *mut c_void);
+    direct(l.nls_fail_off, 4, crate::support::nls_fail_slot() as *mut c_void);
     // Past the layout: C's `currentContext`, which the driver's `setContext`
     // writes and both `solve_linear_system` (`reuseMatrixJac`) and the nonlinear
     // solver's `updateInitialGuessDB` read.

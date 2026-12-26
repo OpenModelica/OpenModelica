@@ -950,7 +950,7 @@ impl StepRetry {
         self.rows_mark = rows.len();
         self.in_step = true;
         self.threw = false;
-        THROW_PAST_STEP.store(false, Ordering::Relaxed);
+        run_flags().throw_past_step.store(false, Ordering::Relaxed);
         self.save = set_error_stage(e, addr, ERROR_SIMULATION_STEP);
     }
 
@@ -1050,8 +1050,8 @@ impl StepRetry {
         // Only a model error the region absorbed is retried; a rethrown `assert()`
         // ends the run.
         let history = e.spatial_history(SpatialHistory::Needed);
-        let caught = self.end(e) || self.threw || RUNTIME_ERROR.load(Ordering::Relaxed);
-        if !caught || THROW_PAST_STEP.load(Ordering::Relaxed) || !self.stored {
+        let caught = self.end(e) || self.threw || run_flags().runtime_error.load(Ordering::Relaxed);
+        if !caught || run_flags().throw_past_step.load(Ordering::Relaxed) || !self.stored {
             return Ok(None);
         }
         // Halve the step size until the step succeeds.
@@ -1244,15 +1244,97 @@ pub fn enrich_trap_init(e: &mut dyn SimEngine, err: &'static str, start_time: f6
     enrich_trap_impl(e, err, Some(start_time), None)
 }
 
-/// Set by [`note_runtime_error`]; consumed by the trap it precedes.
-static RUNTIME_ERROR: core::sync::atomic::AtomicBool = core::sync::atomic::AtomicBool::new(false);
+/// The flags of one run, in an FMU of one instance: [`ThreadState`] exchanges them.
+pub struct RunFlags {
+    /// Set by [`note_runtime_error`]; consumed by the trap it precedes.
+    runtime_error: AtomicBool,
+    /// C's `OMC_ERROR_RAISE_FATAL`: a model error raised under `ERROR_EVENTHANDLING`
+    /// ends the run, so the step is not retaken.
+    throw_past_step: AtomicBool,
+    /// Cleared per run by [`init_model`].
+    init_notice_logged: AtomicBool,
+    assert_hold: core::sync::atomic::AtomicU8,
+    assert_quiet: AtomicBool,
+    /// Counts the changes of the discrete state.
+    discrete_epoch: AtomicU32,
+    /// See `init_report`.
+    homotopy_steps: AtomicU32,
+    local_homotopy: AtomicBool,
+    failed_step: AtomicU32,
+    failed_system: AtomicU32,
+    /// The DASSL residual callback is a bare fn that cannot capture.
+    res_ctx: core::sync::atomic::AtomicPtr<ResCtx>,
+}
 
-/// C's `OMC_ERROR_RAISE_FATAL`: a model error raised under `ERROR_EVENTHANDLING`
-/// ends the run, so the step is not retaken.
-static THROW_PAST_STEP: core::sync::atomic::AtomicBool = core::sync::atomic::AtomicBool::new(false);
+impl RunFlags {
+    const fn new() -> RunFlags {
+        RunFlags {
+            runtime_error: AtomicBool::new(false),
+            throw_past_step: AtomicBool::new(false),
+            init_notice_logged: AtomicBool::new(false),
+            assert_hold: core::sync::atomic::AtomicU8::new(0),
+            assert_quiet: AtomicBool::new(false),
+            discrete_epoch: AtomicU32::new(0),
+            homotopy_steps: AtomicU32::new(0),
+            local_homotopy: AtomicBool::new(false),
+            failed_step: AtomicU32::new(0),
+            failed_system: AtomicU32::new(0),
+            res_ctx: core::sync::atomic::AtomicPtr::new(core::ptr::null_mut()),
+        }
+    }
+
+    #[cfg(feature = "std")]
+    fn exchange(&self, o: &RunFlags) {
+        macro_rules! exchange {
+            ($($field:ident),*) => {
+                $(o.$field.store(self.$field.swap(o.$field.load(Ordering::Relaxed), Ordering::Relaxed), Ordering::Relaxed);)*
+            };
+        }
+        exchange!(
+            runtime_error,
+            throw_past_step,
+            init_notice_logged,
+            assert_hold,
+            assert_quiet,
+            discrete_epoch,
+            homotopy_steps,
+            local_homotopy,
+            failed_step,
+            failed_system,
+            res_ctx
+        );
+    }
+}
+
+#[cfg(feature = "std")]
+std::thread_local! {
+    static RUN_FLAGS: core::cell::Cell<Option<&'static RunFlags>> = const { core::cell::Cell::new(None) };
+}
+
+/// The calling thread's flags, leaked as those of `openmodelica_nls` are.
+#[cfg(feature = "std")]
+pub fn run_flags() -> &'static RunFlags {
+    RUN_FLAGS.get().unwrap_or_else(|| {
+        let f: &'static RunFlags = Box::leak(Box::new(RunFlags::new()));
+        RUN_FLAGS.set(Some(f));
+        f
+    })
+}
+
+/// A `--parmodauto` worker works for the run of the main thread.
+#[cfg(feature = "std")]
+pub fn share_run_flags(main: &'static RunFlags) {
+    RUN_FLAGS.set(Some(main));
+}
+
+#[cfg(not(feature = "std"))]
+fn run_flags() -> &'static RunFlags {
+    static F: RunFlags = RunFlags::new();
+    &F
+}
 
 fn note_throw_past_step() {
-    THROW_PAST_STEP.store(true, Ordering::Relaxed);
+    run_flags().throw_past_step.store(true, Ordering::Relaxed);
 }
 
 /// C's `omc_assert` for a `ModelicaError`: `LOG_ASSERT` in the simulation runtime
@@ -1300,23 +1382,20 @@ pub fn note_runtime_error(msg: &str) {
 /// Raise the flag alone: an in-wasm runtime has already logged the message and
 /// relays only this over `env.rt_host_runtime_error`.
 pub fn note_runtime_error_flag() {
-    RUNTIME_ERROR.store(true, Ordering::Relaxed);
+    run_flags().runtime_error.store(true, Ordering::Relaxed);
 }
 
 /// Drop one a previous run left behind (only a trap consumes it).
 pub fn clear_runtime_error() {
-    RUNTIME_ERROR.store(false, Ordering::Relaxed);
-    THROW_PAST_STEP.store(false, Ordering::Relaxed);
+    run_flags().runtime_error.store(false, Ordering::Relaxed);
+    run_flags().throw_past_step.store(false, Ordering::Relaxed);
 }
-
-/// Cleared per run by [`init_model`].
-static INIT_NOTICE_LOGGED: core::sync::atomic::AtomicBool = core::sync::atomic::AtomicBool::new(false);
 
 /// C's notice after an `assert()` violation at initialization. Both the throw site
 /// (`sync::init_assert`) and the trap carrying its error out report the failure,
 /// and C prints the line once, so the first caller wins.
 pub fn log_init_assert_notice() {
-    if !INIT_NOTICE_LOGGED.swap(true, Ordering::Relaxed) {
+    if !run_flags().init_notice_logged.swap(true, Ordering::Relaxed) {
         omclog::info(
             omclog::ASSERT,
             false,
@@ -1376,8 +1455,8 @@ fn enrich_trap_impl(
     init_time: Option<f64>,
     sim_time: Option<f64>,
 ) -> &'static str {
-    THROW_PAST_STEP.store(false, Ordering::Relaxed);
-    if RUNTIME_ERROR.swap(false, Ordering::Relaxed) {
+    run_flags().throw_past_step.store(false, Ordering::Relaxed);
+    if run_flags().runtime_error.swap(false, Ordering::Relaxed) {
         if init_time.is_some() {
             log_init_assert_notice();
         }
@@ -1461,7 +1540,7 @@ pub trait Driver {
 // because `sysstat` -- measured inside the solvers -- needs it too.
 pub use openmodelica_solvers::clock::{now_ms as now_ms_host, set_clock};
 
-use core::sync::atomic::{AtomicBool, AtomicI32, AtomicUsize, Ordering};
+use core::sync::atomic::{AtomicBool, AtomicI32, AtomicU32, AtomicUsize, Ordering};
 
 fn now_ms() -> f64 {
     now_ms_host()
@@ -1770,15 +1849,14 @@ impl AssertHold {
 // The mode lives with the `rt_assert` import — on the host — so the in-wasm
 // driver relays it over `env.rt_host_set_assert_hold`.
 static ASSERT_HOLD_HOOK: AtomicUsize = AtomicUsize::new(0);
-static ASSERT_HOLD: core::sync::atomic::AtomicU8 = core::sync::atomic::AtomicU8::new(0);
 pub fn set_assert_hold_hook(f: fn(AssertHold)) {
     ASSERT_HOLD_HOOK.store(f as usize, Ordering::Relaxed);
 }
 pub fn assert_hold() -> AssertHold {
-    AssertHold::from_i32(ASSERT_HOLD.load(Ordering::Relaxed) as i32)
+    AssertHold::from_i32(run_flags().assert_hold.load(Ordering::Relaxed) as i32)
 }
 fn set_assert_hold(m: AssertHold) {
-    ASSERT_HOLD.store(m as u8, Ordering::Relaxed);
+    run_flags().assert_hold.store(m as u8, Ordering::Relaxed);
     let p = ASSERT_HOLD_HOOK.load(Ordering::Relaxed);
     if p != 0 {
         let f: fn(AssertHold) = unsafe { core::mem::transmute(p) };
@@ -2512,7 +2590,7 @@ pub const RECON_ABORTED_ERR: &str = "dataReconciliation: aborted";
 pub fn is_model_throw(err: &str) -> bool {
     // An external function's `ModelicaError` unwinds as a bare engine trap; only the
     // flag it left says the solver may retake the step.
-    err == ASSERT_ERR || RUNTIME_ERROR.load(Ordering::Relaxed)
+    err == ASSERT_ERR || run_flags().runtime_error.load(Ordering::Relaxed)
 }
 /// C's `initialization()` returning nonzero: the reason is already logged.
 pub const INIT_FAILED_ERR: &str = "initialization failed";
@@ -2651,44 +2729,41 @@ mod chatter_store {
 /// "finished successfully with N homotopy steps" / "without homotopy method"
 /// (the driver only returns a `&'static str`). 0 = no homotopy was used.
 mod init_report {
-    use core::sync::atomic::{AtomicBool, AtomicU32, Ordering};
-    static HOMOTOPY_STEPS: AtomicU32 = AtomicU32::new(0);
-    static LOCAL: AtomicBool = AtomicBool::new(false);
-    /// The homotopy step a failed initialization gave up at, and the system that
-    /// did not converge there, both biased by one.
-    static FAILED_STEP: AtomicU32 = AtomicU32::new(0);
-    static FAILED_SYSTEM: AtomicU32 = AtomicU32::new(0);
+    // `failed_step`: the homotopy step a failed initialization gave up at,
+    // `failed_system`: the system that did not converge there, both biased by one.
+    use super::run_flags;
+    use core::sync::atomic::Ordering;
     pub fn reset() {
-        HOMOTOPY_STEPS.store(0, Ordering::Relaxed);
-        LOCAL.store(false, Ordering::Relaxed);
-        FAILED_STEP.store(0, Ordering::Relaxed);
-        FAILED_SYSTEM.store(0, Ordering::Relaxed);
+        run_flags().homotopy_steps.store(0, Ordering::Relaxed);
+        run_flags().local_homotopy.store(false, Ordering::Relaxed);
+        run_flags().failed_step.store(0, Ordering::Relaxed);
+        run_flags().failed_system.store(0, Ordering::Relaxed);
     }
     pub fn set_failed_system(k: i32) {
-        FAILED_SYSTEM.store(k as u32 + 1, Ordering::Relaxed);
+        run_flags().failed_system.store(k as u32 + 1, Ordering::Relaxed);
     }
     pub fn failed_system() -> Option<u32> {
-        FAILED_SYSTEM.load(Ordering::Relaxed).checked_sub(1)
+        run_flags().failed_system.load(Ordering::Relaxed).checked_sub(1)
     }
     /// C's `homotopySteps +=`, fed by the driver and every local sweep alike.
     pub fn add_homotopy_steps(n: u32) {
-        HOMOTOPY_STEPS.fetch_add(n, Ordering::Relaxed);
+        run_flags().homotopy_steps.fetch_add(n, Ordering::Relaxed);
     }
     pub fn homotopy_steps() -> u32 {
-        HOMOTOPY_STEPS.load(Ordering::Relaxed)
+        run_flags().homotopy_steps.load(Ordering::Relaxed)
     }
     /// C's `usedLocal`.
     pub fn set_local(local: bool) {
-        LOCAL.store(local, Ordering::Relaxed);
+        run_flags().local_homotopy.store(local, Ordering::Relaxed);
     }
     pub fn local() -> bool {
-        LOCAL.load(Ordering::Relaxed)
+        run_flags().local_homotopy.load(Ordering::Relaxed)
     }
     pub fn set_failed_step(step: i32) {
-        FAILED_STEP.store(step as u32 + 1, Ordering::Relaxed);
+        run_flags().failed_step.store(step as u32 + 1, Ordering::Relaxed);
     }
     pub fn failed_step() -> Option<u32> {
-        FAILED_STEP.load(Ordering::Relaxed).checked_sub(1)
+        run_flags().failed_step.load(Ordering::Relaxed).checked_sub(1)
     }
 }
 
@@ -2947,10 +3022,6 @@ pub fn log_assert_block(info: &AssertInfo, cond: &str, time: f64, initial: bool)
     omclog::error_used(omclog::ASSERT, false, &block, info.used());
 }
 
-/// What the open window has seen: the first assertion suppressed in it, and
-/// whether an event was handled — which is what decides its fate.
-static DISCRETE_EPOCH: core::sync::atomic::AtomicU32 = core::sync::atomic::AtomicU32::new(0);
-
 /// An event: the discrete state may have changed, and with it what was derived
 /// from it.
 fn note_event() {
@@ -2959,11 +3030,11 @@ fn note_event() {
 }
 
 fn note_discrete_change() {
-    DISCRETE_EPOCH.fetch_add(1, Ordering::Relaxed);
+    run_flags().discrete_epoch.fetch_add(1, Ordering::Relaxed);
 }
 
 fn discrete_epoch() -> u32 {
-    DISCRETE_EPOCH.load(Ordering::Relaxed)
+    run_flags().discrete_epoch.load(Ordering::Relaxed)
 }
 
 mod rethrow_store {
@@ -3077,16 +3148,16 @@ pub fn note_no_throw_assert() -> bool {
     }
 }
 
-static ASSERT_QUIET: core::sync::atomic::AtomicBool = core::sync::atomic::AtomicBool::new(false);
-
 /// C's FMU `holdAsserts`: a violation already held in this stretch is not logged
 /// again. The engines that print the held assert themselves read it.
 pub fn set_assert_quiet(quiet: bool) {
-    ASSERT_QUIET.store(quiet, core::sync::atomic::Ordering::Relaxed);
+    run_flags()
+        .assert_quiet
+        .store(quiet, core::sync::atomic::Ordering::Relaxed);
 }
 
 pub fn assert_quiet() -> bool {
-    ASSERT_QUIET.load(core::sync::atomic::Ordering::Relaxed)
+    run_flags().assert_quiet.load(core::sync::atomic::Ordering::Relaxed)
 }
 
 /// Enter C's `noThrowAsserts` phase: a failed `assert()` is recorded, not thrown.
@@ -3267,7 +3338,7 @@ fn init_model(
     model: Option<&SimMeta>,
     dae: Option<&mut (dyn FnMut(&mut dyn SimEngine) -> Result<bool> + '_)>,
 ) -> Result<StateSelection> {
-    INIT_NOTICE_LOGGED.store(false, Ordering::Relaxed);
+    run_flags().init_notice_logged.store(false, Ordering::Relaxed);
     // C's `read_input_xml` and `initializeNonlinearSystems` report these.
     if let Some(m) = model {
         for w in &m.startup_warnings {
@@ -5260,6 +5331,7 @@ pub struct ThreadState {
     event_dump: EventDump,
     profiler: Option<crate::profiling::Profiler>,
     flags: crate::simflags::SimFlags,
+    run: RunFlags,
     nls: openmodelica_nls::ThreadState,
 }
 
@@ -5281,6 +5353,7 @@ impl Default for ThreadState {
             event_dump: EventDump::default(),
             profiler: None,
             flags: Default::default(),
+            run: RunFlags::new(),
             nls: Default::default(),
         }
     }
@@ -5303,6 +5376,7 @@ impl ThreadState {
         event_dump_store::swap(&mut self.event_dump);
         crate::profiling::swap(&mut self.profiler);
         crate::simflags::swap_flags(&mut self.flags);
+        run_flags().exchange(&self.run);
         self.nls.swap();
     }
 }
@@ -7291,7 +7365,7 @@ unsafe fn dassl_rt(
     _rpar: *mut f64,
     _ipar: *mut i32,
 ) -> i32 {
-    let ctx = RES_CTX.load(Ordering::Relaxed);
+    let ctx = run_flags().res_ctx.load(Ordering::Relaxed);
     if ctx.is_null() {
         return 1;
     }
@@ -7326,16 +7400,12 @@ unsafe fn dassl_rt(
     }
 }
 
-// Single global (the DASSL residual callback is a bare fn that can't capture);
-// sims are serialized per process, and the in-wasm runtime is single-threaded.
-static RES_CTX: core::sync::atomic::AtomicPtr<ResCtx> = core::sync::atomic::AtomicPtr::new(core::ptr::null_mut());
-
-/// Clears the thread-local `RES_CTX` on drop so a stale pointer never leaks into
+/// Clears `res_ctx` on drop so a stale pointer never leaks into
 /// a later run on the same thread (even if `ddaskr` bails early).
 struct ResCtxGuard;
 impl Drop for ResCtxGuard {
     fn drop(&mut self) {
-        RES_CTX.store(core::ptr::null_mut(), Ordering::Relaxed);
+        run_flags().res_ctx.store(core::ptr::null_mut(), Ordering::Relaxed);
     }
 }
 
@@ -7346,7 +7416,7 @@ struct TinySteps(u32);
 const DASSL_STUCK_STEPS: u32 = 1000;
 
 impl TinySteps {
-    /// Reaches the engine through `RES_CTX`, so only while that is installed.
+    /// Reaches the engine through `RunFlags::res_ctx`, so only while that is installed.
     fn stuck(&mut self, h: f64, t: f64) -> bool {
         let tiny = 1000.0 * f64::EPSILON * t.abs().max(1.0);
         if h >= tiny {
@@ -7354,7 +7424,7 @@ impl TinySteps {
             return false;
         }
         self.0 += 1;
-        let ctx = RES_CTX.load(Ordering::Relaxed);
+        let ctx = run_flags().res_ctx.load(Ordering::Relaxed);
         let engine = (!ctx.is_null()).then(|| unsafe { &mut *(*ctx).engine });
         if self.0 == 1 {
             if let Some(e) = engine {
@@ -7450,7 +7520,7 @@ unsafe fn dassl_res(
     _rpar: *mut f64,
     _ipar: *mut i32,
 ) {
-    let ctx = RES_CTX.load(Ordering::Relaxed);
+    let ctx = run_flags().res_ctx.load(Ordering::Relaxed);
     if ctx.is_null() {
         unsafe { *ires = -2 };
         return;
@@ -7693,7 +7763,7 @@ unsafe fn dassl_jac(
     _rpar: *mut f64,
     _ipar: *mut i32,
 ) {
-    let ctx = RES_CTX.load(Ordering::Relaxed);
+    let ctx = run_flags().res_ctx.load(Ordering::Relaxed);
     if ctx.is_null() {
         return;
     }
@@ -8597,7 +8667,7 @@ impl Driver for DasslDriver {
             ida: IdaCtx::default(),
         };
         let _guard = ResCtxGuard;
-        RES_CTX.store(&mut ctx as *mut ResCtx, Ordering::Relaxed);
+        run_flags().res_ctx.store(&mut ctx as *mut ResCtx, Ordering::Relaxed);
 
         // Yield when the budget is spent, checked before each `ddaskr` call (so a
         // stuck interval spinning the work-quota loop yields too). `did_step` forces
@@ -10415,7 +10485,7 @@ impl SolverCore {
     }
 
     /// The `ResCtx` the solver callbacks read through, held for one `integrate_to`
-    /// (`RES_CTX` is a thread-local raw pointer to it; CVODE gets the same pointer
+    /// (`RunFlags::res_ctx` is a thread-local raw pointer to it; CVODE gets the same pointer
     /// as its `user_data`).
     fn res_ctx(&self, e: &mut (dyn SimEngine + 'static), layout: &SimLayout) -> ResCtx {
         ResCtx {
@@ -11821,7 +11891,7 @@ impl CsDriver {
         }
         let mut ctx = self.core.res_ctx(e, layout);
         let ctx_ptr = &mut ctx as *mut ResCtx;
-        RES_CTX.store(ctx_ptr, Ordering::Relaxed);
+        run_flags().res_ctx.store(ctx_ptr, Ordering::Relaxed);
         let _guard = ResCtxGuard;
         let Self { core, samp, .. } = self;
         let mut dae = |e: &mut dyn SimEngine| core.dae_restart(e, layout, ctx_ptr);
@@ -11860,7 +11930,7 @@ impl CsDriver {
         let eps = t_target.abs().max(1.0) * 1e-12;
         let mut ctx = self.core.res_ctx(e, layout);
         let _guard = ResCtxGuard;
-        RES_CTX.store(&mut ctx as *mut ResCtx, Ordering::Relaxed);
+        run_flags().res_ctx.store(&mut ctx as *mut ResCtx, Ordering::Relaxed);
         // Here, where the residual context the `IDACalcIC` needs is live.
         if let Some(event) = self.resume.take() {
             match event {
@@ -11953,7 +12023,7 @@ impl EventsDriver {
             Some(core) => {
                 let mut ctx = core.res_ctx(e, layout);
                 let ctx_ptr = &mut ctx as *mut ResCtx;
-                RES_CTX.store(ctx_ptr, Ordering::Relaxed);
+                run_flags().res_ctx.store(ctx_ptr, Ordering::Relaxed);
                 let _guard = ResCtxGuard;
                 let mut dae = |e: &mut dyn SimEngine| core.dae_event_update(e, layout, ctx_ptr);
                 let init = run_initialization_with_clocks(e, sim_data, model, Some(&mut dae))?;
@@ -12295,7 +12365,7 @@ impl Driver for EventsDriver {
 
         let mut ctx = self.core.res_ctx(e, layout);
         let _guard = ResCtxGuard;
-        RES_CTX.store(&mut ctx as *mut ResCtx, Ordering::Relaxed);
+        run_flags().res_ctx.store(&mut ctx as *mut ResCtx, Ordering::Relaxed);
 
         let mut did_step = false;
         let outcome = loop {
@@ -12478,7 +12548,7 @@ impl Driver for EventsDriver {
 // `simflags::check` rejects `-s=cvode` otherwise rather than let it run as DASSL.
 //
 // The callbacks reach wasm through the same [`ResCtx`] the DASSL ones use, but
-// receive it as CVODE's `user_data` rather than through the `RES_CTX` global.
+// receive it as CVODE's `user_data` rather than through the `RunFlags::res_ctx` global.
 
 /// Whether CVODE reduced the step after the failure counted in `then`
 /// (`(steps, failed step attempts)`) without taking a step since.
@@ -14214,7 +14284,7 @@ impl GuessStepper {
         }
         let mut ctx = self.core.res_ctx(e, layout);
         let _guard = ResCtxGuard;
-        RES_CTX.store(&mut ctx as *mut ResCtx, Ordering::Relaxed);
+        run_flags().res_ctx.store(&mut ctx as *mut ResCtx, Ordering::Relaxed);
         let mut did_step = false;
         let mut iter = 0;
         let mut frac = 1.0;

@@ -133,12 +133,6 @@ void ModelicaFormatError(const char* string, ...) {
   abort();  // Silence invalid noreturn warning. This is never reached.
 }
 
-#if defined(_MSC_VER)
-#define OMC_THREAD_LOCAL __declspec(thread)
-#else
-#define OMC_THREAD_LOCAL __thread
-#endif
-
 /* A fixed per-thread array; the heap is touched only by a call that overflows
    it, and that is freed once the call drains. */
 #define OMC_EXT_STRINGS_FIXED 64

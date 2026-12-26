@@ -245,7 +245,7 @@ void handleEvents(DATA* data, threadData_t *threadData, LIST* eventLst, double *
     data->localData[0]->timeValue = *eventTime;
     /* time = data->localData[0]->timeValue; */
 
-    if (omc_useStream[OMC_LOG_EVENTS])
+    if (OMC_ACTIVE_STREAM(OMC_LOG_EVENTS))
     {
       for(it = listFirstNode(eventLst); it; it = listNextNode(it))
       {

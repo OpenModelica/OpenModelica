@@ -4546,7 +4546,7 @@ void freeButcherTableau(BUTCHER_TABLEAU* tableau)
  */
 void printButcherTableau(BUTCHER_TABLEAU* tableau)
 {
-  if (omc_useStream[OMC_LOG_SOLVER]) {
+  if (OMC_ACTIVE_STREAM(OMC_LOG_SOLVER)) {
     int i, j;
     char buffer[1024];
     int buffSize = 1024;

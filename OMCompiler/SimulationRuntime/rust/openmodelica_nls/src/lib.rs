@@ -367,20 +367,13 @@ pub struct NlsPersistent<'a> {
     pub latest: &'a mut [f64],
 }
 
-static EVAL_CONTEXT: AtomicU32 = AtomicU32::new(CONTEXT_ALGEBRAIC);
-
-/// Address of the evaluation context, so a driver marks a context with a store
-/// rather than a call per evaluation.
-pub fn eval_context_addr() -> usize {
-    &EVAL_CONTEXT as *const AtomicU32 as usize
-}
-
+/// For the solves of the calling thread.
 pub fn set_eval_context(c: u32) {
-    EVAL_CONTEXT.store(c, Ordering::Relaxed);
+    flags().eval_context.store(c, Ordering::Relaxed);
 }
 
 fn eval_context() -> u32 {
-    EVAL_CONTEXT.load(Ordering::Relaxed)
+    flags().eval_context.load(Ordering::Relaxed)
 }
 
 fn note_residual(residual: &mut [f64], fvec: &[f64]) {
@@ -396,15 +389,12 @@ fn context_stores_guess() -> bool {
 /// C's `simulationInfo->stepSize`, which bounds how far back [`solve_nls`] looks in
 /// a system's solution history. Pushed in by the host, which has the model
 /// description it comes from. 0 leaves the window empty.
-static STEP_SIZE: AtomicU64 = AtomicU64::new(0);
-
-/// C's `simulationInfo->stepSize`, pushed in by the driver that has it.
 pub fn set_step_size(h: f64) {
-    STEP_SIZE.store(h.to_bits(), Ordering::Relaxed);
+    flags().step_size.store(h.to_bits(), Ordering::Relaxed);
 }
 
 fn step_size() -> f64 {
-    f64::from_bits(STEP_SIZE.load(Ordering::Relaxed))
+    f64::from_bits(flags().step_size.load(Ordering::Relaxed))
 }
 
 /// C's `threadData->currentErrorStage`, as two words the driver stores into: `[0]`
@@ -429,6 +419,11 @@ pub const ERROR_FMI_CALL: u32 = 5;
 /// because the hosts hand some of their addresses to generated code
 /// ([`error_stage_addr`], [`no_throw_div_zero_addr`], [`note_slot`]).
 struct Flags {
+    /// The FMU instance, 0 for an executable: the KINSOL solvers are kept for each.
+    instance: AtomicU32,
+    /// See [`set_eval_context`] and [`set_step_size`].
+    eval_context: AtomicU32,
+    step_size: AtomicU64,
     /// C's `threadData->currentErrorStage`, as two words the driver stores into:
     /// `[0]` the stage, `[1]` set when a model error was absorbed there.
     error_stage: [AtomicU32; 2],
@@ -478,6 +473,9 @@ struct Flags {
 impl Flags {
     const fn new() -> Flags {
         Flags {
+            instance: AtomicU32::new(0),
+            eval_context: AtomicU32::new(CONTEXT_ALGEBRAIC),
+            step_size: AtomicU64::new(0),
             error_stage: [AtomicU32::new(ERROR_SIMULATION), AtomicU32::new(0)],
             depth: AtomicU32::new(0),
             assert_hit: AtomicU32::new(0),
@@ -504,6 +502,9 @@ impl Flags {
         fn x64(a: &AtomicU64, b: &AtomicU64) {
             b.store(a.swap(b.load(Ordering::Relaxed), Ordering::Relaxed), Ordering::Relaxed);
         }
+        x32(&self.instance, &o.instance);
+        x32(&self.eval_context, &o.eval_context);
+        x64(&self.step_size, &o.step_size);
         x32(&self.error_stage[0], &o.error_stage[0]);
         x32(&self.error_stage[1], &o.error_stage[1]);
         x32(&self.depth, &o.depth);
@@ -529,7 +530,19 @@ pub struct ThreadState(Flags);
 #[cfg(feature = "std")]
 impl Default for ThreadState {
     fn default() -> Self {
-        ThreadState(Flags::new())
+        static LAST: AtomicU32 = AtomicU32::new(0);
+        let flags = Flags::new();
+        flags
+            .instance
+            .store(LAST.fetch_add(1, Ordering::Relaxed) + 1, Ordering::Relaxed);
+        ThreadState(flags)
+    }
+}
+
+#[cfg(all(feature = "std", sundials))]
+impl Drop for ThreadState {
+    fn drop(&mut self) {
+        kinsol::forget_instance(self.0.instance.load(Ordering::Relaxed));
     }
 }
 
@@ -570,7 +583,7 @@ fn nls_stat_inc(kind: u32) {
 }
 
 /// Address of the calling thread's error stage, so a driver marks a region with a
-/// store rather than a call per evaluation (as for [`eval_context_addr`]).
+/// store rather than a call per evaluation.
 pub fn error_stage_addr() -> usize {
     flags().error_stage.as_ptr() as usize
 }

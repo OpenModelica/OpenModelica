@@ -41,6 +41,82 @@ pub static mut steadyStateTol: f64 = 1e-3;
 #[unsafe(no_mangle)]
 pub static mut tolZC: f64 = 0.0;
 
+/// What the globals `tolZC`, `terminationTerminate`, `TermMsg` and `TermInfo` hold for
+/// the one model of an executable. Each FMU instance has its own.
+pub struct RunState {
+    pub data: *mut DATA,
+    pub zc_tol: f64,
+    pub terminate: c_int,
+    pub term_msg: *mut c_char,
+    pub term_info: FILE_INFO,
+    /// See `NLS_FAIL_SLOT`.
+    pub nls_fail: i32,
+}
+
+impl RunState {
+    #[cfg(feature = "fmi")]
+    pub fn new(data: *mut DATA) -> RunState {
+        RunState {
+            data,
+            zc_tol: 0.0,
+            terminate: 0,
+            term_msg: ptr::null_mut(),
+            term_info: FILE_INFO::dummy(),
+            nls_fail: 0,
+        }
+    }
+}
+
+impl Drop for RunState {
+    fn drop(&mut self) {
+        let this: *mut RunState = self;
+        if RUN_STATE.get() == this {
+            RUN_STATE.set(ptr::null_mut());
+        }
+        unsafe { libc::free(self.term_msg as *mut c_void) };
+    }
+}
+
+std::thread_local! {
+    /// The state of the FMU instance that this thread evaluates; null for the globals.
+    pub static RUN_STATE: core::cell::Cell<*mut RunState> = const { core::cell::Cell::new(ptr::null_mut()) };
+}
+
+pub fn zc_tol_slot() -> *mut f64 {
+    match RUN_STATE.get() {
+        s if s.is_null() => &raw mut tolZC,
+        s => unsafe { &raw mut (*s).zc_tol },
+    }
+}
+
+pub fn terminate_slot() -> *mut c_int {
+    match RUN_STATE.get() {
+        s if s.is_null() => &raw mut terminationTerminate,
+        s => unsafe { &raw mut (*s).terminate },
+    }
+}
+
+pub fn term_msg_slot() -> *mut *mut c_char {
+    match RUN_STATE.get() {
+        s if s.is_null() => &raw mut TermMsg,
+        s => unsafe { &raw mut (*s).term_msg },
+    }
+}
+
+pub fn term_info_slot() -> *mut FILE_INFO {
+    match RUN_STATE.get() {
+        s if s.is_null() => &raw mut TermInfo,
+        s => unsafe { &raw mut (*s).term_info },
+    }
+}
+
+pub fn nls_fail_slot() -> *mut i32 {
+    match RUN_STATE.get() {
+        s if s.is_null() => &raw mut crate::nls::NLS_FAIL_SLOT,
+        s => unsafe { &raw mut (*s).nls_fail },
+    }
+}
+
 /// `simulation_runtime.h`: a fired `terminate(...)`, its message and position.
 #[unsafe(no_mangle)]
 pub static mut terminationTerminate: c_int = 0;
@@ -252,12 +328,11 @@ pub extern "C" fn omr_terminate_report(info: *const FILE_INFO, text: *const c_ch
 fn set_term_msg(info: FILE_INFO, text: &str) {
     let c = std::ffi::CString::new(text).unwrap_or_default();
     unsafe {
-        if !TermMsg.is_null() {
-            libc::free(TermMsg as *mut c_void);
-        }
-        TermMsg = libc::strdup(c.as_ptr());
-        TermInfo = info;
-        terminationTerminate = 1;
+        let msg = term_msg_slot();
+        libc::free(*msg as *mut c_void);
+        *msg = libc::strdup(c.as_ptr());
+        *term_info_slot() = info;
+        *terminate_slot() = 1;
     }
 }
 
@@ -334,7 +409,7 @@ pub extern "C" fn GreaterEq(a: f64, b: f64) -> c_int {
 }
 
 fn zc_eps(a: f64, b: f64, a_nominal: f64, b_nominal: f64) -> f64 {
-    (unsafe { tolZC }) * (a.abs().max(b.abs()) + a_nominal.abs().max(b_nominal.abs()))
+    (unsafe { *zc_tol_slot() }) * (a.abs().max(b.abs()) + a_nominal.abs().max(b_nominal.abs()))
 }
 
 #[unsafe(no_mangle)]
@@ -514,6 +589,10 @@ unsafe extern "C" {
     // every `infoStreamPrint` the generated model and the remaining C runtime make.
     static mut omc_useStream: [c_int; openmodelica_sim_meta::omclog::N_STREAMS];
     static mut omc_showAllWarnings: c_int;
+    // For the calling thread only.
+    fn deactivateLogging();
+    fn reactivateLogging();
+    fn setAssertLogging(active: c_int);
 }
 
 // C's `setGlobalVerboseLevel`, which was in the replaced `libSimulationRuntimeC`:
@@ -547,8 +626,10 @@ static mut MESSAGE_NEXT: Option<MessageFn> = None;
 #[cfg(feature = "fmi")]
 pub fn keep_held_assert_messages() {
     unsafe {
-        if messageFunction as usize != held_assert_message as usize {
-            MESSAGE_NEXT = Some(messageFunction);
+        // Read once: another thread can do the same.
+        let next = messageFunction;
+        if next as usize != held_assert_message as usize {
+            MESSAGE_NEXT = Some(next);
             messageFunction = held_assert_message;
         }
     }
@@ -618,7 +699,7 @@ impl QuietSystem {
         let quiet = log_active == 0;
         if quiet {
             omclog::deactivate();
-            publish_log_streams();
+            unsafe { deactivateLogging() };
         }
         QuietSystem(quiet)
     }
@@ -628,15 +709,14 @@ impl Drop for QuietSystem {
     fn drop(&mut self) {
         if self.0 {
             omclog::reactivate();
-            publish_log_streams();
+            unsafe { reactivateLogging() };
         }
     }
 }
 
-/// C's `omc_useStream[OMC_LOG_ASSERT]`, which the generated code's held-assert
-/// note is printed under.
+/// Whether this thread prints the generated code's held-assert note.
 pub fn set_c_assert_stream(on: bool) {
-    unsafe { omc_useStream[openmodelica_sim_meta::omclog::ASSERT as usize] = on as c_int };
+    unsafe { setAssertLogging(on as c_int) };
 }
 
 pub fn publish_log_streams() {

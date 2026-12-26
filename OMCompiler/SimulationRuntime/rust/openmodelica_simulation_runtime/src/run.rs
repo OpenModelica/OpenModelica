@@ -279,7 +279,7 @@ pub extern "C" fn _main_initRuntimeAndSimulation(
     let output_format = flag_value(FLAG_OUTPUT_FORMAT).unwrap_or_else(|| cstr(si.outputFormat));
     model_data::initialize_output_filter(md, &filter);
 
-    crate::nls::install_hooks(data, thread_data, &prefix);
+    crate::nls::install_hooks(data, &prefix);
     // The per-system clocks cost two clock reads per solve, so they are only armed
     // where `LOG_STATS_V` will print them (C's `measure_time_flag` equivalent).
     // `-nlsInfo` reports the same per-system totals.

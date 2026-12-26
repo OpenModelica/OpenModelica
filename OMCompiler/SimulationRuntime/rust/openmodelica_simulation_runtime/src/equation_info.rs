@@ -9,6 +9,7 @@
 //! `const char*` the generated code keeps no ownership of.
 
 use core::ffi::{c_char, c_int, c_long};
+use std::sync::{Mutex, MutexGuard, PoisonError};
 
 use openmodelica_solvers::omclog;
 
@@ -30,16 +31,21 @@ struct Table {
     n_profile_blocks: c_int,
 }
 
-struct TableCell(core::cell::UnsafeCell<(Option<String>, Option<Table>)>);
-// A simulation executable runs one model on one thread, as the C runtime does.
-unsafe impl Sync for TableCell {}
-static TABLE: TableCell = TableCell(core::cell::UnsafeCell::new((None, None)));
+/// The init file and what it holds, once somebody needed it. The table is never
+/// freed: callers keep pointers into it.
+struct TableCell(Option<String>, Option<&'static Table>);
+unsafe impl Send for TableCell {}
+static TABLE: Mutex<TableCell> = Mutex::new(TableCell(None, None));
+
+fn table_cell() -> MutexGuard<'static, TableCell> {
+    TABLE.lock().unwrap_or_else(PoisonError::into_inner)
+}
 
 /// The init file the model was read from, for the table to be read from later.
 pub fn set_init_file(path: &str) {
-    let cell = unsafe { &mut *TABLE.0.get() };
+    let mut cell = table_cell();
     if cell.0.as_deref() != Some(path) {
-        *cell = (Some(path.to_owned()), None);
+        *cell = TableCell(Some(path.to_owned()), None);
     }
 }
 
@@ -75,7 +81,7 @@ fn section_code(section: u8) -> c_int {
 /// other was named. A model without one keeps an empty table and every lookup is
 /// the dummy.
 fn load(md: Option<&MODEL_DATA>) -> &'static Table {
-    let cell = unsafe { &mut *TABLE.0.get() };
+    let mut cell = table_cell();
     if cell.0.is_none()
         && let Some(md) = md
     {
@@ -97,9 +103,9 @@ fn load(md: Option<&MODEL_DATA>) -> &'static Table {
                 n_profile_blocks: 0,
             }
         });
-        cell.1 = Some(table);
+        cell.1 = Some(Box::leak(Box::new(table)));
     }
-    cell.1.as_ref().expect("equation table")
+    cell.1.expect("equation table")
 }
 
 fn read(eqs: omc_init::Equations) -> Table {

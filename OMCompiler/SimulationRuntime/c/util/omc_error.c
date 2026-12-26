@@ -205,12 +205,13 @@ const char *OMC_LOG_TYPE_DESC[OMC_LOG_TYPE_MAX] = {
 };
 
 int omc_useStream[OMC_SIM_LOG_MAX];         /* 1 if LOG is enabled, otherwise 0 */
-static int backupUseStream[OMC_SIM_LOG_MAX];   /* Backup of omc_useStream */
 static int omc_level[OMC_SIM_LOG_MAX];
 static int omc_lastType[OMC_SIM_LOG_MAX];
 static int omc_lastStream = OMC_LOG_UNKNOWN;
 int omc_showAllWarnings = 0;
-static int streamsActive = 1;              /* 1 if info streams from omc_useStream are active, 0 if deactivated */
+/* Several instances of an FMU can run in parallel threads, so each thread has its own state. */
+static OMC_THREAD_LOCAL int loggingInactive = 0;
+static OMC_THREAD_LOCAL int assertLoggingInactive = 0;
 
 void initDumpSystem(void)
 {
@@ -231,60 +232,33 @@ void initDumpSystem(void)
 /* Deactivates streams for logging except for stdout, assert and success. */
 void deactivateLogging(void)
 {
-  int i;
-
-  if (streamsActive == 0)
-  {
-    return;   /* Do nothing if already inactive */
-  }
-
-  for(i=0; i<OMC_SIM_LOG_MAX; ++i)
-  {
-    if (i != OMC_LOG_STDOUT && i != OMC_LOG_ASSERT && i != OMC_LOG_SUCCESS)
-    {
-      backupUseStream[i] = omc_useStream[i];
-      /*
-      if (omc_useStream[i] != 0) {
-        printf("Stream %s deactivated\n",LOG_STREAM_NAME[i]);
-      }
-      */
-      omc_useStream[i] = 0;
-      }
-  }
-
-  omc_useStream[OMC_LOG_STDOUT] = 1;
-  omc_useStream[OMC_LOG_ASSERT] = 1;
-  omc_useStream[OMC_LOG_SUCCESS] = 1;
-
-  streamsActive = 0;  /* Deactivate info streams */
-  //infoStreamPrint(OMC_LOG_STDOUT,0,"Deactivated logging");
+  loggingInactive = 1;
 }
 
-/* Resets streams to backup after deactivateLogging() was used. */
+/* Ends deactivateLogging(). */
 void reactivateLogging(void)
 {
-  int i;
+  loggingInactive = 0;
+}
 
-  if (streamsActive == 1)
-  {
-    return;   /* Do nothing if already active */
+/* Switches the messages of violated assertions on or off for the calling thread. */
+void setAssertLogging(int active)
+{
+  assertLoggingInactive = !active;
+}
+
+/* False for a stream that the calling thread has switched off. */
+int omc_streamIsEnabled(int stream)
+{
+  switch (stream) {
+  case OMC_LOG_STDOUT:
+  case OMC_LOG_SUCCESS:
+    return 1;
+  case OMC_LOG_ASSERT:
+    return !assertLoggingInactive;
+  default:
+    return !loggingInactive;
   }
-
-  for(i=0; i<OMC_SIM_LOG_MAX; ++i)
-  {
-    if (i != OMC_LOG_STDOUT && i != OMC_LOG_ASSERT && i != OMC_LOG_SUCCESS)
-    {
-      omc_useStream[i] = backupUseStream[i];
-      /*
-      if (omc_useStream[i] != 0) {
-        printf("Stream %s reactivated\n",LOG_STREAM_NAME[i]);
-      }
-      */
-    }
-  }
-
-  streamsActive = 1;  /* Activate info streams */
-  //infoStreamPrint(OMC_LOG_STDOUT,0,"Reactivated logging");
 }
 
 void printInfo(FILE *stream, FILE_INFO info)
@@ -453,7 +427,7 @@ void (*messageCloseWarning)(int stream) = messageCloseTextWarning;
 #if !defined(OMC_MINIMAL_LOGGING)
 void va_infoStreamPrint(int stream, int indentNext, const char *format, va_list args)
 {
-  if (omc_useStream[stream]) {
+  if (OMC_ACTIVE_STREAM(stream)) {
     char logBuffer[SIZE_LOG_BUFFER];
     vsnprintf(logBuffer, SIZE_LOG_BUFFER, format, args);
     messageFunction(OMC_LOG_TYPE_INFO, stream, omc_dummyFileInfo, indentNext, logBuffer, 0, NULL);
@@ -462,7 +436,7 @@ void va_infoStreamPrint(int stream, int indentNext, const char *format, va_list 
 
 void infoStreamPrintWithEquationIndexes(int stream, FILE_INFO info, int indentNext, const int *indexes, const char *format, ...)
 {
-  if (omc_useStream[stream]) {
+  if (OMC_ACTIVE_STREAM(stream)) {
     char logBuffer[SIZE_LOG_BUFFER];
     va_list args;
     va_start(args, format);
@@ -474,7 +448,7 @@ void infoStreamPrintWithEquationIndexes(int stream, FILE_INFO info, int indentNe
 
 void infoStreamPrint(int stream, int indentNext, const char *format, ...)
 {
-  if (omc_useStream[stream]) {
+  if (OMC_ACTIVE_STREAM(stream)) {
     char logBuffer[SIZE_LOG_BUFFER];
     va_list args;
     va_start(args, format);
@@ -627,11 +601,7 @@ static inline int throwPrintsMessage(threadData_t *threadData)
 }
 #endif
 
-#if defined(_MSC_VER)
-static __declspec(thread) char lastSuppressedError[SIZE_LOG_BUFFER];
-#else
-static __thread char lastSuppressedError[SIZE_LOG_BUFFER];
-#endif
+static OMC_THREAD_LOCAL char lastSuppressedError[SIZE_LOG_BUFFER];
 
 void omc_note_suppressed_error(threadData_t *threadData, const char *format, va_list args)
 {

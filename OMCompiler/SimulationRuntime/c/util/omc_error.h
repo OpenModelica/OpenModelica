@@ -66,6 +66,8 @@ DLLDataDirection extern void (*omc_assert_warning_withEquationIndexes)(FILE_INFO
 void initDumpSystem(void);
 void deactivateLogging(void);
 void reactivateLogging(void);
+void setAssertLogging(int active);
+int omc_streamIsEnabled(int stream);
 void omc_assert_function(threadData_t*,FILE_INFO info, const char *msg, ...);
 /* Reports an assertion that equation code other than C found violated, as
  * assertCommon of the C templates does inline. Bit 0 of flags is the level
@@ -234,8 +236,8 @@ DLLDataDirection extern const char *OMC_LOG_TYPE_DESC[OMC_LOG_TYPE_MAX];
 DLLDataDirection extern int omc_useStream[OMC_SIM_LOG_MAX];
 DLLDataDirection extern int omc_showAllWarnings;
 
-#define OMC_ACTIVE_STREAM(stream)    (omc_useStream[stream])
-#define OMC_ACTIVE_WARNING_STREAM(stream)    (omc_showAllWarnings || omc_useStream[stream])
+#define OMC_ACTIVE_STREAM(stream)    (omc_useStream[stream] && omc_streamIsEnabled(stream))
+#define OMC_ACTIVE_WARNING_STREAM(stream)    (omc_showAllWarnings || OMC_ACTIVE_STREAM(stream))
 
 extern void (*messageFunction)(int type, int stream, FILE_INFO info, int indentNext, char *msg, int subline, const int *indexes);
 DLLDataDirection extern void (*messageClose)(int stream);

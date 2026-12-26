@@ -994,12 +994,16 @@ static void omc_terminate_fmi(FILE_INFO info, const char *msg, ...)
 // Private helpers functions
 // ---------------------------------------------------------------------------
 /* Code without a threadData argument (warning asserts, terminate, ModelicaError)
-   finds it through the key. The importer may call from any thread. */
+   finds it through the key. The importer may call from any thread. The tolerance
+   of the zero crossings is also a value of the thread. */
 void setThreadData(ModelInstance* comp)
 {
 #if defined(OM_HAVE_PTHREADS)
   pthread_setspecific(mmc_thread_data_key, comp->threadData);
 #endif
+  if (comp->fmuData->simulationInfo->tolerance > 0) {
+    setZCtol(comp->fmuData->simulationInfo->tolerance);
+  }
 }
 
 static void holdAsserts(ModelInstance *comp, int hold);
@@ -1494,7 +1498,7 @@ static void readStateStrings(STATE_READER *r, modelica_string *destination, int 
 static void holdAsserts(ModelInstance *comp, int hold)
 {
   comp->fmuData->simulationInfo->noThrowAsserts = hold;
-  omc_useStream[OMC_LOG_ASSERT] = !hold || !comp->_held_assert_logged;
+  setAssertLogging(!hold || !comp->_held_assert_logged);
 }
 
 /**
@@ -1504,7 +1508,7 @@ static void releaseAsserts(ModelInstance *comp)
 {
   comp->_held_assert_logged |= comp->fmuData->simulationInfo->needToReThrow;
   comp->fmuData->simulationInfo->noThrowAsserts = 0;
-  omc_useStream[OMC_LOG_ASSERT] = 1;
+  setAssertLogging(1);
 }
 
 /**
@@ -1735,8 +1739,10 @@ ModelInstance* FMIX(Instantiate)(int fmiVersion, fmiXString instanceName, OMC_Fm
   omc_assert_withEquationIndexes = omc_assert_fmi_withEquationIndexes;
   omc_assert_warning_withEquationIndexes = omc_assert_fmi_warning_withEquationIndexes;
   omc_terminate = omc_terminate_fmi;
-  if (messageFunction != messageFunctionFMI) {
-    messageFunctionNext = messageFunction;
+  /* Read once: another thread can do the same. */
+  void (*next)(int, int, FILE_INFO, int, char *, int, const int *) = messageFunction;
+  if (next != messageFunctionFMI) {
+    messageFunctionNext = next;
     messageFunction = messageFunctionFMI;
   }
 

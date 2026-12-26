@@ -475,9 +475,9 @@ impl SimEngine for CEngine {
             }
             unsafe { core::ffi::CStr::from_ptr(p) }.to_string_lossy().into_owned()
         }
-        let info = unsafe { crate::support::TermInfo };
+        let info = unsafe { *crate::support::term_info_slot() };
         Some(driver::TerminateInfo {
-            msg: cstr(unsafe { crate::support::TermMsg }),
+            msg: cstr(unsafe { *crate::support::term_msg_slot() }),
             file: cstr(info.filename),
             span: [info.lineStart, info.colStart, info.lineEnd, info.colEnd],
             readonly: info.readonly != 0,

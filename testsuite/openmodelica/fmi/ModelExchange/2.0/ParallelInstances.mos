@@ -1,0 +1,45 @@
+// name: ParallelInstances.mos
+// keywords: FMI 2.0 export threads canBeInstantiatedOnlyOncePerProcess, #8632
+// status: correct
+// teardown_command: rm -rf ParallelInstances.fmu ParallelInstances.log ParallelInstances_* ParallelInstances.fmutmp
+//
+// Several instances of an FMU in parallel threads give the results of a serial run.
+
+loadString("
+model ParallelInstances
+  input Real u(start = 0);
+  output Real x(start = 1, fixed = true);
+  output Real y;
+  output Real z(start = 0, fixed = true);
+  Real a, b;
+  Boolean on(start = false, fixed = true);
+equation
+  der(x) = u - y + (if on then 1 else 0);
+  y^3 + y + sin(y) = x;
+  a + 2*b = x*time;
+  3*a - time*b = y;
+  on = x < 0.5 or (pre(on) and x < 1.5);
+  when sample(0, 0.5) then
+    z = pre(z) + a + delay(x, 0.3);
+  end when;
+end ParallelInstances;
+"); getErrorString();
+
+buildModelFMU(ParallelInstances, version="2.0", fmuType="cs"); getErrorString();
+
+system("\"" + (if getEnvironmentVar("FMPY_TOOL") == "" then "python3" else getEnvironmentVar("FMPY_TOOL")) + "\" ParallelInstances.py ParallelInstances.fmu ParallelInstances_out.txt > ParallelInstances.log 2>&1"); getErrorString();
+readFile("ParallelInstances_out.txt"); getErrorString();
+
+// Result:
+// true
+// ""
+// "ParallelInstances.fmu"
+// "Notification: Building FMU for platform 'static' (1/1).
+// Notification: Finished FMU for platform 'static' (1/1).
+// "
+// 0
+// ""
+// "different results: 0 of 80
+// "
+// ""
+// endResult
