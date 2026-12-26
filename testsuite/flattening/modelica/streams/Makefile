@@ -12,6 +12,7 @@ InStreamPipeline.mo \
 InStreamTwoInside.mo \
 InStreamTwoOutside.mo \
 InStreamUnconnected.mo \
+InStreamZeroFlow.mo \
 StreamConcept_NoMedium_Total.mo \
 StreamUnbalancedConnector.mo \
 ActualStreamCodeGen.mos \
