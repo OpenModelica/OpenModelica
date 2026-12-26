@@ -8591,11 +8591,6 @@ algorithm
 
   simVar.exportVar := getExportVar(dlowVar);
 
-  // filter parameters of type string that doesn't have constant start values
-  if BackendVariable.isStringParam(dlowVar) and isSome(simVar.initialValue) and not Expression.isEvaluatedConst(Util.getOption(simVar.initialValue)) then
-    simVar.exportVar := NONE();
-  end if;
-
   // update HashSet
   Mutable.update(hs, BaseHashSet.add(simVar.name, Mutable.access(hs)));
   if (not isalias) and (BackendVariable.isStateVar(dlowVar) or BackendVariable.isAlgState(dlowVar)) then

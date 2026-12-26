@@ -1122,17 +1122,6 @@ algorithm
   end match;
 end isBoolParam;
 
-public function isStringParam
-"Return true if variable is a parameter."
-  input BackendDAE.Var inVar;
-  output Boolean outBoolean;
-algorithm
-  outBoolean:= match inVar
-    case BackendDAE.VAR(varKind = BackendDAE.PARAM(),varType = DAE.T_STRING()) then true;
-    else false;
-  end match;
-end isStringParam;
-
 public function isExtObj
 "Return true if variable is an external object."
   input BackendDAE.Var inVar;
