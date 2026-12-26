@@ -50,6 +50,7 @@ initStartValueCycle.mos \
 initStartValueCycle2.mos \
 OpenIPSL_AC8B_total.mos \
 initial_equation.mos \
+DiscreteRealSystem.mos \
 InitialArrayEquationRows.mos \
 InitialBindingPriority.mos \
 OverrideAliasStart.mos \

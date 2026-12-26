@@ -499,7 +499,9 @@ algorithm
 
     case (comp, eqn_lst, var_lst, varindxs) algorithm
       //false = BackendVariable.hasDiscreteVar(var_lst); //lochel: mixed systems and non-linear systems are treated the same
-      true := BackendVariable.hasContinuousVar(var_lst);   //lochel: pure discrete equation systems are not supported
+      // Purely discrete systems are not supported, but at initialization discrete Reals are unknowns like the others.
+      true := BackendVariable.hasContinuousVar(var_lst) or
+        BackendDAEUtil.isInitializationDAE(ishared) and List.all(var_lst, BackendVariable.isRealVar);
       eqn_lst1 := BackendEquation.replaceDerOpInEquationList(eqn_lst);
       // States are solved for der(x) not x.
       var_lst_1 := List.map(var_lst, BackendVariable.transformXToXd);
