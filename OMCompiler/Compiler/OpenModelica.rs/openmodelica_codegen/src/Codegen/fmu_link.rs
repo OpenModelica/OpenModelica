@@ -35,6 +35,15 @@ const RUNTIME: &[&str] = &[
     "lis",
 ];
 
+/// ModelicaUtilities, which shared libraries of the model call.
+const UTILITIES: &[&str] = &[
+    "Modelica*Message",
+    "Modelica*Warning",
+    "Modelica*Error",
+    "ModelicaAllocateString*",
+    "ModelicaDuplicateString*",
+];
+
 /// The libraries of the Modelica Standard Library that the nightly builds for
 /// every platform; other libraries exist only for the host.
 const MODELICA: &[&str] = &[
@@ -144,13 +153,16 @@ pub(super) fn link(fmu: &Fmu, host: bool) -> Result<(), String> {
     match fmu.machine.os {
         os @ (Os::Linux | Os::FreeBsd) => {
             let script = tmp.join(format!("{}.ver", fmu.model_id));
-            let globals: String = fmu.apis.iter().map(|a| format!("{a}*; ")).collect();
+            let apis = fmu.apis.iter().map(|a| format!("{a}*; "));
+            let globals: String = apis.chain(UTILITIES.iter().map(|u| format!("{u}; "))).collect();
             write(&script, format!("{{ global: {globals}local: *; }};\n").as_bytes())?;
             args.extend(
                 [
                     "-flavor",
                     "gnu",
                     "-shared",
+                    // The importer can have functions with the same names.
+                    "-Bsymbolic",
                     "--eh-frame-hdr",
                     "-z",
                     "relro",
@@ -176,6 +188,7 @@ pub(super) fn link(fmu: &Fmu, host: bool) -> Result<(), String> {
             for api in fmu.apis {
                 args.extend(["-u".into(), entry(api).to_string()]);
             }
+            args.extend(["-u".into(), "ModelicaError".into()]);
             args.extend(objects.iter().cloned());
             // As a C compiler driver: the directories of the model, then those of the system.
             #[cfg(not(target_arch = "wasm32"))]
@@ -241,6 +254,10 @@ pub(super) fn link(fmu: &Fmu, host: bool) -> Result<(), String> {
                 args.extend(["-exported_symbol".into(), format!("_{api}*")]);
                 args.extend(["-u".into(), format!("_{}", entry(api))]);
             }
+            for utility in UTILITIES {
+                args.extend(["-exported_symbol".into(), format!("_{utility}")]);
+            }
+            args.extend(["-u".into(), "_ModelicaError".into()]);
             args.extend(objects.iter().cloned());
             args.extend(libs);
             for dylib in &shared {

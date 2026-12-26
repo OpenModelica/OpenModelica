@@ -25,6 +25,10 @@
  *
  */
 
+/* An FMU hides its symbols, but the shared libraries of the model need these functions. */
+#if !defined(_WIN32)
+#pragma GCC visibility push(default)
+#endif
 #include "../ModelicaUtilities.h"
 #include "modelica_string.h"
 

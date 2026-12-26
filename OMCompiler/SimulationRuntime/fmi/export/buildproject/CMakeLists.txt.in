@@ -376,13 +376,21 @@ if(NOT ${CMAKE_VERSION} VERSION_LESS "3.13")
   # simulation runtime an FMU carries: the archive holds Model Exchange and
   # Co-Simulation both, and an ME FMU, naming no `fmi3DoStep`, drops the
   # Co-Simulation driver and with it every integrator. One archive serves both.
+  #
+  # A shared library of the model calls the ModelicaUtilities functions of the FMU:
+  # they are exported, and -u takes them from the archive of the runtime. The importer
+  # can have functions with the same names, so -Bsymbolic binds the calls of the FMU.
+  set(OM_FMU_EXPORTS "fmi2*" "fmi3*" "Modelica*Message" "Modelica*Warning" "Modelica*Error"
+                     "ModelicaAllocateString*" "ModelicaDuplicateString*")
   if(BUILD_SHARED_LIBS AND UNIX AND NOT APPLE
      AND (CMAKE_C_COMPILER_ID STREQUAL "GNU" OR CMAKE_C_COMPILER_ID STREQUAL "Clang"))
     set(OM_FMU_VERSION_SCRIPT "${CMAKE_CURRENT_BINARY_DIR}/fmu-exports.map")
-    file(WRITE "${OM_FMU_VERSION_SCRIPT}" "{ global: fmi2*; fmi3*; local: *; };\n")
+    file(WRITE "${OM_FMU_VERSION_SCRIPT}" "{ global: ${OM_FMU_EXPORTS}; local: *; };\n")
     target_link_options(${FMU_NAME_HASH} PRIVATE
                         "LINKER:SHELL:--version-script=\"${OM_FMU_VERSION_SCRIPT}\""
-                        "LINKER:SHELL:--gc-sections")
+                        "LINKER:SHELL:--gc-sections"
+                        "LINKER:-Bsymbolic"
+                        "LINKER:-u,ModelicaError")
     # A prebuilt Rust runtime carries its own DWARF, which a C FMU has none of and
     # no importer reads: 4.5 MB of a 10 MB FMU. `--fmuDebug` (CMAKE_BUILD_TYPE
     # Debug) keeps it. `-s` rather than `--strip-debug`: the static symbol table is
@@ -395,10 +403,13 @@ if(NOT ${CMAKE_VERSION} VERSION_LESS "3.13")
                           C_VISIBILITY_PRESET hidden VISIBILITY_INLINES_HIDDEN ON)
   elseif(APPLE AND BUILD_SHARED_LIBS)
     set(OM_FMU_EXPORT_LIST "${CMAKE_CURRENT_BINARY_DIR}/fmu-exports.txt")
-    file(WRITE "${OM_FMU_EXPORT_LIST}" "_fmi2*\n_fmi3*\n")
+    list(TRANSFORM OM_FMU_EXPORTS PREPEND "_")
+    string(REPLACE ";" "\n" OM_FMU_EXPORTS "${OM_FMU_EXPORTS}\n")
+    file(WRITE "${OM_FMU_EXPORT_LIST}" "${OM_FMU_EXPORTS}")
     target_link_options(${FMU_NAME_HASH} PRIVATE
                         "LINKER:-exported_symbols_list,${OM_FMU_EXPORT_LIST}"
-                        "LINKER:-dead_strip")
+                        "LINKER:-dead_strip"
+                        "LINKER:-u,_ModelicaError")
     if(NOT CMAKE_BUILD_TYPE STREQUAL "Debug")
       target_link_options(${FMU_NAME_HASH} PRIVATE "LINKER:-S")
     endif()
