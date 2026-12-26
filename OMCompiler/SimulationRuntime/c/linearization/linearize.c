@@ -27,6 +27,7 @@
 
 #include "util/omc_error.h"
 #include "util/omc_file.h"
+#include "util/omc_str_utils.h"
 #include "simulation_data.h"
 #include "openmodelica_func.h"
 #include "simulation/arrayIndex.h"
@@ -34,82 +35,50 @@
 #include "simulation/options.h"
 #include "simulation/solver/model_help.h"
 #include "linearize.h"
-#include <iostream>
-#include <sstream>
-#include <string>
 
-using namespace std;
+#include <math.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
 
-static string array2string(double* array, int row, int col, DATA *data)
+/* How to write a matrix or a vector (a matrix with one row). */
+struct arrayFormat
 {
-  int i=0;
-  int j=0;
-  ostringstream retVal(ostringstream::out);
-  retVal.precision(16);
-  for(i=0; i<row; i++)
-  {
-    int k = i;
-    for(j=0; j<col-1; j++)
-    {
-      if (data->modelData->linearizationDumpLanguage == OMC_LINEARIZE_DUMP_LANGUAGE_JULIA)
-      {
-        retVal << array[k] << " "; // Julia matrix accepts space as separators
-      }
-      else
-      {
-        retVal << array[k] << ", ";
-      }
-      k += row;
-    }
-    if(col > 0)
-    {
-      retVal << array[k];
-    }
-    if((i+1 != row) && (col != 0))
-    {
-      retVal << ";\n\t";
-    }
-  }
-  return retVal.str();
-}
+  const char *colSeparator;
+  const char *rowSeparator;
+  const char *prefix;
+  const char *suffix;
+  const char *empty;
+};
 
-static string array2PythonString(double* array, int row, int col)
+/* Returns the column-major `array` as a string to free with free(). */
+static char* array2string(const double* array, int row, int col, const struct arrayFormat *format)
 {
-  int i=0;
-  int j=0;
-  ostringstream retVal(ostringstream::out);
+  /* 24: the longest "%.16g" */
+  const size_t length = (size_t) row * col * (24 + strlen(format->colSeparator) + strlen(format->rowSeparator))
+                        + strlen(format->prefix) + strlen(format->suffix) + strlen(format->empty) + 1;
+  char *retVal = (char*) mmc_check_out_of_memory(malloc(length));
+  char *end = retVal;
+  int i, j;
+
   if (row == 0 || col == 0)
   {
-    retVal << "[]\n";
-    return retVal.str();
+    strcpy(retVal, format->empty);
+    return retVal;
   }
 
-  retVal.precision(16);
-  retVal << "[";
-  for(i=0; i<row; i++)
+  end += sprintf(end, "%s", format->prefix);
+  for (i = 0; i < row; i++)
   {
-    int k = i;
-    retVal << "[";
-    for(j=0; j<col-1; j++)
+    for (j = 0; j < col; j++)
     {
-      retVal << array[k] << ", ";
-      k += row;
-    }
-    if(col > 0)
-    {
-      retVal << array[k];
-    }
-    if((i+1 != row) && (col != 0))
-    {
-      retVal << "],\n\t";
+      end += sprintf(end, "%.16g%s", array[i + (size_t) j * row],
+                     j + 1 < col ? format->colSeparator : i + 1 < row ? format->rowSeparator : "");
     }
   }
-  retVal << "]]\n";
-
-  return retVal.str();
+  strcpy(end, format->suffix);
+  return retVal;
 }
-
-extern "C" {
 
 int functionODE_residual(DATA* data, threadData_t *threadData, double *dx, double *dy, double *dz)
 {
@@ -524,7 +493,18 @@ int linearize(DATA* data, threadData_t *threadData)
     double* matrixD = (double*)calloc(size_Outputs*size_Inputs,sizeof(double));
     double* matrixCz = 0;
     double* matrixDz = 0;
-    string strA, strB, strC, strD, strCz, strDz, strX, strU, strZ0, filename, ext;
+    char *strA, *strB, *strC, *strD, *strCz = NULL, *strDz = NULL, *strX, *strU, *strZ0 = NULL;
+    const char *filename, *ext = "", *frame = NULL;
+    FILE *fout;
+    const int isJulia = data->modelData->linearizationDumpLanguage == OMC_LINEARIZE_DUMP_LANGUAGE_JULIA;
+    const int isPython = data->modelData->linearizationDumpLanguage == OMC_LINEARIZE_DUMP_LANGUAGE_PYTHON;
+    const char *colSeparator = isJulia ? " " : ", ";
+    const struct arrayFormat matrixFormat = {colSeparator, isPython ? "],\n\t[" : ";\n\t",
+                                             isPython ? "[[" : "", isPython ? "]]\n" : "", isPython ? "[]\n" : ""};
+    /* {} is not valid Modelica: zeros(0) creates an empty array */
+    const struct arrayFormat vectorFormat = {colSeparator, "", isJulia || isPython ? "[" : "{", isJulia || isPython ? "]" : "}",
+                                             isPython ? "[0]" : "zeros(0)"};
+    const struct arrayFormat z0Format = {colSeparator, "", "{", "}", "zeros(0)"};
 
     assertStreamReturn(threadData,0!=matrixA, -1,"calloc failed");
     assertStreamReturn(threadData,0!=matrixB, -1,"calloc failed");
@@ -540,11 +520,7 @@ int linearize(DATA* data, threadData_t *threadData)
 
     /* Need to do this before changing anything so that we get a proper z0 */
     if(do_data_recovery > 0){
-        if(size_z){
-            strZ0 = "{" + array2string(&data->localData[0]->realVars[2*size_A], 1, size_z, data) + "}";
-        }else{
-            strZ0 = "zeros(0)";
-        }
+        strZ0 = array2string(&data->localData[0]->realVars[2*size_A], 1, size_z, &z0Format);
     }
 
     /* Can currently only extract data recovery matrices Cz and Dz numerically, so we do this first if necessary */
@@ -589,73 +565,18 @@ int linearize(DATA* data, threadData_t *threadData)
             assertStreamReturn(threadData,0==functionJacD(data, threadData, matrixD), -1,"Error, can not get Matrix D ");
         }
     }
-    if (data->modelData->linearizationDumpLanguage != OMC_LINEARIZE_DUMP_LANGUAGE_PYTHON)
+
+    strA = array2string(matrixA, size_A, size_A, &matrixFormat);
+    strB = array2string(matrixB, size_A, size_Inputs, &matrixFormat);
+    strC = array2string(matrixC, size_Outputs, size_A, &matrixFormat);
+    strD = array2string(matrixD, size_Outputs, size_Inputs, &matrixFormat);
+    if (do_data_recovery > 0)
     {
-
-      strA = array2string(matrixA, size_A, size_A, data);
-      strB = array2string(matrixB, size_A, size_Inputs, data);
-      strC = array2string(matrixC, size_Outputs, size_A, data);
-      strD = array2string(matrixD, size_Outputs, size_Inputs, data);
-      if (do_data_recovery > 0)
-      {
-        strCz = array2string(matrixCz, size_z, size_A, data);
-        strDz = array2string(matrixDz, size_z, size_Inputs, data);
-      }
-
-      // The empty array {} is not valid modelica, so we need to put something
-      //   inside the curly braces for x0 and u0. {for i in in 1:0} will create an
-      //   empty array if needed.
-      if (size_A)
-      {
-        // fix dummping julia vector braces
-        if (data->modelData->linearizationDumpLanguage == OMC_LINEARIZE_DUMP_LANGUAGE_JULIA)
-          strX = "[" + array2string(data->localData[0]->realVars, 1, size_A, data) + "]";
-        else
-          strX = "{" + array2string(data->localData[0]->realVars, 1, size_A, data) + "}";
-      }
-      else
-      {
-        strX = "zeros(0)";
-      }
-
-      if (size_Inputs)
-      {
-        // fix dummping julia vector braces
-        if (data->modelData->linearizationDumpLanguage == OMC_LINEARIZE_DUMP_LANGUAGE_JULIA)
-          strU = "[" + array2string(data->simulationInfo->inputVars, 1, size_Inputs, data) + "]";
-        else
-          strU = "{" + array2string(data->simulationInfo->inputVars, 1, size_Inputs, data) + "}";
-      }
-      else
-      {
-        strU = "zeros(0)";
-      }
+        strCz = array2string(matrixCz, size_z, size_A, &matrixFormat);
+        strDz = array2string(matrixDz, size_z, size_Inputs, &matrixFormat);
     }
-    else
-    {
-      // convert the matrices to Python format
-      //infoStreamPrint(OMC_LOG_STDOUT, 0, "Python selected");
-      strA = array2PythonString(matrixA, size_A, size_A);
-      strB = array2PythonString(matrixB, size_A, size_Inputs);
-      strC = array2PythonString(matrixC, size_Outputs, size_A);
-      strD = array2PythonString(matrixD, size_Outputs, size_Inputs);
-      if (do_data_recovery > 0)
-      {
-        strCz = array2PythonString(matrixCz, size_z, size_A);
-        strDz = array2PythonString(matrixDz, size_z, size_Inputs);
-      }
-      // strA = "[[-2.887152375617477, -1.62655852935388], [-2.380918056675567, -2.388394731625707]]";
-      //infoStreamPrint(OMC_LOG_STDOUT, 0, strA.c_str());
-      if (size_A)
-        strX = "[" + array2string(data->localData[0]->realVars, 1, size_A, data) + "]";
-      else
-        strX = "[0]";
-
-      if (size_Inputs)
-        strU = "[" + array2string(data->simulationInfo->inputVars, 1, size_Inputs, data) + "]";
-      else
-        strU = "[0]";
-    }
+    strX = array2string(data->localData[0]->realVars, 1, size_A, &vectorFormat);
+    strU = array2string(data->simulationInfo->inputVars, 1, size_Inputs, &vectorFormat);
 
     free(matrixA);
     free(matrixB);
@@ -673,25 +594,36 @@ int linearize(DATA* data, threadData_t *threadData)
     }
     /* ticket #5927: Don't use the model name to prevent bad names for certain languages. */
     if (omc_flag[FLAG_OUTPUT_PATH]) {
-      filename = string(omc_flagValue[FLAG_OUTPUT_PATH]) + "/" + "linearized_model" + string(ext);
+      GC_asprintf(&filename, "%s/linearized_model%s", omc_flagValue[FLAG_OUTPUT_PATH], ext);
     } else {
-      filename = "linearized_model" + string(ext);
+      GC_asprintf(&filename, "linearized_model%s", ext);
     }
 
-    FILE *fout = omc_fopen(filename.c_str(),"wb");
-    assertStreamReturn(threadData,0!=fout, -1,"Cannot open File %s",filename.c_str());
-
-    const char* frame = NULL;
-    if(do_data_recovery > 0){
-        frame = data->callback->linear_model_datarecovery_frame();
-        fprintf(fout, frame, strX.c_str(), strU.c_str(), strZ0.c_str(), strA.c_str(), strB.c_str(), strC.c_str(), strD.c_str(), strCz.c_str(), strDz.c_str());
-    }else{
-        frame = data->callback->linear_model_frame();
-        fprintf(fout, frame, strX.c_str(), strU.c_str(), strA.c_str(), strB.c_str(), strC.c_str(), strD.c_str(), (double) data->simulationInfo->stopTime);
+    fout = omc_fopen(filename,"wb");
+    if(fout){
+        if(do_data_recovery > 0){
+            frame = data->callback->linear_model_datarecovery_frame();
+            fprintf(fout, frame, strX, strU, strZ0, strA, strB, strC, strD, strCz, strDz);
+        }else{
+            frame = data->callback->linear_model_frame();
+            fprintf(fout, frame, strX, strU, strA, strB, strC, strD, (double) data->simulationInfo->stopTime);
+        }
+        fclose(fout);
     }
-
-    fflush(fout);
-    fclose(fout);
+    free(strA);
+    free(strB);
+    free(strC);
+    free(strD);
+    free(strCz);
+    free(strDz);
+    free(strX);
+    free(strU);
+    free(strZ0);
+    if(!fout){
+        raiseStreamPrint(threadData, "Cannot open File %s", filename);
+        omc_rc_release((void*) filename);
+        return -1;
+    }
 
     if (0 == strcmp(frame, "")) {
         errorStreamPrint(OMC_LOG_STDOUT, 0, "Linear model could not be created.");
@@ -701,14 +633,14 @@ int linearize(DATA* data, threadData_t *threadData)
         }
         else {
           if (omc_flag[FLAG_OUTPUT_PATH]) {
-            infoStreamPrint(OMC_LOG_STDOUT, 0, "Linear model is created at %s", filename.c_str());
+            infoStreamPrint(OMC_LOG_STDOUT, 0, "Linear model is created at %s", filename);
           } else {
             char* cwd = getcwd(NULL, 0); /* call with NULL and 0 to allocate the buffer dynamically (no pathmax needed) */
             if(!cwd) {
-              infoStreamPrint(OMC_LOG_STDOUT, 0, "Linear model %s is created, but getting the full path failed.", filename.c_str());
+              infoStreamPrint(OMC_LOG_STDOUT, 0, "Linear model %s is created, but getting the full path failed.", filename);
             }
             else {
-              infoStreamPrint(OMC_LOG_STDOUT, 0, "Linear model is created at %s/%s", cwd, filename.c_str());
+              infoStreamPrint(OMC_LOG_STDOUT, 0, "Linear model is created at %s/%s", cwd, filename);
               free(cwd);
             }
           }
@@ -717,7 +649,6 @@ int linearize(DATA* data, threadData_t *threadData)
           infoStreamPrint(OMC_LOG_STDOUT, 0, "In OMEdit Simulation Setup->Linearize->Target language for linearized model.");
         }
       }
+    omc_rc_release((void*) filename);
     return 0;
-  }
-
 }
