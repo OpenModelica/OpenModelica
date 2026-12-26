@@ -2275,9 +2275,9 @@ algorithm
     Option<DAE.Exp> equationBound;
     Option<Boolean> isProtected;
     Option<Boolean> finalPrefix;
-    Option<DAE.StartOrigin> startOrigin;
+    Option<DAE.StartOrigin> startOrigin, nominalOrigin;
   case DAE.VAR_ATTR_REAL(quantity,unit,displayUnit,min,max,start,fixed,nominal,stateSelectOption,uncertainOption,distributionOption,
-    equationBound,isProtected,finalPrefix,startOrigin)
+    equationBound,isProtected,finalPrefix,startOrigin,nominalOrigin)
     algorithm
     quantity := replaceOptionExp(quantity,repl);
     unit := replaceOptionExp(unit,repl);
@@ -2289,7 +2289,7 @@ algorithm
     nominal := replaceOptionExp(nominal,repl);
     equationBound := replaceOptionExp(equationBound,repl);
   then DAE.VAR_ATTR_REAL(quantity,unit,displayUnit,min,max,start,fixed,nominal,stateSelectOption,uncertainOption,distributionOption,
-    equationBound,isProtected,finalPrefix,startOrigin);
+    equationBound,isProtected,finalPrefix,startOrigin,nominalOrigin);
 
   case DAE.VAR_ATTR_INT(quantity,min,max,start,fixed,uncertainOption,distributionOption,
     equationBound,isProtected,finalPrefix,startOrigin)

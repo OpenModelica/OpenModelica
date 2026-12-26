@@ -383,7 +383,7 @@ algorithm
       Option<DAE.Uncertainty> uncertainty;
       Option<DAE.Distribution> dist;
 
-    case SOME(DAE.VAR_ATTR_REAL(quant,unit,displayUnit,min,max,initialExp,fixed,nominal,stateSel,uncertainty,dist,_,_,_,startOrigin))
+    case SOME(DAE.VAR_ATTR_REAL(quant,unit,displayUnit,min,max,initialExp,fixed,nominal,stateSel,uncertainty,dist,_,_,_,startOrigin,_))
       algorithm
         quantity := getOptionWithConcatStr(quant, ExpressionBasics.printExpStr, "quantity = ");
         unit_str := getOptionWithConcatStr(unit, ExpressionBasics.printExpStr, "unit = ");

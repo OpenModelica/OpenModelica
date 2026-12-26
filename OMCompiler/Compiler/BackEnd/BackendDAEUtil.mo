@@ -6963,7 +6963,7 @@ algorithm
  (outAttr,outExtraArg) := match attr
    local
      Option<DAE.Exp> q,u,du,min,max,i,f,n,eqbound;
-     Option<DAE.StartOrigin> startOrigin;
+     Option<DAE.StartOrigin> startOrigin, nominalOrigin;
      Option<DAE.Exp> q_,u_,du_,min_,max_,i_,f_,n_,eqbound_;
      Option<DAE.StateSelect> ss;
      Option<DAE.Uncertainty> unc;
@@ -6971,7 +6971,7 @@ algorithm
      Option<Boolean> p,fin;
      Option<DAE.VariableAttributes> a;
    case NONE() then (NONE(),extraArg);
-   case SOME(DAE.VAR_ATTR_REAL(q,u,du,min,max,i,f,n,ss,unc,dist,eqbound,p,fin,startOrigin)) algorithm
+   case SOME(DAE.VAR_ATTR_REAL(q,u,du,min,max,i,f,n,ss,unc,dist,eqbound,p,fin,startOrigin,nominalOrigin)) algorithm
      (q_,outExtraArg) := Expression.traverseExpOpt(q,func,extraArg);
      (u_,outExtraArg) := Expression.traverseExpOpt(u,func,outExtraArg);
      (du_,outExtraArg) := Expression.traverseExpOpt(du,func,outExtraArg);
@@ -6986,7 +6986,7 @@ algorithm
         and referenceEq(eqbound,eqbound_) and referenceEq(dist,dist_) then
         a := attr;
       else
-        a := SOME(DAE.VAR_ATTR_REAL(q_,u_,du_,min_,max_,i_,f_,n_,ss,unc,dist_,eqbound_,p,fin,startOrigin));
+        a := SOME(DAE.VAR_ATTR_REAL(q_,u_,du_,min_,max_,i_,f_,n_,ss,unc,dist_,eqbound_,p,fin,startOrigin,nominalOrigin));
      end if;
    then (a,outExtraArg);
 
