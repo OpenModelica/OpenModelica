@@ -448,6 +448,13 @@ algorithm
   execStat(getInstanceName());
 end collectFunctions;
 
+function fillVariableBinding
+  "Gives a scalar binding of a non-scalarized array the dimensions of the array."
+  input output Variable var;
+algorithm
+  var.binding := fillVectorizedBinding(var.binding, var.ty);
+end fillVariableBinding;
+
 function fillVectorizedVariableBinding
   input output Variable var;
 protected
