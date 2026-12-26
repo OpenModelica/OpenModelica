@@ -5,8 +5,10 @@
 //! load or store through an `i32` is an access to wasm linear memory, which has
 //! no native meaning, and fails the translation.
 
+use cranelift_codegen::entity::SecondaryMap;
 use cranelift_codegen::ir::condcodes::{FloatCC, IntCC};
-use cranelift_codegen::ir::{self, AbiParam, Block, InstBuilder, TrapCode, Type, Value, types};
+use cranelift_codegen::ir::{self, AbiParam, Block, Inst, InstBuilder, TrapCode, Type, Value, types};
+use cranelift_codegen::isa::OwnedTargetIsa;
 use cranelift_codegen::settings::{self, Configurable};
 use cranelift_frontend::{FunctionBuilder, FunctionBuilderContext, Variable};
 use cranelift_module::{DataDescription, DataId, FuncId, Linkage, Module};
@@ -306,6 +308,9 @@ fn win64_abi(params: &[VTy], result: Option<VTy>, agg: &CAggSig, mut abi: Abi) -
 
 pub(crate) struct NativeModule {
     module: ObjectModule,
+    /// The target with the optimizer on: `module` has it off, as it only
+    /// compiles what [`optimize`] returns. `None` with `-O0`.
+    optimizer: Option<OwnedTargetIsa>,
     ctx: cranelift_codegen::Context,
     fctx: FunctionBuilderContext,
     imports: HashMap<String, FuncId>,
@@ -325,6 +330,8 @@ struct Frame {
     /// The branches of an `if` without its `else` yet, which target `next`
     /// until the `else` comes.
     if_branches: Vec<ir::Inst>,
+    /// The number of its body; an `else` has a number of its own.
+    body: u32,
     height: usize,
     result: Option<Type>,
 }
@@ -340,8 +347,7 @@ impl NativeModule {
             "true"
         };
         // `define` verifies each function once before it is compiled.
-        let opt = if machine.opt == 0 { "none" } else { "speed" };
-        for (k, v) in [("opt_level", opt), ("is_pic", pic), ("enable_verifier", "false")] {
+        for (k, v) in [("opt_level", "none"), ("is_pic", pic), ("enable_verifier", "false")] {
             flags.set(k, v).map_err(|_| "Codegen: Cranelift setting rejected")?;
         }
         let mut builder = match machine.triple {
@@ -356,15 +362,27 @@ impl NativeModule {
         if let super::machine::Cpu::Named(cpu) = machine.cpu {
             let _ = builder.enable(cpu);
         }
-        let isa = builder
-            .finish(settings::Flags::new(flags))
-            .map_err(|_| "Codegen: target not supported by Cranelift")?;
+        let finish = |flags: &settings::Builder| {
+            builder
+                .finish(settings::Flags::new(flags.clone()))
+                .map_err(|_| "Codegen: target not supported by Cranelift")
+        };
+        let isa = finish(&flags)?;
+        let optimizer = if machine.opt == 0 {
+            None
+        } else {
+            flags
+                .set("opt_level", "speed")
+                .map_err(|_| "Codegen: Cranelift setting rejected")?;
+            Some(finish(&flags)?)
+        };
         let builder = ObjectBuilder::new(isa, name, cranelift_module::default_libcall_names())
             .map_err(|_| "Codegen: object format not supported")?;
         let module = ObjectModule::new(builder);
         let ctx = module.make_context();
         Ok(NativeModule {
             module,
+            optimizer,
             ctx,
             fctx: FunctionBuilderContext::new(),
             imports: HashMap::default(),
@@ -384,28 +402,34 @@ impl NativeModule {
             let abi = c_abi(f.params, f.result, f.agg)?;
             self.ctx.func.signature.params = abi.params.clone();
             self.ctx.func.signature.returns = abi.returns.clone();
-            let translated = self.translate(f, &abi).and_then(|()| {
+            let translated = self.translate(f, &abi).and_then(|bodies| {
                 cranelift_codegen::verify_function(&self.ctx.func, self.module.isa()).map_err(|e| {
                     if std::env::var("OMC_NATIVE_STATS").is_ok_and(|v| v == "2") {
                         eprintln!("Codegen: {}: {e}", f.name);
                     }
                     "Codegen: generated IR does not verify (internal error)"
-                })
+                })?;
+                Ok(bodies)
             });
-            if let Err(e) = translated {
-                crate::Codegen::lower::note_decline_in(f.name);
-                self.fctx = FunctionBuilderContext::new();
-                return Err(e);
+            match translated {
+                Ok(bodies) => built.push((core::mem::replace(&mut self.ctx.func, ir::Function::new()), bodies)),
+                Err(e) => {
+                    crate::Codegen::lower::note_decline_in(f.name);
+                    self.fctx = FunctionBuilderContext::new();
+                    return Err(e);
+                }
             }
-            built.push(core::mem::replace(&mut self.ctx.func, ir::Function::new()));
         }
-        for (f, func) in functions.iter().zip(built) {
+        for (f, (func, bodies)) in functions.iter().zip(built) {
             self.module.clear_context(&mut self.ctx);
             self.ctx.func = func;
             let id = self
                 .module
                 .declare_function(f.name, Linkage::Export, &self.ctx.func.signature)
                 .map_err(|_| "Codegen: duplicate function")?;
+            if let Some(isa) = &self.optimizer {
+                optimize(&mut self.ctx, &**isa, &bodies)?;
+            }
             self.module
                 .define_function(id, &mut self.ctx)
                 .map_err(|_| "Codegen: Cranelift failed to compile a function")?;
@@ -496,7 +520,8 @@ impl NativeModule {
         openmodelica_wasi::fs::write(path, &bytes).map_err(|_| "Codegen: cannot write the object file")
     }
 
-    fn translate(&mut self, f: &Def, abi: &Abi) -> Result<()> {
+    /// Returns the `bodies` for [`optimize`].
+    fn translate(&mut self, f: &Def, abi: &Abi) -> Result<SecondaryMap<Block, u32>> {
         let Def {
             params, locals, ops, ..
         } = f;
@@ -513,6 +538,7 @@ impl NativeModule {
             arrays,
             statics,
             symbols,
+            ..
         } = self;
         let mut b = FunctionBuilder::new(&mut ctx.func, fctx);
         let entry = b.create_block();
@@ -580,6 +606,7 @@ impl NativeModule {
                 next: None,
                 header: None,
                 if_branches: Vec::new(),
+                body: 1,
                 height: 0,
                 result,
             }],
@@ -592,12 +619,17 @@ impl NativeModule {
             straight: straight_locals(params.len(), locals.len(), ops),
             straight_vals: vec![None; params.len() + locals.len()],
             run: 0,
+            body: 1,
+            bodies: SecondaryMap::new(),
         };
         for op in ops.iter() {
             if starts_run(op) {
                 t.run += 1;
             }
             t.op(op)?;
+            if let (Some(block), Some(frame)) = (t.b.current_block(), t.frames.last()) {
+                t.bodies[block] = frame.body;
+            }
         }
         if !t.frames.is_empty() {
             return Err(INTERNAL);
@@ -608,8 +640,117 @@ impl NativeModule {
         t.b.seal_all_blocks();
         let config = t.module.target_config();
         t.b.finalize(config);
-        Ok(())
+        Ok(t.bodies)
     }
+}
+
+/// Optimize the function, but keep the order of its `f64` arithmetic: Cranelift
+/// moves it to the instruction that needs the result, e.g. a store, and leaves
+/// the loads. The operands of a long sum are then all live at once.
+/// `bodies` has the number of the body (see [`Frame`]) of each block: a block
+/// of a body runs whenever a later one of the same body does.
+fn optimize(
+    ctx: &mut cranelift_codegen::Context,
+    isa: &dyn cranelift_codegen::isa::TargetIsa,
+    bodies: &SecondaryMap<Block, u32>,
+) -> Result<()> {
+    let mut order: SecondaryMap<Inst, Option<(Block, u32)>> = SecondaryMap::new();
+    let mut n = 0;
+    for block in ctx.func.layout.blocks() {
+        for inst in ctx.func.layout.block_insts(block) {
+            n += 1;
+            order[inst] = Some((block, n));
+        }
+    }
+    ctx.optimize(isa, &mut Default::default())
+        .map_err(|_| "Codegen: Cranelift failed to optimize a function")?;
+
+    let func = &mut ctx.func;
+    let blocks: Vec<Block> = ctx.domtree.cfg_rpo().copied().collect();
+    let mut rank: SecondaryMap<Block, u32> = SecondaryMap::new();
+    for (i, block) in blocks.iter().enumerate() {
+        rank[*block] = i as u32;
+    }
+    // A place is the rank of a block and a slot in it: slot `i` is for the `i`th
+    // instruction that cannot move and for those that can up to the next.
+    let mut places: SecondaryMap<Inst, (u32, u32)> = SecondaryMap::new();
+    let mut first_uses: SecondaryMap<Inst, (u32, u32)> = SecondaryMap::with_default((u32::MAX, 0));
+    let mut fixed: Vec<Vec<u32>> = vec![vec![0]; blocks.len()];
+    let mut insts: Vec<((u32, u32), Inst)> = Vec::new();
+    for block in &blocks {
+        let b = rank[*block];
+        for inst in func.layout.block_insts(*block) {
+            let slots = &mut fixed[b as usize];
+            let last = (b, slots.len() as u32 - 1);
+            let op = func.dfg.insts[inst].opcode();
+            if op == ir::Opcode::F64const {
+                insts.push((last, inst));
+                continue;
+            }
+            let place = if op.is_terminator() {
+                (b, u32::MAX)
+            } else if !is_pure(&func.dfg, inst) {
+                slots.push(order[inst].map_or(0, |(_, n)| n).max(slots[last.1 as usize]));
+                (b, last.1 + 1)
+            } else if func.dfg.value_type(func.dfg.first_result(inst)) != types::F64 {
+                last
+            } else {
+                let operands = (func.dfg.inst_args(inst).iter())
+                    .map(|v| match func.dfg.value_def(*v) {
+                        ir::ValueDef::Result(def, _) => places[def],
+                        ir::ValueDef::Param(block, _) => (rank[block], 0),
+                        ir::ValueDef::Union(..) => last,
+                    })
+                    .max()
+                    .unwrap_or_default();
+                let earliest = match order[inst] {
+                    Some((home, n)) if home == *block || bodies[home] == bodies[*block] => {
+                        let home = rank[home];
+                        let slot = fixed[home as usize].partition_point(|f| *f < n) as u32 - 1;
+                        operands.max((home, slot))
+                    }
+                    None if operands.0 == b => operands,
+                    _ => last,
+                };
+                match bodies[blocks[earliest.0 as usize]] == bodies[*block] {
+                    true => earliest.min(last),
+                    false => last,
+                }
+            };
+            places[inst] = place;
+            insts.push((place, inst));
+            for v in func.dfg.inst_values(inst) {
+                if let ir::ValueDef::Result(def, _) = func.dfg.value_def(v) {
+                    first_uses[def] = first_uses[def].min(place);
+                }
+            }
+        }
+    }
+    // A constant is next to its first use, not in a register from its old place.
+    for (place, inst) in &mut insts {
+        if func.dfg.insts[*inst].opcode() == ir::Opcode::F64const && first_uses[*inst].0 <= place.0 {
+            *place = first_uses[*inst];
+        }
+    }
+    insts.sort_by_key(|(place, _)| *place);
+    for ((b, _), inst) in insts {
+        func.layout.remove_inst(inst);
+        func.layout.append_inst(inst, blocks[b as usize]);
+    }
+    Ok(())
+}
+
+fn is_pure(dfg: &ir::DataFlowGraph, inst: Inst) -> bool {
+    let op = dfg.insts[inst].opcode();
+    dfg.inst_results(inst).len() == 1
+        && !(op.is_call()
+            || op.is_branch()
+            || op.is_terminator()
+            || op.is_return()
+            || op.can_trap()
+            || op.other_side_effects()
+            || op.can_load()
+            || op.can_store())
 }
 
 /// Whether `op` starts a new run of straight-line code.
@@ -771,6 +912,9 @@ struct Translator<'a> {
     straight: Vec<bool>,
     straight_vals: Vec<Option<(u32, Value)>>,
     run: u32,
+    /// The number of bodies so far, and the body of each block.
+    body: u32,
+    bodies: SecondaryMap<Block, u32>,
 }
 
 impl Translator<'_> {
@@ -912,10 +1056,12 @@ impl Translator<'_> {
     }
 
     fn new_frame(&mut self, bt: &we::BlockType) -> Result<Frame> {
+        self.body += 1;
         Ok(Frame {
             next: None,
             header: None,
             if_branches: Vec::new(),
+            body: self.body,
             height: self.stack.len(),
             result: Self::block_result(bt)?,
         })
@@ -986,6 +1132,8 @@ impl Translator<'_> {
             self.b.change_jump_destination(branch, next, els);
         }
         self.b.switch_to_block(els);
+        self.body += 1;
+        self.frames[i].body = self.body;
         self.stack.truncate(self.frames[i].height);
         Ok(())
     }
@@ -1661,6 +1809,7 @@ fn array_id(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::Codegen::lower::mem_arg;
     use we::Instruction as I;
 
     #[test]
@@ -1695,5 +1844,47 @@ mod tests {
         .map(Op::Wasm)
         .collect();
         assert_eq!(read_before_write(1, 5, &ops), [false, false, true, false, true, false]);
+    }
+
+    #[test]
+    fn a_sum_of_products_keeps_its_order() {
+        let mut ops = vec![I::LocalGet(0)];
+        for i in 0..3 {
+            let p = 24 * i;
+            ops.extend([
+                I::LocalGet(0),
+                I::F64Load(mem_arg(p, 3)),
+                I::LocalGet(0),
+                I::F64Load(mem_arg(p + 8, 3)),
+                I::F64Mul,
+            ]);
+            if i > 0 {
+                ops.push(I::F64Add);
+            }
+            ops.extend([I::LocalGet(0), I::I32Load(mem_arg(p + 16, 2)), I::BrIf(0)]);
+        }
+        ops.extend([I::F64Store(mem_arg(0, 3)), I::End]);
+        let ops: Vec<Op> = ops.into_iter().map(Op::Wasm).collect();
+        let mut module = NativeModule::new("m").unwrap();
+        module
+            .define(&[Def {
+                name: "f",
+                params: &[VTy::Ptr],
+                result: None,
+                locals: &[],
+                ops: &ops,
+                agg: None,
+            }])
+            .unwrap();
+        let func = &module.ctx.func;
+        let order: Vec<String> = (func.layout.blocks())
+            .flat_map(|b| func.layout.block_insts(b))
+            .map(|i| func.dfg.insts[i].opcode().to_string())
+            .filter(|op| ["load", "fmul", "fadd", "brif", "store"].contains(&op.as_str()))
+            .collect();
+        assert_eq!(
+            order.join(" "),
+            "load load fmul load brif load load fmul fadd load brif load load fmul fadd load brif store"
+        );
     }
 }
