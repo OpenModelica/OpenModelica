@@ -424,6 +424,8 @@ algorithm
         SOME(exp) := start_exp;
         return;
       end if;
+
+      binding := makeImplicitStartBinding(comp, node, target);
     end if;
   end if;
 
@@ -744,6 +746,55 @@ algorithm
     else NFBinding.EMPTY_BINDING;
   end matchcontinue;
 end makeComponentBinding;
+
+function makeImplicitStartBinding
+  "Creates a binding for a fixed parameter that has neither a binding nor a start
+   attribute, if --allowNonStandardModelica=implicitParameterStartAttribute is used."
+  input Component component;
+  input InstNode node;
+  input EvalTarget target;
+  output Binding binding = NFBinding.EMPTY_BINDING;
+protected
+  Type ty = Component.getType(component);
+  Variability var = Component.variability(component);
+algorithm
+  if not Error.nonStandardAccepted("implicitParameterStartAttribute") or
+     (var <> Variability.PARAMETER and var <> Variability.STRUCTURAL_PARAMETER) or
+     not Component.isFixed(component) or
+     not Type.isBasic(Type.arrayElementType(ty)) or not Type.hasKnownSize(ty) then
+    return;
+  end if;
+
+  // The limits might depend on the parameter itself, so it needs a value first.
+  binding := Binding.CEVAL_BINDING(Expression.makeDefaultValue(ty));
+  InstNode.updateComponent(Component.setBinding(binding, component), node);
+  binding := Binding.CEVAL_BINDING(Expression.makeDefaultValue(ty,
+    evalTypeAttribute("min", node, target), evalTypeAttribute("max", node, target)));
+  InstNode.updateComponent(Component.setBinding(binding, component), node);
+end makeImplicitStartBinding;
+
+function evalTypeAttribute
+  input String name;
+  input InstNode node;
+  input EvalTarget target;
+  output Option<Expression> exp = NONE();
+protected
+  InstNode attr;
+  Binding binding;
+algorithm
+  try
+    attr := Class.lookupElement(name, InstNode.getClass(node));
+  else
+    return;
+  end try;
+
+  Typing.typeComponentBinding(attr, target.context);
+  binding := Component.getBinding(InstNode.component(attr));
+
+  if Binding.isBound(binding) then
+    exp := SOME(tryEvalExp(Binding.getExp(binding)));
+  end if;
+end evalTypeAttribute;
 
 function makeRecordFieldBindingFromParent
   input ComponentRef cref;
