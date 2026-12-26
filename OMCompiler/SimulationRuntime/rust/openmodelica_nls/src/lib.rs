@@ -3311,7 +3311,7 @@ fn newton_c(
         if !attempt_aborted() {
             // A start point already at tolerance is the solution; C forms no Jacobian.
             // ~40% of calls, nearly all of them an exact time hit whose residual is 0.
-            let mut solved = nsq(&fvec) < ftol_sq * 1e-4 || scaled_sq(n, &fvec, res_scaling) < ftol_sq * 1e-4;
+            let mut solved = scaled_sq(n, &fvec, res_scaling) < ftol_sq * 1e-4;
             let mut small_change = false;
             if eval_context() == CONTEXT_JACOBIAN && !residual[0].is_nan() {
                 // A finite difference needs the change of the solution, also if the change

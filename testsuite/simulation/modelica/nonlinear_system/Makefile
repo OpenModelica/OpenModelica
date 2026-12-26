@@ -3,6 +3,7 @@ TEST = ../../../rtest -v
 TESTFILES = \
 kinsolBoundStart.mos \
 ArrayArgumentJacobian.mos \
+DerivativeNominal.mos \
 negativeNominal.mos \
 bug_2841.mos \
 ImplicitArrayEquation.mos \

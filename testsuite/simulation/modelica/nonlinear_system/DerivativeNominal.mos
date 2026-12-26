@@ -1,0 +1,34 @@
+// name:     DerivativeNominal
+// keywords: nonlinear nominal scaling derivative #7794
+// status:   correct
+// teardown_command: rm -rf SmallState* output.log
+//
+// The derivative is much smaller than 1. The nonlinear solver must scale it
+// with the nominal value of the state, or it accepts der(x) = 0.
+//
+
+loadString("
+model SmallState
+  Real x(nominal = 1e-10, start = 1e-14, fixed = true);
+equation
+  der(x) + 1e-6*sin(der(x)) + x = 0;
+end SmallState;
+"); getErrorString();
+simulate(SmallState, stopTime = 1); getErrorString();
+print("relative error at the end < 5 %: " + String(abs(val(x, 1.0)/(1e-14*exp(-1/(1 + 1e-6))) - 1) < 0.05) + "\n"); getErrorString();
+
+// Result:
+// true
+// ""
+// record SimulationResult
+//     resultFile = "SmallState_res.mat",
+//     simulationOptions = "startTime = 0.0, stopTime = 1.0, numberOfIntervals = 500, tolerance = 1e-6, method = 'auto', fileNamePrefix = 'SmallState', options = '', outputFormat = 'mat', variableFilter = '.*', cflags = '', simflags = ''",
+//     messages = "LOG_SUCCESS       | info    | The initialization finished successfully without homotopy method.
+// LOG_SUCCESS       | info    | The simulation finished successfully.
+// "
+// end SimulationResult;
+// ""
+// relative error at the end < 5 %: true
+//
+// ""
+// endResult

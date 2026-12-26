@@ -10365,9 +10365,17 @@ protected
   BackendDAE.Variables vars;
   BackendDAE.StrongComponents comps;
 algorithm
-  BackendDAE.EQSYSTEM(orderedVars=vars,
-                      matching=BackendDAE.MATCHING(comps=comps)) := inEqSystem;
-  (outWarning, outComponentRef) := listAllIterationVariables2(comps, vars);
+  (outWarning, outComponentRef) := match inEqSystem
+    local
+      BackendDAE.Variables vars;
+      BackendDAE.StrongComponents comps;
+
+    case BackendDAE.EQSYSTEM(orderedVars=vars, matching=BackendDAE.MATCHING(comps=comps))
+      then listAllIterationVariables2(comps, vars);
+
+    // e.g. the empty system of a model without unknowns
+    else ({}, {});
+  end match;
 end listAllIterationVariables1;
 
 protected function listAllIterationVariables2
@@ -10422,7 +10430,8 @@ protected
 algorithm
   if not listEmpty(varIndices) then
     vars := list(BackendVariable.getVarAt(allVars, v) for v in varIndices);
-    crefs := List.append_reverse(list(BackendVariable.varCref(v) for v in vars), crefs);
+    // the unknown of a state is its derivative
+    crefs := List.append_reverse(list(if BackendVariable.isStateVar(v) then ComponentReference.crefPrefixDer(v.varName) else v.varName for v in vars), crefs);
     warnings := (message + warnAboutVars(vars)) :: warnings;
   end if;
 end listAllIterationVariables3;
