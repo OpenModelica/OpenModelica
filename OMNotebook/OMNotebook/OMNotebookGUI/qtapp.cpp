@@ -51,7 +51,7 @@
 #include "application.h"
 #include "cellapplication.h"
 
-#ifdef Q_OS_MAC
+#ifdef Q_OS_MACOS
 //need to increase stack size on OSX
 #include <sys/resource.h>
 #include <sys/types.h>
@@ -71,7 +71,7 @@ using namespace IAEX;
 static int omnotebookMain(int argc, char *argv[])
 {
 
-#ifdef Q_OS_MAC
+#ifdef Q_OS_MACOS
   //need to increase stack size on OSX
   rlimit limits;
   getrlimit(RLIMIT_STACK, &limits);
