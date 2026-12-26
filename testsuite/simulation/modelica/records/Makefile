@@ -15,6 +15,7 @@ RecordNested1.mos \
 RecordNestedFunction.mos \
 RecordStructs.mos \
 RecordArrayLoop.mos \
+RecordTupleOutput.mos \
 RecordWhen1.mos \
 TestComplexSum1.mos \
 TestComplexSum2.mos \
