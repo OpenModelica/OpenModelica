@@ -1276,45 +1276,68 @@ protected function simplifyIfEquationsWork "author: Frenkel TUD 2012-07
   simplify it by using the information from evaluated parameters."
   input BackendDAE.EqSystem isyst;
   input BackendDAE.Shared ishared;
-  output BackendDAE.EqSystem osyst;
-  output BackendDAE.Shared oshared;
+  output BackendDAE.EqSystem osyst = isyst;
+  output BackendDAE.Shared oshared = ishared;
+protected
+  list<BackendDAE.Equation> eqnslst, initial_eqnslst, asserts, initial_asserts;
+  Boolean systChanged;
 algorithm
-  (osyst,oshared) := matchcontinue (isyst, ishared)
-    local
-      BackendDAE.Variables globalKnownVars;
-      BackendDAE.EquationArray eqns, initialEqs;
-      list<BackendDAE.Equation> eqnslst, asserts, initial_asserts;
-      BackendDAE.EqSystem syst;
-      BackendDAE.Shared shared;
-      Boolean systChanged;
+  // traverse equations in reverse order, than branch equations of if equaitions need no reverse
+  eqnslst := BackendEquation.equationList(isyst.orderedEqs);
+  (eqnslst,asserts,systChanged) := List.fold31(listReverse(eqnslst), simplifyIfEquationsFinder, ishared.globalKnownVars, {},{},false);
+  initial_eqnslst := BackendEquation.equationList(ishared.initialEqs);
+  (initial_eqnslst,initial_asserts,systChanged) := List.fold31(listReverse(initial_eqnslst), simplifyIfEquationsFinder, ishared.globalKnownVars, {},{},systChanged);
+  List.map_0(eqnslst, checkIfEquationSize);
+  List.map_0(initial_eqnslst, checkIfEquationSize);
 
-    case ( syst as BackendDAE.EQSYSTEM(orderedEqs=eqns),
-           shared as BackendDAE.SHARED(globalKnownVars=globalKnownVars, initialEqs=initialEqs) )
-      algorithm
-        // traverse the equations
-        eqnslst := BackendEquation.equationList(eqns);
-        // traverse equations in reverse order, than branch equations of if equaitions need no reverse
-        (eqnslst,asserts,systChanged) := List.fold31(listReverse(eqnslst), simplifyIfEquationsFinder, globalKnownVars, {},{},false);
-        syst.orderedEqs := BackendEquation.listEquation(eqnslst);
-
-        // traverse the initial equations
-        eqnslst := BackendEquation.equationList(initialEqs);
-        // traverse equations in reverse order, than branch equations of if equaitions need no reverse
-        (eqnslst,initial_asserts,true) := List.fold31(listReverse(eqnslst), simplifyIfEquationsFinder, globalKnownVars, {},{},systChanged);
-
-        // ticket #5599
-        // leave initial asserts in the initial equation block
-        // this just removes the surrounding unnecessary if condition
-        shared.initialEqs := BackendEquation.listEquation(listAppend(initial_asserts, eqnslst));
-
-        syst := BackendDAEUtil.clearEqSyst(syst);
-        syst := BackendEquation.requationsAddDAE(asserts, syst);
-      then (syst, shared);
-
-    else
-      then (isyst, ishared);
-  end matchcontinue;
+  if systChanged then
+    osyst.orderedEqs := BackendEquation.listEquation(eqnslst);
+    // ticket #5599
+    // leave initial asserts in the initial equation block
+    // this just removes the surrounding unnecessary if condition
+    oshared.initialEqs := BackendEquation.listEquation(listAppend(initial_asserts, initial_eqnslst));
+    osyst := BackendDAEUtil.clearEqSyst(osyst);
+    osyst := BackendEquation.requationsAddDAE(asserts, osyst);
+  end if;
 end simplifyIfEquationsWork;
+
+protected function checkIfEquationSize
+  "Reports an error and fails if an if-equation does not have the same number of
+   equations in all branches."
+  input BackendDAE.Equation eqn;
+algorithm
+  () := match eqn
+    local
+      list<list<BackendDAE.Equation>> branches;
+      list<Integer> sizes;
+      Integer size;
+
+    case BackendDAE.IF_EQUATION()
+      algorithm
+        branches := listAppend(eqn.eqnstrue, {eqn.eqnsfalse});
+        sizes := list(BackendEquation.equationLstSize(branch) for branch in branches);
+        size := listHead(sizes);
+        if not List.all(sizes, function intEq(i2 = size)) then
+          if listEmpty(eqn.eqnsfalse) then
+            Error.addSourceMessage(Error.IF_EQUATION_MISSING_ELSE, {},
+              ElementSource.getElementSourceFileInfo(eqn.source));
+          else
+            Error.addSourceMessage(Error.IF_EQUATION_UNBALANCED_2,
+              {"{" + stringDelimitList(List.map(sizes, intString), ",") + "}",
+               stringDelimitList(List.map(branches, BackendDump.dumpEqnsStr), "\n")},
+              ElementSource.getElementSourceFileInfo(eqn.source));
+          end if;
+          fail();
+        end if;
+        for branch in branches loop
+          List.map_0(branch, checkIfEquationSize);
+        end for;
+      then
+        ();
+
+    else ();
+  end match;
+end checkIfEquationSize;
 
 protected function simplifyIfEquationsFinder
 "author: Frenkel TUD 2012-07
@@ -1500,7 +1523,7 @@ algorithm
     // true case left with condition<>false
     case _
       algorithm
-        countEquationsInBranches(theneqns,elseenqs,source);
+        countEquationsInBranches(theneqns,elseenqs);
         // simplify if eqution
         // if .. then a=.. elseif .. then a=... else a=.. end if;
         // to
@@ -1515,7 +1538,7 @@ algorithm
         eqns;
     case _
       algorithm
-        countEquationsInBranches(theneqns,elseenqs,source);
+        countEquationsInBranches(theneqns,elseenqs);
         fbsExp := makeEquationLstToResidualExpLst(elseenqs);
         tbsExp := List.map(theneqns, makeEquationLstToResidualExpLst);
         eqns := makeEquationsFromResiduals(conditions, tbsExp, fbsExp, source, inEqAttr);
@@ -1763,52 +1786,15 @@ algorithm
 end makeIfExp;
 
 protected function countEquationsInBranches "
-Checks that the number of equations is the same in all branches
-of an if-equation"
+Returns the number of equations of an if-equation. Fails if it is not the same
+in all branches."
   input list<list<BackendDAE.Equation>> trueBranches;
   input list<BackendDAE.Equation> falseBranch;
-  input DAE.ElementSource source;
-  output Integer nrOfEquations;
+  output Integer nrOfEquations = BackendEquation.equationLstSize(falseBranch);
 algorithm
-  nrOfEquations := matchcontinue falseBranch
-    local
-      list<Boolean> b;
-      list<String> strs;
-      String str,eqstr;
-      list<Integer> nrOfEquationsBranches;
-
-    case _
-      algorithm
-        nrOfEquations := BackendEquation.equationLstSize(falseBranch);
-        nrOfEquationsBranches := List.map(trueBranches, BackendEquation.equationLstSize);
-        b := List.map1(nrOfEquationsBranches, intEq, nrOfEquations);
-        true := List.reduce(b,boolAnd);
-      then
-        nrOfEquations;
-
-    // An if-equation with non-parameter conditions must have an else-clause.
-    case {}
-      algorithm
-        Error.addSourceMessage(Error.IF_EQUATION_MISSING_ELSE, {},
-          ElementSource.getElementSourceFileInfo(source));
-      then
-        fail();
-
-    // If if-equation with non-parameter conditions must have the same number of
-    // equations in each branch.
-    case _ :: _
-      algorithm
-        nrOfEquations := BackendEquation.equationLstSize(falseBranch);
-        nrOfEquationsBranches := List.map(trueBranches, BackendEquation.equationLstSize);
-        eqstr := stringDelimitList(List.map(listAppend(trueBranches,{falseBranch}),BackendDump.dumpEqnsStr),"\n");
-        strs := List.map(nrOfEquationsBranches, intString);
-        str := stringDelimitList(strs,",");
-        str := "{" + str + "," + intString(nrOfEquations) + "}";
-        Error.addSourceMessage(Error.IF_EQUATION_UNBALANCED_2,{str,eqstr},ElementSource.getElementSourceFileInfo(source));
-      then
-        fail();
-
-  end matchcontinue;
+  for branch in trueBranches loop
+    true := BackendEquation.equationLstSize(branch) == nrOfEquations;
+  end for;
 end countEquationsInBranches;
 
 protected function makeEquationLstToResidualExpLst
