@@ -133,7 +133,7 @@ omc_result_tube *omc_result_diff_variable(omc_result *actual, omc_result *refere
                                           const omc_result_tolerances *tol, char **error);
 void omc_result_tube_free(omc_result_tube *t);
 
-/* ---- Writers, for the C simulation runtime (simulation_result_rust.cpp). ---- */
+/* ---- Writers, for the C simulation runtime (simulation_result_rust.c). ---- */
 
 enum { OMC_RESULT_TYPE_REAL = 0, OMC_RESULT_TYPE_INTEGER = 1, OMC_RESULT_TYPE_BOOLEAN = 2, OMC_RESULT_TYPE_STRING = 3 };
 enum { OMC_RESULT_KIND_TIME = 0, OMC_RESULT_KIND_COLUMN = 1, OMC_RESULT_KIND_PARAMETER = 2 };
