@@ -152,6 +152,7 @@ uniontype Modifier
     SCode.Each eachPrefix;
     Binding binding;
     ModTable.Tree subModifiers;
+    Option<String> comment "Overrides the description string of the element.";
     SourceInfo info;
   end MODIFIER;
 
@@ -196,7 +197,7 @@ public
           submod_table := ModTable.fromList(submod_lst,
             function mergeLocal(scope = modScope, prefix = {}));
         then
-          MODIFIER(name, mod.finalPrefix, mod.eachPrefix, binding, submod_table, mod.info);
+          MODIFIER(name, mod.finalPrefix, mod.eachPrefix, binding, submod_table, mod.comment, mod.info);
 
       case SCode.REDECL(element = elem)
         algorithm
@@ -388,6 +389,16 @@ public
     end match;
   end setBinding;
 
+  function overrideComment
+    input Modifier mod;
+    input output SCode.Comment cmt;
+  algorithm
+    cmt := match mod
+      case MODIFIER(comment = SOME(_)) then SCode.COMMENT(cmt.annotation_, mod.comment);
+      else cmt;
+    end match;
+  end overrideComment;
+
   function merge
     input Modifier outerMod;
     input Modifier innerMod;
@@ -398,6 +409,7 @@ public
       local
         ModTable.Tree submods;
         Binding binding;
+        Option<String> cmt;
 
       // One of the modifiers is NOMOD, return the other.
       case (NOMOD(), _) then innerMod;
@@ -410,8 +422,9 @@ public
           binding := if Binding.isBound(outerMod.binding) then
             outerMod.binding else innerMod.binding;
           submods := ModTable.join(innerMod.subModifiers, outerMod.subModifiers, merge);
+          cmt := if isSome(outerMod.comment) then outerMod.comment else innerMod.comment;
         then
-          MODIFIER(outerMod.name, outerMod.finalPrefix, outerMod.eachPrefix, binding, submods, outerMod.info);
+          MODIFIER(outerMod.name, outerMod.finalPrefix, outerMod.eachPrefix, binding, submods, cmt, outerMod.info);
 
       case (REDECLARE(), MODIFIER())
         algorithm

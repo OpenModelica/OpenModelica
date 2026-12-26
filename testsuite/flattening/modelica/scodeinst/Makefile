@@ -979,6 +979,7 @@ ModClass4.mo \
 ModClass5.mo \
 ModClass6.mo \
 ModelBinding1.mo \
+ModComment1.mo \
 ModScope1.mo \
 MultiInheritanceRedeclare1.mo \
 MultiInheritanceRedeclare2.mo \

@@ -1582,8 +1582,8 @@ algorithm
     else NONE();
   end match;
 
-  outMod := match (subs, binding, finalPrefix, eachPrefix)
-    case ({}, NONE(), SCode.NOT_FINAL(), SCode.NOT_EACH()) then SCode.NOMOD();
+  outMod := match (subs, binding, finalPrefix, eachPrefix, comment)
+    case ({}, NONE(), SCode.NOT_FINAL(), SCode.NOT_EACH(), NONE()) then SCode.NOMOD();
     else SCode.MOD(finalPrefix, eachPrefix, subs, binding, comment, info);
   end match;
 end translateMod;

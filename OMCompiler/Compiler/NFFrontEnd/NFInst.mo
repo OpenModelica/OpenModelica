@@ -2391,7 +2391,7 @@ algorithm
         // is created by instClass. To break the circle we leave the class node
         // empty here, and let instClass set it for us instead.
         inst_comp := Component.COMPONENT(InstNode.EMPTY_NODE(), Type.UNKNOWN(),
-          binding, condition, attr, SCodeUtil.declarationComment(component.comment, component.prefixes),
+          binding, condition, attr, Modifier.overrideComment(mod, SCodeUtil.declarationComment(component.comment, component.prefixes)),
           ComponentState.PartiallyInstantiated, info);
         InstNode.updateComponent(inst_comp, node);
 
