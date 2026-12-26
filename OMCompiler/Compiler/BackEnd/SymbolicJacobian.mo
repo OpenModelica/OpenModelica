@@ -1392,7 +1392,41 @@ else
 end try;
 end createFMIModelDerivativesForInitialization;
 
-protected function createLinearModelMatrices "This function creates the linear model matrices column-wise
+protected function addStateOutputs
+  "Adds a variable y with y = x for each output x that is a state, because the
+   Jacobian for a state is the one of its derivative."
+  input BackendDAE.BackendDAE inDAE "with one equation system";
+  output BackendDAE.BackendDAE outDAE;
+protected
+  BackendDAE.EqSystem syst;
+  BackendDAE.Shared shared;
+  BackendDAE.Var output_var;
+algorithm
+  BackendDAE.DAE({syst}, shared) := inDAE;
+
+  for var in BackendVariable.varList(syst.orderedVars) loop
+    if BackendVariable.isStateVar(var) and BackendVariable.isVarOnTopLevelAndOutput(var) then
+      output_var := BackendVariable.makeVar(SymbolicJacobianUtil.stateOutputCref(var.varName));
+      syst.orderedVars := BackendVariable.addVar(output_var, syst.orderedVars);
+      syst.orderedEqs := BackendEquation.add(BackendDAE.EQUATION(Expression.crefExp(output_var.varName),
+        Expression.crefExp(var.varName), var.source, BackendDAE.EQ_ATTR_DEFAULT_DYNAMIC), syst.orderedEqs);
+    end if;
+  end for;
+
+  outDAE := BackendDAE.DAE({BackendDAEUtil.clearEqSyst(syst)}, shared);
+end addStateOutputs;
+
+protected function stateOutput
+  "Returns the variable of addStateOutputs for an output that is a state."
+  input output BackendDAE.Var var;
+  input BackendDAE.Variables vars;
+algorithm
+  if BackendVariable.isStateVar(var) then
+    var := BackendVariable.getVarSingle(SymbolicJacobianUtil.stateOutputCref(var.varName), vars);
+  end if;
+end stateOutput;
+
+function createLinearModelMatrices "This function creates the linear model matrices column-wise
   author: wbraun"
   input BackendDAE.BackendDAE inBackendDAE;
   input Boolean useOptimica;
@@ -1423,6 +1457,7 @@ algorithm
       algorithm
         backendDAE2 := BackendDAEUtil.copyBackendDAE(backendDAE);
         backendDAE2 := BackendDAEUtil.collapseIndependentBlocks(backendDAE2);
+        backendDAE2 := addStateOutputs(backendDAE2);
         backendDAE2 := BackendDAEUtil.transformBackendDAE(backendDAE2,SOME((BackendDAE.NO_INDEX_REDUCTION(),BackendDAE.EXACT())),NONE(),NONE());
         BackendDAE.DAE({BackendDAE.EQSYSTEM(orderedVars = v)}, BackendDAE.SHARED(globalKnownVars = globalKnownVars)) := backendDAE2;
 
@@ -1433,7 +1468,7 @@ algorithm
         inputvars := List.select(knvarlst,BackendVariable.isInput);
         paramvars := List.select(knvarlst, BackendVariable.isParam);
         inputvars2 := List.select(knvarlst,BackendVariable.isVarOnTopLevelAndInput);
-        outputvars := List.select(varlst, BackendVariable.isVarOnTopLevelAndOutput);
+        outputvars := list(stateOutput(var, v) for var guard BackendVariable.isVarOnTopLevelAndOutput(var) in varlst);
 
         statesarr := BackendVariable.listVar1(states);
         inputvarsarr := BackendVariable.listVar1(inputvars);

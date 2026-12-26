@@ -34,6 +34,7 @@ testMathFuncs.mos \
 testNoEventDiff.mos \
 testRecordDiff.mos \
 testSortFunction.mos \
+testStateOutput.mos \
 testSteamPipe.mos \
 ticket3701.mos \
 
