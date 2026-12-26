@@ -1,0 +1,68 @@
+// name:     functionResults
+// keywords: tearing, function, record, initialization
+// status:   correct
+// cflags:
+//
+// ticket: #8164
+// A function call computes all members of r together, so p is the better
+// iteration variable, although T has a start value.
+
+loadString("
+package FunctionResults
+  record Properties
+    Real d(start = 998);
+    Real T(start = 300);
+    Real cp(start = 4200);
+    Real k(start = 0.6);
+  end Properties;
+
+  function properties
+    input Real p, h;
+    output Properties r;
+  algorithm
+    r.d := 700 + 1e-5*p - 1e-4*h;
+    r.T := 273.15 + h/4200 + 1e-8*p;
+    r.cp := 4200 + 1e-4*h + 1e-6*p;
+    r.k := 0.6 + 1e-7*h;
+  end properties;
+
+  model M
+    Real p, k1, k2, k3, k4;
+    Real T(start = 300);
+    Properties r;
+  equation
+    r = properties(p, 1e5*(1 + time));
+    T = r.T;
+    k1 = 1e-3*(T - 273.15)^2;
+    k2 = 3.3*(T - 273.15) + 52;
+    k3 = k1 + k2/T;
+    k4 = k3*k1 + T;
+    p = 1e5 + 10*k4 + 5*k3;
+  end M;
+end FunctionResults;
+"); getErrorString();
+setCommandLineOptions("-d=iterationVars"); getErrorString();
+simulate(FunctionResults.M); getErrorString();
+{val(p, 1.0), val(T, 1.0)};
+
+// Result:
+// true
+// ""
+// true
+// ""
+// record SimulationResult
+//     resultFile = "FunctionResults.M_res.mat",
+//     simulationOptions = "startTime = 0.0, stopTime = 1.0, numberOfIntervals = 500, tolerance = 1e-6, method = 'auto', fileNamePrefix = 'FunctionResults.M', options = '', outputFormat = 'mat', variableFilter = '.*', cflags = '', simflags = ''",
+//     messages = "LOG_SUCCESS       | info    | The initialization finished successfully without homotopy method.
+// LOG_SUCCESS       | info    | The simulation finished successfully.
+// "
+// end SimulationResult;
+// "Notification: List of all iteration variables (DAE kind: initialization)
+// Iteration variables of torn nonlinear equation system:
+//   p:VARIABLE()  type: Real
+// Notification: List of all iteration variables (DAE kind: simulation)
+// Iteration variables of torn nonlinear equation system:
+//   p:VARIABLE()  type: Real
+// "
+// {103288.5081133705, 320.7700805041287}
+// endResult

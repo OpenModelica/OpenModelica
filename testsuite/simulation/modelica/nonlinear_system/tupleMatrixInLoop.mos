@@ -48,10 +48,9 @@ val(C[1,2,1], 1);
 // LOG_SUCCESS       | info    | The simulation finished successfully.
 // "
 // end SimulationResult;
-// "Warning: The Tearing heuristic has chosen variables with annotation attribute '__OpenModelica_tearingSelect = TearingSelect.avoid'. Use -d=tearingdump and -d=tearingdumpV for more information.
-// "
-// -2.9561885790305182
-// -40.95618857903042
-// 100.95618857903078
-// -600.9561885790315
+// ""
+// -2.9561885790305187
+// -40.95618857903081
+// 100.95618857903014
+// -600.9561885790305
 // endResult
