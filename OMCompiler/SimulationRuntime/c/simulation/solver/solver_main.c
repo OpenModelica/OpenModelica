@@ -679,25 +679,6 @@ void solver_main_start(DATA* data, threadData_t *threadData, SIMULATION_RUN* run
     return;
   }
 
-  /* if the model has no time changing variables skip the main loop*/
-  if(data->modelData->nVariablesReal == 0    &&
-     data->modelData->nVariablesInteger == 0 &&
-     data->modelData->nVariablesBoolean == 0 &&
-     data->modelData->nVariablesString == 0 ) {
-    /* prevent emit if noeventemit flag is used */
-    if (!(omc_flag[FLAG_NOEVENTEMIT])) {
-      sim_result.emit(&sim_result, data, threadData);
-    }
-
-    infoStreamPrint(OMC_LOG_SOLVER, 0, "The model has no time changing variables, no integration will be performed.");
-    solverInfo->currentTime = simInfo->stopTime;
-    data->localData[0]->timeValue = simInfo->stopTime;
-    overwriteOldSimulationData(data);
-    retVal = finishSimulation(data, threadData, solverInfo, run->outputVariablesAtEnd);
-    solver_main_end(data, threadData, run, retVal);
-    return;
-  }
-
   /* starts the simulation main loop - standard solver interface */
   if(omc_flag[FLAG_SOLVER_STEPS])
     data->simulationInfo->solverSteps = 0;

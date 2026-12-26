@@ -4,6 +4,7 @@ TESTFILES = \
 AssertInIf.mos \
 AssertInWhen.mos \
 AssertOnce.mos \
+AssertNoVariables.mos \
 AssertTest.mos \
 AssertTest1.mos \
 AssertTest2.mos \
