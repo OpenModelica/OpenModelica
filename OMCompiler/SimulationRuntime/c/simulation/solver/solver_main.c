@@ -161,6 +161,7 @@ int initializeSolverData(DATA* data, threadData_t *threadData, SOLVER_INFO* solv
   resetSolverStats(&solverInfo->solverStats);
   resetSolverStats(&solverInfo->solverStatsTmp);
   solverInfo->pace = (SOLVER_PACE) {.time = data->simulationInfo->startTime};
+  solverInfo->loop = (SIMULATION_LOOP) {.budget = INFINITY};
 
   switch (solverInfo->solverMethod)
   {
@@ -528,37 +529,63 @@ int finishSimulation(DATA* data, threadData_t *threadData, SOLVER_INFO* solverIn
   return retValue;
 }
 
-/*! \fn solver_main
+/* Frees what solver_main_start allocated; retVal is the result of the simulation. */
+static void solver_main_end(DATA* data, threadData_t *threadData, SIMULATION_RUN* run, int retVal)
+{
+  if (data->real_time_sync.enabled) {
+    int tMaxLate=0;
+    const char *unit = prettyPrintNanoSec(data->real_time_sync.maxLate, &tMaxLate);
+    infoStreamPrint(OMC_LOG_RT, 0, "Maximum real-time latency was (positive=missed dealine, negative is slack): %d %s", tMaxLate, unit);
+  }
+#if !defined(OMC_MINIMAL_RUNTIME)
+  embedded_server_deinit(data->embeddedServerState);
+  embedded_server_unload_functions(run->embeddedServerLibrary);
+#endif
+  if (OMC_ERROR_RAISED()) { OMC_ERROR_CLEAR(); }
+
+  /*  free external input data */
+  externalInputFree(data);
+
+  /* free SolverInfo memory */
+  freeSolverData(data, &run->solverInfo);
+
+  if (!retVal)
+    infoStreamPrint(OMC_LOG_SUCCESS, 0, "The simulation finished successfully.");
+
+  run->retVal = retVal;
+}
+
+/*! \fn solver_main_start
  *
  *  \param [ref] [data]
- *  \param [in]  [pInitMethod] user defined initialization method
- *  \param [in]  [pOptiMethod] user defined optimization method
- *  \param [in]  [pInitFile] extra argument for initialization-method "file"
- *  \param [in]  [initTime] extra argument for initialization-method "file"
+ *  \param [ref] [run]
+ *  \param [in]  [init_initMethod] user defined initialization method
+ *  \param [in]  [init_file] extra argument for initialization-method "file"
+ *  \param [in]  [init_time] extra argument for initialization-method "file"
  *  \param [in]  [solverID] selects the ode solver
- *  \param [in]  [outputVariablesAtEnd] ???
  *
- *  This is the main function of the solver, it performs the simulation.
+ *  Initializes the solver and the model. Afterwards run->integrating is set if
+ *  there is something to integrate, which solver_main_advance does. Otherwise
+ *  the simulation is over and run->retVal is its result.
  */
-int solver_main(DATA* data, threadData_t *threadData, const char* init_initMethod, const char* init_file,
-    double init_time, int solverID, const char* outputVariablesAtEnd, const char *argv_0)
+void solver_main_start(DATA* data, threadData_t *threadData, SIMULATION_RUN* run, const char* init_initMethod,
+    const char* init_file, double init_time, int solverID, const char *argv_0)
 {
-  int i;
-  int retVal = 1, initSolverInfo = 0;
-  unsigned int ui;
-  SOLVER_INFO solverInfo;
+  int retVal;
+  SOLVER_INFO *solverInfo = &run->solverInfo;
   SIMULATION_INFO *simInfo = data->simulationInfo;
-  void *dllHandle=NULL;
 
-  solverInfo.solverMethod = solverID;
+  run->embeddedServerLibrary = NULL;
+  solverInfo->solverMethod = solverID;
 
   /* do some solver specific checks */
-  switch(solverInfo.solverMethod)
+  switch(solverInfo->solverMethod)
   {
 #ifndef OMC_HAVE_IPOPT
   case S_OPTIMIZATION:
     warningStreamPrint(OMC_LOG_STDOUT, 0, "Ipopt is needed but not available.");
-    return 1;
+    run->retVal = 1;
+    return;
 #endif
   default:
     break;
@@ -595,8 +622,7 @@ int solver_main(DATA* data, threadData_t *threadData, const char* init_initMetho
   /* For the DAEmode we need to initialize solverData before the initialization,
    * since the solver is used to obtain consistent values also via updateDiscreteSystem
    */
-  retVal = initializeSolverData(data, threadData, &solverInfo);
-  initSolverInfo = 1;
+  retVal = initializeSolverData(data, threadData, solverInfo);
 
   /* initialize all parts of the model */
   if (0 == retVal){
@@ -606,18 +632,18 @@ int solver_main(DATA* data, threadData_t *threadData, const char* init_initMetho
 
   /* the nominal values are only final now */
   if (0 == retVal){
-    retVal = updateSolverNominals(data, threadData, &solverInfo);
+    retVal = updateSolverNominals(data, threadData, solverInfo);
   }
 
 #if !defined(OMC_MINIMAL_RUNTIME)
-  dllHandle = embedded_server_load_functions(omc_flagValue[FLAG_EMBEDDED_SERVER]);
+  run->embeddedServerLibrary = embedded_server_load_functions(omc_flagValue[FLAG_EMBEDDED_SERVER]);
   if (OMC_ERROR_RAISED()) {
     retVal = -1;
   }
   omc_real_time_sync_init(threadData, data);
   int port = 4841;
   /* If an embedded server is specified */
-  if (dllHandle != NULL) {
+  if (run->embeddedServerLibrary != NULL) {
     if (omc_flag[FLAG_EMBEDDED_SERVER_PORT]) {
       port = atoi(omc_flagValue[FLAG_EMBEDDED_SERVER_PORT]);
       /* In case of a bad conversion, don't spawn a server on port 0...*/
@@ -626,79 +652,82 @@ int solver_main(DATA* data, threadData_t *threadData, const char* init_initMetho
       }
     }
   }
-  data->embeddedServerState = embedded_server_init(data, data->localData[0]->timeValue, solverInfo.currentStepSize, argv_0, omc_real_time_sync_update, port);
+  data->embeddedServerState = embedded_server_init(data, data->localData[0]->timeValue, solverInfo->currentStepSize, argv_0, omc_real_time_sync_update, port);
   /* If an embedded server is specified */
-  if (dllHandle != NULL) {
+  if (run->embeddedServerLibrary != NULL) {
     infoStreamPrint(OMC_LOG_STDOUT, 0, "The embedded server is initialized.");
   }
   wait_for_step(data->embeddedServerState);
 #endif
-  if(0 == retVal) {
-    retVal = -1;
-    /* if the model has no time changing variables skip the main loop*/
-    if(data->modelData->nVariablesReal == 0    &&
-       data->modelData->nVariablesInteger == 0 &&
-       data->modelData->nVariablesBoolean == 0 &&
-       data->modelData->nVariablesString == 0 ) {
-      /* prevent emit if noeventemit flag is used */
-      if (!(omc_flag[FLAG_NOEVENTEMIT])) {
-        sim_result.emit(&sim_result, data, threadData);
-      }
+  if(0 != retVal) {
+    solver_main_end(data, threadData, run, retVal);
+    return;
+  }
 
-      infoStreamPrint(OMC_LOG_SOLVER, 0, "The model has no time changing variables, no integration will be performed.");
-      solverInfo.currentTime = simInfo->stopTime;
-      data->localData[0]->timeValue = simInfo->stopTime;
-      overwriteOldSimulationData(data);
-      retVal = finishSimulation(data, threadData, &solverInfo, outputVariablesAtEnd);
-    } else {
-      /* starts the simulation main loop - standard solver interface */
-      if(omc_flag[FLAG_SOLVER_STEPS])
-        data->simulationInfo->solverSteps = 0;
-      if(solverInfo.solverMethod != S_OPTIMIZATION) {
-        sim_result.emit(&sim_result,data,threadData);
-      }
-
-      /* overwrite the whole ring-buffer with initialized values */
-      overwriteOldSimulationData(data);
-
-      /* store all values for non-dassl event search */
-      storeOldValues(data);
-
-      infoStreamPrint(OMC_LOG_SOLVER, 0, "Start numerical solver from %g to %g", simInfo->startTime, simInfo->stopTime);
-      retVal = data->callback->performSimulation(data, threadData, &solverInfo);
-      omc_alloc_interface.collect_a_little();
-      /* terminate the simulation, unless an error ended it */
-      if (!OMC_ERROR_FATAL()) {
-        finishSimulation(data, threadData, &solverInfo, outputVariablesAtEnd);
-      }
-      omc_alloc_interface.collect_a_little();
+  /* if the model has no time changing variables skip the main loop*/
+  if(data->modelData->nVariablesReal == 0    &&
+     data->modelData->nVariablesInteger == 0 &&
+     data->modelData->nVariablesBoolean == 0 &&
+     data->modelData->nVariablesString == 0 ) {
+    /* prevent emit if noeventemit flag is used */
+    if (!(omc_flag[FLAG_NOEVENTEMIT])) {
+      sim_result.emit(&sim_result, data, threadData);
     }
+
+    infoStreamPrint(OMC_LOG_SOLVER, 0, "The model has no time changing variables, no integration will be performed.");
+    solverInfo->currentTime = simInfo->stopTime;
+    data->localData[0]->timeValue = simInfo->stopTime;
+    overwriteOldSimulationData(data);
+    retVal = finishSimulation(data, threadData, solverInfo, run->outputVariablesAtEnd);
+    solver_main_end(data, threadData, run, retVal);
+    return;
   }
 
-  if (data->real_time_sync.enabled) {
-    int tMaxLate=0;
-    const char *unit = prettyPrintNanoSec(data->real_time_sync.maxLate, &tMaxLate);
-    infoStreamPrint(OMC_LOG_RT, 0, "Maximum real-time latency was (positive=missed dealine, negative is slack): %d %s", tMaxLate, unit);
-  }
-#if !defined(OMC_MINIMAL_RUNTIME)
-  embedded_server_deinit(data->embeddedServerState);
-  embedded_server_unload_functions(dllHandle);
-#endif
-  if (OMC_ERROR_RAISED()) { OMC_ERROR_CLEAR(); }
-
-  /*  free external input data */
-  externalInputFree(data);
-
-  /* free SolverInfo memory */
-  if (initSolverInfo)
-  {
-    freeSolverData(data, &solverInfo);
+  /* starts the simulation main loop - standard solver interface */
+  if(omc_flag[FLAG_SOLVER_STEPS])
+    data->simulationInfo->solverSteps = 0;
+  if(solverInfo->solverMethod != S_OPTIMIZATION) {
+    sim_result.emit(&sim_result,data,threadData);
   }
 
-  if (!retVal)
-    infoStreamPrint(OMC_LOG_SUCCESS, 0, "The simulation finished successfully.");
+  /* overwrite the whole ring-buffer with initialized values */
+  overwriteOldSimulationData(data);
 
-  return retVal;
+  /* store all values for non-dassl event search */
+  storeOldValues(data);
+
+  infoStreamPrint(OMC_LOG_SOLVER, 0, "Start numerical solver from %g to %g", simInfo->startTime, simInfo->stopTime);
+  run->integrating = TRUE;
+}
+
+/*! \fn solver_main_advance
+ *
+ *  \param [ref] [data]
+ *  \param [ref] [run]
+ *  \param [in]  [budget] seconds after which it returns between two steps
+ *
+ *  Integrates until the budget is spent or the simulation is over; then
+ *  run->integrating is not set anymore and run->retVal is the result.
+ */
+void solver_main_advance(DATA* data, threadData_t *threadData, SIMULATION_RUN* run, double budget)
+{
+  int retVal;
+
+  /* also if an external function jumps out of the loop */
+  run->integrating = FALSE;
+  run->solverInfo.loop.budget = budget;
+  retVal = data->callback->performSimulation(data, threadData, &run->solverInfo);
+  if (run->solverInfo.loop.paused) {
+    run->integrating = TRUE;
+    return;
+  }
+  omc_alloc_interface.collect_a_little();
+  /* terminate the simulation, unless an error ended it */
+  if (!OMC_ERROR_FATAL()) {
+    finishSimulation(data, threadData, &run->solverInfo, run->outputVariablesAtEnd);
+  }
+  omc_alloc_interface.collect_a_little();
+  solver_main_end(data, threadData, run, retVal);
 }
 
 /***************************************    EULER_EXP     *********************************/

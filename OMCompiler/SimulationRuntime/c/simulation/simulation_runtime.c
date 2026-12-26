@@ -91,8 +91,8 @@
 
 int sim_noemit = 0;           /* Flag for not emitting data */
 
-static int callSolver(DATA* simData, threadData_t *threadData, const char *init_initMethod, const char *init_file,
-      double init_time, const char *outputVariablesAtEnd, int cpuTime, const char *argv_0);
+static void startSolver(SIMULATION_RUN *run, DATA* simData, threadData_t *threadData, const char *init_initMethod,
+      const char *init_file, double init_time, int cpuTime, const char *argv_0);
 
 #ifndef NO_INTERACTIVE_DEPENDENCY
 static const char* socketErrorString(void)
@@ -472,17 +472,15 @@ void initializeOutputFilter(MODEL_DATA *modelData, const char *variableFilter, i
 /**
  * Starts a non-interactive simulation
  */
-int startNonInteractiveSimulation(int argc, char**argv, DATA* data, threadData_t *threadData)
+static int startNonInteractiveSimulation(SIMULATION_RUN *run, int argc, char**argv, DATA* data, threadData_t *threadData)
 {
-  int retVal = -1;
-
   /* linear model option is set : <-l lintime> */
   int create_linearmodel = omc_flag[FLAG_L];
   data->modelData->create_linearmodel = create_linearmodel;
   const char* lintime = omc_flagValue[FLAG_L];
 
   /* activated measure time option with OMC_LOG_STATS */
-  int measure_time_flag_previous = measure_time_flag;
+  run->measureTimeFlag = measure_time_flag;
   if (!measure_time_flag && (OMC_ACTIVE_STREAM(OMC_LOG_STATS) || omc_flag[FLAG_CPU]))
   {
     measure_time_flag = 1;
@@ -595,7 +593,6 @@ int startNonInteractiveSimulation(int argc, char**argv, DATA* data, threadData_t
   const char *init_file = "";
   const char *init_file_in_path = NULL;
   double init_time = 0.0;
-  const char *outputVariablesAtEnd = NULL;
   int cpuTime = omc_flag[FLAG_CPU];
 
   if(omc_flag[FLAG_IIM]) {
@@ -636,8 +633,9 @@ int startNonInteractiveSimulation(int argc, char**argv, DATA* data, threadData_t
     maxEventIterations = atoi(omc_flagValue[FLAG_MAX_EVENT_ITERATIONS]);
     infoStreamPrint(OMC_LOG_STDOUT, 0, "Maximum number of event iterations changed to %d", maxEventIterations);
   }
-  if(omc_flag[FLAG_OUTPUT]) {
-    outputVariablesAtEnd = omc_flagValue[FLAG_OUTPUT];
+  run->outputVariablesAtEnd = NULL;
+  if (omc_flag[FLAG_OUTPUT] && omc_flagValue[FLAG_OUTPUT] && *omc_flagValue[FLAG_OUTPUT]) {
+    run->outputVariablesAtEnd = omc_flagValue[FLAG_OUTPUT];
   }
 
   /* Check if logging should be enabled */
@@ -645,10 +643,18 @@ int startNonInteractiveSimulation(int argc, char**argv, DATA* data, threadData_t
     reactivateLogging();
   }
 
-  retVal = callSolver(data, threadData, init_initMethod, init_file, init_time, outputVariablesAtEnd, cpuTime, argv[0]);
+  startSolver(run, data, threadData, init_initMethod, init_file, init_time, cpuTime, argv[0]);
   if (init_file_in_path) {
     omc_rc_release((void*) init_file_in_path);
   }
+
+  return 0;
+}
+
+/* What follows the integration of a simulation. */
+static void finishNonInteractiveSimulation(SIMULATION_RUN *run, DATA* data, threadData_t *threadData)
+{
+  int retVal = run->retVal;
 
   /* Check if logging should be disabled */
   if (data->simulationInfo->useLoggingTime == 1) {
@@ -663,7 +669,7 @@ int startNonInteractiveSimulation(int argc, char**argv, DATA* data, threadData_t
     retVal = dataReconciliation(data, threadData, retVal);
   }
 
-  if(0 == retVal && create_linearmodel) {
+  if(0 == retVal && data->modelData->create_linearmodel) {
     rt_tick(SIM_TIMER_JACOBIAN);
     retVal = linearize(data, threadData);
     rt_accumulate(SIM_TIMER_JACOBIAN);
@@ -671,9 +677,9 @@ int startNonInteractiveSimulation(int argc, char**argv, DATA* data, threadData_t
 
   /* Use the saved state of measure_time_flag.
    * measure_time_flag is set to active when OMC_LOG_STATS is ON.
-   * So before doing the profiling reset the measure_time_flag to measure_time_flag_previous state.
+   * So before doing the profiling reset the measure_time_flag to its previous state.
    */
-  measure_time_flag = measure_time_flag_previous;
+  measure_time_flag = run->measureTimeFlag;
   if (0 == retVal && measure_time_flag) {
     const char *prefix = data->modelData->modelFilePrefix;
     const char *plotFormat = omc_flagValue[FLAG_MEASURETIMEPLOTFORMAT];
@@ -693,7 +699,7 @@ int startNonInteractiveSimulation(int argc, char**argv, DATA* data, threadData_t
     omc_rc_release((void*) plotFile);
   }
 
-  return retVal;
+  run->retVal = retVal;
 }
 
 /*! \fn initializeResultData(DATA* simData, int cpuTime)
@@ -838,15 +844,15 @@ static enum SOLVER_METHOD resolveAutoSolver(DATA* data, enum SOLVER_METHOD solve
  * "euler" calls an Euler solver
  * "rungekutta" and other shorthands call GBODE, see resolveGbodeShorthand
  */
-static int callSolver(DATA* simData, threadData_t *threadData, const char *init_initMethod, const char *init_file,
-      double init_time, const char *outputVariablesAtEnd, int cpuTime, const char *argv_0)
+static void startSolver(SIMULATION_RUN *run, DATA* simData, threadData_t *threadData, const char *init_initMethod,
+      const char *init_file, double init_time, int cpuTime, const char *argv_0)
 {
-  int retVal = -1;
   enum SOLVER_METHOD solverID = S_UNKNOWN;
-  const char* outVars = (outputVariablesAtEnd && *outputVariablesAtEnd) ? outputVariablesAtEnd : NULL;
 
+  run->integrating = FALSE;
+  run->retVal = -1;
   if (initializeResultData(simData, threadData, cpuTime)) {
-    return -1;
+    return;
   }
 
   OMC_TRY_INTERNAL(mmc_jumper)
@@ -878,14 +884,10 @@ static int callSolver(DATA* simData, threadData_t *threadData, const char *init_
 
   if (solverID != S_UNKNOWN && !OMC_ERROR_RAISED()) {
     infoStreamPrint(OMC_LOG_SOLVER, 0, "recognized solver: %s", SOLVER_METHOD_NAME[solverID]);
-    retVal = solver_main(simData, threadData, init_initMethod, init_file, init_time, solverID, outVars, argv_0);
+    solver_main_start(simData, threadData, run, init_initMethod, init_file, init_time, solverID, argv_0);
   }
 
   OMC_CATCH_INTERNAL(mmc_jumper)
-
-  deinitializeResultData(simData, threadData);
-
-  return retVal;
 }
 
 /**
@@ -1371,6 +1373,71 @@ int _main_initRuntimeAndSimulation(int argc, char**argv, DATA *data, threadData_
   return 0;
 }
 
+static void freeSimulation(DATA *data, threadData_t *threadData)
+{
+  freeMixedSystems(data, threadData);        /* free mixed system data */
+  freeLinearSystems(data, threadData);       /* free linear system data */
+  freeNonlinearSystems(data, threadData);    /* free nonlinear system data */
+
+  data->callback->callExternalObjectDestructors(data, threadData);
+  deInitializeDataStruc(data);
+  fflush(NULL);
+
+  closeCommunicationPort();
+}
+
+/**
+ * @brief Start a simulation, which advanceSimulationRun continues.
+ *
+ * @param run         The simulation.
+ * @param argc        Number of program options.
+ * @param argv        Program options, see _main_initRuntimeAndSimulation.
+ * @param data
+ * @param threadData
+ * @return int        0 on success, otherwise the simulation is over.
+ */
+int startSimulationRun(SIMULATION_RUN *run, int argc, char**argv, DATA *data, threadData_t *threadData)
+{
+  /* sighandler_t oldhandler = different type on all platforms... */
+#ifdef SIGUSR1
+  SimulationRuntime_printStatus_data = data; /* Global, but at least we get something back; doesn't matter which simulation run */
+  signal(SIGUSR1, SimulationRuntime_printStatus);
+#endif
+
+  if (startNonInteractiveSimulation(run, argc, argv, data, threadData)) {
+    freeSimulation(data, threadData);
+    return -1;
+  }
+  return 0;
+}
+
+/**
+ * @brief Continue a simulation for a limited time.
+ *
+ * @param run         The simulation.
+ * @param data
+ * @param threadData
+ * @param budget      Seconds after which it returns between two steps, INFINITY to run to the end.
+ * @return            TRUE until the simulation is over, then run->retVal is its result.
+ */
+modelica_boolean advanceSimulationRun(SIMULATION_RUN *run, DATA *data, threadData_t *threadData, double budget)
+{
+  if (run->integrating) {
+    OMC_TRY_INTERNAL(mmc_jumper)
+    solver_main_advance(data, threadData, run, budget);
+    OMC_CATCH_INTERNAL(mmc_jumper)
+
+    if (run->integrating) {
+      return TRUE;
+    }
+  }
+
+  deinitializeResultData(data, threadData);
+  finishNonInteractiveSimulation(run, data, threadData);
+  freeSimulation(data, threadData);
+  return FALSE;
+}
+
 /* \brief main function for simulator
  *
  * The arguments for the main function are:
@@ -1382,27 +1449,13 @@ int _main_initRuntimeAndSimulation(int argc, char**argv, DATA *data, threadData_
 
 int _main_SimulationRuntime(int argc, char**argv, DATA *data, threadData_t *threadData)
 {
-  int retVal = -1;
+  SIMULATION_RUN run;
 
-  /* sighandler_t oldhandler = different type on all platforms... */
-#ifdef SIGUSR1
-  SimulationRuntime_printStatus_data = data; /* Global, but at least we get something back; doesn't matter which simulation run */
-  signal(SIGUSR1, SimulationRuntime_printStatus);
-#endif
-
-  retVal = startNonInteractiveSimulation(argc, argv, data, threadData);
-
-  freeMixedSystems(data, threadData);        /* free mixed system data */
-  freeLinearSystems(data, threadData);       /* free linear system data */
-  freeNonlinearSystems(data, threadData);    /* free nonlinear system data */
-
-  data->callback->callExternalObjectDestructors(data, threadData);
-  deInitializeDataStruc(data);
-  fflush(NULL);
-
-  closeCommunicationPort();
-
-  return retVal;
+  if (startSimulationRun(&run, argc, argv, data, threadData)) {
+    return -1;
+  }
+  while (advanceSimulationRun(&run, data, threadData, INFINITY)) {}
+  return run.retVal;
 }
 
 #ifndef OMC_HAVE_MOO
