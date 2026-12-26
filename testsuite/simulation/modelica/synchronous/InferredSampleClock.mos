@@ -1,0 +1,51 @@
+// name:     InferredSampleClock
+// keywords: synchronous features, sample, hold
+// status:   correct
+// teardown_command: rm -rf InferredSampleClock_* InferredSampleClock InferredSampleClock.exe InferredSampleClock.c* InferredSampleClock.o* InferredSampleClock.l* InferredSampleClock.makefile InferredSampleClock.wasm
+//
+// sample(h) gets its clock from v, not from the second when-equation, issue #12111.
+//
+
+loadString("
+model InferredSampleClock
+  Clock row = Clock(1, 10);
+  Clock fast = superSample(row, 4);
+  Clock later = shiftSample(row, 1);
+  Integer index(start = 0), rise(start = 0);
+  Real u, v, w, h, s;
+equation
+  when later then
+    rise = previous(rise) + 1;
+  end when;
+  when row then
+    index = previous(index) + 1;
+  end when;
+  u = sample(time + 1, fast);
+  v = subSample(u, 4);
+  h = hold(v);
+  s = sample(h);
+  w = v + s;
+end InferredSampleClock;
+"); getErrorString();
+
+simulate(InferredSampleClock, stopTime=0.35); getErrorString();
+
+// Expected: v = {1, 1.1, 1.2, 1.3}, w = {1, 2.1, 2.3, 2.5}, rise = {0, 1, 2, 3}
+{val(v, t) for t in {0.05, 0.15, 0.25, 0.35}};
+{val(w, t) for t in {0.05, 0.15, 0.25, 0.35}};
+{val(rise, t) for t in {0.05, 0.15, 0.25, 0.35}};
+// Result:
+// true
+// ""
+// record SimulationResult
+//     resultFile = "InferredSampleClock_res.mat",
+//     simulationOptions = "startTime = 0.0, stopTime = 0.35, numberOfIntervals = 500, tolerance = 1e-6, method = 'auto', fileNamePrefix = 'InferredSampleClock', options = '', outputFormat = 'mat', variableFilter = '.*', cflags = '', simflags = ''",
+//     messages = "LOG_SUCCESS       | info    | The initialization finished successfully without homotopy method.
+// LOG_SUCCESS       | info    | The simulation finished successfully.
+// "
+// end SimulationResult;
+// ""
+// {1.0, 1.1, 1.2, 1.3}
+// {1.0, 2.1, 2.3, 2.5}
+// {0.0, 1.0, 2.0, 3.0}
+// endResult

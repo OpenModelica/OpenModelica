@@ -11,6 +11,7 @@ EventClock.mos \
 EventClock_cpp.mos \
 EventClockAndClassic.mos \
 EventSubClock.mos \
+InferredSampleClock.mos \
 MutuallyDependentClocks.mos \
 SampleConstant.mos \
 SampleAtStateEvent.mos \
