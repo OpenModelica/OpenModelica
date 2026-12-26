@@ -29,6 +29,7 @@ discreteSampleCondition.mos\
 algorithmWhenConditionOrder.mos\
 whenForLoopEdge.mos\
 whenBranchSplit.mos \
+whenTupleGroups.mos \
 
 # test that currently fail. Move up when fixed.
 # Run make failingtest

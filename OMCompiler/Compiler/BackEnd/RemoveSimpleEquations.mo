@@ -4468,8 +4468,10 @@ algorithm
         crefLst := Expression.getAllCrefs(e);
         hs := iHs;
         for left in crefLst loop
-          left := ComponentReferenceBasics.crefStripLastSubs(left);
-          hs := addCref(left, hs);
+          if not ComponentReference.isWild(left) then
+            left := ComponentReferenceBasics.crefStripLastSubs(left);
+            hs := addCref(left, hs);
+          end if;
         end for;
       then addUnreplaceableFromWhenOps(rest, hs);
     else

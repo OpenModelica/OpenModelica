@@ -550,7 +550,9 @@ algorithm
             else
               crefLst := List.flatten(List.map(eLst,Expression.getAllCrefs));
               for cr in crefLst loop
-                outLeftCrs := List.fold(ComponentReference.expandCref(cr, true), BaseHashSet.add, outLeftCrs);
+                if not ComponentReference.isWild(cr) then
+                  outLeftCrs := List.fold(ComponentReference.expandCref(cr, true), BaseHashSet.add, outLeftCrs);
+                end if;
               end for;
             end if;
           then ();

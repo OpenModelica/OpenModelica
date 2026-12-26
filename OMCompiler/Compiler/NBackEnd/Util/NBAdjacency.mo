@@ -5651,9 +5651,10 @@ public
     end estimateEntries;
 
     function isFullDependency
-      "every scalar row of the equation depends on all its variables (algorithms, if-equations)"
+      "every scalar row of the equation depends on all its variables (algorithms, if-equations,
+       when-equations with several assignments)"
       input Pointer<Equation> eqn_ptr;
-      output Boolean b = Equation.isAlgorithm(eqn_ptr) or Equation.isIfEquation(eqn_ptr);
+      output Boolean b = Equation.isAlgorithm(eqn_ptr) or Equation.isIfEquation(eqn_ptr) or Equation.isGroupedWhen(eqn_ptr);
     end isFullDependency;
 
     function upgradeRow

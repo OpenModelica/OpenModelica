@@ -5805,15 +5805,7 @@ algorithm
     // when eq without else
     case BackendDAE.WHEN_EQUATION(whenEquation=BackendDAE.WHEN_STMTS(condition=cond, whenStmtLst=whenStmtLst, elsewhenPart = oelseWhen), source=source, attr=eqAttr)
       algorithm
-        for stmt in whenStmtLst loop
-          () :=  match stmt
-            case BackendDAE.ASSIGN(left = DAE.CREF(componentRef = left)) algorithm
-              crefs := List.map(inVars, BackendVariable.varCref);
-              true := List.all(crefs, function ComponentReferenceBasics.crefPrefixOf(prefixCref = left));
-            then ();
-            else ();
-          end match;
-        end for;
+        true := whenAssignsVars(whenStmtLst, inVars);
         if isSome(oelseWhen) then
           SOME(elseWhen) := oelseWhen;
           (simElseWhenEq, uniqueEqIndex) := createElseWhenEquation(elseWhen, inVars, iuniqueEqIndex+1, source, eqAttr);
@@ -5858,15 +5850,7 @@ algorithm
 
       // when eq with else
     case BackendDAE.WHEN_STMTS(condition=cond, whenStmtLst=whenStmtLst, elsewhenPart = oelseWhenEquation) algorithm
-      for stmt in whenStmtLst loop
-        () :=  match stmt
-          case BackendDAE.ASSIGN(left = DAE.CREF(componentRef = left)) algorithm
-            crefs := List.map(inVars, BackendVariable.varCref);
-            true := List.all(crefs, function ComponentReferenceBasics.crefPrefixOf(prefixCref = left));
-          then ();
-          else ();
-        end match;
-      end for;
+      true := whenAssignsVars(whenStmtLst, inVars);
       if isSome(oelseWhenEquation) then
         SOME(elseWhenEquation) := oelseWhenEquation;
         (simElseWhenEq, uniqueEqIndex) := createElseWhenEquation(elseWhenEquation, inVars, iuniqueEqIndex+1, inElementSource, inEqAttr);
@@ -5879,6 +5863,27 @@ algorithm
     then (SimCode.SES_WHEN(iuniqueEqIndex, conditions, initialCall, whenStmtLst, osimElseWhenEq, inElementSource, inEqAttr), uniqueEqIndex);
   end match;
 end createElseWhenEquation;
+
+protected function whenAssignsVars
+  "True if the assignments of a branch assign all the variables."
+  input list<BackendDAE.WhenOperator> ops;
+  input list<BackendDAE.Var> vars;
+  output Boolean res;
+protected
+  list<DAE.ComponentRef> lhs;
+algorithm
+  lhs := List.flatten(list(match op
+      case BackendDAE.ASSIGN() then list(cr for cr guard not ComponentReference.isWild(cr) in Expression.extractCrefsFromExp(op.left));
+      else {};
+    end match for op in ops));
+  res := listEmpty(lhs) or List.all(vars, function isAssignedByAny(lhs = lhs));
+end whenAssignsVars;
+
+protected function isAssignedByAny
+  input BackendDAE.Var var;
+  input list<DAE.ComponentRef> lhs;
+  output Boolean res = List.any(lhs, function ComponentReferenceBasics.crefPrefixOf(fullCref = BackendVariable.varCref(var)));
+end isAssignedByAny;
 
 protected function createSingleIfEqnCode
   input BackendDAE.Equation inEquation;

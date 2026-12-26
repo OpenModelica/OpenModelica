@@ -179,7 +179,8 @@ protected
     input output list<ComponentRef> crefs;
   algorithm
     crefs := match lhsExp
-      case Expression.CREF() then lhsExp.cref :: crefs;
+      case Expression.CREF()
+        then if ComponentRef.isWild(lhsExp.cref) then crefs else lhsExp.cref :: crefs;
       case Expression.TUPLE()
         then List.fold(lhsExp.elements, whenEquationEqualityCrefs, crefs);
       else crefs;

@@ -304,6 +304,9 @@ package CompareWithGenericSubscript "Package that can be modified to do differen
             return;
           end if;
         then -1;
+      case (DAE.WILD(),DAE.WILD()) then 0;
+      case (DAE.WILD(),_) then -1;
+      case (_,DAE.WILD()) then 1;
     end match;
   end compare;
   function compareSubs
