@@ -71,6 +71,7 @@ WhenStatement1.mos \
 WhenStatement2.mos \
 WhenStatement3.mos \
 whenstatements.mos \
+WhileEvents.mos \
 AlgorithmArrayAlias.mos \
 SumDerivative.mos \
 ZeroCross.mos \
