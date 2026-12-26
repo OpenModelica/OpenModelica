@@ -6,6 +6,7 @@ testxmlInfoAllEqnsCorrectOrder.mos \
 testxmlInitForChangeableparameter.mos \
 isChangeable1.mos \
 isChangeableTuple.mos \
+OperationsInfo.mos \
 
 # test that currently fail. Move up when fixed.
 # Run make testfailing
