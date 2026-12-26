@@ -1519,6 +1519,8 @@ void Parameter::editClassButtonClicked()
     value = mpValueTextBox->text();
     defaultValue = mpValueTextBox->placeholderText();
   }
+  const QString currentValue = value.isEmpty() ? defaultValue : value;
+  const bool hasBinding = !currentValue.isEmpty() && !currentValue.startsWith('(');
   value = value.startsWith('(') ? mName % value : value;
   QString modifier = value;
   QString defaultModifier = defaultValue;
@@ -1634,9 +1636,10 @@ void Parameter::editClassButtonClicked()
             setValueWidget("", false, mUnit, true);
           } else {
             /*! Issue #15548
-             *  If record then prepend the type. It will become a binding equation.
+             *  If the record has a binding then prepend the type. It will become a new binding equation.
+             *  Without a binding the fields keep the values of the declaration.
              */
-            if (mpModelInstanceElement->getModel() && mpModelInstanceElement->getModel()->isRecord()) {
+            if (hasBinding && mpModelInstanceElement->getModel() && mpModelInstanceElement->getModel()->isRecord()) {
               const QString name = StringHandler::makeClassNameRelative(mpModelInstanceElement->getType(),
                                                                         mpElementParameters->getGraphicsView()->getModelWidget()->getLibraryTreeItem()->getNameStructure());
               setValueWidget(name % modification, false, mUnit, true);
