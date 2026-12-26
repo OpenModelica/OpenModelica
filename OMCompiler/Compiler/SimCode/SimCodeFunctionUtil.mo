@@ -2061,8 +2061,12 @@ algorithm
           // A wasm run uses either form, so both are looked for and built, unless
           // the module it loads is there already.
           if not (isWasm and max(System.regularFileExists(d + n) for d in "" :: list(d + "/" for d in dirs), n in {name + ".wasm", "lib" + name + ".wasm"})) then
-            if target=="msvc" or Autoconf.os=="Windows_NT" then
-              fullLibNames := {name + Autoconf.dllExt, "lib" + name + ".a", "lib" + name + ".lib", name + ".lib"};
+            if target=="msvc" then
+              fullLibNames := {name + ".lib", name + ".dll"};
+            elseif Autoconf.os=="Windows_NT" then
+              // The names that GNU ld tries for -lname.
+              fullLibNames := {"lib" + name + ".dll.a", name + ".dll.a", "lib" + name + ".a", name + ".lib",
+                "lib" + name + ".lib", "lib" + name + ".dll", name + ".dll"};
             else
               fullLibNames := {"lib" + name + ".a", "lib" + name + Autoconf.dllExt};
             end if;
