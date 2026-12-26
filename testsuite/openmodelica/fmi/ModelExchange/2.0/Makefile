@@ -3,6 +3,7 @@ TEST = ../../../../rtest -v
 TESTFILES = \
 EnumerationTest.mos \
 ExportFMUCLI.mos \
+FmuCompletedStep.mos \
 FmuDefaultExperiment.mos \
 FmuContainerDigestMismatch.mos \
 FmuContainerReferenceInvalid.mos \
