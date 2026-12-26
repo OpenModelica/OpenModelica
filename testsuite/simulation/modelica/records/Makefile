@@ -20,6 +20,7 @@ RecordArrayLoop.mos \
 RecordTupleOutput.mos \
 RecordWhen1.mos \
 TestComplexSum1.mos \
+RecordArrayInAlgorithm.mos \
 TestComplexSum2.mos \
 Ticket5134.mos \
 Ticket12135.mos \
