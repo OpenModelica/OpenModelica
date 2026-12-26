@@ -54,6 +54,7 @@ ServerWithQueue.mos \
 StrictTimeEvents.mos \
 TestNoEventsFlags.mos \
 TimeEventPastOutputPoint.mos \
+WhenCalls.mos \
 whenInAlgorithm.mos \
 whenString.mos \
 whenTest1.mos \

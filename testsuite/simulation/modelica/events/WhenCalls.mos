@@ -1,0 +1,128 @@
+// name: WhenCalls
+// keywords: when, elsewhen, initial, assert, terminate, print, #9206
+// status: correct
+// teardown_command: rm -rf WhenCalls.A* WhenCalls.B* WhenCalls.C* WhenCalls.D* WhenCalls.E*
+//
+// Each call of a when-equation is executed once, in the order of the text.
+// Asserts and terminate of the initial() branch are part of the initialization.
+
+loadString("
+package WhenCalls
+  model A
+    Integer i(start = 0, fixed = true);
+  equation
+    when time > 0.1 then
+      i = 1;
+      print(\"a1\\n\");
+      print(\"a2\\n\");
+    elsewhen time > 0.5 then
+      i = 2;
+      print(\"b1\\n\");
+      print(\"b2\\n\");
+      print(\"b3\\n\");
+    end when;
+  end A;
+  model B \"The first condition has priority\"
+    Integer i(start = 0, fixed = true);
+  equation
+    when time > 0.1 then
+      i = 1;
+    elsewhen time > 0.1 then
+      i = 2;
+      print(\"wrong\\n\");
+    end when;
+  end B;
+  model C
+    parameter Boolean wrong = true;
+    Integer i;
+  equation
+    when initial() then
+      i = 2;
+      print(\"initial\\n\");
+      assert(not wrong, \"wrong at initialization\");
+    elsewhen time > 0.5 then
+      i = 5;
+      print(\"time 0.5\\n\");
+      assert(false, \"after initialization\", AssertionLevel.warning);
+    end when;
+  end C;
+  model D = C(wrong = false);
+  model E
+    Real x(start = 1, fixed = true);
+  equation
+    der(x) = 1;
+    when initial() then
+      print(\"before\\n\");
+      terminate(\"stop at initialization\");
+    end when;
+  end E;
+end WhenCalls;
+"); getErrorString();
+r := simulate(WhenCalls.A); getErrorString();
+r := simulate(WhenCalls.B); getErrorString();
+r := simulate(WhenCalls.C); getErrorString();
+r := simulate(WhenCalls.D); getErrorString();
+r := simulate(WhenCalls.E); getErrorString();
+
+// Result:
+// true
+// ""
+// record SimulationResult
+//     resultFile = "WhenCalls.A_res.mat",
+//     simulationOptions = "startTime = 0.0, stopTime = 1.0, numberOfIntervals = 500, tolerance = 1e-6, method = 'auto', fileNamePrefix = 'WhenCalls.A', options = '', outputFormat = 'mat', variableFilter = '.*', cflags = '', simflags = ''",
+//     messages = "LOG_SUCCESS       | info    | The initialization finished successfully without homotopy method.
+// a1
+// a2
+// b1
+// b2
+// b3
+// LOG_SUCCESS       | info    | The simulation finished successfully.
+// "
+// end SimulationResult;
+// ""
+// record SimulationResult
+//     resultFile = "WhenCalls.B_res.mat",
+//     simulationOptions = "startTime = 0.0, stopTime = 1.0, numberOfIntervals = 500, tolerance = 1e-6, method = 'auto', fileNamePrefix = 'WhenCalls.B', options = '', outputFormat = 'mat', variableFilter = '.*', cflags = '', simflags = ''",
+//     messages = "LOG_SUCCESS       | info    | The initialization finished successfully without homotopy method.
+// LOG_SUCCESS       | info    | The simulation finished successfully.
+// "
+// end SimulationResult;
+// ""
+// record SimulationResult
+//     resultFile = "",
+//     simulationOptions = "startTime = 0.0, stopTime = 1.0, numberOfIntervals = 500, tolerance = 1e-6, method = 'auto', fileNamePrefix = 'WhenCalls.C', options = '', outputFormat = 'mat', variableFilter = '.*', cflags = '', simflags = ''",
+//     messages = "Simulation execution failed for model: WhenCalls.C
+// initial
+// LOG_ASSERT        | error   | [<interactive>:34:7-34:51:writable]
+// |                 | |       | The following assertion has been violated during initialization at time 0.000000
+// |                 | |       | ((not wrong), wrong=true) --> \"wrong at initialization\"
+// LOG_ASSERT        | info    | simulation terminated by an assertion at initialization
+// "
+// end SimulationResult;
+// ""
+// record SimulationResult
+//     resultFile = "WhenCalls.D_res.mat",
+//     simulationOptions = "startTime = 0.0, stopTime = 1.0, numberOfIntervals = 500, tolerance = 1e-6, method = 'auto', fileNamePrefix = 'WhenCalls.D', options = '', outputFormat = 'mat', variableFilter = '.*', cflags = '', simflags = ''",
+//     messages = "initial
+// LOG_SUCCESS       | info    | The initialization finished successfully without homotopy method.
+// time 0.5
+// LOG_ASSERT        | info    | [<interactive>:38:7-38:68:writable]
+// |                 | |       | The following assertion has been violated at time 0.500000
+// |                 | |       | ((false)) --> \"after initialization\"
+// LOG_SUCCESS       | info    | The simulation finished successfully.
+// "
+// end SimulationResult;
+// ""
+// record SimulationResult
+//     resultFile = "WhenCalls.E_res.mat",
+//     simulationOptions = "startTime = 0.0, stopTime = 1.0, numberOfIntervals = 500, tolerance = 1e-6, method = 'auto', fileNamePrefix = 'WhenCalls.E', options = '', outputFormat = 'mat', variableFilter = '.*', cflags = '', simflags = ''",
+//     messages = "before
+// LOG_SUCCESS       | info    | The initialization finished successfully without homotopy method.
+// [<interactive>:48:7-48:42:writable]
+// LOG_STDOUT        | info    | Simulation call terminate() at initialization (time 0.000000)
+// |                 | |       | Message : stop at initialization
+// LOG_SUCCESS       | info    | The simulation finished successfully.
+// "
+// end SimulationResult;
+// ""
+// endResult
