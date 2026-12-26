@@ -2430,9 +2430,50 @@ pub fn reportProgressMessage(message: ArcStr) {
     metamodelica::cancel::report_progress_message(&message);
 }
 
+/// The physical memory in MiB, 0 if it is not known.
 pub fn getMemorySize() -> metamodelica::Real {
-    // Total system memory in bytes; std has no portable way to read it.
-    todo!("System.getMemorySize: physical memory probe not yet ported")
+    metamodelica::OrderedFloat(physical_memory() as f64 / (1024.0 * 1024.0))
+}
+
+#[cfg(unix)]
+fn physical_memory() -> u64 {
+    let (pages, size) = unsafe { (libc::sysconf(libc::_SC_PHYS_PAGES), libc::sysconf(libc::_SC_PAGESIZE)) };
+    if pages > 0 && size > 0 {
+        pages as u64 * size as u64
+    } else {
+        0
+    }
+}
+
+#[cfg(windows)]
+fn physical_memory() -> u64 {
+    #[repr(C)]
+    struct MemoryStatusEx {
+        length: u32,
+        memory_load: u32,
+        total_phys: u64,
+        others: [u64; 6],
+    }
+    #[link(name = "kernel32")]
+    unsafe extern "system" {
+        fn GlobalMemoryStatusEx(buffer: *mut MemoryStatusEx) -> i32;
+    }
+    let mut status = MemoryStatusEx {
+        length: size_of::<MemoryStatusEx>() as u32,
+        memory_load: 0,
+        total_phys: 0,
+        others: [0; 6],
+    };
+    if unsafe { GlobalMemoryStatusEx(&mut status) } != 0 {
+        status.total_phys
+    } else {
+        0
+    }
+}
+
+#[cfg(not(any(unix, windows)))]
+fn physical_memory() -> u64 {
+    0
 }
 
 pub fn ctime(t: metamodelica::Real) -> ArcStr {
@@ -2835,6 +2876,12 @@ mod tests {
         });
         let _ = fs::remove_file(&file);
         assert!(written);
+    }
+
+    #[test]
+    #[cfg(any(unix, windows))]
+    fn memory_size() {
+        assert!(getMemorySize().0 > 16.0);
     }
 
     #[test]
