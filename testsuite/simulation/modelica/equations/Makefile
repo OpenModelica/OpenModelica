@@ -24,6 +24,8 @@ IfEquation.mos IfEquation2.mos IfEquation3.mos \
 IfEquationSmooth.mos \
 IfEquation4.mos \
 IfEquation5.mos \
+IfEquationArrayCall.mos \
+IfEquationMixedTypes.mos \
 IfEquation6.mos \
 IfEquationAlgebraicLoop.mos \
 IfEquationUnbalanced.mos \
