@@ -892,7 +892,7 @@ algorithm
       fail();
     end if;
   else
-    if fixed and Binding.isUnbound(binding) then
+    if fixed and Binding.isUnbound(binding) and not Type.hasZeroDimension(var.ty) then
       start_binding := Variable.lookupTypeAttribute("start", var);
 
       if Binding.isUnbound(start_binding) then
