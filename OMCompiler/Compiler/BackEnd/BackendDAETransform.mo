@@ -87,6 +87,8 @@ public function strongComponentsScalar "author: PA
   input array<Integer> mapIncRowEqn;
   output BackendDAE.EqSystem outSystem;
   output BackendDAE.StrongComponents outComps "list of components";
+protected
+  Integer numErrors = Error.getNumErrorMessages();
 algorithm
   (outSystem, outComps) := matchcontinue inSystem
     local
@@ -112,7 +114,9 @@ algorithm
     then (syst, comps);
 
     else algorithm
-      Error.addInternalError("function strongComponentsScalar failed (sorting strong components)", sourceInfo());
+      if Error.getNumErrorMessages() == numErrors then
+        Error.addInternalError("function strongComponentsScalar failed (sorting strong components)", sourceInfo());
+      end if;
     then fail();
   end matchcontinue;
 end strongComponentsScalar;
@@ -407,6 +411,7 @@ protected
   BackendDAE.Variables vars;
   list<BackendDAE.Equation> eqn_lst;
   BackendDAE.EquationArray eqns;
+  Integer numErrors = Error.getNumErrorMessages();
 algorithm
   try
     BackendDAE.EQSYSTEM(orderedVars=vars, orderedEqs=eqns) := syst;
@@ -419,12 +424,45 @@ algorithm
     comp := List.fold2(comp, uniqueComp, imark, markarray, {});
     //comp = List.unique(comp);
     eqn_lst := List.map1r(comp, BackendEquation.get, eqns);
+    if BackendDAEUtil.isSimulationDAE(shared) then
+      checkDiscreteValuedVars(varlst, eqn_lst);
+    end if;
     outComp := analyseStrongComponentBlock(comp, eqn_lst, varlst, vlst, syst, shared, mapEqnIncRow);
   else
-    Error.addInternalError("function analyseStrongComponentScalar failed", sourceInfo());
+    if Error.getNumErrorMessages() == numErrors then
+      Error.addInternalError("function analyseStrongComponentScalar failed", sourceInfo());
+    end if;
     fail();
   end try;
 end analyseStrongComponentScalar;
+
+protected function checkDiscreteValuedVars
+  "Variables of type Integer, Boolean, String or enumeration can not be solved
+   from equations of type Real, MLS 3.7 appendix B."
+  input list<BackendDAE.Var> vars;
+  input list<BackendDAE.Equation> eqns;
+protected
+  list<BackendDAE.Var> discrete_vars = list(v for v guard Types.isDiscreteType(v.varType) in vars);
+  Integer discrete_eqns = 0;
+algorithm
+  for eq in eqns loop
+    discrete_eqns := match eq
+      case BackendDAE.EQUATION()
+        then if Types.isDiscreteType(Expression.typeof(eq.exp)) then discrete_eqns + 1 else discrete_eqns;
+      case BackendDAE.RESIDUAL_EQUATION() then discrete_eqns;
+      // The number of variables that other equations solve is not known here.
+      else listLength(discrete_vars);
+    end match;
+  end for;
+
+  if listLength(discrete_vars) > discrete_eqns then
+    Error.addSourceMessage(Error.DISCRETE_VAR_IN_REAL_EQUATION,
+      {stringDelimitList(list(ComponentReferenceBasics.printComponentRefStr(v.varName) for v in discrete_vars), ", "),
+       stringDelimitList(list(BackendDump.equationString(e) for e in eqns), "\n")},
+      BackendEquation.equationInfo(listHead(eqns)));
+    fail();
+  end if;
+end checkDiscreteValuedVars;
 
 protected function uniqueComp
   input Integer c;
@@ -465,10 +503,9 @@ algorithm
       BackendDAE.JacobianType jac_tp;
       BackendDAE.EqSystem syst;
       BackendDAE.Shared shared;
-      String msg;
       list<DAE.ComponentRef> crlst;
       list<DAE.Exp> expLst;
-      list<String> slst;
+      list<String> slst, eqs;
       Boolean jacConstant, mixedSystem, b1;
       list<BackendDAE.StrongComponent> algorithmComp;
 
@@ -550,31 +587,17 @@ algorithm
         end for;
     then algorithmComp;
 
-    /* Purely discrete algebraic loops are not solvable. */
     case (_, eqn_lst, var_lst, _) algorithm
-      true := BackendVariable.hasDiscreteVar(var_lst);
-      false := BackendVariable.hasContinuousVar(var_lst);
-      msg := getInstanceName() + " failed (Purely discrete algebraic loops cannot be solved by iterative processes. Try to break them open using the delay() operator.)\n";
       crlst := List.map(var_lst, BackendVariable.varCref);
       slst := List.map(crlst, ComponentReferenceBasics.printComponentRefStr);
-      msg := msg + stringDelimitList(slst, "\n");
-      slst := List.map(eqn_lst, BackendDump.equationString);
-      msg := msg + "\n" + stringDelimitList(slst, "\n");
-      Error.addInternalError(msg, sourceInfo());
-    then fail();
-
-    case (_, eqn_lst, var_lst, _) algorithm
-      msg := getInstanceName() + " failed\nvariables:\n  ";
-      crlst := List.map(var_lst, BackendVariable.varCref);
-      slst := List.map(crlst, ComponentReferenceBasics.printComponentRefStr);
-      msg := msg + stringDelimitList(slst, "\n  ");
-      slst := List.map(eqn_lst, BackendDump.equationString);
-      msg := msg + "\nequations:\n  " + stringDelimitList(slst, "\n  ");
-      Error.addInternalError(msg, sourceInfo());
-    then fail();
-
-    else algorithm
-      Error.addInternalError("function analyseStrongComponentBlock failed", sourceInfo());
+      eqs := List.map(eqn_lst, BackendDump.equationString);
+      if BackendVariable.hasDiscreteVar(var_lst) and not BackendVariable.hasContinuousVar(var_lst) then
+        Error.addSourceMessage(Error.DISCRETE_ALGEBRAIC_LOOP, {stringDelimitList(slst, ", "), stringDelimitList(eqs, "\n")},
+          BackendEquation.equationInfo(listHead(eqn_lst)));
+      else
+        Error.addInternalError(getInstanceName() + " failed\nvariables:\n  " + stringDelimitList(slst, "\n  ") +
+          "\nequations:\n  " + stringDelimitList(eqs, "\n  "), sourceInfo());
+      end if;
     then fail();
   end matchcontinue;
 end analyseStrongComponentBlock;

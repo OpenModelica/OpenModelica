@@ -1,0 +1,54 @@
+// name:     DiscreteVarRealEquation
+// keywords: discrete, sorting, error
+// status:   correct
+// teardown_command: rm -rf DiscreteVarRealEquation_* DiscreteVarRealEquation.*.o
+//
+// A variable of type Integer can not be solved from equations of type Real,
+// MLS 3.7 appendix B.
+
+loadString("
+package DiscreteVarRealEquation
+  model Single
+    Integer p;
+    Real x;
+  equation
+    x = 3*time;
+    x = p;
+  end Single;
+
+  model System
+    Real y(start = 1, fixed = true);
+    Integer p;
+  equation
+    der(y) = y + p;
+    der(y) = sin(time);
+  end System;
+
+  model Mixed
+    Real x, y;
+    Integer p;
+  equation
+    x + y = p;
+    x - y = time;
+    p = if x > 0.25 then 1 else 0;
+  end Mixed;
+end DiscreteVarRealEquation;
+"); getErrorString();
+translateModel(DiscreteVarRealEquation.Single, fileNamePrefix = "DiscreteVarRealEquation"); getErrorString();
+translateModel(DiscreteVarRealEquation.System, fileNamePrefix = "DiscreteVarRealEquation"); getErrorString();
+translateModel(DiscreteVarRealEquation.Mixed, fileNamePrefix = "DiscreteVarRealEquation"); getErrorString();
+
+// Result:
+// true
+// ""
+// false
+// "[<interactive>:8:5-8:10:writable] Error: There is no equation of a discrete type that can be solved for p. An equation of type Real can not determine a variable of type Integer, Boolean, String or enumeration. The equations are:
+// x = /*Real*/(p)
+// "
+// false
+// "[<interactive>:15:5-15:19:writable] Error: There is no equation of a discrete type that can be solved for p. An equation of type Real can not determine a variable of type Integer, Boolean, String or enumeration. The equations are:
+// der(y) = y + /*Real*/(p)
+// "
+// true
+// ""
+// endResult

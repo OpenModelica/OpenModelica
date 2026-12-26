@@ -23,6 +23,8 @@ cseOutsideNoEvent.mos \
 DelayZeroCrossing.mos \
 DiscreteInElseBranch.mos \
 DiscreteInputPrefix.mos \
+DiscreteLoop.mos \
+DiscreteVarRealEquation.mos \
 derInWhenCondition.mos \
 ElseWhenGroups.mos \
 discreteRelations.mos \
