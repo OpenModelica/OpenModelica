@@ -1,0 +1,258 @@
+// name: GetModelInstanceAnnotation17
+// keywords:
+// status: correct
+//
+// Calls of functions that are not builtin are evaluated in annotations.
+//
+
+loadString("
+package P
+  function f
+    input Real x;
+    output Real y;
+  algorithm
+    y := 2*x;
+  end f;
+
+  model A
+    parameter Real p = 3;
+    Real x = time;
+    annotation(Icon(graphics = {
+      Text(textString = String(f(p))),
+      Text(textString = String(sin(p))),
+      Text(textString = String(f(x)))}));
+  end A;
+end P;
+");
+
+getModelInstanceAnnotation(P.A, {"Icon"}, prettyPrint=true);
+getErrorString();
+// Result:
+// true
+// "{
+//   \"name\": \"P.A\",
+//   \"restriction\": \"model\",
+//   \"annotation\": {
+//     \"Icon\": {
+//       \"graphics\": [
+//         {
+//           \"$kind\": \"record\",
+//           \"name\": \"Text\",
+//           \"elements\": [
+//             true,
+//             [
+//               0,
+//               0
+//             ],
+//             0,
+//             [
+//               0,
+//               0,
+//               0
+//             ],
+//             [
+//               0,
+//               0,
+//               0
+//             ],
+//             {
+//               \"$kind\": \"enum\",
+//               \"name\": \"LinePattern.Solid\",
+//               \"index\": 2
+//             },
+//             {
+//               \"$kind\": \"enum\",
+//               \"name\": \"FillPattern.None\",
+//               \"index\": 1
+//             },
+//             0.25,
+//             [
+//               [
+//                 -10,
+//                 -10
+//               ],
+//               [
+//                 10,
+//                 10
+//               ]
+//             ],
+//             \"6\",
+//             0,
+//             [
+//               -1,
+//               -1,
+//               -1
+//             ],
+//             \"\",
+//             [
+//
+//             ],
+//             {
+//               \"$kind\": \"enum\",
+//               \"name\": \"TextAlignment.Center\",
+//               \"index\": 2
+//             }
+//           ]
+//         },
+//         {
+//           \"$kind\": \"record\",
+//           \"name\": \"Text\",
+//           \"elements\": [
+//             true,
+//             [
+//               0,
+//               0
+//             ],
+//             0,
+//             [
+//               0,
+//               0,
+//               0
+//             ],
+//             [
+//               0,
+//               0,
+//               0
+//             ],
+//             {
+//               \"$kind\": \"enum\",
+//               \"name\": \"LinePattern.Solid\",
+//               \"index\": 2
+//             },
+//             {
+//               \"$kind\": \"enum\",
+//               \"name\": \"FillPattern.None\",
+//               \"index\": 1
+//             },
+//             0.25,
+//             [
+//               [
+//                 -10,
+//                 -10
+//               ],
+//               [
+//                 10,
+//                 10
+//               ]
+//             ],
+//             {
+//               \"$kind\": \"call\",
+//               \"name\": \"String\",
+//               \"arguments\": [
+//                 {
+//                   \"$kind\": \"call\",
+//                   \"name\": \"sin\",
+//                   \"arguments\": [
+//                     {
+//                       \"$kind\": \"cref\",
+//                       \"parts\": [
+//                         {
+//                           \"name\": \"p\"
+//                         }
+//                       ]
+//                     }
+//                   ]
+//                 }
+//               ]
+//             },
+//             0,
+//             [
+//               -1,
+//               -1,
+//               -1
+//             ],
+//             \"\",
+//             [
+//
+//             ],
+//             {
+//               \"$kind\": \"enum\",
+//               \"name\": \"TextAlignment.Center\",
+//               \"index\": 2
+//             }
+//           ]
+//         },
+//         {
+//           \"$kind\": \"record\",
+//           \"name\": \"Text\",
+//           \"elements\": [
+//             true,
+//             [
+//               0,
+//               0
+//             ],
+//             0,
+//             [
+//               0,
+//               0,
+//               0
+//             ],
+//             [
+//               0,
+//               0,
+//               0
+//             ],
+//             {
+//               \"$kind\": \"enum\",
+//               \"name\": \"LinePattern.Solid\",
+//               \"index\": 2
+//             },
+//             {
+//               \"$kind\": \"enum\",
+//               \"name\": \"FillPattern.None\",
+//               \"index\": 1
+//             },
+//             0.25,
+//             [
+//               [
+//                 -10,
+//                 -10
+//               ],
+//               [
+//                 10,
+//                 10
+//               ]
+//             ],
+//             {
+//               \"$kind\": \"call\",
+//               \"name\": \"String\",
+//               \"arguments\": [
+//                 {
+//                   \"$kind\": \"call\",
+//                   \"name\": \"P.f\",
+//                   \"arguments\": [
+//                     {
+//                       \"$kind\": \"cref\",
+//                       \"parts\": [
+//                         {
+//                           \"name\": \"x\"
+//                         }
+//                       ]
+//                     }
+//                   ]
+//                 }
+//               ]
+//             },
+//             0,
+//             [
+//               -1,
+//               -1,
+//               -1
+//             ],
+//             \"\",
+//             [
+//
+//             ],
+//             {
+//               \"$kind\": \"enum\",
+//               \"name\": \"TextAlignment.Center\",
+//               \"index\": 2
+//             }
+//           ]
+//         }
+//       ]
+//     }
+//   }
+// }"
+// ""
+// endResult
