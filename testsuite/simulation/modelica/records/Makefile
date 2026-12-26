@@ -11,6 +11,7 @@ RecordArrayFields.mos \
 RecordCoercion1.mos \
 RecordConstantInComponentArray.mos \
 RecordConstructor1.mos \
+RecordIfExpression.mos \
 RecordNested1.mos \
 RecordNestedFunction.mos \
 RecordStructs.mos \

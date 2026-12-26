@@ -1,0 +1,54 @@
+// name:     RecordIfExpression
+// keywords: record, operator record, if-expression, if-equation, #7511
+// status:   correct
+// teardown_command: rm -rf SwitchedLoad* output.log
+//
+// An if-expression of records in a branch of an if-equation is a part of an
+// algebraic loop. The equation must be split into the elements of the record.
+//
+
+loadModel(Modelica, {"4.1.0"}); getErrorString();
+loadString("
+model SwitchedLoad
+  Complex v, i;
+  parameter Complex Y(re = 0.05, im = 0.02);
+  Boolean on = time < 0.75;
+  Boolean low = v.re < 9.5;
+equation
+  if low then
+    i = if on then Y*v else Complex(0, 0);
+  else
+    if on then
+      v*Complex(i.re, -i.im) = Complex(3, 1);
+    else
+      i = Complex(0, 0);
+    end if;
+  end if;
+  v = Complex(10 - time, 0) - Complex(0.1, 0)*i;
+end SwitchedLoad;
+"); getErrorString();
+simulate(SwitchedLoad); getErrorString();
+{val(v.re, 0.2), val(v.im, 0.2), val(i.re, 0.2), val(i.im, 0.2)};
+{val(v.re, 0.7), val(v.im, 0.7), val(i.re, 0.7), val(i.im, 0.7)};
+val(v.re, 0.9);
+abs(val(i.re, 0.9)) + abs(val(i.im, 0.9)) < 1e-9;
+
+// Result:
+// true
+// ""
+// true
+// ""
+// record SimulationResult
+//     resultFile = "SwitchedLoad_res.mat",
+//     simulationOptions = "startTime = 0.0, stopTime = 1.0, numberOfIntervals = 500, tolerance = 1e-6, method = 'auto', fileNamePrefix = 'SwitchedLoad', options = '', outputFormat = 'mat', variableFilter = '.*', cflags = '', simflags = ''",
+//     messages = "LOG_SUCCESS       | info    | The initialization finished successfully without homotopy method.
+// LOG_SUCCESS       | info    | The simulation finished successfully.
+// "
+// end SimulationResult;
+// "Warning: There are nonlinear iteration variables with default zero start attribute found in NLSJac0. For more information set -d=initialization. In OMEdit Tools->Options->Simulation->Show additional information from the initialization process, in OMNotebook call setCommandLineOptions(\"-d=initialization\").
+// "
+// {9.769280837733437, 0.010204081632653062, 0.30719162266564126, -0.10204081632653061}
+// {9.253694695894822, -0.018415312827650833, 0.46305304105177925, 0.18415312827650832}
+// 9.1
+// true
+// endResult
