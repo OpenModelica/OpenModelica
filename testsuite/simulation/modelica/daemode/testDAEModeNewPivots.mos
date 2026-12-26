@@ -1,0 +1,31 @@
+// name:     testDAEModeNewPivots
+// keywords: daeMode, IDA, KLU, #7917
+// status:   correct
+// teardown_command: rm -rf Modelica.Electrical.Machines.Examples.DCMachines.DCPM_Cooling* output.log
+//
+// The pivots of the first Jacobian are zero in a later one, so KLU needs new
+// pivots.
+//
+
+loadModel(Modelica, {"4.1.0"}); getErrorString();
+
+echo(false);
+r := simulate(Modelica.Electrical.Machines.Examples.DCMachines.DCPM_Cooling, stopTime=1);
+ref := {val(dcpm.wMechanical, 1.0), val(dcpm.ia, 1.0)};
+setCommandLineOptions("--daeMode");
+r := simulate(Modelica.Electrical.Machines.Examples.DCMachines.DCPM_Cooling, stopTime=1);
+msg := r.messages;
+dae := {val(dcpm.wMechanical, 1.0), val(dcpm.ia, 1.0)};
+echo(true);
+regexBool(msg, "The simulation finished successfully");
+max(abs(dae[i] - ref[i]) for i in 1:2) < 1e-2;
+getErrorString();
+
+// Result:
+// true
+// ""
+// true
+// true
+// true
+// ""
+// endResult

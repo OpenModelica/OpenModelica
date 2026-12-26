@@ -47,6 +47,8 @@ const CV_ONE_STEP: c_int = 2;
 const SUN_SUCCESS: c_int = 0;
 const SUN_COMM_NULL: c_int = 0;
 const SUN_ERR_EXT_FAIL: c_int = -9987;
+/// The package failed, but another matrix might work.
+const SUNLS_PACKAGE_FAIL_REC: c_int = 806;
 
 const CV_SUCCESS: c_int = 0;
 const CV_TSTOP_RETURN: c_int = 1;
@@ -156,6 +158,16 @@ unsafe extern "C" {
         symbolic: *mut KluSymbolic,
         common: *mut c_void,
     ) -> *mut c_void;
+    #[cfg_attr(sundials_i64, link_name = "klu_l_rgrowth")]
+    #[cfg_attr(not(sundials_i64), link_name = "klu_rgrowth")]
+    fn sun_klu_rgrowth(
+        ap: *mut SunIndex,
+        ai: *mut SunIndex,
+        ax: *mut f64,
+        symbolic: *mut KluSymbolic,
+        numeric: *mut c_void,
+        common: *mut c_void,
+    ) -> c_int;
     #[cfg_attr(sundials_i64, link_name = "klu_l_free_numeric")]
     #[cfg_attr(not(sundials_i64), link_name = "klu_free_numeric")]
     fn sun_klu_free_numeric(numeric: *mut *mut c_void, common: *mut c_void) -> c_int;
@@ -236,25 +248,41 @@ struct KluSymbolic {
     nz: SunIndex,
 }
 
-/// C's `setupKLU`: `SUNLinSolSetup_KLU`, but the first factorization after an
-/// initialization uses the symbolic analysis of the one before.
-unsafe extern "C" fn setup_klu(s: SunLinearSolver, a: SunMatrix) -> c_int {
+/// The start of `klu_common` and `klu_l_common`.
+#[repr(C)]
+struct KluCommon {
+    parameters: [f64; 5],
+    flags: [c_int; 3],
+    user: [*mut c_void; 2],
+    halt_if_singular: c_int,
+    status: c_int,
+    nrealloc: c_int,
+    ranks: [SunIndex; 4],
+    flops: f64,
+    rcond: f64,
+    condest: f64,
+    rgrowth: f64,
+}
+
+/// C's `singularKLU`: a singular matrix is a recoverable error, the integrators
+/// try another step size.
+unsafe fn singular_klu(klu: &mut KluContent, common: *const KluCommon, flag: c_int) -> c_int {
+    const KLU_SINGULAR: c_int = 1;
+    if flag != SUN_ERR_EXT_FAIL || klu.symbolic.is_null() || unsafe { (*common).status } != KLU_SINGULAR {
+        return flag;
+    }
+    klu.last_flag = SUNLS_PACKAGE_FAIL_REC;
+    SUNLS_PACKAGE_FAIL_REC
+}
+
+/// C's `factorKLU`: LU factorization with new pivots.
+unsafe fn factor_klu(klu: &mut KluContent, a: SunMatrix, common: *mut c_void) -> c_int {
     unsafe {
-        let klu = &mut *(*(s as *mut LinearSolver)).content;
-        let (n, ap) = (SUNSparseMatrix_Columns(a), SUNSparseMatrix_IndexPointers(a));
-        let analyzed = klu
-            .symbolic
-            .as_ref()
-            .is_some_and(|f| f.n == n && f.nz == *ap.add(n as usize));
-        if klu.first_factorize == 0 || !analyzed {
-            return SUNLinSolSetup_KLU(s, a);
-        }
-        let common = SUNLinSol_KLUGetCommon(s);
         if !klu.numeric.is_null() {
             sun_klu_free_numeric(&mut klu.numeric, common);
         }
         klu.numeric = sun_klu_factor(
-            ap,
+            SUNSparseMatrix_IndexPointers(a),
             SUNSparseMatrix_IndexValues(a),
             SUNSparseMatrix_Data(a),
             klu.symbolic,
@@ -266,7 +294,41 @@ unsafe extern "C" fn setup_klu(s: SunLinearSolver, a: SunMatrix) -> c_int {
         } else {
             SUN_SUCCESS
         };
-        klu.last_flag
+        singular_klu(klu, common as *const KluCommon, klu.last_flag)
+    }
+}
+
+/// C's `setupKLU`: `SUNLinSolSetup_KLU`, but the first factorization after an
+/// initialization uses the symbolic analysis of the one before, and the pivots of
+/// an earlier matrix are replaced if one of them is zero or the pivot growth is
+/// too large.
+unsafe extern "C" fn setup_klu(s: SunLinearSolver, a: SunMatrix) -> c_int {
+    unsafe {
+        let klu = &mut *(*(s as *mut LinearSolver)).content;
+        let (n, ap) = (SUNSparseMatrix_Columns(a), SUNSparseMatrix_IndexPointers(a));
+        let common = SUNLinSol_KLUGetCommon(s);
+        let result = common as *const KluCommon;
+        let first = klu.first_factorize != 0;
+        let analyzed = klu
+            .symbolic
+            .as_ref()
+            .is_some_and(|f| f.n == n && f.nz == *ap.add(n as usize));
+        if first && analyzed {
+            return factor_klu(klu, a, common);
+        }
+
+        let flag = SUNLinSolSetup_KLU(s, a);
+        if first {
+            return singular_klu(klu, result, flag);
+        }
+        if flag == SUN_SUCCESS {
+            let (ai, ax) = (SUNSparseMatrix_IndexValues(a), SUNSparseMatrix_Data(a));
+            sun_klu_rgrowth(ap, ai, ax, klu.symbolic, klu.numeric, common);
+        }
+        if flag == SUNLS_PACKAGE_FAIL_REC || (flag == SUN_SUCCESS && (*result).rgrowth < crate::klu::MIN_RGROWTH) {
+            return factor_klu(klu, a, common);
+        }
+        flag
     }
 }
 
@@ -281,7 +343,14 @@ pub unsafe fn sun_lin_sol_klu(y: NVector, a: SunMatrix, ctx: SunContext) -> SunL
         if let Some(solver) = (s as *mut LinearSolver).as_mut() {
             let ops = &mut *solver.ops;
             let common = (&raw const (*solver.content).common) as *mut c_void;
-            if ops.setup as usize == SUNLinSolSetup_KLU as *const () as usize && common == SUNLinSol_KLUGetCommon(s) {
+            // the values of klu_defaults
+            let values = &*(common as *const KluCommon);
+            if ops.setup as usize == SUNLinSolSetup_KLU as *const () as usize
+                && common == SUNLinSol_KLUGetCommon(s)
+                && values.status == 0
+                && values.rcond == -1.0
+                && values.rgrowth == -1.0
+            {
                 ops.setup = setup_klu;
             }
         }
