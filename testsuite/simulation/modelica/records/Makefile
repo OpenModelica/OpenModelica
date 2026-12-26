@@ -9,6 +9,7 @@ InOutRecord.mos \
 InputRecord.mos \
 RecordArrayFields.mos \
 RecordCoercion1.mos \
+RecordConstantArray.mos \
 RecordConstantInComponentArray.mos \
 RecordConstructor1.mos \
 RecordNested1.mos \
