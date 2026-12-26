@@ -1810,7 +1810,7 @@ protected
     Boolean repeated;
     list<ComponentRef> scalarized;
     list<Val2> scal_indices = {};
-    Integer shift;
+    Integer shift, len, elements;
     Integer mode;
   algorithm
     repeated    := UnorderedSet.contains(cref, rep);
@@ -1826,11 +1826,23 @@ protected
     for i in skip_idx:iter_size:skip_idx+size-iter_size loop
       shift := 0;
       for indices in scal_indices loop
-        for scal_idx in indices loop
-          if intMod(shift, iter_size) == 0 then shift := 0; end if;
-          addMatrixEntry(m, i + shift, scal_idx, mode);
-          shift := shift + 1;
-        end for;
+        len := listLength(indices);
+        if len > iter_size and intMod(len, iter_size) == 0 then
+          // several elements for each iteration, the value of a subscript is not known
+          elements := intDiv(len, iter_size);
+          shift := 0;
+          for scal_idx in indices loop
+            addMatrixEntry(m, i + intDiv(shift, elements), scal_idx, mode);
+            shift := shift + 1;
+          end for;
+          shift := 0;
+        else
+          for scal_idx in indices loop
+            if intMod(shift, iter_size) == 0 then shift := 0; end if;
+            addMatrixEntry(m, i + shift, scal_idx, mode);
+            shift := shift + 1;
+          end for;
+        end if;
       end for;
     end for;
   end resolveAllReduced;
