@@ -40,6 +40,7 @@ Reinit.mos \
 sample1.mos \
 sample2.mos \
 SampleTimeDrift.mos \
+SimultaneousSamples.mos \
 ServerWithQueue.mos \
 StrictTimeEvents.mos \
 TestNoEventsFlags.mos \
