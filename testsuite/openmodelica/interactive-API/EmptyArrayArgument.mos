@@ -1,0 +1,63 @@
+// name:     EmptyArrayArgument
+// keywords: script, array, function call
+// status:   correct
+//
+// {} is the argument for an input that is an array of any type.
+
+loadString("
+function f
+  input String s[:];
+  input Boolean b = true;
+  output Integer n = size(s, 1);
+end f;
+
+function g
+  input Integer i[:];
+  output Integer n = size(i, 1);
+end g;
+
+function h
+  input Real r[:];
+  output Integer n = size(r, 1);
+end h;
+"); getErrorString();
+
+f({}); getErrorString();
+f({}, false); getErrorString();
+f(s = {}); getErrorString();
+g({}); getErrorString();
+h({}); getErrorString();
+
+// But {} is not valid in a model.
+loadString("
+model M
+  parameter Integer n = 1;
+end M;
+"); getErrorString();
+setElementModifierValue(M, n, $Code(=f({}))); getErrorString();
+instantiateModel(M); getErrorString();
+
+// Result:
+// true
+// ""
+// 0
+// ""
+// 0
+// ""
+// 0
+// ""
+// 0
+// ""
+// 0
+// ""
+// true
+// ""
+// true
+// ""
+// ""
+// "[<interactive>:3:3-3:26:writable] Error: Type mismatch for positional argument 1 in f(s={}). The argument has type:
+//   unknown()[0]
+// expected type:
+//   String[:]
+// "
+// endResult
