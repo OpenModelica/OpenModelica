@@ -1,0 +1,56 @@
+// name:     IfEquationSmooth
+// keywords: if-equation, smooth, noEvent
+// status:   correct
+//
+// smooth and noEvent do not make an equation nonlinear.
+
+loadString("
+model IfEquationSmooth
+  Boolean on = sin(time) > 0;
+  Real m(start = 1, fixed = true);
+  Real d, x;
+equation
+  if on then
+    d = 0;
+    der(m) = 1;
+    x = 0;
+  else
+    x = m^2;
+    d = smooth(1, -x);
+    der(m) = noEvent(d);
+  end if;
+end IfEquationSmooth;
+"); getErrorString();
+
+simulate(IfEquationSmooth, stopTime = 5); getErrorString();
+val(m, 3.0);
+val(m, 5.0);
+setCommandLineOptions("--generateDynamicJacobian=symbolic"); getErrorString();
+simulate(IfEquationSmooth, stopTime = 5); getErrorString();
+val(m, 5.0);
+
+// Result:
+// true
+// ""
+// record SimulationResult
+//     resultFile = "IfEquationSmooth_res.mat",
+//     simulationOptions = "startTime = 0.0, stopTime = 5.0, numberOfIntervals = 500, tolerance = 1e-6, method = 'auto', fileNamePrefix = 'IfEquationSmooth', options = '', outputFormat = 'mat', variableFilter = '.*', cflags = '', simflags = ''",
+//     messages = "LOG_SUCCESS       | info    | The initialization finished successfully without homotopy method.
+// LOG_SUCCESS       | info    | The simulation finished successfully.
+// "
+// end SimulationResult;
+// ""
+// 3.9999999998
+// 0.4762263214017098
+// true
+// ""
+// record SimulationResult
+//     resultFile = "IfEquationSmooth_res.mat",
+//     simulationOptions = "startTime = 0.0, stopTime = 5.0, numberOfIntervals = 500, tolerance = 1e-6, method = 'auto', fileNamePrefix = 'IfEquationSmooth', options = '', outputFormat = 'mat', variableFilter = '.*', cflags = '', simflags = ''",
+//     messages = "LOG_SUCCESS       | info    | The initialization finished successfully without homotopy method.
+// LOG_SUCCESS       | info    | The simulation finished successfully.
+// "
+// end SimulationResult;
+// ""
+// 0.4762263214109554
+// endResult

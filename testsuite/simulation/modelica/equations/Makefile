@@ -19,6 +19,7 @@ FlatTank.mos \
 HelloWorld.mos \
 HideVariableForEquations.mos \
 IfEquation.mos IfEquation2.mos IfEquation3.mos \
+IfEquationSmooth.mos \
 IfEquation4.mos \
 IfEquation5.mos \
 IfEquation6.mos \
