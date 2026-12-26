@@ -843,8 +843,9 @@ void LineAnnotation::drawAnnotation(QPainter *painter)
  */
 void LineAnnotation::drawArrow(QPainter *painter, QPointF startPos, QPointF endPos, qreal size, int arrowType) const
 {
+  // Modelica specification 3.7, section 18.9.5.1: half the width is 1/3 of the length.
   double xA = size / 2;
-  double yA = size * sqrt(3) / 2;
+  double yA = 3 * xA;
   double xB = -xA;
   double yB = yA;
   double angle = 0.0f;
