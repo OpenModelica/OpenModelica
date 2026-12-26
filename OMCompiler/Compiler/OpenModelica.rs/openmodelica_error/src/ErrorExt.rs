@@ -375,7 +375,7 @@ pub fn getCheckpointMessages() -> List<TotalMessage> {
             // consecutive duplicates that we only want to emit once.
             let total = s.queue.last().unwrap().as_total();
             out = cons(total, out);
-            pop_message(s, false);
+            pop_message(s, true);
         }
         out
     })

@@ -65,6 +65,7 @@ import Subscript = NFSubscript;
 import ComplexType = NFComplexType;
 import Error;
 import ErrorExt;
+import List;
 import UnorderedMap;
 import Modifier = NFModifier;
 import BackendInterface;
@@ -1257,6 +1258,7 @@ function loadLibrary
   input InstNode scope;
 protected
   String version;
+  list<ErrorTypes.TotalMessage> messages;
 algorithm
   ErrorExt.setCheckpoint(getInstanceName());
 
@@ -1267,9 +1269,28 @@ algorithm
     System.loadModelCallBack(name);
     ErrorExt.delCheckpoint(getInstanceName());
   else
-    ErrorExt.rollBack(getInstanceName());
+    messages := ErrorExt.getCheckpointMessages();
+    ErrorExt.delCheckpoint(getInstanceName());
+    // Keep the errors in the files of the library, so only a library that does not exist is ignored.
+    if List.any(messages, isFileError) then
+      Error.addTotalMessages(messages);
+    end if;
   end try;
 end loadLibrary;
+
+function isFileError
+  input ErrorTypes.TotalMessage message;
+  output Boolean res;
+protected
+  ErrorTypes.Severity severity;
+  SourceInfo info;
+algorithm
+  ErrorTypes.TOTALMESSAGE(msg = ErrorTypes.MESSAGE(severity = severity), info = info) := message;
+  res := match severity
+    case ErrorTypes.ERROR() then not stringEmpty(info.fileName);
+    else false;
+  end match;
+end isFileError;
 
 function loadLibrary_work
   input String name;
