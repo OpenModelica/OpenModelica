@@ -2202,6 +2202,19 @@ function isJacobianResultVar
     b := not checkExpMap(Binding.getExp(var.binding), isTimeDependent, sourceInfo());
   end hasConstOrParamAliasBinding;
 
+  function hasUnfixedParameterBinding
+    "true if the binding depends on a parameter with fixed = false"
+    extends checkVar;
+  algorithm
+    b := checkExpMap(Binding.getExp(var.binding), isUnfixedParameter, sourceInfo());
+  end hasUnfixedParameterBinding;
+
+  function isUnfixedParameter
+    extends checkVar;
+  algorithm
+    b := isParamOrConst(var_ptr) and not isConst(var_ptr) and not isFixed(var_ptr);
+  end isUnfixedParameter;
+
   function isTimeDependent
     extends checkVar;
   algorithm

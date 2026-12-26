@@ -231,7 +231,7 @@ protected
         UnorderedSet<VariablePointer> new_iters = UnorderedSet.new(BVariable.hash, BVariable.equalName);
         EquationPointers newEquations;
         list<Pointer<Variable>> alias_vars, const_vars, non_trivial_alias;
-        list<Pointer<Equation>> non_trivial_eqs, auxEquations, changed;
+        list<Pointer<Equation>> non_trivial_eqs, auxEquations, changed, start_eqs;
         UnorderedSet<ComponentRef> alias_records;
         Pointer<list<Pointer<Variable>>> acc_discrete_states = Pointer.create({});
         Pointer<list<Pointer<Variable>>> acc_previous = Pointer.create({});
@@ -295,7 +295,11 @@ protected
           // update constant start values and add to parameters
           // otherwise they would not show in the result file
           (const_vars, alias_vars) := List.splitOnTrue(alias_vars, BVariable.hasConstOrParamAliasBinding);
+          start_eqs := {};
           for var in const_vars loop
+            if BVariable.isFixed(var) and BVariable.hasUnfixedParameterBinding(var) then
+              start_eqs := createStartEquation(var, eqData.uniqueIndex, start_eqs);
+            end if;
             BVariable.setVarKind(var, VariableKind.PARAMETER(NONE()));
             BVariable.setBindingAsStart(var);
             // the binding defines the parameter, fixed = false of the variable no longer applies
@@ -311,6 +315,8 @@ protected
           // add non trivial alias to removed
           non_trivial_eqs := list(Equation.generateBindingEquation(var, eqData.uniqueIndex, false, new_iters) for var in non_trivial_alias);
           eqData.removed := EquationPointers.addList(non_trivial_eqs, eqData.removed);
+          eqData.equations := EquationPointers.addList(start_eqs, eqData.equations);
+          eqData.initials := EquationPointers.addList(start_eqs, eqData.initials);
           // add all new iterators
       then (VarData.addTypedList(varData, UnorderedSet.toList(new_iters), NBVariable.VarData.VarType.ITERATOR), EqData.addUntypedList(eqData, auxEquations, false));
 
@@ -319,6 +325,31 @@ protected
       then fail();
     end match;
   end aliasDefault;
+
+  function createStartEquation
+    "The initial equation v = v.start of a variable that is no longer an unknown."
+    input Pointer<Variable> var;
+    input Pointer<Integer> idx;
+    input output list<Pointer<Equation>> eqs;
+  protected
+    Expression lhs = Expression.fromCref(BVariable.getVarName(var)), rhs;
+    EquationKind kind;
+    Type ty = Expression.typeOf(lhs);
+  algorithm
+    () := match BVariable.getStartAttribute(var)
+      case SOME(rhs)
+        algorithm
+          if Type.isArray(ty) and not Type.isArray(Expression.typeOf(rhs)) then
+            rhs := Expression.fillType(ty, rhs);
+          end if;
+          kind := if BVariable.isContinuous(var, true) then EquationKind.CONTINUOUS else EquationKind.DISCRETE;
+          eqs := Equation.makeAssignment(lhs, rhs, idx, NBEquation.START_STR, Iterator.EMPTY(),
+            EquationAttributes.default(kind, true)) :: eqs;
+        then ();
+
+      else ();
+    end match;
+  end createStartEquation;
 
   type ElementStarts = UnorderedMap<Integer, Expression> "start values of array elements by flat index";
   type SymbolicStarts = list<tuple<list<Expression>, Expression>> "start values of array elements by parameter subscripts (e.g. x[n] of a resizable array)";
