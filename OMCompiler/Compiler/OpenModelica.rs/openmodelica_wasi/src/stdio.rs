@@ -36,7 +36,52 @@ unsafe fn stream(fd: u32) -> *mut FILE {
 
 /// `fwrite` to C's `stdout` (`fd` 1) or `stderr` (2); false if it fell short.
 pub fn write(fd: u32, bytes: &[u8]) -> bool {
+    #[cfg(windows)]
+    if let Some(console) = console(fd) {
+        return write_console(fd, console, bytes);
+    }
     bytes.is_empty() || unsafe { libc::fwrite(bytes.as_ptr().cast(), 1, bytes.len(), stream(fd)) } == bytes.len()
+}
+
+#[cfg(windows)]
+unsafe extern "system" {
+    fn GetConsoleMode(handle: *mut std::ffi::c_void, mode: *mut u32) -> i32;
+    fn WriteConsoleW(
+        handle: *mut std::ffi::c_void,
+        buffer: *const u16,
+        len: u32,
+        written: *mut u32,
+        reserved: *const std::ffi::c_void,
+    ) -> i32;
+}
+
+/// The handle of the console that the stream writes to, if it is a console.
+#[cfg(windows)]
+fn console(fd: u32) -> Option<std::os::windows::io::RawHandle> {
+    let n = unsafe { libc::fileno(stream(fd)) };
+    if n < 0 || unsafe { libc::isatty(n) } == 0 {
+        return None;
+    }
+    let mut mode = 0;
+    os_handle(fd).filter(|&h| unsafe { GetConsoleMode(h, &mut mode) } != 0)
+}
+
+/// A console shows bytes in its own code page, thus write UTF-16.
+#[cfg(windows)]
+fn write_console(fd: u32, console: std::os::windows::io::RawHandle, bytes: &[u8]) -> bool {
+    let text: Vec<u16> = String::from_utf8_lossy(bytes).encode_utf16().collect();
+    let mut rest = &text[..];
+    unsafe { libc::fflush(stream(fd)) };
+    while !rest.is_empty() {
+        let mut written = 0;
+        let len = rest.len().min(8192) as u32;
+        let ok = unsafe { WriteConsoleW(console, rest.as_ptr(), len, &mut written, std::ptr::null()) };
+        if ok == 0 || written == 0 {
+            return false;
+        }
+        rest = &rest[written as usize..];
+    }
+    true
 }
 
 /// The OS handle C's `stdout` (`fd` 1) or `stderr` (2) writes to; `None` when
