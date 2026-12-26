@@ -83,6 +83,26 @@ getModelInstance(M, prettyPrint=true);
 //                   }
 //                 }
 //               }
+//             },
+//             \"annotation\": {
+//               \"Dialog\": {
+//                 \"enable\": {
+//                   \"$kind\": \"binary_op\",
+//                   \"lhs\": {
+//                     \"$kind\": \"cref\",
+//                     \"parts\": [
+//                       {
+//                         \"name\": \"a\"
+//                       },
+//                       {
+//                         \"name\": \"x\"
+//                       }
+//                     ]
+//                   },
+//                   \"op\": \">\",
+//                   \"rhs\": 1
+//                 }
+//               }
 //             }
 //           }
 //         ],
