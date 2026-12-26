@@ -846,7 +846,8 @@ Map nightlyTarget(String name) {
     'linux64': [
       triple: '',
       toolchain: '',
-      configure: [],
+      // The expat and minizip of the build host have other paths on other distributions.
+      configure: ['-DOM_USE_SYSTEM_EXPAT=OFF', '-DOM_USE_SYSTEM_MINIZIP=OFF'],
       qt: ["-DCMAKE_PREFIX_PATH=${qtLinuxPrefix()}",
            '-DOM_OMEDIT_ANIMATION_QUICK3D=ON'],
       sccache: true,
