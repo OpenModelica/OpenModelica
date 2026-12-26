@@ -989,20 +989,20 @@ impl Imp {
                 "callEventUpdate = fmi@Functions.fmi@CompletedIntegratorStep(fmi@me, flowStatesInputs+flowTime);\n",
             );
         });
-        w.lit("algorithm\n");
-        if n_indicators > 0 {
-            w.indent(2, |w| {
-                w.lit("when {");
+        let event_condition = |w: &mut TextWriter| {
+            w.lit("  when {");
+            if n_indicators > 0 {
                 w.iter(info.fmiNumberOfEventIndicators.iter(), " or ", |w, i| {
                     w.lit("change(fmi_z_positive[");
                     w.int(*i);
                     w.lit("])");
                 });
-                w.lit(", triggerDSSEvent > flowStatesInputs, pre(nextEventTime) < time, terminal()} then");
-            });
-        } else {
-            w.lit("  when {triggerDSSEvent > flowStatesInputs, pre(nextEventTime) < time, terminal()} then");
-        }
+                w.lit(", ");
+            }
+            w.lit("triggerDSSEvent > flowStatesInputs, pre(nextEventTime) < time, terminal()} then");
+        };
+        w.lit("algorithm\n");
+        event_condition(w);
         w.soft_nl();
         self.lit_v(w, "    fmi@Functions.fmi@StartEventUpdate(fmi@me);\n");
         w.indent(4, |w| {
@@ -1022,7 +1022,10 @@ impl Imp {
             self.lit_v(w, "newStatesAvailable := fmi@Functions.fmi@EndEventUpdate(fmi@me);\nnextEventTime := fmi@Functions.fmi@nextEventTime(fmi@me, flowStatesInputs);\n");
         });
         if n_states > 0 {
-            self.lit_v(w, "    if newStatesAvailable then\n      fmi_x_new := fmi@Functions.fmi@GetContinuousStates(fmi@me, numberOfContinuousStates, flowStatesInputs);\n");
+            self.lit_v(w, "    if newStatesAvailable then\n      fmi_x_new := fmi@Functions.fmi@GetContinuousStates(fmi@me, numberOfContinuousStates, flowStatesInputs);\n    end if;\n  end when;\nequation\n");
+            // reinit is not allowed in an algorithm
+            event_condition(w);
+            w.lit("\n    if newStatesAvailable then\n");
             w.indent(6, |w| {
                 w.lines(info.fmiNumberOfContinuousStates.iter(), |w, i| {
                     w.lit("reinit(fmi_x[");
