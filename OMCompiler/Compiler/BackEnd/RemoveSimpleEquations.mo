@@ -137,17 +137,21 @@ protected type StartValues =
   tuple<Option<DAE.StartOrigin>, list<tuple<Option<DAE.Exp>, DAE.ComponentRef>>>
   "strongest origin seen so far, start values with that origin";
 
+protected type NominalValues =
+  tuple<Option<DAE.StartOrigin>, list<tuple<DAE.Exp, DAE.ComponentRef>>>
+  "strongest origin seen so far, nominal values with that origin";
+
 protected type VarSetAttributes =
   tuple<
     Boolean,
     StartValues,
-    list<tuple<DAE.Exp, DAE.ComponentRef>>,
+    NominalValues,
     tuple<Option<DAE.Exp>,
           Option<DAE.Exp>>,
     Boolean
   > "fixed, startvalues, nominal, (min, max), discrete";
 
-protected constant VarSetAttributes EMPTYVARSETATTRIBUTES = (false, (NONE(), {}), {}, (NONE(), NONE()), false);
+protected constant VarSetAttributes EMPTYVARSETATTRIBUTES = (false, (NONE(), {}), (NONE(), {}), (NONE(), NONE()), false);
 
 // =============================================================================
 // Starting point for preOpt and postOpt removeSimpleEquations module
@@ -3042,7 +3046,7 @@ protected
   Boolean fixed, fixedset, discreteset;
   Option<DAE.Exp> start;
   Option<DAE.StartOrigin> origin;
-  list<tuple<DAE.Exp, DAE.ComponentRef>> nominalset;
+  NominalValues nominalset;
   tuple<Option<DAE.Exp>, Option<DAE.Exp>> minmaxset;
   StartValues startvalues;
 algorithm
@@ -3199,28 +3203,44 @@ end mergeStartFixedAttributes;
 
 protected function addNominalValue
   input BackendDAE.Var inVar;
-  input list<tuple<DAE.Exp, DAE.ComponentRef>> iNominal;
-  output list<tuple<DAE.Exp, DAE.ComponentRef>> oNominal;
+  input NominalValues iNominal;
+  output NominalValues oNominal;
 protected
   DAE.Exp nominal;
   DAE.ComponentRef cr;
+  Option<DAE.StartOrigin> origin, setorigin;
+  list<tuple<DAE.Exp, DAE.ComponentRef>> values;
+  Integer cmp;
 algorithm
   try
     nominal := BackendVariable.varNominalValue(inVar);
     cr := BackendVariable.varCref(inVar);
-    oNominal := (nominal, cr)::iNominal;
+    origin := BackendVariable.varNominalOrigin(inVar);
+    (setorigin, values) := iNominal;
+    cmp := BackendVariable.startOriginCompare(origin, setorigin);
+    if cmp < 0 or listEmpty(values) then
+      oNominal := (origin, {(nominal, cr)});
+    elseif cmp == 0 then
+      oNominal := (setorigin, (nominal, cr) :: values);
+    else
+      oNominal := iNominal;
+    end if;
   else
     oNominal := iNominal;
   end try;
 end addNominalValue;
 
 protected function mergeNominalAttribute
-  input list<tuple<DAE.Exp, DAE.ComponentRef>> nominalList;
+  input NominalValues nominalValues;
   input BackendDAE.Var inVar;
   input BackendDAE.Variables globalKnownVars;
   output BackendDAE.Var outVar;
   output Boolean warnAliasConflicts = false;
+protected
+  Option<DAE.StartOrigin> origin;
+  list<tuple<DAE.Exp, DAE.ComponentRef>> nominalList;
 algorithm
+  (origin, nominalList) := nominalValues;
   outVar := matchcontinue nominalList
     local
       DAE.Exp e;
@@ -3240,6 +3260,9 @@ algorithm
         warnAliasConflicts := not Flags.isSet(Flags.ALIAS_CONFLICTS);
       then selectFreeValue1(nominalList, "Alias set with conflicting nominal values\n", "nominal", BackendVariable.setVarNominalValue, inVar, globalKnownVars);
   end matchcontinue;
+  if not listEmpty(nominalList) then
+    outVar := BackendVariable.setVarNominalOrigin(outVar, origin);
+  end if;
 end mergeNominalAttribute;
 
 protected function addMinMaxAttribute "author: Frenkel TUD 2012-12"
@@ -3375,7 +3398,7 @@ algorithm
   outVars := matchcontinue(inAttributes, inShared)
     local
       Boolean fixedset, discreteset, isdiscrete, b1=false, b2=false;
-      list<tuple<DAE.Exp, DAE.ComponentRef>> nominalset;
+      NominalValues nominalset;
       tuple<Option<DAE.Exp>, Option<DAE.Exp>> minmaxset;
       StartValues startvalues;
       BackendDAE.Var v = inVar;

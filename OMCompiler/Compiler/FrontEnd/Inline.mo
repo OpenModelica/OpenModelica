@@ -94,7 +94,7 @@ algorithm
       DAE.ElementSource source;
       DAE.Exp r;
       Option<DAE.Exp> quantity,unit,displayUnit,fixed,nominal,min,max;
-      Option<DAE.StartOrigin> so;
+      Option<DAE.StartOrigin> so, nominalOrigin;
       Option<DAE.StateSelect> stateSelectOption;
       Option<DAE.Uncertainty> uncertainOption;
       Option<DAE.Distribution> distributionOption;
@@ -105,11 +105,11 @@ algorithm
       SOME(DAE.VAR_ATTR_REAL(quantity=quantity,unit=unit,displayUnit=displayUnit,min=min,max=max,start = SOME(r),
           fixed=fixed,nominal=nominal,stateSelectOption=stateSelectOption,uncertainOption=uncertainOption,
           distributionOption=distributionOption,equationBound=equationBound,isProtected=isProtected,finalPrefix=finalPrefix,
-          startOrigin=so))
+          startOrigin=so,nominalOrigin=nominalOrigin))
       algorithm
         (r,source,true,_) := inlineExp(r,fns,isource);
       then (SOME(DAE.VAR_ATTR_REAL(quantity,unit,displayUnit,min,max,SOME(r),fixed,nominal,
-          stateSelectOption,uncertainOption,distributionOption,equationBound,isProtected,finalPrefix,so)),source,true);
+          stateSelectOption,uncertainOption,distributionOption,equationBound,isProtected,finalPrefix,so,nominalOrigin)),source,true);
     case SOME(DAE.VAR_ATTR_INT(quantity=quantity,min=min,max=max,start = SOME(r),
           fixed=fixed,uncertainOption=uncertainOption,distributionOption=distributionOption,equationBound=equationBound,
           isProtected=isProtected,finalPrefix=finalPrefix,startOrigin=so))

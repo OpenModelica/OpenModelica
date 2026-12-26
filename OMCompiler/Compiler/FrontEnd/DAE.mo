@@ -460,7 +460,7 @@ uniontype derivativeCond "Different conditions on derivatives"
 end derivativeCond;
 
 public
-uniontype StartOrigin "where the start attribute of a variable was set"
+uniontype StartOrigin "where the start or nominal attribute of a variable was set"
   record CONFIDENCE
     Integer actual "parameter-followed confidence per MLS 8.6.2, lower = stronger";
     Integer raw "confidence of the start attribute itself, used as tie-break";
@@ -489,6 +489,7 @@ uniontype VariableAttributes
     Option<Boolean> isProtected;
     Option<Boolean> finalPrefix;
     Option<StartOrigin> startOrigin;
+    Option<StartOrigin> nominalOrigin "as startOrigin, for the nominal attribute";
   end VAR_ATTR_REAL;
 
   record VAR_ATTR_INT
@@ -543,7 +544,7 @@ uniontype VariableAttributes
   end VAR_ATTR_ENUMERATION;
 end VariableAttributes;
 
-public constant VariableAttributes emptyVarAttrReal   = VAR_ATTR_REAL(NONE(),NONE(),NONE(),NONE(),NONE(),NONE(),NONE(),NONE(),NONE(),NONE(),NONE(),NONE(),NONE(),NONE(),NONE());
+public constant VariableAttributes emptyVarAttrReal   = VAR_ATTR_REAL(NONE(),NONE(),NONE(),NONE(),NONE(),NONE(),NONE(),NONE(),NONE(),NONE(),NONE(),NONE(),NONE(),NONE(),NONE(),NONE());
 public constant VariableAttributes emptyVarAttrInt    = VAR_ATTR_INT(NONE(),NONE(),NONE(),NONE(),NONE(),NONE(),NONE(),NONE(),NONE(),NONE(),NONE());
 public constant VariableAttributes emptyVarAttrBool   = VAR_ATTR_BOOL(NONE(),NONE(),NONE(),NONE(),NONE(),NONE(),NONE());
 public constant VariableAttributes emptyVarAttrClock  = VAR_ATTR_CLOCK(NONE(),NONE());

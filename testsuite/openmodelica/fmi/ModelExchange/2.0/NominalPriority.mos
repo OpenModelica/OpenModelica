@@ -1,0 +1,62 @@
+// name: NominalPriority
+// keywords: fmu, nominal, alias, confidence
+// status: correct
+// teardown_command: rm -rf NominalPriority.fmu NominalPriority_* NominalPriority.log
+//
+// The nominal value of a state with aliases. A value that is set in a
+// component has priority over the value of the type, and the value from
+// the highest level has priority over the others.
+//
+
+loadString("
+package TestPriorities
+  type Pressure = Real(start = 1e5, nominal = 1e6);
+
+  model M
+    parameter Pressure pnom = 3e5 annotation(Evaluate = true);
+    Pressure p1(fixed = true);
+    output Pressure p2(nominal = pnom);
+  equation
+    p1 = p2;
+    der(p1) = -p1;
+  end M;
+
+  model Tie
+    Pressure p1(nominal = 3e5, fixed = true);
+    output Pressure p2(nominal = 4e5);
+  equation
+    p1 = p2;
+    der(p1) = -p1;
+  end Tie;
+
+  model Test
+    M m1;
+    M m2(pnom = 6e5);
+    M m3(p1(nominal = 7e5));
+    Tie tie;
+  end Test;
+end TestPriorities;
+"); getErrorString();
+setCommandLineOptions("-d=aliasConflicts"); getErrorString();
+buildModelFMU(TestPriorities.Test, version="2.0", fileNamePrefix="NominalPriority"); getErrorString();
+system("unzip -p NominalPriority.fmu modelDescription.xml | grep -o '<Real start=.*nominal=.*/>'");
+
+// Result:
+// true
+// ""
+// true
+// ""
+// "NominalPriority.fmu"
+// "Warning: Alias set with conflicting nominal values
+//  * Candidate: tie.p2(nominal = 4e5)
+//  * Candidate: tie.p1(nominal = 3e5)
+// => Select value from tie.p1(nominal = 3e5) for variable: tie.p1
+// Notification: Building FMU for platform 'static' (1/1).
+// Notification: Finished FMU for platform 'static' (1/1).
+// "
+// <Real start="1e5" nominal="3e5"/>
+// <Real start="1e5" nominal="6e5"/>
+// <Real start="1e5" nominal="7e5"/>
+// <Real start="1e5" nominal="3e5"/>
+// 0
+// endResult

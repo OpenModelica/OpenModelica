@@ -613,7 +613,7 @@ public function getVariableAttributefromType
   output DAE.VariableAttributes attr;
 algorithm
   attr := match inType
-    case DAE.T_REAL() then DAE.VAR_ATTR_REAL(NONE(),NONE(),NONE(),NONE(),NONE(),NONE(),NONE(),NONE(),NONE(),NONE(),NONE(),NONE(),NONE(),NONE(),NONE());
+    case DAE.T_REAL() then DAE.VAR_ATTR_REAL(NONE(),NONE(),NONE(),NONE(),NONE(),NONE(),NONE(),NONE(),NONE(),NONE(),NONE(),NONE(),NONE(),NONE(),NONE(),NONE());
     case DAE.T_INTEGER() then DAE.VAR_ATTR_INT(NONE(),NONE(),NONE(),NONE(),NONE(),NONE(),NONE(),NONE(),NONE(),NONE(),NONE());
     case DAE.T_BOOL() then DAE.VAR_ATTR_BOOL(NONE(),NONE(),NONE(),NONE(),NONE(),NONE(),NONE());
     case DAE.T_STRING() then DAE.VAR_ATTR_STRING(NONE(),NONE(),NONE(),NONE(),NONE(),NONE(),NONE());
@@ -623,7 +623,7 @@ algorithm
       if Flags.isSet(Flags.FAILTRACE) then
         Debug.trace("getVariableAttributefromType called with unsopported Type!\n");
       end if;
-    then DAE.VAR_ATTR_REAL(NONE(),NONE(),NONE(),NONE(),NONE(),NONE(),NONE(),NONE(),NONE(),NONE(),NONE(),NONE(),NONE(),NONE(),NONE());
+    then DAE.VAR_ATTR_REAL(NONE(),NONE(),NONE(),NONE(),NONE(),NONE(),NONE(),NONE(),NONE(),NONE(),NONE(),NONE(),NONE(),NONE(),NONE(),NONE());
   end match;
 end getVariableAttributefromType;
 
@@ -672,6 +672,20 @@ algorithm
   oattr := if isSome(inVar.values) then inVar.values else SOME(getVariableAttributefromType(inVar.varType));
   outVar.values := DAEUtil.setNominalAttr(oattr, inExp);
 end setVarNominalValue;
+
+public function varNominalOrigin
+  "Returns the origin of the nominal attribute of a variable."
+  input BackendDAE.Var var;
+  output Option<DAE.StartOrigin> origin = DAEUtil.getNominalOrigin(var.values);
+end varNominalOrigin;
+
+public function setVarNominalOrigin
+  "Sets the origin of the nominal attribute of a variable."
+  input output BackendDAE.Var var;
+  input Option<DAE.StartOrigin> origin;
+algorithm
+  var.values := DAEUtil.setNominalOrigin(var.values, origin);
+end setVarNominalOrigin;
 
 public function varType "author: PA
   extracts the type of a variable"

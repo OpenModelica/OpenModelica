@@ -77,6 +77,7 @@ Modelica_Mechanics_MultiBody_Examples_Elementary_Pendulum.mos \
 Modelica.Electrical.Analog.Examples.ChuaCircuit.mos \
 InitialUnknownsArrayParameter.mos \
 ModelWithAlias.mos \
+NominalPriority.mos \
 QuotedIdentifierExport.mos \
 RealFFT1.mos \
 testAssert.mos \
