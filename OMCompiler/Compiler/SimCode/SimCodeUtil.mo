@@ -13380,7 +13380,7 @@ algorithm
   if match eq
     case SimCode.SES_SIMPLE_ASSIGN() then true;
     case SimCode.SES_ARRAY_CALL_ASSIGN() then true;
-    case SimCode.SES_ALGORITHM(statements={DAE.STMT_NORETCALL()}) then true;
+    case SimCode.SES_ALGORITHM(statements={DAE.STMT_ASSERT()}) then true;
     // TODO: Check if LS / NLS are equal and alias the whole systems?
     else false;
   end match then
