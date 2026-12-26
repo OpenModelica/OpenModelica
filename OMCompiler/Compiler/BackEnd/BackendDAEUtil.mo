@@ -616,7 +616,8 @@ algorithm
       DAE.ComponentRef cr, cr_orign;
     case (DAE.CREF(cr, _), (vars, cr_orign))
       guard
-        not ComponentReferenceBasics.crefEqualNoStringCompare(cr, cr_orign)
+        not ComponentReferenceBasics.crefEqualNoStringCompare(cr, cr_orign) and
+        not ComponentReference.crefHasVariableSubs(cr)
       algorithm
         ({BackendDAE.VAR(bindExp = SOME(e))}, _) := BackendVariable.getVar(cr, vars);
         (e, _) := Expression.traverseExpBottomUp(e, replaceCrefsWithValues, (vars, cr_orign));

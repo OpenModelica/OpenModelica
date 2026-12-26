@@ -1597,6 +1597,7 @@ algorithm
       DAE.Type ty;
 
     case(_, (vars, shared, eqns, seqns, index, mT, _))
+      guard not (ComponentReference.crefHasVariableSubs(cr1) or ComponentReference.crefHasVariableSubs(cr2))
       algorithm
         if Flags.isSet(Flags.DEBUG_ALIAS) then
           BackendDump.debugStrCrefStrCrefStr("Alias Equation ", cr1, " = ", cr2, " found. Negated lhs[" + boolString(negatedCr1) + "] = rhs[" + boolString(negatedCr2) + "].\n");
@@ -1645,11 +1646,6 @@ algorithm
     case _
       algorithm
         (oVars as _::_, oIndexs) := BackendVariable.getVarShared(cr, shared);
-        if ComponentReference.crefIsScalarWithVariableSubs(cr) then
-        //waurich: We don't support this case properly at the moment. Don't assign an alias.
-          oVars := {};
-          oIndexs := {};
-        end if;
       then
         (oVars, oIndexs, true, false);
   end matchcontinue;
@@ -2077,6 +2073,7 @@ algorithm
       algorithm
         // alias
         (negated, cra) := aliasExp(exp);
+        false := ComponentReference.crefHasVariableSubs(cra);
         // get Variables
         globalKnownVars := BackendVariable.daeGlobalKnownVars(shared);
         (vars2, ilst2) := BackendVariable.getVar(cra, globalKnownVars);

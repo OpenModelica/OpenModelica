@@ -3241,6 +3241,7 @@ algorithm
         (v,indx) := getVar2(cr, inVariables) "if scalar found, return it";
       then (v,indx);
     case _ /* check if array or record */
+      guard not ComponentReference.crefHasVariableSubs(cr)
       algorithm
         // TODO: Don't expand if > length 1
         crlst := ComponentReference.expandCref(cr,true);

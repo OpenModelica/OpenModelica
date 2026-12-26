@@ -619,6 +619,26 @@ algorithm
   end matchcontinue;
 end crefIsScalarWithVariableSubs;
 
+public function crefHasVariableSubs
+  "Whether a subscript is not constant, so that the cref can be a different
+   element at each time."
+  input DAE.ComponentRef cref;
+  output Boolean hasVariableSubs;
+algorithm
+  hasVariableSubs := List.any(ComponentReferenceBasics.crefSubs(cref), isVariableSub);
+end crefHasVariableSubs;
+
+protected function isVariableSub
+  input DAE.Subscript sub;
+  output Boolean isVariable;
+algorithm
+  isVariable := match sub
+    case DAE.INDEX() then not Expression.isConst(sub.exp);
+    case DAE.SLICE() then not Expression.isConst(sub.exp);
+    else false;
+  end match;
+end isVariableSub;
+
 public function traverseCref
   replaceable type Type_a subtypeof Any;
   input DAE.ComponentRef cref;
