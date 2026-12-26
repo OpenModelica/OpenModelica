@@ -16,6 +16,7 @@ CC.mos \
 CM.mos \
 CM2.mos \
 DM.mos \
+FinalTimeObjective.mos \
 DMwarm.mos \
 DMwarmCsv.mos \
 InputOptIssues.mos \
