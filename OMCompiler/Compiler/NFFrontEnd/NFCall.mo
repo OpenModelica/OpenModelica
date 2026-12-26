@@ -438,7 +438,9 @@ public
       // Mark external functions with parameter expressions as non-structural,
       // to avoid them being marked as structural unnecessarily.
       var := Variability.NON_STRUCTURAL_PARAMETER;
-    elseif Type.isDiscrete(ty) and var == Variability.CONTINUOUS then
+    end if;
+
+    if Type.isDiscrete(ty) and var == Variability.CONTINUOUS and not InstContext.inNoEvent(context) then
       // Functions that return a discrete type, e.g. Integer, should probably be
       // treated as implicitly discrete if the arguments are continuous.
       var := Variability.IMPLICITLY_DISCRETE;

@@ -997,6 +997,9 @@ MultiInheritanceRedeclare1.mo \
 MultiInheritanceRedeclare2.mo \
 NoEvent1.mo \
 NoEvent2.mo \
+NoEvent3.mo \
+NoEvent4.mo \
+NoEvent5.mo \
 NonConnectorFlow1.mo \
 NonLiteralRange1.mo \
 NonexistentRedeclareModifier1.mo \

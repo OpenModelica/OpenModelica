@@ -174,12 +174,14 @@ equation
   c4 = c1 ^ c2;
   // logical not
   c5 = not(c4);
-  // logical and
-  b = c1 and c2;
-  // String() operator
-  s = String(c1,"j",5);
-  // implicit construction and then equality test -> c1 == Complex(0)
-  b2 = c4 == 0;
+  when time > 0.5 then
+    // logical and
+    b = c1 and c2;
+    // String() operator
+    s = String(c1,"j",5);
+    // implicit construction and then equality test -> c1 == Complex(0)
+    b2 = c4 == 0;
+  end when;
   // multiplication
   c6 = c5 * c4;
   // Mix
@@ -359,9 +361,11 @@ end OperatorOverloadComplex;
 //   c3 = Complex.'-'.negate(c2);
 //   c4 = Complex.'^'(c1, c2);
 //   c5 = Complex.'not'(c4);
-//   b = Complex.'and'(c1, c2);
-//   s = Complex.'String'(c1, "j", 5);
-//   b2 = Complex.'=='(c4, Complex.'constructor'.fromReal(0.0, 0.0));
+//   when time > 0.5 then
+//     b = Complex.'and'(c1, c2);
+//     s = Complex.'String'(c1, "j", 5);
+//     b2 = Complex.'=='(c4, Complex.'constructor'.fromReal(0.0, 0.0));
+//   end when;
 //   c6 = Complex.'*'.multiply(c5, c4);
 //   c7 = Complex.'-'.subtract(Complex.'+'(Complex.'*'.multiply(Complex.'*'.multiply(Complex.'/'(c6, c5), Complex.'^'(c4, c3)), Complex.'constructor'.fromReal(1.0, 0.0)), c2), c1);
 //   c8 = Complex(0.0, 0.0);
