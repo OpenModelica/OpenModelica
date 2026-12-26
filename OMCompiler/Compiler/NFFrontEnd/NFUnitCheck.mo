@@ -306,7 +306,7 @@ algorithm
       algorithm
         fn_name := AbsynUtil.pathString(AbsynUtil.makeNotFullyQualified(Call.functionName(rhs.call)));
         (_, out_vars, _, out_units) := getCallUnits(fn_name, rhs.call, fnCache);
-        icu1 := foldCallArg1(lhs.elements, htCr2U, htS2U, htU2S, fnCache, Unit.MASTER({}), out_units, out_vars, fn_name);
+        icu1 := foldCallArg1(lhs.elements, htCr2U, htS2U, htU2S, fnCache, out_units, out_vars, fn_name);
         (_, icu2) := insertUnitInEquation(rhs, Unit.MASTER({}), htCr2U, htS2U, htU2S, fnCache);
       then
         List.append_reverse(icu1, icu2);
@@ -762,7 +762,7 @@ algorithm
       algorithm
         fn_name := AbsynUtil.pathString(AbsynUtil.makeNotFullyQualified(fn_path));
         (var_names, _, unit_names, out_units) := getCallUnits(fn_name, call, fnCache);
-        inconsistentUnits := foldCallArg1(call_args, htCr2U, htS2U, htU2S, fnCache, unit, unit_names, var_names, fn_name);
+        inconsistentUnits := foldCallArg1(call_args, htCr2U, htS2U, htU2S, fnCache, unit_names, var_names, fn_name);
         op_unit := if listEmpty(out_units) or listHead(out_units) == "NONE" then Unit.MASTER({})
                    else Unit.parseUnitString(listHead(out_units), htS2U);
       then
@@ -957,7 +957,6 @@ function foldCallArg1
   input Unit.StringToUnitTable htS2U;
   input Unit.UnitToStringTable htU2S;
   input FunctionUnitCache fnCache;
-  input Unit.Unit inUnit;
   input list<String> units;
   input list<String> vars;
   input String fnName;
@@ -974,21 +973,18 @@ algorithm
     var :: rest_vars := rest_vars;
     unit :: rest_units := rest_units;
 
-    (op_unit, icu) := insertUnitInEquation(arg, inUnit, htCr2U, htS2U, htU2S, fnCache);
-
     if unit == "NONE" then
       op_unit2 := Unit.MASTER({});
     else
       op_unit2 := Unit.parseUnitString(unit, htS2U);
     end if;
 
+    (op_unit, icu) := insertUnitInEquation(arg, op_unit2, htCr2U, htS2U, htU2S, fnCache);
     (b, op_unit) := unitTypesEqual(op_unit, op_unit2, htCr2U);
 
-    if b then
-      icu := {};
-    else
+    if not b then
       temp := makeNewCref(var, fnName);
-      icu := {{(arg, op_unit), (temp, op_unit2)}};
+      icu := {(arg, op_unit), (temp, op_unit2)} :: icu;
     end if;
 
     inconsistentUnits := List.append_reverse(icu, inconsistentUnits);
