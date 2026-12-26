@@ -20,6 +20,7 @@ SampleAtStateEvent.mos \
 SamplingWithClocks.mos \
 ShiftedSubClocks.mos \
 subSample.mos \
+SubClockExpressions.mos \
 SynchronousFeatures.ControlledMassBasic.mos \
 SynchronousFeatures.SpeedControl.mos \
 SynchronousFeatures.ControlledMass.mos \

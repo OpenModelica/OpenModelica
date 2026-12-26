@@ -259,6 +259,8 @@ public constant ErrorTypes.Message DUPLICATE_ELEMENTS_NOT_IDENTICAL = ErrorTypes
   "Duplicate elements (due to inherited elements) not identical:\n  first element is:  %s\n  second element is: %s");
 public constant ErrorTypes.Message DUPLICATE_ELEMENTS_IGNORED = ErrorTypes.MESSAGE(643, ErrorTypes.TRANSLATION(), ErrorTypes.WARNING(),
   "Duplicate elements (due to inherited elements) must be identical. Only the first one is used:\n  first element is:  %s\n  second element is: %s");
+public constant ErrorTypes.Message SUB_PARTITION_CYCLE = ErrorTypes.MESSAGE(644, ErrorTypes.TRANSLATION(), ErrorTypes.ERROR(),
+  "The variables %s have the same clock, but only a part of them can be calculated before variables with another sub-clock that depend on them. Only the new backend (--newBackend) can split such a sub-partition.");
 public constant ErrorTypes.Message PACKAGE_VARIABLE_NOT_CONSTANT = ErrorTypes.MESSAGE(91, ErrorTypes.TRANSLATION(), ErrorTypes.ERROR(),
   "Variable %s in package %s is not constant.");
 public constant ErrorTypes.Message RECURSIVE_DEFINITION = ErrorTypes.MESSAGE(92, ErrorTypes.TRANSLATION(), ErrorTypes.ERROR(),
