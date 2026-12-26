@@ -1772,7 +1772,7 @@ public
 
             // input type has to be real value or a function pointer, skip if its in the interface diff info
             // records are differentiated fieldwise
-            isReal    := Type.isReal(Type.arrayElementType(Expression.typeOf(arg))) or Type.isRecord(Type.arrayElementType(Expression.typeOf(arg)));
+            isReal    := isRealOrRecord(arg);
             isFunc    := InstNode.isFunction(inp);
             isSkipped := Util.applyOptionOrDefault(func.interfaceDiffInfo, function UnorderedSet.contains(key = inp), false);
             // an input that an earlier derivative differentiated has a derivative input.
@@ -1817,8 +1817,9 @@ public
             // only keep the arguments which are not in the map or have value false
             if not (isSkipped or UnorderedMap.getOrDefault(InstNode.name(inp), interface_map, false)) then
               arguments := arg :: arguments;
-            elseif isSkipped and diffArguments.diffType <> DifferentiationType.FUNCTION and BackendUtil.containsContinuousVar(arg) then
-              // inputs of a derivative function are not differentiated again, but it still depends on them
+            elseif (isSkipped or isRealOrRecord(arg)) and diffArguments.diffType <> DifferentiationType.FUNCTION and BackendUtil.containsContinuousVar(arg) then
+              // inputs of a derivative function are not differentiated again, and noDerivative
+              // excludes an input, but the derivative still depends on them
               skippedVarying := true;
             end if;
           end for;
@@ -3433,6 +3434,15 @@ public
     output Boolean b = isZeroDerivative(diffExp1) and isZeroDerivative(diffExp2)
                        and (not Type.isArray(Operator.typeOf(operator)) or Type.hasKnownSize(Operator.typeOf(operator)));
   end bothZero;
+
+  function isRealOrRecord
+    input Expression exp;
+    output Boolean b;
+  protected
+    Type ty = Type.arrayElementType(Expression.typeOf(exp));
+  algorithm
+    b := Type.isReal(ty) or Type.isRecord(ty);
+  end isRealOrRecord;
 
   function isZeroDerivative
     "zero after simplification, e.g. a subscripted array of zeros"
