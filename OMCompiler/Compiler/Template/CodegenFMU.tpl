@@ -2023,6 +2023,13 @@ case FMIIMPORT(fmiInfo=INFO(__),fmiExperimentAnnotation=EXPERIMENTANNOTATION(__)
   >>
 end importFMU1ModelExchange;
 
+template importFMUEventWhen(list<Integer> eventIndicators)
+ "The head of the when-clauses that handle the events of the FMU."
+::=
+  let changes = (eventIndicators |> eventIndicator => "change(fmi_z_positive["+eventIndicator+"])" ;separator=" or ")
+  'when {<%if changes then '<%changes%>, '%>triggerDSSEvent > flowStatesInputs, pre(nextEventTime) < time, terminal()} then'
+end importFMUEventWhen;
+
 template importFMU2ModelExchange(FmiImport fmi, String name)
  "Generates Modelica code for FMI Model Exchange version 2.0"
 ::=
@@ -2196,15 +2203,7 @@ case FMIIMPORT(fmiInfo=INFO(__),fmiExperimentAnnotation=EXPERIMENTANNOTATION(__)
     <%dumpOutputGetEnumerationVariables(fmiModelVariablesList, fmiTypeDefinitionsList, "fmi2Functions.fmi2GetInteger", "fmi2me")%>
     callEventUpdate = fmi2Functions.fmi2CompletedIntegratorStep(fmi2me, flowStatesInputs+flowTime);
   algorithm
-  <%if intGt(listLength(fmiInfo.fmiNumberOfEventIndicators), 0) then
-  <<
-    when {<%fmiInfo.fmiNumberOfEventIndicators |> eventIndicator =>  "change(fmi_z_positive["+eventIndicator+"])" ;separator=" or "%>, triggerDSSEvent > flowStatesInputs, pre(nextEventTime) < time, terminal()} then
-  >>
-  else
-  <<
-    when {triggerDSSEvent > flowStatesInputs, pre(nextEventTime) < time, terminal()} then
-  >>
-  %>
+    <%importFMUEventWhen(fmiInfo.fmiNumberOfEventIndicators)%>
       fmi2Functions.fmi2StartEventUpdate(fmi2me);
       <%if not stringEq(realEventInputVariablesVRs, "") then "realEventInputVariables := fmi2Functions.fmi2SetReal(fmi2me, {"+realEventInputVariablesVRs+"}, {"+realEventInputVariablesNames+"});"%>
       <%if not stringEq(integerEventInputVariablesVRs, "") then "integerEventInputVariables := fmi2Functions.fmi2SetInteger(fmi2me, {"+integerEventInputVariablesVRs+"}, {"+integerEventInputVariablesNames+"});"%>
@@ -2216,6 +2215,11 @@ case FMIIMPORT(fmiInfo=INFO(__),fmiExperimentAnnotation=EXPERIMENTANNOTATION(__)
   <<
       if newStatesAvailable then
         fmi_x_new := fmi2Functions.fmi2GetContinuousStates(fmi2me, numberOfContinuousStates, flowStatesInputs);
+      end if;
+    end when;
+  equation
+    <%importFMUEventWhen(fmiInfo.fmiNumberOfEventIndicators)%>
+      if newStatesAvailable then
         <%fmiInfo.fmiNumberOfContinuousStates |> continuousStates =>  "reinit(fmi_x["+continuousStates+"], fmi_x_new["+continuousStates+"]);" ;separator="\n"%>
       end if;
   >>
@@ -2624,15 +2628,7 @@ case FMIIMPORT(fmiInfo=INFO(__),fmiExperimentAnnotation=EXPERIMENTANNOTATION(__)
     <%dumpOutputGetEnumerationVariables(fmiModelVariablesList, fmiTypeDefinitionsList, "fmi3Functions.fmi3GetInteger", "fmi3me")%>
     callEventUpdate = fmi3Functions.fmi3CompletedIntegratorStep(fmi3me, flowStatesInputs+flowTime);
   algorithm
-  <%if intGt(listLength(fmiInfo.fmiNumberOfEventIndicators), 0) then
-  <<
-    when {<%fmiInfo.fmiNumberOfEventIndicators |> eventIndicator =>  "change(fmi_z_positive["+eventIndicator+"])" ;separator=" or "%>, triggerDSSEvent > flowStatesInputs, pre(nextEventTime) < time, terminal()} then
-  >>
-  else
-  <<
-    when {triggerDSSEvent > flowStatesInputs, pre(nextEventTime) < time, terminal()} then
-  >>
-  %>
+    <%importFMUEventWhen(fmiInfo.fmiNumberOfEventIndicators)%>
       fmi3Functions.fmi3StartEventUpdate(fmi3me);
       <%if not stringEq(realEventInputVariablesVRs, "") then "realEventInputVariables := fmi3Functions.fmi3SetReal(fmi3me, {"+realEventInputVariablesVRs+"}, {"+realEventInputVariablesNames+"});"%>
       <%if not stringEq(integerEventInputVariablesVRs, "") then "integerEventInputVariables := fmi3Functions.fmi3SetInteger(fmi3me, {"+integerEventInputVariablesVRs+"}, {"+integerEventInputVariablesNames+"});"%>
@@ -2644,6 +2640,11 @@ case FMIIMPORT(fmiInfo=INFO(__),fmiExperimentAnnotation=EXPERIMENTANNOTATION(__)
   <<
       if newStatesAvailable then
         fmi_x_new := fmi3Functions.fmi3GetContinuousStates(fmi3me, numberOfContinuousStates, flowStatesInputs);
+      end if;
+    end when;
+  equation
+    <%importFMUEventWhen(fmiInfo.fmiNumberOfEventIndicators)%>
+      if newStatesAvailable then
         <%fmiInfo.fmiNumberOfContinuousStates |> continuousStates =>  "reinit(fmi_x["+continuousStates+"], fmi_x_new["+continuousStates+"]);" ;separator="\n"%>
       end if;
   >>
