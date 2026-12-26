@@ -3020,8 +3020,6 @@ public
       local
         PointerWeak<Variable> varPointer;
         Option<Expression> nominal;
-        Operator operator;
-        Operator.SizeClassification sizeClass;
 
       // replace variables with their nominal values
       case CREF(cref = ComponentRef.CREF())
@@ -3031,7 +3029,19 @@ public
         nominal := Variable.getNominal(Pointer.access(PointerWeak.upgrade(varPointer)));
       then Util.getOptionOrDefault(nominal, exp);
 
-      // remove negation
+      else removeNegation(exp);
+    end match;
+  end computeNominal;
+
+  function removeNegation
+    "Needs to be mapped with Expression.map()"
+    input output Expression exp;
+  algorithm
+    exp := match exp
+      local
+        Operator operator;
+        Operator.SizeClassification sizeClass;
+
       case INTEGER() then INTEGER(abs(exp.value));
       case REAL()    then REAL(abs(exp.value));
       case UNARY()   then exp.exp;
@@ -3050,7 +3060,7 @@ public
 
       else exp;
     end match;
-  end computeNominal;
+  end removeNegation;
 
   function toAbsyn
     input Expression exp;

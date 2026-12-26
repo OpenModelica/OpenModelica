@@ -1137,6 +1137,13 @@ function isJacobianResultVar
     var.backendinfo := backendinfo;
   end setVariableAttributes;
 
+  function setNominal
+    input output Variable var;
+    input Binding nominal;
+  algorithm
+    var := setVariableAttributes(var, VariableAttributes.setNominal(var.backendinfo.attributes, nominal));
+  end setNominal;
+
   function setMin
     input output Variable var;
     input Option<Expression> min_val;
