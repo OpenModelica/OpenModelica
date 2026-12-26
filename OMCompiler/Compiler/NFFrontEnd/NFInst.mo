@@ -469,6 +469,7 @@ protected
   InstNode cls_node = Class.lastBaseClass(node);
   list<SCode.ConstraintSection> constraint_sections;
   list<Absyn.NamedArg> class_attrs;
+  Absyn.Exp exp;
   SourceInfo info = InstNode.info(cls_node);
 algorithm
   for ext in ClassTree.getExtends(Class.classTree(InstNode.getClass(cls_node))) loop
@@ -497,9 +498,48 @@ algorithm
       fail();
     end if;
 
-    attributes := (attr.argName, instExp(attr.argValue, cls_node, context, info)) :: attributes;
+    exp := attr.argValue;
+
+    if attr.argName == "objective" then
+      exp := AbsynUtil.traverseExp(exp, function replaceFinalTimeVariable(scope = cls_node, context = context), 0);
+    end if;
+
+    attributes := (attr.argName, instExp(exp, cls_node, context, info)) :: attributes;
   end for;
 end instOptimica;
+
+function replaceFinalTimeVariable
+  "Replaces x(finalTime) in the objective with x, since the objective is always
+   evaluated at the final time."
+  input output Absyn.Exp exp;
+  input output Integer dummy;
+  input InstNode scope;
+  input InstContext.Type context;
+algorithm
+  exp := match exp
+    local
+      Absyn.ComponentRef cref;
+    case Absyn.CALL(function_ = cref, functionArgs = Absyn.FUNCTIONARGS(
+        args = {Absyn.CREF(componentRef = Absyn.CREF_IDENT(name = "finalTime", subscripts = {}))}, argNames = {}))
+      guard not isFunctionName(cref, scope, context)
+      then Absyn.CREF(cref);
+    else exp;
+  end match;
+end replaceFinalTimeVariable;
+
+function isFunctionName
+  input Absyn.ComponentRef cref;
+  input InstNode scope;
+  input InstContext.Type context;
+  output Boolean isFunction;
+algorithm
+  try
+    Lookup.lookupFunctionNameSilent(cref, scope, context);
+    isFunction := true;
+  else
+    isFunction := false;
+  end try;
+end isFunctionName;
 
 function typeOptimica
   input list<Expression> constraints;
