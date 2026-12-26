@@ -105,7 +105,7 @@ void generic_array_create_flexible(base_array_t* dst, int ndims)
 
     size_t i;
     for(i = 0; i < ndims; ++i) {
-        dst->dim_size[i] = -1;
+        dst->dim_size[i] = 0; /* MLS 3.7, section 12.4.4 */
     }
 }
 

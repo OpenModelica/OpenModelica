@@ -1,0 +1,52 @@
+// name:     FlexibleArraySize
+// keywords: array, function
+// status:   correct
+// teardown_command: rm -rf FlexibleArraySize_* FlexibleArraySize FlexibleArraySize.exe FlexibleArraySize.cpp FlexibleArraySize.makefile FlexibleArraySize.libs FlexibleArraySize.log output.log
+//
+// An array in a function with unknown size has size zero at the start of the
+// algorithm, MLS 3.7 section 12.4.4.
+
+loadString("
+package FlexibleArraySize
+  function collectPositive
+    input Real x[:];
+    output Real xpos[:];
+  algorithm
+    for i in 1:size(x, 1) loop
+      if x[i] > 0 then
+        xpos := cat(1, xpos, x[i:i]);
+      end if;
+    end for;
+  end collectPositive;
+
+  function initialSize
+    input Real u;
+    output Integer n;
+  protected
+    Real y[:];
+  algorithm
+    n := size(y, 1);
+  end initialSize;
+
+  model M
+    Real s = sum(collectPositive({time, -1, time + 2}));
+    Integer n = initialSize(time);
+  end M;
+end FlexibleArraySize;
+"); getErrorString();
+simulate(FlexibleArraySize.M, stopTime = 1, fileNamePrefix = "FlexibleArraySize"); getErrorString();
+{val(s, 1), val(n, 1)};
+
+// Result:
+// true
+// ""
+// record SimulationResult
+//     resultFile = "FlexibleArraySize_res.mat",
+//     simulationOptions = "startTime = 0.0, stopTime = 1.0, numberOfIntervals = 500, tolerance = 1e-6, method = 'auto', fileNamePrefix = 'FlexibleArraySize', options = '', outputFormat = 'mat', variableFilter = '.*', cflags = '', simflags = ''",
+//     messages = "LOG_SUCCESS       | info    | The initialization finished successfully without homotopy method.
+// LOG_SUCCESS       | info    | The simulation finished successfully.
+// "
+// end SimulationResult;
+// ""
+// {4.0, 0.0}
+// endResult
