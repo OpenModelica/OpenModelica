@@ -2072,10 +2072,11 @@ function cevalCallFunctionEvaluate
   input Absyn.Msg inMsg;
   output Values.Value outValue;
 protected
-  Integer numCheckpoints;
+  Integer numCheckpoints, level;
+  Option<Integer> callLevel = getGlobalRoot(Global.stackoverFlowIndex);
 algorithm
   // Only add a stack overflow checkpoint for the top-most cevalCallFunctionEvaluate
-  if isNone(getGlobalRoot(Global.stackoverFlowIndex)) then
+  if isNone(callLevel) then
     setGlobalRoot(Global.stackoverFlowIndex, SOME(1));
     numCheckpoints:=ErrorExt.getNumCheckpoints();
     try
@@ -2091,7 +2092,16 @@ algorithm
     end try annotation(__OpenModelica_stackOverflowCheckpoint=true);
     setGlobalRoot(Global.stackoverFlowIndex, NONE());
   else
-    outValue := cevalCallFunctionEvaluate2(functions,inExp,inValuesValueLst,impl,inMsg);
+    SOME(level) := callLevel;
+    true := level < Flags.getConfigInt(Flags.EVAL_RECURSION_LIMIT);
+    setGlobalRoot(Global.stackoverFlowIndex, SOME(level + 1));
+    try
+      outValue := cevalCallFunctionEvaluate2(functions,inExp,inValuesValueLst,impl,inMsg);
+    else
+      setGlobalRoot(Global.stackoverFlowIndex, callLevel);
+      fail();
+    end try;
+    setGlobalRoot(Global.stackoverFlowIndex, callLevel);
   end if;
 end cevalCallFunctionEvaluate;
 

@@ -1,0 +1,35 @@
+// name:     FunctionIndirectRecursion3
+// keywords: function,recursion
+// status: correct
+// teardown_command: rm -rf EndlessRecursion.* EndlessRecursion_*
+//
+// The evaluation of a recursion without an end stops at --evalRecursionLimit.
+//
+loadString("
+model EndlessRecursion
+  function one
+    input Real x;
+    output Real y;
+  algorithm
+    y := two(x);
+  end one;
+
+  function two
+    input Real x;
+    output Real y;
+  algorithm
+    y := one(x);
+  end two;
+
+  Real a = one(1.0);
+end EndlessRecursion;
+"); getErrorString();
+
+translateModel(EndlessRecursion); getErrorString();
+
+// Result:
+// true
+// ""
+// true
+// ""
+// endResult
