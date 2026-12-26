@@ -3489,6 +3489,10 @@ public
           Expression e1, e2;
           Operator op;
 
+        // an element of a matrix product needs rows and columns of the operands
+        case Expression.BINARY() guard Operator.reduction(exp.operator)
+        then Expression.applySubscripts(subs, exp);
+
         case Expression.BINARY() algorithm
           e1 := if Type.isArray(Expression.typeOf(exp.exp1)) then scalarizeElement(exp.exp1, subs) else exp.exp1;
           e2 := if Type.isArray(Expression.typeOf(exp.exp2)) then scalarizeElement(exp.exp2, subs) else exp.exp2;

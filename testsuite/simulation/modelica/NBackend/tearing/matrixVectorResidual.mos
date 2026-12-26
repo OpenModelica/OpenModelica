@@ -1,0 +1,50 @@
+// name:     matrixVectorResidual
+// keywords: NewBackend, tearing, matrix product, component array
+// status:   correct
+// teardown_command: rm -rf matrixVectorResidual matrixVectorResidual.exe matrixVectorResidual.libs matrixVectorResidual.log matrixVectorResidual.makefile matrixVectorResidual_* matrixVectorResidual.c matrixVectorResidual.o
+//
+// The residuals of v = L*der(i) in a component array need the rows of L.
+// Expected: the same values as with the old backend, i = {0.0479, 0.1677, 0.4312}.
+//
+
+loadString("
+model matrixVectorResidual
+  model T
+    parameter Real L[3, 3] = {{3, 1, 0.5}, {2, 3, 1}, {0.5, 1, 3}};
+    Real v[3];
+    Real i[3](each start = 0, each fixed = true);
+  equation
+    v = L*der(i);
+  end T;
+  T t[2];
+  Real u[2];
+equation
+  for j in 1:2 loop
+    for k in 1:3 loop
+      t[j].v[k] = u[j]*k - t[j].i[k];
+    end for;
+    u[j] + sin(u[j]) = time + t[j].v[1];
+  end for;
+end matrixVectorResidual;
+"); getErrorString();
+setCommandLineOptions("--newBackend"); getErrorString();
+simulate(matrixVectorResidual, tolerance = 1e-8); getErrorString();
+{val(t[1].v[1], 1), val(t[1].v[2], 1), val(t[1].v[3], 1)};
+{val(t[2].i[1], 1), val(t[2].i[2], 1), val(t[2].i[3], 1)};
+
+// Result:
+// true
+// ""
+// true
+// ""
+// record SimulationResult
+//     resultFile = "matrixVectorResidual_res.mat",
+//     simulationOptions = "startTime = 0.0, stopTime = 1.0, numberOfIntervals = 500, tolerance = 1e-8, method = 'auto', fileNamePrefix = 'matrixVectorResidual', options = '', outputFormat = 'mat', variableFilter = '.*', cflags = '', simflags = ''",
+//     messages = "LOG_SUCCESS       | info    | The initialization finished successfully without homotopy method.
+// LOG_SUCCESS       | info    | The simulation finished successfully.
+// "
+// end SimulationResult;
+// ""
+// {1.2120680821338907, 2.3522637071861805, 3.3487144180752635}
+// {0.04791487158790962, 0.16770220025741978, 0.43123444309013703}
+// endResult
