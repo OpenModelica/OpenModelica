@@ -1,0 +1,20 @@
+// name:     PackageOrderCase
+// keywords: package.order, case
+// status:   correct
+// depends:  PackageOrderCase
+//
+// The file name and the name in package.order only differ in the case. The class
+// is loaded once, also if the file system ignores the case, #15826.
+//
+
+loadFile("PackageOrderCase/package.mo"); getErrorString();
+getClassNames(PackageOrderCase, recursive=true, qualified=true); getErrorString();
+
+// Result:
+// true
+// "[flattening/modelica/mosfiles/PackageOrderCase/package.mo:2:1-3:21:writable] Warning: The package.order file contains a class LowerCase, which is expected to be stored in file LowerCase.mo, but seems to be named lowerCase.mo. Proceeding since only the case of the names are different.
+// [flattening/modelica/mosfiles/PackageOrderCase/lowerCase.mo:2:1-4:14:writable] Warning: Expected the package to have name lowerCase, but got LowerCase. Proceeding since only the case of the names are different.
+// "
+// {PackageOrderCase, PackageOrderCase.LowerCase}
+// ""
+// endResult
