@@ -838,6 +838,64 @@ static const char* overrideValue(const omc_init_bin *bin, hash_string_string *ov
   return value;
 }
 
+static modelica_boolean isAliasClass(const omc_init_bin_variable *v)
+{
+  return v->classType == OMC_INIT_BIN_REAL_ALIAS || v->classType == OMC_INIT_BIN_INTEGER_ALIAS ||
+         v->classType == OMC_INIT_BIN_BOOLEAN_ALIAS || v->classType == OMC_INIT_BIN_STRING_ALIAS;
+}
+
+/**
+ * @brief The start value of the target of a negated alias, or NULL.
+ */
+static const char* negatedStart(const omc_init_bin_variable *v, const char *value, char *buffer, size_t size)
+{
+  char *end;
+  double d;
+
+  if (v->baseType == OMC_INIT_BIN_BOOLEAN) {
+    return strcmp(value, "true") && strcmp(value, "1") ? "true" : "false";
+  }
+  d = strtod(value, &end);
+  while (isspace((unsigned char) *end)) end++;
+  if (end == value || *end) {
+    return NULL;
+  }
+  snprintf(buffer, size, "%.17g", -d);
+  return buffer;
+}
+
+/**
+ * @brief Move the overrides of alias variables to the variables they refer to.
+ *
+ * An alias variable has no start value of its own.
+ */
+static void moveAliasOverrides(const omc_init_bin *bin, hash_string_string **overrides, hash_string_long **uses)
+{
+  size_t i;
+  for (i = 0; i < bin->numVariables; i++) {
+    const omc_init_bin_variable *v = &bin->variables[i];
+    const char *value, *old;
+    char buffer[32];
+    if (!isAliasClass(v) || !(value = overrideValue(bin, *overrides, uses, v))) {
+      continue;
+    }
+    if (v->alias == OMC_INIT_BIN_NEGATED_ALIAS && !(value = negatedStart(v, value, buffer, sizeof(buffer)))) {
+      raiseStreamPrint(NULL, "Invalid value in override flag: %s=%s", v->name, findHashStringStringNull(*overrides, v->name));
+      return;
+    }
+    old = findHashStringStringNull(*overrides, v->aliasVariable);
+    if (old) {
+      hash_string_string *res;
+      warningStreamPrint(OMC_LOG_STDOUT, 0, "You are overriding variable: %s=%s again with %s=%s.", v->aliasVariable, old, v->name, findHashStringStringNull(*overrides, v->name));
+      HASH_FIND_STR(*overrides, v->aliasVariable, res);
+      free((void*) res->val);
+      res->val = omc_strdup(value);
+    } else {
+      addHashStringString(overrides, v->aliasVariable, value);
+    }
+  }
+}
+
 static void read_experiment(SIMULATION_INFO* simulationInfo, const omc_init_bin_experiment *de, modelica_boolean useFlags)
 {
   modelica_boolean reCalcStepSize = FALSE;
@@ -1331,10 +1389,15 @@ void read_input(MODEL_DATA* modelData, SIMULATION_INFO* simulationInfo, modelica
     simulationInfo->sensitivityMatrix = (modelica_real*) calloc(modelData->nSensitivityVars - modelData->nSensitivityParamVars, sizeof(modelica_real));
   }
 
+  if (overrides) {
+    moveAliasOverrides(&bin, &overrides, &overridesUses);
+    gCommandLineOverrides = overrides;
+  }
+
   for (i = 0; i < bin.numVariables; i++) {
     const omc_init_bin_variable *v = &bin.variables[i];
     size_t k = i - bin.classStart[v->classType];
-    const char *start = overrides && v->classType != OMC_INIT_BIN_REAL_SENSITIVITY ? overrideValue(&bin, overrides, &overridesUses, v) : NULL;
+    const char *start = overrides && v->classType != OMC_INIT_BIN_REAL_SENSITIVITY && !isAliasClass(v) ? overrideValue(&bin, overrides, &overridesUses, v) : NULL;
     switch (v->classType) {
       case OMC_INIT_BIN_REAL_STATE:
       case OMC_INIT_BIN_REAL_DERIVATIVE:

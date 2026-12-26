@@ -52,6 +52,7 @@ OpenIPSL_AC8B_total.mos \
 initial_equation.mos \
 InitialArrayEquationRows.mos \
 InitialBindingPriority.mos \
+OverrideAliasStart.mos \
 parameters.mos \
 parameterWithoutBinding.mos \
 pre1.mos \
