@@ -462,7 +462,7 @@ readFile("fmi_attributes_17.xml"); getErrorString();
 //     valueReference=\"8\"
 //     description=\"Connector of Real output signal\"
 //     >
-//     <Real/>
+//     <Real unit=\"V\"/>
 //   </ScalarVariable>
 //   <!-- Index of variable = \"46\" -->
 //   <ScalarVariable
