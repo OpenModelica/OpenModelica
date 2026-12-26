@@ -433,6 +433,7 @@ void PlotWindow::getStartStopTime(double &start, double &stop)
 void PlotWindow::setupToolbar(int toolbarIconSize)
 {
   QToolBar *toolBar = new QToolBar(this);
+  toolBar->setFloatable(false);
   setContextMenuPolicy(Qt::NoContextMenu);
   // if toolbarIconSize is not defined then its 0. In that case don't set the icon size.
   if (toolbarIconSize > 0) {
