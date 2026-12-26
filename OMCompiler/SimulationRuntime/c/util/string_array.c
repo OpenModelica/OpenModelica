@@ -635,7 +635,10 @@ void size_string_array(const string_array * a, integer_array* dest)
 modelica_string scalar_string_array(const string_array * a)
 {
     omc_check_return(base_array_ok(a), NULL);
-    omc_check_return(base_array_one_element_ok(a), NULL);
+    if (!base_array_one_element_ok(a)) {
+        raise_not_scalar_array(a);
+        return NULL;
+    }
 
     return string_get(*a, 0);
 }

@@ -790,6 +790,14 @@ pub(crate) fn dae_exp_call(call: &Ref<E>, ctx: &Context, pre: &mut W, d: &mut De
         }
         E::CALL { path, expLst, .. }
             if let Path::IDENT { name } = &**path
+                && name == "scalar"
+                && let Some([a]) = elems(expLst) =>
+        {
+            let arr = dae_exp_as_l_value(a, ctx, pre, d)?;
+            Ok(cat!("scalar_", exp_type_from_exp_array(a)?, "(&", &arr, ")"))
+        }
+        E::CALL { path, expLst, .. }
+            if let Path::IDENT { name } = &**path
                 && name == "transpose"
                 && let Some([a]) = elems(expLst) =>
         {

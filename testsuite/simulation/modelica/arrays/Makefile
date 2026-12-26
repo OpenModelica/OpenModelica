@@ -53,6 +53,7 @@ PolynomialEvaluator2.mos \
 PolynomialEvaluator3.mos \
 PolynomialEvaluatorA.mos \
 PolynomialEvaluatorB.mos \
+ScalarOfArray.mos \
 ParameterCallUnknownSize.mos \
 StringArrayLiteral.mos \
 ticket_5994.mos \

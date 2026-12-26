@@ -1001,6 +1001,13 @@ fn emit_string_variable(ctx: &mut FnCtx, e: &DAE::Exp) -> Result<bool> {
         {
             c_arrays::string_asub(ctx, exp, sub)?;
         }
+        DAE::Exp::CALL { path, expLst, .. } if matches!(&**path, Absyn::Path::IDENT { name } if name.as_str() == "scalar") =>
+        {
+            let argv: Vec<&metamodelica::Ref<DAE::Exp>> = (&**expLst).into_iter().collect();
+            if c_arrays::compile_builtin(ctx, "scalar", &argv)? != Some(SigTy::Str) {
+                return Err(STRING_NOT_LOWERED);
+            }
+        }
         // A String member of a record variable of a function.
         DAE::Exp::CREF { componentRef, .. } if ctx.native_fn.is_some() && c_records::is_member(ctx, componentRef) => {
             let (ptr, SigTy::Str) = c_records::member_value(ctx, componentRef)? else {
