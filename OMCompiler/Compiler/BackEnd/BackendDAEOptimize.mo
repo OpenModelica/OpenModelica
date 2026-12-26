@@ -556,17 +556,14 @@ end protectedParametersFinder;
 protected type IntArray = array<Integer>;
 
 public function removeEqualRHS "author: Frenkel TUD 2011-04
-  Detects equal expressions of the form a=<exp> and b=<exp> and substitutes
-  them to get speed up."
+  For each equation a=<exp>, replaces <exp> by a in all other equations."
   input BackendDAE.BackendDAE dae;
   output BackendDAE.BackendDAE odae;
 algorithm
-  odae := BackendDAEUtil.mapEqSystem(dae,removeEqualFunctionCallsWork);
+  odae := BackendDAEUtil.mapEqSystem(dae, removeEqualRHSWork);
 end removeEqualRHS;
 
-protected function removeEqualFunctionCallsWork "author: Frenkel TUD 2011-04
-  This function detects equal function calls of the form a=f(b) and c=f(b) in
-  BackendDAE.BackendDAE to get speed up."
+protected function removeEqualRHSWork "author: Frenkel TUD 2011-04"
   input BackendDAE.EqSystem isyst;
   input BackendDAE.Shared ishared;
   output BackendDAE.EqSystem osyst;
@@ -607,7 +604,7 @@ algorithm
         syst := BackendDAEUtil.updateAdjacencyMatrix(syst, BackendDAE.NORMAL(), NONE(), changed, isInitial);
       then (syst, ishared);
   end match;
-end removeEqualFunctionCallsWork;
+end removeEqualRHSWork;
 
 protected function removeEqualFunctionCallFinder "author: Frenkel TUD 2010-12"
   input Integer pos;
