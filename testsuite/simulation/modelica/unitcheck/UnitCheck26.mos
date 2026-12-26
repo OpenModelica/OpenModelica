@@ -1,0 +1,57 @@
+// name: UnitCheck26
+// keywords: unit, prefix
+// status: correct
+// cflags: --unitChecking
+//
+// The unit strings of calculated units. A prefix gets the exponent of its unit:
+// km3 is (km)^3.
+
+loadString("
+  model UnitCheck26
+    Real V(unit = \"V\") = 1;
+    Real l(unit = \"m\") = 2;
+    Real A(unit = \"mm2\") = 3;
+    Real rho(unit = \"kg/m3\") = 4;
+    Real c(unit = \"mol/l\") = 5;
+    Real v(unit = \"km/h\") = 6;
+    Real m(unit = \"kg\") = 7;
+    Real t(unit = \"s\") = 8;
+    Real p(unit = \"bar\") = 9;
+    Real Vl = V*l;
+    Real A_t = A/t;
+    Real rho2 = rho*rho;
+    Real c_t = c/t;
+    Real a = v/t \"0.277 m/s2: no prefix\";
+    Real m2 = m*m;
+    Real pl = p*l;
+    Real rho_g = 1e3*rho;
+  end UnitCheck26;
+"); getErrorString();
+
+instantiateModel(UnitCheck26); getErrorString();
+
+// Result:
+// true
+// ""
+// "class UnitCheck26
+//   Real V(unit = \"V\") = 1.0;
+//   Real l(unit = \"m\") = 2.0;
+//   Real A(unit = \"mm2\") = 3.0;
+//   Real rho(unit = \"kg/m3\") = 4.0;
+//   Real c(unit = \"mol/l\") = 5.0;
+//   Real v(unit = \"km/h\") = 6.0;
+//   Real m(unit = \"kg\") = 7.0;
+//   Real t(unit = \"s\") = 8.0;
+//   Real p(unit = \"bar\") = 9.0;
+//   Real Vl(unit = \"m3.s-3.A-1.kg\") = V * l;
+//   Real A_t(unit = \"mm2.s-1\") = A / t;
+//   Real rho2(unit = \"m-6.kg2\") = rho * rho;
+//   Real c_t(unit = \"kmol.m-3.s-1\") = c / t;
+//   Real a = v / t \"0.277 m/s2: no prefix\";
+//   Real m2(unit = \"kg2\") = m * m;
+//   Real pl = p * l;
+//   Real rho_g = 1000.0 * rho;
+// end UnitCheck26;
+// "
+// ""
+// endResult

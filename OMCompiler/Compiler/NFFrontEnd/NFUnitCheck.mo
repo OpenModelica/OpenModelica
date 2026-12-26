@@ -165,7 +165,7 @@ algorithm
 
       if Unit.isUnit(unit) then
         // Add the unit string to the variable's type attributes.
-        unit_str := Unit.unitString(unit, htU2S);
+        SOME(unit_str) := Unit.modelicaUnitString(unit, htU2S);
         binding := Binding.makeFlat(Expression.STRING(unit_str), Variability.CONSTANT, NFBinding.Source.GENERATED, var.info);
         var.typeAttributes := ("unit", binding) :: var.typeAttributes;
       end if;
@@ -774,11 +774,15 @@ function insertUnitString
   input Unit.StringToUnitTable htS2U;
   input Unit.UnitToStringTable htU2S;
 protected
+  Option<String> opt_str;
   String unit_str;
 algorithm
-  unit_str := Unit.unitString(unit, htU2S);
-  addUnit2HtS2U(unit_str, unit, htS2U);
-  addUnit2HtU2S(unit_str, unit, htU2S);
+  opt_str := Unit.modelicaUnitString(unit, htU2S);
+  if isSome(opt_str) then
+    SOME(unit_str) := opt_str;
+    addUnit2HtS2U(unit_str, unit, htS2U);
+    addUnit2HtU2S(unit_str, unit, htU2S);
+  end if;
 end insertUnitString;
 
 function getCallUnits
