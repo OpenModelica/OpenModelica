@@ -42,6 +42,6 @@ end FunctionalArg2;
 // end f2;
 //
 // class FunctionalArg2
-//   Real x = f1(f2, 1.0);
+//   Real x = f1(function f2(#(1.0)), 1.0);
 // end FunctionalArg2;
 // endResult

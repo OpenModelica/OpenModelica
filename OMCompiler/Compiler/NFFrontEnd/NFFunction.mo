@@ -161,6 +161,77 @@ uniontype Slot
     input Slot slot;
     output Boolean hasNode = InstNode.refEqual(node, slot.node);
   end hasNode;
+
+  function hasName
+    input Slot slot;
+    input String name;
+    output Boolean res = InstNode.name(slot.node) == name;
+  end hasName;
+
+  function isEmpty
+    input Slot slot;
+    output Boolean empty = isNone(slot.arg);
+  end isEmpty;
+
+  function isRequired
+    input Slot slot;
+    output Boolean required = isNone(slot.default);
+  end isRequired;
+
+  function isDefaultUsing
+    "Returns true if the argument is a default value that uses any of the nodes."
+    input Slot slot;
+    input list<InstNode> nodes;
+    output Boolean res;
+  algorithm
+    res := match slot
+      local
+        Expression exp;
+
+      case SLOT(arg = SOME(TypedArg.TYPED_ARG(value = exp)), evalStatus = SlotEvalStatus.EVALUATED)
+        then Expression.contains(exp, function isCrefOf(nodes = nodes));
+
+      else false;
+    end match;
+  end isDefaultUsing;
+
+  function isCrefOf
+    input Expression exp;
+    input list<InstNode> nodes;
+    output Boolean res;
+  algorithm
+    res := match exp
+      case Expression.CREF() guard ComponentRef.isCref(exp.cref)
+        then List.contains(nodes, ComponentRef.node(ComponentRef.last(exp.cref)), InstNode.refEqual);
+      else false;
+    end match;
+  end isCrefOf;
+
+  function fillWithInput
+    "Fills the slot with a reference to the given input."
+    input output Slot slot;
+    input InstNode node;
+  protected
+    Type ty = InstNode.getType(node);
+  algorithm
+    slot.arg := SOME(TypedArg.TYPED_ARG(NONE(), Expression.fromCref(ComponentRef.fromOwnedNode(node, ty)),
+      ty, Variability.CONTINUOUS, Purity.PURE));
+  end fillWithInput;
+
+  function bindArg
+    "Names the default value of the slot, and replaces the inputs in it with
+     their arguments."
+    input output Slot slot;
+    input array<Slot> args;
+    input SourceInfo info;
+  protected
+    TypedArg arg;
+  algorithm
+    SOME(arg) := slot.arg;
+    arg.name := SOME(name(slot));
+    arg.value := Function.evaluateSlotExp(arg.value, args, NFInstContext.FUNCTION, info);
+    slot.arg := SOME(arg);
+  end bindArg;
 end Slot;
 
 public
@@ -2015,6 +2086,194 @@ uniontype Function
     arg_names := listReverseInPlace(arg_names);
     outExp := Expression.PARTIAL_FUNCTION_APPLICATION(fnRef, args, arg_names, fn_ty);
   end makePartialApplicationFromSlots;
+
+  function applyDefaultArgs
+    "Gives the slots that the caller of a functional argument doesn't know their
+     default values. Fails if a slot has no default value, or for a function
+     variable."
+    input output Expression fnExp;
+    input list<Slot> defaultSlots;
+  protected
+    ComponentRef fn_ref;
+    Function fn;
+    list<Expression> args;
+    list<String> arg_names;
+    array<Slot> slots, default_slots;
+    SourceInfo info;
+  algorithm
+    (fn_ref, args, arg_names) := match fnExp
+      case Expression.CREF() then (fnExp.cref, {}, {});
+      case Expression.PARTIAL_FUNCTION_APPLICATION() then (fnExp.fn, fnExp.args, fnExp.argNames);
+    end match;
+
+    // Partial applications of function variables are not supported.
+    false := InstNode.isComponent(ComponentRef.node(fn_ref)) or List.any(defaultSlots, Slot.isRequired);
+    fn :: _ := typeRefCache(fn_ref);
+    info := InstNode.info(InstNode.fromHandle(fn.node));
+    slots := fillPartialSlots(args, arg_names, fn, info);
+    default_slots := fillDefaultSlots(fn, defaultSlots, list(slot.node for slot in fn.slots), info);
+
+    if Array.any(default_slots, function Slot.isDefaultUsing(
+        nodes = list(slot.node for slot guard Slot.isEmpty(slot) in arrayList(slots)))) then
+      // The values are different in each call.
+      fn := makeDefaultArgsFunction(fn, defaultSlots, info);
+      fn_ref := match fn_ref
+        case ComponentRef.CREF()
+          then ComponentRef.CREF(fn.node, {}, Type.FUNCTION(fn, NFType.FunctionType.FUNCTION_REFERENCE),
+            fn_ref.origin, fn_ref.restCref);
+      end match;
+      slots := fillPartialSlots(args, arg_names, fn, info);
+    else
+      for slot in defaultSlots loop
+        arrayUpdate(slots, slot.index, Slot.bindArg(default_slots[slot.index], slots, info));
+      end for;
+    end if;
+
+    if Array.all(slots, Slot.isEmpty) then
+      fnExp := Expression.CREF(ComponentRef.nodeType(fn_ref), fn_ref);
+    else
+      fnExp := makePartialApplicationFromSlots(slots, fn, fn_ref, info);
+    end if;
+  end applyDefaultArgs;
+
+  function fillPartialSlots
+    "Fills the slots of a function with the arguments of a partial application."
+    input list<Expression> args;
+    input list<String> argNames;
+    input Function fn;
+    input SourceInfo info;
+    output array<Slot> slots = listArray(fn.slots);
+  protected
+    list<String> arg_names = argNames;
+    String arg_name;
+    Expression arg_exp;
+  algorithm
+    for arg in args loop
+      arg_name :: arg_names := arg_names;
+      arg_exp := Expression.unbox(arg);
+      (slots, true) := fillNamedArg(TypedArg.TYPED_ARG(SOME(arg_name), arg_exp, Expression.typeOf(arg_exp),
+        Expression.variability(arg_exp), Expression.purity(arg_exp)), slots, fn, info);
+    end for;
+  end fillPartialSlots;
+
+  function fillDefaultSlots
+    "Fills the given slots with their default values, and the others with
+     references to the given inputs."
+    input Function fn;
+    input list<Slot> defaultSlots;
+    input list<InstNode> inputs;
+    input SourceInfo info;
+    output array<Slot> slots = listArray(fn.slots);
+  protected
+    list<InstNode> nodes = inputs;
+    InstNode node;
+  algorithm
+    for slot in fn.slots loop
+      node :: nodes := nodes;
+
+      if not List.any(defaultSlots, function Slot.hasNode(node = slot.node)) then
+        arrayUpdate(slots, slot.index, Slot.fillWithInput(slot, node));
+      end if;
+    end for;
+
+    for slot in defaultSlots loop
+      fillDefaultSlot(slots[slot.index], slots, NFInstContext.FUNCTION, info);
+    end for;
+  end fillDefaultSlots;
+
+  function makeDefaultArgsFunction
+    "Makes a function without the given inputs. It calls the original function
+     with their default values, which can depend on the other inputs."
+    input Function fn;
+    input list<Slot> defaultSlots;
+    input SourceInfo info;
+    output Function outFn = fn;
+  protected
+    InstNode node;
+    list<InstNode> inputs, outputs;
+    list<Expression> args = {};
+    array<Slot> slots;
+    TypedArg ty_arg;
+    Expression exp;
+    MatchKind mk;
+    Purity purity = if isImpure(fn) then Purity.IMPURE else Purity.PURE;
+    String name;
+    DAE.FunctionAttributes attr = fn.attributes;
+    DAE.ElementSource source = ElementSource.createElementSource(info);
+    Statement stmt;
+    Class cls;
+  algorithm
+    inputs := list(removeParamBinding(slot.node) for slot in fn.slots);
+    slots := fillDefaultSlots(fn, defaultSlots, inputs, info);
+    inputs := list(n for n guard not List.any(defaultSlots, function Slot.hasName(name = InstNode.name(n))) in inputs);
+
+    for slot in arrayList(slots) loop
+      SOME(ty_arg) := slot.arg;
+      (exp, _, mk) := TypeCheck.matchTypes(ty_arg.ty, InstNode.getType(slot.node), ty_arg.value, NFTypeCheck.ALLOW_UNKNOWN);
+      true := TypeCheck.isCompatibleMatch(mk);
+      args := exp :: args;
+    end for;
+
+    if List.any(args, function Expression.contains(func = Expression.isImpureCall)) then
+      purity := Purity.IMPURE;
+    end if;
+
+    outputs := list(replaceParamDims(removeParamBinding(InstNode.fromHandle(o)), slots, info) for o in fn.outputs);
+    exp := Expression.CALL(Call.makeTypedCall(fn, listReverseInPlace(args), Variability.CONTINUOUS, purity));
+
+    if listEmpty(outputs) then
+      stmt := Statement.NORETCALL(exp, source);
+    else
+      stmt := Statement.ASSIGNMENT(
+        Expression.makeTuple(list(Expression.fromCref(ComponentRef.fromOwnedNode(o, InstNode.getType(o))) for o in outputs)),
+        exp, fn.returnType, source);
+    end if;
+
+    name := AbsynUtil.pathLastIdent(fn.path) + "$default" + stringDelimitList(list(String(slot.index) for slot in defaultSlots), "_");
+    node := InstNode.rename(name, InstNode.fromHandle(fn.node));
+    node := InstNode.setDefinition(SCode.Element.CLASS(name, SCode.defaultPrefixes, SCode.Encapsulated.NOT_ENCAPSULATED(),
+      SCode.Partial.NOT_PARTIAL(), SCode.Restriction.R_FUNCTION(SCode.FunctionRestriction.FR_NORMAL_FUNCTION(
+        if purity == Purity.IMPURE then Absyn.FunctionPurity.IMPURE() else Absyn.FunctionPurity.PURE())),
+      SCode.ClassDef.PARTS({}, {}, {}, {}, {}, {}, {}, NONE()), SCode.noComment, info), node);
+
+    cls := Class.INSTANCED_CLASS(Type.UNKNOWN(),
+      ClassTree.appendComponentsToFlatTree(listAppend(inputs, outputs), NFClassTree.EMPTY_FLAT),
+      Sections.EMPTY(), NFClass.DEFAULT_PREFIXES, Restriction.FUNCTION());
+    node := InstNode.replaceClass(cls, node);
+    cls := Class.setSections(Sections.new({}, {},
+      {Algorithm.ALGORITHM({stmt}, {}, {}, NONE(), InstNode.identityCell(node), source)}, {}), cls);
+    node := InstNode.newFuncCache(node, CachedData.NO_CACHE());
+    node := InstNode.updateClass(cls, node);
+
+    attr.inline := DAE.InlineType.DEFAULT_INLINE();
+    attr.purity := if purity == Purity.IMPURE then DAE.Purity.IMPURE else DAE.Purity.PURE;
+    outFn := FUNCTION(AbsynUtil.pathSetLastIdent(fn.path, name), NodeHandle.VALUE(node), inputs,
+      list(NodeHandle.VALUE(o) for o in outputs), {}, NONE(), makeSlots(inputs), fn.returnType, attr, {}, {},
+      listArray({}), Pointer.create(FunctionStatus.INITIAL), Pointer.create(0), Pointer.create(DAE.SideEffects.UNKNOWN));
+    outFn.returnType := makeReturnType(outFn);
+    InstNode.setFuncCache(node, CachedData.FUNCTION({outFn}, true, false));
+  end makeDefaultArgsFunction;
+
+  function removeParamBinding
+    input output InstNode node;
+  algorithm
+    node := InstNode.replaceComponent(
+      Component.setBinding(NFBinding.EMPTY_BINDING, InstNode.component(node)), node);
+  end removeParamBinding;
+
+  function replaceParamDims
+    "Replaces the references to inputs in the dimensions of a parameter with the
+     values of the slots."
+    input output InstNode node;
+    input array<Slot> slots;
+    input SourceInfo info;
+  protected
+    Component comp = InstNode.component(node);
+  algorithm
+    comp := Component.setType(Type.mapDims(Component.getType(comp), function Dimension.mapExp(
+      func = function evaluateSlotExp(slots = slots, context = NFInstContext.FUNCTION, info = info))), comp);
+    node := InstNode.replaceComponent(comp, node);
+  end replaceParamDims;
 
   function isBuiltin
     input Function fn;
