@@ -84,39 +84,27 @@ pub(crate) fn convert_lines(text: &str, name: &str) -> String {
 /// marker line, returning `(file, lineStart)`. The file has a
 /// drive letter on Windows. The numbers may be empty.
 fn modelica_line_marker(line: &str) -> Option<(&str, u64)> {
-    fn split_digits(s: &str) -> (&str, &str) {
-        let end = s.bytes().take_while(u8::is_ascii_digit).count();
-        s.split_at(end)
+    fn rsplit_digits(s: &str, sep: char) -> Option<(&str, &str)> {
+        let (head, digits) = s.rsplit_once(sep)?;
+        digits.bytes().all(|b| b.is_ascii_digit()).then_some((head, digits))
     }
     let s = line.trim_start_matches(' ');
     let s = s.strip_prefix("/*#modelicaLine ")?;
     let s = s.get(1..)?;
-    let (file, s) = if cfg!(windows) {
-        let drive_end = s.char_indices().nth(1).map(|(i, _)| i)?;
-        let rest = s.get(drive_end..)?;
-        if !rest.starts_with(":/") {
+    let s = s.strip_suffix("*/")?;
+    let s = &s[..s.char_indices().next_back()?.0];
+    // The location suffix is matched from the right so that the file
+    // may itself contain colons.
+    let (s, _) = rsplit_digits(s, ':')?;
+    let (s, _) = rsplit_digits(s, '-')?;
+    let (s, _) = rsplit_digits(s, ':')?;
+    let (file, line_digits) = rsplit_digits(s, ':')?;
+    let line_no = line_digits.parse::<u64>().unwrap_or(0);
+    if cfg!(windows) {
+        let drive_end = file.char_indices().nth(1).map(|(i, _)| i)?;
+        if !file[drive_end..].starts_with(":/") {
             return None;
         }
-        let after_colon = drive_end + 1;
-        let path_len = s[after_colon..].find(':')?;
-        s.split_at(after_colon + path_len)
-    } else {
-        let path_len = s.find(':')?;
-        s.split_at(path_len)
-    };
-    let s = s.strip_prefix(':')?;
-    let (line_digits, s) = split_digits(s);
-    let line_no = line_digits.parse::<u64>().unwrap_or(0);
-    let s = s.strip_prefix(':')?;
-    let (_, s) = split_digits(s);
-    let s = s.strip_prefix('-')?;
-    let (_, s) = split_digits(s);
-    let s = s.strip_prefix(':')?;
-    let (_, s) = split_digits(s);
-    let mut chars = s.chars();
-    chars.next()?;
-    if chars.as_str() != "*/" {
-        return None;
     }
     Some((file, line_no))
 }
