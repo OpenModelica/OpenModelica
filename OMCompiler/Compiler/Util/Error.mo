@@ -257,6 +257,8 @@ public constant ErrorTypes.Message ERROR_FLATTENING = ErrorTypes.MESSAGE(89, Err
   "Error occurred while flattening model %s");
 public constant ErrorTypes.Message DUPLICATE_ELEMENTS_NOT_IDENTICAL = ErrorTypes.MESSAGE(90, ErrorTypes.TRANSLATION(), ErrorTypes.ERROR(),
   "Duplicate elements (due to inherited elements) not identical:\n  first element is:  %s\n  second element is: %s");
+public constant ErrorTypes.Message DUPLICATE_ELEMENTS_IGNORED = ErrorTypes.MESSAGE(643, ErrorTypes.TRANSLATION(), ErrorTypes.WARNING(),
+  "Duplicate elements (due to inherited elements) must be identical. Only the first one is used:\n  first element is:  %s\n  second element is: %s");
 public constant ErrorTypes.Message PACKAGE_VARIABLE_NOT_CONSTANT = ErrorTypes.MESSAGE(91, ErrorTypes.TRANSLATION(), ErrorTypes.ERROR(),
   "Variable %s in package %s is not constant.");
 public constant ErrorTypes.Message RECURSIVE_DEFINITION = ErrorTypes.MESSAGE(92, ErrorTypes.TRANSLATION(), ErrorTypes.ERROR(),
