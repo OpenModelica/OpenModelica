@@ -571,6 +571,10 @@ mod matchmaker {
 
     fn old_cheap(col_ptrs: &[i32], col_ids: &[i32], r#match: &mut [i32], row_match: &mut [i32], n: i32, _m: i32) {
         for i in 0..n as usize {
+            // index reduction starts from the previous matching
+            if r#match[i] != -1 {
+                continue;
+            }
             let s_ptr = col_ptrs[i];
             let e_ptr = col_ptrs[i + 1];
             for ptr in s_ptr..e_ptr {
@@ -981,8 +985,20 @@ mod matchmaker {
         // into the same pool (-1 = null). Sentinels are appended below.
         let mut degree = vec![0i32; n_us + m_us];
         let mut id = vec![0i32; n_us + m_us];
+        // only nodes without a match count, index reduction starts from the previous matching
+        let free = |ids: &[i32], partner: &[i32], matched: i32| -> i32 {
+            if matched != -1 {
+                0
+            } else {
+                ids.iter().filter(|&&k| partner[k as usize] == -1).count() as i32
+            }
+        };
         for i in 0..n_us {
-            let deg = col_ptrs[i + 1] - col_ptrs[i];
+            let deg = free(
+                &col_ids[col_ptrs[i] as usize..col_ptrs[i + 1] as usize],
+                row_match,
+                r#match[i],
+            );
             degree[i] = deg;
             id[i] = i as i32;
             if deg > maxdeg {
@@ -990,7 +1006,11 @@ mod matchmaker {
             }
         }
         for i in 0..m_us {
-            let deg = row_ptrs[i + 1] - row_ptrs[i];
+            let deg = free(
+                &row_ids[row_ptrs[i] as usize..row_ptrs[i + 1] as usize],
+                r#match,
+                row_match[i],
+            );
             degree[n_us + i] = deg;
             id[n_us + i] = (i + n_us) as i32;
             if deg > maxdeg {
