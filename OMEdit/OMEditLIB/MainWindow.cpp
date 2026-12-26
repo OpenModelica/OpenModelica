@@ -3696,10 +3696,22 @@ void MainWindow::importNgspiceNetlist()
   hideProgressBar();
 }
 
+/*!
+ * \brief MainWindow::getModelWidgetToExport
+ * Returns the model of the diagram window in the plotting perspective, otherwise the current model.
+ */
+ModelWidget* MainWindow::getModelWidgetToExport()
+{
+  if (isPlottingPerspectiveActive()) {
+    DiagramWindow *pDiagramWindow = mpPlotWindowContainer->getDiagramWindow();
+    return pDiagramWindow ? pDiagramWindow->getModelWidget() : nullptr;
+  }
+  return mpModelWidgetContainer->getCurrentModelWidget();
+}
+
 bool MainWindow::checkModelActiveExportModelAsImage()
 {
-  ModelWidget *pModelWidget = mpModelWidgetContainer->getCurrentModelWidget();
-  if (!pModelWidget) {
+  if (!getModelWidgetToExport()) {
     MessagesWidget::instance()->addGUIMessage(MessageItem(MessageItem::Modelica, GUIMessages::getMessage(GUIMessages::NO_MODELICA_CLASS_OPEN)
                                                 .arg(tr("exporting to Image")), Helper::scriptingKind, Helper::notificationLevel));
     return false;
@@ -3713,7 +3725,7 @@ void MainWindow::exportModelAsImage()
   if (!checkModelActiveExportModelAsImage()) {
     return;
   }
-  ModelWidget *pModelWidget = mpModelWidgetContainer->getCurrentModelWidget();
+  ModelWidget *pModelWidget = getModelWidgetToExport();
   LibraryTreeItem *pLibraryTreeItem = pModelWidget->getLibraryTreeItem();
   QString fileName;
   fileName = StringHandler::getSaveFileName(this, QString("%1 - %2").arg(Helper::applicationName, Helper::exportAsImage),
@@ -3736,7 +3748,7 @@ QImage MainWindow::exportModelAsImage(QString fileName, bool drawExtents, ViewSe
      if (!checkModelActiveExportModelAsImage()) {
        return QImage();
      }
-     pModelWidget = mpModelWidgetContainer->getCurrentModelWidget();
+     pModelWidget = getModelWidgetToExport();
   }
   LibraryTreeItem *pLibraryTreeItem = pModelWidget->getLibraryTreeItem();
   // show the progressbar and set the message in status bar
