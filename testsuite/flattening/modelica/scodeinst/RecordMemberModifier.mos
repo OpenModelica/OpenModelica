@@ -1,0 +1,92 @@
+// name: RecordMemberModifier
+// keywords: record, modifier, binding
+// status: correct
+//
+// MLS 3.7, section 7.2.3: it is an error if the value for a simple component
+// would override part of the value of a non-simple component.
+//
+
+loadString("
+package RecordMemberModifier
+  record R
+    Real x;
+    Real y = 3;
+  end R;
+
+  record S
+    R r;
+    Real z;
+  end S;
+
+  model Value
+    parameter R r = R(1, 2);
+    parameter S s = S(R(1, 2), 3);
+    parameter R a[2] = {R(1, 2), R(3, 4)};
+  end Value;
+
+  model Component
+    Value v(r(x = 4));
+  end Component;
+
+  model Extends
+    extends Value(r(y = 4));
+  end Extends;
+
+  model Nested
+    Value v(s(r(x = 4)));
+  end Nested;
+
+  model Array
+    Value v(a(each x = 4));
+  end Array;
+
+  model NoValue
+    parameter R r(x = 1, y = 2);
+  end NoValue;
+
+  model Good
+    Value v(r(x(min = 0, start = 4)), s = S(R(5, 6), 7));
+    NoValue n1(r = R(5, 6));
+    NoValue n2(r(x = 5));
+  end Good;
+end RecordMemberModifier;
+"); getErrorString();
+instantiateModel(RecordMemberModifier.Component); getErrorString();
+instantiateModel(RecordMemberModifier.Extends); getErrorString();
+instantiateModel(RecordMemberModifier.Nested); getErrorString();
+instantiateModel(RecordMemberModifier.Array); getErrorString();
+instantiateModel(RecordMemberModifier.Good); getErrorString();
+
+// Result:
+// true
+// ""
+// ""
+// "[<interactive>:20:15-20:20:writable] Error: Cannot use the modifier x= 4, because the record r already has a value.
+// "
+// ""
+// "[<interactive>:24:21-24:26:writable] Error: Cannot use the modifier y= 4, because the record r already has a value.
+// "
+// ""
+// "[<interactive>:28:17-28:22:writable] Error: Cannot use the modifier x= 4, because the record r already has a value.
+// "
+// ""
+// "[<interactive>:32:20-32:25:writable] Error: Cannot use the modifier x= 4, because the record a already has a value.
+// "
+// "class RecordMemberModifier.Good
+//   parameter Real v.r.x(min = 0.0, start = 4.0) = 1.0;
+//   parameter Real v.r.y = 2.0;
+//   parameter Real v.s.r.x = 5.0;
+//   parameter Real v.s.r.y = 6.0;
+//   parameter Real v.s.z = 7.0;
+//   parameter Real v.a[1].x = 1.0;
+//   parameter Real v.a[1].y = 2.0;
+//   parameter Real v.a[2].x = 3.0;
+//   parameter Real v.a[2].y = 4.0;
+//   parameter Real n1.r.x = 5.0;
+//   parameter Real n1.r.y = 6.0;
+//   parameter Real n2.r.x = 5.0;
+//   parameter Real n2.r.y = 2.0;
+// end RecordMemberModifier.Good;
+// "
+// ""
+// endResult

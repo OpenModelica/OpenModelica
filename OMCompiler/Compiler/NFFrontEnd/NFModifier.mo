@@ -407,7 +407,7 @@ public
   algorithm
     mergedMod := match(outerMod, innerMod)
       local
-        ModTable.Tree submods;
+        ModTable.Tree submods, inner_submods;
         Binding binding;
         Option<String> cmt;
 
@@ -419,9 +419,21 @@ public
       case (MODIFIER(), MODIFIER())
         algorithm
           checkFinalOverride(innerMod.finalPrefix, outerMod, innerMod.info);
-          binding := if Binding.isBound(outerMod.binding) then
-            outerMod.binding else innerMod.binding;
-          submods := ModTable.join(innerMod.subModifiers, outerMod.subModifiers, merge);
+          submods := outerMod.subModifiers;
+          inner_submods := innerMod.subModifiers;
+
+          if Binding.isBound(outerMod.binding) then
+            binding := outerMod.binding;
+            inner_submods := ModTable.map(inner_submods, function markMember(isMember = false));
+          else
+            binding := innerMod.binding;
+
+            if Binding.isBound(binding) then
+              submods := ModTable.map(submods, function markMember(isMember = true));
+            end if;
+          end if;
+
+          submods := ModTable.join(inner_submods, submods, merge);
           cmt := if isSome(outerMod.comment) then outerMod.comment else innerMod.comment;
         then
           MODIFIER(outerMod.name, outerMod.finalPrefix, outerMod.eachPrefix, binding, submods, cmt, outerMod.info);
@@ -457,6 +469,33 @@ public
 
     end match;
   end merge;
+
+  function markMember
+    "Marks modifiers that would change a part of a value, which is not allowed
+     (MLS 3.7 section 7.2.3). The error is given when a member is instantiated,
+     since attributes are allowed."
+    input String name;
+    input output Modifier mod;
+    input Boolean isMember;
+  algorithm
+    () := match mod
+      case MODIFIER()
+        algorithm
+          if Binding.isBound(mod.binding) then
+            if isMember then
+              mod.binding := Binding.setSource(NFBinding.Source.MEMBER, mod.binding);
+            elseif Binding.source(mod.binding) == NFBinding.Source.MEMBER then
+              mod.binding := Binding.setSource(NFBinding.Source.MODIFIER, mod.binding);
+            end if;
+          end if;
+
+          mod.subModifiers := ModTable.map(mod.subModifiers, function markMember(isMember = isMember));
+        then
+          ();
+
+      else ();
+    end match;
+  end markMember;
 
   function propagate
     "Adds subscript placeholders to a modifier to simulate it being split when
