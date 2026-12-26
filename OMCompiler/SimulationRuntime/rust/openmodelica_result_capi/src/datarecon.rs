@@ -119,7 +119,7 @@ struct CModel<'a> {
 impl Model for CModel<'_> {
     fn solve(&mut self, measured: &[f64]) -> ModelResult<()> {
         match unsafe { (self.c.solve)(self.c.model, measured.as_ptr(), measured.len()) } {
-            0 => Err("an equation or an assertion failed"),
+            0 => Err("assertion failed"),
             _ => Ok(()),
         }
     }

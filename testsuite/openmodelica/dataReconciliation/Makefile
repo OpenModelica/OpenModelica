@@ -68,6 +68,7 @@ TSP_DataReconciliationSimpleTests.Models.Splitter.TSP_Splitter8.mos \
 TSP_DataReconciliationSimpleTests.Models.Splitter.TSP_Splitter_DR.mos \
 TSP_DataReconciliationSimpleTests.Models.StructuralAnalysis.PressureLoss_DR.mos \
 TSP_DataReconciliationSimpleTests.Models.StructuralAnalysis.PressureLoss_DR_WithHARE.mos \
+EvaluationError.mos \
 TSP_DataReconciliationSimpleTests.Models.StructuralAnalysis.SG_DR.mos \
 TSP_DataReconciliationSimpleTests.Models.StructuralAnalysis.SG_DR_WithHARE.mos \
 UncertainAliasSimulation.mos
