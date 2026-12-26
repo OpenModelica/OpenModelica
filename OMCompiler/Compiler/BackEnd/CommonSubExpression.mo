@@ -251,14 +251,16 @@ algorithm
 end wrapFunctionCalls;
 
 protected function VarToGlobalKnownVarHT
-" Adds all globalKnownVars with bindExp to globalKnownVarHT except inputs and nonfixed parameters"
+" Adds all globalKnownVars with bindExp to globalKnownVarHT except inputs and those that the initial system computes"
   input BackendDAE.Var inVar;
   input HashSet.HashSet inGlobalKnownVarHT;
   output BackendDAE.Var outVar = inVar;
   output HashSet.HashSet outGlobalKnownVarHT = inGlobalKnownVarHT;
 algorithm
   // To-Do: Move inputs to localKnownVars
-  if not BackendVariable.isInput(inVar) and not (BackendVariable.isParam(inVar) and not BackendVariable.varFixed(inVar)) and isSome(inVar.bindExp) then
+  if not BackendVariable.isInput(inVar) and
+     not ((BackendVariable.isParam(inVar) or BackendVariable.isVarAlg(inVar)) and not BackendVariable.varFixed(inVar)) and
+     isSome(inVar.bindExp) then
     outGlobalKnownVarHT := BaseHashSet.add(BackendVariable.varCref(inVar), inGlobalKnownVarHT);
   end if;
 end VarToGlobalKnownVarHT;
