@@ -2403,7 +2403,8 @@ algorithm
     extra := extra + " \"-DMODELICA_UTILITIES_INCLUDE_DIR=" +
              Settings.getInstallationDirectoryPath() + "/include/omc/c\"";
     // -S/-B and `cmake --install` need a newer CMake than RHEL 8's 3.11.
-    cmd := "cmake -DCMAKE_BUILD_TYPE=Release \"-DCMAKE_INSTALL_PREFIX=" +
+    // CMake 4 refuses projects for CMake < 3.5 without this policy version.
+    cmd := "cmake -DCMAKE_BUILD_TYPE=Release -DCMAKE_POLICY_VERSION_MINIMUM=3.5 \"-DCMAKE_INSTALL_PREFIX=" +
            libdir + "\" -DCMAKE_INSTALL_LIBDIR=." + extra + " \"" + cmakeSourceDir +
            "\" && cmake --build . && cmake --build . --target install";
   else
