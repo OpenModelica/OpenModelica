@@ -8345,6 +8345,13 @@ Impostare l&apos;eseguibile Python in cui è installato omuq in Strumenti &gt; O
     </message>
 </context>
 <context>
+    <name>OutputPlainTextEdit</name>
+    <message>
+        <source>Wrap Lines</source>
+        <translation type="unfinished"></translation>
+    </message>
+</context>
+<context>
     <name>Parameter</name>
     <message>
         <source>Edit</source>

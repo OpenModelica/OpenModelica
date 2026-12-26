@@ -68,6 +68,8 @@ public:
    */
   void appendOutput(const QString &output, const QTextCharFormat &format = QTextCharFormat());
   void setUseTimer(bool useTimer) {mUseTimer = useTimer;}
+protected:
+  virtual void contextMenuEvent(QContextMenuEvent *pEvent) override;
 private:
   QTextCursor mTextCursor;
   QVector<QPair<QString, QTextCharFormat>> mQueuedOutput;
