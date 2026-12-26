@@ -1,0 +1,77 @@
+// name:     SimulationFlagsAnnotation
+// keywords: simulate, simflags, __OpenModelica_simulationFlags, #7861
+// status:   correct
+// teardown_command: rm -rf FlagsOfModel* output.log
+//
+// The flags of the annotation are used together with simflags. simflags wins
+// if both have the same flag.
+//
+
+loadString("
+model FlagsOfModel
+  Real x(start = 1, fixed = true);
+equation
+  der(x) = -x;
+  annotation(__OpenModelica_simulationFlags(s = \"euler\", lv = \"LOG_STATS\"));
+end FlagsOfModel;
+"); getErrorString();
+
+echo(false);
+r := simulate(FlagsOfModel, simflags="-noEventEmit");
+msg := r.messages;
+echo(true);
+print("simflags without a flag of the annotation\n");
+regexBool(msg, "solver: euler");
+getErrorString();
+
+echo(false);
+r := simulate(FlagsOfModel, simflags="-s=cvode");
+msg := r.messages;
+echo(true);
+print("the annotation has another solver\n");
+regexBool(msg, "solver: cvode");
+getErrorString();
+
+echo(false);
+r := simulate(FlagsOfModel, simflags="-lv=LOG_SOLVER");
+msg := r.messages;
+echo(true);
+print("the annotation has other streams\n");
+regexBool(msg, "LOG_STATS");
+getErrorString();
+
+setCommandLineOptions("--ignoreSimulationFlagsAnnotation"); getErrorString();
+echo(false);
+r := simulate(FlagsOfModel, simflags="-noEventEmit");
+msg := r.messages;
+echo(true);
+print("the annotation is ignored\n");
+regexBool(msg, "LOG_STATS");
+getErrorString();
+
+// Result:
+// true
+// ""
+// true
+// simflags without a flag of the annotation
+//
+// true
+// ""
+// true
+// the annotation has another solver
+//
+// true
+// ""
+// true
+// the annotation has other streams
+//
+// true
+// ""
+// true
+// ""
+// true
+// the annotation is ignored
+//
+// false
+// ""
+// endResult

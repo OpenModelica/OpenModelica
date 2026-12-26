@@ -212,6 +212,7 @@ setSourceFileMergeAST.mos \
 showDoc.mos \
 showStructuralAnnotations.mos \
 SimulateFlag1.mo \
+SimulationFlagsAnnotation.mos \
 StateMachine.mos \
 StoreAST.mos \
 strings.mos  \
