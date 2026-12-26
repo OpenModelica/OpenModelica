@@ -1,0 +1,68 @@
+// name:     ArrayOutputsInLoop
+// keywords: algorithm, external function, array output, algebraic loop, #7743
+// status:   correct
+// teardown_command: rm -rf CoSimBlock* output.log
+//
+// An algorithm calls an external function with an array output. The algorithm
+// is in an algebraic loop (over u), the elements of the array are discrete.
+//
+
+loadString("
+package CoSimBlock
+  impure function step
+    input Real delta[2];
+    input Integer counter;
+    output Real vars[20];
+    output Real t;
+  external \"C\" step_(vars, delta, t, counter) annotation(Include=\"
+#include <stddef.h>
+static void step_(double *v, const double *d, double *t, int c)
+{
+  for (int i = 0; i < 20; i++) v[i] = 2.1 + i;
+  *t = 0.1*c;
+}\");
+  end step;
+
+  model S
+    Real delta[2](start = {0, 0});
+    Real t(start = 0);
+    Integer counter(start = 0);
+    Real u[2];
+    Real y[20];
+  initial algorithm
+    (y[:], t) := step(delta, counter);
+  algorithm
+    delta[:] := u[:];
+    when sample(0, 0.1) then
+      counter := counter + 1;
+      (y[:], t) := step(delta, counter);
+    end when;
+  end S;
+
+  model M
+    S s;
+  equation
+    s.u[1] = s.y[1] + s.y[2];
+    s.u[2] = 0;
+  end M;
+end CoSimBlock;
+"); getErrorString();
+simulate(CoSimBlock.M); getErrorString();
+{val(s.y[3], 0.55), val(s.y[20], 0.55), val(s.u[1], 0.55), val(s.delta[1], 0.55), val(s.t, 0.55)};
+
+// Result:
+// true
+// ""
+// record SimulationResult
+//     resultFile = "CoSimBlock.M_res.mat",
+//     simulationOptions = "startTime = 0.0, stopTime = 1.0, numberOfIntervals = 500, tolerance = 1e-6, method = 'auto', fileNamePrefix = 'CoSimBlock.M', options = '', outputFormat = 'mat', variableFilter = '.*', cflags = '', simflags = ''",
+//     messages = "LOG_SUCCESS       | info    | The initialization finished successfully without homotopy method.
+// LOG_SUCCESS       | info    | The simulation finished successfully.
+// "
+// end SimulationResult;
+// "Warning: There are discrete tearing variables because otherwise the system could not have been torn (unsolvables). This may lead to problems during simulation.
+// Warning: The tearing heuristic was not able to avoid discrete iteration variables because otherwise the system could not have been torn. This may lead to problems during simulation.
+// Warning: The initial conditions are not fully specified. For more information set -d=initialization. In OMEdit Tools->Options->Simulation->Show additional information from the initialization process, in OMNotebook call setCommandLineOptions(\"-d=initialization\").
+// "
+// {4.1, 21.1, 5.2, 5.2, 0.6000000000000001}
+// endResult

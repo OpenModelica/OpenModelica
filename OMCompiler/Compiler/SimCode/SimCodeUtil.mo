@@ -3587,6 +3587,8 @@ algorithm
 
           // BackendDump.dumpAlgorithms({DAE.ALGORITHM_STMTS(algStatements)}, 0);
           (algStatements, _) := BackendVarTransform.replaceStatementLst(algStatements, repl, SOME(BackendVarTransform.skipPreOperator), {}, false);
+          // the code generators need an array variable on the left hand side, not its elements
+          (algStatements, _) := DAEUtil.traverseDAEEquationsStmts(algStatements, BackendDAETransform.collapseArrayCrefExp, ({}, 0));
           // BackendDump.dumpAlgorithms({DAE.ALGORITHM_STMTS(algStatements)}, 0);
 
           explst1 := List.map(crefstmp, Expression.crefExp);
@@ -3640,6 +3642,7 @@ algorithm
     local
       DAE.ComponentRef cref, crtmp;
       list<DAE.ComponentRef> rest, result;
+      list<DAE.Subscript> subs;
       DAE.Type tp;
       String ident;
       BackendVarTransform.VariableReplacements repl;
@@ -3648,9 +3651,15 @@ algorithm
     then (listReverse(inCrefsAcc), iRepl);
 
     case cref::rest algorithm
-      ident := ComponentReferenceBasics.printComponentRefStr(cref);
       tp := Types.arrayElementType(ComponentReference.crefLastType(cref));
-      crtmp := ComponentReferenceBasics.makeCrefIdent("$TMP_" + ident + "_" + intString(iuniqueEqIndex), tp, {});
+      subs := ComponentReference.crefLastSubs(cref);
+      if not listEmpty(subs) and Expression.subscriptConstants(subs) then
+        ident := ComponentReferenceBasics.printComponentRefStr(ComponentReferenceBasics.crefStripLastSubs(cref));
+        crtmp := ComponentReferenceBasics.makeCrefIdent("$TMP_" + ident + "_" + intString(iuniqueEqIndex), ComponentReference.crefLastType(cref), subs);
+      else
+        ident := ComponentReferenceBasics.printComponentRefStr(cref);
+        crtmp := ComponentReferenceBasics.makeCrefIdent("$TMP_" + ident + "_" + intString(iuniqueEqIndex), tp, {});
+      end if;
       repl := BackendVarTransform.addReplacement(iRepl, cref, DAE.CREF(crtmp, tp), SOME(BackendVarTransform.skipPreOperator));
       (result, repl) := createTmpCrefs(rest, iuniqueEqIndex, crtmp::inCrefsAcc, repl);
     then (result, repl);

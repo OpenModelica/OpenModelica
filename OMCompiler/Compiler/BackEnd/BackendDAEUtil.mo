@@ -4760,23 +4760,18 @@ protected function adjacencyRowAlgorithmOutputs
   input BackendDAE.Variables inVariables;
   input Integer mark;
   input array<Integer> rowmark;
-  input BackendDAE.AdjacencyMatrixElementEnhanced iRow;
-  output BackendDAE.AdjacencyMatrixElementEnhanced outRow;
+  input output BackendDAE.AdjacencyMatrixElementEnhanced row;
+protected
+  list<Integer> vindx;
 algorithm
-  outRow := match algOutputs
-    local
-      DAE.ComponentRef cr;
-      list<DAE.ComponentRef> rest;
-      list<Integer> vindx;
-      BackendDAE.AdjacencyMatrixElementEnhanced row;
-    case {} then iRow;
-    case cr::rest
-      algorithm
-        (_,vindx) := BackendVariable.getVar(cr,inVariables);
-        row := adjacencyRowAlgorithmOutputs1(vindx,mark,rowmark,iRow);
-      then
-        adjacencyRowAlgorithmOutputs(rest,inVariables,mark,rowmark,row);
-  end match;
+  for cr in algOutputs loop
+    try
+      (_, vindx) := BackendVariable.getVar(cr, inVariables);
+      row := adjacencyRowAlgorithmOutputs1(vindx, mark, rowmark, row);
+    else
+      // not an unknown of this system, another equation determines the variable
+    end try;
+  end for;
 end adjacencyRowAlgorithmOutputs;
 
 protected function adjacencyRowAlgorithmOutputs1

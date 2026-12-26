@@ -13,6 +13,7 @@ AlgorithmSection.mos \
 AlgorithmSize.mos \
 AlgorithmTupleAssign.mos \
 ArrayInitSorting.mos \
+ArrayOutputsInLoop.mos \
 ASubIfExp.mos \
 bug_2452.mos \
 bug_2271.mos \
