@@ -1,0 +1,63 @@
+// name: checkAllModelsMessages
+// keywords: checkAllModelsRecursive, #10047
+// status: correct
+//
+// The messages of the checks are also available after the call.
+//
+
+loadString("
+package P
+  model Good
+    Real x = time;
+  end Good;
+  model Bad1
+    Real x = -undefined1;
+  end Bad1;
+  model Bad2
+    Real x = -undefined2;
+  end Bad2;
+end P;
+"); getErrorString();
+
+echo(false);
+checkAllModelsRecursive(P);
+messages := getMessagesStringInternal();
+echo(true);
+size(messages, 1);
+
+// Result:
+// true
+// ""
+// Number of classes to check: 4
+// Checking skipped: package P...
+// Checking: model P.Good... OK
+// 	Check of P.Good completed successfully.
+// 	The model is globally balanced with 1 equation(s) and variable(s).
+// 	1 of these are trivial equation(s).
+// Error String:
+//
+// Error Buffer:
+//
+// #[+], P.Good
+// -------------------------------------------------------------------------
+// Checking: model P.Bad1... FAILED!
+// 	Check of P.Bad1 failed with 1 error(s).
+// Error String:
+//
+// Error Buffer:
+// [<interactive>:7:5-7:25:writable] Error: Variable undefined1 not found in scope Bad1.
+//
+// #[-], P.Bad1
+// -------------------------------------------------------------------------
+// Checking: model P.Bad2... FAILED!
+// 	Check of P.Bad2 failed with 1 error(s).
+// Error String:
+//
+// Error Buffer:
+// [<interactive>:10:5-10:25:writable] Error: Variable undefined2 not found in scope Bad2.
+//
+// #[-], P.Bad2
+// -------------------------------------------------------------------------
+// true
+// 2
+// endResult

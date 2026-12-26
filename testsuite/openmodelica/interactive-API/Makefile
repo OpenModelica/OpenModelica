@@ -19,6 +19,7 @@ Bug3974.mos \
 Bug3979.mos \
 Bug4248.mos \
 Buildings.PartialFlowMachine.mos \
+checkAllModelsMessages.mos \
 checkAllModelsRecursive1.mos \
 CheckModel1.mos \
 CheckModel2.mos \

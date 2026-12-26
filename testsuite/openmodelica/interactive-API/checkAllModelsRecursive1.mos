@@ -58,5 +58,9 @@ getErrorString();
 // #[+], TestCheckAll.C
 // -------------------------------------------------------------------------
 // "Number of classes checked / failed: 4/1"
-// ""
+// "Notification: Automatically loaded package Modelica 4.1.0 due to uses annotation from TestCheckAll.
+// Notification: Automatically loaded package Complex 4.1.0 due to uses annotation from Modelica.
+// Notification: Automatically loaded package ModelicaServices 4.1.0 due to uses annotation from Modelica.
+// [<interactive>:7:6-7:47:writable] Error: Class Modelica.Units.SI.Current not found in scope B.
+// "
 // endResult

@@ -71,6 +71,7 @@ import ContainerImage;
 import Dump;
 import Error;
 import ErrorExt;
+import ErrorTypes;
 import ExecStat;
 import Expression;
 import ExpressionBasics;
@@ -6648,12 +6649,14 @@ protected
   list<Absyn.Path> allClassPaths;
   String ret;
   Integer failed;
+  list<ErrorTypes.TotalMessage> messages;
 algorithm
   try
     allClassPaths := ProgramUtil.getClassNamesRecursive(SOME(className), SymbolTable.getAbsyn(), checkProtected, false);
     print("Number of classes to check: " + intString(listLength(allClassPaths)) + "\n");
     // print ("All paths:\n" + stringDelimitList(List.map(allClassPaths, AbsynUtil.pathString), "\n") + "\n");
-    failed := checkAll(allClassPaths, reportTimes and not Testsuite.isRunning(), 0);
+    (failed, messages) := checkAll(allClassPaths, reportTimes and not Testsuite.isRunning(), 0, {});
+    Error.addTotalMessages(listReverse(messages));
     ret := "Number of classes checked / failed: " + intString(listLength(allClassPaths)) + "/" + intString(failed);
   else
     ret := stringAppend("Error checking: ", AbsynUtil.pathString(className));
@@ -6691,7 +6694,9 @@ function checkAll
   input list<Absyn.Path> allClasses;
   input Boolean reportTimes;
   input output Integer failed;
+  input output list<ErrorTypes.TotalMessage> messages "the messages of the checks, newest first";
 protected
+  list<ErrorTypes.TotalMessage> msgs;
   Absyn.Program p;
   list<Absyn.Path> rest;
   Absyn.Path className;
@@ -6737,19 +6742,22 @@ algorithm
         print (System.stringReplace(str, "\n", "\n\t"));
         print ("\n");
         print ("Error String:\n" + Print.getErrorString() + "\n");
+        msgs := ErrorExt.getMessages();
+        messages := listAppend(msgs, messages);
+        Error.addTotalMessages(listReverse(msgs));
         print ("Error Buffer:\n" + ErrorExt.printMessagesStr(false) + "\n");
         print ("#" + (if f then "[-]" else "[+]") + ", " +
           (if reportTimes then realString(elapsedTime) + ", " else "") +
           AbsynUtil.pathString(className) + "\n");
         print ("-------------------------------------------------------------------------\n");
-        failed := checkAll(rest, reportTimes, failed);
+        (failed, messages) := checkAll(rest, reportTimes, failed, messages);
       then ();
 
     case className::rest
       algorithm
         c := ProgramUtil.getPathedClassInProgram(className, p);
         print("Checking skipped: " + Dump.unparseClassAttributesStr(c) + " " + AbsynUtil.pathString(className) + "...\n");
-        failed := checkAll(rest, reportTimes, failed);
+        (failed, messages) := checkAll(rest, reportTimes, failed, messages);
       then
         ();
   end matchcontinue;
