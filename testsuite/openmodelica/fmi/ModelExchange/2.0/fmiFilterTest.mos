@@ -65,7 +65,7 @@ readFile("fmiFilterTest.xml"); getErrorString();
 //   </ScalarVariable>
 //   <!-- Index of variable = \"3\" -->
 //   <ScalarVariable
-//     name=\"previous(xd)\"
+//     name=\"'previous(xd)'\"
 //     valueReference=\"2\"
 //     variability=\"discrete\"
 //     clockIndex=\"1\"
@@ -92,7 +92,7 @@ readFile("fmiFilterTest.xml"); getErrorString();
 //   </ScalarVariable>
 //   <!-- Index of variable = \"6\" -->
 //   <ScalarVariable
-//     name=\"previous(id)\"
+//     name=\"'previous(id)'\"
 //     valueReference=\"0\"
 //     variability=\"discrete\"
 //     clockIndex=\"1\"

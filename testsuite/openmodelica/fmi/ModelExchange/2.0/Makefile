@@ -27,6 +27,7 @@ fmi2_import_initial_event.mos \
 SamePlatform.mos \
 StateDerivativeAliases.mos \
 StringParameters.mos \
+StructuredNames.mos \
 derivativeUnits.mos \
 fmi_attributes_01.mos \
 fmi_attributes_02.mos \
