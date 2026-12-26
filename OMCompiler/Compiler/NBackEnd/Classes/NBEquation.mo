@@ -2224,7 +2224,7 @@ public
       algorithm
         e := func(e);
       end apply;
-      Equation old_eq;
+      Equation old_eq, original_eq = eq;
     algorithm
       if Flags.isSet(Flags.DUMP_SIMPLIFY) and not stringEqual(indent, "") then
         print("\n");
@@ -2259,6 +2259,11 @@ public
             eq.lhs := Differentiate.makeZero(eq.ty);
             eq.rhs := Differentiate.makeZero(eq.ty);
           end if;
+        then eq;
+
+        // the evaluated outputs of a function cannot be assigned as a tuple, keep the call
+        case RECORD_EQUATION(lhs = Expression.TUPLE(), rhs = Expression.TUPLE()) algorithm
+          eq.rhs := Util.getOption(Equation.getRHS(original_eq));
         then eq;
 
         case RECORD_EQUATION() algorithm
