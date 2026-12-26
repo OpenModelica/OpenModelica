@@ -1839,8 +1839,9 @@ ModelInstance* FMIX(Instantiate)(int fmiVersion, fmiXString instanceName, OMC_Fm
 
   comp->states = newReals(NUMBER_OF_STATES);
   comp->states_der = newReals(NUMBER_OF_STATES);
-  comp->input_real_derivative = newReals(NUMBER_OF_REAL_INPUTS);
-  comp->input_real_start = newReals(NUMBER_OF_REAL_INPUTS);
+  /* omc_fmu_model.realInputs gives the position among the inputs of all types */
+  comp->input_real_derivative = newReals(comp->fmuData->modelData->nInputVars);
+  comp->input_real_start = newReals(comp->fmuData->modelData->nInputVars);
 
   comp->_need_update = 1;
   DAE_MODE_CHANGED(comp);

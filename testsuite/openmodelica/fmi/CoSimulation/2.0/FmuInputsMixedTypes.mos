@@ -1,0 +1,37 @@
+// name:     FmuInputsMixedTypes
+// keywords: FMI 2.0 export co-simulation inputs derivatives
+// status:   correct
+// teardown_command: rm -rf FmuInputsMixedTypes.fmu FmuInputsMixedTypes.fmutmp/ FmuInputsMixedTypes.log FmuInputsMixedTypes_out.txt
+//
+// Real inputs after inputs of other types. The Real inputs and their
+// derivatives have to stay in their arrays.
+
+loadString("
+model FmuInputsMixedTypes
+  input Boolean b[300];
+  input Real u[2];
+  input Integer k;
+  input Real w;
+  Real x[3](each start = 0, each fixed = true);
+equation
+  der(x) = {u[1], u[2], w};
+end FmuInputsMixedTypes;
+"); getErrorString();
+buildModelFMU(FmuInputsMixedTypes, version = "2.0", fmuType = "cs"); getErrorString();
+system("\"" + (if getEnvironmentVar("FMPY_TOOL") == "" then "python3" else getEnvironmentVar("FMPY_TOOL")) + "\" FmuInputsMixedTypes.py FmuInputsMixedTypes.fmu FmuInputsMixedTypes_out.txt > FmuInputsMixedTypes.log 2>&1"); getErrorString();
+readFile("FmuInputsMixedTypes_out.txt"); getErrorString();
+// Result:
+// true
+// ""
+// "FmuInputsMixedTypes.fmu"
+// "Notification: Building FMU for platform 'static' (1/1).
+// Notification: Finished FMU for platform 'static' (1/1).
+// "
+// 0
+// ""
+// "constant: 1.000 2.000 3.000
+// inputs:   3.000 6.000 9.000
+// done
+// "
+// ""
+// endResult
