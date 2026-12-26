@@ -6,6 +6,7 @@ ActivateWhenEquation.mos \
 ArrayEquation1.mos \
 BouncingBall.mos BouncingBall2.mos BouncingBallExamples.mos \
 constantLinSys.mos \
+CommonFactor.mos \
 Cross.mos \
 DAEexample.mos DAEexample2.mos \
 deriveToLog.mos \
