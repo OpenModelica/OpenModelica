@@ -1121,6 +1121,7 @@ RedeclareElementComp2.mo \
 RedeclareElementComp3.mo \
 RedeclareElementComp4.mo \
 RedeclareElementComp5.mo \
+RedeclareElementComp6.mo \
 RedeclareElementCondition1.mo \
 RedeclareElementCondition2.mo \
 RedeclareElementCondition3.mo \
