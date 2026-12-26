@@ -1,0 +1,43 @@
+// name: ArrayConstraintStateSet
+// keywords: index reduction, state selection, array equation, function
+// status: correct
+// teardown_command: rm -rf ArrayConstraintStateSet_* ArrayConstraintStateSet ArrayConstraintStateSet.exe ArrayConstraintStateSet.c ArrayConstraintStateSet.o ArrayConstraintStateSet.makefile ArrayConstraintStateSet.libs ArrayConstraintStateSet.log
+//
+// The constraint of the dynamic state selection is an array equation with a
+// function call that cannot be inlined.
+
+loadString("
+model ArrayConstraintStateSet
+  function f
+    input Real y[2];
+    output Real x[2];
+  algorithm
+    x := {y[1]*y[2], y[1]^2 + y[2]};
+    annotation(Inline = false, smoothOrder = 2);
+  end f;
+  Real a, b;
+  Real y[2](start = {0.4, 0.6}, each fixed = true);
+equation
+  der(a) + der(y[1]) = -a;
+  der(b) + 2*der(y[2]) = 1 - y[2];
+  {a, b} = f(y);
+end ArrayConstraintStateSet;
+"); getErrorString();
+simulate(ArrayConstraintStateSet, stopTime = 1); getErrorString();
+{val(a, 1), val(b, 1)};
+abs(val(a, 1) - val(y[1], 1)*val(y[2], 1)) < 1e-6 and abs(val(b, 1) - val(y[1], 1)^2 - val(y[2], 1)) < 1e-6;
+
+// Result:
+// true
+// ""
+// record SimulationResult
+//     resultFile = "ArrayConstraintStateSet_res.mat",
+//     simulationOptions = "startTime = 0.0, stopTime = 1.0, numberOfIntervals = 500, tolerance = 1e-6, method = 'auto', fileNamePrefix = 'ArrayConstraintStateSet', options = '', outputFormat = 'mat', variableFilter = '.*', cflags = '', simflags = ''",
+//     messages = "LOG_SUCCESS       | info    | The initialization finished successfully without homotopy method.
+// LOG_SUCCESS       | info    | The simulation finished successfully.
+// "
+// end SimulationResult;
+// ""
+// {0.18196470653993643, 0.8012094759266515}
+// true
+// endResult
