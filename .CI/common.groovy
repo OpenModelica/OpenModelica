@@ -409,6 +409,12 @@ String xwinKitArgs() {
   return '-v /var/lib/jenkins/build-deps/xwin/14.44.17.14-10.0.26100/xwin:/opt/cargo-xwin/xwin:ro '
 }
 
+// The headers and libraries of FreeBSD, another kit of dep-kits.sh, where
+// freebsd-toolchain.cmake looks for them.
+String freebsdSysrootArgs() {
+  return '-v /var/lib/jenkins/build-deps/freebsd-sysroot/15.1/x86_64:/opt/freebsd-sysroot:ro '
+}
+
 // The wasm blobs of the openmodelica_wasm_jit build script (runtimes, FMI
 // adapters, FMU loaders), kept in the sccache bucket between builds. The
 // nightly builds them from scratch.
@@ -853,6 +859,14 @@ Map nightlyTarget(String name) {
       multiarch: 'aarch64-linux-gnu',
       floor: [GLIBC: '2.35', GLIBCXX: '3.4.30', CXXABI: '1.3.13'],
     ],
+    // Only the libraries that an FMU links (buildRustNightlyFmuLibs).
+    'freebsd-x86_64': [
+      triple: 'x86_64-unknown-freebsd',
+      toolchain: "${rs}/freebsd-toolchain.cmake",
+      configure: noFortran + ['-DOM_BUILD_OPENBLAS=ON'],
+      qt: [],
+      sccache: true,
+    ],
   ]
   Map t = all[name]
   if (!t) {
@@ -1083,8 +1097,19 @@ void buildRustNightlyOMC(String name) {
   }
 }
 
-// The FMU libraries of the other targets (buildRustNightlyOMC), so that each
-// distribution exports FMUs for all of them.
+// Stage 2 for a target without an omc: only its FMU libraries.
+void buildRustNightlyFmuLibs(String name) {
+  standardSetup()
+  String dir = "nightly-fmu-libs/${name}"
+  withSccache {
+    String libs = buildFmuLibs(nightlyTarget(name))
+    sh "rm -rf ${dir} && mkdir -p nightly-fmu-libs && mv ${libs} ${dir}"
+  }
+  stash name: "nightly-fmu-libs-${name}", includes: "${dir}/**"
+}
+
+// The FMU libraries of the other targets (buildRustNightlyOMC and
+// buildRustNightlyFmuLibs), so that each distribution exports FMUs for all of them.
 void addNightlyFmuLibs(String tree) {
   List dirs = unstashNightlyFmuLibs()
   if (dirs) {
@@ -1094,7 +1119,7 @@ void addNightlyFmuLibs(String tree) {
 
 List unstashNightlyFmuLibs() {
   List dirs = []
-  for (name in ['win64', 'mac-x86_64', 'mac-aarch64', 'linux64', 'linux-aarch64']) {
+  for (name in ['win64', 'mac-x86_64', 'mac-aarch64', 'linux64', 'linux-aarch64', 'freebsd-x86_64']) {
     try {
       unstash "nightly-fmu-libs-${name}"
       dirs << "nightly-fmu-libs/${name}"
@@ -2352,8 +2377,8 @@ void crossBuildFMU() {
   unstash 'omc-rust'
   withSccache {
     // One after the other: SuiteSparse writes SuiteSparse_config.h into the source tree.
-    for (name in ['win64', 'mac-x86_64', 'mac-aarch64']) {
-      addFmuLibs(nightlyTarget(name), 'build')
+    for (name in ['win64', 'mac-x86_64', 'mac-aarch64', 'freebsd-x86_64']) {
+      sh ".CI/scripts/fmu-libs.py add build ${buildFmuLibs(nightlyTarget(name))}"
     }
   }
   installTestLibraries()
@@ -2363,9 +2388,9 @@ void crossBuildFMU() {
   archiveArtifacts "testsuite/special/FmuExportCrossCompile/*.fmu"
 }
 
-// Cross-compiles only what an FMU links on one target, and adds it to the
-// installation in tree.
-void addFmuLibs(Map t, String tree) {
+// Cross-compiles only what an FMU links on one target. Returns the directory
+// with it, for .CI/scripts/fmu-libs.py add.
+String buildFmuLibs(Map t) {
   String b = "build_cmake_${t.name}"
   List flags = nightlyCommonFlags(t) +
                ['-DOM_OMC_ENABLE_COMPILER=OFF', '-DOM_ENABLE_GUI_CLIENTS=OFF',
@@ -2373,10 +2398,8 @@ void addFmuLibs(Map t, String tree) {
                 '-DOM_OMC_ENABLE_PARMODELICA=OFF', '-DOM_LLVM_KIT=OFF']
   sh "cmake -S . -B ${b} ${flags.join(' ')}"
   sh "cmake --build ${b} --parallel ${numPhysicalCPU()} --target fmu_libs"
-  sh """
-    .CI/scripts/fmu-libs.py collect ${b}/fmu-libs ${b}/collected ${t.triple}
-    .CI/scripts/fmu-libs.py add ${tree} ${b}/collected
-  """
+  sh ".CI/scripts/fmu-libs.py collect ${b}/fmu-libs ${b}/collected ${t.triple}"
+  return "${b}/collected"
 }
 
 void buildUsersGuide() {

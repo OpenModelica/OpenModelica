@@ -3955,6 +3955,7 @@ algorithm
   systemName := if System.stringFind(triple, "linux") >= 0 then "Linux"
                 elseif System.stringFind(triple, "mingw") >= 0 or System.stringFind(triple, "windows") >= 0 then "Windows"
                 elseif System.stringFind(triple, "darwin") >= 0 then "Darwin"
+                elseif System.stringFind(triple, "freebsd") >= 0 then "FreeBSD"
                 else "";
   dirs := Util.stringSplitAtChar(Util.makeValueOrDefault(System.readEnv, "PATH", ""), if Autoconf.os == "Windows_NT" then ";" else ":");
   for name in {triple + "-cc", triple + "-gcc", triple + "-clang"} loop

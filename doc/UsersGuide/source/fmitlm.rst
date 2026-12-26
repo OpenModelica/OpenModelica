@@ -350,12 +350,13 @@ The platforms are:
 
 * ``native``: the exporting system.
 
-* ``x86_64-linux``, ``aarch64-linux``, ``x86_64-windows``, ``x86_64-darwin`` and
-  ``aarch64-darwin``. The installation must have the FMU libraries of the platform, as the nightly
-  builds have.
+* ``x86_64-linux``, ``aarch64-linux``, ``x86_64-windows``, ``x86_64-darwin``, ``aarch64-darwin``
+  and ``x86_64-freebsd`` (FreeBSD 15). The installation must have the FMU libraries of the
+  platform, as the nightly builds have.
 
 If the model uses an external C library, the library must have a version for each platform, in
-``Resources/Library/linux64``, ``aarch64-linux``, ``win64``, ``darwin64`` or ``aarch64-darwin``.
+``Resources/Library/linux64``, ``aarch64-linux``, ``win64``, ``darwin64``, ``aarch64-darwin`` or
+``x86_64-freebsd``.
 A shared library is copied into the FMU, next to the binary of the model, unless
 :ref:`--fmuRuntimeDepends=none<omcflag-fmuRuntimeDepends>` is set. OpenModelica has LAPACK for all
 the platforms.

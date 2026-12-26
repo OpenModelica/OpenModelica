@@ -12,6 +12,7 @@ pub(crate) enum Arch {
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub(crate) enum Os {
     Linux,
+    FreeBsd,
     MacOs,
     Windows,
 }
@@ -74,6 +75,7 @@ impl Machine {
         };
         let os = match () {
             _ if triple.contains("-linux") => Os::Linux,
+            _ if triple.contains("-freebsd") => Os::FreeBsd,
             _ if triple.contains("-apple-darwin") => Os::MacOs,
             _ if triple.contains("-windows") => Os::Windows,
             _ => return None,
