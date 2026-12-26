@@ -1,6 +1,7 @@
 TEST = ../../../../rtest -v
 
 TESTFILES = \
+DerivativeAliasInitial.mos \
 EnumerationTest.mos \
 ExportFMUCLI.mos \
 FmuDefaultExperiment.mos \
