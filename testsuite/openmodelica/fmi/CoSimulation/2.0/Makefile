@@ -12,6 +12,7 @@ FmuExitInitAssert.mos \
 FmuMatV7Table.mos \
 FmuZlibLinkOrder.mos \
 FmuNlsSameTime.mos \
+FmuResetCvode.mos \
 FmuStepPastStopTime.mos \
 FmuUnknownDependencies.mos \
 FmuUnknownsWithoutFmiIndex.mos \
@@ -48,6 +49,7 @@ FmuEquationAssertLog.py \
 FmuExitInitAssert.py \
 FmuNlsSameTime.py \
 FmuSetDebugLogging.py \
+FmuResetCvode.py \
 FmuStartEventError.py \
 FmuStepPastStopTime.py \
 FmuThreadCalls.py \
