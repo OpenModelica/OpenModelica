@@ -2026,7 +2026,7 @@ algorithm
 
     case ("sum",_)
       algorithm
-        tp := Expression.typeof(exp);
+        tp := Types.arrayElementType(Expression.typeof(exp));
         (exp_1, funcs) := differentiateExp(exp, inDiffwrtCref, inInputData,inDiffType,inFuncs, maxIter);
         exp_2 := Expression.makePureBuiltinCall("sum",{exp_1},tp);
       then
