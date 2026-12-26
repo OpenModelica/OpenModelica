@@ -1468,7 +1468,7 @@ protected
     function resolve
       "resolve the rating to a final single rational number"
       input InlineRating ir;
-      output Real r = sum(v for v in ir.input_rating)/arrayLength(ir.input_rating) + intReal(ir.constant_rating);
+      output Real r = sum(v for v in ir.input_rating)/intMax(arrayLength(ir.input_rating), 1) + intReal(ir.constant_rating);
     end resolve;
 
     function add
