@@ -72,6 +72,7 @@ import Error;
 import Expression;
 import ExpressionSimplify;
 import Flags;
+import HashTable2;
 import List;
 import Pointer;
 import SCodeUtil;
@@ -1086,14 +1087,14 @@ algorithm
     case DAE.STMT_ASSIGN(exp1 = DAE.CREF(componentRef = cr), exp = exp)::stmts
       algorithm
         (exp,_) := VarTransform.replaceExp(exp,iRepl,NONE());
-        repl := VarTransform.addReplacementNoTransitive(iRepl,cr,exp);
+        repl := addAssignment(iRepl,cr,exp);
         (repl,assertStmts) := mergeFunctionBody(stmts,repl,assertStmtsIn);
       then
         (repl,assertStmts);
     case DAE.STMT_ASSIGN_ARR(lhs = DAE.CREF(componentRef = cr), exp = exp)::stmts
       algorithm
         (exp,_) := VarTransform.replaceExp(exp,iRepl,NONE());
-        repl := VarTransform.addReplacementNoTransitive(iRepl,cr,exp);
+        repl := addAssignment(iRepl,cr,exp);
         (repl,assertStmts) := mergeFunctionBody(stmts,repl,assertStmtsIn);
       then
         (repl,assertStmts);
@@ -1122,7 +1123,7 @@ algorithm
         (exp,_) := VarTransform.replaceExp(exp,iRepl,NONE());
         (exp1,_) := VarTransform.replaceExp(exp1,iRepl,NONE());
         (exp2,_) := VarTransform.replaceExp(exp2,iRepl,NONE());
-        repl := VarTransform.addReplacementNoTransitive(iRepl,cr1,DAE.IFEXP(exp,exp1,exp2));
+        repl := addAssignment(iRepl,cr1,DAE.IFEXP(exp,exp1,exp2));
         (repl,assertStmts) := mergeFunctionBody(stmts,repl,assertStmtsIn);
       then (repl,assertStmts);
 
@@ -1134,12 +1135,39 @@ algorithm
         (exp,_) := VarTransform.replaceExp(exp,iRepl,NONE());
         (exp1,_) := VarTransform.replaceExp(exp1,iRepl,NONE());
         (exp2,_) := VarTransform.replaceExp(exp2,iRepl,NONE());
-        repl := VarTransform.addReplacementNoTransitive(iRepl,cr1,DAE.IFEXP(exp,exp1,exp2));
+        repl := addAssignment(iRepl,cr1,DAE.IFEXP(exp,exp1,exp2));
         (repl,assertStmts) := mergeFunctionBody(stmts,repl,assertStmtsIn);
       then (repl,assertStmts);
 
   end match;
 end mergeFunctionBody;
+
+protected function addAssignment
+  "Adds the value of an assigned variable. The replacements only know whole
+   names, so this fails if both a variable and a part of it are assigned."
+  input VarTransform.VariableReplacements iRepl;
+  input DAE.ComponentRef cr;
+  input DAE.Exp exp;
+  output VarTransform.VariableReplacements oRepl;
+protected
+  HashTable2.HashTable ht;
+  Boolean scalar;
+algorithm
+  scalar := match cr
+    case DAE.CREF_IDENT(subscriptLst = {}) then not (Expression.isArrayType(cr.identType) or Expression.isRecordType(cr.identType));
+    else false;
+  end match;
+
+  if not scalar then
+    VarTransform.REPLACEMENTS(hashTable = ht) := iRepl;
+    for other in BaseHashTable.hashTableKeyList(ht) loop
+      if ComponentReferenceBasics.crefPrefixOf(other, cr) or ComponentReferenceBasics.crefPrefixOf(cr, other) then
+        true := ComponentReferenceBasics.crefEqual(cr, other);
+      end if;
+    end for;
+  end if;
+  oRepl := VarTransform.addReplacementNoTransitive(iRepl, cr, exp);
+end addAssignment;
 
 protected function addTplAssignToRepl
   input list<DAE.Exp> explst;
@@ -1159,7 +1187,7 @@ algorithm
     case DAE.CREF(componentRef = cr,ty=tp)::rest
       algorithm
         exp := DAE.TSUB(iExp,indx,tp);
-        repl := VarTransform.addReplacementNoTransitive(iRepl,cr,exp);
+        repl := addAssignment(iRepl,cr,exp);
       then
         addTplAssignToRepl(rest,indx+1,iExp,repl);
   end match;

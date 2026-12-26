@@ -1,0 +1,54 @@
+// name:     InlinePartialAssignment
+// keywords: function, inline, record, array #10843
+// status:   correct
+//
+// Functions that assign a whole record or array and a part of it.
+
+loadString("
+package InlinePartialAssignment
+  record R Real a = 1; Real b = 2; end R;
+  record Q Real a; Real b; end Q;
+  record S R r; Real c; end S;
+  function wholeThenField input Real u; output R r; algorithm r := R(5, 6); r.a := u; end wholeThenField;
+  function defaultThenField input Real u; output R r; algorithm r.a := u; end defaultThenField;
+  function arrayThenElement input Real u; output Real y[2]; algorithm y := {1, 2}; y[1] := u; annotation(Inline=true); end arrayThenElement;
+  function zerosThenElement input Real u; output Real y[2] = {7, 8}; algorithm y[2] := u; annotation(Inline=true); end zerosThenElement;
+  function fieldThenWhole input Real u; output Q r; output Real z; algorithm r.a := u; r := Q(3, 4); z := r.a; end fieldThenWhole;
+  function nested2 input Real u; output S s; algorithm s.r := R(1, 2); s.r.b := u; s.c := s.r.b + 1; end nested2;
+  function ifField input Real u; output R r; algorithm r := R(5, 6); if u > 0.5 then r.a := 1; else r.a := u; end if; end ifField;
+  model M
+    R r1 = wholeThenField(time + 10), r2 = defaultThenField(time + 20), r5 = ifField(time); Q r4;
+    Real y1[2] = arrayThenElement(time + 30), y2[2] = zerosThenElement(time + 40), z;
+    S s2 = nested2(time + 60);
+  equation
+    (r4, z) = fieldThenWhole(time + 70);
+  end M;
+end InlinePartialAssignment;"); getErrorString();
+simulate(InlinePartialAssignment.M); getErrorString();
+{val(r1.a,1),val(r1.b,1)};
+{val(r2.a,1),val(r2.b,1)};
+{val(y1[1],1),val(y1[2],1)};
+{val(y2[1],1),val(y2[2],1)};
+{val(r4.a,1),val(r4.b,1),val(z,1)};
+{val(s2.r.a,1),val(s2.r.b,1),val(s2.c,1)};
+{val(r5.a,0.25),val(r5.b,1),val(r5.a,1)};
+
+// Result:
+// true
+// ""
+// record SimulationResult
+//     resultFile = "InlinePartialAssignment.M_res.mat",
+//     simulationOptions = "startTime = 0.0, stopTime = 1.0, numberOfIntervals = 500, tolerance = 1e-6, method = 'auto', fileNamePrefix = 'InlinePartialAssignment.M', options = '', outputFormat = 'mat', variableFilter = '.*', cflags = '', simflags = ''",
+//     messages = "LOG_SUCCESS       | info    | The initialization finished successfully without homotopy method.
+// LOG_SUCCESS       | info    | The simulation finished successfully.
+// "
+// end SimulationResult;
+// ""
+// {11.0, 6.0}
+// {21.0, 2.0}
+// {31.0, 2.0}
+// {7.0, 41.0}
+// {3.0, 4.0, 3.0}
+// {1.0, 61.0, 62.0}
+// {0.25, 6.0, 1.0}
+// endResult

@@ -1,6 +1,7 @@
 TEST = ../../../rtest -v
 
 TESTFILES = \
+InlinePartialAssignment.mos \
 inlineArrayRecord.mos \
 inlineArraySimplifyLoops.mos \
 inlineAttributes15947.mos \
