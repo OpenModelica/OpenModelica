@@ -152,7 +152,8 @@ val(v, 1.0, "BouncingBallFMI20_res.mat"); getErrorString();
 // ""
 // 0
 // ""
-// "info: *** FMU Simulation Info ***
+// "warning: [fmi2Warning] BouncingBallFMI20/logStatusWarning: The FMU does not support the simulation flag SomeAwesomFlag.
+// info: *** FMU Simulation Info ***
 //      - model     : BouncingBallFMI20 (co-simulation)
 //      - fmiVersion: 2.0
 //      - startTime : 0.000000
@@ -160,6 +161,8 @@ val(v, 1.0, "BouncingBallFMI20_res.mat"); getErrorString();
 //      - tolerance : 1e-06
 //      - stepSize  : 0.002
 // info:    Result file: BouncingBallFMI20_res.mat (bufferSize=10)
+// info:    1 warnings
+// info:    0 errors
 // "
 // 1.0
 // ""

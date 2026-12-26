@@ -234,6 +234,18 @@ The FMU BouncingBall.fmu will have a new file BouncingBall_flags.json in its res
 directory. By manually changing its content users can change the solver method without
 recompiling the FMU.
 
+CVODE also uses these simulation flags, for example with
+``--fmiFlags=s:cvode,initialStepSize:1e-6,maxIntegrationOrder:2``:
+
+* :ref:`cvodeLinearMultistepMethod <simflag-cvodeLinearMultistepMethod>`
+* :ref:`cvodeNonlinearSolverIteration <simflag-cvodeNonlinearSolverIteration>`
+* :ref:`initialStepSize <simflag-initialStepSize>`
+* :ref:`jacobianNominalFactor <simflag-jacobianNominalFactor>`
+* :ref:`maxIntegrationOrder <simflag-maxIntegrationOrder>`
+
+The relative tolerance is the one that the importer sets, or the tolerance of the
+experiment annotation.
+
 The BouncingBall_flags.json for this example is displayed in
 :numref:`BouncingBall-FMI-flags`.
 

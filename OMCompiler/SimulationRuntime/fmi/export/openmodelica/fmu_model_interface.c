@@ -311,95 +311,99 @@ static inline const char* skipTo(const char *str, char c)
 }
 
 /**
-  * @brief Puts double quotes around a string
+ * @brief Get the next name or value of the flags file.
  *
-  * @param str      Null terminated string.
-  * @return char*   Newly allocated string with double quotes around `str`.
-  *                 Needs to be freed with `free`
+ * @param str           Position in the file, moved behind the token.
+ * @param token         Start of the token, without quotes.
+ * @param len           Length of the token.
+ * @return int          0 at the end of the file.
  */
-static inline char* quote(const char *str)
+static int nextToken(const char **str, const char **token, size_t *len)
 {
-  size_t len = strlen(str) + 3; // +2 for quotes, +1 for null terminator
-  char* tmp = (char*) malloc(len);
-  if (tmp == NULL) {
-    return NULL;
-  }
-  snprintf(tmp, len, "\"%s\"", str);
-  return tmp;
- }
+  const char *s = *str;
 
-/**
- * @brief Parse and sets the solver method string
- *
- * @param  solverInfo   Solver info to set solver method in.
- * @param  str          string that starts at solver method string
- * @return const char*  input string skipped to endline
- */
-static inline const char* setSolverMethod(SOLVER_INFO *solverInfo, const char *str)
-{
-  /* Variables */
-  int i;
-  char* value;
-  solverInfo->solverMethod = S_UNKNOWN;
-  for(i=1; i<S_MAX; i++)
-  {
-    value = quote(SOLVER_METHOD_NAME[i]);
-    if (value == NULL) {
-      continue;
-    }
-    if (strncmp(str, value, strlen(SOLVER_METHOD_NAME[i]) + 2) == 0)
-    {
-      solverInfo->solverMethod = i;
-      free(value);
-      break;
-    }
-    free(value);
+  while (*s != '\0' && strchr("{}:, \t\r\n", *s)) {
+    s++;
   }
-  return skipTo(str, '\n');
+  if (*s == '\0') {
+    return 0;
+  }
+  if (*s == '\"') {
+    *token = s + 1;
+    s = skipTo(*token, '\"');
+    *len = s - *token;
+    *str = *s == '\0' ? s : s + 1;
+  } else {
+    *token = s;
+    *len = strcspn(s, "}, \t\r\n");
+    *str = s + *len;
+  }
+  return 1;
 }
 
+static int isToken(const char *token, size_t len, const char *name)
+{
+  return strlen(name) == len && strncmp(token, name, len) == 0;
+}
+
+/* The simulation flags that the ODE solver of an FMU reads, besides -s. */
+static const int FMU_SOLVER_FLAGS[] = {FLAG_CVODE_LMM, FLAG_CVODE_ITER, FLAG_INITIAL_STEP_SIZE, FLAG_JACOBIAN_NOMINAL_FACTOR, FLAG_MAX_ORDER};
+#define N_FMU_SOLVER_FLAGS ((int) (sizeof(FMU_SOLVER_FLAGS)/sizeof(FMU_SOLVER_FLAGS[0])))
+
 /**
- * @brief parses flags from resources/modelName_flags.json
+ * @brief Set the simulation flags from resources/modelName_flags.json
  *
- * @param solverInfo
+ * The solvers read them from omc_flag and omc_flagValue, like the flags of a
+ * simulation executable. All instances of the FMU share them.
+ *
+ * @param comp          FMU component.
+ * @param solverInfo    Solver info to set solver method in.
  * @param str           string read from file
  */
-void parseFlags(SOLVER_INFO *solverInfo, const char *str)
+static void parseFlags(ModelInstance *comp, SOLVER_INFO *solverInfo, const char *str)
 {
-  /* Variables */
-  int i, k;
-  const int k_max = 1000;
-  char* value;
+  const char *name, *value;
+  size_t nameLen, valueLen;
+  int i, flag;
 
-  str = skipTo(str, '\"');
-  k = 0;
-  while(*str != '\0' && k < k_max)
+  if (strncmp(str, "\xEF\xBB\xBF", 3) == 0) /* UTF-8 byte order mark */
   {
-    k++;
-    for(i=1; i<FMU_FLAG_MAX; i++)
+    str += 3;
+  }
+  while (nextToken(&str, &name, &nameLen) && nextToken(&str, &value, &valueLen))
+  {
+    if (isToken(name, nameLen, FLAG_NAME[FLAG_S]))
     {
-      // map the fmu flags to regular flags
-      value = quote(FLAG_NAME[FMU_FLAG_MAP[i]]);
-      if (value == NULL) {
-        /* If allocation failed, skip this entry */
-        continue;
-      }
-
-      if (strncmp(str, value, strlen(FLAG_NAME[FMU_FLAG_MAP[i]]) + 2) == 0)
+      solverInfo->solverMethod = S_UNKNOWN;
+      for (i = 1; i < S_MAX; i++)
       {
-        str = skipTo(str, ':');
-        str = skipTo(str, '\"');
-
-        switch(i) {
-          case FMU_FLAG_SOLVER: str = setSolverMethod(solverInfo, str); break;
-          default: str = skipTo(str, '\n'); break;
+        if (isToken(value, valueLen, SOLVER_METHOD_NAME[i]))
+        {
+          solverInfo->solverMethod = i;
+          break;
         }
       }
-
-      free(value);
+      continue;
     }
-    str = skipTo(str, '\"');
-   }
+
+    for (i = 0; i < N_FMU_SOLVER_FLAGS && !isToken(name, nameLen, FLAG_NAME[FMU_SOLVER_FLAGS[i]]); i++);
+    if (i == N_FMU_SOLVER_FLAGS)
+    {
+      FILTERED_LOG(comp, fmiXWarning, LOG_STATUSWARNING, "The FMU does not support the simulation flag %.*s.", (int)nameLen, name)
+      continue;
+    }
+    flag = FMU_SOLVER_FLAGS[i];
+    if (!omc_flag[flag])
+    {
+      char *copy = (char*) calloc(valueLen + 1, sizeof(char));
+      if (copy)
+      {
+        memcpy(copy, value, valueLen);
+        omc_flagValue[flag] = copy;
+        omc_flag[flag] = 1;
+      }
+    }
+  }
 }
 
 /**
@@ -452,7 +456,7 @@ static int fmuInitializeSolverData(ModelInstance* comp)
     FILTERED_LOG(comp, fmiXOK, LOG_ALL, FMIX_STR(comp, "Instantiate: Found simulation settings %s."), flags_filename)
     omc_mmap_read mmap_reader = {0};
     mmap_reader = omc_mmap_open_read(flags_filename);
-    parseFlags(solverInfo, mmap_reader.data);
+    parseFlags(comp, solverInfo, mmap_reader.data);
     omc_mmap_close_read(mmap_reader);
   }
   else
@@ -1888,8 +1892,10 @@ ModelInstance* FMIX(Instantiate)(int fmiVersion, fmiXString instanceName, OMC_Fm
   comp->_need_update = 1;
   DAE_MODE_CHANGED(comp);
 
-  if (isCoSimulation(comp)) {
-    CO_SIMULATION->initializeSolver(comp);
+  if (isCoSimulation(comp) && CO_SIMULATION->initializeSolver(comp) != 0) {
+    FILTERED_LOG(comp, fmiXError, LOG_STATUSERROR, FMIX_STR(comp, "Instantiate: The solver could not be set up."))
+    FMIX(FreeInstance)(comp);
+    return NULL;
   }
 
   FILTERED_LOG(comp, fmiXOK, LOG_FMIX_CALL, FMIX_STR(comp, "Instantiate: GUID=%s"), fmuGUID)
@@ -2233,8 +2239,8 @@ fmiXStatus FMIX(Reset)(fmiXComponent c)
     return fmiXError;
   }
 
-  if (isCoSimulation(comp)) {
-    CO_SIMULATION->initializeSolver(comp);
+  if (isCoSimulation(comp) && CO_SIMULATION->initializeSolver(comp) != 0) {
+    return fmiXError;
   }
 
   comp->_need_update = 1;

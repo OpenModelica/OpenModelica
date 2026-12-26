@@ -426,22 +426,75 @@ fn calloc<T>(n: usize) -> *mut T {
 
 /// C's `FMI2CS_initializeSolverData`: `s` in `resources/<model>_flags.json` picks
 /// the Co-Simulation solver, CVODE without one if this build has it, else Euler.
-/// Nothing else in it is read.
-fn cs_method(data: *mut DATA) -> String {
+fn cs_method(flags: &[(String, String)]) -> String {
     let default = if openmodelica_sim_meta::CVODE { "cvode" } else { "euler" };
+    let method = flags.iter().find(|(name, _)| name == "s");
+    method.map_or_else(|| default.into(), |(_, value)| value.clone())
+}
+
+/// The simulation flags that the ODE solver of an FMU reads, besides `-s`.
+const FMU_SOLVER_FLAGS: [&str; 5] = [
+    "cvodeLinearMultistepMethod",
+    "cvodeNonlinearSolverIteration",
+    "initialStepSize",
+    "jacobianNominalFactor",
+    "maxIntegrationOrder",
+];
+
+/// These flags as arguments of a simulation executable.
+fn solver_flags(flags: &[(String, String)]) -> String {
+    let mut args = Vec::new();
+    for (name, value) in flags.iter().filter(|(name, _)| name != "s") {
+        if FMU_SOLVER_FLAGS.contains(&name.as_str()) {
+            args.push(format!("-{name}={value}"));
+        } else {
+            openmodelica_fmi3_wasm::log_status_warning(&format!(
+                "The FMU does not support the simulation flag {name}."
+            ));
+        }
+    }
+    args.join(" ")
+}
+
+/// C checks these values when it sets up CVODE.
+fn check_cvode_flags(flags: &str) -> Result<(), String> {
+    use openmodelica_sim_meta::simflags;
+    let argv: Vec<&str> = std::iter::once("model").chain(flags.split_whitespace()).collect();
+    let f = simflags::parse(&argv)?;
+    let max = simflags::cvode_config(&f).0.max_order();
+    if let Some(order) = f.max_order.filter(|q| !(1..=max).contains(q)) {
+        return Err(format!(
+            "maxIntegrationOrder: {order} is not in the range from 1 to {max}"
+        ));
+    }
+    if let Some(h) = f.initial_step_size.filter(|h| h.is_nan() || *h < DASSL_STEP_EPS) {
+        return Err(format!("Selected initial step size {h:e} is too small."));
+    }
+    Ok(())
+}
+
+/// C's `DASSL_STEP_EPS` (`simulation/solver/epsilon.h`).
+const DASSL_STEP_EPS: f64 = 1e-13;
+
+/// The names and values in `resources/<model>_flags.json`.
+fn read_flags(data: *mut DATA) -> Vec<(String, String)> {
     let md = unsafe { &*(*data).modelData };
     let path = format!("{}/{}_flags.json", cstr(md.resourcesDir), cstr(md.modelFilePrefix));
-    let Ok(text) = std::fs::read_to_string(path) else {
-        return default.into();
-    };
-    let value = text.find("\"s\"").and_then(|k| {
-        let rest = &text[k + 3..];
-        let rest = &rest[rest.find(':')? + 1..];
-        let rest = &rest[rest.find('"')? + 1..];
-        Some(rest[..rest.find('"')?].to_string())
-    });
-    value.unwrap_or_else(|| default.into())
+    let text = std::fs::read_to_string(path).unwrap_or_default();
+    let mut tokens = Vec::new();
+    let mut rest = text.trim_start_matches('\u{feff}').trim_start_matches(SEPARATORS);
+    while !rest.is_empty() {
+        let (token, tail) = match rest.strip_prefix('"') {
+            Some(quoted) => quoted.split_once('"').unwrap_or((quoted, "")),
+            None => rest.split_at(rest.find(&SEPARATORS[1..]).unwrap_or(rest.len())),
+        };
+        tokens.push(token.to_string());
+        rest = tail.trim_start_matches(SEPARATORS);
+    }
+    tokens.chunks_exact(2).map(|p| (p[0].clone(), p[1].clone())).collect()
 }
+
+const SEPARATORS: [char; 8] = [':', '{', '}', ',', ' ', '\t', '\r', '\n'];
 
 type Built = (Instance<CEngine>, *mut DATA, *mut threadData_t);
 
@@ -605,12 +658,17 @@ fn setup(
     let md = unsafe { &*(*data).modelData };
     let path = format!("{}/{}_paramdeps.bin", cstr(md.resourcesDir), cstr(md.modelFilePrefix));
     meta.param_deps = std::fs::read(&path).map_err(|_| format!("Cannot read {path}."))?;
+    let flags = read_flags(data);
+    meta.fmi_solver_flags = solver_flags(&flags);
     let inst = match kind {
         Kind::CoSimulation {
             event_mode_used,
             early_return_allowed,
         } => {
-            meta.cs_method = cs_method(data);
+            meta.cs_method = cs_method(&flags);
+            if meta.cs_method == "cvode" && meta.layout.n_states > 0 {
+                check_cvode_flags(&meta.fmi_solver_flags)?;
+            }
             Instance::new_co_simulation(engine, meta, 0, event_mode_used, early_return_allowed)
         }
         Kind::ModelExchange | Kind::ScheduledExecution => Instance::new(engine, meta, 0),
