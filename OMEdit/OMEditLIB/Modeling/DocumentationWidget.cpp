@@ -397,7 +397,8 @@ DocumentationWidget::DocumentationWidget(QWidget *pParent)
   mpDocumentationHistoryList = new QList<DocumentationHistory>();
   mDocumentationHistoryPos = -1;
   setExecutingPreviousNextButtons(false);
-  setScrollPosition(QPoint(0, 0));
+  setScrollPosition(QPointF(0, 0));
+  setPageLoaded(false);
   // Documentation viewer layout
   QGridLayout *pGridLayout = new QGridLayout;
   pGridLayout->setContentsMargins(0, 0, 0, 0);
@@ -445,13 +446,13 @@ void DocumentationWidget::showDocumentation(LibraryTreeItem *pLibraryTreeItem)
   if (!isExecutingPreviousNextButtons()) {
     saveScrollPosition();
   }
-  // read the scroll position
-  int index = mpDocumentationHistoryList->indexOf(DocumentationHistory(pLibraryTreeItem));
-  if (index > -1 && isExecutingPreviousNextButtons()) {
-    setScrollPosition(mpDocumentationHistoryList->at(index).mScrollPosition);
+  // read the scroll position. The same page can be shown several times, e.g. when its window is activated.
+  if (mDocumentationHistoryPos > -1 && mpDocumentationHistoryList->at(mDocumentationHistoryPos).mpLibraryTreeItem == pLibraryTreeItem) {
+    setScrollPosition(mpDocumentationHistoryList->at(mDocumentationHistoryPos).mScrollPosition);
   } else {
-    setScrollPosition(QPoint(0, 0));
+    setScrollPosition(QPointF(0, 0));
   }
+  setPageLoaded(false);
   // read documentation
   QString documentation = MainWindow::instance()->getOMCProxy()->getDocumentationAnnotation(pLibraryTreeItem);
 #if defined(__EMSCRIPTEN__)
@@ -580,12 +581,14 @@ QString DocumentationWidget::queryCommandValue(const QString &commandName)
 /*!
  * \brief DocumentationWidget::saveScrollPosition
  * Saves the scroll position of the current page.
+ * A page that is not loaded yet keeps its position.
  */
 void DocumentationWidget::saveScrollPosition()
 {
-  if (mDocumentationHistoryPos > -1 && mpDocumentationHistoryList->size() > 0) {
+  if (mPageLoaded && mDocumentationHistoryPos > -1 && mpDocumentationHistoryList->size() > 0) {
     DocumentationHistory documentationHistory = mpDocumentationHistoryList->at(mDocumentationHistoryPos);
-    documentationHistory.mScrollPosition = mpDocumentationViewer->page()->scrollPosition().toPoint();
+    // window.scrollTo needs the position without the zoom.
+    documentationHistory.mScrollPosition = mpDocumentationViewer->page()->scrollPosition() / mpDocumentationViewer->zoomFactor();
     mpDocumentationHistoryList->replace(mDocumentationHistoryPos, documentationHistory);
   }
 }
@@ -1577,10 +1580,13 @@ void DocumentationViewer::showContextMenu(QPoint point)
  */
 void DocumentationViewer::pageLoaded(bool ok)
 {
-  Q_UNUSED(ok);
   if (!mIsContentEditable) {
-    const QPoint scrollPosition = mpDocumentationWidget->getScrollPosition();
-    page()->runJavaScript(QString("window.scrollTo(%1, %2);").arg(scrollPosition.x()).arg(scrollPosition.y()));
+    // The load is not ok if it was replaced by a newer one.
+    if (ok) {
+      const QPointF scrollPosition = mpDocumentationWidget->getScrollPosition();
+      page()->runJavaScript(QString("window.scrollTo(%1, %2);").arg(scrollPosition.x()).arg(scrollPosition.y()));
+      mpDocumentationWidget->setPageLoaded(true);
+    }
   } else {
     page()->runJavaScript("document.documentElement.contentEditable = true");
   }

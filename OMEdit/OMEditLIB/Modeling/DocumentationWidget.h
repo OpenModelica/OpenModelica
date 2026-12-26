@@ -64,11 +64,11 @@ class DocumentationHistory
 {
 public:
   LibraryTreeItem *mpLibraryTreeItem;
-  QPoint mScrollPosition;
+  QPointF mScrollPosition;
   DocumentationHistory(LibraryTreeItem *pLibraryTreeItem)
   {
     mpLibraryTreeItem = pLibraryTreeItem;
-    mScrollPosition = QPoint(0, 0);
+    mScrollPosition = QPointF(0, 0);
   }
   bool operator==(const DocumentationHistory &documentationHistory) const
   {
@@ -102,8 +102,9 @@ public:
   void saveScrollPosition();
   bool isExecutingPreviousNextButtons() const {return mExecutingPreviousNextButtons;}
   void setExecutingPreviousNextButtons(bool executingPreviousNextButtons) {mExecutingPreviousNextButtons = executingPreviousNextButtons;}
-  QPoint getScrollPosition() const {return mScrollPosition;}
-  void setScrollPosition(const QPoint &scrollPosition) {mScrollPosition = scrollPosition;}
+  QPointF getScrollPosition() const {return mScrollPosition;}
+  void setScrollPosition(const QPointF &scrollPosition) {mScrollPosition = scrollPosition;}
+  void setPageLoaded(bool pageLoaded) {mPageLoaded = pageLoaded;}
   bool isEditingDocumentation() const {return mEditType != EditType::None;}
   void updateDocumentationHistory(LibraryTreeItem *pLibraryTreeItem);
 private:
@@ -153,7 +154,8 @@ private:
   QList<DocumentationHistory> *mpDocumentationHistoryList;
   int mDocumentationHistoryPos;
   bool mExecutingPreviousNextButtons;
-  QPoint mScrollPosition;
+  QPointF mScrollPosition;
+  bool mPageLoaded;
 
   QPixmap createPixmapForToolButton(QColor color, QIcon icon);
   void updatePreviousNextButtons();
