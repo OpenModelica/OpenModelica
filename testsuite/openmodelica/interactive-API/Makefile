@@ -33,6 +33,7 @@ CheckModelOverdetermined.mos \
 CheckModelPartial1.mos \
 CheckModelPartial2.mos \
 CheckModelPartial3.mos \
+CheckModelRecordSize.mos \
 choicesAllMatching.mos \
 Cmd1.mos \
 Cmd2.mos \

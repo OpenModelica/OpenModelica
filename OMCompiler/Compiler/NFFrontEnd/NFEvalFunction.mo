@@ -628,11 +628,27 @@ algorithm
       algorithm
         exp.elements := list(evaluateReplacement2(e) for e in exp.elements);
       then
-        exp;
+        makeRecordFieldsMutable(exp);
 
-    else if Expression.contains(exp, Expression.isEmpty) then exp else Ceval.evalExp(exp);
+    else if Expression.contains(exp, Expression.isEmpty) then exp else makeRecordFieldsMutable(Ceval.evalExp(exp));
   end match;
 end evaluateReplacement2;
+
+function makeRecordFieldsMutable
+  "Makes the fields of a record value assignable."
+  input output Expression exp;
+algorithm
+  exp := match exp
+    case Expression.RECORD()
+      algorithm
+        exp.elements := list(if Expression.isMutable(e) then e else
+          Expression.makeMutable(makeRecordFieldsMutable(e)) for e in exp.elements);
+      then
+        exp;
+
+    else exp;
+  end match;
+end makeRecordFieldsMutable;
 
 function mergeFunctionApplicationArgs
   input Function oldFn;
