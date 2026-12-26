@@ -10342,6 +10342,9 @@ algorithm
     case DAE.RANGE()
       then List.map(Expression.expandRange(inSliceExp), makeIndexSubscript);
 
+    case DAE.SHARED_LITERAL()
+      then expandSliceExp(inSliceExp.exp);
+
   end match;
 end expandSliceExp;
 
