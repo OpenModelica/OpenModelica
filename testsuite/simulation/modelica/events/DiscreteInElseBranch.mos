@@ -1,0 +1,63 @@
+// name:     DiscreteInElseBranch
+// keywords: when, if, else, discrete, algorithm
+// status:   correct
+//
+// Variables that are only assigned in an else-branch or a loop of a
+// when-statement are discrete and keep their value after the event.
+//
+
+loadString("
+model DiscreteInElseBranch
+  parameter Integer k = 5;
+  Real a(start = 0, fixed = true);
+  Real b[2](each start = 0, each fixed = true);
+  Real c(start = 0, fixed = true);
+  Real d(start = 0, fixed = true);
+protected
+  Integer n(start = 0, fixed = true);
+algorithm
+  when time > 0.5 then
+    if k < 3 then
+      n := 1;
+    elseif k < 7 then
+      a := 1;
+    else
+      n := 2;
+    end if;
+    if k < 3 then
+      n := 1;
+    else
+      b := {2, 3};
+    end if;
+    while n < 3 loop
+      n := n + 1;
+      c := n;
+    end while;
+  end when;
+  when terminal() then
+    if k > 3 then
+      d := time;
+    end if;
+  end when;
+end DiscreteInElseBranch;
+"); getErrorString();
+simulate(DiscreteInElseBranch); getErrorString();
+{val(a, 0.4), val(b[1], 0.4), val(b[2], 0.4), val(c, 0.4), val(d, 0.4)};
+{val(a, 0.8), val(b[1], 0.8), val(b[2], 0.8), val(c, 0.8), val(d, 0.8)};
+{val(a, 1.0), val(b[1], 1.0), val(b[2], 1.0), val(c, 1.0), val(d, 1.0)};
+
+// Result:
+// true
+// ""
+// record SimulationResult
+//     resultFile = "DiscreteInElseBranch_res.mat",
+//     simulationOptions = "startTime = 0.0, stopTime = 1.0, numberOfIntervals = 500, tolerance = 1e-6, method = 'auto', fileNamePrefix = 'DiscreteInElseBranch', options = '', outputFormat = 'mat', variableFilter = '.*', cflags = '', simflags = ''",
+//     messages = "LOG_SUCCESS       | info    | The initialization finished successfully without homotopy method.
+// LOG_SUCCESS       | info    | The simulation finished successfully.
+// "
+// end SimulationResult;
+// ""
+// {0.0, 0.0, 0.0, 0.0, 0.0}
+// {1.0, 2.0, 3.0, 3.0, 0.0}
+// {1.0, 2.0, 3.0, 3.0, 1.0}
+// endResult

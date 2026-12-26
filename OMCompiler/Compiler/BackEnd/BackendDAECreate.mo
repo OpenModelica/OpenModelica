@@ -4123,7 +4123,14 @@ algorithm
         v_2 := detectImplicitDiscreteAlgsStatemens(v_1, globalKnownVars, xs, true);
       then
         v_2;
-    case (v, globalKnownVars, (DAE.STMT_IF(statementLst = statementLst)::xs), true)
+    case (v, globalKnownVars, ((statement as DAE.STMT_IF())::xs), true)
+      algorithm
+        v_1 := detectImplicitDiscreteAlgsStatemens(v, globalKnownVars, statement.statementLst, true);
+        v_1 := detectImplicitDiscreteAlgsElse(v_1, globalKnownVars, statement.else_);
+        v_2 := detectImplicitDiscreteAlgsStatemens(v_1, globalKnownVars, xs, true);
+      then
+        v_2;
+    case (v, globalKnownVars, (DAE.STMT_WHILE(statementLst = statementLst)::xs), true)
       algorithm
         v_1 := detectImplicitDiscreteAlgsStatemens(v, globalKnownVars, statementLst, true);
         v_2 := detectImplicitDiscreteAlgsStatemens(v_1, globalKnownVars, xs, true);
@@ -4172,6 +4179,21 @@ algorithm
         v_1;
   end matchcontinue;
 end detectImplicitDiscreteAlgsStatemens;
+
+protected function detectImplicitDiscreteAlgsElse
+  "The branches of an if-statement inside of a when-statement."
+  input output BackendDAE.Variables vars;
+  input BackendDAE.Variables globalKnownVars;
+  input DAE.Else els;
+algorithm
+  vars := match els
+    case DAE.ELSEIF()
+      then detectImplicitDiscreteAlgsElse(detectImplicitDiscreteAlgsStatemens(vars, globalKnownVars, els.statementLst, true), globalKnownVars, els.else_);
+    case DAE.ELSE()
+      then detectImplicitDiscreteAlgsStatemens(vars, globalKnownVars, els.statementLst, true);
+    else vars;
+  end match;
+end detectImplicitDiscreteAlgsElse;
 
 protected function detectImplicitDiscreteAlgsStatemensFor
   input DAE.Exp inIteratorExp;
