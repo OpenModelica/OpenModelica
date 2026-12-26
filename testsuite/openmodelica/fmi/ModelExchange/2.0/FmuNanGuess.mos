@@ -1,0 +1,35 @@
+// name: FmuNanGuess.mos
+// keywords: FMI 2.0 export nonlinear system nan, #10079
+// status: correct
+// teardown_command: rm -rf FmuNanGuess.fmu FmuNanGuess.log FmuNanGuess_* FmuNanGuess.fmutmp index.html
+//
+// The message about an iteration variable that is not finite must not crash an
+// FMU, which has no names of the iteration variables.
+
+loadString("
+model FmuNanGuess
+  parameter Real guess = 1;
+  Real x(start = guess);
+equation
+  x^3 + x = 10 + time;
+end FmuNanGuess;
+"); getErrorString();
+
+buildModelFMU(FmuNanGuess, version="2.0", fmuType="me"); getErrorString();
+
+system("\"" + (if getEnvironmentVar("FMPY_TOOL") == "" then "python3" else getEnvironmentVar("FMPY_TOOL")) + "\" FmuNanGuess.py FmuNanGuess.fmu FmuNanGuess_out.txt > FmuNanGuess.log 2>&1"); getErrorString();
+readFile("FmuNanGuess_out.txt"); getErrorString();
+
+// Result:
+// true
+// ""
+// "FmuNanGuess.fmu"
+// "Notification: Building FMU for platform 'static' (1/1).
+// Notification: Finished FMU for platform 'static' (1/1).
+// "
+// 0
+// ""
+// "fmi2ExitInitializationMode: OK
+// "
+// ""
+// endResult
