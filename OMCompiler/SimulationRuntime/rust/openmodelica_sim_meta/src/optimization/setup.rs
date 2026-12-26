@@ -84,7 +84,9 @@ pub(crate) fn pick_up_model_data(
 
     data.sv0 = (0..data.dim.nx).map(|i| data.v0[i] * data.bounds.scal_f[i]).collect();
     data.snapshot = read_snapshot(&mut data);
-    print_some_model_infos(&mut data);
+    if omclog::active(omclog::STDOUT) {
+        print_some_model_infos(&mut data);
+    }
     if let Some(err) = data.model.err {
         return Err(err);
     }

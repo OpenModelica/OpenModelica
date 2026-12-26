@@ -154,7 +154,11 @@ static inline int optimizationWithIpopt(OptData*optData){
   }else if(OMC_ACTIVE_STREAM(OMC_LOG_STATS)){
     AddIpoptIntOption(nlp, "print_level", 3);
   }else {
-    AddIpoptIntOption(nlp, "print_level", 2);
+    AddIpoptIntOption(nlp, "print_level", OMC_ACTIVE_STREAM(OMC_LOG_STDOUT) ? 2 : 0);
+  }
+  if (!OMC_ACTIVE_STREAM(OMC_LOG_STDOUT)) {
+    /* suppress the banner */
+    AddIpoptStrOption(nlp, "sb", "yes");
   }
   AddIpoptIntOption(nlp, "file_print_level", 0);
 

@@ -373,8 +373,10 @@ mod run {
             5
         } else if omclog::active(omclog::STATS) {
             3
-        } else {
+        } else if omclog::active(omclog::STDOUT) {
             2
+        } else {
+            0
         };
         nlp.int_option("print_level", print_level);
         nlp.int_option("file_print_level", 0);
@@ -485,7 +487,9 @@ mod run {
         if max_iter >= 0 {
             data.iter_ = 0;
             data.index = 1;
-            driver::log_line(omclog::STDOUT, omclog::INFO, IPOPT_BANNER);
+            if omclog::active(omclog::STDOUT) {
+                driver::log_line(omclog::STDOUT, omclog::INFO, IPOPT_BANNER);
+            }
             data.out = super::ipopt_out::Capture::begin();
             let mut vopt = core::mem::take(&mut data.ipop.vopt);
             let mut mult_g = core::mem::take(&mut data.ipop.mult_g);

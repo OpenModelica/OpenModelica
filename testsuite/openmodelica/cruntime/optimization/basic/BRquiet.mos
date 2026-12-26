@@ -1,0 +1,37 @@
+// name: BRquiet
+// keywords: optimization, Ipopt, log, #9990
+// status: correct
+// teardown_command: rm -rf nmpcBRquiet*
+//
+// The model information and the banner of Ipopt are not printed if LOG_STDOUT
+// is disabled.
+
+setCommandLineOptions("+g=Optimica"); getErrorString();
+loadString("
+optimization nmpcBRquiet(objective = cost)
+  Real cost = -x2;
+  Real x2(start = 0, fixed = true);
+  Real x1(start = 1, fixed = true);
+  input Real u(min = 0, max = 5, nominal = 1.0, start = 1.0);
+equation
+  der(x1) = -(u+u^2/2)*x1;
+  der(x2) = u*x1;
+end nmpcBRquiet;
+"); getErrorString();
+echo(false);
+res := optimize(nmpcBRquiet, numberOfIntervals=20, tolerance=1e-8, simflags="-lv=-LOG_STDOUT,-LOG_SUCCESS");
+echo(true);
+getErrorString();
+res.messages;
+abs(val(x2, 1.0) - 0.573) < 2e-3;
+
+// Result:
+// true
+// ""
+// true
+// ""
+// true
+// ""
+// ""
+// true
+// endResult
