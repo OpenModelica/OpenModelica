@@ -338,6 +338,7 @@ class LibraryTreeView : public QTreeView
 public:
   LibraryTreeView(LibraryWidget *pLibraryWidget);
   LibraryWidget* getLibraryWidget() {return mpLibraryWidget;}
+  void libraryTreeItemExpanded(LibraryTreeItem *pLibraryTreeItem);
 private:
   LibraryWidget *mpLibraryWidget;
   QAction *mpOpenClassAction;
@@ -393,7 +394,6 @@ private:
   QAction *mpOMUQActivitiesAction;
   void createActions();
   LibraryTreeItem* getSelectedLibraryTreeItem();
-  void libraryTreeItemExpanded(LibraryTreeItem *pLibraryTreeItem);
   void copyClassPathHelper(const QString &classPath);
 public slots:
   void libraryTreeItemExpanded(const QModelIndex &index);
