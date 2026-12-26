@@ -4447,12 +4447,20 @@ fn write_output_vars(
     let mut out = format!("time={}", format_g(rows[last], 20));
     for name in names {
         for v in &model.vars {
-            // A String's column holds its interned id; the loops below print the text.
-            if v.name != *name || v.ty == crate::VarTy::String {
+            if v.name != *name {
                 continue;
             }
+            let is_string = v.ty == crate::VarTy::String;
             match &v.kind {
                 ResultKind::Time => {}
+                ResultKind::Column { col, .. } if is_string => {
+                    let s = crate::strings::lookup(rows[last + *col as usize] as u32).unwrap_or_default();
+                    out.push_str(&format!(",{name}=\"{s}\""));
+                }
+                ResultKind::Param { off, .. } if is_string => {
+                    let s = e.string_at(sim_data + off)?;
+                    out.push_str(&format!(",{name}=\"{s}\""));
+                }
                 ResultKind::Column { col, negate } => {
                     let raw = negate.apply_f64(rows[last + *col as usize]);
                     if *col < n_real_cols {
@@ -4472,22 +4480,6 @@ fn write_output_vars(
                     }
                 },
                 ResultKind::Const { value } => out.push_str(&format!(",{name}={}", format_g(*value, 20))),
-            }
-        }
-        // C reads Strings from `stringVars`/`stringParameter`.
-        let mut string_at = |off: u32| -> Result<()> {
-            let s = e.string_at(sim_data + off)?;
-            out.push_str(&format!(",{name}=\"{s}\""));
-            Ok(())
-        };
-        for (i, (n, _)) in model.soti.strings.iter().enumerate() {
-            if n == name {
-                string_at(layout.str_off + i as u32 * 4)?;
-            }
-        }
-        for (i, (n, _)) in model.params.strings.iter().enumerate() {
-            if n == name {
-                string_at(layout.sparam_off + i as u32 * 4)?;
             }
         }
     }

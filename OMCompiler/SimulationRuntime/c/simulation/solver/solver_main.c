@@ -43,6 +43,7 @@
 #include "events.h"
 #include "util/varinfo.h"
 #include "util/omc_strdup.h"
+#include "simulation/arrayIndex.h"
 #include "model_help.h"
 #include "simulation/solver/epsilon.h"
 #include "simulation/solver/external_input.h"
@@ -742,78 +743,91 @@ static int ipopt_step(DATA* data, threadData_t *threadData, SOLVER_INFO* solverI
 }
 #endif
 
+/**
+ * @brief Find an element of an array variable by its name in the result file.
+ *
+ * @param name                Name to find.
+ * @param variable            Name of the array variable.
+ * @param dimension           Dimensions of the array variable.
+ * @param isStateDerivative   The name of an element is `der(x[1])`, not `der(x)[1]`.
+ * @return long               Index of the element, 0 for a scalar variable, -1 if there is none.
+ */
+static long findElement(const char *name, const char *variable, const DIMENSION_INFO *dimension, modelica_boolean isStateDerivative)
+{
+  const size_t length = strlen(name), variableLength = strlen(variable);
+  long element = -1;
+  size_t i;
+  char *elementName;
+
+  if (dimension->numberOfDimensions == 0) {
+    return strcmp(name, variable) == 0 ? 0 : -1;
+  }
+  if (length <= variableLength || strncmp(name, variable, variableLength - 1) != 0) {
+    return -1;
+  }
+  elementName = (char*) mmc_check_out_of_memory(malloc(length + 1));
+  for (i = 0; i < dimension->scalar_length && element < 0; i++) {
+    if ((size_t) printArrayElementName(elementName, length + 1, variable, dimension, i, isStateDerivative) == length
+        && strcmp(name, elementName) == 0) {
+      element = i;
+    }
+  }
+  free(elementName);
+  return element;
+}
+
+#define IS_STATE_DERIVATIVE(i) (mData->nStatesArray <= (i) && (i) < 2 * mData->nStatesArray)
+
+/* PRINT(value, negate) for the variable, parameter or alias `name` of one type.
+ * An alias of time has no variable or parameter behind it. */
+#define WRITE_OUTPUT_VAR(TYPE, type, PRINT) \
+  for (i = 0; i < mData->nVariables##TYPE##Array; i++) { \
+    k = findElement(name, mData->type##VarsData[i].info.name, &mData->type##VarsData[i].dimension, IS_STATE_DERIVATIVE(i)); \
+    if (k >= 0) PRINT(local->type##Vars[sInfo->type##VarsIndex[i] + k], FALSE); \
+  } \
+  for (i = 0; i < mData->nParameters##TYPE##Array; i++) { \
+    k = findElement(name, mData->type##ParameterData[i].info.name, &mData->type##ParameterData[i].dimension, FALSE); \
+    if (k >= 0) PRINT(sInfo->type##Parameter[sInfo->type##ParamsIndex[i] + k], FALSE); \
+  } \
+  for (i = 0; i < mData->nAlias##TYPE##Array; i++) { \
+    const DATA_ALIAS *a = &mData->type##Alias[i]; \
+    if (a->aliasType == ALIAS_TYPE_VARIABLE) { \
+      k = findElement(name, a->info.name, &mData->type##VarsData[a->nameID].dimension, IS_STATE_DERIVATIVE(a->nameID)); \
+      if (k >= 0) PRINT(local->type##Vars[sInfo->type##VarsIndex[a->nameID] + k], a->negate); \
+    } else if (a->aliasType == ALIAS_TYPE_PARAMETER) { \
+      k = findElement(name, a->info.name, &mData->type##ParameterData[a->nameID].dimension, FALSE); \
+      if (k >= 0) PRINT(sInfo->type##Parameter[sInfo->type##ParamsIndex[a->nameID] + k], a->negate); \
+    } \
+  }
+
+#define PRINT_REAL(value, negate) fprintf(stdout, ",%s=%.20g", name, (negate) ? -(value) : (value))
+#define PRINT_INTEGER(value, negate) fprintf(stdout, ",%s=" OMC_INT_FORMAT, name, (negate) ? -(value) : (value))
+#define PRINT_BOOLEAN(value, negate) fprintf(stdout, ",%s=%i", name, (negate) ? !(value) : (value))
+#define PRINT_STRING(value, negate) fprintf(stdout, ",%s=\"%s\"", name, omc_string_data(value))
+
 static void writeOutputVars(char* names, DATA* data)
 {
-  int i = 0;
-  char *p = NULL;
-  /* fix names to contain | instead of , for splitting */
+  const MODEL_DATA *mData = data->modelData;
+  const SIMULATION_INFO *sInfo = data->simulationInfo;
+  const SIMULATION_DATA *local = data->localData[0];
+  long i, k;
+  char *name;
+
+  /* separate the names with ! in place of the commas outside of subscripts */
   parseVariableStr(names);
-  p = strtok(names, "!");
 
-  fprintf(stdout, "time=%.20g", data->localData[0]->timeValue);
+  fprintf(stdout, "time=%.20g", local->timeValue);
 
-  while(p)
+  for (name = strtok(names, "!"); name; name = strtok(NULL, "!"))
   {
-    for(i = 0; i < data->modelData->nVariablesReal; i++)
-      if(!strcmp(p, data->modelData->realVarsData[i].info.name))
-        fprintf(stdout, ",%s=%.20g", p, (data->localData[0])->realVars[i]);
-    for(i = 0; i < data->modelData->nVariablesInteger; i++)
-      if(!strcmp(p, data->modelData->integerVarsData[i].info.name))
-        fprintf(stdout, ",%s=" OMC_INT_FORMAT, p, (data->localData[0])->integerVars[i]);
-    for(i = 0; i < data->modelData->nVariablesBoolean; i++)
-      if(!strcmp(p, data->modelData->booleanVarsData[i].info.name))
-        fprintf(stdout, ",%s=%i", p, (data->localData[0])->booleanVars[i]);
-    for(i = 0; i < data->modelData->nVariablesString; i++)
-      if(!strcmp(p, data->modelData->stringVarsData[i].info.name))
-        fprintf(stdout, ",%s=\"%s\"", p, omc_string_data((data->localData[0])->stringVars[i]));
-
-    for(i = 0; i < data->modelData->nAliasReal; i++)
-      if(!strcmp(p, data->modelData->realAlias[i].info.name))
-      {
-       if(data->modelData->realAlias[i].negate)
-         fprintf(stdout, ",%s=%.20g", p, -(data->localData[0])->realVars[data->modelData->realAlias[i].nameID]);
-       else
-         fprintf(stdout, ",%s=%.20g", p, (data->localData[0])->realVars[data->modelData->realAlias[i].nameID]);
-      }
-    for(i = 0; i < data->modelData->nAliasInteger; i++)
-      if(!strcmp(p, data->modelData->integerAlias[i].info.name))
-      {
-        if(data->modelData->integerAlias[i].negate)
-          fprintf(stdout, ",%s=" OMC_INT_FORMAT, p, -(data->localData[0])->integerVars[data->modelData->integerAlias[i].nameID]);
-        else
-          fprintf(stdout, ",%s=" OMC_INT_FORMAT, p, (data->localData[0])->integerVars[data->modelData->integerAlias[i].nameID]);
-      }
-    for(i = 0; i < data->modelData->nAliasBoolean; i++)
-      if(!strcmp(p, data->modelData->booleanAlias[i].info.name))
-      {
-        if(data->modelData->booleanAlias[i].negate)
-          fprintf(stdout, ",%s=%i", p, -(data->localData[0])->booleanVars[data->modelData->booleanAlias[i].nameID]);
-        else
-          fprintf(stdout, ",%s=%i", p, (data->localData[0])->booleanVars[data->modelData->booleanAlias[i].nameID]);
-      }
-    for(i = 0; i < data->modelData->nAliasString; i++)
-      if(!strcmp(p, data->modelData->stringAlias[i].info.name))
-        fprintf(stdout, ",%s=\"%s\"", p, omc_string_data((data->localData[0])->stringVars[data->modelData->stringAlias[i].nameID]));
-
-    /* parameters */
-    for(i = 0; i < data->modelData->nParametersReal; i++)
-      if(!strcmp(p, data->modelData->realParameterData[i].info.name))
-        fprintf(stdout, ",%s=%.20g", p, data->simulationInfo->realParameter[i]);
-
-    for(i = 0; i < data->modelData->nParametersInteger; i++)
-      if(!strcmp(p, data->modelData->integerParameterData[i].info.name))
-        fprintf(stdout, ",%s=" OMC_INT_FORMAT, p, data->simulationInfo->integerParameter[i]);
-
-    for(i = 0; i < data->modelData->nParametersBoolean; i++)
-      if(!strcmp(p, data->modelData->booleanParameterData[i].info.name))
-        fprintf(stdout, ",%s=%i", p, data->simulationInfo->booleanParameter[i]);
-
-    for(i = 0; i < data->modelData->nParametersString; i++)
-      if(!strcmp(p, data->modelData->stringParameterData[i].info.name))
-        fprintf(stdout, ",%s=\"%s\"", p, omc_string_data(data->simulationInfo->stringParameter[i]));
-
-    /* move to next */
-    p = strtok(NULL, "!");
+    WRITE_OUTPUT_VAR(Real, real, PRINT_REAL)
+    WRITE_OUTPUT_VAR(Integer, integer, PRINT_INTEGER)
+    WRITE_OUTPUT_VAR(Boolean, boolean, PRINT_BOOLEAN)
+    WRITE_OUTPUT_VAR(String, string, PRINT_STRING)
+    for (i = 0; i < mData->nAliasRealArray; i++) {
+      const DATA_ALIAS *a = &mData->realAlias[i];
+      if (a->aliasType == ALIAS_TYPE_TIME && strcmp(name, a->info.name) == 0) PRINT_REAL(local->timeValue, a->negate);
+    }
   }
   fprintf(stdout, "\n"); fflush(stdout);
 }

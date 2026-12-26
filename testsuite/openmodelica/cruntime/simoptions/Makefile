@@ -6,6 +6,7 @@ listVariables.mos \
 lssMinSize.mos \
 nlssMaxDensity.mos \
 nlssMinSize.mos \
+outputVariables.mos \
 profilingOutputPath.mos \
 protectedAliasTarget.mos \
 testIDAnoEquidistantTimeEvent.mos \
