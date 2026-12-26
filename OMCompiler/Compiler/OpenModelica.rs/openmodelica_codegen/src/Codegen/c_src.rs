@@ -746,7 +746,11 @@ impl<'a> Translator<'a> {
         let x = self.pop()?;
         let (xo, yo) = (x.operand(x.ct)?, y.operand(y.ct)?);
         match (x.ct, y.ct) {
-            (Ct::Ptr, Ct::I32) => self.push(format!("{xo} {op} {yo}"), Ct::Ptr, true),
+            // A word-sized count: C assumes that pointer arithmetic never gives null.
+            (Ct::Ptr, Ct::I32) if op == "-" => {
+                self.push(format!("(char *)((uintptr_t){xo} - (uintptr_t){yo})"), Ct::Ptr, false)
+            }
+            (Ct::Ptr, Ct::I32) => self.push(format!("{xo} + {yo}"), Ct::Ptr, true),
             (Ct::I32, Ct::Ptr) if op == "+" => self.push(format!("{yo} + {xo}"), Ct::Ptr, true),
             (w, Ct::I32) if w.wide() => self.push(format!("{xo} {op} ({})({})", w.name(), y.e), w, true),
             (Ct::I32, w) if w.wide() && op == "+" => self.push(format!("({})({}) + {yo}", w.name(), x.e), w, true),
@@ -1197,5 +1201,30 @@ fn clone_fn(f: &CFn) -> CFn {
         params: f.params.clone(),
         result: f.result,
         agg: f.agg.as_ref().map(Arc::clone),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use we::Instruction as I;
+
+    #[test]
+    fn count_of_a_loop_is_not_a_pointer_difference() {
+        let ops: Vec<Op> = [I::LocalGet(0), I::I32Const(1), I::I32Sub, I::LocalSet(0), I::End]
+            .into_iter()
+            .map(Op::Wasm)
+            .collect();
+        let def = Def {
+            name: "f",
+            params: &[VTy::Ptr],
+            result: None,
+            locals: &[],
+            ops: &ops,
+            agg: None,
+        };
+        let mut module = CModule::new();
+        module.define(&[def]).unwrap();
+        assert!(module.body.contains("(uintptr_t)l0 - "), "{}", module.body);
     }
 }
