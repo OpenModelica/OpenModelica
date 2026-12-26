@@ -1093,6 +1093,7 @@ RangeTypeError1.mo \
 RangeTypeError2.mo \
 RangeTypeError3.mo \
 RealRangeBinding1.mo \
+RecordOutputSize.mos \
 RealRangeBinding2.mo \
 RecordArraySizes.mos \
 RecordBinding1.mo \

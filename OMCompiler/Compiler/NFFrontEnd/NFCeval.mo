@@ -404,7 +404,7 @@ protected
   Integer dim_diff;
   list<Integer> errors;
 algorithm
-  exp_context := InstContext.nodeContext(node, target.context);
+  exp_context := InstContext.crefContext(cref, target.context);
   Typing.typeComponentBinding(node, exp_context, typeChildren = false);
   comp := InstNode.component(node);
   binding := Component.getBinding(comp);
@@ -810,7 +810,7 @@ protected
 algorithm
   parent_cr := ComponentRef.rest(cref);
   parent := ComponentRef.node(parent_cr);
-  exp_context := InstContext.nodeContext(parent, target.context);
+  exp_context := InstContext.crefContext(parent_cr, target.context);
 
   comp := InstNode.component(parent);
   binding := Component.getBinding(comp);
