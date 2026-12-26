@@ -1944,7 +1944,7 @@ algorithm
         subs := List.fill(DAE.WHOLEDIM(), listLength(dims));
         crefs := expandCref2(id, correctTy, subs, dims);
       then
-        expandCrefLst(crefs,varLst,{});
+        expandCrefLst(crefs,varLst);
 
     // A array type cref (possibly record but no expansion of records) without subscripts.
     case (DAE.CREF_IDENT(id, ty as DAE.T_ARRAY(), {}),_)
@@ -1974,7 +1974,7 @@ algorithm
         // Use the subscripts to generate only the wanted elements.
          crefs := expandCref2(id, correctTy, subs, dims);
       then
-        expandCrefLst(crefs,varLst,{});
+        expandCrefLst(crefs,varLst);
 
     // A array type cref (possibly record but no expansion of records) with subscripts.
     case (DAE.CREF_IDENT(id, ty as DAE.T_ARRAY(), subs),_)
@@ -2029,24 +2029,16 @@ algorithm
 end expandCref_impl;
 
 protected function expandCrefLst
+  "Appends the expanded fields of a record to each cref."
   input list<DAE.ComponentRef> inCrefs;
   input list<DAE.Var> varLst;
-  input list<list<DAE.ComponentRef>> inCrefsAcc;
-  output list<DAE.ComponentRef> outCref;
+  output list<DAE.ComponentRef> outCref = {};
+protected
+  list<DAE.ComponentRef> fields = List.flatten(list(expandCref_impl(creffromVar(v), true) for v in varLst));
 algorithm
-  outCref := match inCrefs
-    local
-      DAE.ComponentRef cr;
-      list<DAE.ComponentRef> crefs,rest;
-    case {} then List.flatten(inCrefsAcc);
-    case cr::rest
-      algorithm
-        // Create a list of crefs from names
-        crefs := List.map(varLst,creffromVar);
-        crefs := List.map1r(crefs,joinCrefs,cr);
-      then
-        expandCrefLst(rest,varLst,crefs::inCrefsAcc);
-  end match;
+  for cr in inCrefs loop
+    outCref := listAppend(List.map1r(fields, joinCrefs, cr), outCref);
+  end for;
 end expandCrefLst;
 
 protected function expandCrefQual
