@@ -5,6 +5,7 @@ ASSC.mos \
 SingularPlanarLoop.mos \
 PantelidesSingular.mos \
 SingularBoundary.mos \
+StateSetCandidates.mos \
 MoveWithInputs.mos \
 DiscreteTupleOutput.mos \
 TupleConstraintEquation.mos \
