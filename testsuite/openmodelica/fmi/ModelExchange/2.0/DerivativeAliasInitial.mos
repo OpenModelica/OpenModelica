@@ -1,0 +1,35 @@
+// name: DerivativeAliasInitial
+// keywords: FMI 2.0, export, alias, derivative, initial
+// status: correct
+// teardown_command: rm -rf DerivativeAliasInitial.fmu DerivativeAliasInitial.fmutmp/ DerivativeAliasInitial.log DerivativeAliasInitial_* DerivativeAliasInitial.xml
+//
+// der(x) is an iteration variable, so it has initial="approx" and a start
+// value. FMI 2.0.5, section 2.2.7: only one variable of an alias set can have a
+// start value, and initial="approx" needs one. So der(y) must not have it.
+//
+
+loadString("
+model DerivativeAliasInitial
+  Real x(start = 1, fixed = true);
+  Real y = x;
+equation
+  der(x)^3 + der(x) = -x;
+end DerivativeAliasInitial;
+"); getErrorString();
+buildModelFMU(DerivativeAliasInitial, version = "2.0", fmuType = "me"); getErrorString();
+system("unzip -cqq DerivativeAliasInitial.fmu modelDescription.xml | tr -d '\\n' | sed 's/<!--[^>]*-->//g; s/  */ /g' | grep -o '<ScalarVariable[^/]*/>' > DerivativeAliasInitial.xml"); readFile("DerivativeAliasInitial.xml");
+
+// Result:
+// true
+// ""
+// "DerivativeAliasInitial.fmu"
+// "Notification: Building FMU for platform 'static' (1/1).
+// Notification: Finished FMU for platform 'static' (1/1).
+// "
+// 0
+// "<ScalarVariable name=\"x\" valueReference=\"0\" initial=\"exact\"> <Real start=\"1.0\"/>
+// <ScalarVariable name=\"der(x)\" valueReference=\"1\" initial=\"approx\"> <Real start=\"0.0\" derivative=\"1\" nominal=\"500.0\"/>
+// <ScalarVariable name=\"der(y)\" valueReference=\"1\" > <Real nominal=\"500.0\"/>
+// <ScalarVariable name=\"y\" valueReference=\"0\" > <Real/>
+// "
+// endResult
