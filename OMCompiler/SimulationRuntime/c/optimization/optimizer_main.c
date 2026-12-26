@@ -60,6 +60,11 @@ int runOptimizer(DATA* data, threadData_t *threadData, SOLVER_INFO* solverInfo){
 
   initial_guess_optimizer(optData, solverInfo);
   allocate_der_struct(&optData->s, &optData->dim ,data, optData);
+  if (!optData->s.matrix[2] && optData->dim.nx > 0) {
+    errorStreamPrint(OMC_LOG_STDOUT, 0, "The optimization needs symbolic Jacobians, but the compiler could not generate them. "
+                                        "See the messages of the compiler.");
+    return -1;
+  }
 
   const int res = optimizationWithIpopt(optData);
   res2file(optData, solverInfo, optData->ipop.vopt);
