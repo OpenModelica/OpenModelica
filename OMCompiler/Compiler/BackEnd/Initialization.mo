@@ -1960,7 +1960,7 @@ algorithm
       nEqns := BackendEquation.equationArraySize(inEqnsOrig);
       true := intGt(counter, nEqns-nVars);
 
-      Error.addCompilerError("Initialization problem is structural singular. Please, check the initial conditions.");
+      Error.addCompilerWarning("Initialization problem is structural singular. Please, check the initial conditions.");
     then ({}, true, {});
 
     case _ algorithm
