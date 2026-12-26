@@ -68,8 +68,10 @@ protected
 
   // Util imports
   import ErrorExt;
+  import List;
   import UnorderedMap;
   import UnorderedSet;
+  import Util;
 
 public
   function main
@@ -94,7 +96,7 @@ public
     // check if the matrix is singular
     (singular, count_zero_row) := checkSingularity(indices, num_eqns);
     if singular then
-      tracebackZeroRows(eqns, num_eqns, count_zero_row, num_op, op_modes, op_val1, op_val2, op_val3, op_val4);
+      tracebackZeroRows(eqns, vars, num_eqns, count_zero_row, num_op, op_modes, op_val1, op_val2, op_val3, op_val4);
     else
       // create new equations from the transformed matrix
       resolved_eqns := createEquations(vars, index, indices, values, num_eqns, lhs_array);
@@ -132,13 +134,15 @@ public
       cref_lst := Equation.collectCrefs(Pointer.access(eq_ptr), function Equation.collectFromMap(check_map = UnorderedMap.fromLists(vars, vars, ComponentRef.hash, ComponentRef.isEqual)));
       res := Equation.getResidualExp(Pointer.access(eq_ptr));
       args := Differentiate.DifferentiationArguments.default(NBDifferentiate.DifferentiationType.SIMPLE);
+      b := true;
       for cr in cref_lst loop
         args.diffCref := cr;
         // differentiate eqn for cref
         diff_res := SimplifyExp.simplify(Differentiate.differentiateExpression(res, args));
-        if Type.isReal(Expression.typeOf(diff_res)) then // if diff is real; check if its an integer of type real
+        if isIntegerReal(diff_res) then // if diff is real; check if its an integer of type real
           diff_res_int := realInt(Expression.realValue(diff_res));
           id := TUPLE_ID(eq_ptr, cr);
+          UnorderedMap.add(id, diff_res_int, diffs);
         elseif Type.isInteger(Expression.typeOf(diff_res)) then // if diff is integer
           diff_res_int := Expression.integerValue(diff_res);
           id := TUPLE_ID(eq_ptr, cr);
@@ -191,6 +195,16 @@ public
     num_eqns := UnorderedSet.size(int_eqns);
     num_nonzero_val := UnorderedMap.size(diffs);
   end buildSparseRepresentation;
+
+  function isIntegerReal
+    input Expression exp;
+    output Boolean b;
+  algorithm
+    b := match exp
+      case Expression.REAL() then exp.value == realInt(exp.value);
+      else false;
+    end match;
+  end isIntegerReal;
 
   function performBareissElimination
     "Performs the Bareiss elimination procedure on the system matrix."
@@ -340,6 +354,7 @@ public
   function tracebackZeroRows
     "Reconstructs the symbolic expression of each zero row and generates a detailed error message for singular systems."
     input list<Pointer<Equation>> eqns;
+    input list<ComponentRef> vars;
     input Integer num_eqns, count_zero_row, num_op;
     input array<Integer> op_modes, op_val1, op_val2, op_val3, op_val4;
   protected
@@ -368,10 +383,47 @@ public
       Error.addMessage(Error.INTERNAL_ERROR,{getInstanceName() + " failed because sparse matrix is singular.\n" + str_all});
       fail();
     else
-      Error.addMessage(Error.INTERNAL_ERROR,{getInstanceName() + " failed because sparse matrix is singular, for more information please use -d=dumpASSC.\n"});
+      Error.addMessage(Error.REDUNDANT_EQUALITIES, {stringDelimitList(
+        list("  " + Expression.toString(Equation.getResidualExp(Pointer.access(eq))) + " = 0" for eq in redundantEquations(eqns, vars)), "\n")});
       fail();
     end if;
   end tracebackZeroRows;
+
+  function redundantEquations
+    "Removes the equations that determine a variable of their own, the others depend on each other."
+    input output list<Pointer<Equation>> eqns;
+    input list<ComponentRef> vars;
+  protected
+    UnorderedMap<ComponentRef, ComponentRef> var_map = UnorderedMap.fromLists(vars, vars, ComponentRef.hash, ComponentRef.isEqual);
+    UnorderedMap<ComponentRef, Integer> count;
+    list<tuple<Pointer<Equation>, list<ComponentRef>>> rows, rest;
+    Boolean changed = true;
+
+    function countCref
+      input Option<Integer> old;
+      output Integer new = Util.getOptionOrDefault(old, 0) + 1;
+    end countCref;
+  algorithm
+    rows := list((eq, Equation.collectCrefs(Pointer.access(eq), function Equation.collectFromMap(check_map = var_map))) for eq in eqns);
+    while changed loop
+      count := UnorderedMap.new<Integer>(ComponentRef.hash, ComponentRef.isEqual);
+      for row in rows loop
+        for cref in Util.tuple22(row) loop
+          UnorderedMap.addUpdate(cref, countCref, count);
+        end for;
+      end for;
+      rest := list(row for row guard(not List.any(Util.tuple22(row), function isSingleCref(count = count))) in rows);
+      changed := listLength(rest) < listLength(rows) and not listEmpty(rest);
+      rows := if listEmpty(rest) then rows else rest;
+    end while;
+    eqns := list(Util.tuple21(row) for row in rows);
+  end redundantEquations;
+
+  function isSingleCref
+    input ComponentRef cref;
+    input UnorderedMap<ComponentRef, Integer> count;
+    output Boolean b = UnorderedMap.getOrDefault(cref, count, 0) == 1;
+  end isSingleCref;
 
   function traceEquation
     "Recursively reconstructs the expression of a matrix row by tracing back elimination operations."

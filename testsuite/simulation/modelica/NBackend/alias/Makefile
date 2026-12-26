@@ -34,6 +34,7 @@ AliasCyclic5.mos \
 AliasCyclic6.mos \
 AliasCyclic7.mos \
 AliasCyclic8.mos \
+AliasCyclicReal.mos \
 AliasFollowUpWhen.mos \
 AliasStartPriority.mos \
 AliasArrayStartParameter.mos \

@@ -2328,7 +2328,6 @@ protected function getAliasCircular "author: Frenkel TUD 2012-12
   output Option<Integer> oConst;
 protected
   DAE.ComponentRef cr;
-  String msg;
 algorithm
   oConst := matchcontinue (negate, iUnremovable)
     // valid circular equality
@@ -2347,10 +2346,7 @@ algorithm
 
     else
       algorithm
-        msg := "Circular Equalities Detected for Variables:\n";
-        msg := circularEqualityMsg(stack, currIdx, containerArr, msg);
-        // report error
-        Error.addMessage(Error.INTERNAL_ERROR, {msg});
+        Error.addMessage(Error.REDUNDANT_EQUALITIES, {circularEqualityMsg(stack, currIdx, containerArr)});
       then fail();
   end matchcontinue;
 end getAliasCircular;
@@ -2359,52 +2355,41 @@ protected function circularEqualityMsg "author: Frenkel TUD 2013-05, adrpo"
   input list<Integer> stack;
   input Integer iR;
   input array<SimpleContainer> simpleeqnsarr;
-  input String iMsg;
-  output String oMsg;
+  output String msg;
 protected
-  list<String> lst;
-  String msg;
-algorithm
-  lst := circularEqualityMsg_dispatch(stack, iR, simpleeqnsarr);
-  msg := stringDelimitList(lst, "\n");
-  msg := stringAppendList({iMsg, msg, "\n"});
-  oMsg := msg;
-end circularEqualityMsg;
-
-protected function circularEqualityMsg_dispatch "author: Frenkel TUD 2013-05, adrpo"
-  input list<Integer> stack;
-  input Integer iR;
-  input array<SimpleContainer> simpleeqnsarr;
-  output list<String> oMsg = {};
-protected
+  list<String> eqs = {};
 algorithm
   for r in stack loop
     if r == iR then
       break;
     end if;
-
-    for n in getVarsNames(simpleeqnsarr[r]) loop
-      oMsg := ComponentReferenceBasics.printComponentRefStr(n) :: oMsg;
-    end for;
-    oMsg := "----------------------------------" :: oMsg;
+    eqs := equalityStr(simpleeqnsarr[r]) :: eqs;
   end for;
+  msg := stringDelimitList(eqs, "\n");
+end circularEqualityMsg;
 
-  listReverseInPlace(oMsg);
-end circularEqualityMsg_dispatch;
-
-protected function getVarsNames "author: Frenkel TUD 2013-05"
-  input SimpleContainer iS;
-  output list<DAE.ComponentRef> names;
+protected function equalityStr
+  input SimpleContainer container;
+  output String str;
+protected
+  function aliasStr
+    input DAE.ComponentRef cr1;
+    input DAE.ComponentRef cr2;
+    input Boolean negated;
+    output String str;
+  protected
+    String op = if not negated then "" elseif Types.isBooleanOrSubTypeBoolean(ComponentReference.crefLastType(cr2)) then "not " else "-";
+  algorithm
+    str := "  " + ComponentReferenceBasics.printComponentRefStr(cr1) + " = " + op + ComponentReferenceBasics.printComponentRefStr(cr2);
+  end aliasStr;
 algorithm
-  names := match iS
-    local
-      DAE.ComponentRef cr1, cr2;
-    case ALIAS(cr1=cr1, cr2=cr2) then {cr1, cr2};
-    case PARAMETERALIAS(unknowncr=cr1, paramcr=cr2) then {cr1, cr2};
-    case TIMEALIAS(cr1=cr1,cr2=cr2) algorithm  then {cr1, cr2};
-    case TIMEINDEPENTVAR(cr=cr1) then {cr1};
+  str := match container
+    case ALIAS() then aliasStr(container.cr1, container.cr2, container.negatedCr1 <> container.negatedCr2);
+    case PARAMETERALIAS() then aliasStr(container.unknowncr, container.paramcr, container.negatedCr1 <> container.negatedCr2);
+    case TIMEALIAS() then aliasStr(container.cr1, container.cr2, container.negatedCr1 <> container.negatedCr2);
+    case TIMEINDEPENTVAR() then "  " + ComponentReferenceBasics.printComponentRefStr(container.cr) + " = " + ExpressionBasics.printExpStr(container.exp);
   end match;
-end getVarsNames;
+end equalityStr;
 
 protected function getAlias3 "
 apply some heuristics which variable should be kept in the system. quantify some properties, distributes some points.

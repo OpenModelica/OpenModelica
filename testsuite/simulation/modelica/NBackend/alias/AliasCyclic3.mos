@@ -40,7 +40,12 @@ diffSimulationResults("AliasCyclic3_res.mat", "ReferenceFiles/AliasCyclic3_res.m
 //     simulationOptions = "startTime = 0.0, stopTime = 1.0, numberOfIntervals = 500, tolerance = 1e-6, method = 'auto', fileNamePrefix = 'AliasCyclic3', options = '', outputFormat = 'mat', variableFilter = '.*', cflags = '', simflags = ''",
 //     messages = "Failed to build model: AliasCyclic3"
 // end SimulationResult;
-// "Error: Internal error NBASSC.tracebackZeroRows failed because sparse matrix is singular, for more information please use -d=dumpASSC.
+// "Error: The model is structurally singular. These equations are redundant, or they contradict each other:
+//   -(c + b) = 0
+//   1 + (c + d) = 0
+//   2*a + 2*d = 0
+//   (-1) + (a + b) = 0
+// Thus, there are not enough equations for other variables. In an electrical circuit, the usual reason is a missing ground.
 // "
 // (false, {})
 // endResult

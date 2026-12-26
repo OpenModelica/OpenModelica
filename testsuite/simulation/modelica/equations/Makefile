@@ -13,6 +13,7 @@ DoubleWhenConflict.mos \
 EqualityEquations.mos \
 EqualityEquationsCorrect.mos \
 FiveForEquations.mos \
+RedundantEqualities.mos \
 FlatTank.mos \
 HelloWorld.mos \
 HideVariableForEquations.mos \

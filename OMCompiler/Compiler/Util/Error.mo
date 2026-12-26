@@ -1082,6 +1082,8 @@ public constant ErrorTypes.Message UNITFUL_LITERAL_ABSOLUTE_VALUE = ErrorTypes.M
   "The unitful literal %s can only be converted to the unit \"%s\" of %s if it has an absoluteValue annotation.");
 public constant ErrorTypes.Message EVALUATED_ZERO_COEFFICIENT = ErrorTypes.MESSAGE(632, ErrorTypes.SYMBOLIC(), ErrorTypes.NOTIFICATION(),
   "Evaluated the parameters %s, since an equation would be solved by dividing by zero otherwise. Use annotation(Evaluate=false) to keep them changeable after translation.");
+public constant ErrorTypes.Message REDUNDANT_EQUALITIES = ErrorTypes.MESSAGE(641, ErrorTypes.SYMBOLIC(), ErrorTypes.ERROR(),
+  "The model is structurally singular. These equations are redundant, or they contradict each other:\n%s\nThus, there are not enough equations for other variables. In an electrical circuit, the usual reason is a missing ground.");
 public constant ErrorTypes.Message NON_CAUSAL_BLOCK_CONNECTOR = ErrorTypes.MESSAGE(633, ErrorTypes.TRANSLATION(), ErrorTypes.ERROR(),
   "Public connector %s in a block may only have variables that are input or output, but the following are neither: %s.");
 public constant ErrorTypes.Message POST_OPT_MODULE_DISCARDED_TEARING = ErrorTypes.MESSAGE(635, ErrorTypes.SYMBOLIC(), ErrorTypes.WARNING(),
