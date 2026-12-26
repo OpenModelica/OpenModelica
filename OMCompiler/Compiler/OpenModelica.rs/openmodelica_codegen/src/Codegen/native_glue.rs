@@ -1580,26 +1580,31 @@ fn events(sim_code: &SimCode::SimCode, prefix: &str, state: &State, done: &HashS
     in_return_block(&mut ctx, |ctx| noted(c_events::emit_init_sample(ctx, &samples)))?;
     work.push(pointer_job(ctx, "function_initSample", vec![VTy::Ptr; 2], None));
 
-    // The zero crossings and the relations, one for each iteration of a loop
-    // (C's `forIteratorBody`), and whether in a loop.
-    type Entry = (metamodelica::Ref<DAE::Exp>, bool);
-    fn expand(list: &List<BackendDAE::ZeroCrossing>) -> Option<Vec<Entry>> {
-        let mut out = Vec::new();
-        for zc in lst(list) {
-            if zc.iter.is_none() {
-                let exp = SimCodeCodegenUtil::stripAsubIfNoIter(zc.relation_.clone(), false);
-                out.push((exp, false));
-                continue;
-            }
-            let exps = super::events::expand_iter_crossing_c(&zc.relation_, &zc.iter).ok()?;
-            out.extend(exps.into_iter().map(|exp| (exp, true)));
-        }
-        Some(out)
-    }
-    let crossing_entries = expand(&sim_code.zeroCrossings)?;
-    let relation_entries = expand(&sim_code.relations)?;
-    let crossings: Vec<metamodelica::Ref<DAE::Exp>> = crossing_entries.iter().map(|e| e.0.clone()).collect();
-    let relations: Vec<metamodelica::Ref<DAE::Exp>> = relation_entries.iter().map(|e| e.0.clone()).collect();
+    let entries = |list: &List<BackendDAE::ZeroCrossing>| -> Option<Vec<c_events::Crossing>> {
+        let mut first = 0;
+        lst(list)
+            .map(|zc| {
+                let iters: Vec<_> = zc.iter.iter().flat_map(|iters| lst(iters).cloned()).collect();
+                let crossing = c_events::Crossing {
+                    exp: SimCodeCodegenUtil::stripAsubIfNoIter(zc.relation_.clone(), zc.iter.is_some()),
+                    iters,
+                    first,
+                };
+                let is_sample = matches!(&*zc.relation_, DAE::Exp::CALL { path, .. }
+                    if matches!(&**path, openmodelica_ast::Absyn::Path::IDENT { name } if name.as_str() == "sample"));
+                if !is_sample {
+                    first += crossing
+                        .iters
+                        .iter()
+                        .map(super::events::iterator_size)
+                        .product::<Option<u32>>()?;
+                }
+                Some(crossing)
+            })
+            .collect()
+    };
+    let crossings = entries(&sim_code.zeroCrossings)?;
+    let relations = entries(&sim_code.relations)?;
 
     // `function_ZeroCrossingsEquations`.
     let eqs: Vec<i32> = lst(&sim_code.equationsForZeroCrossings)
@@ -1623,12 +1628,9 @@ fn events(sim_code: &SimCode::SimCode, prefix: &str, state: &State, done: &HashS
     // `function_ZeroCrossings(data, threadData, gout)`.
     let mut pieces = Vec::new();
     if crossings.len() > c_events::ENTRIES_MAX {
-        let mut position = 0;
         for (k, piece) in crossings.chunks(c_events::ENTRIES_MAX).enumerate() {
             let mut ctx = FnCtx::new_native_params(state.sim.clone(), 3);
-            position = in_return_block(&mut ctx, |ctx| {
-                noted(c_events::emit_zero_crossing_values(ctx, piece, position))
-            })?;
+            in_return_block(&mut ctx, |ctx| noted(c_events::emit_zero_crossing_values(ctx, piece)))?;
             let name = format!("function_ZeroCrossings_{k}");
             work.push(pointer_job(ctx, &name, vec![VTy::Ptr; 3], None));
             pieces.push(format!("{prefix}_{name}"));
@@ -1650,13 +1652,10 @@ fn events(sim_code: &SimCode::SimCode, prefix: &str, state: &State, done: &HashS
     let mut pieces = Vec::new();
     if relations.len() > c_events::ENTRIES_MAX {
         for (k, piece) in relations.chunks(c_events::ENTRIES_MAX).enumerate() {
-            let first = k * c_events::ENTRIES_MAX;
             let mut names = Vec::new();
             for (context, kind) in [(CContext::ZeroCrossings, "zc"), (CContext::Other, "other")] {
                 let mut ctx = FnCtx::new_native_params(state.sim.clone(), 2);
-                in_return_block(&mut ctx, |ctx| {
-                    noted(c_events::emit_relations(ctx, piece, first, context))
-                })?;
+                in_return_block(&mut ctx, |ctx| noted(c_events::emit_relations(ctx, piece, context)))?;
                 let name = format!("function_updateRelations_{kind}{k}");
                 work.push(pointer_job(ctx, &name, vec![VTy::Ptr; 2], None));
                 names.push(format!("{prefix}_{name}"));
@@ -1679,8 +1678,8 @@ fn events(sim_code: &SimCode::SimCode, prefix: &str, state: &State, done: &HashS
 
     // `function_nextTimeEvent`.
     let mut triggers = Vec::new();
-    for (exp, _) in relation_entries.iter().filter(|e| !e.1) {
-        if let Some(trigger) = SimCodeCodegenUtil::timeEventTrigger(exp).ok()? {
+    for relation in relations.iter().filter(|r| r.iters.is_empty()) {
+        if let Some(trigger) = SimCodeCodegenUtil::timeEventTrigger(&relation.exp).ok()? {
             triggers.push(trigger);
         }
     }

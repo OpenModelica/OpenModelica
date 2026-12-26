@@ -78,6 +78,20 @@ fn emit_held(ctx: &mut FnCtx) -> Result<()> {
     Ok(())
 }
 
+/// The address of the entry of a relation in `region`. The relation of a loop
+/// has the index in the local `dyn_index`.
+fn emit_relation_addr(ctx: &mut FnCtx, region: CRegion, index: i32, dyn_index: Option<u32>) -> Result<we::MemArg> {
+    ctx.emit_c_base(region)?;
+    Ok(match dyn_index {
+        Some(local) => {
+            ctx.emit(we::Instruction::LocalGet(local));
+            ctx.emit(Op::PtrIndex(4));
+            mem_arg(0, 2)
+        }
+        None => mem_arg(index as u32 * 4, 2),
+    })
+}
+
 /// `relation` and `relationhysteresis` (simulation/solver/model_help.h) for the
 /// relation `index` of an equation.
 pub(super) fn emit_relation(
@@ -100,18 +114,7 @@ pub(super) fn emit_relation(
     };
     let zc = Arc::new(CFn::runtime(zc, ZC_PARAMS, Some(VTy::I32)));
     let real = relation_is_real(op)? && !time_event;
-    // The relation of a loop has the index in the local `dyn_index`.
-    let addr = |ctx: &mut FnCtx, region: CRegion| -> Result<we::MemArg> {
-        ctx.emit_c_base(region)?;
-        Ok(match dyn_index {
-            Some(local) => {
-                ctx.emit(I::LocalGet(local));
-                ctx.emit(Op::PtrIndex(4));
-                mem_arg(0, 2)
-            }
-            None => mem_arg(index as u32 * 4, 2),
-        })
-    };
+    let addr = |ctx: &mut FnCtx, region: CRegion| emit_relation_addr(ctx, region, index, dyn_index);
     let (a, b, res) = (
         ctx.alloc_temp(WTy::F64),
         ctx.alloc_temp(WTy::F64),
@@ -2629,6 +2632,7 @@ pub(super) fn emit_relation_zc(
     op: &DAE::Operator,
     e2: &metamodelica::Ref<DAE::Exp>,
     index: i32,
+    dyn_index: Option<u32>,
     time_event: bool,
 ) -> Result<WTy> {
     use super::c_data::mark_relations_outside;
@@ -2641,9 +2645,9 @@ pub(super) fn emit_relation_zc(
         O::GREATEREQ { .. } => (I::F64Ge, "GreaterEqZC"),
         _ => return compile_relation_fresh(ctx, e1, op, e2),
     };
-    let at = mem_arg(index as u32 * 4, 2);
+    let addr = |ctx: &mut FnCtx, region: CRegion| emit_relation_addr(ctx, region, index, dyn_index);
     if time_event {
-        ctx.emit_c_base(CRegion::StoredRelations)?;
+        let at = addr(ctx, CRegion::StoredRelations)?;
         ctx.emit(I::I32Load(at));
         return Ok(WTy::I32);
     }
@@ -2672,7 +2676,7 @@ pub(super) fn emit_relation_zc(
         coerce(ctx, w, WTy::F64);
         ctx.emit(I::LocalSet(t));
     }
-    ctx.emit_c_base(CRegion::StoredRelations)?;
+    let at = addr(ctx, CRegion::StoredRelations)?;
     ctx.emit(I::I32Load(at));
     ctx.emit(I::LocalSet(direction));
     info_field(ctx, mark_relations_outside())?;
@@ -2686,7 +2690,7 @@ pub(super) fn emit_relation_zc(
     };
     // mark && relationsSettled[index] == direction && a == b
     ctx.emit(I::LocalGet(mark));
-    ctx.emit_c_base(CRegion::RelationsSettled)?;
+    let at = addr(ctx, CRegion::RelationsSettled)?;
     ctx.emit(I::I32Load(at));
     ctx.emit(I::LocalGet(direction));
     ctx.emit(I::I32Eq);
@@ -2716,7 +2720,7 @@ pub(super) fn emit_relation_zc(
     ctx.emit(I::LocalGet(direction));
     ctx.emit(I::I32Eq);
     ctx.emit(I::If(we::BlockType::Empty));
-    ctx.emit_c_base(CRegion::RelationsOutside)?;
+    let at = addr(ctx, CRegion::RelationsOutside)?;
     ctx.emit(I::LocalGet(direction));
     ctx.emit(I::I32Store(at));
     ctx.emit(I::End);

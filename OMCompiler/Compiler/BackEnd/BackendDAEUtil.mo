@@ -599,7 +599,7 @@ protected
 algorithm
   outNumZeroCrossings := ZeroCrossings.length(eventInfo.zeroCrossings);
   outNumTimeEvents := listLength(eventInfo.timeEvents);
-  outNumRelations := ZeroCrossings.count(eventInfo.relations);
+  outNumRelations := ZeroCrossings.length(eventInfo.relations);
   outNumMathEventFunctions := eventInfo.numberMathEvents;
 end numberOfZeroCrossings;
 
@@ -10323,30 +10323,58 @@ public function setOperatorZeroCrossingIndices
   output list<BackendDAE.ZeroCrossing> outZeroCrossings = {};
 protected
   DAE.Exp relation_;
+  Option<tuple<DAE.Exp, Integer, Integer>> offset;
 algorithm
   for zc in inZeroCrossings loop
-    (relation_, _) := Expression.traverseExpBottomUp(zc.relation_, setOperatorIndex, zc.index);
+    offset := match zc.relation_
+      case DAE.RELATION(optionExpisASUB = offset) guard isSome(zc.iter) then offset;
+      else NONE();
+    end match;
+    (relation_, _) := Expression.traverseExpBottomUp(zc.relation_, setOperatorIndex, slotIndex(zc.index, 1, offset));
     zc.relation_ := relation_;
     outZeroCrossings := zc :: outZeroCrossings;
   end for;
   outZeroCrossings := listReverse(outZeroCrossings);
 end setOperatorZeroCrossingIndices;
 
+public function slotIndex
+  "first + slots * (number of the current iteration)"
+  input Integer first;
+  input Integer slots "used by one iteration";
+  input Option<tuple<DAE.Exp, Integer, Integer>> offset "(exp, i, j), see DAE.RELATION";
+  output DAE.Exp index;
+protected
+  DAE.Exp exp;
+  Integer i, j;
+algorithm
+  if isNone(offset) then
+    index := DAE.ICONST(first);
+    return;
+  end if;
+  SOME((exp, i, j)) := offset;
+  index := DAE.BINARY(exp, DAE.SUB(DAE.T_INTEGER_DEFAULT), DAE.ICONST(i));
+  if j <> 1 then
+    index := Expression.makePureBuiltinCall("div", {index, DAE.ICONST(j)}, DAE.T_INTEGER_DEFAULT);
+  end if;
+  index := DAE.BINARY(DAE.ICONST(first), DAE.ADD(DAE.T_INTEGER_DEFAULT), DAE.BINARY(DAE.ICONST(slots), DAE.MUL(DAE.T_INTEGER_DEFAULT), index));
+  index := ExpressionSimplify.simplify(index);
+end slotIndex;
+
 protected function setOperatorIndex
   input DAE.Exp inExp;
-  input Integer inIndex;
+  input DAE.Exp inIndex;
   output DAE.Exp outExp;
-  output Integer outIndex = inIndex;
+  output DAE.Exp outIndex = inIndex;
 algorithm
   outExp := match inExp
     local
       DAE.Exp expr, delay, x, dir;
       DAE.CallAttributes attr;
     case DAE.CALL(path = Absyn.IDENT("$delayZeroCrossing"), expLst = {expr, _, delay}, attr = attr)
-    then DAE.CALL(Absyn.IDENT("$delayZeroCrossing"), {expr, DAE.ICONST(inIndex), delay}, attr);
+    then DAE.CALL(Absyn.IDENT("$delayZeroCrossing"), {expr, inIndex, delay}, attr);
 
     case DAE.CALL(path = Absyn.IDENT("$spatialDistributionZeroCrossing"), expLst = {expr, _, x, dir}, attr = attr)
-    then DAE.CALL(Absyn.IDENT("$spatialDistributionZeroCrossing"), {expr, DAE.ICONST(inIndex), x, dir}, attr);
+    then DAE.CALL(Absyn.IDENT("$spatialDistributionZeroCrossing"), {expr, inIndex, x, dir}, attr);
 
     else inExp;
   end match;
