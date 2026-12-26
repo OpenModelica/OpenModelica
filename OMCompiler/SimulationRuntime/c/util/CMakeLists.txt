@@ -60,6 +60,7 @@ set(OMC_SIMRT_UTIL_HEADERS
   "omc_fmu_init.h"
   "omc_fmu_paramdeps.h"
   "omc_init_bin.h"
+  "omc_lapack.h"
   "omc_string.h"
   "omc_str_utils.h"
   "omc_stackoverflow.h"

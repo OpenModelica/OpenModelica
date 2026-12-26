@@ -41,14 +41,13 @@ extern "C" {
 #include "../simulation_info_json.h"
 #include "../jacobian_util.h"
 #include "../../util/omc_error.h"
+#include "../../util/omc_lapack.h"
 #include "../../util/varinfo.h"
 #include "model_help.h"
 #include "../../gc/omc_gc.h"
 
 #include "nonlinearSystem.h"
 #include "nonlinearSolverHybrd.h"
-
-extern double enorm_(integer *n, double *x);
 
 static void wrapper_fvec_hybrj(const integer *n_p, const double* x, double* f, double* fjac, const integer* ldjac, integer* iflag, void* userData);
 

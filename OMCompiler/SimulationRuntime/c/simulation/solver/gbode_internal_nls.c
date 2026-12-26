@@ -34,6 +34,7 @@
 
 #include "../options.h"
 #include "../arrayIndex.h"
+#include "../../util/omc_lapack.h"
 
 // TODO: Calibrate safety factor for internal tolerances
 
@@ -48,44 +49,6 @@ static const int INT_ONE = 1;
 static const int INT_TWO = 2;
 static const char CHAR_TRANS = 'T';
 static const char CHAR_NO_TRANS = 'N';
-
-/* y := a * x + y */
-extern void daxpy_(const int *n,
-                   const double *alpha,
-                   const double *x, const int *incX,
-                   double *y, const int *incY);
-
-/* y := alpha * A * x + beta * y */
-extern void dgemv_(const char *trans,
-                   const int *m,
-                   const int *n,
-                   const double *alpha, const double *A, const int *ldA,
-                   const double *x, const int *incX,
-                   const double *beta, double *y, const int *incY
-);
-
-/* C := alpha * A * B + beta * C */
-extern void dgemm_(const char *transA,
-                   const char *transB,
-                   const int *m,
-                   const int *n,
-                   const int *k,
-                   const double *alpha, const double *A, const int *ldA,
-                   const double *B, const int *ldB,
-                   const double *beta, double *C, const int *ldC
-);
-
-/* x := alpha * x */
-extern void dscal_(const int *n,
-                   const double *alpha,
-                   double *x, const int *incX
-);
-
-/* y[incY * i] := x[incX * i] for i = 0 ... n - 1 */
-extern void dcopy_(const int *n,
-                   const double *x, const int *incX,
-                   double *y, const int *incY
-);
 
 typedef struct KLUInternals
 {
