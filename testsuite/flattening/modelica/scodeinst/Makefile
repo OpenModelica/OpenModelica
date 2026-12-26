@@ -345,6 +345,9 @@ ConnectNonConnector4.mo \
 ConnectNonConnector5.mo \
 ConnectNonConnector6.mo \
 ConnectStream1.mo \
+ConnectTwoSources1.mo \
+ConnectTwoSources2.mo \
+ConnectTwoSources3.mo \
 ConstantConnector1.mo \
 ConstantConnector2.mo \
 ConstantConnector3.mo \

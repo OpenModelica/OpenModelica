@@ -115,6 +115,7 @@ algorithm
     cty := getSetType(set);
 
     if ConnectorType.isPotential(cty) then
+      checkSignalSources(set);
       (set_eql, connectedLocalIOs) := potfunc(set, connectedLocalIOs);
     elseif ConnectorType.isFlow(cty) then
       set_eql := generateFlowEquations(set);
@@ -263,6 +264,52 @@ algorithm
   // All connectors in a set should have the same type, so pick the first.
   Connector.CONNECTOR(cty = cty) :: _ := set;
 end getSetType;
+
+function checkSignalSources
+  "Checks that a connection set has at most one source of a signal, see MLS 3.7
+   section 9.3."
+  input list<Connector> elements;
+protected
+  Option<Connector> source = NONE();
+  Connector other;
+algorithm
+  for c in elements loop
+    if isSignalSource(c) then
+      if isSome(source) then
+        SOME(other) := source;
+        Error.addStrictMessage(Error.CONNECT_TWO_SOURCES,
+          {ComponentRef.toString(other.name), ComponentRef.toString(c.name)}, Connector.getInfo(c));
+        return;
+      end if;
+
+      source := SOME(c);
+    end if;
+  end for;
+end checkSignalSources;
+
+function isSignalSource
+  "An inside output or a public outside input. The direction of the elements of
+   expandable connectors is not known."
+  input Connector conn;
+  output Boolean res;
+protected
+  Boolean inside = Connector.isInside(conn);
+  ComponentRef cref = conn.name;
+  InstNode node;
+algorithm
+  res := if inside then ComponentRef.isOutput(cref) else ComponentRef.isInput(cref);
+
+  while res loop
+    node := ComponentRef.node(cref);
+    res := (inside or not InstNode.isProtected(node)) and
+           not Component.isExpandableConnector(InstNode.component(node));
+    cref := ComponentRef.rest(cref);
+
+    if not ComponentRef.isCref(cref) or not InstNode.isConnector(ComponentRef.node(cref)) then
+      return;
+    end if;
+  end while;
+end isSignalSource;
 
 function generatePotentialEquations
   "Generating the equations for a set of potential variables means equating all
