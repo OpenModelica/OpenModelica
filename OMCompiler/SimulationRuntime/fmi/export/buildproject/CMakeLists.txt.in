@@ -572,6 +572,7 @@ macro(om_add_target_library_directories _om_var)
   # platform specific, plus the parent of every platform specific one.
   set(_om_roots "")
   set(_om_keep "")
+  set(_om_compiler_dirs "")
   foreach(_om_dir IN LISTS ${_om_var})
     string(REGEX REPLACE "/+$" "" _om_dir "${_om_dir}")
     if(_om_dir STREQUAL "")
@@ -587,6 +588,12 @@ macro(om_add_target_library_directories _om_var)
       endif()
     else()
       list(APPEND _om_roots "${_om_dir}")
+      # win64/vs2022 has the import libraries for the compiler, win64 can have only DLLs.
+      get_filename_component(_om_parent "${_om_dir}" DIRECTORY)
+      get_filename_component(_om_parent "${_om_parent}" NAME)
+      if("${_om_parent}" IN_LIST _om_target_subdirs)
+        list(APPEND _om_compiler_dirs "${_om_dir}")
+      endif()
     endif()
     list(APPEND _om_keep "${_om_dir}")
   endforeach()
@@ -606,7 +613,7 @@ macro(om_add_target_library_directories _om_var)
   endif()
 
   # Target specific directories take precedence over the generic ones.
-  set(${_om_var} ${_om_target_dirs} ${_om_keep})
+  set(${_om_var} ${_om_compiler_dirs} ${_om_target_dirs} ${_om_keep})
   list(REMOVE_DUPLICATES ${_om_var})
 endmacro()
 
@@ -728,6 +735,11 @@ if(OM_INSTALL_LINKED_DEPENDENCIES)
   # Only shared libraries, static ones are already part of the FMU binary.
   set(OM_LINKED_SHARED_DEPENDENCIES "")
   foreach(_om_dep IN LISTS RUNTIME_DEPENDS)
+    # The DLL of an import library
+    string(REGEX REPLACE "\\.lib$" ".dll" _om_dll "${_om_dep}")
+    if(EXISTS "${_om_dll}")
+      set(_om_dep "${_om_dll}")
+    endif()
     get_filename_component(_om_dep_name "${_om_dep}" NAME)
     if(_om_dep_name MATCHES "\\.(dll|dylib|so)$" OR _om_dep_name MATCHES "\\.so\\.")
       # The FMU binary references the library by its SONAME (libFoo.so.1.2.3), not by
