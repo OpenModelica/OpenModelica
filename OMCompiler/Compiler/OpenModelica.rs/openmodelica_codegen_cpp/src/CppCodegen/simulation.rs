@@ -486,8 +486,8 @@ impl Gen<'_> {
         wr!(w; "_dimZeroFunc = ", zero_cross_length(sc), ";\n_dimClock = ", clocks,
         ";\n// simplified treatment of clocks in model as time events\n_dimTimeEvent = ", time_event_length(sc), concat!(
             "  + _dimClock;\n",
-            "_timeEventData = (std::pair<double,double>*)calloc(_dimTimeEvent, sizeof(std::pair<double,double>));\n",
-            "_currTimeEvents = (double*)malloc(_dimTimeEvent*sizeof(double));\n",
+            "_timeEventData = new std::pair<double,double>[_dimTimeEvent]();\n",
+            "_currTimeEvents = new double[_dimTimeEvent]();\n",
             "\n",
             "//Number of residues\n",
             " _event_handling= shared_ptr<EventHandling>(new EventHandling());\n"
