@@ -41,6 +41,7 @@
 #include "Modeling/Commands.h"
 #include "Element/ElementProperties.h"
 #include "OMS/OMSModel.h"
+#include "Util/StringHandler.h"
 
 #include <QMessageBox>
 
@@ -188,7 +189,7 @@ ElementPropertiesDialog::ElementPropertiesDialog(Element *pComponent, QWidget *p
         pParameterLineEdit->setValidator(new QDoubleValidator(this));
         double value;
         if ((status = OMSProxy::instance()->getReal(componentCref, name, value)))
-          pParameterLineEdit->setText(QString::number(value));
+          pParameterLineEdit->setText(StringHandler::number(value));
       } else if (pConnector->getSignalType() == OMSModel::SignalType::oms_signal_type_integer
               || pConnector->getSignalType() == OMSModel::SignalType::oms_signal_type_enum) {
         pParameterLineEdit->setValidator(new QIntValidator(this));
@@ -226,7 +227,7 @@ ElementPropertiesDialog::ElementPropertiesDialog(Element *pComponent, QWidget *p
       pParameterLineEdit->setValidator(new QDoubleValidator(this));
       double value;
       if ((status = OMSProxy::instance()->getReal(componentCref, name, value)))
-        pParameterLineEdit->setText(QString::number(value));
+        pParameterLineEdit->setText(StringHandler::number(value));
     } else if (pOMSModelConnector->getSignalType() == OMSModel::SignalType::oms_signal_type_integer
             || pOMSModelConnector->getSignalType() == OMSModel::SignalType::oms_signal_type_enum) {
       pParameterLineEdit->setValidator(new QIntValidator(this));
@@ -280,7 +281,7 @@ ElementPropertiesDialog::ElementPropertiesDialog(Element *pComponent, QWidget *p
         pInputLineEdit->setValidator(new QDoubleValidator(this));
         double value;
         if ((status = OMSProxy::instance()->getReal(componentCref, name, value)))
-          pInputLineEdit->setText(QString::number(value));
+          pInputLineEdit->setText(StringHandler::number(value));
       } else if (pConnector->getSignalType() == OMSModel::SignalType::oms_signal_type_integer
               || pConnector->getSignalType() == OMSModel::SignalType::oms_signal_type_enum) {
         pInputLineEdit->setValidator(new QIntValidator(this));
@@ -318,7 +319,7 @@ ElementPropertiesDialog::ElementPropertiesDialog(Element *pComponent, QWidget *p
       pInputLineEdit->setValidator(new QDoubleValidator(this));
       double value;
       if ((status = OMSProxy::instance()->getReal(componentCref, name, value)))
-        pInputLineEdit->setText(QString::number(value));
+        pInputLineEdit->setText(StringHandler::number(value));
     } else if (pOMSModelConnector->getSignalType() == OMSModel::SignalType::oms_signal_type_integer
             || pOMSModelConnector->getSignalType() == OMSModel::SignalType::oms_signal_type_enum) {
       pInputLineEdit->setValidator(new QIntValidator(this));
@@ -367,6 +368,32 @@ ElementPropertiesDialog::ElementPropertiesDialog(Element *pComponent, QWidget *p
 }
 
 /*!
+ * \brief setConnectorValue
+ * Sets the start value of the connector if the user changed the text.
+ * \param nameStructure
+ * \param pConnector
+ * \param pLineEdit
+ */
+static void setConnectorValue(const QString &nameStructure, OMSModel::Connector *pConnector, const QLineEdit *pLineEdit)
+{
+  if (!pLineEdit->isModified()) {
+    return;
+  }
+  const QString connectorName = pConnector->getName();
+  const QString value = pLineEdit->text();
+  if (pConnector->getSignalType() == OMSModel::SignalType::oms_signal_type_real) {
+    OMSProxy::instance()->setReal(nameStructure, connectorName, value.toDouble());
+  } else if (pConnector->getSignalType() == OMSModel::SignalType::oms_signal_type_integer
+             || pConnector->getSignalType() == OMSModel::SignalType::oms_signal_type_enum) {
+    OMSProxy::instance()->setInteger(nameStructure, connectorName, value.toInt());
+  } else if (pConnector->getSignalType() == OMSModel::SignalType::oms_signal_type_boolean) {
+    OMSProxy::instance()->setBoolean(nameStructure, connectorName, value.toInt());
+  } else if (pConnector->getSignalType() == OMSModel::SignalType::oms_signal_type_string) {
+    qDebug() << "ElementPropertiesDialog::updateProperties() oms_signal_type_string not implemented yet.";
+  }
+}
+
+/*!
  * \brief ElementPropertiesDialog::updateProperties
  * Slot activated when mpOkButton clicked SIGNAL is raised.\n
  * Updates the element properties.
@@ -385,29 +412,10 @@ void ElementPropertiesDialog::updateProperties()
     int parametersIndex = 0, inputsIndex = 0;
     const QString nameStructure = mpComponent->getLibraryTreeItem()->getNameStructure();
     for (OMSModel::Connector *pConnector : pElement->getConnectors()) {
-      const QString connectorName = pConnector->getName();
       if (pConnector->isParameter()) {
-        const QString value = mParameterLineEdits.at(parametersIndex++)->text();
-        if (pConnector->getSignalType() == OMSModel::SignalType::oms_signal_type_real)
-          OMSProxy::instance()->setReal(nameStructure, connectorName, value.toDouble());
-        else if (pConnector->getSignalType() == OMSModel::SignalType::oms_signal_type_integer
-              || pConnector->getSignalType() == OMSModel::SignalType::oms_signal_type_enum)
-          OMSProxy::instance()->setInteger(nameStructure, connectorName, value.toInt());
-        else if (pConnector->getSignalType() == OMSModel::SignalType::oms_signal_type_boolean)
-          OMSProxy::instance()->setBoolean(nameStructure, connectorName, value.toInt());
-        else if (pConnector->getSignalType() == OMSModel::SignalType::oms_signal_type_string)
-          qDebug() << "ElementPropertiesDialog::updateProperties() oms_signal_type_string not implemented yet.";
+        setConnectorValue(nameStructure, pConnector, mParameterLineEdits.at(parametersIndex++));
       } else if (pConnector->isInput()) {
-        const QString value = mInputLineEdits.at(inputsIndex++)->text();
-        if (pConnector->getSignalType() == OMSModel::SignalType::oms_signal_type_real)
-          OMSProxy::instance()->setReal(nameStructure, connectorName, value.toDouble());
-        else if (pConnector->getSignalType() == OMSModel::SignalType::oms_signal_type_integer
-              || pConnector->getSignalType() == OMSModel::SignalType::oms_signal_type_enum)
-          OMSProxy::instance()->setInteger(nameStructure, connectorName, value.toInt());
-        else if (pConnector->getSignalType() == OMSModel::SignalType::oms_signal_type_boolean)
-          OMSProxy::instance()->setBoolean(nameStructure, connectorName, value.toInt());
-        else if (pConnector->getSignalType() == OMSModel::SignalType::oms_signal_type_string)
-          qDebug() << "ElementPropertiesDialog::updateProperties() oms_signal_type_string not implemented yet.";
+        setConnectorValue(nameStructure, pConnector, mInputLineEdits.at(inputsIndex++));
       }
     }
   } else { // top level system and subsystem connectors
@@ -416,29 +424,10 @@ void ElementPropertiesDialog::updateProperties()
       return;
     }
     const QString nameStructure = mpComponent->getLibraryTreeItem()->getNameStructure().section('.', 0, -2);
-    const QString connectorName = pOMSModelConnector->getName();
     if (pOMSModelConnector->isParameter() && !mParameterLineEdits.isEmpty()) {
-      const QString value = mParameterLineEdits.at(0)->text();
-      if (pOMSModelConnector->getSignalType() == OMSModel::SignalType::oms_signal_type_real)
-        OMSProxy::instance()->setReal(nameStructure, connectorName, value.toDouble());
-      else if (pOMSModelConnector->getSignalType() == OMSModel::SignalType::oms_signal_type_integer
-            || pOMSModelConnector->getSignalType() == OMSModel::SignalType::oms_signal_type_enum)
-        OMSProxy::instance()->setInteger(nameStructure, connectorName, value.toInt());
-      else if (pOMSModelConnector->getSignalType() == OMSModel::SignalType::oms_signal_type_boolean)
-        OMSProxy::instance()->setBoolean(nameStructure, connectorName, value.toInt());
-      else if (pOMSModelConnector->getSignalType() == OMSModel::SignalType::oms_signal_type_string)
-        qDebug() << "ElementPropertiesDialog::updateProperties() oms_signal_type_string not implemented yet.";
+      setConnectorValue(nameStructure, pOMSModelConnector, mParameterLineEdits.at(0));
     } else if (pOMSModelConnector->isInput() && !mInputLineEdits.isEmpty()) {
-      const QString value = mInputLineEdits.at(0)->text();
-      if (pOMSModelConnector->getSignalType() == OMSModel::SignalType::oms_signal_type_real)
-        OMSProxy::instance()->setReal(nameStructure, connectorName, value.toDouble());
-      else if (pOMSModelConnector->getSignalType() == OMSModel::SignalType::oms_signal_type_integer
-            || pOMSModelConnector->getSignalType() == OMSModel::SignalType::oms_signal_type_enum)
-        OMSProxy::instance()->setInteger(nameStructure, connectorName, value.toInt());
-      else if (pOMSModelConnector->getSignalType() == OMSModel::SignalType::oms_signal_type_boolean)
-        OMSProxy::instance()->setBoolean(nameStructure, connectorName, value.toInt());
-      else if (pOMSModelConnector->getSignalType() == OMSModel::SignalType::oms_signal_type_string)
-        qDebug() << "ElementPropertiesDialog::updateProperties() oms_signal_type_string not implemented yet.";
+      setConnectorValue(nameStructure, pOMSModelConnector, mInputLineEdits.at(0));
     }
   }
   // if the name is same as old then skip.
@@ -515,7 +504,7 @@ void ElementPropertiesDialog::deleteStartValueAndRestoreDefault(const QString na
   if (pConnector->getSignalType() == OMSModel::SignalType::oms_signal_type_real) {
     double value;
     if ((status = OMSProxy::instance()->getReal(componentCref, connectorName, value)))
-      pLineEdit->setText(QString::number(value));
+      pLineEdit->setText(StringHandler::number(value));
   } else if (pConnector->getSignalType() == OMSModel::SignalType::oms_signal_type_integer) {
     int value;
     if ((status = OMSProxy::instance()->getInteger(componentCref, connectorName, value)))
