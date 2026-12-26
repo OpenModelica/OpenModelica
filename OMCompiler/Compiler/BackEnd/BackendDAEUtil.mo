@@ -7271,8 +7271,9 @@ protected
 algorithm
   execStat("prepare preOptimizeDAE");
   for preOptModule in inPreOptModules loop
-    Error.checkCancel();
     (optModule, moduleStr) := preOptModule;
+    System.reportProgressMessage("Compiling model: " + moduleStr);
+    Error.checkCancel();
     moduleStr := moduleStr + " (" + BackendDump.printBackendDAEType2String(inDAE.shared.backendDAEType) + ")";
     try
       BackendDAE.DAE(systs, shared) := optModule(outDAE);
@@ -7530,8 +7531,9 @@ protected
 algorithm
   execStat("prepare postOptimizeDAE");
   for postOptModule in inPostOptModules loop
-    Error.checkCancel();
     (optModule, moduleName) := postOptModule;
+    System.reportProgressMessage("Compiling model: " + moduleName);
+    Error.checkCancel();
     moduleStr := moduleName + " (" + BackendDump.printBackendDAEType2String(inDAE.shared.backendDAEType) + ")";
     try
       if tearingDone then

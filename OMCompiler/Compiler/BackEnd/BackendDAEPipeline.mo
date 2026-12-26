@@ -79,6 +79,7 @@ protected import ResolveLoops;
 protected import StackOverflow;
 protected import SymbolicJacobian;
 protected import SynchronousFeatures;
+protected import System;
 protected import Tearing;
 protected import UnorderedMap;
 protected import Util;
@@ -390,10 +391,12 @@ algorithm
   end if;
 
   // pre-optimization phase
+  System.reportProgress(-1, 4) "PHASE_BACKEND";
   dae := BackendDAEUtil.preOptimizeDAE(inDAE, preOptModules);
 
   execStat("pre-optimization done (n="+String(BackendDAEUtil.daeSize(dae))+")");
   // transformation phase (matching and sorting using index reduction method)
+  System.reportProgressMessage("Compiling model: matching and index reduction");
   Error.checkCancel();
   dae := BackendDAEUtil.causalizeDAE(dae, NONE(), matchingAlgorithm, daeHandler, true);
   BackendDAEUtil.checkStateSelectAlways(dae);
@@ -420,6 +423,7 @@ algorithm
   dae := SymbolicJacobian.calculateStateSetsJacobians(dae);
 
   // generate system for initialization
+  System.reportProgressMessage("Compiling model: initialization");
   Error.checkCancel();
   (outInitDAE, outInitDAE_lambda0_option, outRemovedInitialEquationLst, globalKnownVars, dae) := Initialization.solveInitialSystem(dae);
   if Flags.isSet(Flags.WARN_NO_NOMINAL) then

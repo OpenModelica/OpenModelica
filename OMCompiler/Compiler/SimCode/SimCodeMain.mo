@@ -1958,6 +1958,8 @@ algorithm
         fmiDer := {};
       end if;
       timeBackend := System.realtimeTock(ClockIndexes.RT_CLOCK_BACKEND);
+      System.reportProgressMessage("Compiling model: code generation");
+      Error.checkCancel();
 
       if Flags.isSet(Flags.SERIALIZED_SIZE) then
         serializeNotify(dlow, "BackendDAE (simulation)");
@@ -2113,6 +2115,8 @@ algorithm
   timeBackend := System.realtimeTock(ClockIndexes.RT_CLOCK_BACKEND);
   ExecStat.execStat("backend");
   NFInstContext.restoreApiMode(api_mode);
+  System.reportProgressMessage("Compiling model: code generation");
+  Error.checkCancel();
 
   (outLibs, outFileDir, timeSimCode, timeTemplates, oldFunctionTree) := generateModelCodeNewBackend(bdae, inClassName, inFileNamePrefix, inSimSettingsOpt, kind);
 
