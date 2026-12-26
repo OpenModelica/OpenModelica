@@ -160,6 +160,7 @@ listSCode.mos \
 loadClassContentString1.mos \
 loadClassContentString2.mos \
 LoadFile1.mos \
+LoadFileStandard.mos \
 loadFileInteractiveQualified.mos \
 matrices.mos \
 Modelica.Media.Examples.getComponents.mos \
