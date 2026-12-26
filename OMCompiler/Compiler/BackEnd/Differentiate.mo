@@ -549,11 +549,34 @@ protected
   list<BackendDAE.WhenOperator> whenStmtLst, stmtLst;
   AvlTreePathFunction.Tree funcs;
   DAE.Exp condition;
+  Boolean isGradient;
 algorithm
   BackendDAE.WHEN_STMTS(condition = condition, whenStmtLst = whenStmtLst, elsewhenPart = oelsepart) := inWhenEquations;
+  isGradient := match inDiffType case BackendDAE.GENERIC_GRADIENT() then true; else false; end match;
   funcs := inFunctionTree;
   stmtLst := {};
   for rs in whenStmtLst loop
+    // the variables do not change between events, so they have a zero derivative
+    if isGradient then
+      () := match rs
+        local
+          DAE.ElementSource src;
+          DAE.Exp eleft, dleft;
+        case BackendDAE.ASSIGN(left=eleft, source=src) algorithm
+          for e in (match eleft case DAE.TUPLE() then eleft.PR; else {eleft}; end match) loop
+            if not Expression.isWild(e) then
+              (dleft, funcs) := differentiateExp(e, inDiffwrtCref, inInputData, inDiffType, funcs, defaultMaxIter);
+              stmtLst := BackendDAE.ASSIGN(dleft, derivativeBetweenEvents(e), src)::stmtLst;
+            end if;
+          end for;
+        then ();
+        else algorithm
+          stmtLst := rs::stmtLst;
+        then ();
+      end match;
+      continue;
+    end if;
+
     rs := match rs
       local
         DAE.ElementSource src;
@@ -580,6 +603,20 @@ algorithm
   outWhenEquations := BackendDAE.WHEN_STMTS(condition, stmtLst, oelsepart);
   outFunctionTree := funcs;
 end differentiateWhenEquations;
+
+protected function derivativeBetweenEvents
+  "Zero for a Real variable. Variables of other types have no derivative."
+  input DAE.Exp discreteVar;
+  output DAE.Exp derivative;
+protected
+  DAE.Type ty = Expression.typeof(discreteVar);
+algorithm
+  derivative := matchcontinue Types.arrayElementType(ty)
+    case DAE.T_REAL() then Expression.createZeroExpression(ty);
+    case DAE.T_COMPLEX() then Expression.createZeroExpression(ty);
+    else discreteVar;
+  end matchcontinue;
+end derivativeBetweenEvents;
 
 // =============================================================================
 // main differentiation functions
@@ -1008,6 +1045,11 @@ algorithm
         derivedStatements2 := listAppend(derivedStatements1, inStmtsAccum);
         (derivedStatements2, functions) := differentiateStatements(restStatements, inDiffwrtCref, inInputData, inDiffType, derivedStatements2, functions, maxIter);
       then (derivedStatements2, functions);
+
+    // The variables are discrete. addInitialStmtsToAlgorithms sets d := pre(d) before,
+    // which gives the derivative zero.
+    case DAE.STMT_WHEN()::restStatements guard(match inDiffType case BackendDAE.GENERIC_GRADIENT() then true; else false; end match)
+      then differentiateStatements(restStatements, inDiffwrtCref, inInputData, inDiffType, inStmtsAccum, inFunctionTree, maxIter);
 
     case DAE.STMT_WHEN(exp=exp, initialCall=initialCall, statementLst=statementLst, elseWhen= NONE(), source=source)::restStatements
       algorithm
