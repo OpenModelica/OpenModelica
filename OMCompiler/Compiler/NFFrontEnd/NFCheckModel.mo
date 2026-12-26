@@ -83,6 +83,27 @@ algorithm
   simpleEquations := makeSum(simple_eqs, simple_eqs_exps);
 end checkModel;
 
+function needsEnclosingModel
+  "Returns why the model that uses the class can change the number of equations and
+   variables, or an empty string."
+  input FlatModel flatModel;
+  output String reason = "";
+protected
+  InstNode node;
+algorithm
+  for v in flatModel.variables loop
+    node := ComponentRef.node(ComponentRef.firstNonScope(v.name));
+
+    if InstNode.isGeneratedInner(node) then
+      reason := "an outer element without an inner element";
+      return;
+    elseif InstNode.isExpandableConnector(node) then
+      reason := "an expandable connector";
+      return;
+    end if;
+  end for;
+end needsEnclosingModel;
+
 function countVariableSize
   input Variable var;
   input output Integer variables;
@@ -186,11 +207,29 @@ algorithm
         // Assigning to an array element counts as initializing the whole array, except for arrays
         // of models where each model instance is considered to have their own variables.
         cref := ComponentRef.stripSubscriptsExceptModel(exp.cref);
-      then Expression.fold(ExpandExp.expand(Expression.fromCref(cref)), statementOutputCrefFinder2, crefs);
+      then addOutputCref(cref, crefs);
 
     else crefs;
   end match;
 end statementOutputCrefFinder;
+
+function addOutputCref
+  "Adds all scalar variables of a component reference."
+  input ComponentRef cref;
+  input output UnorderedSet<ComponentRef> crefs;
+protected
+  Type ty = ComponentRef.getComponentType(cref);
+algorithm
+  if Type.isRecord(Type.arrayElementType(ty)) then
+    for c in ComponentRef.getRecordChildren(cref) loop
+      if ComponentRef.nodeVariability(c) >= Variability.DISCRETE then
+        crefs := addOutputCref(c, crefs);
+      end if;
+    end for;
+  else
+    crefs := Expression.fold(ExpandExp.expand(Expression.fromCref(cref)), statementOutputCrefFinder2, crefs);
+  end if;
+end addOutputCref;
 
 function statementOutputCrefFinder2
   input Expression exp;

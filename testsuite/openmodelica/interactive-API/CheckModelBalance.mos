@@ -1,0 +1,200 @@
+// name: CheckModelBalance
+// keywords: checkModel balanced record algorithm input expandable outer
+// status: correct
+//
+// Only a model or a block that is a complete model must be balanced. All
+// members of a record that an algorithm assigns are counted.
+//
+
+loadString("
+package P
+  record R
+    parameter Integer n = 2;
+    Real x;
+    Real y[2];
+  end R;
+
+  record Q
+    Real a;
+    Real b;
+  end Q;
+
+  function f
+    input Real t;
+    output R r;
+  algorithm
+    r.x := t;
+    r.y := {t, 2*t};
+  end f;
+
+  model RecordOutput
+    R r;
+    Real z;
+  algorithm
+    r := f(time);
+    r.x := 2*r.x;
+    z := r.x;
+  end RecordOutput;
+
+  model RecordArrayOutput
+    R r[2];
+  algorithm
+    r[1] := f(time);
+    r[2] := f(2*time);
+  end RecordArrayOutput;
+
+  record S
+    Real x;
+    Real y[2];
+  end S;
+
+  function g
+    input Real t;
+    output S s = S(t, {t, 2*t});
+  algorithm
+    annotation(Inline = false);
+  end g;
+
+  model RecordInput
+    input S s = S(time, {1, 2});
+    Real z = s.x + s.y[2];
+  end RecordInput;
+
+  model RecordInputCall
+    input S s = g(time);
+    Real z = s.x + s.y[2];
+  end RecordInputCall;
+
+  model RecordParameter
+    R r = f(time);
+    parameter Q p = Q(1, 2);
+    Q q;
+  equation
+    p = q;
+  end RecordParameter;
+
+  class Obj
+    extends ExternalObject;
+
+    function constructor
+      output Obj o;
+      external \"C\" o = newObj();
+    end constructor;
+
+    function destructor
+      input Obj o;
+      external \"C\" freeObj(o);
+    end destructor;
+  end Obj;
+
+  connector ObjInput = input Obj;
+  connector ObjOutput = output Obj;
+
+  model Source
+    ObjOutput y = o;
+    Obj o = Obj();
+  end Source;
+
+  model Sink
+    ObjInput u;
+  end Sink;
+
+  model ExternalObjects
+    Source source;
+    Sink sink;
+  equation
+    connect(source.y, sink.u);
+  end ExternalObjects;
+
+  expandable connector Bus
+  end Bus;
+
+  connector RealInput = input Real;
+
+  model Sensor
+    Bus bus;
+    RealInput u;
+  equation
+    connect(u, bus.u);
+  end Sensor;
+
+  model World
+    Real g;
+  end World;
+
+  model Part
+    outer World world;
+    Real f = world.g;
+  end Part;
+
+  class Data
+    Real x;
+  end Data;
+
+  model TooFew
+    Real x;
+  end TooFew;
+end P;
+"); getErrorString();
+
+checkModel(P.RecordOutput); getErrorString();
+checkModel(P.RecordArrayOutput); getErrorString();
+checkModel(P.RecordInput); getErrorString();
+checkModel(P.RecordInputCall); getErrorString();
+checkModel(P.RecordParameter); getErrorString();
+checkModel(P.ExternalObjects); getErrorString();
+checkModel(P.Sensor); getErrorString();
+checkModel(P.Part); getErrorString();
+checkModel(P.Data); getErrorString();
+checkModel(P.TooFew); getErrorString();
+
+// Result:
+// true
+// ""
+// "Check of P.RecordOutput completed successfully.
+// The model is globally balanced with 4 equation(s) and variable(s).
+// 0 of these are trivial equation(s)."
+// ""
+// "Check of P.RecordArrayOutput completed successfully.
+// The model is globally balanced with 6 equation(s) and variable(s).
+// 0 of these are trivial equation(s)."
+// ""
+// "Check of P.RecordInput completed successfully.
+// The model is globally balanced with 4 equation(s) and variable(s).
+// 3 of these are trivial equation(s)."
+// "[<interactive>:40:5-40:14:writable] Notification: Top-level input 's.y' has a binding equation and will not be accessible as an input of the model.
+// "
+// "Check of P.RecordInputCall completed successfully.
+// The model is globally balanced with 4 equation(s) and variable(s).
+// 1 of these are trivial equation(s)."
+// "[<interactive>:56:5-56:24:writable] Notification: Top-level input 's' has a binding equation and will not be accessible as an input of the model.
+// "
+// "Check of P.RecordParameter completed successfully.
+// The model is globally balanced with 5 equation(s) and variable(s).
+// 2 of these are trivial equation(s)."
+// ""
+// "Check of P.ExternalObjects completed successfully.
+// The model is globally balanced with 0 equation(s) and variable(s).
+// 0 of these are trivial equation(s)."
+// ""
+// "Check of P.Sensor completed successfully.
+// The model is globally balanced with 2 equation(s) and variable(s).
+// 1 of these are trivial equation(s)."
+// ""
+// "Check of P.Part completed successfully with 2 warning(s).
+// The model has 1 equation(s) and 2 variables(s).
+// 1 of these are trivial equation(s).
+// The model has an outer element without an inner element, so its global balance depends on the model that uses it."
+// "[<interactive>:118:5-118:22:writable] Warning: The model can't be instantiated due to top-level outer element 'world', it may only be used as part of a simulation model.
+// [<interactive>:118:5-118:22:writable] Warning: An inner declaration for outer component world could not be found and was automatically generated.
+// "
+// "Check of P.Data completed successfully.
+// The class has 0 equation(s) and 1 variables(s).
+// 0 of these are trivial equation(s)."
+// ""
+// "Check of P.TooFew completed with 1 error(s).
+// The model has 0 equation(s) and 1 variables(s).
+// 0 of these are trivial equation(s).
+// Error: The model has 1 equation(s) too few."
+// ""
+// endResult

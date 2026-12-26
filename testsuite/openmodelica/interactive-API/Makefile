@@ -28,6 +28,7 @@ CheckModel4.mos \
 CheckModel5.mos \
 CheckModel6.mos \
 CheckModel7.mos \
+CheckModelBalance.mos \
 CheckModelExtObj1.mos \
 CheckModelNonexistentClass1.mos \
 CheckModelOverdetermined.mos \

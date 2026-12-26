@@ -713,6 +713,11 @@ algorithm
     SOME(binding) := outerBinding;
     unfix := Binding.isUnbound(binding) and var == Variability.PARAMETER;
     checkFieldDimensions(ty, binding, info);
+    // An equation for the whole record determines this member.
+    if Binding.isUnbound(binding) and comp_attr.direction == Direction.INPUT and
+       ComponentRef.isTopLevel(ComponentRef.prefixCref(comp_node, ty, {}, Prefix.prefix(prefix))) then
+      comp_attr.direction := Direction.NONE;
+    end if;
   else
     binding := flattenBinding(binding, prefix);
     unfix := false;
@@ -743,7 +748,7 @@ algorithm
       // the variable is counted when counting variables and equations, but
       // since there's no way to override such a binding from outside the model
       // we can remove the input prefix to keep the balance.
-      if comp_attr.direction == Direction.INPUT and Prefix.isEmpty(prefix) then
+      if comp_attr.direction == Direction.INPUT and ComponentRef.isTopLevel(name) then
         comp_attr.direction := Direction.NONE;
         Error.addSourceMessage(Error.TOP_LEVEL_INPUT_WITH_BINDING,
           {ComponentRef.toString(name)}, info);
@@ -1067,6 +1072,10 @@ algorithm
         eq := Equation.makeEquality(Expression.CREF(ty, name),  binding_exp, ty,
           ElementSource.createElementSource(info), origin = DAE.EquationOrigin.BINDING);
         sections := Sections.prependEquation(eq, sections, isInitial = comp_var <= Variability.NON_STRUCTURAL_PARAMETER);
+      end if;
+      name := ComponentRef.prefixCref(node, ty, {}, Prefix.prefix(prefix));
+      if Component.direction(comp) == Direction.INPUT and ComponentRef.isTopLevel(name) then
+        Error.addSourceMessage(Error.TOP_LEVEL_INPUT_WITH_BINDING, {ComponentRef.toString(name)}, info);
       end if;
       opt_binding := SOME(NFBinding.EMPTY_BINDING);
     else

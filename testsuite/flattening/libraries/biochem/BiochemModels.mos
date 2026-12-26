@@ -80,12 +80,12 @@ checkModel(BioChem.Examples.GlucoseInsulinModel.Utilities.Reactions.GlucoseUptak
 // [BioChem 1.1.3/Examples/CircadianOscillator.mo:47:5-48:82:writable] Warning: Connecting two signal sources while connecting nucleus.y6_node.V to cytoplasm.y6_node.V.
 // [BioChem 1.1.3/Examples/CircadianOscillator.mo:45:5-46:83:writable] Warning: Connecting two signal sources while connecting cytoplasm.y5_node.V to nucleus.y5_node.V.
 // "
-// "Check of BioChem.Examples.CircadianOscillator.Nucleus completed successfully.
+// "Check of BioChem.Examples.CircadianOscillator.Nucleus completed with 1 error(s).
 // The model has 99 equation(s) and 101 variables(s).
 // 70 of these are trivial equation(s).
 // Error: The model has 2 equation(s) too few."
 // ""
-// "Check of BioChem.Examples.CircadianOscillator.Cytoplasm completed successfully.
+// "Check of BioChem.Examples.CircadianOscillator.Cytoplasm completed with 1 error(s).
 // The model has 142 equation(s) and 144 variables(s).
 // 100 of these are trivial equation(s).
 // Error: The model has 2 equation(s) too few."
@@ -99,7 +99,7 @@ checkModel(BioChem.Examples.GlucoseInsulinModel.Utilities.Reactions.GlucoseUptak
 // 44 of these are trivial equation(s)."
 // "[BioChem 1.1.3/Examples/CaOscillations.mo:66:5-67:164:writable] Warning: Connecting two signal sources while connecting Ca_Cyt.n1.V to endoplasmicReticulum.Ca_Cyt_node.V.
 // "
-// "Check of BioChem.Examples.CaOscillations.Endoplasmic_Reticulum completed successfully.
+// "Check of BioChem.Examples.CaOscillations.Endoplasmic_Reticulum completed with 1 error(s).
 // The model has 37 equation(s) and 38 variables(s).
 // 26 of these are trivial equation(s).
 // Error: The model has 1 equation(s) too few."

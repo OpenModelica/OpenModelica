@@ -49,6 +49,7 @@ protected
 public
   import BaseModelica;
   import Dimension = NFDimension;
+  import SCode;
   import NFInstNode.InstNode;
   import NFInstNode;
   import Subscript = NFSubscript;
@@ -1695,8 +1696,9 @@ public
   end complexSize;
 
   function sizeOfSymbolic
-    "Returns the size of a type symbolically as sz + sum(exps), where sz represents
-     the known sizes and exps the unknown. For example, Real[2, n] = 2*n."
+    "Returns the number of scalar variables of a type symbolically as sz + sum(exps),
+     where sz represents the known sizes and exps the unknown. For example,
+     Real[2, n] = 2*n. External objects and parameters in records are not counted."
     input Type ty;
     input output Integer sz = 0;
     input output list<Expression> exps = {};
@@ -1712,10 +1714,24 @@ public
       Integer sz;
       list<Expression> exps;
     algorithm
-      (sz, exps) := size;
-      (sz, exps) := sizeOfSymbolic(InstNode.getType(comp), sz, exps);
-      size := (sz, exps);
+      if not is_parameter(comp) then
+        (sz, exps) := size;
+        (sz, exps) := sizeOfSymbolic(InstNode.getType(comp), sz, exps);
+        size := (sz, exps);
+      end if;
     end fold_comp_size;
+
+    function is_parameter
+      "Uses the declaration, since the members of a parameter are parameters, too."
+      input InstNode comp;
+      output Boolean res;
+    algorithm
+      res := match comp
+        case InstNode.COMPONENT_NODE(definition = SOME(SCode.COMPONENT(attributes = SCode.ATTR(variability = SCode.PARAM())))) then true;
+        case InstNode.COMPONENT_NODE(definition = SOME(SCode.COMPONENT(attributes = SCode.ATTR(variability = SCode.CONST())))) then true;
+        else false;
+      end match;
+    end is_parameter;
   algorithm
     (sz, exps) := match ty
       case INTEGER() then (sz + 1, exps);
@@ -1740,7 +1756,7 @@ public
         then
           (sz, exps);
 
-      case COMPLEX(complexTy = ComplexType.EXTERNAL_OBJECT()) then (sz + 1, exps);
+      case COMPLEX(complexTy = ComplexType.EXTERNAL_OBJECT()) then (sz, exps);
 
       case COMPLEX(complexTy = ComplexType.RECORD())
         algorithm
