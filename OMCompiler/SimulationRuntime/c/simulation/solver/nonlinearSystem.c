@@ -539,7 +539,7 @@ void initializeNonlinearSystemData(DATA *data, threadData_t *threadData, NONLINE
     nonlinsys->solverData = (void*) solverData;
     break;
   case NLS_KINSOL:
-    solverData = (struct dataSolver*) malloc(sizeof(struct dataSolver));
+    solverData = (struct dataSolver*) calloc(1, sizeof(struct dataSolver));
     if (adaptiveHomotopy(data, nonlinsys)) {
       solverData->initHomotopyData = (void*) allocateHomotopyData(size-1, nlsUserData);
     } else {
@@ -674,6 +674,7 @@ int updateStaticDataOfNonlinearSystems(DATA *data, threadData_t *threadData)
  */
 void freeNonlinearSyst(DATA* data, threadData_t* threadData, NONLINEAR_SYSTEM_DATA* nonlinsys)
 {
+  struct dataMixedSolver *mixedSolverData;
   struct csvStats* stats;
   NLS_USERDATA* userData;
 
@@ -723,6 +724,12 @@ void freeNonlinearSyst(DATA* data, threadData_t* threadData, NONLINEAR_SYSTEM_DA
       freeHomotopyData(((struct dataSolver*) nonlinsys->solverData)->initHomotopyData);
     } else {
       nlsKinsolFree(((struct dataSolver*) nonlinsys->solverData)->ordinaryData);
+    }
+    mixedSolverData = ((struct dataSolver*) nonlinsys->solverData)->denseData;
+    if (mixedSolverData) {
+      freeHomotopyData(mixedSolverData->newtonHomotopyData);
+      freeHybrdData(mixedSolverData->hybridData);
+      free(mixedSolverData);
     }
     free(nonlinsys->solverData);
     break;
@@ -1014,6 +1021,44 @@ int updateInnerEquation(RESIDUAL_USERDATA* resUserData, int sysNumber, int discr
 }
 
 /**
+ * @brief Solve a system with the mixed solver after KINSOL failed.
+ *
+ * KINSOL is the choice for sparse systems, but it is less robust with poor
+ * initial guesses.
+ *
+ * @param data                Runtime data struct.
+ * @param threadData          Thread data for error handling.
+ * @param nonlinsys           Pointer to non-linear system with method NLS_KINSOL.
+ * @return NLS_SOLVER_STATUS  Return solver status of the mixed solver.
+ */
+static NLS_SOLVER_STATUS solveNLSDense(DATA *data, threadData_t *threadData, NONLINEAR_SYSTEM_DATA* nonlinsys)
+{
+  struct dataSolver *solverData = nonlinsys->solverData;
+  struct dataMixedSolver *mixedSolverData = solverData->denseData;
+  const NLS_USERDATA *userData = ((NLS_KINSOL_DATA*) solverData->ordinaryData)->userData;
+  NLS_SOLVER_STATUS solver_status;
+
+  infoStreamPrint(OMC_LOG_NLS, 0, "The sparse solver failed for system %d. Try the dense solver.", (int) nonlinsys->equationIndex);
+
+  if (!mixedSolverData) {
+    mixedSolverData = (struct dataMixedSolver*) malloc(sizeof(struct dataMixedSolver));
+    mixedSolverData->newtonHomotopyData = (void*) allocateHomotopyData(nonlinsys->size,
+      initNlsUserData(data, threadData, userData->sysNumber, nonlinsys, userData->analyticJacobian));
+    mixedSolverData->hybridData = (void*) allocateHybrdData(nonlinsys->size,
+      initNlsUserData(data, threadData, userData->sysNumber, nonlinsys, userData->analyticJacobian));
+    solverData->denseData = mixedSolverData;
+  }
+
+  nonlinsys->nlsMethod = NLS_MIXED;
+  nonlinsys->solverData = mixedSolverData;
+  solver_status = solveNLS(data, threadData, nonlinsys);
+  nonlinsys->nlsMethod = NLS_KINSOL;
+  nonlinsys->solverData = solverData;
+
+  return solver_status;
+}
+
+/**
  * @brief Solve given non-linear system.
  *
  * @param data                Runtime data struct.
@@ -1046,6 +1091,10 @@ NLS_SOLVER_STATUS solveNLS(DATA *data, threadData_t *threadData, NONLINEAR_SYSTE
     solver_status = nlsKinsolSolve(data, threadData, nonlinsys);
       if (OMC_ERROR_RAISED()) { OMC_ERROR_CLEAR(); solver_status = NLS_FAILED; }
     nonlinsys->solverData = solverData;
+    if (solver_status == NLS_FAILED && data->simulationInfo->nlsMethod != NLS_KINSOL &&
+        nonlinsys->size <= nonlinearSparseSolverMinSize) {
+      solver_status = solveNLSDense(data, threadData, nonlinsys);
+    }
     break;
   case NLS_KINSOL_B:
     solverData = nonlinsys->solverData;

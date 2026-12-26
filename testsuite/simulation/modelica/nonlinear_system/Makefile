@@ -6,6 +6,7 @@ negativeNominal.mos \
 bug_2841.mos \
 bug_3527.mos \
 externalErrorThenThrow.mos \
+denseFallback.mos \
 homotopyCorrectorFailure.mos \
 nanTest.mos \
 nonlinear.mos \
