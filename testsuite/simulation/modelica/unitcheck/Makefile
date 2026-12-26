@@ -26,6 +26,7 @@ UnitCheck22.mos \
 UnitCheck23.mos \
 UnitCheck24.mos \
 UnitCheck25.mos \
+UnitCheck28.mos \
 UnparsableDisplayUnit.mos \
 ticket3631.mos \
 

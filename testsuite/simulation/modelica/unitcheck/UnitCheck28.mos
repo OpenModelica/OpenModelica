@@ -1,0 +1,63 @@
+// name:     UnitCheck28
+// keywords: unit check, array
+// status:   correct
+//
+// The elements of an array can have different units.
+//
+
+loadString("
+package UnitCheck28
+  record C
+    Real x[2](unit = {\"s\", \"m\"});
+  end C;
+
+  model Consistent
+    parameter Real v[2](unit = {\"s\", \"m\"}) = {1, 2};
+    parameter Real t(unit = \"s\") = v[1];
+    parameter Real s(unit = \"m\") = v[2];
+    C c[2];
+    Real speed(unit = \"m/s\") = c[2].x[2]/c[1].x[1];
+    Real w[2](unit = {\"m\", \"m\"}) = {s, c[1].x[2]};
+  equation
+    for i in 1:2 loop
+      c[i].x = v;
+    end for;
+  end Consistent;
+
+  model Inconsistent
+    parameter Real v[2](unit = {\"s\", \"m\"}) = {1, 2};
+    parameter Real s(unit = \"m\") = v[1];
+    C c[2];
+    Real speed(unit = \"m/s\") = c[2].x[1]/c[1].x[2];
+  equation
+    c[1].x = v;
+    c[2].x = v;
+  end Inconsistent;
+end UnitCheck28;
+"); getErrorString();
+
+setCommandLineOptions("--unitChecking"); getErrorString();
+checkModel(UnitCheck28.Consistent); getErrorString();
+checkModel(UnitCheck28.Inconsistent); getErrorString();
+// Result:
+// true
+// ""
+// true
+// ""
+// "Check of UnitCheck28.Consistent completed successfully.
+// The model is globally balanced with 7 equation(s) and variable(s).
+// 4 of these are trivial equation(s)."
+// ""
+// "Check of UnitCheck28.Inconsistent completed successfully with 4 warning(s).
+// The model is globally balanced with 5 equation(s) and variable(s).
+// 4 of these are trivial equation(s)."
+// "[<interactive>:22:5-22:40:writable] Warning: The following equation is INCONSISTENT due to specified unit information: s = v[1]
+// Warning: The units of following sub-expressions need to be equal:
+// - sub-expression \"v[1]\" has unit \"s\"
+// - sub-expression \"s\" has unit \"m\"
+// [<interactive>:24:5-24:51:writable] Warning: The following equation is INCONSISTENT due to specified unit information: speed = c[2].x[1]/c[1].x[2]
+// Warning: The units of following sub-expressions need to be equal:
+// - sub-expression \"c[2].x[1]/c[1].x[2]\" has unit \"m-1.s\"
+// - sub-expression \"speed\" has unit \"m/s\"
+// "
+// endResult

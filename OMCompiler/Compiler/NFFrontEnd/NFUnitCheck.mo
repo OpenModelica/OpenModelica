@@ -663,11 +663,25 @@ algorithm
         (op_unit, {});
 
     case Expression.CREF(ty = Type.REAL())
-      then (UnorderedMap.getOrFail(ComponentRef.stripSubscripts(eq.cref), htCr2U), {});
+      then (crefUnit(eq.cref, htCr2U), {});
 
     else (Unit.MASTER({}), {});
   end matchcontinue;
 end insertUnitInEquation;
+
+function crefUnit
+  input ComponentRef cref;
+  input Unit.CrefToUnitTable htCr2U;
+  output Unit.Unit unit;
+protected
+  Option<Unit.Unit> element_unit;
+algorithm
+  // Only arrays with different units have entries for their elements.
+  element_unit := if ComponentRef.hasSubscripts(cref) then UnorderedMap.get(cref, htCr2U) else NONE();
+
+  unit := if isSome(element_unit) then Util.getOption(element_unit)
+          else UnorderedMap.getOrFail(ComponentRef.stripSubscripts(cref), htCr2U);
+end crefUnit;
 
 function insertUnitInEquationCall
   "Inserts the units in the equation and checks if the equation is consistent or not."
@@ -1001,9 +1015,26 @@ protected
   Option<Expression> unit_exp;
   String unit_string;
   Unit.Unit unit;
+  list<String> unit_strings;
+  list<ComponentRef> crefs;
 algorithm
   unit_binding := Variable.lookupTypeAttribute("unit", var);
   unit_exp := Binding.typedExp(unit_binding);
+  unit_strings := elementUnitStrings(unit_exp);
+
+  if not listEmpty(unit_strings) then
+    UnorderedMap.add(var.name, Unit.MASTER({}), htCr2U);
+    crefs := listReverse(ComponentRef.scalarizeAll(var.name, false));
+    if listLength(crefs) == listLength(unit_strings) then
+      for cref in crefs loop
+        unit_string :: unit_strings := unit_strings;
+        unit := if stringEmpty(unit_string) then Unit.MASTER({}) else parse(unit_string, cref, htS2U, htU2S, var.info);
+        UnorderedMap.add(cref, unit, htCr2U);
+      end for;
+    end if;
+    return;
+  end if;
+
   unit_string := if isSome(unit_exp) then getUnitStringFromExp(Util.getOption(unit_exp)) else "";
 
   if stringEmpty(unit_string) then
@@ -1016,6 +1047,30 @@ algorithm
   end if;
 end convertUnitStringToUnit;
 
+function elementUnitStrings
+  "Returns the units of the elements if they are different, otherwise an empty list."
+  input Option<Expression> unitExp;
+  output list<String> units = {};
+protected
+  Expression exp;
+algorithm
+  units := match unitExp
+    case SOME(exp as Expression.ARRAY())
+      algorithm
+        exp := if Expression.isLiteral(exp) then exp else Ceval.tryEvalExp(exp);
+      then
+        if Expression.isLiteral(exp) then list(getUnitStringFromExp(e) for e in Expression.arrayScalarElements(exp)) else {};
+    else {};
+  end match;
+
+  for unit in units loop
+    if unit <> listHead(units) then
+      return;
+    end if;
+  end for;
+  units := {};
+end elementUnitStrings;
+
 function getUnitStringFromExp
   input Expression unitExp;
   output String unitString;
@@ -1026,8 +1081,7 @@ algorithm
     // A literal string expression, return the string.
     case Expression.STRING() then unitExp.value;
 
-    // A literal array. This happens for array variables, assume each variable
-    // has the same unit for now.
+    // A literal array where all elements have the same unit.
     case Expression.ARRAY(literal = true)
       guard Expression.isLiteral(unitExp) and not Type.isEmptyArray(Expression.typeOf(unitExp))
       then getUnitStringFromExp(Expression.arrayFirstScalar(unitExp));
