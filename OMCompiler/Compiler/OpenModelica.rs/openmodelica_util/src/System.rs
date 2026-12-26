@@ -634,10 +634,29 @@ pub fn systemCallParallel(inStrings: List<ArcStr>, _numThreads: i32) -> List<i32
     )
 }
 
-pub fn spawnCall(_path: ArcStr, _str: ArcStr) -> i32 {
-    // Spawns a child but does not wait — returns the pid. The C side uses
-    // posix_spawn/CreateProcess. Defer until a caller needs it.
-    todo!("System.spawnCall: detached subprocess spawn not yet ported")
+/// Starts the command line `str` of the program `path` without waiting for it.
+/// Returns 0, or -1 if the process could not be started.
+pub fn spawnCall(path: ArcStr, str: ArcStr) -> i32 {
+    use std::process::Command;
+    metamodelica::host_flush();
+    #[cfg(windows)]
+    let mut cmd = {
+        use std::os::windows::process::CommandExt;
+        const DETACHED_PROCESS: u32 = 0x0000_0008;
+        let args = str.strip_prefix(&format!("\"{path}\"")).unwrap_or(&str);
+        let mut cmd = Command::new(path.as_str());
+        cmd.raw_arg(args);
+        cmd.creation_flags(DETACHED_PROCESS);
+        cmd
+    };
+    #[cfg(not(windows))]
+    let mut cmd = {
+        let _ = path;
+        let mut cmd = Command::new("/bin/sh");
+        cmd.arg("-c").arg(str.as_str());
+        cmd
+    };
+    if cmd.spawn().is_ok() { 0 } else { -1 }
 }
 
 // ───────────────────────────────── plot / loadModel callbacks ─────────────────
@@ -2749,6 +2768,21 @@ mod tests {
         assert!(sphinx.starts_with(
             "\n.. _simflag-abortSlowSimulation :\n\n:ref:`-abortSlowSimulation <simflag-abortSlowSimulation>`\n"
         ));
+    }
+
+    #[test]
+    #[cfg(unix)]
+    fn spawn_call() {
+        let file = std::env::temp_dir().join(format!("omc_spawn_call_{}", std::process::id()));
+        let command = format!("\"/bin/sh\" -c 'sleep 0.2; echo done > \"{}\"'", file.display());
+        assert_eq!(spawnCall(ArcStr::from("/bin/sh"), ArcStr::from(command.as_str())), 0);
+        assert!(!file.exists());
+        let written = (0..100).any(|_| {
+            std::thread::sleep(std::time::Duration::from_millis(50));
+            fs::read_to_string(&file).is_ok_and(|s| s == "done\n")
+        });
+        let _ = fs::remove_file(&file);
+        assert!(written);
     }
 
     #[test]
