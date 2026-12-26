@@ -230,6 +230,12 @@ void handleEvents(DATA* data, threadData_t *threadData, LIST* eventLst, double *
       }
     }
 
+#ifndef OMC_FMI_RUNTIME
+    if (0 == externalInputEvent(data)) {
+      data->callback->input_function(data, threadData);
+    }
+#endif
+
     solverInfo->sampleEvents++;
   }
   /* state event */

@@ -898,7 +898,7 @@ fn param_vars(md: &MODEL_DATA, _si: &SIMULATION_INFO) -> ParamVars {
     p
 }
 
-/// C's `inputNames` / `nInputVars`: each `input` variable and the real slot it
+/// C's `inputNames` / `nInputVars`: each `input` variable and the slot it
 /// occupies, which `-csvInput` drives directly (C copies through `inputVars`).
 fn input_vars(
     data: *mut DATA,
@@ -916,11 +916,38 @@ fn input_vars(
     }
     let mut names: Vec<*mut c_char> = vec![core::ptr::null_mut(); n];
     unsafe { f(data, names.as_mut_ptr()) };
-    let _ = si;
+    let mut discrete = std::collections::BTreeMap::new();
+    for a in 0..md.nVariablesIntegerArray as usize {
+        let (v, base) = unsafe { (&*md.integerVarsData.add(a), *si.integerVarsIndex.add(a)) };
+        for (k, name) in scalar_names(&cstr(v.info.name), &v.dimension, false)
+            .into_iter()
+            .enumerate()
+        {
+            discrete.insert(name, layout.int_off + (base + k) as u32 * 4);
+        }
+    }
+    for a in 0..md.nVariablesBooleanArray as usize {
+        let (v, base) = unsafe { (&*md.booleanVarsData.add(a), *si.booleanVarsIndex.add(a)) };
+        for (k, name) in scalar_names(&cstr(v.info.name), &v.dimension, false)
+            .into_iter()
+            .enumerate()
+        {
+            discrete.insert(name, layout.bool_off + (base + k) as u32 * 4);
+        }
+    }
     names
         .iter()
         .filter_map(|&p| {
             let name = cstr(p);
+            if let Some(&off) = discrete.get(&name) {
+                // No slot for the start value, see `extinput::set_discrete_starts`.
+                return Some(InputVar {
+                    off,
+                    start_off: off,
+                    wty: WTy::I32,
+                    name,
+                });
+            }
             let i = real_names.iter().position(|r| *r == name)? as u32;
             Some(InputVar {
                 off: openmodelica_sim_meta::REAL_OFF + i * 8,

@@ -304,6 +304,10 @@ static void retrySimulationStep(DATA* data, threadData_t *threadData, SOLVER_INF
   restoreOldValues(data);
   solverInfo->currentTime = data->localData[0]->timeValue;
   overwriteOldSimulationData(data);
+  /* the rejected event may have set the inputs of a later time */
+  if (0 == externalInputEvent(data)) {
+    updateNextSampleEvent(data, threadData);
+  }
   /* the marks may come from the rejected point */
   discardRelationsOutside(data);
   updateDiscreteSystem(data, threadData);

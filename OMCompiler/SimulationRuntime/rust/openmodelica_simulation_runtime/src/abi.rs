@@ -234,6 +234,10 @@ pub struct EXTERNAL_INPUT {
     pub N: modelica_integer,
     pub n: modelica_integer,
     pub i: modelica_integer,
+    pub kind: *mut c_int,
+    pub eventTimes: *mut modelica_real,
+    pub nEvents: modelica_integer,
+    pub nextEventTime: modelica_real,
 }
 
 #[repr(C)]

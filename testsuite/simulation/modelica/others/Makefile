@@ -28,6 +28,7 @@ CombiTable1DBug.mos \
 CombiTimeTableTest.mos \
 CombiTimeTableTimeScale.mos \
 ComplexAlgebraicLoop.mos \
+CsvInputDiscrete.mos \
 ComplexFun.mos \
 DiscreteVectorStateSpace.mos \
 Elevator.mos \
