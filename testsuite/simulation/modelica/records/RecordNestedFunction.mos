@@ -1,0 +1,61 @@
+// name:     RecordNestedFunction
+// keywords: record, function, constant evaluation
+// status:   correct
+// teardown_command: rm -rf RecordNestedFunction_* RecordNestedFunction RecordNestedFunction.exe RecordNestedFunction.c RecordNestedFunction.o RecordNestedFunction.makefile RecordNestedFunction.libs RecordNestedFunction.log
+//
+// The results of a function that is evaluated in part: the constant fields of
+// a record in a record keep their order.
+//
+
+loadString("
+model RecordNestedFunction
+  record P
+    Real x;
+    Real y;
+    Real z;
+  end P;
+  record Q
+    P p;
+    Real a;
+    P q;
+  end Q;
+  function f
+    input Real u;
+    output Q s;
+  algorithm
+    s := Q(P(1, 2, 3), 4, P(5, 6, 7));
+    for i in 1:2 loop
+      s.a := i*u;
+    end for;
+  end f;
+  function g
+    input Real u;
+    output Q s;
+  algorithm
+    s := Q(P(1, 2, 3), 4, P(5, 6, 7));
+    for i in 1:2 loop
+      s.p.y := i*u;
+    end for;
+  end g;
+  Q r = f(time);
+  Q s = g(time);
+end RecordNestedFunction;
+"); getErrorString();
+simulate(RecordNestedFunction); getErrorString();
+{val(r.p.x, 1), val(r.p.y, 1), val(r.p.z, 1), val(r.a, 1), val(r.q.x, 1), val(r.q.y, 1), val(r.q.z, 1)};
+{val(s.p.x, 1), val(s.p.y, 1), val(s.p.z, 1), val(s.a, 1), val(s.q.x, 1), val(s.q.y, 1), val(s.q.z, 1)};
+
+// Result:
+// true
+// ""
+// record SimulationResult
+//     resultFile = "RecordNestedFunction_res.mat",
+//     simulationOptions = "startTime = 0.0, stopTime = 1.0, numberOfIntervals = 500, tolerance = 1e-6, method = 'auto', fileNamePrefix = 'RecordNestedFunction', options = '', outputFormat = 'mat', variableFilter = '.*', cflags = '', simflags = ''",
+//     messages = "LOG_SUCCESS       | info    | The initialization finished successfully without homotopy method.
+// LOG_SUCCESS       | info    | The simulation finished successfully.
+// "
+// end SimulationResult;
+// ""
+// {1.0, 2.0, 3.0, 2.0, 5.0, 6.0, 7.0}
+// {1.0, 2.0, 3.0, 4.0, 5.0, 6.0, 7.0}
+// endResult
