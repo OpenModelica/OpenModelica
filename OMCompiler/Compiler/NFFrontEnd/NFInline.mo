@@ -97,6 +97,7 @@ protected
   list<Statement> body;
   Statement stmt;
   Binding binding;
+  Boolean success;
 algorithm
   Expression.CALL(call = call) := callExp;
 
@@ -163,6 +164,13 @@ algorithm
           return;
         end if;
 
+        (stmt, success) := replaceOutputInRhs(stmt, InstNode.fromHandle(listHead(outputs)));
+
+        if not success then
+          exp := callExp;
+          return;
+        end if;
+
         Error.assertion(listLength(inputs) == listLength(args),
           getInstanceName() + " got wrong number of arguments for " +
           AbsynUtil.pathString(Function.name(fn)), sourceInfo());
@@ -196,6 +204,41 @@ algorithm
 end inlineCall;
 
 protected
+function replaceOutputInRhs
+  "The output has its default value when the assigned expression reads it."
+  input output Statement stmt;
+  input InstNode outputNode;
+        output Boolean success = true;
+protected
+  Expression lhs, rhs;
+  Type ty;
+  DAE.ElementSource source;
+  Binding binding;
+algorithm
+  Statement.ASSIGNMENT(lhs, rhs, ty, source) := stmt;
+
+  if Expression.contains(rhs, function isCrefOfNode(node = outputNode)) then
+    binding := Component.getImplicitBinding(InstNode.component(outputNode), InstNode.instanceParent(outputNode));
+    success := Binding.isBound(binding);
+
+    if success then
+      rhs := Expression.map(rhs, function replaceCrefNode(node = outputNode, value = Binding.getExp(binding)));
+      stmt := Statement.makeAssignment(lhs, rhs, ty, source);
+    end if;
+  end if;
+end replaceOutputInRhs;
+
+function isCrefOfNode
+  input Expression exp;
+  input InstNode node;
+  output Boolean res;
+algorithm
+  res := match exp
+    case Expression.CREF() then InstNode.refEqual(ComponentRef.node(ComponentRef.firstNonScope(exp.cref)), node);
+    else false;
+  end match;
+end isCrefOfNode;
+
 function replaceCrefNode
   input output Expression exp;
   input InstNode node;
