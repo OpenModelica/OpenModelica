@@ -369,6 +369,8 @@ fn prepare(data: *mut DATA) -> Result<Box<Prepared>, c_int> {
     let layout = rt.layout;
     let mut meta = crate::meta::build(data, rt.thread_data, &xml, &layout, &prefix);
     simflags::with_flags(|f| meta.apply_flags(f));
+    let si = unsafe { &mut *(*data).simulationInfo };
+    (si.startTime, si.stopTime) = (meta.start_time, meta.stop_time);
     if let Some(clock) = simflags::with_flags(|f| f.clock.clone()) {
         select_clock(&clock);
     }

@@ -30,6 +30,10 @@ impl FixedStep {
         }
     }
 
+    pub fn set_experiment(&mut self, start_time: f64, stop_time: f64) {
+        self.br.set_time_scale(crate::time_scale(start_time, stop_time));
+    }
+
     pub fn root_index(&self) -> usize {
         self.br.root_index()
     }

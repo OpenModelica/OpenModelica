@@ -2123,11 +2123,12 @@ impl Gbode {
     }
 
     fn find_root_gbf(&mut self, ode: &mut dyn Ode, mut a: f64, mut b: f64) -> Result<f64> {
-        let ttol = super::MINIMAL_STEP_SIZE + super::MINIMAL_STEP_SIZE * abs(b - a);
+        let min_step = super::MINIMAL_STEP_SIZE * crate::time_scale(self.start_time, self.stop_time);
+        let ttol = min_step + super::MINIMAL_STEP_SIZE * abs(b - a);
         let mut iters = crate::bisection_iterations(b - a, ttol);
         self.zc_backup.copy_from_slice(&self.zc);
         let n = self.n_states;
-        while abs(b - a) > super::MINIMAL_STEP_SIZE && iters > 0 {
+        while abs(b - a) > min_step && iters > 0 {
             iters -= 1;
             let c = 0.5 * (a + b);
             let mut y = vec![0.0; n];

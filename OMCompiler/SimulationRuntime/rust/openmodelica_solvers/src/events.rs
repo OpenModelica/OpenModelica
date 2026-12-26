@@ -25,6 +25,7 @@ pub struct Bracket {
     zc_pre: Vec<f64>,
     zc_backup: Vec<f64>,
     event_ids: Vec<usize>,
+    min_step: f64,
 }
 
 impl Bracket {
@@ -37,7 +38,12 @@ impl Bracket {
             zc_pre: vec![0.0; n_zc],
             zc_backup: vec![0.0; n_zc],
             event_ids: Vec::new(),
+            min_step: MINIMAL_STEP_SIZE,
         }
+    }
+
+    pub fn set_time_scale(&mut self, scale: f64) {
+        self.min_step = MINIMAL_STEP_SIZE * scale;
     }
 
     /// The step's left end: the states it starts from and the crossing values
@@ -107,13 +113,13 @@ impl Bracket {
     }
 
     /// C's `findRoot`/`bisection`: halve the bracket in state space until it is
-    /// narrower than `MINIMAL_STEP_SIZE`, keeping the half the crossing flips in.
+    /// narrower than the scaled `MINIMAL_STEP_SIZE`, keeping the half the crossing flips in.
     fn find_root(&mut self, ode: &mut dyn Ode, mut a: f64, mut b: f64) -> Result<f64> {
-        let ttol = MINIMAL_STEP_SIZE + MINIMAL_STEP_SIZE * abs(b - a);
+        let ttol = self.min_step + MINIMAL_STEP_SIZE * abs(b - a);
         let mut iters = crate::bisection_iterations(b - a, ttol);
         self.zc_backup.copy_from_slice(&self.zc);
         let mut mid = vec![0.0; self.y_left.len()];
-        while abs(b - a) > MINIMAL_STEP_SIZE && iters > 0 {
+        while abs(b - a) > self.min_step && iters > 0 {
             iters -= 1;
             let c = 0.5 * (a + b);
             for i in 0..mid.len() {

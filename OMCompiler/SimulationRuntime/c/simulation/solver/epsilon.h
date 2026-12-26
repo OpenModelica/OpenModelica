@@ -51,6 +51,15 @@ static const double DASSL_STEP_EPS = 1e-13;
  * defines the minimal step size
  */
 static const double MINIMAL_STEP_SIZE = 1e-12;
+
+/* The limits for time differences are for simulations of a second or longer.
+ * For shorter simulations, they are relative to the simulation interval. */
+static inline double timeScale(double startTime, double stopTime)
+{
+  double interval = fabs(stopTime - startTime);
+  return interval > 0.0 ? fmin(1.0, interval) : 1.0;
+}
+
 /*
  * used in cvode_solver.c, ida_solver.c and dassl.c: how often one step
  * continues without progress after the solver's work quota for one call ran out

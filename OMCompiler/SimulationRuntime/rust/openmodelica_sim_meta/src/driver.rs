@@ -33,10 +33,10 @@ pub type Result<T> = core::result::Result<T, &'static str>;
 
 // Moved to `openmodelica_solvers`, which the solvers themselves use; re-exported
 // so `driver::format_g` and the rest keep naming them.
-pub(crate) use openmodelica_solvers::bisection_iterations;
 pub use openmodelica_solvers::{
     LogSink, MINIMAL_STEP_SIZE, format_e, format_g, log_line, log_sink_is_stdout, set_log_sink, set_log_sink_is_stdout,
 };
+pub(crate) use openmodelica_solvers::{bisection_iterations, time_scale};
 
 /// The driver reads a model purely through its shared metadata blob, so the host
 /// (native/wasmer) and in-wasm drivers share one model view.
@@ -5495,18 +5495,20 @@ fn locate_zc_root(
     e: &mut dyn SimEngine,
     sim_data: u32,
     layout: &SimLayout,
+    scale: f64,
     mut a: f64,
     mut b: f64,
     zc_left: &[f64],
     zc_right: &[f64],
 ) -> Result<(f64, f64)> {
     let hunted = zc_crossed_idx(zc_left, zc_right);
-    let ttol = MINIMAL_STEP_SIZE + MINIMAL_STEP_SIZE * fmath::fabs(b - a);
+    let min_step = MINIMAL_STEP_SIZE * scale;
+    let ttol = min_step + MINIMAL_STEP_SIZE * fmath::fabs(b - a);
     let mut iters = bisection_iterations(b - a, ttol);
     let mut pre = zc_left.to_vec();
     let mut cur = zc_right.to_vec();
     let mut backup = cur.clone();
-    while fmath::fabs(b - a) > MINIMAL_STEP_SIZE && iters > 0 {
+    while fmath::fabs(b - a) > min_step && iters > 0 {
         iters -= 1;
         let c = 0.5 * (a + b);
         probe_zero_crossings(e, sim_data, layout, c, &mut cur)?;
@@ -9886,7 +9888,9 @@ impl SolverCore {
         let mins = read_state_mins(e, sim_data, layout)?;
         let (rtol, atol) = dassl_tolerances(tol, &nominals);
         let solver = if method == "euler" {
-            Solver::Fixed(crate::fixedstep::FixedStep::new(n_states, layout.n_zc as usize))
+            let mut f = crate::fixedstep::FixedStep::new(n_states, layout.n_zc as usize);
+            f.set_experiment(model.start_time, model.stop_time);
+            Solver::Fixed(f)
         } else if let Some(mut g) = gbode {
             g.set_experiment(model.start_time, model.stop_time, model.step_size());
             g.set_nominals(&nominals);
@@ -11457,6 +11461,7 @@ impl CsDriver {
                             e,
                             sim_data,
                             layout,
+                            time_scale(model.start_time, model.stop_time),
                             self.core.t,
                             subtarget,
                             &self.zc0,
@@ -11974,6 +11979,7 @@ impl Driver for EventsDriver {
                                 e,
                                 sim_data,
                                 layout,
+                                time_scale(model.start_time, model.stop_time),
                                 self.core.t,
                                 subtarget,
                                 &zc0,
