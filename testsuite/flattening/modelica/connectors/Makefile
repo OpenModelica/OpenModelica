@@ -43,6 +43,7 @@ ConnectorBalance6.mo \
 ConnectorBalance7.mo \
 ConnectorBalance8.mos \
 ConnectorBalance9.mo \
+ConnectorBalance10.mos \
 ConnectorComponents.mo \
 ConnectorCompOrder.mo \
 ConnectorIllegal.mo \

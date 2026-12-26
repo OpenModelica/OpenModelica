@@ -1,0 +1,59 @@
+// name:     ConnectorBalance10
+// keywords: connector, balance
+// status:   correct
+//
+// Connector classes that are checked themselves, and components of a connector
+// class without flow variables, MLS 3.7 section 9.3.1.
+
+loadString("
+connector Balanced
+  Real v;
+  flow Real i;
+end Balanced;
+
+connector Unbalanced
+  Real v[2];
+  flow Real i;
+end Unbalanced;
+
+connector Simple
+  Real x;
+end Simple;
+
+model UseSimple
+  input Simple a;
+  output Simple b;
+protected
+  Simple c;
+equation
+  connect(a, c);
+  connect(c, b);
+end UseSimple;
+"); getErrorString();
+checkModel(Balanced); getErrorString();
+checkModel(Simple); getErrorString();
+checkModel(UseSimple); getErrorString();
+checkModel(Unbalanced); getErrorString();
+setCommandLineOptions("--strict"); getErrorString();
+checkModel(Unbalanced); getErrorString();
+
+// Result:
+// true
+// ""
+// "Check of Balanced completed successfully."
+// ""
+// "Check of Simple completed successfully."
+// ""
+// "Check of UseSimple completed successfully.
+// The model is globally balanced with 3 equation(s) and variable(s).
+// 2 of these are trivial equation(s)."
+// ""
+// "Check of Unbalanced completed successfully with 1 warning(s)."
+// "[<interactive>:7:1-10:15:writable] Warning: Connector Unbalanced is not balanced: The number of potential variables (2) is not equal to the number of flow variables (1).
+// "
+// true
+// ""
+// "Check of Unbalanced failed with 1 error(s)."
+// "[<interactive>:7:1-10:15:writable] Error: Connector Unbalanced is not balanced: The number of potential variables (2) is not equal to the number of flow variables (1).
+// "
+// endResult
