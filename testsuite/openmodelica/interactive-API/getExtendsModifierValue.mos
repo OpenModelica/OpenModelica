@@ -1,0 +1,40 @@
+// name: getExtendsModifierValue
+// keywords: extends, modifier, redeclare
+// status: correct
+
+loadString("
+  record R
+    Real r1;
+    Real r2;
+  end R;
+
+  model A
+    Real x;
+    R r;
+    replaceable Real w;
+    replaceable model M = X;
+  end A;
+
+  model B
+    extends A(x = 1.0, r(r1 = 2.0), redeclare Real w = 1.0, redeclare model M = Y(z = 3));
+  end B;
+");
+
+getExtendsModifierNames(B, A);
+getExtendsModifierValue(B, A, x);
+getExtendsModifierValue(B, A, r.r1);
+getExtendsModifierValue(B, A, w);
+getExtendsModifierValue(B, A, M);
+getExtendsModifierValue(B, A, y);
+getErrorString();
+
+// Result:
+// true
+// {x, r.r1, w, M}
+// 1.0
+// 2.0
+// redeclare Real w = 1.0
+// redeclare model M = Y(z = 3)
+//
+// ""
+// endResult
