@@ -50,6 +50,13 @@ typedef struct SOLVERSTATS {
   unsigned int nConvergenceTestFailures; /* Number of convergence test failures */
 } SOLVERSTATS;
 
+typedef struct SOLVER_PACE
+{
+  double time;                          /* time at the start of the counted steps */
+  long steps;                           /* counted steps */
+  long numSteps;                        /* the counter of the solver at the last call */
+} SOLVER_PACE;
+
 /**
  * @brief Information and data needed by the ODE/DAE solver.
  */
@@ -75,6 +82,7 @@ typedef struct SOLVER_INFO
   /* integrator stats */
   SOLVERSTATS solverStats;              /* Statistic for integrator */
   SOLVERSTATS solverStatsTmp;           /* tmp solver stats to update solverStats with */
+  SOLVER_PACE pace;                     /* used by solverTooSlow */
 
   void* solverData;                     /* ODE/DAE solver data */
 }SOLVER_INFO;

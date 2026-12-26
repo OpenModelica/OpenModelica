@@ -2756,7 +2756,9 @@ mod tests {
     #[test]
     fn simulation_help_text() {
         let short = getSimulationHelpText(false, false);
-        assert!(short.starts_with("<-abortSlowSimulation>\naborts if the simulation chatters\n"));
+        assert!(short.starts_with(
+            "<-abortSlowSimulation>\naborts if the simulation chatters or if the solver hardly advances the time\n"
+        ));
         let plain = getSimulationHelpText(true, false);
         assert!(plain.starts_with("<-abortSlowSimulation>\n  Aborts if the simulation chatters"));
         assert!(plain.contains("\n<-lv=value> or <-lv value>\n"));

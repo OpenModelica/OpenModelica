@@ -1,0 +1,48 @@
+// name:     SolverWorkQuota
+// keywords: cvode, ida, internal steps
+// status:   correct
+// teardown_command: rm -rf SolverWorkQuota SolverWorkQuota.exe SolverWorkQuota.libs SolverWorkQuota.log SolverWorkQuota.makefile SolverWorkQuota_* SolverWorkQuota.c SolverWorkQuota.o
+//
+// The only output interval needs more than 11000 steps. This is no error while
+// the time advances.
+//
+
+loadString("
+model SolverWorkQuota
+  parameter Real w = 2000;
+  parameter Real d = 0.002;
+  Real x(start = 0, fixed = true);
+  Real v(start = 0, fixed = true);
+equation
+  der(x) = w*v;
+  der(v) = w*(1 - x) - 2*d*w*v;
+  annotation(experiment(StopTime = 5, Interval = 5, Tolerance = 1e-6));
+end SolverWorkQuota;
+"); getErrorString();
+simulate(SolverWorkQuota, method = "cvode"); getErrorString();
+abs(val(x, 5) - 1) < 1e-3;
+simulate(SolverWorkQuota, method = "ida"); getErrorString();
+abs(val(x, 5) - 1) < 1e-3;
+
+// Result:
+// true
+// ""
+// record SimulationResult
+//     resultFile = "SolverWorkQuota_res.mat",
+//     simulationOptions = "startTime = 0.0, stopTime = 5.0, numberOfIntervals = 1, tolerance = 1e-6, method = 'cvode', fileNamePrefix = 'SolverWorkQuota', options = '', outputFormat = 'mat', variableFilter = '.*', cflags = '', simflags = ''",
+//     messages = "LOG_SUCCESS       | info    | The initialization finished successfully without homotopy method.
+// LOG_SUCCESS       | info    | The simulation finished successfully.
+// "
+// end SimulationResult;
+// ""
+// true
+// record SimulationResult
+//     resultFile = "SolverWorkQuota_res.mat",
+//     simulationOptions = "startTime = 0.0, stopTime = 5.0, numberOfIntervals = 1, tolerance = 1e-6, method = 'ida', fileNamePrefix = 'SolverWorkQuota', options = '', outputFormat = 'mat', variableFilter = '.*', cflags = '', simflags = ''",
+//     messages = "LOG_SUCCESS       | info    | The initialization finished successfully without homotopy method.
+// LOG_SUCCESS       | info    | The simulation finished successfully.
+// "
+// end SimulationResult;
+// ""
+// true
+// endResult

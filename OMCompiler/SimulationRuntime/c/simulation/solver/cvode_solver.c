@@ -48,6 +48,7 @@
 
 #include "dassl.h"
 #include "epsilon.h"
+#include "events.h"
 #include "../jacobian_util.h"
 #include "sundials_util.h"
 
@@ -1092,10 +1093,11 @@ int cvode_solver_step(DATA *data, threadData_t *threadData, SOLVER_INFO *solverI
   int finished = FALSE;
   int rootFailed = FALSE;
   int workRetries = 0;
+  double quotaTime = solverInfo->currentTime;
   const modelica_boolean storeSolverSteps = spatialDistributionStoresSolverSteps(data, solverInfo->solverRootFinding);
   int stepsMode;
   double tout = 0;
-  long int i;
+  long int i, numSteps = 0;
 
   CVODE_SOLVER *cvodeData;
   SIMULATION_DATA *simulationData;
@@ -1213,7 +1215,7 @@ int cvode_solver_step(DATA *data, threadData_t *threadData, SOLVER_INFO *solverI
       rootFailed = TRUE;
       finished = TRUE;
     }
-    else if (flag == CV_TOO_MUCH_WORK && workRetries++ < SOLVER_WORK_RETRIES)
+    else if (flag == CV_TOO_MUCH_WORK && continueAfterWorkQuota(solverInfo->currentTime, &quotaTime, &workRetries))
     {
       warningStreamPrint(OMC_LOG_SOLVER, 0, "##CVODE## has done too much work with small steps at time = %.15g. Continuing to solve anyway.", solverInfo->currentTime);
     }
@@ -1222,6 +1224,13 @@ int cvode_solver_step(DATA *data, threadData_t *threadData, SOLVER_INFO *solverI
       infoStreamPrint(OMC_LOG_STDOUT, 0, "##CVODE## %d error occurred at time = %.15g", flag, solverInfo->currentTime);
       finished = TRUE;
       retVal = flag;
+    }
+
+    CVodeGetNumSteps(cvodeData->cvode_mem, &numSteps);
+    if (!retVal && solverTooSlow(data, solverInfo, numSteps))
+    {
+      finished = TRUE;
+      retVal = CV_TOO_MUCH_WORK;
     }
 
     /* Closing new step message */

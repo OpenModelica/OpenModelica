@@ -160,6 +160,7 @@ int initializeSolverData(DATA* data, threadData_t *threadData, SOLVER_INFO* solv
   solverInfo->sampleEvents = 0;
   resetSolverStats(&solverInfo->solverStats);
   resetSolverStats(&solverInfo->solverStatsTmp);
+  solverInfo->pace = (SOLVER_PACE) {.time = data->simulationInfo->startTime};
 
   switch (solverInfo->solverMethod)
   {

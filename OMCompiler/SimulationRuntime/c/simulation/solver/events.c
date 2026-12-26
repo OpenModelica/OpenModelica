@@ -167,6 +167,41 @@ static double chatteringTimeLimit(SIMULATION_INFO *simulationInfo, double interv
   return simulationInfo->stepSize;
 }
 
+/* A fast transient can also need thousands of very small steps, but not so many. */
+#define SLOW_SOLVER_STEPS 100000
+#define SLOW_SOLVER_INTERVAL_FRACTION 1e-3
+
+/**
+ * @brief With -abortSlowSimulation, check if the solver hardly advances the time.
+ *
+ * This is chattering without events, e.g. of noEvent(x > 0).
+ *
+ * @param numSteps  Steps of the solver since its last restart.
+ */
+modelica_boolean solverTooSlow(DATA *data, SOLVER_INFO *solverInfo, long numSteps)
+{
+  SOLVER_PACE *pace = &solverInfo->pace;
+  double limit;
+
+  if (!omc_flag[FLAG_ABORT_SLOW]) {
+    return FALSE;
+  }
+  pace->steps += numSteps < pace->numSteps ? numSteps : numSteps - pace->numSteps;
+  pace->numSteps = numSteps;
+  if (pace->steps < SLOW_SOLVER_STEPS) {
+    return FALSE;
+  }
+  limit = chatteringTimeLimit(data->simulationInfo, SLOW_SOLVER_INTERVAL_FRACTION);
+  if (solverInfo->currentTime - pace->time < limit) {
+    errorStreamPrint(OMC_LOG_STDOUT, 0, "Aborting the slow simulation: %ld solver steps from time %.12g to %.12g are less than %.12g, the smaller of the step size and %g times the simulation interval.",
+                     pace->steps, pace->time, solverInfo->currentTime, limit, SLOW_SOLVER_INTERVAL_FRACTION);
+    return TRUE;
+  }
+  pace->steps = 0;
+  pace->time = solverInfo->currentTime;
+  return FALSE;
+}
+
 /*! \fn handleEvents
  *
  *  \param [ref] [data]
