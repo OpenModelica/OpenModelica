@@ -630,6 +630,27 @@ void GraphicsView::handleCollidingConnections()
     pConnectionLineAnnotation->clearCollidingConnections();
   }
 
+  /* Find the connection sets, each one is identified by the name of one of its connectors.
+   * We have array elements as connectors so we use the names and not the pointers of the elements.
+   */
+  QHash<QString, QString> parents;
+  auto connectionSet = [&parents](QString name) {
+    while (parents.contains(name)) {
+      name = parents.value(name);
+    }
+    return name;
+  };
+  foreach (LineAnnotation *pConnectionLineAnnotation, connections) {
+    const QString start = connectionSet(pConnectionLineAnnotation->getStartElementName());
+    const QString end = connectionSet(pConnectionLineAnnotation->getEndElementName());
+    if (start != end) {
+      parents.insert(start, end);
+    }
+  }
+  foreach (LineAnnotation *pConnectionLineAnnotation, connections) {
+    pConnectionLineAnnotation->setConnectionSet(connectionSet(pConnectionLineAnnotation->getStartElementName()));
+  }
+
   foreach (LineAnnotation *pConnectionLineAnnotation, connections) {
     pConnectionLineAnnotation->handleCollidingConnections();
   }
