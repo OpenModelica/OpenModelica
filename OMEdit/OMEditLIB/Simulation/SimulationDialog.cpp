@@ -2388,7 +2388,7 @@ void SimulationDialog::enableDisableOptions(int index)
     // gbode doesn't handle following options yet
     bool isGbode = method.compare(QStringLiteral("gbode")) == 0;
     bool isCvode = method.compare(QStringLiteral("cvode")) == 0;
-    mpEquidistantTimeGridCheckBox->setEnabled(!isCvode);
+    mpEquidistantTimeGridCheckBox->setEnabled(true);
     mpRootFindingCheckBox->setEnabled(!isGbode);
     mpRestartAfterEventCheckBox->setEnabled(!isGbode && !isCvode);
     mpMaxStepSizeLabel->setEnabled(!isCvode);

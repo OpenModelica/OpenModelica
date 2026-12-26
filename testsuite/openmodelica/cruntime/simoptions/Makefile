@@ -8,6 +8,8 @@ nlssMaxDensity.mos \
 nlssMinSize.mos \
 profilingOutputPath.mos \
 protectedAliasTarget.mos \
+noEquidistantTimeGrid.mos \
+testCVODEnoEquidistant.mos \
 testIDAnoEquidistantTimeEvent.mos \
 testOutputIntervalDASSL.mos \
 testOutputIntervalDASSLsteps.mos \

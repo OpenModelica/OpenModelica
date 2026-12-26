@@ -526,20 +526,22 @@ void cvodeGetConfig(CVODE_CONFIG *config, threadData_t *threadData)
   infoStreamPrint(OMC_LOG_SOLVER, 0, "CVODE linear multistep method %s", CVODE_LMM_NAME[config->lmm]);
   infoStreamPrint(OMC_LOG_SOLVER, 0, "CVODE maximum integration order %s", CVODE_ITER_NAME[config->iter]);
 
-  /* if FLAG_NOEQUIDISTANT_GRID is set, choose ida step method */
-  if (omc_flag[FLAG_NOEQUIDISTANT_GRID])
-  {
-    warningStreamPrint(OMC_LOG_SOLVER, 0, "Ignoring user supplied flag \"%s\", using equidistant time grid.", omc_flagValue[FLAG_NOEQUIDISTANT_GRID]);
-  }
-  config->internalSteps = FALSE;    // TODO: Setting not used yet
+#ifdef OMC_FMI_RUNTIME
+  config->internalSteps = FALSE;
+#else
+  config->internalSteps = omc_flag[FLAG_NOEQUIDISTANT_GRID];
+#endif
   infoStreamPrint(OMC_LOG_SOLVER, 0, "CVODE use equidistant time grid %s", config->internalSteps ? "NO" : "YES");
 
   /* Set jacobian method, see cvode_solver_initial */
   config->jacobianMethod = INTERNALNUMJAC;
 
   /* Maximum absolute step size */
-  /* TODO: Check flags FLAG_NOEQUIDISTANT_OUT_FREQ, FLAG_NOEQUIDISTANT_OUT_TIME */
   config->maxStepSize = 0.0; /* default value a.k.a. no maximum step size */
+  if (config->internalSteps && omc_flag[FLAG_NOEQUIDISTANT_OUT_TIME])
+  {
+    config->maxStepSize = atof(omc_flagValue[FLAG_NOEQUIDISTANT_OUT_TIME]);
+  }
 
   /* Initial step size */
   if (omc_flag[FLAG_INITIAL_STEP_SIZE])
@@ -1041,6 +1043,37 @@ static double cvodeRestartStep(DATA *data, CVODE_SOLVER *cvodeData, double tdist
 }
 
 /**
+ * @brief Check if an internal step is an output point.
+ *
+ * @param time              End of the step.
+ * @return modelica_boolean Without -noEquidistantOutputFrequency and
+ *                          -noEquidistantOutputTime always TRUE.
+ */
+static modelica_boolean isOutputStep(double time)
+{
+  static unsigned int stepsOutputCounter = 1;
+
+  if (omc_flag[FLAG_NOEQUIDISTANT_OUT_FREQ])
+  {
+    if (stepsOutputCounter < atoi(omc_flagValue[FLAG_NOEQUIDISTANT_OUT_FREQ]))
+    {
+      stepsOutputCounter++;
+      return FALSE;
+    }
+    stepsOutputCounter = 1;
+  }
+  else if (omc_flag[FLAG_NOEQUIDISTANT_OUT_TIME])
+  {
+    if (time <= stepsOutputCounter * atof(omc_flagValue[FLAG_NOEQUIDISTANT_OUT_TIME]))
+    {
+      return FALSE;
+    }
+    stepsOutputCounter++;
+  }
+  return TRUE;
+}
+
+/**
  * @brief Main CVODE function to make a step.
  *
  * Integrates on current time interval.
@@ -1060,6 +1093,7 @@ int cvode_solver_step(DATA *data, threadData_t *threadData, SOLVER_INFO *solverI
   int rootFailed = FALSE;
   int workRetries = 0;
   const modelica_boolean storeSolverSteps = spatialDistributionStoresSolverSteps(data, solverInfo->solverRootFinding);
+  int stepsMode;
   double tout = 0;
   long int i;
 
@@ -1112,14 +1146,17 @@ int cvode_solver_step(DATA *data, threadData_t *threadData, SOLVER_INFO *solverI
   saveJumpState = threadData->currentErrorStage;
   threadData->currentErrorStage = ERROR_INTEGRATOR;
 
+  stepsMode = cvodeData->config.internalSteps || data->modelData->nSpatialDistributions > 0 ? CV_ONE_STEP : CV_NORMAL;
+
   /* CVODE may step past tout and interpolates back to it, but never past the
    * next time event */
-  tout = solverInfo->currentTime + solverInfo->currentStepSize;
+  tout = cvodeData->config.internalSteps ? fmin(simulationInfo->nextSampleEvent, simulationInfo->stopTime)
+                                         : solverInfo->currentTime + solverInfo->currentStepSize;
 #ifdef OMC_FMI_RUNTIME
   /* The inputs of an FMU can change at the communication point */
   CVodeSetStopTime(cvodeData->cvode_mem, tout);
 #else
-  if (data->modelData->nSpatialDistributions > 0)
+  if (stepsMode == CV_ONE_STEP)
   {
     CVodeSetStopTime(cvodeData->cvode_mem, tout);
   }
@@ -1156,7 +1193,7 @@ int cvode_solver_step(DATA *data, threadData_t *threadData, SOLVER_INFO *solverI
                  tout,
                  cvodeData->y,
                  &(solverInfo->currentTime),
-                 data->modelData->nSpatialDistributions > 0 ? CV_ONE_STEP : CV_NORMAL);
+                 stepsMode);
     memcpy(simulationData->realVars, N_VGetArrayPointer(cvodeData->y), cvodeData->N * sizeof(double));
 
     /* Error handling */
@@ -1196,6 +1233,10 @@ int cvode_solver_step(DATA *data, threadData_t *threadData, SOLVER_INFO *solverI
     const modelica_boolean intermediateStep = flag == CV_SUCCESS && solverInfo->currentTime < tout;
     if (spatialDistributionAfterSolverCall(data, threadData, storeSolverSteps, intermediateStep) != SPATIAL_DISTRIBUTION_STEP_OK) {
       retVal = CV_RHSFUNC_FAIL;
+      break;
+    }
+
+    if (cvodeData->config.internalSteps && isOutputStep(solverInfo->currentTime)) {
       break;
     }
   } while (!finished && !OMC_ERROR_RAISED());

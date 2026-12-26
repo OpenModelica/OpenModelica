@@ -276,7 +276,7 @@ pub static FLAG_DETAILED_DESC: CStrTable<160> = CStrTable([
     c"  Value specifies the absolute tolerance for the Jacobian derivative test.".as_ptr(),
     c"  Value specifies the relative tolerance for the Jacobian derivative test.".as_ptr(),
     c"  Do not emit any results to the result file.".as_ptr(),
-    c"  Output the internal steps given by dassl/ida instead of interpolating results\x0a  into an equidistant time grid as given by stepSize or numberOfIntervals.".as_ptr(),
+    c"  Output the internal steps given by dassl/ida/cvode/gbode instead of interpolating results\x0a  into an equidistant time grid as given by stepSize or numberOfIntervals.".as_ptr(),
     c"  Integer value n controls the output frequency in noEquidistantTimeGrid mode\x0a  and outputs every n-th time step".as_ptr(),
     c"  Real value timeValue controls the output time point in noEquidistantOutputTime\x0a  mode and outputs every time>=k*timeValue, where k is an integer".as_ptr(),
     c"  Do not emit event points to the result file.".as_ptr(),
