@@ -1,0 +1,41 @@
+// name:     UsesSameDirectory
+// keywords: loadFile uses version versionBuild
+// status:   correct
+// teardown_command: rm -rf UsesSameDirectory
+//
+// loadFile finds the used libraries in the directory of the file, and the
+// uses-annotation can have more elements than the version.
+
+mkdir("UsesSameDirectory");
+writeFile("UsesSameDirectory/UsesA.mo", "package UsesA
+  annotation(uses(UsesB(version = \"1.0\"), UsesC(version = \"2.0\", versionBuild = 4)));
+end UsesA;
+");
+writeFile("UsesSameDirectory/UsesB.mo", "package UsesB
+  annotation(version = \"1.0\");
+end UsesB;
+");
+writeFile("UsesSameDirectory/UsesC 2.0.mo", "package UsesC
+  annotation(version = \"2.0\", versionBuild = 4);
+end UsesC;
+");
+loadFile("UsesSameDirectory/UsesA.mo"); getErrorString();
+getClassNames();
+clear();
+loadFile("UsesSameDirectory/UsesA.mo", uses = false); getErrorString();
+getClassNames();
+// Result:
+// true
+// true
+// true
+// true
+// true
+// "Notification: Automatically loaded package UsesB 1.0 due to uses annotation from UsesA.
+// Notification: Automatically loaded package UsesC 2.0 due to uses annotation from UsesA.
+// "
+// {UsesC, UsesB, UsesA}
+// true
+// true
+// ""
+// {UsesA}
+// endResult
