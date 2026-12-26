@@ -1,0 +1,42 @@
+// name:     FmuCoSimDerivatives
+// keywords: fmu export co-simulation directional derivative #7371
+// status: correct
+// teardown_command: rm -rf FmuCoSimDerivatives_* FmuCoSimDerivatives.fmu CoSimDer*
+//
+// A Co-Simulation FMU with symbolic derivatives must show the capability flag
+// providesDirectionalDerivative, and the derivatives must be correct.
+//
+
+setCommandLineOptions("-d=-disableDirectionalDerivatives"); getErrorString();
+loadString("
+model CoSimDer
+  input Real u;
+  output Real y;
+  Real x(start = 1, fixed = true);
+equation
+  der(x) = u - x^2;
+  y = 2*x + 3*u;
+end CoSimDer;
+"); getErrorString();
+buildModelFMU(CoSimDer, version="2.0", fmuType="me_cs", platforms={"static"}); getErrorString();
+
+system("\"" + (if getEnvironmentVar("FMPY_TOOL") == "" then "python3" else getEnvironmentVar("FMPY_TOOL")) + "\" FmuCoSimDerivatives.py CoSimDer.fmu FmuCoSimDerivatives_out.txt > FmuCoSimDerivatives_py.log 2>&1"); getErrorString();
+readFile("FmuCoSimDerivatives_out.txt"); getErrorString();
+
+// Result:
+// true
+// ""
+// true
+// ""
+// "CoSimDer.fmu"
+// "Notification: Building FMU for platform 'static' (1/1).
+// Notification: Finished FMU for platform 'static' (1/1).
+// "
+// 0
+// ""
+// "providesDirectionalDerivative: ME True, CS True
+// d(der(x), y)/du = [1.0, 3.0]
+// d(der(x), y)/dx is correct: True
+// "
+// ""
+// endResult

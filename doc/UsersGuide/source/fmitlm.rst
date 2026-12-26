@@ -74,14 +74,14 @@ and, for FMI 3.0, Scheduled Execution).
      - yes
      - yes
    * - Serialize FMU state
-     - no
-     - no
+     - yes
+     - yes
      - yes
      - yes
      - yes
    * - Directional derivatives
      - cond
-     - exp
+     - cond
      - cond
      - cond
      - cond
@@ -132,10 +132,9 @@ Legend:
 
 - ``yes`` / ``no`` — the capability flag is exported as ``true`` / ``false``.
 - ``cond`` — exported as ``true`` only when a symbolic directional-derivative
-  Jacobian is available, i.e. not disabled via
-  :ref:`-d=disableDirectionalDerivatives<omcflag-debug-disableDirectionalDerivatives>`.
-- ``exp`` — only enabled with the experimental flag ``-d=fmuExperimental``
-  (``false`` by default). In FMI 3.0 these state features are always enabled.
+  Jacobian is available. The default is ``false``, because
+  :ref:`-d=disableDirectionalDerivatives<omcflag-debug-disableDirectionalDerivatives>`
+  is on. Use ``-d=-disableDirectionalDerivatives`` to export the derivatives.
 - ``wip`` — in active development; currently exported as ``false``.
 - ``—`` — not applicable to this interface type or FMI version.
 

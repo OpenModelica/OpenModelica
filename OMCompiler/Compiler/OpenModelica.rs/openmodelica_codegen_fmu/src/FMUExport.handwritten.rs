@@ -223,7 +223,7 @@ fn fmi2_model_description(
                 w.lit("\"\nneedsExecutionTool=\"false\"\ncanHandleVariableCommunicationStepSize=\"true\"\ncanInterpolateInputs=\"true\"\nmaxOutputDerivativeOrder=\"");
                 w.int(U::maxOutputDerivativeOrder(sc, fmu_type)?);
                 w.lit("\"\ncanRunAsynchronuously=\"false\"\ncanBeInstantiatedOnlyOncePerProcess=\"false\"\ncanNotUseMemoryManagementFunctions=\"true\"\ncanGetAndSetFMUstate=\"true\"\ncanSerializeFMUstate=\"true\"\n");
-                w.lit(if md.experimental {
+                w.lit(if U::providesDirectionalDerivative(sc) {
                     "providesDirectionalDerivative=\"true\""
                 } else {
                     "providesDirectionalDerivative=\"false\""

@@ -7,6 +7,7 @@ ExportCvodeFmu_dynamic.mos \
 ExportCvodeFmu_static.mos \
 fmi_interpolation_01.mos \
 FmuAssertSolverRetry.mos \
+FmuCoSimDerivatives.mos \
 FmuEquationAssertLog.mos \
 FmuExitInitAssert.mos \
 FmuMatV7Table.mos \
@@ -46,6 +47,7 @@ DEPENDENCIES = \
 *.mos \
 FmuAssertSolverRetry.py \
 FmuResourcePlus \
+FmuCoSimDerivatives.py \
 FmuResourcePlus.py \
 FmuDiscreteInputEvent.py \
 FmuEquationAssertLog.py \
