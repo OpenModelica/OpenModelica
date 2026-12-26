@@ -39,12 +39,12 @@ simulate(homotopy_no_loop); getErrorString();
 //
 // Initial Partition (Lambda = 0)
 // --------------------------------
-//   (11) Nonlinear System (size = 1, homotopy = false, mixed = false, torn = true)
-//   --Iteration Vars:{y}
-//   --(9) 0 = 1.0 - (y + y^2.0)
 //   (8) Nonlinear System (size = 1, homotopy = false, mixed = false, torn = true)
+//   --Iteration Vars:{y}
+//   --(6) 0 = 1.0 - (y + y^2.0)
+//   (11) Nonlinear System (size = 1, homotopy = false, mixed = false, torn = true)
 //   --Iteration Vars:{u}
-//   --(6) 0 = (u^3.0 + u) - y
+//   --(9) 0 = (u^3.0 + u) - y
 //
 // Initial Partition
 // -------------------
@@ -88,7 +88,7 @@ simulate(homotopy_no_loop); getErrorString();
 // $RES_SIM_1 ... {$pDER_INI_NLS_JAC_1.$RES_SIM_1} ... {($SEED_INI_NLS_JAC_1.u, {}, true)}
 //
 // =============================================================
-//   SimCode Jacobian INI_0_NLS_IMPL_1(idx = 2, partition = 2)
+//   SimCode Jacobian INI_0_NLS_IMPL_1(idx = 1, partition = 1)
 // =============================================================
 //
 // SeedVars (size = 1)
@@ -103,14 +103,14 @@ simulate(homotopy_no_loop); getErrorString();
 //
 // Column Equations (size = 1)
 // -----------------------------
-//   (10) $pDER_INI_0_NLS_IMPL_1.$RES_SIM_1 := -($SEED_INI_0_NLS_IMPL_1.y + 2.0*y*$SEED_INI_0_NLS_IMPL_1.y)
+//   (7) $pDER_INI_0_NLS_IMPL_1.$RES_SIM_1 := -($SEED_INI_0_NLS_IMPL_1.y + 2.0*y*$SEED_INI_0_NLS_IMPL_1.y)
 //
 // Resizable Sparsity Pattern
 // ----------------------------
 // $RES_SIM_1 ... {$pDER_INI_0_NLS_IMPL_1.$RES_SIM_1} ... {($SEED_INI_0_NLS_IMPL_1.y, {}, false)}
 //
 // =============================================================
-//   SimCode Jacobian INI_0_NLS_IMPL_2(idx = 1, partition = 1)
+//   SimCode Jacobian INI_0_NLS_IMPL_2(idx = 2, partition = 2)
 // =============================================================
 //
 // SeedVars (size = 1)
@@ -125,7 +125,7 @@ simulate(homotopy_no_loop); getErrorString();
 //
 // Column Equations (size = 1)
 // -----------------------------
-//   (7) $pDER_INI_0_NLS_IMPL_2.$RES_SIM_0 := 3.0*u^2.0*$SEED_INI_0_NLS_IMPL_2.u + $SEED_INI_0_NLS_IMPL_2.u
+//   (10) $pDER_INI_0_NLS_IMPL_2.$RES_SIM_0 := 3.0*u^2.0*$SEED_INI_0_NLS_IMPL_2.u + $SEED_INI_0_NLS_IMPL_2.u
 //
 // Resizable Sparsity Pattern
 // ----------------------------
@@ -267,18 +267,18 @@ simulate(homotopy_no_loop); getErrorString();
 //
 // initialEquations_lambda0: (2)
 // ========================================
-// 11:  (NONLINEAR) index:2 jacobian: true
-// crefs: y
-// 	9: 1.0 - (y + y ^ 2.0) (RESIDUAL)
-// 	Jacobian idx: 2
-// 	10: $pDER_INI_0_NLS_IMPL_1.$RES_SIM_1=-($SEED_INI_0_NLS_IMPL_1.y + 2.0 * y * $SEED_INI_0_NLS_IMPL_1.y) [Real]
-//
-//
 // 8:  (NONLINEAR) index:1 jacobian: true
-// crefs: u
-// 	6: u ^ 3.0 + u - y (RESIDUAL)
+// crefs: y
+// 	6: 1.0 - (y + y ^ 2.0) (RESIDUAL)
 // 	Jacobian idx: 1
-// 	7: $pDER_INI_0_NLS_IMPL_2.$RES_SIM_0=3.0 * u ^ 2.0 * $SEED_INI_0_NLS_IMPL_2.u + $SEED_INI_0_NLS_IMPL_2.u [Real]
+// 	7: $pDER_INI_0_NLS_IMPL_1.$RES_SIM_1=-($SEED_INI_0_NLS_IMPL_1.y + 2.0 * y * $SEED_INI_0_NLS_IMPL_1.y) [Real]
+//
+//
+// 11:  (NONLINEAR) index:2 jacobian: true
+// crefs: u
+// 	9: u ^ 3.0 + u - y (RESIDUAL)
+// 	Jacobian idx: 2
+// 	10: $pDER_INI_0_NLS_IMPL_2.$RES_SIM_0=3.0 * u ^ 2.0 * $SEED_INI_0_NLS_IMPL_2.u + $SEED_INI_0_NLS_IMPL_2.u [Real]
 //
 //
 //
@@ -324,11 +324,11 @@ simulate(homotopy_no_loop); getErrorString();
 // columnVars(1)
 // ----------------------
 // index:0: $pDER_INI_NLS_JAC_1.y (no alias)  initial: 	no arrCref index:(1) []
-// 	Jacobian idx: 2
-// 	10: $pDER_INI_0_NLS_IMPL_1.$RES_SIM_1=-($SEED_INI_0_NLS_IMPL_1.y + 2.0 * y * $SEED_INI_0_NLS_IMPL_1.y) [Real]
-//
 // 	Jacobian idx: 1
-// 	7: $pDER_INI_0_NLS_IMPL_2.$RES_SIM_0=3.0 * u ^ 2.0 * $SEED_INI_0_NLS_IMPL_2.u + $SEED_INI_0_NLS_IMPL_2.u [Real]
+// 	7: $pDER_INI_0_NLS_IMPL_1.$RES_SIM_1=-($SEED_INI_0_NLS_IMPL_1.y + 2.0 * y * $SEED_INI_0_NLS_IMPL_1.y) [Real]
+//
+// 	Jacobian idx: 2
+// 	10: $pDER_INI_0_NLS_IMPL_2.$RES_SIM_0=3.0 * u ^ 2.0 * $SEED_INI_0_NLS_IMPL_2.u + $SEED_INI_0_NLS_IMPL_2.u [Real]
 //
 // 	Jacobian idx: 3
 // 	14: $pDER_ALG_NLS_JAC_1.$RES_SIM_1=-$SEED_ALG_NLS_JAC_1.u [Real]

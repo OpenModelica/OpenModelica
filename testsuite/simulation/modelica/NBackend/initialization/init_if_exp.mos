@@ -40,12 +40,12 @@ simulate(init_if_exp); getErrorString();
 //
 // Initial Partition
 // -------------------
-//   (6) Nonlinear System (size = 1, homotopy = false, mixed = false, torn = true)
-//   --Iteration Vars:{y}
-//   --(4) 0 = (-1.0) + (y + y^2.0)
 //   (3) Nonlinear System (size = 1, homotopy = false, mixed = false, torn = true)
+//   --Iteration Vars:{y}
+//   --(1) 0 = (-1.0) + (y + y^2.0)
+//   (6) Nonlinear System (size = 1, homotopy = false, mixed = false, torn = true)
 //   --Iteration Vars:{u}
-//   --(1) 0 = (u^3.0 + u) - y
+//   --(4) 0 = (u^3.0 + u) - y
 //
 // Algebraic Partition 1
 // -----------------------
@@ -58,7 +58,7 @@ simulate(init_if_exp); getErrorString();
 // -----------------
 //
 // ===========================================================
-//   SimCode Jacobian INI_NLS_IMPL_1(idx = 1, partition = 1)
+//   SimCode Jacobian INI_NLS_IMPL_1(idx = 0, partition = 0)
 // ===========================================================
 //
 // SeedVars (size = 1)
@@ -73,14 +73,14 @@ simulate(init_if_exp); getErrorString();
 //
 // Column Equations (size = 1)
 // -----------------------------
-//   (5) $pDER_INI_NLS_IMPL_1.$RES_SIM_1 := $SEED_INI_NLS_IMPL_1.y + 2.0*y*$SEED_INI_NLS_IMPL_1.y
+//   (2) $pDER_INI_NLS_IMPL_1.$RES_SIM_1 := $SEED_INI_NLS_IMPL_1.y + 2.0*y*$SEED_INI_NLS_IMPL_1.y
 //
 // Resizable Sparsity Pattern
 // ----------------------------
 // $RES_SIM_1 ... {$pDER_INI_NLS_IMPL_1.$RES_SIM_1} ... {($SEED_INI_NLS_IMPL_1.y, {}, false)}
 //
 // ===========================================================
-//   SimCode Jacobian INI_NLS_IMPL_2(idx = 0, partition = 0)
+//   SimCode Jacobian INI_NLS_IMPL_2(idx = 1, partition = 1)
 // ===========================================================
 //
 // SeedVars (size = 1)
@@ -95,7 +95,7 @@ simulate(init_if_exp); getErrorString();
 //
 // Column Equations (size = 1)
 // -----------------------------
-//   (2) $pDER_INI_NLS_IMPL_2.$RES_SIM_0 := 3.0*u^2.0*$SEED_INI_NLS_IMPL_2.u + $SEED_INI_NLS_IMPL_2.u
+//   (5) $pDER_INI_NLS_IMPL_2.$RES_SIM_0 := 3.0*u^2.0*$SEED_INI_NLS_IMPL_2.u + $SEED_INI_NLS_IMPL_2.u
 //
 // Resizable Sparsity Pattern
 // ----------------------------
@@ -219,18 +219,18 @@ simulate(init_if_exp); getErrorString();
 //
 // initialEquations: (2)
 // ========================================
-// 6:  (NONLINEAR) index:1 jacobian: true
-// crefs: y
-// 	4: -1.0 + y + y ^ 2.0 (RESIDUAL)
-// 	Jacobian idx: 1
-// 	5: $pDER_INI_NLS_IMPL_1.$RES_SIM_1=$SEED_INI_NLS_IMPL_1.y + 2.0 * y * $SEED_INI_NLS_IMPL_1.y [Real]
-//
-//
 // 3:  (NONLINEAR) index:0 jacobian: true
-// crefs: u
-// 	1: u ^ 3.0 + u - y (RESIDUAL)
+// crefs: y
+// 	1: -1.0 + y + y ^ 2.0 (RESIDUAL)
 // 	Jacobian idx: 0
-// 	2: $pDER_INI_NLS_IMPL_2.$RES_SIM_0=3.0 * u ^ 2.0 * $SEED_INI_NLS_IMPL_2.u + $SEED_INI_NLS_IMPL_2.u [Real]
+// 	2: $pDER_INI_NLS_IMPL_1.$RES_SIM_1=$SEED_INI_NLS_IMPL_1.y + 2.0 * y * $SEED_INI_NLS_IMPL_1.y [Real]
+//
+//
+// 6:  (NONLINEAR) index:1 jacobian: true
+// crefs: u
+// 	4: u ^ 3.0 + u - y (RESIDUAL)
+// 	Jacobian idx: 1
+// 	5: $pDER_INI_NLS_IMPL_2.$RES_SIM_0=3.0 * u ^ 2.0 * $SEED_INI_NLS_IMPL_2.u + $SEED_INI_NLS_IMPL_2.u [Real]
 //
 //
 // ========================================
@@ -275,11 +275,11 @@ simulate(init_if_exp); getErrorString();
 //
 // jacobianMatrices:
 // ========================================
-// 	Jacobian idx: 1
-// 	5: $pDER_INI_NLS_IMPL_1.$RES_SIM_1=$SEED_INI_NLS_IMPL_1.y + 2.0 * y * $SEED_INI_NLS_IMPL_1.y [Real]
-//
 // 	Jacobian idx: 0
-// 	2: $pDER_INI_NLS_IMPL_2.$RES_SIM_0=3.0 * u ^ 2.0 * $SEED_INI_NLS_IMPL_2.u + $SEED_INI_NLS_IMPL_2.u [Real]
+// 	2: $pDER_INI_NLS_IMPL_1.$RES_SIM_1=$SEED_INI_NLS_IMPL_1.y + 2.0 * y * $SEED_INI_NLS_IMPL_1.y [Real]
+//
+// 	Jacobian idx: 1
+// 	5: $pDER_INI_NLS_IMPL_2.$RES_SIM_0=3.0 * u ^ 2.0 * $SEED_INI_NLS_IMPL_2.u + $SEED_INI_NLS_IMPL_2.u [Real]
 //
 // 	Jacobian idx: 2
 // 	9: $pDER_ALG_NLS_JAC_1.$RES_SIM_1=$SEED_ALG_NLS_JAC_1.u [Real]
