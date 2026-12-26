@@ -1791,11 +1791,11 @@ impl Drop for AssertWindowSuspended {
 
 /// C's error report for a `-reconcile*` run whose simulation failed.
 #[cfg(feature = "std")]
-fn report_run_failure(model: &SimMeta) {
-    crate::datarecon::report_run_failure(model);
+fn report_run_failure(e: &mut dyn SimEngine, model: &SimMeta) {
+    crate::datarecon::report_run_failure(e, model);
 }
 #[cfg(not(feature = "std"))]
-fn report_run_failure(_model: &SimMeta) {}
+fn report_run_failure(_e: &mut dyn SimEngine, _model: &SimMeta) {}
 
 /// The `-reconcile*` procedures; a runtime without a filesystem has none.
 #[cfg(feature = "std")]
@@ -6774,7 +6774,7 @@ impl Drive {
             // C's `dataReconciliation(data, threadData, status)` with a non-zero status:
             // the run failed, so the procedure writes its error report and exits.
             Err(err) => {
-                report_run_failure(model);
+                report_run_failure(e, model);
                 stats.method = label;
                 rtclock::accumulate(rtclock::TOTAL);
                 (stats.timers, stats.tcalls) = rtclock::snapshot();

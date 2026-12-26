@@ -25,6 +25,8 @@ openmodelica_arrow_writer/src/lib.rs
 openmodelica_arrow_writer/src/json.rs
 openmodelica_arrow_writer/src/units.rs
 openmodelica_arrow_writer/src/writer.rs
+openmodelica_datarecon/Cargo.toml
+openmodelica_datarecon/src/lib.rs
 openmodelica_hdf5_result/Cargo.toml
 openmodelica_hdf5_result/src/h5.rs
 openmodelica_hdf5_result/src/lib.rs
@@ -65,7 +67,9 @@ openmodelica_result_bench/src/readers.rs
 openmodelica_result_bench/src/report.rs
 openmodelica_result_bench/src/writers.rs
 openmodelica_result_capi/Cargo.toml
+openmodelica_result_capi/include/omc_datarecon.h
 openmodelica_result_capi/include/omc_result.h
+openmodelica_result_capi/src/datarecon.rs
 openmodelica_result_capi/src/lib.rs
 openmodelica_result_capi/src/writer.rs
 openmodelica_result_cli/Cargo.toml
