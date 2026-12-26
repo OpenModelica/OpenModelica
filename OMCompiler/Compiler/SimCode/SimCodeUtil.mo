@@ -3070,43 +3070,16 @@ algorithm
     then (eqSystlst, (eq_idx, res_idx), tempvars);
 
     /* f() = Record() */
-    case (_, DAE.CALL(path=path, expLst=e2lst, attr=DAE.CALL_ATTR(ty=tp as DAE.T_COMPLEX(varLst=varLst, complexClassType=ClassInf.RECORD(rpath))))) algorithm
-      true := AbsynUtil.pathEqual(path, rpath);
-      (e1_1, _) := Expression.extendArrExp(inExp1, false);
-      // true = ComponentReferenceBasics.crefEqualNoStringCompare(cr, cr2);
-      // tmp = f()
-      ident := AbsynUtil.pathStringUnquoteReplaceDot(path, "_");
-      cr := ComponentReferenceBasics.makeCrefIdent("$TMP_" + ident + intString(eq_idx), tp, {});
-      e2_1 := Expression.crefExp(cr);
-      stms := DAE.STMT_ASSIGN(tp, e2_1, e1_1, source);
-      simeqn_complex := SimCode.SES_ALGORITHM(eq_idx, {stms}, eqAttr);
-      eq_idx := eq_idx + 1;
-      // Record()-tmp = 0
-      e1lst := List.map1(varLst, Expression.generateCrefsExpFromExpVar, cr);
-      exptl := List.zip(e1lst, e2lst);
-      (eqSystlst, (eq_idx, res_idx)) := List.map2Fold(exptl, makeSES_RESIDUAL1, source, eqAttr, (eq_idx, res_idx));
-      eqSystlst := simeqn_complex::eqSystlst;
-      tempvars := createTempVars(varLst, cr, tempvars);
-    then (eqSystlst, (eq_idx, res_idx), tempvars);
+    case (_, DAE.CALL(path=path, attr=DAE.CALL_ATTR(ty=DAE.T_COMPLEX(complexClassType=ClassInf.RECORD(rpath)))))
+      guard(AbsynUtil.pathEqual(path, rpath))
+      algorithm
+        (equations_, idx_tpl, tempvars) := createNonlinearResidualEquationsComplex(inExp1, inExp, source, eqAttr, idx_tpl, tempvars);
+      then (equations_, idx_tpl, tempvars);
 
     /* f() = Record() */
-    case (_, DAE.RECORD(path=path, exps=e2lst, ty=tp as DAE.T_COMPLEX(varLst=varLst))) algorithm
-      (e1_1, _) := Expression.extendArrExp(inExp1, false);
-      // true = ComponentReferenceBasics.crefEqualNoStringCompare(cr, cr2);
-      // tmp = f()
-      ident := AbsynUtil.pathStringUnquoteReplaceDot(path, "_");
-      cr := ComponentReferenceBasics.makeCrefIdent("$TMP_" + ident + intString(eq_idx), tp, {});
-      e2_1 := Expression.crefExp(cr);
-      stms := DAE.STMT_ASSIGN(tp, e2_1, e1_1, source);
-      simeqn_complex := SimCode.SES_ALGORITHM(eq_idx, {stms}, eqAttr);
-      eq_idx := eq_idx + 1;
-      // Record()-tmp = 0
-      e1lst := List.map1(varLst, Expression.generateCrefsExpFromExpVar, cr);
-      exptl := List.zip(e1lst, e2lst);
-      (eqSystlst, (eq_idx, res_idx)) := List.map2Fold(exptl, makeSES_RESIDUAL1, source, eqAttr, (eq_idx, res_idx));
-      eqSystlst := simeqn_complex::eqSystlst;
-      tempvars := createTempVars(varLst, cr, tempvars);
-    then (eqSystlst, (eq_idx, res_idx), tempvars);
+    case (_, DAE.RECORD()) algorithm
+      (equations_, idx_tpl, tempvars) := createNonlinearResidualEquationsComplex(inExp1, inExp, source, eqAttr, idx_tpl, tempvars);
+    then (equations_, idx_tpl, tempvars);
 
     /* Tuple() = f()  */
     case (DAE.TUPLE(PR=expl), DAE.CALL(path=path)) algorithm
@@ -3706,6 +3679,9 @@ algorithm
       then (cr,e);
     case (DAE.UNARY(DAE.UMINUS(_), DAE.CREF(cr, _)), e)
       then (cr,Expression.negate(e)); // PHI: does this ever happen?
+    // The caller makes a residual equation instead.
+    case (e, _) guard(Expression.isConst(e))
+      then fail();
     else
       algorithm
         msg := "SimCodeUtil.makeSES_SIMPLE_ASSIGN failed for: " + ExpressionBasics.printExpStr(Util.tuple21(inTpl))+" = "+ExpressionBasics.printExpStr(Util.tuple22(inTpl))+"\n";

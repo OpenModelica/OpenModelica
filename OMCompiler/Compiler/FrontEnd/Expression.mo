@@ -10126,6 +10126,8 @@ algorithm
         expl := List.mapFlat(expl, function expandExpression(expandRecord = expandRecord));
       then expl;
 
+    case _ guard(Types.isSimpleType(typeof(inExp))) then {inExp};
+
     else
      algorithm
         msg := "- Expression.expandExpression failed for " + ExpressionBasics.printExpStr(inExp);
