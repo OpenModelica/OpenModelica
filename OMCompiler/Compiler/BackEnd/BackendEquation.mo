@@ -2844,6 +2844,46 @@ algorithm
   (outEqns, ) := traverseExpsOfEquationList(inEqns, Expression.replaceDerOpInExpCond, NONE());
 end replaceDerOpInEquationList;
 
+public function isImplicit
+  "Returns true if an array or complex equation does not give the variables that
+   it has to be solved for explicitly, e.g. y = f(y)."
+  input BackendDAE.Equation eqn;
+  input list<BackendDAE.Var> solvedVars;
+  input Boolean isInitial;
+  output Boolean implicit;
+protected
+  // States are solved for der(x) not x.
+  BackendDAE.Variables vars = BackendVariable.listVar1(List.map(solvedVars, BackendVariable.transformXToXd));
+algorithm
+  implicit := match replaceDerOpInEquationList({eqn})
+    local
+      DAE.Exp lhs, rhs;
+    case {BackendDAE.ARRAY_EQUATION(left = lhs, right = rhs)}
+      then if not dependsOnVars(rhs, vars, isInitial) then isImplicitArray(lhs, listHead(solvedVars))
+           elseif not dependsOnVars(lhs, vars, isInitial) then isImplicitArray(rhs, listHead(solvedVars))
+           else true;
+    case {BackendDAE.COMPLEX_EQUATION(left = lhs, right = rhs)}
+      then dependsOnVars(lhs, vars, isInitial) and dependsOnVars(rhs, vars, isInitial);
+    else false;
+  end match;
+end isImplicit;
+
+protected function isImplicitArray
+  "Returns true if exp is not an array of variables. An equation with array
+   variables can be solved later, thus it is not implicit."
+  input DAE.Exp exp;
+  input BackendDAE.Var var;
+  output Boolean b = not (Expression.isCref(exp) or Expression.isArray(exp) or Expression.isMatrix(exp) or
+    Types.isArray(var.varType));
+end isImplicitArray;
+
+protected function dependsOnVars
+  input DAE.Exp exp;
+  input BackendDAE.Variables vars;
+  input Boolean isInitial;
+  output Boolean b = not listEmpty(BackendDAEUtil.adjacencyRowExp(exp, vars, {}, NONE(), BackendDAE.ABSOLUTE(), isInitial));
+end dependsOnVars;
+
 public function getEquationRHS"gets the right hand side expression of an equation.
 author:Waurich TUD 2014-10"
   input BackendDAE.Equation eq;

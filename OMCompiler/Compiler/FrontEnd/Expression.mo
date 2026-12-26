@@ -9604,7 +9604,7 @@ algorithm
         expl;
 
     case DAE.ARRAY(array = expl, ty = DAE.T_ARRAY())
-      then List.mapFlat(expl, arrayElements);
+      then List.flatten(list(arrayElements(e) for e in expl));
 
     case DAE.ARRAY(array = expl) then expl;
 
@@ -10087,6 +10087,9 @@ algorithm
       String msg;
       DAE.Exp e1, e2;
       DAE.Operator op;
+      Absyn.Path path;
+
+    case _ guard(Types.isSimpleType(typeof(inExp))) then {inExp};
 
     case DAE.CREF(cr,_)
       algorithm
@@ -10122,9 +10125,17 @@ algorithm
       then expl;
 
     case DAE.ARRAY(_,_,expl)
-      algorithm
-        expl := List.mapFlat(expl, function expandExpression(expandRecord = expandRecord));
-      then expl;
+      then List.flatten(list(expandExpression(e, expandRecord) for e in expl));
+
+    case DAE.MATRIX()
+      then List.flatten(list(expandExpression(e, expandRecord) for e in List.flatten(inExp.matrix)));
+
+    case DAE.RECORD() guard expandRecord
+      then List.flatten(list(expandExpression(e, expandRecord) for e in inExp.exps));
+
+    case DAE.CALL(attr = DAE.CALL_ATTR(ty = DAE.T_COMPLEX(complexClassType = ClassInf.RECORD(path = path))))
+      guard expandRecord and AbsynUtil.pathEqual(inExp.path, path)
+      then List.flatten(list(expandExpression(e, expandRecord) for e in inExp.expLst));
 
     case _ guard(Types.isSimpleType(typeof(inExp))) then {inExp};
 

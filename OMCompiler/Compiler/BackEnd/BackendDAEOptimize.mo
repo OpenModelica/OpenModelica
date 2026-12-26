@@ -3382,23 +3382,13 @@ algorithm
           DAE.CALL(path=path,expLst = expLst, attr= cattr) := right;
           expLst := {};
           for e1 in left_lst loop
-            if Expression.isCref(e1) then
-              DAE.CREF(componentRef = cr) := e1;
-              if Expression.expHasCrefNoPreOrStart(right, cr) then
-                update := true;
-                cr  := ComponentReferenceBasics.makeCrefIdent(tmpVarPrefix + intString(idx), Expression.typeof(e1) , {});
-                idx := idx + 1;
-                e := Expression.crefExp(cr);
-                tmpvar := BackendVariable.makeVar(cr);
-                tmpvar := BackendVariable.setVarTS(tmpvar,SOME(BackendDAE.AVOID()));
-                vars := BackendVariable.addVar(tmpvar, vars);
-
-                eqn1 := BackendDAE.EQUATION(e, e1, DAE.emptyElementSource, BackendDAE.EQ_ATTR_DEFAULT_DYNAMIC);
-                eqns := BackendEquation.add(eqn1, eqns);
-              else
-                e := e1;
-              end if;
-            elseif Expression.isUnaryCref(e1) then
+            if Expression.isCref(e1) and not Expression.expHasCrefNoPreOrStart(right, Expression.expCref(e1)) then
+              e := e1;
+            elseif (Expression.isArrayType(Expression.typeof(e1)) or isArrayLiteral(e1)) and Types.dimensionsKnown(Expression.typeof(e1)) then
+              dims := Expression.dimensionsSizes(Expression.arrayDimension(Expression.typeof(e1)));
+              (e, idx, vars, eqns) := replaceArrayWithTmpVar(e1, dims, tmpVarPrefix, source, attr, BackendDAE.AVOID(), idx, vars, eqns);
+              update := update or not referenceEq(e, e1);
+            elseif Expression.isCref(e1) or Expression.isUnaryCref(e1) then
               update := true;
               cr  := ComponentReferenceBasics.makeCrefIdent(tmpVarPrefix + intString(idx), Expression.typeof(e1) , {});
               idx := idx + 1;
@@ -3406,14 +3396,9 @@ algorithm
               tmpvar := BackendVariable.makeVar(cr);
               tmpvar := BackendVariable.setVarTS(tmpvar,SOME(BackendDAE.AVOID()));
               vars := BackendVariable.addVar(tmpvar, vars);
+
               eqn1 := BackendDAE.EQUATION(e, e1, DAE.emptyElementSource, BackendDAE.EQ_ATTR_DEFAULT_DYNAMIC);
-              //print(BackendDump.equationString(eqn1) + "--new--\n");
               eqns := BackendEquation.add(eqn1, eqns);
-            elseif isArrayLiteral(e1) and Types.dimensionsKnown(Expression.typeof(e1)) then
-              dims := Expression.dimensionsSizes(Expression.arrayDimension(Expression.typeof(e1)));
-              (e, idx, vars, eqns) := replaceArrayLiteralWithTmpVar(e1, dims, tmpVarPrefix, source, attr, BackendDAE.AVOID(), idx, vars, eqns);
-              update := update or not referenceEq(e, e1);
-              //BackendDump.printVariables(vars);
             else
               e := e1;
             end if;
@@ -3497,13 +3482,13 @@ protected function replaceArrayLiteral
   input output BackendDAE.EquationArray eqns;
 algorithm
   if isArrayLiteral(exp) and not isVariableArrayLiteral(exp) then
-    (outExp, idx, vars, eqns) := replaceArrayLiteralWithTmpVar(exp, dims, tmpVarPrefix, source, attr, BackendDAE.NEVER(), idx, vars, eqns);
+    (outExp, idx, vars, eqns) := replaceArrayWithTmpVar(exp, dims, tmpVarPrefix, source, attr, BackendDAE.NEVER(), idx, vars, eqns);
   end if;
 end replaceArrayLiteral;
 
-protected function replaceArrayLiteralWithTmpVar
-  "Replaces an array literal with a new array variable, and adds the equations
-   for the elements of the new variable."
+protected function replaceArrayWithTmpVar
+  "Replaces an array with a new array variable, and adds the equations for the
+   elements of the new variable."
   input DAE.Exp exp;
   input list<Integer> dims "the dimensions of the array";
   input String tmpVarPrefix;
@@ -3538,7 +3523,7 @@ algorithm
     idx := idx + 1;
     outExp := arrayExp;
   end if;
-end replaceArrayLiteralWithTmpVar;
+end replaceArrayWithTmpVar;
 
 protected function isArrayLiteral
   input DAE.Exp exp;

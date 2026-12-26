@@ -2,6 +2,7 @@ TEST = ../../../rtest -v
 
 TESTFILES = \
 ATotal.mos \
+ImplicitRecordEquation.mos \
 constVar1.mos \
 ConstantInRecordArray.mos \
 constVar2.mos \

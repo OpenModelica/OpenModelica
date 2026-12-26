@@ -4,6 +4,7 @@ FAILINGTESTFILES =
 
 TESTFILES = \
 partialConstArray.mos \
+NestedRecordValues.mos \
 nestedRecordOutput.mos \
 functionArray.mos \
 functionEvaluation.mos \
