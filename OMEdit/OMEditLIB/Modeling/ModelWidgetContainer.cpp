@@ -512,6 +512,21 @@ void GraphicsView::drawTransitions(ModelInstance::Model *pModelInstance, bool in
   if (mpModelWidget->getLibraryTreeItem()->getAccess() >= LibraryTreeItem::diagram && isDiagramView()) {
     int modelInfoIndex = -1;
     QVector<ModelInstance::Transition*> transitions = pModelInstance->getTransitions();
+    /* omc finds a transition by the text of its condition when we update or delete it.
+     * The text of the expression in the instance JSON can be different, for example 2.5 and 2.50.
+     */
+    if (!transitions.isEmpty() && !inherited) {
+      const QList<QList<QString> > transitionsList = MainWindow::instance()->getOMCProxy()->getTransitions(pModelInstance->getName());
+      for (auto pTransition : transitions) {
+        for (const auto &transition : transitionsList) {
+          if (pTransition->getStartConnector() && pTransition->getStartConnector()->getName() == transition.value(0)
+              && pTransition->getEndConnector() && pTransition->getEndConnector()->getName() == transition.value(1)
+              && pTransition->getPriority() == transition.value(6).toInt()) {
+            pTransition->setCondition(transition.at(2));
+          }
+        }
+      }
+    }
     for (int i = 0; i < transitions.size(); ++i) {
       auto pTransition = transitions.at(i);
       // if transition is valid and has line annotation
@@ -553,6 +568,9 @@ void GraphicsView::drawTransitions(ModelInstance::Model *pModelInstance, bool in
               pTransitionLineAnnotation->setEndElement(pEndElement);
               pTransitionLineAnnotation->setEndElementName(pTransition->getEndConnector()->getName());
               pTransitionLineAnnotation->setLine(pTransition->getAnnotation()->getLine());
+              pTransitionLineAnnotation->setProperties(pTransition->getCondition(), pTransition->getImmediate(), pTransition->getReset(),
+                                                       pTransition->getSynchronize(), pTransition->getPriority());
+              pTransitionLineAnnotation->updateTransistion();
               addConnectionDetails(pTransitionLineAnnotation);
               addItem(pTransitionLineAnnotation);
               addTransitionToList(pTransitionLineAnnotation);
@@ -1823,9 +1841,8 @@ QString GraphicsView::getConnectorName(Element *pConnector)
  */
 ModelInstance::Transition *GraphicsView::createModelInstanceTransition(ModelInstance::Model *pModelInstance, LineAnnotation *pTransitionLineAnnotation)
 {
-  //! @todo We should change condition to expression instead of boolean value.
   ModelInstance::Transition *pTransition = new ModelInstance::Transition(pModelInstance, pTransitionLineAnnotation->getStartElementName(),
-                                                                         pTransitionLineAnnotation->getEndElementName(), /*pTransitionLineAnnotation->getCondition()*/true,
+                                                                         pTransitionLineAnnotation->getEndElementName(), pTransitionLineAnnotation->getCondition(),
                                                                          pTransitionLineAnnotation->getImmediate(), pTransitionLineAnnotation->getReset(),
                                                                          pTransitionLineAnnotation->getSynchronize(), pTransitionLineAnnotation->getPriority(),
                                                                          pTransitionLineAnnotation->getShapeAnnotationJSON());
@@ -1874,8 +1891,7 @@ bool GraphicsView::updateTransition(LineAnnotation *pTransitionLineAnnotation)
   for (int i = 0; i < transitions.size(); ++i) {
     auto pTransition = transitions.at(i);
     if (pTransition->getStartConnector()->getName().compare(startElementName) == 0 && pTransition->getEndConnector()->getName().compare(endElementName) == 0) {
-      //! @todo We should change condition to expression instead of boolean value.
-      pTransition->setCondition(/*pTransitionLineAnnotation->getCondition()*/true);
+      pTransition->setCondition(pTransitionLineAnnotation->getCondition());
       pTransition->setImmediate(pTransitionLineAnnotation->getImmediate());
       pTransition->setReset(pTransitionLineAnnotation->getReset());
       pTransition->setSynchronize(pTransitionLineAnnotation->getSynchronize());

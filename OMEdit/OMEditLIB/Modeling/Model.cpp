@@ -3591,7 +3591,6 @@ namespace ModelInstance
   Transition::Transition(const QJsonObject &jsonObject, Model *pParentModel)
   {
     mpParentModel = pParentModel;
-    mCondition = false;
     mImmediate = true;
     mReset = true;
     mSynchronize = false;
@@ -3612,7 +3611,7 @@ namespace ModelInstance
    * \param priority
    * \param annotationJsonObject
    */
-  Transition::Transition(Model *pParentModel, const QString &startConnector, const QString &endConnector, bool condition, bool immediate, bool reset,
+  Transition::Transition(Model *pParentModel, const QString &startConnector, const QString &endConnector, const QString &condition, bool immediate, bool reset,
                          bool synchronize, int priority, const QJsonObject &annotationJsonObject)
   {
     mpParentModel = pParentModel;
@@ -3637,8 +3636,7 @@ namespace ModelInstance
     QStringList transitionArgs;
     transitionArgs << mpStartConnector->getName()
                    << mpEndConnector->getName()
-                   << QVariant(mCondition).toString()
-                   << QVariant(mCondition).toString()
+                   << mCondition
                    << QVariant(mImmediate).toString()
                    << QVariant(mReset).toString()
                    << QVariant(mSynchronize).toString()
@@ -3661,7 +3659,14 @@ namespace ModelInstance
           mpEndConnector->deserialize(arguments.at(1).toObject());
         }
 
-        mCondition = arguments.at(2).toBool();
+        try {
+          FlatModelica::Expression condition;
+          condition.deserialize(arguments.at(2));
+          mCondition = condition.toQString();
+        } catch (const std::exception &e) {
+          qDebug() << "Failed to deserialize json: " << arguments.at(2);
+          qDebug() << e.what();
+        }
         mImmediate = arguments.at(3).toBool();
         mReset = arguments.at(4).toBool();
         mSynchronize = arguments.at(5).toBool();
