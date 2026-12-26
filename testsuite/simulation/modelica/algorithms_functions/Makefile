@@ -74,6 +74,7 @@ WhenStatement3.mos \
 whenstatements.mos \
 AlgorithmArrayAlias.mos \
 SumDerivative.mos \
+IntegerArrayScalar.mos \
 ZeroCross.mos \
 
 # test that currently fail. Move up when fixed.

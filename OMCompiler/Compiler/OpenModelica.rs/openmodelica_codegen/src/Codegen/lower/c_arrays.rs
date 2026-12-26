@@ -1582,16 +1582,7 @@ fn compile_array_binary(
     };
     let t = short(&elem)?;
     // The C runtime has no Integer form of these.
-    if elem == SigTy::Int
-        && matches!(
-            op,
-            O::DIV_ARR { .. }
-                | O::ADD_ARRAY_SCALAR { .. }
-                | O::SUB_SCALAR_ARRAY { .. }
-                | O::POW_SCALAR_ARRAY { .. }
-                | O::POW_ARR2 { .. }
-        )
-    {
+    if elem == SigTy::Int && matches!(op, O::DIV_ARR { .. } | O::POW_SCALAR_ARRAY { .. } | O::POW_ARR2 { .. }) {
         return Err(not_lowered("compile_array_binary:509"));
     }
     let name = form.replace("{t}", t);
