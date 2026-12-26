@@ -31,6 +31,7 @@ FuncDer.mos  \
 FunctionDerivativeOuterProduct.mos \
 FunctionDerivativeStatementOrder.mos \
 FunctionalInputs.mos \
+FunctionalInputDefault.mos \
 FunctionDerivativeZeroInput.mos \
 FunctionOutputBindingOrder.mos \
 FunctionIndirectRecursion.mos \

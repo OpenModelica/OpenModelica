@@ -1,0 +1,61 @@
+// name: FunctionalInputDefault
+// keywords: function, functional input argument, default
+// status: correct
+// teardown_command: rm -rf FunctionalInputDefault_* FunctionalInputDefault FunctionalInputDefault.exe FunctionalInputDefault.c FunctionalInputDefault.o FunctionalInputDefault.libs FunctionalInputDefault.log FunctionalInputDefault.makefile output.log
+//
+// The example of the specification (functional input arguments) with a
+// function as default value.
+//
+
+loadString("
+package FunctionalInputDefault
+  partial function Integrand
+    input Real u;
+    output Real y;
+  end Integrand;
+
+  function Square
+    extends Integrand;
+  algorithm
+    y := u^2;
+  end Square;
+
+  function Power
+    extends Integrand;
+    input Integer n;
+  algorithm
+    y := u^n;
+  end Power;
+
+  function quadrature
+    input Real x1;
+    input Real x2;
+    input Integrand integrand = Square;
+    output Real integral;
+  algorithm
+    integral := (x2 - x1)*(integrand(x1) + integrand(x2))/2;
+  end quadrature;
+
+  model M
+    Real a = quadrature(time, 2);
+    Real b = quadrature(time, 2, function Power(n = 3));
+    Real c = quadrature(time, 2, integrand = Square);
+  end M;
+end FunctionalInputDefault;
+"); getErrorString();
+simulate(FunctionalInputDefault.M, fileNamePrefix = "FunctionalInputDefault"); getErrorString();
+{val(a, 1), val(b, 1), val(c, 1)};
+
+// Result:
+// true
+// ""
+// record SimulationResult
+//     resultFile = "FunctionalInputDefault_res.mat",
+//     simulationOptions = "startTime = 0.0, stopTime = 1.0, numberOfIntervals = 500, tolerance = 1e-6, method = 'auto', fileNamePrefix = 'FunctionalInputDefault', options = '', outputFormat = 'mat', variableFilter = '.*', cflags = '', simflags = ''",
+//     messages = "LOG_SUCCESS       | info    | The initialization finished successfully without homotopy method.
+// LOG_SUCCESS       | info    | The simulation finished successfully.
+// "
+// end SimulationResult;
+// ""
+// {2.5, 4.5, 2.5}
+// endResult
