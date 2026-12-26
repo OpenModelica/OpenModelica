@@ -97,10 +97,13 @@ fn ipopt() {
     // cross package -- and naming it fails the link.
     let unix = std::env::var_os("CARGO_CFG_UNIX").is_some();
     let arch = std::env::var("CARGO_CFG_TARGET_ARCH").unwrap_or_default();
+    let target_os = std::env::var("CARGO_CFG_TARGET_OS").unwrap_or_default();
     if !unix {
         link_lapack(&["lapack", "blas"]);
     }
-    let mut libs: Vec<&str> = vec!["stdc++", "gfortran"];
+    // macOS has no libstdc++; the C++ runtime there is libc++ ("c++").
+    let stdlib = if target_os == "macos" { "c++" } else { "stdc++" };
+    let mut libs: Vec<&str> = vec![stdlib, "gfortran"];
     if matches!(arch.as_str(), "x86" | "x86_64") {
         libs.push("quadmath");
     }
