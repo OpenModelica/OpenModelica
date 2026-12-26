@@ -169,16 +169,15 @@ LineAnnotation::LineAnnotation(LineAnnotation::LineType lineType, Element *pStar
   setActiveState(false);
   if (mLineType == LineAnnotation::ConnectionType) {
     setZValue(3000);
-    /* Use the linecolor of the first shape of the start element for the connection line.
-     * If there is no shape then look in the inherited shapes.
+    /* Use the line color of the first shape in the icon of the start element for the connection line.
+     * If the icon has no shape then look in the inherited icons.
      * Or use black color if no shape is found even in inheritance.
      * Dymola is doing it the way explained above. The Modelica specification doesn't say anything about it.
      */
-    if (mpGraphicsView->getModelWidget()->getLibraryTreeItem()->isModelica()) {
-      if (pStartElement->getShapesList().size() > 0) {
-        mLineColor = pStartElement->getShapesList().at(0)->getLineColor();
-      } else {
-        mLineColor = findLineColorForConnection(pStartElement);
+    if (mpGraphicsView->getModelWidget()->getLibraryTreeItem()->isModelica() && pStartElement->getModel()) {
+      const QColor lineColor = findLineColorForConnection(pStartElement->getModel());
+      if (lineColor.isValid()) {
+        mLineColor = lineColor;
       }
     }
     mpTextAnnotation = 0;
@@ -1361,21 +1360,29 @@ void LineAnnotation::updateToolTip()
 
 /*!
  * \brief LineAnnotation::findLineColorForConnection
- * Finds the line color for the connection from the shapes of the start component.
- * \param pComponent
- * \return
+ * Finds the line color for the connection from the icon of the start element.
+ * The shapes that are drawn can be from the diagram annotation of a connector.
+ * \param pModel
+ * \return an invalid color if there is no shape.
  */
-QColor LineAnnotation::findLineColorForConnection(Element *pComponent)
+QColor LineAnnotation::findLineColorForConnection(ModelInstance::Model *pModel)
 {
-  QColor lineColor(0, 0, 0);
-  foreach (Element *pInheritedComponent, pComponent->getInheritedElementsList()) {
-    if (pInheritedComponent->getShapesList().size() > 0) {
-      return pInheritedComponent->getShapesList().at(0)->getLineColor();
-    } else {
-      lineColor = findLineColorForConnection(pInheritedComponent);
+  const QVector<ModelInstance::Shape*> shapes = pModel->getAnnotation()->getIconAnnotation()->getGraphics();
+  if (!shapes.isEmpty()) {
+    auto pLine = dynamic_cast<ModelInstance::Line*>(shapes.at(0));
+    ColorAnnotation color = pLine ? pLine->getColor() : shapes.at(0)->getLineColor();
+    color.evaluate(pModel);
+    return color;
+  }
+  foreach (auto pElement, pModel->getElements()) {
+    if (pElement->isExtend() && pElement->getModel()) {
+      const QColor color = findLineColorForConnection(pElement->getModel());
+      if (color.isValid()) {
+        return color;
+      }
     }
   }
-  return lineColor;
+  return QColor();
 }
 
 /*!
