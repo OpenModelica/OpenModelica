@@ -57,8 +57,8 @@ BrandingText "OpenModelica ${OMVERSION}"
 
 !define MULTIUSER_EXECUTIONLEVEL Highest
 !define MULTIUSER_MUI
-!define MULTIUSER_INSTALLMODE_DEFAULT_CURRENTUSER
 !define MULTIUSER_INSTALLMODE_COMMANDLINE
+!define MULTIUSER_INSTALLMODE_FUNCTION SetDefaultDirectory
 
 !define MUI_ICON "${__FILEDIR__}/../../OMEdit/OMEditLIB/Resources/icons/omedit.ico"
 !define MUI_UNICON "${MUI_ICON}"
@@ -95,6 +95,7 @@ BrandingText "OpenModelica ${OMVERSION}"
 Var StartMenuGroup
 Var RemoveNightlies ; 1 if a silent install should remove the other nightly builds
 Var UninstLog
+Var CommandLineDirectory ; /D=<directory>
 !ifndef UNINSTALLER
 Var un.WasDefault   ; 1 if OPENMODELICAHOME pointed to the installation that is removed
 Var un.HadFileAssoc ; 1 if the .mo files were opened by the installation that is removed
@@ -102,6 +103,7 @@ Var un.NewDefault   ; the installation that takes over as default, if any
 !endif
 
 !insertmacro MUI_PAGE_WELCOME
+!insertmacro MULTIUSER_PAGE_INSTALLMODE
 !insertmacro MUI_PAGE_COMPONENTS
 !insertmacro MUI_PAGE_DIRECTORY
 !insertmacro MUI_PAGE_STARTMENU Application $StartMenuGroup
@@ -262,9 +264,11 @@ Section -Main
   FileOpen $4 "$INSTDIR\InstallMode.txt" w
   FileWrite $4 $MultiUser.InstallMode
   FileClose $4
-  # BUILTIN\Users get full access, inherited by everything below $INSTDIR.
-  nsExec::ExecToLog 'icacls "$INSTDIR" /grant *S-1-5-32-545:(OI)(CI)F /Q'
-  Pop $0
+  ${If} $MultiUser.InstallMode == "AllUsers"
+    # BUILTIN\Users get full access, inherited by everything below $INSTDIR.
+    nsExec::ExecToLog 'icacls "$INSTDIR" /grant *S-1-5-32-545:(OI)(CI)F /Q'
+    Pop $0
+  ${EndIf}
   DeleteRegValue ${ENV_HKCU} OPENMODELICALIBRARY
   DeleteRegValue ${ENV_HKLM} OPENMODELICALIBRARY
   ${If} $MultiUser.InstallMode == "AllUsers"
@@ -583,16 +587,17 @@ Function .onInit
   !insertmacro HandleInstalledVersions HKLM
   SetRegView 64
   InitPluginsDir
+  StrCpy $CommandLineDirectory $INSTDIR
   !insertmacro MULTIUSER_INIT
-  ${If} $INSTDIR == ""
+FunctionEnd
+
+Function SetDefaultDirectory
+  ${If} $CommandLineDirectory != ""
+    StrCpy $INSTDIR $CommandLineDirectory
+  ${ElseIf} $MultiUser.InstallMode == "AllUsers"
     StrCpy $INSTDIR "$PROGRAMFILES64\OpenModelica${OMVERSION}"
-  ${EndIf}
-  ${If} ${Silent}
-    StrCpy $MultiUser.InstallMode "AllUsers"
-    SetShellVarContext all
   ${Else}
-    StrCpy $MultiUser.InstallMode "CurrentUser"
-    SetShellVarContext current
+    StrCpy $INSTDIR "$LOCALAPPDATA\Programs\OpenModelica${OMVERSION}"
   ${EndIf}
 FunctionEnd
 
