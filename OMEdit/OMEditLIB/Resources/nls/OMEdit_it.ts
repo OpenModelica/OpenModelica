@@ -10233,6 +10233,14 @@ Variabilità: %4</translation>
         <translation>Apre il debugger per l&apos;equazione</translation>
     </message>
     <message>
+        <source>Show all variables</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Removes the filter of the variables</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
         <source>No plot window is active for plotting. Please select a plot window or open a new one.</source>
         <translation>Nessuna finestra del grafico attiva. Selezionare una finestra del grafico o aprirne una nuova.</translation>
     </message>

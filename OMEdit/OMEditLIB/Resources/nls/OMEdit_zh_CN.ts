@@ -10168,6 +10168,14 @@ Variability: %4</source>
         <translation>为方程开启调试器</translation>
     </message>
     <message>
+        <source>Show all variables</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Removes the filter of the variables</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
         <source>No plot window is active for plotting. Please select a plot window or open a new one.</source>
         <translation type="unfinished"></translation>
     </message>
