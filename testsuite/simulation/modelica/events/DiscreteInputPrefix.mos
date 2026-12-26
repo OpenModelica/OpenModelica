@@ -1,0 +1,33 @@
+// name: DiscreteInputPrefix
+// keywords: discrete, input
+// status: correct
+//
+// The prefix discrete is allowed for inputs that are not Real.
+//
+
+loadString("
+model DiscreteInputPrefix
+  type E = enumeration(one, two);
+  discrete input Integer i(start = 3);
+  discrete input Boolean b(start = true);
+  discrete input E e(start = E.two);
+  output Integer k = if b then 2*i else 0;
+  output Boolean c = e == E.two;
+end DiscreteInputPrefix;
+"); getErrorString();
+simulate(DiscreteInputPrefix); getErrorString();
+{val(k, 1.0), val(c, 1.0)};
+
+// Result:
+// true
+// ""
+// record SimulationResult
+//     resultFile = "DiscreteInputPrefix_res.mat",
+//     simulationOptions = "startTime = 0.0, stopTime = 1.0, numberOfIntervals = 500, tolerance = 1e-6, method = 'auto', fileNamePrefix = 'DiscreteInputPrefix', options = '', outputFormat = 'mat', variableFilter = '.*', cflags = '', simflags = ''",
+//     messages = "LOG_SUCCESS       | info    | The initialization finished successfully without homotopy method.
+// LOG_SUCCESS       | info    | The simulation finished successfully.
+// "
+// end SimulationResult;
+// ""
+// {6.0, 1.0}
+// endResult
