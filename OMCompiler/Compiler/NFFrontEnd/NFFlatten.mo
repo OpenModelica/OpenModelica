@@ -703,6 +703,7 @@ algorithm
   if isSome(outerBinding) then
     SOME(binding) := outerBinding;
     unfix := Binding.isUnbound(binding) and var == Variability.PARAMETER;
+    checkFieldDimensions(ty, binding, info);
   else
     binding := flattenBinding(binding, prefix);
     unfix := false;
@@ -766,6 +767,30 @@ algorithm
 
   vars := v :: vars;
 end flattenSimpleComponent;
+
+function checkFieldDimensions
+  "All elements of an array of records must have the same dimensions, and the
+   first one determines them. MLS 3.7 section 10.4."
+  input Type ty;
+  input Binding binding;
+  input SourceInfo info;
+protected
+  Expression exp;
+  Type exp_ty;
+  list<Dimension> dims, exp_dims;
+algorithm
+  if Type.isArray(ty) and Binding.isBound(binding) then
+    exp := Binding.getTypedExp(binding);
+    exp_ty := Expression.typeOf(exp);
+    dims := Type.arrayDims(ty);
+    exp_dims := Type.arrayDims(exp_ty);
+
+    if listLength(dims) == listLength(exp_dims) and not List.isEqualOnTrue(dims, exp_dims, Dimension.isEqual) then
+      Error.addSourceMessageAndFail(Error.ARRAY_DIMENSION_MISMATCH,
+        {Expression.toString(exp), Type.toString(exp_ty), Dimension.toStringList(dims, false)}, info);
+    end if;
+  end if;
+end checkFieldDimensions;
 
 function checkUnspecifiedEnumType
   input Type ty;
