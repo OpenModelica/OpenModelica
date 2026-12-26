@@ -195,7 +195,7 @@ const char *FLAG_NAME[FLAG_MAX+1] = {
 const char *FLAG_DESC[FLAG_MAX+1] = {
   "unknown",
 
-  /* FLAG_ABORT_SLOW */                   "aborts if the simulation chatters",
+  /* FLAG_ABORT_SLOW */                   "aborts if the simulation chatters or if the solver hardly advances the time",
   /* FLAG_ALARM */                        "aborts after the given number of seconds (0 disables)",
   /* FLAG_CLOCK */                        "selects the type of clock to use -clock=RT, -clock=CYC or -clock=CPU",
   /* FLAG_CPU */                          "dumps the cpu-time into the result file",
@@ -361,7 +361,9 @@ const char *FLAG_DETAILED_DESC[FLAG_MAX+1] = {
   "unknown",
   /* FLAG_ABORT_SLOW */
   "  Aborts if the simulation chatters: 1000 state events in a row within 1e-6 times\n"
-  "  the simulation interval, or 100 within 1e-9 times it, and within the step size.",
+  "  the simulation interval, or 100 within 1e-9 times it, and within the step size.\n"
+  "  Also aborts if 100000 steps of cvode, ida or dassl are within 0.001 times the\n"
+  "  simulation interval and within the step size.",
   /* FLAG_ALARM */
   "  Aborts after the given number of seconds (default=0 disables the alarm).",
   /* FLAG_CLOCK */

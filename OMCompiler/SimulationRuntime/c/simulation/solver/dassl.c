@@ -41,6 +41,7 @@
 
 #include "../arrayIndex.h"
 #include "epsilon.h"
+#include "events.h"
 #include "external_input.h"
 #include "model_help.h"
 #include "omc_math.h"
@@ -484,6 +485,7 @@ int dassl_step(DATA* data, threadData_t *threadData, SOLVER_INFO* solverInfo)
   int return_from_small_step = 0;
   int firstStepRestarts = 0;
   int workRetries = 0;
+  double quotaTime = solverInfo->currentTime;
   const modelica_boolean storeSolverSteps = spatialDistributionStoresSolverSteps(data, solverInfo->solverRootFinding);
 
   DASSL_DATA *dasslData = (DASSL_DATA*) solverInfo->solverData;
@@ -619,7 +621,7 @@ int dassl_step(DATA* data, threadData_t *threadData, SOLVER_INFO* solverInfo)
       /* rhs final flag is TRUE during for output evaluation */
       RHSFinalFlag = 1;
 
-      if(dasslData->idid == -1 && workRetries++ < SOLVER_WORK_RETRIES)
+      if(dasslData->idid == -1 && continueAfterWorkQuota(solverInfo->currentTime, &quotaTime, &workRetries))
       {
         fflush(stderr);
         fflush(stdout);
@@ -648,7 +650,7 @@ int dassl_step(DATA* data, threadData_t *threadData, SOLVER_INFO* solverInfo)
         warningStreamPrint(OMC_LOG_STDOUT, 0, "can't continue. time = %f", sData->timeValue);
         break;
       }
-      else if(dasslStuck(dasslData, solverInfo->currentTime))
+      else if(dasslStuck(dasslData, solverInfo->currentTime) || solverTooSlow(data, solverInfo, dasslData->iwork[10]))
       {
         retVal = -1;
         break;
