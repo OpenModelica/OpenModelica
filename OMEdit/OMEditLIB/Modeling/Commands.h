@@ -254,6 +254,7 @@ private:
   QStringList mExpandedLibraryTreeItemsList;
   QHash<QString, QPair<QStringList, QStringList> > mOpenedModelWidgetsAndSelectedElements;
 
+  void loadSnapshot(const QString &snapshot);
   void switchToEditedModelWidget();
 };
 
