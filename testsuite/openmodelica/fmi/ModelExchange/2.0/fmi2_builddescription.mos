@@ -1,0 +1,47 @@
+// name: fmi2_builddescription.mos
+// keywords: FMI 2.0 export buildDescription source
+// suite: fmuCSources
+// status: correct
+// cflags: --simCodeTarget=C
+// teardown_command: rm -rf Mbd2.fmu Mbd2.fmutmp/ Mbd2_bd.xml Mbd2.log Mbd2_* index.html resources
+//
+// FMI 2.0.4 allows sources/buildDescription.xml in the format of FMI 3.0. It
+// has the preprocessor definitions and include directories, which the
+// <SourceFiles> of modelDescription.xml cannot have.
+
+setCommandLineOptions("--fmiSources=true"); getErrorString();
+loadString("model Mbd2 Real x(start = 1.0); equation der(x) = -x; end Mbd2;"); getErrorString();
+
+buildModelFMU(Mbd2, version="2.0", fmuType="me"); getErrorString();
+
+system("unzip -cqq Mbd2.fmu sources/buildDescription.xml > Mbd2_bd.xml"); getErrorString();
+system("grep -E \"fmiBuildDescription fmiVersion|BuildConfiguration modelIdentifier|SourceFileSet language|PreprocessorDefinition|IncludeDirectory\" Mbd2_bd.xml | sed \"s/^ *//\""); getErrorString();
+system("grep -c \"<SourceFile name=.Mbd2.c./>\" Mbd2_bd.xml"); getErrorString();
+
+// Result:
+// true
+// ""
+// true
+// ""
+// "Mbd2.fmu"
+// "Warning: The initial conditions are not fully specified. For more information set -d=initialization. In OMEdit Tools->Options->Simulation->Show additional information from the initialization process, in OMNotebook call setCommandLineOptions(\"-d=initialization\").
+// Notification: Building FMU for platform 'static' (1/1).
+// Notification: Finished FMU for platform 'static' (1/1).
+// "
+// 0
+// ""
+// <fmiBuildDescription fmiVersion="3.0" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:noNamespaceSchemaLocation="https://raw.githubusercontent.com/modelica/fmi-standard/v3.0.2/schema/fmi3BuildDescription.xsd">
+// <BuildConfiguration modelIdentifier="Mbd2">
+// <SourceFileSet language="C17">
+// <PreprocessorDefinition name="FMI2_OVERRIDE_FUNCTION_PREFIX"/>
+// <PreprocessorDefinition name="FMI3_OVERRIDE_FUNCTION_PREFIX"/>
+// <PreprocessorDefinition name="HAVE_ZLIB" value="1"/>
+// <IncludeDirectory name="."/>
+// <IncludeDirectory name="fmi"/>
+// <IncludeDirectory name="ModelicaExternalC/zlib"/>
+// 0
+// ""
+// 1
+// 0
+// ""
+// endResult
