@@ -229,10 +229,10 @@ void SimulationDialog::setUpForm()
   mpOptionsGroupBox = new QGroupBox(Helper::options);
   // no root finding
   mpRootFindingCheckBox = new QCheckBox(tr("Root Finding"));
-  mpRootFindingCheckBox->setToolTip(tr("Activates the internal root finding procedure of methods: dassl, ida and cvode."));
+  mpRootFindingCheckBox->setToolTip(tr("Activates the internal root finding procedure of methods: dassl, ida, cvode and gbode."));
   // no restart
   mpRestartAfterEventCheckBox = new QCheckBox(tr("Restart After Event"));
-  mpRestartAfterEventCheckBox->setToolTip(tr("Activates the restart of the integration method after an event is performed, used by the methods: dassl, ida"));
+  mpRestartAfterEventCheckBox->setToolTip(tr("Activates the restart of the integration method after an event is performed, used by the methods: dassl, gbode"));
   // initial step size
   mpInitialStepSizeLabel = new Label(tr("Initial Step Size:"));
   mpInitialStepSizeTextBox = new QLineEdit;
@@ -1286,19 +1286,17 @@ SimulationOptions SimulationDialog::createSimulationOptions()
   }
   // options
   if (mpOptionsGroupBox->isEnabled()) {
-    if (simulationOptions.getMethod().compare(QStringLiteral("gbode")) != 0) {
-      // root finding
-      if (!mpRootFindingCheckBox->isChecked()) {
-        simulationFlags.append("-noRootFinding");
-      }
-      // restart after event
-      if (!mpRestartAfterEventCheckBox->isChecked()) {
-        simulationFlags.append("-noRestart");
-      }
-      // max step size
-      if (mpMaxIntegrationOrderSpinBox->value() != 5) {
-        simulationFlags.append(QString("-maxIntegrationOrder=").append(QString::number(mpMaxIntegrationOrderSpinBox->value())));
-      }
+    // root finding
+    if (!mpRootFindingCheckBox->isChecked()) {
+      simulationFlags.append("-noRootFinding");
+    }
+    // restart after event
+    if (!mpRestartAfterEventCheckBox->isChecked()) {
+      simulationFlags.append("-noRestart");
+    }
+    // max integration order
+    if (mpMaxIntegrationOrderSpinBox->isEnabled() && mpMaxIntegrationOrderSpinBox->value() != 5) {
+      simulationFlags.append(QString("-maxIntegrationOrder=").append(QString::number(mpMaxIntegrationOrderSpinBox->value())));
     }
     // initial step size
     if (!mpInitialStepSizeTextBox->text().isEmpty()) {
@@ -1543,16 +1541,14 @@ void SimulationDialog::saveSimulationFlagsAnnotation()
     simulationFlags.insert("jacobian", mpJacobianComboBox->currentText());
   }
   if (mpOptionsGroupBox->isEnabled()) {
-    if (mpMethodComboBox->currentText().compare(QStringLiteral("gbode")) != 0) {
-      if (!mpRootFindingCheckBox->isChecked()) {
-        simulationFlags.insert("noRootFinding", "()");
-      }
-      if (!mpRestartAfterEventCheckBox->isChecked()) {
-        simulationFlags.insert("noRestart", "()");
-      }
-      if (mpMaxIntegrationOrderSpinBox->value() != 5) {
-        simulationFlags.insert("maxIntegrationOrder", QString::number(mpMaxIntegrationOrderSpinBox->value()));
-      }
+    if (!mpRootFindingCheckBox->isChecked()) {
+      simulationFlags.insert("noRootFinding", "()");
+    }
+    if (!mpRestartAfterEventCheckBox->isChecked()) {
+      simulationFlags.insert("noRestart", "()");
+    }
+    if (mpMaxIntegrationOrderSpinBox->isEnabled() && mpMaxIntegrationOrderSpinBox->value() != 5) {
+      simulationFlags.insert("maxIntegrationOrder", QString::number(mpMaxIntegrationOrderSpinBox->value()));
     }
     if (!mpInitialStepSizeTextBox->text().isEmpty()) {
       simulationFlags.insert("initialStepSize", mpInitialStepSizeTextBox->text());
@@ -2385,14 +2381,14 @@ void SimulationDialog::enableDisableOptions(int index)
   if (method.compare(QStringLiteral("auto")) == 0 || method.compare(QStringLiteral("dassl")) == 0 || method.compare(QStringLiteral("ida")) == 0
       || method.compare(QStringLiteral("cvode")) == 0 || method.compare(QStringLiteral("gbode")) == 0) {
     mpOptionsGroupBox->setEnabled(true);
-    // gbode doesn't handle following options yet
-    bool isGbode = method.compare(QStringLiteral("gbode")) == 0;
+    const bool isGbode = method.compare(QStringLiteral("gbode")) == 0;
     bool isCvode = method.compare(QStringLiteral("cvode")) == 0;
+    const bool isDassl = method.compare(QStringLiteral("dassl")) == 0;
     mpEquidistantTimeGridCheckBox->setEnabled(true);
-    mpRootFindingCheckBox->setEnabled(!isGbode);
-    mpRestartAfterEventCheckBox->setEnabled(!isGbode && !isCvode);
-    mpMaxStepSizeLabel->setEnabled(!isCvode);
-    mpMaxStepSizeTextBox->setEnabled(!isCvode);
+    mpRootFindingCheckBox->setEnabled(true);
+    mpRestartAfterEventCheckBox->setEnabled(isDassl || isGbode);
+    mpMaxStepSizeLabel->setEnabled(true);
+    mpMaxStepSizeTextBox->setEnabled(true);
     mpMaxIntegrationOrderSpinBox->setEnabled(!isGbode);
   } else {
     mpOptionsGroupBox->setEnabled(false);

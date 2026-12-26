@@ -543,6 +543,12 @@ void cvodeGetConfig(CVODE_CONFIG *config, threadData_t *threadData)
   {
     config->maxStepSize = atof(omc_flagValue[FLAG_NOEQUIDISTANT_OUT_TIME]);
   }
+  if (omc_flag[FLAG_MAX_STEP_SIZE])
+  {
+    const double maxStepSize = atof(omc_flagValue[FLAG_MAX_STEP_SIZE]);
+    assertStreamReturn(threadData, maxStepSize >= DASSL_STEP_EPS, , "Selected maximum step size %e is too small.", maxStepSize);
+    config->maxStepSize = config->maxStepSize > 0.0 ? fmin(config->maxStepSize, maxStepSize) : maxStepSize;
+  }
 
   /* Initial step size */
   if (omc_flag[FLAG_INITIAL_STEP_SIZE])

@@ -433,10 +433,7 @@ impl Cvode {
                     None => true,
                 }
                 // The remaining settings are `cvodeGetConfig`'s defaults.
-                && CVodeSetMaxStep(
-                    cv.mem,
-                    crate::simflags::with_flags(|f| f.no_equidistant_time.filter(|_| f.no_equidistant_grid)).unwrap_or(0.0),
-                ) == CV_SUCCESS
+                && CVodeSetMaxStep(cv.mem, max_step().unwrap_or(0.0)) == CV_SUCCESS
                 && CVodeSetInitStep(cv.mem, crate::simflags::with_flags(|f| f.initial_step_size).unwrap_or(0.0))
                     == CV_SUCCESS
                 && CVodeSetMaxOrd(cv.mem, crate::simflags::with_flags(|f| f.max_order).unwrap_or(lmm.max_order()))
@@ -667,6 +664,7 @@ unsafe extern "C" {
     fn IDASetMaxConvFails(mem: *mut c_void, maxncf: c_int) -> c_int;
     fn IDASetNonlinConvCoef(mem: *mut c_void, epcon: f64) -> c_int;
     fn IDASetInitStep(mem: *mut c_void, hin: f64) -> c_int;
+    fn IDASetMaxStep(mem: *mut c_void, hmax: f64) -> c_int;
     fn IDASetStopTime(mem: *mut c_void, tstop: f64) -> c_int;
     fn IDAClearStopTime(mem: *mut c_void) -> c_int;
     fn IDASolve(mem: *mut c_void, tout: f64, tret: *mut f64, yret: NVector, ypret: NVector, itask: c_int) -> c_int;
@@ -728,6 +726,17 @@ impl IdaLs {
     }
 }
 
+/// The smaller one of `-maxStepSize` and `-noEquidistantOutputTime`.
+pub fn max_step() -> Option<f64> {
+    crate::simflags::with_flags(|f| {
+        let out_time = f.no_equidistant_time.filter(|_| f.no_equidistant_grid);
+        match (f.max_step_size, out_time) {
+            (Some(a), Some(b)) => Some(a.min(b)),
+            (a, b) => a.or(b),
+        }
+    })
+}
+
 /// The `IDASet*` tunables `ida_solver_initial` takes from simulation flags;
 /// `None` leaves the default.
 #[derive(Clone, Copy, Default)]
@@ -738,6 +747,7 @@ pub struct IdaOptions {
     pub max_conv_fails: Option<c_int>,
     pub nonlin_conv_coef: Option<f64>,
     pub init_step: Option<f64>,
+    pub max_step: Option<f64>,
 }
 
 /// IDA state for one model: BDF over the residual `F(t, y, y')`, per-state
@@ -881,6 +891,7 @@ impl Ida {
                 && o.nonlin_conv_coef
                     .is_none_or(|v| set(IDASetNonlinConvCoef(self.mem, v)))
                 && o.init_step.is_none_or(|v| set(IDASetInitStep(self.mem, v)))
+                && o.max_step.is_none_or(|v| set(IDASetMaxStep(self.mem, v)))
         }
     }
 

@@ -5,6 +5,7 @@ TESTFILES = \
 alarmFlag.mos \
 listVariables.mos \
 lssMinSize.mos \
+maxStepSize.mos \
 nlssMaxDensity.mos \
 nlssMinSize.mos \
 outputVariables.mos \

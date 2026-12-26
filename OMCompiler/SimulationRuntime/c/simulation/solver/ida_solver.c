@@ -583,6 +583,22 @@ int ida_solver_initial(DATA* data, threadData_t *threadData,
     }
   }
 
+  /* define maximum step size */
+  if (omc_flag[FLAG_MAX_STEP_SIZE]) {
+    double maxStepSize = atof(omc_flagValue[FLAG_MAX_STEP_SIZE]);
+
+    assertStreamReturn(threadData, maxStepSize >= DASSL_STEP_EPS, -1, "Selected maximum step size %e is too small.", maxStepSize);
+
+    if (idaData->internalSteps && omc_flag[FLAG_NOEQUIDISTANT_OUT_TIME]) {
+      maxStepSize = fmin(maxStepSize, atof(omc_flagValue[FLAG_NOEQUIDISTANT_OUT_TIME]));
+    }
+    flag = IDASetMaxStep(idaData->ida_mem, maxStepSize);
+    if (checkReturnFlag_SUNDIALS(flag, SUNDIALS_IDA_FLAG, "IDASetMaxStep")) {
+      return -1;
+    }
+    infoStreamPrint(OMC_LOG_SOLVER, 0, "maximum step size %g", maxStepSize);
+  }
+
   /* define initial step size */
   if (omc_flag[FLAG_INITIAL_STEP_SIZE]) {
     double initialStepSize = atof(omc_flagValue[FLAG_INITIAL_STEP_SIZE]);
