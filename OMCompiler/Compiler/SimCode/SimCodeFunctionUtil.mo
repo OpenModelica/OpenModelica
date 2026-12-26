@@ -2504,6 +2504,10 @@ algorithm
     case Absyn.STRING("fmilib")
       then ({"fmilib.lib","shlwapi.lib"},{});
 
+    // Libraries for Unix, which an annotation for all systems names, too.
+    case Absyn.STRING(str) guard listMember(str, {"pthread", "rt", "X11", "m", "dl"})
+      then ({},{});
+
     // A file is passed as it is, and if the string starts with a -, it's
     // probably a linker flag
     case Absyn.STRING(str)
@@ -2553,24 +2557,17 @@ algorithm
         Error.addCompilerNotification("rt library is not needed under Windows. It is not linked from the external library resource directory.\n");
       then  ({},{});
 
-   //do not link Ws2_32.dll for Modelica Device Drivers as it is not needed under windows
-    case Absyn.STRING("Ws2_32") guard Autoconf.os=="Windows_NT"
-      algorithm
-        Error.addCompilerNotification("Ws2_32 library is not needed under Windows. It is not linked from the external library resource directory.\n");
-      then  ({},{});
-
     //user32 is already linked under windows
     case Absyn.STRING("User32") guard Autoconf.os=="Windows_NT"
       algorithm
         Error.addCompilerNotification("User32 library is already available. It is not linked from the external library resource directory.\n");
       then  ({},{});
 
-    //winmm is a windows system lib
-    case Absyn.STRING(str as "Winmm") guard Autoconf.os=="Windows_NT"
+    // Windows system libraries
+    case Absyn.STRING(str) guard Autoconf.os=="Windows_NT" and (str == "Winmm" or str == "Ws2_32")
       algorithm
-        str := "-l" + str;
-        Error.addCompilerNotification("Winmm library is a windows system library. It is not linked from the external library resource directory.\n");
-      then  ({str},{});
+        Error.addCompilerNotification(str + " library is a windows system library. It is not linked from the external library resource directory.\n");
+      then  ({"-l" + str},{});
 
     //do not link X11.dll for Modelica Device Drivers as it is not needed under windows
     case Absyn.STRING("X11") guard Config.targetIsWindows()
