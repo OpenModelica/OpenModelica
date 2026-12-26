@@ -1,0 +1,73 @@
+// name:     ProfilingFunction
+// keywords: profiling
+// status:   correct
+// teardown_command: rm -rf ProfilingFunction_* ProfilingFunction ProfilingFunction.exe ProfilingFunction.cpp ProfilingFunction.makefile ProfilingFunction.libs ProfilingFunction.log output.log
+// cflags:   --profiling=all
+//
+// The profiling report of a model with more functions than equations has no
+// messages about unknown equations.
+
+loadString("
+model ProfilingFunction
+  function f1
+    input Real x;
+    output Real y;
+  algorithm
+    y := x^1;
+    annotation(Inline = false);
+  end f1;
+  function f2
+    input Real x;
+    output Real y;
+  algorithm
+    y := x^2;
+    annotation(Inline = false);
+  end f2;
+  function f3
+    input Real x;
+    output Real y;
+  algorithm
+    y := x^3;
+    annotation(Inline = false);
+  end f3;
+  function f4
+    input Real x;
+    output Real y;
+  algorithm
+    y := x^4;
+    annotation(Inline = false);
+  end f4;
+  function f5
+    input Real x;
+    output Real y;
+  algorithm
+    y := x^5;
+    annotation(Inline = false);
+  end f5;
+  function f6
+    input Real x;
+    output Real y;
+  algorithm
+    y := x^6;
+    annotation(Inline = false);
+  end f6;
+  Real x = f1(f2(f3(f4(f5(f6(time))))));
+end ProfilingFunction;
+"); getErrorString();
+simulate(ProfilingFunction); getErrorString();
+regularFileExists("ProfilingFunction_prof.json");
+
+// Result:
+// true
+// ""
+// record SimulationResult
+//     resultFile = "ProfilingFunction_res.mat",
+//     simulationOptions = "startTime = 0.0, stopTime = 1.0, numberOfIntervals = 500, tolerance = 1e-6, method = 'auto', fileNamePrefix = 'ProfilingFunction', options = '', outputFormat = 'mat', variableFilter = '.*', cflags = '', simflags = ''",
+//     messages = "LOG_SUCCESS       | info    | The initialization finished successfully without homotopy method.
+// LOG_SUCCESS       | info    | The simulation finished successfully.
+// LOG_STDOUT        | info    | Time measurements are stored in ProfilingFunction_prof.json
+// "
+// end SimulationResult;
+// ""
+// true
+// endResult

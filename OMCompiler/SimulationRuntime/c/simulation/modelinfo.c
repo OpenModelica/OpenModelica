@@ -639,7 +639,7 @@ int printModelInfoJSON(DATA *data, threadData_t *threadData, const char *outputP
     return -1;
   }
   for (i=data->modelData->modelDataXml.nFunctions; i<data->modelData->modelDataXml.nFunctions + data->modelData->modelDataXml.nProfileBlocks; i++) {
-    if (modelInfoGetEquation(&data->modelData->modelDataXml,i).parent == 0) {
+    if (modelInfoGetEquationIndexByProfileBlock(&data->modelData->modelDataXml, i-data->modelData->modelDataXml.nFunctions).parent == 0) {
       /* The equation has no parent. The sum of all such equations is
        * the total time of the profiled blocks including the children. */
       totalTimeEqs += rt_total(i + SIM_TIMER_FIRST_FUNCTION);
