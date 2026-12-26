@@ -847,6 +847,13 @@ int cvode_solver_initial(DATA *data, threadData_t *threadData, SOLVER_INFO *solv
   if (checkReturnFlag_SUNDIALS(flag, SUNDIALS_CV_FLAG, "CVodeSetMaxNonlinIters")) {
     return -1;
   }
+  /* CVODE increases the step size only if the error estimate is below (2/3)^(q+1)/6,
+   * 0.0146 at order q = 5. With the default 0.1 the error of the Newton iteration
+   * can keep the estimate above this limit, and a very small step size stays. */
+  flag = CVodeSetNonlinConvCoef(cvodeData->cvode_mem, 0.01);
+  if (checkReturnFlag_SUNDIALS(flag, SUNDIALS_CV_FLAG, "CVodeSetNonlinConvCoef")) {
+    return -1;
+  }
   flag = CVodeSetMaxErrTestFails(cvodeData->cvode_mem, 100); /* Maximum number of error test failures */
   if (checkReturnFlag_SUNDIALS(flag, SUNDIALS_CV_FLAG, "CVodeSetMaxErrTestFails")) {
     return -1;

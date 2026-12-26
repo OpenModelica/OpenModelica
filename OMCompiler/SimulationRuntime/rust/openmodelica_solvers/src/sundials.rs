@@ -179,6 +179,7 @@ unsafe extern "C" {
     fn CVodeSetMaxConvFails(mem: *mut c_void, maxncf: c_int) -> c_int;
     fn CVodeSetMaxNonlinIters(mem: *mut c_void, maxcor: c_int) -> c_int;
     fn CVodeSetMaxErrTestFails(mem: *mut c_void, maxnef: c_int) -> c_int;
+    fn CVodeSetNonlinConvCoef(mem: *mut c_void, nlscoef: f64) -> c_int;
     fn CVodeSetMaxNumSteps(mem: *mut c_void, mxsteps: c_long) -> c_int;
     fn CVodeSetStabLimDet(mem: *mut c_void, stldet: c_int) -> c_int;
     fn CVode(mem: *mut c_void, tout: f64, yout: NVector, tret: *mut f64, itask: c_int) -> c_int;
@@ -433,6 +434,8 @@ impl Cvode {
                 && CVodeSetMaxConvFails(cv.mem, 10) == CV_SUCCESS
                 && CVodeSetStabLimDet(cv.mem, (lmm == CvodeLmm::Bdf) as c_int) == CV_SUCCESS
                 && CVodeSetMaxNonlinIters(cv.mem, 5) == CV_SUCCESS
+                // As the C runtime: a larger value can stop the growth of the step size.
+                && CVodeSetNonlinConvCoef(cv.mem, 0.01) == CV_SUCCESS
                 && CVodeSetMaxErrTestFails(cv.mem, 100) == CV_SUCCESS
                 && CVodeSetMaxNumSteps(cv.mem, 1000) == CV_SUCCESS
         };
