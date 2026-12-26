@@ -1240,11 +1240,7 @@ SimulationOptions SimulationDialog::createSimulationOptions()
   }
   // result file should not be generated if an interactive simulation is selected
   if (!mpInteractiveSimulationGroupBox->isChecked()) {
-    if (!mpResultFileNameTextBox->text().isEmpty()) {
-      simulationOptions.setResultFileName(mpResultFileNameTextBox->text());
-    } else {
-      simulationOptions.setResultFileName("");
-    }
+    simulationOptions.setResultFileName(getResultFileName());
   } else {
     // set an invalid result file name to avoid interactive simulations to destroy previous results
     simulationOptions.setResultFileName(QString(mClassName + "_res.int"));
@@ -1623,8 +1619,9 @@ void SimulationDialog::saveSimulationFlagsAnnotation()
   if (isSinglePrecisionFormat(mpOutputFormatComboBox->currentText()) && mpSinglePrecisionCheckBox->isChecked()) {
     simulationFlags.insert("single", "()");
   }
-  if (!mpResultFileNameTextBox->text().isEmpty()) {
-    simulationFlags.insert("r", mpResultFileNameTextBox->text());
+  const QString resultFileName = getResultFileName();
+  if (!resultFileName.isEmpty()) {
+    simulationFlags.insert("r", resultFileName);
   }
   if (!mpVariableFilterTextBox->text().isEmpty()) {
     simulationFlags.insert("variableFilter", mpVariableFilterTextBox->text());
@@ -2545,6 +2542,24 @@ void SimulationDialog::reject()
     saveDialogGeometry();
   }
   QDialog::reject();
+}
+
+/*!
+ * \brief SimulationDialog::getResultFileName
+ * Returns the name of the result file with the extension of the output format.
+ * \return an empty string if the user has not given a name.
+ */
+QString SimulationDialog::getResultFileName() const
+{
+  QString fileName = mpResultFileNameTextBox->text().trimmed();
+  if (fileName.isEmpty()) {
+    return fileName;
+  }
+  const QString suffix = QFileInfo(fileName).suffix();
+  if (mpOutputFormatComboBox->findText(suffix, Qt::MatchFixedString) > -1) {
+    fileName.chop(suffix.length() + 1);
+  }
+  return QString("%1.%2").arg(fileName, mpOutputFormatComboBox->currentText());
 }
 
 /*!
