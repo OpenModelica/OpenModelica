@@ -1571,6 +1571,8 @@ fn compile_array_binary(
         O::DIV_SCALAR_ARRAY { ty } => (ty, "div_alloc_scalar_{t}_array"),
         O::MUL_MATRIX_PRODUCT { ty } => (ty, "mul_alloc_{t}_matrix_product_smart"),
         O::POW_ARRAY_SCALAR { ty, .. } => (ty, "pow_alloc_{t}_array_scalar"),
+        O::POW_SCALAR_ARRAY { ty, .. } => (ty, "pow_alloc_scalar_{t}_array"),
+        O::POW_ARR2 { ty, .. } => (ty, "pow_alloc_{t}_array"),
         _ => return Err(not_lowered("compile_array_binary:494")),
     };
     let elem = match elem_of(&sig_ty(ty)?)? {
@@ -1583,7 +1585,11 @@ fn compile_array_binary(
     if elem == SigTy::Int
         && matches!(
             op,
-            O::DIV_ARR { .. } | O::ADD_ARRAY_SCALAR { .. } | O::SUB_SCALAR_ARRAY { .. }
+            O::DIV_ARR { .. }
+                | O::ADD_ARRAY_SCALAR { .. }
+                | O::SUB_SCALAR_ARRAY { .. }
+                | O::POW_SCALAR_ARRAY { .. }
+                | O::POW_ARR2 { .. }
         )
     {
         return Err(not_lowered("compile_array_binary:509"));
@@ -1614,7 +1620,7 @@ fn compile_array_binary(
     // `arraySizeCheck` of an element-wise operation.
     if matches!(
         op,
-        O::ADD_ARR { .. } | O::SUB_ARR { .. } | O::MUL_ARR { .. } | O::DIV_ARR { .. }
+        O::ADD_ARR { .. } | O::SUB_ARR { .. } | O::MUL_ARR { .. } | O::DIV_ARR { .. } | O::POW_ARR2 { .. }
     ) && !openmodelica_frontend_base::Expression::sameArraySize(
         metamodelica::Ref::new(e1.clone()),
         metamodelica::Ref::new(e2.clone()),

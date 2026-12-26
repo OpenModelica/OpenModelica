@@ -40,6 +40,7 @@ DimConvert.mos \
 ConstantSubscriptOutOfRange.mos \
 DynamicSubscriptAliasArray.mos \
 ElementWiseSizeCheck.mos \
+ElementwisePower.mos \
 FillLet.mos \
 FunctionArraySlices.mos \
 gc.mos \

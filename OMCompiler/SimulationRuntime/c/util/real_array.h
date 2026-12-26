@@ -160,6 +160,10 @@ extern void div_scalar_real_array(modelica_real a, const real_array *b, real_arr
 extern real_array div_alloc_scalar_real_array(modelica_real a, const real_array b);
 extern void pow_real_array_scalar(const real_array *a, modelica_real b, real_array *dest);
 extern real_array pow_alloc_real_array_scalar(const real_array a, const modelica_real b);
+extern void pow_scalar_real_array(modelica_real a, const real_array *b, real_array *dest);
+extern real_array pow_alloc_scalar_real_array(const modelica_real a, const real_array b);
+extern void pow_real_array(const real_array *a, const real_array *b, real_array *dest);
+extern real_array pow_alloc_real_array(const real_array a, const real_array b);
 
 extern void exp_real_array(const real_array *a, modelica_integer n, real_array *dest);
 extern real_array exp_alloc_real_array(const real_array a, modelica_integer b);
