@@ -54,6 +54,7 @@
 #include <QMessageBox>
 #include <QRegularExpression>
 #include <QTextDocumentFragment>
+#include <QScrollBar>
 #include <QDockWidget>
 
 /*!
@@ -728,6 +729,8 @@ PlainTextEdit::PlainTextEdit(BaseEditor *pBaseEditor)
   connect(this, &PlainTextEdit::blockCountChanged, this, &PlainTextEdit::updateLineNumberAreaWidth);
   connect(this, &PlainTextEdit::updateRequest, this, &PlainTextEdit::updateLineNumberArea);
   connect(this, &PlainTextEdit::cursorPositionChanged, this, &PlainTextEdit::updateHighlights);
+  connect(this, &PlainTextEdit::selectionChanged, this, &PlainTextEdit::updateHighlights);
+  connect(verticalScrollBar(), &QScrollBar::valueChanged, this, &PlainTextEdit::updateHighlights);
   connect(this, &PlainTextEdit::cursorPositionChanged, this, &PlainTextEdit::updateCursorPosition);
   connect(document(), &QTextDocument::contentsChange, mpBaseEditor, &BaseEditor::contentsHasChanged);
   OptionsDialog *pOptionsDialog = OptionsDialog::instance();
@@ -1176,6 +1179,30 @@ void PlainTextEdit::highlightCurrentLine()
 }
 
 /*!
+ * \brief PlainTextEdit::highlightOccurrences
+ * Highlights the visible occurrences of the selected word.
+ */
+void PlainTextEdit::highlightOccurrences()
+{
+  static const QRegularExpression wordExpression(QStringLiteral("\\A\\w+\\z"));
+  const QString word = textCursor().selectedText();
+  if (!wordExpression.match(word).hasMatch()) {
+    return;
+  }
+  QList<QTextEdit::ExtraSelection> selections = extraSelections();
+  QTextEdit::ExtraSelection selection;
+  selection.format.setBackground(Style::occurrenceHighlightColor());
+  const int end = cursorForPosition(viewport()->rect().bottomRight()).position();
+  const QTextDocument::FindFlags flags = QTextDocument::FindCaseSensitively | QTextDocument::FindWholeWords;
+  selection.cursor = document()->find(word, firstVisibleBlock().position(), flags);
+  while (!selection.cursor.isNull() && selection.cursor.selectionStart() <= end) {
+    selections.append(selection);
+    selection.cursor = document()->find(word, selection.cursor, flags);
+  }
+  setExtraSelections(selections);
+}
+
+/*!
  * \brief PlainTextEdit::highlightParentheses
  * Highlights the matching parentheses.
  */
@@ -1506,6 +1533,7 @@ void PlainTextEdit::updateHighlights()
   QList<QTextEdit::ExtraSelection> selections;
   setExtraSelections(selections);
   highlightCurrentLine();
+  highlightOccurrences();
   highlightParentheses();
 }
 
