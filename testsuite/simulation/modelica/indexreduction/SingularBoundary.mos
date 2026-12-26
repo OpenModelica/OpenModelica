@@ -1,0 +1,57 @@
+// name: SingularBoundary
+// keywords: structurally singular, error message
+// status: correct
+//
+// The flow is set at both ends of the pipe, so nothing determines the
+// pressure.
+//
+
+loadString("
+package SingularBoundary
+  connector F
+    Real p;
+    flow Real w;
+  end F;
+
+  model FlowSource
+    F f;
+    parameter Real w0 = 100;
+  equation
+    f.w = -w0;
+  end FlowSource;
+
+  model Pipe
+    F a;
+    F b;
+    parameter Real k = 2;
+  equation
+    a.w + b.w = 0;
+    a.p - b.p = k*a.w;
+  end Pipe;
+
+  model M
+    FlowSource source;
+    FlowSource sink(w0 = -100);
+    Pipe pipe;
+    Real x(start = 1, fixed = true);
+  equation
+    connect(source.f, pipe.a);
+    connect(pipe.b, sink.f);
+    der(x) = pipe.a.p;
+  end M;
+end SingularBoundary;
+"); getErrorString();
+translateModel(SingularBoundary.M); getErrorString();
+
+// Result:
+// true
+// ""
+// false
+// "[<interactive>:12:5-12:14:writable] Error: Found equation without time-dependent variables: source.w0 = -sink.w0
+// Error: Model is structurally singular, error found sorting equations
+//   6: 0.0 = (-sink.w0) - source.w0
+// for variables
+//   1: x:STATE(1,pipe.a.p)(start = 1.0 fixed = true )  type: Real
+// Error: Internal error Transformation Module PFPlusExt index Reduction Method Pantelides failed!
+// "
+// endResult

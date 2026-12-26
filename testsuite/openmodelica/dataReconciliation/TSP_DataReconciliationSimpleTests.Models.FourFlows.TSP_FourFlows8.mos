@@ -3106,7 +3106,10 @@ getErrorString();
 //   -singularPressureLoss4.Q.SeedF
 // ]
 //  might be structurally or numerically singular for variable staticDrum1.Cs_sur.Q.$pDERF.dummyVarF since U(2,2) = 0.0. It might be hard to solve. Compilation continues anyway.
-// Error: Internal error IndexReduction.pantelidesIndexReduction failed! Found empty set of continuous equations. Use -d=bltdump to get more information.
+// Error: Model is structurally singular, error found sorting equations
+//   3: 0.0 = singularPressureLoss1.Q - singularPressureLoss4.Q
+// for variables
+//   1: $res_F_1:VARIABLE()  type: Real
 // Error: Internal error Transformation Module PFPlusExt index Reduction Method Pantelides failed!
 // "
 // ""
