@@ -584,6 +584,9 @@ algorithm
         msgTokens := {AbsynUtil.pathString(path), version, requestedBy};
         Error.addMessage(Error.NOTIFY_LOAD_MODEL_DUE_TO_USES, msgTokens);
         System.loadModelCallBack(AbsynUtil.pathFirstIdent(path));
+        if listHead(versionsLst) <> "default" then
+          checkUsedVersion(path, versionsLst, requestedBy, pnew);
+        end if;
       end if;
     end if;
 
@@ -597,12 +600,11 @@ algorithm
   else
     pathStr := AbsynUtil.pathString(path);
     versions := stringDelimitList(versionsLst, ",");
-    msgTokens := {pathStr, versions, thisModelicaPath};
     if forceLoad then
-      Error.addMessage(Error.LOAD_MODEL_FAILED, msgTokens);
+      Error.addMessage(Error.LOAD_MODEL_FAILED, {pathStr, versions, thisModelicaPath});
       success := false;
     else
-      Error.addMessage(Error.NOTIFY_LOAD_MODEL_FAILED, msgTokens);
+      Error.addMessage(Error.USED_PACKAGE_NOT_LOADED, {pathStr, versions, requestedBy, thisModelicaPath});
     end if;
   end try;
 end loadModel1;
@@ -616,19 +618,14 @@ protected function checkModelLoaded
 algorithm
   loaded := matchcontinue (tpl, forceLoad, failNonLoad)
     local
-      Absyn.Class cdef;
       String str1,str2,requestOrigin;
-      Option<String> ostr2;
       Absyn.Path path;
-      list<String> withoutConversion,withConversion;
+      list<String> versions;
 
     case (_, true, _) then false;
-    case ((path,requestOrigin,str1::_,_), false, _)
+    case ((path,requestOrigin,versions as _::_,_), false, _)
       algorithm
-        cdef := ProgramUtil.getPathedClassInProgram(path,p);
-        ostr2 := AbsynUtil.getNamedAnnotationInClass(cdef,Absyn.IDENT("version"),Interactive.getAnnotationStringValueOrFail);
-        (withoutConversion,withConversion) := Interactive.getConversionAnnotation(cdef);
-        checkValidVersion(path,str1,ostr2,requestOrigin=requestOrigin,withConversion=withConversion,withoutConversion=withoutConversion);
+        checkUsedVersion(path, versions, requestOrigin, p);
       then true;
     case (_, _, NONE()) then false;
     case ((path,_,_,_), _, SOME(str2))
@@ -638,6 +635,25 @@ algorithm
       then false;
   end matchcontinue;
 end checkModelLoaded;
+
+protected function checkUsedVersion
+  "Reports if the version of a loaded package isn't the requested one. Fails if
+   the package is not in the program."
+  input Absyn.Path path;
+  input list<String> versions;
+  input String requestOrigin;
+  input Absyn.Program p;
+protected
+  Absyn.Class cdef;
+  Option<String> actual_version;
+  list<String> without_conversion, with_conversion;
+algorithm
+  cdef := ProgramUtil.getPathedClassInProgram(path, p);
+  actual_version := AbsynUtil.getNamedAnnotationInClass(cdef, Absyn.IDENT("version"), Interactive.getAnnotationStringValueOrFail);
+  (without_conversion, with_conversion) := Interactive.getConversionAnnotation(cdef);
+  checkValidVersion(path, listHead(versions), actual_version, requestOrigin = requestOrigin,
+    withConversion = with_conversion, withoutConversion = without_conversion);
+end checkUsedVersion;
 
 protected function checkValidVersion
   input Absyn.Path path;

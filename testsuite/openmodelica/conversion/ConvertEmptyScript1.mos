@@ -26,6 +26,7 @@ getErrorString();
 // true
 // "Notification: ConversionTestModel uses emptyconvlib 1.0.0, which is not available, but emptyconvlib 2.0.0 has a conversion from it. Use convertPackageToLibrary(ConversionTestModel, emptyconvlib, \"2.0.0\") to convert ConversionTestModel.
 // Notification: Automatically loaded package emptyconvlib 2.0.0 due to uses annotation from ConversionTestModel.
+// Warning: ConversionTestModel requested package emptyconvlib of version 1.0.0. emptyconvlib 2.0.0 is used instead which states that it is only compatible with a conversion script. Use convertPackageToLibrary(ConversionTestModel, emptyconvlib, \"2.0.0\") to run the conversion script or proceed with potential issues as a result.
 // "
 // true
 // ""

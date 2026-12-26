@@ -243,6 +243,7 @@ UnpatchedModelicaServices.mos \
 updateEquation1.mos \
 UsesAnnotation1.mos \
 UsesAnnotation2.mos \
+UsesAnnotation3.mos \
 UnreadErrors.mos \
 UsedLibraryError.mos \
 variables.mos \
