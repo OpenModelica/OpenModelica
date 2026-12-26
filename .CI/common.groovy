@@ -832,7 +832,9 @@ Map nightlyTarget(String name) {
     'linux64': [
       triple: '',
       toolchain: '',
-      configure: ['-DOM_OPENBLAS_ROOT=/opt/openblas/x86_64-unknown-linux-gnu', llvmKit],
+      // The expat and minizip of the build host have other paths on other distributions.
+      configure: ['-DOM_OPENBLAS_ROOT=/opt/openblas/x86_64-unknown-linux-gnu',
+                  '-DOM_USE_SYSTEM_EXPAT=OFF', '-DOM_USE_SYSTEM_MINIZIP=OFF', llvmKit],
       qt: ["-DCMAKE_PREFIX_PATH=${qtLinuxPrefix()}",
            '-DOM_OMEDIT_ANIMATION_QUICK3D=ON'],
       sccache: true,
