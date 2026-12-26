@@ -53,6 +53,7 @@ TESTFILES = \
 	Record4.mo \
 	Record5.mo \
 	Record6.mo \
+	Record7.mo \
 	Scalarize1.mo \
 	Scalarize2.mo \
 	Scalarize3.mo \
