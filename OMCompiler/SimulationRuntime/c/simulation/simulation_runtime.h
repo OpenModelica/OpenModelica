@@ -27,7 +27,7 @@
 
 /*! \file simulation_runtime.h
  *
- *  This file is a C++ header file for the simulation runtime. It contains
+ *  This file is the header file of the simulation runtime. It contains
  *  solver functions and other simulation runtime specific functions
  */
 
@@ -72,6 +72,7 @@ extern void printSimulationStepSize(double in_stepSize, double time);
 
 extern void communicateStatus(const char *phase, double completionPercent, double currentTime, double currentStepSize);
 extern void communicateMsg(char id, unsigned int size, const char *data);
+extern void closeCommunicationPort(void);
 
 /**
  * @brief Parses the commandline (program options) and sets some

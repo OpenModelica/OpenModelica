@@ -1324,7 +1324,7 @@ pub fn sparse_thresholds(f: &SimFlags) -> SparseThresholds {
     }
 }
 
-/// C's `simulation_runtime.cpp` startup notices for the flags that move a solver
+/// C's `simulation_runtime.c` startup notices for the flags that move a solver
 /// constant, in its order. Rendered by the caller, which owns the run's log.
 pub fn notices(f: &SimFlags) -> Vec<(crate::omclog::LogType, String)> {
     let g = |v: f64| crate::format_g(v, 6);
@@ -1641,7 +1641,7 @@ fn int(flag: &str, v: &str) -> Result<i32, String> {
     v.parse().map_err(|_| format!("-{flag} needs an integer"))
 }
 
-/// C's `setLogTimeWindow` (`simulation_runtime.cpp`), messages included.
+/// C's `setLogTimeWindow` (`simulation_runtime.c`), messages included.
 fn lv_time_window(v: &str) -> Result<(f64, f64), String> {
     let bad = || format!("Simulation flag lv_time expects two real numbers, separated by a commas. Got: {v}");
     let (a, b) = v.split_once(',').ok_or_else(bad)?;

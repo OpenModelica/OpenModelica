@@ -2036,7 +2036,7 @@ fn reconcile_boundary_conditions(
 // ───────────────────────────── entry points ─────────────────────────────
 
 /// Run whichever `-reconcile*` procedure the flags select, C's three blocks in
-/// `simulation_runtime.cpp`. Returns the log lines C prints around them (already
+/// `simulation_runtime.c`. Returns the log lines C prints around them (already
 /// rendered, for the caller to place after the run's success line) and whether the
 /// procedure would have `exit(1)`ed.
 pub fn reconcile(e: &mut dyn SimEngine, model: &SimMeta, sim_data: u32) -> (String, Result<()>) {

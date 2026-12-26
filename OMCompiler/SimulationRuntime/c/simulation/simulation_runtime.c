@@ -27,44 +27,38 @@
 
 #include "util/omc_msvc.h"
 
+#ifndef NO_INTERACTIVE_DEPENDENCY
+  #if defined(__MINGW32__) || defined(_MSC_VER)
+    #include <winsock2.h>
+  #else
+    #include <netinet/in.h>
+    #include <sys/socket.h>
+    #include <unistd.h>
+    typedef int SOCKET;
+    #define INVALID_SOCKET (-1)
+    #define closesocket close
+  #endif
+#endif
+
+#include <errno.h>
+#include <float.h>
+#include <limits.h>
+#include <math.h>
 #include <setjmp.h>
-#include <string>
-#include <iostream>
-#include <sstream>
-#include <climits>
-#include <limits>
-#include <list>
-#include <cmath>
-#include <iomanip>
-#include <ctime>
-#include <cstdio>
-#include <cstring>
-#include <cassert>
 #include <signal.h>
-#include <fstream>
 #include <stdarg.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
 
 #ifndef _MSC_VER
   #include <regex.h>
 #endif
 
-/* For CommandLineToArgvW. */
-#if defined(__MINGW32__) || defined(_MSC_VER)
-#include <windows.h>
-#include <shellapi.h>
-#endif
-
-/* ppriv - NO_INTERACTIVE_DEPENDENCY - for simpler debugging in Visual Studio
- *
- */
-#ifndef NO_INTERACTIVE_DEPENDENCY
-  #include "socket.h"
-  extern Socket sim_communication_port;
-#endif
-
 #include "util/omc_error.h"
 #include "util/omc_file.h"
 #include "util/omc_numbers.h"
+#include "util/omc_str_utils.h"
 #include "util/omc_strdup.h"
 #include "simulation_data.h"
 #include "openmodelica_func.h"
@@ -90,22 +84,81 @@
 #include "simulation/solver/dae_mode.h"
 #include "dataReconciliation/dataReconciliation.h"
 
-using namespace std;
-
 #ifndef NO_INTERACTIVE_DEPENDENCY
-  Socket sim_communication_port;
-  static int sim_communication_port_open = 0;
-  static int isXMLTCP=0;
+  static SOCKET communicationSocket = INVALID_SOCKET;
+  static int isXMLTCP = 0;
 #endif
-
-extern "C" {
 
 int sim_noemit = 0;           /* Flag for not emitting data */
 
-const std::string *init_method = NULL; /* method for  initialization. */
+static int callSolver(DATA* simData, threadData_t *threadData, const char *init_initMethod, const char *init_file,
+      double init_time, const char *outputVariablesAtEnd, int cpuTime, const char *argv_0);
 
-static int callSolver(DATA* simData, threadData_t *threadData, string init_initMethod, string init_file,
-      double init_time, string outputVariablesAtEnd, int cpuTime, const char *argv_0);
+#ifndef NO_INTERACTIVE_DEPENDENCY
+static const char* socketErrorString(void)
+{
+#if defined(__MINGW32__) || defined(_MSC_VER)
+  static char msg[32];
+  snprintf(msg, sizeof(msg), "Winsock error %d", WSAGetLastError());
+  return msg;
+#else
+  return strerror(errno);
+#endif
+}
+
+/* Connect to the port of -port on this computer, where e.g. OMEdit listens. */
+static void openCommunicationPort(int port)
+{
+  struct sockaddr_in addr;
+#if defined(__MINGW32__) || defined(_MSC_VER)
+  WSADATA wsaData;
+  if (WSAStartup(MAKEWORD(1, 1), &wsaData) != 0) {
+    fprintf(stderr, "Failed to start the windows sockets!\n");
+    EXIT(1);
+  }
+#endif
+
+  communicationSocket = socket(AF_INET, SOCK_STREAM, 0);
+  if (communicationSocket == INVALID_SOCKET) {
+    fprintf(stderr, "Failed to create TCP socket: %s\n", socketErrorString());
+    EXIT(1);
+  }
+
+  memset(&addr, 0, sizeof(addr));
+  addr.sin_family = AF_INET;
+  addr.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
+  addr.sin_port = htons((unsigned short) port);
+  if (connect(communicationSocket, (struct sockaddr*) &addr, sizeof(addr)) != 0) {
+    fprintf(stderr, "Failed to connect to 127.0.0.1 on port %d: %s\n", port, socketErrorString());
+    closeCommunicationPort();
+  }
+}
+
+static void sendToCommunicationPort(const char *msg, size_t size)
+{
+  if (communicationSocket != INVALID_SOCKET) {
+    send(communicationSocket, msg, (int) size, 0);
+  }
+}
+#endif
+
+void closeCommunicationPort(void)
+{
+#ifndef NO_INTERACTIVE_DEPENDENCY
+  if (communicationSocket != INVALID_SOCKET) {
+    closesocket(communicationSocket);
+    communicationSocket = INVALID_SOCKET;
+#if defined(__MINGW32__) || defined(_MSC_VER)
+    WSACleanup();
+#endif
+  }
+#endif
+}
+
+static int isFlag(const char *flag, size_t length, const char *name)
+{
+  return strlen(name) == length && 0 == memcmp(flag, name, length);
+}
 
 /*! \fn void setGlobalVerboseLevel(int argc, char**argv)
  *
@@ -115,8 +168,7 @@ static int callSolver(DATA* simData, threadData_t *threadData, string init_initM
  */
 void setGlobalVerboseLevel(int argc, char**argv)
 {
-  const char *cflags = omc_flagValue[FLAG_LV];
-  const string *flags = cflags ? new string(cflags) : NULL;
+  const char *flags = omc_flagValue[FLAG_LV];
   int i;
 
   if(omc_flag[FLAG_W])
@@ -135,40 +187,32 @@ void setGlobalVerboseLevel(int argc, char**argv)
   omc_useStream[OMC_LOG_STDOUT] = 1;
   omc_useStream[OMC_LOG_ASSERT] = 1;
 
-  if(flags->find("LOG_ALL", 0) != string::npos)
+  if(strstr(flags, "LOG_ALL") != NULL)
   {
     for(i=1; i<OMC_SIM_LOG_MAX; ++i)
       omc_useStream[i] = 1;
   }
   else
   {
-    string flagList = *flags;
-    string flag;
-    mmc_uint_t pos;
+    const char *flag;
+    const char *end;
 
-    do
+    for(flag=flags; flag!=NULL; flag = end ? end+1 : NULL)
     {
       int error = 1;
-      pos = flagList.find(",", 0);
-      if(pos != string::npos)
-      {
-        flag = flagList.substr(0, pos);
-        flagList = flagList.substr(pos+1);
-      }
-      else
-      {
-        flag = flagList;
-      }
+      size_t length;
+      end = strchr(flag, ',');
+      length = end ? (size_t) (end - flag) : strlen(flag);
 
       for(i=firstOMCErrorStream; i<OMC_SIM_LOG_MAX; ++i)
       {
-        if(flag == string(OMC_LOG_STREAM_NAME[i]))
+        if(isFlag(flag, length, OMC_LOG_STREAM_NAME[i]))
         {
           omc_useStream[i] = 1;
           error = 0;
           break;
         }
-        else if(flag == string("-") + string(OMC_LOG_STREAM_NAME[i]))
+        else if(*flag == '-' && isFlag(flag+1, length-1, OMC_LOG_STREAM_NAME[i]))
         {
           omc_useStream[i] = 0;
           error = 0;
@@ -182,10 +226,10 @@ void setGlobalVerboseLevel(int argc, char**argv)
         for(i=firstOMCErrorStream; i<OMC_SIM_LOG_MAX; ++i)
           warningStreamPrint(OMC_LOG_STDOUT, 0, "%-18s [%s]", OMC_LOG_STREAM_NAME[i], OMC_LOG_STREAM_DESC[i]);
         messageCloseWarning(OMC_LOG_STDOUT);
-        raiseStreamPrint(NULL,"unrecognized option -lv %s", flags->c_str());
+        raiseStreamPrint(NULL,"unrecognized option -lv %s", flags);
         return;
       }
-    }while(pos != string::npos);
+    }
   }
 
   /* print OMC_LOG_GBODE if OMC_LOG_GBODE_V if active */
@@ -239,8 +283,6 @@ void setGlobalVerboseLevel(int argc, char**argv)
   /* print OMC_LOG_DSS if OMC_LOG_DSS_JAC if active */
   if(omc_useStream[OMC_LOG_DSS_JAC])
     omc_useStream[OMC_LOG_DSS] = 1;
-
-  delete flags;
 }
 
 
@@ -252,7 +294,6 @@ void setGlobalVerboseLevel(int argc, char**argv)
 void setGlobalLoggingTime(SIMULATION_INFO *simulationInfo)
 {
   const char *flagStr = omc_flagValue[FLAG_LV_TIME];
-  const string *flags = flagStr ? new string(flagStr) : NULL;
   char *endptr;
   const char *secondPart;
   double loggingStartTime, loggingStopTime;
@@ -351,16 +392,20 @@ static int getFlagInt(enum _FLAG flag, int res)
   return (int) val;
 }
 
-extern "C++" {
+/* The variables of each type have their own struct, all with info and filterOutput. */
 #ifndef _MSC_VER
-template <typename Var, typename Alias>
-static void filterByName(regex_t *re, Var *vars, mmc_sint_t nVars, Alias *aliases, mmc_sint_t nAliases)
+#define FILTER_BY_NAME(re, vars, nVars, aliases, nAliases) \
+  do { \
+    for (mmc_sint_t i = 0; i < (nVars); i++) { \
+      if (!(vars)[i].filterOutput) { \
+        (vars)[i].filterOutput = regexec((re), (vars)[i].info.name, 0, NULL, 0) != 0; \
+      } \
+    } \
+    filterAliasesByName((re), (aliases), (nAliases)); \
+  } while (0)
+
+static void filterAliasesByName(const regex_t *re, DATA_ALIAS *aliases, mmc_sint_t nAliases)
 {
-  for (mmc_sint_t i = 0; i < nVars; i++) {
-    if (!vars[i].filterOutput) {
-      vars[i].filterOutput = regexec(re, vars[i].info.name, 0, NULL, 0) != 0;
-    }
-  }
   for (mmc_sint_t i = 0; i < nAliases; i++) {
     if (!aliases[i].filterOutput && aliases[i].aliasType != ALIAS_TYPE_TIME) {
       aliases[i].filterOutput = regexec(re, aliases[i].info.name, 0, NULL, 0) != 0;
@@ -370,21 +415,19 @@ static void filterByName(regex_t *re, Var *vars, mmc_sint_t nVars, Alias *aliase
 #endif
 
 /* A kept alias needs its target in the result file, also a protected one. */
-template <typename Var, typename Alias>
-static void keepAliasTargets(Var *vars, Var *parameters, const Alias *aliases, mmc_sint_t nAliases, int keepParameters)
-{
-  for (mmc_sint_t i = 0; i < nAliases; i++) {
-    if (aliases[i].filterOutput) {
-      continue;
-    }
-    if (aliases[i].aliasType == ALIAS_TYPE_VARIABLE) {
-      vars[aliases[i].nameID].filterOutput = 0;
-    } else if (aliases[i].aliasType == ALIAS_TYPE_PARAMETER && keepParameters) {
-      parameters[aliases[i].nameID].filterOutput = 0;
-    }
-  }
-}
-}
+#define KEEP_ALIAS_TARGETS(vars, parameters, aliases, nAliases, keepParameters) \
+  do { \
+    for (mmc_sint_t i = 0; i < (nAliases); i++) { \
+      if ((aliases)[i].filterOutput) { \
+        continue; \
+      } \
+      if ((aliases)[i].aliasType == ALIAS_TYPE_VARIABLE) { \
+        (vars)[(aliases)[i].nameID].filterOutput = 0; \
+      } else if ((aliases)[i].aliasType == ALIAS_TYPE_PARAMETER && (keepParameters)) { \
+        (parameters)[(aliases)[i].nameID].filterOutput = 0; \
+      } \
+    } \
+  } while (0)
 
 /**
  * @brief Mark variables that should be filterd from result file.
@@ -402,25 +445,28 @@ void initializeOutputFilter(MODEL_DATA *modelData, const char *variableFilter, i
 #ifndef _MSC_VER
   if (0 != strcmp(variableFilter, ".*")) {
     regex_t myregex;
-    string filter = "^(" + string(variableFilter) + ")$";
-    int rc = regcomp(&myregex, filter.c_str(), REG_EXTENDED);
+    const char *filter;
+    int rc;
+    GC_asprintf(&filter, "^(%s)$", variableFilter);
+    rc = regcomp(&myregex, filter, REG_EXTENDED);
     if (rc) {
       char err_buf[2048] = {0};
       regerror(rc, &myregex, err_buf, 2048);
-      std::cerr << "Failed to compile regular expression: " << filter << " with error: " << err_buf << ". Defaulting to outputting all variables." << std::endl;
+      fprintf(stderr, "Failed to compile regular expression: %s with error: %s. Defaulting to outputting all variables.\n", filter, err_buf);
     } else {
-      filterByName(&myregex, m->realVarsData, m->nVariablesRealArray, m->realAlias, m->nAliasRealArray);
-      filterByName(&myregex, m->integerVarsData, m->nVariablesIntegerArray, m->integerAlias, m->nAliasIntegerArray);
-      filterByName(&myregex, m->booleanVarsData, m->nVariablesBooleanArray, m->booleanAlias, m->nAliasBooleanArray);
-      filterByName(&myregex, m->stringVarsData, m->nVariablesStringArray, m->stringAlias, m->nAliasStringArray);
+      FILTER_BY_NAME(&myregex, m->realVarsData, m->nVariablesRealArray, m->realAlias, m->nAliasRealArray);
+      FILTER_BY_NAME(&myregex, m->integerVarsData, m->nVariablesIntegerArray, m->integerAlias, m->nAliasIntegerArray);
+      FILTER_BY_NAME(&myregex, m->booleanVarsData, m->nVariablesBooleanArray, m->booleanAlias, m->nAliasBooleanArray);
+      FILTER_BY_NAME(&myregex, m->stringVarsData, m->nVariablesStringArray, m->stringAlias, m->nAliasStringArray);
       regfree(&myregex);
     }
+    omc_rc_release((void*) filter);
   }
 #endif
-  keepAliasTargets(m->realVarsData, m->realParameterData, m->realAlias, m->nAliasRealArray, resultFormatHasCheapAliasesAndParameters);
-  keepAliasTargets(m->integerVarsData, m->integerParameterData, m->integerAlias, m->nAliasIntegerArray, resultFormatHasCheapAliasesAndParameters);
-  keepAliasTargets(m->booleanVarsData, m->booleanParameterData, m->booleanAlias, m->nAliasBooleanArray, resultFormatHasCheapAliasesAndParameters);
-  keepAliasTargets(m->stringVarsData, m->stringParameterData, m->stringAlias, m->nAliasStringArray, resultFormatHasCheapAliasesAndParameters);
+  KEEP_ALIAS_TARGETS(m->realVarsData, m->realParameterData, m->realAlias, m->nAliasRealArray, resultFormatHasCheapAliasesAndParameters);
+  KEEP_ALIAS_TARGETS(m->integerVarsData, m->integerParameterData, m->integerAlias, m->nAliasIntegerArray, resultFormatHasCheapAliasesAndParameters);
+  KEEP_ALIAS_TARGETS(m->booleanVarsData, m->booleanParameterData, m->booleanAlias, m->nAliasBooleanArray, resultFormatHasCheapAliasesAndParameters);
+  KEEP_ALIAS_TARGETS(m->stringVarsData, m->stringParameterData, m->stringAlias, m->nAliasStringArray, resultFormatHasCheapAliasesAndParameters);
 }
 
 /**
@@ -454,7 +500,7 @@ int startNonInteractiveSimulation(int argc, char**argv, DATA* data, threadData_t
   }
 
   /* calc numStep */
-  data->simulationInfo->numSteps = static_cast<modelica_integer>(round((data->simulationInfo->stopTime - data->simulationInfo->startTime)/data->simulationInfo->stepSize));
+  data->simulationInfo->numSteps = (modelica_integer) round((data->simulationInfo->stopTime - data->simulationInfo->startTime)/data->simulationInfo->stepSize);
   infoStreamPrint(OMC_LOG_SOLVER, 0, "numberOfIntervals = %ld", (long) data->simulationInfo->numSteps);
 
   { /* Setup the clock */
@@ -480,7 +526,6 @@ int startNonInteractiveSimulation(int argc, char**argv, DATA* data, threadData_t
     rt_tick(SIM_TIMER_INFO_XML);
     modelInfoInit(&data->modelData->modelDataXml);
     rt_accumulate(SIM_TIMER_INFO_XML);
-    //std::cerr << "ModelData with " << data->modelData->modelDataXml.nFunctions << " functions and " << data->modelData->modelDataXml.nEquations << " equations and " << data->modelData->modelDataXml.nProfileBlocks << " profileBlocks\n" << std::endl;
     rt_init(SIM_TIMER_FIRST_FUNCTION + data->modelData->modelDataXml.nFunctions + data->modelData->modelDataXml.nEquations + data->modelData->modelDataXml.nProfileBlocks + 4 /* sentinel */);
     rt_measure_overhead(SIM_TIMER_TOTAL);
     rt_clear(SIM_TIMER_TOTAL);
@@ -527,64 +572,51 @@ int startNonInteractiveSimulation(int argc, char**argv, DATA* data, threadData_t
   }
 
   // Create a result file
-  const char *result_file = omc_flagValue[FLAG_R];
-  string result_file_cstr;
-  if (result_file) {
-    data->modelData->resultFileName = GC_strdup(result_file);
-  } else if (omc_flag[FLAG_OUTPUT_PATH]) { /* read the output path from the command line (if any) */
-    if (0 > GC_asprintf(&result_file, "%s/%s_res.%s", omc_flagValue[FLAG_OUTPUT_PATH], data->modelData->modelFilePrefix, data->simulationInfo->outputFormat)) {
+  if (omc_flagValue[FLAG_R]) {
+    data->modelData->resultFileName = GC_strdup(omc_flagValue[FLAG_R]);
+  } else {
+    const char *result_file;
+    int length;
+    if (omc_flag[FLAG_OUTPUT_PATH]) { /* read the output path from the command line (if any) */
+      length = GC_asprintf(&result_file, "%s/%s_res.%s", omc_flagValue[FLAG_OUTPUT_PATH], data->modelData->modelFilePrefix, data->simulationInfo->outputFormat);
+    } else {
+      length = GC_asprintf(&result_file, "%s_res.%s", data->modelData->modelFilePrefix, data->simulationInfo->outputFormat);
+    }
+    if (length < 0) {
       raiseStreamPrint(NULL, "simulation_runtime.c: Error: can not allocate memory.");
       return -1;
     }
-    data->modelData->resultFileName = GC_strdup(result_file);
-    omc_rc_release((void*) result_file);
-  } else {
-    result_file_cstr = string(data->modelData->modelFilePrefix) + string("_res.") + data->simulationInfo->outputFormat;
-    data->modelData->resultFileName = GC_strdup(result_file_cstr.c_str());
+    data->modelData->resultFileName = (char*) result_file;
   }
 
   data->modelData->resourcesDir = NULL;
 
-  string init_initMethod = "";
-  string init_file = "";
-  string init_time_string = "";
+  const char *init_initMethod = "";
+  const char *init_file = "";
+  const char *init_file_in_path = NULL;
   double init_time = 0.0;
-  string outputVariablesAtEnd = "";
+  const char *outputVariablesAtEnd = NULL;
   int cpuTime = omc_flag[FLAG_CPU];
 
   if(omc_flag[FLAG_IIM]) {
     init_initMethod = omc_flagValue[FLAG_IIM];
   }
   if(omc_flag[FLAG_IIF]) {
-    if (omc_flag[FLAG_INPUT_PATH]) {
-      const char *tmp_filename;
-
-      if (omc_file_exists(omc_flagValue[FLAG_IIF])) {
-        if (0 > GC_asprintf(&tmp_filename, "%s", omc_flagValue[FLAG_IIF] )) {
-          raiseStreamPrint(NULL, "simulation_runtime.cpp: Error: can not allocate memory.");
-          return -1;
-        }
+    init_file = omc_flagValue[FLAG_IIF];
+    if (omc_flag[FLAG_INPUT_PATH] && !omc_file_exists(init_file)) {
+      if (0 > GC_asprintf(&init_file_in_path, "%s/%s", omc_flagValue[FLAG_INPUT_PATH], omc_flagValue[FLAG_IIF])) {
+        raiseStreamPrint(NULL, "simulation_runtime.c: Error: can not allocate memory.");
+        return -1;
       }
-      else {
-        if (0 > GC_asprintf(&tmp_filename, "%s/%s", omc_flagValue[FLAG_INPUT_PATH], omc_flagValue[FLAG_IIF])) {
-          raiseStreamPrint(NULL, "simulation_runtime.cpp: Error: can not allocate memory.");
-          return -1;
-        }
-      }
-      init_file = tmp_filename;
-      omc_rc_release((void*) tmp_filename);
+      init_file = init_file_in_path;
     }
-    else {
-      init_file = omc_flagValue[FLAG_IIF];
-    }
-    if (!omc_file_exists(init_file.c_str())) {
-      raiseStreamPrint(NULL, "Initialization file \"%s\" doesn't exist.", init_file.c_str());
+    if (!omc_file_exists(init_file)) {
+      raiseStreamPrint(NULL, "Initialization file \"%s\" doesn't exist.", init_file);
       return -1;
     }
   }
   if(omc_flag[FLAG_IIT]) {
-    init_time_string = omc_flagValue[FLAG_IIT];
-    init_time = atof(init_time_string.c_str());
+    init_time = atof(omc_flagValue[FLAG_IIT]);
   }
   if(omc_flag[FLAG_ILS]) {
     init_lambda_steps = atoi(omc_flagValue[FLAG_ILS]);
@@ -614,6 +646,9 @@ int startNonInteractiveSimulation(int argc, char**argv, DATA* data, threadData_t
   }
 
   retVal = callSolver(data, threadData, init_initMethod, init_file, init_time, outputVariablesAtEnd, cpuTime, argv[0]);
+  if (init_file_in_path) {
+    omc_rc_release((void*) init_file_in_path);
+  }
 
   /* Check if logging should be disabled */
   if (data->simulationInfo->useLoggingTime == 1) {
@@ -659,19 +694,23 @@ int startNonInteractiveSimulation(int argc, char**argv, DATA* data, threadData_t
    * So before doing the profiling reset the measure_time_flag to measure_time_flag_previous state.
    */
   measure_time_flag = measure_time_flag_previous;
-  string output_path = "";
   if (0 == retVal && measure_time_flag) {
-    if (omc_flag[FLAG_OUTPUT_PATH]) { /* read the output path from the command line (if any) */
-      output_path = string(omc_flagValue[FLAG_OUTPUT_PATH]) + string("/");
-    }
-    const string jsonInfo = string(data->modelData->modelFilePrefix) + "_prof.json";
-    const string modelInfo = string(data->modelData->modelFilePrefix) + "_prof.xml";
-    const string plotFile = string(data->modelData->modelFilePrefix) + "_prof.plt";
+    const char *prefix = data->modelData->modelFilePrefix;
+    const char *plotFormat = omc_flagValue[FLAG_MEASURETIMEPLOTFORMAT];
+    const char *output_path, *jsonInfo, *modelInfo, *plotFile;
+    /* read the output path from the command line (if any) */
+    GC_asprintf(&output_path, "%s%s", omc_flag[FLAG_OUTPUT_PATH] ? omc_flagValue[FLAG_OUTPUT_PATH] : "", omc_flag[FLAG_OUTPUT_PATH] ? "/" : "");
+    GC_asprintf(&jsonInfo, "%s_prof.json", prefix);
+    GC_asprintf(&modelInfo, "%s_prof.xml", prefix);
+    GC_asprintf(&plotFile, "%s_prof.plt", prefix);
     rt_accumulate(SIM_TIMER_TOTAL);
-    const char* plotFormat = omc_flagValue[FLAG_MEASURETIMEPLOTFORMAT];
-    retVal = printModelInfo(data, threadData, output_path.c_str(), modelInfo.c_str(), plotFile.c_str(), plotFormat ? plotFormat : "svg",
+    retVal = printModelInfo(data, threadData, output_path, modelInfo, plotFile, plotFormat ? plotFormat : "svg",
         data->simulationInfo->solverMethod, data->simulationInfo->outputFormat, data->modelData->resultFileName) && retVal;
-    retVal = printModelInfoJSON(data, threadData, output_path.c_str(), jsonInfo.c_str(), data->modelData->resultFileName) && retVal;
+    retVal = printModelInfoJSON(data, threadData, output_path, jsonInfo, data->modelData->resultFileName) && retVal;
+    omc_rc_release((void*) output_path);
+    omc_rc_release((void*) jsonInfo);
+    omc_rc_release((void*) modelInfo);
+    omc_rc_release((void*) plotFile);
   }
 
   return retVal;
@@ -712,7 +751,7 @@ int initializeResultData(DATA* simData, threadData_t *threadData, int cpuTime)
     sim_result.free = ia_free;
 #endif
   } else {
-    cerr << "Unknown output format: " << simData->simulationInfo->outputFormat << endl;
+    fprintf(stderr, "Unknown output format: %s\n", simData->simulationInfo->outputFormat);
     return 1;
   }
   initializeOutputFilter(simData->modelData, simData->simulationInfo->variableFilter, resultFormatHasCheapAliasesAndParameters);
@@ -768,11 +807,11 @@ static modelica_boolean noStatesPresent(DATA* data)
  */
 static enum SOLVER_METHOD readSolverMethod(const char* method, threadData_t *threadData)
 {
-  if (std::string("") == method) {
+  if ('\0' == *method) {
     return S_AUTO;
   }
   for (int i = 1; i < S_MAX; ++i) {
-    if (std::string(SOLVER_METHOD_NAME[i]) == method) {
+    if (0 == strcmp(SOLVER_METHOD_NAME[i], method)) {
       return (enum SOLVER_METHOD) i;
     }
   }
@@ -819,12 +858,12 @@ static enum SOLVER_METHOD resolveAutoSolver(DATA* data, enum SOLVER_METHOD solve
  * "euler" calls an Euler solver
  * "rungekutta" and other shorthands call GBODE, see resolveGbodeShorthand
  */
-static int callSolver(DATA* simData, threadData_t *threadData, string init_initMethod, string init_file,
-      double init_time, string outputVariablesAtEnd, int cpuTime, const char *argv_0)
+static int callSolver(DATA* simData, threadData_t *threadData, const char *init_initMethod, const char *init_file,
+      double init_time, const char *outputVariablesAtEnd, int cpuTime, const char *argv_0)
 {
   int retVal = -1;
   enum SOLVER_METHOD solverID = S_UNKNOWN;
-  const char* outVars = (outputVariablesAtEnd.size() == 0) ? NULL : outputVariablesAtEnd.c_str();
+  const char* outVars = (outputVariablesAtEnd && *outputVariablesAtEnd) ? outputVariablesAtEnd : NULL;
 
   if (initializeResultData(simData, threadData, cpuTime)) {
     return -1;
@@ -859,7 +898,7 @@ static int callSolver(DATA* simData, threadData_t *threadData, string init_initM
 
   if (solverID != S_UNKNOWN && !OMC_ERROR_RAISED()) {
     infoStreamPrint(OMC_LOG_SOLVER, 0, "recognized solver: %s", SOLVER_METHOD_NAME[solverID]);
-    retVal = solver_main(simData, threadData, init_initMethod.c_str(), init_file.c_str(), init_time, solverID, outVars, argv_0);
+    retVal = solver_main(simData, threadData, init_initMethod, init_file, init_time, solverID, outVars, argv_0);
   }
 
   OMC_CATCH_INTERNAL(mmc_jumper)
@@ -970,19 +1009,14 @@ int initRuntimeAndSimulation(int argc, char**argv, DATA *data, threadData_t *thr
 
 #ifndef NO_INTERACTIVE_DEPENDENCY
   if(omc_flag[FLAG_PORT]) {
-    std::istringstream stream(omc_flagValue[FLAG_PORT]);
-    int port;
-    stream >> port;
-    sim_communication_port_open = 1;
-    sim_communication_port_open &= sim_communication_port.create();
-    sim_communication_port_open &= sim_communication_port.connect("127.0.0.1", port);
+    openCommunicationPort(atoi(omc_flagValue[FLAG_PORT]));
   }
 #endif
 
   int logFormatResult = setLogFormat(argc, argv);
 
 #ifndef NO_INTERACTIVE_DEPENDENCY
-  if (isXMLTCP && !sim_communication_port_open) {
+  if (isXMLTCP && communicationSocket == INVALID_SOCKET) {
     errorStreamPrint(OMC_LOG_STDOUT, 0, "xmltcp log format requires a TCP-port to be passed (and successfully open)");
     EXIT(1);
   }
@@ -1012,10 +1046,10 @@ int initRuntimeAndSimulation(int argc, char**argv, DATA *data, threadData_t *thr
 
   if(omc_flag[FLAG_HELP])
   {
-    std::string option = omc_flagValue[FLAG_HELP];
+    const char *option = omc_flagValue[FLAG_HELP];
     for(i=1; i<FLAG_MAX; ++i)
     {
-      if(option == std::string(FLAG_NAME[i]))
+      if(0 == strcmp(option, FLAG_NAME[i]))
       {
         int j;
 
@@ -1099,7 +1133,7 @@ int initRuntimeAndSimulation(int argc, char**argv, DATA *data, threadData_t *thr
       }
     }
 
-    warningStreamPrint(OMC_LOG_STDOUT, 0, "invalid command line option: -help=%s", option.c_str());
+    warningStreamPrint(OMC_LOG_STDOUT, 0, "invalid command line option: -help=%s", option);
     warningStreamPrint(OMC_LOG_STDOUT, 0, "use %s -help for a list of all command-line flags", argv[0]);
     EXIT(1);
   }
@@ -1134,7 +1168,7 @@ int initRuntimeAndSimulation(int argc, char**argv, DATA *data, threadData_t *thr
   initializeDataStruc(data, threadData);
   if(!data)
   {
-    std::cerr << "Error: Could not initialize the global data structure file" << std::endl;
+    fprintf(stderr, "Error: Could not initialize the global data structure file\n");
     EXIT(1);
   }
 
@@ -1319,15 +1353,15 @@ void SimulationRuntime_printStatus(int sig)
 void communicateMsg(char id, unsigned int size, const char *data)
 {
 #ifndef NO_INTERACTIVE_DEPENDENCY
-  if(sim_communication_port_open)
+  if(communicationSocket != INVALID_SOCKET)
   {
-    int msgSize = sizeof(char) + sizeof(unsigned int) + size;
-    char* msg = new char[msgSize];
+    size_t msgSize = sizeof(char) + sizeof(unsigned int) + size;
+    char* msg = (char*) mmc_check_out_of_memory(malloc(msgSize));
     memcpy(msg+0, &id, sizeof(char));
     memcpy(msg+sizeof(char), &size, sizeof(unsigned int));
     memcpy(msg+sizeof(char)+sizeof(unsigned int), data, size);
-    sim_communication_port.sendBytes(msg, msgSize);
-    delete[] msg;
+    sendToCommunicationPort(msg, msgSize);
+    free(msg);
   }
 #endif
 }
@@ -1386,12 +1420,7 @@ int _main_SimulationRuntime(int argc, char**argv, DATA *data, threadData_t *thre
   deInitializeDataStruc(data);
   fflush(NULL);
 
-#ifndef NO_INTERACTIVE_DEPENDENCY
-  if(sim_communication_port_open)
-  {
-    sim_communication_port.close();
-  }
-#endif
+  closeCommunicationPort();
 
   return retVal;
 }
@@ -1425,56 +1454,76 @@ const char* prettyPrintNanoSec(int64_t ns, int *v)
 #endif
 
 #ifndef NO_INTERACTIVE_DEPENDENCY
-static std::stringstream xmlTcpStream;
+static char *xmlTcpText = NULL;
+static size_t xmlTcpLength = 0;
+static size_t xmlTcpCapacity = 0;
 static int numOpenTags=0;
 
-static void printEscapedXMLTCP(std::stringstream *s, const char *msg)
+static void appendXMLTCP(const char *text)
+{
+  size_t length = strlen(text);
+  if (xmlTcpLength + length > xmlTcpCapacity) {
+    xmlTcpCapacity = 2*(xmlTcpLength + length);
+    xmlTcpText = (char*) mmc_check_out_of_memory(realloc(xmlTcpText, xmlTcpCapacity));
+  }
+  memcpy(xmlTcpText + xmlTcpLength, text, length);
+  xmlTcpLength += length;
+}
+
+static void appendEscapedXMLTCP(const char *msg)
 {
   while (*msg) {
     if (*msg == '&') {
-      *s << "&amp;";
+      appendXMLTCP("&amp;");
     } else if (*msg == '<') {
-      *s << "&lt;";
+      appendXMLTCP("&lt;");
     } else if (*msg == '>') {
-      *s << "&gt;";
+      appendXMLTCP("&gt;");
     } else if (*msg == '"') {
-      *s << "&quot;";
+      appendXMLTCP("&quot;");
     } else {
-      *s << *msg;
+      const char text[2] = {*msg, '\0'};
+      appendXMLTCP(text);
     }
     msg++;
   }
 }
 
-static inline void sendXMLTCPIfClosed()
+static void sendXMLTCPIfClosed(void)
 {
   if (numOpenTags==0) {
-    sim_communication_port.send(xmlTcpStream.str());
-    xmlTcpStream.str("");
+    sendToCommunicationPort(xmlTcpText, xmlTcpLength);
+    xmlTcpLength = 0;
   }
 }
 
 static void messageXMLTCP(int type, int stream, FILE_INFO info, int indentNext, char *msg, int subline, const int *indexes)
 {
   numOpenTags++;
-  xmlTcpStream << "<message stream=\"" << OMC_LOG_STREAM_NAME[stream] << "\" type=\"" << OMC_LOG_TYPE_DESC[type] << "\" text=\"";
-  printEscapedXMLTCP(&xmlTcpStream, msg);
+  appendXMLTCP("<message stream=\"");
+  appendXMLTCP(OMC_LOG_STREAM_NAME[stream]);
+  appendXMLTCP("\" type=\"");
+  appendXMLTCP(OMC_LOG_TYPE_DESC[type]);
+  appendXMLTCP("\" text=\"");
+  appendEscapedXMLTCP(msg);
   if (indexes) {
     int i;
-    xmlTcpStream << "\">\n";
+    appendXMLTCP("\">\n");
     for (i=1; i<=*indexes; i++) {
-      xmlTcpStream << "<used index=\"" << indexes[i] << "\" />\n";
+      char used[64];
+      snprintf(used, sizeof(used), "<used index=\"%d\" />\n", indexes[i]);
+      appendXMLTCP(used);
     }
     if (!indentNext) {
       numOpenTags--;
-      xmlTcpStream << "</message>\n";
+      appendXMLTCP("</message>\n");
     }
   } else {
     if (indentNext) {
-      xmlTcpStream << "\">\n";
+      appendXMLTCP("\">\n");
     } else {
       numOpenTags--;
-      xmlTcpStream << "\" />\n";
+      appendXMLTCP("\" />\n");
     }
   }
   sendXMLTCPIfClosed();
@@ -1484,7 +1533,7 @@ static void messageCloseXMLTCP(int stream)
 {
   if (OMC_ACTIVE_STREAM(stream)) {
     numOpenTags--;
-    xmlTcpStream << "</message>\n";
+    appendXMLTCP("</message>\n");
     sendXMLTCPIfClosed();
   }
 }
@@ -1493,7 +1542,7 @@ static void messageCloseXMLTCPWarning(int stream)
 {
   if (OMC_ACTIVE_WARNING_STREAM(stream)) {
     numOpenTags--;
-    xmlTcpStream << "</message>\n";
+    appendXMLTCP("</message>\n");
     sendXMLTCPIfClosed();
   }
 }
@@ -1575,18 +1624,19 @@ void setStreamPrintXML(int isXML)
 void communicateStatus(const char *phase, double completionPercent, double currentTime, double currentStepSize)
 {
 #ifndef NO_INTERACTIVE_DEPENDENCY
-  if (sim_communication_port_open && isXMLTCP) {
-    std::stringstream s;
-    s << "<status phase=\"" << phase << "\" currentStepSize=\"" << currentStepSize << "\" time=\"" << currentTime << "\" progress=\"" << (int)(completionPercent*10000) << "\" />" << std::endl;
-    std::string str(s.str());
-    sim_communication_port.send(str);
-  } else if (sim_communication_port_open) {
-    std::stringstream s;
-    s << (int)(completionPercent*10000) << " " << phase << endl;
-    std::string str(s.str());
-    sim_communication_port.send(str);
+  if (communicationSocket != INVALID_SOCKET) {
+    const char *msg;
+    int progress = (int)(completionPercent*10000);
+    int length;
+    if (isXMLTCP) {
+      length = GC_asprintf(&msg, "<status phase=\"%s\" currentStepSize=\"%g\" time=\"%g\" progress=\"%d\" />\n", phase, currentStepSize, currentTime, progress);
+    } else {
+      length = GC_asprintf(&msg, "%d %s\n", progress, phase);
+    }
+    if (length >= 0) {
+      sendToCommunicationPort(msg, length);
+      omc_rc_release((void*) msg);
+    }
   }
 #endif
 }
-
-} // extern "C"
