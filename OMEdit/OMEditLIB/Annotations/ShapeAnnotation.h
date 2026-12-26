@@ -221,10 +221,6 @@ public:
   void emitPrepareGeometryChange() {prepareGeometryChange();}
 public slots:
   void deleteMe();
-  void bringToFront();
-  void bringForward();
-  void sendToBack();
-  void sendBackward();
   void rotateClockwise();
   void rotateAntiClockwise();
   void moveUp();

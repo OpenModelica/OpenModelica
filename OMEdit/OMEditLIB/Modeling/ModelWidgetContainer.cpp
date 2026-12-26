@@ -2134,83 +2134,33 @@ void GraphicsView::reOrderShapes()
 }
 
 /*!
- * \brief GraphicsView::bringToFront
- * \param pShape
- * Brings the shape to front of all other shapes.
+ * \brief GraphicsView::setShapesOrder
+ * Sets the order of the shapes. The last shape is on top.
+ * \param shapes - the shapes of this view in the new order.
  */
-void GraphicsView::bringToFront(ShapeAnnotation *pShape)
+void GraphicsView::setShapesOrder(const QList<ShapeAnnotation*> &shapes)
 {
-  deleteShapeFromList(pShape);
-  int i = 0;
-  // update the shapes z index
-  for (; i < mShapesList.size() ; i++) {
-    mShapesList.at(i)->setZValue(i + 1);
-  }
-  pShape->setZValue(i + 1);
-  mShapesList.append(pShape);
-  // update class annotation.
-  addClassAnnotation();
+  mShapesList = shapes;
+  reOrderShapes();
+  setAddClassAnnotationNeeded(true);
 }
 
 /*!
- * \brief GraphicsView::bringForward
- * \param pShape
- * Brings the shape one level forward.
+ * \brief GraphicsView::changeShapesOrder
+ * Pushes a command to the undo stack if the new order is different.
+ * \param text - the name of the command.
+ * \param shapes - the shapes of this view in the new order.
  */
-void GraphicsView::bringForward(ShapeAnnotation *pShape)
+void GraphicsView::changeShapesOrder(const QString &text, const QList<ShapeAnnotation*> &shapes)
 {
-  int shapeIndex = mShapesList.indexOf(pShape);
-  if (shapeIndex == -1 || shapeIndex == mShapesList.size() - 1) { // if the shape is already at top.
+  if (shapes == mShapesList) {
     return;
   }
-  // swap the shapes in the list
-  mShapesList.swapItemsAt(shapeIndex, shapeIndex + 1);
-  // update the shapes z index
-  for (int i = 0 ; i < mShapesList.size() ; i++) {
-    mShapesList.at(i)->setZValue(i + 1);
-  }
-  // update class annotation.
-  addClassAnnotation();
-}
-
-/*!
- * \brief GraphicsView::sendToBack
- * \param pShape
- * Sends the shape to back of all other shapes.
- */
-void GraphicsView::sendToBack(ShapeAnnotation *pShape)
-{
-  deleteShapeFromList(pShape);
-  int i = 0;
-  pShape->setZValue(i + 1);
-  mShapesList.prepend(pShape);
-  // update the shapes z index
-  for (i = 1 ; i < mShapesList.size() ; i++) {
-    mShapesList.at(i)->setZValue(i + 1);
-  }
-  // update class annotation.
-  addClassAnnotation();
-}
-
-/*!
- * \brief GraphicsView::sendBackward
- * \param pShape
- * Sends the shape one level backward.
- */
-void GraphicsView::sendBackward(ShapeAnnotation *pShape)
-{
-  int shapeIndex = mShapesList.indexOf(pShape);
-  if (shapeIndex <= 0) { // if the shape is already at bottom.
-    return;
-  }
-  // swap the shapes in the list
-  mShapesList.swapItemsAt(shapeIndex - 1, shapeIndex);
-  // update the shapes z index
-  for (int i = 0 ; i < mShapesList.size() ; i++) {
-    mShapesList.at(i)->setZValue(i + 1);
-  }
-  // update class annotation.
-  addClassAnnotation();
+  mpModelWidget->beginMacro(text);
+  mpModelWidget->getUndoStack()->push(new ReorderShapesCommand(this, mShapesList, shapes));
+  mpModelWidget->updateClassAnnotationIfNeeded();
+  mpModelWidget->updateModelText();
+  mpModelWidget->endMacro();
 }
 
 /*!
@@ -2964,22 +2914,22 @@ void GraphicsView::createActions()
   mpBringToFrontAction = new QAction(ResourceCache::getIcon(":/Resources/icons/bring-to-front.svg"), tr("Bring to Front"), this);
   mpBringToFrontAction->setStatusTip(tr("Brings the item to front"));
   mpBringToFrontAction->setDisabled(isSystemLibrary);
-  mpBringToFrontAction->setDisabled(true);
+  connect(mpBringToFrontAction, &QAction::triggered, this, &GraphicsView::bringToFront);
   // Bring Forward Action
   mpBringForwardAction = new QAction(ResourceCache::getIcon(":/Resources/icons/bring-forward.svg"), tr("Bring Forward"), this);
   mpBringForwardAction->setStatusTip(tr("Brings the item one level forward"));
   mpBringForwardAction->setDisabled(isSystemLibrary);
-  mpBringForwardAction->setDisabled(true);
+  connect(mpBringForwardAction, &QAction::triggered, this, &GraphicsView::bringForward);
   // Send To Back Action
   mpSendToBackAction = new QAction(ResourceCache::getIcon(":/Resources/icons/send-to-back.svg"), tr("Send to Back"), this);
   mpSendToBackAction->setStatusTip(tr("Sends the item to back"));
   mpSendToBackAction->setDisabled(isSystemLibrary);
-  mpSendToBackAction->setDisabled(true);
+  connect(mpSendToBackAction, &QAction::triggered, this, &GraphicsView::sendToBack);
   // Send Backward Action
   mpSendBackwardAction = new QAction(ResourceCache::getIcon(":/Resources/icons/send-backward.svg"), tr("Send Backward"), this);
   mpSendBackwardAction->setStatusTip(tr("Sends the item one level backward"));
   mpSendBackwardAction->setDisabled(isSystemLibrary);
-  mpSendBackwardAction->setDisabled(true);
+  connect(mpSendBackwardAction, &QAction::triggered, this, &GraphicsView::sendBackward);
   // Rotate ClockWise Action
   mpRotateClockwiseAction = new QAction(ResourceCache::getIcon(":/Resources/icons/rotateclockwise.svg"), tr("Rotate Clockwise"), this);
   mpRotateClockwiseAction->setStatusTip(tr("Rotates the item clockwise"));
@@ -4315,6 +4265,58 @@ void GraphicsView::deleteItems()
 void GraphicsView::duplicateItems()
 {
   duplicateItems("Duplicate by mouse");
+}
+
+/*!
+ * \brief GraphicsView::bringToFront
+ * Moves the selected shapes above all other shapes.
+ */
+void GraphicsView::bringToFront()
+{
+  QList<ShapeAnnotation*> shapes = mShapesList;
+  std::stable_partition(shapes.begin(), shapes.end(), [](ShapeAnnotation *pShape) { return !pShape->isSelected(); });
+  changeShapesOrder("Bring to front", shapes);
+}
+
+/*!
+ * \brief GraphicsView::bringForward
+ * Moves the selected shapes one level up.
+ */
+void GraphicsView::bringForward()
+{
+  QList<ShapeAnnotation*> shapes = mShapesList;
+  for (int i = shapes.size() - 2 ; i >= 0 ; i--) {
+    if (shapes.at(i)->isSelected() && !shapes.at(i + 1)->isSelected()) {
+      shapes.swapItemsAt(i, i + 1);
+    }
+  }
+  changeShapesOrder("Bring forward", shapes);
+}
+
+/*!
+ * \brief GraphicsView::sendToBack
+ * Moves the selected shapes below all other shapes.
+ */
+void GraphicsView::sendToBack()
+{
+  QList<ShapeAnnotation*> shapes = mShapesList;
+  std::stable_partition(shapes.begin(), shapes.end(), [](ShapeAnnotation *pShape) { return pShape->isSelected(); });
+  changeShapesOrder("Send to back", shapes);
+}
+
+/*!
+ * \brief GraphicsView::sendBackward
+ * Moves the selected shapes one level down.
+ */
+void GraphicsView::sendBackward()
+{
+  QList<ShapeAnnotation*> shapes = mShapesList;
+  for (int i = 1 ; i < shapes.size() ; i++) {
+    if (shapes.at(i)->isSelected() && !shapes.at(i - 1)->isSelected()) {
+      shapes.swapItemsAt(i - 1, i);
+    }
+  }
+  changeShapesOrder("Send backward", shapes);
 }
 
 /*!
