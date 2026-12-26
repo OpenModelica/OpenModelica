@@ -1,5 +1,5 @@
 # moo's Ipopt.cmake downloads MUMPS from mumps-solver.org, which is often down.
-# FetchContent uses the first declaration of a name, so this one replaces it.
+# FETCHCONTENT_SOURCE_DIR_MUMPS replaces that download.
 # The version is moo's; a new one needs its hash here and in the mumps kit of
 # apt-build's dep-kits.sh, which fills the mirror.
 set(_mumps_sha256 e91b6dcd93597a34c0d433b862cf303835e1ea05f12af073b06c32f652f3edd8)
@@ -16,11 +16,11 @@ if(_mumps_error)
   message(FATAL_ERROR "Failed to download MUMPS (${_mumps_error})")
 endif()
 
-include(FetchContent)
-if(POLICY CMP0135)
-  cmake_policy(SET CMP0135 NEW)
+# Extracted here, because distributions set FETCHCONTENT_FULLY_DISCONNECTED: FetchContent
+# then only looks for the sources, and without them the link fails with -lseq.
+set(_mumps_dir "${CMAKE_BINARY_DIR}/mumps")
+set(FETCHCONTENT_SOURCE_DIR_MUMPS "${_mumps_dir}/MUMPS_${_mumps_version}" CACHE INTERNAL "")
+if(NOT EXISTS "${FETCHCONTENT_SOURCE_DIR_MUMPS}")
+  file(ARCHIVE_EXTRACT INPUT "${OM_DOWNLOADS_DIR}/${_mumps_file}" DESTINATION "${_mumps_dir}")
 endif()
-FetchContent_Declare(Mumps
-  URL "${OM_DOWNLOADS_DIR}/${_mumps_file}"
-  URL_HASH SHA256=${_mumps_sha256}
-  PATCH_COMMAND ${CMAKE_COMMAND} -E copy "${_mumps_ipopt}/MUMPS/CMakeLists_mumps.cmake" CMakeLists.txt)
+configure_file("${_mumps_ipopt}/MUMPS/CMakeLists_mumps.cmake" "${FETCHCONTENT_SOURCE_DIR_MUMPS}/CMakeLists.txt" COPYONLY)
