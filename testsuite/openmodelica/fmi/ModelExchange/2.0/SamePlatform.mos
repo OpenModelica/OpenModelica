@@ -1,0 +1,23 @@
+// name: SamePlatform
+// keywords: FMU export, platforms, #8843
+// status: correct
+// teardown_command: rm -rf SamePlatform.fmu* SamePlatform_* SamePlatform.c SamePlatform.log SamePlatform.libs
+//
+// Two platforms that write the same binary of the FMU are not allowed.
+
+loadString("model SamePlatform Real x(start = 1, fixed = true); equation der(x) = -x; end SamePlatform;"); getErrorString();
+buildModelFMU(SamePlatform, version = "2.0", platforms = {"static", "dynamic"}); getErrorString();
+buildModelFMU(SamePlatform, version = "2.0", platforms = {"x86_64-linux-gnu docker run --pull=never multiarch/crossbuild", "x86_64-linux-gnu"}); getErrorString();
+regularFileExists("SamePlatform.fmu");
+
+// Result:
+// true
+// ""
+// ""
+// "Error: The FMU platforms 'static' and 'dynamic' have the same binary in the FMU. Give only one of them.
+// "
+// ""
+// "Error: The FMU platforms 'x86_64-linux-gnu docker run --pull=never multiarch/crossbuild' and 'x86_64-linux-gnu' have the same binary in the FMU. Give only one of them.
+// "
+// false
+// endResult
