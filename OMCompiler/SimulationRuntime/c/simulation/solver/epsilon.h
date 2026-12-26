@@ -30,6 +30,8 @@
 #ifndef EPSILON_H
 #define EPSILON_H
 
+#include <math.h>
+
 /*
  * used in events.c in function checkForSampleEvent and handleEvents
  * to detect sample time.
@@ -51,9 +53,22 @@ static const double DASSL_STEP_EPS = 1e-13;
 static const double MINIMAL_STEP_SIZE = 1e-12;
 /*
  * used in cvode_solver.c, ida_solver.c and dassl.c: how often one step
- * continues after the solver's work quota for one call ran out
+ * continues without progress after the solver's work quota for one call ran out
  */
 static const int SOLVER_WORK_RETRIES = 10;
+/* the relative change of the time that is progress */
+static const double SOLVER_WORK_PROGRESS = 1e-10;
+
+/* Whether to call the solver again after its work quota ran out at `time`.
+ * There is no limit while the time advances. */
+static inline int continueAfterWorkQuota(double time, double *quotaTime, int *retries)
+{
+  if (fabs(time - *quotaTime) > SOLVER_WORK_PROGRESS * fabs(time)) {
+    *retries = 0;
+  }
+  *quotaTime = time;
+  return (*retries)++ < SOLVER_WORK_RETRIES;
+}
 static const double GB_MINIMAL_STEP_SIZE = 1e-20;
 
 /*
