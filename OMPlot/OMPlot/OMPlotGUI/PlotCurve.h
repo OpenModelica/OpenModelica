@@ -87,6 +87,7 @@ public:
 
   QwtArray<double> mXAxisVector;
   QwtArray<double> mYAxisVector;
+  QwtArray<double> mTimeVector; ///< The time of each point of a parametric curve, or empty.
 
   void setTitleLocal();
   Qt::PenStyle getPenStyle(int style) const;

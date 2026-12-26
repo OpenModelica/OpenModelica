@@ -783,6 +783,7 @@ void PlotWindow::plotParametric(PlotCurve *pPlotCurve)
               // clear previous curve data
               pPlotCurve->clearXAxisVector();
               pPlotCurve->clearYAxisVector();
+              pPlotCurve->mTimeVector.clear();
             }
             // read the variable values now
             currentLine = textStream.readLine();
@@ -790,8 +791,10 @@ void PlotWindow::plotParametric(PlotCurve *pPlotCurve)
             {
               // add first variable to the xaxis vector and 2nd to yaxis vector
               QStringList values = currentLine.split(",");
-              if (variablesPlotted.size() == 1)
+              if (variablesPlotted.size() == 1) {
+                pPlotCurve->mTimeVector.append(QString(values[0]).toDouble());
                 pPlotCurve->addXAxisValue(QString(values[1]).toDouble());
+              }
               else if (variablesPlotted.size() == 2)
                 pPlotCurve->addYAxisValue(QString(values[1]).toDouble());
               currentLine = textStream.readLine();
@@ -824,8 +827,10 @@ void PlotWindow::plotParametric(PlotCurve *pPlotCurve)
       }
       std::vector<double> xVals = readValues(windowTitle(), result, xVariable);
       std::vector<double> yVals = readValues(windowTitle(), result, yVariable);
+      std::vector<double> timeVals = result.values(result.timeName());
       pPlotCurve->clearXAxisVector();
       pPlotCurve->clearYAxisVector();
+      pPlotCurve->mTimeVector = QwtArray<double>(timeVals.begin(), timeVals.end());
       for (size_t i = 0; i < xVals.size() && i < yVals.size(); i++) {
         pPlotCurve->addXAxisValue(xVals[i]);
         pPlotCurve->addYAxisValue(yVals[i]);
