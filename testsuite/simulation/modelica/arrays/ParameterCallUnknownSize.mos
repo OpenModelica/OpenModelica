@@ -1,0 +1,59 @@
+// name:     ParameterCallUnknownSize
+// keywords: array, parameter, function, dimension #10856
+// status:   correct
+//
+// An array parameter that gets its size from a function call. The function does
+// not declare the size of its output.
+
+loadString("
+package ParameterCallUnknownSize
+  function f
+    input String a;
+    output Integer x[:];
+  algorithm
+    if a == \"1\" then
+      x := {1};
+    else
+      x := {1, 2};
+    end if;
+  end f;
+
+  model M
+    parameter String a = \"1\";
+    parameter Integer x[:] = f(a);
+    Real y = sum(x)*time;
+  end M;
+
+  model M2
+    extends M(a = \"2\");
+  end M2;
+end ParameterCallUnknownSize;
+"); getErrorString();
+
+simulate(ParameterCallUnknownSize.M); getErrorString();
+val(y, 1.0);
+simulate(ParameterCallUnknownSize.M2); getErrorString();
+val(y, 1.0);
+
+// Result:
+// true
+// ""
+// record SimulationResult
+//     resultFile = "ParameterCallUnknownSize.M_res.mat",
+//     simulationOptions = "startTime = 0.0, stopTime = 1.0, numberOfIntervals = 500, tolerance = 1e-6, method = 'auto', fileNamePrefix = 'ParameterCallUnknownSize.M', options = '', outputFormat = 'mat', variableFilter = '.*', cflags = '', simflags = ''",
+//     messages = "LOG_SUCCESS       | info    | The initialization finished successfully without homotopy method.
+// LOG_SUCCESS       | info    | The simulation finished successfully.
+// "
+// end SimulationResult;
+// ""
+// 1.0
+// record SimulationResult
+//     resultFile = "ParameterCallUnknownSize.M2_res.mat",
+//     simulationOptions = "startTime = 0.0, stopTime = 1.0, numberOfIntervals = 500, tolerance = 1e-6, method = 'auto', fileNamePrefix = 'ParameterCallUnknownSize.M2', options = '', outputFormat = 'mat', variableFilter = '.*', cflags = '', simflags = ''",
+//     messages = "LOG_SUCCESS       | info    | The initialization finished successfully without homotopy method.
+// LOG_SUCCESS       | info    | The simulation finished successfully.
+// "
+// end SimulationResult;
+// ""
+// 3.0
+// endResult

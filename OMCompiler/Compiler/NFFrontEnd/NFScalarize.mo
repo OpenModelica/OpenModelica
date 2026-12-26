@@ -153,6 +153,8 @@ algorithm
   var.binding := Binding.mapExp(var.binding, expandComplexCref_traverser);
 
   if Type.isArray(var.ty) and Type.hasKnownSize(var.ty) then
+    var.binding := Binding.mapExpShallow(var.binding, function setCallSize(ty = var.ty));
+
     try
       Variable.VARIABLE(name, ty, binding, vis, attr, ty_attr, _, cmt, info, binfo) := var;
       crefs := ComponentRef.scalarize(name, false);
@@ -205,7 +207,18 @@ algorithm
   end if;
 end scalarizeVariable;
 
-function scalarizeBackendVariable
+protected function setCallSize
+  "Gives a call the size of the variable it is bound to if the function does not
+   declare the size of its output, e.g. Real x[2] = f() with output Real y[:]."
+  input Type ty;
+  input output Expression exp;
+algorithm
+  if Expression.isCall(exp) and not Type.hasKnownSize(Expression.typeOf(exp)) then
+    exp := Expression.setType(ty, exp);
+  end if;
+end setCallSize;
+
+public function scalarizeBackendVariable
   input Variable var;
   input List<Integer> indices = {};
   input Boolean resize = false "resizable dimensions with their resized size, the indices are positions in it";
