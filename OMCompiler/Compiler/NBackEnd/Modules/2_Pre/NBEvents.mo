@@ -1795,6 +1795,9 @@ protected
         Pointer.update(bucket_ptr, bucket);
       then exp;
 
+      // sample(u, c) is evaluated at the ticks of the clock
+      case Expression.CALL() guard(Call.isNamed(exp.call, "sample") and Expression.isClockOrSampleFunction(exp)) then exp;
+
       // sample functions
       case Expression.CALL() guard(Call.isNamed(exp.call, "sample")) algorithm
         (exp, bucket) := collectEventsCondition(exp, Pointer.access(bucket_ptr), iter, eqn, funcMap, createEqn);

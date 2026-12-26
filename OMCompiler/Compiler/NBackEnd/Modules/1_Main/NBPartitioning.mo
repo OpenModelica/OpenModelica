@@ -58,6 +58,7 @@ protected
   import Adjacency = NBAdjacency;
   import BackendDAE = NBackendDAE;
   import Causalize = NBCausalize;
+  import Differentiate = NBDifferentiate;
   import BEquation = NBEquation;
   import Events = NBEvents;
   import NBEquation.{Equation, EquationPointer, EquationPointers, EqData, EquationKind, WhenEquationBody, WhenStatement};
@@ -136,21 +137,130 @@ public
       input Equation eqn;
       input ClockedInfo info;
     algorithm
-      () := match (Equation.getLHS(eqn), Equation.getRHS(eqn))
-        local
-          Expression lhs, rhs;
+      addSides(Equation.getLHS(eqn), Equation.getRHS(eqn), info, true);
+    end add;
 
-        case (SOME(lhs), SOME(rhs)) guard(Expression.isClockOrSampleFunction(rhs)) algorithm
-          addSignal(lhs, rhs, info);
+    function addWhen
+      "y = superSample(u, 2) in when Clock() defines the clock of y.
+      needs the base clocks of all other equations."
+      input Equation eqn;
+      input ClockedInfo info;
+    algorithm
+      () := match eqn
+        case Equation.WHEN_EQUATION() guard(isInferredCondition(eqn.body.condition, info)) algorithm
+          for stmt in eqn.body.when_stmts loop
+            () := match stmt
+              case WhenStatement.ASSIGN() algorithm
+                addSides(SOME(stmt.lhs), SOME(stmt.rhs), info, false);
+              then ();
+              else ();
+            end match;
+          end for;
         then ();
-
-        case (SOME(lhs), SOME(rhs)) guard(Expression.isClockOrSampleFunction(lhs)) algorithm
-          addSignal(rhs, lhs, info);
-        then ();
-
         else ();
       end match;
-    end add;
+    end addWhen;
+
+    function addSides
+      "the sample functions of an equation define the clock of its other variables"
+      input Option<Expression> lhs_opt;
+      input Option<Expression> rhs_opt;
+      input ClockedInfo info;
+      input Boolean allow_inferred "false if the equation has an inferred clock anyway";
+    protected
+      Pointer<list<Expression>> sample_functions = Pointer.create({});
+      Pointer<Option<ComponentRef>> signal = Pointer.create(NONE());
+      list<Expression> inferred, defined;
+    algorithm
+      for side in {lhs_opt, rhs_opt} loop
+        if isSome(side) then
+          collectSampleFunctions(Util.getOption(side), sample_functions, signal);
+        end if;
+      end for;
+
+      if isSome(Pointer.access(signal)) then
+        // for inferred factors see Cluster.addInferredFactor
+        (inferred, defined) := List.splitOnTrue(list(e for e guard(not isInferredFactor(e)) in listReverse(Pointer.access(sample_functions))), isInferredSample);
+        if not listEmpty(defined) then
+          create(Util.getOption(Pointer.access(signal)), listHead(defined), info);
+        elseif allow_inferred and not listEmpty(inferred) then
+          create(Util.getOption(Pointer.access(signal)), listHead(inferred), info);
+        end if;
+      end if;
+    end addSides;
+
+    function collectSampleFunctions
+      input output Expression exp;
+      input Pointer<list<Expression>> sample_functions;
+      input Pointer<Option<ComponentRef>> signal "the first variable outside of the sample functions";
+    protected
+      Option<ComponentRef> cref;
+    algorithm
+      exp := match exp
+        case _ guard(Expression.isClockOrSampleFunction(exp)) algorithm
+          Pointer.update(sample_functions, exp :: Pointer.access(sample_functions));
+        then exp;
+
+        case Expression.CALL() guard(Call.isNamed(exp.call, "hold")) then exp;
+
+        case Expression.CREF() algorithm
+          if isNone(Pointer.access(signal)) then
+            cref := getSignal(exp);
+            if isSome(cref) and BVariable.checkCref(exp.cref, BVariable.isPrevious, sourceInfo()) then
+              cref := SOME(BVariable.getPartnerCref(exp.cref, BVariable.getVarPre));
+            end if;
+            Pointer.update(signal, cref);
+          end if;
+        then exp;
+
+        else Expression.mapShallow(exp, function collectSampleFunctions(sample_functions = sample_functions, signal = signal));
+      end match;
+    end collectSampleFunctions;
+
+    function isInferredSample
+      "sample(u) is sample(u, Clock())"
+      input Expression exp;
+      output Boolean b;
+    algorithm
+      b := match exp
+        local
+          Call call;
+          ClockKind clk;
+        case Expression.CLKCONST() then ClockKind.isInferred(exp.clk);
+        case Expression.CALL(call = call as Call.TYPED_CALL(arguments = {_, Expression.CLKCONST(clk = clk)})) then ClockKind.isInferred(clk);
+        else false;
+      end match;
+    end isInferredSample;
+
+    function isInferredFactor
+      "superSample(u) and subSample(u) have the factor 0. It follows from the other clocks of the partition."
+      input Expression exp;
+      output Boolean b;
+    algorithm
+      b := match exp
+        local
+          Call call;
+        case Expression.CALL(call = call as Call.TYPED_CALL(arguments = {_, Expression.INTEGER(0)}))
+        then match AbsynUtil.pathString(Function.nameConsiderBuiltin(call.fn))
+          case "subSample"   then true;
+          case "superSample" then true;
+          else false;
+        end match;
+        else false;
+      end match;
+    end isInferredFactor;
+
+    function isInferredCondition
+      input Expression condition;
+      input ClockedInfo info;
+      output Boolean b;
+    algorithm
+      b := match condition
+        case Expression.CREF() guard(UnorderedMap.contains(condition.cref, info.baseClocks))
+        then isInferredClock(UnorderedMap.getSafe(condition.cref, info.baseClocks, sourceInfo()));
+        else false;
+      end match;
+    end isInferredCondition;
 
     function getSignal
       "a variable of the expression, all variables of a clocked expression have the same clock"
@@ -265,6 +375,7 @@ public
       end if;
     end addSignal;
 
+  public
     function create
       input ComponentRef clock_name;
       input Expression exp;
@@ -272,15 +383,20 @@ public
     protected
       BClock clock;
       Option<ComponentRef> baseClock;
+      ComponentRef parent;
       Pointer<Variable> clock_var;
     algorithm
       try
         // parse the clock and see if it depends on another clock
         (clock, baseClock) := fromExp(exp);
         if isSome(baseClock) then
-          // sub clock
+          // sub clock, all elements of an array signal are in one partition
+          SOME(parent) := baseClock;
+          if not BVariable.checkCref(parent, BVariable.isClock, sourceInfo()) then
+            parent := ComponentRef.stripSubscriptsAll(parent);
+          end if;
           UnorderedMap.add(clock_name, clock, info.subClocks);
-          UnorderedMap.add(clock_name, Util.getOption(baseClock), info.subToBase);
+          UnorderedMap.add(clock_name, parent, info.subToBase);
         else
           // base clock
           UnorderedMap.add(clock_name, clock, info.baseClocks);
@@ -310,6 +426,7 @@ public
       end try;
     end create;
 
+  protected
     function fromExp
       input Expression exp;
       output BClock subClock;
@@ -333,6 +450,11 @@ public
 
             // sample: default subclock sampling
             case ("sample", {_, e}) algorithm
+              (subClock, baseClock) := fromExp(e);
+            then (baseClock, subClock);
+
+            // nothing else determines the factor
+            case (_, {e, _}) guard(isInferredFactor(exp)) algorithm
               (subClock, baseClock) := fromExp(e);
             then (baseClock, subClock);
 
@@ -518,10 +640,16 @@ public
           implicit_clock_opt := SOME(parent_clock);
           parent_clock := UnorderedMap.getSafe(parent_clock, clock_map, sourceInfo());
         end if;
-        base_clock := resolveSubClock(parent_clock, info, clock_map);
+
+        if UnorderedMap.contains(parent_clock, info.baseClocks) then
+          base_clock  := parent_clock;
+          dest        := DEFAULT_SUB_CLOCK;
+        else
+          base_clock  := resolveSubClock(parent_clock, info, clock_map);
+          dest        := UnorderedMap.getSafe(parent_clock, info.subClocks, sourceInfo());
+        end if;
 
         // update the sub clock and add the new base clock
-        dest  := UnorderedMap.getSafe(parent_clock, info.subClocks, sourceInfo());
         src   := UnorderedMap.getSafe(clock_name, info.subClocks, sourceInfo());
         UnorderedMap.add(clock_name, BClock.updateSubClock(dest, src), info.subClocks);
         UnorderedMap.add(clock_name, base_clock, info.subToBase);
@@ -845,6 +973,24 @@ public
     eqn := Equation.map(eqn, function extractClocks(clck_coll = clck_coll, infr_coll = infr_coll, new_clocks = new_clocks, new_infers = new_infers, idx = idx, when_cond = false));
   end extractClocksEqn;
 
+  function extractClocksConversionEqn
+    "c = shiftSample(Clock(1, 10), 3) needs a variable for the clock constructor, c = Clock(1, 10) does not"
+    input output Equation eqn;
+    input UnorderedMap<BClock, ComponentRef> clck_coll;
+    input UnorderedMap<BClock, ComponentRef> infr_coll;
+    input Pointer<list<Pointer<Variable>>> new_clocks;
+    input Pointer<list<Pointer<Variable>>> new_infers;
+    input Pointer<Integer> idx;
+  algorithm
+    eqn := match eqn
+      case Equation.SCALAR_EQUATION() algorithm
+        eqn.lhs := Expression.mapShallow(eqn.lhs, function Expression.map(func = function extractClocks(clck_coll = clck_coll, infr_coll = infr_coll, new_clocks = new_clocks, new_infers = new_infers, idx = idx, when_cond = false)));
+        eqn.rhs := Expression.mapShallow(eqn.rhs, function Expression.map(func = function extractClocks(clck_coll = clck_coll, infr_coll = infr_coll, new_clocks = new_clocks, new_infers = new_infers, idx = idx, when_cond = false)));
+      then eqn;
+      else eqn;
+    end match;
+  end extractClocksConversionEqn;
+
   function extractClocksWhenCond
     input output Option<WhenEquationBody> body_opt;
     input UnorderedMap<BClock, ComponentRef> clck_coll;
@@ -948,8 +1094,57 @@ protected
       end match;
     end addElement;
 
+    function addInferredFactor
+      "y = superSample(u) has the clock of u if the cluster has no other clock"
+      input Cluster cluster;
+      input EquationPointers equations;
+      input ClockedInfo info;
+    protected
+      function findFactor
+        input output Expression exp;
+        input ClockedInfo info;
+        input Pointer<Option<Expression>> factor_ptr;
+        input Pointer<Boolean> has_clock;
+      algorithm
+        exp := match exp
+          case Expression.CREF() algorithm
+            if UnorderedMap.contains(exp.cref, info.subClocks)
+              or (UnorderedMap.contains(exp.cref, info.baseClocks) and not BClock.isInferredCondition(exp, info)) then
+              Pointer.update(has_clock, true);
+            end if;
+          then exp;
+
+          case Expression.CALL() guard(BClock.isInferredFactor(exp)) algorithm
+            Pointer.update(factor_ptr, SOME(exp));
+          then exp;
+
+          case Expression.CALL() guard(Expression.isClockOrSampleFunction(exp) or Call.isNamed(exp.call, "hold")) then exp;
+
+          else Expression.mapShallow(exp, function findFactor(info = info, factor_ptr = factor_ptr, has_clock = has_clock));
+        end match;
+      end findFactor;
+      Pointer<Option<Expression>> factor_ptr = Pointer.create(NONE());
+      Pointer<Boolean> has_clock = Pointer.create(false);
+    algorithm
+      for eqn_name in UnorderedSet.toList(cluster.eqn_idnts) loop
+        Equation.map(Pointer.access(EquationPointers.getEqnByName(equations, eqn_name)),
+          function findFactor(info = info, factor_ptr = factor_ptr, has_clock = has_clock), NONE(), Expression.fakeMap);
+        if Pointer.access(has_clock) then return; end if;
+      end for;
+
+      if isSome(Pointer.access(factor_ptr)) then
+        for signal in UnorderedSet.toList(cluster.variables) loop
+          if not BVariable.checkCref(signal, BVariable.isClock, sourceInfo()) then
+            BClock.create(signal, Util.getOption(Pointer.access(factor_ptr)), info);
+            return;
+          end if;
+        end for;
+      end if;
+    end addInferredFactor;
+
     function addToClockMap
       "finds the first clock in the map and adds cref->clock for all crefs in this cluster.
+      An inferred clock Clock() is only used if there is no other one.
       Note: does not check if there are different clocks that contradict, this check will be done later.
       this is only for naive clock inference that will be checked for consistency later."
       input Cluster cluster;
@@ -962,12 +1157,17 @@ protected
         input output Expression exp;
         input ClockedInfo info;
         input Pointer<Option<ComponentRef>> clock_ptr;
+        input Pointer<Option<ComponentRef>> infer_ptr;
       protected
         Option<ComponentRef> clock_opt = Pointer.access(clock_ptr);
       algorithm
         exp := match (exp, clock_opt)
           // already found clock, do nothing
           case (_, SOME(_)) then exp;
+
+          case (Expression.CREF(), NONE()) guard(BClock.isInferredCondition(exp, info)) algorithm
+            Pointer.update(infer_ptr, SOME(exp.cref));
+          then exp;
 
           case (Expression.CREF(), NONE()) guard(BVariable.isClockOrClocked(BVariable.getVarPointer(exp.cref, sourceInfo()))) algorithm
             // add the clock cref
@@ -979,19 +1179,21 @@ protected
           case (Expression.CALL(), _) guard(Call.isNamed(exp.call, "hold")) then exp;
 
           // go deeper
-          else Expression.mapShallow(exp, function findClock(info = info, clock_ptr = clock_ptr));
+          else Expression.mapShallow(exp, function findClock(info = info, clock_ptr = clock_ptr, infer_ptr = infer_ptr));
         end match;
       end findClock;
       Pointer<Option<ComponentRef>> clock_ptr = Pointer.create(NONE());
+      Pointer<Option<ComponentRef>> infer_ptr = Pointer.create(NONE());
       Option<ComponentRef> clock_opt = NONE();
       ComponentRef clock;
     algorithm
       // search all equations until first clock/clocked signal is found
       for eqn_name in UnorderedSet.toList(cluster.eqn_idnts) loop
-        Equation.map(Pointer.access(EquationPointers.getEqnByName(equations, eqn_name)), function findClock(info = info, clock_ptr = clock_ptr), NONE(), Expression.fakeMap);
+        Equation.map(Pointer.access(EquationPointers.getEqnByName(equations, eqn_name)), function findClock(info = info, clock_ptr = clock_ptr, infer_ptr = infer_ptr), NONE(), Expression.fakeMap);
         clock_opt := Pointer.access(clock_ptr);
         if isSome(clock_opt) then break; end if;
       end for;
+      if isNone(clock_opt) then clock_opt := Pointer.access(infer_ptr); end if;
 
       // if a clock/clocked signal was found, add all a mapping for each variable in the cluster to the clock
       if isSome(clock_opt) then
@@ -1199,6 +1401,7 @@ protected
     UnorderedMap<ComponentRef, ComponentRef> clock_map = UnorderedMap.new<ComponentRef>(ComponentRef.hash, ComponentRef.isEqual);
     UnorderedSet<ComponentRef> infer_del = UnorderedSet.new(ComponentRef.hash, ComponentRef.isEqual);
     Pointer<Integer> index = Pointer.create(1);
+    Pointer<list<UnorderedSet<ComponentRef>>> arguments = Pointer.create({});
   algorithm
     // parse clock assignments
     for eq_idx in UnorderedMap.valueList(clocked.map) loop
@@ -1230,7 +1433,22 @@ protected
         for i in var_indices loop
           var_map[i] := part_idx;
         end for;
+
+        Equation.map(Pointer.access(eqn), function collectConversionArguments(arguments = arguments), NONE(), Expression.fakeMap);
       end if;
+    end for;
+
+    // a and b have the same clock in subSample(a + b, 2)
+    for argument_crefs in Pointer.access(arguments) loop
+      var_indices := list(VariablePointers.getVarIndex(variables, cref) for cref in UnorderedSet.toList(argument_crefs));
+      var_indices := list(var_map[i] for i guard(i > 0 and var_map[i] > 0) in var_indices);
+      if not listEmpty(var_indices) then
+        DisjointSetForest.unite(eqn_dsf, var_indices);
+      end if;
+    end for;
+
+    for eqn_ptr in EquationPointers.toList(equations) loop
+      BClock.addWhen(Pointer.access(eqn_ptr), info);
     end for;
 
     // find and report variables that could not be assigned to a partition (exclude clocks)
@@ -1266,6 +1484,7 @@ protected
     end for;
 
     for cluster in UnorderedMap.valueList(cluster_map) loop
+      Cluster.addInferredFactor(cluster, equations, info);
       Cluster.addToClockMap(cluster, equations, info, clock_map);
     end for;
 
@@ -1587,6 +1806,28 @@ protected
     end match;
   end collectPartitioningCrefs;
 
+  function collectConversionArguments
+    "collects the variables of each argument of a sub-clock conversion operator"
+    input output Expression exp;
+    input Pointer<list<UnorderedSet<ComponentRef>>> arguments;
+  algorithm
+    exp := match exp
+      local
+        Call call;
+        UnorderedSet<ComponentRef> argument_crefs;
+      case Expression.CALL(call = call as Call.TYPED_CALL(arguments = _ :: _))
+        guard(List.contains({"subSample", "superSample", "shiftSample", "backSample"}, AbsynUtil.pathString(Function.nameConsiderBuiltin(call.fn)), stringEq))
+        algorithm
+          argument_crefs := UnorderedSet.new(ComponentRef.hash, ComponentRef.isEqual);
+          collectPartitioningCrefs(listHead(call.arguments), argument_crefs);
+          if UnorderedSet.size(argument_crefs) > 1 then
+            Pointer.update(arguments, argument_crefs :: Pointer.access(arguments));
+          end if;
+        then Expression.mapShallow(exp, function collectConversionArguments(arguments = arguments));
+      else Expression.mapShallow(exp, function collectConversionArguments(arguments = arguments));
+    end match;
+  end collectConversionArguments;
+
   function addCrefToSet
     input ComponentRef cref;
     input UnorderedSet<ComponentRef> set;
@@ -1605,13 +1846,17 @@ protected
   end addCrefToSet;
 
   function removeEventIndex
-    "a relation in a clocked partition is only evaluated at the ticks, it has no state event"
+    "a relation or floor(x) in a clocked partition is only evaluated at the ticks, it has no state event"
     input output Expression exp;
   algorithm
     exp := match exp
+      local
+        Function fn;
       case Expression.RELATION() algorithm
         exp.index := -1;
       then exp;
+      case Expression.CALL(call = Call.TYPED_CALL(fn = fn)) guard(Function.isBuiltin(fn))
+      then Differentiate.stripMathEventIndex(AbsynUtil.pathLastIdent(Function.nameConsiderBuiltin(fn)), exp);
       else exp;
     end match;
   end removeEventIndex;
@@ -1686,22 +1931,21 @@ protected
     input output Expression exp;
   protected
     Function func;
+    Type ty = Expression.typeOf(exp);
   algorithm
-    func := match Expression.typeOf(exp)
-      case Type.REAL()    then NFBuiltinFuncs.GET_PART_REAL;
-      case Type.INTEGER() then NFBuiltinFuncs.GET_PART_INT;
-      case Type.BOOLEAN() then NFBuiltinFuncs.GET_PART_BOOL;
-      case Type.CLOCK()   then NFBuiltinFuncs.GET_PART_CLOCK;
-      else algorithm
-        Error.addMessage(Error.INTERNAL_ERROR,{getInstanceName() + " failed. " + Expression.toString(exp) + " is of type "
-         + Type.toString(Expression.typeOf(exp)) + ", only real, integer, boolean and clock are allowed."});
-      then fail();
+    (func, ty) := match ty
+      case Type.INTEGER() then (NFBuiltinFuncs.GET_PART_INT, ty);
+      case Type.BOOLEAN() then (NFBuiltinFuncs.GET_PART_BOOL, ty);
+      case Type.CLOCK()   then (NFBuiltinFuncs.GET_PART_CLOCK, Type.BOOLEAN());
+      // Real, arrays, enumerations and records
+      else (NFBuiltinFuncs.GET_PART_REAL, ty);
     end match;
     exp := Expression.CALL(Call.makeTypedCall(
       fn          = func,
       args        = {exp},
       variability = Expression.variability(exp),
-      purity      = NFPrefixes.Purity.PURE
+      purity      = NFPrefixes.Purity.PURE,
+      returnType  = ty
     ));
   end replaceClockedFunctionExp;
 

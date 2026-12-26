@@ -755,6 +755,12 @@ protected
         UnorderedMap.add(cref, ExceptionKind.NO_ALIAS, acc);
       then ();
 
+      // previous(x) is the start value of x at the first tick
+      case Expression.CALL(call = call as Call.TYPED_CALL(arguments = {Expression.CREF(cref = cref)}))
+      guard(AbsynUtil.pathString(Function.nameConsiderBuiltin(call.fn)) == "previous") algorithm
+        UnorderedMap.add(ComponentRef.stripSubscriptsAll(cref), ExceptionKind.NO_ALIAS, acc);
+      then ();
+
       case Expression.CREF() algorithm
         // TODO: add guard here (dont do alias for optimization annotations)
         // UnorderedSet.add(cref, acc);
@@ -824,6 +830,10 @@ protected
           changed := applyReplacements(eqData.equations, varData, replacements);
           simplifyEquations(listAppend(filterEquations(changed, eqData.equations), auxEquations), acc_discrete_states, acc_previous);
           alias_vars := list(BVariable.getVarPointer(cref, sourceInfo()) for cref in UnorderedMap.keyList(replacements));
+
+          // the clocked equations are not part of eqData.equations
+          _ := EquationPointers.mapExp(newEquations, function Replacements.applySimpleExp(replacements = replacements),
+            SOME(function Replacements.applySimpleCref(replacements = replacements)));
 
           // save new equations and compress affected arrays(some might have been removed)
           eqData.clocked    := EquationPointers.compress(newEquations);
