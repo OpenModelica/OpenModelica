@@ -28,6 +28,7 @@ infoJsonEquationOrder.mos\
 discreteSampleCondition.mos\
 algorithmWhenConditionOrder.mos\
 whenForLoopEdge.mos\
+whenBranchSplit.mos \
 
 # test that currently fail. Move up when fixed.
 # Run make failingtest

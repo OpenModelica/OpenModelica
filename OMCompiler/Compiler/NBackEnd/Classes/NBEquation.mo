@@ -4470,6 +4470,7 @@ public
             UnorderedSet.add(marked, discr_marks);
           end for;
           flat_new := {};
+          acc_condition := Expression.EMPTY(Type.INTEGER());
           for tpl in flat_when loop
             (condition, stmts) := tpl;
             assigns := getAssignments(set, stmts);
@@ -4499,6 +4500,7 @@ public
       // create a when equation for each state
       for state in states loop
         flat_new := {};
+        acc_condition := Expression.EMPTY(Type.INTEGER());
         for tpl in flat_when loop
           (condition, stmts) := tpl;
           // get first reinit - each branch should only have one
@@ -4527,6 +4529,7 @@ public
       end for;
 
       flat_new := {};
+      acc_condition := Expression.EMPTY(Type.INTEGER());
       // collect all statements that are not assign or reinit and combine them
       for tpl in flat_when loop
         (condition, stmts) := tpl;
@@ -4538,15 +4541,15 @@ public
           condition := combineConditions(acc_condition, condition, false);
           acc_condition := Expression.EMPTY(Type.INTEGER());
           flat_new := (condition, stmts) :: flat_new;
-          // create body from flat list and add to new bodies
-          new_body := fromFlatList(flat_new);
-          if isSome(new_body) then
-            bodies := Util.getOption(new_body) :: bodies;
-          end if;
         else
           acc_condition := combineConditions(acc_condition, condition, true);
         end if;
       end for;
+      // create body from flat list and add to new bodies
+      new_body := fromFlatList(flat_new);
+      if isSome(new_body) then
+        bodies := Util.getOption(new_body) :: bodies;
+      end if;
 
       bodies := listReverse(bodies);
     end split;
@@ -4719,6 +4722,7 @@ public
           else ();
         end match;
       end for;
+      assigns := listReverse(assigns);
     end getAssignments;
 
     function getFirstReinit
