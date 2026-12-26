@@ -60,6 +60,7 @@ struct Scratch {
     res_scaling: Vec<f64>,
     /// C's `hybrdData->useXScaling`, which `solveHybrd` carries between calls.
     use_xscaling: bool,
+    residual: Vec<f64>,
     csv: Option<NlsCsv>,
 }
 
@@ -580,6 +581,7 @@ pub fn initialize_nonlinear_systems(data: *mut DATA, thread_data: *mut threadDat
             history: nls::History::default(),
             res_scaling: vec![0.0; size.max(1)],
             use_xscaling: true,
+            residual: vec![0.0; size.max(1)],
             csv: nls_info.then(|| open_nls_csv(data, sys)).flatten(),
         })) as *mut c_void;
     }
@@ -833,12 +835,14 @@ pub extern "C" fn solve_nonlinear_system(data: *mut DATA, thread_data: *mut thre
     let hist_n = jac_rows;
     let sd: &mut Scratch = unsafe { &mut *scratch(sys) };
     sd.res_scaling.resize(hist_n, 0.0);
+    sd.residual.resize(hist_n, 0.0);
     let ret = {
         let extrapolation = unsafe { core::slice::from_raw_parts_mut(sys.nlsxExtrapolation, hist_n) };
         let latest = unsafe { core::slice::from_raw_parts_mut(sys.latestSolution, hist_n) };
         let mut mem = nls::NlsPersistent {
             history: &mut sd.history,
             res_scaling: &mut sd.res_scaling,
+            residual: &mut sd.residual,
             extrapolation,
             last_solved: &mut sys.lastTimeSolved,
             latest_time: &mut sys.latestTimeSolved,
