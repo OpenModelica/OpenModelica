@@ -3636,6 +3636,13 @@ algorithm
     subs := subscripts;
   end if;
 
+  // The value doesn't depend on the split indices if all elements are equal,
+  // e.g. for a size that is the same in all elements of a component array.
+  if Expression.isArray(result) and List.all(subs, Subscript.isSplitIndex) and
+     listLength(subs) == Type.dimensionCount(Expression.typeOf(result)) and Expression.arrayAllEqual(result) then
+    subs := list(Subscript.fromTypedExp(Expression.INTEGER(1)) for s in subs);
+  end if;
+
   result := Expression.applySubscripts(subs, result);
 end evalSubscriptedExp;
 

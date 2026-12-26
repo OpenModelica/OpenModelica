@@ -56,7 +56,7 @@ end NoScalarizeConnect3;
 //   parameter Real SO2.val = 0.0;
 //   Real SO2.port.foo;
 //   Real SO2.port.fooFlow;
-//   final parameter Boolean[3] m2A.useM1 = {true, true, true};
+//   final parameter Boolean[3] m2A.useM1 = array(true for $f1 in 1:3);
 //   Real[3] m2A.port1.foo;
 //   Real[3] m2A.port1.fooFlow;
 //   Real[3] m2A.port2.foo;
