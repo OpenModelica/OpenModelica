@@ -486,8 +486,8 @@ of several FMUs, the recommended tool to do that is OMSimulator, see the
 :ref:`OMSimulator documentation<omsimulator-documentation>` and
 :ref:`omedit-graphical-modelling` for further information.
 
-FMI Import - Non-Standard Modelica Model
-~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+FMI Import - Modelica Model
+~~~~~~~~~~~~~~~~~~~~~~~~~~~
 
 FMI Import allows to use an FMU, generated according to the FMI for Model
 Exchange 2.0 standard, as a component in a Modelica model. This can be
@@ -501,23 +501,10 @@ imported as Modelica models. Also, the current implementation of FMU import in
 OpenModelica is still somewhat experimental and not guaranteed to work in all
 cases. However, if the FMU-ME you want to import was exported from a Modelica model
 and only represents continuous time dynamic behavior, it should work without problems
-when imported as a Modelica block.
+when imported as a Modelica block. The imported model calls functions of the
+OpenModelica runtime, so other Modelica tools can not use it.
 
-Please also note that the current implementation of FMI Import in OpenModelica
-is based on a built-in wrapper that uses a `reinit()` statement in an algorithm
-section. This is not allowed by the Modelica Language Specification, so it is
-necessary to set the compiler to accept this non-standard construct by setting
-the :ref:`--allowNonStandardModelica=reinitInAlgorithms<omcflag-allowNonStandardModelica>`
-compiler flag.
-In OMEdit, you can set this option by activating the *Enable FMU Import* checkbox in the
-*Tools | Options | Simulation | Translation Flags* tab. This will generate a warning during
-compilation, as there is no guarantee that the imported model using this feature
-can be ported to other Modelica tools; if you want to use a model that contains
-imported FMUs in another Modelica tool, you should rely on the other tool's import
-feature to generate the Modelica blocks corresponding to the FMUs.
-
-After setting the :ref:`--allowNonStandardModelica<omcflag-allowNonStandardModelica>`
-flag, to import the FMU package use the OpenModelica command importFMU,
+To import the FMU package use the OpenModelica command importFMU,
 
 .. omc-mos ::
   :parsed:
