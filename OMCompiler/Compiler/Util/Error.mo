@@ -1040,6 +1040,8 @@ public constant ErrorTypes.Message CONT_CLOCKED_PARTITION_CONFLICT_EQ = ErrorTyp
   "Equation belongs to clocked and continuous partitions.");
 public constant ErrorTypes.Message CLOCK_SOLVERMETHOD = ErrorTypes.MESSAGE(568, ErrorTypes.TRANSLATION(), ErrorTypes.WARNING(),
   "Applying clock solverMethod %s instead of specified %s. Supported are: ImplicitEuler, SemiImplicitEuler, ExplicitEuler and ImplicitTrapezoid.");
+public constant ErrorTypes.Message CLOCK_NO_SOLVERMETHOD = ErrorTypes.MESSAGE(646, ErrorTypes.TRANSLATION(), ErrorTypes.ERROR(),
+  "The clocked partition of %s contains its derivative, but its clock has no solverMethod. Use sample() if the variable is not clocked, or a clock such as Clock(c, solverMethod = \"ImplicitEuler\").");
 public constant ErrorTypes.Message MODIFIER_WITHOUT_VALUE = ErrorTypes.MESSAGE(647, ErrorTypes.TRANSLATION(), ErrorTypes.WARNING(),
   "The modifier %s has no value and is ignored.");
 public constant ErrorTypes.Message INVALID_CLOCK_EQUATION = ErrorTypes.MESSAGE(569, ErrorTypes.TRANSLATION(), ErrorTypes.ERROR(),
