@@ -22,6 +22,7 @@ algorithmWhenForLoop.mos\
 mathEvents.mos\
 mathEventsFor.mos\
 relationSlotsFor.mos\
+reinitStates.mos\
 sampleFor.mos\
 nestedIterators.mos\
 compositeRelationEvents.mos\

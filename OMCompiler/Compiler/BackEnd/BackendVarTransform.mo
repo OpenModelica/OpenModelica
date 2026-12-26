@@ -1779,10 +1779,10 @@ algorithm
       algorithm
         cre := Expression.crefExp(cr);
         (cre1,b1) := replaceExp(cre,repl,inFuncTypeExpExpToBooleanOption);
-        (cr1,_) := validWhenLeftHandSide(cre1,cre,cr);
         source := ElementSource.addSymbolicTransformationSubstitution(b1,source,cre,cre1);
         (cond1,b2) := replaceExp(cond,repl,inFuncTypeExpExpToBooleanOption);
-        (cond1,_) := ExpressionSimplify.condsimplify(b2,cond1);
+        (cr1,cond1) := validWhenLeftHandSide(cre1,cond1,cr);
+        (cond1,_) := ExpressionSimplify.condsimplify(b1 or b2,cond1);
         source := ElementSource.addSymbolicTransformationSubstitution(b2,source,cond,cond1);
         b := b1 or b2;
         wop1 := if b then BackendDAE.REINIT(cr1,cond1,source) else wop;

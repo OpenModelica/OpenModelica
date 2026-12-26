@@ -398,6 +398,7 @@ algorithm
   // transformation phase (matching and sorting using index reduction method)
   System.reportProgressMessage("Compiling model: matching and index reduction");
   Error.checkCancel();
+  dae := BackendDAEUtil.reinitStates(dae);
   dae := BackendDAEUtil.causalizeDAE(dae, NONE(), matchingAlgorithm, daeHandler, true);
   BackendDAEUtil.checkStateSelectAlways(dae);
   execStat("matching and sorting (n="+String(BackendDAEUtil.daeSize(dae))+")");
