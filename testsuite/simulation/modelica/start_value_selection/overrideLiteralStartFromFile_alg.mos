@@ -111,7 +111,7 @@ simulate(overrideLiteralStartFromFile_alg_model, simflags="-iif=init_overrideLit
 // |                 | |       | | regular initial point!!!
 // LOG_NLS           | info    | | Solution status: SOLVED
 // |                 | |       | | |  number of iterations           : 0
-// |                 | |       | | |  number of function evaluations : 2
+// |                 | |       | | |  number of function evaluations : 1
 // |                 | |       | | |  number of jacobian evaluations : 0
 // |                 | |       | | | solution values:
 // |                 | |       | | | [ 1]                              T  =        909.99999

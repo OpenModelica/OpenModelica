@@ -88,8 +88,8 @@ typedef struct DATA_HOMOTOPY
 
   /* return value, if success info == 1 */
   int info;
-  int numberOfIterations; /* over the whole simulation time */
-  int numberOfFunctionEvaluations; /* over the whole simulation time */
+  int numberOfIterations; /* of the current solution */
+  int numberOfFunctionEvaluations; /* of the current solution */
   int maxNumberOfIterations; /* number of Newton steps */
 
   /* strict tearing set or casual tearing set */
@@ -2708,8 +2708,10 @@ NLS_SOLVER_STATUS solveHomotopy(DATA *data, threadData_t *threadData, NONLINEAR_
   }
 
   /* write statistics */
-  nlsData->numberOfFEval = homotopyData->numberOfFunctionEvaluations;
-  nlsData->numberOfIterations = homotopyData->numberOfIterations;
+  nlsData->numberOfFEval += homotopyData->numberOfFunctionEvaluations;
+  nlsData->numberOfIterations += homotopyData->numberOfIterations;
+  homotopyData->numberOfFunctionEvaluations = 0;
+  homotopyData->numberOfIterations = 0;
 
   return success;
 }
