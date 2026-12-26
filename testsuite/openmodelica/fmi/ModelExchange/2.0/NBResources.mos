@@ -1,0 +1,66 @@
+// name: NBResources
+// keywords: fmu export, resources, NewBackend, loadResource, #9574
+// status: correct
+// teardown_command: rm -rf NBResources.fmu NBResources_* NBResources.log NBResources.libs
+//
+// The FMU has the resource files, and finds them at run time.
+
+loadModel(Modelica, {"4.1.0"}); getErrorString();
+loadFile("./FMUResourceTest/package.mo"); getErrorString();
+loadString("
+model NBResources
+  function lines
+    output Integer n;
+  algorithm
+    n := Modelica.Utilities.Streams.countLines(Modelica.Utilities.Files.loadResource(\"modelica://FMUResourceTest/Resources/table_test@utf8.txt\"));
+  end lines;
+  parameter String f = Modelica.Utilities.Files.loadResource(\"modelica://FMUResourceTest/Resources/table_test@utf8.txt\");
+  parameter String g[2] = {f, Modelica.Utilities.Files.loadResource(\"modelica://FMUResourceTest/package.mo\")};
+  parameter Integer n = Modelica.Utilities.Streams.countLines(f);
+  parameter Integer m[2] = {Modelica.Utilities.Streams.countLines(g[i]) for i in 1:2};
+  parameter Integer k = lines();
+  Modelica.Blocks.Sources.CombiTimeTable table(tableOnFile = true, tableName = \"tab1\", fileName = f);
+  Real x(start = 1, fixed = true);
+  Real y = table.y[1];
+equation
+  der(x) = -x;
+end NBResources;
+"); getErrorString();
+setCommandLineOptions("--newBackend"); getErrorString();
+r := simulate(NBResources, stopTime=0.1, simflags="-lv=-LOG_STDOUT"); getErrorString();
+{val(n, 0.0), val(k, 0.0)};
+buildModelFMU(NBResources, version="2.0", fmuType="me"); getErrorString();
+system("\"" + (if getEnvironmentVar("FMPY_TOOL") == "" then "python3" else getEnvironmentVar("FMPY_TOOL")) + "\" NBResources.py NBResources.fmu NBResources_out.txt > NBResources.log 2>&1"); getErrorString();
+readFile("NBResources_out.txt"); getErrorString();
+
+// Result:
+// true
+// ""
+// true
+// ""
+// true
+// ""
+// true
+// ""
+// record SimulationResult
+//     resultFile = "NBResources_res.mat",
+//     simulationOptions = "startTime = 0.0, stopTime = 0.1, numberOfIntervals = 500, tolerance = 1e-6, method = 'auto', fileNamePrefix = 'NBResources', options = '', outputFormat = 'mat', variableFilter = '.*', cflags = '', simflags = '-lv=-LOG_STDOUT'",
+//     messages = "LOG_SUCCESS       | info    | The initialization finished successfully without homotopy method.
+// LOG_SUCCESS       | info    | The simulation finished successfully.
+// "
+// end SimulationResult;
+// "[<interactive>:3:3-7:12:writable] Warning: Pure function 'NBResources.lines' contains a call to impure function 'Modelica.Utilities.Streams.countLines'.
+// "
+// {245.0, 245.0}
+// "NBResources.fmu"
+// "[<interactive>:3:3-7:12:writable] Warning: Pure function 'NBResources.lines' contains a call to impure function 'Modelica.Utilities.Streams.countLines'.
+// Notification: Building FMU for platform 'static' (1/1).
+// Notification: Finished FMU for platform 'static' (1/1).
+// "
+// 0
+// ""
+// "files: 2
+// ['2.5', '245', '245', '30', '245']
+// "
+// ""
+// endResult

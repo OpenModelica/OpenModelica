@@ -840,17 +840,17 @@ public
           backendinfo = BackendInfo.BACKEND_INFO(varKind = VariableKind.PARAMETER(), annotations = Annotations.ANNOTATIONS(fixedSize = true)))
         then (SOME(bindingExp), false, Causality.CALCULATED_PARAMETER);
 
-        // 1. parameter with constant binding -> start value is updated to the binding value. Value can be changed after sim
+        // 1. parameter with literal binding -> start value is updated to the binding value. Value can be changed after sim
         case Variable.VARIABLE(binding = Binding.TYPED_BINDING(variability = NFPrefixes.Variability.CONSTANT, bindingExp = bindingExp),
-          backendinfo = BackendInfo.BACKEND_INFO(varKind = VariableKind.PARAMETER()))
+          backendinfo = BackendInfo.BACKEND_INFO(varKind = VariableKind.PARAMETER())) guard(Expression.isLiteralXML(bindingExp))
         then (SOME(bindingExp), true, Causality.PARAMETER);
 
         // 2. just like 1. - FLAT_BINDING gets introduced by expanding/scalarizing
         case Variable.VARIABLE(binding = Binding.FLAT_BINDING(variability = NFPrefixes.Variability.CONSTANT, bindingExp = bindingExp),
-          backendinfo = BackendInfo.BACKEND_INFO(varKind = VariableKind.PARAMETER()))
+          backendinfo = BackendInfo.BACKEND_INFO(varKind = VariableKind.PARAMETER())) guard(Expression.isLiteralXML(bindingExp))
         then (SOME(bindingExp), true, Causality.PARAMETER);
 
-        // 3. parameter with non constant binding -> normal start value. Value cannot be changed after simulation
+        // 3. parameter with other binding -> normal start value. Value cannot be changed after simulation
         case Variable.VARIABLE(backendinfo = BackendInfo.BACKEND_INFO(varKind = VariableKind.PARAMETER()))
         then (start, false, Causality.CALCULATED_PARAMETER);
 
