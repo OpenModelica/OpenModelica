@@ -2678,7 +2678,8 @@ algorithm
     end if;
 
     // prepare vars and equations for BackendDAE
-    shared := BackendDAEUtil.createEmptyShared(BackendDAE.ALGEQSYSTEM(), einfo);
+    // homotopy() and initial() depend on the kind of the system
+    shared := BackendDAEUtil.createEmptyShared(if BackendDAEUtil.isInitializationDAE(inShared) then BackendDAE.INITIALSYSTEM() else BackendDAE.ALGEQSYSTEM(), einfo);
     shared := BackendDAEUtil.setSharedGlobalKnownVars(shared, globalKnownVars);
     shared := BackendDAEUtil.setSharedFunctionTree(shared, funcs);
     backendDAE := BackendDAE.DAE({BackendDAEUtil.createEqSystem(dependentVars, eqns)}, shared);
