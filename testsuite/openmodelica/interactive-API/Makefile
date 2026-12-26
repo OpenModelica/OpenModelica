@@ -156,6 +156,7 @@ ListBreakModifiers.mos \
 ListExpressions.mos \
 ListImport.mos \
 ListMultilineComment.mos \
+ListOptimization.mos \
 listSCode.mos \
 loadClassContentString1.mos \
 loadClassContentString2.mos \
