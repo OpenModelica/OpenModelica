@@ -235,6 +235,7 @@ UnpatchedModelicaServices.mos \
 updateEquation1.mos \
 UsesAnnotation1.mos \
 UsesAnnotation2.mos \
+UnreadErrors.mos \
 variables.mos \
 VendorAnnotation.mos \
 TestSpace.mos \
