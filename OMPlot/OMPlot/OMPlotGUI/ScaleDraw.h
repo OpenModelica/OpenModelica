@@ -61,6 +61,8 @@ protected:
   virtual void drawTick(QPainter *painter, double value, double len) const override;
   virtual void drawBackbone(QPainter *painter) const override;
 private:
+  int labelDigits() const;
+
   bool mPrefixLabel;
   Plot *mpParentPlot;
   mutable QString mUnitPrefix;
