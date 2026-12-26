@@ -2133,9 +2133,32 @@ algorithm
   orig_opt := if InstContext.inInstanceAPI(context) then SOME(originalNode) else NONE();
 
   redeclaredNode := InstNode.replaceClass(new_cls, redeclareNode);
+  redeclaredNode := inheritInnerOuter(prefs, redeclaredNode);
   node_ty := InstNodeType.REDECLARED_CLASS(InstNode.scopeRef(InstNode.parent(originalNode)), InstNode.nodeType(originalNode), orig_opt, instLevel);
   redeclaredNode := InstNode.setNodeType(node_ty, redeclaredNode);
 end redeclareClass;
+
+function inheritInnerOuter
+  "A redeclared class keeps the prefixes inner and outer of the original class.
+   MLS 3.7 section 7.3."
+  input Class.Prefixes prefs;
+  input output InstNode node;
+protected
+  SCode.Element def = InstNode.definition(node);
+  SCode.Prefixes def_prefs;
+algorithm
+  () := match def
+    case SCode.CLASS(prefixes = def_prefs as SCode.PREFIXES())
+      guard not AbsynUtil.innerOuterEqual(def_prefs.innerOuter, prefs.innerOuter)
+      algorithm
+        def_prefs.innerOuter := prefs.innerOuter;
+        def.prefixes := def_prefs;
+        node := InstNode.setDefinition(def, node);
+      then
+        ();
+    else ();
+  end match;
+end inheritInnerOuter;
 
 function isSameTypeRedeclare
   "Returns true if both classes are short class definitions of the same type,
