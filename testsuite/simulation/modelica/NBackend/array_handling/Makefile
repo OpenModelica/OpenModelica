@@ -4,6 +4,7 @@ TESTFILES = \
 resizableDummyBoxes.mos \
 sumArrayConstructor.mos \
 sumElementSolve.mos \
+literalSlice.mos \
 emptyArrayReduction.mos \
 identityRealCast.mos \
 sumRecordArraySlice.mos \
