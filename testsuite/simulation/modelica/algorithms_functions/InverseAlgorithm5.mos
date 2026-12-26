@@ -1,0 +1,78 @@
+// name:     InverseAlgorithm5
+// keywords: algorithm, implicit equation, #7832
+// status:   correct
+// teardown_command: rm -rf SolvedForInput* output.log
+//
+// An equation determines an output of the algorithm, so the algorithm must be
+// solved for one of its inputs.
+//
+
+loadString("
+package SolvedForInput
+  model Constant
+    Real x, y;
+  algorithm
+    y := 2*x;
+  equation
+    y = 10;
+  end Constant;
+
+  model ArrayOutput \"x[1] keeps its start value\"
+    Real x[2](start = {3, 4}), y, z;
+  algorithm
+    x[2] := y + z;
+    x[2] := 2*x[2];
+  equation
+    z = 2;
+    x[2] = 10 + time;
+  end ArrayOutput;
+
+  model ArrayInput
+    Real x[2], y;
+  algorithm
+    y := 2*x[2] + x[1];
+  equation
+    x[1] = 1;
+    y = 10 + time;
+  end ArrayInput;
+end SolvedForInput;
+"); getErrorString();
+
+simulate(SolvedForInput.Constant); getErrorString();
+{val(x, 0.5), val(y, 0.5)};
+simulate(SolvedForInput.ArrayOutput); getErrorString();
+{val(x[1], 0.5), val(x[2], 0.5), val(y, 0.5)};
+simulate(SolvedForInput.ArrayInput); getErrorString();
+{val(x[1], 0.5), val(x[2], 0.5), val(y, 0.5)};
+
+// Result:
+// true
+// ""
+// record SimulationResult
+//     resultFile = "SolvedForInput.Constant_res.mat",
+//     simulationOptions = "startTime = 0.0, stopTime = 1.0, numberOfIntervals = 500, tolerance = 1e-6, method = 'auto', fileNamePrefix = 'SolvedForInput.Constant', options = '', outputFormat = 'mat', variableFilter = '.*', cflags = '', simflags = ''",
+//     messages = "LOG_SUCCESS       | info    | The initialization finished successfully without homotopy method.
+// LOG_SUCCESS       | info    | The simulation finished successfully.
+// "
+// end SimulationResult;
+// ""
+// {5.000000004767535, 10.0}
+// record SimulationResult
+//     resultFile = "SolvedForInput.ArrayOutput_res.mat",
+//     simulationOptions = "startTime = 0.0, stopTime = 1.0, numberOfIntervals = 500, tolerance = 1e-6, method = 'auto', fileNamePrefix = 'SolvedForInput.ArrayOutput', options = '', outputFormat = 'mat', variableFilter = '.*', cflags = '', simflags = ''",
+//     messages = "LOG_SUCCESS       | info    | The initialization finished successfully without homotopy method.
+// LOG_SUCCESS       | info    | The simulation finished successfully.
+// "
+// end SimulationResult;
+// ""
+// {3.0, 10.5, 3.2500000000003}
+// record SimulationResult
+//     resultFile = "SolvedForInput.ArrayInput_res.mat",
+//     simulationOptions = "startTime = 0.0, stopTime = 1.0, numberOfIntervals = 500, tolerance = 1e-6, method = 'auto', fileNamePrefix = 'SolvedForInput.ArrayInput', options = '', outputFormat = 'mat', variableFilter = '.*', cflags = '', simflags = ''",
+//     messages = "LOG_SUCCESS       | info    | The initialization finished successfully without homotopy method.
+// LOG_SUCCESS       | info    | The simulation finished successfully.
+// "
+// end SimulationResult;
+// ""
+// {1.0, 4.750000011324253, 10.5}
+// endResult

@@ -56,6 +56,7 @@ public import DAE;
 protected
 import AvlSetInt;
 import BackendDAEUtil;
+import CheckModel;
 import BackendDump;
 import BackendEquation;
 import BackendVariable;
@@ -2522,6 +2523,20 @@ algorithm
   end matchcontinue;
 end replaceableAlias;
 
+protected function algorithmOutputKey
+  "The element of the set of unreplaceable variables for an output of an algorithm.
+   Another variable can replace the output, but it remains an unknown if its value is
+   known, because the algorithm computes it too."
+  input DAE.ComponentRef cr;
+  output DAE.ComponentRef key = DAE.CREF_QUAL("$algorithm", DAE.T_UNKNOWN_DEFAULT, {}, cr);
+end algorithmOutputKey;
+
+protected function isAlgorithmOutput
+  input BackendDAE.Var var;
+  input UnorderedSet<DAE.ComponentRef> unReplaceable;
+  output Boolean b = UnorderedSet.contains(algorithmOutputKey(BackendVariable.varCref(var)), unReplaceable);
+end isAlgorithmOutput;
+
 protected function handleSet "author: Frenkel TUD 2012-12
   traverse an equations system to remove simple equations"
   input Option<tuple<Integer, Integer>> iRmax;
@@ -2575,6 +2590,7 @@ algorithm
        exp2 := negateExpression(negated, exp, exp, " PARAMETERALIAS ");
        v := BackendVariable.getVarAt(iVars, i1);
        (replaceable_, replaceble1) := replaceableAlias(v, unReplaceable); // (isreplaceable, isNotInUnreplaceblaHashMap)
+       replaceable_ := replaceable_ and not isAlgorithmOutput(v, unReplaceable);
        (vars, eqnslst, shared, repl) := handleSetVar(replaceable_ and replaceble1, SOME(DAE.RCONST(0.0)), v, i1, eqnAttributes, exp2, iMT, iVars, iEqnslst, ishared, iRepl);
        expcr := Expression.crefExp(cr1);
        pv := BackendVariable.getVarSharedAt(i2, ishared);
@@ -2607,6 +2623,7 @@ algorithm
        exp1 := negateExpression(negated, exp, exp, " timealias ");
        v := BackendVariable.getVarAt(iVars, i1);
        (replaceable_, replaceble1) := replaceableAlias(v, unReplaceable); // (isreplaceable, isNotInUnreplaceblaHashMap)
+       replaceable_ := replaceable_ and not isAlgorithmOutput(v, unReplaceable);
        dexp := negateExpression(negated, exp, DAE.RCONST(1.0), " timealias der ");
        (vars, eqnslst, shared, repl) := handleSetVar(replaceable_ and replaceble1, SOME(dexp), v, i1, eqnAttributes, exp1, iMT, iVars, iEqnslst, ishared, iRepl);
        expcr := Expression.crefExp(cr1);
@@ -2625,6 +2642,7 @@ algorithm
        arrayUpdate(simpleeqnsarr, r, setVisited(mark, s));
        v as BackendDAE.VAR(varName=cr) := BackendVariable.getVarAt(iVars, i);
        (replaceable_, replaceble1) := replaceableAlias(v, unReplaceable); // (isreplaceable, isNotInUnreplaceblaHashMap)
+       replaceable_ := replaceable_ and not isAlgorithmOutput(v, unReplaceable);
        (vars, shared, isState, eqnslst) := optMoveVarShared(replaceable_, v, i, eqnAttributes, exp, BackendVariable.addGlobalKnownVarDAE, iMT, iVars, ishared, iEqnslst);
        constExp := Expression.isConstValue(exp);
        // add to replacements if constant
@@ -2648,6 +2666,7 @@ algorithm
        v as BackendDAE.VAR(varName=cr) := BackendVariable.getVarAt(iVars, i);
        exp := if Types.isRealOrSubTypeReal(ComponentReference.crefLastType(cr)) then DAE.RCONST(0.0) else DAE.ICONST(0);
        (replaceable_, replaceble1) := replaceableAlias(v, unReplaceable); // (isreplaceable, isNotInUnreplaceblaHashMap)
+       replaceable_ := replaceable_ and not isAlgorithmOutput(v, unReplaceable);
        (vars, shared, isState, eqnslst) := optMoveVarShared(replaceable_, v, i, eqnAttributes, exp, BackendVariable.addGlobalKnownVarDAE, iMT, iVars, ishared, iEqnslst);
        constExp := Expression.isConstValue(exp);
        // add to replacements if constant
@@ -2951,6 +2970,10 @@ algorithm
         negated := boolOr(negatedCr2, negatedCr1);
         v as BackendDAE.VAR(varName=cr) := BackendVariable.getVarAt(iVars, i);
         (replaceable_, replaceble1) := replaceableAlias(v, unReplaceable); // (isreplaceable, isNotInUnreplaceblaHashMap)
+        // The derivative of a known value is constant.
+        if isSome(derReplaceState) and Expression.isConst(Util.getOption(derReplaceState)) then
+          replaceable_ := replaceable_ and not isAlgorithmOutput(v, unReplaceable);
+        end if;
         crexp := Expression.crefExp(cr);
         // negate if necessary
         globalnegated1 := if negated then not globalnegated else globalnegated;
@@ -4326,6 +4349,9 @@ algorithm
     case (eqn as BackendDAE.ALGORITHM(alg=DAE.ALGORITHM_STMTS(statementLst=stmts)), hs)
       algorithm
         hs := List.fold(stmts, addUnreplaceableFromWhenStmt, hs);
+        for cr in CheckModel.algorithmOutputs(eqn.alg, eqn.expand) loop
+          hs := addCref(algorithmOutputKey(cr), hs);
+        end for;
       then (eqn, hs);
     else (inEq,inHs);
   end match;

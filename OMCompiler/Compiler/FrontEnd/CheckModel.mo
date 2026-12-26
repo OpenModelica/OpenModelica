@@ -116,7 +116,7 @@ algorithm
   outResult := true;
 end isCrefListAlgorithmOutput;
 
-protected function algorithmOutputs "This function finds the the outputs of an algorithm.
+public function algorithmOutputs "This function finds the the outputs of an algorithm.
   An input is all values that are reffered on the right hand side of any
   statement in the algorithm and an output is a variables belonging to the
   variables that are assigned a value in the algorithm. If a variable is an
