@@ -1,6 +1,7 @@
 TEST = ../../../rtest -v
 
 TESTFILES = \
+	WhenArraySlice.mos \
 	WhenIfStatements.mos \
 bug1228.mos \
 divisionByZeroAtEvent.mos \

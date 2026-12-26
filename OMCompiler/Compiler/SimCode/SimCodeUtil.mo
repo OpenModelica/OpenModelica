@@ -5889,8 +5889,20 @@ end whenAssignsVars;
 protected function isAssignedByAny
   input BackendDAE.Var var;
   input list<DAE.ComponentRef> lhs;
-  output Boolean res = List.any(lhs, function ComponentReferenceBasics.crefPrefixOf(fullCref = BackendVariable.varCref(var)));
+  output Boolean res = List.any(lhs, function isAssignedBy(cref = BackendVariable.varCref(var)));
 end isAssignedByAny;
+
+protected function isAssignedBy
+  "True if the variable is the left side lhs, or a part of it, such as x[2] in
+   the slice x[{2, 3}]."
+  input DAE.ComponentRef cref;
+  input DAE.ComponentRef lhs;
+  output Boolean res = ComponentReferenceBasics.crefPrefixOf(lhs, cref);
+algorithm
+  if not res then
+    res := List.contains(ComponentReference.expandCref(lhs, true), cref, ComponentReferenceBasics.crefEqual);
+  end if;
+end isAssignedBy;
 
 protected function createSingleIfEqnCode
   input BackendDAE.Equation inEquation;

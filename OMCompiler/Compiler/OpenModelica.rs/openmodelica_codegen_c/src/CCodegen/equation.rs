@@ -1184,7 +1184,16 @@ pub(crate) fn when_operators(w: &mut W, when_ops: &List<WhenOperator>, ctx: &Con
                         when (!Util::isCIdentifier(ArcStr::from(&*exp_part))) { &exp_part, ";" }
                     );
                 }
-                _ => {}
+                WhenOperator::ASSIGN { left, right, .. } => {
+                    wr!(w;
+                        error(
+                            &cat!(
+                                "No runtime support for this assignment in a when-equation: ", exp_str(left)?, " = ",
+                                exp_str(right)?
+                            )
+                        )?
+                    );
+                }
             }
             Ok(())
         })

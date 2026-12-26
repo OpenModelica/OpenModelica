@@ -1539,9 +1539,13 @@ public
 
       case TYPED_CALL(fn = Function.FUNCTION(path = Absyn.IDENT(name = name)))
         then match name
+          case "cat" then false;
           case "der" then false;
+          case "diagonal" then false;
           case "pre" then false;
           case "previous" then false;
+          case "promote" then false;
+          case "transpose" then false;
           else true;
         end match;
 

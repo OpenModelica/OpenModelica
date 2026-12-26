@@ -1040,16 +1040,20 @@ protected function traverseExpsOfWhenOps<T>
 algorithm
   (outWhenOps, outTypeA) := match inWhenOps
     local
-      DAE.Exp e1, e2, level;
+      DAE.Exp e1, e2, lhs, level;
       DAE.ComponentRef cr, cr1;
       list<BackendDAE.WhenOperator> rest;
       T extArg;
       DAE.ElementSource source;
 
     case {} then (listReverse(inAccum),inTypeA);
-    case BackendDAE.ASSIGN(left = e1, right = e2, source = source)::rest
+    case BackendDAE.ASSIGN(left = lhs, right = e2, source = source)::rest
       algorithm
-        (e1, extArg) := inFunc(e1, inTypeA);
+        (e1, extArg) := inFunc(lhs, inTypeA);
+        // x[{1, 2}] must not become {x[1], x[2]}.
+        if Expression.isCref(lhs) and not Expression.isCref(e1) then
+          e1 := lhs;
+        end if;
         (e2, extArg) := inFunc(e2, extArg);
         (outWhenOps, extArg) := traverseExpsOfWhenOps(rest, inFunc, extArg,  BackendDAE.ASSIGN(e1, e2, source)::inAccum);
       then (outWhenOps, extArg);
