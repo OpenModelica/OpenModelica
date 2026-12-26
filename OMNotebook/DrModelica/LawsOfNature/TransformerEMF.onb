@@ -62,7 +62,7 @@ equation
   w = der(flange_b.phi);
   k*w = v;
   flange_b.tau = -k*i;
-end EMF;  // from Modelica.Electrical.Analog.Basic.EMF</Input>
+end EMF;  // from Modelica.Electrical.Analog.Basic.RotationalEMF</Input>
         <Output>{EMF}</Output>
       </GraphCell>
     </GroupCell>

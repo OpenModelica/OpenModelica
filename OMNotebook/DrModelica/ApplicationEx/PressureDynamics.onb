@@ -39,7 +39,7 @@ p, li { white-space: pre-wrap; }
         </GraphCell>
         <GraphCell style="Graph" closed="false">
           <Input>model WaveEquationSample
-  import Modelica.SIunits;
+  import SIunits = Modelica.Units.SI;
   parameter SIunits.Length   L = 10   "Length of duct";
   parameter Integer          n = 30   "Number of sections";
   parameter SIunits.Length   dL = L/n   "Section length";
@@ -71,7 +71,7 @@ p, li { white-space: pre-wrap; }
   input Integer n;
   output Real p[n];
 protected
-  parameter Modelica.SIunits.Length L = 10;
+  parameter Modelica.Units.SI.Length L = 10;
 algorithm
   for i in 1:n loop
     p[i] := exp(-(-L/2 + (i - 1) / (n - 1) * L)^2);

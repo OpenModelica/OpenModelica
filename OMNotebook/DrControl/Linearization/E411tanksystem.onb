@@ -70,11 +70,6 @@ p, li { white-space: pre-wrap; }
             </TextCell>
             <GroupCell closed="false">
               <GroupCell closed="false">
-                <GraphCell AutoX="true" AutoY="true" style="Graph" MinorX="0" Antialiasing="false" MinorY="0" Title="Plot title" LogX="false" LogY="false" MajorX="0" MajorY="0" closed="false" YLabel="y" Area="wEgAAAAAAADAMAAAAAAAAEBZAAAAAAAAQD4AAAAAAAA=" ShowGraph="false" Grid="false" XLabel="x" Legend="false">
-                  <Input>setCommandLineOptions({"+d=linearization"}) // omc +s +d=linearization model.mo
-//setCommandLineOptions({"+s","+d=linearization","file.mo"})</Input>
-                  <Output>true</Output>
-                </GraphCell>
                 <GraphCell AutoX="true" AutoY="true" style="Graph" MinorX="8.29391918203635e-264" Antialiasing="false" MinorY="8.30797194912779e-264" Title="Plot title" LogX="false" LogY="false" MajorX="8.28689279849064e-264" MajorY="8.30094556558207e-264" closed="false" YLabel="y" Area="wEgAAAAAAADAMAAAAAAAAEBZAAAAAAAAQD4AAAAAAAA=" ShowGraph="false" Grid="false" XLabel="x" Legend="false">
                   <Input>model twoflattankmodel
   Real h1(start=2);
@@ -94,73 +89,54 @@ end twoflattankmodel;</Input>
                 </GraphCell>
               </GroupCell>
               <GraphCell AutoX="true" AutoY="true" style="Graph" MinorX="0" Antialiasing="false" MinorY="0" Title="Plot title" LogX="false" LogY="false" MajorX="0" MajorY="0" closed="false" YLabel="y" Area="wEgAAAAAAADAMAAAAAAAAEBZAAAAAAAAQD4AAAAAAAA=" ShowGraph="false" Grid="false" XLabel="x" Legend="false">
-                <Input>buildModel(twoflattankmodel)</Input>
-                <Output>{"twoflattankmodel","twoflattankmodel_init.txt"}</Output>
+                <Input>linearize(twoflattankmodel, stopTime=0.0)</Input>
+                <Output>record SimulationResult
+    resultFile = "/tmp/OpenModelica/OMNotebook/twoflattankmodel_res.mat",
+    simulationOptions = "startTime = 0.0, stopTime = 0.0, numberOfIntervals = 500, tolerance = 1e-6, method = 'auto', fileNamePrefix = 'twoflattankmodel', options = '', outputFormat = 'mat', variableFilter = '.*', cflags = '', simflags = ''",
+    messages = "LOG_STDOUT        | info    | Linearization will be performed at point of time: 0.000000
+LOG_SUCCESS       | info    | The initialization finished successfully without homotopy method.
+LOG_SUCCESS       | info    | The simulation finished successfully.
+LOG_STDOUT        | info    | Linear model is created at /tmp/OpenModelica/OMNotebook/linearized_model.mo
+LOG_STDOUT        | info    | The output format can be changed with the command line option --linearizationDumpLanguage.
+LOG_STDOUT        | info    | The options are: --linearizationDumpLanguage=none, modelica, matlab, julia, python.
+LOG_STDOUT        | info    | In OMEdit Simulation Setup->Linearize->Target language for linearized model.
+",
+    timeFrontend = 0.002898846,
+    timeBackend = 0.006225001,
+    timeSimCode = 0.002190131,
+    timeTemplates = 0.008474495,
+    timeCompile = 0.771143975,
+    timeSimulation = 0.012517338,
+    timeTotal = 0.803917317
+end SimulationResult;</Output>
               </GraphCell>
               <GraphCell AutoX="true" AutoY="true" style="Graph" MinorX="0" Antialiasing="false" MinorY="0" Title="Plot title" LogX="false" LogY="false" MajorX="0" MajorY="0" closed="false" YLabel="y" Area="wEgAAAAAAADAMAAAAAAAAEBZAAAAAAAAQD4AAAAAAAA=" ShowGraph="false" Grid="false" XLabel="x" Legend="false">
-                <Input>system("twoflattankmodel.exe -l 0.0 -v >log.out") //system("twoflattankmodel.exe -l 0.5 -v >log.out") </Input>
-                <Output>0</Output>
+                <Input>loadFile("linearized_model.mo")</Input>
+                <Output>true</Output>
               </GraphCell>
               <GraphCell AutoX="true" AutoY="true" style="Graph" MinorX="0" Antialiasing="false" MinorY="2.78138476304982e-308" Title="Plot title" LogX="false" LogY="false" MajorX="0" MajorY="0" closed="false" YLabel="y" Area="wEgAAAAAAADAMAAAAAAAAEBZAAAAAAAAQD4AAAAAAAA=" ShowGraph="false" Grid="false" XLabel="x" Legend="false">
-                <Input>readFile("log.out")</Input>
-                <Output>" jac flag set : 0
-read start = 0 from init file.
-read stop = 1 from init file.
-read stepSize = 0.002 from init file.
-read tolerance = 1e-06 from init file.
-read method = dassl from init file.
-read outputFormat = plt from init file.
-read h1 = 2 from init file.
-read h2 = 1 from init file.
-read der(h1) = 0 from init file.
-read der(h2) = 0 from init file.
-read F1 = 0 from init file.
-read F2 = 0 from init file.
-read F = 0 from init file.
-read A1 = 2 from init file.
-read A2 = 0.5 from init file.
-read R1 = 2 from init file.
-read R2 = 1 from init file.
-Read parameter data from file twoflattankmodel_init.txt
-Notice: Calculated time of sample events is not yet used!
-Number of sorted, unique sample events: 0
-Linearization will performed at point of time: 0
-Allocated simulation result data storage for method 'plt' and file='twoflattankmodel_res.plt'
-Recognized solver: dassl2.
-Calculated bound parameters
-Initialization by method: simplex
-fixed attribute for states:
-h1(fixed=true)
-h2(fixed=true)
-number of non-fixed variables: 0
-No initial values to calculate
-Simulation done!
-model linear_twoflattankmodel
-  parameter Integer n = 2; // states 
-  parameter Integer k = 1; // top-level inputs 
-  parameter Integer l = 1; // top-level outputs 
-  parameter Real x0[2] = {2,1};
-  parameter Real u0[1] = {0};
-  parameter Real A[2,2] = [-0.5,0.5;2,-3];
-  parameter Real B[2,1] = [0.5;0];
-  parameter Real C[1,2] = [0,0.5];
-  parameter Real D[1,1] = [0];
-  Real x[2](start=x0);
-  input Real u[1](start= u0);
-  output Real y[1];
-
-  Real x_Ph1 = x[1];
-  Real x_Ph2 = x[2];
-    Real u_PF = u[1];
-    Real y_PF2 = y[1];
-  
+                <Input>list(linearized_model)</Input>
+                <Output>model linearized_model "twoflattankmodel"
+  parameter Integer n = 2 "number of states";
+  parameter Integer m = 1 "number of inputs";
+  parameter Integer p = 1 "number of outputs";
+  parameter Real x0[n] = {2, 1};
+  parameter Real u0[m] = {0};
+  parameter Real A[n, n] = [-0.4999999873490973, 0.5000000165041055; 1.999999949396389, -3.000000034050615];
+  parameter Real B[n, m] = [0.500000000677101; 0];
+  parameter Real C[p, n] = [0, 0.4999999840170964];
+  parameter Real D[p, m] = [0];
+  Real x[n](start = x0);
+  input Real u[m](start = u0);
+  output Real y[p];
+  Real 'x_h1' = x[1];
+  Real 'x_h2' = x[2];
+  Real 'u_F' = u[1];
+  Real 'y_F2' = y[1];
 equation
-  der(x) = A * x + B * u;
-  y = C * x + D * u;
-end linear_twoflattankmodel;
-
-Linear model is created!
-"</Output>
+  der(x) = A*x + B*u;
+  y = C*x + D*u;
+end linearized_model;</Output>
               </GraphCell>
               <GraphCell AutoX="true" AutoY="true" style="Graph" MinorX="0" Antialiasing="false" MinorY="2.78138476304982e-308" Title="Plot title" LogX="false" LogY="false" MajorX="0" MajorY="0" closed="false" YLabel="y" Area="wEgAAAAAAADAMAAAAAAAAEBZAAAAAAAAQD4AAAAAAAA=" ShowGraph="false" Grid="false" XLabel="x" Legend="false">
                 <Input>model linear_twoflattankmodel

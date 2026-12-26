@@ -67,7 +67,7 @@ p, li { white-space: pre-wrap; }
   Modelica.Electrical.Analog.Basic.Resistor[n]r_components(R={1,2,3,4,5,6});
   Modelica.Electrical.Analog.Basic.Capacitor C(C = 1, v(fixed = true));
   Modelica.Electrical.Analog.Basic.Ground G;
-  Modelica.Electrical.Analog.Sources.SineVoltage src(V=10, freqHz = 50);
+  Modelica.Electrical.Analog.Sources.SineVoltage src(V=10, f = 50);
 equation
   for i in 1:n-1 loop
     connect(r_components[i].n, r_components[i + 1].p);

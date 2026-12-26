@@ -161,11 +161,11 @@ end mymultiplexer2;</Input>
               </GraphCell>
               <GraphCell AutoX="true" AutoY="true" style="Graph" MinorX="0" Antialiasing="false" MinorY="0" Title="Plot title" LogX="false" LogY="false" MajorX="0" MajorY="0" closed="false" YLabel="y" Area="wEgAAAAAAADAMAAAAAAAAEBZAAAAAAAAQD4AAAAAAAA=" ShowGraph="false" Grid="false" XLabel="x" Legend="false">
                 <Input>model myinertialsys "Inertial system" 
-  parameter Modelica.SIunits.Acceleration g=9.81 "Gravity constant";
+  parameter Modelica.Units.SI.Acceleration g=9.81 "Gravity constant";
   parameter Real ng[3]={0,-(1),0} "Direction of gravity (gravity = g*ng)";
   parameter String label1="x" "Label of horizontal axis in icon";
   parameter String label2="y" "Label of vertical axis in icon";
-  Modelica.SIunits.Acceleration gravity[3] "Gravity acceleration vector";
+  Modelica.Units.SI.Acceleration gravity[3] "Gravity acceleration vector";
 equation 
   gravity=0*g*ng;
   frame_b.S=identity(3);

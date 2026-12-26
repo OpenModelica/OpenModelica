@@ -34,7 +34,7 @@ end RotFlange_a;</Input>
    </TextCell>
    <InputCell style="Input" closed="true" >
     <Input>connector Frame_b              "Frame b of a 3D mechanical element"
-  import Modelica.SIunits;
+  import SIunits = Modelica.Units.SI;
   output SIunits.Position     r0[3]    "Frame origin in inertial system";
   Real                S[3, 3]    "Transformation matrix";
   SIunits.Velocity         v[3]    "Absolute velocity of frame origin";

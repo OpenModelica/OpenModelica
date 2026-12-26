@@ -70,7 +70,7 @@ p, li { white-space: pre-wrap; }
           <Input>model circuit
   CardinalityResistor R1( R=100 );
   Modelica.Electrical.Analog.Basic.Ground Gnd;
-  Modelica.Electrical.Analog.Sources.SineVoltage U1(freqHz = 5, V = 110);
+  Modelica.Electrical.Analog.Sources.SineVoltage U1(f = 5, V = 110);
 equation
   connect( R1.n, U1.n );
   connect( R1.p, Gnd.p );
