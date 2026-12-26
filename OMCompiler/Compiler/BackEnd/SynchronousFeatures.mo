@@ -877,7 +877,7 @@ algorithm
 end findSubClocks;
 
 protected function computeAbsoluteSubClock
-"merges 2 subsequent sub clocks.
+"merges 2 subsequent sub clocks. The shift counts ticks of the base clock.
 author: vwaurich 2017-06"
   input BackendDAE.SubClock preClock;//the known subpartition clock
   input BackendDAE.SubClock subSeqClock; //the sub partitin clock which shall be determined
@@ -891,7 +891,7 @@ algorithm
     case(BackendDAE.SUBCLOCK(f1,s1,solver1), BackendDAE.SUBCLOCK(f2,s2,solver2))
       algorithm
         solver1 := mergeSolver(solver1,solver2);
-      then BackendDAE.SUBCLOCK(MMath.divRational(f1, f2), MMath.addRational(MMath.multRational(s1, f2), s2), solver1);
+      then BackendDAE.SUBCLOCK(MMath.divRational(f1, f2), MMath.addRational(s1, MMath.multRational(s2, f1)), solver1);
     case(BackendDAE.SUBCLOCK(_,_,_),BackendDAE.INFERED_SUBCLOCK())
       then subSeqClock;
     else
