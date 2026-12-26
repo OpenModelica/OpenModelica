@@ -90,6 +90,7 @@ Ticket5129.mos \
 ResultFileArrow.mos \
 ResultFileArrowTimeAlias.mos \
 StateDerivativeAliases.mos \
+FilterSimulationResultsCsvParameter.mos \
 FilterSimulationResultsCsvTime.mos \
 DiffSimulationResultsAlgorithm.mos \
 DiffSimulationResultsOneRow.mos \

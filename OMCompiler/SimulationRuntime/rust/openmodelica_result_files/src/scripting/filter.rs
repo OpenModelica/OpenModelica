@@ -269,11 +269,9 @@ fn filter_table(
         let mut cols = Vec::with_capacity(fvars.len());
         for fv in &fvars {
             if fv.is_param {
-                msgs.error(
-                    "Could not filter parameter %s since the output format is CSV (only variables are allowed).",
-                    &[&fv.name],
-                );
-                return false;
+                let v = reader.params()[fv.index.unsigned_abs() as usize - 1];
+                cols.push(vec![if fv.index < 0 { -v } else { v }; reader.nrows()]);
+                continue;
             }
             let Some(vals) = reader.read_vals(fv.index) else {
                 could_not_read(msgs, &fv.name, in_file);
