@@ -1,0 +1,41 @@
+// name: SimultaneousSamples
+// keywords: sample, time event, rounding
+// status: correct
+// teardown_command: rm -rf SimultaneousSamples_* SimultaneousSamples SimultaneousSamples.c SimultaneousSamples.o SimultaneousSamples.makefile SimultaneousSamples.log SimultaneousSamples.libs
+//
+// 7*k*0.1 and k*0.7 differ by the rounding, but are the same time event.
+//
+
+loadString("
+model SimultaneousSamples
+  Boolean a = sample(0, 0.1);
+  Boolean b = sample(0, 0.7);
+  discrete Integer events(start = 0, fixed = true);
+  discrete Integer onlyB(start = 0, fixed = true);
+  Real x(start = 1, fixed = true);
+equation
+  der(x) = -x;
+  when {a, b, time >= 350.7} then
+    events = pre(events) + 1;
+  end when;
+  when b and not a then
+    onlyB = pre(onlyB) + 1;
+  end when;
+end SimultaneousSamples;
+"); getErrorString();
+simulate(SimultaneousSamples, stopTime = 700, numberOfIntervals = 100); getErrorString();
+{val(events, 700), val(onlyB, 700)};
+
+// Result:
+// true
+// ""
+// record SimulationResult
+//     resultFile = "SimultaneousSamples_res.mat",
+//     simulationOptions = "startTime = 0.0, stopTime = 700.0, numberOfIntervals = 100, tolerance = 1e-6, method = 'auto', fileNamePrefix = 'SimultaneousSamples', options = '', outputFormat = 'mat', variableFilter = '.*', cflags = '', simflags = ''",
+//     messages = "LOG_SUCCESS       | info    | The initialization finished successfully without homotopy method.
+// LOG_SUCCESS       | info    | The simulation finished successfully.
+// "
+// end SimulationResult;
+// ""
+// {7001.0, 0.0}
+// endResult
