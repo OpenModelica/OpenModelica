@@ -104,6 +104,7 @@ protected
   import ASSC = NBASSC;
 
   // Util imports
+  import Flags;
   import MetaModelica.Dangerous;
   import Slice = NBSlice;
   import StringUtil;
@@ -1168,6 +1169,11 @@ protected
     if List.any(crefTpl.cr_lst, isRecordElement) and (listLength(crefTpl.cr_lst) > 1
        or not List.all(crefTpl.cr_lst, isFunctionAliasElement) or containsTime(eq)
        or List.any(crefTpl.cr_lst, function hasAliasRecord(alias_records = alias_records))) then
+      crefTpl := EMPTY_CREF_TPL;
+    end if;
+
+    // time has no value reference in an FMU
+    if Flags.getConfigBool(Flags.BUILDING_FMU) and not listEmpty(crefTpl.cr_lst) and containsTime(eq) then
       crefTpl := EMPTY_CREF_TPL;
     end if;
 
