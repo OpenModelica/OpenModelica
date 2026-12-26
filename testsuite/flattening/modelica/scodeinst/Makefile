@@ -858,6 +858,7 @@ Inline3.mo \
 Inline4.mo \
 Inline5.mo \
 Inline6.mo \
+InlineRecordField1.mo \
 InnerOuter1.mo \
 InnerOuter2.mo \
 InnerOuter3.mo \
