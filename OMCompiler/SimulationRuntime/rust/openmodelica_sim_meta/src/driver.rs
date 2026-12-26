@@ -5787,9 +5787,13 @@ impl Samples {
     }
 
     /// Time of the next time event (the earliest sample or relation on `time`),
-    /// or +inf if there are none.
+    /// or +inf if there are none. Times that are equal except for rounding
+    /// (`10*0.001` and `1/100`) are one event, at the latest of them.
     pub fn next_time(&self) -> f64 {
-        self.next.iter().copied().fold(self.relation_next, f64::min)
+        let times = || self.next.iter().copied().chain([self.relation_next]);
+        let first = times().fold(f64::INFINITY, f64::min);
+        let last = first + SAMPLE_EPS.max(4.0 * f64::EPSILON * first.abs());
+        times().filter(|&t| t <= last).fold(first, f64::max)
     }
 
     /// Fire every sample due at `t`: raise its `active` flag, run the discrete
