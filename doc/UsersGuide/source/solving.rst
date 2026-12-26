@@ -530,8 +530,17 @@ OpenModelica see :cite:`openmodelica.org:doc-extra:ochel2013initialization`.
 The homotopy methods distinguish between local and global methods meaning, if
 :math:`\lambda` affects the entire initialization system or only local
 strong connected components.
-In addition the homotopy methods can use equidistant :math:`\lambda` or and
-adaptive :math:`\lambda` in [0,1].
+In addition the homotopy methods can use equidistant or adaptive :math:`\lambda`
+in [0,1].
+
+The adaptive methods solve for :math:`\lambda` together with the other unknowns. They
+follow the curve of the solutions from :math:`\lambda=0` to :math:`\lambda=1` in steps:
+the predictor goes a distance ``tau`` along the tangent of the curve, and the corrector
+goes back to the curve with a Newton method, in which one unknown or :math:`\lambda`
+keeps the value of the predictor. If the corrector must go far, ``tau`` is decreased
+and the step is repeated; if it is near, ``tau`` is increased. So the steps are
+equidistant along the tangent, not in :math:`\lambda`, which can also decrease.
+``-lv=LOG_INIT_HOMOTOPY`` writes the accepted points of the curve to a CSV file.
 
 **Default order of methods tried to solve initialization system**
 

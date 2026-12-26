@@ -1568,48 +1568,68 @@ fn homotopy_algorithm(
         yt.copy_from_slice(&y1);
 
         // ---- Corrector: Newton with coordinate `pos` fixed ----
-        let last_step = y1[n] >= 1.0;
-        let h_eps = if last_step { newton_ftol() } else { t.h_eps };
-        let mut pos = if last_step { n as i32 } else { tangent_pos };
-        let mut step_accept = false;
-        let mut corrector_ok = true;
-        hvec_scaled.copy_from_slice(&hvec); // C: hvecScaled starts as hvec (unscaled)
-        for _ in 0..max_newton {
-            if enorm(&hvec) < h_eps || enorm(&hvec_scaled) < h_eps {
-                step_accept = true;
-                break;
-            }
-            hom.jac(&y1, &hvec, &mut hjac);
-            // resScaling[i] = row abs-sum of the homotopy Jacobian (before fixing pos).
-            for i in 0..n {
-                let mut s = 0.0;
-                for j in 0..m {
-                    s += fmath::fabs(hjac[i + j * n]);
+        let mut step_accept;
+        let mut corrector_ok;
+        loop {
+            let last_step = y1[n] >= 1.0;
+            let h_eps = if last_step { newton_ftol() } else { t.h_eps };
+            let mut pos = if last_step { n as i32 } else { tangent_pos };
+            step_accept = false;
+            corrector_ok = true;
+            hvec_scaled.copy_from_slice(&hvec); // C: hvecScaled starts as hvec (unscaled)
+            for _ in 0..max_newton {
+                if enorm(&hvec) < h_eps || enorm(&hvec_scaled) < h_eps {
+                    step_accept = true;
+                    break;
                 }
-                res_scaling[i] = if s > 0.0 { s } else { 1.0 };
+                hom.jac(&y1, &hvec, &mut hjac);
+                // resScaling[i] = row abs-sum of the homotopy Jacobian (before fixing pos).
+                for i in 0..n {
+                    let mut s = 0.0;
+                    for j in 0..m {
+                        s += fmath::fabs(hjac[i + j * n]);
+                    }
+                    res_scaling[i] = if s > 0.0 { s } else { 1.0 };
+                }
+                // Fix coordinate `pos`: put the residual into its column, then solve.
+                let pc = pos as usize;
+                for i in 0..n {
+                    hjac[i + pc * n] = hvec[i];
+                }
+                scale_matrix_rows_aug(n, &mut hjac);
+                if total_pivot_augmented(n, &mut dy1, &mut hjac, &mut pos, false) == -1 {
+                    corrector_ok = false;
+                    break;
+                }
+                dy1[pc] = 0.0;
+                for i in 0..m {
+                    dy1[i] *= xscaling[i];
+                    y1[i] += dy1[i];
+                }
+                hom.h(&y1, &mut hvec);
+                if hvec.iter().any(|v| fmath::fabs(*v) >= ASSERT_RESIDUAL) {
+                    corrector_ok = false;
+                    break;
+                }
+                for i in 0..n {
+                    hvec_scaled[i] = hvec[i] / res_scaling[i];
+                }
             }
-            // Fix coordinate `pos`: put the residual into its column, then solve.
-            let pc = pos as usize;
-            for i in 0..n {
-                hjac[i + pc * n] = hvec[i];
-            }
-            scale_matrix_rows_aug(n, &mut hjac);
-            if total_pivot_augmented(n, &mut dy1, &mut hjac, &mut pos, false) == -1 {
-                corrector_ok = false;
+            if !step_accept || y1[n] <= 1.0 {
                 break;
             }
-            dy1[pc] = 0.0;
-            for i in 0..m {
-                dy1[i] *= xscaling[i];
-                y1[i] += dy1[i];
+            // The solution is at λ = 1, so go back on the line between the last two points.
+            let factor = (1.0 - y0[n]) / (y1[n] - y0[n]);
+            for i in 0..n {
+                y1[i] = y0[i] + factor * (y1[i] - y0[i]);
             }
+            y1[n] = 1.0;
+            yt.copy_from_slice(&y1);
             hom.h(&y1, &mut hvec);
             if hvec.iter().any(|v| fmath::fabs(*v) >= ASSERT_RESIDUAL) {
+                step_accept = false;
                 corrector_ok = false;
                 break;
-            }
-            for i in 0..n {
-                hvec_scaled[i] = hvec[i] / res_scaling[i];
             }
         }
 

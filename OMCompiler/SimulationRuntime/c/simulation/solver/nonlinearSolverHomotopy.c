@@ -1801,7 +1801,7 @@ static int homotopyAlgorithm(DATA_HOMOTOPY* solverData, double *x)
   double error_h, error_h_scaled, delta_x;
   double vecScalarProduct;
 
-  int pos, rank;
+  int pos, tangentPos, rank;
   int iter = 0;
   int maxiter = homMaxNewtonSteps;
   int maxTries = homMaxTries;
@@ -1945,6 +1945,7 @@ static int homotopyAlgorithm(DATA_HOMOTOPY* solverData, double *x)
         /* update statistics */
         return -1;
       }
+      tangentPos = pos;
       /* Scaling back to original variables */
       vecMultScaling(solverData->m, solverData->dy0, solverData->xScaling, solverData->dy0);
       debugVectorDouble(OMC_LOG_NLS_HOMOTOPY, "tangent vector with original scaling:", solverData->dy0, solverData->m);
@@ -2012,6 +2013,7 @@ static int homotopyAlgorithm(DATA_HOMOTOPY* solverData, double *x)
     solverData->tau = tau;
     printHomotopyPredictorStep(OMC_LOG_NLS_HOMOTOPY, solverData);
 
+corrector_step:
     /****************************************************************************
      * Corrector step: Newton iteration!                                        *
      ****************************************************************************/
@@ -2025,6 +2027,12 @@ static int homotopyAlgorithm(DATA_HOMOTOPY* solverData, double *x)
       correctorStrategy = 1;
       pos = solverData->n;
       hEps = newtonFTol;
+    }
+    else
+    {
+      correctorStrategy = homBacktraceStrategy;
+      pos = tangentPos;
+      hEps = homHEps;
     }
 
     if (correctorStrategy==1)
@@ -2132,6 +2140,26 @@ static int homotopyAlgorithm(DATA_HOMOTOPY* solverData, double *x)
 
     }
     debugString(OMC_LOG_NLS_HOMOTOPY, "Newton iteration for corrector step finished!");
+
+    if (stepAccept && solverData->y1[n] > 1)
+    {
+      /* The solution is at lambda = 1, so go back on the line between the last two points. */
+      double factor = (1 - solverData->y0[n])/(solverData->y1[n] - solverData->y0[n]);
+      debugDouble(OMC_LOG_NLS_HOMOTOPY, "Go back to lambda = 1 from lambda =", solverData->y1[n]);
+      for (i=0; i<n; ++i)
+        solverData->y1[i] = solverData->y0[i] + factor*(solverData->y1[i] - solverData->y0[i]);
+      solverData->y1[n] = 1;
+      vecCopy(m, solverData->y1, solverData->yt);
+      stepAccept = 0;
+      solverData->h_function(solverData, solverData->y1, solverData->hvec);
+      if (!OMC_ERROR_RAISED())
+      {
+        vecCopy(n, solverData->hvec, solverData->hvecScaled);
+        goto corrector_step;
+      }
+      OMC_ERROR_CLEAR();
+      correctorFailed = 1;
+    }
 
     if (!assert)
     {
