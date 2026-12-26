@@ -98,6 +98,7 @@ FilterSimulationResultsRemoveDescription.mos \
 ResultFileEnumeration.mos \
 ResultFileEnumerationInitXml.mos \
 VariableFilter.mos \
+VariableFilterAlias.mos \
 CsvParameterAlias.mos \
 UnknownResultFormat.mos \
 ValResultFormats.mos \
