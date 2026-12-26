@@ -760,6 +760,19 @@ public
       end match;
     end removeStart;
 
+    function setNominal
+      input output VariableAttributes attributes;
+      input Binding nominal;
+    algorithm
+      attributes := match attributes
+        case VAR_ATTR_REAL() algorithm
+          attributes.nominal := SOME(nominal);
+        then attributes;
+
+        else attributes;
+      end match;
+    end setNominal;
+
     function setMin
       input output VariableAttributes attributes;
       input Option<Expression> min_val;

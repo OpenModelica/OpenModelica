@@ -1977,6 +1977,7 @@ protected
   protected
     Option<ComponentRef> new_cref;
     Option<Expression> new_min, new_max, new_start;
+    Binding new_nominal;
     Option<StateSelect> new_stateSelect;
     Option<TearingSelect> new_tearingSelect;
     Pointer<Variable> fixed_var, var_to_keep = Pointer.access(var_to_keep_ptr);
@@ -1992,6 +1993,11 @@ protected
     if isSome(new_max) then
       Pointer.update(var_to_keep, BVariable.setMax(Pointer.access(var_to_keep), new_max, true));
       UnorderedMap.add(BVariable.getVarName(var_to_keep), Util.getOption(new_max), attrcollector.max_val_map); // update attribute collector
+    end if;
+    new_cref := selectNominalByConfidence(attrcollector.nominal_binding_map, BVariable.getVarName(var_to_keep));
+    if isSome(new_cref) then
+      new_nominal := UnorderedMap.getSafe(Util.getOption(new_cref), attrcollector.nominal_binding_map, sourceInfo());
+      Pointer.update(var_to_keep, BVariable.setNominal(Pointer.access(var_to_keep), new_nominal));
     end if;
     fixed_start_map := setStartFixed(attrcollector.start_map, attrcollector.fixed_map, set);
     if UnorderedMap.isEmpty(fixed_start_map) and not UnorderedMap.isEmpty(attrcollector.start_map) then
@@ -2044,6 +2050,7 @@ protected
       UnorderedMap.new<Binding>(ComponentRef.hash, ComponentRef.isEqual),
       UnorderedMap.new<Expression>(ComponentRef.hash, ComponentRef.isEqual),
       UnorderedMap.new<Expression>(ComponentRef.hash, ComponentRef.isEqual),
+      UnorderedMap.new<Binding>(ComponentRef.hash, ComponentRef.isEqual),
       UnorderedMap.new<StateSelect>(ComponentRef.hash, ComponentRef.isEqual),
       UnorderedMap.new<TearingSelect>(ComponentRef.hash, ComponentRef.isEqual));
   protected
@@ -2239,6 +2246,25 @@ protected
       end if;
     end if;
   end selectStartByConfidence;
+
+  function selectNominalByConfidence
+    "Selects the nominal value with the strongest (lowest) confidence, as
+     selectStartByConfidence. NONE() if this is the value of the kept variable."
+    input UnorderedMap<ComponentRef, Binding> binding_map;
+    input ComponentRef kept;
+    output Option<ComponentRef> best = NONE();
+  protected
+    ComponentRef cref;
+    Binding b;
+    Option<Binding> best_b = UnorderedMap.get(kept, binding_map);
+  algorithm
+    for tpl in UnorderedMap.toList(binding_map) loop
+      (cref, b) := tpl;
+      if isNone(best_b) or Binding.compareStartConfidence(b, Util.getOption(best_b)) < 0 then
+        (best, best_b) := (SOME(cref), SOME(b));
+      end if;
+    end for;
+  end selectNominalByConfidence;
 
   function checkNominalThreshold
     "Calculates quotient of greatest and lowest nominal value and checks if quotient is above the constant NOMINAL_THRESHOLD."
@@ -2546,6 +2572,7 @@ protected
         if isSome(attr.nominal) then
           nominal_val := Binding.getTypedExp(Util.getOption(attr.nominal));
           UnorderedMap.add(BVariable.getVarName(var_ptr), nominal_val, attrcollector.nominal_map);
+          UnorderedMap.add(BVariable.getVarName(var_ptr), Util.getOption(attr.nominal), attrcollector.nominal_binding_map);
         end if;
         if isSome(attr.stateSelect) then
           stateSelect_val := Util.getOption(attr.stateSelect);
@@ -2583,6 +2610,7 @@ protected
       UnorderedMap<ComponentRef,Binding> start_binding_map         "start bindings, for their confidence";
       UnorderedMap<ComponentRef,Expression> fixed_map               "set containing all fixed values";
       UnorderedMap<ComponentRef,Expression> nominal_map             "set containing all nominal values";
+      UnorderedMap<ComponentRef,Binding> nominal_binding_map       "nominal bindings, for their confidence";
       UnorderedMap<ComponentRef,StateSelect> stateSelect_map        "set containing all stateSelect values";
       UnorderedMap<ComponentRef,TearingSelect> tearingSelect_map    "set containing all tearingSelect values";
     end ATTRIBUTE_COLLECTOR;
@@ -2694,6 +2722,12 @@ protected
         // normalize the nominal values (remove negations)
         new_rhs := Expression.getNominal(new_rhs);
         UnorderedMap.add(var_cref, new_rhs, attrcollector.nominal_map);
+
+        // the value for the kept variable, with the absolute value of the alias factor
+        new_rhs := Expression.map(rhs, Expression.removeNegation);
+        new_rhs := Expression.map(new_rhs, function Replacements.applySimpleExp(replacements = repl));
+        UnorderedMap.add(var_cref, Binding.setTypedExp(SimplifyExp.simplify(new_rhs), UnorderedMap.getSafe(var_cref, attrcollector.nominal_binding_map, sourceInfo())),
+          attrcollector.nominal_binding_map);
       end if;
     end fixValues;
 
