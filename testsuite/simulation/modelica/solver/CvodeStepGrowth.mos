@@ -4,10 +4,12 @@
 // teardown_command: rm -rf CvodeStepGrowth_* CvodeStepGrowth CvodeStepGrowth.exe CvodeStepGrowth.c CvodeStepGrowth.o CvodeStepGrowth.libs CvodeStepGrowth.log CvodeStepGrowth.makefile
 //
 // Four volumes with flows that change their direction. CVODE must increase
-// the step size again after such a change.
+// the step size again after such a change. In the stiffer model the Newton
+// iteration cannot reach the usual accuracy at some of these changes.
 
 loadString("
 model CvodeStepGrowth
+  parameter Real k = 1e6;
   Real p[4](each start = 1e5, each fixed = true, each nominal = 1e5);
   Real f[5];
 equation
@@ -17,22 +19,27 @@ equation
   end for;
   f[5] = 1e-5*(p[4] - 1e5);
   for i in 1:4 loop
-    der(p[i]) = 1e6*(f[i] - f[i + 1]);
+    der(p[i]) = k*(f[i] - f[i + 1]);
   end for;
 end CvodeStepGrowth;
 "); getErrorString();
 
 echo(false);
 r := simulate(CvodeStepGrowth, stopTime = 10, tolerance = 4.269e-5, method = "cvode", simflags = "-lv=LOG_STATS");
-p := val(p[4], 10);
+end1 := val(p[4], 10);
+r2 := simulate(CvodeStepGrowth, stopTime = 10, tolerance = 1e-5, method = "cvode", simflags = "-override=k=1e9");
+end2 := val(p[4], 10);
 echo(true);
 // less than 1000, it was 111148
 regexBool(r.messages, " [0-9]?[0-9]?[0-9] steps taken");
-abs(p - 191018) < 100;
+abs(end1 - 191018) < 100;
+// p[4] = 1e5 + 1e5*f[1]
+abs(end2 - 172799) < 100;
 
 // Result:
 // true
 // ""
+// true
 // true
 // true
 // true

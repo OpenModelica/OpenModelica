@@ -51,6 +51,12 @@ const SUN_ERR_EXT_FAIL: c_int = -9987;
 const CV_SUCCESS: c_int = 0;
 const CV_TSTOP_RETURN: c_int = 1;
 const CV_ROOT_RETURN: c_int = 2;
+const CV_CONV_FAILURE: c_int = -4;
+
+// As cvode_solver.c.
+const NEWTON_COEF: f64 = 0.01;
+const NEWTON_COEF_RELAXED: f64 = 0.1;
+const NEWTON_RELAXED_STEPS: u64 = 100;
 
 /// A fresh `SUNContext`, or null. One per solver: they carry the last error and
 /// the logger, so sharing one across solvers would share that state too.
@@ -315,6 +321,8 @@ pub struct Cvode {
     roots: Vec<c_int>,
     /// Run totals; the `CVodeGet*` counters restart with every `CVodeReInit`.
     past: Counters,
+    /// The number of steps when [`NEWTON_COEF_RELAXED`] came into use.
+    relaxed_since: Option<u64>,
 }
 
 #[derive(Default, Clone, Copy)]
@@ -369,6 +377,7 @@ impl Cvode {
             n_roots,
             roots: vec![0; n_roots.max(1)],
             past: Counters::default(),
+            relaxed_since: None,
         };
         unsafe {
             cv.y = N_VNew_Serial(n as SunIndex, ctx);
@@ -434,8 +443,7 @@ impl Cvode {
                 && CVodeSetMaxConvFails(cv.mem, 10) == CV_SUCCESS
                 && CVodeSetStabLimDet(cv.mem, (lmm == CvodeLmm::Bdf) as c_int) == CV_SUCCESS
                 && CVodeSetMaxNonlinIters(cv.mem, 5) == CV_SUCCESS
-                // As the C runtime: a larger value can stop the growth of the step size.
-                && CVodeSetNonlinConvCoef(cv.mem, 0.01) == CV_SUCCESS
+                && cv.relax_newton(false)
                 && CVodeSetMaxErrTestFails(cv.mem, 100) == CV_SUCCESS
                 && CVodeSetMaxNumSteps(cv.mem, 1000) == CV_SUCCESS
         };
@@ -464,7 +472,15 @@ impl Cvode {
     /// [`y_mut`]: Cvode::y_mut
     pub fn reinit(&mut self, t: f64) -> bool {
         self.bank();
-        unsafe { CVodeReInit(self.mem, t, self.y) == CV_SUCCESS }
+        unsafe {
+            CVodeReInit(self.mem, t, self.y) == CV_SUCCESS && (self.relaxed_since.is_none() || self.relax_newton(false))
+        }
+    }
+
+    fn relax_newton(&mut self, relax: bool) -> bool {
+        self.relaxed_since = relax.then(|| self.get(CVodeGetNumSteps));
+        let coef = if relax { NEWTON_COEF_RELAXED } else { NEWTON_COEF };
+        unsafe { CVodeSetNonlinConvCoef(self.mem, coef) == CV_SUCCESS }
     }
 
     pub fn mem(&self) -> *mut c_void {
@@ -512,7 +528,17 @@ impl Cvode {
                     return Stop::Failed(flag);
                 }
             }
-            match CVode(self.mem, tout, self.y, t, mode) {
+            let mut flag = CVode(self.mem, tout, self.y, t, mode);
+            if flag == CV_CONV_FAILURE && self.relaxed_since.is_none() && self.relax_newton(true) {
+                flag = CVode(self.mem, tout, self.y, t, mode);
+            }
+            if self
+                .relaxed_since
+                .is_some_and(|n| self.get(CVodeGetNumSteps) - n >= NEWTON_RELAXED_STEPS)
+            {
+                self.relax_newton(false);
+            }
+            match flag {
                 CV_SUCCESS | CV_TSTOP_RETURN => {
                     if one_step && *t < tout {
                         Stop::Stepped
