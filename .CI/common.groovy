@@ -1923,6 +1923,8 @@ void ctestRust() {
     // junit only reads inside the workspace.
     sh "cp ${work}/target/nextest/ci/junit.xml nextest-junit.xml || true"
     junit testResults: 'nextest-junit.xml', allowEmptyResults: true
+    // `docker stop` writes all files to the disk first, and Jenkins gives it 180 s.
+    sh "rm -rf ${tree}"
   }
 }
 
