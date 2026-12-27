@@ -14,6 +14,7 @@ FmuZlibLinkOrder.mos \
 FmuInputsMixedTypes.mos \
 FmuNlsNanInput.mos \
 FmuNlsSameTime.mos \
+FmuResetCvode.mos \
 FmuStepPastStopTime.mos \
 FmuUnknownDependencies.mos \
 FmuUnknownsWithoutFmiIndex.mos \
@@ -52,6 +53,7 @@ FmuInputsMixedTypes.py \
 FmuNlsNanInput.py \
 FmuNlsSameTime.py \
 FmuSetDebugLogging.py \
+FmuResetCvode.py \
 FmuStartEventError.py \
 FmuStepPastStopTime.py \
 FmuThreadCalls.py \

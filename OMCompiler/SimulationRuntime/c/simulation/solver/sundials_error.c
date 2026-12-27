@@ -42,10 +42,10 @@
 
 /* Internal function prototypes */
 #if !defined(OMC_FMI_RUNTIME) || defined(OMC_FMI_CO_SIMULATION)
-static int checkReturnFlag_CV(int flag, const char *functionName);
-static int checkReturnFlag_CVLS(int flag, const char *functionName);
+static int checkReturnFlag_CV(int flag, const char *flagName, const char *functionName);
+static int checkReturnFlag_CVLS(int flag, const char *flagName, const char *functionName);
 #endif
-static int checkReturnFlag_KIN(int flag, const char *functionName);
+static int checkReturnFlag_KIN(int flag, const char *flagName, const char *functionName);
 static int checkReturnFlag_KINLS(int flag, const char *functionName);
 #if !defined(OMC_FMI_RUNTIME) || defined(OMC_FMI_HAVE_IDA)
 static int checkReturnFlag_IDA(int flag, const char *functionName);
@@ -69,6 +69,9 @@ static int checkReturnFlag_SUNMatrix(SUNErrCode flag, const char *functionName);
  */
 int checkReturnFlag_SUNDIALS(int flag, sundialsFlagType type,
                               const char *functionName) {
+  char *flagName;
+  int ret;
+
   switch (type) {
   case SUNDIALS_UNKNOWN_FLAG:
     if (flag < 0) {
@@ -78,9 +81,15 @@ int checkReturnFlag_SUNDIALS(int flag, sundialsFlagType type,
     return 0;
 #if !defined(OMC_FMI_RUNTIME) || defined(OMC_FMI_CO_SIMULATION)
   case SUNDIALS_CV_FLAG:
-    return checkReturnFlag_CV(flag, functionName);
+    flagName = CVodeGetReturnFlagName(flag);
+    ret = checkReturnFlag_CV(flag, flagName, functionName);
+    free(flagName);
+    return ret;
   case SUNDIALS_CVLS_FLAG:
-    return checkReturnFlag_CVLS(flag, functionName);
+    flagName = CVodeGetLinReturnFlagName(flag);
+    ret = checkReturnFlag_CVLS(flag, flagName, functionName);
+    free(flagName);
+    return ret;
 #endif
 #if !defined(OMC_FMI_RUNTIME) || defined(OMC_FMI_HAVE_IDA)
   case SUNDIALS_IDA_FLAG:
@@ -89,7 +98,10 @@ int checkReturnFlag_SUNDIALS(int flag, sundialsFlagType type,
     return checkReturnFlag_IDALS(flag, functionName);
 #endif
   case SUNDIALS_KIN_FLAG:
-    return checkReturnFlag_KIN(flag, functionName);
+    flagName = KINGetReturnFlagName(flag);
+    ret = checkReturnFlag_KIN(flag, flagName, functionName);
+    free(flagName);
+    return ret;
   case SUNDIALS_KINLS_FLAG:
     return checkReturnFlag_KINLS(flag, functionName);
   case SUNDIALS_SUNLS_FLAG:
@@ -107,11 +119,10 @@ int checkReturnFlag_SUNDIALS(int flag, sundialsFlagType type,
  * @brief Checks given CVODE flag and reports potential error.
  *
  * @param flag          Return value of CVODE routine.
+ * @param flagName      Name of the flag.
  * @param functionName  Name of CVODE function that returned the flag.
  */
-static int checkReturnFlag_CV(int flag, const char *functionName) {
-
-  const char* flagName = CVodeGetReturnFlagName(flag);
+static int checkReturnFlag_CV(int flag, const char *flagName, const char *functionName) {
 
   switch (flag) {
     case CV_SUCCESS:
@@ -210,8 +221,6 @@ static int checkReturnFlag_CV(int flag, const char *functionName) {
       raiseStreamPrint(NULL,"##CVODE## In function %s: Error with flag %i.", functionName, flag);
       return -1;
   }
-
-  free((char*)flagName); // We leak memory if an error is thrown, but doesn't matter in that case.
   return 0;
 }
 
@@ -219,11 +228,10 @@ static int checkReturnFlag_CV(int flag, const char *functionName) {
  * @brief Checks given CVODE linear solver flag and reports potential error.
  *
  * @param flag          Return value of Cvode linear solver routine.
+ * @param flagName      Name of the flag.
  * @param functionName  Name of CVODE function that returned the flag.
  */
-static int checkReturnFlag_CVLS(int flag, const char *functionName) {
-
-  const char* flagName = CVodeGetLinReturnFlagName(flag);
+static int checkReturnFlag_CVLS(int flag, const char *flagName, const char *functionName) {
 
   switch (flag) {
     case CVLS_SUCCESS:
@@ -317,11 +325,10 @@ void sundialsErrorHandlerFunction(int line, const char *func, const char *file,
  * @brief Checks given KINSOL flag and reports potential error.
  *
  * @param flag          Return value of Kinsol routine.
+ * @param flagName      Name of the flag.
  * @param functionName  Name of Kinsol function that returned the flag.
  */
-static int checkReturnFlag_KIN(int flag, const char *functionName) {
-
-  const char* flagName = KINGetReturnFlagName(flag);
+static int checkReturnFlag_KIN(int flag, const char *flagName, const char *functionName) {
 
   switch (flag) {
   case KIN_SUCCESS:
@@ -415,8 +422,6 @@ static int checkReturnFlag_KIN(int flag, const char *functionName) {
                      functionName, flag);
     return -1;
   }
-
-  free((char*)flagName);
   return 0;
 }
 
