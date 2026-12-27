@@ -26,6 +26,7 @@ ArrayConnect5.mo \
 ArrayConnect6.mo \
 ArrayConnect7.mo \
 ArrayConnectSliceUnconnected.mo \
+AttributeNoValue1.mo \
 VectorizePartialSubscript.mo \
 ArrayConstructorComplex1.mo \
 ArrayConstructorRecord1.mo \

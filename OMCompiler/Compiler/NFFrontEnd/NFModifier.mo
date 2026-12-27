@@ -720,7 +720,18 @@ protected
     input ModifierScope modScope;
     input InstNode scope;
     input Integer confidence;
-    output Modifier mod = create(subMod.mod, subMod.ident, modScope, scope, confidence);
+    output Modifier mod;
+  algorithm
+    () := match subMod.mod
+      case SCode.MOD(finalPrefix = SCode.NOT_FINAL(), subModLst = {}, binding = NONE(), comment = NONE())
+        algorithm
+          Error.addSourceMessage(Error.MODIFIER_WITHOUT_VALUE, {subMod.ident}, SCodeUtil.getModifierInfo(subMod.mod));
+        then
+          ();
+      else ();
+    end match;
+
+    mod := create(subMod.mod, subMod.ident, modScope, scope, confidence);
   end createSubMod;
 
   function checkFinalOverride
