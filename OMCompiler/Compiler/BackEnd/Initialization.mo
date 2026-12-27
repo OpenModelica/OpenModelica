@@ -2331,6 +2331,10 @@ algorithm
       preVar := BackendVariable.setVarFixed(preVar, false);
       preVar := BackendVariable.setVarStartValueOption(preVar, SOME(startValue_));
 
+      // if the start value is constant, generate "$PRE.cref = $START.cref" otherwise "$PRE.cref = startValue"
+      if Expression.isConstValue(startValue_) then
+        startValue_ := DAE.CREF(ComponentReference.crefPrefixStart(cr), ty);
+      end if;
       eqn := BackendDAE.EQUATION(DAE.CREF(preCR, ty), startValue_, DAE.emptyElementSource, BackendDAE.EQ_ATTR_DEFAULT_INITIAL);
 
       vars := BackendVariable.addVar(var, vars);

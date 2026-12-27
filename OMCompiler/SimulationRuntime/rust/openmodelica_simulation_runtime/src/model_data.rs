@@ -523,11 +523,80 @@ pub fn mk_scon_persist(s: &str) -> *mut c_void {
     unsafe { omc_string_new_persist(c.as_ptr()) }
 }
 
+use openmodelica_sim_meta::omclog;
+
+fn check_changeable(v: &XmlVar) -> bool {
+    let changeable = v.get("isValueChangeable") == "true";
+    if !changeable {
+        omclog::warning!(
+            omclog::STDOUT,
+            false,
+            "It is not possible to override the following quantity: {}\nIt seems to be structural, final, protected or evaluated or has a non-constant binding.",
+            v.var.name
+        );
+    }
+    changeable
+}
+
+/// Move the overrides of alias variables to the variables they refer to: an
+/// alias variable has no start value of its own.
+fn move_alias_overrides(
+    xml: &InitXml,
+    map: &mut Vec<(String, String)>,
+    index: &mut HashMap<String, usize>,
+    used: &mut Vec<bool>,
+) -> Result<(), String> {
+    for v in ["rAli", "iAli", "bAli", "sAli"]
+        .iter()
+        .flat_map(|g| xml.group(g))
+        .flatten()
+    {
+        let name = &v.var.name;
+        let Some(&k) = index.get(&**name) else { continue };
+        used[k] = true;
+        if !check_changeable(v) {
+            continue;
+        }
+        let given = map[k].1.clone();
+        omclog::info!(omclog::SOLVER, false, "override {name} = {given}");
+        let mut value = override_number(v, &xml.enumerations, given.clone())?;
+        if v.get("alias") == "negatedAlias" {
+            value =
+                negated_start(v, &value).ok_or_else(|| format!("Invalid value in override flag: {name}={given}"))?;
+        }
+        let target = v.get("aliasVariable").into_owned();
+        match index.get(&target) {
+            Some(&t) => {
+                let old = &map[t].1;
+                omclog::warning!(
+                    omclog::STDOUT,
+                    false,
+                    "You are overriding variable: {target}={old} again with {name}={given}.",
+                );
+                map[t].1 = value;
+            }
+            None => {
+                index.insert(target.clone(), map.len());
+                map.push((target, value));
+                used.push(false);
+            }
+        }
+    }
+    Ok(())
+}
+
+/// The start value of the target of a negated alias.
+fn negated_start(v: &XmlVar, value: &str) -> Option<String> {
+    if v.var.base_type == init::BOOLEAN {
+        return Some(if matches!(value, "true" | "1") { "false" } else { "true" }.to_string());
+    }
+    value.parse::<f64>().ok().map(|x| (-x).to_string())
+}
+
 /// C's `doOverride`: `-override` / `-overrideFile` rewrite the `start` attribute
 /// of every quantity the XML marks `isValueChangeable`, before anything reads it.
 /// The walk is in C's order, so the log lines and warnings come out in it too.
 pub fn do_override(xml: &mut InitXml, flags: &openmodelica_sim_meta::simflags::SimFlags) -> Result<(), String> {
-    use openmodelica_sim_meta::omclog;
     let raw = flags.override_raw.as_deref();
     let file = flags.override_file.as_ref();
     if let (Some(raw), Some((path, _))) = (raw, file) {
@@ -573,6 +642,7 @@ pub fn do_override(xml: &mut InitXml, flags: &openmodelica_sim_meta::simflags::S
         }
     }
     let mut used: Vec<bool> = vec![false; map.len()];
+    move_alias_overrides(xml, &mut map, &mut index, &mut used)?;
 
     // C walks `rSta`/`rDer` together by index, then the rest group by group; only
     // the two real-parameter groups warn about a value near zero.
@@ -605,26 +675,6 @@ pub fn do_override(xml: &mut InitXml, flags: &openmodelica_sim_meta::simflags::S
             false,
         ),
         ("sPar", read_long(xml.md("numberOfStringParameters"), 0) as usize, false),
-        (
-            "rAli",
-            read_long(xml.md("numberOfRealAlgebraicAliasVariables"), 0) as usize,
-            false,
-        ),
-        (
-            "iAli",
-            read_long(xml.md("numberOfIntegerAliasVariables"), 0) as usize,
-            false,
-        ),
-        (
-            "bAli",
-            read_long(xml.md("numberOfBooleanAliasVariables"), 0) as usize,
-            false,
-        ),
-        (
-            "sAli",
-            read_long(xml.md("numberOfStringAliasVariables"), 0) as usize,
-            false,
-        ),
     ];
     // C interleaves the two state groups; the rest follow in order.
     let order: Vec<(&str, usize, bool)> = {
@@ -650,12 +700,7 @@ pub fn do_override(xml: &mut InitXml, flags: &openmodelica_sim_meta::simflags::S
         let Some(&k) = index.get(&name) else { continue };
         used[k] = true;
         let mut value = map[k].1.clone();
-        if v.get("isValueChangeable") != "true" {
-            omclog::warning!(
-                omclog::STDOUT,
-                false,
-                "It is not possible to override the following quantity: {name}\nIt seems to be structural, final, protected or evaluated or has a non-constant binding.",
-            );
+        if !check_changeable(v) {
             continue;
         }
         omclog::info!(omclog::SOLVER, false, "override {name} = {value}");
