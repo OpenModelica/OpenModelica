@@ -6843,7 +6843,10 @@ algorithm
     msg_lines := {stringAppendList({"Check of ", classNameStr, " completed successfully",
                                     format_errors(warnings, errors), "."})};
 
-    if not NFRestriction.isFunction(flatModel.restriction) then
+    // Report if the class is globally balanced or not, for classes that can be.
+    if not (NFRestriction.isFunction(flatModel.restriction) or
+            NFRestriction.isConnector(flatModel.restriction) or
+            NFRestriction.isRecord(flatModel.restriction)) then
       resStr := NFRestriction.toString(flatModel.restriction);
       simpleEqnsStr := stringAppendList({simpleEqnsStr, " of these are trivial equation(s)."});
 
