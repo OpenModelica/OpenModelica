@@ -24,6 +24,7 @@ revoluteConstraint.mos \
 hideResult.mos \
 simDataZeroed.mos \
 zeroCoefficient.mos \
+zeroCoefficientSingular.mos \
 
 # test that currently fail. Move up when fixed. 
 # Run make testfailing
