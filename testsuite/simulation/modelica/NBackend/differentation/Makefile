@@ -21,6 +21,7 @@ tornNLSJacobianRows.mos \
 symbolicJacobianEntries.mos \
 derSeedJacobian.mos \
 tupleAssignmentDerivative.mos \
+noDerivative.mos \
 functionInputDerivative.mos \
 iteratorElementDerivative.mos \
 recordArgumentDerivative.mos \
