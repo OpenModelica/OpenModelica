@@ -2575,6 +2575,8 @@ algorithm
       BackendDAE.Shared shared;
       BackendVarTransform.VariableReplacements repl;
       VarSetAttributes vsattr;
+      Boolean fixedset;
+      StartValues startvalues;
       list<Integer> rows;
       Option<DAE.Exp> oexp;
 
@@ -2599,6 +2601,14 @@ algorithm
        rows := List.removeOnTrue(r, intEq, iMT[i1]);
        arrayUpdate(iMT, i1, {});
        (vars, eqnslst, shared, repl, vsattr) := traverseAliasTree(rows, i1, exp, SOME(expcr), negated, SOME(DAE.RCONST(0.0)), mark, simpleeqnsarr, iMT, unReplaceable, vars, eqnslst, shared, repl, vsattr);
+       (fixedset, startvalues, _, _, _) := vsattr;
+       // the fixed start value of an alias variable determines a parameter with fixed = false
+       if fixedset and BackendVariable.isParam(pv) and not BackendVariable.varFixed(pv) then
+         (v, warnAliasConflicts) := mergeStartFixedAttributes(BackendVariable.setVarStartValueOption(pv, NONE()), fixedset, startvalues, shared);
+         pv := BackendVariable.setBindExp(pv, SOME(BackendVariable.varStartValueType(v)));
+         pv := BackendVariable.setVarFixed(pv, true);
+         shared := BackendVariable.addGlobalKnownVarDAE(pv, shared);
+       end if;
      then
        (vars, eqnslst, shared, repl);
 
