@@ -52,6 +52,7 @@ Issue16192.mos \
 Issue16198.mos \
 LiteralLocalAlias.mos \
 LocalVariableInit.mos \
+MinMaxReductionLoop.mos \
 ModelicaTest.Fluid.Dissipation.Verifications.HeatTransfer.Channel.kc_evenGapLaminar.mos \
 NonexistentFunctionDerivative.mos \
 SimplePeriodicSampler.mos \

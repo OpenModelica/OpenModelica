@@ -1,0 +1,45 @@
+// name:     MinMaxReductionLoop
+// keywords: reduction, min, max, iterator, loop
+// status:   correct
+//
+// A reduction over a large range stays a loop.
+//
+
+loadString("
+model MinMaxReductionLoop
+  parameter Integer n = 100000;
+  parameter Integer m = 3;
+  Real x(start = 0, fixed = true), z[m], y1, y2, y3, y4;
+equation
+  der(x) = 1;
+  for i in 1:m loop
+    z[i] = sin(i*x) + y1;
+  end for;
+  y1 = max(noEvent(if x > j/n then j/n else 0) for j in 1:n);
+  y2 = min((x*n - j)^2 for j in 1:n);
+  y3 = max(z[i]*i for i in 1:m);
+  y4 = max(delay(i*x, 0.25*i) for i in 1:m);
+end MinMaxReductionLoop;
+"); getErrorString();
+simulate(MinMaxReductionLoop, numberOfIntervals = 10); getErrorString();
+{val(y1, t) for t in {0, 0.5, 1}};
+{val(y2, t) for t in {0, 0.5, 1}};
+{val(y3, t) for t in {0, 0.5, 1}};
+{val(y4, t) for t in {0, 0.5, 1}};
+
+// Result:
+// true
+// ""
+// record SimulationResult
+//     resultFile = "MinMaxReductionLoop_res.mat",
+//     simulationOptions = "startTime = 0.0, stopTime = 1.0, numberOfIntervals = 10, tolerance = 1e-6, method = 'auto', fileNamePrefix = 'MinMaxReductionLoop', options = '', outputFormat = 'mat', variableFilter = '.*', cflags = '', simflags = ''",
+//     messages = "LOG_SUCCESS       | info    | The initialization finished successfully without homotopy method.
+// LOG_SUCCESS       | info    | The simulation finished successfully.
+// "
+// end SimulationResult;
+// ""
+// {0.0, 0.49999000000000005, 0.99999}
+// {1.0, 0.0, 0.0}
+// {0.0, 4.4924549598121635, 3.8185748536513637}
+// {0.0, 0.25, 1.0}
+// endResult
