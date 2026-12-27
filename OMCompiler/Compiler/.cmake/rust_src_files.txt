@@ -786,6 +786,7 @@ openmodelica_util_datatypes_basic/src/unittests/list_tests.rs
 openmodelica_util_datatypes_basic/src/unittests/mod.rs
 openmodelica_util_datatypes_basic/src/unittests/mutable_cycle_drop_tests.rs
 openmodelica_util_datatypes_basic/src/unittests/mutable_tests.rs
+openmodelica_util_datatypes_basic/src/unittests/mutable_weak_tests.rs
 openmodelica_version/Cargo.toml
 openmodelica_version/src/lib.rs
 openmodelica_wasi/Cargo.toml

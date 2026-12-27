@@ -179,6 +179,7 @@ ProtectedHandlingBug2917.mos \
 ReadOnlyPkg.mos \
 readSimulationResult1.mos \
 regex.mos \
+ReleaseScopes.mos \
 Rename.mos \
 RenameComponent.mos \
 RenameClass.mos \

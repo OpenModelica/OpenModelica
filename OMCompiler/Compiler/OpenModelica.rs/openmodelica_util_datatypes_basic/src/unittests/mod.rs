@@ -6,3 +6,4 @@ mod double_ended_tests;
 mod list_tests;
 mod mutable_cycle_drop_tests;
 mod mutable_tests;
+mod mutable_weak_tests;

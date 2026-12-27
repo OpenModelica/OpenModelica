@@ -1,0 +1,97 @@
+// name: ReleaseScopes
+// keywords: runScript, clear, restoreAST
+// status: correct
+// teardown_command: rm -f ReleaseScopes.script.mos
+//
+// The scopes of the frontend are freed when a statement is done, but not while
+// an outer statement still evaluates in one of them.
+//
+
+loadString("
+  package P
+    model A
+      Real a = f(time);
+    end A;
+
+    model B
+      extends A;
+    end B;
+
+    function f
+      input Real x;
+      output Real y = 2*x;
+    end f;
+  end P;
+"); getErrorString();
+id := storeAST();
+getInheritedClasses(P.B);
+instantiateModel(P.B);
+
+loadString("model Q end Q;"); getErrorString();
+P.f(id);
+getInheritedClasses(P.B);
+
+deleteClass(P);
+getInheritedClasses(P.B);
+restoreAST(id);
+getInheritedClasses(P.B);
+instantiateModel(P.B); getErrorString();
+
+writeFile("ReleaseScopes.script.mos", "
+  clear();
+  loadString(\"model M Real x = 1; end M;\");
+  instantiateModel(M);
+  loadString(\"model N Real y = 2; end N;\");
+");
+{runScript("ReleaseScopes.script.mos"), instantiateModel(N), String(sum(i for i in 1:4))};
+getErrorString();
+getClassNames();
+
+// Result:
+// true
+// ""
+// 1
+// {P.A}
+// "function P.f
+//   input Real x;
+//   output Real y = 2.0 * x;
+// end P.f;
+//
+// class P.B
+//   Real a = P.f(time);
+// end P.B;
+// "
+// true
+// ""
+// 2.0
+// {P.A}
+// true
+// {}
+// true
+// {P.A}
+// "function P.f
+//   input Real x;
+//   output Real y = 2.0 * x;
+// end P.f;
+//
+// class P.B
+//   Real a = P.f(time);
+// end P.B;
+// "
+// "Error: Class P.B not found in scope <top>.
+// "
+// true
+// {"true
+// true
+// \"class M
+//   Real x = 1.0;
+// end M;
+// \"
+// true
+// ", "class N
+//   Real y = 2.0;
+// end N;
+// ", "10"}
+// ""
+// {N, M}
+// endResult

@@ -80,6 +80,7 @@ import InteractiveUtil;
 import JSON;
 import List;
 import NFApi;
+import NFInstContext;
 import NFInteractive;
 import NFScriptVariables;
 import Parser;
@@ -260,12 +261,15 @@ protected function evaluate2
   output String outString;
 protected
   String str, str_1;
+  Option<Boolean> api_mode = getGlobalRoot(Global.nfApiMode);
 algorithm
   try /* Stack overflow */
     outString := NFInteractive.evaluate(inStatement);
   else
     str := "";
     str_1 := "";
+    NFInstContext.restoreApiMode(api_mode);
+    NFApi.releaseScopes(api_mode);
     Memory.collect();
     str := StackOverflow.getReadableMessage();
     if Testsuite.isRunning() then
