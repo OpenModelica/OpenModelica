@@ -110,7 +110,7 @@ void modelInfoDeinit(MODEL_DATA_XML* xml)
     omc_init_bin_free(xml->initFile);
     free(xml->initFile); xml->initFile = NULL;
   }
-  omc_rc_release((void*) xml->fileName); xml->fileName = NULL;
+  free((void*) xml->fileName); xml->fileName = NULL;
 }
 
 FUNCTION_INFO modelInfoGetFunction(MODEL_DATA_XML* xml, size_t ix)

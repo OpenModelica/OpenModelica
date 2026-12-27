@@ -767,12 +767,14 @@ static hash_string_string* parseOverrides(const char *override, const char *over
   return overrides;
 }
 
+#define OVERRIDE_NUMBER_SIZE 24
+
 /**
  * @brief The number of an -override value: the value itself, or the position
- * of an enumeration literal, with or without the name of its type. NULL if the
- * value is not valid.
+ * of an enumeration literal, with or without the name of its type, which is
+ * written to `number`. NULL if the value is not valid.
  */
-static const char* overrideNumber(const omc_init_bin *bin, const omc_init_bin_variable *v, const char *value)
+static const char* overrideNumber(const omc_init_bin *bin, const omc_init_bin_variable *v, const char *value, char number[OVERRIDE_NUMBER_SIZE])
 {
   const size_t n = strlen(value);
   size_t i, k;
@@ -787,8 +789,7 @@ static const char* overrideNumber(const omc_init_bin *bin, const omc_init_bin_va
       const char *literal = omc_init_bin_literal(bin, e->firstLiteral + k);
       const size_t m = strlen(literal);
       if (n >= m && 0 == strcmp(value + n - m, literal) && (n == m || value[n - m - 1] == '.')) {
-        const char *number;
-        GC_asprintf(&number, "%zu", k + 1);
+        snprintf(number, OVERRIDE_NUMBER_SIZE, "%zu", k + 1);
         return number;
       }
     }
@@ -806,9 +807,9 @@ static const char* overrideNumber(const omc_init_bin *bin, const omc_init_bin_va
  * @brief The start value given with -override for `v`, or NULL.
  *
  * Marks the override as used; a variable that cannot be changed keeps its
- * start value and gets a warning.
+ * start value and gets a warning. The value may be in `number`.
  */
-static const char* overrideValue(const omc_init_bin *bin, hash_string_string *overrides, hash_string_long **uses, const omc_init_bin_variable *v)
+static const char* overrideValue(const omc_init_bin *bin, hash_string_string *overrides, hash_string_long **uses, const omc_init_bin_variable *v, char number[OVERRIDE_NUMBER_SIZE])
 {
   const char *value = findHashStringStringNull(overrides, v->name);
   if (!value) {
@@ -823,7 +824,7 @@ static const char* overrideValue(const omc_init_bin *bin, hash_string_string *ov
     return NULL;
   }
   infoStreamPrint(OMC_LOG_SOLVER, 0, "override %s = %s", v->name, value);
-  value = overrideNumber(bin, v, value);
+  value = overrideNumber(bin, v, value, number);
   if (!value) {
     return NULL;
   }
@@ -875,8 +876,8 @@ static void moveAliasOverrides(const omc_init_bin *bin, hash_string_string **ove
   for (i = 0; i < bin->numVariables; i++) {
     const omc_init_bin_variable *v = &bin->variables[i];
     const char *value, *old;
-    char buffer[32];
-    if (!isAliasClass(v) || !(value = overrideValue(bin, *overrides, uses, v))) {
+    char number[OVERRIDE_NUMBER_SIZE], buffer[32];
+    if (!isAliasClass(v) || !(value = overrideValue(bin, *overrides, uses, v, number))) {
       continue;
     }
     if (v->alias == OMC_INIT_BIN_NEGATED_ALIAS && !(value = negatedStart(v, value, buffer, sizeof(buffer)))) {
@@ -941,22 +942,18 @@ static void read_experiment(SIMULATION_INFO* simulationInfo, const omc_init_bin_
 
 /**
  * @brief The name of the init file: -f, else -inputPath, else the resources
- * directory of an FMU, else the working directory. Free it with
- * omc_rc_release.
+ * directory of an FMU, else the working directory. The caller frees it.
  */
-static const char* getInitFileName(MODEL_DATA *modelData)
+static char* getInitFileName(MODEL_DATA *modelData)
 {
-  const char *filename;
   if (omc_flag[FLAG_F]) {
-    filename = GC_strdup(omc_flagValue[FLAG_F]);
+    return omc_strdup(omc_flagValue[FLAG_F]);
   } else if (omc_flag[FLAG_INPUT_PATH]) {
-    GC_asprintf(&filename, "%s/%s_init.bin", omc_flagValue[FLAG_INPUT_PATH], modelData->modelFilePrefix);
+    return omc_asprintf("%s/%s_init.bin", omc_flagValue[FLAG_INPUT_PATH], modelData->modelFilePrefix);
   } else if (modelData->resourcesDir) {
-    GC_asprintf(&filename, "%s/%s_init.bin", modelData->resourcesDir, modelData->modelFilePrefix);
-  } else {
-    GC_asprintf(&filename, "%s_init.bin", modelData->modelFilePrefix);
+    return omc_asprintf("%s/%s_init.bin", modelData->resourcesDir, modelData->modelFilePrefix);
   }
-  return filename;
+  return omc_asprintf("%s_init.bin", modelData->modelFilePrefix);
 }
 
 void readModelSizes(MODEL_DATA* modelData, const omc_init_bin_model* md)
@@ -1247,14 +1244,14 @@ static void read_alias(const omc_init_bin *bin, const omc_init_bin_variable *v, 
 
 static void load_init_bin(omc_init_bin *bin, MODEL_DATA *modelData, threadData_t *threadData)
 {
-  const char *filename = getInitFileName(modelData);
+  char *filename = getInitFileName(modelData);
 
   if (omc_init_bin_load_file(bin, filename)) {
     char msg[sizeof(bin->error)];
     memcpy(msg, bin->error, sizeof(msg));
     omc_init_bin_free(bin);
     raiseStreamPrint(threadData, "Failed to read the init file: %s", msg);
-    omc_rc_release((void*) filename);
+    free(filename);
     return;
   }
   if (strcmp(modelData->modelGUID, bin->model.guid)) {
@@ -1264,7 +1261,7 @@ static void load_init_bin(omc_init_bin *bin, MODEL_DATA *modelData, threadData_t
     raiseStreamPrint(threadData, "GUID: %s from input data file: %s does not match the GUID compiled in the model: %s",
         guid, filename, modelData->modelGUID);
   }
-  omc_rc_release((void*) filename);
+  free(filename);
 }
 
 char* readOmcVersion(MODEL_DATA* modelData, threadData_t* threadData)
@@ -1397,7 +1394,8 @@ void read_input(MODEL_DATA* modelData, SIMULATION_INFO* simulationInfo, modelica
   for (i = 0; i < bin.numVariables; i++) {
     const omc_init_bin_variable *v = &bin.variables[i];
     size_t k = i - bin.classStart[v->classType];
-    const char *start = overrides && v->classType != OMC_INIT_BIN_REAL_SENSITIVITY && !isAliasClass(v) ? overrideValue(&bin, overrides, &overridesUses, v) : NULL;
+    char number[OVERRIDE_NUMBER_SIZE];
+    const char *start = overrides && v->classType != OMC_INIT_BIN_REAL_SENSITIVITY && !isAliasClass(v) ? overrideValue(&bin, overrides, &overridesUses, v, number) : NULL;
     switch (v->classType) {
       case OMC_INIT_BIN_REAL_STATE:
       case OMC_INIT_BIN_REAL_DERIVATIVE:

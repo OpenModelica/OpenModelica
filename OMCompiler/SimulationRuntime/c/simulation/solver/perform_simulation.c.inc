@@ -124,28 +124,17 @@ static void fmtInit(DATA* data, MEASURE_TIME* mt)
   mt->fmtInt = NULL;
   if(measure_time_flag)
   {
-    const char* fullFileName;
-    if (omc_flag[FLAG_OUTPUT_PATH]) { /* read the output path from the command line (if any) */
-      if (0 > GC_asprintf(&fullFileName, "%s/%s", omc_flagValue[FLAG_OUTPUT_PATH], data->modelData->modelFilePrefix)) {
-        raiseStreamPrint(NULL, "perform_simulation.c: Error: can not allocate memory.");
-        return;
-      }
-    } else {
-      fullFileName = data->modelData->modelFilePrefix;
-    }
-    size_t len = strlen(fullFileName);
-    char* filename = (char*) malloc((len+15) * sizeof(char));
-    strncpy(filename,fullFileName,len);
-    if (fullFileName != data->modelData->modelFilePrefix) {
-      omc_rc_release((void*) fullFileName);
-    }
-    strncpy(&filename[len],"_prof.realdata",15);
+    /* read the output path from the command line (if any) */
+    const char *path = omc_flag[FLAG_OUTPUT_PATH] ? omc_flagValue[FLAG_OUTPUT_PATH] : "";
+    const char *separator = omc_flag[FLAG_OUTPUT_PATH] ? "/" : "";
+    char *filename = omc_asprintf("%s%s%s_prof.realdata", path, separator, data->modelData->modelFilePrefix);
     mt->fmtReal = omc_fopen(filename, "wb");
     if(!mt->fmtReal)
     {
       warningStreamPrint(OMC_LOG_STDOUT, 0, "Time measurements output file %s could not be opened: %s", filename, strerror(errno));
     }
-    strncpy(&filename[len],"_prof.intdata",14);
+    free(filename);
+    filename = omc_asprintf("%s%s%s_prof.intdata", path, separator, data->modelData->modelFilePrefix);
     mt->fmtInt = omc_fopen(filename, "wb");
     if(!mt->fmtInt)
     {

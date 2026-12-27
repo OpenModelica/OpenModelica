@@ -34,6 +34,7 @@
 
 #include "util/omc_error.h"
 #include "util/omc_file.h"
+#include "util/omc_str_utils.h"
 #include "gc/omc_gc.h"
 #include "util/read_csv.h"
 #include "util/libcsv.h"
@@ -50,7 +51,7 @@ int externalInputallocate(DATA* data)
 {
   int i, j;
   const char * csv_input_file_opt = NULL;
-  const char * csv_input_file = NULL;
+  char * csv_input_file = NULL;
 
   csv_input_file_opt = (char*)omc_flagValue[FLAG_INPUT_CSV];
   if(!csv_input_file_opt) {
@@ -60,16 +61,11 @@ int externalInputallocate(DATA* data)
 
   // If '-inputPath' is specified, prefix the csv input file name with that path.
   if (omc_flag[FLAG_INPUT_PATH]) {
-    GC_asprintf(&csv_input_file, "%s/%s", omc_flagValue[FLAG_INPUT_PATH], csv_input_file_opt);
-  }
-  else {
-    csv_input_file = csv_input_file_opt;
+    csv_input_file = omc_asprintf("%s/%s", omc_flagValue[FLAG_INPUT_PATH], csv_input_file_opt);
   }
 
-  externalInputallocate2(data, csv_input_file);
-  if (csv_input_file != csv_input_file_opt) {
-    omc_rc_release((void*) csv_input_file);
-  }
+  externalInputallocate2(data, csv_input_file ? csv_input_file : csv_input_file_opt);
+  free(csv_input_file);
 
   if(OMC_ACTIVE_STREAM(OMC_LOG_SIMULATION))
   {

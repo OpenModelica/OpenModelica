@@ -445,9 +445,8 @@ void initializeOutputFilter(MODEL_DATA *modelData, const char *variableFilter, i
 #ifndef _MSC_VER
   if (0 != strcmp(variableFilter, ".*")) {
     regex_t myregex;
-    const char *filter;
+    char *filter = omc_asprintf("^(%s)$", variableFilter);
     int rc;
-    GC_asprintf(&filter, "^(%s)$", variableFilter);
     rc = regcomp(&myregex, filter, REG_EXTENDED);
     if (rc) {
       char err_buf[2048] = {0};
@@ -460,13 +459,32 @@ void initializeOutputFilter(MODEL_DATA *modelData, const char *variableFilter, i
       FILTER_BY_NAME(&myregex, m->stringVarsData, m->nVariablesStringArray, m->stringAlias, m->nAliasStringArray);
       regfree(&myregex);
     }
-    omc_rc_release((void*) filter);
+    free(filter);
   }
 #endif
   KEEP_ALIAS_TARGETS(m->realVarsData, m->realParameterData, m->realAlias, m->nAliasRealArray, resultFormatHasCheapAliasesAndParameters);
   KEEP_ALIAS_TARGETS(m->integerVarsData, m->integerParameterData, m->integerAlias, m->nAliasIntegerArray, resultFormatHasCheapAliasesAndParameters);
   KEEP_ALIAS_TARGETS(m->booleanVarsData, m->booleanParameterData, m->booleanAlias, m->nAliasBooleanArray, resultFormatHasCheapAliasesAndParameters);
   KEEP_ALIAS_TARGETS(m->stringVarsData, m->stringParameterData, m->stringAlias, m->nAliasStringArray, resultFormatHasCheapAliasesAndParameters);
+}
+
+/**
+ * @brief Set the name of the result file: -r, else <prefix>_res.<format> in -outputPath.
+ *
+ * @param data  Data object.
+ */
+void setResultFileName(DATA *data)
+{
+  MODEL_DATA *modelData = data->modelData;
+
+  free(modelData->resultFileName);
+  if (omc_flagValue[FLAG_R]) {
+    modelData->resultFileName = omc_strdup(omc_flagValue[FLAG_R]);
+  } else if (omc_flag[FLAG_OUTPUT_PATH]) {
+    modelData->resultFileName = omc_asprintf("%s/%s_res.%s", omc_flagValue[FLAG_OUTPUT_PATH], modelData->modelFilePrefix, data->simulationInfo->outputFormat);
+  } else {
+    modelData->resultFileName = omc_asprintf("%s_res.%s", modelData->modelFilePrefix, data->simulationInfo->outputFormat);
+  }
 }
 
 /**
@@ -569,29 +587,13 @@ static int startNonInteractiveSimulation(SIMULATION_RUN *run, int argc, char**ar
     }
   }
 
-  // Create a result file
-  if (omc_flagValue[FLAG_R]) {
-    data->modelData->resultFileName = GC_strdup(omc_flagValue[FLAG_R]);
-  } else {
-    const char *result_file;
-    int length;
-    if (omc_flag[FLAG_OUTPUT_PATH]) { /* read the output path from the command line (if any) */
-      length = GC_asprintf(&result_file, "%s/%s_res.%s", omc_flagValue[FLAG_OUTPUT_PATH], data->modelData->modelFilePrefix, data->simulationInfo->outputFormat);
-    } else {
-      length = GC_asprintf(&result_file, "%s_res.%s", data->modelData->modelFilePrefix, data->simulationInfo->outputFormat);
-    }
-    if (length < 0) {
-      raiseStreamPrint(NULL, "simulation_runtime.c: Error: can not allocate memory.");
-      return -1;
-    }
-    data->modelData->resultFileName = (char*) result_file;
-  }
+  setResultFileName(data);
 
   data->modelData->resourcesDir = NULL;
 
   const char *init_initMethod = "";
   const char *init_file = "";
-  const char *init_file_in_path = NULL;
+  char *init_file_in_path = NULL;
   double init_time = 0.0;
   int cpuTime = omc_flag[FLAG_CPU];
 
@@ -601,14 +603,12 @@ static int startNonInteractiveSimulation(SIMULATION_RUN *run, int argc, char**ar
   if(omc_flag[FLAG_IIF]) {
     init_file = omc_flagValue[FLAG_IIF];
     if (omc_flag[FLAG_INPUT_PATH] && !omc_file_exists(init_file)) {
-      if (0 > GC_asprintf(&init_file_in_path, "%s/%s", omc_flagValue[FLAG_INPUT_PATH], omc_flagValue[FLAG_IIF])) {
-        raiseStreamPrint(NULL, "simulation_runtime.c: Error: can not allocate memory.");
-        return -1;
-      }
+      init_file_in_path = omc_asprintf("%s/%s", omc_flagValue[FLAG_INPUT_PATH], omc_flagValue[FLAG_IIF]);
       init_file = init_file_in_path;
     }
     if (!omc_file_exists(init_file)) {
       raiseStreamPrint(NULL, "Initialization file \"%s\" doesn't exist.", init_file);
+      free(init_file_in_path);
       return -1;
     }
   }
@@ -644,9 +644,7 @@ static int startNonInteractiveSimulation(SIMULATION_RUN *run, int argc, char**ar
   }
 
   startSolver(run, data, threadData, init_initMethod, init_file, init_time, cpuTime, argv[0]);
-  if (init_file_in_path) {
-    omc_rc_release((void*) init_file_in_path);
-  }
+  free(init_file_in_path);
 
   return 0;
 }
@@ -683,20 +681,19 @@ static void finishNonInteractiveSimulation(SIMULATION_RUN *run, DATA* data, thre
   if (0 == retVal && measure_time_flag) {
     const char *prefix = data->modelData->modelFilePrefix;
     const char *plotFormat = omc_flagValue[FLAG_MEASURETIMEPLOTFORMAT];
-    const char *output_path, *jsonInfo, *modelInfo, *plotFile;
     /* read the output path from the command line (if any) */
-    GC_asprintf(&output_path, "%s%s", omc_flag[FLAG_OUTPUT_PATH] ? omc_flagValue[FLAG_OUTPUT_PATH] : "", omc_flag[FLAG_OUTPUT_PATH] ? "/" : "");
-    GC_asprintf(&jsonInfo, "%s_prof.json", prefix);
-    GC_asprintf(&modelInfo, "%s_prof.xml", prefix);
-    GC_asprintf(&plotFile, "%s_prof.plt", prefix);
+    char *output_path = omc_asprintf("%s%s", omc_flag[FLAG_OUTPUT_PATH] ? omc_flagValue[FLAG_OUTPUT_PATH] : "", omc_flag[FLAG_OUTPUT_PATH] ? "/" : "");
+    char *jsonInfo = omc_asprintf("%s_prof.json", prefix);
+    char *modelInfo = omc_asprintf("%s_prof.xml", prefix);
+    char *plotFile = omc_asprintf("%s_prof.plt", prefix);
     rt_accumulate(SIM_TIMER_TOTAL);
     retVal = printModelInfo(data, threadData, output_path, modelInfo, plotFile, plotFormat ? plotFormat : "svg",
         data->simulationInfo->solverMethod, data->simulationInfo->outputFormat, data->modelData->resultFileName) && retVal;
     retVal = printModelInfoJSON(data, threadData, output_path, jsonInfo, data->modelData->resultFileName) && retVal;
-    omc_rc_release((void*) output_path);
-    omc_rc_release((void*) jsonInfo);
-    omc_rc_release((void*) modelInfo);
-    omc_rc_release((void*) plotFile);
+    free(output_path);
+    free(jsonInfo);
+    free(modelInfo);
+    free(plotFile);
   }
 
   run->retVal = retVal;
@@ -1658,18 +1655,15 @@ void communicateStatus(const char *phase, double completionPercent, double curre
 {
 #ifndef NO_INTERACTIVE_DEPENDENCY
   if (communicationSocket != INVALID_SOCKET) {
-    const char *msg;
+    char *msg;
     int progress = (int)(completionPercent*10000);
-    int length;
     if (isXMLTCP) {
-      length = GC_asprintf(&msg, "<status phase=\"%s\" currentStepSize=\"%g\" time=\"%g\" progress=\"%d\" />\n", phase, currentStepSize, currentTime, progress);
+      msg = omc_asprintf("<status phase=\"%s\" currentStepSize=\"%g\" time=\"%g\" progress=\"%d\" />\n", phase, currentStepSize, currentTime, progress);
     } else {
-      length = GC_asprintf(&msg, "%d %s\n", progress, phase);
+      msg = omc_asprintf("%d %s\n", progress, phase);
     }
-    if (length >= 0) {
-      sendToCommunicationPort(msg, length);
-      omc_rc_release((void*) msg);
-    }
+    sendToCommunicationPort(msg, strlen(msg));
+    free(msg);
   }
 #endif
 }
