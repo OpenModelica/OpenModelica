@@ -5,6 +5,7 @@ algorithmSliceInForLoop.mos \
 arrayArgument.mos \
 maxArrayIntegerEnum.mos \
 reuseConstantPartsJac1.mos \
+tupleWildcard.mos \
 whenAlgorithmExternal.mos
 
 # test that currently fail. Move up when fixed.
