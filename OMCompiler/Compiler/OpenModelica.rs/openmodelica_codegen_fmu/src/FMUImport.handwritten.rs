@@ -539,6 +539,19 @@ impl Imp {
         }
     }
 
+    /// The picture of the FMU if it has one, otherwise a box.
+    fn icon(&self, w: &mut TextWriter, dir: &str) {
+        w.lit("));\nannotation (Icon(graphics={");
+        let png = ["/terminalsAndIcons/icon.png", "/model.png"]
+            .into_iter()
+            .find(|f| openmodelica_util::System::regularFileExists([dir, f].concat().into()));
+        let Some(png) = png else { return self.lit_v(w, ICON) };
+        w.lit("\n    Bitmap(\n      extent={{-100,-100},{100,100}},\n      fileName=\"");
+        w.s(dir);
+        w.s(png);
+        w.lit("\"),\n    Text(\n      extent={{-150,140},{150,100}},\n      lineColor={0,0,0},\n      textString=\"%name\")}));\n");
+    }
+
     fn description(&self, w: &mut TextWriter, description: &str) {
         if !description.is_empty() {
             w.lit(" \"");
@@ -1048,7 +1061,7 @@ impl Imp {
             w.real(experiment.fmiExperimentStopTime);
             w.lit(", Tolerance=");
             w.real(experiment.fmiExperimentTolerance);
-            self.lit_v(w, ICON);
+            self.icon(w, &fmi.fmuWorkingDirectory);
         });
         self.lit_v(w, EXTERNAL_OBJECT);
         w.indent(2, |w| {
@@ -1146,8 +1159,7 @@ end for;
 triggerDSSEvent = noEvent(if callEventUpdate then flowStatesInputs+1.0 else flowStatesInputs-1.0);
 
 "#;
-const ICON: &str = r#"));
-annotation (Icon(graphics={
+const ICON: &str = r#"
     Rectangle(
       extent={{-100,100},{100,-100}},
       lineColor={0,0,0},
