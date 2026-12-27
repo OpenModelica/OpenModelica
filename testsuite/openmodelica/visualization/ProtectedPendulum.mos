@@ -1,0 +1,46 @@
+// name:     ProtectedPendulum
+// keywords: visualization, protected, derivative
+// status:   correct
+//
+// The derivatives of the variables of a shape are no shapes.
+//
+
+loadModel(Modelica, {"4.0.0"}); getErrorString();
+loadString("
+model ProtectedPendulum
+protected
+  constant Integer N = 5;
+  Modelica.Mechanics.MultiBody.Joints.Revolute[N] rev(each phi(fixed = true), each w(fixed = true));
+  Modelica.Mechanics.MultiBody.Parts.BodyBox[N] box(each r = {1, 0, 0});
+  inner Modelica.Mechanics.MultiBody.World world(animateWorld = false, animateGravity = false);
+equation
+  connect(world.frame_b, rev[1].frame_a);
+  for i in 1:N loop
+    connect(rev[i].frame_b, box[i].frame_a);
+  end for;
+  for i in 1:N-1 loop
+    connect(box[i].frame_b, rev[i+1].frame_a);
+  end for;
+end ProtectedPendulum;
+"); getErrorString();
+setDebugFlags("visxml"); getErrorString();
+translateModel(ProtectedPendulum); getErrorString();
+echo(false);
+xml := readFile("ProtectedPendulum_visual.xml");
+echo(true);
+regexBool(xml, "<ident>box\\[5\\]");
+regexBool(xml, "DUMMY|DER");
+
+// Result:
+// true
+// ""
+// true
+// ""
+// true
+// ""
+// true
+// ""
+// true
+// true
+// false
+// endResult
