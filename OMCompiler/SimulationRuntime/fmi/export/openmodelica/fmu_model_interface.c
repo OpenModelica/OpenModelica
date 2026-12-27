@@ -3337,9 +3337,8 @@ fmiXStatus internalGetEventIndicators(fmiXComponent c, const char *func, fmiXRea
       if (comp->_need_update)
       {
         spatialDistributionNeedsHistory(comp->fmuData, TRUE);
-        comp->fmuData->callback->functionODE(comp->fmuData, comp->threadData);
         evalDAEModeContinuous(comp);
-        if (!OMC_ERROR_RAISED()) comp->_need_update = 0;
+        if (!OMC_ERROR_RAISED()) comp->fmuData->callback->function_ZeroCrossingsEquations(comp->fmuData, comp->threadData);
       }
       releaseAsserts(comp);
       comp->fmuData->callback->function_ZeroCrossings(comp->fmuData, comp->threadData, comp->fmuData->simulationInfo->zeroCrossings);

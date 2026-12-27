@@ -19,6 +19,7 @@ FmuUserCFlags.mos \
 FmuUserTab.mos \
 HigherDerivativeNames.mos \
 FmuStringInputs.mos \
+FmuEventIndicators.mos \
 FmuValueAccess.mos \
 fmi2_builddescription.mos \
 fmi2_import_initial_event.mos \

@@ -1,0 +1,39 @@
+// name:     FmuEventIndicators
+// keywords: FMI 2.0 export fmi2GetEventIndicators algebraic
+// status:   correct
+// teardown_command: rm -rf FmuEventIndicators.fmu FmuEventIndicators.fmutmp/ FmuEventIndicators.log FmuEventIndicators_*
+//
+// The event indicators use the new value of a variable that no derivative
+// needs, and do not leave an old value of it behind.
+
+loadString("
+model FmuEventIndicators
+  Real x(start = 0, fixed = true);
+  Real y;
+  discrete Real tOn(start = -1, fixed = true);
+equation
+  der(x) = 1;
+  y = x - 0.5;
+  when y > 0 then
+    tOn = time;
+  end when;
+end FmuEventIndicators;
+"); getErrorString();
+buildModelFMU(FmuEventIndicators, version = "2.0", fmuType = "me", platforms = {"static"}); getErrorString();
+system("\"" + (if getEnvironmentVar("FMPY_TOOL") == "" then "python3" else getEnvironmentVar("FMPY_TOOL")) + "\" FmuEventIndicators.py FmuEventIndicators.fmu FmuEventIndicators_values.txt > FmuEventIndicators.log 2>&1"); getErrorString();
+readFile("FmuEventIndicators_values.txt"); getErrorString();
+
+// Result:
+// true
+// ""
+// "FmuEventIndicators.fmu"
+// "Notification: Building FMU for platform 'static' (1/1).
+// Notification: Finished FMU for platform 'static' (1/1).
+// "
+// 0
+// ""
+// "x 0.25: positive False, y -0.25
+// x 0.75: positive True, y 0.25
+// "
+// ""
+// endResult
