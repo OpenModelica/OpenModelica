@@ -122,6 +122,8 @@ typedef struct CVODE_SOLVER
   COLOR_COLUMNS *colorColumns;    /* allocated on demand, with odeColors */
   ODE_COLORS *odeColors;
   double jacNominalFactor;
+  modelica_boolean relaxedNewton; /* convergence test with CVODE_NEWTON_COEF_RELAXED */
+  long int relaxedNewtonStep;     /* number of steps when that started */
   /* where CVODE starts, with initialization's derivatives there */
   double startTime;
   double *yStart;

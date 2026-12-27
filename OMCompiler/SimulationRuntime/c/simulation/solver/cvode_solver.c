@@ -628,6 +628,23 @@ int cvode_solver_setNominals(DATA *data, threadData_t *threadData, CVODE_SOLVER 
   return 0;
 }
 
+/* CVODE increases the step size only if the error estimate is below (2/3)^(q+1)/6,
+ * 0.0146 at order q = 5. With its default 0.1 the error of the Newton iteration
+ * can keep the estimate above this limit, and a very small step size stays. */
+#define CVODE_NEWTON_COEF 0.01
+/* For equations that are not accurate enough for CVODE_NEWTON_COEF. */
+#define CVODE_NEWTON_COEF_RELAXED 0.1
+#define CVODE_NEWTON_RELAXED_STEPS 100
+
+static int cvodeRelaxNewton(CVODE_SOLVER *cvodeData, modelica_boolean relax)
+{
+  int flag = CVodeSetNonlinConvCoef(cvodeData->cvode_mem, relax ? CVODE_NEWTON_COEF_RELAXED : CVODE_NEWTON_COEF);
+
+  cvodeData->relaxedNewton = relax;
+  CVodeGetNumSteps(cvodeData->cvode_mem, &cvodeData->relaxedNewtonStep);
+  return checkReturnFlag_SUNDIALS(flag, SUNDIALS_CV_FLAG, "CVodeSetNonlinConvCoef");
+}
+
 /**
  * @brief Allocate memory, initialize and set configurations for CVODE solver
  *
@@ -848,11 +865,7 @@ int cvode_solver_initial(DATA *data, threadData_t *threadData, SOLVER_INFO *solv
   if (checkReturnFlag_SUNDIALS(flag, SUNDIALS_CV_FLAG, "CVodeSetMaxNonlinIters")) {
     return -1;
   }
-  /* CVODE increases the step size only if the error estimate is below (2/3)^(q+1)/6,
-   * 0.0146 at order q = 5. With the default 0.1 the error of the Newton iteration
-   * can keep the estimate above this limit, and a very small step size stays. */
-  flag = CVodeSetNonlinConvCoef(cvodeData->cvode_mem, 0.01);
-  if (checkReturnFlag_SUNDIALS(flag, SUNDIALS_CV_FLAG, "CVodeSetNonlinConvCoef")) {
+  if (cvodeRelaxNewton(cvodeData, FALSE)) {
     return -1;
   }
   flag = CVodeSetMaxErrTestFails(cvodeData->cvode_mem, 100); /* Maximum number of error test failures */
@@ -892,6 +905,9 @@ int cvode_solver_reinit(DATA *data, threadData_t *threadData, SOLVER_INFO *solve
                      solverInfo->currentTime,
                      cvodeData->y);
   if (checkReturnFlag_SUNDIALS(flag, SUNDIALS_CV_FLAG, "CVodeReInit")) {
+    return -1;
+  }
+  if (cvodeData->relaxedNewton && cvodeRelaxNewton(cvodeData, FALSE)) {
     return -1;
   }
 
@@ -1226,6 +1242,10 @@ int cvode_solver_step(DATA *data, threadData_t *threadData, SOLVER_INFO *solverI
     {
       warningStreamPrint(OMC_LOG_SOLVER, 0, "##CVODE## has done too much work with small steps at time = %.15g. Continuing to solve anyway.", solverInfo->currentTime);
     }
+    else if (flag == CV_CONV_FAILURE && !cvodeData->relaxedNewton && !cvodeRelaxNewton(cvodeData, TRUE))
+    {
+      infoStreamPrint(OMC_LOG_SOLVER, 0, "##CVODE## the Newton iteration failed at time = %.15g. Continuing with a less strict convergence test.", solverInfo->currentTime);
+    }
     else
     {
       infoStreamPrint(OMC_LOG_STDOUT, 0, "##CVODE## %d error occurred at time = %.15g", flag, solverInfo->currentTime);
@@ -1234,6 +1254,10 @@ int cvode_solver_step(DATA *data, threadData_t *threadData, SOLVER_INFO *solverI
     }
 
     CVodeGetNumSteps(cvodeData->cvode_mem, &numSteps);
+    if (cvodeData->relaxedNewton && numSteps - cvodeData->relaxedNewtonStep >= CVODE_NEWTON_RELAXED_STEPS)
+    {
+      cvodeRelaxNewton(cvodeData, FALSE);
+    }
     if (!retVal && solverTooSlow(data, solverInfo, numSteps))
     {
       finished = TRUE;
