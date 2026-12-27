@@ -795,9 +795,6 @@ pipeline {
           steps {
             script { common.checkoutSCM() }
             script {
-              // Enters the build image itself: which mounts it needs depends
-              // on where the instrumented build ran, which it only learns
-              // from the stash.
               common.coverageReportStage(2)
             }
           }

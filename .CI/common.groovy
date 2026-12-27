@@ -130,10 +130,15 @@ void pullImage(String image) {
   """
 }
 
+// insideImage() mounts the workspace here too. The path of the workspace depends
+// on the node and on the executor; what is built at this one has the same paths
+// everywhere, so all builds can share it in sccache.
+String containerWorkspace() { return '/ws/OpenModelica' }
+
 // Not an `agent { docker }`: its pull does not retry.
 void insideImage(String image, String args, Closure body) {
   pullImage(image)
-  docker.image(image).inside(args) {
+  docker.image(image).inside("-v ${env.WORKSPACE}:${containerWorkspace()} ${args}") {
     body()
   }
 }
@@ -368,16 +373,15 @@ def sccacheEnv() {
 def withSccache(List extraEnv = [], Closure body) {
   withCredentials([string(credentialsId: 'sccache-ci-secret-key',
                           variable: 'AWS_SECRET_ACCESS_KEY')]) {
-    // Normalise the per-job workspace prefix out of the cache keys. SCCACHE_BASEDIRS
-    // (sccache's CCACHE_BASEDIR) strips it from the C/C++ preprocessor output before
-    // hashing, but not from the command line, so a compile that spells the workspace
-    // out in its arguments (CMake emits absolute -I and source paths) still only hits
-    // at the identical path. It must be absolute and must be in the environment of
+    // Normalise the per-job workspace prefix out of the cache keys, so that the builds
+    // in the workspace and in containerWorkspace() share the cache. SCCACHE_BASEDIRS
+    // (sccache's CCACHE_BASEDIR) strips it from the C/C++ preprocessor output and the
+    // command line before hashing. It must be absolute and must be in the environment of
     // *every* sccache call, since a client auto-restarts a timed-out server and the
     // restarted server inherits the env. env.WORKSPACE is unreliable in the docker
     // agent (see makeLibsAndCache), so read it from pwd.
     def basedir = sh(script: 'pwd', returnStdout: true).trim()
-    withEnv(extraEnv + sccacheEnv() + ["SCCACHE_BASEDIRS=${basedir}"]) {
+    withEnv(extraEnv + sccacheEnv() + ["SCCACHE_BASEDIRS=${basedir}:${containerWorkspace()}"]) {
       // Preflight: fail fast if the S3 cache backend is not usable. sccache
       // otherwise silently degrades to read-only / no-cache on a backend error
       // (wrong bucket, endpoint, credential, or an unwritable proxy), hiding a
@@ -445,8 +449,9 @@ List wasmBlobCache() {
 // image ships a current mold. OM_OPENBLAS_ROOT: the single-threaded OpenBLAS
 // of the nightly, which the image has. OM_LLVM_KIT: the LLVM of the nightly.
 void configureRustOMC(List extraFlags = []) {
+  String ws = containerWorkspace()
   sh """
-    cmake -S . -B build_cmake \
+    cmake -S ${ws} -B ${ws}/build_cmake \
       -DCMAKE_BUILD_TYPE=Release \
       -DRUST_OMC_CI=ON \
       -DOM_ENABLE_GUI_CLIENTS=OFF \
@@ -455,7 +460,7 @@ void configureRustOMC(List extraFlags = []) {
       -DCMAKE_CXX_COMPILER_LAUNCHER=sccache \
       -DCMAKE_C_COMPILER=clang \
       -DCMAKE_CXX_COMPILER=clang++ \
-      -DCMAKE_INSTALL_PREFIX=build \
+      -DCMAKE_INSTALL_PREFIX=${ws}/build \
       -DRUST_OMC_THREADS=4 \
       -DRUST_OMC_WORK_DIR=${rustWorkDir()} \
       -DOM_DOWNLOADS_DIR=/cache/thirdparty \
@@ -478,10 +483,10 @@ void buildRustOMC() {
     // install builds the whole tree (incl. rust_omc + the cdylib) and installs in
     // one pass. Don't also pass rust_omc as a goal: recursive sub-makes would re-run
     // the always-run cdylib custom target a second time (a redundant cargo pass).
-    sh "cmake --build build_cmake --parallel ${numPhysicalCPU()} --target install"
+    sh "cmake --build ${containerWorkspace()}/build_cmake --parallel ${numPhysicalCPU()} --target install"
     sh "build/bin/omc --version"
-    sh "cmake --build build_cmake --parallel ${numPhysicalCPU()} --target rust_wasm_artifacts"
-    sh "cmake --build build_cmake --parallel ${numPhysicalCPU()} --target testsuite-depends"
+    sh "cmake --build ${containerWorkspace()}/build_cmake --parallel ${numPhysicalCPU()} --target rust_wasm_artifacts"
+    sh "cmake --build ${containerWorkspace()}/build_cmake --parallel ${numPhysicalCPU()} --target testsuite-depends"
   }
   // libOMCDLL in the install tree, with the MSL of the test libraries.
   sh label: 'libOMCDLL', script: 'HOME="$PWD/libraries" ctest --test-dir build_cmake -R omcCAPI --output-on-failure'
@@ -535,28 +540,17 @@ void buildRustOMCForTests(List extraFlags = []) {
   standardSetup()
   configureRustOMC(extraFlags)
   withSccache(cheapReleaseProfile() + wasmBlobCache()) {
-    sh "cmake --build build_cmake --parallel ${numPhysicalCPU()} --target install"
+    sh "cmake --build ${containerWorkspace()}/build_cmake --parallel ${numPhysicalCPU()} --target install"
   }
   sh "build/bin/omc --version"
 }
 
 // The Rust omc with the C/C++ simulation runtimes instrumented for coverage,
-// for ctestStashed(). The *.gcno files and the path they were compiled at go
-// to coverageReportStage(). See section 9 of README.cmake.md.
+// for ctestStashed(). The *.gcno files go to coverageReportStage(). See section
+// 9 of README.cmake.md.
 void buildRustCoverageOMC() {
   buildRustOMCForTests(['-DOM_ENABLE_COVERAGE=ON'])
   stash name: 'omc-rust-coverage', includes: 'build/**'
-
-  // Coverage counters (*.gcda), written by the instrumented libraries as the
-  // testsuite runs, land next to the *.gcno files below, at whatever absolute
-  // path this build happened to compile at (baked in by the compiler). The
-  // testsuite shards run on other agents/workspaces that don't have that path,
-  // so they redirect their counters elsewhere with GCOV_PREFIX (see
-  // ctestStashed) instead of writing there directly; this string is what lets
-  // coverageReportStage() find them again afterwards to merge in the *.gcno
-  // tree.
-  writeFile file: 'coverage-build-root.txt', text: env.WORKSPACE
-  stash name: 'omc-rust-coverage-root', includes: 'coverage-build-root.txt'
   stash name: 'omc-rust-gcno', includes: 'build_cmake/OMCompiler/SimulationRuntime/**/*.gcno'
 }
 
@@ -2250,11 +2244,9 @@ void ctestStashed(stashName, partition, partitionmodulo, String simCodeTarget, S
   }
   junit 'build-testsuite-ctest/ctest-result.xml'
 
-  // GCOV_PREFIX is prepended verbatim to the original build's absolute
-  // compile path, so the counters land at gcda-out/<coverage-build-root>/...
-  // (coverageReportStage() re-derives that same coverage-build-root string
-  // from the stash buildRustCoverageOMC() left, to find them again). Stash only
-  // the counters themselves (not the rest of gcda-out) to keep it small.
+  // GCOV_PREFIX is prepended verbatim to the absolute path of the build, so the
+  // counters land at gcda-out/<containerWorkspace()>/... Stash only the counters
+  // themselves (not the rest of gcda-out) to keep it small.
   sh "find gcda-out -name '*.gcda' | wc -l"
   stash name: "gcda-${partition}", includes: 'gcda-out/**/*.gcda', allowEmpty: true
 }
@@ -2269,17 +2261,8 @@ void ctestStashed(stashName, partition, partitionmodulo, String simCodeTarget, S
 // (matching -DOM_ENABLE_COVERAGE=ON) is enough to get that target back
 // without a configured build tree having to be stashed/unstashed. See
 // section 9 of README.cmake.md.
-//
-// Known gap: the *.gcno files embed the build's absolute source paths. Every
-// agent checks out to ws/OpenModelica, but that is relative to each node's own
-// root, so when this stage runs on a different node than the build the paths
-// may not match and gcovr's HTML report may fail to annotate some source files
-// with their text. The line/function/branch numbers - and the Cobertura XML -
-// are unaffected; they come from the *.gcno structure and the counters alone.
 void coverageReportStage(int shardCount) {
   standardSetup()
-  unstash 'omc-rust-coverage-root'
-  def coverageBuildRoot = readFile('coverage-build-root.txt').trim()
   unstash 'omc-rust-gcno'
 
   def shardDirs = []
@@ -2287,31 +2270,18 @@ void coverageReportStage(int shardCount) {
     dir("shard-${i}") {
       unstash "gcda-${i}"
     }
-    shardDirs << "${coverageBuildRoot}/shard-${i}/gcda-out${coverageBuildRoot}/build_cmake"
+    shardDirs << "${containerWorkspace()}/shard-${i}/gcda-out${containerWorkspace()}/build_cmake"
   }
-
-  // The compiler bakes the absolute path of the build into the *.gcno files,
-  // and that is the only path under which the data is recognised afterwards:
-  // gcov looks for the sources there and gcovr's --filter (absolute, built
-  // from CMAKE_SOURCE_DIR) has to match it. 'ws/OpenModelica' resolves
-  // against each agent's own root, so landing on another agent than the build
-  // did - the normal case - leaves gcovr filtering everything out and
-  // reporting 0%. Bind-mount the workspace a second time at the path the
-  // build used and work through that; it is the same directory, so what is
-  // written there is in the workspace as usual, for archiveArtifacts and
-  // recordCoverage below.
-  def extraMounts = coverageBuildRoot == env.WORKSPACE ? ''
-                                                       : "-v ${env.WORKSPACE}:${coverageBuildRoot}"
 
   // llvm-cov has to be the one of the clang the data was produced with, which
   // is this image's; the testsuite caches are of no use here because this
   // stage runs no tests.
-  insideTestImage(buildDepsImage('ubuntu-26.04-rust'), extraMounts) {
+  insideTestImage(buildDepsImage('ubuntu-26.04-rust'), '') {
+    // The compiler bakes the absolute path of the build into the *.gcno files:
+    // gcov looks for the sources there and gcovr's --filter (absolute, built
+    // from CMAKE_SOURCE_DIR) has to match it.
     sh """#!/bin/bash -xe
-    # Fails the stage right here if the mount above did not take effect,
-    # rather than further down with an empty report.
-    test -e "${coverageBuildRoot}/OMCompiler/Compiler/CMakeLists.txt"
-    cd "${coverageBuildRoot}"
+    cd "${containerWorkspace()}"
     for d in ${shardDirs.join(' ')}; do
       mkdir -p "\$d"
       (cd build_cmake && find . -name '*.gcno' -print0 | tar --null -T - -cf -) | tar -C "\$d" -xf -
@@ -2322,7 +2292,7 @@ void coverageReportStage(int shardCount) {
     // target, and the flags otherwise just have to be enough to reach it
     // with the compiler buildRustCoverageOMC() instrumented with.
     sh """#!/bin/bash -xe
-    cd "${coverageBuildRoot}"
+    cd "${containerWorkspace()}"
     cmake -S . -B build_cmake -DCMAKE_BUILD_TYPE=Release -DOM_USE_CCACHE=OFF \\
           -DCMAKE_C_COMPILER=clang -DCMAKE_CXX_COMPILER=clang++ \\
           -DOM_OMC_ENABLE_COMPILER=OFF -DOM_ENABLE_GUI_CLIENTS=OFF -DOM_ENABLE_OMSIMULATOR=OFF \\

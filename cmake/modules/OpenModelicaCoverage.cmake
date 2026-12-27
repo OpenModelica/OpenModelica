@@ -38,12 +38,16 @@ endif()
 set(OM_COVERAGE_COMPILE_OPTIONS "--coverage;-fprofile-update=atomic" CACHE STRING
     "Compile options used to instrument the covered sources")
 
-# Switches openmodelica.h's EXIT() macro to dump the gcov counters before it
-# calls _exit(), which otherwise skips the atexit handler that writes them.
-# Deliberately not part of OM_COVERAGE_COMPILE_OPTIONS above: that is a tunable
-# cache variable, and overriding it must not silently turn this off. Set here,
-# ahead of every subdirectory, so it reaches both runtimes.
-add_compile_definitions(OMC_GCOV_COVERAGE)
+# The objects and .gcno files contain absolute paths, but sccache leaves the
+# directories in SCCACHE_BASEDIRS out of its key and would return the objects of
+# another checkout. OM_COVERAGE_TREE puts the directories back into the key.
+string(SHA1 _om_coverage_tree "${CMAKE_SOURCE_DIR}:${CMAKE_BINARY_DIR}")
+
+# OMC_GCOV_COVERAGE switches openmodelica.h's EXIT() macro to dump the gcov
+# counters before it calls _exit(), which otherwise skips the atexit handler that
+# writes them. Deliberately not part of OM_COVERAGE_COMPILE_OPTIONS above: that is
+# a tunable cache variable, and overriding it must not silently turn this off.
+set(OM_COVERAGE_COMPILE_DEFINITIONS OMC_GCOV_COVERAGE OM_COVERAGE_TREE=${_om_coverage_tree})
 
 # The archives that --coverage links, for the linkers that do not take
 # --coverage, such as the lld of --simCodeTarget=cranelift: the counter runtime,
