@@ -30,6 +30,9 @@ globalThis.__omcWasmBlob = (file) => {
 };
 omc.omc_enable_wasm_blobs();
 
+const regex = omc.omc_eval('regex("ab12", "([a-z]+)([0-9]+)", 3)').trim();
+if (regex !== '(3, {"ab12", "ab", "12"})') fail(`regex returned ${regex}`);
+
 const model = `model WebSimulateTest
   Real x(start = 1, fixed = true);
   Real y, z, w;
