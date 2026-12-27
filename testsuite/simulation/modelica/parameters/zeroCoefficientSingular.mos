@@ -1,0 +1,33 @@
+// name:     zeroCoefficientSingular
+// keywords: parameter, zero coefficient, division by zero, singular
+// status:   correct
+//
+// A parameter that makes a solved coefficient zero is not evaluated if the
+// model is structurally singular then (0 = 0*i_n).
+
+loadString("
+model GroundedNeutral
+  parameter Real R_n = 0 \"0 if the neutral is grounded\";
+  Real u = 2 + time, v = 2 + time;
+  Real v_n, i_n;
+equation
+  v_n = u - v;
+  v_n = R_n*i_n;
+end GroundedNeutral;
+"); getErrorString();
+echo(false);
+r := simulate(GroundedNeutral, stopTime = 1);
+s := getErrorString();
+echo(true);
+s;
+r.resultFile;
+{val(v_n, 1), val(i_n, 1)};
+// Result:
+// true
+// ""
+// true
+// "Warning: The equations have no solution if the parameters R_n are evaluated, although an equation is solved by dividing by zero otherwise. Thus the parameters are not evaluated.
+// "
+// "GroundedNeutral_res.mat"
+// {0.0, 0.0}
+// endResult
