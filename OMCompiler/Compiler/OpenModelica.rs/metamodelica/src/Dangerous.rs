@@ -43,57 +43,6 @@ pub fn arrayUpdateNoBoundsChecking<A: Clone>(arr: Array<A>, index: i32, new_valu
 #[inline(always)]
 pub fn arrayClearIndex<A: Clone>(_arr: Array<A>, _index: i32) {}
 
-/// Write `val` into an uninitialised slot created by `arrayCreateNoInit`.
-///
-/// Uses `std::ptr::write` so the garbage bytes that occupy the slot are
-/// **not** interpreted as a live `A` value (no drop is called on them).
-/// Returns the array so the call can be used as an expression, matching
-/// the shape of the regular `arrayUpdate` codegen.
-///
-/// # Safety
-/// * `index` is 1-based and must be in bounds.
-/// * The slot at `index - 1` must be genuinely uninitialised — it must
-///   never have been written via this function or via a regular assignment.
-///   Writing into an already-initialised slot leaks the old value.
-pub unsafe fn arrayInitSlot<A>(arr: Array<A>, index: i32, val: A) -> Array<A> {
-    {
-        let mut borrow = arr.borrow_mut();
-        // SAFETY: contract requires index to be in-bounds and the slot uninitialised.
-        #[allow(unsafe_op_in_unsafe_fn)]
-        let p = unsafe { borrow.get_unchecked_mut((index - 1) as usize) as *mut A };
-        #[allow(unsafe_op_in_unsafe_fn)]
-        unsafe {
-            std::ptr::write(p, val)
-        };
-    }
-    arr
-}
-
-/// [`arrayInitSlot`] with `arrayUpdate`'s bounds check.
-///
-/// # Safety
-/// As [`arrayInitSlot`], minus the in-bounds requirement.
-pub unsafe fn arrayInitSlotChecked<A>(arr: Array<A>, index: i32, val: A) -> Result<Array<A>> {
-    if index < 1 || index as usize > arr.borrow().len() {
-        return Err("array index out of bounds");
-    }
-    #[allow(unsafe_op_in_unsafe_fn)]
-    Ok(unsafe { arrayInitSlot(arr, index, val) })
-}
-
-/// Creates a new array with uninitialized elements.
-/// The MetaModelica signature takes a `dummy` argument purely as a type witness;
-/// the codegen drops it because Rust generics already carry the element type.
-pub fn arrayCreateNoInit<A: Clone>(size: i32) -> Array<A> {
-    let mut v = Vec::with_capacity(size as usize);
-    // SAFETY:
-    // 1. We allocated capacity for `size` elements.
-    // 2. Caller guarantees every element is initialized before being read.
-    unsafe {
-        v.set_len(size as usize);
-    }
-    arrayFromVec(v)
-}
 /// Unsafe string get without bounds checking.
 ///
 /// Mirrors `stringGet`'s `ArcStr` parameter (MetaModelica `String` values
@@ -199,12 +148,6 @@ mod tests {
             let arr = arrayFromVec(vec![1, 2, 3]);
             arrayUpdateNoBoundsChecking(arr.clone(), 2, 99);
             assert_eq!(*arr.borrow(), vec![1, 99, 3]);
-        }
-
-        #[test]
-        fn test_array_create_no_init() {
-            let arr: Array<i32> = arrayCreateNoInit(5);
-            assert_eq!(arr.borrow().len(), 5);
         }
 
         #[test]

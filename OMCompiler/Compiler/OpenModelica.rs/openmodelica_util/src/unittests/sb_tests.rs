@@ -535,16 +535,6 @@ fn partb_sbmi_from_list_not_empty() {
 }
 
 /// intersection of two 1D MIs: [1:1:5] ∩ [3:1:7] = [3:1:5].
-///
-/// Historical note: this test (and the non-overlapping variant in the
-/// SBAtomicSet section) used to SIGSEGV. The root cause was the codegen
-/// emitting the unsafe form `Dangerous::arrayCreateNoInit(size)` for all MM
-/// `arrayCreateNoInit(size, dummy)` calls. Slots stayed uninitialised, and
-/// when `intersection` returned early after computing an empty
-/// inner-interval intersection, `Vec::drop` interpreted garbage bytes as live
-/// `metamodelica::Ref<SBInterval>` values, corrupting the heap. The fix forwards the MM
-/// dummy to the safe runtime variant `arrayCreateNoInitWithDummy` when the
-/// dummy expression is known-initialised (here, `arrayGet(mi1.intervals, 1)`).
 #[test]
 fn partb_sbmi_intersection_1d_overlapping() -> metamodelica::Result<()> {
     let mi1 = raw_mi1d(1, 1, 5);

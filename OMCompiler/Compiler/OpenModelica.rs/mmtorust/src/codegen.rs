@@ -389,14 +389,6 @@ struct GenCtx {
     /// restoring this field around the recursive `emit_exp` call (see
     /// [`GenCtx::with_qmode`]).
     qmode: QMode,
-    /// Variables whose current value was created by `arrayCreateNoInit` and
-    /// whose slots have not yet all been initialised. Indexed writes to such
-    /// variables must use `ptr::write` (via `Dangerous::arrayInitSlot`) rather
-    /// than a plain `=` assignment, because `=` would drop the uninitialised
-    /// garbage value that occupies the slot — UB for non-trivially-destructed
-    /// types such as `Arc<T>`. Cleared / updated in `emit_stmt` alongside
-    /// `fn_env_vars`; saved and restored around nested-function emissions.
-    uninit_arrays: HashSet<String>,
     /// Function-input `Array<T>` params whose cell borrow is hoisted to a single
     /// `let __ab_<name> = <name>.borrow[_mut]();` at function entry, reused for
     /// every element access instead of re-borrowing per subscript (see
@@ -809,7 +801,6 @@ impl GenCtx {
             variant_record_qnames: BTreeSet::new(),
             fn_type_vars,
             qmode: QMode::Function,
-            uninit_arrays: HashSet::new(),
             hoisted_arrays: HashMap::new(),
             fn_env_vars: HashMap::new(),
             fn_input_names: HashSet::new(),
@@ -9984,7 +9975,6 @@ fn emit_function<'a>(
         })
         .map(|(n, _, _, _)| n.clone())
         .collect();
-    ctx.uninit_arrays.clear(); // fresh function scope — no uninitialised arrays yet
 
     // Decide which no-default outputs/protected locals genuinely need the
     // implicit type-default initialiser: only those read on some path before
@@ -10248,7 +10238,6 @@ fn emit_function<'a>(
         let saved_fn_initialized_vars = ctx.fn_initialized_vars.clone();
         let saved_fn_outputs = ctx.fn_outputs.clone();
         let saved_fn_outputs_no_default = ctx.fn_outputs_no_default.clone();
-        let saved_uninit_arrays = ctx.uninit_arrays.clone();
         let saved_hoisted_arrays = ctx.hoisted_arrays.clone();
         let saved_place_mode = ctx.place_mode.clone();
         let saved_variant_shapes = ctx.variant_shapes.clone();
@@ -10323,7 +10312,6 @@ fn emit_function<'a>(
         ctx.fn_initialized_vars = saved_fn_initialized_vars;
         ctx.fn_outputs = saved_fn_outputs;
         ctx.fn_outputs_no_default = saved_fn_outputs_no_default;
-        ctx.uninit_arrays = saved_uninit_arrays;
         ctx.hoisted_arrays = saved_hoisted_arrays;
         ctx.place_mode = saved_place_mode;
         ctx.variant_shapes = saved_variant_shapes;
@@ -15445,11 +15433,10 @@ fn emit_builtin_call<'a>(
         //
         //   * Otherwise the dummy is an evaluable expression (call,
         //     arrayGet, field, literal, or an already-assigned var), so emit
-        //     plain `arrayCreate(size, dummy)`. That is the standard safe
-        //     constructor and fully replaces the previous unsafe path — slot
-        //     drops on early-return / `?` / panic now walk valid clones
-        //     instead of garbage bytes, eliminating the SIGSEGV in e.g.
-        //     `SBMultiInterval::intersection`.
+        //     plain `arrayCreate(size, dummy)`.
+        //
+        // Every slot holds a valid value, because an early return or `?`
+        // drops the array before all slots are written.
         //
         // Init-tracking uses `ctx.fn_initialized_vars` + `ctx.fn_input_names`,
         // the same sets used elsewhere to decide whether a name is in scope
@@ -15482,15 +15469,6 @@ fn emit_builtin_call<'a>(
             // MM semantics: mutate in place, return the same array (aliases see the change).
             // We bind the array once so {arg1} (which may be a non-trivial expression) is
             // evaluated only once, mutate through `borrow_mut()`, then yield the same Rc.
-            //
-            // If the target array was created by arrayCreateNoInit its slots hold
-            // uninitialised bytes. A plain `slot = value` would first DROP the garbage
-            // bytes as if they were a live Arc<T> → SIGSEGV. We use arrayInitSlot
-            // (which calls ptr::write) so the old bytes are not touched.
-            let arr_is_uninit = matches!(
-                args.first(),
-                Some(TypedExp::Var { name, .. }) if ctx.uninit_arrays.contains(name.as_str())
-            );
             let arg1 = args.first().map(|a| emit_builtin_call_arg(func, 0, a, is_const, ctx, top_level)).unwrap_or_default();
             let arg2 = args.get(1).map(|a| emit_builtin_call_arg_raw(func, 1, a, is_const, ctx, top_level)).unwrap_or_default();
             // The value formal for arrayUpdate(arr, i, v) is the element type
@@ -15504,39 +15482,26 @@ fn emit_builtin_call<'a>(
                 _ => None,
             };
             let arg3 = args.get(2).map(|a| emit_call_arg_with_formal(a, elem_formal.as_ref(), is_const, ctx, top_level)).unwrap_or_default();
-            if arr_is_uninit {
-                Ok(ctx.q(&format!("unsafe {{ metamodelica::Dangerous::arrayInitSlotChecked({arg1}, {arg2}, {arg3}) }}")))
-            } else {
-                // Lower through `metamodelica::arrayUpdate`, for the same two
-                // reasons as `arrayGet` above: (a) the argument expressions
-                // may read the array we're about to `borrow_mut()` — directly
-                // (`arrayUpdate(work, arrayLength(work)-c, v)`,
-                // SimpleModelicaParser.findTokens) or transitively
-                // (`arrayUpdate(parent, find(dsf,i), v)` where `find` reads
-                // `parent`) — and Rust's call-argument evaluation order
-                // guarantees every read finishes before the helper acquires
-                // the mutable borrow; and (b) bounds-check failure must be a
-                // *catchable failure* (`Err`), not a panic — e.g. an
-                // `arrayUpdate` inside a matchcontinue whose next case
-                // handles the out-of-range index. The builtin is classified
-                // Fallible accordingly (fallibility.rs), so an inlined
-                // panicking index would silently diverge from the analysis.
-                Ok(ctx.q(&format!("metamodelica::arrayUpdate({arg1}, {arg2}, {arg3})")))
-            }
+            // Lower through `metamodelica::arrayUpdate`, for the same two
+            // reasons as `arrayGet` above: (a) the argument expressions
+            // may read the array we're about to `borrow_mut()` — directly
+            // (`arrayUpdate(work, arrayLength(work)-c, v)`,
+            // SimpleModelicaParser.findTokens) or transitively
+            // (`arrayUpdate(parent, find(dsf,i), v)` where `find` reads
+            // `parent`) — and Rust's call-argument evaluation order
+            // guarantees every read finishes before the helper acquires
+            // the mutable borrow; and (b) bounds-check failure must be a
+            // *catchable failure* (`Err`), not a panic — e.g. an
+            // `arrayUpdate` inside a matchcontinue whose next case
+            // handles the out-of-range index. The builtin is classified
+            // Fallible accordingly (fallibility.rs), so an inlined
+            // panicking index would silently diverge from the analysis.
+            Ok(ctx.q(&format!("metamodelica::arrayUpdate({arg1}, {arg2}, {arg3})")))
         },
         // Real call into the runtime's truly-unchecked variant (see the
         // `arrayGetNoBoundsChecking` arm). The value arg gets the same
-        // element-type first-output coercion as `arrayUpdate`. The
-        // uninitialised-array case still routes through `arrayInitSlot`:
-        // `arrayUpdateNoBoundsChecking` writes with `get_unchecked_mut`, which
-        // *drops* the old slot value — for a slot created by `arrayCreateNoInit`
-        // (uninitialised bytes) that is undefined behaviour, so `ptr::write` via
-        // `arrayInitSlot` is required exactly as for the bounds-checked path.
+        // element-type first-output coercion as `arrayUpdate`.
         "arrayUpdateNoBoundsChecking" | "Dangerous.arrayUpdateNoBoundsChecking" | "MetaModelica.Dangerous.arrayUpdateNoBoundsChecking" => {
-            let arr_is_uninit = matches!(
-                args.first(),
-                Some(TypedExp::Var { name, .. }) if ctx.uninit_arrays.contains(name.as_str())
-            );
             let arg1 = args.first().map(|a| emit_builtin_call_arg(func, 0, a, is_const, ctx, top_level)).unwrap_or_default();
             let arg2 = args.get(1).map(|a| emit_builtin_call_arg_raw(func, 1, a, is_const, ctx, top_level)).unwrap_or_default();
             let elem_formal: Option<Ty> = match args.first().map(|a| a.ty()) {
@@ -15544,12 +15509,8 @@ fn emit_builtin_call<'a>(
                 _ => None,
             };
             let arg3 = args.get(2).map(|a| emit_call_arg_with_formal(a, elem_formal.as_ref(), is_const, ctx, top_level)).unwrap_or_default();
-            if arr_is_uninit {
-                Ok(format!("unsafe {{ metamodelica::Dangerous::arrayInitSlot({arg1}, {arg2}, {arg3}) }}"))
-            } else {
-                // Infallible (`-> Array<A>`): no `ctx.q`.
-                Ok(format!("metamodelica::Dangerous::arrayUpdateNoBoundsChecking({arg1}, {arg2}, {arg3})"))
-            }
+            // Infallible (`-> Array<A>`): no `ctx.q`.
+            Ok(format!("metamodelica::Dangerous::arrayUpdateNoBoundsChecking({arg1}, {arg2}, {arg3})"))
         },
         "arrayEmpty" => {
             let arg = args.first().map(|a| emit_builtin_call_arg(func, 0, a, is_const, ctx, top_level)).unwrap_or_default();
@@ -19300,7 +19261,6 @@ fn emit_match<'a>(
                     let saved_fn_env_vars = ctx.fn_env_vars.clone();
                     let saved_fn_scope_vars_arm = ctx.fn_scope_vars.clone();
                     let saved_place_mode = ctx.place_mode.clone();
-                    let saved_uninit_arrays_match = ctx.uninit_arrays.clone();
                     let typed_pat_bindings: Vec<(String, Ty)> =
                         typedexp::pat_bindings_with_scrut_ty_tl(&case.pattern, &input_ty, top_level);
                     for (n, t) in &typed_pat_bindings {
@@ -19852,7 +19812,6 @@ fn emit_match<'a>(
                     ctx.place_mode = saved_place_mode;
                     ctx.variants = saved_variants;
                     ctx.variant_shapes = saved_shapes;
-                    ctx.uninit_arrays = saved_uninit_arrays_match;
                     ctx.match_refbound = saved_match_refbound;
                     arm_str
                 })
@@ -26716,12 +26675,6 @@ fn emit_stmt<'a>(
     };
     match stmt {
         S::Assign { lhs, rhs, .. } => {
-            // True when the RHS is an arrayCreateNoInit call.  Slots of the
-            // resulting array are uninitialised; the first write to each slot
-            // must use ptr::write (Dangerous::arrayInitSlot) rather than plain
-            // `=` assignment so Rust does not drop the garbage bytes as if
-            // they were a live Arc<T> value.
-            let rhs_is_no_init = matches!(rhs, TypedExp::Call { func, .. } if func == "arrayCreateNoInit");
             let scrut_ty = rhs.ty();
             // A list/array literal assigned to a `List<T>`/`Array<T>` slot must
             // coerce each element to the LHS element type. Routing the literal
@@ -26762,14 +26715,6 @@ fn emit_stmt<'a>(
                 // Plain reassignment may switch to a different variant — the
                 // previously-known variant assertion no longer holds.
                 env.variants.remove(name);
-                // Keep uninit_arrays in sync: if this variable is now
-                // holding a freshly-created noInit array, mark it;
-                // otherwise clear any prior mark (the slots are now valid).
-                if rhs_is_no_init {
-                    ctx.uninit_arrays.insert(name.clone());
-                } else {
-                    ctx.uninit_arrays.remove(name.as_str());
-                }
                 let lhs_ty = env.vars.get(name).cloned();
                 // MetaModelica permits assigning a multi-output call to a single
                 // variable; the unmentioned outputs are silently discarded.
@@ -26944,21 +26889,12 @@ fn emit_stmt<'a>(
                         } else {
                             emit_exp(base, /*is_const=*/ false, ctx, top_level)
                         };
-                        // Check if the base array is uninitialised (from arrayCreateNoInit).
-                        // If so, use ptr::write via arrayInitSlot to avoid dropping garbage bytes.
-                        let base_is_uninit = matches!(
-                            base,
-                            TypedExp::Var { name, .. } if ctx.uninit_arrays.contains(name.as_str())
-                        );
                         writeln!(out, "{indent}{{").unwrap();
                         writeln!(out, "{indent}    let {tmp} = {scrut_expr};").unwrap();
                         writeln!(out, "{indent}    let {idx_tmp} = {idx_str};").unwrap();
                         if let Some(bind) = hoisted_bind {
                             let slot = ctx.q(&format!("metamodelica::index_mut_checked(&mut {bind}, {idx_tmp})"));
                             writeln!(out, "{indent}    *{slot} = {tmp};").unwrap();
-                        } else if base_is_uninit {
-                            let upd = ctx.q(&format!("unsafe {{ metamodelica::Dangerous::arrayInitSlotChecked({base_str}.clone(), {idx_tmp}, {tmp}) }}"));
-                            writeln!(out, "{indent}    let _ = {upd};").unwrap();
                         } else {
                             let slot = ctx.q(&format!(
                                 "metamodelica::index_mut_checked(&mut {base_str}.borrow_mut(), {idx_tmp})"
@@ -27009,15 +26945,6 @@ fn emit_stmt<'a>(
                 // gap; the full shape is recoverable from the MM source.
                 writeln!(out, "{indent}todo!(\"unhandled field-assign shape: {lhs_str}\");").unwrap();
                 return;
-            }
-            // For a fresh `let` binding of a single variable, also update
-            // uninit_arrays so subsequent indexed writes use ptr::write.
-            if let TypedPat::Var(name) = lhs {
-                if rhs_is_no_init {
-                    ctx.uninit_arrays.insert(name.clone());
-                } else {
-                    ctx.uninit_arrays.remove(name.as_str());
-                }
             }
             emit_pat_assign(
                 out,

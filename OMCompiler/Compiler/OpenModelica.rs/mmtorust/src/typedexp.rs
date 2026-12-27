@@ -317,10 +317,8 @@ pub fn cref_to_dotted(cref: &Absyn::ComponentRef) -> String {
         // `metamodelica::Dangerous::*NoBoundsChecking(..)` calls (see the
         // dedicated arms in `emit_builtin_call`). Renaming them here would
         // silently substitute the bounds-checked, `Result`-returning builtin.
-        // arrayCreateNoInit is kept distinct from arrayCreate: it lowers to
-        // `metamodelica::Dangerous::arrayCreateNoInit(size)` which takes only the
-        // size (the MetaModelica `dummy` second argument is a type witness only
-        // and is dropped at codegen time).
+        // arrayCreateNoInit is kept distinct from arrayCreate: its dummy
+        // argument can be an unassigned variable.
         // The 2-segment `MetaModelica.arrayCreateNoInit` form appears when the
         // Absyn strips the intermediate `Dangerous` package (as it does for
         // these builtins in SimpleModelicaParser).

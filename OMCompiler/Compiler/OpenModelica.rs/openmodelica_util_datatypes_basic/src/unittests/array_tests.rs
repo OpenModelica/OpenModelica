@@ -140,6 +140,17 @@ fn test_append_list() -> Result<()> {
 }
 
 #[test]
+fn test_append_list_releases_elements() -> Result<()> {
+    let first = ArcStr::from("first");
+    let a = arrayFromVec(vec![first.clone()]);
+    let result = Array::appendList(a, list![ArcStr::from("b"), ArcStr::from("c")])?;
+    assert_eq!(arrayLength(result.clone()), 3);
+    drop(result);
+    assert_eq!(ArcStr::strong_count(&first), Some(1));
+    Ok(())
+}
+
+#[test]
 fn test_append_list_empty_arr() -> Result<()> {
     let a: metamodelica::Array<i32> = arrayFromVec(vec![]);
     let lst = list![1i32, 2];
