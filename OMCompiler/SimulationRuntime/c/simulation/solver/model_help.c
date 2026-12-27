@@ -2097,7 +2097,7 @@ void deInitializeDataStruc(DATA *data)
   omc_rc_release((void*) data->simulationInfo->outputFormat);
   omc_rc_release((void*) data->simulationInfo->variableFilter);
   omc_rc_release((void*) data->simulationInfo->OPENMODELICAHOME);
-  omc_rc_release((void*) data->modelData->resultFileName);
+  free(data->modelData->resultFileName);
   data->simulationInfo->solverMethod = NULL;
   data->simulationInfo->outputFormat = NULL;
   data->simulationInfo->variableFilter = NULL;

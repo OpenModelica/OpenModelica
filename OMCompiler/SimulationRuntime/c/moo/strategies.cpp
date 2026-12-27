@@ -129,21 +129,7 @@ int MatEmitter::operator()(const PrimalDualTrajectory& trajectory) {
     threadData_t* threadData = info.threadData;
 
     // TODO: this is placed poorly here -> maybe move the entry point from generated code deeper into the runtime
-    const char *result_file = omc_flagValue[FLAG_R];
-    std::string result_file_cstr;
-    if (result_file) {
-        data->modelData->resultFileName = GC_strdup(result_file);
-    } else if (omc_flag[FLAG_OUTPUT_PATH]) { /* read the output path from the command line (if any) */
-        if (0 > GC_asprintf(&result_file, "%s/%s_res.%s", omc_flagValue[FLAG_OUTPUT_PATH], data->modelData->modelFilePrefix, data->simulationInfo->outputFormat)) {
-        raiseStreamPrint(NULL, "simulation_runtime.c: Error: can not allocate memory.");
-        return -1;
-        }
-        data->modelData->resultFileName = GC_strdup(result_file);
-        omc_rc_release((void*) result_file);
-    } else {
-        result_file_cstr = std::string(data->modelData->modelFilePrefix) + std::string("_res.") + data->simulationInfo->outputFormat;
-        data->modelData->resultFileName = GC_strdup(result_file_cstr.c_str());
-    }
+    setResultFileName(data);
 
     const auto& primals = trajectory.primals;
 

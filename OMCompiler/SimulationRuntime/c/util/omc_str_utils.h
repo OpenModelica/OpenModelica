@@ -35,8 +35,9 @@ extern "C" {
 #endif
 int omc__escapedStringLength(const char* str, int nl, int *hasEscape);
 char* omc__escapedString(const char* str, int nl);
-int GC_vasprintf(const char **strp, const char *fmt, va_list ap);
-int GC_asprintf(const char **strp, const char *fmt, ...);
+/* A new string, never NULL. The caller frees it with free(). */
+char* omc_vasprintf(const char *fmt, va_list ap) __attribute__ ((format (printf, 1, 0)));
+char* omc_asprintf(const char *fmt, ...) __attribute__ ((format (printf, 1, 2)));
 
 /* String(x) for the builtin scalar types, built into both runtimes: each
    allocates its own kind of string. */

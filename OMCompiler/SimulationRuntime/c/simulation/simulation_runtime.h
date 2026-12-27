@@ -51,6 +51,7 @@
 extern "C" {
 #endif /* cplusplus */
 
+extern void setResultFileName(DATA *data);
 extern int initializeResultData(DATA* simData, threadData_t *threadData, int cpuTime);
 
 DLLDataDirection extern int modelTermination;     /* Becomes non-zero when simulation terminates. */

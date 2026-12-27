@@ -494,7 +494,8 @@ int linearize(DATA* data, threadData_t *threadData)
     double* matrixCz = 0;
     double* matrixDz = 0;
     char *strA, *strB, *strC, *strD, *strCz = NULL, *strDz = NULL, *strX, *strU, *strZ0 = NULL;
-    const char *filename, *ext = "", *frame = NULL;
+    const char *ext = "", *frame = NULL;
+    char *filename;
     FILE *fout;
     const int isJulia = data->modelData->linearizationDumpLanguage == OMC_LINEARIZE_DUMP_LANGUAGE_JULIA;
     const int isPython = data->modelData->linearizationDumpLanguage == OMC_LINEARIZE_DUMP_LANGUAGE_PYTHON;
@@ -594,9 +595,9 @@ int linearize(DATA* data, threadData_t *threadData)
     }
     /* ticket #5927: Don't use the model name to prevent bad names for certain languages. */
     if (omc_flag[FLAG_OUTPUT_PATH]) {
-      GC_asprintf(&filename, "%s/linearized_model%s", omc_flagValue[FLAG_OUTPUT_PATH], ext);
+      filename = omc_asprintf("%s/linearized_model%s", omc_flagValue[FLAG_OUTPUT_PATH], ext);
     } else {
-      GC_asprintf(&filename, "linearized_model%s", ext);
+      filename = omc_asprintf("linearized_model%s", ext);
     }
 
     fout = omc_fopen(filename,"wb");
@@ -621,7 +622,7 @@ int linearize(DATA* data, threadData_t *threadData)
     free(strZ0);
     if(!fout){
         raiseStreamPrint(threadData, "Cannot open File %s", filename);
-        omc_rc_release((void*) filename);
+        free(filename);
         return -1;
     }
 
@@ -649,6 +650,6 @@ int linearize(DATA* data, threadData_t *threadData)
           infoStreamPrint(OMC_LOG_STDOUT, 0, "In OMEdit Simulation Setup->Linearize->Target language for linearized model.");
         }
       }
-    omc_rc_release((void*) filename);
+    free(filename);
     return 0;
 }

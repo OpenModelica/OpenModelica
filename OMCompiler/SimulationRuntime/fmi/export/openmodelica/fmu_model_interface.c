@@ -971,10 +971,10 @@ static void omc_terminate_fmi(FILE_INFO info, const char *msg, ...)
 {
   threadData_t *threadData = (threadData_t*)pthread_getspecific(mmc_thread_data_key);
   ModelInstance* c = threadData ? (ModelInstance*) threadData->fmiComponent : NULL;
-  const char *str;
+  char *str;
   va_list ap;
   va_start(ap, msg);
-  GC_vasprintf(&str, msg, ap);
+  str = omc_vasprintf(msg, ap);
   va_end(ap);
   if (c) {
     c->_terminate_simulation_requested = 1;
@@ -983,6 +983,7 @@ static void omc_terminate_fmi(FILE_INFO info, const char *msg, ...)
     printInfo(stderr, info);
     fprintf(stderr, "Modelica Terminate: %s!\n", str);
   }
+  free(str);
 }
 
 // ---------------------------------------------------------------------------
@@ -1768,6 +1769,7 @@ ModelInstance* FMIX(Instantiate)(int fmiVersion, fmiXString instanceName, OMC_Fm
     INSTANTIATE_ERROR("%s", comp->paramDeps->error);
     omc_fmu_paramdeps_free(comp->paramDeps);
     omc_fmu_init_free(init);
+    modelInfoDeinit(&comp->fmuData->modelData->modelDataXml);
     free(comp->fmuData->modelData->resourcesDir);
     free(threadData);
     free(simInfo);

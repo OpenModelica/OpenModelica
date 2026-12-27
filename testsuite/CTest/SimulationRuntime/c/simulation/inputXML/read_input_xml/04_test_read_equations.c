@@ -5,6 +5,7 @@
 #include "omc_error.h"
 #include "omc_gc.h"
 #include "omc_init.h"
+#include "omc_str_utils.h"
 #include "simulation_info_json.h"
 
 static int failed = 0;
@@ -19,7 +20,7 @@ static int failed = 0;
 static MODEL_DATA_XML modelInfo(const char *directory, const char *name, long nEquations, long nFunctions)
 {
   MODEL_DATA_XML xml = {.nEquations = nEquations, .nFunctions = nFunctions};
-  GC_asprintf(&xml.fileName, "%s/%s_init.bin", directory, name);
+  xml.fileName = omc_asprintf("%s/%s_init.bin", directory, name);
   return xml;
 }
 

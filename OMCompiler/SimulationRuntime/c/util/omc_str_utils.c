@@ -89,34 +89,26 @@ extern char* omc__escapedString(const char* str, int nl)
   return res;
 }
 
-/* Always a new string: on the counted heap the caller releases it with
-   omc_rc_release. */
-int GC_vasprintf(const char **strp, const char *fmt, va_list ap) {
+char* omc_vasprintf(const char *fmt, va_list ap)
+{
   int len;
-  char *tmp;
+  char *str;
   va_list ap2;
   va_copy(ap2, ap);
-  len = vsnprintf(NULL, 0, fmt, ap);
-  if (len < 0) {
-    va_end(ap2);
-    *strp = NULL;
-    return len;
-  }
-  tmp = mmc_check_out_of_memory(omc_alloc_interface.malloc_atomic(len+1));
-  len = vsnprintf(tmp, len+1, fmt, ap2);
+  len = vsnprintf(NULL, 0, fmt, ap2);
   va_end(ap2);
-  *strp = tmp;
-  return len;
+  str = (char*) mmc_check_out_of_memory(len < 0 ? NULL : malloc((size_t) len + 1));
+  vsnprintf(str, (size_t) len + 1, fmt, ap);
+  return str;
 }
 
-int GC_asprintf(const char **strp, const char *fmt, ...) {
-  int len;
+char* omc_asprintf(const char *fmt, ...)
+{
+  char *str;
   va_list ap;
   va_start(ap, fmt);
-
-  len = GC_vasprintf(strp, fmt, ap);
-
+  str = omc_vasprintf(fmt, ap);
   va_end(ap);
-  return len;
+  return str;
 }
 
