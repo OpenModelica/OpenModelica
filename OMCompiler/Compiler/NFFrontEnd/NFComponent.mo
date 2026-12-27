@@ -904,6 +904,23 @@ public
     end match;
   end comment;
 
+  function getDialogEnable
+    "The value of Dialog(enable = value) in the annotation of the component."
+    input Component component;
+    output Option<Absyn.Exp> enable;
+  algorithm
+    enable := match comment(component)
+      local
+        SCode.Annotation ann;
+
+      case SCode.COMMENT(annotation_ = SOME(ann))
+        then SCodeUtil.getModifierBinding(
+          SCodeUtil.lookupModInMod("enable", SCodeUtil.lookupAnnotation(ann, "Dialog")));
+
+      else NONE();
+    end match;
+  end getDialogEnable;
+
   function getEvaluateAnnotation
     input Component component;
     output Option<Boolean> evaluate;

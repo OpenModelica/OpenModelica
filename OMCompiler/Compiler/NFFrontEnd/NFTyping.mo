@@ -66,6 +66,7 @@ import InstContext = NFInstContext;
 
 protected
 import Absyn;
+import AbsynUtil;
 import Attributes = NFAttributes;
 import Builtin = NFBuiltin;
 import BuiltinCall = NFBuiltinCall;
@@ -1193,7 +1194,7 @@ algorithm
         end try;
         ErrorExt.delCheckpoint(getInstanceName());
 
-        c.binding := binding;
+        c.binding := checkStartBinding(binding, node, c, context);
         c.state := ComponentState.TypeChecked;
 
         InstNode.updateComponent(c, node);
@@ -1213,6 +1214,7 @@ algorithm
           if Binding.isTyped(c.binding) then
             c.binding := TypeCheck.matchBinding(c.binding, c.ty, InstNode.name(component), node, context);
             checkComponentBindingVariability(component, c, c.binding, context);
+            c.binding := checkStartBinding(c.binding, node, c, context);
           end if;
 
           c.state := ComponentState.TypeChecked;
@@ -1267,6 +1269,42 @@ algorithm
 
   end match;
 end typeComponentBinding;
+
+function checkStartBinding
+  "Warns about a parameter that only has a start value, except if its input
+   field is disabled. MLS 3.7 section 8.6."
+  input output Binding binding;
+  input InstNode node;
+  input Component component;
+  input InstContext.Type context;
+protected
+  Absyn.Exp absyn_exp;
+  Expression enable;
+  SourceInfo info;
+algorithm
+  if Binding.source(binding) <> NFBinding.Source.START then
+    return;
+  end if;
+
+  binding := Binding.setSource(NFBinding.Source.MODIFIER, binding);
+  info := InstNode.info(node);
+
+  ErrorExt.setCheckpoint(getInstanceName());
+  try
+    SOME(absyn_exp) := Component.getDialogEnable(component);
+    enable := Inst.instExp(absyn_exp, InstNode.parent(node), context, info);
+    enable := typeExp(enable, context, info);
+    enable := Ceval.evalExp(enable);
+  else
+    enable := Expression.BOOLEAN(true);
+  end try;
+  ErrorExt.rollBack(getInstanceName());
+
+  if not Expression.isFalse(enable) then
+    Error.addSourceMessage(Error.UNBOUND_PARAMETER_WITH_START_VALUE_WARNING,
+      {AbsynUtil.pathString(InstNode.scopePath(node)), Binding.toString(binding)}, info);
+  end if;
+end checkStartBinding;
 
 function checkComponentBindingVariability
   input InstNode node;
