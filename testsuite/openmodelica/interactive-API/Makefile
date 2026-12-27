@@ -186,6 +186,7 @@ ReverseLookup1.mos \
 ReverseLookup2.mos \
 ReverseLookup3.mos \
 RunScript.mos \
+saveMultiple.mos \
 saveShort.mos \
 ScriptTypeNameIterators.mos \
 ScriptVariables.mos \
