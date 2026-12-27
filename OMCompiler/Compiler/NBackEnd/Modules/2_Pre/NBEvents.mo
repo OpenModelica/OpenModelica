@@ -579,7 +579,7 @@ public
             end if;
         then (exp, bucket, failed);
 
-        else createSingleOrSample(exp, bucket, iter, eqn, funcMap);
+        else createSingleOrSample(exp, bucket, iter, eqn, funcMap, createEqn);
       end match;
 
       if not failed then
@@ -599,6 +599,7 @@ public
       input Iterator iter;
       input Pointer<Equation> eqn;
       input UnorderedMap<Path, Function> funcMap  "function map for differentiation (solve)";
+      input Boolean createEqn                     "create equations for the conditions of an algorithm";
       output Boolean failed                       "true if it did not work to create a compact time event";
     algorithm
       (exp, failed) := match exp
@@ -656,7 +657,8 @@ public
                 elseif Equation.isAlgorithm(eqn) then
                   // algorithms keep the relation (e.g. conditions of when statements)
                   timeEvent := getOrAdd(SINGLE(nextIndex(bucket.time_set), trigger, eventIterator(iter, {trigger})), bucket.time_set);
-                  failed := false;
+                  // an equation is also evaluated between events, so it needs the relation of a state event
+                  failed := createEqn;
                   new_exp := exp;
                 else
                   // outside of when equations the relation has to keep its value between events, which only
