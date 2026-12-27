@@ -762,6 +762,7 @@ fn abi_set_exception(msg: String) {
 }
 
 fn panic_msg(e: Box<dyn std::any::Any + Send>) -> String {
+    openmodelica_backend_main::capi::reset_api_mode();
     if let Some(s) = e.downcast_ref::<&str>() {
         (*s).to_string()
     } else if let Some(s) = e.downcast_ref::<String>() {

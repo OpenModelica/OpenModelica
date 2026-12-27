@@ -85,6 +85,7 @@ import JSON;
 import List;
 import Lookup = NFLookup;
 import MetaModelica.Dangerous;
+import MutableWeak;
 import NFCall.Call;
 import Ceval = NFCeval;
 import NFClassTree.ClassTree;
@@ -546,20 +547,74 @@ algorithm
 end mkFullyQual;
 
 public function clearCache
-  "Release every tree the instance API is holding. A session that has dropped
-   its program otherwise keeps its last models instantiated until something
-   instantiates again. Without releaseNodes the nodes stay until
-   MutableWeak.clearRoots, see NFInstanceAPI.dropTopScopeCache."
-  input Boolean releaseNodes = true;
+  "Drops every tree the instance API is holding. The nodes stay until
+   releaseScopes, as the caller may be evaluating in the top scope."
 algorithm
   setGlobalRoot(Global.instNFInstCacheIndex, {});
   setGlobalRoot(Global.instNFLookupCacheIndex, {});
-  if releaseNodes then
-    NFInstanceAPI.clearTopScopeCache();
-  else
-    NFInstanceAPI.dropTopScopeCache();
-  end if;
+  NFInstanceAPI.dropTopScopeCache();
 end clearCache;
+
+public function releaseScopes
+  "Frees the scopes that a finished API function or script statement leaves
+   behind, except the one that mkTop reuses. Does nothing inside of another
+   function or statement, which may be evaluating in one of them."
+  input Option<Boolean> outerApiMode "See NFInstContext.setApiMode.";
+protected
+  // Each instantiation adds its nodes to the scope that mkTop reuses.
+  constant Integer MAX_SCOPE_NODES = 500000;
+  list<tuple<Absyn.Program, tuple<SCode.Program, InstNode>>> scopes;
+  InstNode top;
+  MutableWeak.Roots roots;
+algorithm
+  if isSome(outerApiMode) then
+    return;
+  end if;
+
+  setGlobalRoot(Global.nbCreatedVars, {});
+  scopes := getGlobalRoot(Global.instNFNodeCacheIndex);
+
+  if not listEmpty(scopes) then
+    (_, (_, top)) := listHead(scopes);
+    roots := InstNode.scopeRoots(top);
+
+    if MutableWeak.numRoots(roots) <= MAX_SCOPE_NODES then
+      setGlobalRoot(Global.instNFInstCacheIndex,
+        entriesInScope(getGlobalRoot(Global.instNFInstCacheIndex), roots));
+      setGlobalRoot(Global.instNFLookupCacheIndex,
+        entriesInScope(getGlobalRoot(Global.instNFLookupCacheIndex), roots));
+      setGlobalRoot(Global.nfTopScope, {top});
+      MutableWeak.releaseRoots(roots);
+      return;
+    end if;
+  end if;
+
+  clearCache();
+  MutableWeak.clearRoots();
+end releaseScopes;
+
+protected
+function entriesInScope
+  input list<tuple<tuple<Absyn.Program, Absyn.Path>, tuple<SCode.Program, String, InstNode>>> cache;
+  input MutableWeak.Roots roots;
+  output list<tuple<tuple<Absyn.Program, Absyn.Path>, tuple<SCode.Program, String, InstNode>>> outCache;
+algorithm
+  outCache := list(e for e guard isInScope(Util.tuple33(Util.tuple22(e)), roots) in cache);
+end entriesInScope;
+
+function isInScope
+  "False also for a builtin type, e.g. Real: its node is a constant that has no
+   top scope."
+  input InstNode node;
+  input MutableWeak.Roots roots;
+  output Boolean inScope;
+algorithm
+  inScope := match node
+    case _ guard InstNode.isEmpty(node) then false;
+    case _ guard InstNode.isTopScope(node) then MutableWeak.sameRoots(InstNode.scopeRoots(node), roots);
+    else isInScope(InstNode.parent(node), roots);
+  end match;
+end isInScope;
 
 protected
 function frontEndFront

@@ -600,18 +600,17 @@ algorithm
 end resolveOne;
 
 public function clearTopScopeCache
-  "Drop everything the last instantiation owns, so a batch caller can release a
+  "Drop everything the instantiations own, so a batch caller can release a
    library when it is done with it. NF nodes refer upwards weakly: what owns
-   them is `nfTopScope` and MutableWeak's set of identity cells, and makeTopNode
-   replaces those only at the next instantiation."
+   them is `nfTopScope` and MutableWeak's sets of identity cells."
 algorithm
   dropTopScopeCache();
   MutableWeak.clearRoots();
 end clearTopScopeCache;
 
 public function dropTopScopeCache
-  "As clearTopScopeCache, but the nodes stay until MutableWeak.clearRoots, for
-   a caller still evaluating in the top scope."
+  "As clearTopScopeCache, but the nodes stay until NFApi.releaseScopes, for a
+   caller still evaluating in the top scope."
 algorithm
   setGlobalRoot(Global.instNFNodeCacheIndex, {});
   setGlobalRoot(Global.nfTopScope, {});

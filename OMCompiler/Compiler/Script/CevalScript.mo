@@ -92,6 +92,7 @@ import Global;
 import InstContext = NFInstContext;
 import InteractiveUtil;
 import List;
+import MutableWeak;
 import NFApi;
 import NFConvertDAE;
 import NFFlatten;
@@ -714,15 +715,22 @@ public function cevalInteractiveFunctions2
   output Values.Value outValue;
 protected
   Option<Boolean> api_mode;
+  MutableWeak.Roots roots;
 algorithm
   api_mode := InstContext.setApiMode(true);
+  roots := MutableWeak.currentRoots();
   try
     outValue := cevalInteractiveFunctions2Work(functionName, args, msg);
   else
+    MutableWeak.useRoots(roots);
     InstContext.restoreApiMode(api_mode);
+    NFApi.releaseScopes(api_mode);
     fail();
   end try;
+  // The caller may go on in the scope that it evaluates in.
+  MutableWeak.useRoots(roots);
   InstContext.restoreApiMode(api_mode);
+  NFApi.releaseScopes(api_mode);
 end cevalInteractiveFunctions2;
 
 protected function cevalInteractiveFunctions2Work
