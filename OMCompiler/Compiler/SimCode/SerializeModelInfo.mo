@@ -326,45 +326,45 @@ algorithm
     case DAE.SOLVE(assertConds={})
       algorithm
         File.write(file,"{\"op\":\"before-after\",\"display\":\"solved\",\"data\":[\"");
-        File.writeEscape(file,expStr(op.exp1),escape=JSON);
+        File.writeEscape(file,operationStr(op.exp1),escape=JSON);
         File.write(file," = ");
-        File.writeEscape(file,expStr(op.exp2),escape=JSON);
+        File.writeEscape(file,operationStr(op.exp2),escape=JSON);
         File.write(file,"\",\"");
         writeCref(file,op.cr,escape=JSON);
         File.write(file," = ");
-        File.writeEscape(file,expStr(op.res),escape=JSON);
+        File.writeEscape(file,operationStr(op.res),escape=JSON);
         File.write(file,"\"]}");
       then ();
     case DAE.SOLVE()
       algorithm
         File.write(file,"{\"op\":\"before-after-assert\",\"display\":\"solved\",\"data\":[\"");
-        File.writeEscape(file,expStr(op.exp1),escape=JSON);
+        File.writeEscape(file,operationStr(op.exp1),escape=JSON);
         File.write(file," = ");
-        File.writeEscape(file,expStr(op.exp2),escape=JSON);
+        File.writeEscape(file,operationStr(op.exp2),escape=JSON);
         File.write(file,"\",\"");
         writeCref(file,op.cr,escape=JSON);
         File.write(file," = ");
-        File.writeEscape(file,expStr(op.res),escape=JSON);
+        File.writeEscape(file,operationStr(op.res),escape=JSON);
         File.write(file,"\"");
-        serializeList(file, op.assertConds, serializeExp, true);
+        serializeList(file, op.assertConds, serializeOperationExp, true);
         File.write(file,"]}");
       then ();
     case DAE.OP_RESIDUAL()
       algorithm
-        File.write(file,"{\"op\":\"before-after\",\"display\":\"residual\",\"data\":[");
-        File.writeEscape(file,expStr(op.e1),escape=JSON);
+        File.write(file,"{\"op\":\"before-after\",\"display\":\"residual\",\"data\":[\"");
+        File.writeEscape(file,operationStr(op.e1),escape=JSON);
         File.write(file," = ");
-        File.writeEscape(file,expStr(op.e2),escape=JSON);
-        File.write(file,",\"0 = ");
-        File.writeEscape(file,expStr(op.e),escape=JSON);
+        File.writeEscape(file,operationStr(op.e2),escape=JSON);
+        File.write(file,"\",\"0 = ");
+        File.writeEscape(file,operationStr(op.e),escape=JSON);
         File.write(file,"\"]}");
       then ();
     case DAE.SUBSTITUTION()
       algorithm
         File.write(file,"{\"op\":\"chain\",\"display\":\"substitution\",\"data\":[\"");
-        File.writeEscape(file,expStr(op.source),escape=JSON);
+        File.writeEscape(file,operationStr(op.source),escape=JSON);
         File.write(file,"\"");
-        serializeList(file, op.substitutions, serializeExp, true);
+        serializeList(file, op.substitutions, serializeOperationExp, true);
         File.write(file,"]}");
       then ();
     case DAE.SOLVED()
@@ -372,7 +372,7 @@ algorithm
         File.write(file,"{\"op\":\"info\",\"display\":\"solved\",\"data\":[\"");
         writeCref(file,op.cr,escape=JSON);
         File.write(file," = ");
-        File.writeEscape(file,expStr(op.exp),escape=JSON);
+        File.writeEscape(file,operationStr(op.exp),escape=JSON);
         File.write(file,"\"]}");
       then ();
     case DAE.OP_DIFFERENTIATE()
@@ -380,9 +380,9 @@ algorithm
         File.write(file,"{\"op\":\"before-after\",\"display\":\"differentiate d/d");
         writeCref(file,op.cr,escape=JSON);
         File.write(file,"\",\"data\":[\"");
-        File.writeEscape(file,expStr(op.before),escape=JSON);
+        File.writeEscape(file,operationStr(op.before),escape=JSON);
         File.write(file,"\",\"");
-        File.writeEscape(file,expStr(op.after),escape=JSON);
+        File.writeEscape(file,operationStr(op.after),escape=JSON);
         File.write(file,"\"]}");
       then ();
 
@@ -413,6 +413,30 @@ algorithm
       then fail();
   end match;
 end serializeOperation;
+
+constant Integer MAX_OPERATION_LENGTH = 2000;
+
+function operationStr
+  "The string of an expression in an operation. Nobody can read a very long
+   expression in the transformational debugger, so its size is enough."
+  input DAE.Exp exp;
+  output String str = expStr(exp);
+protected
+  Integer len = stringLength(str);
+algorithm
+  if len > MAX_OPERATION_LENGTH then
+    str := "<expression with " + String(len) + " characters>";
+  end if;
+end operationStr;
+
+function serializeOperationExp
+  input File.File file;
+  input DAE.Exp exp;
+algorithm
+  File.write(file, "\"");
+  File.writeEscape(file, operationStr(exp), escape=JSON);
+  File.write(file, "\"");
+end serializeOperationExp;
 
 type AssignType = enumeration(NORMAL, TORN, JACOBIAN);
 
@@ -1278,18 +1302,18 @@ algorithm
   () := match eqExp
     case DAE.PARTIAL_EQUATION()
       algorithm
-        File.writeEscape(file,expStr(eqExp.exp),escape=JSON);
+        File.writeEscape(file,operationStr(eqExp.exp),escape=JSON);
       then ();
     case DAE.RESIDUAL_EXP()
       algorithm
         File.write(file,"0 = ");
-        File.writeEscape(file,expStr(eqExp.exp),escape=JSON);
+        File.writeEscape(file,operationStr(eqExp.exp),escape=JSON);
       then ();
     case DAE.EQUALITY_EXPS()
       algorithm
-        File.writeEscape(file,expStr(eqExp.lhs),escape=JSON);
+        File.writeEscape(file,operationStr(eqExp.lhs),escape=JSON);
         File.write(file," = ");
-        File.writeEscape(file,expStr(eqExp.rhs),escape=JSON);
+        File.writeEscape(file,operationStr(eqExp.rhs),escape=JSON);
       then ();
   end match;
 end writeEqExpStr;

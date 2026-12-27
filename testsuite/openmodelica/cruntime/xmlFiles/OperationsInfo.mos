@@ -1,0 +1,34 @@
+// name: OperationsInfo
+// keywords: info.json, transformational debugger
+// status: correct
+// teardown_command: rm -rf OperationsInfo_* OperationsInfo.c OperationsInfo.makefile OperationsInfo.o OperationsInfo.libs OperationsInfo.log
+// cflags: -d=infoXmlOperations --preOptModules+=residualForm
+//
+// The operations of the equations in _info.json: a very long expression is
+// replaced by its size, and the residual form is valid JSON.
+//
+
+loadString("
+model OperationsInfo
+  Real x(start = 1), y(start = 1);
+  Real A[4, 4] = {{x*i + j*y for j in 1:4} for i in 1:4};
+  Real s = sum(A*A*A);
+equation
+  x^2 + y = 3 + time;
+  x*y = 1;
+end OperationsInfo;
+"); getErrorString();
+translateModel(OperationsInfo); getErrorString();
+regexBool(readFile("OperationsInfo_info.json"), "<expression with [0-9]+ characters>");
+regexBool(readFile("OperationsInfo_info.json"), "[^\n]{10000}");
+regexBool(readFile("OperationsInfo_info.json"), "\"residual\",\"data\":\\[\"[^\"]* = [^\"]*\",\"0 = [^\"]*\"\\]");
+
+// Result:
+// true
+// ""
+// true
+// ""
+// true
+// false
+// true
+// endResult
