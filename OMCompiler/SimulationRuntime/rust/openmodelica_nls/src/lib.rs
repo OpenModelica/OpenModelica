@@ -357,7 +357,7 @@ pub trait NlsBackend {
 pub struct NlsPersistent<'a> {
     pub history: &'a mut History,
     pub res_scaling: &'a mut [f64],
-    /// The residual of the last solution outside of a Jacobian evaluation.
+    /// The residual of the last solution outside of a Jacobian evaluation, starts with NaN if not known.
     pub residual: &'a mut [f64],
     pub extrapolation: &'a mut [f64],
     pub last_solved: &'a mut f64,
@@ -2249,6 +2249,7 @@ fn hybrd_c(
     mut jac: Option<&mut dyn FnMut(&[f64], &mut [f64])>,
     set_continuous: &mut dyn FnMut(bool),
     use_xscaling: &mut bool,
+    residual: &mut [f64],
 ) -> bool {
     use omclog;
     let log_v = omclog::active(omclog::NLS_V);
@@ -2475,6 +2476,7 @@ fn hybrd_c(
                     omclog::close(omclog::NLS_V);
                 }
                 set_continuous(true);
+                note_residual(residual, &fvec);
                 return true;
             }
             if eval_threw() {
@@ -3231,6 +3233,9 @@ fn newton_c(
     const LAMBDA_MIN_C: f64 = 1.0e-4;
     let ftol_sq = newton_ftol() * newton_ftol();
     let xtol_sq = newton_xtol() * newton_xtol();
+    if eval_context() != CONTEXT_JACOBIAN {
+        residual[0] = f64::NAN;
+    }
     // C's `vec2NormSqrd`: the plain sum of squares. Squaring [`enorm`] instead
     // rounds twice, and these measures decide the damping and the convergence test.
     let nsq = |v: &[f64]| -> f64 {
@@ -3336,13 +3341,42 @@ fn newton_c(
         if !attempt_aborted() {
             // A start point already at tolerance is the solution; C forms no Jacobian.
             // ~40% of calls, nearly all of them an exact time hit whose residual is 0.
-            // A finite difference needs the change of the solution, also if the change
-            // of the residual is below the tolerance.
-            let solved = if eval_context() == CONTEXT_JACOBIAN {
-                nsq(&fvec) == 0.0 || fvec[..] == residual[..n]
-            } else {
-                nsq(&fvec) < ftol_sq * 1e-4 || scaled_sq(n, &fvec, res_scaling) < ftol_sq * 1e-4
-            };
+            let mut solved = nsq(&fvec) < ftol_sq * 1e-4 || scaled_sq(n, &fvec, res_scaling) < ftol_sq * 1e-4;
+            let mut small_change = false;
+            if eval_context() == CONTEXT_JACOBIAN && !residual[0].is_nan() {
+                // A finite difference needs the change of the solution, also if the change
+                // of the residual is below the tolerance.
+                if fvec[..] == residual[..n] {
+                    solved = true;
+                } else {
+                    small_change = solved;
+                }
+            }
+            if small_change {
+                // One linear step for the change alone. The residual of the last solution can
+                // be much larger. A solution without it differs by the error of the last
+                // solution and not by the change.
+                if form_jac(x, &fvec, &mut jac, &mut rp, &xscaling, eval, jaceval) {
+                    row_scaling(n, &jac, res_scaling);
+                    for i in 0..n {
+                        fvec[i] -= residual[i];
+                    }
+                    if total_pivot_step(n, &jac, &fvec, &xscaling, &mut step, &mut aug, casual) {
+                        for i in 0..n {
+                            x1[i] = x[i] + step[i];
+                        }
+                        arm_attempt();
+                        eval(x1, &mut fvec);
+                        if !attempt_aborted() {
+                            x.copy_from_slice(&x1);
+                            return (true, true);
+                        }
+                    }
+                }
+                arm_attempt();
+                eval(x, &mut fvec);
+                return (true, true);
+            }
             if solved {
                 stat_inc(STAT_NLS_ACCEPT);
                 if trace.is_some() {
@@ -4835,6 +4869,7 @@ pub fn solve_nls(
                                         has_jac.then_some(&mut jaceval as &mut dyn FnMut(&[f64], &mut [f64])),
                                         &mut set_cont,
                                         use_xscaling,
+                                        &mut *mem.residual,
                                     );
                                     if !converged {
                                         best.copy_from_slice(&x);
@@ -4877,6 +4912,7 @@ pub fn solve_nls(
                             has_jac.then_some(&mut jaceval as &mut dyn FnMut(&[f64], &mut [f64])),
                             &mut set_cont,
                             use_xscaling,
+                            &mut *mem.residual,
                         );
                         if !converged {
                             best.copy_from_slice(&x);
@@ -4899,6 +4935,7 @@ pub fn solve_nls(
                             has_jac.then_some(&mut jaceval as &mut dyn FnMut(&[f64], &mut [f64])),
                             &mut set_cont,
                             use_xscaling,
+                            &mut *mem.residual,
                         );
                     }
                     // Not C's; these catch what C gives up on.
@@ -5416,6 +5453,7 @@ mod tests {
             None,
             &mut cont,
             &mut true,
+            &mut vec![0.0; n],
         ));
         for i in 0..n {
             assert!((x[i] - (i + 1) as f64).abs() < 1e-6, "x={x:?}");

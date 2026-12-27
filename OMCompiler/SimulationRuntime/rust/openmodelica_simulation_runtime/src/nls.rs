@@ -581,7 +581,7 @@ pub fn initialize_nonlinear_systems(data: *mut DATA, thread_data: *mut threadDat
             history: nls::History::default(),
             res_scaling: vec![0.0; size.max(1)],
             use_xscaling: true,
-            residual: vec![0.0; size.max(1)],
+            residual: vec![f64::NAN; size.max(1)],
             csv: nls_info.then(|| open_nls_csv(data, sys)).flatten(),
         })) as *mut c_void;
     }
