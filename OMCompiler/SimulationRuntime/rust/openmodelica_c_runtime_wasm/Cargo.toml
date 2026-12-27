@@ -1,0 +1,25 @@
+# The runtime module of `--simCodeTarget=wasm-jit`: SimulationRuntime/c compiled
+# to wasm32-wasip1 (build.rs) with the Rust libraries that it uses, the solver
+# archives and libc. A model module and its external libraries link against it.
+# omc's `openmodelica_wasm_jit` builds it and serves its imports.
+[package]
+name = "openmodelica_c_runtime_wasm"
+version = "0.1.0"
+edition = "2024"
+workspace = "../../../Compiler/OpenModelica.rs"
+
+[lib]
+name = "omc_c_runtime"
+crate-type = ["cdylib"]
+
+[target.'cfg(target_arch = "wasm32")'.dependencies]
+# libomc_result: the result files and the data reconciliation.
+openmodelica_result_capi = { path = "../openmodelica_result_capi" }
+# BLAS and LAPACK for the runtime and for `external "FORTRAN 77"` functions.
+openmodelica_lapack = { path = "../../../Compiler/OpenModelica.rs/openmodelica_lapack", features = [
+  "fortran-abi",
+  "host-lu",
+] }
+
+[build-dependencies]
+cc = { version = "1", features = ["parallel"] }

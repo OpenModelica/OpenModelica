@@ -1,6 +1,8 @@
 //! The model's own `external "C"` libraries: resolving `Library`/`Include`
 //! annotations, compiling include sources, dylink needs, search paths.
 
+use openmodelica_wasm_jit::dylink::{exported_functions, is_system_function};
+
 use super::*;
 
 /// What the `Library` annotations resolved to. `SimCodeFunctionUtil` emits each
@@ -539,16 +541,15 @@ fn find_wasm_library(spec: &str, dirs: &[String], env: &mut Vec<String>) -> Opti
     find_ext_library(name, dirs, env)
 }
 
-/// The names of the functions `module` exports, or needs from elsewhere: imports
-/// from `env`, and the functions it takes the address of (`GOT.func`) without
-/// defining them.
-fn wasm_func_names(module: &[u8], exports: bool) -> Vec<String> {
-    let (mut names, mut addressed, mut own) = (Vec::new(), Vec::new(), HashSet::default());
+/// The names of the functions `module` needs from elsewhere: imports from `env`,
+/// and the functions it takes the address of (`GOT.func`) without defining them.
+fn needed_functions(module: &[u8]) -> Vec<String> {
+    let (mut names, mut addressed) = (Vec::new(), Vec::new());
     for payload in wasmparser::Parser::new(0).parse_all(module).flatten() {
         match payload {
             // Both sections come before the code.
             wasmparser::Payload::CodeSectionStart { .. } => break,
-            wasmparser::Payload::ImportSection(reader) if !exports => {
+            wasmparser::Payload::ImportSection(reader) => {
                 for imp in reader.into_imports().flatten() {
                     match imp.ty {
                         wasmparser::TypeRef::Func(_) if imp.module == "env" => names.push(imp.name.to_string()),
@@ -559,38 +560,44 @@ fn wasm_func_names(module: &[u8], exports: bool) -> Vec<String> {
                     }
                 }
             }
-            wasmparser::Payload::ExportSection(reader) => {
-                for e in reader.into_iter().flatten() {
-                    if e.kind == wasmparser::ExternalKind::Func {
-                        match exports {
-                            true => names.push(e.name.to_string()),
-                            false => {
-                                own.insert(e.name.to_string());
-                            }
-                        }
-                    }
-                }
-            }
             _ => {}
         }
     }
+    let own = exported_functions(module);
     let imported: HashSet<String> = names.iter().cloned().collect();
     names.extend(
         addressed
             .into_iter()
-            .filter(|n| !own.contains(n) && !imported.contains(n)),
+            .filter(|n| !own.contains(&n.as_str()) && !imported.contains(n)),
     );
     names
 }
 
-/// The functions of the wasm runtime module.
-fn runtime_functions() -> &'static HashSet<String> {
-    static NAMES: std::sync::OnceLock<HashSet<String>> = std::sync::OnceLock::new();
-    NAMES.get_or_init(|| {
-        wasm_func_names(openmodelica_wasm_jit::C_RUNTIME_WASIP1(), true)
-            .into_iter()
-            .collect()
-    })
+/// The functions of the runtime that the model is for: the wasm-jit module, or the
+/// one of a wasm FMU with its libc.
+fn runtime_functions() -> &'static HashSet<&'static str> {
+    use openmodelica_wasm_jit::{C_RUNTIME_WASIP1, FMU_RUNTIME_WASIP1, LIBC_PIC};
+    static JIT: std::sync::OnceLock<HashSet<&str>> = std::sync::OnceLock::new();
+    static FMU: std::sync::OnceLock<HashSet<&str>> = std::sync::OnceLock::new();
+    match FOR_WASM_FMU.get() {
+        true => FMU.get_or_init(|| {
+            let functions = [FMU_RUNTIME_WASIP1(), LIBC_PIC()].map(exported_functions);
+            functions.into_iter().flatten().collect()
+        }),
+        false => JIT.get_or_init(|| exported_functions(C_RUNTIME_WASIP1()).into_iter().collect()),
+    }
+}
+
+/// The external functions that a `Library` annotation takes from a library, although
+/// the runtime has a function with that name.
+fn library_functions(sim_code: &SimCode::SimCode, runtime: &HashSet<&str>) -> HashSet<String> {
+    use SimCodeFunction::Function::Function::EXTERNAL_FUNCTION;
+    lst(&sim_code.modelInfo.functions)
+        .filter(|f| matches!(&***f, EXTERNAL_FUNCTION { libs, .. } if lst(libs).next().is_some()))
+        .filter_map(|f| Codegen::external_import_sig(f).ok())
+        .map(|sig| sig.name)
+        .filter(|n| runtime.contains(n.as_str()) && !is_system_function(n))
+        .collect()
 }
 
 /// Where a library of a model on the wasm runtime module comes from.
@@ -641,6 +648,11 @@ impl CLibrary {
     }
 }
 
+fn all_exports(libs: &[(CLibrary, ExtLibrary)]) -> HashSet<String> {
+    let names = libs.iter().flat_map(|(_, l)| exported_functions(&l.bytes));
+    names.map(str::to_string).collect()
+}
+
 /// The libraries loaded before a model that runs on the wasm runtime module, for
 /// the functions it calls that the runtime does not have: its `Include` code
 /// (`unit`), the wasm builds its `Library` annotations name and the ones omc
@@ -651,10 +663,9 @@ pub(crate) fn c_model_libraries(
     unit: Option<String>,
 ) -> Result<(Vec<(CLibrary, ExtLibrary)>, Vec<String>)> {
     let runtime = runtime_functions();
-    let needed: Vec<String> = wasm_func_names(model, false)
-        .into_iter()
-        .filter(|n| !runtime.contains(n))
-        .collect();
+    let replaced = library_functions(sim_code, runtime);
+    let in_runtime = |n: &str| runtime.contains(n) && !replaced.contains(n);
+    let needed: Vec<String> = needed_functions(model).into_iter().filter(|n| !in_runtime(n)).collect();
     if needed.is_empty() && unit.is_none() {
         return Ok((Vec::new(), Vec::new()));
     }
@@ -693,7 +704,7 @@ pub(crate) fn c_model_libraries(
         if !libs.iter().any(|(k, _)| *k == CLibrary::Include)
             && let Some(g) = ext.generation
         {
-            let defined: HashSet<String> = libs.iter().flat_map(|l| wasm_func_names(&l.1.bytes, true)).collect();
+            let defined: HashSet<String> = all_exports(&libs);
             let wanted: HashSet<&String> = needed.iter().filter(|n| !defined.contains(*n)).collect();
             for l in super::prebuilt_include_modules(sim_code, lst(&mp.libPaths).map(|d| d.as_str()), g, &wanted) {
                 prebuilt.push(l.name.clone());
@@ -702,7 +713,7 @@ pub(crate) fn c_model_libraries(
         }
     }
     // What a library of the model's own defines, as the MSL's bundle does.
-    let defined: HashSet<String> = libs.iter().flat_map(|l| wasm_func_names(&l.1.bytes, true)).collect();
+    let defined: HashSet<String> = all_exports(&libs);
     let carried = openmodelica_wasm_jit::dylink::carried_libraries(
         needed.iter().filter(|n| !defined.contains(*n)),
         libs.iter().map(|l| &l.1.bytes[..]),
@@ -717,13 +728,13 @@ pub(crate) fn c_model_libraries(
     }
     // `Include` code calling what only a platform library defines is served from
     // native code as a whole, also when the package manager built it for wasm.
-    let defined: HashSet<String> = libs.iter().flat_map(|l| wasm_func_names(&l.1.bytes, true)).collect();
+    let defined: HashSet<String> = all_exports(&libs);
     let is_include = |(k, l): &(CLibrary, ExtLibrary)| *k == CLibrary::Include || prebuilt.contains(&l.name);
     let mut unresolved: Vec<String> = libs
         .iter()
         .filter(|l| is_include(l))
-        .flat_map(|(_, l)| wasm_func_names(&l.bytes, false))
-        .filter(|n| !runtime.contains(n) && !defined.contains(n))
+        .flat_map(|(_, l)| needed_functions(&l.bytes))
+        .filter(|n| !in_runtime(n) && !defined.contains(n))
         .collect();
     unresolved.sort();
     unresolved.dedup();
@@ -741,7 +752,7 @@ pub(crate) fn c_model_libraries(
         ));
         return Err("CodegenWasmJit: external functions not in wasm");
     }
-    let defined: HashSet<String> = libs.iter().flat_map(|l| wasm_func_names(&l.1.bytes, true)).collect();
+    let defined: HashSet<String> = all_exports(&libs);
     let missing: Vec<&String> = needed.iter().filter(|n| !defined.contains(*n)).collect();
     #[cfg(not(target_arch = "wasm32"))]
     if !missing.is_empty() && native_externals_allowed() {

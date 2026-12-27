@@ -4379,6 +4379,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "openmodelica_c_runtime_wasm"
+version = "0.1.0"
+dependencies = [
+ "cc",
+ "openmodelica_lapack",
+ "openmodelica_result_capi",
+]
+
+[[package]]
 name = "openmodelica_codegen"
 version = "0.1.0"
 dependencies = [
@@ -4670,6 +4679,16 @@ dependencies = [
 [[package]]
 name = "openmodelica_fmi_state_machine"
 version = "0.1.0"
+
+[[package]]
+name = "openmodelica_fmu_runtime_wasm"
+version = "0.1.0"
+dependencies = [
+ "cc",
+ "openmodelica_fmi_state_machine",
+ "openmodelica_lapack",
+ "wit-bindgen 0.63.0",
+]
 
 [[package]]
 name = "openmodelica_frontend"
@@ -5177,7 +5196,6 @@ dependencies = [
  "quote",
  "serde_json",
  "syn 3.0.10",
- "wit-bindgen 0.63.0",
 ]
 
 [[package]]
@@ -5271,7 +5289,6 @@ dependencies = [
  "openmodelica_error",
  "openmodelica_ext_native",
  "openmodelica_external_c",
- "openmodelica_lapack",
  "openmodelica_modelica_utilities",
  "openmodelica_sim_meta",
  "openmodelica_util",

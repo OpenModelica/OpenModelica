@@ -10,6 +10,7 @@ ExternalLibraries.mos \
 ExternalNlsRecovery.mos \
 ExternalProtectedArg.mos \
 ExternalRecordStruct.mos \
+ExternalRuntimeNames.mos \
 ExternalRecordStructErrors.mos \
 ExternalRecordStructMLS36.mos \
 ExternalRHSFlag.mos \
@@ -58,6 +59,7 @@ ExternalFunc2.c \
 ExternalFunc2.h \
 ExternalNlsRecovery-f.c \
 ExternalRecordStruct.c \
+ExternalRuntimeNames-f.c \
 ExternalRecordStructMLS36.c \
 ExternalRHSFlag.c \
 ExternalUncaughtException.c \

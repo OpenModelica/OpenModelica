@@ -21,8 +21,9 @@ messages.
 There is also `--simCodeTarget=wasm-jit` which can be used with `simulate()`
 to skip code generation and create a WASM-file that is loaded into memory to
 run the simulation.
-The simulation target has only 1 dense linear solver, a Newton non-linear
-solver (numerical Jacobian), Euler, and dassl.
+It runs on the C simulation runtime, compiled to one WASM module
+(`openmodelica_c_runtime_wasm`). An FMU for the platform `wasm` has the FMI build
+of that runtime (`openmodelica_fmu_runtime_wasm`).
 The web target only supports the `wasm-jit` target (and does not compile the other
 code generators into the image).
 
@@ -38,8 +39,8 @@ so a clean checkout cannot load it until the CMake build has run.
 
 The simulation runtime crates live in `OMCompiler/SimulationRuntime/rust`, beside
 the C runtime they stand in for, but are members of *this* workspace -- an omc
-build compiles each of them exactly once, since the wasm-jit target runs the same
-driver, integrators and result writers.
+build compiles each of them exactly once, since omc has the same integrators for
+the FMUs that it runs, and the same result readers and writers.
 
 That directory is also the root of a second workspace, which reaches the same
 crates as ordinary path dependencies rather than members. Cargo resolves those

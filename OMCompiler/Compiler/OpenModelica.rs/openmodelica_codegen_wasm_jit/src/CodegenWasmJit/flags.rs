@@ -6,7 +6,7 @@ use super::*;
 /// Whether the runtime module has CVODE and IDA.
 const SUNDIALS_DRIVER: bool = openmodelica_wasm_jit::SUNDIALS;
 
-/// What the wasm-jit runtimes can serve, for `simflags::check`. Checked at the host
+/// What a run of an artifact can serve, for `simflags::check`. Checked at the host
 /// parse, where a rejection still has a message channel to report on.
 const CAPABILITIES: simflags::Capabilities = simflags::Capabilities {
     klu: openmodelica_wasm_jit::SUNDIALS,
@@ -28,69 +28,60 @@ const IPOPT: bool = openmodelica_sim_meta::optimization::host::LINKED;
 #[cfg(target_arch = "wasm32")]
 const IPOPT: bool = false;
 
-/// The solver values a caller may offer for this build, so a menu built from it
-/// cannot disagree with [`install_sim_flags`]'s check.
+/// The solver flags of a simulation and their values, for a menu: the names in the
+/// tables of the C runtime (util/simulation_options.c), without `default`.
 pub fn solver_options() -> Vec<(&'static str, Vec<&'static str>)> {
-    simflags::supported(CAPABILITIES)
-}
-
-/// What an exported wasm FMU can serve: its runtime has the solver archives
-/// linked in when this omc was built with them.
-fn fmu_capabilities() -> simflags::Capabilities {
-    simflags::Capabilities {
-        klu: openmodelica_wasm_jit::SUNDIALS,
-        kinsol: openmodelica_wasm_jit::SUNDIALS,
-        lis: openmodelica_wasm_jit::SUNDIALS,
-        ida: openmodelica_wasm_jit::SUNDIALS,
-        cvode: openmodelica_wasm_jit::SUNDIALS,
-        // The driver's per-step deadline comes along; a regex engine does not.
-        alarm: true,
-        variable_filter: false,
-        // An FMU has no notion of an optimization problem.
-        optimization: false,
-        // A Co-Simulation FMU steps to communication points; QSS cannot be stepped.
+    let mut methods = vec![
+        "auto",
+        "dassl",
+        "ida",
+        "cvode",
+        "gbode",
+        "euler",
+        "rungekutta",
+        "heun",
+        "impeuler",
+        "trapezoid",
+        "imprungekutta",
+        "irksco",
+        "rungekuttassc",
+    ];
+    if IPOPT {
+        methods.push("optimization");
     }
+    vec![
+        ("s", methods),
+        (
+            "nls",
+            vec!["hybrid", "kinsol", "experimental-kinsol", "newton", "mixed", "homotopy"],
+        ),
+        ("nlsLS", vec!["totalpivot", "lapack", "klu"]),
+        ("ls", vec!["lapack", "lis", "klu", "totalpivot"]),
+        ("lss", vec!["lis", "klu"]),
+        ("iim", vec!["none", "symbolic"]),
+        ("idaLS", vec!["dense", "klu", "spgmr", "spbcg", "sptfqmr"]),
+        ("cvodeLinearMultistepMethod", vec!["CV_BDF", "CV_ADAMS"]),
+        (
+            "cvodeNonlinearSolverIteration",
+            vec!["CV_ITER_NEWTON", "CV_ITER_FIXED_POINT"],
+        ),
+    ]
 }
 
-/// `CodegenWasmJit.fmuAcceptsFlag`: whether a wasm FMU can honour `-name=value`
-/// (an empty value for a flag that takes none). One it cannot is better dropped
-/// where it comes from than baked into `_flags.json`, where it would only
-/// surface at the importer's `instantiate`.
+/// `CodegenWasmJit.fmuAcceptsFlag`: whether a wasm FMU can honour `-name=value` of
+/// its `_flags.json`, of which the FMU reads the solver only (`parseFlags` in
+/// fmu_model_interface.c).
 pub fn fmuAcceptsFlag(name: ArcStr, value: ArcStr) -> bool {
-    fmu_accepts_flag(name.as_str(), value.as_str())
+    name == "s" && fmu_cs_solvers().contains(&value.as_str())
 }
 
-/// Flags the importer owns: it sets start values through `fmi3Set*` and decides
-/// when the co-simulation ends. `-variableFilter` is refused by [`fmu_capabilities`].
-const IMPORTER_FLAGS: &[&str] = &["override", "overrideFile", "steadyState", "steadyStateTol"];
-
-fn fmu_accepts_flag(name: &str, value: &str) -> bool {
-    if name == "s" {
-        // Baked into the component rather than parsed at instantiation, so only
-        // what it linked can serve it.
-        return fmu_cs_solvers().contains(&value);
-    }
-    if IMPORTER_FLAGS.contains(&name) {
-        return false;
-    }
-    let arg = if value.is_empty() {
-        format!("-{name}")
-    } else {
-        format!("-{name}={value}")
-    };
-    match simflags::parse(&["model".to_string(), arg]) {
-        Ok(f) => simflags::check(&f, fmu_capabilities()).is_ok(),
-        Err(_) => false,
-    }
-}
-
-/// The `method=` values `buildModelFMU` accepts for a `cs`/`me_cs` wasm FMU.
+/// The `method=` values `buildModelFMU` accepts for a `cs`/`me_cs` wasm FMU, the
+/// default first.
 pub fn fmu_cs_solvers() -> Vec<&'static str> {
-    simflags::supported(fmu_capabilities())
-        .into_iter()
-        .find(|(flag, _)| *flag == "s")
-        .map(|(_, v)| v)
-        .unwrap_or_default()
+    match openmodelica_wasm_jit::SUNDIALS {
+        true => vec!["cvode", "ida", "euler"],
+        false => Vec::new(),
+    }
 }
 
 /// `CodegenWasmJit.fmuCsSolvers`: [`fmu_cs_solvers`] for the MetaModelica side,

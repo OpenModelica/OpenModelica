@@ -4313,12 +4313,10 @@ protected function fmuMethodToSimulationFlag
    `resources/<prefix>_flags.json`, which only `--fmiFlags` writes. So fold an
    explicit method in there, unless the caller already said `s:`.
 
-   Only a method the FMU can integrate with: C's `FMI2CS_initializeSolverData`
-   takes `euler`/`cvode` and rejects the rest at instantiation (so a model's own
-   `dassl` default must not become `s:dassl`); a wasm FMU serves the whole
-   wasm-jit driver set. An unaccepted method is left out, and the FMU falls back
-   to what it defaults to without one: CVODE for C, the model's own method (else
-   DASKR) for wasm."
+   Only a method the FMU can integrate with: `fmuInitializeSolverData` rejects the
+   rest at instantiation (so a model's own `dassl` default must not become
+   `s:dassl`). A wasm FMU also has `ida`, which another FMU has for DAE mode only.
+   An unaccepted method is left out, and the FMU uses its default, CVODE."
   input String method;
   input Boolean isWasmFMU;
 protected
@@ -4342,7 +4340,7 @@ algorithm
 end fmuMethodToSimulationFlag;
 
 protected function fmuAnnotationSimulationFlags
-  "A wasm FMU runs the model with the flags simulate() would: the class's
+  "A wasm FMU runs the model with the solver simulate() would: the class's
    __OpenModelica_simulationFlags go into --fmiFlags, whose `_flags.json` the FMU
    applies when it instantiates. A flag already named wins, and one the FMU cannot
    honour is left out rather than baked in to fail at the importer's first

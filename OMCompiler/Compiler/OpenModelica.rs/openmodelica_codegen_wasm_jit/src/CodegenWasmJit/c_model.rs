@@ -1,5 +1,5 @@
 //! A model compiled as for cranelift, with the C data types and `DATA`, to a
-//! wasm side module that runs on the C+Rust runtime in wasm.
+//! wasm side module that runs on the C runtime in wasm.
 
 use super::ext_libs::CLibrary;
 use super::*;
@@ -244,6 +244,17 @@ pub(super) fn prepare(prefix: &str) -> Option<Result<()>> {
     Some(Ok(()))
 }
 
+/// The value of `-name=value` or `-name value`.
+fn flag_value<'a>(args: &'a [String], name: &str) -> Option<&'a str> {
+    args.iter().enumerate().find_map(|(i, a)| {
+        let rest = a.strip_prefix('-')?.strip_prefix(name)?;
+        match rest.is_empty() {
+            true => args.get(i + 1).map(String::as_str),
+            false => rest.strip_prefix('='),
+        }
+    })
+}
+
 /// The model `prefix` and the arguments of its run; `None` if it is not compiled.
 fn model_and_args(prefix: &str, result_file: &str, simflags: &str) -> Option<(Arc<CModel>, Vec<String>)> {
     let cached = models().lock().unwrap_or_else(|e| e.into_inner()).get(prefix).cloned();
@@ -263,7 +274,7 @@ fn model_and_args(prefix: &str, result_file: &str, simflags: &str) -> Option<(Ar
     openmodelica_wasi::wasi::set_guest_env(model.env.clone());
     let mut args = vec![prefix.to_string()];
     let flags = split_simflags(simflags);
-    if !result_file.is_empty() && !flags.iter().any(|f| f.starts_with("-r=")) {
+    if !result_file.is_empty() && flag_value(&flags, "r").is_none() {
         args.push(format!("-r={result_file}"));
     }
     args.extend(flags);
@@ -351,7 +362,9 @@ fn run_model(model: &CModel, args: &[String]) -> (i32, String) {
         Err(e) => run_failed(e),
     };
     #[cfg(all(feature = "jit", not(feature = "engine-wasmer"), not(target_arch = "wasm32")))]
-    let alarm: Option<u32> = args.iter().find_map(|a| a.strip_prefix("-alarm=")?.parse().ok());
+    let alarm = flag_value(args, "alarm")
+        .and_then(|a| a.parse().ok())
+        .filter(|a: &u32| *a > 0);
     #[cfg(all(feature = "jit", not(feature = "engine-wasmer"), not(target_arch = "wasm32")))]
     if isolated(model, alarm) {
         use openmodelica_wasm_jit::isolate::{self, Outcome};
@@ -412,12 +425,7 @@ thread_local! {
 pub(super) fn session_start(prefix: &str, result_file: &str, simflags: &str) -> Option<Result<()>> {
     session_free();
     let (model, args) = model_and_args(prefix, result_file, simflags)?;
-    let result_file = args
-        .iter()
-        .rev()
-        .find_map(|a| a.strip_prefix("-r="))
-        .unwrap_or(result_file)
-        .to_string();
+    let result_file = flag_value(&args, "r").unwrap_or(result_file).to_string();
     match host::Session::start(&model.wasm, host::libraries(&model), &args) {
         Ok(session) => {
             SESSION.with(|s| {

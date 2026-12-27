@@ -1,6 +1,7 @@
 // name:      ConsecutiveBins
 // keywords:  parmodauto clustering level bins
 // status:    correct
+// suite: parmodauto
 // cflags:
 //
 // The six equations are on one level of the task graph, and the default

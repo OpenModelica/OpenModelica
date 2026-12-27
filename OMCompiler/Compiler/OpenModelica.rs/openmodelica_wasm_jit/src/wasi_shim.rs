@@ -382,7 +382,10 @@ mod wasmtime_impl {
         wt(linker.func_wrap(
             m,
             "poll_oneoff",
-            |_c: Caller<'_, HostState>, _in: i32, _out: i32, _n: i32, _ne: i32| -> i32 { ERRNO_INVAL },
+            |mut c: Caller<'_, HostState>, subs: i32, events: i32, n: i32, nevents: i32| -> i32 {
+                let (mut mem, ctx) = mem_ctx!(c);
+                ctx.poll_oneoff(&mut mem, subs as u32, events as u32, n as u32, nevents as u32)
+            },
         ))?;
         wt(linker.func_wrap(
             m,
@@ -919,7 +922,10 @@ mod wasmer_impl {
             Function::new_typed_with_env(
                 store,
                 env,
-                |_env: FunctionEnvMut<Env>, _in: i32, _out: i32, _n: i32, _ne: i32| -> i32 { ERRNO_INVAL },
+                |mut env: FunctionEnvMut<Env>, subs: i32, events: i32, n: i32, nevents: i32| -> i32 {
+                    view_ctx!(env, mem, ctx);
+                    ctx.poll_oneoff(&mut mem, subs as u32, events as u32, n as u32, nevents as u32)
+                },
             ),
         );
         def(

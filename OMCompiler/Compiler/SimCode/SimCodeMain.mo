@@ -653,10 +653,6 @@ algorithm
       // surfaces (getErrorString / OMEdit) instead of a later "no prepared model".
       CodegenWasmJit.translateModel(simCode, guid, linearModelCode(simCode));
       writeExternalFunctionsFile(simCode);
-      // The task graph the runtime's PM_Model_load_ODE_system reads.
-      if Flags.getConfigBool(Flags.PARMODAUTO) then
-        _ := SerializeTaskSystemInfo.serializeParMod(simCode, Flags.isSet(Flags.INFO_XML_OPERATIONS));
-      end if;
       serializeModelInfo(infoSimCode);
     then ();
 

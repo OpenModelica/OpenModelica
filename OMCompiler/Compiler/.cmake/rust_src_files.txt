@@ -809,6 +809,7 @@ openmodelica_wasm_jit/src/dylink_wasmtime.rs
 openmodelica_wasm_jit/src/c_host.rs
 openmodelica_wasm_jit/src/c_host_wasmer.rs
 openmodelica_wasm_jit/src/c_fmu_host.rs
+openmodelica_wasm_jit/src/c_run.rs
 openmodelica_wasm_jit/src/engine_config.rs
 openmodelica_wasm_jit/src/ext_eval.rs
 openmodelica_wasm_jit/src/host.rs

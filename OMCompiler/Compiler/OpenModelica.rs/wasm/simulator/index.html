@@ -553,9 +553,8 @@ function overrideFlag() {
   return parts.length ? '-override=' + parts.join(',') : '';
 }
 
-// -nls/-nlsLS/-ls/-lss. The values come from the compiler (omc_sim_solver_options),
-// so the menus only offer what this build can actually run — KLU, for one, is there
-// only when SUNDIALS was linked. Empty means "don't pass the flag", i.e. the
+// -nls/-nlsLS/-ls/-lss. The values come from the compiler (omc_sim_solver_options).
+// Empty means "don't pass the flag", i.e. the
 // runtime's own choice, which is the default and not always one of the named values.
 const SOLVER_FLAGS = ['nls', 'nlsLS', 'ls', 'lss'];
 function fillSolverMenus(options) {
@@ -601,8 +600,8 @@ function syncDaeMode() {
   syncExportDialog();
 }
 
-// A Co-Simulation FMU embeds the driver, and the FMU carries no SUNDIALS, so its
-// method list is its own (omc_fmu_cs_solvers), not the simulator's `-s` menu.
+// The methods a Co-Simulation FMU has (omc_fmu_cs_solvers), not all of the
+// simulator's `-s` menu.
 function fillCsSolvers(values) {
   const sel = el('csSolver'), keep = sel.value;
   if (!values || !values.length) return;

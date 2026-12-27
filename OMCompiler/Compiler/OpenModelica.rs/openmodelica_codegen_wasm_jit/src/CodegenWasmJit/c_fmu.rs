@@ -94,8 +94,7 @@ pub(super) fn link_component(model: &CModel) -> Result<Vec<u8>> {
         l.library(&lib.name, &drop_redundant_initialize(&lib.bytes), false)
             .map_err(link_err)?;
     }
-    l.library("libSimulationRuntimeRust.so", runtime, false)
-        .map_err(link_err)?;
+    l.library("libomc_fmu_runtime.so", runtime, false).map_err(link_err)?;
     l.library("model", &model.wasm, false).map_err(link_err)?;
     l.library("libc.so", LIBC_PIC(), false).map_err(link_err)?;
     l.encoder()

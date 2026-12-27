@@ -69,6 +69,7 @@
 #include <string.h>
 #include <errno.h>
 #include <float.h>
+#include <limits.h>
 
 double** work_states;
 
@@ -529,6 +530,18 @@ int finishSimulation(DATA* data, threadData_t *threadData, SOLVER_INFO* solverIn
   return retValue;
 }
 
+/* The number of steps from the step size. One step if the number is too large, as with
+ * a step size of 0. */
+void setNumberOfSteps(SIMULATION_INFO* simInfo)
+{
+  const double steps = round((simInfo->stopTime - simInfo->startTime)/simInfo->stepSize);
+  if (isnan(steps)) {
+    simInfo->numSteps = 0;
+  } else {
+    simInfo->numSteps = fabs(steps) < INT_MAX ? (modelica_integer) steps : 1;
+  }
+}
+
 /* Frees what solver_main_start allocated; retVal is the result of the simulation. */
 static void solver_main_end(DATA* data, threadData_t *threadData, SIMULATION_RUN* run, int retVal)
 {
@@ -602,7 +615,7 @@ void solver_main_start(DATA* data, threadData_t *threadData, SIMULATION_RUN* run
   if ((simInfo->stepSize < simInfo->minStepSize) && (simInfo->stopTime > simInfo->startTime)){
     warningStreamPrint(OMC_LOG_STDOUT, 0, "The step-size %g is too small. Adjust the step-size to %g.", simInfo->stepSize, simInfo->minStepSize);
     simInfo->stepSize = simInfo->minStepSize;
-    simInfo->numSteps = round((simInfo->stopTime - simInfo->startTime)/simInfo->stepSize);
+    setNumberOfSteps(simInfo);
   }
   /* Check step size is not larger then stopTime-startTime, up to 6 decimals
    * Ignored when linearizing model */

@@ -498,7 +498,7 @@ static int startNonInteractiveSimulation(SIMULATION_RUN *run, int argc, char**ar
   }
 
   /* calc numStep */
-  data->simulationInfo->numSteps = (modelica_integer) round((data->simulationInfo->stopTime - data->simulationInfo->startTime)/data->simulationInfo->stepSize);
+  setNumberOfSteps(data->simulationInfo);
   infoStreamPrint(OMC_LOG_SOLVER, 0, "numberOfIntervals = %ld", (long) data->simulationInfo->numSteps);
 
   { /* Setup the clock */

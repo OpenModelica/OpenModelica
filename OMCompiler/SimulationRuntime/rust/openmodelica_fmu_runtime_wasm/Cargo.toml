@@ -1,0 +1,26 @@
+# The runtime of a wasm FMU: the C files of a native FMU's runtime
+# (libSimulationRuntimeFMI) with the FMI 3.0 C API, compiled to a wasm32-wasip1
+# side module (build.rs), and the fmi-ls-wasm component interfaces over that API.
+# omc's `openmodelica_wasm_jit` builds it; an FMU links it beside the model and
+# libc.so.
+[package]
+name = "openmodelica_fmu_runtime_wasm"
+version = "0.1.0"
+edition = "2024"
+workspace = "../../../Compiler/OpenModelica.rs"
+
+[lib]
+name = "omc_fmu_runtime"
+crate-type = ["cdylib"]
+
+[target.'cfg(target_arch = "wasm32")'.dependencies]
+openmodelica_fmi_state_machine = { path = "../../../Compiler/OpenModelica.rs/openmodelica_fmi_state_machine" }
+# BLAS and LAPACK for the runtime and for `external "FORTRAN 77"` functions.
+openmodelica_lapack = { path = "../../../Compiler/OpenModelica.rs/openmodelica_lapack", features = [
+  "faer-backend",
+  "fortran-abi",
+] }
+wit-bindgen = { version = "0.63", default-features = false, features = ["macros", "realloc"] }
+
+[build-dependencies]
+cc = { version = "1", features = ["parallel"] }

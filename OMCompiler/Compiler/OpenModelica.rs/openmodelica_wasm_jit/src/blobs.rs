@@ -114,12 +114,12 @@ blobs_ondemand! {env!("OUT_DIR"),
     /// `[{"file": …, "exports": […]}]`, so a name is looked up before anything is fetched.
     ONDEMAND_INDEX = "index.json";
 
-    /// The wasm-jit runtime module: the C+Rust simulation runtime, the C runtime,
-    /// the solvers and libc, which the model module links against. Empty when it
-    /// could not be built.
+    /// The wasm-jit runtime module: the C simulation runtime, the solvers and
+    /// libc, which the model module links against. Empty when it could not be
+    /// built.
     C_RUNTIME_WASIP1 = "c_runtime_wasip1.wasm";
-    /// That runtime as a side module with the FMI 3.0 component interfaces, which
-    /// a wasm FMU links beside `libc.so` and the model.
+    /// The C simulation runtime as a side module with the FMI 3.0 component
+    /// interfaces, which a wasm FMU links beside `libc.so` and the model.
     FMU_RUNTIME_WASIP1 = "fmu_runtime_wasip1.wasm";
 }
 

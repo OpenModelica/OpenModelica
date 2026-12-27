@@ -1,6 +1,7 @@
 // name:      TaskGraphDependencies
 // keywords:  parmodauto task graph algorithm torn system linear system
 // status:    correct
+// suite: parmodauto
 // cflags:
 //
 // Two kinds of systems the parmodauto task graph did not handle:

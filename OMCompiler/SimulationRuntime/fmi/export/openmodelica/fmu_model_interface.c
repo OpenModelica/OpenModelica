@@ -462,9 +462,15 @@ static int fmuInitializeSolverData(ModelInstance* comp)
 
 #ifdef OMC_FMI_HAVE_IDA
   /* IDA is the only method that integrates the residual form of a --daeMode model. */
-  if (compiledInDAEMode)
+  if (compiledInDAEMode && data->simulationInfo->daeModeData->nResidualVars + data->simulationInfo->daeModeData->nAlgebraicDAEVars > 0)
   {
     solverInfo->solverMethod = S_IDA;
+  }
+  else if (compiledInDAEMode)
+  {
+    solverInfo->solverMethod = S_EULER;
+    data->callback->functionDAE = evaluateDAEResiduals_wrapperEventUpdate;
+    data->callback->function_ZeroCrossingsEquations = evaluateDAEResiduals_wrapperZeroCrossingsEquations;
   }
   else
 #endif
@@ -847,6 +853,21 @@ static void setLogCategories(ModelInstance *comp, fmiXBoolean loggingOn)
   for (i = 0; i < NUMBER_OF_CATEGORIES; i++) {
     comp->logCategories[i] = loggingOn;
   }
+}
+
+/* The modelDescription.xml of a wasm FMU has the log streams as categories. */
+static int setLogStream(const char *name, fmiXBoolean loggingOn)
+{
+#ifdef OMC_FMU_RUNTIME_MODULE
+  int i;
+  for (i = 1; i < OMC_SIM_LOG_MAX; i++) {
+    if (strcmp(OMC_LOG_STREAM_NAME[i], name) == 0) {
+      if (i != OMC_LOG_STDOUT && i != OMC_LOG_ASSERT) omc_useStream[i] = loggingOn;
+      return 1;
+    }
+  }
+#endif
+  return 0;
 }
 
 static void omc_assert_fmi_common(threadData_t *threadData, fmiXStatus status, int categoryIndex, FILE_INFO info, const char *msg, va_list args)
@@ -1234,6 +1255,9 @@ fmiXStatus internalEventUpdate(fmiXComponent c, EventInfo* eventInfo)
     for(i=0; i<comp->fmuData->modelData->nSamples; ++i) {
       if (comp->fmuData->simulationInfo->nextSampleTimes[i] <= comp->fmuData->localData[0]->timeValue) {
         comp->fmuData->simulationInfo->samples[i] = 1;
+        /* functionAlgebraics resets the when conditions, but not in DAE mode:
+         * there, updateDiscreteSystem does so, as in a simulation. */
+        if (compiledInDAEMode) comp->fmuData->simulationInfo->sampleActivated = 1;
         comp->_event_found = 1;
         infoStreamPrint(LOG_EVENTS, 0, "[%ld] sample(%g, %g)", comp->fmuData->modelData->samplesInfo[i].index, comp->fmuData->modelData->samplesInfo[i].start, comp->fmuData->modelData->samplesInfo[i].interval);
       }
@@ -1245,6 +1269,7 @@ fmiXStatus internalEventUpdate(fmiXComponent c, EventInfo* eventInfo)
     comp->_held_assert_logged |= comp->fmuData->simulationInfo->needToReThrow;
     holdAsserts(comp, 1);
     updateDiscreteSystem(comp->fmuData, threadData);
+    comp->fmuData->simulationInfo->sampleActivated = 0;
     if (OMC_ERROR_RAISED()) goto event_update_cleanup;
     /* The event iteration moved something, so this really is an event: the FMU has
      * no checkEvents() of its own, and by the time updateDiscreteSystem returns the
@@ -1597,7 +1622,7 @@ fmiXStatus FMIX(SetDebugLogging)(fmiXComponent c, fmiXBoolean loggingOn, size_t 
       setLogCategories(comp, loggingOn);
     } else if (j < NUMBER_OF_CATEGORIES) {
       comp->logCategories[j] = loggingOn;
-    } else {
+    } else if (!setLogStream(categories[i], loggingOn)) {
       FILTERED_LOG(comp, fmiXWarning, LOG_STATUSWARNING,
           "logging category '%s' is not supported by model", categories[i]);
     }
@@ -1635,7 +1660,7 @@ ModelInstance* FMIX(Instantiate)(int fmiVersion, fmiXString instanceName, OMC_Fm
     INSTANTIATE_ERROR("Wrong GUID %s. Expected %s.", fmuGUID, MODEL_GUID);
     return NULL;
   }
-  if (fmuType == OMC_CS && !omc_fmu_model.coSimulation) {
+  if (fmuType == OMC_CS && !CO_SIMULATION) {
     INSTANTIATE_ERROR("The FMU has no Co-Simulation interface.");
     return NULL;
   }
@@ -1856,7 +1881,7 @@ ModelInstance* FMIX(Instantiate)(int fmiVersion, fmiXString instanceName, OMC_Fm
   DAE_MODE_CHANGED(comp);
 
   if (isCoSimulation(comp)) {
-    omc_fmu_model.coSimulation->initializeSolver(comp);
+    CO_SIMULATION->initializeSolver(comp);
   }
 
   FILTERED_LOG(comp, fmiXOK, LOG_FMIX_CALL, FMIX_STR(comp, "Instantiate: GUID=%s"), fmuGUID)
@@ -1877,7 +1902,7 @@ void FMIX(FreeInstance)(fmiXComponent c)
   /* Free CS simulator (CVODE & co) first, while the model data it references
    * (e.g. the states array wrapped by the solver's N_Vector y) is still alive. */
   if (comp->solverInfo) {
-    omc_fmu_model.coSimulation->freeSolver(comp);
+    CO_SIMULATION->freeSolver(comp);
   }
 
   setThreadData(comp);
@@ -2032,7 +2057,7 @@ fmiXStatus FMIX(ExitInitializationMode)(fmiXComponent c)
 
   /* The nominals and the tolerance are known now. */
   if (comp->solverInfo) {
-    omc_fmu_model.coSimulation->setSolverNominals(comp);
+    CO_SIMULATION->setSolverNominals(comp);
   }
 
   /* use defined stopTime, if stopTimeDefined is given to calculate the sample events beforehand.
@@ -2113,7 +2138,7 @@ fmiXStatus FMIX(Reset)(fmiXComponent c)
    * (e.g. the states array wrapped by the solver's N_Vector y) is still alive,
    * see #16319/#14074/#8615. */
   if (comp->solverInfo) {
-    omc_fmu_model.coSimulation->freeSolver(comp);
+    CO_SIMULATION->freeSolver(comp);
   }
 
   /* Free modelData */
@@ -2200,7 +2225,7 @@ fmiXStatus FMIX(Reset)(fmiXComponent c)
   }
 
   if (isCoSimulation(comp)) {
-    omc_fmu_model.coSimulation->initializeSolver(comp);
+    CO_SIMULATION->initializeSolver(comp);
   }
 
   comp->_need_update = 1;
@@ -2721,7 +2746,7 @@ fmiXStatus FMIX(SetFMUstate)(fmiXComponent c, fmiXFMUstate FMUstate)
     comp->solverInfo->currentTime = comp->fmuData->localData[0]->timeValue;
     comp->solverInfo->didEventStep = 1;
     listClear(comp->solverInfo->eventLst);
-    omc_fmu_model.coSimulation->setSolverNominals(comp);
+    CO_SIMULATION->setSolverNominals(comp);
   }
 
 cleanup:

@@ -1,7 +1,6 @@
 // name:      resultFileFlagRealTime
 // keywords:  simflags resultFile #17817
 // status:    correct
-// suite:     realTime
 // teardown_command: rm -rf ResultFileFlagRT ResultFileFlagRT.* ResultFileFlagRT_* ResultFileFlagRT1.mat
 //
 // -rt is not -r: simulate keeps the default result file name.

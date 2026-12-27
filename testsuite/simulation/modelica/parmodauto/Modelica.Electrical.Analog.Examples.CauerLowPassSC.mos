@@ -1,6 +1,7 @@
 // name:      Modelica.Electrical.Analog.Examples.CauerLowPassSC
 // keywords:  parmodauto scheduler clustering json export import stages
 // status:    correct
+// suite: parmodauto
 // cflags:
 //
 // Combined parmodauto test. To keep CI time reasonable this single file loads

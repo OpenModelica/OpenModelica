@@ -12,7 +12,7 @@ set(OMC_SIMRT_SIMULATION_SOURCES
   "omc_simulation_util.c"
   "options.c"
   "results/simulation_result.c"
-  "results/simulation_result_ia.cpp"
+  "results/simulation_result_ia.c"
   "results/simulation_result_rust.c"
   "simulation_info_json.c"
   "simulation_input.c"
