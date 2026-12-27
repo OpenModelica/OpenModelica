@@ -19,6 +19,7 @@ forNestedElseIf.mos \
 forSliceRowMajor.mos \
 range_step.mos \
 sliceRangeSparsity.mos \
+sliced_state_start.mos \
 sparsityForArrayBody.mos \
 fillArrayConstructor.mos \
 mergedPipeSparsity.mos \

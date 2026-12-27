@@ -2184,13 +2184,23 @@ function isJacobianResultVar
   end startElement;
 
   function applySubscriptsSimplify
-    "one subscript at a time, so that nested array constructors are reduced"
+    "one index at a time, so that nested array constructors are reduced"
     input list<Subscript> subs;
     input output Expression exp;
+  protected
+    list<Subscript> rest = subs, next;
   algorithm
-    for sub in subs loop
-      exp := SimplifyExp.simplify(Expression.applySubscripts({sub}, exp, true));
-    end for;
+    while not listEmpty(rest) loop
+      if Subscript.isIndex(listHead(rest)) then
+        next := {listHead(rest)};
+        rest := listRest(rest);
+      else
+        // a slice keeps its dimension, so the other subscripts belong to the next dimensions
+        next := rest;
+        rest := {};
+      end if;
+      exp := SimplifyExp.simplify(Expression.applySubscripts(next, exp, true));
+    end while;
   end applySubscriptsSimplify;
 
   function hasNonTrivialAliasBinding
