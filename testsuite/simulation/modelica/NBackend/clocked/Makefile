@@ -12,6 +12,7 @@ inferredSampleVar.mos \
 subSuperSample1.mos \
 holdVar.mos \
 holdContinuous.mos \
+eventClockNoStates.mos \
 eventConstructor.mos \
 inferredConstructor2.mos \
 rationalConstructor1.mos \

@@ -11480,7 +11480,11 @@ impl CsDriver {
                     fire_clocks(e, &mut self.sync, model, sim_data, tr, SYNC_EPS, None)?;
                     event_update(e, sim_data, layout, None, tr)?;
                     self.core.state_events += 1;
-                    if terminated(e, sim_data, layout)? {
+                    // The discrete update may have fired an event clock.
+                    if terminated(e, sim_data, layout)?
+                        || fire_clocks(e, &mut self.sync, model, sim_data, tr, SYNC_EPS, None)?
+                            && terminated(e, sim_data, layout)?
+                    {
                         return Ok(CsStep::Terminated);
                     }
                     self.after_walk_event(e, layout)?;
@@ -11521,7 +11525,10 @@ impl CsDriver {
                     e.clean_nls_history(te);
                     self.core.time_events += 1;
                     self.core.note_time_event();
-                    if terminated(e, sim_data, layout)? {
+                    if terminated(e, sim_data, layout)?
+                        || fire_clocks(e, &mut self.sync, model, sim_data, te, SYNC_EPS, None)?
+                            && terminated(e, sim_data, layout)?
+                    {
                         return Ok(CsStep::Terminated);
                     }
                     self.after_walk_event(e, layout)?;
@@ -12076,7 +12083,11 @@ impl Driver for EventsDriver {
                         if emit_post_event_row(model, te) {
                             emit_row(e, &mut self.rows, sim_data, layout, te, model.stop_time)?;
                         }
-                        if terminated(e, sim_data, layout)? {
+                        // The discrete update may have fired an event clock.
+                        if terminated(e, sim_data, layout)?
+                            || fire_clocks(e, &mut self.sync, model, sim_data, te, SYNC_EPS, Some(&mut self.rows))?
+                                && terminated(e, sim_data, layout)?
+                        {
                             self.finished = true;
                             return Ok(Advance::Terminated);
                         }
