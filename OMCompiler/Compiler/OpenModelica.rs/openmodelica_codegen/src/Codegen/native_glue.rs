@@ -1,7 +1,7 @@
 //! The functions of a C model other than its equations and Modelica
 //! functions: the system functions, the callbacks, the data setup and `main`.
 
-use super::native::{Field, Job, State, Work, fuse, in_residual, list_specs, spec_work, word_table};
+use super::native::{Field, Job, State, Work, fuse, in_residual, list_specs, once_work, spec_work, word_table};
 use super::*;
 use crate::Codegen::lower::c_data::{CContext, abi, discrete_call, error_state, need_to_iterate};
 use crate::Codegen::lower::c_layout::{c_offset, c_size, long_bytes, ptr_size, word_bytes};
@@ -290,7 +290,7 @@ pub(super) fn glue(
             }
             let list = format!("{prefix}_eqs_{name}");
             for spec in list_specs(prefix, list.clone(), &calls(eqs), false) {
-                work.push(spec_work(state, prefix, spec));
+                work.push(once_work(spec_work(state, prefix, spec)));
             }
             let mut b = Body::model();
             let info = b.simulation_info();
@@ -738,7 +738,7 @@ fn bound_parameters(
         .collect();
     let list = format!("{prefix}_eqs_updateBoundParameters");
     for spec in list_specs(prefix, list.clone(), &others, false) {
-        work.push(spec_work(state, prefix, spec));
+        work.push(once_work(spec_work(state, prefix, spec)));
     }
     let mut bindings = Vec::new();
     for eq in lst(&sim_code.parameterEquations).filter(|eq| literal(eq)) {
@@ -763,14 +763,14 @@ fn bound_parameters(
         }
         let (locals, ops) = ctx.finish_native();
         let name = format!("{prefix}_updateBoundParameters_{k}");
-        work.push(Work::Function(Job {
+        work.push(once_work(Work::Function(Job {
             name: name.clone(),
             params: vec![VTy::Ptr; 2],
             result: None,
             locals,
             ops,
             agg: None,
-        }));
+        })));
         parts.push(name);
     }
     let mut ctx = main;
