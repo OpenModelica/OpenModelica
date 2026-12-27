@@ -2589,6 +2589,18 @@ uniontype InstNode
     end match;
   end isPartial;
 
+  function resetCaches
+    input output InstNode node;
+  algorithm
+    () := match node
+      case CLASS_NODE()
+        algorithm
+          node.caches := CachedData.empty();
+        then
+          ();
+    end match;
+  end resetCaches;
+
   function clone
     input output InstNode node;
   algorithm

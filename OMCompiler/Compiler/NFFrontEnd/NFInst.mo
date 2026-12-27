@@ -1324,6 +1324,18 @@ algorithm
   (attributes, node) := instClassDef(cls, modifier, attributes, useBinding, node, parent, instLevel, typeConfidence, context);
 end instClass;
 
+function separateFunctionCache
+  "The cached function of a functional input argument has the name of the
+   argument, so it can't be shared by all arguments with the same type."
+  input output InstNode node;
+  input InstNode parent;
+  input Restriction res;
+algorithm
+  if Restriction.isFunction(res) and InstNode.isComponent(parent) then
+    node := InstNode.resetCaches(node);
+  end if;
+end separateFunctionCache;
+
 function instClassDef
   input Class cls;
   input Modifier outerMod;
@@ -1352,6 +1364,7 @@ algorithm
           par := parent;
         else
           (node, par) := ClassTree.instantiate(node, parent);
+          node := separateFunctionCache(node, parent, res);
         end if;
 
         updateComponentType(parent, node);
@@ -1410,6 +1423,7 @@ algorithm
     case Class.EXPANDED_DERIVED()
       algorithm
         (node, par) := ClassTree.instantiate(node, parent);
+        node := separateFunctionCache(node, parent, cls.restriction);
         node := InstNode.setNodeType(InstNodeType.DERIVED_CLASS(InstNode.nodeType(node)), node);
         Class.EXPANDED_DERIVED(baseClass = base_node) := InstNode.getClass(node);
 

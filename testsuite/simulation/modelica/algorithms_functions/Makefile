@@ -29,6 +29,7 @@ ForIterator2.mos \
 FuncDer.mos  \
 FunctionDerivativeOuterProduct.mos \
 FunctionDerivativeStatementOrder.mos \
+FunctionalInputs.mos \
 FunctionDerivativeZeroInput.mos \
 FunctionOutputBindingOrder.mos \
 FunctionIndirectRecursion.mos \
