@@ -351,7 +351,7 @@ algorithm
   stateindxs := List.fold2(unassignedEqns, statesInEquations, (m, statemark, 0), inAssignments1, {});
   (unassignedEqns, eqnslst, discEqns) := List.fold3(unassignedEqns, unassignedContinuesEqns, vars, inAssignments2, m, ({}, {}, {}));
   b := intGe(listLength(stateindxs), listLength(unassignedEqns));
-  singularSystemError(b, stateindxs, unassignedEqns, eqnslst, syst, shared, inAssignments1, inAssignments2, inArg);
+  singularSystemError(b, stateindxs, unassignedEqns, eqnslst, List.flatten(inEqnsLst), syst, shared, inAssignments1, inAssignments2, inArg);
   // check each mss
   (outEqnsLst, outStateIndxs, outunassignedEqns, discEqns) := minimalStructurallySingularSystemMSS(inEqnsLst, syst, shared, inAssignments1, inAssignments2, inArg, statemark, 1, m, vars, {}, {}, {}, {});
 end minimalStructurallySingularSystem;
@@ -386,7 +386,7 @@ algorithm
     (unassignedEqns, eqnsLst, outDiscEqns) := List.fold3(ilst, unassignedContinuesEqns, vars, inAssignments2, m, ({}, {}, outDiscEqns));
     stateIndxs := List.fold2(ilst, statesInEquations, (m, statemark, markIdx), inAssignments1, {});
     b := intGe(listLength(stateIndxs), listLength(unassignedEqns));
-    singularSystemError(b, stateIndxs, unassignedEqns, eqnsLst, inSystem, inShared, inAssignments1, inAssignments2, inArg);
+    singularSystemError(b, stateIndxs, unassignedEqns, eqnsLst, ilst, inSystem, inShared, inAssignments1, inAssignments2, inArg);
     outEqnsLst := eqnsLst::outEqnsLst;
     outStateIndxs := stateIndxs::outStateIndxs;
     outUnassEqnsAcc := unassignedEqns::outUnassEqnsAcc;
@@ -400,6 +400,7 @@ protected function singularSystemError "author: Frenkel TUD 2012-04
   input list<Integer> unassignedStates;
   input list<Integer> unassignedEqns;
   input list<Integer> eqns;
+  input list<Integer> allEqns "all equations of the singular system, also the discrete ones";
   input BackendDAE.EqSystem inSystem;
   input BackendDAE.Shared inShared;
   input array<Integer> inAssignments1;
@@ -431,7 +432,7 @@ algorithm
       if Flags.isSet(Flags.BLT_DUMP) then
         BackendDump.printBackendDAE(BackendDAE.DAE({syst}, inShared));
       end if;
-      Error.addMessage(Error.INTERNAL_ERROR, {"IndexReduction.pantelidesIndexReduction failed! Found empty set of continuous equations. Use -d=bltdump to get more information."});
+      reportSingularSystem(allEqns, mapIncRowEqn, inSystem, inAssignments1);
     then fail();
 
     case (false, _::_, (_, _, _, mapIncRowEqn, _)) algorithm
@@ -454,10 +455,27 @@ algorithm
       if Flags.isSet(Flags.BLT_DUMP) then
         BackendDump.printBackendDAE(BackendDAE.DAE({syst}, inShared));
       end if;
-      Error.addMessage(Error.INTERNAL_ERROR, {"IndexReduction.pantelidesIndexReduction failed! System is structurally singular and cannot be handled because the number of unassigned equations is larger than the number of states. Use -d=bltdump to get more information."});
+      reportSingularSystem(allEqns, mapIncRowEqn, inSystem, inAssignments1);
     then fail();
   end match;
 end singularSystemError;
+
+protected function reportSingularSystem
+  "Reports the equations that can not be assigned and the variables without an equation."
+  input list<Integer> scalarEqns;
+  input array<Integer> mapIncRowEqn;
+  input BackendDAE.EqSystem syst;
+  input array<Integer> ass1 "the equation of each variable";
+protected
+  list<Integer> eqns, vars;
+  SourceInfo info;
+algorithm
+  eqns := List.uniqueIntN(list(mapIncRowEqn[e] for e in scalarEqns), arrayLength(mapIncRowEqn));
+  vars := list(v for v guard ass1[v] < 1 in 1:BackendVariable.daenumVariables(syst));
+  info := ElementSource.getElementSourceFileInfo(BackendEquation.markedEquationSource(syst, listHead(eqns)));
+  Error.addSourceMessage(Error.STRUCT_SINGULAR_SYSTEM,
+    {BackendDump.dumpMarkedEqns(syst, eqns), BackendDump.dumpMarkedVars(syst, vars)}, info);
+end reportSingularSystem;
 
 protected function unassignedContinuesEqns
 "author: Frenkel TUD - 2012-11,

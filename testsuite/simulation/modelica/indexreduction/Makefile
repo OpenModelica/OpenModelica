@@ -4,6 +4,7 @@ TESTFILES = \
 ASSC.mos \
 SingularPlanarLoop.mos \
 PantelidesSingular.mos \
+SingularBoundary.mos \
 MoveWithInputs.mos \
 DiscreteTupleOutput.mos \
 TupleConstraintEquation.mos \
