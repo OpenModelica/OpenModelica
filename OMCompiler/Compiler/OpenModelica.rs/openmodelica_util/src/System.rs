@@ -2406,10 +2406,17 @@ const ALARM_GRACE_MAX: u32 = 60;
 static ALARM_GRACE: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(ALARM_GRACE_MIN);
 
 /// Tracks that the alarm, rather than a host, asked for the cancellation.
+#[cfg(not(target_arch = "wasm32"))]
 static ALARM_EXPIRED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 
+#[cfg(not(target_arch = "wasm32"))]
 pub fn alarmExpired() -> bool {
     ALARM_EXPIRED.load(std::sync::atomic::Ordering::Relaxed)
+}
+
+#[cfg(target_arch = "wasm32")]
+pub fn alarmExpired() -> bool {
+    metamodelica::cancel::alarm_expired()
 }
 
 pub fn reportProgress(permille: i32, phase: i32) {
@@ -2567,7 +2574,12 @@ pub fn alarm(seconds: i32) -> i32 {
     }
 }
 
-#[cfg(not(unix))]
+#[cfg(target_arch = "wasm32")]
+pub fn alarm(seconds: i32) -> i32 {
+    metamodelica::cancel::set_alarm(seconds.max(0) as u32) as i32
+}
+
+#[cfg(not(any(unix, target_arch = "wasm32")))]
 pub fn alarm(seconds: i32) -> i32 {
     // POSIX `alarm(seconds)`. The MSVC CRT has no `alarm`/SIGALRM, so
     // reproduce its effect (default SIGALRM disposition
