@@ -91,13 +91,12 @@ pub(super) fn compile(
     sim_code: &metamodelica::Ref<SimCode::SimCode>,
     prefix: &str,
     guid: &str,
-    linearization: &str,
     target: Target,
 ) -> Result<Native> {
     let id: ArcStr = "Codegen".into();
     UNWRITTEN.take();
     openmodelica_error::ErrorExt::setCheckpoint(id.clone());
-    let done = compile_target(sim_code, prefix, guid, linearization, target);
+    let done = compile_target(sim_code, prefix, guid, target);
     openmodelica_error::ErrorExt::rollBack(id);
     let unwritten = UNWRITTEN.take();
     let missing = match done {
@@ -117,7 +116,6 @@ fn compile_target(
     sim_code: &metamodelica::Ref<SimCode::SimCode>,
     prefix: &str,
     guid: &str,
-    linearization: &str,
     target: Target,
 ) -> Result<Native> {
     use crate::Codegen::lower::c_layout;
@@ -125,15 +123,13 @@ fn compile_target(
         #[cfg(feature = "native")]
         Target::Native | Target::C | Target::Llvm => {
             let old = NATIVE_TARGET.replace(target);
-            let made = compile_for(sim_code, prefix, guid, linearization);
+            let made = compile_for(sim_code, prefix, guid);
             NATIVE_TARGET.set(old);
             made
         }
         Target::Wasm => {
             WASM.set(Some(super::wasm_obj::WasmModule::new()));
-            let made = c_layout::with_target(&c_layout::WASM32_LAYOUTS, || {
-                compile_for(sim_code, prefix, guid, linearization)
-            });
+            let made = c_layout::with_target(&c_layout::WASM32_LAYOUTS, || compile_for(sim_code, prefix, guid));
             let module = WASM.take();
             let mut native = made?;
             native.wasm = Some(module.ok_or("Codegen: no module (internal error)")?.finish()?);
@@ -142,12 +138,7 @@ fn compile_target(
     }
 }
 
-fn compile_for(
-    sim_code: &metamodelica::Ref<SimCode::SimCode>,
-    prefix: &str,
-    guid: &str,
-    linearization: &str,
-) -> Result<Native> {
+fn compile_for(sim_code: &metamodelica::Ref<SimCode::SimCode>, prefix: &str, guid: &str) -> Result<Native> {
     COMPILED_HERE.set(std::time::Duration::ZERO);
     crate::Codegen::lower::set_record_decls(&sim_code.recordDecls)?;
     super::native_glue::take_declined();
@@ -541,7 +532,7 @@ fn compile_for(
         native.objects.extend(objects);
     }
     let glue = run_workers_with(prefix, &format!("{}_model", state.file_prefix), state.threads, |sink| {
-        super::native_glue::glue(sim_code, prefix, guid, linearization, &state, &done, sink);
+        super::native_glue::glue(sim_code, prefix, guid, &state, &done, sink);
         with_closures(Vec::new())
             .into_iter()
             .for_each(|f| sink(Work::Function(f)));

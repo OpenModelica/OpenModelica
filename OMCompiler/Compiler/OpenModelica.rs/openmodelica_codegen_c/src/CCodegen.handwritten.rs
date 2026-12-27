@@ -1,4 +1,4 @@
-// mmtorust-replaces: writeDeclarations modelFiles writeModelFile writeMakefile linearModelCode
+// mmtorust-replaces: writeDeclarations modelFiles writeModelFile writeMakefile
 // mmtorust-exports: MODEL_FILES literals functions_header functions includes records
 // mmtorust-exports: mixed_systems main_file model_file
 
@@ -55,8 +55,6 @@ mod inputs;
 mod jacobian;
 #[path = "CCodegen/linear.rs"]
 mod linear;
-#[path = "CCodegen/linearization.rs"]
-mod linearization;
 #[path = "CCodegen/literals.rs"]
 mod literals;
 #[path = "CCodegen/main_file.rs"]
@@ -240,8 +238,4 @@ pub fn writeMakefile(
     let sc = &simCode;
     let text = checked(|| code(|w| simulation_makefile(w, &target, sc, &extraFiles, &nativeObjects)))?;
     write_file(&cat!(&sc.fileNamePrefix, ".makefile"), &text)
-}
-
-pub fn linearModelCode(simCode: Ref<SimCode::SimCode>) -> Result<ArcStr> {
-    checked(|| model_file(&simCode, simulation_file_lnz)).map(ArcStr::from)
 }

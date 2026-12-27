@@ -42,10 +42,6 @@ pub(crate) fn cref_c_comment_with_variability(v: &Ref<SimVar>) -> Result<String>
     }
 }
 
-pub(crate) fn escape_single_quote_ident(ident: &str) -> Result<ArcStr> {
-    Ok(ArcStr::from(&*ident.replace("\\'", "\\\\'").replace("'", "\\'")))
-}
-
 pub(crate) fn variability_string(var_kind: &VarKind) -> Result<Str> {
     match var_kind {
         VarKind::VARIABLE { .. } => Ok("variable".into()),

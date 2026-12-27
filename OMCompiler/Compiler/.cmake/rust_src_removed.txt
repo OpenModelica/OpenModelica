@@ -152,3 +152,4 @@ openmodelica_codegen_wasm_jit/src/CodegenWasmJitFunctions/sizes.rs
 openmodelica_codegen_wasm_jit/src/CodegenWasmJitFunctions/statements.rs
 openmodelica_codegen_wasm_jit/src/CodegenWasmJitFunctions/strings.rs
 openmodelica_wasm_jit/src/sig.rs
+openmodelica_codegen_c/src/CCodegen/linearization.rs

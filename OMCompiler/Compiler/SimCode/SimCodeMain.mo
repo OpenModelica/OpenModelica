@@ -578,7 +578,7 @@ algorithm
         lowered := Config.simCodeLowered();
         objects := {};
         if lowered then
-          objects := Codegen.nativeEquations(simCode, guid, linearModelCode(simCode), Config.simCodeTargetName());
+          objects := Codegen.nativeEquations(simCode, guid, Config.simCodeTargetName());
           writeExternalFunctionsFile(simCode);
           for str in objects loop
             generatedObjects := AvlSetString.add(generatedObjects, str + "\n");
@@ -651,7 +651,7 @@ algorithm
       _ := SerializeInitBin.writeReturnBool(simCode, guid, equationsOf = SOME(infoSimCode));
       // translateModel records the lowering error and fails, so the message
       // surfaces (getErrorString / OMEdit) instead of a later "no prepared model".
-      CodegenWasmJit.translateModel(simCode, guid, linearModelCode(simCode));
+      CodegenWasmJit.translateModel(simCode, guid);
       writeExternalFunctionsFile(simCode);
       serializeModelInfo(infoSimCode);
     then ();
@@ -669,15 +669,6 @@ algorithm
   end if;
   setGlobalRoot(Global.optionSimCode, NONE());
 end callTargetTemplates;
-
-protected function linearModelCode
-  "The C code of simulationFile_lnz, which the native glue takes the linear
-   model frames from. Empty in the web build, which has no C code generator."
-  input SimCode.SimCode simCode;
-  output String code;
-algorithm
-  code := if Autoconf.isWasm then "" else CCodegen.linearModelCode(simCode);
-end linearModelCode;
 
 protected function writeExternalFunctionsFile
   "Writes <prefix>_external_functions.json, the names of the external functions
@@ -937,7 +928,7 @@ algorithm
   writeFMUResources(simCode, simCode, resourcesDir);
   // simulate(resimulateExecutable=) of the export in this session runs the model.
   SerializeInitBin.write(simCode, guid, equationsOf = SOME(simCode));
-  CodegenWasmJit.emitFmu(simCode, simCode.fmuTargetName + ".fmu", guid, modelDescriptionStr, lsDaeManifestStr, documentationDir, terminalsDir, modelIcon, simulationFlagsJson, resourcesDir, linearModelCode(simCode));
+  CodegenWasmJit.emitFmu(simCode, simCode.fmuTargetName + ".fmu", guid, modelDescriptionStr, lsDaeManifestStr, documentationDir, terminalsDir, modelIcon, simulationFlagsJson, resourcesDir);
   setGlobalRoot(Global.optionSimCode, NONE());
 end emitWasmFMU;
 
@@ -1123,7 +1114,7 @@ algorithm
           // The model that omc_sim_start and resimulateExecutable run.
           guid := System.getUUIDStr();
           SerializeInitBin.write(simCode, guid, equationsOf = SOME(simCode));
-          CodegenWasmJit.translateModel(simCode, guid, linearModelCode(simCode));
+          CodegenWasmJit.translateModel(simCode, guid);
         else
           emitWasmFMU(simCode, FMUVersion, FMUType, program);
         end if;
@@ -1145,7 +1136,7 @@ algorithm
         guid := System.getUUIDStr();
         FMUExport.translateModelDescription(simCode, guid, FMUVersion, FMUType, {});
         if not stringEmpty(Flags.getConfigString(Flags.FMU_NATIVE_PLATFORMS)) then
-          Codegen.nativeFmu(simCode, guid, linearModelCode(simCode), FMUType, fmutmp);
+          Codegen.nativeFmu(simCode, guid, FMUType, fmutmp);
           ExecStat.execStat("FMU binaries of " + Flags.getConfigString(Flags.FMU_NATIVE_PLATFORMS));
         end if;
         finishFMUDirectory(simCode, program, fmutmp, FMUVersion);

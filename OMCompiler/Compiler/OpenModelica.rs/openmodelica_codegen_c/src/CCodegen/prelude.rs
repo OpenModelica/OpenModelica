@@ -23,7 +23,6 @@ pub(crate) use super::initial::*;
 pub(crate) use super::inputs::*;
 pub(crate) use super::jacobian::*;
 pub(crate) use super::linear::*;
-pub(crate) use super::linearization::*;
 pub(crate) use super::literals::*;
 pub(crate) use super::main_file::*;
 pub(crate) use super::makefile::*;

@@ -197,7 +197,6 @@ fn registry() -> &'static BTreeMap<&'static str, Fallibility> {
         m.insert("CCodegen_modelFiles", Infallible);
         m.insert("CCodegen_writeModelFile", Fallible);
         m.insert("CCodegen_writeMakefile", Fallible);
-        m.insert("CCodegen_linearModelCode", Fallible);
 
         // ── CppCodegen.mo: CppCodegen.handwritten.rs ───────────────────────
         m.insert("CppCodegen_translateModel", Fallible);

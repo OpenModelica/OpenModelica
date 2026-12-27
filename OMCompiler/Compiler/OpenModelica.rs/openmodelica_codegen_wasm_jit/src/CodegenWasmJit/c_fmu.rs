@@ -122,7 +122,6 @@ pub fn emitFmu(
     model_icon: ArcStr,
     simulation_flags_json: ArcStr,
     resources_dir: ArcStr,
-    linearization: ArcStr,
 ) -> Result<()> {
     super::entry::sync_engine_threading()?;
     emit(
@@ -136,7 +135,6 @@ pub fn emitFmu(
         &model_icon,
         &simulation_flags_json,
         &resources_dir,
-        &linearization,
     )
 }
 
@@ -154,7 +152,6 @@ fn emit(
     model_icon: &str,
     simulation_flags_json: &str,
     resources_dir: &str,
-    linearization: &str,
 ) -> Result<()> {
     // Building the model takes seconds; a host that compiles the native platforms
     // out of process can spend them loading its compiler.
@@ -165,7 +162,7 @@ fn emit(
     let outcome = (|| -> Result<()> {
         metamodelica::cancel::report_fmu_platform("wasm", 1, requested_native_platforms().len() + 1);
         openmodelica_util::Error::checkCancel()?;
-        let model = super::ext_libs::for_wasm_fmu(|| super::c_model::compile(sim_code, guid, linearization))?;
+        let model = super::ext_libs::for_wasm_fmu(|| super::c_model::compile(sim_code, guid))?;
         export_phase("FMU model module");
         let bare = fmu_directory();
         let version = fmi_version();

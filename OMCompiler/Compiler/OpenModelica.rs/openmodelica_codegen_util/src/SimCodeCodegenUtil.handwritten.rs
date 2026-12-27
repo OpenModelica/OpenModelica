@@ -3,6 +3,7 @@
 // mmtorust-exports: residual_column_groups ColumnGroup SystemClocks clock_of_call
 // mmtorust-exports: dae_mode_groups DaeModeGroup
 // mmtorust-exports: ode_eval_dag jacobian_eval_dag EvalDag
+// mmtorust-exports: linear_model_frames LinearModelFrame
 
 use super::*;
 use metamodelica::Ref;
@@ -14,8 +15,10 @@ use std::collections::{BTreeMap, HashMap, HashSet};
 mod dae_mode_groups;
 mod equation_dependencies;
 mod eval_dag;
+mod linear_model;
 pub use dae_mode_groups::{DaeModeGroup, dae_mode_groups};
 pub use eval_dag::{EvalDag, jacobian_eval_dag, ode_eval_dag};
+pub use linear_model::{LinearModelFrame, linear_model_frames};
 
 pub fn crefStrNoUnderscore(cr: Ref<DAE::ComponentRef>) -> Result<ArcStr> {
     let mut names = Names::new(false, false);
