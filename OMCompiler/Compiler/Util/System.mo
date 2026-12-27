@@ -486,17 +486,15 @@ public function subDirectories
   external "C" outStringLst=System_subDirectories(inString);
 end subDirectories;
 
-public function moFiles
-  input String inString;
-  output list<String> outStringLst;
-  external "C" outStringLst=System_moFiles(inString);
-end moFiles;
-
-public function mocFiles
-  input String inString;
-  output list<String> outStringLst;
-  external "C" outStringLst=System_mocFiles(inString);
-end mocFiles;
+public function classFiles
+  "The files of a directory with the given extension, without the extension and
+   without package.ext, and the subdirectories."
+  input String dir;
+  input String ext;
+  output list<String> classes;
+  output list<String> subDirs;
+  external "C" System_classFiles(dir, ext, classes, subDirs);
+end classFiles;
 
 public function time
   output Real outReal;

@@ -58,6 +58,7 @@ impl Seek for Reader {
 pub struct DirEntry {
     pub name: String,
     pub is_dir: bool,
+    pub is_link: bool,
 }
 
 pub fn read(path: &str) -> io::Result<Vec<u8>> {
@@ -281,16 +282,21 @@ pub fn read_dir(dir: &str) -> io::Result<Vec<DirEntry>> {
     if IN_MEMORY {
         Ok(crate::list_dir(dir)
             .into_iter()
-            .map(|(name, is_dir)| DirEntry { name, is_dir })
+            .map(|(name, is_dir)| DirEntry {
+                name,
+                is_dir,
+                is_link: false,
+            })
             .collect())
     } else {
         let mut out = Vec::new();
         for entry in std::fs::read_dir(dir)? {
             let entry = entry?;
-            let is_dir = entry.file_type().map(|t| t.is_dir()).unwrap_or(false);
+            let file_type = entry.file_type().ok();
             out.push(DirEntry {
                 name: entry.file_name().to_string_lossy().into_owned(),
-                is_dir,
+                is_dir: file_type.is_some_and(|t| t.is_dir()),
+                is_link: file_type.is_some_and(|t| t.is_symlink()),
             });
         }
         Ok(out)

@@ -844,13 +844,6 @@ algorithm
   outIsPrime := true;
 end nextPrime_isPrime;
 
-public function removeLast3Char
-  input String str;
-  output String outStr;
-algorithm
-  outStr := substring(str,1,stringLength(str)-3);
-end removeLast3Char;
-
 public function removeLast4Char
   input String str;
   output String outStr;
