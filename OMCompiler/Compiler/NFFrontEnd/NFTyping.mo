@@ -136,7 +136,7 @@ algorithm
   next_context := InstContext.set(context, NFInstContext.CLASS);
   typeClassType(cls, NFBinding.EMPTY_BINDING, next_context, cls);
   typeComponents(cls, next_context);
-  checkStreamConnectorClass(cls);
+  checkConnectorClass(cls);
   execStat("NFTyping.typeComponents");
   typeBindings(cls, next_context);
   execStat("NFTyping.typeBindings");
@@ -405,18 +405,9 @@ algorithm
     return;
   end if;
 
-  // Modelica 3.2 section 9.3.1:
-  // For each non-partial connector class the number of flow variables shall
-  // be equal to the number of variables that are neither parameter, constant,
-  // input, output, stream nor flow.
-  if pots <> flows and not Flags.isConfigFlagSet(Flags.ALLOW_NON_STANDARD_MODELICA, "unbalancedModel") then
-    if Flags.getConfigBool(Flags.WARN_NON_STANDARD_MODELICA) then
-      Error.addNonStandardWarning("unbalancedModel", Error.UNBALANCED_CONNECTOR,
-        {InstNode.name(component), String(pots), String(flows)}, InstNode.info(component));
-    else
-      Error.addStrictMessage(Error.UNBALANCED_CONNECTOR,
-        {InstNode.name(component), String(pots), String(flows)}, InstNode.info(component));
-    end if;
+  // A protected component of a connector class without flow variables is legal.
+  if not (flows == 0 and streams == 0 and InstNode.isProtected(component)) then
+    checkConnectorBalance(component, pots, flows);
   end if;
 
   // Modelica 3.2 section 15.1:
@@ -428,36 +419,63 @@ algorithm
   end if;
 end checkConnectorTypeBalance;
 
-function checkStreamConnectorClass
-  "A stream connector must have exactly one flow variable, MLS 3.7 section
-   15.1. Connector components are checked in checkConnectorTypeBalance, this
-   checks a connector that is itself the class being instantiated."
+function checkConnectorBalance
+  "For each non-partial connector class the number of flow variables shall be
+   equal to the number of variables that are neither parameter, constant, input,
+   output, stream nor flow, MLS 3.7 section 9.3.1."
+  input InstNode node;
+  input Integer pots;
+  input Integer flows;
+algorithm
+  if pots <> flows and not Flags.isConfigFlagSet(Flags.ALLOW_NON_STANDARD_MODELICA, "unbalancedModel") then
+    if Flags.getConfigBool(Flags.WARN_NON_STANDARD_MODELICA) then
+      Error.addNonStandardWarning("unbalancedModel", Error.UNBALANCED_CONNECTOR,
+        {InstNode.name(node), String(pots), String(flows)}, InstNode.info(node));
+    else
+      Error.addStrictMessage(Error.UNBALANCED_CONNECTOR,
+        {InstNode.name(node), String(pots), String(flows)}, InstNode.info(node));
+    end if;
+  end if;
+end checkConnectorBalance;
+
+function checkConnectorClass
+  "Checks the variables of a connector that is itself the class being
+   instantiated. Connector components are checked in checkConnectorTypeBalance."
   input InstNode cls;
 protected
   Class c = InstNode.getClass(cls);
-  Integer flows = 0, streams = 0;
-  ConnectorType.Type cty;
+  Integer pots = 0, flows = 0, streams = 0, p, f, s;
+  Boolean known_size = true, known;
 algorithm
-  if not Restriction.isConnector(Class.restriction(c)) then
+  if not Restriction.isConnector(Class.restriction(c)) or Class.isBuiltin(c) then
     return;
   end if;
 
   for comp in ClassTree.enumerateComponents(Class.classTree(c)) loop
-    cty := Component.connectorType(InstNode.component(comp));
-
-    if ConnectorType.isFlow(cty) then
-      flows := flows + 1;
-    elseif ConnectorType.isStream(cty) then
-      streams := streams + 1;
-    end if;
+    (p, f, s, known) := Component.countConnectorVars(InstNode.component(comp), false);
+    pots := pots + p;
+    flows := flows + f;
+    streams := streams + s;
+    known_size := known_size and known;
   end for;
 
+  if not known_size then
+    return;
+  end if;
+
+  // A stream connector must have exactly one scalar flow variable, MLS 3.7
+  // section 15.1.
   if streams > 0 and flows <> 1 then
     Error.addSourceMessage(Error.MISMATCHED_FLOW_IN_STREAM_CONNECTOR,
       {InstNode.name(cls), String(flows)}, InstNode.info(cls));
     fail();
   end if;
-end checkStreamConnectorClass;
+
+  if flows > 0 and not InstNode.isPartial(cls) and
+     Restriction.isNonexpandableConnector(Class.restriction(c)) then
+    checkConnectorBalance(cls, pots, flows);
+  end if;
+end checkConnectorClass;
 
 function checkBlockConnector
   "Checks that all variables in a public connector component of a block are
