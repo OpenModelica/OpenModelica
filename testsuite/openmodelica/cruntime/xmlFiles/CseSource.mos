@@ -1,0 +1,35 @@
+// name: CseSource
+// keywords: info.json, common subexpression, source
+// status: correct
+// suite: cSources
+// cflags: -d=infoXmlOperations
+// teardown_command: rm -rf CseSource_* CseSource.c CseSource.o CseSource.makefile CseSource.log CseSource.libs
+//
+// The equation $cse1 = f(x) comes from the equation with the first call.
+//
+
+loadString("model CseSource
+  function f
+    input Real x;
+    output Real y;
+  algorithm
+    y := x^3 + x;
+    annotation(Inline = false);
+  end f;
+  Real x(start = 1);
+  Real y;
+equation
+  f(x) = time + 1;
+  y = 2*f(x) + x;
+end CseSource;"); getErrorString();
+translateModel(CseSource); getErrorString();
+regexBool(readFile("CseSource_info.json"), "CseSource.f.x. - .cse1[^}]*lineStart..12,"); getErrorString();
+
+// Result:
+// true
+// ""
+// true
+// ""
+// true
+// ""
+// endResult
