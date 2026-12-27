@@ -10,6 +10,7 @@ FmuContainerReferenceInvalid.mos \
 FmuFileNamePrefixDash.mos \
 Fmi2ImportIndependent.mos \
 Fmi2NoVariables.mos \
+FmuOutputs.mos \
 FmuSparseSolvers.mos \
 FmuLibraryDependency.mos \
 FmuLinkLibraries.mos \

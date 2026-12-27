@@ -11590,7 +11590,7 @@ algorithm
     derivatives := fmiUnknownsOf(inModelInfo.vars.derivativeVars, allUnknowns);
 
     // get output pattern
-    varsA := List.filterOnTrue(inModelInfo.vars.algVars, isOutputSimVar);
+    varsA := List.filterOnTrue(listAppend(inModelInfo.vars.algVars, inModelInfo.vars.discreteAlgVars), isOutputSimVar);
     varsB := List.filterOnTrue(inModelInfo.vars.intAlgVars, isOutputSimVar); // check for outputs in intAlgVar
     varsC := List.filterOnTrue(inModelInfo.vars.boolAlgVars, isOutputSimVar); // check for outputs in boolAlgVar
     varsD := List.filterOnTrue(inModelInfo.vars.stringAlgVars, isOutputSimVar); // check for outputs in stringAlgVars
@@ -11677,7 +11677,7 @@ else
     // create empty derivatives dependencies
     derivatives := fmiUnknownsWithoutDependencies(getScalarVars(inModelInfo.vars.derivativeVars));
 
-    varsA := List.filterOnTrue(inModelInfo.vars.algVars, isOutputSimVar);
+    varsA := List.filterOnTrue(listAppend(inModelInfo.vars.algVars, inModelInfo.vars.discreteAlgVars), isOutputSimVar);
     varsB := List.filterOnTrue(inModelInfo.vars.intAlgVars, isOutputSimVar);
     varsC := List.filterOnTrue(inModelInfo.vars.boolAlgVars, isOutputSimVar);
     varsD := List.filterOnTrue(inModelInfo.vars.stringAlgVars, isOutputSimVar);
