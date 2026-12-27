@@ -73,6 +73,7 @@ protected import MetaModelica.Dangerous;
 protected import System;
 protected import Types;
 protected import UnorderedMap;
+protected import UnorderedSet;
 protected import Util;
 protected import Values;
 protected import ValuesUtil;
@@ -1081,7 +1082,7 @@ algorithm
     case DAE.CALL(path=Absyn.IDENT("max"),expLst={DAE.ARRAY(array=es)},attr=DAE.CALL_ATTR(ty=tp))
       algorithm
         i1 := listLength(es);
-        es := List.union(es,{});
+        es := uniqueExps(es);
         i2 := listLength(es);
         if i1 == i2
         then
@@ -1100,7 +1101,7 @@ algorithm
     case DAE.CALL(path=Absyn.IDENT("min"),expLst={DAE.ARRAY(array=es)},attr=DAE.CALL_ATTR(ty=tp))
       algorithm
         i1 := listLength(es);
-        es := List.union(es,{});
+        es := uniqueExps(es);
         i2 := listLength(es);
         if i1 == i2
         then
@@ -5669,6 +5670,7 @@ algorithm
     case DAE.REDUCTION(reductionInfo = DAE.REDUCTIONINFO(path = path, foldName=foldName, resultName=resultName, foldExp=foldExp, exprType = ty, defaultValue = defaultValue), expr = expr, iterators = {DAE.REDUCTIONITER(id = iter_name, guardExp = NONE(), exp = range)})
       algorithm
         values := Expression.getArrayOrRangeContents(range);
+        true := canExpandReduction(path, expr, iter_name, values);
         // TODO: Use foldExp
         //ty = Types.unliftArray(ty);
         ety := Types.simplifyType(ty);
@@ -5708,6 +5710,35 @@ algorithm
 
   end matchcontinue;
 end simplifyReduction;
+
+protected function canExpandReduction
+  "min and max stay loops, except for one or two elements and constants"
+  input Absyn.Path path;
+  input DAE.Exp expr;
+  input String iterator;
+  input list<DAE.Exp> values;
+  output Boolean b;
+algorithm
+  b := match path
+    local
+      String name;
+    case Absyn.IDENT(name) guard name == "min" or name == "max"
+      then listLength(values) < 3 or not Expression.expHasCrefName(expr, "time") and
+        List.all(Expression.getAllCrefs(expr), function isIterator(name = iterator));
+    else true;
+  end match;
+end canExpandReduction;
+
+protected function isIterator
+  input DAE.ComponentRef cref;
+  input String name;
+  output Boolean b;
+algorithm
+  b := match cref
+    case DAE.CREF_IDENT(subscriptLst = {}) then cref.ident == name;
+    else false;
+  end match;
+end isIterator;
 
 protected function replaceIteratorWithExp
   input DAE.Exp iterExp;
@@ -5950,6 +5981,15 @@ algorithm
   end match;
 end selectedOperator;
 
+protected function uniqueExps
+  input list<DAE.Exp> exps;
+  output list<DAE.Exp> outExps;
+protected
+  UnorderedSet<DAE.Exp> set = UnorderedSet.new(ExpressionBasics.hashExp, ExpressionBasics.expEqual, listLength(exps));
+algorithm
+  outExps := list(e for e guard UnorderedSet.add(e, set) in exps);
+end uniqueExps;
+
 protected function simplifyReductionFoldPhase
   input Absyn.Path path;
   input Option<DAE.Exp> optFoldExp;
@@ -6006,9 +6046,25 @@ algorithm
 
   end match;
   if checkForSimplifications then
-    (exp,true) := simplify1(exp);
+    exp := simplify1(exp);
+    // the loop is simpler than an array with all its elements
+    true := listLength(minMaxElements(exp)) < listLength(inExps);
   end if;
 end simplifyReductionFoldPhase;
+
+protected function minMaxElements
+  input DAE.Exp exp;
+  output list<DAE.Exp> exps;
+algorithm
+  exps := match exp
+    local
+      String name;
+    case DAE.CALL(path = Absyn.IDENT(name), expLst = {DAE.ARRAY(array = exps)})
+      guard name == "min" or name == "max"
+      then exps;
+    else {};
+  end match;
+end minMaxElements;
 
 protected function simplifyReductionFoldPhase2
   input list<DAE.Exp> inExps;

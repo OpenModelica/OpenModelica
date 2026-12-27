@@ -1447,9 +1447,8 @@ fn spatial_functions(sim_code: &SimCode::SimCode, prefix: &str, state: &State) -
 /// `storeDelayedExpression(data, threadData, index, e, delay, delayMax)` for
 /// each `delay(...)`.
 fn store_delayed(sim_code: &SimCode::SimCode, prefix: &str, state: &State) -> Option<Work> {
-    let delayed = super::aux_fns::delayed_exps(sim_code).ok()?;
     let mut ctx = FnCtx::new_native(state.sim.clone());
-    in_return_block(&mut ctx, |ctx| ctx.emit_store_delayed(&delayed).ok())?;
+    in_return_block(&mut ctx, |ctx| ctx.emit_store_delayed(&sim_code.delayedExps).ok())?;
     ctx.emit(I::I32Const(0));
     let (locals, ops) = ctx.finish_native();
     Some(Work::Function(Job {
