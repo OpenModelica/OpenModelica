@@ -59,6 +59,7 @@ DeleteConnection.mos \
 deleteEquation1.mos \
 DialogAnnotation.mos \
 duplicateNames.mos \
+EmptyArrayArgument.mos \
 EncryptedPkg.mos \
 ErrorMessageFileName.mos \
 evaluateProbe1.mos \

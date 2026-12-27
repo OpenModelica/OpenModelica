@@ -1445,9 +1445,8 @@ partial function fmuArguments
   input String version = "2.0" "FMU version, 2.0 or 3.0.";
   input String fmuType = "me" "FMU type, me (model exchange), cs (co-simulation), me_cs (both model exchange and co-simulation)";
   input String fileNamePrefix = "<default>" "fileNamePrefix. <default> = \"className\"";
-  input String platforms[:] = {"static"} "The list of platforms to generate code for.
-                                          \"dynamic\"=current platform, dynamically link the runtime.
-                                          \"static\"=current platform, statically link everything.
+  input String platforms[:] = {"static"} "The list of platforms to generate code for. {} gives an FMU with only the source code.
+                                          \"native\"=current platform. \"static\" and \"dynamic\" are other names for it.
                                           \"<cpu>-<vendor>-<os>\", host tripple, e.g. \"x86_64-linux-gnu\" or \"x86_64-w64-mingw32\".
                                           \"<cpu>-<vendor>-<os> docker run ghcr.io/openmodelica/crossbuild:v1.28.0\" host triple with OpenModelica supplied Docker image, e.g. \"x86_64-linux-gnu docker run ghcr.io/openmodelica/crossbuild:v1.28.0\".
                                           \"<cpu>-<vendor>-<os> docker run <image>\" host triple with Docker image, e.g. \"x86_64-linux-gnu docker run --pull=never multiarch/crossbuild\"";

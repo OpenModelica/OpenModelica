@@ -1466,6 +1466,7 @@ uniontype Function
   function matchArgs
     input Function func;
     input output list<TypedArg> args;
+    input InstContext.Type context;
     input SourceInfo info;
     input Boolean vectorize = true;
           output FunctionMatchKind funcMatchKind = EXACT_MATCH;
@@ -1483,6 +1484,7 @@ uniontype Function
     list<Dimension> vect_dims = {};
     Boolean matched;
     list<Integer> vectorized_args = {};
+    Boolean allow_empty_array = InstContext.inScripting(context) and not InstContext.inFunction(context);
   algorithm
     for arg in args loop
       TypedArg.TYPED_ARG(value = arg_exp, ty = arg_ty, var = arg_var) := arg;
@@ -1502,6 +1504,13 @@ uniontype Function
 
       // Check if the type of the argument and the input parameter matches exactly.
       input_ty := Component.getType(comp);
+
+      // {} is not valid in Modelica, but a script can use it for an array input.
+      if allow_empty_array and Expression.isEmptyArray(arg_exp) and Type.isUnknown(Type.arrayElementType(arg_ty)) then
+        arg_ty := Type.setArrayElementType(arg_ty, Type.arrayElementType(input_ty));
+        arg_exp := Expression.makeEmptyArray(arg_ty);
+      end if;
+
       (arg_exp, ty, mk) := TypeCheck.matchTypes(arg_ty, input_ty, arg_exp, NFTypeCheck.ALLOW_UNKNOWN);
       matched := TypeCheck.isValidArgumentMatch(mk);
 
@@ -1620,7 +1629,7 @@ uniontype Function
     (out_args, slot_matched) := fillArgs(args, named_args, func, context, info, callPrefix);
 
     if slot_matched then
-      (out_args, matchKind) := matchArgs(func, out_args, info, vectorize);
+      (out_args, matchKind) := matchArgs(func, out_args, context, info, vectorize);
     end if;
   end matchFunction;
 
