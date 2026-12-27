@@ -380,9 +380,9 @@ algorithm
         alg := listReverseInPlace(sections.algorithms);
         ialg := listReverseInPlace(sections.initialAlgorithms);
       then
-        FlatModel.FLAT_MODEL(classPath, restr, is_partial, vars, eql, ieql, alg, ialg, {}, {}, src);
+        FlatModel.FLAT_MODEL(classPath, restr, is_partial, vars, eql, ieql, alg, ialg, {}, {}, src, 0);
 
-      else FlatModel.FLAT_MODEL(classPath, restr, is_partial, vars, {}, {}, {}, {}, {}, {}, src);
+      else FlatModel.FLAT_MODEL(classPath, restr, is_partial, vars, {}, {}, {}, {}, {}, {}, src, 0);
   end match;
 
   // get inputs and outputs for algorithms now that types are computed
@@ -2717,7 +2717,7 @@ algorithm
   // - evaluate the Connections.* operators
   // - generate the equations to replace the broken connects
   // - return the broken connects + the equations
-  if  System.getHasOverconstrainedConnectors() then
+  if System.getHasOverconstrainedConnectors() or Flags.getConfigBool(Flags.CHECK_MODEL) then
     (flatModel, broken) := NFOCConnectionGraph.handleOverconstrainedConnections(flatModel, conns,
       function isDeletedCref(deletedVars = deletedVars));
   end if;
@@ -2733,7 +2733,7 @@ algorithm
   (conn_eql, connectedLocalIOs, unhandled_stream_sets) := ConnectEquations.generateEquations(csets_array, vars);
 
   // append the equalityConstraint call equations for the broken connects
-  if System.getHasOverconstrainedConnectors() then
+  if not listEmpty(broken) then
     ec_eql := List.flatten(list(e.brokenEquations for e in broken));
     flatModel.equations := listAppend(ec_eql, flatModel.equations);
   end if;
@@ -3039,7 +3039,7 @@ algorithm
   if System.getHasOverconstrainedConnectors() and Flags.getConfigBool(Flags.RESIZABLE_ARRAYS) then
     (flatModel, symbolic_oc) := ResizableConnections.resolveOverconstrained(flatModel);
   end if;
-  if System.getHasOverconstrainedConnectors() and not symbolic_oc then
+  if (System.getHasOverconstrainedConnectors() or Flags.getConfigBool(Flags.CHECK_MODEL)) and not symbolic_oc then
     // the graph needs the single connections, roots and branches: unroll the
     // for loops of a copy of the equations for it
     unrolled_eql := unrollForGraph(flatModel.equations);

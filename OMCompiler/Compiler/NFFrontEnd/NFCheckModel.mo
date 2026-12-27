@@ -63,7 +63,7 @@ function checkModel
   output Expression equations;
   output Expression simpleEquations;
 protected
-  Integer vars = 0, eqs = 0, simple_eqs = 0;
+  Integer vars = 0, eqs = flatModel.outsideEquations, simple_eqs = 0;
   list<Expression> var_exps = {}, eq_exps = {}, simple_eqs_exps = {};
 algorithm
   for v in flatModel.variables loop

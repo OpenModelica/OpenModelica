@@ -29,6 +29,7 @@ CheckModel6.mos \
 CheckModel7.mos \
 CheckModelExtObj1.mos \
 CheckModelNonexistentClass1.mos \
+CheckModelOverdetermined.mos \
 CheckModelPartial1.mos \
 CheckModelPartial2.mos \
 CheckModelPartial3.mos \

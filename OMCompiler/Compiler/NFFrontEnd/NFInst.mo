@@ -582,7 +582,7 @@ algorithm
   end for;
 
   flatModel := FlatModel.FLAT_MODEL(Absyn.Path.IDENT(InstNode.name(funcNode)), InstNode.restriction(funcNode),
-    InstNode.isPartial(funcNode), {}, {}, {}, {}, {}, {}, {}, ElementSource.createElementSource(InstNode.info(funcNode)));
+    InstNode.isPartial(funcNode), {}, {}, {}, {}, {}, {}, {}, ElementSource.createElementSource(InstNode.info(funcNode)), 0);
 end instantiateRootFunction;
 
 function instantiate
