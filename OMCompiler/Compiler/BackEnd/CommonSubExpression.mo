@@ -57,6 +57,7 @@ import BaseHashTable;
 import ComponentReference;
 import ComponentReferenceBasics;
 import DAEUtil;
+import Differentiate;
 import ExpandableArray;
 import Expression;
 protected import ExpressionBasics;
@@ -2195,8 +2196,10 @@ algorithm
       varExp1 := BackendVariable.varExp(var1);
       varExp2 := BackendVariable.varExp(var2);
       BackendDAE.EQUATION(exp=lhs, scalar=rhs1) := eq1;
+      true := hasOneSolution(lhs, rhs1, varExp1, vars);
       (rhs1, _) := ExpressionSolve.solve(lhs, rhs1, varExp1);
       BackendDAE.EQUATION(exp=lhs, scalar=rhs2) := eq2;
+      true := hasOneSolution(lhs, rhs2, varExp2, vars);
       (rhs2, _) := ExpressionSolve.solve(lhs, rhs2, varExp2);
       true := ExpressionBasics.expEqual(rhs1, rhs2);
          //print("rhs1 " +ExpressionBasics.printExpStr(rhs1)+"\n");
@@ -2230,6 +2233,7 @@ algorithm
     list<Integer> varIdcs1, varIdcs2, sharedVarIdcs, eqIdcs;
     list<Integer> loop1;
     list<list<Integer>> loops;
+    Boolean b;
     BackendDAE.Equation eq1, eq2;
     BackendDAE.Var var1, var2;
     DAE.Exp varExp1, varExp2, lhs, rhs1, rhs2;
@@ -2259,10 +2263,12 @@ algorithm
           varExp1 := BackendVariable.varExp(var1);
           varExp2 := BackendVariable.varExp(var2);
           BackendDAE.EQUATION(exp=lhs, scalar=rhs1) := eq1;
+          b := hasOneSolution(lhs, rhs1, varExp1, vars);
           (rhs1, _) := ExpressionSolve.solve(lhs, rhs1, varExp1);
           BackendDAE.EQUATION(exp=lhs, scalar=rhs2) := eq2;
+          b := b and hasOneSolution(lhs, rhs2, varExp2, vars);
           (rhs2, _) := ExpressionSolve.solve(lhs, rhs2, varExp2);
-          if ExpressionBasics.expEqual(rhs1, rhs2) then
+          if b and ExpressionBasics.expEqual(rhs1, rhs2) then
                //print("rhs1 " +ExpressionBasics.printExpStr(rhs1)+"\n");
                //print("rhs2 " +ExpressionBasics.printExpStr(rhs2)+"\n");
                //print("is equal\n");
@@ -2307,6 +2313,7 @@ algorithm
       DAE.Exp varExp_remain, varExp_alias, lhs1,rhs1,lhs2,rhs2,varExp,exp;
       DAE.ComponentRef cref;
       list<BackendDAE.Equation> eqLst;
+      Boolean oneSolution;
   case({}, syst as BackendDAE.EQSYSTEM())
     algorithm
     then (BackendDAEUtil.clearEqSyst(syst));
@@ -2364,17 +2371,18 @@ case (SHORTCUT_CSE(eqIdcs={eqIdx1, eqIdx2}, sharedVar=sharedVar)::rest, syst as 
       true := hasAlgebraicOperationsOnly(lhs2);
       true := hasAlgebraicOperationsOnly(rhs2);
 
+      oneSolution := hasOneSolution(lhs1, rhs1, varExp, vars) and hasOneSolution(lhs2, rhs2, varExp, vars);
       (rhs1, _) := ExpressionSolve.solve(lhs1, rhs1, varExp);
       (lhs1, _) := ExpressionSolve.solve(lhs2, rhs2, varExp);
 
-      (_,lhs1,rhs1) := cancelExpressions(lhs1,rhs1);
+      (lhs1,rhs1) := cancelExpressions(lhs1,rhs1,vars);
       lhs1 := ExpressionSimplify.simplify(lhs1);
       rhs1 := ExpressionSimplify.simplify(rhs1);
       n := listLength(Expression.getAllCrefs(Expression.expSub(lhs1,rhs1)));
         //print("n1 "+intString(n1)+"\n");
         //print("n2 "+intString(n2)+"\n");
 
-      if n <= 2 then
+      if oneSolution and n <= 2 then
           //print("FROM "+BackendDump.equationString(eq1)+"\n");
           //print("AND  "+BackendDump.equationString(eq2)+"\n");
         eqNew := BackendDAE.EQUATION(lhs1,rhs1,DAE.emptyElementSource,BackendDAE.EQ_ATTR_DEFAULT_DYNAMIC);
@@ -2389,6 +2397,38 @@ case (SHORTCUT_CSE(eqIdcs={eqIdx1, eqIdx2}, sharedVar=sharedVar)::rest, syst as 
   end match;
 end commonSubExpressionUpdate;
 
+
+protected function hasOneSolution
+  "Whether the equation is linear in the variable, and the coefficient does not
+   depend on other unknowns. x*(y - 1) = 0 has other solutions than y = 1."
+  input DAE.Exp lhs;
+  input DAE.Exp rhs;
+  input DAE.Exp varExp;
+  input BackendDAE.Variables vars;
+  output Boolean b;
+protected
+  DAE.Exp residual, coefficient;
+  Real exponent;
+algorithm
+  residual := if Expression.isZero(lhs) then rhs elseif Expression.isZero(rhs) then lhs else Expression.expSub(lhs, rhs);
+  // c*f^n = 0 has the solution of f = 0
+  residual := match list(f for f guard hasUnknowns(f, vars) in Expression.factors(residual))
+    case {DAE.BINARY(exp1 = coefficient, operator = DAE.POW(), exp2 = DAE.RCONST(exponent))} guard exponent > 0.0 then coefficient;
+    else residual;
+  end match;
+  try
+    coefficient := Differentiate.differentiateExpSolve(residual, Expression.expCref(varExp), NONE());
+    b := not hasUnknowns(ExpressionSimplify.simplify(coefficient), vars);
+  else
+    b := false;
+  end try;
+end hasOneSolution;
+
+protected function hasUnknowns
+  input DAE.Exp exp;
+  input BackendDAE.Variables vars;
+  output Boolean b = List.any(Expression.getAllCrefs(exp), function BackendVariable.existsVar(inVariables = vars, skipDiscrete = false));
+end hasUnknowns;
 
 protected function hasAlgebraicOperationsOnly"checks if the expression contains algebraic operations only. (no realtions, ifs, etc.)
 author:Waurich TUD 05-2016"
@@ -2418,31 +2458,23 @@ algorithm
 end hasAlgebraicOperationsOnly;
 
 
-protected function cancelExpressions"checks if factors on each side of an equation can be cancelled
-author: Waurich TUD 2016-05"
-  input DAE.Exp e1In;//lhs
-  input DAE.Exp e2In;//rhs
-  output Boolean canceled = false;
-  output DAE.Exp e1Out = e1In;
-  output DAE.Exp e2Out = e2In;
+protected function cancelExpressions
+  "Cancels a factor that both sides of an equation have. A factor that is an unknown
+   stays, because it can be zero: -x = x has the solution x = 0."
+  input output DAE.Exp lhs;
+  input output DAE.Exp rhs;
+  input BackendDAE.Variables vars;
 protected
-  list<DAE.Exp> topLevelFactors1, topLevelFactors2;
+  list<DAE.Exp> factors;
+  DAE.Exp factor;
 algorithm
-  topLevelFactors1 := getTopLevelFactors(e1In,{});
-    //print("topLevelFactors1 "+ExpressionDump.printExpListStr(topLevelFactors1)+"\n");
-  topLevelFactors2 := getTopLevelFactors(e2In,{});
-    //print("topLevelFactors2 "+ExpressionDump.printExpListStr(topLevelFactors2)+"\n");
-  if not listEmpty(topLevelFactors1) and not listEmpty(topLevelFactors1) then
-    topLevelFactors1 := List.intersectionOnTrue(topLevelFactors1,topLevelFactors2,ExpressionBasics.expEqual);
-    if listLength(topLevelFactors1) == 1 then
-      e1Out := Expression.expDiv(e1In,listHead(topLevelFactors1));
-      e1Out := ExpressionSimplify.simplify(e1Out);
-      e2Out := Expression.expDiv(e2In,listHead(topLevelFactors2));
-      e2Out := ExpressionSimplify.simplify(e2Out);
-          //print("e1Out "+ExpressionDump.printExpListStr({e1Out})+"\n");
-          //print("e2Out "+ExpressionDump.printExpListStr({e2Out})+"\n");
-      canceled := true;
-    end if;
+  factors := List.intersectionOnTrue(getTopLevelFactors(lhs, {}), getTopLevelFactors(rhs, {}), ExpressionBasics.expEqual);
+  factors := list(f for f guard not BackendVariable.existsVar(Expression.expCref(f), vars, false) in factors);
+
+  if List.hasOneElement(factors) then
+    factor := listHead(factors);
+    lhs := ExpressionSimplify.simplify(Expression.expDiv(lhs, factor));
+    rhs := ExpressionSimplify.simplify(Expression.expDiv(rhs, factor));
   end if;
 end cancelExpressions;
 
