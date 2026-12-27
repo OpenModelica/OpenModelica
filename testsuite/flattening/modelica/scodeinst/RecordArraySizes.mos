@@ -1,0 +1,60 @@
+// name: RecordArraySizes
+// keywords: record, array, dimensions
+// status: correct
+//
+// The array members of all elements of a record array must have the same size.
+//
+
+loadString("
+package RecordArraySizes
+  record R
+    Real x[:];
+  end R;
+
+  model Short
+    parameter R r[:] = {R({1, 2, 3}), R({1, 2})};
+  end Short;
+
+  model Long
+    parameter R r[:] = {R({1, 2}), R({1, 2, 3})};
+  end Long;
+
+  model Variable
+    R r[2] = {R({time, 2}), R({1, 2, 3})};
+  end Variable;
+
+  model Good
+    parameter R r[:] = {R({1, 2, 3}), R({4, 5, 6})};
+    Real y = r[2].x[3]*time;
+  end Good;
+end RecordArraySizes;
+"); getErrorString();
+instantiateModel(RecordArraySizes.Short); getErrorString();
+instantiateModel(RecordArraySizes.Long); getErrorString();
+instantiateModel(RecordArraySizes.Variable); getErrorString();
+instantiateModel(RecordArraySizes.Good); getErrorString();
+
+// Result:
+// true
+// ""
+// ""
+// "[<interactive>:4:5-4:14:writable] Error: Array dimension mismatch, expression {1.0, 2.0} has type Real[2], expected array dimensions [3].
+// "
+// ""
+// "[<interactive>:4:5-4:14:writable] Error: Array dimension mismatch, expression {1.0, 2.0, 3.0} has type Real[3], expected array dimensions [2].
+// "
+// ""
+// "[<interactive>:4:5-4:14:writable] Error: Array dimension mismatch, expression {1.0, 2.0, 3.0} has type Real[3], expected array dimensions [2].
+// "
+// "class RecordArraySizes.Good
+//   parameter Real r[1].x[1] = 1.0;
+//   parameter Real r[1].x[2] = 2.0;
+//   parameter Real r[1].x[3] = 3.0;
+//   parameter Real r[2].x[1] = 4.0;
+//   parameter Real r[2].x[2] = 5.0;
+//   parameter Real r[2].x[3] = 6.0;
+//   Real y = r[2].x[3] * time;
+// end RecordArraySizes.Good;
+// "
+// ""
+// endResult

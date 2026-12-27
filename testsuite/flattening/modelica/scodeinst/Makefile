@@ -1071,6 +1071,7 @@ RangeTypeError2.mo \
 RangeTypeError3.mo \
 RealRangeBinding1.mo \
 RealRangeBinding2.mo \
+RecordArraySizes.mos \
 RecordBinding1.mo \
 RecordBinding2.mo \
 RecordBinding3.mo \
