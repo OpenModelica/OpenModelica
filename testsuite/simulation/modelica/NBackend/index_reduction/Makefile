@@ -5,6 +5,7 @@ tupleIntegerOutputDerivative.mos \
 derivativeDummyState.mos \
 noDerivativeAux.mos \
 basic_IR.mos\
+constrainedArrayEnds.mos\
 overdeterminedIndexReduction.mos\
 static_IR.mos\
 static_index_3.mos\
