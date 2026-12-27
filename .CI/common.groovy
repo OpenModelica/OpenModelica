@@ -118,16 +118,32 @@ String buildDepsImage(String name) {
   return "docker.openmodelica.org/build-deps:${name}-2.0.1"
 }
 
+// The tags move, so each stage pulls. The registry does not always answer; the
+// image that the node has is good enough then.
+void pullImage(String image) {
+  sh label: "docker pull ${image}", script: """
+    for wait in 10 30 60 120; do
+      docker pull -q ${image} && exit 0
+      sleep \$wait
+    done
+    docker image inspect -f 'Using the image of the node: {{.Id}} {{.Created}}' ${image}
+  """
+}
+
+// Not an `agent { docker }`: its pull does not retry.
+void insideImage(String image, String args, Closure body) {
+  pullImage(image)
+  docker.image(image).inside(args) {
+    body()
+  }
+}
+
 // Not an `agent { docker { args } }`: those args are evaluated before a node is
 // allocated, so the limit could not depend on the node's RAM or CPU count.
 void insideTestImage(String image, String extraArgs, Closure body) {
-  def img = docker.image(image)
-  img.pull()
   // OpenBLAS picks its kernel from the CPU of the node; a singular matrix
   // gives other results with AVX512 (dynamicTearing3, TSP_FourFlows7).
-  img.inside("${memoryLimitArgs()} -e OPENBLAS_CORETYPE=Haswell ${extraArgs}") {
-    body()
-  }
+  insideImage(image, "${memoryLimitArgs()} -e OPENBLAS_CORETYPE=Haswell ${extraArgs}", body)
 }
 
 void partest(partition=1,partitionmodulo=1,cache=true,extraArgs='') {
