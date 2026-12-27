@@ -1646,7 +1646,9 @@ protected
   UnorderedMap<Absyn.Path, NFFunction.Function> funcMap;
   Boolean dumpValidFlatModelicaNF;
   String flatString = "", NFFlatString = "";
-  Boolean restart;
+  Boolean restart, evaluateZero;
+  list<String> evaluated;
+  list<ErrorTypes.TotalMessage> messages;
 
 algorithm
   // BUILD_MODEL starts only once the translation is through, so clear it too:
@@ -1706,57 +1708,73 @@ algorithm
   // old backend
   else
     // The frontend runs again if the backend asks to evaluate parameters that
-    // make a coefficient it solved an equation with zero.
+    // make a coefficient it solved an equation with zero. If the model has no
+    // solution then, it runs a last time without the evaluation.
     setGlobalRoot(Global.structuralParameters, {});
     ErrorExt.setCheckpoint(getInstanceName());
     try
       restart := true;
+      evaluateZero := true;
       while restart loop
-        // calculate stuff that we need to create SimCode data structure
-        System.realtimeTick(ClockIndexes.RT_CLOCK_FRONTEND);
-        ExecStat.execStatReset();
-        (funcs, odae, NFFlatString) := CevalScriptBackend.runFrontEnd(className, false, dumpValidFlatModelicaNF);
-        ExecStat.execStat("FrontEnd");
-        SOME(dae) := odae;
+        try
+          // calculate stuff that we need to create SimCode data structure
+          System.realtimeTick(ClockIndexes.RT_CLOCK_FRONTEND);
+          ExecStat.execStatReset();
+          (funcs, odae, NFFlatString) := CevalScriptBackend.runFrontEnd(className, false, dumpValidFlatModelicaNF);
+          ExecStat.execStat("FrontEnd");
+          SOME(dae) := odae;
 
-        if dumpValidFlatModelicaNF then
-          flatString := NFFlatString;
-        elseif not runSilent then
-          flatString := DAEDump.dumpStr(dae, funcs);
-        end if;
+          if dumpValidFlatModelicaNF then
+            flatString := NFFlatString;
+          elseif not runSilent then
+            flatString := DAEDump.dumpStr(dae, funcs);
+          end if;
 
 
-        if Flags.isSet(Flags.SERIALIZED_SIZE) then
-          allRoots := {};
-          for i in 1:300 loop
-            try
-              allRoots := getGlobalRoot(i)::allRoots;
+          if Flags.isSet(Flags.SERIALIZED_SIZE) then
+            allRoots := {};
+            for i in 1:300 loop
+              try
+                allRoots := getGlobalRoot(i)::allRoots;
+              else
+              end try;
+            end for;
+            serializeNotify(allRoots, "All local+global roots (1:300)");
+            serializeNotify(dae, "FrontEnd DAE");
+            serializeNotify(funcs, "Function tree");
+            serializeNotify((SymbolTable.get(),dae,funcs), "Symbol Table, DAE, Function tree");
+            ExecStat.execStat("Serialize FrontEnd");
+          end if;
+
+          timeFrontend := System.realtimeTock(ClockIndexes.RT_CLOCK_FRONTEND);
+          if runBackend then
+            if useDAEMode then
+              (outLibs, outFileDir, resultValues) := translateModelCallBackendOBDAEMode(funcs, dae, className, inFileNamePrefix, inSimSettingsOpt, args, kind);
+              restart := false;
             else
-            end try;
-          end for;
-          serializeNotify(allRoots, "All local+global roots (1:300)");
-          serializeNotify(dae, "FrontEnd DAE");
-          serializeNotify(funcs, "Function tree");
-          serializeNotify((SymbolTable.get(),dae,funcs), "Symbol Table, DAE, Function tree");
-          ExecStat.execStat("Serialize FrontEnd");
-        end if;
-
-        timeFrontend := System.realtimeTock(ClockIndexes.RT_CLOCK_FRONTEND);
-        if runBackend then
-          if useDAEMode then
-            (outLibs, outFileDir, resultValues) := translateModelCallBackendOBDAEMode(funcs, dae, className, inFileNamePrefix, inSimSettingsOpt, args, kind);
-            restart := false;
+              (outLibs, outFileDir, resultValues, restart) := translateModelCallBackendOB(kind, funcs, dae, className, inFileNamePrefix, inSimSettingsOpt, args, evaluateZero);
+            end if;
           else
-            (outLibs, outFileDir, resultValues, restart) := translateModelCallBackendOB(kind, funcs, dae, className, inFileNamePrefix, inSimSettingsOpt, args);
+            restart := false;
+          end if;
+          if restart then
+            ErrorExt.rollBack(getInstanceName());
+            ErrorExt.setCheckpoint(getInstanceName());
           end if;
         else
-          restart := false;
-        end if;
-
-        if restart then
+          evaluated := getGlobalRoot(Global.structuralParameters);
+          messages := ErrorExt.getCheckpointMessages();
+          if listEmpty(evaluated) or not evaluateZero or List.any(messages, isAssertionMessage) then
+            Error.addTotalMessages(messages);
+            fail();
+          end if;
+          evaluateZero := false;
+          setGlobalRoot(Global.structuralParameters, {});
           ErrorExt.rollBack(getInstanceName());
           ErrorExt.setCheckpoint(getInstanceName());
-        end if;
+          Error.addCompilerWarning("The equations have no solution if the parameters " + stringDelimitList(listReverse(evaluated), ", ")
+            + " are evaluated, although an equation is solved by dividing by zero otherwise. Thus the parameters are not evaluated.");
+        end try;
       end while;
     else
       ErrorExt.delCheckpoint(getInstanceName());
@@ -1870,6 +1888,7 @@ protected function translateModelCallBackendOB
   input String inFileNamePrefix;
   input Option<SimCode.SimulationSettings> inSimSettingsOpt;
   input Absyn.FunctionArgs args = Absyn.emptyFunctionArgs "labels for remove terms";
+  input Boolean evaluateZero = true "false if the model has no solution with the parameters evaluated";
   output list<String> outLibs;
   output String outFileDir;
   output list<tuple<String, Values.Value>> resultValues;
@@ -1929,7 +1948,12 @@ algorithm
       else
         (dlow, initDAE, initDAE_lambda0, removedInitialEquationLst) := BackendDAEPipeline.getSolvedSystem(dlow,inFileNamePrefix,strPreOptModules=strPreOptModules);
       end if;
-      restart := listLength(getGlobalRoot(Global.structuralParameters)) > numStructuralParameters;
+      if evaluateZero then
+        restart := listLength(getGlobalRoot(Global.structuralParameters)) > numStructuralParameters;
+      else
+        dlow := removeParameterAsserts(dlow);
+        initDAE := removeParameterAsserts(initDAE);
+      end if;
 
       // generate derivatives
       if (isFMI2) and not restart and not Flags.isSet(Flags.FMI20_DEPENDENCIES) then
@@ -1976,6 +2000,20 @@ algorithm
                   ("timeSimCode", Values.REAL(timeSimCode)),
                   ("timeBackend", Values.REAL(timeBackend))};
 end translateModelCallBackendOB;
+
+protected function isAssertionMessage
+  input ErrorTypes.TotalMessage message;
+  output Boolean b = message.msg.id == Error.ASSERT_CONSTANT_FALSE_ERROR.id;
+end isAssertionMessage;
+
+protected function removeParameterAsserts
+  input output BackendDAE.BackendDAE dae;
+protected
+  BackendDAE.Shared shared = dae.shared;
+algorithm
+  shared.parameterAsserts := {};
+  dae := BackendDAE.DAE(dae.eqs, shared);
+end removeParameterAsserts;
 
 public function translateModelCallBackendOBDAEMode
 " Entry point to translate a Modelica model for simulation in DAE mode
