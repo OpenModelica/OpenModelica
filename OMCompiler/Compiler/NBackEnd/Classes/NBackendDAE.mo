@@ -2067,7 +2067,7 @@ protected
         FEquation.Equation elem;
         list<FEquation.Equation> rest;
       case elem::rest then lowerWhenBranchBody(condition, rest, lowerWhenBranchStatement(elem, condition, stmts));
-      else stmts;
+      else listReverse(stmts);
     end match;
   end lowerWhenBranchBody;
 
