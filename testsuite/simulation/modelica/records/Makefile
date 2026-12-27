@@ -12,6 +12,7 @@ RecordCoercion1.mos \
 RecordConstantInComponentArray.mos \
 RecordConstructor1.mos \
 RecordNested1.mos \
+RecordNestedFunction.mos \
 RecordStructs.mos \
 RecordWhen1.mos \
 TestComplexSum1.mos \

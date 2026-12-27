@@ -550,7 +550,7 @@ protected
   list<Connector> conns;
 algorithm
   conns := Connector.split(conn);
-  conns := List.mapFlat(conns, Connector.scalarizePrefix);
+  conns := listReverse(List.mapFlatReverse(conns, Connector.scalarizePrefix));
   crefs := list(getOverconstrainedCref(c.name) for c
     guard not isDeleted(c.name) and isOverconstrainedCref(c.name) in conns);
   crefs := List.uniqueOnTrue(crefs, ComponentRef.isEqual);
