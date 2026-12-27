@@ -4740,6 +4740,13 @@ algorithm
       algorithm
         // b := FlagsUtil.disableDebug(Flags.EXEC_STAT);
         crefSimVarHT := SimCodeCodegenUtil.createCrefToSimVarHT(inModelInfo);
+        if Flags.getConfigBool(Flags.GENERATE_SYMBOLIC_LINEARIZATION) then
+          // an output that is a state has the row of this state in C and D
+          for state in inModelInfo.vars.stateVars loop
+            cref := SymbolicJacobianUtil.stateOutputCref(state.name);
+            crefSimVarHT := BaseHashTable.add((cref, SimCodeUtilShared.replaceSimVarName(cref, state)), crefSimVarHT);
+          end for;
+        end if;
         // The jacobian code requires single systems;
         // I did not rewrite it to take advantage of any parallelism in the code
 
