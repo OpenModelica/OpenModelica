@@ -103,7 +103,7 @@ pub fn numberOfEventIndicators(simCode: Ref<SimCode::SimCode>) -> Result<i32> {
     event_indicators(&simCode)
 }
 
-/// buildDescription.xml of an FMI 3.0 FMU with C sources.
+/// buildDescription.xml of an FMU with C sources. FMI 2.0.4 uses the format of FMI 3.0.
 pub fn buildDescription(sc: &Ref<SimCode::SimCode>, source_files: &List<ArcStr>) -> Result<String> {
     let id = model_name_prefix(sc);
     let zlib = source_files.iter().any(|f| f == "ModelicaExternalC/ModelicaMatIO.c");
