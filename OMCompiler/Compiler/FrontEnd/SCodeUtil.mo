@@ -2506,6 +2506,22 @@ algorithm
   end match;
 end getConstrainingMod;
 
+function declarationComment
+  "The comment of a declaration. A comment after the constraining clause also
+   applies to the declaration (MLS 3.7, section 7.3.2.1)."
+  input output SCode.Comment cmt;
+  input SCode.Prefixes prefixes;
+algorithm
+  cmt := match prefixes.replaceablePrefix
+    local
+      SCode.Comment cc_cmt;
+    case SCode.REPLACEABLE(cc = SOME(SCode.CONSTRAINCLASS(comment = cc_cmt)))
+      then SCode.COMMENT(if isSome(cmt.annotation_) then cmt.annotation_ else cc_cmt.annotation_,
+                         if isSome(cmt.comment) then cmt.comment else cc_cmt.comment);
+    else cmt;
+  end match;
+end declarationComment;
+
 function isEmptyClassDef
   input SCode.ClassDef cdef;
   output Boolean isEmpty;
