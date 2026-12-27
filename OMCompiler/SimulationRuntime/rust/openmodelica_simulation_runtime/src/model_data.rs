@@ -526,7 +526,7 @@ pub fn mk_scon_persist(s: &str) -> *mut c_void {
 /// C's `doOverride`: `-override` / `-overrideFile` rewrite the `start` attribute
 /// of every quantity the XML marks `isValueChangeable`, before anything reads it.
 /// The walk is in C's order, so the log lines and warnings come out in it too.
-pub fn do_override(xml: &mut InitXml, flags: &openmodelica_sim_meta::simflags::SimFlags) {
+pub fn do_override(xml: &mut InitXml, flags: &openmodelica_sim_meta::simflags::SimFlags) -> Result<(), String> {
     use openmodelica_sim_meta::omclog;
     let raw = flags.override_raw.as_deref();
     let file = flags.override_file.as_ref();
@@ -538,7 +538,7 @@ pub fn do_override(xml: &mut InitXml, flags: &openmodelica_sim_meta::simflags::S
     }
     if raw.is_none() && file.is_none() {
         omclog::info(omclog::SOLVER, false, "NO override given on the command line.");
-        return;
+        return Ok(());
     }
     fn given(v: Option<&str>) -> &str {
         v.unwrap_or("[not given]")
@@ -649,7 +649,7 @@ pub fn do_override(xml: &mut InitXml, flags: &openmodelica_sim_meta::simflags::S
         let name = v.get("name").to_string();
         let Some(&k) = index.get(&name) else { continue };
         used[k] = true;
-        let value = map[k].1.clone();
+        let mut value = map[k].1.clone();
         if v.get("isValueChangeable") != "true" {
             omclog::warning!(
                 omclog::STDOUT,
@@ -659,6 +659,7 @@ pub fn do_override(xml: &mut InitXml, flags: &openmodelica_sim_meta::simflags::S
             continue;
         }
         omclog::info!(omclog::SOLVER, false, "override {name} = {value}");
+        value = override_number(v, &xml.enumerations, value)?;
         if warn_small && value.parse::<f64>().map(|x| x.abs() < 1e-6).unwrap_or(false) {
             omclog::warning!(
                 omclog::STDOUT,
@@ -678,6 +679,30 @@ pub fn do_override(xml: &mut InitXml, flags: &openmodelica_sim_meta::simflags::S
         }
     }
     omclog::info(omclog::SOLVER, false, "override done!");
+    Ok(())
+}
+
+/// The number of an `-override` value: the value itself, or the position of an
+/// enumeration literal, with or without the name of its type.
+fn override_number(v: &XmlVar, enumerations: &HashMap<String, Vec<String>>, value: String) -> Result<String, String> {
+    let base = v.var.base_type;
+    if v.var.has(init::ARRAY) || !matches!(base, init::REAL | init::INTEGER | init::ENUMERATION) {
+        return Ok(value);
+    }
+    if base == init::ENUMERATION
+        && let Some(literals) = enumerations.get(&v.var.declared_type)
+        && let Some(k) = literals.iter().position(|l| {
+            value
+                .strip_suffix(l.as_str())
+                .is_some_and(|q| q.is_empty() || q.ends_with('.'))
+        })
+    {
+        return Ok((k + 1).to_string());
+    }
+    if value.parse::<f64>().is_ok() || value == "true" || value == "false" {
+        return Ok(value);
+    }
+    Err(format!("Invalid value in override flag: {}={value}", v.var.name))
 }
 
 /// `readModelSizes`: the numbers of variables, events, systems, ... of the

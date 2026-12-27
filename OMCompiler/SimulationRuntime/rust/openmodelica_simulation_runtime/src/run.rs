@@ -256,7 +256,10 @@ pub extern "C" fn _main_initRuntimeAndSimulation(
         }
     };
     // Before any of the reads below look at a `start`.
-    simflags::with_flags(|f| model_data::do_override(&mut xml, f));
+    if let Err(e) = simflags::with_flags(|f| model_data::do_override(&mut xml, f)) {
+        omclog::error(omclog::STDOUT, false, &e);
+        return 1;
+    }
 
     model_data::read_sizes(&xml, md);
     model_data::read_experiment(&xml, si);
