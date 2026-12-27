@@ -1,0 +1,80 @@
+// name:     testQuotedNames
+// keywords: symbolic linearization, quoted identifier
+// status:   correct
+// teardown_command: rm -rf QuotedNames* linearized_model.mo output.log
+//
+// The names of the variables are part of a printf format.
+//
+
+setCommandLineOptions("--generateSymbolicLinearization"); getErrorString();
+loadString("
+model QuotedNames
+  Real '50%d'(start = 1, fixed = true);
+  input Real 'in%s';
+  output Real 'a\\'b %g';
+equation
+  der('50%d') = 2*'50%d' + 3*'in%s';
+  'a\\'b %g' = 4*'50%d';
+end QuotedNames;
+"); getErrorString();
+
+res := linearize(QuotedNames, stopTime = 0.0); getErrorString();
+readFile("linearized_model.mo");
+loadFile("linearized_model.mo"); getErrorString();
+checkModel(linearized_model); getErrorString();
+
+// Result:
+// true
+// ""
+// true
+// ""
+// record SimulationResult
+//     resultFile = "QuotedNames_res.mat",
+//     simulationOptions = "startTime = 0.0, stopTime = 0.0, numberOfIntervals = 500, tolerance = 1e-6, method = 'auto', fileNamePrefix = 'QuotedNames', options = '', outputFormat = 'mat', variableFilter = '.*', cflags = '', simflags = ''",
+//     messages = "LOG_STDOUT        | info    | Linearization will be performed at point of time: 0.000000
+// LOG_SUCCESS       | info    | The initialization finished successfully without homotopy method.
+// LOG_SUCCESS       | info    | The simulation finished successfully.
+// LOG_STDOUT        | info    | Linear model is created.
+// "
+// end SimulationResult;
+// ""
+// "model linearized_model \"QuotedNames\"
+//   parameter Integer n = 1 \"number of states\";
+//   parameter Integer m = 1 \"number of inputs\";
+//   parameter Integer p = 1 \"number of outputs\";
+//
+//   parameter Real x0[n] = {1};
+//   parameter Real u0[m] = {0};
+//
+//   parameter Real A[n, n] =
+// 	[2];
+//
+//   parameter Real B[n, m] =
+// 	[3];
+//
+//   parameter Real C[p, n] =
+// 	[4];
+//
+//   parameter Real D[p, m] =
+// 	[0];
+//
+//
+//   Real x[n](start=x0);
+//   input Real u[m](start=u0);
+//   output Real y[p];
+//
+//   Real 'x_\\'50%d\\'' = x[1];
+//   Real 'u_\\'in%s\\'' = u[1];
+//   Real 'y_\\'a\\\\\\'b %g\\'' = y[1];
+// equation
+//   der(x) = A * x + B * u;
+//   y = C * x + D * u;
+// end linearized_model;
+// "
+// true
+// ""
+// "Check of linearized_model completed successfully.
+// The model is globally balanced with 6 equation(s) and variable(s).
+// 4 of these are trivial equation(s)."
+// ""
+// endResult

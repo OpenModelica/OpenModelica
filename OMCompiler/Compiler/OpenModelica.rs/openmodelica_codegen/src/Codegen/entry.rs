@@ -9,7 +9,6 @@ use super::*;
 pub fn nativeEquations(
     simCode: metamodelica::Ref<SimCode::SimCode>,
     guid: ArcStr,
-    linearization: ArcStr,
     target: ArcStr,
 ) -> Result<List<ArcStr>> {
     #[cfg(all(feature = "native", not(target_arch = "wasm32")))]
@@ -19,7 +18,6 @@ pub fn nativeEquations(
             &simCode,
             &prefix,
             guid.as_str(),
-            linearization.as_str(),
             match target.as_str() {
                 "C.new" => native::Target::C,
                 "llvm" => native::Target::Llvm,
@@ -49,7 +47,7 @@ pub fn nativeEquations(
     }
     #[cfg(not(all(feature = "native", not(target_arch = "wasm32"))))]
     {
-        let _ = (simCode, guid, linearization);
+        let _ = (simCode, guid);
         let _ = openmodelica_util::Error::addCompilerError(ArcStr::from(format!(
             "--simCodeTarget={} is not available in this omc build.",
             target
@@ -64,19 +62,18 @@ pub fn nativeEquations(
 pub fn nativeFmu(
     simCode: metamodelica::Ref<SimCode::SimCode>,
     guid: ArcStr,
-    linearization: ArcStr,
     fmuType: ArcStr,
     fmuDir: ArcStr,
 ) -> Result<List<ArcStr>> {
     #[cfg(feature = "native")]
     {
-        let built = native_fmu_binaries(&simCode, &guid, &linearization, &fmuType, &fmuDir);
+        let built = native_fmu_binaries(&simCode, &guid, &fmuType, &fmuDir);
         super::fmu_link::clean_up();
         Ok(built?.into_iter().map(ArcStr::from).collect())
     }
     #[cfg(not(feature = "native"))]
     {
-        let _ = (simCode, guid, linearization, fmuType, fmuDir);
+        let _ = (simCode, guid, fmuType, fmuDir);
         Err("Codegen: not in this build")
     }
 }
@@ -85,7 +82,6 @@ pub fn nativeFmu(
 fn native_fmu_binaries(
     sim_code: &metamodelica::Ref<SimCode::SimCode>,
     guid: &str,
-    linearization: &str,
     fmu_type: &str,
     fmu_dir: &str,
 ) -> Result<Vec<String>> {
@@ -142,9 +138,7 @@ fn native_fmu_binaries(
         };
         let compiled = super::native_glue::with_fmu_type(fmu_type, || {
             c_layout::with_target(layouts, || {
-                super::machine::with_machine(machine, || {
-                    native::compile(sim_code, &prefix, guid, linearization, target)
-                })
+                super::machine::with_machine(machine, || native::compile(sim_code, &prefix, guid, target))
             })
         })?;
         let remove = || {
@@ -269,13 +263,8 @@ pub struct WasmModel {
     pub include_unit: Option<String>,
 }
 
-pub fn compile_wasm(
-    sim_code: &metamodelica::Ref<SimCode::SimCode>,
-    prefix: &str,
-    guid: &str,
-    linearization: &str,
-) -> Result<WasmModel> {
-    let model = native::compile(sim_code, prefix, guid, linearization, native::Target::Wasm)?;
+pub fn compile_wasm(sim_code: &metamodelica::Ref<SimCode::SimCode>, prefix: &str, guid: &str) -> Result<WasmModel> {
+    let model = native::compile(sim_code, prefix, guid, native::Target::Wasm)?;
     Ok(WasmModel {
         wasm: model.wasm.ok_or("Codegen: no module (internal error)")?,
         include_unit: model.include_unit,

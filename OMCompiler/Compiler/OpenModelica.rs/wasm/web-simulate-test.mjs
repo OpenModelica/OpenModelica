@@ -65,6 +65,14 @@ for (const [what, ok] of checks) {
   if (!ok) fail(`wrong value of ${what} at time 1`);
 }
 
+const lin = omc.omc_eval('linearize(WebSimulateTest, stopTime = 0.1)');
+const linear = omc.omc_eval('readFile("linearized_model.mo")');
+const a = Number(/A\[n, n\] =\n\t\[([^\]]*)\];/.exec(linear)?.[1]);
+if (!(Math.abs(a + 1) < 1e-6)) {
+  console.log(lin, linear);
+  fail('linearize');
+}
+
 // In slices, as the simulator page runs it.
 if (!omc.omc_sim_start('WebSimulateTest', 'WebSimulateTest_res.arrow', '-outputFormat=arrow')) fail('omc_sim_start');
 let status;

@@ -576,19 +576,6 @@ pub(crate) fn simulation_file_opt_header(w: &mut W, sc: &Ref<SimCode::SimCode>) 
     Ok(())
 }
 
-fn no_linear_model(w: &mut W, prefix: &str, msg: &str) -> Result<()> {
-    w.try_lines(["linear_model_frame", "linear_model_datarecovery_frame"], |w, name| {
-        wr!(w;
-            "const char *", symbol_name(prefix, name), "(void)\n"
-            "{\n"
-            "  errorStreamPrint(OMC_LOG_STDOUT, 0, \"", msg, "\");\n"
-            "  return \"\";\n"
-            "}"
-        );
-        Ok(())
-    })
-}
-
 pub(crate) fn simulation_file_lnz(w: &mut W, sc: &Ref<SimCode::SimCode>) -> Result<()> {
     wr!(w;
         "/* Linearization */\n",
@@ -599,33 +586,28 @@ pub(crate) fn simulation_file_lnz(w: &mut W, sc: &Ref<SimCode::SimCode>) -> Resu
         "\n"
     );
     let prefix = model_name_prefix(sc);
-    let info = &sc.modelInfo.varInfo;
-    let language = config_string(&Flags::LINEARIZATION_DUMP_LANGUAGE)?;
-    if language == "none" {
-        no_linear_model(
-            w,
-            &prefix,
-            "Linearization disabled. Use compiler flag `--linearizationDumpLanguage` to change target language.",
-        )?;
-    } else if config_int(&Flags::MAX_SIZE_LINEARIZATION)?
-        < info.numStateVars + info.numInVars + info.numOutVars + info.numAlgVars
-    {
-        no_linear_model(
-            w,
-            &prefix,
-            "System too big. Use compiler flag `--maxSizeLinearization` to change threshold.",
-        )?;
-    } else if config_bool(&Flags::DAE_MODE)? {
-        no_linear_model(w, &prefix, "Linearization not available with `--daeMode`.")?;
-    } else {
-        match &*language {
-            "modelica" => function_linear_model(w, &sc.modelInfo, &prefix)?,
-            "matlab" => function_linear_model_matlab(w, &sc.modelInfo, &prefix)?,
-            "julia" => function_linear_model_julia(w, &sc.modelInfo, &prefix)?,
-            "python" => function_linear_model_python(w, &sc.modelInfo, &prefix)?,
-            _ => wr!(w; error(&cat!("Unknown linearization language ", &language, "."))?),
-        }
-    }
+    let names = ["linear_model_frame", "linear_model_datarecovery_frame"];
+    w.try_lines(
+        names.into_iter().zip(U::linear_model_frames(sc, &prefix)?),
+        |w, (name, frame)| {
+            wr!(w; "const char *", symbol_name(&prefix, name), "(void)\n" "{\n");
+            match frame {
+                U::LinearModelFrame::Message(msg) => wr!(w;
+                    "  errorStreamPrint(OMC_LOG_STDOUT, 0, \"", msg, "\");\n"
+                    "  return \"\";\n"
+                ),
+                U::LinearModelFrame::Format(text) => {
+                    w.lit("  return");
+                    for line in text.split_inclusive('\n') {
+                        wr!(w; "\n" "    \"", System::escapedString(line.into(), true), "\"");
+                    }
+                    w.lit(";\n");
+                }
+            }
+            w.lit("}");
+            Ok(())
+        },
+    )?;
     wr!(w; SNL, "\n" "#if defined(__cplusplus)\n" "}\n" "#endif\n");
     Ok(())
 }
