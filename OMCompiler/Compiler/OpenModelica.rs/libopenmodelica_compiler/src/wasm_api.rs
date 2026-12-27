@@ -676,6 +676,10 @@ pub fn omc_sim_column(index: usize) -> Option<Vec<f64>> {
 #[wasm_bindgen]
 pub fn omc_eval(command: &str) -> String {
     LAST_PANIC.with(|p| *p.borrow_mut() = None);
+    // An alarm stops only the command in which it runs out.
+    if metamodelica::cancel::alarm_expired() {
+        metamodelica::cancel::set_alarm(0);
+    }
     match catch_unwind(AssertUnwindSafe(|| capi::eval(ArcStr::from(command)))) {
         Ok(Ok((_keep, reply))) => reply.to_string(),
         Ok(Err(e)) => format!("Error: {e}"),

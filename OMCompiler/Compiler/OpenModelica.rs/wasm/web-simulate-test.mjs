@@ -74,4 +74,12 @@ do {
 if (status !== 1) fail(`omc_sim_advance returned ${status}`);
 if (!omc.omc_sim_info()) fail('omc_sim_info has no result');
 omc.omc_sim_free();
+
+// The alarm stops the command in which it runs out, and omc continues.
+omc.omc_eval('alarm(100)');
+const left = Number(omc.omc_eval('alarm(1)'));
+if (!(left > 90 && left <= 100)) fail(`alarm returned ${left}`);
+const long = omc.omc_eval('simulate(WebSimulateTest, stopTime = 1e8, numberOfIntervals = 1000000, outputFormat = "empty")');
+if (!long.includes('the simulation was cancelled')) fail(`alarm: ${long}`);
+if (omc.omc_eval('1 + 1').trim() !== '2') fail('after the alarm');
 console.log('PASSED');

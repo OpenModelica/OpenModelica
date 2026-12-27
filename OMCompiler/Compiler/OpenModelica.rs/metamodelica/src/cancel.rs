@@ -12,6 +12,8 @@
 //! consistent (the caller must roll back partial state).
 
 use std::sync::Mutex;
+#[cfg(target_arch = "wasm32")]
+use std::sync::atomic::AtomicU64;
 use std::sync::atomic::{AtomicBool, AtomicI32, AtomicUsize, Ordering};
 
 // ── Phases (control block index 2; see HANDOFF-coi-consolidation.md) ──────────
@@ -74,13 +76,39 @@ pub fn set_pump_callback(f: Option<extern "C" fn()>) {
     PUMP.store(f.map_or(0, |f| f as usize), Ordering::Relaxed);
 }
 
+/// When the alarm of `System.alarm` runs out, in [`openmodelica_wasi::monotonic_nanos`];
+/// 0 without an alarm. wasm has no signals, so [`check_cancel`] compares the time.
+#[cfg(target_arch = "wasm32")]
+static ALARM: AtomicU64 = AtomicU64::new(0);
+
+/// wasm: cancel in `seconds`, or withdraw the alarm for 0. Returns the seconds left
+/// of the previous one, as alarm(2) does.
+#[cfg(target_arch = "wasm32")]
+pub fn set_alarm(seconds: u32) -> u32 {
+    const SECOND: u64 = 1_000_000_000;
+    let now = openmodelica_wasi::monotonic_nanos();
+    let next = if seconds == 0 {
+        0
+    } else {
+        now + u64::from(seconds) * SECOND
+    };
+    ALARM.swap(next, Ordering::Relaxed).saturating_sub(now).div_ceil(SECOND) as u32
+}
+
+/// wasm: whether the alarm has run out.
+#[cfg(target_arch = "wasm32")]
+pub fn alarm_expired() -> bool {
+    let alarm = ALARM.load(Ordering::Relaxed);
+    alarm != 0 && openmodelica_wasi::monotonic_nanos() >= alarm
+}
+
 /// True if cancellation has been requested. Cheap (a relaxed atomic load, or one
 /// injected poll on wasm) — safe to call once per coarse work unit. Also drives
 /// the host event pump (see [`PUMP`]) so an in-process GUI stays live; null (and
 /// so a no-op) unless a host registered one.
 pub fn check_cancel() -> bool {
     #[cfg(target_arch = "wasm32")]
-    if CANCEL_POLL.with(|c| c.get()).map(|f| f()).unwrap_or(false) {
+    if alarm_expired() || CANCEL_POLL.with(|c| c.get()).map(|f| f()).unwrap_or(false) {
         return true;
     }
     let p = PUMP.load(Ordering::Relaxed);
