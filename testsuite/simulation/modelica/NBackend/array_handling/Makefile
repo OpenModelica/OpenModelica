@@ -17,6 +17,7 @@ nestedForConnectRange.mos \
 sparsityMatrixResidual.mos \
 forNestedElseIf.mos \
 forSliceRowMajor.mos \
+range_step.mos \
 sliceRangeSparsity.mos \
 sparsityForArrayBody.mos \
 fillArrayConstructor.mos \

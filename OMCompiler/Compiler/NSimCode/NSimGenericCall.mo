@@ -351,11 +351,18 @@ public
             step      := Util.getOptionOrDefault(range.step, Expression.INTEGER(1));
             addOp     := Operator.makeAddCheckType(Expression.typeOf(range.start));
             mulOp     := Operator.makeMulCheckType(Expression.typeOf(range.start));
-            // build the size expression (stop-start)/step+1
-            size      := Expression.MULTARY({range.stop}, {range.start}, addOp);
-            size      := Expression.MULTARY({size}, {step}, mulOp);
-            size      := Expression.MULTARY({size, Expression.INTEGER(1)}, {}, addOp);
-            size      := SimplifyExp.simplify(size);
+            size      := match (range.start, step, range.stop)
+              local
+                Integer i1, i2, i3;
+              case (Expression.INTEGER(i1), Expression.INTEGER(i2), Expression.INTEGER(i3)) guard(i2 <> 0)
+              then Expression.INTEGER(intMax(intDiv(i3 - i1 + i2, i2), 0));
+              else algorithm
+                // build the size expression (stop-start)/step+1
+                size    := Expression.MULTARY({range.stop}, {range.start}, addOp);
+                size    := Expression.MULTARY({size}, {step}, mulOp);
+                size    := Expression.MULTARY({size, Expression.INTEGER(1)}, {}, addOp);
+              then SimplifyExp.simplify(size);
+            end match;
             sub_iter  := if isSome(map) then subIterators(Util.getOption(map)) else {};
           then SIM_ITERATOR_RANGE(name, range.start, step, range.stop, size, sub_iter) :: sim_iter;
 
