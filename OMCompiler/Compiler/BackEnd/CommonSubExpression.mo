@@ -1338,6 +1338,8 @@ algorithm
   outB := match inCall
     local
       Absyn.Path path;
+    // the calls can use the iterators
+    case DAE.REDUCTION() then true;
     case DAE.ASUB() then true;
     case DAE.CALL(path=Absyn.IDENT("$_round")) then true;
     case DAE.CALL(path=Absyn.IDENT("$getPart")) then true;
