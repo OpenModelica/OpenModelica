@@ -3154,7 +3154,9 @@ fmiXStatus internal_CompletedIntegratorStep(fmiXComponent c, const char *func, f
 
     holdAsserts(comp, 1);
     spatialDistributionNeedsHistory(comp->fmuData, TRUE);
-    if (comp->fmuData->modelData->nSpatialDistributions > 0)
+    /* functionAlgebraics uses the results of functionODE, and the importer might
+     * not have asked for the derivatives at this point. */
+    if (comp->_need_update || comp->fmuData->modelData->nSpatialDistributions > 0)
       comp->fmuData->callback->functionODE(comp->fmuData, threadData);
     evalDAEModeContinuous(comp);
     if (OMC_ERROR_RAISED()) goto completed_step_cleanup;
