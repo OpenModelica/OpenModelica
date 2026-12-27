@@ -2526,6 +2526,7 @@ fmiXStatus FMIX(GetFMUstate)(fmiXComponent c, fmiXFMUstate* FMUstate)
 
   INTERNAL_FMU_STATE* internal_state = (INTERNAL_FMU_STATE*) calloc(1, sizeof(INTERNAL_FMU_STATE));
   internal_state->mode = comp->state;
+  internal_state->eventInfo = comp->eventInfo;
   internal_state->simulationData = allocRingBuffer(SIZERINGBUFFER, sizeof(SIMULATION_DATA));
 
   DATA* fmudata = (DATA *) comp->fmuData;
@@ -2590,9 +2591,11 @@ fmiXStatus FMIX(GetFMUstate)(fmiXComponent c, fmiXFMUstate* FMUstate)
   //printRingBufferSimulationData(fmudata->simulationData, fmudata); // original ringBuffer data
   //printRingBufferSimulationData(internal_state->simulationData, fmudata); // copied ringBuffer data
 
-  internal_state->nHistory = delayStateWords(fmudata, NULL) + spatialDistributionStateWords(fmudata, NULL);
-  internal_state->history = (double*) calloc(internal_state->nHistory ? internal_state->nHistory : 1, sizeof(double));
-  spatialDistributionStateWords(fmudata, internal_state->history + delayStateWords(fmudata, internal_state->history));
+  internal_state->nHistory = delayStateWords(fmudata, NULL) + spatialDistributionStateWords(fmudata, NULL) + eventStateWords(fmudata, NULL);
+  internal_state->history = (double*) calloc(internal_state->nHistory, sizeof(double));
+  double *words = internal_state->history + delayStateWords(fmudata, internal_state->history);
+  words += spatialDistributionStateWords(fmudata, words);
+  eventStateWords(fmudata, words);
 
   /* release previous fmu state if existent */
   /* TODO: ideally, previous state's memory should be re-used instead of re-allocation */
@@ -2601,6 +2604,19 @@ fmiXStatus FMIX(GetFMUstate)(fmiXComponent c, fmiXFMUstate* FMUstate)
   // return the fmu state
   *FMUstate = (fmiXFMUstate) internal_state;
   return fmiXOK;
+}
+
+/* Returns the number of words or -1 if they do not fit to the model. */
+static long setHistory(DATA *data, const INTERNAL_FMU_STATE *state, int apply)
+{
+  long k = 0, n;
+
+  if ((n = setDelayStateWords(data, state->history, state->nHistory, apply)) < 0) return -1;
+  k += n;
+  if ((n = setSpatialDistributionStateWords(data, state->history + k, state->nHistory - k, apply)) < 0) return -1;
+  k += n;
+  if ((n = setEventStateWords(data, state->history + k, state->nHistory - k, apply)) < 0) return -1;
+  return k + n;
 }
 
 fmiXStatus FMIX(SetFMUstate)(fmiXComponent c, fmiXFMUstate FMUstate)
@@ -2653,13 +2669,11 @@ fmiXStatus FMIX(SetFMUstate)(fmiXComponent c, fmiXFMUstate FMUstate)
     omc_string_slots_store(fmudata->localData[i]->stringVars, sdata->stringVars, fmudata->modelData->nVariablesString);
   }
 
-  {
-    long k = setDelayStateWords(fmudata, internal_state->history, internal_state->nHistory, 1);
-    if (k < 0 || setSpatialDistributionStateWords(fmudata, internal_state->history + k, internal_state->nHistory - k, 1) < 0) {
-      status = fmiXError;
-      goto cleanup;
-    }
+  if (setHistory(fmudata, internal_state, 1) < 0) {
+    status = fmiXError;
+    goto cleanup;
   }
+  comp->eventInfo = internal_state->eventInfo;
 
   for (long i = 0; i < md->nParametersReal; i++) {
     if (!keep[OMC_SLOT(md->nVariablesReal + i, OMC_SLOT_REAL)]) fmudata->simulationInfo->realParameter[i] = internal_state->realParameter[i];
@@ -2775,7 +2789,7 @@ fmiXStatus FMIX(SerializedFMUstateSize)(fmiXComponent c, fmiXFMUstate FMUstate, 
   DATA *fmudata = (DATA *) comp->fmuData;
   INTERNAL_FMU_STATE *internal_state = (INTERNAL_FMU_STATE *) FMUstate;
 
-  size_t stateSize = sizeof(ModelState);
+  size_t stateSize = sizeof(ModelState) + sizeof(EventInfo);
 
   /* space for ringbuffer / simulation data contents */
   stateSize += ringBufferLength(internal_state->simulationData)    /* timeValue */
@@ -2833,6 +2847,8 @@ fmiXStatus FMIX(SerializeFMUstate)(fmiXComponent c, fmiXFMUstate FMUstate, fmiXB
   fmiXByte *currElement = serializedState;
   memcpy(currElement, &internal_state->mode, sizeof(ModelState));
   currElement += sizeof(ModelState);
+  memcpy(currElement, &internal_state->eventInfo, sizeof(EventInfo));
+  currElement += sizeof(EventInfo);
   for (int i = 0; i < ringBufferLength(internal_state->simulationData); i++) {
     SIMULATION_DATA *sdata =
                         (SIMULATION_DATA *)getRingData(internal_state->simulationData, i);
@@ -2886,6 +2902,7 @@ fmiXStatus FMIX(DeSerializeFMUstate)(fmiXComponent c, const fmiXByte serializedS
   internal_state->simulationData = allocRingBuffer(SIZERINGBUFFER, sizeof(SIMULATION_DATA));
 
   readStateBytes(&r, &internal_state->mode, sizeof(ModelState));
+  readStateBytes(&r, &internal_state->eventInfo, sizeof(EventInfo));
   if ((internal_state->mode & (internal_state->mode - 1)) || !(internal_state->mode & (FMU_STATE_ME_STATES | FMU_STATE_CS_STATES(comp))))
     r.ok = 0;
 
@@ -2912,7 +2929,6 @@ fmiXStatus FMIX(DeSerializeFMUstate)(fmiXComponent c, const fmiXByte serializedS
   readStateBytes(&r, internal_state->booleanParameter, sizeof(modelica_boolean) * md->nParametersBoolean);
   readStateStrings(&r, internal_state->stringParameter, md->nParametersString);
 
-  /* delay() and spatialDistribution() histories */
   readStateBytes(&r, &internal_state->nHistory, sizeof(size_t));
   if (internal_state->nHistory > r.left / sizeof(double)) {
     r.ok = 0;
@@ -2922,8 +2938,7 @@ fmiXStatus FMIX(DeSerializeFMUstate)(fmiXComponent c, const fmiXByte serializedS
   readStateBytes(&r, internal_state->history, internal_state->nHistory * sizeof(double));
 
   if (r.ok && r.left == 0) {
-    long k = setDelayStateWords(fmudata, internal_state->history, internal_state->nHistory, 0);
-    r.ok = k >= 0 && setSpatialDistributionStateWords(fmudata, internal_state->history + k, internal_state->nHistory - k, 0) == (long) (internal_state->nHistory - k);
+    r.ok = setHistory(fmudata, internal_state, 0) == (long) internal_state->nHistory;
   }
   if (!r.ok || r.left != 0) {
     freeInternalState(comp, internal_state);

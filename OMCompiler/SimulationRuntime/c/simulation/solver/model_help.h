@@ -134,6 +134,8 @@ void setStartToCurrentValues(DATA *data);
 
 void restoreOldValues(DATA *data);
 
+size_t eventStateWords(DATA *data, double *out);
+long setEventStateWords(DATA *data, const double *w, size_t len, int apply);
 void storePreValues(DATA *data);
 
 void updateRelationsPre(DATA *data);
