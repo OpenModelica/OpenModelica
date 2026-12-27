@@ -1180,6 +1180,7 @@ fmiXStatus internalEventUpdate(fmiXComponent c, EventInfo* eventInfo)
 
   comp->_step_event = 0;
   setThreadData(comp);
+  memcpy(comp->states, comp->fmuData->localData[0]->realVars, NUMBER_OF_STATES * sizeof(fmiXReal));
     /* As simulationUpdate does, hold a violated assert() over the event: the event
      * makes the point it was raised for obsolete. The window spans the whole
      * iteration the master drives, not one pass of it, so `_event_found` and
@@ -1267,6 +1268,14 @@ fmiXStatus internalEventUpdate(fmiXComponent c, EventInfo* eventInfo)
 
     if (syncRet != 0) {
       comp->_event_found = 1;
+    }
+
+    /* updateDiscreteSystem settles a reinit, so needToIterate does not show it */
+    for (i = 0; i < NUMBER_OF_STATES; i++) {
+      if (comp->states[i] != comp->fmuData->localData[0]->realVars[i]) {
+        eventInfo->valuesOfContinuousStatesChanged = fmiXTrue;
+        break;
+      }
     }
 
     if (checkForDiscreteChanges(comp->fmuData, comp->threadData) || comp->fmuData->simulationInfo->needToIterate || checkRelations(comp->fmuData) || syncRet==2 ) {
