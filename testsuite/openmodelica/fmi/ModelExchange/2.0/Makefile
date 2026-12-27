@@ -15,6 +15,7 @@ FmuLibraryDependency.mos \
 FmuLinkLibraries.mos \
 FmuUserCFlags.mos \
 FmuUserTab.mos \
+HigherDerivativeNames.mos \
 FmuStringInputs.mos \
 FmuValueAccess.mos \
 fmi2_import_initial_event.mos \

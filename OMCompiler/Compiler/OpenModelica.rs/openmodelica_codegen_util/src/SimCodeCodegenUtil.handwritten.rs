@@ -148,17 +148,35 @@ fn push_subscript(out: &mut String, subscript: &DAE::Subscript) -> Result<()> {
 }
 
 /// The name of a variable in modelDescription.xml: crefStrNoUnderscore with
-/// "_D_" for "$", XML-escaped.
+/// "_D_" for "$", XML-escaped, and der(x,2) for a second derivative.
 pub fn push_fmi_name(out: &mut String, cr: &DAE::ComponentRef) -> Result<()> {
     let start = out.len();
+    let (mut base, mut order) = (cr, 0);
+    while let DAE::ComponentRef::CREF_QUAL {
+        ident, componentRef, ..
+    } = base
+        && ident == "$DER"
+    {
+        base = componentRef;
+        order += 1;
+    }
+    let higher = order > 1;
+    if higher {
+        out.push_str("der(");
+    }
     let mut names = Names {
         out: std::mem::take(out),
         matlab_safe: false,
         xml: true,
     };
-    let res = names.cref(cr);
+    let res = names.cref(if higher { base } else { cr });
     *out = names.out;
     res?;
+    if higher {
+        out.push(',');
+        push_int(out, order);
+        out.push(')');
+    }
     if out.as_bytes()[start..].contains(&b'$') {
         let name = out[start..].replace('$', "_D_");
         out.truncate(start);
