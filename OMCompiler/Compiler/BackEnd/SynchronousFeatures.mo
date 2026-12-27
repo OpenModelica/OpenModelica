@@ -2404,25 +2404,25 @@ algorithm
       list<BackendDAE.Equation> falseEqs, listEqs;
       BackendDAE.Equation eq;
       SourceInfo info;
+      list<BackendDAE.WhenOperator> ops;
     case BackendDAE.EQUATION(scalar = e) then isClockExp(e);
     case BackendDAE.ARRAY_EQUATION(right = e) then isClockExp(e);
     case BackendDAE.FOR_EQUATION(body = eq) then isClockEquation(eq);
     case BackendDAE.SOLVED_EQUATION(exp = e) then isClockExp(e);
     case BackendDAE.RESIDUAL_EQUATION(exp = e) then isClockExp(e);
     case BackendDAE.ALGORITHM() then false;
-    case BackendDAE.WHEN_EQUATION(whenEquation=BackendDAE.WHEN_STMTS(whenStmtLst={BackendDAE.ASSIGN(right=e)}))
+    case BackendDAE.WHEN_EQUATION(whenEquation=BackendDAE.WHEN_STMTS(whenStmtLst=ops))
       algorithm
-        if isClockExp(e) then
-          DAE.SOURCE(info = info) := BackendEquation.equationSource(inEq);
-          Error.addSourceMessageAndFail(Error.INVALID_CLOCK_EQUATION, {}, info);
-        end if;
-      then false;
-    case BackendDAE.WHEN_EQUATION(whenEquation=BackendDAE.WHEN_STMTS(whenStmtLst={BackendDAE.REINIT(value=e)}))
-      algorithm
-        if isClockExp(e) then
-          DAE.SOURCE(info = info) := BackendEquation.equationSource(inEq);
-          Error.addSourceMessageAndFail(Error.INVALID_CLOCK_EQUATION, {}, info);
-        end if;
+        for op in ops loop
+          if (match op
+                case BackendDAE.ASSIGN() then isClockExp(op.right);
+                case BackendDAE.REINIT() then isClockExp(op.value);
+                else false;
+              end match) then
+            DAE.SOURCE(info = info) := BackendEquation.equationSource(inEq);
+            Error.addSourceMessageAndFail(Error.INVALID_CLOCK_EQUATION, {}, info);
+          end if;
+        end for;
       then false;
     case BackendDAE.COMPLEX_EQUATION(right = e) then isClockExp(e);
     case BackendDAE.IF_EQUATION(eqnstrue = trueEqs, eqnsfalse = falseEqs)

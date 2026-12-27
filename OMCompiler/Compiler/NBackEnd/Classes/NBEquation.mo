@@ -2826,6 +2826,18 @@ public
       end match;
     end isExternalObject;
 
+    // a when-equation with several assignments in the first branch
+    function isGroupedWhen extends checkEqn;
+    protected
+      Equation eqn = Pointer.access(eqn_ptr);
+    algorithm
+      b := match eqn
+        case WHEN_EQUATION()
+          then listLength(eqn.body.when_stmts) > 1 and List.all(eqn.body.when_stmts, WhenStatement.isAssign);
+        else false;
+      end match;
+    end isGroupedWhen;
+
     function isWhenEquation extends checkEqn;
     protected
       Equation eqn = Pointer.access(eqn_ptr);
@@ -4328,7 +4340,6 @@ public
     end size;
 
     function getType
-      "only works if properly split up"
       input WhenEquationBody body;
       output Type ty;
     algorithm
@@ -4338,6 +4349,9 @@ public
         case {stmt} then WhenStatement.getType(stmt);
         // allow multiple statements for no-return-value when statements
         case _ guard(List.all(list(WhenStatement.getType(st) for st in body.when_stmts), Type.isAny)) then Type.ANY();
+        // the assignments that belong to a tuple assignment in another branch
+        case _ guard(List.all(body.when_stmts, WhenStatement.isAssign))
+          then Type.TUPLE(list(WhenStatement.getType(st) for st in body.when_stmts), NONE());
         else algorithm
           Error.addMessage(Error.INTERNAL_ERROR,{getInstanceName() + " failed because of not properly split up when equation body: " + toString(body)});
         then fail();
@@ -4724,8 +4738,33 @@ public
           else ();
         end match;
       end for;
-      assigns := listReverse(assigns);
+      assigns := sortAssignments(listReverse(assigns));
     end getAssignments;
+
+    function sortAssignments
+      "Sorts the assignments of a branch, so that a variable is assigned before it is used."
+      input list<WhenStatement> stmts;
+      output list<WhenStatement> sorted = {};
+    protected
+      list<WhenStatement> ready, rest = stmts;
+      list<ComponentRef> unassigned;
+    algorithm
+      if listEmpty(stmts) or List.hasOneElement(stmts) then
+        sorted := stmts;
+        return;
+      end if;
+      while not listEmpty(rest) loop
+        unassigned := List.flatten(list(WhenStatement.assignedCrefs(stmt) for stmt in rest));
+        (ready, rest) := List.splitOnTrue(rest, function WhenStatement.usesNoneOf(crefs = unassigned));
+        if listEmpty(ready) then
+          Error.addMessage(Error.INTERNAL_ERROR, {getInstanceName()
+            + " failed because the equations of a branch of a when-equation depend on each other:\n"
+            + stringDelimitList(list(WhenStatement.toString(stmt, "  ") for stmt in rest), "\n")});
+          fail();
+        end if;
+        sorted := listAppend(sorted, ready);
+      end while;
+    end sortAssignments;
 
     function getFirstReinit
       "returns the first reinit in the list that reinitializes cref"
@@ -4880,6 +4919,62 @@ public
                       else 0;
       end match;
     end size;
+
+    function assignedCrefs
+      input WhenStatement stmt;
+      output list<ComponentRef> crefs;
+    algorithm
+      crefs := match stmt
+        case ASSIGN() then UnorderedSet.toList(Expression.extractCrefs(stmt.lhs));
+        else {};
+      end match;
+    end assignedCrefs;
+
+    function usesNoneOf
+      "True if the right side does not use the current value of one of the variables."
+      input WhenStatement stmt;
+      input list<ComponentRef> crefs;
+      output Boolean b;
+    protected
+      function removePre
+        input output Expression exp;
+      algorithm
+        exp := if Expression.isCallNamed(exp, "pre") then Expression.BOOLEAN(false) else exp;
+      end removePre;
+
+      function isLiteralElement
+        input ComponentRef cref;
+        output Boolean b = List.all(ComponentRef.subscriptsAllFlat(cref), Subscript.isLiteral);
+      end isLiteralElement;
+
+      function overlap
+        input ComponentRef cref1;
+        input ComponentRef cref2;
+        output Boolean b;
+      algorithm
+        b := if ComponentRef.isEqualStrip(cref1, cref2)
+          then ComponentRef.isEqual(cref1, cref2)
+            or not (ComponentRef.hasSubscripts(cref1) and ComponentRef.hasSubscripts(cref2))
+            or not (isLiteralElement(cref1) and isLiteralElement(cref2))
+          else ComponentRef.isPrefix(cref1, cref2) or ComponentRef.isPrefix(cref2, cref1);
+      end overlap;
+
+      function overlapsAny
+        input ComponentRef cref;
+        input list<ComponentRef> crefs;
+        output Boolean b = List.any(crefs, function overlap(cref2 = cref));
+      end overlapsAny;
+
+      Expression rhs;
+    algorithm
+      b := match stmt
+        case ASSIGN()
+          algorithm
+            rhs := Expression.map(stmt.rhs, removePre);
+          then not List.any(UnorderedSet.toList(Expression.extractCrefs(rhs)), function overlapsAny(crefs = crefs));
+        else true;
+      end match;
+    end usesNoneOf;
 
     function isAssign
       input WhenStatement stmt;

@@ -1,0 +1,164 @@
+// name:     ElseWhenGroups
+// keywords: when elsewhen tuple array record wildcard
+// status:   correct
+//
+// The branches of a when-equation assign the same variables, but in different groups.
+//
+
+loadString("package ElseWhenGroups
+  record R
+    Real u;
+    Real v;
+  end R;
+
+  function f
+    input Real t;
+    output Real a = t;
+    output Real b = 2*t;
+    output Real c[2] = {3*t, 4*t};
+    output R r = R(5*t, 6*t);
+  end f;
+
+  function g
+    input Real t;
+    output Real c[2] = {3*t, 4*t};
+  end g;
+
+  model Tuple
+    discrete Real a1, b1, a2, b2, a3, b3, a4, b4, c4[2], b5, b6, d6, e6, a7, b7, c7, d7;
+  equation
+    when sample(0, 0.5) then
+      (a1, b1) = f(time + 1);
+    elsewhen time > 0.7 then
+      b1 = 2*a1;
+      a1 = 7;
+    end when;
+    when sample(0, 0.5) then
+      a2 = 1;
+      b2 = 2;
+    elsewhen time > 0.7 then
+      (a2, b2) = f(time);
+    end when;
+    when sample(0, 0.5) then
+      (a3, b3) = f(time + 1);
+    elsewhen time > 0.7 then
+      (b3, a3) = f(time);
+    end when;
+    when sample(0, 0.5) then
+      (a4, b4, c4) = f(time + 1);
+    elsewhen time > 0.7 then
+      (a4, b4) = f(time);
+      c4 = {5, pre(c4[1])};
+    end when;
+    when sample(0, 0.5) then
+      (, b5) = f(time + 1);
+    elsewhen time > 0.7 then
+      b5 = 5;
+    end when;
+    // three branches, and the other variable e6 depends on the group
+    when sample(0, 0.5) then
+      (d6, b6) = f(time + 1);
+      e6 = 1;
+    elsewhen time > 0.7 then
+      e6 = b6;
+      (, b6) = f(time);
+      d6 = 4;
+    elsewhen time > 0.2 then
+      b6 = 5;
+      d6 = b6 + 1;
+      e6 = d6 + 1;
+    end when;
+    // the second branch joins the groups of the first one
+    when sample(0, 0.5) then
+      (a7, b7) = f(time + 1);
+      (c7, d7) = f(time);
+    elsewhen time > 0.7 then
+      (a7, c7) = f(time);
+      (b7, d7) = f(time + 1);
+    end when;
+  end Tuple;
+
+  model Array
+    discrete Real c1[2], c2[2], b3;
+    Real x3;
+    R r4;
+  equation
+    when sample(0, 0.5) then
+      c1 = g(time + 1);
+    elsewhen time > 0.7 then
+      c1[2] = 6;
+      c1[1] = c1[2] - 1;
+    end when;
+    when sample(0, 0.5) then
+      c2[1] = 1;
+      c2[2] = 2;
+    elsewhen time > 0.7 then
+      c2 = g(time);
+    end when;
+    when sample(0, 0.5) then
+      (, b3) = f(time + 1);
+    end when;
+    x3 = b3;
+    when sample(0, 0.5) then
+      (, , , r4) = f(time + 1);
+    elsewhen time > 0.7 then
+      r4 = R(5, 6);
+    end when;
+  end Array;
+end ElseWhenGroups;"); getErrorString();
+
+simulate(ElseWhenGroups.Tuple); getErrorString();
+{val(a1, 0.6), val(b1, 0.6), val(a1, 0.9), val(b1, 0.9)}; // 1.5, 3, 7, 14
+{val(a2, 0.6), val(b2, 0.6), val(a2, 0.9), val(b2, 0.9)}; // 1, 2, 0.7, 1.4
+{val(a3, 0.6), val(b3, 0.6), val(a3, 0.9), val(b3, 0.9)}; // 1.5, 3, 1.4, 0.7
+{val(a4, 0.6), val(b4, 0.6), val(c4[1], 0.6), val(c4[2], 0.6)}; // 1.5, 3, 4.5, 6
+{val(a4, 0.9), val(b4, 0.9), val(c4[1], 0.9), val(c4[2], 0.9)}; // 0.7, 1.4, 5, 4.5
+{val(b5, 0.6), val(b5, 0.9)}; // 3, 5
+{val(d6, 0.3), val(b6, 0.3), val(e6, 0.3)}; // 6, 5, 7
+{val(d6, 0.6), val(b6, 0.6), val(e6, 0.6)}; // 1.5, 3, 1
+{val(d6, 0.9), val(b6, 0.9), val(e6, 0.9)}; // 4, 1.4, 1.4
+{val(a7, 0.6), val(b7, 0.6), val(c7, 0.6), val(d7, 0.6)}; // 1.5, 3, 0.5, 1
+{val(a7, 0.9), val(b7, 0.9), val(c7, 0.9), val(d7, 0.9)}; // 0.7, 1.7, 1.4, 3.4
+
+simulate(ElseWhenGroups.Array); getErrorString();
+{val(c1[1], 0.6), val(c1[2], 0.6), val(c1[1], 0.9), val(c1[2], 0.9)}; // 4.5, 6, 5, 6
+{val(c2[1], 0.6), val(c2[2], 0.6), val(c2[1], 0.9), val(c2[2], 0.9)}; // 1, 2, 2.1, 2.8
+{val(x3, 0.3), val(x3, 0.9)}; // 2, 3
+{val(r4.u, 0.6), val(r4.v, 0.6), val(r4.u, 0.9), val(r4.v, 0.9)}; // 7.5, 9, 5, 6
+// Result:
+// true
+// ""
+// record SimulationResult
+//     resultFile = "ElseWhenGroups.Tuple_res.mat",
+//     simulationOptions = "startTime = 0.0, stopTime = 1.0, numberOfIntervals = 500, tolerance = 1e-6, method = 'auto', fileNamePrefix = 'ElseWhenGroups.Tuple', options = '', outputFormat = 'mat', variableFilter = '.*', cflags = '', simflags = ''",
+//     messages = "LOG_SUCCESS       | info    | The initialization finished successfully without homotopy method.
+// LOG_SUCCESS       | info    | The simulation finished successfully.
+// "
+// end SimulationResult;
+// "Warning: The initial conditions are not fully specified. For more information set -d=initialization. In OMEdit Tools->Options->Simulation->Show additional information from the initialization process, in OMNotebook call setCommandLineOptions(\"-d=initialization\").
+// "
+// {1.5, 3.0, 7.0, 14.0}
+// {1.0, 2.0, 0.7000000000000001, 1.4000000000000001}
+// {1.5, 3.0, 1.4000000000000001, 0.7000000000000001}
+// {1.5, 3.0, 4.5, 6.0}
+// {0.7000000000000001, 1.4000000000000001, 5.0, 4.5}
+// {3.0, 5.0}
+// {6.0, 5.0, 7.0}
+// {1.5, 3.0, 1.0}
+// {4.0, 1.4000000000000001, 1.4000000000000001}
+// {1.5, 3.0, 0.5, 1.0}
+// {0.7000000000000001, 1.7000000000000002, 1.4000000000000001, 3.4000000000000004}
+// record SimulationResult
+//     resultFile = "ElseWhenGroups.Array_res.mat",
+//     simulationOptions = "startTime = 0.0, stopTime = 1.0, numberOfIntervals = 500, tolerance = 1e-6, method = 'auto', fileNamePrefix = 'ElseWhenGroups.Array', options = '', outputFormat = 'mat', variableFilter = '.*', cflags = '', simflags = ''",
+//     messages = "LOG_SUCCESS       | info    | The initialization finished successfully without homotopy method.
+// LOG_SUCCESS       | info    | The simulation finished successfully.
+// "
+// end SimulationResult;
+// "Warning: The initial conditions are not fully specified. For more information set -d=initialization. In OMEdit Tools->Options->Simulation->Show additional information from the initialization process, in OMNotebook call setCommandLineOptions(\"-d=initialization\").
+// "
+// {4.5, 6.0, 5.0, 6.0}
+// {1.0, 2.0, 2.1, 2.8000000000000003}
+// {2.0, 3.0}
+// {7.5, 9.0, 5.0, 6.0}
+// endResult

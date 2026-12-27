@@ -22,6 +22,7 @@ cseOutsideNoEvent.mos \
 DelayZeroCrossing.mos \
 DiscreteInElseBranch.mos \
 derInWhenCondition.mos \
+ElseWhenGroups.mos \
 discreteRelations.mos \
 DiscreteSelfLoop.mos \
 EndAtStopTime.mos \
