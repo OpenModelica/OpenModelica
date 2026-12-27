@@ -20,6 +20,7 @@ CheckEventsCvode.mos \
 CvodeEventAtStart.mos \
 cseOutsideNoEvent.mos \
 DelayZeroCrossing.mos \
+DiscreteInElseBranch.mos \
 derInWhenCondition.mos \
 discreteRelations.mos \
 DiscreteSelfLoop.mos \
