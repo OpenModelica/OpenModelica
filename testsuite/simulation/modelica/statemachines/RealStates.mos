@@ -1,0 +1,75 @@
+// name: RealStates
+// keywords: state machine, outer output, Real
+// status: correct
+// teardown_command: rm -rf RealStates_* RealStates RealStates.exe RealStates.c RealStates.o RealStates.makefile RealStates.libs RealStates.log
+//
+// The states write Real variables of the model. They are clocked, so there is
+// no when-equation for them. Two state machines run in parallel.
+// Ticks at 0, 1, 2, ...: y = 9, 8, 7, 6, 5, 6, 7, 8, 7, 6; z[1] = 1, 2, 3, 4, 2, 0, 1; z[2] = z[1]/2.
+
+loadString("
+model RealStates
+  inner Real y(start = 10);
+  inner Real z[2](each start = 0);
+
+  block Down
+    outer output Real y;
+  equation
+    y = previous(y) - 1;
+  end Down;
+
+  block Up
+    outer output Real y;
+  equation
+    y = previous(y) + 1;
+  end Up;
+
+  block A
+    outer output Real z[2];
+  equation
+    z[1] = previous(z[1]) + 1;
+    z[2] = z[1]/2;
+  end A;
+
+  block B
+    outer output Real z[2];
+  equation
+    z[1] = previous(z[1]) - 2;
+    z[2] = z[1]/2;
+  end B;
+
+  Down down;
+  Up up;
+  A a;
+  B b;
+equation
+  initialState(down);
+  transition(down, up, y <= 5, immediate = false);
+  transition(up, down, y >= 8, immediate = false);
+  initialState(a);
+  transition(a, b, z[1] >= 4, immediate = false);
+  transition(b, a, z[1] <= 0, immediate = false);
+end RealStates;
+"); getErrorString();
+simulate(RealStates, stopTime = 10); getErrorString();
+{val(y, t) for t in {0.5, 4.5, 5.5, 8.5, 9.5}};
+{val(z[1], t) for t in {0.5, 3.5, 4.5, 5.5, 6.5}};
+{val(z[2], t) for t in {0.5, 3.5, 4.5, 5.5, 6.5}};
+
+// Result:
+// true
+// ""
+// record SimulationResult
+//     resultFile = "RealStates_res.mat",
+//     simulationOptions = "startTime = 0.0, stopTime = 10.0, numberOfIntervals = 500, tolerance = 1e-6, method = 'auto', fileNamePrefix = 'RealStates', options = '', outputFormat = 'mat', variableFilter = '.*', cflags = '', simflags = ''",
+//     messages = "LOG_STDOUT        | warning | Inferred clock, using default clock 'Clock(intervalCounter=1, resolution=1)'
+// LOG_STDOUT        | warning | Inferred clock, using default clock 'Clock(intervalCounter=1, resolution=1)'
+// LOG_SUCCESS       | info    | The initialization finished successfully without homotopy method.
+// LOG_SUCCESS       | info    | The simulation finished successfully.
+// "
+// end SimulationResult;
+// ""
+// {9.0, 5.0, 6.0, 7.0, 6.0}
+// {1.0, 4.0, 2.0, 0.0, 1.0}
+// {0.5, 2.0, 1.0, 0.0, 0.5}
+// endResult

@@ -7,6 +7,7 @@ SMMin.mos \
 TicksInState.mos \
 TimeInState.mos \
 MLS33_17_3_7NA.mos \
+RealStates.mos \
 DeadEnd.mos \
 ticket4271.mos \
 ConferenceTut1DeadEnd.mos \

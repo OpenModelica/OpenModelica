@@ -193,7 +193,7 @@ algorithm
   // Generate merge equations for outer variables written by state components
   // e.g.: i = if state1.active then state1.i else if state2.active then state2.i else previous(i)
   for outerVarCref in UnorderedMap.keyList(outerVarMap) loop
-    (smEqs, smVars) := generateMergeEquation(outerVarCref, outerVarMap, flatModel.variables, smEqs, smVars);
+    (smEqs, smVars) := generateMergeEquation(outerVarCref, outerVarMap, smEqs, smVars);
   end for;
 
   mergedVarMap := mergedInnerOuterVars(outerVarMap);
@@ -721,8 +721,11 @@ algorithm
       // Generate: state1.x = if state1.active then rhs else previous(state1.x)
       // Track in outerVarMap for merge equation generation
       perStateVarCref := ComponentRef.prefixCref(
-        InstNode.NAME_NODE(ComponentRef.firstName(lhsCref)), lhsTy, {}, stateCref);
-      perStateVar := makeVarWithStart(perStateVarCref, lhsTy, Variability.DISCRETE,
+        InstNode.NAME_NODE(ComponentRef.firstName(lhsCref)), ComponentRef.nodeType(lhsCref),
+        ComponentRef.getSubscripts(lhsCref), stateCref);
+      // A discrete Real variable must be assigned in a when-equation, a clocked one must not.
+      perStateVar := makeVarWithStart(perStateVarCref, lhsTy,
+        if Type.isReal(Type.arrayElementType(lhsTy)) then Variability.CONTINUOUS else Variability.DISCRETE,
         getDefaultStart(lhsTy));
       perStateVarExp := makeCrefExp(perStateVarCref, lhsTy);
       // state1.x = if state1.active then rhs else previous(state1.x)
@@ -1805,7 +1808,6 @@ function generateMergeEquation
    Result: x = if state1.active then state1.x else if state2.active then state2.x else previous(x)"
   input ComponentRef outerVarCref;
   input UnorderedMap<ComponentRef, list<tuple<ComponentRef, ComponentRef>>> outerVarMap;
-  input list<Variable> allVariables;
   input output list<Equation> accEqs;
   input output list<Variable> accVars;
 protected
@@ -1820,14 +1822,7 @@ algorithm
     return;
   end if;
 
-  // Determine type from the outer variable
-  ty := Type.INTEGER(); // default
-  for v in allVariables loop
-    if ComponentRef.isEqual(v.name, outerVarCref) then
-      ty := v.ty;
-      break;
-    end if;
-  end for;
+  ty := ComponentRef.getSubscriptedType(outerVarCref);
   outerVarExp := makeCrefExp(outerVarCref, ty);
 
   // Build merge rhs: if state1.active then state1.x else if state2.active then state2.x else previous(x)
