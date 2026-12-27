@@ -3198,7 +3198,7 @@ algorithm
 
       // differentiate algorithm statemeants
       //print("Function diff: statemeants");
-      (derbodyStmts, functions) := differentiateStatements(listReverse(bodyStmts), inDiffwrtCref, inputData, BackendDAE.DIFFERENTIATION_FUNCTION(), {}, functions, maxIter);
+      (derbodyStmts, functions) := differentiateStatements(bodyStmts, inDiffwrtCref, inputData, BackendDAE.DIFFERENTIATION_FUNCTION(), {}, functions, maxIter);
 
       if Flags.isSet(Flags.DEBUG_DIFFERENTIATION_VERBOSE) then
         funstring := DAEDump.ppStmtListStr(derbodyStmts, 0);

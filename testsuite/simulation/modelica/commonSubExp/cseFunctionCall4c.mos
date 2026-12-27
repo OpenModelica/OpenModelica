@@ -53,9 +53,9 @@ simulate(CSE.FunctionCallTest4); getErrorString();
 // 2: y.r1[2]:VARIABLE()  type: Real [3]
 // 3: y.r1[1]:VARIABLE()  type: Real [3]
 // 4: $cse2:VARIABLE(protected = true )  type: Real unreplaceable
-// 5: $cse1.r1[1]:VARIABLE(protected = true )  type: Real [3] unreplaceable
+// 5: $cse1.r1[3]:VARIABLE(protected = true )  type: Real [3] unreplaceable
 // 6: $cse1.r1[2]:VARIABLE(protected = true )  type: Real [3] unreplaceable
-// 7: $cse1.r1[3]:VARIABLE(protected = true )  type: Real [3] unreplaceable
+// 7: $cse1.r1[1]:VARIABLE(protected = true )  type: Real [3] unreplaceable
 //
 //
 // ########### Updated Equation List (simulation) (3, 7)
