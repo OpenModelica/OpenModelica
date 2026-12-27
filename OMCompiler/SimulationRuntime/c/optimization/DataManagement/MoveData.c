@@ -124,7 +124,9 @@ int pickUpModelData(DATA* data, threadData_t *threadData, SOLVER_INFO* solverInf
   optData->storeR = (modelica_boolean*)malloc(nRelations*sizeof(modelica_boolean));
   memcpy(optData->storeR, data->simulationInfo->storedRelations, nRelations*sizeof(modelica_boolean));
 
-  printSomeModelInfos(&optData->bounds, &optData->dim, data);
+  if (OMC_ACTIVE_STREAM(OMC_LOG_STDOUT)) {
+    printSomeModelInfos(&optData->bounds, &optData->dim, data);
+  }
 
   return 0;
 }

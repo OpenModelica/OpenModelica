@@ -62,6 +62,9 @@ fn print_line(s: &str) {
 
 /// A `LOG_SUCCESS` line, past any capture `omclog` has open.
 fn success(msg: &str) {
+    if !omclog::active(omclog::SUCCESS) {
+        return;
+    }
     if omclog::is_xml() {
         let element = omclog::xml_element(omclog::INFO, omclog::SUCCESS, false, msg, &[]);
         log_sink(omclog::SUCCESS, omclog::INFO, &element);

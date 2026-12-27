@@ -4,6 +4,7 @@ TEST = ../../../../rtest -v
 TESTFILES = \
 arrayVariables.mos \
 BR.mos \
+BRquiet.mos \
 BReqcon.mos \
 BRinitialGuess.mos\
 BRcon.mos \
