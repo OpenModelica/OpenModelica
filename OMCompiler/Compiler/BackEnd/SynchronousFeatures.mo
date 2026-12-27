@@ -1313,7 +1313,7 @@ protected
 algorithm
   name := inVar.varName;
   chars := stringListStringChar(ComponentReference.crefStr(name));
-  if intGt(listLength(chars),9) then
+  if intGt(listLength(chars),8) then
     (chars1,chars2) := List.split(chars,8);
     if stringEq(stringDelimitList(chars1,""), BackendDAE.WHENCLK_PRREFIX) then
       idxOut := intMax(idxIn, stringInt(stringDelimitList(chars2,"")));
