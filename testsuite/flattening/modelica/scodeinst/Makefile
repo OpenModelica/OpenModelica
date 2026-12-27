@@ -1159,6 +1159,8 @@ RedeclareMod10.mo \
 RedeclareMod11.mo \
 RedeclareMod12.mo \
 RedeclareMod13.mo \
+RedeclareMod14.mo \
+RedeclareMod15.mo \
 RedeclareNonReplaceable1.mo \
 redeclare10.mo \
 redeclare11.mo \
