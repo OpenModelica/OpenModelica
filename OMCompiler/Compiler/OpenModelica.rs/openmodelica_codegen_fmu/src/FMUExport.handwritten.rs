@@ -12,7 +12,7 @@ use openmodelica_codegen_util::SimCodeCodegenUtil as U;
 use openmodelica_frontend_types::{ClassInf, DAE};
 use openmodelica_simcode_types::{SimCode, SimCodeFunction, SimCodeVar};
 use openmodelica_text_writer::{TextWriter, push_int, write_file};
-use openmodelica_util::{Config, FMI, Flags, Settings, System, Util};
+use openmodelica_util::{Config, FMI, Flags, MMath, Settings, System, Util};
 use std::collections::HashMap;
 use std::format;
 
@@ -1576,10 +1576,11 @@ fn rational_sub_clocks(w: &mut TextWriter, p: &SimCode::ClockedPartition, counte
     });
 }
 
-/// The factor and the shift of a sub-clock.
+/// The factor of a sub-clock and its shift in intervals of the sub-clock.
 fn sub_clock(sp: &SimCode::SubPartition) -> Option<(i32, i32, i32, i32)> {
     match &sp.subClock {
         BackendDAE::SubClock::SUBCLOCK { factor, shift, .. } => {
+            let shift = MMath::divRational(shift.clone(), factor.clone()).ok()?;
             Some((factor.nom, factor.denom, shift.nom, shift.denom))
         }
         _ => None,

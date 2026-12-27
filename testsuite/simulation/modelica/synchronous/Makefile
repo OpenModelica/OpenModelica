@@ -17,6 +17,7 @@ MutuallyDependentClocks.mos \
 SampleConstant.mos \
 SampleAtStateEvent.mos \
 SamplingWithClocks.mos \
+ShiftedSubClocks.mos \
 subSample.mos \
 SynchronousFeatures.ControlledMassBasic.mos \
 SynchronousFeatures.SpeedControl.mos \
