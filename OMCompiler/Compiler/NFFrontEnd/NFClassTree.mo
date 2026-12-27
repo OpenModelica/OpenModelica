@@ -847,7 +847,7 @@ public
               // new array and update the lookup tree.
               comp_offsets := createFlatOffsets(arrayLength(tree.components), dup_comp);
               flattenElementsWithOffset(tree.components, comps, comp_offsets);
-              ltree := flattenLookupTree(tree.tree, comp_offsets);
+              ltree := flattenLookupTree(tree.tree, tree.duplicates, comp_offsets);
             end if;
           then
             FLAT_TREE(ltree, clss, comps, tree.imports, tree.duplicates);
@@ -926,20 +926,33 @@ public
        look up components when any duplicates have been removed from the
        component array."
       input output LookupTree.Tree tree;
+      input DuplicateTree.Tree duplicates;
       input array<Integer> offsets;
     algorithm
-      tree := LookupTree.map(tree, function flattenLookupTree2(offsets = offsets));
+      tree := LookupTree.map(tree, function flattenLookupTree2(duplicates = duplicates, offsets = offsets));
     end flattenLookupTree;
 
     function flattenLookupTree2
       input LookupTree.Key key;
       input LookupTree.Entry entry;
+      input DuplicateTree.Tree duplicates;
       input array<Integer> offsets;
       output LookupTree.Entry outEntry;
+    protected
+      Integer index;
+      DuplicateTree.Entry kept;
     algorithm
       outEntry := match entry
-        case LookupTree.Entry.COMPONENT()
-          then LookupTree.Entry.COMPONENT(entry.index - arrayGetNoBoundsChecking(offsets, entry.index));
+        case LookupTree.Entry.COMPONENT(index = index)
+          algorithm
+            // The entry of a redeclared component refers to the inherited
+            // component, but the redeclare element is the one that is kept.
+            if arrayGetNoBoundsChecking(offsets, index) < 0 then
+              kept := DuplicateTree.get(duplicates, key);
+              index := LookupTree.Entry.index(kept.entry);
+            end if;
+          then
+            LookupTree.Entry.COMPONENT(index - arrayGetNoBoundsChecking(offsets, index));
 
         else entry;
       end match;
