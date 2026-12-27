@@ -1,6 +1,5 @@
 //! `CEngine` as an FMI host: what `openmodelica_fmi3_wasm`'s state machine needs
-//! of the runtime it runs in, where the wasm component answers from the in-wasm
-//! runtime's globals.
+//! of the runtime it runs in.
 
 use openmodelica_fmi3_wasm::FmiHost;
 use openmodelica_sim_meta::delay::DelayState;

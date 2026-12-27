@@ -42,15 +42,8 @@
 #include "simulation_result_ia.h"
 #include "util/rtclock.h"
 
-#include <fstream>
-#include <iostream>
-#include <map>
-#include <string>
-#include <utility>
-#include <cstring>
-#include <cstdlib>
-#include <stdint.h>
-#include <assert.h>
+#include <stdlib.h>
+#include <string.h>
 #include "../simulation_runtime.h"
 
 typedef struct IA_DATA
@@ -63,7 +56,7 @@ typedef struct IA_DATA
 
 void ia_init(simulation_result *self, DATA *data, threadData_t *threadData)
 {
-  IA_DATA *iaData = new IA_DATA;
+  IA_DATA *iaData = (IA_DATA*) mmc_check_out_of_memory(malloc(sizeof(IA_DATA)));
   self->storage = iaData;
 
   const MODEL_DATA *mData = data->modelData;
@@ -127,7 +120,7 @@ void ia_init(simulation_result *self, DATA *data, threadData_t *threadData)
   }
 
   unsigned int msgSIZE = 4*sizeof(unsigned int) + strLength;
-  char* msgDATA = new char[msgSIZE];
+  char* msgDATA = (char*) mmc_check_out_of_memory(malloc(msgSIZE));
   unsigned int offset = 0;
 
   memcpy(msgDATA+offset, &iaData->nReal, sizeof(unsigned int)); offset += sizeof(unsigned int);
@@ -187,7 +180,7 @@ void ia_init(simulation_result *self, DATA *data, threadData_t *threadData)
   }
 
   communicateMsg(2, msgSIZE, msgDATA);
-  delete[] msgDATA;
+  free(msgDATA);
 
 }
 
@@ -208,7 +201,7 @@ void ia_emit(simulation_result *self, DATA *data, threadData_t *threadData)
   }
 
   unsigned int msgSIZE = iaData->nReal*sizeof(modelica_real) + iaData->nInteger*sizeof(modelica_integer) + iaData->nBoolean*sizeof(modelica_boolean) + strLength;
-  char* msgDATA = new char[msgSIZE];
+  char* msgDATA = (char*) mmc_check_out_of_memory(malloc(msgSIZE));
   unsigned int offset = 0;
 
   // time
@@ -280,7 +273,7 @@ void ia_emit(simulation_result *self, DATA *data, threadData_t *threadData)
   }
 
   communicateMsg(4, msgSIZE, msgDATA);
-  delete[] msgDATA;
+  free(msgDATA);
 
   rt_accumulate(SIM_TIMER_OUTPUT);
 }
@@ -289,7 +282,7 @@ void ia_free(simulation_result *self, DATA *data, threadData_t *threadData)
 {
   rt_tick(SIM_TIMER_OUTPUT);
 
-  delete (IA_DATA*)self->storage;
+  free(self->storage);
   self->storage = NULL;
   communicateMsg(6, 0, 0);
 

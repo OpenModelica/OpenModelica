@@ -520,9 +520,7 @@ pub fn is_solver_name(method: &str) -> bool {
 
 static CVODE_LINKED: core::sync::atomic::AtomicBool = core::sync::atomic::AtomicBool::new(cfg!(sundials));
 
-/// Whether CVODE is linked, as the last [`check`] was told. A wasm FMU links the
-/// SUNDIALS driver only when it is exported with a SUNDIALS method, so
-/// `cfg(sundials)` alone does not say.
+/// Whether CVODE is linked, as the last [`check`] was told.
 pub fn cvode_linked() -> bool {
     CVODE_LINKED.load(core::sync::atomic::Ordering::Relaxed)
 }

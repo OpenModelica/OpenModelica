@@ -1838,13 +1838,13 @@ void partestRust(String simCodeTarget, partition, partitionmodulo) {
   // wasm: off everywhere else - these tests select the wasm-jit/wasm target
   // themselves, which only this build has.
   // hdf5: the CMake build this stage uses links the system HDF5, so MAT v7.3
-  // works. gbode: disabled in the Rust simulation runtime.
-  String suites = '-cpp,+wasm,+hdf5,-gbode'
+  // works.
+  String suites = '-cpp,+wasm,+hdf5'
   // cSources/fmuCSources inspect generated C, which a wasm target does not write.
   // nativeSharedLib links a native shared library, which a wasm target cannot load.
-  // realTime passes -rt, which only a simulation executable accepts.
+  // parmodauto needs threads, which a wasm module does not have.
   if (isWasmTarget) {
-    suites += ',-cSources,-fmuCSources,-nativeSharedLib,-realTime'
+    suites += ',-cSources,-fmuCSources,-nativeSharedLib,-parmodauto'
   }
   // wasmtime reserves ~4 GiB of address space per wasm memory, and shrinking that
   // reservation to fit an RLIMIT_AS costs the bounds-check-free fast path.

@@ -1209,6 +1209,26 @@ static void load_init_bin(omc_init_bin *bin, MODEL_DATA *modelData, threadData_t
   omc_rc_release((void*) filename);
 }
 
+char* readOmcVersion(MODEL_DATA* modelData, threadData_t* threadData)
+{
+  static const char compiler[] = "OpenModelica Compiler ";
+  omc_init_bin bin;
+  const char *version;
+  char *res;
+
+  load_init_bin(&bin, modelData, threadData);
+  if (OMC_ERROR_RAISED()) {
+    return NULL;
+  }
+  version = bin.model.generationTool;
+  if (0 == strncmp(version, compiler, sizeof(compiler) - 1)) {
+    version += sizeof(compiler) - 1;
+  }
+  res = omc_strdup(version);
+  omc_init_bin_free(&bin);
+  return res;
+}
+
 static void reset_start(const omc_init_bin *bin, const omc_init_bin_variable *v, base_array_t *start)
 {
   if (v->baseType == OMC_INIT_BIN_STRING) {

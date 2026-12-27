@@ -17,7 +17,8 @@ With ``--parmodauto`` the compiler emits, alongside the usual simulation code, a
 description of the model's equation **task graph** (which equation depends on
 which). At run time the executable reads that description, groups the tasks into
 **clusters**, builds a task graph over the clusters and executes it in parallel
-with `oneTBB <https://github.com/oneapi-src/oneTBB>`_.
+with `oneTBB <https://github.com/oneapi-src/oneTBB>`_. The flag has no effect
+with ``--simCodeTarget=wasm-jit``, which has no threads.
 
 How the tasks are grouped into clusters — the *clustering* — determines how well
 the work balances across the cores. The runtime ships several clustering

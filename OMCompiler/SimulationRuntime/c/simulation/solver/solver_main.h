@@ -159,6 +159,8 @@ extern int finishSimulation(DATA* data, threadData_t *threadData, SOLVER_INFO* s
 
 extern int solver_main_step(DATA* data, threadData_t *threadData, SOLVER_INFO* solverInfo);
 
+void setNumberOfSteps(SIMULATION_INFO* simInfo);
+
 void checkTermination(DATA* data);
 
 extern int stateSelection(DATA *data, threadData_t *threadData, char reportError, int switchStates);

@@ -3210,7 +3210,8 @@ fn model_functions(
     use openmodelica_util::{Config, Flags};
     let mi = &sim_code.modelInfo;
     let info = &mi.varInfo;
-    let parmod = Flags::getConfigBool(Flags::PARMODAUTO.clone()).ok()?;
+    // A wasm module has no threads.
+    let parmod = Flags::getConfigBool(Flags::PARMODAUTO.clone()).ok()? && !crate::Codegen::lower::c_layout::is_wasm32();
     let why = if parmod && lst(&sim_code.odeEquations).count() > 1 {
         Some("parallel simulation of more than one ODE list")
     } else if svs(&mi.vars.inputVars).any(|v| {
@@ -3724,8 +3725,7 @@ fn model_functions(
             entries.push((column, model(&format!("functionJac{name}_column")), ptrs(4), int));
         }
     }
-    // The C+Rust runtime of wasm-jit has its own simulation loop, an FMU none.
-    if crate::Codegen::lower::c_layout::is_wasm32() || crate::Codegen::lower::c_layout::is_fmi() {
+    if crate::Codegen::lower::c_layout::is_fmi() {
         entries.retain(|(_, name, ..)| name != "omc_performSimulation" && name != "omc_updateContinuousSystem");
     }
     let mut fields: Vec<(usize, Field)> = entries
@@ -4122,7 +4122,12 @@ fn fmu_model(sim_code: &SimCode::SimCode, guid: &str) -> Option<Work> {
     };
     let states: Vec<i32> = lst(&U::fmuStateValueReferences(&sc, false).ok()?).copied().collect();
     let derivatives: Vec<i32> = lst(&U::fmuStateValueReferences(&sc, true).ok()?).copied().collect();
-    let fmu_type = FMU_TYPE.with_borrow(Clone::clone);
+    // The runtime module of a wasm FMU has its own `coSimulation`, for each model.
+    let wasm = crate::Codegen::lower::c_layout::is_wasm32();
+    let fmu_type = match wasm {
+        true => "cs".to_string(),
+        false => FMU_TYPE.with_borrow(Clone::clone),
+    };
     let fmi3 = fmi_version_is_3()?;
     let vr_maps: [Vec<(i32, i32)>; 6] = [
         lst(&U::fmuRealVariableNumbers(&vars.inputVars, &sc).ok()?)
@@ -4174,7 +4179,8 @@ fn fmu_model(sim_code: &SimCode::SimCode, guid: &str) -> Option<Work> {
         fields.push((at + map_size - 2 * p, Field::Bytes(words(&vrs), 4)));
         fields.push((at + map_size - p, Field::Bytes(words(&values), 4)));
     }
-    if openmodelica_util::FMI::isFMICSType(&ArcStr::from(fmu_type.as_str()))
+    if !wasm
+        && openmodelica_util::FMI::isFMICSType(&ArcStr::from(fmu_type.as_str()))
         && !openmodelica_util::Config::simCodeRustRuntime().ok()?
     {
         fields.push((maps + 6 * map_size + p, Field::Symbol("omc_fmu_co_simulation".into())));

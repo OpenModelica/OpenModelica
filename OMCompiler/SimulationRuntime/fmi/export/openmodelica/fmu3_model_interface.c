@@ -1202,8 +1202,8 @@ fmi3Status fmi3DoStep(fmi3Instance instance, fmi3Float64 currentCommunicationPoi
   fmi3Float64 lastTime = currentCommunicationPoint + communicationStepSize;
   fmi3Status status;
   if (!inst) return fmi3Error;
-  if (!omc_fmu_model.coSimulation) return unsupportedFunction(c, "fmi3DoStep");
-  status = omc_fmu_model.coSimulation->doStep(c, (fmi3Float64)currentCommunicationPoint,
+  if (!CO_SIMULATION) return unsupportedFunction(c, "fmi3DoStep");
+  status = CO_SIMULATION->doStep(c, (fmi3Float64)currentCommunicationPoint,
       (fmi3Float64)communicationStepSize, noSetFMUStatePriorToCurrentPoint,
       inst->eventModeUsed ? fmi3True : fmi3False,
       inst->earlyReturnAllowed ? fmi3True : fmi3False,

@@ -71,6 +71,45 @@ macro_rules! slc {
 
 // ───────────────────────────── LU family ─────────────────────────────
 
+/// The LU family of the host. The pointers are addresses in this module's memory.
+#[cfg(all(feature = "host-lu", target_arch = "wasm32"))]
+mod host_lu {
+    use core::sync::atomic::{AtomicI32, Ordering};
+
+    #[link(wasm_import_module = "omc_lapack")]
+    unsafe extern "C" {
+        fn available() -> i32;
+        pub fn dgesv(n: i32, nrhs: i32, a: *mut f64, lda: i32, ipiv: *mut i32, b: *mut f64, ldb: i32) -> i32;
+        pub fn dgetrf(m: i32, n: i32, a: *mut f64, lda: i32, ipiv: *mut i32) -> i32;
+        pub fn dgetrs(
+            trans: i32,
+            n: i32,
+            nrhs: i32,
+            a: *const f64,
+            lda: i32,
+            ipiv: *const i32,
+            b: *mut f64,
+            ldb: i32,
+        ) -> i32;
+    }
+
+    /// Whether the host has a LAPACK. A wrong size is for the port to report.
+    pub unsafe fn serves(rows: *const i32, cols: *const i32, leading: &[*const i32]) -> bool {
+        let rows = unsafe { *rows };
+        rows >= 0 && unsafe { *cols } >= 0 && leading.iter().all(|ld| unsafe { **ld } >= rows.max(1)) && present()
+    }
+
+    fn present() -> bool {
+        static PRESENT: AtomicI32 = AtomicI32::new(-1);
+        let mut p = PRESENT.load(Ordering::Relaxed);
+        if p < 0 {
+            p = unsafe { available() };
+            PRESENT.store(p, Ordering::Relaxed);
+        }
+        p != 0
+    }
+}
+
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn dgesv_(
     n: *const i32,
@@ -82,6 +121,11 @@ pub unsafe extern "C" fn dgesv_(
     ldb: *const i32,
     info: *mut i32,
 ) {
+    #[cfg(all(feature = "host-lu", target_arch = "wasm32"))]
+    if unsafe { host_lu::serves(n, nrhs, &[lda, ldb]) } {
+        unsafe { *info = host_lu::dgesv(*n, *nrhs, a, *lda, ipiv, b, *ldb) };
+        return;
+    }
     let (n, nrhs, lda, ldb) = unsafe { (u(n), u(nrhs), u(lda), u(ldb)) };
     let r = lu::dgesv(
         n,
@@ -104,6 +148,11 @@ pub unsafe extern "C" fn dgetrf_(
     ipiv: *mut i32,
     info: *mut i32,
 ) {
+    #[cfg(all(feature = "host-lu", target_arch = "wasm32"))]
+    if unsafe { host_lu::serves(m, n, &[lda]) } {
+        unsafe { *info = host_lu::dgetrf(*m, *n, a, *lda, ipiv) };
+        return;
+    }
     let (m, n, lda) = unsafe { (u(m), u(n), u(lda)) };
     let r = lu::dgetrf(m, n, sl!(a, lda * n.max(1)), lda, sl!(ipiv, m.min(n)));
     unsafe { *info = r };
@@ -121,6 +170,11 @@ pub unsafe extern "C" fn dgetrs_(
     ldb: *const i32,
     info: *mut i32,
 ) {
+    #[cfg(all(feature = "host-lu", target_arch = "wasm32"))]
+    if unsafe { host_lu::serves(n, nrhs, &[lda, ldb]) } {
+        unsafe { *info = host_lu::dgetrs(*trans as i32, *n, *nrhs, a, *lda, ipiv, b, *ldb) };
+        return;
+    }
     let (n, nrhs, lda, ldb) = unsafe { (u(n), u(nrhs), u(lda), u(ldb)) };
     let r = lu::dgetrs(
         unsafe { ch(trans) },

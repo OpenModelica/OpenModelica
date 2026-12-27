@@ -142,6 +142,10 @@ static inline int optimizationWithIpopt(OptData*optData){
   nlp = CreateIpoptProblem(NV, Vmin, Vmax,
       NRes, gmin, gmax, njac, nhess, 0, &evalfF,
                  &evalfG, &evalfDiffF, &evalfDiffG, &ipopt_h);
+  if (!nlp) {
+    errorStreamPrint(OMC_LOG_STDOUT, 0, "Ipopt is not available or does not accept the problem.");
+    return -1;
+  }
 
   /********************************************************************/
   /*******************       ipopt flags       ************************/

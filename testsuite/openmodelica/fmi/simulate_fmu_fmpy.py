@@ -12,13 +12,16 @@ or the simulation fails, the script exits with a non-zero status so the test
 fails loudly instead of silently skipping the validation.
 
 Usage:
-    simulate_fmu_fmpy.py [--set-states] <fmu> <output_csv> <stop_time> <var> [<var> ...]
+    simulate_fmu_fmpy.py [--set-states] [--event-mode] <fmu> <output_csv> <stop_time> <var> [<var> ...]
 
 With --set-states, a Model Exchange FMU gets its continuous states set again
 after each step, one by one with fmi2SetReal or fmi3SetFloat64, as FMI 2.0.1
 and later and FMI 3.0.2 allow in Continuous-Time Mode. The states with
 initial="exact" or "approx" are also set to their start values before the
 initialization, as FMI allows in Instantiated Mode.
+
+With --event-mode, an FMI 3.0 Co-Simulation FMU returns early at each event,
+which is then handled in Event Mode.
 
 The variable names are the ones to record (and later compare against the
 OpenModelica reference); they must be passed explicitly because FMPy's default
@@ -76,13 +79,13 @@ def start_states(model_description):
 
 
 def main(argv):
-    set_states = len(argv) > 1 and argv[1] == "--set-states"
-    if set_states:
-        argv = argv[:1] + argv[2:]
+    set_states = "--set-states" in argv
+    event_mode = "--event-mode" in argv
+    argv = [a for a in argv if a not in ("--set-states", "--event-mode")]
     if len(argv) < 5:
         sys.stderr.write(
-            "usage: simulate_fmu_fmpy.py [--set-states] <fmu> <output_csv> <stop_time> "
-            "<var> [<var> ...]\n")
+            "usage: simulate_fmu_fmpy.py [--set-states] [--event-mode] <fmu> <output_csv> "
+            "<stop_time> <var> [<var> ...]\n")
         return 2
 
     fmu = argv[1]
@@ -107,6 +110,8 @@ def main(argv):
     if set_states:
         options = dict(fmi_type="ModelExchange", step_finished=set_states_again(model_description),
                        start_values=start_states(model_description))
+    if event_mode:
+        options.update(fmi_type="CoSimulation", use_event_mode=True, early_return_allowed=True)
     result = flatten_arrays(simulate_fmu(fmu, stop_time=stop_time, output=outputs, **options), dims)
     write_csv(output_csv, result)
     return 0

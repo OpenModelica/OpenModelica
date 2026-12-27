@@ -988,6 +988,48 @@ impl WasiCtx {
         ERRNO_SUCCESS
     }
 
+    /// `poll_oneoff` for one clock, which is how libc sleeps. Nothing here waits for
+    /// a file.
+    pub fn poll_oneoff<M: GuestMem>(&mut self, mem: &mut M, subs: u32, events: u32, n: u32, nevents: u32) -> i32 {
+        const CLOCKID_REALTIME: u32 = 0;
+        const EVENTTYPE_CLOCK: u8 = 0;
+        const ABSTIME: u16 = 1;
+        // `__wasi_subscription_t`: userdata, tag, clock id, timeout, precision, flags.
+        let mut sub = [0u8; 48];
+        if n != 1 {
+            return ERRNO_INVAL;
+        }
+        if !mem.read(subs, &mut sub) {
+            return ERRNO_FAULT;
+        }
+        if sub[8] != EVENTTYPE_CLOCK {
+            return ERRNO_INVAL;
+        }
+        let id = u32::from_le_bytes(sub[16..20].try_into().unwrap());
+        let timeout = u64::from_le_bytes(sub[24..32].try_into().unwrap());
+        let nanos = match u16::from_le_bytes([sub[40], sub[41]]) & ABSTIME {
+            0 => timeout,
+            _ if id == CLOCKID_REALTIME => timeout.saturating_sub(crate::realtime_nanos()),
+            _ => timeout.saturating_sub(crate::monotonic_nanos()),
+        };
+        #[cfg(not(target_arch = "wasm32"))]
+        std::thread::sleep(std::time::Duration::from_nanos(nanos));
+        // A browser has no blocking call for this.
+        #[cfg(target_arch = "wasm32")]
+        {
+            let end = crate::monotonic_nanos().saturating_add(nanos);
+            while crate::monotonic_nanos() < end {}
+        }
+        // `__wasi_event_t`: userdata, errno, type.
+        let mut event = [0u8; 32];
+        event[..8].copy_from_slice(&sub[..8]);
+        if mem.write(events, &event) && Self::wr_u32(mem, nevents, 1) {
+            ERRNO_SUCCESS
+        } else {
+            ERRNO_FAULT
+        }
+    }
+
     /// `random_get`: real entropy (OS RNG natively, Web Crypto on wasm via
     /// getrandom). Simulations that need reproducible draws use explicit seeds,
     /// so the host RNG here doesn't compromise that. Falls back to a deterministic
@@ -1188,6 +1230,22 @@ mod path_ops_tests {
         assert_eq!(from_last_drive("/C:"), "C:");
         assert_eq!(from_last_drive("/home/a:b/c"), "/home/a:b/c");
         assert_eq!(from_last_drive("/tmp/x.txt"), "/tmp/x.txt");
+    }
+
+    #[test]
+    fn sleep_until() {
+        let mut ctx = WasiCtx::new("/", Vec::new());
+        let mut buf = vec![0u8; 256];
+        let until = crate::monotonic_nanos() + 5_000_000;
+        buf[0] = 7; // userdata
+        buf[16] = 1; // MONOTONIC
+        buf[24..32].copy_from_slice(&until.to_le_bytes());
+        buf[40] = 1; // ABSTIME
+        let mut mem = SliceMem(&mut buf);
+        assert_eq!(ctx.poll_oneoff(&mut mem, 0, 64, 2, 128), ERRNO_INVAL);
+        assert_eq!(ctx.poll_oneoff(&mut mem, 0, 64, 1, 128), ERRNO_SUCCESS);
+        assert!(crate::monotonic_nanos() >= until);
+        assert_eq!((mem.0[64], mem.0[72], mem.0[128]), (7, 0, 1));
     }
 
     fn put(mem: &mut [u8], at: usize, s: &str) -> (u32, u32) {

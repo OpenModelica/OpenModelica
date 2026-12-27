@@ -61,4 +61,14 @@ console.log(`x = ${x}, z = ${z}, w = ${w}, n = ${n}`);
 for (const [what, ok] of checks) {
   if (!ok) fail(`wrong value of ${what} at time 1`);
 }
+
+// In slices, as the simulator page runs it.
+if (!omc.omc_sim_start('WebSimulateTest', 'WebSimulateTest_res.arrow', '-outputFormat=arrow')) fail('omc_sim_start');
+let status;
+do {
+  status = omc.omc_sim_advance(150);
+} while (status === 0);
+if (status !== 1) fail(`omc_sim_advance returned ${status}`);
+if (!omc.omc_sim_info()) fail('omc_sim_info has no result');
+omc.omc_sim_free();
 console.log('PASSED');

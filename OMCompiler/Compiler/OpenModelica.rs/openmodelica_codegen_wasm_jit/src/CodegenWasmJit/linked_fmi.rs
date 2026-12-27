@@ -60,13 +60,13 @@ impl LinkedInstance {
         let fmu = FmuHost::load(model, libs, root, env).map_err(Error::Load)?;
         let e = load_err("artifact");
         let hot = Hot {
-            set_time: fmu.typed("omc_fmi3SetTime").map_err(&e)?,
-            set_states: fmu.typed("omc_fmi3SetContinuousStates").map_err(&e)?,
-            get_states: fmu.typed("omc_fmi3GetContinuousStates").map_err(&e)?,
-            get_derivatives: fmu.typed("omc_fmi3GetContinuousStateDerivatives").map_err(&e)?,
-            get_indicators: fmu.typed("omc_fmi3GetEventIndicators").map_err(&e)?,
-            completed_step: fmu.typed("omc_fmi3CompletedIntegratorStep").map_err(&e)?,
-            do_step: fmu.typed("omc_fmi3DoStep").map_err(&e)?,
+            set_time: fmu.typed("fmi3SetTime").map_err(&e)?,
+            set_states: fmu.typed("fmi3SetContinuousStates").map_err(&e)?,
+            get_states: fmu.typed("fmi3GetContinuousStates").map_err(&e)?,
+            get_derivatives: fmu.typed("fmi3GetContinuousStateDerivatives").map_err(&e)?,
+            get_indicators: fmu.typed("fmi3GetEventIndicators").map_err(&e)?,
+            completed_step: fmu.typed("fmi3CompletedIntegratorStep").map_err(&e)?,
+            do_step: fmu.typed("fmi3DoStep").map_err(&e)?,
         };
         let mut inst = LinkedInstance {
             fmu,
@@ -83,7 +83,7 @@ impl LinkedInstance {
             None => {
                 let f = inst
                     .fmu
-                    .typed::<(u32, u32, u32, i32, i32, u32, u32), u32>("omc_fmi3InstantiateModelExchange")
+                    .typed::<(u32, u32, u32, i32, i32, u32, u32), u32>("fmi3InstantiateModelExchange")
                     .map_err(&e)?;
                 let c = inst
                     .fmu
@@ -95,7 +95,7 @@ impl LinkedInstance {
                 let f = inst
                     .fmu
                     .typed::<(u32, u32, u32, i32, i32, i32, i32, u32, u32, u32, u32, u32), u32>(
-                        "omc_fmi3InstantiateCoSimulation",
+                        "fmi3InstantiateCoSimulation",
                     )
                     .map_err(&e)?;
                 let em = event_mode as i32;
@@ -180,18 +180,18 @@ impl LinkedInstance {
         Ok((base, (base + vr_bytes as u32 + 7) & !7))
     }
 
-    fn nullary(&mut self, name: &'static str, call: &'static str) -> Result<()> {
-        let f = self.fmu.typed::<u32, i32>(name).map_err(load_err(call))?;
+    fn nullary(&mut self, call: &'static str) -> Result<()> {
+        let f = self.fmu.typed::<u32, i32>(call).map_err(load_err(call))?;
         let raw = self.fmu.call(&f, self.c).map_err(load_err(call))?;
         status(call, raw)
     }
 
-    fn values(&mut self, name: &'static str, call: &'static str, args: (u32, u32, u32, u32)) -> Result<()> {
-        if !self.numeric.contains_key(name) {
-            let f = self.fmu.typed(name).map_err(load_err(call))?;
-            self.numeric.insert(name, f);
+    fn values(&mut self, call: &'static str, args: (u32, u32, u32, u32)) -> Result<()> {
+        if !self.numeric.contains_key(call) {
+            let f = self.fmu.typed(call).map_err(load_err(call))?;
+            self.numeric.insert(call, f);
         }
-        let f = self.numeric[name].clone();
+        let f = self.numeric[call].clone();
         let raw = self
             .fmu
             .call(&f, (self.c, args.0, args.1, args.2, args.3))
@@ -210,9 +210,9 @@ impl LinkedInstance {
         self.read_f64s(p, out, call)
     }
 
-    fn get_count(&mut self, name: &'static str, call: &'static str) -> Result<usize> {
+    fn get_count(&mut self, call: &'static str) -> Result<usize> {
         let p = self.scratch(16)?;
-        let f = self.fmu.typed::<(u32, u32), i32>(name).map_err(load_err(call))?;
+        let f = self.fmu.typed::<(u32, u32), i32>(call).map_err(load_err(call))?;
         let raw = self.fmu.call(&f, (self.c, p)).map_err(load_err(call))?;
         status(call, raw)?;
         let mut w = [0u8; 4];
@@ -224,7 +224,7 @@ impl LinkedInstance {
 impl Drop for LinkedInstance {
     fn drop(&mut self) {
         if self.c != 0
-            && let Ok(f) = self.fmu.typed::<u32, ()>("omc_fmi3FreeInstance")
+            && let Ok(f) = self.fmu.typed::<u32, ()>("fmi3FreeInstance")
         {
             let _ = self.fmu.call(&f, self.c);
         }
@@ -232,14 +232,10 @@ impl Drop for LinkedInstance {
 }
 
 /// The `fmi3Get*`/`Set*` entry point for a base type, and how wide one value is.
-fn numeric_call(ty: VarType, get: bool) -> Option<(&'static str, &'static str, usize)> {
+fn numeric_call(ty: VarType, get: bool) -> Option<(&'static str, usize)> {
     macro_rules! pick {
         ($get:literal, $set:literal, $w:expr) => {
-            if get {
-                (concat!("omc_", $get), $get, $w)
-            } else {
-                (concat!("omc_", $set), $set, $w)
-            }
+            if get { ($get, $w) } else { ($set, $w) }
         };
     }
     Some(match ty {
@@ -311,7 +307,7 @@ impl Fmi3 for LinkedInstance {
         let call = "fmi3EnterInitializationMode";
         let f = self
             .fmu
-            .typed::<(u32, i32, f64, f64, i32, f64), i32>("omc_fmi3EnterInitializationMode")
+            .typed::<(u32, i32, f64, f64, i32, f64), i32>("fmi3EnterInitializationMode")
             .map_err(load_err(call))?;
         let args = (
             self.c,
@@ -335,7 +331,7 @@ impl Fmi3 for LinkedInstance {
         self.write(array, &ptrs, call)?;
         let f = self
             .fmu
-            .typed::<(u32, i32, u32, u32), i32>("omc_fmi3SetDebugLogging")
+            .typed::<(u32, i32, u32, u32), i32>("fmi3SetDebugLogging")
             .map_err(load_err(call))?;
         let raw = self
             .fmu
@@ -345,11 +341,11 @@ impl Fmi3 for LinkedInstance {
     }
 
     fn exit_initialization_mode(&mut self) -> Result<()> {
-        self.nullary("omc_fmi3ExitInitializationMode", "fmi3ExitInitializationMode")
+        self.nullary("fmi3ExitInitializationMode")
     }
 
     fn enter_event_mode(&mut self) -> Result<()> {
-        self.nullary("omc_fmi3EnterEventMode", "fmi3EnterEventMode")
+        self.nullary("fmi3EnterEventMode")
     }
 
     fn update_discrete_states(&mut self) -> Result<DiscreteStates> {
@@ -357,7 +353,7 @@ impl Fmi3 for LinkedInstance {
         let p = self.scratch(32)?;
         let f = self
             .fmu
-            .typed::<(u32, u32, u32, u32, u32, u32, u32), i32>("omc_fmi3UpdateDiscreteStates")
+            .typed::<(u32, u32, u32, u32, u32, u32, u32), i32>("fmi3UpdateDiscreteStates")
             .map_err(load_err(call))?;
         let raw = self
             .fmu
@@ -377,23 +373,23 @@ impl Fmi3 for LinkedInstance {
     }
 
     fn terminate(&mut self) -> Result<()> {
-        self.nullary("omc_fmi3Terminate", "fmi3Terminate")
+        self.nullary("fmi3Terminate")
     }
 
     fn enter_configuration_mode(&mut self) -> Result<()> {
-        self.nullary("omc_fmi3EnterConfigurationMode", "fmi3EnterConfigurationMode")
+        self.nullary("fmi3EnterConfigurationMode")
     }
 
     fn exit_configuration_mode(&mut self) -> Result<()> {
-        self.nullary("omc_fmi3ExitConfigurationMode", "fmi3ExitConfigurationMode")
+        self.nullary("fmi3ExitConfigurationMode")
     }
 
     fn get_numeric(&mut self, ty: VarType, vrs: &[u32], values: &mut [f64]) -> Result<()> {
         let ty = ty.wire();
-        let (name, call, width) = numeric_call(ty, true)
+        let (call, width) = numeric_call(ty, true)
             .ok_or_else(|| Error::Unsupported(format!("reading a {} as a number", ty.as_str())))?;
         let (vp, valp) = self.vrs_and_values(vrs, values.len() * width, call)?;
-        self.values(name, call, (vp, vrs.len() as u32, valp, values.len() as u32))?;
+        self.values(call, (vp, vrs.len() as u32, valp, values.len() as u32))?;
         let mut raw = vec![0u8; values.len() * width];
         self.read(valp, &mut raw, call)?;
         decode(ty, width, &raw, values);
@@ -402,23 +398,19 @@ impl Fmi3 for LinkedInstance {
 
     fn set_numeric(&mut self, ty: VarType, vrs: &[u32], values: &[f64]) -> Result<()> {
         let ty = ty.wire();
-        let (name, call, width) = numeric_call(ty, false)
+        let (call, width) = numeric_call(ty, false)
             .ok_or_else(|| Error::Unsupported(format!("writing a {} as a number", ty.as_str())))?;
         let (vp, valp) = self.vrs_and_values(vrs, values.len() * width, call)?;
         let mut raw = Vec::with_capacity(values.len() * width);
         encode(ty, values, &mut raw);
         self.write(valp, &raw, call)?;
-        self.values(name, call, (vp, vrs.len() as u32, valp, values.len() as u32))
+        self.values(call, (vp, vrs.len() as u32, valp, values.len() as u32))
     }
 
     fn get_string(&mut self, vrs: &[u32]) -> Result<Vec<String>> {
         let call = "fmi3GetString";
         let (vp, valp) = self.vrs_and_values(vrs, vrs.len() * 4, call)?;
-        self.values(
-            "omc_fmi3GetString",
-            call,
-            (vp, vrs.len() as u32, valp, vrs.len() as u32),
-        )?;
+        self.values(call, (vp, vrs.len() as u32, valp, vrs.len() as u32))?;
         let mut raw = vec![0u8; vrs.len() * 4];
         self.read(valp, &mut raw, call)?;
         Ok(raw
@@ -435,11 +427,7 @@ impl Fmi3 for LinkedInstance {
         }
         let (vp, valp) = self.vrs_and_values(vrs, ptrs.len(), call)?;
         self.write(valp, &ptrs, call)?;
-        self.values(
-            "omc_fmi3SetString",
-            call,
-            (vp, vrs.len() as u32, valp, values.len() as u32),
-        )
+        self.values(call, (vp, vrs.len() as u32, valp, values.len() as u32))
     }
 
     fn take_log(&mut self) -> Vec<(Status, String, String)> {
@@ -453,7 +441,7 @@ impl Fmi3 for LinkedInstance {
 
 impl Fmi3ModelExchange for LinkedInstance {
     fn enter_continuous_time_mode(&mut self) -> Result<()> {
-        self.nullary("omc_fmi3EnterContinuousTimeMode", "fmi3EnterContinuousTimeMode")
+        self.nullary("fmi3EnterContinuousTimeMode")
     }
 
     fn set_time(&mut self, time: f64) -> Result<()> {
@@ -491,7 +479,7 @@ impl Fmi3ModelExchange for LinkedInstance {
         let p = self.scratch(nominals.len() as u32 * 8 + 16)?;
         let f = self
             .fmu
-            .typed::<(u32, u32, u32), i32>("omc_fmi3GetNominalsOfContinuousStates")
+            .typed::<(u32, u32, u32), i32>("fmi3GetNominalsOfContinuousStates")
             .map_err(load_err(call))?;
         let raw = self
             .fmu
@@ -539,7 +527,7 @@ impl Fmi3ModelExchange for LinkedInstance {
         self.write_f64s(sp, seed, call)?;
         let f = self
             .fmu
-            .typed::<(u32, u32, u32, u32, u32, u32, u32, u32, u32), i32>("omc_fmi3GetDirectionalDerivative")
+            .typed::<(u32, u32, u32, u32, u32, u32, u32, u32, u32), i32>("fmi3GetDirectionalDerivative")
             .map_err(load_err(call))?;
         let args = (
             self.c,
@@ -558,17 +546,17 @@ impl Fmi3ModelExchange for LinkedInstance {
     }
 
     fn get_number_of_continuous_states(&mut self) -> Result<usize> {
-        self.get_count("omc_fmi3GetNumberOfContinuousStates", "fmi3GetNumberOfContinuousStates")
+        self.get_count("fmi3GetNumberOfContinuousStates")
     }
 
     fn get_number_of_event_indicators(&mut self) -> Result<usize> {
-        self.get_count("omc_fmi3GetNumberOfEventIndicators", "fmi3GetNumberOfEventIndicators")
+        self.get_count("fmi3GetNumberOfEventIndicators")
     }
 }
 
 impl Fmi3CoSimulation for LinkedInstance {
     fn enter_step_mode(&mut self) -> Result<()> {
-        self.nullary("omc_fmi3EnterStepMode", "fmi3EnterStepMode")
+        self.nullary("fmi3EnterStepMode")
     }
 
     fn do_step(&mut self, point: f64, size: f64, no_set_state_prior: bool) -> Result<DoStep> {

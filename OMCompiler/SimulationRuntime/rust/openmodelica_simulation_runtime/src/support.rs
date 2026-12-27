@@ -159,7 +159,7 @@ unsafe extern "C" {
     );
 }
 
-#[cfg(any(unix, target_os = "wasi"))]
+#[cfg(unix)]
 unsafe extern "C" {
     static mmc_thread_data_key: libc::pthread_key_t;
 }
@@ -169,7 +169,7 @@ unsafe extern "C" {
 #[unsafe(no_mangle)]
 pub extern "C" fn omr_thread_data() -> *mut threadData_t {
     let td = crate::parmod::current_thread_data();
-    #[cfg(any(unix, target_os = "wasi"))]
+    #[cfg(unix)]
     if td.is_null() {
         return unsafe { libc::pthread_getspecific(mmc_thread_data_key) as *mut threadData_t };
     }

@@ -31,7 +31,6 @@
 
 #include "dataReconciliation.h"
 
-#include "omc_config.h"
 #include "omc_datarecon.h"
 #include "gc/omc_gc.h"
 #include "openmodelica_func.h"
@@ -39,6 +38,7 @@
 #include "util/utility.h"
 #include "simulation/jacobian_util.h"
 #include "simulation/options.h"
+#include "simulation/simulation_input.h"
 
 #include <stdlib.h>
 #include <string.h>
@@ -152,12 +152,13 @@ int dataReconciliation(DATA *data, threadData_t *threadData, int status)
   struct reconciliationModel m = {data, threadData, NULL};
   omc_datarecon_variable *measured = getVariables(data, data->callback->dataReconciliationInputNames, mData->ndataReconVars);
   omc_datarecon_variable *unmeasured = getVariables(data, data->callback->dataReconciliationUnmeasuredVariables, mData->nSetbVars);
+  char *version = readOmcVersion(data->modelData, threadData);
   const omc_datarecon_info info = {
     .prefix = mData->modelFilePrefix,
     .model_name = mData->modelName,
     .model_file = mData->modelFileName,
     .model_dir = mData->modelDir,
-    .version = CONFIG_VERSION,
+    .version = version ? version : "unknown",
     .measured = measured,
     .n_measured = mData->ndataReconVars,
     .unmeasured = unmeasured,
@@ -196,5 +197,6 @@ int dataReconciliation(DATA *data, threadData_t *threadData, int status)
   free(m.jacobian);
   free(measured);
   free(unmeasured);
+  free(version);
   return success ? 0 : 1;
 }

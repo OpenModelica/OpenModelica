@@ -1,6 +1,7 @@
 // name:      ResidualErrorInTask
 // keywords:  parmodauto threadData nonlinear system residual error
 // status:    correct
+// suite: parmodauto
 // cflags:
 //
 // The residuals raise errors (log of a negative number) during the Newton

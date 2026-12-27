@@ -167,6 +167,10 @@ macro_rules! impl_host {
                 category: String,
                 message: String,
             ) {
+                // This layer logs the calls of an FMI 2.0 importer.
+                if category == "logFmi3Call" && matches!(self.log, Log::Fmi2 { .. }) {
+                    return;
+                }
                 self.log($conv(status), &category, &message);
             }
             fn clock_update(&mut self) {}

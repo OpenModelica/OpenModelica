@@ -262,7 +262,7 @@ pub fn linkModel(fileNamePrefix: ArcStr, workingDir: ArcStr, logFile: ArcStr) ->
     }
 }
 
-/// A model compiled to a wasm side module of the C+Rust simulation runtime.
+/// A model compiled to a wasm side module of the simulation runtime.
 pub struct WasmModel {
     pub wasm: Vec<u8>,
     /// The C source to build and load with it.

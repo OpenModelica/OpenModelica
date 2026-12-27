@@ -258,9 +258,8 @@ static mut SUPPRESSED: Vec<[i32; 11]> = Vec::new();
 /// reports it.
 static mut PENDING: Option<[i32; 10]> = None;
 
-/// What this component needs of its host beyond [`SimEngine`]: the two things
-/// that are the *runtime's* rather than the model's. A wasm component answers
-/// with the in-wasm runtime's, a native FMU with its own.
+/// What an FMU needs of its host beyond [`SimEngine`]: the two things that are
+/// the *runtime's* rather than the model's.
 pub trait FmiHost: SimEngine {
     /// Which of the `-s`/`-nls`/... settings this build can actually honour, so a
     /// flag the export baked in but the link left out is rejected rather than
@@ -2239,12 +2238,8 @@ macro_rules! shared_instance_methods {
 // The component's exports, which is what pulls in the resource intrinsics: the
 // C-API build is linked as a core module and needs none of them.
 
-/// The FMI surface as inherent methods, so a host that is not the wasm component
-/// can use it: a native FMU links this crate and brings its own [`SimEngine`].
-///
-/// The wasm world keeps its `Guest*` trait impls, which expand the same macros.
-/// A generic inherent method is only codegen'd for the engines that call it, so
-/// the component pays nothing for this.
+/// The FMI surface: a native FMU links this crate and brings its own
+/// [`SimEngine`].
 impl<E: FmiHost + 'static> Instance<E> {
     /// A host that owns its model: the metadata comes from the exporter rather
     /// than a blob in the module, and `sim_data` is wherever the engine maps the

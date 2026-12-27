@@ -216,9 +216,9 @@ function logCompilerMessages(what) {
   if (msg) console.warn('[omc ' + what + ']\n' + msg);
 }
 
-// `omc_sim_start` takes the writer from the name's suffix, so this is where the
-// page's result format is chosen.
-const RESULT_SUFFIX = '_res.arrow';
+// The page's result format.
+const RESULT_FORMAT = 'arrow';
+const RESULT_SUFFIX = `_res.${RESULT_FORMAT}`;
 
 // Chunked, cancellable integration of a prepared model. Each `omc_sim_advance`
 // runs ~BUDGET_MS of wall-clock (it times itself), then we yield to the message
@@ -227,7 +227,8 @@ const RESULT_SUFFIX = '_res.arrow';
 async function runResumable(prefix, simflags, onStatus) {
   simCancel = false;   // discard a cancel that raced in after the previous run
   const _t0 = performance.now();
-  if (!omc_sim_start(prefix, prefix + RESULT_SUFFIX, simflags)) { logModelOutput(prefix); return -1; }
+  const flags = `${simflags} -outputFormat=${RESULT_FORMAT}`;
+  if (!omc_sim_start(prefix, prefix + RESULT_SUFFIX, flags)) { logModelOutput(prefix); return -1; }
   // Split off `omc_sim_start` (compile lookup, instantiate, init, row 0) and count
   // the chunks: a run that suddenly costs more is either paying instantiation again
   // or being yielded far more often than its budget should need.

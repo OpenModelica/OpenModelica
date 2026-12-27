@@ -730,8 +730,7 @@ pub fn omc_sim_log() -> String {
     openmodelica_codegen_wasm_jit::CodegenWasmJit::last_sim_log()
 }
 
-/// `{ s, nls, nlsLS, ls, lss }`: the values each solver flag accepts in this
-/// build. KLU only appears where SUNDIALS is linked.
+/// `{ s, nls, nlsLS, ls, lss }`: the values each solver flag accepts.
 #[wasm_bindgen]
 pub fn omc_sim_solver_options() -> JsValue {
     let o = js_sys::Object::new();
@@ -745,8 +744,7 @@ pub fn omc_sim_solver_options() -> JsValue {
     o.into()
 }
 
-/// The `method=` values a Co-Simulation wasm FMU can be exported with, a subset of
-/// [`omc_sim_solver_options`]'s `s`.
+/// The `method=` values a Co-Simulation wasm FMU can be exported with.
 #[wasm_bindgen]
 pub fn omc_fmu_cs_solvers() -> JsValue {
     let arr = js_sys::Array::new();
@@ -785,8 +783,8 @@ pub fn omc_fmu_lld_platforms() -> JsValue {
 }
 
 /// Start a resumable run of a model already built by `buildModel` (keyed by its
-/// `prefix`; `result_file` is where the `.mat` goes). `false` on failure — read
-/// `getErrorString()`.
+/// `prefix`; `result_file` is where the result goes, in the format that `simflags`
+/// or the model select). `false` on failure — read `getErrorString()`.
 #[wasm_bindgen]
 pub fn omc_sim_start(prefix: &str, result_file: &str, simflags: &str) -> bool {
     LAST_PANIC.with(|p| *p.borrow_mut() = None);
@@ -797,7 +795,7 @@ pub fn omc_sim_start(prefix: &str, result_file: &str, simflags: &str) -> bool {
 /// Integrate for about `budget_ms` of wall-clock, then return so the worker can
 /// yield. Codes: `0` running (call again), `1` done, `2` terminated (`terminate()`),
 /// `3` cancelled, `-1` error (read `getErrorString()`). On `1`/`2` the results are
-/// ready via the `omc_sim_*` getters and the `.mat` is written; on `3`/`-1`/`1`/`2`
+/// ready via the `omc_sim_*` getters and the result file is written; on `3`/`-1`/`1`/`2`
 /// the session is freed.
 #[wasm_bindgen]
 pub fn omc_sim_advance(budget_ms: f64) -> i32 {

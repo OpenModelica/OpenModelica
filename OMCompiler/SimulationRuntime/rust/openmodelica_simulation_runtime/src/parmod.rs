@@ -100,7 +100,7 @@ type TaskFn = unsafe extern "C" fn(*mut DATA, *mut threadData_t);
 
 // `omc_init.c`, where `mmc_init` created it: the key external functions look
 // `threadData` up under when they were not passed it.
-#[cfg(any(unix, target_os = "wasi"))]
+#[cfg(unix)]
 unsafe extern "C" {
     static mmc_thread_data_key: libc::pthread_key_t;
 }
@@ -470,7 +470,7 @@ fn thread_data_for(main: *mut threadData_t, flags_index: usize) -> *mut threadDa
             (*td).fmiComponent = (*main).fmiComponent;
             (*td).uriLookup = (*main).uriLookup;
         }
-        #[cfg(any(unix, target_os = "wasi"))]
+        #[cfg(unix)]
         libc::pthread_setspecific(mmc_thread_data_key, td as *const c_void);
         CURRENT_TD.set(td);
         set_flags_index(td, flags_index);

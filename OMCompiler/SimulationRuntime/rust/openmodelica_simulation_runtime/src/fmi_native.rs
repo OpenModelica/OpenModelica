@@ -82,7 +82,7 @@ unsafe extern "C" {
     fn omc_terminate_simulation();
 }
 
-#[cfg(any(unix, target_os = "wasi"))]
+#[cfg(unix)]
 unsafe extern "C" {
     static mmc_thread_data_key: libc::pthread_key_t;
 }
@@ -254,7 +254,7 @@ impl Native {
     fn bind(&self) {
         unsafe { CURRENT = &self.logger };
         openmodelica_fmi3_wasm::restore_logging(&self.log.borrow());
-        #[cfg(any(unix, target_os = "wasi"))]
+        #[cfg(unix)]
         unsafe {
             libc::pthread_setspecific(mmc_thread_data_key, self.thread_data as *const c_void)
         };
@@ -384,12 +384,6 @@ fn library_path() -> Option<std::path::PathBuf> {
         return None;
     }
     Some(unsafe { CStr::from_ptr(info.dli_fname) }.to_str().ok()?.into())
-}
-
-/// A wasm FMU's resources are the component's preopened root.
-#[cfg(target_os = "wasi")]
-fn library_path() -> Option<std::path::PathBuf> {
-    None
 }
 
 #[cfg(windows)]
@@ -525,7 +519,7 @@ fn build(resources: Option<&CString>, kind: Kind, token: Option<&str>, fmi3: boo
         (*data).simulationInfo = calloc::<SIMULATION_INFO>(1);
         let td = libc::calloc(1, omc_fmu_threadDataSize) as *mut threadData_t;
         (*td).simulationData = data as *mut c_void;
-        #[cfg(any(unix, target_os = "wasi"))]
+        #[cfg(unix)]
         libc::pthread_setspecific(mmc_thread_data_key, td as *const c_void);
         omc_assert = omc_assert_simulation as *const c_void;
         omc_assert_warning = omc_assert_warning_simulation as *const c_void;
