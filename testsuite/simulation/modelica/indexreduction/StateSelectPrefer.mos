@@ -1,0 +1,99 @@
+// Name:     StateSelectPrefer
+// keywords: index reduction, stateSelect, #19159
+// status:   correct
+// teardown_command: rm -f Chain_* ChainNever_* SharedEquation_* Loop_* output.log
+//
+// T has StateSelect.prefer and replaces U as the state, although p has
+// StateSelect.prefer too. Thus T starts at 350 and the start value of U is not
+// used. In SharedEquation, the constraints of T and p use the same equation. In
+// Loop, T and p depend on each other.
+
+loadString("
+partial model Base
+  Real T(start = 350, stateSelect = StateSelect.prefer);
+  Real p(stateSelect = StateSelect.prefer);
+  Real U(start = 100);
+equation
+  der(U) = 300 - T;
+end Base;
+
+model Chain
+  extends Base;
+equation
+  U = 2*T;
+  p = 1 + 0.001*T;
+end Chain;
+
+model ChainNever = Chain(U(stateSelect = StateSelect.never));
+
+model SharedEquation
+  extends Base;
+  Real u, h;
+equation
+  U = 2*u;
+  u = 3*T + sin(T)/10;
+  h = u + p/5;
+  p = 7 + cos(h)/10;
+end SharedEquation;
+
+model Loop
+  extends Base(U(stateSelect = StateSelect.never));
+equation
+  U = 2*T + 0.1*p;
+  p = 1 + 0.01*T;
+end Loop;
+"); getErrorString();
+simulate(Chain); getErrorString();
+{val(T, 0.0), val(T, 1.0)};
+simulate(ChainNever); getErrorString();
+{val(T, 0.0), val(T, 1.0)};
+simulate(SharedEquation); getErrorString();
+{val(T, 0.0), val(T, 1.0)};
+simulate(Loop); getErrorString();
+{val(T, 0.0), val(T, 1.0)};
+
+// Result:
+// true
+// ""
+// record SimulationResult
+//     resultFile = "Chain_res.mat",
+//     simulationOptions = "startTime = 0.0, stopTime = 1.0, numberOfIntervals = 500, tolerance = 1e-6, method = 'auto', fileNamePrefix = 'Chain', options = '', outputFormat = 'mat', variableFilter = '.*', cflags = '', simflags = ''",
+//     messages = "LOG_SUCCESS       | info    | The initialization finished successfully without homotopy method.
+// LOG_SUCCESS       | info    | The simulation finished successfully.
+// "
+// end SimulationResult;
+// "Warning: The initial conditions are not fully specified. For more information set -d=initialization. In OMEdit Tools->Options->Simulation->Show additional information from the initialization process, in OMNotebook call setCommandLineOptions(\"-d=initialization\").
+// "
+// {350.0, 330.32646904127984}
+// record SimulationResult
+//     resultFile = "ChainNever_res.mat",
+//     simulationOptions = "startTime = 0.0, stopTime = 1.0, numberOfIntervals = 500, tolerance = 1e-6, method = 'auto', fileNamePrefix = 'ChainNever', options = '', outputFormat = 'mat', variableFilter = '.*', cflags = '', simflags = ''",
+//     messages = "LOG_SUCCESS       | info    | The initialization finished successfully without homotopy method.
+// LOG_SUCCESS       | info    | The simulation finished successfully.
+// "
+// end SimulationResult;
+// "Warning: The initial conditions are not fully specified. For more information set -d=initialization. In OMEdit Tools->Options->Simulation->Show additional information from the initialization process, in OMNotebook call setCommandLineOptions(\"-d=initialization\").
+// "
+// {350.0, 330.32646904127984}
+// record SimulationResult
+//     resultFile = "SharedEquation_res.mat",
+//     simulationOptions = "startTime = 0.0, stopTime = 1.0, numberOfIntervals = 500, tolerance = 1e-6, method = 'auto', fileNamePrefix = 'SharedEquation', options = '', outputFormat = 'mat', variableFilter = '.*', cflags = '', simflags = ''",
+//     messages = "LOG_SUCCESS       | info    | The initialization finished successfully without homotopy method.
+// LOG_SUCCESS       | info    | The simulation finished successfully.
+// "
+// end SimulationResult;
+// "Warning: There are nonlinear iteration variables with default zero start attribute found in NLSJac0. For more information set -d=initialization. In OMEdit Tools->Options->Simulation->Show additional information from the initialization process, in OMNotebook call setCommandLineOptions(\"-d=initialization\").
+// Warning: The initial conditions are not fully specified. For more information set -d=initialization. In OMEdit Tools->Options->Simulation->Show additional information from the initialization process, in OMNotebook call setCommandLineOptions(\"-d=initialization\").
+// "
+// {350.0, 342.2932309396321}
+// record SimulationResult
+//     resultFile = "Loop_res.mat",
+//     simulationOptions = "startTime = 0.0, stopTime = 1.0, numberOfIntervals = 500, tolerance = 1e-6, method = 'auto', fileNamePrefix = 'Loop', options = '', outputFormat = 'mat', variableFilter = '.*', cflags = '', simflags = ''",
+//     messages = "LOG_SUCCESS       | info    | The initialization finished successfully without homotopy method.
+// LOG_SUCCESS       | info    | The simulation finished successfully.
+// "
+// end SimulationResult;
+// "Warning: The initial conditions are not fully specified. For more information set -d=initialization. In OMEdit Tools->Options->Simulation->Show additional information from the initialization process, in OMNotebook call setCommandLineOptions(\"-d=initialization\").
+// "
+// {350.0, 330.33404915745865}
+// endResult

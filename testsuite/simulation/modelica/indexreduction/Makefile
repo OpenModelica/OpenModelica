@@ -17,7 +17,8 @@ StateSetDerivativeCandidate.mos \
 UnusedFunctionInput.mos \
 StateSetInitialSelection.mos \
 SqrtDistanceConstraint.mos \
-SharedDerivatives.mos
+SharedDerivatives.mos \
+StateSelectPrefer.mos
 
 
 # test that currently fail. Move up when fixed. 
