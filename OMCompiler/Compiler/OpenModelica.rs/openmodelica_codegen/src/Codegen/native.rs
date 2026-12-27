@@ -546,9 +546,9 @@ fn compile_for(
             .into_iter()
             .for_each(|f| sink(Work::Function(f)));
     })?;
-    if glue.declined.values().sum::<usize>() != 0 {
+    if glue.declined.values().sum::<usize>() != 0 || !glue.failed.is_empty() {
         if std::env::var_os("OMC_NATIVE_STATS").is_some() {
-            for why in glue.declined.keys() {
+            for why in glue.declined.keys().chain(glue.failed.iter().map(|(_, why)| why)) {
                 eprintln!("Codegen:   failed: {why}");
             }
         }
@@ -565,6 +565,14 @@ fn has_once() -> bool {
     return matches!(NATIVE_TARGET.get(), Target::Llvm) && (1..=2).contains(&super::machine::current().opt);
     #[cfg(not(feature = "llvm"))]
     false
+}
+
+/// `work`, a function of the model that only the initialization calls.
+pub(super) fn once_work(work: Work) -> Work {
+    match work {
+        Work::Function(job) if has_once() && !job.has_loop() => Work::Once(0, vec![job]),
+        work => work,
+    }
 }
 
 /// The equations that only the initialization calls, outside of the equation
