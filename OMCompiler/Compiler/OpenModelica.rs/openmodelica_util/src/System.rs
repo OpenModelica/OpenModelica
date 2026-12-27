@@ -915,27 +915,22 @@ pub fn subDirectories(inString: ArcStr) -> List<ArcStr> {
     list_from_vec(out)
 }
 
-fn files_with_ext(dir: &str, ext: &str) -> Vec<ArcStr> {
-    // List `*.<ext>` files but exclude the directory's own `package.<ext>`
-    // — that file names the package itself, not a sub-class, and callers
-    // (ClassLoader.getPackageContentNames) treat every returned name as a
-    // class to load. Directory order; callers that care sort the combined
-    // list themselves.
-    let package_file = format!("package.{ext}");
-    let dot_ext = format!(".{ext}");
-    openmodelica_wasi::fs::read_dir(dir)
-        .unwrap_or_default()
-        .into_iter()
-        .filter(|e| !e.is_dir && e.name.ends_with(&dot_ext) && e.name != package_file)
-        .map(|e| ArcStr::from(e.name))
-        .collect()
-}
-
-pub fn moFiles(inString: ArcStr) -> List<ArcStr> {
-    list_from_vec(files_with_ext(&inString, "mo"))
-}
-pub fn mocFiles(inString: ArcStr) -> List<ArcStr> {
-    list_from_vec(files_with_ext(&inString, "moc"))
+/// In directory order; callers that care sort the lists. A link to no file, such
+/// as a lock file of Emacs, is left out.
+pub fn classFiles(dir: ArcStr, ext: ArcStr) -> (List<ArcStr>, List<ArcStr>) {
+    use openmodelica_wasi::fs;
+    let (mut classes, mut dirs) = (Vec::new(), Vec::new());
+    for e in fs::read_dir(dir.as_str()).unwrap_or_default() {
+        if e.is_dir {
+            dirs.push(ArcStr::from(e.name));
+        } else if let Some(name) = e.name.strip_suffix(ext.as_str())
+            && name != "package"
+            && (!e.is_link || fs::is_file(&format!("{dir}/{}", e.name)))
+        {
+            classes.push(ArcStr::from(name));
+        }
+    }
+    (list_from_vec(classes), list_from_vec(dirs))
 }
 
 pub fn time() -> metamodelica::Real {
@@ -2145,7 +2140,7 @@ fn canonicalize_in_known_dir(path: &Path) -> std::io::Result<std::path::PathBuf>
     let canon_dir = match cached {
         Some(c) => c,
         None => {
-            let c = fs::canonicalize(parent)?;
+            let c = canonicalize_in_known_dir(parent)?;
             DIRS.lock()
                 .unwrap()
                 .get_or_insert_with(HashMap::new)
@@ -2770,6 +2765,47 @@ mod tests {
         assert!(sphinx.starts_with(
             "\n.. _simflag-abortSlowSimulation :\n\n:ref:`-abortSlowSimulation <simflag-abortSlowSimulation>`\n"
         ));
+    }
+
+    #[test]
+    #[cfg(unix)]
+    fn class_files_and_realpath_with_links() {
+        use std::os::unix::fs::symlink;
+        let top = std::env::temp_dir().join(format!("omc_class_files_{}", std::process::id()));
+        fs::create_dir_all(top.join("L/P")).unwrap();
+        for f in ["L/package.mo", "L/A.mo", "L/B.moc", "L/P/package.mo", "C.mo"] {
+            fs::write(top.join(f), "").unwrap();
+        }
+        symlink("../C.mo", top.join("L/C.mo")).unwrap();
+        symlink("user@host.1", top.join("L/.#A.mo")).unwrap();
+        symlink("L", top.join("K")).unwrap();
+        let path = |p: &str| ArcStr::from(top.join(p).to_str().unwrap());
+        let sorted = |l: List<ArcStr>| {
+            let mut v: Vec<String> = l.iter().map(|s| s.to_string()).collect();
+            v.sort();
+            v.join(" ")
+        };
+        let (classes, dirs) = classFiles(path("L"), ArcStr::from(".mo"));
+        let result = (sorted(classes), sorted(dirs));
+        let real = |p: &str| (realpath(path(p)).ok(), fs::canonicalize(top.join(p)).ok());
+        let paths = [
+            "L/P/package.mo",
+            "K/P/package.mo",
+            "K/C.mo",
+            "K",
+            "L/P/../A.mo",
+            "L/none.mo",
+            "L/.#A.mo",
+        ]
+        .map(real);
+        fs::remove_dir_all(&top).unwrap();
+        assert_eq!(result, ("A C".to_string(), "P".to_string()));
+        for (ours, canonical) in paths {
+            assert_eq!(
+                ours.map(|p| p.to_string()),
+                canonical.map(|p| p.to_str().unwrap().to_string())
+            );
+        }
     }
 
     #[test]
