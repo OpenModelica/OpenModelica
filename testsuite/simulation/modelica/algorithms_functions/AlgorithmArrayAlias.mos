@@ -1,0 +1,98 @@
+// name: AlgorithmArrayAlias
+// keywords: algorithm, array of components, alias
+// status: correct
+// teardown_command: rm -rf AlgorithmArrayAlias AlgorithmArrayAlias.exe AlgorithmArrayAlias_* AlgorithmArrayAlias.c AlgorithmArrayAlias.o AlgorithmArrayAlias.cpp AlgorithmArrayAlias.libs AlgorithmArrayAlias.log AlgorithmArrayAlias.makefile AlgorithmArrayAlias2 AlgorithmArrayAlias2.* AlgorithmArrayAlias2_* output.log
+//
+// An algorithm assigns variables in a loop: tray[i].feed.T, and an array as a
+// whole, two.feed.f. All of them have an alias equation.
+
+loadString("
+model AlgorithmArrayAlias
+  connector Stream
+    Real f[2];
+    Real T;
+  end Stream;
+
+  model Tray
+    Stream feed;
+    Real f[2], T;
+    Real q;
+  equation
+    feed.f = f;
+    feed.T = T;
+    q = f[1] + 2*f[2] + 10*T;
+  end Tray;
+
+  parameter Integer n = 3;
+  Tray tray[n];
+  Tray one[1];
+  Tray two;
+algorithm
+  for i in 1:n loop
+    tray[i].feed.f[:] := {i, time};
+    tray[i].feed.T := i + time;
+  end for;
+algorithm
+  for i in 1:1 loop
+    one[i].feed.f[:] := {2, 2*time};
+    one[i].feed.T := time;
+  end for;
+algorithm
+  for i in 1:1 loop
+    two.feed.T := 1;
+    if time > 0.5 then
+      two.feed.f[:] := {time, 2};
+    else
+      two.feed.f := {0, 0};
+    end if;
+  end for;
+end AlgorithmArrayAlias;
+"); getErrorString();
+simulate(AlgorithmArrayAlias); getErrorString();
+{val(tray[1].q, 1), val(tray[2].q, 1), val(tray[3].q, 1), val(one[1].q, 1), val(two.q, 1)};
+
+// An array element is the alias of a variable in a nested if-statement.
+loadString("
+model AlgorithmArrayAlias2
+  Real a(start = 0, fixed = true);
+  Integer k(start = 0, fixed = true);
+  output Real m[2] = {a, 2*a};
+algorithm
+  when sample(0, 0.07) then
+    k := pre(k) + 1;
+  end when;
+  when terminal() then
+    if k >= 3 then
+      a := time;
+    end if;
+  end when;
+end AlgorithmArrayAlias2;
+"); getErrorString();
+simulate(AlgorithmArrayAlias2); getErrorString();
+{val(m[1], 1), val(m[2], 1)};
+
+// Result:
+// true
+// ""
+// record SimulationResult
+//     resultFile = "AlgorithmArrayAlias_res.mat",
+//     simulationOptions = "startTime = 0.0, stopTime = 1.0, numberOfIntervals = 500, tolerance = 1e-6, method = 'auto', fileNamePrefix = 'AlgorithmArrayAlias', options = '', outputFormat = 'mat', variableFilter = '.*', cflags = '', simflags = ''",
+//     messages = "LOG_SUCCESS       | info    | The initialization finished successfully without homotopy method.
+// LOG_SUCCESS       | info    | The simulation finished successfully.
+// "
+// end SimulationResult;
+// "[<interactive>:9:5-9:16:writable] Warning: Connector feed is not balanced: The number of potential variables (3) is not equal to the number of flow variables (0).
+// "
+// {23.0, 34.0, 45.0, 16.0, 15.0}
+// true
+// ""
+// record SimulationResult
+//     resultFile = "AlgorithmArrayAlias2_res.mat",
+//     simulationOptions = "startTime = 0.0, stopTime = 1.0, numberOfIntervals = 500, tolerance = 1e-6, method = 'auto', fileNamePrefix = 'AlgorithmArrayAlias2', options = '', outputFormat = 'mat', variableFilter = '.*', cflags = '', simflags = ''",
+//     messages = "LOG_SUCCESS       | info    | The initialization finished successfully without homotopy method.
+// LOG_SUCCESS       | info    | The simulation finished successfully.
+// "
+// end SimulationResult;
+// ""
+// {1.0, 2.0}
+// endResult

@@ -68,6 +68,7 @@ WhenStatement1.mos \
 WhenStatement2.mos \
 WhenStatement3.mos \
 whenstatements.mos \
+AlgorithmArrayAlias.mos \
 ZeroCross.mos \
 
 # test that currently fail. Move up when fixed.

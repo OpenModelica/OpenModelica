@@ -2513,8 +2513,8 @@ algorithm
       false := BackendVariable.isVarOnTopLevelAndOutput(var);
       false := BackendVariable.isVarOnTopLevelAndInput(var);
       false := BackendVariable.varHasUncertainValueRefine(var) and BackendDAEUtil.isDataReconciliationEnabled();
-      cr := ComponentReferenceBasics.crefStripLastSubs(cr);
-      b := not UnorderedSet.contains(cr, unReplaceable);
+      b := not (UnorderedSet.contains(ComponentReferenceBasics.crefStripLastSubs(cr), unReplaceable) or
+                UnorderedSet.contains(ComponentReference.crefStripSubs(cr), unReplaceable));
     then (true, b);
 
     else
@@ -4368,8 +4368,7 @@ algorithm
       hs := addCref(cr, inHS);
     then hs;
 
-    else
-    then inHS;
+    else addUnreplaceableFromStmt(inStmt, inHS);
   end matchcontinue;
 end addUnreplaceableFromWhenStmt;
 
@@ -4392,7 +4391,7 @@ algorithm
 
     case DAE.STMT_TUPLE_ASSIGN(expExpLst=expExpLst) algorithm
       crlst := List.flatten(List.map(expExpLst, Expression.extractCrefsFromExp));
-      crlst := List.map(crlst, ComponentReferenceBasics.crefStripLastSubs);
+      crlst := list(ComponentReferenceBasics.crefStripLastSubs(c) for c guard not ComponentReference.isWild(c) in crlst);
       hs := List.fold(crlst, addCref, inHS);
     then hs;
 
@@ -4401,10 +4400,27 @@ algorithm
       hs := addCref(cr, inHS);
     then hs;
 
-    else
-    then inHS;
+    case DAE.STMT_FOR() then List.fold(inStmt.statementLst, addUnreplaceableFromStmt, inHS);
+    case DAE.STMT_PARFOR() then List.fold(inStmt.statementLst, addUnreplaceableFromStmt, inHS);
+    case DAE.STMT_WHILE() then List.fold(inStmt.statementLst, addUnreplaceableFromStmt, inHS);
+    case DAE.STMT_IF()
+      then addUnreplaceableFromElse(inStmt.else_, List.fold(inStmt.statementLst, addUnreplaceableFromStmt, inHS));
+
+    else inHS;
   end match;
 end addUnreplaceableFromStmt;
+
+protected function addUnreplaceableFromElse
+  input DAE.Else els;
+  input output UnorderedSet<DAE.ComponentRef> hs;
+algorithm
+  hs := match els
+    case DAE.ELSEIF()
+      then addUnreplaceableFromElse(els.else_, List.fold(els.statementLst, addUnreplaceableFromStmt, hs));
+    case DAE.ELSE() then List.fold(els.statementLst, addUnreplaceableFromStmt, hs);
+    else hs;
+  end match;
+end addUnreplaceableFromElse;
 
 protected function addUnreplaceableFromWhen "This is a helper function for addUnreplaceableFromWhenEqn."
   input BackendDAE.WhenEquation inWEqn;
@@ -4453,8 +4469,10 @@ algorithm
         crefLst := Expression.getAllCrefs(e);
         hs := iHs;
         for left in crefLst loop
-          left := ComponentReferenceBasics.crefStripLastSubs(left);
-          hs := addCref(left, hs);
+          if not ComponentReference.isWild(left) then
+            left := ComponentReferenceBasics.crefStripLastSubs(left);
+            hs := addCref(left, hs);
+          end if;
         end for;
       then addUnreplaceableFromWhenOps(rest, hs);
     else
@@ -4512,14 +4530,23 @@ algorithm
 
     case (DAE.CREF_QUAL(ident=name, identType=ty, subscriptLst=subs, componentRef=cr), SOME(pcr)) algorithm
       (_, b) := Expression.traverseExpTopDownSubs(subs, Expression.traversingComponentRefPresent, false);
-      pcr := if b then ComponentReference.crefPrependIdent(pcr, name, {}, ty) else pcr;
-      unReplaceable := if b then addCref(pcr, iUnreplaceable) else iUnreplaceable;
+      unReplaceable := iUnreplaceable;
+      if b then
+        unReplaceable := addCref(ComponentReference.crefStripSubs(ComponentReference.joinCrefs(pcr, inCref)), unReplaceable);
+        pcr := ComponentReference.crefPrependIdent(pcr, name, {}, ty);
+        unReplaceable := addCref(pcr, unReplaceable);
+      end if;
       pcr := ComponentReference.crefPrependIdent(pcr, name, subs, ty);
     then traverseCrefUnreplaceable(cr, SOME(pcr), unReplaceable);
 
     case (DAE.CREF_QUAL(ident=name, identType=ty, subscriptLst=subs, componentRef=cr), NONE()) algorithm
       (_, b) := Expression.traverseExpTopDownSubs(subs, Expression.traversingComponentRefPresent, false);
-      unReplaceable := if b then addCref(DAE.CREF_IDENT(name, ty, {}), iUnreplaceable) else iUnreplaceable;
+      unReplaceable := iUnreplaceable;
+      if b then
+        unReplaceable := addCref(DAE.CREF_IDENT(name, ty, {}), unReplaceable);
+        // x[i].y can be any of the variables x[1].y, x[2].y, ...
+        unReplaceable := addCref(ComponentReference.crefStripSubs(inCref), unReplaceable);
+      end if;
     then traverseCrefUnreplaceable(cr, SOME(DAE.CREF_IDENT(name, ty, subs)), unReplaceable);
 
     case (DAE.CREF_IDENT(ident=name, identType=ty, subscriptLst=subs), SOME(pcr)) algorithm
