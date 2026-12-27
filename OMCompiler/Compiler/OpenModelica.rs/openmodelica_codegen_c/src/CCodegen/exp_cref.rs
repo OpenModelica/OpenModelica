@@ -411,12 +411,15 @@ pub(crate) fn dae_exp_cref_lhs_sim_context(
                     };
                     cat!("((modelica_", &ty, "*)&(", &nosubname, "))").into()
                 } else {
-                    let nosubname = if is_pre {
-                        context_cref(&CR::crefPrefixPre(CR::crefArrayGetFirstCref(cr)?), ctx, pre, d, "")?
+                    let first = CR::crefArrayGetFirstCref(cr)?;
+                    let element: Str = if CR::crefIsScalarWithVariableSubs(&first) {
+                        element_with_variable_subs(&first, ctx, pre, d, is_pre)?.into()
+                    } else if is_pre {
+                        context_cref(&CR::crefPrefixPre(first), ctx, pre, d, "")?
                     } else {
-                        context_cref(&CR::crefArrayGetFirstCref(cr)?, ctx, pre, d, "")?
+                        context_cref(&first, ctx, pre, d, "")?
                     };
-                    cat!("((modelica_", &ty, "*)&(", &nosubname, "))").into()
+                    cat!("((modelica_", &ty, "*)&(", &element, "))").into()
                 };
                 array_view(
                     pre,
@@ -441,25 +444,29 @@ pub(crate) fn dae_exp_cref_lhs_sim_context(
             if CR::crefIsScalarWithAllConstSubs(cr) {
                 context_cref_is_pre(cr, ctx, d.aux, is_pre)
             } else if CR::crefIsScalarWithVariableSubs(cr) {
-                Ok(cat!(
-                    "(&",
-                    context_cref_is_pre(&CR::crefStripSubs(cr)?, ctx, d.aux, is_pre)?,
-                    ")",
-                    index_subs(
-                        &CRB::crefDims(cr)?,
-                        &CRB::crefSubs(&CR::crefArrayGetFirstCref(cr)?)?,
-                        ctx,
-                        pre,
-                        d
-                    )?
-                )
-                .into())
+                Ok(element_with_variable_subs(cr, ctx, pre, d, is_pre)?.into())
             } else {
                 Ok(error(&cat!("daeExpCrefLhsSimContext: UNHANDLED CREF: ", exp_str(ecr)?))?.into())
             }
         }
         _ => Ok("".into()),
     }
+}
+
+/// `(&first)[index]` for an element of a model array, e.g. `r[i].v[1]`.
+fn element_with_variable_subs(cr: &Ref<Cr>, ctx: &Context, pre: &mut W, d: &mut Decls, is_pre: bool) -> Result<String> {
+    Ok(cat!(
+        "(&",
+        context_cref_is_pre(&CR::crefStripSubs(cr)?, ctx, d.aux, is_pre)?,
+        ")",
+        index_subs(
+            &CRB::crefDims(cr)?,
+            &CRB::crefSubs(&CR::crefArrayGetFirstCref(cr)?)?,
+            ctx,
+            pre,
+            d
+        )?
+    ))
 }
 
 pub(crate) fn index_subs(
