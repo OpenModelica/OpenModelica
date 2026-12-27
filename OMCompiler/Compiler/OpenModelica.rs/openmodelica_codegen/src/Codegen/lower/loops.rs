@@ -160,7 +160,14 @@ pub(super) fn emit_red_nest(
         return body(ctx);
     };
     let DAE::Exp::RANGE { start, step, stop, .. } = &*iter.exp else {
-        return crate::Codegen::lower::unsupported("a reduction over a non-range iterator");
+        return match exp_sigty(&iter.exp)? {
+            SigTy::Array { elem, rank: 1 } => {
+                emit_array_loop(ctx, &iter.id, &iter.exp, (*elem).clone(), &mut |ctx, _| {
+                    emit_red_guarded(ctx, iter, rest, body)
+                })
+            }
+            _ => crate::Codegen::lower::unsupported("a reduction over a non-range iterator"),
+        };
     };
     let prev = ctx.locals.get(iter.id.as_str()).cloned();
     let (it, step_l, stop_l) = emit_range_iter(ctx, &iter.id, start, step, stop)?;

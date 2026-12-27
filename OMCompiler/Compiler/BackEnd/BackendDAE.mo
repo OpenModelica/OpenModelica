@@ -646,6 +646,7 @@ uniontype ZeroCrossingSet
   record ZERO_CROSSING_SET
     DoubleEnded.MutableList<ZeroCrossing> zc;
     array<ZeroCrossings.Tree> tree;
+    array<Integer> size "number of zero crossings, counting each iteration";
   end ZERO_CROSSING_SET;
 end ZeroCrossingSet;
 

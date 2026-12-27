@@ -666,7 +666,7 @@ algorithm
   end match;
 end compare;
 
-protected function compareList
+public function compareList
   input list<DAE.Exp> inExpl1;
   input list<DAE.Exp> inExpl2;
   output Integer comp;

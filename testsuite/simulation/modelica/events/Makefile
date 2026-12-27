@@ -38,6 +38,7 @@ noEventEmit.mos \
 noEventIfType.mos \
 noEventNotRespected.mos \
 Reinit.mos \
+ReductionEvents.mos \
 RelationEqualOperands.mos \
 sample1.mos \
 sample2.mos \

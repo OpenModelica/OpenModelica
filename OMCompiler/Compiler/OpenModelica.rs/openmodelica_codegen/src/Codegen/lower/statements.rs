@@ -408,17 +408,19 @@ pub(super) fn compile_for_array(
         return Err("Codegen: for-loop over a multi-dimensional array not yet supported");
     }
     let elem = (*elem).clone();
-    compile_for_c_array(ctx, iter, range, body, elem)
+    emit_array_loop(ctx, iter, range, elem, &mut |ctx, break_level| {
+        compile_loop_body(ctx, break_level, body)
+    })
 }
 
 /// `algStmtForGeneric_impl` of a C model: the iterator takes the elements of
-/// the array one after the other.
-fn compile_for_c_array(
+/// the array one after the other. `body` gets the level of a `break`.
+pub(super) fn emit_array_loop(
     ctx: &mut FnCtx,
     iter: &ArcStr,
     range: &DAE::Exp,
-    body: &List<metamodelica::Ref<DAE::Statement>>,
     elem: SigTy,
+    body: &mut dyn FnMut(&mut FnCtx, u32) -> Result<()>,
 ) -> Result<()> {
     use c_arrays::{A, call};
     use we::Instruction as I;
@@ -453,7 +455,7 @@ fn compile_for_c_array(
     ctx.emit(I::I32Const(1));
     ctx.emit(I::I32Add);
     ctx.emit(I::LocalSet(k));
-    compile_loop_body(ctx, break_level, body)?;
+    body(ctx, break_level)?;
     ctx.emit(I::Br(0));
     ctx.emit(I::End); // loop
     ctx.emit(I::End); // block

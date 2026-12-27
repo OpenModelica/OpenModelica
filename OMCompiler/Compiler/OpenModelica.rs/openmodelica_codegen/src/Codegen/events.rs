@@ -105,6 +105,25 @@ pub(super) fn iterator_bindings(
     Ok((cref_display(name)?, values, subs))
 }
 
+/// The number of iterations, or `None` if the range is not constant.
+pub(super) fn iterator_size(iter: &openmodelica_backend_types::BackendDAE::SimIterator) -> Option<u32> {
+    use openmodelica_backend_types::BackendDAE::SimIterator as S;
+    let size = match iter {
+        S::SIM_ITERATOR_RANGE {
+            start,
+            step,
+            non_resizable_size,
+            ..
+        } => {
+            const_int_exp(start)?;
+            const_int_exp(step)?;
+            *non_resizable_size
+        }
+        S::SIM_ITERATOR_LIST { size, .. } => *size,
+    };
+    u32::try_from(size).ok()
+}
+
 pub(super) fn const_int_exp(e: &DAE::Exp) -> Option<i32> {
     match e {
         DAE::Exp::ICONST { integer } => Some(*integer),
