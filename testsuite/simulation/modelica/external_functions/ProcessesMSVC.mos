@@ -1,0 +1,33 @@
+// name: ProcessesMSVC
+// keywords: numProcs, Windows, makefile #10801
+// status: correct
+// suite: cSources
+// teardown_command: rm -rf ProcessesMSVC_* ProcessesMSVC.c ProcessesMSVC.makefile
+//
+// The flag -n limits the number of compiler processes of the Microsoft toolchain.
+//
+
+loadString("model ProcessesMSVC Real x = time; end ProcessesMSVC;"); getErrorString();
+setCommandLineOptions("--target=msvc"); getErrorString();
+translateModel(ProcessesMSVC); getErrorString();
+print(String(regexBool(readFile("ProcessesMSVC.makefile"), " /MP [$]")) + "\n");
+setCommandLineOptions("-n=2"); getErrorString();
+translateModel(ProcessesMSVC); getErrorString();
+print(String(regexBool(readFile("ProcessesMSVC.makefile"), " /MP2 [$]")) + "\n");
+
+// Result:
+// true
+// ""
+// true
+// ""
+// true
+// ""
+// true
+//
+// true
+// ""
+// true
+// ""
+// true
+//
+// endResult

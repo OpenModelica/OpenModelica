@@ -492,14 +492,20 @@ impl Gen<'_> {
             time_link, " WSock32.lib Ws2_32.lib\nLDMAINFLAGS=/link /LIBPATH:\"$(OMCPPLIB)\" /LIBPATH:\"$(OMLIB)\" OMCppOMCFactory.lib OMCppModelicaUtilities.lib ",
             time_link, " WSock32.lib Ws2_32.lib\n\nFILEPREFIX=", p);
         w.soft_nl();
+        let processes = Flags::getConfigInt(Flags::NUM_PROC.clone())?;
+        let mp = if processes > 0 {
+            ["/MP", processes.to_string().as_str()].concat()
+        } else {
+            "/MP".to_string()
+        };
         wr!(w; "MAINFILE=OMCpp", p, "Main.cpp\nMAINOBJ=$(FILEPREFIX)$(EXEEXT)\nSYSTEMOBJ=OMCpp$(FILEPREFIX)$(DLLEXT)\nCALCHELPERMAINFILE=OMCpp",
         p, "CalcHelperMain.cpp\nALGLOOPMAINFILE=OMCpp", p, concat!(
             "AlgLoopMain.cpp\n",
             "GENERATEDFILES=$(MAINFILE) $(CALCHELPERMAINFILE) $(ALGLOOPMAINFILE)\n",
             "\n",
             "omc_main_target:\n",
-            "\t$(CXX) /MP $(CFLAGS) /Fe$(SYSTEMOBJ) $(CALCHELPERMAINFILE) $(LDSYSTEMFLAGS)\n",
-            "\t$(CXX) /MP $(CFLAGS) /Fe$(MAINOBJ) $(MAINFILE) $(LDMAINFLAGS)\n",
+            "\t$(CXX) "), &mp, " $(CFLAGS) /Fe$(SYSTEMOBJ) $(CALCHELPERMAINFILE) $(LDSYSTEMFLAGS)\n\t$(CXX) ", &mp, concat!(
+            " $(CFLAGS) /Fe$(MAINOBJ) $(MAINFILE) $(LDMAINFLAGS)\n",
             "\n",
             "clean:\n",
             "\t@del /q *.obj $(FILEPREFIX).pdb $(FILEPREFIX).ilk 2>NUL"

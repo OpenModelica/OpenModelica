@@ -93,14 +93,20 @@ pub(crate) fn simulation_makefile(
                     "$(FILEPREFIX)_functions.h $(CFILES)"
                 );
             }
+            let processes = Flags::getConfigInt(Flags::NUM_PROC.clone())?;
+            let mp = if processes > 0 {
+                ["/MP", processes.to_string().as_str()].concat()
+            } else {
+                "/MP".to_string()
+            };
             wr!(w;
                 SNL,
                 "\n"
                 "omc_main_target:\n"
-                "\t$(CC) /MP $(CFLAGS) $(CPPFLAGS) /Fe$(FILEPREFIX)$(EXEEXT) $(MAINFILE) $(CFILES) $(LDFLAGS)\n"
+                "\t$(CC) ", &mp, " $(CFLAGS) $(CPPFLAGS) /Fe$(FILEPREFIX)$(EXEEXT) $(MAINFILE) $(CFILES) $(LDFLAGS)\n"
                 "\n"
                 "omc_dll_target:\n"
-                "\t$(CC) /MP /LD /DOMC_DLL_MAIN_DEFINE $(CFLAGS) $(CPPFLAGS) /Fe$(FILEPREFIX)$(DLLEXT) $(MAINFILE) "
+                "\t$(CC) ", &mp, " /LD /DOMC_DLL_MAIN_DEFINE $(CFLAGS) $(CPPFLAGS) /Fe$(FILEPREFIX)$(DLLEXT) $(MAINFILE) "
                 "$(CFILES) $(LDFLAGS)\n"
                 "\n"
                 "clean:\n"

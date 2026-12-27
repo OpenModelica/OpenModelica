@@ -22,6 +22,7 @@ ExtObjStringParam.mos \
 GetExternalFunctions.mos \
 ImplicitArray.mos \
 LapackInverse.mos \
+ProcessesMSVC.mos \
 Matrix.mos \
 MDD_test.mos \
 ModelicaIOMatrix.mos \
