@@ -36,6 +36,7 @@ endif()
 # See cmake/modules/OpenModelicaCoverage.cmake.
 if(OM_ENABLE_COVERAGE)
   add_compile_options(${OM_COVERAGE_COMPILE_OPTIONS})
+  add_compile_definitions(${OM_COVERAGE_COMPILE_DEFINITIONS})
   add_link_options(--coverage)
 endif()
 
