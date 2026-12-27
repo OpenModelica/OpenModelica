@@ -42,6 +42,7 @@ wrapFunctionCalls12.mos \
 wrapFunctionCalls13.mos \
 wrapFunctionCalls14.mos \
 wrapFunctionCalls15.mos \
+wrapFunctionCalls16.mos \
 
 # test that currently fail. Move up when fixed.
 # Run make testfailing

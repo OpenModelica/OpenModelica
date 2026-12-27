@@ -1,0 +1,45 @@
+// name:     wrapFunctionCalls16
+// keywords: function call, initial equation, fixed = false
+// status:   correct
+//
+// The argument of f depends on a parameter that an initial equation computes.
+//
+
+loadString("
+model wrapFunctionCalls16
+  function f
+    input Real x;
+    output Real y;
+  algorithm
+    y := 1/x;
+  end f;
+  function load
+    output Real d[2];
+  algorithm
+    d := {0, 4};
+  end load;
+  parameter Real d[2](each fixed = false);
+  parameter Real a = d[1], b = d[2];
+  Real c = if a > 0 then a else 2;
+  Real e = f(c);
+  Real g = f(b);
+initial equation
+  d = load();
+end wrapFunctionCalls16;
+"); getErrorString();
+simulate(wrapFunctionCalls16); getErrorString();
+{val(c, 1), val(e, 0), val(e, 1), val(g, 0), val(g, 1)};
+
+// Result:
+// true
+// ""
+// record SimulationResult
+//     resultFile = "wrapFunctionCalls16_res.mat",
+//     simulationOptions = "startTime = 0.0, stopTime = 1.0, numberOfIntervals = 500, tolerance = 1e-6, method = 'auto', fileNamePrefix = 'wrapFunctionCalls16', options = '', outputFormat = 'mat', variableFilter = '.*', cflags = '', simflags = ''",
+//     messages = "LOG_SUCCESS       | info    | The initialization finished successfully without homotopy method.
+// LOG_SUCCESS       | info    | The simulation finished successfully.
+// "
+// end SimulationResult;
+// ""
+// {2.0, 0.5, 0.5, 0.25, 0.25}
+// endResult
