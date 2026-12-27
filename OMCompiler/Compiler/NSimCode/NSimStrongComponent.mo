@@ -553,11 +553,11 @@ public
       list<Block> tmp;
       list<list<Block>> tmp_lst = {};
     algorithm
-      for partition in partitions loop
+      for partition in listReverse(partitions) loop
         (tmp, simCodeIndices) := fromPartition(partition, simCodeIndices, simcode_map, equation_map);
         tmp_lst := tmp :: tmp_lst;
       end for;
-      blcks := List.flatten(tmp_lst);
+      blcks := List.flatten(listReverse(tmp_lst));
     end createInitialBlocks;
 
     function createParameterBlocks
@@ -814,7 +814,7 @@ public
 
         case SOME(comps) algorithm
           kind := Partition.Partition.getKind(partition);
-          for i in arrayLength(comps):-1:1 loop
+          for i in 1:arrayLength(comps) loop
             (tmp, simCodeIndices, index) := fromStrongComponent(comps[i], simCodeIndices, kind, simcode_map, equation_map);
             // add it to the alias map. correctly map the alias index if itself is an alias
             alias_index := match comps[i]
@@ -826,7 +826,7 @@ public
             UnorderedMap.add(AliasInfo.ALIAS_INFO(kind, partition.index, i), alias_index, simCodeIndices.alias_map);
             result := tmp :: result;
           end for;
-        then result;
+        then listReverse(result);
 
         else algorithm
           Error.addMessage(Error.INTERNAL_ERROR,{getInstanceName() + " failed for\n" + Partition.Partition.toString(partition)});

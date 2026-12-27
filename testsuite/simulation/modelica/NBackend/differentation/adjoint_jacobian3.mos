@@ -46,16 +46,16 @@ buildModel(scalarAdjointJacobian3); getErrorString();
 //
 // Initial Partition
 // -------------------
-//   (7) x := $START.x
-//   (6) y := $START.y
-//   (5) Nonlinear System (size = 2, homotopy = false, mixed = false, torn = true)
+//   (1) x := $START.x
+//   (2) y := $START.y
+//   (7) Nonlinear System (size = 2, homotopy = false, mixed = false, torn = true)
 //   --Iteration Vars:{$DER.y, $DER.x}
-//   --(1) 0 = -(($DER.x^2.0 + $DER.y^3.0) - x*y)
-//   --(2) 0 = -($DER.x^3.0 - (x + y + $DER.y^2.0))
+//   --(3) 0 = -(($DER.x^2.0 + $DER.y^3.0) - x*y)
+//   --(4) 0 = -($DER.x^3.0 - (x + y + $DER.y^2.0))
 //
 // ODE Partition 1
 // -----------------
-//   (8) Alias of 5
+//   (8) Alias of 7
 //
 // Event Partition
 // -----------------
@@ -102,8 +102,8 @@ buildModel(scalarAdjointJacobian3); getErrorString();
 //
 // Column Equations (size = 2)
 // -----------------------------
-//   (4) $pDER_INI_NLS_JAC_1.$RES_SIM_1 := -(2.0*$DER.x*$SEED_INI_NLS_JAC_1.$DER.x + 3.0*$DER.y^2.0*$SEED_INI_NLS_JAC_1.$DER.y)
-//   (3) $pDER_INI_NLS_JAC_1.$RES_SIM_0 := -(3.0*$DER.x^2.0*$SEED_INI_NLS_JAC_1.$DER.x - 2.0*$DER.y*$SEED_INI_NLS_JAC_1.$DER.y)
+//   (6) $pDER_INI_NLS_JAC_1.$RES_SIM_1 := -(2.0*$DER.x*$SEED_INI_NLS_JAC_1.$DER.x + 3.0*$DER.y^2.0*$SEED_INI_NLS_JAC_1.$DER.y)
+//   (5) $pDER_INI_NLS_JAC_1.$RES_SIM_0 := -(3.0*$DER.x^2.0*$SEED_INI_NLS_JAC_1.$DER.x - 2.0*$DER.y*$SEED_INI_NLS_JAC_1.$DER.y)
 //
 // Resizable Sparsity Pattern
 // ----------------------------
@@ -186,14 +186,14 @@ buildModel(scalarAdjointJacobian3); getErrorString();
 // allEquations:
 // ========================================
 //
-// 8: alias of 5
+// 8: alias of 7
 // ========================================
 //
 //
 //
 // odeEquations (1 systems):
 // ========================================
-// 8: alias of 5
+// 8: alias of 7
 // ========================================
 //
 //
@@ -211,15 +211,15 @@ buildModel(scalarAdjointJacobian3); getErrorString();
 //
 // initialEquations: (3)
 // ========================================
-// 7: x=$START.x [Real]
-// 6: y=$START.y [Real]
-// 5:  (NONLINEAR) index:0 jacobian: true
+// 1: x=$START.x [Real]
+// 2: y=$START.y [Real]
+// 7:  (NONLINEAR) index:0 jacobian: true
 // crefs: $DER.y , $DER.x
-// 	1: -($DER.x ^ 2.0 + $DER.y ^ 3.0 - x * y) (RESIDUAL)
-// 	2: -($DER.x ^ 3.0 - x - y - $DER.y ^ 2.0) (RESIDUAL)
+// 	3: -($DER.x ^ 2.0 + $DER.y ^ 3.0 - x * y) (RESIDUAL)
+// 	4: -($DER.x ^ 3.0 - x - y - $DER.y ^ 2.0) (RESIDUAL)
 // 	Jacobian idx: 0
-// 	4: $pDER_INI_NLS_JAC_1.$RES_SIM_1=-(2.0 * $DER.x * $SEED_INI_NLS_JAC_1.$DER.x + 3.0 * $DER.y ^ 2.0 * $SEED_INI_NLS_JAC_1.$DER.y) [Real]
-// 	3: $pDER_INI_NLS_JAC_1.$RES_SIM_0=-(3.0 * $DER.x ^ 2.0 * $SEED_INI_NLS_JAC_1.$DER.x - 2.0 * $DER.y * $SEED_INI_NLS_JAC_1.$DER.y) [Real]
+// 	6: $pDER_INI_NLS_JAC_1.$RES_SIM_1=-(2.0 * $DER.x * $SEED_INI_NLS_JAC_1.$DER.x + 3.0 * $DER.y ^ 2.0 * $SEED_INI_NLS_JAC_1.$DER.y) [Real]
+// 	5: $pDER_INI_NLS_JAC_1.$RES_SIM_0=-(3.0 * $DER.x ^ 2.0 * $SEED_INI_NLS_JAC_1.$DER.x - 2.0 * $DER.y * $SEED_INI_NLS_JAC_1.$DER.y) [Real]
 //
 //
 // ========================================
@@ -286,8 +286,8 @@ buildModel(scalarAdjointJacobian3); getErrorString();
 // 	12: $pDER_JAC_LS_JAC_4.$RES_ODE_JAC_ADJ_3=-(-(3.0 * $SEED_JAC_LS_JAC_4.$pDER_ODE_JAC_ADJ.$TMP_2 * $DER.x ^ 2.0 + 2.0 * $SEED_JAC_LS_JAC_4.$pDER_ODE_JAC_ADJ.$TMP_1 * $DER.x)) [Real]
 //
 // 	Jacobian idx: 0
-// 	4: $pDER_INI_NLS_JAC_1.$RES_SIM_1=-(2.0 * $DER.x * $SEED_INI_NLS_JAC_1.$DER.x + 3.0 * $DER.y ^ 2.0 * $SEED_INI_NLS_JAC_1.$DER.y) [Real]
-// 	3: $pDER_INI_NLS_JAC_1.$RES_SIM_0=-(3.0 * $DER.x ^ 2.0 * $SEED_INI_NLS_JAC_1.$DER.x - 2.0 * $DER.y * $SEED_INI_NLS_JAC_1.$DER.y) [Real]
+// 	6: $pDER_INI_NLS_JAC_1.$RES_SIM_1=-(2.0 * $DER.x * $SEED_INI_NLS_JAC_1.$DER.x + 3.0 * $DER.y ^ 2.0 * $SEED_INI_NLS_JAC_1.$DER.y) [Real]
+// 	5: $pDER_INI_NLS_JAC_1.$RES_SIM_0=-(3.0 * $DER.x ^ 2.0 * $SEED_INI_NLS_JAC_1.$DER.x - 2.0 * $DER.y * $SEED_INI_NLS_JAC_1.$DER.y) [Real]
 //
 // 	Jacobian idx: 1
 //

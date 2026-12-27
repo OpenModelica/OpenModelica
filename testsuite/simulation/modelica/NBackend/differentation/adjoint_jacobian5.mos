@@ -51,20 +51,20 @@ buildModel(AlgorithmSSATest); getErrorString();
 //
 // Initial Partition
 // -------------------
-//   (5) a := $START.a
-//   (4) b := $START.b
+//   (1) a := $START.a
+//   (2) b := $START.b
 //   (3) Algorithm
 //   v := x*x;
 //   x := sin(v);
 //   x := 3.0*x;
-//   (2) $DER.a := x - a
-//   (1) $DER.b := v - b
+//   (4) $DER.a := x - a
+//   (5) $DER.b := v - b
 //
 // ODE Partition 1
 // -----------------
-//   (8) Alias of 3
-//   (7) Alias of 1
-//   (6) Alias of 2
+//   (6) Alias of 3
+//   (7) Alias of 5
+//   (8) Alias of 4
 //
 // Event Partition
 // -----------------
@@ -153,18 +153,18 @@ buildModel(AlgorithmSSATest); getErrorString();
 // allEquations:
 // ========================================
 //
-// 8: alias of 3
-// 7: alias of 1
-// 6: alias of 2
+// 6: alias of 3
+// 7: alias of 5
+// 8: alias of 4
 // ========================================
 //
 //
 //
 // odeEquations (1 systems):
 // ========================================
-// 8: alias of 3
-// 7: alias of 1
-// 6: alias of 2
+// 6: alias of 3
+// 7: alias of 5
+// 8: alias of 4
 // ========================================
 //
 //
@@ -182,14 +182,14 @@ buildModel(AlgorithmSSATest); getErrorString();
 //
 // initialEquations: (5)
 // ========================================
-// 5: a=$START.a [Real]
-// 4: b=$START.b [Real]
+// 1: a=$START.a [Real]
+// 2: b=$START.b [Real]
 // 3:   v := x * x;
 //   x := sin(v);
 //   x := 3.0 * x;
 //
-// 2: $DER.a=x - a [Real]
-// 1: $DER.b=v - b [Real]
+// 4: $DER.a=x - a [Real]
+// 5: $DER.b=v - b [Real]
 // ========================================
 //
 //
