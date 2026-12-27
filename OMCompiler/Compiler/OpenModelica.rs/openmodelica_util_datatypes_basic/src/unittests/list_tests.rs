@@ -1729,9 +1729,8 @@ fn test_map_check_reference_eq() {
 #[test]
 fn test_map_flat() {
     let lst = list![list![1i32, 2], list![3i32, 4]];
-    let result = L::mapFlat(&lst, &|inner| Ok(inner)).unwrap();
-    // mapFlat reverses inner lists due to cons-accumulation
-    assert_eq!(result.len(), 4);
+    let result = L::mapFlat(&lst, &|inner| Ok(inner.clone())).unwrap();
+    assert_eq!(result, list![1i32, 2, 3, 4]);
 }
 
 // ── MapFlatReverse ──
@@ -1739,7 +1738,7 @@ fn test_map_flat() {
 fn test_map_flat_reverse() {
     let lst = list![list![1i32, 2], list![3i32]];
     let result = L::mapFlatReverse(&lst, &|inner| Ok(inner.clone())).unwrap();
-    assert_eq!(result.len(), 3);
+    assert_eq!(result, list![3i32, 1, 2]);
 }
 
 // ── MapFold ──
