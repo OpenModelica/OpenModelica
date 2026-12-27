@@ -1,0 +1,43 @@
+// name: FilterSimulationResultsCsvParameter
+// keywords: filterSimulationResults readSimulationResultVars parameter csv
+// status: correct
+// teardown_command: rm -rf FilterSimulationResultsCsvParameter_* FilterSimulationResultsCsvParameter FilterSimulationResultsCsvParameter.c FilterSimulationResultsCsvParameter.o FilterSimulationResultsCsvParameter.log FilterSimulationResultsCsvParameter.libs FilterSimulationResultsCsvParameter.makefile
+//
+// A parameter in a CSV file is a column with the same value in all rows.
+//
+
+loadString("
+model FilterSimulationResultsCsvParameter
+  parameter Real p = 2.5;
+  parameter Real q = 3*p;
+  Real x = p*time;
+  Real y = -q;
+end FilterSimulationResultsCsvParameter;
+"); getErrorString();
+r := simulate(FilterSimulationResultsCsvParameter, stopTime=1, numberOfIntervals=2); getErrorString();
+vars := readSimulationResultVars("FilterSimulationResultsCsvParameter_res.mat", readParameters=true, openmodelicaStyle=true); getErrorString();
+filterSimulationResults("FilterSimulationResultsCsvParameter_res.mat", "FilterSimulationResultsCsvParameter_res.csv", vars); getErrorString();
+readFile("FilterSimulationResultsCsvParameter_res.csv");
+
+// Result:
+// true
+// ""
+// record SimulationResult
+//     resultFile = "FilterSimulationResultsCsvParameter_res.mat",
+//     simulationOptions = "startTime = 0.0, stopTime = 1.0, numberOfIntervals = 2, tolerance = 1e-6, method = 'auto', fileNamePrefix = 'FilterSimulationResultsCsvParameter', options = '', outputFormat = 'mat', variableFilter = '.*', cflags = '', simflags = ''",
+//     messages = "LOG_SUCCESS       | info    | The initialization finished successfully without homotopy method.
+// LOG_SUCCESS       | info    | The simulation finished successfully.
+// "
+// end SimulationResult;
+// ""
+// {"p", "q", "time", "x", "y"}
+// ""
+// true
+// ""
+// "time,\"p\",\"q\",\"time\",\"x\",\"y\"
+// 0,2.5,7.5,0,0,-7.5
+// 0.5,2.5,7.5,0.5,1.25,-7.5
+// 1,2.5,7.5,1,2.5,-7.5
+// 1,2.5,7.5,1,2.5,-7.5
+// "
+// endResult
