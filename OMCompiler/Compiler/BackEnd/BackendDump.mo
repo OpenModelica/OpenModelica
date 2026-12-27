@@ -2889,7 +2889,7 @@ algorithm
   dstStr := intString(dst);
   clckStr := intString(listLength(clockedstates));
   statesStr := if Flags.isSet(Flags.DUMP_STATESELECTION_INFO)
-    then " (" + stringDelimitList(List.map(states, ComponentReferenceBasics.printComponentRefStr),",") + ")"
+    then " (" + stringDelimitList(List.map(states, ComponentReferenceBasics.printComponentRefStr),",") + ")" + stateSetsString(inDAE.eqs)
     else " ('-d=stateselection' for list of states)";
   discvarsStr := if Flags.isSet(Flags.DUMP_DISCRETEVARS_INFO)
     then " (" + stringDelimitList(List.map(discvars, ComponentReferenceBasics.printComponentRefStr),",") + ")"
@@ -2935,6 +2935,21 @@ algorithm
     dumpCompTorn(tornTpl2,"casual");
   end if;
 end dumpCompShort;
+
+protected function stateSetsString
+  "Lists the candidates of each dynamic state selection set."
+  input BackendDAE.EqSystems systs;
+  output String str = "";
+protected
+  BackendDAE.StateSet set;
+algorithm
+  for syst in systs loop
+    for set in syst.stateSets loop
+      str := str + "\n   " + stringDelimitList(list(ComponentReferenceBasics.printComponentRefStr(cr) for cr in set.state), ",") + ": dynamic selection of " +
+        intString(set.rang) + " from " + stringDelimitList(list(ComponentReferenceBasics.printComponentRefStr(v.varName) for v in set.statescandidates), ",");
+    end for;
+  end for;
+end stateSetsString;
 
 protected function dumpCompSystems
   input DumpCompShortSystemsTpl systemsTpl;
