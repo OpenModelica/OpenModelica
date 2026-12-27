@@ -58,6 +58,7 @@ ticket_6099.mos \
 ticket2336.mos \
 ticket5114.mos \
 VariableRangeSubscript.mos \
+VariableIndexConstants.mos \
 VectorizedCallArrayLhs.mos \
 VectorizeOneReturnValue.mos \
 VectorizedSizeCheck.mos \
