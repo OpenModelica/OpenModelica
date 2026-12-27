@@ -1556,7 +1556,7 @@ algorithm
   //build mapping between partitions and removed equations
   partRemEqMap := arrayCreate(numParts, {});
   if considerRemovedEqs then
-    for reqIdx in 1:arrayLength(partRemEqMap) loop
+    for reqIdx in 1:arrayLength(remEqPartMap) loop
       part := arrayGet(remEqPartMap,reqIdx);
       if part > 0 then
         arrayUpdate(partRemEqMap, part, listAppend(partRemEqMap[part], {reqIdx}));//array append list at idx
@@ -1602,7 +1602,7 @@ algorithm
       clk := arrayGet(subclocks,partIdx);
     end for;
     if not listEmpty(eqLst) or not listEmpty(remEqLst) then
-      (sys, _) := createEqSystem(listReverse(eqLst), listReverse(varLst), remEqLst, (true, true));
+      (sys, _) := createEqSystem(listReverse(eqLst), listReverse(varLst), listReverse(remEqLst), (true, true));
       //sys := BackendDAEUtil.sortEqnsDAEWork(sys,shared);
       sys.partitionKind := BackendDAE.CLOCKED_PARTITION(partitionOffset+part);
       subClksOut := clk::subClksOut;
