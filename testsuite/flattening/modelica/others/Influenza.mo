@@ -262,4 +262,6 @@ end Influenza;
 //   Infection_Rate.out_1 = if Infection_Rate.in_1 < Infection_Rate.in_2 then Infection_Rate.in_1 else Infection_Rate.in_2;
 //   Temp3.in_2 = Introduction;
 // end Influenza;
+// [flattening/modelica/others/Influenza.mo:111:3-111:43:writable] Warning: Connecting two signal sources while connecting Activation.out_1 to Cure_Rate.out_1.
+//
 // endResult
