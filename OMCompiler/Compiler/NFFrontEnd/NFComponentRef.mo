@@ -1898,6 +1898,23 @@ public
     end for;
   end fromNodeList;
 
+  function firstScalar
+    "The first element of an unsubscripted cref, e.g. b[1].A[1] for b.A,
+    the head of scalarizeAll in natural order."
+    input output ComponentRef cref;
+  algorithm
+    () := match cref
+      case CREF()
+        algorithm
+          if Type.isArray(cref.ty) then
+            cref.subscripts := list(Subscript.first(d) for d in Type.arrayDims(cref.ty));
+          end if;
+          cref.restCref := firstScalar(cref.restCref);
+        then ();
+      else ();
+    end match;
+  end firstScalar;
+
   function scalarize
     input ComponentRef cref;
     input Boolean resize;

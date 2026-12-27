@@ -82,6 +82,7 @@ resizableStartSize.mos \
 resizableCvodeSparse.mos \
 resizablePartialLoops.mos \
 resizableArrayJacobian.mos \
+mergedBoundNominal.mos \
 mergedStreamNominal.mos \
 resizableMergedJacobian.mos \
 resizableLoopBlocks.mos \
