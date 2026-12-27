@@ -189,6 +189,11 @@ algorithm
         then evaluateExternal2(name, fn, args, ext_args);
 
       case _
+        guard Autoconf.isWasm and name == "OpenModelica_regex"
+        // The wasm build has no library with this function.
+        then evaluateOpenModelicaRegex(args);
+
+      case _
         guard not InstContext.inInstanceAPI(target.context)
         // For anything else, try to call the function via FFI.
         then callExternalFunction(name, fn, args, ext_args, output_ref, ann, InstContext.inScripting(target.context));
@@ -201,6 +206,25 @@ algorithm
     fail();
   end try;
 end evaluateExternal;
+
+function evaluateOpenModelicaRegex
+  input list<Expression> args;
+  output Expression result;
+protected
+  Integer n, max_matches;
+  String str, re;
+  Boolean extended, insensitive;
+  list<String> strs;
+  Type strs_ty;
+algorithm
+  {Expression.STRING(str), Expression.STRING(re), Expression.INTEGER(max_matches),
+   Expression.BOOLEAN(extended), Expression.BOOLEAN(insensitive)} := args;
+  (n, strs) := System.regex(str, re, max_matches, extended, insensitive);
+  strs_ty := Type.ARRAY(Type.STRING(), {Dimension.fromInteger(max_matches)});
+  result := Expression.TUPLE(Type.TUPLE({Type.INTEGER(), strs_ty}, NONE()),
+    {Expression.INTEGER(n),
+     Expression.makeArray(strs_ty, listArray(list(Expression.STRING(s) for s in strs)), true)});
+end evaluateOpenModelicaRegex;
 
 function evaluateRecordConstructor
   "Evaluates a default record constructor call by replacing any field references
