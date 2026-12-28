@@ -2,6 +2,7 @@ TEST = ../../../../rtest -v
 
 TESTFILES = \
 solveCallExp.mos \
+algorithmArrayPart.mos \
 FunctionInverseSolve.mos \
 scalarFromArrayEquation.mos \
 scalarFromSingleElementArray.mos \

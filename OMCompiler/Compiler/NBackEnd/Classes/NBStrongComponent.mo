@@ -1622,7 +1622,13 @@ public
           comp := SLICED_COMPONENT(VariablePointers.varSlice(vars, var_scal_idx, mapping.var_StA[var_scal_idx], mapping, true), var_slice, eqn_slice, NBSolve.Status.UNPROCESSED);
         elseif Equation.isCompound(eqn) then
           // - case 2: multi components for when/if and algorithm although its size 1
-          comp := MULTI_COMPONENT({Slice.SLICE(var, {})}, Slice.SLICE(eqn, {}), NBSolve.Status.UNPROCESSED);
+          if Equation.isAlgorithm(eqn) then
+            // the variable can be one element of an array, if it is not an output
+            ({var_slice}, _) := getLoopVarsAndEqns(comp_indices, eqn_to_var, mapping, vars, eqns);
+          else
+            var_slice := Slice.SLICE(var, {});
+          end if;
+          comp := MULTI_COMPONENT({var_slice}, Slice.SLICE(eqn, {}), NBSolve.Status.UNPROCESSED);
         else
           // - case 3: single or sliced strong component
           try

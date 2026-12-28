@@ -1963,7 +1963,8 @@ function isJacobianResultVar
       local
         InstNode qual;
         Pointer<Variable> old_var_ptr;
-        Variable var;
+        Variable var, old_var;
+        BackendInfo old_info;
       case qual as InstNode.VAR_NODE()
         algorithm
           // get the variable pointer from the old cref to later on link back to it
@@ -1971,9 +1972,12 @@ function isJacobianResultVar
           // prepend the tmp str
           qual.name := TEMPORARY_STR;
           tmp_cref := ComponentRef.append(cref, ComponentRef.fromNode(qual, ComponentRef.scalarType(cref)));
-          var := fromCref(tmp_cref, Variable.attributes(getVar(cref, sourceInfo())));
+          old_var := getVar(cref, sourceInfo());
+          var := fromCref(tmp_cref, Variable.attributes(old_var));
           // update the variable to be a start variable and pass the pointer to the original variable
           var.backendinfo := BackendInfo.setVarKind(var.backendinfo, getVarKind(old_var_ptr));
+          old_info := old_var.backendinfo;
+          var.backendinfo := BackendInfo.setAttributes(var.backendinfo, old_info.attributes, old_info.annotations);
           // create the new variable pointer and safe it to the component reference
           (var_ptr, tmp_cref) := makeVarPtr(var, tmp_cref);
       then ();
