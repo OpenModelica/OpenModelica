@@ -222,9 +222,16 @@ public
         input list<Integer> slice;
         output list<Integer> scal_indices;
       algorithm
-        scal_indices := List.intRange2(start, start + length - 1);
-        if not listEmpty(slice) then
-          scal_indices := List.keepPositions(scal_indices, slice);
+        if listEmpty(slice) then
+          scal_indices := List.intRange2(start, start + length - 1);
+        else
+          scal_indices := {};
+          for pos in listReverse(List.sortedUnique(List.sort(slice, intGt), intEq)) loop
+            if pos < 1 or pos > length then
+              fail();
+            end if;
+            scal_indices := start + pos - 1 :: scal_indices;
+          end for;
         end if;
       end subscriptedIndices;
     algorithm
