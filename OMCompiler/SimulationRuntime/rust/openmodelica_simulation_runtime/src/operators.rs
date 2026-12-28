@@ -21,11 +21,12 @@ std::thread_local! {
 }
 
 /// C's `initDelay`: empty buffers for a fresh run, anchored at its start time.
-pub fn init(data: *mut DATA, n_delays: usize, start_time: f64) {
+pub fn init(data: *mut DATA, n_delays: usize, start_time: f64, scale: f64) {
     openmodelica_sim_meta::delay::set_throw_hook(report);
     free(data);
     let si = unsafe { &mut *(*data).simulationInfo };
-    si.delayStructure = Box::into_raw(Box::new(DelayState::new(n_delays, start_time))) as *mut *mut core::ffi::c_void;
+    si.delayStructure =
+        Box::into_raw(Box::new(DelayState::new(n_delays, start_time, scale))) as *mut *mut core::ffi::c_void;
 }
 
 pub fn free(data: *mut DATA) {

@@ -394,7 +394,8 @@ double findRoot(DATA* data, threadData_t* threadData, LIST* eventList, double ti
  */
 void bisection(DATA* data, threadData_t *threadData, double* a, double* b, double* states_a, double* states_b, LIST *tmpEventList, LIST *eventList)
 {
-  double TTOL = MINIMAL_STEP_SIZE + MINIMAL_STEP_SIZE*fabs(*b-*a); /* absTol + relTol*abs(b-a) */
+  const double minStep = MINIMAL_STEP_SIZE*timeScale(data->simulationInfo->startTime, data->simulationInfo->stopTime);
+  double TTOL = minStep + MINIMAL_STEP_SIZE*fabs(*b-*a); /* absTol + relTol*abs(b-a) */
   double c;
   long i=0;
   /* n >= log(2)/log(2) + log(|b-a|/TOL)/log(2)*/
@@ -405,7 +406,7 @@ void bisection(DATA* data, threadData_t *threadData, double* a, double* b, doubl
   infoStreamPrint(OMC_LOG_ZEROCROSSINGS, 0, "bisection method starts in interval [%e, %e]", *a, *b);
   infoStreamPrint(OMC_LOG_ZEROCROSSINGS, 0, "TTOL is set to %e and maximum number of intersections %d.", TTOL, n);
 
-  while(fabs(*b - *a) > MINIMAL_STEP_SIZE && n-- > 0)
+  while(fabs(*b - *a) > minStep && n-- > 0)
   {
     c = 0.5 * (*a + *b);
     data->localData[0]->timeValue = c;

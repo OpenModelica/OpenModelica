@@ -92,9 +92,10 @@ static int findTime(double time, RINGBUFFER *delayStruct)
  * @param[in] time          Time value to search for.
  * @param[in] delayStruct   Ringbuffer with stored delay values.
  *                          Looks like a matrix with columns of type TIME_AND_VALUE.
+ * @param[in] scale         See timeScale.
  * @return modelica_boolean Boolean indicating if an event was found.
  */
-static modelica_boolean searchEvent(double time, RINGBUFFER *delayStruct)
+static modelica_boolean searchEvent(double time, RINGBUFFER *delayStruct, double scale)
 {
   int end = ringBufferLength(delayStruct);
   int pos = 0;
@@ -118,7 +119,7 @@ static modelica_boolean searchEvent(double time, RINGBUFFER *delayStruct)
     curTime = bufferElem->t;
 
     /* Check for an event */
-    if (fabs(prevTime-curTime) < 1e-12) {
+    if (fabs(prevTime-curTime) < fmax(MINIMAL_STEP_SIZE*scale, 4*DBL_EPSILON*fabs(curTime))) {
       foundEvent = TRUE;
       break;
     }
@@ -151,6 +152,8 @@ void storeDelayedExpression(DATA* data, threadData_t *threadData, int exprNumber
   int row;
   int length = ringBufferLength(delayStruct);
   double time = data->localData[0]->timeValue;
+  const double scale = timeScale(data->simulationInfo->startTime, data->simulationInfo->stopTime);
+  const double eps = 1e-10*scale;
   TIME_AND_VALUE tpl;
   TIME_AND_VALUE* lastElem;
 
@@ -173,9 +176,9 @@ void storeDelayedExpression(DATA* data, threadData_t *threadData, int exprNumber
   /* Check if (time,value) pair is already saved
    * This should happen after an event was found and the event iteration finished */
   if (length > 0) {
-    if (fabs(lastElem->t-time) < 1e-10 && fabs(lastElem->value-exprValue) < 1e-10) {
+    if (fabs(lastElem->t-time) < eps && fabs(lastElem->value-exprValue) < 1e-10) {
       /* Dequeue no longer needed values from ring buffer */
-      row = findTime(time-delayTime+1e-10, delayStruct);
+      row = findTime(time-delayTime+eps, delayStruct);
       if (row > 0) {
         dequeueNFirstRingDatas(delayStruct, row);
       }
@@ -189,8 +192,8 @@ void storeDelayedExpression(DATA* data, threadData_t *threadData, int exprNumber
   appendRingData(delayStruct, &tpl);
 
   /* Dequeue no longer needed values from ring buffer */
-  row = findTime(time-delayTime+DBL_EPSILON, delayStruct);
-  if (row > 0 && !searchEvent(time-delayTime+DBL_EPSILON, delayStruct)) {
+  row = findTime(time-delayTime+DBL_EPSILON*scale, delayStruct);
+  if (row > 0 && !searchEvent(time-delayTime+DBL_EPSILON*scale, delayStruct, scale)) {
     dequeueNFirstRingDatas(delayStruct, row);
   }
 
@@ -229,7 +232,7 @@ double delayImpl(DATA* data, threadData_t *threadData, int exprNumber, double ex
   assertStreamReturn(threadData, 0 <= exprNumber, exprValue, "invalid exprNumber = %d", exprNumber);
   assertStreamReturn(threadData, exprNumber < data->modelData->nDelayExpressions, exprValue, "invalid exprNumber = %d", exprNumber);
   assertStreamReturn(threadData, delayTime >= 0, exprValue, "Negative delay requested: delayTime = %g", delayTime);
-  assertStreamReturn(threadData, delayTime >= DASSL_STEP_EPS, exprValue, "delayImpl: delayTime is zero or too small.\n" \
+  assertStreamReturn(threadData, delayTime >= DASSL_STEP_EPS*timeScale(data->simulationInfo->startTime, data->simulationInfo->stopTime), exprValue, "delayImpl: delayTime is zero or too small.\n" \
     "OpenModelica doesn't support delay operator with zero delay time.");
   assertStreamReturn(threadData, delayTime <= delayMax, exprValue, "Too large delay requested: delayTime = %g, delayMax = %g", delayTime, delayMax);
 
@@ -317,7 +320,7 @@ double delayZeroCrossing(DATA* data, threadData_t *threadData, unsigned int expr
   }
 
   /* Flip sign of ZC if an event was found */
-  if (searchEvent(time - delayTime, delayStruct)) {
+  if (searchEvent(time - delayTime, delayStruct, timeScale(data->simulationInfo->startTime, data->simulationInfo->stopTime))) {
     return -zeroCrossingValue;
   } else {
     return zeroCrossingValue;

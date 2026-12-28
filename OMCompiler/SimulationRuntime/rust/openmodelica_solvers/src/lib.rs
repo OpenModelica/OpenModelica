@@ -96,6 +96,18 @@ pub const SOLVER_FAILED_ERR: &str = "integrator failed";
 /// absolute tolerance.
 pub const MINIMAL_STEP_SIZE: f64 = 1e-12;
 
+/// C's `timeScale` (`epsilon.h`): the limits for time differences are for
+/// simulations of a second or longer. For shorter ones, they are relative to the
+/// simulation interval.
+pub fn time_scale(start_time: f64, stop_time: f64) -> f64 {
+    let interval = fmath::fabs(stop_time - start_time);
+    if interval > 0.0 && interval < 1.0 {
+        interval
+    } else {
+        1.0
+    }
+}
+
 /// C's `SOLVER_WORK_RETRIES`: how often one step continues without progress
 /// after the solver's work quota for one call ran out.
 pub const SOLVER_WORK_RETRIES: u32 = 10;

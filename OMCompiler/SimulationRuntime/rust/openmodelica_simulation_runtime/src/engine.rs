@@ -672,8 +672,10 @@ impl SimEngine for CEngine {
             "functionInitStartValues" => Ok(()),
             "functionInitDelay" => {
                 let md = self.rt.model();
-                let start = self.rt.info().startTime;
-                crate::operators::init(self.rt.data, md.nDelayExpressions as usize, start);
+                let start = unsafe { (**(*self.rt.data).localData).timeValue };
+                let stop = self.rt.info().stopTime;
+                let scale = openmodelica_solvers::time_scale(start, stop);
+                crate::operators::init(self.rt.data, md.nDelayExpressions as usize, start, scale);
                 Ok(())
             }
             // C's `analyticJacobians[INDEX_JAC_A]` column evaluation; the driver
