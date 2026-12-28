@@ -1,6 +1,7 @@
 TEST = ../../../../rtest -v
 
 TESTFILES = \
+fixedAlias.mos \
 AliasArrayElementStart.mos \
 ArrayAliasFunctionCall.mos \
 booleanArrayNot.mos \
