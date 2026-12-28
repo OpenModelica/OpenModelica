@@ -115,6 +115,7 @@ unsafe extern "C" fn err_handler(
 }
 /// `mxstep` internal steps taken without reaching `tout`; resuming continues.
 pub const CV_TOO_MUCH_WORK: c_int = -1;
+pub const CV_RHSFUNC_FAIL: c_int = -8;
 pub const CV_RTFUNC_FAIL: c_int = -12;
 
 unsafe extern "C" {

@@ -1248,6 +1248,13 @@ int cvode_solver_step(DATA *data, threadData_t *threadData, SOLVER_INFO *solverI
     }
     else
     {
+      long int steps = 0;
+      CVodeGetNumSteps(cvodeData->cvode_mem, &steps);
+      /* The callback has printed the warning if the flag is CV_RHSFUNC_FAIL. */
+      if (flag != CV_RHSFUNC_FAIL && isfinite(cvodeData->rhsFailTime) && steps == cvodeData->rhsFailSteps)
+      {
+        warningStreamPrint(OMC_LOG_STDOUT, 0, "A Modelica assert prevents the integrator to continue. For more information use -lv LOG_SOLVER");
+      }
       infoStreamPrint(OMC_LOG_STDOUT, 0, "##CVODE## %d error occurred at time = %.15g", flag, solverInfo->currentTime);
       finished = TRUE;
       retVal = flag;

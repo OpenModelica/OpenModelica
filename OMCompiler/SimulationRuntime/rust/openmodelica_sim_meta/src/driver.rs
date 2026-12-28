@@ -9259,7 +9259,7 @@ impl CvodeState {
                 Progress::WorkQuota
             }
             crate::sundials::Stop::Failed(crate::sundials::CV_RTFUNC_FAIL) => Progress::RootThrew,
-            crate::sundials::Stop::Failed(flag) => Progress::Failed(sundials_step_failed("CVODE", flag, *t)),
+            crate::sundials::Stop::Failed(flag) => Progress::Failed(cvode_step_failed(flag, *t, unsafe { &*ctx })),
             other => {
                 self.work_quota.reset();
                 match other {
@@ -12348,6 +12348,25 @@ fn repeated_rhs_failure(now: (i64, i64), then: (i64, i64)) -> bool {
     now.0 == then.0 && now.1 > then.1
 }
 
+#[cfg(sundials)]
+fn warn_assert_stops_integrator() {
+    omclog::warning(
+        omclog::STDOUT,
+        false,
+        "A Modelica assert prevents the integrator to continue. For more information use -lv LOG_SOLVER",
+    );
+}
+
+/// CVODE gives up. [`cvode_rhs`] has printed the warning if the flag is `CV_RHSFUNC_FAIL`.
+#[cfg(sundials)]
+fn cvode_step_failed(flag: i32, t: f64, ctx: &ResCtx) -> &'static str {
+    let (steps, _) = crate::sundials::cvode_steps_and_solve_fails(ctx.ida.mem);
+    if flag != crate::sundials::CV_RHSFUNC_FAIL && ctx.rhs_fail_t.is_finite() && steps == ctx.rhs_fail_counts.0 {
+        warn_assert_stops_integrator();
+    }
+    sundials_step_failed("CVODE", flag, t)
+}
+
 /// `CVRhsFn`: `ydot := f(t, y)` by [`cvode_eval`]. A wasm trap is unrecoverable
 /// (-1); a model error or a non-converging nonlinear system is recoverable (+1),
 /// which makes CVODE retry from a smaller step, as `dassl_res` does, unless it
@@ -12383,11 +12402,7 @@ unsafe extern "C" fn cvode_rhs(
                 )
                 && (t - ctx.rhs_fail_t).abs() <= 4.0 * f64::EPSILON * t.abs() =>
             {
-                omclog::warning(
-                    omclog::STDOUT,
-                    false,
-                    "A Modelica assert prevents the integrator to continue. For more information use -lv LOG_SOLVER",
-                );
+                warn_assert_stops_integrator();
                 -1
             }
             _ => {
@@ -12880,7 +12895,7 @@ impl Driver for CvodeDriver {
                     for (i, v) in cv.y().iter().enumerate() {
                         write_f64(e, states_base + (i as u32) * 8, *v)?;
                     }
-                    return Err(sundials_step_failed("CVODE", flag, self.t));
+                    return Err(cvode_step_failed(flag, self.t, &ctx));
                 }
             }
             self.work_quota.reset();
