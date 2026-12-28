@@ -61,6 +61,8 @@ import DAE;
 import Statement = NFStatement;
 import Algorithm = NFAlgorithm;
 import ExpandExp = NFExpandExp;
+import Record = NFRecord;
+import StringUtil;
 import NFInstNode.InstNode;
   import NFInstNode;
 import SCode;
@@ -498,9 +500,79 @@ algorithm
     case Statement.WHILE()
       then Statement.WHILE(stmt.condition, scalarizeStatements(stmt.body), stmt.source) :: statements;
 
+    case Statement.ASSIGNMENT() guard Type.isRecord(Type.arrayElementType(stmt.ty))
+      then scalarizeRecordAssignment(stmt.lhs, stmt.rhs, stmt.ty, stmt.source, statements);
+
     else stmt :: statements;
   end match;
 end scalarizeStatement;
+
+function scalarizeRecordAssignment
+  "The elements of a record array and the members of a record are separate
+   variables in a model. So arrays, and records that are copied from an element
+   of an array, are assigned part by part, unless the assignment uses a part
+   that it changes."
+  input Expression lhs;
+  input Expression rhs;
+  input Type ty;
+  input DAE.ElementSource source;
+  input output list<Statement> statements;
+protected
+  ExpressionIterator lhs_iter, rhs_iter;
+  Expression lhs_exp, rhs_exp;
+algorithm
+  if usesAssignedPart(lhs, rhs) then
+    statements := Statement.ASSIGNMENT(lhs, rhs, ty, source) :: statements;
+  elseif Type.isArray(ty) and not Expression.hasArrayCall(rhs) then
+    lhs_iter := ExpressionIterator.fromExp(lhs);
+    rhs_iter := ExpressionIterator.fromExp(rhs);
+
+    while ExpressionIterator.hasNext(lhs_iter) loop
+      (lhs_iter, lhs_exp) := ExpressionIterator.next(lhs_iter);
+      (rhs_iter, rhs_exp) := ExpressionIterator.next(rhs_iter);
+      statements := scalarizeRecordAssignment(lhs_exp, rhs_exp, Type.arrayElementType(ty), source, statements);
+    end while;
+  elseif Type.isRecord(ty) and Expression.isCref(lhs) and Expression.isCref(rhs) and
+         ComponentRef.hasSubscripts(Expression.toCref(rhs)) then
+    for field in Type.recordFields(ty) loop
+      if Record.Field.isInput(field) then
+        lhs_exp := Expression.recordElement(Record.Field.name(field), lhs);
+        rhs_exp := Expression.recordElement(Record.Field.name(field), rhs);
+        statements := scalarizeStatement(Statement.ASSIGNMENT(lhs_exp, rhs_exp, Expression.typeOf(lhs_exp), source), statements);
+      end if;
+    end for;
+  else
+    statements := Statement.ASSIGNMENT(lhs, rhs, ty, source) :: statements;
+  end if;
+end scalarizeRecordAssignment;
+
+function usesAssignedPart
+  "Whether the right side, or a subscript of the left side, contains the left side or a part of it."
+  input Expression lhs;
+  input Expression rhs;
+  output Boolean res = Expression.contains(rhs, function isPartOf(exp2 = lhs)) or
+    (Expression.isCref(lhs) and ComponentRef.containsExp(Expression.toCref(lhs), function isPartOf(exp2 = lhs)));
+end usesAssignedPart;
+
+function isPartOf
+  "Whether one of two crefs is the other one or a part of it, ignoring subscripts."
+  input Expression exp1;
+  input Expression exp2;
+  output Boolean res;
+protected
+  String s1, s2;
+algorithm
+  res := match (exp1, exp2)
+    case (Expression.CREF(), Expression.CREF())
+      algorithm
+        s1 := ComponentRef.toString(ComponentRef.stripSubscriptsAll(exp1.cref)) + ".";
+        s2 := ComponentRef.toString(ComponentRef.stripSubscriptsAll(exp2.cref)) + ".";
+      then
+        StringUtil.startsWith(s1, s2) or StringUtil.startsWith(s2, s1);
+
+    else false;
+  end match;
+end isPartOf;
 
 function scalarizeIfStatement
   input list<tuple<Expression, list<Statement>>> branches;
