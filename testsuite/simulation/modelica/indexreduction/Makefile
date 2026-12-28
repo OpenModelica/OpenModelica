@@ -17,6 +17,7 @@ StateSetArrayEq.mos \
 StateSetDerivativeCandidate.mos \
 UnusedFunctionInput.mos \
 StateSetInitialSelection.mos \
+CheapMatching.mos \
 SqrtDistanceConstraint.mos \
 SharedDerivatives.mos \
 StateSelectPrefer.mos

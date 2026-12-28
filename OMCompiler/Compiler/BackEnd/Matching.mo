@@ -4354,6 +4354,10 @@ algorithm
         true:=intGt(i,ne);
       then
         inUnMatched;
+    // index reduction starts from the previous matching
+    case _ guard intGt(ass1[i],0)
+      then
+        cheapmatching(i+1,nv,ne,m,mT,ass1,ass2,inUnMatched);
     case _
       algorithm
         // search cheap matching
