@@ -2,6 +2,7 @@ TEST = ../../../../rtest -v
 
 TESTFILES = \
 DerivativeAliasInitial.mos \
+DiscreteInputEvent.mos \
 EnumerationTest.mos \
 ExportFMUCLI.mos \
 FmuCompletedStep.mos \
