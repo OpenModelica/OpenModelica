@@ -3139,7 +3139,8 @@ algorithm
       (inputData,_) := addElementVars2Dep(inputVarsNoDer, functions, diffFuncData);
       (inputData,_) := addElementVars2Dep(outputVarsNoDer, functions, inputData);
 
-      (protectedVarsDer, functions, protectedVarsNoDer, _) := differentiateElementVars(protectedVars, inDiffwrtCref, inputData, BackendDAE.DIFFERENTIATION_FUNCTION(), functions, {}, {}, {}, maxIter, false);
+      (inputData, protectedVarsDer) := addConstantVars2Dep(protectedVars, bodyStmts, functions, inputData);
+      (protectedVarsDer, functions, protectedVarsNoDer, _) := differentiateElementVars(protectedVarsDer, inDiffwrtCref, inputData, BackendDAE.DIFFERENTIATION_FUNCTION(), functions, {}, {}, {}, maxIter, false);
 
       //add protected variables to dependent Vars
       (inputData,_) := addElementVars2Dep(protectedVarsNoDer, functions, inputData);
@@ -3325,6 +3326,7 @@ algorithm
     DAE.Type tp;
     DAE.Exp binding, dbinding;
     list<Boolean> blst;
+    Option<DAE.Exp> e_opt;
     String matrixName;
 
     case ({}, _)
@@ -3379,7 +3381,7 @@ algorithm
       (vars, functions, elementsNoDer, blst) := differentiateElementVars(rest, inDiffwrtCref, inInputData, inDiffType, functions, vars, inElementsNoDer, blst, maxIter, elementListInputs);
     then (vars, functions, elementsNoDer, blst);
 
-    case((var1 as DAE.VAR(componentRef = cref, ty=tp))::rest, _) algorithm
+    case((var1 as DAE.VAR(componentRef = cref, ty=tp, binding=NONE()))::rest, _) algorithm
       if elementListInputs then
         true := Types.isRealOrSubTypeReal(tp);
       end if;
@@ -3392,7 +3394,10 @@ algorithm
       (vars, functions, elementsNoDer, blst) := differentiateElementVars(rest, inDiffwrtCref, inInputData, inDiffType, functions, vars, inElementsNoDer, blst, maxIter, elementListInputs);
     then (vars, functions, elementsNoDer, blst);
 
-    case((var as DAE.VAR())::rest, _) algorithm
+    // a Real variable whose binding has no derivative is an error
+    case((var as DAE.VAR(ty=tp, binding=e_opt))::rest, _)
+      guard isNone(e_opt) or not Types.isRealOrSubTypeReal(Types.arrayElementType(tp))
+      algorithm
       elementsNoDer := var::inElementsNoDer;
       blst := false::inBooleanLst;
       (vars, functions, elementsNoDer, blst) := differentiateElementVars(rest, inDiffwrtCref, inInputData, inDiffType, inFunctionTree, inElementsDer, elementsNoDer, blst, maxIter, elementListInputs);
@@ -3791,6 +3796,46 @@ algorithm
     fail();
   end try;
 end addElementVars2Dep;
+
+protected function addConstantVars2Dep
+  "Adds the local variables that no statement changes and whose binding has a
+  zero derivative to the dependent variables, which have a zero derivative."
+  input list<DAE.Element> localVars;
+  input list<DAE.Statement> body;
+  input AvlTreePathFunction.Tree functions;
+  input output BackendDAE.DifferentiateInputData diffData;
+  output list<DAE.Element> otherVars = {};
+protected
+  list<DAE.Ident> assigned;
+  Boolean constant_;
+algorithm
+  assigned := list(ComponentReferenceBasics.crefFirstIdent(cr)
+    for cr guard not ComponentReference.isWild(cr) in CheckModel.algorithmStatementListOutputs(body, DAE.NOT_EXPAND()));
+
+  for var in localVars loop
+    constant_ := match var
+      local
+        DAE.Exp binding;
+      case DAE.VAR(binding = SOME(binding))
+        then not listMember(ComponentReferenceBasics.crefFirstIdent(var.componentRef), assigned)
+          and List.all(Expression.extractUniqueCrefsFromExp(binding), function isDependentVarNoSubs(inputData = diffData));
+      else false;
+    end match;
+
+    if constant_ then
+      (diffData, _) := addElementVars2Dep({var}, functions, diffData);
+    else
+      otherVars := var :: otherVars;
+    end if;
+  end for;
+  otherVars := listReverse(otherVars);
+end addConstantVars2Dep;
+
+protected function isDependentVarNoSubs
+  input DAE.ComponentRef cr;
+  input BackendDAE.DifferentiateInputData inputData;
+  output Boolean b = isDependentVar(ComponentReference.crefStripSubs(cr), inputData);
+end isDependentVarNoSubs;
 
 protected function dumpInputData
   input BackendDAE.DifferentiateInputData inDiffData;
