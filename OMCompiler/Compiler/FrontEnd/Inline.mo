@@ -867,6 +867,7 @@ algorithm
 
           // output
           newExp := Expression.makeTuple(list( getReplacementCheckComplex(repl,cr,ty) for cr in lst_cr));
+          newExp := inlineOutputSizes(newExp, lst_cr);
           // compare types
           true := checkExpsTypeEquiv(e1, newExp);
           // input map cref again function args
@@ -887,6 +888,7 @@ algorithm
           DAE.STMT_ASSERT() := assrt;
           //newExp = getReplacementCheckComplex(repl,cr,ty); // the function that replaces the output variable
           newExp := Expression.makeTuple(list( getReplacementCheckComplex(repl,cr,ty) for cr in lst_cr));
+          newExp := inlineOutputSizes(newExp, lst_cr);
           // compare types
           true := checkExpsTypeEquiv(e1, newExp);
           argmap := List.zip(crefs,args);
@@ -1049,6 +1051,7 @@ algorithm
         (repl,_) := mergeFunctionBody(stmts,repl,{});
         //newExp = VarTransform.getReplacement(repl,cr);
         newExp := Expression.makeTuple(list( VarTransform.getReplacement(repl,cr) for cr in lst_cr));
+        newExp := inlineOutputSizes(newExp, lst_cr);
         // compare types
         true := checkExpsTypeEquiv(e1, newExp);
         argmap := List.zip(crefs,args);
@@ -1254,6 +1257,49 @@ algorithm
   oBody := listReverse(oBody);
 
 end getFunctionInputsOutputBody;
+
+protected function inlineOutputSizes
+  "Replaces size(y, i) of an output y by the declared dimension. Fails if the
+   expression still depends on an output, which exists only in the function."
+  input output DAE.Exp exp;
+  input list<DAE.ComponentRef> outputs;
+algorithm
+  exp := Expression.traverseExpBottomUp(exp, inlineOutputSize, outputs);
+  for cr in Expression.getAllCrefs(exp) loop
+    false := isOutputCref(cr, outputs);
+  end for;
+end inlineOutputSizes;
+
+protected function inlineOutputSize
+  input output DAE.Exp exp;
+  input output list<DAE.ComponentRef> outputs;
+algorithm
+  exp := match exp
+    local
+      DAE.ComponentRef cr;
+      DAE.Type ty;
+      Integer i;
+    case DAE.SIZE(exp = DAE.CREF(componentRef = cr as DAE.CREF_IDENT(subscriptLst = {}), ty = ty), sz = SOME(DAE.ICONST(i)))
+      guard isOutputCref(cr, outputs)
+      then Expression.dimensionSizeExp(listGet(Expression.arrayDimension(ty), i));
+    else exp;
+  end match;
+end inlineOutputSize;
+
+protected function isOutputCref
+  input DAE.ComponentRef cref;
+  input list<DAE.ComponentRef> outputs;
+  output Boolean b = false;
+protected
+  String id = ComponentReferenceBasics.crefFirstIdent(cref);
+algorithm
+  for cr in outputs loop
+    b := stringEq(id, ComponentReferenceBasics.crefFirstIdent(cr));
+    if b then
+      return;
+    end if;
+  end for;
+end isOutputCref;
 
 function makeComplexBinding
   "Creates a record binding from the given type if the given binding is empty."

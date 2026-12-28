@@ -1,0 +1,72 @@
+// name: inlineOutputSize
+// keywords: inline, size, function output
+// status: correct
+// teardown_command: rm -rf inlineOutputSize_* inlineOutputSize inlineOutputSize.exe inlineOutputSize.c inlineOutputSize.o inlineOutputSize.makefile inlineOutputSize.libs inlineOutputSize.log
+//
+// The body of an inlined function uses the size of its output.
+// Each function gives {a + 1, a + 2, a + 3, a + 4} at time 1, a = 1.
+
+loadString("
+function fill4
+  input Integer a;
+  input Integer n;
+  output Integer s[n];
+algorithm
+  for i in 1:n loop
+    s[i] := a + i;
+  end for;
+end fill4;
+
+partial function State
+  input Integer a;
+  input Integer n;
+  output Integer state[n];
+end State;
+
+function normal
+  extends State(final n = 4);
+algorithm
+  state := fill4(a, size(state, 1));
+  annotation(Inline = true);
+end normal;
+
+function late
+  extends State;
+algorithm
+  state := fill4(a, size(state, 1));
+  annotation(LateInline = true);
+end late;
+
+function early
+  extends State;
+algorithm
+  state := fill4(a, size(state, 1));
+  annotation(__OpenModelica_EarlyInline = true);
+end early;
+
+model inlineOutputSize
+  Integer x[4] = normal(integer(time));
+  Integer y[4] = late(integer(time), 4);
+  Integer z[4] = early(integer(time), 4);
+end inlineOutputSize;
+"); getErrorString();
+simulate(inlineOutputSize); getErrorString();
+{val(x[1], 1), val(x[4], 1)};
+{val(y[1], 1), val(y[4], 1)};
+{val(z[1], 1), val(z[4], 1)};
+
+// Result:
+// true
+// ""
+// record SimulationResult
+//     resultFile = "inlineOutputSize_res.mat",
+//     simulationOptions = "startTime = 0.0, stopTime = 1.0, numberOfIntervals = 500, tolerance = 1e-6, method = 'auto', fileNamePrefix = 'inlineOutputSize', options = '', outputFormat = 'mat', variableFilter = '.*', cflags = '', simflags = ''",
+//     messages = "LOG_SUCCESS       | info    | The initialization finished successfully without homotopy method.
+// LOG_SUCCESS       | info    | The simulation finished successfully.
+// "
+// end SimulationResult;
+// ""
+// {2.0, 5.0}
+// {2.0, 5.0}
+// {2.0, 5.0}
+// endResult
