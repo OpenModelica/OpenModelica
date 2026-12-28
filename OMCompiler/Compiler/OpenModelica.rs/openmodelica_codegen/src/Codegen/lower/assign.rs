@@ -172,7 +172,10 @@ pub(super) fn compile_tuple_assign(
     lhs: &List<metamodelica::Ref<DAE::Exp>>,
     call: &DAE::Exp,
 ) -> Result<()> {
-    let mut call = call;
+    let call = openmodelica_codegen_util::SimCodeCodegenUtil::unboxFunctionReferenceCall(metamodelica::Ref::new(
+        call.clone(),
+    ))?;
+    let mut call = &*call;
     let mut let_elems = None;
     if let DAE::Exp::LET { name, binding, body } = call
         && let DAE::Exp::TUPLE { PR } = &**body
@@ -184,16 +187,12 @@ pub(super) fn compile_tuple_assign(
         return Err("Codegen: tuple assignment rhs is not a function call");
     };
     let lhs_v: Vec<&metamodelica::Ref<DAE::Exp>> = (&**lhs).into_iter().collect();
-    if !attr.isFunctionPointerCall
-        && let Some(functions) = ctx.c_function(&mangle(path)?)
-    {
-        let f = &functions[&mangle(path)?];
-        let used = |k: usize| lhs_v.get(k).is_some_and(|e| !is_wild(e));
-        let outs = c_runtime::emit_function_call_values(ctx, f, expLst, &attr.ty, &used)?;
+    let used = |k: usize| lhs_v.get(k).is_some_and(|e| !is_wild(e));
+    if let Some((outs, results)) = c_runtime::emit_tuple_call(ctx, path, expLst, attr, &used)? {
         if outs.len() < lhs_v.len() {
             return Err("Codegen: tuple assignment names more targets than the call returns");
         }
-        for (i, ((lhs_exp, vals), r)) in lhs_v.iter().zip(&outs).zip(&f.results).enumerate() {
+        for (i, ((lhs_exp, vals), r)) in lhs_v.iter().zip(&outs).zip(&results).enumerate() {
             if vals.is_empty() {
                 continue;
             }

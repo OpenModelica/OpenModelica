@@ -806,16 +806,13 @@ pub(super) fn emit_noretcall(ctx: &mut FnCtx, exp: &DAE::Exp) -> Result<bool> {
         release_string(ctx, s);
         return Ok(true);
     }
-    if attr.builtin || attr.isFunctionPointerCall {
+    if attr.builtin {
         return Ok(false);
     }
-    let mangled = mangle(path)?;
-    let Some(functions) = ctx.c_function(&mangled) else {
+    let Some((outs, results)) = emit_tuple_call(ctx, path, expLst, attr, &|_| false)? else {
         return Ok(false);
     };
-    let f = &functions[&mangled];
-    let outs = emit_function_call_values(ctx, f, expLst, &attr.ty, &|_| false)?;
-    if f.results.first() == Some(&SigTy::Str) {
+    if results.first() == Some(&SigTy::Str) {
         release_string(ctx, outs[0][0]);
     }
     Ok(true)
@@ -838,6 +835,30 @@ pub(super) fn compile_tsub(
     Ok(Some(r.wty()))
 }
 
+/// The outputs of a call of a generated function or of a function value, as
+/// [`emit_function_call_values`] gives them, and their types; `None` for others.
+pub(super) fn emit_tuple_call(
+    ctx: &mut FnCtx,
+    path: &Absyn::Path,
+    args: &List<metamodelica::Ref<DAE::Exp>>,
+    attr: &DAE::CallAttributes,
+    used: &dyn Fn(usize) -> bool,
+) -> Result<Option<(Vec<Vec<u32>>, Vec<SigTy>)>> {
+    if attr.isFunctionPointerCall {
+        let Absyn::Path::IDENT { name } = path else {
+            return Err("Codegen: call of a function value not lowered");
+        };
+        return c_closures::emit_call_values(ctx, name, args, &attr.ty, used).map(Some);
+    }
+    let mangled = mangle(path)?;
+    let Some(functions) = ctx.c_function(&mangled) else {
+        return Ok(None);
+    };
+    let f = &functions[&mangled];
+    let outs = emit_function_call_values(ctx, f, args, &attr.ty, used)?;
+    Ok(Some((outs, f.results.clone())))
+}
+
 /// Output `ix` of a call whose type `accept` takes, in locals (one per field
 /// of a flat record); a String first output that is dropped is released.
 /// `None` if the function is not lowered.
@@ -849,25 +870,18 @@ pub(super) fn tsub_output(
     ix: i32,
     accept: impl Fn(&SigTy) -> bool,
 ) -> Result<Option<(Vec<u32>, SigTy)>> {
-    if attr.builtin || attr.isFunctionPointerCall {
+    if attr.builtin {
         return Ok(None);
     }
-    let mangled = mangle(path)?;
-    let Some(functions) = ctx.c_function(&mangled) else {
+    let k = usize::try_from(ix - 1).map_err(|_| "Codegen: tuple subscript out of range")?;
+    let Some((outs, results)) = emit_tuple_call(ctx, path, args, attr, &|j| j == k)? else {
         return Ok(None);
     };
-    let f = &functions[&mangled];
-    let k = usize::try_from(ix - 1).map_err(|_| "Codegen: tuple subscript out of range")?;
-    let r = f
-        .results
-        .get(k)
-        .cloned()
-        .ok_or("Codegen: tuple subscript out of range")?;
+    let r = results.get(k).cloned().ok_or("Codegen: tuple subscript out of range")?;
     if !accept(&r) {
         return Err("Codegen: tuple subscript of this type not lowered");
     }
-    let outs = emit_function_call_values(ctx, f, args, &attr.ty, &|j| j == k)?;
-    if k > 0 && f.results[0] == SigTy::Str {
+    if k > 0 && results[0] == SigTy::Str {
         release_string(ctx, outs[0][0]);
     }
     Ok(Some((outs[k].clone(), r)))

@@ -559,6 +559,7 @@ pub(crate) fn alg_stmt_tuple_assign(w: &mut W, stmt: &Ref<S>, ctx: &Context, d: 
 
 /// (lhs1, lhs2, ...) := rhs, where rhs is a call or a tuple let.
 pub(crate) fn tuple_assign(w: &mut W, lhs: &List<Ref<E>>, rhs: &Ref<E>, ctx: &Context, d: &mut Decls) -> Result<()> {
+    let rhs = &U::unboxFunctionReferenceCall(rhs.clone())?;
     match &**rhs {
         E::CALL { attr, .. } if let T::T_TUPLE { types: ntys, .. } = &*attr.ty => {
             let mut pre = W::buffer();
@@ -571,13 +572,7 @@ pub(crate) fn tuple_assign(w: &mut W, lhs: &List<Ref<E>>, rhs: &Ref<E>, ctx: &Co
             })?;
             // The call may assign fewer variables than the function has outputs.
             let lhs_crefs2 = lhs_crefs + &", NULL".repeat(0.max(ntys.len() - lhs.len()) as usize);
-            let call = dae_exp_call_tuple(
-                &U::unboxFunctionReferenceCall(rhs.clone())?,
-                &lhs_crefs2,
-                ctx,
-                &mut pre,
-                d,
-            )?;
+            let call = dae_exp_call_tuple(rhs, &lhs_crefs2, ctx, &mut pre, d)?;
             let callassign =
                 text(|w| alg_stmt_assign_with_rhs_exp_str(w, &listHead(lhs.clone())?, &call, ctx, &mut pre, d))?;
             wr!(w; &pre, SNL, &callassign, SNL, &post_exp);
@@ -604,13 +599,7 @@ pub(crate) fn tuple_assign(w: &mut W, lhs: &List<Ref<E>>, rhs: &Ref<E>, ctx: &Co
             })?
             .into_string();
             let outputs = lhs_outputs + &", NULL".repeat(0.max(ntys.len() - lhs.len()) as usize);
-            let call_str = dae_exp_call_tuple(
-                &U::unboxFunctionReferenceCall(call.clone())?,
-                &outputs,
-                ctx,
-                &mut pre,
-                d,
-            )?;
+            let call_str = dae_exp_call_tuple(call, &outputs, ctx, &mut pre, d)?;
             let mut conv_pre = W::buffer();
             let conv = tuple_let_conversion(&listHead(elts.clone())?, &call_str, &mut conv_pre, d)?;
             let callassign =
