@@ -8,6 +8,7 @@ constVar4.mos \
 InOutRecord.mos \
 InputRecord.mos \
 RecordArrayFields.mos \
+RecordPartialFunction.mos \
 RecordCoercion1.mos \
 RecordConstantInComponentArray.mos \
 RecordConstructor1.mos \
