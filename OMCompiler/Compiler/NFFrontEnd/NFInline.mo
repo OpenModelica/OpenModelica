@@ -186,7 +186,7 @@ algorithm
               function Expression.map(func = function replaceCrefNode(node = i, value = arg)));
           end for;
 
-          exp := getOutputExp(stmt, InstNode.fromHandle(listHead(outputs)), call);
+          exp := getOutputExp(stmt, InstNode.fromHandle(listHead(outputs)));
           exp := Expression.expandLets(exp);
           exp := Expression.map(exp, function inlineCallExp(forceInline = forceInline));
           // the body is typed with the unknown input dimensions, e.g. Real[:]
@@ -400,7 +400,6 @@ end makeOutputStatement;
 function getOutputExp
   input Statement stmt;
   input InstNode outputNode;
-  input Call call;
   output Expression exp;
 algorithm
   exp := match stmt
@@ -413,7 +412,8 @@ algorithm
             not ComponentRef.isFromCref(rest_cr)
       then stmt.rhs;
 
-    else Expression.CALL(call);
+    // The statement assigns only a part of the output.
+    else fail();
   end match;
 end getOutputExp;
 
