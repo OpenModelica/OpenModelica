@@ -2085,9 +2085,11 @@ impl Worker {
         };
         let t = openmodelica_wasi::Instant::now();
         let data_off = crate::Codegen::lower::c_arrays::data_off();
+        // wasm has no fused multiply-add.
+        let fuse = !matches!(self.module, Backend::Wasm) && super::machine::current().fuse;
         let prepare = |job: &mut Job| {
             super::scalar_arrays::scalarize(job, data_off);
-            super::peephole::simplify(job);
+            super::peephole::simplify(job, fuse);
         };
         match &mut work {
             Work::Function(job) => prepare(job),

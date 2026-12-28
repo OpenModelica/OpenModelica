@@ -18,7 +18,7 @@ use wasm_encoder as we;
 use metamodelica::Result;
 
 use super::native::{Def, Field};
-use crate::Codegen::lower::{BUILTINS, CAgg, CAggSig, CArray, CFn, HashMap, Op, VTy, c_arrays};
+use crate::Codegen::lower::{BUILTINS, CAgg, CAggSig, CArray, CFn, HashMap, MulAdd, Op, VTy, c_arrays};
 
 const UNSUPPORTED: &str = "Codegen: operation not lowered to Cranelift";
 const BAD_TYPE: &str = "Codegen: operand type not lowered to Cranelift";
@@ -311,6 +311,8 @@ pub(crate) struct NativeModule {
     /// The target with the optimizer on: `module` has it off, as it only
     /// compiles what [`optimize`] returns. `None` with `-O0`.
     optimizer: Option<OwnedTargetIsa>,
+    /// Whether the CPU has fused multiply-add.
+    fma: bool,
     ctx: cranelift_codegen::Context,
     fctx: FunctionBuilderContext,
     imports: HashMap<String, FuncId>,
@@ -376,6 +378,12 @@ impl NativeModule {
                 .map_err(|_| "Codegen: Cranelift setting rejected")?;
             Some(finish(&flags)?)
         };
+        let has = |flag: &str| {
+            isa.isa_flags()
+                .iter()
+                .any(|f| f.name == flag && f.as_bool() == Some(true))
+        };
+        let fma = machine.arch == super::machine::Arch::Aarch64 || (has("has_fma") && has("has_avx"));
         let builder = ObjectBuilder::new(isa, name, cranelift_module::default_libcall_names())
             .map_err(|_| "Codegen: object format not supported")?;
         let module = ObjectModule::new(builder);
@@ -383,6 +391,7 @@ impl NativeModule {
         Ok(NativeModule {
             module,
             optimizer,
+            fma,
             ctx,
             fctx: FunctionBuilderContext::new(),
             imports: HashMap::default(),
@@ -532,6 +541,7 @@ impl NativeModule {
         let NativeModule {
             module,
             ctx,
+            fma,
             fctx,
             imports,
             data,
@@ -595,6 +605,7 @@ impl NativeModule {
         let mut t = Translator {
             b,
             module,
+            fma: *fma,
             imports,
             data,
             arrays,
@@ -890,6 +901,8 @@ pub(super) fn read_before_write(params: usize, locals: usize, ops: &[Op]) -> Vec
 struct Translator<'a> {
     b: FunctionBuilder<'a>,
     module: &'a mut ObjectModule,
+    /// Whether the CPU has fused multiply-add.
+    fma: bool,
     imports: &'a mut HashMap<String, FuncId>,
     data: &'a mut HashMap<Vec<u8>, DataId>,
     arrays: &'a mut HashMap<std::sync::Arc<CArray>, DataId>,
@@ -1092,6 +1105,39 @@ impl Translator<'_> {
                 .is_some_and(|i| b.func.dfg.insts[i].opcode() == ir::Opcode::F64const);
             if constant { f(b, y, x) } else { f(b, x, y) }
         })
+    }
+
+    fn mul_add(&mut self, form: MulAdd) -> Result<()> {
+        let mut v = [
+            self.pop_ty(types::F64)?,
+            self.pop_ty(types::F64)?,
+            self.pop_ty(types::F64)?,
+        ];
+        v.reverse();
+        if form.addend_first {
+            v.rotate_left(1);
+        }
+        let [x, y, z] = v;
+        let v = if self.fma {
+            let x = if form.neg_product { self.b.ins().fneg(x) } else { x };
+            let z = if form.neg_addend { self.b.ins().fneg(z) } else { z };
+            self.b.ins().fma(x, y, z)
+        } else {
+            self.stack.extend([x, y]);
+            self.f64_commutative(|b, x, y| b.ins().fmul(x, y))?;
+            let product = self.pop()?;
+            match (form.neg_product, form.neg_addend) {
+                (false, false) => self.b.ins().fadd(product, z),
+                (false, true) => self.b.ins().fsub(product, z),
+                (true, false) => self.b.ins().fsub(z, product),
+                (true, true) => {
+                    let product = self.b.ins().fneg(product);
+                    self.b.ins().fsub(product, z)
+                }
+            }
+        };
+        self.stack.push(v);
+        Ok(())
     }
 
     /// Before an unlikely `if x == y`: one flag tells whether `x` and `y` are equal
@@ -1301,6 +1347,7 @@ impl Translator<'_> {
                 self.stack.push(v);
                 return Ok(());
             }
+            Op::F64MulAdd(form) => return self.mul_add(*form),
             Op::PtrIndex(scale) => {
                 let index = self.pop()?;
                 let index = match self.b.func.dfg.value_type(index) {

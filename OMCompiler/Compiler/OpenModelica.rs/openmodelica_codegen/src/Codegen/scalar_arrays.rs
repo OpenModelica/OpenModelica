@@ -41,7 +41,7 @@ fn results(bt: &we::BlockType) -> Option<usize> {
 
 /// Pops and pushes of an instruction without control flow; `None` for one the
 /// pass does not know.
-fn effect(i: &I) -> Option<(usize, usize)> {
+pub(super) fn effect(i: &I) -> Option<(usize, usize)> {
     Some(match i {
         I::Nop | I::Br(_) | I::Return | I::Unreachable => (0, 0),
         I::LocalGet(_) | I::I32Const(_) | I::F64Const(_) => (0, 1),
@@ -106,11 +106,12 @@ fn effect(i: &I) -> Option<(usize, usize)> {
 }
 
 /// Pops and pushes of an op that is not an instruction.
-fn op_effect(op: &Op) -> (usize, usize) {
+pub(super) fn op_effect(op: &Op) -> (usize, usize) {
     match op {
         Op::PtrLoad(_) => (1, 1),
         Op::PtrStore(_) => (2, 0),
         Op::PtrIndex(_) => (2, 1),
+        Op::F64MulAdd(_) => (3, 1),
         Op::CCall(f) => (f.params.len(), f.result.is_some() as usize),
         Op::CCallPtr(f) => (f.params.len() + 1, f.result.is_some() as usize),
         _ => (0, 1),

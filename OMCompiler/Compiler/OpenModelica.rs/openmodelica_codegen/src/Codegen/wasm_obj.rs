@@ -1133,6 +1133,7 @@ impl FnBuilder<'_> {
                 }
                 self.emit(I::I32Add);
             }
+            Op::F64MulAdd(_) => return Err(UNSUPPORTED),
             Op::CScratch(size) => {
                 let off = self.slot(*size);
                 self.slot_addr(off);

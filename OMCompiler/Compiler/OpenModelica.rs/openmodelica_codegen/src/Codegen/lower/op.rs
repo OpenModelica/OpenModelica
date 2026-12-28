@@ -94,6 +94,15 @@ impl CFn {
     }
 }
 
+/// `x * y + z` with one rounding if the CPU can, with the signs of `x * y` and
+/// `z`. The operands are `[x, y, z]`, or `[z, x, y]`.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub(crate) struct MulAdd {
+    pub(crate) addend_first: bool,
+    pub(crate) neg_product: bool,
+    pub(crate) neg_addend: bool,
+}
+
 /// The `base_array_t` of a constant array, which owns nothing.
 #[derive(Debug, PartialEq, Eq, Hash)]
 pub(crate) struct CArray {
@@ -139,6 +148,7 @@ pub(crate) enum Op {
     CNamed(Arc<str>),
     /// `[address, index]` to `address + index * scale`.
     PtrIndex(u32),
+    F64MulAdd(MulAdd),
     /// Push a C `long`.
     CLong(i32),
     /// Push a C `size_t`.
