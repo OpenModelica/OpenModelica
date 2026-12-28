@@ -71,7 +71,7 @@ pub(crate) fn dae_exp_cref_rhs_sim_context(ecr: &Ref<E>, ctx: &Context, pre: &mu
             } = &**ty =>
         {
             // An element of a scalarized array of external objects, with an iterator as subscript.
-            if CR::crefIsScalarWithVariableSubs(cr) && U::isContiguousArrayCref(&CR::crefStripSubs(cr)?, ctx)? {
+            if CR::crefIsScalarWithVariableSubs(cr) && is_contiguous_array_cref(&CR::crefStripSubs(cr)?, ctx)? {
                 let sub = index_subs(
                     &CRB::crefDims(cr)?,
                     &CRB::crefSubs(&CR::crefArrayGetFirstCref(cr)?)?,
@@ -124,7 +124,7 @@ pub(crate) fn dae_exp_cref_rhs_sim_context(ecr: &Ref<E>, ctx: &Context, pre: &mu
                         )?;
                         let nosubname = context_cref(&CR::crefStripSubs(cr)?, ctx, pre, d, &sub)?;
                         cat!("((modelica_", &ty, "*)&(", &nosubname, "))").into()
-                    } else if U::isContiguousArrayCref(cr, ctx)? {
+                    } else if is_contiguous_array_cref(cr, ctx)? {
                         let nosubname = context_cref(&CR::crefArrayGetFirstCref(cr)?, ctx, pre, d, "")?;
                         cat!("((modelica_", &ty, "*)&(", &nosubname, "))").into()
                     } else {
@@ -172,7 +172,7 @@ pub(crate) fn dae_exp_cref_rhs_sim_context(ecr: &Ref<E>, ctx: &Context, pre: &mu
                 let dims_values_str = join(CRB::crefDims(cr)?.iter(), ", ", |dim| {
                     Ok(cat!("(_index_t)", dimension(dim, ctx, pre, d)?))
                 })?;
-                let arr_data = if U::isContiguousArrayCref(&CR::crefStripSubs(cr)?, ctx)? {
+                let arr_data = if is_contiguous_array_cref(&CR::crefStripSubs(cr)?, ctx)? {
                     cat!("&", context_cref(&CR::crefStripSubs(cr)?, ctx, pre, d, "")?)
                 } else {
                     cat!(
@@ -201,7 +201,7 @@ pub(crate) fn dae_exp_cref_rhs_sim_context(ecr: &Ref<E>, ctx: &Context, pre: &mu
         }
         E::CREF { componentRef: cr, ty } => {
             if CR::crefIsScalarWithVariableSubs(cr) {
-                if U::isContiguousArrayCref(&CR::crefStripSubs(cr)?, ctx)? {
+                if is_contiguous_array_cref(&CR::crefStripSubs(cr)?, ctx)? {
                     let sub = index_subs(
                         &CRB::crefDims(cr)?,
                         &CRB::crefSubs(&CR::crefArrayGetFirstCref(cr)?)?,
@@ -664,7 +664,7 @@ pub(crate) fn contiguous_slice(cr: &Ref<Cr>, ty: &str, ctx: &Context) -> Result<
     Ok(
         !U::contiguousSliceDims(CRB::crefSubs(cr)?, &CRB::crefDims(cr)?)?.is_empty()
             && ty != "string"
-            && U::isContiguousArrayCref(&CR::crefStripSubs(cr)?, ctx)?,
+            && is_contiguous_array_cref(&CR::crefStripSubs(cr)?, ctx)?,
     )
 }
 
@@ -692,4 +692,31 @@ pub(crate) fn contiguous_slice_data(
         d,
     )?;
     Ok(cat!("(((modelica_", ty, "*)&", &base, ") + (", &offset, "))"))
+}
+
+thread_local! {
+    static CONTIGUOUS_ARRAYS: std::cell::RefCell<(std::sync::Weak<SimCode::SimCode>, std::collections::HashMap<Ref<Cr>, bool>)> =
+        Default::default();
+}
+
+/// U::isContiguousArrayCref, which expands the array, remembered per SimCode.
+/// Outside a Jacobian the result depends only on the cref.
+pub(crate) fn is_contiguous_array_cref(cr: &Ref<Cr>, ctx: &Context) -> Result<bool> {
+    if let Context::JACOBIAN_CONTEXT { jacHT: Some(_), .. } = ctx {
+        return U::isContiguousArrayCref(cr, ctx);
+    }
+    let sim_code = U::getSimCode()?;
+    let known = CONTIGUOUS_ARRAYS.with_borrow_mut(|(code, map)| {
+        if code.as_ptr() != Ref::as_ptr(&sim_code) {
+            *code = Ref::downgrade(&sim_code);
+            map.clear();
+        }
+        map.get(cr).copied()
+    });
+    if let Some(contiguous) = known {
+        return Ok(contiguous);
+    }
+    let contiguous = U::isContiguousArrayCref(cr, ctx)?;
+    CONTIGUOUS_ARRAYS.with_borrow_mut(|(_, map)| map.insert(cr.clone(), contiguous));
+    Ok(contiguous)
 }
