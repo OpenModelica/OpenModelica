@@ -989,6 +989,7 @@ NoScalarize2.mo \
 NoScalarizeConnect1.mo \
 NoScalarizeConnect2.mo \
 NoScalarizeConnect3.mo \
+NonScalarizedEachBinding.mo \
 OperationAdd1.mo \
 OperationAddEW1.mo \
 OperationDiv1.mo \

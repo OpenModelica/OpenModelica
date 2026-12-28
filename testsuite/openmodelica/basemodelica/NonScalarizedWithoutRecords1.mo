@@ -123,13 +123,13 @@ end NonScalarizedWithoutRecords1;
 //     'm.ra1'[2] = 'm.R1'(0.0, 0.0, {0.0, 0.0, 0.0});
 //     'm.ra1.y'[1] = 0.0;
 //     'm.ra1.z'[1] = fill(0.0, 3);
-//     'm.ra1.z'[2,1] = 0.0;
+//     'm.ra1.z'[1,2] = 0.0;
 //     'm.ra2.r' = fill('m.R1'(0.0, 0.0, {0.0, 0.0, 0.0}), 3);
 //     'm.ra2.r.x' = fill(0.0, 3);
 //     'm.ra2.ra.y' = fill(0.0, 3, 3);
 //     'm.ra2.ra'[2] = fill('m.R1'(0.0, 0.0, {0.0, 0.0, 0.0}), 3);
 //     'm.ra2.ra.y'[2] = fill(0.0, 3);
-//     'm.ra2.ra.y'[2,1] = 0.0;
+//     'm.ra2.ra.y'[1,2] = 0.0;
 //
 //     for '$i15' in 1:3 loop
 //       'ma.r1'['$i15'] = 'ma.R1'(0.0, 0.0, {0.0, 0.0, 0.0});
@@ -140,7 +140,7 @@ end NonScalarizedWithoutRecords1;
 //     end for;
 //
 //     for '$i13' in 1:3 loop
-//       'ma.r1.z'[1,'$i13'] = 0.0;
+//       'ma.r1.z'['$i13',1] = 0.0;
 //     end for;
 //
 //     for '$i12' in 1:3 loop
@@ -152,23 +152,23 @@ end NonScalarizedWithoutRecords1;
 //     end for;
 //
 //     for '$i10' in 1:3 loop
-//       'ma.ra1.z'[1,'$i10'] = fill(0.0, 3);
+//       'ma.ra1.z'['$i10',1] = fill(0.0, 3);
 //     end for;
 //
 //     for '$i9' in 1:3 loop
-//       'ma.ra1'[2,'$i9'] = 'ma.R1'(0.0, 0.0, {0.0, 0.0, 0.0});
+//       'ma.ra1'['$i9',2] = 'ma.R1'(0.0, 0.0, {0.0, 0.0, 0.0});
 //     end for;
 //
 //     for '$i8' in 1:3 loop
-//       'ma.ra1.y'[1,'$i8'] = 0.0;
+//       'ma.ra1.y'['$i8',1] = 0.0;
 //     end for;
 //
 //     for '$i7' in 1:3 loop
-//       'ma.ra1.z'[1,'$i7'] = fill(0.0, 3);
+//       'ma.ra1.z'['$i7',1] = fill(0.0, 3);
 //     end for;
 //
 //     for '$i6' in 1:3 loop
-//       'ma.ra1.z'[2,1,'$i6'] = 0.0;
+//       'ma.ra1.z'['$i6',1,2] = 0.0;
 //     end for;
 //
 //     for '$i5' in 1:3 loop
@@ -184,21 +184,21 @@ end NonScalarizedWithoutRecords1;
 //     end for;
 //
 //     for '$i2' in 1:3 loop
-//       'ma.ra2.ra'[2,'$i2'] = fill('ma.R1'(0.0, 0.0, {0.0, 0.0, 0.0}), 3);
+//       'ma.ra2.ra'['$i2',2] = fill('ma.R1'(0.0, 0.0, {0.0, 0.0, 0.0}), 3);
 //     end for;
 //
 //     for '$i1' in 1:3 loop
-//       'ma.ra2.ra.y'[2,'$i1'] = fill(0.0, 3);
+//       'ma.ra2.ra.y'['$i1',2] = fill(0.0, 3);
 //     end for;
 //
 //     for '$i0' in 1:3 loop
-//       'ma.ra2.ra.y'[2,1,'$i0'] = 0.0;
+//       'ma.ra2.ra.y'['$i0',1,2] = 0.0;
 //     end for;
 //
 //     'm.r1.x' = 0.0;
 //     'm.ra1.x'[1] = 0.0;
 //     'ma.r1.x'[1] = 0.0;
-//     'ma.r1.z'[2,1] = 0.0;
+//     'ma.r1.z'[1,2] = 0.0;
 //     'ma.r1'[1] = 'R1'(0.0, 0.0, {0.0, 0.0, 0.0});
 //     'r1' = 'R1'(0.0, 0.0, {0.0, 0.0, 0.0});
 //     'r1.x' = 0.0;
@@ -209,13 +209,13 @@ end NonScalarizedWithoutRecords1;
 //     'ra1'[2] = 'R1'(0.0, 0.0, {0.0, 0.0, 0.0});
 //     'ra1.y'[1] = 0.0;
 //     'ra1.z'[1] = fill(0.0, 3);
-//     'ra1.z'[2,1] = 0.0;
+//     'ra1.z'[1,2] = 0.0;
 //     'ra2.r' = fill('R1'(0.0, 0.0, {0.0, 0.0, 0.0}), 3);
 //     'ra2.r.x' = fill(0.0, 3);
 //     'ra2.ra.y' = fill(0.0, 3, 3);
 //     'ra2.ra'[2] = fill('R1'(0.0, 0.0, {0.0, 0.0, 0.0}), 3);
 //     'ra2.ra.y'[2] = fill(0.0, 3);
-//     'ra2.ra.y'[2,1] = 0.0;
+//     'ra2.ra.y'[1,2] = 0.0;
 //   end 'NonScalarizedWithoutRecords1';
 // end 'NonScalarizedWithoutRecords1';
 // endResult

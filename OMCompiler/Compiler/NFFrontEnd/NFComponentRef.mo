@@ -1702,7 +1702,7 @@ public
       while not listEmpty(crefs) loop
         cr :: crefs := crefs;
         strl := Util.escapeQuotes(firstName(cr, baseModelica = true)) :: strl;
-        subs := listAppend(getSubscripts(cr), subs);
+        subs := listAppend(subs, getSubscripts(cr));
 
         if format.recordMode == BaseModelica.RecordMode.WITH_RECORDS and isCref(cr) and
            Type.isRecord(scalarType(cr)) and not listEmpty(crefs) then

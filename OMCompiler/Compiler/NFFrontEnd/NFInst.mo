@@ -276,6 +276,10 @@ algorithm
   functions := Flatten.collectFunctions(flatModel);
   Record.warnUntaggedExternalStructs(functions);
 
+  if not Flags.isSet(Flags.NF_SCALARIZE) then
+    flatModel.variables := list(Flatten.fillVariableBinding(v) for v in flatModel.variables);
+  end if;
+
   // Dump the flat model to a string if dumpFlat = true and --baseModelicaOptions=scalarize is not set.
   if not Flags.isConfigFlagSet(Flags.BASE_MODELICA_OPTIONS, "scalarize") then
     flatString := if dumpFlat then InstUtil.dumpFlatModel(flatModel, functions) else "";
