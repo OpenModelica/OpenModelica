@@ -14,6 +14,7 @@ partialNestedFor.mos \
 minimalTearing_simple.mos \
 minimalTearingFunctionAlias.mos \
 loopSizeOne.mos \
+matrixVectorResidual.mos \
 guruTearing1.mos \
 guruTearing2.mos \
 impliedInner.mos \
