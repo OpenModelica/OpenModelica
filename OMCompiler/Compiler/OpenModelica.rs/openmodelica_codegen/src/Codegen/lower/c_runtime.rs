@@ -3004,12 +3004,15 @@ pub(super) fn store_string(ctx: &mut FnCtx, target: &DAE::Exp, value: u32) -> Re
 
 /// `functionUpdateBoundVariableAttributesFunctionsSimpleAssign`: the value of
 /// the `min`, `max` or `nominal` attribute of the variable `cref`, which an
-/// array expression sets per element and a scalar one for all.
+/// array expression sets per element and a scalar one for all. In scalarized
+/// code an array expression is for the elements of an array, which have
+/// consecutive entries from the one of `cref`, the first element.
 pub(crate) fn emit_attribute_assign(
     ctx: &mut FnCtx,
     cref: &DAE::ComponentRef,
     exp: &DAE::Exp,
     attribute: &str,
+    scalarized: bool,
 ) -> Result<()> {
     use super::c_arrays::{A, call};
     use super::c_data::abi::{DATA, MODEL_DATA, STATIC_INTEGER_DATA, STATIC_REAL_DATA};
@@ -3084,8 +3087,92 @@ pub(crate) fn emit_attribute_assign(
     ctx.emit(I::I32Add);
     ctx.emit(I::LocalSet(attr));
     let elem = if integer { SigTy::Int } else { SigTy::Real };
+    let kind = if integer { A::I } else { A::F };
     let is_array = exp_sigty(exp).is_ok_and(|t| super::c_arrays::scalar_array(&t).is_some());
     let len = ctx.alloc_temp(WTy::I32);
+    // The attribute of `data` gets `len` elements.
+    let resize = |ctx: &mut FnCtx| {
+        ctx.emit(I::LocalGet(attr));
+        ctx.emit(call("omc_array_nr_of_elements_p", &[A::P], Some(A::I)));
+        ctx.emit(I::LocalGet(len));
+        ctx.emit(I::I32Ne);
+        ctx.emit(I::If(we::BlockType::Empty));
+        ctx.emit(I::LocalGet(attr));
+        ctx.emit(call("omc_array_release", &[A::P], None));
+        ctx.emit(I::LocalGet(attr));
+        ctx.emit(I::LocalGet(len));
+        ctx.emit(call(format!("simple_alloc_1d_{ty}_array"), &[A::P, A::I], None));
+        ctx.emit(I::End);
+    };
+    let finish = |ctx: &mut FnCtx| {
+        if attribute == "nominal" {
+            ctx.emit(I::LocalGet(data));
+            ctx.emit(I::I32Const(attrs_off as i32));
+            ctx.emit(I::I32Add);
+            ctx.emit(I::LocalGet(data));
+            ctx.emit(Op::PtrLoad(name_off as u32));
+            ctx.emit(call("normalizeNominal", &[A::P, A::P], None));
+        }
+        ctx.emit(Op::CStr(attribute.into()));
+        ctx.emit(I::LocalGet(attr));
+        ctx.emit(I::I32Const(integer as i32));
+        // `numberOfDimensions == 0`, a size_t.
+        ctx.emit(I::LocalGet(data));
+        ctx.emit(Op::PtrLoad(dims_off as u32));
+        ctx.emit(I::I32Eqz);
+        ctx.emit(I::LocalGet(data));
+        ctx.emit(Op::PtrLoad(name_off as u32));
+        ctx.emit(call("omc_attribute_message", &[A::P, A::P, A::I, A::I, A::P], None));
+    };
+    if scalarized && is_array {
+        let arr = super::c_arrays::compile_array(ctx, exp)?;
+        let (n, k, first) = (
+            ctx.alloc_temp(WTy::I32),
+            ctx.alloc_temp(WTy::I32),
+            ctx.alloc_temp(VTy::Ptr),
+        );
+        ctx.emit(I::LocalGet(arr));
+        ctx.emit(call("omc_array_nr_of_elements_p", &[A::P], Some(A::I)));
+        ctx.emit(I::LocalSet(n));
+        ctx.emit(I::LocalGet(data));
+        ctx.emit(I::LocalSet(first));
+        ctx.emit(I::I32Const(1));
+        ctx.emit(I::LocalSet(len));
+        ctx.emit(I::I32Const(0));
+        ctx.emit(I::LocalSet(k));
+        ctx.emit(I::Block(we::BlockType::Empty));
+        ctx.emit(I::Loop(we::BlockType::Empty));
+        ctx.emit(I::LocalGet(k));
+        ctx.emit(I::LocalGet(n));
+        ctx.emit(I::I32GeS);
+        ctx.emit(I::BrIf(1));
+        ctx.emit(I::LocalGet(first));
+        ctx.emit(I::LocalGet(k));
+        ctx.emit(Op::PtrIndex(size as u32));
+        ctx.emit(I::LocalSet(data));
+        ctx.emit(I::LocalGet(data));
+        ctx.emit(I::I32Const(field as i32));
+        ctx.emit(I::I32Add);
+        ctx.emit(I::LocalSet(attr));
+        resize(ctx);
+        ctx.emit(I::LocalGet(arr));
+        ctx.emit(Op::PtrLoad(c_arrays::data_off()));
+        ctx.emit(I::LocalGet(k));
+        ctx.emit(Op::PtrIndex(c_arrays::elem_size(&elem)));
+        ctx.emit(scalar_load(elem.vty(), 0));
+        ctx.emit(I::I32Const(0));
+        ctx.emit(I::LocalGet(attr));
+        ctx.emit(call(format!("put_{ty}_element"), &[kind, A::I, A::P], None));
+        finish(ctx);
+        ctx.emit(I::LocalGet(k));
+        ctx.emit(I::I32Const(1));
+        ctx.emit(I::I32Add);
+        ctx.emit(I::LocalSet(k));
+        ctx.emit(I::Br(0));
+        ctx.emit(I::End);
+        ctx.emit(I::End);
+        return Ok(());
+    }
     let (value, scalar) = match is_array {
         true => {
             let arr = super::c_arrays::compile_array(ctx, exp)?;
@@ -3104,23 +3191,12 @@ pub(crate) fn emit_attribute_assign(
             (v, Some(v))
         }
     };
-    ctx.emit(I::LocalGet(attr));
-    ctx.emit(call("omc_array_nr_of_elements_p", &[A::P], Some(A::I)));
-    ctx.emit(I::LocalGet(len));
-    ctx.emit(I::I32Ne);
-    ctx.emit(I::If(we::BlockType::Empty));
-    ctx.emit(I::LocalGet(attr));
-    ctx.emit(call("omc_array_release", &[A::P], None));
-    ctx.emit(I::LocalGet(attr));
-    ctx.emit(I::LocalGet(len));
-    ctx.emit(call(format!("simple_alloc_1d_{ty}_array"), &[A::P, A::I], None));
-    ctx.emit(I::End);
+    resize(ctx);
     match scalar {
         Some(v) => {
             ctx.emit(I::LocalGet(v));
             ctx.emit(I::I32Const(0));
             ctx.emit(I::LocalGet(attr));
-            let kind = if integer { A::I } else { A::F };
             ctx.emit(call(format!("put_{ty}_element"), &[kind, A::I, A::P], None));
         }
         None => {
@@ -3130,23 +3206,6 @@ pub(crate) fn emit_attribute_assign(
             ctx.emit(call(format!("copy_{ty}_array_data_mem"), &[A::Arr, A::P], None));
         }
     }
-    if attribute == "nominal" {
-        ctx.emit(I::LocalGet(data));
-        ctx.emit(I::I32Const(attrs_off as i32));
-        ctx.emit(I::I32Add);
-        ctx.emit(I::LocalGet(data));
-        ctx.emit(Op::PtrLoad(name_off as u32));
-        ctx.emit(call("normalizeNominal", &[A::P, A::P], None));
-    }
-    ctx.emit(Op::CStr(attribute.into()));
-    ctx.emit(I::LocalGet(attr));
-    ctx.emit(I::I32Const(integer as i32));
-    // `numberOfDimensions == 0`, a size_t.
-    ctx.emit(I::LocalGet(data));
-    ctx.emit(Op::PtrLoad(dims_off as u32));
-    ctx.emit(I::I32Eqz);
-    ctx.emit(I::LocalGet(data));
-    ctx.emit(Op::PtrLoad(name_off as u32));
-    ctx.emit(call("omc_attribute_message", &[A::P, A::P, A::I, A::I, A::P], None));
+    finish(ctx);
     Ok(())
 }

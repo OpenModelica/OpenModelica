@@ -1465,7 +1465,9 @@ fn attribute_equations(sim_code: &SimCode::SimCode, prefix: &str, state: &State)
             };
             let mut ctx = FnCtx::new_native(sim);
             ctx.eq = *index;
-            in_return_block(&mut ctx, |ctx| emit_attribute_assign(ctx, cref, exp, attribute).ok())?;
+            in_return_block(&mut ctx, |ctx| {
+                emit_attribute_assign(ctx, cref, exp, attribute, sim_code.scalarized).ok()
+            })?;
             let (locals, ops) = ctx.finish_native();
             work.push(Work::Function(Job::equation(
                 format!("{prefix}_eqFunction_{index}"),

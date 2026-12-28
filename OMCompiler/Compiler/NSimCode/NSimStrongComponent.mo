@@ -581,9 +581,9 @@ public
     function createAttributeBlocks
       "Creates the assignments of min, max and nominal attributes that are not
       literals and therefore not part of the init XML, e.g. `Real x(min = p)`.
-      The attributes are evaluated in updateBoundVariableAttributes. Only
-      creates blocks for variables that are SimVars themselves, i.e. array
-      variables if they are not scalarized.
+      The attributes are evaluated in updateBoundVariableAttributes. An array
+      variable with scalarized elements gets one block for all elements: the
+      left side is its first element and the right side an array.
       The indices are consecutive per attribute in the order of the info file:
       nominal, min, max."
       input list<VariablePointers> vars;
@@ -598,28 +598,30 @@ public
       Variable var;
       UnorderedSet<ComponentRef> bound = UnorderedSet.new(ComponentRef.hash, ComponentRef.isEqual);
     algorithm
+      // a component of a for-equation has no variable, its equation has them
       for comp in params loop
-        for v in StrongComponent.getVariables(comp) loop
-          UnorderedSet.add(BVariable.getVarName(v), bound);
+        for v in Equation.getLHSVars(Pointer.access(StrongComponent.toSolvedEquation(comp))) loop
+          UnorderedSet.add(BVariable.getVarName(Slice.getT(v)), bound);
         end for;
       end for;
       for var_ptrs in vars loop
         for var_ptr in VariablePointers.toList(var_ptrs) loop
           var := Pointer.access(var_ptr);
-          if UnorderedMap.contains(var.name, simcode_map) then
+          if UnorderedMap.contains(var.name, simcode_map) or
+            (Type.isArray(var.ty) and UnorderedMap.contains(ComponentRef.firstScalar(var.name), simcode_map)) then
             sim_vars := var :: sim_vars;
           end if;
         end for;
       end for;
       sim_vars := listReverse(sim_vars);
       for var in sim_vars loop
-        (nominal_blcks, simCodeIndices) := createAttributeBlock(var, BackendExtension.VariableAttributes.getNominal(var.backendinfo.attributes), nominal_blcks, simCodeIndices, bound);
+        (nominal_blcks, simCodeIndices) := createAttributeBlock(var, BackendExtension.VariableAttributes.getNominal(var.backendinfo.attributes), nominal_blcks, simCodeIndices, bound, simcode_map);
       end for;
       for var in sim_vars loop
-        (min_blcks, simCodeIndices) := createAttributeBlock(var, BackendExtension.VariableAttributes.getMin(var.backendinfo.attributes), min_blcks, simCodeIndices, bound);
+        (min_blcks, simCodeIndices) := createAttributeBlock(var, BackendExtension.VariableAttributes.getMin(var.backendinfo.attributes), min_blcks, simCodeIndices, bound, simcode_map);
       end for;
       for var in sim_vars loop
-        (max_blcks, simCodeIndices) := createAttributeBlock(var, BackendExtension.VariableAttributes.getMax(var.backendinfo.attributes), max_blcks, simCodeIndices, bound);
+        (max_blcks, simCodeIndices) := createAttributeBlock(var, BackendExtension.VariableAttributes.getMax(var.backendinfo.attributes), max_blcks, simCodeIndices, bound, simcode_map);
       end for;
       min_blcks := listReverse(min_blcks);
       max_blcks := listReverse(max_blcks);
@@ -632,13 +634,24 @@ public
       input output list<Block> blcks;
       input output SimCodeIndices simCodeIndices;
       input UnorderedSet<ComponentRef> bound;
+      input UnorderedMap<ComponentRef, SimVar> simcode_map;
     algorithm
       _ := match attribute
         local
           Expression exp;
+          ComponentRef name;
         // attributes depending on parameters of the initialization are unknown at this point
         case SOME(exp) guard not Expression.isLiteralXML(exp) and not Expression.contains(exp, function isUnknownBeforeInit(bound = bound)) algorithm
-          blcks := SIMPLE_ASSIGN(simCodeIndices.equationIndex, var.name, exp, DAE.emptyElementSource,
+          if Type.isArray(var.ty) and not UnorderedMap.contains(var.name, simcode_map) then
+            // the elements have consecutive indices, the code generators loop over them
+            name := ComponentRef.firstScalar(var.name);
+            if not Type.isArray(Expression.typeOf(exp)) then
+              exp := Expression.fillType(var.ty, exp);
+            end if;
+          else
+            name := var.name;
+          end if;
+          blcks := SIMPLE_ASSIGN(simCodeIndices.equationIndex, name, exp, DAE.emptyElementSource,
             EquationAttributes.default(EquationKind.CONTINUOUS, false)) :: blcks;
           simCodeIndices.equationIndex := simCodeIndices.equationIndex + 1;
         then ();
@@ -659,7 +672,7 @@ public
       b := match exp
         case Expression.CREF() guard InstNode.isVar(ComponentRef.node(exp.cref)) algorithm
           var_ptr := BVariable.getVarPointer(exp.cref, sourceInfo());
-          if BVariable.isConst(var_ptr) or UnorderedSet.contains(BVariable.getVarName(var_ptr), bound) then
+          if BVariable.isConst(var_ptr) or BVariable.isIterator(var_ptr) or UnorderedSet.contains(BVariable.getVarName(var_ptr), bound) then
             b := false;
           elseif BVariable.isParamOrConst(var_ptr) then
             var := Pointer.access(var_ptr);
