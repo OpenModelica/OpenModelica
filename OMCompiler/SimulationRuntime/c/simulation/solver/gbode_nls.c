@@ -916,7 +916,9 @@ int jacobian_SR_column(DATA* data, threadData_t *threadData, JACOBIAN *jacobian,
 
   /* Evaluate column of Jacobian ODE */
   memcpy(jacobian_ODE->seedVars, jacobian->seedVars, sizeof(modelica_real)*jacobian->sizeCols);
+  const modelica_boolean solverTimer = stopSolverTimer();
   data->callback->functionJacA_column(data, threadData, jacobian_ODE, NULL);
+  if (solverTimer) startSolverTimer();
 
   /* Update resultVars array */
   if (gbData->type == MS_TYPE_IMPLICIT) {
@@ -971,7 +973,9 @@ int jacobian_MR_column(DATA* data, threadData_t *threadData, JACOBIAN *jacobian,
   // call jacobian_ODE with the mapped seedVars
   // activate fast state evalSelection here!
   jacobian_ODE->evalSelectionCol = jacobian->evalSelectionCol;
+  const modelica_boolean solverTimer = stopSolverTimer();
   data->callback->functionJacA_column(data, threadData, jacobian_ODE, NULL);
+  if (solverTimer) startSolverTimer();
   jacobian_ODE->evalSelectionCol = NULL;
 
   /* Update resultVars array */
@@ -1038,7 +1042,9 @@ int jacobian_IRK_column(DATA* data, threadData_t *threadData, JACOBIAN *jacobian
   memcpy(sData->realVars, &(xloc[stage_*nStates]), nStates*sizeof(double));
 
   // call jacobian_ODE with the mapped seedVars
+  const modelica_boolean solverTimer = stopSolverTimer();
   data->callback->functionJacA_column(data, threadData, jacobian_ODE, NULL);
+  if (solverTimer) startSolverTimer();
   for (i = 0; i < nStates; i++)
     assertStreamReturn(threadData, isfinite(jacobian_ODE->resultVars[i]), -1, "jacobian_SR_column: jacobian_ODE is %g", jacobian_ODE->resultVars[i]);
 

@@ -263,6 +263,7 @@ static void gbInternal_evalNumericalJacobian(DATA *data,
 static int gbInternal_evalJacobian(DATA *data, threadData_t *threadData, DATA_GBODE *gbData, GB_INTERNAL_NLS_DATA *nls)
 {
   int ret = -1;
+  const modelica_boolean solverTimer = stopSolverTimer();
 
   rt_tick(SIM_TIMER_JACOBIAN);
   /* The multi-rate path drives a sub-set of the columns with its own coloring, so it
@@ -298,6 +299,7 @@ static int gbInternal_evalJacobian(DATA *data, threadData_t *threadData, DATA_GB
   }
 
   rt_accumulate(SIM_TIMER_JACOBIAN);
+  if (solverTimer) startSolverTimer();
 
   return ret;
 }
