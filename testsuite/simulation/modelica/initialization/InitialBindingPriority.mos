@@ -112,12 +112,12 @@ val(UAFroRated.cpWat, 0.0);
 // true
 // ""
 //
-// Nonlinear iteration variables with predefined start attribute in NLSJac1. (1)
+// Nonlinear iteration variables with predefined start attribute in NLSJac0. (1)
 // ========================================
 // 1: UAFroRated.UAAir:VARIABLE(min = 0.0 start = 10.0 unit = "W/K" fixed = false protected = true )  "Air side convective heat transfer coefficient, including fin resistance" type: Real
 //
 //
-// Linear iteration variables with predefined start attributes that are unrelevant in NLSJac1. (1)
+// Linear iteration variables with predefined start attributes that are unrelevant in NLSJac0. (1)
 // ========================================
 // 1: UAFroRated.UAWat:VARIABLE(min = 0.0 start = 20.0 unit = "W/K" fixed = false protected = true )  "Water side convective heat transfer coefficient" type: Real
 //
@@ -132,8 +132,8 @@ val(UAFroRated.cpWat, 0.0);
 // end SimulationResult;
 // "Notification: It was not possible to check the given initialization system for consistency symbolically, because the relevant equations are part of an algebraic loop. This is not supported yet.
 // Warning: The initial conditions are over specified. The following 2 initial equations are redundant, so they are removed from the initialization system:
-//          UAFroRated.TAirIn = 293.15
-//          UAFroRated.TWatIn = 293.15.
+//          UAFroRated.hAirIn = 45300.945
+//          UAFroRated.hAirOut = 45300.945.
 // "
 // 499.99999999999994
 // 750.0

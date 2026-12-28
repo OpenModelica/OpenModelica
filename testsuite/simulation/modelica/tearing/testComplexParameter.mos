@@ -1,0 +1,49 @@
+// name:      testComplexParameter
+// keywords:  tearing, linear, strictness, Complex, #8935
+// status:    correct
+//
+// Zline and Zload are record parameters with a function call as binding. The
+// start values of their members are not a guess for their values, so tearing
+// must not divide by Zline.re, which is 6e-18.
+
+loadString("
+package testComplexParameter
+  operator record Impedance = Complex(re(start = 1, unit = \"Ohm\"), im(start = 0, unit = \"Ohm\"));
+  function polar
+    input Real abs, phi;
+    output Complex c;
+  algorithm
+    c := Complex(abs*cos(phi), abs*sin(phi));
+  end polar;
+  model M
+    import Modelica.Constants.pi;
+    parameter Impedance Zline = polar(0.1, pi/2);
+    parameter Impedance Zload = polar(1, 0);
+    Complex v, i1, i2, i3;
+  equation
+    v = Zload*i3;
+    Complex(100, 0) - v = Zline*i1;
+    Complex(0, 100) - v = Zline*i2;
+    i1 + i2 = i3;
+  end M;
+end testComplexParameter;
+"); getErrorString();
+loadModel(Modelica, {"4.1.0"}); getErrorString();
+simulate(testComplexParameter.M); getErrorString();
+{val(v.re, 1.0), val(v.im, 1.0), val(i1.re, 1.0), val(i1.im, 1.0), val(i2.re, 1.0), val(i2.im, 1.0)};
+
+// Result:
+// true
+// ""
+// true
+// ""
+// record SimulationResult
+//     resultFile = "testComplexParameter.M_res.mat",
+//     simulationOptions = "startTime = 0.0, stopTime = 1.0, numberOfIntervals = 500, tolerance = 1e-6, method = 'auto', fileNamePrefix = 'testComplexParameter.M', options = '', outputFormat = 'mat', variableFilter = '.*', cflags = '', simflags = ''",
+//     messages = "LOG_SUCCESS       | info    | The initialization finished successfully without homotopy method.
+// LOG_SUCCESS       | info    | The simulation finished successfully.
+// "
+// end SimulationResult;
+// ""
+// {52.36907730673317, 47.38154613466334, -473.81546134663336, -476.3092269326683, 526.1845386533665, 523.6907730673316}
+// endResult
