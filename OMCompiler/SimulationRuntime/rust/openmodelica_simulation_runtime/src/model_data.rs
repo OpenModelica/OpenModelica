@@ -392,7 +392,7 @@ fn read_dimension(v: &XmlVar, dim: &mut DIMENSION_INFO) {
 fn should_filter(v: &XmlVar) -> c_int {
     let ep = unsafe { crate::support::omc_flag[FLAG_EMIT_PROTECTED] } != 0;
     let ihr = unsafe { crate::support::omc_flag[FLAG_IGNORE_HIDERESULT] } != 0;
-    let protected = v.get("isProtected") == "true";
+    let protected = v.get("isProtected") == "true" && v.get("hideResult") != "false";
     let hide = v.get("hideResult") == "true";
     let encrypted = v.get("isEncrypted") == "true";
     let mut filter = protected || hide;

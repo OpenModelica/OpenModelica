@@ -120,7 +120,7 @@ public
       list<Expression> numArrayElement;
       Boolean isValueChangeable;
       Boolean isProtected;
-      Boolean hideResult;
+      Option<Boolean> hideResult;
       Boolean isEncrypted;
       Option<array<Integer>> inputIndex;
       Option<String> matrixName "if the varibale is a jacobian var, this is the corresponding matrix";
@@ -246,7 +246,8 @@ public
             numArrayElement     = list(layoutSizeExp(dim) for dim in Type.arrayDims(var.ty)),
             isValueChangeable   = isValueChangeable,
             isProtected         = Variable.isProtected(var),
-            hideResult          = var.backendinfo.annotations.hideResult,
+            hideResult          = if isNone(var.backendinfo.annotations.hideResult) and not Variable.isProtected(var)
+                                  then SOME(false) else var.backendinfo.annotations.hideResult,
             isEncrypted         = NFVariable.isEncrypted(var),
             inputIndex          = NONE(),
             matrixName          = NONE(),
@@ -562,7 +563,7 @@ public
         numArrayElement     = list(Expression.toString(e) for e in simVar.numArrayElement),
         isValueChangeable   = simVar.isValueChangeable,
         isProtected         = simVar.isProtected,
-        hideResult          = SOME(simVar.hideResult),
+        hideResult          = simVar.hideResult,
         isEncrypted         = simVar.isEncrypted,
         inputIndex          = simVar.inputIndex,
         initNonlinear       = false,  // TODO: Check what to add here!
