@@ -20,6 +20,7 @@ forSliceRowMajor.mos \
 range_step.mos \
 sliceRangeSparsity.mos \
 sliced_state_start.mos \
+subscript_bounds.mos \
 sparsityForArrayBody.mos \
 fillArrayConstructor.mos \
 mergedPipeSparsity.mos \

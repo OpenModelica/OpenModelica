@@ -49,6 +49,7 @@ protected
   import ExpandExp = NFExpandExp;
   import NFInstNode.InstNode;
   import Record = NFRecord;
+  import SimplifyExp = NFSimplifyExp;
   import Variable = NFVariable;
   import Algorithm = NFAlgorithm;
   import Statement = NFStatement;
@@ -127,6 +128,12 @@ protected
         guard not isPartial
         algorithm
           verifyWhenEquation(eq.branches, eq.source);
+        then
+          ();
+
+      case Equation.FOR()
+        algorithm
+          verifyForEquation(eq, isPartial);
         then
           ();
 
@@ -275,6 +282,101 @@ protected
     outCrefs := List.sort(outCrefs, ComponentRef.isGreater);
     outCrefs := List.sortedUnique(outCrefs, ComponentRef.isEqual);
   end expandCrefSet;
+
+  function verifyForEquation
+    "Checks the subscripts in a for-equation that is not unrolled, for the first
+     and the last value of the iterator."
+    input Equation eq;
+    input Boolean isPartial;
+  protected
+    InstNode iterator;
+    Option<Expression> range;
+    list<Equation> body;
+  algorithm
+    Equation.FOR(iterator = iterator, range = range, body = body) := eq;
+
+    if isSome(range) then
+      for value in rangeLimits(SimplifyExp.simplify(Util.getOption(range))) loop
+        for body_eq in Equation.replaceIteratorList(body, iterator, value) loop
+          verifyIteration(body_eq, isPartial);
+        end for;
+      end for;
+    end if;
+  end verifyForEquation;
+
+  function rangeLimits
+    input Expression range;
+    output list<Expression> limits;
+  algorithm
+    limits := match range
+      local
+        Integer start, step, stop;
+
+      case Expression.RANGE(start = Expression.INTEGER(start), step = NONE(), stop = Expression.INTEGER(stop))
+        then if start > stop then {} else {Expression.INTEGER(start), Expression.INTEGER(stop)};
+
+      case Expression.RANGE(start = Expression.INTEGER(start), step = SOME(Expression.INTEGER(step)), stop = Expression.INTEGER(stop))
+        then if step == 0 or (stop - start) * step < 0 then {} else
+          {Expression.INTEGER(start), Expression.INTEGER(start + intDiv(stop - start, step) * step)};
+
+      else {};
+    end match;
+  end rangeLimits;
+
+  function verifyIteration
+    input Equation eq;
+    input Boolean isPartial;
+  algorithm
+    () := match eq
+      case Equation.FOR()  algorithm verifyForEquation(eq, isPartial); then ();
+      case Equation.IF()   algorithm verifyIterationBranches(eq.branches, isPartial); then ();
+      case Equation.WHEN() algorithm verifyIterationBranches(eq.branches, isPartial); then ();
+      else
+        algorithm
+          Equation.applyExp(eq, function verifyIterationExp(isPartial = isPartial, info = Equation.info(eq)));
+        then
+          ();
+    end match;
+  end verifyIteration;
+
+  function verifyIterationBranches
+    input list<Equation.Branch> branches;
+    input Boolean isPartial;
+  algorithm
+    () := match branches
+      local
+        Expression condition;
+        list<Equation> body;
+        list<Equation.Branch> rest;
+
+      case Equation.Branch.BRANCH(condition = condition, body = body) :: rest
+        algorithm
+          condition := SimplifyExp.simplify(condition);
+
+          if not Expression.isFalse(condition) then
+            for eq in body loop
+              verifyIteration(eq, isPartial);
+            end for;
+          end if;
+
+          if not Expression.isTrue(condition) then
+            verifyIterationBranches(rest, isPartial);
+          end if;
+        then
+          ();
+
+      else ();
+    end match;
+  end verifyIterationBranches;
+
+  function verifyIterationExp
+    input Expression exp;
+    input Boolean isPartial;
+    input SourceInfo info;
+  algorithm
+    // Simplify the expression to remove the branches that are not used in this iteration.
+    verifyExp(SimplifyExp.simplify(exp), isPartial, info);
+  end verifyIterationExp;
 
   function verifyAlgorithm
     input Algorithm alg;

@@ -1,0 +1,76 @@
+// name: subscript_bounds
+// keywords: NewBackend, for-equation, subscript out of bounds, #9994
+// status: correct
+// teardown_command: rm -rf SubscriptBounds*
+//
+// The for-equations are not unrolled, but their subscripts are checked.
+
+loadString("
+package SubscriptBounds
+  model Last
+    parameter Integer n = 4;
+    Real x[n];
+  equation
+    for i in 1:n loop
+      der(x[i]) = x[i+1];
+    end for;
+  end Last;
+  model First
+    parameter Integer n = 4;
+    Real x[n, 2];
+  equation
+    for i in 1:n, j in 1:2 loop
+      der(x[i, j]) = x[i, j-1];
+    end for;
+  end First;
+  model Initial
+    parameter Integer n = 4;
+    Real x[n];
+  initial equation
+    for i in 1:n+1 loop
+      x[i] = i;
+    end for;
+  equation
+    for i in 1:n loop
+      der(x[i]) = -x[i];
+    end for;
+  end Initial;
+  model Correct
+    parameter Integer n = 4;
+    Real x[n](each start = 1, each fixed = true);
+    Real y[n];
+  equation
+    for i in 1:n loop
+      der(x[i]) = if i < n then x[i+1] else -x[i];
+      if i > 1 then
+        y[i] = x[i-1];
+      else
+        y[i] = x[n];
+      end if;
+    end for;
+  end Correct;
+end SubscriptBounds;
+"); getErrorString();
+setCommandLineOptions("--newBackend"); getErrorString();
+translateModel(SubscriptBounds.Last); getErrorString();
+translateModel(SubscriptBounds.First); getErrorString();
+translateModel(SubscriptBounds.Initial); getErrorString();
+translateModel(SubscriptBounds.Correct); getErrorString();
+
+// Result:
+// true
+// ""
+// true
+// ""
+// false
+// "[<interactive>:8:7-8:25:writable] Error: Subscript '5' for dimension 1 (size = 4) of x is out of bounds.
+// "
+// false
+// "[<interactive>:16:7-16:31:writable] Error: Subscript '0' for dimension 2 (size = 2) of x is out of bounds.
+// "
+// false
+// "[<interactive>:24:7-24:15:writable] Error: Subscript '5' for dimension 1 (size = 4) of x is out of bounds.
+// "
+// true
+// ""
+// endResult
