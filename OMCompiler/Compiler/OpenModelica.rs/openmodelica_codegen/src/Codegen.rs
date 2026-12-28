@@ -44,6 +44,7 @@ pub use util::{lst, record_error};
 
 // The model: its driver, the functions and data around the equations, and the
 // sparsity patterns.
+mod inline;
 mod native;
 mod native_glue;
 mod native_sparsity;

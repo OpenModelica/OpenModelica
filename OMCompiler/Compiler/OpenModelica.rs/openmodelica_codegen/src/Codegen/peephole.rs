@@ -5,7 +5,7 @@ use wasm_encoder as we;
 use we::Instruction as I;
 
 use super::native::Job;
-use super::scalar_arrays::{effect, op_effect};
+use super::scalar_arrays::Stack;
 use crate::Codegen::lower::{MulAdd, Op};
 
 pub(super) fn simplify(job: &mut Job, fuse: bool) {
@@ -22,41 +22,42 @@ pub(super) fn simplify(job: &mut Job, fuse: bool) {
 /// This is the choice of clang's `-ffp-contract=on`, made here so that all
 /// targets round alike.
 fn fuse_mul_add(ops: &mut [Op]) {
-    // The op that made each value on top of the stack, as far as known.
-    let mut made: Vec<usize> = Vec::new();
+    // The op that made each value on the stack.
+    let mut stack: Stack<Option<usize>> = Stack::default();
     for k in 0..ops.len() {
-        if let (Op::Wasm(i @ (I::F64Add | I::F64Sub)), [.., x, y]) = (&ops[k], &made[..]) {
+        if let Op::Wasm(i @ (I::F64Add | I::F64Sub)) = &ops[k] {
             let sub = matches!(i, I::F64Sub);
-            let fused = match (product(ops, *x), product(ops, *y)) {
-                (Some((mul, neg)), _) => Some((mul, neg, *x, false, neg, sub)),
-                (None, Some((mul, neg))) => Some((mul, neg, *y, true, neg != sub, false)),
+            let y = stack.pop().and_then(|y| product(ops, y));
+            let x = stack.pop().and_then(|x| product(ops, x));
+            let fused = match (x, y) {
+                (Some((mul, neg)), _) => Some((mul, neg, false, neg, sub)),
+                (None, Some((mul, neg))) => Some((mul, neg, true, neg != sub, false)),
                 (None, None) => None,
             };
-            if let Some((mul, neg, last, addend_first, neg_product, neg_addend)) = fused {
+            if let Some((mul, neg, addend_first, neg_product, neg_addend)) = fused {
                 ops[mul] = Op::Wasm(I::Nop);
                 if neg {
-                    ops[last] = Op::Wasm(I::Nop);
+                    ops[mul + 1] = Op::Wasm(I::Nop);
                 }
                 ops[k] = Op::F64MulAdd(MulAdd {
                     addend_first,
                     neg_product,
                     neg_addend,
                 });
-                made.truncate(made.len() - 2);
-                made.push(k);
-                continue;
             }
+            stack.push(Some(k));
+            continue;
         }
-        let known = match &ops[k] {
-            Op::Wasm(i) => effect(i),
-            op => Some(op_effect(op)),
-        };
-        match known {
-            Some((pops, pushes)) => {
-                made.truncate(made.len().saturating_sub(pops));
-                made.extend(std::iter::repeat_n(k, pushes));
+        match &ops[k] {
+            Op::Wasm(i @ (I::F64Mul | I::F64Neg)) => {
+                stack.pops(1 + matches!(i, I::F64Mul) as usize, |_| {});
+                stack.push(Some(k));
             }
-            None => made.clear(),
+            op => {
+                if stack.track(op, |_| {}).is_none() {
+                    return;
+                }
+            }
         }
     }
 }
@@ -191,6 +192,21 @@ mod tests {
         // Of two products the first fuses.
         let two = [&product[..], &product, &[I::F64Add]].concat();
         assert_eq!(fused(two), form(false, false, false));
+    }
+
+    #[test]
+    fn product_below_a_block_fuses() {
+        let block = [
+            I::Block(we::BlockType::Empty),
+            I::I32Const(1),
+            I::BrIf(0),
+            I::F64Const(1.0.into()),
+            I::LocalSet(3),
+            I::End,
+        ];
+        let product = [I::LocalGet(0), I::LocalGet(1), I::F64Mul];
+        let ops = [&product[..], &block, &[I::LocalGet(3), I::F64Add]].concat();
+        assert_eq!(fused(ops).len(), 1);
     }
 
     #[test]

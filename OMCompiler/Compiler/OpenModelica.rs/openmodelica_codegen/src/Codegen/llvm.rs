@@ -23,8 +23,9 @@ use wasm_encoder as we;
 
 use metamodelica::Result;
 
-use super::clif::{ParamPass, ResultPass, c_abi, read_before_write};
+use super::clif::{ParamPass, ResultPass, c_abi};
 use super::native::{Def, Field};
+use super::scalar_arrays::read_before_write;
 use crate::Codegen::lower::{BUILTINS, CArray, CFn, HashMap, MulAdd, Op, VTy};
 
 const UNSUPPORTED: &str = "Codegen: operation not lowered to LLVM";
