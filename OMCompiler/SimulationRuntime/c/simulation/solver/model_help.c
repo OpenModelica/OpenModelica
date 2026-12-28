@@ -1933,6 +1933,14 @@ void initializeDataStruc(DATA *data, threadData_t *threadData)
     // can be estimated by lower bound delayMax/stepSize
     data->simulationInfo->delayStructure[i] = allocRingBuffer(1024, sizeof(TIME_AND_VALUE));
   }
+  data->simulationInfo->delayPhase = DELAY_CONTINUOUS;
+  data->simulationInfo->delayEvents = (DELAY_EVENT*)malloc(data->modelData->nDelayExpressions * sizeof(DELAY_EVENT));
+  assertStreamReturn(threadData, 0 == data->modelData->nDelayExpressions || 0 != data->simulationInfo->delayEvents, , "out of memory");
+  for(i=0; i<data->modelData->nDelayExpressions; i++)
+  {
+    data->simulationInfo->delayEvents[i].time = DBL_MAX;
+    data->simulationInfo->delayEvents[i].delayTime = -1;
+  }
 #endif
 
 #if !defined(OMC_NO_STATESELECTION)
@@ -2071,6 +2079,7 @@ void deInitializeDataStruc(DATA *data)
 
 #if !defined(OMC_NDELAY_EXPRESSIONS) || OMC_NDELAY_EXPRESSIONS>0
   free(data->simulationInfo->delayStructure);
+  free(data->simulationInfo->delayEvents);
 #endif
 
 #if !defined(OMC_NO_STATESELECTION)

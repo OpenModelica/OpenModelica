@@ -448,6 +448,14 @@ pub trait SimEngine {
     fn spatial_history(&mut self, _action: SpatialHistory) -> bool {
         false
     }
+    /// The time of the first delayed event after `time` and the rounding error of
+    /// that time.
+    fn next_delay_event(&mut self, _time: f64) -> Option<(f64, f64)> {
+        None
+    }
+    fn delay_phase(&mut self) -> Option<&mut crate::delay::Phase> {
+        None
+    }
     /// Read `buf.len()` bytes of linear memory starting at byte address `addr`.
     fn read_bytes(&self, addr: u32, buf: &mut [u8]) -> Result<()>;
     /// Write `buf` to linear memory starting at byte address `addr`.
@@ -4222,6 +4230,25 @@ pub fn store_operators(e: &mut dyn SimEngine, sim_data: u32, layout: &SimLayout)
     }
     e.call1_if_present("functionStoreDelayed", sim_data)?;
     commit_spatial(e, sim_data)
+}
+
+/// [`store_operators`] at the end of an event: a delayed event that the solver
+/// stopped at is over.
+fn store_operators_after_event(e: &mut dyn SimEngine, sim_data: u32, layout: &SimLayout) -> Result<()> {
+    if let Some(phase) = e.delay_phase()
+        && *phase == crate::delay::Phase::BeforeEvent
+    {
+        *phase = crate::delay::Phase::AfterEvent;
+    }
+    let stored = store_operators(e, sim_data, layout);
+    set_delay_phase(e, crate::delay::Phase::Continuous);
+    stored
+}
+
+fn set_delay_phase(e: &mut dyn SimEngine, phase: crate::delay::Phase) {
+    if let Some(p) = e.delay_phase() {
+        *p = phase;
+    }
 }
 
 pub fn commit_spatial(e: &mut dyn SimEngine, sim_data: u32) -> Result<()> {
@@ -9344,13 +9371,53 @@ impl IdaState {
         }
         // C's `internalSteps`: a step of its own never passes `target`.
         let one_step = no_equidistant_grid() || unsafe { &*(*ctx).layout }.has_spatial_distribution;
-        ida.set_stop_time(if one_step { target } else { tstop.max(target) });
-        let stop = {
+        let mut tstop = if one_step { target } else { tstop.max(target) };
+        // IDA can't step over the jump of an algebraic variable at a delayed event:
+        // stop right before it and go on from the event.
+        let (mut tout, mut end, mut skip) = (target, target, false);
+        if self.setup.dae.is_some() {
+            set_delay_phase(e, crate::delay::Phase::Continuous);
+        }
+        if self.setup.dae.is_some()
+            && let Some((event, rounding)) = e.next_delay_event(*t)
+        {
+            let before = event - 4.0 * rounding;
+            tstop = tstop.min(before);
+            if before < target {
+                if target - event > rounding {
+                    end = event;
+                }
+                tout = before;
+                skip = tout - *t <= 12.0 * rounding;
+            }
+        }
+        let mut stop = if skip {
+            *t = tout;
+            crate::sundials::Stop::Reached
+        } else {
+            ida.set_stop_time(tstop);
             let _clock = rtclock::Span::new(rtclock::SOLVER);
-            ida.step(t, target, one_step)
+            ida.step(t, tout, one_step)
         };
         y.copy_from_slice(ida.y());
         yp.copy_from_slice(ida.yp());
+        if tout < target && *t >= tout && !matches!(stop, crate::sundials::Stop::Failed(_)) {
+            // Other delays need the values before the event, too.
+            self.setup.dae_store(e, sim_data, y, yp)?;
+            write_time(e, sim_data, tout)?;
+            let evaluated = e.call2(MODEL_FN_DAE, sim_data, eval_stage::ALGEBRAIC);
+            write_time(e, sim_data, end)?;
+            if evaluated.is_ok() {
+                e.call1_if_present("functionStoreDelayed", sim_data)?;
+            }
+            set_delay_phase(e, crate::delay::Phase::BeforeEvent);
+            *t = end;
+            stop = if end < target {
+                crate::sundials::Stop::Root
+            } else {
+                crate::sundials::Stop::Reached
+            };
+        }
         if !matches!(stop, crate::sundials::Stop::Failed(_)) {
             self.setup.store_sens(e, sim_data, ida)?;
         }
@@ -10647,7 +10714,7 @@ impl SolverCore {
             return Ok(true);
         }
         fire_clocks(e, sync, model, sim_data, t, SYNC_EPS, rows.as_deref_mut())?;
-        store_operators(e, sim_data, layout)?;
+        store_operators_after_event(e, sim_data, layout)?;
         omclog::close(omclog::EVENTS);
         if terminated(e, sim_data, layout)? {
             return Ok(true);
@@ -10936,7 +11003,7 @@ impl SolverCore {
                     fire_clocks(e, sync, model, sim_data, troot, SYNC_EPS, rows.as_deref_mut())?;
                     // C's "add event to spatialDistribution": the post-event input
                     // jump becomes a discontinuity in the transported profile.
-                    store_operators(e, sim_data, layout)?;
+                    store_operators_after_event(e, sim_data, layout)?;
                     omclog::close(omclog::EVENTS);
                     if terminated(e, sim_data, layout)? {
                         return Ok(Step::Terminated);
@@ -11024,7 +11091,7 @@ impl SolverCore {
                     emit_row(e, r, sim_data, layout, te, model.stop_time)?;
                 }
                 save_zero_crossings_after_event(e, sim_data, layout, self.settle_relations)?;
-                store_operators(e, sim_data, layout)?;
+                store_operators_after_event(e, sim_data, layout)?;
                 omclog::close(omclog::EVENTS);
                 if terminated(e, sim_data, layout)? {
                     return Ok(Step::Terminated);

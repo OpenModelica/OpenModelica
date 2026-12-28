@@ -913,6 +913,9 @@ pub struct SIMULATION_INFO {
     pub callStatistics: CALL_STATISTICS,
 
     pub workerSolveFlags: *mut SOLVE_FLAGS,
+
+    pub delayEvents: *mut c_void,
+    pub delayPhase: c_int,
 }
 
 #[repr(C)]

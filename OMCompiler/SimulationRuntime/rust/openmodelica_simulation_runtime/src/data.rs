@@ -757,6 +757,7 @@ pub fn initialize_data_struc(data: *mut DATA, thread_data: *mut threadData_t) {
     si.sensitivityMatrix = core::ptr::null_mut();
     si.sensitivityParList = core::ptr::null_mut();
     si.delayStructure = core::ptr::null_mut();
+    si.delayEvents = core::ptr::null_mut();
     si.external_input.active = 0;
     si.external_input.u = core::ptr::null_mut();
     si.external_input.t = core::ptr::null_mut();

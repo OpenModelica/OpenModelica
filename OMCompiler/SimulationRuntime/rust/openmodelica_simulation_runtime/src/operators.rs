@@ -9,7 +9,7 @@
 use core::cell::Cell;
 use core::ffi::{c_int, c_long, c_uint};
 
-use openmodelica_sim_meta::delay::DelayState;
+use openmodelica_sim_meta::delay::{DelayState, Phase};
 
 use crate::abi::*;
 
@@ -67,6 +67,19 @@ pub fn restore(data: *mut DATA, state: Option<DelayState>) {
     if let Some(s) = state {
         unsafe { (*(*data).simulationInfo).delayStructure = Box::into_raw(Box::new(s)) as *mut *mut core::ffi::c_void };
     }
+}
+
+/// C's `nextDelayEvent` and the `delayRounding` of its result.
+pub fn next_delay_event(data: *mut DATA, time: f64) -> Option<(f64, f64)> {
+    let s = unsafe { ((*(*data).simulationInfo).delayStructure as *const DelayState).as_ref() }?;
+    let event = s.next_event(time);
+    event.is_finite().then(|| (event, s.rounding(event)))
+}
+
+/// C's `delayPhase`.
+pub fn delay_phase(data: *mut DATA) -> Option<&'static mut Phase> {
+    let s = unsafe { ((*(*data).simulationInfo).delayStructure as *mut DelayState).as_mut() };
+    s.map(|s| &mut s.phase)
 }
 
 /// The buffers' `raiseStreamPrint`, on the `threadData` the entry point below

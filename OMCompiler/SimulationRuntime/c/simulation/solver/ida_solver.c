@@ -51,6 +51,7 @@
 #include "../arrayIndex.h"
 #include "dae_mode.h"
 #include "dassl.h"
+#include "delay.h"
 #include "discrete_changes.h"
 #include "epsilon.h"
 #include "events.h"
@@ -868,6 +869,8 @@ int ida_solver_step(DATA* data, threadData_t *threadData, SOLVER_INFO* solverInf
   int restartAfterLSFail = 0;
   int workRetries = 0;
   double quotaTime = solverInfo->currentTime;
+  double tstop, delayEvent = DBL_MAX;
+  modelica_boolean skipSolver = FALSE;
   const modelica_boolean storeSolverSteps = spatialDistributionStoresSolverSteps(data, solverInfo->solverRootFinding);
 
   startSolverTimer();
@@ -989,8 +992,7 @@ int ida_solver_step(DATA* data, threadData_t *threadData, SOLVER_INFO* solverInf
       tout = data->simulationInfo->stopTime;
     }
     stepsMode = IDA_ONE_STEP;
-    flag = IDASetStopTime(idaData->ida_mem, tout);
-    checkReturnFlag_SUNDIALS(flag, SUNDIALS_IDA_FLAG, "IDASetStopTime");
+    tstop = tout;
   }
   else
   {
@@ -998,18 +1000,50 @@ int ida_solver_step(DATA* data, threadData_t *threadData, SOLVER_INFO* solverInf
     stepsMode = data->modelData->nSpatialDistributions > 0 ? IDA_ONE_STEP : IDA_NORMAL;
 #ifdef OMC_FMI_RUNTIME
     /* The inputs of an FMU can change at the communication point */
-    IDASetStopTime(idaData->ida_mem, tout);
+    tstop = tout;
 #else
     /* Never step past the next time event */
-    if (data->modelData->nSpatialDistributions > 0 || data->simulationInfo->nextSampleEvent < DBL_MAX)
+    tstop = data->modelData->nSpatialDistributions > 0 ? tout : fmax(data->simulationInfo->nextSampleEvent, tout);
+#endif
+  }
+
+#if !defined(OMC_NDELAY_EXPRESSIONS) || OMC_NDELAY_EXPRESSIONS>0
+  /* IDA can't step over the jump of an algebraic variable at a delayed event:
+   * stop right before it and go on from the event. */
+  if (idaData->daeMode)
+  {
+    delayEvent = nextDelayEvent(data, solverInfo->currentTime);
+    data->simulationInfo->delayPhase = DELAY_CONTINUOUS;
+  }
+  if (delayEvent < DBL_MAX)
+  {
+    const double rounding = delayRounding(data, delayEvent);
+    const double before = delayEvent - 4*rounding;
+    tstop = fmin(tstop, before);
+    if (before < tout)
     {
-      IDASetStopTime(idaData->ida_mem, data->modelData->nSpatialDistributions > 0 ? tout : fmax(data->simulationInfo->nextSampleEvent, tout));
+      if (tout - delayEvent <= rounding)
+      {
+        delayEvent = tout;
+      }
+      tout = before;
+      skipSolver = tout - solverInfo->currentTime <= 12*rounding;
     }
     else
     {
-      IDAClearStopTime(idaData->ida_mem);
+      delayEvent = DBL_MAX;
     }
+  }
 #endif
+
+  if (tstop < DBL_MAX && !skipSolver)
+  {
+    flag = IDASetStopTime(idaData->ida_mem, tstop);
+    checkReturnFlag_SUNDIALS(flag, SUNDIALS_IDA_FLAG, "IDASetStopTime");
+  }
+  else
+  {
+    IDAClearStopTime(idaData->ida_mem);
   }
 
 
@@ -1031,7 +1065,15 @@ int ida_solver_step(DATA* data, threadData_t *threadData, SOLVER_INFO* solverInf
       idaScaleData(idaData);
     }
 
-    flag = IDASolve(idaData->ida_mem, tout, &solverInfo->currentTime, idaData->y, idaData->yp, stepsMode);
+    if (skipSolver)
+    {
+      solverInfo->currentTime = tout;
+      flag = IDA_SUCCESS;
+    }
+    else
+    {
+      flag = IDASolve(idaData->ida_mem, tout, &solverInfo->currentTime, idaData->y, idaData->yp, stepsMode);
+    }
 
     if (omc_flag[FLAG_IDA_SCALING])
     {
@@ -1134,6 +1176,19 @@ int ida_solver_step(DATA* data, threadData_t *threadData, SOLVER_INFO* solverInf
     }
 
   } while(!finished && !OMC_ERROR_RAISED());
+
+  if (delayEvent < DBL_MAX && IDAflagIsSuccess(flag) && solverInfo->currentTime >= tout)
+  {
+    /* other delays need the values before the event, too */
+    setDAEVarsFromIDA(data, idaData);
+    data->simulationInfo->daeModeData->evaluateDAEResiduals(data, threadData, EVAL_ALGEBRAIC);
+    solverInfo->currentTime = sData->timeValue = delayEvent;
+    if (!OMC_ERROR_RAISED())
+    {
+      data->callback->function_storeDelayed(data, threadData);
+    }
+    data->simulationInfo->delayPhase = DELAY_BEFORE_EVENT;
+  }
   if (OMC_ERROR_RAISED() && !rootFailed && data->modelData->nSpatialDistributions == 0) { OMC_ERROR_CLEAR(); }
 
   threadData->currentErrorStage = saveJumpState;
