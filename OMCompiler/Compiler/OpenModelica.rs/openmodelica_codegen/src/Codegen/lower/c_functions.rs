@@ -107,7 +107,7 @@ fn compile_native_constructor(
         .map(|v| var_name_ty(v))
         .collect::<Result<Vec<_>>>()?;
     let input = |t: &SigTy| c_runtime::c_value(t) || c_arrays::struct_record_array(t).is_some();
-    if !ins.iter().all(|(_, t)| input(t) && *t != SigTy::Ptr) {
+    if !ins.iter().all(|(_, t)| input(t)) {
         return Err(NOT_LOWERED);
     }
     let mut c_name = String::from("omc_");
@@ -137,7 +137,7 @@ fn compile_native_constructor(
         ctx.emit(I::I32Add);
         ctx.emit(I::LocalSet(dst));
         match t {
-            SigTy::Real | SigTy::Int | SigTy::Bool | SigTy::Str => {
+            SigTy::Real | SigTy::Int | SigTy::Bool | SigTy::Str | SigTy::Ptr => {
                 ctx.emit(I::LocalGet(dst));
                 ctx.emit(I::LocalGet(input));
                 ctx.emit(c_runtime::scalar_store(t.vty(), 0));
@@ -301,7 +301,7 @@ pub(crate) fn compile_native_function(
             }
             Some((slot, _)) if c_arrays::record_array(&t).is_some() || c_arrays::struct_record_array(&t).is_some() => {
                 let slot = *slot;
-                c_arrays::init_record_array(&mut ctx, v, slot)?;
+                c_arrays::init_record_array(&mut ctx, v, slot, None)?;
             }
             Some((slot, _)) if c_records::struct_record(&t).is_some() => {
                 let slot = *slot;

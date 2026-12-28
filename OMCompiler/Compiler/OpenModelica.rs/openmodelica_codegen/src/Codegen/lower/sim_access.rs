@@ -86,7 +86,10 @@ pub(super) fn emit_sim_array_elem_addr(
     if sub_exps.len() != group.dims.len() {
         return Err("error");
     }
-    let stride = sim_array_stride(group.wty);
+    let stride = match is_pointer(ctx, group.base_off)? {
+        true => c_layout::ptr_size(),
+        false => sim_array_stride(group.wty),
+    };
     emit_sim_flat_index(ctx, &group.dims, sub_exps)?;
     // addr = data + base_off + linear * stride
     ctx.emit(we::Instruction::I32Const(stride as i32));
@@ -94,6 +97,20 @@ pub(super) fn emit_sim_array_elem_addr(
     ctx.emit_sim_addr(group.base_off)?;
     ctx.emit(we::Instruction::I32Add);
     Ok(group.wty)
+}
+
+/// Whether the variable at `off` is a pointer in C, e.g. an external object.
+pub(super) fn is_pointer(ctx: &FnCtx, off: SimOff) -> Result<bool> {
+    Ok(ctx.sim()?.c_data.is_pointer_at(off))
+}
+
+/// Load the array element whose address is on the stack.
+pub(super) fn emit_elem_load(ctx: &mut FnCtx, wty: WTy, pointer: bool) {
+    ctx.emit(match wty {
+        _ if pointer => Op::PtrLoad(0),
+        WTy::F64 => we::Instruction::F64Load(mem_arg(0, 3)).into(),
+        WTy::I32 => we::Instruction::I32Load(mem_arg(0, 2)).into(),
+    });
 }
 
 /// Push the 0-based row-major index of element `[e1,…,en]` of an array shaped
@@ -177,13 +194,9 @@ fn emit_sim_scatter_elem(
             ctx.emit(I::Select);
         }
     }
-    if !negated {
-        if !addr_only {
-            match group.wty {
-                WTy::F64 => ctx.emit(I::F64Load(mem_arg(0, 3))),
-                WTy::I32 => ctx.emit(I::I32Load(mem_arg(0, 2))),
-            }
-        }
+    if !negated && !addr_only {
+        let pointer = is_pointer(ctx, group.elems[0].0)?;
+        emit_elem_load(ctx, group.wty, pointer);
     }
     Ok(group.wty)
 }
@@ -268,11 +281,9 @@ pub(super) fn compile_sim_cref_read(ctx: &mut FnCtx, cref: &DAE::ComponentRef) -
                 .filter(|g| g.dims.len() == sub_exps.len())
                 .cloned()
             {
+                let pointer = is_pointer(ctx, group.base_off)?;
                 let wty = emit_sim_array_elem_addr(ctx, &group, &sub_exps)?;
-                match wty {
-                    WTy::F64 => ctx.emit(we::Instruction::F64Load(mem_arg(0, 3))),
-                    WTy::I32 => ctx.emit(we::Instruction::I32Load(mem_arg(0, 2))),
-                }
+                emit_elem_load(ctx, wty, pointer);
                 emit_retain_top(group.heap)?;
                 return Ok(Some(wty));
             }
@@ -376,11 +387,9 @@ fn compile_sim_scalar_read(ctx: &mut FnCtx, cref: &DAE::ComponentRef) -> Result<
             }
             if let Some(group) = dyn_elem_group(ctx, cref)? {
                 let (_, subs) = array_ref_of(cref)?.ok_or("Codegen: array element without subscripts")?;
+                let pointer = is_pointer(ctx, group.base_off)?;
                 let wty = emit_sim_array_elem_addr(ctx, &group, &subs)?;
-                match wty {
-                    WTy::F64 => ctx.emit(we::Instruction::F64Load(mem_arg(0, 3))),
-                    WTy::I32 => ctx.emit(we::Instruction::I32Load(mem_arg(0, 2))),
-                }
+                emit_elem_load(ctx, wty, pointer);
                 return Ok(Some(wty));
             }
             crate::Codegen::record_error(format!(
@@ -528,7 +537,10 @@ pub(super) fn compile_sim_cref_assign(ctx: &mut FnCtx, cref: &DAE::ComponentRef,
                 .filter(|g| g.dims.len() == sub_exps.len())
                 .cloned()
             {
-                Some(group) => Some(emit_sim_array_elem_addr(ctx, &group, &sub_exps)?),
+                Some(group) => {
+                    let pointer = is_pointer(ctx, group.base_off)?;
+                    Some((emit_sim_array_elem_addr(ctx, &group, &sub_exps)?, pointer))
+                }
                 None => match ctx
                     .sim()?
                     .scatter_groups
@@ -536,14 +548,18 @@ pub(super) fn compile_sim_cref_assign(ctx: &mut FnCtx, cref: &DAE::ComponentRef,
                     .filter(|g| g.dims.len() == sub_exps.len())
                     .cloned()
                 {
-                    Some(group) => Some(emit_sim_scatter_elem(ctx, &group, &sub_exps, true)?),
+                    Some(group) => {
+                        let pointer = is_pointer(ctx, group.elems[0].0)?;
+                        Some((emit_sim_scatter_elem(ctx, &group, &sub_exps, true)?, pointer))
+                    }
                     None => None,
                 },
             };
-            if let Some(wty) = elem {
+            if let Some((wty, pointer)) = elem {
                 let rw = rhs.push(ctx)?;
                 coerce(ctx, rw, wty);
                 match wty {
+                    _ if pointer => ctx.emit(Op::PtrStore(0)),
                     WTy::F64 => ctx.emit(we::Instruction::F64Store(mem_arg(0, 3))),
                     WTy::I32 => ctx.emit(we::Instruction::I32Store(mem_arg(0, 2))),
                 }

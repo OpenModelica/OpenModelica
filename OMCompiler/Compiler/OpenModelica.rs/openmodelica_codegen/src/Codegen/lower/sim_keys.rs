@@ -278,11 +278,9 @@ pub(super) fn emit_sim_const_index_error(ctx: &mut FnCtx, cref: &DAE::ComponentR
     }
     // C addresses the element from the first one.
     if !group.heap {
+        let pointer = is_pointer(ctx, group.base_off)?;
         let wty = emit_sim_array_elem_addr(ctx, &group, &subs)?;
-        match wty {
-            WTy::F64 => ctx.emit(we::Instruction::F64Load(mem_arg(0, 3))),
-            WTy::I32 => ctx.emit(we::Instruction::I32Load(mem_arg(0, 2))),
-        }
+        emit_elem_load(ctx, wty, pointer);
         return Ok(Some(wty));
     }
     crate::Codegen::lower::unsupported("a String element outside its array here")

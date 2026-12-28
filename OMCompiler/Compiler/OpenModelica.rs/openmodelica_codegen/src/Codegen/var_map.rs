@@ -1243,6 +1243,16 @@ pub(super) fn finalize_array_groups(map: &mut SimVarMap) -> Result<()> {
     finalize_const_groups(map)
 }
 
+/// Of the elements that are in more than one variable list, the last, which is
+/// the slot of the scalar variable.
+fn last_of_each(elems: Vec<AccElem>) -> Vec<AccElem> {
+    let mut last: std::collections::BTreeMap<_, AccElem> = Default::default();
+    for e in elems {
+        last.insert(e.subs.clone(), e);
+    }
+    last.into_values().collect()
+}
+
 /// The groups of [`finalize_array_groups`] of the elements `acc`.
 #[allow(clippy::type_complexity)]
 pub(super) fn array_groups_of(
@@ -1273,9 +1283,14 @@ pub(super) fn array_groups_of(
             }
         }
         let total: u32 = dims.iter().product();
+        let elems = match elems.len() > total as usize {
+            true => last_of_each(elems),
+            false => elems,
+        };
         if total as usize != elems.len() {
             continue; // not all elements present (e.g. a sub-slice is its own variable)
         }
+        let first = &elems[0];
         let wty = first.wty;
         let heap = first.heap;
         if elems.iter().any(|e| e.wty != wty || e.heap != heap) {

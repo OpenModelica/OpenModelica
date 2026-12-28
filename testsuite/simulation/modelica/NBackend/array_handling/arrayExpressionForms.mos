@@ -1,0 +1,117 @@
+// name: arrayExpressionForms
+// keywords: NewBackend, array
+// status: correct
+//
+// Array expressions: noEvent, slices of component arrays, the position of the
+// smallest element in a Jacobian and nested array constructors.
+
+setCommandLineOptions("--newBackend"); getErrorString();
+loadString("
+package arrayExpressionForms
+  model NoEventArray
+    parameter Real a[3] = {1, 2, 3};
+    Real x[3], y[3](each start = 0, each fixed = true);
+    Real s;
+  equation
+    x = noEvent(if time > 0.5 then a else 2*a);
+    der(y) = noEvent(if y[1] > 0.3 then x else a);
+    s = sum(noEvent(abs(x)));
+  end NoEventArray;
+
+  model Sub
+    parameter Real k = 1;
+    Real y = k*time;
+    Real v[2] = {y, 2*k};
+  end Sub;
+
+  model ComponentSlice
+    Sub s[3](k = {1, 2, 3});
+    Real a[2];
+    Real b[2];
+    Real t[2];
+  equation
+    a = s[{1, 3}].y;
+    b = s[{3, 2}].k*time;
+    t[1] = sum(s[{1, 3}].y);
+    t[2] = max(s[2:3].y);
+  end ComponentSlice;
+
+  model MinJacobian
+    Real x[3](each start = 1);
+    Real z(start = 1);
+  equation
+    x[1] = 1 + 0.1*z*time;
+    x[2] = 2 - 0.1*z;
+    x[3] = 3 + z^3*0.01;
+    z^3 + z = 1 + min(x) + max(x) + time;
+  end MinJacobian;
+
+  function count
+    input String s[:, :];
+    output Integer n;
+  algorithm
+    n := size(s, 1)*10 + size(s, 2);
+  end count;
+
+  model NestedComprehension
+    parameter String ns = \"\";
+    Integer n = count(if ns == \"\" then fill(\"\", 0, 2) else {{\"a\", ns}, {\"c\", \"d\"}});
+    Real x = time;
+  end NestedComprehension;
+end arrayExpressionForms;
+"); getErrorString();
+
+simulate(arrayExpressionForms.NoEventArray); getErrorString();
+{val(s, 0.25), val(s, 0.75), val(x[3], 0.25), val(x[3], 0.75)};
+
+simulate(arrayExpressionForms.ComponentSlice); getErrorString();
+{val(a[1], 0.5), val(a[2], 0.5), val(b[1], 0.5), val(b[2], 0.5), val(t[1], 0.5), val(t[2], 0.5)};
+
+simulate(arrayExpressionForms.MinJacobian); getErrorString();
+abs(val(z, 1)^3 + val(z, 1) - 2 - min({val(x[1], 1), val(x[2], 1), val(x[3], 1)}) - max({val(x[1], 1), val(x[2], 1), val(x[3], 1)})) < 1e-5;
+
+simulate(arrayExpressionForms.NestedComprehension); getErrorString();
+val(n, 0.5);
+
+// Result:
+// true
+// ""
+// true
+// ""
+// record SimulationResult
+//     resultFile = "arrayExpressionForms.NoEventArray_res.mat",
+//     simulationOptions = "startTime = 0.0, stopTime = 1.0, numberOfIntervals = 500, tolerance = 1e-6, method = 'auto', fileNamePrefix = 'arrayExpressionForms.NoEventArray', options = '', outputFormat = 'mat', variableFilter = '.*', cflags = '', simflags = ''",
+//     messages = "LOG_SUCCESS       | info    | The initialization finished successfully without homotopy method.
+// LOG_SUCCESS       | info    | The simulation finished successfully.
+// "
+// end SimulationResult;
+// ""
+// {12.0, 6.0, 6.0, 3.0}
+// record SimulationResult
+//     resultFile = "arrayExpressionForms.ComponentSlice_res.mat",
+//     simulationOptions = "startTime = 0.0, stopTime = 1.0, numberOfIntervals = 500, tolerance = 1e-6, method = 'auto', fileNamePrefix = 'arrayExpressionForms.ComponentSlice', options = '', outputFormat = 'mat', variableFilter = '.*', cflags = '', simflags = ''",
+//     messages = "LOG_SUCCESS       | info    | The initialization finished successfully without homotopy method.
+// LOG_SUCCESS       | info    | The simulation finished successfully.
+// "
+// end SimulationResult;
+// ""
+// {0.5, 1.5, 1.5, 1.0, 2.0, 1.5}
+// record SimulationResult
+//     resultFile = "arrayExpressionForms.MinJacobian_res.mat",
+//     simulationOptions = "startTime = 0.0, stopTime = 1.0, numberOfIntervals = 500, tolerance = 1e-6, method = 'auto', fileNamePrefix = 'arrayExpressionForms.MinJacobian', options = '', outputFormat = 'mat', variableFilter = '.*', cflags = '', simflags = ''",
+//     messages = "LOG_SUCCESS       | info    | The initialization finished successfully without homotopy method.
+// LOG_SUCCESS       | info    | The simulation finished successfully.
+// "
+// end SimulationResult;
+// ""
+// true
+// record SimulationResult
+//     resultFile = "arrayExpressionForms.NestedComprehension_res.mat",
+//     simulationOptions = "startTime = 0.0, stopTime = 1.0, numberOfIntervals = 500, tolerance = 1e-6, method = 'auto', fileNamePrefix = 'arrayExpressionForms.NestedComprehension', options = '', outputFormat = 'mat', variableFilter = '.*', cflags = '', simflags = ''",
+//     messages = "LOG_SUCCESS       | info    | The initialization finished successfully without homotopy method.
+// LOG_SUCCESS       | info    | The simulation finished successfully.
+// "
+// end SimulationResult;
+// ""
+// 2.0
+// endResult

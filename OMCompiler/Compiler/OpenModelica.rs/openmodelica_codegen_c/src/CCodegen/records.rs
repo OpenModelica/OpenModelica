@@ -718,7 +718,9 @@ pub(crate) fn record_constructor_def(
         }
     })?;
     let var_inits = text(|w| {
-        for var in variables.iter() {
+        let members: Vec<_> = variables.iter().collect();
+        for k in U::record_init_order(variables)? {
+            let var = members[k];
             record_member_alloc_init(
                 w,
                 var,

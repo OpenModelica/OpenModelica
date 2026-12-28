@@ -435,7 +435,10 @@ impl NativeModule {
             let id = self
                 .module
                 .declare_function(f.name, Linkage::Export, &self.ctx.func.signature)
-                .map_err(|_| "Codegen: duplicate function")?;
+                .map_err(|_| {
+                    crate::Codegen::lower::note_decline_in(f.name);
+                    "Codegen: a function is defined twice or called with other types"
+                })?;
             if let Some(isa) = &self.optimizer {
                 optimize(&mut self.ctx, &**isa, &bodies)?;
             }

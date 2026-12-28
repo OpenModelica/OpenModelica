@@ -4,6 +4,7 @@
 // mmtorust-exports: dae_mode_groups DaeModeGroup
 // mmtorust-exports: ode_eval_dag jacobian_eval_dag EvalDag
 // mmtorust-exports: linear_model_frames LinearModelFrame
+// mmtorust-exports: record_init_order default_init_order
 
 use super::*;
 use metamodelica::Ref;
@@ -16,9 +17,11 @@ mod dae_mode_groups;
 mod equation_dependencies;
 mod eval_dag;
 mod linear_model;
+mod record_members;
 pub use dae_mode_groups::{DaeModeGroup, dae_mode_groups};
 pub use eval_dag::{EvalDag, jacobian_eval_dag, ode_eval_dag};
 pub use linear_model::{LinearModelFrame, linear_model_frames};
+pub use record_members::{default_init_order, record_init_order};
 
 pub fn crefStrNoUnderscore(cr: Ref<DAE::ComponentRef>) -> Result<ArcStr> {
     let mut names = Names::new(false, false);

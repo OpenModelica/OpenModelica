@@ -296,6 +296,17 @@ fn compile_for(sim_code: &metamodelica::Ref<SimCode::SimCode>, prefix: &str, gui
     for eq in lst(&sim_code.parameterEquations).filter(|eq| !super::native_glue::literal_binding(eq)) {
         with_nested(eq, &mut nested);
     }
+    // `dae_functions` lowers the other equations of DAE mode.
+    let dae = sim_code.daeModeData.iter().flat_map(|dae| lst(&dae.daeEquations));
+    for eq in dae.flat_map(lst) {
+        use SimCode::SimEqSystem as E;
+        if matches!(
+            &**eq,
+            E::SES_NONLINEAR { .. } | E::SES_LINEAR { .. } | E::SES_MIXED { .. } | E::SES_IFEQUATION { .. }
+        ) {
+            with_nested(eq, &mut nested);
+        }
+    }
     // `functionEquationsSynchronous` emits the equations of the clocked
     // partitions with `contextOther`.
     let mut clocked = Vec::new();

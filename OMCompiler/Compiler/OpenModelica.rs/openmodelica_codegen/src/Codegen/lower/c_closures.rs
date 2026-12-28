@@ -241,13 +241,7 @@ fn emit_closure(
             continue;
         }
         if let Some(l) = c_records::struct_record(t) {
-            // C builds a boxed record of a closure as a record value.
-            let src = match &**e {
-                DAE::Exp::METARECORDCALL { args, fieldNames, .. } => {
-                    c_records::compile_record_exp(ctx, t, args, fieldNames)?
-                }
-                _ => c_records::compile_struct(ctx, e)?,
-            };
+            let src = c_records::compile_struct(ctx, e)?;
             let dst = ctx.alloc_temp(VTy::Ptr);
             ctx.emit(I::LocalGet(env));
             ctx.emit(I::I32Const(*off as i32));
