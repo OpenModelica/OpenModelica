@@ -28,6 +28,9 @@ pub(crate) struct Machine {
     /// `-O`, 0 to 3.
     pub(crate) opt: u8,
     pub(crate) cpu: Cpu,
+    /// Whether to fuse multiplications with additions. The testsuite expects
+    /// the same results from all targets and CPUs.
+    pub(crate) fuse: bool,
 }
 
 /// The CPU that code is generated for.
@@ -43,6 +46,10 @@ pub(crate) enum Cpu {
 
 pub(super) fn opt_level() -> u8 {
     openmodelica_util::Config::optimizationLevel().map_or(2, |l| l.clamp(0, 3) as u8)
+}
+
+fn fuse() -> bool {
+    !openmodelica_util::Testsuite::isRunning().unwrap_or(false)
 }
 
 impl Machine {
@@ -62,6 +69,7 @@ impl Machine {
             runtime_dll: cfg!(windows),
             opt: opt_level(),
             cpu: Cpu::Native,
+            fuse: fuse(),
         }
     }
 
@@ -97,6 +105,7 @@ impl Machine {
             runtime_dll: false,
             opt: opt_level(),
             cpu,
+            fuse: fuse(),
         })
     }
 

@@ -31,6 +31,19 @@ const PRELUDE: &str = r#"#include <stddef.h>
 #define OMC_C_ALIAS
 #define OMC_C_UNLIKELY(c) (c)
 #endif
+/* omc chooses what is fused, the same for all targets. */
+#if defined(__clang__)
+#pragma STDC FP_CONTRACT OFF
+#elif defined(__GNUC__)
+#pragma GCC optimize("fp-contract=off")
+#elif defined(_MSC_VER)
+#pragma fp_contract(off)
+#endif
+#if defined(__FMA__) || defined(__ARM_FEATURE_FMA)
+#define OMC_C_FMA(x, y, z) __builtin_fma(x, y, z)
+#else
+#define OMC_C_FMA(x, y, z) ((x) * (y) + (z))
+#endif
 #if defined(_MSC_VER) && defined(IMPORT_INTO)
 #define OMC_C_IMPORT __declspec(dllimport)
 #else
@@ -958,6 +971,23 @@ impl<'a> Translator<'a> {
                 }
                 let base = self.pop_as(Ct::Ptr)?;
                 self.push(format!("{base} + (intptr_t)({}) * {scale}", index.e), Ct::Ptr, true);
+                return Ok(());
+            }
+            Op::F64MulAdd(form) => {
+                let mut v = [self.pop_as(Ct::F64)?, self.pop_as(Ct::F64)?, self.pop_as(Ct::F64)?];
+                v.reverse();
+                if form.addend_first {
+                    v.rotate_left(1);
+                }
+                let [mut x, y, mut z] = v;
+                if form.neg_product {
+                    x = format!("-({x})");
+                }
+                if form.neg_addend {
+                    z = format!("-({z})");
+                }
+                let e = format!("OMC_C_FMA({x}, {y}, {z})");
+                self.push(e, Ct::F64, false);
                 return Ok(());
             }
             Op::CScratch(size) => {

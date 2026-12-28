@@ -25,7 +25,7 @@ use metamodelica::Result;
 
 use super::clif::{ParamPass, ResultPass, c_abi, read_before_write};
 use super::native::{Def, Field};
-use crate::Codegen::lower::{BUILTINS, CArray, CFn, HashMap, Op, VTy};
+use crate::Codegen::lower::{BUILTINS, CArray, CFn, HashMap, MulAdd, Op, VTy};
 
 const UNSUPPORTED: &str = "Codegen: operation not lowered to LLVM";
 const BAD_TYPE: &str = "Codegen: operand type not lowered to LLVM";
@@ -1204,6 +1204,31 @@ impl Translator<'_> {
         Ok(())
     }
 
+    fn mul_add(&mut self, form: MulAdd) -> Result<()> {
+        let f64t = self.m.t.f64;
+        let mut v = [self.pop_ty(f64t)?, self.pop_ty(f64t)?, self.pop_ty(f64t)?];
+        v.reverse();
+        if form.addend_first {
+            v.rotate_left(1);
+        }
+        let [mut x, y, mut z] = v;
+        let b = self.b();
+        unsafe {
+            if form.neg_addend {
+                z = LLVMBuildFNeg(b, z, NONAME);
+            }
+            if form.neg_product {
+                x = LLVMBuildFNeg(b, x, NONAME);
+            }
+            let v = match self.m.fma {
+                true => self.call_intrinsic("llvm.fma", &[f64t], &mut [x, y, z])?,
+                false => LLVMBuildFAdd(b, LLVMBuildFMul(b, x, y, NONAME), z, NONAME),
+            };
+            self.stack.push(v);
+        }
+        Ok(())
+    }
+
     /// `i32.add`/`i32.sub`, which also move a pointer by an `i32`.
     fn add_sub(&mut self, add: bool) -> Result<()> {
         let y = self.pop()?;
@@ -1496,6 +1521,7 @@ impl Translator<'_> {
                 };
                 return self.push(v);
             }
+            Op::F64MulAdd(form) => return self.mul_add(*form),
             Op::PtrIndex(scale) => {
                 let index = self.pop()?;
                 let index = match Self::type_of(index) {
