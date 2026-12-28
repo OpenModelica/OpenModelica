@@ -5611,12 +5611,25 @@ end getCommentOptComment;
 function setElementAnnotation
   "Sets the annotation on an element. The name argument is used to select a
    component when there are multiple components in one element, in other cases
-   it's ignored."
+   it's ignored. The annotation of a constraining clause belongs to the element,
+   which is then not allowed to have its own annotation."
   input output Absyn.Element element;
   input String name;
   input Option<Absyn.Annotation> inAnnotation;
+protected
+  Absyn.ConstrainClass cc;
 algorithm
   () := match element
+    case Absyn.Element.ELEMENT(constrainClass = SOME(cc as Absyn.ConstrainClass.CONSTRAINCLASS(
+        comment = SOME(Absyn.Comment.COMMENT(annotation_ = SOME(_))))))
+      guard not hasSeveralComponents(element.specification)
+      algorithm
+        cc.comment := setCommentAnnotation(cc.comment, inAnnotation);
+        element.constrainClass := SOME(cc);
+        element.specification := setElementSpecAnnotation(element.specification, name, NONE());
+      then
+        ();
+
     case Absyn.Element.ELEMENT()
       algorithm
         element.specification := setElementSpecAnnotation(element.specification, name, inAnnotation);
@@ -5626,6 +5639,16 @@ algorithm
     else ();
   end match;
 end setElementAnnotation;
+
+function hasSeveralComponents
+  input Absyn.ElementSpec spec;
+  output Boolean res;
+algorithm
+  res := match spec
+    case Absyn.ElementSpec.COMPONENTS(components = _ :: _ :: _) then true;
+    else false;
+  end match;
+end hasSeveralComponents;
 
 function setElementSpecAnnotation
   input output Absyn.ElementSpec spec;
