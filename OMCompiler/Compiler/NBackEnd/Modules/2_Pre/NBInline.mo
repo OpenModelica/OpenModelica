@@ -162,10 +162,13 @@ public
     output Boolean b = false;
   algorithm
     // currently we only inline single assignments
-    // also check for single output?
     if Function.hasSingleOrEmptyBody(fn) then
       b := match Function.getBody(fn)
-        case {Statement.ASSIGNMENT()} then true;
+        local
+          Expression lhs;
+        case {Statement.ASSIGNMENT(lhs = lhs)}
+          then Function.isAllOutputs(lhs, fn)
+            and not Expression.contains(Function.getSingleBodyExp(fn), function Function.isOutputCref(fn = fn));
         else false;
       end match;
     end if;

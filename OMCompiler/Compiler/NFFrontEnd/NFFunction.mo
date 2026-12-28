@@ -2811,6 +2811,58 @@ uniontype Function
     end match;
   end replaceOutputSize;
 
+  function isAllOutputs
+    "Returns true if an assignment to the expression gives all outputs of the
+     function their values, in the order of the outputs."
+    input Expression lhs;
+    input Function fn;
+    output Boolean res;
+  protected
+    list<Expression> elems;
+    Expression elem;
+  algorithm
+    elems := match lhs
+      case Expression.TUPLE() guard listLength(fn.outputs) > 1 then lhs.elements;
+      else {lhs};
+    end match;
+
+    res := listLength(elems) >= listLength(fn.outputs);
+
+    if res then
+      for o in fn.outputs loop
+        elem :: elems := elems;
+        res := res and isWholeOutput(elem, o);
+      end for;
+    end if;
+  end isAllOutputs;
+
+  function isWholeOutput
+    input Expression exp;
+    input NodeHandle output_;
+    output Boolean res;
+  algorithm
+    res := match exp
+      local
+        ComponentRef cref;
+
+      case Expression.CREF(cref = cref as ComponentRef.CREF())
+        then isOutputNode(output_, ComponentRef.node(cref)) and List.all(cref.subscripts, Subscript.isWhole);
+      else false;
+    end match;
+  end isWholeOutput;
+
+  function isOutputCref
+    input Expression exp;
+    input Function fn;
+    output Boolean res;
+  algorithm
+    res := match exp
+      case Expression.CREF()
+        then List.any(fn.outputs, function isOutputNode(node = ComponentRef.node(ComponentRef.firstNonScope(exp.cref))));
+      else false;
+    end match;
+  end isOutputCref;
+
   function isOutputNode
     input NodeHandle output_;
     input InstNode node;
