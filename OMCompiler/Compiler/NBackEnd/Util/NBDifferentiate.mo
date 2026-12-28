@@ -1793,10 +1793,10 @@ public
 
           // try to get a fitting function from derivatives -> if none is found, differentiate
           fit_func := func;
-          if not listEmpty(zero_inputs) then
-            // a derivative that uses $fDER_x as the derivative of x does not fit a zero derivative of x
-            fit_func.derivatives := List.filterOnTrue(func.derivatives, function hasZeroDerivatives(names = zero_inputs));
-          end if;
+          // a derivative that uses $fDER_x as the derivative of x does not fit a zero derivative of x.
+          // A generated one with more derivative inputs would evaluate terms that vanish, e.g. log(x) in x^a.
+          fit_func.derivatives := list(fn_der for fn_der guard(
+            hasZeroDerivatives(fn_der, if isGeneratedDerivative(fn_der) then UnorderedMap.keyList(interface_map) else zero_inputs)) in func.derivatives);
           der_func_opt := Function.getDerivative(fit_func, interface_map);
           if isSome(der_func_opt) then
             SOME(der_func) := der_func_opt;
@@ -3044,6 +3044,11 @@ public
       else false;
     end match;
   end isDerivativeOf;
+
+  function isGeneratedDerivative
+    input FunctionDerivative fnDer;
+    output Boolean b = StringUtil.startsWith(InstNode.name(InstNode.borrow(fnDer.derivativeFn)), NBVariable.FUNCTION_DERIVATIVE_STR);
+  end isGeneratedDerivative;
 
   function hasZeroDerivatives
     "Returns true if fnDer has a zero derivative condition for each name."
