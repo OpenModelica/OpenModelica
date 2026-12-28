@@ -33,6 +33,12 @@ fn function_type(ty: &DAE::Type) -> Result<&DAE::Type> {
     }
 }
 
+/// Whether a partial application with this `origType` applies a function variable.
+pub(crate) fn applies_variable(orig: &DAE::Type) -> bool {
+    matches!(function_type(orig), Ok(DAE::Type::T_FUNCTION { functionAttributes, .. })
+        if functionAttributes.isFunctionPointer)
+}
+
 /// The formal-argument names of a function type, in declaration order.
 pub(crate) fn func_arg_names(ty: &DAE::Type) -> Result<Vec<ArcStr>> {
     let DAE::Type::T_FUNCTION { funcArg, .. } = function_type(ty)? else {

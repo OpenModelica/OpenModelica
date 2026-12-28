@@ -489,6 +489,9 @@ algorithm
   exp := match exp
     case Expression.CREF() then applyReplacementCref(map, exp.cref, exp);
     case Expression.CALL() then applyReplacementCall(map, exp.call, exp);
+    case Expression.PARTIAL_FUNCTION_APPLICATION()
+      guard UnorderedMap.contains(ComponentRef.node(exp.fn), map)
+      then Function.replaceAppliedFunction(exp, UnorderedMap.getOrFail(ComponentRef.node(exp.fn), map));
     case Expression.UNBOX() then exp.exp;
     else exp;
   end match;

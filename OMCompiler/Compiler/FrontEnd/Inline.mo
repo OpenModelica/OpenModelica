@@ -1883,6 +1883,12 @@ algorithm
         true := BaseHashTable.hasKey(cref,checkcr);
       then (e,(argmap,checkcr,false,memo));
 
+    // A partial application of an input can't be replaced, so keep the call.
+    case (DAE.PARTEVALFUNCTION(path=path),(argmap,checkcr,true,memo))
+      algorithm
+        getExpFromArgMap(argmap,ComponentReference.pathToCref(path));
+      then (inExp,(argmap,checkcr,false,memo));
+
     // TODO: Use the inlineType of the function reference!
     case (DAE.CALL(path,expLst,attr as DAE.CALL_ATTR(ty=DAE.T_ARRAY(ty,dims))),(_,_,true,_))
       algorithm

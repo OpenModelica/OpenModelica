@@ -251,6 +251,10 @@ algorithm
       guard InstNode.refEqual(ComponentRef.node(ComponentRef.firstNonScope(exp.cref)), node)
       then replaceCrefNode2(exp.cref, node, value);
 
+    case Expression.PARTIAL_FUNCTION_APPLICATION()
+      guard InstNode.refEqual(ComponentRef.node(exp.fn), node)
+      then Function.replaceAppliedFunction(exp, value);
+
     else exp;
   end match;
 

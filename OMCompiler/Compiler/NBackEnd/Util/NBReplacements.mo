@@ -234,6 +234,10 @@ public
           end if;
         end if;
       then res;
+
+      case Expression.PARTIAL_FUNCTION_APPLICATION() guard(UnorderedMap.contains(exp.fn, replacements))
+      then Function.replaceAppliedFunction(exp, UnorderedMap.getOrFail(exp.fn, replacements));
+
       else exp;
     end match;
   end applySimpleExp;
