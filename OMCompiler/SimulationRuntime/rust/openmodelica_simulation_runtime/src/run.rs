@@ -390,6 +390,12 @@ fn prepare(data: *mut DATA) -> Result<Box<Prepared>, c_int> {
     }
 
     p.path = result_path(&p.meta, data);
+    let format = openmodelica_sim_meta::result::format_of(&p.path, &p.meta.output_format);
+    if format != "ia" && !openmodelica_sim_meta::result::known(format) {
+        omclog::error!(omclog::STDOUT, false, "Unknown output format: {format}");
+        unsafe { (*(*data).simulationInfo).simulationSuccess = 1 };
+        return Err(-1);
+    }
     let precision = simflags::with_flags(|f| {
         if f.single_precision {
             Precision::Single
