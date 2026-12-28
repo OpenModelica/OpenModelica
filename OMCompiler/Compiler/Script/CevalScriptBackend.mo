@@ -3923,6 +3923,29 @@ algorithm
   end if;
 end isCrossPlatform;
 
+protected function checkFMUPlatforms
+  "Two platforms with the same tuple would write the same binary of the FMU."
+  input list<String> platforms;
+  output Boolean ok = true;
+protected
+  String tuple;
+  list<tuple<String, String>> done = {};
+algorithm
+  for platform in platforms loop
+    tuple := Codegen.fmuPlatform(if isDockerPlatform(platform) then listHead(System.strtok(platform, " ")) else platform);
+    if not stringEmpty(tuple) then
+      for other in done loop
+        if Util.tuple21(other) == tuple then
+          Error.addMessage(Error.FMU_SAME_PLATFORM, {Util.tuple22(other), platform});
+          ok := false;
+          return;
+        end if;
+      end for;
+      done := (tuple, platform) :: done;
+    end if;
+  end for;
+end checkFMUPlatforms;
+
 protected function hostPlatformAsStatic
   "The platform omc runs on, named by its tuple, is built as static."
   input String platform;
@@ -4542,6 +4565,9 @@ algorithm
   elseif not FMI.checkFMIType(FMUType) then
     outValue := Values.STRING("");
     Error.addMessage(Error.UNKNOWN_FMU_TYPE, {FMUType});
+    return;
+  elseif not checkFMUPlatforms(platforms) then
+    outValue := Values.STRING("");
     return;
   end if;
   if not FMI.canExportFMU(FMUVersion, FMUType) then

@@ -1281,6 +1281,8 @@ public constant ErrorTypes.Message FMU_EXPORT_WASM_FMI2_AS_FMI3 = ErrorTypes.MES
   "No native platform was selected for the wasm FMU, so it is exported as FMI 3.0 (fmi-ls-wasm) instead of FMI 2.0. An FMI 2.0 FMU needs a native platform to load the wasm binary.");
 public constant ErrorTypes.Message FMU_EXPORT_FMI1 = ErrorTypes.MESSAGE(7034, ErrorTypes.SCRIPTING(), ErrorTypes.ERROR(),
   "FMI 1.0 is not supported. Export FMI 2.0 or 3.0 instead.");
+public constant ErrorTypes.Message FMU_SAME_PLATFORM = ErrorTypes.MESSAGE(7049, ErrorTypes.SCRIPTING(), ErrorTypes.ERROR(),
+  "The FMU platforms '%s' and '%s' have the same binary in the FMU. Give only one of them.");
 public constant ErrorTypes.Message EXTERNAL_RECORD_ARRAY_COMPONENT = ErrorTypes.MESSAGE(7040, ErrorTypes.TRANSLATION(), ErrorTypes.ERROR(),
   "Record %s cannot be passed to an external function, because its component %s is an array.");
 public constant ErrorTypes.Message EXTERNAL_RECORD_LANGUAGE = ErrorTypes.MESSAGE(7041, ErrorTypes.TRANSLATION(), ErrorTypes.ERROR(),
