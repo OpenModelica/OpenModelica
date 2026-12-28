@@ -3944,7 +3944,7 @@ void MainWindow::runOMSensPlugin()
 {
   if (!mpOMSensPlugin) {
     // load OMSens plugin
-#ifdef Q_OS_MAC
+#ifdef Q_OS_MACOS
     MessagesWidget::instance()->addGUIMessage(MessageItem(MessageItem::Modelica, tr("OMSens is not supported on macOS"), Helper::scriptingKind, Helper::errorLevel));
     return;
   }
@@ -5350,7 +5350,7 @@ void MainWindow::createMenus()
     // add data CRML menu to menu bar
     menuBar()->addAction(pCRMLMenu->menuAction());
   }
-#ifndef Q_OS_MAC
+#ifndef Q_OS_MACOS
   // Sensitivity Optimization menu
   QMenu *pSensitivityOptimizationMenu = new QMenu(menuBar());
   pSensitivityOptimizationMenu->setTitle(Helper::sensitivityOptimization);
