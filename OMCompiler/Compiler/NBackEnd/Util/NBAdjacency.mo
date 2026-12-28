@@ -3300,6 +3300,7 @@ public
         local
           String key;
           IndexedTemplates by_key;
+          list<String> keys;
         case SOME(key) algorithm
           if not UnorderedMap.contains(stripped, templates.indexed) then
             UnorderedMap.add(stripped, UnorderedMap.new<InnerTemplates>(stringHashDjb2, stringEq), templates.indexed);
@@ -3308,10 +3309,112 @@ public
           UnorderedMap.add(key, template :: UnorderedMap.getOrDefault(key, by_key, {}), by_key);
         then ();
         else algorithm
-          UnorderedMap.add(stripped, template :: UnorderedMap.getOrDefault(stripped, templates.other, {}), templates.other);
+          keys := sparsityTemplateRangeKeys(template, stripped);
+          if listEmpty(keys) then
+            UnorderedMap.add(stripped, template :: UnorderedMap.getOrDefault(stripped, templates.other, {}), templates.other);
+          else
+            if not UnorderedMap.contains(stripped, templates.indexed) then
+              UnorderedMap.add(stripped, UnorderedMap.new<InnerTemplates>(stringHashDjb2, stringEq), templates.indexed);
+            end if;
+            by_key := UnorderedMap.getSafe(stripped, templates.indexed, sourceInfo());
+            for k in keys loop
+              UnorderedMap.add(k, template :: UnorderedMap.getOrDefault(k, by_key, {}), by_key);
+            end for;
+          end if;
         then ();
       end match;
     end sparsityTemplatesAddIndexed;
+
+    function sparsityTemplateRangeKeys
+      "the index keys of the elements a template x[i] with i in a:b solves, {} if the range is
+      long or no literal. Long ranges are not split, they are few and their keys would be many."
+      input InnerTemplate template;
+      input ComponentRef stripped;
+      output list<String> keys = {};
+    protected
+      constant Integer MAX_RANGE = 64;
+      list<Subscript> subs = ComponentRef.subscriptsAllWithWholeFlat(Util.tuple31(template));
+      list<Boolean> resizable = sparsityResizableDims(stripped);
+      list<ComponentRef> names;
+      list<Expression> ranges;
+      list<Option<Iterator>> maps;
+      list<Option<String>> values = {} "NONE() for the iterator";
+      Option<tuple<Integer, Integer>> bounds = NONE();
+      Boolean res;
+      Integer v, k, first, last;
+      ComponentRef iter;
+      String prefix;
+    algorithm
+      (names, ranges, maps) := Iterator.getFrames(Util.tuple33(template));
+      for sub in subs loop
+        (res, resizable) := match resizable
+          local
+            Boolean r;
+            list<Boolean> rest;
+          case r :: rest then (r, rest);
+          else (false, {});
+        end match;
+        if not res then
+          () := match sub
+            case Subscript.INDEX(index = Expression.INTEGER(value = v)) algorithm
+              values := SOME(intString(v)) :: values;
+            then ();
+            case Subscript.INDEX(index = Expression.CREF(cref = iter)) guard(isNone(bounds)) algorithm
+              k := List.positionOnTrue(names, function ComponentRef.isEqual(cref2 = iter));
+              if k < 1 or isSome(listGet(maps, k)) then
+                return;
+              end if;
+              bounds := sparsityShortRange(listGet(ranges, k), MAX_RANGE);
+              if isNone(bounds) then
+                return;
+              end if;
+              values := NONE() :: values;
+            then ();
+            else algorithm
+              return;
+            then ();
+          end match;
+        end if;
+      end for;
+      if isNone(bounds) then
+        return;
+      end if;
+      SOME((first, last)) := bounds;
+      prefix := intString(listLength(subs)) + "/";
+      v := last;
+      while v >= first loop
+        keys := prefix + stringDelimitList(list(sparsityRangeKeyValue(o, v) for o in values), ",") :: keys;
+        v := v - 1;
+      end while;
+    end sparsityTemplateRangeKeys;
+
+    function sparsityShortRange
+      "the bounds of a range a:b with literal bounds and at most max_size elements"
+      input Expression range;
+      input Integer max_size;
+      output Option<tuple<Integer, Integer>> bounds;
+    algorithm
+      bounds := match range
+        local
+          Integer a, b;
+        case Expression.RANGE(start = Expression.INTEGER(value = a), stop = Expression.INTEGER(value = b))
+          guard(sparsityUnitStep(range) and b >= a and b - a < max_size) then SOME((a, b));
+        else NONE();
+      end match;
+    end sparsityShortRange;
+
+    function sparsityRangeKeyValue
+      input Option<String> literal;
+      input Integer value "of the iterator";
+      output String str;
+    algorithm
+      str := match literal
+        local
+          String s;
+        case SOME(s) then s;
+        else intString(value);
+      end match;
+    end sparsityRangeKeyValue;
 
     function sparsityTemplateIndexKey
       "the number of subscripts and the literals of the dimensions that are not resizable,
@@ -3534,6 +3637,12 @@ public
         case Expression.RANGE(start = cur, stop = stop) guard(sparsityUnitStep(range)) then ();
         else algorithm return; then ();
       end match;
+      if Expression.isInteger(cur) and Expression.isInteger(stop) then
+        (covered, ok) := sparsityBoxesCoverInteger(frames, boxes, name, Expression.integerValue(cur), Expression.integerValue(stop));
+        if ok then
+          return;
+        end if;
+      end if;
       while true loop
         segment_boxes := {};
         seg_stop := stop;
@@ -3590,6 +3699,82 @@ public
         end if;
       end for;
     end sparsityHoldsForFrame;
+
+    function sparsityBoxesCoverInteger
+      "sparsityBoxesCover for a first frame and boxes with integer bounds. Sweeps the boxes
+      sorted by their starts, the segments end where a box starts or ends."
+      input list<tuple<ComponentRef, Expression>> frames;
+      input list<list<Condition>> boxes;
+      input ComponentRef name;
+      input Integer first;
+      input Integer last;
+      output Boolean covered = false;
+      output Boolean handled = true "false if a bound is no integer";
+    protected
+      type Box = tuple<Integer, Integer, list<Condition>>;
+      list<Box> intervals = {};
+      array<Box> sorted;
+      list<list<Condition>> always = {};
+      list<tuple<Integer, list<Condition>>> active = {} "the stops and other conditions of the boxes that hold at cur";
+      Option<tuple<Expression, Expression>> interval;
+      list<Condition> rest;
+      Boolean ok;
+      Expression start, stop;
+      Integer cur = first, seg_stop, k = 1, lo, hi;
+    algorithm
+      for box in boxes loop
+        (interval, rest, ok) := sparsityBoxInterval(box, name);
+        if not ok then
+          return;
+        end if;
+        if isNone(interval) then
+          always := rest :: always;
+        else
+          SOME((start, stop)) := interval;
+          if not (Expression.isInteger(start) and Expression.isInteger(stop)) then
+            handled := false;
+            return;
+          end if;
+          lo := max(Expression.integerValue(start), first);
+          hi := min(Expression.integerValue(stop), last);
+          if lo <= hi then
+            intervals := (lo, hi, rest) :: intervals;
+          end if;
+        end if;
+      end for;
+      sorted := listArray(List.sort(intervals, sparsityBoxStartGreater));
+      while true loop
+        while k <= arrayLength(sorted) and Util.tuple31(sorted[k]) <= cur loop
+          active := (Util.tuple32(sorted[k]), Util.tuple33(sorted[k])) :: active;
+          k := k + 1;
+        end while;
+        active := list(a for a guard(Util.tuple21(a) >= cur) in active);
+        if listEmpty(active) and listEmpty(always) then
+          return;
+        end if;
+        seg_stop := last;
+        for a in active loop
+          seg_stop := min(seg_stop, Util.tuple21(a));
+        end for;
+        if k <= arrayLength(sorted) then
+          seg_stop := min(seg_stop, Util.tuple31(sorted[k]) - 1);
+        end if;
+        if not sparsityBoxesCover(listRest(frames), List.append_reverse(list(Util.tuple22(a) for a in active), always)) then
+          return;
+        end if;
+        if seg_stop >= last then
+          covered := true;
+          return;
+        end if;
+        cur := seg_stop + 1;
+      end while;
+    end sparsityBoxesCoverInteger;
+
+    function sparsityBoxStartGreater
+      input tuple<Integer, Integer, list<Condition>> a;
+      input tuple<Integer, Integer, list<Condition>> b;
+      output Boolean greater = Util.tuple31(a) > Util.tuple31(b);
+    end sparsityBoxStartGreater;
 
     function sparsityBoxInterval
       "the interval of a box on a frame, NONE() if it does not restrict it, and its other conditions"
