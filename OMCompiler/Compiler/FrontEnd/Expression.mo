@@ -9459,14 +9459,14 @@ algorithm
 end isNotWild;
 
 public function splitRecord
-  "Splits a record into its elements. Works for crefs, records constructor calls, and casts of the same"
+  "Splits a record into its elements. Works for crefs, records constructor calls, and casts and if-expressions of the same"
   input DAE.Exp inExp;
   input DAE.Type ty;
   output list<DAE.Exp> outExps;
 algorithm
   outExps := match (inExp,ty)
     local
-      DAE.Exp exp;
+      DAE.Exp exp, e1, e2;
       list<DAE.Var> vs;
       DAE.ComponentRef cr;
       Absyn.Path p1,p2;
@@ -9483,6 +9483,8 @@ algorithm
       then exps;
     case (DAE.RECORD(exps=exps),_)
       then exps;
+    case (DAE.IFEXP(expCond=exp, expThen=e1, expElse=e2),_)
+      then list(DAE.IFEXP(exp, t, e) threaded for t in splitRecord(e1, ty), e in splitRecord(e2, ty));
   end match;
 end splitRecord;
 
