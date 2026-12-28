@@ -698,7 +698,7 @@ protected
   list<Expression> call_args;
   Unit.Unit op_unit;
   list<ComponentRef> vars;
-  list<String> var_names, unit_names;
+  list<String> var_names, unit_names, out_units;
 algorithm
   fn_path := Call.functionName(call);
   call_args := Call.arguments(call);
@@ -724,6 +724,7 @@ algorithm
           op_unit := Unit.unitMul(unit, NFUnit.SECOND);
           List.map2_0(vars, updateHtCr2U, op_unit, htCr2U);
           insertUnitString(op_unit, htS2U, htU2S);
+          op_unit := unit;
         else
           op_unit := Unit.MASTER({});
         end if;
@@ -760,10 +761,12 @@ algorithm
     case _
       algorithm
         fn_name := AbsynUtil.pathString(AbsynUtil.makeNotFullyQualified(fn_path));
-        (var_names, _, unit_names) := getCallUnits(fn_name, call, fnCache);
+        (var_names, _, unit_names, out_units) := getCallUnits(fn_name, call, fnCache);
         inconsistentUnits := foldCallArg1(call_args, htCr2U, htS2U, htU2S, fnCache, unit, unit_names, var_names, fn_name);
+        op_unit := if listEmpty(out_units) or listHead(out_units) == "NONE" then Unit.MASTER({})
+                   else Unit.parseUnitString(listHead(out_units), htS2U);
       then
-        (Unit.MASTER({}), inconsistentUnits);
+        (op_unit, inconsistentUnits);
 
     else (Unit.MASTER({}), {});
   end matchcontinue;
