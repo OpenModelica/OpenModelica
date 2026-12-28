@@ -3389,10 +3389,15 @@ protected
       exactMatches := MatchedFunction.getExactMatches(matchedFunctions);
 
       if listEmpty(exactMatches) then
+        // A match with type conversion is preferred over a vectorized match.
+        exactMatches := list(mf for mf guard not MatchedFunction.isVectorized(mf) in matchedFunctions);
+      end if;
+
+      if listEmpty(exactMatches) then
         exactMatches := MatchedFunction.getExactVectorizedMatches(matchedFunctions);
       end if;
 
-      if listLength(exactMatches) > 1 then
+      if listLength(exactMatches) <> 1 then
         Error.addSourceMessage(Error.AMBIGUOUS_MATCHING_FUNCTIONS_NFINST,
           {typedString(call), Function.candidateFuncListString(list(mfn.func for mfn in matchedFunctions))}, info);
           fail();
