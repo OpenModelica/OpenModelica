@@ -313,9 +313,11 @@ impl<'a> CrefShape<'a> {
         for &(dim, sub) in &self.subs {
             let positions = match sub {
                 None => Positions::All,
-                Some(DAE::Subscript::INDEX { exp }) => match usize::try_from(bound_int(exp, bindings)? - 1) {
-                    Ok(p) => Positions::One(p),
-                    Err(_) => Positions::Many(Vec::new()),
+                Some(DAE::Subscript::INDEX { exp }) => match bound_int(exp, bindings).map(|i| usize::try_from(i - 1)) {
+                    Some(Ok(p)) => Positions::One(p),
+                    Some(Err(_)) => Positions::Many(Vec::new()),
+                    // A parameter: it can be any element.
+                    None => Positions::Many((0..dim).collect()),
                 },
                 Some(DAE::Subscript::SLICE { exp }) => Positions::Many(
                     bound_ints(exp, bindings)?

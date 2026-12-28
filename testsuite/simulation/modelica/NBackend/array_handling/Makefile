@@ -184,6 +184,7 @@ componentArraySlicedStart.mos \
 resizableConnectDeleted.mos \
 EmptyArrayInComponentArray.mos \
 sparsityRowsArrayComponents.mos \
+arrayExpressionForms.mos \
 
 # test that currently fail. Move up when fixed.
 # Run make failingtest

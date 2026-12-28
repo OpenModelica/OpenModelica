@@ -281,6 +281,7 @@ openmodelica_codegen_util/src/dae_mode_groups.rs
 openmodelica_codegen_util/src/equation_dependencies.rs
 openmodelica_codegen_util/src/eval_dag.rs
 openmodelica_codegen_util/src/linear_model.rs
+openmodelica_codegen_util/src/record_members.rs
 openmodelica_codegen_wasm_jit/Cargo.toml
 openmodelica_codegen_wasm_jit/src/CodegenWasmJit.rs
 openmodelica_codegen_wasm_jit/src/CodegenWasmJit/artifact.rs

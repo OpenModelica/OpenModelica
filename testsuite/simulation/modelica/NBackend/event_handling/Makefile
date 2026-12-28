@@ -32,6 +32,7 @@ whenForLoopEdge.mos\
 whenBranchSplit.mos \
 whenTupleGroups.mos \
 whenArrayElements.mos\
+forLoopSample.mos \
 
 # test that currently fail. Move up when fixed.
 # Run make failingtest

@@ -418,6 +418,21 @@ fn record_field_default(v: &DAE::Var) -> Option<metamodelica::Ref<DAE::Exp>> {
     }
 }
 
+/// The value of a constant member of the record type `ty`, which has no
+/// variable in the model (`constVarOrDaeExp`).
+pub(super) fn constant_member(ty: &DAE::Type, name: &str) -> Option<metamodelica::Ref<DAE::Exp>> {
+    let DAE::Type::T_COMPLEX { varLst, .. } = ty else {
+        return None;
+    };
+    let v = (&**varLst).into_iter().find(|v| v.name.as_str() == name)?;
+    match (&v.attributes.variability, &*v.binding) {
+        (openmodelica_frontend_types::SCode::Variability::CONST, DAE::Binding::EQBOUND { exp, .. }) => {
+            Some(exp.clone())
+        }
+        _ => None,
+    }
+}
+
 /// A record field: the list comes from the declaration (see [`RECORD_DECLS`]) so
 /// every site lays the record out alike, the default from the type's `varLst`.
 pub(super) struct RecField {
@@ -500,17 +515,26 @@ pub(super) fn record_default_values(ctx: &mut FnCtx, ty: &DAE::Type) -> Result<(
             _ => None,
         });
     }
-    let mut vals = Vec::with_capacity(fields.len());
+    // A record with no declaration has only the use site's binding.
+    let bound = |f: &RecField| match decl_of(&f.name) {
+        Some(d) if !d.bind_outside => d.value.clone().or_else(|| f.default.clone()),
+        _ => f.default.clone(),
+    };
+    let defaults: Vec<_> = fields
+        .iter()
+        .zip(&outside)
+        .map(|(f, outside)| {
+            let default = if outside.is_some() { None } else { bound(f) };
+            (f.name.clone(), default.into_iter().collect())
+        })
+        .collect();
+    let mut vals = vec![0; fields.len()];
     let mut shadowed: Vec<(String, Option<(u32, SigTy)>)> = Vec::new();
     let result = (|ctx: &mut FnCtx| -> Result<()> {
-        for (i, f) in fields.iter().enumerate() {
+        for i in openmodelica_codegen_util::SimCodeCodegenUtil::default_init_order(&defaults)? {
+            let f = &fields[i];
             let fty = f.sig.clone();
-            // A record with no declaration has only the use site's binding.
-            let bound = match decl_of(&f.name) {
-                Some(d) if !d.bind_outside => d.value.clone().or_else(|| f.default.clone()),
-                _ => f.default.clone(),
-            };
-            match (outside[i], &bound) {
+            match (outside[i], &bound(f)) {
                 (Some(t), _) => ctx.emit(we::Instruction::LocalGet(t)),
                 (None, Some(exp)) => {
                     let _g = PartGuard::new(format!("the default of record field `{}`", f.name));
@@ -520,7 +544,7 @@ pub(super) fn record_default_values(ctx: &mut FnCtx, ty: &DAE::Type) -> Result<(
             }
             let vt = ctx.alloc_temp(fty.vty());
             ctx.emit(we::Instruction::LocalSet(vt));
-            vals.push(vt);
+            vals[i] = vt;
             let name = f.name.to_string();
             let prev = ctx.locals.insert(name.clone(), (vt, fty));
             shadowed.push((name, prev));

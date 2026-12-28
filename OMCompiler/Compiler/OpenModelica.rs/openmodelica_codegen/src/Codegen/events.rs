@@ -183,17 +183,19 @@ fn subst_iterator_in(
     openmodelica_frontend_base::Expression::traverseExpBottomUp(exp.clone(), &replace, 0).map(|(e, _)| e)
 }
 
-/// The number of the model's `SAMPLE_TIME_EVENT`s. For-loop samples (with an
-/// `iter`) expand to several runtime samples and are not handled.
+/// The entries of the model's `SAMPLE_TIME_EVENT`s in `samples`; one in a
+/// for-loop has an entry for each iteration.
 pub(super) fn count_samples(time_events: &List<openmodelica_backend_types::BackendDAE::TimeEvent>) -> Result<u32> {
     use openmodelica_backend_types::BackendDAE::TimeEvent as TE;
     let mut n = 0;
     for te in lst(time_events) {
         if let TE::SAMPLE_TIME_EVENT { iter, .. } = te {
-            if iter.is_some() {
-                return Err("Codegen: for-loop `sample` (iterator) not yet supported");
-            }
-            n += 1;
+            n += iter
+                .iter()
+                .flat_map(|iters| lst(iters))
+                .map(iterator_size)
+                .product::<Option<u32>>()
+                .ok_or("Codegen: for-loop `sample` over a range of unknown size")?;
         }
     }
     Ok(n)
