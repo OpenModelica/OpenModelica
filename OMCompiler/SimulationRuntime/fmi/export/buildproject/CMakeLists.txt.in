@@ -547,7 +547,7 @@ if(OMC_RUST_SIMULATION_RUNTIME)
       target_link_libraries(${FMU_NAME_HASH} PRIVATE Threads::Threads)
     endif()
   elseif(WIN32)
-    target_link_libraries(${FMU_NAME_HASH} PRIVATE ws2_32 userenv bcrypt ntdll advapi32)
+    target_link_libraries(${FMU_NAME_HASH} PRIVATE ws2_32 userenv bcrypt ntdll advapi32 synchronization)
   endif()
 endif()
 

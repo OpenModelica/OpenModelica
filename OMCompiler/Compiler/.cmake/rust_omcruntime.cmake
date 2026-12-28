@@ -38,7 +38,7 @@ function(omc_runtime_rust_library)
   add_dependencies(omc::runtime_rust rust_omcruntime)
   # What the Rust standard library needs (rustc --print native-static-libs).
   if(WIN32 OR RUST_OMC_TARGET MATCHES "windows")
-    set_property(TARGET omc::runtime_rust PROPERTY INTERFACE_LINK_LIBRARIES ws2_32 userenv ntdll bcrypt advapi32)
+    set_property(TARGET omc::runtime_rust PROPERTY INTERFACE_LINK_LIBRARIES ws2_32 userenv ntdll bcrypt advapi32 synchronization)
   elseif(NOT APPLE AND NOT RUST_OMC_TARGET MATCHES "apple-darwin$")
     find_package(Threads REQUIRED)
     set_property(TARGET omc::runtime_rust PROPERTY INTERFACE_LINK_LIBRARIES Threads::Threads ${CMAKE_DL_LIBS} m)
