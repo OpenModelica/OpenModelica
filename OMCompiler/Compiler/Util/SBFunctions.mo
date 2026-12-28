@@ -357,7 +357,8 @@ public
     array<Real> gain, off;
     Real a, b, its;
 
-    function max_inter
+    function addIterations
+      "adds the steps until an element leaves the interval"
       input SBAtomicSet aset;
       input Real offset;
       input Integer dim;
@@ -371,8 +372,8 @@ public
       i := is[dim];
       hi := SBInterval.upperBound(i);
       lo := SBInterval.lowerBound(i);
-      its := max(its, ceil((hi - lo) / abs(offset)));
-    end max_inter;
+      its := its + ceil((hi - lo) / abs(offset)) + 1;
+    end addIterations;
   algorithm
     if SBPWLinearMap.isEmpty(pw) then
       outMap := SBPWLinearMap.newEmpty();
@@ -403,12 +404,12 @@ public
       end for;
 
       if a > 0 then
-        its := 0;
+        its := 1;
 
         for dim in 1:SBPWLinearMap.ndim(outMap) loop
           if gain[dim] == 1 and off[dim] < 0 then
             its := UnorderedSet.fold(SBSet.asets(d),
-              function max_inter(offset = off[dim], dim = dim), its);
+              function addIterations(offset = off[dim], dim = dim), its);
           end if;
         end for;
 
