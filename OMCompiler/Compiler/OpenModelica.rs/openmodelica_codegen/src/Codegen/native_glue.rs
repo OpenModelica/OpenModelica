@@ -956,6 +956,9 @@ fn dae_functions(
         c_context: CContext::Simulation,
         ..state.sim.clone()
     };
+    /// The dynamic, algebraic and zero crossing stages: the steps, the output and
+    /// the search for events. The discrete stage runs only at events.
+    const NOT_ONLY_EVENTS: i32 = 0b111;
     let mut equations = Vec::new();
     let groups = SimCodeCodegenUtil::dae_mode_groups(dae, sim_code).ok()?;
     for (when, eq) in groups
@@ -964,8 +967,9 @@ fn dae_functions(
     {
         let index = general_index(eq)?;
         let is_done = done.contains(&index);
-        // The integrator needs the dynamic stage far more often than the others.
-        let inline = !is_done && when.0 & 1 != 0 && matches!(&**eq, SimCode::SimEqSystem::SES_SIMPLE_ASSIGN { .. });
+        let inline = !is_done
+            && when.0 & NOT_ONLY_EVENTS != 0
+            && matches!(&**eq, SimCode::SimEqSystem::SES_SIMPLE_ASSIGN { .. });
         equations.push((when, index, inline.then_some(eq)));
         if is_done || inline {
             continue;
