@@ -1423,6 +1423,61 @@ real_array pow_alloc_real_array_scalar(const real_array a, const modelica_real b
 }
 
 /**
+ * @brief Raise `a` to the power of each element of array `b` and store in `dest`.
+ */
+void pow_scalar_real_array(modelica_real a, const real_array *b, real_array *dest)
+{
+    size_t nr_of_elements = base_array_nr_of_elements(*b);
+    size_t i;
+
+    omc_check(nr_of_elements == base_array_nr_of_elements(*dest));
+
+    for (i = 0; i < nr_of_elements; ++i)
+    {
+        real_set(dest, i, pow(a, real_get(*b, i)));
+    }
+}
+
+/**
+ * @brief Allocate and return array where each element is `a^b[i]`.
+ */
+real_array pow_alloc_scalar_real_array(const modelica_real a, const real_array b)
+{
+    real_array dest;
+    omc_array_alloc_like(&dest, &b, sizeof(modelica_real));
+    pow_scalar_real_array(a, &b, &dest);
+    return dest;
+}
+
+/**
+ * @brief Raise each element of array `a` to the power of the element of array `b` and store in `dest`.
+ */
+void pow_real_array(const real_array *a, const real_array *b, real_array *dest)
+{
+    size_t nr_of_elements = base_array_nr_of_elements(*a);
+    size_t i;
+
+    omc_check(nr_of_elements == base_array_nr_of_elements(*b));
+    omc_check(nr_of_elements == base_array_nr_of_elements(*dest));
+
+    for (i = 0; i < nr_of_elements; ++i)
+    {
+        real_set(dest, i, pow(real_get(*a, i), real_get(*b, i)));
+    }
+}
+
+/**
+ * @brief Allocate and return array where each element is `a[i]^b[i]`.
+ */
+real_array pow_alloc_real_array(const real_array a, const real_array b)
+{
+    real_array dest;
+    omc_array_alloc_like(&dest, &a, sizeof(modelica_real));
+    pow_real_array(&a, &b, &dest);
+    return dest;
+}
+
+/**
  * @brief Compute integer power of a square matrix: dest := a^n.
  *
  * Supports n >= 0. The operation requires `a` (and `dest`) to be square 2D arrays.
