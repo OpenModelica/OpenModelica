@@ -46,6 +46,7 @@ FunctionPointer.mos \
 FunctionPointerArray.mos \
 FunctionPointerArrayOutput.mos \
 FunctionPointerRecordOutput.mos \
+FunctionalDefaultArgument.mos \
 FunctionTupleRecord.mos \
 IntegralNewtonCotes.mos \
 Interpolation.mos \

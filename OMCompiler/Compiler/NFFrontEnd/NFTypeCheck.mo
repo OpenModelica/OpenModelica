@@ -2192,13 +2192,15 @@ algorithm
   end for;
 
   // The actual type can have more inputs than expected if the extra inputs have
-  // default arguments.
-  for slot in slots1 loop
-    if isNone(slot.default) then
+  // default arguments. The caller doesn't know these inputs, so they are given
+  // their default values here.
+  if not listEmpty(slots1) then
+    try
+      expression := Function.applyDefaultArgs(expression, slots1);
+    else
       matchKind := MatchKind.NOT_COMPATIBLE;
-      return;
-    end if;
-  end for;
+    end try;
+  end if;
 end matchFunctionTypes;
 
 function matchFunctionParameters
