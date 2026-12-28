@@ -1,0 +1,130 @@
+// name: RedeclareInnerClass1
+// keywords: redeclare, inner, outer, package
+// status: correct
+//
+// MLS 3.7, section 7.3: a redeclaration without inner keeps the prefix inner
+// of the original class.
+//
+
+loadString("
+package RedeclareInnerClass1
+  partial package Medium
+    constant Real c;
+    partial function f
+      input Real x;
+      output Real y;
+    end f;
+  end Medium;
+
+  package Air
+    extends Medium(c = 1);
+    redeclare function extends f
+    algorithm
+      y := 10*x;
+    end f;
+  end Air;
+
+  package Water
+    extends Medium(c = 2);
+    redeclare function extends f
+    algorithm
+      y := 20*x;
+    end f;
+  end Water;
+
+  model Pipe
+    outer package Medium = RedeclareInnerClass1.Medium;
+    Real c = Medium.c*time;
+    Real y = Medium.f(time);
+  end Pipe;
+
+  model Circuit
+    inner replaceable package Medium = Air constrainedby RedeclareInnerClass1.Medium;
+    Pipe pipe;
+  end Circuit;
+
+  model Extended
+    extends Circuit(redeclare package Medium = Water);
+  end Extended;
+
+  model Element
+    extends Circuit;
+    redeclare package Medium = Water;
+  end Element;
+
+  model Component
+    Circuit a(redeclare package Medium = Water);
+    Circuit b;
+  end Component;
+end RedeclareInnerClass1;
+"); getErrorString();
+instantiateModel(RedeclareInnerClass1.Circuit); getErrorString();
+instantiateModel(RedeclareInnerClass1.Extended); getErrorString();
+instantiateModel(RedeclareInnerClass1.Element); getErrorString();
+instantiateModel(RedeclareInnerClass1.Component); getErrorString();
+
+// Result:
+// true
+// ""
+// "function RedeclareInnerClass1.Circuit.Medium.f
+//   input Real x;
+//   output Real y;
+// algorithm
+//   y := 10.0 * x;
+// end RedeclareInnerClass1.Circuit.Medium.f;
+//
+// class RedeclareInnerClass1.Circuit
+//   Real pipe.c = time;
+//   Real pipe.y = RedeclareInnerClass1.Circuit.Medium.f(time);
+// end RedeclareInnerClass1.Circuit;
+// "
+// ""
+// "function RedeclareInnerClass1.Extended.Medium.f
+//   input Real x;
+//   output Real y;
+// algorithm
+//   y := 20.0 * x;
+// end RedeclareInnerClass1.Extended.Medium.f;
+//
+// class RedeclareInnerClass1.Extended
+//   Real pipe.c = 2.0 * time;
+//   Real pipe.y = RedeclareInnerClass1.Extended.Medium.f(time);
+// end RedeclareInnerClass1.Extended;
+// "
+// ""
+// "function RedeclareInnerClass1.Element.Medium.f
+//   input Real x;
+//   output Real y;
+// algorithm
+//   y := 20.0 * x;
+// end RedeclareInnerClass1.Element.Medium.f;
+//
+// class RedeclareInnerClass1.Element
+//   Real pipe.c = 2.0 * time;
+//   Real pipe.y = RedeclareInnerClass1.Element.Medium.f(time);
+// end RedeclareInnerClass1.Element;
+// "
+// ""
+// "function RedeclareInnerClass1.Component.Medium.f
+//   input Real x;
+//   output Real y;
+// algorithm
+//   y := 20.0 * x;
+// end RedeclareInnerClass1.Component.Medium.f;
+//
+// function RedeclareInnerClass1.Component.b.Medium.f
+//   input Real x;
+//   output Real y;
+// algorithm
+//   y := 10.0 * x;
+// end RedeclareInnerClass1.Component.b.Medium.f;
+//
+// class RedeclareInnerClass1.Component
+//   Real a.pipe.c = 2.0 * time;
+//   Real a.pipe.y = RedeclareInnerClass1.Component.Medium.f(time);
+//   Real b.pipe.c = time;
+//   Real b.pipe.y = RedeclareInnerClass1.Component.b.Medium.f(time);
+// end RedeclareInnerClass1.Component;
+// "
+// ""
+// endResult

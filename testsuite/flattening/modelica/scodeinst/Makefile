@@ -1151,6 +1151,7 @@ RedeclareEnum4.mo \
 RedeclareEnum5.mo \
 RedeclareEnum6.mo \
 RedeclareFunction1.mo \
+RedeclareInnerClass1.mos \
 RedeclareInvalidConnectorType1.mo \
 RedeclareInvalidVariability1.mo \
 RedeclareMod1.mo \
