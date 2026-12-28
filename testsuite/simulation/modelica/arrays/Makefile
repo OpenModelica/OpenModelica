@@ -41,6 +41,7 @@ ConstantSubscriptOutOfRange.mos \
 DynamicSubscriptAliasArray.mos \
 ElementWiseSizeCheck.mos \
 FillLet.mos \
+FlexibleArraySize.mos \
 FunctionArraySlices.mos \
 gc.mos \
 gc2980.mos \
