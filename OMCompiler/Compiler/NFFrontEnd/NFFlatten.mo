@@ -64,6 +64,7 @@ import Flags;
 import InstContext = NFInstContext;
 import List;
 import Call = NFCall;
+import NFCallAttributes;
 import Class = NFClass;
 import NFClassTree.ClassTree;
 import Component = NFComponent;
@@ -1171,6 +1172,63 @@ algorithm
   end match;
 end splitRecordCref;
 
+function isPreCall
+  input Call call;
+  output Boolean res;
+algorithm
+  res := match call
+    local
+      String name;
+    case Call.TYPED_CALL() guard Function.isBuiltin(call.fn)
+      algorithm
+        name := AbsynUtil.pathFirstIdent(Function.nameConsiderBuiltin(call.fn));
+      then
+        name == "pre" or name == "previous";
+    else false;
+  end match;
+end isPreCall;
+
+function splitRecordPre
+  "Applies a call of pre or previous to each field of a record."
+  input output Expression exp "the argument of the call";
+  input Call call;
+protected
+  Expression split;
+  Function fn;
+  Variability var;
+  Purity pur;
+  NFCallAttributes attr;
+algorithm
+  exp := match exp
+    case Expression.CREF() guard Type.isRecord(Type.arrayElementType(exp.ty))
+      algorithm
+        split := splitRecordCref(exp);
+      then
+        if Expression.isCref(split) then Expression.CALL(call) else splitRecordPre(split, call);
+
+    case Expression.CREF() guard ComponentRef.nodeVariability(exp.cref) > Variability.PARAMETER
+      algorithm
+        Call.TYPED_CALL(fn = fn, var = var, purity = pur, attributes = attr) := call;
+      then
+        Expression.CALL(Call.TYPED_CALL(fn, exp.ty, var, pur, {exp}, attr));
+
+    case Expression.RECORD()
+      algorithm
+        exp.path := InstNode.fullPath(Type.complexNode(exp.ty));
+        exp.elements := list(splitRecordPre(e, call) for e in exp.elements);
+      then
+        exp;
+
+    case Expression.ARRAY()
+      algorithm
+        exp.elements := Array.map(exp.elements, function splitRecordPre(call = call));
+      then
+        exp;
+
+    else exp;
+  end match;
+end splitRecordPre;
+
 function flattenArray
   input Class cls;
   input list<Dimension> dimensions;
@@ -1792,6 +1850,14 @@ algorithm
 
     case Expression.INSTANCE_NAME()
       then Expression.STRING(Prefix.instanceName(prefix));
+
+    case Expression.CALL(call = call as Call.TYPED_CALL())
+      guard Type.isRecord(Type.arrayElementType(call.ty)) and isPreCall(call)
+      algorithm
+        exp := Expression.mapShallow(exp, function flattenExp(prefix = prefix, info = info));
+        Expression.CALL(call = call) := exp;
+      then
+        splitRecordPre(listHead(Call.arguments(call)), call);
 
     else Expression.mapShallow(exp, function flattenExp(prefix = prefix, info = info));
   end match;
