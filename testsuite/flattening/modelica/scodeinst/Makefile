@@ -1343,6 +1343,7 @@ WhenInitial3.mo \
 WhenInvalidEquation1.mo \
 WhenNested1.mo \
 WhenNested2.mo \
+WhenNested3.mo \
 WhenVariability1.mo \
 WhenVariability2.mo \
 WhenVariableMismatch1.mo \

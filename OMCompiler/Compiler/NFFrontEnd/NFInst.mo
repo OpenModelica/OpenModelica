@@ -1597,7 +1597,7 @@ algorithm
   if state < PackageCacheState.INSTANTIATED and not InstContext.inFastLookup(context) and
      (not InstNode.isPartial(inst) or InstContext.inRelaxed(context)) then
     InstNode.setPackageCache(node, inst, PackageCacheState.INSTANTIATED);
-    instExpressions(inst, context = context, settings = DEFAULT_SETTINGS);
+    instExpressions(inst, context = InstContext.packageContext(context), settings = DEFAULT_SETTINGS);
   end if;
 
   node := inst;

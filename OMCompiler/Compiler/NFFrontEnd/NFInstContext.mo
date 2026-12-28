@@ -130,6 +130,15 @@ public
     outContext := intBitAnd(context, GLOBAL_FLAGS);
   end clearScopeFlags;
 
+  function packageContext
+    "Returns the context to use for the contents of a package that's looked up
+     in the given context."
+    input Type context;
+    output Type outContext;
+  algorithm
+    outContext := intBitAnd(context, intBitOr(GLOBAL_FLAGS, REDECLARED));
+  end packageContext;
+
   function clearExpFlags
     input Type context;
     output Type outContext;
