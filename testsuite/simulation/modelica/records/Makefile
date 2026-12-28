@@ -22,6 +22,7 @@ RecordNestedFunction.mos \
 RecordStructs.mos \
 RecordArrayLoop.mos \
 RecordTupleOutput.mos \
+RecordResidual.mos \
 RecordWhen1.mos \
 TestComplexSum1.mos \
 RecordArrayInAlgorithm.mos \
