@@ -2128,14 +2128,18 @@ pub(super) fn compile_builtin(
 ) -> Result<Option<SigTy>> {
     if let ([a], "scalar") = (args, name) {
         let Ok(t) = exp_sigty(a) else { return Ok(None) };
-        let Some((elem, _)) = scalar_array(&t) else {
+        let Some((elem, _)) = value_array(&t) else {
             return Ok(None);
         };
         let elem = elem.clone();
         let arr = compile_array(ctx, a)?;
+        let r = match elem {
+            SigTy::Real => A::F,
+            SigTy::Str => A::P,
+            _ => A::I,
+        };
         ctx.emit(we::Instruction::LocalGet(arr));
-        ctx.emit(Op::PtrLoad(data_off()));
-        ctx.emit(c_runtime::scalar_load(elem.vty(), 0));
+        ctx.emit(call(format!("scalar_{}_array", short(&elem)?), &[A::P], Some(r)));
         return Ok(Some(elem));
     }
     let ([a], "sum" | "product" | "min" | "max") = (args, name) else {

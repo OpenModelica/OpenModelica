@@ -1031,7 +1031,10 @@ void size_integer_array(const integer_array * a, integer_array* dest)
 modelica_integer scalar_integer_array(const integer_array * a)
 {
     omc_check_return(base_array_ok(a), 0);
-    omc_check_return(base_array_one_element_ok(a), 0);
+    if (!base_array_one_element_ok(a)) {
+        raise_not_scalar_array(a);
+        return 0;
+    }
 
     return integer_get(*a, 0);
 }

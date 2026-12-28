@@ -361,6 +361,12 @@ int base_array_one_element_ok(const base_array_t *a)
     return 1;
 }
 
+void raise_not_scalar_array(const base_array_t *a)
+{
+    raiseStreamPrint(NULL, "scalar() needs an array with exactly one element, but the array has %lu elements.",
+                     (unsigned long) base_array_nr_of_elements(*a));
+}
+
 /**
  * @brief Validate that an index specification fits a base array.
  *
