@@ -857,7 +857,7 @@ fn native_functions(
     use crate::Codegen::lower::{c_external, c_functions};
     let mi = &sim_code.modelInfo;
     let callable = state.sim.c_data.functions.clone();
-    let mut jobs = Vec::new();
+    let mut groups: Vec<Vec<Job>> = Vec::new();
     let mut grouped = Vec::new();
     let mut declined: Declined = Default::default();
     let mut missing = Vec::new();
@@ -887,7 +887,7 @@ fn native_functions(
                         agg: nf.agg,
                     })
                     .collect();
-                jobs.push(Work::Group(jobs.len() as i32, group));
+                groups.push(group);
                 grouped.push(f);
             }
             Err(why) => {
@@ -898,11 +898,12 @@ fn native_functions(
             }
         }
     }
+    super::inline::inline_small(&mut groups);
     let made = run_workers(
         &state.prefix,
         &format!("{}_fn", state.file_prefix),
         state.threads,
-        jobs.into_iter(),
+        (groups.into_iter().enumerate()).map(|(i, jobs)| Work::Group(i as i32, jobs)),
     )?;
     for (why, n) in made.declined {
         missing.push(Missing::part(&why));

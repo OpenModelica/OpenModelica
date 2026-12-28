@@ -18,6 +18,7 @@ use wasm_encoder as we;
 use metamodelica::Result;
 
 use super::native::{Def, Field};
+use super::scalar_arrays::read_before_write;
 use crate::Codegen::lower::{BUILTINS, CAgg, CAggSig, CArray, CFn, HashMap, MulAdd, Op, VTy, c_arrays};
 
 const UNSUPPORTED: &str = "Codegen: operation not lowered to Cranelift";
@@ -798,104 +799,6 @@ fn straight_locals(params: usize, locals: usize, ops: &[Op]) -> Vec<bool> {
         }
     }
     straight
-}
-
-/// The locals that a read can reach before any write. Only these need the
-/// zero that a wasm local starts with.
-pub(super) fn read_before_write(params: usize, locals: usize, ops: &[Op]) -> Vec<bool> {
-    use we::Instruction as I;
-    /// The locals written on every path, as bits; `None` in unreachable code.
-    type Set = Option<Vec<u64>>;
-    fn meet(a: &mut Set, b: &Set) {
-        match (a.as_mut(), b) {
-            (_, None) => {}
-            (None, Some(b)) => *a = Some(b.clone()),
-            (Some(a), Some(b)) => a.iter_mut().zip(b).for_each(|(x, y)| *x &= y),
-        }
-    }
-    struct Frame {
-        is_loop: bool,
-        /// The set at an `if`, for its `else`; `None` for other frames.
-        at_if: Option<Set>,
-        /// The meet of the sets that reach the end.
-        at_end: Set,
-    }
-    let n = params + locals;
-    let mut out = vec![false; n];
-    let mut cur: Set = Some(vec![0; n.div_ceil(64)]);
-    if let Some(bits) = cur.as_mut() {
-        (0..params).for_each(|l| bits[l / 64] |= 1 << (l % 64));
-    }
-    let mut frames: Vec<Frame> = Vec::new();
-    let branch = |frames: &mut Vec<Frame>, cur: &Set, depth: u32| {
-        let Some(i) = frames.len().checked_sub(1 + depth as usize) else {
-            return;
-        };
-        if !frames[i].is_loop {
-            meet(&mut frames[i].at_end, cur);
-        }
-    };
-    for op in ops {
-        let Op::Wasm(i) = op else { continue };
-        match i {
-            I::LocalGet(l) => {
-                let l = *l as usize;
-                if let Some(bits) = &cur
-                    && l < n
-                    && bits[l / 64] & (1 << (l % 64)) == 0
-                {
-                    out[l] = true;
-                }
-            }
-            I::LocalSet(l) | I::LocalTee(l) => {
-                let l = *l as usize;
-                if let Some(bits) = cur.as_mut()
-                    && l < n
-                {
-                    bits[l / 64] |= 1 << (l % 64);
-                }
-            }
-            I::Block(_) | I::Loop(_) => frames.push(Frame {
-                is_loop: matches!(i, I::Loop(_)),
-                at_if: None,
-                at_end: None,
-            }),
-            I::If(_) => frames.push(Frame {
-                is_loop: false,
-                at_if: Some(cur.clone()),
-                at_end: None,
-            }),
-            I::Else => {
-                let Some(f) = frames.last_mut() else { continue };
-                meet(&mut f.at_end, &cur);
-                let Some(at_if) = f.at_if.take() else {
-                    return vec![true; n];
-                };
-                cur = at_if;
-            }
-            I::End => {
-                let Some(f) = frames.pop() else { continue };
-                meet(&mut cur, &f.at_end);
-                if let Some(at_if) = &f.at_if {
-                    meet(&mut cur, at_if);
-                }
-            }
-            I::Br(d) => {
-                branch(&mut frames, &cur, *d);
-                cur = None;
-            }
-            I::BrIf(d) => branch(&mut frames, &cur, *d),
-            I::BrTable(targets, d) => {
-                for t in targets.iter().chain([d]) {
-                    branch(&mut frames, &cur, *t);
-                }
-                cur = None;
-            }
-            I::Return | I::Unreachable => cur = None,
-            _ => {}
-        }
-    }
-    out
 }
 
 struct Translator<'a> {
@@ -1858,40 +1761,6 @@ mod tests {
     use super::*;
     use crate::Codegen::lower::mem_arg;
     use we::Instruction as I;
-
-    #[test]
-    fn locals_read_before_write() {
-        let ops: Vec<Op> = [
-            I::LocalGet(0),
-            I::LocalSet(1),
-            I::LocalGet(1),
-            I::LocalGet(2),
-            I::Drop,
-            I::If(we::BlockType::Empty),
-            I::I32Const(1),
-            I::LocalSet(3),
-            I::Else,
-            I::I32Const(2),
-            I::LocalSet(3),
-            I::I32Const(3),
-            I::LocalSet(4),
-            I::End,
-            I::LocalGet(3),
-            I::LocalGet(4),
-            I::Drop,
-            I::Drop,
-            I::Block(we::BlockType::Empty),
-            I::Br(0),
-            I::LocalGet(5),
-            I::Drop,
-            I::End,
-            I::End,
-        ]
-        .into_iter()
-        .map(Op::Wasm)
-        .collect();
-        assert_eq!(read_before_write(1, 5, &ops), [false, false, true, false, true, false]);
-    }
 
     #[test]
     fn a_sum_of_products_keeps_its_order() {

@@ -149,6 +149,7 @@ openmodelica_codegen/src/Codegen/entry.rs
 openmodelica_codegen/src/Codegen/equations.rs
 openmodelica_codegen/src/Codegen/events.rs
 openmodelica_codegen/src/Codegen/fmu_link.rs
+openmodelica_codegen/src/Codegen/inline.rs
 openmodelica_codegen/src/Codegen/jacobians.rs
 openmodelica_codegen/src/Codegen/link.rs
 openmodelica_codegen/src/Codegen/llvm.rs
