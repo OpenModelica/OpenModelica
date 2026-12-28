@@ -1,0 +1,28 @@
+// name: GetModelInstanceBinding12
+// keywords:
+// status: correct
+//
+// A slice of a parameter with an unknown size is a parameter expression.
+//
+
+loadString("
+  model Table
+    parameter Real tab[:, 2];
+    final parameter Real m = max(tab[:, 2]);
+    final parameter Real x[:] = tab[:, 1];
+  end Table;
+
+  model M
+    parameter Real t[:, 2];
+    Table table(tab = t);
+  end M;
+");
+
+getModelInstance(M, prettyPrint = false);
+getErrorString();
+
+// Result:
+// true
+// "{\"name\":\"M\", \"restriction\":\"model\", \"elements\":[{\"$kind\":\"component\", \"name\":\"t\", \"type\":\"Real\", \"dims\":{\"absyn\":[\":\", \"2\"], \"typed\":[\":\", \"2\"]}, \"prefixes\":{\"variability\":\"parameter\"}}, {\"$kind\":\"component\", \"name\":\"table\", \"type\":{\"name\":\"Table\", \"restriction\":\"model\", \"elements\":[{\"$kind\":\"component\", \"name\":\"tab\", \"type\":\"Real\", \"dims\":{\"absyn\":[\":\", \"2\"], \"typed\":[\":\", \"2\"]}, \"value\":{\"binding\":{\"$kind\":\"cref\", \"parts\":[{\"name\":\"t\"}]}, \"value\":{\"$kind\":\"cref\", \"parts\":[{\"name\":\"t\"}]}}, \"prefixes\":{\"variability\":\"parameter\"}}, {\"$kind\":\"component\", \"name\":\"m\", \"type\":\"Real\", \"modifiers\":\"max(tab[:, 2])\", \"value\":{\"binding\":{\"$kind\":\"call\", \"name\":\"max\", \"arguments\":[{\"$kind\":\"cref\", \"parts\":[{\"name\":\"table\"}, {\"name\":\"tab\", \"subscripts\":[\":\", 2]}]}]}}, \"prefixes\":{\"final\":true, \"variability\":\"parameter\"}}, {\"$kind\":\"component\", \"name\":\"x\", \"type\":\"Real\", \"dims\":{\"absyn\":[\":\"], \"typed\":[\":\"]}, \"modifiers\":\"tab[:, 1]\", \"value\":{\"binding\":{\"$kind\":\"cref\", \"parts\":[{\"name\":\"table\"}, {\"name\":\"tab\", \"subscripts\":[\":\", 1]}]}}, \"prefixes\":{\"final\":true, \"variability\":\"parameter\"}}], \"source\":{\"filename\":\"<interactive>\", \"lineStart\":2, \"columnStart\":3, \"lineEnd\":6, \"columnEnd\":12}}, \"modifiers\":{\"tab\":\"t\"}}], \"source\":{\"filename\":\"<interactive>\", \"lineStart\":8, \"columnStart\":3, \"lineEnd\":11, \"columnEnd\":8}}"
+// ""
+// endResult
