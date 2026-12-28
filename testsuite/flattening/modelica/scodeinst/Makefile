@@ -296,6 +296,7 @@ CombineSubscripts2.mo \
 CombineSubscripts3.mo \
 Comment1.mo \
 CompAsFunc.mo \
+ComponentArraySizes1.mo \
 ComponentAsTypeError.mo \
 ComponentAttributes1.mo \
 ComponentAttributes2.mo \
