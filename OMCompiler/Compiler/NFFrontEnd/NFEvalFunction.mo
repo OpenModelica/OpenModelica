@@ -558,8 +558,6 @@ function applyReplacementCall
 protected
   Option<Expression> repl_oexp;
   Expression repl_exp;
-  list<Expression> args;
-  Function fn;
 algorithm
   outExp := match call
     case Call.TYPED_CALL()
@@ -568,28 +566,8 @@ algorithm
 
         if isSome(repl_oexp) then
           SOME(repl_exp) := repl_oexp;
-
-          outExp := match repl_exp
-            case Expression.CREF(ty = Type.FUNCTION(fn = fn))
-              algorithm
-                // A function pointer is just a function partial application without any extra arguments.
-                call.arguments := mergeFunctionApplicationArgs(call.fn, call.arguments, fn, {}, {});
-                call.fn := fn;
-              then
-                Expression.CALL(call);
-
-            case Expression.PARTIAL_FUNCTION_APPLICATION()
-              algorithm
-                fn := listHead(Function.getCachedFuncs(ComponentRef.node(repl_exp.fn)));
-                // Merge the arguments from the original call with the ones in the function partial application.
-                call.arguments := mergeFunctionApplicationArgs(call.fn, call.arguments, fn, repl_exp.args, repl_exp.argNames);
-                // Replace the function with the one in the function partial application.
-                call.fn := fn;
-              then
-                Expression.CALL(call);
-
-            else exp;
-          end match;
+          outExp := if Expression.isFunctionPointer(repl_exp) then
+            Function.replaceCalledFunction(call, repl_exp) else exp;
         else
           outExp := exp;
         end if;
@@ -652,47 +630,6 @@ algorithm
     else exp;
   end match;
 end makeRecordFieldsMutable;
-
-function mergeFunctionApplicationArgs
-  input Function oldFn;
-  input list<Expression> oldArgs;
-  input Function newFn;
-  input list<Expression> newArgs;
-  input list<String> argNames;
-  output list<Expression> outArgs = {};
-protected
-  UnorderedMap<String, Expression> arg_map;
-  list<Expression> args;
-algorithm
-  arg_map := UnorderedMap.new<Expression>(stringHashDjb2, stringEq);
-
-  // Add default arguments from the slots.
-  for s in newFn.slots loop
-    if isSome(s.default) then
-      UnorderedMap.add(InstNode.name(s.node), Expression.unbox(Util.getOption(s.default)), arg_map);
-    end if;
-  end for;
-
-  // Add arguments from the function call we're replacing.
-  args := oldArgs;
-  for i in oldFn.inputs loop
-    UnorderedMap.add(InstNode.name(i), Expression.unbox(listHead(args)), arg_map);
-    args := listRest(args);
-  end for;
-
-  // Add arguments from the function partial application expression.
-  args := newArgs;
-  for n in argNames loop
-    UnorderedMap.add(n, Expression.unbox(listHead(args)), arg_map);
-    args := listRest(args);
-  end for;
-
-  for i in newFn.inputs loop
-    outArgs := UnorderedMap.getOrFail(InstNode.name(i), arg_map) :: outArgs;
-  end for;
-
-  outArgs := listReverseInPlace(outArgs);
-end mergeFunctionApplicationArgs;
 
 function optimizeBody
   input output list<Statement> body;

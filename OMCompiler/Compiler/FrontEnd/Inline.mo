@@ -1763,6 +1763,7 @@ protected function replaceArgsInExp
   input list<tuple<DAE.ComponentRef,DAE.Exp>> argmap;
   input HashTableCG.HashTable checkcr;
 algorithm
+  exp := Expression.expandLets(exp);
   (exp,(_,_,true,_)) := Expression.traverseExpBottomUp(exp,replaceArgs,(argmap,checkcr,true,newArgMemo()));
   exp := Expression.expandLets(exp);
 end replaceArgsInExp;
@@ -1831,9 +1832,7 @@ algorithm
       DAE.Exp e;
       Absyn.Path path;
       list<DAE.Exp> expLst;
-      Boolean tuple_,b, isImpure, isFunctionPointerCall;
-      DAE.Type ty,ty2;
-      DAE.InlineType inlineType;
+      DAE.Type ty;
       DAE.CallAttributes attr;
       DAE.Dimensions dims, dims2;
       HashTableCG.HashTable checkcr;
@@ -1865,15 +1864,25 @@ algorithm
         // We have something like v[i].re and v is in the inputs... So we fail to inline.
       then (inExp,(argmap,checkcr,false,memo));
 
-    case (DAE.UNBOX(DAE.CALL(path,expLst,DAE.CALL_ATTR(_,tuple_,false,isImpure,_,inlineType)),ty),(argmap,_,true,_))
+    case (e as DAE.CALL(path=path,attr=DAE.CALL_ATTR(isFunctionPointerCall=true)),(argmap,_,true,_))
       algorithm
-        cref := ComponentReference.pathToCref(path);
-        e as DAE.CREF(componentRef=cref,ty=ty2) := getExpFromArgMap(argmap,cref);
-        path := ComponentReference.crefToPath(cref);
-        expLst := List.map(expLst,Expression.unboxExp);
-        b := Expression.isBuiltinFunctionReference(e);
-        isFunctionPointerCall := Types.isFunctionReferenceVar(ty2);
-        e := DAE.CALL(path,expLst,DAE.CALL_ATTR(ty,tuple_,b,isImpure,isFunctionPointerCall,inlineType));
+        e := replaceCalledFunction(e, getExpFromArgMap(argmap,ComponentReference.pathToCref(path)), inTuple);
+      then (e,inTuple);
+
+    case (DAE.CALL(path=path,attr=DAE.CALL_ATTR(isFunctionPointerCall=true)),(argmap,checkcr,true,memo))
+      algorithm
+        getExpFromArgMap(argmap,ComponentReference.pathToCref(path));
+      then (inExp,(argmap,checkcr,false,memo));
+
+    // The outputs of a replaced call are not boxed.
+    case (e as DAE.TSUB(exp=DAE.CALL(attr=DAE.CALL_ATTR(isFunctionPointerCall=false)),ty=DAE.T_METABOXED()),_)
+      algorithm
+        e.ty := Types.unboxedType(e.ty);
+      then (e,inTuple);
+
+    case (DAE.UNBOX(exp=e),_)
+      guard not Types.isBoxedType(Expression.typeof(e))
+      algorithm
         (e,_) := ExpressionSimplify.simplify(e);
       then (e,inTuple);
 
@@ -1900,6 +1909,106 @@ algorithm
     else (inExp,inTuple);
   end matchcontinue;
 end replaceArgs;
+
+protected function replaceCalledFunction
+  "Replaces the functional input that a call calls by its value. Fails if the
+   value is not a function reference or a partial application."
+  input output DAE.Exp call;
+  input DAE.Exp value;
+  input ReplaceArgsTuple inTuple;
+protected
+  Absyn.Path path;
+  list<DAE.Exp> args, applied_args;
+  list<DAE.FuncArg> free_args, all_args;
+  DAE.CallAttributes attr;
+  DAE.FunctionAttributes fn_attr;
+algorithm
+  DAE.CALL(expLst = args, attr = attr) := call;
+
+  () := match value
+    case DAE.CREF()
+      algorithm
+        path := ComponentReference.crefToPath(value.componentRef);
+        attr.builtin := Expression.isBuiltinFunctionReference(value);
+        attr.isFunctionPointerCall := match value.ty
+          case DAE.T_FUNCTION_REFERENCE_FUNC() then false;
+          else true;
+        end match;
+      then ();
+
+    case DAE.PARTEVALFUNCTION(path = path, expList = applied_args,
+        ty = DAE.T_FUNCTION_REFERENCE_VAR(functionType = DAE.T_FUNCTION(funcArg = free_args)),
+        origType = DAE.T_FUNCTION_REFERENCE_VAR(functionType = DAE.T_FUNCTION(funcArg = all_args, functionAttributes = fn_attr)))
+      algorithm
+        args := mergeAppliedArgs(args, free_args, applied_args, all_args);
+        attr.builtin := match fn_attr.isBuiltin
+          case DAE.FUNCTION_BUILTIN() then true;
+          else false;
+        end match;
+        attr.isFunctionPointerCall := fn_attr.isFunctionPointer;
+      then ();
+  end match;
+
+  if not attr.isFunctionPointerCall then
+    args := list(Expression.unboxExp(arg) for arg in args);
+    attr.ty := match attr.ty
+      local
+        DAE.Type ty;
+      case ty as DAE.T_TUPLE()
+        algorithm
+          ty.types := list(Types.unboxedType(t) for t in ty.types);
+        then ty;
+      else replaceArgsInDims(Types.unboxedType(attr.ty), inTuple);
+    end match;
+  end if;
+
+  call := DAE.CALL(path, args, attr);
+end replaceCalledFunction;
+
+protected function mergeAppliedArgs
+  "Merges the arguments of a call of a functional input with the arguments of the
+   partial application that is its value."
+  input list<DAE.Exp> callArgs;
+  input list<DAE.FuncArg> freeArgs;
+  input list<DAE.Exp> appliedArgs;
+  input list<DAE.FuncArg> allArgs;
+  output list<DAE.Exp> args = {};
+protected
+  list<DAE.Exp> call_args = callArgs, applied_args = appliedArgs;
+  list<DAE.FuncArg> free_args = freeArgs;
+  DAE.Exp arg;
+algorithm
+  for a in allArgs loop
+    if not listEmpty(free_args) and stringEqual(funcArgName(listHead(free_args)), funcArgName(a)) then
+      free_args := listRest(free_args);
+      arg :: call_args := call_args;
+    else
+      arg :: applied_args := applied_args;
+    end if;
+    args := arg :: args;
+  end for;
+  args := listReverse(args);
+end mergeAppliedArgs;
+
+protected function funcArgName
+  input DAE.FuncArg arg;
+  output String name;
+algorithm
+  DAE.FUNCARG(name = name) := arg;
+end funcArgName;
+
+protected function replaceArgsInDims
+  input output DAE.Type ty;
+  input ReplaceArgsTuple inTuple;
+algorithm
+  () := match ty
+    case DAE.T_ARRAY()
+      algorithm
+        ty.dims := list(replaceArgsInDim(d, inTuple) for d in ty.dims);
+      then ();
+    else ();
+  end match;
+end replaceArgsInDims;
 
 protected function replaceArgsInDim
   "Replaces the function inputs in a dimension expression, or keeps the

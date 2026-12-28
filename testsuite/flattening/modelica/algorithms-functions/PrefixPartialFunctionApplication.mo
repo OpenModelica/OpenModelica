@@ -65,7 +65,7 @@ end SimpleModelWithSubstructure_TC01;
 
 // Result:
 // function Modelica.Math.Nonlinear.solveOneNonlinearEquation
-//   input Modelica.Math.Nonlinear.Interfaces.partialScalarFunction<function>(#Real u) => #Real f;
+//   input f<function>(#Real u) => #Real f;
 //   input Real u_min;
 //   input Real u_max;
 //   input Real tolerance;

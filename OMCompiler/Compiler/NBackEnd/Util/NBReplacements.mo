@@ -57,6 +57,7 @@ protected
   import Call = NFCall;
   import ComponentRef = NFComponentRef;
   import Expression = NFExpression;
+  import FrontendInline = NFInline;
   import NFInstNode.InstNode;
   import InstContext = NFInstContext;
   import NFFunction.Function;
@@ -234,10 +235,6 @@ public
           end if;
         end if;
       then res;
-
-      case Expression.PARTIAL_FUNCTION_APPLICATION() guard(UnorderedMap.contains(exp.fn, replacements))
-      then Function.replaceAppliedFunction(exp, UnorderedMap.getOrFail(exp.fn, replacements));
-
       else exp;
     end match;
   end applySimpleExp;
@@ -389,6 +386,7 @@ public
             body_exp := Expression.expandLets(body_exp);
             // replace input withs arguments in expression
             body_exp := Expression.map(body_exp, function applySimpleExp(replacements = local_replacements));
+            body_exp := FrontendInline.replaceFunctionalInputs(body_exp, fn, call.arguments);
             // if any of the inputs had an undetermined size, retype the new body
             if not List.all(input_crefs, ComponentRef.sizeKnown) then
               body_exp := Typing.typeExp(body_exp, NFInstContext.RHS, sourceInfo(), true);
