@@ -2432,7 +2432,10 @@ algorithm
   sz := listLength(es);
 
   if sz == 0 then
-    result := listHead(args);
+    // The size of dimension n is the sum of all, the other sizes are equal.
+    dims := list(if i == n then sum(Dimension.size(Type.nthDimension(Expression.typeOf(e), n)) for e in args)
+                 else Dimension.size(Type.nthDimension(ty, i)) for i in 1:nd);
+    result := Expression.makeEmptyArray(Type.ARRAY(Type.arrayElementType(ty), list(Dimension.fromInteger(d) for d in dims)));
   elseif sz == 1 then
     result := listHead(es);
   else

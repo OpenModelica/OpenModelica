@@ -454,6 +454,7 @@ Each6.mo \
 EmptyArray1.mo \
 EmptyArray2.mo \
 EmptyArray3.mo \
+EmptyArraySlice1.mo \
 Encapsulated1.mo \
 Encapsulated2.mo \
 EncapsulatingInst1.mo \

@@ -1843,7 +1843,19 @@ public
     Boolean literal;
   algorithm
     if isEmptyArray(exp) then
-      outExp := makeSubscriptedExp(subscript :: restSubscripts, exp);
+      rest_subs := subscript :: restSubscripts;
+
+      // For example x[:, 1] where x is Real[0, 2].
+      if List.all(rest_subs, isWholeOrLiteralSubscript) then
+        ty := Type.subscript(typeOf(exp), rest_subs, failOnError = false);
+
+        if Type.isEmptyArray(ty) then
+          outExp := makeEmptyArray(ty);
+          return;
+        end if;
+      end if;
+
+      outExp := makeSubscriptedExp(rest_subs, exp);
       return;
     end if;
 
@@ -1879,6 +1891,11 @@ public
 
     end match;
   end applySubscriptArray;
+
+  function isWholeOrLiteralSubscript
+    input Subscript subscript;
+    output Boolean res = Subscript.isWhole(subscript) or Subscript.isScalarLiteral(subscript);
+  end isWholeOrLiteralSubscript;
 
   function typeSubscriptedArray
     input array<Expression> elements;
