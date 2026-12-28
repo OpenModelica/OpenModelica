@@ -480,6 +480,7 @@ protected
   String name = InstNode.name(outerNode);
   InstNode cur_scope = scope;
   InstNode prev_scope = scope;
+  Boolean in_model = false;
 algorithm
   while not InstNode.isEmpty(cur_scope) loop
     try
@@ -488,8 +489,9 @@ algorithm
       true := InstNode.isInner(innerNode);
       return;
     else
-      if InstNode.isRootClass(cur_scope) then
+      if InstNode.isRootClass(InstNode.getDerivedNode(cur_scope)) then
         // Stop looking if we reach the root class.
+        in_model := true;
         prev_scope := InstNode.topScope(cur_scope);
         cur_scope := InstNode.EMPTY_NODE();
       else
@@ -500,8 +502,13 @@ algorithm
     end try;
   end while;
 
-  // No inner found, try to generate one.
-  innerNode := generateInner(outerNode, InstNode.topScope(prev_scope));
+  if in_model then
+    // No inner found, try to generate one.
+    innerNode := generateInner(outerNode, InstNode.topScope(prev_scope));
+  else
+    // The outer element belongs to a class that encloses the model.
+    innerNode := InstNode.setNodeType(InstNodeType.GENERATED_INNER(), makeInnerNode(outerNode));
+  end if;
 end lookupInner;
 
 function lookupLocalSimpleName

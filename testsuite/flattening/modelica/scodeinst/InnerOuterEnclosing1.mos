@@ -1,0 +1,80 @@
+// name: InnerOuterEnclosing1
+// keywords: inner outer enclosing class
+// status: correct
+//
+// The outer element belongs to the enclosing class, not to the model M.
+//
+
+loadString("
+model InnerOuterEnclosing1
+  outer Integer n;
+
+  model M
+    parameter Real x = 1;
+    Real y = x;
+  end M;
+
+  model B
+    outer Real z;
+    Real y = z;
+  end B;
+
+  model E
+    extends B;
+  end E;
+
+  model D
+    inner Real z = 2;
+    B b;
+  end D;
+
+  model World
+    parameter Real g = 9.81;
+  end World;
+
+  model F
+    outer World world;
+    parameter Real h = world.g;
+  end F;
+
+  model G = F;
+end InnerOuterEnclosing1;
+"); getErrorString();
+instantiateModel(InnerOuterEnclosing1.M); getErrorString();
+instantiateModel(InnerOuterEnclosing1.D); getErrorString();
+instantiateModel(InnerOuterEnclosing1.B); getErrorString();
+checkModel(InnerOuterEnclosing1.G); getErrorString();
+instantiateModel(InnerOuterEnclosing1.E); getErrorString();
+instantiateModel(InnerOuterEnclosing1); getErrorString();
+
+// Result:
+// true
+// ""
+// "class InnerOuterEnclosing1.M
+//   parameter Real x = 1.0;
+//   Real y = x;
+// end InnerOuterEnclosing1.M;
+// "
+// ""
+// "class InnerOuterEnclosing1.D
+//   Real z = 2.0;
+//   Real b.y = z;
+// end InnerOuterEnclosing1.D;
+// "
+// ""
+// ""
+// "[<interactive>:11:5-11:17:writable] Error: The model can't be instantiated due to top-level outer element 'z', it may only be used as part of a simulation model.
+// "
+// "Check of InnerOuterEnclosing1.G completed successfully with 2 warning(s).
+// The model is globally balanced with 0 equation(s) and variable(s).
+// 0 of these are trivial equation(s)."
+// "[<interactive>:29:5-29:22:writable] Warning: The model can't be instantiated due to top-level outer element 'world', it may only be used as part of a simulation model.
+// [<interactive>:29:5-29:22:writable] Warning: An inner declaration for outer component world could not be found and was automatically generated.
+// "
+// ""
+// "[<interactive>:11:5-11:17:writable] Error: The model can't be instantiated due to top-level outer element 'z', it may only be used as part of a simulation model.
+// "
+// ""
+// "[<interactive>:3:3-3:18:writable] Error: The model can't be instantiated due to top-level outer element 'n', it may only be used as part of a simulation model.
+// "
+// endResult
