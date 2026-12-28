@@ -2239,6 +2239,9 @@ default CVODE and would also like to see the cpu time then you can write the fol
 The annotation is a comma separated list of options where each option is a simulation flag
 with a value. For flags that doesn't have any value use `()` (See the above code example).
 
+If you call :ref:`simulate` with ``simflags``, the flags of the annotation are used as well.
+A flag in ``simflags`` replaces the same flag of the annotation.
+
 In OMEdit open the Simulation Setup and set the Simulation Flags then
 in the bottom check `Save simulation flags inside model i.e., __OpenModelica_simulationFlags annotation` and click on OK.
 

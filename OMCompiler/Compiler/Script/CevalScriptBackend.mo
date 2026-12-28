@@ -6162,17 +6162,15 @@ algorithm
 
         Error.clearMessages() "Clear messages";
 
-        // If simflags is empty and --ignoreSimulationFlagsAnnotation isn't used,
-        // use the __OpenModelica_simulationFlags annotation in the class to be simulated.
-        if stringEmpty(simflags) and not Flags.getConfigBool(Flags.IGNORE_SIMULATION_FLAGS_ANNOTATION) then
+        // Unless --ignoreSimulationFlagsAnnotation is used, add the flags of the
+        // __OpenModelica_simulationFlags annotation that simflags doesn't contain.
+        if not Flags.getConfigBool(Flags.IGNORE_SIMULATION_FLAGS_ANNOTATION) then
           loadProgram(classname);
           simflags_mod := ProgramUtil.getNamedAnnotationExp(classname, SymbolTable.getAbsyn(),
             Absyn.IDENT("__OpenModelica_simulationFlags"), SOME(NONE()), Util.id);
-          simflags := formatSimulationFlagsString(simflags_mod);
-
-          if not stringEmpty(simflags) then
-            values := List.replaceAt(Values.STRING(simflags), 12, values);
-          end if;
+          simflags := stringDelimitList(list(str for str guard not stringEmpty(str) in
+            {formatSimulationFlagsString(simflags_mod, simulationFlagNames(simflags)), simflags}), " ");
+          values := List.replaceAt(Values.STRING(simflags), 12, values);
         end if;
 
         compileDir := System.pwd() + Autoconf.pathDelimiter;
@@ -6231,6 +6229,7 @@ end buildModel;
 function formatSimulationFlagsString
   "Formats a modification in the format expected by the simflags argument to buildModel."
   input Option<Absyn.Modification> mod;
+  input list<String> excluded = {} "names of flags to leave out";
   output String str;
 algorithm
   str := match mod
@@ -6238,11 +6237,33 @@ algorithm
       list<Absyn.ElementArg> args;
 
     case SOME(Absyn.CLASSMOD(elementArgLst = args))
-      then List.toStringCustom(args, formatSimulationFlagString, "", "-", " -", "", false);
+      algorithm
+        args := list(arg for arg guard not listMember(simulationFlagName(arg), excluded) in args);
+      then
+        List.toStringCustom(args, formatSimulationFlagString, "", "-", " -", "", false);
 
     else "";
   end match;
 end formatSimulationFlagsString;
+
+function simulationFlagName
+  input Absyn.ElementArg arg;
+  output String name;
+algorithm
+  name := match arg
+    case Absyn.ElementArg.MODIFICATION() then AbsynUtil.pathString(arg.path);
+    else "";
+  end match;
+end simulationFlagName;
+
+function simulationFlagNames
+  "The names of the flags in a simflags string, e.g. {\"s\", \"cpu\"} for -s=euler -cpu."
+  input String simflags;
+  output list<String> names;
+algorithm
+  names := list(System.trim(listHead(System.strtok(flag, "=")), "-")
+    for flag guard StringUtil.startsWith(flag, "-") in System.strtok(simflags, " "));
+end simulationFlagNames;
 
 function formatSimulationFlagString
   input Absyn.ElementArg arg;
