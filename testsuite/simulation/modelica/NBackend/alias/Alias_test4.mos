@@ -56,7 +56,7 @@ simulate(Test4); getErrorString();
 //
 // Alias Set 1:
 // **************
-// 	<No Constant/Parameter Binding>
+// 	<No Constant/Parameter/Input Binding>
 // 	### Set Equations:
 // 	[SCAL] (1) x = $START.x; ($RES_SRT_9)
 //
