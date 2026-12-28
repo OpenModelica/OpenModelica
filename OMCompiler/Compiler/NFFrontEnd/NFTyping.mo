@@ -3458,7 +3458,8 @@ algorithm
           Type.isExpandableConnector(Type.arrayElementType(rhs_ty))) then
     (lhs, rhs, _, mk) := TypeCheck.matchExpressions(lhs, lhs_ty, rhs, rhs_ty, NFTypeCheck.ALLOW_UNKNOWN);
 
-    if TypeCheck.isIncompatibleMatch(mk) then
+    // Connected elements must have the same primitive type, MLS 3.7 section 9.3.
+    if TypeCheck.isIncompatibleMatch(mk) or TypeCheck.isCastMatch(mk) then
       // TODO: Better error message.
       Error.addSourceMessage(Error.CONNECT_TYPE_MISMATCH,
         {Expression.toString(lhsConn), Expression.toString(rhsConn)}, info);
@@ -3486,7 +3487,6 @@ function checkConnector
   output Boolean deleted;
 protected
   ComponentRef cr;
-  list<Subscript> subs;
 algorithm
   () := match connExp
     case Expression.CREF(cref = cr as ComponentRef.CREF(origin = Origin.CREF))
@@ -3502,16 +3502,13 @@ algorithm
         end if;
 
         // subscripts that depend on resizable parameters are allowed
-        if ComponentRef.subscriptsVariability(cr) > Variability.NON_STRUCTURAL_PARAMETER then
-          subs := ComponentRef.subscriptsAllFlat(cr);
-          for sub in subs loop
-            if Subscript.variability(sub) > Variability.NON_STRUCTURAL_PARAMETER then
-              Error.addSourceMessage(Error.CONNECTOR_NON_PARAMETER_SUBSCRIPT,
-                {Expression.toString(connExp), Subscript.toString(sub)}, info);
-              fail();
-            end if;
-          end for;
-        end if;
+        for sub in ComponentRef.subscriptsAllFlat(cr) loop
+          if Subscript.variability(sub) > Variability.NON_STRUCTURAL_PARAMETER then
+            Error.addSourceMessage(Error.CONNECTOR_NON_PARAMETER_SUBSCRIPT,
+              {Expression.toString(connExp), Subscript.toString(sub)}, info);
+            fail();
+          end if;
+        end for;
 
         deleted := ComponentRef.isDeleted(cr);
       then

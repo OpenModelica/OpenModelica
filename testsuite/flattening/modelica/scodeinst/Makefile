@@ -332,6 +332,7 @@ ConnectArrays2.mo \
 ConnectArrays3.mo \
 ConnectArrays4.mo \
 ConnectArraysInvalidSubscript1.mo \
+ConnectArraysInvalidSubscript2.mo \
 ConnectComplex1.mo \
 ConnectComplexFlow1.mo \
 ConnectDiffOrder1.mo \
@@ -342,6 +343,7 @@ ConnectInitial.mo \
 ConnectInvalidForm1.mo \
 ConnectInvalidType1.mo \
 ConnectInvalidType2.mo \
+ConnectInvalidType3.mo \
 ConnectNonConnector1.mo \
 ConnectNonConnector2.mo \
 ConnectNonConnector3.mo \
