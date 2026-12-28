@@ -600,6 +600,10 @@ int ida_solver_initial(DATA* data, threadData_t *threadData,
 
   /* Initialize sensitivities analysis */
   idaData->idaSmode = omc_flag[FLAG_IDAS] ? 1 : 0;
+  if (idaData->idaSmode && data->modelData->nSensitivityParamVars == 0) {
+    warningStreamPrint(OMC_LOG_STDOUT, 0, "No sensitivities are calculated. They need the compiler flag --calculateSensitivities and changeable Real parameters at the top level of the model.");
+    idaData->idaSmode = 0;
+  }
 
   if (idaData->idaSmode) {
     idaData->Ns = data->modelData->nSensitivityParamVars;
