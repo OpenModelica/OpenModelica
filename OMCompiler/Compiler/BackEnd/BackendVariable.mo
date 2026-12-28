@@ -1677,12 +1677,6 @@ public function setVarKind "author: PA
   output BackendDAE.Var outVar = inVar;
 algorithm
   outVar.varKind := inVarKind;
-  // kabdelhak: state select always variables cannot be dummy states
-  // not modelica compliant, but only throw warnings
-  // ticket #3689
-  if isDummyStateVar(outVar) and varStateSelectAlways(outVar) then
-    Error.addMessage(Error.NON_STATE_STATESELECT_ALWAYS, {ComponentReference.crefStr(BackendVariable.varCref(outVar))});
-  end if;
 end setVarKind;
 
 public function setVarTS "Sets the BackendDAE.TearingSelect of a variable"

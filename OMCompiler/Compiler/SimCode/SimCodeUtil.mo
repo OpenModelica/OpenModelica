@@ -10163,14 +10163,6 @@ algorithm
       source = source,
       encrypted = encrypted)), vars)
       algorithm
-        () := match BackendVariable.varStateSelect(dlowVar)
-          case DAE.ALWAYS()
-            guard valueEq(kind, BackendDAE.VARIABLE()) and not ComponentReference.isPreviousCref(cr) /* TODO: Why are clocked variables continuous and not discrete? */
-            algorithm
-              Error.addSourceMessage(Error.NON_STATE_STATESELECT_ALWAYS, {ComponentReferenceBasics.printComponentRefStr(cr)}, source.info);
-            then ();
-          else ();
-        end match;
         commentStr := unparseCommentOptionNoAnnotationNoQuote(comment);
         (unit, displayUnit) := extractVarUnit(dae_var_attr);
         isProtected := BackendVariable.isProtected(dlowVar);

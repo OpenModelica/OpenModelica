@@ -396,6 +396,7 @@ algorithm
   // transformation phase (matching and sorting using index reduction method)
   Error.checkCancel();
   dae := BackendDAEUtil.causalizeDAE(dae, NONE(), matchingAlgorithm, daeHandler, true);
+  BackendDAEUtil.checkStateSelectAlways(dae);
   execStat("matching and sorting (n="+String(BackendDAEUtil.daeSize(dae))+")");
 
   // synchronous features post-phase

@@ -7208,6 +7208,61 @@ end traverseBackendDAEExpsOptEqnWithUpdate;
  * Equation System Pipeline
  ************************************************/
 
+public function checkStateSelectAlways
+  "Warns for each variable with StateSelect.always that the state selection did not select."
+  input BackendDAE.BackendDAE dae;
+protected
+  DAE.ComponentRef cr;
+algorithm
+  for syst in dae.eqs loop
+    for v in BackendVariable.varList(syst.orderedVars) loop
+      checkStateSelectAlwaysVar(v, v.varName, dae.eqs);
+    end for;
+  end for;
+  for v in BackendVariable.varList(dae.shared.globalKnownVars) loop
+    checkStateSelectAlwaysVar(v, v.varName, dae.eqs);
+  end for;
+  for v in BackendVariable.varList(dae.shared.aliasVars) loop
+    try
+      (cr, _) := BackendVariable.getAlias(v);
+    else
+      cr := v.varName;
+    end try;
+    checkStateSelectAlwaysVar(v, cr, dae.eqs);
+  end for;
+end checkStateSelectAlways;
+
+protected function checkStateSelectAlwaysVar
+  input BackendDAE.Var var;
+  input DAE.ComponentRef cref "the variable, or the target of an alias";
+  input BackendDAE.EqSystems eqs;
+algorithm
+  () := match (BackendVariable.varStateSelect(var), var.varName)
+    // a derivative variable has the attributes of its state
+    case (DAE.ALWAYS(), DAE.CREF_QUAL(ident = DAE.derivativeNamePrefix)) then ();
+    case (DAE.ALWAYS(), _) guard not List.any(eqs, function isSelectedState(cref = cref))
+      algorithm
+        Error.addSourceMessage(Error.NON_STATE_STATESELECT_ALWAYS, {ComponentReference.crefStr(var.varName)}, ElementSource.getElementSourceFileInfo(var.source));
+      then
+        ();
+    else ();
+  end match;
+end checkStateSelectAlwaysVar;
+
+protected function isSelectedState
+  input BackendDAE.EqSystem syst;
+  input DAE.ComponentRef cref;
+  output Boolean selected = BackendVariable.isState(cref, syst.orderedVars);
+algorithm
+  // A candidate of a dynamic state set can be a state at some time.
+  for set in syst.stateSets loop
+    if selected then
+      return;
+    end if;
+    selected := BackendVariable.isCrefInVarList(cref, set.statescandidates);
+  end for;
+end isSelectedState;
+
 public function preOptimizeDAE "
   This function runs the pre-optimization modules."
   input BackendDAE.BackendDAE inDAE;
