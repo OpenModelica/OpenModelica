@@ -12,6 +12,7 @@ InputRecord.mos \
 RecordArrayFields.mos \
 RecordPartialFunction.mos \
 RecordCoercion1.mos \
+RecordConstantArray.mos \
 RecordConstantInComponentArray.mos \
 RecordConstructor1.mos \
 RecordIfExpression.mos \
