@@ -1136,7 +1136,7 @@ pub(crate) fn dae_exp_record(rec: &Ref<E>, ctx: &Context, pre: &mut W, d: &mut D
                 rc_assign_retain(
                     w,
                     &exp_type_from_exp_array_if(exp)?,
-                    &cat!(&name, "._", System::unquoteIdentifier(compn.clone())),
+                    &record_member(&name, compn),
                     &dae_exp(exp, ctx, pre, d)?,
                 )?;
             }

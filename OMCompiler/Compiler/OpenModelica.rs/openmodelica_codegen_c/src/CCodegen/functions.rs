@@ -758,7 +758,7 @@ pub(crate) fn mmc_constructor(ty: &Ref<T>, var_name: &str, pre: &mut W, d: &mut 
             let var_count = dae_exp_meta_helper_box_start(F::incrementInt(vars.len(), 1))?;
             let vars_str = join(vars.iter(), "", |it| {
                 let tmp = temp_decl("modelica_metatype", d)?;
-                let varname = cat!(var_name, "._", &it.name);
+                let varname = record_member(var_name, &it.name);
                 Ok(cat!(", ", fun_arg_box(&tmp, &varname, "", &it.ty, pre, d)?))
             })?;
             Ok(cat!(

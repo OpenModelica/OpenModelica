@@ -6,6 +6,7 @@ constVar1.mos \
 constVar2.mos \
 constVar4.mos \
 InOutRecord.mos \
+QuotedRecordMembers.mos \
 InputRecord.mos \
 RecordArrayFields.mos \
 RecordPartialFunction.mos \

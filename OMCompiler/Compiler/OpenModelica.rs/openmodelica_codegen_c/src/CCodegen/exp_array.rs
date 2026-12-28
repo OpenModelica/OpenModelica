@@ -365,7 +365,7 @@ pub(crate) fn dae_exp_rsub(in_exp: &Ref<E>, ctx: &Context, pre: &mut W, d: &mut 
     match &**in_exp {
         E::RSUB {
             ix: -1, exp, fieldName, ..
-        } => Ok(cat!(dae_exp(exp, ctx, pre, d)?, "._", fieldName)),
+        } => Ok(record_member(&dae_exp(exp, ctx, pre, d)?, fieldName)),
         E::RSUB { exp, ix, .. } => {
             let res = dae_exp(exp, ctx, pre, d)?;
             let offset = *ix + 1;
