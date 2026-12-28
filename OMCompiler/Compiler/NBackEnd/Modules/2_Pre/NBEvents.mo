@@ -1666,7 +1666,6 @@ protected
         // add auxiliary equations
         eqData.equations  := EquationPointers.addList(auxiliary_eqns, eqData.equations);
         eqData.simulation := EquationPointers.addList(auxiliary_eqns, eqData.simulation);
-        eqData.initials   := EquationPointers.addList(auxiliary_eqns, eqData.initials);
         eqData.discretes  := EquationPointers.addList(auxiliary_eqns, eqData.discretes);
       then eventInfo;
 

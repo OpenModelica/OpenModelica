@@ -29,6 +29,7 @@ homotopy_no_loop.mos \
 homotopyStartValue.mos \
 init_if_eq.mos \
 init_if_exp.mos \
+initialInEvent.mos \
 initialNoReturnCall.mos \
 TestInversePlant.mos \
 initParamLinearSystem.mos \
