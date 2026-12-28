@@ -3,7 +3,8 @@
 // status: correct
 //
 // Array expressions: noEvent, slices of component arrays, the position of the
-// smallest element in a Jacobian and nested array constructors.
+// smallest element in a Jacobian, nested array constructors and arrays with
+// three dimensions.
 
 setCommandLineOptions("--newBackend"); getErrorString();
 loadString("
@@ -58,6 +59,51 @@ package arrayExpressionForms
     Integer n = count(if ns == \"\" then fill(\"\", 0, 2) else {{\"a\", ns}, {\"c\", \"d\"}});
     Real x = time;
   end NestedComprehension;
+
+  model State
+    Real x(start = 20);
+  equation
+    der(x) = -x;
+  end State;
+
+  model States
+    State c[4];
+  end States;
+
+  model StateGroups
+    States s[3];
+  end StateGroups;
+
+  model StartValues
+    StateGroups p[2];
+    Real total = sum(p.s.c.x);
+  end StartValues;
+
+  record R
+    Real a;
+    Real b[2];
+  end R;
+
+  function records
+    input Real u;
+    output Real y;
+  protected
+    R r[2, 2, 3];
+  algorithm
+    for i in 1:2 loop
+      for j in 1:2 loop
+        for k in 1:3 loop
+          r[i, j, k].a := u*(i + 10*j + 100*k);
+          r[i, j, k].b := {i, j*u};
+        end for;
+      end for;
+    end for;
+    y := r[2, 1, 3].a + r[1, 2, 2].b[2] + r[2, 2, 1].b[1];
+  end records;
+
+  model RecordArray
+    Real y = records(1 + time);
+  end RecordArray;
 end arrayExpressionForms;
 "); getErrorString();
 
@@ -72,6 +118,12 @@ abs(val(z, 1)^3 + val(z, 1) - 2 - min({val(x[1], 1), val(x[2], 1), val(x[3], 1)}
 
 simulate(arrayExpressionForms.NestedComprehension); getErrorString();
 val(n, 0.5);
+
+simulate(arrayExpressionForms.StartValues); getErrorString();
+{val(total, 0), val(p[2].s[3].c[4].x, 0)};
+
+simulate(arrayExpressionForms.RecordArray); getErrorString();
+{val(y, 0), val(y, 0.5)};
 
 // Result:
 // true
@@ -114,4 +166,22 @@ val(n, 0.5);
 // end SimulationResult;
 // ""
 // 2.0
+// record SimulationResult
+//     resultFile = "arrayExpressionForms.StartValues_res.mat",
+//     simulationOptions = "startTime = 0.0, stopTime = 1.0, numberOfIntervals = 500, tolerance = 1e-6, method = 'auto', fileNamePrefix = 'arrayExpressionForms.StartValues', options = '', outputFormat = 'mat', variableFilter = '.*', cflags = '', simflags = ''",
+//     messages = "LOG_SUCCESS       | info    | The initialization finished successfully without homotopy method.
+// LOG_SUCCESS       | info    | The simulation finished successfully.
+// "
+// end SimulationResult;
+// ""
+// {480.0, 20.0}
+// record SimulationResult
+//     resultFile = "arrayExpressionForms.RecordArray_res.mat",
+//     simulationOptions = "startTime = 0.0, stopTime = 1.0, numberOfIntervals = 500, tolerance = 1e-6, method = 'auto', fileNamePrefix = 'arrayExpressionForms.RecordArray', options = '', outputFormat = 'mat', variableFilter = '.*', cflags = '', simflags = ''",
+//     messages = "LOG_SUCCESS       | info    | The initialization finished successfully without homotopy method.
+// LOG_SUCCESS       | info    | The simulation finished successfully.
+// "
+// end SimulationResult;
+// ""
+// {316.0, 473.0}
 // endResult

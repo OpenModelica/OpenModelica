@@ -534,19 +534,30 @@ pub(super) fn copy_data(ctx: &mut FnCtx, src: u32, dst: u32, elem: &SigTy) {
 
 /// `alloc_<t>_array(&a, n, dims...)`.
 fn alloc(ctx: &mut FnCtx, slot: u32, elem: &SigTy, dims: &[metamodelica::Ref<DAE::Dimension>]) -> Result<()> {
-    let name = match dims.len() {
+    alloc_sizes(ctx, slot, elem, dims.len(), |ctx, k| emit_dim_value(ctx, &dims[k]))
+}
+
+/// [`alloc`] with `size` pushing the size of each of the `n` dimensions.
+fn alloc_sizes(
+    ctx: &mut FnCtx,
+    slot: u32,
+    elem: &SigTy,
+    n: usize,
+    mut size: impl FnMut(&mut FnCtx, usize) -> Result<()>,
+) -> Result<()> {
+    let name = match n {
         1 => "1d",
         2 => "2d",
-        n => return alloc_dims(ctx, slot, elem, n, |ctx, k| emit_dim_value(ctx, &dims[k])),
+        _ => return alloc_dims(ctx, slot, elem, n, size),
     };
     ctx.emit(we::Instruction::LocalGet(slot));
-    for d in dims {
-        emit_dim_value(ctx, d)?;
+    for k in 0..n {
+        size(ctx, k)?;
     }
     let params = [A::P, A::I, A::I];
     ctx.emit(call(
         format!("simple_alloc_{name}_{}_array", short(elem)?),
-        &params[..1 + dims.len()],
+        &params[..1 + n],
         None,
     ));
     Ok(())
@@ -1123,11 +1134,6 @@ pub(super) fn compile_array(ctx: &mut FnCtx, e: &DAE::Exp) -> Result<u32> {
             let [value, dims @ ..] = args.as_slice() else {
                 return Err(not_lowered("compile_array:fill"));
             };
-            let name = match dims.len() {
-                1 => Some("1d"),
-                2 => Some("2d"),
-                _ => None,
-            };
             let v = match elem {
                 SigTy::Str => c_runtime::emit_string(ctx, value)?,
                 _ => {
@@ -1144,21 +1150,7 @@ pub(super) fn compile_array(ctx: &mut FnCtx, e: &DAE::Exp) -> Result<u32> {
                 coerce(ctx, w, WTy::I32);
                 Ok(())
             };
-            match name {
-                Some(name) => {
-                    ctx.emit(we::Instruction::LocalGet(dst));
-                    for k in 0..dims.len() {
-                        size(ctx, k)?;
-                    }
-                    let params = [A::P, A::I, A::I];
-                    ctx.emit(call(
-                        format!("simple_alloc_{name}_{t}_array"),
-                        &params[..1 + dims.len()],
-                        None,
-                    ));
-                }
-                None => alloc_dims(ctx, dst, &elem, dims.len(), size)?,
-            }
+            alloc_sizes(ctx, dst, &elem, dims.len(), size)?;
             ctx.emit(we::Instruction::LocalGet(dst));
             ctx.emit(we::Instruction::LocalGet(v));
             let a = match elem {
@@ -1305,23 +1297,12 @@ pub(super) fn compile_array(ctx: &mut FnCtx, e: &DAE::Exp) -> Result<u32> {
                 Err(_) if matches!(t, SigTy::Array { rank: 1, .. }) => vec![0],
                 Err(e) => return Err(e),
             };
-            let name = match dims.len() {
-                1 => "1d",
-                2 => "2d",
-                _ => return Err(not_lowered("compile_array:empty")),
-            };
             let dst = array_slot_of(ctx, &elem)?;
             release_of(ctx, dst, &elem);
-            ctx.emit(we::Instruction::LocalGet(dst));
-            for d in &dims {
-                ctx.emit(we::Instruction::I32Const(*d as i32));
-            }
-            let params = [A::P, A::I, A::I];
-            ctx.emit(call(
-                format!("simple_alloc_{name}_{}_array", short(&elem)?),
-                &params[..1 + dims.len()],
-                None,
-            ));
+            alloc_sizes(ctx, dst, &elem, dims.len(), |ctx, k| {
+                ctx.emit(we::Instruction::I32Const(dims[k] as i32));
+                Ok(())
+            })?;
             Ok(dst)
         }
         // The elements copied in and retained, as `<R>_array_get(a, 1, k) = r;
@@ -1890,11 +1871,6 @@ pub(super) fn init_record_array(
         ctx.emit(call("omc_array_alloc_copy_p", &[A::P, A::P, A::P], None));
         return Ok(());
     }
-    let name = match dims.len() {
-        1 => "1d",
-        2 => "2d",
-        _ => return Err(not_lowered("init_record_array")),
-    };
     let n = ctx.alloc_temp(WTy::I32);
     ctx.emit(I::I32Const(1));
     ctx.emit(I::LocalSet(n));
@@ -1908,17 +1884,10 @@ pub(super) fn init_record_array(
         ctx.emit(I::LocalSet(n));
         sizes.push(s);
     }
-    ctx.emit(I::LocalGet(slot));
-    for s in &sizes {
-        ctx.emit(I::LocalGet(*s));
-    }
-    ctx.emit(I::LocalGet(n));
-    ctx.emit(Op::CSize(size));
-    ctx.emit(call("generic_alloc", &[A::I, A::P], Some(A::P)));
-    let params = [A::P, A::I, A::I, A::P];
-    let mut ps = params[..1 + sizes.len()].to_vec();
-    ps.push(A::P);
-    ctx.emit(call(format!("simple_alloc_{name}_base_array"), &ps, None));
+    alloc_dims(ctx, slot, &elem, sizes.len(), |ctx, k| {
+        ctx.emit(I::LocalGet(sizes[k]));
+        Ok(())
+    })?;
     // `<R>_construct_p(threadData, &a[k])` for each element.
     let k = ctx.alloc_temp(WTy::I32);
     ctx.emit(I::I32Const(0));
@@ -2670,26 +2639,18 @@ fn static_start_array(ctx: &mut FnCtx, cref: &DAE::ComponentRef) -> Result<Optio
     if group.heap || !matches!(elem, SigTy::Real | SigTy::Int | SigTy::Bool) {
         return Ok(None);
     }
-    let name = match dims.len() {
-        1 => "1d",
-        2 => "2d",
-        _ => return Ok(None),
-    };
+    if dims.is_empty() {
+        return Ok(None);
+    }
     let Some((field, size)) = c_runtime::emit_slot_start_field(ctx, group.base_off, group.wty)? else {
         return Ok(None);
     };
     let dst = array_slot_of(ctx, &elem)?;
     release_of(ctx, dst, &elem);
-    ctx.emit(I::LocalGet(dst));
-    for d in &dims {
-        ctx.emit(I::I32Const(*d as i32));
-    }
-    let params = [A::P, A::I, A::I];
-    ctx.emit(call(
-        format!("simple_alloc_{name}_{}_array", short(&elem)?),
-        &params[..1 + dims.len()],
-        None,
-    ));
+    alloc_sizes(ctx, dst, &elem, dims.len(), |ctx, k| {
+        ctx.emit(I::I32Const(dims[k] as i32));
+        Ok(())
+    })?;
     let (data, k) = (ctx.alloc_temp(VTy::Ptr), ctx.alloc_temp(WTy::I32));
     ctx.emit(I::LocalGet(dst));
     ctx.emit(Op::PtrLoad(data_off()));
