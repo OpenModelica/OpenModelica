@@ -472,7 +472,7 @@ public constant ErrorTypes.Message DUPLICATE_REDECLARATION = ErrorTypes.MESSAGE(
 public constant ErrorTypes.Message INVALID_FUNCTION_VAR_TYPE = ErrorTypes.MESSAGE(198, ErrorTypes.TRANSLATION(), ErrorTypes.ERROR(),
   "Invalid type %s for function component %s.");
 public constant ErrorTypes.Message IMBALANCED_EQUATIONS = ErrorTypes.MESSAGE(199, ErrorTypes.SYMBOLIC(), ErrorTypes.ERROR(),
-  "An independent subset of the model has imbalanced number of equations (%s) and variables (%s).\nvariables:\n%s\nequations:\n%s");
+  "An independent subset of the model has imbalanced number of equations (%s) and variables (%s). Only this part of it is imbalanced:\nvariables:\n%s\nequations:\n%s");
 public constant ErrorTypes.Message EQUATIONS_VAR_NOT_DEFINED = ErrorTypes.MESSAGE(200, ErrorTypes.SYMBOLIC(), ErrorTypes.ERROR(),
   "Variable %s is not referenced in any equation (possibly after symbolic manipulations).");
 public constant ErrorTypes.Message NON_FORMAL_PUBLIC_FUNCTION_VAR = ErrorTypes.MESSAGE(201, ErrorTypes.TRANSLATION(), ErrorTypes.WARNING(),

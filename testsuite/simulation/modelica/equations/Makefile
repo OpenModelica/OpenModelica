@@ -16,6 +16,7 @@ EqualityEquationsCorrect.mos \
 FiveForEquations.mos \
 RedundantEqualities.mos \
 FlatTank.mos \
+ImbalancedPart.mos \
 HelloWorld.mos \
 HideVariableForEquations.mos \
 IfEquation.mos IfEquation2.mos IfEquation3.mos \
