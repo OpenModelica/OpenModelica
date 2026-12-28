@@ -15,6 +15,7 @@ inlinedFunctionAlias.mos\
 inlinedCatUnknownSize.mos\
 inlinedDiscreteField.mos\
 inlinedNestedRecord.mos\
+inlinedNoInputs.mos \
 tupleCallInForLoop.mos\
 tupleRecordElement.mos\
 function_annotation_der.mos\
