@@ -7,9 +7,11 @@ pub(crate) fn dae_exp_cref_rhs(exp: &Ref<E>, ctx: &Context, pre: &mut W, d: &mut
         E::CREF { componentRef: cr, ty } if let T::T_FUNCTION_REFERENCE_FUNC { .. } = &**ty => {
             Ok(cat!("boxvar_", cref_function_name(cr)?))
         }
-        E::CREF { componentRef: cr, ty } if let T::T_FUNCTION_REFERENCE_VAR { .. } = &**ty => {
-            Ok(cat!("((modelica_fnptr) _", U::cref_str(cr)?, ")"))
-        }
+        E::CREF { componentRef: cr, ty } if let T::T_FUNCTION_REFERENCE_VAR { .. } = &**ty => Ok(cat!(
+            "((modelica_fnptr) _",
+            System::unquoteIdentifier(U::cref_str(cr)?.into()),
+            ")"
+        )),
         _ => match ctx {
             Context::FUNCTION_CONTEXT { is_parallel: true, .. } => {
                 dae_exp_cref_rhs_fun_context_parallel(exp, ctx, pre, d)
@@ -350,7 +352,7 @@ pub(crate) fn dae_exp_cref_lhs(
             Ok(cat!("((modelica_fnptr)boxptr_", cref_function_name(cr)?, ")"))
         }
         E::CREF { componentRef: cr, ty } if let T::T_FUNCTION_REFERENCE_VAR { .. } = &**ty => {
-            Ok(cat!("_", U::cref_str(cr)?))
+            Ok(cat!("_", System::unquoteIdentifier(U::cref_str(cr)?.into())))
         }
         _ => {
             if let Context::FUNCTION_CONTEXT { .. } = ctx {

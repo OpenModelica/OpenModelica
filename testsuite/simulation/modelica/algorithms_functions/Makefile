@@ -59,6 +59,7 @@ MinMaxReductionLoop.mos \
 ModelicaTest.Fluid.Dissipation.Verifications.HeatTransfer.Channel.kc_evenGapLaminar.mos \
 NonexistentFunctionDerivative.mos \
 SimplePeriodicSampler.mos \
+QuotedFunctionArgument.mos \
 SumSeriesWhile.mos \
 TestCrossFunction.mos \
 ticket-3477.mos \
