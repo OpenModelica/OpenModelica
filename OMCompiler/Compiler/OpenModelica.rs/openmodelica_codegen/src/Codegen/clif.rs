@@ -5,8 +5,9 @@
 //! load or store through an `i32` is an access to wasm linear memory, which has
 //! no native meaning, and fails the translation.
 
+use cranelift_codegen::cursor::{Cursor, FuncCursor};
 use cranelift_codegen::entity::SecondaryMap;
-use cranelift_codegen::ir::condcodes::{FloatCC, IntCC};
+use cranelift_codegen::ir::condcodes::{CondCode, FloatCC, IntCC};
 use cranelift_codegen::ir::{self, AbiParam, Block, Inst, InstBuilder, TrapCode, Type, Value, types};
 use cranelift_codegen::isa::OwnedTargetIsa;
 use cranelift_codegen::settings::{self, Configurable};
@@ -748,7 +749,70 @@ fn optimize(
         func.layout.remove_inst(inst);
         func.layout.append_inst(inst, blocks[b as usize]);
     }
+    if isa.name() == "x64" {
+        load_constants(func, &blocks);
+    }
     Ok(())
+}
+
+/// The bits of `v` if it is an `f64` constant.
+fn f64_bits(dfg: &ir::DataFlowGraph, v: Value) -> Option<u64> {
+    match dfg.insts[dfg.value_def(v).inst()?] {
+        ir::InstructionData::UnaryIeee64 { imm, .. } => Some(imm.bits()),
+        _ => None,
+    }
+}
+
+/// Cranelift builds an `f64` constant for a register in two instructions with
+/// an integer register, and a negation in three. A load from the constant pool
+/// takes one: that is what it does for the lane of a vector constant.
+fn load_constants(func: &mut ir::Function, blocks: &[Block]) {
+    let mut of_fma: SecondaryMap<Value, bool> = SecondaryMap::new();
+    for block in blocks {
+        for inst in func.layout.block_insts(*block) {
+            if func.dfg.insts[inst].opcode() == ir::Opcode::Fma {
+                func.dfg.inst_args(inst).iter().for_each(|v| of_fma[*v] = true);
+            }
+        }
+    }
+    let load = |pos: &mut FuncCursor, bits: u64| {
+        let mut data = [0u8; 16];
+        data[..8].copy_from_slice(&bits.to_le_bytes());
+        let c = pos.func.dfg.constants.insert(data.to_vec().into());
+        let v = pos.ins().vconst(types::F64X2, c);
+        pos.ins().extractlane(v, 0)
+    };
+    let mut pos = FuncCursor::new(func);
+    for block in blocks {
+        pos.goto_top(*block);
+        while let Some(inst) = pos.next_inst() {
+            let op = pos.func.dfg.insts[inst].opcode();
+            if op == ir::Opcode::Fneg {
+                let v = pos.func.dfg.first_result(inst);
+                let x = pos.func.dfg.inst_args(inst)[0];
+                if !of_fma[v] && pos.func.dfg.value_type(v) == types::F64 {
+                    let mask = load(&mut pos, 1 << 63);
+                    pos.func.replace(inst).bxor(x, mask);
+                }
+                continue;
+            }
+            // The operands that an instruction reads from memory itself.
+            let memory = match op {
+                ir::Opcode::Fadd | ir::Opcode::Fsub | ir::Opcode::Fmul | ir::Opcode::Fdiv => 1,
+                ir::Opcode::Fma => 2,
+                ir::Opcode::Fcmp => continue,
+                _ => usize::MAX,
+            };
+            for k in 0..pos.func.dfg.inst_args(inst).len() {
+                if k != memory
+                    && let Some(c) = f64_bits(&pos.func.dfg, pos.func.dfg.inst_args(inst)[k]).filter(|c| *c != 0)
+                {
+                    let v = load(&mut pos, c);
+                    pos.func.dfg.inst_args_mut(inst)[k] = v;
+                }
+            }
+        }
+    }
 }
 
 fn is_pure(dfg: &ir::DataFlowGraph, inst: Inst) -> bool {
@@ -1096,14 +1160,9 @@ impl Translator<'_> {
 
     /// Cranelift reads a constant from memory only as the right operand.
     fn f64_commutative(&mut self, f: impl FnOnce(&mut FunctionBuilder, Value, Value) -> Value) -> Result<()> {
-        self.f64_bin(|b, x, y| {
-            let constant = b
-                .func
-                .dfg
-                .value_def(x)
-                .inst()
-                .is_some_and(|i| b.func.dfg.insts[i].opcode() == ir::Opcode::F64const);
-            if constant { f(b, y, x) } else { f(b, x, y) }
+        self.f64_bin(|b, x, y| match f64_bits(&b.func.dfg, x) {
+            Some(_) => f(b, y, x),
+            None => f(b, x, y),
         })
     }
 
@@ -1138,6 +1197,54 @@ impl Translator<'_> {
         };
         self.stack.push(v);
         Ok(())
+    }
+
+    fn made_by(&self, v: Value) -> Option<ir::InstructionData> {
+        let dfg = &self.b.func.dfg;
+        dfg.value_def(v).inst().map(|i| dfg.insts[i])
+    }
+
+    /// The value that `v` is the negation of.
+    fn negated(&self, v: Value) -> Option<Value> {
+        match self.made_by(v)? {
+            ir::InstructionData::Unary {
+                opcode: ir::Opcode::Fneg,
+                arg,
+            } => Some(arg),
+            _ => None,
+        }
+    }
+
+    /// The factors of `v` if it is a product with a constant.
+    fn scaled(&self, v: Value) -> Option<(Value, f64)> {
+        let ir::InstructionData::Binary {
+            opcode: ir::Opcode::Fmul,
+            args: [x, y],
+        } = self.made_by(v)?
+        else {
+            return None;
+        };
+        Some((x, f64::from_bits(f64_bits(&self.b.func.dfg, y)?)))
+    }
+
+    /// The opposite of `v` if a comparison made it.
+    fn opposite(&mut self, v: Value) -> Option<Value> {
+        let ir::InstructionData::Unary {
+            opcode: ir::Opcode::Uextend,
+            arg,
+        } = self.made_by(v)?
+        else {
+            return None;
+        };
+        match self.made_by(arg)? {
+            ir::InstructionData::IntCompare { cond, args: [x, y], .. } => {
+                Some(self.b.ins().icmp(cond.complement(), x, y))
+            }
+            ir::InstructionData::FloatCompare { cond, args: [x, y], .. } => {
+                Some(self.b.ins().fcmp(cond.complement(), x, y))
+            }
+            _ => None,
+        }
     }
 
     /// Before an unlikely `if x == y`: one flag tells whether `x` and `y` are equal
@@ -1444,7 +1551,10 @@ impl Translator<'_> {
             I::I32ShrU => self.i32_bin(|b, x, y| b.ins().ushr(x, y))?,
             I::I32Eqz => {
                 let x = self.pop()?;
-                let c = self.b.ins().icmp_imm_s(IntCC::Equal, x, 0);
+                let c = match self.opposite(x) {
+                    Some(c) => c,
+                    None => self.b.ins().icmp_imm_s(IntCC::Equal, x, 0),
+                };
                 self.bool_result(c);
             }
             I::I32Eq => self.icmp(IntCC::Equal)?,
@@ -1457,14 +1567,40 @@ impl Translator<'_> {
             I::I32LeU => self.icmp(IntCC::UnsignedLessThanOrEqual)?,
             I::I32GtU => self.icmp(IntCC::UnsignedGreaterThan)?,
             I::I32GeU => self.icmp(IntCC::UnsignedGreaterThanOrEqual)?,
-            I::F64Add => self.f64_commutative(|b, x, y| b.ins().fadd(x, y))?,
-            I::F64Sub => self.f64_bin(|b, x, y| b.ins().fsub(x, y))?,
+            I::F64Add => {
+                let (x, y) = self.pop2(types::F64)?;
+                let v = match (self.negated(x), self.negated(y)) {
+                    (_, Some(y)) => self.b.ins().fsub(x, y),
+                    (Some(x), None) => self.b.ins().fsub(y, x),
+                    (None, None) if f64_bits(&self.b.func.dfg, x).is_some() => self.b.ins().fadd(y, x),
+                    (None, None) => self.b.ins().fadd(x, y),
+                };
+                self.stack.push(v);
+            }
+            I::F64Sub => {
+                let (x, y) = self.pop2(types::F64)?;
+                let v = match self.negated(y) {
+                    Some(y) => self.b.ins().fadd(x, y),
+                    None => self.b.ins().fsub(x, y),
+                };
+                self.stack.push(v);
+            }
             I::F64Mul => self.f64_commutative(|b, x, y| b.ins().fmul(x, y))?,
             I::F64Div => self.f64_bin(|b, x, y| b.ins().fdiv(x, y))?,
             I::F64Min => self.f64_bin(|b, x, y| b.ins().fmin(x, y))?,
             I::F64Max => self.f64_bin(|b, x, y| b.ins().fmax(x, y))?,
             I::F64Copysign => self.f64_bin(|b, x, y| b.ins().fcopysign(x, y))?,
-            I::F64Neg => self.f64_un(|b, x| b.ins().fneg(x))?,
+            I::F64Neg => {
+                let x = self.pop_ty(types::F64)?;
+                let v = match self.scaled(x) {
+                    Some((y, c)) => {
+                        let c = self.b.ins().f64const(-c);
+                        self.b.ins().fmul(y, c)
+                    }
+                    None => self.b.ins().fneg(x),
+                };
+                self.stack.push(v);
+            }
             I::F64Abs => self.f64_un(|b, x| b.ins().fabs(x))?,
             I::F64Sqrt => self.f64_un(|b, x| b.ins().sqrt(x))?,
             I::F64Floor => self.f64_un(|b, x| b.ins().floor(x))?,
@@ -1933,5 +2069,46 @@ mod tests {
             order.join(" "),
             "load load fmul load brif load load fmul fadd load brif load load fmul fadd load brif store"
         );
+    }
+
+    /// The opcodes of a function of `ops` with two `f64` parameters.
+    fn opcodes(ops: Vec<I<'static>>, result: VTy) -> String {
+        let ops: Vec<Op> = ops.into_iter().map(Op::Wasm).collect();
+        let mut module = NativeModule::new("m").unwrap();
+        module
+            .define(&[Def {
+                name: "f",
+                params: &[VTy::F64, VTy::F64],
+                result: Some(result),
+                locals: &[],
+                ops: &ops,
+                agg: None,
+            }])
+            .unwrap();
+        let func = &module.ctx.func;
+        (func.layout.blocks())
+            .flat_map(|b| func.layout.block_insts(b))
+            .map(|i| func.dfg.insts[i].opcode().to_string())
+            .collect::<Vec<_>>()
+            .join(" ")
+    }
+
+    #[test]
+    fn negations_go_into_the_operation() {
+        let [x, y] = [I::LocalGet(0), I::LocalGet(1)];
+        let minus = opcodes(vec![x.clone(), y.clone(), I::F64Neg, I::F64Add, I::End], VTy::F64);
+        assert_eq!(minus, "fsub return");
+        let scaled = vec![y, I::F64Const(3.0.into()), I::F64Mul, I::F64Neg, I::End];
+        assert_eq!(opcodes(scaled, VTy::F64), "f64const fmul return");
+        let not_less = vec![x, I::LocalGet(1), I::F64Lt, I::I32Eqz, I::End];
+        assert_eq!(opcodes(not_less, VTy::I32), "fcmp uextend return");
+    }
+
+    #[test]
+    #[cfg(target_arch = "x86_64")]
+    fn constants_for_registers_are_loaded() {
+        let inverse = vec![I::F64Const(1.0.into()), I::LocalGet(0), I::F64Div, I::End];
+        let ops = opcodes(inverse, VTy::F64);
+        assert!(ops.contains("vconst extractlane fdiv"), "{ops}");
     }
 }
