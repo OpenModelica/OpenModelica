@@ -423,6 +423,10 @@ public
     end for;
     args := listReverseInPlace(args);
 
+    if not MatchedFunction.isVectorized(matchedFunc) then
+      checkInputSizes(func, args, info);
+    end if;
+
     ty := Function.returnType(func);
     ty := resolvePolymorphicReturnType(func, typed_args, ty);
 
@@ -3884,6 +3888,72 @@ protected
       else ty;
     end match;
   end evaluateCallType;
+
+  function checkInputSizes
+    "Checks the sizes of inputs that depend on the arguments, such as x[n] or
+     x[:, size(x, 1)]. They are not known when the function is matched."
+    input Function fn;
+    input list<Expression> args;
+    input SourceInfo info;
+  protected
+    ParameterTree ptree = ParameterTree.EMPTY();
+    Expression arg;
+    list<Expression> rest_args = args;
+    Type input_ty, arg_ty;
+    list<Dimension> dims, arg_dims;
+    Integer index = 0;
+  algorithm
+    for i in fn.inputs loop
+      arg :: rest_args := rest_args;
+      index := index + 1;
+      input_ty := InstNode.getType(i);
+      dims := Type.arrayDims(input_ty);
+
+      if List.any(dims, isExpDim) then
+        ptree := buildParameterTree(fn, args, ptree);
+        dims := list(inputSize(d, ptree) for d in dims);
+        arg_ty := Expression.typeOf(arg);
+        arg_dims := Type.arrayDims(arg_ty);
+
+        if listLength(dims) == listLength(arg_dims) and not List.any(arg_dims, Dimension.isResizable) and
+           not List.isEqualOnTrue(dims, arg_dims, Dimension.isEqual) then
+          Error.addSourceMessageAndFail(Error.ARG_TYPE_MISMATCH,
+            {intString(index), AbsynUtil.pathString(fn.path), InstNode.name(i),
+             Expression.toString(arg), Type.toString(arg_ty),
+             Type.toString(Type.liftArrayLeftList(Type.arrayElementType(input_ty), dims))}, info);
+        end if;
+      end if;
+    end for;
+  end checkInputSizes;
+
+  function isExpDim
+    input Dimension dim;
+    output Boolean res;
+  algorithm
+    res := match dim
+      case Dimension.EXP() then true;
+      else false;
+    end match;
+  end isExpDim;
+
+  function inputSize
+    "The size of an input, or unknown if it depends on more than literals and
+     known sizes. Parameters are not evaluated, to keep them changeable."
+    input output Dimension dim;
+    input ParameterTree ptree;
+  protected
+    Expression exp;
+  algorithm
+    dim := match dim
+      case Dimension.EXP()
+        algorithm
+          exp := SimplifyExp.simplify(Expression.map(dim.exp, function evaluateCallTypeDimExp(ptree = ptree)));
+        then
+          if Expression.isInteger(exp) then Dimension.fromInteger(Expression.toInteger(exp)) else Dimension.UNKNOWN();
+
+      else dim;
+    end match;
+  end inputSize;
 
   function evaluateCallTypeDim
     input output Dimension dim;

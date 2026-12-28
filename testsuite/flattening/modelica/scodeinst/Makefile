@@ -741,6 +741,9 @@ FunctionDerivativeInvalidOrder1.mo \
 FunctionDerivativeInvalidOrder2.mo \
 FunctionDerivativeMissingName1.mo \
 FunctionExtends1.mo \
+FunctionInputSize1.mo \
+FunctionInputSize2.mo \
+FunctionInputSize3.mo \
 FunctionInverse1.mo \
 FunctionInverse2.mo \
 FunctionInverseInvalid1.mo \
