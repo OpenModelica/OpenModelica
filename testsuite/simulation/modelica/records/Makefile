@@ -3,6 +3,7 @@ TEST = ../../../rtest -v
 TESTFILES = \
 ATotal.mos \
 constVar1.mos \
+ConstantInRecordArray.mos \
 constVar2.mos \
 constVar4.mos \
 InOutRecord.mos \

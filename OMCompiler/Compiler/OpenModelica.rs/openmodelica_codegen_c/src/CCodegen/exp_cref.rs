@@ -44,6 +44,14 @@ pub(crate) fn const_var_or_dae_exp(
     } else if let SCode::Variability::CONST { .. } = &var.attributes.variability
         && let DAE::Binding::UNBOUND { .. } = &*var.binding
     {
+        // The binding of the whole record gave the value.
+        if let E::CREF {
+            componentRef: field, ..
+        } = &*F::makeCrefRecordExp(cr.clone(), var)?
+            && let Some(value) = &U::cref2simvar(field.clone(), &U::getSimCode()?)?.initialValue
+        {
+            return dae_exp(value, ctx, pre, d);
+        }
         error(&cat!(
             "constVarOrDaeExp failed; Constant variable ",
             &var.name,
