@@ -188,6 +188,7 @@ algorithm
 
           exp := getOutputExp(stmt, InstNode.fromHandle(listHead(outputs)));
           exp := Expression.expandLets(exp);
+          exp := replaceFunctionalInputs(exp, fn, Call.arguments(call));
           exp := Expression.map(exp, function inlineCallExp(forceInline = forceInline));
           // the body is typed with the unknown input dimensions, e.g. Real[:]
           if Type.hasKnownSize(Call.typeOf(call)) and not Type.hasKnownSize(Expression.typeOf(exp)) then
@@ -203,7 +204,70 @@ algorithm
   end match;
 end inlineCall;
 
+function replaceFunctionalInputs
+  "Replaces the functional inputs of a function by the arguments of a call of the
+   function, where the expression calls them or applies some of their arguments."
+  input output Expression exp;
+  input Function fn;
+  input list<Expression> args;
 protected
+  Expression arg;
+  list<Expression> rest_args = args;
+algorithm
+  for i in fn.inputs loop
+    arg :: rest_args := rest_args;
+
+    if Expression.isFunctionPointer(arg) then
+      exp := Expression.map(exp, function replaceFunctionalInput(node = i, value = arg));
+    end if;
+  end for;
+end replaceFunctionalInputs;
+
+protected
+function replaceFunctionalInput
+  input output Expression exp;
+  input InstNode node;
+  input Expression value;
+algorithm
+  exp := match exp
+    local
+      Function fn;
+
+    case Expression.PARTIAL_FUNCTION_APPLICATION()
+      guard InstNode.refEqual(ComponentRef.node(exp.fn), node)
+      then Function.replaceAppliedFunction(exp, value);
+
+    case Expression.CALL(call = Call.TYPED_CALL(fn = fn))
+      guard Function.isFunctionPointer(fn) and isFunctionOf(fn, node)
+      then Function.replaceCalledFunction(exp.call, value);
+
+    // The outputs of a replaced call are not boxed.
+    case Expression.TUPLE_ELEMENT(tupleExp = Expression.CALL())
+      guard Type.isBoxed(exp.ty)
+      then Expression.tupleElement(exp.tupleExp, exp.index);
+
+    case Expression.UNBOX()
+      guard not Type.isBoxed(Expression.typeOf(exp.exp))
+      then exp.exp;
+
+    else exp;
+  end match;
+end replaceFunctionalInput;
+
+function isFunctionOf
+  "Returns true if the function is the function of the given functional input."
+  input Function fn;
+  input InstNode node;
+  output Boolean res = false;
+algorithm
+  for f in Function.getCachedFuncs(node) loop
+    if InstNode.refEqual(InstNode.fromHandle(f.node), InstNode.fromHandle(fn.node)) then
+      res := true;
+      return;
+    end if;
+  end for;
+end isFunctionOf;
+
 function replaceOutputInRhs
   "The output has its default value when the assigned expression reads it."
   input output Statement stmt;
@@ -250,10 +314,6 @@ algorithm
     case Expression.CREF()
       guard InstNode.refEqual(ComponentRef.node(ComponentRef.firstNonScope(exp.cref)), node)
       then replaceCrefNode2(exp.cref, node, value);
-
-    case Expression.PARTIAL_FUNCTION_APPLICATION()
-      guard InstNode.refEqual(ComponentRef.node(exp.fn), node)
-      then Function.replaceAppliedFunction(exp, value);
 
     else exp;
   end match;

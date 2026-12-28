@@ -41,6 +41,7 @@ FunctionOutputBindingOrder.mos \
 FunctionIndirectRecursion.mos \
 FunctionIndirectRecursion2.mos \
 FunctionIndirectRecursion3.mos \
+FunctionalInputInline.mos \
 FunctionInReinit.mos \
 FunctionInverseSolve.mos \
 FunctionPointer.mos \

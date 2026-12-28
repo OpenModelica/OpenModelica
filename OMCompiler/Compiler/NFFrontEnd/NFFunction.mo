@@ -470,12 +470,15 @@ uniontype Function
   end instFunctionRef;
 
   function instFunctionNode
-    "Instantiates the given InstNode as a function."
+    "Instantiates the given InstNode as a function. The function of a functional
+     input has the name of the input, like in a call of it."
     input output InstNode node;
     input InstContext.Type context;
     input SourceInfo info;
+    input InstNode functionalInput = InstNode.EMPTY_NODE();
   protected
     CachedData cache;
+    Absyn.Path path;
   algorithm
     cache := InstNode.getFuncCache(node);
 
@@ -483,7 +486,9 @@ uniontype Function
       case CachedData.FUNCTION() then ();
       else
         algorithm
-          node := instFunction2(InstNode.fullPath(node), node, context, info);
+          path := if InstNode.isEmpty(functionalInput) then InstNode.fullPath(node)
+            else Absyn.IDENT(InstNode.name(functionalInput));
+          node := instFunction2(path, node, context, info);
         then
           ();
     end match;
@@ -2098,8 +2103,7 @@ uniontype Function
     Function fn;
     list<Expression> args;
     list<String> arg_names;
-    UnorderedMap<String, Expression> arg_map;
-    list<Slot> applied_slots, free_slots;
+    SourceInfo info;
   algorithm
     Expression.PARTIAL_FUNCTION_APPLICATION(args = args, argNames = arg_names) := exp;
 
@@ -2110,22 +2114,83 @@ uniontype Function
     end match;
 
     fn :: _ := typeRefCache(fn_ref);
-    arg_map := UnorderedMap.fromLists(arg_names, args, stringHashDjb2, stringEq);
-    (applied_slots, free_slots) := List.splitOnTrue(fn.slots, function isAppliedSlot(args = arg_map));
-
-    arg_names := list(InstNode.name(s.node) for s in applied_slots);
-    args := list(UnorderedMap.getOrFail(n, arg_map) for n in arg_names);
-    fn.inputs := list(s.node for s in free_slots);
-    fn.slots := free_slots;
-    exp := Expression.PARTIAL_FUNCTION_APPLICATION(fn_ref, args, arg_names,
-      Type.FUNCTION(fn, NFType.FunctionType.FUNCTIONAL_VARIABLE));
+    info := InstNode.info(InstNode.fromHandle(fn.node));
+    exp := makePartialApplicationFromSlots(fillPartialSlots(args, arg_names, fn, info), fn, fn_ref, info);
   end replaceAppliedFunction;
 
-  function isAppliedSlot
-    input Slot slot;
-    input UnorderedMap<String, Expression> args;
-    output Boolean applied = UnorderedMap.contains(InstNode.name(slot.node), args);
-  end isAppliedSlot;
+  function replaceCalledFunction
+    "Replaces the functional input that a call calls by its value, a function
+     reference or a partial application."
+    input Call call;
+    input Expression value;
+    output Expression outExp;
+  protected
+    Function called_fn, fn;
+    list<Expression> args, applied_args;
+    list<String> arg_names;
+    Type ty;
+  algorithm
+    Call.TYPED_CALL(fn = called_fn, arguments = args, ty = ty) := call;
+
+    (fn, applied_args, arg_names) := match value
+      case Expression.CREF(ty = Type.FUNCTION(fn = fn)) then (fn, {}, {});
+      case Expression.PARTIAL_FUNCTION_APPLICATION()
+        algorithm
+          fn :: _ := typeRefCache(value.fn);
+        then
+          (fn, value.args, value.argNames);
+    end match;
+
+    args := mergeAppliedArgs(called_fn, args, fn, applied_args, arg_names);
+
+    if isFunctionPointer(fn) then
+      args := list(Expression.box(arg) for arg in args);
+    else
+      ty := match ty
+        case Type.TUPLE() then Type.TUPLE(list(Type.unbox(t) for t in ty.types), ty.names);
+        else Type.unbox(ty);
+      end match;
+    end if;
+
+    outExp := Expression.CALL(Call.makeTypedCall(fn, args, Call.variability(call), Call.purity(call), ty));
+  end replaceCalledFunction;
+
+  function mergeAppliedArgs
+    "Merges the arguments of a call of a functional input with the arguments of
+     the partial application that is its value."
+    input Function calledFn;
+    input list<Expression> callArgs;
+    input Function fn;
+    input list<Expression> appliedArgs;
+    input list<String> argNames;
+    output list<Expression> outArgs;
+  protected
+    UnorderedMap<String, Expression> arg_map;
+    list<Expression> args;
+  algorithm
+    arg_map := UnorderedMap.new<Expression>(stringHashDjb2, stringEq);
+
+    // Add default arguments from the slots.
+    for s in fn.slots loop
+      if isSome(s.default) then
+        UnorderedMap.add(InstNode.name(s.node), Expression.unbox(Util.getOption(s.default)), arg_map);
+      end if;
+    end for;
+
+    args := callArgs;
+    for i in calledFn.inputs loop
+      UnorderedMap.add(InstNode.name(i), Expression.unbox(listHead(args)), arg_map);
+      args := listRest(args);
+    end for;
+
+    args := appliedArgs;
+    for n in argNames loop
+      UnorderedMap.add(n, Expression.unbox(listHead(args)), arg_map);
+      args := listRest(args);
+    end for;
+
+    outArgs := list(UnorderedMap.getOrFail(InstNode.name(i), arg_map) for i in fn.inputs);
+  end mergeAppliedArgs;
 
   function applyDefaultArgs
     "Gives the slots that the caller of a functional argument doesn't know their

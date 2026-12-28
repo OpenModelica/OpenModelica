@@ -266,6 +266,36 @@ algorithm
   cls := InstNode.getClass(clsNode);
 
   ty := match cls
+    // A component of function type, i.e. a functional input parameter.
+    case _
+        guard InstNode.isComponent(instanceNode) and Class.isFunction(cls)
+      algorithm
+        // The function is normally instantiated when a call of the parameter is
+        // instantiated, but the parameter might not be called anywhere.
+        Function.instFunctionNode(clsNode, context, InstNode.info(clsNode), instanceNode);
+        fn :: _ := Function.typeNodeCache(clsNode);
+        ty := Type.FUNCTION(fn, NFType.FunctionType.FUNCTIONAL_PARAMETER);
+
+        () := match cls
+          case Class.INSTANCED_CLASS()
+            algorithm
+              cls.ty := ty;
+              InstNode.updateClass(cls, clsNode);
+            then
+              ();
+
+          case Class.EXPANDED_DERIVED()
+            algorithm
+              typeClassType(cls.baseClass, componentBinding, context, instanceNode);
+              InstNode.updateClass(Class.TYPED_DERIVED(ty, cls.baseClass, cls.restriction), clsNode);
+            then
+              ();
+
+          else ();
+        end match;
+      then
+        ty;
+
     case Class.INSTANCED_CLASS(restriction = Restriction.CONNECTOR(isExpandable = is_expandable))
       algorithm
         ty := Type.COMPLEX(InstNode.identityCell(clsNode), makeConnectorType(cls.elements, is_expandable));
@@ -287,20 +317,6 @@ algorithm
     case Class.INSTANCED_CLASS(ty = Type.COMPLEX(complexTy = ComplexType.EXTENDS_TYPE(node)))
       algorithm
         ty := typeClassType(InstNode.borrow(node), componentBinding, context, instanceNode);
-        cls.ty := ty;
-        InstNode.updateClass(cls, clsNode);
-      then
-        ty;
-
-    // A component of function type, i.e. a functional input parameter.
-    case Class.INSTANCED_CLASS(restriction = Restriction.FUNCTION())
-        guard InstNode.isComponent(instanceNode)
-      algorithm
-        // The function is normally instantiated when a call of the parameter is
-        // instantiated, but the parameter might not be called anywhere.
-        Function.instFunctionNode(clsNode, context, InstNode.info(clsNode));
-        fn :: _ := Function.typeNodeCache(clsNode);
-        ty := Type.FUNCTION(fn, NFType.FunctionType.FUNCTIONAL_PARAMETER);
         cls.ty := ty;
         InstNode.updateClass(cls, clsNode);
       then
