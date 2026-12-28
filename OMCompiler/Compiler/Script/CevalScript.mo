@@ -569,9 +569,14 @@ algorithm
         fail();
       else
         dir := System.dirname(pathToFile);
+        Config.setLanguageStandardFromMSL(System.basename(dir));
         cl := ClassLoader.loadClassFromMp(AbsynUtil.pathFirstIdent(path), System.dirname(dir), System.basename(dir), true, NONE(), encrypted);
         if (isSome(cl)) then
           pnew := Absyn.PROGRAM({Util.getOption(cl)}, Absyn.TOP());
+          if AbsynUtil.pathString(path) == "Modelica" then
+            // the name of the directory can be without the version
+            Config.setLanguageStandardFromMSL("Modelica " + getPackageVersion(path, pnew));
+          end if;
         else
           pnew := Absyn.PROGRAM({}, Absyn.TOP());
         end if;
