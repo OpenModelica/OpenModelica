@@ -1103,7 +1103,8 @@ algorithm
     algorithm
       isRedundant := ExpressionBasics.expEqual(exp1, exp2);
       if not isRedundant then
-        isGlobalKnown := allowGlobalKnown and allArgsInGlobalKnownVars({exp2}, globalKnownVarHT);
+        // The code of a known variable cannot assign to an array of scalars, simplifyComplexFunction handles the equation
+        isGlobalKnown := allowGlobalKnown and not List.any(lhs, Expression.isArray) and allArgsInGlobalKnownVars({exp2}, globalKnownVarHT);
         if isGlobalKnown then
           for expMem in lhs loop
             // create variable with bind exp
@@ -1158,7 +1159,7 @@ algorithm
     //print(ExpressionBasics.printExpStr(l) + " ?= " + ExpressionBasics.printExpStr(r) + "\n");
     if not ExpressionBasics.expEqual(l, r) then
       // Left variable in globalKnownVarHT?
-      if BaseHashSet.has(Expression.expCref(r), globalKnownVarHT) then
+      if not Expression.isArray(l) and not Expression.isArray(r) and BaseHashSet.has(Expression.expCref(r), globalKnownVarHT) then
         // create variable with bind exp
         {var} := createVarsForExp(l, {});
         var := BackendVariable.setBindExp(var, SOME(r));

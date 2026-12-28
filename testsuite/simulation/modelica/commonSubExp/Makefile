@@ -1,6 +1,7 @@
 TEST = ../../../rtest -v
 
 TESTFILES = \
+constantCallArrayOutput.mos \
 cse1.mos \
 cse2.mos \
 cse2_comSubExp.mos \
