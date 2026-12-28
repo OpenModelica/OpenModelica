@@ -2810,8 +2810,8 @@ algorithm
         (compeqns, compvars) := getStateSetCompVarEqns(inComps, marked, inEqns, inVars);
         // remove the state set equation
         compeqns := List.select(compeqns, removeStateSetEqn);
-        // the residuals are scalar, split the tuple equations
-        compeqns := List.flatten(list(splitTupleEquation(eq) for eq in compeqns));
+        // the residuals are scalar, split the tuple and array equations
+        compeqns := List.flatten(list(splitEquation(eq) for eq in compeqns));
         // remove the state candidates to geht the other vars
         hs := List.fold(crvars, BaseHashSet.add, HashSet.emptyHashSet());
         compvars := List.select1(compvars, removeStateSetStates, hs);
@@ -2935,13 +2935,14 @@ algorithm
   end for;
 end getStateSetCompVarEqns;
 
-protected function splitTupleEquation
-  "Splits (a, b) = f(x) into a = f(x)[1]; b = f(x)[2], skipping wildcards."
+protected function splitEquation
+  "Splits (a, b) = f(x) and {a, b} = f(x) into scalar equations, skipping
+   wildcards."
   input BackendDAE.Equation eqn;
   output list<BackendDAE.Equation> eqns = {};
 protected
   list<DAE.Exp> lhs, rhs;
-  DAE.Exp r;
+  DAE.Exp r, e1, e2;
 algorithm
   _ := match eqn
     case BackendDAE.COMPLEX_EQUATION(left = DAE.TUPLE(PR = lhs))
@@ -2955,12 +2956,21 @@ algorithm
         end for;
         eqns := listReverse(eqns);
       then ();
+    case BackendDAE.ARRAY_EQUATION()
+      algorithm
+        for subs in Expression.rangesToSubscripts(Expression.dimensionSizesSubscripts(eqn.dimSize)) loop
+          (e1, _) := ExpressionSimplify.simplify(Expression.applyExpSubscripts(eqn.left, subs));
+          (e2, _) := ExpressionSimplify.simplify(Expression.applyExpSubscripts(eqn.right, subs));
+          eqns := BackendDAE.EQUATION(e1, e2, eqn.source, eqn.attr) :: eqns;
+        end for;
+        eqns := listReverse(eqns);
+      then ();
     else
       algorithm
         eqns := {eqn};
       then ();
   end match;
-end splitTupleEquation;
+end splitEquation;
 
 protected function createResidualSetEquations
   input list<BackendDAE.Equation> iEqs;

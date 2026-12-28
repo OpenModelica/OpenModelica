@@ -9,6 +9,7 @@ StateSetCandidates.mos \
 MoveWithInputs.mos \
 DiscreteTupleOutput.mos \
 StateSelectAlwaysWarning.mos \
+ArrayConstraintStateSet.mos \
 TupleConstraintEquation.mos \
 TupleConstraintStateSet.mos \
 TupleAssignInIf.mos \
