@@ -52,6 +52,7 @@ import CardinalityTable = NFCardinalityTable;
 
 protected
 import Absyn;
+import Array;
 import Attributes = NFAttributes;
 import ComponentRef = NFComponentRef;
 import Dimension = NFDimension;
@@ -1037,6 +1038,12 @@ algorithm
 
     binding_exp := splitRecordCref(binding_exp);
 
+    // Structural parameters can't be determined by an initial equation.
+    if not Expression.isRecordOrRecordArray(binding_exp) and hasStructuralField(cls) then
+      binding_exp := Ceval.tryEvalExp(binding_exp, Ceval.EvalTarget.new(info, NFInstContext.BINDING));
+      binding_exp := flattenExp(binding_exp, prefix, info);
+    end if;
+
     // TODO: This will probably not work so well if the binding is an array that
     //       contains record non-literals. In that case we should probably
     //       create an equation for each non-literal in the array, and pass the
@@ -1078,6 +1085,26 @@ algorithm
     (vars, sections) := vectorizeArray(cls, ty, dims, pre, visibility, opt_binding, vars, sections, {}, deletedVars, settings);
   end if;
 end flattenComplexComponent;
+
+function hasStructuralField
+  input Class cls;
+  output Boolean res;
+algorithm
+  res := Array.any(ClassTree.getComponents(Class.classTree(cls)), isStructuralField);
+end hasStructuralField;
+
+function isStructuralField
+  input InstNode field;
+  output Boolean res;
+protected
+  Component comp = InstNode.component(field);
+algorithm
+  res := Component.variability(comp) == Variability.STRUCTURAL_PARAMETER;
+
+  if not res and Type.isRecord(Type.arrayElementType(Component.getType(comp))) then
+    res := hasStructuralField(InstNode.getClass(field));
+  end if;
+end isStructuralField;
 
 function splitRecordCref
   input Expression exp;
