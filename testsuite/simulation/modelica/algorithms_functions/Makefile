@@ -34,6 +34,7 @@ FunctionDerivativeStatementOrder.mos \
 FunctionalInputShortClass.mos \
 FunctionalInputs.mos \
 FunctionalInputDefault.mos \
+FunctionalInputPartial.mos \
 FunctionDerivativeLocalBinding.mos \
 FunctionDerivativeZeroInput.mos \
 FunctionOutputBindingOrder.mos \

@@ -4089,6 +4089,7 @@ function instPartEvalFunction
   output Expression outExp;
 protected
   ComponentRef fn_ref;
+  InstNode fn_node;
   list<Absyn.NamedArg> nargs;
   list<Expression> args;
   list<String> arg_names;
@@ -4098,6 +4099,13 @@ algorithm
 
   if not listEmpty(nargs) then
     fn_ref := Expression.toCref(outExp);
+    fn_node := ComponentRef.node(fn_ref);
+
+    // Give a functional input the same function as a call of it does.
+    if InstNode.isComponent(fn_node) and InstNode.isFunction(fn_node) then
+      Function.instFunctionRef(fn_ref, context, info);
+    end if;
+
     args := list(instExp(arg.argValue, scope, context, info) for arg in nargs);
     arg_names := list(arg.argName for arg in nargs);
     outExp := Expression.PARTIAL_FUNCTION_APPLICATION(fn_ref, args, arg_names, Type.UNKNOWN());

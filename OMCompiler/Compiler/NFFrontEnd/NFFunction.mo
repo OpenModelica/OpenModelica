@@ -91,6 +91,7 @@ import SCodeUtil;
 import IOStream;
 import ComplexType = NFComplexType;
 import InstContext = NFInstContext;
+import UnorderedMap;
 import UnorderedSet;
 import Graph;
 import FlatModelicaUtil = NFFlatModelicaUtil;
@@ -2086,6 +2087,45 @@ uniontype Function
     arg_names := listReverseInPlace(arg_names);
     outExp := Expression.PARTIAL_FUNCTION_APPLICATION(fnRef, args, arg_names, fn_ty);
   end makePartialApplicationFromSlots;
+
+  function replaceAppliedFunction
+    "Replaces the functional input in a partial application of it by its value,
+     a function reference or another partial application."
+    input output Expression exp;
+    input Expression value;
+  protected
+    ComponentRef fn_ref;
+    Function fn;
+    list<Expression> args;
+    list<String> arg_names;
+    UnorderedMap<String, Expression> arg_map;
+    list<Slot> applied_slots, free_slots;
+  algorithm
+    Expression.PARTIAL_FUNCTION_APPLICATION(args = args, argNames = arg_names) := exp;
+
+    (fn_ref, args, arg_names) := match value
+      case Expression.PARTIAL_FUNCTION_APPLICATION()
+        then (value.fn, listAppend(value.args, args), listAppend(value.argNames, arg_names));
+      else (Expression.toCref(value), args, arg_names);
+    end match;
+
+    fn :: _ := typeRefCache(fn_ref);
+    arg_map := UnorderedMap.fromLists(arg_names, args, stringHashDjb2, stringEq);
+    (applied_slots, free_slots) := List.splitOnTrue(fn.slots, function isAppliedSlot(args = arg_map));
+
+    arg_names := list(InstNode.name(s.node) for s in applied_slots);
+    args := list(UnorderedMap.getOrFail(n, arg_map) for n in arg_names);
+    fn.inputs := list(s.node for s in free_slots);
+    fn.slots := free_slots;
+    exp := Expression.PARTIAL_FUNCTION_APPLICATION(fn_ref, args, arg_names,
+      Type.FUNCTION(fn, NFType.FunctionType.FUNCTIONAL_VARIABLE));
+  end replaceAppliedFunction;
+
+  function isAppliedSlot
+    input Slot slot;
+    input UnorderedMap<String, Expression> args;
+    output Boolean applied = UnorderedMap.contains(InstNode.name(slot.node), args);
+  end isAppliedSlot;
 
   function applyDefaultArgs
     "Gives the slots that the caller of a functional argument doesn't know their
