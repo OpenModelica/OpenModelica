@@ -39,7 +39,9 @@ protected
   import Error;
   import MetaModelica.Dangerous.listReverseInPlace;
   import Connection = NFConnection;
+  import Dimension = NFDimension;
   import List;
+  import Type = NFType;
 
 public
   record CONNECTION
@@ -66,6 +68,7 @@ public
       // when collecting the connections, but if the connectors themselves
       // contain connectors that have been deleted we need to remove them here.
       if not (Connector.isDeleted(cl) or Connector.isDeleted(cr)) then
+        checkDimensions(cl, cr);
         conns := CONNECTION(cl, cr) :: conns;
       end if;
     end for;
@@ -129,6 +132,23 @@ public
   end toString;
 
 protected
+  function checkDimensions
+    "Matched components must have the same dimensions, see MLS 3.7 section 9.3."
+    input Connector lhs;
+    input Connector rhs;
+  protected
+    list<Dimension> ldims = Type.arrayDims(lhs.ty);
+    list<Dimension> rdims = Type.arrayDims(rhs.ty);
+  algorithm
+    if not List.isEqualOnTrue(ldims, rdims, Dimension.isEqual) then
+      Error.addSourceMessageAndFail(Error.CONNECTOR_ARRAY_DIFFERENT,
+        {Connector.toString(lhs), Connector.toString(rhs),
+         "[" + stringDelimitList(list(Dimension.toString(d) for d in ldims), ", ") + "]",
+         "[" + stringDelimitList(list(Dimension.toString(d) for d in rdims), ", ") + "]"},
+        Connector.getInfo(lhs));
+    end if;
+  end checkDimensions;
+
   function checkBalance
     input list<Connector> leftConnectors;
     input list<Connector> rightConnectors;

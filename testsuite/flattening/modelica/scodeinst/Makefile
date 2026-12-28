@@ -338,6 +338,8 @@ ConnectComplex1.mo \
 ConnectComplexFlow1.mo \
 ConnectDiffOrder1.mo \
 ConnectDiffOrder2.mo \
+ConnectDimensions1.mo \
+ConnectDimensions2.mo \
 ConnectExtendsBuiltin1.mo \
 ConnectExternalObject1.mo \
 ConnectInitial.mo \
