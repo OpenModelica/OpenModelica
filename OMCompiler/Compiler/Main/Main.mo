@@ -646,10 +646,14 @@ algorithm
   end match;
 end setWindowsPaths;
 
-protected function setDefaultCC "Reads the environment variable CC to change the default CC"
+protected function setDefaultCC "Reads the environment variables CC and CXX to change the default compilers"
 algorithm
   try
     System.setCCompiler(System.readEnv("CC"));
+  else
+  end try;
+  try
+    System.setCXXCompiler(System.readEnv("CXX"));
   else
   end try;
 end setDefaultCC;
