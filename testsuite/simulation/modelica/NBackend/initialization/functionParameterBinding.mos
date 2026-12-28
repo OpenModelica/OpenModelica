@@ -1,0 +1,53 @@
+// name: functionParameterBinding
+// keywords: NewBackend, parameter, external function
+// status: correct
+// teardown_command: rm -rf FunctionParameterBinding.* FunctionParameterBinding_*
+//
+// A call that is treated as impure (MLS 3.7, section 12.3) is computed at
+// initialization, for example the call of an external function without pure.
+
+loadString("
+model FunctionParameterBinding
+  function g input Real u; output Real y; external \"C\" y = fabs(u); end g;
+  impure function gi input Real u; output Real y; external \"C\" y = fabs(u); end gi;
+  pure function gp input Real u; output Real y; external \"C\" y = fabs(u); end gp;
+  function h input Real u; output Real y; algorithm y := g(u); end h;
+  parameter Real a = h(-3);
+  parameter Real b = g(-5);
+  parameter Real c = gi(-2);
+  parameter Real d[2] = {g(-i) for i in 1:2};
+  parameter Real e = h(-3) + 1;
+  parameter Real f[3] = {2*i for i in 1:3};
+  parameter Real k = pure(g(-6));
+  parameter Real l = gp(-7) + 1;
+  Real x(start = 1, fixed = true);
+equation
+  der(x) = -a*x;
+end FunctionParameterBinding;
+"); getErrorString();
+setCommandLineOptions("--newBackend"); getErrorString();
+simulate(FunctionParameterBinding); getErrorString();
+{val(a, 0.0), val(b, 0.0), val(c, 0.0), val(d[1], 0.0), val(d[2], 0.0), val(e, 0.0)};
+{val(f[1], 0.0), val(f[2], 0.0), val(f[3], 0.0)};
+{val(k, 0.0), val(l, 0.0)};
+abs(val(x, 1.0) - exp(-3)) < 1e-6;
+
+// Result:
+// true
+// ""
+// true
+// ""
+// record SimulationResult
+//     resultFile = "FunctionParameterBinding_res.mat",
+//     simulationOptions = "startTime = 0.0, stopTime = 1.0, numberOfIntervals = 500, tolerance = 1e-6, method = 'auto', fileNamePrefix = 'FunctionParameterBinding', options = '', outputFormat = 'mat', variableFilter = '.*', cflags = '', simflags = ''",
+//     messages = "LOG_SUCCESS       | info    | The initialization finished successfully without homotopy method.
+// LOG_SUCCESS       | info    | The simulation finished successfully.
+// "
+// end SimulationResult;
+// "[<interactive>:6:3-6:69:writable] Warning: Pure function 'FunctionParameterBinding.h' contains a call to impure function 'FunctionParameterBinding.g'.
+// "
+// {3.0, 5.0, 2.0, 1.0, 2.0, 4.0}
+// {2.0, 4.0, 6.0}
+// {6.0, 8.0}
+// true
+// endResult

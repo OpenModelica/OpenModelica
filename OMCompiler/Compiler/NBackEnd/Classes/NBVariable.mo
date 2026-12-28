@@ -2041,8 +2041,8 @@ function isJacobianResultVar
     protected
       Expression new_exp;
     algorithm
-      // explicitly impure calls are not evaluated during translation
-      if Expression.contains(exp, isExplicitlyImpureCall) then
+      // impure calls are not evaluated during translation
+      if Expression.contains(exp, isImpureCall) then
         b := false;
         return;
       end if;
@@ -3427,17 +3427,17 @@ protected
     Pointer.update(acc, getVarName(var) :: Pointer.access(acc));
   end getVarNameTraverse;
 
-  function isExplicitlyImpureCall
+  function isImpureCall
     input Expression exp;
     output Boolean b;
   algorithm
     b := match exp
       local
         Function fn;
-      case Expression.CALL(call = Call.TYPED_CALL(fn = fn)) then Function.isExplicitlyImpure(fn);
+      case Expression.CALL(call = Call.TYPED_CALL(fn = fn)) then Function.isImpure(fn);
       else false;
     end match;
-  end isExplicitlyImpureCall;
+  end isImpureCall;
 
   annotation(__OpenModelica_Interface="nbackend");
 end NBVariable;

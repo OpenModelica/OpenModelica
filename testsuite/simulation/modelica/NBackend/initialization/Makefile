@@ -5,6 +5,7 @@ fixedStartParameterAlias.mos \
 partialFixedArray.mos \
 startCycleJacobian.mos \
 impureParameterBinding.mos \
+functionParameterBinding.mos \
 attributeInitParameter.mos \
 whenAlgorithmArray.mos \
 whenAlgorithmPre.mos \
