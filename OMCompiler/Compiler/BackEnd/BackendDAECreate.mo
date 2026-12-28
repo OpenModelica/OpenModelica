@@ -1698,6 +1698,11 @@ algorithm
       guard topLevelInput(componentRef, varDirection, connectorType, visibility)
       then
         BackendDAE.VARIABLE();
+    // discrete input Integer is the same as input Integer
+    case DAE.DISCRETE()
+      guard topLevelInput(componentRef, varDirection, connectorType, visibility)
+      then
+        BackendDAE.VARIABLE();
     // adrpo: topLevelInput might fail!
     // case (DAE.VARIABLE(), cr, dir, flowPrefix)
     //  then

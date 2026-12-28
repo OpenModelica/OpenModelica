@@ -22,6 +22,7 @@ CvodeEventAtStart.mos \
 cseOutsideNoEvent.mos \
 DelayZeroCrossing.mos \
 DiscreteInElseBranch.mos \
+DiscreteInputPrefix.mos \
 derInWhenCondition.mos \
 ElseWhenGroups.mos \
 discreteRelations.mos \
