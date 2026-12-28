@@ -2083,7 +2083,7 @@ algorithm
   try
     SOME(Absyn.EXTENDS(elementArg = ext_mod)) :=
       InteractiveUtil.getPathedExtendsInProgram(classPath, extendsPath, program);
-    result := ValuesMake.makeCodeTypeNameStr(Dump.printExpStr(getModificationValue(ext_mod, modifierPath)));
+    result := ValuesMake.makeCodeTypeNameStr(InteractiveUtil.getModificationValueStr(ext_mod, modifierPath));
   else
     result := ValuesMake.makeCodeTypeNameStr("");
   end try;

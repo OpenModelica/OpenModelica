@@ -113,6 +113,7 @@ getDialogAnnotation.mos \
 getElementAnnotation.mos \
 getElements1.mos \
 getExtendsModifierNames.mos \
+getExtendsModifierValue.mos \
 getIconAnnotation.mos \
 getInheritedClasses1.mos \
 getInheritedClasses2.mos \
