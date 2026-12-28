@@ -635,6 +635,8 @@ pub fn xml_element(ty: LogType, stream: Stream, indent_next: bool, msg: &str, us
             '<' => out.push_str("&lt;"),
             '>' => out.push_str("&gt;"),
             '"' => out.push_str("&quot;"),
+            // A reader of XML changes a line break in an attribute to a space.
+            '\n' => out.push_str("&#10;"),
             _ => out.push(c),
         }
     }

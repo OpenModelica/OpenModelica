@@ -1,0 +1,31 @@
+// name: XmlLogLineBreaks.mos
+// keywords: simulation log xml line break
+// status: correct
+// teardown_command: rm -rf LineBreaks*
+//
+// A line break in the text of a message is written as a character reference,
+// because a reader of XML changes a line break in an attribute to a space.
+//
+
+loadString("
+model LineBreaks
+  Real x(start = 1, fixed = true);
+equation
+  der(x) = -x;
+  assert(time < 0.5, \"first line\\nsecond line\", AssertionLevel.warning);
+end LineBreaks;
+"); getErrorString();
+
+echo(false);
+r := simulate(LineBreaks, simflags = "-logFormat=xml");
+messages := r.messages;
+echo(true);
+regexBool(messages, "first line&#10;second line"); getErrorString();
+
+// Result:
+// true
+// ""
+// true
+// true
+// ""
+// endResult
