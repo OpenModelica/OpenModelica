@@ -2855,23 +2855,19 @@ pub fn history_clean(h: &mut History, time: f64) {
     }
 }
 
-/// The per-system rosters: C's `NONLINEAR_SYSTEM_DATA::numberOf{Iterations,FEval,
-/// JEval}` cumulative over the run, the iteration-variable names, and the
-/// Newton-diagnostics blob — all keyed by equation index, and all three reached
-/// only with a log stream on. A parallel `--parmodauto` run puts two threads inside
+/// The per-system rosters: the iteration-variable names and the Newton-diagnostics
+/// blob, both keyed by equation index and reached only with a log stream on. A parallel `--parmodauto` run puts two threads inside
 /// a solve at once, so one lock covers them; values sit in `Box`es, so a reference
 /// handed out stays valid while another thread inserts. Only `clear_names` /
 /// `clear_diag` drop them, and the host calls those between runs.
 struct Rosters {
     lock: AtomicU32,
-    counters: UnsafeCell<alloc::collections::BTreeMap<u32, alloc::boxed::Box<[AtomicU64; 3]>>>,
     names: UnsafeCell<alloc::collections::BTreeMap<u32, alloc::boxed::Box<[alloc::string::String]>>>,
     diag: UnsafeCell<alloc::collections::BTreeMap<u32, alloc::boxed::Box<newton_diagnostics::DiagInfo>>>,
 }
 unsafe impl Sync for Rosters {}
 static ROSTERS: Rosters = Rosters {
     lock: AtomicU32::new(0),
-    counters: UnsafeCell::new(alloc::collections::BTreeMap::new()),
     names: UnsafeCell::new(alloc::collections::BTreeMap::new()),
     diag: UnsafeCell::new(alloc::collections::BTreeMap::new()),
 };
@@ -2927,15 +2923,6 @@ fn sys_counts() -> [u64; 3] {
         flags().res_evals.load(Ordering::Relaxed),
         flags().jac_evals.load(Ordering::Relaxed),
     ]
-}
-
-fn counters_of(eq_index: u32) -> &'static [AtomicU64; 3] {
-    locked(|| {
-        let m = unsafe { &mut *ROSTERS.counters.get() };
-        let new = || alloc::boxed::Box::new([const { AtomicU64::new(0) }; 3]);
-        let b = m.entry(eq_index).or_insert_with(new);
-        unsafe { &*(&**b as *const [AtomicU64; 3]) }
-    })
 }
 
 /// `eq_index`'s iteration-variable names (C's `modelInfoGetEquation(...).vars[i]`),
@@ -2999,12 +2986,9 @@ pub fn diag_eqns(eq_index: u32) -> alloc::vec::Vec<u32> {
     diag_info(eq_index).map(|d| d.eqns.clone()).unwrap_or_default()
 }
 
-/// Empty the name roster and the iteration counters.
+/// Empty the name roster.
 pub fn clear_names() {
-    locked(|| {
-        unsafe { &mut *ROSTERS.names.get() }.clear();
-        unsafe { &mut *ROSTERS.counters.get() }.clear();
-    });
+    locked(|| unsafe { &mut *ROSTERS.names.get() }.clear());
 }
 
 /// Empty the diagnostics roster.
@@ -3046,9 +3030,8 @@ fn log_nls_enter(eq_index: u32, time: f64, x: &[f64], positive_nominal: &[f64]) 
 
 /// C's `printNonLinearFinishInfo` plus the `messageClose` that ends the block
 /// `log_nls_enter` opened.
-fn log_nls_leave(eq_index: u32, solved: bool, x: &[f64]) {
+fn log_nls_leave(eq_index: u32, solved: bool, [iters, fevals, jevals]: [u64; 3], x: &[f64]) {
     use omclog;
-    let c = counters_of(eq_index);
     omclog::info(
         omclog::NLS,
         true,
@@ -3058,24 +3041,9 @@ fn log_nls_leave(eq_index: u32, solved: bool, x: &[f64]) {
             "Solution status: FAILED"
         },
     );
-    omclog::info!(
-        omclog::NLS,
-        false,
-        " number of iterations           : {}",
-        c[0].load(Ordering::Relaxed)
-    );
-    omclog::info!(
-        omclog::NLS,
-        false,
-        " number of function evaluations : {}",
-        c[1].load(Ordering::Relaxed)
-    );
-    omclog::info!(
-        omclog::NLS,
-        false,
-        " number of jacobian evaluations : {}",
-        c[2].load(Ordering::Relaxed)
-    );
+    omclog::info!(omclog::NLS, false, " number of iterations           : {iters}",);
+    omclog::info!(omclog::NLS, false, " number of function evaluations : {fevals}",);
+    omclog::info!(omclog::NLS, false, " number of jacobian evaluations : {jevals}",);
     omclog::info(omclog::NLS, false, "solution values:");
     let names = var_names(eq_index);
     for i in 0..x.len() {
@@ -5214,11 +5182,12 @@ pub fn solve_nls(
     };
 
     if log_nls {
-        let c = counters_of(eq_index);
-        c[0].fetch_add(flags().iters.load(Ordering::Relaxed) - iter0, Ordering::Relaxed);
-        c[1].fetch_add(n_feval.get(), Ordering::Relaxed);
-        c[2].fetch_add(flags().jac_evals.load(Ordering::Relaxed) - jac0, Ordering::Relaxed);
-        log_nls_leave(eq_index, converged || strict_used, &x);
+        let counts = [
+            flags().iters.load(Ordering::Relaxed) - iter0,
+            n_feval.get(),
+            flags().jac_evals.load(Ordering::Relaxed) - jac0,
+        ];
+        log_nls_leave(eq_index, converged || strict_used, counts, &x);
     }
 
     if saved_rel_fresh != 2 {
