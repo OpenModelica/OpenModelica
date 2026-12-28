@@ -2479,6 +2479,19 @@ algorithm
   end match;
 end typeSubscript;
 
+function isIndexType
+  input Type ty;
+  output Boolean res;
+algorithm
+  res := match ty
+    case Type.REAL() then false;
+    case Type.STRING() then false;
+    case Type.CLOCK() then false;
+    case Type.COMPLEX() then false;
+    else true;
+  end match;
+end isIndexType;
+
 function checkSubscriptType
   input output Expression subscriptExp;
   input Type subscriptType;
@@ -2496,6 +2509,11 @@ algorithm
   if TypeCheck.isIncompatibleMatch(mk) then
     Error.addSourceMessage(Error.SUBSCRIPT_TYPE_MISMATCH,
       {Expression.toString(subscriptExp), Type.toString(subscriptType), Type.toString(expected_ty)}, info);
+    fail();
+  elseif Type.isUnknown(expected_ty) and not isIndexType(subscriptType) then
+    // The dimension is [:] in a function.
+    Error.addSourceMessage(Error.SUBSCRIPT_TYPE_MISMATCH,
+      {Expression.toString(subscriptExp), Type.toString(subscriptType), "Integer, Boolean or enumeration"}, info);
     fail();
   end if;
 end checkSubscriptType;

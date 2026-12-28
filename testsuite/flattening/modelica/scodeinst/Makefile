@@ -1255,6 +1255,8 @@ SubscriptTooMany1.mo \
 SubscriptTypename1.mo \
 SubscriptWrongType1.mo \
 SubscriptWrongType2.mo \
+SubscriptWrongType3.mo \
+SubscriptWrongType4.mo \
 Terminate1.mo \
 TerminateInvalid1.mo \
 TerminateInvalid2.mo \
