@@ -235,12 +235,19 @@ public
           Subscript sub;
           list<list<Subscript>> subs_lst;
           list<Integer> slice = {}, dim_sizes, values;
+          Integer index;
 
         // no subscripts -> create full index list
         case {} then subscriptedIndices(start, length, {});
 
         // all subscripts are whole -> create full index list
         case _ guard(List.all(subs, Subscript.isWhole)) then subscriptedIndices(start, length, {});
+
+        // one element
+        case {sub as Subscript.INDEX()} algorithm
+          index := Subscript.toInteger(sub);
+          true := index >= 1 and index <= length;
+        then {start + index - 1};
 
         // only one subscript -> apply simple rule
         case {sub} algorithm
