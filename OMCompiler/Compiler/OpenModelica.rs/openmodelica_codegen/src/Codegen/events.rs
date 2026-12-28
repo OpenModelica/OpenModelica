@@ -162,28 +162,21 @@ fn subst_iterator_in(
             optionExpisASUB: Some((iterator, i, j)),
         } = &*e
             && relation_index
-            && is_name(iterator, &name)
         {
+            let iterator = subst_iterator(iterator, &name, &value)?;
             return Ok((
                 metamodelica::Ref::new(DAE::Exp::RELATION {
                     exp1: exp1.clone(),
                     operator: operator.clone(),
                     exp2: exp2.clone(),
                     index: *index,
-                    optionExpisASUB: Some((value.clone(), *i, *j)),
+                    optionExpisASUB: Some((iterator, *i, *j)),
                 }),
                 acc,
             ));
         }
-        if let DAE::Exp::CREF { componentRef, .. } = &*e {
-            if let DAE::ComponentRef::CREF_IDENT {
-                ident, subscriptLst, ..
-            } = &**componentRef
-            {
-                if subscriptLst.is_empty() && ident.as_str() == name {
-                    return Ok((value.clone(), acc));
-                }
-            }
+        if is_name(&e, &name) {
+            return Ok((value.clone(), acc));
         }
         Ok((e, acc))
     };
