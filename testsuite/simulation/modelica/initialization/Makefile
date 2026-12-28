@@ -5,6 +5,7 @@ array_algorithm.mos \
 boundParameterExpUnfixed.mos \
 bug_2207.mos \
 FixedStartParameterAlias.mos \
+IntegerRedundantStart.mos \
 bug_2263.mos \
 bug_2504.mos \
 bug_2566.mos \

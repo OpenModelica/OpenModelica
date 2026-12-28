@@ -1264,11 +1264,12 @@ algorithm
     nVars := BackendVariable.varsSize(outEqSystem.orderedVars);
     // take original size here so that we can freely add the initial equations later
     nEqns := BackendEquation.equationArraySize(inEqSystem.orderedEqs);
-    (eqn_to_var, var_to_eqn, _, _, _) := Matching.RegularMatching(mT, nEqns, nVars);
+    (eqn_to_var, var_to_eqn, _, _, _) := Matching.RegularMatching(withoutRealEquationsForDiscreteVars(mT, outEqSystem, scal_to_arr), nEqns, nVars);
 
     // 5. add initial equations and continue matching
     outEqSystem.orderedEqs := BackendEquation.addList(init_eqns, outEqSystem.orderedEqs);
     (outEqSystem, m, mT, _, scal_to_arr) := BackendDAEUtil.getAdjacencyMatrixScalar(outEqSystem, BackendDAE.SOLVABLE(), SOME(funcs), true);
+    (eqn_to_var, var_to_eqn, _, _, _) := Matching.ContinueMatching(withoutRealEquationsForDiscreteVars(mT, outEqSystem, scal_to_arr), nEqns, nVars, eqn_to_var, var_to_eqn);
     (eqn_to_var, var_to_eqn, _, _, _) := Matching.ContinueMatching(mT, nEqns, nVars, eqn_to_var, var_to_eqn);
 
     unfixedVars   := list(i for i guard(var_to_eqn[i] < 0) in 1:arrayLength(var_to_eqn));
@@ -1329,6 +1330,37 @@ algorithm
     outEqSystem := inEqSystem;
   end if;
 end balanceInitialSystem;
+
+protected function withoutRealEquationsForDiscreteVars
+  "An equation of type Real gives a rounded value for a variable of type Integer,
+  Boolean or enumeration. Such an equation should be the redundant one."
+  input BackendDAE.AdjacencyMatrixT mT "variable -> rows";
+  input BackendDAE.EqSystem syst;
+  input array<Integer> scal_to_arr;
+  output BackendDAE.AdjacencyMatrixT outMT = arrayCopy(mT);
+protected
+  BackendDAE.Var var;
+algorithm
+  for i in 1:BackendVariable.varsSize(syst.orderedVars) loop
+    var := BackendVariable.getVarAt(syst.orderedVars, i);
+    if Types.isDiscreteType(var.varType) then
+      outMT[i] := list(row for row guard not isRealEquation(BackendEquation.get(syst.orderedEqs, scal_to_arr[intAbs(row)])) in mT[i]);
+    end if;
+  end for;
+end withoutRealEquationsForDiscreteVars;
+
+protected function isRealEquation
+  input BackendDAE.Equation eqn;
+  output Boolean isReal;
+algorithm
+  isReal := match eqn
+    case BackendDAE.EQUATION() then Types.isRealOrSubTypeReal(Expression.typeof(eqn.exp));
+    case BackendDAE.RESIDUAL_EQUATION() then Types.isRealOrSubTypeReal(Expression.typeof(eqn.exp));
+    case BackendDAE.SOLVED_EQUATION() then Types.isRealOrSubTypeReal(Expression.typeof(eqn.exp));
+    case BackendDAE.ARRAY_EQUATION() then Types.isRealOrSubTypeReal(Types.arrayElementType(Expression.typeof(eqn.left)));
+    else false;
+  end match;
+end isRealEquation;
 
 protected function moveRedundancyToSingleRowEquations
   "An unmatched row of an equation with several rows cannot be removed alone:
