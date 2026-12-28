@@ -2509,6 +2509,7 @@ algorithm
       case Restriction.CONNECTOR() then ();
       case Restriction.ENUMERATION() then ();
       case Restriction.EXTERNAL_OBJECT() then ();
+      case Restriction.FUNCTION() then ();
       case Restriction.RECORD() then ();
       case Restriction.TYPE() then ();
       else
