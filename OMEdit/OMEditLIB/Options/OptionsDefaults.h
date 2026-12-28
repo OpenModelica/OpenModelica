@@ -50,7 +50,7 @@ namespace OptionsDefaults
     bool preserveUserCustomizations = true;
   #ifdef Q_OS_WIN32
     QString terminalCommand = "cmd.exe";
-  #elif defined(Q_OS_MAC)
+  #elif defined(Q_OS_MACOS)
     QString terminalCommand =  "";
   #else
     QString terminalCommand = "x-terminal-emulator";

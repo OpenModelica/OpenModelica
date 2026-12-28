@@ -1052,7 +1052,7 @@ void PlainTextEdit::lineNumberAreaPaintEvent(QPaintEvent *event)
          * So I use QStyle::PE_IndicatorArrowDown and QStyle::PE_IndicatorArrowRight
          * Perhaps this is fixed in newer Qt versions. We will see when we use Qt 5 for MAC.
          */
-#ifndef Q_OS_MAC
+#ifndef Q_OS_MACOS
         if (expanded) {
           styleOptionViewItem.state |= QStyle::State_Open;
         }
