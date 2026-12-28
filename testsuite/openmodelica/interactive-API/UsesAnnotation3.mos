@@ -1,0 +1,54 @@
+// name:     UsesAnnotation3
+// keywords: loadFile uses version
+// status:   correct
+// teardown_command: rm -rf UsesAnnotation3Lib UsesAnnotation3User.mo
+//
+// A missing package of a uses-annotation is an error, and another version of
+// a package is reported.
+
+mkdir("UsesAnnotation3Lib");
+writeFile("UsesAnnotation3Lib/LibA 2.0.0.mo", "package LibA
+  annotation(version = \"2.0.0\");
+end LibA;
+");
+writeFile("UsesAnnotation3Lib/LibB 1.1.0.mo", "package LibB
+  annotation(version = \"1.1.0\", conversion(noneFromVersion = \"1.0.0\"));
+end LibB;
+");
+writeFile("UsesAnnotation3User.mo", "package UsesAnnotation3User
+  model M
+    Real x = time;
+  end M;
+  annotation(uses(LibA(version = \"1.0.0\"), LibB(version = \"1.0.0\"), LibC(version = \"1.0.0\")));
+end UsesAnnotation3User;
+");
+setModelicaPath(cd() + "/UsesAnnotation3Lib"); getErrorString();
+loadFile("UsesAnnotation3User.mo");
+echo(false);
+msg := stringReplace(stringReplace(getErrorString(), cd(), "DIR"), "DIR:", "");
+echo(true);
+print(msg);
+getClassNames();
+checkModel(UsesAnnotation3User.M); getErrorString();
+
+// Result:
+// true
+// true
+// true
+// true
+// true
+// ""
+// true
+// true
+// Notification: Automatically loaded package LibA 2.0.0 due to uses annotation from UsesAnnotation3User.
+// Warning: Requested package LibA of version 1.0.0, but this package was already loaded with version 2.0.0. There are no conversion annotations and 1.0.0 is older than 2.0.0, so the libraries are probably incompatible.
+// Notification: Automatically loaded package LibB 1.1.0 due to uses annotation from UsesAnnotation3User.
+// Notification: UsesAnnotation3User requested package LibB of version 1.0.0. LibB 1.1.0 is used instead which states that it is fully compatible without conversion script needed.
+// Error: The package LibC (1.0.0) that UsesAnnotation3User uses could not be loaded using OPENMODELICALIBRARY (MODELICAPATH in the language specification) DIR/UsesAnnotation3Lib.
+//
+// {LibB, LibA, UsesAnnotation3User}
+// "Check of UsesAnnotation3User.M completed successfully.
+// The model is globally balanced with 1 equation(s) and variable(s).
+// 1 of these are trivial equation(s)."
+// ""
+// endResult

@@ -1014,8 +1014,8 @@ public constant ErrorTypes.Message OVERCONSTRAINED_OPERATOR_SIZE_ZERO_RETURN_FAL
   "Returning false from overconstrained operator applied to array components having size zero: %s.");
 public constant ErrorTypes.Message CLASS_NOT_FOUND = ErrorTypes.MESSAGE(555, ErrorTypes.SCRIPTING(), ErrorTypes.WARNING(),
   "Class %s not found inside class %s.");
-public constant ErrorTypes.Message NOTIFY_LOAD_MODEL_FAILED = ErrorTypes.MESSAGE(556, ErrorTypes.SCRIPTING(), ErrorTypes.NOTIFICATION(),
-  "Skipped loading package %s (%s) using OPENMODELICALIBRARY (MODELICAPATH in the language specification) %s (uses-annotation may be wrong).");
+public constant ErrorTypes.Message USED_PACKAGE_NOT_LOADED = ErrorTypes.MESSAGE(556, ErrorTypes.SCRIPTING(), ErrorTypes.ERROR(),
+  "The package %s (%s) that %s uses could not be loaded using OPENMODELICALIBRARY (MODELICAPATH in the language specification) %s.");
 public constant ErrorTypes.Message ROOT_USER_INTERACTIVE = ErrorTypes.MESSAGE(557, ErrorTypes.SCRIPTING(), ErrorTypes.ERROR(),
   "You are trying to run OpenModelica as a server using the root user.\nThis is a very bad idea:\n* The socket interface does not authenticate the user.\n* OpenModelica allows execution of arbitrary commands.");
 public constant ErrorTypes.Message USES_MISSING_VERSION = ErrorTypes.MESSAGE(558, ErrorTypes.SCRIPTING(), ErrorTypes.WARNING(),

@@ -72,6 +72,8 @@ list(Uses130);
 // true
 // "Notification: UsesOld uses convlib 1.0.0, which is not available, but convlib 2.1.0 has a conversion from it. Use convertPackageToLibrary(UsesOld, convlib, \"2.1.0\") to convert UsesOld.
 // Notification: Automatically loaded package convlib 2.1.0 due to uses annotation from UsesOld.
+// [openmodelica/conversion/libs/convlib 2.1.0/package.mo:11:51-11:112:writable] Warning: Conversion-annotation contains unknown element: change.
+// Warning: UsesOld requested package convlib of version 1.0.0. convlib 2.1.0 is used instead which states that it is only compatible with a conversion script. Use convertPackageToLibrary(UsesOld, convlib, \"2.1.0\") to run the conversion script or proceed with potential issues as a result.
 // "
 // true
 // "[openmodelica/conversion/libs/convlib 2.1.0/package.mo:11:51-11:112:writable] Warning: Conversion-annotation contains unknown element: change.

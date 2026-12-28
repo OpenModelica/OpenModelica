@@ -13,6 +13,7 @@ simulate(ThermoPower.Examples.CISE.CISESim120501); getErrorString();
 // Result:
 // true
 // "Notification: Automatically loaded package Complex 4.1.0 due to uses annotation from Modelica.
+// Notification: Modelica requested package Complex of version 3.2.1. Complex 4.1.0 is used instead which states that it is fully compatible without conversion script needed.
 // "
 // true
 // ""
