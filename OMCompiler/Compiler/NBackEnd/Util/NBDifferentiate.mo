@@ -1062,12 +1062,16 @@ public
     end match;
 
     // Debug entry summary
-    dbg("[dCREF] exp=" + Expression.toString(exp)
-        + " | diffType=" + DifferentiationArguments.diffTypeStr(diffArguments.diffType)
-        + " | scalarized=" + boolString(diffArguments.scalarized)
-        + " | collectAdjoints=" + boolString(diffArguments.collectAdjoints));
+    if Flags.isSet(Flags.DEBUG_ADJOINT) then
+      dbg("[dCREF] exp=" + Expression.toString(exp)
+          + " | diffType=" + DifferentiationArguments.diffTypeStr(diffArguments.diffType)
+          + " | scalarized=" + boolString(diffArguments.scalarized)
+          + " | collectAdjoints=" + boolString(diffArguments.collectAdjoints));
+    end if;
     if isSome(diffArguments.adjoint_map) then
-      dbg("[dCREF] current_grad=" + Expression.toString(diffArguments.current_grad));
+      if Flags.isSet(Flags.DEBUG_ADJOINT) then
+        dbg("[dCREF] current_grad=" + Expression.toString(diffArguments.current_grad));
+      end if;
     end if;
 
     (exp, diffArguments) := match (exp, diffArguments.diffType, diffArguments.diff_map)
@@ -1290,9 +1294,11 @@ public
       algorithm
         strippedCref := ComponentRef.stripSubscriptsAll(exp.cref);
         expCrefSubscripts := ComponentRef.subscriptsAllFlat(exp.cref);
-        dbg("[dCREF:JAC] cref=" + ComponentRef.toString(exp.cref)
-            + " | stripped=" + ComponentRef.toString(strippedCref)
-            + " | subs=" + Subscript.toStringList(expCrefSubscripts));
+        if Flags.isSet(Flags.DEBUG_ADJOINT) then
+          dbg("[dCREF:JAC] cref=" + ComponentRef.toString(exp.cref)
+              + " | stripped=" + ComponentRef.toString(strippedCref)
+              + " | subs=" + Subscript.toStringList(expCrefSubscripts));
+        end if;
         if Type.isRecord(exp.ty) and isMixedRecordDerivative(strippedCref, diff_map) then
           (res, diffArguments) := differentiateRecordCref(exp, diffArguments);
         elseif UnorderedMap.contains(exp.cref, diff_map) then
@@ -1300,7 +1306,9 @@ public
           // use it directly rather than falling through to the base-cref template,
           // which may belong to an unrelated element sharing the same base cref.
           derCref := UnorderedMap.getOrFail(exp.cref, diff_map);
-          dbg("[dCREF:JAC] exact match -> " + ComponentRef.toString(derCref));
+          if Flags.isSet(Flags.DEBUG_ADJOINT) then
+            dbg("[dCREF:JAC] exact match -> " + ComponentRef.toString(derCref));
+          end if;
           res := Expression.fromCref(derCref);
           if diffArguments.collectAdjoints then
             // Accumulate into the derivative (pDER/SEED) cref's own adjoint slot, not
@@ -1314,12 +1322,16 @@ public
         elseif UnorderedMap.contains(strippedCref, diff_map) then
           // get the derivative and reapply subscripts
           derCref := UnorderedMap.getOrFail(strippedCref, diff_map);
-          dbg("[dCREF:JAC] mapped -> " + ComponentRef.toString(derCref));
+          if Flags.isSet(Flags.DEBUG_ADJOINT) then
+            dbg("[dCREF:JAC] mapped -> " + ComponentRef.toString(derCref));
+          end if;
           // Strip subscripts from derCref before copying: diff_map[base] may store a
           // subscripted element seed (partial-slice NLS iter vars). Stripping ensures
           // exp.cref subscripts (including iterators) merge onto an unsubscripted template.
           res     := Expression.fromCref(ComponentRef.copySubscripts(exp.cref, ComponentRef.stripSubscriptsAll(derCref)));
-          dbg("[dCREF:JAC] get variable for derivative cref: " + NBVariable.pointerToString(NBVariable.getVarPointer(derCref, sourceInfo())));
+          if Flags.isSet(Flags.DEBUG_ADJOINT) then
+            dbg("[dCREF:JAC] get variable for derivative cref: " + NBVariable.pointerToString(NBVariable.getVarPointer(derCref, sourceInfo())));
+          end if;
           if diffArguments.collectAdjoints then // if derCref is on the rhs then collect adjoint (collectAdjoints is false when differentiating lhs)
             adjointKey := ComponentRef.copySubscripts(exp.cref, ComponentRef.stripSubscriptsAll(derCref));
             if not UnorderedMap.contains(adjointKey, Util.getOption(diffArguments.adjoint_map)) then
@@ -1327,7 +1339,9 @@ public
             end if;
             UnorderedMap.tryAddUpdate(adjointKey, function updateAdjointList(current_grad = diffArguments.current_grad), Util.getOption(diffArguments.adjoint_map));
           else
-            dbg("[dCREF:JAC] collectAdjoints=false, skip append");
+            if Flags.isSet(Flags.DEBUG_ADJOINT) then
+              dbg("[dCREF:JAC] collectAdjoints=false, skip append");
+            end if;
           end if;
         else
           // a cref with a set/array-valued subscript whose individual scalar elements
