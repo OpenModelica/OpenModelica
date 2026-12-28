@@ -1,0 +1,48 @@
+// name:     ReinitArraySlice
+// keywords: reinit array slice
+// status:   correct
+// teardown_command: rm -rf ReinitArraySlice_* ReinitArraySlice ReinitArraySlice.exe ReinitArraySlice.c ReinitArraySlice.o ReinitArraySlice.makefile ReinitArraySlice.libs ReinitArraySlice.log output.log
+//
+// reinit of an array and of a part of it, MLS 3.7 section 8.3.6.
+
+loadString("
+model ReinitArraySlice
+  Real x[3](start = {1, 1, 1}, each fixed = true);
+  Real z[2, 3](each start = 1, each fixed = true);
+  Real w[1, 2](each start = 0, each fixed = true);
+equation
+  der(x) = zeros(3);
+  der(z) = zeros(2, 3);
+  der(w) = fill(1, 1, 2);
+  when time > 0.5 then
+    reinit(x, {2, 3, 4});
+    reinit(z[2, :], pre(x) + {1, 2, 3});
+  end when;
+  for i in 1:2 loop
+    when time > 0.5*i then
+      reinit(w[:, i], fill(10*i, 1));
+    end when;
+  end for;
+end ReinitArraySlice;
+"); getErrorString();
+
+simulate(ReinitArraySlice, stopTime = 1.5); getErrorString();
+{val(x[1], 1.5), val(x[2], 1.5), val(x[3], 1.5)};
+{val(z[1, 1], 1.5), val(z[2, 1], 1.5), val(z[2, 2], 1.5), val(z[2, 3], 1.5)};
+{val(w[1, 1], 1.5), val(w[1, 2], 1.5)};
+
+// Result:
+// true
+// ""
+// record SimulationResult
+//     resultFile = "ReinitArraySlice_res.mat",
+//     simulationOptions = "startTime = 0.0, stopTime = 1.5, numberOfIntervals = 500, tolerance = 1e-6, method = 'auto', fileNamePrefix = 'ReinitArraySlice', options = '', outputFormat = 'mat', variableFilter = '.*', cflags = '', simflags = ''",
+//     messages = "LOG_SUCCESS       | info    | The initialization finished successfully without homotopy method.
+// LOG_SUCCESS       | info    | The simulation finished successfully.
+// "
+// end SimulationResult;
+// ""
+// {2.0, 3.0, 4.0}
+// {1.0, 2.0, 3.0, 4.0}
+// {11.0, 20.5}
+// endResult

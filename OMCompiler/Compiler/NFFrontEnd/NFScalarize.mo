@@ -376,6 +376,19 @@ algorithm
 
     case Equation.CONNECT() then equations;
 
+    case Equation.REINIT() guard Type.isArray(Expression.typeOf(eq.cref))
+      algorithm
+        lhs_iter := ExpressionIterator.fromExp(eq.cref);
+        rhs_iter := ExpressionIterator.fromExp(eq.reinitExp);
+
+        while ExpressionIterator.hasNext(lhs_iter) loop
+          (lhs_iter, lhs) := ExpressionIterator.next(lhs_iter);
+          (rhs_iter, rhs) := ExpressionIterator.next(rhs_iter);
+          equations := Equation.REINIT(lhs, rhs, eq.scope, eq.source) :: equations;
+        end while;
+      then
+        equations;
+
     case Equation.IF()
       then scalarizeIfEquation(eq.branches, eq.scope, eq.source, equations);
 

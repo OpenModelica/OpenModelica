@@ -42,6 +42,7 @@ noEventIfType.mos \
 noEventNotRespected.mos \
 Reinit.mos \
 ReductionEvents.mos \
+ReinitArraySlice.mos \
 RelationEqualOperands.mos \
 sample1.mos \
 sample2.mos \

@@ -20,7 +20,9 @@ end ReinitArray;
 //   Real x[3](start = 3.3);
 // equation
 //   when time > 0.1 then
-//     reinit(x, {0.0, 0.0, 0.0});
+//     reinit(x[1], 0.0);
+//     reinit(x[2], 0.0);
+//     reinit(x[3], 0.0);
 //   end when;
 //   der(x[1]) = -x[1];
 //   der(x[2]) = x[2];
