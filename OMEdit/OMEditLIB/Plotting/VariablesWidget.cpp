@@ -2005,7 +2005,7 @@ void VariablesWidget::reSimulate(SimulationOptions simulationOptions, VariablesT
   simulationOptions.setReSimulate(true);
   if (pVariablesTreeItem) {
     MainWindow::instance()->getSimulationDialog()->removeInteractiveSimulation(simulationOptions.isInteractiveSimulation(), pVariablesTreeItem->getFileName(), false);
-    writeOverrideFile(pVariablesTreeItem, &simulationOptions);
+    writeOverrideFile(pVariablesTreeItem, &simulationOptions, showSetup);
   }
 
   if (showSetup) {
@@ -2016,13 +2016,39 @@ void VariablesWidget::reSimulate(SimulationOptions simulationOptions, VariablesT
 }
 
 /*!
+ * \brief VariablesWidget::unusedOverrideFile
+ * Returns the name of an -overrideFile that no other result of the model uses.
+ * \param pVariablesTreeItem
+ * \param simulationOptions
+ * \param showSetup - the user can give the new result another name, then the current one stays.
+ * \return
+ */
+QString VariablesWidget::unusedOverrideFile(VariablesTreeItem *pVariablesTreeItem, const SimulationOptions &simulationOptions, bool showSetup)
+{
+  QStringList usedFiles;
+  foreach (VariablesTreeItem *pResultItem, mpVariablesTreeModel->getRootVariablesTreeItem()->mChildren) {
+    if (showSetup || pResultItem != pVariablesTreeItem) {
+      QStringList simulationFlags = pResultItem->getSimulationOptions().getSimulationFlags();
+      usedFiles.append(takeOverrideFile(&simulationFlags));
+    }
+  }
+  const QString prefix = QString("%1/%2_override").arg(simulationOptions.getWorkingDirectory(), simulationOptions.getOutputFileName());
+  QString fileName = prefix + ".txt";
+  for (int i = 2; usedFiles.contains(fileName); i++) {
+    fileName = QString("%1%2.txt").arg(prefix).arg(i);
+  }
+  return fileName;
+}
+
+/*!
  * \brief VariablesWidget::writeOverrideFile
- * Writes the changed values and those of the previous -overrideFile to model_override.txt,
+ * Writes the changed values and those of the previous -overrideFile to a file of this result,
  * and replaces the -overrideFile flag of the simulation options with it.
  * \param pVariablesTreeItem
  * \param pSimulationOptions
+ * \param showSetup
  */
-void VariablesWidget::writeOverrideFile(VariablesTreeItem *pVariablesTreeItem, SimulationOptions *pSimulationOptions)
+void VariablesWidget::writeOverrideFile(VariablesTreeItem *pVariablesTreeItem, SimulationOptions *pSimulationOptions, bool showSetup)
 {
   QStringList simulationFlags = pSimulationOptions->getSimulationFlags();
   QMap<QString, QString> overrides = readOverrideFile(takeOverrideFile(&simulationFlags));
@@ -2030,7 +2056,7 @@ void VariablesWidget::writeOverrideFile(VariablesTreeItem *pVariablesTreeItem, S
   if (overrides.isEmpty()) {
     return;
   }
-  QFile overrideFile(QString("%1/%2_override.txt").arg(pSimulationOptions->getWorkingDirectory(), pSimulationOptions->getOutputFileName()));
+  QFile overrideFile(unusedOverrideFile(pVariablesTreeItem, *pSimulationOptions, showSetup));
   if (!overrideFile.open(QIODevice::WriteOnly | QIODevice::Truncate)) {
     MessagesWidget::instance()->addGUIMessage(MessageItem(MessageItem::Modelica, GUIMessages::getMessage(GUIMessages::ERROR_OPENING_FILE).arg(overrideFile.fileName())
                                                           .arg(overrideFile.errorString()), Helper::scriptingKind, Helper::errorLevel));
