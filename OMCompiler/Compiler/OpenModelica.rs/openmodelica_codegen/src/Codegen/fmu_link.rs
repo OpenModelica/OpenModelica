@@ -196,7 +196,7 @@ pub(super) fn link(fmu: &Fmu, host: bool) -> Result<(), String> {
                 args.extend(
                     dirs.iter()
                         .cloned()
-                        .chain(super::link::linux_library_dirs())
+                        .chain(super::link::elf_library_dirs())
                         .map(|d| format!("-L{d}")),
                 );
             }
@@ -500,7 +500,7 @@ fn is_shared(file: &str) -> bool {
 /// with `system`.
 fn copy_dependencies(binary: &str, dirs: &[String], system: bool) -> Result<(), String> {
     #[cfg(not(target_arch = "wasm32"))]
-    let system_dirs = super::link::linux_library_dirs();
+    let system_dirs = super::link::elf_library_dirs();
     #[cfg(target_arch = "wasm32")]
     let system_dirs: Vec<String> = Vec::new();
     let dirs: Vec<&String> = match system {
@@ -635,14 +635,20 @@ fn run_lld(lld: &str, args: &[String]) -> Result<Run, String> {
         .args(args)
         .output()
         .map_err(|e| format!("{lld}: {e}"))?;
-    Ok(Run {
-        ok: run.status.success(),
-        output: format!(
-            "{}{}",
-            String::from_utf8_lossy(&run.stdout),
-            String::from_utf8_lossy(&run.stderr)
-        ),
-    })
+    let ok = run.status.success();
+    let mut output = format!(
+        "{}{}",
+        String::from_utf8_lossy(&run.stdout),
+        String::from_utf8_lossy(&run.stderr)
+    );
+    // The lld of FreeBSD's base system links only ELF and says nothing else.
+    if !ok && output.trim().is_empty() {
+        output = format!(
+            "{lld} cannot link for this platform: {}",
+            args[..args.len().min(2)].join(" ")
+        );
+    }
+    Ok(Run { ok, output })
 }
 
 #[cfg(not(target_arch = "wasm32"))]

@@ -139,10 +139,10 @@ endif()
 # ---------------------------------------------------------------------------
 # Cross-compile the omc *artifacts* (cdylib + launcher + GUI clients) for
 # RUST_OMC_TARGET; the build tools stay on/for the host. Empty = native build.
-# Two families are wired, each with the cargo wrapper that can link for it:
-# *-windows-msvc through cargo-xwin (clang-cl + a cached MSVC CRT/SDK) and
-# *-apple-darwin through cargo-zigbuild + RUST_OMC_MACOS_SDK. The artifacts land
-# in target/<triple>/<profile>/ under that platform's file names.
+# *-windows-msvc goes through cargo-xwin (clang-cl + a cached MSVC CRT/SDK) and
+# *-apple-darwin through cargo-zigbuild + RUST_OMC_MACOS_SDK; *-linux-gnu and
+# *-freebsd need only omc_cargo_cross_env. The artifacts land in
+# target/<triple>/<profile>/ under that platform's file names.
 set(RUST_OMC_TARGET "" CACHE STRING
     "Rust target triple to cross-compile the omc artifacts for (e.g. x86_64-pc-windows-msvc, aarch64-apple-darwin). Empty = native host build.")
 if(RUST_OMC_TARGET)
@@ -152,11 +152,11 @@ if(RUST_OMC_TARGET)
   elseif(RUST_OMC_TARGET MATCHES "apple-darwin$")
     set(RUST_OMC_EXE_SUFFIX "")
     set(RUST_OMC_CDYLIB_NAME "libOpenModelicaCompiler.dylib")
-  elseif(RUST_OMC_TARGET MATCHES "linux-gnu$")
+  elseif(RUST_OMC_TARGET MATCHES "(linux-gnu|freebsd)$")
     set(RUST_OMC_EXE_SUFFIX "")
     set(RUST_OMC_CDYLIB_NAME "libOpenModelicaCompiler.so")
   else()
-    message(FATAL_ERROR "RUST_OMC_TARGET=${RUST_OMC_TARGET} is unsupported; only *-windows-msvc (cargo-xwin), *-apple-darwin (cargo-zigbuild) and *-linux-gnu (the distribution's GNU cross toolchain) triples are wired.")
+    message(FATAL_ERROR "RUST_OMC_TARGET=${RUST_OMC_TARGET} is unsupported; only *-windows-msvc (cargo-xwin), *-apple-darwin (cargo-zigbuild), *-linux-gnu (the distribution's GNU cross toolchain) and *-freebsd (freebsd-toolchain.cmake) triples are wired.")
   endif()
   # The dev profile selects the cranelift rustc backend, which has no backend for
   # these targets; a cross build must use release (LLVM backend).
@@ -1079,20 +1079,9 @@ elseif(RUST_OMC_TARGET MATCHES "apple-darwin$")
   endif()
   set(CARGO_BUILD_ARTIFACT ${CARGO_ENV} SDKROOT=${_rust_omc_sdkroot}
       ${CARGO_EXECUTABLE} zigbuild --target ${RUST_OMC_TARGET} --target-dir ${RUST_TARGET_DIR})
-elseif(RUST_OMC_TARGET MATCHES "linux-gnu$")
-  # Another Linux architecture needs no cargo wrapper at all -- rustc links it
-  # with the distribution's GNU cross gcc, which is also what the C/C++ half of
-  # the build uses (linux-cross-toolchain.cmake). Only the linker has to be named:
-  # cargo would otherwise invoke the host `cc`.
-  string(TOUPPER ${RUST_OMC_TARGET} _rust_omc_target_env)
-  string(REPLACE "-" "_" _rust_omc_target_env ${_rust_omc_target_env})
-  # pkg-config has to be told this is a cross build and pointed at the target's
-  # multiarch .pc files, or a -sys crate (openssl-sys, via curl) either refuses to
-  # run at all or answers with the host's libraries.
-  set(CARGO_BUILD_ARTIFACT ${CARGO_ENV}
-      CARGO_TARGET_${_rust_omc_target_env}_LINKER=${CMAKE_C_COMPILER}
-      PKG_CONFIG_ALLOW_CROSS=1
-      PKG_CONFIG_LIBDIR=/usr/lib/${CMAKE_LIBRARY_ARCHITECTURE}/pkgconfig:/usr/share/pkgconfig
+elseif(RUST_OMC_TARGET MATCHES "(linux-gnu|freebsd)$")
+  omc_cargo_cross_env(_rust_omc_cross_env)
+  set(CARGO_BUILD_ARTIFACT ${CARGO_ENV} ${_rust_omc_cross_env}
       ${CARGO_EXECUTABLE} build --target ${RUST_OMC_TARGET} --target-dir ${RUST_TARGET_DIR})
 else()
   set(CARGO_BUILD_ARTIFACT ${CARGO_BUILD})

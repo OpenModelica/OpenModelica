@@ -2291,7 +2291,7 @@ algorithm
         end matchcontinue;
         str := ProgramUtil.getFullPathFromUri(program, str, false);
         resourcesStr := ProgramUtil.getFullPathFromUri(program, "modelica://" + AbsynUtil.pathFirstIdent(path) + "/Resources", false);
-        isLinux := stringEq("linux",Autoconf.os);
+        isLinux := Autoconf.os == "linux" or Autoconf.os == "freebsd";
         target := Flags.getConfigString(Flags.TARGET);
         // please, take care about ordering these libraries, the most specific should have the highest priority
         libs2 := getLinkerLibraryPaths(str, path, inLibs);

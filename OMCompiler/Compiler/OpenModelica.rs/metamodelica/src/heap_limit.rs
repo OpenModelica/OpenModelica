@@ -487,7 +487,30 @@ fn footprint() -> (usize, usize) {
     }
 }
 
-#[cfg(not(any(target_os = "linux", target_os = "macos", windows)))]
+#[cfg(target_os = "freebsd")]
+fn footprint() -> (usize, usize) {
+    let mut info: libc::kinfo_proc = unsafe { std::mem::zeroed() };
+    let mut size = size_of::<libc::kinfo_proc>();
+    let pid = unsafe { libc::getpid() };
+    let mib = [libc::CTL_KERN, libc::KERN_PROC, libc::KERN_PROC_PID, pid];
+    let rc = unsafe {
+        libc::sysctl(
+            mib.as_ptr(),
+            mib.len() as _,
+            (&raw mut info).cast(),
+            &mut size,
+            std::ptr::null(),
+            0,
+        )
+    };
+    if rc != 0 {
+        return (0, 0);
+    }
+    let page = unsafe { libc::sysconf(libc::_SC_PAGESIZE) } as usize;
+    ((info.ki_rssize as usize).saturating_mul(page), info.ki_size as usize)
+}
+
+#[cfg(not(any(target_os = "linux", target_os = "macos", target_os = "freebsd", windows)))]
 fn footprint() -> (usize, usize) {
     (0, 0)
 }

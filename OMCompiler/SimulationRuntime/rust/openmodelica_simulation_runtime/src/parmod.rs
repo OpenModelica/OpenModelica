@@ -46,13 +46,18 @@ pub fn physical_cores() -> usize {
     cores.len()
 }
 
-#[cfg(target_os = "macos")]
+#[cfg(any(target_os = "macos", target_os = "freebsd"))]
 pub fn physical_cores() -> usize {
+    let name = if cfg!(target_os = "macos") {
+        c"hw.physicalcpu"
+    } else {
+        c"kern.smp.cores"
+    };
     let mut cores: c_int = 0;
     let mut size = core::mem::size_of::<c_int>();
     let known = unsafe {
         libc::sysctlbyname(
-            c"hw.physicalcpu".as_ptr(),
+            name.as_ptr(),
             (&raw mut cores).cast(),
             &raw mut size,
             ptr::null_mut(),
@@ -90,7 +95,7 @@ pub fn physical_cores() -> usize {
     cores
 }
 
-#[cfg(not(any(target_os = "linux", target_os = "macos", windows)))]
+#[cfg(not(any(target_os = "linux", target_os = "macos", target_os = "freebsd", windows)))]
 pub fn physical_cores() -> usize {
     0
 }

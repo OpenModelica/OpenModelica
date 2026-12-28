@@ -508,13 +508,15 @@ fn loader_artifact_name(target: &str) -> Option<(String, String, String)> {
     } else if target.contains("linux") {
         let env = if target.ends_with("-musl") { "musl" } else { "gnu" };
         ("linux", env, format!("lib{stem}.so"))
+    } else if target.contains("freebsd") {
+        ("freebsd", "", format!("lib{stem}.so"))
     } else {
         return None;
     };
-    let libdir = if os == "darwin" {
-        format!("{arch}-apple-darwin")
-    } else {
-        format!("{arch}-{os}-{env}")
+    let libdir = match os {
+        "darwin" => format!("{arch}-apple-darwin"),
+        "freebsd" => format!("{arch}-freebsd"),
+        _ => format!("{arch}-{os}-{env}"),
     };
     Some((format!("{arch}-{os}"), artifact, libdir))
 }
@@ -639,6 +641,14 @@ fn build_native_loader(
             .arg("--target-dir")
             .arg(&target_dir);
         detach_cargo_env(&mut cmd);
+        if sub.first().is_some_and(|s| s == "zigbuild") {
+            // The toolchain of an omc build for the same target (omc_cargo_cross_env in CMake).
+            let triple = target.replace('-', "_");
+            cmd.env_remove(format!("CARGO_TARGET_{}_LINKER", triple.to_uppercase()));
+            for tool in ["CC", "CXX", "AR", "CFLAGS", "CXXFLAGS"] {
+                cmd.env_remove(format!("{tool}_{triple}"));
+            }
+        }
         Ok(cmd)
     };
     let sub = cargo_subcommand(target);
