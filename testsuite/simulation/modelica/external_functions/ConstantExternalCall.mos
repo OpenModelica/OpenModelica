@@ -1,0 +1,65 @@
+// name:     ConstantExternalCall
+// keywords: external function, constant, package
+// status:   correct
+// teardown_command: rm -rf ConstantExternalCall.M* ConstantExternalCall_* output.log
+//
+// A function uses package constants that call an external function which the
+// compiler cannot call.
+
+loadString("
+package ConstantExternalCall
+  record FluidConstants
+    Real molarMass;
+    Real factor = 2;
+  end FluidConstants;
+  function molarMassExt
+    input Real scale;
+    output Real y;
+    external \"C\" y = constant_external_call(scale)
+      annotation(Include = \"static double constant_external_call(double s) {return 0.044*s;}\");
+  end molarMassExt;
+  package Base
+    replaceable constant FluidConstants[:] fluidConstants;
+    function molarMass
+      input Integer i;
+      input Real x;
+      output Real y;
+    algorithm
+      y := fluidConstants[i].molarMass*x;
+    end molarMass;
+  end Base;
+  package Medium
+    extends Base(fluidConstants = {first, second});
+    constant FluidConstants first(molarMass = molarMassExt(scale));
+    constant FluidConstants second(molarMass = 3, factor = 4);
+    constant Real scale = 10;
+  end Medium;
+  function scalar
+    input Real x;
+    output Real y;
+  algorithm
+    y := Medium.first.molarMass*Medium.first.factor + x;
+  end scalar;
+  model M
+    Real a = Medium.molarMass(1, time);
+    Real b = Medium.molarMass(2, time);
+    Real c = scalar(time);
+  end M;
+end ConstantExternalCall;
+"); getErrorString();
+simulate(ConstantExternalCall.M, stopTime = 1); getErrorString();
+{val(a, 1.0), val(b, 1.0), val(c, 1.0)};
+
+// Result:
+// true
+// ""
+// record SimulationResult
+//     resultFile = "ConstantExternalCall.M_res.mat",
+//     simulationOptions = "startTime = 0.0, stopTime = 1.0, numberOfIntervals = 500, tolerance = 1e-6, method = 'auto', fileNamePrefix = 'ConstantExternalCall.M', options = '', outputFormat = 'mat', variableFilter = '.*', cflags = '', simflags = ''",
+//     messages = "LOG_SUCCESS       | info    | The initialization finished successfully without homotopy method.
+// LOG_SUCCESS       | info    | The simulation finished successfully.
+// "
+// end SimulationResult;
+// ""
+// {0.43999999999999995, 3.0, 1.88}
+// endResult

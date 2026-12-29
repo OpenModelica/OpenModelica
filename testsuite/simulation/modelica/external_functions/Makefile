@@ -2,6 +2,7 @@ TEST = ../../../rtest -v
 
 TESTFILES = \
 CevalModelicaStrings.mos \
+ConstantExternalCall.mos \
 EnvironmentVariable.mos \
 ExternalCFuncInputOnly.mos \
 ExternalInitOrder.mos \
