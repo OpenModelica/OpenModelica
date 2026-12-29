@@ -27,9 +27,9 @@ initFileContent := readInitFile("ArrayAttributes_init.bin");
 // "model ArrayAttributes
 // sizes numberOfRealParameters=3 numberOfIntegerParameters=3 numberOfBooleanParameters=3 numberOfStringParameters=3
 // experiment startTime=0.0 stopTime=1.0 stepSize=0.002 tolerance=1e-6 solver=auto outputFormat=mat variableFilter=\".*\"
-// rPar r_each Real parameter causality=parameter changeable fixed useNominal hideResult=false dimensions=[2] start=1.0 min=0.0 max=10.0 nominal=5.0
-// rPar r_fill Real parameter causality=calculatedParameter useNominal hideResult=false dimensions=[2] start=2.0 min=-1.0 max=5.0 nominal=3.0
-// rPar r_array Real parameter causality=calculatedParameter useNominal hideResult=false dimensions=[2] start={0.5, 1.5} min={-2.0, -1.0} max={10.0, 20.0} nominal={1.0, 2.0}
+// rPar r_each Real parameter causality=parameter changeable fixed useNominal hideResult=false dimensions=[2] start=1.0 min=0.0 max=10.0 nominal=5.0 unit=\"m\" displayUnit=\"cm\"
+// rPar r_fill Real parameter causality=calculatedParameter useNominal hideResult=false dimensions=[2] start=2.0 min=-1.0 max=5.0 nominal=3.0 unit=\"kg\" displayUnit=\"g\"
+// rPar r_array Real parameter causality=calculatedParameter useNominal hideResult=false dimensions=[2] start={0.5, 1.5} min={-2.0, -1.0} max={10.0, 20.0} nominal={1.0, 2.0} unit=\"s\" displayUnit=\"ms\"
 // iPar i_each Integer parameter causality=parameter changeable fixed hideResult=false dimensions=[2] start=0 min=-10 max=10
 // iPar i_fill Integer parameter causality=calculatedParameter hideResult=false dimensions=[2] start=1 min=0 max=100
 // iPar i_array Integer parameter causality=calculatedParameter hideResult=false dimensions=[2] start={5, 10} min={0, 0} max={20, 30}

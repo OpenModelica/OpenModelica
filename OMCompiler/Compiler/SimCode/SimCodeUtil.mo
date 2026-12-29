@@ -8772,6 +8772,39 @@ algorithm
   end if;
 end derivativeUnit;
 
+public function addDerivativeUnits
+  "Gives the derivatives of modelInfo the unit of their state divided by s."
+  input output SimCode.ModelInfo modelInfo;
+protected
+  SimCodeVar.SimVars vars = modelInfo.vars;
+  UnorderedMap<String, String> cache = UnorderedMap.new<String>(stringHashDjb2, stringEq);
+algorithm
+  vars.derivativeVars := list(addDerivativeUnit(d, s, cache) threaded for d in vars.derivativeVars, s in vars.stateVars);
+  modelInfo.vars := vars;
+end addDerivativeUnits;
+
+protected function addDerivativeUnit
+  input output SimCodeVar.SimVar deriv;
+  input SimCodeVar.SimVar state;
+  input UnorderedMap<String, String> cache;
+algorithm
+  deriv.unit := derivativeUnit(state.unit, cache);
+end addDerivativeUnit;
+
+public function addUnitDefinitions
+  input output SimCode.ModelInfo modelInfo;
+protected
+  SimCodeVar.SimVars vars = modelInfo.vars;
+  list<SimCode.UnitDefinition> units = {};
+  list<tuple<String, SimCode.DisplayUnit>> nested = {};
+  UnorderedSet<String> names = UnorderedSet.new(stringHashDjb2, stringEq);
+algorithm
+  for lst in {vars.stateVars, vars.derivativeVars, vars.algVars, vars.discreteAlgVars, vars.paramVars, vars.aliasVars} loop
+    (units, nested) := getFmiUnitDefinitionsHelper(lst, units, names, nested);
+  end for;
+  modelInfo.unitDefinitions := list(nestDisplayUnits(u, nested) for u in units);
+end addUnitDefinitions;
+
 protected function divideBySecond
   "unit/s for a unit expression of the Modelica grammar (MLS section 19.1)."
   input String unit;
@@ -12561,6 +12594,78 @@ protected function fmiUnknownIndexGt
   input SimCode.FmiUnknown u2;
   output Boolean gt = u1.index > u2.index;
 end fmiUnknownIndexGt;
+
+public function numberFMIVariables
+  "The new backend numbers the variables of each type on their own. The export of
+   an FMU needs one number for each scalar, in the order of modelDescription.xml."
+  input output SimCode.SimCode simCode;
+protected
+  SimCode.ModelInfo modelInfo = simCode.modelInfo;
+  SimCodeVar.SimVars vars = modelInfo.vars;
+  SimCode.HashTableCrefToSimVar ht = simCode.crefToSimVarHT;
+  Integer index = 1, fmiIndex = 1;
+algorithm
+  (vars.stateVars, index, fmiIndex) := SimCodeCodegenUtil.setVariableIndexHelper(vars.stateVars, index, fmiIndex);
+  (vars.derivativeVars, index, fmiIndex) := SimCodeCodegenUtil.setVariableIndexHelper(vars.derivativeVars, index, fmiIndex);
+  (vars.algVars, index, fmiIndex) := SimCodeCodegenUtil.setVariableIndexHelper(vars.algVars, index, fmiIndex);
+  (vars.discreteAlgVars, index, fmiIndex) := SimCodeCodegenUtil.setVariableIndexHelper(vars.discreteAlgVars, index, fmiIndex);
+  (vars.paramVars, index, fmiIndex) := SimCodeCodegenUtil.setVariableIndexHelper(vars.paramVars, index, fmiIndex);
+  (vars.aliasVars, index, fmiIndex) := SimCodeCodegenUtil.setVariableIndexHelper(vars.aliasVars, index, fmiIndex);
+  (vars.intAlgVars, index, fmiIndex) := SimCodeCodegenUtil.setVariableIndexHelper(vars.intAlgVars, index, fmiIndex);
+  (vars.intParamVars, index, fmiIndex) := SimCodeCodegenUtil.setVariableIndexHelper(vars.intParamVars, index, fmiIndex);
+  (vars.intAliasVars, index, fmiIndex) := SimCodeCodegenUtil.setVariableIndexHelper(vars.intAliasVars, index, fmiIndex);
+  (vars.boolAlgVars, index, fmiIndex) := SimCodeCodegenUtil.setVariableIndexHelper(vars.boolAlgVars, index, fmiIndex);
+  (vars.boolParamVars, index, fmiIndex) := SimCodeCodegenUtil.setVariableIndexHelper(vars.boolParamVars, index, fmiIndex);
+  (vars.boolAliasVars, index, fmiIndex) := SimCodeCodegenUtil.setVariableIndexHelper(vars.boolAliasVars, index, fmiIndex);
+  (vars.stringAlgVars, index, fmiIndex) := SimCodeCodegenUtil.setVariableIndexHelper(vars.stringAlgVars, index, fmiIndex);
+  (vars.stringParamVars, index, fmiIndex) := SimCodeCodegenUtil.setVariableIndexHelper(vars.stringParamVars, index, fmiIndex);
+  (vars.stringAliasVars, index, fmiIndex) := SimCodeCodegenUtil.setVariableIndexHelper(vars.stringAliasVars, index, fmiIndex);
+
+  for lst in {vars.stateVars, vars.derivativeVars, vars.algVars, vars.discreteAlgVars, vars.paramVars, vars.aliasVars,
+              vars.intAlgVars, vars.intParamVars, vars.intAliasVars, vars.boolAlgVars, vars.boolParamVars, vars.boolAliasVars,
+              vars.stringAlgVars, vars.stringParamVars, vars.stringAliasVars} loop
+    ht := List.fold(lst, HashTableCrefSimVar.addSimVarToHashTable, ht);
+  end for;
+  vars.inputVars := list(copyVariableIndex(v, ht) for v in vars.inputVars);
+  vars.outputVars := list(copyVariableIndex(v, ht) for v in vars.outputVars);
+
+  modelInfo.vars := vars;
+  modelInfo.varInfo := countScalars(modelInfo.varInfo, vars);
+  simCode.modelInfo := modelInfo;
+  simCode.crefToSimVarHT := ht;
+end numberFMIVariables;
+
+protected function countScalars
+  "The value references of the types follow from the number of scalars."
+  input output SimCode.VarInfo varInfo;
+  input SimCodeVar.SimVars vars;
+algorithm
+  varInfo.numStateVars := SimCodeCodegenUtil.getNumScalars(vars.stateVars);
+  varInfo.numAlgVars := SimCodeCodegenUtil.getNumScalars(vars.algVars);
+  varInfo.numDiscreteReal := SimCodeCodegenUtil.getNumScalars(vars.discreteAlgVars);
+  varInfo.numParams := SimCodeCodegenUtil.getNumScalars(vars.paramVars);
+  varInfo.numAlgAliasVars := SimCodeCodegenUtil.getNumScalars(vars.aliasVars);
+  varInfo.numIntAlgVars := SimCodeCodegenUtil.getNumScalars(vars.intAlgVars);
+  varInfo.numIntParams := SimCodeCodegenUtil.getNumScalars(vars.intParamVars);
+  varInfo.numIntAliasVars := SimCodeCodegenUtil.getNumScalars(vars.intAliasVars);
+  varInfo.numBoolAlgVars := SimCodeCodegenUtil.getNumScalars(vars.boolAlgVars);
+  varInfo.numBoolParams := SimCodeCodegenUtil.getNumScalars(vars.boolParamVars);
+  varInfo.numBoolAliasVars := SimCodeCodegenUtil.getNumScalars(vars.boolAliasVars);
+  varInfo.numStringAlgVars := SimCodeCodegenUtil.getNumScalars(vars.stringAlgVars);
+  varInfo.numStringParamVars := SimCodeCodegenUtil.getNumScalars(vars.stringParamVars);
+  varInfo.numStringAliasVars := SimCodeCodegenUtil.getNumScalars(vars.stringAliasVars);
+  varInfo.numOutVars := SimCodeCodegenUtil.getNumScalars(vars.outputVars);
+end countScalars;
+
+protected function copyVariableIndex
+  input output SimCodeVar.SimVar var;
+  input SimCode.HashTableCrefToSimVar ht;
+protected
+  SimCodeVar.SimVar numbered = BaseHashTable.get(var.name, ht);
+algorithm
+  var.variable_index := numbered.variable_index;
+  var.fmi_index := numbered.fmi_index;
+end copyVariableIndex;
 
 public function createMinimalFMIModelStructure
   "Build a minimal FMI ModelStructure (continuous state derivatives, outputs and

@@ -1972,7 +1972,7 @@ protected
   list<Integer> dims;
   SimCodeVar.SimVar elt;
   Integer index;
-  Integer fmi_index;
+  Integer fmi_index, n;
 algorithm
   // create list of elements
   elts := match var
@@ -1985,10 +1985,45 @@ algorithm
     elt.type_ := Types.arrayElementType(var.type_);
     elts := fillScalarElements(elt, dims, 1, {}, {});
     elts := setVariableIndexHelper(elts, index, fmi_index);
+    n := listLength(elts);
+    elts := list(setElementValues(e, i, m, x, k) threaded for
+      e in elts, i in elementValues(var.initialValue, n), m in elementValues(var.minValue, n),
+      x in elementValues(var.maxValue, n), k in elementValues(var.nominalValue, n));
   then elts;
   else {var};
   end match;
 end getScalarElements;
+
+protected function setElementValues
+  input output SimCodeVar.SimVar var;
+  input Option<DAE.Exp> initialValue;
+  input Option<DAE.Exp> minValue;
+  input Option<DAE.Exp> maxValue;
+  input Option<DAE.Exp> nominalValue;
+algorithm
+  var.initialValue := initialValue;
+  var.minValue := minValue;
+  var.maxValue := maxValue;
+  var.nominalValue := nominalValue;
+end setElementValues;
+
+protected function elementValues
+  "The values of the n elements of an array variable, in row-major order. A
+   value that is not an array of n elements is used for all elements."
+  input Option<DAE.Exp> value;
+  input Integer n;
+  output list<Option<DAE.Exp>> values;
+algorithm
+  values := match value
+    local
+      DAE.Exp exp;
+    case SOME(exp) then list(SOME(e) for e in Expression.flattenArrayExpToList(exp));
+    else {};
+  end match;
+  if listLength(values) <> n then
+    values := List.fill(value, n);
+  end if;
+end elementValues;
 
 protected function fillScalarElements
   "Helper for getScalarElements, called recursively for each dimension.
@@ -2022,6 +2057,15 @@ algorithm
           elt.varKind := BackendDAE.CLOCKED_STATE(ComponentReference.crefSetLastSubs(cref, subs), fixed);
         then ();
         else ();
+      end match;
+      elt.aliasvar := match elt.aliasvar
+        local
+          DAE.ComponentRef cref;
+        case SimCodeVar.ALIAS(varName = cref) guard listEmpty(ComponentReference.crefLastSubs(cref))
+          then SimCodeVar.ALIAS(ComponentReference.crefSetLastSubs(cref, subs));
+        case SimCodeVar.NEGATEDALIAS(varName = cref) guard listEmpty(ComponentReference.crefLastSubs(cref))
+          then SimCodeVar.NEGATEDALIAS(ComponentReference.crefSetLastSubs(cref, subs));
+        else elt.aliasvar;
       end match;
       elts := elt :: elts;
     end if;
@@ -3716,7 +3760,20 @@ public function fmi3Arrays
 protected
   SimCode.HashTableCrefToSimVar ht;
   SimCodeVar.SimVar v;
+  UnorderedMap<Integer, Integer> sizes = UnorderedMap.new<Integer>(Util.id, intEq);
 algorithm
+  // a simulation has no value references
+  if isNone(simCode.modelStructure) then
+    return;
+  end if;
+
+  for lst in fmi3ModelVariableLists(simCode.modelInfo.vars) loop
+    for var in lst loop
+      if Types.isArray(var.type_) and isSome(var.exportVar) and not isSymbolicArrayVar(var) then
+        UnorderedMap.add(stringInt(getFMI3ValueReference(var, simCode)), SimCodeUtilShared.getNumElems(var), sizes);
+      end if;
+    end for;
+  end for;
   _ := match simCode.modelStructure
     local SimCode.FmiModelStructure ms;
     case SOME(ms) guard not listEmpty(ms.fmiArrays)
@@ -3724,12 +3781,12 @@ algorithm
         ht := createCrefToSimVarHT(simCode.modelInfo);
         for a in ms.fmiArrays loop
           v := BaseHashTable.get(a.first, ht);
-          arrays := (stringInt(getFMI3ValueReference(v, simCode)), a.numElements) :: arrays;
+          UnorderedMap.add(stringInt(getFMI3ValueReference(v, simCode)), a.numElements, sizes);
         end for;
-        arrays := List.sort(arrays, Util.compareTupleIntGt);
       then ();
     else ();
   end match;
+  arrays := List.sort(UnorderedMap.toList(sizes), Util.compareTupleIntGt);
 end fmi3Arrays;
 
 public function isFMI3NestableAlias

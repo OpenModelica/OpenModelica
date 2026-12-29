@@ -1791,13 +1791,13 @@ ModelInstance* FMIX(Instantiate)(int fmiVersion, fmiXString instanceName, OMC_Fm
   allocModelDataVars(comp->fmuData->modelData, FALSE, comp->threadData);
   readStaticModelData(comp->fmuData->modelData, omc_fmu_init_bin(init));
   scalarAllocArrayAttributes(comp->fmuData->modelData);
+
+  /* setup model data with default start data */
+  omc_fmu_init_variables(init, comp->fmuData->modelData, 1);
   if (comp->fmuData->callback->updateStructuralParameters) {
     comp->fmuData->callback->updateStructuralParameters(comp->fmuData, comp->threadData);
   }
   calculateAllScalarLength(comp->fmuData->modelData);
-
-  /* setup model data with default start data */
-  omc_fmu_init_variables(init, comp->fmuData->modelData, 1);
   initializeDataStruc(comp->fmuData, comp->threadData);
 #ifdef OMC_FMI_LS_DAE
   if (lsDAE(comp)) {
@@ -2183,11 +2183,14 @@ fmiXStatus FMIX(Reset)(fmiXComponent c)
     allocModelDataVars(comp->fmuData->modelData, FALSE, comp->threadData);
     readStaticModelData(comp->fmuData->modelData, omc_fmu_init_bin(init));
     scalarAllocArrayAttributes(comp->fmuData->modelData);
-    if (comp->fmuData->callback->updateStructuralParameters) {
-      comp->fmuData->callback->updateStructuralParameters(comp->fmuData, comp->threadData);
-    }
-    calculateAllScalarLength(comp->fmuData->modelData);
   }
+
+  /* reset model data with default start data */
+  omc_fmu_init_variables(init, comp->fmuData->modelData, 1);
+  if (comp->fmuData->callback->updateStructuralParameters) {
+    comp->fmuData->callback->updateStructuralParameters(comp->fmuData, comp->threadData);
+  }
+  calculateAllScalarLength(comp->fmuData->modelData);
   omc_fmu_init_experiment(init, comp->fmuData->simulationInfo);
   initializeDataStruc(comp->fmuData, comp->threadData);
 #ifdef OMC_FMI_LS_DAE
@@ -2199,8 +2202,6 @@ fmiXStatus FMIX(Reset)(fmiXComponent c)
   }
 #endif
 
-  /* reset model data with default start data */
-  omc_fmu_init_variables(init, comp->fmuData->modelData, 1);
   setAllParamsToStart(comp->fmuData->simulationInfo, comp->fmuData->modelData);
   setAllVarsToStart(comp->fmuData->localData[0], comp->fmuData->simulationInfo ,comp->fmuData->modelData);
   omc_fmu_init_variables(init, comp->fmuData->modelData, 0);

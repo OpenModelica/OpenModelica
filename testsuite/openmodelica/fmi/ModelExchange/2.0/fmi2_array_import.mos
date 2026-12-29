@@ -1,0 +1,96 @@
+// name:     fmi2_array_import
+// keywords: FMI 2.0 export import arrays NewBackend units
+// status:   correct
+// teardown_command: rm -rf fmi2_array_import_* fmi2_array_import.log output.log
+//
+// Each element of an array has its own value reference, also if the simulation
+// code has array variables, so the FMU gives the right results. Derivatives
+// have a unit.
+
+loadString("
+model fmi2_array_import
+  parameter Real x_nom[3] = {10, 20, 30};
+  parameter Real a[3](each unit = \"1/s\") = {1, 2, 3};
+  parameter Integer k[2] = {4, 5};
+  Real x[3](each unit = \"kg\", nominal = x_nom, start = {1, 2, 3}, each fixed = true);
+  output Real y;
+  output Integer j = k[2];
+equation
+  for i in 1:3 loop
+    der(x[i]) = -a[i]*x[i];
+  end for;
+  y = sum(x);
+end fmi2_array_import;
+"); getErrorString();
+setCommandLineOptions("--newBackend"); getErrorString();
+buildModelFMU(fmi2_array_import, version = "2.0", fmuType = "me", fileNamePrefix = "fmi2_array_import_scalar"); getErrorString();
+setCommandLineOptions("--simCodeScalarize=false"); getErrorString();
+buildModelFMU(fmi2_array_import, version = "2.0", fmuType = "me", fileNamePrefix = "fmi2_array_import_array"); getErrorString();
+setCommandLineOptions("--newBackend=false --simCodeScalarize=true"); getErrorString();
+
+system("unzip -p fmi2_array_import_array.fmu modelDescription.xml | grep -o '<Unit name=\"[^\"]*\"\\|unit=\"[^\"]*\"' | sort -u", "fmi2_array_import_units.txt"); readFile("fmi2_array_import_units.txt");
+
+importFMU("fmi2_array_import_scalar.fmu"); getErrorString();
+importFMU("fmi2_array_import_array.fmu"); getErrorString();
+loadFile("fmi2_array_import_scalar_me_FMU.mo"); getErrorString();
+loadFile("fmi2_array_import_array_me_FMU.mo"); getErrorString();
+loadString("
+model Both
+  fmi2_array_import_scalar_me_FMU s;
+  fmi2_array_import_array_me_FMU a;
+end Both;
+"); getErrorString();
+simulate(Both, stopTime = 1, tolerance = 1e-8, fileNamePrefix = "fmi2_array_import_Both"); getErrorString();
+// y(1) = exp(-1) + 2*exp(-2) + 3*exp(-3)
+{val(s.y, 0), val(a.y, 0)};
+{abs(val(s.y, 1) - 0.78791121) < 1e-6, abs(val(a.y, 1) - 0.78791121) < 1e-6, val(a.j, 1) == 5};
+
+// Result:
+// true
+// ""
+// true
+// ""
+// "fmi2_array_import_scalar.fmu"
+// "Notification: Building FMU for platform 'static' (1/1).
+// Notification: Finished FMU for platform 'static' (1/1).
+// "
+// true
+// ""
+// "fmi2_array_import_array.fmu"
+// "Notification: Building FMU for platform 'static' (1/1).
+// Notification: Finished FMU for platform 'static' (1/1).
+// "
+// true
+// ""
+// 0
+// "<Unit name=\"1/s\"
+// <Unit name=\"kg\"
+// <Unit name=\"kg/s\"
+// unit=\"1/s\"
+// unit=\"kg\"
+// unit=\"kg/s\"
+// "
+// "fmi2_array_import_scalar_me_FMU.mo"
+// ""
+// "fmi2_array_import_array_me_FMU.mo"
+// ""
+// true
+// ""
+// true
+// ""
+// true
+// ""
+// record SimulationResult
+//     resultFile = "fmi2_array_import_Both_res.mat",
+//     simulationOptions = "startTime = 0.0, stopTime = 1.0, numberOfIntervals = 500, tolerance = 1e-8, method = 'auto', fileNamePrefix = 'fmi2_array_import_Both', options = '', outputFormat = 'mat', variableFilter = '.*', cflags = '', simflags = ''",
+//     messages = "LOG_SUCCESS       | info    | The initialization finished successfully without homotopy method.
+// LOG_SUCCESS       | info    | The simulation finished successfully.
+// "
+// end SimulationResult;
+// "Notification: Automatically loaded package Complex 4.1.0 due to uses annotation from Modelica.
+// Notification: Automatically loaded package ModelicaServices 4.1.0 due to uses annotation from Modelica.
+// Notification: Automatically loaded package Modelica 4.1.0 due to usage.
+// "
+// {6.0, 6.0}
+// {true, true, true}
+// endResult
