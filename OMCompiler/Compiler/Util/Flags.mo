@@ -593,6 +593,7 @@ constant ConfigFlag NO_SIMPLIFY = CONFIG_FLAG(11, "noSimplify",
   NONE(), EXTERNAL(), BOOL_FLAG(false), NONE(),
   "Do not simplify expressions if set.");
 
+constant String removeEqualRHSDesc = "For each equation a=<exp>, replaces <exp> by a in all other equations. For example, a=f(x); b=2*f(x)+1; becomes a=f(x); b=2*a+1;";
 constant String removeSimpleEquationDesc = "Performs alias elimination and removes constant variables from the DAE, replacing all occurrences of the old variable reference with the new value (constants) or variable reference (alias elimination).";
 
 constant ConfigFlag PRE_OPT_MODULES = CONFIG_FLAG(12, "preOptModules",
@@ -627,7 +628,7 @@ constant ConfigFlag PRE_OPT_MODULES = CONFIG_FLAG(12, "preOptModules",
     ("normalInlineFunction", "Perform function inlining for function with annotation Inline=true."),
     ("inputDerivativesForDynOpt", "Allowed derivatives of inputs in dyn. optimization."),
     ("introduceDerAlias", "Adds for every der-call an alias equation e.g. dx = der(x)."),
-    ("removeEqualRHS", "Detects equal expressions of the form a=<exp> and b=<exp> and substitutes them to get speed up."),
+    ("removeEqualRHS", removeEqualRHSDesc),
     ("removeProtectedParameters", "Replace all parameters with protected=true in the system."),
     ("removeSimpleEquations", removeSimpleEquationDesc),
     ("removeUnusedParameter", "Strips all parameter not present in the equations from the system."),
@@ -728,7 +729,7 @@ constant ConfigFlag POST_OPT_MODULES = CONFIG_FLAG(16, "postOptModules",
     ("reduceDynamicOptimization", "Removes equations which are not needed for the calculations of cost and constraints. This module requires --postOptModules+=reduceDynamicOptimization."),
     ("relaxSystem", "relaxation from gausian elemination"),
     ("removeConstants", "Remove all constants in the system."),
-    ("removeEqualRHS", "Detects equal function calls of the form a=f(b) and c=f(b) and substitutes them to get speed up."),
+    ("removeEqualRHS", removeEqualRHSDesc),
     ("removeSimpleEquations", removeSimpleEquationDesc),
     ("removeUnusedParameter", "Strips all parameter not present in the equations from the system to get speed up for compilation of target code."),
     ("removeUnusedVariables", "Strips all variables not present in the equations from the system to get speed up for compilation of target code."),
