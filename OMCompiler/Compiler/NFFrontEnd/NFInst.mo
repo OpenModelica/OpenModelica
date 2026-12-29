@@ -1715,8 +1715,11 @@ algorithm
   end if;
 
   if not Class.isBuiltin(cls) then
+    // The extends clauses of a short class definition belong to the class it's
+    // derived from.
     ClassTree.mapExtends(cls_tree,
-      function modifyExtends(scope = extendsNode, instance = instance, context = context, instLevel = instLevel));
+      function modifyExtends(scope = Class.lastBaseClass(extendsNode), instance = instance,
+        context = context, instLevel = instLevel));
 
     () := match elem
       case SCode.EXTENDS()

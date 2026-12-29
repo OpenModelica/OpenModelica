@@ -526,6 +526,7 @@ ExtendsShort1.mo \
 ExtendsShort2.mo \
 ExtendsShort3.mo \
 ExtendsShort4.mo \
+ExtendsShort5.mo \
 ExtendsVisibility1.mo \
 ExtendsVisibility2.mo \
 ExtendsVisibility3.mo \
