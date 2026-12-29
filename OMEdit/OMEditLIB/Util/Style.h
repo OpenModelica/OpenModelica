@@ -66,6 +66,7 @@ public:
   static QColor lineNumberColor();
   static QColor currentLineNumberColor();
   static QColor currentLineHighlightColor();
+  static QColor occurrenceHighlightColor();
   static QColor gitAddedLineColor();
   static QColor gitModifiedLineColor();
   static QColor gitDeletedLineColor();

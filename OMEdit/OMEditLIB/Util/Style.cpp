@@ -162,6 +162,15 @@ QColor Style::currentLineHighlightColor()
 }
 
 /*!
+ * \brief Style::occurrenceHighlightColor
+ * Background of the other occurrences of the selected word.
+ */
+QColor Style::occurrenceHighlightColor()
+{
+  return pick(QColor(212, 212, 212), QColor(74, 80, 92));
+}
+
+/*!
  * \brief Style::gitAddedLineColor
  * Marker of a line that is added since the last Git commit.
  */

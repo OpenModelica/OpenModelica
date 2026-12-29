@@ -289,6 +289,7 @@ private:
 
   void highlightCurrentLine();
   void highlightParentheses();
+  void highlightOccurrences();
   void setLineWrapping();
   QString plainTextFromSelection(const QTextCursor &cursor) const;
   static QString convertToPlainText(const QString &txt);
