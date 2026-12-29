@@ -63,6 +63,7 @@ pre1.mos \
 pre2.mos \
 pre3.mos \
 RecursiveTearingLambda0.mos \
+RedundantRounding.mos \
 TearingTieStartValue.mos \
 setNumberOfInitLambda.mos \
 scaling1.mos \

@@ -1929,6 +1929,23 @@ algorithm
   outEqnList := BackendEquation.setAtIndex(outEqnList, inEqnIndex, eqn);
 end applyVarReplacements;
 
+protected function residualExp
+  "Returns lhs - rhs, or zero for constants that only differ by rounding errors."
+  input DAE.Exp lhs;
+  input DAE.Exp rhs;
+  output DAE.Exp exp;
+algorithm
+  (exp, _) := ExpressionSimplify.simplify(DAE.BINARY(lhs, DAE.SUB(DAE.T_REAL_DEFAULT), rhs));
+  exp := match (lhs, rhs, exp)
+    local
+      Real r1, r2, res;
+    case (DAE.RCONST(r1), DAE.RCONST(r2), DAE.RCONST(res))
+      guard abs(res) <= 1e-12 * max(abs(r1), abs(r2))
+      then DAE.RCONST(0.0);
+    else exp;
+  end match;
+end residualExp;
+
 protected function getConsistentEquation "author: mwenzler"
   input Integer inUnassignedEqn;
   input BackendDAE.EquationArray inEqns;
@@ -1962,8 +1979,7 @@ algorithm
       true := intLe(counter, nEqns-nVars);
       eqn := BackendEquation.get(inEqns, inUnassignedEqn);
       BackendDAE.EQUATION(exp=lhs, scalar=rhs) := eqn;
-      exp := DAE.BINARY(lhs, DAE.SUB(DAE.T_REAL_DEFAULT), rhs);
-      (exp, _) := ExpressionSimplify.simplify(exp);
+      exp := residualExp(lhs, rhs);
       true := Expression.isZero(exp);
       //listParameter = parameterCheck(exp);
       //true = listEmpty(listParameter);
@@ -1986,8 +2002,7 @@ algorithm
 
       eqn := BackendEquation.get(inEqns, inUnassignedEqn);
       BackendDAE.EQUATION(exp=lhs, scalar=rhs) := eqn;
-      exp := DAE.BINARY(lhs, DAE.SUB(DAE.T_REAL_DEFAULT), rhs);
-      (exp, _) := ExpressionSimplify.simplify(exp);
+      exp := residualExp(lhs, rhs);
       false := Expression.isZero(exp);
 
       (listParameter, false) := parameterCheck(exp);
@@ -2003,8 +2018,7 @@ algorithm
       true := intLe(counter, nEqns-nVars);
       eqn := BackendEquation.get(inEqns, inUnassignedEqn);
       BackendDAE.EQUATION(exp=lhs, scalar=rhs) := eqn;
-      exp := DAE.BINARY(lhs, DAE.SUB(DAE.T_REAL_DEFAULT), rhs);
-      (exp, _) := ExpressionSimplify.simplify(exp);
+      exp := residualExp(lhs, rhs);
       false := Expression.isZero(exp);
 
       listParameter := parameterCheck(exp);
@@ -2030,8 +2044,7 @@ algorithm
       true := intLe(counter, nEqns-nVars);
       eqn := BackendEquation.get(inEqns, inUnassignedEqn);
       BackendDAE.EQUATION(exp=lhs, scalar=rhs) := eqn;
-      exp := DAE.BINARY(lhs, DAE.SUB(DAE.T_REAL_DEFAULT), rhs);
-      (exp, _) := ExpressionSimplify.simplify(exp);
+      exp := residualExp(lhs, rhs);
       false := Expression.isZero(exp);
 
       (listParameter, anyStartValue) := parameterCheck(exp);
