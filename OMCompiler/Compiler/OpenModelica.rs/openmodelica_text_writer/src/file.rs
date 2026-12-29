@@ -27,8 +27,8 @@ pub fn write_c_file(path: &str, text: &str) -> Result<()> {
         .map_err(|_| "cannot write a generated file")
 }
 
-/// Defines `OMC_FILE` as the file's own name, and puts `#line` before each line
-/// between the markers `/*#modelicaLine [...]*/` and `/*#endModelicaLine*/`.
+/// Puts `#line` before each line between the markers `/*#modelicaLine [...]*/`
+/// and `/*#endModelicaLine*/`, and one after them that continues with the file `name`.
 pub(crate) fn convert_lines(text: &str, name: &str) -> String {
     let mut out = String::with_capacity(text.len() + text.len() / 8);
     let name = if cfg!(windows) {
@@ -41,12 +41,7 @@ pub(crate) fn convert_lines(text: &str, name: &str) -> String {
     } else {
         &name
     };
-    let _ = write!(
-        out,
-        "#ifdef OMC_BASE_FILE\n  #define OMC_FILE OMC_BASE_FILE\n#else\n  #define OMC_FILE \"{name}\"\n#endif\n"
-    );
-    // The number of the next line, after the 5 lines above.
-    let mut line_no: u64 = 6;
+    let mut line_no: u64 = 1;
     let mut region: Option<(String, u64)> = None;
     let mut rest = text;
     while let Some(nl) = rest.find('\n') {
@@ -63,8 +58,8 @@ pub(crate) fn convert_lines(text: &str, name: &str) -> String {
             ));
         } else if is_end_marker(line) {
             if region.take().is_some() {
-                let _ = writeln!(out, "#line {line_no} OMC_FILE");
                 line_no += 1;
+                let _ = writeln!(out, "#line {line_no} \"{name}\"");
             }
         } else {
             if let Some((file, n)) = &region {
