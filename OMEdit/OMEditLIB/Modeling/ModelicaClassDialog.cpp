@@ -84,9 +84,18 @@ LibraryBrowseDialog::LibraryBrowseDialog(QString title, QLineEdit *pLineEdit, Li
   mpLibraryTreeView->setContextMenuPolicy(Qt::CustomContextMenu);
   mpLibraryTreeView->setExpandsOnDoubleClick(false);
   mpLibraryTreeView->setModel(mpLibraryTreeProxyModel);
-  connect(mpTreeSearchFilters->getExpandAllButton(), &QToolButton::clicked, mpLibraryTreeView, &QTreeView::expandAll);
+  connect(mpTreeSearchFilters->getExpandAllButton(), &QToolButton::clicked, this, [this]() {
+    // the icons of a whole library take too long
+    const QSignalBlocker blocker(mpLibraryTreeView);
+    mpLibraryTreeView->expandAll();
+  });
   connect(mpTreeSearchFilters->getCollapseAllButton(), &QToolButton::clicked, mpLibraryTreeView, &QTreeView::collapseAll);
   connect(mpLibraryTreeView, &QTreeView::doubleClicked, this, &LibraryBrowseDialog::useModelicaClass);
+  // load the icons of the shown classes
+  connect(mpLibraryTreeView, &QTreeView::expanded, this, [this](const QModelIndex &index) {
+    const QModelIndex sourceIndex = mpLibraryTreeProxyModel->mapToSource(index);
+    mpLibraryWidget->getLibraryTreeView()->libraryTreeItemExpanded(static_cast<LibraryTreeItem*>(sourceIndex.internalPointer()));
+  });
   // try to automatically select if user has something in the text box.
   if (!mpLineEdit->text().isEmpty()) {
     findAndSelectLibraryTreeItem(QRegularExpression(mpLineEdit->text()));
