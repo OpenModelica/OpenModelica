@@ -3298,6 +3298,11 @@ algorithm
         attr.ty := unboxResultType(attr.ty);
         exp.attr := attr;
       then exp;
+    case DAE.LET(binding = e as DAE.CALL(attr = DAE.CALL_ATTR(ty = DAE.T_TUPLE(), isFunctionPointerCall = true)))
+      algorithm
+        exp.binding := unboxFunctionReferenceCall(e);
+        exp.body := Expression.traverseExpBottomUp(exp.body, unboxLetOutput, exp.name);
+      then exp;
     case DAE.PARTEVALFUNCTION()
       algorithm
         exp.expList := list(unboxArgument(a) for a in exp.expList);
@@ -3307,6 +3312,24 @@ algorithm
     else exp;
   end match;
 end unboxFunctionReferenceCall;
+
+protected function unboxLetOutput
+  "Drops the unboxing of an output of the call that the let binds to name."
+  input output DAE.Exp exp;
+  input output String name;
+algorithm
+  exp := match exp
+    local
+      DAE.Exp e;
+      String ident;
+    case DAE.UNBOX(exp = e as DAE.TSUB(exp = DAE.CREF(componentRef = DAE.CREF_IDENT(ident = ident))))
+      guard ident == name
+      algorithm
+        e.ty := Types.unboxedType(e.ty);
+      then e;
+    else exp;
+  end match;
+end unboxLetOutput;
 
 protected function unboxArgument
   "A boxed record literal is a METARECORDCALL with boxed fields."

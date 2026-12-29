@@ -32,7 +32,16 @@ fn scalar(t: &SigTy) -> bool {
 /// Whether native code passes and calls a function value of type `t`.
 pub(crate) fn lowered(t: &SigTy) -> bool {
     matches!(t, SigTy::Func { params, results }
-        if params.iter().all(c_runtime::c_param) && results.iter().all(c_runtime::c_value) && results.len() <= 1)
+        if params.iter().all(c_runtime::c_param) && results.iter().all(c_runtime::c_value))
+}
+
+/// Whether `e` is a call through a function value, or an output of one.
+pub(super) fn is_call(e: &DAE::Exp) -> bool {
+    match e {
+        DAE::Exp::CALL { attr, .. } => attr.isFunctionPointerCall,
+        DAE::Exp::TSUB { exp, .. } => is_call(exp),
+        _ => false,
+    }
 }
 
 /// A function value passed to a function: a local that points at its closure.
@@ -137,7 +146,7 @@ fn target(ctx: &FnCtx, path: &Absyn::Path, orig: &DAE::Type) -> Result<Target> {
         .c_function(&mangled)
         .ok_or("Codegen: function value of a function that is not one of the C functions")?;
     let f = &functions[&mangled];
-    if f.constructor || f.results.len() > 1 || !f.results.iter().all(c_runtime::c_value) {
+    if f.constructor || !f.results.iter().all(c_runtime::c_value) {
         note_decline(|| format!("function value of {mangled}: its outputs"));
         return Err("Codegen: function value not lowered");
     }
@@ -171,7 +180,7 @@ fn emit_closure(
         note_decline(|| format!("function value of {}: its type", f.name));
         return Err("Codegen: function value not lowered");
     }
-    let SigTy::Func { params, .. } = t else {
+    let SigTy::Func { params, results } = t else {
         return Err("Codegen: function value not lowered");
     };
     if matches!(ty, DAE::Type::T_FUNCTION_REFERENCE_FUNC { .. }) {
@@ -265,12 +274,14 @@ fn emit_closure(
         coerce(ctx, w, t.wty());
         ctx.emit(c_runtime::scalar_store(t.vty(), *off));
     }
-    // `closure<N>_<f>([result,] threadData, env, <residual arguments>)`.
+    // `closure<N>_<f>([result,] threadData, env, <residual arguments>, <outputs after the first>)`.
     let name = format!("closure{}_{}", CLOSURES.fetch_add(1, Ordering::Relaxed), f.name);
     let sret = call.agg.as_ref().and_then(|a| a.result.clone());
     let td = sret.is_some() as u32;
     let mut thunk_params = vec![VTy::Ptr; td as usize + 2];
     thunk_params.extend(params.iter().map(SigTy::vty));
+    let first_out = thunk_params.len() as u32;
+    thunk_params.extend(results.iter().skip(1).map(|_| VTy::Ptr));
     let result = call.result;
     let mut args: Vec<Op> = Vec::new();
     for (i, t) in f.params.iter().enumerate() {
@@ -293,6 +304,7 @@ fn emit_closure(
             }
         }
     }
+    args.extend((first_out..thunk_params.len() as u32).map(|p| I::LocalGet(p).into()));
     let dest = sret.is_some().then_some(0);
     let mut locals = Vec::new();
     let mut ops = match variable {

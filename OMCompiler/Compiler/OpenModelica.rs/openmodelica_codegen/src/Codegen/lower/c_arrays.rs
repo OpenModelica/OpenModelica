@@ -952,21 +952,9 @@ pub(super) fn compile_array(ctx: &mut FnCtx, e: &DAE::Exp) -> Result<u32> {
             let E::CALL { path, expLst, attr } = &**exp else {
                 return Err(not_lowered("compile_array:tsub"));
             };
-            if attr.isFunctionPointerCall || attr.builtin {
-                return Err(not_lowered("compile_array:tsub"));
-            }
-            let mangled = mangle(path)?;
-            let functions = ctx
-                .c_function(&mangled)
-                .ok_or_else(|| not_lowered("compile_array:tsub"))?;
-            let k = usize::try_from(*ix - 1).map_err(|_| NOT_LOWERED)?;
-            if functions[&mangled].results.get(k).and_then(value_array).is_none() {
-                return Err(not_lowered("compile_array:tsub"));
-            }
-            let outs = c_runtime::emit_function_call_values(ctx, &functions[&mangled], expLst, &attr.ty, &|j| j == k)?;
-            match outs.get(k).map(|o| o.as_slice()) {
-                Some([slot]) => Ok(*slot),
-                _ => Err(not_lowered("compile_array:tsub")),
+            match c_runtime::tsub_output(ctx, path, expLst, attr, *ix, |r| value_array(r).is_some())? {
+                Some((slot, _)) => Ok(slot[0]),
+                None => Err(not_lowered("compile_array:tsub")),
             }
         }
         E::CALL { path, expLst, attr }
@@ -1228,9 +1216,7 @@ pub(super) fn compile_array(ctx: &mut FnCtx, e: &DAE::Exp) -> Result<u32> {
         // A boxed array of a record built from boxed values.
         E::BOX { exp } => compile_array(ctx, exp),
         // A function value returns its array unboxed here.
-        E::UNBOX { exp, .. } if matches!(&**exp, E::CALL { attr, .. } if attr.isFunctionPointerCall) => {
-            compile_array(ctx, exp)
-        }
+        E::UNBOX { exp, .. } if super::c_closures::is_call(exp) => compile_array(ctx, exp),
         E::CALL { .. } if let Some(arg) = identity_builtin_arg(e) => compile_array(ctx, &arg),
         E::CALL { path, expLst, .. }
             if ctx.native_fn.is_none()

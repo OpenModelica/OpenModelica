@@ -33,6 +33,7 @@ FunctionDerivativeOuterProduct.mos \
 FunctionDerivativeStatementOrder.mos \
 FunctionalInputShortClass.mos \
 FunctionalInputs.mos \
+FunctionalInputOutputs.mos \
 FunctionalInputDefault.mos \
 FunctionalInputPartial.mos \
 FunctionDerivativeLocalBinding.mos \

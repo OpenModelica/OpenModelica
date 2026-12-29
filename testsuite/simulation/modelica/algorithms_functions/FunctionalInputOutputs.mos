@@ -1,0 +1,157 @@
+// name:     FunctionalInputOutputs
+// keywords: function, functional input argument, several outputs
+// status:   correct
+// teardown_command: rm -rf FunctionalInputOutputs_* FunctionalInputOutputs FunctionalInputOutputs.exe FunctionalInputOutputs.c FunctionalInputOutputs.o FunctionalInputOutputs.libs FunctionalInputOutputs.log FunctionalInputOutputs.makefile output.log
+//
+// Calls of a functional input with several outputs.
+//
+
+loadString("
+package FunctionalInputOutputs
+  record R
+    Real u;
+    Real v;
+  end R;
+  record RArray
+    Real u;
+    Real a[2];
+  end RArray;
+
+  partial function FReal
+    input Real x;
+    output Real y;
+    output Real z;
+  end FReal;
+  partial function FMixed
+    input Real x;
+    output Integer n;
+    output Boolean b;
+    output Real a[2];
+    output String s;
+    output Integer k[2];
+  end FMixed;
+  partial function FRecord
+    input Real x;
+    output R r;
+    output Real y;
+    output R q;
+    output RArray p;
+  end FRecord;
+
+  function powers
+    extends FReal;
+    input Real n;
+  algorithm
+    y := x^n;
+    z := x^(n + 1);
+  end powers;
+  function mixed
+    extends FMixed;
+  algorithm
+    n := 3;
+    b := x > 1;
+    a := {x, 2*x};
+    s := if b then \"yes\" else \"no\";
+    k := {4, 5};
+  end mixed;
+  function records
+    extends FRecord;
+  algorithm
+    r := R(x, 2*x);
+    y := 5;
+    q := R(3*x, 4*x);
+    p := RArray(6, {7, x});
+  end records;
+
+  function both
+    input Real x;
+    input FReal f;
+    output Real r;
+  protected
+    Real a, b;
+  algorithm
+    (a, b) := f(x);
+    r := a + 100*b;
+    annotation(Inline = false);
+  end both;
+  function second
+    input Real x;
+    input FReal f;
+    output Real b;
+  algorithm
+    (, b) := f(x);
+    annotation(Inline = false);
+  end second;
+  function first
+    input Real x;
+    input FReal f;
+    output Real a;
+  algorithm
+    a := f(x) + f(2*x);
+    annotation(Inline = false);
+  end first;
+  function useMixed
+    input Real x;
+    input FMixed f;
+    output Real y[7];
+  protected
+    Integer n;
+    Real a[2], c, k[2];
+    Boolean b;
+    String s;
+  algorithm
+    (n, b, a, s) := f(x);
+    y[1] := n;
+    y[2] := if b then 1 else 0;
+    y[3:4] := a;
+    y[5] := if s == \"yes\" then 1 else 0;
+    // Integer to Real
+    (c, , , , k) := f(x);
+    y[6] := c/2;
+    y[7] := k[1] + 10*k[2];
+    annotation(Inline = false);
+  end useMixed;
+  function useRecords
+    input Real x;
+    input FRecord f;
+    output Real o[4];
+  protected
+    R r, q;
+    Real y;
+    RArray p;
+  algorithm
+    (r, y, q, p) := f(x);
+    o := {r.u + 10*r.v, y, q.u + 10*q.v, p.u + 10*p.a[1] + 100*p.a[2]};
+    annotation(Inline = false);
+  end useRecords;
+
+  model M
+    Real x = 1 + time;
+    Real a = both(x, function powers(n = 3));
+    Real b = second(x, function powers(n = 3));
+    Real c = first(x, function powers(n = 3));
+    Real m[7] = useMixed(x, mixed);
+    Real r[4] = useRecords(x, records);
+  end M;
+end FunctionalInputOutputs;
+"); getErrorString();
+simulate(FunctionalInputOutputs.M, fileNamePrefix = "FunctionalInputOutputs"); getErrorString();
+{val(a, 1), val(b, 1), val(c, 1)};
+{val(m[1], 1), val(m[2], 1), val(m[3], 1), val(m[4], 1), val(m[5], 1), val(m[6], 1), val(m[7], 1)};
+{val(r[1], 1), val(r[2], 1), val(r[3], 1), val(r[4], 1)};
+// Result:
+// true
+// ""
+// record SimulationResult
+//     resultFile = "FunctionalInputOutputs_res.mat",
+//     simulationOptions = "startTime = 0.0, stopTime = 1.0, numberOfIntervals = 500, tolerance = 1e-6, method = 'auto', fileNamePrefix = 'FunctionalInputOutputs', options = '', outputFormat = 'mat', variableFilter = '.*', cflags = '', simflags = ''",
+//     messages = "LOG_SUCCESS       | info    | The initialization finished successfully without homotopy method.
+// LOG_SUCCESS       | info    | The simulation finished successfully.
+// "
+// end SimulationResult;
+// "[<interactive>:22:5-22:20:writable] Warning: Output parameter s was not assigned a value. This is deprecated and will become an error in future releases.
+// "
+// {1608.0, 16.0, 72.0}
+// {3.0, 1.0, 2.0, 4.0, 1.0, 1.5, 54.0}
+// {42.0, 5.0, 86.0, 276.0}
+// endResult

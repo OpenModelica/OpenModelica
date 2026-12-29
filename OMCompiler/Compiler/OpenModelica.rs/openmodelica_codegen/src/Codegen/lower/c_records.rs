@@ -318,9 +318,7 @@ pub(super) fn compile_struct(ctx: &mut FnCtx, e: &DAE::Exp) -> Result<u32> {
             Ok(ptr)
         }
         // A function value returns its record unboxed here.
-        E::UNBOX { exp, .. } if matches!(&**exp, E::CALL { attr, .. } if attr.isFunctionPointerCall) => {
-            compile_struct(ctx, exp)
-        }
+        E::UNBOX { exp, .. } if super::c_closures::is_call(exp) => compile_struct(ctx, exp),
         E::CALL { .. } if let Some(arg) = identity_builtin_arg(e) => compile_struct(ctx, &arg),
         E::CALL { path, expLst, attr } if attr.isFunctionPointerCall => {
             let Absyn::Path::IDENT { name } = &**path else {
