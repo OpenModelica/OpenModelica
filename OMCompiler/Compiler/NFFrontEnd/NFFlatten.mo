@@ -2921,7 +2921,7 @@ algorithm
   csets := ConnectionSets.fromConnections(conns);
   csets_array := ConnectionSets.extractSets(csets);
   // generate the equations
-  (conn_eql, connectedLocalIOs, unhandled_stream_sets) := ConnectEquations.generateEquations(csets_array, vars);
+  (conn_eql, connectedLocalIOs, unhandled_stream_sets) := ConnectEquations.generateEquations(csets_array, csets, vars);
 
   // append the equalityConstraint call equations for the broken connects
   if not listEmpty(broken) then
@@ -2935,7 +2935,7 @@ algorithm
   // do flow alias elimination if it's enabled
   if not listEmpty(unhandled_stream_sets) then
     (flatModel, flow_alias_repl) := StreamFlowAlias.eliminateAliases(flatModel, vars);
-    conn_eql := ConnectEquations.generateStreamEquationsList(unhandled_stream_sets, vars, flow_alias_repl);
+    conn_eql := ConnectEquations.generateStreamEquationsList(unhandled_stream_sets, csets, csets_array, vars, flow_alias_repl);
     conn_eql := StreamFlowAlias.applyReplacementsInEql(flow_alias_repl, conn_eql);
     flatModel.equations := listAppend(conn_eql, flatModel.equations);
     flow_alias_repl_opt := SOME(flow_alias_repl);
