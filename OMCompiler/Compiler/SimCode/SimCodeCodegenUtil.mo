@@ -2908,7 +2908,7 @@ protected
   Boolean param, firstParam = false, jacVar;
   list<DAE.ComponentRef> crefs;
 algorithm
-  if not simCode.scalarized then
+  if not simCode.scalarized or isJacobianArrayVar(inCref, context) then
     return;
   end if;
   crefs := ComponentReference.expandCref(inCref, true);
@@ -2951,6 +2951,24 @@ algorithm
     next := v.index + 1;
   end for;
 end isContiguousArrayCref;
+
+protected function isJacobianArrayVar
+  "Whether the table of the Jacobian has the array of the cref as one variable."
+  input DAE.ComponentRef inCref;
+  input SimCodeFunction.Context context;
+  output Boolean b;
+algorithm
+  b := match context
+    local
+      HashTableCrefSimVar.HashTable jacHT;
+    case SimCodeFunction.JACOBIAN_CONTEXT(jacHT = SOME(jacHT))
+      then match simVarExactFromHT(ComponentReference.crefStripSubs(inCref), jacHT)
+        case SOME(SimCodeVar.SIMVAR(type_ = DAE.T_ARRAY())) then true;
+        else false;
+      end match;
+    else false;
+  end match;
+end isJacobianArrayVar;
 
 public function contiguousSliceStart
   "The subscripts of the first element of a slice that is one block of its
@@ -3221,6 +3239,13 @@ algorithm
         then SOME(fmiIndex + SimCodeUtilShared.getScalarElementIndex(subs, List.map(sv.numArrayElement, stringInt)) - 1);
         else sv.fmi_index;
       end match;
+      // the new backend keeps the arrays of these variables also in scalarized code
+      if valueEq(sv.varKind, BackendDAE.JAC_TMP_VAR()) and Flags.getConfigBool(Flags.SIM_CODE_SCALARIZE)
+        and listLength(subs) == listLength(sv.numArrayElement) and ComponentReference.crefIsScalarWithAllConstSubs(inCref) then
+        sv.index := sv.index + SimCodeUtilShared.getScalarElementIndex(subs, List.map(sv.numArrayElement, stringInt)) - 1;
+        sv.type_ := Types.arrayElementType(sv.type_);
+        sv.numArrayElement := {};
+      end if;
     end if;
     sv := match sv.aliasvar
       case SimCodeVar.NOALIAS() then sv;

@@ -547,7 +547,8 @@ public
           if Flags.getConfigBool(Flags.SIM_CODE_SCALARIZE) then
             seed_lst := VariablePointers.toList(VariablePointers.scalarize(varData.seedVars));
             res_lst  := VariablePointers.toList(VariablePointers.scalarize(varData.resultVars));
-            tmp_lst  := VariablePointers.toList(VariablePointers.scalarize(varData.tmpVars));
+            // arrays stay whole, else many small loops with slices of the same arrays have all their elements each
+            tmp_lst  := List.flatten(list(if isRealTmpArray(var) then {var} else VariablePointers.scalarizeList({var}) for var in VariablePointers.toList(varData.tmpVars)));
           else
             seed_lst := VariablePointers.toList(varData.seedVars);
             res_lst  := VariablePointers.toList(varData.resultVars);
@@ -1052,6 +1053,16 @@ public
       else {};
     end match;
   end crefSubDimPairsLeafToRoot;
+
+  protected function isRealTmpArray
+    "The tmp variables of a numeric Jacobian are variables of the model, not of the Jacobian."
+    input Pointer<Variable> var;
+    output Boolean b;
+  protected
+    Type ty = Variable.typeOf(Pointer.access(var));
+  algorithm
+    b := BVariable.isPDer(var) and Type.isArray(ty) and Type.isReal(Type.arrayElementType(ty));
+  end isRealTmpArray;
 
   protected function addVirtualLoopVars
     "The variables of algebraic loops in the sparsity pattern are the tmp variables of
