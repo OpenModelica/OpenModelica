@@ -133,7 +133,8 @@ end Orifice;
 end TLM;
 
 model PRVSystem
-  extends TLM;
+  import TLM.*;
+  replaceable model Volume = TLM.Volume;
   parameter Real T = 1e-4;
   // Chain of volumes + orifices to scale up the problem size
   parameter Integer problemSize = 24;

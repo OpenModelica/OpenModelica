@@ -11,8 +11,9 @@ checkModel(QHP.Electrolytes.test.T2); getErrorString();
 // Result:
 // true
 // ""
-// "Check of QHP.Electrolytes.test.T2 completed successfully.
+// "Check of QHP.Electrolytes.test.T2 completed successfully with 1 warning(s).
 // The model is globally balanced with 1565 equation(s) and variable(s).
 // 1389 of these are trivial equation(s)."
-// ""
+// "[flattening/modelica/expandable/QHP_Electrolytes_test_T2.mo:140:9-140:53:writable] Warning: The kind of the base class is not allowed: expandable connector BusConnector extends connector QHP.Library.Interfaces.SignalBusBlue.
+// "
 // endResult

@@ -32,6 +32,7 @@ end BlockConnector4;
 
 // Result:
 // Error processing file: BlockConnector4.mo
+// [flattening/modelica/scodeinst/BlockConnector4.mo:24:3-24:19:writable] Warning: The kind of the base class is not allowed: block B extends model PartialM.
 // [flattening/modelica/scodeinst/BlockConnector4.mo:20:3-20:6:writable] Error: Public connector c in a block may only have variables that are input or output, but the following are neither: c.p.v, c.p.i.
 //
 // # Error encountered! Exiting...

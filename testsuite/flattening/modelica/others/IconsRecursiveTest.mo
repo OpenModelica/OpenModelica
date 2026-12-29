@@ -20,4 +20,6 @@
 // class BaseClasses
 //   parameter Real p = 1.0;
 // end BaseClasses;
+// [flattening/modelica/others/IconsRecursiveTest.mo:12:5-12:30:writable] Warning: The kind of the base class is not allowed: package Icons extends model Icons.BaseLibrary.
+//
 // endResult

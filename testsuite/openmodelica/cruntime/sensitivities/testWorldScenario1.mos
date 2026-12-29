@@ -16,10 +16,12 @@ getErrorString();
 // true
 // record SimulationResult
 //     resultFile = "SystemDynamics_WorldDynamics_World3_Scenario_1_res.mat",
-//     simulationOptions = "startTime = 1900.0, stopTime = 1920.0, numberOfIntervals = 500, tolerance = 1e-06, method = 'ida', fileNamePrefix = 'SystemDynamics_WorldDynamics_World3_Scenario_1', options = '', outputFormat = 'mat', variableFilter = '.*', cflags = '', simflags = '-idaSensitivity'",
+//     simulationOptions = "startTime = 1900.0, stopTime = 1920.0, numberOfIntervals = 500, tolerance = 1e-6, method = 'ida', fileNamePrefix = 'SystemDynamics_WorldDynamics_World3_Scenario_1', options = '', outputFormat = 'mat', variableFilter = '.*', cflags = '', simflags = '-idaSensitivity'",
 //     messages = "LOG_SUCCESS       | info    | The initialization finished successfully without homotopy method.
 // LOG_SUCCESS       | info    | The simulation finished successfully.
 // "
 // end SimulationResult;
-// ""
+// "[openmodelica/cruntime/sensitivities/Scenario_1Total.mo:606:5-606:35:writable] Warning: The kind of the base class is not allowed: package WorldDynamics extends model Modelica.Icons.Example.
+// [openmodelica/cruntime/sensitivities/Scenario_1Total.mo:609:7-609:37:writable] Warning: The kind of the base class is not allowed: package World3 extends model Modelica.Icons.Example.
+// "
 // endResult

@@ -511,6 +511,8 @@ ExtendConnector1.mo \
 ExtendImport1.mo \
 ExtendImport2.mo \
 ExtendInherited1.mo \
+ExtendsKind1.mo \
+ExtendsKind2.mo \
 ExtendsLoop1.mo \
 ExtendReplaceable1.mo \
 ExtendReplaceable2.mo \

@@ -24,6 +24,9 @@ end InvalidInheritedExtends2;
 
 // Result:
 // Error processing file: InvalidInheritedExtends2.mo
+// [flattening/modelica/extends/InvalidInheritedExtends2.mo:20:3-20:12:writable] Warning: The kind of the base class is not allowed: class InvalidInheritedExtends2 extends model A.
+// [flattening/modelica/extends/InvalidInheritedExtends2.mo:21:3-21:12:writable] Warning: The kind of the base class is not allowed: class InvalidInheritedExtends2 extends model C.
+// [flattening/modelica/extends/InvalidInheritedExtends2.mo:22:3-22:12:writable] Warning: The kind of the base class is not allowed: class InvalidInheritedExtends2 extends model B.
 // [flattening/modelica/extends/InvalidInheritedExtends2.mo:22:3-22:12:writable] Notification: From here:
 // [flattening/modelica/extends/InvalidInheritedExtends2.mo:10:3-10:16:writable] Error: Found other base class for extends B after instantiating extends.
 //
