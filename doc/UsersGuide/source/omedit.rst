@@ -132,7 +132,7 @@ and Expand All buttons.
 
 There is a find box for filtering the variable in the tree. By clicking
 the yellow down arrow you can set all the filtering options. The filtering
-can be done using Regular Expression, Wildcard and Fixed String; in all
+can be done using Fixed String (the default), Wildcard and Regular Expression; in all
 three cases, all variables whose full name *contains* a string corresponding
 to the filter string will be displayed.
 
