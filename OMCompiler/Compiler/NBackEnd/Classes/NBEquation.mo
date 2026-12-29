@@ -1702,7 +1702,7 @@ public
             rhs         = rhs,
             source      = DAE.emptyElementSource,
             attr        = attr,
-            recordSize  = NONE()
+            recordSize  = Type.complexSize(ty)
           );
         case Type.TUPLE() then RECORD_EQUATION(
             ty          = ty,
@@ -5164,13 +5164,14 @@ public
     end setKind;
 
     function element
-      "the attributes of an element of a record or tuple equation. a discrete element
-      of a continuous equation is discrete, other kinds (e.g. clocked) stay."
+      "the attributes of an element of a record or tuple equation. the type of the
+      element decides if it is discrete or continuous, because a record can have both.
+      other kinds (e.g. clocked) stay."
       input output EquationAttributes attr;
       input Type ty "the type of the element";
     algorithm
-      if attr.kind == EquationKind.CONTINUOUS and Type.isDiscrete(ty) then
-        attr.kind := EquationKind.DISCRETE;
+      if attr.kind == EquationKind.CONTINUOUS or attr.kind == EquationKind.DISCRETE then
+        attr.kind := if Type.isDiscrete(ty) then EquationKind.DISCRETE else EquationKind.CONTINUOUS;
       end if;
     end element;
 
