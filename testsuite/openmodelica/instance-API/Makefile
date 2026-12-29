@@ -60,6 +60,7 @@ GetModelInstanceDerived6.mos \
 GetModelInstanceDim1.mos \
 GetModelInstanceDim2.mos \
 GetModelInstanceDim3.mos \
+GetModelInstanceDim4.mos \
 GetModelInstanceDuplicate1.mos \
 GetModelInstanceEnum1.mos \
 GetModelInstanceEnum2.mos \

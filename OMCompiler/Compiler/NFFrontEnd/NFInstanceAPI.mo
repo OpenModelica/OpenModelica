@@ -1408,7 +1408,8 @@ algorithm
 
   ty_json := JSON.makeNull();
   for d in typedDims loop
-    ty_json := JSON.addElement(JSON.makeString(Dimension.toString(d)), ty_json);
+    ty_json := JSON.addElement(JSON.makeString(Dimension.toString(
+      Dimension.mapExp(d, Expression.expandSplitIndices))), ty_json);
   end for;
 
   json := JSON.addPairNotNull("typed", ty_json, json);
