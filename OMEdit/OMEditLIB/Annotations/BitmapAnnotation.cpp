@@ -41,7 +41,11 @@
 #include "Modeling/Commands.h"
 #include "Util/ResourceCache.h"
 
+#include <QBuffer>
+#include <QFile>
+#include <QImageReader>
 #include <QMessageBox>
+#include <QSvgRenderer>
 
 BitmapAnnotation::BitmapAnnotation(QString classFileName, QString annotation, GraphicsView *pGraphicsView)
   : ShapeAnnotation(false, pGraphicsView, 0)
@@ -125,11 +129,7 @@ BitmapAnnotation::BitmapAnnotation(QString classFileName, GraphicsView *pGraphic
   setShapeFlags(true);
 
   setFileName(mClassFileName);
-  if (!mFileName.isEmpty() && QFile::exists(mFileName)) {
-    mImage.load(mFileName);
-  } else {
-    mImage = ResourceCache::getImage(":/Resources/icons/bitmap-shape.svg");
-  }
+  loadImage();
 }
 
 void BitmapAnnotation::parseShapeAnnotation(QString annotation)
@@ -148,13 +148,7 @@ void BitmapAnnotation::parseShapeAnnotation(QString annotation)
   if (list.size() >= 6) {
     mImageSource = StringHandler::removeFirstLastQuotes(stripDynamicSelect(list.at(5)));
   }
-  if (!mImageSource.isEmpty()) {
-    mImage.loadFromData(QByteArray::fromBase64(mImageSource.toLatin1()));
-  } else if (!mFileName.isEmpty() && QFile::exists(mFileName)) {
-    mImage.load(mFileName);
-  } else {
-    mImage = ResourceCache::getImage(":/Resources/icons/bitmap-shape.svg");
-  }
+  loadImage();
 }
 
 void BitmapAnnotation::parseShapeAnnotation()
@@ -166,13 +160,32 @@ void BitmapAnnotation::parseShapeAnnotation()
   mExtent.evaluate(pGraphicsView->getModelWidget()->getModelInstance());
   setFileName(StringHandler::removeFirstLastQuotes(stripDynamicSelect(mpBitmap->getFileName())));
   mImageSource = StringHandler::removeFirstLastQuotes(stripDynamicSelect(mpBitmap->getImageSource()));
+  loadImage();
+}
+
+/*!
+ * \brief BitmapAnnotation::loadImage
+ * Loads the image from imageSource or from the file.
+ */
+void BitmapAnnotation::loadImage()
+{
+  QByteArray data;
   if (!mImageSource.isEmpty()) {
-    mImage.loadFromData(QByteArray::fromBase64(mImageSource.toLatin1()));
-  } else if (!mFileName.isEmpty() && QFile::exists(mFileName)) {
-    mImage.load(mFileName);
+    data = QByteArray::fromBase64(mImageSource.toLatin1());
   } else {
-    mImage = ResourceCache::getImage(":/Resources/icons/bitmap-shape.svg");
+    QFile file(mFileName);
+    if (mFileName.isEmpty() || !file.open(QIODevice::ReadOnly)) {
+      mpSvgRenderer.reset();
+      mImage = ResourceCache::getImage(":/Resources/icons/bitmap-shape.svg");
+      return;
+    }
+    data = file.readAll();
   }
+  mImage.loadFromData(data);
+
+  QBuffer buffer(&data);
+  buffer.open(QIODevice::ReadOnly);
+  mpSvgRenderer.reset(QImageReader::imageFormat(&buffer).startsWith("svg") ? new QSvgRenderer(data) : nullptr);
 }
 
 QRectF BitmapAnnotation::boundingRect() const
@@ -204,9 +217,18 @@ void BitmapAnnotation::paint(QPainter *painter, const QStyleOptionGraphicsItem *
 void BitmapAnnotation::drawAnnotation(QPainter *painter)
 {
   QRectF rect = getBoundingRect().normalized();
-  QImage image = mImage.scaled(rect.width(), rect.height(), Qt::KeepAspectRatio, Qt::SmoothTransformation);
-  QPointF centerPoint = rect.center() - image.rect().center();
-  QRectF target(centerPoint.x(), centerPoint.y(), image.width(), image.height());
+  const bool isSvg = mpSvgRenderer && mpSvgRenderer->isValid();
+  QRectF target(QPointF(), QSizeF(isSvg ? mpSvgRenderer->defaultSize() : mImage.size()).scaled(rect.size(), Qt::KeepAspectRatio));
+  target.moveCenter(rect.center());
+
+  if (isSvg) {
+    painter->save();
+    painter->translate(target.center());
+    painter->scale(1, -1);
+    mpSvgRenderer->render(painter, target.translated(-target.center()));
+    painter->restore();
+    return;
+  }
 
 #if QT_VERSION >= QT_VERSION_CHECK(6, 9, 0)
   painter->drawImage(target, mImage.flipped());

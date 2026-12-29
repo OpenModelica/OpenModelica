@@ -45,6 +45,7 @@
 #include "Modeling/Model.h"
 
 #include <QGraphicsItem>
+#include <QSharedPointer>
 #include <QGroupBox>
 #include <QDialog>
 #include <QComboBox>
@@ -53,6 +54,7 @@
 #include <QVBoxLayout>
 
 class MainWindow;
+class QSvgRenderer;
 class GraphicsView;
 class CornerItem;
 class OriginItem;
@@ -203,7 +205,6 @@ public:
   QString getFileName();
   void setImageSource(QString imageSource);
   QString getImageSource();
-  void setImage(QImage image);
   QImage getImage();
   void applyRotation(qreal angle);
   void adjustPointsWithOrigin();
@@ -276,6 +277,7 @@ protected:
   QString mClassFileName; /* Used to find the bitmap relative locations. */
   QString mImageSource;
   QImage mImage;
+  QSharedPointer<QSvgRenderer> mpSvgRenderer;
   QList<CornerItem*> mCornerItemsList;
   FlatModelica::Expression mTextExpression;
   virtual QVariant itemChange(GraphicsItemChange change, const QVariant &value) override;

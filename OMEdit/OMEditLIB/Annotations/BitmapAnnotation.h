@@ -68,6 +68,7 @@ public:
   void updateShape(ShapeAnnotation *pShapeAnnotation) override;
   ModelInstance::Extend *getExtend() const override;
   void setBitmap(ModelInstance::Bitmap *pBitmap) {mpBitmap = pBitmap;}
+  void loadImage();
 private:
   ModelInstance::Bitmap *mpBitmap;
 };
