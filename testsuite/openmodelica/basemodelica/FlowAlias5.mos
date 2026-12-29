@@ -35,7 +35,7 @@ instantiateModel(TestAliasStream.Test5); getErrorString();
 //     Real 'pump.w' = sin(time);
 //     Real 'pump.outlet.w' = -'pump.w' \"Alias variable\";
 //   equation
-//     'wrapper.port.h' = 0;
+//     'wrapper.sensor.port.h' = 'wrapper.port.h';
 //     'wrapper.port.p' = 'wrapper.sensor.port.p';
 //     'wrapper.port.p' = 'tank.port.p';
 //     'wrapper.port.p' = 'pump.outlet.p';

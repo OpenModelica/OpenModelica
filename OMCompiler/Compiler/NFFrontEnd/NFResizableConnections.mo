@@ -3095,7 +3095,8 @@ protected
       return;
     end if;
 
-    sreal := list(p for p guard not isNoFlowInside(Vector.get(sets.pieceVertex, p), vertices, flows, variables) in real);
+    sreal := if listLength(real) > 2 then
+      list(p for p guard not isNoFlowInside(Vector.get(sets.pieceVertex, p), vertices, flows, variables) in real) else real;
 
     // the reference member: no loops, else certainly non-empty with one loop;
     // a member with stream variables first

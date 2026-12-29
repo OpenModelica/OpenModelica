@@ -548,7 +548,12 @@ protected
   list<Connector> inside, outside;
 algorithm
   (outside, inside) := List.splitOnTrue(elements, Connector.isOutside);
-  inside := list(s for s guard not isNoFlowInside(s, variables, NONE()) in inside);
+
+  // The limits of the flows are not relevant for one inside and one outside
+  // connector, see MLS 3.7, section 15.2.
+  if listLength(inside) <> 1 or listLength(outside) <> 1 then
+    inside := list(s for s guard not isNoFlowInside(s, variables, NONE()) in inside);
+  end if;
 
   equations := match (inside, outside)
     // Unconnected stream connector, do nothing.
