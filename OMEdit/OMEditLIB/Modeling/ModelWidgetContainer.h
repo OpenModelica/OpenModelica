@@ -240,10 +240,6 @@ public:
   QAction* getCopyAction() {return mpCopyAction;}
   QAction* getPasteAction() {return mpPasteAction;}
   QAction* getDuplicateAction() {return mpDuplicateAction;}
-  QAction* getBringToFrontAction() {return mpBringToFrontAction;}
-  QAction* getBringForwardAction() {return mpBringForwardAction;}
-  QAction* getSendToBackAction() {return mpSendToBackAction;}
-  QAction* getSendBackwardAction() {return mpSendBackwardAction;}
   QAction* getRotateClockwiseAction() {return mpRotateClockwiseAction;}
   QAction* getRotateAntiClockwiseAction() {return mpRotateAntiClockwiseAction;}
   QAction* getFlipHorizontalAction() {return mpFlipHorizontalAction;}
@@ -327,10 +323,8 @@ public:
   void deleteShapeFromOutOfSceneList(ShapeAnnotation *pShape) {mOutOfSceneShapesList.removeOne(pShape);}
   void deleteInheritedShapeFromList(ShapeAnnotation *pShape) {mInheritedShapesList.removeOne(pShape);}
   void reOrderShapes();
-  void bringToFront(ShapeAnnotation *pShape);
-  void bringForward(ShapeAnnotation *pShape);
-  void sendToBack(ShapeAnnotation *pShape);
-  void sendBackward(ShapeAnnotation *pShape);
+  void setShapesOrder(const QList<ShapeAnnotation*> &shapes);
+  void changeShapesOrder(const QString &text, const QList<ShapeAnnotation*> &shapes);
   void clearGraphicsView();
   void clearGraphicsViewsExceptOutOfSceneItems();
   void removeClassComponents();
@@ -458,6 +452,10 @@ public slots:
   void manhattanizeItems();
   void deleteItems();
   void duplicateItems();
+  void bringToFront();
+  void bringForward();
+  void sendToBack();
+  void sendBackward();
   void rotateClockwise();
   void rotateAntiClockwise();
   void flipHorizontal();

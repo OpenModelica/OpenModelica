@@ -220,6 +220,34 @@ void DeleteShapeCommand::undo()
   mpShapeAnnotation->getGraphicsView()->reOrderShapes();
 }
 
+ReorderShapesCommand::ReorderShapesCommand(GraphicsView *pGraphicsView, const QList<ShapeAnnotation*> &oldOrder,
+                                           const QList<ShapeAnnotation*> &newOrder, UndoCommand *pParent)
+  : UndoCommand(pParent),
+    mpGraphicsView(pGraphicsView),
+    mOldOrder(oldOrder),
+    mNewOrder(newOrder)
+{
+  setText("Reorder Shapes");
+}
+
+/*!
+ * \brief ReorderShapesCommand::redoInternal
+ * redoInternal the ReorderShapesCommand.
+ */
+void ReorderShapesCommand::redoInternal()
+{
+  mpGraphicsView->setShapesOrder(mNewOrder);
+}
+
+/*!
+ * \brief ReorderShapesCommand::undo
+ * Undo the ReorderShapesCommand.
+ */
+void ReorderShapesCommand::undo()
+{
+  mpGraphicsView->setShapesOrder(mOldOrder);
+}
+
 UpdateComponentTransformationsCommand::UpdateComponentTransformationsCommand(Element *pComponent, Transformation oldTransformation, Transformation newTransformation,
                                                                              const bool positionChanged, const bool moveConnectorsTogether, UndoCommand *pParent)
   : UndoCommand(pParent),
