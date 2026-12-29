@@ -2,6 +2,7 @@ TEST = ../../../rtest -v
 
 TESTFILES = \
 kinsolBoundStart.mos \
+ArrayArgumentJacobian.mos \
 negativeNominal.mos \
 bug_2841.mos \
 ImplicitArrayEquation.mos \
