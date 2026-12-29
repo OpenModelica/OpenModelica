@@ -153,7 +153,7 @@ public:
   void updateTransistion();
   void setProperties(const QString& condition, const bool immediate, const bool rest, const bool synchronize, const int priority);
 
-  static QColor findLineColorForConnection(Element *pComponent);
+  static QColor findLineColorForConnection(ModelInstance::Model *pModel);
   void clearCollidingConnections();
   void setConnectionSet(const QString &connectionSet) {mConnectionSet = connectionSet;}
   void handleCollidingConnections();
