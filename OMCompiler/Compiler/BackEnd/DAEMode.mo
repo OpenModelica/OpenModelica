@@ -259,16 +259,8 @@ function createDAEmodeBDAE
 " This modules creates a BDAE with residual Variables."
   input BackendDAE.BackendDAE inDAE;
   output BackendDAE.BackendDAE outDAE;
-protected
-  BackendDAE.EqSystem last;
-  list<BackendDAE.EqSystem> systs;
-  BackendDAE.Shared shared;
 algorithm
-  BackendDAE.DAE(systs, shared) := BackendDAEUtil.mapEqSystem(inDAE, createDAEmodeEqSystem);
-  // The shared equations can use variables of all systems, so they come last.
-  last :: systs := listReverse(systs);
-  last := BackendEquation.requationsAddDAE(ExpandableArray.toList(shared.removedEqs), last);
-  outDAE := BackendDAE.DAE(listReverse(last :: systs), shared);
+  outDAE := BackendDAEUtil.mapEqSystem(inDAE, createDAEmodeEqSystem);
 end createDAEmodeBDAE;
 
 

@@ -1189,6 +1189,7 @@ protected
   TraverseIndicesTuple traverseArgs;
   array<Integer> assigndEqn, assigndVar, markedEqns;
   BackendDAE.EqSystems newEqs = {};
+  BackendDAE.Shared shared;
 
   BackendDAE.AdjacencyMatrix adjMatrix, adjMatrixT;
 
@@ -1213,7 +1214,7 @@ algorithm
     vars := eqSystem.orderedVars;
     eqns := eqSystem.orderedEqs;
 
-    eqSystem.removedEqs := BackendEquation.listEquation(list(setRemovedEqnEvalStage(eqn) for eqn in BackendEquation.equationList(eqSystem.removedEqs)));
+    eqSystem.removedEqs := setRemovedEqnsEvalStage(eqSystem.removedEqs);
 
     try
       matching as BackendDAE.MATCHING(ass2=assigndEqn,ass1=assigndVar) := eqSystem.matching;
@@ -1263,10 +1264,19 @@ algorithm
     newEqs := eqSystem::newEqs;
   end for;
 
+  shared := inBackendDAE.shared;
+  shared.removedEqs := setRemovedEqnsEvalStage(shared.removedEqs);
+
   // update BackendDAE.DAE
-  outBackendDAE := BackendDAE.DAE(newEqs, inBackendDAE.shared);
+  outBackendDAE := BackendDAE.DAE(newEqs, shared);
 
 end setEvaluationStage;
+
+protected function setRemovedEqnsEvalStage
+  input output BackendDAE.EquationArray eqns;
+algorithm
+  eqns := BackendEquation.listEquation(list(setRemovedEqnEvalStage(eqn) for eqn in BackendEquation.equationList(eqns)));
+end setRemovedEqnsEvalStage;
 
 protected function setRemovedEqnEvalStage
   "The algebraic stage checks the asserts after each step."

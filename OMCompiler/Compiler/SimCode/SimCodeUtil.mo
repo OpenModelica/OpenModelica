@@ -6005,6 +6005,12 @@ algorithm
     outEquations := listAppend(simEqs, zeroVarEquations) :: outEquations;
   end for;
 
+  // the shared equations can use variables of all systems, so they come last
+  (uniqueEqIndex, zeroVarEquations) := BackendEquation.traverseEquationArray(inBDAE.shared.removedEqs, traversedlowEqToSimEqSystem, (uniqueEqIndex, {}));
+  if not listEmpty(zeroVarEquations) then
+    outEquations := zeroVarEquations :: outEquations;
+  end if;
+
   outEquations := Dangerous.listReverseInPlace(outEquations);
 end createEquationsfromBackendDAE;
 
