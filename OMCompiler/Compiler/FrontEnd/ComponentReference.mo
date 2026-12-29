@@ -1552,6 +1552,7 @@ protected
         then match state
           case ClassInf.MODEL() then true;
           case ClassInf.BLOCK() then true;
+          case ClassInf.UNKNOWN() then true;
           else false;
         end match;
       else false;

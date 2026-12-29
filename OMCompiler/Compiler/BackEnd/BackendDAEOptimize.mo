@@ -2797,7 +2797,7 @@ algorithm
 
     case (BackendDAE.ALGORITHM(size=size, alg=alg as DAE.ALGORITHM_STMTS(statements), source=source, expand=crExpand, attr=attr), (vars, isInitialEquations))
       algorithm
-        crlst := CheckModel.checkAndGetAlgorithmOutputs(alg, source, crExpand);
+        crlst := CheckModel.algorithmOutputs(alg, crExpand);
         outputs := List.map(crlst, Expression.crefExp);
         statements := BackendDAEUtil.expandAlgorithmStmts(statements, outputs, vars, isInitialEquations);
       then BackendDAE.ALGORITHM(size, DAE.ALGORITHM_STMTS(statements), source, crExpand, attr);

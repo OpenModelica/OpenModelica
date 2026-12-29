@@ -470,7 +470,7 @@ algorithm
           end if;
         end for;
         alg := DAE.ALGORITHM_STMTS(stmts);
-        size := listLength(CheckModel.checkAndGetAlgorithmOutputs(alg, source, crefExpand));
+        size := listLength(CheckModel.algorithmOutputs(alg, crefExpand));
       end if;
       eqns := List.consOnTrue(not listEmpty(stmts), BackendDAE.ALGORITHM(size, alg, source, crefExpand, BackendDAE.EQ_ATTR_DEFAULT_DYNAMIC), accEq);
     then (eqns, leftCrs);

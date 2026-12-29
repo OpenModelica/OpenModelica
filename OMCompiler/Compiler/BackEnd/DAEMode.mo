@@ -413,7 +413,6 @@ algorithm
       list<BackendDAE.Equation> contEqns;
 
       DAE.Algorithm alg;
-      DAE.ElementSource source;
       DAE.Expand crefExpand;
 
       constant Boolean debug = false;
@@ -490,10 +489,10 @@ algorithm
       then
         (traverserArgs);
 
-    case ({eq as BackendDAE.ALGORITHM(alg=alg, source=source, expand=crefExpand)}, false, false, _)
+    case ({eq as BackendDAE.ALGORITHM(alg=alg, expand=crefExpand)}, false, false, _)
       algorithm
         // check that all vars
-        true := CheckModel.isCrefListAlgorithmOutput(varCrefLst, alg, source, crefExpand);
+        true := CheckModel.isCrefListAlgorithmOutput(varCrefLst, alg, crefExpand);
         new_eq := BackendEquation.setEquationAttributes(eq, BackendDAE.EQ_ATTR_DEFAULT_AUX);
         traverserArgs.newDAEVars := BackendVariable.addNewVars(vars, traverserArgs.newDAEVars);
         traverserArgs.newDAEEquations := BackendEquation.addList({new_eq}, traverserArgs.newDAEEquations);
