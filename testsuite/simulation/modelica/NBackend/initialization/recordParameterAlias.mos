@@ -1,0 +1,50 @@
+// name:     recordParameterAlias
+// keywords: NewBackend, initialization, alias, record, parameter, fixed
+// status:   correct
+// teardown_command: rm -rf RecordParameterAlias*
+//
+// The binding e = eSource is one equation, eSource is determined by the
+// initial equations. Expected: eSource = (3, 4)
+
+loadString("
+model RecordParameterAlias
+  record R
+    Real re;
+    Real im;
+  end R;
+  model Source
+    input R e;
+    R v;
+  equation
+    v.re = e.re + 2*time;
+    v.im = e.im;
+  end Source;
+  model Grid
+    extends Source(e = eSource);
+    parameter R eSource(re(fixed = false, start = 1), im(fixed = false, start = 0));
+  initial equation
+    v.re = 3;
+    v.im = 4;
+  end Grid;
+  Grid grid;
+end RecordParameterAlias;
+"); getErrorString();
+
+setCommandLineOptions("--newBackend"); getErrorString();
+simulate(RecordParameterAlias); getErrorString();
+{val(grid.eSource.re, 0), val(grid.eSource.im, 0), val(grid.v.re, 1), val(grid.v.im, 1)};
+// Result:
+// true
+// ""
+// true
+// ""
+// record SimulationResult
+//     resultFile = "RecordParameterAlias_res.mat",
+//     simulationOptions = "startTime = 0.0, stopTime = 1.0, numberOfIntervals = 500, tolerance = 1e-6, method = 'auto', fileNamePrefix = 'RecordParameterAlias', options = '', outputFormat = 'mat', variableFilter = '.*', cflags = '', simflags = ''",
+//     messages = "LOG_SUCCESS       | info    | The initialization finished successfully without homotopy method.
+// LOG_SUCCESS       | info    | The simulation finished successfully.
+// "
+// end SimulationResult;
+// ""
+// {3.0, 4.0, 5.0, 4.0}
+// endResult

@@ -298,7 +298,8 @@ protected
           (const_vars, alias_vars) := List.splitOnTrue(alias_vars, BVariable.hasConstOrParamAliasBinding);
           start_eqs := {};
           for var in const_vars loop
-            if BVariable.isFixed(var) and BVariable.hasUnfixedParameterBinding(var) then
+            // a record field can be in the list twice, the second time it already is a parameter
+            if not BVariable.isParamOrConst(var) and BVariable.isFixed(var) and BVariable.hasUnfixedParameterBinding(var) then
               start_eqs := createStartEquation(var, eqData.uniqueIndex, start_eqs);
             end if;
             BVariable.setVarKind(var, VariableKind.PARAMETER(NONE()));
