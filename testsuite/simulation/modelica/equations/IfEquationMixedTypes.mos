@@ -4,6 +4,8 @@
 //
 // If-equations with Real equations that are not solved for the same
 // variable in each branch, and equations of other types.
+// SameVariable has two equations for Q in one branch, so one of them is for cop
+// and there is no algebraic loop.
 //
 
 loadString("
@@ -35,6 +37,26 @@ simulate(IfEquationMixedTypes); getErrorString();
 {val(b, 0.75), val(i, 0.75), val(e, 0.75)};
 abs(val(x, 0.75) - cos(0.75)) < 1e-6 and abs(val(y, 0.75) - 1 + cos(0.75)) < 1e-6;
 
+loadString("
+model SameVariable
+  Real P = 2 + time;
+  Real Q;
+  Real cop;
+equation
+  if time > 0.5 then
+    Q = -(3 + P);
+    -Q = P*cop;
+  else
+    Q = 0;
+    cop = 1;
+  end if;
+end SameVariable;
+"); getErrorString();
+setDebugFlags("backenddaeinfo");
+simulate(SameVariable);
+regexBool(getErrorString(), "Torn equation systems: [1-9]");
+{val(Q, 0.25), val(cop, 0.25), val(Q, 1.0), val(cop, 1.0)};
+
 // Result:
 // true
 // ""
@@ -49,4 +71,16 @@ abs(val(x, 0.75) - cos(0.75)) < 1e-6 and abs(val(y, 0.75) - 1 + cos(0.75)) < 1e-
 // {1.0, 4.0, 1.0, 0.25, 0.5}
 // {0.0, 3.0, 2.0}
 // true
+// true
+// ""
+// true
+// record SimulationResult
+//     resultFile = "SameVariable_res.mat",
+//     simulationOptions = "startTime = 0.0, stopTime = 1.0, numberOfIntervals = 500, tolerance = 1e-6, method = 'auto', fileNamePrefix = 'SameVariable', options = '', outputFormat = 'mat', variableFilter = '.*', cflags = '', simflags = ''",
+//     messages = "LOG_SUCCESS       | info    | The initialization finished successfully without homotopy method.
+// LOG_SUCCESS       | info    | The simulation finished successfully.
+// "
+// end SimulationResult;
+// false
+// {0.0, 1.0, -6.0, 2.0}
 // endResult

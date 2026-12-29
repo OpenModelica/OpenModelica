@@ -1669,7 +1669,8 @@ end simplifySolvedIfEqnsElse;
 
 protected function separateSolvedIfEqns
   "Merges the equations that are solved for the same variable in each branch.
-   The other equations remain in the branches."
+   The other equations remain in the branches, and also the scalar Real ones:
+   they have a residual, and a merge can add algebraic loops."
   input output list<list<BackendDAE.Equation>> theneqns;
   input output list<BackendDAE.Equation> elseeqns;
   input list<DAE.Exp> conditions;
@@ -1685,6 +1686,7 @@ algorithm
   for eq in elseeqns loop
     try
       (cr, e) := solvedIfEqn(eq);
+      false := Expression.isRealType(ComponentReference.crefTypeFull(cr));
       (branches, exps) := List.map1_2(theneqns, takeSolvedIfEqn, cr);
       e := Expression.makeNestedIf(conditions, exps, e);
       solved := BackendEquation.generateEquation(Expression.crefExp(cr), e, DAE.emptyElementSource, eqAttr) :: solved;
