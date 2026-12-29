@@ -10234,6 +10234,14 @@ Variabilitet: %4</translation>
         <translation>Öppnar debuggern för ekvationen</translation>
     </message>
     <message>
+        <source>Show all variables</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Removes the filter of the variables</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
         <source>No plot window is active for plotting. Please select a plot window or open a new one.</source>
         <translation>Inget diagramfönster är aktivt för plottning. Välj ett diagramfönster eller öppna ett nytt.</translation>
     </message>

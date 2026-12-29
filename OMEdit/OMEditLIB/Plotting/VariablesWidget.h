@@ -272,6 +272,7 @@ public:
   void warnProtectedVariableNotFound(const QString &modelName, const QString &variable);
   void closeResultFile();
 private:
+  QAction* createShowAllVariablesAction();
   TreeSearchFilters *mpTreeSearchFilters;
   Label *mpSimulationTimeLabel;
   QComboBox *mpSimulationTimeComboBox;
@@ -310,6 +311,7 @@ public slots:
   void timeUnitChanged(int index);
   void updateVariablesTree(QMdiSubWindow *pSubWindow);
   void showContextMenu(QPoint point);
+  void showAllVariables();
   void findVariables();
   void directReSimulate();
   void showReSimulateSetup();

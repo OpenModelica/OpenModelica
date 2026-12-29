@@ -1457,6 +1457,30 @@ void VariablesTreeModel::enableTimeControls()
   }
 }
 
+/*!
+ * \brief filterName
+ * Returns the name that the filter of the Variable Browser compares, the result file without its suffix.
+ */
+static QString filterName(QString variableName)
+{
+  return variableName.remove(QRegularExpression("(\\.mat|\\.plt|\\.csv|\\.arrow|_res.mat|_res.plt|_res.csv|_res.arrow)"));
+}
+
+/*!
+ * \brief dependencyNames
+ * Returns the names of the variables used by the variable as the filter compares them.
+ */
+static QStringList dependencyNames(VariablesTreeItem *pVariablesTreeItem, const QStringList &uses)
+{
+  const QString name = pVariablesTreeItem->getVariableName();
+  const QString prefix = name.left(name.length() - pVariablesTreeItem->getPlotVariable().length());
+  QStringList names;
+  foreach (const QString &use, uses) {
+    names << filterName(prefix + use);
+  }
+  return names;
+}
+
 void VariablesTreeModel::filterDependencies()
 {
   QAction *pAction = qobject_cast<QAction*>(sender());
@@ -1464,9 +1488,9 @@ void VariablesTreeModel::filterDependencies()
     QStringList uses = pAction->data().toStringList();
     QStringList escapedUses;
     foreach(QString s, uses) {
-      escapedUses << s.replace("[","[[]").replace("]","[]]").replace("[[[]]","[[]").replace("(","[(]").replace(")","[)]").replace(".","[.]");
+      escapedUses << QRegularExpression::escape(s);
     }
-    QRegularExpression regexp("^" + escapedUses.join("|") + "$");
+    QRegularExpression regexp("^(?:" + escapedUses.join("|") + ")$");
     mpVariablesTreeView->getVariablesWidget()->getVariableTreeProxyModel()->setFilterRegularExpression(regexp);
   }
 }
@@ -1540,9 +1564,9 @@ bool VariableTreeProxyModel::filterAcceptsRow(int sourceRow, const QModelIndex &
       // check current index itself
       VariablesTreeItem *pVariablesTreeItem = static_cast<VariablesTreeItem*>(index.internalPointer());
       if (pVariablesTreeItem) {
-        QString variableName = pVariablesTreeItem->getVariableName();
-        variableName.remove(QRegularExpression("(\\.mat|\\.plt|\\.csv|\\.arrow|_res.mat|_res.plt|_res.csv|_res.arrow)"));
-        return variableName.contains(filterRegularExpression());
+        QString name = filterName(pVariablesTreeItem->getVariableName());
+        // the tree has x.[2] for the element x[2]
+        return name.contains(filterRegularExpression()) || name.replace(".[", "[").contains(filterRegularExpression());
       } else {
         return sourceModel()->data(index).toString().contains(filterRegularExpression());
       }
@@ -3082,6 +3106,8 @@ void VariablesWidget::showContextMenu(QPoint point)
     QMenu menu(this);
     menu.addAction(pDeleteResultAction);
     menu.addSeparator();
+    menu.addAction(createShowAllVariablesAction());
+    menu.addSeparator();
     menu.addAction(pEnableTimeControlsAction);
     menu.addSeparator();
     menu.addAction(pReSimulateAction);
@@ -3093,14 +3119,14 @@ void VariablesWidget::showContextMenu(QPoint point)
     if (pVariablesTreeItem->getUses().size() <= 1 /* Self only */) {
       pGetDepends->setEnabled(false);
     }
-    pGetDepends->setData(pVariablesTreeItem->getUses());
+    pGetDepends->setData(dependencyNames(pVariablesTreeItem, pVariablesTreeItem->getUses()));
     pGetDepends->setStatusTip(tr("Show only variables that depend on this variable"));
 
     QAction *pGetInitDepends = new QAction(tr("Show only direct dependencies (initial)"), this);
     if (pVariablesTreeItem->getInitialUses().size() <= 1 /* Self only */) {
       pGetInitDepends->setEnabled(false);
     }
-    pGetInitDepends->setData(pVariablesTreeItem->getInitialUses());
+    pGetInitDepends->setData(dependencyNames(pVariablesTreeItem, pVariablesTreeItem->getInitialUses()));
     pGetInitDepends->setStatusTip(tr("Show only variables that depend on this variable in the initial system of equations"));
 
     connect(pGetDepends, &QAction::triggered, mpVariablesTreeModel, &VariablesTreeModel::filterDependencies);
@@ -3109,6 +3135,7 @@ void VariablesWidget::showContextMenu(QPoint point)
     QMenu menu(this);
     menu.addAction(pGetDepends);
     menu.addAction(pGetInitDepends);
+    menu.addAction(createShowAllVariablesAction());
 
     foreach(IntStringPair pair, pVariablesTreeItem->getDefinedIn()) {
       if (pair.second == QString("")) {
@@ -3128,6 +3155,29 @@ void VariablesWidget::showContextMenu(QPoint point)
 
     menu.exec(mpVariablesTreeView->viewport()->mapToGlobal(point));
   }
+}
+
+/*!
+ * \brief VariablesWidget::createShowAllVariablesAction
+ * Creates the context menu action that removes the filter of the variables.
+ */
+QAction* VariablesWidget::createShowAllVariablesAction()
+{
+  QAction *pShowAllVariablesAction = new QAction(tr("Show all variables"), this);
+  pShowAllVariablesAction->setStatusTip(tr("Removes the filter of the variables"));
+  pShowAllVariablesAction->setEnabled(!mpVariableTreeProxyModel->filterRegularExpression().pattern().isEmpty());
+  connect(pShowAllVariablesAction, &QAction::triggered, this, &VariablesWidget::showAllVariables);
+  return pShowAllVariablesAction;
+}
+
+/*!
+ * \brief VariablesWidget::showAllVariables
+ * Removes the filter of the variables.
+ */
+void VariablesWidget::showAllVariables()
+{
+  mpTreeSearchFilters->getFilterTextBox()->clear();
+  findVariables();
 }
 
 /*!

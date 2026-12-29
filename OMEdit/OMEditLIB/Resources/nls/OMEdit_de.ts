@@ -10234,6 +10234,14 @@ Variabilität: %4</translation>
         <translation>Öffnet den Debugger für die Gleichung</translation>
     </message>
     <message>
+        <source>Show all variables</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Removes the filter of the variables</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
         <source>No plot window is active for plotting. Please select a plot window or open a new one.</source>
         <translation>Kein Plotfenster zum Plotten aktiv. Ein Plotfenster auswählen oder ein neues öffnen.</translation>
     </message>
