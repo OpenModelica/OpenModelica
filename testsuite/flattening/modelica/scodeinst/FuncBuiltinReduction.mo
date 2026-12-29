@@ -50,7 +50,7 @@ end FuncBuiltinReduction;
 //   Real r7 = -8.777798510069901e304;
 //   Real r8 = 0.0;
 //   Real r9 = 1.0;
-//   Real r10 = /*Real*/(sum(sum(r1 * r2 for r1 in 1:integer(time)) for r2 in 1:4));
+//   Real r10 = /*Real*/(sum(sum($i0 * $i1 for $i0 in 1:integer(time)) for $i1 in 1:4));
 //   Integer i1 = 0;
 //   Integer i2 = 9;
 //   Integer i3 = 14;

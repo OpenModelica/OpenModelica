@@ -24,8 +24,8 @@ end HideVariable;
 //   Real z[4];
 //   Real z[5];
 // algorithm
-//   for k in 1:5 loop
-//     z[k] := /*Real*/(k);
+//   for $i0 in 1:5 loop
+//     z[$i0] := /*Real*/($i0);
 //   end for;
 // end HideVariable;
 // endResult
