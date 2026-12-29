@@ -79,6 +79,8 @@ protected
 
   // Util
   import StringUtil;
+  import UnorderedMap;
+  import UnorderedSet;
 
 public
 // =========================================================================
@@ -345,7 +347,7 @@ public
       local
         Call call;
         Function fn;
-        UnorderedMap<ComponentRef, Expression> local_replacements;
+        UnorderedMap<ComponentRef, Expression> local_replacements, field_replacements;
         list<ComponentRef> input_crefs;
         ComponentRef local_cref;
         Option<Expression> binding_exp_opt;
@@ -378,7 +380,14 @@ public
                 // add a "wild" binding. This will result in unused outputs being ignored.
                 binding_exp := Expression.CREF(Type.UNKNOWN(), ComponentRef.WILD());
               end if;
-              addInputArgTpl((local_cref, binding_exp), local_replacements, false);
+              if Type.isRecord(ComponentRef.getComponentType(local_cref)) then
+                field_replacements := UnorderedMap.new<Expression>(ComponentRef.hash, ComponentRef.isEqual);
+                addInputArgTpl((local_cref, binding_exp), field_replacements, false);
+                resolveReplacements(field_replacements);
+                local_replacements := UnorderedMap.merge(local_replacements, field_replacements, sourceInfo());
+              else
+                addInputArgTpl((local_cref, binding_exp), local_replacements, false);
+              end if;
             end for;
 
             // get the expression from function body (fails if its not a single replacable assignment)
@@ -419,6 +428,44 @@ public
     end match;
   end applyFuncExp;
 
+  function resolveReplacements
+    "applies the replacements to each other, e.g. for the default values of
+    record fields that depend on other fields."
+    input UnorderedMap<ComponentRef, Expression> replacements;
+  protected
+    UnorderedSet<ComponentRef> visited = UnorderedSet.new(ComponentRef.hash, ComponentRef.isEqual);
+  algorithm
+    for cref in UnorderedMap.keyList(replacements) loop
+      resolveReplacement(cref, replacements, visited);
+    end for;
+  end resolveReplacements;
+
+  function resolveReplacement
+    input ComponentRef cref;
+    input UnorderedMap<ComponentRef, Expression> replacements;
+    input UnorderedSet<ComponentRef> visited;
+  algorithm
+    if UnorderedMap.contains(cref, replacements) and not UnorderedSet.contains(cref, visited) then
+      UnorderedSet.add(cref, visited);
+      UnorderedMap.add(cref, Expression.map(UnorderedMap.getOrFail(cref, replacements),
+        function resolveReplacementExp(replacements = replacements, visited = visited)), replacements);
+    end if;
+  end resolveReplacement;
+
+  function resolveReplacementExp
+    input output Expression exp;
+    input UnorderedMap<ComponentRef, Expression> replacements;
+    input UnorderedSet<ComponentRef> visited;
+  algorithm
+    exp := match exp
+      case Expression.CREF() algorithm
+        resolveReplacement(exp.cref, replacements, visited);
+        resolveReplacement(ComponentRef.stripSubscriptsAll(exp.cref), replacements, visited);
+      then applySimpleExp(exp, replacements);
+      else exp;
+    end match;
+  end resolveReplacementExp;
+
   function addInputArgTpl
     "adds an input to argument replacement and also adds
     all record children replacements."
@@ -440,6 +487,10 @@ public
     children := if lowered_lhs then BVariable.getRecordChildrenCref(cref) else ComponentRef.getRecordChildren(cref);
     if not listEmpty(children) then
       children_args := match arg
+
+        // another local variable of the function
+        case Expression.CREF(cref = ComponentRef.CREF()) guard(InstNode.isComponent(ComponentRef.node(arg.cref)))
+        then list(Expression.fromCref(child) for child in ComponentRef.getRecordChildren(arg.cref));
 
         // if the argument is a cref, get its children
         case Expression.CREF() algorithm

@@ -14,6 +14,7 @@ recordCallInForLoop.mos\
 inlinedFunctionAlias.mos\
 inlinedCatUnknownSize.mos\
 inlinedDiscreteField.mos\
+inlinedLocalRecord.mos \
 inlinedNestedRecord.mos\
 inlinedNoInputs.mos \
 inlinedOutputs.mos \
