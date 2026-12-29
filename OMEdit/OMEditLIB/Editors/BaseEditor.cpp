@@ -733,6 +733,7 @@ PlainTextEdit::PlainTextEdit(BaseEditor *pBaseEditor)
   connect(verticalScrollBar(), &QScrollBar::valueChanged, this, &PlainTextEdit::updateHighlights);
   connect(this, &PlainTextEdit::cursorPositionChanged, this, &PlainTextEdit::updateCursorPosition);
   connect(document(), &QTextDocument::contentsChange, mpBaseEditor, &BaseEditor::contentsHasChanged);
+  connect(document(), &QTextDocument::contentsChanged, this, &PlainTextEdit::unfoldInvalidFold);
   OptionsDialog *pOptionsDialog = OptionsDialog::instance();
   connect(pOptionsDialog, &OptionsDialog::textSettingsChanged, this, &PlainTextEdit::textSettingsChanged);
   setContextMenuPolicy(Qt::CustomContextMenu);
@@ -1463,6 +1464,29 @@ void PlainTextEdit::toggleBlockVisible(const QTextBlock &block)
   BaseEditorDocumentLayout *pBaseEditorDocumentLayout;
   pBaseEditorDocumentLayout = qobject_cast<BaseEditorDocumentLayout*>(document()->documentLayout());
   BaseEditorDocumentLayout::foldOrUnfold(block, BaseEditorDocumentLayout::isFolded(block));
+  pBaseEditorDocumentLayout->requestUpdate();
+  pBaseEditorDocumentLayout->emitDocumentSizeChanged();
+}
+
+/*!
+ * \brief PlainTextEdit::unfoldInvalidFold
+ * Shows the hidden lines after the current line if they can not be unfolded any more,
+ * e.g., because the start of the annotation is a comment now.
+ */
+void PlainTextEdit::unfoldInvalidFold()
+{
+  const QTextBlock block = textCursor().block();
+  QTextBlock next = block.next();
+  if (!block.isVisible() || !next.isValid() || next.isVisible() || BaseEditorDocumentLayout::canFold(block)) {
+    return;
+  }
+  BaseEditorDocumentLayout::setFolded(block, false);
+  for (; next.isValid() && !next.isVisible(); next = next.next()) {
+    next.setVisible(true);
+    next.setLineCount(qMax(1, next.layout()->lineCount()));
+    BaseEditorDocumentLayout::setFolded(next, false);
+  }
+  auto pBaseEditorDocumentLayout = qobject_cast<BaseEditorDocumentLayout*>(document()->documentLayout());
   pBaseEditorDocumentLayout->requestUpdate();
   pBaseEditorDocumentLayout->emitDocumentSizeChanged();
 }
