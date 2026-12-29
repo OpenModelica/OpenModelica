@@ -5,6 +5,7 @@ Burger_01.mos \
 HeatingSystem.mos \
 IRK_01.mos \
 multiRate_01.mos \
+MultiRateStatesFile.mos \
 multiRateInternal_01.mos \
 multiRateLoop_01.mos \
 RepeatedFlags.mos \

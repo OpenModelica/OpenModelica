@@ -6264,7 +6264,7 @@ fn alloc_gbode(
     let sym = jac_a.is_some_and(|j| j.sym.is_some());
     let adj = jac_a.and_then(|j| j.sym.as_ref()).is_some_and(|s| s.adj.is_some());
     let tol = if model.tolerance > 0.0 { model.tolerance } else { 1e-6 };
-    let gb = crate::gbode::Gbode::new(
+    let mut gb = crate::gbode::Gbode::new(
         layout.n_states as usize,
         tol,
         layout.n_zc as usize,
@@ -6277,7 +6277,35 @@ fn alloc_gbode(
         true => INIT_FAILED_ERR,
         false => leak_error(err),
     })?;
+    if gb.is_multi_rate() && omclog::active(omclog::GBODE_STATES) {
+        gb.set_states_log(gbode_states_log(model)?);
+        omclog::warning(
+            omclog::STDOUT,
+            false,
+            "LOG_GBODE_STATES sets -noEquidistantTimeGrid for emitting results!",
+        );
+        crate::simflags::set_no_equidistant_grid();
+    }
     Ok(Some(alloc::boxed::Box::new(gb)))
+}
+
+#[cfg(feature = "std")]
+fn gbode_states_log(model: &SimModel) -> Result<crate::gbode::StatesLog> {
+    use std::io::Write;
+    let path = crate::simflags::with_flags(|f| {
+        let dir = f.output_path.as_deref().unwrap_or(".");
+        format!("{dir}/{}_ActiveStates.txt", model.prefix)
+    });
+    let mut file =
+        std::fs::File::create(&path).map_err(|_| leak_error(format!("Cannot open {path} for LOG_GBODE_STATES.")))?;
+    Ok(alloc::boxed::Box::new(move |line| {
+        let _ = writeln!(file, "{line}");
+    }))
+}
+
+#[cfg(not(feature = "std"))]
+fn gbode_states_log(_model: &SimModel) -> Result<crate::gbode::StatesLog> {
+    Err("LOG_GBODE_STATES needs a file system.")
 }
 
 pub fn make_driver(

@@ -115,6 +115,7 @@ pub const NLS_RES: Stream = 42;
 pub const GBODE: Stream = 14;
 pub const GBODE_V: Stream = 15;
 pub const GBODE_NLS: Stream = 16;
+pub const GBODE_STATES: Stream = 18;
 pub const NLS_EXTRAPOLATE: Stream = 43;
 pub const PARMOD: Stream = 44;
 pub const RT: Stream = 46;

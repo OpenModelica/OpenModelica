@@ -80,6 +80,17 @@ pub struct GbStats {
     pub convergence_test_failures: u64,
 }
 
+/// Writes one line to the file of LOG_GBODE_STATES.
+pub type StatesLog = alloc::boxed::Box<dyn FnMut(&str)>;
+
+/// The states that a line of LOG_GBODE_STATES shows as active.
+#[derive(Clone, Copy)]
+enum ActiveStates {
+    All,
+    Fast,
+    None,
+}
+
 /// C's `DATA_GBODE`, single-rate.
 pub struct Gbode {
     conf: GbConf,
@@ -174,6 +185,7 @@ pub struct Gbode {
     slow_states_idx: Vec<usize>,
     sorted_states_idx: Vec<usize>,
     err_slow: f64,
+    states_log: Option<StatesLog>,
     err_fast: f64,
     did_fast_step: bool,
     gbf: Option<alloc::boxed::Box<multirate::GbodeF>>,
@@ -475,6 +487,7 @@ impl Gbode {
             slow_states_idx: (0..n_states).collect(),
             sorted_states_idx: (0..n_states).collect(),
             err_slow: 0.0,
+            states_log: None,
             err_fast: 0.0,
             did_fast_step: false,
             gbf,
@@ -485,6 +498,46 @@ impl Gbode {
 
     /// The experiment window and the output step size, which C reads out of
     /// `simulationInfo`/`solverInfo` whenever it needs them.
+    pub fn is_multi_rate(&self) -> bool {
+        self.multi_rate
+    }
+
+    pub fn set_states_log(&mut self, log: StatesLog) {
+        self.states_log = Some(log);
+    }
+
+    /// C's `dumpFastStates_gb` and `dumpFastStates_gbf`.
+    fn log_states(&mut self, time: f64, rejected: i32, active: ActiveStates) {
+        let Some(log) = self.states_log.as_mut() else {
+            return;
+        };
+        let mut line = format!(
+            "{} {rejected:2} {} {} {}",
+            omclog::g(time, 15, 10),
+            omclog::g(self.err_slow, 15, 10),
+            omclog::g(self.err_int, 15, 10),
+            omclog::g(self.err_fast, 15, 10),
+        );
+        let fast = &self.fast_states_idx[..self.n_fast];
+        for i in 0..self.n_states {
+            line.push_str(match active {
+                ActiveStates::All => " 1",
+                ActiveStates::Fast if fast.contains(&i) => " 1",
+                _ => " 0",
+            });
+        }
+        log(&line);
+    }
+
+    fn log_failed_step(&mut self) {
+        if self.states_log.is_some() {
+            self.err_slow = 0.0;
+            self.err_fast = 0.0;
+            self.err_int = 0.0;
+            self.log_states(self.time + self.step_size, 3, ActiveStates::All);
+        }
+    }
+
     pub fn set_experiment(&mut self, start_time: f64, stop_time: f64, step_size: f64) {
         self.start_time = start_time;
         self.stop_time = stop_time;

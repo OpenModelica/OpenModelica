@@ -347,8 +347,13 @@ int gbodef_allocateData(DATA *data, threadData_t *threadData, SOLVER_INFO *solve
   if (OMC_ACTIVE_STREAM(OMC_LOG_GBODE_STATES)) {
     enum { bufSize = 4096 };
     char filename[bufSize];
-    snprintf(filename, bufSize, "%s_ActiveStates.txt", data->modelData->modelFilePrefix);
+    const char *outputPath = omc_flag[FLAG_OUTPUT_PATH] ? omc_flagValue[FLAG_OUTPUT_PATH] : ".";
+    snprintf(filename, bufSize, "%s/%s_ActiveStates.txt", outputPath, data->modelData->modelFilePrefix);
     gbfData->fastStatesDebugFile = omc_fopen(filename, "w");
+    if (!gbfData->fastStatesDebugFile) {
+      raiseStreamPrint(threadData, "Cannot open %s for LOG_GBODE_STATES.", filename);
+      return -1;
+    }
     warningStreamPrint(OMC_LOG_STDOUT, 0, "LOG_GBODE_STATES sets -noEquidistantTimeGrid for emitting results!");
     solverInfo->solverNoEquidistantGrid = TRUE;
   } else {
