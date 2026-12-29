@@ -1,0 +1,73 @@
+// name: inlinedLocalRecord
+// keywords: NewBackend inline record default
+// status: correct
+// cflags: --newBackend
+// teardown_command: rm -f InlinedLocalRecord*
+//
+// Default values in a local record of an inlined function that use other fields.
+
+loadString("
+package InlinedLocalRecord
+  record A
+    Real c = b + 1;
+    Real a = 3;
+    Real b = 2*a;
+  end A;
+
+  record B
+    A i;
+    A j(a = 5);
+    A k = i;
+  end B;
+
+  function default
+    input Real u;
+    output Real y;
+  protected
+    A r;
+  algorithm
+    y := u + r.c;
+  end default;
+
+  function modified
+    input Real u;
+    output Real y;
+  protected
+    A r(a = u + 5);
+  algorithm
+    y := r.c;
+  end modified;
+
+  function nested
+    input Real u;
+    output Real y;
+  protected
+    B r;
+  algorithm
+    y := u + r.j.c + 100*r.k.c;
+  end nested;
+
+  model M
+    Real y1 = default(time);
+    Real y2 = modified(time);
+    Real y3 = nested(time);
+  end M;
+end InlinedLocalRecord;
+"); getErrorString();
+
+simulate(InlinedLocalRecord.M); getErrorString();
+{val(y1, 1.0), val(y2, 1.0), val(y3, 1.0)}; // {8, 13, 712}
+
+// Result:
+// true
+// ""
+// record SimulationResult
+//     resultFile = "InlinedLocalRecord.M_res.mat",
+//     simulationOptions = "startTime = 0.0, stopTime = 1.0, numberOfIntervals = 500, tolerance = 1e-6, method = 'auto', fileNamePrefix = 'InlinedLocalRecord.M', options = '', outputFormat = 'mat', variableFilter = '.*', cflags = '', simflags = ''",
+//     messages = "LOG_SUCCESS       | info    | The initialization finished successfully without homotopy method.
+// LOG_SUCCESS       | info    | The simulation finished successfully.
+// "
+// end SimulationResult;
+// ""
+// {8.0, 13.0, 712.0}
+// endResult
