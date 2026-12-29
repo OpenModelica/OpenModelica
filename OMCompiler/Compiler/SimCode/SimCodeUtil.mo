@@ -2987,8 +2987,8 @@ algorithm
       crtmp := ComponentReferenceBasics.makeCrefIdent("$TMP_" + ident + intString(eq_idx), tp, {});
       tempvars := createTempVars(varLst, crtmp, tempvars);
       // 0 = a - tmp
-      e1lst := List.map1(varLst, Expression.generateCrefsExpFromExpVar, cr);
-      e2lst := List.map1(varLst, Expression.generateCrefsExpFromExpVar, crtmp);
+      e1lst := Expression.expandExpression(Expression.crefExp(cr), expandRecord = true);
+      e2lst := Expression.expandExpression(Expression.crefExp(crtmp), expandRecord = true);
       exptl := List.zip(e1lst, e2lst);
       (eqSystlst, (eq_idx, res_idx)) := List.map2Fold(exptl, makeSES_RESIDUAL1, source, eqAttr, (eq_idx, res_idx));
       // tmp = f(x, y)
@@ -3008,8 +3008,8 @@ algorithm
       crtmp := ComponentReferenceBasics.makeCrefIdent("$TMP_" + ident + intString(eq_idx), tp, {});
       tempvars := createTempVars(varLst, crtmp, tempvars);
       // 0 = a - tmp
-      e1lst := List.map1(varLst, Expression.generateCrefsExpFromExpVar, cr);
-      e2lst := List.map1(varLst, Expression.generateCrefsExpFromExpVar, crtmp);
+      e1lst := Expression.expandExpression(Expression.crefExp(cr), expandRecord = true);
+      e2lst := Expression.expandExpression(Expression.crefExp(crtmp), expandRecord = true);
       exptl := List.zip(e1lst, e2lst);
       (eqSystlst, (eq_idx, res_idx)) := List.map2Fold(exptl, makeSES_RESIDUAL1, source, eqAttr, (eq_idx, res_idx));
       // tmp = f(x, y)
@@ -3035,7 +3035,7 @@ algorithm
       /* Expand the tmp record and any arrays */
       e1lst := Expression.expandExpression(e1_1, expandRecord = true);
       /* Expand the varLst. Each var might be an array or record. */
-      e2lst := List.mapFlat(e2lst, function Expression.expandExpression(expandRecord = true));
+      e2lst := List.flatten(list(Expression.expandExpression(e, expandRecord = true) for e in e2lst));
       /* pair each of the expanded expressions to coressponding one*/
       exptl := List.zip(e1lst, e2lst);
       /* Create residual equations for each pair*/
@@ -3061,7 +3061,7 @@ algorithm
       /* Expand the tmp record and any arrays */
       e1lst := Expression.expandExpression(e1_1, expandRecord = true);
       /* Expand the varLst. Each var might be an array or record. */
-      e2lst := List.mapFlat(e2lst, function Expression.expandExpression(expandRecord = true));
+      e2lst := List.flatten(list(Expression.expandExpression(e, expandRecord = true) for e in e2lst));
       /* pair each of the expanded expressions to coressponding one*/
       exptl := List.zip(e1lst, e2lst);
       /* Create residual equations for each pair*/
@@ -3264,7 +3264,8 @@ algorithm
           tmp_exp := Expression.makeCrefExp(c1, ty);
           exp := Expression.makeCrefExp(c, ty);
 
-          isEqCref := List.isMemberOnTrue(c, eqCrefs, ComponentReferenceBasics.crefEqual);
+          // An element that occurs in lhs and rhs is an iteration variable
+          isEqCref := List.isMemberOnTrue(c, eqCrefs, ComponentReferenceBasics.crefEqual) and not isPartOfCrefs(c, callCrefs);
           if isEqCref then
             // Add cref to temporary assignment lists
             tmp_lhsExpLstAss := exp :: tmp_lhsExpLstAss;
@@ -3306,7 +3307,7 @@ algorithm
         // If cref is not in cref list (means not a variable solved in the current equation)
         // create new tmp crefExp (variable) to add to the system
         // Also do this if cref occurs in lhs and rhs
-        if not List.isMemberOnTrue(cr, eqCrefs, ComponentReferenceBasics.crefEqual) or List.isMemberOnTrue(cr, callCrefs, ComponentReferenceBasics.crefEqual) then
+        if not List.isMemberOnTrue(cr, eqCrefs, ComponentReferenceBasics.crefEqual) or isPartOfCrefs(cr, callCrefs) then
           // Prepare temporary crefExp
           name := ComponentReference.crefModelicaStr(cr);
           ty := ComponentReference.crefTypeFull(cr);
@@ -3330,6 +3331,13 @@ algorithm
       then fail();
   end match;
 end createTmpCrefExpsForComplexEqnSys_work;
+
+protected function isPartOfCrefs
+  "Returns true if cref is one of the crefs or a part of one of them."
+  input DAE.ComponentRef cref;
+  input list<DAE.ComponentRef> crefs;
+  output Boolean b = List.any(crefs, function ComponentReferenceBasics.crefPrefixOfIgnoreSubscripts(fullCref = cref));
+end isPartOfCrefs;
 
 protected function createArrayTempVar
   input DAE.ComponentRef name;
@@ -6072,7 +6080,9 @@ algorithm
       Boolean homotopySupport;
       BackendDAE.EquationAttributes eqAttr;
 
-    case BackendDAE.COMPLEX_EQUATION(left=e1, right=e2, source=source, attr=eqAttr) algorithm
+    case BackendDAE.COMPLEX_EQUATION(left=e1, right=e2, source=source, attr=eqAttr)
+      guard not BackendEquation.isImplicit(inEquation, inVars, false)
+      algorithm
       crefs := List.map(inVars, BackendVariable.varCref);
       e1 := Expression.replaceDerOpInExp(e1);
       e2 := Expression.replaceDerOpInExp(e2);

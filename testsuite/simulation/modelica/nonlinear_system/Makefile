@@ -4,6 +4,7 @@ TESTFILES = \
 kinsolBoundStart.mos \
 negativeNominal.mos \
 bug_2841.mos \
+ImplicitArrayEquation.mos \
 bug_3527.mos \
 externalErrorThenThrow.mos \
 homotopyCorrectorFailure.mos \

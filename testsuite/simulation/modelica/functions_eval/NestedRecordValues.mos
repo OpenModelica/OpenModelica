@@ -1,0 +1,67 @@
+// name:     NestedRecordValues
+// keywords: function, evaluation, record
+// status:   correct
+//
+// Functions that are partly constant and return a record with records inside.
+
+loadString("
+package NestedRecordValues
+  record R
+    Real a;
+    Real b;
+    Real d;
+  end R;
+  record S
+    R r;
+    Real c;
+  end S;
+  record T
+    S s;
+    Real e;
+  end T;
+
+  function f1
+    input Real u;
+    output S s;
+  algorithm
+    s := S(R(1, 2, 3), 4);
+    for i in 1:2 loop
+      s.c := i*u;
+    end for;
+  end f1;
+
+  function f2
+    input Real u;
+    output T t;
+  algorithm
+    t := T(S(R(1, 2, 3), 4), 5);
+    for i in 1:2 loop
+      t.e := i*u;
+    end for;
+  end f2;
+
+  model M
+    S s = f1(time);
+    T t = f2(time);
+  end M;
+end NestedRecordValues;
+"); getErrorString();
+
+simulate(NestedRecordValues.M); getErrorString();
+{val(s.r.a, 1.0), val(s.r.b, 1.0), val(s.r.d, 1.0), val(s.c, 1.0)};
+{val(t.s.r.a, 1.0), val(t.s.r.b, 1.0), val(t.s.r.d, 1.0), val(t.s.c, 1.0), val(t.e, 1.0)};
+
+// Result:
+// true
+// ""
+// record SimulationResult
+//     resultFile = "NestedRecordValues.M_res.mat",
+//     simulationOptions = "startTime = 0.0, stopTime = 1.0, numberOfIntervals = 500, tolerance = 1e-6, method = 'auto', fileNamePrefix = 'NestedRecordValues.M', options = '', outputFormat = 'mat', variableFilter = '.*', cflags = '', simflags = ''",
+//     messages = "LOG_SUCCESS       | info    | The initialization finished successfully without homotopy method.
+// LOG_SUCCESS       | info    | The simulation finished successfully.
+// "
+// end SimulationResult;
+// ""
+// {1.0, 2.0, 3.0, 2.0}
+// {1.0, 2.0, 3.0, 4.0, 2.0}
+// endResult

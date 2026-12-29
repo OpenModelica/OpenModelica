@@ -475,7 +475,9 @@ algorithm
     case (compelem::{}, BackendDAE.ALGORITHM()::{}, _, varindxs)
     then {BackendDAE.SINGLEALGORITHM(compelem, varindxs)};
 
-    case (compelem::{}, BackendDAE.ARRAY_EQUATION()::{}, var_lst, varindxs) algorithm
+    case (compelem::{}, BackendDAE.ARRAY_EQUATION()::{}, var_lst, varindxs)
+      guard not BackendEquation.isImplicit(listHead(inEqnLst), var_lst, BackendDAEUtil.isInitializationDAE(ishared))
+      algorithm
       crlst := List.map(var_lst,BackendVariable.varCref);
        // its only an array equation if all the solved variables belong to an array. Otherwise we have to handle it as a non-linear system
       b1 :=  List.applyAndFold(crlst,boolAnd,ComponentReference.isArrayElement,true);

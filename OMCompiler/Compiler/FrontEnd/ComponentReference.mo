@@ -1952,7 +1952,7 @@ algorithm
         crefs :=  List.map(varLst,creffromVar);
         crefs := List.map1r(crefs,joinCrefs,inCref);
       then
-        List.mapFlat(crefs, function expandCref_impl(expandRecord = true));
+        List.flatten(list(expandCref_impl(c, true) for c in crefs));
 
     // A array record ident cref without subscripts. Expand record true
     case (DAE.CREF_IDENT(id, ty as DAE.T_ARRAY(), {}),true)

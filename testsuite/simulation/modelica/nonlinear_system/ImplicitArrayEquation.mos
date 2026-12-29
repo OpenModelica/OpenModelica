@@ -1,0 +1,94 @@
+// name: ImplicitArrayEquation
+// keywords: array equation, record equation, algebraic loop
+// status: correct
+// teardown_command: rm -rf ImplicitArrayEquation_* ImplicitArrayEquation ImplicitArrayEquation.exe ImplicitArrayEquation.c ImplicitArrayEquation.o ImplicitArrayEquation.makefile ImplicitArrayEquation.libs ImplicitArrayEquation.log
+//
+// The unknown array or record is also an argument of the function on the
+// other side, thus the equation is an algebraic loop.
+// Solution of y = f(y): {0.22224, 1.11021}; of p[1:2] = f(p[2:3]) with p[3] = 2: {-0.20807, 1.49870}
+
+loadString("
+package P
+  function f
+    input Real x[2];
+    output Real y[2];
+  algorithm
+    y[1] := 0.5*cos(x[2]);
+    y[2] := 0.5*sin(x[1]) + 1;
+  end f;
+
+  record R
+    Real a;
+    Real b;
+  end R;
+
+  function g
+    input R x;
+    output R y;
+  algorithm
+    y.a := 0.5*cos(x.b);
+    y.b := 0.5*sin(x.a) + 1;
+  end g;
+
+  function h
+    input Real x[2];
+    output Real s;
+    output Real y[2];
+  algorithm
+    y := f(x);
+    s := y[1] + y[2];
+  end h;
+end P;
+
+model ImplicitArrayEquation
+  Real y[2] \"y = f(y)\";
+  Real a, b \"literal array\";
+  Real x[2](each start = 0, each fixed = true) \"loop of the derivative\";
+  Real z[2] \"not solved for z\";
+  Real p[3] \"a slice\";
+  P.R r \"record\";
+  Real t[2] \"depends on time\";
+  Real s = sum(abs(t - P.f(t + {time, 0})));
+  Real u, v[2] \"tuple\";
+equation
+  y = P.f(y);
+  {a, b} = P.f({a, b});
+  der(x) = P.f(der(x));
+  z - P.f(z) = {0, 0};
+  p[1:2] = P.f(p[2:3]);
+  p[3] = 2;
+  r = P.g(r);
+  t = P.f(t + {time, 0});
+  (u, v) = P.h(v);
+end ImplicitArrayEquation;
+"); getErrorString();
+simulate(ImplicitArrayEquation); getErrorString();
+{val(y[1], 1), val(y[2], 1)};
+{val(a, 1), val(b, 1)};
+{val(x[1], 1), val(x[2], 1)};
+{val(z[1], 1), val(z[2], 1)};
+{val(p[1], 1), val(p[2], 1)};
+{val(r.a, 1), val(r.b, 1)};
+val(s, 1) < 1e-8;
+{val(v[1], 1), val(v[2], 1), val(u, 1)};
+
+// Result:
+// true
+// ""
+// record SimulationResult
+//     resultFile = "ImplicitArrayEquation_res.mat",
+//     simulationOptions = "startTime = 0.0, stopTime = 1.0, numberOfIntervals = 500, tolerance = 1e-6, method = 'auto', fileNamePrefix = 'ImplicitArrayEquation', options = '', outputFormat = 'mat', variableFilter = '.*', cflags = '', simflags = ''",
+//     messages = "LOG_SUCCESS       | info    | The initialization finished successfully without homotopy method.
+// LOG_SUCCESS       | info    | The simulation finished successfully.
+// "
+// end SimulationResult;
+// ""
+// {0.2222381993572312, 1.1102066638433072}
+// {0.2222381993572312, 1.1102066638433072}
+// {0.2222381993572311, 1.1102066638433075}
+// {0.2222381993572312, 1.1102066638433072}
+// {-0.2080734182735712, 1.4987011335178484}
+// {0.2222381993572312, 1.1102066638433072}
+// true
+// {0.2222381993572312, 1.1102066638433072, 1.3324448632005383}
+// endResult
