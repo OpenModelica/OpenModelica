@@ -187,6 +187,7 @@ CevalFuncRecord6.mo \
 CevalFuncRecord7.mo \
 CevalFuncRecord8.mo \
 CevalFuncRecord9.mo \
+CevalFuncRecord10.mo \
 CevalFuncRecursive1.mo \
 CevalFuncRecursive2.mo \
 CevalFuncSubscript1.mo \

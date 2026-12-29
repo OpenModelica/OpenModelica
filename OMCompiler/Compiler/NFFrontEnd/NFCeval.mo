@@ -3709,7 +3709,7 @@ protected
   Integer index;
 algorithm
   Expression.RECORD_ELEMENT(recordExp = e, index = index) := exp;
-  e := evalExp(e, target);
+  e := evalPart(e, target);
 
   try
     result := Expression.mapSplitExpressions(e,
@@ -3718,7 +3718,27 @@ algorithm
     Error.terminate(getInstanceName() + " could not evaluate " +
       Expression.toString(exp), sourceInfo());
   end try;
+  result := evalExp(result, target);
 end evalRecordElement;
+
+function evalPart
+  "Like evalExp, but does not evaluate all elements of a variable of which only a
+   part is used, for example x[i] for x[i].y."
+  input Expression exp;
+  input EvalTarget target;
+  output Expression result;
+algorithm
+  result := match exp
+    case Expression.MUTABLE() then Mutable.access(exp.exp);
+
+    case Expression.SUBSCRIPTED_EXP(exp = Expression.MUTABLE())
+      then Expression.applySubscripts(
+        list(Subscript.mapShallowExp(s, function evalExp(target = target)) for s in exp.subscripts),
+        evalPart(exp.exp, target));
+
+    else evalExp(exp, target);
+  end match;
+end evalPart;
 
 function evalRecordElement2
   input Expression exp;

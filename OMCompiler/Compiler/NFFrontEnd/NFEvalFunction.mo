@@ -59,6 +59,7 @@ import Absyn;
 import Array;
 import Autoconf;
 import Ceval = NFCeval;
+import ComplexType = NFComplexType;
 import DAE;
 import ElementSource;
 import ErrorExt;
@@ -385,6 +386,11 @@ algorithm
   ty := Type.mapDims(ty, function applyReplacementsDim(map = map));
 
   result := match ty
+    // The fields of a record array can be assigned one by one.
+    case Type.ARRAY(elementType = Type.COMPLEX(complexTy = ComplexType.RECORD()))
+        guard buildArrayBinding and Type.hasKnownSize(ty)
+      then Expression.clone(Expression.fillType(ty, buildRecordBinding(node, map, mutableParams = false)));
+
     case Type.ARRAY() guard buildArrayBinding
       then
         if Type.hasKnownSize(ty) then
@@ -534,8 +540,12 @@ algorithm
         // the corresponding record field in the expression.
         for cr in cref_parts loop
           node := ComponentRef.node(cr);
-          outExp := Expression.makeImmutable(outExp);
-          outExp := Expression.recordElement(InstNode.name(node), outExp);
+          if isRecordArrayReference(outExp) then
+            outExp := makeFieldReference(InstNode.name(node), outExp);
+          else
+            outExp := Expression.makeImmutable(outExp);
+            outExp := Expression.recordElement(InstNode.name(node), outExp);
+          end if;
           outExp := Expression.applySubscripts(ComponentRef.getSubscripts(cr), outExp);
         end for;
       else
@@ -547,6 +557,32 @@ algorithm
     outExp := Expression.map(outExp, function applyReplacements2(map = map));
   end if;
 end applyReplacementCref;
+
+function isRecordArrayReference
+  "True for a mutable array of records and for parts of it, for example x[i].y."
+  input Expression exp;
+  output Boolean res;
+algorithm
+  res := match exp
+    case Expression.MUTABLE()         then Type.isArray(Expression.typeOf(exp));
+    case Expression.SUBSCRIPTED_EXP() then isRecordArrayReference(exp.exp);
+    case Expression.RECORD_ELEMENT()  then isRecordArrayReference(exp.recordExp);
+    else false;
+  end match;
+end isRecordArrayReference;
+
+function makeFieldReference
+  input String fieldName;
+  input Expression recordExp;
+  output Expression outExp;
+protected
+  Type ty = Expression.typeOf(recordExp);
+  Class cls = InstNode.getClass(Type.complexNode(Type.arrayElementType(ty)));
+  Integer index = Class.lookupComponentIndex(fieldName, cls);
+algorithm
+  ty := Type.liftArrayLeftList(InstNode.getType(Class.nthComponent(index, cls)), Type.arrayDims(ty));
+  outExp := Expression.RECORD_ELEMENT(recordExp, index, fieldName, ty);
+end makeFieldReference;
 
 function applyReplacementCall
   "Checks if a function call refers to a function pointer given as a function
@@ -755,6 +791,10 @@ function findUnassignedElement
   input Expression value;
   input list<Integer> indices = {};
   output Option<String> indicesStr;
+protected
+  list<Record.Field> fields;
+  Record.Field field;
+  String str;
 algorithm
   indicesStr := match value
     case Expression.EMPTY()
@@ -768,6 +808,25 @@ algorithm
           indicesStr := findUnassignedElement(arrayGetNoBoundsChecking(value.elements, i), i :: indices);
 
           if isSome(indicesStr) then
+            break;
+          end if;
+        end for;
+      then
+        indicesStr;
+
+    case Expression.RECORD()
+      algorithm
+        fields := Type.recordFields(value.ty);
+        indicesStr := NONE();
+
+        for e in value.elements loop
+          field :: fields := fields;
+          indicesStr := findUnassignedElement(e);
+
+          if isSome(indicesStr) then
+            SOME(str) := indicesStr;
+            indicesStr := SOME(List.toStringCustom(listReverse(indices), intString, "", "[", ", ", "]", inPrintEmpty = false) +
+              "." + Record.Field.name(field) + str);
             break;
           end if;
         end for;
@@ -868,6 +927,20 @@ algorithm
       then
         ();
 
+    // variable[subscripts].field := value
+    case (Expression.RECORD_ELEMENT(), _)
+      algorithm
+        assignReference(variable, {}, value);
+      then
+        ();
+
+    // variable[subscripts].field[subscripts] := value
+    case (Expression.SUBSCRIPTED_EXP(exp = Expression.RECORD_ELEMENT()), _)
+      algorithm
+        assignReference(variable, {}, value);
+      then
+        ();
+
     // _ := value
     case (Expression.CREF(cref = ComponentRef.WILD()), _)
       then ();
@@ -894,13 +967,94 @@ algorithm
   Mutable.update(variable, assignArrayElement(Mutable.access(variable), subs, value));
 end assignSubscriptedVariable;
 
+function assignReference
+  "Assigns to a part of a variable. The path has the subscripts and the fields
+   that select the part, from the outside in."
+  input Expression reference;
+  input list<Expression> path;
+  input Expression value;
+algorithm
+  () := match reference
+    local
+      Mutable<Expression> var;
+
+    case Expression.SUBSCRIPTED_EXP()
+      algorithm
+        reference.subscripts := list(Subscript.eval(s) for s in reference.subscripts);
+        assignReference(reference.exp, reference :: path, value);
+      then
+        ();
+
+    case Expression.RECORD_ELEMENT()
+      algorithm
+        assignReference(reference.recordExp, reference :: path, value);
+      then
+        ();
+
+    case Expression.MUTABLE(exp = var)
+      algorithm
+        Mutable.update(var, assignPart(Mutable.access(var), {}, path, value));
+      then
+        ();
+
+    else
+      algorithm
+        Error.terminate(getInstanceName() + " failed on " + Expression.toString(reference), sourceInfo());
+      then
+        fail();
+
+  end match;
+end assignReference;
+
+function assignPart
+  "Returns the expression with a new value for the part that the subscripts and
+   the path select."
+  input Expression exp;
+  input list<Subscript> subscripts;
+  input list<Expression> path;
+  input Expression value;
+  output Expression result;
+algorithm
+  result := match (exp, subscripts, path)
+    local
+      Expression part;
+      list<Expression> rest_path;
+      Integer index;
+
+    case (_, {}, {}) then value;
+    case (_, _ :: _, _) then assignArrayElement(exp, subscripts, value, path);
+
+    case (_, _, (part as Expression.SUBSCRIPTED_EXP()) :: rest_path)
+      then assignPart(exp, part.subscripts, rest_path, value);
+
+    case (Expression.RECORD(), _, Expression.RECORD_ELEMENT(index = index) :: rest_path)
+      algorithm
+        part := assignPart(listGet(exp.elements, index), {}, rest_path, value);
+        exp.elements := List.replaceAt(part, index, exp.elements);
+      then
+        exp;
+
+    // The field of all records.
+    case (Expression.ARRAY(), _, _)
+      then assignArrayElement(exp, {Subscript.WHOLE()}, value, path);
+
+    else
+      algorithm
+        Error.terminate(getInstanceName() + " failed on " + Expression.toString(exp), sourceInfo());
+      then
+        fail();
+
+  end match;
+end assignPart;
+
 public
 function assignArrayElement
   "Assigns to an element or a slice of an array, in place. The subscripts are
-   evaluated."
+   evaluated. The path selects a part of the elements, see assignPart."
   input Expression arrayExp;
   input list<Subscript> subscripts;
   input Expression value;
+  input list<Expression> path = {};
   output Expression result;
 protected
   Expression sub, val;
@@ -913,12 +1067,8 @@ algorithm
       algorithm
         idx := Expression.toInteger(sub);
 
-        if listEmpty(rest_subs) then
-          arrayUpdate(arrayExp.elements, idx, value);
-        else
-          arrayUpdate(arrayExp.elements, idx,
-            assignArrayElement(arrayGet(arrayExp.elements, idx), rest_subs, value));
-        end if;
+        arrayUpdate(arrayExp.elements, idx,
+          assignPart(arrayGet(arrayExp.elements, idx), rest_subs, path, value));
       then
         arrayExp;
 
@@ -931,31 +1081,22 @@ algorithm
           fail();
         end if;
 
-        if listEmpty(rest_subs) then
-          for i in 1:arrayLength(subs) loop
-            sub := arrayGetNoBoundsChecking(subs, i);
-            val := arrayGetNoBoundsChecking(vals, i);
-            idx := Expression.toInteger(sub);
-            arrayUpdate(arrayExp.elements, idx, val);
-          end for;
-        else
-          for i in 1:arrayLength(subs) loop
-            sub := arrayGetNoBoundsChecking(subs, i);
-            val := arrayGetNoBoundsChecking(vals, i);
-            idx := Expression.toInteger(sub);
-            arrayUpdate(arrayExp.elements, idx,
-              assignArrayElement(arrayGet(arrayExp.elements, idx), rest_subs, val));
-          end for;
-        end if;
+        for i in 1:arrayLength(subs) loop
+          sub := arrayGetNoBoundsChecking(subs, i);
+          val := arrayGetNoBoundsChecking(vals, i);
+          idx := Expression.toInteger(sub);
+          arrayUpdate(arrayExp.elements, idx,
+            assignPart(arrayGet(arrayExp.elements, idx), rest_subs, path, val));
+        end for;
       then
         arrayExp;
 
     case (Expression.ARRAY(), Subscript.WHOLE() :: rest_subs)
       algorithm
-        if listEmpty(rest_subs) then
+        if listEmpty(rest_subs) and listEmpty(path) then
           arrayExp.elements := arrayCopy(Expression.arrayElements(value));
         else
-          arrayExp.elements := listArray(list(assignArrayElement(e, rest_subs, v) threaded for
+          arrayExp.elements := listArray(list(assignPart(e, rest_subs, path, v) threaded for
             e in arrayExp.elements, v in Expression.arrayElements(value)));
         end if;
       then
