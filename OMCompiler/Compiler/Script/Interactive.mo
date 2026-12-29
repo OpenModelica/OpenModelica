@@ -5450,7 +5450,7 @@ protected function getUsesAnnotationString2
 algorithm
   strs := match eltArgs
     local
-      list<Absyn.ElementArg> xs;
+      list<Absyn.ElementArg> xs, elts;
       String name,  version;
       list<tuple<Absyn.Path,String,list<String>,Boolean>> ss;
       Absyn.Info info;
@@ -5459,10 +5459,10 @@ algorithm
     case {} then {};
 
     case Absyn.MODIFICATION(path = Absyn.IDENT(name = name),
-      modification=SOME(Absyn.CLASSMOD(elementArgLst={
-        Absyn.MODIFICATION(path = Absyn.IDENT(name="version"),modification = omod)
-      })), info=info)::xs
+      modification=SOME(Absyn.CLASSMOD(elementArgLst=elts)), info=info)::xs
+      guard List.any(elts, isVersionModification)
       algorithm
+        Absyn.MODIFICATION(modification = omod) := List.find(elts, isVersionModification);
         version := match omod
           case SOME(Absyn.CLASSMOD(eqMod=Absyn.EQMOD(exp=Absyn.EXPRESSIONCOMMENT(exp=Absyn.STRING(version))))) then version;
           case SOME(Absyn.CLASSMOD(eqMod=Absyn.EQMOD(exp=Absyn.STRING(version)))) then version;
@@ -5481,6 +5481,16 @@ algorithm
 
     end match;
 end getUsesAnnotationString2;
+
+protected function isVersionModification
+  input Absyn.ElementArg arg;
+  output Boolean isVersion;
+algorithm
+  isVersion := match arg
+    case Absyn.MODIFICATION(path = Absyn.IDENT(name = "version")) then true;
+    else false;
+  end match;
+end isVersionModification;
 
 public function getUsedVersion
   "Returns the version of a library that the given class uses based on its uses-annotation."

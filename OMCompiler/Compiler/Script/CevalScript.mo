@@ -268,7 +268,8 @@ algorithm
     fail();
   end if;
 
-  outProgram := checkUsesAndUpdateProgram(outProgram, p, checkUses, Settings.getModelicaPath(Testsuite.isRunning()), notifyLoad, requireExactVersion);
+  mp := dir + Autoconf.groupDelimiter + Settings.getModelicaPath(Testsuite.isRunning());
+  outProgram := checkUsesAndUpdateProgram(outProgram, p, checkUses, mp, notifyLoad, requireExactVersion);
 end loadFile;
 
 protected function checkDuplicateTopLevelClasses

@@ -252,6 +252,7 @@ UsesAnnotation2.mos \
 UsesAnnotation3.mos \
 UnreadErrors.mos \
 UsedLibraryError.mos \
+UsesSameDirectory.mos \
 variables.mos \
 VendorAnnotation.mos \
 TestSpace.mos \
