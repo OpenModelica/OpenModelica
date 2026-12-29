@@ -46,7 +46,7 @@ readFile("fmi_attributes_20.xml"); getErrorString();
 // "  <ModelVariables>
 //   <!-- Index of variable = \"1\" -->
 //   <ScalarVariable
-//     name=\"previous(Ts)\"
+//     name=\"'previous(Ts)'\"
 //     valueReference=\"0\"
 //     variability=\"discrete\"
 //     >
@@ -54,7 +54,7 @@ readFile("fmi_attributes_20.xml"); getErrorString();
 //   </ScalarVariable>
 //   <!-- Index of variable = \"2\" -->
 //   <ScalarVariable
-//     name=\"previous(x)\"
+//     name=\"'previous(x)'\"
 //     valueReference=\"1\"
 //     variability=\"discrete\"
 //     >

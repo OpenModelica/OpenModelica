@@ -154,7 +154,8 @@ fn push_subscript(out: &mut String, subscript: &DAE::Subscript) -> Result<()> {
 }
 
 /// The name of a variable in modelDescription.xml: crefStrNoUnderscore with
-/// "_D_" for "$", XML-escaped, and der(x,2) for a second derivative.
+/// "_D_" for "$", XML-escaped, and der(x,2) for a second derivative. The other
+/// differences are due to the grammar of structured names, see `Names::fmi`.
 pub fn push_fmi_name(out: &mut String, cr: &DAE::ComponentRef) -> Result<()> {
     let start = out.len();
     let (mut base, mut order) = (cr, 0);
@@ -174,6 +175,7 @@ pub fn push_fmi_name(out: &mut String, cr: &DAE::ComponentRef) -> Result<()> {
         out: std::mem::take(out),
         matlab_safe: false,
         xml: true,
+        fmi: true,
     };
     let res = names.cref(if higher { base } else { cr });
     *out = names.out;
@@ -197,6 +199,9 @@ struct Names {
     out: String,
     matlab_safe: bool,
     xml: bool,
+    /// Only names of the FMI naming convention "structured": array indices are
+    /// integers, and der is the only operator.
+    fmi: bool,
 }
 
 impl Names {
@@ -205,6 +210,7 @@ impl Names {
             out: String::new(),
             matlab_safe,
             xml,
+            fmi: false,
         }
     }
 
@@ -230,7 +236,13 @@ impl Names {
             } if ident.as_str() == "$DER" => self.call("der(", "der_", componentRef)?,
             C::CREF_QUAL {
                 ident, componentRef, ..
-            } if ident.as_str() == "$CLKPRE" => self.call("previous(", "pre_", componentRef)?,
+            } if ident.as_str() == "$CLKPRE" => {
+                if self.fmi {
+                    self.quoted_previous(componentRef)?
+                } else {
+                    self.call("previous(", "pre_", componentRef)?
+                }
+            }
             C::CREF_QUAL {
                 ident,
                 subscriptLst,
@@ -255,6 +267,20 @@ impl Names {
         self.out.push_str(call);
         self.cref(cr)?;
         self.out.push(')');
+        Ok(())
+    }
+
+    /// The quoted identifier 'previous(x)'.
+    fn quoted_previous(&mut self, cr: &DAE::ComponentRef) -> Result<()> {
+        let mut inner = Names {
+            out: String::new(),
+            matlab_safe: false,
+            xml: false,
+            fmi: true,
+        };
+        inner.cref(cr)?;
+        let name = inner.out.replace('\\', "\\\\").replace('\'', "\\'");
+        self.text(&["'previous(", &name, ")'"].concat());
         Ok(())
     }
 
@@ -290,6 +316,8 @@ impl Names {
         let index = matches!(sub, S::INDEX { .. });
         match &**exp {
             E::ICONST { integer } => push_int(&mut self.out, *integer as i64),
+            E::BCONST { bool } if index && self.fmi => push_int(&mut self.out, i64::from(*bool) + 1),
+            E::ENUM_LITERAL { index: i, .. } if index && self.fmi => push_int(&mut self.out, (*i).into()),
             E::BCONST { bool } if index => self.out.push_str(if *bool { "true" } else { "false" }),
             E::ENUM_LITERAL { name, .. } if index => self.path(name),
             E::CREF { .. } if index => self.text(&ExpressionBasics::printExpStr(exp.clone())?),

@@ -51,70 +51,70 @@ readFile("ArrayEquationsTest.xml"); getErrorString()
 // "  <ModelVariables>
 //   <!-- Index of variable = \"1\" -->
 //   <ScalarVariable
-//     name=\"previous(x1[1])\"
+//     name=\"'previous(x1[1])'\"
 //     valueReference=\"0\"
 //     >
 //     <Real/>
 //   </ScalarVariable>
 //   <!-- Index of variable = \"2\" -->
 //   <ScalarVariable
-//     name=\"previous(x1[2])\"
+//     name=\"'previous(x1[2])'\"
 //     valueReference=\"1\"
 //     >
 //     <Real/>
 //   </ScalarVariable>
 //   <!-- Index of variable = \"3\" -->
 //   <ScalarVariable
-//     name=\"previous(x1[3])\"
+//     name=\"'previous(x1[3])'\"
 //     valueReference=\"2\"
 //     >
 //     <Real/>
 //   </ScalarVariable>
 //   <!-- Index of variable = \"4\" -->
 //   <ScalarVariable
-//     name=\"previous(x1[4])\"
+//     name=\"'previous(x1[4])'\"
 //     valueReference=\"3\"
 //     >
 //     <Real/>
 //   </ScalarVariable>
 //   <!-- Index of variable = \"5\" -->
 //   <ScalarVariable
-//     name=\"previous(x1[5])\"
+//     name=\"'previous(x1[5])'\"
 //     valueReference=\"4\"
 //     >
 //     <Real/>
 //   </ScalarVariable>
 //   <!-- Index of variable = \"6\" -->
 //   <ScalarVariable
-//     name=\"previous(x1[6])\"
+//     name=\"'previous(x1[6])'\"
 //     valueReference=\"5\"
 //     >
 //     <Real/>
 //   </ScalarVariable>
 //   <!-- Index of variable = \"7\" -->
 //   <ScalarVariable
-//     name=\"previous(x1[7])\"
+//     name=\"'previous(x1[7])'\"
 //     valueReference=\"6\"
 //     >
 //     <Real/>
 //   </ScalarVariable>
 //   <!-- Index of variable = \"8\" -->
 //   <ScalarVariable
-//     name=\"previous(x1[8])\"
+//     name=\"'previous(x1[8])'\"
 //     valueReference=\"7\"
 //     >
 //     <Real/>
 //   </ScalarVariable>
 //   <!-- Index of variable = \"9\" -->
 //   <ScalarVariable
-//     name=\"previous(x1[9])\"
+//     name=\"'previous(x1[9])'\"
 //     valueReference=\"8\"
 //     >
 //     <Real/>
 //   </ScalarVariable>
 //   <!-- Index of variable = \"10\" -->
 //   <ScalarVariable
-//     name=\"previous(x1[10])\"
+//     name=\"'previous(x1[10])'\"
 //     valueReference=\"9\"
 //     >
 //     <Real/>

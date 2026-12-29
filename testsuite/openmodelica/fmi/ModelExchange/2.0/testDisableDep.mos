@@ -496,7 +496,7 @@ readFile("modelDescription.tmp.xml");
 //   </ScalarVariable>
 //   <!-- Index of variable = \"5\" -->
 //   <ScalarVariable
-//     name=\"previous(_D_outputAlias_y1)\"
+//     name=\"'previous(_D_outputAlias_y1)'\"
 //     valueReference=\"4\"
 //     variability=\"discrete\"
 //     clockIndex=\"1\"
@@ -505,7 +505,7 @@ readFile("modelDescription.tmp.xml");
 //   </ScalarVariable>
 //   <!-- Index of variable = \"6\" -->
 //   <ScalarVariable
-//     name=\"previous(_D_outputAlias_y2)\"
+//     name=\"'previous(_D_outputAlias_y2)'\"
 //     valueReference=\"5\"
 //     variability=\"discrete\"
 //     clockIndex=\"1\"
