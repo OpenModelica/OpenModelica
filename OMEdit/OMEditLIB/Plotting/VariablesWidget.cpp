@@ -1140,11 +1140,14 @@ bool VariablesTreeModel::insertVariablesItems(QString fileName, QString filePath
       if (type.compare(QStringLiteral("String")) != 0 && !unit.isEmpty()) {
         QStringList displayUnits;
         displayUnits << unit;
+        /* use unit as displayUnit if there is none, or if the value can't be converted to it */
+        variableData[VariableItemData::DISPLAYUNIT] = unit;
         if (!displayUnit.isEmpty()) {
-          displayUnits << displayUnit;
           /* convert value to displayUnit */
           OMCInterface::convertUnits_res convertUnit = MainWindow::instance()->getOMCProxy()->convertUnits(unit, displayUnit);
           if (convertUnit.unitsCompatible) {
+            displayUnits << displayUnit;
+            variableData[VariableItemData::DISPLAYUNIT] = displayUnit;
             bool ok = true;
             qreal realValue = value.toDouble(&ok);
             if (ok) {
@@ -1152,9 +1155,6 @@ bool VariablesTreeModel::insertVariablesItems(QString fileName, QString filePath
               variableData[VariableItemData::VALUE] = StringHandler::number(realValue);
             }
           }
-        } else {
-          /* use unit as displayUnit */
-          variableData[VariableItemData::DISPLAYUNIT] = unit;
         }
         Utilities::addDefaultDisplayUnit(unit, displayUnits);
         variableData << displayUnits;
