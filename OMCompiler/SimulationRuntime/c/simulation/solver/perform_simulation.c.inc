@@ -338,12 +338,13 @@ static void saveIntegratorStats(SOLVER_INFO* solverInfo)
 static int startSimulationLoop(DATA* data, threadData_t *threadData, SOLVER_INFO* solverInfo)
 {
   SIMULATION_LOOP *loop = &solverInfo->loop;
+  SIMULATION_INFO *simInfo = data->simulationInfo;
 
-  solverInfo->currentTime = data->simulationInfo->startTime;
+  solverInfo->currentTime = simInfo->startTime;
 
   loop->retryStepSize = DBL_MAX;
   loop->maxStepRetries = data->modelData->nStates < 1 ? MAX_STEP_RETRIES : 1;
-  loop->minRetryStepSize = MINIMAL_STEP_SIZE;
+  loop->minRetryStepSize = MINIMAL_STEP_SIZE * (simInfo->stopTime - simInfo->startTime);
 
   if (omc_flag[FLAG_MAX_STEP_RETRIES]) {
     loop->maxStepRetries = atoi(omc_flagValue[FLAG_MAX_STEP_RETRIES]);

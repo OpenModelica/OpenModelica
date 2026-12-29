@@ -927,9 +927,20 @@ struct StepRetry {
     in_step: bool,
     threw: bool,
     save: StageSave,
+    /// C's `minRetryStepSize`.
+    min_step: f64,
 }
 
 impl StepRetry {
+    fn new(model: &SimModel) -> Self {
+        let min_step = crate::simflags::with_flags(|f| f.min_retry_step_size)
+            .unwrap_or(MINIMAL_STEP_SIZE * (model.stop_time - model.start_time));
+        StepRetry {
+            min_step,
+            ..Default::default()
+        }
+    }
+
     /// Open a step. The rows so far are final: they go to the row sink, if one is
     /// installed, before the mark is taken.
     fn open(&mut self, e: &mut dyn SimEngine, rows: &mut Vec<f64>) {
@@ -1047,14 +1058,12 @@ impl StepRetry {
         let halved = self.tried.map(|tried| tried / 2.0);
         let spent = match halved {
             Some(h) => {
-                let (max_retries, min_step) =
-                    crate::simflags::with_flags(|f| (f.max_step_retries, f.min_retry_step_size));
-                let max_retries = max_retries.unwrap_or(if layout.n_states < 1 { MAX_STEP_RETRIES } else { 1 });
+                let max_retries = crate::simflags::with_flags(|f| f.max_step_retries)
+                    .unwrap_or(if layout.n_states < 1 { MAX_STEP_RETRIES } else { 1 });
                 if history {
-                    h < min_step.unwrap_or(MINIMAL_STEP_SIZE) || self.time + h <= self.time
+                    h < self.min_step || self.time + h <= self.time
                 } else {
-                    self.ordinary_attempts >= max_retries
-                        || (self.ordinary_attempts > 0 && h < min_step.unwrap_or(MINIMAL_STEP_SIZE))
+                    self.ordinary_attempts >= max_retries || (self.ordinary_attempts > 0 && h < self.min_step)
                 }
             }
             None => self.attempts >= 1,
@@ -6948,7 +6957,7 @@ impl EulerDriver {
         // them internally around its Newton solve.
         let dss = run_initialization_model(e, sim_data, model)?;
         let n_rows = model.n_output_rows();
-        let mut retry = StepRetry::default();
+        let mut retry = StepRetry::new(model);
         retry.store(e, sim_data, &model.layout)?;
         Ok(EulerDriver {
             sim_data,
@@ -8340,7 +8349,7 @@ impl DasslDriver {
                 .collect::<Result<_>>()?;
         }
         // C's `storeOldValues` in `solver_main`.
-        let mut retry = StepRetry::default();
+        let mut retry = StepRetry::new(model);
         retry.store(e, sim_data, layout)?;
 
         // --- DASKR work arrays / options (dense, numerical Jacobian). ---
@@ -11364,7 +11373,7 @@ impl CsDriver {
         if core.n_states == 0 && layout.n_zc > 0 {
             read_zero_crossings(e, sim_data, layout, &mut zc0)?;
         }
-        let mut retry = StepRetry::default();
+        let mut retry = StepRetry::new(model);
         retry.store(e, sim_data, layout)?;
         Ok(CsDriver {
             core,
@@ -11945,7 +11954,7 @@ impl EventsDriver {
         }
         let _ = states_base;
         // C's `storeOldValues` in `solver_main`.
-        let mut retry = StepRetry::default();
+        let mut retry = StepRetry::new(model);
         retry.store(e, sim_data, layout)?;
         Ok(EventsDriver {
             core,
@@ -12782,7 +12791,7 @@ impl CvodeDriver {
         };
 
         // C's `storeOldValues` in `solver_main`.
-        let mut retry = StepRetry::default();
+        let mut retry = StepRetry::new(model);
         retry.store(e, sim_data, layout)?;
         Ok(CvodeDriver {
             sim_data,
@@ -13822,7 +13831,7 @@ impl IdaDriver {
         };
 
         // C's `storeOldValues` in `solver_main`.
-        let mut retry = StepRetry::default();
+        let mut retry = StepRetry::new(model);
         retry.store(e, sim_data, layout)?;
         Ok(IdaDriver {
             sim_data,
