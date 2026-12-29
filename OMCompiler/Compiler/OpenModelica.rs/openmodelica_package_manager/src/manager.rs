@@ -66,6 +66,14 @@ fn sha_or_zipfile(v: &Value) -> Option<String> {
     }
 }
 
+/// Also true for another spelling, e.g. a symbolic link or `c:/` and `C:/` on Windows.
+fn same_directory(a: &str, b: &str) -> bool {
+    let (a, b) = (a.trim_end_matches('/'), b.trim_end_matches('/'));
+    a == b
+        || cfg!(windows) && a.eq_ignore_ascii_case(b)
+        || matches!((std::fs::canonicalize(a), std::fs::canonicalize(b)), (Ok(a), Ok(b)) if a == b)
+}
+
 fn read_json(path: &str) -> Option<Value> {
     serde_json::from_str(&fs::read_to_string(path).ok()?).ok()
 }
@@ -176,7 +184,7 @@ impl<'a> Manager<'a> {
     pub fn usable_index_file(&mut self, print_error: bool, download: bool) -> Option<String> {
         let user = self.user_libraries();
         let mps = self.modelica_path(&self.env.modelica_path);
-        if !mps.iter().any(|mp| *mp == user || *mp == user[..user.len() - 1]) {
+        if !mps.iter().any(|mp| same_directory(mp, &user)) {
             if print_error {
                 self.note(
                     "ERROR_PKG_INDEX_NOT_ON_PATH",

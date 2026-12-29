@@ -240,6 +240,20 @@ fn reports_what_cannot_be_installed() {
     );
 }
 
+#[cfg(unix)]
+#[test]
+fn other_spelling_of_the_library_directory() {
+    let setup = Setup::new("spelling");
+    setup.write_index(&index(&setup, "a1"));
+    let link = setup.root.join("link");
+    std::os::unix::fs::symlink(setup.libraries(), &link).unwrap();
+    let r = setup.call(
+        "installPackage",
+        json!({"pkg": "A", "version": "1.0.0", "modelicaPath": link}),
+    );
+    assert_eq!(r["ok"], true);
+}
+
 #[test]
 fn conversions() {
     let setup = Setup::new("convert");
