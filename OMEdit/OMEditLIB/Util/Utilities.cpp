@@ -1611,6 +1611,11 @@ void Utilities::addDefaultDisplayUnit(const QString &unit, QStringList &displayU
    */
   if (unit.compare(QStringLiteral("rad/s")) == 0) {
     displayUnit << "rpm";
+  } else if (unit.compare(QStringLiteral("rad")) == 0) {
+    /* Issue #4801
+     * An output of a block has unit = "rad" but no displayUnit.
+     */
+    displayUnit << "deg";
   } else if (unit.compare(QStringLiteral("J")) == 0) {
     displayUnit << "Wh";
   } else if (unit.compare(QStringLiteral("K")) == 0) {
