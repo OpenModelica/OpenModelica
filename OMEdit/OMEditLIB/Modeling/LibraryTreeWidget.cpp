@@ -1862,10 +1862,11 @@ bool LibraryTreeModel::reloadClass(LibraryTreeItem *pLibraryTreeItem, bool askQu
   QString filePath;
   int row;
   // get the active model
-  QString activeModel;
+  QString activeModel, activeFile;
   ModelWidget *pCurrentModelWidget = MainWindow::instance()->getModelWidgetContainer()->getCurrentModelWidget();
   if (pCurrentModelWidget && pCurrentModelWidget->getLibraryTreeItem()) {
     activeModel = pCurrentModelWidget->getLibraryTreeItem()->getNameStructure();
+    activeFile = pCurrentModelWidget->getLibraryTreeItem()->getFileName();
   }
   QStringList expandedLibraryTreeItemsList;
   QHash<QString, QPair<QStringList, QStringList> > openedModelWidgetsAndSelectedElements;
@@ -1918,6 +1919,10 @@ bool LibraryTreeModel::reloadClass(LibraryTreeItem *pLibraryTreeItem, bool askQu
     }
     // find the active model and show it
     LibraryTreeItem *pActiveLibraryTreeItem = findLibraryTreeItem(activeModel);
+    // a class with syntax errors is reloaded as a text file and the other way round
+    if (!pActiveLibraryTreeItem && !activeFile.isEmpty()) {
+      pActiveLibraryTreeItem = getLibraryTreeItemFromFile(activeFile, 0);
+    }
     if (pActiveLibraryTreeItem) {
       showModelWidget(pActiveLibraryTreeItem);
       // clear the Library Browser selection and select the active model
@@ -2535,7 +2540,7 @@ void LibraryTreeModel::createLibraryTreeItems(LibraryTreeItem *pLibraryTreeItem)
  * Helper function for LibraryTreeModel::getLibraryTreeItemFromFile()
  * \param pLibraryTreeItem
  * \param fileName
- * \param lineNumber
+ * \param lineNumber - 0 for any line.
  * \return
  */
 LibraryTreeItem* LibraryTreeModel::getLibraryTreeItemFromFileHelper(LibraryTreeItem *pLibraryTreeItem, QString fileName, int lineNumber)
@@ -2543,7 +2548,8 @@ LibraryTreeItem* LibraryTreeModel::getLibraryTreeItemFromFileHelper(LibraryTreeI
   LibraryTreeItem *pFoundLibraryTreeItem = 0;
   for (int i = 0; i < pLibraryTreeItem->childrenSize(); i++) {
     LibraryTreeItem *pChildLibraryTreeItem = pLibraryTreeItem->child(i);
-    if ((pChildLibraryTreeItem->getFileName().compare(fileName) == 0) && pChildLibraryTreeItem->inRange(lineNumber)) {
+    if ((pChildLibraryTreeItem->getFileName().compare(fileName) == 0)
+        && (lineNumber == 0 || pChildLibraryTreeItem->inRange(lineNumber))) {
       return pChildLibraryTreeItem;
     }
   }
