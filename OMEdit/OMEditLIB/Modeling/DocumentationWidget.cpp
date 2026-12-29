@@ -756,6 +756,11 @@ void DocumentationWidget::updateHTMLSourceEditor()
   // Remove contenteditable="true".
   QString contents = textEdit->toPlainText();
   contents.remove(" contenteditable=\"true\"");
+  // The editor writes <b> and <i>. The conventions of the Modelica Standard Library ask for <strong> and <em>.
+  static const QRegularExpression boldTag("<(/?)b(?=[\\s>])");
+  static const QRegularExpression italicTag("<(/?)i(?=[\\s>])");
+  contents.replace(boldTag, "<\\1strong");
+  contents.replace(italicTag, "<\\1em");
   textEdit->setPlainText(contents);
 }
 
