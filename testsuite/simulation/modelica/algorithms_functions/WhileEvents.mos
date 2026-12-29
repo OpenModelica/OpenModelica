@@ -1,0 +1,60 @@
+// name:     WhileEvents
+// keywords: while, noEvent
+// status:   correct
+// teardown_command: rm -rf WhileEvents_* WhileEvents WhileEvents.exe WhileEvents.cpp WhileEvents.makefile WhileEvents.libs WhileEvents.log output.log
+//
+// The expressions in a while-statement are implicitly inside noEvent, MLS 3.7
+// section 11.2.3. The loops ended only if the condition was false at the last
+// event.
+
+loadString("
+model WhileEvents
+  Real x, y;
+  Integer n;
+algorithm
+  x := time;
+  n := 0;
+  while x < 3 loop
+    x := x + 1;
+    n := n + 1;
+  end while;
+
+  y := 10*time;
+  while true loop
+    if y < 1 then
+      break;
+    end if;
+    y := y - 1;
+  end while;
+end WhileEvents;
+"); getErrorString();
+simulate(WhileEvents, stopTime = 1); getErrorString();
+{val(x, 0), val(n, 0), val(x, 0.25), val(n, 0.25), val(y, 0.25)};
+setCommandLineOptions("--newBackend"); getErrorString();
+simulate(WhileEvents, stopTime = 1); getErrorString();
+{val(x, 0), val(n, 0), val(x, 0.25), val(n, 0.25), val(y, 0.25)};
+
+// Result:
+// true
+// ""
+// record SimulationResult
+//     resultFile = "WhileEvents_res.mat",
+//     simulationOptions = "startTime = 0.0, stopTime = 1.0, numberOfIntervals = 500, tolerance = 1e-6, method = 'auto', fileNamePrefix = 'WhileEvents', options = '', outputFormat = 'mat', variableFilter = '.*', cflags = '', simflags = ''",
+//     messages = "LOG_SUCCESS       | info    | The initialization finished successfully without homotopy method.
+// LOG_SUCCESS       | info    | The simulation finished successfully.
+// "
+// end SimulationResult;
+// ""
+// {3.0, 3.0, 3.25, 3.0, 0.5}
+// true
+// ""
+// record SimulationResult
+//     resultFile = "WhileEvents_res.mat",
+//     simulationOptions = "startTime = 0.0, stopTime = 1.0, numberOfIntervals = 500, tolerance = 1e-6, method = 'auto', fileNamePrefix = 'WhileEvents', options = '', outputFormat = 'mat', variableFilter = '.*', cflags = '', simflags = ''",
+//     messages = "LOG_SUCCESS       | info    | The initialization finished successfully without homotopy method.
+// LOG_SUCCESS       | info    | The simulation finished successfully.
+// "
+// end SimulationResult;
+// ""
+// {3.0, 3.0, 3.25, 3.0, 0.5}
+// endResult

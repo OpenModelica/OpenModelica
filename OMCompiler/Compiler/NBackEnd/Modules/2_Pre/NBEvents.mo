@@ -846,6 +846,9 @@ public
         // don't do anything for asserts, they don't cause events
         case Statement.ASSERT() then stmt;
 
+        // a while-statement is implicitly inside noEvent, MLS 3.7 section 11.2.3
+        case Statement.WHILE() then stmt;
+
         case Statement.FOR(range = SOME(range)) algorithm
           name := ComponentRef.fromNode(stmt.iterator, Type.INTEGER());
           name := BackendDAE.lowerComponentReference(name, variables);

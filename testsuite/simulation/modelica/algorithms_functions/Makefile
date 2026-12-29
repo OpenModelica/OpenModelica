@@ -82,6 +82,7 @@ WhenStatement2.mos \
 AlgorithmOutputsInArray.mos \
 WhenStatement3.mos \
 whenstatements.mos \
+WhileEvents.mos \
 AlgorithmArrayAlias.mos \
 SumDerivative.mos \
 IntegerArrayScalar.mos \

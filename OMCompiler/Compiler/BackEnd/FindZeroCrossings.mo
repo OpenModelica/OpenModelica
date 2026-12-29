@@ -1785,10 +1785,8 @@ algorithm
         (stmts2, extraArg) := traverseStmtsForExps(iteratorExp, iteratorexps, e, stmts, inKnvars, extraArg);
       then (DAE.STMT_PARFOR(tp, b1, id1, e, stmts2, loopPrlVars, source), extraArg);
 
-      case DAE.STMT_WHILE(exp=e, statementLst=stmts, source=source) algorithm
-        (stmts2, extraArg) := traverseStmtsExps(stmts, extraArg, inKnvars);
-        (e_1, extraArg) := Expression.traverseExpTopDown(e, collectZCAlgsFor, extraArg);
-      then (DAE.STMT_WHILE(e_1, stmts2, source), extraArg);
+      // A while-statement is implicitly inside noEvent, MLS 3.7 section 11.2.3.
+      case DAE.STMT_WHILE() then (stmt, extraArg);
 
       case DAE.STMT_WHEN(exp=e, conditions=conditions, initialCall=initialCall, statementLst=stmts, elseWhen=NONE(), source=source) algorithm
         // wbraun: statemenents inside when equations can't contain zero-crossings
