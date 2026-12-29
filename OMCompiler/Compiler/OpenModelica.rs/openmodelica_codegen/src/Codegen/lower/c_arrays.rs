@@ -3187,8 +3187,9 @@ fn start_slice(
     Ok((!group.heap && group.wty == WTy::F64 && slice).then_some((base, group, subs)))
 }
 
-/// `$START.x[i, :] := rhs` of a Real model array, into the start attribute of
-/// the first element, which holds the whole array, as C; false for another cref.
+/// `$START.x[i, :] := rhs` of a Real model array, into `x[i, :]` and into the start
+/// attribute of the first element, which holds the whole array, as C; false for
+/// another cref.
 pub(super) fn start_slice_assign(ctx: &mut FnCtx, cref: &DAE::ComponentRef, rhs: &DAE::Exp) -> Result<bool> {
     use we::Instruction as I;
     let Some((base, group, subs)) = start_slice(ctx, cref)? else {
@@ -3212,12 +3213,21 @@ pub(super) fn start_slice_assign(ctx: &mut FnCtx, cref: &DAE::ComponentRef, rhs:
     ctx.emit(Op::PtrLoad(data_off()));
     super::sim_access::emit_sim_flat_index(ctx, &group.dims, &first)?;
     ctx.emit(Op::PtrIndex(8));
+    emit_copy_block(ctx, &n)?;
+    ctx.emit(I::LocalGet(src));
+    super::sim_access::emit_sim_array_elem_addr(ctx, &group, &first)?;
+    emit_copy_block(ctx, &n)?;
+    Ok(true)
+}
+
+/// `simple_array_copy_to` of `n` Reals, with the array and the address on the stack.
+fn emit_copy_block(ctx: &mut FnCtx, n: &openmodelica_sim_meta::Sz) -> Result<()> {
     ctx.emit(Op::CSize(0));
-    ctx.emit_size(&n)?;
+    ctx.emit_size(n)?;
     ctx.emit(Op::PtrIndex(1));
     ctx.emit(Op::CSize(8));
     ctx.emit(call("simple_array_copy_to", &[A::Arr, A::P, A::P, A::P], None));
-    Ok(true)
+    Ok(())
 }
 
 /// `cref := rhs` for a model array of one block of slots; false for another

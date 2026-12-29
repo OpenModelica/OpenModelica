@@ -3,8 +3,8 @@
 // status: correct
 //
 // Array expressions: noEvent, slices of component arrays, the position of the
-// smallest element in a Jacobian, nested array constructors and arrays with
-// three dimensions.
+// smallest element in a Jacobian, nested array constructors, arrays with
+// three dimensions and slices of start values.
 
 setCommandLineOptions("--newBackend"); getErrorString();
 loadString("
@@ -104,6 +104,21 @@ package arrayExpressionForms
   model RecordArray
     Real y = records(1 + time);
   end RecordArray;
+
+  model Root
+    parameter Real g[2];
+    Real x[2](start = g);
+  initial equation
+    for i in 1:2 loop
+      x[i]^3 - 7*x[i] + 6 = 0;
+    end for;
+  equation
+    der(x) = -x;
+  end Root;
+
+  model StartSlices
+    Root r[3](g = {{2.2, -3.3}, {-3.2, 2.3}, {0.9, 2.1}});
+  end StartSlices;
 end arrayExpressionForms;
 "); getErrorString();
 
@@ -124,6 +139,11 @@ simulate(arrayExpressionForms.StartValues); getErrorString();
 
 simulate(arrayExpressionForms.RecordArray); getErrorString();
 {val(y, 0), val(y, 0.5)};
+
+// The roots are -3, 1 and 2.
+simulate(arrayExpressionForms.StartSlices); getErrorString();
+{abs(val(r[1].x[1], 0) - 2) < 1e-6, abs(val(r[1].x[2], 0) + 3) < 1e-6, abs(val(r[2].x[1], 0) + 3) < 1e-6,
+ abs(val(r[2].x[2], 0) - 2) < 1e-6, abs(val(r[3].x[1], 0) - 1) < 1e-6, abs(val(r[3].x[2], 0) - 2) < 1e-6};
 
 // Result:
 // true
@@ -184,4 +204,13 @@ simulate(arrayExpressionForms.RecordArray); getErrorString();
 // end SimulationResult;
 // ""
 // {316.0, 473.0}
+// record SimulationResult
+//     resultFile = "arrayExpressionForms.StartSlices_res.mat",
+//     simulationOptions = "startTime = 0.0, stopTime = 1.0, numberOfIntervals = 500, tolerance = 1e-6, method = 'auto', fileNamePrefix = 'arrayExpressionForms.StartSlices', options = '', outputFormat = 'mat', variableFilter = '.*', cflags = '', simflags = ''",
+//     messages = "LOG_SUCCESS       | info    | The initialization finished successfully without homotopy method.
+// LOG_SUCCESS       | info    | The simulation finished successfully.
+// "
+// end SimulationResult;
+// ""
+// {true, true, true, true, true, true}
 // endResult
