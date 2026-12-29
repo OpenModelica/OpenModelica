@@ -5462,16 +5462,21 @@ protected
   Absyn.RedeclareKeywords redecl;
 algorithm
   res := match element
-    case Absyn.Element.ELEMENT(redeclareKeywords = SOME(redecl))
-      then match redecl
-             case Absyn.RedeclareKeywords.REPLACEABLE() then true;
-             case Absyn.RedeclareKeywords.REDECLARE_REPLACEABLE() then true;
-             else false;
-           end match;
-
+    case Absyn.Element.ELEMENT(redeclareKeywords = SOME(redecl)) then isReplaceableKeyword(redecl);
     else false;
   end match;
 end isElementReplaceable;
+
+function isReplaceableKeyword
+  input Absyn.RedeclareKeywords keywords;
+  output Boolean res;
+algorithm
+  res := match keywords
+    case Absyn.RedeclareKeywords.REPLACEABLE() then true;
+    case Absyn.RedeclareKeywords.REDECLARE_REPLACEABLE() then true;
+    else false;
+  end match;
+end isReplaceableKeyword;
 
 function isElementRedeclare
   input Absyn.Element element;

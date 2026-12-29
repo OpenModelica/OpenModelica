@@ -2847,16 +2847,61 @@ algorithm
 end isPartial;
 
 public function isReplaceable
-  "Returns true if the referenced element is replaceable, otherwise false."
+  "Returns true if the referenced element is replaceable, otherwise false.
+   The element can be inherited."
   input Absyn.Path path;
   input Absyn.Program program;
-  output Boolean res;
+  input list<Absyn.Path> visited = {} "the paths of the derived classes";
+  output Boolean res = false;
+protected
+  Absyn.Path cls_path, base_path;
+  String name;
+  list<Absyn.ElementSpec> extends_specs = {};
+  list<Absyn.ElementArg> args;
 algorithm
   try
     res := AbsynUtil.isElementReplaceable(InteractiveUtil.getPathedElementInProgram(path, program));
+    return;
   else
-    res := false;
   end try;
+
+  // Stop at classes that extend themselves.
+  if not AbsynUtil.pathIsQual(path) or List.isMemberOnTrue(path, visited, AbsynUtil.pathEqual) then
+    return;
+  end if;
+
+  cls_path := AbsynUtil.stripLast(path);
+  name := AbsynUtil.pathLastIdent(path);
+
+  try
+    extends_specs := InteractiveUtil.getExtendsElementspecInClass(ProgramUtil.getPathedClassInProgram(cls_path, program));
+  else
+  end try;
+
+  for spec in extends_specs loop
+    Absyn.ElementSpec.EXTENDS(path = base_path, elementArg = args) := spec;
+
+    for arg in args loop
+      () := match arg
+        case Absyn.ElementArg.REDECLARATION()
+          guard AbsynUtil.elementSpecName(arg.elementSpec) == name
+          algorithm
+            res := AbsynUtil.isReplaceableKeyword(arg.redeclareKeywords);
+            return;
+          then
+            ();
+
+        else ();
+      end match;
+    end for;
+
+    base_path := NFApi.mkFullyQual(program, cls_path, base_path);
+    res := isReplaceable(AbsynUtil.suffixPath(base_path, name), program, path :: visited);
+
+    if res then
+      return;
+    end if;
+  end for;
 end isReplaceable;
 
 public function isRedeclare
