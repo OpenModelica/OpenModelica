@@ -82,24 +82,62 @@ void setSundialsSparseColPtrs(const SPARSE_PATTERN* sp, SUNMatrix Jac)
   }
 }
 
+/* sunlinsol_klu.h has no name for this function. */
+#if defined(SUNDIALS_INT64_T)
+#define sun_klu_rgrowth klu_l_rgrowth
+#else
+#define sun_klu_rgrowth klu_rgrowth
+#endif
+
+/* A singular matrix is a recoverable error: the integrators try another step size. */
+static int singularKLU(SUNLinearSolverContent_KLU klu, int flag)
+{
+  if (flag == SUN_ERR_EXT_FAIL && klu->symbolic && klu->common.status == KLU_SINGULAR) {
+    klu->last_flag = flag = SUNLS_PACKAGE_FAIL_REC;
+  }
+  return flag;
+}
+
+/* LU factorization with new pivots. */
+static int factorKLU(SUNLinearSolverContent_KLU klu, SUNMatrix A)
+{
+  if (klu->numeric) {
+    sun_klu_free_numeric(&klu->numeric, &klu->common);
+  }
+  klu->numeric = sun_klu_factor(SM_INDEXPTRS_S(A), SM_INDEXVALS_S(A), SM_DATA_S(A), klu->symbolic, &klu->common);
+  klu->last_flag = klu->numeric ? SUN_SUCCESS : SUN_ERR_EXT_FAIL;
+  klu->first_factorize = klu->numeric == NULL;
+  return singularKLU(klu, klu->last_flag);
+}
+
 /* SUNLinSolSetup_KLU, but the first factorization after an initialization uses
- * the symbolic analysis of the one before. */
+ * the symbolic analysis of the one before, and the pivots of an earlier matrix
+ * are replaced if one of them is zero or the pivot growth is too large (same
+ * limit as in linearSolverKlu.c). */
 static int setupKLU(SUNLinearSolver S, SUNMatrix A)
 {
   SUNLinearSolverContent_KLU klu = (SUNLinearSolverContent_KLU) S->content;
+  const int first = klu->first_factorize;
+  int flag;
 
-  if (klu->first_factorize && klu->symbolic
+  if (first && klu->symbolic
       && klu->symbolic->n == SM_COLUMNS_S(A) && klu->symbolic->nz == SM_INDEXPTRS_S(A)[SM_COLUMNS_S(A)])
   {
-    if (klu->numeric) {
-      sun_klu_free_numeric(&klu->numeric, &klu->common);
-    }
-    klu->numeric = sun_klu_factor(SM_INDEXPTRS_S(A), SM_INDEXVALS_S(A), SM_DATA_S(A), klu->symbolic, &klu->common);
-    klu->last_flag = klu->numeric ? SUN_SUCCESS : SUN_ERR_EXT_FAIL;
-    klu->first_factorize = klu->numeric == NULL;
-    return klu->last_flag;
+    return factorKLU(klu, A);
   }
-  return SUNLinSolSetup_KLU(S, A);
+
+  flag = SUNLinSolSetup_KLU(S, A);
+  if (first) {
+    return singularKLU(klu, flag);
+  }
+
+  if (flag == SUN_SUCCESS) {
+    sun_klu_rgrowth(SM_INDEXPTRS_S(A), SM_INDEXVALS_S(A), SM_DATA_S(A), klu->symbolic, klu->numeric, &klu->common);
+  }
+  if (flag == SUNLS_PACKAGE_FAIL_REC || (flag == SUN_SUCCESS && klu->common.rgrowth < 1e-3)) {
+    flag = factorKLU(klu, A);
+  }
+  return flag;
 }
 
 /**
