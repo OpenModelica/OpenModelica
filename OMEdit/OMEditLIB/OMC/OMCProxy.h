@@ -227,6 +227,7 @@ public:
   bool addComponent(QString name, QString componentName, QString className, QString placementAnnotation);
   bool deleteComponent(QString name, QString componentName);
   bool setElementAnnotation(const QString &elementName, QString annotation);
+  bool setElementType(const QString &elementName, const QString &typeName);
   bool renameComponentInClass(QString className, QString oldName, QString newName);
   bool updateConnection(QString className, QString from, QString to, QString annotation);
   bool updateConnectionNames(QString className, QString from, QString to, QString fromNew, QString toNew);
