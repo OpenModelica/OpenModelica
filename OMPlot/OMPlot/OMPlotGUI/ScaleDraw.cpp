@@ -64,7 +64,7 @@ ScaleDraw::ScaleDraw(bool prefixLabel, Plot *pParent)
 /*!
  * \brief ScaleDraw::label
  * Override QwtAbstractScaleDraw::label since the default implementation uses 6 as precision value.
- * Fixes Ticket #2696.
+ * Fixes Ticket #2696. Uses more digits if two ticks would get the same label.
  * \param value -  the actual value.
  * \return the display representation of the value.
  */
@@ -94,7 +94,28 @@ QwtText ScaleDraw::label(double value) const
     Plot::getUnitPrefixAndExponent(scaleDiv().lowerBound(), scaleDiv().upperBound(), mUnitPrefix, mExponent);
     value = value / qPow(10, mExponent);
   }
-  return QLocale().toString(value, 'g', 4);
+  return QLocale().toString(value, 'g', labelDigits());
+}
+
+/*!
+ * \brief ScaleDraw::labelDigits
+ * \return the number of significant digits that the labels of the major ticks need.
+ */
+int ScaleDraw::labelDigits() const
+{
+  const int defaultDigits = 4;
+  const QList<double> ticks = scaleDiv().ticks(QwtScaleDiv::MajorTick);
+  if (ticks.size() < 2) {
+    return defaultDigits;
+  }
+  const double step = qAbs(ticks.last() - ticks.first()) / (ticks.size() - 1);
+  const double largest = qMax(qAbs(ticks.first()), qAbs(ticks.last()));
+  if (!(step > 0)) {
+    return defaultDigits;
+  }
+  // no exponent for values below one million
+  const int integerDigits = largest >= 1 && largest < 1e6 ? qFloor(std::log10(largest)) + 1 : 0;
+  return qBound(qMax(defaultDigits, integerDigits), qFloor(std::log10(largest)) - qFloor(std::log10(step)) + 2, 15);
 }
 
 /*!
