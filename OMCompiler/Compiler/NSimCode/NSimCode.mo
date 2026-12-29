@@ -423,13 +423,18 @@ public
             // create clocked partitions
             (clockedPartitions, event_clocks, simCodeIndices) := SimStrongComponent.Block.createClockedBlocks(bdae.clocked, simCodeIndices, simcode_map, equation_map, bdae.clockedInfo);
 
-            // add no return equations (without clocks) to algebraics
-            if not listEmpty(no_ret) then
-              algebraic := listReverse(no_ret :: listReverse(algebraic));
-            end if;
+            if isSome(daeModeData) then
+              daeModeData := DaeModeData.addNoReturnBlocks(daeModeData, listAppend(event_clocks, no_ret));
+              no_ret := {};
+            else
+              // add no return equations (without clocks) to algebraics
+              if not listEmpty(no_ret) then
+                algebraic := listReverse(no_ret :: listReverse(algebraic));
+              end if;
 
-            // append event_clocks to no_return after adding them to algebraic
-            no_ret := listAppend(event_clocks, no_ret);
+              // append event_clocks to no_return after adding them to algebraic
+              no_ret := listAppend(event_clocks, no_ret);
+            end if;
 
             if not listEmpty(no_ret) then
               // append them to the end, compiler won't let me do it unless i double reverse the lists
@@ -1173,6 +1178,21 @@ public
       algebraicVars := List.sort(algebraicVars, simVarIndexGreater);
       data := SOME(DAE_MODE_DATA(blcks, NONE(), residualVars, algebraicVars, {}, DaeModeConfig.ALL));
     end create;
+
+    function addNoReturnBlocks
+      "They can use the variables of all partitions, so they come last."
+      input output Option<DaeModeData> data;
+      input list<SimStrongComponent.Block> no_ret;
+    algorithm
+      data := match data
+        local
+          DaeModeData dmd;
+        case SOME(dmd) guard(not listEmpty(no_ret)) algorithm
+          dmd.blcks := listAppend(dmd.blcks, {no_ret});
+        then SOME(dmd);
+        else data;
+      end match;
+    end addNoReturnBlocks;
 
     function addResidualVars
       input DaeModeData data;

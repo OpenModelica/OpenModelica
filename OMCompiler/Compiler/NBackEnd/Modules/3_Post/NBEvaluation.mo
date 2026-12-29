@@ -73,6 +73,8 @@ public
   end Stages;
 
   constant Stages DEFAULT_STAGES = STAGES(true, true, false, true);
+  constant Stages NO_RETURN_STAGES = STAGES(false, true, false, true) "checks asserts after each step";
+  constant Stages EVENT_STAGES = STAGES(false, false, false, true);
 
   function removeDummies
     "removes the dummy components in a partition

@@ -49,7 +49,8 @@ protected
   // Backend imports
   import BackendDAE = NBackendDAE;
   import Causalize = NBCausalize;
-  import NBEquation.{Equation, EquationPointers, EqData, Iterator};
+  import NBEquation.{Equation, EquationAttributes, EquationPointers, EqData, Iterator};
+  import Evaluation = NBEvaluation;
   import Inline = NBInline;
   import Jacobian = NBJacobian;
   import Partition = NBPartition;
@@ -75,6 +76,7 @@ public
         case BackendDAE.MAIN(ode = ode, eqData = eqData as EqData.EQ_DATA_SIM(), varData = VarData.VAR_DATA_SIM(variables = variables))
           algorithm
             bdae.dae := SOME(func(ode, variables, eqData.uniqueIndex));
+            EquationPointers.mapPtr(eqData.removed, setNoReturnStages);
         then bdae;
 
         else algorithm
@@ -157,6 +159,16 @@ protected
     end for;
     partitions := listReverse(new_partitions);
   end daeModeDefault;
+
+  function setNoReturnStages
+    input output Pointer<Equation> eqn_ptr;
+  protected
+    Equation eqn = Pointer.access(eqn_ptr);
+    EquationAttributes attr = Equation.getAttributes(eqn);
+  algorithm
+    attr.evalStages := if Equation.isWhenEquation(eqn_ptr) then Evaluation.EVENT_STAGES else Evaluation.NO_RETURN_STAGES;
+    Pointer.update(eqn_ptr, Equation.setAttributes(eqn, attr));
+  end setNoReturnStages;
 
   annotation(__OpenModelica_Interface="nbackend");
 end NBDAEMode;
