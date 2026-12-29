@@ -1,0 +1,55 @@
+// name:     noDerivativeJacobian
+// keywords: NewBackend, derivative annotation, noDerivative, Jacobian
+// status:   correct
+//
+// f_der has the time derivative of phi, so it is not a partial derivative
+// of f and must not be used in a Jacobian.
+
+loadString("
+model NoDerivativeJacobian
+  function f \"r*sin(phi)\"
+    input Real phi;
+    input Real w;
+    input Real r;
+    output Real y;
+  algorithm
+    y := r*sin(phi);
+    annotation(Inline = false, derivative(noDerivative = phi, noDerivative = w) = f_der);
+  end f;
+  function f_der
+    input Real phi;
+    input Real w;
+    input Real r;
+    input Real r_der;
+    output Real y;
+  algorithm
+    y := r_der*sin(phi) + r*w*cos(phi);
+    annotation(Inline = false);
+  end f_der;
+  Real phi(start = 0, fixed = true), w = 3;
+  Real x(start = 1), z(start = 1);
+equation
+  der(phi) = w;
+  x^3 + f(phi, w, z) = 2 + time;
+  z + x + 0.1*z^3 = 3;
+end NoDerivativeJacobian;
+"); getErrorString();
+
+setCommandLineOptions("--newBackend"); getErrorString();
+simulate(NoDerivativeJacobian); getErrorString();
+{val(x, 1), val(z, 1), val(phi, 1)};
+// Result:
+// true
+// ""
+// true
+// ""
+// record SimulationResult
+//     resultFile = "NoDerivativeJacobian_res.mat",
+//     simulationOptions = "startTime = 0.0, stopTime = 1.0, numberOfIntervals = 500, tolerance = 1e-6, method = 'auto', fileNamePrefix = 'NoDerivativeJacobian', options = '', outputFormat = 'mat', variableFilter = '.*', cflags = '', simflags = ''",
+//     messages = "LOG_SUCCESS       | info    | The initialization finished successfully without homotopy method.
+// LOG_SUCCESS       | info    | The simulation finished successfully.
+// "
+// end SimulationResult;
+// ""
+// {1.4111600311575532, 1.3453409975123494, 3.0000000000000018}
+// endResult

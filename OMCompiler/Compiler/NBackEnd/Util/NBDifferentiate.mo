@@ -1810,7 +1810,9 @@ public
           // a derivative that uses $fDER_x as the derivative of x does not fit a zero derivative of x.
           // A generated one with more derivative inputs would evaluate terms that vanish, e.g. log(x) in x^a.
           fit_func.derivatives := list(fn_der for fn_der guard(
-            hasZeroDerivatives(fn_der, if isGeneratedDerivative(fn_der) then UnorderedMap.keyList(interface_map) else zero_inputs)) in func.derivatives);
+            hasZeroDerivatives(fn_der, if isGeneratedDerivative(fn_der) then UnorderedMap.keyList(interface_map) else zero_inputs)
+            and (diffArguments.diffType == DifferentiationType.TIME or Function.isExternal(func) or isGeneratedDerivative(fn_der)
+              or isHomogeneousDerivative(fn_der, func))) in func.derivatives);
           der_func_opt := Function.getDerivative(fit_func, interface_map);
           if isSome(der_func_opt) then
             SOME(der_func) := der_func_opt;
@@ -3064,6 +3066,97 @@ public
     output Boolean b = StringUtil.startsWith(InstNode.name(InstNode.borrow(fnDer.derivativeFn)), NBVariable.FUNCTION_DERIVATIVE_STR);
   end isGeneratedDerivative;
 
+  function isHomogeneousDerivative
+    "Returns false if the derivative function is not zero for zero derivative inputs. It then has the
+    time derivative of a noDerivative input, e.g. cross(R.w, v) in Frames.Internal.resolve1_der,
+    and is not a partial derivative."
+    input FunctionDerivative fnDer;
+    input Function func "the differentiated function";
+    output Boolean b;
+  protected
+    Function der_func = listHead(Function.getCachedFuncs(InstNode.borrow(fnDer.derivativeFn)));
+    Integer numInputs = listLength(func.inputs);
+    UnorderedSet<String> zeros, nonzeros;
+  algorithm
+    if Function.isExternal(der_func) or listLength(der_func.inputs) < numInputs or not hasRealNoDerivativeInput(fnDer, func) then
+      b := true;
+      return;
+    end if;
+    zeros := UnorderedSet.fromList(list(InstNode.name(inp) for inp in List.stripN(der_func.inputs, numInputs)), stringHashDjb2, stringEqual);
+    nonzeros := UnorderedSet.new(stringHashDjb2, stringEqual);
+    collectZeroAssignments(Function.getBody(der_func), zeros, nonzeros);
+    b := not List.any(list(InstNode.name(InstNode.fromHandle(o)) for o in der_func.outputs), function UnorderedSet.contains(set = nonzeros));
+  end isHomogeneousDerivative;
+
+  function hasRealNoDerivativeInput
+    input FunctionDerivative fnDer;
+    input Function func;
+    output Boolean b = false;
+  protected
+    String name;
+    NFFunctionDerivative.Condition cond;
+  algorithm
+    for condition in fnDer.conditions loop
+      (_, name, cond) := condition;
+      if cond == NFFunctionDerivative.Condition.NO_DERIVATIVE then
+        for inp in func.inputs loop
+          if InstNode.name(inp) == name and isRealOrRecordType(InstNode.getType(inp)) then
+            b := true;
+            return;
+          end if;
+        end for;
+      end if;
+    end for;
+  end hasRealNoDerivativeInput;
+
+  function collectZeroAssignments
+    "Sorts the assigned variables into the ones that are zero if the variables in zeros are zero, and the other ones."
+    input list<Statement> stmts;
+    input UnorderedSet<String> zeros;
+    input UnorderedSet<String> nonzeros;
+  algorithm
+    for stmt in stmts loop
+      () := match stmt
+        case Statement.ASSIGNMENT() algorithm
+          if not isZeroDerivative(Expression.map(stmt.rhs, function replaceZero(zeros = zeros, nonzeros = nonzeros))) then
+            for cref in UnorderedSet.toList(Expression.extractCrefs(stmt.lhs)) loop
+              UnorderedSet.add(ComponentRef.firstName(ComponentRef.last(cref)), nonzeros);
+            end for;
+          elseif Expression.isCref(stmt.lhs) then
+            UnorderedSet.add(ComponentRef.firstName(ComponentRef.last(Expression.toCref(stmt.lhs))), zeros);
+          end if;
+        then ();
+        case Statement.IF() algorithm
+          for branch in stmt.branches loop
+            collectZeroAssignments(Util.tuple22(branch), zeros, nonzeros);
+          end for;
+        then ();
+        case Statement.FOR() algorithm
+          collectZeroAssignments(stmt.body, zeros, nonzeros);
+        then ();
+        case Statement.WHILE() algorithm
+          collectZeroAssignments(stmt.body, zeros, nonzeros);
+        then ();
+        else ();
+      end match;
+    end for;
+  end collectZeroAssignments;
+
+  function replaceZero
+    input output Expression exp;
+    input UnorderedSet<String> zeros;
+    input UnorderedSet<String> nonzeros;
+  algorithm
+    exp := match exp
+      local
+        String name;
+      case Expression.CREF() algorithm
+        name := ComponentRef.firstName(ComponentRef.last(exp.cref));
+      then if UnorderedSet.contains(name, zeros) and not UnorderedSet.contains(name, nonzeros) then makeZero(exp.ty) else exp;
+      else exp;
+    end match;
+  end replaceZero;
+
   function hasZeroDerivatives
     "Returns true if fnDer has a zero derivative condition for each name."
     input FunctionDerivative fnDer;
@@ -3456,12 +3549,17 @@ public
 
   function isRealOrRecord
     input Expression exp;
+    output Boolean b = isRealOrRecordType(Expression.typeOf(exp));
+  end isRealOrRecord;
+
+  function isRealOrRecordType
+    input Type ty;
     output Boolean b;
   protected
-    Type ty = Type.arrayElementType(Expression.typeOf(exp));
+    Type el_ty = Type.arrayElementType(ty);
   algorithm
-    b := Type.isReal(ty) or Type.isRecord(ty);
-  end isRealOrRecord;
+    b := Type.isReal(el_ty) or Type.isRecord(el_ty);
+  end isRealOrRecordType;
 
   function isZeroDerivative
     "zero after simplification, e.g. a subscripted array of zeros"
