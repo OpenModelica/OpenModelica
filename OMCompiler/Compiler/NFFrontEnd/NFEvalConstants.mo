@@ -835,14 +835,17 @@ function evaluateFunction
   input output Function func;
 protected
   Boolean is_con;
+  InstNode fn_node;
 algorithm
   if not Function.isEvaluated(func) then
     Function.markEvaluated(func);
     is_con := Function.isDefaultRecordConstructor(func);
+    fn_node := InstNode.fromHandle(func.node);
 
+    func := Function.applyParameters(func,
+      function evaluateFuncParameter(fnNode = fn_node, evaluateAll = is_con));
     func := Function.mapExp(func,
-      function evaluateFuncExp(fnNode = InstNode.fromHandle(func.node), evaluateAll = is_con),
-      function evaluateFuncExp(fnNode = InstNode.fromHandle(func.node), evaluateAll = true));
+      function evaluateFuncExp(fnNode = fn_node, evaluateAll = is_con, recordNode = NFInstNode.EMPTY_NODE()), mapParameters = false);
 
     if is_con then
       Record.checkLocalFieldOrder(func.locals, InstNode.fromHandle(func.node), InstNode.info(InstNode.fromHandle(func.node)));
@@ -856,19 +859,57 @@ algorithm
   end if;
 end evaluateFunction;
 
+function evaluateFuncParameter
+  input InstNode node;
+  input InstNode fnNode;
+  input Boolean evaluateAll;
+algorithm
+  Function.mapExpComponent(node,
+    function evaluateFuncExp(fnNode = fnNode, evaluateAll = evaluateAll, recordNode = NFInstNode.EMPTY_NODE()),
+    function evaluateFuncExp(fnNode = fnNode, evaluateAll = evaluateAll, recordNode = NFInstNode.EMPTY_NODE()),
+    function evaluateFuncRecordField(fnNode = fnNode));
+end evaluateFuncParameter;
+
+function evaluateFuncRecordField
+  "Evaluates a field of a record in a function. The declarations with the same
+   modified fields share one constructor, so a default value refers to the other
+   fields of the record, and a modifier to the fields of the enclosing record."
+  input InstNode node;
+  input InstNode fnNode;
+protected
+  InstNode scope;
+algorithm
+  scope := InstNode.instanceParent(node);
+
+  if Binding.source(Component.getBinding(InstNode.component(node))) == NFBinding.Source.MODIFIER then
+    scope := InstNode.instanceParent(InstNode.instanceParent(scope));
+
+    if InstNode.refEqual(scope, fnNode) then
+      scope := NFInstNode.EMPTY_NODE();
+    end if;
+  end if;
+
+  Function.mapExpComponent(node,
+    function evaluateFuncExp(fnNode = fnNode, evaluateAll = true, recordNode = scope),
+    function evaluateFuncExp(fnNode = fnNode, evaluateAll = true, recordNode = NFInstNode.EMPTY_NODE()),
+    function evaluateFuncRecordField(fnNode = fnNode));
+end evaluateFuncRecordField;
+
 function evaluateFuncExp
   input Expression exp;
   input InstNode fnNode;
   input Boolean evaluateAll;
+  input InstNode recordNode "References to the fields of this record are kept";
   output Expression outExp;
 algorithm
-  outExp := evaluateFuncExpTraverser(exp, fnNode, evaluateAll, false);
+  outExp := evaluateFuncExpTraverser(exp, fnNode, evaluateAll, recordNode, false);
 end evaluateFuncExp;
 
 function evaluateFuncExpTraverser
   input Expression exp;
   input InstNode fnNode;
   input Boolean evaluateAll;
+  input InstNode recordNode;
   input Boolean changed;
   output Expression outExp;
   output Boolean outChanged;
@@ -876,12 +917,13 @@ protected
   Expression e;
 algorithm
   (e, outChanged) := Expression.mapFoldShallow(exp,
-    function evaluateFuncExpTraverser(fnNode = fnNode, evaluateAll = evaluateAll), false);
+    function evaluateFuncExpTraverser(fnNode = fnNode, evaluateAll = evaluateAll, recordNode = recordNode), false);
 
   outExp := match e
     case Expression.CREF()
       algorithm
-        if evaluateAll or not isLocalFunctionVariable(e.cref, fnNode) then
+        if not isFieldOf(e.cref, recordNode) and
+           (evaluateAll or not isLocalFunctionVariable(e.cref, fnNode)) then
           ErrorExt.setCheckpoint(getInstanceName());
           try
             outExp := Ceval.evalCref(e.cref, e, EvalTarget.new(Absyn.dummyInfo, evalSubscripts = false));
@@ -946,7 +988,7 @@ algorithm
       guard Mutable.access(state) == NFBinding.EvalState.NOT_EVALUATED
       algorithm
         Mutable.update(state, NFBinding.EvalState.EVALUATING);
-        outExp := evaluateFuncExp(binding.bindingExp, fnNode, false);
+        outExp := evaluateFuncExp(binding.bindingExp, fnNode, false, NFInstNode.EMPTY_NODE());
         Mutable.update(state, NFBinding.EvalState.NOT_EVALUATED);
       then
         ();
@@ -986,6 +1028,19 @@ algorithm
     else NFBinding.EMPTY_BINDING;
   end match;
 end constantBinding;
+
+function isFieldOf
+  input ComponentRef cref;
+  input InstNode recordNode;
+  output Boolean res;
+algorithm
+  if InstNode.isEmpty(recordNode) or not ComponentRef.isCref(cref) then
+    res := false;
+  else
+    res := InstNode.refEqual(recordNode,
+      InstNode.instanceParent(ComponentRef.node(ComponentRef.firstNonScope(cref))));
+  end if;
+end isFieldOf;
 
 function isLocalFunctionVariable
   input ComponentRef cref;
@@ -1037,7 +1092,7 @@ algorithm
   binding := Component.getBinding(comp);
 
   if Binding.isBound(binding) then
-    binding := Binding.mapExp(binding, function evaluateFuncExp(fnNode = fieldNode, evaluateAll = false));
+    binding := Binding.mapExp(binding, function evaluateFuncExp(fnNode = fieldNode, evaluateAll = false, recordNode = NFInstNode.EMPTY_NODE()));
     comp := Component.setBinding(binding, comp);
   end if;
 
