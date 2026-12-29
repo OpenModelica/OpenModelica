@@ -805,8 +805,9 @@ public
   algorithm
     System.reportProgress(-1, 4) "PHASE_BACKEND";
     for module in modules loop
-      Error.checkCancel();
       (func, name) := module;
+      System.reportProgressMessage("Compiling model: " + name);
+      Error.checkCancel();
       if  Flags.isSet(Flags.FAILTRACE) then
         debugStr := "[failtrace] ........ [" + ClockIndexes.toString(clock_idx) + "] " + name;
         debugStr := debugStr + StringUtil.repeat(".", intMax(60 - stringLength(debugStr), 0));
