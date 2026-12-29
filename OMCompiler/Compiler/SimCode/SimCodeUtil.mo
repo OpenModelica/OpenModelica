@@ -7076,7 +7076,9 @@ algorithm
 end makeSolved_fromStartValue;
 
 public function createParameterEquations
-"Traverses the globalKnownVars and creates simEqns for the variable if necessary."
+"Traverses the globalKnownVars and creates simEqns for the variable if necessary.
+  The checks of min and max come directly after the equations that calculate
+  their parameters, so a later division by zero does not hide them."
   input Integer inUniqueEqIndex;
   input list<SimCode.SimEqSystem> acc;
   input BackendDAE.Variables globalKnownVars;
@@ -7088,6 +7090,10 @@ protected
   list<SimCode.SimEqSystem> simvarasserts;
   list<DAE.Algorithm> varasserts;
   UnorderedSet<DAE.Exp> exp_ht;
+  UnorderedMap<String, Integer> lastAssigned;
+  Integer barrier;
+  SimCode.SimEqSystem check;
+  list<tuple<Integer, SimCode.SimEqSystem>> checks = {};
 algorithm
   exp_ht := UnorderedSet.new(ExpressionBasics.hashExp, ExpressionBasics.expEqual,
     Util.nextPrime(globalKnownVars.numberOfVars));
@@ -7099,14 +7105,39 @@ algorithm
     print("\n");
   end if;
 
-  varasserts := List.append_reverse(list(DAE.ALGORITHM_STMTS({a}) for a in parameterAsserts), varasserts);
-  varasserts := MetaModelica.Dangerous.listReverseInPlace(varasserts);
-  (simvarasserts, outUniqueEqIndex) := List.mapFold(varasserts, dlowAlgToSimEqSystem, outUniqueEqIndex);
-
-  outParameterEquations := List.append_reverse(simvarasserts, outParameterEquations);
   outParameterEquations := List.append_reverse(acc, outParameterEquations);
   outParameterEquations := listReverse(outParameterEquations);
+
+  if not listEmpty(varasserts) then
+    (lastAssigned, barrier) := scanParameterEquations(outParameterEquations);
+    for alg in listReverse(varasserts) loop
+      (check, outUniqueEqIndex) := dlowAlgToSimEqSystem(alg, outUniqueEqIndex);
+      checks := (max(barrier, lastAssignmentOfCheck(alg, lastAssigned)), check) :: checks;
+    end for;
+    outParameterEquations := placeDivisorChecks(outParameterEquations, listReverse(checks));
+  end if;
+
+  (simvarasserts, outUniqueEqIndex) := List.mapFold(list(DAE.ALGORITHM_STMTS({a}) for a in parameterAsserts), dlowAlgToSimEqSystem, outUniqueEqIndex);
+  outParameterEquations := listAppend(outParameterEquations, simvarasserts);
 end createParameterEquations;
+
+protected function lastAssignmentOfCheck
+  "The last position that assigns a variable of an assert."
+  input DAE.Algorithm alg;
+  input UnorderedMap<String, Integer> lastAssigned;
+  output Integer pos = 0;
+algorithm
+  () := match alg
+    local
+      DAE.Exp cond, msg;
+    case DAE.ALGORITHM_STMTS(statementLst = {DAE.STMT_ASSERT(cond = cond, msg = msg)})
+      algorithm
+        for cr in listAppend(Expression.extractCrefsFromExp(cond), Expression.extractCrefsFromExp(msg)) loop
+          pos := max(pos, lastAssignment(cr, lastAssigned));
+        end for;
+      then ();
+  end match;
+end lastAssignmentOfCheck;
 
 protected function createDivisorChecks
   "Finds the divisors that only depend on parameters in the divisions that run

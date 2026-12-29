@@ -13,6 +13,7 @@ AssertTest4.mos \
 AssertTest5.mos \
 AssertTest6.mos \
 AssertTest7.mos \
+ParameterMinMaxOrder.mos \
 AssertTest8.mos \
 AssertFunction.mos \
 AssertEqualityConstraint.mos \

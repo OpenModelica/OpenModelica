@@ -1,0 +1,85 @@
+// name: ParameterMinMaxOrder
+// keywords: min, max, parameter, assert
+// status: correct
+//
+// The checks of min and max of a parameter come before a division by zero in
+// a later parameter equation or in the model.
+//
+
+loadString("
+package ParameterMinMaxOrder
+  model InParameter
+    parameter Real r = 1;
+    parameter Real p(min = 0.5) = 2*r - 2;
+    parameter Real q = 1/p;
+    Real x = q*time;
+  end InParameter;
+
+  model InModel
+    parameter Real r = 3.5;
+    parameter Real d(min = 0) = -r;
+    Real p, q;
+  equation
+    p = 0;
+    q = if noEvent(p > d) then 1/p else 0;
+  end InModel;
+
+  model LaterLimit
+    parameter Real p(max = pmax) = 2;
+    parameter Real pmax = 3*r;
+    parameter Real r = 1;
+    Real x = p*time;
+  end LaterLimit;
+end ParameterMinMaxOrder;
+"); getErrorString();
+simulate(ParameterMinMaxOrder.InParameter); getErrorString();
+simulate(ParameterMinMaxOrder.InParameter, simflags = "-override=r=2"); getErrorString();
+simulate(ParameterMinMaxOrder.InModel); getErrorString();
+simulate(ParameterMinMaxOrder.LaterLimit); getErrorString();
+val(x, 1.0);
+
+// Result:
+// true
+// ""
+// record SimulationResult
+//     resultFile = "",
+//     simulationOptions = "startTime = 0.0, stopTime = 1.0, numberOfIntervals = 500, tolerance = 1e-6, method = 'auto', fileNamePrefix = 'ParameterMinMaxOrder.InParameter', options = '', outputFormat = 'mat', variableFilter = '.*', cflags = '', simflags = ''",
+//     messages = "Simulation execution failed for model: ParameterMinMaxOrder.InParameter
+// LOG_ASSERT        | warning | [<interactive>:5:5-5:42:writable]
+// |                 | |       | The following assertion has been violated at time 0.000000
+// |                 | |       | ((p >= 0.5), p=0) --> \"Variable violating min constraint: 0.5 <= p, has value: 0\"
+// LOG_ASSERT        | debug   | division by zero at time 0, (a=1) / (b=0), where divisor b expression is: p
+// LOG_ASSERT        | info    | simulation terminated by an assertion at initialization
+// "
+// end SimulationResult;
+// ""
+// record SimulationResult
+//     resultFile = "ParameterMinMaxOrder.InParameter_res.mat",
+//     simulationOptions = "startTime = 0.0, stopTime = 1.0, numberOfIntervals = 500, tolerance = 1e-6, method = 'auto', fileNamePrefix = 'ParameterMinMaxOrder.InParameter', options = '', outputFormat = 'mat', variableFilter = '.*', cflags = '', simflags = '-override=r=2'",
+//     messages = "LOG_SUCCESS       | info    | The initialization finished successfully without homotopy method.
+// LOG_SUCCESS       | info    | The simulation finished successfully.
+// "
+// end SimulationResult;
+// ""
+// record SimulationResult
+//     resultFile = "",
+//     simulationOptions = "startTime = 0.0, stopTime = 1.0, numberOfIntervals = 500, tolerance = 1e-6, method = 'auto', fileNamePrefix = 'ParameterMinMaxOrder.InModel', options = '', outputFormat = 'mat', variableFilter = '.*', cflags = '', simflags = ''",
+//     messages = "Simulation execution failed for model: ParameterMinMaxOrder.InModel
+// LOG_ASSERT        | warning | [<interactive>:12:5-12:35:writable]
+// |                 | |       | The following assertion has been violated at time 0.000000
+// |                 | |       | ((d >= 0.0), d=-3.5) --> \"Variable violating min constraint: 0.0 <= d, has value: -3.5\"
+// LOG_ASSERT        | debug   | division by zero at time 0, (a=1) / (b=0), where divisor b expression is: 0.0
+// LOG_ASSERT        | info    | simulation terminated by an assertion at initialization
+// "
+// end SimulationResult;
+// ""
+// record SimulationResult
+//     resultFile = "ParameterMinMaxOrder.LaterLimit_res.mat",
+//     simulationOptions = "startTime = 0.0, stopTime = 1.0, numberOfIntervals = 500, tolerance = 1e-6, method = 'auto', fileNamePrefix = 'ParameterMinMaxOrder.LaterLimit', options = '', outputFormat = 'mat', variableFilter = '.*', cflags = '', simflags = ''",
+//     messages = "LOG_SUCCESS       | info    | The initialization finished successfully without homotopy method.
+// LOG_SUCCESS       | info    | The simulation finished successfully.
+// "
+// end SimulationResult;
+// ""
+// 2.0
+// endResult
