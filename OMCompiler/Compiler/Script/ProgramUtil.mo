@@ -309,7 +309,6 @@ algorithm
       Absyn.Program pnew,p;
       Absyn.Within w;
       String n1,s1,s2,name;
-      list<Absyn.Path> paths;
 
     case (c1,(w as Absyn.WITHIN(path = Absyn.QUALIFIED(name = n1))),p as Absyn.PROGRAM())
       algorithm
@@ -332,14 +331,37 @@ algorithm
     case ((Absyn.CLASS(name = name)),w,p)
       algorithm
         s1 := Dump.unparseWithin(w);
-        paths := getClassNamesRecursive(NONE(), p, includeProtected = false, includeConstants = false);
-        s2 := stringAppendList(List.map1r(list(AbsynUtil.pathString(p) for p in paths),stringAppend,"\n  "));
+        s2 := "\n  " + availableClasses(w, p);
         Error.addMessage(Error.INSERT_CLASS, {name,s1,s2});
       then
         fail();
 
   end matchcontinue;
 end insertClassInProgram;
+
+protected function availableClasses
+  "The classes of the innermost scope of the within that exists, for messages."
+  input Absyn.Within within_;
+  input Absyn.Program program;
+  output String str;
+protected
+  Absyn.Path path;
+  list<String> names;
+algorithm
+  names := matchcontinue within_
+    case Absyn.WITHIN(path = path)
+      then list(AbsynUtil.pathString(AbsynUtil.suffixPath(path, n)) for n in
+        getClassNamesInClass(getPathedClassInProgramWork(path, program), true, false, true));
+
+    case Absyn.WITHIN(path = path)
+      guard not AbsynUtil.pathIsIdent(path)
+      then {availableClasses(Absyn.WITHIN(AbsynUtil.stripLast(path)), program)};
+
+    else list(AbsynUtil.className(c) for c in program.classes);
+  end matchcontinue;
+
+  str := stringDelimitList(names, "\n  ");
+end availableClasses;
 
 public function insertClassInClass "
    This function takes a class to update (the first argument)  and an inner

@@ -1,0 +1,50 @@
+// name:     InsertClassMessage
+// keywords: within, loadString, message
+// status:   correct
+//
+// If the class of a within clause does not exist, the message only lists the
+// classes of the innermost scope that exists.
+//
+
+loadString("
+package P
+  package Q
+    model A end A;
+  protected
+    model B end B;
+  end Q;
+  package R
+    model C end C;
+  end R;
+end P;
+package S end S;
+"); getErrorString();
+loadString("within P.Q.X.Y; model M end M;"); getErrorString();
+loadString("within P.X; model M end M;"); getErrorString();
+loadString("within T; model M end M;"); getErrorString();
+
+// Result:
+// true
+// ""
+// false
+// "Error: Failed to insert class M within P.Q.X.Y;
+//
+//  the available classes were:
+//   P.Q.A
+//   P.Q.B
+// "
+// false
+// "Error: Failed to insert class M within P.X;
+//
+//  the available classes were:
+//   P.Q
+//   P.R
+// "
+// false
+// "Error: Failed to insert class M within T;
+//
+//  the available classes were:
+//   P
+//   S
+// "
+// endResult
