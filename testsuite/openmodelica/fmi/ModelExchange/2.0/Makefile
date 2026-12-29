@@ -83,6 +83,7 @@ fmi_export_derivative_annotation_unused.mos \
 fmiFilterTest.mos \
 FMUResourceTest.mos \
 NBTimeAlias.mos \
+NBResources.mos \
 HelloFMIWorld.mos \
 HelloFMIWorldEvent.mos \
 IntegerNetwork1.mos \

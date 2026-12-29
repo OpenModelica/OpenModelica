@@ -5753,7 +5753,8 @@ public
       case RECORD() then List.all(exp.elements, isLiteralXML);
       case RANGE() then isLiteralXML(exp.start) and isLiteralXML(exp.stop) and
                         Util.applyOptionOrDefault(exp.step, isLiteralXML, true);
-      case FILENAME() then true;
+      // the path of a resource of an FMU is only known at run time
+      case FILENAME() then not Flags.getConfigBool(Flags.BUILDING_FMU);
       case CALL(call = Call.TYPED_ARRAY_CONSTRUCTOR(exp = call_exp)) then isLiteralXML(call_exp);
       else false;
     end match;
@@ -5766,11 +5767,29 @@ public
     b := match exp
       case STRING()         then true;
       case BOX(STRING())    then true;
-      case RECORD()         then isLiteral(exp);
-      case ARRAY()          then isLiteral(exp);
+      case RECORD()         then isLiteral(exp) and not isFmuResource(exp);
+      case ARRAY()          then isLiteral(exp) and not isFmuResource(exp);
       else false;
     end match;
   end isLiteralReplace;
+
+  function isFmuResource
+    "true if the expression contains the path of a resource and an FMU is built"
+    input Expression exp;
+    output Boolean b;
+  algorithm
+    b := if Flags.getConfigBool(Flags.BUILDING_FMU) then contains(exp, isFilename) else false;
+  end isFmuResource;
+
+  function isFilename
+    input Expression exp;
+    output Boolean b;
+  algorithm
+    b := match exp
+      case FILENAME() then true;
+      else false;
+    end match;
+  end isFilename;
 
   function isKnownSizeFill
     input Expression exp;
@@ -7862,6 +7881,13 @@ public
 
       // replace literal expressions that are not trivial
       case _ guard(isLiteralReplace(exp))       then replace(exp, map, idx_ptr);
+
+      case FILENAME() algorithm
+        exp := replace(STRING(exp.filename), map, idx_ptr);
+        if Flags.getConfigBool(Flags.BUILDING_FMU) then
+          exp := CALL(Call.makeTypedCall(NFBuiltinFuncs.FMU_LOAD_RESOURCE, {exp}, Variability.PARAMETER, Purity.IMPURE));
+        end if;
+      then exp;
 
       // map down for other expressions
       else Expression.mapShallow(exp, function replaceLiteral(map = map, idx_ptr = idx_ptr));

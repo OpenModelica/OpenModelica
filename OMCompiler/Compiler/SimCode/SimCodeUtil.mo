@@ -11017,6 +11017,11 @@ algorithm
     case (SimCode.SES_ALIAS(), a)
     then (eq, a);
 
+    // The expressions of these are in SimCode.generic_loop_calls.
+    case (SimCode.SES_RESIZABLE_ASSIGN(), a) then (eq, a);
+    case (SimCode.SES_GENERIC_ASSIGN(), a) then (eq, a);
+    case (SimCode.SES_ENTWINED_ASSIGN(), a) then (eq, a);
+
     else
       algorithm
         Error.addInternalError(getInstanceName() + " got unknown equation", sourceInfo());
@@ -13434,7 +13439,105 @@ algorithm
   (_,tree) := DAEUtil.traverseDAEFunctions(fns, f2, tree);
   tree := BackendDAEUtil.traverseBackendDAEExpsNoCopyWithUpdate(dlow1, f2, tree);
   tree := BackendDAEUtil.traverseBackendDAEExpsNoCopyWithUpdate(dlow2, f2, tree);
-  resources := AvlSetString.listKeys(tree);
+  resources := resourceList(classes, tree, unknownUri);
+end getResources;
+
+public function getSimCodeResources
+  "Finds the resources of a SimCode, for the new backend."
+  input SimCode.SimCode simCode;
+  input AvlTreePathFunction.Tree functionTree;
+  input list<Absyn.Class> classes;
+  output list<String> resources;
+protected
+  AvlSetString.Tree tree = AvlSetString.EMPTY();
+  Mutable<Boolean> unknownUri = Mutable.create(false);
+  partial function Func
+    input output DAE.Exp e;
+    input output AvlSetString.Tree tree;
+  end Func;
+  Func f1, f2;
+algorithm
+  f1 := function findResources(unknownUri = unknownUri);
+  f2 := function Expression.traverseSubexpressions(func = f1);
+  (_, tree) := traverseExpsSimCode(simCode, f2, tree);
+  for call in simCode.generic_loop_calls loop
+    tree := foldExpsGenericCall(call, f2, tree);
+  end for;
+  (_, tree) := DAEUtil.traverseDAEFunctions(DAEUtil.getFunctionList(functionTree), f2, tree);
+  resources := resourceList(classes, tree, unknownUri);
+end getSimCodeResources;
+
+protected function foldExpsGenericCall<A>
+  input SimCode.SimGenericCall call;
+  input Func func;
+  input output A arg;
+  partial function Func
+    input output DAE.Exp e;
+    input output A arg;
+  end Func;
+algorithm
+  arg := match call
+    case SimCode.SINGLE_GENERIC_CALL()
+      algorithm
+        (_, arg) := func(call.rhs, arg);
+      then arg;
+    case SimCode.IF_GENERIC_CALL()
+      algorithm
+        for b in call.branches loop
+          arg := foldExpsBranch(b, func, arg);
+        end for;
+      then arg;
+    case SimCode.WHEN_GENERIC_CALL()
+      algorithm
+        for b in call.branches loop
+          arg := foldExpsBranch(b, func, arg);
+        end for;
+      then arg;
+  end match;
+end foldExpsGenericCall;
+
+protected function foldExpsBranch<A>
+  input SimCode.SimBranch branch;
+  input Func func;
+  input output A arg;
+  partial function Func
+    input output DAE.Exp e;
+    input output A arg;
+  end Func;
+protected
+  DAE.Exp exp;
+  Option<DAE.Exp> condition;
+algorithm
+  condition := match branch
+    case SimCode.SIM_BRANCH() then branch.condition;
+    case SimCode.SIM_BRANCH_STMT() then branch.condition;
+  end match;
+  if isSome(condition) then
+    (_, arg) := func(Util.getOption(condition), arg);
+  end if;
+  arg := match branch
+    case SimCode.SIM_BRANCH()
+      algorithm
+        for eq in branch.body loop
+          (_, exp) := eq;
+          (_, arg) := func(exp, arg);
+        end for;
+      then arg;
+    case SimCode.SIM_BRANCH_STMT()
+      algorithm
+        (_, arg) := DAEUtil.traverseDAEEquationsStmts(branch.body, func, arg);
+      then arg;
+  end match;
+end foldExpsBranch;
+
+protected function resourceList
+  input list<Absyn.Class> classes;
+  input AvlSetString.Tree tree;
+  input Mutable<Boolean> unknownUri;
+  output list<String> resources = AvlSetString.listKeys(tree);
+protected
+  String file;
+algorithm
   if Mutable.access(unknownUri) then
     for cl in classes loop
       file := cl.info.fileName;
@@ -13443,7 +13546,7 @@ algorithm
       end if;
     end for;
   end if;
-end getResources;
+end resourceList;
 
 function findResources
   "Finds all literal expressions in the DAE"
@@ -13456,6 +13559,7 @@ protected
 algorithm
   tree := match e
     case DAE.CALL(path=Absyn.IDENT("OpenModelica_fmuLoadResource"), expLst={DAE.SCONST(f)}) then AvlSetString.add(tree, f);
+    case DAE.CALL(path=Absyn.IDENT("OpenModelica_fmuLoadResource"), expLst={DAE.SHARED_LITERAL(exp=DAE.SCONST(f))}) then AvlSetString.add(tree, f);
     case DAE.CALL(path=Absyn.IDENT("OpenModelica_uriToFilename"), expLst=e1::_)
       algorithm
         Error.addMessage(Error.FMI_URI_RESOLVE, {ExpressionBasics.printExpStr(e1)});

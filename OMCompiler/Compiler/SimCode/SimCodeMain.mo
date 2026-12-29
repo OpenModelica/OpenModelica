@@ -316,6 +316,7 @@ protected
   Integer numCheckpoints;
   NSimCode.SimCode simCode;
   SimCode.SimCode oldSimCode;
+  SimCode.ModelInfo modelInfo;
 algorithm
   numCheckpoints := ErrorExt.getNumCheckpoints();
   StackOverflow.clearStacktraceMessages();
@@ -331,6 +332,11 @@ algorithm
     setGlobalRoot(Global.jacobianOffsets, {});
     oldSimCode := NSimCode.SimCode.convert(simCode);
     oldSimCode.modelInfo := SimCodeUtil.addDerivativeUnits(oldSimCode.modelInfo);
+    if Flags.getConfigBool(Flags.BUILDING_FMU) then
+      modelInfo := oldSimCode.modelInfo;
+      modelInfo.resourcePaths := SimCodeUtil.getSimCodeResources(oldSimCode, oldFunctionTree, modelInfo.sortedClasses);
+      oldSimCode.modelInfo := modelInfo;
+    end if;
     if Flags.isSet(Flags.DUMP_SIMCODE) then
       SimCodeUtil.dumpSimCodeDebug(oldSimCode);
     end if;
