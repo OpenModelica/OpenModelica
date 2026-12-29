@@ -661,7 +661,12 @@ fire_timer_t simulationUpdateEvents(DATA* data, threadData_t *threadData, SOLVER
 
   /* Store event histories after the timer updates. */
   if (foundEvent==1)
+  {
+    if (data->simulationInfo->delayPhase == DELAY_BEFORE_EVENT)
+      data->simulationInfo->delayPhase = DELAY_AFTER_EVENT;
     data->callback->function_storeDelayed(data, threadData);
+    data->simulationInfo->delayPhase = DELAY_CONTINUOUS;
+  }
   if ((foundEvent || timerWasActivated) && data->callback->function_storeSpatialDistribution(data, threadData)) goto update_failed;
 
   /* Check if ignored assert throw was actually a valid throw */

@@ -347,6 +347,14 @@ impl SimEngine for CEngine {
         crate::spatial::history(self.rt.data, action)
     }
 
+    fn next_delay_event(&mut self, time: f64) -> Option<(f64, f64)> {
+        crate::operators::next_delay_event(self.rt.data, time)
+    }
+
+    fn delay_phase(&mut self) -> Option<&mut openmodelica_sim_meta::delay::Phase> {
+        crate::operators::delay_phase(self.rt.data)
+    }
+
     /// The `[stage, hit]` pair, in the driver's own memory past the layout's end.
     fn error_stage_addr(&mut self) -> u32 {
         self.err_off()

@@ -87,6 +87,25 @@ static int findTime(double time, RINGBUFFER *delayStruct)
 
 
 /**
+ * @brief Two stored values at the same time are the value before and after an event.
+ */
+static modelica_boolean isEvent(double prevTime, double curTime, double scale)
+{
+  return fabs(prevTime-curTime) < fmax(MINIMAL_STEP_SIZE*scale, 4*DBL_EPSILON*fabs(curTime));
+}
+
+
+/**
+ * @brief Tolerance to compare `time - delayTime`, which is rounded, with a stored time.
+ */
+double delayRounding(DATA* data, double time)
+{
+  const double scale = timeScale(data->simulationInfo->startTime, data->simulationInfo->stopTime);
+  return DBL_EPSILON*fmax(scale, 4*fabs(time));
+}
+
+
+/**
  * @brief Look for events between `oldTime` and `newTime`
  *
  * @param[in] time          Time value to search for.
@@ -118,12 +137,12 @@ static modelica_boolean searchEvent(double time, RINGBUFFER *delayStruct, double
     prevTime = curTime;
     curTime = bufferElem->t;
 
-    /* Check for an event */
-    if (fabs(prevTime-curTime) < fmax(MINIMAL_STEP_SIZE*scale, 4*DBL_EPSILON*fabs(curTime))) {
-      foundEvent = TRUE;
+    if (curTime > time) {
       break;
     }
-    if (curTime > time) {
+    /* Check for an event */
+    if (isEvent(prevTime, curTime, scale)) {
+      foundEvent = TRUE;
       break;
     }
   }
@@ -133,6 +152,69 @@ static modelica_boolean searchEvent(double time, RINGBUFFER *delayStruct, double
   }
 
   return foundEvent;
+}
+
+
+/**
+ * @brief Update the first event that is not due yet after a value was stored.
+ *
+ * @param data          Storing all simulation/model data.
+ * @param exprNumber    Index of delay.
+ * @param delayTime     Time to delay the expression.
+ * @param due           Stored events up to this time are due.
+ * @param scale         See timeScale.
+ */
+static void updateDelayEvent(DATA* data, int exprNumber, double delayTime, double due, double scale)
+{
+  RINGBUFFER* delayStruct = data->simulationInfo->delayStructure[exprNumber];
+  DELAY_EVENT* event = &data->simulationInfo->delayEvents[exprNumber];
+  const int length = ringBufferLength(delayStruct);
+  const double lastTime = ((TIME_AND_VALUE*)getRingData(delayStruct, length-1))->t;
+  int pos;
+
+  if (event->delayTime < 0) {
+    event->delayTime = delayTime;
+  } else if (event->delayTime != delayTime) {
+    event->delayTime = DBL_MAX;
+  }
+
+  if (event->time > due && event->time <= lastTime) {
+    return;
+  }
+  /* Without an event so far, only the last value can be one */
+  pos = event->time == DBL_MAX ? length-1 : 1;
+  event->time = DBL_MAX;
+  for (pos = pos > 1 ? pos : 1; pos < length; pos++) {
+    const double curTime = ((TIME_AND_VALUE*)getRingData(delayStruct, pos))->t;
+    if (curTime > due && isEvent(((TIME_AND_VALUE*)getRingData(delayStruct, pos-1))->t, curTime, scale)) {
+      event->time = curTime;
+      break;
+    }
+  }
+}
+
+
+/**
+ * @brief Time of the next delayed event.
+ *
+ * Only for delays with a constant delay time.
+ *
+ * @param data          Storing all simulation/model data.
+ * @param time          Current time.
+ * @return double       Time of the first delayed event after `time`, DBL_MAX for none.
+ */
+double nextDelayEvent(DATA* data, double time)
+{
+  double next = DBL_MAX;
+  const double rounding = delayRounding(data, time);
+
+  for (long i = 0; i < data->modelData->nDelayExpressions; i++) {
+    const DELAY_EVENT* event = &data->simulationInfo->delayEvents[i];
+    if (event->time < DBL_MAX && event->time + event->delayTime > time + rounding) {
+      next = fmin(next, event->time + event->delayTime);
+    }
+  }
+  return next;
 }
 
 
@@ -154,6 +236,8 @@ void storeDelayedExpression(DATA* data, threadData_t *threadData, int exprNumber
   double time = data->localData[0]->timeValue;
   const double scale = timeScale(data->simulationInfo->startTime, data->simulationInfo->stopTime);
   const double eps = 1e-10*scale;
+  const double due = time - delayTime + delayRounding(data, time);
+  const DELAY_PHASE phase = data->simulationInfo->delayPhase;
   TIME_AND_VALUE tpl;
   TIME_AND_VALUE* lastElem;
 
@@ -179,9 +263,10 @@ void storeDelayedExpression(DATA* data, threadData_t *threadData, int exprNumber
     if (fabs(lastElem->t-time) < eps && fabs(lastElem->value-exprValue) < 1e-10) {
       /* Dequeue no longer needed values from ring buffer */
       row = findTime(time-delayTime+eps, delayStruct);
-      if (row > 0) {
+      if (row > 0 && phase != DELAY_BEFORE_EVENT) {
         dequeueNFirstRingDatas(delayStruct, row);
       }
+      updateDelayEvent(data, exprNumber, delayTime, due, scale);
       return;
     }
   }
@@ -192,10 +277,11 @@ void storeDelayedExpression(DATA* data, threadData_t *threadData, int exprNumber
   appendRingData(delayStruct, &tpl);
 
   /* Dequeue no longer needed values from ring buffer */
-  row = findTime(time-delayTime+DBL_EPSILON*scale, delayStruct);
-  if (row > 0 && !searchEvent(time-delayTime+DBL_EPSILON*scale, delayStruct, scale)) {
+  row = findTime(due, delayStruct);
+  if (row > 0 && (phase == DELAY_AFTER_EVENT || !searchEvent(due, delayStruct, scale))) {
     dequeueNFirstRingDatas(delayStruct, row);
   }
+  updateDelayEvent(data, exprNumber, delayTime, due, scale);
 
   /* Debug print */
   infoStreamPrint(OMC_LOG_DELAY, 0, "storeDelayed[%d] (%g,%g) position=%d", exprNumber, time, exprValue, ringBufferLength(delayStruct));
@@ -254,6 +340,8 @@ double delayImpl(DATA* data, threadData_t *threadData, int exprNumber, double ex
   /* return expr(time-delayTime) */
   else {
     timeStamp = time - delayTime;
+    const double rounding = delayRounding(data, time);
+    const double scale = timeScale(data->simulationInfo->startTime, data->simulationInfo->stopTime);
 
     /* find the row for the lower limit */
     if (timeStamp > ((TIME_AND_VALUE*)getRingData(delayStruct, length - 1))->t) {
@@ -263,7 +351,7 @@ double delayImpl(DATA* data, threadData_t *threadData, int exprNumber, double ex
       time1 = time;
       value1 = exprValue;
     } else {
-      i = findTime(timeStamp, delayStruct);
+      i = findTime(timeStamp + rounding, delayStruct);
       if (i < 0) {
         return exprValue;
       }
@@ -277,9 +365,13 @@ double delayImpl(DATA* data, threadData_t *threadData, int exprNumber, double ex
       }
       time1 = ((TIME_AND_VALUE*)getRingData(delayStruct, i+1))->t;
       value1 = ((TIME_AND_VALUE*)getRingData(delayStruct, i+1))->value;
+      /* No interpolation inside an event that is not due yet */
+      if (isEvent(time0, time1, scale)) {
+        return value0;
+      }
     }
     /* Return left value */
-    if (time0 == timeStamp) {
+    if (timeStamp <= time0 && time0 <= timeStamp + rounding) {
       return value0;
     }
     /* Return right value */
@@ -320,7 +412,7 @@ double delayZeroCrossing(DATA* data, threadData_t *threadData, unsigned int expr
   }
 
   /* Flip sign of ZC if an event was found */
-  if (searchEvent(time - delayTime, delayStruct, timeScale(data->simulationInfo->startTime, data->simulationInfo->stopTime))) {
+  if (searchEvent(time - delayTime + delayRounding(data, time), delayStruct, timeScale(data->simulationInfo->startTime, data->simulationInfo->stopTime))) {
     return -zeroCrossingValue;
   } else {
     return zeroCrossingValue;
@@ -411,6 +503,8 @@ long setDelayStateWords(DATA* data, const double* w, size_t len, int apply)
         e.value = w[k + 2 * j + 1];
         appendRingData(rb, &e);
       }
+      /* The next value that is stored searches the buffer */
+      data->simulationInfo->delayEvents[i].time = -DBL_MAX;
     }
     k += 2 * (size_t) n;
   }

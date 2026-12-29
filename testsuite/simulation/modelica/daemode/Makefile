@@ -25,6 +25,7 @@ testDAEModeStateSetAndDummyStates.mos \
 testDAEModeCSEInit.mos \
 testDAEModeReinit.mos \
 testDAEModeColorStages.mos \
+testDAEModeDelayedJumps.mos \
 sharedAsserts.mos \
 
 # Dependency files that are not .mo .mos or Makefile

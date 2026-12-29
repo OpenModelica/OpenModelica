@@ -923,6 +923,20 @@ typedef struct SOLVE_FLAGS
 /* Fails to compile if SOLVE_FLAGS is not exactly one cache line (C and C++, no static_assert needed). */
 typedef char omc_solve_flags_is_one_cache_line[sizeof(SOLVE_FLAGS) == OMC_CACHE_LINE_SIZE ? 1 : -1];
 
+typedef struct DELAY_EVENT
+{
+  double time;                         /* of the first event in the buffer that is not due yet, DBL_MAX for none */
+  double delayTime;                    /* DBL_MAX if it changes, negative before the first value */
+} DELAY_EVENT;
+
+/* What storeDelayedExpression does with a delayed event that is due */
+typedef enum DELAY_PHASE
+{
+  DELAY_CONTINUOUS = 0,                /* keep it until the same value is stored again */
+  DELAY_BEFORE_EVENT,                  /* keep it, the solver stopped at the event */
+  DELAY_AFTER_EVENT                    /* remove it */
+} DELAY_PHASE;
+
 typedef struct SIMULATION_INFO
 {
   modelica_real startTime;             /* Start time of the simulation */
@@ -1094,6 +1108,9 @@ typedef struct SIMULATION_INFO
   CALL_STATISTICS callStatistics;      /* used to store the number of function evaluations */
 
   OMC_W(SOLVE_FLAGS *workerSolveFlags);       /* one per worker thread of a parallel evaluation, else NULL */
+
+  OMC_W(DELAY_EVENT *delayEvents);            /* one per delay expression */
+  DELAY_PHASE delayPhase;
 } SIMULATION_INFO;
 
 /* collects all dynamic model data like the variable-values */
