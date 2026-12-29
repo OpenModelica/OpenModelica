@@ -850,7 +850,9 @@ fn optimize(
         func.layout.append_inst(inst, blocks[b as usize]);
     }
     if isa.name() == "x64" {
-        load_constants(func, &blocks);
+        super::clif_spill::spill(ctx, &blocks);
+        load_constants(&mut ctx.func, &blocks);
+        super::clif_spill::swap_factors(&mut ctx.func, &blocks);
     }
     Ok(())
 }
@@ -868,6 +870,7 @@ fn f64_bits(dfg: &ir::DataFlowGraph, v: Value) -> Option<u64> {
 /// takes one: that is what it does for the lane of a vector constant.
 fn load_constants(func: &mut ir::Function, blocks: &[Block]) {
     let mut of_fma: SecondaryMap<Value, bool> = SecondaryMap::new();
+    let shared = super::clif_spill::shared(func, blocks);
     for block in blocks {
         for inst in func.layout.block_insts(*block) {
             if func.dfg.insts[inst].opcode() == ir::Opcode::Fma {
@@ -903,6 +906,13 @@ fn load_constants(func: &mut ir::Function, blocks: &[Block]) {
                 ir::Opcode::Fcmp => continue,
                 _ => usize::MAX,
             };
+            // One operand can be in memory: a load right before the instruction.
+            let dfg = &pos.func.dfg;
+            let load_before = (pos.func.layout.prev_inst(inst))
+                .filter(|prev| dfg.insts[*prev].opcode() == ir::Opcode::Load)
+                .map(|prev| dfg.first_result(prev))
+                .is_some_and(|v| !shared[v] && dfg.inst_args(inst).contains(&v));
+            let memory = if load_before { usize::MAX } else { memory };
             for k in 0..pos.func.dfg.inst_args(inst).len() {
                 if k != memory
                     && let Some(c) = f64_bits(&pos.func.dfg, pos.func.dfg.inst_args(inst)[k]).filter(|c| *c != 0)

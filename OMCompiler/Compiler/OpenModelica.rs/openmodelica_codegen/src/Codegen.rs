@@ -56,6 +56,8 @@ mod scalar_arrays;
 mod c_src;
 #[cfg(feature = "native")]
 mod clif;
+#[cfg(feature = "native")]
+mod clif_spill;
 #[cfg(all(feature = "llvm", not(target_arch = "wasm32")))]
 mod llvm;
 mod machine;
