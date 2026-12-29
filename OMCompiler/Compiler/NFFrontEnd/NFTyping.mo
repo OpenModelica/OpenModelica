@@ -3824,6 +3824,7 @@ protected
   SourceInfo info = ElementSource.getInfo(source);
   Expression e1, e2;
   Type ty1, ty2, ty;
+  Variability var1;
   MatchKind mk;
 algorithm
   if InstContext.inWhen(context) and not InstContext.inClocked(context) then
@@ -3835,7 +3836,7 @@ algorithm
     end if;
   end if;
 
-  (e1, ty1) := typeExp(lhsExp, InstContext.set(context, NFInstContext.LHS), info);
+  (e1, ty1, var1) := typeExp(lhsExp, InstContext.set(context, NFInstContext.LHS), info);
   (e2, ty2) := typeExp(rhsExp, InstContext.set(context, NFInstContext.RHS), info);
   (e2, e1, ty, mk) := TypeCheck.matchExpressions(e2, ty2, e1, ty1);
 
@@ -3844,6 +3845,10 @@ algorithm
       {Expression.toString(lhsExp) + " = " + Expression.toString(rhsExp),
        Type.toString(ty1) + " = " + Type.toString(ty2)}, info);
     fail();
+  end if;
+
+  if InstContext.inWhen(context) then
+    checkAssignment(e1, e2, var1, context, info);
   end if;
 
   eq := Equation.EQUALITY(e1, e2, ty, scope, source, NFEquation.ScalarizeMode.NO_PREFERENCE, DAE.EquationOrigin.EQUATION);
