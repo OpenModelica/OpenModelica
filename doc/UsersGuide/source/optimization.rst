@@ -107,6 +107,23 @@ The control and state trajectories of the optimization results:
   x1
   x2
 
+Initial Guess and Scaling
+=========================
+
+The optimizer starts from an initial guess of all trajectories. By default
+this is a simulation in which the inputs keep their ``start`` values. If the
+model cannot be simulated with these inputs until the stop time, the
+optimization ends with an error message. Then give the inputs other ``start``
+values, or use ``-ipopt_init=const`` for a guess with constant trajectories.
+
+The ``nominal`` attributes scale the optimization problem. Set them for the
+inputs, the states and the objective if their values are far from 1:
+
+.. code-block :: modelica
+
+  input Real force(min = 0, start = 250, nominal = 500);
+  Real energy(nominal = 1e5) "to be minimized";
+
 Different Options for the Optimizer IPOPT
 =========================================
 

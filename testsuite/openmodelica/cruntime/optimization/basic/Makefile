@@ -5,6 +5,7 @@ TESTFILES = \
 arrayVariables.mos \
 BR.mos \
 BRquiet.mos \
+EscapeTime.mos \
 BReqcon.mos \
 BRinitialGuess.mos\
 BRcon.mos \

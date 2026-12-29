@@ -58,7 +58,9 @@ int runOptimizer(DATA* data, threadData_t *threadData, SOLVER_INFO* solverInfo){
   }
   optData =  (OptData*) solverInfo->solverData;
 
-  initial_guess_optimizer(optData, solverInfo);
+  if (initial_guess_optimizer(optData, solverInfo)) {
+    return -1;
+  }
   allocate_der_struct(&optData->s, &optData->dim ,data, optData);
   if (!optData->s.matrix[2] && optData->dim.nx > 0) {
     errorStreamPrint(OMC_LOG_STDOUT, 0, "The optimization needs symbolic Jacobians, but the compiler could not generate them. "
