@@ -610,6 +610,48 @@ fn str_int(s: ArcStr) -> Result<i64> {
     Ok(metamodelica::stringInt(s)? as i64)
 }
 
+/// The name of the variable that `v` is an alias of, or of `v`.
+fn alias_set(v: &SimCodeVar::SimVar) -> Result<String> {
+    let mut name = String::new();
+    U::push_fmi_name(
+        &mut name,
+        match &v.aliasvar {
+            SimCodeVar::AliasVariable::ALIAS { varName } => varName,
+            _ => &v.name,
+        },
+    )?;
+    Ok(name)
+}
+
+fn alias_units(vars: &SimCodeVar::SimVars) -> Result<HashMap<String, &str>> {
+    let mut units: HashMap<String, &str> = HashMap::new();
+    for v in vars.aliasVars.iter() {
+        if let SimCodeVar::AliasVariable::ALIAS { .. } = &v.aliasvar {
+            let unit = units.entry(alias_set(v)?).or_default();
+            if unit.is_empty() {
+                *unit = &v.unit;
+            }
+        }
+    }
+    if !units.is_empty() {
+        for vars in [
+            &vars.stateVars,
+            &vars.derivativeVars,
+            &vars.algVars,
+            &vars.discreteAlgVars,
+            &vars.paramVars,
+        ] {
+            for v in vars.iter().filter(|v| !v.unit.is_empty()) {
+                if let Some(unit) = units.get_mut(&alias_set(v)?) {
+                    *unit = &v.unit;
+                }
+            }
+        }
+    }
+    units.retain(|_, unit| !unit.is_empty());
+    Ok(units)
+}
+
 /// What the variables of one modelDescription.xml share.
 struct Md<'a> {
     sc: &'a Ref<SimCode::SimCode>,
@@ -618,6 +660,8 @@ struct Md<'a> {
     export_clocks: bool,
     /// Each unit definition and its dimensions.
     units: HashMap<&'a str, (&'a SimCode::UnitDefinition, String)>,
+    /// The unit of each set of Real alias variables, by the name of its variable.
+    alias_units: HashMap<String, &'a str>,
     states: Vec<&'a Var>,
 }
 
@@ -636,6 +680,7 @@ impl<'a> Md<'a> {
             force_attributes: Flags::isSet(Flags::DUMP_FORCE_FMI_ATTRIBUTES.clone())?,
             export_clocks: Flags::getConfigBool(Flags::EXPORT_CLOCKS_IN_MODELDESCRIPTION.clone())?,
             units,
+            alias_units: alias_units(&info.vars)?,
             states: info.vars.stateVars.iter().collect(),
         })
     }
@@ -956,11 +1001,25 @@ impl<'a> Md<'a> {
         constant_attr(w, "min", &v.minValue, false);
         constant_attr(w, "max", &v.maxValue, false);
         constant_attr(w, "nominal", &v.nominalValue, true);
-        self.unit(w, v);
+        self.unit2(w, v)?;
         if v.relativeQuantity {
             w.lit(" relativeQuantity=\"true\"");
         }
         w.lit("/>");
+        Ok(())
+    }
+
+    /// FMI 2.0: all variables of an alias set have the same unit.
+    fn unit2(&self, w: &mut TextWriter, v: &SimCodeVar::SimVar) -> Result<()> {
+        if v.unit.is_empty()
+            && !self.alias_units.is_empty()
+            && let DAE::Type::T_REAL { .. } = &*v.type_
+            && let Some(unit) = self.alias_units.get(&alias_set(v)?)
+        {
+            xml_attr(w, "unit", unit);
+        } else {
+            self.unit(w, v);
+        }
         Ok(())
     }
 

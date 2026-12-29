@@ -1,0 +1,39 @@
+// name: AliasUnits
+// keywords: FMI 2.0, export, alias, unit
+// status: correct
+// teardown_command: rm -rf AliasUnits.fmu AliasUnits.log AliasUnits.xml AliasUnits_FMU* AliasUnits_*.json
+//
+// FMI 2.0.5, section 2.2.7: variables with the same value reference must all
+// have the same unit, or no unit.
+//
+
+loadString("
+model AliasUnits
+  Real w(unit = \"rad/s\", start = 1, fixed = true);
+  Real u = w \"no unit\";
+  Real a \"no unit\";
+  Real b(unit = \"m\") = a;
+  Real c = 2*w \"no unit, no alias\";
+equation
+  der(w) = -a;
+  a = sin(time);
+end AliasUnits;
+"); getErrorString();
+buildModelFMU(AliasUnits, version = "2.0", fmuType = "me"); getErrorString();
+system("unzip -cqq AliasUnits.fmu modelDescription.xml | tr -d '\\n' | grep -o '<ScalarVariable *name=\"[uwabc]\"[^/]*/[^/]*/' | sed 's/^.*name=\"\\(.\\)\".*<Real/\\1:/' | sort", "AliasUnits.log"); readFile("AliasUnits.log");
+
+// Result:
+// true
+// ""
+// "AliasUnits.fmu"
+// "Notification: Building FMU for platform 'static' (1/1).
+// Notification: Finished FMU for platform 'static' (1/1).
+// "
+// 0
+// "a: unit=\"m\"/>  </
+// b: unit=\"m\"/>  </
+// c:/>  </
+// u: unit=\"rad/s\"/
+// w: start=\"1.0\" unit=\"rad/s\"/
+// "
+// endResult
