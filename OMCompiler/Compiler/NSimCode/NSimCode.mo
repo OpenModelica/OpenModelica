@@ -371,7 +371,7 @@ public
             // so the generated C would lose its #include.
             literals_idx := Pointer.create(0);
             collect_literals := function Expression.fakeMap(func = function Expression.replaceLiteral(map = literals_map, idx_ptr = literals_idx));
-            UnorderedMap.apply(funcMap, function Function.mapExp(mapFn = collect_literals, mapFnFields = collect_literals, mapParameters = true, mapBody = true));
+            UnorderedMap.apply(funcMap, function Function.mapExp(mapFn = collect_literals, mapParameters = true, mapBody = true));
 
             // create sim vars before everything else
             residual_vars                       := BackendDAE.getLoopResiduals(bdae);

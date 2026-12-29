@@ -20,6 +20,7 @@ RecordIfExpression.mos \
 RecordNested1.mos \
 RecordPre.mos \
 RecordNestedFunction.mos \
+RecordNestedModifier.mos \
 RecordStructs.mos \
 RecordArrayLoop.mos \
 RecordTupleOutput.mos \

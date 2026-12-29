@@ -2902,7 +2902,6 @@ uniontype Function
   function mapExp
     input output Function fn;
     input MapFunc mapFn;
-    input MapFunc mapFnFields = mapFn "Used for expressions in subcomponents, i.e. record fields";
     input Boolean mapParameters = true;
     input Boolean mapBody = true;
 
@@ -2911,33 +2910,58 @@ uniontype Function
     end MapFunc;
   protected
     Class cls;
-    ClassTree ctree;
     Sections sections;
   algorithm
-    cls := InstNode.getClass(InstNode.fromHandle(fn.node));
-
     if mapParameters then
-      ctree := Class.classTree(cls);
-      ClassTree.applyComponents(ctree,
-        function mapExpParameter(mapFn = mapFn, mapFnFields = mapFnFields));
-      fn.returnType := makeReturnType(fn);
+      fn := applyParameters(fn, function mapExpParameter(mapFn = mapFn));
     end if;
 
     if mapBody then
+      cls := InstNode.getClass(InstNode.fromHandle(fn.node));
       sections := Sections.mapExp(Class.getSections(cls), mapFn);
       cls := cls.setSections(sections, cls);
       InstNode.updateClass(cls, InstNode.fromHandle(fn.node));
     end if;
   end mapExp;
 
+  function applyParameters
+    "Applies a function that updates the components to the inputs, outputs and
+     local variables."
+    input output Function fn;
+    input ApplyFunc applyFn;
+
+    partial function ApplyFunc
+      input InstNode node;
+    end ApplyFunc;
+  algorithm
+    ClassTree.applyComponents(Class.classTree(InstNode.getClass(InstNode.fromHandle(fn.node))), applyFn);
+    fn.returnType := makeReturnType(fn);
+  end applyParameters;
+
   function mapExpParameter
     input InstNode node;
     input MapFunc mapFn;
-    input MapFunc mapFnFields;
 
     partial function MapFunc
       input output Expression exp;
     end MapFunc;
+  algorithm
+    mapExpComponent(node, mapFn, mapFn, function mapExpParameter(mapFn = mapFn));
+  end mapExpParameter;
+
+  function mapExpComponent
+    input InstNode node;
+    input MapFunc mapBinding;
+    input MapFunc mapDimension;
+    input ApplyFunc applyField "Applied to the fields of a record component";
+
+    partial function MapFunc
+      input output Expression exp;
+    end MapFunc;
+
+    partial function ApplyFunc
+      input InstNode node;
+    end ApplyFunc;
   protected
     Component comp;
     Binding binding, binding2;
@@ -2947,7 +2971,7 @@ uniontype Function
   algorithm
     comp := InstNode.component(node);
     binding := Component.getBinding(comp);
-    binding2 := Binding.mapExpShallow(binding, mapFn);
+    binding2 := Binding.mapExpShallow(binding, mapBinding);
 
     if not referenceEq(binding, binding2) then
       comp := Component.setBinding(binding2, comp);
@@ -2957,7 +2981,7 @@ uniontype Function
     () := match comp
       case Component.COMPONENT()
         algorithm
-          ty := Type.mapDims(comp.ty, function Dimension.mapExp(func = mapFn));
+          ty := Type.mapDims(comp.ty, function Dimension.mapExp(func = mapDimension));
 
           if not referenceEq(ty, comp.ty) then
             comp.ty := ty;
@@ -2965,8 +2989,7 @@ uniontype Function
           end if;
 
           cls := InstNode.getClass(comp.classInst);
-          ClassTree.applyComponents(Class.classTree(cls),
-            function mapExpParameter(mapFn = mapFnFields, mapFnFields = mapFnFields));
+          ClassTree.applyComponents(Class.classTree(cls), applyField);
         then
           ();
 
@@ -2976,7 +2999,7 @@ uniontype Function
     if dirty then
       InstNode.updateComponent(comp, node);
     end if;
-  end mapExpParameter;
+  end mapExpComponent;
 
   function mapBody
     input output Function fn;
