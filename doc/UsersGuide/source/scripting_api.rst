@@ -34,6 +34,52 @@ All commands are shown in alphabetical order:
 
 .. include :: interface.inc
 
+.. _omc-zeromq :
+
+Using the Scripting API from Other Programs
+###########################################
+
+:ref:`OMPython <ompython>` and :ref:`OMJulia <omjulia>` start omc as a server and send scripting commands to it with
+`ZeroMQ <https://zeromq.org>`_. A program in any language that has a ZeroMQ library can do the same:
+
+#. Start the server with ``omc --interactive=zmq -z=SUFFIX``. Use a different suffix for each server, for example a UUID.
+   The server uses a free port of the local host, or the one given by ``--interactivePort=PORT``.
+#. Wait until the server has written its address, for example ``tcp://127.0.0.1:40721``, to the port file. This is the
+   file ``openmodelica.USER.port.SUFFIX`` (on Windows ``openmodelica.port.SUFFIX``) in the directory for temporary files.
+   The server deletes the file when it stops.
+#. Connect a request socket (``REQ``) to the address.
+#. Send a request, which is a text with one or more scripting commands, and receive the reply. The reply is the text that
+   ``omc`` prints for these commands in a script. If a command fails, ``getErrorString()`` returns the messages. For a
+   syntax error the reply itself is the message.
+#. Send ``quit()`` to stop the server.
+
+After ``setCommandLineOptions("--interactiveDumpFormat=json")`` the replies are JSON values.
+
+A client in Python with the package ``pyzmq``:
+
+.. code-block:: python
+
+  import glob, subprocess, tempfile, time, uuid
+  import zmq
+
+  suffix = str(uuid.uuid4())
+  omc = subprocess.Popen(["omc", "--interactive=zmq", "-z=" + suffix])
+  while not (files := glob.glob(tempfile.gettempdir() + "/openmodelica*.port." + suffix)):
+      time.sleep(0.1)
+
+  socket = zmq.Context().socket(zmq.REQ)
+  with open(files[0]) as f:
+      socket.connect(f.read())
+
+  def ask(command):
+      socket.send_string(command)
+      return socket.recv_string().strip()
+
+  print(ask('loadString("model M Real x = time; end M;")'))  # true
+  print(ask("getClassNames()"))                              # {M}
+  print(ask("getErrorString()"))                             # ""
+  ask("quit()")
+
 Simulation Parameter Sweep
 ##########################
 
