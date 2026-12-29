@@ -1186,6 +1186,8 @@ public constant ErrorTypes.Message TEARING_NOT_WORTH_IT = ErrorTypes.MESSAGE(626
   "Tearing is skipped for linear strong component %s: solving it torn to %s iteration variables is estimated at %s flops against %s for the untorn system of size %s.");
 public constant ErrorTypes.Message TEARING_AMPLIFIES_ERROR = ErrorTypes.MESSAGE(627, ErrorTypes.SYMBOLIC(), ErrorTypes.NOTIFICATION(),
   "Tearing is skipped for linear strong component %s: substituting through its %s inner equations amplifies an error by 1e%s, which double precision cannot carry.");
+public constant ErrorTypes.Message MODIFIER_OF_MEMBER = ErrorTypes.MESSAGE(642, ErrorTypes.TRANSLATION(), ErrorTypes.ERROR(),
+  "Cannot use the modifier %s, because the record %s already has a value.");
 
 public constant ErrorTypes.Message META_POLYMORPHIC = ErrorTypes.MESSAGE(5002, ErrorTypes.TRANSLATION(), ErrorTypes.ERROR(),
   "%s uses invalid subtypeof syntax. Only subtypeof Any is supported.");

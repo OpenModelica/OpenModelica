@@ -2409,6 +2409,14 @@ algorithm
 
         dims := list(Dimension.RAW_DIM(d, InstNode.scopeRef(parent)) for d in component.attributes.arrayDims);
         binding := if useBinding then Modifier.binding(mod) else NFBinding.EMPTY_BINDING;
+
+        if not useBinding and Binding.source(Modifier.binding(mod)) == NFBinding.Source.MEMBER and
+           not InstContext.inInstanceAPI(context) then
+          Error.addSourceMessageAndFail(Error.MODIFIER_OF_MEMBER,
+            {InstNode.name(node) + Modifier.toString(mod, printName = false),
+             InstNode.name(InstNode.instanceParent(node))}, Modifier.info(mod));
+        end if;
+
         condition := Binding.fromAbsyn(component.condition, false, parent, instLevel, info);
 
         // Instantiate the component's attributes, and merge them with the
