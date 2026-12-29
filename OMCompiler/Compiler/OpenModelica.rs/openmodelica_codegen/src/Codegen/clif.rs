@@ -20,7 +20,7 @@ use metamodelica::Result;
 
 use super::native::{Def, Field};
 use super::scalar_arrays::read_before_write;
-use crate::Codegen::lower::{BUILTINS, CAgg, CAggSig, CArray, CFn, HashMap, MulAdd, Op, VTy, c_arrays};
+use crate::Codegen::lower::{BUILTINS, CAgg, CAggSig, CArray, CFn, HashMap, HashSet, MulAdd, Op, VTy, c_arrays};
 
 const UNSUPPORTED: &str = "Codegen: operation not lowered to Cranelift";
 const BAD_TYPE: &str = "Codegen: operand type not lowered to Cranelift";
@@ -442,7 +442,12 @@ impl NativeModule {
                     "Codegen: a function is defined twice or called with other types"
                 })?;
             if let Some(isa) = &self.optimizer {
-                optimize(&mut self.ctx, &**isa, &bodies)?;
+                let math = (BUILTINS
+                    .iter()
+                    .filter_map(|(name, ..)| self.imports.get(*name))
+                    .copied())
+                .collect();
+                optimize(&mut self.ctx, &**isa, &bodies, &math)?;
             }
             self.module
                 .define_function(id, &mut self.ctx)
@@ -669,6 +674,7 @@ fn optimize(
     ctx: &mut cranelift_codegen::Context,
     isa: &dyn cranelift_codegen::isa::TargetIsa,
     bodies: &SecondaryMap<Block, u32>,
+    math: &HashSet<FuncId>,
 ) -> Result<()> {
     let mut order: SecondaryMap<Inst, Option<(Block, u32)>> = SecondaryMap::new();
     let mut n = 0;
@@ -680,6 +686,10 @@ fn optimize(
     }
     ctx.optimize(isa, &mut Default::default())
         .map_err(|_| "Codegen: Cranelift failed to optimize a function")?;
+    if reuse_calls(ctx, math) {
+        ctx.optimize(isa, &mut Default::default())
+            .map_err(|_| "Codegen: Cranelift failed to optimize a function")?;
+    }
 
     let func = &mut ctx.func;
     let blocks: Vec<Block> = ctx.domtree.cfg_rpo().copied().collect();
@@ -757,6 +767,52 @@ fn optimize(
         load_constants(func, &blocks);
     }
     Ok(())
+}
+
+/// A call of a function in `math` with the arguments of an earlier call takes
+/// its result. Returns whether there is one.
+fn reuse_calls(ctx: &mut cranelift_codegen::Context, math: &HashSet<FuncId>) -> bool {
+    let func = &mut ctx.func;
+    let mut made: HashMap<(FuncId, Vec<Value>), Vec<Inst>> = HashMap::default();
+    let mut reused = false;
+    let blocks: Vec<Block> = ctx.domtree.cfg_rpo().copied().collect();
+    for block in blocks {
+        let mut next = func.layout.first_inst(block);
+        while let Some(inst) = next {
+            next = func.layout.next_inst(inst);
+            let ir::InstructionData::Call { func_ref, .. } = func.dfg.insts[inst] else {
+                continue;
+            };
+            let ir::ExternalName::User(name) = func.dfg.ext_funcs[func_ref].name else {
+                continue;
+            };
+            let f = FuncId::from_u32(func.params.user_named_funcs()[name].index);
+            if !math.contains(&f) {
+                continue;
+            }
+            let args = func
+                .dfg
+                .inst_args(inst)
+                .iter()
+                .map(|v| func.dfg.resolve_aliases(*v))
+                .collect();
+            let calls = made.entry((f, args)).or_default();
+            match calls
+                .iter()
+                .find(|call| ctx.domtree.dominates(**call, inst, &func.layout))
+            {
+                Some(call) => {
+                    let [v, first] = [inst, *call].map(|i| func.dfg.first_result(i));
+                    func.dfg.clear_results(inst);
+                    func.dfg.change_to_alias(v, first);
+                    func.layout.remove_inst(inst);
+                    reused = true;
+                }
+                None => calls.push(inst),
+            }
+        }
+    }
+    reused
 }
 
 /// The bits of `v` if it is an `f64` constant.
@@ -1974,6 +2030,18 @@ mod tests {
         assert_eq!(opcodes(scaled, VTy::F64), "f64const fmul return");
         let not_less = vec![x, I::LocalGet(1), I::F64Lt, I::I32Eqz, I::End];
         assert_eq!(opcodes(not_less, VTy::I32), "fcmp uextend return");
+    }
+
+    #[test]
+    fn a_math_function_is_called_once() {
+        let sin = I::Call(BUILTINS.iter().position(|(name, ..)| *name == "sin").unwrap() as u32);
+        let [x, y] = [I::LocalGet(0), I::LocalGet(1)];
+        let sum = [x.clone(), y.clone(), I::F64Add, sin.clone()];
+        let twice = [&sum[..], &sum, &[I::F64Mul, I::End]].concat();
+        let calls = |ops| opcodes(ops, VTy::F64).matches("call").count();
+        assert_eq!(calls(twice), 1);
+        let other = vec![x, sin.clone(), y, sin, I::F64Mul, I::End];
+        assert_eq!(calls(other), 2);
     }
 
     #[test]
