@@ -149,6 +149,7 @@ p, li { white-space: pre-wrap; }
   output Real so1;
   output Real so2;
   output Real so3;
+protected
   Real[3] so;
   Real[3] si;
  algorithm
@@ -201,7 +202,7 @@ end pendelumInv; </Input>
                 <Output>{pendelumInv}</Output>
               </GraphCell>
               <GraphCell AutoX="true" AutoY="true" style="Graph" MinorX="0" Antialiasing="false" MinorY="0" Title="Plot title" LogX="false" LogY="false" MajorX="0" MajorY="0" closed="false" YLabel="y" Area="wEgAAAAAAADAMAAAAAAAAEBZAAAAAAAAQD4AAAAAAAA=" ShowGraph="false" Grid="false" XLabel="x" Legend="false">
-                <Input>buildModel(pendelumInv) //,stopTime=10)</Input>
+                <Input>simulate(pendelumInv, stopTime=10)</Input>
                 <Output>{"",""}
 OMC-ERROR: 
 "Error: Internal error BackendDAEOptimize.differentiateAlgorithmStatements failed: DAE.STMT_TUPLE_ASSIGN

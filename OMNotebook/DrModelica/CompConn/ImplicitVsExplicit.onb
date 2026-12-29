@@ -25,8 +25,8 @@ p, li { white-space: pre-wrap; }
     </TextCell>
     <GraphCell style="Graph" closed="false">
       <Input>connector HeatPort
-   Modelica.SIunits.Temp_K T "Temperature in [K]";
-   flow Modelica.SIunits.HeatFlux q "Heat flux";
+   Modelica.Units.SI.ThermodynamicTemperature T "Temperature in [K]";
+   flow Modelica.Units.SI.HeatFlux q "Heat flux";
 end HeatPort;</Input>
       <Output>{HeatPort}</Output>
     </GraphCell>
@@ -76,8 +76,8 @@ p, li { white-space: pre-wrap; }
     </TextCell>
     <GraphCell style="Graph" closed="false">
       <Input>connector HeatPort
-   Modelica.SIunits.Temp_K T "Temperature in [K]";
-   flow Modelica.SIunits.HeatFlux q "Heat flux";
+   Modelica.Units.SI.ThermodynamicTemperature T "Temperature in [K]";
+   flow Modelica.Units.SI.HeatFlux q "Heat flux";
 end HeatPort;</Input>
       <Output>{HeatPort}</Output>
     </GraphCell>

@@ -56,8 +56,8 @@ p, li { white-space: pre-wrap; }
         </TextCell>
         <GraphCell style="Graph" closed="false">
           <Input>model Squarewave
-  parameter Modelica.SIunits.Time first = 0;
-  parameter Modelica.SIunits.Time interval = 1;
+  parameter Modelica.Units.SI.Time first = 0;
+  parameter Modelica.Units.SI.Time interval = 1;
   Boolean clock;
   Real x(start=1,fixed=true);
 equation
@@ -122,9 +122,9 @@ p, li { white-space: pre-wrap; }
           </TextCell>
           <GraphCell style="Graph" closed="false">
             <Input>model SampleTime
-  parameter Modelica.SIunits.Time interval=1;
+  parameter Modelica.Units.SI.Time interval=1;
   Clock clk; // A clock variable
-  discrete Real stime(start=1); // A clocked variable for the sample result
+  Real stime(start=1); // A clocked variable for the sample result
   Real x=time;
 equation
   clk = Clock(1,5); // Clocked equation, interval=1/5 s, freq 5Hz
@@ -189,7 +189,7 @@ p, li { white-space: pre-wrap; }
           </TextCell>
           <GraphCell style="Graph" closed="false">
             <Input>model SquareWaveClocked
-   parameter Modelica.SIunits.Time interval=1;
+   parameter Modelica.Units.SI.Time interval=1;
    Clock clk; // A clock variable
    discrete Real xclocked(start=1); // A clocked variable
    Real x;
@@ -253,7 +253,6 @@ p, li { white-space: pre-wrap; }
           <GraphCell style="Graph" closed="false">
             <Input>model SmoothAndEvents
   Real x,y,z;
-  parameter Real p;
 equation
   x = if time&lt;1 then 2 else time-2; // time&lt;1 generates events
   y = smooth(0, if time&lt;0 then 0 else time); // may avoid events

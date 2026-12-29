@@ -111,7 +111,7 @@ p, li { white-space: pre-wrap; }
           </GraphCell>
           <GraphCell style="Graph" closed="false">
             <Input>model noFeedback
-  import SI = Modelica.SIunits;
+  import SI = Modelica.Units.SI;
   SI.Velocity y;                              // output signal without noise, theta = 0 -> v(t) = 0
   SI.Velocity yNoise;                         // output signal with noise,    theta &lt;> 0 -> v(t) &lt;> 0
   parameter SI.Mass m = 1500;
@@ -192,7 +192,7 @@ p, li { white-space: pre-wrap; }
           </TextCell>
           <GraphCell style="Graph" closed="false">
             <Input>model withFeedback
-  import SI = Modelica.SIunits;
+  import SI = Modelica.Units.SI;
   SI.Velocity y;                                // output signal with feedback link and without noise, theta = 0 -> v(t) = 0
   SI.Velocity yNoise;                           // output signal with feedback link and noise,    theta &lt;> 0 -> v(t) &lt;> 0
   parameter SI.Mass m = 1500;

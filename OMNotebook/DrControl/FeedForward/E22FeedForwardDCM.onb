@@ -384,7 +384,7 @@ p, li { white-space: pre-wrap; }
               </GraphCell>
               <GraphCell AutoX="true" AutoY="true" style="Graph" MinorX="0" Antialiasing="false" MinorY="0" Title="Plot title" LogX="false" LogY="false" MajorX="0" MajorY="0" closed="false" YLabel="y" Area="wEgAAAAAAADAMAAAAAAAAEBZAAAAAAAAQD4AAAAAAAA=" ShowGraph="false" Grid="false" XLabel="x" Legend="false">
                 <Input>renameComponent(Modelica.Blocks.Continuous.PID,Gain,gain2);
-// This is because in MSL 3.1 and 3.2 the component type has to be different than the component name</Input>
+// This is because the component type has to be different than the component name</Input>
                 <Output>
 OMC-ERROR: 
 "[C:\OpenModelica1.6.0\lib\omc\omlibrary\msl31/Modelica/Mechanics/MultiBody/package.mo:1211:3-1215:15:writable] Error: Variable gravityType not found in scope Modelica.Mechanics.MultiBody.World.gravityAcceleration
@@ -395,11 +395,10 @@ Error: Base class ModelicaServices.Animation.Shape not found in scope Modelica.M
                 <Input>model DCMotorFForward 
   Modelica.Electrical.Analog.Basic.Resistor     resistor(R = 1); 
   Modelica.Electrical.Analog.Basic.Ground       ground;
-  Modelica.Electrical.Analog.Basic.EMF          emf(k=1);         // Electromagnetic force 
+  Modelica.Electrical.Analog.Basic.RotationalEMF          emf(k=1);         // Electromagnetic force 
   Modelica.Electrical.Analog.Basic.Inductor     inductor(L = 1);
   Modelica.Electrical.Analog.Sources.SignalVoltage signalVoltage;
-  Modelica.Mechanics.Rotational.Components.Inertia         inertia(J = 1);   // Rotor inertia MSL 3.1
-  //  Modelica.Mechanics.Rotational.Inertia         inertia(J = 1);   // Rotor inertia MSL 2.2
+  Modelica.Mechanics.Rotational.Components.Inertia         inertia(J = 1);   // Rotor inertia
   Modelica.Blocks.Continuous.PID pid1( k = 30, Ti = 3, Td = 1);
   Modelica.Mechanics.Rotational.Sensors.SpeedSensor speedSensor;
   Modelica.Blocks.Sources.Step step(height = 0.5);                // Reference signal

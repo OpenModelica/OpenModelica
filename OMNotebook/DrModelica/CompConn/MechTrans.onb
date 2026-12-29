@@ -204,8 +204,8 @@ p, li { white-space: pre-wrap; }
           <Input>partial model Compliant  "Compliant coupling of 2 translational 1D flanges"
   Flange_a flange_a                  "Driving flange";
   Flange_b flange_b                  "Driven flange";
-  Modelica.SIunits.Distance s_rel     "Relative distance between flange_a and flange_b";
-  Modelica.SIunits.Force f   "Force between flanges, positive in direction of N";
+  Modelica.Units.SI.Distance s_rel     "Relative distance between flange_a and flange_b";
+  Modelica.Units.SI.Force f   "Force between flanges, positive in direction of N";
 equation
   s_rel = flange_b.s - flange_a.s;
   0   = flange_b.f + flange_a.f;
@@ -226,7 +226,7 @@ p, li { white-space: pre-wrap; }
         <GraphCell closed="false" style="Graph">
           <Input>model Spring                     "Linear 1D translational spring"
   extends Compliant;
-  parameter Modelica.SIunits.Distance s_rel0 = 0  "Unstretched spring length";
+  parameter Modelica.Units.SI.Distance s_rel0 = 0  "Unstretched spring length";
   parameter Real c(unit = "N/m") = 1        "Spring constant";
 equation
   f = c*(s_rel - s_rel0);              // Spring equation

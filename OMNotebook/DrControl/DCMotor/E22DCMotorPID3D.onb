@@ -147,8 +147,8 @@ p, li { white-space: pre-wrap; }
   Modelica.Electrical.Analog.Basic.Resistor     resistor1(R = 1); 
   Modelica.Electrical.Analog.Basic.Inductor     inductor1(L = 1);
   Modelica.Electrical.Analog.Basic.Ground       ground1;
-  Modelica.Mechanics.Rotational.Inertia         inertia1(J = 1); // Rotor inertia
-  Modelica.Electrical.Analog.Basic.EMF          emf1(k=1);       // Electromagnetic force 
+  Modelica.Mechanics.Rotational.Components.Inertia         inertia1(J = 1); // Rotor inertia
+  Modelica.Electrical.Analog.Basic.RotationalEMF          emf1(k=1);       // Electromagnetic force 
   Modelica.Electrical.Analog.Sources.SignalVoltage signalVoltage1;
   Modelica.Blocks.Continuous.PID PID( k = 30, Ti = 3, Td = 1);
   Modelica.Mechanics.Rotational.Sensors.SpeedSensor speedSensor;
@@ -159,8 +159,8 @@ equation
   connect(resistor1.n, inductor1.p);
   connect(inductor1.n, emf1.p);
   connect(ground1.p, emf1.n);
-  connect(emf1.flange_b, inertia1.flange_a);
-  connect(inertia1.flange_b, speedSensor.flange_a);
+  connect(emf1.flange, inertia1.flange_a);
+  connect(inertia1.flange_b, speedSensor.flange);
   connect(PID.y, signalVoltage1.v);
   connect(PID.u, add.y);
   connect(add.u1, step.y);

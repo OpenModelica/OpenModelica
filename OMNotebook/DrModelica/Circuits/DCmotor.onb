@@ -44,7 +44,7 @@ p, li { white-space: pre-wrap; }
         <Input>model DCMotor
    Modelica.Electrical.Analog.Basic.Resistor Resistor1;
    Modelica.Electrical.Analog.Basic.Inductor Inductor1;
-   Modelica.Electrical.Analog.Basic.EMF EMF1;
+   Modelica.Electrical.Analog.Basic.RotationalEMF EMF1;
    Modelica.Mechanics.Rotational.Components.Inertia Inertia1;
    Modelica.Electrical.Analog.Basic.Ground Ground1;
    Modelica.Electrical.Analog.Sources.ConstantVoltage ConstantVoltage1;
