@@ -1516,7 +1516,8 @@ algorithm
     local
       list<DAE.Exp> fbsExp;
       list<list<DAE.Exp>> tbsExp;
-      list<BackendDAE.Equation> eqns;
+      list<BackendDAE.Equation> eqns, solved, elseeqns1;
+      list<list<BackendDAE.Equation>> theneqns1;
       HashTable2.HashTable ht;
       list<tuple<DAE.ComponentRef,DAE.Exp>> crexplst;
 
@@ -1539,11 +1540,12 @@ algorithm
     case _
       algorithm
         countEquationsInBranches(theneqns,elseenqs);
-        fbsExp := makeEquationLstToResidualExpLst(elseenqs);
-        tbsExp := List.map(theneqns, makeEquationLstToResidualExpLst);
+        (theneqns1, elseeqns1, solved) := separateSolvedIfEqns(theneqns, elseenqs, conditions, inEqAttr);
+        fbsExp := makeEquationLstToResidualExpLst(elseeqns1);
+        tbsExp := List.map(theneqns1, makeEquationLstToResidualExpLst);
         eqns := makeEquationsFromResiduals(conditions, tbsExp, fbsExp, source, inEqAttr);
       then
-        listAppend(eqns,inEqns);
+        List.append_reverse(solved, listAppend(eqns,inEqns));
 
     else BackendDAE.IF_EQUATION(conditions,theneqns,elseenqs,source,inEqAttr)::inEqns;
   end matchcontinue;
@@ -1664,6 +1666,60 @@ algorithm
         simplifySolvedIfEqnsElse(rest,ht);
   end match;
 end simplifySolvedIfEqnsElse;
+
+protected function separateSolvedIfEqns
+  "Merges the equations that are solved for the same variable in each branch.
+   The other equations remain in the branches."
+  input output list<list<BackendDAE.Equation>> theneqns;
+  input output list<BackendDAE.Equation> elseeqns;
+  input list<DAE.Exp> conditions;
+  input BackendDAE.EquationAttributes eqAttr;
+  output list<BackendDAE.Equation> solved = {};
+protected
+  list<BackendDAE.Equation> rest = {};
+  list<list<BackendDAE.Equation>> branches;
+  list<DAE.Exp> exps;
+  DAE.ComponentRef cr;
+  DAE.Exp e;
+algorithm
+  for eq in elseeqns loop
+    try
+      (cr, e) := solvedIfEqn(eq);
+      (branches, exps) := List.map1_2(theneqns, takeSolvedIfEqn, cr);
+      e := Expression.makeNestedIf(conditions, exps, e);
+      solved := BackendEquation.generateEquation(Expression.crefExp(cr), e, DAE.emptyElementSource, eqAttr) :: solved;
+      theneqns := branches;
+    else
+      rest := eq :: rest;
+    end try;
+  end for;
+  elseeqns := listReverse(rest);
+end separateSolvedIfEqns;
+
+protected function takeSolvedIfEqn
+  "Removes the equation that is solved for cr, fails if there is none."
+  input list<BackendDAE.Equation> eqns;
+  input DAE.ComponentRef cr;
+  output list<BackendDAE.Equation> rest = {};
+  output DAE.Exp exp;
+protected
+  Option<DAE.Exp> found = NONE();
+  DAE.ComponentRef cr1;
+  DAE.Exp e;
+algorithm
+  for eq in eqns loop
+    try
+      true := isNone(found);
+      (cr1, e) := solvedIfEqn(eq);
+      true := ComponentReferenceBasics.crefEqual(cr1, cr);
+      found := SOME(e);
+    else
+      rest := eq :: rest;
+    end try;
+  end for;
+  SOME(exp) := found;
+  rest := listReverse(rest);
+end takeSolvedIfEqn;
 
 protected function solvedIfEqn
   "Returns cr and e for an equation cr = e or -cr = e, fails for others."
