@@ -1568,7 +1568,10 @@ algorithm
           v := BackendVariable.setVarKind(v, BackendDAE.VARIABLE());
         end if;
         v := BackendVariable.removeFixedAttribute(v);
-        v := BackendVariable.removeStartAttribute(v);
+        // An output with StateSelect.always is the state itself and keeps its start value.
+        if not BackendVariable.varStateSelectForced(v) then
+          v := BackendVariable.removeStartAttribute(v);
+        end if;
         newVars := BackendVariable.addVar(v, newVars);
 
         // generate new equation and add it
@@ -7289,6 +7292,38 @@ algorithm
     selected := BackendVariable.isCrefInVarList(cref, set.statescandidates);
   end for;
 end isSelectedState;
+
+public function reinitStates
+  "Makes x of reinit(x, exp) a state if the model has no der(x), because reinit
+   implies StateSelect.always (MLS 3.7, section 8.3.6)."
+  input output BackendDAE.BackendDAE dae;
+algorithm
+  dae.eqs := list(reinitStatesEqSystem(syst) for syst in dae.eqs);
+end reinitStates;
+
+protected function reinitStatesEqSystem
+  input output BackendDAE.EqSystem syst;
+protected
+  list<BackendDAE.Var> states;
+algorithm
+  states := list(var for var guard isAlgebraicStateSelectAlways(var) in BackendVariable.varList(syst.orderedVars));
+  if not listEmpty(states) then
+    for var in states loop
+      syst.orderedVars := BackendVariable.addVar(BackendVariable.setVarKind(var, BackendDAE.STATE(1, NONE(), false)), syst.orderedVars);
+    end for;
+    syst := setEqSystMatrices(syst);
+  end if;
+end reinitStatesEqSystem;
+
+protected function isAlgebraicStateSelectAlways
+  input BackendDAE.Var var;
+  output Boolean res;
+algorithm
+  res := match var
+    case BackendDAE.VAR(varKind = BackendDAE.VARIABLE(), values = SOME(DAE.VAR_ATTR_REAL(stateSelectOption = SOME(DAE.ALWAYS())))) then true;
+    else false;
+  end match;
+end isAlgebraicStateSelectAlways;
 
 public function preOptimizeDAE "
   This function runs the pre-optimization modules."

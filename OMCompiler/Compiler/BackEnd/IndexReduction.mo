@@ -80,6 +80,7 @@ import Matching;
 import SCode;
 import Sorting;
 import System;
+import UnorderedSet;
 import Util;
 import Config;
 
@@ -1805,7 +1806,7 @@ algorithm
       BackendDAE.EqSystem syst;
       BackendDAE.Shared shared;
       list<BackendDAE.Equation> eqnslst,eqnslst1;
-      list<BackendDAE.Var> varlst,dummyVars,lov,hov;
+      list<BackendDAE.Var> varlst,dummyVars,lov,hov,lower;
       array<list<Integer>> mapEqnIncRow;
       array<Integer> mapIncRowEqn,ass1,ass2;
       Integer nfreeStates,neqns,setIndex,ne,ne1,nv,nv1;
@@ -1847,6 +1848,8 @@ algorithm
         // remove stateSelect=StateSelect.always vars
         varlst := list(var for var guard BackendVariable.notVarStateSelectAlways(var, level) in hov);
         neqns := BackendEquation.equationLstSizeKeepAlgorithmAsOne(eqnslst); //vwaurich: algorithms are handled as single equations, like a function call
+        (varlst, lower) := lowerOrderCandidates(varlst, hov, eqnslst, neqns, so, vars);
+        hov := listAppend(lower, hov);
         nfreeStates := listLength(varlst);
         // do state selection of that level
         // a constraint equation can be replaced by a combination if its derivative is in the system
@@ -1867,6 +1870,7 @@ algorithm
         end for;
         // get derivatives one order less
         lov := List.fold3(iHov, getlowerOrderDerivatives, level, so, vars, {});
+        lov := list(var for var guard not List.any(lower, function BackendVariable.varEqual(inVar2 = var)) in lov);
         // remove DummyStates DER.x from States with v_d>1 with unkown derivative dummyVars
         repl := HashTable2.emptyHashTable();
         (dummyVars,repl) := removeFirstOrderDerivatives(dummyVars,vars,so,repl);
@@ -1908,6 +1912,48 @@ algorithm
         (syst,shared,ht,setIndex);
   end match;
 end selectStatesWork;
+
+protected function lowerOrderCandidates
+  "The candidates are the highest derivatives, thus v and not y if there is an
+   equation der(y) = v. This needs constraint equations that are differentiated
+   until they contain der(v). If the equations contain less candidates than needed,
+   e.g. in y = 2*x with x as a preselected state, use y instead of v."
+  input output list<BackendDAE.Var> candidates "without the preselected states";
+  input list<BackendDAE.Var> hov "all candidates";
+  input list<BackendDAE.Equation> eqns "the constraint equations";
+  input Integer neqns "the scalar size of eqns";
+  input BackendDAE.StateOrder so;
+  input BackendDAE.Variables vars;
+  output list<BackendDAE.Var> lower = {} "the candidates that were added";
+protected
+  HashTable3.HashTable states;
+  UnorderedSet<DAE.ComponentRef> constrained, unused;
+  list<BackendDAE.Var> lov;
+algorithm
+  BackendDAE.STATEORDER(invHashTable = states) := so;
+  constrained := UnorderedSet.fromList(list(var.varName for var in BackendEquation.equationsLstVars(eqns, vars)),
+    ComponentReferenceBasics.hashComponentRef, ComponentReferenceBasics.crefEqual);
+  unused := UnorderedSet.new(ComponentReferenceBasics.hashComponentRef, ComponentReferenceBasics.crefEqual);
+
+  for var in hov loop
+    if BaseHashTable.hasKey(var.varName, states) and not UnorderedSet.contains(var.varName, constrained) then
+      lov := list(getVar(cr, vars) for cr guard UnorderedSet.contains(cr, constrained) in BaseHashTable.get(var.varName, states));
+      if not listEmpty(lov) then
+        UnorderedSet.add(var.varName, unused);
+        lower := listAppend(lov, lower);
+      end if;
+    end if;
+  end for;
+
+  if not listEmpty(lower) then
+    lov := list(var for var guard not UnorderedSet.contains(var.varName, unused) in candidates);
+    if listLength(lov) < neqns then
+      candidates := listAppend(list(var for var guard BackendVariable.notVarStateSelectAlways(var, 1) in lower), lov);
+    else
+      lower := {};
+    end if;
+  end if;
+end lowerOrderCandidates;
 
 protected function removeFirstOrderDerivatives
 "author Frenkel TUD 2013-01

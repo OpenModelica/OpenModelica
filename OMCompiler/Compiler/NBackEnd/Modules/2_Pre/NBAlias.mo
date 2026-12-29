@@ -715,6 +715,16 @@ protected
       case Equation.WHEN_EQUATION() algorithm
         filterExceptionsWhenBody(eqn.body, acc);
       then ();
+      case Equation.FOR_EQUATION() algorithm
+        for body_eqn in eqn.body loop
+          () := match body_eqn
+            case Equation.WHEN_EQUATION() algorithm
+              filterExceptionsWhenBody(body_eqn.body, acc);
+            then ();
+            else ();
+          end match;
+        end for;
+      then ();
       else ();
     end match;
     Equation.map(eqn, function filterExceptions(acc = acc));
@@ -730,6 +740,9 @@ protected
       () := match stmt
         case WhenStatement.ASSIGN(lhs = Expression.CREF(cref = cref)) algorithm
           UnorderedMap.tryAdd(cref, ExceptionKind.CREF_ALIAS, acc);
+        then ();
+        case WhenStatement.REINIT() algorithm
+          UnorderedMap.tryAdd(ComponentRef.stripSubscriptsAll(stmt.stateVar), ExceptionKind.CREF_ALIAS, acc);
         then ();
         else ();
       end match;
