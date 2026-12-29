@@ -1,0 +1,63 @@
+// name: slicedConstraints
+// keywords: NewBackend, index reduction, arrays, quasi static
+// status: correct
+//
+// The structurally singular subset has only some elements of the reference
+// angle arrays. The arrays are differentiated as a whole, thus the equations of
+// the other elements also belong to the constraint equations.
+
+loadModel(Modelica, {"4.1.0"}); getErrorString();
+loadString("
+model slicedConstraints
+  import Modelica.Electrical.QuasiStatic.Polyphase;
+  import Modelica.Electrical.QuasiStatic.SinglePhase.Basic.Ground;
+  Polyphase.Sources.VoltageSource source(m = 3, f = 50, V = fill(100, 3),
+    phi = -Modelica.Electrical.Polyphase.Functions.symmetricOrientation(3));
+  Polyphase.Basic.Star starSource(m = 3);
+  Polyphase.Basic.Star starLoad(m = 3);
+  Polyphase.Basic.Resistor resistor(m = 3, R_ref = {1, 2, 4});
+  Ground ground;
+equation
+  connect(source.plug_n, starSource.plug_p);
+  connect(starSource.pin_n, ground.pin);
+  connect(source.plug_p, resistor.plug_p);
+  connect(resistor.plug_n, starLoad.plug_p);
+  connect(starLoad.pin_n, ground.pin);
+end slicedConstraints;
+"); getErrorString();
+
+setCommandLineOptions("--newBackend"); getErrorString();
+
+simulate(slicedConstraints); getErrorString();
+abs(val(source.gamma, 1.0) - 100*Modelica.Constants.pi) < 1e-3; getErrorString();
+abs(val(resistor.i[1].re, 1.0) - 100) < 1e-6; getErrorString();
+abs(val(resistor.i[2].re, 1.0) + 25) < 1e-6; getErrorString();
+abs(val(resistor.i[2].im, 1.0) + 25*sqrt(3)) < 1e-6; getErrorString();
+abs(val(resistor.i[3].im, 1.0) - 12.5*sqrt(3)) < 1e-6; getErrorString();
+
+// Result:
+// true
+// ""
+// true
+// ""
+// true
+// ""
+// record SimulationResult
+//     resultFile = "slicedConstraints_res.mat",
+//     simulationOptions = "startTime = 0.0, stopTime = 1.0, numberOfIntervals = 500, tolerance = 1e-6, method = 'auto', fileNamePrefix = 'slicedConstraints', options = '', outputFormat = 'mat', variableFilter = '.*', cflags = '', simflags = ''",
+//     messages = "LOG_SUCCESS       | info    | The initialization finished successfully without homotopy method.
+// LOG_SUCCESS       | info    | The simulation finished successfully.
+// "
+// end SimulationResult;
+// ""
+// true
+// ""
+// true
+// ""
+// true
+// ""
+// true
+// ""
+// true
+// ""
+// endResult

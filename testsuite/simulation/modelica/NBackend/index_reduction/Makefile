@@ -2,6 +2,7 @@ TEST = ../../../../rtest -v
 
 TESTFILES = \
 tupleIntegerOutputDerivative.mos \
+slicedConstraints.mos \
 derivativeDummyState.mos \
 noDerivativeAux.mos \
 basic_IR.mos\
