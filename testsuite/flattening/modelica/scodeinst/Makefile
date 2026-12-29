@@ -868,6 +868,7 @@ ImportUnqualified2.mo \
 ImportUnqualified3.mo \
 ImportUnqualified4.mo \
 ImpureCall1.mo \
+ImpureRecordConstructor.mo \
 Inline1.mo \
 Inline2.mo \
 Inline3.mo \

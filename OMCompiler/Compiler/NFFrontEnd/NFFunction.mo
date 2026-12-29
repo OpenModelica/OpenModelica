@@ -1957,9 +1957,10 @@ uniontype Function
     Array.mapNoCopy(fn.inverses, FunctionInverse.typeInverse);
 
     // If the function is pure, check that it doesn't contain any impure calls.
+    // A generated record constructor can't be declared impure, so don't warn about it.
     if not isImpure(fn) then
       pure := foldExp(fn, function checkPureCall(fn = fn,
-        warn = not InstContext.inScripting(fn_context)), true);
+        warn = not (InstContext.inScripting(fn_context) or isDefaultRecordConstructor(fn))), true);
 
       // The function does contain impure calls, mark the function as impure.
       if not pure then
