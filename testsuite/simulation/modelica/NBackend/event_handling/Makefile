@@ -2,6 +2,7 @@ TEST = ../../../../rtest -v
 
 TESTFILES = \
 algorithmLocalBuffer.mos \
+algorithmLoopInBranch.mos \
 subscriptDependency.mos \
 ifNoEventCondition.mos \
 compositeEvent.mos \

@@ -61,7 +61,7 @@ val(s, 0.35); val(s, 1.0); val(k, 1.0); val(buf[3], 1.0); getErrorString();
 //  * Number of states: ............................. 0 (0) ('-d=stateselection' for the list of states)
 //  * Number of discrete states: .................... 2 (2) {s, k}
 //  * Number of clocked states: ..................... 0 (0) {}
-//  * Number of discrete variables: ................. 7 (3) {buf, $TEV_1, $TEV_0}
+//  * Number of discrete variables: ................. 6 (2) {buf, $TEV_0}
 //  * Number of algorithm local variables: .......... 5 (1) {buf}
 //  * Number of clocks: ............................. 0 (0) {}
 //  * Number of top-level inputs: ................... 0 (0) {}

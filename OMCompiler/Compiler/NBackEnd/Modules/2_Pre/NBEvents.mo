@@ -841,39 +841,71 @@ public
           ComponentRef name;
           Expression range;
           list<Frame> new_frames;
-          Iterator iter;
-          Statement new_stmt;
-          list<Statement> new_stmts;
+          list<list<Statement>> bodies;
 
         // don't do anything for asserts, they don't cause events
         case Statement.ASSERT() then stmt;
 
         case Statement.FOR(range = SOME(range)) algorithm
-          new_stmts := {};
           name := ComponentRef.fromNode(stmt.iterator, Type.INTEGER());
           name := BackendDAE.lowerComponentReference(name, variables);
           new_frames := (name, range, NONE()) :: frames;
-          for elem in stmt.body loop
-            new_stmt := fromStatement(elem, bucket_ptr, eqn, variables, funcMap, new_frames, createEqn);
-            // the auxiliaries of the conditions have to be computed before the statement
-            new_stmts := EventInfo.createAuxStatements(new_stmts, bucket_ptr, variables);
-            new_stmts := new_stmt :: new_stmts;
-          end for;
-          stmt.body := listReverse(new_stmts);
+          stmt.body := fromStatements(stmt.body, bucket_ptr, eqn, variables, funcMap, new_frames, createEqn);
         then stmt;
 
-        else algorithm
-          iter := Iterator.fromFrames(listReverse(frames));
-          stmt := Statement.mapExp(stmt, function Expression.fakeMap(
-              func = function collectEventsTraverse(
-                bucket_ptr  = bucket_ptr,
-                iter        = iter,
-                eqn         = eqn,
-                funcMap     = funcMap,
-                createEqn   = createEqn, mathEvents = true)));
+        // the bodies first: the auxiliaries of the conditions have to be computed before the if-statement
+        case Statement.IF() algorithm
+          bodies := list(fromStatements(Util.tuple22(branch), bucket_ptr, eqn, variables, funcMap, frames, createEqn) for branch in stmt.branches);
+          stmt.branches := list((fromExpression(Util.tuple21(branch), bucket_ptr, eqn, funcMap, frames, createEqn), body)
+            threaded for branch in stmt.branches, body in bodies);
         then stmt;
+
+        // only map the conditions and not the bodies, they are only evaluated at events
+        case Statement.WHEN() algorithm
+          stmt.branches := list((fromExpression(Util.tuple21(branch), bucket_ptr, eqn, funcMap, frames, createEqn), Util.tuple22(branch))
+            for branch in stmt.branches);
+        then stmt;
+
+        else Statement.mapExp(stmt, function fromExpression(bucket_ptr = bucket_ptr, eqn = eqn, funcMap = funcMap, frames = frames, createEqn = createEqn));
       end match;
     end fromStatement;
+
+    function fromStatements
+      input list<Statement> stmts;
+      input Pointer<Bucket> bucket_ptr;
+      input Pointer<Equation> eqn;
+      input VariablePointers variables;
+      input UnorderedMap<Path, Function> funcMap;
+      input list<Frame> frames;
+      input Boolean createEqn;
+      output list<Statement> new_stmts = {};
+    protected
+      Statement new_stmt;
+    algorithm
+      for stmt in stmts loop
+        new_stmt := fromStatement(stmt, bucket_ptr, eqn, variables, funcMap, frames, createEqn);
+        // the auxiliaries of the conditions have to be computed before the statement
+        new_stmts := EventInfo.createAuxStatements(new_stmts, bucket_ptr, variables);
+        new_stmts := new_stmt :: new_stmts;
+      end for;
+      new_stmts := listReverse(new_stmts);
+    end fromStatements;
+
+    function fromExpression
+      input output Expression exp;
+      input Pointer<Bucket> bucket_ptr;
+      input Pointer<Equation> eqn;
+      input UnorderedMap<Path, Function> funcMap;
+      input list<Frame> frames;
+      input Boolean createEqn;
+    algorithm
+      exp := Expression.fakeMap(exp, function collectEventsTraverse(
+        bucket_ptr  = bucket_ptr,
+        iter        = Iterator.fromFrames(listReverse(frames)),
+        eqn         = eqn,
+        funcMap     = funcMap,
+        createEqn   = createEqn, mathEvents = true));
+    end fromExpression;
 
     function create
       input output Expression exp;

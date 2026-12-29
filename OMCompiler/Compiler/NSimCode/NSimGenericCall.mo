@@ -338,6 +338,11 @@ public
           end match;
           new_stmt.statementLst := setRelationAsubStatements(new_stmt.statementLst, for_asub);
         then new_stmt;
+        case new_stmt as DAE.STMT_IF() algorithm
+          new_stmt.exp := setRelationAsub(new_stmt.exp, asub);
+          new_stmt.statementLst := setRelationAsubStatements(new_stmt.statementLst, asub);
+          new_stmt.else_ := setRelationAsubElse(new_stmt.else_, asub);
+        then new_stmt;
         else algorithm
           if isSome(asub) then
             ({new_stmt}, _) := DAEUtil.traverseDAEStmts({stmt}, setRelationAsubStmtExp, asub);
@@ -350,6 +355,25 @@ public
     end for;
     stmts := listReverse(acc);
   end setRelationAsubStatements;
+
+  function setRelationAsubElse
+    input output DAE.Else else_;
+    input Option<tuple<DAE.Exp, Integer, Integer>> asub;
+  algorithm
+    else_ := match else_
+      local
+        DAE.Else new_else;
+      case new_else as DAE.ELSEIF() algorithm
+        new_else.exp := setRelationAsub(new_else.exp, asub);
+        new_else.statementLst := setRelationAsubStatements(new_else.statementLst, asub);
+        new_else.else_ := setRelationAsubElse(new_else.else_, asub);
+      then new_else;
+      case new_else as DAE.ELSE() algorithm
+        new_else.statementLst := setRelationAsubStatements(new_else.statementLst, asub);
+      then new_else;
+      else else_;
+    end match;
+  end setRelationAsubElse;
 
   function setRelationAsubStmtExp
     input output DAE.Exp exp;
