@@ -3,6 +3,108 @@
 Solving Modelica Models
 =======================
 
+.. _solving-equations :
+
+From the Model to the Equations of the Simulation
+-------------------------------------------------
+
+The compiler makes three sets of equations of a flat model. They are solved
+one after the other:
+
+1. the binding equations of constants and parameters,
+2. the *initialization problem*, one time at the start of the simulation,
+3. the *simulation problem*, in each step of the integration method.
+
+**Constants and parameters**
+
+A binding equation can only depend on other constants and parameters, and not
+on itself [#f4]_. So these equations are sorted and evaluated one after the
+other, without an iteration. Constants, parameters with the annotation
+`Evaluate = true` and structural parameters (for example those that give the
+size of an array or the condition of an if-equation with `connect`) are
+evaluated at compile time. All other parameters are evaluated at the start of
+the simulation, so their values can be changed without a new compilation.
+
+**Simulation problem**
+
+It has the equations of all `equation` and `algorithm` sections and the binding
+equations of the variables. The time, the inputs and the states are known. The
+derivatives of the states and all other variables are unknown. The compiler
+
+- finds the states. A variable is a state if its derivative is in the model.
+  If there are constraints between states (a problem with a higher index), the
+  constraints are differentiated, and some of the states become normal
+  variables, the *dummy states* (:ref:`--indexReductionMethod
+  <omcflag-indexReductionMethod>`). The attribute `stateSelect` has an influence
+  on this selection.
+- sorts the equations, so that each one is solved for one variable. Equations
+  that depend on each other are an algebraic loop, see `Tearing`_ and
+  `Algebraic Solvers`_.
+
+With :ref:`--daeMode <omcflag-daeMode>`, the integration method solves the
+algebraic loops, see `DAE Mode Simulation`_.
+
+**Initialization problem**
+
+It has the same equations, but now the states are unknown too, and also the
+values of `pre()` and the parameters with `fixed = false`. So it needs more
+equations:
+
+- the equations of the `initial equation` and `initial algorithm` sections,
+- `x = start` for each continuous variable with `fixed = true`,
+- `pre(d) = start` for each discrete variable with `fixed = true`,
+- `d = pre(d)` for each variable `d` of a when-equation. If the condition is
+  `initial()` or `{initial(), ...}`, the equation of the when-equation is used
+  instead.
+
+The number of states is only known after the index reduction. That is why the
+compiler prepares the simulation problem first.
+
+.. code-block:: modelica
+
+  model InitExample
+    parameter Real p(fixed = false, start = 2) "Calculated from der(x) = -3";
+    Real x(start = 1, fixed = true);
+    discrete Real d(start = 7, fixed = true) "7 until x < 0.5";
+    discrete Real e "10*x also at the start";
+  equation
+    der(x) = -p*x;
+    when x < 0.5 then
+      d = x;
+    end when;
+    when {initial(), x < 0.2} then
+      e = 10*x;
+    end when;
+  initial equation
+    der(x) = -3;
+  end InitExample;
+
+If there are too few equations, the compiler assumes `fixed = true` for some states
+and discrete variables. If there are too many, it removes redundant equations
+such as `x = 1` if another equation already gives `x`. The simulation then
+checks at the start that they are fulfilled, and stops if they are not. The
+compiler flag `-d=initialization` shows what was changed::
+
+  Warning: Assuming fixed start value for the following 2 variables:
+           x:VARIABLE(start = 2.0 fixed = true )  type: Real
+           z:VARIABLE(start = 3.0 fixed = true )  type: Real
+
+  Warning: The initial conditions are over specified. The following 1 initial
+  equations are redundant, so they are removed from the initialization system:
+           x = $START.x.
+
+`initial()` is true while the initialization problem is solved, so an equation
+can have another form there. Such an equation is still an equation of both
+problems. It is no additional initial equation, and the number of equations in
+both branches must be the same:
+
+.. code-block:: modelica
+
+  u = if initial() then 5 else time;
+
+With the operator `homotopy()`, the initialization problem is solved in several
+steps, see `Homotopy Method`_.
+
 .. _cruntime-integration-methods :
 
 Integration Methods
@@ -691,3 +793,4 @@ References
 .. [#f1] `DASPK Webpage <https://cse.cs.ucsb.edu/software>`__
 .. [#f2] `Cdaskr source <https://github.com/wibraun/Cdaskr>`__
 .. [#f3] `Modelica Association, Modelica® - A Unified Object-Oriented Language for Systems Modeling Language Specification - Version 3.4, 2017 - Section 3.7.2.4 <https://specification.modelica.org/maint/3.4/Ch3.html#homotopy>`__
+.. [#f4] `Modelica Language Specification, Acyclic bindings of constants and parameters <https://specification.modelica.org/maint/3.7/class-predefined-types-and-declarations.html#acyclic-bindings-of-constants-and-parameters>`__
