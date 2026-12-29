@@ -183,6 +183,7 @@ public
       changed := true;
       // msss to flat unique list (via UnorderedSet)
       marked_eqns := UnorderedSet.unique_list(List.flatten(arrayList(msss)), Util.id, intEq);
+      marked_eqns := addDeterminingConstraints(marked_eqns, variables, excluded_eqns, adj, matching, mapping);
       // --------------------------------------------------------
       //      1. BASIC INDEX REDUCTION
       // --------------------------------------------------------
@@ -894,6 +895,48 @@ protected
       states  := VariablePointers.add(var_ptr, states);
     end for;
   end getConstraintsAndCandidates;
+
+  function addDeterminingConstraints
+    "A sliced constraint equation is differentiated as a whole and its variables become dummy states as a whole.
+    Adds the equations that determine the additional algebraic variables, follows the matching like getMSSS."
+    input output list<Integer> marked_eqns    "scalar equation indices";
+    input VariablePointers variables;
+    input array<Boolean> excluded_eqns;
+    input Adjacency.Matrix adj;
+    input Matching matching;
+    input Adjacency.Mapping mapping;
+  protected
+    Adjacency.IntMatrix m;
+    UnorderedSet<Integer> marked = UnorderedSet.fromList(marked_eqns, Util.id, intEq);
+    UnorderedSet<Integer> arr_eqns = UnorderedSet.new(Util.id, intEq);
+    UnorderedSet<Integer> visited = UnorderedSet.new(Util.id, intEq);
+    list<Integer> open;
+    Integer arr, start, size, eqn;
+  algorithm
+    Adjacency.FINAL(m = m) := adj;
+    open := list(mapping.eqn_StA[e] for e in marked_eqns);
+    while not listEmpty(open) loop
+      arr :: open := open;
+      if not UnorderedSet.contains(arr, arr_eqns) then
+        UnorderedSet.add(arr, arr_eqns);
+        (start, size) := mapping.eqn_AtS[arr];
+        for row in start:start + size - 1 loop
+          for var in Adjacency.IntMatrix.toList(m, row) loop
+            eqn := matching.var_to_eqn[var];
+            if eqn > 0 and not UnorderedSet.contains(var, visited)
+              and BVariable.isContinuous(VariablePointers.getVarAt(variables, mapping.var_StA[var]), false) then
+              UnorderedSet.add(var, visited);
+              if not (excluded_eqns[mapping.eqn_StA[eqn]] or UnorderedSet.contains(eqn, marked)) then
+                UnorderedSet.add(eqn, marked);
+                marked_eqns := eqn :: marked_eqns;
+                open := mapping.eqn_StA[eqn] :: open;
+              end if;
+            end if;
+          end for;
+        end for;
+      end if;
+    end while;
+  end addDeterminingConstraints;
 
   function stripNoDerivativeArguments
     "removes the noDerivative arguments of a call, its derivative does not
