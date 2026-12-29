@@ -9,16 +9,16 @@ package CSE
       Integer d1;
       Integer d2;
     end data;
-    
+
     function f1
-      input Integer x1;
+      input Real x1;
       input Integer x2;
       input Integer x;
       output Real y;
     algorithm
       y := x1 + x2 + x;
     end f1;
-    
+
     function f2
       input Integer a;
       input Integer b;
@@ -30,7 +30,7 @@ package CSE
 
     data dat;
     parameter Integer p1 = 5;
-    Integer x;
+    Real x;
     Real z;
   equation
     dat = f2(p1, 2*p1);
@@ -76,7 +76,7 @@ system("rm -f ./ReferenceFiles/CSE.wrapFunctionCalls13_res.mat");
 // ########### Updated Variable List (simulation) (5)
 // ========================================
 // 1: z:VARIABLE()  type: Real
-// 2: x:DISCRETE()  type: Integer
+// 2: x:VARIABLE()  type: Real
 // 3: $cse3:VARIABLE(protected = true )  type: Real unreplaceable
 // 4: $cse2:VARIABLE(protected = true )  type: Real unreplaceable
 // 5: $cse1:VARIABLE(protected = true )  type: Real unreplaceable
@@ -87,7 +87,7 @@ system("rm -f ./ReferenceFiles/CSE.wrapFunctionCalls13_res.mat");
 // 1/1 (1): $cse1 = $cse2   [dynamic |0|0|0|0|]
 // 2/2 (1): 1.0 + z = $cse3   [dynamic |0|0|0|0|]
 // 3/3 (1): $cse3 = sin($cse1)   [unknown |0|0|0|0|]
-// 4/4 (1): $cse2 = CSE.wrapFunctionCalls13.f1(dat.d1, p1, 2 * p1)   [unknown |0|0|0|0|]
+// 4/4 (1): $cse2 = CSE.wrapFunctionCalls13.f1(/*Real*/(dat.d1), p1, 2 * p1)   [unknown |0|0|0|0|]
 // 5/5 (1): $cse1 = CSE.wrapFunctionCalls13.f1(x, p1, 2 * p1)   [unknown |0|0|0|0|]
 //
 //
@@ -102,7 +102,7 @@ system("rm -f ./ReferenceFiles/CSE.wrapFunctionCalls13_res.mat");
 // ========================================
 // 1: dat - CSE.wrapFunctionCalls13.f2(p1, 2 * p1) - {}
 // 2: $cse1 - CSE.wrapFunctionCalls13.f1(x, p1, 2 * p1) - {}
-// 3: $cse2 - CSE.wrapFunctionCalls13.f1(dat.d1, p1, 2 * p1) - {}
+// 3: $cse2 - CSE.wrapFunctionCalls13.f1(/*Real*/(dat.d1), p1, 2 * p1) - {}
 // 4: $cse3 - sin($cse1) - {}
 //
 // ########################################
@@ -120,7 +120,7 @@ system("rm -f ./ReferenceFiles/CSE.wrapFunctionCalls13_res.mat");
 //
 // Equations (1, 1)
 // ========================================
-// 1/1 (1): $cse2 = CSE.wrapFunctionCalls13.f1(dat.d1, p1, 2 * p1)   [binding |0|0|0|0|]
+// 1/1 (1): $cse2 = CSE.wrapFunctionCalls13.f1(/*Real*/(dat.d1), p1, 2 * p1)   [binding |0|0|0|0|]
 //
 //
 // Matching
@@ -140,7 +140,7 @@ system("rm -f ./ReferenceFiles/CSE.wrapFunctionCalls13_res.mat");
 // Variables (4)
 // ========================================
 // 1: z:VARIABLE()  type: Real
-// 2: x:DISCRETE()  type: Integer
+// 2: x:VARIABLE()  type: Real
 // 3: $cse3:VARIABLE(protected = true )  type: Real unreplaceable
 // 4: $cse1:VARIABLE(protected = true )  type: Real unreplaceable
 //

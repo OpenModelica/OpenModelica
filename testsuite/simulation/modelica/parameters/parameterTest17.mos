@@ -4,19 +4,20 @@
 
 loadString("
 model parameterTest17
-  Integer a,b,c,d;
+  Real a,b,d;
+  Integer c;
   input Integer x;
   parameter Integer p1 = 1;
   parameter Integer p2 = p1;
   parameter Integer p3 = c1;
-  parameter Integer p4 (fixed=false);
+  parameter Real p4 (fixed=false);
   final constant Integer c1 = 5;
   constant Integer c2 = 0;
   final parameter Integer p5 = 1;
   final parameter Integer p6 = p5;
   final parameter Integer p7 (start=1);
   parameter Integer p8 (start=2*p3);
-  parameter Integer p9 = 2*p4;
+  parameter Real p9 = 2*p4;
 protected
   parameter Integer pr1 = 5;
   parameter Integer pr2 = pr1;
@@ -54,32 +55,32 @@ val(p9,0.0);
 //
 // ########### Updated Variable List (simulation) (1)
 // ========================================
-// 1: b:DISCRETE()  type: Integer
+// 1: b:VARIABLE()  type: Real
 //
 //
 // ########### Updated Equation List (simulation) (1, 1)
 // ========================================
-// 1/1 (1): /*Real*/(b) = 6.0 + /*Real*/(a) + $cse1   [dynamic |0|0|0|0|]
+// 1/1 (1): b = 6.0 + a + $cse1   [dynamic |0|0|0|0|]
 //
 //
 // ########### Updated globalKnownVars (simulation) (17)
 // ========================================
 // 1: pr2:PARAM(protected = true final = true )  = 5  type: Integer
 // 2: pr1:PARAM(protected = true final = true )  = 5  type: Integer
-// 3: p9:PARAM(fixed = false )  = 2 * p4  type: Integer
+// 3: p9:PARAM(fixed = false )  = 2.0 * p4  type: Real
 // 4: p8:PARAM(start = 2 * p3 )  = 2 * p3  type: Integer
 // 5: p7:PARAM(start = 1 final = true )  = 1  type: Integer
 // 6: p6:PARAM(final = true )  = 1  type: Integer
 // 7: p5:PARAM(final = true )  = 1  type: Integer
 // 8: c2:CONST()  = 0  type: Integer
 // 9: c1:CONST(final = true )  = 5  type: Integer
-// 10: p4:PARAM(fixed = false )  type: Integer
+// 10: p4:PARAM(fixed = false )  type: Real
 // 11: p3:PARAM()  = 5  type: Integer
 // 12: p2:PARAM()  = p1  type: Integer
 // 13: p1:PARAM()  = 1  type: Integer
 // 14: input x:VARIABLE(fixed = true final = true )  type: Integer
 // 15: c:DISCRETE(fixed = true final = true )  = 18 + p1 + p2 + p3 + p8  type: Integer
-// 16: a:DISCRETE(fixed = true final = true )  = sin(/*Real*/(p2)) + /*Real*/(p1)  type: Integer
+// 16: a:VARIABLE(fixed = true final = true )  = /*Real*/(p1) + sin(/*Real*/(p2))  type: Real
 // 17: $cse1:PARAM(protected = true final = true )  = sin(/*Real*/(p2))  type: Real unreplaceable
 //
 //
@@ -93,13 +94,13 @@ val(p9,0.0);
 // LOG_SUCCESS       | info    | The simulation finished successfully.
 // "
 // end SimulationResult;
-// "[<interactive>:13:3-13:39:writable] Warning: Parameter p7 has no value, and is fixed during initialization (fixed=true), using available start value (start=1) as default value.
-// [<interactive>:14:3-14:36:writable] Warning: Parameter p8 has no value, and is fixed during initialization (fixed=true), using available start value (start=2*p3) as default value.
+// "[<interactive>:14:3-14:39:writable] Warning: Parameter p7 has no value, and is fixed during initialization (fixed=true), using available start value (start=1) as default value.
+// [<interactive>:15:3-15:36:writable] Warning: Parameter p8 has no value, and is fixed during initialization (fixed=true), using available start value (start=2*p3) as default value.
 // "
-// 1.0
-// 7.0
+// 1.8414709848078965
+// 8.682941969615793
 // 35.0
-// 8.0
-// 4.0
-// 8.0
+// 9.011026931319151
+// 4.5055134656595754
+// 9.011026931319151
 // endResult

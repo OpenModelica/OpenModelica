@@ -7500,6 +7500,7 @@ protected
   array<list<Integer>> mapEqnIncRow;
   array<Integer> mapIncRowEqn;
   AvlTreePathFunction.Tree funcs;
+  Integer numErrors = Error.getNumErrorMessages();
 algorithm
   try
     // sorting algorithm
@@ -7511,7 +7512,9 @@ algorithm
     end if;
   else
     //BackendDump.dumpEqSystem(inSystem, "Transformation module sort components failed for following system:");
-    Error.addInternalError("Transformation module sort components failed", sourceInfo());
+    if Error.getNumErrorMessages() == numErrors then
+      Error.addInternalError("Transformation module sort components failed", sourceInfo());
+    end if;
     fail();
   end try;
 end sortEqnsDAEWork;

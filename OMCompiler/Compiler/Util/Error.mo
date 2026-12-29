@@ -1092,6 +1092,10 @@ public constant ErrorTypes.Message UNITFUL_LITERAL_ABSOLUTE_VALUE = ErrorTypes.M
   "The unitful literal %s can only be converted to the unit \"%s\" of %s if it has an absoluteValue annotation.");
 public constant ErrorTypes.Message EVALUATED_ZERO_COEFFICIENT = ErrorTypes.MESSAGE(632, ErrorTypes.SYMBOLIC(), ErrorTypes.NOTIFICATION(),
   "Evaluated the parameters %s, since an equation would be solved by dividing by zero otherwise. Use annotation(Evaluate=false) to keep them changeable after translation.");
+public constant ErrorTypes.Message DISCRETE_ALGEBRAIC_LOOP = ErrorTypes.MESSAGE(639, ErrorTypes.SYMBOLIC(), ErrorTypes.ERROR(),
+  "Algebraic loops of discrete variables are not supported, but %s depend on each other. Such a loop can be broken with pre(). The equations are:\n%s");
+public constant ErrorTypes.Message DISCRETE_VAR_IN_REAL_EQUATION = ErrorTypes.MESSAGE(640, ErrorTypes.SYMBOLIC(), ErrorTypes.ERROR(),
+  "There is no equation of a discrete type that can be solved for %s. An equation of type Real can not determine a variable of type Integer, Boolean, String or enumeration. The equations are:\n%s");
 public constant ErrorTypes.Message REDUNDANT_EQUALITIES = ErrorTypes.MESSAGE(641, ErrorTypes.SYMBOLIC(), ErrorTypes.ERROR(),
   "The model is structurally singular. These equations are redundant, or they contradict each other:\n%s\nThus, there are not enough equations for other variables. In an electrical circuit, the usual reason is a missing ground.");
 public constant ErrorTypes.Message NON_CAUSAL_BLOCK_CONNECTOR = ErrorTypes.MESSAGE(633, ErrorTypes.TRANSLATION(), ErrorTypes.ERROR(),
