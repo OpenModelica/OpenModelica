@@ -756,6 +756,95 @@ impl NativeModule {
     }
 }
 
+/// What a condition computes: two values with the same text are equal.
+fn condition(dfg: &ir::DataFlowGraph, v: Value, depth: u32) -> String {
+    let v = dfg.resolve_aliases(v);
+    let operands = |op: String, args: &[Value]| {
+        let args: Vec<String> = args.iter().map(|v| condition(dfg, *v, depth + 1)).collect();
+        format!("({op} {})", args.join(" "))
+    };
+    match dfg.value_def(v).inst().map(|inst| dfg.insts[inst]) {
+        Some(ir::InstructionData::UnaryImm { imm, .. }) => format!("{}:{}", imm.bits(), dfg.value_type(v)),
+        Some(ir::InstructionData::IntCompare { cond, args, .. }) if depth < 4 => operands(cond.to_string(), &args),
+        Some(ir::InstructionData::Unary {
+            opcode: opcode @ ir::Opcode::Uextend,
+            arg,
+        }) if depth < 4 => operands(opcode.to_string(), &[arg]),
+        Some(ir::InstructionData::Binary {
+            opcode: opcode @ (ir::Opcode::Iadd | ir::Opcode::Isub | ir::Opcode::Imul),
+            args,
+        }) if depth < 4 => operands(opcode.to_string(), &args),
+        _ => v.to_string(),
+    }
+}
+
+/// A branch whose condition was tested on the way to it goes one way, e.g. each
+/// check of an array index but the first. Returns whether there is one.
+fn decide_branches(ctx: &mut cranelift_codegen::Context) -> bool {
+    let func = &mut ctx.func;
+    // The blocks that run only if a condition holds, or only if it does not.
+    let mut tested: HashMap<String, Vec<(Block, bool)>> = HashMap::default();
+    let mut decided = false;
+    let blocks: Vec<Block> = ctx.domtree.cfg_rpo().copied().collect();
+    for block in blocks {
+        let Some(branch) = func.layout.last_inst(block) else {
+            continue;
+        };
+        let ir::InstructionData::Brif { arg, blocks, .. } = func.dfg.insts[branch] else {
+            continue;
+        };
+        let known = tested.entry(condition(&func.dfg, arg, 0)).or_default();
+        let mut near = known.iter().rev().take(8);
+        if let Some((_, holds)) = near.find(|(b, _)| ctx.domtree.block_dominates(*b, block)) {
+            func.dfg.insts[branch] = ir::InstructionData::Jump {
+                opcode: ir::Opcode::Jump,
+                destination: blocks[usize::from(!holds)],
+            };
+            decided = true;
+            continue;
+        }
+        let ends = blocks.map(|b| b.block(&func.dfg.value_lists));
+        if ends[0] != ends[1] {
+            let alone = |b: &Block| ctx.cfg.pred_iter(*b).count() == 1;
+            known.extend(ends.into_iter().zip([true, false]).filter(|(b, _)| alone(b)));
+        }
+    }
+    decided
+}
+
+/// A block and the only block that goes to it become one.
+fn merge_blocks(ctx: &mut cranelift_codegen::Context) {
+    let func = &mut ctx.func;
+    let blocks: Vec<Block> = ctx.domtree.cfg_rpo().copied().collect();
+    let mut entries: SecondaryMap<Block, u32> = SecondaryMap::new();
+    for block in &blocks {
+        func.block_successors(*block).for_each(|b| entries[b] += 1);
+    }
+    for block in blocks {
+        while func.layout.is_block_inserted(block)
+            && let Some(jump) = func.layout.last_inst(block)
+            && let ir::InstructionData::Jump { destination, .. } = func.dfg.insts[jump]
+            && let next = destination.block(&func.dfg.value_lists)
+            && entries[next] == 1
+            && next != block
+            && func.layout.is_cold(next) == func.layout.is_cold(block)
+        {
+            let args: Vec<Value> = func.dfg.inst_values(jump).collect();
+            let params = func.dfg.block_params(next).to_vec();
+            func.dfg.detach_block_params(next);
+            func.layout.remove_inst(jump);
+            for (param, arg) in params.into_iter().zip(args) {
+                func.dfg.change_to_alias(param, arg);
+            }
+            while let Some(inst) = func.layout.first_inst(next) {
+                func.layout.remove_inst(inst);
+                func.layout.append_inst(inst, block);
+            }
+            func.layout.remove_block(next);
+        }
+    }
+}
+
 /// Optimize the function, but keep the order of its `f64` arithmetic: Cranelift
 /// moves it to the instruction that needs the result, e.g. a store, and leaves
 /// the loads. The operands of a long sum are then all live at once.
@@ -766,6 +855,15 @@ fn optimize(
     isa: &dyn cranelift_codegen::isa::TargetIsa,
     bodies: &SecondaryMap<Block, u32>,
 ) -> Result<()> {
+    ctx.compute_cfg();
+    ctx.compute_domtree();
+    if decide_branches(ctx) {
+        ctx.compute_cfg();
+        ctx.compute_domtree();
+        ctx.eliminate_unreachable_code(isa)
+            .map_err(|_| "Codegen: Cranelift failed to optimize a function")?;
+        merge_blocks(ctx);
+    }
     let mut order: SecondaryMap<Inst, Option<(Block, u32)>> = SecondaryMap::new();
     let mut n = 0;
     for block in ctx.func.layout.blocks() {
@@ -2069,6 +2167,37 @@ mod tests {
             .map(|i| func.dfg.insts[i].opcode().to_string())
             .collect::<Vec<_>>()
             .join(" ")
+    }
+
+    #[test]
+    fn an_index_is_checked_once() {
+        let check = |n: i32| {
+            let index = [I::LocalGet(1), I::I32Const(1), I::I32Sub, I::I32Const(n), I::I32GeU];
+            let leave = [I::If(we::BlockType::Empty), I::F64Const(0.0.into()), I::Return, I::End];
+            let double = [I::LocalGet(0), I::LocalGet(0), I::F64Add, I::LocalSet(0)];
+            [&index[..], &leave, &double].concat()
+        };
+        let branches = |second: i32| {
+            let ops = [check(10), check(second), vec![I::LocalGet(0), I::End]].concat();
+            let ops: Vec<Op> = ops.into_iter().map(Op::Wasm).collect();
+            let mut module = NativeModule::new("m").unwrap();
+            module
+                .define(&[Def {
+                    name: "f",
+                    params: &[VTy::F64, VTy::I32],
+                    result: Some(VTy::F64),
+                    locals: &[],
+                    ops: &ops,
+                    agg: None,
+                }])
+                .unwrap();
+            let func = &module.ctx.func;
+            cranelift_codegen::verify_function(func, module.module.isa()).unwrap();
+            let last = func.layout.blocks().filter_map(|b| func.layout.last_inst(b));
+            last.filter(|i| func.dfg.insts[*i].opcode() == ir::Opcode::Brif).count()
+        };
+        assert_eq!(branches(10), 1);
+        assert_eq!(branches(5), 2);
     }
 
     #[test]
