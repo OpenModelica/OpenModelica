@@ -414,21 +414,6 @@ static void filterAliasesByName(const regex_t *re, DATA_ALIAS *aliases, mmc_sint
 }
 #endif
 
-/* A kept alias needs its target in the result file, also a protected one. */
-#define KEEP_ALIAS_TARGETS(vars, parameters, aliases, nAliases, keepParameters) \
-  do { \
-    for (mmc_sint_t i = 0; i < (nAliases); i++) { \
-      if ((aliases)[i].filterOutput) { \
-        continue; \
-      } \
-      if ((aliases)[i].aliasType == ALIAS_TYPE_VARIABLE) { \
-        (vars)[(aliases)[i].nameID].filterOutput = 0; \
-      } else if ((aliases)[i].aliasType == ALIAS_TYPE_PARAMETER && (keepParameters)) { \
-        (parameters)[(aliases)[i].nameID].filterOutput = 0; \
-      } \
-    } \
-  } while (0)
-
 /**
  * @brief Mark variables that should be filterd from result file.
  *
@@ -437,9 +422,8 @@ static void filterAliasesByName(const regex_t *re, DATA_ALIAS *aliases, mmc_sint
  *
  * @param modelData                                   Model data containing filter property.
  * @param variableFilter                              Regex to filter variables.
- * @param resultFormatHasCheapAliasesAndParameters
  */
-void initializeOutputFilter(MODEL_DATA *modelData, const char *variableFilter, int resultFormatHasCheapAliasesAndParameters)
+void initializeOutputFilter(MODEL_DATA *modelData, const char *variableFilter)
 {
   MODEL_DATA *m = modelData;
 #ifndef _MSC_VER
@@ -462,10 +446,6 @@ void initializeOutputFilter(MODEL_DATA *modelData, const char *variableFilter, i
     free(filter);
   }
 #endif
-  KEEP_ALIAS_TARGETS(m->realVarsData, m->realParameterData, m->realAlias, m->nAliasRealArray, resultFormatHasCheapAliasesAndParameters);
-  KEEP_ALIAS_TARGETS(m->integerVarsData, m->integerParameterData, m->integerAlias, m->nAliasIntegerArray, resultFormatHasCheapAliasesAndParameters);
-  KEEP_ALIAS_TARGETS(m->booleanVarsData, m->booleanParameterData, m->booleanAlias, m->nAliasBooleanArray, resultFormatHasCheapAliasesAndParameters);
-  KEEP_ALIAS_TARGETS(m->stringVarsData, m->stringParameterData, m->stringAlias, m->nAliasStringArray, resultFormatHasCheapAliasesAndParameters);
 }
 
 /**
@@ -708,7 +688,6 @@ static void finishNonInteractiveSimulation(SIMULATION_RUN *run, DATA* data, thre
  */
 int initializeResultData(DATA* simData, threadData_t *threadData, int cpuTime)
 {
-  int resultFormatHasCheapAliasesAndParameters = 0;
   int retVal = 0;
   mmc_sint_t maxSteps = 4 * simData->simulationInfo->numSteps;
   free((void*) sim_result.filename);
@@ -725,7 +704,6 @@ int initializeResultData(DATA* simData, threadData_t *threadData, int cpuTime)
     sim_result.emit = rust_result_emit;
     sim_result.writeParameterData = rust_result_writeParameterData;
     sim_result.free = rust_result_free;
-    resultFormatHasCheapAliasesAndParameters = 1;
 #if !defined(OMC_MINIMAL_RUNTIME)
   } else if(0 == strcmp("ia", simData->simulationInfo->outputFormat)) {
     sim_result.init = ia_init;
@@ -737,7 +715,7 @@ int initializeResultData(DATA* simData, threadData_t *threadData, int cpuTime)
     errorStreamPrint(OMC_LOG_STDOUT, 0, "Unknown output format: %s", simData->simulationInfo->outputFormat);
     return 1;
   }
-  initializeOutputFilter(simData->modelData, simData->simulationInfo->variableFilter, resultFormatHasCheapAliasesAndParameters);
+  initializeOutputFilter(simData->modelData, simData->simulationInfo->variableFilter);
   sim_result.init(&sim_result, simData, threadData);
   OMC_ERROR_CHECK_RETURN(1);
   infoStreamPrint(OMC_LOG_SOLVER, 0, "Allocated simulation result data storage for method '%s' and file='%s'", (char*) simData->simulationInfo->outputFormat, sim_result.filename);

@@ -1025,11 +1025,9 @@ fn read_alias(out: *mut DATA_ALIAS, vars: &[Option<XmlVar>], count: usize, maps:
 
 /// C's `initializeOutputFilter` (`simulation_runtime.c`): `variableFilter` as a
 /// POSIX extended regex over every result name, on top of the protected/hidden
-/// verdicts `read_variables` left. An alias that matches keeps the variable it
-/// names; a parameter alias only where the format writes parameters cheaply
-/// (`mat`).
+/// verdicts `read_variables` left. An alias of time is never dropped.
 #[cfg(feature = "standalone")]
-pub fn initialize_output_filter(md: &mut MODEL_DATA, filter: &str, cheap_aliases_and_params: bool) {
+pub fn initialize_output_filter(md: &mut MODEL_DATA, filter: &str) {
     let pattern = format!("^({filter})$");
     if pattern == "^(.*)$" {
         return;
@@ -1049,7 +1047,7 @@ pub fn initialize_output_filter(md: &mut MODEL_DATA, filter: &str, cheap_aliases
         !name.to_str().is_ok_and(|n| re.is_match(n)) as modelica_boolean
     };
     macro_rules! filter_group {
-        ($n:expr, $vars:expr, $n_alias:expr, $aliases:expr, $params:expr) => {{
+        ($n:expr, $vars:expr, $n_alias:expr, $aliases:expr) => {{
             for i in 0..$n as usize {
                 let v = unsafe { &mut *$vars.add(i) };
                 if v.filterOutput == 0 {
@@ -1058,23 +1056,8 @@ pub fn initialize_output_filter(md: &mut MODEL_DATA, filter: &str, cheap_aliases
             }
             for i in 0..$n_alias as usize {
                 let al = unsafe { &mut *$aliases.add(i) };
-                if al.filterOutput != 0 {
-                    continue;
-                }
-                match al.aliasType {
-                    0 => {
-                        al.filterOutput = dropped(al.info.name);
-                        if al.filterOutput == 0 {
-                            unsafe { (*$vars.add(al.nameID as usize)).filterOutput = 0 };
-                        }
-                    }
-                    1 => {
-                        al.filterOutput = dropped(al.info.name);
-                        if al.filterOutput == 0 && cheap_aliases_and_params {
-                            unsafe { (*$params.add(al.nameID as usize)).filterOutput = 0 };
-                        }
-                    }
-                    _ => {}
+                if al.filterOutput == 0 && al.aliasType != 2 {
+                    al.filterOutput = dropped(al.info.name);
                 }
             }
         }};
@@ -1083,28 +1066,24 @@ pub fn initialize_output_filter(md: &mut MODEL_DATA, filter: &str, cheap_aliases
         md.nVariablesRealArray,
         md.realVarsData,
         md.nAliasRealArray,
-        md.realAlias,
-        md.realParameterData
+        md.realAlias
     );
     filter_group!(
         md.nVariablesIntegerArray,
         md.integerVarsData,
         md.nAliasIntegerArray,
-        md.integerAlias,
-        md.integerParameterData
+        md.integerAlias
     );
     filter_group!(
         md.nVariablesBooleanArray,
         md.booleanVarsData,
         md.nAliasBooleanArray,
-        md.booleanAlias,
-        md.booleanParameterData
+        md.booleanAlias
     );
     filter_group!(
         md.nVariablesStringArray,
         md.stringVarsData,
         md.nAliasStringArray,
-        md.stringAlias,
-        md.stringParameterData
+        md.stringAlias
     );
 }

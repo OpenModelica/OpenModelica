@@ -277,7 +277,7 @@ pub extern "C" fn _main_initRuntimeAndSimulation(
     // C's `initializeOutputFilter`: `-variableFilter` else the model's own.
     let filter = flag_value(FLAG_VARIABLE_FILTER).unwrap_or_else(|| cstr(si.variableFilter));
     let output_format = flag_value(FLAG_OUTPUT_FORMAT).unwrap_or_else(|| cstr(si.outputFormat));
-    model_data::initialize_output_filter(md, &filter, output_format == "mat");
+    model_data::initialize_output_filter(md, &filter);
 
     crate::nls::install_hooks(data, thread_data, &prefix);
     // The per-system clocks cost two clock reads per solve, so they are only armed

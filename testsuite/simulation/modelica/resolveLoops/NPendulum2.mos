@@ -6,7 +6,7 @@
 loadFile("Pendulum.mo");
 loadModel(Modelica, {"4.1.0"}); getErrorString();
 setDebugFlags("backenddaeinfo,reshufflePost");getErrorString();
-simulate(Pendulum.Pendulum2, stopTime=1); getErrorString();
+simulate(Pendulum.Pendulum2, stopTime=1, simflags="-emit_protected"); getErrorString();
 
 res := OpenModelica.Scripting.compareSimulationResults("Pendulum.Pendulum2_res.mat",
   getEnvironmentVar("REFERENCEFILES")+"/resolveLoops/Pendulum2.mat",
@@ -24,7 +24,7 @@ res := OpenModelica.Scripting.compareSimulationResults("Pendulum.Pendulum2_res.m
 // ""
 // record SimulationResult
 //     resultFile = "Pendulum.Pendulum2_res.mat",
-//     simulationOptions = "startTime = 0.0, stopTime = 1.0, numberOfIntervals = 500, tolerance = 1e-6, method = 'auto', fileNamePrefix = 'Pendulum.Pendulum2', options = '', outputFormat = 'mat', variableFilter = '.*', cflags = '', simflags = ''",
+//     simulationOptions = "startTime = 0.0, stopTime = 1.0, numberOfIntervals = 500, tolerance = 1e-6, method = 'auto', fileNamePrefix = 'Pendulum.Pendulum2', options = '', outputFormat = 'mat', variableFilter = '.*', cflags = '', simflags = '-emit_protected'",
 //     messages = "LOG_SUCCESS       | info    | The initialization finished successfully without homotopy method.
 // LOG_SUCCESS       | info    | The simulation finished successfully.
 // "

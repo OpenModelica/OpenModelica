@@ -49,6 +49,17 @@ struct blocks
   long *column;                             /* first row column of each array variable, -1 if not kept; for its aliases */
 };
 
+/* A variable that the filter drops still needs a column (without a name) if an
+ * alias of it is in the result file. */
+#define NEED_ALIAS_TARGETS(blocks, aliases, nAliases) \
+  do { \
+    for (long i = 0; i < (nAliases); i++) { \
+      if (!(aliases)[i].filterOutput && (aliases)[i].aliasType == ALIAS_TYPE_VARIABLE) { \
+        (blocks).column[(aliases)[i].nameID] = 0; \
+      } \
+    } \
+  } while (0)
+
 struct rust_result_data
 {
   omc_result_writer *writer;
@@ -171,6 +182,10 @@ void rust_result_init(simulation_result *self, DATA *data, threadData_t *threadD
   initBlocks(&d->ints, mData->nVariablesIntegerArray);
   initBlocks(&d->bools, mData->nVariablesBooleanArray);
   initBlocks(&d->strs, mData->nVariablesStringArray);
+  NEED_ALIAS_TARGETS(d->reals, mData->realAlias, mData->nAliasRealArray);
+  NEED_ALIAS_TARGETS(d->ints, mData->integerAlias, mData->nAliasIntegerArray);
+  NEED_ALIAS_TARGETS(d->bools, mData->booleanAlias, mData->nAliasBooleanArray);
+  NEED_ALIAS_TARGETS(d->strs, mData->stringAlias, mData->nAliasStringArray);
 
   /* Row layout: time, $cpuTime, $solverSteps, kept reals, sensitivities, kept
    * integers, kept booleans, kept strings (as interned ids). */
@@ -193,8 +208,9 @@ void rust_result_init(simulation_result *self, DATA *data, threadData_t *threadD
   for (i = 0; i < mData->nVariablesRealArray; i++) {
     const STATIC_REAL_DATA *v = &mData->realVarsData[i];
     const modelica_boolean isStateDerivative = mData->nStatesArray <= i && i < 2 * mData->nStatesArray;
-    if (v->filterOutput) continue;
+    if (v->filterOutput && d->reals.column[i] < 0) continue;
     column = addBlock(d, &d->reals, OMC_RESULT_TYPE_REAL, i, sInfo->realVarsIndex[i], v->dimension.scalar_length);
+    if (v->filterOutput) continue;
     addSignals(d, &v->dimension, isStateDerivative, (omc_result_signal) {
       .name = v->info.name, .description = v->info.comment,
       .unit = mmcString(&v->attribute.unit), .display_unit = mmcString(&v->attribute.displayUnit),
@@ -213,24 +229,27 @@ void rust_result_init(simulation_result *self, DATA *data, threadData_t *threadD
   }
   for (i = 0; i < mData->nVariablesIntegerArray; i++) {
     const STATIC_INTEGER_DATA *v = &mData->integerVarsData[i];
-    if (v->filterOutput) continue;
+    if (v->filterOutput && d->ints.column[i] < 0) continue;
     column = addBlock(d, &d->ints, OMC_RESULT_TYPE_INTEGER, i, sInfo->integerVarsIndex[i], v->dimension.scalar_length);
+    if (v->filterOutput) continue;
     addSignals(d, &v->dimension, FALSE, withEnumeration(v->enumeration, (omc_result_signal) {
       .name = v->info.name, .description = v->info.comment,
       .type = OMC_RESULT_TYPE_INTEGER, .kind = OMC_RESULT_KIND_COLUMN, .column = column, .unvarying = v->time_unvarying}));
   }
   for (i = 0; i < mData->nVariablesBooleanArray; i++) {
     const STATIC_BOOLEAN_DATA *v = &mData->booleanVarsData[i];
-    if (v->filterOutput) continue;
+    if (v->filterOutput && d->bools.column[i] < 0) continue;
     column = addBlock(d, &d->bools, OMC_RESULT_TYPE_BOOLEAN, i, sInfo->booleanVarsIndex[i], v->dimension.scalar_length);
+    if (v->filterOutput) continue;
     addSignals(d, &v->dimension, FALSE, (omc_result_signal) {
       .name = v->info.name, .description = v->info.comment,
       .type = OMC_RESULT_TYPE_BOOLEAN, .kind = OMC_RESULT_KIND_COLUMN, .column = column, .unvarying = v->time_unvarying});
   }
   for (i = 0; i < mData->nVariablesStringArray; i++) {
     const STATIC_STRING_DATA *v = &mData->stringVarsData[i];
-    if (v->filterOutput) continue;
+    if (v->filterOutput && d->strs.column[i] < 0) continue;
     column = addBlock(d, &d->strs, OMC_RESULT_TYPE_STRING, i, sInfo->stringVarsIndex[i], v->dimension.scalar_length);
+    if (v->filterOutput) continue;
     addSignals(d, &v->dimension, FALSE, (omc_result_signal) {
       .name = v->info.name, .description = v->info.comment,
       .type = OMC_RESULT_TYPE_STRING, .kind = OMC_RESULT_KIND_COLUMN, .column = column, .unvarying = v->time_unvarying});
