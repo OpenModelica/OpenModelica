@@ -1,0 +1,90 @@
+// name: EventStepRetry.mos - a step that fails after an event
+// keywords: maxStepRetries, sample, zero crossing, clock
+// status: correct
+// teardown_command: rm -rf EventStepRetry.NoStates* EventStepRetry.States*
+//
+// The external function fails one time, at the first call after t=0.17. The
+// events between the last output point (t=0.1) and this time must not get lost
+// when the step is repeated.
+
+loadString("
+package EventStepRetry
+  function failOnce
+    input Real t;
+    output Real y;
+    external \"C\" y = failOnce(t) annotation(Include=\"
+#include <ModelicaUtilities.h>
+static double failOnce(double t)
+{
+  static int failed = 0;
+  if (!failed && t > 0.17) {
+    failed = 1;
+    ModelicaError(\\\"failed at t > 0.17\\\");
+  }
+  return t;
+}\");
+  end failOnce;
+
+  partial model Events
+    Real y = failOnce(time);
+    Real u;
+    discrete Integer n(start = 0, fixed = true);
+    discrete Integer k(start = 0, fixed = true);
+    discrete Integer m(start = 0, fixed = true);
+    discrete Real last(start = -1, fixed = true);
+    Integer c(start = 0);
+  equation
+    when sample(0.15, 10) then
+      n = pre(n) + 1;
+      last = time;
+    end when;
+    when u > 0.13 then
+      k = pre(k) + 1;
+    end when;
+    when {time > 0.12, sample(0.14, 10)} then
+      m = pre(m) + 1;
+    end when;
+    when Clock(0.16) then
+      c = previous(c) + 1;
+    end when;
+  end Events;
+
+  model NoStates
+    extends Events(u = y);
+  end NoStates;
+
+  model States
+    extends Events(u = x);
+    Real x(start = 0, fixed = true);
+    Real z(start = 0, fixed = true);
+  equation
+    der(x) = 1 + 0*y;
+    der(z) = n;
+  end States;
+end EventStepRetry;
+"); getErrorString();
+echo(false); res := simulate(EventStepRetry.NoStates, numberOfIntervals = 10); echo(true); getErrorString();
+regexBool(res.messages, "Integrator attempt to handle a problem");
+{val(n, 1.0), val(k, 1.0), val(m, 1.0), val(last, 1.0), val(c, 1.0)}; getErrorString();
+echo(false); res := simulate(EventStepRetry.States, numberOfIntervals = 10); echo(true); getErrorString();
+regexBool(res.messages, "Integrator attempt to handle a problem");
+{val(n, 1.0), val(k, 1.0), val(m, 1.0), val(last, 1.0), val(c, 1.0)}; getErrorString();
+abs(val(x, 1.0) - 1) < 1e-6; abs(val(z, 1.0) - 0.85) < 1e-6; getErrorString();
+
+// Result:
+// true
+// ""
+// true
+// ""
+// true
+// {1.0, 1.0, 2.0, 0.15, 7.0}
+// ""
+// true
+// ""
+// true
+// {1.0, 1.0, 2.0, 0.15, 7.0}
+// ""
+// true
+// true
+// ""
+// endResult
