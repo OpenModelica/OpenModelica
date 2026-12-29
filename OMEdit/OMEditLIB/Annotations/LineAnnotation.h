@@ -155,6 +155,7 @@ public:
 
   static QColor findLineColorForConnection(Element *pComponent);
   void clearCollidingConnections();
+  void setConnectionSet(const QString &connectionSet) {mConnectionSet = connectionSet;}
   void handleCollidingConnections();
 private:
   ModelInstance::Line *mpLine;
@@ -181,6 +182,7 @@ private:
   QString mAlpha;
   OMSModel::ConnectionType mOMSConnectionType;
   bool mActiveState;
+  QString mConnectionSet;
   QVector<Element*> mCollidingConnectorElements;
   QVector<LineAnnotation*> mCollidingConnections;
 public slots:

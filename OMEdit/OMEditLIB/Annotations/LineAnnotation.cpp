@@ -650,6 +650,38 @@ QPainterPath LineAnnotation::shape() const
   return addPathStroker(path);
 }
 
+/*!
+ * \brief addLineDirections
+ * Adds the directions in which the line leaves the point, without duplicates.
+ * \param points
+ * \param point
+ * \param directions
+ */
+static void addLineDirections(const PointArrayAnnotation &points, const QPointF &point, QVector<QPointF> &directions)
+{
+  const qreal epsilon = 1e-6;
+  for (int i = 0; i + 1 < points.size(); ++i) {
+    const QLineF line1(point, points.at(i));
+    const QLineF line2(point, points.at(i + 1));
+    const bool isPointOnLine = line1.length() + line2.length() < QLineF(points.at(i), points.at(i + 1)).length() + epsilon;
+    if (!isPointOnLine) {
+      continue;
+    }
+    for (const QLineF &line : {line1, line2}) {
+      if (line.length() < epsilon) {
+        continue;
+      }
+      const QPointF direction = line.unitVector().p2() - point;
+      const bool isNew = std::none_of(directions.cbegin(), directions.cend(), [&](const QPointF &other) {
+        return (direction - other).manhattanLength() < epsilon;
+      });
+      if (isNew) {
+        directions.append(direction);
+      }
+    }
+  }
+}
+
 void LineAnnotation::paint(QPainter *painter, const QStyleOptionGraphicsItem *option, QWidget *widget)
 {
   Q_UNUSED(option);
@@ -706,6 +738,13 @@ void LineAnnotation::paint(QPainter *painter, const QStyleOptionGraphicsItem *op
                       && intersectionPoint != lastPoint1
                       && intersectionPoint != firstPoint2
                       && intersectionPoint != lastPoint2) {
+                    // Issue #11194. Two lines that turn together do not branch.
+                    QVector<QPointF> directions;
+                    addLineDirections(mPoints, intersectionPoint, directions);
+                    addLineDirections(points, intersectionPoint, directions);
+                    if (directions.size() < 3) {
+                      continue;
+                    }
                     // draw the intersection point node with 50% increased width
                     int radii = qCeil(painter->pen().widthF() * 1.5);
                     painter->save();
@@ -1404,13 +1443,9 @@ void LineAnnotation::handleCollidingConnections()
         mCollidingConnectorElements.append(pElement);
       }
     } else if (LineAnnotation *pConnectionAnnotation = dynamic_cast<LineAnnotation*>(items.at(i))) {
-      /* Issue #14335
-       * We check start and end element names to avoid adding connections which are not connected to the same component as colliding connections.
-       * We have array elements as connectors so we cannot compare the pointers of start and end elements.
-       */
+      // Issue #14335 and #11194. Only connections of the same connection set can have a common node.
       if (mSmooth != StringHandler::SmoothBezier && pConnectionAnnotation->getSmooth() != StringHandler::SmoothBezier && pConnectionAnnotation->isConnection()
-          && (mStartElementName == pConnectionAnnotation->getStartElementName() || mStartElementName == pConnectionAnnotation->getEndElementName()
-              || mEndElementName == pConnectionAnnotation->getStartElementName() || mEndElementName == pConnectionAnnotation->getEndElementName())) {
+          && mConnectionSet == pConnectionAnnotation->mConnectionSet) {
         mCollidingConnections.append(pConnectionAnnotation);
       }
     }
