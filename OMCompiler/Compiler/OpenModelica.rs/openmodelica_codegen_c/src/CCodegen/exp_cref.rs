@@ -249,8 +249,8 @@ pub(crate) fn dae_exp_cref_rhs_sim_context(ecr: &Ref<E>, ctx: &Context, pre: &mu
     }
 }
 
-/// A fresh 1-D array of the elements of array cref cr, for elements that are not consecutive in
-/// the variable arrays (a state beside an algebraic, an alias).
+/// A 1-D array of the elements of array cref cr, for elements that are not consecutive in
+/// the variable arrays (a state beside an algebraic, an alias): a static one for constants.
 pub(crate) fn dae_exp_cref_rhs_array_elems(
     cr: &Ref<Cr>,
     ty: &str,
@@ -258,15 +258,38 @@ pub(crate) fn dae_exp_cref_rhs_array_elems(
     pre: &mut W,
     d: &mut Decls,
 ) -> Result<String> {
-    let elems_ = join(CR::expandCref(cr, true)?.iter(), ", ", |e| {
+    let crefs = CR::expandCref(cr, true)?;
+    let elems_ = join(crefs.iter(), ", ", |e| {
         Ok(context_cref(e, ctx, pre, d, "")?.into_owned())
     })?;
+    if is_constant_array_cref(&crefs)? {
+        let name = cat!("_OMC_CONST_ARRAY", System::tmpTick());
+        wr!(d.aux;
+            "static struct { mmc_uint_t rc; _index_t d[1]; } ", &name, "_dims = {OMC_RC_IMMORTAL, {", crefs.len(),
+            "}};\n"
+            "static const modelica_", ty, " ", &name, "_data[] = {", &elems_, "};\n"
+            "static const ", ty, "_array ", &name, " = {.ndims = 1, .dim_size = ", &name, "_dims.d, .data = (void*)",
+            &name, "_data, .flexible = 0, .owns_data = 0};\n"
+        );
+        return Ok(name);
+    }
     let tmp = temp_decl(&cat!(ty, "_array"), d)?;
     wr!(pre;
         @rc_release_before(&cat!(ty, "_array"), &tmp), "array_alloc_scalar_", ty, "_array(&", &tmp, ", ",
-        CR::expandCref(cr, true)?.len(), ", ", &elems_, ");\n"
+        crefs.len(), ", ", &elems_, ");\n"
     );
     Ok(tmp)
+}
+
+fn is_constant_array_cref(elements: &List<Ref<Cr>>) -> Result<bool> {
+    let sim_code = U::getSimCode()?;
+    for cr in elements.iter() {
+        let var = U::cref2simvar(cr.clone(), &sim_code)?;
+        if !matches!(var.varKind, VarKind::CONST { .. }) || var.initialValue.is_none() {
+            return Ok(false);
+        }
+    }
+    Ok(!elements.is_empty())
 }
 
 pub(crate) fn dae_exp_cref_rhs_fun_context(ecr: &Ref<E>, ctx: &Context, pre: &mut W, d: &mut Decls) -> Result<String> {

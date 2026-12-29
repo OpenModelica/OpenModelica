@@ -879,7 +879,7 @@ fn fill_from_vars(ctx: &mut FnCtx, dst: u32, cref: &DAE::ComponentRef) -> Result
         ctx.emit(I::I32Add);
         ctx.emit(I::LocalSet(at));
         let name = openmodelica_frontend_dump::ComponentReferenceBasics::crefLastIdent(&field_cref)?;
-        if let Some(value) = constant_member(&leaf_ty, &name) {
+        if let Some(value) = constant_member(ctx, &field_cref, &leaf_ty, &name) {
             rc_member(ctx, &ft, at, "release")?;
             assign_member(ctx, &ft, at, &value, true)?;
             continue;

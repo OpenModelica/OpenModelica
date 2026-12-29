@@ -2926,6 +2926,11 @@ algorithm
   end if;
   for cr in crefs loop
     v := cref2simvar(cr, simCode);
+    // A constant has no storage.
+    outContiguous := match v.varKind case BackendDAE.CONST() then false; else true; end match;
+    if not outContiguous then
+      return;
+    end if;
     // A cref the SimCode does not know is a whole-array Jacobian seed,
     // addressed through the seed's own value array.
     if v.index < 0 then

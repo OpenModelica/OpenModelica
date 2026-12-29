@@ -21,14 +21,29 @@ model RecordConstantArray
     input Real u;
     output Real y = u*sum(r.a) + (if r.s[2] == \"y\" then 100 else 0);
   end f;
+  function g
+    input Base r;
+    output Real y = h(r.a, r.n);
+    annotation(Inline = true);
+  end g;
+  function h
+    input Real a[:];
+    input Integer n;
+    output Real y = a[n];
+  end h;
   parameter Rec r;
+  parameter Real p = 2*g(r);
   Real y = f(r, time);
+  Real z(start = 0, fixed = true);
+equation
+  der(z) = p;
 initial algorithm
   assert(f(r, 1.0) > 0, \"f\");
 end RecordConstantArray;
 "); getErrorString();
 simulate(RecordConstantArray); getErrorString();
 val(y, 1.0);
+val(z, 1.0);
 
 // Result:
 // true
@@ -42,4 +57,5 @@ val(y, 1.0);
 // end SimulationResult;
 // ""
 // 105.0
+// 6.0
 // endResult
