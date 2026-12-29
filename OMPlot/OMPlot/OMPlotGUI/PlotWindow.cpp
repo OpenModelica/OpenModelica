@@ -70,6 +70,8 @@
 #include <QLineEdit>
 #include <QColorDialog>
 #include <QApplication>
+#include <QClipboard>
+#include <QKeyEvent>
 
 using namespace OMPlot;
 
@@ -204,6 +206,9 @@ void PlotWindow::setUpWidget(int toolbarIconSize)
 {
   // create an instance of qwt plot
   mpPlot = new Plot(this);
+  /* without this a click on an axis or a toolbar button moves the focus out of the plot window, to the QMdiSubWindow */
+  setFocusPolicy(Qt::ClickFocus);
+  setFocusProxy(mpPlot->canvas());
   // set up the toolbar
   setupToolbar(toolbarIconSize);
   // set the default values
@@ -567,14 +572,13 @@ void PlotWindow::setupToolbar(int toolbarIconSize)
   toolBar->addWidget(mpSetupButton);
   toolBar->addSeparator();
   //EXPORT
-  QToolButton *btnExport = new QToolButton(toolBar);
-  QString save(tr("Save"));
-  btnExport->setText(save);
-  btnExport->setToolTip(save);
-  btnExport->setStatusTip(save);
-  btnExport->setIcon(QIcon(":/Resources/icons/save.svg"));
-  connect(btnExport, &QToolButton::clicked, this, &PlotWindow::exportDocument);
-  toolBar->addWidget(btnExport);
+  /* Save button. With Shift held down it shows the copy icon and copies the plot to the clipboard instead. */
+  mpSaveButton = new QToolButton(toolBar);
+  connect(mpSaveButton, &QToolButton::clicked, this, &PlotWindow::saveOrCopyToClipboard);
+  updateSaveButton(false);
+  toolBar->addWidget(mpSaveButton);
+  /* the key events go to the widget with the focus, so watch the Shift key for the whole application */
+  qApp->installEventFilter(this);
   toolBar->addSeparator();
   //PRINT
   QToolButton *btnPrint = new QToolButton(toolBar);
@@ -1631,12 +1635,15 @@ void PlotWindow::exportDocument()
 {
   static QString lastOpenDir;
   QString dir = lastOpenDir.isEmpty() ? QDir::homePath() : lastOpenDir;
-  QString fileName = QFileDialog::getSaveFileName(this, tr("Save File As"), dir, tr("Image Files (*.png *.svg *.bmp)"));
+  QFileDialog fileDialog(this, tr("Save File As"), dir, tr("Image Files (*.png *.svg *.bmp)"));
+  fileDialog.setAcceptMode(QFileDialog::AcceptSave);
+  fileDialog.setDefaultSuffix("png");
+  QString fileName = fileDialog.exec() == QDialog::Accepted ? fileDialog.selectedFiles().value(0) : QString();
 
   if (!fileName.isEmpty()) {
     lastOpenDir = QFileInfo(fileName).absoluteDir().absolutePath();
     // export svg
-    if (fileName.endsWith(".svg")) {
+    if (fileName.endsWith(".svg", Qt::CaseInsensitive)) {
 #if QWT_VERSION < 0x060000
       QSvgGenerator generator;
       generator.setTitle(tr("OMPlot - OpenModelica Plot"));
@@ -1646,33 +1653,143 @@ void PlotWindow::exportDocument()
       mpPlot->print(generator);
 #else
       QwtPlotRenderer plotRenderer;
-      plotRenderer.setDiscardFlag(QwtPlotRenderer::DiscardBackground);  /* removes the gray widget background when OMPlot is used as library. */
+      /* removes the gray widget background when OMPlot is used as library. In dark mode the light text needs the background. */
+      plotRenderer.setDiscardFlag(QwtPlotRenderer::DiscardBackground, !OMPlot::isDarkMode());
       plotRenderer.renderDocument(mpPlot, fileName, QSizeF(mpPlot->widthMM(), mpPlot->heightMM()));
 #endif
     }
     // export png, bmp
     else
     {
-#if QWT_VERSION < 0x060000
-      QPixmap pixmap(mpPlot->size());
-      /* removes the gray widget background when OMPlot is used as library. */
-      pixmap.fill(Qt::white);
-      mpPlot->render(&pixmap, QPoint(), QRegion(), DrawChildren);
-#else
-      QwtPlotRenderer plotRenderer;
-      plotRenderer.setDiscardFlag(QwtPlotRenderer::DiscardBackground);  /* removes the gray widget background when OMPlot is used as library. */
-      QPixmap pixmap(mpPlot->size());
-      /* dark mode draws the axis and legend text in the palette text color, so the export keeps the screen background */
-      pixmap.fill(OMPlot::isDarkMode() ? mpPlot->canvasBackground().color() : QColor(Qt::white));
-      QPainter painter(&pixmap);
-      QRect rect = mpPlot->geometry();
-      painter.setWindow(rect);
-      plotRenderer.render(mpPlot, &painter, rect);
-#endif
+      QPixmap pixmap = renderPlotToPixmap();
       if (!pixmap.save(fileName)) {
         QMessageBox::critical(this, "Error", "Failed to save image " + fileName);
       }
     }
+  }
+}
+
+/*!
+ * \brief PlotWindow::renderPlotToPixmap
+ * Renders the plot, as it is shown, to a pixmap.
+ * \return the rendered plot.
+ */
+QPixmap PlotWindow::renderPlotToPixmap()
+{
+  const qreal devicePixelRatio = mpPlot->devicePixelRatioF();
+  QPixmap pixmap(mpPlot->size() * devicePixelRatio);
+  pixmap.setDevicePixelRatio(devicePixelRatio);
+#if QWT_VERSION < 0x060000
+  /* removes the gray widget background when OMPlot is used as library. */
+  pixmap.fill(Qt::white);
+  mpPlot->render(&pixmap, QPoint(), QRegion(), DrawChildren);
+#else
+  QwtPlotRenderer plotRenderer;
+  plotRenderer.setDiscardFlag(QwtPlotRenderer::DiscardBackground);  /* removes the gray widget background when OMPlot is used as library. */
+  /* dark mode draws the axis and legend text in the palette text color, so the export keeps the screen background */
+  pixmap.fill(OMPlot::isDarkMode() ? mpPlot->canvasBackground().color() : QColor(Qt::white));
+  QPainter painter(&pixmap);
+  plotRenderer.render(mpPlot, &painter, mpPlot->rect());
+#endif
+  return pixmap;
+}
+
+/*!
+ * \brief PlotWindow::copyToClipboard
+ * Copies the plot to the clipboard as an image, the same image that is saved to a png file.
+ */
+void PlotWindow::copyToClipboard()
+{
+  QApplication::clipboard()->setPixmap(renderPlotToPixmap());
+}
+
+/*!
+ * \brief PlotWindow::saveOrCopyToClipboard
+ * Slot activated when the Save button is clicked.
+ * Copies the plot to the clipboard if Shift is held down, otherwise saves it to a file.
+ */
+void PlotWindow::saveOrCopyToClipboard()
+{
+  if (QApplication::keyboardModifiers() & Qt::ShiftModifier) {
+    copyToClipboard();
+  } else {
+    exportDocument();
+  }
+}
+
+/*!
+ * \brief PlotWindow::updateSaveButton
+ * Shows the Save button as a Copy to Clipboard button while Shift is held down.
+ * \param shift
+ */
+void PlotWindow::updateSaveButton(bool shift)
+{
+  if (!mpSaveButton || mSaveButtonShowsCopy == shift) {
+    return;
+  }
+  mSaveButtonShowsCopy = shift;
+  const QString save(tr("Save"));
+  const QString copy(tr("Copy to Clipboard"));
+  const QString copyKeys(tr("Shift+Click or %1").arg(QKeySequence(QKeySequence::Copy).toString(QKeySequence::NativeText)));
+  mpSaveButton->setText(shift ? copy : save);
+  mpSaveButton->setIcon(QIcon(shift ? ":/Resources/icons/copy.svg" : ":/Resources/icons/save.svg"));
+  mpSaveButton->setToolTip(shift ? copy : QString("%1\n%2: %3").arg(save, copyKeys, copy));
+  mpSaveButton->setStatusTip(shift ? copy : QString("%1 (%2: %3)").arg(save, copyKeys, copy));
+}
+
+/*!
+ * \brief PlotWindow::eventFilter
+ * Watches the Shift key, for the whole application, to update the Save button.
+ * \param pObject
+ * \param pEvent
+ * \return true for the Ctrl+C of the grid combo box, otherwise false.
+ */
+bool PlotWindow::eventFilter(QObject *pObject, QEvent *pEvent)
+{
+  switch (pEvent->type()) {
+    case QEvent::KeyPress:
+    case QEvent::KeyRelease: {
+      const QKeyEvent *pKeyEvent = static_cast<QKeyEvent*>(pEvent);
+      const bool press = pEvent->type() == QEvent::KeyPress;
+      /* the combo box uses up the key for the search in its items */
+      if (press && pObject == mpGridComboBox && pKeyEvent->matches(QKeySequence::Copy)) {
+        copyToClipboard();
+        return true;
+      }
+      /* OMNotebook has a hidden plot window in each graph cell */
+      if (pKeyEvent->key() == Qt::Key_Shift && mpSaveButton->isVisible()) {
+        updateSaveButton(press);
+      }
+      break;
+    }
+    case QEvent::Enter:
+    case QEvent::Show:
+      /* Shift may have been pressed or released while another application was active or the button was hidden */
+      if (pObject == mpSaveButton) {
+        updateSaveButton(QGuiApplication::queryKeyboardModifiers() & Qt::ShiftModifier);
+      }
+      break;
+    case QEvent::ApplicationDeactivate:
+      updateSaveButton(false);
+      break;
+    default:
+      break;
+  }
+  return QMainWindow::eventFilter(pObject, pEvent);
+}
+
+/*!
+ * \brief PlotWindow::keyPressEvent
+ * Copies the plot to the clipboard with Ctrl+C.
+ * Not a QAction shortcut: that is ambiguous with the Ctrl+C of OMNotebook, and then neither of them runs.
+ * \param pEvent
+ */
+void PlotWindow::keyPressEvent(QKeyEvent *pEvent)
+{
+  if (pEvent->matches(QKeySequence::Copy)) {
+    copyToClipboard();
+  } else {
+    QMainWindow::keyPressEvent(pEvent);
   }
 }
 

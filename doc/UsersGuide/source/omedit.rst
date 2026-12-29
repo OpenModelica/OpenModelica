@@ -1153,7 +1153,8 @@ Plot Window Menu
 
 -  *Fit in View* - Adjusts the plot canvas to according to the size of plot curves.
 
--  *Save* - Saves the plot to file system as .png, .svg or .bmp.
+-  *Save* - Saves the plot to file system as .png, .svg or .bmp. Shift+Click on the button, or Ctrl+C in
+   the plot window, copies the plot to the clipboard.
 
 -  *Print* - Prints the plot.
 
