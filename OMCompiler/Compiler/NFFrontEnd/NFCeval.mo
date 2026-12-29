@@ -425,7 +425,11 @@ algorithm
         return;
       end if;
 
-      binding := makeImplicitStartBinding(comp, node, target);
+      // A parent with a binding gives the component its value, but the value
+      // could not be evaluated.
+      if not hasParentBinding(cref) then
+        binding := makeImplicitStartBinding(comp, node, target);
+      end if;
     end if;
   end if;
 
@@ -746,6 +750,21 @@ algorithm
     else NFBinding.EMPTY_BINDING;
   end matchcontinue;
 end makeComponentBinding;
+
+function hasParentBinding
+  input ComponentRef cref;
+  output Boolean hasBinding = false;
+protected
+  ComponentRef parent_cr = ComponentRef.rest(cref);
+  InstNode parent;
+algorithm
+  while ComponentRef.isCref(parent_cr) and not hasBinding loop
+    parent := ComponentRef.node(parent_cr);
+    hasBinding := InstNode.isComponent(parent) and
+                  Binding.hasExp(Component.getBinding(InstNode.component(parent)));
+    parent_cr := ComponentRef.rest(parent_cr);
+  end while;
+end hasParentBinding;
 
 function makeImplicitStartBinding
   "Creates a binding for a fixed parameter that has neither a binding nor a start
