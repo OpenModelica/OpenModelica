@@ -11538,6 +11538,11 @@ algorithm
 end dumpVarMappingTuple;
 
 
+protected constant list<String> FMU_SOLVER_FLAGS = {
+  "cvodeLinearMultistepMethod", "cvodeNonlinearSolverIteration", "initialStepSize",
+  "jacobianNominalFactor", "maxIntegrationOrder"}
+  "The flags of the ODE solver that every FMU can honour.";
+
 public function createFMISimulationFlags
   "Function reads FMI simulation flags from user input --fmiFlags
    and creates FmiSimulationFlags record for code generation.
@@ -11613,7 +11618,7 @@ algorithm
             Error.addCompilerWarning(msg);
           end if;
         end if;
-      else
+      elseif not listMember(tmpName, FMU_SOLVER_FLAGS) then
         if printWarning then
           msg := "Adding unknown FMU simulation flag \"" + tmpName + "\" .";
           Error.addCompilerWarning(msg);

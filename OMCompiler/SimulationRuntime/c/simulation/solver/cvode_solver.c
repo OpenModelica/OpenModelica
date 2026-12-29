@@ -44,6 +44,7 @@
 #include "omc_math.h"
 
 #include "../../util/omc_error.h"
+#include "../../util/omc_numbers.h"
 #include "../../gc/omc_gc.h"
 
 #include "dassl.h"
@@ -553,7 +554,7 @@ void cvodeGetConfig(CVODE_CONFIG *config, threadData_t *threadData)
   /* Initial step size */
   if (omc_flag[FLAG_INITIAL_STEP_SIZE])
   {
-    config->initStepSize = atof(omc_flagValue[FLAG_INITIAL_STEP_SIZE]);
+    config->initStepSize = om_strtod(omc_flagValue[FLAG_INITIAL_STEP_SIZE], NULL);
     assertStreamReturn(threadData, config->initStepSize >= DASSL_STEP_EPS, , "Selected initial step size %e is too small.", config->initStepSize);
   }
   else
@@ -782,7 +783,7 @@ int cvode_solver_initial(DATA *data, threadData_t *threadData, SOLVER_INFO *solv
     cvodeData->delta_hh = (double *)malloc(cvodeData->N * sizeof(double));
     assertStreamReturn(threadData, cvodeData->ysave != NULL && cvodeData->delta_hh != NULL, -1, "Out of memory.");
     cvodeData->jacNominalFactor = omc_flag[FLAG_JACOBIAN_NOMINAL_FACTOR]
-        ? atof(omc_flagValue[FLAG_JACOBIAN_NOMINAL_FACTOR]) : 1.0;
+        ? om_strtod(omc_flagValue[FLAG_JACOBIAN_NOMINAL_FACTOR], NULL) : 1.0;
     infoStreamPrint(OMC_LOG_SOLVER, 0, "CVODE Using sparse linear solver SUNLinSol_KLU.");
     infoStreamPrint(OMC_LOG_SOLVER, 0, "CVODE Use sparse Jacobian method %s", JACOBIAN_METHOD_NAME[cvodeData->config.jacobianMethod]);
   }

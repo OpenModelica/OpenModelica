@@ -17,6 +17,7 @@ FmuInputsMixedTypes.mos \
 FmuNlsNanInput.mos \
 FmuNlsSameTime.mos \
 FmuResetCvode.mos \
+FmuSolverFlags.mos \
 FmuStepPastStopTime.mos \
 FmuUnknownDependencies.mos \
 FmuUnknownsWithoutFmiIndex.mos \
@@ -57,6 +58,7 @@ FmuNlsNanInput.py \
 FmuNlsSameTime.py \
 FmuSetDebugLogging.py \
 FmuResetCvode.py \
+FmuSolverFlags.py \
 FmuStartEventError.py \
 FmuStateEvents.py \
 FmuStepPastStopTime.py \
