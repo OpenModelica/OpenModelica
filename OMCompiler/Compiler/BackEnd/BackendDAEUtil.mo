@@ -1213,6 +1213,8 @@ algorithm
     vars := eqSystem.orderedVars;
     eqns := eqSystem.orderedEqs;
 
+    eqSystem.removedEqs := BackendEquation.listEquation(list(setRemovedEqnEvalStage(eqn) for eqn in BackendEquation.equationList(eqSystem.removedEqs)));
+
     try
       matching as BackendDAE.MATCHING(ass2=assigndEqn,ass1=assigndVar) := eqSystem.matching;
       (eqSystem, adjMatrix, adjMatrixT) := getAdjacencyMatrixfromOption(eqSystem, BackendDAE.ABSOLUTE(), SOME(inBackendDAE.shared.functionTree), BackendDAEUtil.isInitializationDAE(inBackendDAE.shared));
@@ -1240,9 +1242,6 @@ algorithm
       markedEqns := markStateEquationsWork(indicesAlgebraic, adjMatrix, assigndVar, markedEqns);
       eqns := setMarkedEqnsEvalStage(eqns, markedEqns, BackendEquation.setEvalStageAlgebraic);
 
-      markedEqns := arrayCreate(BackendEquation.getNumberOfEquations(eqSystem.removedEqs), 1);
-      eqSystem.removedEqs := setMarkedEqnsEvalStage(eqSystem.removedEqs, markedEqns, BackendEquation.setEvalStageDiscrete);
-
       /* For now avoid this and evaluate all the event update breaks right now
          quite a lot models.
       */
@@ -1268,6 +1267,16 @@ algorithm
   outBackendDAE := BackendDAE.DAE(newEqs, inBackendDAE.shared);
 
 end setEvaluationStage;
+
+protected function setRemovedEqnEvalStage
+  "The algebraic stage checks the asserts after each step."
+  input output BackendDAE.Equation eqn;
+algorithm
+  eqn := BackendEquation.setEquationEvalStage(eqn, BackendEquation.setEvalStageDiscrete);
+  if not BackendEquation.isWhenEquation(eqn) then
+    eqn := BackendEquation.setEquationEvalStage(eqn, BackendEquation.setEvalStageAlgebraic);
+  end if;
+end setRemovedEqnEvalStage;
 
 protected function setMarkedEqnsEvalStage
   input output BackendDAE.EquationArray eqns;

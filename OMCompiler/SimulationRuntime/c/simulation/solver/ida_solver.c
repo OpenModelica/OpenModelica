@@ -1081,7 +1081,7 @@ int ida_solver_step(DATA* data, threadData_t *threadData, SOLVER_INFO* solverInf
     const modelica_boolean intermediateStep = flag == IDA_SUCCESS && solverInfo->currentTime < tout;
 #ifdef OMC_FMI_RUNTIME
     if (storeSolverSteps && intermediateStep && idaData->daeMode)
-      data->simulationInfo->daeModeData->evaluateDAEResiduals(data, threadData, EVAL_ALGEBRAIC);
+      evaluateDAEAlgebraicsHoldAsserts(data, threadData);
 #endif
     if (spatialDistributionAfterSolverCall(data, threadData, storeSolverSteps, intermediateStep) != SPATIAL_DISTRIBUTION_STEP_OK) {
       retVal = IDA_RES_FAIL;
@@ -1170,7 +1170,7 @@ int ida_solver_step(DATA* data, threadData_t *threadData, SOLVER_INFO* solverInf
   {
     /* other delays need the values before the event, too */
     setDAEVarsFromIDA(data, idaData);
-    data->simulationInfo->daeModeData->evaluateDAEResiduals(data, threadData, EVAL_ALGEBRAIC);
+    evaluateDAEAlgebraicsHoldAsserts(data, threadData);
     solverInfo->currentTime = sData->timeValue = delayEvent;
     if (!OMC_ERROR_RAISED())
     {

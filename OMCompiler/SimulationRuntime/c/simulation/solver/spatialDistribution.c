@@ -145,7 +145,7 @@ int storeSpatialDistributionStep(DATA* data, threadData_t* threadData)
   externalInputUpdate(data);
   data->callback->input_function(data, threadData);
   if (compiledInDAEMode) {
-    data->simulationInfo->daeModeData->evaluateDAEResiduals(data, threadData, EVAL_ALGEBRAIC);
+    evaluateDAEAlgebraicsHoldAsserts(data, threadData);
   } else
 #endif
   {

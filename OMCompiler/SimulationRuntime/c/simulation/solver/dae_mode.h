@@ -51,6 +51,7 @@ extern "C" {
 
 int evaluateDAEResiduals_wrapperEventUpdate(DATA* data, threadData_t* threadData);
 int evaluateDAEResiduals_wrapperZeroCrossingsEquations(DATA* data, threadData_t* threadData);
+void evaluateDAEAlgebraicsHoldAsserts(DATA* data, threadData_t* threadData);
 
 void getAlgebraicDAEVarNominals(DATA*, double*);
 void getAlgebraicDAEVars(DATA*, double*);
