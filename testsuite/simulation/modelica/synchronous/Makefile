@@ -16,6 +16,7 @@ InferredSampleClock.mos \
 IfEquationPrevious.mos \
 MutuallyDependentClocks.mos \
 SampleConstant.mos \
+ClockedDerWithoutSolver.mos \
 SampleAtStateEvent.mos \
 SamplingWithClocks.mos \
 ShiftedSubClocks.mos \

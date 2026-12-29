@@ -56,6 +56,7 @@ import ComponentReference;
 protected import ComponentReferenceBasics;
 import DAEDump;
 import DAEUtil;
+import ElementSource;
 import Error;
 import ErrorTypes;
 import Expression;
@@ -276,6 +277,11 @@ algorithm
             (eq, (derVars, _)) := BackendEquation.traverseExpsOfEquation(eq, getDerVars1, (derVars, BackendEquation.getForEquationIterIdent(eq)));
             lstEqs := eq :: lstEqs;
           end for;
+          if solverMethod == "" and not listEmpty(derVars) then
+            var := listGet(BackendVariable.getVar(listHead(derVars), syst.orderedVars), 1);
+            Error.addSourceMessageAndFail(Error.CLOCK_NO_SOLVERMETHOD,
+              {ComponentReferenceBasics.printComponentRefStr(listHead(derVars))}, ElementSource.getElementSourceFileInfo(var.source));
+          end if;
           // add all $DER.x as additional variables
           for derVar in derVars loop
             var := listGet(BackendVariable.getVar(derVar, syst.orderedVars), 1);

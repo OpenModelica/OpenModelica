@@ -29,7 +29,7 @@ model ArrayEquationsTest
   Real[n] x4(each start = 4);
   output Real y1, y2, y3, y4;
 equation
-  when Clock(0.1) then
+  when Clock(Clock(0.1), solverMethod = \"ImplicitEuler\") then
     // for eqation
     for i in 1:n loop
       x1[i] = if firstTick(x1[i]) then previous(x1[i]) else previous(x1[i]) + u[i];
