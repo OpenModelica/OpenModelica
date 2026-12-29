@@ -418,15 +418,23 @@ fn record_field_default(v: &DAE::Var) -> Option<metamodelica::Ref<DAE::Exp>> {
     }
 }
 
-/// The value of a constant member of the record type `ty`, which has no
-/// variable in the model (`constVarOrDaeExp`).
-pub(super) fn constant_member(ty: &DAE::Type, name: &str) -> Option<metamodelica::Ref<DAE::Exp>> {
+/// The value of the constant member `cref` of the record type `ty`, if it has no
+/// variable in the model (`constVarOrDaeExp`). In an array of components, the
+/// binding in the type can be the one of the whole array.
+pub(super) fn constant_member(
+    ctx: &FnCtx,
+    cref: &DAE::ComponentRef,
+    ty: &DAE::Type,
+    name: &str,
+) -> Option<metamodelica::Ref<DAE::Exp>> {
     let DAE::Type::T_COMPLEX { varLst, .. } = ty else {
         return None;
     };
     let v = (&**varLst).into_iter().find(|v| v.name.as_str() == name)?;
     match (&v.attributes.variability, &*v.binding) {
-        (openmodelica_frontend_types::SCode::Variability::CONST, DAE::Binding::EQBOUND { exp, .. }) => {
+        (openmodelica_frontend_types::SCode::Variability::CONST, DAE::Binding::EQBOUND { exp, .. })
+            if !ctx.sim.as_ref().is_some_and(|sim| has_sim_var(sim, cref)) =>
+        {
             Some(exp.clone())
         }
         _ => None,

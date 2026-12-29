@@ -649,7 +649,6 @@ protected function allInitOptimizationModules
     (BackendDAEOptimize.simplifyComplexFunction, "simplifyComplexFunction"),
     (CommonSubExpression.wrapFunctionCalls, "wrapFunctionCalls"),
     (DynamicOptimization.reduceDynamicOptimization, "reduceDynamicOptimization"), // before tearing
-    (BackendDAEOptimize.removeConstants, "removeConstants"),
     (Tearing.tearingSystem, "tearingSystem"),
     (BackendDAEOptimize.simplifyLoops, "simplifyLoops"),
     (Tearing.recursiveTearing, "recursiveTearing"),

@@ -116,7 +116,7 @@ pub(super) fn compile_flat(ctx: &mut FnCtx, e: &DAE::Exp, fields: &FlatFields) -
             let mut out = Vec::with_capacity(fields.len());
             for ((_, t), f) in fields.iter().zip(&decl) {
                 let field_cref = cref_append_field(componentRef, &f.name, f.ty.clone());
-                let w = match constant_member(&leaf_ty, &f.name) {
+                let w = match constant_member(ctx, &field_cref, &leaf_ty, &f.name) {
                     Some(value) => compile_exp(ctx, &value)?,
                     None => compile_sim_cref_read(ctx, &field_cref)?.ok_or("Codegen: record not lowered")?,
                 };

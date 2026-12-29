@@ -112,6 +112,18 @@ pub(super) fn sim_var_key(sim: &SimCtx, cr: &DAE::ComponentRef) -> Result<String
     resolve_sim_key(cr, |k| sim.vars.contains_key(k))
 }
 
+/// Whether the model has a variable or constant `cr`, a scalar or an array.
+pub(super) fn has_sim_var(sim: &SimCtx, cr: &DAE::ComponentRef) -> bool {
+    let known = |k: &str| {
+        sim.vars.contains_key(k)
+            || sim.consts.contains_key(k)
+            || sim.const_groups.contains(k)
+            || sim.array_groups.contains_key(k)
+            || sim.scatter_groups.contains_key(k)
+    };
+    resolve_sim_key(cr, known).is_ok_and(|key| known(&key))
+}
+
 /// NBackend names element `[1]` of the array `a[:].b.c` as `a.b.c[1]`, while an
 /// equation may spell it `a[1].b.c`: the subscripts moved to the last component.
 /// `None` unless an outer component has subscripts, all constant.
