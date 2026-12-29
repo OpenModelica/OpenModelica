@@ -13208,6 +13208,7 @@ impl IdaSetup {
             max_conv_fails: f.ida_max_conv_fails,
             nonlin_conv_coef: f.ida_nonlin_conv_coef,
             init_step: f.initial_step_size,
+            max_step: crate::sundials::max_step(),
         });
         let sens_offs = match crate::simflags::with_flags(|f| f.ida_sensitivity) {
             true if model.sens_params.is_empty() => {

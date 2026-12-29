@@ -267,7 +267,7 @@ const char *FLAG_DESC[FLAG_MAX+1] = {
   /* FLAG_MAX_BISECTION_ITERATIONS */     "[int (default 0)] value specifies the maximum number of bisection iterations for state event detection or zero for default behavior",
   /* FLAG_MAX_EVENT_ITERATIONS */         "[int (default 20)] value specifies the maximum number of event iterations",
   /* FLAG_MAX_ORDER */                    "value specifies maximum integration order for supported solver",
-  /* FLAG_MAX_STEP_SIZE */                "value specifies maximum absolute step size for supported solver",
+  /* FLAG_MAX_STEP_SIZE */                "value specifies maximum absolute step size, used by the methods: dassl, ida, cvode, gbode",
   /* FLAG_MAX_STEP_RETRIES */             "value specifies how often a failed step is retried with half the step size",
   /* FLAG_MIN_RETRY_STEP_SIZE */          "value specifies the minimum step size for retrying a failed step",
   /* FLAG_MEASURETIMEPLOTFORMAT */        "value specifies the output format of the measure time functionality",
@@ -293,8 +293,8 @@ const char *FLAG_DESC[FLAG_MAX+1] = {
   /* FLAG_NOEQUIDISTANT_OUT_FREQ*/        "value controls the output frequency in noEquidistantTimeGrid mode",
   /* FLAG_NOEQUIDISTANT_OUT_TIME*/        "value controls the output time point in noEquidistantOutputTime mode",
   /* FLAG_NOEVENTEMIT */                  "do not emit event points to the result file",
-  /* FLAG_NO_RESTART */                   "disables the restart of the integration method after an event is performed, used by the methods: dassl, ida, gbode",
-  /* FLAG_NO_ROOTFINDING */               "disables the internal root finding procedure of methods: dassl and ida.",
+  /* FLAG_NO_RESTART */                   "disables the restart of the integration method after an event is performed, used by the methods: dassl, gbode",
+  /* FLAG_NO_ROOTFINDING */               "disables the internal root finding procedure of methods: dassl, ida, cvode and gbode.",
   /* FLAG_NO_SCALING */                   "disables scaling for the variables and the residuals in the algebraic nonlinear solver KINSOL.",
   /* FLAG_NO_SUPPRESS_ALG */              "flag to not suppress algebraic variables in the local error test of ida solver in daeMode",
   /* FLAG_OPTDEBUGEJAC */                 "value specifies the number of iter from the dyn. optimization, which will be debug, creating *csv and *py file",
@@ -556,7 +556,7 @@ const char *FLAG_DETAILED_DESC[FLAG_MAX+1] = {
   /* FLAG_MAX_ORDER */
   "  Value specifies maximum integration order, used by the methods: dassl, ida.",
   /* FLAG_MAX_STEP_SIZE */
-  "  Value specifies maximum absolute step size, used by the methods: dassl, ida, gbode.",
+  "  Value specifies maximum absolute step size, used by the methods: dassl, ida, cvode, gbode.",
   /* FLAG_MAX_STEP_RETRIES */
   "  Value specifies how often a step is retried in a row, when evaluating the model at the end of the step failed,\n"
   "  e.g. because of an assert or a non-linear system that could not be solved.\n"
@@ -634,9 +634,9 @@ const char *FLAG_DETAILED_DESC[FLAG_MAX+1] = {
   /* FLAG_NOEVENTEMIT */
   "  Do not emit event points to the result file.",
   /* FLAG_NO_RESTART */
-  "  Disables the restart of the integration method after an event is performed, used by the methods: dassl, ida",
+  "  Disables the restart of the integration method after an event is performed, used by the methods: dassl, gbode",
   /* FLAG_NO_ROOTFINDING */
-  "  Disables the internal root finding procedure of methods: dassl and ida.",
+  "  Disables the internal root finding procedure of methods: dassl, ida, cvode and gbode.",
   /* FLAG_NO_SCALING */
   "  Disables scaling for the variables and the residuals in the algebraic nonlinear solver KINSOL.",
   /* FLAG_NO_SUPPRESS_ALG */

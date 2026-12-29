@@ -107,6 +107,7 @@ The following simulation flags of :ref:`dassl` are also valid for CVODE:
 :ref:`jacobian <simflag-jacobian>`,
 :ref:`noRootFinding <simflag-norootfinding>`,
 :ref:`initialStepSize <simflag-initialstepsize>`,
+:ref:`maxStepSize <simflag-maxstepsize>`,
 :ref:`maxIntegrationOrder <simflag-maxintegrationorder>`,
 :ref:`noEquidistantTimeGrid <simflag-noequidistanttimegrid>`.
 CVODE has the following solver specific flags:
@@ -124,8 +125,9 @@ implementation is based on DASPK with an extended linear solver interface, which
 includes an interface to the high performance sparse non-lineaer solver KINSOL
 :cite:`Hindmarsh:2005` and linear solver KLU :cite:`Davis:2010`.
 
-The simulation flags of :ref:`dassl` are also valid for the IDA
-solver and furthermore it has the following IDA specific flags:
+The simulation flags of :ref:`dassl`, except
+:ref:`noRestart <simflag-norestart>`, are also valid for the IDA solver.
+Furthermore it has the following IDA specific flags:
 :ref:`idaLS <simflag-idaLS>`,
 :ref:`idaMaxNonLinIters <simflag-idaMaxNonLinIters>`,
 :ref:`idaMaxConvFails <simflag-idaMaxConvFails>`,
@@ -214,7 +216,12 @@ adjust the behavior of the solver for specific simulation problems:
 :ref:`gbfctrl <simflag-gbctrl>`,
 :ref:`gbfnls <simflag-gbnls>`,
 :ref:`gbfint <simflag-gbint>`,
-:ref:`gbferr <simflag-gbferr>`.
+:ref:`gbferr <simflag-gbferr>`,
+:ref:`noRootFinding <simflag-norootfinding>`,
+:ref:`noRestart <simflag-norestart>`,
+:ref:`initialStepSize <simflag-initialstepsize>`,
+:ref:`maxStepSize <simflag-maxstepsize>`,
+:ref:`noEquidistantTimeGrid <simflag-noequidistanttimegrid>`.
 
 .. _euler :
 

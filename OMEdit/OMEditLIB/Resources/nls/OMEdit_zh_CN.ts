@@ -9064,6 +9064,10 @@ Set the value to 0 if you don&apos;t want any delay.</source>
         <translation>间隔：</translation>
     </message>
     <message>
+        <source>Activates the internal root finding procedure of methods: dassl, ida, cvode and gbode.</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
         <source>C/C++ Compiler Flags (Optional):</source>
         <translation>C/C++ 编译器选项（可选）：</translation>
     </message>
@@ -9125,10 +9129,6 @@ Can cause high overhead but values will not be missed.</source>
     <message>
         <source>Specifies the embedded server port.</source>
         <translation>只读嵌入式服务器端口。</translation>
-    </message>
-    <message>
-        <source>Activates the restart of the integration method after an event is performed, used by the methods: dassl, ida</source>
-        <translation>在执行事件后激活积分方法的重新启动使用：dassl、ida</translation>
     </message>
     <message>
         <source>Initialization Method (Optional):</source>
@@ -9239,12 +9239,12 @@ Can cause high overhead but values will not be missed.</source>
         <translation>根查找</translation>
     </message>
     <message>
-        <source>Activates the internal root finding procedure of methods: dassl, ida and cvode.</source>
-        <translation type="unfinished"></translation>
-    </message>
-    <message>
         <source>Restart After Event</source>
         <translation>结束后重启</translation>
+    </message>
+    <message>
+        <source>Activates the restart of the integration method after an event is performed, used by the methods: dassl, gbode</source>
+        <translation type="unfinished"></translation>
     </message>
     <message>
         <source>Initial Step Size:</source>

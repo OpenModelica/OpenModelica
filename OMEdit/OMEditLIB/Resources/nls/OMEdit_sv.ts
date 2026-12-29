@@ -9128,6 +9128,10 @@ Ange värdet 0 om du inte vill ha någon fördröjning.</translation>
         <translation>Intervall:</translation>
     </message>
     <message>
+        <source>Activates the internal root finding procedure of methods: dassl, ida, cvode and gbode.</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
         <source>C/C++ Compiler Flags (Optional):</source>
         <translation>C/C++-kompilatorflaggor (frivillig):</translation>
     </message>
@@ -9186,10 +9190,6 @@ Kan ge stor extra belastning men inga värden går förlorade.</translation>
     <message>
         <source>Specifies the embedded server port.</source>
         <translation>Anger porten för den inbäddade servern.</translation>
-    </message>
-    <message>
-        <source>Activates the restart of the integration method after an event is performed, used by the methods: dassl, ida</source>
-        <translation>Aktiverar omstart av integreringsmetoden efter en händelse, används av metoderna: dassl, ida</translation>
     </message>
     <message>
         <source>Initialization Method (Optional):</source>
@@ -9300,12 +9300,12 @@ Kan ge stor extra belastning men inga värden går förlorade.</translation>
         <translation>Nollställesökning</translation>
     </message>
     <message>
-        <source>Activates the internal root finding procedure of methods: dassl, ida and cvode.</source>
-        <translation type="unfinished"></translation>
-    </message>
-    <message>
         <source>Restart After Event</source>
         <translation>Omstart efter händelse</translation>
+    </message>
+    <message>
+        <source>Activates the restart of the integration method after an event is performed, used by the methods: dassl, gbode</source>
+        <translation type="unfinished"></translation>
     </message>
     <message>
         <source>Initial Step Size:</source>

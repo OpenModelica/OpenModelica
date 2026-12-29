@@ -9128,10 +9128,6 @@ Der Wert 0 bedeutet keine Verzögerung.</translation>
         <translation>Nullstellensuche</translation>
     </message>
     <message>
-        <source>Activates the internal root finding procedure of methods: dassl, ida and cvode.</source>
-        <translation>Aktiviert die interne Nullstellensuche der Verfahren dassl, ida und cvode.</translation>
-    </message>
-    <message>
         <source>Restart After Event</source>
         <translation>Neustart nach Ereignis</translation>
     </message>
@@ -9162,6 +9158,14 @@ Der Wert 0 bedeutet keine Verzögerung.</translation>
     <message>
         <source>Interval:</source>
         <translation>Intervall:</translation>
+    </message>
+    <message>
+        <source>Activates the internal root finding procedure of methods: dassl, ida, cvode and gbode.</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Activates the restart of the integration method after an event is performed, used by the methods: dassl, gbode</source>
+        <translation type="unfinished"></translation>
     </message>
     <message>
         <source>C/C++ Compiler Flags (Optional):</source>
@@ -9234,10 +9238,6 @@ Kann hohen Mehraufwand verursachen, aber es gehen keine Werte verloren.</transla
     <message>
         <source>Specifies the embedded server port.</source>
         <translation>Legt den Port des eingebetteten Servers fest.</translation>
-    </message>
-    <message>
-        <source>Activates the restart of the integration method after an event is performed, used by the methods: dassl, ida</source>
-        <translation>Aktiviert den Neustart des Integrationsverfahrens nach einem Ereignis; verwendet von den Verfahren dassl und ida</translation>
     </message>
     <message>
         <source>Initialization Method (Optional):</source>
